@@ -172,10 +172,10 @@
   (if (= (htab-mode h) 1)
       (let ((x 5381) (i 0))
         (while (aref u8 k i)
-          (set! x (+ (* x 33) (aref u8 k i)))
+          (set! x (& (+ (* x 33) (aref u8 k i)) 4294967295))
           (set! i (+ i 1)))
         x)
-      (* k 2654435761)))
+      (* (& k 4294967295) 40503)))
 
 (define (hash-same h a b)
   (if (= (htab-mode h) 1) (= (strcmp a b) 0) (= a b)))

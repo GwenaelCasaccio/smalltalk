@@ -1,0 +1,215 @@
+; Modèle objet Smalltalk : valeurs, tas d'objets, classes, symboles, dictionnaires de méthodes.
+;
+; Une valeur est soit un entier tagué (bit 0 = 1, valeur << 1), soit l'adresse alignée sur 8
+; d'un objet. Objet = [classe][méta][champs...] avec méta = (taille << 8) | format :
+;   format 0 : champs pointeurs (taille = nombre de champs)
+;   format 1 : octets (taille = nombre d'octets, complétée à un mot)
+;   format 2 : mots bruts non pointeurs (taille = nombre de mots)
+
+(define fmt-ptr 0)
+(define fmt-bytes 1)
+(define fmt-words 2)
+
+(define (int? o) (& o 1))
+(define (st-int n) (| (<< n 1) 1))
+(define (int-val o) (>> o 1))
+
+; --- tas
+(define om-base 0)
+(define om-free 0)
+(define om-limit 0)
+
+(define st-nil 0)
+(define st-true 0)
+(define st-false 0)
+
+(define cls-object 0)
+(define cls-class 0)
+(define cls-metaclass 0)
+(define cls-undefined 0)
+(define cls-boolean 0)
+(define cls-true 0)
+(define cls-false 0)
+(define cls-smallint 0)
+(define cls-array 0)
+(define cls-string 0)
+(define cls-symbol 0)
+(define cls-bytearray 0)
+
+(define (oop-class o) (if (int? o) cls-smallint (load o)))
+(define (set-oop-class! o c) (store o c))
+(define (oop-size o) (>> (load (+ o 8)) 8))
+(define (oop-fmt o) (& (load (+ o 8)) 255))
+(define (oop-at o i) (aref o (+ i 2)))
+(define (oop-at-put! o i v) (aset! o (+ i 2) v))
+(define (oop-byte-at o i) (aref u8 (+ o 16) i))
+(define (oop-byte-at-put! o i v) (aset! u8 (+ o 16) i v))
+
+; mots occupés par les données
+(define (data-words fmt n) (if (= fmt fmt-bytes) (>> (+ n 7) 3) n))
+
+; alloue un objet de `n` champs (ou octets) ; champs pointeurs = nil, autres = 0
+(define (oop-alloc class fmt n)
+  (let ((words (data-words fmt n)))
+    (let ((total (+ 16 (* 8 words))) (o om-free))
+      (if (> (+ o total) om-limit) (trap 2))
+      (set! om-free (+ o total))
+      (store o class)
+      (store (+ o 8) (| (<< n 8) fmt))
+      (let ((i 0) (fill (if (= fmt fmt-ptr) st-nil 0)))
+        (while (< i words)
+          (oop-at-put! o i fill)
+          (set! i (+ i 1))))
+      o)))
+
+; --- classes : [super][méthodes][format][champs fixes][nom][classe désignée (métaclasses)]
+(define cls-super 0)
+(define cls-methods 1)
+(define cls-format 2)
+(define cls-fixed 3)
+(define cls-name 4)
+(define cls-this 5)
+(define cls-slots 6)
+
+(define (class-super c) (oop-at c cls-super))
+(define (class-fmt c) (int-val (oop-at c cls-format)))
+(define (class-fixed c) (int-val (oop-at c cls-fixed)))
+(define (class-name c) (oop-at c cls-name))
+
+; crée une classe et sa métaclasse ; `super` vaut st-nil pour une racine
+(define (make-class name super fmt fixed)
+  (let ((meta (oop-alloc cls-metaclass fmt-ptr cls-slots))
+        (c (oop-alloc 0 fmt-ptr cls-slots)))
+    (oop-at-put! meta cls-super (if (= super st-nil) cls-class (oop-class super)))
+    (oop-at-put! meta cls-format (st-int fmt-ptr))
+    (oop-at-put! meta cls-fixed (st-int cls-slots))
+    (oop-at-put! meta cls-this c)
+    (set-oop-class! c meta)
+    (oop-at-put! c cls-super super)
+    (oop-at-put! c cls-format (st-int fmt))
+    (oop-at-put! c cls-fixed (st-int fixed))
+    (oop-at-put! c cls-name (st-symbol name))
+    c))
+
+; --- chaînes et symboles
+(define sym-table 0)
+
+(define (st-string s)
+  (let ((n (strlen s)))
+    (let ((o (oop-alloc cls-string fmt-bytes n)))
+      (memcpy (+ o 16) s n)
+      o)))
+
+; symbole interné : même contenu = même objet
+(define (st-symbol s)
+  (if (= sym-table 0) (set! sym-table (hash-new 1)))
+  (if (hash-has sym-table s)
+      (hash-get sym-table s)
+      (let ((n (strlen s)))
+        (let ((o (oop-alloc cls-symbol fmt-bytes n)))
+          (memcpy (+ o 16) s n)
+          (hash-put! sym-table (strdup s) o)
+          o))))
+
+; écrit le contenu d'une chaîne ou d'un symbole
+(define (st-put-str o)
+  (let ((i 0))
+    (while (< i (oop-size o))
+      (putchar (oop-byte-at o i))
+      (set! i (+ i 1)))))
+
+; compare avec une chaîne C
+(define (st-str= o s)
+  (let ((i 0) (same (= (oop-size o) (strlen s))))
+    (while (and same (< i (oop-size o)))
+      (set! same (= (oop-byte-at o i) (aref u8 s i)))
+      (set! i (+ i 1)))
+    same))
+
+; --- tableaux
+(define (array-new n) (oop-alloc cls-array fmt-ptr n))
+
+; --- instances
+(define (new-instance c) (oop-alloc c (class-fmt c) (class-fixed c)))
+
+; instance indexable de `n` éléments (octets pour les classes d'octets)
+(define (new-sized c n)
+  (if (= (class-fmt c) fmt-bytes)
+      (oop-alloc c fmt-bytes (+ (class-fixed c) n))
+      (oop-alloc c (class-fmt c) (+ (class-fixed c) n))))
+
+(define (kind-of? o c)
+  (let ((k (oop-class o)) (found 0))
+    (while (and (not found) (!= k st-nil))
+      (if (= k c) (set! found 1) (set! k (class-super k))))
+    found))
+
+; --- dictionnaires de méthodes : tableau [sélecteur méthode ...] terminé par des nil
+(define (class-add-method! c sel m)
+  (let ((d (oop-at c cls-methods)) (i 0) (done 0))
+    (if (= d st-nil)
+        (begin (set! d (array-new 8)) (oop-at-put! c cls-methods d)))
+    (while (not done)
+      (if (>= i (oop-size d))
+          (let ((bigger (array-new (* 2 (oop-size d)))) (j 0))
+            (while (< j (oop-size d))
+              (oop-at-put! bigger j (oop-at d j))
+              (set! j (+ j 1)))
+            (set! d bigger)
+            (oop-at-put! c cls-methods d))
+          (if (or (= (oop-at d i) st-nil) (= (oop-at d i) sel))
+              (begin
+                (oop-at-put! d i sel)
+                (oop-at-put! d (+ i 1) m)
+                (set! done 1))
+              (set! i (+ i 2)))))
+    m))
+
+; méthode de `c` elle-même, ou 0
+(define (class-own-method c sel)
+  (let ((d (oop-at c cls-methods)) (i 0) (found 0))
+    (if (!= d st-nil)
+        (while (and (not found) (< i (oop-size d)) (!= (oop-at d i) st-nil))
+          (if (= (oop-at d i) sel)
+              (set! found (oop-at d (+ i 1)))
+              (set! i (+ i 2)))))
+    found))
+
+; recherche dans la chaîne des superclasses ; 0 si absente
+(define (lookup c sel)
+  (let ((found 0))
+    (while (and (not found) (!= c st-nil))
+      (set! found (class-own-method c sel))
+      (set! c (class-super c)))
+    found))
+
+; --- amorçage
+(define (om-init! bytes)
+  (set! om-base (malloc bytes))
+  (set! om-free om-base)
+  (set! om-limit (+ om-base bytes))
+  (set! sym-table 0)
+  (set! st-nil (oop-alloc 0 fmt-ptr 0))
+  (set! st-true (oop-alloc 0 fmt-ptr 0))
+  (set! st-false (oop-alloc 0 fmt-ptr 0))
+  (set! cls-object (make-class "Object" st-nil fmt-ptr 0))
+  (set! cls-class (make-class "Class" cls-object fmt-ptr cls-slots))
+  (set! cls-metaclass (make-class "Metaclass" cls-object fmt-ptr cls-slots))
+  ; les trois premières métaclasses ont été créées avant `Class` et `Metaclass`
+  (oop-at-put! (oop-class cls-object) cls-super cls-class)
+  (set-oop-class! (oop-class cls-object) cls-metaclass)
+  (set-oop-class! (oop-class cls-class) cls-metaclass)
+  (set-oop-class! (oop-class cls-metaclass) cls-metaclass)
+  (set! cls-undefined (make-class "UndefinedObject" cls-object fmt-ptr 0))
+  (set! cls-boolean (make-class "Boolean" cls-object fmt-ptr 0))
+  (set! cls-true (make-class "True" cls-boolean fmt-ptr 0))
+  (set! cls-false (make-class "False" cls-boolean fmt-ptr 0))
+  (set! cls-smallint (make-class "SmallInteger" cls-object fmt-ptr 0))
+  (set! cls-array (make-class "Array" cls-object fmt-ptr 0))
+  (set! cls-string (make-class "String" cls-object fmt-bytes 0))
+  (set! cls-symbol (make-class "Symbol" cls-string fmt-bytes 0))
+  (set! cls-bytearray (make-class "ByteArray" cls-object fmt-bytes 0))
+  (set-oop-class! st-nil cls-undefined)
+  (set-oop-class! st-true cls-true)
+  (set-oop-class! st-false cls-false)
+  st-nil)

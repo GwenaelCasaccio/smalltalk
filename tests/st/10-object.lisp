@@ -1,0 +1,85 @@
+(om-init! 65536)
+
+; entiers tagués
+(check-eq (int? (st-int 5)) 1)
+(check-eq (int-val (st-int -7)) -7)
+(check-eq (int? st-nil) 0)
+(check-eq (oop-class (st-int 3)) cls-smallint)
+
+; nil, true, false
+(check-eq (oop-class st-nil) cls-undefined)
+(check-eq (oop-class st-true) cls-true)
+(check-eq (oop-class st-false) cls-false)
+(check-eq (!= st-true st-false) 1)
+
+; hiérarchie et métaclasses
+(check-eq (class-super cls-smallint) cls-object)
+(check-eq (class-super cls-symbol) cls-string)
+(check-eq (class-super cls-object) st-nil)
+(check-eq (class-super cls-true) cls-boolean)
+(check-eq (oop-class cls-object) (oop-class cls-object))
+(check-eq (class-super (oop-class cls-object)) cls-class)
+(check-eq (class-super (oop-class cls-smallint)) (oop-class cls-object))
+(check-eq (oop-class (oop-class cls-smallint)) cls-metaclass)
+(check-eq (oop-class (oop-class cls-metaclass)) cls-metaclass)
+(check-eq (oop-class cls-class) (oop-class cls-class))
+(check-eq (class-super cls-class) cls-object)
+(check-eq (st-str= (class-name cls-symbol) "Symbol") 1)
+(check-eq (kind-of? st-true cls-boolean) 1)
+(check-eq (kind-of? st-true cls-object) 1)
+(check-eq (kind-of? st-true cls-false) 0)
+(check-eq (kind-of? (st-int 1) cls-object) 1)
+
+; symboles et chaînes
+(check-eq (st-symbol "foo") (st-symbol "foo"))
+(check-eq (!= (st-symbol "foo") (st-symbol "bar")) 1)
+(check-eq (oop-class (st-symbol "x")) cls-symbol)
+(check-eq (!= (st-string "foo") (st-string "foo")) 1)
+(check-eq (oop-size (st-string "hello")) 5)
+(check-eq (st-str= (st-string "hello") "hello") 1)
+(check-eq (st-str= (st-string "hello") "help") 0)
+(check-eq (oop-fmt (st-string "abc")) fmt-bytes)
+
+; tableaux et instances
+(define a (array-new 3))
+(check-eq (oop-size a) 3)
+(check-eq (oop-at a 2) st-nil)
+(oop-at-put! a 1 (st-int 42))
+(check-eq (int-val (oop-at a 1)) 42)
+(define s (new-sized cls-string 10))
+(check-eq (oop-size s) 10)
+(check-eq (oop-byte-at s 9) 0)
+(define ba (new-sized cls-bytearray 3))
+(oop-byte-at-put! ba 2 200)
+(check-eq (oop-byte-at ba 2) 200)
+
+; classes utilisateur et instances à champs fixes
+(define point (make-class "Point" cls-object fmt-ptr 2))
+(define p (new-instance point))
+(check-eq (oop-size p) 2)
+(check-eq (oop-class p) point)
+(check-eq (oop-at p 0) st-nil)
+
+; méthodes et lookup
+(define m1 (array-new 1))
+(define m2 (array-new 2))
+(define m3 (array-new 3))
+(class-add-method! cls-object (st-symbol "printOn:") m1)
+(class-add-method! point (st-symbol "x") m2)
+(check-eq (lookup point (st-symbol "x")) m2)
+(check-eq (lookup point (st-symbol "printOn:")) m1)
+(check-eq (lookup (oop-class point) (st-symbol "x")) 0)
+(check-eq (lookup point (st-symbol "zork")) 0)
+(class-add-method! point (st-symbol "printOn:") m3)
+(check-eq (lookup point (st-symbol "printOn:")) m3)
+(check-eq (lookup cls-object (st-symbol "printOn:")) m1)
+
+; le dictionnaire grandit
+(define i 0)
+(while (< i 40)
+  (class-add-method! point (st-symbol (sb-str (sb-int! (sb-puts! (sb-new) "m") i))) (st-int i))
+  (set! i (+ i 1)))
+(check-eq (int-val (lookup point (st-symbol "m39"))) 39)
+(check-eq (int-val (lookup point (st-symbol "m0"))) 0)
+(check-eq (lookup point (st-symbol "x")) m2)
+(print 1)
