@@ -1,0 +1,58 @@
+"Noyau : processus, sémaphores, Processor"
+
+Object subclass: Process [
+  | ctx priority state name seq sem main |
+  priority [ ^priority ]
+  priority: n [ <primitive: 115> ^self error: 'bad priority' ]
+  name [ ^name ]
+  name: aString [ name := aString ]
+  resume [ <primitive: 111> ^self error: 'cannot resume' ]
+  suspend [ <primitive: 112> ^self error: 'cannot suspend' ]
+  terminate [ <primitive: 113> ^self error: 'cannot terminate' ]
+  isReady [ ^state = 1 ]
+  isRunning [ ^state = 2 ]
+  isWaiting [ ^state = 3 ]
+  isSuspended [ ^state = 4 ]
+  isTerminated [ ^state = 5 ]
+  status [
+    ^#(#ready #running #waiting #suspended #terminated) at: state
+  ]
+  printOn: aStream [ aStream nextPutAll: 'a Process(' ; print: self status; nextPut: $) ]
+]
+
+BlockClosure extend [
+  newProcess [ <primitive: 110> ^self error: 'a process block takes no argument' ]
+  fork [ ^self newProcess resume; yourself ]
+  forkAt: aPriority [ | p | p := self newProcess. p priority: aPriority. p resume. ^p ]
+]
+
+Object subclass: Semaphore [
+  | signals |
+  Semaphore class >> new [ ^self basicNew setSignals: 0 ]
+  Semaphore class >> forMutualExclusion [ ^self basicNew setSignals: 1 ]
+  setSignals: n [ signals := n ]
+  signal [ <primitive: 118> ^self error: 'cannot signal' ]
+  wait [ <primitive: 119> ^self error: 'cannot wait' ]
+  critical: aBlock [
+    | r |
+    self wait.
+    r := aBlock value.
+    self signal.
+    ^r
+  ]
+  printOn: aStream [ aStream nextPutAll: 'a Semaphore' ]
+]
+
+Object subclass: ProcessScheduler [
+  yield [ <primitive: 116> ^self ]
+  activeProcess [ <primitive: 117> ^nil ]
+  activePriority [ ^self activeProcess priority ]
+  lowestPriority [ ^1 ]
+  userBackgroundPriority [ ^3 ]
+  userSchedulingPriority [ ^4 ]
+  userInterruptPriority [ ^5 ]
+  highestPriority [ ^9 ]
+  printOn: aStream [ aStream nextPutAll: 'Processor' ]
+]
+
+Eval [ Processor := ProcessScheduler basicNew ]

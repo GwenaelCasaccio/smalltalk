@@ -59,6 +59,8 @@
   (set! st-globals (gc-forward st-globals))
   (if ip-ctx (set! ip-ctx (gc-forward ip-ctx)))
   (if st-result (set! st-result (gc-forward st-result)))
+  (if st-procs (set! st-procs (gc-forward st-procs)))
+  (if ip-proc (set! ip-proc (gc-forward ip-proc)))
   (let ((i 0))
     (while (< i (vec-len st-roots))
       (vec-set! st-roots i (gc-forward (vec-get st-roots i)))

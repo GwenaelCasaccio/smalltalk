@@ -2,7 +2,7 @@
 ;   30 hash (String/Symbol) 31 primEquals: 34 asSymbol 35 Symbol>>asString 52 primPutString:
 ;   60 Character class>>value: 71 superclass 72 name 73 soleInstance 74 subclass: 75 canUnderstand:
 ;   77 instanceVariableNames: 80 Smalltalk at:put: 81 at: 82 includesKey:
-;   90 primError: 91 primDnu: 92 primBacktrace 95 shallowCopy 96 primReplaceFrom:to:with:startingAt:
+;   90 primError: 91 primDnu: 92 primBacktrace 93 gc (collecte forcée) 95 shallowCopy 96 primReplaceFrom:to:with:startingAt:
 ; Les primitives qui allouent appellent d'abord `gc-ensure!` puis relisent leurs arguments.
 
 (define tmp-sb 0)
@@ -169,4 +169,5 @@
                      (prim-return! argc rcv))
                    0))
              0)))
-      (else 0))))
+      ((= n 93) (gc!) (prim-return! argc (arg! argc 0)))
+      (else (run-prim3! n argc)))))

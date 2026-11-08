@@ -70,6 +70,7 @@ Object subclass: SystemDictionary [
   at: key [ <primitive: 81> ^self error: 'key not found' ]
   at: key ifAbsent: aBlock [ ^(self includesKey: key) ifTrue: [self at: key] ifFalse: [aBlock value] ]
   includesKey: key [ <primitive: 82> ^false ]
+  gc [ <primitive: 93> ^self ]
   printOn: aStream [ aStream nextPutAll: 'Smalltalk' ]
 ]
 

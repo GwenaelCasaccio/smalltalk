@@ -1,0 +1,12 @@
+OrderedCollection (2 1 4 3 )
+OrderedCollection (#high #main )
+OrderedCollection (#waiting #signalling )
+OrderedCollection (#waiting #signalling #woken )
+#counted
+30
+true
+true
+true
+true
+4
+true

@@ -114,9 +114,9 @@
 (define (do-return! v)
   (let ((sender (oop-at ip-ctx c-sender)))
     (oop-at-put! ip-ctx c-sender st-nil)
-    (if (= sender st-nil)
-        1
-        (begin (ctx-load! sender) (push! v) 0))))
+    (cond ((!= sender st-nil) (ctx-load! sender) (push! v) 0)
+          ((proc-main?) 1)
+          (else (proc-finish-current!) 0))))
 
 ; --- primitives (étendues à l'étape 5)
 (define prim-block-value 100)

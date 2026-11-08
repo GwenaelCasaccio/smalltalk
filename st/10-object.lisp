@@ -59,6 +59,9 @@
 (define glob-count 0)
 ; valeur de la dernière instruction exécutée par le chargeur (racine du GC si non nulle)
 (define st-result 0)
+; ordonnanceur : tableau des processus vivants et processus actif (0 = pas encore créé)
+(define st-procs 0)
+(define ip-proc 0)
 
 (define (oop-class o) (if (int? o) cls-smallint (load o)))
 (define (set-oop-class! o c) (store o c))
@@ -283,6 +286,8 @@
   (set! st-globals 0)
   (set! st-chartab 0)
   (set! st-result 0)
+  (set! st-procs 0)
+  (set! ip-proc 0)
   (set! st-nil (oop-alloc 0 fmt-ptr 0))
   (set! st-true (oop-alloc 0 fmt-ptr 0))
   (set! st-false (oop-alloc 0 fmt-ptr 0))
