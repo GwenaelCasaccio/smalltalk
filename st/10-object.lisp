@@ -224,6 +224,7 @@
   (set! cls-block (make-class "BlockClosure" cls-object fmt-ptr 3))
   (set! cls-assoc (make-class "Association" cls-object fmt-ptr 2))
   (install-block-prims!)
+  (install-prims!)
   (set-oop-class! st-nil cls-undefined)
   (set-oop-class! st-true cls-true)
   (set-oop-class! st-false cls-false)

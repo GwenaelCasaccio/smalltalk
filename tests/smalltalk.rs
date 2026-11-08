@@ -1,5 +1,6 @@
 //! Tests du runtime Smalltalk écrit en Lisp : chaque `tests/st/*.lisp` est compilé avec les
 //! fichiers de `st/` (par ordre alphabétique) puis exécuté ; la sortie doit égaler `.out`.
+//! Si un `.txt` existe, le texte écrit par `putchar` doit lui être égal.
 //! Si un `.err` existe, l'exécution doit échouer et son texte contenir le contenu du `.err`.
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -50,5 +51,8 @@ fn runtime_programs() {
             got.push_str(&format!("{o}\n"));
         }
         assert_eq!(got.trim(), expected.trim(), "{name}");
+        if let Ok(text) = fs::read_to_string(t.with_extension("txt")) {
+            assert_eq!(String::from_utf8_lossy(&vm.text()), text, "{name}: texte");
+        }
     }
 }

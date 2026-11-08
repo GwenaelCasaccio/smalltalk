@@ -123,7 +123,7 @@
              (if (= argc (meth-nargs blk))
                  (begin (activate! blk argc rcv) 1)
                  0)))
-          (else 0))))
+          (else (run-prim! n argc)))))
 
 (define (send! sel argc super)
   (let ((rcv (oop-at ip-ctx (- ip-sp (+ argc 1)))))
