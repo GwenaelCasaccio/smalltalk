@@ -1,0 +1,32 @@
+true
+false
+(3 6 )
+(2 6 )
+nil
+OrderedCollection ((1 6 ) (7 13 ) )
+false
+true
+true
+(4 8 )
+(4 5 )
+OrderedCollection ((2 6 ) (11 14 ) )
+OrderedCollection ((1 6 ) (8 11 ) )
+true
+(4 6 )
+OrderedCollection ((4 7 ) (8 11 ) )
+false
+false
+(1 4 )
+(1 4 )
+true
+(2 5 )
+(2 7 )
+(1 1 )
+true
+false
+OrderedCollection ((1 1 ) (2 4 ) (4 4 ) (5 5 ) )
+nothing to repeat at 1 in *a
+unterminated [ in a[bc
+trailing backslash in a\
+bad range in [z-a]
+Regex(a+b)
