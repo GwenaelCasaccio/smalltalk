@@ -62,5 +62,21 @@ Langage minimal à syntaxe Lisp compilé vers la VM ; cible d'un futur langage d
 ## Idées futures (non faites)
 Assembleur/désassembleur texte, `swap`/`over` (refusés pour l'instant), flottants (`f64`), I/O réelle.
 
-## Plan Smalltalk (décidé, non commencé)
-Runtime d'une VM Smalltalk-80 écrite en Lisp : interpréteur de bytecodes, contextes alloués dans le tas, GC copiant (Cheney), SmallIntegers tagués, lookup + cache global, primitives numérotées, processus/scheduler, compilateur Smalltalk **écrit en Lisp** (auto-hébergé), syntaxe de classes GNU Smalltalk. **Pas de retour non local** : `^` seulement au niveau méthode ou dans un bloc inliné (`ifTrue:`, `whileTrue:`, `and:`, `or:`, `to:do:`), sinon erreur de compilation ; exceptions (`on:do:`, `ensure:`) par déroulement géré par le runtime. Aucune modification de la VM prévue hors besoins d'outillage (ex. `GetChar` pour l'entrée).
+## Smalltalk (runtime en Lisp)
+Runtime d'une VM Smalltalk-80 écrite en Lisp : interpréteur de bytecodes, contextes dans le tas, GC copiant (Cheney), SmallIntegers tagués, primitives numérotées, compilateur Smalltalk **écrit en Lisp** (auto-hébergé), syntaxe de classes GNU. **Pas de retour non local** : `^` seulement au niveau méthode ou dans un bloc inliné (`ifTrue:`, `whileTrue:`, `and:`, `or:`, `to:do:`), sinon erreur de compilation ; exceptions (`on:do:`, `ensure:`) par déroulement géré par le runtime. La VM n'est pas modifiée.
+
+### Organisation
+- `st/NN-*.lisp` : sources du runtime, chargées par ordre alphabétique (`lisp st/*.lisp prog.lisp`). `10-object` (valeurs, tas, classes, symboles, lookup), `15-gc`, `20-bytecode` (opcodes, assembleur `asm-*`, désassembleur `disasm-method!`/`st-disasm`), `30-interp` (contextes, `run!`, `st-send*`, `st-backtrace`), `40-prims` (primitives).
+- `tests/smalltalk.rs` : pour chaque `tests/st/*.lisp`, compile `st/*.lisp` + le test et l'exécute. `.out` = entiers imprimés ; `.txt` (optionnel) = texte `putchar` ; `.err` = l'exécution doit échouer et son texte contenir ce contenu.
+- Les tests Lisp s'écrivent avec `check-eq` (affiche actuel/attendu puis `trap 1`).
+
+### Conventions du runtime
+- Valeur = entier tagué (bit 0 = 1, `st-int`/`int-val`) ou adresse alignée sur 8. Objet = `[classe][méta][champs]`, méta = `taille<<8 | format` (0 pointeurs, 1 octets, 2 mots bruts), bit 4 = copié (GC).
+- Le Lisp n'a pas de `+`/`*` modulaires : tout dépassement est une erreur VM (d'où les hachages masqués sur 32 bits, `*` des SmallIntegers limité à 32 bits). `trap` exige un littéral. Un nom de struct (`vec`, `htab`…) réserve ses accesseurs.
+- **GC** : seulement aux points sûrs (`gc-check!` avant send/super-send/push-block, `gc-ensure!` dans les primitives d'allocation). Ne jamais garder un objet dans une variable Lisp à travers un point sûr : le relire depuis la pile ou passer par `root-add!`/`root-get`. Tout nouveau global d'objet doit être ajouté à `gc-forward-roots!`. `heap-verify` vérifie la cohérence du tas (0 = OK).
+- Les noms de classes sont des symboles créés avant `Symbol` : `fix-symbol-classes!` les corrige à l'amorçage.
+- CompiledMethod `[nargs][ntemps][pile][littéraux][octets][sélecteur][classe][primitive]` ; les blocs sont des CompiledMethod séparés (littéral de `PUSH_BLOCK`). Context `[sender][pc][sp][méthode][receveur][outer][temps][pile]`. Primitive qui échoue = code de repli de la méthode.
+- Débogage : `st-disasm`, `st-backtrace` (affichée par `dnu!`/`st-fail!`), `trap 9` = erreur fatale du runtime, `trap 2` = tas plein, `trap 3` = doesNotUnderstand.
+
+### Étapes
+Faites : 1 outillage Lisp, 2 modèle objet, 3 bytecodes, 4 interpréteur, 5 primitives, 6 GC. À faire : 7 parser Smalltalk, 8 analyse + génération de bytecodes, 9 syntaxe de classes GNU, 10 noyau/bootstrap (`doesNotUnderstand:`, collections, `printNl`…), 11 processus/scheduler, 12 exceptions.
