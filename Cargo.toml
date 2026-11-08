@@ -6,3 +6,7 @@ default-run = "vm"
 
 [dependencies]
 memmap2 = "0.9.12"
+
+# les tests Smalltalk exécutent beaucoup de code dans la VM : sans optimisation ils sont ~20x plus lents
+[profile.test]
+opt-level = 3
