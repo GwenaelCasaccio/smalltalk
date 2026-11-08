@@ -1,0 +1,79 @@
+"Noyau : flux, Transcript, Smalltalk"
+
+Object subclass: Stream [
+  nextPut: c [ ^self subclassResponsibility ]
+  nextPutAll: aCollection [ aCollection do: [:c | self nextPut: c]. ^aCollection ]
+  print: x [ x printOn: self ]
+  display: x [ self nextPutAll: x displayString ]
+  << x [ self nextPutAll: x displayString ]
+  space [ self nextPut: (Character value: 32) ]
+  tab [ self nextPut: (Character value: 9) ]
+  nl [ self nextPut: (Character value: 10) ]
+  cr [ self nl ]
+  space: n [ n timesRepeat: [self space] ]
+  tab: n [ n timesRepeat: [self tab] ]
+]
+
+Stream subclass: WriteStream [
+  | buffer size |
+  WriteStream class >> on: aString [ ^self basicNew setBuffer: aString ]
+  WriteStream class >> with: aString [ ^(self on: aString) nextPutAll: aString; yourself ]
+  setBuffer: aString [ buffer := String new: (aString size max: 16). size := 0 ]
+  nextPut: c [
+    size = buffer size ifTrue: [
+      | nb |
+      nb := String new: buffer size * 2.
+      nb primReplaceFrom: 1 to: size with: buffer startingAt: 1.
+      buffer := nb].
+    size := size + 1.
+    buffer at: size put: c.
+    ^c
+  ]
+  nextPutAll: aCollection [
+    (aCollection isString)
+      ifTrue: [1 to: aCollection size do: [:i | self nextPut: (aCollection at: i)]]
+      ifFalse: [aCollection do: [:c | self nextPut: c]].
+    ^aCollection
+  ]
+  contents [ ^buffer copyFrom: 1 to: size ]
+  isEmpty [ ^size = 0 ]
+  size [ ^size ]
+  reset [ size := 0 ]
+]
+
+Stream subclass: ReadStream [
+  | coll pos |
+  ReadStream class >> on: aCollection [ ^self basicNew setColl: aCollection ]
+  setColl: c [ coll := c. pos := 0 ]
+  atEnd [ ^pos >= coll size ]
+  next [ self atEnd ifTrue: [^nil]. pos := pos + 1. ^coll at: pos ]
+  peek [ self atEnd ifTrue: [^nil]. ^coll at: pos + 1 ]
+  skip: n [ pos := pos + n ]
+  upToEnd [ | r | r := coll copyFrom: pos + 1 to: coll size. pos := coll size. ^r ]
+  do: aBlock [ [self atEnd] whileFalse: [aBlock value: self next] ]
+  reset [ pos := 0 ]
+]
+
+Stream subclass: TextCollector [
+  nextPut: c [ self primPutChar: c value ]
+  nextPutAll: aString [ self primPutString: aString displayString ]
+  show: aString [ self primPutString: aString displayString ]
+  showCr: aString [ self show: aString. self nl ]
+  display: x [ self show: x displayString ]
+  displayNl: x [ self showCr: x displayString ]
+  print: x [ self show: x printString ]
+  printNl: x [ self showCr: x printString ]
+]
+
+Object subclass: SystemDictionary [
+  at: key put: value [ <primitive: 80> ^self error: 'bad key' ]
+  at: key [ <primitive: 81> ^self error: 'key not found' ]
+  at: key ifAbsent: aBlock [ ^(self includesKey: key) ifTrue: [self at: key] ifFalse: [aBlock value] ]
+  includesKey: key [ <primitive: 82> ^false ]
+  printOn: aStream [ aStream nextPutAll: 'Smalltalk' ]
+]
+
+Eval [
+  Smalltalk := SystemDictionary basicNew.
+  Transcript := TextCollector basicNew
+]

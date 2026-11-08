@@ -124,7 +124,7 @@
        (if (int? (arg! argc 1)) (begin (putchar (int-val (arg! argc 1))) (prim-return! argc rcv)) 0))
       ((= n 51)
        (if (int? (arg! argc 1)) (begin (put-int (int-val (arg! argc 1))) (prim-return! argc rcv)) 0))
-      (else 0))))
+      (else (run-prim2! n argc)))))
 
 (define (def-prim! c sel nargs n)
   (class-add-method! c (st-symbol sel) (make-prim-method nargs n (st-symbol sel) c)))

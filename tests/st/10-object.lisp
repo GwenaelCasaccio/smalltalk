@@ -13,13 +13,13 @@
 (check-eq (!= st-true st-false) 1)
 
 ; hiérarchie et métaclasses
-(check-eq (class-super cls-smallint) cls-object)
+(check-eq (class-super (class-super (class-super (class-super cls-smallint)))) cls-object)
 (check-eq (class-super cls-symbol) cls-string)
 (check-eq (class-super cls-object) st-nil)
 (check-eq (class-super cls-true) cls-boolean)
 (check-eq (oop-class cls-object) (oop-class cls-object))
 (check-eq (class-super (oop-class cls-object)) cls-class)
-(check-eq (class-super (oop-class cls-smallint)) (oop-class cls-object))
+(check-eq (class-super (oop-class cls-smallint)) (oop-class (class-super cls-smallint)))
 (check-eq (oop-class (oop-class cls-smallint)) cls-metaclass)
 (check-eq (oop-class (oop-class cls-metaclass)) cls-metaclass)
 (check-eq (oop-class cls-class) (oop-class cls-class))

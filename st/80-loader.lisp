@@ -32,7 +32,14 @@
       c)))
 
 ; ajoute des variables d'instance (vecteur de noms C)
-(define (class-add-ivars! c names)
+(define (class-add-ivars! c all)
+  (let ((names (vec-new)) (i 0))
+    (while (< i (vec-len all))
+      (if (< (ivar-named (oop-at c cls-ivars) (vec-get all i)) 0) (vec-push! names (vec-get all i)))
+      (set! i (+ i 1)))
+    (class-add-ivars-new! c names)))
+
+(define (class-add-ivars-new! c names)
   (let ((old (oop-at c cls-ivars)) (n (vec-len names)) (fixed (class-fixed c)) (i 0))
     (let ((arr (array-new (+ fixed n))))
       (while (< i (oop-size old))
@@ -44,6 +51,14 @@
         (set! i (+ i 1)))
       (oop-at-put! c cls-ivars arr)
       (oop-at-put! c cls-fixed (st-int (+ fixed n))))))
+
+; indice de la variable d'instance `name` dans le tableau `arr`, ou -1
+(define (ivar-named arr name)
+  (let ((i 0) (found -1))
+    (while (< i (oop-size arr))
+      (if (st-str= (oop-at arr i) name) (set! found i))
+      (set! i (+ i 1)))
+    found))
 
 ; Association de la variable de classe `name` définie par `c` elle-même, ou 0
 (define (class-cvar-own c name)

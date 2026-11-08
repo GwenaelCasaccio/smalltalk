@@ -70,9 +70,15 @@
   (st-backtrace)
   (trap 9))
 
+; nom de la classe d'un objet ; "Foo class" pour une métaclasse
+(define (put-class-name! c)
+  (if (= (oop-class c) cls-metaclass)
+      (begin (st-put-str (class-name (oop-at c cls-this))) (put-str " class"))
+      (st-put-str (class-name c))))
+
 (define (dnu! sel rcv)
   (put-str "doesNotUnderstand: ")
-  (st-put-str (st-class-name rcv))
+  (put-class-name! (oop-class rcv))
   (put-str ">>")
   (st-put-str sel)
   (putchar 10)
@@ -125,10 +131,26 @@
                  0)))
           (else (run-prim! n argc)))))
 
+;  si la classe comprend `doesNotUnderstand:` (et `Message` existe), l'envoi est remplacé par
+; `rcv doesNotUnderstand: (Message selector args)` ; sinon erreur fatale
+(define (send-dnu! sel argc rcv)
+  (let ((dsel (st-symbol "doesNotUnderstand:")) (mc (find-class "Message")))
+    (if (and (!= mc 0) (lookup (oop-class rcv) dsel))
+        (let ((args (array-new argc)) (msg (new-instance mc)) (i 0))
+          (while (< i argc)
+            (oop-at-put! args i (arg! argc (+ i 1)))
+            (set! i (+ i 1)))
+          (oop-at-put! msg 0 sel)
+          (oop-at-put! msg 1 args)
+          (set! ip-sp (- ip-sp argc))
+          (push! msg)
+          (send! dsel 1 0))
+        (dnu! sel rcv))))
+
 (define (send! sel argc super)
   (let ((rcv (oop-at ip-ctx (- ip-sp (+ argc 1)))))
     (let ((m (lookup (if super (class-super (meth-owner (cur-method))) (oop-class rcv)) sel)))
-      (cond ((= m 0) (dnu! sel rcv))
+      (cond ((= m 0) (send-dnu! sel argc rcv))
             ((and (!= (meth-prim m) 0) (do-prim! (meth-prim m) argc)) 0)
             (else (activate! m argc st-nil))))))
 

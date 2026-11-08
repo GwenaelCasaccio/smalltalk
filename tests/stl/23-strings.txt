@@ -1,0 +1,49 @@
+'abcdef'
+5
+$h
+'HELLO'
+'olleh'
+true
+false
+true
+false
+true
+#abc
+'abc'
+OrderedCollection ('hello' 'world' 'foo' )
+1234
+2
+'ell'
+3
+false
+10
+x=42! 'q'	
+1
+2
+3
+'-42'
+'ff'
+ab
+x'x'
+	y
+1000000000
+9
+2
+3
+-4
+6
+1048576
+true
+true
+SmallInteger
+SmallInteger class
+Metaclass
+nil
+Integer
+true
+true
+false
+12
+12
+2
+3

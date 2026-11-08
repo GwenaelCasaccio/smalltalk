@@ -1,0 +1,222 @@
+"Noyau : Object, Class, Boolean, UndefinedObject, Message, Association"
+
+Object subclass: Message [
+  | selector args |
+  selector [ ^selector ]
+  arguments [ ^args ]
+  printOn: aStream [ aStream nextPutAll: selector ]
+]
+
+Object extend [
+  == other [ <primitive: 20> ]
+  = other [ ^self == other ]
+  ~= other [ ^(self = other) == false ]
+  ~~ other [ ^(self == other) == false ]
+  hash [ ^0 ]
+  identityHash [ ^0 ]
+  class [ <primitive: 21> ]
+  yourself [ ^self ]
+  isNil [ ^false ]
+  notNil [ ^true ]
+  isString [ ^false ]
+  isSymbol [ ^false ]
+  isNumber [ ^false ]
+  isInteger [ ^false ]
+  isCharacter [ ^false ]
+  isArray [ ^false ]
+  isClass [ ^false ]
+  ifNil: aBlock [ ^self ]
+  ifNotNil: aBlock [ ^aBlock numArgs = 0 ifTrue: [aBlock value] ifFalse: [aBlock value: self] ]
+  ifNil: nilBlock ifNotNil: notNilBlock [ ^self ifNotNil: notNilBlock ]
+  ifNotNil: notNilBlock ifNil: nilBlock [ ^self ifNotNil: notNilBlock ]
+  isKindOf: aClass [ ^self class == aClass or: [self class inheritsFrom: aClass] ]
+  isMemberOf: aClass [ ^self class == aClass ]
+  respondsTo: aSymbol [ ^self class canUnderstand: aSymbol ]
+  -> anObject [ ^Association key: self value: anObject ]
+  shallowCopy [ <primitive: 95> ^self ]
+  postCopy [ ^self ]
+  copy [ ^self shallowCopy postCopy ]
+  basicSize [ <primitive: 22> ^0 ]
+  size [ ^self basicSize ]
+  basicAt: index [ <primitive: 23> ^self checkIndex: index ]
+  basicAt: index put: value [ <primitive: 24> ^self checkIndex: index ]
+  checkIndex: index [
+    ^self error: 'Index value ' , index printString , ' out of range: only ' , self basicSize printString , ' elements'
+  ]
+  perform: aSymbol [ <primitive: 27> ^self error: 'perform: failed' ]
+  perform: aSymbol with: a [ <primitive: 28> ^self error: 'perform:with: failed' ]
+  perform: aSymbol with: a with: b [ <primitive: 29> ^self error: 'perform:with:with: failed' ]
+  perform: aSymbol withArguments: anArray [
+    anArray size = 0 ifTrue: [^self perform: aSymbol].
+    anArray size = 1 ifTrue: [^self perform: aSymbol with: (anArray at: 1)].
+    anArray size = 2 ifTrue: [^self perform: aSymbol with: (anArray at: 1) with: (anArray at: 2)].
+    ^self error: 'too many arguments'
+  ]
+  primPutChar: anInteger [ <primitive: 50> ^self ]
+  primPrintInt: anInteger [ <primitive: 51> ^self ]
+  primPutString: aString [ <primitive: 52> ^self ]
+  primError: aString [ <primitive: 90> ]
+  primDnu: aMessage [ <primitive: 91> ]
+  primBacktrace [ <primitive: 92> ]
+
+  printOn: aStream [
+    aStream nextPutAll: self class article; space; nextPutAll: self class name
+  ]
+  printString [
+    | s |
+    s := WriteStream on: (String new: 16).
+    self printOn: s.
+    ^s contents
+  ]
+  displayString [ ^self printString ]
+  displayNl [ Transcript showCr: self displayString ]
+  printNl [ Transcript showCr: self printString ]
+  display [ Transcript show: self displayString ]
+  print [ Transcript show: self printString ]
+
+  error: aString [ ^self primError: aString ]
+  halt [ ^self error: 'halt called' ]
+  subclassResponsibility [ ^self error: 'This method is a subclass responsibility' ]
+  doesNotUnderstand: aMessage [ ^self primDnu: aMessage ]
+  assert: aBoolean [ aBoolean ifFalse: [^self error: 'Assertion failed'] ]
+]
+
+Class extend [
+  superclass [ <primitive: 71> ]
+  name [ <primitive: 72> ]
+  isClass [ ^true ]
+  printOn: aStream [ aStream nextPutAll: self name ]
+  article [ ^(self name at: 1) isVowel ifTrue: ['an'] ifFalse: ['a'] ]
+  new [ ^self basicNew ]
+  new: size [ ^self basicNew: size ]
+  basicNew [ <primitive: 40> ^self error: 'cannot instantiate' ]
+  basicNew: size [ <primitive: 41> ^self error: 'cannot instantiate with this size' ]
+  subclass: aSymbol [ <primitive: 74> ^self error: 'cannot create subclass' ]
+  subclass: aSymbol instanceVariableNames: iv classVariableNames: cv package: p [
+    ^(self subclass: aSymbol) instanceVariableNames: iv
+  ]
+  subclass: aSymbol instanceVariableNames: iv classVariableNames: cv poolDictionaries: pd category: c [
+    ^(self subclass: aSymbol) instanceVariableNames: iv
+  ]
+  instanceVariableNames: aString [ <primitive: 77> ^self error: 'bad instance variable names' ]
+  canUnderstand: aSymbol [ <primitive: 75> ^false ]
+  inheritsFrom: aClass [
+    | c |
+    c := self superclass.
+    [c == nil] whileFalse: [
+      c == aClass ifTrue: [^true].
+      c := c superclass].
+    ^false
+  ]
+  allSuperclasses [
+    | r c |
+    r := OrderedCollection new.
+    c := self superclass.
+    [c == nil] whileFalse: [r add: c. c := c superclass].
+    ^r
+  ]
+]
+
+Metaclass extend [
+  superclass [ <primitive: 71> ]
+  soleInstance [ <primitive: 73> ]
+  name [ ^self soleInstance name , ' class' ]
+  printOn: aStream [ aStream nextPutAll: self name ]
+  article [ ^'a' ]
+  inheritsFrom: aClass [
+    | c |
+    c := self superclass.
+    [c == nil] whileFalse: [
+      c == aClass ifTrue: [^true].
+      c := c superclass].
+    ^false
+  ]
+  canUnderstand: aSymbol [ <primitive: 75> ^false ]
+]
+
+Boolean extend [
+  isBoolean [ ^true ]
+  displayString [ ^self printString ]
+]
+
+True extend [
+  ifTrue: aBlock [ ^aBlock value ]
+  ifFalse: aBlock [ ^nil ]
+  ifTrue: tb ifFalse: fb [ ^tb value ]
+  ifFalse: fb ifTrue: tb [ ^tb value ]
+  and: aBlock [ ^aBlock value ]
+  or: aBlock [ ^true ]
+  & other [ ^other ]
+  not [ ^false ]
+  xor: other [ ^other not ]
+  printOn: aStream [ aStream nextPutAll: 'true' ]
+]
+
+False extend [
+  ifTrue: aBlock [ ^nil ]
+  ifFalse: aBlock [ ^aBlock value ]
+  ifTrue: tb ifFalse: fb [ ^fb value ]
+  ifFalse: fb ifTrue: tb [ ^fb value ]
+  and: aBlock [ ^false ]
+  or: aBlock [ ^aBlock value ]
+  & other [ ^false ]
+  not [ ^true ]
+  xor: other [ ^other ]
+  printOn: aStream [ aStream nextPutAll: 'false' ]
+]
+
+UndefinedObject extend [
+  isNil [ ^true ]
+  notNil [ ^false ]
+  ifNil: aBlock [ ^aBlock value ]
+  ifNotNil: aBlock [ ^nil ]
+  ifNil: nilBlock ifNotNil: notNilBlock [ ^nilBlock value ]
+  ifNotNil: notNilBlock ifNil: nilBlock [ ^nilBlock value ]
+  printOn: aStream [ aStream nextPutAll: 'nil' ]
+]
+
+Association extend [
+  Association class >> key: k value: v [ ^self basicNew setKey: k value: v ]
+  setKey: k value: v [ key := k. value := v ]
+  key [ ^key ]
+  value [ ^value ]
+  value: v [ value := v ]
+  = other [ ^(other isKindOf: Association) and: [key = other key and: [value = other value]] ]
+  hash [ ^key hash ]
+  printOn: aStream [ aStream print: key; nextPutAll: '->'; print: value ]
+]
+
+BlockClosure extend [
+  numArgs [ ^method numArgs ]
+  value [ <primitive: 100> ^self error: 'wrong argument count' ]
+  value: a [ <primitive: 101> ^self error: 'wrong argument count' ]
+  value: a value: b [ <primitive: 102> ^self error: 'wrong argument count' ]
+  value: a value: b value: c [ <primitive: 103> ^self error: 'wrong argument count' ]
+  value: a value: b value: c value: d [ <primitive: 104> ^self error: 'wrong argument count' ]
+  valueWithArguments: anArray [
+    anArray size = 0 ifTrue: [^self value].
+    anArray size = 1 ifTrue: [^self value: (anArray at: 1)].
+    anArray size = 2 ifTrue: [^self value: (anArray at: 1) value: (anArray at: 2)].
+    anArray size = 3 ifTrue: [^self value: (anArray at: 1) value: (anArray at: 2) value: (anArray at: 3)].
+    ^self value: (anArray at: 1) value: (anArray at: 2) value: (anArray at: 3) value: (anArray at: 4)
+  ]
+  whileTrue: aBlock [
+    [self value] whileTrue: [aBlock value].
+    ^nil
+  ]
+  whileFalse: aBlock [
+    [self value] whileFalse: [aBlock value].
+    ^nil
+  ]
+  whileTrue [ [self value] whileTrue. ^nil ]
+  whileFalse [ [self value] whileFalse. ^nil ]
+  repeat [ [self value] repeat ]
+  printOn: aStream [ aStream nextPutAll: 'a BlockClosure' ]
+]
+
+CompiledMethod extend [
+  numArgs [ ^numArgs ]
+  selector [ ^selector ]
+  methodClass [ ^methodClass ]
+  printOn: aStream [ aStream print: methodClass; nextPutAll: '>>'; print: selector ]
+]

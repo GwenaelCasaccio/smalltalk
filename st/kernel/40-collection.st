@@ -1,0 +1,383 @@
+"Noyau : collections"
+
+Collection extend [
+  do: aBlock [ ^self subclassResponsibility ]
+  isEmpty [ ^self size = 0 ]
+  notEmpty [ ^self size > 0 ]
+  size [ | n | n := 0. self do: [:e | n := n + 1]. ^n ]
+  includes: x [ | r | r := false. self do: [:e | e = x ifTrue: [r := true]]. ^r ]
+  inject: acc into: aBlock [
+    | r |
+    r := acc.
+    self do: [:e | r := aBlock value: r value: e].
+    ^r
+  ]
+  detect: aBlock ifNone: noneBlock [
+    | found r |
+    found := false.
+    self do: [:e | (found not and: [aBlock value: e]) ifTrue: [found := true. r := e]].
+    ^found ifTrue: [r] ifFalse: [noneBlock value]
+  ]
+  detect: aBlock [ ^self detect: aBlock ifNone: [self error: 'Element not found'] ]
+  anySatisfy: aBlock [ | r | r := false. self do: [:e | (aBlock value: e) ifTrue: [r := true]]. ^r ]
+  allSatisfy: aBlock [ | r | r := true. self do: [:e | (aBlock value: e) ifFalse: [r := false]]. ^r ]
+  count: aBlock [ ^self inject: 0 into: [:n :e | (aBlock value: e) ifTrue: [n + 1] ifFalse: [n]] ]
+  do: aBlock separatedBy: sepBlock [
+    | first |
+    first := true.
+    self do: [:e | first ifTrue: [first := false] ifFalse: [sepBlock value]. aBlock value: e]
+  ]
+  select: aBlock [
+    | r |
+    r := OrderedCollection new.
+    self do: [:e | (aBlock value: e) ifTrue: [r add: e]].
+    ^r
+  ]
+  reject: aBlock [ ^self select: [:e | (aBlock value: e) not] ]
+  collect: aBlock [
+    | r |
+    r := OrderedCollection new.
+    self do: [:e | r add: (aBlock value: e)].
+    ^r
+  ]
+  asArray [ ^self asOrderedCollection asArray ]
+  asOrderedCollection [
+    | r |
+    r := OrderedCollection new.
+    self do: [:e | r add: e].
+    ^r
+  ]
+  max [ ^self inject: self anyOne into: [:a :b | a max: b] ]
+  min [ ^self inject: self anyOne into: [:a :b | a min: b] ]
+  anyOne [
+    | found r |
+    found := false.
+    self do: [:e | found ifFalse: [found := true. r := e]].
+    ^found ifTrue: [r] ifFalse: [self error: 'collection is empty']
+  ]
+  printOn: aStream [
+    aStream nextPutAll: self class name; nextPutAll: ' ('.
+    self do: [:e | aStream print: e; space].
+    aStream nextPut: $)
+  ]
+]
+
+SequenceableCollection extend [
+  first [ ^self at: 1 ]
+  last [ ^self at: self size ]
+  do: aBlock [
+    | i n |
+    i := 1. n := self size.
+    [i <= n] whileTrue: [aBlock value: (self at: i). i := i + 1]
+  ]
+  doWithIndex: aBlock [
+    1 to: self size do: [:i | aBlock value: (self at: i) value: i]
+  ]
+  keysAndValuesDo: aBlock [
+    1 to: self size do: [:i | aBlock value: i value: (self at: i)]
+  ]
+  reverseDo: aBlock [
+    | i |
+    i := self size.
+    [i >= 1] whileTrue: [aBlock value: (self at: i). i := i - 1]
+  ]
+  with: other do: aBlock [
+    1 to: self size do: [:i | aBlock value: (self at: i) value: (other at: i)]
+  ]
+  indexOf: x [
+    1 to: self size do: [:i | (self at: i) = x ifTrue: [^i]].
+    ^0
+  ]
+  = other [
+    self class == other class ifFalse: [^false].
+    self size = other size ifFalse: [^false].
+    1 to: self size do: [:i | (self at: i) = (other at: i) ifFalse: [^false]].
+    ^true
+  ]
+  hash [ ^self size ]
+  copyFrom: start to: stop [
+    | r |
+    r := self copyEmpty: (stop - start + 1 max: 0).
+    r primReplaceFrom: 1 to: stop - start + 1 with: self startingAt: start.
+    ^r
+  ]
+  copyFrom: start [ ^self copyFrom: start to: self size ]
+  copyEmpty: n [ ^self class new: n ]
+  primReplaceFrom: start to: stop with: src startingAt: srcStart [
+    <primitive: 96>
+    | j |
+    j := srcStart.
+    start to: stop do: [:i | self at: i put: (src at: j). j := j + 1]
+  ]
+  , other [
+    | r n |
+    n := self size.
+    r := self copyEmpty: n + other size.
+    r primReplaceFrom: 1 to: n with: self startingAt: 1.
+    r primReplaceFrom: n + 1 to: n + other size with: other startingAt: 1.
+    ^r
+  ]
+  reverse [
+    | r n |
+    n := self size.
+    r := self copyEmpty: n.
+    1 to: n do: [:i | r at: i put: (self at: n - i + 1)].
+    ^r
+  ]
+  reversed [ ^self reverse ]
+  collect: aBlock [
+    | r |
+    r := Array new: self size.
+    1 to: self size do: [:i | r at: i put: (aBlock value: (self at: i))].
+    ^r
+  ]
+  asArray [ ^self collect: [:e | e] ]
+  isEmpty [ ^self size = 0 ]
+  sort [ ^self sort: [:a :b | a <= b] ]
+  sort: aBlock [
+    | n |
+    n := self size.
+    2 to: n do: [:i | | x j |
+      x := self at: i.
+      j := i - 1.
+      [j >= 1 and: [(aBlock value: (self at: j) value: x) not]] whileTrue: [
+        self at: j + 1 put: (self at: j).
+        j := j - 1].
+      self at: j + 1 put: x]
+  ]
+  asSortedArray [ ^self asArray sort; yourself ]
+  asSortedArray: aBlock [ ^self asArray sort: aBlock; yourself ]
+]
+
+ArrayedCollection extend [
+  size [ ^self basicSize ]
+  at: i [ ^self basicAt: i ]
+  at: i put: v [ ^self basicAt: i put: v ]
+  add: x [ ^self shouldNotImplement ]
+  shouldNotImplement [ ^self error: 'This method should not be called for instances of this class' ]
+]
+
+ArrayedCollection class extend [
+  with: a [ ^(self new: 1) at: 1 put: a; yourself ]
+  with: a with: b [ ^(self new: 2) at: 1 put: a; at: 2 put: b; yourself ]
+  with: a with: b with: c [ ^(self new: 3) at: 1 put: a; at: 2 put: b; at: 3 put: c; yourself ]
+  with: a with: b with: c with: d [ ^(self new: 4) at: 1 put: a; at: 2 put: b; at: 3 put: c; at: 4 put: d; yourself ]
+  new [ ^self new: 0 ]
+]
+
+Array extend [
+  isArray [ ^true ]
+  printOn: aStream [
+    aStream nextPut: $(.
+    self do: [:e | aStream print: e; space].
+    aStream nextPut: $)
+  ]
+]
+
+Interval extend [
+  collect: aBlock [
+    | r |
+    r := OrderedCollection new.
+    self do: [:e | r add: (aBlock value: e)].
+    ^r asArray
+  ]
+  printOn: aStream [
+    aStream nextPut: $(.
+    self do: [:e | aStream print: e; space].
+    aStream nextPut: $)
+  ]
+]
+
+Collection subclass: OrderedCollection [
+  | items firstIndex lastIndex |
+  OrderedCollection class >> new [ ^self basicNew init: 8 ]
+  OrderedCollection class >> new: n [ ^self basicNew init: (n max: 4) ]
+  OrderedCollection class >> with: a [ ^self new add: a; yourself ]
+  OrderedCollection class >> with: a with: b [ ^self new add: a; add: b; yourself ]
+  OrderedCollection class >> with: a with: b with: c [ ^self new add: a; add: b; add: c; yourself ]
+  init: n [ items := Array new: n. firstIndex := 1. lastIndex := 0 ]
+  size [ ^lastIndex - firstIndex + 1 ]
+  at: i [
+    (i between: 1 and: self size) ifFalse: [^self checkIndex: i].
+    ^items at: firstIndex + i - 1
+  ]
+  at: i put: v [
+    (i between: 1 and: self size) ifFalse: [^self checkIndex: i].
+    ^items at: firstIndex + i - 1 put: v
+  ]
+  checkIndex: i [ ^self error: 'Index value ' , i printString , ' out of range: only ' , self size printString , ' elements' ]
+  grow [
+    | n |
+    n := Array new: items size * 2.
+    n primReplaceFrom: 1 to: lastIndex - firstIndex + 1 with: items startingAt: firstIndex.
+    lastIndex := lastIndex - firstIndex + 1.
+    firstIndex := 1.
+    items := n
+  ]
+  add: x [
+    lastIndex = items size ifTrue: [self grow].
+    lastIndex := lastIndex + 1.
+    items at: lastIndex put: x.
+    ^x
+  ]
+  addLast: x [ ^self add: x ]
+  addFirst: x [
+    firstIndex = 1 ifTrue: [self growFront].
+    firstIndex := firstIndex - 1.
+    items at: firstIndex put: x.
+    ^x
+  ]
+  growFront [
+    | n k |
+    k := items size.
+    n := Array new: k * 2.
+    n primReplaceFrom: k + 1 to: k + (lastIndex - firstIndex + 1) with: items startingAt: firstIndex.
+    lastIndex := k + (lastIndex - firstIndex + 1).
+    firstIndex := k + 1.
+    items := n
+  ]
+  addAll: aCollection [ aCollection do: [:e | self add: e]. ^aCollection ]
+  removeFirst [
+    | x |
+    self isEmpty ifTrue: [^self error: 'access beyond end of object'].
+    x := items at: firstIndex.
+    items at: firstIndex put: nil.
+    firstIndex := firstIndex + 1.
+    ^x
+  ]
+  removeLast [
+    | x |
+    self isEmpty ifTrue: [^self error: 'access beyond end of object'].
+    x := items at: lastIndex.
+    items at: lastIndex put: nil.
+    lastIndex := lastIndex - 1.
+    ^x
+  ]
+  remove: x ifAbsent: aBlock [
+    1 to: self size do: [:i |
+      (self at: i) = x ifTrue: [
+        i to: self size - 1 do: [:j | self at: j put: (self at: j + 1)].
+        self removeLast.
+        ^x]].
+    ^aBlock value
+  ]
+  remove: x [ ^self remove: x ifAbsent: [self error: 'Object not found'] ]
+  do: aBlock [
+    | i |
+    i := firstIndex.
+    [i <= lastIndex] whileTrue: [aBlock value: (items at: i). i := i + 1]
+  ]
+  first [ ^self at: 1 ]
+  last [ ^self at: self size ]
+  asOrderedCollection [ ^self ]
+  asArray [
+    | r |
+    r := Array new: self size.
+    r primReplaceFrom: 1 to: self size with: items startingAt: firstIndex.
+    ^r
+  ]
+  copyEmpty: n [ ^self class new ]
+  primReplaceFrom: start to: stop with: src startingAt: srcStart [
+    | j |
+    j := srcStart.
+    start to: stop do: [:i |
+      i > self size ifTrue: [self add: nil].
+      self at: i put: (src at: j). j := j + 1]
+  ]
+  copyFrom: start to: stop [
+    | r |
+    r := OrderedCollection new.
+    start to: stop do: [:i | r add: (self at: i)].
+    ^r
+  ]
+  reverse [ | r | r := OrderedCollection new. self reverseDo: [:e | r add: e]. ^r ]
+  reverseDo: aBlock [ self size to: 1 by: -1 do: [:i | aBlock value: (self at: i)] ]
+  , other [ | r | r := self copy. r addAll: other. ^r ]
+  copy [ | r | r := OrderedCollection new. self do: [:e | r add: e]. ^r ]
+  indexOf: x [ 1 to: self size do: [:i | (self at: i) = x ifTrue: [^i]]. ^0 ]
+  = other [
+    (other isKindOf: OrderedCollection) ifFalse: [^false].
+    self size = other size ifFalse: [^false].
+    1 to: self size do: [:i | (self at: i) = (other at: i) ifFalse: [^false]].
+    ^true
+  ]
+  collect: aBlock [ | r | r := OrderedCollection new. self do: [:e | r add: (aBlock value: e)]. ^r ]
+  sort: aBlock [ | a | a := self asArray. a sort: aBlock. 1 to: a size do: [:i | self at: i put: (a at: i)] ]
+  sort [ ^self sort: [:a :b | a <= b] ]
+  doWithIndex: aBlock [ 1 to: self size do: [:i | aBlock value: (self at: i) value: i] ]
+  keysAndValuesDo: aBlock [ 1 to: self size do: [:i | aBlock value: i value: (self at: i)] ]
+  with: other do: aBlock [ 1 to: self size do: [:i | aBlock value: (self at: i) value: (other at: i)] ]
+  isEmpty [ ^lastIndex < firstIndex ]
+]
+
+Collection subclass: Dictionary [
+  | keys values count |
+  Dictionary class >> new [ ^self basicNew init: 8 ]
+  init: n [ keys := Array new: n. values := Array new: n. count := 0 ]
+  size [ ^count ]
+  capacity [ ^keys size ]
+  slotFor: k [
+    | i |
+    i := k hash \\ keys size + 1.
+    [(keys at: i) isNil or: [(keys at: i) = k]] whileFalse: [i := i \\ keys size + 1].
+    ^i
+  ]
+  grow [
+    | ok ov |
+    ok := keys. ov := values.
+    self init: ok size * 2.
+    1 to: ok size do: [:i | (ok at: i) isNil ifFalse: [self at: (ok at: i) put: (ov at: i)]]
+  ]
+  at: k put: v [
+    | i |
+    count * 2 >= keys size ifTrue: [self grow].
+    i := self slotFor: k.
+    (keys at: i) isNil ifTrue: [count := count + 1. keys at: i put: k].
+    values at: i put: v.
+    ^v
+  ]
+  at: k ifAbsent: aBlock [
+    | i |
+    i := self slotFor: k.
+    (keys at: i) isNil ifTrue: [^aBlock value].
+    ^values at: i
+  ]
+  at: k [ ^self at: k ifAbsent: [self error: 'key not found'] ]
+  at: k ifAbsentPut: aBlock [ ^self at: k ifAbsent: [self at: k put: aBlock value] ]
+  includesKey: k [ ^(keys at: (self slotFor: k)) notNil ]
+  removeKey: k [
+    | ok ov r |
+    (self includesKey: k) ifFalse: [^self error: 'key not found'].
+    ok := keys. ov := values.
+    r := ov at: (self slotFor: k).
+    self init: ok size.
+    1 to: ok size do: [:i |
+      ((ok at: i) notNil and: [(ok at: i) ~= k]) ifTrue: [self at: (ok at: i) put: (ov at: i)]].
+    ^r
+  ]
+  keysAndValuesDo: aBlock [
+    1 to: keys size do: [:i | (keys at: i) isNil ifFalse: [aBlock value: (keys at: i) value: (values at: i)]]
+  ]
+  do: aBlock [ self keysAndValuesDo: [:k :v | aBlock value: v] ]
+  keysDo: aBlock [ self keysAndValuesDo: [:k :v | aBlock value: k] ]
+  keys [ | r | r := OrderedCollection new. self keysDo: [:k | r add: k]. ^r ]
+  values [ | r | r := OrderedCollection new. self do: [:v | r add: v]. ^r ]
+  associationsDo: aBlock [ self keysAndValuesDo: [:k :v | aBlock value: k -> v] ]
+  printOn: aStream [
+    aStream nextPutAll: self class name; nextPutAll: ' ('.
+    self keysAndValuesDo: [:k :v | aStream print: k; nextPutAll: '->'; print: v; space].
+    aStream nextPut: $)
+  ]
+]
+
+Collection subclass: Set [
+  | dict |
+  Set class >> new [ ^self basicNew init ]
+  init [ dict := Dictionary new ]
+  size [ ^dict size ]
+  add: x [ dict at: x put: x. ^x ]
+  addAll: c [ c do: [:e | self add: e]. ^c ]
+  includes: x [ ^dict includesKey: x ]
+  remove: x [ ^dict removeKey: x ]
+  do: aBlock [ dict keysDo: aBlock ]
+]

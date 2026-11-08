@@ -1,0 +1,86 @@
+"Noyau : String, Symbol"
+
+String extend [
+  isString [ ^true ]
+  at: i [ ^Character value: (self basicAt: i) ]
+  at: i put: c [ self basicAt: i put: c value. ^c ]
+  size [ ^self basicSize ]
+  hash [ <primitive: 30> ^0 ]
+  = other [
+    <primitive: 31>
+    ^false
+  ]
+  < other [
+    | n |
+    n := self size min: other size.
+    1 to: n do: [:i |
+      (self at: i) = (other at: i) ifFalse: [^(self at: i) < (other at: i)]].
+    ^self size < other size
+  ]
+  asSymbol [ <primitive: 34> ^self error: 'cannot convert to symbol' ]
+  asString [ ^self ]
+  displayString [ ^self ]
+  printOn: aStream [ aStream nextPut: $'; nextPutAll: self; nextPut: $' ]
+  displayNl [ Transcript showCr: self ]
+  isEmpty [ ^self size = 0 ]
+  copyEmpty: n [ ^String new: n ]
+  includes: c [
+    1 to: self size do: [:i | (self at: i) = c ifTrue: [^true]].
+    ^false
+  ]
+  asUppercase [ | r | r := self copyEmpty: self size. 1 to: self size do: [:i | r at: i put: (self at: i) asUppercase]. ^r ]
+  asLowercase [ | r | r := self copyEmpty: self size. 1 to: self size do: [:i | r at: i put: (self at: i) asLowercase]. ^r ]
+  startsWith: p [
+    p size > self size ifTrue: [^false].
+    1 to: p size do: [:i | (self at: i) = (p at: i) ifFalse: [^false]].
+    ^true
+  ]
+  asInteger [
+    | n neg start |
+    self isEmpty ifTrue: [^nil].
+    neg := (self at: 1) = $-.
+    start := neg ifTrue: [2] ifFalse: [1].
+    start > self size ifTrue: [^nil].
+    n := 0.
+    start to: self size do: [:i |
+      (self at: i) isDigit ifFalse: [^nil].
+      n := n * 10 + (self at: i) digitValue].
+    ^neg ifTrue: [n negated] ifFalse: [n]
+  ]
+  substrings [
+    | r s |
+    r := OrderedCollection new.
+    s := WriteStream on: (String new: 8).
+    self do: [:c |
+      c isSeparator
+        ifTrue: [s isEmpty ifFalse: [r add: s contents. s reset]]
+        ifFalse: [s nextPut: c]].
+    s isEmpty ifFalse: [r add: s contents].
+    ^r
+  ]
+  lines [ ^self substrings ]
+]
+
+String class extend [
+  new [ ^self new: 0 ]
+  new: n withAll: c [ | s | s := self new: n. 1 to: n do: [:i | s at: i put: c]. ^s ]
+]
+
+Symbol extend [
+  isSymbol [ ^true ]
+  isString [ ^true ]
+  asSymbol [ ^self ]
+  asString [ <primitive: 35> ^self ]
+  = other [ ^self == other ]
+  hash [ <primitive: 30> ^0 ]
+  copyEmpty: n [ ^String new: n ]
+  printOn: aStream [ aStream nextPut: $#; nextPutAll: self ]
+  displayString [ ^self asString ]
+  numArgs [
+    | n |
+    n := 0.
+    1 to: self size do: [:i | (self at: i) = $: ifTrue: [n := n + 1]].
+    n = 0 ifTrue: [(self at: 1) isLetter ifFalse: [^1]].
+    ^n
+  ]
+]
