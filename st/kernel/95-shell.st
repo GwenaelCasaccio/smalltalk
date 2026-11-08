@@ -266,6 +266,8 @@ Object subclass: LineEditor [
 
 Object subclass: Shell [
   Editor := nil.
+  Pending := nil.
+  Quiet := false.
   Shell class >> editor [
     Editor isNil ifTrue: [Editor := LineEditor new].
     ^Editor
@@ -347,6 +349,7 @@ Object subclass: Shell [
                 (text at: 1) value = 58
                   ifTrue: [
                     (self command: (self trim: text)) ifTrue: [done := true].
+                    Pending notNil ifTrue: [result := Pending. Pending := nil. done := true].
                     text := '']
                   ifFalse: [result := text. done := true]]]]].
     ^result
@@ -357,12 +360,22 @@ Object subclass: Shell [
     (cmd = ':quit' or: [cmd = ':q']) ifTrue: [^true].
     cmd = ':help' ifTrue: [self help. ^false].
     cmd = ':clear' ifTrue: [Transcript show: Ansi clearScreen. ^false].
+    (cmd startsWith: ':load ') ifTrue: [self load: (self trim: (cmd copyFrom: 7 to: cmd size)). ^false].
     cmd = ':keys' ifTrue: [self keyTester. ^false].
     cmd = ':history' ifTrue: [
       self editor history doWithIndex: [:h :i | Transcript show: (Ansi gray: i printString, ' '); show: (Highlighter highlight: h); nl].
       ^false].
     Transcript show: (Ansi red: 'commande inconnue : ', cmd); nl.
     ^false
+  ]
+
+  "charge un fichier .st : son texte est évalué par le REPL (sans afficher de résultat)"
+  Shell class >> load: path [
+    | text |
+    text := Fs primSys: 11 a: (Fs expand: path) b: nil.
+    text < 0 ifTrue: [Transcript show: (Ansi red: path , ': ' , (FileError describe: 0 - text)); nl. ^nil].
+    Pending := Fs primFetch.
+    Quiet := true
   ]
 
   Shell class >> help [
@@ -373,7 +386,7 @@ Object subclass: Shell [
       '  Ctrl-K Ctrl-U supprime fin/début · Ctrl-Y colle · Ctrl-T échange · Ctrl-L efface l''écran'
       '  ↑ ↓ / Ctrl-P Ctrl-N historique · PageUp/PageDown premier/dernier · Ctrl-R recherche'
       '  Tab complète les noms de globales · [ ( { ou '' non fermés : saisie sur plusieurs lignes'
-      'Commandes : :help :quit :clear :history :keys'
+      'Commandes : :help :quit :clear :history :keys :load fichier.st'
       'La variable _ contient le dernier résultat ; les variables non déclarées sont persistantes.')
       do: [:l | Transcript showCr: l]
   ]
@@ -391,6 +404,7 @@ Object subclass: Shell [
   ]
 
   Shell class >> printResult: v [
+    Quiet ifTrue: [Quiet := false. Terminal flush. ^self].
     Transcript show: (Ansi gray: '=> '); show: v shellString; nl.
     Terminal flush
   ]

@@ -236,3 +236,21 @@ fn file_errors_are_reported_and_recoverable() {
     assert!(out.contains("Error: /nope: No such file or directory"), "{out}");
     assert!(out.contains("=> 3"), "{out}");
 }
+
+#[test]
+fn load_evaluates_a_file_silently() {
+    let fs = vm::fs::MemFs::new();
+    let mut keys = typed("Fs write: '/p.st' with: 'Object subclass: Pt [ x [ ^7 ] ]'\n:load /p.st\nPt new x\n:load /nope.st\n");
+    keys.push(ctrl('d'));
+    let out = strip_ansi(&shell_with(keys, Some(fs)));
+    assert!(out.contains("=> 7"), "{out}");
+    assert!(out.contains("/nope.st: No such file or directory"), "{out}");
+    assert!(!out.contains("=> nil"), "{out}");
+}
+
+#[test]
+fn sh_runs_external_commands() {
+    let out = fs_session("sh run: 'echo salut'\nsh status\n");
+    assert!(out.contains("salut"), "{out}");
+    assert!(out.contains("=> 0"), "{out}");
+}
