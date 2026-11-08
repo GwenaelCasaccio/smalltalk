@@ -35,6 +35,7 @@
 (define cls-string 0)
 (define cls-symbol 0)
 (define cls-bytearray 0)
+(define cls-method 0)
 
 (define (oop-class o) (if (int? o) cls-smallint (load o)))
 (define (set-oop-class! o c) (store o c))
@@ -209,6 +210,7 @@
   (set! cls-string (make-class "String" cls-object fmt-bytes 0))
   (set! cls-symbol (make-class "Symbol" cls-string fmt-bytes 0))
   (set! cls-bytearray (make-class "ByteArray" cls-object fmt-bytes 0))
+  (set! cls-method (make-class "CompiledMethod" cls-object fmt-ptr 8))
   (set-oop-class! st-nil cls-undefined)
   (set-oop-class! st-true cls-true)
   (set-oop-class! st-false cls-false)
