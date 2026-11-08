@@ -1,0 +1,55 @@
+(define (check-ast src expected)
+  (let ((got (parse-dump src)))
+    (if (!= (strcmp got expected) 0)
+        (begin (put-str got) (putchar 10) (put-str expected) (putchar 10) (trap 1)))))
+
+(check-ast "3 + 4" "(doit (+ 3 4))")
+(check-ast "3 + 4 * 5" "(doit (* (+ 3 4) 5))")
+(check-ast "a foo bar" "(doit (bar (foo a)))")
+(check-ast "a at: 1 put: 2 + 3" "(doit (at:put: a 1 (+ 2 3)))")
+(check-ast "a foo: b bar + 1" "(doit (foo: a (+ (bar b) 1)))")
+(check-ast "x := y := 3" "(doit (:= x (:= y 3)))")
+(check-ast "'it''s' size. #foo. #foo:bar:. $a" "(doit (size 'it's'))\n(doit #foo)\n(doit #foo:bar:)\n(doit $a)")
+(check-ast "-5 abs" "(doit (abs -5))")
+(check-ast "(1 + 2) * 3" "(doit (* (+ 1 2) 3))")
+(check-ast "a foo; bar: 1; + 2" "(doit (cascade a (foo) (bar: 1) (+ 2)))")
+(check-ast "Transcript show: 'a'; cr" "(doit (cascade Transcript (show: 'a') (cr)))")
+(check-ast "a foo bar; baz" "(doit (cascade (foo a) (bar) (baz)))")
+(check-ast "[]" "(doit [ |  | ])")
+(check-ast "[:a :b | a + b]" "(doit [a b |  | (+ a b) ])")
+(check-ast "[:a | | t u | t := a. t]" "(doit [a | t u | (:= t a) t ])")
+(check-ast "[:a]" "(doit [a |  | ])")
+(check-ast "[ ^ 3 ]" "(doit [ |  | (^ 3) ])")
+(check-ast "#(1 foo #bar $a 'x' (2 3) #(4) true nil + at:put:)"
+  "(doit #( 1 #foo #bar $a 'x' #( 2 3 ) #( 4 ) true nil #+ #at:put: ))")
+(check-ast "#[1 2 255]" "(doit #[ 1 2 255 ])")
+(check-ast "{1. 2 + 3}" "(doit { 1 (+ 2 3) })")
+(check-ast "{}" "(doit { })")
+(check-ast "x foo. ^ y" "(doit (foo x))\n(doit (^ y))")
+(check-ast "x foo!y bar!" "(doit (foo x))\n(doit (bar y))")
+(check-ast "\"c\" 1 \"d\"" "(doit 1)")
+
+; syntaxe de classes
+(check-ast "Object subclass: Foo [ | a b | <comment: 'x'> bar [ ^a ] ]"
+  "(class Foo < Object (ivars a b) (method bar () () (^ a)))")
+(check-ast "Foo extend [ + other [ ^self ] at: i put: v [ | t | t := v ] ]"
+  "(class Foo extend (method + (other) () (^ self)) (method at:put: (i v) (t) (:= t v)))")
+(check-ast "Foo class extend [ new [ ^super new ] ]"
+  "(class Foo class-extend (method new () () (^ (new super))))")
+(check-ast "Object subclass: Foo [ Foo class >> make: x [ ^x ] Count := 0. foo [ <primitive: 21> ^nil ] < other [ ^1 ] ]"
+  "(class Foo < Object (class-method make: (x) () (^ x)) (cvar Count 0) (method foo () () prim 21 (^ nil)) (method < (other) () (^ 1)))")
+(check-ast "Foo bar [ ]" "ERROR 1: bad declaration")
+(check-ast "Eval [ | a | a := 1. a printNl ]" "(eval (a) (:= a 1) (printNl a))")
+(check-ast "Object subclass: Foo [ Foo >> bar [ ^1 ] ]" "(class Foo < Object (method bar () () (^ 1)))")
+
+; erreurs
+(check-ast "3 +" "ERROR 1: expression expected")
+(check-ast "(3" "ERROR 1: ')' expected")
+(check-ast "[ 3" "ERROR 1: ']' expected")
+(check-ast "a foo.\n\nb := " "ERROR 3: expression expected")
+(check-ast "'abc" "ERROR 1: unterminated string")
+(check-ast "3 foo ; " "ERROR 1: message expected after ;")
+(check-ast "3 ; foo" "ERROR 1: cascade needs a message")
+(check-ast "#(1 [)" "ERROR 1: byte expected")
+(check-ast "a b c d e" "(doit (e (d (c (b a)))))")
+(print 1)

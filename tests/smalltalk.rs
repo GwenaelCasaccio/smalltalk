@@ -31,7 +31,7 @@ fn runtime_programs() {
         let mut srcs: Vec<String> = runtime.clone();
         srcs.push(fs::read_to_string(&t).unwrap());
         let refs: Vec<&str> = srcs.iter().map(String::as_str).collect();
-        let opts = CompileOptions { heap_cells: 1 << 18, prelude: true };
+        let opts = CompileOptions { heap_cells: 1 << 22, prelude: true };
         let compiled = compile_many(&refs, &opts).unwrap_or_else(|e| panic!("{name}: {e}"));
         let mut vm = compiled.vm(1 << 16).unwrap();
         let failure = t.with_extension("err");
@@ -43,7 +43,7 @@ fn runtime_programs() {
             continue;
         }
         if let Err(e) = vm.run() {
-            panic!("{name}: {e}\noutput {:?}\n{}", vm.output(), compiled.backtrace(&vm).join("\n"));
+            panic!("{name}: {e}\noutput {:?}\ntext {}\n{}", vm.output(), String::from_utf8_lossy(&vm.text()), compiled.backtrace(&vm).join("\n"));
         }
         let expected = fs::read_to_string(t.with_extension("out")).unwrap_or_default();
         let mut got = String::new();
