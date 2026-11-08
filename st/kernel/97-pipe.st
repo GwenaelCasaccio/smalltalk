@@ -67,6 +67,10 @@ Object subclass: Pipe [
     ^self block: [:x |
       Run new line: line stdin: (x isString ifTrue: [x] ifFalse: [(String new: 0) joinLines: x])]
   ]
+  "redirections : écrit (ou ajoute) l'entrée dans un fichier, un élément par ligne si ce n'est pas du texte ; rend l'entrée du fichier"
+  Pipe class >> writeTo: path [ ^self block: [:x | Fs write: path with: (self textOf: x). FileEntry path: path] ]
+  Pipe class >> appendTo: path [ ^self block: [:x | Fs append: path with: (self textOf: x). FileEntry path: path] ]
+  Pipe class >> textOf: x [ ^x isString ifTrue: [x] ifFalse: [(String new: 0) joinLines: x] ]
   "texte : un élément par ligne"
   Pipe class >> text [ ^self block: [:x | (String new: 0) joinLines: x] ]
 ]

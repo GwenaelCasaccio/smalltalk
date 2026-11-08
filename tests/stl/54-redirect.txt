@@ -1,0 +1,16 @@
+File(out.txt)
+'a
+b
+'
+File(out.txt)
+'a
+b
+more'
+File(o2)
+'hello
+'
+File(o2)
+'hello
+a
+'
+/nope/f: No such file or directory
