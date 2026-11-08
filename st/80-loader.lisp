@@ -6,11 +6,13 @@
 (define load-ok 1)
 
 (define (load-error! line msg)
+  (repl-color! "31")
   (put-str "error line ")
   (put-int line)
   (put-str ": ")
   (put-str msg)
   (putchar 10)
+  (repl-color! "0")
   (set! load-ok 0))
 
 ; la classe nommée `name`, ou 0

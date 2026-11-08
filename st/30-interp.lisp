@@ -163,9 +163,18 @@
     c))
 
 ; --- boucle principale : exécute jusqu'au retour du contexte de base, renvoie sa valeur
+; mis à 1 pour interrompre `run!` (erreur récupérable du REPL)
+(define st-abort 0)
+(define repl-mode 0)
+
+; couleur ANSI des messages d'erreur du REPL (`0` pour revenir à la normale)
+(define (repl-color! code)
+  (if repl-mode
+      (begin (putchar 27) (put-str "[") (put-str code) (put-str "m"))))
+
 (define (run!)
   (let ((result 0) (done 0))
-    (while (not done)
+    (while (and (not done) (= st-abort 0))
       (let ((op (fetch!)))
         (cond
           ((= op op-push-self) (push! (cur-rcv)))

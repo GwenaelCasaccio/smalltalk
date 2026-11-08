@@ -1,0 +1,373 @@
+"Noyau : éditeur de ligne (LineEditor) et shell interactif (Shell)"
+
+SystemDictionary extend [
+  globalNames [ <primitive: 133> ^#() ]
+]
+
+Object subclass: LineEditor [
+  | line cursor history histPos saved killed prompt promptWidth pasting |
+
+  LineEditor class >> new [ ^self basicNew init ]
+  init [
+    history := OrderedCollection new.
+    killed := ''. line := ''. cursor := 0. saved := ''. pasting := false
+  ]
+  history [ ^history ]
+  line [ ^line ]
+  cursor [ ^cursor ]
+  remember: aString [
+    (aString isEmpty or: [history notEmpty and: [history last = aString]])
+      ifFalse: [history add: aString]
+  ]
+
+  "Lit une ligne : renvoie la chaîne, #eof (Ctrl-D sur ligne vide / fin d'entrée) ou #abort (Ctrl-C)"
+  readLine: aPrompt width: w [
+    | result ev |
+    prompt := aPrompt. promptWidth := w.
+    line := ''. cursor := 0. saved := ''. pasting := false.
+    histPos := history size + 1.
+    self redraw.
+    result := #continue.
+    [result == #continue] whileTrue: [
+      ev := Terminal readEvent.
+      result := ev < 0 ifTrue: [#eof] ifFalse: [self handle: ev]].
+    result == #accept ifTrue: [cursor := line size. self redraw. Transcript nl. ^line].
+    result == #abort ifTrue: [Transcript show: (Ansi gray: '^C'); nl].
+    ^result
+  ]
+
+  ok [ pasting ifFalse: [self redraw]. ^#continue ]
+
+  handle: ev [
+    | c ctrl alt shift sup |
+    c := Key code: ev. ctrl := Key ctrl: ev. alt := Key alt: ev.
+    shift := Key shift: ev. sup := Key super: ev.
+    c = Key pasteStart ifTrue: [pasting := true. ^#continue].
+    c = Key pasteEnd ifTrue: [pasting := false. ^self ok].
+    (c = 13 and: [pasting]) ifTrue: [self insertString: (Utf8 encode: 10). ^self ok].
+    (c = 13 or: [ctrl and: [c = 106]]) ifTrue: [^#accept].
+    (ctrl and: [c = 99]) ifTrue: [^#abort].
+    (ctrl and: [c = 100]) ifTrue: [
+      line isEmpty ifTrue: [^#eof].
+      self deleteForward. ^self ok].
+    (c = 127 or: [ctrl and: [c = 104]]) ifTrue: [
+      sup ifTrue: [self killRange: 0 to: cursor] ifFalse: [
+      alt ifTrue: [self killRange: self wordStart to: cursor] ifFalse: [self deleteBackward]].
+      ^self ok].
+    c = Key delete ifTrue: [self deleteForward. ^self ok].
+    (c = Key left and: [alt or: [ctrl]]) ifTrue: [cursor := self wordStart. ^self ok].
+    (c = Key right and: [alt or: [ctrl]]) ifTrue: [cursor := self wordEnd. ^self ok].
+    (alt and: [c = 98]) ifTrue: [cursor := self wordStart. ^self ok].
+    (alt and: [c = 102]) ifTrue: [cursor := self wordEnd. ^self ok].
+    (alt and: [c = 100]) ifTrue: [self killRange: cursor to: self wordEnd. ^self ok].
+    (c = Key left and: [sup]) ifTrue: [cursor := 0. ^self ok].
+    (c = Key right and: [sup]) ifTrue: [cursor := line size. ^self ok].
+    (c = Key left or: [ctrl and: [c = 98]]) ifTrue: [cursor := self leftPos. ^self ok].
+    (c = Key right or: [ctrl and: [c = 102]]) ifTrue: [cursor := self rightPos. ^self ok].
+    (c = Key home or: [ctrl and: [c = 97]]) ifTrue: [cursor := 0. ^self ok].
+    (c = Key end or: [ctrl and: [c = 101]]) ifTrue: [cursor := line size. ^self ok].
+    (ctrl and: [c = 107]) ifTrue: [self killRange: cursor to: line size. ^self ok].
+    (ctrl and: [c = 117]) ifTrue: [self killRange: 0 to: cursor. ^self ok].
+    (ctrl and: [c = 119]) ifTrue: [self killRange: self wordStart to: cursor. ^self ok].
+    (ctrl and: [c = 121]) ifTrue: [self insertString: killed. ^self ok].
+    (ctrl and: [c = 116]) ifTrue: [self transpose. ^self ok].
+    (ctrl and: [c = 108]) ifTrue: [Transcript show: Ansi clearScreen. ^self ok].
+    (c = Key up or: [ctrl and: [c = 112]]) ifTrue: [self historyUp. ^self ok].
+    (c = Key down or: [ctrl and: [c = 110]]) ifTrue: [self historyDown. ^self ok].
+    c = Key pageUp ifTrue: [self historyTo: 1. ^self ok].
+    c = Key pageDown ifTrue: [self historyTo: history size + 1. ^self ok].
+    (ctrl and: [c = 114]) ifTrue: [self reverseSearch. ^self ok].
+    c = Key tab ifTrue: [self complete. ^self ok].
+    (ctrl or: [alt or: [sup]]) ifTrue: [^#continue].
+    (c >= 32 and: [(Key isSpecial: c) not]) ifTrue: [
+      self insertString: (Utf8 encode: c). ^self ok].
+    ^#continue
+  ]
+
+  "--- édition (cursor = nombre d'octets avant le curseur)"
+  insertString: s [
+    line := (line copyFrom: 1 to: cursor), s, (line copyFrom: cursor + 1 to: line size).
+    cursor := cursor + s size
+  ]
+  killRange: from to: to [
+    from < to ifTrue: [
+      killed := line copyFrom: from + 1 to: to.
+      self deleteFrom: from to: to]
+  ]
+  deleteFrom: from to: to [
+    line := (line copyFrom: 1 to: from), (line copyFrom: to + 1 to: line size).
+    cursor := from
+  ]
+  deleteBackward [ self deleteFrom: self leftPos to: cursor ]
+  deleteForward [
+    | to at |
+    to := self rightPos. at := cursor.
+    self deleteFrom: at to: to
+  ]
+  leftPos [
+    | p |
+    p := cursor - 1.
+    [p > 0 and: [Utf8 isContinuation: (line at: p + 1) value]] whileTrue: [p := p - 1].
+    ^p max: 0
+  ]
+  rightPos [
+    | p |
+    p := cursor + 1.
+    [p < line size and: [Utf8 isContinuation: (line at: p + 1) value]] whileTrue: [p := p + 1].
+    ^p min: line size
+  ]
+  isWordAt: p [
+    | b |
+    b := (line at: p) value.
+    ^b >= 128 or: [Highlighter isWordByte: b]
+  ]
+  wordStart [
+    | p |
+    p := cursor.
+    [p > 0 and: [(self isWordAt: p) not]] whileTrue: [p := p - 1].
+    [p > 0 and: [self isWordAt: p]] whileTrue: [p := p - 1].
+    ^p
+  ]
+  wordEnd [
+    | p |
+    p := cursor.
+    [p < line size and: [(self isWordAt: p + 1) not]] whileTrue: [p := p + 1].
+    [p < line size and: [self isWordAt: p + 1]] whileTrue: [p := p + 1].
+    ^p
+  ]
+  transpose [
+    | a b |
+    (cursor > 0 and: [line size > 1]) ifTrue: [
+      cursor = line size ifTrue: [cursor := self leftPos].
+      a := self leftPos.
+      b := self rightPos.
+      line := (line copyFrom: 1 to: a), (line copyFrom: cursor + 1 to: b), (line copyFrom: a + 1 to: cursor), (line copyFrom: b + 1 to: line size).
+      cursor := b]
+  ]
+
+  "--- historique"
+  historyTo: n [
+    histPos = (history size + 1) ifTrue: [saved := line].
+    histPos := n.
+    line := histPos > history size ifTrue: [saved] ifFalse: [history at: histPos].
+    cursor := line size
+  ]
+  historyUp [ histPos > 1 ifTrue: [self historyTo: histPos - 1] ]
+  historyDown [ histPos <= history size ifTrue: [self historyTo: histPos + 1] ]
+
+  "indice du premier octet de needle dans hay, ou 0"
+  indexOfText: needle in: hay [
+    | i n found |
+    n := needle size. i := 1. found := 0.
+    [found = 0 and: [i + n - 1 <= hay size]] whileTrue: [
+      (hay copyFrom: i to: i + n - 1) = needle ifTrue: [found := i] ifFalse: [i := i + 1]].
+    ^found
+  ]
+  "indice de l'entrée d'historique la plus récente <= p contenant q, ou 0"
+  searchFrom: p query: q [
+    | i found |
+    i := p. found := 0.
+    [found = 0 and: [i >= 1]] whileTrue: [
+      (self indexOfText: q in: (history at: i)) > 0 ifTrue: [found := i] ifFalse: [i := i - 1]].
+    ^found
+  ]
+  reverseSearch [
+    | query pos ev c done found |
+    query := ''. pos := history size. found := 0. done := false.
+    [done] whileFalse: [
+      Transcript show: (Ansi column: 1); show: '(search)`', query, ''': '; show: (found > 0 ifTrue: [(history at: found) displayString] ifFalse: ['']); show: Ansi clearToEnd.
+      ev := Terminal readEvent.
+      c := Key code: ev.
+      ev < 0 ifTrue: [done := true] ifFalse: [
+        ((Key ctrl: ev) and: [c = 114])
+          ifTrue: [found > 1 ifTrue: [pos := found - 1. found := self searchFrom: pos query: query]]
+          ifFalse: [
+            (c = 13 or: [c = 27 or: [(Key ctrl: ev) and: [c = 103 or: [c = 99]]]])
+              ifTrue: [
+                (c = 13 and: [found > 0]) ifTrue: [line := history at: found. cursor := line size].
+                done := true]
+              ifFalse: [
+                c = 127
+                  ifTrue: [
+                    query isEmpty ifFalse: [query := query copyFrom: 1 to: query size - 1].
+                    pos := history size. found := self searchFrom: pos query: query]
+                  ifFalse: [
+                    ((Key isSpecial: c) or: [c < 32 or: [(Key ctrl: ev) or: [Key alt: ev]]])
+                      ifTrue: [done := true]
+                      ifFalse: [
+                        query := query, (Utf8 encode: c).
+                        pos := history size. found := self searchFrom: pos query: query]]]]]]
+  ]
+
+  "--- complétion des noms de globales"
+  isNameStart: b [ ^Highlighter isLetter: b ]
+  candidatesFor: word [
+    | r |
+    r := OrderedCollection new.
+    Smalltalk globalNames do: [:n |
+      (n size >= word size and: [(n copyFrom: 1 to: word size) = word]) ifTrue: [r add: n]].
+    ^r
+  ]
+  commonPrefix: names [
+    | p n |
+    p := names first.
+    names do: [:s |
+      n := 0.
+      [n < p size and: [n < s size and: [(p at: n + 1) = (s at: n + 1)]]] whileTrue: [n := n + 1].
+      p := p copyFrom: 1 to: n].
+    ^p
+  ]
+  complete [
+    | start word cands prefix |
+    start := cursor.
+    [start > 0 and: [Highlighter isWordByte: (line at: start) value]] whileTrue: [start := start - 1].
+    word := line copyFrom: start + 1 to: cursor.
+    word isEmpty ifTrue: [^self insertString: '  '].
+    cands := self candidatesFor: word.
+    cands isEmpty ifTrue: [^self].
+    prefix := self commonPrefix: cands.
+    prefix size > word size
+      ifTrue: [self insertString: (prefix copyFrom: word size + 1 to: prefix size)]
+      ifFalse: [
+        cands size > 1 ifTrue: [
+          Transcript nl.
+          cands asArray sort do: [:n | Transcript show: (Ansi cyan: n); show: '  '].
+          Transcript nl]]
+  ]
+
+  "--- affichage"
+  charOffset: k [
+    "nombre d'octets occupés par les k premiers caractères"
+    | i n seen |
+    i := 0. n := line size. seen := 0.
+    [i < n and: [seen < k or: [Utf8 isContinuation: (line at: i + 1) value]]] whileTrue: [
+      (Utf8 isContinuation: (line at: i + 1) value) ifFalse: [seen := seen + 1].
+      i := i + 1].
+    ^i
+  ]
+  redraw [
+    | avail total curCol first shown col a b |
+    avail := Terminal columns - promptWidth - 1.
+    total := Utf8 widthOf: line upTo: line size.
+    curCol := Utf8 widthOf: line upTo: cursor.
+    Transcript show: (Ansi column: 1); show: prompt.
+    total <= avail
+      ifTrue: [shown := line. col := promptWidth + curCol]
+      ifFalse: [
+        first := (curCol - avail + 1) max: 0.
+        a := self charOffset: first.
+        b := self charOffset: first + avail.
+        shown := line copyFrom: a + 1 to: b.
+        col := promptWidth + curCol - first].
+    Transcript show: (Highlighter highlight: shown); show: Ansi clearToEnd; show: (Ansi column: col + 1).
+    Terminal flush
+  ]
+]
+
+Object subclass: Shell [
+  Editor := nil.
+  Shell class >> editor [
+    Editor isNil ifTrue: [Editor := LineEditor new].
+    ^Editor
+  ]
+  Shell class >> prompt [ ^(Ansi csi: '1;32m'), 'st', Ansi reset, (Ansi csi: '90m'), '> ', Ansi reset ]
+  Shell class >> continuationPrompt [ ^(Ansi csi: '90m'), '..  ', Ansi reset ]
+  Shell class >> banner [
+    Transcript show: (Ansi bold: 'Smalltalk'); show: ' - :help pour l''aide, Ctrl-D ou :quit pour quitter'; nl
+  ]
+
+  "vrai si text laisse un crochet, une parenthèse, une accolade, une chaîne ou un commentaire ouvert"
+  Shell class >> isIncomplete: text [
+    | depth i n b mode |
+    depth := 0. i := 1. n := text size. mode := 0.
+    [i <= n] whileTrue: [
+      b := (text at: i) value.
+      mode = 1 ifTrue: [b = 39 ifTrue: [mode := 0]] ifFalse: [
+      mode = 2 ifTrue: [b = 34 ifTrue: [mode := 0]] ifFalse: [
+        b = 39 ifTrue: [mode := 1].
+        b = 34 ifTrue: [mode := 2].
+        b = 36 ifTrue: [i := i + 1].
+        (b = 91 or: [b = 40 or: [b = 123]]) ifTrue: [depth := depth + 1].
+        (b = 93 or: [b = 41 or: [b = 125]]) ifTrue: [depth := depth - 1]]].
+      i := i + 1].
+    ^depth > 0 or: [mode ~= 0]
+  ]
+
+  "texte sans espaces de tête/queue"
+  Shell class >> trim: s [
+    | a b |
+    a := 1. b := s size.
+    [a <= b and: [(s at: a) value <= 32]] whileTrue: [a := a + 1].
+    [b >= a and: [(s at: b) value <= 32]] whileTrue: [b := b - 1].
+    ^s copyFrom: a to: b
+  ]
+
+  "lit une entrée complète (éventuellement sur plusieurs lignes) ; nil à la fin"
+  Shell class >> readInput [
+    | text r done result ed first |
+    ed := self editor.
+    text := ''. done := false. result := nil.
+    [done] whileFalse: [
+      first := text isEmpty.
+      r := ed readLine: (first ifTrue: [self prompt] ifFalse: [self continuationPrompt]) width: 4.
+      r isSymbol
+        ifTrue: [r == #eof ifTrue: [done := true] ifFalse: [text := '']]
+        ifFalse: [
+          text := first ifTrue: [r] ifFalse: [text, (Utf8 encode: 10), r].
+          (self isIncomplete: text) ifFalse: [
+            ed remember: text.
+            (self trim: text) isEmpty
+              ifTrue: [text := '']
+              ifFalse: [
+                (text at: 1) value = 58
+                  ifTrue: [
+                    (self command: (self trim: text)) ifTrue: [done := true].
+                    text := '']
+                  ifFalse: [result := text. done := true]]]]].
+    ^result
+  ]
+
+  "commandes ':xxx' ; renvoie vrai pour quitter"
+  Shell class >> command: cmd [
+    (cmd = ':quit' or: [cmd = ':q']) ifTrue: [^true].
+    cmd = ':help' ifTrue: [self help. ^false].
+    cmd = ':clear' ifTrue: [Transcript show: Ansi clearScreen. ^false].
+    cmd = ':keys' ifTrue: [self keyTester. ^false].
+    cmd = ':history' ifTrue: [
+      self editor history doWithIndex: [:h :i | Transcript show: (Ansi gray: i printString, ' '); show: (Highlighter highlight: h); nl].
+      ^false].
+    Transcript show: (Ansi red: 'commande inconnue : ', cmd); nl.
+    ^false
+  ]
+
+  Shell class >> help [
+    #('Saisie :'
+      '  Entrée valider · Ctrl-J idem · Ctrl-C annuler · Ctrl-D quitter (ligne vide)'
+      '  ← → / Ctrl-B Ctrl-F caractère · Alt/Ctrl-← → ou Alt-B Alt-F mot · Home/End Ctrl-A Ctrl-E'
+      '  ⌘-← ⌘-→ début/fin (terminal kitty) · Backspace Delete · Ctrl-W Alt-Backspace Alt-D mots'
+      '  Ctrl-K Ctrl-U supprime fin/début · Ctrl-Y colle · Ctrl-T échange · Ctrl-L efface l''écran'
+      '  ↑ ↓ / Ctrl-P Ctrl-N historique · PageUp/PageDown premier/dernier · Ctrl-R recherche'
+      '  Tab complète les noms de globales · [ ( { ou '' non fermés : saisie sur plusieurs lignes'
+      'Commandes : :help :quit :clear :history :keys'
+      'La variable _ contient le dernier résultat ; les variables non déclarées sont persistantes.')
+      do: [:l | Transcript showCr: l]
+  ]
+
+  "affiche le nom des touches pressées jusqu'à Ctrl-C"
+  Shell class >> keyTester [
+    | ev done |
+    Transcript showCr: (Ansi gray: 'Appuyez sur des touches (Ctrl-C pour terminer)').
+    done := false.
+    [done] whileFalse: [
+      ev := Terminal readEvent.
+      ev < 0 ifTrue: [done := true] ifFalse: [
+        Transcript show: (Ansi yellow: (Key describe: ev)); show: ' '; show: ev printString; nl.
+        ((Key ctrl: ev) and: [(Key code: ev) = 99]) ifTrue: [done := true]]]
+  ]
+
+  Shell class >> printResult: v [
+    Transcript show: (Ansi gray: '=> '); show: (Highlighter highlight: v printString); nl.
+    Terminal flush
+  ]
+  Shell class >> failed [ Terminal flush ]
+]

@@ -3,12 +3,15 @@ use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
+use vm::term::StdIo;
 use vm::lang::{CompileOptions, compile_many};
 
 const USAGE: &str = "usage: st [OPTIONS] FILE.st...
 
 Charge le noyau Smalltalk (st/kernel/*.st) puis les FILE dans l'ordre, et exécute leurs instructions.
   --heap CELLS   taille du tas Smalltalk en cellules de 8 octets (défaut : 4194304)
+  -i             shell interactif (touches spéciales, couleurs) après le chargement des FILE
+  --no-kitty     n'active pas le protocole clavier kitty (⌘ non détecté)
 
 Codes de sortie : 0 succès, 1 erreur d'usage/lecture/compilation, 2 erreur d'exécution.";
 
@@ -42,6 +45,8 @@ fn read(p: &Path) -> Result<String, String> {
 fn run() -> Result<ExitCode, String> {
     let mut heap: u64 = 1 << 22;
     let mut files: Vec<String> = Vec::new();
+    let mut interactive = false;
+    let mut kitty = true;
     let mut args = std::env::args().skip(1);
     while let Some(a) = args.next() {
         match a.as_str() {
@@ -49,6 +54,8 @@ fn run() -> Result<ExitCode, String> {
                 println!("{USAGE}");
                 return Ok(ExitCode::SUCCESS);
             }
+            "-i" | "--interactive" => interactive = true,
+            "--no-kitty" => kitty = false,
             "--heap" => {
                 heap = args.next().and_then(|v| v.parse().ok()).ok_or("--heap expects a positive integer")?;
             }
@@ -56,7 +63,7 @@ fn run() -> Result<ExitCode, String> {
             f => files.push(f.to_string()),
         }
     }
-    if files.is_empty() {
+    if files.is_empty() && !interactive {
         return Err(USAGE.to_string());
     }
     let root = Path::new(env!("CARGO_MANIFEST_DIR"));
@@ -69,16 +76,27 @@ fn run() -> Result<ExitCode, String> {
     for s in &sources {
         driver.push_str(&format!("(if (= (st-load! {}) 0) (trap 9))\n", lisp_string(s)));
     }
+    if interactive {
+        driver.push_str("(st-repl!)\n");
+    }
     let mut srcs: Vec<&str> = runtime.iter().map(String::as_str).collect();
     srcs.push(&driver);
     let cells = (heap + (1 << 20)).max(1 << 23);
     let opts = CompileOptions { heap_cells: cells, prelude: true };
     let compiled = compile_many(&srcs, &opts).map_err(|e| e.to_string())?;
     let mut vm = compiled.vm(1 << 16).map_err(|e| e.to_string())?;
+    if interactive {
+        let io = StdIo::new(kitty);
+        if !io.is_tty() {
+            eprintln!("st: l'entrée standard n'est pas un terminal (mode brut ignoré)");
+        }
+        vm.set_io(Box::new(io));
+    }
     let result = vm.run();
     let mut out = std::io::stdout();
     let _ = out.write_all(&vm.text());
     let _ = out.flush();
+    drop(vm);
     match result {
         Ok(_) => Ok(ExitCode::SUCCESS),
         Err(e) => {

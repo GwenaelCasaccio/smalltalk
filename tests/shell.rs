@@ -1,0 +1,202 @@
+//! Tests du shell Smalltalk : des événements clavier sont injectés (`feed_keys`) et le texte ANSI
+//! produit est analysé après suppression des séquences d'échappement.
+use std::fs;
+use std::path::{Path, PathBuf};
+
+use vm::lang::{CompileOptions, compile_many};
+use vm::term::*;
+
+fn files(dir: &str, ext: &str) -> Vec<PathBuf> {
+    let mut v: Vec<_> = fs::read_dir(Path::new(env!("CARGO_MANIFEST_DIR")).join(dir))
+        .unwrap()
+        .map(|e| e.unwrap().path())
+        .filter(|p| p.extension().is_some_and(|e| e == ext))
+        .collect();
+    v.sort();
+    v
+}
+
+fn lisp_string(s: &str) -> String {
+    format!("\"{}\"", s.replace('\\', "\\\\").replace('"', "\\\"").replace('\n', "\\n"))
+}
+
+/// Exécute le shell avec ces événements ; renvoie le texte brut produit.
+fn shell_raw(keys: Vec<u64>) -> String {
+    let mut srcs: Vec<String> = files("st", "lisp").iter().map(|p| fs::read_to_string(p).unwrap()).collect();
+    let mut driver = String::from("(om-init! 1048576)\n");
+    for p in files("st/kernel", "st") {
+        driver.push_str(&format!("(if (= (st-load! {}) 0) (trap 9))\n", lisp_string(&fs::read_to_string(p).unwrap())));
+    }
+    driver.push_str("(st-repl!)\n");
+    srcs.push(driver);
+    let refs: Vec<&str> = srcs.iter().map(String::as_str).collect();
+    let compiled = compile_many(&refs, &CompileOptions { heap_cells: 1 << 23, prelude: true }).unwrap();
+    let mut vm = compiled.vm(1 << 16).unwrap();
+    vm.feed_keys(keys);
+    vm.run().unwrap_or_else(|e| panic!("{e}: {}", String::from_utf8_lossy(&vm.text())));
+    String::from_utf8_lossy(&vm.text()).into_owned()
+}
+
+fn strip_ansi(s: &str) -> String {
+    let mut out = String::new();
+    let mut it = s.chars().peekable();
+    while let Some(c) = it.next() {
+        if c == '\x1b' && it.peek() == Some(&'[') {
+            it.next();
+            for d in it.by_ref() {
+                if ('@'..='~').contains(&d) {
+                    break;
+                }
+            }
+        } else {
+            out.push(c);
+        }
+    }
+    out
+}
+
+fn typed(s: &str) -> Vec<u64> {
+    s.chars().map(|c| if c == '\n' { KEY_ENTER } else { c as u64 }).collect()
+}
+
+fn ctrl(c: char) -> u64 {
+    c as u64 | CTRL
+}
+
+fn alt(c: char) -> u64 {
+    c as u64 | ALT
+}
+
+/// Lignes d'entrée saisies puis Ctrl-D ; renvoie le texte sans ANSI.
+fn session(parts: Vec<Vec<u64>>) -> String {
+    let mut keys: Vec<u64> = parts.into_iter().flatten().collect();
+    keys.push(ctrl('d'));
+    strip_ansi(&shell_raw(keys))
+}
+
+fn run(input: &str) -> String {
+    session(vec![typed(input)])
+}
+
+#[test]
+fn evaluates_and_prints_results() {
+    let out = run("3 + 4\n'abc' size\n");
+    assert!(out.contains("3 + 4\n=> 7\n"), "{out:?}");
+    assert!(out.contains("=> 3\n"), "{out:?}");
+}
+
+#[test]
+fn variables_and_underscore_persist() {
+    let out = session(vec![typed("x := 5\n"), typed("x * 2\n"), typed("_ + 1\n")]);
+    assert!(out.contains("=> 10\n") && out.contains("=> 11\n"), "{out:?}");
+}
+
+#[test]
+fn errors_are_recoverable() {
+    let out = session(vec![typed("nil foo\n"), typed("1 +\n"), typed("[:a | a] value\n"), typed("6 * 7\n")]);
+    assert!(out.contains("doesNotUnderstand: UndefinedObject>>foo"), "{out:?}");
+    let out = session(vec![typed("3 error: 'boom'\n"), typed("1\n")]);
+    assert!(out.contains("Error: boom") && out.contains("=> 1\n"), "{out:?}");
+    let out = session(vec![typed("nil foo\n"), typed("1 +\n"), typed("[:a | a] value\n"), typed("6 * 7\n")]);
+    assert!(out.contains("error line"), "{out:?}");
+    assert!(out.contains("=> 42\n"), "{out:?}");
+}
+
+#[test]
+fn cursor_keys_and_editing() {
+    let out = run("abc\n");
+    assert!(out.contains("st> abc\n"), "{out:?}");
+    let out = session(vec![typed("abc"), vec![KEY_LEFT, KEY_LEFT], typed("X\n")]);
+    assert!(out.contains("st> aXbc\n"), "{out:?}");
+    let out = session(vec![typed("bc"), vec![KEY_LEFT | SUPER], typed("a\n")]);
+    assert!(out.contains("st> abc\n"), "{out:?}");
+    let out = session(vec![typed("abcd"), vec![ctrl('a'), KEY_DELETE, KEY_END, KEY_BACKSPACE], typed("\n")]);
+    assert!(out.contains("st> bc\n"), "{out:?}");
+}
+
+#[test]
+fn words_kill_and_yank() {
+    let out = session(vec![typed("one two three"), vec![ctrl('w')], typed("x\n")]);
+    assert!(out.contains("st> one two x\n"), "{out:?}");
+    let out = session(vec![typed("one two three"), vec![alt('b'), ctrl('k'), ctrl('a'), ctrl('y')], typed("\n")]);
+    assert!(out.contains("st> threeone two \n"), "{out:?}");
+    let out = session(vec![typed("aa bb cc"), vec![KEY_LEFT | ALT, KEY_LEFT | CTRL, alt('d')], typed("\n")]);
+    assert!(out.contains("st> aa  cc\n"), "{out:?}");
+    let out = session(vec![typed("ab"), vec![ctrl('t')], typed("\n")]);
+    assert!(out.contains("st> ba\n"), "{out:?}");
+}
+
+#[test]
+fn history_navigation() {
+    let out = session(vec![typed("1 + 1\n"), typed("2 + 2\n"), vec![KEY_UP, KEY_UP, KEY_DOWN, KEY_ENTER]]);
+    assert_eq!(out.matches("=> 4\n").count(), 2, "{out:?}");
+    let out = session(vec![typed("7 + 1\n"), vec![ctrl('p'), KEY_ENTER]]);
+    assert_eq!(out.matches("=> 8\n").count(), 2, "{out:?}");
+}
+
+#[test]
+fn reverse_search() {
+    let out = session(vec![typed("1 + 1\n"), typed("5 + 5\n"), vec![ctrl('r')], typed("1 +"), vec![KEY_ENTER, KEY_ENTER]]);
+    assert!(out.contains("(search)`1 +': 1 + 1"), "{out:?}");
+    assert_eq!(out.matches("=> 2\n").count(), 2, "{out:?}");
+}
+
+#[test]
+fn multi_line_input_and_paste() {
+    let out = session(vec![typed("[:a | a +\n"), typed("1] value: 2\n")]);
+    assert!(out.contains("..  1] value: 2\n=> 3\n"), "{out:?}");
+    let mut paste = vec![KEY_PASTE_START];
+    paste.extend(typed("1 +\n2"));
+    paste.extend([KEY_PASTE_END, KEY_ENTER]);
+    let out = session(vec![paste]);
+    assert!(out.contains("=> 3\n"), "{out:?}");
+}
+
+#[test]
+fn completion_of_global_names() {
+    let out = session(vec![typed("Transc"), vec![KEY_TAB], typed("\n")]);
+    assert!(out.contains("st> Transcript\n"), "{out:?}");
+    let out = session(vec![typed("Ordered"), vec![KEY_TAB], typed(" new\n")]);
+    assert!(out.contains("st> OrderedCollection new\n"), "{out:?}");
+}
+
+#[test]
+fn utf8_is_edited_by_character() {
+    let out = session(vec![typed("é"), vec![KEY_LEFT], typed("x\n")]);
+    assert!(out.contains("st> xé\n"), "{out:?}");
+    let out = session(vec![typed("aé"), vec![KEY_BACKSPACE], typed("\n")]);
+    assert!(out.contains("st> a\n"), "{out:?}");
+}
+
+#[test]
+fn ctrl_c_cancels_the_line_and_ctrl_d_quits() {
+    let out = session(vec![typed("abc"), vec![ctrl('c')], typed("1 + 1\n")]);
+    assert!(out.contains("^C") && out.contains("=> 2\n"), "{out:?}");
+    let out = strip_ansi(&shell_raw(vec![ctrl('d')]));
+    assert!(out.ends_with("st> "), "{out:?}");
+}
+
+#[test]
+fn key_tester_names_modified_keys() {
+    let out = session(vec![typed(":keys\n"), vec![KEY_UP | CTRL | ALT, 's' as u64 | SUPER, KEY_F1 + 4, ctrl('c')]]);
+    assert!(out.contains("ctrl+alt+up") && out.contains("super+s") && out.contains("F5"), "{out:?}");
+}
+
+#[test]
+fn commands() {
+    let out = strip_ansi(&shell_raw([typed(":help\n"), typed(":quit\n")].concat()));
+    assert!(out.contains("Ctrl-R recherche"), "{out:?}");
+    assert!(out.ends_with(":quit\n"), "{out:?}");
+    let out = session(vec![typed("5\n"), typed(":history\n")]);
+    assert!(out.contains("1 5\n"), "{out:?}");
+}
+
+#[test]
+fn output_is_colored() {
+    let mut keys = typed("'hi' size max: 1\nnil foo\n");
+    keys.push(ctrl('d'));
+    let raw = shell_raw(keys);
+    assert!(raw.contains("\x1b[32m'hi'\x1b[0m"), "{raw:?}");
+    assert!(raw.contains("\x1b[34mmax:\x1b[0m"), "{raw:?}");
+    assert!(raw.contains("\x1b[31mdoesNotUnderstand"), "{raw:?}");
+}
