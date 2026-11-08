@@ -1,0 +1,54 @@
+true
+false
+true
+true
+false
+true
+false
+true
+true
+true
+'1000B'
+'1.5K'
+'5.0M'
+OrderedCollection (File(src/a.st) File(src/b.st) )
+OrderedCollection (File(top.st) )
+OrderedCollection (File(.dot) )
+OrderedCollection ('/w/src/a.st' '/w/src/b.st' '/w/src/c.txt' )
+OrderedCollection (File(dst/a.st) File(dst/b.st) )
+OrderedCollection (File(/b.st) )
+OrderedCollection (File(dst/a.st) )
+OrderedCollection ('src/c.txt' )
+top.st: Not a directory
+13
+'6B'
+total 953.6M
+used  15B
+free  953.6M
+Link(lnk)
+'top.st'
+true
+OrderedCollection (Link(./dangling) Directory(./dst) Link(./lnk) Directory(./src) File(./top.st) )
+'top'
+420
+'rwxr-xr-x'
+'rwxr--r--'
+'rwx-w-r--'
+'rwxrw-r--'
+'rw-------'
+'user'
+'staff'
+top.st
+  Type:     file
+  Size:     3 (3B)
+  Mode:     rw------- (600)
+  Owner:    user staff
+  Modified: 1970-01-01 00:16
+lnk
+  Type:     symlink -> top.st
+  Size:     3 (3B)
+  Mode:     rw------- (600)
+  Owner:    user staff
+  Modified: 1970-01-01 00:16
+chmod: invalid mode u?x
+nope: No such file or directory

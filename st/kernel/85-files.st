@@ -92,6 +92,23 @@ Object subclass: Fs [
       (raw at: i) value = 0 ifTrue: [r add: (raw copyFrom: start to: i - 1). start := i + 1]].
     ^r
   ]
+  "droits (entier, ex. 493 = 8r755) en suivant les liens"
+  Fs class >> mode: p [ ^self call: 23 a: p b: nil ]
+  Fs class >> chmod: p to: mode [ ^self call: 24 a: p b: mode printString ]
+  "date de modification = maintenant ; crée le fichier vide s'il n'existe pas"
+  Fs class >> touch: p [ ^self call: 25 a: p b: nil ]
+  "crée le lien symbolique link qui désigne target"
+  Fs class >> symlink: target at: link [ ^self call: 26 a: target b: link ]
+  Fs class >> readlink: p [ ^self data: 27 a: p b: nil ]
+  "'utilisateur groupe'"
+  Fs class >> owner: p [ ^self data: 28 a: p b: nil ]
+  "association total -> libre (octets) du volume de p"
+  Fs class >> disk: p [
+    | t sp |
+    t := self data: 29 a: p b: nil.
+    sp := t indexOf: (Character value: 32).
+    ^(t copyFrom: 1 to: sp - 1) asInteger -> (t copyFrom: sp + 1 to: t size) asInteger
+  ]
   Fs class >> mkdir: p [ ^self call: 7 a: p b: nil ]
   Fs class >> unlink: p [ ^self call: 8 a: p b: nil ]
   Fs class >> rmdir: p [ ^self call: 9 a: p b: nil ]
@@ -158,7 +175,7 @@ Object subclass: Fs [
 
 "Un fichier ou répertoire avec ses attributs (instantané au moment de la création)"
 Object subclass: FileEntry [
-  | path label isDir size modified |
+  | path label isDir size modified mode owner link |
   FileEntry class >> path: p [ ^self path: p label: (Fs basename: p) ]
   FileEntry class >> path: p label: l [ ^self basicNew setPath: p label: l ]
   "entrées d'un répertoire (cachées incluses si hidden)"
@@ -170,25 +187,51 @@ Object subclass: FileEntry [
     ^r
   ]
   setPath: p label: l [
+    | k |
     path := p. label := l.
-    isDir := (Fs kind: p) = 1.
-    size := Fs size: p.
-    modified := Fs mtime: p
+    k := Fs sys: 16 a: p b: nil.
+    k < 0 ifTrue: [^FileError code: 0 - k path: p].
+    link := k = 2 ifTrue: [Fs readlink: p] ifFalse: [nil].
+    (Fs sys: 3 a: p b: nil) < 0
+      ifTrue: [isDir := false. size := 0. modified := 0. mode := 511. owner := '? ?']
+      ifFalse: [
+        isDir := (Fs kind: p) = 1.
+        size := Fs size: p.
+        modified := Fs mtime: p.
+        mode := Fs mode: p.
+        owner := Fs owner: p]
   ]
   path [ ^path ]
   name [ ^Fs basename: path ]
   label [ ^label ]
   isDirectory [ ^isDir ]
   isFile [ ^isDir not ]
+  isLink [ ^link notNil ]
+  "cible du lien symbolique, ou nil"
+  link [ ^link ]
   size [ ^size ]
   modified [ ^modified ]
+  mode [ ^mode ]
+  owner [ ^(owner copyFrom: 1 to: (owner indexOf: (Character value: 32)) - 1) ]
+  group [ ^(owner copyFrom: (owner indexOf: (Character value: 32)) + 1 to: owner size) ]
+  "rwxr-xr-x"
+  modeString [
+    | r bits |
+    r := ''. bits := 256.
+    9 timesRepeat: [
+      r := r , ((mode bitAnd: bits) = 0
+        ifTrue: ['-']
+        ifFalse: [r size \\ 3 = 0 ifTrue: ['r'] ifFalse: [r size \\ 3 = 1 ifTrue: ['w'] ifFalse: ['x']]]).
+      bits := bits // 2].
+    ^r
+  ]
   isHidden [ ^self name first = $. ]
   contents [ ^Fs read: path ]
   lines [ ^self contents splitLines ]
   children [ ^isDir ifTrue: [FileEntry entriesIn: path hidden: true] ifFalse: [OrderedCollection new] ]
   displayString [ ^label ]
   printOn: aStream [
-    aStream nextPutAll: (isDir ifTrue: ['Directory('] ifFalse: ['File(']); nextPutAll: path; nextPut: $)
+    aStream nextPutAll: (link notNil ifTrue: ['Link('] ifFalse: [isDir ifTrue: ['Directory('] ifFalse: ['File(']]); nextPutAll: path; nextPut: $)
   ]
 ]
 
@@ -220,7 +263,8 @@ Command subclass: Ls [
   helpText [ ^'ls                  entries of the current directory (hidden files excluded)
   ls all              include hidden files
   ls of: path         entries of a directory (or the file itself)
-  ls allOf: path      same, hidden files included' ]
+  ls allOf: path      same, hidden files included
+  ls matching: glob   entries matching a pattern (* ? [abc] [a-z] [!abc]), e.g. ''src/*.st''' ]
   value [ ^self of: '.' ]
   of: path [ ^self entries: path hidden: false ]
   all [ ^self allOf: '.' ]
@@ -276,7 +320,8 @@ Command subclass: Mkdir [
 
 Command subclass: Rm [
   helpText [ ^'rm path: p           remove a file or an empty directory
-  rm tree: p          remove a directory and its contents' ]
+  rm tree: p          remove a directory and its contents
+  rm matching: glob   remove the files matching a pattern' ]
   value [ ^self helpText ]
   path: p [
     (Fs lkind: p) = 1 ifTrue: [Fs rmdir: p] ifFalse: [Fs unlink: p].
@@ -292,7 +337,8 @@ Command subclass: Rm [
 ]
 
 Command subclass: Cp [
-  helpText [ ^'cp from: a to: b     copy a file or directory (recursive); b may be a directory' ]
+  helpText [ ^'cp from: a to: b     copy a file or directory (recursive); b may be a directory
+  cp matching: glob to: dir   copy the files matching a pattern into a directory' ]
   value [ ^self helpText ]
   from: source to: target [
     | dest |
@@ -312,7 +358,8 @@ Command subclass: Cp [
 ]
 
 Command subclass: Mv [
-  helpText [ ^'mv from: a to: b     move or rename; b may be a directory' ]
+  helpText [ ^'mv from: a to: b     move or rename; b may be a directory
+  mv matching: glob to: dir   move the files matching a pattern into a directory' ]
   value [ ^self helpText ]
   from: source to: target [
     | dest |
@@ -323,10 +370,10 @@ Command subclass: Mv [
 ]
 
 Command subclass: Touch [
-  helpText [ ^'touch file: path     create an empty file if it does not exist' ]
+  helpText [ ^'touch file: path     create an empty file, or set its modification time to now' ]
   value [ ^self helpText ]
   file: path [
-    (Fs exists: path) ifFalse: [Fs write: path with: ''].
+    Fs touch: path.
     ^FileEntry path: path
   ]
 ]

@@ -26,5 +26,6 @@ false
   ls all              include hidden files
   ls of: path         entries of a directory (or the file itself)
   ls allOf: path      same, hidden files included
+  ls matching: glob   entries matching a pattern (* ? [abc] [a-z] [!abc]), e.g. 'src/*.st'
   cat file: path       contents of a file as a String
 cat file: path       contents of a file as a String

@@ -268,3 +268,10 @@ fn run_and_env_in_the_shell() {
     assert!(out.contains("[exit 1]"), "{out}");
     assert!(out.contains("=> 'v'"), "{out}");
 }
+
+#[test]
+fn ls_shows_links_and_stat_details() {
+    let out = fs_session("touch file: '/f'\nln target: 'f' link: '/l'\nls\nstat file: '/f'\n");
+    assert!(out.contains("l 0 1970-01-01 00:16 l -> f"), "{out}");
+    assert!(out.contains("Mode:     rw-r--r-- (644)"), "{out}");
+}

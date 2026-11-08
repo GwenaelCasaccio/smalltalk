@@ -18,6 +18,15 @@ String extend [
 ]
 
 Integer extend [
+  "taille lisible : 1.5K, 3.0M..."
+  humanSize [
+    | t i units |
+    units := #('B' 'K' 'M' 'G' 'T' 'P').
+    t := self * 10. i := 1.
+    [t >= 10240 and: [i < 6]] whileTrue: [t := t // 1024. i := i + 1].
+    i = 1 ifTrue: [^self printString , 'B'].
+    ^(t // 10) printString , '.' , (t \\ 10) printString , (units at: i)
+  ]
   two [ ^self < 10 ifTrue: ['0' , self printString] ifFalse: [self printString] ]
   "secondes epoch -> 'AAAA-MM-JJ HH:MM' (UTC)"
   epochString [
@@ -40,8 +49,21 @@ Integer extend [
 FileEntry extend [
   "ligne du tableau : type, taille, date, nom (répertoires en bleu gras)"
   shellRow: sizeWidth [
-    ^(isDir ifTrue: ['d'] ifFalse: ['-']) , ' ' , (size printString padLeft: sizeWidth) , ' ' , modified epochString , ' ' ,
-      (isDir ifTrue: [(Ansi csi: '1;34m') , label , Ansi reset] ifFalse: [label])
+    ^(link notNil ifTrue: ['l'] ifFalse: [isDir ifTrue: ['d'] ifFalse: ['-']]) , ' ' , (size printString padLeft: sizeWidth) , ' ' , modified epochString , ' ' ,
+      (link notNil
+        ifTrue: [(Ansi csi: '36m') , label , Ansi reset , ' -> ' , link]
+        ifFalse: [isDir ifTrue: [(Ansi csi: '1;34m') , label , Ansi reset] ifFalse: [label]])
+  ]
+  "détails (commande stat)"
+  shellString [
+    | nl |
+    nl := String new: 1 withAll: (Character value: 10).
+    ^path , nl ,
+      '  Type:     ' , (link notNil ifTrue: ['symlink -> ' , link] ifFalse: [isDir ifTrue: ['directory'] ifFalse: ['file']]) , nl ,
+      '  Size:     ' , size printString , ' (' , size humanSize , ')' , nl ,
+      '  Mode:     ' , self modeString , ' (' , (mode printString: 8) , ')' , nl ,
+      '  Owner:    ' , self owner , ' ' , self group , nl ,
+      '  Modified: ' , modified epochString
   ]
 ]
 
