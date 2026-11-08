@@ -1,0 +1,40 @@
+use std::fmt;
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum VmError {
+    /// Impossible de créer la mémoire.
+    Memory(String),
+    StackUnderflow,
+    StackOverflow,
+    /// Adresse mémoire invalide.
+    BadAddress(u64),
+    /// Cible de saut ou d'appel hors du code.
+    BadJump(u64),
+    /// `ip` hors du code (fin de programme sans `halt`).
+    IpOutOfRange(u64),
+    DivByZero,
+    Overflow,
+    /// Décalage >= 64.
+    InvalidShift(u64),
+    /// `ret` hors d'un appel.
+    NoFrame,
+}
+
+impl fmt::Display for VmError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            VmError::Memory(m) => write!(f, "memory error: {m}"),
+            VmError::StackUnderflow => write!(f, "stack underflow"),
+            VmError::StackOverflow => write!(f, "stack overflow"),
+            VmError::BadAddress(a) => write!(f, "bad address {a}"),
+            VmError::BadJump(a) => write!(f, "bad jump target {a}"),
+            VmError::IpOutOfRange(a) => write!(f, "ip out of range: {a}"),
+            VmError::DivByZero => write!(f, "division by zero"),
+            VmError::Overflow => write!(f, "arithmetic overflow"),
+            VmError::InvalidShift(n) => write!(f, "invalid shift amount {n}"),
+            VmError::NoFrame => write!(f, "ret outside of a call"),
+        }
+    }
+}
+
+impl std::error::Error for VmError {}

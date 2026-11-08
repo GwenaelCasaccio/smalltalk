@@ -1,0 +1,661 @@
+use super::*;
+use Instr::*;
+
+const MEM: usize = 64;
+
+fn vm(code: Vec<Instr>) -> Vm {
+    Vm::with_memory(code, MEM).unwrap()
+}
+
+fn run(code: Vec<Instr>) -> Vm {
+    let mut v = vm(code);
+    v.run().unwrap();
+    v
+}
+
+fn run_err(code: Vec<Instr>) -> VmError {
+    vm(code).run().unwrap_err()
+}
+
+// ---- étape 1 : pile et contrôle de base ----
+
+#[test]
+fn halt_stops_cleanly() {
+    let v = run(vec![Halt]);
+    assert_eq!(v.sp(), 0);
+}
+
+#[test]
+fn nop_does_nothing() {
+    let v = run(vec![Nop, Nop, Halt]);
+    assert_eq!(v.stack(), vec![]);
+}
+
+#[test]
+fn push_and_pop() {
+    let v = run(vec![Push(1), Push(2), Push(3), Pop, Halt]);
+    assert_eq!(v.stack(), vec![1, 2]);
+}
+
+#[test]
+fn dup_duplicates_top() {
+    let v = run(vec![Push(7), Dup, Halt]);
+    assert_eq!(v.stack(), vec![7, 7]);
+}
+
+#[test]
+fn print_pops_and_outputs_signed() {
+    let v = run(vec![Push(5), Print, Push(-3i64 as u64), Print, Halt]);
+    assert_eq!(v.output(), &[5, -3]);
+    assert_eq!(v.sp(), 0);
+}
+
+#[test]
+fn pop_on_empty_underflows() {
+    assert_eq!(run_err(vec![Pop]), VmError::StackUnderflow);
+}
+
+#[test]
+fn dup_on_empty_underflows() {
+    assert_eq!(run_err(vec![Dup]), VmError::StackUnderflow);
+}
+
+#[test]
+fn print_on_empty_underflows() {
+    assert_eq!(run_err(vec![Print]), VmError::StackUnderflow);
+}
+
+#[test]
+fn push_beyond_memory_overflows() {
+    let code: Vec<Instr> = (0..=MEM as u64).map(Push).collect();
+    assert_eq!(run_err(code), VmError::StackOverflow);
+}
+
+#[test]
+fn filling_memory_exactly_is_ok() {
+    let mut code: Vec<Instr> = (0..MEM as u64).map(Push).collect();
+    code.push(Halt);
+    assert_eq!(run(code).sp(), MEM as u64);
+}
+
+#[test]
+fn running_off_the_end_is_an_error() {
+    assert_eq!(run_err(vec![Push(1)]), VmError::IpOutOfRange(1));
+    assert_eq!(run_err(vec![]), VmError::IpOutOfRange(0));
+}
+
+#[test]
+fn step_reports_status() {
+    let mut v = vm(vec![Nop, Halt]);
+    assert_eq!(v.step().unwrap(), Status::Running);
+    assert_eq!(v.step().unwrap(), Status::Halted);
+}
+
+// ---- étapes 2-4 : arithmétique, overflow, bits, comparaisons ----
+
+fn bin(op: Instr, a: i64, b: i64) -> Vec<i64> {
+    run(vec![Push(a as u64), Push(b as u64), op, Halt])
+        .stack()
+        .into_iter()
+        .map(|x| x as i64)
+        .collect()
+}
+
+fn bin_err(op: Instr, a: i64, b: i64) -> VmError {
+    run_err(vec![Push(a as u64), Push(b as u64), op, Halt])
+}
+
+#[test]
+fn arithmetic_basic() {
+    assert_eq!(bin(Add, 2, 3), [5]);
+    assert_eq!(bin(Add, -2, -3), [-5]);
+    assert_eq!(bin(Sub, 2, 5), [-3]);
+    assert_eq!(bin(Mul, -4, 6), [-24]);
+    assert_eq!(bin(Div, 7, 2), [3]);
+    assert_eq!(bin(Div, -7, 2), [-3]);
+    assert_eq!(bin(Mod, 7, 3), [1]);
+    assert_eq!(bin(Mod, -7, 3), [-1]);
+}
+
+#[test]
+fn operand_order_is_a_then_b() {
+    assert_eq!(bin(Sub, 10, 3), [7]);
+    assert_eq!(bin(Div, 10, 5), [2]);
+}
+
+#[test]
+fn arithmetic_overflow_is_an_error() {
+    assert_eq!(bin_err(Add, i64::MAX, 1), VmError::Overflow);
+    assert_eq!(bin_err(Sub, i64::MIN, 1), VmError::Overflow);
+    assert_eq!(bin_err(Mul, i64::MAX, 2), VmError::Overflow);
+    assert_eq!(bin_err(Div, i64::MIN, -1), VmError::Overflow);
+    assert_eq!(bin_err(Mod, i64::MIN, -1), VmError::Overflow);
+}
+
+#[test]
+fn arithmetic_at_the_limits_is_fine() {
+    assert_eq!(bin(Add, i64::MAX, 0), [i64::MAX]);
+    assert_eq!(bin(Sub, i64::MIN, 0), [i64::MIN]);
+    assert_eq!(bin(Add, i64::MAX, i64::MIN), [-1]);
+}
+
+#[test]
+fn division_by_zero() {
+    assert_eq!(bin_err(Div, 1, 0), VmError::DivByZero);
+    assert_eq!(bin_err(Mod, 1, 0), VmError::DivByZero);
+}
+
+#[test]
+fn neg() {
+    let r = |a: i64| run(vec![Push(a as u64), Neg, Halt]).stack()[0] as i64;
+    assert_eq!(r(5), -5);
+    assert_eq!(r(-5), 5);
+    assert_eq!(r(0), 0);
+    assert_eq!(run_err(vec![Push(i64::MIN as u64), Neg]), VmError::Overflow);
+}
+
+#[test]
+fn overflow_variants_push_result_then_flag() {
+    assert_eq!(bin(AddOvf, 1, 2), [3, 0]);
+    assert_eq!(bin(AddOvf, i64::MAX, 1), [i64::MIN, 1]);
+    assert_eq!(bin(SubOvf, 5, 3), [2, 0]);
+    assert_eq!(bin(SubOvf, i64::MIN, 1), [i64::MAX, 1]);
+    assert_eq!(bin(MulOvf, 6, 7), [42, 0]);
+    assert_eq!(bin(MulOvf, i64::MAX, 2), [-2, 1]);
+    assert_eq!(bin(MulOvf, i64::MIN, -1), [i64::MIN, 1]);
+}
+
+#[test]
+fn binary_operations_underflow() {
+    for op in [Add, Sub, Mul, Div, Mod, AddOvf, SubOvf, MulOvf, And, Or, Xor, Shl, Shr, Shru, Eq, Neq, Gt, Gte, Lt, Lte] {
+        assert_eq!(run_err(vec![op]), VmError::StackUnderflow, "{op:?} sans opérande");
+        assert_eq!(run_err(vec![Push(1), op]), VmError::StackUnderflow, "{op:?} à 1 opérande");
+    }
+    assert_eq!(run_err(vec![Neg]), VmError::StackUnderflow);
+    assert_eq!(run_err(vec![Not]), VmError::StackUnderflow);
+}
+
+#[test]
+fn bitwise() {
+    assert_eq!(bin(And, 0b1100, 0b1010), [0b1000]);
+    assert_eq!(bin(Or, 0b1100, 0b1010), [0b1110]);
+    assert_eq!(bin(Xor, 0b1100, 0b1010), [0b0110]);
+    assert_eq!(bin(Xor, 5, -1), [!5]);
+    assert_eq!(bin(And, -1, i64::MIN), [i64::MIN]);
+}
+
+#[test]
+fn logical_not() {
+    let r = |a: i64| run(vec![Push(a as u64), Not, Halt]).stack()[0];
+    assert_eq!(r(0), 1);
+    assert_eq!(r(1), 0);
+    assert_eq!(r(-7), 0);
+}
+
+#[test]
+fn shifts() {
+    assert_eq!(bin(Shl, 1, 4), [16]);
+    assert_eq!(bin(Shl, 1, 63), [i64::MIN]);
+    assert_eq!(bin(Shr, -16, 2), [-4]);
+    assert_eq!(bin(Shr, 16, 2), [4]);
+    assert_eq!(bin(Shru, -1, 60), [15]);
+    assert_eq!(bin(Shru, -1, 0), [-1]);
+    assert_eq!(bin_err(Shl, 1, 64), VmError::InvalidShift(64));
+    assert_eq!(bin_err(Shr, 1, 100), VmError::InvalidShift(100));
+    assert_eq!(bin_err(Shru, 1, 64), VmError::InvalidShift(64));
+    // un décalage "négatif" est un très grand u64
+    assert_eq!(bin_err(Shl, 1, -1), VmError::InvalidShift(u64::MAX));
+}
+
+#[test]
+fn comparisons_are_signed() {
+    assert_eq!(bin(Eq, 3, 3), [1]);
+    assert_eq!(bin(Eq, 3, 4), [0]);
+    assert_eq!(bin(Neq, 3, 4), [1]);
+    assert_eq!(bin(Neq, 3, 3), [0]);
+    assert_eq!(bin(Gt, 4, 3), [1]);
+    assert_eq!(bin(Gt, 3, 3), [0]);
+    assert_eq!(bin(Gte, 3, 3), [1]);
+    assert_eq!(bin(Gte, 2, 3), [0]);
+    assert_eq!(bin(Lt, 2, 3), [1]);
+    assert_eq!(bin(Lt, 3, 3), [0]);
+    assert_eq!(bin(Lte, 3, 3), [1]);
+    assert_eq!(bin(Lte, 4, 3), [0]);
+    // -1 est plus petit que 0 (et non u64::MAX)
+    assert_eq!(bin(Lt, -1, 0), [1]);
+    assert_eq!(bin(Gt, -1, 0), [0]);
+    assert_eq!(bin(Gt, i64::MAX, i64::MIN), [1]);
+}
+
+#[test]
+fn operations_leave_rest_of_stack_untouched() {
+    let v = run(vec![Push(9), Push(2), Push(3), Add, Halt]);
+    assert_eq!(v.stack(), vec![9, 5]);
+}
+
+// ---- étape 5 : sauts ----
+
+#[test]
+fn jump_skips_instructions() {
+    let v = run(vec![Jump(3), Push(1), Push(2), Push(3), Halt]);
+    assert_eq!(v.stack(), vec![3]);
+}
+
+#[test]
+fn jump_backwards_loops() {
+    // 0: push 0 ; 1: push 1 ; 2: add ; 3: dup ; 4: push 3 ; 5: lt ; 6: jmp_if_true 1 ; halt
+    let v = run(vec![Push(0), Push(1), Add, Dup, Push(3), Lt, JmpIfTrue(1), Halt]);
+    assert_eq!(v.stack(), vec![3]);
+}
+
+#[test]
+fn conditional_jumps() {
+    let taken = |cond: i64, instr: fn(u64) -> Instr| {
+        let v = run(vec![Push(cond as u64), instr(3), Push(100), Halt]);
+        v.stack().is_empty()
+    };
+    assert!(taken(1, JmpIfTrue));
+    assert!(taken(-5, JmpIfTrue));
+    assert!(!taken(0, JmpIfTrue));
+    assert!(taken(0, JmpIfFalse));
+    assert!(!taken(1, JmpIfFalse));
+}
+
+#[test]
+fn conditional_jumps_pop_condition() {
+    let v = run(vec![Push(7), Push(1), JmpIfTrue(3), Halt]);
+    assert_eq!(v.stack(), vec![7]);
+}
+
+#[test]
+fn conditional_jump_underflow() {
+    assert_eq!(run_err(vec![JmpIfTrue(0)]), VmError::StackUnderflow);
+    assert_eq!(run_err(vec![JmpIfFalse(0)]), VmError::StackUnderflow);
+}
+
+#[test]
+fn bad_jump_targets() {
+    assert_eq!(run_err(vec![Jump(1)]), VmError::BadJump(1));
+    assert_eq!(run_err(vec![Push(1), JmpIfTrue(99), Halt]), VmError::BadJump(99));
+    assert_eq!(run_err(vec![Push(0), JmpIfFalse(u64::MAX), Halt]), VmError::BadJump(u64::MAX));
+}
+
+#[test]
+fn untaken_jump_with_bad_target_is_not_an_error() {
+    run(vec![Push(0), JmpIfTrue(99), Halt]);
+}
+
+// ---- étape 6 : alloc/free, load/store ----
+
+#[test]
+fn alloc_reserves_zeroed_cells() {
+    let v = run(vec![Alloc(3), Halt]);
+    assert_eq!(v.stack(), vec![0, 0, 0]);
+}
+
+#[test]
+fn alloc_zeroes_stale_data() {
+    let v = run(vec![Push(9), Push(9), Pop, Pop, Alloc(2), Halt]);
+    assert_eq!(v.stack(), vec![0, 0]);
+}
+
+#[test]
+fn alloc_zero_is_a_noop() {
+    assert_eq!(run(vec![Alloc(0), Halt]).sp(), 0);
+}
+
+#[test]
+fn alloc_overflow() {
+    assert_eq!(run_err(vec![Alloc(MEM as u64 + 1)]), VmError::StackOverflow);
+    assert_eq!(run_err(vec![Alloc(u64::MAX)]), VmError::StackOverflow);
+    assert_eq!(run_err(vec![Push(1), Alloc(MEM as u64)]), VmError::StackOverflow);
+    assert_eq!(run(vec![Alloc(MEM as u64), Halt]).sp(), MEM as u64);
+}
+
+#[test]
+fn free_releases_cells() {
+    let v = run(vec![Push(1), Alloc(4), Free(3), Halt]);
+    assert_eq!(v.stack(), vec![1, 0]);
+    assert_eq!(run(vec![Alloc(2), Free(2), Halt]).sp(), 0);
+    assert_eq!(run(vec![Free(0), Halt]).sp(), 0);
+}
+
+#[test]
+fn free_too_many_underflows() {
+    assert_eq!(run_err(vec![Free(1)]), VmError::StackUnderflow);
+    assert_eq!(run_err(vec![Push(1), Free(2)]), VmError::StackUnderflow);
+}
+
+#[test]
+fn local_load_store() {
+    let v = run(vec![Alloc(2), Push(11), StoreLocal(1), Push(22), StoreLocal(0), LoadLocal(1), LoadLocal(0), Halt]);
+    assert_eq!(v.stack(), vec![22, 11, 11, 22]);
+}
+
+#[test]
+fn local_access_outside_stack_fails() {
+    assert!(matches!(run_err(vec![LoadLocal(0)]), VmError::BadAddress(_)));
+    assert!(matches!(run_err(vec![Alloc(1), LoadLocal(1)]), VmError::BadAddress(_)));
+    assert!(matches!(run_err(vec![Push(1), StoreLocal(5)]), VmError::BadAddress(_)));
+    assert!(matches!(run_err(vec![Alloc(1), LoadLocal(-1)]), VmError::BadAddress(_)));
+    assert!(matches!(run_err(vec![Alloc(1), LoadLocal(i64::MIN)]), VmError::BadAddress(_)));
+}
+
+#[test]
+fn store_local_needs_a_value() {
+    assert_eq!(run_err(vec![StoreLocal(0)]), VmError::StackUnderflow);
+}
+
+#[test]
+fn indirect_load_store() {
+    // les adresses sont en octets : la cellule 1 est à l'adresse 8
+    let v = run(vec![Alloc(3), Push(8), Push(77), Store, Push(8), Load, Halt]);
+    assert_eq!(v.stack(), vec![0, 77, 0, 77]);
+}
+
+#[test]
+fn sized_loads_zero_and_sign_extend() {
+    let w = 0x8180_7F01_FFEE_DDCCu64;
+    let load = |i: Instr, addr: u64| {
+        run(vec![Alloc(1), Push(0), Push(w), Store, Push(addr), i, Halt]).stack()[1]
+    };
+    assert_eq!(load(Load8, 0), 0xCC);
+    assert_eq!(load(Load8S, 0), 0xFFFF_FFFF_FFFF_FFCC);
+    assert_eq!(load(Load8S, 4), 1);
+    assert_eq!(load(Load16, 0), 0xDDCC);
+    assert_eq!(load(Load16S, 2), 0xFFFF_FFFF_FFFF_FFEE);
+    assert_eq!(load(Load16S, 6), 0xFFFF_FFFF_FFFF_8180);
+    assert_eq!(load(Load32, 0), 0xFFEE_DDCC);
+    assert_eq!(load(Load32S, 0), 0xFFFF_FFFF_FFEE_DDCC);
+    assert_eq!(load(Load32S, 4), 0xFFFF_FFFF_8180_7F01);
+    assert_eq!(load(Load, 0), w);
+    // accès non aligné
+    assert_eq!(load(Load16, 1), 0xEEDD);
+}
+
+#[test]
+fn sized_stores_write_only_their_bytes() {
+    let store = |i: Instr, addr: u64| {
+        run(vec![Alloc(2), Push(addr), Push(u64::MAX), i, Halt]).stack()
+    };
+    assert_eq!(store(Store8, 1), vec![0xFF00, 0]);
+    assert_eq!(store(Store16, 7), vec![0xFF << 56, 0xFF]);
+    assert_eq!(store(Store32, 4), vec![0xFFFF_FFFF << 32, 0]);
+    assert_eq!(store(Store, 8), vec![0, u64::MAX]);
+}
+
+#[test]
+fn sized_access_must_fit_below_sp() {
+    // sp = 1 cellule = 8 octets
+    assert_eq!(run_err(vec![Alloc(1), Push(8), Load8]), VmError::BadAddress(8));
+    assert_eq!(run_err(vec![Alloc(1), Push(7), Load16]), VmError::BadAddress(7));
+    assert_eq!(run_err(vec![Alloc(1), Push(5), Load32S]), VmError::BadAddress(5));
+    assert_eq!(run_err(vec![Alloc(1), Push(1), Load]), VmError::BadAddress(1));
+    assert_eq!(run_err(vec![Alloc(1), Push(8), Push(1), Store8]), VmError::BadAddress(8));
+    assert_eq!(run_err(vec![Alloc(1), Push(u64::MAX), Load8]), VmError::BadAddress(u64::MAX));
+    assert!(run(vec![Alloc(1), Push(7), Load8, Halt]).stack().len() == 2);
+}
+
+#[test]
+fn sized_underflow() {
+    assert_eq!(run_err(vec![Load8]), VmError::StackUnderflow);
+    assert_eq!(run_err(vec![Push(0), Store16]), VmError::StackUnderflow);
+}
+
+#[test]
+fn indirect_access_must_be_below_sp() {
+    assert_eq!(run_err(vec![Push(0), Load, Halt]), VmError::BadAddress(0));
+    assert_eq!(run_err(vec![Push(5), Load]), VmError::BadAddress(5));
+    assert_eq!(run_err(vec![Alloc(1), Push(8), Push(9), Store]), VmError::BadAddress(8));
+    assert_eq!(run_err(vec![Push(u64::MAX), Load]), VmError::BadAddress(u64::MAX));
+}
+
+#[test]
+fn indirect_underflow() {
+    assert_eq!(run_err(vec![Load]), VmError::StackUnderflow);
+    assert_eq!(run_err(vec![Push(0), Store]), VmError::StackUnderflow);
+}
+
+#[test]
+fn loop_with_locals_sums_1_to_5() {
+    let v = run(vec![
+        Alloc(2),
+        Push(5),
+        StoreLocal(0),
+        LoadLocal(0), // 3
+        JmpIfFalse(14),
+        LoadLocal(1),
+        LoadLocal(0),
+        Add,
+        StoreLocal(1),
+        LoadLocal(0),
+        Push(1),
+        Sub,
+        StoreLocal(0),
+        Jump(3),
+        LoadLocal(1), // 14
+        Print,
+        Halt,
+    ]);
+    assert_eq!(v.output(), &[15]);
+}
+
+// ---- étape 7 : call / ret ----
+
+/// add2(a, b) = a + b, placée à l'index 6.
+fn with_add2(mut main: Vec<Instr>) -> Vec<Instr> {
+    assert!(main.len() <= 6);
+    main.resize(6, Halt);
+    main.extend([LoadLocal(-2), LoadLocal(-1), Add, Ret(1)]);
+    main
+}
+
+#[test]
+fn call_and_return_a_value() {
+    let v = run(with_add2(vec![Push(2), Push(3), Call { addr: 6, nargs: 2 }, Halt]));
+    assert_eq!(v.stack(), vec![5]);
+    assert_eq!(v.fp(), 0);
+}
+
+#[test]
+fn arguments_are_in_push_order() {
+    let code = vec![
+        Push(10),
+        Push(3),
+        Call { addr: 4, nargs: 2 },
+        Halt,
+        LoadLocal(-2), // premier argument
+        LoadLocal(-1), // dernier argument
+        Sub,
+        Ret(1),
+    ];
+    assert_eq!(run(code).stack(), vec![7]);
+}
+
+#[test]
+fn call_preserves_caller_stack() {
+    let v = run(with_add2(vec![Push(99), Push(2), Push(3), Call { addr: 6, nargs: 2 }, Halt]));
+    assert_eq!(v.stack(), vec![99, 5]);
+}
+
+#[test]
+fn call_pushes_frame_and_sets_fp() {
+    let mut v = vm(vec![Push(1), Call { addr: 3, nargs: 1 }, Halt, Nop, Halt]);
+    v.step().unwrap();
+    v.step().unwrap();
+    // [arg, ret_ip, old_fp, nargs]
+    assert_eq!(v.stack(), vec![1, 2, 0, 1]);
+    assert_eq!(v.fp(), 4);
+    assert_eq!(v.ip(), 3);
+}
+
+#[test]
+fn ret_with_several_values() {
+    let code = vec![
+        Push(1),
+        Call { addr: 3, nargs: 1 },
+        Halt,
+        Push(10),
+        Push(20),
+        Ret(2),
+    ];
+    assert_eq!(run(code).stack(), vec![10, 20]);
+}
+
+#[test]
+fn ret_with_no_value_cleans_everything() {
+    let code = vec![Push(1), Call { addr: 3, nargs: 1 }, Halt, Alloc(5), Ret(0)];
+    let v = run(code);
+    assert_eq!(v.stack(), vec![]);
+    assert_eq!(v.fp(), 0);
+}
+
+#[test]
+fn ret_discards_callee_temporaries() {
+    let code = vec![
+        Push(7),
+        Call { addr: 3, nargs: 0 },
+        Halt,
+        Alloc(4),
+        Push(42),
+        Ret(1),
+    ];
+    assert_eq!(run(code).stack(), vec![7, 42]);
+}
+
+#[test]
+fn callee_locals_via_alloc() {
+    let code = vec![
+        Push(6),
+        Call { addr: 3, nargs: 1 },
+        Halt,
+        Alloc(1),
+        LoadLocal(-1),
+        LoadLocal(-1),
+        Mul,
+        StoreLocal(0),
+        LoadLocal(0),
+        Ret(1),
+    ];
+    assert_eq!(run(code).stack(), vec![36]);
+}
+
+#[test]
+fn callee_cannot_pop_into_its_frame() {
+    let code = vec![Push(1), Call { addr: 3, nargs: 1 }, Halt, Pop];
+    assert_eq!(run_err(code), VmError::StackUnderflow);
+    let code = vec![Push(1), Call { addr: 3, nargs: 1 }, Halt, Free(1)];
+    assert_eq!(run_err(code), VmError::StackUnderflow);
+}
+
+#[test]
+fn argument_access_is_bounded_by_nargs() {
+    let code = vec![Push(1), Push(2), Call { addr: 3, nargs: 1 }, LoadLocal(-2)];
+    assert!(matches!(run_err(code), VmError::BadAddress(_)));
+    let code = vec![Push(1), Call { addr: 2, nargs: 0 }, LoadLocal(-1)];
+    assert!(matches!(run_err(code), VmError::BadAddress(_)));
+}
+
+#[test]
+fn store_local_can_modify_an_argument() {
+    let code = vec![
+        Push(1),
+        Call { addr: 3, nargs: 1 },
+        Halt,
+        Push(50),
+        StoreLocal(-1),
+        LoadLocal(-1),
+        Ret(1),
+    ];
+    assert_eq!(run(code).stack(), vec![50]);
+}
+
+#[test]
+fn ret_outside_call() {
+    assert_eq!(run_err(vec![Ret(0)]), VmError::NoFrame);
+}
+
+#[test]
+fn ret_with_too_many_values() {
+    let code = vec![Call { addr: 1, nargs: 0 }, Ret(1)];
+    assert_eq!(run_err(code), VmError::StackUnderflow);
+}
+
+#[test]
+fn bad_call_target_and_args() {
+    assert_eq!(run_err(vec![Call { addr: 5, nargs: 0 }]), VmError::BadJump(5));
+    assert_eq!(run_err(vec![Push(1), Call { addr: 0, nargs: 2 }]), VmError::StackUnderflow);
+}
+
+#[test]
+fn nested_calls_restore_frames() {
+    // main -> f(1) -> g(2) ; f retourne g(2) + 1
+    let code = vec![
+        Push(1),
+        Call { addr: 3, nargs: 1 }, // f
+        Halt,
+        Push(2), // f: 3
+        Call { addr: 9, nargs: 1 },
+        LoadLocal(-1),
+        Add,
+        Ret(1),
+        Halt,
+        LoadLocal(-1), // g: 9
+        Push(10),
+        Mul,
+        Ret(1),
+    ];
+    assert_eq!(run(code).stack(), vec![21]);
+}
+
+#[test]
+fn recursive_factorial() {
+    let code = vec![
+        Push(5),
+        Call { addr: 4, nargs: 1 },
+        Print,
+        Halt,
+        LoadLocal(-1), // 4
+        Push(1),
+        Lte,
+        JmpIfFalse(10),
+        Push(1),
+        Ret(1),
+        LoadLocal(-1), // 10
+        LoadLocal(-1),
+        Push(1),
+        Sub,
+        Call { addr: 4, nargs: 1 },
+        Mul,
+        Ret(1),
+    ];
+    let v = run(code);
+    assert_eq!(v.output(), &[120]);
+    assert_eq!(v.sp(), 0);
+}
+
+#[test]
+fn infinite_recursion_overflows_the_stack() {
+    assert_eq!(run_err(vec![Call { addr: 0, nargs: 0 }]), VmError::StackOverflow);
+}
+
+// ---- CallIndirect ----
+
+#[test]
+fn call_indirect_calls_the_popped_address() {
+    // add2 est à l'index 6 ; l'adresse est empilée après les arguments
+    let v = run(with_add2(vec![Push(2), Push(3), Push(6), CallIndirect { nargs: 2 }, Halt]));
+    assert_eq!(v.stack(), vec![5]);
+    assert_eq!(v.fp(), 0);
+}
+
+#[test]
+fn call_indirect_with_bad_target() {
+    assert_eq!(run_err(vec![Push(99), CallIndirect { nargs: 0 }]), VmError::BadJump(99));
+}
+
+#[test]
+fn call_indirect_needs_address_and_arguments() {
+    assert_eq!(run_err(vec![CallIndirect { nargs: 0 }]), VmError::StackUnderflow);
+    assert_eq!(run_err(vec![Push(0), CallIndirect { nargs: 1 }]), VmError::StackUnderflow);
+}

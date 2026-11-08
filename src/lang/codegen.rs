@@ -1,0 +1,272 @@
+use crate::asm::{Asm, AsmError};
+use crate::instr::Instr;
+
+use super::ast::*;
+
+/// Disposition mémoire : `[globales][chaînes][tas]`. Toutes les adresses sont en octets.
+pub struct Layout {
+    pub string_addrs: Vec<u64>,
+    pub heap_base: u64,
+    pub heap_end: u64,
+}
+
+impl Layout {
+    pub fn new(p: &Program, heap_cells: u64) -> Option<Layout> {
+        let mut next = p.globals.checked_mul(8)?;
+        let mut string_addrs = Vec::with_capacity(p.strings.len());
+        for s in &p.strings {
+            string_addrs.push(next);
+            // chaque chaîne (terminateur compris) occupe un nombre entier de cellules
+            next = next.checked_add((s.len() as u64 + 1).div_ceil(8).checked_mul(8)?)?;
+        }
+        Some(Layout {
+            string_addrs,
+            heap_base: next,
+            heap_end: next.checked_add(heap_cells.checked_mul(8)?)?,
+        })
+    }
+
+    /// Nombre total de cellules réservées au démarrage.
+    pub fn total(&self) -> u64 {
+        self.heap_end / 8
+    }
+}
+
+struct Gen<'a> {
+    asm: Asm,
+    labels: u64,
+    layout: &'a Layout,
+    strings: &'a [String],
+}
+
+fn fn_label(ix: usize) -> String {
+    format!("fn_{ix}")
+}
+
+pub fn generate(p: &Program, layout: &Layout) -> Result<Vec<Instr>, AsmError> {
+    let mut g = Gen {
+        asm: Asm::new(),
+        labels: 0,
+        layout,
+        strings: &p.strings,
+    };
+    g.startup();
+    for e in &p.main {
+        g.expr(e);
+        g.emit(Asm::pop);
+    }
+    g.emit(Asm::halt);
+    for (i, f) in p.functions.iter().enumerate() {
+        g.function(i, f);
+    }
+    g.asm.build()
+}
+
+impl Gen<'_> {
+    fn emit(&mut self, f: impl FnOnce(Asm) -> Asm) {
+        self.asm = f(std::mem::take(&mut self.asm));
+    }
+
+    fn fresh(&mut self) -> String {
+        self.labels += 1;
+        format!("L{}", self.labels)
+    }
+
+    fn startup(&mut self) {
+        let total = self.layout.total();
+        if total > 0 {
+            self.emit(|a| a.alloc(total));
+        }
+        // la mémoire est mise à zéro par `alloc` : seuls les mots non nuls sont écrits
+        for (s, &addr) in self.strings.iter().zip(&self.layout.string_addrs) {
+            for (i, chunk) in s.as_bytes().chunks(8).enumerate() {
+                let mut word = [0u8; 8];
+                word[..chunk.len()].copy_from_slice(chunk);
+                let word = u64::from_le_bytes(word);
+                if word != 0 {
+                    self.asm = std::mem::take(&mut self.asm)
+                        .push_u64(addr + 8 * i as u64)
+                        .push_u64(word)
+                        .store();
+                }
+            }
+        }
+    }
+
+    fn function(&mut self, ix: usize, f: &Function) {
+        self.emit(|a| a.label(&fn_label(ix)));
+        if f.nlocals > 0 {
+            self.emit(|a| a.alloc(f.nlocals as u64));
+        }
+        self.seq(&f.body);
+        self.emit(|a| a.ret(1));
+    }
+
+    /// Évalue la suite et ne garde que la dernière valeur (0 si vide).
+    fn seq(&mut self, xs: &[Expr]) {
+        let Some((last, init)) = xs.split_last() else {
+            self.emit(|a| a.push(0));
+            return;
+        };
+        for x in init {
+            self.expr(x);
+            self.emit(Asm::pop);
+        }
+        self.expr(last);
+    }
+
+    fn expr(&mut self, e: &Expr) {
+        match e {
+            Expr::Int(n) => self.emit(|a| a.push(*n)),
+            Expr::Str(i) => {
+                let addr = self.layout.string_addrs[*i];
+                self.emit(|a| a.push_u64(addr));
+            }
+            Expr::HeapBase => {
+                let v = self.layout.heap_base;
+                self.emit(|a| a.push_u64(v));
+            }
+            Expr::HeapEnd => {
+                let v = self.layout.heap_end;
+                self.emit(|a| a.push_u64(v));
+            }
+            Expr::Var(VarRef::Local(k)) => self.emit(|a| a.load_local(*k)),
+            Expr::Var(VarRef::Global(addr)) => self.emit(|a| a.push_u64(*addr * 8).load()),
+            Expr::FuncAddr(i) => self.emit(|a| a.push_label(&fn_label(*i))),
+            Expr::Set(VarRef::Local(k), v) => {
+                self.expr(v);
+                self.emit(|a| a.store_local(*k).push(0));
+            }
+            Expr::Set(VarRef::Global(addr), v) => {
+                self.emit(|a| a.push_u64(*addr * 8));
+                self.expr(v);
+                self.emit(|a| a.store().push(0));
+            }
+            Expr::If(c, t, f) => {
+                let (else_l, end_l) = (self.fresh(), self.fresh());
+                self.expr(c);
+                self.emit(|a| a.jmp_if_false(&else_l));
+                self.expr(t);
+                self.emit(|a| a.jump(&end_l).label(&else_l));
+                match f {
+                    Some(f) => self.expr(f),
+                    None => self.emit(|a| a.push(0)),
+                }
+                self.emit(|a| a.label(&end_l));
+            }
+            Expr::While(c, body) => {
+                let (start, end) = (self.fresh(), self.fresh());
+                self.emit(|a| a.label(&start));
+                self.expr(c);
+                self.emit(|a| a.jmp_if_false(&end));
+                for x in body {
+                    self.expr(x);
+                    self.emit(Asm::pop);
+                }
+                self.emit(|a| a.jump(&start).label(&end).push(0));
+            }
+            Expr::Begin(xs) => self.seq(xs),
+            Expr::And(xs) => self.short_circuit(xs, true),
+            Expr::Or(xs) => self.short_circuit(xs, false),
+            Expr::Not(x) => {
+                self.expr(x);
+                self.emit(Asm::not);
+            }
+            Expr::Neg(x) => {
+                self.expr(x);
+                self.emit(Asm::neg);
+            }
+            Expr::Bin(op, x, y) => {
+                self.expr(x);
+                self.expr(y);
+                self.emit(match op {
+                    BinOp::Add => Asm::add,
+                    BinOp::Sub => Asm::sub,
+                    BinOp::Mul => Asm::mul,
+                    BinOp::Div => Asm::div,
+                    BinOp::Mod => Asm::rem,
+                    BinOp::And => Asm::and,
+                    BinOp::Or => Asm::or,
+                    BinOp::Xor => Asm::xor,
+                    BinOp::Shl => Asm::shl,
+                    BinOp::Shr => Asm::shr,
+                    BinOp::Shru => Asm::shru,
+                    BinOp::Eq => Asm::eq,
+                    BinOp::Neq => Asm::neq,
+                    BinOp::Gt => Asm::gt,
+                    BinOp::Gte => Asm::gte,
+                    BinOp::Lt => Asm::lt,
+                    BinOp::Lte => Asm::lte,
+                });
+            }
+            Expr::Load(ty, x) => {
+                self.expr(x);
+                self.emit(match ty {
+                    Ty::I8 => Asm::load8s,
+                    Ty::U8 => Asm::load8,
+                    Ty::I16 => Asm::load16s,
+                    Ty::U16 => Asm::load16,
+                    Ty::I32 => Asm::load32s,
+                    Ty::U32 => Asm::load32,
+                    Ty::Word => Asm::load,
+                });
+            }
+            Expr::Store(ty, addr, v) => {
+                self.expr(addr);
+                self.expr(v);
+                self.emit(match ty {
+                    Ty::I8 | Ty::U8 => Asm::store8,
+                    Ty::I16 | Ty::U16 => Asm::store16,
+                    Ty::I32 | Ty::U32 => Asm::store32,
+                    Ty::Word => Asm::store,
+                });
+                self.emit(|a| a.push(0));
+            }
+            Expr::Print(x) => {
+                self.expr(x);
+                self.emit(|a| a.print().push(0));
+            }
+            Expr::Call(ix, args) => {
+                for x in args {
+                    self.expr(x);
+                }
+                self.emit(|a| a.call(&fn_label(*ix), args.len() as u64));
+            }
+            Expr::CallIndirect(f, args) => {
+                for x in args {
+                    self.expr(x);
+                }
+                self.expr(f);
+                self.emit(|a| a.call_indirect(args.len() as u64));
+            }
+            Expr::Return(x) => {
+                match x {
+                    Some(x) => self.expr(x),
+                    None => self.emit(|a| a.push(0)),
+                }
+                self.emit(|a| a.ret(1));
+            }
+        }
+    }
+
+    /// `and` (is_and) : première valeur nulle, sinon la dernière (1 si vide).
+    /// `or` : première valeur non nulle, sinon 0 (0 si vide).
+    fn short_circuit(&mut self, xs: &[Expr], is_and: bool) {
+        let Some((last, init)) = xs.split_last() else {
+            self.emit(|a| a.push(is_and as i64));
+            return;
+        };
+        let end = self.fresh();
+        for x in init {
+            self.expr(x);
+            self.emit(Asm::dup);
+            if is_and {
+                self.emit(|a| a.jmp_if_false(&end).pop());
+            } else {
+                self.emit(|a| a.jmp_if_true(&end).pop());
+            }
+        }
+        self.expr(last);
+        self.emit(|a| a.label(&end));
+    }
+}

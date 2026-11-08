@@ -1,0 +1,338 @@
+use crate::error::VmError;
+use crate::instr::Instr;
+use crate::memory::{DEFAULT_CELLS, Memory};
+
+#[cfg(test)]
+mod tests;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Status {
+    Running,
+    Halted,
+}
+
+pub struct Vm {
+    code: Vec<Instr>,
+    mem: Memory,
+    /// Prochaine cellule libre de la pile.
+    sp: u64,
+    /// Début du cadre courant (0 pour le cadre principal).
+    fp: u64,
+    ip: u64,
+    output: Vec<i64>,
+}
+
+impl Vm {
+    pub fn new(code: Vec<Instr>) -> Result<Self, VmError> {
+        Self::with_memory(code, DEFAULT_CELLS)
+    }
+
+    pub fn with_memory(code: Vec<Instr>, cells: usize) -> Result<Self, VmError> {
+        Ok(Vm {
+            code,
+            mem: Memory::new(cells)?,
+            sp: 0,
+            fp: 0,
+            ip: 0,
+            output: Vec::new(),
+        })
+    }
+
+    pub fn sp(&self) -> u64 {
+        self.sp
+    }
+
+    pub fn fp(&self) -> u64 {
+        self.fp
+    }
+
+    pub fn ip(&self) -> u64 {
+        self.ip
+    }
+
+    pub fn output(&self) -> &[i64] {
+        &self.output
+    }
+
+    /// Contenu de la pile, du bas vers le haut.
+    pub fn stack(&self) -> Vec<u64> {
+        (0..self.sp).map(|a| self.mem.read(a).unwrap()).collect()
+    }
+
+    pub fn run(&mut self) -> Result<(), VmError> {
+        while self.step()? == Status::Running {}
+        Ok(())
+    }
+
+    pub fn step(&mut self) -> Result<Status, VmError> {
+        let instr = *usize::try_from(self.ip)
+            .ok()
+            .and_then(|i| self.code.get(i))
+            .ok_or(VmError::IpOutOfRange(self.ip))?;
+        self.ip += 1;
+        match instr {
+            Instr::Nop => {}
+            Instr::Halt => return Ok(Status::Halted),
+            Instr::Push(v) => self.push(v)?,
+            Instr::Pop => {
+                self.pop()?;
+            }
+            Instr::Dup => {
+                let v = self.peek()?;
+                self.push(v)?;
+            }
+            Instr::Print => {
+                let v = self.pop()? as i64;
+                self.output.push(v);
+            }
+
+            Instr::Add => self.checked(i64::checked_add)?,
+            Instr::Sub => self.checked(i64::checked_sub)?,
+            Instr::Mul => self.checked(i64::checked_mul)?,
+            Instr::Div => {
+                let (a, b) = self.pop2()?;
+                if b == 0 {
+                    return Err(VmError::DivByZero);
+                }
+                self.push(a.checked_div(b).ok_or(VmError::Overflow)? as u64)?;
+            }
+            Instr::Mod => {
+                let (a, b) = self.pop2()?;
+                if b == 0 {
+                    return Err(VmError::DivByZero);
+                }
+                self.push(a.checked_rem(b).ok_or(VmError::Overflow)? as u64)?;
+            }
+            Instr::Neg => {
+                let a = self.pop()? as i64;
+                self.push(a.checked_neg().ok_or(VmError::Overflow)? as u64)?;
+            }
+
+            Instr::AddOvf => self.overflowing(i64::overflowing_add)?,
+            Instr::SubOvf => self.overflowing(i64::overflowing_sub)?,
+            Instr::MulOvf => self.overflowing(i64::overflowing_mul)?,
+
+            Instr::And => self.binary(|a, b| a & b)?,
+            Instr::Or => self.binary(|a, b| a | b)?,
+            Instr::Xor => self.binary(|a, b| a ^ b)?,
+            Instr::Not => {
+                let a = self.pop()?;
+                self.push((a == 0) as u64)?;
+            }
+            Instr::Shl => self.shift(|a, n| ((a as u64) << n) as i64)?,
+            Instr::Shr => self.shift(|a, n| a >> n)?,
+            Instr::Shru => self.shift(|a, n| ((a as u64) >> n) as i64)?,
+
+            Instr::Eq => self.binary(|a, b| (a == b) as i64)?,
+            Instr::Neq => self.binary(|a, b| (a != b) as i64)?,
+            Instr::Gt => self.binary(|a, b| (a > b) as i64)?,
+            Instr::Gte => self.binary(|a, b| (a >= b) as i64)?,
+            Instr::Lt => self.binary(|a, b| (a < b) as i64)?,
+            Instr::Lte => self.binary(|a, b| (a <= b) as i64)?,
+
+            Instr::Jump(t) => self.jump(t)?,
+            Instr::JmpIfTrue(t) => {
+                if self.pop()? != 0 {
+                    self.jump(t)?;
+                }
+            }
+            Instr::JmpIfFalse(t) => {
+                if self.pop()? == 0 {
+                    self.jump(t)?;
+                }
+            }
+
+            Instr::Alloc(n) => {
+                let end = self
+                    .sp
+                    .checked_add(n)
+                    .filter(|&e| e <= self.mem.len() as u64)
+                    .ok_or(VmError::StackOverflow)?;
+                for a in self.sp..end {
+                    self.mem.write(a, 0)?;
+                }
+                self.sp = end;
+            }
+            Instr::Free(n) => {
+                if n > self.sp - self.fp {
+                    return Err(VmError::StackUnderflow);
+                }
+                self.sp -= n;
+            }
+            Instr::LoadLocal(k) => {
+                let a = self.local_addr(k)?;
+                let v = self.mem.read(a)?;
+                self.push(v)?;
+            }
+            Instr::StoreLocal(k) => {
+                let v = self.pop()?;
+                let a = self.local_addr(k)?;
+                self.mem.write(a, v)?;
+            }
+            Instr::Load => self.load(8, false)?,
+            Instr::Load8 => self.load(1, false)?,
+            Instr::Load16 => self.load(2, false)?,
+            Instr::Load32 => self.load(4, false)?,
+            Instr::Load8S => self.load(1, true)?,
+            Instr::Load16S => self.load(2, true)?,
+            Instr::Load32S => self.load(4, true)?,
+            Instr::Store => self.store(8)?,
+            Instr::Store8 => self.store(1)?,
+            Instr::Store16 => self.store(2)?,
+            Instr::Store32 => self.store(4)?,
+
+            Instr::Call { addr, nargs } => self.call(addr, nargs)?,
+            Instr::CallIndirect { nargs } => {
+                let addr = self.pop()?;
+                self.call(addr, nargs)?;
+            }
+            Instr::Ret(nret) => {
+                if self.fp == 0 {
+                    return Err(VmError::NoFrame);
+                }
+                if nret > self.sp - self.fp {
+                    return Err(VmError::StackUnderflow);
+                }
+                let mut rets = Vec::with_capacity(nret as usize);
+                for a in self.sp - nret..self.sp {
+                    rets.push(self.mem.read(a)?);
+                }
+                let nargs = self.mem.read(self.fp - 1)?;
+                let old_fp = self.mem.read(self.fp - 2)?;
+                let ret_ip = self.mem.read(self.fp - 3)?;
+                self.sp = self.fp - 3 - nargs;
+                self.fp = old_fp;
+                self.ip = ret_ip;
+                for v in rets {
+                    self.push(v)?;
+                }
+            }
+        }
+        Ok(Status::Running)
+    }
+
+    fn call(&mut self, addr: u64, nargs: u64) -> Result<(), VmError> {
+        if addr >= self.code.len() as u64 {
+            return Err(VmError::BadJump(addr));
+        }
+        if nargs > self.sp - self.fp {
+            return Err(VmError::StackUnderflow);
+        }
+        if self.sp + 3 > self.mem.len() as u64 {
+            return Err(VmError::StackOverflow);
+        }
+        self.push(self.ip)?;
+        self.push(self.fp)?;
+        self.push(nargs)?;
+        self.fp = self.sp;
+        self.ip = addr;
+        Ok(())
+    }
+
+    fn jump(&mut self, target: u64) -> Result<(), VmError> {
+        if target >= self.code.len() as u64 {
+            return Err(VmError::BadJump(target));
+        }
+        self.ip = target;
+        Ok(())
+    }
+
+    /// L'accès de `width` octets à `addr` (en octets) doit tenir entièrement sous `sp`.
+    fn check_below_sp(&self, addr: u64, width: u64) -> Result<(), VmError> {
+        if addr.checked_add(width).is_none_or(|end| end > self.sp.saturating_mul(8)) {
+            return Err(VmError::BadAddress(addr));
+        }
+        Ok(())
+    }
+
+    fn load(&mut self, width: u64, signed: bool) -> Result<(), VmError> {
+        let a = self.pop()?;
+        self.check_below_sp(a, width)?;
+        let mut v = self.mem.load(a, width as usize)?;
+        if signed && width < 8 {
+            let shift = 64 - 8 * width;
+            v = (((v << shift) as i64) >> shift) as u64;
+        }
+        self.push(v)
+    }
+
+    fn store(&mut self, width: u64) -> Result<(), VmError> {
+        let v = self.pop()?;
+        let a = self.pop()?;
+        self.check_below_sp(a, width)?;
+        self.mem.store(a, width as usize, v)
+    }
+
+    fn local_addr(&self, k: i64) -> Result<u64, VmError> {
+        let addr = self.fp.wrapping_add_signed(k);
+        if k >= 0 {
+            if addr < self.sp {
+                return Ok(addr);
+            }
+        } else if self.fp != 0 {
+            let nargs = self.mem.read(self.fp - 1)?;
+            if k.unsigned_abs() <= nargs {
+                return Ok(self.fp - 3 - k.unsigned_abs());
+            }
+        }
+        Err(VmError::BadAddress(addr))
+    }
+
+    /// Dépile b puis a (a a été empilé en premier).
+    fn pop2(&mut self) -> Result<(i64, i64), VmError> {
+        let b = self.pop()? as i64;
+        let a = self.pop()? as i64;
+        Ok((a, b))
+    }
+
+    fn binary(&mut self, f: impl FnOnce(i64, i64) -> i64) -> Result<(), VmError> {
+        let (a, b) = self.pop2()?;
+        self.push(f(a, b) as u64)
+    }
+
+    fn checked(&mut self, f: impl FnOnce(i64, i64) -> Option<i64>) -> Result<(), VmError> {
+        let (a, b) = self.pop2()?;
+        self.push(f(a, b).ok_or(VmError::Overflow)? as u64)
+    }
+
+    fn overflowing(&mut self, f: impl FnOnce(i64, i64) -> (i64, bool)) -> Result<(), VmError> {
+        let (a, b) = self.pop2()?;
+        let (r, flag) = f(a, b);
+        self.push(r as u64)?;
+        self.push(flag as u64)
+    }
+
+    fn shift(&mut self, f: impl FnOnce(i64, u32) -> i64) -> Result<(), VmError> {
+        let n = self.pop()?;
+        let a = self.pop()? as i64;
+        if n >= 64 {
+            return Err(VmError::InvalidShift(n));
+        }
+        self.push(f(a, n as u32) as u64)
+    }
+
+    fn push(&mut self, v: u64) -> Result<(), VmError> {
+        if self.sp as usize >= self.mem.len() {
+            return Err(VmError::StackOverflow);
+        }
+        self.mem.write(self.sp, v)?;
+        self.sp += 1;
+        Ok(())
+    }
+
+    /// Dépile en restant dans le cadre courant (on ne touche jamais au cadre sauvegardé).
+    fn pop(&mut self) -> Result<u64, VmError> {
+        if self.sp <= self.fp {
+            return Err(VmError::StackUnderflow);
+        }
+        self.sp -= 1;
+        self.mem.read(self.sp)
+    }
+
+    fn peek(&self) -> Result<u64, VmError> {
+        if self.sp <= self.fp {
+            return Err(VmError::StackUnderflow);
+        }
+        self.mem.read(self.sp - 1)
+    }
+}

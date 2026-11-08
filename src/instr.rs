@@ -1,0 +1,86 @@
+/// Instructions de la VM. Les opérandes sont immédiats.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Instr {
+    Nop,
+    Halt,
+    Push(u64),
+    Pop,
+    Dup,
+    /// Dépile une valeur et l'écrit (en i64) dans le buffer de sortie.
+    Print,
+
+    // Arithmétique signée : `a b -> a op b` (b au sommet). Erreur sur overflow.
+    Add,
+    Sub,
+    Mul,
+    Div,
+    Mod,
+    /// Négation arithmétique (erreur sur i64::MIN).
+    Neg,
+
+    // Variantes overflow : `a b -> résultat_wrapping flag` (flag = 1 si overflow, au sommet).
+    AddOvf,
+    SubOvf,
+    MulOvf,
+
+    // Bits : `a b -> a op b`.
+    And,
+    Or,
+    Xor,
+    /// Non logique : 0 -> 1, sinon -> 0.
+    Not,
+    /// Décalages : `a n -> a op n`, n doit être < 64.
+    Shl,
+    /// Décalage à droite arithmétique.
+    Shr,
+    /// Décalage à droite logique.
+    Shru,
+
+    // Comparaisons signées : `a b -> (a op b) ? 1 : 0`.
+    Eq,
+    Neq,
+    Gt,
+    Gte,
+    Lt,
+    Lte,
+
+    // Sauts : la cible est un index d'instruction. Les conditionnels dépilent la condition (0 = faux).
+    Jump(u64),
+    JmpIfTrue(u64),
+    JmpIfFalse(u64),
+
+    /// Réserve n cellules initialisées à 0 sur la pile.
+    Alloc(u64),
+    /// Libère n cellules (sans sortir du cadre courant).
+    Free(u64),
+    /// Lit/écrit la cellule `fp + k` (k >= 0 : locaux/temporaires ; k < 0 : arguments,
+    /// -1 = dernier argument empilé, -nargs = premier).
+    LoadLocal(i64),
+    StoreLocal(i64),
+    /// `addr -> valeur` : mot de 64 bits. Les adresses sont en **octets** (sans contrainte
+    /// d'alignement) ; l'accès doit tenir entièrement sous `sp`.
+    Load,
+    /// `addr valeur ->` : mot de 64 bits.
+    Store,
+    /// `addr -> valeur` : 8/16/32 bits étendus par des zéros (`*U`) ou du signe (`*S`).
+    Load8,
+    Load16,
+    Load32,
+    Load8S,
+    Load16S,
+    Load32S,
+    /// `addr valeur ->` : écrit les 8/16/32 bits de poids faible.
+    Store8,
+    Store16,
+    Store32,
+
+    /// Appelle `addr` avec les `nargs` valeurs du sommet comme arguments.
+    /// Empile ensuite `[adresse_retour, ancien_fp, nargs]` et `fp = sp`.
+    Call { addr: u64, nargs: u64 },
+    /// Retourne en conservant les `nret` valeurs du sommet ; supprime cadre et arguments,
+    /// puis réempile les valeurs de retour pour l'appelant.
+    Ret(u64),
+
+    /// Comme `Call`, mais l'adresse est dépilée (elle est au sommet, au-dessus des arguments).
+    CallIndirect { nargs: u64 },
+}

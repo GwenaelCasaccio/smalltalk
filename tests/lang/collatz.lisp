@@ -1,0 +1,12 @@
+(define (collatz-steps n)
+  (let ((steps 0))
+    (while (!= n 1)
+      (if (mod n 2)
+          (set! n (+ (* 3 n) 1))
+          (set! n (/ n 2)))
+      (set! steps (+ steps 1)))
+    steps))
+
+(print (collatz-steps 1))
+(print (collatz-steps 6))
+(print (collatz-steps 27))

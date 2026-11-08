@@ -1,0 +1,1010 @@
+use std::collections::HashMap;
+
+use super::ast::*;
+use super::reader::{Kind, Sexp};
+use super::{LangError, Span};
+
+const RESERVED: &[&str] = &[
+    "define", "set!", "if", "cond", "else", "while", "begin", "let", "and", "or", "not", "return",
+    "load", "store", "aref", "aset!", "print", "call", "sizeof", "offset", "heap-base", "heap-end",
+    "struct", "+", "-", "*", "/", "mod", "=", "!=", "<", "<=", ">", ">=", "&", "|", "^", "<<", ">>",
+    ">>>",
+];
+
+#[derive(Clone, Copy)]
+enum Accessor {
+    Get(u64, Ty),
+    Set(u64, Ty),
+    /// Champ structure imbriqué par valeur : l'accesseur renvoie son adresse.
+    Addr(u64),
+}
+
+struct StructInfo {
+    /// (nom, décalage en octets)
+    fields: Vec<(String, u64)>,
+    /// Taille en octets, arrondie à l'alignement.
+    size: u64,
+    align: u64,
+}
+
+enum Item<'a> {
+    Func(usize, &'a Sexp),
+    Global(u64, &'a Sexp),
+    Expr(&'a Sexp),
+}
+
+struct Analyzer {
+    func_names: Vec<String>,
+    func_arity: Vec<usize>,
+    func_ix: HashMap<String, usize>,
+    globals: HashMap<String, u64>,
+    next_global: u64,
+    structs: HashMap<String, StructInfo>,
+    accessors: HashMap<String, Accessor>,
+    strings: Vec<String>,
+    string_ix: HashMap<String, usize>,
+    scopes: Vec<HashMap<String, VarRef>>,
+    /// Nombre de locaux de la fonction en cours (None au niveau principal).
+    nlocals: Option<i64>,
+}
+
+pub fn analyze(forms: &[Sexp]) -> Result<Program, LangError> {
+    let mut a = Analyzer {
+        func_names: Vec::new(),
+        func_arity: Vec::new(),
+        func_ix: HashMap::new(),
+        globals: HashMap::new(),
+        next_global: 0,
+        structs: HashMap::new(),
+        accessors: HashMap::new(),
+        strings: Vec::new(),
+        string_ix: HashMap::new(),
+        scopes: Vec::new(),
+        nlocals: None,
+    };
+    let items = a.declare(forms)?;
+    let mut functions: Vec<Option<Function>> = vec![None; a.func_names.len()];
+    let mut main = Vec::new();
+    for item in items {
+        match item {
+            Item::Func(ix, form) => functions[ix] = Some(a.function(ix, form)?),
+            Item::Global(addr, form) => {
+                let init = match &form.list().unwrap()[2..] {
+                    [] => Expr::Int(0),
+                    [e] => a.expr(e)?,
+                    _ => return Err(LangError::new("`define` takes at most one value", form.span)),
+                };
+                main.push(Expr::Set(VarRef::Global(addr), Box::new(init)));
+            }
+            Item::Expr(form) => main.push(a.expr(form)?),
+        }
+    }
+    Ok(Program {
+        strings: a.strings,
+        globals: a.next_global,
+        functions: functions.into_iter().map(|f| f.unwrap()).collect(),
+        main,
+    })
+}
+
+impl Analyzer {
+    fn claim(&self, name: &str, span: Span) -> Result<(), LangError> {
+        if RESERVED.contains(&name) {
+            return Err(LangError::new(format!("`{name}` is reserved"), span));
+        }
+        if self.func_ix.contains_key(name)
+            || self.globals.contains_key(name)
+            || self.accessors.contains_key(name)
+        {
+            return Err(LangError::new(format!("`{name}` is already defined"), span));
+        }
+        Ok(())
+    }
+
+    fn name_of<'a>(&self, s: &'a Sexp, what: &str) -> Result<&'a str, LangError> {
+        s.sym()
+            .ok_or_else(|| LangError::new(format!("expected {what} name"), s.span))
+    }
+
+    /// Passe 1 : enregistre fonctions, globales et structures (permet les références en avant).
+    fn declare<'a>(&mut self, forms: &'a [Sexp]) -> Result<Vec<Item<'a>>, LangError> {
+        let mut items = Vec::new();
+        for form in forms {
+            let head = form.list().and_then(|l| l.first()).and_then(|h| h.sym());
+            match head {
+                Some("define") => {
+                    let l = form.list().unwrap();
+                    let target = l
+                        .get(1)
+                        .ok_or_else(|| LangError::new("`define` needs a name", form.span))?;
+                    if let Some(sig) = target.list() {
+                        let name = self.name_of(
+                            sig.first()
+                                .ok_or_else(|| LangError::new("empty function signature", target.span))?,
+                            "function",
+                        )?;
+                        self.claim(name, sig[0].span)?;
+                        let ix = self.func_names.len();
+                        self.func_names.push(name.to_string());
+                        self.func_arity.push(sig.len() - 1);
+                        self.func_ix.insert(name.to_string(), ix);
+                        items.push(Item::Func(ix, form));
+                    } else {
+                        let name = self.name_of(target, "variable")?;
+                        self.claim(name, target.span)?;
+                        let addr = self.next_global;
+                        self.next_global += 1;
+                        self.globals.insert(name.to_string(), addr);
+                        items.push(Item::Global(addr, form));
+                    }
+                }
+                Some("struct") => self.declare_struct(form)?,
+                _ => items.push(Item::Expr(form)),
+            }
+        }
+        Ok(items)
+    }
+
+    fn declare_struct(&mut self, form: &Sexp) -> Result<(), LangError> {
+        let l = form.list().unwrap();
+        let name = self.name_of(
+            l.get(1)
+                .ok_or_else(|| LangError::new("`struct` needs a name", form.span))?,
+            "struct",
+        )?;
+        if self.structs.contains_key(name) {
+            return Err(LangError::new(format!("struct `{name}` is already defined"), l[1].span));
+        }
+        if Ty::parse(name).is_some() {
+            return Err(LangError::new(format!("`{name}` is a primitive type"), l[1].span));
+        }
+        enum Kind {
+            Prim(Ty),
+            Nested,
+        }
+        let mut fields: Vec<(String, u64)> = Vec::new();
+        let mut kinds: Vec<Kind> = Vec::new();
+        let (mut size, mut align) = (0u64, 1u64);
+        for f in &l[2..] {
+            // `nom` (mot de 64 bits), `(nom type-primitif)` ou `(nom struct)` (incluse par valeur)
+            let (fname, kind, width, falign) = match f.list() {
+                Some([n, t]) => {
+                    let fname = self.name_of(n, "field")?;
+                    let tname = self.name_of(t, "type")?;
+                    if let Some(ty) = Ty::parse(tname) {
+                        (fname, Kind::Prim(ty), ty.size(), ty.size())
+                    } else {
+                        let info = self.structs.get(tname).ok_or_else(|| {
+                            LangError::new(format!("unknown type `{tname}`"), t.span)
+                        })?;
+                        (fname, Kind::Nested, info.size, info.align)
+                    }
+                }
+                Some(_) => return Err(LangError::new("expected `(field type)`", f.span)),
+                None => (self.name_of(f, "field")?, Kind::Prim(Ty::Word), 8, 8),
+            };
+            if fields.iter().any(|(x, _)| x == fname) {
+                return Err(LangError::new(format!("duplicate field `{fname}`"), f.span));
+            }
+            let off = size.next_multiple_of(falign);
+            fields.push((fname.to_string(), off));
+            kinds.push(kind);
+            size = off + width;
+            align = align.max(falign);
+        }
+        for ((f, off), kind) in fields.iter().zip(&kinds) {
+            let get = format!("{name}-{f}");
+            self.claim(&get, form.span)?;
+            match kind {
+                Kind::Nested => {
+                    self.accessors.insert(get, Accessor::Addr(*off));
+                }
+                Kind::Prim(ty) => {
+                    self.accessors.insert(get, Accessor::Get(*off, *ty));
+                    let set = format!("set-{name}-{f}!");
+                    self.claim(&set, form.span)?;
+                    self.accessors.insert(set, Accessor::Set(*off, *ty));
+                }
+            }
+        }
+        let size = size.next_multiple_of(align);
+        self.structs.insert(name.to_string(), StructInfo { fields, size, align });
+        Ok(())
+    }
+
+    fn function(&mut self, ix: usize, form: &Sexp) -> Result<Function, LangError> {
+        let l = form.list().unwrap();
+        let sig = l[1].list().unwrap();
+        let n = sig.len() - 1;
+        let mut params = HashMap::new();
+        for (i, p) in sig[1..].iter().enumerate() {
+            let pname = self.name_of(p, "parameter")?;
+            if RESERVED.contains(&pname) {
+                return Err(LangError::new(format!("`{pname}` is reserved"), p.span));
+            }
+            let slot = VarRef::Local(i as i64 - n as i64);
+            if params.insert(pname.to_string(), slot).is_some() {
+                return Err(LangError::new(format!("duplicate parameter `{pname}`"), p.span));
+            }
+        }
+        self.scopes = vec![params, HashMap::new()];
+        self.nlocals = Some(0);
+        let body = self.exprs(&l[2..])?;
+        self.scopes.clear();
+        let nlocals = self.nlocals.take().unwrap();
+        Ok(Function {
+            name: self.func_names[ix].clone(),
+            nparams: n,
+            nlocals,
+            body,
+        })
+    }
+
+    fn intern(&mut self, s: &str) -> usize {
+        if let Some(&i) = self.string_ix.get(s) {
+            return i;
+        }
+        self.strings.push(s.to_string());
+        self.string_ix.insert(s.to_string(), self.strings.len() - 1);
+        self.strings.len() - 1
+    }
+
+    fn lookup(&self, name: &str) -> Option<VarRef> {
+        self.scopes
+            .iter()
+            .rev()
+            .find_map(|s| s.get(name).copied())
+            .or_else(|| self.globals.get(name).map(|&a| VarRef::Global(a)))
+    }
+
+    /// Crée (ou réutilise, dans la même portée) la liaison `name`.
+    /// Hors fonction, les liaisons locales deviennent des globales cachées.
+    fn bind(&mut self, name: &str) -> VarRef {
+        if self.scopes.is_empty() {
+            let addr = match self.globals.get(name) {
+                Some(&a) => a,
+                None => {
+                    self.next_global += 1;
+                    self.globals.insert(name.to_string(), self.next_global - 1);
+                    self.next_global - 1
+                }
+            };
+            return VarRef::Global(addr);
+        }
+        if let Some(&v) = self.scopes.last().unwrap().get(name) {
+            return v;
+        }
+        let v = match &mut self.nlocals {
+            Some(n) => {
+                *n += 1;
+                VarRef::Local(*n - 1)
+            }
+            None => {
+                self.next_global += 1;
+                VarRef::Global(self.next_global - 1)
+            }
+        };
+        self.scopes.last_mut().unwrap().insert(name.to_string(), v);
+        v
+    }
+
+    fn exprs(&mut self, xs: &[Sexp]) -> Result<Vec<Expr>, LangError> {
+        xs.iter().map(|x| self.expr(x)).collect()
+    }
+
+    fn boxed(&mut self, x: &Sexp) -> Result<Box<Expr>, LangError> {
+        Ok(Box::new(self.expr(x)?))
+    }
+
+    fn expr(&mut self, s: &Sexp) -> Result<Expr, LangError> {
+        match &s.kind {
+            Kind::Int(n) | Kind::Char(n) => Ok(Expr::Int(*n)),
+            Kind::Str(t) => Ok(Expr::Str(self.intern(t))),
+            Kind::Sym(name) => {
+                if let Some(v) = self.lookup(name) {
+                    Ok(Expr::Var(v))
+                } else if let Some(&ix) = self.func_ix.get(name.as_str()) {
+                    Ok(Expr::FuncAddr(ix))
+                } else if RESERVED.contains(&name.as_str()) {
+                    Err(LangError::new(format!("`{name}` cannot be used as a value"), s.span))
+                } else {
+                    Err(LangError::new(format!("unknown variable `{name}`"), s.span))
+                }
+            }
+            Kind::List(items) => self.form(items, s.span),
+        }
+    }
+
+    fn var_target(&self, s: &Sexp) -> Result<VarRef, LangError> {
+        let name = self.name_of(s, "variable")?;
+        self.lookup(name).ok_or_else(|| {
+            let what = if self.func_ix.contains_key(name) {
+                "cannot assign to function"
+            } else {
+                "unknown variable"
+            };
+            LangError::new(format!("{what} `{name}`"), s.span)
+        })
+    }
+
+    fn form(&mut self, items: &[Sexp], span: Span) -> Result<Expr, LangError> {
+        let Some(head) = items.first() else {
+            return Err(LangError::new("empty list", span));
+        };
+        let Some(name) = head.sym() else {
+            return Err(LangError::new(
+                "expected a function name (use `call` for computed calls)",
+                head.span,
+            ));
+        };
+        let args = &items[1..];
+        match name {
+            "define" => self.define(args, span),
+            "set!" => {
+                expect(args, 2, name, span)?;
+                let var = self.var_target(&args[0])?;
+                Ok(Expr::Set(var, self.boxed(&args[1])?))
+            }
+            "if" => {
+                if !(2..=3).contains(&args.len()) {
+                    return Err(LangError::new("`if` expects 2 or 3 arguments", span));
+                }
+                let c = self.boxed(&args[0])?;
+                let t = self.boxed(&args[1])?;
+                let e = args.get(2).map(|e| self.boxed(e)).transpose()?;
+                Ok(Expr::If(c, t, e))
+            }
+            "cond" => self.cond(args, span),
+            "while" => {
+                if args.is_empty() {
+                    return Err(LangError::new("`while` needs a condition", span));
+                }
+                Ok(Expr::While(self.boxed(&args[0])?, self.exprs(&args[1..])?))
+            }
+            "begin" => Ok(Expr::Begin(self.exprs(args)?)),
+            "let" => self.let_form(args, span),
+            "and" => Ok(Expr::And(self.exprs(args)?)),
+            "or" => Ok(Expr::Or(self.exprs(args)?)),
+            "not" => {
+                expect(args, 1, name, span)?;
+                Ok(Expr::Not(self.boxed(&args[0])?))
+            }
+            "return" => {
+                if self.nlocals.is_none() {
+                    return Err(LangError::new("`return` outside of a function", span));
+                }
+                match args {
+                    [] => Ok(Expr::Return(None)),
+                    [e] => Ok(Expr::Return(Some(self.boxed(e)?))),
+                    _ => Err(LangError::new("`return` expects 0 or 1 argument", span)),
+                }
+            }
+            // forme courte = mot de 64 bits ; forme longue : le premier argument est un type
+            "load" => {
+                let (ty, args) = self.typed(args, 1, name, span)?;
+                Ok(Expr::Load(ty, self.boxed(&args[0])?))
+            }
+            "store" => {
+                let (ty, args) = self.typed(args, 2, name, span)?;
+                Ok(Expr::Store(ty, self.boxed(&args[0])?, self.boxed(&args[1])?))
+            }
+            "aref" => {
+                let (ty, args) = self.typed(args, 2, name, span)?;
+                let addr = self.element_addr(&args[0], &args[1], ty)?;
+                Ok(Expr::Load(ty, Box::new(addr)))
+            }
+            "aset!" => {
+                let (ty, args) = self.typed(args, 3, name, span)?;
+                let addr = self.element_addr(&args[0], &args[1], ty)?;
+                Ok(Expr::Store(ty, Box::new(addr), self.boxed(&args[2])?))
+            }
+            "print" => {
+                expect(args, 1, name, span)?;
+                Ok(Expr::Print(self.boxed(&args[0])?))
+            }
+            "call" => {
+                if args.is_empty() {
+                    return Err(LangError::new("`call` needs a function value", span));
+                }
+                Ok(Expr::CallIndirect(self.boxed(&args[0])?, self.exprs(&args[1..])?))
+            }
+            "sizeof" => {
+                expect(args, 1, name, span)?;
+                if let Some(ty) = args[0].sym().and_then(Ty::parse) {
+                    return Ok(Expr::Int(ty.size() as i64));
+                }
+                let info = self.struct_info(&args[0])?;
+                Ok(Expr::Int(info.size as i64))
+            }
+            "offset" => {
+                expect(args, 2, name, span)?;
+                let info = self.struct_info(&args[0])?;
+                let f = self.name_of(&args[1], "field")?;
+                match info.fields.iter().find(|(x, _)| x == f) {
+                    Some((_, off)) => Ok(Expr::Int(*off as i64)),
+                    None => Err(LangError::new(format!("unknown field `{f}`"), args[1].span)),
+                }
+            }
+            "heap-base" => {
+                expect(args, 0, name, span)?;
+                Ok(Expr::HeapBase)
+            }
+            "heap-end" => {
+                expect(args, 0, name, span)?;
+                Ok(Expr::HeapEnd)
+            }
+            "struct" => Err(LangError::new("`struct` is only allowed at top level", span)),
+            "else" => Err(LangError::new("`else` outside of `cond`", span)),
+            "+" | "*" | "&" | "|" | "^" | "-" => {
+                let op = binop(name).unwrap();
+                let mut xs = self.exprs(args)?;
+                match xs.len() {
+                    0 => match name {
+                        "+" | "|" | "^" => Ok(Expr::Int(0)),
+                        "*" => Ok(Expr::Int(1)),
+                        "&" => Ok(Expr::Int(-1)),
+                        _ => Err(LangError::new("`-` expects at least 1 argument", span)),
+                    },
+                    1 => {
+                        let x = xs.pop().unwrap();
+                        Ok(if name == "-" { Expr::Neg(Box::new(x)) } else { x })
+                    }
+                    _ => {
+                        let mut it = xs.into_iter();
+                        let first = it.next().unwrap();
+                        Ok(it.fold(first, |acc, x| Expr::Bin(op, Box::new(acc), Box::new(x))))
+                    }
+                }
+            }
+            _ if binop(name).is_some() => {
+                expect(args, 2, name, span)?;
+                Ok(Expr::Bin(
+                    binop(name).unwrap(),
+                    self.boxed(&args[0])?,
+                    self.boxed(&args[1])?,
+                ))
+            }
+            _ => self.call_by_name(name, args, span),
+        }
+    }
+
+    fn call_by_name(&mut self, name: &str, args: &[Sexp], span: Span) -> Result<Expr, LangError> {
+        if let Some(&ix) = self.func_ix.get(name) {
+            let n = self.func_arity[ix];
+            if args.len() != n {
+                return Err(LangError::new(
+                    format!("function `{name}` expects {n} argument(s), got {}", args.len()),
+                    span,
+                ));
+            }
+            return Ok(Expr::Call(ix, self.exprs(args)?));
+        }
+        let field_addr = |p: Expr, i: u64| {
+            if i == 0 {
+                p
+            } else {
+                Expr::Bin(BinOp::Add, Box::new(p), Box::new(Expr::Int(i as i64)))
+            }
+        };
+        match self.accessors.get(name).copied() {
+            Some(Accessor::Get(i, ty)) => {
+                expect(args, 1, name, span)?;
+                let p = self.expr(&args[0])?;
+                Ok(Expr::Load(ty, Box::new(field_addr(p, i))))
+            }
+            Some(Accessor::Addr(i)) => {
+                expect(args, 1, name, span)?;
+                let p = self.expr(&args[0])?;
+                Ok(field_addr(p, i))
+            }
+            Some(Accessor::Set(i, ty)) => {
+                expect(args, 2, name, span)?;
+                let p = self.expr(&args[0])?;
+                Ok(Expr::Store(ty, Box::new(field_addr(p, i)), self.boxed(&args[1])?))
+            }
+            None => Err(LangError::new(
+                format!("unknown function `{name}` (use `call` for function values)"),
+                span,
+            )),
+        }
+    }
+
+    /// Sépare le type optionnel des arguments : `n` arguments = mot, `n + 1` = type puis arguments.
+    fn typed<'a>(
+        &self,
+        args: &'a [Sexp],
+        n: usize,
+        name: &str,
+        span: Span,
+    ) -> Result<(Ty, &'a [Sexp]), LangError> {
+        if args.len() == n {
+            return Ok((Ty::Word, args));
+        }
+        if args.len() != n + 1 {
+            return Err(LangError::new(
+                format!("`{name}` expects {n} arguments, or a type and {n} arguments"),
+                span,
+            ));
+        }
+        let t = &args[0];
+        let ty = t
+            .sym()
+            .and_then(Ty::parse)
+            .ok_or_else(|| LangError::new("expected a type (u8 i8 u16 i16 u32 i32 u64 i64)", t.span))?;
+        Ok((ty, &args[1..]))
+    }
+
+    /// Adresse de l'élément `i` d'un tableau d'éléments de type `ty` : `base + i * taille`.
+    fn element_addr(&mut self, base: &Sexp, i: &Sexp, ty: Ty) -> Result<Expr, LangError> {
+        let base = self.boxed(base)?;
+        let i = self.boxed(i)?;
+        let i = match ty.size() {
+            1 => i,
+            n => Box::new(Expr::Bin(BinOp::Mul, i, Box::new(Expr::Int(n as i64)))),
+        };
+        Ok(Expr::Bin(BinOp::Add, base, i))
+    }
+
+    fn struct_info(&self, s: &Sexp) -> Result<&StructInfo, LangError> {
+        let name = self.name_of(s, "struct")?;
+        self.structs
+            .get(name)
+            .ok_or_else(|| LangError::new(format!("unknown struct `{name}`"), s.span))
+    }
+
+    fn define(&mut self, args: &[Sexp], span: Span) -> Result<Expr, LangError> {
+        let Some(target) = args.first() else {
+            return Err(LangError::new("`define` needs a name", span));
+        };
+        if target.list().is_some() {
+            return Err(LangError::new(
+                "function definitions are only allowed at top level",
+                target.span,
+            ));
+        }
+        let name = self.name_of(target, "variable")?;
+        if RESERVED.contains(&name) {
+            return Err(LangError::new(format!("`{name}` is reserved"), target.span));
+        }
+        let init = match &args[1..] {
+            [] => Expr::Int(0),
+            [e] => self.expr(e)?,
+            _ => return Err(LangError::new("`define` takes at most one value", span)),
+        };
+        // l'initialisation est analysée avant la liaison : `(define x (+ x 1))` voit l'ancien x
+        let var = self.bind(name);
+        Ok(Expr::Set(var, Box::new(init)))
+    }
+
+    fn let_form(&mut self, args: &[Sexp], span: Span) -> Result<Expr, LangError> {
+        let Some(bindings) = args.first().and_then(|b| b.list()) else {
+            return Err(LangError::new("`let` needs a list of bindings", span));
+        };
+        let mut inits = Vec::new();
+        for b in bindings {
+            let pair = b
+                .list()
+                .filter(|p| p.len() == 2)
+                .ok_or_else(|| LangError::new("binding must be `(name value)`", b.span))?;
+            let name = self.name_of(&pair[0], "variable")?;
+            if RESERVED.contains(&name) {
+                return Err(LangError::new(format!("`{name}` is reserved"), pair[0].span));
+            }
+            inits.push((name, self.expr(&pair[1])?));
+        }
+        self.scopes.push(HashMap::new());
+        let mut out = Vec::new();
+        for (name, init) in inits {
+            let v = self.bind(name);
+            out.push(Expr::Set(v, Box::new(init)));
+        }
+        out.extend(self.exprs(&args[1..])?);
+        self.scopes.pop();
+        Ok(Expr::Begin(out))
+    }
+
+    fn cond(&mut self, clauses: &[Sexp], span: Span) -> Result<Expr, LangError> {
+        let mut parsed: Vec<(Option<Expr>, Expr)> = Vec::new();
+        for (i, c) in clauses.iter().enumerate() {
+            let l = c
+                .list()
+                .filter(|l| l.len() >= 2)
+                .ok_or_else(|| LangError::new("clause must be `(test expr...)`", c.span))?;
+            if l[0].sym() == Some("else") {
+                if i != clauses.len() - 1 {
+                    return Err(LangError::new("`else` must be the last clause", c.span));
+                }
+                parsed.push((None, Expr::Begin(self.exprs(&l[1..])?)));
+            } else {
+                let test = self.expr(&l[0])?;
+                parsed.push((Some(test), Expr::Begin(self.exprs(&l[1..])?)));
+            }
+        }
+        let mut acc: Option<Expr> = None;
+        for (test, body) in parsed.into_iter().rev() {
+            acc = Some(match test {
+                None => body,
+                Some(t) => Expr::If(Box::new(t), Box::new(body), acc.map(Box::new)),
+            });
+        }
+        acc.ok_or_else(|| LangError::new("`cond` needs at least one clause", span))
+    }
+}
+
+fn expect(args: &[Sexp], n: usize, name: &str, span: Span) -> Result<(), LangError> {
+    if args.len() == n {
+        Ok(())
+    } else {
+        Err(LangError::new(
+            format!("`{name}` expects {n} argument(s), got {}", args.len()),
+            span,
+        ))
+    }
+}
+
+fn binop(name: &str) -> Option<BinOp> {
+    Some(match name {
+        "+" => BinOp::Add,
+        "-" => BinOp::Sub,
+        "*" => BinOp::Mul,
+        "/" => BinOp::Div,
+        "mod" => BinOp::Mod,
+        "&" => BinOp::And,
+        "|" => BinOp::Or,
+        "^" => BinOp::Xor,
+        "<<" => BinOp::Shl,
+        ">>" => BinOp::Shr,
+        ">>>" => BinOp::Shru,
+        "=" => BinOp::Eq,
+        "!=" => BinOp::Neq,
+        ">" => BinOp::Gt,
+        ">=" => BinOp::Gte,
+        "<" => BinOp::Lt,
+        "<=" => BinOp::Lte,
+        _ => return None,
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::lang::reader::read;
+    use BinOp::*;
+    use Expr::*;
+    use Ty::*;
+
+    fn prog(src: &str) -> Program {
+        analyze(&read(src).unwrap()).unwrap()
+    }
+
+    fn err(src: &str) -> String {
+        analyze(&read(src).unwrap()).unwrap_err().to_string()
+    }
+
+    fn bx(e: Expr) -> Box<Expr> {
+        Box::new(e)
+    }
+
+    #[test]
+    fn literals_and_toplevel_expressions() {
+        let p = prog("1 #\\a \"s\"");
+        assert_eq!(p.main, vec![Int(1), Int(97), Str(0)]);
+        assert_eq!(p.strings, vec!["s"]);
+    }
+
+    #[test]
+    fn strings_are_interned() {
+        let p = prog("\"a\" \"b\" \"a\"");
+        assert_eq!(p.main, vec![Str(0), Str(1), Str(0)]);
+        assert_eq!(p.strings, vec!["a", "b"]);
+    }
+
+    #[test]
+    fn globals_get_consecutive_addresses() {
+        let p = prog("(define x 1) (define y) (set! y x)");
+        assert_eq!(p.globals, 2);
+        assert_eq!(
+            p.main,
+            vec![
+                Set(VarRef::Global(0), bx(Int(1))),
+                Set(VarRef::Global(1), bx(Int(0))),
+                Set(VarRef::Global(1), bx(Var(VarRef::Global(0)))),
+            ]
+        );
+    }
+
+    #[test]
+    fn forward_references_to_globals_and_functions() {
+        let p = prog("(define (f) (+ g (h))) (define (h) 1) (define g 2)");
+        assert_eq!(
+            p.functions[0].body,
+            vec![Bin(Add, bx(Var(VarRef::Global(0))), bx(Call(1, vec![])))]
+        );
+    }
+
+    #[test]
+    fn parameters_and_locals() {
+        let p = prog("(define (f a b c) (define x a) (set! x b) c)");
+        let f = &p.functions[0];
+        assert_eq!((f.nparams, f.nlocals), (3, 1));
+        assert_eq!(
+            f.body,
+            vec![
+                Set(VarRef::Local(0), bx(Var(VarRef::Local(-3)))),
+                Set(VarRef::Local(0), bx(Var(VarRef::Local(-2)))),
+                Var(VarRef::Local(-1)),
+            ]
+        );
+    }
+
+    #[test]
+    fn let_binds_in_parallel_with_fresh_slots() {
+        let p = prog("(define (f x) (let ((x 1) (y x)) (+ x y)))");
+        let f = &p.functions[0];
+        assert_eq!(f.nlocals, 2);
+        assert_eq!(
+            f.body,
+            vec![Begin(vec![
+                Set(VarRef::Local(0), bx(Int(1))),
+                Set(VarRef::Local(1), bx(Var(VarRef::Local(-1)))),
+                Bin(Add, bx(Var(VarRef::Local(0))), bx(Var(VarRef::Local(1)))),
+            ])]
+        );
+    }
+
+    #[test]
+    fn let_scope_ends_with_the_let() {
+        assert!(err("(define (f) (let ((x 1)) x) x)").contains("unknown variable `x`"));
+    }
+
+    #[test]
+    fn define_initializer_sees_the_previous_binding() {
+        let p = prog("(define (f x) (define x (+ x 1)) x)");
+        assert_eq!(
+            p.functions[0].body[0],
+            Set(VarRef::Local(0), bx(Bin(Add, bx(Var(VarRef::Local(-1))), bx(Int(1)))))
+        );
+    }
+
+    #[test]
+    fn toplevel_let_uses_hidden_globals() {
+        let p = prog("(define g 5) (let ((x 1)) (set! x 2))");
+        assert_eq!(p.globals, 2);
+        assert_eq!(
+            p.main[1],
+            Begin(vec![
+                Set(VarRef::Global(1), bx(Int(1))),
+                Set(VarRef::Global(1), bx(Int(2))),
+            ])
+        );
+    }
+
+    #[test]
+    fn variadic_operators_fold_left() {
+        assert_eq!(
+            prog("(+ 1 2 3)").main,
+            vec![Bin(Add, bx(Bin(Add, bx(Int(1)), bx(Int(2)))), bx(Int(3)))]
+        );
+        assert_eq!(prog("(- 5)").main, vec![Neg(bx(Int(5)))]);
+        assert_eq!(prog("(- 5 1 1)").main, vec![Bin(Sub, bx(Bin(Sub, bx(Int(5)), bx(Int(1)))), bx(Int(1)))]);
+        assert_eq!(prog("(+) (*) (&) (|) (^) (+ 7)").main, vec![Int(0), Int(1), Int(-1), Int(0), Int(0), Int(7)]);
+        assert!(err("(-)").contains("at least 1"));
+    }
+
+    #[test]
+    fn binary_operators_have_fixed_arity() {
+        assert_eq!(prog("(< 1 2)").main, vec![Bin(Lt, bx(Int(1)), bx(Int(2)))]);
+        assert_eq!(prog("(>>> 8 1)").main, vec![Bin(Shru, bx(Int(8)), bx(Int(1)))]);
+        assert!(err("(< 1 2 3)").contains("expects 2"));
+        assert!(err("(mod 1)").contains("expects 2"));
+    }
+
+    #[test]
+    fn if_cond_while_begin() {
+        assert_eq!(prog("(if 1 2)").main, vec![If(bx(Int(1)), bx(Int(2)), None)]);
+        assert_eq!(
+            prog("(cond (1 2) (3 4 5) (else 6))").main,
+            vec![If(
+                bx(Int(1)),
+                bx(Begin(vec![Int(2)])),
+                Some(bx(If(
+                    bx(Int(3)),
+                    bx(Begin(vec![Int(4), Int(5)])),
+                    Some(bx(Begin(vec![Int(6)])))
+                )))
+            )]
+        );
+        assert_eq!(prog("(while 1 2 3)").main, vec![While(bx(Int(1)), vec![Int(2), Int(3)])]);
+        assert_eq!(prog("(begin 1 2)").main, vec![Begin(vec![Int(1), Int(2)])]);
+        assert!(err("(cond (else 1) (2 3))").contains("last clause"));
+        assert!(err("(cond)").contains("at least one"));
+        assert!(err("(if 1)").contains("2 or 3"));
+    }
+
+    #[test]
+    fn memory_forms() {
+        let at = |i| Bin(Add, bx(Int(1)), bx(i));
+        assert_eq!(prog("(load 1)").main, vec![Load(Word, bx(Int(1)))]);
+        assert_eq!(prog("(store 1 2)").main, vec![Store(Word, bx(Int(1)), bx(Int(2)))]);
+        assert_eq!(prog("(aref 1 2)").main, vec![Load(Word, bx(at(Bin(Mul, bx(Int(2)), bx(Int(8))))))]);
+        assert_eq!(
+            prog("(aset! 1 2 3)").main,
+            vec![Store(Word, bx(at(Bin(Mul, bx(Int(2)), bx(Int(8))))), bx(Int(3)))]
+        );
+        assert_eq!(prog("(heap-base) (heap-end)").main, vec![HeapBase, HeapEnd]);
+    }
+
+    #[test]
+    fn typed_memory_forms() {
+        assert_eq!(prog("(load u8 1)").main, vec![Load(U8, bx(Int(1)))]);
+        assert_eq!(prog("(load i32 1)").main, vec![Load(I32, bx(Int(1)))]);
+        assert_eq!(prog("(load u64 1)").main, vec![Load(Word, bx(Int(1)))]);
+        assert_eq!(prog("(store i16 1 2)").main, vec![Store(I16, bx(Int(1)), bx(Int(2)))]);
+        // les éléments d'octets ne sont pas mis à l'échelle
+        assert_eq!(
+            prog("(aref u8 1 2)").main,
+            vec![Load(U8, bx(Bin(Add, bx(Int(1)), bx(Int(2)))))]
+        );
+        assert_eq!(
+            prog("(aset! u32 1 2 3)").main,
+            vec![Store(
+                U32,
+                bx(Bin(Add, bx(Int(1)), bx(Bin(Mul, bx(Int(2)), bx(Int(4)))))),
+                bx(Int(3))
+            )]
+        );
+        assert_eq!(prog("(sizeof u8) (sizeof i16) (sizeof u32) (sizeof i64)").main, vec![Int(1), Int(2), Int(4), Int(8)]);
+        assert!(err("(load f64 1)").contains("expected a type"));
+        assert!(err("(load 1 2 3)").contains("expects 1 arguments, or a type"));
+        assert!(err("(aset! 1 2)").contains("expects 3 arguments, or a type"));
+    }
+
+    #[test]
+    fn structs_expand_to_loads_and_stores() {
+        let p = prog("(struct pt x y z) (pt-x 1) (pt-z 1) (set-pt-y! 1 2) (sizeof pt) (offset pt z)");
+        assert_eq!(
+            p.main,
+            vec![
+                Load(Word, bx(Int(1))),
+                Load(Word, bx(Bin(Add, bx(Int(1)), bx(Int(16))))),
+                Store(Word, bx(Bin(Add, bx(Int(1)), bx(Int(8)))), bx(Int(2))),
+                Int(24),
+                Int(16),
+            ]
+        );
+        assert!(err("(struct pt x) (offset pt q)").contains("unknown field"));
+        assert!(err("(sizeof nope)").contains("unknown struct"));
+        assert!(err("(struct pt x x)").contains("duplicate field"));
+        assert!(err("(struct pt x) (struct pt y)").contains("already defined"));
+        assert!(err("(struct pt x) (pt-x)").contains("expects 1"));
+        assert!(err("(struct u8 x)").contains("primitive type"));
+    }
+
+    #[test]
+    fn typed_fields_are_aligned() {
+        let p = prog(
+            "(struct rec (tag u8) (id i32) (len u16) w) (sizeof rec) (offset rec id) (offset rec len) (offset rec w)
+             (struct pair (a u8) (b u8)) (sizeof pair) (rec-tag 1) (rec-id 1) (set-rec-len! 1 2)",
+        );
+        assert_eq!(
+            p.main,
+            vec![
+                Int(24),
+                Int(4),
+                Int(8),
+                Int(16),
+                Int(2),
+                Load(U8, bx(Int(1))),
+                Load(I32, bx(Bin(Add, bx(Int(1)), bx(Int(4))))),
+                Store(U16, bx(Bin(Add, bx(Int(1)), bx(Int(8)))), bx(Int(2))),
+            ]
+        );
+    }
+
+    #[test]
+    fn nested_structs_are_inlined() {
+        let p = prog(
+            "(struct pt x y) (struct seg (a pt) (b pt) w) (sizeof seg) (offset seg b) (offset seg w) (seg-b 1) (seg-a 1) (seg-w 1)
+             (struct hdr (n u8) (p pt)) (sizeof hdr) (offset hdr p) (struct tiny (a u8) (b u16)) (struct outer (t tiny) (c u8)) (sizeof outer) (offset outer c)",
+        );
+        assert_eq!(
+            p.main,
+            vec![
+                Int(40),
+                Int(16),
+                Int(32),
+                Bin(Add, bx(Int(1)), bx(Int(16))),
+                Int(1),
+                Load(Word, bx(Bin(Add, bx(Int(1)), bx(Int(32))))),
+                Int(24),
+                Int(8),
+                Int(6),
+                Int(4),
+            ]
+        );
+        assert!(err("(struct pt x) (struct s (a pt)) (set-s-a! 1 2)").contains("unknown function"));
+        assert!(err("(struct s (a nope))").contains("unknown type"));
+        assert!(err("(struct s (a s))").contains("unknown type"));
+        assert!(err("(struct s (a b c))").contains("expected `(field type)`"));
+    }
+
+    #[test]
+    fn struct_accessor_names_are_claimed() {
+        assert!(err("(define (pt-x p) 1) (struct pt x)").contains("already defined"));
+        assert!(err("(struct pt x) (define pt-x 1)").contains("already defined"));
+    }
+
+    #[test]
+    fn calls_and_function_values() {
+        let p = prog("(define (f a) a) (f 1) f (call f 1) (call (+ 1 2))");
+        assert_eq!(
+            p.main,
+            vec![
+                Call(0, vec![Int(1)]),
+                FuncAddr(0),
+                CallIndirect(bx(FuncAddr(0)), vec![Int(1)]),
+                CallIndirect(bx(Bin(Add, bx(Int(1)), bx(Int(2)))), vec![]),
+            ]
+        );
+    }
+
+    #[test]
+    fn call_errors() {
+        assert!(err("(define (f a) a) (f)").contains("`f` expects 1 argument(s), got 0"));
+        assert!(err("(g 1)").contains("unknown function `g`"));
+        assert!(err("(define x 1) (x 1)").contains("use `call`"));
+        assert!(err("((f) 1)").contains("use `call`"));
+        assert!(err("()").contains("empty list"));
+    }
+
+    #[test]
+    fn return_only_inside_functions() {
+        let p = prog("(define (f) (return 1) (return))");
+        assert_eq!(
+            p.functions[0].body,
+            vec![Return(Some(bx(Int(1)))), Return(None)]
+        );
+        assert!(err("(return 1)").contains("outside of a function"));
+    }
+
+    #[test]
+    fn name_errors() {
+        assert!(err("x").contains("unknown variable `x`"));
+        assert!(err("(set! x 1)").contains("unknown variable `x`"));
+        assert!(err("(define (f) 1) (set! f 2)").contains("cannot assign to function"));
+        assert!(err("(define if 1)").contains("reserved"));
+        assert!(err("(define (while) 1)").contains("reserved"));
+        assert!(err("(define (f if) 1)").contains("reserved"));
+        assert!(err("(define x 1) (define x 2)").contains("already defined"));
+        assert!(err("(define (f) 1) (define (f) 2)").contains("already defined"));
+        assert!(err("(define (f a a) 1)").contains("duplicate parameter"));
+        assert!(err("(define (f) (define (g) 1))").contains("only allowed at top level"));
+        assert!(err("(let ((if 1)) 1)").contains("reserved"));
+        assert!(err("(let (x) 1)").contains("binding must be"));
+        assert!(err("(struct)").contains("needs a name"));
+        assert!(err("(begin (struct p x))").contains("only allowed at top level"));
+        assert!(err("+").contains("cannot be used as a value"));
+        assert!(err("else").contains("cannot be used as a value"));
+        assert!(err("(else 1)").contains("outside of `cond`"));
+    }
+
+    #[test]
+    fn errors_carry_positions() {
+        assert_eq!(err("\n  (set! nope 1)"), "2:9: unknown variable `nope`");
+    }
+
+    #[test]
+    fn function_locals_do_not_leak_between_functions() {
+        let p = prog("(define (f) (define x 1) x) (define (g) (define y 2) y)");
+        assert_eq!(p.functions[0].nlocals, 1);
+        assert_eq!(p.functions[1].nlocals, 1);
+        assert_eq!(p.functions[1].body[1], Var(VarRef::Local(0)));
+    }
+
+    #[test]
+    fn nested_define_at_toplevel_becomes_named_global() {
+        let p = prog("(begin (define x 1)) x");
+        assert_eq!(p.globals, 1);
+        assert_eq!(p.main[1], Var(VarRef::Global(0)));
+    }
+}

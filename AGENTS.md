@@ -1,0 +1,63 @@
+# VM à pile en Rust — contexte projet
+
+Crate `vm` (edition 2024), dépendance unique : `memmap2`. Langue de travail : français.
+
+## Commandes
+- `cargo test` : tout tester (unitaires, intégration, doctest)
+- `cargo clippy --all-targets` : doit rester sans warning
+- `cargo run` : démo (factorielle de 10)
+
+## Organisation
+| Fichier | Rôle |
+|---|---|
+| `src/memory.rs` | Mémoire linéaire de cellules `u64` (little-endian, accès par octets via `load`/`store`), mmap anonyme 1 Go par défaut (`DEFAULT_CELLS`), accès vérifiés, aucun `unsafe` |
+| `src/instr.rs` | `enum Instr` (opérandes immédiats) |
+| `src/vm.rs` | `Vm` : `step()` / `run()`, état `sp`, `fp`, `ip`, `output` |
+| `src/vm/tests.rs` | Tests unitaires de la VM (code brut `Vec<Instr>`, mémoire de 64 cellules) |
+| `src/asm.rs` | Assembleur programmatique (builder chaîné, labels résolus par `build()`) |
+| `src/error.rs` | `VmError` |
+| `tests/programs.rs` | Tests d'intégration via le builder |
+
+## Modèle
+- Cellule = `u64`. Adresses et sauts en `u64`, arithmétique et comparaisons en `i64` (cast bit à bit).
+- Mémoire unifiée : la pile grandit depuis l'adresse 0, `sp` = prochaine cellule libre (en cellules). **Les adresses de `Load`/`Store` sont en octets** (cellule c = adresse 8*c). Le code est séparé (`Vec<Instr>`), `ip` = index d'instruction.
+- Opérandes binaires : `a` empilé en premier, `b` au sommet, résultat `a op b`.
+- Comparaisons et `Not` : résultat 0/1. Conditions de saut : 0 = faux, sinon vrai.
+- `print` écrit en `i64` dans un buffer (`Vm::output()`), jamais sur stdout.
+
+## Instructions
+- Contrôle : `Nop`, `Halt`, `Jump`, `JmpIfTrue`, `JmpIfFalse` (cible < `code.len()` sinon `BadJump`), `Call{addr,nargs}`, `Ret(nret)`.
+- Pile/mémoire : `Push(u64)`, `Pop`, `Dup`, `Alloc(n)` (zéro-initialise), `Free(n)`, `LoadLocal(k)`, `StoreLocal(k)`, `Load`, `Store` (mot 64 bits), `Load8/16/32` (zéro-extension), `Load8S/16S/32S` (extension du signe), `Store8/16/32` (poids faible), `Print`. Accès non alignés autorisés.
+- Arithmétique : `Add Sub Mul Div Mod Neg` (erreur `Overflow`, `DivByZero`) ; `AddOvf SubOvf MulOvf` empilent `résultat_wrapping` puis `flag` (0/1, au sommet).
+- Bits : `And Or Xor Not` (non logique), `Shl`, `Shr` (arithmétique), `Shru` (logique) ; décalage >= 64 → `InvalidShift`.
+- Comparaisons : `Eq Neq Gt Gte Lt Lte`.
+
+## Convention d'appel
+- L'appelant empile les arguments puis `Call`. `Call` empile `[ret_ip, ancien_fp, nargs]` puis `fp = sp`.
+- Cadre : `[args][ret_ip][old_fp][nargs]` ← `fp` ; locaux/temporaires à `fp + k` (k >= 0).
+- Arguments : `LoadLocal(-1)` = dernier argument empilé, `-nargs` = premier. Borné par `nargs`.
+- `Ret(n)` : conserve les `n` valeurs du sommet, restaure `sp`/`fp`/`ip`, retire cadre et arguments, réempile les valeurs. `NoFrame` dans le cadre principal (`fp == 0`).
+- `pop`, `Free` et `Dup` ne descendent jamais sous `fp` (`StackUnderflow`).
+- `StoreLocal` dépile la valeur puis valide l'adresse. Les accès indirects (`Load*`/`Store*`) exigent `adresse + taille <= 8*sp` (`BadAddress`).
+- Fin du code sans `Halt` : `IpOutOfRange`.
+
+## Conventions de travail
+- Chaque fonctionnalité est testée (cas nominal, bornes `i64::MIN/MAX`, underflow/overflow de pile, erreurs).
+- Tests unitaires de la VM avec `Vm::with_memory(code, 64)` ; ne pas allouer 1 Go sauf test dédié.
+- Les noms de méthodes de `Asm` suivent les mnémoniques (`rem` pour `Mod`).
+
+## Lisp bas niveau (`src/lang/`)
+Langage minimal à syntaxe Lisp compilé vers la VM ; cible d'un futur langage de haut niveau → **aucun check dynamique**, faible couplage avec la VM.
+- Modules : `lexer`, `reader` (S-expr itératif), `ast`, `analyze` (portées, déclarations anticipées, arité statique, expansion des `struct`), `codegen` (via `Asm`), `mod.rs` (`compile`, `compile_with`, `CompileOptions{heap_cells, prelude}`, `Compiled::vm(stack_cells)`), `stdlib.lisp` (prélude : `malloc` (octets, arrondis à 8), `abs`, `min`, `max`, `memcpy` (octets), `strlen`, `strcmp`, `print-str`, `cons/car/cdr`, `list-length`).
+- Seul type : mot i64 ; 0 = faux, non-nul = vrai. Chars = entiers (code point). Chaînes = octets UTF-8 terminés par 0 ; **toutes les adresses sont en octets**. Types d'accès mémoire : `u8 i8 u16 i16 u32 i32 u64 i64` (`u64` = `i64` = mot) ; les valeurs restent des mots de 64 bits (extension de zéro/signe au chargement, troncature au stockage).
+- Chaque expression laisse 1 valeur ; `set!`, `while`, `print`, `store`, `aset!` valent 0.
+- Formes : `define`, `set!`, `if`, `cond`, `while`, `begin`, `let`, `and`/`or` (court-circuit), `not`, `return`, `load`, `store`, `aref`, `aset!` (forme courte = mot, forme longue avec type en premier argument : `(load u8 p)`, `(store i16 p v)`, `(aref u8 a i)` = `a + i*taille`, `(aset! u32 a i v)`), `print`, `call` (appel indirect de fonction top-level), `sizeof`, `offset`, `heap-base`, `heap-end`, `struct` (champ `nom` = mot, `(nom u8)` = type primitif, `(nom autre-struct)` = imbriquée par valeur, struct déjà déclarée ; champs alignés naturellement, taille arrondie à l'alignement ; accesseurs `nom-champ`/`set-nom-champ!` inlinés en `Load*`/`Store*` ; pour une imbriquée `nom-champ` renvoie l'adresse du sous-bloc, pas de setter). `sizeof`/`offset` en octets ; `(sizeof u8)` marche aussi.
+- Opérateurs variadiques : `+ * & | ^ -` ; binaires : `/ mod << >> >>> = != < <= > >=`.
+- Mémoire : `[globaux][données des chaînes][tas]` ; `let` top-level = globaux cachés ; pas de réutilisation des slots locaux.
+- Erreurs d'exécution (overflow, division par 0…) = `VmError`. Erreurs de compilation : `LangError` (`ligne:col: msg`).
+- CLI : `cargo run --bin lisp -- [--heap N] [--stack N] fichier.lisp` (sortie : un `print` par ligne ; code 1 = usage/compilation, 2 = exécution). `cargo run` lance `vm` (`default-run`).
+- Tests : `tests/lang.rs` (API), `tests/golden.rs` : chaque `tests/lang/NAME.lisp` avec `NAME.out` (stdout exact) et/ou `NAME.err` (sous-chaîne de stderr, échec attendu). Attention : un programme golden ne doit jamais boucler indéfiniment.
+
+## Idées futures (non faites)
+`PutChar` (affichage de caractères), 
+Assembleur/désassembleur texte, `swap`/`over` (refusés pour l'instant), flottants (`f64`), I/O réelle.
