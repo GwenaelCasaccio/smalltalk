@@ -1,0 +1,8 @@
+(om-init! 65536)
+(define A (make-class "A" cls-object fmt-ptr 0))
+(define m (asm-new 0 0))
+(asm-op! m op-push-self 0 0)
+(asm-op! m op-send (asm-lit! m (st-symbol "zork")) 0)
+(asm-op! m op-return-top 0 0)
+(class-add-method! A (st-symbol "go") (asm-finish! m (st-symbol "go") A))
+(st-send0 (new-instance A) (st-symbol "go"))

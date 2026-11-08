@@ -36,6 +36,9 @@
 (define cls-symbol 0)
 (define cls-bytearray 0)
 (define cls-method 0)
+(define cls-context 0)
+(define cls-block 0)
+(define cls-assoc 0)
 
 (define (oop-class o) (if (int? o) cls-smallint (load o)))
 (define (set-oop-class! o c) (store o c))
@@ -127,7 +130,13 @@
       (set! i (+ i 1)))
     same))
 
-; --- tableaux
+; --- associations (variables globales) et tableaux
+(define (st-assoc key value)
+  (let ((a (oop-alloc cls-assoc fmt-ptr 2)))
+    (oop-at-put! a 0 key)
+    (oop-at-put! a 1 value)
+    a))
+
 (define (array-new n) (oop-alloc cls-array fmt-ptr n))
 
 ; --- instances
@@ -211,6 +220,10 @@
   (set! cls-symbol (make-class "Symbol" cls-string fmt-bytes 0))
   (set! cls-bytearray (make-class "ByteArray" cls-object fmt-bytes 0))
   (set! cls-method (make-class "CompiledMethod" cls-object fmt-ptr 8))
+  (set! cls-context (make-class "Context" cls-object fmt-ptr 6))
+  (set! cls-block (make-class "BlockClosure" cls-object fmt-ptr 3))
+  (set! cls-assoc (make-class "Association" cls-object fmt-ptr 2))
+  (install-block-prims!)
   (set-oop-class! st-nil cls-undefined)
   (set-oop-class! st-true cls-true)
   (set-oop-class! st-false cls-false)

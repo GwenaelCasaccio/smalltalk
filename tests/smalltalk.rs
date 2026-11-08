@@ -1,5 +1,6 @@
 //! Tests du runtime Smalltalk écrit en Lisp : chaque `tests/st/*.lisp` est compilé avec les
 //! fichiers de `st/` (par ordre alphabétique) puis exécuté ; la sortie doit égaler `.out`.
+//! Si un `.err` existe, l'exécution doit échouer et son texte contenir le contenu du `.err`.
 use std::fs;
 use std::path::{Path, PathBuf};
 
@@ -32,6 +33,14 @@ fn runtime_programs() {
         let opts = CompileOptions { heap_cells: 1 << 18, prelude: true };
         let compiled = compile_many(&refs, &opts).unwrap_or_else(|e| panic!("{name}: {e}"));
         let mut vm = compiled.vm(1 << 16).unwrap();
+        let failure = t.with_extension("err");
+        if failure.exists() {
+            let expected = fs::read_to_string(failure).unwrap();
+            assert!(vm.run().is_err(), "{name}: une erreur était attendue");
+            let text = String::from_utf8_lossy(&vm.text()).into_owned();
+            assert!(text.contains(expected.trim()), "{name}: texte = {text:?}");
+            continue;
+        }
         if let Err(e) = vm.run() {
             panic!("{name}: {e}\noutput {:?}\n{}", vm.output(), compiled.backtrace(&vm).join("\n"));
         }

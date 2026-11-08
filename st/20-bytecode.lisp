@@ -150,6 +150,10 @@
     (aset! u8 d (+ pos 1) (>> here 8))
     here))
 
+; réserve au moins `n` cases de pile
+(define (asm-reserve! a n)
+  (if (> n (asm-maxd a)) (set-asm-maxd! a n)))
+
 (define (asm-finish! a sel owner)
   (let ((m (oop-alloc cls-method fmt-ptr 8))
         (code (new-sized cls-bytearray (asm-pc a)))
