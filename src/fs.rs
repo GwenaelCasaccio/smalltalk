@@ -43,6 +43,19 @@ pub const FETCH: u64 = 21;
 /// cherché dans PATH), `p2` = stdin ; stderr fusionné ; statut = code de sortie, résultat = sortie.
 /// Programme introuvable : `-ENOENT`.
 pub const EXEC: u64 = 22;
+/// Droits (bits 0o7777) en suivant les liens.
+pub const STAT_MODE: u64 = 23;
+/// Change les droits de `p1` ; `p2` = nombre en décimal.
+pub const CHMOD: u64 = 24;
+/// Met la date de modification de `p1` à maintenant ; crée le fichier vide s'il n'existe pas.
+pub const TOUCH: u64 = 25;
+/// Crée le lien symbolique `p2` qui pointe vers `p1`.
+pub const SYMLINK: u64 = 26;
+pub const READLINK: u64 = 27;
+/// `propriétaire groupe` (texte séparé par une espace).
+pub const STAT_OWNER: u64 = 28;
+/// `total libre` en octets pour le volume qui contient `p1` (texte séparé par une espace).
+pub const DISK: u64 = 29;
 
 pub const ENOENT: i64 = 2;
 pub const EIO: i64 = 5;
@@ -94,6 +107,90 @@ fn env_list(vars: &BTreeMap<String, String>) -> Vec<u8> {
         out.extend_from_slice(format!("{k}={v}\0").as_bytes());
     }
     out
+}
+
+#[cfg(unix)]
+fn real_mode(m: &std::fs::Metadata) -> i64 {
+    use std::os::unix::fs::PermissionsExt;
+    i64::from(m.permissions().mode() & 0o7777)
+}
+
+#[cfg(not(unix))]
+fn real_mode(_: &std::fs::Metadata) -> i64 {
+    0o644
+}
+
+#[cfg(unix)]
+fn real_owner(m: &std::fs::Metadata) -> String {
+    use std::ffi::CStr;
+    use std::os::unix::fs::MetadataExt;
+    let mut buf = vec![0 as libc::c_char; 4096];
+    let user = unsafe {
+        let mut pw: libc::passwd = std::mem::zeroed();
+        let mut res: *mut libc::passwd = std::ptr::null_mut();
+        if libc::getpwuid_r(m.uid(), &mut pw, buf.as_mut_ptr(), buf.len(), &mut res) == 0 && !res.is_null() {
+            CStr::from_ptr(pw.pw_name).to_string_lossy().into_owned()
+        } else {
+            m.uid().to_string()
+        }
+    };
+    let group = unsafe {
+        let mut gr: libc::group = std::mem::zeroed();
+        let mut res: *mut libc::group = std::ptr::null_mut();
+        if libc::getgrgid_r(m.gid(), &mut gr, buf.as_mut_ptr(), buf.len(), &mut res) == 0 && !res.is_null() {
+            CStr::from_ptr(gr.gr_name).to_string_lossy().into_owned()
+        } else {
+            m.gid().to_string()
+        }
+    };
+    format!("{user} {group}")
+}
+
+#[cfg(not(unix))]
+fn real_owner(_: &std::fs::Metadata) -> String {
+    "user group".into()
+}
+
+#[cfg(unix)]
+fn real_disk(path: &str) -> (i64, Vec<u8>) {
+    let Ok(c) = std::ffi::CString::new(path) else { return err(EINVAL) };
+    let mut st: libc::statvfs = unsafe { std::mem::zeroed() };
+    if unsafe { libc::statvfs(c.as_ptr(), &mut st) } != 0 {
+        return io_err(&std::io::Error::last_os_error());
+    }
+    #[allow(clippy::unnecessary_cast)]
+    let (frsize, blocks, avail) = (st.f_frsize as u64, st.f_blocks as u64, st.f_bavail as u64);
+    data(format!("{} {}", blocks * frsize, avail * frsize).into_bytes())
+}
+
+#[cfg(not(unix))]
+fn real_disk(_: &str) -> (i64, Vec<u8>) {
+    err(ENOSYS)
+}
+
+fn real_chmod(path: &str, mode: u32) -> std::io::Result<()> {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(path, std::fs::Permissions::from_mode(mode))
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = (path, mode);
+        Err(std::io::Error::from_raw_os_error(ENOSYS as i32))
+    }
+}
+
+fn real_symlink(target: &str, link: &str) -> std::io::Result<()> {
+    #[cfg(unix)]
+    {
+        std::os::unix::fs::symlink(target, link)
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = (target, link);
+        Err(std::io::Error::from_raw_os_error(ENOSYS as i32))
+    }
 }
 
 impl RealFs {
@@ -187,6 +284,25 @@ impl Fs for RealFs {
                 ),
                 Err(e) => io_err(&e),
             },
+            STAT_MODE => std::fs::metadata(pa).map_or_else(|e| io_err(&e), |m| (real_mode(&m), Vec::new())),
+            STAT_OWNER => std::fs::metadata(pa).map_or_else(|e| io_err(&e), |m| data(real_owner(&m).into_bytes())),
+            CHMOD => match text(b).and_then(|t| t.parse::<u32>().ok()) {
+                Some(mode) => unit(real_chmod(pa, mode)),
+                None => err(EINVAL),
+            },
+            TOUCH => unit(
+                std::fs::OpenOptions::new()
+                    .create(true)
+                    .append(true)
+                    .open(pa)
+                    .and_then(|f| f.set_modified(std::time::SystemTime::now())),
+            ),
+            SYMLINK => match text(b) {
+                Some(link) => unit(real_symlink(pa, link)),
+                None => err(EINVAL),
+            },
+            READLINK => std::fs::read_link(pa).map_or_else(|e| io_err(&e), |t| data(t.to_string_lossy().into_owned().into_bytes())),
+            DISK => real_disk(pa),
             READDIR => match std::fs::read_dir(pa) {
                 Ok(rd) => {
                     let mut names: Vec<String> = rd.filter_map(|e| e.ok()).map(|e| e.file_name().to_string_lossy().into_owned()).collect();
@@ -244,6 +360,8 @@ pub struct MemFs {
     clock: u64,
     cwd: String,
     env: BTreeMap<String, String>,
+    links: BTreeMap<String, String>,
+    modes: BTreeMap<String, u32>,
 }
 
 impl Default for MemFs {
@@ -255,6 +373,8 @@ impl Default for MemFs {
             clock: 1000,
             cwd: "/".into(),
             env: BTreeMap::new(),
+            links: BTreeMap::new(),
+            modes: BTreeMap::new(),
         }
     }
 }
@@ -300,6 +420,30 @@ impl MemFs {
         format!("/{}", parts.join("/"))
     }
 
+    /// Suit les liens symboliques (au plus 8 niveaux).
+    fn follow(&self, mut p: String) -> String {
+        for _ in 0..8 {
+            match self.links.get(&p) {
+                Some(t) => p = self.resolve_from(&p, t),
+                None => break,
+            }
+        }
+        p
+    }
+
+    fn resolve_from(&self, link: &str, target: &str) -> String {
+        if target.starts_with('/') {
+            self.resolve(target)
+        } else {
+            let dir = Path::new(link).parent().map_or("/".to_string(), |d| d.to_string_lossy().into_owned());
+            self.resolve(&format!("{dir}/{target}"))
+        }
+    }
+
+    fn exists(&self, p: &str) -> bool {
+        self.files.contains_key(p) || self.dirs.contains(p) || self.links.contains_key(p)
+    }
+
     fn parent_is_dir(&self, p: &str) -> bool {
         let parent = Path::new(p).parent().map_or("/".to_string(), |d| d.to_string_lossy().into_owned());
         self.dirs.contains(&parent)
@@ -332,6 +476,7 @@ impl MemFs {
             .files
             .keys()
             .chain(self.dirs.iter())
+            .chain(self.links.keys())
             .filter(|k| k.len() > prefix.len() && k.starts_with(&prefix) && !k[prefix.len()..].contains('/'))
             .map(|k| k[prefix.len()..].to_string())
             .collect();
@@ -340,6 +485,14 @@ impl MemFs {
     }
 
     fn rename(&mut self, from: &str, to: &str) -> (i64, Vec<u8>) {
+        if let Some(t) = self.links.remove(from) {
+            if !self.parent_is_dir(to) || self.exists(to) {
+                self.links.insert(from.to_string(), t);
+                return err(if self.exists(to) { EEXIST } else { ENOENT });
+            }
+            self.links.insert(to.to_string(), t);
+            return ok();
+        }
         let is_dir = self.dirs.contains(from);
         if !is_dir && !self.files.contains_key(from) {
             return err(ENOENT);
@@ -375,6 +528,9 @@ impl MemFs {
             self.files.insert(to.to_string(), c);
             let m = self.mtimes.remove(from).unwrap_or(0);
             self.mtimes.insert(to.to_string(), m);
+            if let Some(mode) = self.modes.remove(from) {
+                self.modes.insert(to.to_string(), mode);
+            }
         }
         ok()
     }
@@ -415,8 +571,70 @@ impl Fs for MemFs {
                 _ => (127, b"sh: command not found\n".to_vec()),
             };
         }
-        let p = self.resolve(pa);
+        let mut p = self.resolve(pa);
+        if matches!(op, CHDIR | STAT_KIND | STAT_SIZE | STAT_MTIME | STAT_MODE | STAT_OWNER | READ_FILE | READDIR | CHMOD) {
+            p = self.follow(p);
+        }
         match op {
+            STAT_MODE => {
+                if self.dirs.contains(&p) || self.files.contains_key(&p) {
+                    let default = if self.dirs.contains(&p) { 0o755 } else { 0o644 };
+                    (i64::from(self.modes.get(&p).copied().unwrap_or(default)), Vec::new())
+                } else {
+                    err(ENOENT)
+                }
+            }
+            CHMOD => match text(b).and_then(|t| t.parse::<u32>().ok()) {
+                Some(mode) if mode <= 0o7777 => {
+                    if self.dirs.contains(&p) || self.files.contains_key(&p) {
+                        self.modes.insert(p, mode);
+                        ok()
+                    } else {
+                        err(ENOENT)
+                    }
+                }
+                _ => err(EINVAL),
+            },
+            STAT_OWNER => {
+                if self.dirs.contains(&p) || self.files.contains_key(&p) {
+                    data(b"user staff".to_vec())
+                } else {
+                    err(ENOENT)
+                }
+            }
+            TOUCH => {
+                if self.dirs.contains(&p) {
+                    self.touch(&p);
+                    ok()
+                } else {
+                    let p = self.follow(p);
+                    if self.files.contains_key(&p) {
+                        self.touch(&p);
+                        ok()
+                    } else {
+                        self.write(&p, b"", true)
+                    }
+                }
+            }
+            SYMLINK => match text(b) {
+                Some(link) => {
+                    let l = self.resolve(link);
+                    if self.exists(&l) {
+                        err(EEXIST)
+                    } else if !self.parent_is_dir(&l) {
+                        err(ENOENT)
+                    } else {
+                        self.links.insert(l, pa.to_string());
+                        ok()
+                    }
+                }
+                None => err(EINVAL),
+            },
+            READLINK => self.links.get(&p).map_or_else(|| err(if self.exists(&p) { EINVAL } else { ENOENT }), |t| data(t.clone().into_bytes())),
+            DISK => {
+                let used: usize = self.files.values().map(Vec::len).sum();
+                data(format!("1000000000 {}", 1_000_000_000 - used).into_bytes())
+            }
             CHDIR => {
                 if self.dirs.contains(&p) {
                     self.cwd = p;
@@ -428,7 +646,9 @@ impl Fs for MemFs {
                 }
             }
             STAT_KIND | LSTAT_KIND => {
-                if self.dirs.contains(&p) {
+                if op == LSTAT_KIND && self.links.contains_key(&p) {
+                    (2, Vec::new())
+                } else if self.dirs.contains(&p) {
                     (1, Vec::new())
                 } else if self.files.contains_key(&p) {
                     (0, Vec::new())
@@ -473,7 +693,7 @@ impl Fs for MemFs {
             UNLINK => {
                 if self.dirs.contains(&p) {
                     err(EISDIR)
-                } else if self.files.remove(&p).is_some() {
+                } else if self.files.remove(&p).is_some() || self.links.remove(&p).is_some() {
                     ok()
                 } else {
                     err(ENOENT)
@@ -599,6 +819,67 @@ mod tests {
         assert_eq!(f.call(EXEC, b"nope\0", b"").0, -ENOENT);
         assert_eq!(f.call(EXEC, b"echo", b"").0, -EINVAL);
         assert_eq!(f.call(EXEC, b"\0", b"").0, -EINVAL);
+    }
+
+    #[test]
+    fn memfs_modes_links_touch_disk() {
+        let mut f = MemFs::new();
+        f.call(MKDIR, b"/d", b"");
+        f.call(WRITE_FILE, b"/d/a", b"hello");
+        assert_eq!(f.call(STAT_MODE, b"/d/a", b"").0, 0o644);
+        assert_eq!(f.call(STAT_MODE, b"/d", b"").0, 0o755);
+        assert_eq!(f.call(CHMOD, b"/d/a", b"493").0, 0);
+        assert_eq!(f.call(STAT_MODE, b"/d/a", b"").0, 0o755);
+        assert_eq!(f.call(CHMOD, b"/d/a", b"x").0, -EINVAL);
+        assert_eq!(f.call(CHMOD, b"/nope", b"420").0, -ENOENT);
+        assert_eq!(s(f.call(STAT_OWNER, b"/d/a", b"")).1, "user staff");
+        let before = f.call(STAT_MTIME, b"/d/a", b"").0;
+        assert_eq!(f.call(TOUCH, b"/d/a", b"").0, 0);
+        assert!(f.call(STAT_MTIME, b"/d/a", b"").0 > before);
+        assert_eq!(f.call(TOUCH, b"/d/new", b"").0, 0);
+        assert_eq!(f.call(STAT_SIZE, b"/d/new", b"").0, 0);
+        assert_eq!(f.call(SYMLINK, b"a", b"/d/l").0, 0);
+        assert_eq!(f.call(SYMLINK, b"a", b"/d/l").0, -EEXIST);
+        assert_eq!(f.call(LSTAT_KIND, b"/d/l", b"").0, 2);
+        assert_eq!(f.call(STAT_KIND, b"/d/l", b"").0, 0);
+        assert_eq!(f.call(STAT_SIZE, b"/d/l", b"").0, 5);
+        assert_eq!(s(f.call(READ_FILE, b"/d/l", b"")).1, "hello");
+        assert_eq!(s(f.call(READLINK, b"/d/l", b"")).1, "a");
+        assert_eq!(f.call(READLINK, b"/d/a", b"").0, -EINVAL);
+        assert_eq!(s(f.call(READDIR, b"/d", b"")).1, "a\0l\0new\0");
+        assert_eq!(f.call(UNLINK, b"/d/l", b"").0, 0);
+        assert_eq!(f.call(STAT_KIND, b"/d/l", b"").0, -ENOENT);
+        let (total, free) = {
+            let t = s(f.call(DISK, b"/", b"")).1;
+            let mut it = t.split(' ').map(|x| x.parse::<u64>().unwrap());
+            (it.next().unwrap(), it.next().unwrap())
+        };
+        assert_eq!(total - free, 5);
+    }
+
+    #[test]
+    fn realfs_modes_links_touch_disk() {
+        let dir = std::env::temp_dir().join(format!("vmfs2-{}", std::process::id()));
+        let d = dir.to_string_lossy().into_owned();
+        let mut f = RealFs::default();
+        let p = |n: &str| format!("{d}/{n}").into_bytes();
+        assert_eq!(f.call(MKDIR, d.as_bytes(), b"").0, 0);
+        assert_eq!(f.call(TOUCH, &p("a"), b"").0, 0);
+        assert_eq!(f.call(STAT_SIZE, &p("a"), b"").0, 0);
+        assert_eq!(f.call(CHMOD, &p("a"), b"384").0, 0);
+        #[cfg(unix)]
+        assert_eq!(f.call(STAT_MODE, &p("a"), b"").0, 0o600);
+        assert!(s(f.call(STAT_OWNER, &p("a"), b"")).1.contains(' '));
+        #[cfg(unix)]
+        {
+            assert_eq!(f.call(SYMLINK, b"a", &p("l")).0, 0);
+            assert_eq!(s(f.call(READLINK, &p("l"), b"")).1, "a");
+            assert_eq!(f.call(LSTAT_KIND, &p("l"), b"").0, 2);
+            assert_eq!(f.call(UNLINK, &p("l"), b"").0, 0);
+            assert!(s(f.call(DISK, d.as_bytes(), b"")).1.split(' ').all(|x| x.parse::<u64>().is_ok()));
+        }
+        assert_eq!(f.call(UNLINK, &p("a"), b"").0, 0);
+        assert_eq!(f.call(RMDIR, d.as_bytes(), b"").0, 0);
     }
 
     #[test]
