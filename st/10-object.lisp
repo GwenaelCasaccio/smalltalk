@@ -50,6 +50,13 @@
 (define cls-context 0)
 (define cls-block 0)
 (define cls-assoc 0)
+(define cls-character 0)
+; table des 256 premiers Character (identité unique)
+(define st-chartab 0)
+; variables globales : Array d'Association (nom, valeur) + index nom -> rang+1
+(define st-globals 0)
+(define glob-index 0)
+(define glob-count 0)
 
 (define (oop-class o) (if (int? o) cls-smallint (load o)))
 (define (set-oop-class! o c) (store o c))
@@ -78,13 +85,17 @@
       o)))
 
 ; --- classes : [super][méthodes][format][champs fixes][nom][classe désignée (métaclasses)]
+;             [noms des variables d'instance (Array de Symbol, héritées comprises)]
+;             [variables de classe (Array d'Association)]
 (define cls-super 0)
 (define cls-methods 1)
 (define cls-format 2)
 (define cls-fixed 3)
 (define cls-name 4)
 (define cls-this 5)
-(define cls-slots 6)
+(define cls-ivars 6)
+(define cls-cvars 7)
+(define cls-slots 8)
 
 (define (class-super c) (oop-at c cls-super))
 (define (class-fmt c) (int-val (oop-at c cls-format)))
@@ -104,6 +115,7 @@
     (oop-at-put! c cls-format (st-int fmt))
     (oop-at-put! c cls-fixed (st-int fixed))
     (oop-at-put! c cls-name (st-symbol name))
+    (if (!= st-globals 0) (global-define! name c))
     c))
 
 ; --- chaînes et symboles
@@ -141,7 +153,50 @@
       (set! i (+ i 1)))
     same))
 
-; --- associations (variables globales) et tableaux
+; --- variables globales
+(define (globals-init!)
+  (set! st-globals (array-new 64))
+  (set! glob-index (hash-new 1))
+  (set! glob-count 0))
+
+; Association de la globale `name` (chaîne C), ou 0
+(define (global-find name)
+  (if (hash-has glob-index name)
+      (oop-at st-globals (- (hash-get glob-index name) 1))
+      0))
+
+; définit ou modifie la globale ; renvoie son Association
+(define (global-define! name value)
+  (let ((a (global-find name)))
+    (if a
+        (begin (oop-at-put! a 1 value) a)
+        (begin
+          (if (>= glob-count (oop-size st-globals))
+              (let ((bigger (array-new (* 2 (oop-size st-globals)))) (j 0))
+                (while (< j glob-count)
+                  (oop-at-put! bigger j (oop-at st-globals j))
+                  (set! j (+ j 1)))
+                (set! st-globals bigger)))
+          (let ((na (st-assoc (st-symbol name) value)))
+            (oop-at-put! st-globals glob-count na)
+            (set! glob-count (+ glob-count 1))
+            (hash-put! glob-index (strdup name) glob-count)
+            na)))))
+
+; Association de la globale, créée (valeur nil) si absente
+(define (global-ref name)
+  (let ((a (global-find name)))
+    (if a a (global-define! name st-nil))))
+
+; Character unique pour les 256 premiers codes
+(define (st-char code)
+  (if (and (>= code 0) (< code 256))
+      (oop-at st-chartab code)
+      (let ((c (new-instance cls-character)))
+        (oop-at-put! c 0 (st-int code))
+        c)))
+
+; --- associations et tableaux
 (define (st-assoc key value)
   (let ((a (oop-alloc cls-assoc fmt-ptr 2)))
     (oop-at-put! a 0 key)
@@ -223,6 +278,8 @@
   (set! gc-count 0)
   (set! st-roots (vec-new))
   (set! sym-table 0)
+  (set! st-globals 0)
+  (set! st-chartab 0)
   (set! st-nil (oop-alloc 0 fmt-ptr 0))
   (set! st-true (oop-alloc 0 fmt-ptr 0))
   (set! st-false (oop-alloc 0 fmt-ptr 0))
@@ -248,9 +305,38 @@
   (set! cls-context (make-class "Context" cls-object fmt-ptr 6))
   (set! cls-block (make-class "BlockClosure" cls-object fmt-ptr 3))
   (set! cls-assoc (make-class "Association" cls-object fmt-ptr 2))
+  (set! cls-character (make-class "Character" cls-object fmt-ptr 1))
   (install-block-prims!)
   (install-prims!)
   (set-oop-class! st-nil cls-undefined)
   (set-oop-class! st-true cls-true)
   (set-oop-class! st-false cls-false)
+  (globals-init!)
+  (register-classes!)
+  (set! st-chartab (array-new 256))
+  (let ((i 0))
+    (while (< i 256)
+      (let ((c (new-instance cls-character)))
+        (oop-at-put! c 0 (st-int i))
+        (oop-at-put! st-chartab i c))
+      (set! i (+ i 1))))
   st-nil)
+
+(define (register-classes!)
+  (global-define! "Object" cls-object)
+  (global-define! "Class" cls-class)
+  (global-define! "Metaclass" cls-metaclass)
+  (global-define! "UndefinedObject" cls-undefined)
+  (global-define! "Boolean" cls-boolean)
+  (global-define! "True" cls-true)
+  (global-define! "False" cls-false)
+  (global-define! "SmallInteger" cls-smallint)
+  (global-define! "Array" cls-array)
+  (global-define! "String" cls-string)
+  (global-define! "Symbol" cls-symbol)
+  (global-define! "ByteArray" cls-bytearray)
+  (global-define! "CompiledMethod" cls-method)
+  (global-define! "Context" cls-context)
+  (global-define! "BlockClosure" cls-block)
+  (global-define! "Association" cls-assoc)
+  (global-define! "Character" cls-character))
