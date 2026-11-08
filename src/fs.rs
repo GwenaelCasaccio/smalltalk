@@ -7,6 +7,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
+use std::time::Duration;
 
 pub const CWD: u64 = 1;
 pub const CHDIR: u64 = 2;
@@ -60,6 +61,15 @@ pub const DISK: u64 = 29;
 /// La VM libère le terminal pendant l'appel (voir `Io::suspend`). Statut = code de sortie ; le résultat
 /// est du texte à afficher après coup (vide pour un vrai terminal ; utilisé par `MemFs`).
 pub const EXEC_TTY: u64 = 30;
+/// Lance un programme en arrière-plan (arguments comme `EXEC`, `p2` = stdin) ; statut = numéro de job (> 0).
+/// La sortie (stderr fusionné) est capturée.
+pub const SPAWN: u64 = 31;
+/// `p1` = job (décimal). Statut = code de sortie, ou `-EAGAIN` tant qu'il tourne ; résultat = sortie capturée jusqu'ici.
+pub const POLL: u64 = 32;
+/// Comme `POLL` en attendant au plus `p2` millisecondes (décimal) que le job se termine.
+pub const WAIT: u64 = 33;
+/// Termine le job `p1` (SIGTERM) ; sans effet s'il est fini.
+pub const KILL: u64 = 34;
 
 pub const ENOENT: i64 = 2;
 pub const EIO: i64 = 5;
@@ -67,6 +77,7 @@ pub const EEXIST: i64 = 17;
 pub const ENOTDIR: i64 = 20;
 pub const EISDIR: i64 = 21;
 pub const EINVAL: i64 = 22;
+pub const EAGAIN: i64 = 11;
 pub const ENOSYS: i64 = 38;
 pub const ENOTEMPTY: i64 = 39;
 
@@ -93,6 +104,24 @@ fn ok() -> (i64, Vec<u8>) {
 pub struct RealFs {
     /// Modifications de l'environnement (`None` = variable supprimée) ; évite `set_var` dans un processus multi-thread.
     env: BTreeMap<String, Option<String>>,
+    jobs: BTreeMap<u64, RealJob>,
+    next_job: u64,
+}
+
+struct RealJob {
+    child: std::process::Child,
+    out: std::sync::Arc<std::sync::Mutex<Vec<u8>>>,
+    reader: Option<std::thread::JoinHandle<()>>,
+    status: Option<i64>,
+}
+
+fn job_id(a: &[u8]) -> Option<u64> {
+    text(a)?.parse().ok()
+}
+
+fn exit_code(st: std::process::ExitStatus) -> i64 {
+    use std::os::unix::process::ExitStatusExt;
+    st.code().map_or_else(|| st.signal().map_or(255, |s| 128 + i64::from(s)), i64::from)
 }
 
 fn valid_name(n: &str) -> bool {
@@ -221,6 +250,75 @@ impl RealFs {
             };
         }
         cmd
+    }
+
+    fn spawn(&mut self, argv: &[&str], input: &[u8]) -> (i64, Vec<u8>) {
+        use std::io::{Read, Write};
+        use std::process::Stdio;
+        let Ok((mut reader, writer)) = std::io::pipe() else { return err(EIO) };
+        let Ok(w2) = writer.try_clone() else { return err(EIO) };
+        let mut cmd = self.command(argv);
+        cmd.stdin(Stdio::piped()).stdout(writer).stderr(w2);
+        let mut child = match cmd.spawn() {
+            Ok(c) => c,
+            Err(e) => return io_err(&e),
+        };
+        drop(cmd);
+        let mut stdin = child.stdin.take();
+        let input = input.to_vec();
+        std::thread::spawn(move || {
+            if let Some(si) = stdin.as_mut() {
+                let _ = si.write_all(&input);
+            }
+        });
+        let out = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+        let sink = std::sync::Arc::clone(&out);
+        let handle = std::thread::spawn(move || {
+            let mut buf = [0u8; 4096];
+            while let Ok(n) = reader.read(&mut buf) {
+                if n == 0 {
+                    break;
+                }
+                sink.lock().unwrap().extend_from_slice(&buf[..n]);
+            }
+        });
+        self.next_job += 1;
+        let id = self.next_job;
+        self.jobs.insert(id, RealJob { child, out, reader: Some(handle), status: None });
+        (id as i64, Vec::new())
+    }
+
+    fn poll_job(&mut self, id: Option<u64>, wait_ms: u64) -> (i64, Vec<u8>) {
+        let Some(job) = id.and_then(|i| self.jobs.get_mut(&i)) else { return err(ENOENT) };
+        let deadline = std::time::Instant::now() + Duration::from_millis(wait_ms);
+        while job.status.is_none() {
+            match job.child.try_wait() {
+                Ok(Some(st)) => {
+                    if let Some(r) = job.reader.take() {
+                        let _ = r.join();
+                    }
+                    job.status = Some(exit_code(st));
+                }
+                Ok(None) if std::time::Instant::now() < deadline => {
+                    std::thread::sleep(Duration::from_millis(5));
+                }
+                Ok(None) => break,
+                Err(e) => return io_err(&e),
+            }
+        }
+        let out = job.out.lock().unwrap().clone();
+        (job.status.unwrap_or(-EAGAIN), out)
+    }
+
+    fn kill_job(&mut self, id: Option<u64>) -> (i64, Vec<u8>) {
+        let Some(job) = id.and_then(|i| self.jobs.get_mut(&i)) else { return err(ENOENT) };
+        if job.status.is_none() {
+            // SAFETY: pid d'un enfant que nous possédons et n'avons pas encore attendu.
+            unsafe {
+                libc::kill(job.child.id() as libc::pid_t, libc::SIGTERM);
+            }
+        }
+        ok()
     }
 
     fn exec_tty(&self, argv: &[&str]) -> (i64, Vec<u8>) {
@@ -365,6 +463,13 @@ impl Fs for RealFs {
             ENVLIST => data(env_list(&self.vars())),
             EXEC => split_argv(a).map_or_else(|| err(EINVAL), |argv| self.exec(&argv, b)),
             EXEC_TTY => split_argv(a).map_or_else(|| err(EINVAL), |argv| self.exec_tty(&argv)),
+            SPAWN => match split_argv(a) {
+                Some(argv) => self.spawn(&argv, b),
+                None => err(EINVAL),
+            },
+            POLL => self.poll_job(job_id(a), 0),
+            WAIT => self.poll_job(job_id(a), job_id(b).unwrap_or(0)),
+            KILL => self.kill_job(job_id(a)),
             _ => err(ENOSYS),
         }
     }
@@ -380,6 +485,14 @@ pub struct MemFs {
     env: BTreeMap<String, String>,
     links: BTreeMap<String, String>,
     modes: BTreeMap<String, u32>,
+    jobs: BTreeMap<u64, MemJob>,
+    next_job: u64,
+}
+
+/// Job simulé : les programmes sont instantanés, sauf `sleep` qui ne finit qu'au premier `WAIT` (ou `KILL`, statut 143).
+struct MemJob {
+    status: Option<i64>,
+    out: Vec<u8>,
 }
 
 impl Default for MemFs {
@@ -393,6 +506,8 @@ impl Default for MemFs {
             env: BTreeMap::new(),
             links: BTreeMap::new(),
             modes: BTreeMap::new(),
+            jobs: BTreeMap::new(),
+            next_job: 0,
         }
     }
 }
@@ -578,6 +693,33 @@ impl Fs for MemFs {
             ENVLIST => return data(env_list(&self.env)),
             EXEC => return split_argv(a).map_or_else(|| err(EINVAL), |argv| self.exec(&argv, b)),
             EXEC_TTY => return split_argv(a).map_or_else(|| err(EINVAL), |argv| self.exec(&argv, b"")),
+            SPAWN => {
+                let Some(argv) = split_argv(a) else { return err(EINVAL) };
+                let job = if argv[0] == "sleep" {
+                    MemJob { status: None, out: Vec::new() }
+                } else {
+                    let (status, out) = self.exec(&argv, b);
+                    if status < 0 {
+                        return (status, Vec::new());
+                    }
+                    MemJob { status: Some(status), out }
+                };
+                self.next_job += 1;
+                self.jobs.insert(self.next_job, job);
+                return (self.next_job as i64, Vec::new());
+            }
+            POLL | WAIT | KILL => {
+                let Some(job) = job_id(a).and_then(|i| self.jobs.get_mut(&i)) else { return err(ENOENT) };
+                match op {
+                    WAIT if job_id(b).is_some() => job.status = job.status.or(Some(0)),
+                    KILL => job.status = job.status.or(Some(143)),
+                    _ => {}
+                }
+                if op == KILL {
+                    return ok();
+                }
+                return (job.status.unwrap_or(-EAGAIN), job.out.clone());
+            }
             _ => {}
         }
         if op == RUN {
@@ -840,6 +982,17 @@ mod tests {
         assert_eq!(f.call(EXEC, b"\0", b"").0, -EINVAL);
         assert_eq!(s(f.call(EXEC_TTY, b"echo\0hi\0", b"")), (0, "hi\n".into()));
         assert_eq!(f.call(EXEC_TTY, b"nope\0", b"").0, -ENOENT);
+        // jobs : programme instantané, `sleep` qui attend, kill, jobs inconnus
+        assert_eq!(f.call(SPAWN, b"echo\0hi\0", b"").0, 1);
+        assert_eq!(s(f.call(POLL, b"1", b"")), (0, "hi\n".into()));
+        assert_eq!(f.call(SPAWN, b"sleep\x001\0", b"").0, 2);
+        assert_eq!(f.call(POLL, b"2", b"").0, -EAGAIN);
+        assert_eq!(f.call(WAIT, b"2", b"10").0, 0);
+        assert_eq!(f.call(SPAWN, b"sleep\x001\0", b"").0, 3);
+        assert_eq!(f.call(KILL, b"3", b"").0, 0);
+        assert_eq!(f.call(POLL, b"3", b"").0, 143);
+        assert_eq!(f.call(POLL, b"99", b"").0, -ENOENT);
+        assert_eq!(f.call(SPAWN, b"nope\0", b"").0, -ENOENT);
     }
 
     #[test]
@@ -918,6 +1071,19 @@ mod tests {
         assert_eq!(s(f.call(EXEC, b"sh\0-c\0echo o; echo e >&2; exit 4\0", b"")), (4, "o\ne\n".into()));
         assert_eq!(f.call(EXEC, b"definitely-not-a-binary\0", b"").0, -ENOENT);
         assert_eq!(f.call(EXEC_TTY, b"sh\0-c\0exit 3\0", b""), (3, Vec::new()));
+        let id = f.call(SPAWN, b"sh\0-c\0read x; echo got:$x; sleep 5\0", b"in\n").0;
+        assert!(id > 0);
+        let idb = id.to_string().into_bytes();
+        assert_eq!(f.call(POLL, b"0", b"").0, -ENOENT);
+        let (st, out) = f.call(WAIT, &idb, b"300");
+        assert_eq!(st, -EAGAIN);
+        assert_eq!(String::from_utf8_lossy(&out), "got:in\n");
+        assert_eq!(f.call(KILL, &idb, b"").0, 0);
+        assert_eq!(f.call(WAIT, &idb, b"3000").0, 143);
+        let id = f.call(SPAWN, b"sh\0-c\0echo a; echo b >&2; exit 4\0", b"").0;
+        let (st, out) = f.call(WAIT, id.to_string().as_bytes(), b"3000");
+        assert_eq!((st, String::from_utf8_lossy(&out).into_owned()), (4, "a\nb\n".into()));
+        assert_eq!(f.call(SPAWN, b"definitely-not-a-binary\0", b"").0, -ENOENT);
         assert_eq!(f.call(EXEC_TTY, b"definitely-not-a-binary\0", b"").0, -ENOENT);
     }
 

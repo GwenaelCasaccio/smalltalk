@@ -71,6 +71,10 @@ Collection extend [
   "tableau si ce sont des fichiers, sinon affichage habituel"
   shellString [
     | w out nl |
+    (self notEmpty and: [self allSatisfy: [:e | e isJob]]) ifTrue: [
+      out := ''. nl := String new: 1 withAll: (Character value: 10).
+      self doWithIndex: [:e :i | i > 1 ifTrue: [out := out , nl]. out := out , e shellRow].
+      ^out].
     (self notEmpty and: [self allSatisfy: [:e | e isFileEntry]]) ifFalse: [^Highlighter highlight: self printString].
     w := 1.
     self do: [:e | w := w max: e size printString size].

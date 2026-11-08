@@ -1,0 +1,116 @@
+"Jobs : programmes lancés en arrière-plan. `run background: 'sleep 5'` renvoie un Job ; `jobs` les liste ; `job wait: 1`, `job kill: 1`, `job output: 1`"
+Object extend [
+  isJob [ ^false ]
+]
+
+Object subclass: Job [
+  | id command status output reported |
+  Table := OrderedCollection new.
+  Job class >> start: argv stdin: input [
+    | a st j line |
+    a := ''. line := ''.
+    argv do: [:w | a := a , w , (String new: 1 withAll: (Character value: 0)). line := line isEmpty ifTrue: [w] ifFalse: [line , ' ' , w]].
+    st := Fs sys: 31 a: a b: input.
+    st < 0 ifTrue: [^FileError code: 0 - st path: argv first].
+    j := self basicNew setId: st command: line.
+    Table add: j.
+    ^j
+  ]
+  "le job numéro n, ou RunError"
+  Job class >> at: n [
+    1 to: Table size do: [:i | (Table at: i) id = n ifTrue: [^Table at: i]].
+    ^RunError signal: 'no such job: ' , n printString
+  ]
+  Job class >> all [ Table do: [:j | j refresh]. ^Table asArray ]
+  "oublie les jobs terminés"
+  Job class >> prune [
+    Table := Table reject: [:j | j isRunning not].
+    ^Table asArray
+  ]
+  "affiche (une seule fois) les jobs terminés depuis le dernier prompt"
+  Job class >> reportFinished [
+    Table do: [:j |
+      (j isRunning not and: [j reported not]) ifTrue: [
+        j markReported.
+        (Ansi wrap: '[' , j id printString , '] ' , j statusString , '  ' , j command with: '2') displayNl]]
+  ]
+  setId: n command: c [ id := n. command := c. status := nil. output := ''. reported := false ]
+  id [ ^id ]
+  command [ ^command ]
+  reported [ ^reported ]
+  markReported [ reported := true ]
+  isJob [ ^true ]
+  "interroge le système : met à jour le statut et la sortie capturée"
+  query: op wait: ms [
+    | st |
+    st := Fs sys: op a: id printString b: ms.
+    output := Fs primFetch.
+    st = -11 ifTrue: [^self].
+    status := st < 0 ifTrue: [255] ifFalse: [st]
+  ]
+  refresh [ status isNil ifTrue: [self query: 32 wait: ''] ]
+  isRunning [ self refresh. ^status isNil ]
+  status [ self refresh. ^status ]
+  output [ self refresh. ^output ]
+  "attend la fin du job (Ctrl-C interrompt l'attente)"
+  wait [ [self isRunning] whileTrue: [self query: 33 wait: '50']. ^self ]
+  "attend au plus ms millisecondes ; vrai si le job est terminé"
+  wait: ms [ status isNil ifTrue: [self query: 33 wait: ms printString]. ^self isRunning not ]
+  kill [ status isNil ifTrue: [Fs sys: 34 a: id printString b: '']. ^self ]
+  succeeded [ ^self wait status = 0 ]
+  result [ self wait. ^ProcessResult output: output status: status command: command ]
+  lines [ ^self wait output splitLines ]
+  asPipeInput [ ^self wait output ]
+  statusString [
+    ^self isRunning ifTrue: ['running'] ifFalse: [status = 0 ifTrue: ['done'] ifFalse: ['exit ' , status printString]]
+  ]
+  printOn: aStream [ aStream nextPutAll: 'Job('; print: id; nextPutAll: ' '; nextPutAll: command; nextPutAll: ' '; nextPutAll: self statusString; nextPut: $) ]
+  shellRow [
+    | s |
+    s := self statusString.
+    ^'[' , id printString , '] ' , (s = 'running' ifTrue: [Ansi yellow: s] ifFalse: [s = 'done' ifTrue: [Ansi green: s] ifFalse: [Ansi red: s]]) , '  ' , command
+  ]
+  shellString [ ^self shellRow ]
+]
+
+Command subclass: Jobs [
+  helpText [ ^'jobs     list the background jobs (see run background:, job help)' ]
+  value [ ^Job all ]
+]
+
+Command subclass: JobCmd [
+  helpText [ ^'job at: n          the job number n
+  job wait: n        wait for job n to finish, returns it
+  job kill: n        terminate job n
+  job output: n      output captured so far
+  job prune          forget finished jobs
+  jobs               list the jobs
+  Jobs also understand: wait wait: kill isRunning status output lines result (and work as pipe sources)' ]
+  value [ ^self helpText ]
+  at: n [ ^Job at: n ]
+  wait: n [ ^(Job at: n) wait ]
+  kill: n [ ^(Job at: n) kill ]
+  output: n [ ^(Job at: n) output ]
+  prune [ ^Job prune ]
+]
+
+Run extend [
+  background: line [ ^self background: line stdin: '' ]
+  background: line stdin: text [
+    | words |
+    words := self split: line.
+    words isEmpty ifTrue: [^RunError signal: 'empty command'].
+    ^Job start: words stdin: text
+  ]
+  background: c args: list [
+    | argv |
+    argv := OrderedCollection new. argv add: c.
+    list do: [:w | argv add: w].
+    ^Job start: argv stdin: ''
+  ]
+]
+
+Eval [
+  Smalltalk at: 'jobs' put: Jobs new.
+  Smalltalk at: 'job' put: JobCmd new
+]

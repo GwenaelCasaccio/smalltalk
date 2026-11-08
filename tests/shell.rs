@@ -327,3 +327,10 @@ fn ctrl_c_interrupts_a_running_evaluation() {
     let out = home_session(vm::fs::MemFs::new(), keys);
     assert!(out.contains("^C Interrupted") && out.contains("=> 42"), "{out:?}");
 }
+
+#[test]
+fn finished_jobs_are_reported_before_the_next_prompt() {
+    let out = home_session(vm::fs::MemFs::new(), typed("run background: 'echo hi'\njobs\n"));
+    assert!(out.contains("[1] done  echo hi"), "{out:?}");
+    assert_eq!(out.matches("[1] done  echo hi").count(), 3, "{out:?}");
+}

@@ -1,0 +1,30 @@
+()
+Job(1 echo hello world done)
+false
+'hello world
+'
+0
+Job(2 sleep 5 running)
+true
+true
+Job(2 sleep 5 done)
+3
+143
+3
+ProcessResult(echo hello world -> 0)
+OrderedCollection ('piped' )
+false
+5
+0
+no such job: 99
+nope-prog: No such file or directory
+empty command
+[6] [33mrunning[0m  sleep 3
+[6] [33mrunning[0m  sleep 3
+  job at: n          the job number n
+  job wait: n        wait for job n to finish, returns it
+  job kill: n        terminate job n
+  job output: n      output captured so far
+  job prune          forget finished jobs
+  jobs               list the jobs
+  Jobs also understand: wait wait: kill isRunning status output lines result (and work as pipe sources)

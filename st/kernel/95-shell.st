@@ -338,6 +338,7 @@ Object subclass: Shell [
     ed := self editor.
     Started ifFalse: [Started := true. self startup].
     Pending notNil ifTrue: [r := Pending. Pending := nil. ^r].
+    Job reportFinished.
     text := ''. done := false. result := nil.
     [done] whileFalse: [
       first := text isEmpty.
