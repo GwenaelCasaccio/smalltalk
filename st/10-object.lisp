@@ -15,9 +15,20 @@
 (define (int-val o) (>> o 1))
 
 ; --- tas
+; Deux demi-espaces de `om-size` octets : on alloue dans [om-base, om-limit) et le ramasse-miettes
+; copie les objets vivants dans l'autre moitié (`om-other`). Le GC ne se déclenche qu'aux points
+; sûrs de l'interpréteur (`gc-check!`) : `om-mark` laisse une réserve pour l'allocation entre deux.
 (define om-base 0)
 (define om-free 0)
 (define om-limit 0)
+(define om-other 0)
+(define om-size 0)
+(define om-mark 0)
+(define gc-count 0)
+(define gc-free 0)
+(define gc-scan 0)
+; racines supplémentaires (tests, outils) : vecteur d'objets mis à jour par le GC
+(define st-roots 0)
 
 (define st-nil 0)
 (define st-true 0)
@@ -43,7 +54,7 @@
 (define (oop-class o) (if (int? o) cls-smallint (load o)))
 (define (set-oop-class! o c) (store o c))
 (define (oop-size o) (>> (load (+ o 8)) 8))
-(define (oop-fmt o) (& (load (+ o 8)) 255))
+(define (oop-fmt o) (& (load (+ o 8)) 15))
 (define (oop-at o i) (aref o (+ i 2)))
 (define (oop-at-put! o i v) (aset! o (+ i 2) v))
 (define (oop-byte-at o i) (aref u8 (+ o 16) i))
@@ -193,11 +204,24 @@
       (set! c (class-super c)))
     found))
 
+; les noms de classes créés avant la classe Symbol n'ont pas encore de classe
+(define (fix-symbol-classes!)
+  (let ((i 0))
+    (while (< i (htab-cap sym-table))
+      (if (aref (htab-keys sym-table) i)
+          (set-oop-class! (aref (htab-vals sym-table) i) cls-symbol))
+      (set! i (+ i 1)))))
+
 ; --- amorçage
 (define (om-init! bytes)
+  (set! om-size bytes)
   (set! om-base (malloc bytes))
+  (set! om-other (malloc bytes))
   (set! om-free om-base)
   (set! om-limit (+ om-base bytes))
+  (set! om-mark (- om-limit (max 8192 (/ bytes 8))))
+  (set! gc-count 0)
+  (set! st-roots (vec-new))
   (set! sym-table 0)
   (set! st-nil (oop-alloc 0 fmt-ptr 0))
   (set! st-true (oop-alloc 0 fmt-ptr 0))
@@ -218,6 +242,7 @@
   (set! cls-array (make-class "Array" cls-object fmt-ptr 0))
   (set! cls-string (make-class "String" cls-object fmt-bytes 0))
   (set! cls-symbol (make-class "Symbol" cls-string fmt-bytes 0))
+  (fix-symbol-classes!)
   (set! cls-bytearray (make-class "ByteArray" cls-object fmt-bytes 0))
   (set! cls-method (make-class "CompiledMethod" cls-object fmt-ptr 8))
   (set! cls-context (make-class "Context" cls-object fmt-ptr 6))
