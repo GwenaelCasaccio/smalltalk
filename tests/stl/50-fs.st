@@ -29,3 +29,8 @@ world'.
   [cp from: '/w' to: '/w/x'] on: FileError do: [:e | e messageText displayNl].
   [rm path: '/w'] on: FileError do: [:e | e messageText displayNl].
 ]
+Eval [
+  ls help displayNl.
+  cat help displayNl.
+  cat displayNl.
+]

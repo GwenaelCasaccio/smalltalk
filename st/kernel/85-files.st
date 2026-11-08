@@ -175,6 +175,9 @@ Object subclass: FileEntry [
  les messages qu'elle ne comprend pas sont transmis à ce résultat (ls select: [...])"
 Object subclass: Command [
   value [ ^self subclassResponsibility ]
+  helpText [ ^'no help available' ]
+  "description des messages de la commande (ls help)"
+  help [ ^'  ' , self helpText ]
   shellString [ ^self value shellString ]
   printOn: aStream [ aStream print: self value ]
   "messages déjà définis par Object : transmis explicitement au résultat"
@@ -193,6 +196,10 @@ Object subclass: Command [
 ]
 
 Command subclass: Ls [
+  helpText [ ^'ls                  entries of the current directory (hidden files excluded)
+  ls all              include hidden files
+  ls of: path         entries of a directory (or the file itself)
+  ls allOf: path      same, hidden files included' ]
   value [ ^self of: '.' ]
   of: path [ ^self entries: path hidden: false ]
   all [ ^self allOf: '.' ]
@@ -204,10 +211,13 @@ Command subclass: Ls [
 ]
 
 Command subclass: Pwd [
+  helpText [ ^'pwd                  current directory' ]
   value [ ^Fs cwd ]
 ]
 
 Command subclass: Cd [
+  helpText [ ^'cd                   go to $HOME
+  cd to: path         change directory, returns the new directory' ]
   "sans argument : le répertoire personnel"
   value [
     | home |
@@ -220,12 +230,15 @@ Command subclass: Cd [
 ]
 
 Command subclass: Cat [
-  value [ ^'usage: cat file: path' ]
+  helpText [ ^'cat file: path       contents of a file as a String' ]
+  value [ ^self helpText ]
   file: path [ ^Fs read: path ]
 ]
 
 Command subclass: Mkdir [
-  value [ ^'usage: mkdir named: path | mkdir parents: path' ]
+  helpText [ ^'mkdir named: path     create a directory
+  mkdir parents: path   create it and any missing parent' ]
+  value [ ^self helpText ]
   named: path [ Fs mkdir: path. ^FileEntry path: path ]
   "crée aussi les répertoires parents manquants"
   parents: path [
@@ -241,7 +254,9 @@ Command subclass: Mkdir [
 ]
 
 Command subclass: Rm [
-  value [ ^'usage: rm path: file-or-empty-directory | rm tree: path' ]
+  helpText [ ^'rm path: p           remove a file or an empty directory
+  rm tree: p          remove a directory and its contents' ]
+  value [ ^self helpText ]
   path: p [
     (Fs lkind: p) = 1 ifTrue: [Fs rmdir: p] ifFalse: [Fs unlink: p].
     ^p
@@ -256,7 +271,8 @@ Command subclass: Rm [
 ]
 
 Command subclass: Cp [
-  value [ ^'usage: cp from: source to: destination (directories are copied recursively)' ]
+  helpText [ ^'cp from: a to: b     copy a file or directory (recursive); b may be a directory' ]
+  value [ ^self helpText ]
   from: source to: target [
     | dest |
     dest := (Fs isDirectory: target) ifTrue: [Fs join: target with: (Fs basename: source)] ifFalse: [target].
@@ -275,7 +291,8 @@ Command subclass: Cp [
 ]
 
 Command subclass: Mv [
-  value [ ^'usage: mv from: source to: destination' ]
+  helpText [ ^'mv from: a to: b     move or rename; b may be a directory' ]
+  value [ ^self helpText ]
   from: source to: target [
     | dest |
     dest := (Fs isDirectory: target) ifTrue: [Fs join: target with: (Fs basename: source)] ifFalse: [target].
@@ -285,7 +302,8 @@ Command subclass: Mv [
 ]
 
 Command subclass: Touch [
-  value [ ^'usage: touch file: path (creates the file when it does not exist)' ]
+  helpText [ ^'touch file: path     create an empty file if it does not exist' ]
+  value [ ^self helpText ]
   file: path [
     (Fs exists: path) ifFalse: [Fs write: path with: ''].
     ^FileEntry path: path
@@ -293,6 +311,8 @@ Command subclass: Touch [
 ]
 
 Command subclass: Find [
+  helpText [ ^'find                 all entries below the current directory
+  find from: path     all entries below path' ]
   "récursif, depuis le répertoire courant"
   value [ ^self from: '.' ]
   from: path [
@@ -308,14 +328,18 @@ Command subclass: Find [
 ]
 
 Command subclass: Env [
-  value [ ^'usage: env at: NAME' ]
+  helpText [ ^'env at: NAME        value of an environment variable (nil if unset)
+  env at: NAME ifAbsent: [...]' ]
+  value [ ^self helpText ]
   at: name [ ^Fs getenv: name ]
   at: name ifAbsent: aBlock [ | v | v := Fs getenv: name. ^v isNil ifTrue: [aBlock value] ifFalse: [v] ]
 ]
 
 "commandes externes : `sh run: 'git status'` renvoie la sortie, `sh status` le code de sortie"
 Command subclass: Sh [
-  value [ ^'usage: sh run: command' ]
+  helpText [ ^'sh run: command      run a command with sh, returns its output
+  sh status           exit code of the last run' ]
+  value [ ^self helpText ]
   run: cmd [ ^Fs run: cmd ]
   status [ ^Fs status ]
 ]

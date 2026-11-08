@@ -22,3 +22,9 @@ false
 2
 /w: Invalid argument
 /w: Directory not empty
+  ls                  entries of the current directory (hidden files excluded)
+  ls all              include hidden files
+  ls of: path         entries of a directory (or the file itself)
+  ls allOf: path      same, hidden files included
+  cat file: path       contents of a file as a String
+cat file: path       contents of a file as a String
