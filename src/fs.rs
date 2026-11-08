@@ -31,9 +31,18 @@ pub const RUN: u64 = 14;
 pub const GETENV: u64 = 15;
 /// Comme `STAT_KIND` sans suivre les liens symboliques : 2 = lien symbolique.
 pub const LSTAT_KIND: u64 = 16;
+/// Définit la variable `p1` à la valeur `p2` (vue des processus lancés ensuite).
+pub const SETENV: u64 = 17;
+pub const UNSETENV: u64 = 18;
+/// Toutes les variables : `NOM=valeur\0` triées par nom.
+pub const ENVLIST: u64 = 19;
 /// Traitées par la VM elle-même.
 pub const LEN: u64 = 20;
 pub const FETCH: u64 = 21;
+/// Lance un programme sans shell : `p1` = arguments terminés chacun par `\0` (le premier est le programme,
+/// cherché dans PATH), `p2` = stdin ; stderr fusionné ; statut = code de sortie, résultat = sortie.
+/// Programme introuvable : `-ENOENT`.
+pub const EXEC: u64 = 22;
 
 pub const ENOENT: i64 = 2;
 pub const EIO: i64 = 5;
@@ -64,7 +73,78 @@ fn ok() -> (i64, Vec<u8>) {
 
 /// Système réel (`std::fs`, `sh`). Le répertoire courant est celui du processus.
 #[derive(Default)]
-pub struct RealFs;
+pub struct RealFs {
+    /// Modifications de l'environnement (`None` = variable supprimée) ; évite `set_var` dans un processus multi-thread.
+    env: BTreeMap<String, Option<String>>,
+}
+
+fn valid_name(n: &str) -> bool {
+    !n.is_empty() && !n.contains(['=', '\0'])
+}
+
+fn split_argv(a: &[u8]) -> Option<Vec<&str>> {
+    let body = a.strip_suffix(&[0])?;
+    let v: Option<Vec<&str>> = body.split(|&c| c == 0).map(text).collect();
+    v.filter(|v| !v[0].is_empty())
+}
+
+fn env_list(vars: &BTreeMap<String, String>) -> Vec<u8> {
+    let mut out = Vec::new();
+    for (k, v) in vars {
+        out.extend_from_slice(format!("{k}={v}\0").as_bytes());
+    }
+    out
+}
+
+impl RealFs {
+    fn vars(&self) -> BTreeMap<String, String> {
+        let mut m: BTreeMap<String, String> = std::env::vars_os()
+            .filter_map(|(k, v)| Some((k.into_string().ok()?, v.into_string().ok()?)))
+            .collect();
+        for (k, v) in &self.env {
+            match v {
+                Some(v) => m.insert(k.clone(), v.clone()),
+                None => m.remove(k),
+            };
+        }
+        m
+    }
+
+    fn exec(&self, argv: &[&str], input: &[u8]) -> (i64, Vec<u8>) {
+        use std::io::{Read, Write};
+        use std::process::Stdio;
+        let Ok((mut reader, writer)) = std::io::pipe() else { return err(EIO) };
+        let mut cmd = std::process::Command::new(argv[0]);
+        cmd.args(&argv[1..]).stdin(Stdio::piped());
+        for (k, v) in &self.env {
+            match v {
+                Some(v) => cmd.env(k, v),
+                None => cmd.env_remove(k),
+            };
+        }
+        let Ok(w2) = writer.try_clone() else { return err(EIO) };
+        cmd.stdout(writer).stderr(w2);
+        let mut child = match cmd.spawn() {
+            Ok(c) => c,
+            Err(e) => return io_err(&e),
+        };
+        drop(cmd);
+        let mut stdin = child.stdin.take();
+        let input = input.to_vec();
+        let feeder = std::thread::spawn(move || {
+            if let Some(si) = stdin.as_mut() {
+                let _ = si.write_all(&input);
+            }
+        });
+        let mut out = Vec::new();
+        let _ = reader.read_to_end(&mut out);
+        let _ = feeder.join();
+        match child.wait() {
+            Ok(st) => (i64::from(st.code().unwrap_or(255)), out),
+            Err(e) => io_err(&e),
+        }
+    }
+}
 
 fn io_err(e: &std::io::Error) -> (i64, Vec<u8>) {
     (-i64::from(e.raw_os_error().unwrap_or(EIO as i32)), Vec::new())
@@ -136,21 +216,21 @@ impl Fs for RealFs {
                     .open(pa)
                     .and_then(|mut f| f.write_all(b)),
             ),
-            RUN => {
-                let out = std::process::Command::new("sh")
-                    .arg("-c")
-                    .arg(format!("({pa}) 2>&1"))
-                    .stdin(std::process::Stdio::null())
-                    .output();
-                match out {
-                    Ok(o) => (i64::from(o.status.code().unwrap_or(-1)), o.stdout),
-                    Err(e) => io_err(&e),
+            RUN => self.exec(&["sh", "-c", &format!("({pa}) 2>&1")], b""),
+            GETENV => self.vars().remove(pa).map_or_else(|| err(ENOENT), |v| data(v.into_bytes())),
+            SETENV => match text(b) {
+                Some(v) if valid_name(pa) => {
+                    self.env.insert(pa.to_string(), Some(v.to_string()));
+                    ok()
                 }
-            }
-            GETENV => match std::env::var_os(pa) {
-                Some(v) => data(v.to_string_lossy().into_owned().into_bytes()),
-                None => err(ENOENT),
+                _ => err(EINVAL),
             },
+            UNSETENV if valid_name(pa) => {
+                self.env.insert(pa.to_string(), None);
+                ok()
+            }
+            ENVLIST => data(env_list(&self.vars())),
+            EXEC => split_argv(a).map_or_else(|| err(EINVAL), |argv| self.exec(&argv, b)),
             _ => err(ENOSYS),
         }
     }
@@ -180,6 +260,22 @@ impl Default for MemFs {
 }
 
 impl MemFs {
+    /// Programmes simulés : echo, cat (stdin), printenv NOM, true, false.
+    fn exec(&self, argv: &[&str], input: &[u8]) -> (i64, Vec<u8>) {
+        let args = &argv[1..];
+        match argv[0] {
+            "echo" => (0, format!("{}\n", args.join(" ")).into_bytes()),
+            "cat" => (0, input.to_vec()),
+            "true" => (0, Vec::new()),
+            "false" => (1, Vec::new()),
+            "printenv" => match args.first().and_then(|n| self.env.get(*n)) {
+                Some(v) => (0, format!("{v}\n").into_bytes()),
+                None => (1, Vec::new()),
+            },
+            _ => err(ENOENT),
+        }
+    }
+
     pub fn new() -> Self {
         Self::default()
     }
@@ -290,8 +386,24 @@ impl Fs for MemFs {
         if op == CWD {
             return data(self.cwd.clone().into_bytes());
         }
-        if op == GETENV {
-            return self.env.get(pa).map_or_else(|| err(ENOENT), |v| data(v.clone().into_bytes()));
+        match op {
+            GETENV => return self.env.get(pa).map_or_else(|| err(ENOENT), |v| data(v.clone().into_bytes())),
+            SETENV => {
+                return match text(b) {
+                    Some(v) if valid_name(pa) => {
+                        self.env.insert(pa.to_string(), v.to_string());
+                        ok()
+                    }
+                    _ => err(EINVAL),
+                };
+            }
+            UNSETENV if valid_name(pa) => {
+                self.env.remove(pa);
+                return ok();
+            }
+            ENVLIST => return data(env_list(&self.env)),
+            EXEC => return split_argv(a).map_or_else(|| err(EINVAL), |argv| self.exec(&argv, b)),
+            _ => {}
         }
         if op == RUN {
             return match pa.strip_prefix("echo") {
@@ -472,10 +584,44 @@ mod tests {
     }
 
     #[test]
+    fn env_set_unset_list_and_exec() {
+        let mut f = MemFs::new().with_env("A", "1");
+        assert_eq!(f.call(SETENV, b"B", b"2").0, 0);
+        assert_eq!(f.call(SETENV, b"", b"2").0, -EINVAL);
+        assert_eq!(f.call(SETENV, b"X=Y", b"2").0, -EINVAL);
+        assert_eq!(s(f.call(ENVLIST, b"", b"")).1, "A=1\0B=2\0");
+        assert_eq!(f.call(UNSETENV, b"A", b"").0, 0);
+        assert_eq!(f.call(GETENV, b"A", b"").0, -ENOENT);
+        assert_eq!(s(f.call(EXEC, b"printenv\0B\0", b"")).1, "2\n");
+        assert_eq!(s(f.call(EXEC, b"echo\0a b\0c\0", b"")).1, "a b c\n");
+        assert_eq!(s(f.call(EXEC, b"cat\0", b"in")), (0, "in".into()));
+        assert_eq!(f.call(EXEC, b"false\0", b"").0, 1);
+        assert_eq!(f.call(EXEC, b"nope\0", b"").0, -ENOENT);
+        assert_eq!(f.call(EXEC, b"echo", b"").0, -EINVAL);
+        assert_eq!(f.call(EXEC, b"\0", b"").0, -EINVAL);
+    }
+
+    #[test]
+    fn realfs_env_and_exec() {
+        let mut f = RealFs::default();
+        assert_eq!(f.call(SETENV, b"VM_TEST_VAR", b"hello world").0, 0);
+        assert_eq!(s(f.call(GETENV, b"VM_TEST_VAR", b"")).1, "hello world");
+        assert!(s(f.call(ENVLIST, b"", b"")).1.contains("VM_TEST_VAR=hello world\0"));
+        assert_eq!(s(f.call(EXEC, b"printenv\0VM_TEST_VAR\0", b"")).1, "hello world\n");
+        assert_eq!(s(f.call(EXEC, b"sh\0-c\0echo $VM_TEST_VAR\0", b"")).1, "hello world\n");
+        assert_eq!(f.call(UNSETENV, b"VM_TEST_VAR", b"").0, 0);
+        assert_eq!(f.call(GETENV, b"VM_TEST_VAR", b"").0, -ENOENT);
+        assert_eq!(f.call(EXEC, b"printenv\0VM_TEST_VAR\0", b"").0, 1);
+        assert_eq!(s(f.call(EXEC, b"cat\0", b"stdin data")), (0, "stdin data".into()));
+        assert_eq!(s(f.call(EXEC, b"sh\0-c\0echo o; echo e >&2; exit 4\0", b"")), (4, "o\ne\n".into()));
+        assert_eq!(f.call(EXEC, b"definitely-not-a-binary\0", b"").0, -ENOENT);
+    }
+
+    #[test]
     fn realfs_roundtrip() {
         let dir = std::env::temp_dir().join(format!("vmfs-{}", std::process::id()));
         let d = dir.to_string_lossy().into_owned();
-        let mut f = RealFs;
+        let mut f = RealFs::default();
         let p = |n: &str| format!("{d}/{n}").into_bytes();
         assert_eq!(f.call(MKDIR, d.as_bytes(), b"").0, 0);
         assert_eq!(f.call(MKDIR, d.as_bytes(), b"").0, -EEXIST);
