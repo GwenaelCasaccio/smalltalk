@@ -33,7 +33,7 @@ Object subclass: Pipe [
   | block |
   Pipe class >> block: aBlock [ ^self basicNew setBlock: aBlock ]
   setBlock: aBlock [ block := aBlock ]
-  applyTo: x [ ^block value: x ]
+  applyTo: x [ ^block value: x asPipeInput ]
 
   "applique f à la liste d'éléments de x ; si x est du texte, rend du texte"
   Pipe class >> over: aBlock [
@@ -62,6 +62,11 @@ Object subclass: Pipe [
   "nombre d'éléments (ou de lignes)"
   Pipe class >> count [ ^self block: [:x | x isString ifTrue: [x splitLines size] ifFalse: [x size]] ]
   Pipe class >> lines [ ^self block: [:x | x splitLines] ]
+  "lance un programme (mots séparés par des blancs) avec l'entrée sur stdin ; rend un ProcessResult"
+  Pipe class >> exec: line [
+    ^self block: [:x |
+      Run new line: line stdin: (x isString ifTrue: [x] ifFalse: [(String new: 0) joinLines: x])]
+  ]
   "texte : un élément par ligne"
   Pipe class >> text [ ^self block: [:x | (String new: 0) joinLines: x] ]
 ]

@@ -57,7 +57,7 @@ Object subclass: Fs [
   ]
   Fs class >> sys: op a: a b: b [
     | pa pb |
-    pa := (op = 14 or: [op = 15]) ifTrue: [a] ifFalse: [self expand: a].
+    pa := (op = 14 or: [op = 15 or: [op = 17 or: [op = 18 or: [op = 22]]]]) ifTrue: [a] ifFalse: [self expand: a].
     pb := op = 10 ifTrue: [self expand: b] ifFalse: [b].
     ^self primSys: op a: pa b: pb
   ]
@@ -83,9 +83,10 @@ Object subclass: Fs [
   Fs class >> exists: p [ ^(self sys: 3 a: p b: nil) >= 0 ]
   Fs class >> isDirectory: p [ ^(self sys: 3 a: p b: nil) = 1 ]
   "noms (triés) du contenu d'un répertoire"
-  Fs class >> names: p [
-    | raw r start |
-    raw := self data: 6 a: p b: nil.
+  Fs class >> names: p [ ^self splitNul: (self data: 6 a: p b: nil) ]
+  "parties d'un texte dont chaque élément est terminé par un octet nul"
+  Fs class >> splitNul: raw [
+    | r start |
     r := OrderedCollection new. start := 1.
     1 to: raw size do: [:i |
       (raw at: i) value = 0 ifTrue: [r add: (raw copyFrom: start to: i - 1). start := i + 1]].
@@ -107,6 +108,26 @@ Object subclass: Fs [
   Fs class >> status [ ^Status ]
   "valeur d'une variable d'environnement, ou nil"
   Fs class >> getenv: name [ ^(self sys: 15 a: name b: nil) < 0 ifTrue: [nil] ifFalse: [self primFetch] ]
+  Fs class >> setenv: name to: value [ self call: 17 a: name b: value. ^value ]
+  Fs class >> unsetenv: name [ ^self call: 18 a: name b: nil ]
+  "toutes les variables : associations nom -> valeur triées par nom"
+  Fs class >> env [
+    | r |
+    r := OrderedCollection new.
+    (self splitNul: (self data: 19 a: nil b: nil)) do: [:kv | | eq |
+      eq := kv indexOf: $=.
+      r add: (kv copyFrom: 1 to: eq - 1) -> (kv copyFrom: eq + 1 to: kv size)].
+    ^r
+  ]
+  "lance un programme (sans shell) : argv = collection de chaînes, le premier est le programme"
+  Fs class >> exec: argv stdin: input [
+    | a st |
+    a := ''.
+    argv do: [:w | a := a , w , (String new: 1 withAll: (Character value: 0))].
+    st := self sys: 22 a: a b: input.
+    st < 0 ifTrue: [^FileError code: 0 - st path: argv first].
+    ^ProcessResult output: self primFetch status: st command: argv first
+  ]
 
   "--- chemins"
   Fs class >> basename: p [
@@ -328,11 +349,46 @@ Command subclass: Find [
 ]
 
 Command subclass: Env [
-  helpText [ ^'env at: NAME        value of an environment variable (nil if unset)
-  env at: NAME ifAbsent: [...]' ]
-  value [ ^self helpText ]
+  helpText [ ^'env                  all variables (NAME->value)
+  env at: NAME        value of a variable (nil if unset)
+  env at: NAME ifAbsent: [...]
+  env at: NAME put: v   set a variable (inherited by processes started later)
+  env remove: NAME    unset a variable
+  env expand: text    replace $NAME and ${NAME} in text' ]
+  value [ ^Fs env ]
+  all [ ^Fs env ]
   at: name [ ^Fs getenv: name ]
   at: name ifAbsent: aBlock [ | v | v := Fs getenv: name. ^v isNil ifTrue: [aBlock value] ifFalse: [v] ]
+  at: name put: value [ ^Fs setenv: name to: value ]
+  remove: name [ Fs unsetenv: name. ^name ]
+  isNameChar: c [ ^(c >= 48 and: [c <= 57]) or: [(c >= 65 and: [c <= 90]) or: [(c >= 97 and: [c <= 122]) or: [c = 95]]] ]
+  expand: s [
+    | out i n c j name v |
+    out := ''. i := 1. n := s size.
+    [i <= n] whileTrue: [
+      c := (s at: i) value. name := nil.
+      c = 36 ifTrue: [
+        j := i + 1.
+        (j <= n and: [(s at: j) value = 123])
+          ifTrue: [
+            j := j + 1.
+            [j <= n and: [(s at: j) value ~= 125]] whileTrue: [j := j + 1].
+            j <= n ifTrue: [name := s copyFrom: i + 2 to: j - 1. i := j]]
+          ifFalse: [
+            [j <= n and: [self isNameChar: (s at: j) value]] whileTrue: [j := j + 1].
+            j > (i + 1) ifTrue: [name := s copyFrom: i + 1 to: j - 1. i := j - 1]]].
+      name isNil
+        ifTrue: [out := out , (s copyFrom: i to: i)]
+        ifFalse: [v := Fs getenv: name. v isNil ifFalse: [out := out , v]].
+      i := i + 1].
+    ^out
+  ]
+  shellString [
+    | out nl |
+    out := ''. nl := String new: 1 withAll: (Character value: 10).
+    self value do: [:kv | out := out , kv key , '=' , kv value , nl].
+    ^out
+  ]
 ]
 
 "commandes externes : `sh run: 'git status'` renvoie la sortie, `sh status` le code de sortie"
@@ -342,6 +398,108 @@ Command subclass: Sh [
   value [ ^self helpText ]
   run: cmd [ ^Fs run: cmd ]
   status [ ^Fs status ]
+]
+
+Error subclass: RunError [
+  description [ ^'Run error' ]
+  defaultAction [ ^self primFail: self messageText ]
+]
+
+"résultat d'un programme lancé : sortie (stderr fusionné), code de sortie"
+Object subclass: ProcessResult [
+  | output status command |
+  ProcessResult class >> output: o status: s command: c [ ^self basicNew setOutput: o status: s command: c ]
+  setOutput: o status: s command: c [ output := o. status := s. command := c ]
+  output [ ^output ]
+  status [ ^status ]
+  command [ ^command ]
+  succeeded [ ^status = 0 ]
+  lines [ ^output splitLines ]
+  "lève RunError si le code de sortie n'est pas 0, sinon se renvoie"
+  check [
+    status = 0 ifFalse: [^RunError signal: command , ': exit status ' , status printString].
+    ^self
+  ]
+  asPipeInput [ ^output ]
+  displayString [ ^output ]
+  printOn: aStream [ aStream nextPutAll: 'ProcessResult('; nextPutAll: command; nextPutAll: ' -> '; print: status; nextPut: $) ]
+  shellString [
+    | text |
+    text := output.
+    (text size > 0 and: [(text at: text size) value = 10]) ifTrue: [text := text copyFrom: 1 to: text size - 1].
+    status = 0 ifFalse: [text := text , (String new: 1 withAll: (Character value: 10)) , (Ansi red: '[exit ' , status printString , ']')].
+    ^text
+  ]
+]
+
+Object extend [
+  "valeur reçue par une étape Pipe"
+  asPipeInput [ ^self ]
+]
+
+"programmes : `run command: 'git' args: #('status' '-s')` (sans shell) ou `run line: 'git status -s'`"
+Command subclass: Run [
+  helpText [ ^'run command: prog args: #(a b)         run a program (no shell), returns a ProcessResult
+  run command: prog args: list stdin: text   same, with text on standard input
+  run line: ''prog a "b c"''                  same, the line is split into words (quotes allowed)
+  run line: line stdin: text
+  run split: line                           the words of a line
+  run which: name                           path of a program found in PATH (nil if none)
+  Results: output status succeeded check lines (check fails when the status is not 0)' ]
+  value [ ^self helpText ]
+  command: c args: list [ ^self command: c args: list stdin: '' ]
+  command: c args: list stdin: text [
+    | argv |
+    argv := OrderedCollection new. argv add: c.
+    list do: [:w | argv add: w].
+    ^Fs exec: argv stdin: text
+  ]
+  line: line [ ^self line: line stdin: '' ]
+  line: line stdin: text [
+    | words |
+    words := self split: line.
+    words isEmpty ifTrue: [^RunError signal: 'empty command'].
+    ^Fs exec: words stdin: text
+  ]
+  "mots séparés par des blancs ; les guillemets simples ou doubles groupent, l'antislash protège le caractère suivant"
+  split: s [
+    | r cur inWord q i n c |
+    r := OrderedCollection new. cur := ''. inWord := false. q := 0. i := 1. n := s size.
+    [i <= n] whileTrue: [
+      c := (s at: i) value.
+      q ~= 0
+        ifTrue: [c = q ifTrue: [q := 0] ifFalse: [cur := cur , (s copyFrom: i to: i)]]
+        ifFalse: [
+          (c = 39 or: [c = 34])
+            ifTrue: [q := c. inWord := true]
+            ifFalse: [
+              (c = 32 or: [c = 9 or: [c = 10]])
+                ifTrue: [inWord ifTrue: [r add: cur. cur := ''. inWord := false]]
+                ifFalse: [
+                  inWord := true.
+                  (c = 92 and: [i < n]) ifTrue: [i := i + 1].
+                  cur := cur , (s copyFrom: i to: i)]]].
+      i := i + 1].
+    q ~= 0 ifTrue: [^RunError signal: 'unterminated quote'].
+    inWord ifTrue: [r add: cur].
+    ^r
+  ]
+  which: name [
+    | path i start d p found n |
+    (name indexOf: $/) > 0 ifTrue: [^(Fs exists: name) ifTrue: [name] ifFalse: [nil]].
+    path := Fs getenv: 'PATH'.
+    path isNil ifTrue: [^nil].
+    path := path , ':'. n := path size. start := 1. i := 1. found := nil.
+    [i <= n and: [found isNil]] whileTrue: [
+      (path at: i) value = 58 ifTrue: [
+        d := path copyFrom: start to: i - 1.
+        d isEmpty ifTrue: [d := '.'].
+        p := Fs join: d with: name.
+        ((Fs exists: p) and: [(Fs isDirectory: p) not]) ifTrue: [found := p].
+        start := i + 1].
+      i := i + 1].
+    ^found
+  ]
 ]
 
 Eval [
@@ -356,5 +514,6 @@ Eval [
   Smalltalk at: 'touch' put: Touch new.
   Smalltalk at: 'find' put: Find new.
   Smalltalk at: 'env' put: Env new.
-  Smalltalk at: 'sh' put: Sh new
+  Smalltalk at: 'sh' put: Sh new.
+  Smalltalk at: 'run' put: Run new
 ]

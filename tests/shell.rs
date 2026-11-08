@@ -260,3 +260,11 @@ fn pipes_in_the_shell() {
     let out = fs_session("touch file: '/a.txt'\ntouch file: '/b.log'\nls | (Pipe grep: 'txt') | Pipe count\n");
     assert!(out.contains("=> 1"), "{out}");
 }
+
+#[test]
+fn run_and_env_in_the_shell() {
+    let out = fs_session("run line: 'echo salut'\nrun line: 'false'\nenv at: 'K' put: 'v'\nenv at: 'K'\n");
+    assert!(out.contains("=> salut\n"), "{out}");
+    assert!(out.contains("[exit 1]"), "{out}");
+    assert!(out.contains("=> 'v'"), "{out}");
+}
