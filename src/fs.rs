@@ -29,6 +29,8 @@ pub const APPEND_FILE: u64 = 13;
 /// Exécute la commande `p1` par `sh -c` (stdin fermé, stderr fusionné) ; statut = code de sortie, résultat = sortie.
 pub const RUN: u64 = 14;
 pub const GETENV: u64 = 15;
+/// Comme `STAT_KIND` sans suivre les liens symboliques : 2 = lien symbolique.
+pub const LSTAT_KIND: u64 = 16;
 /// Traitées par la VM elle-même.
 pub const LEN: u64 = 20;
 pub const FETCH: u64 = 21;
@@ -86,6 +88,10 @@ impl Fs for RealFs {
                 Err(e) => io_err(&e),
             },
             CHDIR => unit(std::env::set_current_dir(pa)),
+            LSTAT_KIND => match std::fs::symlink_metadata(pa) {
+                Ok(m) => (if m.is_symlink() { 2 } else { i64::from(m.is_dir()) }, Vec::new()),
+                Err(e) => io_err(&e),
+            },
             STAT_KIND | STAT_SIZE | STAT_MTIME => match std::fs::metadata(pa) {
                 Ok(m) => (
                     match op {
@@ -309,7 +315,7 @@ impl Fs for MemFs {
                     err(ENOENT)
                 }
             }
-            STAT_KIND => {
+            STAT_KIND | LSTAT_KIND => {
                 if self.dirs.contains(&p) {
                     (1, Vec::new())
                 } else if self.files.contains_key(&p) {
@@ -411,6 +417,7 @@ mod tests {
         assert_eq!(f.call(STAT_SIZE, b"a/f", b"").0, 9);
         assert_eq!(f.call(STAT_KIND, b"a", b"").0, 1);
         assert_eq!(f.call(STAT_KIND, b"a/f", b"").0, 0);
+        assert_eq!(f.call(LSTAT_KIND, b"a", b"").0, 1);
         assert_eq!(f.call(STAT_KIND, b"zz", b"").0, -ENOENT);
         assert!(f.call(STAT_MTIME, b"a/f", b"").0 > 1000);
         assert_eq!(f.call(WRITE_FILE, b"a", b"x").0, -EISDIR);
@@ -478,6 +485,13 @@ mod tests {
         assert_eq!(f.call(STAT_SIZE, &p("a"), b"").0, 4);
         assert_eq!(f.call(STAT_KIND, d.as_bytes(), b"").0, 1);
         assert!(f.call(STAT_MTIME, &p("a"), b"").0 > 0);
+        #[cfg(unix)]
+        {
+            std::os::unix::fs::symlink(&d, format!("{d}/lnk")).unwrap();
+            assert_eq!(f.call(LSTAT_KIND, &p("lnk"), b"").0, 2);
+            assert_eq!(f.call(STAT_KIND, &p("lnk"), b"").0, 1);
+            assert_eq!(f.call(UNLINK, &p("lnk"), b"").0, 0);
+        }
         assert_eq!(f.call(RENAME, &p("a"), &p("b")).0, 0);
         assert_eq!(s(f.call(READDIR, d.as_bytes(), b"")).1, "b\0");
         assert_eq!(f.call(STAT_KIND, &p("a"), b"").0, -ENOENT);

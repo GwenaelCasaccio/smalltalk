@@ -22,6 +22,10 @@ fn lisp_string(s: &str) -> String {
 
 /// Exécute le shell avec ces événements ; renvoie le texte brut produit.
 fn shell_raw(keys: Vec<u64>) -> String {
+    shell_with(keys, None)
+}
+
+fn shell_with(keys: Vec<u64>, fs: Option<vm::fs::MemFs>) -> String {
     let mut srcs: Vec<String> = files("st", "lisp").iter().map(|p| fs::read_to_string(p).unwrap()).collect();
     let mut driver = String::from("(om-init! 1048576)\n");
     for p in files("st/kernel", "st") {
@@ -32,6 +36,9 @@ fn shell_raw(keys: Vec<u64>) -> String {
     let refs: Vec<&str> = srcs.iter().map(String::as_str).collect();
     let compiled = compile_many(&refs, &CompileOptions { heap_cells: 1 << 23, prelude: true }).unwrap();
     let mut vm = compiled.vm(1 << 16).unwrap();
+    if let Some(fs) = fs {
+        vm.set_fs(Box::new(fs));
+    }
     vm.feed_keys(keys);
     vm.run().unwrap_or_else(|e| panic!("{e}: {}", String::from_utf8_lossy(&vm.text())));
     String::from_utf8_lossy(&vm.text()).into_owned()
@@ -199,4 +206,33 @@ fn output_is_colored() {
     assert!(raw.contains("\x1b[32m'hi'\x1b[0m"), "{raw:?}");
     assert!(raw.contains("\x1b[34mmax:\x1b[0m"), "{raw:?}");
     assert!(raw.contains("\x1b[31mdoesNotUnderstand"), "{raw:?}");
+}
+
+fn fs_session(input: &str) -> String {
+    let fs = vm::fs::MemFs::new().with_env("HOME", "/home/me");
+    let mut keys = typed(input);
+    keys.push(ctrl('d'));
+    strip_ansi(&shell_with(keys, Some(fs)))
+}
+
+#[test]
+fn commands_work_and_prompt_shows_cwd() {
+    let out = fs_session("mkdir parents: '/home/me/src'\ncd to: '/home/me/src'\npwd\ncd to: '/'\n");
+    assert!(out.contains("st:/> "), "{out}");
+    assert!(out.contains("st:~/src> "), "{out}");
+    assert!(out.contains("=> '/home/me/src'"), "{out}");
+}
+
+#[test]
+fn ls_prints_a_table() {
+    let out = fs_session("mkdir parents: '/d/sub'\ncd to: '/d'\ntouch file: 'a.txt'\nls\nls select: [:f | f isDirectory]\n");
+    assert!(out.contains("=> - 0 1970-01-01 00:16 a.txt\nd 0 1970-01-01 00:16 sub\n"), "{out}");
+    assert!(out.contains("=> d 0 1970-01-01 00:16 sub\n"), "{out}");
+}
+
+#[test]
+fn file_errors_are_reported_and_recoverable() {
+    let out = fs_session("cat file: '/nope'\n1 + 2\n");
+    assert!(out.contains("Error: /nope: No such file or directory"), "{out}");
+    assert!(out.contains("=> 3"), "{out}");
 }

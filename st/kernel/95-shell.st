@@ -270,7 +270,32 @@ Object subclass: Shell [
     Editor isNil ifTrue: [Editor := LineEditor new].
     ^Editor
   ]
-  Shell class >> prompt [ ^(Ansi csi: '1;32m'), 'st', Ansi reset, (Ansi csi: '90m'), '> ', Ansi reset ]
+  "répertoire courant à afficher dans l'invite, ou nil sans système de fichiers"
+  Shell class >> cwdLabel [
+    | c home |
+    c := Fs cwdOrNil.
+    c isNil ifTrue: [^nil].
+    home := Fs getenv: 'HOME'.
+    (home notNil and: [home size > 1 and: [c startsWith: home]]) ifTrue: [
+      (c size = home size or: [(c at: home size + 1) = $/]) ifTrue: [^'~' , (c copyFrom: home size + 1 to: c size)]].
+    ^c
+  ]
+  Shell class >> prompt [
+    | l |
+    l := self cwdLabel.
+    ^(Ansi csi: '1;32m'), 'st', Ansi reset,
+      (l isNil ifTrue: [''] ifFalse: [(Ansi csi: '34m'), ':', l, Ansi reset]),
+      (Ansi csi: '90m'), '> ', Ansi reset
+  ]
+  "largeur visible (en caractères) de l'invite"
+  Shell class >> promptWidth [
+    | l n |
+    l := self cwdLabel.
+    l isNil ifTrue: [^4].
+    n := 0.
+    1 to: l size do: [:i | | b | b := (l at: i) value. (b >= 128 and: [b < 192]) ifFalse: [n := n + 1]].
+    ^n + 5
+  ]
   Shell class >> continuationPrompt [ ^(Ansi csi: '90m'), '..  ', Ansi reset ]
   Shell class >> banner [
     Transcript show: (Ansi bold: 'Smalltalk'); show: ' - :help pour l''aide, Ctrl-D ou :quit pour quitter'; nl
@@ -309,7 +334,7 @@ Object subclass: Shell [
     text := ''. done := false. result := nil.
     [done] whileFalse: [
       first := text isEmpty.
-      r := ed readLine: (first ifTrue: [self prompt] ifFalse: [self continuationPrompt]) width: 4.
+      r := ed readLine: (first ifTrue: [self prompt] ifFalse: [self continuationPrompt]) width: (first ifTrue: [self promptWidth] ifFalse: [4]).
       r isSymbol
         ifTrue: [r == #eof ifTrue: [done := true] ifFalse: [text := '']]
         ifFalse: [
@@ -366,7 +391,7 @@ Object subclass: Shell [
   ]
 
   Shell class >> printResult: v [
-    Transcript show: (Ansi gray: '=> '); show: (Highlighter highlight: v printString); nl.
+    Transcript show: (Ansi gray: '=> '); show: v shellString; nl.
     Terminal flush
   ]
   Shell class >> failed [ Terminal flush ]

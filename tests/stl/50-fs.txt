@@ -1,0 +1,24 @@
+/
+File(e)
+OrderedCollection (File(./a) File(./e) Directory(./x) )
+3
+OrderedCollection ('hello' 'world' )
+File(x/a)
+File(x/y/a)
+OrderedCollection (Directory(.) File(./a) File(./e) Directory(./x) Directory(./x/y) File(./x/y/a) Directory(./z) Directory(./z/y) File(./z/y/a) )
+OrderedCollection (Directory(./x) Directory(./z) )
+'z'
+'e'
+false
+'/home'
+/home
+'/x'
+'/a'
+'b'
+'hi
+'
+0
+/nope: No such file or directory
+2
+/w: Invalid argument
+/w: Directory not empty

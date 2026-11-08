@@ -226,6 +226,33 @@
              (oop-at-put! arr i (st-string (oop-cstr k))))
            (set! i (+ i 1)))
          (prim-return! argc arr)))
+      ((= n 134)
+       ; Fs class>>primSys:a:b: : appel système avec deux chaînes (ou nil) ; renvoie le statut
+       (let ((op (arg! argc 1)) (a (arg! argc 2)) (b (arg! argc 3)))
+         (if (and (int? op) (or (= a st-nil) (bytes-obj? a)) (or (= b st-nil) (bytes-obj? b)))
+             (prim-return!
+              argc
+              (st-int (sys (int-val op)
+                           (if (= a st-nil) 0 (+ a 16)) (if (= a st-nil) 0 (oop-size a))
+                           (if (= b st-nil) 0 (+ b 16)) (if (= b st-nil) 0 (oop-size b)))))
+             0)))
+      ((= n 135)
+       ; Fs class>>primFetch : le résultat de longueur variable du dernier appel, en String
+       (let ((len (sys 20 0 0 0 0)))
+         (gc-ensure! (+ 32 len))
+         (let ((s (oop-alloc cls-string fmt-bytes len)))
+           (sys 21 (+ s 16) len 0 0)
+           (prim-return! argc s))))
+      ((= n 136)
+       ; Object>>primFail: message : erreur sans trace (erreurs de fichiers) ; récupérable dans le REPL
+       (repl-color! "31")
+       (put-str "Error: ")
+       (if (bytes-obj? (arg! argc 1)) (st-put-str (arg! argc 1)))
+       (putchar 10)
+       (repl-color! "0")
+       (if repl-mode
+           (begin (set! st-abort 1) (prim-return! argc st-nil))
+           (trap 9)))
       ((= n 130) (prim-return! argc (st-int (readkey))))
       ((= n 131) (flush) (prim-return! argc rcv))
       ((= n 132) (prim-return! argc (st-int (termsize))))

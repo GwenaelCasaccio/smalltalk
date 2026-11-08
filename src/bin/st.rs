@@ -3,6 +3,7 @@ use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
+use vm::fs::RealFs;
 use vm::term::StdIo;
 use vm::lang::{CompileOptions, compile_many};
 
@@ -85,6 +86,7 @@ fn run() -> Result<ExitCode, String> {
     let opts = CompileOptions { heap_cells: cells, prelude: true };
     let compiled = compile_many(&srcs, &opts).map_err(|e| e.to_string())?;
     let mut vm = compiled.vm(1 << 16).map_err(|e| e.to_string())?;
+    vm.set_fs(Box::new(RealFs));
     if interactive {
         let io = StdIo::new(kitty);
         if !io.is_tty() {

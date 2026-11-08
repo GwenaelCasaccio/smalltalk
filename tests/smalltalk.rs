@@ -106,6 +106,7 @@ fn smalltalk_programs() {
         let opts = CompileOptions { heap_cells: 1 << 23, prelude: true };
         let compiled = compile_many(&srcs, &opts).unwrap_or_else(|e| panic!("{name}: {e}"));
         let mut vm = compiled.vm(1 << 16).unwrap();
+        vm.set_fs(Box::new(vm::fs::MemFs::new().with_env("HOME", "/home")));
         let result = vm.run();
         let text = String::from_utf8_lossy(&vm.text()).into_owned();
         let failure = t.with_extension("err");
