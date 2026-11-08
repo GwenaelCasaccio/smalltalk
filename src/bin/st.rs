@@ -1,0 +1,99 @@
+use std::fs;
+use std::io::Write;
+use std::path::{Path, PathBuf};
+use std::process::ExitCode;
+
+use vm::lang::{CompileOptions, compile_many};
+
+const USAGE: &str = "usage: st [OPTIONS] FILE.st...
+
+Charge le noyau Smalltalk (st/kernel/*.st) puis les FILE dans l'ordre, et exécute leurs instructions.
+  --heap CELLS   taille du tas Smalltalk en cellules de 8 octets (défaut : 4194304)
+
+Codes de sortie : 0 succès, 1 erreur d'usage/lecture/compilation, 2 erreur d'exécution.";
+
+fn files_in(dir: &Path, ext: &str) -> Vec<PathBuf> {
+    let mut v: Vec<_> = fs::read_dir(dir)
+        .map(|d| d.map(|e| e.unwrap().path()).filter(|p| p.extension().is_some_and(|e| e == ext)).collect())
+        .unwrap_or_default();
+    v.sort();
+    v
+}
+
+fn lisp_string(s: &str) -> String {
+    let mut out = String::from("\"");
+    for c in s.chars() {
+        match c {
+            '"' => out.push_str("\\\""),
+            '\\' => out.push_str("\\\\"),
+            '\n' => out.push_str("\\n"),
+            '\t' => out.push_str("\\t"),
+            c => out.push(c),
+        }
+    }
+    out.push('"');
+    out
+}
+
+fn read(p: &Path) -> Result<String, String> {
+    fs::read_to_string(p).map_err(|e| format!("{}: {e}", p.display()))
+}
+
+fn run() -> Result<ExitCode, String> {
+    let mut heap: u64 = 1 << 22;
+    let mut files: Vec<String> = Vec::new();
+    let mut args = std::env::args().skip(1);
+    while let Some(a) = args.next() {
+        match a.as_str() {
+            "-h" | "--help" => {
+                println!("{USAGE}");
+                return Ok(ExitCode::SUCCESS);
+            }
+            "--heap" => {
+                heap = args.next().and_then(|v| v.parse().ok()).ok_or("--heap expects a positive integer")?;
+            }
+            f if f.starts_with('-') => return Err(format!("unknown option {f}\n{USAGE}")),
+            f => files.push(f.to_string()),
+        }
+    }
+    if files.is_empty() {
+        return Err(USAGE.to_string());
+    }
+    let root = Path::new(env!("CARGO_MANIFEST_DIR"));
+    let runtime = files_in(&root.join("st"), "lisp").iter().map(|p| read(p)).collect::<Result<Vec<_>, _>>()?;
+    let mut sources = files_in(&root.join("st/kernel"), "st").iter().map(|p| read(p)).collect::<Result<Vec<_>, _>>()?;
+    for f in &files {
+        sources.push(read(Path::new(f))?);
+    }
+    let mut driver = format!("(om-init! {heap})\n");
+    for s in &sources {
+        driver.push_str(&format!("(if (= (st-load! {}) 0) (trap 9))\n", lisp_string(s)));
+    }
+    let mut srcs: Vec<&str> = runtime.iter().map(String::as_str).collect();
+    srcs.push(&driver);
+    let cells = (heap + (1 << 20)).max(1 << 23);
+    let opts = CompileOptions { heap_cells: cells, prelude: true };
+    let compiled = compile_many(&srcs, &opts).map_err(|e| e.to_string())?;
+    let mut vm = compiled.vm(1 << 16).map_err(|e| e.to_string())?;
+    let result = vm.run();
+    let mut out = std::io::stdout();
+    let _ = out.write_all(&vm.text());
+    let _ = out.flush();
+    match result {
+        Ok(_) => Ok(ExitCode::SUCCESS),
+        Err(e) => {
+            eprintln!("runtime error: {e}");
+            Ok(ExitCode::from(2))
+        }
+    }
+}
+
+fn main() -> ExitCode {
+    match run() {
+        Ok(c) => c,
+        Err(m) => {
+            eprintln!("{m}");
+            ExitCode::from(1)
+        }
+    }
+}
