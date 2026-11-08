@@ -56,6 +56,10 @@ pub const READLINK: u64 = 27;
 pub const STAT_OWNER: u64 = 28;
 /// `total libre` en octets pour le volume qui contient `p1` (texte séparé par une espace).
 pub const DISK: u64 = 29;
+/// Comme `EXEC` mais le programme hérite du terminal (stdin/stdout/stderr) : programmes interactifs.
+/// La VM libère le terminal pendant l'appel (voir `Io::suspend`). Statut = code de sortie ; le résultat
+/// est du texte à afficher après coup (vide pour un vrai terminal ; utilisé par `MemFs`).
+pub const EXEC_TTY: u64 = 30;
 
 pub const ENOENT: i64 = 2;
 pub const EIO: i64 = 5;
@@ -207,18 +211,31 @@ impl RealFs {
         m
     }
 
-    fn exec(&self, argv: &[&str], input: &[u8]) -> (i64, Vec<u8>) {
-        use std::io::{Read, Write};
-        use std::process::Stdio;
-        let Ok((mut reader, writer)) = std::io::pipe() else { return err(EIO) };
+    fn command(&self, argv: &[&str]) -> std::process::Command {
         let mut cmd = std::process::Command::new(argv[0]);
-        cmd.args(&argv[1..]).stdin(Stdio::piped());
+        cmd.args(&argv[1..]);
         for (k, v) in &self.env {
             match v {
                 Some(v) => cmd.env(k, v),
                 None => cmd.env_remove(k),
             };
         }
+        cmd
+    }
+
+    fn exec_tty(&self, argv: &[&str]) -> (i64, Vec<u8>) {
+        match self.command(argv).status() {
+            Ok(st) => (i64::from(st.code().unwrap_or(255)), Vec::new()),
+            Err(e) => io_err(&e),
+        }
+    }
+
+    fn exec(&self, argv: &[&str], input: &[u8]) -> (i64, Vec<u8>) {
+        use std::io::{Read, Write};
+        use std::process::Stdio;
+        let Ok((mut reader, writer)) = std::io::pipe() else { return err(EIO) };
+        let mut cmd = self.command(argv);
+        cmd.stdin(Stdio::piped());
         let Ok(w2) = writer.try_clone() else { return err(EIO) };
         cmd.stdout(writer).stderr(w2);
         let mut child = match cmd.spawn() {
@@ -347,6 +364,7 @@ impl Fs for RealFs {
             }
             ENVLIST => data(env_list(&self.vars())),
             EXEC => split_argv(a).map_or_else(|| err(EINVAL), |argv| self.exec(&argv, b)),
+            EXEC_TTY => split_argv(a).map_or_else(|| err(EINVAL), |argv| self.exec_tty(&argv)),
             _ => err(ENOSYS),
         }
     }
@@ -559,6 +577,7 @@ impl Fs for MemFs {
             }
             ENVLIST => return data(env_list(&self.env)),
             EXEC => return split_argv(a).map_or_else(|| err(EINVAL), |argv| self.exec(&argv, b)),
+            EXEC_TTY => return split_argv(a).map_or_else(|| err(EINVAL), |argv| self.exec(&argv, b"")),
             _ => {}
         }
         if op == RUN {
@@ -819,6 +838,8 @@ mod tests {
         assert_eq!(f.call(EXEC, b"nope\0", b"").0, -ENOENT);
         assert_eq!(f.call(EXEC, b"echo", b"").0, -EINVAL);
         assert_eq!(f.call(EXEC, b"\0", b"").0, -EINVAL);
+        assert_eq!(s(f.call(EXEC_TTY, b"echo\0hi\0", b"")), (0, "hi\n".into()));
+        assert_eq!(f.call(EXEC_TTY, b"nope\0", b"").0, -ENOENT);
     }
 
     #[test]
@@ -896,6 +917,8 @@ mod tests {
         assert_eq!(s(f.call(EXEC, b"cat\0", b"stdin data")), (0, "stdin data".into()));
         assert_eq!(s(f.call(EXEC, b"sh\0-c\0echo o; echo e >&2; exit 4\0", b"")), (4, "o\ne\n".into()));
         assert_eq!(f.call(EXEC, b"definitely-not-a-binary\0", b"").0, -ENOENT);
+        assert_eq!(f.call(EXEC_TTY, b"sh\0-c\0exit 3\0", b""), (3, Vec::new()));
+        assert_eq!(f.call(EXEC_TTY, b"definitely-not-a-binary\0", b"").0, -ENOENT);
     }
 
     #[test]

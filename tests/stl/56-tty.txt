@@ -1,0 +1,7 @@
+hello world
+0
+a b
+''
+1
+nope-prog: No such file or directory
+empty command

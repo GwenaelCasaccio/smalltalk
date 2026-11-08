@@ -453,6 +453,27 @@ impl crate::term::Io for Capture {
     fn size(&self) -> (u16, u16) {
         (1, 2)
     }
+    fn suspend(&mut self) {
+        self.0.borrow_mut().push(b'<');
+    }
+    fn resume(&mut self) {
+        self.0.borrow_mut().push(b'>');
+    }
+}
+
+#[test]
+fn exec_tty_releases_the_terminal_and_prints_the_result_afterwards() {
+    let buf = Default::default();
+    let mut code = sys(fs::EXEC_TTY, 400, 5, 0, 0);
+    code.extend(sys(fs::LEN, 0, 0, 0, 0));
+    code.push(Halt);
+    let mut v = vm(code);
+    v.mem.write_bytes(400, b"echo\0").unwrap();
+    v.set_fs(Box::new(fs::MemFs::new()));
+    v.set_io(Box::new(Capture(std::rc::Rc::clone(&buf))));
+    v.run().unwrap();
+    assert_eq!(*buf.borrow(), b"<>\n");
+    assert_eq!(v.stack(), [0, 0]);
 }
 
 #[test]

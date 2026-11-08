@@ -146,6 +146,16 @@ Object subclass: Fs [
     ^ProcessResult output: self primFetch status: st command: argv first
   ]
 
+  "programme interactif : hérite du terminal ; sortie vide, statut = code de sortie"
+  Fs class >> execTty: argv [
+    | a st |
+    a := ''.
+    argv do: [:w | a := a , w , (String new: 1 withAll: (Character value: 0))].
+    st := self sys: 30 a: a b: ''.
+    st < 0 ifTrue: [^FileError code: 0 - st path: argv first].
+    ^ProcessResult output: '' status: st command: argv first
+  ]
+
   "--- chemins"
   Fs class >> basename: p [
     | e i |
@@ -490,6 +500,8 @@ Command subclass: Run [
   run command: prog args: list stdin: text   same, with text on standard input
   run line: ''prog a "b c"''                  same, the line is split into words (quotes allowed)
   run line: line stdin: text
+  run tty: ''vim notes.txt''                  run an interactive program on the terminal (returns the status)
+  run tty: prog args: #(a b)                same, without splitting a line
   run split: line                           the words of a line
   run which: name                           path of a program found in PATH (nil if none)
   Results: output status succeeded check lines (check fails when the status is not 0)' ]
@@ -500,6 +512,18 @@ Command subclass: Run [
     argv := OrderedCollection new. argv add: c.
     list do: [:w | argv add: w].
     ^Fs exec: argv stdin: text
+  ]
+  tty: line [
+    | words |
+    words := self split: line.
+    words isEmpty ifTrue: [^RunError signal: 'empty command'].
+    ^Fs execTty: words
+  ]
+  tty: c args: list [
+    | argv |
+    argv := OrderedCollection new. argv add: c.
+    list do: [:w | argv add: w].
+    ^Fs execTty: argv
   ]
   line: line [ ^self line: line stdin: '' ]
   line: line stdin: text [

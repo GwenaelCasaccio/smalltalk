@@ -49,6 +49,9 @@ pub trait Io {
     fn interrupted(&mut self) -> bool {
         false
     }
+    /// Rend le terminal à un programme externe (sort du mode raw), puis le reprend.
+    fn suspend(&mut self) {}
+    fn resume(&mut self) {}
 }
 
 enum Parsed {
@@ -265,27 +268,20 @@ impl StdIo {
             kitty: false,
             eof: false,
         };
-        // SAFETY: appels termios sur le descripteur 0 avec des structures initialisées par la libc.
-        unsafe {
+        // SAFETY: tcgetattr sur le descripteur 0 avec une structure initialisée par la libc.
+        let orig = unsafe {
             if libc::isatty(0) == 1 {
                 let mut t: libc::termios = std::mem::zeroed();
-                if libc::tcgetattr(0, &mut t) == 0 {
-                    io.saved = Some(t);
-                    libc::cfmakeraw(&mut t);
-                    // garde la traduction \n -> \r\n en sortie
-                    t.c_oflag |= libc::OPOST | libc::ONLCR;
-                    libc::tcsetattr(0, libc::TCSANOW, &t);
-                }
+                (libc::tcgetattr(0, &mut t) == 0).then_some(t)
+            } else {
+                None
             }
-        }
-        if io.saved.is_some() {
+        };
+        if let Some(t) = orig {
+            io.saved = Some(t);
             io.kitty = kitty;
             // collage entre balises ; protocole clavier kitty (flag 1 = désambiguïsation)
-            io.out.extend_from_slice(b"\x1b[?2004h");
-            if kitty {
-                io.out.extend_from_slice(b"\x1b[>1u");
-            }
-            io.flush();
+            io.enter(&t);
         }
         io
     }
@@ -296,20 +292,42 @@ impl StdIo {
 
     fn restore(&mut self) {
         if let Some(t) = self.saved.take() {
-            let mut reset = Vec::new();
-            if self.kitty {
-                reset.extend_from_slice(b"\x1b[<u");
-            }
-            reset.extend_from_slice(b"\x1b[?2004l\x1b[0m");
-            let _ = std::io::stdout().write_all(&self.out);
-            let _ = std::io::stdout().write_all(&reset);
-            let _ = std::io::stdout().flush();
-            self.out.clear();
-            // SAFETY: `t` vient de tcgetattr.
-            unsafe {
-                libc::tcsetattr(0, libc::TCSANOW, &t);
-            }
+            self.leave(&t);
         }
+    }
+
+    /// Réinitialise l'écran et les attributs du terminal d'origine `t`.
+    fn leave(&mut self, t: &libc::termios) {
+        let mut reset = Vec::new();
+        if self.kitty {
+            reset.extend_from_slice(b"\x1b[<u");
+        }
+        reset.extend_from_slice(b"\x1b[?2004l\x1b[0m");
+        let _ = std::io::stdout().write_all(&self.out);
+        let _ = std::io::stdout().write_all(&reset);
+        let _ = std::io::stdout().flush();
+        self.out.clear();
+        // SAFETY: `t` vient de tcgetattr.
+        unsafe {
+            libc::tcsetattr(0, libc::TCSANOW, t);
+        }
+    }
+
+    /// Mode raw + balises de collage + protocole kitty, à partir des attributs d'origine `t`.
+    fn enter(&mut self, t: &libc::termios) {
+        let mut raw = *t;
+        // SAFETY: `raw` est une copie d'une structure initialisée par tcgetattr.
+        unsafe {
+            libc::cfmakeraw(&mut raw);
+            // garde la traduction \n -> \r\n en sortie
+            raw.c_oflag |= libc::OPOST | libc::ONLCR;
+            libc::tcsetattr(0, libc::TCSANOW, &raw);
+        }
+        self.out.extend_from_slice(b"\x1b[?2004h");
+        if self.kitty {
+            self.out.extend_from_slice(b"\x1b[>1u");
+        }
+        self.flush();
     }
 
     fn wait_input(&self, timeout: Duration) -> bool {
@@ -380,6 +398,19 @@ impl Io for StdIo {
             let _ = o.write_all(&self.out);
             let _ = o.flush();
             self.out.clear();
+        }
+    }
+
+    fn suspend(&mut self) {
+        if let Some(t) = self.saved {
+            self.flush();
+            self.leave(&t);
+        }
+    }
+
+    fn resume(&mut self) {
+        if let Some(t) = self.saved {
+            self.enter(&t);
         }
     }
 

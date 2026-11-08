@@ -398,11 +398,26 @@ impl Vm {
             _ => {
                 let a = self.mem.read_bytes(p1, l1)?;
                 let b = self.mem.read_bytes(p2, l2)?;
+                let tty = op == fs::EXEC_TTY;
+                if tty {
+                    if let Some(io) = &mut self.io {
+                        io.suspend();
+                    }
+                }
                 let (status, out) = match &mut self.fs {
                     Some(f) => f.call(op, &a, &b),
                     None => (-fs::ENOSYS, Vec::new()),
                 };
-                self.sys_result = out;
+                if tty {
+                    match &mut self.io {
+                        Some(io) => {
+                            io.resume();
+                            out.iter().for_each(|&c| io.put(c));
+                        }
+                        None => self.log.extend(out.iter().map(|&c| Out::Char(c))),
+                    }
+                }
+                self.sys_result = if tty { Vec::new() } else { out };
                 Ok(status)
             }
         }
