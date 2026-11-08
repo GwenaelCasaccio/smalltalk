@@ -3,6 +3,7 @@ use crate::instr::Instr;
 use std::collections::VecDeque;
 
 use crate::memory::{DEFAULT_CELLS, Memory};
+use crate::fs::{self, Fs};
 use crate::term::Io;
 
 #[cfg(test)]
@@ -35,6 +36,8 @@ pub struct Vm {
     io: Option<Box<dyn Io>>,
     input: VecDeque<u64>,
     term_size: (u16, u16),
+    fs: Option<Box<dyn Fs>>,
+    sys_result: Vec<u8>,
 }
 
 impl Vm {
@@ -54,6 +57,8 @@ impl Vm {
             io: None,
             input: VecDeque::new(),
             term_size: (80, 24),
+            fs: None,
+            sys_result: Vec::new(),
         })
     }
 
@@ -65,6 +70,11 @@ impl Vm {
     /// Touches (événements, voir `term`) que `ReadKey` rendra quand aucun terminal n'est branché.
     pub fn feed_keys(&mut self, keys: impl IntoIterator<Item = u64>) {
         self.input.extend(keys);
+    }
+
+    /// Branche le système d'exploitation vu par `Sys` (sans lui, `Sys` renvoie `-ENOSYS`).
+    pub fn set_fs(&mut self, fs: Box<dyn Fs>) {
+        self.fs = Some(fs);
     }
 
     pub fn set_term_size(&mut self, cols: u16, rows: u16) {
@@ -167,6 +177,15 @@ impl Vm {
                     Some(io) => io.put(v as u8),
                     None => self.log.push(Out::Char(v as u8)),
                 }
+            }
+            Instr::Sys => {
+                let op = self.pop()?;
+                let l2 = self.pop()?;
+                let p2 = self.pop()?;
+                let l1 = self.pop()?;
+                let p1 = self.pop()?;
+                let status = self.sys(op, p1, l1, p2, l2)?;
+                self.push(status as u64)?;
             }
             Instr::ReadKey => {
                 let k = match &mut self.io {
@@ -350,6 +369,28 @@ impl Vm {
             return Err(VmError::BadAddress(addr));
         }
         Ok(())
+    }
+
+    fn sys(&mut self, op: u64, p1: u64, l1: u64, p2: u64, l2: u64) -> Result<i64, VmError> {
+        match op {
+            fs::LEN => Ok(self.sys_result.len() as i64),
+            fs::FETCH => {
+                let n = (self.sys_result.len() as u64).min(l1);
+                let bytes = &self.sys_result[..n as usize];
+                self.mem.write_bytes(p1, bytes)?;
+                Ok(n as i64)
+            }
+            _ => {
+                let a = self.mem.read_bytes(p1, l1)?;
+                let b = self.mem.read_bytes(p2, l2)?;
+                let (status, out) = match &mut self.fs {
+                    Some(f) => f.call(op, &a, &b),
+                    None => (-fs::ENOSYS, Vec::new()),
+                };
+                self.sys_result = out;
+                Ok(status)
+            }
+        }
     }
 
     fn load(&mut self, width: u64, signed: bool) -> Result<(), VmError> {

@@ -60,6 +60,19 @@ impl Memory {
         Ok(())
     }
 
+    /// Copie `len` octets à partir de l'adresse `addr` (en octets).
+    pub fn read_bytes(&self, addr: u64, len: u64) -> Result<Vec<u8>, VmError> {
+        let n = usize::try_from(len).map_err(|_| VmError::BadAddress(addr))?;
+        let start = self.byte_range(addr, n)?;
+        Ok(self.map[start..start + n].to_vec())
+    }
+
+    pub fn write_bytes(&mut self, addr: u64, bytes: &[u8]) -> Result<(), VmError> {
+        let start = self.byte_range(addr, bytes.len())?;
+        self.map[start..start + bytes.len()].copy_from_slice(bytes);
+        Ok(())
+    }
+
     fn byte_range(&self, addr: u64, width: usize) -> Result<usize, VmError> {
         usize::try_from(addr)
             .ok()

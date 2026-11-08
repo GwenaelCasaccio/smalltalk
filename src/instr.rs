@@ -16,6 +16,8 @@ pub enum Instr {
     Flush,
     /// `-> colonnes*65536 + lignes` du terminal.
     TermSize,
+    /// `p1 l1 p2 l2 op -> statut` : appel système (voir `fs`). Sans système branché : `-ENOSYS`.
+    Sys,
     /// Arrête l'exécution avec `VmError::Trap(code)` (assertions, `unreachable`).
     Trap(u64),
 

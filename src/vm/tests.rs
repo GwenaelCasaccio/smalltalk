@@ -448,6 +448,42 @@ fn io_receives_output_instead_of_the_log() {
     assert_eq!(v.stack(), [7, 65538]);
 }
 
+fn sys(op: u64, p1: u64, l1: u64, p2: u64, l2: u64) -> Vec<Instr> {
+    vec![Push(p1), Push(l1), Push(p2), Push(l2), Push(op), Sys]
+}
+
+#[test]
+fn sys_without_fs_is_enosys() {
+    let mut v = vm([sys(fs::CWD, 0, 0, 0, 0), vec![Halt]].concat());
+    v.run().unwrap();
+    assert_eq!(v.stack(), [(-fs::ENOSYS) as u64]);
+}
+
+#[test]
+fn sys_reads_strings_and_fetches_results() {
+    let mut code = sys(fs::WRITE_FILE, 400, 1, 410, 5); // "f" <- "hello"
+    code.extend(sys(fs::READ_FILE, 400, 1, 0, 0));
+    code.extend(sys(fs::LEN, 0, 0, 0, 0));
+    code.extend(sys(fs::FETCH, 300, 3, 0, 0)); // capacité 3 : copie tronquée
+    code.extend(sys(fs::STAT_KIND, 400, 1, 0, 0));
+    code.extend(sys(fs::STAT_KIND, 410, 1, 0, 0)); // "h" n'existe pas
+    code.push(Halt);
+    let mut v = vm(code);
+    v.mem.write_bytes(400, b"f").unwrap();
+    v.mem.write_bytes(410, b"hello").unwrap();
+    v.set_fs(Box::new(fs::MemFs::new()));
+    v.run().unwrap();
+    assert_eq!(v.stack(), [0, 5, 5, 3, 0, (-fs::ENOENT) as u64]);
+    assert_eq!(v.mem.read_bytes(300, 3).unwrap(), b"hel");
+}
+
+#[test]
+fn sys_with_bad_address_is_an_error() {
+    let mut v = vm([sys(fs::MKDIR, 1 << 40, 4, 0, 0), vec![Halt]].concat());
+    v.set_fs(Box::new(fs::MemFs::new()));
+    assert!(matches!(v.run().unwrap_err(), VmError::BadAddress(_)));
+}
+
 #[test]
 fn sized_underflow() {
     assert_eq!(run_err(vec![Load8]), VmError::StackUnderflow);

@@ -95,6 +95,8 @@ pub enum Expr {
     ReadKey,
     Flush,
     TermSize,
+    /// `(sys op p1 l1 p2 l2)`, voir `Instr::Sys`.
+    Sys(Vec<Expr>),
     Call(usize, Vec<Expr>),
     CallIndirect(Box<Expr>, Vec<Expr>),
     Return(Option<Box<Expr>>),

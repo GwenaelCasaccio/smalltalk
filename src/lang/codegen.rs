@@ -234,6 +234,13 @@ impl Gen<'_> {
             }
             Expr::ReadKey => self.emit(|a| a.readkey()),
             Expr::Flush => self.emit(|a| a.flush().push(0)),
+            Expr::Sys(v) => {
+                for x in &v[1..] {
+                    self.expr(x);
+                }
+                self.expr(&v[0]);
+                self.emit(|a| a.sys());
+            }
             Expr::TermSize => self.emit(|a| a.termsize()),
             Expr::Trap(code) => self.emit(|a| a.trap(*code).push(0)),
             Expr::Print(x) => {
