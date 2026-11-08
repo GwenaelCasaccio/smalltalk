@@ -1,0 +1,29 @@
+8
+OrderedCollection (File(./a.st) File(./d/c.st) File(./d/e/z.st) )
+OrderedCollection ('./d/c.st' )
+OrderedCollection ('.' './d' './d/e' )
+OrderedCollection ('./ld' )
+4
+OrderedCollection ('a.st' 'c.st' )
+OrderedCollection ('b.txt' 'z.st' )
+OrderedCollection ('.' './a.st' './b.txt' './d' './ld' )
+OrderedCollection ('.' )
+OrderedCollection ('a.st' 'c.st' 'z.st' )
+OrderedCollection ('c.st' )
+false
+2
+find: unknown type #bogus (#file #dir #link)
+3
+OrderedCollection ()
+  find                              all entries below the current directory
+  find from: path                   all entries below path (links are not followed)
+  find name: glob                    entries whose name matches a pattern (* ? [abc])
+  find from: p name: glob            same, below p
+  find from: p type: #file           #file, #dir or #link
+  find from: p larger: n             files larger than n bytes (smaller: n likewise)
+  find from: p newer: ref            entries modified after the file ref
+  find from: p maxDepth: n           stop n levels below p (0 = p only)
+  find from: p where: [:e | ...]     custom filter on FileEntry
+  find from: p name: glob type: t    name and type together
+  find removeFrom: p name: glob      remove the matching files, answer how many
+  Result: a list of FileEntry (select:, do:, | Pipe ... work as usual)

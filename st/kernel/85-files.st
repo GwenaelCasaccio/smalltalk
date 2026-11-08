@@ -389,19 +389,57 @@ Command subclass: Touch [
 ]
 
 Command subclass: Find [
-  helpText [ ^'find                 all entries below the current directory
-  find from: path     all entries below path' ]
+  helpText [ ^'find                              all entries below the current directory
+  find from: path                   all entries below path (links are not followed)
+  find name: glob                    entries whose name matches a pattern (* ? [abc])
+  find from: p name: glob            same, below p
+  find from: p type: #file           #file, #dir or #link
+  find from: p larger: n             files larger than n bytes (smaller: n likewise)
+  find from: p newer: ref            entries modified after the file ref
+  find from: p maxDepth: n           stop n levels below p (0 = p only)
+  find from: p where: [:e | ...]     custom filter on FileEntry
+  find from: p name: glob type: t    name and type together
+  find removeFrom: p name: glob      remove the matching files, answer how many
+  Result: a list of FileEntry (select:, do:, | Pipe ... work as usual)' ]
   "récursif, depuis le répertoire courant"
   value [ ^self from: '.' ]
-  from: path [
+  from: path [ ^self from: path maxDepth: 1000000 ]
+  from: path maxDepth: n [
     | r |
     r := OrderedCollection new.
-    self collect: path into: r.
+    self collect: path depth: n into: r.
     ^r
   ]
-  collect: path into: r [
+  collect: path depth: n into: r [
     r add: (FileEntry path: path label: path).
-    (Fs lkind: path) = 1 ifTrue: [(Fs names: path) do: [:n | self collect: (Fs join: path with: n) into: r]]
+    (n > 0 and: [(Fs lkind: path) = 1]) ifTrue: [
+      (Fs names: path) do: [:nm | self collect: (Fs join: path with: nm) depth: n - 1 into: r]]
+  ]
+  from: path where: aBlock [ ^(self from: path) select: aBlock ]
+  name: glob [ ^self from: '.' name: glob ]
+  from: path name: glob [ ^self from: path where: [:e | Glob match: glob name: e name] ]
+  from: path type: t [ ^self from: path where: [:e | self is: e type: t] ]
+  from: path name: glob type: t [
+    ^self from: path where: [:e | (self is: e type: t) and: [Glob match: glob name: e name]]
+  ]
+  from: path larger: n [ ^self from: path where: [:e | e isFile and: [e isLink not and: [e size > n]]] ]
+  from: path smaller: n [ ^self from: path where: [:e | e isFile and: [e isLink not and: [e size < n]]] ]
+  from: path newer: ref [
+    | t |
+    t := Fs mtime: ref.
+    ^self from: path where: [:e | e modified > t]
+  ]
+  is: e type: t [
+    t = #link ifTrue: [^e isLink].
+    t = #dir ifTrue: [^e isDirectory and: [e isLink not]].
+    t = #file ifTrue: [^e isFile and: [e isLink not]].
+    ^RunError signal: 'find: unknown type ' , t printString , ' (#file #dir #link)'
+  ]
+  removeFrom: path name: glob [
+    | l |
+    l := self from: path name: glob type: #file.
+    l do: [:e | Fs unlink: e path].
+    ^l size
   ]
 ]
 
