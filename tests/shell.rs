@@ -254,3 +254,9 @@ fn sh_runs_external_commands() {
     assert!(out.contains("salut"), "{out}");
     assert!(out.contains("=> 0"), "{out}");
 }
+
+#[test]
+fn pipes_in_the_shell() {
+    let out = fs_session("touch file: '/a.txt'\ntouch file: '/b.log'\nls | (Pipe grep: 'txt') | Pipe count\n");
+    assert!(out.contains("=> 1"), "{out}");
+}

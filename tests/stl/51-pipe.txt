@@ -1,0 +1,18 @@
+4
+OrderedCollection (File(./a.txt) File(./c.txt) )
+OrderedCollection (Directory(./dir) )
+OrderedCollection ('b.log' 'a.txt' )
+OrderedCollection (1 0 )
+4
+9
+'salut
+'
+3
+'one
+two
+'
+OrderedCollection ('one' 'two' )
+2
+true
+true
+false

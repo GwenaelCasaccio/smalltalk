@@ -1,0 +1,71 @@
+"Pipes : `valeur | étape | étape`. Chaque étape reçoit la valeur précédente en entier :
+ - un symbole : message unaire envoyé à la valeur (ls | #size) ;
+ - un bloc à un argument (ls | [:l | l first: 2]) ;
+ - un Pipe prêt à l'emploi (ls | (Pipe grep: 'txt') | Pipe count).
+ Pour les étapes de Pipe, un String est vu comme la liste de ses lignes et les listes sont reconverties
+ en texte (une ligne par élément) lorsque l'entrée était un String."
+
+String extend [
+  includesSubstring: s [
+    1 to: self size - s size + 1 do: [:i | (self copyFrom: i to: i + s size - 1) = s ifTrue: [^true]].
+    ^false
+  ]
+  joinLines: aCollection [
+    | out |
+    out := ''.
+    aCollection do: [:e | out := out , e displayString , (String new: 1 withAll: (Character value: 10))].
+    ^out
+  ]
+]
+
+Object extend [
+  | stage [ ^stage applyTo: self ]
+  applyTo: x [ ^self value: x ]
+]
+Boolean extend [
+  "disjonction si l'argument est un booléen, sinon étape de pipe"
+  | other [ ^other isBoolean ifTrue: [self or: [other]] ifFalse: [other applyTo: self] ]
+]
+Symbol extend [ applyTo: x [ ^x perform: self ] ]
+BlockClosure extend [ applyTo: x [ ^self value: x ] ]
+
+Object subclass: Pipe [
+  | block |
+  Pipe class >> block: aBlock [ ^self basicNew setBlock: aBlock ]
+  setBlock: aBlock [ block := aBlock ]
+  applyTo: x [ ^block value: x ]
+
+  "applique f à la liste d'éléments de x ; si x est du texte, rend du texte"
+  Pipe class >> over: aBlock [
+    ^self block: [:x |
+      x isString
+        ifTrue: [(String new: 0) joinLines: (aBlock value: x splitLines)]
+        ifFalse: [aBlock value: x]]
+  ]
+  Pipe class >> where: aBlock [ ^self over: [:c | c select: aBlock] ]
+  Pipe class >> each: aBlock [ ^self over: [:c | c collect: aBlock] ]
+  Pipe class >> grep: pattern [ ^self over: [:c | c select: [:e | e displayString includesSubstring: pattern]] ]
+  Pipe class >> sortBy: aBlock [ ^self over: [:c | c asArray sort: [:a :b | (aBlock value: a) <= (aBlock value: b)]; yourself] ]
+  Pipe class >> first: n [ ^self over: [:c | self take: n from: c] ]
+  Pipe class >> last: n [
+    ^self over: [:c | | all r |
+      all := c asOrderedCollection. r := OrderedCollection new.
+      (all size - n + 1 max: 1) to: all size do: [:i | r add: (all at: i)].
+      r]
+  ]
+  Pipe class >> take: n from: c [
+    | r |
+    r := OrderedCollection new.
+    c do: [:e | r size < n ifTrue: [r add: e]].
+    ^r
+  ]
+  "nombre d'éléments (ou de lignes)"
+  Pipe class >> count [ ^self block: [:x | x isString ifTrue: [x splitLines size] ifFalse: [x size]] ]
+  Pipe class >> lines [ ^self block: [:x | x splitLines] ]
+  "texte : un élément par ligne"
+  Pipe class >> text [ ^self block: [:x | (String new: 0) joinLines: x] ]
+]
+
+Command extend [
+  | stage [ ^self value | stage ]
+]

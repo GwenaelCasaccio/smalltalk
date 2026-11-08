@@ -43,6 +43,7 @@
 (define s-lt (intern "<"))
 (define s-gt (intern ">"))
 (define s-shr (intern ">>"))
+(define s-bar (intern "|"))
 (define s-primitive (intern "primitive:"))
 
 (define (mk kind a b c)
@@ -119,8 +120,8 @@
   rcv)
 
 (define (parse-binary-rest rcv)
-  (while (= tok-kind t-binary)
-    (let ((sel tok-text) (args (vec-new)))
+  (while (or (= tok-kind t-binary) (= tok-kind t-bar))
+    (let ((sel (if (= tok-kind t-bar) s-bar tok-text)) (args (vec-new)))
       (adv!)
       (vec-push! args (parse-unary-rest (parse-primary)))
       (set! rcv (mk n-send rcv sel args))))
@@ -312,8 +313,8 @@
     (cond
       ((= tok-kind t-ident)
        (let ((sel tok-text)) (adv!) (parse-method-rest sel params class-side)))
-      ((= tok-kind t-binary)
-       (let ((sel tok-text))
+      ((or (= tok-kind t-binary) (= tok-kind t-bar))
+       (let ((sel (if (= tok-kind t-bar) s-bar tok-text)))
          (adv!)
          (parse-param-name params)
          (parse-method-rest sel params class-side)))
@@ -334,8 +335,21 @@
         ((= tok-kind t-bar)
          (adv!)
          (let ((names (vec-new)))
-           (parse-names-until-bar names)
-           (vec-push! items (mk n-ivars names 0 0))))
+           (if (= tok-kind t-ident)
+               (let ((first tok-text))
+                 (adv!)
+                 (if (= tok-kind t-lbrack)
+                     ; `| x [ ... ]` : méthode binaire `|`
+                     (let ((params (vec-new)))
+                       (vec-push! params first)
+                       (vec-push! items (parse-method-rest s-bar params 0)))
+                     (begin
+                       (vec-push! names first)
+                       (parse-names-until-bar names)
+                       (vec-push! items (mk n-ivars names 0 0)))))
+               (begin
+                 (parse-names-until-bar names)
+                 (vec-push! items (mk n-ivars names 0 0))))))
         ((is-binary? s-lt)
          (adv!)
          (if (= tok-kind t-keyword)
