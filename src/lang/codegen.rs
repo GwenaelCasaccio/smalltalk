@@ -222,6 +222,10 @@ impl Gen<'_> {
                 });
                 self.emit(|a| a.push(0));
             }
+            Expr::PutChar(x) => {
+                self.expr(x);
+                self.emit(|a| a.putchar().push(0));
+            }
             Expr::Print(x) => {
                 self.expr(x);
                 self.emit(|a| a.print().push(0));

@@ -7,4 +7,4 @@ pub mod vm;
 
 pub use error::VmError;
 pub use instr::Instr;
-pub use vm::{Status, Vm};
+pub use vm::{Out, Status, Vm};

@@ -8,6 +8,8 @@ pub enum Instr {
     Dup,
     /// Dépile une valeur et l'écrit (en i64) dans le buffer de sortie.
     Print,
+    /// `valeur ->` : émet l'octet de poids faible comme caractère (voir `Vm::text`).
+    PutChar,
 
     // Arithmétique signée : `a b -> a op b` (b au sommet). Erreur sur overflow.
     Add,

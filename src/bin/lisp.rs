@@ -1,5 +1,7 @@
+use std::io::Write;
 use std::process::ExitCode;
 
+use vm::Out;
 use vm::lang::{CompileOptions, compile_with};
 
 const USAGE: &str = "usage: lisp [--heap CELLS] [--stack CELLS] FILE
@@ -71,9 +73,15 @@ fn main() -> ExitCode {
         }
     };
     let result = machine.run();
-    for v in machine.output() {
-        println!("{v}");
+    let mut stdout = std::io::stdout().lock();
+    for o in machine.log() {
+        let _ = match o {
+            Out::Int(v) => writeln!(stdout, "{v}"),
+            Out::Char(c) => stdout.write_all(&[*c]),
+        };
     }
+    let _ = stdout.flush();
+    drop(stdout);
     match result {
         Ok(()) => ExitCode::SUCCESS,
         Err(e) => {

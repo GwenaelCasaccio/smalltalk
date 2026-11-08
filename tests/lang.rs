@@ -22,6 +22,14 @@ fn out_std(src: &str) -> Vec<i64> {
     run(src, true).unwrap()
 }
 
+fn text(src: &str) -> String {
+    let compiled = compile_with(src, &CompileOptions { heap_cells: 256, prelude: true }).unwrap();
+    let mut vm = compiled.vm(4096).unwrap();
+    vm.run().unwrap();
+    assert_eq!(vm.sp(), compiled.memory_cells);
+    String::from_utf8(vm.text()).unwrap()
+}
+
 fn vm_err(src: &str) -> VmError {
     run(src, false).unwrap_err()
 }
@@ -508,4 +516,11 @@ fn strings_are_utf8_bytes() {
 #[test]
 fn out_of_range_typed_access_is_a_vm_error() {
     assert_eq!(vm_err("(load u8 (heap-end))"), VmError::BadAddress(256 * 8));
+}
+
+#[test]
+fn putchar_and_put_str_write_text() {
+    assert_eq!(text("(putchar #\\H) (putchar 105) (putchar 0x121)"), "Hi!");
+    assert_eq!(text("(put-str \"héllo\\n\")"), "héllo\n");
+    assert_eq!(out_std("(print (putchar 65)) (put-str \"x\") (print 2)"), [0, 2]);
 }

@@ -11,6 +11,13 @@ pub enum Status {
     Halted,
 }
 
+/// Une sortie de la VM.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Out {
+    Int(i64),
+    Char(u8),
+}
+
 pub struct Vm {
     code: Vec<Instr>,
     mem: Memory,
@@ -20,6 +27,7 @@ pub struct Vm {
     fp: u64,
     ip: u64,
     output: Vec<i64>,
+    log: Vec<Out>,
 }
 
 impl Vm {
@@ -35,6 +43,7 @@ impl Vm {
             fp: 0,
             ip: 0,
             output: Vec::new(),
+            log: Vec::new(),
         })
     }
 
@@ -50,8 +59,22 @@ impl Vm {
         self.ip
     }
 
+    /// Valeurs émises par `Print`.
     pub fn output(&self) -> &[i64] {
         &self.output
+    }
+
+    /// Toutes les sorties (`Print` et `PutChar`) dans l'ordre d'émission.
+    pub fn log(&self) -> &[Out] {
+        &self.log
+    }
+
+    /// Octets émis par `PutChar`.
+    pub fn text(&self) -> Vec<u8> {
+        self.log
+            .iter()
+            .filter_map(|o| if let Out::Char(c) = o { Some(*c) } else { None })
+            .collect()
     }
 
     /// Contenu de la pile, du bas vers le haut.
@@ -81,9 +104,14 @@ impl Vm {
                 let v = self.peek()?;
                 self.push(v)?;
             }
+            Instr::PutChar => {
+                let v = self.pop()?;
+                self.log.push(Out::Char(v as u8));
+            }
             Instr::Print => {
                 let v = self.pop()? as i64;
                 self.output.push(v);
+                self.log.push(Out::Int(v));
             }
 
             Instr::Add => self.checked(i64::checked_add)?,

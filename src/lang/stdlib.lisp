@@ -41,6 +41,13 @@
       (print (aref u8 s i))
       (set! i (+ i 1)))))
 
+; écrit la chaîne comme texte
+(define (put-str s)
+  (let ((i 0))
+    (while (aref u8 s i)
+      (putchar (aref u8 s i))
+      (set! i (+ i 1)))))
+
 ; --- listes chaînées (fin de liste = 0)
 (define (cons a d)
   (let ((p (malloc 16)))

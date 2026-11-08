@@ -397,6 +397,15 @@ fn sized_access_must_fit_below_sp() {
 }
 
 #[test]
+fn putchar_logs_low_byte_in_order_with_print() {
+    let v = run(vec![Push(72), PutChar, Push(7), Print, Push(0x1_41), PutChar, Halt]);
+    assert_eq!(v.log(), [Out::Char(72), Out::Int(7), Out::Char(0x41)]);
+    assert_eq!(v.output(), &[7]);
+    assert_eq!(v.text(), b"HA");
+    assert_eq!(run_err(vec![PutChar]), VmError::StackUnderflow);
+}
+
+#[test]
 fn sized_underflow() {
     assert_eq!(run_err(vec![Load8]), VmError::StackUnderflow);
     assert_eq!(run_err(vec![Push(0), Store16]), VmError::StackUnderflow);

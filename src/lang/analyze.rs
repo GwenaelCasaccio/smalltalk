@@ -6,7 +6,7 @@ use super::{LangError, Span};
 
 const RESERVED: &[&str] = &[
     "define", "set!", "if", "cond", "else", "while", "begin", "let", "and", "or", "not", "return",
-    "load", "store", "aref", "aset!", "print", "call", "sizeof", "offset", "heap-base", "heap-end",
+    "load", "store", "aref", "aset!", "print", "putchar", "call", "sizeof", "offset", "heap-base", "heap-end",
     "struct", "+", "-", "*", "/", "mod", "=", "!=", "<", "<=", ">", ">=", "&", "|", "^", "<<", ">>",
     ">>>",
 ];
@@ -397,6 +397,10 @@ impl Analyzer {
                 let (ty, args) = self.typed(args, 3, name, span)?;
                 let addr = self.element_addr(&args[0], &args[1], ty)?;
                 Ok(Expr::Store(ty, Box::new(addr), self.boxed(&args[2])?))
+            }
+            "putchar" => {
+                expect(args, 1, name, span)?;
+                Ok(Expr::PutChar(self.boxed(&args[0])?))
             }
             "print" => {
                 expect(args, 1, name, span)?;

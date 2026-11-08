@@ -88,6 +88,8 @@ pub enum Expr {
     Load(Ty, Box<Expr>),
     Store(Ty, Box<Expr>, Box<Expr>),
     Print(Box<Expr>),
+    /// Émet l'octet de poids faible comme caractère.
+    PutChar(Box<Expr>),
     Call(usize, Vec<Expr>),
     CallIndirect(Box<Expr>, Vec<Expr>),
     Return(Option<Box<Expr>>),

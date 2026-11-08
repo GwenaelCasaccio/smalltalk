@@ -134,7 +134,7 @@ impl Asm {
     }
 
     simple! {
-        nop => Nop, halt => Halt, pop => Pop, dup => Dup, print => Print,
+        nop => Nop, halt => Halt, pop => Pop, dup => Dup, print => Print, putchar => PutChar,
         add => Add, sub => Sub, mul => Mul, div => Div, rem => Mod, neg => Neg,
         add_ovf => AddOvf, sub_ovf => SubOvf, mul_ovf => MulOvf,
         and => And, or => Or, xor => Xor, not => Not, shl => Shl, shr => Shr, shru => Shru,
