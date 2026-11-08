@@ -80,3 +80,5 @@ Runtime d'une VM Smalltalk-80 écrite en Lisp : interpréteur de bytecodes, cont
 
 ### Étapes
 Faites : 1 outillage Lisp, 2 modèle objet, 3 bytecodes, 4 interpréteur, 5 primitives, 6 GC. À faire : 7 parser Smalltalk, 8 analyse + génération de bytecodes, 9 syntaxe de classes GNU, 10 noyau/bootstrap (`doesNotUnderstand:`, collections, `printNl`…), 11 processus/scheduler, 12 exceptions.
+
+- `st/60-lexer.lisp` : lexer Smalltalk (étape 7a) ; état global `tok-kind/tok-text/tok-val/tok-line`, `lx-init!`, `next-token!`. Les identifiants/symboles sont internés (`intern`, comparaison par adresse).
