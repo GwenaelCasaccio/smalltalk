@@ -334,3 +334,10 @@ fn finished_jobs_are_reported_before_the_next_prompt() {
     assert!(out.contains("[1] done  echo hi"), "{out:?}");
     assert_eq!(out.matches("[1] done  echo hi").count(), 3, "{out:?}");
 }
+
+#[test]
+fn silent_successful_runs_print_no_result_line() {
+    let out = home_session(vm::fs::MemFs::new(), typed("run tty: 'true'\nrun line: 'false'\n"));
+    assert_eq!(out.matches("=> ").count(), 1, "{out:?}");
+    assert!(out.contains("[exit 1]"), "{out:?}");
+}

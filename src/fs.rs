@@ -70,6 +70,8 @@ pub const POLL: u64 = 32;
 pub const WAIT: u64 = 33;
 /// Termine le job `p1` (SIGTERM) ; sans effet s'il est fini.
 pub const KILL: u64 = 34;
+/// Oublie le job terminé `p1` (libère ses ressources) ; sans effet s'il tourne encore.
+pub const FORGET: u64 = 35;
 
 pub const ENOENT: i64 = 2;
 pub const EIO: i64 = 5;
@@ -470,6 +472,13 @@ impl Fs for RealFs {
             POLL => self.poll_job(job_id(a), 0),
             WAIT => self.poll_job(job_id(a), job_id(b).unwrap_or(0)),
             KILL => self.kill_job(job_id(a)),
+            FORGET => {
+                let id = job_id(a);
+                if id.and_then(|i| self.jobs.get(&i)).is_some_and(|j| j.status.is_some()) {
+                    self.jobs.remove(&id.unwrap_or(0));
+                }
+                ok()
+            }
             _ => err(ENOSYS),
         }
     }
@@ -707,6 +716,13 @@ impl Fs for MemFs {
                 self.next_job += 1;
                 self.jobs.insert(self.next_job, job);
                 return (self.next_job as i64, Vec::new());
+            }
+            FORGET => {
+                let id = job_id(a).unwrap_or(0);
+                if self.jobs.get(&id).is_some_and(|j| j.status.is_some()) {
+                    self.jobs.remove(&id);
+                }
+                return ok();
             }
             POLL | WAIT | KILL => {
                 let Some(job) = job_id(a).and_then(|i| self.jobs.get_mut(&i)) else { return err(ENOENT) };
@@ -993,6 +1009,9 @@ mod tests {
         assert_eq!(f.call(POLL, b"3", b"").0, 143);
         assert_eq!(f.call(POLL, b"99", b"").0, -ENOENT);
         assert_eq!(f.call(SPAWN, b"nope\0", b"").0, -ENOENT);
+        assert_eq!(f.call(FORGET, b"3", b"").0, 0);
+        assert_eq!(f.call(POLL, b"3", b"").0, -ENOENT);
+        assert_eq!(f.call(FORGET, b"2", b"").0, 0);
     }
 
     #[test]
@@ -1084,6 +1103,8 @@ mod tests {
         let (st, out) = f.call(WAIT, id.to_string().as_bytes(), b"3000");
         assert_eq!((st, String::from_utf8_lossy(&out).into_owned()), (4, "a\nb\n".into()));
         assert_eq!(f.call(SPAWN, b"definitely-not-a-binary\0", b"").0, -ENOENT);
+        assert_eq!(f.call(FORGET, &idb, b"").0, 0);
+        assert_eq!(f.call(POLL, &idb, b"").0, -ENOENT);
         assert_eq!(f.call(EXEC_TTY, b"definitely-not-a-binary\0", b"").0, -ENOENT);
     }
 

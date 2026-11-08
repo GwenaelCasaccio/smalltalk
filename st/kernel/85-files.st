@@ -478,6 +478,8 @@ Object subclass: ProcessResult [
     ^self
   ]
   asPipeInput [ ^output ]
+  "succès sans sortie (ex. run tty:) : le shell n'affiche rien"
+  isSilentResult [ ^output isEmpty and: [status = 0] ]
   displayString [ ^output ]
   printOn: aStream [ aStream nextPutAll: 'ProcessResult('; nextPutAll: command; nextPutAll: ' -> '; print: status; nextPut: $) ]
   shellString [
@@ -490,6 +492,7 @@ Object subclass: ProcessResult [
 ]
 
 Object extend [
+  isSilentResult [ ^false ]
   "valeur reçue par une étape Pipe"
   asPipeInput [ ^self ]
 ]

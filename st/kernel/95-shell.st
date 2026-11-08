@@ -469,6 +469,7 @@ Object subclass: Shell [
 
   Shell class >> printResult: v [
     Quiet ifTrue: [Quiet := false. Terminal flush. ^self].
+    v isSilentResult ifTrue: [Terminal flush. ^self].
     Transcript show: (Ansi gray: '=> '); show: v shellString; nl.
     Terminal flush
   ]

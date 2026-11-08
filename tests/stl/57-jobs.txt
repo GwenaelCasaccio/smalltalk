@@ -25,6 +25,19 @@ empty command
   job wait: n        wait for job n to finish, returns it
   job kill: n        terminate job n
   job output: n      output captured so far
+  job follow: n      show the output as it arrives until the job ends (Ctrl-C stops)
   job prune          forget finished jobs
   jobs               list the jobs
-  Jobs also understand: wait wait: kill isRunning status output lines result (and work as pipe sources)
+  Jobs also understand: wait wait: follow newOutput kill isRunning status output lines result (and work as pipe sources)
+'a
+'
+''
+true
+1
+1
+1
+26
+21
+true
+false
+false
