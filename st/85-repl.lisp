@@ -27,7 +27,17 @@
           (begin
             (global-define! "_in" st-result)
             (set! st-abort 0)
-            (if (= (st-eval! (oop-cstr (oop-at (global-find "_in") 1))) 1)
+            (set! st-intr 0)
+            (set! st-intr-on 1)
+            (set! load-ok (st-eval! (oop-cstr (oop-at (global-find "_in") 1))))
+            (set! st-intr-on 0)
+            (if (= st-intr 1)
+                (begin
+                  (repl-color! "33")
+                  (put-str "^C Interrupted")
+                  (putchar 10)
+                  (repl-color! "0")))
+            (if (= load-ok 1)
                 (begin
                   (global-define! "_" st-result)
                   (set! st-abort 0)

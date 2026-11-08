@@ -406,6 +406,24 @@ fn putchar_logs_low_byte_in_order_with_print() {
 }
 
 #[test]
+fn interrupted_is_polled_sparsely_and_consumes_ctrl_c() {
+    let ctrl_c = u64::from(b'c') | crate::term::CTRL;
+    let mut code = Vec::new();
+    for _ in 0..511 {
+        code.extend([Interrupted, Pop]);
+    }
+    code.extend([Interrupted, Halt]);
+    let mut v = vm(code);
+    v.feed_keys([65, ctrl_c, 66]);
+    v.run().unwrap();
+    assert_eq!(v.stack(), [1]);
+    let mut v = vm(vec![Interrupted, ReadKey, ReadKey, ReadKey, Halt]);
+    v.feed_keys([65, ctrl_c, 66]);
+    v.run().unwrap();
+    assert_eq!(v.stack(), [0, 65, ctrl_c, 66]);
+}
+
+#[test]
 fn readkey_reads_fed_events_then_eof() {
     let mut v = vm(vec![ReadKey, ReadKey, ReadKey, Halt]);
     v.feed_keys([65, 66]);

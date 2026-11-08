@@ -16,6 +16,8 @@ pub enum Instr {
     Flush,
     /// `-> colonnes*65536 + lignes` du terminal.
     TermSize,
+    /// `-> 0|1` : 1 si l'utilisateur a pressé Ctrl-C depuis le dernier test (consommé). Sondage espacé : renvoie 0 la plupart du temps.
+    Interrupted,
     /// `p1 l1 p2 l2 op -> statut` : appel système (voir `fs`). Sans système branché : `-ENOSYS`.
     Sys,
     /// Arrête l'exécution avec `VmError::Trap(code)` (assertions, `unreachable`).

@@ -38,6 +38,7 @@ pub struct Vm {
     term_size: (u16, u16),
     fs: Option<Box<dyn Fs>>,
     sys_result: Vec<u8>,
+    poll_count: u32,
 }
 
 impl Vm {
@@ -59,6 +60,7 @@ impl Vm {
             term_size: (80, 24),
             fs: None,
             sys_result: Vec::new(),
+            poll_count: 0,
         })
     }
 
@@ -198,6 +200,19 @@ impl Vm {
                 if let Some(io) = &mut self.io {
                     io.flush();
                 }
+            }
+            Instr::Interrupted => {
+                self.poll_count = self.poll_count.wrapping_add(1);
+                let hit = self.poll_count.is_multiple_of(512)
+                    && match &mut self.io {
+                        Some(io) => io.interrupted(),
+                        None => {
+                            let ctrl_c = u64::from(b'c') | crate::term::CTRL;
+                            let pos = self.input.iter().position(|&k| k == ctrl_c);
+                            pos.is_some_and(|i| self.input.remove(i).is_some())
+                        }
+                    };
+                self.push(u64::from(hit))?;
             }
             Instr::TermSize => {
                 let (c, r) = match &self.io {

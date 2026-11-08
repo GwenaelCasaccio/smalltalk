@@ -242,6 +242,7 @@ impl Gen<'_> {
                 self.emit(|a| a.sys());
             }
             Expr::TermSize => self.emit(|a| a.termsize()),
+            Expr::Interrupted => self.emit(|a| a.interrupted()),
             Expr::Trap(code) => self.emit(|a| a.trap(*code).push(0)),
             Expr::Print(x) => {
                 self.expr(x);

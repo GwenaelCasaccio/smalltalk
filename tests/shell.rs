@@ -312,3 +312,18 @@ fn startup_file_is_loaded_silently() {
     assert!(out.contains("answer"), "{out}");
     assert!(!out.contains("=> nil"), "{out}");
 }
+
+#[test]
+fn ctrl_c_interrupts_a_running_evaluation() {
+    let mut keys = typed("[true] whileTrue: [3 + 4]\n");
+    keys.push(ctrl('c'));
+    keys.extend(typed("1 + 1\n"));
+    let out = home_session(vm::fs::MemFs::new(), keys);
+    assert!(out.contains("^C Interrupted"), "{out:?}");
+    assert!(out.contains("=> 2\n"), "{out:?}");
+    let mut keys = typed("1 to: 100000000 do: [:i | i printString size]\n");
+    keys.push(ctrl('c'));
+    keys.extend(typed("7 * 6\n"));
+    let out = home_session(vm::fs::MemFs::new(), keys);
+    assert!(out.contains("^C Interrupted") && out.contains("=> 42"), "{out:?}");
+}

@@ -6,7 +6,7 @@ use super::{LangError, Span};
 
 const RESERVED: &[&str] = &[
     "define", "set!", "if", "cond", "else", "while", "begin", "let", "and", "or", "not", "return",
-    "load", "store", "aref", "aset!", "print", "putchar", "readkey", "flush", "termsize", "sys", "assert", "trap", "call", "sizeof", "offset", "heap-base", "heap-end",
+    "load", "store", "aref", "aset!", "print", "putchar", "readkey", "flush", "termsize", "interrupted", "sys", "assert", "trap", "call", "sizeof", "offset", "heap-base", "heap-end",
     "struct", "+", "-", "*", "/", "mod", "=", "!=", "<", "<=", ">", ">=", "&", "|", "^", "<<", ">>",
     ">>>",
 ];
@@ -437,6 +437,10 @@ impl Analyzer {
             "termsize" => {
                 expect(args, 0, name, span)?;
                 Ok(Expr::TermSize)
+            }
+            "interrupted" => {
+                expect(args, 0, name, span)?;
+                Ok(Expr::Interrupted)
             }
             "print" => {
                 expect(args, 1, name, span)?;
@@ -873,7 +877,7 @@ mod tests {
         );
         assert_eq!(prog("(heap-base) (heap-end)").main, vec![HeapBase, HeapEnd]);
         assert_eq!(prog("(sys 1 2 3 4 5)").main, vec![Sys(vec![Int(1), Int(2), Int(3), Int(4), Int(5)])]);
-        assert_eq!(prog("(readkey) (flush) (termsize)").main, vec![ReadKey, Flush, TermSize]);
+        assert_eq!(prog("(readkey) (flush) (termsize) (interrupted)").main, vec![ReadKey, Flush, TermSize, Interrupted]);
     }
 
     #[test]

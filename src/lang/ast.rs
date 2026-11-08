@@ -95,6 +95,7 @@ pub enum Expr {
     ReadKey,
     Flush,
     TermSize,
+    Interrupted,
     /// `(sys op p1 l1 p2 l2)`, voir `Instr::Sys`.
     Sys(Vec<Expr>),
     Call(usize, Vec<Expr>),

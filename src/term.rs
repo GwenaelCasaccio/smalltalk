@@ -45,6 +45,10 @@ pub trait Io {
     fn flush(&mut self);
     /// (colonnes, lignes)
     fn size(&self) -> (u16, u16);
+    /// Ctrl-C en attente (consommé) ? Sans bloquer ; les autres touches restent en file.
+    fn interrupted(&mut self) -> bool {
+        false
+    }
 }
 
 enum Parsed {
@@ -376,6 +380,27 @@ impl Io for StdIo {
             let _ = o.write_all(&self.out);
             let _ = o.flush();
             self.out.clear();
+        }
+    }
+
+    fn interrupted(&mut self) -> bool {
+        let mut evs = Vec::new();
+        while self.wait_input(Duration::ZERO) {
+            match self.read_byte() {
+                Some(b) => self.decoder.feed(b, &mut evs),
+                None => {
+                    self.eof = true;
+                    break;
+                }
+            }
+        }
+        self.queue.extend(evs.drain(..));
+        match self.queue.iter().position(|&k| k == b'c' as u64 | CTRL) {
+            Some(i) => {
+                self.queue.remove(i);
+                true
+            }
+            None => false,
         }
     }
 
