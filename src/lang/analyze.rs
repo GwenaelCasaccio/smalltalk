@@ -6,7 +6,7 @@ use super::{LangError, Span};
 
 const RESERVED: &[&str] = &[
     "define", "set!", "if", "cond", "else", "while", "begin", "let", "and", "or", "not", "return",
-    "load", "store", "aref", "aset!", "print", "putchar", "assert", "trap", "call", "sizeof", "offset", "heap-base", "heap-end",
+    "load", "store", "aref", "aset!", "print", "putchar", "readkey", "flush", "termsize", "assert", "trap", "call", "sizeof", "offset", "heap-base", "heap-end",
     "struct", "+", "-", "*", "/", "mod", "=", "!=", "<", "<=", ">", ">=", "&", "|", "^", "<<", ">>",
     ">>>",
 ];
@@ -417,6 +417,18 @@ impl Analyzer {
             "putchar" => {
                 expect(args, 1, name, span)?;
                 Ok(Expr::PutChar(self.boxed(&args[0])?))
+            }
+            "readkey" => {
+                expect(args, 0, name, span)?;
+                Ok(Expr::ReadKey)
+            }
+            "flush" => {
+                expect(args, 0, name, span)?;
+                Ok(Expr::Flush)
+            }
+            "termsize" => {
+                expect(args, 0, name, span)?;
+                Ok(Expr::TermSize)
             }
             "print" => {
                 expect(args, 1, name, span)?;
@@ -852,6 +864,7 @@ mod tests {
             vec![Store(Word, bx(at(Bin(Mul, bx(Int(2)), bx(Int(8))))), bx(Int(3)))]
         );
         assert_eq!(prog("(heap-base) (heap-end)").main, vec![HeapBase, HeapEnd]);
+        assert_eq!(prog("(readkey) (flush) (termsize)").main, vec![ReadKey, Flush, TermSize]);
     }
 
     #[test]

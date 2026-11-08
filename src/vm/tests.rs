@@ -406,6 +406,49 @@ fn putchar_logs_low_byte_in_order_with_print() {
 }
 
 #[test]
+fn readkey_reads_fed_events_then_eof() {
+    let mut v = vm(vec![ReadKey, ReadKey, ReadKey, Halt]);
+    v.feed_keys([65, 66]);
+    v.run().unwrap();
+    assert_eq!(v.stack(), [65, 66, u64::MAX]);
+}
+
+#[test]
+fn termsize_and_flush() {
+    let mut v = vm(vec![Flush, TermSize, Halt]);
+    v.set_term_size(100, 30);
+    v.run().unwrap();
+    assert_eq!(v.stack(), [100 * 65536 + 30]);
+}
+
+struct Capture(std::rc::Rc<std::cell::RefCell<Vec<u8>>>);
+impl crate::term::Io for Capture {
+    fn read_key(&mut self) -> Option<u64> {
+        Some(7)
+    }
+    fn put(&mut self, b: u8) {
+        self.0.borrow_mut().push(b);
+    }
+    fn flush(&mut self) {
+        self.0.borrow_mut().push(b'!');
+    }
+    fn size(&self) -> (u16, u16) {
+        (1, 2)
+    }
+}
+
+#[test]
+fn io_receives_output_instead_of_the_log() {
+    let buf = Default::default();
+    let mut v = vm(vec![Push(65), PutChar, Flush, ReadKey, TermSize, Halt]);
+    v.set_io(Box::new(Capture(std::rc::Rc::clone(&buf))));
+    v.run().unwrap();
+    assert_eq!(*buf.borrow(), b"A!");
+    assert!(v.text().is_empty());
+    assert_eq!(v.stack(), [7, 65538]);
+}
+
+#[test]
 fn sized_underflow() {
     assert_eq!(run_err(vec![Load8]), VmError::StackUnderflow);
     assert_eq!(run_err(vec![Push(0), Store16]), VmError::StackUnderflow);

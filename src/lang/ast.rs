@@ -92,6 +92,9 @@ pub enum Expr {
     Trap(u64),
     /// Émet l'octet de poids faible comme caractère.
     PutChar(Box<Expr>),
+    ReadKey,
+    Flush,
+    TermSize,
     Call(usize, Vec<Expr>),
     CallIndirect(Box<Expr>, Vec<Expr>),
     Return(Option<Box<Expr>>),

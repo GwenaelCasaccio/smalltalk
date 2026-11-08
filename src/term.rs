@@ -1,0 +1,475 @@
+//! Terminal : événements clavier, décodeur d'octets (xterm / protocole kitty), mode raw.
+//!
+//! Un événement est un `u64` : bits 0..24 = code (point de code Unicode ou touche spéciale
+//! `KEY_*` ≥ 0x110000), bits 24..28 = modificateurs (`SHIFT`, `ALT`, `CTRL`, `SUPER`).
+//! `u64::MAX` signifie fin de l'entrée. ⌘ (super) n'est transmis que par le protocole kitty.
+
+use std::io::Write;
+use std::time::Duration;
+
+pub const SHIFT: u64 = 1 << 24;
+pub const ALT: u64 = 2 << 24;
+pub const CTRL: u64 = 4 << 24;
+pub const SUPER: u64 = 8 << 24;
+const CODE_MASK: u64 = (1 << 24) - 1;
+
+pub const KEY_ENTER: u64 = 13;
+pub const KEY_TAB: u64 = 9;
+pub const KEY_ESC: u64 = 27;
+pub const KEY_BACKSPACE: u64 = 127;
+const SPECIAL: u64 = 0x11_0000;
+pub const KEY_UP: u64 = SPECIAL + 1;
+pub const KEY_DOWN: u64 = SPECIAL + 2;
+pub const KEY_RIGHT: u64 = SPECIAL + 3;
+pub const KEY_LEFT: u64 = SPECIAL + 4;
+pub const KEY_HOME: u64 = SPECIAL + 5;
+pub const KEY_END: u64 = SPECIAL + 6;
+pub const KEY_PAGE_UP: u64 = SPECIAL + 7;
+pub const KEY_PAGE_DOWN: u64 = SPECIAL + 8;
+pub const KEY_INSERT: u64 = SPECIAL + 9;
+pub const KEY_DELETE: u64 = SPECIAL + 10;
+/// F1 = `KEY_F1`, F12 = `KEY_F1 + 11`.
+pub const KEY_F1: u64 = SPECIAL + 16;
+pub const KEY_PASTE_START: u64 = SPECIAL + 40;
+pub const KEY_PASTE_END: u64 = SPECIAL + 41;
+
+pub fn key_code(ev: u64) -> u64 {
+    ev & CODE_MASK
+}
+
+/// Terminal vu par la VM.
+pub trait Io {
+    /// Attend le prochain événement ; `None` = fin de l'entrée.
+    fn read_key(&mut self) -> Option<u64>;
+    fn put(&mut self, byte: u8);
+    fn flush(&mut self);
+    /// (colonnes, lignes)
+    fn size(&self) -> (u16, u16);
+}
+
+enum Parsed {
+    Key(u64, usize),
+    /// séquence reconnue mais sans événement (focus, octet invalide…)
+    Skip(usize),
+    Incomplete,
+}
+
+fn mods_of(param: Option<u64>) -> u64 {
+    match param {
+        Some(m) if m >= 1 => ((m - 1) & 15) << 24,
+        _ => 0,
+    }
+}
+
+fn csi_params(s: &[u8]) -> Vec<Option<u64>> {
+    s.split(|&b| b == b';')
+        .map(|p| {
+            let first = p.split(|&b| b == b':').next().unwrap_or(&[]);
+            std::str::from_utf8(first).ok().and_then(|t| t.parse().ok())
+        })
+        .collect()
+}
+
+fn parse_csi(buf: &[u8]) -> Parsed {
+    // buf[0..2] = ESC [
+    let Some(end) = buf[2..].iter().position(|b| (0x40..=0x7e).contains(b)) else {
+        return Parsed::Incomplete;
+    };
+    let fin = buf[2 + end];
+    let n = 3 + end;
+    let params = csi_params(&buf[2..2 + end]);
+    let p0 = params.first().copied().flatten();
+    let m = mods_of(params.get(1).copied().flatten());
+    let key = |code: u64, mods: u64| Parsed::Key(code | mods, n);
+    match fin {
+        b'A' => key(KEY_UP, m),
+        b'B' => key(KEY_DOWN, m),
+        b'C' => key(KEY_RIGHT, m),
+        b'D' => key(KEY_LEFT, m),
+        b'H' => key(KEY_HOME, m),
+        b'F' => key(KEY_END, m),
+        b'Z' => key(KEY_TAB, SHIFT),
+        b'P' => key(KEY_F1, m),
+        b'Q' => key(KEY_F1 + 1, m),
+        b'R' => key(KEY_F1 + 2, m),
+        b'S' => key(KEY_F1 + 3, m),
+        b'~' => match p0 {
+            Some(1 | 7) => key(KEY_HOME, m),
+            Some(2) => key(KEY_INSERT, m),
+            Some(3) => key(KEY_DELETE, m),
+            Some(4 | 8) => key(KEY_END, m),
+            Some(5) => key(KEY_PAGE_UP, m),
+            Some(6) => key(KEY_PAGE_DOWN, m),
+            Some(v @ 11..=15) => key(KEY_F1 + (v - 11), m),
+            Some(v @ 17..=21) => key(KEY_F1 + 5 + (v - 17), m),
+            Some(23) => key(KEY_F1 + 10, m),
+            Some(24) => key(KEY_F1 + 11, m),
+            Some(200) => key(KEY_PASTE_START, 0),
+            Some(201) => key(KEY_PASTE_END, 0),
+            _ => Parsed::Skip(n),
+        },
+        // protocole kitty : CSI code ; mods u
+        b'u' => match p0 {
+            Some(c) if c > 0 && c <= 0x10_ffff => key(c, m),
+            _ => Parsed::Skip(n),
+        },
+        _ => Parsed::Skip(n),
+    }
+}
+
+fn try_parse(buf: &[u8]) -> Parsed {
+    let b = buf[0];
+    match b {
+        0x1b => {
+            if buf.len() == 1 {
+                return Parsed::Incomplete;
+            }
+            match buf[1] {
+                b'[' => {
+                    if buf.len() == 2 {
+                        Parsed::Incomplete
+                    } else {
+                        parse_csi(buf)
+                    }
+                }
+                b'O' => {
+                    if buf.len() == 2 {
+                        return Parsed::Incomplete;
+                    }
+                    let k = match buf[2] {
+                        b'A' => KEY_UP,
+                        b'B' => KEY_DOWN,
+                        b'C' => KEY_RIGHT,
+                        b'D' => KEY_LEFT,
+                        b'H' => KEY_HOME,
+                        b'F' => KEY_END,
+                        c @ b'P'..=b'S' => KEY_F1 + u64::from(c - b'P'),
+                        _ => return Parsed::Skip(3),
+                    };
+                    Parsed::Key(k, 3)
+                }
+                _ => match try_parse(&buf[1..]) {
+                    Parsed::Key(k, n) => Parsed::Key(k | ALT, n + 1),
+                    Parsed::Skip(n) => Parsed::Skip(n + 1),
+                    Parsed::Incomplete => Parsed::Incomplete,
+                },
+            }
+        }
+        0 => Parsed::Key(u64::from(b' ') | CTRL, 1),
+        9 => Parsed::Key(KEY_TAB, 1),
+        13 => Parsed::Key(KEY_ENTER, 1),
+        0x7f => Parsed::Key(KEY_BACKSPACE, 1),
+        1..=26 => Parsed::Key(u64::from(b + 96) | CTRL, 1),
+        28..=31 => Parsed::Key(u64::from(b + 64) | CTRL, 1),
+        0x20..=0x7e => Parsed::Key(u64::from(b), 1),
+        _ => {
+            let len = match b {
+                0xc2..=0xdf => 2,
+                0xe0..=0xef => 3,
+                0xf0..=0xf4 => 4,
+                _ => return Parsed::Skip(1),
+            };
+            if buf.len() < len {
+                return Parsed::Incomplete;
+            }
+            match std::str::from_utf8(&buf[..len]).ok().and_then(|s| s.chars().next()) {
+                Some(c) => Parsed::Key(u64::from(c as u32), len),
+                None => Parsed::Skip(1),
+            }
+        }
+    }
+}
+
+/// Transforme un flux d'octets en événements. Un `ESC` seul reste en attente : l'appelant
+/// appelle `timeout` quand plus rien n'arrive.
+#[derive(Default)]
+pub struct KeyDecoder {
+    buf: Vec<u8>,
+}
+
+impl KeyDecoder {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    pub fn feed(&mut self, byte: u8, out: &mut Vec<u64>) {
+        self.buf.push(byte);
+        self.drain(out);
+    }
+
+    fn drain(&mut self, out: &mut Vec<u64>) {
+        while !self.buf.is_empty() {
+            match try_parse(&self.buf) {
+                Parsed::Key(k, n) => {
+                    out.push(k);
+                    self.buf.drain(..n);
+                }
+                Parsed::Skip(n) => {
+                    self.buf.drain(..n);
+                }
+                Parsed::Incomplete => break,
+            }
+        }
+    }
+
+    /// Y a-t-il des octets en attente d'une suite ?
+    pub fn pending(&self) -> bool {
+        !self.buf.is_empty()
+    }
+
+    /// Plus rien n'arrive : un `ESC` en attente est la touche Échap ; le reste est jeté.
+    pub fn timeout(&mut self, out: &mut Vec<u64>) {
+        if self.buf.first() == Some(&0x1b) {
+            self.buf.remove(0);
+            out.push(KEY_ESC);
+            self.drain(out);
+        } else {
+            self.buf.clear();
+        }
+    }
+}
+
+/// Décode une chaîne d'octets complète (tests, entrée redirigée).
+pub fn decode_all(bytes: &[u8]) -> Vec<u64> {
+    let mut d = KeyDecoder::new();
+    let mut out = Vec::new();
+    for &b in bytes {
+        d.feed(b, &mut out);
+    }
+    d.timeout(&mut out);
+    out
+}
+
+/// Terminal réel : mode raw (si l'entrée est un TTY), sortie tamponnée, décodage des touches.
+pub struct StdIo {
+    decoder: KeyDecoder,
+    queue: std::collections::VecDeque<u64>,
+    out: Vec<u8>,
+    saved: Option<libc::termios>,
+    kitty: bool,
+    eof: bool,
+}
+
+impl StdIo {
+    /// `kitty` : demande le protocole clavier kitty (⌘, Ctrl+Maj…) si le terminal le comprend.
+    pub fn new(kitty: bool) -> Self {
+        let mut io = StdIo {
+            decoder: KeyDecoder::new(),
+            queue: Default::default(),
+            out: Vec::new(),
+            saved: None,
+            kitty: false,
+            eof: false,
+        };
+        // SAFETY: appels termios sur le descripteur 0 avec des structures initialisées par la libc.
+        unsafe {
+            if libc::isatty(0) == 1 {
+                let mut t: libc::termios = std::mem::zeroed();
+                if libc::tcgetattr(0, &mut t) == 0 {
+                    io.saved = Some(t);
+                    libc::cfmakeraw(&mut t);
+                    // garde la traduction \n -> \r\n en sortie
+                    t.c_oflag |= libc::OPOST | libc::ONLCR;
+                    libc::tcsetattr(0, libc::TCSANOW, &t);
+                }
+            }
+        }
+        if io.saved.is_some() {
+            io.kitty = kitty;
+            // collage entre balises ; protocole clavier kitty (flag 1 = désambiguïsation)
+            io.out.extend_from_slice(b"\x1b[?2004h");
+            if kitty {
+                io.out.extend_from_slice(b"\x1b[>1u");
+            }
+            io.flush();
+        }
+        io
+    }
+
+    pub fn is_tty(&self) -> bool {
+        self.saved.is_some()
+    }
+
+    fn restore(&mut self) {
+        if let Some(t) = self.saved.take() {
+            let mut reset = Vec::new();
+            if self.kitty {
+                reset.extend_from_slice(b"\x1b[<u");
+            }
+            reset.extend_from_slice(b"\x1b[?2004l\x1b[0m");
+            let _ = std::io::stdout().write_all(&self.out);
+            let _ = std::io::stdout().write_all(&reset);
+            let _ = std::io::stdout().flush();
+            self.out.clear();
+            // SAFETY: `t` vient de tcgetattr.
+            unsafe {
+                libc::tcsetattr(0, libc::TCSANOW, &t);
+            }
+        }
+    }
+
+    fn wait_input(&self, timeout: Duration) -> bool {
+        let mut fds = libc::pollfd { fd: 0, events: libc::POLLIN, revents: 0 };
+        // SAFETY: un seul pollfd valide.
+        unsafe { libc::poll(&mut fds, 1, timeout.as_millis() as i32) > 0 }
+    }
+
+    fn read_byte(&mut self) -> Option<u8> {
+        let mut b = 0u8;
+        loop {
+            // SAFETY: lecture d'un octet dans une variable locale.
+            let n = unsafe { libc::read(0, (&mut b as *mut u8).cast(), 1) };
+            if n == 1 {
+                return Some(b);
+            }
+            if n == 0 || std::io::Error::last_os_error().kind() != std::io::ErrorKind::Interrupted {
+                return None;
+            }
+        }
+    }
+}
+
+impl Drop for StdIo {
+    fn drop(&mut self) {
+        self.flush();
+        self.restore();
+    }
+}
+
+impl Io for StdIo {
+    fn read_key(&mut self) -> Option<u64> {
+        self.flush();
+        let mut evs = Vec::new();
+        loop {
+            if let Some(k) = self.queue.pop_front() {
+                return Some(k);
+            }
+            if self.eof {
+                return None;
+            }
+            // un ESC isolé n'est reconnu qu'après un court silence
+            if self.decoder.pending() && !self.wait_input(Duration::from_millis(30)) {
+                self.decoder.timeout(&mut evs);
+            } else {
+                match self.read_byte() {
+                    Some(b) => self.decoder.feed(b, &mut evs),
+                    None => {
+                        self.eof = true;
+                        self.decoder.timeout(&mut evs);
+                    }
+                }
+            }
+            self.queue.extend(evs.drain(..));
+        }
+    }
+
+    fn put(&mut self, byte: u8) {
+        self.out.push(byte);
+        if self.out.len() >= 8192 {
+            self.flush();
+        }
+    }
+
+    fn flush(&mut self) {
+        if !self.out.is_empty() {
+            let mut o = std::io::stdout();
+            let _ = o.write_all(&self.out);
+            let _ = o.flush();
+            self.out.clear();
+        }
+    }
+
+    fn size(&self) -> (u16, u16) {
+        // SAFETY: ioctl TIOCGWINSZ sur la sortie standard avec une structure locale.
+        unsafe {
+            let mut w: libc::winsize = std::mem::zeroed();
+            if libc::ioctl(1, libc::TIOCGWINSZ, &mut w) == 0 && w.ws_col > 0 {
+                return (w.ws_col, w.ws_row);
+            }
+        }
+        (80, 24)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn k(c: char) -> u64 {
+        c as u64
+    }
+
+    #[test]
+    fn plain_and_control_keys() {
+        assert_eq!(decode_all(b"a\r\t\x7f"), [k('a'), KEY_ENTER, KEY_TAB, KEY_BACKSPACE]);
+        assert_eq!(decode_all(&[1, 5, 26]), [k('a') | CTRL, k('e') | CTRL, k('z') | CTRL]);
+        assert_eq!(decode_all(&[0]), [k(' ') | CTRL]);
+        assert_eq!(decode_all(&[3]), [k('c') | CTRL]);
+    }
+
+    #[test]
+    fn utf8_characters() {
+        assert_eq!(decode_all("é€😀".as_bytes()), [k('é'), k('€'), k('😀')]);
+        assert_eq!(decode_all(&[0xff, b'x']), [k('x')]);
+    }
+
+    #[test]
+    fn arrows_and_modifiers() {
+        assert_eq!(decode_all(b"\x1b[A\x1b[B\x1b[C\x1b[D"), [KEY_UP, KEY_DOWN, KEY_RIGHT, KEY_LEFT]);
+        assert_eq!(decode_all(b"\x1bOA\x1bOH"), [KEY_UP, KEY_HOME]);
+        assert_eq!(decode_all(b"\x1b[1;5A"), [KEY_UP | CTRL]);
+        assert_eq!(decode_all(b"\x1b[1;3D"), [KEY_LEFT | ALT]);
+        assert_eq!(decode_all(b"\x1b[1;2C"), [KEY_RIGHT | SHIFT]);
+        assert_eq!(decode_all(b"\x1b[1;6B"), [KEY_DOWN | SHIFT | CTRL]);
+        assert_eq!(decode_all(b"\x1b[1;9A"), [KEY_UP | SUPER]);
+        assert_eq!(decode_all(b"\x1b[Z"), [KEY_TAB | SHIFT]);
+    }
+
+    #[test]
+    fn tilde_and_function_keys() {
+        assert_eq!(decode_all(b"\x1b[3~\x1b[5~\x1b[6~\x1b[2~"), [KEY_DELETE, KEY_PAGE_UP, KEY_PAGE_DOWN, KEY_INSERT]);
+        assert_eq!(decode_all(b"\x1b[1~\x1b[4~"), [KEY_HOME, KEY_END]);
+        assert_eq!(decode_all(b"\x1bOP\x1b[15~\x1b[24~"), [KEY_F1, KEY_F1 + 4, KEY_F1 + 11]);
+        assert_eq!(decode_all(b"\x1b[3;5~"), [KEY_DELETE | CTRL]);
+        assert_eq!(decode_all(b"\x1b[1;2P"), [KEY_F1 | SHIFT]);
+    }
+
+    #[test]
+    fn alt_is_an_escape_prefix() {
+        assert_eq!(decode_all(b"\x1bf"), [k('f') | ALT]);
+        assert_eq!(decode_all(b"\x1b\x7f"), [KEY_BACKSPACE | ALT]);
+        assert_eq!(decode_all(b"\x1b\x1b[A"), [KEY_UP | ALT]);
+        assert_eq!(decode_all("\u{1b}é".as_bytes()), [k('é') | ALT]);
+    }
+
+    #[test]
+    fn lone_escape_needs_a_timeout() {
+        let mut d = KeyDecoder::new();
+        let mut out = Vec::new();
+        d.feed(0x1b, &mut out);
+        assert!(out.is_empty() && d.pending());
+        d.timeout(&mut out);
+        assert_eq!(out, [KEY_ESC]);
+        assert!(!d.pending());
+    }
+
+    #[test]
+    fn kitty_protocol_gives_super_and_ctrl_shift() {
+        assert_eq!(decode_all(b"\x1b[97;9u"), [k('a') | SUPER]);
+        assert_eq!(decode_all(b"\x1b[97;6u"), [k('a') | CTRL | SHIFT]);
+        assert_eq!(decode_all(b"\x1b[13;2u"), [KEY_ENTER | SHIFT]);
+        assert_eq!(decode_all(b"\x1b[97u"), [k('a')]);
+        assert_eq!(decode_all(b"\x1b[97;1:3u"), [k('a')]);
+    }
+
+    #[test]
+    fn paste_markers_and_ignored_sequences() {
+        assert_eq!(decode_all(b"\x1b[200~hi\x1b[201~"), [KEY_PASTE_START, k('h'), k('i'), KEY_PASTE_END]);
+        assert_eq!(decode_all(b"\x1b[I\x1b[Ox"), [k('x')]);
+    }
+
+    #[test]
+    fn key_code_masks_modifiers() {
+        assert_eq!(key_code(KEY_UP | CTRL | SHIFT), KEY_UP);
+    }
+}

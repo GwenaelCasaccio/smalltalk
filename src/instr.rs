@@ -10,6 +10,12 @@ pub enum Instr {
     Print,
     /// `valeur ->` : émet l'octet de poids faible comme caractère (voir `Vm::text`).
     PutChar,
+    /// `-> événement` : attend une touche (voir `term`). `u64::MAX` (-1) = fin de l'entrée.
+    ReadKey,
+    /// Vide les sorties en attente vers le terminal.
+    Flush,
+    /// `-> colonnes*65536 + lignes` du terminal.
+    TermSize,
     /// Arrête l'exécution avec `VmError::Trap(code)` (assertions, `unreachable`).
     Trap(u64),
 

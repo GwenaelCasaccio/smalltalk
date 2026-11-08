@@ -1,6 +1,9 @@
 use crate::error::VmError;
 use crate::instr::Instr;
+use std::collections::VecDeque;
+
 use crate::memory::{DEFAULT_CELLS, Memory};
+use crate::term::Io;
 
 #[cfg(test)]
 mod tests;
@@ -28,6 +31,10 @@ pub struct Vm {
     ip: u64,
     output: Vec<i64>,
     log: Vec<Out>,
+    /// Terminal réel (sortie en flux, clavier) ; sans lui : sorties dans `log`, touches dans `input`.
+    io: Option<Box<dyn Io>>,
+    input: VecDeque<u64>,
+    term_size: (u16, u16),
 }
 
 impl Vm {
@@ -44,7 +51,24 @@ impl Vm {
             ip: 0,
             output: Vec::new(),
             log: Vec::new(),
+            io: None,
+            input: VecDeque::new(),
+            term_size: (80, 24),
         })
+    }
+
+    /// Branche un terminal : les octets de `PutChar` lui sont envoyés au lieu d'être gardés dans `log`.
+    pub fn set_io(&mut self, io: Box<dyn Io>) {
+        self.io = Some(io);
+    }
+
+    /// Touches (événements, voir `term`) que `ReadKey` rendra quand aucun terminal n'est branché.
+    pub fn feed_keys(&mut self, keys: impl IntoIterator<Item = u64>) {
+        self.input.extend(keys);
+    }
+
+    pub fn set_term_size(&mut self, cols: u16, rows: u16) {
+        self.term_size = (cols, rows);
     }
 
     pub fn sp(&self) -> u64 {
@@ -139,7 +163,29 @@ impl Vm {
             Instr::Trap(code) => return Err(VmError::Trap(code)),
             Instr::PutChar => {
                 let v = self.pop()?;
-                self.log.push(Out::Char(v as u8));
+                match &mut self.io {
+                    Some(io) => io.put(v as u8),
+                    None => self.log.push(Out::Char(v as u8)),
+                }
+            }
+            Instr::ReadKey => {
+                let k = match &mut self.io {
+                    Some(io) => io.read_key(),
+                    None => self.input.pop_front(),
+                };
+                self.push(k.unwrap_or(u64::MAX))?;
+            }
+            Instr::Flush => {
+                if let Some(io) = &mut self.io {
+                    io.flush();
+                }
+            }
+            Instr::TermSize => {
+                let (c, r) = match &self.io {
+                    Some(io) => io.size(),
+                    None => self.term_size,
+                };
+                self.push(u64::from(c) * 65536 + u64::from(r))?;
             }
             Instr::Print => {
                 let v = self.pop()? as i64;
