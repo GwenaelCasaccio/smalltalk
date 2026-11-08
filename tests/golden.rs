@@ -112,7 +112,7 @@ fn exit_codes() {
 #[test]
 fn bad_options() {
     let d = here();
-    for args in [&["--heap"][..], &["--heap", "abc", "fib.lisp"], &["--bogus", "fib.lisp"], &["a.lisp", "b.lisp"]] {
+    for args in [&["--heap"][..], &["--heap", "abc", "fib.lisp"], &["--bogus", "fib.lisp"]] {
         let out = lisp(args, &d);
         assert_eq!(out.status.code(), Some(1), "{args:?}");
         assert!(String::from_utf8_lossy(&out.stderr).contains("usage"), "{args:?}");
@@ -132,4 +132,14 @@ fn stack_option_limits_recursion() {
     let out = lisp(&["--stack", "64", "factorial.lisp"], &d);
     assert_eq!(out.status.code(), Some(2));
     assert!(String::from_utf8_lossy(&out.stderr).contains("stack overflow"));
+}
+
+#[test]
+fn several_files_form_one_program() {
+    let d = here().join("multi");
+    let out = lisp(&["lib.lisp", "main.lisp"], &d);
+    assert_eq!(String::from_utf8_lossy(&out.stdout), "42\n");
+    let out = lisp(&["lib.lisp", "bad.lisp"], &d);
+    assert_eq!(out.status.code(), Some(1));
+    assert!(String::from_utf8_lossy(&out.stderr).starts_with("bad.lisp:"));
 }

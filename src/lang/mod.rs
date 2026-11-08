@@ -95,11 +95,20 @@ pub fn compile(src: &str) -> Result<Compiled, LangError> {
 }
 
 pub fn compile_with(src: &str, opts: &CompileOptions) -> Result<Compiled, LangError> {
+    compile_many(&[src], opts)
+}
+
+/// Compile plusieurs sources comme un seul programme, dans l'ordre (prélude d'abord).
+/// Les positions d'une erreur de lecture sont relatives à sa source ; celles de l'analyse
+/// ne disent pas de quelle source elles viennent.
+pub fn compile_many(srcs: &[&str], opts: &CompileOptions) -> Result<Compiled, LangError> {
     let mut forms = Vec::new();
     if opts.prelude {
         forms.extend(reader::read(STDLIB).expect("stdlib must parse"));
     }
-    forms.extend(reader::read(src)?);
+    for src in srcs {
+        forms.extend(reader::read(src)?);
+    }
     let program = analyze::analyze(&forms)?;
     let too_big = || LangError {
         msg: "memory layout too large".into(),

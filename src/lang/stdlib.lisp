@@ -63,3 +63,166 @@
       (set! n (+ n 1))
       (set! l (cdr l)))
     n))
+
+; --- tests : affiche attendu/obtenu puis déclenche `trap 1` si différents
+(define (check-eq actual expected)
+  (if (= actual expected)
+      0
+      (begin (print actual) (print expected) (trap 1))))
+
+; --- vecteur de mots extensible : taille, capacité, données
+(struct vec data len cap)
+
+(define (vec-new)
+  (let ((v (malloc (sizeof vec))))
+    (set-vec-cap! v 4)
+    (set-vec-len! v 0)
+    (set-vec-data! v (malloc 32))
+    v))
+
+(define (vec-get v i) (aref (vec-data v) i))
+(define (vec-set! v i x) (aset! (vec-data v) i x))
+
+(define (vec-push! v x)
+  (let ((n (vec-len v)))
+    (if (= n (vec-cap v))
+        (let ((d (malloc (* 16 (vec-cap v)))))
+          (memcpy d (vec-data v) (* 8 n))
+          (set-vec-data! v d)
+          (set-vec-cap! v (* 2 (vec-cap v)))))
+    (aset! (vec-data v) n x)
+    (set-vec-len! v (+ n 1))
+    n))
+
+(define (vec-pop! v)
+  (let ((n (- (vec-len v) 1)))
+    (set-vec-len! v n)
+    (aref (vec-data v) n)))
+
+; --- tampon d'octets extensible (constructeur de chaînes) : données, taille, capacité
+(struct sbuf data len cap)
+
+(define (sb-new)
+  (let ((b (malloc (sizeof sbuf))))
+    (set-sbuf-cap! b 16)
+    (set-sbuf-len! b 0)
+    (set-sbuf-data! b (malloc 16))
+    b))
+
+(define (sb-putc! b c)
+  (let ((n (sbuf-len b)))
+    (if (= (+ n 1) (sbuf-cap b))
+        (let ((d (malloc (* 2 (sbuf-cap b)))))
+          (memcpy d (sbuf-data b) n)
+          (set-sbuf-data! b d)
+          (set-sbuf-cap! b (* 2 (sbuf-cap b)))))
+    (aset! u8 (sbuf-data b) n c)
+    (aset! u8 (sbuf-data b) (+ n 1) 0)
+    (set-sbuf-len! b (+ n 1))
+    b))
+
+(define (sb-puts! b s)
+  (let ((i 0))
+    (while (aref u8 s i)
+      (sb-putc! b (aref u8 s i))
+      (set! i (+ i 1)))
+    b))
+
+; ajoute l'écriture décimale de `n`
+(define (sb-int! b n)
+  (if (< n 0)
+      (begin (sb-putc! b 45) (sb-uint! b (- n)))
+      (sb-uint! b n)))
+
+(define (sb-uint! b n)
+  (if (>= n 10) (sb-uint! b (/ n 10)))
+  (sb-putc! b (+ 48 (mod n 10)))
+  b)
+
+; chaîne terminée par 0 (valide jusqu'à la prochaine écriture)
+(define (sb-str b) (sbuf-data b))
+(define (sb-len b) (sbuf-len b))
+
+; copie d'une chaîne
+(define (strdup s)
+  (let ((n (strlen s)))
+    (memcpy (malloc (+ n 1)) s (+ n 1))))
+
+; --- table de hachage à adressage ouvert ; clés non nulles
+; mode 0 : clés entières ; mode 1 : clés chaînes (comparées par contenu)
+(struct htab keys vals cap count mode)
+
+(define (hash-new mode)
+  (let ((h (malloc (sizeof htab))))
+    (set-htab-mode! h mode)
+    (hash-init! h 8)
+    h))
+
+(define (hash-init! h cap)
+  (set-htab-cap! h cap)
+  (set-htab-count! h 0)
+  (set-htab-keys! h (malloc (* 8 cap)))
+  (set-htab-vals! h (malloc (* 8 cap)))
+  (let ((i 0))
+    (while (< i cap)
+      (aset! (htab-keys h) i 0)
+      (set! i (+ i 1)))))
+
+(define (hash-of h k)
+  (if (= (htab-mode h) 1)
+      (let ((x 5381) (i 0))
+        (while (aref u8 k i)
+          (set! x (+ (* x 33) (aref u8 k i)))
+          (set! i (+ i 1)))
+        x)
+      (* k 2654435761)))
+
+(define (hash-same h a b)
+  (if (= (htab-mode h) 1) (= (strcmp a b) 0) (= a b)))
+
+; index de la case contenant `k`, ou de la première case libre
+(define (hash-slot h k)
+  (let ((mask (- (htab-cap h) 1)) (i 0) (done 0))
+    (set! i (& (>>> (hash-of h k) 3) mask))
+    (while (not done)
+      (let ((c (aref (htab-keys h) i)))
+        (if (or (= c 0) (hash-same h c k))
+            (set! done 1)
+            (set! i (& (+ i 1) mask)))))
+    i))
+
+(define (hash-has h k) (!= (aref (htab-keys h) (hash-slot h k)) 0))
+
+(define (hash-get h k)
+  (let ((i (hash-slot h k)))
+    (if (aref (htab-keys h) i) (aref (htab-vals h) i) 0)))
+
+(define (hash-put! h k v)
+  (let ((i (hash-slot h k)))
+    (if (= (aref (htab-keys h) i) 0)
+        (begin
+          (set-htab-count! h (+ (htab-count h) 1))
+          (aset! (htab-keys h) i k)))
+    (aset! (htab-vals h) i v)
+    (if (> (* 2 (htab-count h)) (htab-cap h)) (hash-grow! h))
+    v))
+
+(define (hash-grow! h)
+  (let ((ok (htab-keys h)) (ov (htab-vals h)) (n (htab-cap h)) (i 0))
+    (hash-init! h (* 2 n))
+    (while (< i n)
+      (if (aref ok i) (hash-put! h (aref ok i) (aref ov i)))
+      (set! i (+ i 1)))))
+
+(define (hash-count h) (htab-count h))
+
+; --- symboles : chaînes internées (même contenu = même adresse)
+(define symtab 0)
+
+(define (intern s)
+  (if (= symtab 0) (set! symtab (hash-new 1)))
+  (if (hash-has symtab s)
+      (hash-get symtab s)
+      (let ((c (strdup s)))
+        (hash-put! symtab c c)
+        c)))

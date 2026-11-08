@@ -1,0 +1,51 @@
+; vecteur
+(define v (vec-new))
+(define i 0)
+(while (< i 20)
+  (vec-push! v (* i i))
+  (set! i (+ i 1)))
+(check-eq (vec-len v) 20)
+(check-eq (vec-get v 19) 361)
+(vec-set! v 0 7)
+(check-eq (vec-get v 0) 7)
+(check-eq (vec-pop! v) 361)
+(check-eq (vec-len v) 19)
+
+; tampon de chaînes
+(define b (sb-new))
+(sb-puts! b "n=")
+(sb-int! b -1205)
+(sb-putc! b 33)
+(check-eq (strcmp (sb-str b) "n=-1205!") 0)
+(check-eq (sb-len b) 8)
+(sb-int! (sb-new) 0)
+(check-eq (strcmp (sb-str (sb-int! (sb-new) 0)) "0") 0)
+(set! i 0)
+(while (< i 100) (sb-puts! b "abc") (set! i (+ i 1)))
+(check-eq (sb-len b) 308)
+(check-eq (strlen (sb-str b)) 308)
+
+; table de hachage, clés entières
+(define h (hash-new 0))
+(set! i 1)
+(while (<= i 100)
+  (hash-put! h i (* 10 i))
+  (set! i (+ i 1)))
+(check-eq (hash-count h) 100)
+(check-eq (hash-get h 42) 420)
+(check-eq (hash-has h 101) 0)
+(hash-put! h 42 1)
+(check-eq (hash-get h 42) 1)
+(check-eq (hash-count h) 100)
+
+; table de hachage, clés chaînes
+(define s (hash-new 1))
+(hash-put! s "alpha" 1)
+(hash-put! s "beta" 2)
+(check-eq (hash-get s (sb-str (sb-puts! (sb-new) "beta"))) 2)
+(check-eq (hash-has s "gamma") 0)
+
+; symboles
+(check-eq (intern "foo") (intern (sb-str (sb-puts! (sb-new) "foo"))))
+(check-eq (= (intern "foo") (intern "bar")) 0)
+(print 1)

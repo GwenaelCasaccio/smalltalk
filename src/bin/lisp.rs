@@ -1,12 +1,12 @@
 use std::io::Write;
 use std::process::ExitCode;
 
-use vm::lang::{Compiled, CompileOptions, compile_with};
+use vm::lang::{Compiled, CompileOptions, compile_many};
 use vm::{Out, Status, Vm, VmError};
 
-const USAGE: &str = "usage: lisp [OPTIONS] FILE
+const USAGE: &str = "usage: lisp [OPTIONS] FILE...
 
-Compile et exécute FILE ; chaque `print` écrit une ligne.
+Compile les FILE comme un seul programme (dans l'ordre) et l'exécute ; chaque `print` écrit une ligne.
   --heap CELLS   taille du tas en cellules de 8 octets (défaut : 65536)
   --stack CELLS  taille de la pile en cellules u64 (défaut : 4194304)
   --no-prelude   ne pas charger la bibliothèque standard
@@ -40,7 +40,7 @@ fn main() -> ExitCode {
     let mut opts = CompileOptions::default();
     let mut stack: u64 = 1 << 22;
     let (mut disasm, mut trace) = (false, false);
-    let mut file: Option<String> = None;
+    let mut files: Vec<String> = Vec::new();
     let mut args = std::env::args().skip(1);
     while let Some(a) = args.next() {
         let parsed = match a.as_str() {
@@ -62,8 +62,8 @@ fn main() -> ExitCode {
             }
             "--heap" => number("--heap", args.next()).map(|n| opts.heap_cells = n),
             "--stack" => number("--stack", args.next()).map(|n| stack = n),
-            _ if file.is_none() && !a.starts_with('-') => {
-                file = Some(a);
+            _ if !a.starts_with('-') => {
+                files.push(a);
                 Ok(())
             }
             _ => Err(format!("unexpected argument `{a}`")),
@@ -73,26 +73,33 @@ fn main() -> ExitCode {
             return ExitCode::from(1);
         }
     }
-    let Some(file) = file else {
+    if files.is_empty() {
         eprintln!("{USAGE}");
         return ExitCode::from(1);
-    };
-
-    let src = match std::fs::read_to_string(&file) {
-        Ok(s) => s,
-        Err(e) => {
-            eprintln!("{file}: {e}");
-            return ExitCode::from(1);
+    }
+    let mut sources = Vec::new();
+    for file in &files {
+        match std::fs::read_to_string(file) {
+            Ok(s) => sources.push(s),
+            Err(e) => {
+                eprintln!("{file}: {e}");
+                return ExitCode::from(1);
+            }
         }
-    };
-    let compiled = match compile_with(&src, &opts) {
-        Ok(c) => c,
-        Err(e) if e.span.is_some() => {
+    }
+    // Attribue les erreurs de syntaxe à leur fichier.
+    for (file, src) in files.iter().zip(&sources) {
+        if let Err(e) = vm::lang::reader::read(src) {
             eprintln!("{file}:{e}");
             return ExitCode::from(1);
         }
+    }
+    let refs: Vec<&str> = sources.iter().map(String::as_str).collect();
+    let compiled = match compile_many(&refs, &opts) {
+        Ok(c) => c,
         Err(e) => {
-            eprintln!("{file}: {e}");
+            let sep = if e.span.is_some() { "" } else { " " };
+            eprintln!("{}:{sep}{e}", files.join(" "));
             return ExitCode::from(1);
         }
     };

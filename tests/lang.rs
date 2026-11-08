@@ -556,3 +556,11 @@ fn symbols_disassembly_and_backtrace() {
 fn trap_argument_must_be_a_literal() {
     assert!(compile_err("(trap (+ 1 2))").contains("integer literal"));
 }
+
+#[test]
+fn check_eq_traps_when_values_differ() {
+    assert_eq!(run("(check-eq 1 1) (print 5)", true).unwrap(), [5]);
+    let mut vm = vm::lang::compile("(check-eq 3 4)").unwrap().vm(4096).unwrap();
+    assert_eq!(vm.run(), Err(VmError::Trap(1)));
+    assert_eq!(vm.output(), [3, 4]);
+}
