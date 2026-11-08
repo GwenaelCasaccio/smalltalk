@@ -5,6 +5,7 @@
 ; priorité plus haute préempte immédiatement ; pas de tranches de temps (yield coopératif).
 ; Primitives : 110 newProcess 111 resume 112 suspend 113 terminate 115 priority: 116 yield
 ;   117 activeProcess 118 Semaphore>>signal 119 Semaphore>>wait
+;   122 Context>>primUnwindValue: 125 Object>>primContext (exceptions, étape 12)
 
 (define proc-seq 0)
 (define proc-front 0)
@@ -208,4 +209,13 @@
                    (sched-reschedule!)))
              1)
            0))
+      ((= n 122)
+       ; Context>>primUnwindValue: : le contexte receveur retourne la valeur ; tout ce qui est au-dessus est abandonné
+       (if (and (not (int? rcv)) (= (oop-class rcv) cls-context))
+           (let ((v (arg! argc 1)))
+             (set! ip-ctx rcv)
+             (do-return! v)
+             1)
+           0))
+      ((= n 125) (prim-return! argc ip-ctx))
       (else 0))))

@@ -1,0 +1,14 @@
+5
+7
+OrderedCollection (1 2 3 6 5 )
+OrderedCollection (#curtailed )
+4
+'in!'
+2
+99
+'two'
+#outerZero
+OrderedCollection ('p' )
+Warning: careful
+nil
+'done'

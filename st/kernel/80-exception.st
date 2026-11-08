@@ -1,0 +1,186 @@
+"Noyau : exceptions. Pas de retour non local : `on:do:` est un cadre repéré par la primitive 120,
+ `ensure:`/`ifCurtailed:` par 123/124 ; le déroulement (return:, retry, resume:) est fait par
+ `unwindTo:value:` qui exécute les blocs ensure: puis rend la valeur au cadre cible (primitive 122)."
+
+Object extend [
+  primContext [ <primitive: 125> ^nil ]
+]
+
+Context extend [
+  sender [ ^sender ]
+  method [ ^method ]
+  receiver [ ^receiver ]
+  primUnwindValue: v [ <primitive: 122> ^self error: 'cannot unwind' ]
+]
+
+CompiledMethod extend [
+  primitive [ ^primitive ]
+]
+
+Eval [ RetryToken := Object new ]
+
+Object subclass: Exception [
+  | messageText handler signalCtx |
+  Exception class >> new [ ^self basicNew ]
+  Exception class >> signal [ ^self new signal ]
+  Exception class >> signal: aString [ ^self new signal: aString ]
+  Exception class >> handles: anException [ ^anException isKindOf: self ]
+  Exception class >> , other [ ^ExceptionSet new add: self; add: other; yourself ]
+
+  messageText [ ^messageText ifNil: [self description] ]
+  messageText: aString [ messageText := aString ]
+  description [ ^'An exception has occurred' ]
+  isResumable [ ^true ]
+  signal: aString [ messageText := aString. ^self signal ]
+  signal [ ^self signalFrom: self primContext sender ]
+
+  signalFrom: startCtx [
+    | h |
+    signalCtx := self primContext.
+    h := self findHandlerFrom: startCtx.
+    h isNil ifTrue: [^self noHandler].
+    handler := h.
+    h basicAt: 3 put: true.
+    ^self return: (self runHandler: (h basicAt: 2))
+  ]
+  runHandler: aBlock [ ^aBlock numArgs = 0 ifTrue: [aBlock value] ifFalse: [aBlock value: self] ]
+  findHandlerFrom: startCtx [
+    | c |
+    c := startCtx.
+    [c isNil] whileFalse: [
+      (c method primitive = 120 and: [(c basicAt: 3) ~~ true and: [(c basicAt: 1) handles: self]])
+        ifTrue: [^c].
+      c := c sender].
+    ^nil
+  ]
+  noHandler [ ^self defaultAction ]
+  defaultAction [ ^self primError: self messageText ]
+
+  return: aValue [
+    handler isNil ifTrue: [^self error: 'exception was not signaled'].
+    self unwindTo: handler value: aValue
+  ]
+  return [ ^self return: nil ]
+  retry [ ^self return: RetryToken ]
+  resume: aValue [
+    self isResumable ifFalse: [^self primError: 'Exception was not resumable'].
+    handler basicAt: 3 put: false.
+    self unwindTo: signalCtx value: aValue
+  ]
+  resume [ ^self resume: nil ]
+  outer [
+    | h s v |
+    h := handler. s := signalCtx.
+    v := self signalFrom: h sender.
+    handler := h. signalCtx := s.
+    ^v
+  ]
+  pass [ ^self return: self outer ]
+  signalerContext [ ^signalCtx ]
+
+  unwindTo: target value: aValue [
+    | c found |
+    c := self primContext.
+    found := false.
+    [c isNil or: [found]] whileFalse: [
+      c == target ifTrue: [found := true] ifFalse: [c := c sender]].
+    found ifFalse: [^self primError: 'cannot unwind: the context is no longer active'].
+    c := self primContext.
+    [c == target] whileFalse: [
+      ((c method primitive = 123 or: [c method primitive = 124]) and: [(c basicAt: 3) ~~ true])
+        ifTrue: [c basicAt: 3 put: true. (c basicAt: 1) value].
+      c := c sender].
+    target primUnwindValue: aValue
+  ]
+]
+
+Exception subclass: Error [
+  isResumable [ ^false ]
+]
+
+Exception subclass: Warning [
+  defaultAction [
+    Transcript showCr: 'Warning: ' , self messageText.
+    ^nil
+  ]
+]
+
+Error subclass: ArithmeticError [ description [ ^'Arithmetic error' ] ]
+ArithmeticError subclass: ZeroDivide [ description [ ^'division by zero' ] ]
+Error subclass: IndexOutOfRange [ description [ ^'Index out of range' ] ]
+Error subclass: NotFound [ description [ ^'Object not found' ] ]
+
+Error subclass: MessageNotUnderstood [
+  | message receiver |
+  message [ ^message ]
+  receiver [ ^receiver ]
+  message: m receiver: r [ message := m. receiver := r ]
+  isResumable [ ^true ]
+  description [ ^'doesNotUnderstand: ' , message selector ]
+  defaultAction [ ^receiver primDnu: message ]
+  return: aValue [ ^super return: aValue ]
+]
+
+Object subclass: ExceptionSet [
+  | items |
+  add: c [ items isNil ifTrue: [items := OrderedCollection new]. items add: c ]
+  , other [ self add: other. ^self ]
+  handles: anException [ ^items anySatisfy: [:c | c handles: anException] ]
+]
+
+Object extend [
+  error: aString [ ^Error new signal: aString ]
+  doesNotUnderstand: aMessage [
+    ^MessageNotUnderstood new message: aMessage receiver: self; signal
+  ]
+]
+
+Integer extend [
+  divError: other [
+    other = 0 ifTrue: [^ZeroDivide new signal: 'division by zero'].
+    ^self arithError: other
+  ]
+]
+
+Object extend [
+  checkIndex: index [
+    ^IndexOutOfRange new signal: 'Index value ' , index printString , ' out of range: only ' , self basicSize printString , ' elements'
+  ]
+]
+
+OrderedCollection extend [
+  checkIndex: index [
+    ^IndexOutOfRange new signal: 'Index value ' , index printString , ' out of range: only ' , self size printString , ' elements'
+  ]
+]
+
+BlockClosure extend [
+  on: exceptionClass do: handlerBlock [
+    | r |
+    r := RetryToken.
+    [r == RetryToken] whileTrue: [r := self onDo: exceptionClass handler: handlerBlock].
+    ^r
+  ]
+  onDo: exceptionClass handler: handlerBlock [
+    <primitive: 120>
+    | active |
+    ^self value
+  ]
+  ensure: aBlock [
+    <primitive: 123>
+    | result done |
+    done := false.
+    result := self value.
+    done := true.
+    aBlock value.
+    ^result
+  ]
+  ifCurtailed: aBlock [
+    <primitive: 124>
+    | result done |
+    done := false.
+    result := self value.
+    done := true.
+    ^result
+  ]
+]
