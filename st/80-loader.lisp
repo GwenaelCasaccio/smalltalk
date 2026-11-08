@@ -1,0 +1,142 @@
+; Chargeur de sources Smalltalk : exécute les éléments de premier niveau (instructions, `Eval [ ]`,
+; définitions de classes à la GNU). Les classes sont retrouvées par leur nom après chaque exécution
+; (le GC peut déplacer les objets) ; ne jamais garder un objet dans une variable Lisp à travers une
+; exécution.
+
+(define load-ok 1)
+
+(define (load-error! line msg)
+  (put-str "error line ")
+  (put-int line)
+  (put-str ": ")
+  (put-str msg)
+  (putchar 10)
+  (set! load-ok 0))
+
+; la classe nommée `name`, ou 0
+(define (find-class name)
+  (let ((a (global-find name)))
+    (if a
+        (let ((v (oop-at a 1)))
+          (if (and (not (int? v)) (= (oop-class (oop-class v)) cls-metaclass)) v 0))
+        0)))
+
+(define (class-define! name super)
+  (let ((c (make-class name super (class-fmt super) (class-fixed super))))
+    (let ((n (class-fixed super)) (sv (oop-at super cls-ivars)) (arr 0) (i 0))
+      (set! arr (array-new n))
+      (while (< i (min n (oop-size sv)))
+        (oop-at-put! arr i (oop-at sv i))
+        (set! i (+ i 1)))
+      (oop-at-put! c cls-ivars arr)
+      c)))
+
+; ajoute des variables d'instance (vecteur de noms C)
+(define (class-add-ivars! c names)
+  (let ((old (oop-at c cls-ivars)) (n (vec-len names)) (fixed (class-fixed c)) (i 0))
+    (let ((arr (array-new (+ fixed n))))
+      (while (< i (oop-size old))
+        (oop-at-put! arr i (oop-at old i))
+        (set! i (+ i 1)))
+      (set! i 0)
+      (while (< i n)
+        (oop-at-put! arr (+ fixed i) (st-symbol (vec-get names i)))
+        (set! i (+ i 1)))
+      (oop-at-put! c cls-ivars arr)
+      (oop-at-put! c cls-fixed (st-int (+ fixed n))))))
+
+; Association de la variable de classe `name` définie par `c` elle-même, ou 0
+(define (class-cvar-own c name)
+  (let ((d (oop-at c cls-cvars)) (i 0) (found 0))
+    (while (and (!= d st-nil) (< i (oop-size d)))
+      (if (st-str= (oop-at (oop-at d i) 0) name) (set! found (oop-at d i)))
+      (set! i (+ i 1)))
+    found))
+
+(define (class-add-cvar! c name)
+  (let ((a (class-cvar-own c name)))
+    (if a
+        a
+        (let ((old (oop-at c cls-cvars)) (n 0) (i 0))
+          (if (!= old st-nil) (set! n (oop-size old)))
+          (let ((arr (array-new (+ n 1))) (na (st-assoc (st-symbol name) st-nil)))
+            (while (< i n)
+              (oop-at-put! arr i (oop-at old i))
+              (set! i (+ i 1)))
+            (oop-at-put! arr n na)
+            (oop-at-put! c cls-cvars arr)
+            na)))))
+
+; exécute des instructions et garde la valeur de la dernière dans `st-result`
+(define (run-doit! temps stmts)
+  (let ((m (compile-doit! temps stmts)))
+    (if (= m 0)
+        (load-error! cg-err-line cg-msg)
+        (set! st-result (st-run-method m st-nil)))))
+
+(define (load-method! cname item class-side)
+  (let ((c (find-class cname)))
+    (let ((target (if class-side (oop-class c) c)))
+      (if (= (compile-method! target item) 0)
+          (load-error! cg-err-line cg-msg)))))
+
+(define (load-cvar! cname item)
+  (let ((c (find-class cname)))
+    (class-add-cvar! c (node-a item))
+    (let ((stmts (vec-new)))
+      (vec-push! stmts (node-b item))
+      (run-doit! (vec-new) stmts)
+      (let ((c2 (find-class cname)))
+        (oop-at-put! (class-cvar-own c2 (node-a item)) 1 st-result)))))
+
+(define (load-class! n)
+  (let ((name (node-b n)) (kind (node-d n)) (c 0))
+    (if (= kind 0)
+        (let ((super (find-class (node-a n))))
+          (if (= super 0)
+              (load-error! (node-line n) "unknown superclass")
+              (begin
+                (set! c (find-class name))
+                (if (or (= c 0) (!= (class-super c) super))
+                    (set! c (class-define! name super))))))
+        (begin
+          (set! c (find-class name))
+          (if (= c 0) (load-error! (node-line n) "unknown class"))))
+    (if (!= c 0)
+        (let ((items (node-c n)) (i 0))
+          ; variables d'instance d'abord, puis le reste dans l'ordre
+          (while (< i (vec-len items))
+            (let ((it (vec-get items i)))
+              (if (= (node-kind it) n-ivars)
+                  (if (= kind 2)
+                      (load-error! (node-line it) "class-side instance variables are not supported")
+                      (class-add-ivars! (find-class name) (node-a it)))))
+            (set! i (+ i 1)))
+          (set! i 0)
+          (while (< i (vec-len items))
+            (let ((it (vec-get items i)))
+              (cond ((= (node-kind it) n-method) (load-method! name it (or (= kind 2) (= (node-f it) 1))))
+                    ((= (node-kind it) n-cvar) (load-cvar! name it))))
+            (set! i (+ i 1)))))))
+
+(define (load-item! it)
+  (let ((k (node-kind it)))
+    (cond
+      ((= k n-doit)
+       (let ((stmts (vec-new)))
+         (vec-push! stmts (node-a it))
+         (run-doit! (vec-new) stmts)))
+      ((= k n-eval) (run-doit! (node-a it) (node-b it)))
+      ((= k n-class) (load-class! it)))))
+
+; charge un texte source ; renvoie 1 si tout s'est bien passé
+(define (st-load! src)
+  (set! load-ok 1)
+  (let ((items (parse-program src)))
+    (if (= items 0)
+        (load-error! pe-line pe-msg)
+        (let ((i 0))
+          (while (< i (vec-len items))
+            (load-item! (vec-get items i))
+            (set! i (+ i 1)))))
+    load-ok))

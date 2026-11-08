@@ -19,6 +19,7 @@
 (define cg-failed 0)
 (define cg-msg 0)
 (define cg-line 0)
+(define cg-err-line 0)
 (define cg-doit 0)
 
 (define s-iftrue (intern "ifTrue:"))
@@ -37,7 +38,7 @@
 
 (define (cg-fail! msg)
   (if (not cg-failed)
-      (begin (set! cg-failed 1) (set! cg-msg msg) (set! cg-line cg-line)))
+      (begin (set! cg-failed 1) (set! cg-msg msg) (set! cg-err-line cg-line)))
   0)
 
 (define (cg-asm) (frame-asm cg-frame))

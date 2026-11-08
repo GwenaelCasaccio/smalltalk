@@ -58,6 +58,7 @@
   (set! st-chartab (gc-forward st-chartab))
   (set! st-globals (gc-forward st-globals))
   (if ip-ctx (set! ip-ctx (gc-forward ip-ctx)))
+  (if st-result (set! st-result (gc-forward st-result)))
   (let ((i 0))
     (while (< i (vec-len st-roots))
       (vec-set! st-roots i (gc-forward (vec-get st-roots i)))
