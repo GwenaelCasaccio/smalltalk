@@ -64,12 +64,29 @@ pub struct Compiled {
     pub code: Vec<Instr>,
     /// Cellules réservées au démarrage (globales + chaînes + tas) ; la pile vient en plus.
     pub memory_cells: u64,
+    /// Noms et adresses d'entrée : `main` puis les fonctions (prélude compris).
+    pub symbols: Vec<(String, u64)>,
 }
 
 impl Compiled {
     /// Crée une VM dont la mémoire laisse `stack_cells` cellules de pile.
     pub fn vm(&self, stack_cells: usize) -> Result<Vm, VmError> {
         Vm::with_memory(self.code.clone(), self.memory_cells as usize + stack_cells)
+    }
+
+    /// Listing du code avec les noms de fonctions.
+    pub fn disasm(&self) -> String {
+        crate::disasm::disasm(&self.code, &self.symbols)
+    }
+
+    /// `nom+décalage` d'une adresse de code.
+    pub fn locate(&self, addr: u64) -> String {
+        crate::disasm::locate(&self.symbols, addr)
+    }
+
+    /// Pile d'appels lisible (`fonction+décalage`), de la plus interne à la plus externe.
+    pub fn backtrace(&self, vm: &Vm) -> Vec<String> {
+        vm.backtrace().into_iter().map(|a| self.locate(a)).collect()
     }
 }
 
@@ -89,12 +106,13 @@ pub fn compile_with(src: &str, opts: &CompileOptions) -> Result<Compiled, LangEr
         span: None,
     };
     let layout = codegen::Layout::new(&program, opts.heap_cells).ok_or_else(too_big)?;
-    let code = codegen::generate(&program, &layout).map_err(|e| LangError {
+    let (code, symbols) = codegen::generate(&program, &layout).map_err(|e| LangError {
         msg: format!("internal error: {e}"),
         span: None,
     })?;
     Ok(Compiled {
         code,
         memory_cells: layout.total(),
+        symbols,
     })
 }

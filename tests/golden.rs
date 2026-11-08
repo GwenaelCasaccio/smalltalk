@@ -59,6 +59,41 @@ fn golden_programs() {
 
 // ---- CLI ----
 
+fn run_ok(args: &[&str]) -> (String, String) {
+    let out = lisp(args, &here());
+    assert!(out.status.success(), "{args:?}");
+    (
+        String::from_utf8_lossy(&out.stdout).into_owned(),
+        String::from_utf8_lossy(&out.stderr).into_owned(),
+    )
+}
+
+#[test]
+fn disasm_option_lists_code_without_running() {
+    let (stdout, _) = run_ok(&["--disasm", "--no-prelude", "fib.lisp"]);
+    assert!(stdout.starts_with("main:\n"), "{stdout}");
+    assert!(stdout.contains("\nfib:\n") && stdout.contains("call fib 1"), "{stdout}");
+    assert!(!stdout.contains("\n0\n1\n1\n"), "ne doit rien exécuter");
+}
+
+#[test]
+fn trace_option_writes_each_instruction_to_stderr() {
+    let (stdout, stderr) = run_ok(&["--trace", "--no-prelude", "gcd.lisp"]);
+    assert_eq!(stdout, "6\n1\n9\n");
+    assert!(stderr.contains("alloc"));
+    assert!(stderr.contains("gcd") && stderr.contains("sp=") && stderr.contains("halt"), "{stderr}");
+}
+
+#[test]
+fn runtime_errors_print_a_backtrace() {
+    let out = lisp(&["err_assert.lisp"], &here());
+    assert_eq!(out.status.code(), Some(2));
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert!(stderr.contains("runtime error: trap 2"), "{stderr}");
+    assert!(stderr.contains("#0 check+") && stderr.contains("#1 main+"), "{stderr}");
+}
+
+
 fn here() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/lang")
 }

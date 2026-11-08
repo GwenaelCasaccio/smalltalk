@@ -524,3 +524,35 @@ fn putchar_and_put_str_write_text() {
     assert_eq!(text("(put-str \"héllo\\n\")"), "héllo\n");
     assert_eq!(out_std("(print (putchar 65)) (put-str \"x\") (print 2)"), [0, 2]);
 }
+
+#[test]
+fn assert_passes_or_traps_with_its_line() {
+    assert_eq!(out("(assert 1) (assert (= (+ 1 1) 2)) (print 1)"), [1]);
+    assert_eq!(vm_err("(print 1)\n(assert (= 1 2))"), VmError::Trap(2));
+    assert_eq!(vm_err("(trap 77)"), VmError::Trap(77));
+}
+
+#[test]
+fn symbols_disassembly_and_backtrace() {
+    let opts = CompileOptions { heap_cells: 16, prelude: false };
+    let c = compile_with("(define (f) (trap 3)) (define (g) (f)) (g)", &opts).unwrap();
+    assert_eq!(c.symbols[0], ("main".to_string(), 0));
+    let names: Vec<_> = c.symbols.iter().map(|(n, _)| n.as_str()).collect();
+    assert_eq!(names, ["main", "f", "g"]);
+
+    let mut vm = c.vm(64).unwrap();
+    assert_eq!(vm.run(), Err(VmError::Trap(3)));
+    let bt = c.backtrace(&vm);
+    assert_eq!(bt.len(), 3);
+    assert_eq!(&bt[..2], ["f", "g"]);
+    assert!(bt[2].starts_with("main+"), "{bt:?}");
+
+    let d = c.disasm();
+    assert!(d.contains("\nf:\n") && d.contains("\ng:\n") && d.starts_with("main:\n"), "{d}");
+    assert!(d.contains("call f 0") && d.contains("trap 3"), "{d}");
+}
+
+#[test]
+fn trap_argument_must_be_a_literal() {
+    assert!(compile_err("(trap (+ 1 2))").contains("integer literal"));
+}

@@ -18,6 +18,8 @@ pub enum VmError {
     InvalidShift(u64),
     /// `ret` hors d'un appel.
     NoFrame,
+    /// Instruction `Trap` exécutée.
+    Trap(u64),
 }
 
 impl fmt::Display for VmError {
@@ -33,6 +35,7 @@ impl fmt::Display for VmError {
             VmError::Overflow => write!(f, "arithmetic overflow"),
             VmError::InvalidShift(n) => write!(f, "invalid shift amount {n}"),
             VmError::NoFrame => write!(f, "ret outside of a call"),
+            VmError::Trap(c) => write!(f, "trap {c}"),
         }
     }
 }

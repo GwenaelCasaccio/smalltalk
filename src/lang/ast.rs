@@ -88,6 +88,8 @@ pub enum Expr {
     Load(Ty, Box<Expr>),
     Store(Ty, Box<Expr>, Box<Expr>),
     Print(Box<Expr>),
+    /// Arrête la VM avec `VmError::Trap(code)`.
+    Trap(u64),
     /// Émet l'octet de poids faible comme caractère.
     PutChar(Box<Expr>),
     Call(usize, Vec<Expr>),

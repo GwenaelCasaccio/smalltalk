@@ -10,6 +10,8 @@ pub enum Instr {
     Print,
     /// `valeur ->` : émet l'octet de poids faible comme caractère (voir `Vm::text`).
     PutChar,
+    /// Arrête l'exécution avec `VmError::Trap(code)` (assertions, `unreachable`).
+    Trap(u64),
 
     // Arithmétique signée : `a b -> a op b` (b au sommet). Erreur sur overflow.
     Add,

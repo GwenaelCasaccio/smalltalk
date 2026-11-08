@@ -1,4 +1,5 @@
 pub mod asm;
+pub mod disasm;
 pub mod error;
 pub mod instr;
 pub mod lang;

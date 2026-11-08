@@ -59,6 +59,38 @@ impl Vm {
         self.ip
     }
 
+    pub fn code(&self) -> &[Instr] {
+        &self.code
+    }
+
+    /// Les `n` cellules du sommet (bas vers haut), moins si la pile est plus petite.
+    pub fn top(&self, n: usize) -> Vec<u64> {
+        let from = self.sp.saturating_sub(n as u64);
+        (from..self.sp).filter_map(|a| self.mem.read(a).ok()).collect()
+    }
+
+    /// Adresse de la dernière instruction exécutée dans chaque cadre, du plus interne au plus externe
+    /// (utile après une erreur). Les adresses de retour sont lues dans les cadres d'appel.
+    pub fn backtrace(&self) -> Vec<u64> {
+        let mut frames = Vec::new();
+        if self.ip > 0 {
+            frames.push(self.ip - 1);
+        }
+        let mut fp = self.fp;
+        // chaque cadre occupe au moins 3 cellules : la boucle est bornée par la taille de la pile
+        while fp >= 3 && frames.len() <= self.sp as usize {
+            let (Ok(ret), Ok(old_fp)) = (self.mem.read(fp - 3), self.mem.read(fp - 2)) else {
+                break;
+            };
+            frames.push(ret.wrapping_sub(1));
+            if old_fp >= fp {
+                break;
+            }
+            fp = old_fp;
+        }
+        frames
+    }
+
     /// Valeurs émises par `Print`.
     pub fn output(&self) -> &[i64] {
         &self.output
@@ -104,6 +136,7 @@ impl Vm {
                 let v = self.peek()?;
                 self.push(v)?;
             }
+            Instr::Trap(code) => return Err(VmError::Trap(code)),
             Instr::PutChar => {
                 let v = self.pop()?;
                 self.log.push(Out::Char(v as u8));

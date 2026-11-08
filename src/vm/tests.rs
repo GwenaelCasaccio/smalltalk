@@ -668,3 +668,49 @@ fn call_indirect_needs_address_and_arguments() {
     assert_eq!(run_err(vec![CallIndirect { nargs: 0 }]), VmError::StackUnderflow);
     assert_eq!(run_err(vec![Push(0), CallIndirect { nargs: 1 }]), VmError::StackUnderflow);
 }
+
+#[test]
+fn trap_stops_with_its_code() {
+    assert_eq!(run_err(vec![Push(1), Trap(42), Halt]), VmError::Trap(42));
+    assert_eq!(VmError::Trap(42).to_string(), "trap 42");
+}
+
+fn failing_vm() -> Vm {
+    use crate::asm::Asm;
+    let code = Asm::new()
+        .call("a", 0)
+        .halt()
+        .label("a")
+        .push(7)
+        .call("b", 1)
+        .ret(1)
+        .label("b")
+        .trap(5)
+        .build()
+        .unwrap();
+    let mut vm = Vm::with_memory(code, 64).unwrap();
+    assert_eq!(vm.run(), Err(VmError::Trap(5)));
+    vm
+}
+
+#[test]
+fn backtrace_lists_the_last_instruction_of_each_frame() {
+    // 0: call a | 1: halt | 2: push 7 | 3: call b | 4: ret | 5: trap
+    assert_eq!(failing_vm().backtrace(), vec![5, 3, 0]);
+}
+
+#[test]
+fn backtrace_of_a_fresh_or_finished_vm() {
+    assert_eq!(Vm::with_memory(vec![Halt], 8).unwrap().backtrace(), Vec::<u64>::new());
+    let v = run(vec![Halt]);
+    assert_eq!(v.backtrace(), vec![0]);
+}
+
+#[test]
+fn top_returns_the_last_cells() {
+    let v = run(vec![Push(1), Push(2), Push(3), Halt]);
+    assert_eq!(v.top(2), vec![2, 3]);
+    assert_eq!(v.top(10), vec![1, 2, 3]);
+    assert_eq!(v.top(0), Vec::<u64>::new());
+    assert_eq!(v.code().len(), 4);
+}

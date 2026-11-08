@@ -83,6 +83,10 @@ impl Asm {
         self.emit(Instr::Push(v))
     }
 
+    pub fn trap(self, code: u64) -> Self {
+        self.emit(Instr::Trap(code))
+    }
+
     pub fn alloc(self, n: u64) -> Self {
         self.emit(Instr::Alloc(n))
     }
@@ -146,6 +150,11 @@ impl Asm {
     }
 
     pub fn build(self) -> Result<Vec<Instr>, AsmError> {
+        self.build_with_labels().map(|(code, _)| code)
+    }
+
+    /// Comme `build`, en renvoyant aussi l'adresse de chaque label.
+    pub fn build_with_labels(self) -> Result<(Vec<Instr>, HashMap<String, u64>), AsmError> {
         if let Some(l) = self.duplicate {
             return Err(AsmError::DuplicateLabel(l));
         }
@@ -155,7 +164,8 @@ impl Asm {
                 .copied()
                 .ok_or_else(|| AsmError::UndefinedLabel(l.to_string()))
         };
-        self.items
+        let code = self
+            .items
             .iter()
             .map(|item| {
                 Ok(match item {
@@ -170,7 +180,8 @@ impl Asm {
                     },
                 })
             })
-            .collect()
+            .collect::<Result<Vec<_>, AsmError>>()?;
+        Ok((code, self.labels))
     }
 }
 

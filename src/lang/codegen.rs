@@ -43,7 +43,10 @@ fn fn_label(ix: usize) -> String {
     format!("fn_{ix}")
 }
 
-pub fn generate(p: &Program, layout: &Layout) -> Result<Vec<Instr>, AsmError> {
+/// Renvoie le code et les symboles (`main` en 0, puis chaque fonction avec son adresse d'entrée).
+pub type Symbols = Vec<(String, u64)>;
+
+pub fn generate(p: &Program, layout: &Layout) -> Result<(Vec<Instr>, Symbols), AsmError> {
     let mut g = Gen {
         asm: Asm::new(),
         labels: 0,
@@ -59,7 +62,10 @@ pub fn generate(p: &Program, layout: &Layout) -> Result<Vec<Instr>, AsmError> {
     for (i, f) in p.functions.iter().enumerate() {
         g.function(i, f);
     }
-    g.asm.build()
+    let (code, labels) = g.asm.build_with_labels()?;
+    let mut symbols = vec![("main".to_string(), 0)];
+    symbols.extend(p.functions.iter().enumerate().map(|(i, f)| (f.name.clone(), labels[&fn_label(i)])));
+    Ok((code, symbols))
 }
 
 impl Gen<'_> {
@@ -226,6 +232,7 @@ impl Gen<'_> {
                 self.expr(x);
                 self.emit(|a| a.putchar().push(0));
             }
+            Expr::Trap(code) => self.emit(|a| a.trap(*code).push(0)),
             Expr::Print(x) => {
                 self.expr(x);
                 self.emit(|a| a.print().push(0));

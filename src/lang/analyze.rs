@@ -6,7 +6,7 @@ use super::{LangError, Span};
 
 const RESERVED: &[&str] = &[
     "define", "set!", "if", "cond", "else", "while", "begin", "let", "and", "or", "not", "return",
-    "load", "store", "aref", "aset!", "print", "putchar", "call", "sizeof", "offset", "heap-base", "heap-end",
+    "load", "store", "aref", "aset!", "print", "putchar", "assert", "trap", "call", "sizeof", "offset", "heap-base", "heap-end",
     "struct", "+", "-", "*", "/", "mod", "=", "!=", "<", "<=", ">", ">=", "&", "|", "^", "<<", ">>",
     ">>>",
 ];
@@ -397,6 +397,22 @@ impl Analyzer {
                 let (ty, args) = self.typed(args, 3, name, span)?;
                 let addr = self.element_addr(&args[0], &args[1], ty)?;
                 Ok(Expr::Store(ty, Box::new(addr), self.boxed(&args[2])?))
+            }
+            // (assert e) : trap avec le numéro de ligne si `e` est nul
+            "assert" => {
+                expect(args, 1, name, span)?;
+                Ok(Expr::If(
+                    self.boxed(&args[0])?,
+                    Box::new(Expr::Int(0)),
+                    Some(Box::new(Expr::Trap(span.line as u64))),
+                ))
+            }
+            "trap" => {
+                expect(args, 1, name, span)?;
+                match args[0].kind {
+                    Kind::Int(n) if n >= 0 => Ok(Expr::Trap(n as u64)),
+                    _ => Err(LangError::new("`trap` expects a non-negative integer literal", args[0].span)),
+                }
             }
             "putchar" => {
                 expect(args, 1, name, span)?;
@@ -836,6 +852,19 @@ mod tests {
             vec![Store(Word, bx(at(Bin(Mul, bx(Int(2)), bx(Int(8))))), bx(Int(3)))]
         );
         assert_eq!(prog("(heap-base) (heap-end)").main, vec![HeapBase, HeapEnd]);
+    }
+
+    #[test]
+    fn assert_and_trap() {
+        assert_eq!(
+            prog("(print 0)\n  (assert 5)").main[1],
+            If(bx(Int(5)), bx(Int(0)), Some(bx(Trap(2))))
+        );
+        assert_eq!(prog("(trap 7)").main, vec![Trap(7)]);
+        assert!(err("(assert)").contains("expects 1"));
+        assert!(err("(trap)").contains("expects 1"));
+        assert!(err("(trap x)").contains("integer literal"));
+        assert!(err("(trap -1)").contains("integer literal"));
     }
 
     #[test]
