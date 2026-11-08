@@ -1,0 +1,11 @@
+()
+8
+5
+0
+('twice' 'five' )
+6
+('twice' 'five' )
+('twice' )
+  alias name: 'll' is: [ls all]   define a global command (use it as ll, or ll value: x for blocks with arguments)
+  alias remove: 'll'                  forget an alias
+  alias                                 list the aliases

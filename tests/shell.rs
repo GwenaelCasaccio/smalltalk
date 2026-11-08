@@ -275,3 +275,40 @@ fn ls_shows_links_and_stat_details() {
     assert!(out.contains("l 0 1970-01-01 00:16 l -> f"), "{out}");
     assert!(out.contains("Mode:     rw-r--r-- (644)"), "{out}");
 }
+
+fn home_fs(files: &[(&str, &str)]) -> vm::fs::MemFs {
+    use vm::fs::{Fs, MKDIR, WRITE_FILE};
+    let mut fs = vm::fs::MemFs::new().with_env("HOME", "/home/me");
+    fs.call(MKDIR, b"/home", b"");
+    fs.call(MKDIR, b"/home/me", b"");
+    for (p, c) in files {
+        fs.call(WRITE_FILE, p.as_bytes(), c.as_bytes());
+    }
+    fs
+}
+
+fn home_session(fs: vm::fs::MemFs, input: Vec<u64>) -> String {
+    let mut keys = input;
+    keys.push(ctrl('d'));
+    strip_ansi(&shell_with(keys, Some(fs)))
+}
+
+#[test]
+fn history_is_loaded_saved_and_multiline_entries_survive() {
+    let fs = home_fs(&[("/home/me/.st_history", "3 + 4\n[ 1 +\\n 2 ]\n")]);
+    let mut keys = vec![ctrl('p'), ctrl('p')];
+    keys.extend(typed("\n"));
+    keys.extend(typed("5 + 5\nFs read: '/home/me/.st_history'\n"));
+    let out = home_session(fs, keys);
+    assert!(out.contains("=> 3"), "{out}");
+    assert!(out.contains("5 + 5"), "{out}");
+}
+
+#[test]
+fn startup_file_is_loaded_silently() {
+    let fs = home_fs(&[("/home/me/.strc", "Eval [ alias name: 'answer' is: [40 + 2] ]")]);
+    let out = home_session(fs, typed("answer\nalias\n"));
+    assert!(out.contains("=> 42"), "{out}");
+    assert!(out.contains("answer"), "{out}");
+    assert!(!out.contains("=> nil"), "{out}");
+}

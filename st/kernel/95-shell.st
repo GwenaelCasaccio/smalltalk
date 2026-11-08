@@ -15,9 +15,11 @@ Object subclass: LineEditor [
   history [ ^history ]
   line [ ^line ]
   cursor [ ^cursor ]
+  "ajoute à l'historique ; vrai si l'entrée est nouvelle"
   remember: aString [
-    (aString isEmpty or: [history notEmpty and: [history last = aString]])
-      ifFalse: [history add: aString]
+    (aString isEmpty or: [history notEmpty and: [history last = aString]]) ifTrue: [^false].
+    history add: aString.
+    ^true
   ]
 
   "Lit une ligne : renvoie la chaîne, #eof (Ctrl-D sur ligne vide / fin d'entrée) ou #abort (Ctrl-C)"
@@ -266,6 +268,7 @@ Object subclass: LineEditor [
 
 Object subclass: Shell [
   Editor := nil.
+  Started := false.
   Pending := nil.
   Quiet := false.
   Shell class >> editor [
@@ -333,6 +336,8 @@ Object subclass: Shell [
   Shell class >> readInput [
     | text r done result ed first |
     ed := self editor.
+    Started ifFalse: [Started := true. self startup].
+    Pending notNil ifTrue: [r := Pending. Pending := nil. ^r].
     text := ''. done := false. result := nil.
     [done] whileFalse: [
       first := text isEmpty.
@@ -342,7 +347,7 @@ Object subclass: Shell [
         ifFalse: [
           text := first ifTrue: [r] ifFalse: [text, (Utf8 encode: 10), r].
           (self isIncomplete: text) ifFalse: [
-            ed remember: text.
+            (ed remember: text) ifTrue: [self saveEntry: text].
             (self trim: text) isEmpty
               ifTrue: [text := '']
               ifFalse: [
@@ -367,6 +372,64 @@ Object subclass: Shell [
       ^false].
     Transcript show: (Ansi red: 'commande inconnue : ', cmd); nl.
     ^false
+  ]
+
+  "--- historique persistant (~/.st_history, une entrée par ligne : antislash et retour à la ligne échappés) et fichier de démarrage ~/.strc"
+  Shell class >> homeFile: name [
+    | home |
+    home := Fs getenv: 'HOME'.
+    ^home isNil ifTrue: [nil] ifFalse: [Fs join: home with: name]
+  ]
+  Shell class >> historyPath [ ^self homeFile: '.st_history' ]
+  Shell class >> encodeEntry: s [
+    | out b |
+    out := ''.
+    1 to: s size do: [:i |
+      b := (s at: i) value.
+      out := out , (b = 92 ifTrue: ['\\'] ifFalse: [b = 10 ifTrue: ['\n'] ifFalse: [s copyFrom: i to: i]])].
+    ^out
+  ]
+  Shell class >> decodeEntry: s [
+    | out i n b |
+    out := ''. i := 1. n := s size.
+    [i <= n] whileTrue: [
+      b := (s at: i) value.
+      (b = 92 and: [i < n])
+        ifTrue: [
+          i := i + 1.
+          out := out , ((s at: i) value = 110 ifTrue: [String new: 1 withAll: (Character value: 10)] ifFalse: [s copyFrom: i to: i])]
+        ifFalse: [out := out , (s copyFrom: i to: i)].
+      i := i + 1].
+    ^out
+  ]
+  Shell class >> saveEntry: text [
+    | path |
+    path := self historyPath.
+    path isNil ifFalse: [Fs sys: 13 a: path b: (self encodeEntry: text) , (String new: 1 withAll: (Character value: 10))]
+  ]
+  Shell class >> loadHistory [
+    | path lines first |
+    path := self historyPath.
+    path isNil ifTrue: [^nil].
+    (Fs sys: 11 a: path b: nil) < 0 ifTrue: [^nil].
+    lines := Fs primFetch splitLines.
+    first := (lines size - 999) max: 1.
+    first to: lines size do: [:i | self editor remember: (self decodeEntry: (lines at: i))].
+    "le fichier ne grossit pas indéfiniment"
+    lines size > 2000 ifTrue: [
+      Fs sys: 12 a: path b: (self historyText: lines from: first)]
+  ]
+  Shell class >> historyText: lines from: first [
+    | out nl |
+    out := ''. nl := String new: 1 withAll: (Character value: 10).
+    first to: lines size do: [:i | out := out , (lines at: i) , nl].
+    ^out
+  ]
+  Shell class >> startup [
+    | rc |
+    self loadHistory.
+    rc := self homeFile: '.strc'.
+    (rc notNil and: [(Fs exists: rc) and: [(Fs isDirectory: rc) not]]) ifTrue: [self load: rc]
   ]
 
   "charge un fichier .st : son texte est évalué par le REPL (sans afficher de résultat)"
