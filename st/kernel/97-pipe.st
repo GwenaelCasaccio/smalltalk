@@ -44,7 +44,13 @@ Object subclass: Pipe [
   ]
   Pipe class >> where: aBlock [ ^self over: [:c | c select: aBlock] ]
   Pipe class >> each: aBlock [ ^self over: [:c | c collect: aBlock] ]
-  Pipe class >> grep: pattern [ ^self over: [:c | c select: [:e | e displayString includesSubstring: pattern]] ]
+  Pipe class >> grep: pattern [ ^self grep: pattern ignoringCase: false ]
+  Pipe class >> grep: pattern ignoringCase: ic [
+    | rx |
+    rx := Regex on: pattern ignoreCase: ic.
+    ^self over: [:c | c select: [:e | rx matches: e displayString]]
+  ]
+  Pipe class >> grepFixed: pattern [ ^self over: [:c | c select: [:e | e displayString includesSubstring: pattern]] ]
   Pipe class >> sortBy: aBlock [ ^self over: [:c | c asArray sort: [:a :b | (aBlock value: a) <= (aBlock value: b)]; yourself] ]
   Pipe class >> first: n [ ^self over: [:c | self take: n from: c] ]
   Pipe class >> last: n [

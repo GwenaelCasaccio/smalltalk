@@ -1,0 +1,37 @@
+OrderedCollection (GrepMatch(a.st:1: alpha one) )
+OrderedCollection (GrepMatch(a.st:1: alpha one) GrepMatch(a.st:3: gamma ONE) )
+OrderedCollection (GrepMatch(a.st:2: Beta two) )
+1
+2
+2
+OrderedCollection ('./.hid/d.st' './a.st' './b.txt' './sub/c.st' )
+OrderedCollection ('./.hid/d.st' './a.st' './sub/c.st' )
+1
+1
+1
+7
+10
+sub/c.st-2- one.two
+sub/c.st:3: y
+sub/c.st-4- z
+OrderedCollection (true false true )
+OrderedCollection ()
+OrderedCollection (GrepMatch(b.txt:2: one more) )
+[35mb.txt[0m[36m:[0m[32m2[0m[36m:[0m [1;31mone[0m more
+true
+nope.txt: No such file or directory
+sub: is a directory (use inAll:)
+nothing to repeat at 1 in *one
+2
+5
+OrderedCollection ('abc' 'abd' )
+'a.st:1: alpha one
+a.st:3: gamma ONE
+'
+  grep grep: re in: file                 lines of a file (or a list of files, FileEntries, a glob) matching the regex re
+  grep grep: re inAll: dir                recursive (hidden files included, binary files and links skipped)
+  grep grep: re inAll: dir matching: '*.st'   only files whose name matches the glob
+  grep grep: re in: file context: n       also n lines around each match
+  ... options: #(#ignoreCase #invert #fixed #count #files)   (works with every form above)
+  Regex: . * + ? [abc] [^a-z] ^ $ | \d \w \s \D \W \S ; #fixed searches the text as is
+  Result: GrepMatch objects (file line text from to), or a number with #count, or file names with #files
