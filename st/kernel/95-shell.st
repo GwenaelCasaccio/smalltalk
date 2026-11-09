@@ -458,13 +458,15 @@ Object subclass: Shell [
   "affiche le nom des touches pressées jusqu'à Ctrl-C"
   Shell class >> keyTester [
     | ev done |
-    Transcript showCr: (Ansi gray: 'Appuyez sur des touches (Ctrl-C pour terminer)').
+    Transcript showCr: (Ansi gray: 'Appuyez sur des touches ou cliquez (Ctrl-C pour terminer)').
+    Transcript show: Ansi mouseOn.
     done := false.
     [done] whileFalse: [
       ev := Terminal readEvent.
       ev < 0 ifTrue: [done := true] ifFalse: [
         Transcript show: (Ansi yellow: (Key describe: ev)); show: ' '; show: ev printString; nl.
-        ((Key ctrl: ev) and: [(Key code: ev) = 99]) ifTrue: [done := true]]]
+        ((Key ctrl: ev) and: [(Key code: ev) = 99]) ifTrue: [done := true]]].
+    Transcript show: Ansi mouseOff
   ]
 
   Shell class >> printResult: v [

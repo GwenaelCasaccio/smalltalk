@@ -341,3 +341,12 @@ fn silent_successful_runs_print_no_result_line() {
     assert_eq!(out.matches("=> ").count(), 1, "{out:?}");
     assert!(out.contains("[exit 1]"), "{out:?}");
 }
+
+#[test]
+fn mouse_events_reach_smalltalk_and_are_ignored_by_the_line_editor() {
+    let click = mouse_event(MOUSE_LEFT, MOUSE_PRESS, 4, 2, 0);
+    let out = session(vec![typed("1 +"), vec![click, mouse_event(MOUSE_WHEEL_UP, MOUSE_PRESS, 0, 0, 0)], typed(" 2\n")]);
+    assert!(out.contains("st> 1 + 2\n=> 3\n"), "{out:?}");
+    let out = session(vec![typed(":keys\n"), vec![mouse_event(MOUSE_RIGHT, MOUSE_DRAG, 299, 119, CTRL), ctrl('c')]]);
+    assert!(out.contains("ctrl+mouse-right-drag@299,119"), "{out:?}");
+}

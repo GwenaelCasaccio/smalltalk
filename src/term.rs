@@ -3,6 +3,9 @@
 //! Un événement est un `u64` : bits 0..24 = code (point de code Unicode ou touche spéciale
 //! `KEY_*` ≥ 0x110000), bits 24..28 = modificateurs (`SHIFT`, `ALT`, `CTRL`, `SUPER`).
 //! `u64::MAX` signifie fin de l'entrée. ⌘ (super) n'est transmis que par le protocole kitty.
+//!
+//! Souris (SGR 1006) : code `KEY_MOUSE + bouton*4 + action`, modificateurs comme pour les touches,
+//! colonne (0 = gauche) aux bits 32..46 et ligne (0 = haut) aux bits 46..60.
 
 use std::io::Write;
 use std::time::Duration;
@@ -32,9 +35,68 @@ pub const KEY_DELETE: u64 = SPECIAL + 10;
 pub const KEY_F1: u64 = SPECIAL + 16;
 pub const KEY_PASTE_START: u64 = SPECIAL + 40;
 pub const KEY_PASTE_END: u64 = SPECIAL + 41;
+/// Événements souris : `KEY_MOUSE + bouton * 4 + action` (32 codes).
+pub const KEY_MOUSE: u64 = SPECIAL + 64;
+pub const MOUSE_LEFT: u64 = 0;
+pub const MOUSE_MIDDLE: u64 = 1;
+pub const MOUSE_RIGHT: u64 = 2;
+/// déplacement sans bouton appuyé
+pub const MOUSE_NONE: u64 = 3;
+pub const MOUSE_WHEEL_UP: u64 = 4;
+pub const MOUSE_WHEEL_DOWN: u64 = 5;
+pub const MOUSE_WHEEL_LEFT: u64 = 6;
+pub const MOUSE_WHEEL_RIGHT: u64 = 7;
+pub const MOUSE_PRESS: u64 = 0;
+pub const MOUSE_RELEASE: u64 = 1;
+pub const MOUSE_DRAG: u64 = 2;
+const POS_MASK: u64 = (1 << 14) - 1;
 
 pub fn key_code(ev: u64) -> u64 {
     ev & CODE_MASK
+}
+
+/// Événement souris ; `x`, `y` à partir de 0 (bornés à 16383).
+pub fn mouse_event(button: u64, action: u64, x: u64, y: u64, mods: u64) -> u64 {
+    (KEY_MOUSE + button * 4 + action) | mods | (x.min(POS_MASK) << 32) | (y.min(POS_MASK) << 46)
+}
+
+pub fn is_mouse(ev: u64) -> bool {
+    (KEY_MOUSE..KEY_MOUSE + 32).contains(&key_code(ev))
+}
+
+/// (bouton, action, colonne, ligne) d'un événement souris.
+pub fn mouse_parts(ev: u64) -> (u64, u64, u64, u64) {
+    let c = key_code(ev) - KEY_MOUSE;
+    (c / 4, c % 4, (ev >> 32) & POS_MASK, (ev >> 46) & POS_MASK)
+}
+
+/// `CSI < b ; x ; y M|m` (SGR 1006), `body` = octets entre `<` et le final.
+fn parse_sgr_mouse(body: &[u8], fin: u8, n: usize) -> Parsed {
+    let p: Vec<Option<u64>> = csi_params(body);
+    let (Some(Some(b)), Some(Some(x)), Some(Some(y))) = (p.first(), p.get(1), p.get(2)) else {
+        return Parsed::Skip(n);
+    };
+    let (b, x, y) = (*b, x.saturating_sub(1), y.saturating_sub(1));
+    let mut mods = 0;
+    if b & 4 != 0 {
+        mods |= SHIFT;
+    }
+    if b & 8 != 0 {
+        mods |= ALT;
+    }
+    if b & 16 != 0 {
+        mods |= CTRL;
+    }
+    let (button, action) = if b & 64 != 0 {
+        (MOUSE_WHEEL_UP + (b & 3), MOUSE_PRESS)
+    } else if b & 32 != 0 {
+        (b & 3, MOUSE_DRAG)
+    } else if fin == b'm' {
+        (b & 3, MOUSE_RELEASE)
+    } else {
+        (b & 3, MOUSE_PRESS)
+    };
+    Parsed::Key(mouse_event(button, action, x, y, mods), n)
 }
 
 /// Terminal vu par la VM.
@@ -84,6 +146,9 @@ fn parse_csi(buf: &[u8]) -> Parsed {
     };
     let fin = buf[2 + end];
     let n = 3 + end;
+    if buf[2] == b'<' {
+        return if fin == b'M' || fin == b'm' { parse_sgr_mouse(&buf[3..2 + end], fin, n) } else { Parsed::Skip(n) };
+    }
     let params = csi_params(&buf[2..2 + end]);
     let p0 = params.first().copied().flatten();
     let m = mods_of(params.get(1).copied().flatten());
@@ -302,7 +367,8 @@ impl StdIo {
         if self.kitty {
             reset.extend_from_slice(b"\x1b[<u");
         }
-        reset.extend_from_slice(b"\x1b[?2004l\x1b[0m");
+        // souris éventuellement activée par le programme Smalltalk
+        reset.extend_from_slice(b"\x1b[?1006l\x1b[?1002l\x1b[?1000l\x1b[?2004l\x1b[0m");
         let _ = std::io::stdout().write_all(&self.out);
         let _ = std::io::stdout().write_all(&reset);
         let _ = std::io::stdout().flush();
@@ -522,6 +588,49 @@ mod tests {
     fn paste_markers_and_ignored_sequences() {
         assert_eq!(decode_all(b"\x1b[200~hi\x1b[201~"), [KEY_PASTE_START, k('h'), k('i'), KEY_PASTE_END]);
         assert_eq!(decode_all(b"\x1b[I\x1b[Ox"), [k('x')]);
+    }
+
+    #[test]
+    fn sgr_mouse_press_release_drag() {
+        assert_eq!(decode_all(b"\x1b[<0;10;5M"), [mouse_event(MOUSE_LEFT, MOUSE_PRESS, 9, 4, 0)]);
+        assert_eq!(decode_all(b"\x1b[<0;10;5m"), [mouse_event(MOUSE_LEFT, MOUSE_RELEASE, 9, 4, 0)]);
+        assert_eq!(decode_all(b"\x1b[<2;1;1M"), [mouse_event(MOUSE_RIGHT, MOUSE_PRESS, 0, 0, 0)]);
+        assert_eq!(decode_all(b"\x1b[<1;3;3M"), [mouse_event(MOUSE_MIDDLE, MOUSE_PRESS, 2, 2, 0)]);
+        assert_eq!(decode_all(b"\x1b[<32;20;7M"), [mouse_event(MOUSE_LEFT, MOUSE_DRAG, 19, 6, 0)]);
+        assert_eq!(decode_all(b"\x1b[<35;4;2M"), [mouse_event(MOUSE_NONE, MOUSE_DRAG, 3, 1, 0)]);
+    }
+
+    #[test]
+    fn sgr_mouse_wheel_and_modifiers() {
+        assert_eq!(decode_all(b"\x1b[<64;5;5M"), [mouse_event(MOUSE_WHEEL_UP, MOUSE_PRESS, 4, 4, 0)]);
+        assert_eq!(decode_all(b"\x1b[<65;5;5M"), [mouse_event(MOUSE_WHEEL_DOWN, MOUSE_PRESS, 4, 4, 0)]);
+        assert_eq!(decode_all(b"\x1b[<4;2;2M"), [mouse_event(MOUSE_LEFT, MOUSE_PRESS, 1, 1, SHIFT)]);
+        assert_eq!(decode_all(b"\x1b[<24;2;2M"), [mouse_event(MOUSE_LEFT, MOUSE_PRESS, 1, 1, ALT | CTRL)]);
+    }
+
+    #[test]
+    fn sgr_mouse_parts_and_large_positions() {
+        let ev = decode_all(b"\x1b[<0;300;120M")[0];
+        assert!(is_mouse(ev) && !is_mouse(KEY_UP) && !is_mouse(k('a')));
+        assert_eq!(mouse_parts(ev), (MOUSE_LEFT, MOUSE_PRESS, 299, 119));
+        assert_eq!(mouse_parts(mouse_event(MOUSE_RIGHT, MOUSE_DRAG, 99_999, 7, CTRL)), (MOUSE_RIGHT, MOUSE_DRAG, 16383, 7));
+        // l'événement reste un SmallInteger positif côté Smalltalk (< 2^62)
+        assert!(mouse_event(MOUSE_WHEEL_RIGHT, MOUSE_DRAG, 16383, 16383, SUPER) < 1 << 62);
+    }
+
+    #[test]
+    fn sgr_mouse_split_and_malformed() {
+        let mut d = KeyDecoder::new();
+        let mut out = Vec::new();
+        for &b in b"\x1b[<0;1" {
+            d.feed(b, &mut out);
+        }
+        assert!(out.is_empty() && d.pending());
+        for &b in b"2;3Mx" {
+            d.feed(b, &mut out);
+        }
+        assert_eq!(out, [mouse_event(MOUSE_LEFT, MOUSE_PRESS, 11, 2, 0), k('x')]);
+        assert_eq!(decode_all(b"\x1b[<0;1Mx\x1b[<uy"), [k('x'), k('y')]);
     }
 
     #[test]

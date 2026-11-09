@@ -34,6 +34,9 @@ Object subclass: Key [
   Key class >> pasteStart [ ^1114152 ]
   Key class >> pasteEnd [ ^1114153 ]
   Key class >> isSpecial: code [ ^code >= 1114112 ]
+  "souris : code = 1114176 + bouton*4 + action, colonne aux bits 32.., ligne aux bits 46.."
+  Key class >> mouseBase [ ^1114176 ]
+  Key class >> isMouse: ev [ | c | c := self code: ev. ^c >= 1114176 and: [c < 1114208] ]
   "F1 = 1114128"
   Key class >> function: n [ ^1114127 + n ]
 
@@ -51,11 +54,59 @@ Object subclass: Key [
     code = 27 ifTrue: [s nextPutAll: 'esc'] ifFalse: [
     code = 127 ifTrue: [s nextPutAll: 'backspace'] ifFalse: [
     code = 32 ifTrue: [s nextPutAll: 'space'] ifFalse: [
+    (self isMouse: ev) ifTrue: [s nextPutAll: (MouseEvent from: ev) describe] ifFalse: [
     code >= 1114128 ifTrue: [s nextPut: $F; nextPutAll: (code - 1114127) printString] ifFalse: [
     code >= 1114112 ifTrue: [s nextPutAll: (#('up' 'down' 'right' 'left' 'home' 'end' 'pageup' 'pagedown' 'insert' 'delete') at: code - 1114112)] ifFalse: [
-    code < 128 ifTrue: [s nextPut: (Character value: code)] ifFalse: [s nextPutAll: (Utf8 encode: code)]]]]]]]].
+    code < 128 ifTrue: [s nextPut: (Character value: code)] ifFalse: [s nextPutAll: (Utf8 encode: code)]]]]]]]]].
     ^s contents
   ]
+]
+
+Object subclass: MouseEvent [
+  | button action x y mods |
+  "boutons : 0 gauche 1 milieu 2 droit 3 aucun (déplacement) 4/5 molette haut/bas 6/7 gauche/droite ;
+   actions : 0 appui 1 relâche 2 glisser ; x, y à partir de 0"
+  MouseEvent class >> from: ev [ ^self basicNew setFrom: ev ]
+  MouseEvent class >> button: b action: a x: px y: py [ ^self basicNew setButton: b action: a x: px y: py mods: 0 ]
+  "événement brut, comme le décode le terminal (tests)"
+  MouseEvent class >> encode: b action: a x: px y: py mods: m [
+    ^(((Key mouseBase + (b * 4) + a) bitOr: (m bitShift: 24)) bitOr: (px bitShift: 32)) bitOr: (py bitShift: 46)
+  ]
+  setFrom: ev [
+    | c |
+    c := (Key code: ev) - Key mouseBase.
+    button := c // 4. action := c \\ 4.
+    x := (ev bitShift: -32) bitAnd: 16383. y := (ev bitShift: -46) bitAnd: 16383.
+    mods := (ev bitShift: -24) bitAnd: 15
+  ]
+  setButton: b action: a x: px y: py mods: m [ button := b. action := a. x := px. y := py. mods := m ]
+  button [ ^button ]
+  action [ ^action ]
+  x [ ^x ]
+  y [ ^y ]
+  mods [ ^mods ]
+  isPress [ ^action = 0 and: [button < 3] ]
+  isRelease [ ^action = 1 ]
+  isDrag [ ^action = 2 ]
+  isLeft [ ^button = 0 ]
+  isMiddle [ ^button = 1 ]
+  isRight [ ^button = 2 ]
+  isWheel [ ^button >= 4 ]
+  isWheelUp [ ^button = 4 ]
+  isWheelDown [ ^button = 5 ]
+  shift [ ^mods \\ 2 = 1 ]
+  alt [ ^mods // 2 \\ 2 = 1 ]
+  ctrl [ ^mods // 4 \\ 2 = 1 ]
+  describe [
+    | s |
+    s := WriteStream on: (String new: 24).
+    s nextPutAll: 'mouse-'.
+    s nextPutAll: (#('left' 'middle' 'right' 'none' 'wheelup' 'wheeldown' 'wheelleft' 'wheelright') at: button + 1).
+    button < 4 ifTrue: [s nextPut: $-; nextPutAll: (#('press' 'release' 'drag' '?') at: action + 1)].
+    s nextPut: $@; print: x; nextPut: $,; print: y.
+    ^s contents
+  ]
+  printOn: aStream [ aStream nextPutAll: 'MouseEvent('; nextPutAll: self describe; nextPut: $) ]
 ]
 
 Object subclass: Utf8 [
@@ -108,6 +159,13 @@ Object subclass: Ansi [
   Ansi class >> right: n [ ^self csi: n printString, 'C' ]
   Ansi class >> left: n [ ^self csi: n printString, 'D' ]
   Ansi class >> hideCursor [ ^self csi: '?25l' ]
+  "ligne, colonne à partir de 1"
+  Ansi class >> moveTo: row column: col [ ^self csi: row printString, ';', col printString, 'H' ]
+  Ansi class >> altScreenOn [ ^self csi: '?1049h' ]
+  Ansi class >> altScreenOff [ ^self csi: '?1049l' ]
+  "clic, glisser (1002) et coordonnées SGR (1006)"
+  Ansi class >> mouseOn [ ^(self csi: '?1000h'), (self csi: '?1002h'), (self csi: '?1006h') ]
+  Ansi class >> mouseOff [ ^(self csi: '?1006l'), (self csi: '?1002l'), (self csi: '?1000l') ]
   Ansi class >> showCursor [ ^self csi: '?25h' ]
   Ansi class >> wrap: aString with: code [ ^(self csi: code, 'm'), aString, self reset ]
   Ansi class >> black: s [ ^self wrap: s with: '30' ]

@@ -1,0 +1,16 @@
+true
+false
+false
+MouseEvent(mouse-left-press@9,4)
+true
+true
+9
+4
+'mouse-right-drag@299,119'
+true
+false
+true
+true
+true
+'shift+mouse-wheelup@1,2'
+'mouse-left-press@16383,16383'
