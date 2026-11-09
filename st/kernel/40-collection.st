@@ -242,6 +242,27 @@ Collection subclass: OrderedCollection [
     items := n
   ]
   addAll: aCollection [ aCollection do: [:e | self add: e]. ^aCollection ]
+  "insère x à la position i (1..size+1)"
+  add: x beforeIndex: i [
+    (i between: 1 and: self size + 1) ifFalse: [^self checkIndex: i].
+    lastIndex = items size ifTrue: [self grow].
+    lastIndex := lastIndex + 1.
+    firstIndex + i - 1 < lastIndex ifTrue: [
+      items primReplaceFrom: firstIndex + i to: lastIndex with: items startingAt: firstIndex + i - 1].
+    items at: firstIndex + i - 1 put: x.
+    ^x
+  ]
+  removeIndex: i [
+    | x |
+    (i between: 1 and: self size) ifFalse: [^self checkIndex: i].
+    x := items at: firstIndex + i - 1.
+    firstIndex + i - 1 < lastIndex ifTrue: [
+      items primReplaceFrom: firstIndex + i - 1 to: lastIndex - 1 with: items startingAt: firstIndex + i].
+    items at: lastIndex put: nil.
+    lastIndex := lastIndex - 1.
+    ^x
+  ]
+  removeAll [ self init: 8 ]
   removeFirst [
     | x |
     self isEmpty ifTrue: [^self error: 'access beyond end of object'].

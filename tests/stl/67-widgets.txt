@@ -1,0 +1,93 @@
+      Bonjour
+
+ gauche      droite
+'fg=0,bg=7'
+0
+4
+1
+beta
+gamma
+delta
+'fg=15,bg=4,bold'
+0
+'epsilon'
+'epsilon'
+('alpha' 'beta' 'gamma' 'delta' 'alpha' 'epsilon' 'open epsilon' 'delta' )
+('gamma' 'open gamma' )
+2
+false
+2
+nil
+false
+'abcd'
+'abcd
+été€'
+1
+8
+4
+'abcd
+ét€'
+'abcdét€'
+'abcdt€'
+2->11
+'he'
+'hello worldhe'
+13
+''
+'hello worldhe'
+'hello worldhehello worldhe'
+'n
+deux
+t'
+'urois'
+8
+4
+7
+'foo bar'
+'foo barA
+B'
+'B'
+1
+l2
+l3
+l4
+0->2
+'inverse'
+'plain'
+'pqrstuvwxyz'
+11
+'bc def
+gh'
+'abc def
+ghi jkl'
+false
+false
+('ls' 'pwd' )
+''
+'pwd'
+'ls'
+''
+'a b'
+false
+(Rect(0,0 10x2) Rect(11,0 10x2) )
+(Rect(0,0 6x2) Rect(7,0 14x2) )
+gauche│droite
+      │
+'droite'
+true
+true
+(Rect(0,0 10x2) Rect(11,0 10x2) )
+false
+(Rect(0,0 10x3) Rect(0,4 10x3) Rect(0,8 10x3) )
+2
+true
+Rect(0,0 11x5)
+Rect(9,1 11x5)
+
+         ┌─────────┐
+         │ Ouvrir  │
+         │ Fermer  │
+         │ Quitter │
+         └─────────┘
+('Fermer' #close )
+('Quitter' #quit nil 'Ouvrir' #open nil )

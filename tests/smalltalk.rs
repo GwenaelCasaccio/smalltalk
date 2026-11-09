@@ -26,35 +26,68 @@ fn runtime_programs() {
     let runtime: Vec<String> = sorted(&root().join("st")).iter().map(|p| fs::read_to_string(p).unwrap()).collect();
     let tests = sorted(&root().join("tests/st"));
     assert!(!tests.is_empty());
-    for t in tests {
-        let name = t.file_name().unwrap().to_string_lossy().into_owned();
-        let mut srcs: Vec<String> = runtime.clone();
-        srcs.push(fs::read_to_string(&t).unwrap());
-        let refs: Vec<&str> = srcs.iter().map(String::as_str).collect();
-        let opts = CompileOptions { heap_cells: 1 << 22, prelude: true };
-        let compiled = compile_many(&refs, &opts).unwrap_or_else(|e| panic!("{name}: {e}"));
-        let mut vm = compiled.vm(1 << 16).unwrap();
-        let failure = t.with_extension("err");
-        if failure.exists() {
-            let expected = fs::read_to_string(failure).unwrap();
-            assert!(vm.run().is_err(), "{name}: une erreur était attendue");
-            let text = String::from_utf8_lossy(&vm.text()).into_owned();
-            assert!(text.contains(expected.trim()), "{name}: texte = {text:?}");
-            continue;
+    let next = std::sync::atomic::AtomicUsize::new(0);
+    let failures = std::sync::Mutex::new(Vec::new());
+    let workers = std::thread::available_parallelism().map_or(4, |n| n.get()).min(tests.len());
+    std::thread::scope(|scope| {
+        for _ in 0..workers {
+            scope.spawn(|| {
+                loop {
+                    let i = next.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                    let Some(t) = tests.get(i) else { break };
+                    if let Err(msg) = run_runtime_test(t, &runtime) {
+                        failures.lock().unwrap().push(msg);
+                    }
+                }
+            });
         }
-        if let Err(e) = vm.run() {
-            panic!("{name}: {e}\noutput {:?}\ntext {}\n{}", vm.output(), String::from_utf8_lossy(&vm.text()), compiled.backtrace(&vm).join("\n"));
+    });
+    let failures = failures.into_inner().unwrap();
+    assert!(failures.is_empty(), "{}", failures.join("\n\n"));
+}
+
+fn run_runtime_test(t: &Path, runtime: &[String]) -> Result<(), String> {
+    let name = t.file_name().unwrap().to_string_lossy().into_owned();
+    let mut srcs: Vec<String> = runtime.to_vec();
+    srcs.push(fs::read_to_string(t).unwrap());
+    let refs: Vec<&str> = srcs.iter().map(String::as_str).collect();
+    let opts = CompileOptions { heap_cells: 1 << 22, prelude: true };
+    let compiled = compile_many(&refs, &opts).map_err(|e| format!("{name}: {e}"))?;
+    let mut vm = compiled.vm(1 << 16).unwrap();
+    let failure = t.with_extension("err");
+    if failure.exists() {
+        let expected = fs::read_to_string(failure).unwrap();
+        if vm.run().is_ok() {
+            return Err(format!("{name}: une erreur était attendue"));
         }
-        let expected = fs::read_to_string(t.with_extension("out")).unwrap_or_default();
-        let mut got = String::new();
-        for o in vm.output() {
-            got.push_str(&format!("{o}\n"));
+        let text = String::from_utf8_lossy(&vm.text()).into_owned();
+        if !text.contains(expected.trim()) {
+            return Err(format!("{name}: texte = {text:?}"));
         }
-        assert_eq!(got.trim(), expected.trim(), "{name}");
-        if let Ok(text) = fs::read_to_string(t.with_extension("txt")) {
-            assert_eq!(String::from_utf8_lossy(&vm.text()), text, "{name}: texte");
-        }
+        return Ok(());
     }
+    if let Err(e) = vm.run() {
+        return Err(format!(
+            "{name}: {e}\noutput {:?}\ntext {}\n{}",
+            vm.output(),
+            String::from_utf8_lossy(&vm.text()),
+            compiled.backtrace(&vm).join("\n")
+        ));
+    }
+    let expected = fs::read_to_string(t.with_extension("out")).unwrap_or_default();
+    let mut got = String::new();
+    for o in vm.output() {
+        got.push_str(&format!("{o}\n"));
+    }
+    if got.trim() != expected.trim() {
+        return Err(format!("{name}: sortie {got:?}, attendu {expected:?}"));
+    }
+    if let Ok(text) = fs::read_to_string(t.with_extension("txt"))
+        && String::from_utf8_lossy(&vm.text()) != text
+    {
+        return Err(format!("{name}: texte"));
+    }
+    Ok(())
 }
 
 /// Échappe un texte pour un littéral de chaîne Lisp.
@@ -93,33 +126,61 @@ fn smalltalk_programs() {
         .collect();
     tests.sort();
     assert!(!tests.is_empty());
-    for t in tests {
-        let name = t.file_name().unwrap().to_string_lossy().into_owned();
-        let mut driver = String::from("(om-init! 4194304)\n");
-        for k in &kernel {
-            driver.push_str(&format!("(if (= (st-load! {}) 0) (trap 9))\n", lisp_string(k)));
+    // chaque programme recharge tout le noyau (~1 s) : les programmes tournent en parallèle
+    let next = std::sync::atomic::AtomicUsize::new(0);
+    let failures = std::sync::Mutex::new(Vec::new());
+    let workers = std::thread::available_parallelism().map_or(4, |n| n.get()).min(tests.len());
+    std::thread::scope(|scope| {
+        for _ in 0..workers {
+            scope.spawn(|| {
+                loop {
+                    let i = next.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                    let Some(t) = tests.get(i) else { break };
+                    if let Err(msg) = run_stl(t, &runtime, &kernel) {
+                        failures.lock().unwrap().push(msg);
+                    }
+                }
+            });
         }
-        let program = fs::read_to_string(&t).unwrap();
-        driver.push_str(&format!("(if (= (st-load! {}) 0) (trap 9))\n", lisp_string(&program)));
-        let mut srcs: Vec<&str> = runtime.iter().map(String::as_str).collect();
-        srcs.push(&driver);
-        let opts = CompileOptions { heap_cells: 1 << 23, prelude: true };
-        let compiled = compile_many(&srcs, &opts).unwrap_or_else(|e| panic!("{name}: {e}"));
-        let mut vm = compiled.vm(1 << 16).unwrap();
-        vm.set_fs(Box::new(vm::fs::MemFs::new().with_env("HOME", "/home")));
-        let result = vm.run();
-        let text = String::from_utf8_lossy(&vm.text()).into_owned();
-        let failure = t.with_extension("err");
-        if failure.exists() {
-            let expected = fs::read_to_string(failure).unwrap();
-            assert!(result.is_err(), "{name}: une erreur était attendue, texte = {text:?}");
-            assert!(text.contains(expected.trim()), "{name}: texte = {text:?}");
-            continue;
-        }
-        if let Err(e) = result {
-            panic!("{name}: {e}\ntext {text}\n{}", compiled.backtrace(&vm).join("\n"));
-        }
-        let expected = fs::read_to_string(t.with_extension("txt")).unwrap_or_default();
-        assert_eq!(text, expected, "{name}: texte");
+    });
+    let failures = failures.into_inner().unwrap();
+    assert!(failures.is_empty(), "{}", failures.join("\n\n"));
+}
+
+/// Charge le noyau puis le programme `t` ; compare le texte produit au `.txt` / `.err`.
+fn run_stl(t: &Path, runtime: &[String], kernel: &[String]) -> Result<(), String> {
+    let name = t.file_name().unwrap().to_string_lossy().into_owned();
+    let mut driver = String::from("(om-init! 4194304)\n");
+    for k in kernel {
+        driver.push_str(&format!("(if (= (st-load! {}) 0) (trap 9))\n", lisp_string(k)));
     }
+    let program = fs::read_to_string(t).unwrap();
+    driver.push_str(&format!("(if (= (st-load! {}) 0) (trap 9))\n", lisp_string(&program)));
+    let mut srcs: Vec<&str> = runtime.iter().map(String::as_str).collect();
+    srcs.push(&driver);
+    let opts = CompileOptions { heap_cells: 1 << 23, prelude: true };
+    let compiled = compile_many(&srcs, &opts).map_err(|e| format!("{name}: {e}"))?;
+    let mut vm = compiled.vm(1 << 16).unwrap();
+    vm.set_fs(Box::new(vm::fs::MemFs::new().with_env("HOME", "/home")));
+    let result = vm.run();
+    let text = String::from_utf8_lossy(&vm.text()).into_owned();
+    let failure = t.with_extension("err");
+    if failure.exists() {
+        let expected = fs::read_to_string(failure).unwrap();
+        if result.is_ok() {
+            return Err(format!("{name}: une erreur était attendue, texte = {text:?}"));
+        }
+        if !text.contains(expected.trim()) {
+            return Err(format!("{name}: texte = {text:?}"));
+        }
+        return Ok(());
+    }
+    if let Err(e) = result {
+        return Err(format!("{name}: {e}\ntext {text}\n{}", compiled.backtrace(&vm).join("\n")));
+    }
+    let expected = fs::read_to_string(t.with_extension("txt")).unwrap_or_default();
+    if text != expected {
+        return Err(format!("{name}: texte\n--- obtenu\n{text}\n--- attendu\n{expected}"));
+    }
+    Ok(())
 }

@@ -1,0 +1,742 @@
+"Noyau : widgets de l'interface texte. Une View a des bornes relatives à son parent, se dessine
+ sur un Canvas déjà réduit à ses bornes (`drawOn:`) et traite les événements :
+ `handleKey: ev` (entier brut, voir Key) et `handleMouse: aMouseEvent` (coordonnées locales) rendent
+ true si l'événement est consommé. Le focus est attribué par la fenêtre (`focused:`).
+ Pas de retour non local : jamais de `^` dans un bloc non inliné (do:, collect:…)."
+
+Key class extend [
+  withShift: code [ ^code bitOr: 16777216 ]
+  withAlt: code [ ^code bitOr: 33554432 ]
+  withCtrl: code [ ^code bitOr: 67108864 ]
+  withSuper: code [ ^code bitOr: 134217728 ]
+  "touche « nue » (sans modificateur)"
+  isPlain: ev [ ^ev < 16777216 ]
+  isPrintable: ev [ ^ev >= 32 and: [ev < 1114112 and: [ev ~= 127]] ]
+]
+
+Utf8 class extend [
+  "indice d'octet (0..size) du début de la colonne col (0..) de aString"
+  byteIndexOf: aString column: col [
+    | c i n |
+    c := 0. i := 0. n := aString size.
+    [i < n and: [c < col]] whileTrue: [
+      i := i + 1.
+      [i < n and: [self isContinuation: (aString at: i + 1) value]] whileTrue: [i := i + 1].
+      c := c + 1].
+    ^i
+  ]
+  "nombre de colonnes de aString (points de code)"
+  columnsOf: aString [ ^self widthOf: aString upTo: aString size ]
+]
+
+MouseEvent extend [
+  "copie aux coordonnées décalées (passage aux coordonnées d'une sous-vue)"
+  translatedX: dx y: dy [ ^MouseEvent basicNew setButton: button action: action x: x + dx y: y + dy mods: mods ]
+]
+
+"Couleurs de l'interface (attributs Attr) ; Theme current peut être remplacé"
+Object subclass: Theme [
+  | normal selected selectedFocus border borderFocus title titleFocus status menu menuSelected error dim accent |
+  Current := nil.
+  Theme class >> current [ Current isNil ifTrue: [Current := self basicNew setDefault]. ^Current ]
+  Theme class >> current: aTheme [ Current := aTheme ]
+  setDefault [
+    normal := Attr plain.
+    selected := Attr inverse.
+    selectedFocus := (Attr fg: 15 bg: 4) + Attr bold.
+    border := Attr fg: 8.
+    borderFocus := (Attr fg: 14) + Attr bold.
+    title := Attr fg: 7.
+    titleFocus := (Attr fg: 15) + Attr bold.
+    status := Attr fg: 0 bg: 7.
+    menu := Attr fg: 0 bg: 7.
+    menuSelected := Attr fg: 15 bg: 4.
+    error := (Attr fg: 9) + Attr bold.
+    dim := Attr fg: 8.
+    accent := Attr fg: 11
+  ]
+  normal [ ^normal ]
+  selected [ ^selected ]
+  selectedFocus [ ^selectedFocus ]
+  border [ ^border ]
+  borderFocus [ ^borderFocus ]
+  title [ ^title ]
+  titleFocus [ ^titleFocus ]
+  status [ ^status ]
+  menu [ ^menu ]
+  menuSelected [ ^menuSelected ]
+  error [ ^error ]
+  dim [ ^dim ]
+  accent [ ^accent ]
+]
+
+Object subclass: View [
+  | bounds parent focused |
+  View class >> new [ ^self basicNew initView ]
+  initView [ bounds := Rect x: 0 y: 0 width: 0 height: 0. focused := false ]
+  bounds [ ^bounds ]
+  bounds: aRect [ bounds := aRect. self layout ]
+  x: x y: y width: w height: h [ self bounds: (Rect x: x y: y width: w height: h) ]
+  width [ ^bounds width ]
+  height [ ^bounds height ]
+  parent [ ^parent ]
+  parent: aView [ parent := aView ]
+  "placement des sous-vues après un changement de bornes"
+  layout [ ]
+  children [ ^#() ]
+  theme [ ^Theme current ]
+
+  "--- focus"
+  canFocus [ ^false ]
+  hasFocus [ ^focused ]
+  focused: aBoolean [ focused := aBoolean ]
+  "vues focalisables, dans l'ordre (feuilles d'abord en profondeur)"
+  focusableViewsInto: aCollection [
+    self canFocus ifTrue: [aCollection add: self].
+    self children do: [:c | c focusableViewsInto: aCollection]
+  ]
+  focusableViews [ | r | r := OrderedCollection new. self focusableViewsInto: r. ^r ]
+  "la vue veut-elle recevoir Tab (sinon Tab change de focus)"
+  wantsTab [ ^false ]
+
+  "--- coordonnées"
+  "position absolue (écran) de l'origine de la vue"
+  absoluteX [ ^parent isNil ifTrue: [bounds x] ifFalse: [parent absoluteX + parent contentX + bounds x] ]
+  absoluteY [ ^parent isNil ifTrue: [bounds y] ifFalse: [parent absoluteY + parent contentY + bounds y] ]
+  "décalage du contenu (les sous-vues sont placées dans le contenu ; 1 pour une fenêtre à cadre)"
+  contentX [ ^0 ]
+  contentY [ ^0 ]
+  "vue la plus profonde sous le point local (x, y), ou self"
+  viewAtX: x y: y [
+    | cs c |
+    cs := self children.
+    cs size to: 1 by: -1 do: [:i |
+      c := cs at: i.
+      (c bounds containsX: x - self contentX y: y - self contentY)
+        ifTrue: [^c viewAtX: x - self contentX - c bounds x y: y - self contentY - c bounds y]].
+    ^self
+  ]
+
+  "--- dessin et événements"
+  drawOn: aCanvas [ ]
+  drawChildrenOn: aCanvas [
+    | inner |
+    inner := (self contentX = 0 and: [self contentY = 0])
+      ifTrue: [aCanvas]
+      ifFalse: [aCanvas sub: (Rect x: self contentX y: self contentY width: aCanvas width - (2 * self contentX) height: aCanvas height - (2 * self contentY))].
+    self children do: [:c | c drawOn: (inner sub: c bounds)]
+  ]
+  handleKey: ev [ ^false ]
+  handleMouse: m [ ^false ]
+  "dessine la vue seule sur un écran (tests)"
+  drawOnScreen: aScreen [ self drawOn: ((Canvas on: aScreen) sub: bounds) ]
+]
+
+View subclass: Label [
+  | text attr align |
+  Label class >> text: aString [ ^self new text: aString ]
+  initView [ super initView. text := ''. attr := nil. align := #left ]
+  text [ ^text ]
+  text: aString [ text := aString ]
+  attr: a [ attr := a ]
+  align: aSymbol [ align := aSymbol ]
+  drawOn: c [
+    | a n x |
+    a := attr isNil ifTrue: [self theme normal] ifFalse: [attr].
+    c fill: c bounds attr: a.
+    n := Utf8 columnsOf: text.
+    x := align == #center ifTrue: [(c width - n) // 2 max: 0] ifFalse: [align == #right ifTrue: [(c width - n) max: 0] ifFalse: [0]].
+    c text: text x: x y: 0 width: c width - x attr: a
+  ]
+]
+
+"Barre d'état : texte à gauche et à droite"
+View subclass: StatusBar [
+  | left right |
+  initView [ super initView. left := ''. right := '' ]
+  left [ ^left ]
+  left: aString [ left := aString ]
+  right: aString [ right := aString ]
+  drawOn: c [
+    | a n |
+    a := self theme status.
+    c fill: c bounds attr: a.
+    c text: left x: 1 y: 0 width: (c width - 2 max: 0) attr: a.
+    n := Utf8 columnsOf: right.
+    n > 0 ifTrue: [c text: right x: (c width - n - 1 max: 0) y: 0 width: n attr: a]
+  ]
+]
+
+"Liste à sélection unique. displayBlock : élément -> texte ; onSelect: [:item | ] ; onOpen: [:item | ]
+ (Entrée, ou clic sur l'élément déjà sélectionné)"
+View subclass: ListView [
+  | items selection top displayBlock onSelect onOpen |
+  initView [ super initView. items := #(). selection := 0. top := 0. displayBlock := [:e | e displayString] ]
+  canFocus [ ^true ]
+  items [ ^items ]
+  "remplace les éléments ; garde la sélection si possible"
+  items: aCollection [
+    items := aCollection asArray.
+    selection := selection min: items size.
+    top := top min: (items size - 1 max: 0).
+    self scrollToSelection
+  ]
+  displayBlock: aBlock [ displayBlock := aBlock ]
+  onSelect: aBlock [ onSelect := aBlock ]
+  onOpen: aBlock [ onOpen := aBlock ]
+  selection [ ^selection ]
+  selectedItem [ ^selection = 0 ifTrue: [nil] ifFalse: [items at: selection] ]
+  top [ ^top ]
+  "sélectionne l'indice i (0 = aucun) et prévient onSelect si elle change"
+  selection: i [
+    | j |
+    j := items isEmpty ifTrue: [0] ifFalse: [(i max: 1) min: items size].
+    i = 0 ifTrue: [j := 0].
+    j = selection ifTrue: [^self].
+    selection := j.
+    self scrollToSelection.
+    onSelect isNil ifFalse: [onSelect value: self selectedItem]
+  ]
+  selectItem: anObject [
+    1 to: items size do: [:i | (items at: i) = anObject ifTrue: [^self selection: i]].
+    ^self selection: 0
+  ]
+  open [ (selection > 0 and: [onOpen notNil]) ifTrue: [onOpen value: self selectedItem] ]
+  visibleRows [ ^bounds height max: 1 ]
+  scrollToSelection [
+    selection = 0 ifTrue: [^self].
+    selection - 1 < top ifTrue: [top := selection - 1].
+    selection - 1 >= (top + self visibleRows) ifTrue: [top := selection - self visibleRows]
+  ]
+  scrollBy: n [ top := ((top + n) min: (items size - self visibleRows max: 0)) max: 0 ]
+  textOf: item [ ^(displayBlock value: item) displayString ]
+  drawOn: c [
+    | t a i |
+    t := self theme.
+    c fill: c bounds attr: t normal.
+    0 to: c height - 1 do: [:row |
+      i := top + row + 1.
+      i <= items size ifTrue: [
+        a := i = selection ifTrue: [focused ifTrue: [t selectedFocus] ifFalse: [t selected]] ifFalse: [t normal].
+        c text: (self textOf: (items at: i)) x: 0 y: row width: c width attr: a]]
+  ]
+  "saut au prochain élément commençant par le caractère c (après la sélection)"
+  jumpTo: code [
+    | n k s |
+    n := items size.
+    1 to: n do: [:d |
+      k := (selection + d - 1) \\ n + 1.
+      s := self textOf: (items at: k).
+      (s notEmpty and: [(s at: 1) value = code]) ifTrue: [^self selection: k]].
+    ^self
+  ]
+  handleKey: ev [
+    | c |
+    c := Key code: ev.
+    items isEmpty ifTrue: [^false].
+    c = Key up ifTrue: [self selection: (selection - 1 max: 1). ^true].
+    c = Key down ifTrue: [self selection: selection + 1. ^true].
+    c = Key home ifTrue: [self selection: 1. ^true].
+    c = Key end ifTrue: [self selection: items size. ^true].
+    c = Key pageUp ifTrue: [self selection: (selection - self visibleRows max: 1). ^true].
+    c = Key pageDown ifTrue: [self selection: selection + self visibleRows. ^true].
+    c = Key enter ifTrue: [self open. ^true].
+    ((Key isPlain: ev) and: [c > 32 and: [c < 127]]) ifTrue: [self jumpTo: c. ^true].
+    ^false
+  ]
+  handleMouse: m [
+    | i |
+    m isWheelUp ifTrue: [self scrollBy: -3. ^true].
+    m isWheelDown ifTrue: [self scrollBy: 3. ^true].
+    (m isPress and: [m isLeft]) ifFalse: [^m isRelease or: [m isDrag]].
+    i := top + m y + 1.
+    i > items size ifTrue: [^true].
+    i = selection ifTrue: [self open] ifFalse: [self selection: i].
+    ^true
+  ]
+]
+
+"Texte multi-ligne éditable. Les lignes sont des String d'octets UTF-8 ; le curseur est
+ (ligne 0.., octet 0..) ; la sélection va de l'ancre au curseur."
+View subclass: TextView [
+  | lines row col goal top left anchorRow anchorCol readOnly onChange |
+  Clipboard := ''.
+  TextView class >> clipboard [ ^Clipboard ]
+  TextView class >> clipboard: aString [ Clipboard := aString ]
+  initView [
+    super initView.
+    lines := OrderedCollection new. lines add: ''.
+    row := 0. col := 0. goal := nil. top := 0. left := 0. readOnly := false
+  ]
+  canFocus [ ^true ]
+  wantsTab [ ^readOnly not ]
+  readOnly [ ^readOnly ]
+  readOnly: aBoolean [ readOnly := aBoolean ]
+  onChange: aBlock [ onChange := aBlock ]
+  changed [ onChange isNil ifFalse: [onChange value: self] ]
+
+  "--- contenu"
+  text [
+    | s |
+    s := WriteStream on: (String new: 64).
+    1 to: lines size do: [:i | s nextPutAll: (lines at: i). i < lines size ifTrue: [s nl]].
+    ^s contents
+  ]
+  text: aString [
+    | s |
+    lines := OrderedCollection new.
+    s := WriteStream on: (String new: 64).
+    1 to: aString size do: [:i | | ch |
+      ch := aString at: i.
+      ch value = 10 ifTrue: [lines add: s contents. s := WriteStream on: (String new: 64)] ifFalse: [s nextPut: ch]].
+    lines add: s contents.
+    row := 0. col := 0. top := 0. left := 0. goal := nil. anchorRow := nil
+  ]
+  lines [ ^lines ]
+  lineCount [ ^lines size ]
+  lineAt: r [ ^lines at: r + 1 ]
+  currentLine [ ^lines at: row + 1 ]
+  row [ ^row ]
+  col [ ^col ]
+  top [ ^top ]
+  "curseur en (ligne, octet), borné"
+  row: r col: c [
+    row := (r max: 0) min: lines size - 1.
+    col := (c max: 0) min: self currentLine size.
+    goal := nil.
+    self scrollToCursor
+  ]
+  moveToEnd [ self row: lines size - 1 col: (lines at: lines size) size ]
+  "colonne d'affichage du curseur"
+  cursorColumn [ ^Utf8 widthOf: self currentLine upTo: col ]
+  visibleRows [ ^bounds height max: 1 ]
+  scrollToCursor [
+    | cc |
+    row < top ifTrue: [top := row].
+    row >= (top + self visibleRows) ifTrue: [top := row - self visibleRows + 1].
+    cc := self cursorColumn.
+    cc < left ifTrue: [left := cc].
+    cc >= (left + (bounds width max: 1)) ifTrue: [left := cc - (bounds width max: 1) + 1]
+  ]
+  scrollBy: n [ top := ((top + n) min: (lines size - 1 max: 0)) max: 0 ]
+
+  "--- sélection"
+  hasSelection [ ^anchorRow notNil and: [anchorRow ~= row or: [anchorCol ~= col]] ]
+  clearSelection [ anchorRow := nil ]
+  startSelection [ anchorRow isNil ifTrue: [anchorRow := row. anchorCol := col] ]
+  selectAll [
+    anchorRow := 0. anchorCol := 0.
+    row := lines size - 1. col := (lines at: lines size) size. goal := nil.
+    self scrollToCursor
+  ]
+  "début et fin de la sélection : #(ligne octet ligne octet)"
+  selectionRange [
+    (anchorRow < row or: [anchorRow = row and: [anchorCol <= col]])
+      ifTrue: [^Array with: anchorRow with: anchorCol with: row with: col].
+    ^Array with: row with: col with: anchorRow with: anchorCol
+  ]
+  textFrom: r1 col: c1 to: r2 col: c2 [
+    | s |
+    r1 = r2 ifTrue: [^(lines at: r1 + 1) copyFrom: c1 + 1 to: c2].
+    s := WriteStream on: (String new: 64).
+    s nextPutAll: ((lines at: r1 + 1) copyFrom: c1 + 1 to: (lines at: r1 + 1) size); nl.
+    r1 + 1 to: r2 - 1 do: [:r | s nextPutAll: (lines at: r + 1); nl].
+    s nextPutAll: ((lines at: r2 + 1) copyFrom: 1 to: c2).
+    ^s contents
+  ]
+  selectedText [
+    | r |
+    self hasSelection ifFalse: [^''].
+    r := self selectionRange.
+    ^self textFrom: (r at: 1) col: (r at: 2) to: (r at: 3) col: (r at: 4)
+  ]
+  "sélection, ou à défaut la ligne du curseur (pour « do it »)"
+  selectionOrLine [ ^self hasSelection ifTrue: [self selectedText] ifFalse: [self currentLine] ]
+  deleteSelection [
+    | r head tail |
+    self hasSelection ifFalse: [^self].
+    r := self selectionRange.
+    head := (lines at: (r at: 1) + 1) copyFrom: 1 to: (r at: 2).
+    tail := (lines at: (r at: 3) + 1) copyFrom: (r at: 4) + 1 to: (lines at: (r at: 3) + 1) size.
+    (r at: 3) to: (r at: 1) + 1 by: -1 do: [:i | lines removeIndex: i + 1].
+    lines at: (r at: 1) + 1 put: head, tail.
+    anchorRow := nil.
+    self row: (r at: 1) col: (r at: 2)
+  ]
+
+  "--- édition"
+  insert: aString [
+    | line head tail start |
+    readOnly ifTrue: [^self].
+    self deleteSelection.
+    line := self currentLine.
+    head := line copyFrom: 1 to: col.
+    tail := line copyFrom: col + 1 to: line size.
+    start := 1.
+    1 to: aString size do: [:i |
+      (aString at: i) value = 10 ifTrue: [
+        lines at: row + 1 put: head, (aString copyFrom: start to: i - 1).
+        row := row + 1.
+        lines add: '' beforeIndex: row + 1.
+        head := ''.
+        start := i + 1]].
+    head := head, (aString copyFrom: start to: aString size).
+    lines at: row + 1 put: head, tail.
+    col := head size.
+    goal := nil.
+    self scrollToCursor.
+    self changed
+  ]
+  newline [ self insert: (String new: 1 withAll: (Character value: 10)) ]
+  backspace [
+    | line p prev |
+    readOnly ifTrue: [^self].
+    self hasSelection ifTrue: [self deleteSelection. ^self changed].
+    col > 0 ifTrue: [
+      line := self currentLine.
+      p := self leftOf: col in: line.
+      lines at: row + 1 put: (line copyFrom: 1 to: p), (line copyFrom: col + 1 to: line size).
+      col := p]
+    ifFalse: [
+      row > 0 ifTrue: [
+        prev := lines at: row.
+        lines at: row put: prev, self currentLine.
+        lines removeIndex: row + 1.
+        row := row - 1.
+        col := prev size]].
+    goal := nil.
+    self scrollToCursor.
+    self changed
+  ]
+  deleteForward [
+    | line p |
+    readOnly ifTrue: [^self].
+    self hasSelection ifTrue: [self deleteSelection. ^self changed].
+    line := self currentLine.
+    col < line size
+      ifTrue: [
+        p := self rightOf: col in: line.
+        lines at: row + 1 put: (line copyFrom: 1 to: col), (line copyFrom: p + 1 to: line size)]
+      ifFalse: [
+        row < (lines size - 1) ifTrue: [
+          lines at: row + 1 put: line, (lines at: row + 2).
+          lines removeIndex: row + 2]].
+    self changed
+  ]
+  killLine [
+    | line |
+    readOnly ifTrue: [^self].
+    line := self currentLine.
+    col < line size
+      ifTrue: [Clipboard := line copyFrom: col + 1 to: line size. lines at: row + 1 put: (line copyFrom: 1 to: col)]
+      ifFalse: [self deleteForward].
+    self changed
+  ]
+  copySelection [ self hasSelection ifTrue: [Clipboard := self selectedText] ]
+  cutSelection [ readOnly ifFalse: [self copySelection. self deleteSelection. self changed] ]
+  paste [ self insert: Clipboard ]
+
+  "--- déplacements (octets, en respectant UTF-8)"
+  leftOf: p in: line [
+    | q |
+    q := p - 1.
+    [q > 0 and: [Utf8 isContinuation: (line at: q + 1) value]] whileTrue: [q := q - 1].
+    ^q max: 0
+  ]
+  rightOf: p in: line [
+    | q |
+    q := p + 1.
+    [q < line size and: [Utf8 isContinuation: (line at: q + 1) value]] whileTrue: [q := q + 1].
+    ^q min: line size
+  ]
+  isWordByte: b [ ^b >= 128 or: [Highlighter isWordByte: b] ]
+  wordLeft [
+    | line p |
+    line := self currentLine. p := col.
+    [p > 0 and: [(self isWordByte: (line at: p) value) not]] whileTrue: [p := p - 1].
+    [p > 0 and: [self isWordByte: (line at: p) value]] whileTrue: [p := p - 1].
+    ^p
+  ]
+  wordRight [
+    | line p |
+    line := self currentLine. p := col.
+    [p < line size and: [(self isWordByte: (line at: p + 1) value) not]] whileTrue: [p := p + 1].
+    [p < line size and: [self isWordByte: (line at: p + 1) value]] whileTrue: [p := p + 1].
+    ^p
+  ]
+  moveLeft [
+    col > 0 ifTrue: [col := self leftOf: col in: self currentLine]
+      ifFalse: [row > 0 ifTrue: [row := row - 1. col := self currentLine size]].
+    goal := nil
+  ]
+  moveRight [
+    col < self currentLine size ifTrue: [col := self rightOf: col in: self currentLine]
+      ifFalse: [row < (lines size - 1) ifTrue: [row := row + 1. col := 0]].
+    goal := nil
+  ]
+  moveVertically: n [
+    | g |
+    g := goal isNil ifTrue: [self cursorColumn] ifFalse: [goal].
+    row := ((row + n) max: 0) min: lines size - 1.
+    col := Utf8 byteIndexOf: self currentLine column: g.
+    goal := g
+  ]
+  "applique un déplacement ; avec shift, étend la sélection"
+  move: aBlock extend: shift [
+    shift ifTrue: [self startSelection] ifFalse: [self clearSelection].
+    aBlock value.
+    self scrollToCursor
+  ]
+
+  handleKey: ev [
+    | c ctrl alt shift |
+    c := Key code: ev. ctrl := Key ctrl: ev. alt := Key alt: ev. shift := Key shift: ev.
+    c = Key left ifTrue: [self move: [(ctrl or: [alt]) ifTrue: [self moveLeft. col := self wordLeft] ifFalse: [self moveLeft]] extend: shift. ^true].
+    c = Key right ifTrue: [self move: [(ctrl or: [alt]) ifTrue: [col := self wordRight] ifFalse: [self moveRight]] extend: shift. ^true].
+    c = Key up ifTrue: [self move: [self moveVertically: -1] extend: shift. ^true].
+    c = Key down ifTrue: [self move: [self moveVertically: 1] extend: shift. ^true].
+    c = Key pageUp ifTrue: [self move: [self moveVertically: self visibleRows negated] extend: shift. ^true].
+    c = Key pageDown ifTrue: [self move: [self moveVertically: self visibleRows] extend: shift. ^true].
+    (c = Key home or: [ctrl and: [c = 97]]) ifTrue: [self move: [(ctrl and: [c = Key home]) ifTrue: [row := 0]. col := 0. goal := nil] extend: shift. ^true].
+    (c = Key end or: [ctrl and: [c = 101]]) ifTrue: [self move: [(ctrl and: [c = Key end]) ifTrue: [row := lines size - 1]. col := self currentLine size. goal := nil] extend: shift. ^true].
+    (ctrl and: [c = 99]) ifTrue: [self copySelection. ^true].
+    (ctrl and: [c = 120]) ifTrue: [self cutSelection. ^true].
+    (ctrl and: [c = 118]) ifTrue: [self paste. ^true].
+    (ctrl and: [c = 107]) ifTrue: [self killLine. ^true].
+    (alt and: [c = 97]) ifTrue: [self selectAll. ^true].
+    readOnly ifTrue: [^false].
+    c = Key enter ifTrue: [self newline. ^true].
+    c = Key backspace ifTrue: [self backspace. ^true].
+    c = Key delete ifTrue: [self deleteForward. ^true].
+    (c = Key tab and: [(Key isPlain: ev)]) ifTrue: [self insert: '  '. ^true].
+    (Key isSpecial: c) ifTrue: [^false].
+    (ctrl or: [alt or: [Key super: ev]]) ifTrue: [^false].
+    c >= 32 ifTrue: [self insert: (Utf8 encode: c). ^true].
+    ^false
+  ]
+  "position (ligne, octet) sous le point local"
+  placeCursorX: x y: y [
+    row := ((top + y) max: 0) min: lines size - 1.
+    col := Utf8 byteIndexOf: self currentLine column: (left + x max: 0).
+    goal := nil
+  ]
+  handleMouse: m [
+    m isWheelUp ifTrue: [self scrollBy: -3. ^true].
+    m isWheelDown ifTrue: [self scrollBy: 3. ^true].
+    (m isPress and: [m isLeft]) ifTrue: [
+      self placeCursorX: m x y: m y.
+      anchorRow := row. anchorCol := col.
+      ^true].
+    (m isDrag and: [m isLeft]) ifTrue: [
+      self placeCursorX: m x y: m y.
+      self scrollToCursor.
+      ^true].
+    ^m isRelease
+  ]
+
+  "--- dessin"
+  drawOn: c [
+    | t line r sel s1 s2 a b |
+    t := self theme.
+    c fill: c bounds attr: t normal.
+    sel := self hasSelection ifTrue: [self selectionRange] ifFalse: [nil].
+    0 to: c height - 1 do: [:y |
+      r := top + y.
+      r < lines size ifTrue: [
+        line := lines at: r + 1.
+        left > 0 ifTrue: [line := line copyFrom: (Utf8 byteIndexOf: line column: left) + 1 to: line size].
+        c text: line x: 0 y: y width: c width attr: t normal.
+        (sel notNil and: [r >= (sel at: 1) and: [r <= (sel at: 3)]]) ifTrue: [
+          line := lines at: r + 1.
+          s1 := r = (sel at: 1) ifTrue: [Utf8 widthOf: line upTo: (sel at: 2)] ifFalse: [0].
+          s2 := r = (sel at: 3) ifTrue: [Utf8 widthOf: line upTo: (sel at: 4)] ifFalse: [(Utf8 columnsOf: line) + 1].
+          a := s1 - left max: 0. b := (s2 - left) min: c width.
+          b > a ifTrue: [
+            c text: (line copyFrom: (Utf8 byteIndexOf: line column: left + a) + 1 to: (Utf8 byteIndexOf: line column: left + b))
+              x: a y: y width: b - a attr: t selected]]]].
+    focused ifTrue: [c cursorX: self cursorColumn - left y: row - top]
+  ]
+]
+
+"Champ d'une ligne : Entrée appelle onAccept: [:text | ], haut/bas parcourent l'historique"
+TextView subclass: LineInput [
+  | onAccept history histPos |
+  initView [ super initView. history := OrderedCollection new. histPos := 1 ]
+  onAccept: aBlock [ onAccept := aBlock ]
+  history [ ^history ]
+  wantsTab [ ^false ]
+  insert: aString [
+    "pas de saut de ligne dans un champ"
+    | s |
+    s := aString copy.
+    1 to: s size do: [:i | (s at: i) value = 10 ifTrue: [s at: i put: (Character value: 32)]].
+    super insert: s
+  ]
+  accept [
+    | s |
+    s := self text.
+    (s notEmpty and: [history isEmpty or: [history last ~= s]]) ifTrue: [history add: s].
+    histPos := history size + 1.
+    self text: ''.
+    onAccept isNil ifFalse: [onAccept value: s]
+  ]
+  historyStep: n [
+    history isEmpty ifTrue: [^self].
+    histPos := ((histPos + n) max: 1) min: history size + 1.
+    self text: (histPos > history size ifTrue: [''] ifFalse: [history at: histPos]).
+    self moveToEnd
+  ]
+  handleKey: ev [
+    | c |
+    c := Key code: ev.
+    c = Key enter ifTrue: [self accept. ^true].
+    c = Key up ifTrue: [self historyStep: -1. ^true].
+    c = Key down ifTrue: [self historyStep: 1. ^true].
+    ^super handleKey: ev
+  ]
+]
+
+"Juxtaposition de vues : #horizontal (côte à côte) ou #vertical (empilées), séparées par un trait.
+ Les poids fixent la répartition ; un séparateur se déplace à la souris."
+View subclass: SplitView [
+  | views weights orientation dragging |
+  SplitView class >> horizontal: anArray [ ^self new setViews: anArray orientation: #horizontal ]
+  SplitView class >> vertical: anArray [ ^self new setViews: anArray orientation: #vertical ]
+  setViews: anArray orientation: o [
+    views := anArray asArray.
+    views do: [:v | v parent: self].
+    weights := Array new: views size withAll: 1.
+    orientation := o.
+    dragging := 0
+  ]
+  children [ ^views ]
+  orientation [ ^orientation ]
+  weights [ ^weights ]
+  weights: anArray [ weights := anArray asArray. self layout ]
+  isHorizontal [ ^orientation == #horizontal ]
+  total [ ^self isHorizontal ifTrue: [bounds width] ifFalse: [bounds height] ]
+  "tailles des vues (le trait de séparation prend une cellule)"
+  sizes [
+    | avail sum r acc n |
+    n := views size.
+    avail := (self total - (n - 1)) max: 0.
+    sum := 0. weights do: [:w | sum := sum + w].
+    sum = 0 ifTrue: [sum := 1].
+    r := Array new: n.
+    acc := 0.
+    1 to: n do: [:i |
+      i = n ifTrue: [r at: i put: avail - acc] ifFalse: [r at: i put: avail * (weights at: i) // sum].
+      acc := acc + (r at: i)].
+    ^r
+  ]
+  layout [
+    | sz pos |
+    views isNil ifTrue: [^self].
+    sz := self sizes.
+    pos := 0.
+    1 to: views size do: [:i |
+      (views at: i) bounds: (self isHorizontal
+        ifTrue: [Rect x: pos y: 0 width: (sz at: i) height: bounds height]
+        ifFalse: [Rect x: 0 y: pos width: bounds width height: (sz at: i)]).
+      pos := pos + (sz at: i) + 1]
+  ]
+  drawOn: c [
+    | t v |
+    t := self theme.
+    self drawChildrenOn: c.
+    1 to: views size - 1 do: [:i |
+      v := views at: i.
+      self isHorizontal
+        ifTrue: [c vline: v bounds right y: 0 height: bounds height code: 9474 attr: t border]
+        ifFalse: [c hline: 0 y: v bounds bottom width: bounds width code: 9472 attr: t border]]
+  ]
+  "indice du séparateur sous la position p (0 si aucun)"
+  separatorAt: p [
+    1 to: views size - 1 do: [:i |
+      (self isHorizontal ifTrue: [(views at: i) bounds right] ifFalse: [(views at: i) bounds bottom]) = p ifTrue: [^i]].
+    ^0
+  ]
+  viewAtX: x y: y [
+    (self separatorAt: (self isHorizontal ifTrue: [x] ifFalse: [y])) > 0 ifTrue: [^self].
+    ^super viewAtX: x y: y
+  ]
+  "place le séparateur i à la position p (en gardant au moins 1 cellule de chaque côté)"
+  moveSeparator: i to: p [
+    | a b start sz both |
+    sz := self sizes.
+    start := 0. 1 to: i - 1 do: [:k | start := start + (sz at: k) + 1].
+    both := (sz at: i) + (sz at: i + 1).
+    a := ((p - start) max: 1) min: both - 1.
+    b := both - a.
+    weights := sz copy.
+    weights at: i put: a; at: i + 1 put: b.
+    self layout
+  ]
+  handleMouse: m [
+    | p |
+    p := self isHorizontal ifTrue: [m x] ifFalse: [m y].
+    (m isPress and: [m isLeft]) ifTrue: [dragging := self separatorAt: p. ^dragging > 0].
+    (m isDrag and: [dragging > 0]) ifTrue: [self moveSeparator: dragging to: p. ^true].
+    m isRelease ifFalse: [^false].
+    p := dragging.
+    dragging := 0.
+    ^p > 0
+  ]
+]
+
+"Menu surgissant : éléments (libellé -> bloc), Entrée/clic = choix, Échap = annulation.
+ onClose: [:item | ] reçoit l'Association choisie ou nil ; le bloc de l'élément est exécuté."
+View subclass: PopupMenu [
+  | entries selection onClose |
+  PopupMenu class >> entries: aCollection [ ^self new setEntries: aCollection ]
+  setEntries: aCollection [ entries := aCollection asArray. selection := 1. self fitAtX: 0 y: 0 ]
+  entries [ ^entries ]
+  selection [ ^selection ]
+  canFocus [ ^true ]
+  onClose: aBlock [ onClose := aBlock ]
+  preferredWidth [ | w | w := 4. entries do: [:e | w := w max: (Utf8 columnsOf: e key) + 4]. ^w ]
+  preferredHeight [ ^entries size + 2 ]
+  "place le menu en (x, y), à l'intérieur de area si fourni"
+  fitAtX: x y: y [ self bounds: (Rect x: x y: y width: self preferredWidth height: self preferredHeight) ]
+  fitAtX: x y: y in: area [
+    | w h |
+    w := self preferredWidth min: area width. h := self preferredHeight min: area height.
+    self bounds: (Rect x: ((x min: area right - w) max: area left) y: ((y min: area bottom - h) max: area top) width: w height: h)
+  ]
+  drawOn: c [
+    | t a |
+    t := self theme.
+    c fill: c bounds attr: t menu.
+    c box: c bounds style: #single attr: t menu.
+    1 to: entries size do: [:i |
+      a := i = selection ifTrue: [t menuSelected] ifFalse: [t menu].
+      c text: ' ', (entries at: i) key x: 1 y: i width: c width - 2 attr: a]
+  ]
+  close: entry [
+    onClose isNil ifFalse: [onClose value: entry].
+    entry isNil ifFalse: [entry value value]
+  ]
+  handleKey: ev [
+    | c |
+    c := Key code: ev.
+    c = Key up ifTrue: [selection := selection - 1 max: 1. ^true].
+    c = Key down ifTrue: [selection := selection + 1 min: entries size. ^true].
+    c = Key home ifTrue: [selection := 1. ^true].
+    c = Key end ifTrue: [selection := entries size. ^true].
+    c = Key enter ifTrue: [self close: (entries isEmpty ifTrue: [nil] ifFalse: [entries at: selection]). ^true].
+    c = Key escape ifTrue: [self close: nil. ^true].
+    ((Key isPlain: ev) and: [c > 32 and: [c < 127]]) ifTrue: [
+      1 to: entries size do: [:i |
+        (((entries at: i) key at: 1) value = c) ifTrue: [selection := i. self close: (entries at: i). ^true]]].
+    ^true
+  ]
+  handleMouse: m [
+    | i inside |
+    i := m y.
+    inside := (i between: 1 and: entries size) and: [m x between: 1 and: bounds width - 2].
+    inside ifFalse: [m isPress ifTrue: [self close: nil]. ^true].
+    (m isPress or: [m isDrag]) ifTrue: [selection := i].
+    m isRelease ifTrue: [self close: (entries at: i)].
+    ^true
+  ]
+]
