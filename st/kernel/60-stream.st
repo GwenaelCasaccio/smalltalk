@@ -30,9 +30,15 @@ Stream subclass: WriteStream [
     ^c
   ]
   nextPutAll: aCollection [
-    (aCollection isString)
-      ifTrue: [1 to: aCollection size do: [:i | self nextPut: (aCollection at: i)]]
-      ifFalse: [aCollection do: [:c | self nextPut: c]].
+    | n nb |
+    (aCollection isString) ifFalse: [aCollection do: [:c | self nextPut: c]. ^aCollection].
+    n := aCollection size.
+    size + n > buffer size ifTrue: [
+      nb := String new: (buffer size * 2 max: size + n).
+      nb primReplaceFrom: 1 to: size with: buffer startingAt: 1.
+      buffer := nb].
+    n > 0 ifTrue: [buffer primReplaceFrom: size + 1 to: size + n with: aCollection startingAt: 1].
+    size := size + n.
     ^aCollection
   ]
   contents [ ^buffer copyFrom: 1 to: size ]

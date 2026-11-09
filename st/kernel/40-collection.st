@@ -76,6 +76,7 @@ SequenceableCollection extend [
   keysAndValuesDo: aBlock [
     1 to: self size do: [:i | aBlock value: i value: (self at: i)]
   ]
+  atAllPut: v [ 1 to: self size do: [:i | self at: i put: v] ]
   reverseDo: aBlock [
     | i |
     i := self size.
@@ -158,6 +159,7 @@ ArrayedCollection extend [
 ]
 
 ArrayedCollection class extend [
+  new: n withAll: v [ ^(self new: n) atAllPut: v; yourself ]
   with: a [ ^(self new: 1) at: 1 put: a; yourself ]
   with: a with: b [ ^(self new: 2) at: 1 put: a; at: 2 put: b; yourself ]
   with: a with: b with: c [ ^(self new: 3) at: 1 put: a; at: 2 put: b; at: 3 put: c; yourself ]
@@ -167,6 +169,9 @@ ArrayedCollection class extend [
 
 Array extend [
   isArray [ ^true ]
+  primFrom: a to: b put: v [ <primitive: 150> ^self error: 'bad range' ]
+  from: a to: b put: v [ b >= a ifTrue: [self primFrom: a to: b put: v] ]
+  atAllPut: v [ self from: 1 to: self size put: v ]
   printOn: aStream [
     aStream nextPut: $(.
     self do: [:e | aStream print: e; space].

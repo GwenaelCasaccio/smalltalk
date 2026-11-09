@@ -1,0 +1,293 @@
+"Noyau : écran texte en double tampon (Screen), rectangles (Rect), attributs (Attr), dessin
+ clippé (Canvas). Coordonnées à partir de 0 (colonne x, ligne y). Une cellule = un point de code
+ (largeur 1) + un attribut ; `render` n'émet que les cellules modifiées depuis la trame précédente."
+
+String extend [
+  endsWith: p [ ^p size <= self size and: [(self copyFrom: self size - p size + 1 to: self size) = p] ]
+  "nombre d'occurrences (sans chevauchement) de aString"
+  occurrencesOfString: aString [
+    | n i |
+    n := 0. i := 1.
+    [i <= (self size - aString size + 1)] whileTrue: [
+      (self copyFrom: i to: i + aString size - 1) = aString
+        ifTrue: [n := n + 1. i := i + aString size]
+        ifFalse: [i := i + 1]].
+    ^n
+  ]
+]
+
+Utf8 class extend [
+  "points de code d'une chaîne UTF-8 (octet invalide = lui-même)"
+  decode: aString [
+    | r i n b c k |
+    r := OrderedCollection new.
+    i := 1. n := aString size.
+    [i <= n] whileTrue: [
+      b := (aString at: i) value.
+      k := b < 128 ifTrue: [0] ifFalse: [b >= 240 ifTrue: [3] ifFalse: [b >= 224 ifTrue: [2] ifFalse: [b >= 192 ifTrue: [1] ifFalse: [0]]]].
+      (k > 0 and: [i + k <= n])
+        ifTrue: [
+          c := b bitAnd: (#(31 15 7) at: k).
+          1 to: k do: [:j | c := (c bitShift: 6) + (((aString at: i + j) value) bitAnd: 63)].
+          r add: c. i := i + k + 1]
+        ifFalse: [r add: b. i := i + 1]].
+    ^r
+  ]
+]
+
+"Attribut = entier : bits 0-8 avant-plan + 1 (0 = défaut), bits 9-17 fond + 1, bits 18.. styles
+ (bold 1, dim 2, underline 4, inverse 8, italic 16). Couleurs 0..255 (palette xterm)."
+Object subclass: Attr [
+  Attr class >> plain [ ^0 ]
+  Attr class >> fg: f [ ^f + 1 ]
+  Attr class >> bg: b [ ^(b + 1) bitShift: 9 ]
+  Attr class >> fg: f bg: b [ ^(self fg: f) + (self bg: b) ]
+  Attr class >> bold [ ^1 bitShift: 18 ]
+  Attr class >> dim [ ^2 bitShift: 18 ]
+  Attr class >> underline [ ^4 bitShift: 18 ]
+  Attr class >> inverse [ ^8 bitShift: 18 ]
+  Attr class >> italic [ ^16 bitShift: 18 ]
+  Attr class >> fgOf: a [ ^(a bitAnd: 511) - 1 ]
+  Attr class >> bgOf: a [ ^((a bitShift: -9) bitAnd: 511) - 1 ]
+  Attr class >> styleOf: a [ ^a bitShift: -18 ]
+  Attr class >> has: style in: a [ ^(a bitAnd: style) ~= 0 ]
+  "remplace l'avant-plan / le fond, garde le reste"
+  Attr class >> with: a fg: f [ ^(a - (a bitAnd: 511)) + (f + 1) ]
+  Attr class >> with: a bg: b [ ^(a - (a bitAnd: 261632)) + ((b + 1) bitShift: 9) ]
+  "séquence SGR complète (remise à zéro puis attributs)"
+  Attr class >> sgr: a [
+    | s f b st |
+    s := WriteStream on: (String new: 24).
+    s nextPutAll: Ansi escape; nextPutAll: '[0'.
+    st := self styleOf: a.
+    (st bitAnd: 1) ~= 0 ifTrue: [s nextPutAll: ';1'].
+    (st bitAnd: 2) ~= 0 ifTrue: [s nextPutAll: ';2'].
+    (st bitAnd: 16) ~= 0 ifTrue: [s nextPutAll: ';3'].
+    (st bitAnd: 4) ~= 0 ifTrue: [s nextPutAll: ';4'].
+    (st bitAnd: 8) ~= 0 ifTrue: [s nextPutAll: ';7'].
+    f := self fgOf: a. b := self bgOf: a.
+    f >= 0 ifTrue: [f < 8 ifTrue: [s nextPut: $;; print: 30 + f] ifFalse: [s nextPutAll: ';38;5;'; print: f]].
+    b >= 0 ifTrue: [b < 8 ifTrue: [s nextPut: $;; print: 40 + b] ifFalse: [s nextPutAll: ';48;5;'; print: b]].
+    s nextPut: $m.
+    ^s contents
+  ]
+  "lisible, pour les tests : fg=1,bg=4,bold,inverse"
+  Attr class >> describe: a [
+    | s sep |
+    s := WriteStream on: (String new: 24).
+    sep := ''.
+    (self fgOf: a) >= 0 ifTrue: [s nextPutAll: 'fg='; print: (self fgOf: a). sep := ','].
+    (self bgOf: a) >= 0 ifTrue: [s nextPutAll: sep; nextPutAll: 'bg='; print: (self bgOf: a). sep := ','].
+    #(1 2 4 8 16) with: #('bold' 'dim' 'underline' 'inverse' 'italic') do: [:bit :name |
+      ((self styleOf: a) bitAnd: bit) ~= 0 ifTrue: [s nextPutAll: sep; nextPutAll: name. sep := ',']].
+    ^s isEmpty ifTrue: ['plain'] ifFalse: [s contents]
+  ]
+]
+
+Object subclass: Rect [
+  | x y width height |
+  Rect class >> x: ax y: ay width: w height: h [ ^self basicNew setX: ax y: ay width: w height: h ]
+  Rect class >> left: l top: t right: r bottom: b [ ^self x: l y: t width: r - l height: b - t ]
+  setX: ax y: ay width: w height: h [ x := ax. y := ay. width := w max: 0. height := h max: 0 ]
+  x [ ^x ]
+  y [ ^y ]
+  width [ ^width ]
+  height [ ^height ]
+  left [ ^x ]
+  top [ ^y ]
+  "bords exclus"
+  right [ ^x + width ]
+  bottom [ ^y + height ]
+  isEmpty [ ^width <= 0 or: [height <= 0] ]
+  area [ ^width * height ]
+  containsX: px y: py [ ^px >= x and: [py >= y and: [px < (x + width) and: [py < (y + height)]]] ]
+  intersect: r [
+    ^Rect left: (x max: r left) top: (y max: r top) right: (self right min: r right) bottom: (self bottom min: r bottom)
+  ]
+  intersects: r [ ^(self intersect: r) isEmpty not ]
+  "union englobante"
+  merge: r [
+    ^Rect left: (x min: r left) top: (y min: r top) right: (self right max: r right) bottom: (self bottom max: r bottom)
+  ]
+  translateX: dx y: dy [ ^Rect x: x + dx y: y + dy width: width height: height ]
+  moveToX: ax y: ay [ ^Rect x: ax y: ay width: width height: height ]
+  insetBy: n [ ^Rect x: x + n y: y + n width: width - (2 * n) height: height - (2 * n) ]
+  withWidth: w [ ^Rect x: x y: y width: w height: height ]
+  withHeight: h [ ^Rect x: x y: y width: width height: h ]
+  "découpes : bandes du haut/bas/gauche/droite de n cellules, et le reste"
+  topRows: n [ ^Rect x: x y: y width: width height: (n min: height) ]
+  bottomRows: n [ ^Rect x: x y: y + height - (n min: height) width: width height: (n min: height) ]
+  leftColumns: n [ ^Rect x: x y: y width: (n min: width) height: height ]
+  rightColumns: n [ ^Rect x: x + width - (n min: width) y: y width: (n min: width) height: height ]
+  withoutTop: n [ ^Rect x: x y: y + n width: width height: height - n ]
+  withoutBottom: n [ ^Rect x: x y: y width: width height: height - n ]
+  withoutLeft: n [ ^Rect x: x + n y: y width: width - n height: height ]
+  withoutRight: n [ ^Rect x: x y: y width: width - n height: height ]
+  = r [ ^(r isKindOf: Rect) and: [x = r x and: [y = r y and: [width = r width and: [height = r height]]]] ]
+  hash [ ^((x * 31 + y) * 31 + width) * 31 + height bitAnd: 1073741823 ]
+  printOn: aStream [
+    aStream nextPutAll: 'Rect('; print: x; nextPut: $,; print: y; space; print: width; nextPut: $x; print: height; nextPut: $)
+  ]
+]
+
+"Cellule = point de code + attribut * 2^24 (SmallInteger). Les boucles sur les cellules sont des
+ primitives (st/48-screen.lisp) : l'ordre des variables d'instance est fixé."
+Object subclass: Screen [
+  | width height cells old cursorX cursorY cursorOn lastCells |
+  Screen class >> width: w height: h [ ^self basicNew setWidth: w height: h ]
+  "taille du terminal"
+  Screen class >> forTerminal [ ^self width: Terminal columns height: Terminal rows ]
+  setWidth: w height: h [
+    width := w. height := h.
+    cells := Array new: w * h withAll: 32.
+    cursorX := 0. cursorY := 0. cursorOn := false. lastCells := 0.
+    self invalidate
+  ]
+  width [ ^width ]
+  height [ ^height ]
+  bounds [ ^Rect x: 0 y: 0 width: width height: height ]
+  resizeTo: w height: h [ (w = width and: [h = height]) ifFalse: [self setWidth: w height: h] ]
+  "la prochaine trame est entièrement émise"
+  invalidate [ old := Array new: width * height withAll: -1 ]
+
+  "--- cellules"
+  primText: s x: x y: y attr: a clip: r max: mw pad: p [ <primitive: 151> ^self error: 'bad text arguments' ]
+  primFill: r value: v [ <primitive: 153> ^self error: 'bad fill arguments' ]
+  primRender [ <primitive: 152> ^self error: 'bad screen' ]
+  inBoundsX: x y: y [ ^x >= 0 and: [y >= 0 and: [x < width and: [y < height]]] ]
+  atX: x y: y put: code attr: a [
+    (self inBoundsX: x y: y) ifTrue: [cells at: y * width + x + 1 put: code + (a bitShift: 24)]
+  ]
+  charAtX: x y: y [ ^(cells at: y * width + x + 1) bitAnd: 16777215 ]
+  attrAtX: x y: y [ ^(cells at: y * width + x + 1) bitShift: -24 ]
+  "écrit aString (UTF-8) dans le rectangle de clip r ; mw < 0 = sans limite, sinon tronqué à mw
+   colonnes (… final) et complété par des blancs si pad ; renvoie la colonne qui suit"
+  text: aString x: x y: y attr: a clip: r max: mw pad: p [ ^self primText: aString x: x y: y attr: a clip: r max: mw pad: p ]
+  clear [ self primFill: self bounds value: 32 ]
+  fill: r code: code attr: a [ self primFill: r value: code + (a bitShift: 24) ]
+
+  "--- curseur matériel (affiché seulement si showCursor)"
+  cursorX [ ^cursorX ]
+  cursorY [ ^cursorY ]
+  isCursorShown [ ^cursorOn ]
+  cursorX: x y: y [ cursorX := x. cursorY := y ]
+  showCursor [ cursorOn := true ]
+  hideCursor [ cursorOn := false ]
+
+  "--- texte (tests et débogage)"
+  lineAt: y [
+    | s n |
+    s := WriteStream on: (String new: width).
+    n := width.
+    [n > 0 and: [(self charAtX: n - 1 y: y) = 32]] whileTrue: [n := n - 1].
+    0 to: n - 1 do: [:x | self put: (self charAtX: x y: y) on: s].
+    ^s contents
+  ]
+  lines [ ^(0 to: height - 1) collect: [:y | self lineAt: y] ]
+  "lignes jointes par des sauts de ligne, sans les lignes vides finales"
+  text [
+    | ls n s |
+    ls := self lines.
+    n := ls size.
+    [n > 0 and: [(ls at: n) isEmpty]] whileTrue: [n := n - 1].
+    s := WriteStream on: (String new: 256).
+    1 to: n do: [:i | s nextPutAll: (ls at: i). i < n ifTrue: [s nl]].
+    ^s contents
+  ]
+  put: code on: aStream [
+    code < 128 ifTrue: [aStream nextPut: (Character value: code)] ifFalse: [aStream nextPutAll: (Utf8 encode: code)]
+  ]
+
+  "--- rendu : séquence ANSI des cellules modifiées ; `lastCells` = nombre de cellules émises"
+  lastCells [ ^lastCells ]
+  render [ ^self primRender ]
+  "rend sur le terminal"
+  show [ Transcript show: self render. Terminal flush ]
+]
+
+"Dessin dans un rectangle de l'écran : coordonnées relatives à `origin`, tout ce qui sort du
+ rectangle `clip` (absolu) est ignoré."
+Object subclass: Canvas [
+  | screen ox oy clip |
+  Canvas class >> on: aScreen [ ^self basicNew setScreen: aScreen x: 0 y: 0 clip: aScreen bounds ]
+  setScreen: s x: x y: y clip: r [ screen := s. ox := x. oy := y. clip := r ]
+  screen [ ^screen ]
+  originX [ ^ox ]
+  originY [ ^oy ]
+  clip [ ^clip ]
+  "taille visible à partir de l'origine"
+  width [ ^(clip right - ox) max: 0 ]
+  height [ ^(clip bottom - oy) max: 0 ]
+  bounds [ ^Rect x: 0 y: 0 width: self width height: self height ]
+  "sous-canevas pour le rectangle r (relatif) : origine en r, clip réduit"
+  sub: r [
+    | abs |
+    abs := r translateX: ox y: oy.
+    ^Canvas basicNew setScreen: screen x: abs x y: abs y clip: (abs intersect: clip)
+  ]
+  visibleX: x y: y [ ^clip containsX: x + ox y: y + oy ]
+
+  atX: x y: y put: code attr: a [
+    (self visibleX: x y: y) ifTrue: [screen atX: x + ox y: y + oy put: code attr: a]
+  ]
+  atX: x y: y char: aCharacter attr: a [ self atX: x y: y put: aCharacter value attr: a ]
+  "écrit aString (UTF-8) ; renvoie la colonne qui suit le texte"
+  text: aString x: x y: y attr: a [
+    ^(screen text: aString x: x + ox y: y + oy attr: a clip: clip max: -1 pad: false) - ox
+  ]
+  text: aString x: x y: y [ ^self text: aString x: x y: y attr: 0 ]
+  "texte tronqué (… final) / complété par des blancs sur w colonnes"
+  text: aString x: x y: y width: w attr: a [
+    w > 0 ifTrue: [screen text: aString x: x + ox y: y + oy attr: a clip: clip max: w pad: true]
+  ]
+  fill: r code: code attr: a [
+    | abs |
+    abs := (r translateX: ox y: oy) intersect: clip.
+    abs isEmpty ifFalse: [screen fill: abs code: code attr: a]
+  ]
+  fill: r attr: a [ self fill: r code: 32 attr: a ]
+  clear: a [ self fill: self bounds attr: a ]
+  hline: x y: y width: w code: code attr: a [ 0 to: w - 1 do: [:i | self atX: x + i y: y put: code attr: a] ]
+  vline: x y: y height: h code: code attr: a [ 0 to: h - 1 do: [:i | self atX: x y: y + i put: code attr: a] ]
+
+  "cadres : #single ─│┌┐└┘, #double ═║╔╗╚╝, #rounded ╭╮╰╯, #heavy ━┃┏┓┗┛"
+  Canvas class >> boxChars: style [
+    style == #double ifTrue: [^#(9552 9553 9556 9559 9562 9565)].
+    style == #rounded ifTrue: [^#(9472 9474 9581 9582 9584 9583)].
+    style == #heavy ifTrue: [^#(9473 9475 9487 9491 9495 9499)].
+    ^#(9472 9474 9484 9488 9492 9496)
+  ]
+  box: r attr: a [ self box: r style: #single attr: a ]
+  box: r style: style attr: a [
+    | b l t rr bb |
+    (r width < 2 or: [r height < 2]) ifTrue: [^self].
+    b := Canvas boxChars: style.
+    l := r left. t := r top. rr := r right - 1. bb := r bottom - 1.
+    self hline: l + 1 y: t width: r width - 2 code: (b at: 1) attr: a.
+    self hline: l + 1 y: bb width: r width - 2 code: (b at: 1) attr: a.
+    self vline: l y: t + 1 height: r height - 2 code: (b at: 2) attr: a.
+    self vline: rr y: t + 1 height: r height - 2 code: (b at: 2) attr: a.
+    self atX: l y: t put: (b at: 3) attr: a.
+    self atX: rr y: t put: (b at: 4) attr: a.
+    self atX: l y: bb put: (b at: 5) attr: a.
+    self atX: rr y: bb put: (b at: 6) attr: a
+  ]
+  "cadre avec titre centré sur le bord haut"
+  box: r style: style title: aString attr: a [
+    | n w x0 |
+    self box: r style: style attr: a.
+    aString isEmpty ifTrue: [^self].
+    w := r width - 4.
+    w < 1 ifTrue: [^self].
+    n := (Utf8 decode: aString) size min: w.
+    x0 := r left + ((r width - n - 2) // 2).
+    self text: ' ' x: x0 y: r top attr: a.
+    self text: aString x: x0 + 1 y: r top width: n attr: a.
+    self text: ' ' x: x0 + n + 1 y: r top attr: a
+  ]
+  "place le curseur matériel (s'il est visible dans le clip)"
+  cursorX: x y: y [
+    (self visibleX: x y: y)
+      ifTrue: [screen cursorX: x + ox y: y + oy; showCursor]
+  ]
+]

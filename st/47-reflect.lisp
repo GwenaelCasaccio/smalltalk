@@ -100,4 +100,4 @@
                (prim-return! argc (arg! argc 2)))
              0)))
       ((= n 146) (prim-return! argc (st-int (inst-size rcv))))
-      (else 0))))
+      (else (run-prim5! n argc)))))
