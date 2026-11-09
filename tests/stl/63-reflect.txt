@@ -1,0 +1,50 @@
+Behavior
+Behavior
+Behavior
+true
+false
+Point3
+(#sum #x #x:y:z: )
+(#origin )
+true
+false
+Point3
+Point3>>sum
+0
+3
+'absent'
+sum [ ^x + y + z ]
+x: ax y: ay z: az [
+  "commentaire conservé"
+  x := ax. y := ay. z := az
+]
+origin [ ^self new x: 0 y: 0 z: 0 ]
+isString [ ^false ]
+('x' 'y' 'z' )
+('w' )
+('x' 'y' 'z' 'w' )
+('Count' )
+(Point4 )
+()
+OrderedCollection (Point4 )
+true
+3
+0
+5
+0
+0
+'bad instance variable index'
+Point3>>double
+10
+15
+triple [ ^self sum * 3 ]
+3
+0
+'line 1: expression expected'
+'line 1: undefined variable'
+1
+false
+true
+'no method triple'
+('Point3>>double' )
+('Point3>>double' )

@@ -55,9 +55,15 @@ Stream subclass: ReadStream [
 ]
 
 Stream subclass: TextCollector [
-  nextPut: c [ self primPutChar: c value ]
-  nextPutAll: aString [ self primPutString: aString displayString ]
-  show: aString [ self primPutString: aString displayString ]
+  "Redirect : flux qui reçoit la sortie à la place du terminal (voir redirectTo:during:)"
+  Redirect := nil.
+  nextPut: c [ Redirect isNil ifTrue: [self primPutChar: c value] ifFalse: [Redirect nextPut: c] ]
+  nextPutAll: aString [ self show: aString ]
+  show: aString [
+    Redirect isNil
+      ifTrue: [self primPutString: aString displayString]
+      ifFalse: [Redirect nextPutAll: aString displayString]
+  ]
   showCr: aString [ self show: aString. self nl ]
   display: x [ self show: x displayString ]
   displayNl: x [ self showCr: x displayString ]

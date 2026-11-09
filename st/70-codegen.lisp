@@ -434,13 +434,17 @@
           0
           (let ((cm (asm-finish! a (st-symbol (node-a m)) class)))
             (oop-at-put! cm m-prim (st-int (node-e m)))
+            (if (!= (node-g m) 0) (oop-at-put! cm m-source (st-string (node-g m))))
             (class-add-method! class (st-symbol (node-a m)) cm)
             cm)))))
 
 ; compile des instructions d'un `Eval` ou d'une instruction isolée comme méthode de UndefinedObject
 ; qui renvoie la valeur de la dernière instruction ; renvoie la CompiledMethod ou 0
-(define (compile-doit! temps stmts)
-  (cg-reset! cls-undefined)
+(define (compile-doit! temps stmts) (compile-doit-for! cls-undefined temps stmts))
+
+; idem, compilé dans `class` (accès aux variables d'instance du receveur : inspecteur)
+(define (compile-doit-for! class temps stmts)
+  (cg-reset! class)
   (set! cg-doit 1)
   (let ((a (asm-new 0 0)))
     (set! cg-frame (frame-new a 0 0 0))
@@ -450,7 +454,7 @@
     (set-asm-ntemps! a (frame-nslots cg-frame))
     (if cg-failed
         0
-        (asm-finish! a (st-symbol "doit") cls-undefined))))
+        (asm-finish! a (st-symbol "doit") class))))
 
 ; exécute une CompiledMethod sans argument avec `rcv` ; renvoie sa valeur
 (define (st-run-method m rcv)

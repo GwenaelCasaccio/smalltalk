@@ -1,0 +1,27 @@
+7
+42
+nil
+5
+6
+11
+30
+Counter
+42
+#Counter
+7
+'line 1: expression expected'
+2
+'zero'
+'doesNotUnderstand: foo'
+'wrong argument count'
+49
+81
+12
+'captured
+42
+'
+false
+'a5b'
+'restored'
+false
+'from eval'

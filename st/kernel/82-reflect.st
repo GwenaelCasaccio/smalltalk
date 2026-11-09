@@ -1,0 +1,217 @@
+"Noyau : réflexion (sélecteurs, variables d'instance, source des méthodes), compilation et
+ évaluation depuis Smalltalk (Compiler), redirection du Transcript. Base des outils graphiques."
+
+Error subclass: CompileError [
+  | line |
+  line [ ^line ]
+  line: n [ line := n ]
+  description [ ^'compile error' ]
+  messageText [ ^'line ', line printString, ': ', super messageText ]
+]
+
+Object extend [
+  instVarAt: i [ <primitive: 144> ^IndexOutOfRange new signal: 'bad instance variable index' ]
+  instVarAt: i put: v [ <primitive: 145> ^IndexOutOfRange new signal: 'bad instance variable index' ]
+  "nombre de variables d'instance nommées"
+  instSize [ <primitive: 146> ^0 ]
+]
+
+"Une classe : [super][méthodes][format][champs fixes][nom][classe désignée][ivars][cvars][nb méthodes] ;
+ la table des méthodes est un Array de paires (sélecteur méthode), nil = case libre."
+Behavior extend [
+  methodTable [ ^self instVarAt: 2 ]
+  selectorsAndMethodsDo: aBlock [
+    | t |
+    t := self methodTable.
+    t isNil ifFalse: [
+      1 to: t size by: 2 do: [:i |
+        (t at: i) isNil ifFalse: [aBlock value: (t at: i) value: (t at: i + 1)]]]
+  ]
+  "sélecteurs définis par la classe elle-même, triés"
+  selectors [
+    | r |
+    r := OrderedCollection new.
+    self selectorsAndMethodsDo: [:s :m | r add: s].
+    ^r asArray sort; yourself
+  ]
+  includesSelector: aSymbol [
+    | found |
+    found := false.
+    self selectorsAndMethodsDo: [:s :m | s == aSymbol ifTrue: [found := true]].
+    ^found
+  ]
+  compiledMethodAt: aSymbol ifAbsent: aBlock [
+    | found |
+    found := nil.
+    self selectorsAndMethodsDo: [:s :m | s == aSymbol ifTrue: [found := m]].
+    ^found isNil ifTrue: [aBlock value] ifFalse: [found]
+  ]
+  compiledMethodAt: aSymbol [
+    ^self compiledMethodAt: aSymbol ifAbsent: [self error: 'no method ', aSymbol]
+  ]
+  sourceCodeAt: aSymbol [ ^(self compiledMethodAt: aSymbol) sourceString ]
+  primRemoveSelector: aSymbol [ <primitive: 142> ^false ]
+  removeSelector: aSymbol [
+    (self primRemoveSelector: aSymbol) ifFalse: [^self error: 'no method ', aSymbol].
+    ^aSymbol
+  ]
+  primCompile: aString [ <primitive: 143> ^self error: 'cannot compile' ]
+  "compile et installe une méthode (`sel args [ corps ]`) ; renvoie la CompiledMethod ou signale CompileError"
+  compile: aString [
+    | r |
+    r := self primCompile: aString.
+    (r isKindOf: CompiledMethod) ifTrue: [^r].
+    ^CompileError new line: (r at: 1); signal: (r at: 2)
+  ]
+  compile: aString ifFail: aBlock [
+    | r |
+    r := self primCompile: aString.
+    (r isKindOf: CompiledMethod) ifTrue: [^r].
+    ^aBlock numArgs = 0 ifTrue: [aBlock value] ifFalse: [aBlock value: (CompileError new line: (r at: 1); messageText: (r at: 2); yourself)]
+  ]
+  "noms de toutes les variables d'instance (héritées comprises)"
+  allInstVarNames [ | a | a := self instVarAt: 7. ^a isNil ifTrue: [#()] ifFalse: [a collect: [:s | s asString]] ]
+  "variables d'instance ajoutées par la classe elle-même"
+  instVarNames [
+    | all n |
+    all := self allInstVarNames.
+    n := self superclass isNil ifTrue: [0] ifFalse: [self superclass allInstVarNames size].
+    ^all copyFrom: n + 1 to: all size
+  ]
+  classVarNames [
+    | a |
+    a := self instVarAt: 8.
+    ^a isNil ifTrue: [#()] ifFalse: [a collect: [:assoc | assoc key asString]]
+  ]
+  isMeta [ ^false ]
+  "sous-classes directes (balayage des globales)"
+  subclasses [
+    | r |
+    r := (Smalltalk allClasses select: [:c | c superclass == self]) asArray.
+    ^r sort: [:a :b | a name <= b name]; yourself
+  ]
+  allSubclasses [
+    | r |
+    r := OrderedCollection new.
+    self subclasses do: [:c | r add: c. r addAll: c allSubclasses].
+    ^r
+  ]
+  "les implémentations de aSymbol dans cette classe ou ses superclasses"
+  whichClassIncludesSelector: aSymbol [
+    | c |
+    c := self.
+    [c isNil] whileFalse: [
+      (c includesSelector: aSymbol) ifTrue: [^c].
+      c := c superclass].
+    ^nil
+  ]
+  instanceClass [ ^self ]
+  classSide [ ^self class ]
+]
+
+Metaclass extend [
+  isMeta [ ^true ]
+  instanceClass [ ^self soleInstance ]
+  classSide [ ^self ]
+  allInstVarNames [ ^#() ]
+  instVarNames [ ^#() ]
+  classVarNames [ ^#() ]
+  subclasses [ ^(self soleInstance subclasses collect: [:c | c class]) ]
+]
+
+CompiledMethod extend [
+  numArgs [ ^numArgs ]
+  numTemps [ ^numTemps ]
+  literals [ ^literals ]
+  selector [ ^selector ]
+  methodClass [ ^methodClass ]
+  "texte de la méthode tel qu'il a été chargé (nil pour les méthodes sans source : primitives d'amorçage, blocs)"
+  source [ ^source ]
+  sourceString [
+    source isNil ifFalse: [^source].
+    ^selector isNil ifTrue: ['"no source"'] ifFalse: [selector, ' [ "no source" ]']
+  ]
+  "les littéraux, y compris ceux des blocs imbriqués"
+  allLiteralsDo: aBlock [
+    literals isNil ifFalse: [
+      literals do: [:l |
+        aBlock value: l.
+        (l isKindOf: CompiledMethod) ifTrue: [l allLiteralsDo: aBlock]]]
+  ]
+  "la méthode envoie-t-elle aSymbol ? (approximation par les littéraux)"
+  sendsSelector: aSymbol [
+    | found |
+    found := false.
+    self allLiteralsDo: [:l | l == aSymbol ifTrue: [found := true]].
+    ^found
+  ]
+  valueWithReceiver: anObject [ <primitive: 141> ^self error: 'cannot run this method' ]
+  printOn: aStream [
+    aStream nextPutAll: (methodClass isNil ifTrue: ['?'] ifFalse: [methodClass name]); nextPutAll: '>>'.
+    aStream nextPutAll: (selector isNil ifTrue: ['?'] ifFalse: [selector])
+  ]
+]
+
+SystemDictionary extend [
+  "toutes les classes globales (sans les métaclasses), triées par nom"
+  allClasses [
+    | r |
+    r := OrderedCollection new.
+    self globalNames do: [:n | | v |
+      v := self at: n asSymbol.
+      (v isClass and: [v isMeta not]) ifTrue: [r add: v]].
+    ^r asArray sort: [:a :b | a name <= b name]; yourself
+  ]
+  "méthodes (de classe ou d'instance) qui définissent aSymbol"
+  implementorsOf: aSymbol [
+    | r |
+    r := OrderedCollection new.
+    self allClasses do: [:c |
+      (c includesSelector: aSymbol) ifTrue: [r add: (c compiledMethodAt: aSymbol)].
+      (c class includesSelector: aSymbol) ifTrue: [r add: (c class compiledMethodAt: aSymbol)]].
+    ^r
+  ]
+  "méthodes qui envoient aSymbol"
+  sendersOf: aSymbol [
+    | r |
+    r := OrderedCollection new.
+    self allClasses do: [:c |
+      c selectorsAndMethodsDo: [:s :m | (m sendsSelector: aSymbol) ifTrue: [r add: m]].
+      c class selectorsAndMethodsDo: [:s :m | (m sendsSelector: aSymbol) ifTrue: [r add: m]]].
+    ^r
+  ]
+]
+
+Object subclass: Compiler [
+  Compiler class >> primCompile: aString for: anObject [ <primitive: 140> ^self error: 'cannot compile' ]
+  "compile des instructions (`| t | a. b`) comme méthode de la classe de anObject (accès à ses
+   variables d'instance) ; renvoie la CompiledMethod ou signale CompileError"
+  Compiler class >> compile: aString for: anObject [
+    | r |
+    r := self primCompile: aString for: anObject.
+    (r isKindOf: CompiledMethod) ifTrue: [^r].
+    ^CompileError new line: (r at: 1); signal: (r at: 2)
+  ]
+  Compiler class >> evaluate: aString for: anObject [
+    ^(self compile: aString for: anObject) valueWithReceiver: anObject
+  ]
+  Compiler class >> evaluate: aString [ ^self evaluate: aString for: nil ]
+]
+
+TextCollector extend [
+  "la sortie va dans aStream (un WriteStream, ou tout objet qui comprend nextPutAll:) pendant aBlock"
+  redirectTo: aStream during: aBlock [
+    | old |
+    old := Redirect.
+    Redirect := aStream.
+    ^aBlock ensure: [Redirect := old]
+  ]
+  "capture la sortie de aBlock et la renvoie"
+  capture: aBlock [
+    | s |
+    s := WriteStream on: (String new: 64).
+    self redirectTo: s during: aBlock.
+    ^s contents
+  ]
+  isRedirected [ ^Redirect notNil ]
+]

@@ -256,4 +256,4 @@
       ((= n 130) (prim-return! argc (st-int (readkey))))
       ((= n 131) (flush) (prim-return! argc rcv))
       ((= n 132) (prim-return! argc (st-int (termsize))))
-      (else 0))))
+      (else (run-prim4! n argc)))))

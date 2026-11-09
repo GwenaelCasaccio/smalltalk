@@ -57,7 +57,7 @@
     (while (!= c st-nil)
       (let ((m (oop-at c c-method)))
         (put-str "  ")
-        (if (!= (meth-owner m) st-nil) (st-put-str (class-name (meth-owner m))))
+        (if (!= (meth-owner m) st-nil) (put-class-name! (meth-owner m)))
         (put-str ">>")
         (if (= (meth-sel m) st-nil) (put-str "<block>") (st-put-str (meth-sel m)))
         (putchar 10))

@@ -17,6 +17,9 @@ String extend [
       (self at: i) = (other at: i) ifFalse: [^(self at: i) < (other at: i)]].
     ^self size < other size
   ]
+  <= other [ ^(other < self) not ]
+  > other [ ^other < self ]
+  >= other [ ^(self < other) not ]
   asSymbol [ <primitive: 34> ^self error: 'cannot convert to symbol' ]
   asString [ ^self ]
   displayString [ ^self ]

@@ -94,6 +94,7 @@
 (define m-sel 5)
 (define m-owner 6)
 (define m-prim 7)
+(define m-source 8)
 
 (define (meth-nargs m) (int-val (oop-at m m-nargs)))
 (define (meth-ntemps m) (int-val (oop-at m m-ntemps)))
@@ -155,7 +156,7 @@
   (if (> n (asm-maxd a)) (set-asm-maxd! a n)))
 
 (define (asm-finish! a sel owner)
-  (let ((m (oop-alloc cls-method fmt-ptr 8))
+  (let ((m (oop-alloc cls-method fmt-ptr 9))
         (code (new-sized cls-bytearray (asm-pc a)))
         (lits (array-new (vec-len (asm-lits a))))
         (i 0))
@@ -171,6 +172,7 @@
     (oop-at-put! m m-sel sel)
     (oop-at-put! m m-owner owner)
     (oop-at-put! m m-prim (st-int 0))
+    (oop-at-put! m m-source st-nil)
     m))
 
 ; --- désassembleur : écrit dans un tampon

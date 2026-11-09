@@ -350,3 +350,20 @@ fn mouse_events_reach_smalltalk_and_are_ignored_by_the_line_editor() {
     let out = session(vec![typed(":keys\n"), vec![mouse_event(MOUSE_RIGHT, MOUSE_DRAG, 299, 119, CTRL), ctrl('c')]]);
     assert!(out.contains("ctrl+mouse-right-drag@299,119"), "{out:?}");
 }
+
+#[test]
+fn compiler_and_reflection_from_the_repl() {
+    let out = session(vec![
+        typed("Compiler evaluate: '6 * 7'\n"),
+        typed("Object subclass: #Foo\n"),
+        typed("Foo compile: 'bar [ ^1 + 1 ]'\n"),
+        typed("Foo new bar\n"),
+        typed("Foo sourceCodeAt: #bar\n"),
+        typed("Compiler evaluate: '1 +'\n"),
+        typed("3\n"),
+    ]);
+    assert!(out.contains("=> 42\n"), "{out:?}");
+    assert!(out.contains("=> Foo>>bar\n") && out.contains("=> 2\n"), "{out:?}");
+    assert!(out.contains("=> 'bar [ ^1 + 1 ]'\n"), "{out:?}");
+    assert!(out.contains("Error: line 1: expression expected") && out.contains("=> 3\n"), "{out:?}");
+}

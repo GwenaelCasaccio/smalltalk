@@ -3,7 +3,7 @@
 ; Après une erreur (`pe-failed`), le texte est considéré épuisé : toutes les boucles s'arrêtent
 ; et les fonctions renvoient un nœud factice ; seul le premier message est conservé.
 
-(struct node kind a b c d e f line)
+(struct node kind a b c d e f g line)
 
 (define n-int 1)      ; a = valeur
 (define n-str 2)      ; a = chaîne C
@@ -18,7 +18,7 @@
 (define n-cascade 11) ; a = receveur, b = vecteur de n-send sans receveur
 (define n-block 12)   ; a = paramètres, b = temporaires, c = instructions
 (define n-return 13)  ; a = expression
-(define n-method 14)  ; a = sélecteur, b = paramètres, c = temporaires, d = instructions, e = primitive, f = 1 si côté classe
+(define n-method 14)  ; a = sélecteur, b = paramètres, c = temporaires, d = instructions, e = primitive, f = 1 si côté classe, g = source (chaîne C)
 (define n-ivars 15)   ; a = vecteur de noms
 (define n-cvar 16)    ; a = nom, b = expression initiale
 (define n-class 17)   ; a = nom de la superclasse (ou 0), b = nom, c = éléments, d = 0 définition / 1 extend / 2 class extend
@@ -30,6 +30,9 @@
 (define pe-line 0)
 (define prev-line 1)
 (define dummy-node 0)
+; fin (exclue) du dernier jeton consommé, début de la méthode en cours (source des méthodes)
+(define prev-end 0)
+(define meth-start 0)
 
 (define s-self (intern "self"))
 (define s-super (intern "super"))
@@ -55,12 +58,34 @@
     (set-node-d! n 0)
     (set-node-e! n 0)
     (set-node-f! n 0)
+    (set-node-g! n 0)
     (set-node-line! n prev-line)
     n))
 
 (define (adv!)
   (set! prev-line tok-line)
+  (set! prev-end lx-pos)
   (next-token!))
+
+; copie de lx-src[from, to) ; les lignes suivantes perdent jusqu'à `col` blancs de tête,
+; `col` = colonne de `from` (la méthode est ramenée à la marge)
+(define (source-slice from to)
+  (let ((out (malloc (+ (- to from) 1))) (col 0) (k from) (i from) (j 0))
+    (while (and (> k 0) (!= (aref u8 lx-src (- k 1)) 10))
+      (set! k (- k 1)))
+    (set! col (- from k))
+    (while (< i to)
+      (let ((c (aref u8 lx-src i)))
+        (aset! u8 out j c)
+        (set! j (+ j 1))
+        (set! i (+ i 1))
+        (if (and (= c 10) (> col 0))
+            (let ((n 0))
+              (while (and (< n col) (< i to) (or (= (aref u8 lx-src i) 32) (= (aref u8 lx-src i) 9)))
+                (set! i (+ i 1))
+                (set! n (+ n 1)))))))
+    (aset! u8 out j 0)
+    out))
 
 (define (perr! msg)
   (if (not pe-failed)
@@ -281,7 +306,10 @@
     prim))
 
 ; corps de méthode après `[` : pragmas, temporaires, instructions, `]`
-(define (parse-method-body m)
+(define (parse-method-body m) (parse-method-body-to m t-rbrack))
+
+; corps jusqu'à `end` (t-rbrack, ou t-eof pour une méthode Smalltalk-80 sans crochets)
+(define (parse-method-body-to m end)
   (let ((temps (vec-new)))
     (while (or (is-binary? s-lt) (= tok-kind t-bar))
       (if (= tok-kind t-bar)
@@ -289,17 +317,18 @@
           (let ((p (parse-pragma)))
             (if (!= p 0) (set-node-e! m p)))))
     (set-node-c! m temps)
-    (set-node-d! m (parse-statements t-rbrack))
-    (expect! t-rbrack "']' expected")
+    (set-node-d! m (parse-statements end))
+    (if (= end t-rbrack) (expect! t-rbrack "']' expected") (set! prev-end lx-pos))
+    (if (not pe-failed) (set-node-g! m (source-slice meth-start prev-end)))
     m))
 
 ; l'en-tête est lu : sélecteur, paramètres, `[`
 (define (parse-method-rest sel params class-side)
   (let ((m (mk n-method sel params 0)))
     (set-node-f! m class-side)
-    (if (= tok-kind t-lbrack)
-        (begin (adv!) (parse-method-body m))
-        (perr! "'[' expected"))
+    (cond ((= tok-kind t-lbrack) (adv!) (parse-method-body m))
+          (bare-method-ok (parse-method-body-to m t-eof))
+          (else (perr! "'[' expected")))
     m))
 
 (define (parse-param-name into)
@@ -331,6 +360,7 @@
 (define (parse-class-body cname)
   (let ((items (vec-new)))
     (while (and (!= tok-kind t-rbrack) (!= tok-kind t-eof))
+      (set! meth-start tok-start)
       (cond
         ((= tok-kind t-bar)
          (adv!)
@@ -377,11 +407,12 @@
                   (begin
                     (adv!)
                     (if (is-binary? s-shr)
-                        (begin (adv!) (vec-push! items (parse-method-header 1)))
+                        (begin (adv!) (set! meth-start tok-start) (vec-push! items (parse-method-header 1)))
                         (perr! "'>>' expected")))
                   (perr! "method definition expected")))
              ((is-binary? s-shr)
               (adv!)
+              (set! meth-start tok-start)
               (vec-push! items (parse-method-header 0)))
              (else (perr! "method definition expected")))))
         (else (vec-push! items (parse-method-header 0)))))
@@ -440,6 +471,18 @@
                  (if (not (or (= tok-kind t-dot) (= tok-kind t-bang) (= tok-kind t-eof)))
                      (perr! "'.' expected"))))))))
     (if pe-failed 0 items)))
+
+; une définition de méthode seule (`sel args [ corps ]`, navigateur) : nœud n-method ou 0
+(define bare-method-ok 0)
+
+(define (parse-method-source src)
+  (parse-init! src)
+  (set! meth-start tok-start)
+  (set! bare-method-ok 1)
+  (let ((m (parse-method-header 0)))
+    (set! bare-method-ok 0)
+    (if (!= tok-kind t-eof) (perr! "end of method expected"))
+    (if pe-failed 0 m)))
 
 ; --- sérialisation de l'AST (tests et débogage)
 (define (dump-list! b v)
