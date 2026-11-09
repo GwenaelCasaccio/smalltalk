@@ -10,8 +10,12 @@ String extend [
     <primitive: 31>
     ^false
   ]
+  "comparaison des octets (primitive) ; repli caractère par caractère"
+  primCompare: other [ <primitive: 157> ^nil ]
   < other [
-    | n |
+    | n c |
+    c := self primCompare: other.
+    c isNil ifFalse: [^c < 0].
     n := self size min: other size.
     1 to: n do: [:i |
       (self at: i) = (other at: i) ifFalse: [^(self at: i) < (other at: i)]].

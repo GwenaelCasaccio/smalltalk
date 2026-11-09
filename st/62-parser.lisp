@@ -47,6 +47,7 @@
 (define s-gt (intern ">"))
 (define s-shr (intern ">>"))
 (define s-bar (intern "|"))
+(define s-minus (intern "-"))
 (define s-primitive (intern "primitive:"))
 
 (define (mk kind a b c)
@@ -222,6 +223,11 @@
                (adv!)
                (set! joined (and (= tok-kind t-keyword) (= tok-start end)))))
            (vec-push! items (mk n-sym (intern (sb-str b)) 0 0))))
+        ; `#(1 -1)` : après un élément, le lexer lit `-` comme opérateur ; collé à un chiffre, c'est un signe
+        ((and (= k t-binary) (= tok-text s-minus) (= lx-pos (+ tok-start 1)) (digit? (lx-char)))
+         (adv!)
+         (vec-push! items (mk n-int (- 0 tok-val) 0 0))
+         (adv!))
         ((or (= k t-symbol) (= k t-binary))
          (vec-push! items (mk n-sym tok-text 0 0)) (adv!))
         ((= k t-ident)

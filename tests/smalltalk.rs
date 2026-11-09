@@ -126,6 +126,10 @@ fn smalltalk_programs() {
         .collect();
     tests.sort();
     assert!(!tests.is_empty());
+    // STL_ONLY=nom : ne lance que les programmes dont le nom contient `nom` (mise au point)
+    if let Ok(only) = std::env::var("STL_ONLY") {
+        tests.retain(|t| t.to_string_lossy().contains(&only));
+    }
     // chaque programme recharge tout le noyau (~1 s) : les programmes tournent en parallèle
     let next = std::sync::atomic::AtomicUsize::new(0);
     let failures = std::sync::Mutex::new(Vec::new());
@@ -177,6 +181,10 @@ fn run_stl(t: &Path, runtime: &[String], kernel: &[String]) -> Result<(), String
     }
     if let Err(e) = result {
         return Err(format!("{name}: {e}\ntext {text}\n{}", compiled.backtrace(&vm).join("\n")));
+    }
+    // STL_BLESS=1 : enregistre le texte obtenu comme attendu (avec STL_ONLY de préférence)
+    if std::env::var("STL_BLESS").is_ok() {
+        fs::write(t.with_extension("txt"), &text).unwrap();
     }
     let expected = fs::read_to_string(t.with_extension("txt")).unwrap_or_default();
     if text != expected {

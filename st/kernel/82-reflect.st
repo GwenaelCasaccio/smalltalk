@@ -154,14 +154,8 @@ CompiledMethod extend [
 
 SystemDictionary extend [
   "toutes les classes globales (sans les métaclasses), triées par nom"
-  allClasses [
-    | r |
-    r := OrderedCollection new.
-    self globalNames do: [:n | | v |
-      v := self at: n asSymbol.
-      (v isClass and: [v isMeta not]) ifTrue: [r add: v]].
-    ^r asArray sort: [:a :b | a name <= b name]; yourself
-  ]
+  primAllClasses [ <primitive: 148> ^#() ]
+  allClasses [ ^self primAllClasses sort: [:a :b | a name <= b name]; yourself ]
   "méthodes (de classe ou d'instance) qui définissent aSymbol"
   implementorsOf: aSymbol [
     | r |

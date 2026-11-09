@@ -135,16 +135,30 @@ SequenceableCollection extend [
   asArray [ ^self collect: [:e | e] ]
   isEmpty [ ^self size = 0 ]
   sort [ ^self sort: [:a :b | a <= b] ]
+  "tri fusion ascendant, stable (aBlock value: a value: b = a avant b)"
   sort: aBlock [
-    | n |
+    | n src dst width i mid hi a b k tmp |
     n := self size.
-    2 to: n do: [:i | | x j |
-      x := self at: i.
-      j := i - 1.
-      [j >= 1 and: [(aBlock value: (self at: j) value: x) not]] whileTrue: [
-        self at: j + 1 put: (self at: j).
-        j := j - 1].
-      self at: j + 1 put: x]
+    n < 2 ifTrue: [^self].
+    src := Array new: n.
+    1 to: n do: [:x | src at: x put: (self at: x)].
+    dst := Array new: n.
+    width := 1.
+    [width < n] whileTrue: [
+      i := 1.
+      [i <= n] whileTrue: [
+        mid := (i + width) min: n + 1.
+        hi := (i + (2 * width)) min: n + 1.
+        a := i. b := mid. k := i.
+        [k < hi] whileTrue: [
+          (a < mid and: [b >= hi or: [aBlock value: (src at: a) value: (src at: b)]])
+            ifTrue: [dst at: k put: (src at: a). a := a + 1]
+            ifFalse: [dst at: k put: (src at: b). b := b + 1].
+          k := k + 1].
+        i := hi].
+      tmp := src. src := dst. dst := tmp.
+      width := width * 2].
+    1 to: n do: [:x | self at: x put: (src at: x)]
   ]
   asSortedArray [ ^self asArray sort; yourself ]
   asSortedArray: aBlock [ ^self asArray sort: aBlock; yourself ]

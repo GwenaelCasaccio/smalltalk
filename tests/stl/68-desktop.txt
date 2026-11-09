@@ -83,16 +83,16 @@ Trois
 nil
 true
  ≡                             flottant
-┌──────────────────┐
-│ Bloc-notes       │
-│ Pavage (F2)      │
-│ Aide (F1)        │
-│ Quitter (Ctrl-Q) │
-└──────────────────┘
-
-
-
-
+┌───────────────────────┐
+│ Workspace             │
+│ Navigateur de classes │
+│ Transcript            │
+│ Shell                 │
+│ Bloc-notes            │
+│ Pavage (F2)           │
+│ Aide (F1)             │
+│ Quitter (Ctrl-Q)      │
+└───────────────────────┘
  F1 aide  F10 menu  Ctrl-Q quitter
 ----
 true

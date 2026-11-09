@@ -19,6 +19,10 @@
     (let ((stmts (parse-statements t-eof)))
       (if pe-failed 0 (mk n-eval temps stmts 0)))))
 
+; une classe (et non une métaclasse) ?
+(define (global-class? v)
+  (and (not (int? v)) (!= v st-nil) (= (oop-class (oop-class v)) cls-metaclass)))
+
 ; classe de n'importe quelle valeur (SmallInteger compris)
 (define (value-class v) (if (int? v) cls-smallint (oop-class v)))
 
@@ -100,6 +104,32 @@
                (prim-return! argc (arg! argc 2)))
              0)))
       ((= n 146) (prim-return! argc (st-int (inst-size rcv))))
+      ((= n 148)
+       ; SystemDictionary>>primAllClasses : classes (pas les métaclasses) liées à une globale
+       (gc-ensure! (+ 64 (* 8 glob-count)))
+       (let ((k 0) (i 0))
+         (while (< i glob-count)
+           (if (global-class? (oop-at (oop-at st-globals i) 1)) (set! k (+ k 1)))
+           (set! i (+ i 1)))
+         (let ((arr (array-new k)) (j 0))
+           (set! i 0)
+           (while (< i glob-count)
+             (let ((v (oop-at (oop-at st-globals i) 1)))
+               (if (global-class? v) (begin (oop-at-put! arr j v) (set! j (+ j 1)))))
+             (set! i (+ i 1)))
+           (prim-return! argc arr))))
+      ((= n 157)
+       ; String>>primCompare: : -1, 0 ou 1 (ordre des octets)
+       (let ((o (arg! argc 1)))
+         (if (and (bytes-obj? rcv) (bytes-obj? o))
+             (let ((n1 (oop-size rcv)) (n2 (oop-size o)) (i 0) (r 0))
+               (while (and (= r 0) (< i n1) (< i n2))
+                 (let ((a (oop-byte-at rcv i)) (b (oop-byte-at o i)))
+                   (if (< a b) (set! r -1) (if (> a b) (set! r 1))))
+                 (set! i (+ i 1)))
+               (if (= r 0) (set! r (if (< n1 n2) -1 (if (> n1 n2) 1 0))))
+               (prim-return! argc (st-int r)))
+             0)))
       ((= n 147)
        ; SystemDictionary>>interruptsEnabled: : Ctrl-C sondé ou non ; renvoie l'ancien état
        (let ((old st-intr-on))

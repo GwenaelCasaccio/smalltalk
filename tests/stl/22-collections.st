@@ -45,3 +45,10 @@ Eval [
   (Array new: 3) printNl.
   (Array with: 1 with: 2) printNl
 ]
+
+Eval [
+  "nombres négatifs dans un tableau littéral, après un autre élément"
+  #(1 -1 2) printNl.
+  #(1 - 2) printNl.
+  #(a -5 #(-6 7)) printNl
+]

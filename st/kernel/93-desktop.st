@@ -231,7 +231,7 @@ Object subclass: Tile [
 ]
 
 View subclass: Desktop [
-  | screen windows tiles mode zoomed overlay quit drag message transcript damage seen |
+  | screen windows opened tiles mode zoomed overlay quit drag message transcript damage seen |
   Current := nil.
   Tools := nil.
   Desktop class >> current [ ^Current ]
@@ -249,6 +249,7 @@ View subclass: Desktop [
   setScreen: aScreen [
     screen := aScreen.
     windows := OrderedCollection new.
+    opened := OrderedCollection new.
     tiles := nil.
     mode := #floating.
     zoomed := false.
@@ -277,6 +278,8 @@ View subclass: Desktop [
   "zone des fenêtres : sous la barre du haut, au-dessus de la barre d'état"
   area [ ^Rect x: 0 y: 1 width: screen width height: (screen height - 2 max: 1) ]
   active [ ^windows isEmpty ifTrue: [nil] ifFalse: [windows last] ]
+  "fenêtres dans l'ordre d'ouverture (barre du haut)"
+  opened [ ^opened ]
 
   "--- fenêtres"
   open: aView title: aString [ ^self addWindow: (Window on: aView title: aString) ]
@@ -291,12 +294,14 @@ View subclass: Desktop [
     w floatBounds: (self clampFloat: fb).
     self tileInsert: w after: prev.
     windows add: w.
+    opened add: w.
     self activate: w.
     ^w
   ]
   close: w [
     (windows includes: w) ifFalse: [^self].
     windows remove: w.
+    opened remove: w.
     self tileRemove: w.
     w active: false.
     w closed.
@@ -507,7 +512,7 @@ Alt-R : tourner la découpe (pavage)   clic droit : menu contextuel'
     c fill: (Rect x: 0 y: 0 width: screen width height: 1) attr: t status.
     c text: ' ≡ ' x: 0 y: 0 attr: t status.
     x := 4.
-    windows doWithIndex: [:w :i |
+    opened doWithIndex: [:w :i |
       (x < screen width) ifTrue: [
         x := c text: ' ', i printString, ':', w title, ' ' x: x y: 0
           attr: (w isActive ifTrue: [t menuSelected] ifFalse: [t status])]].
@@ -659,7 +664,7 @@ Alt-R : tourner la découpe (pavage)   clic droit : menu contextuel'
     m isPress ifFalse: [^true].
     m x < 4 ifTrue: [self openMainMenu. ^true].
     x := 4.
-    windows asArray doWithIndex: [:w :i | | n |
+    opened asArray doWithIndex: [:w :i | | n |
       n := (Utf8 columnsOf: w title) + i printString size + 3.
       (m x >= x and: [m x < (x + n)]) ifTrue: [self activate: w].
       x := x + n].

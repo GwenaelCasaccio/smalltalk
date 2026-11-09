@@ -1,0 +1,74 @@
+'3 + 4 7'
+' 7'
+'bonjour'
+'1/0'
+'Erreur : division by zero'
+'Erreur : division by zero'
+'Erreur : line 1: expression expected'
+'a * 7 42'
+('Do it (Ctrl-D)' 'Print it (Ctrl-P)' 'Inspect it (Ctrl-O)' )
+true
+'Inspecteur : Pt'
+('self' 'x' 'y' )
+'3'
+('self' '1' '2' )
+'Inspecteur : Array'
+'Inspecteur : Pt'
+('self' 'x' 'y' )
+'4'
+4
+true
+('self' )
+('self' '1' '2' '3' )
+'(1 $a 'b' )'
+true
+'Navigateur'
+Pt
+(#sum #x #x:y: )
+'sum [ ^x + y ]'
+'Compilé : Pt>>sum'
+200
+(#double #sum #x #x:y: )
+#double
+200
+nil
+'Erreur : line 1: expression expected'
+false
+(#origin )
+0
+(#sum #x #x:y: )
+false
+'Object subclass: Pt [
+  | x y |
+]'
+'  Pt'
+'Object'
+'Implementors de sum'
+'Senders de sum'
+(Pt>>x )
+'x [ ^x ]'
+Pt>>x
+1001
+'ligne 1
+ligne 2'
+true
+'/w/a'
+'/w/b'
+'Shell 1 /w/a'
+'st:/w> cd to: '/w/a'
+=> '/w/a'
+st:/w/a> pwd
+=> '/w/a''
+'st:/w> cd to: '/w/b'
+=> '/w/b'
+st:/w/b> 6 * 7
+=> 42
+st:/w/b> nil foo
+Erreur : doesNotUnderstand: foo
+st:/w/b> Transcript showCr: 'sortie'
+sortie
+=> a TextCollector'
+''
+('cd to: '/w/b'' '6 * 7' 'nil foo' 'Transcript showCr: 'sortie'' ':clear' )
+('Workspace' 'Navigateur de classes' 'Transcript' 'Shell' )
+0

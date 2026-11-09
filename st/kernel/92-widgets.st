@@ -213,6 +213,11 @@ View subclass: ListView [
     c lines: labels from: top + 1 x: 0 y: 0 width: c width height: c height attr: t normal
       mark: selection markAttr: (focused ifTrue: [t selectedFocus] ifFalse: [t selected]) skip: 0 ellipsis: true
   ]
+  "premier caractère non blanc (les libellés peuvent être indentés)"
+  firstCodeOf: s [
+    1 to: s size do: [:i | (s at: i) value = 32 ifFalse: [^(s at: i) value]].
+    ^0
+  ]
   "saut au prochain élément commençant par le caractère c (après la sélection)"
   jumpTo: code [
     | n k s |
@@ -220,7 +225,7 @@ View subclass: ListView [
     1 to: n do: [:d |
       k := (selection + d - 1) \\ n + 1.
       s := labels at: k.
-      (s notEmpty and: [(s at: 1) value = code]) ifTrue: [^self selection: k]].
+      (s notEmpty and: [(self firstCodeOf: s) = code]) ifTrue: [^self selection: k]].
     ^self
   ]
   handleKey: ev [
@@ -300,6 +305,27 @@ View subclass: TextView [
     self scrollToCursor
   ]
   moveToEnd [ self row: lines size - 1 col: (lines at: lines size) size ]
+  "ajoute du texte à la fin (même en lecture seule) et y place le curseur"
+  appendText: aString [
+    | ro |
+    ro := readOnly.
+    readOnly := false.
+    anchorRow := nil.
+    self moveToEnd.
+    self insert: aString.
+    readOnly := ro
+  ]
+  "ajoute une ligne (saut de ligne avant si la dernière n'est pas vide)"
+  appendLine: aString [
+    (lines size = 1 and: [(lines at: 1) isEmpty])
+      ifTrue: [self appendText: aString]
+      ifFalse: [self appendText: (String new: 1 withAll: (Character value: 10)), aString]
+  ]
+  "garde au plus n lignes (les plus récentes)"
+  keepLast: n [
+    [lines size > n] whileTrue: [lines removeFirst. row := row - 1 max: 0].
+    top := top min: (lines size - 1 max: 0)
+  ]
   "colonne d'affichage du curseur"
   cursorColumn [ ^Utf8 widthOf: self currentLine upTo: col ]
   visibleRows [ ^bounds height max: 1 ]
@@ -608,17 +634,26 @@ View subclass: SplitView [
   isHorizontal [ ^orientation == #horizontal ]
   total [ ^self isHorizontal ifTrue: [bounds width] ifFalse: [bounds height] ]
   "tailles des vues (le trait de séparation prend une cellule)"
+  "un poids négatif -k = taille fixe de k cellules ; le reste est réparti selon les poids positifs"
   sizes [
-    | avail sum r acc n |
+    | avail sum r acc n fixed rest lastFlex |
     n := views size.
     avail := (self total - (n - 1)) max: 0.
-    sum := 0. weights do: [:w | sum := sum + w].
+    fixed := 0. sum := 0. lastFlex := 0.
+    1 to: n do: [:i | | w |
+      w := weights at: i.
+      w < 0 ifTrue: [fixed := fixed + w negated] ifFalse: [sum := sum + w. lastFlex := i]].
+    rest := (avail - fixed) max: 0.
     sum = 0 ifTrue: [sum := 1].
     r := Array new: n.
     acc := 0.
-    1 to: n do: [:i |
-      i = n ifTrue: [r at: i put: avail - acc] ifFalse: [r at: i put: avail * (weights at: i) // sum].
+    1 to: n do: [:i | | w |
+      w := weights at: i.
+      w < 0
+        ifTrue: [r at: i put: (w negated min: avail - acc)]
+        ifFalse: [r at: i put: (i = lastFlex ifTrue: [0] ifFalse: [rest * w // sum])].
       acc := acc + (r at: i)].
+    lastFlex > 0 ifTrue: [r at: lastFlex put: (avail - acc max: 0)].
     ^r
   ]
   layout [

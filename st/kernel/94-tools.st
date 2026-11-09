@@ -1,0 +1,464 @@
+"Noyau : outils du bureau — Workspace, Transcript, Inspector, Browser (navigateur de classes),
+ MethodList (senders / implementors), ShellTool (shells multiples). Chaque outil ouvre une fenêtre
+ avec Desktop>>open:title: ; ils sont enregistrés dans le menu principal (Desktop registerTool:)."
+
+String extend [
+  "sans les séquences d'échappement ANSI (CSI ... final)"
+  withoutAnsi [
+    | s i n c |
+    (self indexOf: (Character value: 27)) = 0 ifTrue: [^self].
+    s := WriteStream on: (String new: self size).
+    i := 1. n := self size.
+    [i <= n] whileTrue: [
+      c := self at: i.
+      (c value = 27 and: [i < n and: [(self at: i + 1) = $[]])
+        ifTrue: [
+          i := i + 2.
+          [i <= n and: [((self at: i) value between: 64 and: 126) not]] whileTrue: [i := i + 1].
+          i := i + 1]
+        ifFalse: [s nextPut: c. i := i + 1]].
+    ^s contents
+  ]
+]
+
+Desktop extend [
+  "le terminal a pu être modifié par un tiers (programme interactif) : tout réémettre"
+  repaint [ screen invalidate. self invalidate ]
+]
+
+"Évaluation protégée pour les outils : #(réussi valeur-ou-message sortie)"
+Object subclass: ToolEval [
+  ToolEval class >> evaluate: aString for: anObject [ ^self evaluate: aString for: anObject tee: false ]
+  "tee : la sortie captée est aussi recopiée sur le Transcript englobant (fenêtre Transcript du bureau)"
+  ToolEval class >> evaluate: aString for: anObject tee: aBoolean [
+    | ok r out |
+    ok := true.
+    out := Transcript capture: [
+      r := [Compiler evaluate: aString for: anObject] on: Error do: [:e | ok := false. e messageText]].
+    (aBoolean and: [Transcript isRedirected and: [out notEmpty]]) ifTrue: [Transcript show: out].
+    ^Array with: ok with: r with: out withoutAnsi
+  ]
+  "printString qui ne lève jamais d'erreur, tronqué à n caractères"
+  ToolEval class >> print: anObject max: n [
+    | s |
+    s := [anObject printString] on: Error do: [:e | '<erreur d''affichage : ', e messageText, '>'].
+    s := s withoutAnsi.
+    ^s size > n ifTrue: [(s copyFrom: 1 to: n), '…'] ifFalse: [s]
+  ]
+  ToolEval class >> print: anObject [ ^self print: anObject max: 100000 ]
+]
+
+"--- Workspace : éditeur de code + sortie. Ctrl-D do it, Ctrl-P print it, Ctrl-O / Alt-I inspect it."
+Object subclass: Workspace [
+  | desktop window editor output |
+  Workspace class >> openIn: aDesktop [ ^self new openIn: aDesktop text: '' ]
+  Workspace class >> openIn: aDesktop text: aString [ ^self new openIn: aDesktop text: aString ]
+  openIn: aDesktop text: aString [
+    | split |
+    desktop := aDesktop.
+    editor := TextView new.
+    editor text: aString.
+    output := TextView new.
+    output readOnly: true.
+    split := SplitView vertical: (Array with: editor with: output).
+    split weights: #(3 1).
+    window := desktop open: split title: 'Workspace'.
+    window onKey: [:ev | self handleKey: ev].
+    window menuBlock: [Array
+      with: 'Do it (Ctrl-D)' -> [self doIt]
+      with: 'Print it (Ctrl-P)' -> [self printIt]
+      with: 'Inspect it (Ctrl-O)' -> [self inspectIt]
+      with: 'Effacer la sortie' -> [output text: '']].
+    window focusView: editor.
+    ^self
+  ]
+  window [ ^window ]
+  editor [ ^editor ]
+  output [ ^output ]
+  handleKey: ev [
+    | c |
+    c := Key code: ev.
+    (Key ctrl: ev) ifTrue: [
+      c = 100 ifTrue: [self doIt. ^true].
+      c = 112 ifTrue: [self printIt. ^true].
+      c = 111 ifTrue: [self inspectIt. ^true]].
+    ((Key alt: ev) and: [c = 105]) ifTrue: [self inspectIt. ^true].
+    ^false
+  ]
+  "évalue la sélection (ou la ligne) ; la sortie va dans le panneau du bas ; renvoie #(ok valeur)"
+  evaluate [
+    | r |
+    r := ToolEval evaluate: editor selectionOrLine for: nil tee: true.
+    (r at: 3) isEmpty ifFalse: [output appendLine: ((r at: 3) last value = 10 ifTrue: [(r at: 3) copyFrom: 1 to: (r at: 3) size - 1] ifFalse: [r at: 3])].
+    (r at: 1) ifFalse: [
+      output appendLine: 'Erreur : ', (r at: 2).
+      desktop message: 'Erreur : ', (r at: 2)].
+    output keepLast: 500.
+    ^r
+  ]
+  doIt [ ^self evaluate ]
+  printIt [
+    | r s |
+    r := self evaluate.
+    (r at: 1) ifFalse: [^self].
+    editor hasSelection
+      ifTrue: [| range | range := editor selectionRange. editor clearSelection. editor row: (range at: 3) col: (range at: 4)]
+      ifFalse: [editor row: editor row col: editor currentLine size].
+    s := ' ', (ToolEval print: (r at: 2) max: 2000).
+    editor startSelection.
+    editor insert: s.
+    editor startSelection
+  ]
+  inspectIt [
+    | r |
+    r := self evaluate.
+    (r at: 1) ifTrue: [Inspector inspect: (r at: 2) in: desktop]
+  ]
+]
+
+"--- Transcript : affiche la sortie captée par le bureau"
+TextView subclass: TranscriptView [
+  | desktop shown |
+  desktop: aDesktop [ desktop := aDesktop. shown := -1. self readOnly: true ]
+  sync [
+    | t |
+    t := desktop transcript.
+    t size = shown ifFalse: [
+      shown := t size.
+      self text: t contents.
+      self keepLast: 1000.
+      self moveToEnd]
+  ]
+  drawOn: c [ self sync. super drawOn: c ]
+]
+
+Object subclass: TranscriptTool [
+  TranscriptTool class >> openIn: aDesktop [
+    | v w |
+    w := aDesktop windowTitled: 'Transcript'.
+    w isNil ifFalse: [aDesktop activate: w. ^w].
+    v := TranscriptView new.
+    v desktop: aDesktop.
+    w := aDesktop open: v title: 'Transcript'.
+    w menuBlock: [Array with: 'Effacer' -> [aDesktop transcript reset. v sync]].
+    ^w
+  ]
+]
+
+"--- Inspector : champs à gauche, valeur à droite, évaluation (self = l'objet) en bas.
+ Entrée / clic sur le champ sélectionné = l'inspecter ; ← ou Backspace dans la liste = revenir."
+Object subclass: Inspector [
+  | desktop window object stack fields valueView input |
+  Inspector class >> inspect: anObject in: aDesktop [ ^self new setDesktop: aDesktop; open: anObject ]
+  setDesktop: aDesktop [ desktop := aDesktop. stack := OrderedCollection new ]
+  object [ ^object ]
+  window [ ^window ]
+  fields [ ^fields ]
+  valueView [ ^valueView ]
+  input [ ^input ]
+  stack [ ^stack ]
+  open: anObject [
+    | top split |
+    fields := ListView new.
+    fields displayBlock: [:a | a key].
+    fields onSelect: [:a | self showField: a].
+    fields onOpen: [:a | self dive: a value].
+    valueView := TextView new.
+    valueView readOnly: true.
+    input := LineInput new.
+    input onAccept: [:src | self evaluate: src].
+    top := SplitView horizontal: (Array with: fields with: valueView).
+    top weights: #(1 2).
+    split := SplitView vertical: (Array with: top with: input).
+    split weights: #(1 -1).
+    window := desktop open: split title: 'Inspecteur'.
+    window onKey: [:ev | self handleKey: ev].
+    window menuBlock: [Array
+      with: 'Inspecter le champ' -> [fields open]
+      with: 'Revenir' -> [self back]
+      with: 'Navigateur sur la classe' -> [(Browser openIn: desktop) selectClass: object class]].
+    self show: anObject.
+    window focusView: fields.
+    ^self
+  ]
+  "champs : self, variables d'instance nommées, éléments indexés (500 au plus)"
+  fieldsOf: o [
+    | r names n |
+    r := OrderedCollection new.
+    r add: 'self' -> o.
+    names := o class allInstVarNames.
+    1 to: o instSize do: [:i |
+      r add: (i <= names size ifTrue: [names at: i] ifFalse: ['slot ', i printString]) -> (o instVarAt: i)].
+    (o isString or: [o isKindOf: Integer]) ifFalse: [
+      n := o basicSize min: 500.
+      1 to: n do: [:i | r add: i printString -> (o basicAt: i)]].
+    ^r
+  ]
+  show: anObject [
+    object := anObject.
+    fields items: (self fieldsOf: object).
+    fields selection: 1.
+    self showField: fields selectedItem.
+    window title: 'Inspecteur : ', (ToolEval print: object class max: 40).
+    desktop invalidate
+  ]
+  showField: a [ a isNil ifFalse: [valueView text: (ToolEval print: a value)] ]
+  dive: anObject [ stack add: object. self show: anObject ]
+  back [ stack isEmpty ifFalse: [self show: stack removeLast] ]
+  refresh [
+    | i |
+    i := fields selection.
+    fields items: (self fieldsOf: object).
+    fields selection: i.
+    self showField: fields selectedItem
+  ]
+  evaluate: src [
+    | r |
+    r := ToolEval evaluate: src for: object.
+    valueView text: ((r at: 3), ((r at: 1)
+      ifTrue: [ToolEval print: (r at: 2)]
+      ifFalse: ['Erreur : ', (r at: 2)])).
+    (r at: 1) ifTrue: [| i | i := fields selection. fields items: (self fieldsOf: object). fields selection: i]
+  ]
+  handleKey: ev [
+    | c |
+    c := Key code: ev.
+    (window focusView == fields and: [c = Key left or: [c = Key backspace]]) ifTrue: [self back. ^true].
+    ^false
+  ]
+]
+
+"--- Browser : classes (hiérarchie) | côté instance/classe | sélecteurs, source en dessous.
+ Ctrl-S compile le texte dans la classe (côté) choisie ; menu : supprimer, senders, implementors."
+Object subclass: Browser [
+  | desktop window classList sideList selList source current isMeta |
+  Browser class >> openIn: aDesktop [ ^self new openIn: aDesktop ]
+  window [ ^window ]
+  classList [ ^classList ]
+  sideList [ ^sideList ]
+  selList [ ^selList ]
+  source [ ^source ]
+  current [ ^current ]
+  target [ current isNil ifTrue: [^nil]. ^isMeta ifTrue: [current class] ifFalse: [current] ]
+  openIn: aDesktop [
+    | top split |
+    desktop := aDesktop.
+    isMeta := false.
+    classList := ListView new.
+    classList displayBlock: [:a | (String new: a value * 2 withAll: (Character value: 32)), a key name].
+    classList onSelect: [:a | self classSelected: (a isNil ifTrue: [nil] ifFalse: [a key])].
+    sideList := ListView new.
+    sideList items: #('instance' 'classe').
+    sideList onSelect: [:s | isMeta := s = 'classe'. self refreshSelectors].
+    selList := ListView new.
+    selList onSelect: [:sel | self selectorSelected: sel].
+    source := TextView new.
+    top := SplitView horizontal: (Array with: classList with: sideList with: selList).
+    top weights: #(3 -9 3).
+    split := SplitView vertical: (Array with: top with: source).
+    split weights: #(2 3).
+    window := desktop open: split title: 'Navigateur'.
+    window onKey: [:ev | self handleKey: ev].
+    window menuBlock: [self menuEntries].
+    classList items: self hierarchy.
+    sideList selection: 1.
+    window focusView: classList.
+    ^self
+  ]
+  "classes en ordre hiérarchique : Associations classe -> profondeur"
+  hierarchy [
+    | all kids roots r |
+    all := Smalltalk allClasses.
+    kids := Dictionary new.
+    roots := OrderedCollection new.
+    all do: [:c | kids at: c put: OrderedCollection new].
+    all do: [:c |
+      (c superclass isNil or: [(kids includesKey: c superclass) not])
+        ifTrue: [roots add: c]
+        ifFalse: [(kids at: c superclass) add: c]].
+    r := OrderedCollection new.
+    roots do: [:c | self add: c depth: 0 kids: kids into: r].
+    ^r
+  ]
+  add: c depth: d kids: kids into: r [
+    r add: c -> d.
+    (kids at: c ifAbsent: [#()]) do: [:k | self add: k depth: d + 1 kids: kids into: r]
+  ]
+  selectClass: aClass [
+    | items |
+    items := classList items.
+    1 to: items size do: [:i | (items at: i) key == aClass instanceClass ifTrue: [classList selection: i]].
+    aClass isMeta ifTrue: [sideList selection: 2]
+  ]
+  classSelected: aClass [
+    current := aClass.
+    self refreshSelectors.
+    selList selection: 0.
+    source text: self definition
+  ]
+  definition [
+    | s |
+    current isNil ifTrue: [^''].
+    s := WriteStream on: (String new: 64).
+    s nextPutAll: (current superclass isNil ifTrue: ['nil'] ifFalse: [current superclass name]);
+      nextPutAll: ' subclass: '; nextPutAll: current name; nextPutAll: ' ['; nl.
+    current instVarNames isEmpty ifFalse: [
+      s nextPutAll: '  |'.
+      current instVarNames do: [:n | s space; nextPutAll: n].
+      s nextPutAll: ' |'; nl].
+    current classVarNames do: [:n | s nextPutAll: '  '; nextPutAll: n; nextPutAll: ' := nil.'; nl].
+    s nextPut: $].
+    ^s contents
+  ]
+  refreshSelectors [
+    | t sel |
+    t := self target.
+    sel := selList selectedItem.
+    selList items: (t isNil ifTrue: [#()] ifFalse: [t selectors]).
+    sel isNil ifFalse: [selList selectItem: sel]
+  ]
+  selectorSelected: aSymbol [
+    aSymbol isNil ifTrue: [^source text: self definition].
+    source text: (self target sourceCodeAt: aSymbol)
+  ]
+  "compile le texte source dans la cible ; renvoie la CompiledMethod ou nil"
+  accept [
+    | t m err |
+    t := self target.
+    t isNil ifTrue: [desktop message: 'Choisir une classe'. ^nil].
+    err := nil.
+    m := t compile: source text ifFail: [:e | err := e. nil].
+    err isNil ifFalse: [desktop message: 'Erreur : ', err messageText. ^nil].
+    self refreshSelectors.
+    selList selectItem: m selector.
+    desktop message: 'Compilé : ', m printString.
+    ^m
+  ]
+  removeSelected [
+    | sel |
+    sel := selList selectedItem.
+    sel isNil ifTrue: [^self].
+    self target removeSelector: sel.
+    self refreshSelectors.
+    source text: self definition.
+    desktop message: 'Supprimé : ', sel
+  ]
+  sendersOfSelected [
+    | sel |
+    sel := selList selectedItem.
+    sel isNil ifFalse: [MethodList openIn: desktop title: 'Senders de ', sel methods: (Smalltalk sendersOf: sel)]
+  ]
+  implementorsOfSelected [
+    | sel |
+    sel := selList selectedItem.
+    sel isNil ifFalse: [MethodList openIn: desktop title: 'Implementors de ', sel methods: (Smalltalk implementorsOf: sel)]
+  ]
+  menuEntries [
+    ^Array
+      with: 'Accepter (Ctrl-S)' -> [self accept]
+      with: 'Supprimer la méthode' -> [self removeSelected]
+      with: 'Senders' -> [self sendersOfSelected]
+      with: 'Implementors' -> [self implementorsOfSelected]
+  ]
+  handleKey: ev [
+    ((Key ctrl: ev) and: [(Key code: ev) = 115]) ifTrue: [self accept. ^true].
+    ^false
+  ]
+]
+
+"--- liste de méthodes (senders, implementors) avec leur source éditable"
+Object subclass: MethodList [
+  | desktop window list source |
+  MethodList class >> openIn: aDesktop title: aString methods: aCollection [
+    ^self new openIn: aDesktop title: aString methods: aCollection
+  ]
+  window [ ^window ]
+  list [ ^list ]
+  source [ ^source ]
+  openIn: aDesktop title: aString methods: aCollection [
+    | split |
+    desktop := aDesktop.
+    list := ListView new.
+    list displayBlock: [:m | m printString].
+    list onSelect: [:m | source text: (m isNil ifTrue: [''] ifFalse: [m sourceString])].
+    source := TextView new.
+    split := SplitView vertical: (Array with: list with: source).
+    split weights: #(1 2).
+    window := desktop open: split title: aString.
+    window onKey: [:ev | ((Key ctrl: ev) and: [(Key code: ev) = 115]) ifTrue: [self accept. true] ifFalse: [false]].
+    list items: (aCollection asArray sort: [:a :b | a printString <= b printString]; yourself).
+    list selection: 1.
+    window focusView: list.
+    ^self
+  ]
+  accept [
+    | m err new |
+    m := list selectedItem.
+    m isNil ifTrue: [^nil].
+    err := nil.
+    new := m methodClass compile: source text ifFail: [:e | err := e. nil].
+    err isNil ifFalse: [desktop message: 'Erreur : ', err messageText. ^nil].
+    desktop message: 'Compilé : ', new printString.
+    ^new
+  ]
+]
+
+"--- Shell : sortie défilante + ligne de commande ; chaque shell garde son répertoire courant"
+"sortie en lecture seule qui ne prend pas le focus (un clic laisse la saisie active)"
+TextView subclass: OutputView [
+  canFocus [ ^false ]
+]
+
+Object subclass: ShellTool [
+  | desktop window output input cwd number |
+  Count := 0.
+  ShellTool class >> openIn: aDesktop [ ^self new openIn: aDesktop ]
+  window [ ^window ]
+  output [ ^output ]
+  input [ ^input ]
+  cwd [ ^cwd ]
+  openIn: aDesktop [
+    | split |
+    desktop := aDesktop.
+    Count := Count + 1.
+    number := Count.
+    cwd := Fs cwdOrNil.
+    output := OutputView new.
+    output readOnly: true.
+    input := LineInput new.
+    input onAccept: [:line | self run: line].
+    split := SplitView vertical: (Array with: output with: input).
+    split weights: #(1 -1).
+    window := desktop open: split title: self titleString.
+    window menuBlock: [Array with: 'Effacer' -> [output text: '']].
+    window focusView: input.
+    ^self
+  ]
+  titleString [ ^'Shell ', number printString, (cwd isNil ifTrue: [''] ifFalse: [' ', cwd]) ]
+  prompt [ ^cwd isNil ifTrue: ['st> '] ifFalse: ['st:', cwd, '> '] ]
+  run: line [
+    | r out |
+    output appendLine: self prompt, line.
+    line isEmpty ifTrue: [^self].
+    line = ':clear' ifTrue: [output text: ''. ^self].
+    cwd isNil ifFalse: [[Fs chdir: cwd] on: Error do: [:e | cwd := Fs cwdOrNil]].
+    r := ToolEval evaluate: line for: nil.
+    out := r at: 3.
+    out isEmpty ifFalse: [output appendLine: ((out notEmpty and: [out last value = 10]) ifTrue: [out copyFrom: 1 to: out size - 1] ifFalse: [out])].
+    (r at: 1)
+      ifTrue: [(r at: 2) isSilentResult ifFalse: [output appendLine: '=> ', ([(r at: 2) shellString] on: Error do: [:e | ToolEval print: (r at: 2)]) withoutAnsi]]
+      ifFalse: [output appendLine: 'Erreur : ', (r at: 2)].
+    output keepLast: 2000.
+    cwd := Fs cwdOrNil.
+    window title: self titleString.
+    "un programme interactif (run tty:) a pu écrire sur le terminal"
+    desktop repaint
+  ]
+]
+
+Eval [
+  Desktop registerTool: 'Workspace' action: [:d | Workspace openIn: d].
+  Desktop registerTool: 'Navigateur de classes' action: [:d | Browser openIn: d].
+  Desktop registerTool: 'Transcript' action: [:d | TranscriptTool openIn: d].
+  Desktop registerTool: 'Shell' action: [:d | ShellTool openIn: d]
+]

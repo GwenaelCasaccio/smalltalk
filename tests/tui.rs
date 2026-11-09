@@ -270,3 +270,104 @@ fn ctrl_c_does_not_interrupt_the_desktop() {
     assert!(screen[0].contains("pavage") && screen[0].contains("1:Aide"), "{}", show(&screen));
     assert!(!String::from_utf8_lossy(&out).contains("Interrupted"));
 }
+
+/// Menu principal puis outil choisi par son initiale (W, N, T, S).
+fn tool(initial: char) -> Vec<u64> {
+    vec![f(10), initial as u64]
+}
+
+#[test]
+fn workspace_print_it_and_globals() {
+    let (screen, _) = desktop(
+        vec![tool('W'), typed("3 + 4"), vec![ctrl('p'), KEY_END, KEY_ENTER], typed("x := 5"), vec![ctrl('d'), KEY_ENTER], typed("x * 2"), vec![ctrl('p')]],
+        80,
+        20,
+    );
+    let s = show(&screen);
+    assert!(screen[0].contains("1:Workspace"), "{s}");
+    assert!(s.contains("3 + 4 7") && s.contains("x * 2 10"), "{s}");
+}
+
+#[test]
+fn workspace_defines_a_class_and_a_method() {
+    let (screen, _) = desktop(
+        vec![
+            tool('W'),
+            typed("Object subclass: #Zork"),
+            vec![ctrl('d'), KEY_ENTER],
+            typed("Zork compile: 'hi [ ^#hello ]'"),
+            vec![ctrl('d'), KEY_ENTER],
+            typed("Zork new hi"),
+            vec![ctrl('p')],
+        ],
+        80,
+        20,
+    );
+    let s = show(&screen);
+    assert!(s.contains("Zork new hi #hello"), "{s}");
+}
+
+#[test]
+fn errors_are_shown_without_leaving_the_desktop() {
+    let (screen, _) = desktop(vec![tool('W'), typed("nil foo"), vec![ctrl('d')]], 80, 20);
+    let s = show(&screen);
+    assert!(s.contains("Erreur : doesNotUnderstand: foo"), "{s}");
+    assert!(screen[0].contains("1:Workspace"), "{s}");
+}
+
+#[test]
+fn inspect_it_opens_an_inspector() {
+    let (screen, _) = desktop(vec![tool('W'), typed("#(10 20 30)"), vec![ctrl('o')]], 90, 22);
+    let s = show(&screen);
+    assert!(screen[0].contains("2:Inspecteur : Array"), "{s}");
+    assert!(s.contains("self") && s.contains("(10 20 30 )"), "{s}");
+    // descendre sur le champ 2 : sa valeur s'affiche
+    let (screen, _) = desktop(vec![tool('W'), typed("#(10 20 30)"), vec![ctrl('o'), KEY_DOWN, KEY_DOWN]], 90, 22);
+    let s = show(&screen);
+    assert!(s.contains("║2") && s.contains("│20"), "{s}");
+}
+
+#[test]
+fn transcript_window_shows_captured_output() {
+    let (screen, _) = desktop(vec![tool('W'), typed("Transcript showCr: 'coucou'"), vec![ctrl('d')], tool('T')], 80, 20);
+    let s = show(&screen);
+    assert!(screen[0].contains("2:Transcript"), "{s}");
+    assert!(s.contains("║coucou"), "{s}");
+}
+
+#[test]
+fn browser_shows_classes_and_source() {
+    // N : navigateur ; « S » saute à la première classe commençant par S, ↓ ↓ dans les sélecteurs
+    let (screen, _) = desktop(vec![tool('N')], 100, 24);
+    let s = show(&screen);
+    assert!(screen[0].contains("1:Navigateur"), "{s}");
+    assert!(s.contains("Object") && s.contains("instance") && s.contains("classe"), "{s}");
+    let (screen, _) = desktop(vec![tool('N'), typed("O"), vec![KEY_TAB, KEY_TAB, KEY_DOWN]], 100, 24);
+    let s = show(&screen);
+    // le premier sélecteur de Object est affiché avec sa source
+    assert!(s.contains(" [ "), "{s}");
+}
+
+#[test]
+fn two_shells_with_the_mouse_in_tiling_mode() {
+    // menu ≡ au clic, « Shell » choisi au clic ; deux fois ; puis pavage
+    let (screen, _) = desktop(vec![click(1, 0)], 80, 20);
+    let row = screen.iter().position(|l| l.contains("│ Shell")).unwrap() as u64;
+    let (screen, _) = desktop(
+        vec![click(1, 0), click(3, row), click(1, 0), click(3, row), vec![f(2)], typed("6 * 7\n")],
+        80,
+        20,
+    );
+    let s = show(&screen);
+    assert!(screen[0].contains("1:Shell 1") && screen[0].contains("2:Shell 2") && screen[0].contains("pavage"), "{s}");
+    assert!(s.contains("=> 42"), "{s}");
+    // un clic dans le premier shell lui donne le focus : la saisie y va
+    let (screen, _) = desktop(
+        vec![click(1, 0), click(3, row), click(1, 0), click(3, row), vec![f(2)], click(5, 10), typed("1 + 1\n")],
+        80,
+        20,
+    );
+    let s = show(&screen);
+    let left: String = screen.iter().map(|l| l.chars().take(40).collect::<String>()).collect::<Vec<_>>().join("\n");
+    assert!(left.contains("=> 2"), "{s}");
+}

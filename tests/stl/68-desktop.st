@@ -118,7 +118,7 @@ Eval [
   d handleEvent: (Key function: 10).
   d overlay isNil not printNl.
   show value.
-  d handleEvent: Key enter.
+  d handleEvent: $B value.
   d overlay isNil printNl.
   d active title printNl.
   "menu contextuel au clic droit, choix à la souris"
