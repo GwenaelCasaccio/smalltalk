@@ -86,6 +86,7 @@
   (set! om-limit (+ om-base om-size))
   (set! om-mark (- om-limit (max 8192 (/ om-size 8))))
   (set! gc-count (+ gc-count 1))
+  (mc-flush!)
   gc-count)
 
 ; point sûr : déclenche une collecte si la réserve est entamée
