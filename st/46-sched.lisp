@@ -233,15 +233,15 @@
              (prim-return!
               argc
               (st-int (sys (int-val op)
-                           (if (= a st-nil) 0 (+ a 16)) (if (= a st-nil) 0 (oop-size a))
-                           (if (= b st-nil) 0 (+ b 16)) (if (= b st-nil) 0 (oop-size b)))))
+                           (if (= a st-nil) 0 (+ a 24)) (if (= a st-nil) 0 (oop-size a))
+                           (if (= b st-nil) 0 (+ b 24)) (if (= b st-nil) 0 (oop-size b)))))
              0)))
       ((= n 135)
        ; Fs class>>primFetch : le résultat de longueur variable du dernier appel, en String
        (let ((len (sys 20 0 0 0 0)))
          (gc-ensure! (+ 32 len))
          (let ((s (oop-alloc cls-string fmt-bytes len)))
-           (sys 21 (+ s 16) len 0 0)
+           (sys 21 (+ s 24) len 0 0)
            (prim-return! argc s))))
       ((= n 136)
        ; Object>>primFail: message : erreur sans trace (erreurs de fichiers) ; récupérable dans le REPL

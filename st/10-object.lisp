@@ -10,6 +10,8 @@
 (define fmt-bytes 1)
 (define fmt-words 2)
 
+(define next-oid 1)
+
 (define (int? o) (& o 1))
 (define (st-int n) (| (<< n 1) 1))
 (define (int-val o) (>> o 1))
@@ -65,12 +67,13 @@
 
 (define (oop-class o) (if (int? o) cls-smallint (load o)))
 (define (set-oop-class! o c) (store o c))
-(define (oop-size o) (>> (load (+ o 8)) 8))
-(define (oop-fmt o) (& (load (+ o 8)) 15))
-(define (oop-at o i) (aref o (+ i 2)))
-(define (oop-at-put! o i v) (aset! o (+ i 2) v))
-(define (oop-byte-at o i) (aref u8 (+ o 16) i))
-(define (oop-byte-at-put! o i v) (aset! u8 (+ o 16) i v))
+(define (oop-oid o) (load (+ o 8)))
+(define (oop-size o) (>> (load (+ o 16)) 8))
+(define (oop-fmt o) (& (load (+ o 16)) 15))
+(define (oop-at o i) (aref o (+ i 3)))
+(define (oop-at-put! o i v) (aset! o (+ i 3) v))
+(define (oop-byte-at o i) (aref u8 (+ o 24) i))
+(define (oop-byte-at-put! o i v) (aset! u8 (+ o 24) i v))
 
 ; mots occupés par les données
 (define (data-words fmt n) (if (= fmt fmt-bytes) (>> (+ n 7) 3) n))
@@ -78,11 +81,13 @@
 ; alloue un objet de `n` champs (ou octets) ; champs pointeurs = nil, autres = 0
 (define (oop-alloc class fmt n)
   (let ((words (data-words fmt n)))
-    (let ((total (+ 16 (* 8 words))) (o om-free))
+    (let ((total (+ 24 (* 8 words))) (o om-free))
       (if (> (+ o total) om-limit) (trap 2))
       (set! om-free (+ o total))
       (store o class)
-      (store (+ o 8) (| (<< n 8) fmt))
+      (store (+ o 8) next-oid)
+      (set! next-oid (+ next-oid 1))
+      (store (+ o 16) (| (<< n 8) fmt))
       (let ((i 0) (fill (if (= fmt fmt-ptr) st-nil 0)))
         (while (< i words)
           (oop-at-put! o i fill)
@@ -129,7 +134,7 @@
 (define (st-string s)
   (let ((n (strlen s)))
     (let ((o (oop-alloc cls-string fmt-bytes n)))
-      (memcpy (+ o 16) s n)
+      (memcpy (+ o 24) s n)
       o)))
 
 ; symbole interné : même contenu = même objet
@@ -139,7 +144,7 @@
       (hash-get sym-table s)
       (let ((n (strlen s)))
         (let ((o (oop-alloc cls-symbol fmt-bytes n)))
-          (memcpy (+ o 16) s n)
+          (memcpy (+ o 24) s n)
           (hash-put! sym-table (strdup s) o)
           o))))
 
@@ -281,6 +286,7 @@
   (set! om-limit (+ om-base bytes))
   (set! om-mark (- om-limit (max 8192 (/ bytes 8))))
   (set! gc-count 0)
+  (set! next-oid 1)
   (set! st-roots (vec-new))
   (set! sym-table 0)
   (set! st-globals 0)

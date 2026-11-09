@@ -159,7 +159,7 @@
         (code (new-sized cls-bytearray (asm-pc a)))
         (lits (array-new (vec-len (asm-lits a))))
         (i 0))
-    (memcpy (+ code 16) (sbuf-data (asm-code a)) (asm-pc a))
+    (memcpy (+ code 24) (sbuf-data (asm-code a)) (asm-pc a))
     (while (< i (vec-len (asm-lits a)))
       (oop-at-put! lits i (vec-get (asm-lits a) i))
       (set! i (+ i 1)))

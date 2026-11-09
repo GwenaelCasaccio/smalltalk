@@ -159,7 +159,7 @@
        (if (int? rcv)
            (prim-return! argc rcv)
            (begin
-             (gc-ensure! (+ 16 (* 8 (data-words (oop-fmt rcv) (oop-size rcv)))))
+             (gc-ensure! (+ 24 (* 8 (data-words (oop-fmt rcv) (oop-size rcv)))))
              (let ((o (arg! argc 0)))
                (let ((c (oop-alloc (oop-class o) (oop-fmt o) (oop-size o))))
                  (copy-elements! c 0 (arg! argc 0) 0 (oop-size (arg! argc 0)))
@@ -177,5 +177,9 @@
                      (prim-return! argc rcv))
                    0))
              0)))
+      ((= n 97)
+       (if (int? rcv)
+           (prim-return! argc (st-int (int-val rcv)))
+           (prim-return! argc (st-int (oop-oid rcv)))))
       ((= n 93) (gc!) (prim-return! argc (arg! argc 0)))
       (else (run-prim3! n argc)))))
