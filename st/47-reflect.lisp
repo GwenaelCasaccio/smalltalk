@@ -100,4 +100,9 @@
                (prim-return! argc (arg! argc 2)))
              0)))
       ((= n 146) (prim-return! argc (st-int (inst-size rcv))))
+      ((= n 147)
+       ; SystemDictionary>>interruptsEnabled: : Ctrl-C sondé ou non ; renvoie l'ancien état
+       (let ((old st-intr-on))
+         (set! st-intr-on (if (= (arg! argc 1) st-true) 1 0))
+         (prim-return! argc (st-bool old))))
       (else (run-prim5! n argc)))))

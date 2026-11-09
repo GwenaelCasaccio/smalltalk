@@ -45,3 +45,8 @@
                 (begin
                   (set! st-abort 0)
                   (st-eval! "Shell failed"))))))))
+
+; bureau plein écran (`st --gui`) : comme le REPL, mais lance directement `Desktop open`
+(define (st-gui!)
+  (set! repl-mode 1)
+  (st-eval! "Desktop open"))

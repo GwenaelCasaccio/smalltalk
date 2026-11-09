@@ -16,15 +16,7 @@ Key class extend [
 
 Utf8 class extend [
   "indice d'octet (0..size) du début de la colonne col (0..) de aString"
-  byteIndexOf: aString column: col [
-    | c i n |
-    c := 0. i := 0. n := aString size.
-    [i < n and: [c < col]] whileTrue: [
-      i := i + 1.
-      [i < n and: [self isContinuation: (aString at: i + 1) value]] whileTrue: [i := i + 1].
-      c := c + 1].
-    ^i
-  ]
+  byteIndexOf: aString column: col [ ^aString primByteIndexOfColumn: col ]
   "nombre de colonnes de aString (points de code)"
   columnsOf: aString [ ^self widthOf: aString upTo: aString size ]
 ]
@@ -118,7 +110,8 @@ Object subclass: View [
   ]
 
   "--- dessin et événements"
-  drawOn: aCanvas [ ]
+  "par défaut : fond uni (les sous-classes recouvrent toute leur surface)"
+  drawOn: aCanvas [ aCanvas fill: aCanvas bounds attr: self theme normal ]
   drawChildrenOn: aCanvas [
     | inner |
     inner := (self contentX = 0 and: [self contentY = 0])
@@ -170,18 +163,22 @@ View subclass: StatusBar [
 "Liste à sélection unique. displayBlock : élément -> texte ; onSelect: [:item | ] ; onOpen: [:item | ]
  (Entrée, ou clic sur l'élément déjà sélectionné)"
 View subclass: ListView [
-  | items selection top displayBlock onSelect onOpen |
-  initView [ super initView. items := #(). selection := 0. top := 0. displayBlock := [:e | e displayString] ]
+  | items labels selection top displayBlock onSelect onOpen |
+  initView [ super initView. items := #(). labels := #(). selection := 0. top := 0. displayBlock := [:e | e displayString] ]
   canFocus [ ^true ]
   items [ ^items ]
   "remplace les éléments ; garde la sélection si possible"
   items: aCollection [
     items := aCollection asArray.
+    self computeLabels.
     selection := selection min: items size.
     top := top min: (items size - 1 max: 0).
     self scrollToSelection
   ]
-  displayBlock: aBlock [ displayBlock := aBlock ]
+  displayBlock: aBlock [ displayBlock := aBlock. self computeLabels ]
+  "textes affichés, calculés une fois par changement d'éléments"
+  computeLabels [ labels := items collect: [:e | self textOf: e] ]
+  labels [ ^labels ]
   onSelect: aBlock [ onSelect := aBlock ]
   onOpen: aBlock [ onOpen := aBlock ]
   selection [ ^selection ]
@@ -211,14 +208,10 @@ View subclass: ListView [
   scrollBy: n [ top := ((top + n) min: (items size - self visibleRows max: 0)) max: 0 ]
   textOf: item [ ^(displayBlock value: item) displayString ]
   drawOn: c [
-    | t a i |
+    | t |
     t := self theme.
-    c fill: c bounds attr: t normal.
-    0 to: c height - 1 do: [:row |
-      i := top + row + 1.
-      i <= items size ifTrue: [
-        a := i = selection ifTrue: [focused ifTrue: [t selectedFocus] ifFalse: [t selected]] ifFalse: [t normal].
-        c text: (self textOf: (items at: i)) x: 0 y: row width: c width attr: a]]
+    c lines: labels from: top + 1 x: 0 y: 0 width: c width height: c height attr: t normal
+      mark: selection markAttr: (focused ifTrue: [t selectedFocus] ifFalse: [t selected]) skip: 0 ellipsis: true
   ]
   "saut au prochain élément commençant par le caractère c (après la sélection)"
   jumpTo: code [
@@ -226,7 +219,7 @@ View subclass: ListView [
     n := items size.
     1 to: n do: [:d |
       k := (selection + d - 1) \\ n + 1.
-      s := self textOf: (items at: k).
+      s := labels at: k.
       (s notEmpty and: [(s at: 1) value = code]) ifTrue: [^self selection: k]].
     ^self
   ]
@@ -540,20 +533,19 @@ View subclass: TextView [
     t := self theme.
     c fill: c bounds attr: t normal.
     sel := self hasSelection ifTrue: [self selectionRange] ifFalse: [nil].
-    0 to: c height - 1 do: [:y |
+    c lines: lines asArray from: top + 1 x: 0 y: 0 width: c width height: c height attr: t normal
+      mark: 0 markAttr: 0 skip: left ellipsis: false.
+    sel isNil ifFalse: [0 to: c height - 1 do: [:y |
       r := top + y.
       r < lines size ifTrue: [
-        line := lines at: r + 1.
-        left > 0 ifTrue: [line := line copyFrom: (Utf8 byteIndexOf: line column: left) + 1 to: line size].
-        c text: line x: 0 y: y width: c width attr: t normal.
-        (sel notNil and: [r >= (sel at: 1) and: [r <= (sel at: 3)]]) ifTrue: [
+        (r >= (sel at: 1) and: [r <= (sel at: 3)]) ifTrue: [
           line := lines at: r + 1.
           s1 := r = (sel at: 1) ifTrue: [Utf8 widthOf: line upTo: (sel at: 2)] ifFalse: [0].
           s2 := r = (sel at: 3) ifTrue: [Utf8 widthOf: line upTo: (sel at: 4)] ifFalse: [(Utf8 columnsOf: line) + 1].
           a := s1 - left max: 0. b := (s2 - left) min: c width.
           b > a ifTrue: [
             c text: (line copyFrom: (Utf8 byteIndexOf: line column: left + a) + 1 to: (Utf8 byteIndexOf: line column: left + b))
-              x: a y: y width: b - a attr: t selected]]]].
+              x: a y: y width: b - a attr: t selected]]]]].
     focused ifTrue: [c cursorX: self cursorColumn - left y: row - top]
   ]
 ]

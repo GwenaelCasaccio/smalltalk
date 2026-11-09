@@ -368,6 +368,7 @@ Object subclass: Shell [
     cmd = ':clear' ifTrue: [Transcript show: Ansi clearScreen. ^false].
     (cmd startsWith: ':load ') ifTrue: [self load: (self trim: (cmd copyFrom: 7 to: cmd size)). ^false].
     cmd = ':keys' ifTrue: [self keyTester. ^false].
+    cmd = ':gui' ifTrue: [Desktop open. ^false].
     cmd = ':history' ifTrue: [
       self editor history doWithIndex: [:h :i | Transcript show: (Ansi gray: i printString, ' '); show: (Highlighter highlight: h); nl].
       ^false].
@@ -450,7 +451,7 @@ Object subclass: Shell [
       '  Ctrl-K Ctrl-U supprime fin/début · Ctrl-Y colle · Ctrl-T échange · Ctrl-L efface l''écran'
       '  ↑ ↓ / Ctrl-P Ctrl-N historique · PageUp/PageDown premier/dernier · Ctrl-R recherche'
       '  Tab complète les noms de globales · [ ( { ou '' non fermés : saisie sur plusieurs lignes'
-      'Commandes : :help :quit :clear :history :keys :load fichier.st'
+      'Commandes : :help :quit :clear :history :keys :gui (bureau plein écran) :load fichier.st'
       'La variable _ contient le dernier résultat ; les variables non déclarées sont persistantes.')
       do: [:l | Transcript showCr: l]
   ]

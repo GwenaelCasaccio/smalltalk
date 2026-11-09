@@ -12,6 +12,7 @@ const USAGE: &str = "usage: st [OPTIONS] FILE.st...
 Charge le noyau Smalltalk (st/kernel/*.st) puis les FILE dans l'ordre, et exécute leurs instructions.
   --heap CELLS   taille du tas Smalltalk en cellules de 8 octets (défaut : 4194304)
   -i             shell interactif (touches spéciales, couleurs) après le chargement des FILE
+  --gui          bureau plein écran (fenêtres, souris) après le chargement des FILE
   --no-kitty     n'active pas le protocole clavier kitty (⌘ non détecté)
 
 Codes de sortie : 0 succès, 1 erreur d'usage/lecture/compilation, 2 erreur d'exécution.";
@@ -47,6 +48,7 @@ fn run() -> Result<ExitCode, String> {
     let mut heap: u64 = 1 << 22;
     let mut files: Vec<String> = Vec::new();
     let mut interactive = false;
+    let mut gui = false;
     let mut kitty = true;
     let mut args = std::env::args().skip(1);
     while let Some(a) = args.next() {
@@ -56,6 +58,10 @@ fn run() -> Result<ExitCode, String> {
                 return Ok(ExitCode::SUCCESS);
             }
             "-i" | "--interactive" => interactive = true,
+            "--gui" => {
+                interactive = true;
+                gui = true;
+            }
             "--no-kitty" => kitty = false,
             "--heap" => {
                 heap = args.next().and_then(|v| v.parse().ok()).ok_or("--heap expects a positive integer")?;
@@ -77,7 +83,9 @@ fn run() -> Result<ExitCode, String> {
     for s in &sources {
         driver.push_str(&format!("(if (= (st-load! {}) 0) (trap 9))\n", lisp_string(s)));
     }
-    if interactive {
+    if gui {
+        driver.push_str("(st-gui!)\n");
+    } else if interactive {
         driver.push_str("(st-repl!)\n");
     }
     let mut srcs: Vec<&str> = runtime.iter().map(String::as_str).collect();

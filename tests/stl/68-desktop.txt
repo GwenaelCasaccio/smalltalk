@@ -1,0 +1,119 @@
+Rect(0,1 40x10)
+OrderedCollection ('Un' 'Deux' )
+Rect(2,2 24x6)
+Rect(5,3 24x6)
+true
+true
+false
+ ≡   1:Un  2:Deux              flottant
+
+  ┌─ Un ───────────────×─┐
+  │bo╔═ Deux ═════════════×═╗
+  │  ║a         │info       ║
+  │  ║b         │           ║
+  │  ║c         │           ║
+  └──║          │           ║
+     ╚══════════════════════╝
+
+
+ F1 aide  F10 menu  Ctrl-Q quitter
+----
+true
+true
+false
+'a'
+'Un'
+true
+false
+'!bonjour'
+Rect(4,2 24x6)
+Rect(4,2 24x7)
+Rect(16,2 24x7)
+'Deux'
+Rect(0,2 24x6)
+Rect(0,2 31x8)
+'c'
+ ≡   1:Un  2:Deux              flottant
+
+╔═ Deux ════════════════════×═╗──────×─┐
+║a             │info          ║        │
+║b             │              ║        │
+║c             │              ║        │
+║              │              ║        │
+║              │              ║        │
+║              │              ║────────┘
+╚═════════════════════════════╝
+
+ F1 aide  F10 menu  Ctrl-Q quitter
+----
+true
+Rect(0,1 40x10)
+Rect(0,2 31x8)
+#tiling
+H[Un Deux Trois]
+OrderedCollection (Rect(0,1 13x10) Rect(13,1 13x10) Rect(26,1 14x10) )
+ ≡   1:Un  2:Deux  3:Trois     pavage
+┌─ Un ────×─┐┌─ Deux ──×─┐╔═ Trois ══×═╗
+│!bonjour   ││a    │info │║trois       ║
+│           ││b    │     │║            ║
+│           ││c    │     │║            ║
+│           ││     │     │║            ║
+│           ││     │     │║            ║
+│           ││     │     │║            ║
+│           ││     │     │║            ║
+│           ││     │     │║            ║
+└───────────┘└───────────┘╚════════════╝
+ F1 aide  F10 menu  Ctrl-Q quitter
+----
+'Trois'
+'Deux'
+H[Un Trois Deux]
+V[Un Trois Deux]
+OrderedCollection (13 13 14 )
+OrderedCollection (12 12 16 )
+13
+H[Deux Trois Un]
+true
+Rect(0,2 31x8)
+OrderedCollection ('Trois' 'Un' )
+H[Trois Un]
+OrderedCollection ('Trois' )
+Trois
+0
+nil
+true
+ ≡                             flottant
+┌──────────────────┐
+│ Bloc-notes       │
+│ Pavage (F2)      │
+│ Aide (F1)        │
+│ Quitter (Ctrl-Q) │
+└──────────────────┘
+
+
+
+
+ F1 aide  F10 menu  Ctrl-Q quitter
+----
+true
+'Notes'
+('Zoom' 'Fermer' )
+true
+true
+'Notes'
+true
+true
+OrderedCollection ('X' )
+'Erreur : doesNotUnderstand: foo'
+''
+'Aide'
+false
+true
+0
+nil
+#active
+true
+true
+#all
+#active
+#all

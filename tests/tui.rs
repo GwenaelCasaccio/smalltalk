@@ -1,0 +1,272 @@
+//! Tests du bureau Smalltalk plein écran (`Desktop open`) : des événements clavier/souris sont
+//! injectés, la sortie ANSI est rejouée par un mini-émulateur de terminal et on examine l'écran
+//! affiché juste avant la sortie de l'écran alternatif.
+use std::fs;
+use std::path::{Path, PathBuf};
+
+use vm::lang::{CompileOptions, compile_many};
+use vm::term::*;
+
+fn files(dir: &str, ext: &str) -> Vec<PathBuf> {
+    let mut v: Vec<_> = fs::read_dir(Path::new(env!("CARGO_MANIFEST_DIR")).join(dir))
+        .unwrap()
+        .map(|e| e.unwrap().path())
+        .filter(|p| p.extension().is_some_and(|e| e == ext))
+        .collect();
+    v.sort();
+    v
+}
+
+fn lisp_string(s: &str) -> String {
+    format!("\"{}\"", s.replace('\\', "\\\\").replace('"', "\\\"").replace('\n', "\\n"))
+}
+
+/// Lance `entry` (forme Lisp, ex. `(st-gui!)`) avec ces événements sur un terminal cols x rows ;
+/// renvoie les octets écrits.
+fn run_with(entry: &str, keys: Vec<u64>, cols: u16, rows: u16) -> Vec<u8> {
+    let mut srcs: Vec<String> = files("st", "lisp").iter().map(|p| fs::read_to_string(p).unwrap()).collect();
+    let mut driver = String::from("(om-init! 1048576)\n");
+    for p in files("st/kernel", "st") {
+        driver.push_str(&format!("(if (= (st-load! {}) 0) (trap 9))\n", lisp_string(&fs::read_to_string(p).unwrap())));
+    }
+    driver.push_str(entry);
+    driver.push('\n');
+    srcs.push(driver);
+    let refs: Vec<&str> = srcs.iter().map(String::as_str).collect();
+    let compiled = compile_many(&refs, &CompileOptions { heap_cells: 1 << 23, prelude: true }).unwrap();
+    let mut vm = compiled.vm(1 << 16).unwrap();
+    vm.set_fs(Box::new(vm::fs::MemFs::new().with_env("HOME", "/home")));
+    vm.set_term_size(cols, rows);
+    vm.feed_keys(keys);
+    vm.run().unwrap_or_else(|e| panic!("{e}: {}", String::from_utf8_lossy(&vm.text())));
+    vm.text()
+}
+
+/// Émulateur minimal : déplacement (`CSI r;c H`), effacement (`CSI 2J`), écran alternatif
+/// (`CSI ?1049h/l`) ; les attributs (`m`) et les autres séquences sont ignorés.
+struct Term {
+    cols: usize,
+    rows: usize,
+    main: Vec<Vec<char>>,
+    alt: Vec<Vec<char>>,
+    in_alt: bool,
+    x: usize,
+    y: usize,
+    /// dernier contenu de l'écran alternatif avant d'en sortir
+    last_alt: Option<Vec<String>>,
+}
+
+impl Term {
+    fn new(cols: usize, rows: usize) -> Self {
+        let blank = vec![vec![' '; cols]; rows];
+        Term { cols, rows, main: blank.clone(), alt: blank, in_alt: false, x: 0, y: 0, last_alt: None }
+    }
+
+    fn grid(&mut self) -> &mut Vec<Vec<char>> {
+        if self.in_alt { &mut self.alt } else { &mut self.main }
+    }
+
+    fn text_of(g: &[Vec<char>]) -> Vec<String> {
+        g.iter().map(|r| r.iter().collect::<String>().trim_end().to_string()).collect()
+    }
+
+    fn put(&mut self, c: char) {
+        match c {
+            '\n' => {
+                self.x = 0;
+                self.y = (self.y + 1).min(self.rows - 1);
+            }
+            '\r' => self.x = 0,
+            c => {
+                if self.x < self.cols && self.y < self.rows {
+                    let (x, y) = (self.x, self.y);
+                    self.grid()[y][x] = c;
+                }
+                self.x += 1;
+            }
+        }
+    }
+
+    fn csi(&mut self, params: &str, fin: char) {
+        let nums: Vec<usize> = params.trim_start_matches('?').split(';').map(|p| p.parse().unwrap_or(0)).collect();
+        match fin {
+            'H' => {
+                self.y = nums.first().copied().unwrap_or(1).max(1) - 1;
+                self.x = nums.get(1).copied().unwrap_or(1).max(1) - 1;
+            }
+            'J' => {
+                let (c, r) = (self.cols, self.rows);
+                *self.grid() = vec![vec![' '; c]; r];
+            }
+            'h' | 'l' if params.starts_with('?') && nums.contains(&1049) => {
+                if fin == 'h' {
+                    self.in_alt = true;
+                    self.alt = vec![vec![' '; self.cols]; self.rows];
+                } else {
+                    self.last_alt = Some(Self::text_of(&self.alt));
+                    self.in_alt = false;
+                }
+            }
+            _ => {}
+        }
+    }
+
+    fn feed(&mut self, bytes: &[u8]) {
+        let s = String::from_utf8_lossy(bytes).into_owned();
+        let mut it = s.chars().peekable();
+        while let Some(c) = it.next() {
+            if c == '\x1b' && it.peek() == Some(&'[') {
+                it.next();
+                let mut params = String::new();
+                for d in it.by_ref() {
+                    if ('@'..='~').contains(&d) {
+                        self.csi(&params, d);
+                        break;
+                    }
+                    params.push(d);
+                }
+            } else {
+                self.put(c);
+            }
+        }
+    }
+}
+
+fn typed(s: &str) -> Vec<u64> {
+    s.chars().map(|c| if c == '\n' { KEY_ENTER } else { c as u64 }).collect()
+}
+
+fn ctrl(c: char) -> u64 {
+    c as u64 | CTRL
+}
+
+fn f(n: u64) -> u64 {
+    KEY_F1 + n - 1
+}
+
+fn click(x: u64, y: u64) -> Vec<u64> {
+    vec![mouse_event(MOUSE_LEFT, MOUSE_PRESS, x, y, 0), mouse_event(MOUSE_LEFT, MOUSE_RELEASE, x, y, 0)]
+}
+
+/// Bureau avec ces événements (Ctrl-Q ajouté) ; renvoie (dernier écran du bureau, sortie brute).
+fn desktop(parts: Vec<Vec<u64>>, cols: u16, rows: u16) -> (Vec<String>, String) {
+    let mut keys: Vec<u64> = parts.into_iter().flatten().collect();
+    keys.push(ctrl('q'));
+    let out = run_with("(st-gui!)", keys, cols, rows);
+    let mut t = Term::new(cols as usize, rows as usize);
+    t.feed(&out);
+    let screen = t.last_alt.expect("le bureau n'a pas quitté l'écran alternatif");
+    (screen, String::from_utf8_lossy(&out).into_owned())
+}
+
+fn strip_ansi(s: &str) -> String {
+    let mut out = String::new();
+    let mut it = s.chars().peekable();
+    while let Some(c) = it.next() {
+        if c == '\x1b' && it.peek() == Some(&'[') {
+            it.next();
+            for d in it.by_ref() {
+                if ('@'..='~').contains(&d) {
+                    break;
+                }
+            }
+        } else {
+            out.push(c);
+        }
+    }
+    out
+}
+
+fn show(screen: &[String]) -> String {
+    screen.join("\n")
+}
+
+#[test]
+fn opens_full_screen_and_restores_the_terminal() {
+    let (screen, raw) = desktop(vec![], 50, 12);
+    assert_eq!(screen.len(), 12);
+    assert!(screen[0].starts_with(" ≡"), "{}", show(&screen));
+    assert!(screen[11].contains("F1 aide") && screen[11].contains("Ctrl-Q"), "{}", show(&screen));
+    assert!(screen[0].contains("flottant"), "{}", show(&screen));
+    for seq in ["\x1b[?1049h", "\x1b[?1000h", "\x1b[?1006h", "\x1b[?1006l", "\x1b[?1000l", "\x1b[?25h", "\x1b[?1049l"] {
+        assert!(raw.contains(seq), "{seq:?} absent");
+    }
+    // la souris est coupée avant de quitter l'écran alternatif
+    assert!(raw.rfind("\x1b[?1000l").unwrap() < raw.rfind("\x1b[?1049l").unwrap());
+}
+
+#[test]
+fn end_of_input_also_quits() {
+    let out = run_with("(st-gui!)", vec![], 40, 10);
+    let mut t = Term::new(40, 10);
+    t.feed(&out);
+    assert!(t.last_alt.is_some());
+}
+
+#[test]
+fn help_window_and_layout_toggle() {
+    let (screen, _) = desktop(vec![vec![f(1)]], 90, 16);
+    let s = show(&screen);
+    assert!(s.contains("Aide") && s.contains("F2 flottant/pavage"), "{s}");
+    assert!(screen[0].contains("1:Aide"), "{s}");
+    let (screen, _) = desktop(vec![vec![f(1), f(2)]], 90, 16);
+    assert!(screen[0].contains("pavage"), "{}", show(&screen));
+    // en pavage la fenêtre seule occupe toute la zone
+    assert!(screen[1].starts_with("╔═ Aide"), "{}", show(&screen));
+    assert!(screen[14].starts_with('╚') && screen[14].ends_with('╝'), "{}", show(&screen));
+}
+
+#[test]
+fn mouse_opens_the_main_menu_and_chooses_an_entry() {
+    // clic sur ≡ : menu ; les entrées sans outil enregistré sont Pavage, Aide, Quitter
+    let (screen, _) = desktop(vec![click(1, 0)], 60, 14);
+    let s = show(&screen);
+    assert!(s.contains("Aide (F1)") && s.contains("Quitter (Ctrl-Q)"), "{s}");
+    let row = screen.iter().position(|l| l.contains("Aide (F1)")).unwrap() as u64;
+    let (screen, _) = desktop(vec![click(1, 0), click(4, row)], 60, 14);
+    assert!(screen[0].contains("1:Aide"), "{}", show(&screen));
+    // clic droit dans la fenêtre : menu contextuel ; « Fermer » la ferme
+    let (screen, _) = desktop(vec![vec![f(1)], vec![mouse_event(MOUSE_RIGHT, MOUSE_PRESS, 10, 5, 0)]], 60, 14);
+    let s = show(&screen);
+    assert!(s.contains("Zoom") && s.contains("Fermer"), "{s}");
+    let row = screen.iter().position(|l| l.contains("Fermer")).unwrap() as u64;
+    let (screen, _) = desktop(vec![vec![f(1)], vec![mouse_event(MOUSE_RIGHT, MOUSE_PRESS, 10, 5, 0)], click(13, row)], 60, 14);
+    assert!(!screen[0].contains("Aide"), "{}", show(&screen));
+}
+
+#[test]
+fn quit_from_the_menu_and_escape() {
+    let (screen, _) = desktop(vec![vec![f(10), KEY_ESC, f(1)]], 80, 14);
+    assert!(screen[0].contains("1:Aide"), "{}", show(&screen));
+    // « Quitter » : dernière entrée du menu
+    let out = run_with("(st-gui!)", vec![f(10), KEY_END, KEY_ENTER], 80, 14);
+    let mut t = Term::new(80, 14);
+    t.feed(&out);
+    assert!(t.last_alt.is_some());
+}
+
+#[test]
+fn gui_command_in_the_repl_returns_to_the_prompt() {
+    let mut keys = typed(":gui\n");
+    keys.extend([f(1), ctrl('q')]);
+    keys.extend(typed("1 + 1\n"));
+    keys.push(ctrl('d'));
+    let out = String::from_utf8_lossy(&run_with("(st-repl!)", keys, 80, 20)).into_owned();
+    assert!(out.contains("\x1b[?1049h") && out.contains("\x1b[?1049l"), "{out:?}");
+    let after = strip_ansi(&out[out.rfind("\x1b[?1049l").unwrap()..]);
+    assert!(after.contains("=> 2"), "{after:?}");
+}
+
+#[test]
+fn ctrl_c_does_not_interrupt_the_desktop() {
+    // lancé depuis le REPL (où Ctrl-C interrompt l'évaluation) : pour le bureau c'est une touche
+    let mut keys = typed(":gui\n");
+    keys.extend([f(1), ctrl('c'), f(2), ctrl('q')]);
+    keys.push(ctrl('d'));
+    let out = run_with("(st-repl!)", keys, 80, 14);
+    let mut t = Term::new(80, 14);
+    t.feed(&out);
+    let screen = t.last_alt.unwrap();
+    assert!(screen[0].contains("pavage") && screen[0].contains("1:Aide"), "{}", show(&screen));
+    assert!(!String::from_utf8_lossy(&out).contains("Interrupted"));
+}

@@ -1,0 +1,711 @@
+"Noyau : fenêtres et bureau. Le bureau occupe tout l'écran : barre du haut (menu ≡ et liste des
+ fenêtres), zone des fenêtres, barre d'état. Deux dispositions basculables à chaud (F2) :
+ #floating (fenêtres superposées, déplaçables, redimensionnables) et #tiling (pavage par un arbre de
+ découpes façon i3). L'arbre est toujours tenu à jour ; chaque fenêtre garde sa géométrie flottante.
+ Les fenêtres ont des bornes absolues (écran) et pas de parent."
+
+Terminal class extend [
+  "écrit directement sur le terminal, même si le Transcript est redirigé"
+  write: aString [ self primPutString: aString ]
+]
+
+SystemDictionary extend [
+  "active/désactive l'interruption par Ctrl-C (sondée par l'interpréteur) ; renvoie l'ancien état"
+  interruptsEnabled: aBoolean [ <primitive: 147> ^false ]
+]
+
+View subclass: Window [
+  | title content floatBounds focusView capture onKey onClose active desktop menuBlock |
+  Window class >> on: aView title: aString [ ^self new setContent: aView title: aString ]
+  setContent: aView title: aString [
+    content := aView.
+    content parent: self.
+    title := aString.
+    active := false.
+    floatBounds := Rect x: 0 y: 0 width: 40 height: 12
+  ]
+  title [ ^title ]
+  title: aString [ title := aString ]
+  content [ ^content ]
+  children [ ^Array with: content ]
+  contentX [ ^1 ]
+  contentY [ ^1 ]
+  desktop [ ^desktop ]
+  desktop: aDesktop [ desktop := aDesktop ]
+  floatBounds [ ^floatBounds ]
+  floatBounds: aRect [ floatBounds := aRect ]
+  "raccourcis propres à la fenêtre : [:ev | true si traité], essayés avant la vue focalisée"
+  onKey: aBlock [ onKey := aBlock ]
+  onClose: aBlock [ onClose := aBlock ]
+  "entrées supplémentaires du menu contextuel : [ collection d'Associations ]"
+  menuBlock: aBlock [ menuBlock := aBlock ]
+  closed [ onClose isNil ifFalse: [onClose value: self] ]
+  minWidth [ ^12 ]
+  minHeight [ ^4 ]
+  layout [ content bounds: (Rect x: 0 y: 0 width: (bounds width - 2 max: 0) height: (bounds height - 2 max: 0)) ]
+
+  "--- focus"
+  isActive [ ^active ]
+  active: aBoolean [
+    active := aBoolean.
+    self focusView isNil ifFalse: [focusView focused: aBoolean]
+  ]
+  focusables [ ^content focusableViews ]
+  focusView [
+    | fs |
+    (focusView notNil and: [(self focusables includes: focusView)]) ifTrue: [^focusView].
+    fs := self focusables.
+    focusView := fs isEmpty ifTrue: [nil] ifFalse: [fs first].
+    focusView isNil ifFalse: [focusView focused: active].
+    ^focusView
+  ]
+  focusView: aView [
+    self focusView isNil ifFalse: [focusView focused: false].
+    focusView := aView.
+    aView focused: active
+  ]
+  cycleFocus: n [
+    | fs i |
+    fs := self focusables.
+    fs isEmpty ifTrue: [^self].
+    i := fs indexOf: self focusView.
+    self focusView: (fs at: (i - 1 + n) \\ fs size + 1)
+  ]
+
+  "--- dessin"
+  drawOn: c [
+    | t frame titleAttr |
+    t := self theme.
+    frame := active ifTrue: [t borderFocus] ifFalse: [t border].
+    titleAttr := active ifTrue: [t titleFocus] ifFalse: [t title].
+    "le contenu recouvre tout l'intérieur : seul le cadre est dessiné ici"
+    c box: c bounds style: (active ifTrue: [#double] ifFalse: [#single]) attr: frame.
+    title isEmpty ifFalse: [
+      c text: ' ', title, ' ' x: 2 y: 0 width: ((Utf8 columnsOf: title) + 2 min: c width - 6) attr: titleAttr].
+    c width >= 8 ifTrue: [c text: '×' x: c width - 3 y: 0 attr: frame].
+    self drawChildrenOn: c
+  ]
+  isCloseX: x y: y [ ^y = 0 and: [x = (bounds width - 3)] ]
+  isTitleX: x y: y [ ^y = 0 and: [(self isCloseX: x y: y) not] ]
+  isCornerX: x y: y [ ^x >= (bounds width - 2) and: [y = (bounds height - 1)] ]
+  isFrameX: x y: y [ ^x = 0 or: [y = 0 or: [x = (bounds width - 1) or: [y = (bounds height - 1)]]] ]
+
+  "--- événements"
+  handleKey: ev [
+    | c v |
+    c := Key code: ev.
+    (onKey notNil and: [onKey value: ev]) ifTrue: [^true].
+    c = (Key function: 6) ifTrue: [self cycleFocus: ((Key shift: ev) ifTrue: [-1] ifFalse: [1]). ^true].
+    v := self focusView.
+    (c = Key tab and: [Key shift: ev]) ifTrue: [self cycleFocus: -1. ^true].
+    (c = Key tab and: [v isNil or: [v wantsTab not]]) ifTrue: [self cycleFocus: 1. ^true].
+    v isNil ifTrue: [^false].
+    ^v handleKey: ev
+  ]
+  "m en coordonnées de la fenêtre"
+  handleMouse: m [
+    | target |
+    target := capture.
+    target isNil ifTrue: [
+      ((m x between: 1 and: bounds width - 2) and: [m y between: 1 and: bounds height - 2]) ifFalse: [^false].
+      target := content viewAtX: m x - 1 y: m y - 1].
+    m isPress ifTrue: [
+      capture := target.
+      (target canFocus and: [m isLeft]) ifTrue: [self focusView: target]].
+    m isRelease ifTrue: [capture := nil].
+    ^target handleMouse: (m translatedX: bounds x - target absoluteX y: bounds y - target absoluteY)
+  ]
+  releaseCapture [ capture := nil ]
+  "entrées du menu contextuel"
+  menuEntries [
+    | r |
+    r := OrderedCollection new.
+    menuBlock isNil ifFalse: [r addAll: menuBlock value].
+    r add: 'Zoom' -> [desktop toggleZoom].
+    r add: 'Fermer' -> [desktop close: self].
+    ^r
+  ]
+]
+
+"Arbre du pavage : une feuille porte une fenêtre, une découpe des enfants côte à côte (#horizontal)
+ ou empilés (#vertical) avec des poids."
+Object subclass: Tile [
+  | parent window orientation kids weights |
+  Tile class >> leaf: aWindow [ ^self basicNew setWindow: aWindow ]
+  Tile class >> split: o [ ^self basicNew setSplit: o ]
+  setWindow: w [ window := w ]
+  setSplit: o [ orientation := o. kids := OrderedCollection new. weights := OrderedCollection new ]
+  isLeaf [ ^window notNil ]
+  window [ ^window ]
+  window: w [ window := w ]
+  parent [ ^parent ]
+  parent: t [ parent := t ]
+  kids [ ^kids ]
+  weights [ ^weights ]
+  orientation [ ^orientation ]
+  orientation: o [ orientation := o ]
+  isHorizontal [ ^orientation == #horizontal ]
+  add: aTile weight: w at: i [ kids add: aTile beforeIndex: i. weights add: w beforeIndex: i. aTile parent: self ]
+  indexOf: aTile [ ^kids indexOf: aTile ]
+  removeKid: aTile [ | i | i := kids indexOf: aTile. kids removeIndex: i. weights removeIndex: i ]
+  leavesInto: aCollection [
+    self isLeaf ifTrue: [aCollection add: self] ifFalse: [kids do: [:k | k leavesInto: aCollection]]
+  ]
+  leafFor: aWindow [
+    | r |
+    self isLeaf ifTrue: [^window == aWindow ifTrue: [self] ifFalse: [nil]].
+    kids do: [:k | r isNil ifTrue: [r := k leafFor: aWindow]].
+    ^r
+  ]
+  "tailles des enfants sur une longueur n"
+  sizesFor: n [
+    | sum r acc |
+    sum := 0. weights do: [:w | sum := sum + w].
+    sum = 0 ifTrue: [sum := 1].
+    r := Array new: kids size.
+    acc := 0.
+    1 to: kids size do: [:i |
+      r at: i put: (i = kids size ifTrue: [n - acc] ifFalse: [n * (weights at: i) // sum]).
+      acc := acc + (r at: i)].
+    ^r
+  ]
+  "rectangle de chaque enfant dans rect"
+  rectsIn: r [
+    | sz pos out |
+    sz := self sizesFor: (self isHorizontal ifTrue: [r width] ifFalse: [r height]).
+    pos := self isHorizontal ifTrue: [r x] ifFalse: [r y].
+    out := Array new: kids size.
+    1 to: kids size do: [:i |
+      out at: i put: (self isHorizontal
+        ifTrue: [Rect x: pos y: r y width: (sz at: i) height: r height]
+        ifFalse: [Rect x: r x y: pos width: r width height: (sz at: i)]).
+      pos := pos + (sz at: i)].
+    ^out
+  ]
+  layoutIn: r [
+    | rs |
+    self isLeaf ifTrue: [^window bounds: r].
+    rs := self rectsIn: r.
+    1 to: kids size do: [:i | (kids at: i) layoutIn: (rs at: i)]
+  ]
+  "frontière entre deux enfants à la position p (absolue) dans rect : #(tile index) ou nil"
+  boundaryAt: p cross: q in: r [
+    | rs found |
+    self isLeaf ifTrue: [^nil].
+    rs := self rectsIn: r.
+    1 to: kids size - 1 do: [:i |
+      (self isHorizontal
+        ifTrue: [((rs at: i) right - 1 = p or: [(rs at: i) right = p]) and: [q between: r y and: r bottom - 1]]
+        ifFalse: [((rs at: i) bottom - 1 = p or: [(rs at: i) bottom = p]) and: [q between: r x and: r right - 1]])
+        ifTrue: [^Array with: self with: i]].
+    found := nil.
+    1 to: kids size do: [:i |
+      (found isNil and: [((rs at: i) containsX: (self isHorizontal ifTrue: [p] ifFalse: [q]) y: (self isHorizontal ifTrue: [q] ifFalse: [p]))])
+        ifTrue: [found := (kids at: i) boundaryAt: p cross: q in: (rs at: i)]].
+    ^found
+  ]
+  "place la frontière i à la position p (dans rect)"
+  moveBoundary: i to: p in: r [
+    | rs start both a |
+    rs := self rectsIn: r.
+    start := self isHorizontal ifTrue: [(rs at: i) x] ifFalse: [(rs at: i) y].
+    both := self isHorizontal ifTrue: [(rs at: i) width + (rs at: i + 1) width] ifFalse: [(rs at: i) height + (rs at: i + 1) height].
+    a := ((p - start + 1) max: 4) min: both - 4.
+    1 to: kids size do: [:k |
+      weights at: k put: (self isHorizontal ifTrue: [(rs at: k) width] ifFalse: [(rs at: k) height])].
+    weights at: i put: a; at: i + 1 put: both - a
+  ]
+  "rectangle de ce nœud (en partant de la racine)"
+  rectIn: rootRect [
+    | r |
+    parent isNil ifTrue: [^rootRect].
+    r := parent rectIn: rootRect.
+    ^(parent rectsIn: r) at: (parent indexOf: self)
+  ]
+  printOn: aStream [
+    self isLeaf ifTrue: [^aStream nextPutAll: window title].
+    aStream nextPutAll: (self isHorizontal ifTrue: ['H['] ifFalse: ['V[']).
+    1 to: kids size do: [:i | i > 1 ifTrue: [aStream space]. (kids at: i) printOn: aStream].
+    aStream nextPut: $]
+  ]
+]
+
+View subclass: Desktop [
+  | screen windows tiles mode zoomed overlay quit drag message transcript damage seen |
+  Current := nil.
+  Tools := nil.
+  Desktop class >> current [ ^Current ]
+  "outils du menu principal : libellé -> [:desktop | ]"
+  Desktop class >> tools [ Tools isNil ifTrue: [Tools := OrderedCollection new]. ^Tools ]
+  Desktop class >> registerTool: aString action: aBlock [
+    | old |
+    old := nil.
+    self tools do: [:a | a key = aString ifTrue: [old := a]].
+    old isNil ifTrue: [self tools add: aString -> aBlock] ifFalse: [old value: aBlock]
+  ]
+  Desktop class >> on: aScreen [ ^self new setScreen: aScreen ]
+  "plein écran sur le terminal jusqu'à Ctrl-Q"
+  Desktop class >> open [ ^(self on: Screen forTerminal) run ]
+  setScreen: aScreen [
+    screen := aScreen.
+    windows := OrderedCollection new.
+    tiles := nil.
+    mode := #floating.
+    zoomed := false.
+    quit := false.
+    message := ''.
+    transcript := WriteStream on: (String new: 256).
+    damage := #all.
+    seen := 0.
+    bounds := aScreen bounds
+  ]
+  "tout redessiner au prochain rafraîchissement (sinon seule la fenêtre active l'est)"
+  invalidate [ damage := #all ]
+  damage [ ^damage ]
+  screen [ ^screen ]
+  windows [ ^windows ]
+  mode [ ^mode ]
+  tiles [ ^tiles ]
+  overlay [ ^overlay ]
+  message [ ^message ]
+  message: aString [ message := aString. damage := #all ]
+  isZoomed [ ^zoomed ]
+  quit [ quit := true ]
+  isQuitting [ ^quit ]
+  "texte écrit sur le Transcript pendant que le bureau tourne"
+  transcript [ ^transcript ]
+  "zone des fenêtres : sous la barre du haut, au-dessus de la barre d'état"
+  area [ ^Rect x: 0 y: 1 width: screen width height: (screen height - 2 max: 1) ]
+  active [ ^windows isEmpty ifTrue: [nil] ifFalse: [windows last] ]
+
+  "--- fenêtres"
+  open: aView title: aString [ ^self addWindow: (Window on: aView title: aString) ]
+  addWindow: w [
+    | a n fb prev |
+    prev := self active.
+    w desktop: self.
+    a := self area.
+    n := windows size.
+    fb := Rect x: a x + 2 + (n \\ 8 * 3) y: a y + 1 + (n \\ 8)
+      width: ((a width * 3 // 5) max: w minWidth) height: ((a height * 3 // 5) max: w minHeight).
+    w floatBounds: (self clampFloat: fb).
+    self tileInsert: w after: prev.
+    windows add: w.
+    self activate: w.
+    ^w
+  ]
+  close: w [
+    (windows includes: w) ifFalse: [^self].
+    windows remove: w.
+    self tileRemove: w.
+    w active: false.
+    w closed.
+    windows isEmpty ifTrue: [zoomed := false].
+    self activate: self active.
+    self relayout
+  ]
+  closeAll [ windows asArray do: [:w | self close: w] ]
+  "met w au premier plan et lui donne le focus"
+  activate: w [
+    damage := #all.
+    windows do: [:x | x active: false].
+    w isNil ifTrue: [^self].
+    windows remove: w.
+    windows add: w.
+    w active: true.
+    self relayout
+  ]
+  windowTitled: aString [
+    | r |
+    windows do: [:w | w title = aString ifTrue: [r := w]].
+    ^r
+  ]
+  cycleWindows: n [
+    | i w |
+    windows size < 2 ifTrue: [^self].
+    n > 0
+      ifTrue: [w := windows first]
+      ifFalse: [w := windows at: windows size - 1].
+    n > 0 ifTrue: [self activate: w] ifFalse: [
+      "précédente : la dernière passe en dessous"
+      i := windows removeLast. windows addFirst: i. i active: false.
+      self activate: windows last]
+  ]
+  clampFloat: r [
+    | a w h |
+    a := self area.
+    w := (r width max: 12) min: a width.
+    h := (r height max: 4) min: a height.
+    ^Rect x: ((r x min: a right - w) max: a x) y: ((r y min: a bottom - h) max: a y) width: w height: h
+  ]
+
+  "--- disposition"
+  relayout [
+    | a |
+    damage := #all.
+    a := self area.
+    (zoomed and: [self active notNil]) ifTrue: [^self active bounds: a].
+    mode == #tiling
+      ifTrue: [tiles isNil ifFalse: [tiles layoutIn: a]]
+      ifFalse: [windows do: [:w | w floatBounds: (self clampFloat: w floatBounds). w bounds: w floatBounds]]
+  ]
+  mode: aSymbol [ mode := aSymbol. zoomed := false. self relayout ]
+  toggleMode [ self mode: (mode == #floating ifTrue: [#tiling] ifFalse: [#floating]) ]
+  toggleZoom [ zoomed := zoomed not. self relayout ]
+  "insère w dans l'arbre à côté de la fenêtre prev (découpe selon sa plus grande dimension)"
+  tileInsert: w after: prev [
+    | leaf old o split p i |
+    leaf := Tile leaf: w.
+    tiles isNil ifTrue: [^tiles := leaf].
+    old := prev isNil ifTrue: [nil] ifFalse: [tiles leafFor: prev].
+    old isNil ifTrue: [old := tiles].
+    o := (old rectIn: self area) width >= ((old rectIn: self area) height * 2)
+      ifTrue: [#horizontal] ifFalse: [#vertical].
+    p := old parent.
+    (p notNil and: [p orientation == o]) ifTrue: [
+      i := p indexOf: old.
+      ^p add: leaf weight: (p weights at: i) at: i + 1].
+    split := Tile split: o.
+    p isNil
+      ifTrue: [tiles := split]
+      ifFalse: [i := p indexOf: old. p kids at: i put: split. split parent: p].
+    split add: old weight: 1 at: 1.
+    split add: leaf weight: 1 at: 2
+  ]
+  tileRemove: w [
+    | leaf p only gp i |
+    tiles isNil ifTrue: [^self].
+    leaf := tiles leafFor: w.
+    leaf isNil ifTrue: [^self].
+    p := leaf parent.
+    p isNil ifTrue: [^tiles := nil].
+    p removeKid: leaf.
+    p kids size = 1 ifTrue: [
+      only := p kids first.
+      gp := p parent.
+      gp isNil
+        ifTrue: [tiles := only. only parent: nil]
+        ifFalse: [i := gp indexOf: p. gp kids at: i put: only. only parent: gp]]
+  ]
+  "échange deux fenêtres dans le pavage"
+  swapTiles: w1 with: w2 [
+    | a b |
+    a := tiles leafFor: w1. b := tiles leafFor: w2.
+    (a isNil or: [b isNil]) ifTrue: [^self].
+    a window: w2. b window: w1.
+    self relayout
+  ]
+  "change l'orientation de la découpe qui contient la fenêtre active"
+  rotateSplit [
+    | leaf |
+    leaf := self active isNil ifTrue: [nil] ifFalse: [tiles leafFor: self active].
+    (leaf isNil or: [leaf parent isNil]) ifTrue: [^self].
+    leaf parent orientation: (leaf parent isHorizontal ifTrue: [#vertical] ifFalse: [#horizontal]).
+    self relayout
+  ]
+  "agrandit (n > 0) ou réduit la fenêtre active le long de l'axe (#horizontal / #vertical)"
+  resizeActive: n axis: axis [
+    | w leaf t i |
+    w := self active.
+    w isNil ifTrue: [^self].
+    mode == #floating ifTrue: [
+      w floatBounds: (self clampFloat: (axis == #horizontal
+        ifTrue: [w floatBounds withWidth: w floatBounds width + n]
+        ifFalse: [w floatBounds withHeight: w floatBounds height + n])).
+      ^self relayout].
+    leaf := tiles leafFor: w.
+    t := leaf.
+    [t parent notNil and: [t parent orientation ~~ axis]] whileTrue: [t := t parent].
+    t parent isNil ifTrue: [^self].
+    i := t parent indexOf: t.
+    self scaleWeightsOf: t parent.
+    t parent weights at: i put: ((t parent weights at: i) + n max: 4).
+    self relayout
+  ]
+  "poids = tailles actuelles en cellules (pour des ajustements à la cellule près)"
+  scaleWeightsOf: aTile [
+    | rs |
+    rs := aTile rectsIn: (aTile rectIn: self area).
+    1 to: rs size do: [:k |
+      aTile weights at: k put: (aTile isHorizontal ifTrue: [(rs at: k) width] ifFalse: [(rs at: k) height])]
+  ]
+  moveActive: dx y: dy [
+    | w n |
+    w := self active.
+    w isNil ifTrue: [^self].
+    mode == #floating ifTrue: [
+      w floatBounds: (self clampFloat: (w floatBounds translateX: dx y: dy)).
+      ^self relayout].
+    n := self neighborOf: w dx: dx dy: dy.
+    n isNil ifFalse: [self swapTiles: w with: n]
+  ]
+  "fenêtre voisine dans la direction (dx, dy), d'après les rectangles affichés"
+  neighborOf: w dx: dx dy: dy [
+    | b best bestD d r |
+    b := w bounds.
+    best := nil. bestD := 1000000.
+    windows do: [:o |
+      o == w ifFalse: [
+        r := o bounds.
+        d := nil.
+        (dx > 0 and: [r x >= (b right - 1)]) ifTrue: [d := r x - b x + ((r y - b y) abs)].
+        (dx < 0 and: [r right <= (b x + 1)]) ifTrue: [d := b x - r x + ((r y - b y) abs)].
+        (dy > 0 and: [r y >= (b bottom - 1)]) ifTrue: [d := r y - b y + ((r x - b x) abs)].
+        (dy < 0 and: [r bottom <= (b y + 1)]) ifTrue: [d := b y - r y + ((r x - b x) abs)].
+        (d notNil and: [d < bestD]) ifTrue: [best := o. bestD := d]]].
+    ^best
+  ]
+  focusDirection: dx y: dy [
+    | n |
+    self active isNil ifTrue: [^self].
+    n := self neighborOf: self active dx: dx dy: dy.
+    n isNil ifFalse: [self activate: n]
+  ]
+
+  "--- menus"
+  openMenu: entries atX: x y: y [
+    damage := #all.
+    overlay := PopupMenu entries: entries.
+    overlay fitAtX: x y: y in: screen bounds.
+    overlay onClose: [:e | overlay := nil. damage := #all]
+  ]
+  mainMenuEntries [
+    | r |
+    r := OrderedCollection new.
+    Desktop tools do: [:a | r add: a key -> [a value value: self]].
+    r add: (mode == #floating ifTrue: ['Pavage (F2)'] ifFalse: ['Fenêtres flottantes (F2)']) -> [self toggleMode].
+    self active isNil ifFalse: [
+      r add: 'Zoom (F3)' -> [self toggleZoom].
+      r add: 'Fermer la fenêtre (F4)' -> [self close: self active]].
+    r add: 'Aide (F1)' -> [self showHelp].
+    r add: 'Quitter (Ctrl-Q)' -> [self quit].
+    ^r
+  ]
+  openMainMenu [ self openMenu: self mainMenuEntries atX: 0 y: 1 ]
+  helpText [
+    ^'F1 aide   F2 flottant/pavage   F3 zoom   F4 fermer   F10 menu   Ctrl-Q quitter
+F6 / Maj-F6 vue suivante   Tab / Maj-Tab vue suivante   F8 / Maj-F8 fenêtre suivante
+Alt-flèches : fenêtre voisine   Alt-Maj-flèches : déplacer   Alt-Ctrl-flèches : redimensionner
+Alt-R : tourner la découpe (pavage)   clic droit : menu contextuel'
+  ]
+  showHelp [
+    | t |
+    t := TextView new.
+    t text: self helpText; readOnly: true.
+    (self windowTitled: 'Aide') isNil ifTrue: [self open: t title: 'Aide']
+  ]
+
+  "--- dessin"
+  draw [
+    | c t x |
+    t := self theme.
+    screen hideCursor.
+    c := Canvas on: screen.
+    "fond : inutile si les fenêtres couvrent toute la zone"
+    ((mode == #tiling and: [windows notEmpty]) or: [zoomed and: [windows notEmpty]])
+      ifFalse: [c fill: screen bounds code: 32 attr: (Attr fg: 8)].
+    c fill: (Rect x: 0 y: 0 width: screen width height: 1) attr: t status.
+    c text: ' ≡ ' x: 0 y: 0 attr: t status.
+    x := 4.
+    windows doWithIndex: [:w :i |
+      (x < screen width) ifTrue: [
+        x := c text: ' ', i printString, ':', w title, ' ' x: x y: 0
+          attr: (w isActive ifTrue: [t menuSelected] ifFalse: [t status])]].
+    c text: (mode == #floating ifTrue: [' flottant '] ifFalse: [' pavage ']) x: (screen width - 10 max: x) y: 0 attr: t status.
+    self drawWindowsOn: c.
+    c fill: (Rect x: 0 y: screen height - 1 width: screen width height: 1) attr: t status.
+    c text: (message isEmpty ifTrue: [' F1 aide  F10 menu  Ctrl-Q quitter'] ifFalse: [' ', message])
+      x: 0 y: screen height - 1 width: screen width attr: t status.
+    overlay isNil ifFalse: [overlay drawOn: (c sub: overlay bounds)]
+  ]
+  drawWindowsOn: c [
+    (zoomed and: [self active notNil]) ifTrue: [^self active drawOn: (c sub: self active bounds)].
+    windows do: [:w | w drawOn: (c sub: w bounds)]
+  ]
+  "dessine et envoie au terminal"
+  refresh [
+    self drawDamaged.
+    Terminal write: screen render.
+    Terminal flush
+  ]
+  "redessine tout, ou seulement la fenêtre active si elle seule a pu changer"
+  drawDamaged [
+    | w |
+    transcript size = seen ifFalse: [seen := transcript size. damage := #all].
+    w := self active.
+    (damage == #active and: [w notNil and: [overlay isNil]])
+      ifTrue: [screen hideCursor. w drawOn: ((Canvas on: screen) sub: w bounds)]
+      ifFalse: [self draw].
+    damage := nil
+  ]
+
+  "--- événements"
+  handleEvent: ev [
+    (Key isMouse: ev) ifTrue: [^self handleMouse: (MouseEvent from: ev)].
+    ^self handleKey: ev
+  ]
+  handleKey: ev [
+    | c alt ctrl shift |
+    message isEmpty ifFalse: [message := ''. damage := #all].
+    overlay notNil ifTrue: [damage := #all. ^overlay handleKey: ev].
+    c := Key code: ev. alt := Key alt: ev. ctrl := Key ctrl: ev. shift := Key shift: ev.
+    (ctrl and: [c = 113]) ifTrue: [self quit. ^true].
+    c = (Key function: 1) ifTrue: [self showHelp. ^true].
+    c = (Key function: 2) ifTrue: [self toggleMode. ^true].
+    c = (Key function: 3) ifTrue: [self toggleZoom. ^true].
+    c = (Key function: 4) ifTrue: [self active isNil ifFalse: [self close: self active]. ^true].
+    c = (Key function: 8) ifTrue: [self cycleWindows: (shift ifTrue: [-1] ifFalse: [1]). ^true].
+    (c = (Key function: 10) or: [alt and: [c = 109]]) ifTrue: [self openMainMenu. ^true].
+    (alt and: [c = 114]) ifTrue: [self rotateSplit. ^true].
+    alt ifTrue: [
+      ((self arrowDx: c) ~= 0 or: [(self arrowDy: c) ~= 0]) ifTrue: [
+        ctrl ifTrue: [
+          (self arrowDx: c) ~= 0 ifTrue: [self resizeActive: (self arrowDx: c) * 2 axis: #horizontal].
+          (self arrowDy: c) ~= 0 ifTrue: [self resizeActive: (self arrowDy: c) axis: #vertical].
+          ^true].
+        shift ifTrue: [self moveActive: (self arrowDx: c) * 2 y: (self arrowDy: c). ^true].
+        self focusDirection: (self arrowDx: c) y: (self arrowDy: c).
+        ^true]].
+    self active isNil ifTrue: [^false].
+    damage isNil ifTrue: [damage := #active].
+    ^self active handleKey: ev
+  ]
+  arrowDx: c [ c = Key left ifTrue: [^-1]. c = Key right ifTrue: [^1]. ^0 ]
+  arrowDy: c [ c = Key up ifTrue: [^-1]. c = Key down ifTrue: [^1]. ^0 ]
+  "fenêtre affichée sous le point (la plus haute)"
+  windowAtX: x y: y [
+    (zoomed and: [self active notNil]) ifTrue: [^(self active bounds containsX: x y: y) ifTrue: [self active] ifFalse: [nil]].
+    windows size to: 1 by: -1 do: [:i | ((windows at: i) bounds containsX: x y: y) ifTrue: [^windows at: i]].
+    ^nil
+  ]
+  handleMouse: m [
+    | w lx ly b |
+    drag notNil ifTrue: [damage := #all. ^self dragMouse: m].
+    overlay notNil ifTrue: [
+      damage := #all.
+      (m isPress and: [(overlay bounds containsX: m x y: m y) not]) ifTrue: [overlay := nil. ^true].
+      ^overlay handleMouse: (m translatedX: overlay bounds x negated y: overlay bounds y negated)].
+    m y = 0 ifTrue: [damage := #all. ^self topBarMouse: m].
+    w := self windowAtX: m x y: m y.
+    w isNil ifTrue: [^false].
+    w == self active ifFalse: [damage := #all].
+    (damage isNil and: [w == self active]) ifTrue: [damage := #active].
+    m isWheel ifTrue: [^w handleMouse: (m translatedX: w bounds x negated y: w bounds y negated)].
+    lx := m x - w bounds x. ly := m y - w bounds y.
+    m isPress ifTrue: [
+      w == self active ifFalse: [self activate: w].
+      m isRight ifTrue: [self openMenu: w menuEntries atX: m x y: m y. ^true].
+      (m isLeft and: [w isCloseX: lx y: ly]) ifTrue: [self close: w. ^true].
+      (m isLeft and: [w isTitleX: lx y: ly]) ifTrue: [
+        drag := Array with: #move with: w with: lx with: ly. ^true].
+      (m isLeft and: [mode == #floating and: [zoomed not and: [w isCornerX: lx y: ly]]]) ifTrue: [
+        drag := Array with: #resize with: w with: 0 with: 0. ^true].
+      (m isLeft and: [mode == #tiling and: [zoomed not and: [w isFrameX: lx y: ly]]]) ifTrue: [
+        b := self tileBoundaryAtX: m x y: m y.
+        b isNil ifFalse: [drag := Array with: #tile with: (b at: 1) with: (b at: 2) with: 0. ^true]]].
+    ^w handleMouse: (m translatedX: w bounds x negated y: w bounds y negated)
+  ]
+  "frontière du pavage sous le point (bord vertical puis horizontal) : #(tile index)"
+  tileBoundaryAtX: x y: y [
+    | r a |
+    tiles isNil ifTrue: [^nil].
+    a := self area.
+    r := self boundaryIn: tiles x: x y: y area: a horizontal: true.
+    r isNil ifTrue: [r := self boundaryIn: tiles x: x y: y area: a horizontal: false].
+    ^r
+  ]
+  boundaryIn: t x: x y: y area: a horizontal: h [
+    | rs r |
+    t isLeaf ifTrue: [^nil].
+    rs := t rectsIn: (t rectIn: a).
+    t isHorizontal = h ifTrue: [
+      1 to: rs size - 1 do: [:i |
+        (h ifTrue: [((rs at: i) right - 1 = x or: [(rs at: i) right = x]) and: [y between: (rs at: i) y and: (rs at: i) bottom - 1]]
+           ifFalse: [((rs at: i) bottom - 1 = y or: [(rs at: i) bottom = y]) and: [x between: (rs at: i) x and: (rs at: i) right - 1]])
+          ifTrue: [^Array with: t with: i]]].
+    1 to: rs size do: [:i |
+      ((rs at: i) containsX: x y: y) ifTrue: [
+        r := self boundaryIn: (t kids at: i) x: x y: y area: a horizontal: h.
+        r isNil ifFalse: [^r]]].
+    ^nil
+  ]
+  dragMouse: m [
+    | kind w r t |
+    kind := drag at: 1. w := drag at: 2.
+    m isRelease ifTrue: [
+      (kind == #move and: [mode == #tiling]) ifTrue: [
+        t := self windowAtX: m x y: m y.
+        (t notNil and: [t ~~ w]) ifTrue: [self swapTiles: w with: t]].
+      drag := nil. ^true].
+    m isDrag ifFalse: [^true].
+    kind == #move ifTrue: [
+      mode == #floating ifTrue: [
+        w floatBounds: (self clampFloat: (w floatBounds moveToX: m x - (drag at: 3) y: m y - (drag at: 4))).
+        self relayout].
+      ^true].
+    kind == #resize ifTrue: [
+      r := w floatBounds.
+      w floatBounds: (self clampFloat: (Rect x: r x y: r y width: m x - r x + 1 height: m y - r y + 1)).
+      self relayout.
+      ^true].
+    kind == #tile ifTrue: [
+      t := drag at: 2.
+      t moveBoundary: (drag at: 3) to: (t isHorizontal ifTrue: [m x] ifFalse: [m y]) in: (t rectIn: self area).
+      self relayout].
+    ^true
+  ]
+  topBarMouse: m [
+    | x |
+    m isPress ifFalse: [^true].
+    m x < 4 ifTrue: [self openMainMenu. ^true].
+    x := 4.
+    windows asArray doWithIndex: [:w :i | | n |
+      n := (Utf8 columnsOf: w title) + i printString size + 3.
+      (m x >= x and: [m x < (x + n)]) ifTrue: [self activate: w].
+      x := x + n].
+    ^true
+  ]
+  "suit la taille du terminal"
+  checkResize [
+    | w h |
+    w := Terminal columns. h := Terminal rows.
+    (w = screen width and: [h = screen height]) ifFalse: [
+      screen resizeTo: w height: h.
+      damage := #all.
+      bounds := screen bounds.
+      self relayout]
+  ]
+
+  "--- boucle principale"
+  "traite un événement ; une erreur est affichée dans la barre d'état sans quitter le bureau"
+  dispatch: ev [
+    [self handleEvent: ev] on: Error do: [:e |
+      drag := nil.
+      damage := #all.
+      message := 'Erreur : ', e messageText.
+      e return: false]
+  ]
+  run [
+    | old ev |
+    old := Current.
+    Current := self.
+    ^[Transcript redirectTo: transcript during: [self loop]]
+      ensure: [Current := old]
+  ]
+  loop [
+    | ints |
+    ints := Smalltalk interruptsEnabled: false.
+    Terminal write: Ansi altScreenOn, Ansi mouseOn, Ansi clearScreen.
+    [screen invalidate.
+     damage := #all.
+     [quit] whileFalse: [| ev |
+       self checkResize.
+       self refresh.
+       ev := Terminal readEvent.
+       ev < 0 ifTrue: [quit := true] ifFalse: [self dispatch: ev]]]
+      ensure: [
+        Terminal write: Ansi mouseOff, Ansi showCursor, Ansi altScreenOff.
+        Terminal flush.
+        Smalltalk interruptsEnabled: ints]
+  ]
+]

@@ -21,6 +21,9 @@ String extend [
   > other [ ^other < self ]
   >= other [ ^(self < other) not ]
   asSymbol [ <primitive: 34> ^self error: 'cannot convert to symbol' ]
+  "UTF-8 : points de code dans les n premiers octets ; octet de début de la colonne c (0..)"
+  primColumnsUpTo: n [ <primitive: 155> ^self error: 'bad argument' ]
+  primByteIndexOfColumn: c [ <primitive: 156> ^self error: 'bad argument' ]
   asString [ ^self ]
   displayString [ ^self ]
   printOn: aStream [ aStream nextPut: $'; nextPutAll: self; nextPut: $' ]

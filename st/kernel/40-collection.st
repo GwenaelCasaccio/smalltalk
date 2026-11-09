@@ -201,6 +201,7 @@ Collection subclass: OrderedCollection [
   OrderedCollection class >> with: a with: b [ ^self new add: a; add: b; yourself ]
   OrderedCollection class >> with: a with: b with: c [ ^self new add: a; add: b; add: c; yourself ]
   init: n [ items := Array new: n. firstIndex := 1. lastIndex := 0 ]
+  postCopy [ items := items copy ]
   size [ ^lastIndex - firstIndex + 1 ]
   at: i [
     (i between: 1 and: self size) ifFalse: [^self checkIndex: i].

@@ -163,6 +163,9 @@ Object subclass: Screen [
   "écrit aString (UTF-8) dans le rectangle de clip r ; mw < 0 = sans limite, sinon tronqué à mw
    colonnes (… final) et complété par des blancs si pad ; renvoie la colonne qui suit"
   text: aString x: x y: y attr: a clip: r max: mw pad: p [ ^self primText: aString x: x y: y attr: a clip: r max: mw pad: p ]
+  primLines: arr from: first x: x y: y width: w height: h attr: a mark: mark markAttr: ma clip: r skip: skip ellipsis: e [
+    <primitive: 154> ^self error: 'bad lines arguments'
+  ]
   clear [ self primFill: self bounds value: 32 ]
   fill: r code: code attr: a [ self primFill: r value: code + (a bitShift: 24) ]
 
@@ -246,9 +249,15 @@ Object subclass: Canvas [
     abs isEmpty ifFalse: [screen fill: abs code: code attr: a]
   ]
   fill: r attr: a [ self fill: r code: 32 attr: a ]
+  "h rangées à partir de (x, y) : éléments arr[first..] (Array de chaînes) sur w colonnes, sans les
+   skip premières colonnes ; l'élément d'indice mark prend l'attribut ma ; … final si e et tronqué"
+  lines: arr from: first x: x y: y width: w height: h attr: a mark: mark markAttr: ma skip: skip ellipsis: e [
+    (w > 0 and: [h > 0]) ifTrue: [
+      screen primLines: arr from: first x: x + ox y: y + oy width: w height: h attr: a mark: mark markAttr: ma clip: clip skip: skip ellipsis: e]
+  ]
   clear: a [ self fill: self bounds attr: a ]
-  hline: x y: y width: w code: code attr: a [ 0 to: w - 1 do: [:i | self atX: x + i y: y put: code attr: a] ]
-  vline: x y: y height: h code: code attr: a [ 0 to: h - 1 do: [:i | self atX: x y: y + i put: code attr: a] ]
+  hline: x y: y width: w code: code attr: a [ w > 0 ifTrue: [self fill: (Rect x: x y: y width: w height: 1) code: code attr: a] ]
+  vline: x y: y height: h code: code attr: a [ h > 0 ifTrue: [self fill: (Rect x: x y: y width: 1 height: h) code: code attr: a] ]
 
   "cadres : #single ─│┌┐└┘, #double ═║╔╗╚╝, #rounded ╭╮╰╯, #heavy ━┃┏┓┗┛"
   Canvas class >> boxChars: style [
