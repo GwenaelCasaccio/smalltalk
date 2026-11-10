@@ -225,6 +225,56 @@ Object subclass: Tile [
   ]
 ]
 
+"Invite du bureau (overlay sur la barre du bas) : une ligne de saisie (Entrée valide, Échap
+ annule) ou une question oui/non (o/y = oui, n = non, Échap annule). onClose: reçoit la réponse
+ (String, true/false) ou nil si annulée."
+View subclass: PromptBox [
+  | label input confirm onClose |
+  PromptBox class >> label: aString initial: text [ ^self new setLabel: aString initial: text confirm: false ]
+  PromptBox class >> confirm: aString [ ^self new setLabel: aString initial: '' confirm: true ]
+  setLabel: aString initial: text confirm: aBoolean [
+    label := aString , ' '.
+    confirm := aBoolean.
+    confirm ifTrue: [label := label , '(o/n) '].
+    input := LineInput new.
+    "une hauteur avant moveToEnd : sinon le défilement cacherait la ligne"
+    input bounds: (Rect x: 0 y: 0 width: 80 height: 1).
+    input text: text.
+    input moveToEnd.
+    input focused: true.
+    input onAccept: [:s | self close: s]
+  ]
+  label [ ^label ]
+  input [ ^input ]
+  isConfirm [ ^confirm ]
+  canFocus [ ^true ]
+  onClose: aBlock [ onClose := aBlock ]
+  close: answer [ onClose isNil ifFalse: [onClose value: answer] ]
+  drawOn: c [
+    | t w |
+    t := self theme.
+    c fill: c bounds attr: t status.
+    c text: label x: 0 y: 0 attr: t status.
+    confirm ifTrue: [^c cursorX: (Utf8 columnsOf: label) y: 0].
+    w := Utf8 columnsOf: label.
+    input bounds: (Rect x: w y: 0 width: (c width - w max: 1) height: 1).
+    input scrollToCursor.
+    input drawOn: (c sub: input bounds)
+  ]
+  handleKey: ev [
+    | c |
+    c := Key code: ev.
+    c = Key escape ifTrue: [self close: nil. ^true].
+    confirm ifTrue: [
+      (c = 111 or: [c = 121 or: [c = 79 or: [c = 89]]]) ifTrue: [self close: true. ^true].
+      (c = 110 or: [c = 78]) ifTrue: [self close: false. ^true].
+      ^true].
+    input handleKey: ev.
+    ^true
+  ]
+  handleMouse: m [ ^true ]
+]
+
 "flux écrit par plusieurs processus et lu par l'interface : depuis un autre processus que celui
  de l'interface, l'écriture passe par la file du bureau (defer:)"
 Object subclass: DeferredStream [
@@ -528,6 +578,22 @@ View subclass: Desktop [
   ]
 
   "--- menus"
+  "--- invite (barre du bas) : aBlock reçoit le texte saisi (rien si annulée)"
+  prompt: aLabel initial: aString then: aBlock [
+    self openPrompt: (PromptBox label: aLabel initial: aString) then: aBlock
+  ]
+  "question oui/non : aBlock reçoit true ou false (rien si annulée)"
+  confirm: aLabel then: aBlock [ self openPrompt: (PromptBox confirm: aLabel) then: aBlock ]
+  openPrompt: aPromptBox then: aBlock [
+    self isUIProcess ifFalse: [^self defer: [self openPrompt: aPromptBox then: aBlock]].
+    damage := #all.
+    overlay := aPromptBox.
+    overlay bounds: (Rect x: 0 y: (screen height - 1 max: 0) width: screen width height: 1).
+    overlay onClose: [:answer |
+      overlay := nil.
+      damage := #all.
+      answer isNil ifFalse: [aBlock value: answer]]
+  ]
   openMenu: entries atX: x y: y [
     damage := #all.
     overlay := PopupMenu entries: entries.

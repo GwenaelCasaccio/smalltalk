@@ -1,0 +1,11 @@
+PromptBox
+'Fichier : notes.txt'
+'notes.txt'
+nil
+#rien
+nil
+'Enregistrer ? (o/n)'
+false
+true
+false
+#rien
