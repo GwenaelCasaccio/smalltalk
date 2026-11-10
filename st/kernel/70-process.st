@@ -1,7 +1,7 @@
 "Noyau : processus, sémaphores, Processor"
 
 Object subclass: Process [
-  | ctx priority state name seq sem main mask env sysResult |
+  | ctx priority state name seq sem main mask env sysResult onTerminated |
   "variables propres au processus (redirection du Transcript, répertoire courant, statut…) ;
    un processus créé par newProcess hérite d'une copie de celles de son créateur"
   environment [ ^env ifNil: [env := Dictionary new] ]
@@ -89,4 +89,8 @@ Object subclass: ProcessScheduler [
   printOn: aStream [ aStream nextPutAll: 'Processor' ]
 ]
 
-Eval [ Processor := ProcessScheduler basicNew ]
+Eval [
+  Processor := ProcessScheduler basicNew.
+  "tranches de temps actives par défaut : les processus de même priorité se partagent le temps"
+  Processor timeSlice: Processor defaultTimeSlice
+]

@@ -24,6 +24,13 @@ Eval [
   p terminate.
   'préempté ensuite' printNl.
 
+  "terminate attend la fin du déroulement, même si des tranches tombent pendant l'ensure:"
+  r := 0.
+  p := [[[true] whileTrue: []] ensure: [1 to: 3000 do: [:i | r := r + 1]]] fork.
+  (Delay forMilliseconds: 1) wait.
+  p terminate.
+  r printNl.
+
   (Processor timeSlice: 0) printNl.
   Processor timeSlice printNl
 ]

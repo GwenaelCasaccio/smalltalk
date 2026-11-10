@@ -1,5 +1,7 @@
 Eval [
   | log sem p q mutex count done |
+  "ordre exact des changements de processus (yield, signal, terminate) : sans tranches de temps"
+  Processor timeSlice: 0.
   log := OrderedCollection new.
   [log add: 1. Processor yield. log add: 3] fork.
   log add: 2.

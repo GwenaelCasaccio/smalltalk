@@ -1,7 +1,8 @@
-0
+1000000
 'tous avancent'
 0
 'préempté ensuite'
+3000
 20000
 0
 (#usr1 )

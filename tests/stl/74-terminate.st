@@ -2,6 +2,8 @@
 
 Eval [
   | log s m p q |
+  "ordre exact des changements de processus (yield, signal, terminate) : sans tranches de temps"
+  Processor timeSlice: 0.
   log := OrderedCollection new.
   s := Semaphore new.
 

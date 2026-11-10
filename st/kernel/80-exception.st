@@ -134,8 +134,10 @@ Process extend [
     self isTerminated ifTrue: [^self].
     self isMain ifTrue: [^self error: 'cannot terminate the main process'].
     self == Processor activeProcess ifTrue: [^self terminateActive].
+    "attend la fin du déroulement (même si une tranche de temps rend la main entre-temps)"
+    onTerminated := Semaphore new.
     self primPrepareTermination.
-    Processor yield
+    onTerminated wait
   ]
   "lève anException dans le processus, au point où il en est (immédiatement s'il est actif) ;
    s'il attendait un sémaphore, son wait se termine sans signal ; suspendu, il la lèvera à sa
@@ -149,6 +151,7 @@ Process extend [
   "exécuté par le processus lui-même"
   terminateActive [
     self primContext sender runUnwindBlocksTo: nil.
+    onTerminated isNil ifFalse: [onTerminated signal].
     self primTerminate
   ]
 ]
