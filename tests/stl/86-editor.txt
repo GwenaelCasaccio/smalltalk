@@ -7,6 +7,10 @@ false
 'Xun
 deux'
 'Enregistré : /e/a.txt'
+'a.txt *'
+'a.txt'
+false
+'a.txt *'
 '  ║ /e/a.t… ligne 1, col 2 · 2 lignes║'
 'tout'
 '/e/b.txt'

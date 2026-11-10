@@ -24,6 +24,16 @@ Eval [
   (Fs read: '/e/a.txt') printNl.
   d message printNl.
 
+  "annuler jusqu'au dernier enregistrement : de nouveau non modifié"
+  type value: 'mot'.
+  ed window title printNl.
+  ctrl value: $z.
+  ed window title printNl.
+  ed isModified printNl.
+  ctrl value: $y.
+  ed window title printNl.
+  ctrl value: $z.
+
   "ligne d'état"
   d draw.
   (s lines detect: [:l | l includesSubstring: 'ligne '] ifNone: [nil]) printNl.

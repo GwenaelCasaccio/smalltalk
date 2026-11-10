@@ -109,6 +109,8 @@ Object subclass: TextEditor [
     failed := false.
     [Fs write: p with: view text] on: FileError do: [:e | desktop message: 'Erreur : ' , e messageText. failed := true].
     failed ifTrue: [^false].
+    "le mot en cours est fermé : annuler la frappe qui suit ramène exactement à l'état enregistré"
+    view closeUndoGroup.
     path := p.
     savedVersion := view version.
     self updateTitle.

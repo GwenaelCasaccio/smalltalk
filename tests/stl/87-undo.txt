@@ -1,0 +1,33 @@
+'bonjour tout le'
+'bonjour tout '
+'bonjour '
+''
+''
+true
+false
+'bonjour tout '
+false
+'acb'
+'ab'
+3
+'un
+deux'
+'undeux'
+'un
+deux'
+1
+'un
+deux'
+'AA
+BBun
+deux'
+'un
+deux'
+''
+'un
+deux'
+'u
+deux'
+'un
+deux'
+false

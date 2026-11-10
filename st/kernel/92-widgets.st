@@ -256,9 +256,31 @@ View subclass: ListView [
 
 "Texte multi-ligne éditable. Les lignes sont des String d'octets UTF-8 ; le curseur est
  (ligne 0.., octet 0..) ; la sélection va de l'ancre au curseur."
+"une modification enregistrée pour annuler / rétablir : à partir de la ligne row, les lignes
+ oldLines ont été remplacées par newLines ; position du curseur et version avant / après"
+Object subclass: TextUndo [
+  | row oldLines newLines before after versionBefore versionAfter |
+  TextUndo class >> row: r old: o new: n before: b after: a versions: v0 and: v1 [
+    ^self new setRow: r old: o new: n before: b after: a versions: v0 and: v1
+  ]
+  setRow: r old: o new: n before: b after: a versions: v0 and: v1 [
+    row := r. oldLines := o. newLines := n. before := b. after := a. versionBefore := v0. versionAfter := v1
+  ]
+  row [ ^row ]
+  oldLines [ ^oldLines ]
+  newLines [ ^newLines ]
+  before [ ^before ]
+  after [ ^after ]
+  versionBefore [ ^versionBefore ]
+  versionAfter [ ^versionAfter ]
+  "frappe ajoutée au même groupe"
+  extendTo: lines after: a version: v [ newLines := lines. after := a. versionAfter := v ]
+]
+
 View subclass: TextView [
-  | lines row col goal top left anchorRow anchorCol readOnly onChange version |
+  | lines row col goal top left anchorRow anchorCol readOnly onChange version undoStack redoStack typingOpen recording |
   Clipboard := ''.
+  Versions := 0.
   TextView class >> clipboard [ ^Clipboard ]
   TextView class >> clipboard: aString [ Clipboard := aString ]
   initView [
@@ -271,8 +293,14 @@ View subclass: TextView [
   readOnly [ ^readOnly ]
   readOnly: aBoolean [ readOnly := aBoolean ]
   onChange: aBlock [ onChange := aBlock ]
-  changed [ version := self version + 1. onChange isNil ifFalse: [onChange value: self] ]
-  "incrémenté à chaque modification du texte (éditeur : état modifié)"
+  changed [
+    Versions := (Versions ifNil: [0]) + 1.
+    version := Versions.
+    self notifyChange
+  ]
+  notifyChange [ onChange isNil ifFalse: [onChange value: self] ]
+  "identifiant du contenu : change à chaque modification, revient à sa valeur précédente quand on
+   annule (éditeur : état modifié)"
   version [ ^version ifNil: [0] ]
 
   "--- contenu"
@@ -284,7 +312,10 @@ View subclass: TextView [
   ]
   text: aString [
     lines := aString linesWithFinal.
-    row := 0. col := 0. top := 0. left := 0. goal := nil. anchorRow := nil
+    row := 0. col := 0. top := 0. left := 0. goal := nil. anchorRow := nil.
+    undoStack := nil. redoStack := nil. typingOpen := false.
+    Versions := (Versions ifNil: [0]) + 1.
+    version := Versions
   ]
   lines [ ^lines ]
   lineCount [ ^lines size ]
@@ -308,7 +339,9 @@ View subclass: TextView [
     readOnly := false.
     anchorRow := nil.
     self moveToEnd.
-    self insert: aString.
+    "sortie ajoutée par programme : pas dans l'historique d'annulation"
+    recording := false.
+    [self insert: aString] ensure: [recording := true].
     readOnly := ro
   ]
   "ajoute une ligne (saut de ligne avant si la dernière n'est pas vide)"
@@ -379,8 +412,96 @@ View subclass: TextView [
     self row: (r at: 1) col: (r at: 2)
   ]
 
+"--- annuler / rétablir (Ctrl-Z / Ctrl-Y) : chaque modification enregistre les lignes touchées avant
+   et après (références : les chaînes ne sont jamais modifiées sur place). La frappe est regroupée
+   par mot : les caractères tapés à la suite sur la ligne s'ajoutent au groupe ouvert ; une espace ou
+   une ponctuation le ferme, comme toute autre touche, un clic ou une autre commande."
+  undoStack [ ^undoStack ifNil: [undoStack := OrderedCollection new] ]
+  redoStack [ ^redoStack ifNil: [redoStack := OrderedCollection new] ]
+  canUndo [ ^undoStack notNil and: [undoStack notEmpty] ]
+  canRedo [ ^redoStack notNil and: [redoStack notEmpty] ]
+  closeUndoGroup [ typingOpen := false ]
+  linesFrom: a to: b [
+    | r |
+    r := Array new: (b - a + 1 max: 0).
+    a to: b do: [:i | r at: i - a + 1 put: (lines at: i + 1)].
+    ^r
+  ]
+  "exécute aBlock (modification des lignes r1..r2) et l'enregistre ; typing : frappe d'un caractère"
+  record: r1 to: r2 typing: typing during: aBlock [
+    | old size0 before v0 n last |
+    (readOnly or: [recording == false]) ifTrue: [^aBlock value].
+    old := self linesFrom: r1 to: r2.
+    size0 := lines size.
+    before := Array with: row with: col.
+    v0 := self version.
+    aBlock value.
+    n := (r2 - r1 + 1) + (lines size - size0).
+    last := self canUndo ifTrue: [undoStack last] ifFalse: [nil].
+    (typing and: [typingOpen == true and: [last notNil and: [last row = r1 and: [r1 = r2 and: [n = 1 and: [last newLines size = 1]]]]]])
+      ifTrue: [last extendTo: (self linesFrom: r1 to: r1) after: (Array with: row with: col) version: self version]
+      ifFalse: [
+        self undoStack add: (TextUndo row: r1 old: old new: (self linesFrom: r1 to: r1 + n - 1)
+          before: before after: (Array with: row with: col) versions: v0 and: self version).
+        undoStack size > 500 ifTrue: [undoStack removeFirst]].
+    typingOpen := typing.
+    self redoStack removeAll
+  ]
+  replaceLinesAt: r count: n with: anArray [
+    n timesRepeat: [lines removeIndex: r + 1].
+    anArray reverseDo: [:l | lines add: l beforeIndex: r + 1]
+  ]
+  undo [
+    | u |
+    (readOnly or: [self canUndo not]) ifTrue: [^false].
+    u := undoStack removeLast.
+    self replaceLinesAt: u row count: u newLines size with: u oldLines.
+    anchorRow := nil.
+    self row: (u before at: 1) col: (u before at: 2).
+    version := u versionBefore.
+    self redoStack add: u.
+    typingOpen := false.
+    self notifyChange.
+    ^true
+  ]
+  redo [
+    | u |
+    (readOnly or: [self canRedo not]) ifTrue: [^false].
+    u := redoStack removeLast.
+    self replaceLinesAt: u row count: u oldLines size with: u newLines.
+    anchorRow := nil.
+    self row: (u after at: 1) col: (u after at: 2).
+    version := u versionAfter.
+    self undoStack add: u.
+    typingOpen := false.
+    self notifyChange.
+    ^true
+  ]
+  "lignes (première, dernière) touchées par la sélection, ou la ligne du curseur"
+  editRows [
+    | r |
+    self hasSelection ifFalse: [^Array with: row with: row].
+    r := self selectionRange.
+    ^Array with: (r at: 1) with: (r at: 3)
+  ]
+  isWordChar: aString [
+    | v |
+    aString size = 1 ifFalse: [^false].
+    v := (aString at: 1) value.
+    ^(v >= 48 and: [v <= 57]) or: [(v >= 65 and: [v <= 90]) or: [(v >= 97 and: [v <= 122]) or: [v = 95 or: [v >= 128]]]]
+  ]
+
   "--- édition"
   insert: aString [
+    | rows typing |
+    readOnly ifTrue: [^self].
+    rows := self editRows.
+    typing := aString size = 1 and: [self hasSelection not and: [(aString at: 1) value ~= 10]].
+    self record: (rows at: 1) to: (rows at: 2) typing: typing during: [self basicInsert: aString].
+    "une espace, une ponctuation ou un saut de ligne ferme le mot en cours"
+    (self isWordChar: aString) ifFalse: [typingOpen := false]
+  ]
+  basicInsert: aString [
     | line head tail start |
     readOnly ifTrue: [^self].
     self deleteSelection.
@@ -404,6 +525,15 @@ View subclass: TextView [
   ]
   newline [ self insert: (String new: 1 withAll: (Character value: 10)) ]
   backspace [
+    | rows |
+    readOnly ifTrue: [^self].
+    rows := self editRows.
+    (self hasSelection not and: [col = 0]) ifTrue: [
+      row = 0 ifTrue: [^self].
+      rows := Array with: row - 1 with: row].
+    self record: (rows at: 1) to: (rows at: 2) typing: false during: [self basicBackspace]
+  ]
+  basicBackspace [
     | line p prev |
     readOnly ifTrue: [^self].
     self hasSelection ifTrue: [self deleteSelection. ^self changed].
@@ -424,6 +554,15 @@ View subclass: TextView [
     self changed
   ]
   deleteForward [
+    | rows |
+    readOnly ifTrue: [^self].
+    rows := self editRows.
+    (self hasSelection not and: [col >= self currentLine size]) ifTrue: [
+      row >= (lines size - 1) ifTrue: [^self].
+      rows := Array with: row with: row + 1].
+    self record: (rows at: 1) to: (rows at: 2) typing: false during: [self basicDeleteForward]
+  ]
+  basicDeleteForward [
     | line p |
     readOnly ifTrue: [^self].
     self hasSelection ifTrue: [self deleteSelection. ^self changed].
@@ -442,13 +581,20 @@ View subclass: TextView [
     | line |
     readOnly ifTrue: [^self].
     line := self currentLine.
-    col < line size
-      ifTrue: [Clipboard := line copyFrom: col + 1 to: line size. lines at: row + 1 put: (line copyFrom: 1 to: col)]
-      ifFalse: [self deleteForward].
-    self changed
+    col < line size ifFalse: [^self deleteForward].
+    self record: row to: row typing: false during: [
+      Clipboard := line copyFrom: col + 1 to: line size.
+      lines at: row + 1 put: (line copyFrom: 1 to: col).
+      self changed]
   ]
   copySelection [ self hasSelection ifTrue: [Clipboard := self selectedText] ]
-  cutSelection [ readOnly ifFalse: [self copySelection. self deleteSelection. self changed] ]
+  cutSelection [
+    | rows |
+    (readOnly or: [self hasSelection not]) ifTrue: [^self].
+    self copySelection.
+    rows := self editRows.
+    self record: (rows at: 1) to: (rows at: 2) typing: false during: [self deleteSelection. self changed]
+  ]
   paste [ self insert: Clipboard ]
 
   "--- déplacements (octets, en respectant UTF-8)"
@@ -506,6 +652,9 @@ View subclass: TextView [
   handleKey: ev [
     | c ctrl alt shift |
     c := Key code: ev. ctrl := Key ctrl: ev. alt := Key alt: ev. shift := Key shift: ev.
+    "toute touche autre que la frappe d'un caractère ferme le mot en cours (annulation)"
+    ((c >= 32 and: [(Key isSpecial: c) not and: [(ctrl or: [alt or: [Key super: ev]]) not]]) or: [c = Key backspace])
+      ifFalse: [typingOpen := false].
     c = Key left ifTrue: [self move: [(ctrl or: [alt]) ifTrue: [self moveLeft. col := self wordLeft] ifFalse: [self moveLeft]] extend: shift. ^true].
     c = Key right ifTrue: [self move: [(ctrl or: [alt]) ifTrue: [col := self wordRight] ifFalse: [self moveRight]] extend: shift. ^true].
     c = Key up ifTrue: [self move: [self moveVertically: -1] extend: shift. ^true].
@@ -520,6 +669,8 @@ View subclass: TextView [
     (ctrl and: [c = 107]) ifTrue: [self killLine. ^true].
     (alt and: [c = 97]) ifTrue: [self selectAll. ^true].
     readOnly ifTrue: [^false].
+    (ctrl and: [c = 122]) ifTrue: [self undo. ^true].
+    (ctrl and: [c = 121]) ifTrue: [self redo. ^true].
     c = Key enter ifTrue: [self newline. ^true].
     c = Key backspace ifTrue: [self backspace. ^true].
     c = Key delete ifTrue: [self deleteForward. ^true].
@@ -539,6 +690,7 @@ View subclass: TextView [
     m isWheelUp ifTrue: [self scrollBy: -3. ^true].
     m isWheelDown ifTrue: [self scrollBy: 3. ^true].
     (m isPress and: [m isLeft]) ifTrue: [
+      typingOpen := false.
       self placeCursorX: m x y: m y.
       anchorRow := row. anchorCol := col.
       ^true].
