@@ -18,6 +18,17 @@ pub enum Instr {
     TermSize,
     /// `-> 0|1` : 1 si l'utilisateur a pressé Ctrl-C depuis le dernier test (consommé). Sondage espacé : renvoie 0 la plupart du temps.
     Interrupted,
+    /// Autorise la livraison des interruptions (drapeau IF = 1).
+    Sti,
+    /// Masque les interruptions (IF = 0). Au démarrage, IF = 0.
+    Cli,
+    /// `vecteur addr ->` : enregistre la fonction `addr` comme handler du vecteur (`addr = -1` le retire).
+    /// Livraison (au début d'une instruction, si IF = 1) : la VM empile le n° de vecteur et fait
+    /// `Call{addr, nargs: 1}`, IF passe à 0 ; le `Ret(n)` qui dépile ce cadre rétablit IF = 1 et jette
+    /// ses valeurs de retour (le handler peut être une fonction ordinaire).
+    SetHandler,
+    /// `vecteur ->` : met l'interruption en attente (interruption logicielle).
+    Raise,
     /// `p1 l1 p2 l2 op -> statut` : appel système (voir `fs`). Sans système branché : `-ENOSYS`.
     Sys,
     /// Arrête l'exécution avec `VmError::Trap(code)` (assertions, `unreachable`).

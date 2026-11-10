@@ -9,6 +9,11 @@ use crate::term::Io;
 #[cfg(test)]
 mod tests;
 
+/// Nombre de vecteurs d'interruption.
+pub const VECTORS: u64 = 32;
+/// `SetHandler` avec cette adresse retire le handler.
+pub const NO_HANDLER: u64 = u64::MAX;
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Status {
     Running,
@@ -39,6 +44,15 @@ pub struct Vm {
     fs: Option<Box<dyn Fs>>,
     sys_result: Vec<u8>,
     poll_count: u32,
+    /// Drapeau IF : les interruptions ne sont livrées que s'il est vrai.
+    if_flag: bool,
+    /// Interruptions en attente (bit n = vecteur n).
+    pending: u64,
+    /// Vecteurs qui ont un handler (bit n) et leurs adresses.
+    handled: u64,
+    handlers: [u64; VECTORS as usize],
+    /// `fp` des cadres d'interruption en cours (le `Ret` qui dépile le sommet rétablit IF).
+    irq_fps: Vec<u64>,
 }
 
 impl Vm {
@@ -61,6 +75,11 @@ impl Vm {
             fs: None,
             sys_result: Vec::new(),
             poll_count: 0,
+            if_flag: false,
+            pending: 0,
+            handled: 0,
+            handlers: [0; VECTORS as usize],
+            irq_fps: Vec::new(),
         })
     }
 
@@ -81,6 +100,25 @@ impl Vm {
 
     pub fn set_term_size(&mut self, cols: u16, rows: u16) {
         self.term_size = (cols, rows);
+    }
+
+    /// Met le vecteur `n` en attente ; il sera livré dès que IF = 1 et qu'un handler est enregistré.
+    pub fn raise(&mut self, n: u64) -> Result<(), VmError> {
+        if n >= VECTORS {
+            return Err(VmError::BadVector(n));
+        }
+        self.pending |= 1 << n;
+        Ok(())
+    }
+
+    /// Interruptions en attente (bit n = vecteur n).
+    pub fn pending_interrupts(&self) -> u64 {
+        self.pending
+    }
+
+    /// État du drapeau IF.
+    pub fn interrupts_enabled(&self) -> bool {
+        self.if_flag
     }
 
     pub fn sp(&self) -> u64 {
@@ -156,6 +194,9 @@ impl Vm {
     }
 
     pub fn step(&mut self) -> Result<Status, VmError> {
+        if self.if_flag && self.pending & self.handled != 0 {
+            self.deliver()?;
+        }
         let instr = *usize::try_from(self.ip)
             .ok()
             .and_then(|i| self.code.get(i))
@@ -179,6 +220,28 @@ impl Vm {
                     Some(io) => io.put(v as u8),
                     None => self.log.push(Out::Char(v as u8)),
                 }
+            }
+            Instr::Sti => self.if_flag = true,
+            Instr::Cli => self.if_flag = false,
+            Instr::SetHandler => {
+                let addr = self.pop()?;
+                let n = self.pop()?;
+                if n >= VECTORS {
+                    return Err(VmError::BadVector(n));
+                }
+                if addr == NO_HANDLER {
+                    self.handled &= !(1 << n);
+                } else {
+                    if addr >= self.code.len() as u64 {
+                        return Err(VmError::BadJump(addr));
+                    }
+                    self.handlers[n as usize] = addr;
+                    self.handled |= 1 << n;
+                }
+            }
+            Instr::Raise => {
+                let n = self.pop()?;
+                self.raise(n)?;
             }
             Instr::Sys => {
                 let op = self.pop()?;
@@ -341,6 +404,12 @@ impl Vm {
                 let nargs = self.mem.read(self.fp - 1)?;
                 let old_fp = self.mem.read(self.fp - 2)?;
                 let ret_ip = self.mem.read(self.fp - 3)?;
+                // retour d'interruption : IF rétabli, valeurs de retour jetées (la pile interrompue est intacte)
+                if self.irq_fps.last() == Some(&self.fp) {
+                    self.irq_fps.pop();
+                    self.if_flag = true;
+                    rets.clear();
+                }
                 self.sp = self.fp - 3 - nargs;
                 self.fp = old_fp;
                 self.ip = ret_ip;
@@ -350,6 +419,18 @@ impl Vm {
             }
         }
         Ok(Status::Running)
+    }
+
+    /// Livre l'interruption en attente de plus petit numéro : appel implicite de son handler
+    /// avec le numéro en argument, IF = 0 jusqu'au retour.
+    fn deliver(&mut self) -> Result<(), VmError> {
+        let n = (self.pending & self.handled).trailing_zeros() as u64;
+        self.pending &= !(1 << n);
+        self.push(n)?;
+        self.call(self.handlers[n as usize], 1)?;
+        self.if_flag = false;
+        self.irq_fps.push(self.fp);
+        Ok(())
     }
 
     fn call(&mut self, addr: u64, nargs: u64) -> Result<(), VmError> {

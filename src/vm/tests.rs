@@ -832,3 +832,194 @@ fn top_returns_the_last_cells() {
     assert_eq!(v.top(0), Vec::<u64>::new());
     assert_eq!(v.code().len(), 4);
 }
+
+// ---- interruptions ----
+
+/// Enregistre `handler` pour le vecteur `n` (3 instructions).
+fn set_handler(n: u64, handler: u64) -> Vec<Instr> {
+    vec![Push(n), Push(handler), SetHandler]
+}
+
+/// Handler qui imprime son numéro de vecteur.
+const PRINT_VECTOR: [Instr; 3] = [LoadLocal(-1), Print, Ret(0)];
+
+#[test]
+fn interrupts_are_masked_at_startup() {
+    // 0-2 handler | 3 push 3 | 4 raise | 5 nop | 6 halt | 7 handler
+    let mut code = set_handler(3, 7);
+    code.extend([Push(3), Raise, Nop, Halt]);
+    code.extend(PRINT_VECTOR);
+    let v = run(code);
+    assert_eq!(v.output(), &[] as &[i64]);
+    assert_eq!(v.pending_interrupts(), 1 << 3);
+    assert!(!v.interrupts_enabled());
+}
+
+#[test]
+fn sti_delivers_a_pending_interrupt_before_the_next_instruction() {
+    // 0-2 | 3 push 3 | 4 raise | 5 push 42 | 6 sti | 7 push 1 | 8 halt | 9 handler
+    let mut code = set_handler(3, 9);
+    code.extend([Push(3), Raise, Push(42), Sti, Push(1), Halt]);
+    code.extend(PRINT_VECTOR);
+    let v = run(code);
+    assert_eq!(v.output(), &[3]);
+    assert_eq!(v.stack(), vec![42, 1]);
+    assert_eq!(v.pending_interrupts(), 0);
+    assert!(v.interrupts_enabled());
+    assert_eq!(v.fp(), 0);
+}
+
+#[test]
+fn delivery_and_return_restore_the_exact_state() {
+    // fonction appelée (fp != 0) interrompue au milieu de son calcul
+    // 0-2 | 3 push 10 | 4 call 7 | 5 print | 6 halt | 7 sti | 8 load_local -1 | 9 push 5 | 10 add | 11 ret 1 | 12 handler
+    let mut code = set_handler(2, 12);
+    code.extend([Push(10), Call { addr: 7, nargs: 1 }, Print, Halt]);
+    code.extend([Sti, LoadLocal(-1), Push(5), Add, Ret(1)]);
+    code.extend([Push(77), Push(88), Ret(2)]);
+    let mut v = vm(code);
+    for _ in 0..6 {
+        v.step().unwrap(); // jusqu'à `sti` compris
+    }
+    let (sp, fp, ip, stack) = (v.sp(), v.fp(), v.ip(), v.stack());
+    v.raise(2).unwrap();
+    v.step().unwrap(); // livraison + première instruction du handler
+    assert!(!v.interrupts_enabled());
+    assert_eq!(v.fp(), sp + 4);
+    v.step().unwrap();
+    v.step().unwrap(); // ret 2 : valeurs jetées
+    assert_eq!((v.sp(), v.fp(), v.ip(), v.stack()), (sp, fp, ip, stack));
+    assert!(v.interrupts_enabled());
+    v.run().unwrap();
+    assert_eq!(v.output(), &[15]);
+}
+
+#[test]
+fn a_lisp_style_handler_returning_a_value_does_not_disturb_the_stack() {
+    // 0-2 | 3 push 9 | 4 raise | 5 sti | 6 halt | 7 handler : ret 1
+    let mut code = set_handler(9, 7);
+    code.extend([Push(9), Raise, Sti, Halt]);
+    code.extend([LoadLocal(-1), Ret(1)]);
+    let v = run(code);
+    assert_eq!(v.stack(), vec![]);
+}
+
+#[test]
+fn no_nesting_while_a_handler_runs() {
+    // le handler 3 lève 4 : livré seulement après son retour
+    // 0-2 | 3-5 | 6 push 3 | 7 raise | 8 sti | 9 halt | 10 h3 | 15 h4
+    let mut code = set_handler(3, 10);
+    code.extend(set_handler(4, 15));
+    code.extend([Push(3), Raise, Sti, Halt]);
+    code.extend([Push(4), Raise, Push(30), Print, Ret(0)]);
+    code.extend([Push(40), Print, Ret(0)]);
+    let v = run(code);
+    assert_eq!(v.output(), &[30, 40]);
+    assert!(v.interrupts_enabled());
+}
+
+#[test]
+fn a_handler_may_reenable_interrupts_explicitly() {
+    // h3 fait `sti` : 4 est livré à l'intérieur ; chaque retour rétablit IF
+    // 0-2 | 3-5 | 6 push 3 | 7 raise | 8 sti | 9 halt | 10 h3 | 17 h4
+    let mut code = set_handler(3, 10);
+    code.extend(set_handler(4, 17));
+    code.extend([Push(3), Raise, Sti, Halt]);
+    code.extend([Sti, Push(4), Raise, Nop, Push(30), Print, Ret(0)]);
+    code.extend([Push(40), Print, Ret(0)]);
+    let v = run(code);
+    assert_eq!(v.output(), &[40, 30]);
+    assert!(v.interrupts_enabled());
+}
+
+#[test]
+fn lowest_vector_is_delivered_first() {
+    // 0-2 | 3-5 | 6 push 5 | 7 raise | 8 push 2 | 9 raise | 10 sti | 11 push 1 | 12 print | 13 halt | 14 handler
+    let mut code = set_handler(2, 14);
+    code.extend(set_handler(5, 14));
+    code.extend([Push(5), Raise, Push(2), Raise, Sti, Push(1), Print, Halt]);
+    code.extend(PRINT_VECTOR);
+    assert_eq!(run(code).output(), &[2, 5, 1]);
+}
+
+#[test]
+fn an_interrupt_without_handler_stays_pending() {
+    // 0 push 6 | 1 raise | 2 sti | 3-5 handler | 6 nop | 7 halt | 8 handler
+    let mut code = vec![Push(6), Raise, Sti];
+    code.extend(set_handler(6, 8));
+    code.extend([Nop, Halt]);
+    code.extend(PRINT_VECTOR);
+    let mut v = vm(code);
+    for _ in 0..3 {
+        v.step().unwrap();
+    }
+    assert_eq!(v.pending_interrupts(), 1 << 6);
+    v.run().unwrap();
+    assert_eq!(v.output(), &[6]);
+}
+
+#[test]
+fn removing_a_handler_keeps_the_interrupt_pending() {
+    // 0-2 | 3 push 1 | 4 push -1 | 5 set_handler | 6 push 1 | 7 raise | 8 sti | 9 halt | 10 handler
+    let mut code = set_handler(1, 10);
+    code.extend([Push(1), Push(NO_HANDLER), SetHandler, Push(1), Raise, Sti, Halt]);
+    code.extend(PRINT_VECTOR);
+    let v = run(code);
+    assert_eq!(v.output(), &[] as &[i64]);
+    assert_eq!(v.pending_interrupts(), 1 << 1);
+}
+
+#[test]
+fn cli_masks_again() {
+    // 0-2 | 3 sti | 4 cli | 5 push 0 | 6 raise | 7 halt | 8 handler
+    let mut code = set_handler(0, 8);
+    code.extend([Sti, Cli, Push(0), Raise, Halt]);
+    code.extend(PRINT_VECTOR);
+    let v = run(code);
+    assert_eq!(v.output(), &[] as &[i64]);
+    assert_eq!(v.pending_interrupts(), 1);
+}
+
+#[test]
+fn an_external_interrupt_breaks_an_infinite_loop() {
+    // 0-2 | 3 sti | 4 jump 4 | 5 handler : push 99, print, halt
+    let mut code = set_handler(7, 5);
+    code.extend([Sti, Jump(4), Push(99), Print, Halt]);
+    let mut v = vm(code);
+    for _ in 0..100 {
+        v.step().unwrap();
+    }
+    v.raise(7).unwrap();
+    v.run().unwrap();
+    assert_eq!(v.output(), &[99]);
+}
+
+#[test]
+fn interrupt_errors() {
+    let last = VECTORS - 1;
+    assert_eq!(run_err(vec![Push(VECTORS), Push(0), SetHandler]), VmError::BadVector(VECTORS));
+    assert_eq!(run_err(vec![Push(VECTORS), Raise]), VmError::BadVector(VECTORS));
+    assert_eq!(run_err(vec![Push(last), Push(3), SetHandler]), VmError::BadJump(3));
+    assert_eq!(run_err(vec![Push(0), SetHandler]), VmError::StackUnderflow);
+    assert_eq!(run_err(vec![Raise]), VmError::StackUnderflow);
+    assert_eq!(vm(vec![Halt]).raise(VECTORS), Err(VmError::BadVector(VECTORS)));
+    // le dernier vecteur est utilisable
+    let mut code = set_handler(last, 5);
+    code.extend([Sti, Halt]);
+    code.extend(PRINT_VECTOR);
+    let mut v = vm(code);
+    v.raise(last).unwrap();
+    v.run().unwrap();
+    assert_eq!(v.output(), &[last as i64]);
+}
+
+#[test]
+fn delivery_overflowing_the_stack_is_an_error() {
+    // 0-2 | 3 alloc (remplit la pile) | 4 sti | 5 halt | 6 handler
+    let mut code = set_handler(0, 6);
+    code.extend([Alloc(MEM as u64 - 1), Sti, Halt]);
+    code.extend(PRINT_VECTOR);
+    let mut v = vm(code);
+    v.raise(0).unwrap();
+    assert_eq!(v.run(), Err(VmError::StackOverflow));
+}

@@ -243,6 +243,17 @@ impl Gen<'_> {
             }
             Expr::TermSize => self.emit(|a| a.termsize()),
             Expr::Interrupted => self.emit(|a| a.interrupted()),
+            Expr::Sti => self.emit(|a| a.sti().push(0)),
+            Expr::Cli => self.emit(|a| a.cli().push(0)),
+            Expr::Raise(n) => {
+                self.expr(n);
+                self.emit(|a| a.raise().push(0));
+            }
+            Expr::SetHandler(n, f) => {
+                self.expr(n);
+                self.expr(f);
+                self.emit(|a| a.set_handler().push(0));
+            }
             Expr::Trap(code) => self.emit(|a| a.trap(*code).push(0)),
             Expr::Print(x) => {
                 self.expr(x);
