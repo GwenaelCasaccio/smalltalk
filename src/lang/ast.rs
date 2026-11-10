@@ -100,6 +100,10 @@ pub enum Expr {
     Cli,
     Raise(Box<Expr>),
     SetIrqKey(Box<Expr>),
+    /// `(set-quantum n)` (vaut 0), `(clock)`, `(idle µs)` : voir `Instr`.
+    SetQuantum(Box<Expr>),
+    Clock,
+    Idle(Box<Expr>),
     SetHandler(Box<Expr>, Box<Expr>),
     /// `(sys op p1 l1 p2 l2)`, voir `Instr::Sys`.
     Sys(Vec<Expr>),

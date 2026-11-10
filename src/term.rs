@@ -101,6 +101,14 @@ fn parse_sgr_mouse(body: &[u8], fin: u8, n: usize) -> Parsed {
     Parsed::Key(mouse_event(button, action, x, y, mods), n)
 }
 
+/// Résultat de `Io::wait_event`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Wake {
+    Input,
+    Timeout,
+    Signal,
+}
+
 /// Terminal vu par la VM.
 pub trait Io {
     /// Attend le prochain événement ; `None` = fin de l'entrée.
@@ -112,6 +120,11 @@ pub trait Io {
     /// L'événement `key` est-il en attente (consommé) ? Sans bloquer ; les autres touches restent en file.
     fn take_key(&mut self, _key: u64) -> bool {
         false
+    }
+    /// Attend une entrée (ou la fin de l'entrée) au plus `timeout` (`None` : sans délai), ou un
+    /// réveil par signal. Par défaut : l'entrée est réputée disponible.
+    fn wait_event(&mut self, _timeout: Option<Duration>) -> Wake {
+        Wake::Input
     }
     /// Rend le terminal à un programme externe (sort du mode raw), puis le reprend.
     fn suspend(&mut self) {}
@@ -503,6 +516,28 @@ impl Io for StdIo {
     fn resume(&mut self) {
         if let Some(t) = self.saved {
             self.enter(&t);
+        }
+    }
+
+    fn wait_event(&mut self, timeout: Option<Duration>) -> Wake {
+        if !self.queue.is_empty() || self.eof || self.decoder.pending() {
+            return Wake::Input;
+        }
+        let wake = crate::signal::wake_fd();
+        let mut fds = [
+            libc::pollfd { fd: 0, events: libc::POLLIN, revents: 0 },
+            libc::pollfd { fd: wake, events: libc::POLLIN, revents: 0 },
+        ];
+        let n = if wake >= 0 { 2 } else { 1 };
+        let ms = timeout.map_or(-1, |t| t.as_micros().div_ceil(1000).min(i32::MAX as u128) as i32);
+        // SAFETY: `n` pollfd valides.
+        let r = unsafe { libc::poll(fds.as_mut_ptr(), n, ms) };
+        if r == 0 {
+            Wake::Timeout
+        } else if r < 0 || (n == 2 && fds[1].revents & libc::POLLIN != 0) {
+            Wake::Signal
+        } else {
+            Wake::Input
         }
     }
 

@@ -1,6 +1,7 @@
 use crate::error::VmError;
 use crate::instr::Instr;
 use std::collections::VecDeque;
+use std::time::{Duration, Instant};
 
 use crate::memory::{DEFAULT_CELLS, Memory};
 use crate::fs::{self, Fs};
@@ -12,6 +13,8 @@ mod tests;
 
 /// Nombre de vecteurs d'interruption.
 pub const VECTORS: u64 = 32;
+/// Vecteur des tranches de temps (`SetQuantum`), sans signal POSIX.
+pub const TICK: u64 = 30;
 /// `SetHandler` avec cette adresse retire le handler.
 pub const NO_HANDLER: u64 = u64::MAX;
 
@@ -61,6 +64,18 @@ pub struct Vm {
     saved_actions: Vec<Option<signal::Saved>>,
     /// Touche qui lève `SIGINT` (0 = aucune).
     irq_key: u64,
+    /// Tranche en instructions (0 = aucune) et instructions restantes (`u64::MAX` si aucune).
+    quantum: u64,
+    quantum_left: u64,
+    /// Seul test fait à chaque instruction : le chemin lent (`slow_path` : fin de tranche,
+    /// livraison) tourne quand il atteint 0. Armé à 1 quand `watch`, sinon au reste de la tranche ;
+    /// `armed` = valeur d'armement (pour décompter la tranche).
+    countdown: u64,
+    armed: u64,
+    /// Origine de l'horloge réelle ; horloge virtuelle (µs) si `virtual_clock`.
+    start: Instant,
+    virtual_clock: bool,
+    vclock: u64,
 }
 
 impl Vm {
@@ -92,6 +107,13 @@ impl Vm {
             signals: false,
             saved_actions: (0..VECTORS).map(|_| None).collect(),
             irq_key: 0,
+            quantum: 0,
+            quantum_left: u64::MAX,
+            countdown: u64::MAX,
+            armed: u64::MAX,
+            start: Instant::now(),
+            virtual_clock: false,
+            vclock: 0,
         })
     }
 
@@ -140,6 +162,22 @@ impl Vm {
             }
         }
         true
+    }
+
+    /// Horloge virtuelle (tests) : `Clock` part de 0 et n'avance que pendant `Idle`, qui saute
+    /// directement à l'échéance au lieu d'attendre.
+    pub fn set_virtual_clock(&mut self) {
+        self.virtual_clock = true;
+        self.vclock = 0;
+    }
+
+    /// Valeur de `Clock` (µs).
+    pub fn clock_us(&self) -> u64 {
+        if self.virtual_clock {
+            self.vclock
+        } else {
+            self.start.elapsed().as_micros() as u64
+        }
     }
 
     /// Interruptions en attente (bit n = vecteur n).
@@ -225,13 +263,9 @@ impl Vm {
     }
 
     pub fn step(&mut self) -> Result<Status, VmError> {
-        if self.watch {
-            if self.signals {
-                self.pending |= signal::take();
-            }
-            if self.pending & self.handled != 0 {
-                self.deliver()?;
-            }
+        self.countdown -= 1;
+        if self.countdown == 0 {
+            self.slow_path()?;
         }
         let instr = *usize::try_from(self.ip)
             .ok()
@@ -264,6 +298,17 @@ impl Vm {
                 }
             }
             Instr::SetIrqKey => self.irq_key = self.pop()?,
+            Instr::SetQuantum => {
+                self.quantum = self.pop()?;
+                self.quantum_left = if self.quantum == 0 { u64::MAX } else { self.quantum };
+                self.arm();
+            }
+            Instr::Clock => self.push(self.clock_us())?,
+            Instr::Idle => {
+                let us = self.pop()?;
+                let r = self.idle(us);
+                self.push(r)?;
+            }
             Instr::Cli => self.set_if(false),
             Instr::SetHandler => {
                 let addr = self.pop()?;
@@ -458,6 +503,86 @@ impl Vm {
     fn set_if(&mut self, on: bool) {
         self.if_flag = on;
         self.watch = on && self.handled != 0;
+        // décompte les instructions déjà faites de la tranche, puis réarme
+        self.quantum_left -= self.armed - self.countdown;
+        self.arm();
+    }
+
+    /// Le compte à rebours est arrivé à 0 : décompte de la tranche, fin de tranche, livraison.
+    fn slow_path(&mut self) -> Result<(), VmError> {
+        self.quantum_left -= self.armed;
+        self.armed = 0;
+        if self.quantum_left == 0 {
+            // fin de tranche : `TICK` en attente, tranche suivante
+            if self.quantum == 0 {
+                self.quantum_left = u64::MAX;
+            } else {
+                self.quantum_left = self.quantum;
+                self.pending |= 1 << TICK;
+            }
+        }
+        if self.watch {
+            if self.signals {
+                self.pending |= signal::take();
+            }
+            if self.pending & self.handled != 0 {
+                self.deliver()?;
+            }
+        }
+        self.arm();
+        Ok(())
+    }
+
+    fn arm(&mut self) {
+        self.armed = if self.watch { 1 } else { self.quantum_left };
+        self.countdown = self.armed;
+    }
+
+    /// `Idle` : 0 délai écoulé, 1 entrée, 2 interruption livrable, 3 rien ne peut arriver.
+    fn idle(&mut self, us: u64) -> u64 {
+        let deadline = (us != u64::MAX).then(|| self.clock_us().saturating_add(us));
+        loop {
+            if self.deliverable() {
+                return 2;
+            }
+            if self.io.is_none() && !self.input.is_empty() {
+                return 1;
+            }
+            let remaining = deadline.map(|d| d.saturating_sub(self.clock_us()));
+            if remaining == Some(0) {
+                return 0;
+            }
+            if self.virtual_clock && self.io.is_none() {
+                // rien d'autre ne peut arriver : le temps saute à l'échéance
+                return match remaining {
+                    Some(r) => {
+                        self.vclock += r;
+                        0
+                    }
+                    None => 3,
+                };
+            }
+            let timeout = remaining.map(Duration::from_micros);
+            match &mut self.io {
+                Some(io) => match io.wait_event(timeout) {
+                    term::Wake::Input => return 1,
+                    term::Wake::Signal => signal::drain(),
+                    term::Wake::Timeout => {
+                        if self.virtual_clock {
+                            self.vclock += remaining.unwrap_or(0);
+                        }
+                    }
+                },
+                None => {
+                    if timeout.is_none() && !self.signals {
+                        return 3;
+                    }
+                    if signal::wait(timeout) {
+                        signal::drain();
+                    }
+                }
+            }
+        }
     }
 
     /// Une interruption livrable est-elle en attente (signaux compris) ?

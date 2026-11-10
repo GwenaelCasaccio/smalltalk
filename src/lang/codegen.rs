@@ -168,6 +168,7 @@ impl Gen<'_> {
             | Expr::Cli
             | Expr::Raise(_)
             | Expr::SetIrqKey(_)
+            | Expr::SetQuantum(_)
             | Expr::SetHandler(..)
             | Expr::Trap(_)
             | Expr::Print(_) => self.void(e),
@@ -205,6 +206,10 @@ impl Gen<'_> {
             Expr::SetIrqKey(k) => {
                 self.expr(k);
                 self.emit(Asm::set_irq_key);
+            }
+            Expr::SetQuantum(n) => {
+                self.expr(n);
+                self.emit(Asm::set_quantum);
             }
             Expr::SetHandler(n, f) => {
                 self.expr(n);
@@ -307,6 +312,7 @@ impl Gen<'_> {
             | Expr::Cli
             | Expr::Raise(_)
             | Expr::SetIrqKey(_)
+            | Expr::SetQuantum(_)
             | Expr::SetHandler(..)
             | Expr::Trap(_)
             | Expr::Print(_) => {
@@ -314,6 +320,11 @@ impl Gen<'_> {
                 self.emit(|a| a.push(0));
             }
             Expr::ReadKey => self.emit(|a| a.readkey()),
+            Expr::Clock => self.emit(Asm::clock),
+            Expr::Idle(t) => {
+                self.expr(t);
+                self.emit(Asm::idle);
+            }
             Expr::Sys(v) => {
                 for x in &v[1..] {
                     self.expr(x);

@@ -32,6 +32,16 @@ pub enum Instr {
     /// `événement ->` : touche d'interruption (0 = aucune). Quand IF est ouvert par `Sti`, la VM
     /// la cherche (sondage espacé) dans les touches en attente, la consomme et lève `SIGINT`.
     SetIrqKey,
+    /// `n ->` : toutes les `n` instructions exécutées, le vecteur `vm::TICK` passe en attente
+    /// (tranches de temps comptées en instructions : déterministe) ; `n = 0` désactive.
+    SetQuantum,
+    /// `-> µs` : horloge monotone (microsecondes depuis la création de la VM), ou horloge
+    /// virtuelle (`Vm::set_virtual_clock`) qui n'avance que pendant `Idle`.
+    Clock,
+    /// `µs -> raison` : attend sans exécuter (`µs = -1` : sans délai). Raison : 0 délai écoulé,
+    /// 1 entrée disponible, 2 interruption livrable en attente, 3 rien ne peut arriver (pas de
+    /// terminal, plus de touches, aucune interruption ni délai).
+    Idle,
     /// `p1 l1 p2 l2 op -> statut` : appel système (voir `fs`). Sans système branché : `-ENOSYS`.
     Sys,
     /// Arrête l'exécution avec `VmError::Trap(code)` (assertions, `unreachable`).

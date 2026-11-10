@@ -1079,3 +1079,81 @@ fn without_irq_key_ctrl_c_stays_an_ordinary_key() {
     assert_eq!(v.output(), &[] as &[i64]);
     assert_eq!(v.stack(), vec![ctrl_c]);
 }
+
+// ---- tranches de temps, horloge, attente ----
+
+#[test]
+fn set_quantum_raises_tick_every_n_instructions() {
+    // 0-2 handler TICK | 3 push 10 | 4 set_quantum | 5 sti | 6 nop | 7 jump 6 | 8 handler
+    let mut code = set_handler(TICK, 8);
+    code.extend([Push(10), SetQuantum, Sti, Nop, Jump(6), Push(1), Print, Ret(0)]);
+    let mut v = vm(code);
+    for _ in 0..1005 {
+        v.step().unwrap();
+    }
+    // une tranche toutes les 10 instructions, handler compris
+    assert!((99..=101).contains(&v.output().len()), "{}", v.output().len());
+}
+
+#[test]
+fn quantum_zero_disables_ticks_and_ticks_are_counted_even_with_if_closed() {
+    // sans handler ni IF : le tick reste simplement en attente
+    let mut v = vm(vec![Push(3), SetQuantum, Nop, Nop, Nop, Nop, Halt]);
+    v.run().unwrap();
+    assert_eq!(v.pending_interrupts(), 1 << TICK);
+    let mut v = vm(vec![Push(3), SetQuantum, Push(0), SetQuantum, Nop, Nop, Nop, Nop, Halt]);
+    v.run().unwrap();
+    assert_eq!(v.pending_interrupts(), 0);
+}
+
+#[test]
+fn the_tick_count_is_deterministic() {
+    let run_ticks = || {
+        let mut code = set_handler(TICK, 9);
+        // 3 push 7 | 4 set_quantum | 5 sti | 6 push 1 | 7 pop | 8 jump 6 | 9 handler
+        code.extend([Push(7), SetQuantum, Sti, Push(1), Pop, Jump(6), LoadLocal(-1), Print, Ret(0)]);
+        let mut v = vm(code);
+        for _ in 0..10_000 {
+            v.step().unwrap();
+        }
+        v.output().len()
+    };
+    assert_eq!(run_ticks(), run_ticks());
+}
+
+#[test]
+fn clock_is_monotonic() {
+    let v = run(vec![Clock, Clock, Halt]);
+    let s = v.stack();
+    assert!(s[1] >= s[0]);
+}
+
+#[test]
+fn virtual_clock_only_advances_while_idle() {
+    let mut v = vm(vec![Clock, Push(2500), Idle, Clock, Push(NO_HANDLER), Idle, Halt]);
+    v.set_virtual_clock();
+    v.run().unwrap();
+    // 0 au départ, délai écoulé, l'horloge a sauté de 2500 µs, puis rien ne peut arriver
+    assert_eq!(v.stack(), vec![0, 0, 2500, 3]);
+}
+
+#[test]
+fn idle_reports_input_and_deliverable_interrupts() {
+    let mut v = vm(vec![Push(NO_HANDLER), Idle, ReadKey, Halt]);
+    v.feed_keys([65]);
+    v.run().unwrap();
+    assert_eq!(v.stack(), vec![1, 65]);
+    // 0-2 handler 5 | 3 push 5 | 4 raise | 5 push -1 | 6 idle | 7 halt | 8 handler
+    let mut code = set_handler(5, 8);
+    code.extend([Push(5), Raise, Push(NO_HANDLER), Idle, Halt]);
+    code.extend(PRINT_VECTOR);
+    assert_eq!(run(code).stack(), vec![2]);
+}
+
+#[test]
+fn real_idle_waits_for_the_delay() {
+    let v = run(vec![Clock, Push(3000), Idle, Clock, Halt]);
+    let s = v.stack();
+    assert_eq!(s[1], 0);
+    assert!(s[2] - s[0] >= 3000, "{s:?}");
+}

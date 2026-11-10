@@ -142,6 +142,22 @@ pub fn wake_fd() -> libc::c_int {
     WAKE_READ.load(Ordering::Relaxed)
 }
 
+/// Attend un signal (tube de réveil) au plus `timeout` ; sans tube, attend simplement le délai.
+/// Faux si le délai est écoulé.
+pub(crate) fn wait(timeout: Option<std::time::Duration>) -> bool {
+    let fd = wake_fd();
+    if fd < 0 {
+        if let Some(t) = timeout {
+            std::thread::sleep(t);
+        }
+        return false;
+    }
+    let mut p = libc::pollfd { fd, events: libc::POLLIN, revents: 0 };
+    let ms = timeout.map_or(-1, |t| t.as_micros().div_ceil(1000).min(i32::MAX as u128) as i32);
+    // SAFETY: un pollfd valide.
+    unsafe { libc::poll(&mut p, 1, ms) != 0 }
+}
+
 /// Vide le tube de réveil.
 pub(crate) fn drain() {
     let fd = wake_fd();
