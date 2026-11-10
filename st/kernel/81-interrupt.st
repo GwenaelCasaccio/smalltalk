@@ -99,9 +99,18 @@ SystemDictionary extend [
     ^h numArgs = 0 ifTrue: [h value] ifFalse: [h value: n]
   ]
   defaultInterrupt: n [
-    n = Signal int ifTrue: [^UserInterrupt new signal].
-    (n = Signal term or: [n = Signal hup]) ifTrue: [^SystemExit new signal].
+    | p |
+    p := self interruptedProcess.
+    n = Signal int ifTrue: [^p signal: UserInterrupt new].
+    (n = Signal term or: [n = Signal hup]) ifTrue: [^p signal: SystemExit new].
     n = Signal winch ifTrue: [^Terminal resized].
     ^nil
+  ]
+  "processus visé par les actions par défaut : le processus interrompu, ou le principal si
+   c'était le processus idle (tout le monde attendait, par exemple une touche)"
+  interruptedProcess [
+    | p |
+    p := Processor activeProcess.
+    ^p priority = 0 ifTrue: [Processor mainProcess] ifFalse: [p]
   ]
 ]

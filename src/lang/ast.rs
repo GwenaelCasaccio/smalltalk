@@ -104,6 +104,9 @@ pub enum Expr {
     SetQuantum(Box<Expr>),
     Clock,
     Idle(Box<Expr>),
+    /// `(idle-quiet µs)`, `(input-ready)` : voir `Instr`.
+    IdleQuiet(Box<Expr>),
+    InputReady,
     SetHandler(Box<Expr>, Box<Expr>),
     /// `(sys op p1 l1 p2 l2)`, voir `Instr::Sys`.
     Sys(Vec<Expr>),

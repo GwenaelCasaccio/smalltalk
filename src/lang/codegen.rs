@@ -325,6 +325,11 @@ impl Gen<'_> {
                 self.expr(t);
                 self.emit(Asm::idle);
             }
+            Expr::IdleQuiet(t) => {
+                self.expr(t);
+                self.emit(Asm::idle_quiet);
+            }
+            Expr::InputReady => self.emit(Asm::input_ready),
             Expr::Sys(v) => {
                 for x in &v[1..] {
                     self.expr(x);

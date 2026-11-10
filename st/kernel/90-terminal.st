@@ -2,16 +2,29 @@
 
 Object subclass: Terminal [
   "événement clavier : code sur 24 bits + modificateurs (shift 1, alt 2, ctrl 4, super 8) * 2^24 ; -1 = fin d'entrée"
-  "attend un événement ; un signal reçu pendant l'attente est traité (entre deux tours de boucle)"
+  "attend un événement (seul le processus appelant attend : les autres continuent de tourner) ;
+   un signal reçu pendant l'attente est traité"
   Terminal class >> readEvent [
     | ev |
     [ev := self readEventOrSignal. ev = Key signal] whileTrue.
     ^ev
   ]
-  "comme readEvent, mais rend `Key signal` quand un signal a interrompu l'attente"
-  Terminal class >> readEventOrSignal [ <primitive: 130> ^-1 ]
-  "SIGWINCH (action par défaut) : rien ; le bureau relit la taille à chaque tour"
-  Terminal class >> resized [ ^nil ]
+  "comme readEvent, mais rend `Key signal` quand l'attente a été interrompue (signal, wakeUp)"
+  Terminal class >> readEventOrSignal [
+    self primInputReady ifFalse: [
+      self primWaitInput: InputSemaphore.
+      InputSemaphore wait.
+      self primInputReady ifFalse: [^Key signal]].
+    ^self primReadEvent
+  ]
+  Terminal class >> primReadEvent [ <primitive: 130> ^-1 ]
+  Terminal class >> primInputReady [ <primitive: 172> ^true ]
+  Terminal class >> primWaitInput: aSemaphore [ <primitive: 173> ^self ]
+  Terminal class >> primWakeInput [ <primitive: 175> ^self ]
+  "réveille le processus qui attend l'entrée (son readEventOrSignal rend Key signal)"
+  Terminal class >> wakeUp [ self primWakeInput ]
+  "SIGWINCH (action par défaut) : réveille le lecteur ; le bureau relit alors la taille"
+  Terminal class >> resized [ self wakeUp ]
   Terminal class >> flush [ <primitive: 131> ^self ]
   Terminal class >> sizeCode [ <primitive: 132> ^80 * 65536 + 24 ]
   Terminal class >> columns [ ^self sizeCode // 65536 ]
@@ -19,6 +32,8 @@ Object subclass: Terminal [
   Terminal class >> show: aString [ Transcript show: aString ]
   Terminal class >> showCr: aString [ Transcript showCr: aString ]
 ]
+
+Eval [ InputSemaphore := Semaphore new ]
 
 Object subclass: Key [
   Key class >> code: ev [ ^ev \\ 16777216 ]

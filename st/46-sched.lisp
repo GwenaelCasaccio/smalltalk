@@ -228,7 +228,7 @@
 (define timer-period 100000)
 
 (define (st-retune!)
-  (let ((p (cond ((and st-next-deadline (or (= st-quantum 0) (> st-quantum timer-period))) timer-period)
+  (let ((p (cond ((and (or st-next-deadline st-input-sem) (or (= st-quantum 0) (> st-quantum timer-period))) timer-period)
                  (else st-quantum))))
     (if (!= p st-tick-period)
         (begin
@@ -244,9 +244,20 @@
         (raise timer-vector)
         (st-retune!))))
 
+; --- entrée par sémaphore : `st-input-sem` = sémaphore d'un processus qui attend l'entrée (0 = aucun)
+(define st-input-sem 0)
+(define (st-input-wake!)
+  (if st-input-sem
+      (begin
+        (sem-signal! st-input-sem)
+        (set! st-input-sem 0)
+        (st-retune!))))
+
 ; handler du vecteur TICK (fenêtre de `run!`) ; la préemption est différée si le processus est masqué
 (define (st-on-tick n)
   (st-check-deadline!)
+  (if (and st-input-sem (input-ready))
+      (begin (st-input-wake!) (if (not st-irq-mask) (sched-preempt!))))
   (if (> st-quantum 0)
       (begin
         (set! st-slice-used (+ st-slice-used st-tick-period))
@@ -283,6 +294,41 @@
     best))
 
 (define (sem-signals s) (if (int? (oop-at s 0)) (int-val (oop-at s 0)) 0))
+
+; un signal sur le sémaphore : réveille le premier en attente, sinon compté (sans préemption)
+(define (sem-signal! s)
+  (let ((w (sched-waiter s)))
+    (if (= w 0)
+        (oop-at-put! s 0 (st-int (+ (sem-signals s) 1)))
+        (begin (oop-at-put! w 5 st-nil) (proc-ready! w)))))
+
+; le processus principal (0 s'il n'existe pas encore)
+(define (sched-main-proc)
+  (let ((m 0) (i 0))
+    (if st-procs
+        (while (< i (oop-size st-procs))
+          (let ((p (oop-at st-procs i)))
+            (if (and (!= p st-nil) (= (oop-at p 6) (st-int 1))) (set! m p)))
+          (set! i (+ i 1))))
+    m))
+
+; après un abandon du REPL (st-abort) : le processus principal redevient le processus actif ; celui
+; qui tournait (ex. idle, dans un handler) reprendra plus tard là où il était
+(define (sched-reset-main!)
+  (if (and (!= ip-proc 0) (not (proc-main?)))
+      (let ((m (sched-main-proc)))
+        (if (!= m 0)
+            (begin
+              (ctx-save!)
+              (oop-at-put! ip-proc 0 ip-ctx)
+              (oop-at-put! ip-proc 7 (st-int st-irq-mask))
+              (proc-ready! ip-proc)
+              (oop-at-put! m 5 st-nil)
+              (proc-set-state! m 2)
+              (set! ip-proc m)
+              (set! st-irq-mask 0)
+              (set! st-input-sem 0)
+              (st-retune!))))))
 
 (define (run-prim3! n argc)
   (let ((rcv (arg! argc 0)))
@@ -350,17 +396,17 @@
        (if (sched-ensure-main!) (prim-return! argc ip-proc) 0))
       ((= n 118)
        (gc-ensure! 16384)
+       (set! rcv (arg! argc 0))
        (if (sched-ensure-main!)
-           (let ((w (sched-waiter rcv)))
-             (if (= w 0)
-                 (oop-at-put! rcv 0 (st-int (+ (sem-signals rcv) 1)))
-                 (begin (oop-at-put! w 5 st-nil) (proc-ready! w)))
+           (begin
+             (sem-signal! rcv)
              (prim-return! argc rcv)
              (sched-preempt!)
              1)
            0))
       ((= n 119)
        (gc-ensure! 16384)
+       (set! rcv (arg! argc 0))
        (if (sched-ensure-main!)
            (begin
              (prim-return! argc rcv)
@@ -421,14 +467,33 @@
                (prim-return! argc (st-int old)))
              0)))
       ((= n 165)
-       ; ProcessScheduler>>primIdle (processus idle) : attend un signal ou l'échéance ; rien ne peut
-       ; arriver = deadlock. Une entrée disponible avant l'échéance fait reboucler (personne ne lit
-       ; l'entrée pendant que tous attendent).
-       (let ((r (idle (if st-next-deadline (max 0 (- st-next-deadline (clock))) -1))))
-         (st-check-deadline!)
-         (if (or (= r 0) (= r 2) (and (= r 1) st-next-deadline))
-             (prim-return! argc rcv)
-             (st-fail! "deadlock: no runnable process"))))
+       ; ProcessScheduler>>primIdle (processus idle) : attend un signal, l'échéance, ou l'entrée si un
+       ; processus l'attend (`st-input-sem`) ; rien ne peut arriver = deadlock
+       (let ((t (if st-next-deadline (max 0 (- st-next-deadline (clock))) -1)))
+         (let ((r (if st-input-sem (idle t) (idle-quiet t))))
+           (st-check-deadline!)
+           (if (= r 1) (st-input-wake!))
+           (if (= r 3)
+               (st-fail! "deadlock: no runnable process")
+               (begin (prim-return! argc rcv) (sched-preempt!) 1)))))
+      ((= n 172) (prim-return! argc (st-bool (input-ready))))
+      ((= n 173)
+       ; Terminal class>>primWaitInput: sem : le processus va attendre `sem`, signalé dès qu'une entrée
+       ; est disponible (processus idle, ou tick pendant un calcul)
+       (let ((s (arg! argc 1)))
+         (if (and (not (int? s)) (= (oop-class s) (find-class "Semaphore")))
+             (begin (set! st-input-sem s) (st-retune!) (prim-return! argc rcv))
+             0)))
+      ((= n 174)
+       ; ProcessScheduler>>mainProcess
+       (gc-ensure! 16384)
+       (if (sched-ensure-main!) (prim-return! argc (sched-main-proc)) 0))
+      ((= n 175)
+       ; Terminal class>>primWakeInput : réveille le lecteur de l'entrée (readEventOrSignal rend Key signal)
+       (st-input-wake!)
+       (prim-return! argc (arg! argc 0))
+       (sched-preempt!)
+       1)
       ((= n 166)
        ; Delay class>>primSchedule: µs : prochaine échéance (horloge de `primClock`), nil = aucune
        (let ((t (arg! argc 1)))

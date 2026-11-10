@@ -1170,3 +1170,29 @@ fn the_virtual_clock_advances_with_executed_instructions() {
     assert_eq!(v.stack(), vec![0, 1001 / VIRTUAL_IPS]);
     assert_eq!(v.instructions(), 1003);
 }
+
+#[test]
+fn scheduled_keys_arrive_at_their_time() {
+    // 0 input_ready | 1 push -1 | 2 idle | 3 clock | 4 readkey | 5 input_ready | 6 halt
+    let mut v = vm(vec![InputReady, Push(NO_HANDLER), Idle, Clock, ReadKey, InputReady, Halt]);
+    v.set_virtual_clock();
+    v.feed_keys_at(5000, [65]);
+    v.run().unwrap();
+    // pas encore là ; idle saute jusqu'à son arrivée (raison 1) ; puis fin de l'entrée
+    assert_eq!(v.stack(), vec![0, 1, 5000, 65, 1]);
+}
+
+#[test]
+fn readkey_waits_for_a_scheduled_key_and_idle_quiet_ignores_input() {
+    let mut v = vm(vec![ReadKey, Clock, Halt]);
+    v.set_virtual_clock();
+    v.feed_keys_at(7000, [66]);
+    v.run().unwrap();
+    assert_eq!(v.stack(), vec![66, 7000]);
+    // idle_quiet ne se réveille pas pour une touche disponible : délai écoulé
+    let mut v = vm(vec![Push(2000), IdleQuiet, Push(NO_HANDLER), IdleQuiet, Halt]);
+    v.set_virtual_clock();
+    v.feed_keys([67]);
+    v.run().unwrap();
+    assert_eq!(v.stack(), vec![0, 3]);
+}

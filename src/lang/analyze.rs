@@ -6,7 +6,7 @@ use super::{LangError, Span};
 
 const RESERVED: &[&str] = &[
     "define", "set!", "if", "cond", "else", "while", "begin", "let", "and", "or", "not", "return",
-    "load", "store", "aref", "aset!", "print", "putchar", "readkey", "flush", "termsize", "sti", "cli", "raise", "set-handler", "set-irq-key", "set-quantum", "clock", "idle", "sys", "assert", "trap", "call", "sizeof", "offset", "heap-base", "heap-end",
+    "load", "store", "aref", "aset!", "print", "putchar", "readkey", "flush", "termsize", "sti", "cli", "raise", "set-handler", "set-irq-key", "set-quantum", "clock", "idle", "idle-quiet", "input-ready", "sys", "assert", "trap", "call", "sizeof", "offset", "heap-base", "heap-end",
     "struct", "+", "-", "*", "/", "mod", "=", "!=", "<", "<=", ">", ">=", "&", "|", "^", "<<", ">>",
     ">>>",
 ];
@@ -457,6 +457,14 @@ impl Analyzer {
             "idle" => {
                 expect(args, 1, name, span)?;
                 Ok(Expr::Idle(self.boxed(&args[0])?))
+            }
+            "idle-quiet" => {
+                expect(args, 1, name, span)?;
+                Ok(Expr::IdleQuiet(self.boxed(&args[0])?))
+            }
+            "input-ready" => {
+                expect(args, 0, name, span)?;
+                Ok(Expr::InputReady)
             }
             "set-irq-key" => {
                 expect(args, 1, name, span)?;

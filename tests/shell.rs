@@ -25,6 +25,47 @@ fn shell_raw(keys: Vec<u64>) -> String {
     shell_with(keys, None)
 }
 
+/// Comme `shell_with` avec l'horloge virtuelle, remise à 0 une fois le prompt affiché (le
+/// chargement du noyau consomme lui-même du temps virtuel) : `now` est tapé tout de suite, chaque
+/// `(µs, touches)` arrive à cet instant ; `at_prompt` est appelé à ce moment-là.
+fn shell_timed(now: Vec<u64>, later: Vec<(u64, Vec<u64>)>, at_prompt: impl FnOnce(&mut vm::Vm)) -> String {
+    let mut srcs: Vec<String> = files("st", "lisp").iter().map(|p| fs::read_to_string(p).unwrap()).collect();
+    let mut driver = String::from("(om-init! 4194304)\n");
+    for p in files("st/kernel", "st") {
+        driver.push_str(&format!("(if (= (st-load! {}) 0) (trap 9))\n", lisp_string(&fs::read_to_string(p).unwrap())));
+    }
+    driver.push_str("(st-repl!)\n");
+    srcs.push(driver);
+    let refs: Vec<&str> = srcs.iter().map(String::as_str).collect();
+    let compiled = compile_many(&refs, &CompileOptions { heap_cells: 1 << 23, prelude: true }).unwrap();
+    let mut vm = compiled.vm(1 << 16).unwrap();
+    vm.set_fs(Box::new(home_fs(&[])));
+    vm.set_virtual_clock();
+    // jusqu'au premier prompt, avant que le REPL n'attende (une touche programmée très tard
+    // empêche la fin de l'entrée)
+    vm.feed_keys_at(u64::MAX / 2, [0]);
+    let mut seen = 0;
+    loop {
+        vm.step().unwrap();
+        let log = vm.log();
+        if log.len() != seen {
+            seen = log.len();
+            if log.ends_with(&[vm::Out::Char(b'>'), vm::Out::Char(b' ')]) {
+                break;
+            }
+        }
+    }
+    vm.clear_scheduled_keys();
+    vm.set_virtual_clock();
+    vm.feed_keys(now);
+    for (t, keys) in later {
+        vm.feed_keys_at(t, keys);
+    }
+    at_prompt(&mut vm);
+    vm.run().unwrap_or_else(|e| panic!("{e}: {}", String::from_utf8_lossy(&vm.text())));
+    strip_ansi(&String::from_utf8_lossy(&vm.text()))
+}
+
 fn shell_with(keys: Vec<u64>, fs: Option<vm::fs::MemFs>) -> String {
     let mut srcs: Vec<String> = files("st", "lisp").iter().map(|p| fs::read_to_string(p).unwrap()).collect();
     let mut driver = String::from("(om-init! 4194304)\n");
@@ -341,6 +382,29 @@ fn ctrl_c_is_a_user_interrupt_that_code_can_catch() {
     keys.extend(typed("6 * 7\n"));
     let out = home_session(vm::fs::MemFs::new(), keys);
     assert!(out.contains("^C Interrupted") && out.contains("=> 42"), "{out:?}");
+}
+
+#[test]
+fn background_processes_run_while_the_repl_waits_for_a_key() {
+    // la saisie suivante n'arrive qu'à t = 4,5 s (horloge virtuelle ; taper et évaluer la première
+    // ligne en consomme environ 3) : pendant que le REPL attend, le processus de fond (priorité 3) tourne
+    let now = typed("N := 0. [[true] whileTrue: [N := N + 1]] forkAt: 3. 0\n");
+    let mut later = typed("N > 100\n");
+    later.push(ctrl('d'));
+    let out = shell_timed(now, vec![(4_500_000, later)], |_| {});
+    assert!(out.contains("=> true"), "{out:?}");
+}
+
+#[test]
+fn delays_expire_and_signals_are_handled_while_everyone_waits() {
+    // tout le monde dort : le Delay (500 ms) expire avant l'arrivée des touches (6 s), et un SIGINT
+    // reçu pendant l'attente de la saisie est traité sans quitter le REPL
+    let now = typed("D := 0. [(Delay forMilliseconds: 500) wait. D := 1] fork. 0\n");
+    let mut later = typed("D + 41\n");
+    later.push(ctrl('d'));
+    let out = shell_timed(now, vec![(6_000_000, later)], |vm| vm.raise(2).unwrap());
+    assert!(out.contains("^C Interrupted"), "{out:?}");
+    assert!(out.contains("=> 42"), "{out:?}");
 }
 
 #[test]

@@ -21,6 +21,7 @@
   (st-eval! "Shell banner")
   (let ((go 1))
     (while (and go (not st-quit))
+      (sched-reset-main!)
       (set! st-abort 0)
       (set! st-interrupted 0)
       (st-eval! "Shell readInput")

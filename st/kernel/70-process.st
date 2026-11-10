@@ -79,6 +79,7 @@ Object subclass: ProcessScheduler [
   "boucle du processus idle (créé par le runtime)"
   primIdle [ <primitive: 165> ^self ]
   activeProcess [ <primitive: 117> ^nil ]
+  mainProcess [ <primitive: 174> ^nil ]
   activePriority [ ^self activeProcess priority ]
   lowestPriority [ ^1 ]
   userBackgroundPriority [ ^3 ]

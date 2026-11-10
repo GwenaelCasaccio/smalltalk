@@ -42,6 +42,10 @@ pub enum Instr {
     /// 1 entrée disponible, 2 interruption livrable en attente, 3 rien ne peut arriver (pas de
     /// terminal, plus de touches, aucune interruption ni délai).
     Idle,
+    /// Comme `Idle` sans surveiller l'entrée (personne ne la lit) : raisons 0, 2 ou 3.
+    IdleQuiet,
+    /// `-> 0|1` : 1 si `ReadKey` rendrait un événement sans attendre (touche, ou fin de l'entrée).
+    InputReady,
     /// `p1 l1 p2 l2 op -> statut` : appel système (voir `fs`). Sans système branché : `-ENOSYS`.
     Sys,
     /// Arrête l'exécution avec `VmError::Trap(code)` (assertions, `unreachable`).

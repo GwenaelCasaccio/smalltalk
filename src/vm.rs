@@ -49,6 +49,8 @@ pub struct Vm {
     /// Terminal réel (sortie en flux, clavier) ; sans lui : sorties dans `log`, touches dans `input`.
     io: Option<Box<dyn Io>>,
     input: VecDeque<u64>,
+    /// Touches programmées (`feed_keys_at`) : (instant en µs de `Clock`, événement), triées.
+    scheduled: VecDeque<(u64, u64)>,
     term_size: (u16, u16),
     fs: Option<Box<dyn Fs>>,
     sys_result: Vec<u8>,
@@ -103,6 +105,7 @@ impl Vm {
             log: Vec::new(),
             io: None,
             input: VecDeque::new(),
+            scheduled: VecDeque::new(),
             term_size: (80, 24),
             fs: None,
             sys_result: Vec::new(),
@@ -136,6 +139,20 @@ impl Vm {
     /// Touches (événements, voir `term`) que `ReadKey` rendra quand aucun terminal n'est branché.
     pub fn feed_keys(&mut self, keys: impl IntoIterator<Item = u64>) {
         self.input.extend(keys);
+    }
+
+    /// Oublie les touches programmées (`feed_keys_at`) pas encore arrivées.
+    pub fn clear_scheduled_keys(&mut self) {
+        self.scheduled.clear();
+    }
+
+    /// Touches qui « arrivent » à l'instant `at_us` de `Clock` (sans terminal ; avec l'horloge
+    /// virtuelle, déterministe) : simule une saisie pendant un calcul.
+    pub fn feed_keys_at(&mut self, at_us: u64, keys: impl IntoIterator<Item = u64>) {
+        let i = self.scheduled.partition_point(|&(t, _)| t <= at_us);
+        for (k, key) in keys.into_iter().enumerate() {
+            self.scheduled.insert(i + k, (at_us, key));
+        }
     }
 
     /// Branche le système d'exploitation vu par `Sys` (sans lui, `Sys` renvoie `-ENOSYS`).
@@ -323,10 +340,14 @@ impl Vm {
                 self.arm();
             }
             Instr::Clock => self.push(self.clock_us())?,
-            Instr::Idle => {
+            Instr::Idle | Instr::IdleQuiet => {
                 let us = self.pop()?;
-                let r = self.idle(us);
+                let r = self.idle(us, instr == Instr::Idle);
                 self.push(r)?;
+            }
+            Instr::InputReady => {
+                let r = self.input_ready();
+                self.push(u64::from(r))?;
             }
             Instr::Cli => self.set_if(false),
             Instr::SetHandler => {
@@ -571,33 +592,66 @@ impl Vm {
         self.arm();
     }
 
-    /// `Idle` : 0 délai écoulé, 1 entrée, 2 interruption livrable, 3 rien ne peut arriver.
-    fn idle(&mut self, us: u64) -> u64 {
+    /// Touches programmées dont l'instant est atteint → touches en attente.
+    fn admit_keys(&mut self) {
+        let now = self.clock_us();
+        while self.scheduled.front().is_some_and(|&(t, _)| t <= now) {
+            let (_, k) = self.scheduled.pop_front().unwrap();
+            self.input.push_back(k);
+        }
+    }
+
+    /// `InputReady` : `ReadKey` rendrait-il un événement sans attendre ?
+    fn input_ready(&mut self) -> bool {
+        match &mut self.io {
+            Some(io) => io.wait_event(Some(Duration::ZERO)) == term::Wake::Input,
+            None => {
+                self.admit_keys();
+                // file vide sans touche programmée : `ReadKey` rend tout de suite la fin de l'entrée
+                !self.input.is_empty() || self.scheduled.is_empty()
+            }
+        }
+    }
+
+    /// `Idle` (`watch_input`) / `IdleQuiet` : 0 délai écoulé, 1 entrée, 2 interruption livrable,
+    /// 3 rien ne peut arriver.
+    fn idle(&mut self, us: u64, watch_input: bool) -> u64 {
         let deadline = (us != u64::MAX).then(|| self.clock_us().saturating_add(us));
         loop {
             if self.deliverable() {
                 return 2;
             }
-            if self.io.is_none() && !self.input.is_empty() {
-                return 1;
+            if watch_input && self.io.is_none() {
+                self.admit_keys();
+                if !self.input.is_empty() {
+                    return 1;
+                }
             }
-            let remaining = deadline.map(|d| d.saturating_sub(self.clock_us()));
+            let now = self.clock_us();
+            let arrival = if watch_input && self.io.is_none() { self.scheduled.front().map(|&(t, _)| t) } else { None };
+            // prochain événement attendu : échéance ou arrivée d'une touche programmée
+            let wake_at = match (deadline, arrival) {
+                (Some(d), Some(a)) => Some(d.min(a)),
+                (d, a) => d.or(a),
+            };
+            let remaining = wake_at.map(|w| w.saturating_sub(now));
             if remaining == Some(0) {
+                if arrival.is_some_and(|a| a <= now) {
+                    continue;
+                }
                 return 0;
             }
             if self.virtual_clock && self.io.is_none() {
-                // rien d'autre ne peut arriver : le temps saute à l'échéance
-                return match remaining {
-                    Some(r) => {
-                        self.vclock += r;
-                        0
-                    }
-                    None => 3,
-                };
+                // rien d'autre ne peut arriver : le temps saute au prochain événement
+                match remaining {
+                    Some(r) => self.vclock += r,
+                    None => return 3,
+                }
+                continue;
             }
             let timeout = remaining.map(Duration::from_micros);
             match &mut self.io {
-                Some(io) => match io.wait_event(timeout) {
+                Some(io) if watch_input => match io.wait_event(timeout) {
                     term::Wake::Input => return 1,
                     term::Wake::Signal => signal::drain(),
                     term::Wake::Timeout => {
@@ -606,7 +660,7 @@ impl Vm {
                         }
                     }
                 },
-                None => {
+                _ => {
                     if timeout.is_none() && !self.signals {
                         return 3;
                     }
@@ -634,7 +688,22 @@ impl Vm {
             }
             let k = match &mut self.io {
                 Some(io) => io.read_key(),
-                None => self.input.pop_front(),
+                None => {
+                    self.admit_keys();
+                    if self.input.is_empty()
+                        && let Some(&(t, _)) = self.scheduled.front()
+                    {
+                        // touche programmée : attendre son arrivée (saut de l'horloge virtuelle)
+                        let now = self.clock_us();
+                        if self.virtual_clock {
+                            self.vclock += t.saturating_sub(now);
+                        } else {
+                            std::thread::sleep(Duration::from_micros(t.saturating_sub(now)));
+                        }
+                        self.admit_keys();
+                    }
+                    self.input.pop_front()
+                }
             };
             if k != Some(term::KEY_SIGNAL) {
                 return k;
@@ -649,6 +718,7 @@ impl Vm {
         match &mut self.io {
             Some(io) => io.take_key(key),
             None => {
+                self.admit_keys();
                 let pos = self.input.iter().position(|&k| k == key);
                 pos.is_some_and(|i| self.input.remove(i).is_some())
             }

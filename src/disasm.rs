@@ -27,6 +27,8 @@ impl fmt::Display for Instr {
             SetQuantum => write!(f, "set_quantum"),
             Clock => write!(f, "clock"),
             Idle => write!(f, "idle"),
+            IdleQuiet => write!(f, "idle_quiet"),
+            InputReady => write!(f, "input_ready"),
             Sys => write!(f, "sys"),
             Trap(c) => write!(f, "trap {c}"),
             Add => write!(f, "add"),
@@ -126,7 +128,7 @@ mod tests {
     fn every_instruction_has_a_distinct_mnemonic() {
         use Instr::*;
         let all = [
-            Nop, Halt, Push(1), Pop, Dup, Print, PutChar, ReadKey, Flush, TermSize, Sti, Cli, SetHandler, Raise, SetIrqKey, SetQuantum, Clock, Idle, Sys, Trap(1), Add, Sub, Mul, Div, Mod, Neg,
+            Nop, Halt, Push(1), Pop, Dup, Print, PutChar, ReadKey, Flush, TermSize, Sti, Cli, SetHandler, Raise, SetIrqKey, SetQuantum, Clock, Idle, IdleQuiet, InputReady, Sys, Trap(1), Add, Sub, Mul, Div, Mod, Neg,
             AddOvf, SubOvf, MulOvf, And, Or, Xor, Not, Shl, Shr, Shru, Eq, Neq, Gt, Gte, Lt, Lte,
             Jump(1), JmpIfTrue(1), JmpIfFalse(1), Alloc(1), Free(1), LoadLocal(1), StoreLocal(1),
             Load, Store, Load8, Load16, Load32, Load8S, Load16S, Load32S, Store8, Store16, Store32,

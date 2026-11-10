@@ -65,6 +65,7 @@
   (if st-irq-method (set! st-irq-method (gc-forward st-irq-method)))
   (if st-idle-proc (set! st-idle-proc (gc-forward st-idle-proc)))
   (if st-inject-method (set! st-inject-method (gc-forward st-inject-method)))
+  (if st-input-sem (set! st-input-sem (gc-forward st-input-sem)))
   (if st-sys-early (set! st-sys-early (gc-forward st-sys-early)))
   (let ((i 0))
     (while (< i (vec-len st-roots))
