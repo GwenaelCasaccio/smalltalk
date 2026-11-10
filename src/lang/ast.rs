@@ -100,6 +100,7 @@ pub enum Expr {
     Sti,
     Cli,
     Raise(Box<Expr>),
+    SetIrqKey(Box<Expr>),
     SetHandler(Box<Expr>, Box<Expr>),
     /// `(sys op p1 l1 p2 l2)`, voir `Instr::Sys`.
     Sys(Vec<Expr>),

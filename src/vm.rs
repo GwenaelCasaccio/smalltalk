@@ -4,7 +4,8 @@ use std::collections::VecDeque;
 
 use crate::memory::{DEFAULT_CELLS, Memory};
 use crate::fs::{self, Fs};
-use crate::term::Io;
+use crate::signal;
+use crate::term::{self, Io};
 
 #[cfg(test)]
 mod tests;
@@ -53,6 +54,11 @@ pub struct Vm {
     handlers: [u64; VECTORS as usize],
     /// `fp` des cadres d'interruption en cours (le `Ret` qui dépile le sommet rétablit IF).
     irq_fps: Vec<u64>,
+    /// Vrais signaux POSIX reçus (`attach_signals`) et actions d'origine des signaux interceptés.
+    signals: bool,
+    saved_actions: Vec<Option<signal::Saved>>,
+    /// Touche qui lève `SIGINT` (0 = aucune).
+    irq_key: u64,
 }
 
 impl Vm {
@@ -80,6 +86,9 @@ impl Vm {
             handled: 0,
             handlers: [0; VECTORS as usize],
             irq_fps: Vec::new(),
+            signals: false,
+            saved_actions: (0..VECTORS).map(|_| None).collect(),
+            irq_key: 0,
         })
     }
 
@@ -109,6 +118,25 @@ impl Vm {
         }
         self.pending |= 1 << n;
         Ok(())
+    }
+
+    /// Reçoit les vrais signaux POSIX : chaque vecteur qui a un handler et correspond à un signal
+    /// (voir `signal`) intercepte ce signal. Une seule VM à la fois ; faux si une autre l'a déjà.
+    /// Les actions d'origine sont rétablies quand le handler est retiré ou la VM détruite.
+    pub fn attach_signals(&mut self) -> bool {
+        if self.signals {
+            return true;
+        }
+        if !signal::attach() {
+            return false;
+        }
+        self.signals = true;
+        for n in 0..VECTORS {
+            if self.handled & (1 << n) != 0 {
+                self.saved_actions[n as usize] = signal::install(n);
+            }
+        }
+        true
     }
 
     /// Interruptions en attente (bit n = vecteur n).
@@ -194,6 +222,9 @@ impl Vm {
     }
 
     pub fn step(&mut self) -> Result<Status, VmError> {
+        if self.signals {
+            self.pending |= signal::take();
+        }
         if self.if_flag && self.pending & self.handled != 0 {
             self.deliver()?;
         }
@@ -221,7 +252,13 @@ impl Vm {
                     None => self.log.push(Out::Char(v as u8)),
                 }
             }
-            Instr::Sti => self.if_flag = true,
+            Instr::Sti => {
+                self.if_flag = true;
+                if self.irq_key != 0 {
+                    self.poll_irq_key();
+                }
+            }
+            Instr::SetIrqKey => self.irq_key = self.pop()?,
             Instr::Cli => self.if_flag = false,
             Instr::SetHandler => {
                 let addr = self.pop()?;
@@ -229,14 +266,21 @@ impl Vm {
                 if n >= VECTORS {
                     return Err(VmError::BadVector(n));
                 }
+                let slot = &mut self.saved_actions[n as usize];
                 if addr == NO_HANDLER {
                     self.handled &= !(1 << n);
+                    if let Some(saved) = slot.take() {
+                        signal::uninstall(n, saved);
+                    }
                 } else {
                     if addr >= self.code.len() as u64 {
                         return Err(VmError::BadJump(addr));
                     }
                     self.handlers[n as usize] = addr;
                     self.handled |= 1 << n;
+                    if self.signals && slot.is_none() {
+                        *slot = signal::install(n);
+                    }
                 }
             }
             Instr::Raise => {
@@ -253,10 +297,7 @@ impl Vm {
                 self.push(status as u64)?;
             }
             Instr::ReadKey => {
-                let k = match &mut self.io {
-                    Some(io) => io.read_key(),
-                    None => self.input.pop_front(),
-                };
+                let k = self.read_key();
                 self.push(k.unwrap_or(u64::MAX))?;
             }
             Instr::Flush => {
@@ -266,15 +307,7 @@ impl Vm {
             }
             Instr::Interrupted => {
                 self.poll_count = self.poll_count.wrapping_add(1);
-                let hit = self.poll_count.is_multiple_of(512)
-                    && match &mut self.io {
-                        Some(io) => io.interrupted(),
-                        None => {
-                            let ctrl_c = u64::from(b'c') | crate::term::CTRL;
-                            let pos = self.input.iter().position(|&k| k == ctrl_c);
-                            pos.is_some_and(|i| self.input.remove(i).is_some())
-                        }
-                    };
+                let hit = self.poll_count.is_multiple_of(512) && self.take_key(u64::from(b'c') | term::CTRL);
                 self.push(u64::from(hit))?;
             }
             Instr::TermSize => {
@@ -419,6 +452,51 @@ impl Vm {
             }
         }
         Ok(Status::Running)
+    }
+
+    /// Une interruption livrable est-elle en attente (signaux compris) ?
+    fn deliverable(&mut self) -> bool {
+        if self.signals {
+            self.pending |= signal::take();
+        }
+        self.pending & self.handled != 0
+    }
+
+    /// Prochaine touche ; `KEY_SIGNAL` sans attendre si une interruption livrable est en attente.
+    fn read_key(&mut self) -> Option<u64> {
+        loop {
+            if self.deliverable() {
+                return Some(term::KEY_SIGNAL);
+            }
+            let k = match &mut self.io {
+                Some(io) => io.read_key(),
+                None => self.input.pop_front(),
+            };
+            if k != Some(term::KEY_SIGNAL) {
+                return k;
+            }
+            // réveil par le tube : vidé ici pour ne pas boucler si le bit a déjà été récupéré
+            signal::drain();
+        }
+    }
+
+    /// `key` est-il dans les touches en attente ? (consommé, sans bloquer)
+    fn take_key(&mut self, key: u64) -> bool {
+        match &mut self.io {
+            Some(io) => io.take_key(key),
+            None => {
+                let pos = self.input.iter().position(|&k| k == key);
+                pos.is_some_and(|i| self.input.remove(i).is_some())
+            }
+        }
+    }
+
+    /// Sondage espacé de la touche d'interruption (à chaque `Sti`).
+    fn poll_irq_key(&mut self) {
+        self.poll_count = self.poll_count.wrapping_add(1);
+        if self.poll_count.is_multiple_of(512) && self.take_key(self.irq_key) {
+            self.pending |= 1 << signal::SIGINT;
+        }
     }
 
     /// Livre l'interruption en attente de plus petit numéro : appel implicite de son handler
@@ -591,5 +669,18 @@ impl Vm {
             return Err(VmError::StackUnderflow);
         }
         self.mem.read(self.sp - 1)
+    }
+}
+
+impl Drop for Vm {
+    fn drop(&mut self) {
+        if self.signals {
+            for (n, slot) in self.saved_actions.iter_mut().enumerate() {
+                if let Some(saved) = slot.take() {
+                    signal::uninstall(n as u64, saved);
+                }
+            }
+            signal::detach();
+        }
     }
 }

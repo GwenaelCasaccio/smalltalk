@@ -11,6 +11,8 @@ pub enum Instr {
     /// `valeur ->` : émet l'octet de poids faible comme caractère (voir `Vm::text`).
     PutChar,
     /// `-> événement` : attend une touche (voir `term`). `u64::MAX` (-1) = fin de l'entrée.
+    /// Rend `term::KEY_SIGNAL` sans attendre si une interruption livrable est en attente
+    /// (signal reçu pendant l'attente, par exemple).
     ReadKey,
     /// Vide les sorties en attente vers le terminal.
     Flush,
@@ -29,6 +31,9 @@ pub enum Instr {
     SetHandler,
     /// `vecteur ->` : met l'interruption en attente (interruption logicielle).
     Raise,
+    /// `événement ->` : touche d'interruption (0 = aucune). Quand IF est ouvert par `Sti`, la VM
+    /// la cherche (sondage espacé) dans les touches en attente, la consomme et lève `SIGINT`.
+    SetIrqKey,
     /// `p1 l1 p2 l2 op -> statut` : appel système (voir `fs`). Sans système branché : `-ENOSYS`.
     Sys,
     /// Arrête l'exécution avec `VmError::Trap(code)` (assertions, `unreachable`).

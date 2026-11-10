@@ -249,6 +249,10 @@ impl Gen<'_> {
                 self.expr(n);
                 self.emit(|a| a.raise().push(0));
             }
+            Expr::SetIrqKey(k) => {
+                self.expr(k);
+                self.emit(|a| a.set_irq_key().push(0));
+            }
             Expr::SetHandler(n, f) => {
                 self.expr(n);
                 self.expr(f);

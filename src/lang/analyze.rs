@@ -6,7 +6,7 @@ use super::{LangError, Span};
 
 const RESERVED: &[&str] = &[
     "define", "set!", "if", "cond", "else", "while", "begin", "let", "and", "or", "not", "return",
-    "load", "store", "aref", "aset!", "print", "putchar", "readkey", "flush", "termsize", "interrupted", "sti", "cli", "raise", "set-handler", "sys", "assert", "trap", "call", "sizeof", "offset", "heap-base", "heap-end",
+    "load", "store", "aref", "aset!", "print", "putchar", "readkey", "flush", "termsize", "interrupted", "sti", "cli", "raise", "set-handler", "set-irq-key", "sys", "assert", "trap", "call", "sizeof", "offset", "heap-base", "heap-end",
     "struct", "+", "-", "*", "/", "mod", "=", "!=", "<", "<=", ">", ">=", "&", "|", "^", "<<", ">>",
     ">>>",
 ];
@@ -450,6 +450,10 @@ impl Analyzer {
                 expect(args, 1, name, span)?;
                 Ok(Expr::Raise(self.boxed(&args[0])?))
             }
+            "set-irq-key" => {
+                expect(args, 1, name, span)?;
+                Ok(Expr::SetIrqKey(self.boxed(&args[0])?))
+            }
             // (set-handler n f) : f = fonction à 1 paramètre (le vecteur), -1 = retirer
             "set-handler" => {
                 expect(args, 2, name, span)?;
@@ -891,7 +895,10 @@ mod tests {
         assert_eq!(prog("(heap-base) (heap-end)").main, vec![HeapBase, HeapEnd]);
         assert_eq!(prog("(sys 1 2 3 4 5)").main, vec![Sys(vec![Int(1), Int(2), Int(3), Int(4), Int(5)])]);
         assert_eq!(prog("(readkey) (flush) (termsize) (interrupted)").main, vec![ReadKey, Flush, TermSize, Interrupted]);
-        assert_eq!(prog("(sti) (cli) (raise 3)").main, vec![Sti, Cli, Raise(bx(Int(3)))]);
+        assert_eq!(
+            prog("(sti) (cli) (raise 3) (set-irq-key 4)").main,
+            vec![Sti, Cli, Raise(bx(Int(3))), SetIrqKey(bx(Int(4)))]
+        );
         assert_eq!(
             prog("(define (h n) n) (set-handler 2 h)").main,
             vec![SetHandler(bx(Int(2)), bx(FuncAddr(0)))]

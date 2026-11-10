@@ -35,6 +35,8 @@ pub const KEY_DELETE: u64 = SPECIAL + 10;
 pub const KEY_F1: u64 = SPECIAL + 16;
 pub const KEY_PASTE_START: u64 = SPECIAL + 40;
 pub const KEY_PASTE_END: u64 = SPECIAL + 41;
+/// Rendu par `ReadKey` quand une interruption (signal) est arrivée pendant l'attente.
+pub const KEY_SIGNAL: u64 = SPECIAL + 42;
 /// Événements souris : `KEY_MOUSE + bouton * 4 + action` (32 codes).
 pub const KEY_MOUSE: u64 = SPECIAL + 64;
 pub const MOUSE_LEFT: u64 = 0;
@@ -107,8 +109,8 @@ pub trait Io {
     fn flush(&mut self);
     /// (colonnes, lignes)
     fn size(&self) -> (u16, u16);
-    /// Ctrl-C en attente (consommé) ? Sans bloquer ; les autres touches restent en file.
-    fn interrupted(&mut self) -> bool {
+    /// L'événement `key` est-il en attente (consommé) ? Sans bloquer ; les autres touches restent en file.
+    fn take_key(&mut self, _key: u64) -> bool {
         false
     }
     /// Rend le terminal à un programme externe (sort du mode raw), puis le reprend.
@@ -402,6 +404,28 @@ impl StdIo {
         unsafe { libc::poll(&mut fds, 1, timeout.as_millis() as i32) > 0 }
     }
 
+    /// Attend une entrée ou un signal (tube de réveil de `signal`) ; faux = réveillé par un signal.
+    fn wait_input_or_signal(&self) -> bool {
+        let wake = crate::signal::wake_fd();
+        if wake < 0 {
+            return true;
+        }
+        let mut fds = [
+            libc::pollfd { fd: 0, events: libc::POLLIN, revents: 0 },
+            libc::pollfd { fd: wake, events: libc::POLLIN, revents: 0 },
+        ];
+        loop {
+            // SAFETY: deux pollfd valides.
+            let n = unsafe { libc::poll(fds.as_mut_ptr(), 2, -1) };
+            if n > 0 {
+                return fds[1].revents & libc::POLLIN == 0;
+            }
+            if n < 0 && std::io::Error::last_os_error().kind() != std::io::ErrorKind::Interrupted {
+                return true;
+            }
+        }
+    }
+
     fn read_byte(&mut self) -> Option<u8> {
         let mut b = 0u8;
         loop {
@@ -438,6 +462,8 @@ impl Io for StdIo {
             // un ESC isolé n'est reconnu qu'après un court silence
             if self.decoder.pending() && !self.wait_input(Duration::from_millis(30)) {
                 self.decoder.timeout(&mut evs);
+            } else if !self.decoder.pending() && !self.wait_input_or_signal() {
+                return Some(KEY_SIGNAL);
             } else {
                 match self.read_byte() {
                     Some(b) => self.decoder.feed(b, &mut evs),
@@ -480,7 +506,7 @@ impl Io for StdIo {
         }
     }
 
-    fn interrupted(&mut self) -> bool {
+    fn take_key(&mut self, key: u64) -> bool {
         let mut evs = Vec::new();
         while self.wait_input(Duration::ZERO) {
             match self.read_byte() {
@@ -492,7 +518,7 @@ impl Io for StdIo {
             }
         }
         self.queue.extend(evs.drain(..));
-        match self.queue.iter().position(|&k| k == b'c' as u64 | CTRL) {
+        match self.queue.iter().position(|&k| k == key) {
             Some(i) => {
                 self.queue.remove(i);
                 true

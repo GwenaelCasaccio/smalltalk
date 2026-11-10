@@ -1023,3 +1023,54 @@ fn delivery_overflowing_the_stack_is_an_error() {
     v.raise(0).unwrap();
     assert_eq!(v.run(), Err(VmError::StackOverflow));
 }
+
+#[test]
+fn readkey_returns_key_signal_while_a_deliverable_interrupt_is_pending() {
+    // 0-2 | 3 push 4 | 4 raise | 5 readkey | 6 sti | 7 readkey | 8 halt | 9 handler
+    let mut code = set_handler(4, 9);
+    code.extend([Push(4), Raise, ReadKey, Sti, ReadKey, Halt]);
+    code.extend(PRINT_VECTOR);
+    let mut v = vm(code);
+    v.feed_keys([u64::from(b'a')]);
+    v.run().unwrap();
+    assert_eq!(v.stack(), vec![term::KEY_SIGNAL, u64::from(b'a')]);
+    assert_eq!(v.output(), &[4]);
+}
+
+#[test]
+fn readkey_ignores_interrupts_without_handler() {
+    let mut v = vm(vec![Push(4), Raise, ReadKey, Halt]);
+    v.feed_keys([u64::from(b'a')]);
+    v.run().unwrap();
+    assert_eq!(v.stack(), vec![u64::from(b'a')]);
+}
+
+#[test]
+fn the_irq_key_raises_sigint_when_interrupts_are_open() {
+    let ctrl_c = u64::from(b'c') | term::CTRL;
+    // 0-2 | 3 push key | 4 set_irq_key | 5 push 1000 | 6 sti | 7 cli | 8 push 1 | 9 sub | 10 dup
+    // 11 jmp_if_true 6 | 12 pop | 13 readkey | 14 readkey | 15 halt | 16 handler
+    let mut code = set_handler(signal::SIGINT, 16);
+    code.extend([Push(ctrl_c), SetIrqKey, Push(1000), Sti, Cli, Push(1), Sub, Dup, JmpIfTrue(6)]);
+    code.extend([Pop, ReadKey, ReadKey, Halt]);
+    code.extend(PRINT_VECTOR);
+    let mut v = vm(code);
+    v.feed_keys([u64::from(b'a'), ctrl_c, u64::from(b'b')]);
+    v.run().unwrap();
+    assert_eq!(v.output(), &[signal::SIGINT as i64]);
+    assert_eq!(v.stack(), vec![u64::from(b'a'), u64::from(b'b')]);
+}
+
+#[test]
+fn without_irq_key_ctrl_c_stays_an_ordinary_key() {
+    let ctrl_c = u64::from(b'c') | term::CTRL;
+    // 0-2 | 3 push 1000 | 4 sti | 5 cli | 6 push 1 | 7 sub | 8 dup | 9 jmp_if_true 4 | 10 pop | 11 readkey | 12 halt
+    let mut code = set_handler(signal::SIGINT, 13);
+    code.extend([Push(1000), Sti, Cli, Push(1), Sub, Dup, JmpIfTrue(4), Pop, ReadKey, Halt]);
+    code.extend(PRINT_VECTOR);
+    let mut v = vm(code);
+    v.feed_keys([ctrl_c]);
+    v.run().unwrap();
+    assert_eq!(v.output(), &[] as &[i64]);
+    assert_eq!(v.stack(), vec![ctrl_c]);
+}

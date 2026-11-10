@@ -95,6 +95,7 @@ fn run() -> Result<ExitCode, String> {
     let compiled = compile_many(&srcs, &opts).map_err(|e| e.to_string())?;
     let mut vm = compiled.vm(1 << 16).map_err(|e| e.to_string())?;
     vm.set_fs(Box::new(RealFs::default()));
+    vm.attach_signals();
     if interactive {
         let io = StdIo::new(kitty);
         if !io.is_tty() {

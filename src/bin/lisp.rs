@@ -114,6 +114,7 @@ fn main() -> ExitCode {
             return ExitCode::from(1);
         }
     };
+    machine.attach_signals();
     let result = if trace { run_traced(&mut machine, &compiled) } else { machine.run() };
     let mut stdout = std::io::stdout().lock();
     for o in machine.log() {
