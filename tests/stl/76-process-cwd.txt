@@ -1,0 +1,18 @@
+'/p/b/f.txt'
+'/p/a'
+'/'
+'/'
+'/p'
+'dans a'
+'/p/b'
+#absent
+#pasUnRepertoire
+'/p/b'
+'dans a'
+'dans b'
+'/p/b'
+'/p/b
+'
+'/p/a
+'
+'/p/b'

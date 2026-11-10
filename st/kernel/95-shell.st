@@ -437,7 +437,7 @@ Object subclass: Shell [
   "charge un fichier .st : son texte est évalué par le REPL (sans afficher de résultat)"
   Shell class >> load: path [
     | text |
-    text := Fs primSys: 11 a: (Fs expand: path) b: nil.
+    text := Fs sys: 11 a: path b: nil.
     text < 0 ifTrue: [Transcript show: (Ansi red: path , ': ' , (FileError describe: 0 - text)); nl. ^nil].
     Pending := Fs primFetch.
     Quiet := true

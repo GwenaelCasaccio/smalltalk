@@ -5,6 +5,11 @@ Object extend [
   primFail: aString [ <primitive: 136> ^nil ]
 ]
 
+String extend [
+  "chemin absolu sans `.`, `..` ni `/` en double (le receveur doit commencer par /)"
+  primNormalizePath [ <primitive: 170> ^self ]
+]
+
 Error subclass: FileError [
   | code |
   FileError class >> code: c path: p [ ^self new setCode: c; signal: p , ': ' , (self describe: c) ]
@@ -43,6 +48,8 @@ String extend [
 "Système d'exploitation : appels système (instruction Sys) ; toutes les erreurs lèvent FileError"
 Object subclass: Fs [
   Fs class >> primSys: op a: a b: b [ <primitive: 134> ^-38 ]
+  "idem, le programme lancé (RUN, EXEC, EXEC_TTY, SPAWN) travaille dans le répertoire d"
+  Fs class >> primSys: op a: a b: b dir: d [ <primitive: 169> ^-38 ]
   Fs class >> primFetch [ <primitive: 135> ^'' ]
 
   "chemin avec ~ remplacé par $HOME"
@@ -54,11 +61,30 @@ Object subclass: Fs [
     home isNil ifTrue: [^p].
     ^home , (p copyFrom: 2 to: p size)
   ]
+  "Répertoire courant propre à chaque processus : les chemins sont rendus absolus ici (relatifs
+   au cwd du processus, ~ = $HOME, `.`/`..` résolus logiquement comme cd en bash) avant d'aller à
+   la VM ; les programmes lancés reçoivent le cwd du processus (EXEC_DIR)."
+  "opérations dont le 1er argument est un chemin : 3-13, 16, 23-25, 27-29 (pas la cible de 26)"
+  Fs class >> isPathOp: op [ ^op <= 13 ifTrue: [op >= 3] ifFalse: [op = 16 or: [op >= 23 and: [op <= 29 and: [op ~= 26]]]] ]
+  "opérations qui lancent un programme : RUN, EXEC, EXEC_TTY, SPAWN"
+  Fs class >> isExecOp: op [ ^op = 14 or: [op = 22 or: [op = 30 or: [op = 31]]] ]
   Fs class >> sys: op a: a b: b [
     | pa pb |
-    pa := (op = 14 or: [op = 15 or: [op = 17 or: [op = 18 or: [op = 22]]]]) ifTrue: [a] ifFalse: [self expand: a].
-    pb := op = 10 ifTrue: [self expand: b] ifFalse: [b].
+    pa := a. pb := b.
+    a isNil ifFalse: [
+      (self isPathOp: op) ifTrue: [pa := self absolute: a].
+      "cible d'un lien symbolique : gardée telle quelle (relative au lien)"
+      op = 26 ifTrue: [pa := self expand: a]].
+    (b notNil and: [op = 10 or: [op = 26]]) ifTrue: [pb := self absolute: b].
+    (self isExecOp: op) ifTrue: [^self primSys: op a: pa b: pb dir: (self cwdOrNil ifNil: [''])].
     ^self primSys: op a: pa b: pb
+  ]
+  "chemin absolu normalisé"
+  Fs class >> absolute: p [
+    | q |
+    q := self expand: p.
+    (q notEmpty and: [(q at: 1) = $/]) ifFalse: [q := self cwd , '/' , q].
+    ^q primNormalizePath
   ]
   Fs class >> call: op a: a b: b [
     | r |
@@ -68,10 +94,29 @@ Object subclass: Fs [
   ]
   Fs class >> data: op a: a b: b [ self call: op a: a b: b. ^self primFetch ]
 
-  Fs class >> cwd [ ^self data: 1 a: nil b: nil ]
+  "répertoire courant du processus (hérité à sa création ; au départ, celui du système)"
+  Fs class >> cwd [
+    | env d |
+    env := Processor activeProcess environment.
+    d := env at: #cwd ifAbsent: [nil].
+    d isNil ifTrue: [d := self data: 1 a: nil b: nil. env at: #cwd put: d].
+    ^d
+  ]
   "répertoire courant, ou nil si le système n'en fournit pas"
-  Fs class >> cwdOrNil [ ^(self primSys: 1 a: nil b: nil) < 0 ifTrue: [nil] ifFalse: [self primFetch] ]
-  Fs class >> chdir: p [ ^self call: 2 a: p b: nil ]
+  Fs class >> cwdOrNil [
+    | d |
+    d := Processor activeProcess environment at: #cwd ifAbsent: [nil].
+    d isNil ifFalse: [^d].
+    ^(self primSys: 1 a: nil b: nil) < 0 ifTrue: [nil] ifFalse: [self cwd]
+  ]
+  "change le répertoire courant du processus seulement (le répertoire doit exister)"
+  Fs class >> chdir: p [
+    | d |
+    d := self absolute: p.
+    (self kind: d) = 1 ifFalse: [^FileError code: 20 path: p].
+    Processor activeProcess environment at: #cwd put: d.
+    ^0
+  ]
   "0 fichier, 1 répertoire"
   Fs class >> kind: p [ ^self call: 3 a: p b: nil ]
   "0 fichier, 1 répertoire, 2 lien symbolique (sans le suivre)"

@@ -116,6 +116,53 @@
             (sys 21 (+ s 24) len 0 0)
             (st-sys-result! s))))))
 
+(define (str-or-nil? o) (or (= o st-nil) (bytes-obj? o)))
+(define (st-sys-args-ok? argc k)
+  (and (int? (arg! argc 1)) (str-or-nil? (arg! argc 2)) (str-or-nil? (arg! argc 3))))
+(define (sys-ptr o) (if (= o st-nil) 0 (+ o 24)))
+(define (sys-len o) (if (= o st-nil) 0 (oop-size o)))
+; appel `op a b` (arguments 1-3), précédé de EXEC_DIR `dir` si dir != 0 ; résultat copié dans le processus
+(define (st-sys-prim! argc dir)
+  (if dir (sys 36 (sys-ptr dir) (sys-len dir) 0 0))
+  (let ((op (arg! argc 1)) (a (arg! argc 2)) (b (arg! argc 3)))
+    (let ((st (sys (int-val op) (sys-ptr a) (sys-len a) (sys-ptr b) (sys-len b))))
+      (st-sys-capture!)
+      (prim-return! argc (st-int st)))))
+
+; tampon de travail de `normalize-path!` (agrandi au besoin)
+(define path-buf 0)
+(define path-buf-cap 0)
+; chemin absolu du receveur normalisé dans une nouvelle String
+(define (normalize-path! argc)
+  (let ((len (oop-size (arg! argc 0))))
+    (gc-ensure! (+ len 64))
+    (if (< path-buf-cap len)
+        (begin (set! path-buf (malloc (+ len 64))) (set! path-buf-cap (+ len 64))))
+    (let ((p (arg! argc 0)) (i 0) (o 0))
+      (while (< i len)
+        (while (and (< i len) (= (oop-byte-at p i) 47)) (set! i (+ i 1)))
+        (let ((start i))
+          (while (and (< i len) (!= (oop-byte-at p i) 47)) (set! i (+ i 1)))
+          (let ((l (- i start)))
+            (cond ((= l 0) 0)
+                  ((and (= l 1) (= (oop-byte-at p start) 46)) 0)
+                  ((and (= l 2) (= (oop-byte-at p start) 46) (= (oop-byte-at p (+ start 1)) 46))
+                   ; `..` : retour au `/` précédent
+                   (while (and (> o 0) (!= (aref u8 path-buf (- o 1)) 47)) (set! o (- o 1)))
+                   (if (> o 0) (set! o (- o 1))))
+                  (else
+                   (aset! u8 path-buf o 47)
+                   (set! o (+ o 1))
+                   (let ((k 0))
+                     (while (< k l)
+                       (aset! u8 path-buf (+ o k) (oop-byte-at p (+ start k)))
+                       (set! k (+ k 1))))
+                   (set! o (+ o l)))))))
+      (if (= o 0) (begin (aset! u8 path-buf 0 47) (set! o 1)))
+      (let ((s (oop-alloc cls-string fmt-bytes o)))
+        (memcpy (+ s 24) path-buf o)
+        s))))
+
 ; processus idle : `[Processor primIdle] repeat` en priorité 0, créé au premier besoin
 (define st-idle-proc 0)
 (define (sched-idle-proc!)
@@ -385,14 +432,16 @@
        ; Fs class>>primSys:a:b: : appel système avec deux chaînes (ou nil) ; renvoie le statut.
        ; Le résultat de longueur variable est aussitôt copié dans le processus actif (voir
        ; `st-sys-result!`) : un changement de processus avant `primFetch` ne le perd pas.
-       (let ((op (arg! argc 1)) (a (arg! argc 2)) (b (arg! argc 3)))
-         (if (and (int? op) (or (= a st-nil) (bytes-obj? a)) (or (= b st-nil) (bytes-obj? b)))
-             (let ((st (sys (int-val op)
-                            (if (= a st-nil) 0 (+ a 24)) (if (= a st-nil) 0 (oop-size a))
-                            (if (= b st-nil) 0 (+ b 24)) (if (= b st-nil) 0 (oop-size b)))))
-               (st-sys-capture!)
-               (prim-return! argc (st-int st)))
-             0)))
+       (if (st-sys-args-ok? argc 3) (st-sys-prim! argc 0) 0))
+      ((= n 169)
+       ; Fs class>>primSys:a:b:dir: : idem, le programme lancé (RUN, EXEC…) travaille dans `dir`
+       ; (EXEC_DIR envoyé dans la même primitive : pas de changement de processus entre les deux)
+       (if (and (st-sys-args-ok? argc 3) (bytes-obj? (arg! argc 4))) (st-sys-prim! argc (arg! argc 4)) 0))
+      ((= n 170)
+       ; String>>primNormalizePath : chemin absolu sans `.`, `..` ni `/` en double (logique)
+       (if (and (bytes-obj? rcv) (> (oop-size rcv) 0) (= (oop-byte-at rcv 0) 47))
+           (prim-return! argc (normalize-path! argc))
+           0))
       ((= n 135)
        ; Fs class>>primFetch : le résultat de longueur variable du dernier appel du processus
        (let ((s (st-sys-result)))

@@ -72,6 +72,10 @@ pub const WAIT: u64 = 33;
 pub const KILL: u64 = 34;
 /// Oublie le job terminé `p1` (libère ses ressources) ; sans effet s'il tourne encore.
 pub const FORGET: u64 = 35;
+/// Répertoire de travail `p1` des programmes lancés ensuite (`RUN`, `EXEC`, `EXEC_TTY`, `SPAWN`) ;
+/// vide = celui du processus. Le runtime l'envoie juste avant chaque lancement (répertoire courant
+/// propre à chaque processus Smalltalk) ; le répertoire n'est pas vérifié ici.
+pub const EXEC_DIR: u64 = 36;
 
 pub const ENOENT: i64 = 2;
 pub const EIO: i64 = 5;
@@ -108,6 +112,8 @@ pub struct RealFs {
     env: BTreeMap<String, Option<String>>,
     jobs: BTreeMap<u64, RealJob>,
     next_job: u64,
+    /// Répertoire de travail des programmes lancés (`EXEC_DIR`).
+    exec_dir: Option<String>,
 }
 
 struct RealJob {
@@ -245,6 +251,9 @@ impl RealFs {
     fn command(&self, argv: &[&str]) -> std::process::Command {
         let mut cmd = std::process::Command::new(argv[0]);
         cmd.args(&argv[1..]);
+        if let Some(d) = &self.exec_dir {
+            cmd.current_dir(d);
+        }
         for (k, v) in &self.env {
             match v {
                 Some(v) => cmd.env(k, v),
@@ -382,6 +391,10 @@ impl Fs for RealFs {
                 Err(e) => io_err(&e),
             },
             CHDIR => unit(std::env::set_current_dir(pa)),
+            EXEC_DIR => {
+                self.exec_dir = (!pa.is_empty()).then(|| pa.to_string());
+                ok()
+            }
             LSTAT_KIND => match std::fs::symlink_metadata(pa) {
                 Ok(m) => (if m.is_symlink() { 2 } else { i64::from(m.is_dir()) }, Vec::new()),
                 Err(e) => io_err(&e),
@@ -496,6 +509,8 @@ pub struct MemFs {
     modes: BTreeMap<String, u32>,
     jobs: BTreeMap<u64, MemJob>,
     next_job: u64,
+    /// Répertoire de travail des programmes simulés (`EXEC_DIR`, affiché par `pwd`).
+    exec_dir: Option<String>,
 }
 
 /// Job simulé : les programmes sont instantanés, sauf `sleep` qui ne finit qu'au premier `WAIT` (ou `KILL`, statut 143).
@@ -517,15 +532,17 @@ impl Default for MemFs {
             modes: BTreeMap::new(),
             jobs: BTreeMap::new(),
             next_job: 0,
+            exec_dir: None,
         }
     }
 }
 
 impl MemFs {
-    /// Programmes simulés : echo, cat (stdin), printenv NOM, true, false.
+    /// Programmes simulés : echo, cat (stdin), printenv NOM, pwd (répertoire de `EXEC_DIR`), true, false.
     fn exec(&self, argv: &[&str], input: &[u8]) -> (i64, Vec<u8>) {
         let args = &argv[1..];
         match argv[0] {
+            "pwd" => (0, format!("{}\n", self.exec_dir.as_deref().unwrap_or(&self.cwd)).into_bytes()),
             "echo" => (0, format!("{}\n", args.join(" ")).into_bytes()),
             "cat" => (0, input.to_vec()),
             "true" => (0, Vec::new()),
@@ -683,6 +700,10 @@ impl Fs for MemFs {
         let Some(pa) = text(a) else { return err(EINVAL) };
         if op == CWD {
             return data(self.cwd.clone().into_bytes());
+        }
+        if op == EXEC_DIR {
+            self.exec_dir = (!pa.is_empty()).then(|| pa.to_string());
+            return ok();
         }
         match op {
             GETENV => return self.env.get(pa).map_or_else(|| err(ENOENT), |v| data(v.clone().into_bytes())),
@@ -936,6 +957,25 @@ mod tests {
         assert_eq!(f.call(UNLINK, b"a/f", b"").0, 0);
         assert_eq!(f.call(RMDIR, b"a", b"").0, 0);
         assert_eq!(f.call(RMDIR, b"a", b"").0, -ENOENT);
+    }
+
+    #[test]
+    fn exec_dir_sets_the_working_directory_of_launched_programs() {
+        let mut m = MemFs::new();
+        assert_eq!(m.call(EXEC, b"pwd\0", b""), (0, b"/\n".to_vec()));
+        assert_eq!(m.call(EXEC_DIR, b"/projets", b""), (0, Vec::new()));
+        assert_eq!(m.call(EXEC, b"pwd\0", b""), (0, b"/projets\n".to_vec()));
+        m.call(EXEC_DIR, b"", b"");
+        assert_eq!(m.call(EXEC, b"pwd\0", b""), (0, b"/\n".to_vec()));
+        // vrai programme : lancé dans le répertoire demandé, sans changer celui du processus
+        let mut r = RealFs::default();
+        let dir = std::env::temp_dir().canonicalize().unwrap();
+        let before = std::env::current_dir().unwrap();
+        r.call(EXEC_DIR, dir.to_str().unwrap().as_bytes(), b"");
+        let (st, out) = r.call(EXEC, b"pwd\0", b"");
+        assert_eq!(st, 0);
+        assert_eq!(String::from_utf8(out).unwrap().trim(), dir.to_str().unwrap());
+        assert_eq!(std::env::current_dir().unwrap(), before);
     }
 
     #[test]
