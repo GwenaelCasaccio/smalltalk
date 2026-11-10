@@ -42,6 +42,7 @@
 (def-op! "JUMP_TRUE" 3)
 (def-op! "PUSH_BLOCK" 1)
 (def-op! "IRQ_RETURN" 0)
+(def-op! "DISCARD_RETURN" 0)
 
 (define op-push-self 0)
 (define op-push-nil 1)
@@ -69,7 +70,9 @@
 (define op-push-block 23)
 ; retour d'un contexte d'interruption (trampoline de 49-irq) : sans valeur pour le sender
 (define op-irq-return 24)
-(define op-count 25)
+; retour d'un contexte injecté dans un processus (Process>>signal:) : sans valeur, masque inchangé
+(define op-discard-return 25)
+(define op-count 26)
 
 (define (op-name op) (vec-get op-names op))
 (define (op-kind op) (vec-get op-kinds op))

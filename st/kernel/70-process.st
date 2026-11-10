@@ -51,7 +51,23 @@ Object subclass: Semaphore [
     self wait.
     ^aBlock ensure: [self signal]
   ]
+  "prend un signal s'il y en a un, sans attendre ; vrai si pris"
+  tryWait [ ^Smalltalk withoutInterrupts: [signals > 0 ifTrue: [signals := signals - 1. true] ifFalse: [false]] ]
   printOn: aStream [ aStream nextPutAll: 'a Semaphore' ]
+]
+
+"file partagée entre processus : nextPut: n'attend jamais, next attend un élément"
+Object subclass: SharedQueue [
+  | items access available |
+  SharedQueue class >> new [ ^self basicNew init ]
+  init [ items := OrderedCollection new. access := Semaphore forMutualExclusion. available := Semaphore new ]
+  nextPut: x [ access critical: [items addLast: x]. available signal. ^x ]
+  next [ available wait. ^access critical: [items removeFirst] ]
+  "le premier élément, ou nil sans attendre"
+  tryNext [ available tryWait ifFalse: [^nil]. ^access critical: [items removeFirst] ]
+  size [ ^access critical: [items size] ]
+  isEmpty [ ^self size = 0 ]
+  printOn: aStream [ aStream nextPutAll: 'a SharedQueue('; print: self size; nextPut: $) ]
 ]
 
 Object subclass: ProcessScheduler [

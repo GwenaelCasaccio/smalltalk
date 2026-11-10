@@ -163,6 +163,17 @@
         (memcpy (+ s 24) path-buf o)
         s))))
 
+; trampoline des injections (prim 171) : `aBlock value. pop. DISCARD_RETURN` (aBlock = temp 0)
+(define st-inject-method 0)
+(define (st-inject-trampoline!)
+  (if (= st-inject-method 0)
+      (let ((a (asm-new 1 0)))
+        (asm-op! a op-push-temp 0 0)
+        (asm-op! a op-send (asm-lit! a (st-symbol "value")) 0)
+        (asm-op! a op-pop 0 0)
+        (asm-op! a op-discard-return 0 0)
+        (set! st-inject-method (asm-finish! a (st-symbol "injected") cls-object)))))
+
 ; processus idle : `[Processor primIdle] repeat` en priorité 0, créé au premier besoin
 (define st-idle-proc 0)
 (define (sched-idle-proc!)
@@ -366,6 +377,7 @@
        ; `terminateActive` dès qu'il tournera ; prêt en tête de file, au moins à la priorité de
        ; l'appelant
        (gc-ensure! 4096)
+       (set! rcv (arg! argc 0))
        (if (and (proc-obj? rcv) (!= ip-proc 0) (!= rcv ip-proc) (!= (oop-at rcv 6) (st-int 1))
                 (< (proc-state rcv) 5))
            (let ((m (lookup (oop-class rcv) (st-symbol "terminateActive"))))
@@ -379,6 +391,25 @@
                    (prim-return! argc rcv)
                    1)))
            0))
+      ((= n 171)
+       ; Process>>primInject: aBlock : le processus (pas l'actif) exécutera `aBlock value` dès qu'il
+       ; tournera, puis reprendra là où il était ; réveillé s'il attendait un sémaphore (son `wait`
+       ; se termine sans signal), laissé suspendu s'il l'était
+       (gc-ensure! 4096)
+       (st-inject-trampoline!)
+       (set! rcv (arg! argc 0))
+       (let ((blk (arg! argc 1)))
+         (if (and (proc-obj? rcv) (!= ip-proc 0) (!= rcv ip-proc) (< (proc-state rcv) 5)
+                  (not (int? blk)) (= (oop-class blk) cls-block) (= (meth-nargs (oop-at blk 1)) 0))
+             (let ((c (new-context st-inject-method rcv (oop-at rcv 0) st-nil)))
+               (oop-at-put! c c-fixed blk)
+               (oop-at-put! rcv 0 c)
+               (if (= (proc-state rcv) 3)
+                   (begin (oop-at-put! rcv 5 st-nil) (proc-ready! rcv)))
+               (prim-return! argc rcv)
+               (sched-preempt!)
+               1)
+             0)))
       ((= n 164)
        ; ProcessScheduler>>timeSlice: n (instructions de la VM, 0 = aucune) ; renvoie l'ancienne
        (let ((k (arg! argc 1)) (old st-quantum))

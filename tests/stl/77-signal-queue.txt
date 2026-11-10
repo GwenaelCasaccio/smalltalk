@@ -1,0 +1,16 @@
+(#interrompu )
+true
+15
+#reprise
+('stop' #ensure )
+#ensure
+'plus tard'
+'ici'
+(1 2 3 4 5 )
+nil
+1
+#x
+true
+#tard
+10100
+true

@@ -137,6 +137,15 @@ Process extend [
     self primPrepareTermination.
     Processor yield
   ]
+  "lève anException dans le processus, au point où il en est (immédiatement s'il est actif) ;
+   s'il attendait un sémaphore, son wait se termine sans signal ; suspendu, il la lèvera à sa
+   reprise. Si l'exception est reprise (resume), le processus continue là où il était."
+  signal: anException [
+    self isTerminated ifTrue: [^self].
+    self == Processor activeProcess ifTrue: [^anException signal].
+    self primInject: [anException signal]
+  ]
+  primInject: aBlock [ <primitive: 171> ^self error: 'cannot inject into this process' ]
   "exécuté par le processus lui-même"
   terminateActive [
     self primContext sender runUnwindBlocksTo: nil.
