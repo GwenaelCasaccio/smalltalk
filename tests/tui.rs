@@ -538,3 +538,28 @@ fn the_debugger_restarts_a_frame() {
     assert!(!s.contains("Débogueur"), "{s}");
     assert!(s.contains("N * 10 20"), "{s}");
 }
+
+#[test]
+fn the_text_editor_from_a_shell() {
+    // edit file: depuis un shell du bureau ; frappe, Ctrl-S ; puis une modification non enregistrée :
+    // Ctrl-Q demande confirmation, o quitte
+    let mut now = tool('S');
+    now.extend(typed("edit file: 'notes.txt'\n"));
+    let mut vm = make_vm("(st-gui!)", now, 90, 20);
+    let mut later = typed("bonjour");
+    later.push(ctrl('s'));
+    vm.feed_keys_at(30_000_000, later);
+    vm.feed_keys_at(40_000_000, typed("!"));
+    vm.feed_keys_at(50_000_000, [ctrl('q')]);
+    vm.feed_keys_at(60_000_000, typed("o"));
+    vm.run().unwrap();
+    let out = String::from_utf8_lossy(&vm.text()).into_owned();
+    // rendu différentiel : seules les cellules modifiées sont réécrites, on cherche des fragments
+    assert!(out.contains("Nouveau fichier : /notes.txt"), "{out:?}");
+    assert!(out.contains("Enregistré :"), "{out:?}");
+    assert!(out.contains("Quitter") && out.contains("(o/n)"), "{out:?}");
+    let mut t = Term::new(90, 20);
+    t.feed(&vm.text());
+    let s = show(&t.last_alt.unwrap());
+    assert!(s.contains("notes.txt *") && s.contains("bonjour!"), "{s}");
+}

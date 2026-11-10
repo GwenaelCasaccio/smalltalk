@@ -1,6 +1,6 @@
 PromptBox
-'Fichier : notes.txt'
-'notes.txt'
+'Fichier : s.txt'
+'s.txt'
 nil
 #rien
 nil

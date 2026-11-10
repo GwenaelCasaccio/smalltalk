@@ -257,7 +257,7 @@ View subclass: ListView [
 "Texte multi-ligne éditable. Les lignes sont des String d'octets UTF-8 ; le curseur est
  (ligne 0.., octet 0..) ; la sélection va de l'ancre au curseur."
 View subclass: TextView [
-  | lines row col goal top left anchorRow anchorCol readOnly onChange |
+  | lines row col goal top left anchorRow anchorCol readOnly onChange version |
   Clipboard := ''.
   TextView class >> clipboard [ ^Clipboard ]
   TextView class >> clipboard: aString [ Clipboard := aString ]
@@ -271,7 +271,9 @@ View subclass: TextView [
   readOnly [ ^readOnly ]
   readOnly: aBoolean [ readOnly := aBoolean ]
   onChange: aBlock [ onChange := aBlock ]
-  changed [ onChange isNil ifFalse: [onChange value: self] ]
+  changed [ version := self version + 1. onChange isNil ifFalse: [onChange value: self] ]
+  "incrémenté à chaque modification du texte (éditeur : état modifié)"
+  version [ ^version ifNil: [0] ]
 
   "--- contenu"
   text [

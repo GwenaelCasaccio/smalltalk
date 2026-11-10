@@ -88,12 +88,12 @@ true
 │ Navigateur de classes │
 │ Transcript            │
 │ Shell                 │
+│ Editeur de texte      │
 │ Bloc-notes            │
 │ Pavage (F2)           │
 │ Aide (F1)             │
 │ Quitter (Ctrl-Q)      │
-└───────────────────────┘
- F1 aide  F10 menu  Ctrl-Q quitter
+└───────────────────────┘Q quitter
 ----
 true
 'Notes'

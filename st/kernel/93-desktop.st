@@ -10,7 +10,7 @@ Terminal class extend [
 ]
 
 View subclass: Window [
-  | title content floatBounds focusView capture onKey onClose active desktop menuBlock |
+  | title content floatBounds focusView capture onKey onClose active desktop menuBlock closeGuard dirtyBlock |
   Window class >> on: aView title: aString [ ^self new setContent: aView title: aString ]
   setContent: aView title: aString [
     content := aView.
@@ -32,6 +32,12 @@ View subclass: Window [
   "raccourcis propres à la fenêtre : [:ev | true si traité], essayés avant la vue focalisée"
   onKey: aBlock [ onKey := aBlock ]
   onClose: aBlock [ onClose := aBlock ]
+  "garde de fermeture : [:fermer | ... fermer value] (ex. confirmer l'abandon de modifications)"
+  closeGuard: aBlock [ closeGuard := aBlock ]
+  closeGuard [ ^closeGuard ]
+  "[ vrai si la fenêtre a des modifications non enregistrées ] (confirmation en quittant le bureau)"
+  dirtyBlock: aBlock [ dirtyBlock := aBlock ]
+  isDirty [ ^dirtyBlock notNil and: [dirtyBlock value] ]
   "entrées supplémentaires du menu contextuel : [ collection d'Associations ]"
   menuBlock: aBlock [ menuBlock := aBlock ]
   closed [ onClose isNil ifFalse: [onClose value: self] ]
@@ -225,8 +231,8 @@ Object subclass: Tile [
   ]
 ]
 
-"Invite du bureau (overlay sur la barre du bas) : une ligne de saisie (Entrée valide, Échap
- annule) ou une question oui/non (o/y = oui, n = non, Échap annule). onClose: reçoit la réponse
+"Invite du bureau (overlay sur la barre du bas) : une ligne de saisie (texte proposé
+ sélectionné ; Entrée valide, Échap annule) ou une question oui/non (o/y = oui, n = non, Échap annule). onClose: reçoit la réponse
  (String, true/false) ou nil si annulée."
 View subclass: PromptBox [
   | label input confirm onClose |
@@ -240,7 +246,9 @@ View subclass: PromptBox [
     "une hauteur avant moveToEnd : sinon le défilement cacherait la ligne"
     input bounds: (Rect x: 0 y: 0 width: 80 height: 1).
     input text: text.
-    input moveToEnd.
+    "le texte proposé est sélectionné : taper le remplace (une flèche le garde)"
+    "(sur un texte vide, une sélection vide resterait ancrée et mangerait la première lettre)"
+    text isEmpty ifTrue: [input moveToEnd] ifFalse: [input selectAll].
     input focused: true.
     input onAccept: [:s | self close: s]
   ]
@@ -380,7 +388,11 @@ View subclass: Desktop [
       [b value] on: Error do: [:e | message := 'Erreur : ', e messageText. e return: nil]]
   ]
   isZoomed [ ^zoomed ]
-  quit [ quit := true ]
+  "quitter ; demande confirmation si une fenêtre a des modifications non enregistrées"
+  quit [
+    (windows anySatisfy: [:w | w isDirty]) ifFalse: [^quit := true].
+    self confirm: 'Des fichiers ne sont pas enregistrés. Quitter quand même ?' then: [:ok | ok ifTrue: [quit := true]]
+  ]
   isQuitting [ ^quit ]
   "texte écrit sur le Transcript pendant que le bureau tourne"
   transcript [ ^transcript ]
@@ -407,8 +419,15 @@ View subclass: Desktop [
     self activate: w.
     ^w
   ]
+  "ferme w, après sa garde éventuelle (confirmation)"
   close: w [
     self isUIProcess ifFalse: [^self sync: [self close: w]].
+    (windows includes: w) ifFalse: [^self].
+    w closeGuard isNil ifTrue: [^self forceClose: w].
+    w closeGuard value: [self forceClose: w]
+  ]
+  forceClose: w [
+    self isUIProcess ifFalse: [^self sync: [self forceClose: w]].
     (windows includes: w) ifFalse: [^self].
     windows remove: w.
     opened remove: w.

@@ -1,0 +1,30 @@
+'/e/a.txt'
+'a.txt'
+2
+false
+'a.txt *'
+'a.txt'
+'Xun
+deux'
+'Enregistré : /e/a.txt'
+'  ║ /e/a.t… ligne 1, col 2 · 2 lignes║'
+'tout'
+'/e/b.txt'
+'tout'
+'b.txt'
+true
+false
+'tout'
+'Sans titre'
+'neuf'
+false
+true
+false
+false
+true
+'Nouveau fichier : /e/nouveau.txt'
+''
+'Erreur : /e: Is a directory'
+'/e/a.txt'
+'Xun
+deux'
