@@ -133,14 +133,49 @@
         (if (and (!= p 0) (>= (proc-prio p) (cur-prio)))
             (begin (proc-ready! ip-proc) (sched-switch! p))))))
 
-; handler du vecteur TICK de la VM (fenêtre de `run!`) ; différé si le processus est masqué
-(define (st-on-tick n)
-  (if st-irq-mask
-      (set! st-irq-pending (| st-irq-pending (<< 1 n)))
-      (sched-timeslice!)))
-
+; --- vecteur TICK de la VM : tranches de temps et échéance des Delay
+; Période du tick : la tranche (`st-quantum` instructions) ; ramenée à `timer-period` (≈ 1 ms)
+; tant qu'une échéance est programmée (`st-next-deadline`, µs de `(clock)`, 0 = aucune). La tranche
+; est alors comptée en instructions écoulées (`st-slice-used`).
 (define st-quantum 0)
+(define st-next-deadline 0)
+(define st-tick-period 0)
+(define st-slice-used 0)
+(define st-slice-due 0)
 (define tick-vector 30)
+; vecteur logiciel levé à l'échéance (handler Smalltalk : `Delay handleTimer`)
+(define timer-vector 31)
+(define timer-period 100000)
+
+(define (st-retune!)
+  (let ((p (cond ((and st-next-deadline (or (= st-quantum 0) (> st-quantum timer-period))) timer-period)
+                 (else st-quantum))))
+    (if (!= p st-tick-period)
+        (begin
+          (set! st-tick-period p)
+          (if (> p 0) (set-handler tick-vector st-on-tick) (set-handler tick-vector -1))
+          (set-quantum p)))))
+
+; échéance atteinte : TIMER levé (livré à la prochaine fenêtre)
+(define (st-check-deadline!)
+  (if (and st-next-deadline (>= (clock) st-next-deadline))
+      (begin
+        (set! st-next-deadline 0)
+        (raise timer-vector)
+        (st-retune!))))
+
+; handler du vecteur TICK (fenêtre de `run!`) ; la préemption est différée si le processus est masqué
+(define (st-on-tick n)
+  (st-check-deadline!)
+  (if (> st-quantum 0)
+      (begin
+        (set! st-slice-used (+ st-slice-used st-tick-period))
+        (if (>= st-slice-used st-quantum)
+            (begin (set! st-slice-used 0) (set! st-slice-due 1)))))
+  (if st-slice-due
+      (if st-irq-mask
+          (set! st-irq-pending (| st-irq-pending (<< 1 n)))
+          (begin (set! st-slice-due 0) (sched-timeslice!)))))
 
 (define (sched-preempt!)
   (let ((p (sched-pick)))
@@ -263,18 +298,30 @@
          (if (and (int? k) (>= (int-val k) 0))
              (begin
                (set! st-quantum (int-val k))
-               (if (> st-quantum 0)
-                   (set-handler tick-vector st-on-tick)
-                   (set-handler tick-vector -1))
-               (set-quantum st-quantum)
+               (set! st-slice-used 0)
+               (st-retune!)
                (prim-return! argc (st-int old)))
              0)))
       ((= n 165)
-       ; ProcessScheduler>>primIdle (processus idle) : attend un signal ; rien ne peut arriver = deadlock
-       (let ((r (idle -1)))
-         (if (= r 2)
+       ; ProcessScheduler>>primIdle (processus idle) : attend un signal ou l'échéance ; rien ne peut
+       ; arriver = deadlock. Une entrée disponible avant l'échéance fait reboucler (personne ne lit
+       ; l'entrée pendant que tous attendent).
+       (let ((r (idle (if st-next-deadline (max 0 (- st-next-deadline (clock))) -1))))
+         (st-check-deadline!)
+         (if (or (= r 0) (= r 2) (and (= r 1) st-next-deadline))
              (prim-return! argc rcv)
              (st-fail! "deadlock: no runnable process"))))
+      ((= n 166)
+       ; Delay class>>primSchedule: µs : prochaine échéance (horloge de `primClock`), nil = aucune
+       (let ((t (arg! argc 1)))
+         (cond ((= t st-nil) (set! st-next-deadline 0) (st-retune!) (prim-return! argc rcv))
+               ((int? t)
+                (set! st-next-deadline (max 1 (int-val t)))
+                (st-retune!)
+                (st-check-deadline!)
+                (prim-return! argc rcv))
+               (else 0))))
+      ((= n 167) (prim-return! argc (st-int (clock))))
       ((= n 122)
        ; Context>>primUnwindValue: : le contexte receveur retourne la valeur ; tout ce qui est au-dessus est abandonné
        (if (and (not (int? rcv)) (= (oop-class rcv) cls-context))

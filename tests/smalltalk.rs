@@ -166,6 +166,8 @@ fn run_stl(t: &Path, runtime: &[String], kernel: &[String]) -> Result<(), String
     let compiled = compile_many(&srcs, &opts).map_err(|e| format!("{name}: {e}"))?;
     let mut vm = compiled.vm(1 << 16).unwrap();
     vm.set_fs(Box::new(vm::fs::MemFs::new().with_env("HOME", "/home")));
+    // Delay : horloge virtuelle déterministe (pas d'attente réelle)
+    vm.set_virtual_clock();
     let result = vm.run();
     let text = String::from_utf8_lossy(&vm.text()).into_owned();
     let failure = t.with_extension("err");

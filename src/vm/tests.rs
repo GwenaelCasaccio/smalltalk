@@ -1157,3 +1157,16 @@ fn real_idle_waits_for_the_delay() {
     assert_eq!(s[1], 0);
     assert!(s[2] - s[0] >= 3000, "{s:?}");
 }
+
+#[test]
+fn the_virtual_clock_advances_with_executed_instructions() {
+    // 0 clock | 1..=1000 nop | 1001 clock | 1002 halt
+    let mut code = vec![Clock];
+    code.extend(std::iter::repeat_n(Nop, 1000));
+    code.extend([Clock, Halt]);
+    let mut v = vm(code);
+    v.set_virtual_clock();
+    v.run().unwrap();
+    assert_eq!(v.stack(), vec![0, 1001 / VIRTUAL_IPS]);
+    assert_eq!(v.instructions(), 1003);
+}

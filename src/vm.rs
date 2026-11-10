@@ -16,6 +16,8 @@ pub const VECTORS: u64 = 32;
 /// IF ouvert sans rien à livrer : les signaux asynchrones sont sondés au plus toutes les
 /// `SIGNAL_POLL` instructions.
 const SIGNAL_POLL: u64 = 1024;
+/// Horloge virtuelle : instructions par µs (≈ vitesse réelle de la VM).
+pub const VIRTUAL_IPS: u64 = 100;
 /// Vecteur des tranches de temps (`SetQuantum`), sans signal POSIX.
 pub const TICK: u64 = 30;
 /// `SetHandler` avec cette adresse retire le handler.
@@ -76,10 +78,13 @@ pub struct Vm {
     /// `armed` = valeur d'armement (pour décompter la tranche).
     countdown: u64,
     armed: u64,
+    /// Instructions exécutées jusqu'au dernier armement (total = `retired + armed - countdown`).
+    retired: u64,
     /// Origine de l'horloge réelle ; horloge virtuelle (µs) si `virtual_clock`.
     start: Instant,
     virtual_clock: bool,
     vclock: u64,
+    vbase: u64,
 }
 
 impl Vm {
@@ -115,9 +120,11 @@ impl Vm {
             quantum_left: u64::MAX,
             countdown: u64::MAX,
             armed: u64::MAX,
+            retired: 0,
             start: Instant::now(),
             virtual_clock: false,
             vclock: 0,
+            vbase: 0,
         })
     }
 
@@ -169,17 +176,23 @@ impl Vm {
         true
     }
 
-    /// Horloge virtuelle (tests) : `Clock` part de 0 et n'avance que pendant `Idle`, qui saute
-    /// directement à l'échéance au lieu d'attendre.
+    /// Horloge virtuelle (tests, déterministe) : `Clock` part de 0, avance de 1 µs toutes les
+    /// `VIRTUAL_IPS` instructions exécutées, et `Idle` saute directement à l'échéance.
     pub fn set_virtual_clock(&mut self) {
         self.virtual_clock = true;
         self.vclock = 0;
+        self.vbase = self.instructions();
+    }
+
+    /// Instructions exécutées depuis la création de la VM.
+    pub fn instructions(&self) -> u64 {
+        self.retired + (self.armed - self.countdown)
     }
 
     /// Valeur de `Clock` (µs).
     pub fn clock_us(&self) -> u64 {
         if self.virtual_clock {
-            self.vclock
+            self.vclock + (self.instructions() - self.vbase) / VIRTUAL_IPS
         } else {
             self.start.elapsed().as_micros() as u64
         }
@@ -304,6 +317,7 @@ impl Vm {
             }
             Instr::SetIrqKey => self.irq_key = self.pop()?,
             Instr::SetQuantum => {
+                self.retired += self.armed - self.countdown;
                 self.quantum = self.pop()?;
                 self.quantum_left = if self.quantum == 0 { u64::MAX } else { self.quantum };
                 self.arm();
@@ -514,6 +528,7 @@ impl Vm {
     /// Le compte à rebours est arrivé à 0 : décompte de la tranche, fin de tranche, livraison.
     fn slow_path(&mut self) -> Result<(), VmError> {
         self.quantum_left -= self.armed;
+        self.retired += self.armed;
         self.armed = 0;
         if self.quantum_left == 0 {
             // fin de tranche : `TICK` en attente, tranche suivante
@@ -552,6 +567,7 @@ impl Vm {
     /// Décompte les instructions déjà faites de la tranche, puis réarme.
     fn resync(&mut self) {
         self.quantum_left -= self.armed - self.countdown;
+        self.retired += self.armed - self.countdown;
         self.arm();
     }
 
