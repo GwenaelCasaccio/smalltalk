@@ -292,6 +292,24 @@
                    (sched-reschedule!)))
              1)
            0))
+      ((= n 168)
+       ; Process>>primPrepareTermination : le processus (pas l'actif ni le principal) exécutera
+       ; `terminateActive` dès qu'il tournera ; prêt en tête de file, au moins à la priorité de
+       ; l'appelant
+       (gc-ensure! 4096)
+       (if (and (proc-obj? rcv) (!= ip-proc 0) (!= rcv ip-proc) (!= (oop-at rcv 6) (st-int 1))
+                (< (proc-state rcv) 5))
+           (let ((m (lookup (oop-class rcv) (st-symbol "terminateActive"))))
+             (if (= m 0)
+                 0
+                 (begin
+                   (oop-at-put! rcv 0 (new-context m rcv (oop-at rcv 0) st-nil))
+                   (oop-at-put! rcv 5 st-nil)
+                   (if (< (proc-prio rcv) (cur-prio)) (oop-at-put! rcv 1 (st-int (cur-prio))))
+                   (proc-ready-front! rcv)
+                   (prim-return! argc rcv)
+                   1)))
+           0))
       ((= n 164)
        ; ProcessScheduler>>timeSlice: n (instructions de la VM, 0 = aucune) ; renvoie l'ancienne
        (let ((k (arg! argc 1)) (old st-quantum))

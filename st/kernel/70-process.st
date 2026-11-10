@@ -8,7 +8,10 @@ Object subclass: Process [
   name: aString [ name := aString ]
   resume [ <primitive: 111> ^self error: 'cannot resume' ]
   suspend [ <primitive: 112> ^self error: 'cannot suspend' ]
-  terminate [ <primitive: 113> ^self error: 'cannot terminate' ]
+  "terminaison immédiate, sans exécuter les blocs ensure: (voir terminate, 80-exception)"
+  primTerminate [ <primitive: 113> ^self error: 'cannot terminate' ]
+  primPrepareTermination [ <primitive: 168> ^self error: 'cannot terminate' ]
+  isMain [ ^main = 1 ]
   isReady [ ^state = 1 ]
   isRunning [ ^state = 2 ]
   isWaiting [ ^state = 3 ]
@@ -33,12 +36,10 @@ Object subclass: Semaphore [
   setSignals: n [ signals := n ]
   signal [ <primitive: 118> ^self error: 'cannot signal' ]
   wait [ <primitive: 119> ^self error: 'cannot wait' ]
+  "le sémaphore est rendu même si aBlock se termine par une exception ou un terminate"
   critical: aBlock [
-    | r |
     self wait.
-    r := aBlock value.
-    self signal.
-    ^r
+    ^aBlock ensure: [self signal]
   ]
   printOn: aStream [ aStream nextPutAll: 'a Semaphore' ]
 ]

@@ -7,6 +7,15 @@ Object extend [
 ]
 
 Context extend [
+  "exécute les blocs ensure:/ifCurtailed: en attente, de self jusqu'à target exclu (nil = toute la pile)"
+  runUnwindBlocksTo: target [
+    | c |
+    c := self.
+    [c == target or: [c isNil]] whileFalse: [
+      ((c method primitive = 123 or: [c method primitive = 124]) and: [(c basicAt: 3) ~~ true])
+        ifTrue: [c basicAt: 3 put: true. (c basicAt: 1) value].
+      c := c sender]
+  ]
   sender [ ^sender ]
   method [ ^method ]
   receiver [ ^receiver ]
@@ -85,11 +94,7 @@ Object subclass: Exception [
     [c isNil or: [found]] whileFalse: [
       c == target ifTrue: [found := true] ifFalse: [c := c sender]].
     found ifFalse: [^self primError: 'cannot unwind: the context is no longer active'].
-    c := self primContext.
-    [c == target] whileFalse: [
-      ((c method primitive = 123 or: [c method primitive = 124]) and: [(c basicAt: 3) ~~ true])
-        ifTrue: [c basicAt: 3 put: true. (c basicAt: 1) value].
-      c := c sender].
+    self primContext runUnwindBlocksTo: target.
     target primUnwindValue: aValue
   ]
 ]
@@ -119,6 +124,24 @@ Error subclass: MessageNotUnderstood [
   description [ ^'doesNotUnderstand: ' , message selector ]
   defaultAction [ ^receiver primDnu: message ]
   return: aValue [ ^super return: aValue ]
+]
+
+Process extend [
+  "termine le processus après avoir exécuté ses blocs ensure:/ifCurtailed:. Pour un autre
+   processus, ils s'exécutent dans son propre contexte : il est réveillé (au moins à la priorité
+   de l'appelant), déroule sa pile puis se termine ; terminate rend la main ensuite."
+  terminate [
+    self isTerminated ifTrue: [^self].
+    self isMain ifTrue: [^self error: 'cannot terminate the main process'].
+    self == Processor activeProcess ifTrue: [^self terminateActive].
+    self primPrepareTermination.
+    Processor yield
+  ]
+  "exécuté par le processus lui-même"
+  terminateActive [
+    self primContext sender runUnwindBlocksTo: nil.
+    self primTerminate
+  ]
 ]
 
 Object subclass: ExceptionSet [

@@ -1,0 +1,10 @@
+(#ensureP )
+true
+(#ensureP #ensureQ )
+#curtailed
+#libre
+1
+0
+#erreur
+#encoreLibre
+'cannot terminate the main process'
