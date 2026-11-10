@@ -35,12 +35,11 @@ String extend [
   padLeft: n [ self size >= n ifTrue: [^self]. ^(String new: n - self size withAll: Character space) , self ]
   padRight: n [ self size >= n ifTrue: [^self]. ^self , (String new: n - self size withAll: Character space) ]
   "lignes séparées par des retours à la ligne (la dernière sans retour est conservée)"
+  "lignes, sans ligne vide finale pour un saut de ligne final"
   splitLines [
-    | r start |
-    r := OrderedCollection new. start := 1.
-    1 to: self size do: [:i |
-      (self at: i) value = 10 ifTrue: [r add: (self copyFrom: start to: i - 1). start := i + 1]].
-    start <= self size ifTrue: [r add: (self copyFrom: start to: self size)].
+    | r |
+    r := self linesWithFinal.
+    r last isEmpty ifTrue: [r removeLast].
     ^r
   ]
 ]

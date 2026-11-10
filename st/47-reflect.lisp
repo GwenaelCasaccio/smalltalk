@@ -65,6 +65,22 @@
                            (oop-at-put! m m-source (arg! argc 1))
                            (prim-return! argc m)))))))
            0))
+      ((= n 178)
+       ; String>>indexOfSubstring: sub startingAt: i (1-based) → position de sub à partir de i, ou 0
+       (let ((sub (arg! argc 1)) (from (arg! argc 2)))
+         (if (and (bytes-obj? rcv) (bytes-obj? sub) (int? from) (> (oop-size sub) 0))
+             (let ((n (oop-size rcv)) (m (oop-size sub)) (i (max 0 (- (int-val from) 1))) (found 0)
+                   (b0 (oop-byte-at sub 0)))
+               (while (and (not found) (<= (+ i m) n))
+                 (if (= (oop-byte-at rcv i) b0)
+                     (let ((k 1) (ok 1))
+                       (while (and ok (< k m))
+                         (if (!= (oop-byte-at rcv (+ i k)) (oop-byte-at sub k)) (set! ok 0))
+                         (set! k (+ k 1)))
+                       (if ok (set! found (+ i 1)))))
+                 (set! i (+ i 1)))
+               (prim-return! argc (st-int found)))
+             0)))
       ((= n 176)
        ; Context>>primRestart : le contexte reprend au début (temporaires remis à nil, arguments
        ; gardés) et devient le contexte actif ; ceux au-dessus sont abandonnés

@@ -281,13 +281,7 @@ View subclass: TextView [
     ^s contents
   ]
   text: aString [
-    | s |
-    lines := OrderedCollection new.
-    s := WriteStream on: (String new: 64).
-    1 to: aString size do: [:i | | ch |
-      ch := aString at: i.
-      ch value = 10 ifTrue: [lines add: s contents. s := WriteStream on: (String new: 64)] ifFalse: [s nextPut: ch]].
-    lines add: s contents.
+    lines := aString linesWithFinal.
     row := 0. col := 0. top := 0. left := 0. goal := nil. anchorRow := nil
   ]
   lines [ ^lines ]

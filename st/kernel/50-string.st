@@ -2,6 +2,30 @@
 
 String extend [
   isString [ ^true ]
+  "position (1-based) de aString à partir de i, 0 si absente (primitive)"
+  indexOfSubstring: aString startingAt: i [
+    <primitive: 178>
+    | n m |
+    n := self size. m := aString size.
+    m = 0 ifTrue: [^0].
+    (i max: 1) to: n - m + 1 do: [:k |
+      (self copyFrom: k to: k + m - 1) = aString ifTrue: [^k]].
+    ^0
+  ]
+  indexOfSubstring: aString [ ^self indexOfSubstring: aString startingAt: 1 ]
+  "lignes séparées par des sauts de ligne (une ligne vide finale pour un saut de ligne final) :
+   un envoi par ligne, pas par caractère"
+  linesWithFinal [
+    | r start i nl |
+    r := OrderedCollection new.
+    start := 1.
+    nl := String new: 1 withAll: (Character value: 10).
+    [(i := self indexOfSubstring: nl startingAt: start) > 0] whileTrue: [
+      r add: (self copyFrom: start to: i - 1).
+      start := i + 1].
+    r add: (self copyFrom: start to: self size).
+    ^r
+  ]
   at: i [ ^Character value: (self basicAt: i) ]
   at: i put: c [ self basicAt: i put: c value. ^c ]
   size [ ^self basicSize ]
