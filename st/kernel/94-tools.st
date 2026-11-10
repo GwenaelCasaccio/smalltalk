@@ -26,15 +26,20 @@ Desktop extend [
   repaint [ screen invalidate. self invalidate ]
 ]
 
-"Évaluation protégée pour les outils : #(réussi valeur-ou-message sortie)"
+"Évaluation protégée pour les outils : #(réussi valeur-ou-message sortie). Ctrl-C (touche
+ d'interruption armée le temps de l'évaluation) l'interrompt : #(false 'Interrupted' sortie)."
 Object subclass: ToolEval [
   ToolEval class >> evaluate: aString for: anObject [ ^self evaluate: aString for: anObject tee: false ]
   "tee : la sortie captée est aussi recopiée sur le Transcript englobant (fenêtre Transcript du bureau)"
   ToolEval class >> evaluate: aString for: anObject tee: aBoolean [
-    | ok r out |
+    | ok r out key |
     ok := true.
-    out := Transcript capture: [
-      r := [Compiler evaluate: aString for: anObject] on: Error do: [:e | ok := false. e messageText]].
+    key := Smalltalk interruptKey: (Key withCtrl: 99).
+    out := [Transcript capture: [
+      r := [[Compiler evaluate: aString for: anObject]
+              on: Error do: [:e | ok := false. e messageText]]
+             on: UserInterrupt do: [:e | ok := false. e messageText]]]
+      ensure: [Smalltalk interruptKey: key].
     (aBoolean and: [Transcript isRedirected and: [out notEmpty]]) ifTrue: [Transcript show: out].
     ^Array with: ok with: r with: out withoutAnsi
   ]

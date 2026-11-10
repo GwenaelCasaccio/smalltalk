@@ -24,6 +24,12 @@ fn lisp_string(s: &str) -> String {
 /// Lance `entry` (forme Lisp, ex. `(st-gui!)`) avec ces événements sur un terminal cols x rows ;
 /// renvoie les octets écrits.
 fn run_with(entry: &str, keys: Vec<u64>, cols: u16, rows: u16) -> Vec<u8> {
+    let mut vm = make_vm(entry, keys, cols, rows);
+    vm.run().unwrap_or_else(|e| panic!("{e}: {}", String::from_utf8_lossy(&vm.text())));
+    vm.text()
+}
+
+fn make_vm(entry: &str, keys: Vec<u64>, cols: u16, rows: u16) -> vm::Vm {
     let mut srcs: Vec<String> = files("st", "lisp").iter().map(|p| fs::read_to_string(p).unwrap()).collect();
     let mut driver = String::from("(om-init! 4194304)\n");
     for p in files("st/kernel", "st") {
@@ -38,8 +44,7 @@ fn run_with(entry: &str, keys: Vec<u64>, cols: u16, rows: u16) -> Vec<u8> {
     vm.set_fs(Box::new(vm::fs::MemFs::new().with_env("HOME", "/home")));
     vm.set_term_size(cols, rows);
     vm.feed_keys(keys);
-    vm.run().unwrap_or_else(|e| panic!("{e}: {}", String::from_utf8_lossy(&vm.text())));
-    vm.text()
+    vm
 }
 
 /// Émulateur minimal : déplacement (`CSI r;c H`), effacement (`CSI 2J`), écran alternatif
@@ -370,4 +375,65 @@ fn two_shells_with_the_mouse_in_tiling_mode() {
     let s = show(&screen);
     let left: String = screen.iter().map(|l| l.chars().take(40).collect::<String>()).collect::<Vec<_>>().join("\n");
     assert!(left.contains("=> 2"), "{s}");
+}
+
+#[test]
+fn ctrl_c_interrupts_a_workspace_do_it() {
+    // boucle infinie dans un do-it : Ctrl-C l'interrompt, le bureau continue (print it ensuite)
+    let (screen, _) = desktop(
+        vec![
+            tool('W'),
+            typed("[true] whileTrue: []"),
+            vec![ctrl('d'), ctrl('c'), KEY_END, KEY_ENTER],
+            typed("6 * 7"),
+            vec![ctrl('p')],
+        ],
+        80,
+        20,
+    );
+    let s = show(&screen);
+    assert!(s.contains("Erreur : Interrupted"), "{s}");
+    assert!(s.contains("6 * 7 42"), "{s}");
+}
+
+#[test]
+fn sigwinch_redraws_the_desktop_at_the_new_size() {
+    // le bureau tourne en 60x12 ; le terminal passe en 80x16 puis SIGWINCH est levé
+    let mut vm = make_vm("(st-gui!)", vec![f(2), ctrl('q')], 60, 12);
+    while !String::from_utf8_lossy(&vm.text()).contains("\x1b[?1049h") {
+        for _ in 0..100_000 {
+            vm.step().unwrap();
+        }
+    }
+    vm.set_term_size(80, 16);
+    vm.raise(28).unwrap();
+    vm.run().unwrap();
+    let mut t = Term::new(80, 16);
+    t.feed(&vm.text());
+    let screen = t.last_alt.unwrap();
+    let s = show(&screen);
+    // barre du haut sur toute la largeur et barre d'état sur la dernière ligne
+    assert!(screen[0].contains("pavage"), "{s}");
+    assert!(!screen[15].trim().is_empty(), "{s}");
+}
+
+
+#[test]
+fn sigint_outside_an_evaluation_only_shows_a_message() {
+    // kill -INT pendant que le bureau attend : message en barre d'état, le bureau continue (F2)
+    let mut vm = make_vm("(st-gui!)", vec![f(2), ctrl('q')], 80, 14);
+    while !String::from_utf8_lossy(&vm.text()).contains("\x1b[?1049h") {
+        for _ in 0..100_000 {
+            vm.step().unwrap();
+        }
+    }
+    vm.raise(2).unwrap();
+    vm.run().unwrap();
+    let out = vm.text();
+    // affiché en barre d'état (puis effacé par la touche suivante)
+    assert!(String::from_utf8_lossy(&out).contains("Interrupted"));
+    let mut t = Term::new(80, 14);
+    t.feed(&out);
+    let screen = t.last_alt.expect("le bureau est sorti normalement");
+    assert!(screen[0].contains("pavage"), "{}", show(&screen));
 }

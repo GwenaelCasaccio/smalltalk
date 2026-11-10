@@ -31,11 +31,16 @@ Object subclass: Signal [
   ]
 ]
 
+Eval [ InterruptHandlers := Array new: 32. InterruptFallback := nil ]
+
 "Ctrl-C (ou SIGINT) : levée au point exact où le code a été interrompu. Hérite d'Exception, pas
  d'Error : un `on: Error do:` ne l'attrape pas. Reprenable (`resume` continue le calcul)."
 Exception subclass: UserInterrupt [
+  "repli : bloc [:e | ] appelé quand l'interruption n'est pas traitée (le bureau affiche un message
+   et continue) ; sa valeur est celle de `signal`. Renvoie l'ancien."
+  UserInterrupt class >> fallback: aBlock [ | old | old := InterruptFallback. InterruptFallback := aBlock. ^old ]
   description [ ^'Interrupted' ]
-  defaultAction [ ^self primInterrupted ]
+  defaultAction [ InterruptFallback isNil ifTrue: [^self primInterrupted]. ^InterruptFallback value: self ]
   primInterrupted [ <primitive: 162> ^nil ]
 ]
 
@@ -54,7 +59,6 @@ Exception subclass: SystemExit [
   primQuit [ <primitive: 163> ^nil ]
 ]
 
-Eval [ InterruptHandlers := Array new: 32 ]
 
 SystemDictionary extend [
   primInterrupt: n enable: aBoolean [ <primitive: 158> ^self error: 'bad interrupt vector' ]

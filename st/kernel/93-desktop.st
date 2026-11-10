@@ -686,11 +686,13 @@ Alt-R : tourner la découpe (pavage)   clic droit : menu contextuel'
       e return: false]
   ]
   run [
-    | old ev |
+    | old ev fallback |
     old := Current.
     Current := self.
+    "SIGINT hors d'une évaluation (kill -INT) : message, puis le bureau continue là où il était"
+    fallback := UserInterrupt fallback: [:e | self message: 'Interrupted'. nil].
     ^[Transcript redirectTo: transcript during: [self loop]]
-      ensure: [Current := old]
+      ensure: [Current := old. UserInterrupt fallback: fallback]
   ]
   loop [
     | key |
@@ -702,8 +704,10 @@ Alt-R : tourner la découpe (pavage)   clic droit : menu contextuel'
      [quit] whileFalse: [| ev |
        self checkResize.
        self refresh.
-       ev := Terminal readEvent.
-       ev < 0 ifTrue: [quit := true] ifFalse: [self dispatch: ev]]]
+       "un signal (SIGWINCH…) réveille l'attente : on refait un tour (taille relue, redessin)"
+       ev := Terminal readEventOrSignal.
+       ev = Key signal ifFalse: [
+         ev < 0 ifTrue: [quit := true] ifFalse: [self dispatch: ev]]]]
       ensure: [
         Terminal write: Ansi mouseOff, Ansi showCursor, Ansi altScreenOff.
         Terminal flush.
