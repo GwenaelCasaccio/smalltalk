@@ -464,3 +464,18 @@ fn the_desktop_stays_responsive_during_a_long_computation() {
     assert!(screen[0].contains("1:Workspace *") && screen[0].contains("2:Workspace"), "{s}");
     assert!(s.contains("X > 0 true"), "{s}");
 }
+
+#[test]
+fn shell_output_appears_while_the_command_runs() {
+    // la commande affiche une ligne puis reste bloquée : la ligne est visible pendant qu'elle tourne
+    let mut now = tool('S');
+    now.extend(typed("Transcript showCr: 'premiere'. Semaphore new wait\n"));
+    let mut vm = make_vm("(st-gui!)", now, 80, 16);
+    vm.feed_keys_at(60_000_000, [ctrl('q')]);
+    vm.run().unwrap();
+    let mut t = Term::new(80, 16);
+    t.feed(&vm.text());
+    let screen = t.last_alt.unwrap();
+    let s = show(&screen);
+    assert!(s.contains("showCr: 'premiere'") && s.contains("║premiere"), "{s}");
+}

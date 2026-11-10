@@ -31,6 +31,16 @@ Desktop extend [
 Object subclass: ToolEval [
   ToolEval class >> evaluate: aString for: anObject [ ^self evaluate: aString for: anObject tee: false ]
   "tee : la sortie captée est aussi recopiée sur le Transcript englobant (fenêtre Transcript du bureau)"
+  "la sortie va directement dans aStream pendant l'évaluation (au fil de l'eau) ; rend #(ok valeur '')"
+  ToolEval class >> evaluate: aString for: anObject live: aStream [
+    | ok r |
+    ok := true.
+    Transcript redirectTo: aStream during: [
+      r := [[Compiler evaluate: aString for: anObject]
+              on: Error do: [:e | ok := false. e messageText]]
+             on: UserInterrupt do: [:e | ok := false. e messageText]].
+    ^Array with: ok with: r with: ''
+  ]
   ToolEval class >> evaluate: aString for: anObject tee: aBoolean [
     | ok r out |
     ok := true.
@@ -460,14 +470,33 @@ TextView subclass: OutputView [
   canFocus [ ^false ]
 ]
 
+"sortie d'une commande du ShellTool, écrite par le processus de calcul : ajoutée au panneau au
+ fur et à mesure (par la file du bureau)"
+Object subclass: ShellOutput [
+  | tool started |
+  ShellOutput class >> on: aShellTool [ ^self basicNew setTool: aShellTool ]
+  setTool: aShellTool [ tool := aShellTool. started := false ]
+  nextPutAll: aString [
+    | first |
+    aString isEmpty ifTrue: [^aString].
+    first := started not.
+    started := true.
+    tool desktop defer: [tool appendLive: aString first: first].
+    ^aString
+  ]
+  nextPut: c [ ^self nextPutAll: (String with: c) ]
+]
+
 Object subclass: ShellTool [
   | desktop window output input cwd number job |
   Count := 0.
   ShellTool class >> openIn: aDesktop [ ^aDesktop sync: [self new openIn: aDesktop] ]
+  desktop [ ^desktop ]
   window [ ^window ]
   output [ ^output ]
   input [ ^input ]
   cwd [ ^cwd ]
+  desktop [ ^desktop ]
   openIn: aDesktop [
     | split |
     desktop := aDesktop.
@@ -505,7 +534,9 @@ Object subclass: ShellTool [
     dir := cwd.
     job := ToolJob run: [| r |
         dir isNil ifFalse: [[Fs chdir: dir] on: Error do: [:e | ]].
-        r := ToolEval evaluate: line for: nil.
+        "sortie au fil de l'eau : Transcript et programmes lancés par run (Fs echoing)"
+        Processor activeProcess environment at: #liveOutput put: true.
+        r := ToolEval evaluate: line for: nil live: (ShellOutput on: self).
         "le texte du résultat dépend du processus (ex. pwd) : calculé ici, pas dans l'interface"
         Array with: r with: Fs cwdOrNil with: (self resultText: r)]
       in: desktop
@@ -516,11 +547,22 @@ Object subclass: ShellTool [
     (r at: 2) isSilentResult ifTrue: [^nil].
     ^'=> ', ([(r at: 2) shellString] on: Error do: [:e | ToolEval print: (r at: 2)]) withoutAnsi
   ]
+  "texte reçu pendant la commande (dans l'interface) : sur une nouvelle ligne après le prompt"
+  appendLive: aString first: isFirst [
+    isFirst ifTrue: [output appendLine: aString] ifFalse: [output appendText: aString].
+    output keepLast: 2000
+  ]
+  "ligne de résultat, sans ligne vide si la sortie au fil de l'eau finissait par un saut de ligne"
+  appendResult: aString [
+    output lines last isEmpty
+      ifTrue: [output appendText: aString]
+      ifFalse: [output appendLine: aString]
+  ]
   show: r text: aString cwd: newCwd [
     | out |
     out := r at: 3.
     out isEmpty ifFalse: [output appendLine: ((out notEmpty and: [out last value = 10]) ifTrue: [out copyFrom: 1 to: out size - 1] ifFalse: [out])].
-    aString isNil ifFalse: [output appendLine: aString].
+    aString isNil ifFalse: [self appendResult: aString].
     output keepLast: 2000.
     cwd := newCwd.
     window title: self titleString.

@@ -30,7 +30,8 @@ Eval [
   "exceptions et processus"
   log := OrderedCollection new.
   [[Error signal: 'p'] on: Error do: [:e | log add: e messageText]] fork.
-  Processor yield.
+  "attendre le processus (avec les tranches de temps, un seul yield ne suffit pas toujours)"
+  [log isEmpty] whileTrue: [Processor yield].
   log printNl.
 
   "signal sans handler dans une valeur de retour de Warning"

@@ -68,11 +68,10 @@ Object subclass: Pipe [
   "nombre d'éléments (ou de lignes)"
   Pipe class >> count [ ^self block: [:x | x isString ifTrue: [x splitLines size] ifFalse: [x size]] ]
   Pipe class >> lines [ ^self block: [:x | x splitLines] ]
-  "lance un programme (mots séparés par des blancs) avec l'entrée sur stdin ; rend un ProcessResult"
-  Pipe class >> exec: line [
-    ^self block: [:x |
-      Run new line: line stdin: (x isString ifTrue: [x] ifFalse: [(String new: 0) joinLines: x])]
-  ]
+  "lance un programme (mots séparés par des blancs) avec l'entrée sur stdin ; rend un ProcessResult.
+   Si l'entrée est une source en cours (run stream:, autre Pipe exec:, job), elle est transmise au
+   fil de l'eau et l'étape rend aussitôt un PipeStage"
+  Pipe class >> exec: line [ ^ExecPipe new setLine: line ]
   "redirections : écrit (ou ajoute) l'entrée dans un fichier, un élément par ligne si ce n'est pas du texte ; rend l'entrée du fichier"
   Pipe class >> writeTo: path [ ^self block: [:x | Fs write: path with: (self textOf: x). FileEntry path: path] ]
   Pipe class >> appendTo: path [ ^self block: [:x | Fs append: path with: (self textOf: x). FileEntry path: path] ]
@@ -80,6 +79,31 @@ Object subclass: Pipe [
   "texte : un élément par ligne"
   Pipe class >> text [ ^self block: [:x | (String new: 0) joinLines: x] ]
 ]
+
+"étape Pipe exec: : programme alimenté par l'étape précédente"
+Pipe subclass: ExecPipe [
+  | line |
+  setLine: aString [ line := aString ]
+  applyTo: x [
+    | words v |
+    words := Run new split: line.
+    words isEmpty ifTrue: [^RunError signal: 'empty command'].
+    x isStreamSource ifTrue: [^self stream: x into: words].
+    v := x asPipeInput.
+    ^Fs exec: words stdin: (v isString ifTrue: [v] ifFalse: [(String new: 0) joinLines: v])
+  ]
+  "une pompe (processus) transmet chaque morceau de la source au programme"
+  stream: src into: words [
+    | j |
+    j := Job launch: words options: 'merge'.
+    [| c |
+     [(c := src nextChunk) notNil] whileTrue: [j write: c].
+     j closeInput] fork.
+    ^PipeStage on: j
+  ]
+]
+
+Object extend [ isStreamSource [ ^false ] ]
 
 Command extend [
   | stage [ ^self value | stage ]

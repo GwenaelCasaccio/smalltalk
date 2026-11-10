@@ -161,6 +161,21 @@ Object subclass: Job [
   ]
   "le reste de la sortie, à la fin du programme"
   upToEnd [ self wait. ^self readAvailable ]
+  "prochain morceau de sortie (attend qu'il arrive), nil à la fin"
+  nextChunk [
+    | s |
+    self waitUntil: [self pull. outFresh size > 0 or: [self isDone]].
+    s := self readAvailable.
+    ^s isEmpty ifTrue: [nil] ifFalse: [s]
+  ]
+  "source de pipe au fil de l'eau (voir Pipe exec:)"
+  isStreamSource [ ^true ]
+  "montre la sortie sur le Transcript au fur et à mesure, jusqu'à la fin"
+  echoUntilDone [
+    [Transcript show: self readAvailable. self isDone]
+      whileFalse: [self waitUntil: [self pull. outFresh size > 0 or: [self isDone]]].
+    Transcript show: self readAvailable
+  ]
   "affiche la sortie au fur et à mesure jusqu'à la fin (Ctrl-C interrompt)"
   follow [
     [Transcript show: self readAvailable. Terminal flush. self isDone]
@@ -185,6 +200,26 @@ Object subclass: Job [
     ^'[' , id printString , '] ' , (s = 'running' ifTrue: [Ansi yellow: s] ifFalse: [s = 'done' ifTrue: [Ansi green: s] ifFalse: [Ansi red: s]]) , '  ' , command
   ]
   shellString [ ^self shellRow ]
+]
+
+"étape de pipe en cours : un programme dont la sortie alimente l'étape suivante au fil de l'eau ;
+ son résultat (ProcessResult) n'est attendu qu'à l'affichage ou par asPipeInput"
+Object subclass: PipeStage [
+  | job |
+  PipeStage class >> on: aJob [ ^self basicNew setJob: aJob ]
+  setJob: aJob [ job := aJob ]
+  job [ ^job ]
+  isStreamSource [ ^true ]
+  nextChunk [ ^job nextChunk ]
+  result [ | r | r := job result. job forget. ^r ]
+  asPipeInput [ ^self result output ]
+  output [ ^self result output ]
+  status [ ^self result status ]
+  lines [ ^self result lines ]
+  isSilentResult [ ^self result isSilentResult ]
+  shellString [ ^self result shellString ]
+  displayString [ ^self output ]
+  printOn: aStream [ aStream nextPutAll: 'PipeStage('; nextPutAll: job command; nextPut: $) ]
 ]
 
 Command subclass: Jobs [

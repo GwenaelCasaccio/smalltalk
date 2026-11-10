@@ -306,8 +306,13 @@ View subclass: Desktop [
   uiProcess [ ^uiProcess ]
   "vrai dans le processus de l'interface (ou si le bureau ne tourne pas : tests)"
   isUIProcess [ ^uiProcess isNil or: [uiProcess == Processor activeProcess] ]
-  "aBlock sera exécuté par l'interface, au prochain tour de sa boucle"
-  defer: aBlock [ deferred nextPut: aBlock. Terminal wakeUp ]
+  "aBlock sera exécuté par l'interface, au prochain tour de sa boucle (tout de suite si le bureau
+   ne tourne pas : tests)"
+  defer: aBlock [
+    uiProcess isNil ifTrue: [^aBlock value].
+    deferred nextPut: aBlock.
+    Terminal wakeUp
+  ]
   "exécute aBlock dans l'interface et renvoie sa valeur (directement si on y est déjà)"
   sync: aBlock [
     | done r |

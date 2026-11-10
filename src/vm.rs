@@ -670,6 +670,9 @@ impl Vm {
                     }
                     if signal::wait(timeout) {
                         signal::drain();
+                    } else if self.virtual_clock {
+                        // attente réelle (un vrai programme tourne) : le temps virtuel avance d'autant
+                        self.vclock += remaining.unwrap_or(0);
                     }
                 }
             }

@@ -185,14 +185,24 @@ Object subclass: Fs [
   "lance un programme (sans shell) : argv = collection de chaînes, le premier est le programme"
   "lance argv (sortie et erreurs fusionnées) et attend sa fin sans bloquer la VM ; Ctrl-C pendant
    l'attente arrête le programme"
-  Fs class >> exec: argv stdin: input [
+  Fs class >> exec: argv stdin: input [ ^self exec: argv stdin: input echo: false ]
+  "echo : la sortie est aussi montrée au fur et à mesure sur le Transcript (le résultat est alors
+   marqué « déjà affiché » : le shell ne la répète pas)"
+  Fs class >> exec: argv stdin: input echo: aBoolean [
     | j |
     j := Job launch: argv options: 'merge'.
-    ^[input isEmpty ifFalse: [j write: input].
+    ^[| r |
+      input isEmpty ifFalse: [j write: input].
       j closeInput.
-      (j result) setCommand: argv first; yourself]
+      aBoolean ifTrue: [j echoUntilDone].
+      r := j result.
+      r setCommand: argv first.
+      aBoolean ifTrue: [r markEchoed].
+      r]
       ensure: [j kill; forget]
   ]
+  "sortie au fil de l'eau demandée par l'environnement du processus (ShellTool du bureau)"
+  Fs class >> echoing [ ^Processor activeProcess environment at: #liveOutput ifAbsent: [false] ]
 
   "programme interactif : hérite du terminal ; sortie vide, statut = code de sortie"
   Fs class >> execTty: argv [
@@ -562,10 +572,13 @@ Error subclass: RunError [
 
 "résultat d'un programme lancé : sortie (stderr fusionné), code de sortie"
 Object subclass: ProcessResult [
-  | output status command errorOutput |
+  | output status command errorOutput echoed |
   ProcessResult class >> output: o status: s command: c [ ^self basicNew setOutput: o status: s command: c ]
   setOutput: o status: s command: c [ output := o. status := s. command := c. errorOutput := '' ]
   setCommand: c [ command := c ]
+  "la sortie a déjà été montrée au fur et à mesure"
+  markEchoed [ echoed := true ]
+  isEchoed [ ^echoed == true ]
   output [ ^output ]
   "erreurs (stderr) quand elles n'ont pas été fusionnées dans output"
   errorOutput [ ^errorOutput ]
@@ -581,14 +594,16 @@ Object subclass: ProcessResult [
   ]
   asPipeInput [ ^output ]
   "succès sans sortie (ex. run tty:) : le shell n'affiche rien"
-  isSilentResult [ ^output isEmpty and: [status = 0] ]
+  isSilentResult [ ^(output isEmpty or: [self isEchoed]) and: [status = 0] ]
   displayString [ ^output ]
   printOn: aStream [ aStream nextPutAll: 'ProcessResult('; nextPutAll: command; nextPutAll: ' -> '; print: status; nextPut: $) ]
   shellString [
     | text |
-    text := output.
+    text := self isEchoed ifTrue: [''] ifFalse: [output].
     (text size > 0 and: [(text at: text size) value = 10]) ifTrue: [text := text copyFrom: 1 to: text size - 1].
-    status = 0 ifFalse: [text := text , (String new: 1 withAll: (Character value: 10)) , (Ansi red: '[exit ' , status printString , ']')].
+    status = 0 ifFalse: [
+      text := (text isEmpty ifTrue: [''] ifFalse: [text , (String new: 1 withAll: (Character value: 10))]) ,
+        (Ansi red: '[exit ' , status printString , ']')].
     ^text
   ]
 ]
@@ -607,6 +622,7 @@ Command subclass: Run [
   run line: line stdin: text
   run tty: ''vim notes.txt''                  run an interactive program on the terminal (returns the status)
   run tty: prog args: #(a b)                same, without splitting a line
+  run stream: line                          start a program as a streaming pipe source
   run split: line                           the words of a line
   run which: name                           path of a program found in PATH (nil if none)
   Results: output status succeeded check lines (check fails when the status is not 0)' ]
@@ -616,7 +632,17 @@ Command subclass: Run [
     | argv |
     argv := OrderedCollection new. argv add: c.
     list do: [:w | argv add: w].
-    ^Fs exec: argv stdin: text
+    ^Fs exec: argv stdin: text echo: Fs echoing
+  ]
+  "programme lancé comme source de pipe : sa sortie passe à l'étape suivante au fil de l'eau
+   ((run stream: 'producteur') | (Pipe exec: 'consommateur'))"
+  stream: line [
+    | words j |
+    words := self split: line.
+    words isEmpty ifTrue: [^RunError signal: 'empty command'].
+    j := Job launch: words options: 'merge'.
+    j closeInput.
+    ^PipeStage on: j
   ]
   tty: line [
     | words |
@@ -635,7 +661,7 @@ Command subclass: Run [
     | words |
     words := self split: line.
     words isEmpty ifTrue: [^RunError signal: 'empty command'].
-    ^Fs exec: words stdin: text
+    ^Fs exec: words stdin: text echo: Fs echoing
   ]
   "mots séparés par des blancs ; les guillemets simples ou doubles groupent, l'antislash protège le caractère suivant"
   split: s [

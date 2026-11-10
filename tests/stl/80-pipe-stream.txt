@@ -1,0 +1,23 @@
+PipeStage(cat)
+'un'
+'deux'
+nil
+'undeux'
+0
+PipeStage
+'a b
+'
+OrderedCollection ('l1' )
+ProcessResult
+'abc'
+'vu
+'
+true
+true
+''
+'vu
+'
+'[exit 1]'
+''
+false
+false
