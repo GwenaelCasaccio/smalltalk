@@ -13,6 +13,7 @@ Eval [
   st nextChunk printNl.
   src closeInput.
   st nextChunk printNl.
+  "lue en flux, l'étape ne garde pas d'historique (mémoire bornée)"
   st output printNl.
   st status printNl.
 
@@ -42,4 +43,37 @@ Eval [
   r isEchoed printNl.
   Processor activeProcess environment at: #liveOutput put: false.
   (run line: 'echo pas vu') isEchoed printNl
+]
+
+"arrêt en cascade"
+Eval [
+  | src s1 s2 p r user nl |
+  nl := String with: (Character value: 10).
+
+  "interruption de la dernière étape pendant l'attente : toutes les étapes en amont sont arrêtées"
+  src := run stream: 'sleep 100'.
+  s1 := src | (Pipe exec: 'cat').
+  s2 := s1 | (Pipe exec: 'cat').
+  p := [r := [s2 result] on: UserInterrupt do: [:e | #stop]] fork.
+  Processor yield.
+  p signal: UserInterrupt new.
+  [r isNil] whileTrue: [Processor yield].
+  r printNl.
+  src job status printNl.
+  s1 job status printNl.
+  s2 job status printNl.
+  (s1 pump isNil and: [s2 pump isNil]) printNl.
+
+  "le programme en aval finit avant la fin de l'amont : l'amont est arrêté (comme SIGPIPE) ;
+   la source de l'utilisateur continue"
+  user := Job open: #('cat').
+  s1 := user | (Pipe exec: 'cat').
+  s2 := s1 | (Pipe exec: 'echo fini').
+  user write: 'donnees', nl.
+  [s1 job isRunning] whileTrue: [Processor yield].
+  s1 job status printNl.
+  s2 output printNl.
+  user isRunning printNl.
+  user closeInput; wait.
+  user status printNl
 ]

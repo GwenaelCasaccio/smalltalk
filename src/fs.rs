@@ -8,7 +8,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Arc, Mutex, mpsc};
+use std::sync::{Arc, Condvar, Mutex, mpsc};
 use std::time::Duration;
 
 pub const CWD: u64 = 1;
@@ -79,11 +79,14 @@ pub const FORGET: u64 = 35;
 /// numéro de job. Chaque événement (données reçues, fin d'un flux, fin du programme) lève le vecteur
 /// `JOBS` de la VM (voir `Notifier`). `POLL`, `KILL`, `FORGET` s'appliquent aussi à ces jobs.
 pub const JOB_START: u64 = 37;
-/// `p1` = job, `p2` = données pour son entrée (mises en file, jamais bloquant).
+/// `p1` = job, `p2` = données pour son entrée (mises en file, jamais bloquant) ; `-EPIPE` si le
+/// programme est fini, `-EINVAL` si son entrée est fermée.
 pub const JOB_WRITE: u64 = 38;
 /// Ferme l'entrée du job `p1` (après les données en file).
 pub const JOB_CLOSE: u64 = 39;
-/// `p1` = job, `p2` = flux (`1` stdout, `2` stderr) : octets reçus depuis la dernière lecture (consommés).
+/// `p1` = job, `p2` = flux (`1` stdout, `2` stderr) suivi éventuellement d'une taille maximale
+/// (`1 65536`) : octets reçus depuis la dernière lecture (consommés). Au-delà de 1 Mo non lu, le
+/// programme est bloqué sur son tube (contre-pression) jusqu'à la lecture.
 pub const JOB_READ: u64 = 40;
 /// État du job `p1` : bits `JOB_RUNNING`, `JOB_OUT_DATA`, `JOB_ERR_DATA`, `JOB_OUT_EOF`, `JOB_ERR_EOF`.
 pub const JOB_STATE: u64 = 41;
@@ -108,6 +111,7 @@ pub const ENOTDIR: i64 = 20;
 pub const EISDIR: i64 = 21;
 pub const EINVAL: i64 = 22;
 pub const EAGAIN: i64 = 11;
+pub const EPIPE: i64 = 32;
 pub const ENOSYS: i64 = 38;
 pub const ENOTEMPTY: i64 = 39;
 
@@ -148,6 +152,37 @@ impl Notifier {
 struct StreamBuf {
     data: Vec<u8>,
     eof: bool,
+    /// Job arrêté ou oublié : le reste est jeté (le lecteur ne s'arrête plus).
+    discard: bool,
+}
+
+/// Au-delà, le thread lecteur attend que la VM lise (contre-pression, comme un tube plein).
+const STREAM_LIMIT: usize = 1 << 20;
+
+/// Flux partagé entre le thread lecteur et la VM.
+#[derive(Default)]
+struct Stream {
+    buf: Mutex<StreamBuf>,
+    /// Signalée quand la VM a lu (de la place) ou que le flux est abandonné.
+    room: Condvar,
+}
+
+impl Stream {
+    /// Au plus `max` octets reçus (consommés).
+    fn take(&self, max: usize) -> Vec<u8> {
+        let mut b = self.buf.lock().unwrap();
+        let n = b.data.len().min(max);
+        let rest = b.data.split_off(n);
+        let taken = std::mem::replace(&mut b.data, rest);
+        self.room.notify_all();
+        taken
+    }
+    fn abandon(&self) {
+        let mut b = self.buf.lock().unwrap();
+        b.discard = true;
+        b.data.clear();
+        self.room.notify_all();
+    }
 }
 
 impl StreamBuf {
@@ -199,35 +234,44 @@ struct IoJob {
     pid: u32,
     /// `None` : entrée fermée (le thread écrivain ferme le tube après la file).
     stdin: Option<mpsc::Sender<Vec<u8>>>,
-    out: Arc<Mutex<StreamBuf>>,
+    out: Arc<Stream>,
     /// `None` : stderr fusionné dans `out`.
-    err: Option<Arc<Mutex<StreamBuf>>>,
+    err: Option<Arc<Stream>>,
     status: Arc<Mutex<Option<i64>>>,
 }
 
 impl IoJob {
     fn state(&self) -> i64 {
         let running = self.status.lock().unwrap().is_none();
-        let out = self.out.lock().unwrap();
-        let err = self.err.as_ref().map(|e| e.lock().unwrap());
+        let out = self.out.buf.lock().unwrap();
+        let err = self.err.as_ref().map(|e| e.buf.lock().unwrap());
         job_state(running, &out, err.as_deref())
     }
 }
 
 /// Lit `r` jusqu'à la fin dans `buf`, en signalant chaque morceau.
-fn pump_reader(mut r: impl std::io::Read + Send + 'static, buf: Arc<Mutex<StreamBuf>>, n: Notifier) {
+/// Lit `r` jusqu'à la fin dans `s`, en signalant chaque morceau ; attend que la VM lise quand plus
+/// de `STREAM_LIMIT` octets sont en attente (le programme est alors bloqué sur son tube plein).
+fn pump_reader(mut r: impl std::io::Read + Send + 'static, s: Arc<Stream>, n: Notifier) {
     std::thread::spawn(move || {
         let mut chunk = [0u8; 4096];
         loop {
             match r.read(&mut chunk) {
                 Ok(0) | Err(_) => break,
                 Ok(k) => {
-                    buf.lock().unwrap().data.extend_from_slice(&chunk[..k]);
+                    let mut b = s.buf.lock().unwrap();
+                    if !b.discard {
+                        b.data.extend_from_slice(&chunk[..k]);
+                    }
+                    while b.data.len() >= STREAM_LIMIT && !b.discard {
+                        b = s.room.wait(b).unwrap();
+                    }
+                    drop(b);
                     n.notify(JOBS_VECTOR);
                 }
             }
         }
-        buf.lock().unwrap().eof = true;
+        s.buf.lock().unwrap().eof = true;
         n.notify(JOBS_VECTOR);
     });
 }
@@ -237,6 +281,15 @@ struct RealJob {
     out: std::sync::Arc<std::sync::Mutex<Vec<u8>>>,
     reader: Option<std::thread::JoinHandle<()>>,
     status: Option<i64>,
+}
+
+/// Arguments de `JOB_READ` : `flux[ max]` (flux 1 stdout, 2 stderr ; max = octets, illimité par défaut).
+fn read_args(b: &[u8]) -> (u64, usize) {
+    let t = text(b).unwrap_or("1");
+    let mut it = t.split(' ');
+    let which = it.next().and_then(|w| w.parse().ok()).unwrap_or(1);
+    let max = it.next().and_then(|m| m.parse().ok()).unwrap_or(usize::MAX);
+    (which, max)
 }
 
 fn job_id(a: &[u8]) -> Option<u64> {
@@ -458,7 +511,7 @@ impl RealFs {
         };
         drop(cmd);
         let n = self.notifier.clone();
-        let out = Arc::new(Mutex::new(StreamBuf::default()));
+        let out = Arc::new(Stream::default());
         let mut err_buf = None;
         match merged_reader {
             Some(r) => pump_reader(r, Arc::clone(&out), n.clone()),
@@ -466,7 +519,7 @@ impl RealFs {
                 if let Some(o) = child.stdout.take() {
                     pump_reader(o, Arc::clone(&out), n.clone());
                 }
-                let e = Arc::new(Mutex::new(StreamBuf::default()));
+                let e = Arc::new(Stream::default());
                 if let Some(es) = child.stderr.take() {
                     pump_reader(es, Arc::clone(&e), n.clone());
                 }
@@ -504,6 +557,7 @@ impl RealFs {
         let job = self.io_jobs.get_mut(&id?)?;
         Some(match op {
             JOB_WRITE => match &job.stdin {
+                _ if job.status.lock().unwrap().is_some() => err(EPIPE),
                 Some(tx) => {
                     let _ = tx.send(b.to_vec());
                     ok()
@@ -515,9 +569,10 @@ impl RealFs {
                 ok()
             }
             JOB_READ => {
-                let buf = if b == b"2" { job.err.as_ref() } else { Some(&job.out) };
+                let (which, max) = read_args(b);
+                let buf = if which == 2 { job.err.as_ref() } else { Some(&job.out) };
                 match buf {
-                    Some(buf) => data(std::mem::take(&mut buf.lock().unwrap().data)),
+                    Some(buf) => data(buf.take(max)),
                     None => data(Vec::new()),
                 }
             }
@@ -530,10 +585,19 @@ impl RealFs {
                         libc::kill(job.pid as libc::pid_t, libc::SIGTERM);
                     }
                 }
+                // libère les lecteurs bloqués par la contre-pression
+                job.out.abandon();
+                if let Some(e) = &job.err {
+                    e.abandon();
+                }
                 ok()
             }
             FORGET => {
                 if job.status.lock().unwrap().is_some() {
+                    job.out.abandon();
+                    if let Some(e) = &job.err {
+                        e.abandon();
+                    }
                     self.io_jobs.remove(&id?);
                 }
                 ok()
@@ -609,7 +673,7 @@ impl Fs for RealFs {
 
     fn busy(&self) -> bool {
         self.io_jobs.values().any(|j| {
-            j.status.lock().unwrap().is_none() || !j.out.lock().unwrap().eof || j.err.as_ref().is_some_and(|e| !e.lock().unwrap().eof)
+            j.status.lock().unwrap().is_none() || !j.out.buf.lock().unwrap().eof || j.err.as_ref().is_some_and(|e| !e.buf.lock().unwrap().eof)
         })
     }
 
@@ -1002,7 +1066,7 @@ impl MemFs {
         let r = match op {
             JOB_WRITE => {
                 if job.status.is_some() {
-                    return err(EINVAL);
+                    return err(EPIPE);
                 }
                 if job.cat {
                     job.out.data.extend_from_slice(b);
@@ -1016,8 +1080,15 @@ impl MemFs {
                 ok()
             }
             JOB_READ => {
-                let buf = if b == b"2" { job.err.as_mut() } else { Some(&mut job.out) };
-                return buf.map_or_else(|| data(Vec::new()), |s| data(std::mem::take(&mut s.data)));
+                let (which, max) = read_args(b);
+                let buf = if which == 2 { job.err.as_mut() } else { Some(&mut job.out) };
+                return buf.map_or_else(
+                    || data(Vec::new()),
+                    |s| {
+                        let rest = s.data.split_off(s.data.len().min(max));
+                        data(std::mem::replace(&mut s.data, rest))
+                    },
+                );
             }
             JOB_STATE => return (job_state(job.status.is_none(), &job.out, job.err.as_ref()), Vec::new()),
             POLL | WAIT => return (job.status.unwrap_or(-EAGAIN), Vec::new()),
@@ -1380,6 +1451,29 @@ mod tests {
         assert_eq!(r.call(POLL, &id, b"").0, 143);
         // programme introuvable
         assert_eq!(r.call(JOB_START, b"pas-un-programme-xyz\0", b"").0, -ENOENT);
+    }
+
+    #[test]
+    fn real_io_jobs_apply_backpressure_and_bounded_reads() {
+        let mut r = RealFs::default();
+        // un programme bavard (yes) : le lecteur s'arrête vers 1 Mo non lu, le programme attend
+        let (id, _) = r.call(JOB_START, b"yes\0", b"");
+        let id = id.to_string().into_bytes();
+        wait_state(&mut r, &id, |s| s & JOB_OUT_DATA != 0);
+        std::thread::sleep(Duration::from_millis(200));
+        let pending = r.io_jobs.values().next().unwrap().out.buf.lock().unwrap().data.len();
+        assert!(pending < STREAM_LIMIT + 8192, "{pending}");
+        // lecture bornée
+        assert_eq!(r.call(JOB_READ, &id, b"1 10").1.len(), 10);
+        // arrêt : le lecteur bloqué est libéré, le flux se termine
+        r.call(KILL, &id, b"");
+        wait_state(&mut r, &id, |s| s & JOB_RUNNING == 0 && s & JOB_OUT_EOF != 0);
+        assert_eq!(r.call(POLL, &id, b"").0, 143);
+        // écrire à un programme fini : EPIPE
+        let (id, _) = r.call(JOB_START, b"true\0", b"");
+        let id = id.to_string().into_bytes();
+        wait_state(&mut r, &id, |s| s & JOB_RUNNING == 0);
+        assert_eq!(r.call(JOB_WRITE, &id, b"x").0, -EPIPE);
     }
 
     #[test]

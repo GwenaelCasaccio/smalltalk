@@ -2,7 +2,7 @@ PipeStage(cat)
 'un'
 'deux'
 nil
-'undeux'
+''
 0
 PipeStage
 'a b
@@ -21,3 +21,13 @@ true
 ''
 false
 false
+#stop
+143
+143
+143
+true
+143
+'fini
+'
+true
+0

@@ -8,7 +8,7 @@ Object extend [
  programme) lève le vecteur 19 de la VM, dont le handler (Job handleEvents) réveille les processus
  qui attendent un job (Waiters, manipulée interruptions masquées)."
 Object subclass: Job [
-  | id command status reported gone merged sem outAll errAll outFresh errFresh outEof errEof |
+  | id command status reported gone merged sem outAll errAll outFresh errFresh outEof errEof streamed |
   Table := OrderedCollection new.
   Keep := 20.
   "Table est partagée par tous les processus : toujours manipulée sous Lock (non réentrant)"
@@ -91,16 +91,21 @@ Object subclass: Job [
   wake [ sem signal ]
 
   "--- état : récupère sans attendre ce que le système a reçu"
+  "par morceaux de 64 Ko : tout ce qui est disponible, ou un seul morceau pour un job lu en flux
+   (nextChunk : pas d'historique, la mémoire reste bornée même pour un programme bavard)"
   pull [
-    | o e st p |
+    | o e st p more |
     gone ifTrue: [^self].
-    o := Fs data: 40 a: id printString b: '1'.
-    o isEmpty ifFalse: [outAll nextPutAll: o. outFresh nextPutAll: o].
-    merged ifFalse: [
-      e := Fs data: 40 a: id printString b: '2'.
-      e isEmpty ifFalse: [errAll nextPutAll: e. errFresh nextPutAll: e]].
-    st := Fs sys: 41 a: id printString b: nil.
-    st < 0 ifTrue: [^self].
+    more := true.
+    [more] whileTrue: [
+      o := Fs data: 40 a: id printString b: '1 65536'.
+      o isEmpty ifFalse: [streamed == true ifFalse: [outAll nextPutAll: o]. outFresh nextPutAll: o].
+      merged ifFalse: [
+        e := Fs data: 40 a: id printString b: '2 65536'.
+        e isEmpty ifFalse: [errAll nextPutAll: e. errFresh nextPutAll: e]].
+      st := Fs sys: 41 a: id printString b: nil.
+      st < 0 ifTrue: [^self].
+      more := streamed ~~ true and: [(st bitAnd: 6) ~= 0]].
     outEof := (st bitAnd: 8) ~= 0.
     errEof := (st bitAnd: 16) ~= 0.
     (status isNil and: [(st bitAnd: 1) = 0]) ifTrue: [
@@ -112,7 +117,8 @@ Object subclass: Job [
   "programme fini et sorties entièrement reçues"
   isDone [ self pull. ^status notNil and: [outEof and: [errEof]] ]
   status [ self pull. ^status ]
-  "toute la sortie reçue jusqu'ici (stderr comprise pour un job d'arrière-plan)"
+  "toute la sortie reçue jusqu'ici (stderr comprise pour un job d'arrière-plan ; sauf ce qui a été
+   lu en flux par nextChunk)"
   output [ self pull. ^outAll contents ]
   errorOutput [ self pull. ^errAll contents ]
   "reçu depuis le dernier appel, sans attendre"
@@ -164,6 +170,7 @@ Object subclass: Job [
   "prochain morceau de sortie (attend qu'il arrive), nil à la fin"
   nextChunk [
     | s |
+    streamed := true.
     self waitUntil: [self pull. outFresh size > 0 or: [self isDone]].
     s := self readAvailable.
     ^s isEmpty ifTrue: [nil] ifFalse: [s]
@@ -203,15 +210,34 @@ Object subclass: Job [
 ]
 
 "étape de pipe en cours : un programme dont la sortie alimente l'étape suivante au fil de l'eau ;
- son résultat (ProcessResult) n'est attendu qu'à l'affichage ou par asPipeInput"
+ son résultat (ProcessResult) n'est attendu qu'à l'affichage ou par asPipeInput. Arrêt en cascade :
+ interrompue pendant qu'on l'attend, l'étape arrête sa pompe, son programme puis l'amont (abort) ;
+ si son programme se termine avant la fin de l'amont, la pompe arrête l'amont (comme SIGPIPE). Une
+ source appartenant à l'utilisateur (Job open:, run background:) n'est pas tuée : on cesse de la lire."
 Object subclass: PipeStage [
-  | job |
+  | job upstream pump |
   PipeStage class >> on: aJob [ ^self basicNew setJob: aJob ]
   setJob: aJob [ job := aJob ]
+  "source et processus pompe (Pipe exec: au fil de l'eau)"
+  upstream: aSource pump: aProcess [ upstream := aSource. pump := aProcess ]
   job [ ^job ]
+  upstream [ ^upstream ]
+  pump [ ^pump ]
   isStreamSource [ ^true ]
-  nextChunk [ ^job nextChunk ]
-  result [ | r | r := job result. job forget. ^r ]
+  nextChunk [ ^[job nextChunk] ifCurtailed: [self abort] ]
+  result [ | r | r := [job result] ifCurtailed: [self abort]. job forget. ^r ]
+  "arrête cette étape et, en cascade, les étapes en amont"
+  abort [
+    | p |
+    p := pump. pump := nil.
+    (p notNil and: [p ~~ Processor activeProcess]) ifTrue: [p terminate].
+    job kill.
+    self abortUpstream
+  ]
+  abortUpstream [ | u | u := upstream. upstream := nil. u isNil ifFalse: [u abortPipe] ]
+  abortPipe [ self abort ]
+  "fin de la pompe"
+  pumpDone [ pump := nil ]
   asPipeInput [ ^self result output ]
   output [ ^self result output ]
   status [ ^self result status ]

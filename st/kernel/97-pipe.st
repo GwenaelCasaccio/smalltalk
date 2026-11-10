@@ -92,18 +92,28 @@ Pipe subclass: ExecPipe [
     v := x asPipeInput.
     ^Fs exec: words stdin: (v isString ifTrue: [v] ifFalse: [(String new: 0) joinLines: v])
   ]
-  "une pompe (processus) transmet chaque morceau de la source au programme"
+  "une pompe (processus) transmet chaque morceau de la source au programme ; si le programme se
+   termine avant la fin de la source (écriture impossible), l'amont est arrêté"
   stream: src into: words [
-    | j |
+    | j stage p |
     j := Job launch: words options: 'merge'.
-    [| c |
-     [(c := src nextChunk) notNil] whileTrue: [j write: c].
-     j closeInput] fork.
-    ^PipeStage on: j
+    stage := PipeStage on: j.
+    p := [| c |
+      [[(c := src nextChunk) notNil] whileTrue: [j write: c].
+       j closeInput]
+        on: Error do: [:e | stage abortUpstream].
+      stage pumpDone] newProcess.
+    stage upstream: src pump: p.
+    p resume.
+    ^stage
   ]
 ]
 
-Object extend [ isStreamSource [ ^false ] ]
+Object extend [
+  isStreamSource [ ^false ]
+  "arrêt en cascade d'un pipe : rien pour une source qui n'appartient pas au pipe (Job, valeur)"
+  abortPipe [ ]
+]
 
 Command extend [
   | stage [ ^self value | stage ]
