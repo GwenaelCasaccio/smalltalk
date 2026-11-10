@@ -7,6 +7,8 @@ Object subclass: Job [
   | id command status output reported shown gone |
   Table := OrderedCollection new.
   Keep := 20.
+  "Table est partagée par tous les processus : toujours manipulée sous Lock (non réentrant)"
+  Lock := Semaphore forMutualExclusion.
   Job class >> start: argv stdin: input [
     | a st j line |
     a := ''. line := ''.
@@ -14,34 +16,39 @@ Object subclass: Job [
     st := Fs sys: 31 a: a b: input.
     st < 0 ifTrue: [^FileError code: 0 - st path: argv first].
     j := self basicNew setId: st command: line.
-    Table add: j.
+    Lock critical: [Table add: j].
     ^j
   ]
   "le job numéro n, ou RunError"
   Job class >> at: n [
-    1 to: Table size do: [:i | (Table at: i) id = n ifTrue: [^Table at: i]].
-    ^RunError signal: 'no such job: ' , n printString
+    | found |
+    found := Lock critical: [Table detect: [:j | j id = n] ifNone: [nil]].
+    found isNil ifTrue: [^RunError signal: 'no such job: ' , n printString].
+    ^found
   ]
-  Job class >> all [ Table do: [:j | j refresh]. ^(Table reject: [:j | j gone]) asArray ]
+  Job class >> all [ ^Lock critical: [Table do: [:j | j refresh]. (Table reject: [:j | j gone]) asArray] ]
   "oublie les jobs terminés"
   Job class >> prune [
-    Table do: [:j | j isRunning ifFalse: [j forget]].
-    Table := Table reject: [:j | j gone].
-    ^Table asArray
+    ^Lock critical: [
+      Table do: [:j | j isRunning ifFalse: [j forget]].
+      Table := Table reject: [:j | j gone].
+      Table asArray]
   ]
   "ne garde que les Keep derniers jobs terminés déjà signalés"
   Job class >> trim [
-    | old |
-    old := Table select: [:j | j isRunning not and: [j reported]].
-    1 to: old size - Keep do: [:i | (old at: i) forget].
-    Table := Table reject: [:j | j gone]
+    Lock critical: [| old |
+      old := Table select: [:j | j isRunning not and: [j reported]].
+      1 to: old size - Keep do: [:i | (old at: i) forget].
+      Table := Table reject: [:j | j gone]]
   ]
   "affiche (une seule fois) les jobs terminés depuis le dernier prompt"
   Job class >> reportFinished [
-    Table do: [:j |
-      (j isRunning not and: [j reported not]) ifTrue: [
-        j markReported.
-        (Ansi wrap: '[' , j id printString , '] ' , j statusString , '  ' , j command with: '2') displayNl]].
+    | done |
+    done := Lock critical: [
+      Table select: [:j | j isRunning not and: [j reported not]]].
+    done do: [:j |
+      j markReported.
+      (Ansi wrap: '[' , j id printString , '] ' , j statusString , '  ' , j command with: '2') displayNl].
     self trim
   ]
   setId: n command: c [ id := n. command := c. status := nil. output := ''. reported := false. shown := 0. gone := false ]

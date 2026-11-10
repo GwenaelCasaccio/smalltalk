@@ -65,6 +65,8 @@
                 (oop-at-put! p 2 (st-int 2))
                 (oop-at-put! p 4 (st-int 0))
                 (oop-at-put! p 6 (st-int 1))
+                (if (!= st-sys-early 0) (oop-at-put! p 9 st-sys-early))
+                (set! st-sys-early 0)
                 (procs-add! p)
                 (set! ip-proc p)
                 1))))
@@ -93,6 +95,26 @@
         (ctx-load! (oop-at p 0))
         (if (= (oop-at p 7) (st-int 1)) (set! st-irq-mask 1) (st-irq-unmask!))))
   (proc-set-state! p 2))
+
+; résultat du dernier appel système : champ `sysResult` (9) du processus actif, ou `st-sys-early`
+; avant la création du processus principal (repris par `sched-ensure-main!`) ; nil = vide
+(define st-sys-early 0)
+(define (st-sys-result)
+  (cond ((!= ip-proc 0) (oop-at ip-proc 9))
+        ((= st-sys-early 0) st-nil)
+        (else st-sys-early)))
+(define (st-sys-result! s)
+  (if (= ip-proc 0) (set! st-sys-early s) (oop-at-put! ip-proc 9 s)))
+; copie le résultat de la VM (opérations LEN 20 / FETCH 21) dans le processus actif
+(define (st-sys-capture!)
+  (let ((len (sys 20 0 0 0 0)))
+    (if (= len 0)
+        (st-sys-result! st-nil)
+        (begin
+          (gc-ensure! (+ 32 len))
+          (let ((s (oop-alloc cls-string fmt-bytes len)))
+            (sys 21 (+ s 24) len 0 0)
+            (st-sys-result! s))))))
 
 ; processus idle : `[Processor primIdle] repeat` en priorité 0, créé au premier besoin
 (define st-idle-proc 0)
@@ -360,22 +382,23 @@
            (set! i (+ i 1)))
          (prim-return! argc arr)))
       ((= n 134)
-       ; Fs class>>primSys:a:b: : appel système avec deux chaînes (ou nil) ; renvoie le statut
+       ; Fs class>>primSys:a:b: : appel système avec deux chaînes (ou nil) ; renvoie le statut.
+       ; Le résultat de longueur variable est aussitôt copié dans le processus actif (voir
+       ; `st-sys-result!`) : un changement de processus avant `primFetch` ne le perd pas.
        (let ((op (arg! argc 1)) (a (arg! argc 2)) (b (arg! argc 3)))
          (if (and (int? op) (or (= a st-nil) (bytes-obj? a)) (or (= b st-nil) (bytes-obj? b)))
-             (prim-return!
-              argc
-              (st-int (sys (int-val op)
-                           (if (= a st-nil) 0 (+ a 24)) (if (= a st-nil) 0 (oop-size a))
-                           (if (= b st-nil) 0 (+ b 24)) (if (= b st-nil) 0 (oop-size b)))))
+             (let ((st (sys (int-val op)
+                            (if (= a st-nil) 0 (+ a 24)) (if (= a st-nil) 0 (oop-size a))
+                            (if (= b st-nil) 0 (+ b 24)) (if (= b st-nil) 0 (oop-size b)))))
+               (st-sys-capture!)
+               (prim-return! argc (st-int st)))
              0)))
       ((= n 135)
-       ; Fs class>>primFetch : le résultat de longueur variable du dernier appel, en String
-       (let ((len (sys 20 0 0 0 0)))
-         (gc-ensure! (+ 32 len))
-         (let ((s (oop-alloc cls-string fmt-bytes len)))
-           (sys 21 (+ s 24) len 0 0)
-           (prim-return! argc s))))
+       ; Fs class>>primFetch : le résultat de longueur variable du dernier appel du processus
+       (let ((s (st-sys-result)))
+         (if (= s st-nil)
+             (begin (gc-ensure! 64) (prim-return! argc (oop-alloc cls-string fmt-bytes 0)))
+             (prim-return! argc s))))
       ((= n 136)
        ; Object>>primFail: message : erreur sans trace (erreurs de fichiers) ; récupérable dans le REPL
        (repl-color! "31")

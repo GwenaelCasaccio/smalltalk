@@ -195,10 +195,11 @@ Object subclass: Compiler [
 TextCollector extend [
   "la sortie va dans aStream (un WriteStream, ou tout objet qui comprend nextPutAll:) pendant aBlock"
   redirectTo: aStream during: aBlock [
-    | old |
-    old := Redirect.
-    Redirect := aStream.
-    ^aBlock ensure: [Redirect := old]
+    | env old |
+    env := Processor activeProcess environment.
+    old := env at: #transcript ifAbsent: [nil].
+    env at: #transcript put: aStream.
+    ^aBlock ensure: [env at: #transcript put: old]
   ]
   "capture la sortie de aBlock et la renvoie"
   capture: aBlock [
@@ -207,5 +208,5 @@ TextCollector extend [
     self redirectTo: s during: aBlock.
     ^s contents
   ]
-  isRedirected [ ^Redirect notNil ]
+  isRedirected [ ^self redirect notNil ]
 ]

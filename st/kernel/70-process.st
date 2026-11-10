@@ -1,7 +1,16 @@
 "Noyau : processus, sémaphores, Processor"
 
 Object subclass: Process [
-  | ctx priority state name seq sem main mask |
+  | ctx priority state name seq sem main mask env sysResult |
+  "variables propres au processus (redirection du Transcript, répertoire courant, statut…) ;
+   un processus créé par newProcess hérite d'une copie de celles de son créateur"
+  environment [ ^env ifNil: [env := Dictionary new] ]
+  inheritEnvironmentFrom: aProcess [
+    | d |
+    d := Dictionary new.
+    aProcess environment keysAndValuesDo: [:k :v | d at: k put: v].
+    env := d
+  ]
   priority [ ^priority ]
   priority: n [ <primitive: 115> ^self error: 'bad priority' ]
   name [ ^name ]
@@ -24,7 +33,8 @@ Object subclass: Process [
 ]
 
 BlockClosure extend [
-  newProcess [ <primitive: 110> ^self error: 'a process block takes no argument' ]
+  newProcess [ ^self primNewProcess inheritEnvironmentFrom: Processor activeProcess; yourself ]
+  primNewProcess [ <primitive: 110> ^self error: 'a process block takes no argument' ]
   fork [ ^self newProcess resume; yourself ]
   forkAt: aPriority [ | p | p := self newProcess. p priority: aPriority. p resume. ^p ]
 ]

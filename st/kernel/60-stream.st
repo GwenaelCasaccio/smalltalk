@@ -61,14 +61,21 @@ Stream subclass: ReadStream [
 ]
 
 Stream subclass: TextCollector [
-  "Redirect : flux qui reçoit la sortie à la place du terminal (voir redirectTo:during:)"
-  Redirect := nil.
-  nextPut: c [ Redirect isNil ifTrue: [self primPutChar: c value] ifFalse: [Redirect nextPut: c] ]
+  "redirect : flux qui reçoit la sortie à la place du terminal, propre à chaque processus
+   (variable #transcript de son environnement, héritée par les processus qu'il crée ; voir
+   redirectTo:during:)"
+  redirect [
+    Processor isNil ifTrue: [^nil].
+    ^Processor activeProcess environment at: #transcript ifAbsent: [nil]
+  ]
+  nextPut: c [ | r | r := self redirect. r isNil ifTrue: [self primPutChar: c value] ifFalse: [r nextPut: c] ]
   nextPutAll: aString [ self show: aString ]
   show: aString [
-    Redirect isNil
+    | r |
+    r := self redirect.
+    r isNil
       ifTrue: [self primPutString: aString displayString]
-      ifFalse: [Redirect nextPutAll: aString displayString]
+      ifFalse: [r nextPutAll: aString displayString]
   ]
   showCr: aString [ self show: aString. self nl ]
   display: x [ self show: x displayString ]

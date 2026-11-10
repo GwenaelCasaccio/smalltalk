@@ -42,7 +42,6 @@ String extend [
 
 "Système d'exploitation : appels système (instruction Sys) ; toutes les erreurs lèvent FileError"
 Object subclass: Fs [
-  Status := 0.
   Fs class >> primSys: op a: a b: b [ <primitive: 134> ^-38 ]
   Fs class >> primFetch [ <primitive: 135> ^'' ]
 
@@ -118,11 +117,14 @@ Object subclass: Fs [
   Fs class >> append: p with: aString [ ^self call: 13 a: p b: aString ]
   "exécute une commande par sh (stdin fermé, erreurs fusionnées) ; renvoie la sortie, le code de sortie est dans `status`"
   Fs class >> run: cmd [
-    Status := self sys: 14 a: cmd b: nil.
-    Status < 0 ifTrue: [^FileError code: 0 - Status path: cmd].
+    | st |
+    st := self sys: 14 a: cmd b: nil.
+    Processor activeProcess environment at: #fsStatus put: st.
+    st < 0 ifTrue: [^FileError code: 0 - st path: cmd].
     ^self primFetch
   ]
-  Fs class >> status [ ^Status ]
+  "code de sortie du dernier `run:` de ce processus"
+  Fs class >> status [ ^Processor activeProcess environment at: #fsStatus ifAbsent: [0] ]
   "valeur d'une variable d'environnement, ou nil"
   Fs class >> getenv: name [ ^(self sys: 15 a: name b: nil) < 0 ifTrue: [nil] ifFalse: [self primFetch] ]
   Fs class >> setenv: name to: value [ self call: 17 a: name b: value. ^value ]
