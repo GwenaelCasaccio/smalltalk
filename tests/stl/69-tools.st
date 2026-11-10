@@ -119,6 +119,11 @@ a * 7'.
   "hiérarchie indentée"
   (br classList labels detect: [:l | l endsWith: ' Pt'] ifNone: [nil]) printNl.
   (br classList labels first) printNl.
+  "enregistrement de la classe (fileOut, menu du Browser)"
+  Fs mkdir: '/fo'. Fs chdir: '/fo'.
+  br fileOutCurrent.
+  d message printNl.
+  ((Fs read: '/fo/Pt.st') = Pt fileOutString) printNl.
   "senders / implementors"
   br selList selectItem: #sum.
   br implementorsOfSelected.

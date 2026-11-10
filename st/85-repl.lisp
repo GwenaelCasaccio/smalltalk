@@ -11,12 +11,46 @@
         (let ((i 0))
           (while (and (< i (vec-len items)) (= load-ok 1) (= st-abort 0) (not st-quit))
             (load-item! (vec-get items i))
+            (if (and (= load-ok 1) (= (node-kind (vec-get items i)) n-class))
+                (st-log-class-item! (vec-get items i)))
             (set! i (+ i 1)))))
     (if (!= st-abort 0) (set! load-ok 0))
     load-ok))
 
+; classe tapée en session interactive (syntaxe GNU) : journalisée (ChangeLog, si actif) —
+; définition pour `subclass:`, puis chacune de ses méthodes
+; (ChangeLog et la classe sont relus avant chaque envoi : un envoi peut déclencher un GC)
+(define (st-log-class-item! it)
+  (let ((kind (node-d it)) (items (node-c it)) (i 0))
+    (if (!= (find-class (node-b it)) 0)
+        (begin
+          (if (= kind 0)
+              (st-send1 (oop-at (global-find "ChangeLog") 1) (st-symbol "logDefinition:") (find-class (node-b it))))
+          (while (< i (vec-len items))
+            (let ((m (vec-get items i)))
+              (if (and (= (node-kind m) n-method) (!= (node-g m) 0))
+                  (let ((src (st-string (node-g m))))
+                    (st-send2 (oop-at (global-find "ChangeLog") 1) (st-symbol "logSource:in:") src
+                              (if (or (= kind 2) (= (node-f m) 1))
+                                  (oop-class (find-class (node-b it)))
+                                  (find-class (node-b it)))))))
+            (set! i (+ i 1)))))))
+
+; rejoue le journal des changements (journalisation coupée), puis l'active
+(define (st-replay-changes!)
+  (st-eval! "ChangeLog enabled: false. ChangeLog startupText")
+  (if (bytes-obj? st-result)
+      (let ((text (oop-cstr st-result)))
+        (if (= (st-eval! text) 0)
+            (begin
+              (put-str "(journal des changements : erreur au rechargement)")
+              (putchar 10)))))
+  (set! st-abort 0)
+  (st-eval! "ChangeLog enabled: true"))
+
 (define (st-repl!)
   (set! repl-mode 1)
+  (st-replay-changes!)
   (st-eval! "Smalltalk enableInterrupts")
   (st-eval! "Shell banner")
   (let ((go 1))
@@ -53,5 +87,6 @@
 ; bureau plein écran (`st --gui`) : comme le REPL, mais lance directement `Desktop open`
 (define (st-gui!)
   (set! repl-mode 1)
+  (st-replay-changes!)
   (st-eval! "Smalltalk enableInterrupts")
   (st-eval! "Desktop open"))

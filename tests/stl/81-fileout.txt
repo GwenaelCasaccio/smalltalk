@@ -1,0 +1,33 @@
+Object subclass: Pt2 [
+  | x y |
+  Count := nil.
+
+  Pt2 class >> origin [ ^self new x: 0 ]
+
+  x [ ^x ]
+
+  x: v [ x := v ]
+]
+
+double [
+  ^x * 2
+]
+42
+'Pt2.st'
+true
+Pt2 extend [
+  triple [ ^x * 3 ]
+]
+Pt2 class extend [
+  unit [ ^self new x: 1 ]
+]
+Eval [ Pt2 removeSelector: #double ]
+Object subclass: Pt3 [
+]
+Object subclass: Pt3 [
+  | a b |
+]
+
+false
+''
+nil

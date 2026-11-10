@@ -415,11 +415,18 @@ Object subclass: Browser [
     sel isNil ifFalse: [MethodList openIn: desktop title: 'Implementors de ', sel methods: (Smalltalk implementorsOf: sel)]
   ]
   menuEntries [
-    ^Array
-      with: 'Accepter (Ctrl-S)' -> [self accept]
-      with: 'Supprimer la méthode' -> [self removeSelected]
-      with: 'Senders' -> [self sendersOfSelected]
-      with: 'Implementors' -> [self implementorsOfSelected]
+    ^{'Accepter (Ctrl-S)' -> [self accept].
+      'Supprimer la méthode' -> [self removeSelected].
+      'Senders' -> [self sendersOfSelected].
+      'Implementors' -> [self implementorsOfSelected].
+      'Enregistrer la classe (fileOut)' -> [self fileOutCurrent]}
+  ]
+  "écrit la classe courante dans Nom.st (répertoire courant du processus)"
+  fileOutCurrent [
+    | p |
+    current isNil ifTrue: [^desktop message: 'Choisir une classe'].
+    p := current fileOut.
+    desktop message: 'Enregistré : ', (Fs absolute: p)
   ]
   handleKey: ev [
     ((Key ctrl: ev) and: [(Key code: ev) = 115]) ifTrue: [self accept. ^true].

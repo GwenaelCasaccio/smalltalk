@@ -43,6 +43,8 @@ false
 ]'
 '  Pt'
 'Object'
+'Enregistré : /fo/Pt.st'
+true
 'Implementors de sum'
 'Senders de sum'
 (Pt>>x )

@@ -454,3 +454,24 @@ fn compiler_and_reflection_from_the_repl() {
     assert!(out.contains("=> 'bar [ ^1 + 1 ]'\n"), "{out:?}");
     assert!(out.contains("Error: line 1: expression expected") && out.contains("=> 3\n"), "{out:?}");
 }
+
+#[test]
+fn code_written_in_a_session_is_replayed_in_the_next_one() {
+    // session 1 : une classe tapée au REPL, une méthode compilée, une supprimée ; le journal est affiché
+    let keys = typed(concat!(
+        "Object subclass: Acc [ | n | n [ ^n ifNil: [0] ] add: k [ n := self n + k ] ]\n",
+        "Acc compile: 'twice [ ^self n * 2 ]'\n",
+        "Acc compile: 'gone [ ^1 ]'\n",
+        "Acc removeSelector: #gone\n",
+        "Transcript show: '<<', '<', ChangeLog contents, '>>', '>'. 0\n"
+    ));
+    let out = home_session(home_fs(&[]), keys);
+    // marqueurs assemblés à l'exécution : absents de l'écho de la ligne tapée
+    let log = &out[out.find("<<<").unwrap() + 3..out.find(">>>").unwrap()];
+    assert!(log.contains("Object subclass: Acc") && log.contains("twice") && log.contains("removeSelector: #gone"), "{log}");
+    // session 2 : le journal est rejoué au démarrage
+    let fs = home_fs(&[("/home/me/.st_changes", log)]);
+    let out = home_session(fs, typed("(Acc new add: 5; add: 2; yourself) twice\n(Acc includesSelector: #gone)\n"));
+    assert!(out.contains("=> 14"), "{out}");
+    assert!(out.contains("=> false"), "{out}");
+}
