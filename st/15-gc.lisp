@@ -63,6 +63,7 @@
   (if ip-proc (set! ip-proc (gc-forward ip-proc)))
   (if st-irq-rcv (set! st-irq-rcv (gc-forward st-irq-rcv)))
   (if st-irq-method (set! st-irq-method (gc-forward st-irq-method)))
+  (if st-idle-proc (set! st-idle-proc (gc-forward st-idle-proc)))
   (let ((i 0))
     (while (< i (vec-len st-roots))
       (vec-set! st-roots i (gc-forward (vec-get st-roots i)))

@@ -169,6 +169,11 @@ pub(crate) fn drain() {
     while unsafe { libc::read(fd, buf.as_mut_ptr().cast(), buf.len()) } > 0 {}
 }
 
+/// Un signal reçu attend-il d'être récupéré ?
+pub(crate) fn any() -> bool {
+    PENDING.load(Ordering::Relaxed) != 0
+}
+
 /// Récupère les vecteurs reçus depuis le dernier appel. Le tube est vidé *avant* de lire
 /// `PENDING` : un signal reçu entre les deux laisse au pire un réveil en trop, jamais un bit sans
 /// réveil.

@@ -13,6 +13,9 @@ mod tests;
 
 /// Nombre de vecteurs d'interruption.
 pub const VECTORS: u64 = 32;
+/// IF ouvert sans rien à livrer : les signaux asynchrones sont sondés au plus toutes les
+/// `SIGNAL_POLL` instructions.
+const SIGNAL_POLL: u64 = 1024;
 /// Vecteur des tranches de temps (`SetQuantum`), sans signal POSIX.
 pub const TICK: u64 = 30;
 /// `SetHandler` avec cette adresse retire le handler.
@@ -68,7 +71,8 @@ pub struct Vm {
     quantum: u64,
     quantum_left: u64,
     /// Seul test fait à chaque instruction : le chemin lent (`slow_path` : fin de tranche,
-    /// livraison) tourne quand il atteint 0. Armé à 1 quand `watch`, sinon au reste de la tranche ;
+    /// livraison) tourne quand il atteint 0. Armé (`arm`) au reste de la tranche ; à 1 si une
+    /// interruption est livrable ; au plus `SIGNAL_POLL` si IF est ouvert avec un handler.
     /// `armed` = valeur d'armement (pour décompter la tranche).
     countdown: u64,
     armed: u64,
@@ -142,6 +146,7 @@ impl Vm {
             return Err(VmError::BadVector(n));
         }
         self.pending |= 1 << n;
+        self.resync();
         Ok(())
     }
 
@@ -503,9 +508,7 @@ impl Vm {
     fn set_if(&mut self, on: bool) {
         self.if_flag = on;
         self.watch = on && self.handled != 0;
-        // décompte les instructions déjà faites de la tranche, puis réarme
-        self.quantum_left -= self.armed - self.countdown;
-        self.arm();
+        self.resync();
     }
 
     /// Le compte à rebours est arrivé à 0 : décompte de la tranche, fin de tranche, livraison.
@@ -534,8 +537,22 @@ impl Vm {
     }
 
     fn arm(&mut self) {
-        self.armed = if self.watch { 1 } else { self.quantum_left };
-        self.countdown = self.armed;
+        let mut n = self.quantum_left;
+        if self.watch {
+            n = if self.pending & self.handled != 0 || (self.signals && signal::any()) {
+                1
+            } else {
+                n.min(SIGNAL_POLL)
+            };
+        }
+        self.armed = n;
+        self.countdown = n;
+    }
+
+    /// Décompte les instructions déjà faites de la tranche, puis réarme.
+    fn resync(&mut self) {
+        self.quantum_left -= self.armed - self.countdown;
+        self.arm();
     }
 
     /// `Idle` : 0 délai écoulé, 1 entrée, 2 interruption livrable, 3 rien ne peut arriver.

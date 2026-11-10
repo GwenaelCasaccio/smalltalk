@@ -1,7 +1,7 @@
 "Noyau : processus, sémaphores, Processor"
 
 Object subclass: Process [
-  | ctx priority state name seq sem main |
+  | ctx priority state name seq sem main mask |
   priority [ ^priority ]
   priority: n [ <primitive: 115> ^self error: 'bad priority' ]
   name [ ^name ]
@@ -45,6 +45,12 @@ Object subclass: Semaphore [
 
 Object subclass: ProcessScheduler [
   yield [ <primitive: 116> ^self ]
+  "tranches de temps : n instructions de la VM (≈ 100 000 par ms), 0 = aucune ; renvoie l'ancienne"
+  timeSlice: n [ <primitive: 164> ^self error: 'bad time slice' ]
+  timeSlice [ | n | n := self timeSlice: 0. self timeSlice: n. ^n ]
+  defaultTimeSlice [ ^1000000 ]
+  "boucle du processus idle (créé par le runtime)"
+  primIdle [ <primitive: 165> ^self ]
   activeProcess [ <primitive: 117> ^nil ]
   activePriority [ ^self activeProcess priority ]
   lowestPriority [ ^1 ]

@@ -1,8 +1,13 @@
-; Processus et sémaphores. Un Process = [ctx][priority][state][name][seq][sem][main].
+; Processus et sémaphores. Un Process = [ctx][priority][state][name][seq][sem][main][mask].
+; `mask` = masque des interruptions Smalltalk du processus (sauvegardé/restauré au changement,
+; comme IF dans EFLAGS). Tranches de temps (`Processor timeSlice: n`) : le vecteur TICK de la VM
+; (`st-on-tick`) passe la main au suivant de même priorité. Processus idle (priorité 0, créé à la
+; demande) : tourne quand plus rien n'est prêt, attend un signal (`idle`) ; rien ne peut arriver
+; = deadlock.
 ; États : 1 prêt, 2 actif, 3 en attente d'un sémaphore, 4 suspendu, 5 terminé.
 ; Le processus actif garde son contexte dans `ip-ctx` (le champ ctx n'est écrit qu'au changement).
 ; Ordonnancement : priorité la plus haute d'abord, FIFO à priorité égale ; un processus prêt de
-; priorité plus haute préempte immédiatement ; pas de tranches de temps (yield coopératif).
+; priorité plus haute préempte immédiatement ; tranches de temps optionnelles.
 ; Primitives : 110 newProcess 111 resume 112 suspend 113 terminate 115 priority: 116 yield
 ;   117 activeProcess 118 Semaphore>>signal 119 Semaphore>>wait
 ;   122 Context>>primUnwindValue: 125 Object>>primContext (exceptions, étape 12)
@@ -83,16 +88,59 @@
       (begin
         (ctx-save!)
         (oop-at-put! ip-proc 0 ip-ctx)
+        (oop-at-put! ip-proc 7 (st-int st-irq-mask))
         (set! ip-proc p)
-        (ctx-load! (oop-at p 0))))
+        (ctx-load! (oop-at p 0))
+        (if (= (oop-at p 7) (st-int 1)) (set! st-irq-mask 1) (st-irq-unmask!))))
   (proc-set-state! p 2))
 
-; le processus actif ne peut plus tourner : passe au suivant
+; processus idle : `[Processor primIdle] repeat` en priorité 0, créé au premier besoin
+(define st-idle-proc 0)
+(define (sched-idle-proc!)
+  (let ((pc (find-class "Process")) (g (global-find "Processor")))
+    (if (or (= pc 0) (= g 0))
+        0
+        (begin
+          (gc-ensure! 4096)
+          (let ((a (asm-new 0 0)))
+            (asm-op! a op-push-self 0 0)
+            (asm-op! a op-send (asm-lit! a (st-symbol "primIdle")) 0)
+            (asm-op! a op-pop 0 0)
+            (asm-op! a op-jump 0 0)
+            (let ((m (asm-finish! a (st-symbol "idle") cls-object)))
+              (let ((p (new-instance pc)))
+                (oop-at-put! p 0 (new-context m (oop-at (global-find "Processor") 1) st-nil st-nil))
+                (oop-at-put! p 1 (st-int 0))
+                (oop-at-put! p 3 (st-string "idle"))
+                (oop-at-put! p 6 (st-int 0))
+                (proc-ready! p)
+                (procs-add! p)
+                (set! st-idle-proc p)
+                p)))))))
+
+; le processus actif ne peut plus tourner : passe au suivant (le processus idle s'il n'y a rien)
 (define (sched-reschedule!)
   (let ((p (sched-pick)))
+    (if (and (= p 0) (= st-idle-proc 0)) (set! p (sched-idle-proc!)))
     (if (= p 0)
         (st-fail! "deadlock: no runnable process")
         (sched-switch! p))))
+
+; tranche de temps écoulée : au suivant de même priorité (fin de file pour le processus actif)
+(define (sched-timeslice!)
+  (if (!= ip-proc 0)
+      (let ((p (sched-pick)))
+        (if (and (!= p 0) (>= (proc-prio p) (cur-prio)))
+            (begin (proc-ready! ip-proc) (sched-switch! p))))))
+
+; handler du vecteur TICK de la VM (fenêtre de `run!`) ; différé si le processus est masqué
+(define (st-on-tick n)
+  (if st-irq-mask
+      (set! st-irq-pending (| st-irq-pending (<< 1 n)))
+      (sched-timeslice!)))
+
+(define st-quantum 0)
+(define tick-vector 30)
 
 (define (sched-preempt!)
   (let ((p (sched-pick)))
@@ -209,6 +257,24 @@
                    (sched-reschedule!)))
              1)
            0))
+      ((= n 164)
+       ; ProcessScheduler>>timeSlice: n (instructions de la VM, 0 = aucune) ; renvoie l'ancienne
+       (let ((k (arg! argc 1)) (old st-quantum))
+         (if (and (int? k) (>= (int-val k) 0))
+             (begin
+               (set! st-quantum (int-val k))
+               (if (> st-quantum 0)
+                   (set-handler tick-vector st-on-tick)
+                   (set-handler tick-vector -1))
+               (set-quantum st-quantum)
+               (prim-return! argc (st-int old)))
+             0)))
+      ((= n 165)
+       ; ProcessScheduler>>primIdle (processus idle) : attend un signal ; rien ne peut arriver = deadlock
+       (let ((r (idle -1)))
+         (if (= r 2)
+             (prim-return! argc rcv)
+             (st-fail! "deadlock: no runnable process"))))
       ((= n 122)
        ; Context>>primUnwindValue: : le contexte receveur retourne la valeur ; tout ce qui est au-dessus est abandonné
        (if (and (not (int? rcv)) (= (oop-class rcv) cls-context))

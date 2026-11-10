@@ -1,0 +1,9 @@
+0
+'tous avancent'
+0
+'préempté ensuite'
+20000
+0
+(#usr1 )
+(#usr1 #q )
+'réveillé'
