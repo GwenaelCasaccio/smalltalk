@@ -96,6 +96,11 @@ pub const JOB_ERR_DATA: i64 = 4;
 /// Flux terminé et entièrement lu.
 pub const JOB_OUT_EOF: i64 = 8;
 pub const JOB_ERR_EOF: i64 = 16;
+/// Variables d'environnement des programmes lancés ensuite (comme `EXEC_DIR`) : `p1` = entrées
+/// terminées par `\0`, `NOM=valeur` (définie) ou `NOM` (supprimée), appliquées par-dessus
+/// l'environnement du processus ; vide = aucune. Le runtime l'envoie avant chaque lancement
+/// (variables propres à chaque processus Smalltalk).
+pub const EXEC_ENV: u64 = 42;
 /// Vecteur d'interruption levé par les événements des jobs (pas de signal POSIX : SIGSTOP).
 pub const JOBS_VECTOR: u64 = 19;
 
@@ -224,8 +229,24 @@ pub struct RealFs {
     next_job: u64,
     /// Répertoire de travail des programmes lancés (`EXEC_DIR`).
     exec_dir: Option<String>,
+    /// Variables des programmes lancés (`EXEC_ENV`) : `None` = supprimée.
+    exec_env: Vec<(String, Option<String>)>,
     io_jobs: BTreeMap<u64, IoJob>,
     notifier: Notifier,
+}
+
+/// Entrées de `EXEC_ENV`.
+fn parse_exec_env(a: &[u8]) -> Vec<(String, Option<String>)> {
+    a.split(|&c| c == 0)
+        .filter(|e| !e.is_empty())
+        .filter_map(|e| {
+            let e = std::str::from_utf8(e).ok()?;
+            Some(match e.split_once('=') {
+                Some((k, v)) => (k.to_string(), Some(v.to_string())),
+                None => (e.to_string(), None),
+            })
+        })
+        .collect()
 }
 
 /// Job à entrées-sorties pilotées (`JOB_START`) : des threads écrivent l'entrée, lisent les sorties
@@ -422,6 +443,12 @@ impl RealFs {
         cmd.args(&argv[1..]);
         if let Some(d) = &self.exec_dir {
             cmd.current_dir(d);
+        }
+        for (k, v) in &self.exec_env {
+            match v {
+                Some(v) => cmd.env(k, v),
+                None => cmd.env_remove(k),
+            };
         }
         for (k, v) in &self.env {
             match v {
@@ -690,6 +717,10 @@ impl Fs for RealFs {
                 self.exec_dir = (!pa.is_empty()).then(|| pa.to_string());
                 ok()
             }
+            EXEC_ENV => {
+                self.exec_env = parse_exec_env(a);
+                ok()
+            }
             LSTAT_KIND => match std::fs::symlink_metadata(pa) {
                 Ok(m) => (if m.is_symlink() { 2 } else { i64::from(m.is_dir()) }, Vec::new()),
                 Err(e) => io_err(&e),
@@ -816,6 +847,8 @@ pub struct MemFs {
     next_job: u64,
     /// Répertoire de travail des programmes simulés (`EXEC_DIR`, affiché par `pwd`).
     exec_dir: Option<String>,
+    /// Variables des programmes simulés (`EXEC_ENV`, vues par `printenv`).
+    exec_env: Vec<(String, Option<String>)>,
     io_jobs: BTreeMap<u64, MemIoJob>,
     notifier: Notifier,
 }
@@ -862,6 +895,7 @@ impl Default for MemFs {
             jobs: BTreeMap::new(),
             next_job: 0,
             exec_dir: None,
+            exec_env: Vec::new(),
             io_jobs: BTreeMap::new(),
             notifier: Notifier::default(),
         }
@@ -878,10 +912,17 @@ impl MemFs {
             "cat" => (0, input.to_vec()),
             "true" => (0, Vec::new()),
             "false" => (1, Vec::new()),
-            "printenv" => match args.first().and_then(|n| self.env.get(*n)) {
-                Some(v) => (0, format!("{v}\n").into_bytes()),
-                None => (1, Vec::new()),
-            },
+            "printenv" => {
+                let name = args.first().copied().unwrap_or("");
+                let v = match self.exec_env.iter().rev().find(|(k, _)| k == name) {
+                    Some((_, v)) => v.clone(),
+                    None => self.env.get(name).cloned(),
+                };
+                match v {
+                    Some(v) => (0, format!("{v}\n").into_bytes()),
+                    None => (1, Vec::new()),
+                }
+            }
             _ => err(ENOENT),
         }
     }
@@ -1135,6 +1176,10 @@ impl Fs for MemFs {
         }
         if op == EXEC_DIR {
             self.exec_dir = (!pa.is_empty()).then(|| pa.to_string());
+            return ok();
+        }
+        if op == EXEC_ENV {
+            self.exec_env = parse_exec_env(a);
             return ok();
         }
         match op {
@@ -1505,6 +1550,24 @@ mod tests {
         assert_eq!(m.call(POLL, &id, b"").0, 143);
         let (id, _) = m.call(JOB_START, b"echo\0hi\0", b"");
         assert_eq!(m.call(JOB_READ, id.to_string().as_bytes(), b"1").1, b"hi\n");
+    }
+
+    #[test]
+    fn exec_env_sets_and_removes_variables_of_launched_programs() {
+        let mut r = RealFs::default();
+        r.call(EXEC_ENV, b"VM_TEST_A=un\0HOME\0", b"");
+        let (st, out) = r.call(EXEC, b"sh\0-c\0echo \"$VM_TEST_A:${HOME-absent}\"\0", b"");
+        assert_eq!(st, 0);
+        assert_eq!(out, b"un:absent\n");
+        r.call(EXEC_ENV, b"", b"");
+        let (_, out) = r.call(EXEC, b"sh\0-c\0echo \"${VM_TEST_A-rien}\"\0", b"");
+        assert_eq!(out, b"rien\n");
+        // le processus lui-même n'est pas modifié
+        assert!(std::env::var("VM_TEST_A").is_err());
+        let mut m = MemFs::new().with_env("HOME", "/h");
+        m.call(EXEC_ENV, b"X=1\0HOME\0", b"");
+        assert_eq!(m.call(EXEC, b"printenv\0X\0", b""), (0, b"1\n".to_vec()));
+        assert_eq!(m.call(EXEC, b"printenv\0HOME\0", b"").0, 1);
     }
 
     #[test]

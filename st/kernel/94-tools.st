@@ -74,6 +74,20 @@ Object subclass: ToolJob [
   ToolJob class >> grace [ ^Grace ]
   ToolJob class >> grace: ms [ Grace := ms ]
   ToolJob class >> run: aBlock in: aDesktop then: doneBlock [ ^self new start: aBlock in: aDesktop then: doneBlock ]
+  "idem en conservant d'un calcul à l'autre les variables d'environnement du processus nommées par
+   les clés de state (ex. #envOverlay : variables d'environnement propres à un outil) : le calcul
+   les reçoit au départ, et les rend à la fin"
+  ToolJob class >> run: aBlock in: aDesktop keeping: state then: doneBlock [
+    ^self run: [| env r |
+        env := Processor activeProcess environment.
+        state keysAndValuesDo: [:k :v | env at: k put: v].
+        r := aBlock value.
+        state keys do: [:k | state at: k put: (env at: k ifAbsent: [nil])].
+        r]
+      in: aDesktop then: doneBlock
+  ]
+  "état initial à conserver pour un nouvel outil : variables d'environnement de l'appelant"
+  ToolJob class >> newState [ ^Dictionary new at: #envOverlay put: Fs envOverlay; yourself ]
   start: aBlock in: aDesktop then: doneBlock [
     | done |
     desktop := aDesktop. onDone := doneBlock. finished := false. detached := false.
@@ -103,12 +117,13 @@ Object subclass: ToolJob [
 "--- Workspace : éditeur de code + sortie. Ctrl-D do it, Ctrl-P print it, Ctrl-O / Alt-I inspect it ;
  l'évaluation tourne dans un processus à part (ToolJob) : Ctrl-C l'interrompt."
 Object subclass: Workspace [
-  | desktop window editor output job |
+  | desktop window editor output job keep |
   Workspace class >> openIn: aDesktop [ ^self openIn: aDesktop text: '' ]
   Workspace class >> openIn: aDesktop text: aString [ ^aDesktop sync: [self new openIn: aDesktop text: aString] ]
   openIn: aDesktop text: aString [
     | split |
     desktop := aDesktop.
+    keep := ToolJob newState.
     editor := TextView new.
     editor text: aString.
     output := TextView new.
@@ -149,7 +164,7 @@ Object subclass: Workspace [
     self isRunning ifTrue: [^desktop message: 'Évaluation en cours (Ctrl-C pour l''interrompre)'].
     src := editor selectionOrLine.
     window title: 'Workspace *'.
-    job := ToolJob run: [ToolEval evaluate: src for: nil tee: true] in: desktop then: [:r |
+    job := ToolJob run: [ToolEval evaluate: src for: nil tee: true] in: desktop keeping: keep then: [:r |
       job := nil.
       window title: 'Workspace'.
       self show: r.
@@ -498,7 +513,7 @@ Object subclass: ShellOutput [
 ]
 
 Object subclass: ShellTool [
-  | desktop window output input cwd number job |
+  | desktop window output input cwd number job keep |
   Count := 0.
   ShellTool class >> openIn: aDesktop [ ^aDesktop sync: [self new openIn: aDesktop] ]
   desktop [ ^desktop ]
@@ -513,6 +528,8 @@ Object subclass: ShellTool [
     Count := Count + 1.
     number := Count.
     cwd := Fs cwdOrNil.
+    "variables d'environnement propres à ce shell (export dans un shell : pas dans les autres)"
+    keep := ToolJob newState.
     output := OutputView new.
     output readOnly: true.
     input := LineInput new.
@@ -550,6 +567,7 @@ Object subclass: ShellTool [
         "le texte du résultat dépend du processus (ex. pwd) : calculé ici, pas dans l'interface"
         Array with: r with: Fs cwdOrNil with: (self resultText: r)]
       in: desktop
+      keeping: keep
       then: [:a | job := nil. self show: (a at: 1) text: (a at: 3) cwd: (a at: 2)]
   ]
   resultText: r [

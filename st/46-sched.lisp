@@ -533,6 +533,14 @@
        ; Fs class>>primSys:a:b:dir: : idem, le programme lancé (RUN, EXEC…) travaille dans `dir`
        ; (EXEC_DIR envoyé dans la même primitive : pas de changement de processus entre les deux)
        (if (and (st-sys-args-ok? argc 3) (bytes-obj? (arg! argc 4))) (st-sys-prim! argc (arg! argc 4)) 0))
+      ((= n 177)
+       ; Fs class>>primSys:a:b:dir:env: : idem avec les variables d'environnement du processus
+       ; (EXEC_ENV, entrées `NOM=valeur\0` ou `NOM\0`), toujours dans la même primitive
+       (if (and (st-sys-args-ok? argc 3) (bytes-obj? (arg! argc 4)) (bytes-obj? (arg! argc 5)))
+           (begin
+             (sys 42 (sys-ptr (arg! argc 5)) (sys-len (arg! argc 5)) 0 0)
+             (st-sys-prim! argc (arg! argc 4)))
+           0))
       ((= n 170)
        ; String>>primNormalizePath : chemin absolu sans `.`, `..` ni `/` en double (logique)
        (if (and (bytes-obj? rcv) (> (oop-size rcv) 0) (= (oop-byte-at rcv 0) 47))

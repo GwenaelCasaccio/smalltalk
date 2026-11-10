@@ -1,0 +1,15 @@
+'parent'
+'parent'
+'enfant
+'
+'parent'
+nil
+'parent
+'
+'/home'
+nil
+1
+'/home'
+'parent'
+#invalide
+'x=parent parent'

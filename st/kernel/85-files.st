@@ -50,6 +50,8 @@ Object subclass: Fs [
   Fs class >> primSys: op a: a b: b [ <primitive: 134> ^-38 ]
   "idem, le programme lancé (RUN, EXEC, EXEC_TTY, SPAWN) travaille dans le répertoire d"
   Fs class >> primSys: op a: a b: b dir: d [ <primitive: 169> ^-38 ]
+  "idem avec les variables d'environnement propres au processus (EXEC_ENV)"
+  Fs class >> primSys: op a: a b: b dir: d env: e [ <primitive: 177> ^-38 ]
   Fs class >> primFetch [ <primitive: 135> ^'' ]
 
   "chemin avec ~ remplacé par $HOME"
@@ -76,7 +78,7 @@ Object subclass: Fs [
       "cible d'un lien symbolique : gardée telle quelle (relative au lien)"
       op = 26 ifTrue: [pa := self expand: a]].
     (b notNil and: [op = 10 or: [op = 26]]) ifTrue: [pb := self absolute: b].
-    (self isExecOp: op) ifTrue: [^self primSys: op a: pa b: pb dir: (self cwdOrNil ifNil: [''])].
+    (self isExecOp: op) ifTrue: [^self primSys: op a: pa b: pb dir: (self cwdOrNil ifNil: ['']) env: self envOverlayString].
     ^self primSys: op a: pa b: pb
   ]
   "chemin absolu normalisé"
@@ -170,17 +172,66 @@ Object subclass: Fs [
   "code de sortie du dernier `run:` de ce processus"
   Fs class >> status [ ^Processor activeProcess environment at: #fsStatus ifAbsent: [0] ]
   "valeur d'une variable d'environnement, ou nil"
-  Fs class >> getenv: name [ ^(self sys: 15 a: name b: nil) < 0 ifTrue: [nil] ifFalse: [self primFetch] ]
-  Fs class >> setenv: name to: value [ self call: 17 a: name b: value. ^value ]
-  Fs class >> unsetenv: name [ ^self call: 18 a: name b: nil ]
+"Variables d'environnement propres à chaque processus : surcouche #envOverlay de son environnement
+ (Dictionary nom -> valeur, nil = supprimée), par-dessus celles du système ; héritée par les
+ processus créés ; recopiée à chaque modification (un enfant ne change pas son parent) ; transmise
+ aux programmes lancés (EXEC_ENV)."
+  Fs class >> envOverlay [ ^Processor activeProcess environment at: #envOverlay ifAbsent: [nil] ]
+  Fs class >> envOverlay: aDictionary [ Processor activeProcess environment at: #envOverlay put: aDictionary ]
+  "variable du système, sans la surcouche"
+  Fs class >> systemGetenv: name [ ^(self sys: 15 a: name b: nil) < 0 ifTrue: [nil] ifFalse: [self primFetch] ]
+  Fs class >> getenv: name [
+    | o |
+    o := self envOverlay.
+    (o notNil and: [o includesKey: name]) ifTrue: [^o at: name].
+    ^self systemGetenv: name
+  ]
+  Fs class >> validEnvName: name [
+    name isEmpty ifTrue: [^false].
+    1 to: name size do: [:i | | v |
+      v := (name at: i) value.
+      ((v >= 48 and: [v <= 57]) or: [(v >= 65 and: [v <= 90]) or: [(v >= 97 and: [v <= 122]) or: [v = 95]]])
+        ifFalse: [^false]].
+    ^true
+  ]
+  "nouvelle surcouche (copie) où name vaut value (nil = supprimée)"
+  Fs class >> overlayWith: name value: value [
+    | o d |
+    (self validEnvName: name) ifFalse: [^FileError code: 22 path: name].
+    d := Dictionary new.
+    o := self envOverlay.
+    o isNil ifFalse: [o keysAndValuesDo: [:k :v | d at: k put: v]].
+    d at: name put: value.
+    self envOverlay: d
+  ]
+  Fs class >> setenv: name to: value [ self overlayWith: name value: value. ^value ]
+  Fs class >> unsetenv: name [ self overlayWith: name value: nil. ^0 ]
+  "entrées EXEC_ENV de la surcouche ('' s'il n'y en a pas)"
+  Fs class >> envOverlayString [
+    | o s z |
+    o := self envOverlay.
+    o isNil ifTrue: [^''].
+    z := String with: (Character value: 0).
+    s := WriteStream on: (String new: 64).
+    o keysAndValuesDo: [:k :v |
+      s nextPutAll: k.
+      v isNil ifFalse: [s nextPut: $=; nextPutAll: v].
+      s nextPutAll: z].
+    ^s contents
+  ]
   "toutes les variables : associations nom -> valeur triées par nom"
+  "toutes les variables vues par le processus (système + surcouche), triées par nom"
   Fs class >> env [
-    | r |
-    r := OrderedCollection new.
+    | d o r |
+    d := Dictionary new.
     (self splitNul: (self data: 19 a: nil b: nil)) do: [:kv | | eq |
       eq := kv indexOf: $=.
-      r add: (kv copyFrom: 1 to: eq - 1) -> (kv copyFrom: eq + 1 to: kv size)].
-    ^r
+      d at: (kv copyFrom: 1 to: eq - 1) put: (kv copyFrom: eq + 1 to: kv size)].
+    o := self envOverlay.
+    o isNil ifFalse: [o keysAndValuesDo: [:k :v | v isNil ifTrue: [(d includesKey: k) ifTrue: [d removeKey: k]] ifFalse: [d at: k put: v]]].
+    r := OrderedCollection new.
+    d keysAndValuesDo: [:k :v | r add: k -> v].
+    ^(r asArray sort: [:a :b | a key <= b key]) asOrderedCollection
   ]
   "lance un programme (sans shell) : argv = collection de chaînes, le premier est le programme"
   "lance argv (sortie et erreurs fusionnées) et attend sa fin sans bloquer la VM ; Ctrl-C pendant
@@ -517,7 +568,7 @@ Command subclass: Env [
   helpText [ ^'env                  all variables (NAME->value)
   env at: NAME        value of a variable (nil if unset)
   env at: NAME ifAbsent: [...]
-  env at: NAME put: v   set a variable (inherited by processes started later)
+  env at: NAME put: v   set a variable for this process (inherited by processes and programs it starts)
   env remove: NAME    unset a variable
   env expand: text    replace $NAME and ${NAME} in text' ]
   value [ ^Fs env ]

@@ -169,6 +169,16 @@ a * 7'.
   sh2 input handleKey: Key enter.
   typeIn value: sh2 input value: 'nil foo'.
   sh2 input handleKey: Key enter.
+  "variables d'environnement propres à chaque shell"
+  typeIn value: sh input value: 'env at: ''A'' put: ''un'''.
+  sh input handleKey: Key enter.
+  typeIn value: sh2 input value: 'env at: ''A'''.
+  sh2 input handleKey: Key enter.
+  sh2 output lines last printNl.
+  typeIn value: sh input value: 'env at: ''A'''.
+  sh input handleKey: Key enter.
+  sh output lines last printNl.
+  (env at: 'A') printNl.
   typeIn value: sh2 input value: 'Transcript showCr: ''sortie'''.
   sh2 input handleKey: Key enter.
   sh2 output text printNl.

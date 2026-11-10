@@ -61,16 +61,21 @@ true
 => '/w/a'
 st:/w/a> pwd
 => '/w/a''
+'=> nil'
+'=> 'un''
+nil
 'st:/w> cd to: '/w/b'
 => '/w/b'
 st:/w/b> 6 * 7
 => 42
 st:/w/b> nil foo
 Erreur : doesNotUnderstand: foo
+st:/w/b> env at: 'A'
+=> nil
 st:/w/b> Transcript showCr: 'sortie'
 sortie
 => a TextCollector'
 ''
-('cd to: '/w/b'' '6 * 7' 'nil foo' 'Transcript showCr: 'sortie'' ':clear' )
+('cd to: '/w/b'' '6 * 7' 'nil foo' 'env at: 'A'' 'Transcript showCr: 'sortie'' ':clear' )
 ('Workspace' 'Navigateur de classes' 'Transcript' 'Shell' )
 0
