@@ -37,7 +37,7 @@ Object subclass: ToolEval [
     ok := true.
     Transcript redirectTo: aStream during: [
       r := [[Compiler evaluate: aString for: anObject]
-              on: Error do: [:e | ok := false. e messageText]]
+              on: Error do: [:e | self debug: e. ok := false. e messageText]]
              on: UserInterrupt do: [:e | ok := false. e messageText]].
     ^Array with: ok with: r with: ''
   ]
@@ -46,11 +46,14 @@ Object subclass: ToolEval [
     ok := true.
     out := Transcript capture: [
       r := [[Compiler evaluate: aString for: anObject]
-              on: Error do: [:e | ok := false. e messageText]]
+              on: Error do: [:e | self debug: e. ok := false. e messageText]]
              on: UserInterrupt do: [:e | ok := false. e messageText]].
     (aBoolean and: [Transcript isRedirected and: [out notEmpty]]) ifTrue: [Transcript show: out].
     ^Array with: ok with: r with: out withoutAnsi
   ]
+  "erreur non traitée : débogueur si le bureau tourne (ne revient que pour abandonner : reprendre
+   ou redémarrer un cadre continuent le calcul)"
+  ToolEval class >> debug: anException [ ^(Smalltalk at: #Debugger) handle: anException ]
   "printString qui ne lève jamais d'erreur, tronqué à n caractères"
   ToolEval class >> print: anObject max: n [
     | s |

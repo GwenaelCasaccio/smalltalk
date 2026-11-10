@@ -92,6 +92,8 @@
         (else 0)))
 
 ; --- CompiledMethod : [nargs][ntemps][pile][littéraux][octets][sélecteur][classe][primitive]
+;     [source][lines][tempNames] — lines = Array (position, ligne relative à l'en-tête, …) quand la
+;     ligne change ; tempNames = nom de chaque case du contexte (arguments puis temporaires) ou nil
 (define m-nargs 0)
 (define m-ntemps 1)
 (define m-stack 2)
@@ -101,6 +103,9 @@
 (define m-owner 6)
 (define m-prim 7)
 (define m-source 8)
+(define m-lines 9)
+(define m-names 10)
+(define m-size 11)
 
 (define (meth-nargs m) (int-val (oop-at m m-nargs)))
 (define (meth-ntemps m) (int-val (oop-at m m-ntemps)))
@@ -113,7 +118,7 @@
 (define (meth-lit m i) (oop-at (meth-lits m) i))
 
 ; --- assembleur
-(struct asm nargs ntemps code lits depth maxd)
+(struct asm nargs ntemps code lits depth maxd lines names)
 
 (define (asm-new nargs ntemps)
   (let ((a (malloc (sizeof asm))))
@@ -123,7 +128,21 @@
     (set-asm-lits! a (vec-new))
     (set-asm-depth! a 0)
     (set-asm-maxd! a 0)
+    (set-asm-lines! a (vec-new))
+    (set-asm-names! a (vec-new))
     a))
+
+; note la ligne (relative) des bytecodes émis à partir d'ici, si elle change
+(define (asm-note-line! a line)
+  (let ((v (asm-lines a)))
+    (if (and (> line 0) (or (= (vec-len v) 0) (!= (vec-get v (- (vec-len v) 1)) line)))
+        (begin (vec-push! v (asm-pc a)) (vec-push! v line)))))
+
+; nom (chaîne C) de la case `idx` du contexte
+(define (asm-name! a idx name)
+  (let ((v (asm-names a)))
+    (while (<= (vec-len v) idx) (vec-push! v 0))
+    (vec-set! v idx name)))
 
 (define (asm-pc a) (sb-len (asm-code a)))
 
@@ -162,10 +181,21 @@
   (if (> n (asm-maxd a)) (set-asm-maxd! a n)))
 
 (define (asm-finish! a sel owner)
-  (let ((m (oop-alloc cls-method fmt-ptr 9))
+  (let ((m (oop-alloc cls-method fmt-ptr m-size))
         (code (new-sized cls-bytearray (asm-pc a)))
         (lits (array-new (vec-len (asm-lits a))))
+        (lines (array-new (vec-len (asm-lines a))))
+        (names (array-new (vec-len (asm-names a))))
         (i 0))
+    (while (< i (vec-len (asm-lines a)))
+      (oop-at-put! lines i (st-int (vec-get (asm-lines a) i)))
+      (set! i (+ i 1)))
+    (set! i 0)
+    (while (< i (vec-len (asm-names a)))
+      (let ((nm (vec-get (asm-names a) i)))
+        (oop-at-put! names i (if nm (st-string nm) st-nil)))
+      (set! i (+ i 1)))
+    (set! i 0)
     (memcpy (+ code 24) (sbuf-data (asm-code a)) (asm-pc a))
     (while (< i (vec-len (asm-lits a)))
       (oop-at-put! lits i (vec-get (asm-lits a) i))
@@ -179,6 +209,8 @@
     (oop-at-put! m m-owner owner)
     (oop-at-put! m m-prim (st-int 0))
     (oop-at-put! m m-source st-nil)
+    (oop-at-put! m m-lines lines)
+    (oop-at-put! m m-names names)
     m))
 
 ; --- désassembleur : écrit dans un tampon

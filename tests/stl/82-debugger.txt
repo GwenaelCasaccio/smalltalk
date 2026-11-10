@@ -1,0 +1,17 @@
+('Calc>>fail:' 'Calc>>run:' '[] dans UndefinedObject>>doit' 'BlockClosure>>onDo:handler:' 'BlockClosure>>on:do:' 'UndefinedObject>>doit' )
+1
+4
+('self'->Calc 'k'->10 'half'->5 )
+run: k [
+  | half |
+  half := k // 2.
+  ^self fail: half
+]
+'[] dans Calc>>inBlock'
+true
+('self' 'x' )
+1
+3
+#abandon
+'3 +
+  4'

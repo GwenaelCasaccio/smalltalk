@@ -316,7 +316,18 @@ fn workspace_defines_a_class_and_a_method() {
 
 #[test]
 fn errors_are_shown_without_leaving_the_desktop() {
-    let (screen, _) = desktop(vec![tool('W'), typed("nil foo"), vec![ctrl('d')]], 80, 20);
+    // l'erreur ouvre le débogueur ; Échap (tapé plus tard) abandonne et l'erreur s'affiche dans le
+    // Workspace
+    let mut now = tool('W');
+    now.extend(typed("nil foo"));
+    now.push(ctrl('d'));
+    let mut vm = make_vm("(st-gui!)", now, 80, 20);
+    vm.feed_keys_at(30_000_000, [KEY_ESC]);
+    vm.feed_keys_at(40_000_000, [ctrl('q')]);
+    vm.run().unwrap();
+    let mut t = Term::new(80, 20);
+    t.feed(&vm.text());
+    let screen = t.last_alt.unwrap();
     let s = show(&screen);
     assert!(s.contains("Erreur : doesNotUnderstand: foo"), "{s}");
     assert!(screen[0].contains("1:Workspace"), "{s}");
@@ -478,4 +489,52 @@ fn shell_output_appears_while_the_command_runs() {
     let screen = t.last_alt.unwrap();
     let s = show(&screen);
     assert!(s.contains("showCr: 'premiere'") && s.contains("║premiere"), "{s}");
+}
+
+#[test]
+fn an_error_in_a_do_it_opens_the_debugger() {
+    // le débogueur s'ouvre sur l'erreur ; l'écran est relevé pendant qu'il est ouvert
+    let mut now = tool('W');
+    now.extend(typed("3 zork"));
+    now.push(ctrl('d'));
+    let mut vm = make_vm("(st-gui!)", now, 100, 24);
+    vm.feed_keys_at(30_000_000, [ctrl('q')]);
+    vm.run().unwrap();
+    let mut t = Term::new(100, 24);
+    t.feed(&vm.text());
+    let s = show(&t.last_alt.unwrap());
+    assert!(s.contains("Débogueur : doesNotUnderstand: zork"), "{s}");
+    assert!(s.contains("UndefinedObject>>doit"), "{s}");
+    // Échap : abandon, l'erreur s'affiche dans le Workspace comme avant
+    let mut now = tool('W');
+    now.extend(typed("3 zork"));
+    now.push(ctrl('d'));
+    let mut vm = make_vm("(st-gui!)", now, 100, 24);
+    vm.feed_keys_at(30_000_000, [KEY_ESC]);
+    vm.feed_keys_at(40_000_000, [ctrl('q')]);
+    vm.run().unwrap();
+    let mut t = Term::new(100, 24);
+    t.feed(&vm.text());
+    let s = show(&t.last_alt.unwrap());
+    assert!(!s.contains("Débogueur"), "{s}");
+    assert!(s.contains("Erreur : doesNotUnderstand: zork"), "{s}");
+}
+
+#[test]
+fn the_debugger_restarts_a_frame() {
+    // N := 0, puis un print it qui échoue tant que N < 2 : Ctrl-R redémarre le do-it, qui réussit
+    let mut now = tool('W');
+    now.extend(typed("N := 0"));
+    now.extend([ctrl('d'), KEY_END, KEY_ENTER]);
+    now.extend(typed("N := N + 1. N < 2 ifTrue: [self error: 'pas encore']. N * 10"));
+    now.push(ctrl('p'));
+    let mut vm = make_vm("(st-gui!)", now, 100, 24);
+    vm.feed_keys_at(30_000_000, [ctrl('r')]);
+    vm.feed_keys_at(40_000_000, [ctrl('q')]);
+    vm.run().unwrap();
+    let mut t = Term::new(100, 24);
+    t.feed(&vm.text());
+    let s = show(&t.last_alt.unwrap());
+    assert!(!s.contains("Débogueur"), "{s}");
+    assert!(s.contains("N * 10 20"), "{s}");
 }

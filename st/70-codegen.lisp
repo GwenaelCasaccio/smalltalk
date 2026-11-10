@@ -21,6 +21,8 @@
 (define cg-line 0)
 (define cg-err-line 0)
 (define cg-doit 0)
+; ligne de l'en-tête de la méthode en cours (les lignes notées dans les méthodes sont relatives)
+(define cg-base-line 1)
 
 (define s-iftrue (intern "ifTrue:"))
 (define s-iffalse (intern "ifFalse:"))
@@ -42,7 +44,9 @@
   0)
 
 (define (cg-asm) (frame-asm cg-frame))
-(define (emit! op x y) (asm-op! (cg-asm) op x y))
+(define (emit! op x y)
+  (if (> cg-line 0) (asm-note-line! (cg-asm) (max 1 (+ 1 (- cg-line cg-base-line)))))
+  (asm-op! (cg-asm) op x y))
 
 (define (lit! o)
   (let ((i (asm-lit! (cg-asm) o)))
@@ -67,6 +71,7 @@
     i))
 
 (define (bind-push! name frame idx)
+  (asm-name! (frame-asm frame) idx name)
   (let ((b (malloc (sizeof bind))))
     (set-bind-name! b name)
     (set-bind-frame! b frame)
@@ -416,6 +421,7 @@
 (define (compile-method! class m)
   (cg-reset! class)
   (set! cg-doit 0)
+  (set! cg-base-line (node-line m))
   (let ((params (node-b m)))
     (let ((a (asm-new (vec-len params) 0)))
       (set! cg-frame (frame-new a 0 (vec-len params) 0))
@@ -446,6 +452,7 @@
 (define (compile-doit-for! class temps stmts)
   (cg-reset! class)
   (set! cg-doit 1)
+  (set! cg-base-line 1)
   (let ((a (asm-new 0 0)))
     (set! cg-frame (frame-new a 0 0 0))
     (declare-names! temps)
