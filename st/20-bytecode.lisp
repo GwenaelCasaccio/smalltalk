@@ -41,6 +41,7 @@
 (def-op! "JUMP_FALSE" 3)
 (def-op! "JUMP_TRUE" 3)
 (def-op! "PUSH_BLOCK" 1)
+(def-op! "IRQ_RETURN" 0)
 
 (define op-push-self 0)
 (define op-push-nil 1)
@@ -66,7 +67,9 @@
 (define op-jump-false 21)
 (define op-jump-true 22)
 (define op-push-block 23)
-(define op-count 24)
+; retour d'un contexte d'interruption (trampoline de 49-irq) : sans valeur pour le sender
+(define op-irq-return 24)
+(define op-count 25)
 
 (define (op-name op) (vec-get op-names op))
 (define (op-kind op) (vec-get op-kinds op))

@@ -1,0 +1,102 @@
+; Interruptions de la VM (signaux, touche d'interruption, `raise`) livrées au code Smalltalk.
+;
+; La VM n'appelle un handler qu'entre `(sti)` et `(cli)`, c'est-à-dire dans la fenêtre placée en
+; tête de la boucle de `run!`, entre deux bytecodes : le runtime est alors cohérent (pas de GC en
+; cours, aucun objet gardé dans une variable Lisp). `st-on-irq` injecte au-dessus du contexte actif
+; un contexte de la méthode trampoline :
+;     self handleInterrupt: n. pop. IRQ_RETURN
+; (receveur = `st-irq-rcv`). IRQ_RETURN rend la main au contexte interrompu sans rien empiler : le
+; code interrompu reprend exactement là où il était.
+;
+; Masque Smalltalk : posé à l'injection, levé par IRQ_RETURN, par `primInterruptMask: false`, ou
+; quand un déroulement (prim 122) abandonne un contexte trampoline. Les vecteurs reçus pendant le
+; masquage sont relevés (`raise`) au démasquage. Le handler Smalltalk peut démasquer plus tôt.
+;
+; Prims : 158 `primInterrupt: n enable: bool` (receveur = destinataire de handleInterrupt:),
+; 159 `primInterruptMask: bool` (vrai = masqué, renvoie l'ancien), 160 `primInterruptKey: ev`
+; (touche qui lève SIGINT, nil = aucune), 161 `primRaise: n` (interruption logicielle).
+
+(define irq-vectors 32)
+(define st-irq-rcv 0)
+(define st-irq-method 0)
+(define st-irq-mask 0)
+(define st-irq-pending 0)
+
+(define (st-irq-trampoline!)
+  (if (= st-irq-method 0)
+      (let ((a (asm-new 1 0)))
+        (asm-op! a op-push-self 0 0)
+        (asm-op! a op-push-temp 0 0)
+        (asm-op! a op-send (asm-lit! a (st-symbol "handleInterrupt:")) 1)
+        (asm-op! a op-pop 0 0)
+        (asm-op! a op-irq-return 0 0)
+        (set! st-irq-method (asm-finish! a (st-symbol "interrupt") cls-object)))))
+
+; handler de la VM (appelé dans la fenêtre de `run!`, IF = 0)
+(define (st-on-irq n)
+  (if (or st-irq-mask (= st-irq-rcv 0))
+      (set! st-irq-pending (| st-irq-pending (<< 1 n)))
+      (begin
+        (gc-ensure! 1024)
+        (ctx-save!)
+        (let ((c (new-context st-irq-method st-irq-rcv ip-ctx st-nil)))
+          (oop-at-put! c c-fixed (st-int n))
+          (ctx-load! c))
+        (set! st-irq-mask 1))))
+
+; lève le masque et relève les vecteurs reçus entre-temps (livrés à la prochaine fenêtre)
+(define (st-irq-unmask!)
+  (set! st-irq-mask 0)
+  (if st-irq-pending
+      (let ((n 0))
+        (while (< n irq-vectors)
+          (if (& st-irq-pending (<< 1 n)) (raise n))
+          (set! n (+ n 1)))
+        (set! st-irq-pending 0))))
+
+; IRQ_RETURN : retour au contexte interrompu, sans valeur
+(define (st-irq-return!)
+  (let ((sender (oop-at ip-ctx c-sender)))
+    (oop-at-put! ip-ctx c-sender st-nil)
+    (ctx-load! sender)
+    (st-irq-unmask!)))
+
+; déroulement de `from` jusqu'à `to` (exclu) : un trampoline abandonné lève le masque
+(define (st-irq-unwinding! from to)
+  (let ((c from))
+    (while (and (!= c to) (!= c st-nil))
+      (if (= (oop-at c c-method) st-irq-method) (st-irq-unmask!))
+      (set! c (oop-at c c-sender)))))
+
+(define (irq-vector? v) (and (int? v) (>= (int-val v) 0) (< (int-val v) irq-vectors)))
+
+(define (run-prim6! n argc)
+  (let ((rcv (arg! argc 0)))
+    (cond
+      ((= n 158)
+       (let ((v (arg! argc 1)) (on (arg! argc 2)))
+         (if (and (irq-vector? v) (or (= on st-true) (= on st-false)))
+             (begin
+               (st-irq-trampoline!)
+               (set! st-irq-rcv rcv)
+               (if (= on st-true) (set-handler (int-val v) st-on-irq) (set-handler (int-val v) -1))
+               (prim-return! argc rcv))
+             0)))
+      ((= n 159)
+       (let ((on (arg! argc 1)) (old st-irq-mask))
+         (if (or (= on st-true) (= on st-false))
+             (begin
+               (if (= on st-true) (set! st-irq-mask 1) (st-irq-unmask!))
+               (prim-return! argc (st-bool old)))
+             0)))
+      ((= n 160)
+       (let ((k (arg! argc 1)))
+         (cond ((= k st-nil) (set-irq-key 0) (prim-return! argc rcv))
+               ((int? k) (set-irq-key (int-val k)) (prim-return! argc rcv))
+               (else 0))))
+      ((= n 161)
+       (let ((v (arg! argc 1)))
+         (if (irq-vector? v)
+             (begin (raise (int-val v)) (prim-return! argc rcv))
+             0)))
+      (else 0))))

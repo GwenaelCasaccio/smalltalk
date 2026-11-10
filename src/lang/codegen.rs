@@ -115,10 +115,109 @@ impl Gen<'_> {
             return;
         };
         for x in init {
-            self.expr(x);
-            self.emit(Asm::pop);
+            self.effect(x);
         }
         self.expr(last);
+    }
+
+    /// Évalue `e` pour son seul effet : rien ne reste sur la pile (évite les `push 0 ; pop` des
+    /// `set!`, `store`, `print`… dont la valeur est ignorée).
+    fn effect(&mut self, e: &Expr) {
+        match e {
+            Expr::Int(_) => {}
+            Expr::Set(VarRef::Local(k), v) => {
+                self.expr(v);
+                self.emit(|a| a.store_local(*k));
+            }
+            Expr::Set(VarRef::Global(addr), v) => {
+                self.emit(|a| a.push_u64(*addr * 8));
+                self.expr(v);
+                self.emit(Asm::store);
+            }
+            Expr::If(c, t, f) => {
+                let end_l = self.fresh();
+                self.expr(c);
+                match f {
+                    Some(f) => {
+                        let else_l = self.fresh();
+                        self.emit(|a| a.jmp_if_false(&else_l));
+                        self.effect(t);
+                        self.emit(|a| a.jump(&end_l).label(&else_l));
+                        self.effect(f);
+                    }
+                    None => {
+                        self.emit(|a| a.jmp_if_false(&end_l));
+                        self.effect(t);
+                    }
+                }
+                self.emit(|a| a.label(&end_l));
+            }
+            Expr::Begin(xs) => xs.iter().for_each(|x| self.effect(x)),
+            Expr::While(c, body) => {
+                let (start, end) = (self.fresh(), self.fresh());
+                self.emit(|a| a.label(&start));
+                self.expr(c);
+                self.emit(|a| a.jmp_if_false(&end));
+                body.iter().for_each(|x| self.effect(x));
+                self.emit(|a| a.jump(&start).label(&end));
+            }
+            Expr::Store(..)
+            | Expr::PutChar(_)
+            | Expr::Flush
+            | Expr::Sti
+            | Expr::Cli
+            | Expr::Raise(_)
+            | Expr::SetIrqKey(_)
+            | Expr::SetHandler(..)
+            | Expr::Trap(_)
+            | Expr::Print(_) => self.void(e),
+            _ => {
+                self.expr(e);
+                self.emit(Asm::pop);
+            }
+        }
+    }
+
+    /// Instructions sans résultat (la forme Lisp vaut 0 : `expr` empile ce 0).
+    fn void(&mut self, e: &Expr) {
+        match e {
+            Expr::Store(ty, addr, v) => {
+                self.expr(addr);
+                self.expr(v);
+                self.emit(match ty {
+                    Ty::I8 | Ty::U8 => Asm::store8,
+                    Ty::I16 | Ty::U16 => Asm::store16,
+                    Ty::I32 | Ty::U32 => Asm::store32,
+                    Ty::Word => Asm::store,
+                });
+            }
+            Expr::PutChar(x) => {
+                self.expr(x);
+                self.emit(Asm::putchar);
+            }
+            Expr::Flush => self.emit(Asm::flush),
+            Expr::Sti => self.emit(Asm::sti),
+            Expr::Cli => self.emit(Asm::cli),
+            Expr::Raise(n) => {
+                self.expr(n);
+                self.emit(Asm::raise);
+            }
+            Expr::SetIrqKey(k) => {
+                self.expr(k);
+                self.emit(Asm::set_irq_key);
+            }
+            Expr::SetHandler(n, f) => {
+                self.expr(n);
+                self.expr(f);
+                self.emit(Asm::set_handler);
+            }
+            Expr::Trap(code) => self.emit(|a| a.trap(*code)),
+            Expr::Print(x) => {
+                self.expr(x);
+                self.emit(Asm::print);
+            }
+            _ => unreachable!("pas une instruction sans résultat"),
+        }
     }
 
     fn expr(&mut self, e: &Expr) {
@@ -139,14 +238,9 @@ impl Gen<'_> {
             Expr::Var(VarRef::Local(k)) => self.emit(|a| a.load_local(*k)),
             Expr::Var(VarRef::Global(addr)) => self.emit(|a| a.push_u64(*addr * 8).load()),
             Expr::FuncAddr(i) => self.emit(|a| a.push_label(&fn_label(*i))),
-            Expr::Set(VarRef::Local(k), v) => {
-                self.expr(v);
-                self.emit(|a| a.store_local(*k).push(0));
-            }
-            Expr::Set(VarRef::Global(addr), v) => {
-                self.emit(|a| a.push_u64(*addr * 8));
-                self.expr(v);
-                self.emit(|a| a.store().push(0));
+            Expr::Set(..) | Expr::While(..) => {
+                self.effect(e);
+                self.emit(|a| a.push(0));
             }
             Expr::If(c, t, f) => {
                 let (else_l, end_l) = (self.fresh(), self.fresh());
@@ -159,17 +253,6 @@ impl Gen<'_> {
                     None => self.emit(|a| a.push(0)),
                 }
                 self.emit(|a| a.label(&end_l));
-            }
-            Expr::While(c, body) => {
-                let (start, end) = (self.fresh(), self.fresh());
-                self.emit(|a| a.label(&start));
-                self.expr(c);
-                self.emit(|a| a.jmp_if_false(&end));
-                for x in body {
-                    self.expr(x);
-                    self.emit(Asm::pop);
-                }
-                self.emit(|a| a.jump(&start).label(&end).push(0));
             }
             Expr::Begin(xs) => self.seq(xs),
             Expr::And(xs) => self.short_circuit(xs, true),
@@ -217,23 +300,20 @@ impl Gen<'_> {
                     Ty::Word => Asm::load,
                 });
             }
-            Expr::Store(ty, addr, v) => {
-                self.expr(addr);
-                self.expr(v);
-                self.emit(match ty {
-                    Ty::I8 | Ty::U8 => Asm::store8,
-                    Ty::I16 | Ty::U16 => Asm::store16,
-                    Ty::I32 | Ty::U32 => Asm::store32,
-                    Ty::Word => Asm::store,
-                });
+            Expr::Store(..)
+            | Expr::PutChar(_)
+            | Expr::Flush
+            | Expr::Sti
+            | Expr::Cli
+            | Expr::Raise(_)
+            | Expr::SetIrqKey(_)
+            | Expr::SetHandler(..)
+            | Expr::Trap(_)
+            | Expr::Print(_) => {
+                self.void(e);
                 self.emit(|a| a.push(0));
             }
-            Expr::PutChar(x) => {
-                self.expr(x);
-                self.emit(|a| a.putchar().push(0));
-            }
             Expr::ReadKey => self.emit(|a| a.readkey()),
-            Expr::Flush => self.emit(|a| a.flush().push(0)),
             Expr::Sys(v) => {
                 for x in &v[1..] {
                     self.expr(x);
@@ -243,26 +323,6 @@ impl Gen<'_> {
             }
             Expr::TermSize => self.emit(|a| a.termsize()),
             Expr::Interrupted => self.emit(|a| a.interrupted()),
-            Expr::Sti => self.emit(|a| a.sti().push(0)),
-            Expr::Cli => self.emit(|a| a.cli().push(0)),
-            Expr::Raise(n) => {
-                self.expr(n);
-                self.emit(|a| a.raise().push(0));
-            }
-            Expr::SetIrqKey(k) => {
-                self.expr(k);
-                self.emit(|a| a.set_irq_key().push(0));
-            }
-            Expr::SetHandler(n, f) => {
-                self.expr(n);
-                self.expr(f);
-                self.emit(|a| a.set_handler().push(0));
-            }
-            Expr::Trap(code) => self.emit(|a| a.trap(*code).push(0)),
-            Expr::Print(x) => {
-                self.expr(x);
-                self.emit(|a| a.print().push(0));
-            }
             Expr::Call(ix, args) => {
                 for x in args {
                     self.expr(x);

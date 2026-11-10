@@ -213,6 +213,7 @@
        ; Context>>primUnwindValue: : le contexte receveur retourne la valeur ; tout ce qui est au-dessus est abandonné
        (if (and (not (int? rcv)) (= (oop-class rcv) cls-context))
            (let ((v (arg! argc 1)))
+             (st-irq-unwinding! ip-ctx rcv)
              (set! ip-ctx rcv)
              (do-return! v)
              1)

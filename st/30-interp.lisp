@@ -182,6 +182,9 @@
 (define (run!)
   (let ((result 0) (done 0))
     (while (and (not done) (= st-abort 0))
+      ; fenêtre d'interruption : seul endroit où la VM livre une interruption (voir 49-irq)
+      (sti)
+      (cli)
       (let ((op (fetch!)))
         (cond
           ((= op op-push-self) (push! (cur-rcv)))
@@ -237,6 +240,7 @@
              (oop-at-put! c 1 (meth-lit (cur-method) (fetch!)))
              (oop-at-put! c 2 (cur-rcv))
              (push! c)))
+          ((= op op-irq-return) (st-irq-return!))
           (else (st-fail! "bad bytecode")))))
     result))
 

@@ -47,6 +47,8 @@ pub struct Vm {
     poll_count: u32,
     /// Drapeau IF : les interruptions ne sont livrées que s'il est vrai.
     if_flag: bool,
+    /// `if_flag` et au moins un handler : seul test fait à chaque instruction.
+    watch: bool,
     /// Interruptions en attente (bit n = vecteur n).
     pending: u64,
     /// Vecteurs qui ont un handler (bit n) et leurs adresses.
@@ -82,6 +84,7 @@ impl Vm {
             sys_result: Vec::new(),
             poll_count: 0,
             if_flag: false,
+            watch: false,
             pending: 0,
             handled: 0,
             handlers: [0; VECTORS as usize],
@@ -222,11 +225,13 @@ impl Vm {
     }
 
     pub fn step(&mut self) -> Result<Status, VmError> {
-        if self.signals {
-            self.pending |= signal::take();
-        }
-        if self.if_flag && self.pending & self.handled != 0 {
-            self.deliver()?;
+        if self.watch {
+            if self.signals {
+                self.pending |= signal::take();
+            }
+            if self.pending & self.handled != 0 {
+                self.deliver()?;
+            }
         }
         let instr = *usize::try_from(self.ip)
             .ok()
@@ -253,13 +258,13 @@ impl Vm {
                 }
             }
             Instr::Sti => {
-                self.if_flag = true;
+                self.set_if(true);
                 if self.irq_key != 0 {
                     self.poll_irq_key();
                 }
             }
             Instr::SetIrqKey => self.irq_key = self.pop()?,
-            Instr::Cli => self.if_flag = false,
+            Instr::Cli => self.set_if(false),
             Instr::SetHandler => {
                 let addr = self.pop()?;
                 let n = self.pop()?;
@@ -282,6 +287,7 @@ impl Vm {
                         *slot = signal::install(n);
                     }
                 }
+                self.set_if(self.if_flag);
             }
             Instr::Raise => {
                 let n = self.pop()?;
@@ -440,7 +446,7 @@ impl Vm {
                 // retour d'interruption : IF rétabli, valeurs de retour jetées (la pile interrompue est intacte)
                 if self.irq_fps.last() == Some(&self.fp) {
                     self.irq_fps.pop();
-                    self.if_flag = true;
+                    self.set_if(true);
                     rets.clear();
                 }
                 self.sp = self.fp - 3 - nargs;
@@ -452,6 +458,11 @@ impl Vm {
             }
         }
         Ok(Status::Running)
+    }
+
+    fn set_if(&mut self, on: bool) {
+        self.if_flag = on;
+        self.watch = on && self.handled != 0;
     }
 
     /// Une interruption livrable est-elle en attente (signaux compris) ?
@@ -506,7 +517,7 @@ impl Vm {
         self.pending &= !(1 << n);
         self.push(n)?;
         self.call(self.handlers[n as usize], 1)?;
-        self.if_flag = false;
+        self.set_if(false);
         self.irq_fps.push(self.fp);
         Ok(())
     }
