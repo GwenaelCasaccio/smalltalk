@@ -50,6 +50,18 @@ Object subclass: Delay [
   printOn: aStream [ aStream nextPutAll: 'a Delay('; print: duration // 1000; nextPutAll: ' ms)' ]
 ]
 
+Semaphore extend [
+  "attend un signal au plus ms millisecondes ; vrai si le signal est arrivé"
+  waitTimeoutMs: ms [
+    | timer fired |
+    fired := false.
+    timer := [(Delay forMilliseconds: ms) wait. fired := true. self signal] forkAt: Processor highestPriority.
+    self wait.
+    fired ifFalse: [timer terminate].
+    ^fired not
+  ]
+]
+
 Eval [
   DelayQueue := OrderedCollection new.
   Smalltalk onSignal: 31 do: [Delay handleTimer]

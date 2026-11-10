@@ -26,20 +26,18 @@ Desktop extend [
   repaint [ screen invalidate. self invalidate ]
 ]
 
-"Évaluation protégée pour les outils : #(réussi valeur-ou-message sortie). Ctrl-C (touche
- d'interruption armée le temps de l'évaluation) l'interrompt : #(false 'Interrupted' sortie)."
+"Évaluation protégée pour les outils : #(réussi valeur-ou-message sortie). Une UserInterrupt
+ (Ctrl-C dans l'outil : ToolJob>>interrupt) l'interrompt : #(false 'Interrupted' sortie)."
 Object subclass: ToolEval [
   ToolEval class >> evaluate: aString for: anObject [ ^self evaluate: aString for: anObject tee: false ]
   "tee : la sortie captée est aussi recopiée sur le Transcript englobant (fenêtre Transcript du bureau)"
   ToolEval class >> evaluate: aString for: anObject tee: aBoolean [
-    | ok r out key |
+    | ok r out |
     ok := true.
-    key := Smalltalk interruptKey: (Key withCtrl: 99).
-    out := [Transcript capture: [
+    out := Transcript capture: [
       r := [[Compiler evaluate: aString for: anObject]
               on: Error do: [:e | ok := false. e messageText]]
-             on: UserInterrupt do: [:e | ok := false. e messageText]]]
-      ensure: [Smalltalk interruptKey: key].
+             on: UserInterrupt do: [:e | ok := false. e messageText]].
     (aBoolean and: [Transcript isRedirected and: [out notEmpty]]) ifTrue: [Transcript show: out].
     ^Array with: ok with: r with: out withoutAnsi
   ]
@@ -53,11 +51,48 @@ Object subclass: ToolEval [
   ToolEval class >> print: anObject [ ^self print: anObject max: 100000 ]
 ]
 
-"--- Workspace : éditeur de code + sortie. Ctrl-D do it, Ctrl-P print it, Ctrl-O / Alt-I inspect it."
+"Calcul lancé par un outil du bureau, dans un processus à part (priorité 4) : l'interface attend
+ au plus `ToolJob grace` ms (un calcul court rend son résultat tout de suite, comme avant) puis
+ reprend la main ; le résultat arrive alors par la file du bureau. `then:` est toujours exécuté
+ dans l'interface. Ctrl-C dans l'outil : interrupt (UserInterrupt dans le calcul)."
+Object subclass: ToolJob [
+  | desktop process result finished detached onDone |
+  Grace := 1000.
+  ToolJob class >> grace [ ^Grace ]
+  ToolJob class >> grace: ms [ Grace := ms ]
+  ToolJob class >> run: aBlock in: aDesktop then: doneBlock [ ^self new start: aBlock in: aDesktop then: doneBlock ]
+  start: aBlock in: aDesktop then: doneBlock [
+    | done |
+    desktop := aDesktop. onDone := doneBlock. finished := false. detached := false.
+    done := Semaphore new.
+    process := [result := aBlock value. self finishedSignaling: done] newProcess.
+    process priority: Processor userSchedulingPriority.
+    process name: 'calcul'.
+    process resume.
+    done waitTimeoutMs: Grace.
+    Smalltalk withoutInterrupts: [finished ifFalse: [detached := true]].
+    detached ifFalse: [self complete].
+    ^self
+  ]
+  finishedSignaling: done [
+    Smalltalk withoutInterrupts: [
+      finished := true.
+      detached ifTrue: [desktop defer: [self complete]] ifFalse: [done signal]]
+  ]
+  complete [ process := nil. onDone value: result ]
+  isRunning [ ^process notNil ]
+  process [ ^process ]
+  interrupt [ process isNil ifFalse: [process signal: UserInterrupt new] ]
+  "abandon (fenêtre fermée) : le calcul est terminé, son résultat ignoré"
+  abort [ | p | p := process. process := nil. p isNil ifFalse: [p terminate] ]
+]
+
+"--- Workspace : éditeur de code + sortie. Ctrl-D do it, Ctrl-P print it, Ctrl-O / Alt-I inspect it ;
+ l'évaluation tourne dans un processus à part (ToolJob) : Ctrl-C l'interrompt."
 Object subclass: Workspace [
-  | desktop window editor output |
-  Workspace class >> openIn: aDesktop [ ^self new openIn: aDesktop text: '' ]
-  Workspace class >> openIn: aDesktop text: aString [ ^self new openIn: aDesktop text: aString ]
+  | desktop window editor output job |
+  Workspace class >> openIn: aDesktop [ ^self openIn: aDesktop text: '' ]
+  Workspace class >> openIn: aDesktop text: aString [ ^aDesktop sync: [self new openIn: aDesktop text: aString] ]
   openIn: aDesktop text: aString [
     | split |
     desktop := aDesktop.
@@ -69,6 +104,7 @@ Object subclass: Workspace [
     split weights: #(3 1).
     window := desktop open: split title: 'Workspace'.
     window onKey: [:ev | self handleKey: ev].
+    window onClose: [:w | job isNil ifFalse: [job abort]].
     window menuBlock: [Array
       with: 'Do it (Ctrl-D)' -> [self doIt]
       with: 'Print it (Ctrl-P)' -> [self printIt]
@@ -80,31 +116,43 @@ Object subclass: Workspace [
   window [ ^window ]
   editor [ ^editor ]
   output [ ^output ]
+  isRunning [ ^job notNil and: [job isRunning] ]
   handleKey: ev [
     | c |
     c := Key code: ev.
     (Key ctrl: ev) ifTrue: [
+      "Ctrl-C pendant un calcul : l'interrompre (sinon, copier)"
+      (c = 99 and: [self isRunning]) ifTrue: [job interrupt. ^true].
       c = 100 ifTrue: [self doIt. ^true].
       c = 112 ifTrue: [self printIt. ^true].
       c = 111 ifTrue: [self inspectIt. ^true]].
     ((Key alt: ev) and: [c = 105]) ifTrue: [self inspectIt. ^true].
     ^false
   ]
-  "évalue la sélection (ou la ligne) ; la sortie va dans le panneau du bas ; renvoie #(ok valeur)"
-  evaluate [
-    | r |
-    r := ToolEval evaluate: editor selectionOrLine for: nil tee: true.
+  "évalue la sélection (ou la ligne) dans un processus à part ; la sortie va dans le panneau du bas ;
+   aBlock reçoit #(ok valeur sortie) dans l'interface"
+  evaluate: aBlock [
+    | src |
+    self isRunning ifTrue: [^desktop message: 'Évaluation en cours (Ctrl-C pour l''interrompre)'].
+    src := editor selectionOrLine.
+    window title: 'Workspace *'.
+    job := ToolJob run: [ToolEval evaluate: src for: nil tee: true] in: desktop then: [:r |
+      job := nil.
+      window title: 'Workspace'.
+      self show: r.
+      aBlock value: r]
+  ]
+  show: r [
     (r at: 3) isEmpty ifFalse: [output appendLine: ((r at: 3) last value = 10 ifTrue: [(r at: 3) copyFrom: 1 to: (r at: 3) size - 1] ifFalse: [r at: 3])].
     (r at: 1) ifFalse: [
       output appendLine: 'Erreur : ', (r at: 2).
       desktop message: 'Erreur : ', (r at: 2)].
-    output keepLast: 500.
-    ^r
+    output keepLast: 500
   ]
-  doIt [ ^self evaluate ]
-  printIt [
-    | r s |
-    r := self evaluate.
+  doIt [ self evaluate: [:r | ] ]
+  printIt [ self evaluate: [:r | self printResult: r] ]
+  printResult: r [
+    | s |
     (r at: 1) ifFalse: [^self].
     editor hasSelection
       ifTrue: [| range | range := editor selectionRange. editor clearSelection. editor row: (range at: 3) col: (range at: 4)]
@@ -114,11 +162,7 @@ Object subclass: Workspace [
     editor insert: s.
     editor startSelection
   ]
-  inspectIt [
-    | r |
-    r := self evaluate.
-    (r at: 1) ifTrue: [Inspector inspect: (r at: 2) in: desktop]
-  ]
+  inspectIt [ self evaluate: [:r | (r at: 1) ifTrue: [Inspector inspect: (r at: 2) in: desktop]] ]
 ]
 
 "--- Transcript : affiche la sortie captée par le bureau"
@@ -140,6 +184,7 @@ TextView subclass: TranscriptView [
 Object subclass: TranscriptTool [
   TranscriptTool class >> openIn: aDesktop [
     | v w |
+    aDesktop isUIProcess ifFalse: [^aDesktop sync: [self openIn: aDesktop]].
     w := aDesktop windowTitled: 'Transcript'.
     w isNil ifFalse: [aDesktop activate: w. ^w].
     v := TranscriptView new.
@@ -153,8 +198,8 @@ Object subclass: TranscriptTool [
 "--- Inspector : champs à gauche, valeur à droite, évaluation (self = l'objet) en bas.
  Entrée / clic sur le champ sélectionné = l'inspecter ; ← ou Backspace dans la liste = revenir."
 Object subclass: Inspector [
-  | desktop window object stack fields valueView input |
-  Inspector class >> inspect: anObject in: aDesktop [ ^self new setDesktop: aDesktop; open: anObject ]
+  | desktop window object stack fields valueView input job |
+  Inspector class >> inspect: anObject in: aDesktop [ ^aDesktop sync: [self new setDesktop: aDesktop; open: anObject] ]
   setDesktop: aDesktop [ desktop := aDesktop. stack := OrderedCollection new ]
   object [ ^object ]
   window [ ^window ]
@@ -218,12 +263,13 @@ Object subclass: Inspector [
     self showField: fields selectedItem
   ]
   evaluate: src [
-    | r |
-    r := ToolEval evaluate: src for: object.
-    valueView text: ((r at: 3), ((r at: 1)
-      ifTrue: [ToolEval print: (r at: 2)]
-      ifFalse: ['Erreur : ', (r at: 2)])).
-    (r at: 1) ifTrue: [| i | i := fields selection. fields items: (self fieldsOf: object). fields selection: i]
+    (job notNil and: [job isRunning]) ifTrue: [^desktop message: 'Évaluation en cours'].
+    job := ToolJob run: [ToolEval evaluate: src for: object] in: desktop then: [:r |
+      job := nil.
+      valueView text: ((r at: 3), ((r at: 1)
+        ifTrue: [ToolEval print: (r at: 2)]
+        ifFalse: ['Erreur : ', (r at: 2)])).
+      (r at: 1) ifTrue: [| i | i := fields selection. fields items: (self fieldsOf: object). fields selection: i]]
   ]
   handleKey: ev [
     | c |
@@ -237,7 +283,7 @@ Object subclass: Inspector [
  Ctrl-S compile le texte dans la classe (côté) choisie ; menu : supprimer, senders, implementors."
 Object subclass: Browser [
   | desktop window classList sideList selList source current isMeta |
-  Browser class >> openIn: aDesktop [ ^self new openIn: aDesktop ]
+  Browser class >> openIn: aDesktop [ ^aDesktop sync: [self new openIn: aDesktop] ]
   window [ ^window ]
   classList [ ^classList ]
   sideList [ ^sideList ]
@@ -375,7 +421,7 @@ Object subclass: Browser [
 Object subclass: MethodList [
   | desktop window list source |
   MethodList class >> openIn: aDesktop title: aString methods: aCollection [
-    ^self new openIn: aDesktop title: aString methods: aCollection
+    ^aDesktop sync: [self new openIn: aDesktop title: aString methods: aCollection]
   ]
   window [ ^window ]
   list [ ^list ]
@@ -415,9 +461,9 @@ TextView subclass: OutputView [
 ]
 
 Object subclass: ShellTool [
-  | desktop window output input cwd number |
+  | desktop window output input cwd number job |
   Count := 0.
-  ShellTool class >> openIn: aDesktop [ ^self new openIn: aDesktop ]
+  ShellTool class >> openIn: aDesktop [ ^aDesktop sync: [self new openIn: aDesktop] ]
   window [ ^window ]
   output [ ^output ]
   input [ ^input ]
@@ -436,25 +482,47 @@ Object subclass: ShellTool [
     split weights: #(1 -1).
     window := desktop open: split title: self titleString.
     window menuBlock: [Array with: 'Effacer' -> [output text: '']].
+    window onKey: [:ev | self handleKey: ev].
+    window onClose: [:w | job isNil ifFalse: [job abort]].
     window focusView: input.
     ^self
   ]
+  isRunning [ ^job notNil and: [job isRunning] ]
+  "Ctrl-C pendant une commande : l'interrompre"
+  handleKey: ev [
+    ((Key ctrl: ev) and: [(Key code: ev) = 99 and: [self isRunning]]) ifTrue: [job interrupt. ^true].
+    ^false
+  ]
   titleString [ ^'Shell ', number printString, (cwd isNil ifTrue: [''] ifFalse: [' ', cwd]) ]
   prompt [ ^cwd isNil ifTrue: ['st> '] ifFalse: ['st:', cwd, '> '] ]
+  "la commande tourne dans un processus à part, dans le répertoire du shell (cwd du processus)"
   run: line [
-    | r out |
+    | dir |
+    self isRunning ifTrue: [^desktop message: 'Commande en cours (Ctrl-C pour l''interrompre)'].
     output appendLine: self prompt, line.
     line isEmpty ifTrue: [^self].
     line = ':clear' ifTrue: [output text: ''. ^self].
-    cwd isNil ifFalse: [[Fs chdir: cwd] on: Error do: [:e | cwd := Fs cwdOrNil]].
-    r := ToolEval evaluate: line for: nil.
+    dir := cwd.
+    job := ToolJob run: [| r |
+        dir isNil ifFalse: [[Fs chdir: dir] on: Error do: [:e | ]].
+        r := ToolEval evaluate: line for: nil.
+        "le texte du résultat dépend du processus (ex. pwd) : calculé ici, pas dans l'interface"
+        Array with: r with: Fs cwdOrNil with: (self resultText: r)]
+      in: desktop
+      then: [:a | job := nil. self show: (a at: 1) text: (a at: 3) cwd: (a at: 2)]
+  ]
+  resultText: r [
+    (r at: 1) ifFalse: [^'Erreur : ', (r at: 2)].
+    (r at: 2) isSilentResult ifTrue: [^nil].
+    ^'=> ', ([(r at: 2) shellString] on: Error do: [:e | ToolEval print: (r at: 2)]) withoutAnsi
+  ]
+  show: r text: aString cwd: newCwd [
+    | out |
     out := r at: 3.
     out isEmpty ifFalse: [output appendLine: ((out notEmpty and: [out last value = 10]) ifTrue: [out copyFrom: 1 to: out size - 1] ifFalse: [out])].
-    (r at: 1)
-      ifTrue: [(r at: 2) isSilentResult ifFalse: [output appendLine: '=> ', ([(r at: 2) shellString] on: Error do: [:e | ToolEval print: (r at: 2)]) withoutAnsi]]
-      ifFalse: [output appendLine: 'Erreur : ', (r at: 2)].
+    aString isNil ifFalse: [output appendLine: aString].
     output keepLast: 2000.
-    cwd := Fs cwdOrNil.
+    cwd := newCwd.
     window title: self titleString.
     "un programme interactif (run tty:) a pu écrire sur le terminal"
     desktop repaint

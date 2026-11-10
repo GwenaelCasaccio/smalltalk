@@ -225,8 +225,40 @@ Object subclass: Tile [
   ]
 ]
 
+"flux écrit par plusieurs processus et lu par l'interface : depuis un autre processus que celui
+ de l'interface, l'écriture passe par la file du bureau (defer:)"
+Object subclass: DeferredStream [
+  | desktop stream |
+  DeferredStream class >> on: aStream desktop: aDesktop [ ^self basicNew setStream: aStream desktop: aDesktop ]
+  setStream: aStream desktop: aDesktop [ stream := aStream. desktop := aDesktop ]
+  nextPutAll: aString [
+    desktop isUIProcess ifTrue: [^stream nextPutAll: aString].
+    desktop defer: [stream nextPutAll: aString].
+    ^aString
+  ]
+  nextPut: c [
+    desktop isUIProcess ifTrue: [^stream nextPut: c].
+    desktop defer: [stream nextPut: c].
+    ^c
+  ]
+  size [ ^stream size ]
+  contents [ ^stream contents ]
+  isEmpty [ ^stream isEmpty ]
+  reset [ stream reset ]
+  "les autres messages (nl, tab, print:…) sont transmis au flux, par la file hors de l'interface"
+  doesNotUnderstand: aMessage [
+    desktop isUIProcess ifTrue: [^stream perform: aMessage selector withArguments: aMessage arguments].
+    desktop defer: [stream perform: aMessage selector withArguments: aMessage arguments].
+    ^nil
+  ]
+]
+
+"Processus : la boucle du bureau tourne dans le processus de l'interface (priorité 5, préempte les
+ calculs) ; lui seul touche aux vues. Les autres processus passent par la file : `defer:` (sans
+ attendre) ou `sync:` (attend le résultat). Les do-it des outils tournent dans des processus de
+ calcul (ToolJob, priorité 4, tranches de temps actives pendant le bureau)."
 View subclass: Desktop [
-  | screen windows opened tiles mode zoomed overlay quit drag message transcript damage seen |
+  | screen windows opened tiles mode zoomed overlay quit drag message transcript damage seen deferred uiProcess |
   Current := nil.
   Tools := nil.
   Desktop class >> current [ ^Current ]
@@ -250,7 +282,8 @@ View subclass: Desktop [
     zoomed := false.
     quit := false.
     message := ''.
-    transcript := WriteStream on: (String new: 256).
+    transcript := DeferredStream on: (WriteStream on: (String new: 256)) desktop: self.
+    deferred := SharedQueue new.
     damage := #all.
     seen := 0.
     bounds := aScreen bounds
@@ -264,7 +297,33 @@ View subclass: Desktop [
   tiles [ ^tiles ]
   overlay [ ^overlay ]
   message [ ^message ]
-  message: aString [ message := aString. damage := #all ]
+  message: aString [
+    self isUIProcess ifFalse: [^self defer: [self message: aString]].
+    message := aString. damage := #all
+  ]
+
+  "--- processus"
+  uiProcess [ ^uiProcess ]
+  "vrai dans le processus de l'interface (ou si le bureau ne tourne pas : tests)"
+  isUIProcess [ ^uiProcess isNil or: [uiProcess == Processor activeProcess] ]
+  "aBlock sera exécuté par l'interface, au prochain tour de sa boucle"
+  defer: aBlock [ deferred nextPut: aBlock. Terminal wakeUp ]
+  "exécute aBlock dans l'interface et renvoie sa valeur (directement si on y est déjà)"
+  sync: aBlock [
+    | done r |
+    self isUIProcess ifTrue: [^aBlock value].
+    done := Semaphore new.
+    self defer: [[r := aBlock value] ensure: [done signal]].
+    done wait.
+    ^r
+  ]
+  "exécute les blocs en attente ; une erreur est affichée dans la barre d'état"
+  runDeferred [
+    | b |
+    [(b := deferred tryNext) notNil] whileTrue: [
+      damage := #all.
+      [b value] on: Error do: [:e | message := 'Erreur : ', e messageText. e return: nil]]
+  ]
   isZoomed [ ^zoomed ]
   quit [ quit := true ]
   isQuitting [ ^quit ]
@@ -277,7 +336,7 @@ View subclass: Desktop [
   opened [ ^opened ]
 
   "--- fenêtres"
-  open: aView title: aString [ ^self addWindow: (Window on: aView title: aString) ]
+  open: aView title: aString [ ^self sync: [self addWindow: (Window on: aView title: aString)] ]
   addWindow: w [
     | a n fb prev |
     prev := self active.
@@ -294,6 +353,7 @@ View subclass: Desktop [
     ^w
   ]
   close: w [
+    self isUIProcess ifFalse: [^self sync: [self close: w]].
     (windows includes: w) ifFalse: [^self].
     windows remove: w.
     opened remove: w.
@@ -686,13 +746,22 @@ Alt-R : tourner la découpe (pavage)   clic droit : menu contextuel'
       e return: false]
   ]
   run [
-    | old ev fallback |
+    | old ev fallback prio slice |
     old := Current.
     Current := self.
+    uiProcess := Processor activeProcess.
+    prio := uiProcess priority.
+    uiProcess priority: Processor userInterruptPriority.
+    slice := Processor timeSlice: Processor defaultTimeSlice.
     "SIGINT hors d'une évaluation (kill -INT) : message, puis le bureau continue là où il était"
     fallback := UserInterrupt fallback: [:e | self message: 'Interrupted'. nil].
     ^[Transcript redirectTo: transcript during: [self loop]]
-      ensure: [Current := old. UserInterrupt fallback: fallback]
+      ensure: [
+        Current := old.
+        UserInterrupt fallback: fallback.
+        Processor timeSlice: slice.
+        uiProcess priority: prio.
+        uiProcess := nil]
   ]
   loop [
     | key |
@@ -702,6 +771,7 @@ Alt-R : tourner la découpe (pavage)   clic droit : menu contextuel'
     [screen invalidate.
      damage := #all.
      [quit] whileFalse: [| ev |
+       self runDeferred.
        self checkResize.
        self refresh.
        "un signal (SIGWINCH…) réveille l'attente : on refait un tour (taille relue, redessin)"

@@ -43,6 +43,8 @@ fn make_vm(entry: &str, keys: Vec<u64>, cols: u16, rows: u16) -> vm::Vm {
     let mut vm = compiled.vm(1 << 16).unwrap();
     vm.set_fs(Box::new(vm::fs::MemFs::new().with_env("HOME", "/home")));
     vm.set_term_size(cols, rows);
+    // horloge virtuelle : délai de grâce des do-it, Delay et touches programmées déterministes
+    vm.set_virtual_clock();
     vm.feed_keys(keys);
     vm
 }
@@ -379,18 +381,21 @@ fn two_shells_with_the_mouse_in_tiling_mode() {
 
 #[test]
 fn ctrl_c_interrupts_a_workspace_do_it() {
-    // boucle infinie dans un do-it : Ctrl-C l'interrompt, le bureau continue (print it ensuite)
-    let (screen, _) = desktop(
-        vec![
-            tool('W'),
-            typed("[true] whileTrue: []"),
-            vec![ctrl('d'), ctrl('c'), KEY_END, KEY_ENTER],
-            typed("6 * 7"),
-            vec![ctrl('p')],
-        ],
-        80,
-        20,
-    );
+    // boucle infinie dans un do-it (processus de calcul) : après le délai de grâce l'interface
+    // reprend la main, Ctrl-C interrompt le calcul ; la suite est tapée plus tard (t = 30 s
+    // virtuelles), le bureau répond toujours (print it)
+    let mut now = vec![f(10), 'W' as u64];
+    now.extend(typed("[true] whileTrue: []"));
+    now.extend([ctrl('d'), ctrl('c')]);
+    let mut later = vec![KEY_END, KEY_ENTER];
+    later.extend(typed("6 * 7"));
+    later.extend([ctrl('p'), ctrl('q')]);
+    let mut vm = make_vm("(st-gui!)", now, 80, 20);
+    vm.feed_keys_at(30_000_000, later);
+    vm.run().unwrap();
+    let mut t = Term::new(80, 20);
+    t.feed(&vm.text());
+    let screen = t.last_alt.unwrap();
     let s = show(&screen);
     assert!(s.contains("Erreur : Interrupted"), "{s}");
     assert!(s.contains("6 * 7 42"), "{s}");
@@ -436,4 +441,26 @@ fn sigint_outside_an_evaluation_only_shows_a_message() {
     t.feed(&out);
     let screen = t.last_alt.expect("le bureau est sorti normalement");
     assert!(screen[0].contains("pavage"), "{}", show(&screen));
+}
+
+#[test]
+fn the_desktop_stays_responsive_during_a_long_computation() {
+    // un calcul long dans un premier Workspace ; pendant qu'il tourne, un second Workspace est ouvert
+    // et un print it y aboutit (tranches de temps entre les deux calculs)
+    let mut now = vec![f(10), 'W' as u64];
+    now.extend(typed("X := 0. 1 to: 1000000000 do: [:i | X := i]"));
+    now.push(ctrl('d'));
+    let mut later = vec![f(10), 'W' as u64];
+    later.extend(typed("X > 0"));
+    later.push(ctrl('p'));
+    let mut vm = make_vm("(st-gui!)", now, 100, 24);
+    vm.feed_keys_at(5_000_000, later);
+    vm.feed_keys_at(8_000_000, [ctrl('q')]);
+    vm.run().unwrap();
+    let mut t = Term::new(100, 24);
+    t.feed(&vm.text());
+    let screen = t.last_alt.unwrap();
+    let s = show(&screen);
+    assert!(screen[0].contains("1:Workspace *") && screen[0].contains("2:Workspace"), "{s}");
+    assert!(s.contains("X > 0 true"), "{s}");
 }
