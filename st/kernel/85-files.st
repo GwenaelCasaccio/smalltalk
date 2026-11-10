@@ -339,7 +339,9 @@ Command subclass: Pwd [
 
 Command subclass: Cd [
   helpText [ ^'cd                   go to $HOME
-  cd to: path         change directory, returns the new directory' ]
+  cd to: path         change directory, returns the new directory
+  cd up               go to the parent directory
+  cd up: n            go up n levels (stops at /)' ]
   "sans argument : le répertoire personnel"
   value [
     | home |
@@ -348,6 +350,16 @@ Command subclass: Cd [
     ^self to: home
   ]
   to: path [ Fs chdir: path. ^Fs cwd ]
+  "répertoire parent"
+  up [ ^self up: 1 ]
+  "remonte de n niveaux (logiquement, comme cd .. en bash ; on s'arrête à /)"
+  up: n [
+    | p |
+    (n isInteger and: [n >= 1]) ifFalse: [^self error: 'cd up: expects a positive integer'].
+    p := WriteStream on: (String new: 3 * n).
+    1 to: n do: [:i | i > 1 ifTrue: [p nextPut: $/]. p nextPutAll: '..'].
+    ^self to: p contents
+  ]
   printOn: aStream [ aStream nextPutAll: 'cd' ]
 ]
 

@@ -1,0 +1,8 @@
+'/u/a/b'
+'/u'
+'/'
+'/'
+'cd up: expects a positive integer'
+'cd up: expects a positive integer'
+'/'
+true
