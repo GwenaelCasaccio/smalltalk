@@ -2,7 +2,16 @@
 
 Object subclass: Terminal [
   "événement clavier : code sur 24 bits + modificateurs (shift 1, alt 2, ctrl 4, super 8) * 2^24 ; -1 = fin d'entrée"
-  Terminal class >> readEvent [ <primitive: 130> ^-1 ]
+  "attend un événement ; un signal reçu pendant l'attente est traité (entre deux tours de boucle)"
+  Terminal class >> readEvent [
+    | ev |
+    [ev := self readEventOrSignal. ev = Key signal] whileTrue.
+    ^ev
+  ]
+  "comme readEvent, mais rend `Key signal` quand un signal a interrompu l'attente"
+  Terminal class >> readEventOrSignal [ <primitive: 130> ^-1 ]
+  "SIGWINCH (action par défaut) : rien ; le bureau relit la taille à chaque tour"
+  Terminal class >> resized [ ^nil ]
   Terminal class >> flush [ <primitive: 131> ^self ]
   Terminal class >> sizeCode [ <primitive: 132> ^80 * 65536 + 24 ]
   Terminal class >> columns [ ^self sizeCode // 65536 ]
@@ -33,6 +42,8 @@ Object subclass: Key [
   Key class >> delete [ ^1114122 ]
   Key class >> pasteStart [ ^1114152 ]
   Key class >> pasteEnd [ ^1114153 ]
+  "rendu par readEventOrSignal quand un signal a interrompu l'attente"
+  Key class >> signal [ ^1114154 ]
   Key class >> isSpecial: code [ ^code >= 1114112 ]
   "souris : code = 1114176 + bouton*4 + action, colonne aux bits 32.., ligne aux bits 46.."
   Key class >> mouseBase [ ^1114176 ]

@@ -406,21 +406,26 @@ fn putchar_logs_low_byte_in_order_with_print() {
 }
 
 #[test]
-fn interrupted_is_polled_sparsely_and_consumes_ctrl_c() {
+fn the_irq_key_is_polled_sparsely_and_consumed() {
     let ctrl_c = u64::from(b'c') | crate::term::CTRL;
-    let mut code = Vec::new();
-    for _ in 0..511 {
-        code.extend([Interrupted, Pop]);
-    }
-    code.extend([Interrupted, Halt]);
-    let mut v = vm(code);
+    let code = |n: usize| {
+        let mut c = vec![Push(ctrl_c), SetIrqKey];
+        for _ in 0..n {
+            c.extend([Sti, Cli]);
+        }
+        c.extend([ReadKey, ReadKey, Halt]);
+        c
+    };
+    let mut v = vm(code(511));
     v.feed_keys([65, ctrl_c, 66]);
     v.run().unwrap();
-    assert_eq!(v.stack(), [1]);
-    let mut v = vm(vec![Interrupted, ReadKey, ReadKey, ReadKey, Halt]);
+    assert_eq!(v.pending_interrupts(), 0);
+    assert_eq!(v.stack(), [65, ctrl_c]);
+    let mut v = vm(code(512));
     v.feed_keys([65, ctrl_c, 66]);
     v.run().unwrap();
-    assert_eq!(v.stack(), [0, 65, ctrl_c, 66]);
+    assert_eq!(v.pending_interrupts(), 1 << crate::signal::SIGINT);
+    assert_eq!(v.stack(), [65, 66]);
 }
 
 #[test]

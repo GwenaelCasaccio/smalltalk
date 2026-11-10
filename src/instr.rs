@@ -18,8 +18,6 @@ pub enum Instr {
     Flush,
     /// `-> colonnes*65536 + lignes` du terminal.
     TermSize,
-    /// `-> 0|1` : 1 si l'utilisateur a pressé Ctrl-C depuis le dernier test (consommé). Sondage espacé : renvoie 0 la plupart du temps.
-    Interrupted,
     /// Autorise la livraison des interruptions (drapeau IF = 1).
     Sti,
     /// Masque les interruptions (IF = 0). Au démarrage, IF = 0.

@@ -14,13 +14,25 @@
 ;
 ; Prims : 158 `primInterrupt: n enable: bool` (receveur = destinataire de handleInterrupt:),
 ; 159 `primInterruptMask: bool` (vrai = masqué, renvoie l'ancien), 160 `primInterruptKey: ev`
-; (touche qui lève SIGINT, nil = aucune), 161 `primRaise: n` (interruption logicielle).
+; (touche qui lève SIGINT, nil = aucune ; renvoie l'ancienne), 161 `primRaise: n` (interruption
+; logicielle), 162 `primInterrupted` (UserInterrupt non traitée : `^C Interrupted` et retour au
+; prompt du REPL, sinon message, pile d'appels et `trap 9`), 163 `primQuit` (arrête le REPL).
 
 (define irq-vectors 32)
 (define st-irq-rcv 0)
 (define st-irq-method 0)
 (define st-irq-mask 0)
 (define st-irq-pending 0)
+(define st-irq-key 0)
+; 162 a signalé une UserInterrupt non traitée ; 163 : SystemExit (le REPL s'arrête)
+(define st-interrupted 0)
+(define st-quit 0)
+; Ctrl-C, touche d'interruption du REPL pendant une évaluation
+(define ctrl-c-key (+ 99 (<< 4 24)))
+
+(define (st-irq-key! k)
+  (set! st-irq-key k)
+  (set-irq-key k))
 
 (define (st-irq-trampoline!)
   (if (= st-irq-method 0)
@@ -90,13 +102,23 @@
                (prim-return! argc (st-bool old)))
              0)))
       ((= n 160)
-       (let ((k (arg! argc 1)))
-         (cond ((= k st-nil) (set-irq-key 0) (prim-return! argc rcv))
-               ((int? k) (set-irq-key (int-val k)) (prim-return! argc rcv))
+       (let ((k (arg! argc 1)) (old (if st-irq-key (st-int st-irq-key) st-nil)))
+         (cond ((= k st-nil) (st-irq-key! 0) (prim-return! argc old))
+               ((and (int? k) (> (int-val k) 0)) (st-irq-key! (int-val k)) (prim-return! argc old))
                (else 0))))
       ((= n 161)
        (let ((v (arg! argc 1)))
          (if (irq-vector? v)
              (begin (raise (int-val v)) (prim-return! argc rcv))
              0)))
+      ((= n 162)
+       (repl-color! "33")
+       (put-str (if repl-mode "^C Interrupted" "Interrupted"))
+       (putchar 10)
+       (if (not repl-mode) (st-backtrace))
+       (repl-color! "0")
+       (if repl-mode
+           (begin (set! st-abort 1) (set! st-interrupted 1) (prim-return! argc st-nil))
+           (trap 9)))
+      ((= n 163) (set! st-quit 1) (prim-return! argc st-nil))
       (else 0))))

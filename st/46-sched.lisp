@@ -215,7 +215,8 @@
            (let ((v (arg! argc 1)))
              (st-irq-unwinding! ip-ctx rcv)
              (set! ip-ctx rcv)
-             (do-return! v)
+             ; déroulement jusqu'au contexte de base (SystemExit) : `run!` s'arrête
+             (if (do-return! v) (set! st-abort 2))
              1)
            0))
       ((= n 125) (prim-return! argc ip-ctx))

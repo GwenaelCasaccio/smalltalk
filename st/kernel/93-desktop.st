@@ -9,11 +9,6 @@ Terminal class extend [
   write: aString [ self primPutString: aString ]
 ]
 
-SystemDictionary extend [
-  "active/désactive l'interruption par Ctrl-C (sondée par l'interpréteur) ; renvoie l'ancien état"
-  interruptsEnabled: aBoolean [ <primitive: 147> ^false ]
-]
-
 View subclass: Window [
   | title content floatBounds focusView capture onKey onClose active desktop menuBlock |
   Window class >> on: aView title: aString [ ^self new setContent: aView title: aString ]
@@ -698,8 +693,9 @@ Alt-R : tourner la découpe (pavage)   clic droit : menu contextuel'
       ensure: [Current := old]
   ]
   loop [
-    | ints |
-    ints := Smalltalk interruptsEnabled: false.
+    | key |
+    "Ctrl-C est une touche du bureau (copier), pas une interruption"
+    key := Smalltalk interruptKey: nil.
     Terminal write: Ansi altScreenOn, Ansi mouseOn, Ansi clearScreen.
     [screen invalidate.
      damage := #all.
@@ -711,6 +707,6 @@ Alt-R : tourner la découpe (pavage)   clic droit : menu contextuel'
       ensure: [
         Terminal write: Ansi mouseOff, Ansi showCursor, Ansi altScreenOff.
         Terminal flush.
-        Smalltalk interruptsEnabled: ints]
+        Smalltalk interruptKey: key]
   ]
 ]

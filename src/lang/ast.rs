@@ -95,7 +95,6 @@ pub enum Expr {
     ReadKey,
     Flush,
     TermSize,
-    Interrupted,
     /// Interruptions de la VM : `Sti`/`Cli` (valent 0), `(raise n)`, `(set-handler n f)` (valent 0).
     Sti,
     Cli,

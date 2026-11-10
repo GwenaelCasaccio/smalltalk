@@ -130,9 +130,4 @@
                (if (= r 0) (set! r (if (< n1 n2) -1 (if (> n1 n2) 1 0))))
                (prim-return! argc (st-int r)))
              0)))
-      ((= n 147)
-       ; SystemDictionary>>interruptsEnabled: : Ctrl-C sondé ou non ; renvoie l'ancien état
-       (let ((old st-intr-on))
-         (set! st-intr-on (if (= (arg! argc 1) st-true) 1 0))
-         (prim-return! argc (st-bool old))))
       (else (run-prim5! n argc)))))

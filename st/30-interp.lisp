@@ -163,16 +163,10 @@
     c))
 
 ; --- boucle principale : exécute jusqu'au retour du contexte de base, renvoie sa valeur
-; mis à 1 pour interrompre `run!` (erreur récupérable du REPL)
+; mis à 1 pour interrompre `run!` (erreur récupérable du REPL) ; 2 = le contexte de base a été
+; terminé par un déroulement (prim 122) : `run!` rend nil normalement
 (define st-abort 0)
 (define repl-mode 0)
-; Ctrl-C : sondé aux envois et sauts pendant l'évaluation d'une entrée du REPL seulement
-(define st-intr-on 0)
-(define st-intr 0)
-
-(define (check-interrupt!)
-  (if (and st-intr-on (= (interrupted) 1))
-      (begin (set! st-intr 1) (set! st-abort 1))))
 
 ; couleur ANSI des messages d'erreur du REPL (`0` pour revenir à la normale)
 (define (repl-color! code)
@@ -208,7 +202,6 @@
           ((= op op-dup) (push! (top!)))
           ((= op op-send)
            (gc-check!)
-           (check-interrupt!)
            (let ((sel (meth-lit (cur-method) (fetch!))))
              (send! sel (fetch!) 0)))
           ((= op op-super-send)
@@ -224,7 +217,7 @@
           ((= op op-return-self)
            (let ((v (cur-rcv)))
              (if (do-return! v) (begin (set! result v) (set! done 1)))))
-          ((= op op-jump) (set! ip-pc (fetch16!)) (check-interrupt!))
+          ((= op op-jump) (set! ip-pc (fetch16!)))
           ((= op op-jump-false)
            (let ((target (fetch16!)) (v (pop!)))
              (cond ((= v st-false) (set! ip-pc target))
@@ -242,6 +235,7 @@
              (push! c)))
           ((= op op-irq-return) (st-irq-return!))
           (else (st-fail! "bad bytecode")))))
+    (if (= st-abort 2) (begin (set! st-abort 0) (set! result st-nil)))
     result))
 
 ; --- appel depuis Lisp : envoie `sel` à `rcv` avec `argc` (0 à 3) arguments

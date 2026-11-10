@@ -27,7 +27,7 @@ fn shell_raw(keys: Vec<u64>) -> String {
 
 fn shell_with(keys: Vec<u64>, fs: Option<vm::fs::MemFs>) -> String {
     let mut srcs: Vec<String> = files("st", "lisp").iter().map(|p| fs::read_to_string(p).unwrap()).collect();
-    let mut driver = String::from("(om-init! 1048576)\n");
+    let mut driver = String::from("(om-init! 4194304)\n");
     for p in files("st/kernel", "st") {
         driver.push_str(&format!("(if (= (st-load! {}) 0) (trap 9))\n", lisp_string(&fs::read_to_string(p).unwrap())));
     }
@@ -326,6 +326,29 @@ fn ctrl_c_interrupts_a_running_evaluation() {
     keys.extend(typed("7 * 6\n"));
     let out = home_session(vm::fs::MemFs::new(), keys);
     assert!(out.contains("^C Interrupted") && out.contains("=> 42"), "{out:?}");
+}
+
+#[test]
+fn ctrl_c_is_a_user_interrupt_that_code_can_catch() {
+    // une session par Ctrl-C : la touche est cherchée dans toutes les touches déjà injectées
+    let mut keys = typed("[[true] whileTrue: []] on: UserInterrupt do: [:e | 99]\n");
+    keys.push(ctrl('c'));
+    let out = home_session(vm::fs::MemFs::new(), keys);
+    assert!(out.contains("=> 99") && !out.contains("Interrupted"), "{out:?}");
+    // `on: Error do:` ne l'attrape pas : interruption puis retour au prompt
+    let mut keys = typed("[[true] whileTrue: []] on: Error do: [:e | 1]\n");
+    keys.push(ctrl('c'));
+    keys.extend(typed("6 * 7\n"));
+    let out = home_session(vm::fs::MemFs::new(), keys);
+    assert!(out.contains("^C Interrupted") && out.contains("=> 42"), "{out:?}");
+}
+
+#[test]
+fn sigterm_unwinds_and_stops_the_repl() {
+    let keys = typed("[Smalltalk raiseSignal: Signal term. [true] whileTrue: []] ensure: [Transcript showCr: 'bye']\n3 + 4\n");
+    let out = home_session(vm::fs::MemFs::new(), keys);
+    assert!(out.contains("bye"), "{out:?}");
+    assert!(!out.contains("=> 7"), "{out:?}");
 }
 
 #[test]

@@ -311,11 +311,6 @@ impl Vm {
                     io.flush();
                 }
             }
-            Instr::Interrupted => {
-                self.poll_count = self.poll_count.wrapping_add(1);
-                let hit = self.poll_count.is_multiple_of(512) && self.take_key(u64::from(b'c') | term::CTRL);
-                self.push(u64::from(hit))?;
-            }
             Instr::TermSize => {
                 let (c, r) = match &self.io {
                     Some(io) => io.size(),

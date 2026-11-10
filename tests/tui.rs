@@ -25,7 +25,7 @@ fn lisp_string(s: &str) -> String {
 /// renvoie les octets écrits.
 fn run_with(entry: &str, keys: Vec<u64>, cols: u16, rows: u16) -> Vec<u8> {
     let mut srcs: Vec<String> = files("st", "lisp").iter().map(|p| fs::read_to_string(p).unwrap()).collect();
-    let mut driver = String::from("(om-init! 1048576)\n");
+    let mut driver = String::from("(om-init! 4194304)\n");
     for p in files("st/kernel", "st") {
         driver.push_str(&format!("(if (= (st-load! {}) 0) (trap 9))\n", lisp_string(&fs::read_to_string(p).unwrap())));
     }

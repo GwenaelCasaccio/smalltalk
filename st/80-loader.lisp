@@ -153,7 +153,8 @@
     (if (= items 0)
         (load-error! pe-line pe-msg)
         (let ((i 0))
-          (while (< i (vec-len items))
+          ; SystemExit (SIGTERM…) arrête le chargement
+          (while (and (< i (vec-len items)) (not st-quit))
             (load-item! (vec-get items i))
             (set! i (+ i 1)))))
     load-ok))
