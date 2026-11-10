@@ -55,7 +55,8 @@ Eval [
   s1 := src | (Pipe exec: 'cat').
   s2 := s1 | (Pipe exec: 'cat').
   p := [r := [s2 result] on: UserInterrupt do: [:e | #stop]] fork.
-  Processor yield.
+  "attendre que p soit bloqué dans result (une fin de tranche peut tomber avant son on:do:)"
+  [p isWaiting] whileFalse: [Processor yield].
   p signal: UserInterrupt new.
   [r isNil] whileTrue: [Processor yield].
   r printNl.

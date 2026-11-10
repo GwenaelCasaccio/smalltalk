@@ -1,6 +1,7 @@
 "Éditeur de texte du bureau (TextEditor). Raccourcis classiques : Ctrl-N nouveau, Ctrl-O ouvrir,
  Ctrl-S enregistrer, F12 enregistrer sous, Ctrl-A tout sélectionner (Origine = début de ligne),
- Ctrl-C/X/V presse-papiers. Titre = nom du fichier (* si modifié), ligne d'état en bas de la
+ Ctrl-C/X/V presse-papiers, Ctrl-Z/Ctrl-Y annuler/rétablir (par mot), Ctrl-F rechercher, Ctrl-G
+ suivant, Ctrl-R remplacer (o/n/t), Ctrl-L aller à la ligne. Titre = nom du fichier (* si modifié), ligne d'état en bas de la
  fenêtre ; fermer une fenêtre modifiée ou quitter le bureau demande confirmation. Depuis un shell du
  bureau : `edit` (document vide) ou `edit file: 'notes.txt'` (créé à l'enregistrement s'il n'existe
  pas)."
@@ -31,7 +32,7 @@ View subclass: EditorStatus [
 ]
 
 Object subclass: TextEditor [
-  | desktop window view status path savedVersion |
+  | desktop window view status path savedVersion lastSearch lastReplace |
   TextEditor class >> openIn: aDesktop [ ^aDesktop sync: [self new openIn: aDesktop] ]
   "chemin relatif au répertoire courant du processus appelant (un shell)"
   TextEditor class >> openIn: aDesktop file: aPath [
@@ -54,6 +55,8 @@ Object subclass: TextEditor [
     window dirtyBlock: [self isModified].
     window focusView: view.
     savedVersion := view version.
+    lastSearch := ''.
+    lastReplace := ''.
     ^self
   ]
   window [ ^window ]
@@ -75,6 +78,12 @@ Object subclass: TextEditor [
       'Ouvrir… (Ctrl-O)' -> [self open].
       'Enregistrer (Ctrl-S)' -> [self save].
       'Enregistrer sous… (F12)' -> [self saveAs].
+      'Annuler (Ctrl-Z)' -> [view undo].
+      'Rétablir (Ctrl-Y)' -> [view redo].
+      'Rechercher… (Ctrl-F)' -> [self find].
+      'Suivant (Ctrl-G)' -> [self findAgain].
+      'Remplacer… (Ctrl-R)' -> [self replace].
+      'Aller à la ligne… (Ctrl-L)' -> [self goToLine].
       'Fermer (F4)' -> [desktop close: window]}
   ]
   handleKey: ev [
@@ -83,7 +92,11 @@ Object subclass: TextEditor [
     (Key ctrl: ev) ifTrue: [
       c = 110 ifTrue: [self newWindow. ^true].
       c = 111 ifTrue: [self open. ^true].
-      c = 115 ifTrue: [self save. ^true]].
+      c = 115 ifTrue: [self save. ^true].
+      c = 102 ifTrue: [self find. ^true].
+      c = 103 ifTrue: [self findAgain. ^true].
+      c = 114 ifTrue: [self replace. ^true].
+      c = 108 ifTrue: [self goToLine. ^true]].
     c = (Key function: 12) ifTrue: [self saveAs. ^true].
     ^false
   ]
@@ -133,6 +146,52 @@ Object subclass: TextEditor [
       desktop prompt: 'Ouvrir :' initial: '' then: [:p | p isEmpty ifFalse: [self loadFile: (Fs absolute: p)]]]
   ]
   newWindow [ TextEditor openIn: desktop ]
+
+  "--- recherche"
+  lastSearch [ ^lastSearch ]
+  "demande le motif (le précédent est proposé) puis sélectionne l'occurrence suivante"
+  find [
+    desktop prompt: 'Rechercher :' initial: lastSearch then: [:s |
+      s isEmpty ifFalse: [lastSearch := s. self findAgain]]
+  ]
+  "occurrence suivante du dernier motif (reprend au début du texte)"
+  findAgain [
+    | r |
+    lastSearch isEmpty ifTrue: [^self find].
+    r := view findNext: lastSearch.
+    r isNil ifTrue: [^desktop message: 'Introuvable : ' , lastSearch].
+    r == #wrapped ifTrue: [desktop message: 'Recherche reprise au début']
+  ]
+  "remplacement, du curseur à la fin du texte : chaque occurrence est sélectionnée et on choisit
+   o (remplacer), n (passer), t (toutes les suivantes, une seule annulation) ; Échap arrête"
+  replace [
+    desktop prompt: 'Rechercher :' initial: lastSearch then: [:s |
+      s isEmpty ifFalse: [
+        lastSearch := s.
+        desktop prompt: 'Remplacer « ' , s , ' » par :' initial: lastReplace then: [:t |
+          lastReplace := t.
+          self replace: s with: t count: 0]]]
+  ]
+  replace: s with: t count: n [
+    | start p |
+    start := view searchStart.
+    p := view find: s fromRow: (start at: 1) col: (start at: 2) wrap: false.
+    p isNil ifTrue: [^desktop message: 'Remplacements : ' , n printString].
+    view selectFrom: (p at: 1) col: (p at: 2) to: (p at: 1) col: (p at: 2) + s size.
+    desktop choose: 'Remplacer ?' keys: 'ont' then: [:k |
+      k = $o ifTrue: [view insert: t. self replace: s with: t count: n + 1].
+      k = $n ifTrue: [self replace: s with: t count: n].
+      k = $t ifTrue: [
+        desktop message: 'Remplacements : ' ,
+          (n + (view replaceAll: s with: t fromRow: (p at: 1) col: (p at: 2))) printString]]
+  ]
+  goToLine [
+    desktop prompt: 'Aller à la ligne :' initial: (view row + 1) printString then: [:s | | n |
+      n := s trimSeparators asInteger.
+      n isNil
+        ifTrue: [desktop message: 'Numéro de ligne invalide : ' , s]
+        ifFalse: [view goToLine: n]]
+  ]
   "s'il y a des modifications : enregistrer (o) ou les abandonner (n), puis aBlock ; Échap annule"
   confirmDiscardThen: aBlock [
     self isModified ifFalse: [^aBlock value].

@@ -412,6 +412,89 @@ View subclass: TextView [
     self row: (r at: 1) col: (r at: 2)
   ]
 
+"--- recherche et remplacement (le motif tient sur une ligne, sensible à la casse)"
+  "sélectionne de (r1, c1) à (r2, c2) ; le curseur est à la fin"
+  selectFrom: r1 col: c1 to: r2 col: c2 [
+    self row: r1 col: c1.
+    anchorRow := row. anchorCol := col.
+    self row: r2 col: c2
+  ]
+  "position #(ligne octet) de la prochaine occurrence de s à partir de (r, c), nil sinon ; wrap :
+   reprend au début du texte"
+  find: s fromRow: r col: c wrap: wrap [
+    | i |
+    s isEmpty ifTrue: [^nil].
+    i := (lines at: r + 1) indexOfSubstring: s startingAt: c + 1.
+    i > 0 ifTrue: [^Array with: r with: i - 1].
+    r + 1 to: lines size - 1 do: [:k |
+      i := (lines at: k + 1) indexOfSubstring: s.
+      i > 0 ifTrue: [^Array with: k with: i - 1]].
+    wrap ifTrue: [
+      0 to: r do: [:k |
+        i := (lines at: k + 1) indexOfSubstring: s.
+        i > 0 ifTrue: [^Array with: k with: i - 1]]].
+    ^nil
+  ]
+  "fin de la sélection, ou le curseur : #(ligne octet)"
+  searchStart [
+    | r |
+    self hasSelection ifFalse: [^Array with: row with: col].
+    r := self selectionRange.
+    ^Array with: (r at: 3) with: (r at: 4)
+  ]
+  "sélectionne l'occurrence suivante (après la sélection ou le curseur) : #found, #wrapped (reprise
+   au début) ou nil (absente)"
+  findNext: s [
+    | start p |
+    start := self searchStart.
+    p := self find: s fromRow: (start at: 1) col: (start at: 2) wrap: true.
+    p isNil ifTrue: [^nil].
+    typingOpen := false.
+    self selectFrom: (p at: 1) col: (p at: 2) to: (p at: 1) col: (p at: 2) + s size.
+    ((p at: 1) < (start at: 1) or: [(p at: 1) = (start at: 1) and: [(p at: 2) < (start at: 2)]]) ifTrue: [^#wrapped].
+    ^#found
+  ]
+  "vrai si la sélection est exactement s"
+  selectionIs: s [ ^self hasSelection and: [self selectedText = s] ]
+  "remplace toutes les occurrences de s par t à partir de (r, c) jusqu'à la fin, en une seule
+   étape d'annulation ; renvoie le nombre de remplacements"
+  replaceAll: s with: t fromRow: r col: c [
+    | first last count endCol |
+    (readOnly or: [s isEmpty]) ifTrue: [^0].
+    first := nil.
+    r to: lines size - 1 do: [:k |
+      ((lines at: k + 1) indexOfSubstring: s startingAt: (k = r ifTrue: [c + 1] ifFalse: [1])) > 0
+        ifTrue: [first isNil ifTrue: [first := k]. last := k]].
+    first isNil ifTrue: [^0].
+    count := 0.
+    typingOpen := false.
+    anchorRow := nil.
+    self record: first to: last typing: false during: [
+      first to: last do: [:k | | line from out j |
+        line := lines at: k + 1.
+        from := k = r ifTrue: [c + 1] ifFalse: [1].
+        out := WriteStream on: (String new: line size + 16).
+        out nextPutAll: (line copyFrom: 1 to: from - 1).
+        [(j := line indexOfSubstring: s startingAt: from) > 0] whileTrue: [
+          out nextPutAll: (line copyFrom: from to: j - 1); nextPutAll: t.
+          count := count + 1.
+          from := j + s size.
+          k = last ifTrue: [endCol := out contents size]].
+        out nextPutAll: (line copyFrom: from to: line size).
+        lines at: k + 1 put: out contents].
+      row := last. col := endCol. goal := nil.
+      self scrollToCursor.
+      self changed].
+    ^count
+  ]
+  "curseur au début de la ligne n (à partir de 1, bornée), placée vers le haut de la vue"
+  goToLine: n [
+    self clearSelection.
+    typingOpen := false.
+    self row: n - 1 col: 0.
+    top := (row - (self visibleRows // 3)) max: 0
+  ]
+
 "--- annuler / rétablir (Ctrl-Z / Ctrl-Y) : chaque modification enregistre les lignes touchées avant
    et après (références : les chaînes ne sont jamais modifiées sur place). La frappe est regroupée
    par mot : les caractères tapés à la suite sur la ligne s'ajoutent au groupe ouvert ; une espace ou

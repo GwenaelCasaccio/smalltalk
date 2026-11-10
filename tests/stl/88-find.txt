@@ -1,0 +1,58 @@
+(0 0 )
+(1 3 )
+nil
+(0 0 )
+nil
+nil
+'Rechercher : '
+(0 4 'chat' )
+(1 7 'chat' )
+(3 4 'chat' )
+(0 4 'chat' )
+'Recherche reprise au début'
+'chat'
+'Introuvable : zzz'
+nil
+'zzz'
+'1'
+(2 0 false )
+3
+'Numéro de ligne invalide : x'
+'Remplacer « chat » par : '
+'Remplacer ? (o/n/t) '
+(0 4 'chat' )
+(1 7 'chat' )
+'chat chien
+le CHAT dort
+rien
+chat'
+(3 4 'chat' )
+'chat chien
+le CHAT dort
+rien
+CHAT'
+'Remplacements : 2'
+true
+'chat chien
+le CHAT dort
+rien
+chat'
+'chat chien
+le chat dort
+rien
+chat'
+false
+3
+'aa aa aa'
+(0 8 )
+0
+2
+'xa Y
+Y'
+'c b b'
+nil
+'c o b'
+('Nouveau (Ctrl-N)' 'Ouvrir… (Ctrl-O)' 'Enregistrer (Ctrl-S)' 'Enregistrer sous… (F12)' 'Annuler (Ctrl-Z)' 'Rétablir (Ctrl-Y)' 'Rechercher… (Ctrl-F)' 'Suivant (Ctrl-G)' 'Remplacer… (Ctrl-R)' 'Aller à la ligne… (Ctrl-L)' 'Fermer (F4)' )
+'Choix (a/b) '
+false
+$b

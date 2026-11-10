@@ -232,12 +232,21 @@ Object subclass: Tile [
 ]
 
 "Invite du bureau (overlay sur la barre du bas) : une ligne de saisie (texte proposé
- sélectionné ; Entrée valide, Échap annule) ou une question oui/non (o/y = oui, n = non, Échap annule). onClose: reçoit la réponse
- (String, true/false) ou nil si annulée."
+ sélectionné ; Entrée valide, Échap annule) ou une question oui/non (o/y = oui, n = non, Échap annule), ou un choix parmi quelques touches
+ (choose:keys: : la réponse est la lettre, en minuscule). onClose: reçoit la réponse
+ (String, true/false, Character) ou nil si annulée."
 View subclass: PromptBox [
-  | label input confirm onClose |
+  | label input confirm choices onClose |
   PromptBox class >> label: aString initial: text [ ^self new setLabel: aString initial: text confirm: false ]
   PromptBox class >> confirm: aString [ ^self new setLabel: aString initial: '' confirm: true ]
+  PromptBox class >> choose: aString keys: keys [ ^(self new setLabel: aString initial: '' confirm: true) setChoices: keys ]
+  setChoices: keys [
+    | s |
+    choices := keys.
+    s := WriteStream on: (String new: 16).
+    1 to: keys size do: [:i | i > 1 ifTrue: [s nextPut: $/]. s nextPut: (keys at: i)].
+    label := (label copyFrom: 1 to: label size - 6) , '(' , s contents , ') '
+  ]
   setLabel: aString initial: text confirm: aBoolean [
     label := aString , ' '.
     confirm := aBoolean.
@@ -273,6 +282,10 @@ View subclass: PromptBox [
     | c |
     c := Key code: ev.
     c = Key escape ifTrue: [self close: nil. ^true].
+    choices notNil ifTrue: [
+      (c < 128 and: [choices includes: (Character value: c) asLowercase])
+        ifTrue: [self close: (Character value: c) asLowercase].
+      ^true].
     confirm ifTrue: [
       (c = 111 or: [c = 121 or: [c = 79 or: [c = 89]]]) ifTrue: [self close: true. ^true].
       (c = 110 or: [c = 78]) ifTrue: [self close: false. ^true].
@@ -603,6 +616,8 @@ View subclass: Desktop [
   ]
   "question oui/non : aBlock reçoit true ou false (rien si annulée)"
   confirm: aLabel then: aBlock [ self openPrompt: (PromptBox confirm: aLabel) then: aBlock ]
+  "choix d'une touche parmi keys (String) : aBlock reçoit la lettre (minuscule)"
+  choose: aLabel keys: keys then: aBlock [ self openPrompt: (PromptBox choose: aLabel keys: keys) then: aBlock ]
   openPrompt: aPromptBox then: aBlock [
     self isUIProcess ifFalse: [^self defer: [self openPrompt: aPromptBox then: aBlock]].
     damage := #all.

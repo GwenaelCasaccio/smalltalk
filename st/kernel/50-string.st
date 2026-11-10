@@ -69,6 +69,14 @@ String extend [
     1 to: p size do: [:i | (self at: i) = (p at: i) ifFalse: [^false]].
     ^true
   ]
+  "sans les blancs (espaces, tabulations, sauts de ligne) de début et de fin"
+  trimSeparators [
+    | a b |
+    a := 1. b := self size.
+    [a <= b and: [(self at: a) isSeparator]] whileTrue: [a := a + 1].
+    [b >= a and: [(self at: b) isSeparator]] whileTrue: [b := b - 1].
+    ^self copyFrom: a to: b
+  ]
   asInteger [
     | n neg start |
     self isEmpty ifTrue: [^nil].
