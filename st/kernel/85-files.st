@@ -66,8 +66,8 @@ Object subclass: Fs [
    la VM ; les programmes lancés reçoivent le cwd du processus (EXEC_DIR)."
   "opérations dont le 1er argument est un chemin : 3-13, 16, 23-25, 27-29 (pas la cible de 26)"
   Fs class >> isPathOp: op [ ^op <= 13 ifTrue: [op >= 3] ifFalse: [op = 16 or: [op >= 23 and: [op <= 29 and: [op ~= 26]]]] ]
-  "opérations qui lancent un programme : RUN, EXEC, EXEC_TTY, SPAWN"
-  Fs class >> isExecOp: op [ ^op = 14 or: [op = 22 or: [op = 30 or: [op = 31]]] ]
+  "opérations qui lancent un programme : RUN, EXEC, EXEC_TTY, SPAWN, JOB_START"
+  Fs class >> isExecOp: op [ ^op = 14 or: [op = 22 or: [op = 30 or: [op = 31 or: [op = 37]]]] ]
   Fs class >> sys: op a: a b: b [
     | pa pb |
     pa := a. pb := b.
@@ -162,11 +162,10 @@ Object subclass: Fs [
   Fs class >> append: p with: aString [ ^self call: 13 a: p b: aString ]
   "exécute une commande par sh (stdin fermé, erreurs fusionnées) ; renvoie la sortie, le code de sortie est dans `status`"
   Fs class >> run: cmd [
-    | st |
-    st := self sys: 14 a: cmd b: nil.
-    Processor activeProcess environment at: #fsStatus put: st.
-    st < 0 ifTrue: [^FileError code: 0 - st path: cmd].
-    ^self primFetch
+    | r |
+    r := self exec: (Array with: 'sh' with: '-c' with: cmd) stdin: ''.
+    Processor activeProcess environment at: #fsStatus put: r status.
+    ^r output
   ]
   "code de sortie du dernier `run:` de ce processus"
   Fs class >> status [ ^Processor activeProcess environment at: #fsStatus ifAbsent: [0] ]
@@ -184,13 +183,15 @@ Object subclass: Fs [
     ^r
   ]
   "lance un programme (sans shell) : argv = collection de chaînes, le premier est le programme"
+  "lance argv (sortie et erreurs fusionnées) et attend sa fin sans bloquer la VM ; Ctrl-C pendant
+   l'attente arrête le programme"
   Fs class >> exec: argv stdin: input [
-    | a st |
-    a := ''.
-    argv do: [:w | a := a , w , (String new: 1 withAll: (Character value: 0))].
-    st := self sys: 22 a: a b: input.
-    st < 0 ifTrue: [^FileError code: 0 - st path: argv first].
-    ^ProcessResult output: self primFetch status: st command: argv first
+    | j |
+    j := Job launch: argv options: 'merge'.
+    ^[input isEmpty ifFalse: [j write: input].
+      j closeInput.
+      (j result) setCommand: argv first; yourself]
+      ensure: [j kill; forget]
   ]
 
   "programme interactif : hérite du terminal ; sortie vide, statut = code de sortie"
@@ -561,10 +562,14 @@ Error subclass: RunError [
 
 "résultat d'un programme lancé : sortie (stderr fusionné), code de sortie"
 Object subclass: ProcessResult [
-  | output status command |
+  | output status command errorOutput |
   ProcessResult class >> output: o status: s command: c [ ^self basicNew setOutput: o status: s command: c ]
-  setOutput: o status: s command: c [ output := o. status := s. command := c ]
+  setOutput: o status: s command: c [ output := o. status := s. command := c. errorOutput := '' ]
+  setCommand: c [ command := c ]
   output [ ^output ]
+  "erreurs (stderr) quand elles n'ont pas été fusionnées dans output"
+  errorOutput [ ^errorOutput ]
+  errorOutput: s [ errorOutput := s ]
   status [ ^status ]
   command [ ^command ]
   succeeded [ ^status = 0 ]

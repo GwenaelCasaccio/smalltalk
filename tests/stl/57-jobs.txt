@@ -6,8 +6,8 @@ false
 0
 Job(2 sleep 5 running)
 true
-true
-Job(2 sleep 5 done)
+false
+Job(2 sleep 5 running)
 3
 143
 3
@@ -15,11 +15,12 @@ ProcessResult(echo hello world -> 0)
 OrderedCollection ('piped' )
 false
 5
-0
+1
 no such job: 99
 nope-prog: No such file or directory
 empty command
 [6] [33mrunning[0m  sleep 3
+[2] [33mrunning[0m  sleep 5
 [6] [33mrunning[0m  sleep 3
   job at: n          the job number n
   job wait: n        wait for job n to finish, returns it
@@ -33,11 +34,11 @@ empty command
 '
 ''
 true
-1
-1
-1
-26
-21
+2
+2
+2
+27
+22
 true
 false
 false

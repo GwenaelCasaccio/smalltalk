@@ -71,6 +71,8 @@ pub struct Vm {
     saved_actions: Vec<Option<signal::Saved>>,
     /// Touche qui lève `SIGINT` (0 = aucune).
     irq_key: u64,
+    /// Interruptions levées par les jobs du système de fichiers (`fs::JOBS_VECTOR`).
+    notifier: fs::Notifier,
     /// Tranche en instructions (0 = aucune) et instructions restantes (`u64::MAX` si aucune).
     quantum: u64,
     quantum_left: u64,
@@ -119,6 +121,7 @@ impl Vm {
             signals: false,
             saved_actions: (0..VECTORS).map(|_| None).collect(),
             irq_key: 0,
+            notifier: fs::Notifier::default(),
             quantum: 0,
             quantum_left: u64::MAX,
             countdown: u64::MAX,
@@ -156,7 +159,9 @@ impl Vm {
     }
 
     /// Branche le système d'exploitation vu par `Sys` (sans lui, `Sys` renvoie `-ENOSYS`).
-    pub fn set_fs(&mut self, fs: Box<dyn Fs>) {
+    pub fn set_fs(&mut self, mut fs: Box<dyn Fs>) {
+        signal::ensure_pipe();
+        fs.set_notifier(self.notifier.clone());
         self.fs = Some(fs);
     }
 
@@ -561,9 +566,7 @@ impl Vm {
             }
         }
         if self.watch {
-            if self.signals {
-                self.pending |= signal::take();
-            }
+            self.merge_external();
             if self.pending & self.handled != 0 {
                 self.deliver()?;
             }
@@ -575,7 +578,7 @@ impl Vm {
     fn arm(&mut self) {
         let mut n = self.quantum_left;
         if self.watch {
-            n = if self.pending & self.handled != 0 || (self.signals && signal::any()) {
+            n = if self.pending & self.handled != 0 || (self.signals && signal::any()) || self.notifier.any() {
                 1
             } else {
                 n.min(SIGNAL_POLL)
@@ -641,7 +644,8 @@ impl Vm {
                 }
                 return 0;
             }
-            if self.virtual_clock && self.io.is_none() {
+            let fs_busy = self.fs.as_ref().is_some_and(|f| f.busy());
+            if self.virtual_clock && self.io.is_none() && !fs_busy {
                 // rien d'autre ne peut arriver : le temps saute au prochain événement
                 match remaining {
                     Some(r) => self.vclock += r,
@@ -661,7 +665,7 @@ impl Vm {
                     }
                 },
                 _ => {
-                    if timeout.is_none() && !self.signals {
+                    if timeout.is_none() && !self.signals && !fs_busy {
                         return 3;
                     }
                     if signal::wait(timeout) {
@@ -672,11 +676,17 @@ impl Vm {
         }
     }
 
-    /// Une interruption livrable est-elle en attente (signaux compris) ?
-    fn deliverable(&mut self) -> bool {
+    /// Interruptions venues de l'extérieur : signaux POSIX (VM attachée) et événements des jobs.
+    fn merge_external(&mut self) {
         if self.signals {
             self.pending |= signal::take();
         }
+        self.pending |= self.notifier.take();
+    }
+
+    /// Une interruption livrable est-elle en attente (signaux et jobs compris) ?
+    fn deliverable(&mut self) -> bool {
+        self.merge_external();
         self.pending & self.handled != 0
     }
 

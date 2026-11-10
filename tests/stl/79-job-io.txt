@@ -1,0 +1,25 @@
+true
+'un'
+'deux'
+'trois'
+nil
+0
+'cat: input is closed'
+''
+'attention
+'
+3
+'attention
+'
+nil
+100
+'réveil'
+false
+143
+'a b
+'
+1
+#interrompu
+'par sh
+'
+0

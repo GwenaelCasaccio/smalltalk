@@ -1196,3 +1196,22 @@ fn readkey_waits_for_a_scheduled_key_and_idle_quiet_ignores_input() {
     v.run().unwrap();
     assert_eq!(v.stack(), vec![0, 3]);
 }
+
+#[test]
+fn job_events_wake_an_idle_vm() {
+    use crate::fs::{JOBS_VECTOR, RealFs};
+    // handler JOBS : imprime le vecteur ; idle sans délai : réveillé par la sortie du programme
+    // 0 push JOBS | 1 push 3 | 2 set_handler | 3 push -1 | 4 idle | 5 halt | 6 handler
+    let code = vec![Push(JOBS_VECTOR), Push(6), SetHandler, Push(NO_HANDLER), Idle, Halt, LoadLocal(-1), Print, Ret(0)];
+    let mut v = vm(code);
+    v.set_fs(Box::new(RealFs::default()));
+    let job = v.fs.as_mut().unwrap().call(crate::fs::JOB_START, b"sh\0-c\0sleep 0.05; echo x\0", b"").0;
+    assert!(job > 0);
+    v.run().unwrap();
+    assert_eq!(v.stack(), vec![2]);
+    // sans job vivant ni signal : rien ne peut arriver
+    let mut v = vm(vec![Push(NO_HANDLER), Idle, Halt]);
+    v.set_fs(Box::new(RealFs::default()));
+    v.run().unwrap();
+    assert_eq!(v.stack(), vec![3]);
+}

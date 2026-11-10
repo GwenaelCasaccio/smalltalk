@@ -7,6 +7,8 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, Mutex, mpsc};
 use std::time::Duration;
 
 pub const CWD: u64 = 1;
@@ -72,6 +74,28 @@ pub const WAIT: u64 = 33;
 pub const KILL: u64 = 34;
 /// Oublie le job terminé `p1` (libère ses ressources) ; sans effet s'il tourne encore.
 pub const FORGET: u64 = 35;
+/// Lance un programme dont on pilote les entrées-sorties sans bloquer la VM : `p1` = arguments comme
+/// `EXEC`, `p2` = options (`merge` : stderr fusionné dans stdout). L'entrée reste ouverte. Statut =
+/// numéro de job. Chaque événement (données reçues, fin d'un flux, fin du programme) lève le vecteur
+/// `JOBS` de la VM (voir `Notifier`). `POLL`, `KILL`, `FORGET` s'appliquent aussi à ces jobs.
+pub const JOB_START: u64 = 37;
+/// `p1` = job, `p2` = données pour son entrée (mises en file, jamais bloquant).
+pub const JOB_WRITE: u64 = 38;
+/// Ferme l'entrée du job `p1` (après les données en file).
+pub const JOB_CLOSE: u64 = 39;
+/// `p1` = job, `p2` = flux (`1` stdout, `2` stderr) : octets reçus depuis la dernière lecture (consommés).
+pub const JOB_READ: u64 = 40;
+/// État du job `p1` : bits `JOB_RUNNING`, `JOB_OUT_DATA`, `JOB_ERR_DATA`, `JOB_OUT_EOF`, `JOB_ERR_EOF`.
+pub const JOB_STATE: u64 = 41;
+pub const JOB_RUNNING: i64 = 1;
+pub const JOB_OUT_DATA: i64 = 2;
+pub const JOB_ERR_DATA: i64 = 4;
+/// Flux terminé et entièrement lu.
+pub const JOB_OUT_EOF: i64 = 8;
+pub const JOB_ERR_EOF: i64 = 16;
+/// Vecteur d'interruption levé par les événements des jobs (pas de signal POSIX : SIGSTOP).
+pub const JOBS_VECTOR: u64 = 19;
+
 /// Répertoire de travail `p1` des programmes lancés ensuite (`RUN`, `EXEC`, `EXEC_TTY`, `SPAWN`) ;
 /// vide = celui du processus. Le runtime l'envoie juste avant chaque lancement (répertoire courant
 /// propre à chaque processus Smalltalk) ; le répertoire n'est pas vérifié ici.
@@ -91,6 +115,57 @@ pub const ENOTEMPTY: i64 = 39;
 /// des octets, le statut est leur nombre.
 pub trait Fs {
     fn call(&mut self, op: u64, a: &[u8], b: &[u8]) -> (i64, Vec<u8>);
+    /// Canal par lequel les jobs signalent leurs événements à la VM (`JOBS_VECTOR`).
+    fn set_notifier(&mut self, _n: Notifier) {}
+    /// Un événement *asynchrone* peut-il encore arriver (job vivant, flux pas terminé) ? Sinon, une
+    /// VM qui attend sans délai ni signal est en interblocage (`Idle` → 3).
+    fn busy(&self) -> bool {
+        false
+    }
+}
+
+/// Interruptions levées hors de la VM par ses jobs (threads de lecture, d'attente) : propre à une VM
+/// (les tests font tourner plusieurs VM dans un même processus) ; réveille aussi la VM qui attend.
+#[derive(Clone, Default)]
+pub struct Notifier(Arc<AtomicU64>);
+
+impl Notifier {
+    pub fn notify(&self, vector: u64) {
+        self.0.fetch_or(1 << vector, Ordering::SeqCst);
+        crate::signal::wake();
+    }
+    /// Vecteurs levés depuis le dernier appel.
+    pub(crate) fn take(&self) -> u64 {
+        if self.0.load(Ordering::Relaxed) == 0 { 0 } else { self.0.swap(0, Ordering::SeqCst) }
+    }
+    pub(crate) fn any(&self) -> bool {
+        self.0.load(Ordering::Relaxed) != 0
+    }
+}
+
+/// Flux de sortie d'un job : octets reçus pas encore lus, et fin du flux.
+#[derive(Default)]
+struct StreamBuf {
+    data: Vec<u8>,
+    eof: bool,
+}
+
+impl StreamBuf {
+    fn state(&self, data_bit: i64, eof_bit: i64) -> i64 {
+        if !self.data.is_empty() {
+            data_bit
+        } else if self.eof {
+            eof_bit
+        } else {
+            0
+        }
+    }
+}
+
+fn job_state(running: bool, out: &StreamBuf, err: Option<&StreamBuf>) -> i64 {
+    let mut s = if running { JOB_RUNNING } else { 0 } | out.state(JOB_OUT_DATA, JOB_OUT_EOF);
+    s |= err.map_or(JOB_ERR_EOF, |e| e.state(JOB_ERR_DATA, JOB_ERR_EOF));
+    s
 }
 
 fn data(bytes: Vec<u8>) -> (i64, Vec<u8>) {
@@ -114,6 +189,47 @@ pub struct RealFs {
     next_job: u64,
     /// Répertoire de travail des programmes lancés (`EXEC_DIR`).
     exec_dir: Option<String>,
+    io_jobs: BTreeMap<u64, IoJob>,
+    notifier: Notifier,
+}
+
+/// Job à entrées-sorties pilotées (`JOB_START`) : des threads écrivent l'entrée, lisent les sorties
+/// et attendent la fin du programme ; chaque événement passe par le `Notifier`.
+struct IoJob {
+    pid: u32,
+    /// `None` : entrée fermée (le thread écrivain ferme le tube après la file).
+    stdin: Option<mpsc::Sender<Vec<u8>>>,
+    out: Arc<Mutex<StreamBuf>>,
+    /// `None` : stderr fusionné dans `out`.
+    err: Option<Arc<Mutex<StreamBuf>>>,
+    status: Arc<Mutex<Option<i64>>>,
+}
+
+impl IoJob {
+    fn state(&self) -> i64 {
+        let running = self.status.lock().unwrap().is_none();
+        let out = self.out.lock().unwrap();
+        let err = self.err.as_ref().map(|e| e.lock().unwrap());
+        job_state(running, &out, err.as_deref())
+    }
+}
+
+/// Lit `r` jusqu'à la fin dans `buf`, en signalant chaque morceau.
+fn pump_reader(mut r: impl std::io::Read + Send + 'static, buf: Arc<Mutex<StreamBuf>>, n: Notifier) {
+    std::thread::spawn(move || {
+        let mut chunk = [0u8; 4096];
+        loop {
+            match r.read(&mut chunk) {
+                Ok(0) | Err(_) => break,
+                Ok(k) => {
+                    buf.lock().unwrap().data.extend_from_slice(&chunk[..k]);
+                    n.notify(JOBS_VECTOR);
+                }
+            }
+        }
+        buf.lock().unwrap().eof = true;
+        n.notify(JOBS_VECTOR);
+    });
 }
 
 struct RealJob {
@@ -321,6 +437,111 @@ impl RealFs {
         (job.status.unwrap_or(-EAGAIN), out)
     }
 
+    fn job_start(&mut self, argv: &[&str], opts: &str) -> (i64, Vec<u8>) {
+        use std::io::Write;
+        use std::process::Stdio;
+        let merge = opts.split(' ').any(|o| o == "merge");
+        let mut cmd = self.command(argv);
+        cmd.stdin(Stdio::piped());
+        let mut merged_reader = None;
+        if merge {
+            let Ok((reader, writer)) = std::io::pipe() else { return err(EIO) };
+            let Ok(w2) = writer.try_clone() else { return err(EIO) };
+            cmd.stdout(writer).stderr(w2);
+            merged_reader = Some(reader);
+        } else {
+            cmd.stdout(Stdio::piped()).stderr(Stdio::piped());
+        }
+        let mut child = match cmd.spawn() {
+            Ok(c) => c,
+            Err(e) => return io_err(&e),
+        };
+        drop(cmd);
+        let n = self.notifier.clone();
+        let out = Arc::new(Mutex::new(StreamBuf::default()));
+        let mut err_buf = None;
+        match merged_reader {
+            Some(r) => pump_reader(r, Arc::clone(&out), n.clone()),
+            None => {
+                if let Some(o) = child.stdout.take() {
+                    pump_reader(o, Arc::clone(&out), n.clone());
+                }
+                let e = Arc::new(Mutex::new(StreamBuf::default()));
+                if let Some(es) = child.stderr.take() {
+                    pump_reader(es, Arc::clone(&e), n.clone());
+                }
+                err_buf = Some(e);
+            }
+        }
+        // écrivain : vide la file dans le tube, le ferme quand l'émetteur est abandonné (JOB_CLOSE)
+        let (tx, rx) = mpsc::channel::<Vec<u8>>();
+        if let Some(mut stdin) = child.stdin.take() {
+            std::thread::spawn(move || {
+                while let Ok(d) = rx.recv() {
+                    if stdin.write_all(&d).is_err() {
+                        break;
+                    }
+                }
+            });
+        }
+        let pid = child.id();
+        let status = Arc::new(Mutex::new(None));
+        let st = Arc::clone(&status);
+        let n2 = n.clone();
+        std::thread::spawn(move || {
+            let code = child.wait().map_or(255, exit_code);
+            *st.lock().unwrap() = Some(code);
+            n2.notify(JOBS_VECTOR);
+        });
+        self.next_job += 1;
+        let id = self.next_job;
+        self.io_jobs.insert(id, IoJob { pid, stdin: Some(tx), out, err: err_buf, status });
+        (id as i64, Vec::new())
+    }
+
+    /// Opérations des jobs à entrées-sorties pilotées ; `None` si `id` n'en est pas un.
+    fn io_job_call(&mut self, op: u64, id: Option<u64>, b: &[u8]) -> Option<(i64, Vec<u8>)> {
+        let job = self.io_jobs.get_mut(&id?)?;
+        Some(match op {
+            JOB_WRITE => match &job.stdin {
+                Some(tx) => {
+                    let _ = tx.send(b.to_vec());
+                    ok()
+                }
+                None => err(EINVAL),
+            },
+            JOB_CLOSE => {
+                job.stdin = None;
+                ok()
+            }
+            JOB_READ => {
+                let buf = if b == b"2" { job.err.as_ref() } else { Some(&job.out) };
+                match buf {
+                    Some(buf) => data(std::mem::take(&mut buf.lock().unwrap().data)),
+                    None => data(Vec::new()),
+                }
+            }
+            JOB_STATE => (job.state(), Vec::new()),
+            POLL | WAIT => (job.status.lock().unwrap().unwrap_or(-EAGAIN), Vec::new()),
+            KILL => {
+                if job.status.lock().unwrap().is_none() {
+                    // SAFETY: pid d'un enfant que nous possédons (attendu par son thread).
+                    unsafe {
+                        libc::kill(job.pid as libc::pid_t, libc::SIGTERM);
+                    }
+                }
+                ok()
+            }
+            FORGET => {
+                if job.status.lock().unwrap().is_some() {
+                    self.io_jobs.remove(&id?);
+                }
+                ok()
+            }
+            _ => return None,
+        })
+    }
+
     fn kill_job(&mut self, id: Option<u64>) -> (i64, Vec<u8>) {
         let Some(job) = id.and_then(|i| self.jobs.get_mut(&i)) else { return err(ENOENT) };
         if job.status.is_none() {
@@ -382,6 +603,16 @@ fn text(b: &[u8]) -> Option<&str> {
 }
 
 impl Fs for RealFs {
+    fn set_notifier(&mut self, n: Notifier) {
+        self.notifier = n;
+    }
+
+    fn busy(&self) -> bool {
+        self.io_jobs.values().any(|j| {
+            j.status.lock().unwrap().is_none() || !j.out.lock().unwrap().eof || j.err.as_ref().is_some_and(|e| !e.lock().unwrap().eof)
+        })
+    }
+
     fn call(&mut self, op: u64, a: &[u8], b: &[u8]) -> (i64, Vec<u8>) {
         use std::io::Write;
         let Some(pa) = text(a) else { return err(EINVAL) };
@@ -482,6 +713,16 @@ impl Fs for RealFs {
                 Some(argv) => self.spawn(&argv, b),
                 None => err(EINVAL),
             },
+            JOB_START => match (split_argv(a), text(b)) {
+                (Some(argv), Some(opts)) => self.job_start(&argv, opts),
+                _ => err(EINVAL),
+            },
+            POLL | WAIT | KILL | FORGET | JOB_WRITE | JOB_CLOSE | JOB_READ | JOB_STATE
+                if job_id(a).is_some_and(|i| self.io_jobs.contains_key(&i)) =>
+            {
+                self.io_job_call(op, job_id(a), b).unwrap_or_else(|| err(ENOENT))
+            }
+            JOB_WRITE | JOB_CLOSE | JOB_READ | JOB_STATE => err(ENOENT),
             POLL => self.poll_job(job_id(a), 0),
             WAIT => self.poll_job(job_id(a), job_id(b).unwrap_or(0)),
             KILL => self.kill_job(job_id(a)),
@@ -511,6 +752,30 @@ pub struct MemFs {
     next_job: u64,
     /// Répertoire de travail des programmes simulés (`EXEC_DIR`, affiché par `pwd`).
     exec_dir: Option<String>,
+    io_jobs: BTreeMap<u64, MemIoJob>,
+    notifier: Notifier,
+}
+
+/// Job simulé à entrées-sorties pilotées (`JOB_START`), déterministe (piloté par les événements, pas
+/// par le temps) : `cat` renvoie sur sa sortie ce qu'il reçoit et finit à la fermeture de son entrée ;
+/// `sleep` ne finit qu'au `KILL` (143) ; `warn MSG` écrit MSG sur stderr et finit (statut 3) ; les
+/// autres programmes simulés (`echo`…) finissent tout de suite.
+struct MemIoJob {
+    cat: bool,
+    out: StreamBuf,
+    /// `None` : stderr fusionné dans `out`.
+    err: Option<StreamBuf>,
+    status: Option<i64>,
+}
+
+impl MemIoJob {
+    fn finish(&mut self, status: i64) {
+        self.status.get_or_insert(status);
+        self.out.eof = true;
+        if let Some(e) = &mut self.err {
+            e.eof = true;
+        }
+    }
 }
 
 /// Job simulé : les programmes sont instantanés, sauf `sleep` qui ne finit qu'au premier `WAIT` (ou `KILL`, statut 143).
@@ -533,6 +798,8 @@ impl Default for MemFs {
             jobs: BTreeMap::new(),
             next_job: 0,
             exec_dir: None,
+            io_jobs: BTreeMap::new(),
+            notifier: Notifier::default(),
         }
     }
 }
@@ -695,9 +962,103 @@ impl MemFs {
     }
 }
 
+impl MemFs {
+    fn mem_job_start(&mut self, argv: &[&str], merge: bool) -> (i64, Vec<u8>) {
+        let mut job = MemIoJob { cat: false, out: StreamBuf::default(), err: (!merge).then(StreamBuf::default), status: None };
+        match argv[0] {
+            "cat" => job.cat = true,
+            "sleep" => {}
+            // sh -c CMD : comme RUN (seul `echo` est simulé)
+            "sh" if argv.get(1) == Some(&"-c") => {
+                let (status, out) = self.call(RUN, argv.get(2).unwrap_or(&"").as_bytes(), b"");
+                job.out.data = out;
+                job.finish(status);
+            }
+            "warn" => {
+                let msg = format!("{}\n", argv[1..].join(" ")).into_bytes();
+                match &mut job.err {
+                    Some(e) => e.data = msg,
+                    None => job.out.data = msg,
+                }
+                job.finish(3);
+            }
+            _ => {
+                let (status, out) = self.exec(argv, b"");
+                if status < 0 {
+                    return (status, Vec::new());
+                }
+                job.out.data = out;
+                job.finish(status);
+            }
+        }
+        self.next_job += 1;
+        self.io_jobs.insert(self.next_job, job);
+        self.notifier.notify(JOBS_VECTOR);
+        (self.next_job as i64, Vec::new())
+    }
+
+    fn mem_job_call(&mut self, op: u64, id: u64, b: &[u8]) -> (i64, Vec<u8>) {
+        let Some(job) = self.io_jobs.get_mut(&id) else { return err(ENOENT) };
+        let r = match op {
+            JOB_WRITE => {
+                if job.status.is_some() {
+                    return err(EINVAL);
+                }
+                if job.cat {
+                    job.out.data.extend_from_slice(b);
+                }
+                ok()
+            }
+            JOB_CLOSE => {
+                if job.cat {
+                    job.finish(0);
+                }
+                ok()
+            }
+            JOB_READ => {
+                let buf = if b == b"2" { job.err.as_mut() } else { Some(&mut job.out) };
+                return buf.map_or_else(|| data(Vec::new()), |s| data(std::mem::take(&mut s.data)));
+            }
+            JOB_STATE => return (job_state(job.status.is_none(), &job.out, job.err.as_ref()), Vec::new()),
+            POLL | WAIT => return (job.status.unwrap_or(-EAGAIN), Vec::new()),
+            KILL => {
+                job.finish(143);
+                ok()
+            }
+            FORGET => {
+                if job.status.is_some() {
+                    self.io_jobs.remove(&id);
+                }
+                return ok();
+            }
+            _ => return err(ENOSYS),
+        };
+        self.notifier.notify(JOBS_VECTOR);
+        r
+    }
+}
+
 impl Fs for MemFs {
+    fn set_notifier(&mut self, n: Notifier) {
+        self.notifier = n;
+    }
+
     fn call(&mut self, op: u64, a: &[u8], b: &[u8]) -> (i64, Vec<u8>) {
         let Some(pa) = text(a) else { return err(EINVAL) };
+        if op == JOB_START {
+            return match (split_argv(a), text(b)) {
+                (Some(argv), Some(opts)) => self.mem_job_start(&argv, opts.split(' ').any(|o| o == "merge")),
+                _ => err(EINVAL),
+            };
+        }
+        if matches!(op, POLL | WAIT | KILL | FORGET | JOB_WRITE | JOB_CLOSE | JOB_READ | JOB_STATE)
+            && let Some(id) = job_id(a).filter(|i| self.io_jobs.contains_key(i))
+        {
+            return self.mem_job_call(op, id, b);
+        }
+        if matches!(op, JOB_WRITE | JOB_CLOSE | JOB_READ | JOB_STATE) {
+            return err(ENOENT);
+        }
         if op == CWD {
             return data(self.cwd.clone().into_bytes());
         }
@@ -957,6 +1318,99 @@ mod tests {
         assert_eq!(f.call(UNLINK, b"a/f", b"").0, 0);
         assert_eq!(f.call(RMDIR, b"a", b"").0, 0);
         assert_eq!(f.call(RMDIR, b"a", b"").0, -ENOENT);
+    }
+
+    /// Attend (au plus 5 s) que `cond` soit vraie sur l'état du job.
+    fn wait_state(r: &mut RealFs, id: &[u8], cond: impl Fn(i64) -> bool) -> i64 {
+        for _ in 0..1000 {
+            let st = r.call(JOB_STATE, id, b"").0;
+            if cond(st) {
+                return st;
+            }
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        panic!("état jamais atteint");
+    }
+
+    #[test]
+    fn real_io_jobs_talk_to_a_program_without_blocking() {
+        let mut r = RealFs::default();
+        let n = Notifier::default();
+        r.set_notifier(n.clone());
+        // dialogue avec cat : écrire, lire au fil de l'eau, fermer l'entrée
+        let (id, _) = r.call(JOB_START, b"cat\0", b"");
+        assert!(id > 0);
+        let id = id.to_string().into_bytes();
+        assert!(r.busy());
+        r.call(JOB_WRITE, &id, b"bonjour\n");
+        wait_state(&mut r, &id, |s| s & JOB_OUT_DATA != 0);
+        assert_eq!(r.call(JOB_READ, &id, b"1").1, b"bonjour\n");
+        assert_eq!(r.call(JOB_READ, &id, b"1").1, b"");
+        assert_ne!(n.take() & (1 << JOBS_VECTOR), 0, "événement signalé");
+        r.call(JOB_WRITE, &id, b"encore");
+        r.call(JOB_CLOSE, &id, b"");
+        assert_eq!(r.call(JOB_WRITE, &id, b"trop tard").0, -EINVAL);
+        let st = wait_state(&mut r, &id, |s| s & JOB_RUNNING == 0 && s & JOB_OUT_DATA != 0);
+        assert_eq!(st & JOB_OUT_EOF, 0);
+        assert_eq!(r.call(JOB_READ, &id, b"1").1, b"encore");
+        wait_state(&mut r, &id, |s| s == JOB_OUT_EOF | JOB_ERR_EOF);
+        assert_eq!(r.call(POLL, &id, b"").0, 0);
+        assert!(!r.busy());
+        r.call(FORGET, &id, b"");
+        assert_eq!(r.call(JOB_STATE, &id, b"").0, -ENOENT);
+
+        // stdout et stderr séparés, sortie en deux temps
+        let (id, _) = r.call(JOB_START, b"sh\0-c\0echo a; echo e >&2; sleep 0.1; echo b; exit 4\0", b"");
+        let id = id.to_string().into_bytes();
+        wait_state(&mut r, &id, |s| s & JOB_OUT_DATA != 0 && s & JOB_ERR_DATA != 0);
+        assert_eq!(r.call(JOB_READ, &id, b"1").1, b"a\n");
+        assert_eq!(r.call(JOB_READ, &id, b"2").1, b"e\n");
+        wait_state(&mut r, &id, |s| s & JOB_RUNNING == 0 && s & JOB_OUT_EOF != 0 || s & JOB_OUT_DATA != 0);
+        wait_state(&mut r, &id, |s| s & JOB_RUNNING == 0);
+        assert_eq!(r.call(JOB_READ, &id, b"1").1, b"b\n");
+        assert_eq!(r.call(POLL, &id, b"").0, 4);
+
+        // fusion, arrêt d'un programme long
+        let (id, _) = r.call(JOB_START, b"sh\0-c\0echo x >&2; sleep 30\0", b"merge");
+        let id = id.to_string().into_bytes();
+        wait_state(&mut r, &id, |s| s & JOB_OUT_DATA != 0);
+        assert_eq!(r.call(JOB_READ, &id, b"1").1, b"x\n");
+        r.call(KILL, &id, b"");
+        wait_state(&mut r, &id, |s| s & JOB_RUNNING == 0);
+        assert_eq!(r.call(POLL, &id, b"").0, 143);
+        // programme introuvable
+        assert_eq!(r.call(JOB_START, b"pas-un-programme-xyz\0", b"").0, -ENOENT);
+    }
+
+    #[test]
+    fn mem_io_jobs_are_driven_by_events() {
+        let mut m = MemFs::new();
+        let n = Notifier::default();
+        m.set_notifier(n.clone());
+        let (id, _) = m.call(JOB_START, b"cat\0", b"");
+        let id = id.to_string().into_bytes();
+        assert_eq!(m.call(JOB_STATE, &id, b"").0, JOB_RUNNING);
+        m.call(JOB_WRITE, &id, b"abc");
+        assert_eq!(m.call(JOB_STATE, &id, b"").0, JOB_RUNNING | JOB_OUT_DATA);
+        assert_eq!(m.call(JOB_READ, &id, b"1").1, b"abc");
+        m.call(JOB_CLOSE, &id, b"");
+        assert_eq!(m.call(JOB_STATE, &id, b"").0, JOB_OUT_EOF | JOB_ERR_EOF);
+        assert_eq!(m.call(POLL, &id, b"").0, 0);
+        assert_ne!(n.take(), 0);
+        assert!(!m.busy(), "MemFs n'a jamais d'événement asynchrone");
+        let (id, _) = m.call(JOB_START, b"warn\0attention\0", b"");
+        let id = id.to_string().into_bytes();
+        assert_eq!(m.call(JOB_READ, &id, b"2").1, b"attention\n");
+        assert_eq!(m.call(POLL, &id, b"").0, 3);
+        let (id, _) = m.call(JOB_START, b"warn\0x\0", b"merge");
+        assert_eq!(m.call(JOB_READ, id.to_string().as_bytes(), b"1").1, b"x\n");
+        let (id, _) = m.call(JOB_START, b"sleep\x005\0", b"");
+        let id = id.to_string().into_bytes();
+        assert_eq!(m.call(POLL, &id, b"").0, -EAGAIN);
+        m.call(KILL, &id, b"");
+        assert_eq!(m.call(POLL, &id, b"").0, 143);
+        let (id, _) = m.call(JOB_START, b"echo\0hi\0", b"");
+        assert_eq!(m.call(JOB_READ, id.to_string().as_bytes(), b"1").1, b"hi\n");
     }
 
     #[test]

@@ -122,6 +122,23 @@ fn make_pipe() -> bool {
     true
 }
 
+/// Crée le tube de réveil s'il n'existe pas encore (aussi utilisé par les événements des jobs).
+pub(crate) fn ensure_pipe() {
+    PIPE.get_or_init(make_pipe);
+}
+
+/// Réveille une VM qui attend (`Idle`, `ReadKey`) : un octet dans le tube de réveil.
+pub(crate) fn wake() {
+    let fd = WAKE_WRITE.load(Ordering::Relaxed);
+    if fd >= 0 {
+        let b = 1u8;
+        // SAFETY: écriture non bloquante d'un octet local (un tube plein suffit à réveiller).
+        unsafe {
+            libc::write(fd, (&b as *const u8).cast(), 1);
+        }
+    }
+}
+
 /// Réserve la réception des signaux pour l'appelant ; faux si une autre VM l'a déjà.
 pub(crate) fn attach() -> bool {
     if ATTACHED.swap(true, Ordering::SeqCst) {
