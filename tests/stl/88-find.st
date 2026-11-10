@@ -116,6 +116,63 @@ Eval [
   type value: 'o'.
   v text printNl.
 
+  "depuis le milieu : reprise au début, arrêt au point de départ"
+  v text: 'x1 x2 x3 x4'.
+  v row: 0 col: 6.
+  ctrl value: $r.
+  type value: 'x'.
+  key value: Key enter.
+  type value: 'Y'.
+  key value: Key enter.
+  sel value.
+  type value: 'o'.
+  sel value.
+  type value: 'n'.
+  sel value.
+  type value: 'o'.
+  sel value.
+  type value: 'o'.
+  v text printNl.
+  d message printNl.
+  d overlay printNl.
+  "t après la reprise : seulement jusqu'au point de départ ; t avant : le reste puis le début"
+  v text: 'x1 x2 x3 x4'.
+  v row: 0 col: 6.
+  ctrl value: $r.
+  key value: Key enter.
+  key value: Key enter.
+  type value: 'n'.
+  type value: 'n'.
+  sel value.
+  type value: 't'.
+  v text printNl.
+  d message printNl.
+  v text: 'x1 x2 x3 x4'.
+  v row: 0 col: 6.
+  ctrl value: $r.
+  key value: Key enter.
+  key value: Key enter.
+  type value: 'n'.
+  type value: 't'.
+  v text printNl.
+  d message printNl.
+  ctrl value: $z.
+  v text printNl.
+  "la sélection courante (Ctrl-F puis Ctrl-R) est la première occurrence proposée"
+  v text: 'ab ab'.
+  v selectFrom: 0 col: 3 to: 0 col: 5.
+  ctrl value: $r.
+  type value: 'ab'.
+  key value: Key enter.
+  type value: 'c'.
+  key value: Key enter.
+  sel value.
+  type value: 'o'.
+  sel value.
+  type value: 'o'.
+  v text printNl.
+  d message printNl.
+
   "menu de la fenêtre"
   (ed menuEntries collect: [:e | e key]) printNl.
   "invite à choix : touches inconnues ignorées, majuscules acceptées"

@@ -1,16 +1,49 @@
 "Éditeur de texte du bureau (TextEditor). Raccourcis classiques : Ctrl-N nouveau, Ctrl-O ouvrir,
  Ctrl-S enregistrer, F12 enregistrer sous, Ctrl-A tout sélectionner (Origine = début de ligne),
  Ctrl-C/X/V presse-papiers, Ctrl-Z/Ctrl-Y annuler/rétablir (par mot), Ctrl-F rechercher, Ctrl-G
- suivant, Ctrl-R remplacer (o/n/t), Ctrl-L aller à la ligne. Titre = nom du fichier (* si modifié), ligne d'état en bas de la
+ suivant, Ctrl-R remplacer dans tout le texte (o/n/t), Ctrl-L aller à la ligne. Entrée reprend l'indentation de la
+ ligne ; numéros de ligne (marge à gauche) par le menu de la fenêtre. Titre = nom du fichier (* si modifié), ligne d'état en bas de la
  fenêtre ; fermer une fenêtre modifiée ou quitter le bureau demande confirmation. Depuis un shell du
  bureau : `edit` (document vide) ou `edit file: 'notes.txt'` (créé à l'enregistrement s'il n'existe
  pas)."
 
-"zone d'édition : TextView avec Ctrl-A = tout sélectionner"
+"zone d'édition : TextView avec Ctrl-A = tout sélectionner, Entrée = indentation automatique"
 TextView subclass: EditorView [
   handleKey: ev [
     ((Key ctrl: ev) and: [(Key code: ev) = 97]) ifTrue: [self selectAll. ^true].
+    (ev = Key enter and: [readOnly not]) ifTrue: [self newlineIndented. ^true].
     ^super handleKey: ev
+  ]
+  "saut de ligne suivi des blancs de tête (espaces, tabulations) de la ligne où il est inséré,
+   sans dépasser le curseur (début de la sélection s'il y en a une)"
+  newlineIndented [
+    | r c line i |
+    self hasSelection
+      ifTrue: [r := self selectionRange. c := r at: 2. r := r at: 1]
+      ifFalse: [r := row. c := col].
+    line := lines at: r + 1.
+    i := 0.
+    [i < c and: [(line at: i + 1) value = 32 or: [(line at: i + 1) value = 9]]] whileTrue: [i := i + 1].
+    self insert: (String with: (Character value: 10)) , (line copyFrom: 1 to: i)
+  ]
+]
+
+"marge des numéros de ligne, synchronisée sur le défilement de la zone d'édition"
+View subclass: LineNumbers [
+  | view |
+  view: anEditorView [ view := anEditorView ]
+  canFocus [ ^false ]
+  "largeur voulue : chiffres du nombre de lignes + une espace"
+  preferredWidth [ ^(view lineCount printString size max: 2) + 1 ]
+  drawOn: c [
+    | t n s |
+    t := self theme.
+    c fill: c bounds attr: t normal.
+    0 to: c height - 1 do: [:y |
+      n := view top + y.
+      n < view lineCount ifTrue: [
+        s := (n + 1) printString.
+        c text: s x: (c width - 1 - s size max: 0) y: y attr: (n = view row ifTrue: [t normal] ifFalse: [t dim])]]
   ]
 ]
 
@@ -32,7 +65,7 @@ View subclass: EditorStatus [
 ]
 
 Object subclass: TextEditor [
-  | desktop window view status path savedVersion lastSearch lastReplace |
+  | desktop window view status path savedVersion lastSearch lastReplace split gutter body |
   TextEditor class >> openIn: aDesktop [ ^aDesktop sync: [self new openIn: aDesktop] ]
   "chemin relatif au répertoire courant du processus appelant (un shell)"
   TextEditor class >> openIn: aDesktop file: aPath [
@@ -41,10 +74,9 @@ Object subclass: TextEditor [
     ^aDesktop sync: [(self new openIn: aDesktop) loadFile: p; yourself]
   ]
   openIn: aDesktop [
-    | split |
     desktop := aDesktop.
     view := EditorView new.
-    view onChange: [:v | self updateTitle].
+    view onChange: [:v | self updateTitle. self updateGutter].
     status := EditorStatus new editor: self.
     split := SplitView vertical: (Array with: view with: status).
     split weights: #(1 -1).
@@ -84,6 +116,7 @@ Object subclass: TextEditor [
       'Suivant (Ctrl-G)' -> [self findAgain].
       'Remplacer… (Ctrl-R)' -> [self replace].
       'Aller à la ligne… (Ctrl-L)' -> [self goToLine].
+      (self showsLineNumbers ifTrue: ['Masquer les numéros de ligne'] ifFalse: ['Numéros de ligne']) -> [self toggleLineNumbers].
       'Fermer (F4)' -> [desktop close: window]}
   ]
   handleKey: ev [
@@ -114,7 +147,8 @@ Object subclass: TextEditor [
       ifFalse: [view text: ''. desktop message: 'Nouveau fichier : ' , p].
     path := p.
     savedVersion := view version.
-    self updateTitle
+    self updateTitle.
+    self updateGutter
   ]
   "enregistre dans p ; vrai si réussi"
   writeTo: p [
@@ -147,6 +181,31 @@ Object subclass: TextEditor [
   ]
   newWindow [ TextEditor openIn: desktop ]
 
+  "--- numéros de ligne : le haut de la fenêtre est la zone d'édition seule, ou (marge | zone)"
+  showsLineNumbers [ ^gutter notNil ]
+  gutter [ ^gutter ]
+  toggleLineNumbers [
+    self showsLineNumbers
+      ifTrue: [gutter := nil. body := nil. self setTop: view]
+      ifFalse: [
+        gutter := LineNumbers new view: view.
+        body := SplitView horizontal: (Array with: gutter with: view).
+        body weights: (Array with: gutter preferredWidth negated with: 1).
+        self setTop: body].
+    window focusView: view.
+    desktop invalidate
+  ]
+  setTop: aView [
+    split setViews: (Array with: aView with: status) orientation: #vertical.
+    split weights: #(1 -1)
+  ]
+  "la marge s'élargit avec le nombre de lignes"
+  updateGutter [
+    gutter isNil ifTrue: [^self].
+    (body weights at: 1) negated = gutter preferredWidth
+      ifFalse: [body weights: (Array with: gutter preferredWidth negated with: 1)]
+  ]
+
   "--- recherche"
   lastSearch [ ^lastSearch ]
   "demande le motif (le précédent est proposé) puis sélectionne l'occurrence suivante"
@@ -162,28 +221,43 @@ Object subclass: TextEditor [
     r isNil ifTrue: [^desktop message: 'Introuvable : ' , lastSearch].
     r == #wrapped ifTrue: [desktop message: 'Recherche reprise au début']
   ]
-  "remplacement, du curseur à la fin du texte : chaque occurrence est sélectionnée et on choisit
-   o (remplacer), n (passer), t (toutes les suivantes, une seule annulation) ; Échap arrête"
+  "remplacement dans tout le texte, depuis la sélection ou le curseur (reprise au début jusqu'au
+   point de départ) : chaque occurrence est sélectionnée et on choisit o (remplacer), n (passer),
+   t (toutes les suivantes du parcours, une seule annulation) ; Échap arrête"
   replace [
     desktop prompt: 'Rechercher :' initial: lastSearch then: [:s |
       s isEmpty ifFalse: [
         lastSearch := s.
-        desktop prompt: 'Remplacer « ' , s , ' » par :' initial: lastReplace then: [:t |
+        desktop prompt: 'Remplacer « ' , s , ' » par :' initial: lastReplace then: [:t | | o |
           lastReplace := t.
-          self replace: s with: t count: 0]]]
+          o := view selectionStart.
+          self replace: s with: t from: o origin: o wrapped: false count: 0]]]
   ]
-  replace: s with: t count: n [
-    | start p |
-    start := view searchStart.
-    p := view find: s fromRow: (start at: 1) col: (start at: 2) wrap: false.
-    p isNil ifTrue: [^desktop message: 'Remplacements : ' , n printString].
+  "étape du remplacement : occurrence suivante à partir de start ; origin = point de départ (le
+   parcours s'arrête quand il y revient après la reprise au début)"
+  replace: s with: t from: start origin: origin wrapped: w count: n [
+    | p wrapped o2 |
+    p := view find: s fromRow: (start at: 1) col: (start at: 2) wrap: true.
+    wrapped := w or: [p notNil and: [view position: p before: start]].
+    (p isNil or: [wrapped and: [(view position: p before: origin) not]])
+      ifTrue: [^desktop message: 'Remplacements : ' , n printString].
     view selectFrom: (p at: 1) col: (p at: 2) to: (p at: 1) col: (p at: 2) + s size.
     desktop choose: 'Remplacer ?' keys: 'ont' then: [:k |
-      k = $o ifTrue: [view insert: t. self replace: s with: t count: n + 1].
-      k = $n ifTrue: [self replace: s with: t count: n].
+      k = $o ifTrue: [
+        view insert: t.
+        "une occurrence remplacée avant le point de départ, sur sa ligne, le décale"
+        o2 := ((p at: 1) = (origin at: 1) and: [(p at: 2) < (origin at: 2)])
+          ifTrue: [Array with: (origin at: 1) with: (origin at: 2) + t size - s size]
+          ifFalse: [origin].
+        self replace: s with: t from: view searchStart origin: o2 wrapped: wrapped count: n + 1].
+      k = $n ifTrue: [self replace: s with: t from: view searchStart origin: origin wrapped: wrapped count: n].
       k = $t ifTrue: [
-        desktop message: 'Remplacements : ' ,
-          (n + (view replaceAll: s with: t fromRow: (p at: 1) col: (p at: 2))) printString]]
+        view clearSelection.
+        desktop message: 'Remplacements : ' , (n + (view replaceAll: s with: t where: [:r :c | | q |
+          q := Array with: r with: c.
+          wrapped
+            ifTrue: [(view position: q before: p) not and: [view position: q before: origin]]
+            ifFalse: [(view position: q before: p) not or: [view position: q before: origin]]])) printString]]
   ]
   goToLine [
     desktop prompt: 'Aller à la ligne :' initial: (view row + 1) printString then: [:s | | n |

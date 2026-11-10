@@ -563,3 +563,30 @@ fn the_text_editor_from_a_shell() {
     let s = show(&t.last_alt.unwrap());
     assert!(s.contains("notes.txt *") && s.contains("bonjour!"), "{s}");
 }
+
+#[test]
+fn the_text_editor_indents_finds_and_replaces() {
+    // éditeur du menu : Entrée garde l'indentation, Ctrl-R remplace tout (t), Ctrl-Z annule le
+    // remplacement d'un coup, Ctrl-L aller à la ligne ; Ctrl-Q puis o quitte malgré les modifications
+    let now = tool('E');
+    let mut vm = make_vm("(st-gui!)", now, 90, 20);
+    vm.feed_keys_at(20_000_000, typed("  un chat\nchat"));
+    let mut replace = vec![ctrl('r')];
+    replace.extend(typed("chat\n"));
+    vm.feed_keys_at(30_000_000, replace);
+    vm.feed_keys_at(40_000_000, typed("CHIEN\n"));
+    vm.feed_keys_at(50_000_000, typed("t"));
+    vm.feed_keys_at(60_000_000, [ctrl('l')]);
+    vm.feed_keys_at(70_000_000, typed("1\n!"));
+    vm.feed_keys_at(80_000_000, [ctrl('q')]);
+    vm.feed_keys_at(90_000_000, typed("o"));
+    vm.run().unwrap();
+    let out = String::from_utf8_lossy(&vm.text()).into_owned();
+    assert!(out.contains("(o/n/t)"), "{out:?}");
+    assert!(out.contains("Remplacements : 2"), "{out:?}");
+    assert!(out.contains("Aller à la ligne"), "{out:?}");
+    let mut t = Term::new(90, 20);
+    t.feed(&vm.text());
+    let s = show(&t.last_alt.unwrap());
+    assert!(s.contains("!  un CHIEN") && s.contains("  CHIEN"), "{s}");
+}

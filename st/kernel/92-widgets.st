@@ -459,12 +459,21 @@ View subclass: TextView [
   "remplace toutes les occurrences de s par t à partir de (r, c) jusqu'à la fin, en une seule
    étape d'annulation ; renvoie le nombre de remplacements"
   replaceAll: s with: t fromRow: r col: c [
+    ^self replaceAll: s with: t where: [:k :j | k > r or: [k = r and: [j >= c]]]
+  ]
+  "remplace, en une seule étape d'annulation, les occurrences de s (position de départ (ligne,
+   octet) dans le texte actuel) pour lesquelles aBlock value: ligne value: octet est vrai ; le
+   curseur va après le dernier remplacement ; renvoie le nombre de remplacements"
+  replaceAll: s with: t where: aBlock [
     | first last count endCol |
     (readOnly or: [s isEmpty]) ifTrue: [^0].
     first := nil.
-    r to: lines size - 1 do: [:k |
-      ((lines at: k + 1) indexOfSubstring: s startingAt: (k = r ifTrue: [c + 1] ifFalse: [1])) > 0
-        ifTrue: [first isNil ifTrue: [first := k]. last := k]].
+    0 to: lines size - 1 do: [:k | | line from j |
+      line := lines at: k + 1.
+      from := 1.
+      [(j := line indexOfSubstring: s startingAt: from) > 0] whileTrue: [
+        (aBlock value: k value: j - 1) ifTrue: [first isNil ifTrue: [first := k]. last := k].
+        from := j + s size]].
     first isNil ifTrue: [^0].
     count := 0.
     typingOpen := false.
@@ -472,14 +481,17 @@ View subclass: TextView [
     self record: first to: last typing: false during: [
       first to: last do: [:k | | line from out j |
         line := lines at: k + 1.
-        from := k = r ifTrue: [c + 1] ifFalse: [1].
+        from := 1.
         out := WriteStream on: (String new: line size + 16).
-        out nextPutAll: (line copyFrom: 1 to: from - 1).
         [(j := line indexOfSubstring: s startingAt: from) > 0] whileTrue: [
-          out nextPutAll: (line copyFrom: from to: j - 1); nextPutAll: t.
-          count := count + 1.
-          from := j + s size.
-          k = last ifTrue: [endCol := out contents size]].
+          out nextPutAll: (line copyFrom: from to: j - 1).
+          (aBlock value: k value: j - 1)
+            ifTrue: [
+              out nextPutAll: t.
+              count := count + 1.
+              k = last ifTrue: [endCol := out contents size]]
+            ifFalse: [out nextPutAll: s].
+          from := j + s size].
         out nextPutAll: (line copyFrom: from to: line size).
         lines at: k + 1 put: out contents].
       row := last. col := endCol. goal := nil.
@@ -487,6 +499,13 @@ View subclass: TextView [
       self changed].
     ^count
   ]
+  "début de la sélection, ou le curseur : #(ligne octet)"
+  selectionStart [
+    self hasSelection ifFalse: [^Array with: row with: col].
+    ^self selectionRange copyFrom: 1 to: 2
+  ]
+  "la position a #(ligne octet) précède b"
+  position: a before: b [ ^(a at: 1) < (b at: 1) or: [(a at: 1) = (b at: 1) and: [(a at: 2) < (b at: 2)]] ]
   "curseur au début de la ligne n (à partir de 1, bornée), placée vers le haut de la vue"
   goToLine: n [
     self clearSelection.

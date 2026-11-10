@@ -52,7 +52,24 @@ Y'
 'c b b'
 nil
 'c o b'
-('Nouveau (Ctrl-N)' 'Ouvrir… (Ctrl-O)' 'Enregistrer (Ctrl-S)' 'Enregistrer sous… (F12)' 'Annuler (Ctrl-Z)' 'Rétablir (Ctrl-Y)' 'Rechercher… (Ctrl-F)' 'Suivant (Ctrl-G)' 'Remplacer… (Ctrl-R)' 'Aller à la ligne… (Ctrl-L)' 'Fermer (F4)' )
+(0 7 'x' )
+(0 10 'x' )
+(0 1 'x' )
+(0 4 'x' )
+'Y1 Y2 Y3 x4'
+'Remplacements : 3'
+nil
+(0 1 'x' )
+'Y1 Y2 x3 x4'
+'Remplacements : 2'
+'Y1 Y2 x3 Y4'
+'Remplacements : 3'
+'x1 x2 x3 x4'
+(0 5 'ab' )
+(0 2 'ab' )
+'c c'
+'Remplacements : 2'
+('Nouveau (Ctrl-N)' 'Ouvrir… (Ctrl-O)' 'Enregistrer (Ctrl-S)' 'Enregistrer sous… (F12)' 'Annuler (Ctrl-Z)' 'Rétablir (Ctrl-Y)' 'Rechercher… (Ctrl-F)' 'Suivant (Ctrl-G)' 'Remplacer… (Ctrl-R)' 'Aller à la ligne… (Ctrl-L)' 'Numéros de ligne' 'Fermer (F4)' )
 'Choix (a/b) '
 false
 $b
