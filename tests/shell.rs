@@ -32,7 +32,8 @@ fn shell_timed(now: Vec<u64>, later: Vec<(u64, Vec<u64>)>, at_prompt: impl FnOnc
     let mut srcs: Vec<String> = files("st", "lisp").iter().map(|p| fs::read_to_string(p).unwrap()).collect();
     let mut driver = String::from("(om-init! 16777216)\n");
     for p in files("st/kernel", "st") {
-        driver.push_str(&format!("(if (= (st-load! {}) 0) (trap 9))\n", lisp_string(&fs::read_to_string(p).unwrap())));
+        let name = p.file_name().unwrap().to_string_lossy().into_owned();
+        driver.push_str(&format!("(if (= (st-load-kernel! {} {}) 0) (trap 9))\n", lisp_string(&name), lisp_string(&fs::read_to_string(&p).unwrap())));
     }
     driver.push_str("(st-repl!)\n");
     srcs.push(driver);
@@ -70,7 +71,8 @@ fn shell_with(keys: Vec<u64>, fs: Option<vm::fs::MemFs>) -> String {
     let mut srcs: Vec<String> = files("st", "lisp").iter().map(|p| fs::read_to_string(p).unwrap()).collect();
     let mut driver = String::from("(om-init! 16777216)\n");
     for p in files("st/kernel", "st") {
-        driver.push_str(&format!("(if (= (st-load! {}) 0) (trap 9))\n", lisp_string(&fs::read_to_string(p).unwrap())));
+        let name = p.file_name().unwrap().to_string_lossy().into_owned();
+        driver.push_str(&format!("(if (= (st-load-kernel! {} {}) 0) (trap 9))\n", lisp_string(&name), lisp_string(&fs::read_to_string(&p).unwrap())));
     }
     driver.push_str("(st-repl!)\n");
     srcs.push(driver);

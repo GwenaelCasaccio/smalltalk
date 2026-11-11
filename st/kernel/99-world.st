@@ -30,6 +30,33 @@ Object subclass: World [
   World class >> primClone: h size: n from: src [ <primitive: 202> ^nil ]
   World class >> primInfo: h key: k [ <primitive: 203> ^nil ]
   World class >> primLoad: h source: s [ <primitive: 204> ^nil ]
+  World class >> primBoot: n [ <primitive: 206> ^nil ]
+  World class >> primKernelSource: aName [ <primitive: 207> ^nil ]
+  World class >> primKernelNames [ <primitive: 208> ^#() ]
+  "fichiers du noyau chargés au démarrage (noms, dans l'ordre) et leurs sources gardées"
+  World class >> kernelFileNames [ ^self primKernelNames ]
+  World class >> kernelSource: aName [ ^self primKernelSource: aName ]
+  "monde démarré à vide (son tas, ses classes de base : comme au tout début du démarrage), puis
+   chaque fichier chargé dans l'ordre : un nom de fichier du noyau prend la source gardée au
+   démarrage, sinon le chemin est lu (Fs) ; WorldError si un fichier manque ou échoue"
+  World class >> bootFrom: fileNames size: heapBytes [
+    | h w |
+    h := self primBoot: heapBytes.
+    h isNil ifTrue: [^WorldError signal: 'démarrage impossible : mémoire insuffisante (ou depuis un conteneur)'].
+    w := self basicNew setHandle: h.
+    fileNames do: [:f | | src |
+      src := (self kernelSource: f) ifNil: [[Fs read: (Fs absolute: f)] on: FileError do: [:e | WorldError signal: f , ' : ' , e messageText]].
+      [w load: src] on: WorldError do: [:e | WorldError signal: f , ' : ' , e messageText]].
+    ^w
+  ]
+  World class >> bootFromSources: anArray size: heapBytes [
+    | h w |
+    h := self primBoot: heapBytes.
+    h isNil ifTrue: [^WorldError signal: 'démarrage impossible : mémoire insuffisante (ou depuis un conteneur)'].
+    w := self basicNew setHandle: h.
+    anArray do: [:src | w load: src].
+    ^w
+  ]
   "valeur rendue quand la réponse dépasse la limite (distincte de toute valeur copiée)"
   World class >> tooLarge [ ^TooLarge ifNil: [TooLarge := Object new] ]
 
@@ -124,6 +151,7 @@ Object subclass: World [
     c = 4 ifTrue: [^'mémoire Lisp épuisée (quota)'].
     c = 5 ifTrue: [^'temps dépassé'].
     c = 0 ifTrue: [^nil].
+    c > 100 ifTrue: [^'évaluation abandonnée (code ' , (c - 100) printString , ')'].
     ^'erreur fatale'
   ]
   printOn: aStream [ aStream nextPutAll: 'World('; print: handle; nextPutAll: ' '; print: self state; nextPutAll: ')' ]

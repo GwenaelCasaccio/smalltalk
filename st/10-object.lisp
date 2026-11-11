@@ -358,6 +358,8 @@
 
 ; --- amorçage
 (define (om-init! bytes)
+  ; état de départ du runtime (avant tout objet) : base des mondes démarrés à vide (world-boot!)
+  (world-boot-snapshot!)
   (set! om-size bytes)
   (set! om-base (malloc bytes))
   (set! om-other (malloc bytes))

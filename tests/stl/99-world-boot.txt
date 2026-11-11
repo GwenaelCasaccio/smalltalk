@@ -1,0 +1,19 @@
+true
+'10-object.st'
+'source gardée'
+nil
+false
+#ready
+7
+#rattrape
+(1 4 9 16 25 )
+false
+false
+false
+7
+false
+7
+false
+'pas-la.st : /pas-la.st: No such file or directory'
+'/casse.st : chargement en erreur : error line 1: expression expected'
+OrderedCollection (1 )

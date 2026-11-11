@@ -116,7 +116,13 @@ fn run() -> Result<ExitCode, String> {
         if i == kernel_files {
             driver.push_str("(profile-start!)\n");
         }
-        driver.push_str(&format!("(if (= (st-load! {}) 0) (trap 9))\n", lisp_string(s)));
+        if i < kernel.len() {
+            // fichier du noyau : source gardée (mondes démarrés depuis les fichiers du noyau)
+            let name = kernel[i].file_name().unwrap().to_string_lossy().into_owned();
+            driver.push_str(&format!("(if (= (st-load-kernel! {} {}) 0) (trap 9))\n", lisp_string(&name), lisp_string(s)));
+        } else {
+            driver.push_str(&format!("(if (= (st-load! {}) 0) (trap 9))\n", lisp_string(s)));
+        }
     }
     if sources.len() == kernel_files {
         driver.push_str("(profile-start!)\n");

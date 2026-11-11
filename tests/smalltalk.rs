@@ -111,13 +111,15 @@ fn lisp_string(s: &str) -> String {
 #[test]
 fn smalltalk_programs() {
     let runtime: Vec<String> = sorted(&root().join("st")).iter().map(|p| fs::read_to_string(p).unwrap()).collect();
-    let kernel: Vec<String> = {
+    // (nom, texte) : le noyau est chargé par st-load-kernel!, qui garde les sources (mondes démarrés
+    // depuis les fichiers du noyau)
+    let kernel: Vec<(String, String)> = {
         let dir = root().join("st/kernel");
         let mut v: Vec<_> = fs::read_dir(&dir)
             .map(|d| d.map(|e| e.unwrap().path()).filter(|p| p.extension().is_some_and(|e| e == "st")).collect())
             .unwrap_or_default();
         v.sort();
-        v.iter().map(|p| fs::read_to_string(p).unwrap()).collect()
+        v.iter().map(|p| (p.file_name().unwrap().to_string_lossy().into_owned(), fs::read_to_string(p).unwrap())).collect()
     };
     let mut tests: Vec<_> = fs::read_dir(root().join("tests/stl"))
         .unwrap()
@@ -152,11 +154,11 @@ fn smalltalk_programs() {
 }
 
 /// Charge le noyau puis le programme `t` ; compare le texte produit au `.txt` / `.err`.
-fn run_stl(t: &Path, runtime: &[String], kernel: &[String]) -> Result<(), String> {
+fn run_stl(t: &Path, runtime: &[String], kernel: &[(String, String)]) -> Result<(), String> {
     let name = t.file_name().unwrap().to_string_lossy().into_owned();
     let mut driver = String::from("(om-init! 16777216)\n");
-    for k in kernel {
-        driver.push_str(&format!("(if (= (st-load! {}) 0) (trap 9))\n", lisp_string(k)));
+    for (name, k) in kernel {
+        driver.push_str(&format!("(if (= (st-load-kernel! {} {}) 0) (trap 9))\n", lisp_string(name), lisp_string(k)));
     }
     let program = fs::read_to_string(t).unwrap();
     driver.push_str(&format!("(if (= (st-load! {}) 0) (trap 9))\n", lisp_string(&program)));

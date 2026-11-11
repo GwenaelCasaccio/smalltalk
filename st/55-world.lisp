@@ -131,7 +131,7 @@
 (define (world-denied? n argc)
   (or (and (>= n 130) (<= n 132)) (and (>= n 134) (<= n 136))
       (= n 158) (and (>= n 160) (<= n 161)) (= n 163) (= n 164) (= n 165) (= n 169)
-      (and (>= n 172) (<= n 175)) (= n 177) (and (>= n 191) (<= n 199)) (and (>= n 201) (<= n 204))
+      (and (>= n 172) (<= n 175)) (= n 177) (and (>= n 191) (<= n 199)) (and (>= n 201) (<= n 204)) (and (>= n 206) (<= n 208))
       ; monde scellé : pas de modification des classes, des méthodes ni des globales
       (and world-is-sealed (world-sealed-denied? n))
       ; primitives qui analysent un source : taille bornée
@@ -336,6 +336,64 @@
 
 (define (world-new! size) (world-clone! 0 size 0))
 
+; --- mondes démarrés à vide (base des modèles construits depuis des fichiers)
+; instantané des globales Lisp au premier om-init! : l'état du runtime avant tout objet Smalltalk
+; (les structures créées à la demande y valent 0 : un monde démarré à vide crée les siennes)
+(define boot-snapshot 0)
+(define (world-boot-snapshot!)
+  (if (= boot-snapshot 0)
+      (begin
+        (set! boot-snapshot (xmalloc (globals-end)))
+        (globals-save! boot-snapshot))))
+
+; nouveau monde vide : globales de l'instantané, puis om-init! dans le monde (son tas, ses classes
+; de base, ses symboles) ; les fichiers sont chargés ensuite (World>>load:) ; 0 si impossible
+(define (world-boot! size)
+  (if (or (= boot-snapshot 0)
+          (> (+ (* 2 size) (globals-end) (* mc-size 32) 262144 world-lisp-reserve) (- (heap-end) heap-ptr)))
+      0
+      (let ((w (malloc (sizeof world))) (blk (malloc (globals-end))))
+        (mem-copy! blk boot-snapshot (globals-end))
+        (set-world-globals! w blk)
+        (set-world-size! w size)
+        (set-world-state! w world-ready)
+        (set-world-code! w 0)
+        (set-world-out! w (sb-new))
+        (set-world-result! w 0)
+        (set-world-msg! w 0)
+        (set-world-mquota! w 0)
+        (set-world-mused! w 0)
+        (set-world-outmax! w 0)
+        (set-world-outcut! w 0)
+        (set-world-copymax! w 0)
+        (set-world-timemax! w 0)
+        (set-world-srcmax! w 0)
+        (set-world-sealed! w 0)
+        (set-world-reason! w 0)
+        (world-enter! w)
+        (om-init! size)
+        (set-world-heapa! w om-base)
+        (set-world-heapb! w om-other)
+        (set-world-mcdata! w mc-data)
+        (world-leave! w)
+        (set-world-mused! w 0)
+        w)))
+
+; --- sources du noyau chargées au démarrage (nom, texte), gardées pour démarrer des mondes depuis
+; elles sans dépendre du système de fichiers
+(define kernel-sources 0)
+(define (st-load-kernel! name src)
+  (if (= kernel-sources 0) (set! kernel-sources (vec-new)))
+  (vec-push! kernel-sources name)
+  (vec-push! kernel-sources src)
+  (st-load! src))
+(define (kernel-source name)
+  (let ((i 0) (r 0))
+    (while (and (= r 0) kernel-sources (< i (vec-len kernel-sources)))
+      (if (= (strcmp (vec-get kernel-sources i) name) 0) (set! r (vec-get kernel-sources (+ i 1))))
+      (set! i (+ i 2)))
+    r))
+
 ; --- copie de valeurs entre mondes : constantes du monde source (lues pendant qu'il est actif)
 (struct wconsts nil true false string symbol array bytes character)
 
@@ -432,7 +490,9 @@
         (let ((r (run-budget! budget)))
           (cond ((= r 1) (set-world-result! w run-result))
                 (else (set-world-result! w 0)))
-          (if (= r -1) (set-world-code! w world-dead-code))
+          ; code de la mort : celui de st-fatal!, sinon 100 + st-abort (abandon sans erreur fatale ;
+          ; world-dead-code, partagé, garderait celui d'une mort précédente)
+          (if (= r -1) (set-world-code! w (if world-dead world-dead-code (+ 100 st-abort))))
           (world-leave! w)
           (set-world-state! w (cond ((= r 1) world-done) ((= r 0) world-suspended) (else world-dead-state)))
           r))))
@@ -580,6 +640,44 @@
                (let ((r (world-clone! w (& (int-val sz) -8) srcw)))
                  (prim-return! argc (cond ((= r 0) st-nil) (w (arg! argc 1)) (else (world-register! r)))))
                0))))
+      ((= n 210)
+       ; SystemDictionary>>lispMemory → #(octets utilisés octets libres) de la mémoire Lisp (malloc)
+       (gc-ensure! 64)
+       (let ((a (array-new 2)))
+         (oop-at-put! a 0 (st-int (- heap-ptr (heap-base))))
+         (oop-at-put! a 1 (st-int (- (heap-end) heap-ptr)))
+         (prim-return! argc a)))
+      ((= n 209)
+       ; SystemDictionary>>isInContainer
+       (prim-return! argc (st-bool world-cur)))
+      ((= n 206)
+       ; World class>>primBoot: octets : nouveau monde démarré à vide (poignée) ou nil
+       (let ((sz (arg! argc 1)))
+         (if (and (int? sz) (> (int-val sz) 0) (= world-cur 0))
+             (let ((w (world-boot! (& (int-val sz) -8))))
+               (prim-return! argc (if (= w 0) st-nil (world-register! w))))
+             0)))
+      ((= n 207)
+       ; World class>>primKernelSource: nom → texte du fichier du noyau chargé au démarrage, ou nil
+       (let ((nm (arg! argc 1)))
+         (if (bytes-obj? nm)
+             (let ((src (kernel-source (oop-cstr nm))))
+               (if (= src 0)
+                   (prim-return! argc st-nil)
+                   (begin (gc-ensure! (+ 64 (str-len src))) (prim-return! argc (st-string src)))))
+             0)))
+      ((= n 208)
+       ; World class>>primKernelNames → Array des noms des fichiers du noyau, dans l'ordre
+       (let ((n (if kernel-sources (/ (vec-len kernel-sources) 2) 0)))
+         (gc-ensure! (+ 64 (* 8 n) (* 64 n)))
+         (let ((a (array-new n)) (i 0))
+           (root-add! a)
+           (while (< i n)
+             (oop-at-put! (root-get (- (vec-len st-roots) 1)) i (st-string (vec-get kernel-sources (* 2 i))))
+             (set! i (+ i 1)))
+           (let ((r (root-get (- (vec-len st-roots) 1))))
+             (set-vec-len! st-roots (- (vec-len st-roots) 1))
+             (prim-return! argc r)))))
       ((= n 205)
        ; SystemDictionary>>primLoadSource: texte : le chargeur dans le monde actif (hôte ou monde
        ; non scellé) depuis une primitive : contexte courant sauvé (racine du GC) et restauré,

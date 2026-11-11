@@ -89,8 +89,16 @@ Object subclass: ProcessScheduler [
   printOn: aStream [ aStream nextPutAll: 'Processor' ]
 ]
 
+SystemDictionary extend [
+  "vrai dans un conteneur (World)"
+  isInContainer [ <primitive: 209> ^false ]
+  "mémoire Lisp (malloc, jamais rendue) : #(octets utilisés octets libres)"
+  lispMemory [ <primitive: 210> ^#(0 0) ]
+]
+
 Eval [
   Processor := ProcessScheduler basicNew.
   "tranches de temps actives par défaut : les processus de même priorité se partagent le temps"
-  Processor timeSlice: Processor defaultTimeSlice
+  "pas de tranches de temps dans un conteneur (primitive refusée : il tourne par budget)"
+  Smalltalk isInContainer ifFalse: [Processor timeSlice: Processor defaultTimeSlice]
 ]
