@@ -82,13 +82,13 @@ Trois
 0
 nil
 true
- ≡                             flottant
-┌───────────────────────┐
+┌───────────────────────┐      flottant
 │ Workspace             │
 │ Navigateur de classes │
 │ Transcript            │
 │ Shell                 │
 │ Editeur de texte      │
+│ Plans                 │
 │ Bloc-notes            │
 │ Pavage (F2)           │
 │ Aide (F1)             │

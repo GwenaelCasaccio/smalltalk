@@ -1,0 +1,60 @@
+false
+'Plan : Projet'
+false
+▾ Plan [1/3]
+[done] #1 Étape 1 :vm:
+▾ [todo] Étape 2 <2026-11-14> [0/1]
+[todo] Sous-tâche
+¶ Idées
+▾ ☐ Courses [1/2]
+[x] lait
+[ ] pain
+▦ tableau (2×2)
+» 3 + 4 (smalltalk) → 7
+→ voir étape 1
+Section(Plan)
+'Section : Plan'
+8
+▸ Plan [1/3]
+11
+Task(#done Étape 1)
+Task(#todo Sous-tâche)
+Task(#todo Étape 2)
+10
+Section(Plan)
+11
+6
+3
+11
+Tâche : Étape 2
+État : todo
+Priorité : aucune
+Échéance : samedi 14 novembre 2026
+Étiquettes : aucune
+| banc | avant | 
+| loop | 1280  | 
+Lien vers [done] #1 Étape 1 :vm:
+'Premier pas'
+[done] #1 Premier pas :vm:
+'Plan : Projet *'
+'Ce nœud se modifie dans le détail'
+true
+'Nouvelles Idées
+deuxième ligne'
+¶ Nouvelles Idées
+false
+'Enregistré : /p/projet.st'
+true
+'Premier pas'
+true
+true
+'neuf'
+0
+'(plan vide)'
+'Nouveau fichier : /p/neuf.st'
+true
+false
+OrderedCollection ('à faire' )
+'Erreur : not an outline: 7'
+nil
+'Source : Projet'
