@@ -1,0 +1,16 @@
+'3 : 2 personnes'
+42
+10
+false
+false
+'chargement en erreur : error line 3: expression expected'
+'conteneur mort : erreur fatale (Error: division by zero)'
+true
+'conteneur scellé : chargement refusé'
+'conteneur mort : temps dépassé'
+true
+false
+'conteneur mort : mémoire Lisp épuisée (quota)'
+'source trop grande'
+#refuse
+7

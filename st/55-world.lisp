@@ -131,7 +131,7 @@
 (define (world-denied? n argc)
   (or (and (>= n 130) (<= n 132)) (and (>= n 134) (<= n 136))
       (= n 158) (and (>= n 160) (<= n 161)) (= n 163) (= n 164) (= n 165) (= n 169)
-      (and (>= n 172) (<= n 175)) (= n 177) (and (>= n 191) (<= n 199)) (and (>= n 201) (<= n 203))
+      (and (>= n 172) (<= n 175)) (= n 177) (and (>= n 191) (<= n 199)) (and (>= n 201) (<= n 204))
       ; monde scellé : pas de modification des classes, des méthodes ni des globales
       (and world-is-sealed (world-sealed-denied? n))
       ; primitives qui analysent un source : taille bornée
@@ -437,6 +437,27 @@
           (set-world-state! w (cond ((= r 1) world-done) ((= r 0) world-suspended) (else world-dead-state)))
           r))))
 
+; charge un texte source (syntaxe du chargeur : classes, extend, Eval) dans w : 1 tout s'est bien
+; passé, 0 erreurs (messages « error line N: … » dans la sortie du monde), -1 mort (quota, temps,
+; erreur fatale), -2 source trop grande ; refusé (primitive) dans un monde scellé
+(define (world-load! w src)
+  (if (and (> (world-srcmax w) 0) (> (str-len src) (world-srcmax w)))
+      -2
+      (begin
+        (world-enter! w)
+        (set-world-reason! w 0)
+        (set! world-deadline (if (> (world-timemax w) 0) (+ (clock) (world-timemax w)) 0))
+        (set! st-abort 0)
+        (gc-ensure! (+ 65536 (* 64 (str-len src))))
+        (let ((ok (st-load! src)))
+          (let ((r (cond (world-dead -1) (ok 1) (else 0))))
+            (if world-dead (set-world-code! w world-dead-code))
+            (set! st-abort 0)
+            (world-leave! w)
+            (set-world-state! w (if (= r -1) world-dead-state world-done))
+            (set-world-result! w 0)
+            r)))))
+
 ; --- primitives (classe World, 98-world.st) : 191-199
 (define (world-copy-out! w v)
   ; copie la valeur v du monde w dans l'hôte (actif) ; 0 si elle dépasse la limite de réponse
@@ -559,6 +580,12 @@
                (let ((r (world-clone! w (& (int-val sz) -8) srcw)))
                  (prim-return! argc (cond ((= r 0) st-nil) (w (arg! argc 1)) (else (world-register! r)))))
                0))))
+      ((= n 204)
+       ; World class>>primLoad: poignée source: texte → 1 / 0 / -1 / -2 (voir world-load!)
+       (let ((w (world-at (arg! argc 1))) (s (arg! argc 2)))
+         (if (and w (bytes-obj? s) (= world-cur 0) (!= (world-state w) world-dead-state) (not (world-sealed w)))
+             (prim-return! argc (st-int (world-load! w (oop-cstr (arg! argc 2)))))
+             0)))
       ((= n 203)
        ; World class>>primInfo: poignée key: k : 1 mémoire Lisp utilisée, 2 sortie tronquée (0/1),
        ; 3 raison de la dernière suspension (0 budget, 1 temps), 4 taille du tas ; 11-16 limites

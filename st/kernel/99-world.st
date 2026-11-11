@@ -29,6 +29,7 @@ Object subclass: World [
   World class >> primConfigure: h key: k value: v [ <primitive: 201> ^nil ]
   World class >> primClone: h size: n from: src [ <primitive: 202> ^nil ]
   World class >> primInfo: h key: k [ <primitive: 203> ^nil ]
+  World class >> primLoad: h source: s [ <primitive: 204> ^nil ]
   "valeur rendue quand la réponse dépasse la limite (distincte de toute valeur copiée)"
   World class >> tooLarge [ ^TooLarge ifNil: [TooLarge := Object new] ]
 
@@ -121,10 +122,30 @@ Object subclass: World [
     c = 2 ifTrue: [^'tas plein'].
     c = 3 ifTrue: [^'message non compris (erreur du runtime)'].
     c = 4 ifTrue: [^'mémoire Lisp épuisée (quota)'].
+    c = 5 ifTrue: [^'temps dépassé'].
     c = 0 ifTrue: [^nil].
     ^'erreur fatale'
   ]
   printOn: aStream [ aStream nextPutAll: 'World('; print: handle; nextPutAll: ' '; print: self state; nextPutAll: ')' ]
+
+  "--- injection de code : charge un texte source dans le monde (classes GNU, extend, Eval), comme
+   le chargeur de fichiers ; refusé dans un monde scellé ; WorldError si le chargement échoue (les
+   messages « error line N: … » du chargeur dans le texte de l'erreur)"
+  load: aString [
+    | r out |
+    self isDead ifTrue: [^WorldError signal: 'conteneur mort : ' , (self deathReason ifNil: ['?'])].
+    self isSealed ifTrue: [^WorldError signal: 'conteneur scellé : chargement refusé'].
+    self output.
+    r := World primLoad: handle source: aString.
+    r isNil ifTrue: [^WorldError signal: 'chargement impossible'].
+    out := self output.
+    r = -2 ifTrue: [^WorldError signal: 'source trop grande'].
+    r = -1 ifTrue: [
+      ^WorldError signal: 'conteneur mort : ' , (self deathReason ifNil: ['?']) ,
+        (out trimSeparators isEmpty ifTrue: [''] ifFalse: [' (' , out trimSeparators splitLines first , ')'])].
+    r = 0 ifTrue: [^WorldError signal: 'chargement en erreur : ' , out trimSeparators].
+    ^self
+  ]
 
   "--- évaluation"
   evaluate: aString [ ^self evaluate: aString budget: DefaultBudget ]
