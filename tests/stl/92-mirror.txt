@@ -1,0 +1,77 @@
+true
+Environment(système vivant)
+true
+true
+true
+MPoint
+LiveClassMirror
+nil
+nil
+true
+false
+true
+false
+MPoint class
+true
+true
+Object
+nil
+(MPoint3 )
+('x' 'y' )
+('x' 'y' 'z' )
+('z' )
+('Count' )
+()
+(#norm1 #x #x: )
+(#origin )
+true
+false
+'x [ ^x ]'
+nil
+true
+false
+true
+false
+2
+MPoint>>norm1
+true
+#norm1
+MPoint
+true
+0
+1
+'norm1 [ ^x abs + y abs ]'
+true
+false
+true
+true
+MPoint class>>origin
+MPoint>>double
+LiveMethodMirror
+42
+'Erreur : line 1: expression expected'
+#echec
+false
+false
+true
+('MPoint>>norm1' )
+true
+true
+Environment(système vivant)
+MPoint
+true
+(#norm1 #x #x: )
+'classe'
+MPoint class
+(#origin )
+(#z )
+'MPoint subclass: MPoint3 [
+  | z |
+]'
+'Navigateur : essai'
+false
+MPoint
+(MPoint>>norm1 MPoint>>x )
+true
+MPoint>>x
+2

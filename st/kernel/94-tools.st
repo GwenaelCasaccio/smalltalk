@@ -309,20 +309,26 @@ Object subclass: Inspector [
 ]
 
 "--- Browser : classes (hiérarchie) | côté instance/classe | sélecteurs, source en dessous.
- Ctrl-S compile le texte dans la classe (côté) choisie ; menu : supprimer, senders, implementors."
+ Ctrl-S compile le texte dans la classe (côté) choisie ; menu : supprimer, senders, implementors.
+ Il travaille sur un environnement de miroirs (93-mirror.st) : le système vivant par défaut,
+ openIn:on: pour un autre (titre « Navigateur : nom »). current = miroir de la classe choisie."
 Object subclass: Browser [
-  | desktop window classList sideList selList source current isMeta |
-  Browser class >> openIn: aDesktop [ ^aDesktop sync: [self new openIn: aDesktop] ]
+  | desktop window classList sideList selList source current isMeta env |
+  Browser class >> openIn: aDesktop [ ^self openIn: aDesktop on: LiveEnvironment default ]
+  Browser class >> openIn: aDesktop on: anEnvironment [ ^aDesktop sync: [self new openIn: aDesktop on: anEnvironment] ]
+  environment [ ^env ]
   window [ ^window ]
   classList [ ^classList ]
   sideList [ ^sideList ]
   selList [ ^selList ]
   source [ ^source ]
   current [ ^current ]
-  target [ current isNil ifTrue: [^nil]. ^isMeta ifTrue: [current class] ifFalse: [current] ]
-  openIn: aDesktop [
+  "miroir de la classe choisie, côté instance ou côté classe"
+  target [ current isNil ifTrue: [^nil]. ^isMeta ifTrue: [current classSide] ifFalse: [current] ]
+  openIn: aDesktop on: anEnvironment [
     | top split |
     desktop := aDesktop.
+    env := anEnvironment.
     isMeta := false.
     classList := ListView new.
     classList displayBlock: [:a | (String new: a value * 2 withAll: (Character value: 32)), a key name].
@@ -338,7 +344,7 @@ Object subclass: Browser [
     top weights: #(3 -9 3).
     split := SplitView vertical: (Array with: top with: source).
     split weights: #(2 3).
-    window := desktop open: split title: 'Navigateur'.
+    window := desktop open: split title: (env isLive ifTrue: ['Navigateur'] ifFalse: ['Navigateur : ' , env name]).
     window onKey: [:ev | self handleKey: ev].
     window menuBlock: [self menuEntries].
     classList items: self hierarchy.
@@ -346,10 +352,10 @@ Object subclass: Browser [
     window focusView: classList.
     ^self
   ]
-  "classes en ordre hiérarchique : Associations classe -> profondeur"
+  "classes en ordre hiérarchique : Associations miroir de classe -> profondeur"
   hierarchy [
     | all kids roots r |
-    all := Smalltalk allClasses.
+    all := env classes.
     kids := Dictionary new.
     roots := OrderedCollection new.
     all do: [:c | kids at: c put: OrderedCollection new].
@@ -365,14 +371,20 @@ Object subclass: Browser [
     r add: c -> d.
     (kids at: c ifAbsent: [#()]) do: [:k | self add: k depth: d + 1 kids: kids into: r]
   ]
-  selectClass: aClass [
-    | items |
+  "choisit une classe : miroir, ou classe du système (cherchée par son nom dans l'environnement)"
+  selectClass: aClassOrMirror [
+    | m items |
+    m := aClassOrMirror isClassMirror
+      ifTrue: [aClassOrMirror]
+      ifFalse: [env classNamed: aClassOrMirror instanceClass name asString].
+    m isNil ifTrue: [^self].
+    (aClassOrMirror isClassMirror not and: [aClassOrMirror isMeta]) ifTrue: [m := m classSide].
     items := classList items.
-    1 to: items size do: [:i | (items at: i) key == aClass instanceClass ifTrue: [classList selection: i]].
-    aClass isMeta ifTrue: [sideList selection: 2]
+    1 to: items size do: [:i | (items at: i) key = m instanceSide ifTrue: [classList selection: i]].
+    m isMeta ifTrue: [sideList selection: 2]
   ]
-  classSelected: aClass [
-    current := aClass.
+  classSelected: aMirror [
+    current := aMirror.
     self refreshSelectors.
     selList selection: 0.
     source text: self definition
@@ -400,7 +412,7 @@ Object subclass: Browser [
   ]
   selectorSelected: aSymbol [
     aSymbol isNil ifTrue: [^source text: self definition].
-    source text: (self target sourceCodeAt: aSymbol)
+    source text: (self target sourceAt: aSymbol)
   ]
   "compile le texte source dans la cible ; renvoie la CompiledMethod ou nil"
   accept [
@@ -427,12 +439,12 @@ Object subclass: Browser [
   sendersOfSelected [
     | sel |
     sel := selList selectedItem.
-    sel isNil ifFalse: [MethodList openIn: desktop title: 'Senders de ', sel methods: (Smalltalk sendersOf: sel)]
+    sel isNil ifFalse: [MethodList openIn: desktop title: 'Senders de ', sel methods: (env sendersOf: sel)]
   ]
   implementorsOfSelected [
     | sel |
     sel := selList selectedItem.
-    sel isNil ifFalse: [MethodList openIn: desktop title: 'Implementors de ', sel methods: (Smalltalk implementorsOf: sel)]
+    sel isNil ifFalse: [MethodList openIn: desktop title: 'Implementors de ', sel methods: (env implementorsOf: sel)]
   ]
   menuEntries [
     ^{'Accepter (Ctrl-S)' -> [self accept].
@@ -475,7 +487,8 @@ Object subclass: MethodList [
     split weights: #(1 2).
     window := desktop open: split title: aString.
     window onKey: [:ev | ((Key ctrl: ev) and: [(Key code: ev) = 115]) ifTrue: [self accept. true] ifFalse: [false]].
-    list items: (aCollection asArray sort: [:a :b | a printString <= b printString]; yourself).
+    "miroirs de méthodes (une CompiledMethod donne son miroir dans le système vivant)"
+    list items: ((aCollection asArray collect: [:m | m asMethodMirror]) sort: [:a :b | a printString <= b printString]; yourself).
     list selection: 1.
     window focusView: list.
     ^self
