@@ -1,6 +1,7 @@
 use std::fmt;
 
 pub mod analyze;
+pub mod opt;
 pub mod ast;
 pub mod codegen;
 pub mod lexer;
@@ -109,7 +110,8 @@ pub fn compile_many(srcs: &[&str], opts: &CompileOptions) -> Result<Compiled, La
     for src in srcs {
         forms.extend(reader::read(src)?);
     }
-    let program = analyze::analyze(&forms)?;
+    let mut program = analyze::analyze(&forms)?;
+    opt::optimize(&mut program);
     let too_big = || LangError {
         msg: "memory layout too large".into(),
         span: None,

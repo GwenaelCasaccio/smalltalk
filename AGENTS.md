@@ -53,7 +53,7 @@ Crate `vm` (edition 2024), dépendance unique : `memmap2`. Langue de travail : f
 
 ## Lisp bas niveau (`src/lang/`)
 Langage minimal à syntaxe Lisp compilé vers la VM ; cible d'un futur langage de haut niveau → **aucun check dynamique**, faible couplage avec la VM.
-- Modules : `lexer`, `reader` (S-expr itératif), `ast`, `analyze` (portées, déclarations anticipées, arité statique, expansion des `struct`), `codegen` (via `Asm`), `mod.rs` (`compile`, `compile_with`, `CompileOptions{heap_cells, prelude}`, `Compiled::vm(stack_cells)`), `stdlib.lisp` (prélude : `malloc` (octets, arrondis à 8), `abs`, `min`, `max`, `memcpy` (octets), `strlen`, `strcmp`, `print-str` (octets en entiers), `put-str` (texte via `putchar`), `cons/car/cdr`, `list-length`).
+- Modules : `lexer`, `reader` (S-expr itératif), `ast`, `analyze` (portées, déclarations anticipées, arité statique, expansion des `struct`), `opt` (voir Performance), `codegen` (via `Asm`), `mod.rs` (`compile`, `compile_with`, `CompileOptions{heap_cells, prelude}`, `Compiled::vm(stack_cells)`), `stdlib.lisp` (prélude : `malloc` (octets, arrondis à 8), `abs`, `min`, `max`, `memcpy` (octets), `strlen`, `strcmp`, `print-str` (octets en entiers), `put-str` (texte via `putchar`), `cons/car/cdr`, `list-length`).
 - Seul type : mot i64 ; 0 = faux, non-nul = vrai. Chars = entiers (code point). Chaînes = octets UTF-8 terminés par 0 ; **toutes les adresses sont en octets**. Types d'accès mémoire : `u8 i8 u16 i16 u32 i32 u64 i64` (`u64` = `i64` = mot) ; les valeurs restent des mots de 64 bits (extension de zéro/signe au chargement, troncature au stockage).
 - Chaque expression laisse 1 valeur ; `set!`, `while`, `print`, `store`, `aset!` valent 0.
 - Formes : `define`, `set!`, `if`, `cond`, `while`, `begin`, `let`, `and`/`or` (court-circuit), `not`, `return`, `load`, `store`, `aref`, `aset!` (forme courte = mot, forme longue avec type en premier argument : `(load u8 p)`, `(store i16 p v)`, `(aref u8 a i)` = `a + i*taille`, `(aset! u32 a i v)`), `print`, `putchar`, `assert` (trap avec le n° de ligne si faux), `trap` (code littéral), `call` (appel indirect de fonction top-level), `sizeof`, `offset`, `heap-base`, `heap-end`, `struct` (champ `nom` = mot, `(nom u8)` = type primitif, `(nom autre-struct)` = imbriquée par valeur, struct déjà déclarée ; champs alignés naturellement, taille arrondie à l'alignement ; accesseurs `nom-champ`/`set-nom-champ!` inlinés en `Load*`/`Store*` ; pour une imbriquée `nom-champ` renvoie l'adresse du sous-bloc, pas de setter). `sizeof`/`offset` en octets ; `(sizeof u8)` marche aussi.
@@ -68,17 +68,18 @@ Langage minimal à syntaxe Lisp compilé vers la VM ; cible d'un futur langage d
 ## Performance
 - Profileur : `src/profile.rs` (`run_profiled(vm, symboles, Some("profile-start!"))` → `Profile` : total, instructions propres et appels reçus par fonction, instructions par mnémonique ; exécution pas à pas). CLI : `lisp --profile` (comptage à partir du premier appel de `profile-start!` si le programme la définit) et `st --profile` (le pilote appelle `profile-start!` après le chargement du noyau) ; rapport sur stderr.
 - Bancs d'essai : `bench/*.st` (commentaire de tête `unités: N`), `./bench/run.sh [nom...]` → instructions de la VM par unité (déterministe, ≈ 100 millions d'instructions par seconde).
+- Optimiseur Lisp (`src/lang/opt.rs`, toujours actif, entre `analyze` et `codegen`) : globales constantes (une seule affectation, par un `define` du niveau principal qui se plie en entier, et aucun code exécuté avant ne peut la lire, même par les fonctions atteintes ou dont l'adresse est prise), pliage des constantes (seulement si le calcul réussit : dépassement et division par zéro restent des erreurs d'exécution ; éléments neutres ; `(x + a) + b` si a et b de même signe), inlining des petites fonctions (sans `return`, ≤ 6 paramètres, ≤ 40 nœuds ; appelés traités avant les appelants ; arguments évalués dans l'ordre dans des locaux de l'appelant, sauf littéraux et variables qui ne peuvent pas changer avant leur lecture). Une fonction inlinée n'apparaît plus dans les piles d'appels (le code compte pour l'appelant) ; un `return` empêche l'inlining.
 - Mesures (instructions par unité) :
 
-| banc | départ |
-|---|---|
-| loop | 4 590 |
-| fib | 8 723 |
-| accessors | 11 558 |
-| collection | 23 277 |
-| blocks | 9 765 |
-| strings | 152 270 |
-| compile | 3 095 656 |
+| banc | départ | 1 (Lisp) |
+|---|---|---|
+| loop | 4 590 | 3 012 |
+| fib | 8 723 | 5 632 |
+| accessors | 11 558 | 7 496 |
+| collection | 23 277 | 15 556 |
+| blocks | 9 765 | 6 344 |
+| strings | 152 270 | 102 770 |
+| compile | 3 095 656 | 2 137 112 |
 
 ## Idées futures (non faites)
 Assembleur/désassembleur texte, `swap`/`over` (refusés pour l'instant), flottants (`f64`), I/O réelle.

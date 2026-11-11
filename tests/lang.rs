@@ -535,7 +535,8 @@ fn assert_passes_or_traps_with_its_line() {
 #[test]
 fn symbols_disassembly_and_backtrace() {
     let opts = CompileOptions { heap_cells: 16, prelude: false };
-    let c = compile_with("(define (f) (trap 3)) (define (g) (f)) (g)", &opts).unwrap();
+    // `return` : f n'est pas inlinée (voir plus bas le cas inliné)
+    let c = compile_with("(define (f) (trap 3) (return 0)) (define (g) (f)) (g)", &opts).unwrap();
     assert_eq!(c.symbols[0], ("main".to_string(), 0));
     let names: Vec<_> = c.symbols.iter().map(|(n, _)| n.as_str()).collect();
     assert_eq!(names, ["main", "f", "g"]);
@@ -550,6 +551,13 @@ fn symbols_disassembly_and_backtrace() {
     let d = c.disasm();
     assert!(d.contains("\nf:\n") && d.contains("\ng:\n") && d.starts_with("main:\n"), "{d}");
     assert!(d.contains("call f 0") && d.contains("trap 3"), "{d}");
+
+    // une petite fonction inlinée compte pour son appelant
+    let c = compile_with("(define (f) (trap 3)) (define (g) (f)) (g)", &opts).unwrap();
+    let mut vm = c.vm(64).unwrap();
+    assert_eq!(vm.run(), Err(VmError::Trap(3)));
+    let bt = c.backtrace(&vm);
+    assert_eq!(bt[0], "g", "{bt:?}");
 }
 
 #[test]
