@@ -4,8 +4,21 @@
 ; exécution.
 
 (define load-ok 1)
+; tampon où vont les messages d'erreur du chargeur (0 : sortie directe, st-puts)
+(define load-capture 0)
 
 (define (load-error! line msg)
+  (if load-capture
+      (begin
+        (sb-puts! load-capture "error line ")
+        (sb-int! load-capture line)
+        (sb-puts! load-capture ": ")
+        (sb-puts! load-capture msg)
+        (sb-putc! load-capture 10))
+      (load-error-out! line msg))
+  (set! load-ok 0))
+
+(define (load-error-out! line msg)
   (repl-color! "31")
   (st-puts "error line ")
   (put-int line)

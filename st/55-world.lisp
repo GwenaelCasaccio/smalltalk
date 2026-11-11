@@ -142,10 +142,10 @@
 ; 142 removeSelector:, 143 compile:, 185 variables de classe, 186 changement de forme,
 ; 187 becomeForward:, 188 retrait d'une globale
 (define (world-sealed-denied? n)
-  (or (= n 74) (= n 77) (= n 80) (= n 140) (= n 142) (= n 143) (and (>= n 185) (<= n 188))))
+  (or (= n 74) (= n 77) (= n 80) (= n 140) (= n 142) (= n 143) (and (>= n 185) (<= n 188)) (= n 205)))
 
 ; 140 doit, 143 méthode, 181-183 modèles, 200 changesets
-(define (world-parses? n) (or (= n 140) (= n 143) (and (>= n 181) (<= n 183)) (= n 200)))
+(define (world-parses? n) (or (= n 140) (= n 143) (and (>= n 181) (<= n 183)) (= n 200) (= n 205)))
 
 ; --- exécution budgétée (pas de fenêtre d'interruption : l'invité ne reçoit pas celles de l'hôte)
 ; 1 terminé (run-result), 0 budget épuisé, -1 mort
@@ -580,6 +580,24 @@
                (let ((r (world-clone! w (& (int-val sz) -8) srcw)))
                  (prim-return! argc (cond ((= r 0) st-nil) (w (arg! argc 1)) (else (world-register! r)))))
                0))))
+      ((= n 205)
+       ; SystemDictionary>>primLoadSource: texte : le chargeur dans le monde actif (hôte ou monde
+       ; non scellé) depuis une primitive : contexte courant sauvé (racine du GC) et restauré,
+       ; messages d'erreur capturés ; nil si tout s'est bien passé, sinon le texte des erreurs
+       (let ((s (arg! argc 1)))
+         (if (bytes-obj? s)
+             (let ((src (strdup (oop-cstr s))) (idx 0) (ok 0) (saved-capture load-capture) (errs (sb-new)))
+               (ctx-save!)
+               (set! idx (vec-len st-roots))
+               (root-add! ip-ctx)
+               (set! load-capture errs)
+               (set! ok (st-load! src))
+               (set! load-capture saved-capture)
+               (ctx-load! (root-get idx))
+               (set-vec-len! st-roots idx)
+               (gc-ensure! (+ 64 (sb-len errs)))
+               (prim-return! argc (if ok st-nil (st-string (sb-str errs)))))
+             0)))
       ((= n 204)
        ; World class>>primLoad: poignée source: texte → 1 / 0 / -1 / -2 (voir world-load!)
        (let ((w (world-at (arg! argc 1))) (s (arg! argc 2)))

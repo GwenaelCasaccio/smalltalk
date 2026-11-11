@@ -200,6 +200,77 @@ Object subclass: World [
   ]
 ]
 
+SystemDictionary extend [
+  primLoadSource: aString [ <primitive: 205> ^'loader unavailable here' ]
+  "charge un texte source (classes GNU, extend, Eval) dans le système courant ; nil si tout s'est
+   bien passé, sinon le texte des erreurs (« error line N: … ») ; refusé dans un monde scellé"
+  loadSource: aString [ ^self primLoadSource: aString ]
+]
+
+"recette d'un modèle de conteneur : une base (clone : le modèle fait à la fin du noyau ; files: une
+ liste de fichiers, monde démarré à vide — voir bootFrom:), puis des extensions (fichiers de
+ confiance, chargés dans l'ordre). build construit le modèle (au premier besoin : template) : base,
+ puis chaque extension par World>>load: ; une extension qui échoue fait échouer la construction
+ (WorldError, avec le fichier) et rien n'est chargé dans l'hôte ; si tout va bien, les extensions
+ sont aussi chargées dans l'hôte (loadInHost, vrai par défaut : l'hôte doit connaître leurs classes,
+ par exemple pour reconstruire des genres de nœuds), une fois. rebuild : modèle refait (après
+ addExtension:, par exemple)."
+Object subclass: WorldSpec [
+  | base files extensions size template loadInHost hostLoaded |
+  WorldSpec class >> clone [ ^self new setBase: #clone files: #() ]
+  WorldSpec class >> files: aCollection [ ^self new setBase: #files files: aCollection asArray ]
+  setBase: aSymbol files: anArray [
+    base := aSymbol. files := anArray. extensions := OrderedCollection new.
+    size := 4194304. loadInHost := true. hostLoaded := Set new
+  ]
+  base [ ^base ]
+  files [ ^files ]
+  extensions [ ^extensions ]
+  "taille d'un demi-espace du tas du modèle (et des mondes clonés par newWorld)"
+  size [ ^size ]
+  size: bytes [ size := bytes. template := nil ]
+  loadInHost: aBoolean [ loadInHost := aBoolean ]
+  "ajoute une extension (chemin, relatif au répertoire courant) ; le modèle sera refait"
+  addExtension: aPath [
+    | p |
+    p := Fs absolute: aPath.
+    (extensions includes: p) ifFalse: [extensions add: p].
+    template := nil
+  ]
+  removeExtension: aPath [ extensions remove: (Fs absolute: aPath) ifAbsent: [nil]. template := nil ]
+  isBuilt [ ^template notNil and: [template isDead not] ]
+  template [ self isBuilt ifFalse: [self build]. ^template ]
+  "nouveau monde cloné du modèle"
+  newWorld [ ^World cloneOf: self template size: size ]
+  newWorld: bytes [ ^World cloneOf: self template size: bytes ]
+  rebuild [ template := nil. ^self build ]
+  build [
+    | w |
+    w := self buildBase.
+    extensions do: [:p | | src |
+      src := [Fs read: p] on: FileError do: [:e | WorldError signal: 'extension ' , p , ' : ' , e messageText].
+      [w load: src] on: WorldError do: [:e | WorldError signal: 'extension ' , p , ' : ' , e messageText]].
+    template := w.
+    loadInHost ifTrue: [self loadExtensionsInHost].
+    ^w
+  ]
+  buildBase [
+    base == #clone ifTrue: [
+      World template isNil ifTrue: [^WorldError signal: 'pas de modèle cloné (World makeTemplate:)'].
+      ^World cloneOf: World template size: size].
+    ^World bootFrom: files size: size
+  ]
+  "chaque extension une seule fois dans l'hôte (déjà vérifiée dans le modèle)"
+  loadExtensionsInHost [
+    extensions do: [:p | | err |
+      (hostLoaded includes: p) ifFalse: [
+        err := Smalltalk loadSource: (Fs read: p).
+        err isNil ifFalse: [WorldError signal: 'extension ' , p , ' (hôte) : ' , err trimSeparators].
+        hostLoaded add: p]]
+  ]
+  printOn: aStream [ aStream nextPutAll: 'WorldSpec('; print: base; nextPutAll: ' + '; print: extensions size; nextPutAll: ' extension(s))' ]
+]
+
 "modèle propre des conteneurs, fait à la fin du chargement du noyau (dernier fichier) : avant toute
  donnée de la session ; la plus petite taille qui contient le noyau"
 Eval [

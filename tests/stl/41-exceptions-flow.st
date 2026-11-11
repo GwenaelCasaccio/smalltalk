@@ -1,5 +1,5 @@
 Eval [
-  | log n |
+  | log n done |
   "ensure: : normal, avec return:, avec exception imbriquée"
   log := OrderedCollection new.
   ([log add: 1. 5] ensure: [log add: 2]) printNl.
@@ -29,9 +29,11 @@ Eval [
 
   "exceptions et processus"
   log := OrderedCollection new.
-  [[Error signal: 'p'] on: Error do: [:e | log add: e messageText]] fork.
-  "attendre le processus (avec les tranches de temps, un seul yield ne suffit pas toujours)"
-  [log isEmpty] whileTrue: [Processor yield].
+  done := false.
+  [[Error signal: 'p'] on: Error do: [:e | log add: e messageText]. done := true] fork.
+  "attendre la fin du processus : un drapeau posé après l'ajout (une tranche de temps peut
+   interrompre add:, la collection paraît alors non vide avant que l'élément y soit)"
+  [done] whileFalse: [Processor yield].
   log printNl.
 
   "signal sans handler dans une valeur de retour de Warning"
