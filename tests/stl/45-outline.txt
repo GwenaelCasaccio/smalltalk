@@ -1,0 +1,86 @@
+'Projet VM'
+4
+3
+true
+2
+Task(#todo Étape 2)
+nil
+'Première ligne'
+true
+false
+#todo
+#doing
+#done
+true
+#todo
+#done
+true
+'unknown task state #bidon'
+1
+'priority must be nil or an integer >= 1'
+(#vm #lisp #st )
+(#vm #st )
+1
+OrderedCollection (Task(#todo Sous-tâche) )
+OrderedCollection (Task(#done Étape 1) Task(#done Étape 2) )
+#idee
+true
+#idee
+'unknown done state #b'
+2
+OrderedCollection (false true )
+false
+true
+(4 5 )
+'[4/5]'
+'[2/2]'
+3
+3
+nil
+OrderedCollection ('après' 1280 2832 )
+4
+3
+OrderedCollection ('banc' 'blocks' 'loop' 'fib' )
+3
+#smalltalk
+'3 + 4'
+nil
+'7'
+true
+true
+'voir étape 2'
+true
+nil
+true
+'trouvé'
+true
+7
+1
+0
+true
+3
+'a node cannot contain itself'
+'bad child index 99'
+nil
+8
+nil
+true
+true
+'id neuf'
+outline:Projet VM
+ section:Plan
+  task:Étape 1
+  task:Étape 2
+  note:Première ligne
+  checklist:
+   checkItem:lexer
+   checkItem:parser
+  table:
+  code:3 + 4
+  link:voir étape 2
+  link:notes
+ task:Sous-tâche
+ note:nouvelle
+3
+Outline(Projet VM)
+Task(#done Étape 2)
