@@ -1,0 +1,31 @@
+true
+false
+true
+''motdepasse''
+'#absent'
+'sortie
+42'
+false
+true
+'Erreur : langage non exécutable dans un plan non fiable #sh'
+'depuis sh'
+'Erreur : bad key'
+'Erreur : cannot create subclass'
+'Erreur : too long (more than 300 ms)'
+false
+'Plan : à moi (non fiable)'
+false
+'#absent'
+''
+nil
+'depuis sh'
+'2 bloc(s) évalué(s), 1 non exécuté(s) (plan non fiable)'
+nil
+('#absent' 'sortie
+42' nil )
+'Faire confiance au plan…'
+true
+'Plan : à moi *'
+''motdepasse''
+'Retirer la confiance au plan'
+false

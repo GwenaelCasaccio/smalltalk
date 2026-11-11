@@ -150,7 +150,7 @@ Object subclass: OutlineNode [
 
 "--- racine"
 OutlineNode subclass: Outline [
-  | title workflow nextId |
+  | title workflow nextId trusted |
   Outline class >> new [ ^self basicNew init ]
   Outline class >> title: aString [ ^self new title: aString ]
   init [ title := ''. nextId := 0. workflow := TaskWorkflow default ]
@@ -158,6 +158,10 @@ OutlineNode subclass: Outline [
   title: aString [ title := aString ]
   isOutline [ ^true ]
   kind [ ^#outline ]
+  "confiance : un plan créé dans la session (ou chargé par loadTrusted:) est fiable ; un plan lu
+   par le bac à sable ne l'est pas (son code s'évalue dans un conteneur, sh demande confirmation)"
+  isTrusted [ ^trusted ~= false ]
+  trusted: aBoolean [ trusted := aBoolean ]
   workflow [ ^workflow ]
   workflow: aWorkflow [ workflow := aWorkflow ]
   newId [ nextId := nextId + 1. ^nextId ]

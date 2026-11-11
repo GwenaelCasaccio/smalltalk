@@ -171,6 +171,7 @@ View subclass: TableView [
 CodeBlock extend [
   "langage → [:source | texte du résultat]"
   Evaluators := nil.
+  SandboxEvaluators := nil.
 ]
 CodeBlock class extend [
   evaluators [ ^Evaluators ifNil: [Evaluators := self defaultEvaluators] ]
@@ -191,8 +192,28 @@ CodeBlock class extend [
     ^d
   ]
 ]
+CodeBlock class extend [
+  "évaluateurs des plans non fiables (sans eux, un langage demande confirmation : sh) :
+   #smalltalk = dans le conteneur du bac à sable"
+  sandboxEvaluators [ ^SandboxEvaluators ifNil: [SandboxEvaluators := Dictionary new at: #smalltalk put: [:src | OutlineSandbox evaluateCode: src]; yourself] ]
+  sandboxEvaluator: aLanguage put: aBlock [ self sandboxEvaluators at: aLanguage put: aBlock ]
+]
 CodeBlock extend [
   canEvaluate [ ^CodeBlock evaluators includesKey: self language ]
+  "dans un plan non fiable : évaluable dans le conteneur ?"
+  canEvaluateSandboxed [ ^CodeBlock sandboxEvaluators includesKey: self language ]
+  isTrustedHere [ ^self outline isNil or: [self outline isTrusted] ]
+  "il faut confirmer avant d'exécuter ce bloc dans la session (plan non fiable, langage sans
+   évaluateur isolé)"
+  needsConfirmation [ ^self isTrustedHere not and: [self canEvaluateSandboxed not and: [self canEvaluate]] ]
+  evaluateSandboxed [
+    | e |
+    e := CodeBlock sandboxEvaluators at: self language ifAbsent: [nil].
+    e isNil ifTrue: [^'Erreur : langage non exécutable dans un plan non fiable ' , self language printString].
+    ^e value: self source
+  ]
+  "selon la confiance du plan : dans la session, ou dans le conteneur"
+  evaluateHere [ ^self isTrustedHere ifTrue: [self evaluate] ifFalse: [self evaluateSandboxed] ]
   menuEntriesIn: aTool [
     ^{'Évaluer (Ctrl-D)' -> [aTool evaluateCode].
       'Éditer le code (Entrée)' -> [aTool editNode: self].
@@ -254,25 +275,36 @@ OutlineTool extend [
     (detailNode notNil and: [detailNode isCode]) ifTrue: [^detailNode].
     ^(self selectedNode notNil and: [self selectedNode isCode]) ifTrue: [self selectedNode] ifFalse: [nil]
   ]
+  "plan fiable : dans la session ; non fiable : dans le conteneur, ou (sh…) après confirmation"
   evaluateCode [
     | n |
     n := self currentCode.
     n isNil ifTrue: [^desktop message: 'Ctrl-D : sélectionner un bloc de code'].
     n canEvaluate ifFalse: [^desktop message: 'Langage inconnu : ' , n language].
-    desktop message: 'Évaluation…'.
-    ToolJob run: [n evaluate] in: desktop then: [:text |
+    n needsConfirmation ifTrue: [
+      ^desktop confirm: 'Plan non fiable : exécuter ce ' , n language , ' dans la session ? ' , n title
+        then: [:ok | ok ifTrue: [self runCode: n with: [n evaluate]]]].
+    self runCode: n with: [n evaluateHere]
+  ]
+  runCode: n with: aBlock [
+    desktop message: (n isTrustedHere ifTrue: ['Évaluation…'] ifFalse: ['Évaluation dans le conteneur…']).
+    ToolJob run: aBlock in: desktop then: [:text |
       self run: (n editSet: #result: get: #result to: text).
       desktop message: 'Résultat : ' , (text splitLines ifEmpty: [''] ifNotEmpty: [:ls | ls last])]
   ]
   "tous les blocs du plan, dans l'ordre ; une seule annulation"
+  "dans un plan non fiable, les blocs qui demanderaient confirmation (sh…) ne sont pas exécutés"
   evaluateAll [
-    | blocks |
+    | blocks skipped |
     blocks := (outline allSelect: [:n | n isCode]) select: [:n | n canEvaluate].
-    blocks isEmpty ifTrue: [^desktop message: 'Aucun bloc de code'].
+    skipped := (blocks select: [:n | n needsConfirmation]) size.
+    blocks := blocks reject: [:n | n needsConfirmation].
+    blocks isEmpty ifTrue: [^desktop message: (skipped = 0 ifTrue: ['Aucun bloc de code'] ifFalse: ['Plan non fiable : aucun bloc exécutable sans confirmation'])].
     desktop message: 'Évaluation de ' , blocks size printString , ' bloc(s)…'.
-    ToolJob run: [blocks collect: [:b | b evaluate]] in: desktop then: [:texts | | edits |
+    ToolJob run: [blocks collect: [:b | b evaluateHere]] in: desktop then: [:texts | | edits |
       edits := (1 to: blocks size) collect: [:i | (blocks at: i) editSet: #result: get: #result to: (texts at: i)].
       self run: (OutlineGroup new edits: edits).
-      desktop message: blocks size printString , ' bloc(s) évalué(s)']
+      desktop message: blocks size printString , ' bloc(s) évalué(s)' ,
+        (skipped = 0 ifTrue: [''] ifFalse: [', ' , skipped printString , ' non exécuté(s) (plan non fiable)'])]
   ]
 ]

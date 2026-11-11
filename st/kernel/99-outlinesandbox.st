@@ -58,6 +58,9 @@ Object subclass: OutlineSandbox [
   | outline count ids |
   Box := nil.
   Kinds := nil.
+  "un seul usage du conteneur à la fois (chargements et évaluations de code, de processus différents)"
+  Lock := nil.
+  OutlineSandbox class >> lock [ ^Lock ifNil: [Lock := Semaphore forMutualExclusion] ]
   HeapSize := 4194304.
   LispQuota := 8388608.
   OutputLimit := 65536.
@@ -109,23 +112,44 @@ Object subclass: OutlineSandbox [
 
   "--- chargement"
   OutlineSandbox class >> load: aString [
-    | w r failure start |
+    | r |
     aString isString ifFalse: [^OutlineError signal: 'outline source must be a string'].
     aString size > SourceLimit ifTrue: [^OutlineError signal: 'outline file too large (' , aString size printString , ' bytes)'].
-    w := self world.
-    w resetFromTemplate.
-    failure := nil.
-    start := Delay millisecondClock.
-    r := [w evaluate: (self guestSource: aString) budget: SliceBudget] on: WorldError do: [:e | failure := e messageText. nil].
-    [failure isNil and: [w isSuspended]] whileTrue: [
-      Delay millisecondClock - start > TotalMs
-        ifTrue: [failure := 'too long (more than ' , TotalMs printString , ' ms)']
-        ifFalse: [
-          Processor yield.
-          r := [w resume: SliceBudget] on: WorldError do: [:e | failure := e messageText. nil]]].
-    failure isNil ifFalse: [^OutlineError signal: 'outline not loaded: ' , failure].
+    r := self run: (self guestSource: aString) then: [:w | nil] prefix: 'outline not loaded: '.
     r == #notAnOutline ifTrue: [^OutlineError signal: 'not an outline'].
     ^self build: r
+  ]
+  "évalue guest dans le conteneur remis à zéro (tranches, temps total borné) ; rend la valeur
+   copiée, après aBlock (appelé avec le monde, sous le verrou) ; OutlineError (prefix , raison)"
+  OutlineSandbox class >> run: guest then: aBlock prefix: prefix [
+    | w r failure start |
+    ^self lock critical: [
+      w := self world.
+      w resetFromTemplate.
+      failure := nil.
+      start := Delay millisecondClock.
+      r := [w evaluate: guest budget: SliceBudget] on: WorldError do: [:e | failure := e messageText. nil].
+      [failure isNil and: [w isSuspended]] whileTrue: [
+        Delay millisecondClock - start > TotalMs
+          ifTrue: [failure := 'too long (more than ' , TotalMs printString , ' ms)']
+          ifFalse: [
+            Processor yield.
+            r := [w resume: SliceBudget] on: WorldError do: [:e | failure := e messageText. nil]]].
+      aBlock value: w.
+      failure isNil ifFalse: [OutlineError signal: prefix , failure].
+      r]
+  ]
+  "code Smalltalk d'un plan non fiable : évalué dans le conteneur (ne voit ni la session ni le plan) ;
+   texte du résultat comme l'évaluateur #smalltalk (sortie puis valeur, ou « Erreur : … »)"
+  OutlineSandbox class >> evaluateCode: aString [
+    | out v nl |
+    nl := String with: (Character value: 10).
+    aString size > SourceLimit ifTrue: [^'Erreur : source trop grande'].
+    v := [self run: '[' , nl , aString , nl , '] value printString' then: [:w | out := w output] prefix: '']
+      on: OutlineError do: [:e | 'Erreur : ' , e messageText].
+    v isString ifFalse: [v := v printString].
+    (out notNil and: [out notEmpty and: [out last value = 10]]) ifTrue: [out := out copyFrom: 1 to: out size - 1].
+    ^(out isNil or: [out isEmpty]) ifTrue: [v] ifFalse: [out , nl , v]
   ]
   "le source est évalué dans un bloc (temporaires permis), puis le plan converti en données"
   OutlineSandbox class >> guestSource: aString [
@@ -221,6 +245,7 @@ OutlineSandbox extend [
     (d at: 1) == #outline ifFalse: [^OutlineSandbox fail: 'root is not an outline'].
     f := OutlineSandbox fields: (d at: 3) size: 3.
     outline := Outline title: (OutlineSandbox string: f at: 1).
+    outline trusted: false.
     wf := TaskWorkflow states: (self symbols: (f at: 2)) done: (self symbols: (f at: 3)).
     outline workflow: wf.
     count := 0.
@@ -274,6 +299,7 @@ Outline class extend [
     | o |
     o := Compiler evaluate: aString.
     (o isKindOf: Outline) ifFalse: [^OutlineError signal: 'not an outline: ' , o printString].
+    o trusted: true.
     ^o
   ]
   loadTrusted: aPath [ ^self fromTrustedString: (Fs read: aPath) ]

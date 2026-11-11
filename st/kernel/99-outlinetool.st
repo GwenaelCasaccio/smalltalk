@@ -330,7 +330,8 @@ View subclass: OutlineStatus [
     o := tool outline.
     c fill: c bounds attr: t status.
     right := (o allNodes size - 1) printString , ' nœuds' , o progressSuffix ,
-      (tool isModified ifTrue: [' · modifié'] ifFalse: ['']) , ' · ? aide'.
+      (tool isModified ifTrue: [' · modifié'] ifFalse: ['']) ,
+      (o isTrusted ifTrue: [''] ifFalse: [' · non fiable']) , ' · ? aide'.
     c text: ' ' , tool pathString x: 0 y: 0 width: (c width - (Utf8 columnsOf: right) - 1 max: 0) attr: t status.
     c text: right x: (c width - (Utf8 columnsOf: right) max: 0) y: 0 attr: t status
   ]
@@ -429,7 +430,20 @@ Object subclass: OutlineTool [
   isModified [ ^textDirty or: [history version ~= savedVersion] ]
   isSilentResult [ ^true ]
   pathString [ ^path isNil ifTrue: ['Sans titre'] ifFalse: [path] ]
-  updateTitle [ window title: 'Plan : ' , outline title , (self isModified ifTrue: [' *'] ifFalse: ['']) ]
+  updateTitle [
+    window title: 'Plan : ' , outline title , (outline isTrusted ifTrue: [''] ifFalse: [' (non fiable)']) ,
+      (self isModified ifTrue: [' *'] ifFalse: [''])
+  ]
+  "confiance du plan (session seulement : un fichier relu n'est jamais fiable)"
+  trustEntry [
+    ^outline isTrusted
+      ifTrue: ['Retirer la confiance au plan' -> [outline trusted: false. self updateTitle. desktop invalidate]]
+      ifFalse: ['Faire confiance au plan…' -> [self trustOutline]]
+  ]
+  trustOutline [
+    desktop confirm: 'Faire confiance à ce plan ? Son code s''exécutera dans la session' then: [:ok |
+      ok ifTrue: [outline trusted: true. self updateTitle. desktop message: 'Plan fiable (pour cette session)'. desktop invalidate]]
+  ]
   "modification hors historique (texte d'une note ou d'un code : annulé par son éditeur)"
   markDirty [ textDirty := true. self updateTitle ]
   markSaved [ textDirty := false. savedVersion := history version. self updateTitle ]
@@ -590,7 +604,8 @@ Object subclass: OutlineTool [
     r add: 'Plan' -> {'Nouveau (Ctrl-N)' -> [self newWindow]. 'Ouvrir… (Ctrl-O)' -> [self open].
       'Enregistrer (Ctrl-S)' -> [self save]. 'Enregistrer sous… (F12)' -> [self saveAs].
       'Titre du plan…' -> [self renameOutline]. 'Évaluer tout le code du plan' -> [self evaluateAll].
-      'Exporter' -> self exportEntries}.
+      'Exporter' -> self exportEntries.
+      self trustEntry}.
     r add: 'Aide des touches (?)' -> [self showHelp].
     r add: 'Fermer (F4)' -> [desktop close: window].
     ^r asArray

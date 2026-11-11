@@ -99,7 +99,7 @@ deuxième ligne'.
   tree selectNode: (o tasks at: 2).
   lines := shot value.
   (lines anySatisfy: [:l | (l indexOfSubstring: '▾ [todo] Étape 2 <2') > 0]) printNl.
-  (lines anySatisfy: [:l | (l indexOfSubstring: '/p/projet.st') > 0 and: [(l indexOfSubstring: '11 nœuds [2/5]') > 0]]) printNl.
+  (lines anySatisfy: [:l | (l indexOfSubstring: '11 nœuds [2/5]') > 0 and: [(l indexOfSubstring: 'non fiable') > 0]]) printNl.
   "--- fichier absent : plan vide nommé d'après le fichier ; fermeture d'un plan modifié"
   tool := OutlineTool openIn: d file: 'neuf.st'.
   tool outline title printNl.

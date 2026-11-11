@@ -1,5 +1,5 @@
 false
-'Plan : Projet'
+'Plan : Projet (non fiable)'
 false
 ▾ Plan [1/3]
 [done] #1 Étape 1 :vm:
@@ -39,7 +39,7 @@ Lien        voir étape 1  ›
 Cible       [done] #1 Étape 1 :vm:  ›
 'Premier pas'
 [done] #1 Premier pas :vm:
-'Plan : Projet *'
+'Plan : Projet (non fiable) *'
 'Ce nœud se modifie dans le détail'
 true
 'Nouvelles Idées
