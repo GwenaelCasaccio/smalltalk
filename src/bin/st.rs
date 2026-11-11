@@ -14,6 +14,8 @@ Charge le noyau Smalltalk (st/kernel/*.st) puis les FILE dans l'ordre, et exécu
   -i             shell interactif (touches spéciales, couleurs) après le chargement des FILE
   --gui          bureau plein écran (fenêtres, souris) après le chargement des FILE
   --no-kitty     n'active pas le protocole clavier kitty (⌘ non détecté)
+  --profile      compte les instructions de la VM par fonction Lisp à partir de la fin du
+                 chargement du noyau (rapport sur stderr)
 
 Codes de sortie : 0 succès, 1 erreur d'usage/lecture/compilation, 2 erreur d'exécution.";
 
@@ -50,6 +52,7 @@ fn run() -> Result<ExitCode, String> {
     let mut interactive = false;
     let mut gui = false;
     let mut kitty = true;
+    let mut profile = false;
     let mut args = std::env::args().skip(1);
     while let Some(a) = args.next() {
         match a.as_str() {
@@ -63,6 +66,7 @@ fn run() -> Result<ExitCode, String> {
                 gui = true;
             }
             "--no-kitty" => kitty = false,
+            "--profile" => profile = true,
             "--heap" => {
                 heap = args.next().and_then(|v| v.parse().ok()).ok_or("--heap expects a positive integer")?;
             }
@@ -75,13 +79,21 @@ fn run() -> Result<ExitCode, String> {
     }
     let root = Path::new(env!("CARGO_MANIFEST_DIR"));
     let runtime = files_in(&root.join("st"), "lisp").iter().map(|p| read(p)).collect::<Result<Vec<_>, _>>()?;
+    let kernel_files = files_in(&root.join("st/kernel"), "st").len();
     let mut sources = files_in(&root.join("st/kernel"), "st").iter().map(|p| read(p)).collect::<Result<Vec<_>, _>>()?;
     for f in &files {
         sources.push(read(Path::new(f))?);
     }
-    let mut driver = format!("(om-init! {heap})\n");
-    for s in &sources {
+    // profile-start! : repère du profileur (--profile), appelé après le chargement du noyau
+    let mut driver = format!("(define (profile-start!) 0)\n(om-init! {heap})\n");
+    for (i, s) in sources.iter().enumerate() {
+        if i == kernel_files {
+            driver.push_str("(profile-start!)\n");
+        }
         driver.push_str(&format!("(if (= (st-load! {}) 0) (trap 9))\n", lisp_string(s)));
+    }
+    if sources.len() == kernel_files {
+        driver.push_str("(profile-start!)\n");
     }
     if gui {
         driver.push_str("(st-gui!)\n");
@@ -103,7 +115,13 @@ fn run() -> Result<ExitCode, String> {
         }
         vm.set_io(Box::new(io));
     }
-    let result = vm.run();
+    let result = if profile {
+        let (r, p) = vm::profile::run_profiled(&mut vm, &compiled.symbols, Some("profile-start!"));
+        eprint!("{p}");
+        r
+    } else {
+        vm.run()
+    };
     let mut out = std::io::stdout();
     let _ = out.write_all(&vm.text());
     let _ = out.flush();

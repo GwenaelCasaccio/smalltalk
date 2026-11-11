@@ -16,6 +16,7 @@ Crate `vm` (edition 2024), dépendance unique : `memmap2`. Langue de travail : f
 | `src/vm/tests.rs` | Tests unitaires de la VM (code brut `Vec<Instr>`, mémoire de 64 cellules) |
 | `src/asm.rs` | Assembleur programmatique (builder chaîné, labels résolus par `build()`) |
 | `src/error.rs` | `VmError` |
+| `src/profile.rs` | Profileur (instructions par fonction) |
 | `tests/programs.rs` | Tests d'intégration via le builder |
 
 ## Modèle
@@ -61,8 +62,23 @@ Langage minimal à syntaxe Lisp compilé vers la VM ; cible d'un futur langage d
 - Mémoire : `[globaux][données des chaînes][tas]` ; `let` top-level = globaux cachés ; pas de réutilisation des slots locaux.
 - Erreurs d'exécution (overflow, division par 0…) = `VmError`. Erreurs de compilation : `LangError` (`ligne:col: msg`).
 - CLI : `cargo run --bin lisp -- [--heap N] [--stack N] fichier.lisp` (sortie : un `print` par ligne ; code 1 = usage/compilation, 2 = exécution). `cargo run` lance `vm` (`default-run`).
-- Débogage : `src/disasm.rs` (`Display` d'`Instr`, `disasm`, `locate`) ; `Compiled::{symbols, disasm, locate, backtrace}` ; `Vm::{code, top(n), backtrace}` (lecture seule). CLI : `--disasm` (listing sans exécuter), `--trace` (stderr : ip symbolique, instruction, `sp`, haut de pile), `--no-prelude` ; toute erreur d'exécution affiche une pile d'appels `#0 fonction+décalage`.
+- Débogage : `src/disasm.rs` (`Display` d'`Instr`, `disasm`, `locate`) ; `Compiled::{symbols, disasm, locate, backtrace}` ; `Vm::{code, top(n), backtrace}` (lecture seule). CLI : `--disasm` (listing sans exécuter), `--trace` (stderr : ip symbolique, instruction, `sp`, haut de pile), `--no-prelude`, `--profile` (voir Performance) ; toute erreur d'exécution affiche une pile d'appels `#0 fonction+décalage`.
 - Tests : `tests/lang.rs` (API), `tests/golden.rs` : chaque `tests/lang/NAME.lisp` avec `NAME.out` (stdout exact) et/ou `NAME.err` (sous-chaîne de stderr, échec attendu). Attention : un programme golden ne doit jamais boucler indéfiniment.
+
+## Performance
+- Profileur : `src/profile.rs` (`run_profiled(vm, symboles, Some("profile-start!"))` → `Profile` : total, instructions propres et appels reçus par fonction, instructions par mnémonique ; exécution pas à pas). CLI : `lisp --profile` (comptage à partir du premier appel de `profile-start!` si le programme la définit) et `st --profile` (le pilote appelle `profile-start!` après le chargement du noyau) ; rapport sur stderr.
+- Bancs d'essai : `bench/*.st` (commentaire de tête `unités: N`), `./bench/run.sh [nom...]` → instructions de la VM par unité (déterministe, ≈ 100 millions d'instructions par seconde).
+- Mesures (instructions par unité) :
+
+| banc | départ |
+|---|---|
+| loop | 4 590 |
+| fib | 8 723 |
+| accessors | 11 558 |
+| collection | 23 277 |
+| blocks | 9 765 |
+| strings | 152 270 |
+| compile | 3 095 656 |
 
 ## Idées futures (non faites)
 Assembleur/désassembleur texte, `swap`/`over` (refusés pour l'instant), flottants (`f64`), I/O réelle.

@@ -12,6 +12,8 @@ Compile les FILE comme un seul programme (dans l'ordre) et l'exécute ; chaque `
   --no-prelude   ne pas charger la bibliothèque standard
   --disasm       affiche le code généré (avec noms de fonctions) sans l'exécuter
   --trace        écrit sur stderr chaque instruction exécutée (ip, instruction, haut de pile)
+  --profile      compte les instructions par fonction (rapport sur stderr) ; si le programme
+                 définit `profile-start!`, le comptage commence à son premier appel
 
 Codes de sortie : 0 succès, 1 erreur d'usage/lecture/compilation, 2 erreur d'exécution.";
 
@@ -39,7 +41,7 @@ fn run_traced(vm: &mut Vm, compiled: &Compiled) -> Result<(), VmError> {
 fn main() -> ExitCode {
     let mut opts = CompileOptions::default();
     let mut stack: u64 = 1 << 22;
-    let (mut disasm, mut trace) = (false, false);
+    let (mut disasm, mut trace, mut profile) = (false, false, false);
     let mut files: Vec<String> = Vec::new();
     let mut args = std::env::args().skip(1);
     while let Some(a) = args.next() {
@@ -58,6 +60,10 @@ fn main() -> ExitCode {
             }
             "--trace" => {
                 trace = true;
+                Ok(())
+            }
+            "--profile" => {
+                profile = true;
                 Ok(())
             }
             "--heap" => number("--heap", args.next()).map(|n| opts.heap_cells = n),
@@ -115,7 +121,15 @@ fn main() -> ExitCode {
         }
     };
     machine.attach_signals();
-    let result = if trace { run_traced(&mut machine, &compiled) } else { machine.run() };
+    let result = if trace {
+        run_traced(&mut machine, &compiled)
+    } else if profile {
+        let (r, p) = vm::profile::run_profiled(&mut machine, &compiled.symbols, Some("profile-start!"));
+        eprint!("{p}");
+        r
+    } else {
+        machine.run()
+    };
     let mut stdout = std::io::stdout().lock();
     for o in machine.log() {
         let _ = match o {
