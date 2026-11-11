@@ -211,7 +211,26 @@ BlockClosure extend [
   whileTrue [ [self value] whileTrue. ^nil ]
   whileFalse [ [self value] whileFalse. ^nil ]
   repeat [ [self value] repeat ]
-  printOn: aStream [ aStream nextPutAll: 'a BlockClosure' ]
+  "message auquel la closure répond (nil : seulement value…)"
+  selector [ ^selector ]
+  setSelector: aSymbol [ selector := aSymbol ]
+  "copie qui répond aussi au message aSymbol (mêmes arguments que value…) : erreur si le nombre
+   d'arguments diffère, ou si BlockClosure comprend déjà ce message (il ne serait jamais atteint)"
+  withSelector: aSymbol [
+    aSymbol isNil ifTrue: [^self shallowCopy setSelector: nil].
+    (aSymbol isKindOf: Symbol) ifFalse: [^self error: 'withSelector: expects a Symbol'].
+    aSymbol numArgs = self numArgs ifFalse: [
+      ^self error: 'selector ' , aSymbol printString , ' expects ' , aSymbol numArgs printString ,
+        ' argument(s), block has ' , self numArgs printString].
+    (BlockClosure canUnderstand: aSymbol) ifTrue: [
+      ^self error: 'BlockClosure already understands ' , aSymbol printString].
+    ^self shallowCopy setSelector: aSymbol
+  ]
+  respondsTo: aSymbol [ ^(selector notNil and: [selector == aSymbol]) or: [super respondsTo: aSymbol] ]
+  printOn: aStream [
+    aStream nextPutAll: 'a BlockClosure'.
+    selector isNil ifFalse: [aStream space; print: selector]
+  ]
 ]
 
 CompiledMethod extend [

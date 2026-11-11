@@ -1,0 +1,29 @@
+42
+42
+#run
+a BlockClosure #run
+15
+25
+6
+3
+42
+8
+10
+42
+21
+true
+true
+false
+21
+nil
+false
+false
+'selector #foo: expects 1 argument(s), block has 0'
+'BlockClosure already understands #value:'
+'withSelector: expects a Symbol'
+'doesNotUnderstand: other'
+#dnu
+300300
+42
+43
+#zero

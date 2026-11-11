@@ -408,7 +408,7 @@
     (set! cls-bytearray (make-class "ByteArray" ac fmt-bytes 0)))
   (set! cls-method (make-class "CompiledMethod" cls-object fmt-ptr 11))
   (set! cls-context (make-class "Context" cls-object fmt-ptr 6))
-  (set! cls-block (make-class "BlockClosure" cls-object fmt-ptr 3))
+  (set! cls-block (make-class "BlockClosure" cls-object fmt-ptr 4))
   (set! cls-assoc (make-class "Association" cls-object fmt-ptr 2))
   (set! cls-character (make-class "Character" (class-super (class-super (class-super cls-smallint))) fmt-ptr 1))
   (install-block-prims!)
@@ -458,7 +458,7 @@
   (name-ivars! cls-character "value")
   (name-ivars! cls-method "numArgs numTemps stackSize literals bytecodes selector methodClass primitive source lines tempNames")
   (name-ivars! cls-context "sender pc sp method receiver outer")
-  (name-ivars! cls-block "outerContext method receiver"))
+  (name-ivars! cls-block "outerContext method receiver selector"))
 
 ; donne des noms (séparés par des blancs) aux variables d'instance d'une classe d'amorçage
 (define (name-ivars! c names)

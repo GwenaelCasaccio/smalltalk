@@ -2,7 +2,8 @@
 ; registres que le contexte actif, `ip-pc` et `ip-sp` (indice absolu de la prochaine case libre).
 ;
 ; Context : [sender][pc][sp][méthode][receveur][outer][temporaires...][pile...]
-; BlockClosure : [outer][bloc (CompiledMethod)][receveur]
+; BlockClosure : [outer][bloc (CompiledMethod)][receveur][sélecteur (nil, ou message auquel la closure
+; répond : withSelector:)]
 ; Pas de retour non local : tout retour rend la valeur à l'appelant (sender).
 
 (define c-sender 0)
@@ -144,9 +145,17 @@
                  0)))
           (else (run-prim-dispatch! n argc)))))
 
-;  si la classe comprend `doesNotUnderstand:` (et `Message` existe), l'envoi est remplacé par
+;  si le receveur est une closure qui porte `sel` (slot sélecteur), elle est activée ; sinon,
+; si la classe comprend `doesNotUnderstand:` (et `Message` existe), l'envoi est remplacé par
 ; `rcv doesNotUnderstand: (Message selector args)` ; sinon erreur fatale
 (define (send-dnu! sel argc rcv)
+  (if (and (not (int? rcv)) (= (oop-class rcv) cls-block) (= (oop-at rcv 3) sel)
+           (= argc (meth-nargs (oop-at rcv 1))))
+      ; closure qui porte ce sélecteur : activée comme par value…
+      (activate! (oop-at rcv 1) argc rcv)
+      (send-dnu-message! sel argc rcv)))
+
+(define (send-dnu-message! sel argc rcv)
   (let ((dsel (st-symbol "doesNotUnderstand:")) (mc (find-class "Message")))
     (if (and (!= mc 0) (lookup (oop-class rcv) dsel))
         (let ((args (array-new argc)) (msg (new-instance mc)) (i 0))
@@ -257,7 +266,7 @@
           ((!= v st-false) (st-fail! "non-boolean receiver")))))
 (define (op-h-push-block)
   (gc-check!)
-  (let ((c (oop-alloc cls-block fmt-ptr 3)))
+  (let ((c (oop-alloc cls-block fmt-ptr 4)))
     (oop-at-put! c 0 ip-ctx)
     (oop-at-put! c 1 (cur-lit (fetch!)))
     (oop-at-put! c 2 (cur-rcv))
