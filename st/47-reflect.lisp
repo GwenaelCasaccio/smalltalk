@@ -237,6 +237,12 @@
                            (prim-return! argc r))
                          (prim-return! argc (model-error-array cg-err-line cg-msg))))))
              0)))
+      ((= n 184)
+       ; Behavior>>ownMethodAt: : méthode définie par la classe elle-même (table hachée), ou nil
+       (if (class-obj? rcv)
+           (let ((m (class-own-method rcv (arg! argc 1))))
+             (prim-return! argc (if m m st-nil)))
+           0))
       ((= n 144)
        (let ((i (arg! argc 1)))
          (if (and (int? i) (>= (int-val i) 1) (<= (int-val i) (inst-size rcv)))

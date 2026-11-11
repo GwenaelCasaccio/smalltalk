@@ -104,13 +104,14 @@ Object subclass: ModelClass [
 ]
 
 Environment subclass: ModelEnvironment [
-  | name classes units unitIndex base baseGlobals |
+  | name classes units unitIndex base baseGlobals complete |
   ModelEnvironment class >> named: aString [ ^self new setName: aString ]
   "copie du système vivant"
   ModelEnvironment class >> fromLive [
     | env |
     env := self named: 'copie du système'.
     env base: LiveEnvironment default.
+    env complete: true.
     Smalltalk allClasses do: [:c | env snapshotClass: c].
     ^env
   ]
@@ -133,6 +134,10 @@ Environment subclass: ModelEnvironment [
   name [ ^name ]
   name: aString [ name := aString ]
   isLive [ ^false ]
+  "copie complète (fromLive) : une classe ou méthode absente a été supprimée ; sinon modèle
+   partiel (fichiers) : seuls les ajouts et modifications comptent"
+  isComplete [ ^complete == true ]
+  complete: aBoolean [ complete := aBoolean ]
   "environnement d'où viennent les classes étendues mais pas définies (nil : erreur)"
   base [ ^base ]
   base: anEnvironment [ base := anEnvironment. baseGlobals := nil ]
@@ -336,6 +341,14 @@ ClassMirror subclass: ModelClassMirror [
     ^m isNil ifTrue: [nil] ifFalse: [ModelMethodMirror on: m class: self]
   ]
   sourceAt: aSymbol [ | m | m := self methodAt: aSymbol. ^m isNil ifTrue: [nil] ifFalse: [m sourceString] ]
+  methodSourcesDo: aBlock [ self methods keysAndValuesDo: [:s :m | aBlock value: s value: m source] ]
+  sourceOf: aSymbol ifAbsent: aBlock [
+    | m |
+    m := self methods at: aSymbol ifAbsent: [nil].
+    ^m isNil ifTrue: [aBlock value] ifFalse: [m source]
+  ]
+  "définition avec les valeurs initiales du modèle"
+  classVarInits [ ^model classVars ]
   ModelClassMirror class >> primCheck: aString ivars: ivars classVars: cvars globals: globals [ <primitive: 183> ^self error: 'cannot check' ]
   "variables de classe visibles : celles de la classe et de ses superclasses (les deux côtés)"
   visibleClassVarNames [

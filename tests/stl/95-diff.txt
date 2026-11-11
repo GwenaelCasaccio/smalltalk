@@ -1,0 +1,72 @@
+  a
+- b
++ x
+  c
++ d
+
++ n
+
+- o
+
+  same
+
+false
+ChangeList(3)
+('+ classe DNew' '+ DLive>>added' '~ DLive>>old' )
+false
+- old [ ^#ancien ]
++ old [ ^#nouveau ]
+
+Object subclass: DNew [
+  | x |
+  Count := 0.
+
+  x [ ^x ]
+]
+
+DLive extend [
+  added [ ^3 ]
+]
+
+DLive extend [
+  old [ ^#nouveau ]
+]
+
+
+(#class #class #class )
+true
+true
+('~ définition DLive' '+ classe DAdded' '+ DLive>>neuf' '~ DLive>>old' '- DLive>>keep' '- DLive class>>make' '- classe DLiveSub' )
+  Object subclass: DLive [
+-   | a |
++   | a b |
++   Total := nil.
+  ]
+
+Eval [ DLive removeSelector: #keep ]
+
+DLive subclass: DAdded [
+
+  hello [ ^#hi ]
+]
+
+"classe supprimée : DLiveSub (le chargeur ne sait pas supprimer une classe)"
+
+true
+#ancien
+false
+'Différences'
+('~ définition DLive' '+ classe DAdded' '+ DLive>>neuf' )
+'DLive subclass: DAdded [
+
+  hello [ ^#hi ]
+]
+'
+true
+'Changeset enregistré : /cs/out.st'
+true
+true
+'7 changement(s)'
+'Différences : copie du système (7)'
+'Aucune différence avec le système vivant'
+'Pas de modèle à comparer'

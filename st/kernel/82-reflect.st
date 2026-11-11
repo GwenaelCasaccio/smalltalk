@@ -50,6 +50,8 @@ Behavior extend [
     ^self compiledMethodAt: aSymbol ifAbsent: [self error: 'no method ', aSymbol]
   ]
   sourceCodeAt: aSymbol [ ^(self compiledMethodAt: aSymbol) sourceString ]
+  "méthode aSymbol définie par la classe elle-même, nil sinon (recherche hachée, prim 184)"
+  ownMethodAt: aSymbol [ <primitive: 184> ^self compiledMethodAt: aSymbol ifAbsent: [nil] ]
   primRemoveSelector: aSymbol [ <primitive: 142> ^false ]
   removeSelector: aSymbol [
     (self primRemoveSelector: aSymbol) ifFalse: [^self error: 'no method ', aSymbol].

@@ -313,7 +313,7 @@ Object subclass: Inspector [
  Il travaille sur un environnement de miroirs (93-mirror.st) : le système vivant par défaut,
  openIn:on: pour un autre (titre « Navigateur : nom »). current = miroir de la classe choisie."
 Object subclass: Browser [
-  | desktop window classList sideList selList source current isMeta env problemList |
+  | desktop window classList sideList selList source current isMeta env problemList changesTool |
   Browser class >> openIn: aDesktop [ ^self openIn: aDesktop on: LiveEnvironment default ]
   Browser class >> openIn: aDesktop on: anEnvironment [ ^aDesktop sync: [self new openIn: aDesktop on: anEnvironment] ]
   environment [ ^env ]
@@ -478,6 +478,23 @@ Object subclass: Browser [
     desktop message: 'Vérification du modèle…'.
     ToolJob run: [[env verify] on: Error do: [:e | 'Erreur : ' , e messageText]] in: desktop then: [:problems | self showProblems: problems]
   ]
+  "changements du modèle par rapport au système vivant (calcul par ToolJob), dans un ChangesTool"
+  showDifferences [
+    (env isLive or: [(env respondsTo: #verify) not]) ifTrue: [^desktop message: 'Pas de modèle à comparer'].
+    desktop message: 'Comparaison avec le système vivant…'.
+    ToolJob run: [[ChangeList from: LiveEnvironment default to: env] on: Error do: [:e | 'Erreur : ' , e messageText]]
+      in: desktop then: [:r | self showChanges: r]
+  ]
+  "dernière fenêtre de différences (ChangesTool), nil si aucune"
+  changesTool [ ^changesTool ]
+  showChanges: aChangeList [
+    (aChangeList isKindOf: String) ifTrue: [^desktop message: aChangeList].
+    (aChangeList isKindOf: ChangeList) ifFalse: [^desktop message: 'Comparaison interrompue'].
+    aChangeList isEmpty ifTrue: [^desktop message: 'Aucune différence avec le système vivant'].
+    changesTool := ChangesTool openIn: desktop changes: aChangeList
+      title: 'Différences : ' , env name , ' (' , aChangeList size printString , ')'.
+    desktop message: aChangeList size printString , ' changement(s)'
+  ]
   showProblems: problems [
     | notes ms |
     (problems isKindOf: String) ifTrue: [^desktop message: problems].
@@ -515,7 +532,10 @@ Object subclass: Browser [
     r := OrderedCollection new.
     r add: 'Accepter (Ctrl-S)' -> [self accept];
       add: 'Nouvelle méthode' -> [self newMethod].
-    env isLive ifFalse: [r add: 'Nouvelle classe' -> [self newClass]; add: 'Vérifier le modèle' -> [self verifyModel]].
+    env isLive ifFalse: [
+      r add: 'Nouvelle classe' -> [self newClass];
+        add: 'Vérifier le modèle' -> [self verifyModel];
+        add: 'Différences avec le système vivant' -> [self showDifferences]].
     r add: 'Supprimer la méthode' -> [self removeSelected];
       add: 'Senders' -> [self sendersOfSelected];
       add: 'Implementors' -> [self implementorsOfSelected];

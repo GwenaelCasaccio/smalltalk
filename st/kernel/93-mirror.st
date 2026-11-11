@@ -13,6 +13,9 @@ Object subclass: Environment [
   name [ ^self subclassResponsibility ]
   "vrai si les modifications s'appliquent au système qui tourne"
   isLive [ ^self subclassResponsibility ]
+  "vrai si l'environnement décrit tout un système : une classe ou une méthode absente a été
+   supprimée (comparaison, ChangeList) ; faux pour un modèle partiel (fichiers)"
+  isComplete [ ^true ]
   "miroirs de toutes les classes (côté instance), triés par nom"
   classes [ ^self subclassResponsibility ]
   "miroir de la classe nommée aString, nil si elle n'existe pas"
@@ -48,6 +51,12 @@ Object subclass: ClassMirror [
   "miroir de la méthode aSymbol, nil si la classe ne la définit pas"
   methodAt: aSymbol [ ^self subclassResponsibility ]
   sourceAt: aSymbol [ | m | m := self methodAt: aSymbol. ^m isNil ifTrue: [nil] ifFalse: [m source] ]
+  "Dictionary sélecteur -> source (nil : méthode sans source), en un seul passage"
+  methodSources [ | d | d := Dictionary new. self methodSourcesDo: [:s :src | d at: s put: src]. ^d ]
+  "aBlock value: sélecteur value: source (nil : sans source) pour chaque méthode de la classe"
+  methodSourcesDo: aBlock [ ^self subclassResponsibility ]
+  "source de la méthode aSymbol (nil : sans source), ou la valeur de aBlock si elle n'existe pas"
+  sourceOf: aSymbol ifAbsent: aBlock [ ^self subclassResponsibility ]
   "compile la méthode (`sel args [ corps ]`) dans la classe ; renvoie son miroir, ou la valeur de
    failBlock (reçoit la CompileError) si le texte est incorrect"
   compile: aString ifFail: failBlock [ ^self subclassResponsibility ]
@@ -123,13 +132,19 @@ ClassMirror subclass: LiveClassMirror [
   allInstVarNames [ ^reflectee allInstVarNames ]
   classVarNames [ ^reflectee classVarNames ]
   selectors [ ^reflectee selectors ]
-  includesSelector: aSymbol [ ^reflectee includesSelector: aSymbol ]
   methodAt: aSymbol [
     | m |
     m := reflectee compiledMethodAt: aSymbol ifAbsent: [nil].
     ^m isNil ifTrue: [nil] ifFalse: [environment mirrorOnMethod: m]
   ]
   sourceAt: aSymbol [ ^reflectee sourceCodeAt: aSymbol ]
+  methodSourcesDo: aBlock [ reflectee selectorsAndMethodsDo: [:s :m | aBlock value: s value: m source] ]
+  sourceOf: aSymbol ifAbsent: aBlock [
+    | m |
+    m := reflectee ownMethodAt: aSymbol.
+    ^m isNil ifTrue: [aBlock value] ifFalse: [m source]
+  ]
+  includesSelector: aSymbol [ ^(reflectee ownMethodAt: aSymbol) notNil ]
   compile: aString ifFail: failBlock [
     | m failed |
     failed := false.
