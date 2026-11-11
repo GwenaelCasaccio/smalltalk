@@ -141,6 +141,7 @@ Object subclass: Debugger [
     stackList onSelect: [:c | self showFrame: c].
     sourceView := TextView new.
     sourceView readOnly: true.
+    sourceView highlight: true.
     varList := ListView new.
     varList displayBlock: [:a | a key , ' = ' , (ToolEval print: a value max: 60)].
     varList onOpen: [:a | Inspector inspect: a value in: desktop].

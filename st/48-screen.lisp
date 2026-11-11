@@ -5,7 +5,9 @@
 ; 152 Screen>>primRender, 153 Screen>>primFill:value:,
 ; 154 Screen>>primLines:from:x:y:width:height:attr:mark:markAttr:clip:skip:ellipsis: (bloc de lignes),
 ; 155 String>>primColumnsUpTo: (points de code dans les n premiers octets),
-; 156 String>>primByteIndexOfColumn: (octet de début de la colonne c).
+; 156 String>>primByteIndexOfColumn: (octet de début de la colonne c),
+; 179 Highlighter class>>primScan:state: (segments de coloration d'une ligne),
+; 180 Screen>>primRecolor:line:attrs:x:y:skip:width:clip: (attributs des cellules d'une ligne).
 
 (define scr-width 0)
 (define scr-height 1)
@@ -161,6 +163,138 @@
               (screen-text-skip! scr empty x (+ y k) att r w 1 0 0))))
       (set! k (+ k 1)))))
 
+;  --- coloration syntaxique de Smalltalk (même découpage que Highlighter class>>scanSlow:from:do:).
+; Indices d'octets à partir de 1, fin comprise. Genres : 1 chaîne, 2 commentaire, 3 caractère,
+; 4 symbole, 5 nombre, 6 mot-clé, 7 pseudo-variable, 8 nom de classe, 9 ^ et :=, 10 saut de ligne
+; (le texte ordinaire n'a pas de segment). États : 0 aucun, 1 commentaire ouvert, 2 chaîne ouverte.
+(define hl-out 0)
+
+(define (hl-at s j) (oop-byte-at s (- j 1)))
+(define (hl-letter? b) (or (and (>= b 97) (<= b 122)) (and (>= b 65) (<= b 90)) (= b 95)))
+(define (hl-digit? b) (and (>= b 48) (<= b 57)))
+(define (hl-word? b) (or (hl-letter? b) (hl-digit? b)))
+
+; indice de la ' qui ferme la chaîne ouverte en i ('' = apostrophe), 0 si elle ne se ferme pas
+(define (hl-close-string s i)
+  (let ((n (oop-size s)) (j (+ i 1)) (r 0))
+    (while (and (= r 0) (<= j n))
+      (if (= (hl-at s j) 39)
+          (if (and (< j n) (= (hl-at s (+ j 1)) 39)) (set! j (+ j 2)) (set! r j))
+          (set! j (+ j 1))))
+    r))
+
+(define (hl-close-comment s i)
+  (let ((n (oop-size s)) (j (+ i 1)) (r 0))
+    (while (and (= r 0) (<= j n))
+      (if (= (hl-at s j) 34) (set! r j) (set! j (+ j 1))))
+    r))
+
+(define (hl-word-end s i)
+  (let ((n (oop-size s)) (j i))
+    (while (and (< j n) (hl-word? (hl-at s (+ j 1)))) (set! j (+ j 1)))
+    j))
+
+(define (hl-number-end s i)
+  (let ((n (oop-size s)) (j i) (go 1))
+    (while (and go (< j n))
+      (let ((b (hl-at s (+ j 1))))
+        (cond ((hl-word? b) (set! j (+ j 1)))
+              ((and (= b 46) (< (+ j 1) n) (hl-digit? (hl-at s (+ j 2)))) (set! j (+ j 1)))
+              (else (set! go 0)))))
+    j))
+
+; les octets i..j de s sont la chaîne Lisp w
+(define (hl-same? s i j w)
+  (and (= (+ (- j i) 1) (strlen w))
+       (let ((k 0) (ok 1))
+         (while (and ok (<= (+ i k) j))
+           (if (!= (hl-at s (+ i k)) (aref u8 w k)) (set! ok 0))
+           (set! k (+ k 1)))
+         ok)))
+
+(define (hl-pseudo? s i j)
+  (or (hl-same? s i j "self") (hl-same? s i j "super") (hl-same? s i j "nil") (hl-same? s i j "true")
+      (hl-same? s i j "false") (hl-same? s i j "thisContext")))
+
+(define (hl-emit! i j k)
+  (vec-push! hl-out i)
+  (vec-push! hl-out j)
+  (vec-push! hl-out k))
+
+; segments de s dans hl-out (triplets début fin genre) ; renvoie l'état de fin
+(define (hl-scan! s state)
+  (if (= hl-out 0) (set! hl-out (vec-new)))
+  (set-vec-len! hl-out 0)
+  (let ((n (oop-size s)) (i 1) (out 0) (stop 0))
+    (if (> state 0)
+        (let ((c (if (= state 1) (hl-close-comment s 0) (hl-close-string s 0))) (k (if (= state 1) 2 1)))
+          (if (= c 0)
+              (begin (if (> n 0) (hl-emit! 1 n k)) (set! out state) (set! stop 1))
+              (begin (hl-emit! 1 c k) (set! i (+ c 1))))))
+    (while (and (not stop) (<= i n))
+      (let ((b (hl-at s i)) (j i) (k 0))
+        (cond ((= b 39)
+               (let ((c (hl-close-string s i))) (if (= c 0) (begin (set! j n) (set! out 2)) (set! j c)))
+               (set! k 1))
+              ((= b 34)
+               (let ((c (hl-close-comment s i))) (if (= c 0) (begin (set! j n) (set! out 1)) (set! j c)))
+               (set! k 2))
+              ((= b 36)
+               (set! j (+ i 1))
+               (while (and (< j n) (let ((c (hl-at s (+ j 1)))) (and (>= c 128) (< c 192)))) (set! j (+ j 1)))
+               (if (> j n) (set! j n))
+               (set! k 3))
+              ((= b 35)
+               (while (and (< j n) (let ((c (hl-at s (+ j 1)))) (or (hl-word? c) (= c 58)))) (set! j (+ j 1)))
+               (set! k 4))
+              ((hl-digit? b) (set! j (hl-number-end s i)) (set! k 5))
+              ((hl-letter? b)
+               (set! j (hl-word-end s i))
+               (cond ((and (< j n) (= (hl-at s (+ j 1)) 58) (or (= (+ j 1) n) (!= (hl-at s (+ j 2)) 61)))
+                      (set! j (+ j 1))
+                      (set! k 6))
+                     ((hl-pseudo? s i j) (set! k 7))
+                     ((and (>= b 65) (<= b 90)) (set! k 8))))
+              ((= b 94) (set! k 9))
+              ((and (= b 58) (< i n) (= (hl-at s (+ i 1)) 61)) (set! j (+ i 1)) (set! k 9))
+              ((= b 10) (set! k 10)))
+        (if (> k 0) (hl-emit! i j k))
+        (set! i (+ j 1))))
+    out))
+
+; attributs des cellules de la ligne y : sp = résultat de hl-scan (prim 179 : état, puis début
+; fin genre en octets à partir de 1), line = texte de la ligne (colonnes = points de code), attrs =
+; attribut de chaque genre (Array, genre k en k-1 ; autre chose qu'un entier = pas de couleur) ;
+; la colonne skip du texte est affichée en x, sur w colonnes, dans le rectangle r
+(define (screen-recolor! scr sp line attrs x y skip w r)
+  (let ((sw (int-val (oop-at scr scr-width))) (sh (int-val (oop-at scr scr-height))) (cells (oop-at scr scr-cells))
+        (rx (int-val (oop-at r 0))) (ry (int-val (oop-at r 1))) (n (oop-size sp)) (k 1)
+        (pos 0) (col 0) (len (oop-size line)))
+    (let ((rx2 (min sw (+ rx (int-val (oop-at r 2))))))
+      (if (and (>= y ry) (< y (+ ry (int-val (oop-at r 3)))) (>= y 0) (< y sh))
+          (while (< (+ k 2) n)
+            (let ((i (oop-at sp k)) (j (oop-at sp (+ k 1))) (kind (oop-at sp (+ k 2))))
+              (if (and (int? i) (int? j) (int? kind) (>= (int-val kind) 1) (<= (int-val kind) (oop-size attrs))
+                       (>= (int-val i) 1) (<= (int-val j) len) (>= (- (int-val i) 1) pos))
+                  (let ((att (oop-at attrs (- (int-val kind) 1))) (a 0))
+                    ; colonne de début : points de code des octets [pos, i-1)
+                    (while (< pos (- (int-val i) 1))
+                      (let ((c (oop-byte-at line pos))) (if (or (< c 128) (>= c 192)) (set! col (+ col 1))))
+                      (set! pos (+ pos 1)))
+                    (set! a col)
+                    (while (< pos (int-val j))
+                      (let ((c (oop-byte-at line pos))) (if (or (< c 128) (>= c 192)) (set! col (+ col 1))))
+                      (set! pos (+ pos 1)))
+                    (if (and (int? att) (>= (int-val att) 0) (< (int-val att) 1073741824))
+                        (let ((c (max a skip)) (e (min col (+ skip w))) (hi (* (int-val att) 16777216)))
+                          (while (< c e)
+                            (let ((px (+ x (- c skip))))
+                              (if (and (>= px rx) (>= px 0) (< px rx2))
+                                  (let ((idx (+ (* y sw) px)))
+                                    (oop-at-put! cells idx (st-int (+ (& (int-val (oop-at cells idx)) 16777215) hi))))))
+                            (set! c (+ c 1))))))))
+            (set! k (+ k 3)))))))
+
 (define (run-prim5! n argc)
   (let ((rcv (arg! argc 0)))
     (cond
@@ -222,6 +356,27 @@
                    (set! i (+ i 1)))
                  (set! c (+ c 1)))
                (prim-return! argc (st-int i)))
+             0)))
+      ((= n 179)
+       (let ((s (arg! argc 1)) (st (arg! argc 2)))
+         (if (and (bytes-obj? s) (int? st) (>= (int-val st) 0) (<= (int-val st) 2))
+             (let ((out (hl-scan! s (int-val st))))
+               (gc-ensure! (+ 64 (* 8 (vec-len hl-out))))
+               (let ((a (array-new (+ 1 (vec-len hl-out)))) (i 0))
+                 (oop-at-put! a 0 (st-int out))
+                 (while (< i (vec-len hl-out))
+                   (oop-at-put! a (+ i 1) (st-int (vec-get hl-out i)))
+                   (set! i (+ i 1)))
+                 (prim-return! argc a)))
+             0)))
+      ((= n 180)
+       (let ((sp (arg! argc 1)) (line (arg! argc 2)) (attrs (arg! argc 3)) (x (arg! argc 4)) (y (arg! argc 5))
+             (skip (arg! argc 6)) (w (arg! argc 7)) (r (arg! argc 8)))
+         (if (and (screen-ok? rcv) (ptr-array? sp) (= (fixed-of sp) 0) (bytes-obj? line) (ptr-array? attrs)
+                  (= (fixed-of attrs) 0) (int? x) (int? y) (int? skip) (int? w) (rect-ok? r))
+             (begin
+               (screen-recolor! rcv sp line attrs (int-val x) (int-val y) (int-val skip) (int-val w) r)
+               (prim-return! argc rcv))
              0)))
       ((= n 153)
        (let ((r (arg! argc 1)) (v (arg! argc 2)))

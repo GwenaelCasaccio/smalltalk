@@ -215,29 +215,36 @@ TextCollector extend [
   flush [ Terminal flush ]
 ]
 
-"Coloration syntaxique d'une ligne de Smalltalk : renvoie le texte avec des séquences ANSI"
+"Coloration syntaxique de Smalltalk. scan:from:do: découpe une ligne en segments (début, fin, genre :
+ #string #comment #char #symbol #number #keyword #pseudo #class #special #newline, nil = texte
+ ordinaire) ; l'état passe d'une ligne à la suivante (commentaire ou chaîne pas encore fermés).
+ highlight: rend une ligne avec des séquences ANSI (REPL) ; TextView>>highlight: colore les éditeurs."
 Object subclass: Highlighter [
   Highlighter class >> isLetter: b [ ^(b >= 97 and: [b <= 122]) or: [(b >= 65 and: [b <= 90]) or: [b = 95]] ]
   Highlighter class >> isDigit: b [ ^b >= 48 and: [b <= 57] ]
   Highlighter class >> isWordByte: b [ ^(self isLetter: b) or: [self isDigit: b] ]
   Highlighter class >> pseudo [ ^#('self' 'super' 'nil' 'true' 'false' 'thisContext') ]
 
-  "fin (indice du dernier octet) de la fin d'une chaîne qui commence en i, ou n si non fermée"
-  Highlighter class >> stringEnd: s from: i [
-    | j n done |
-    n := s size. j := i + 1. done := false.
-    [done or: [j > n]] whileFalse: [
-      (s at: j) value = 39
-        ifTrue: [(j < n and: [(s at: j + 1) value = 39]) ifTrue: [j := j + 2] ifFalse: [done := true]]
-        ifFalse: [j := j + 1]].
-    ^j > n ifTrue: [n] ifFalse: [j]
-  ]
-  Highlighter class >> commentEnd: s from: i [
+  "indice de la ' qui ferme la chaîne ouverte en i (exclu ; '' = apostrophe), 0 si elle ne se ferme pas"
+  Highlighter class >> closeString: s from: i [
     | j n |
     n := s size. j := i + 1.
-    [j <= n and: [(s at: j) value ~= 34]] whileTrue: [j := j + 1].
-    ^j > n ifTrue: [n] ifFalse: [j]
+    [j <= n] whileTrue: [
+      (s at: j) value = 39
+        ifTrue: [(j < n and: [(s at: j + 1) value = 39]) ifTrue: [j := j + 2] ifFalse: [^j]]
+        ifFalse: [j := j + 1]].
+    ^0
   ]
+  "indice du guillemet qui ferme le commentaire ouvert en i (exclu), 0 s'il ne se ferme pas"
+  Highlighter class >> closeComment: s from: i [
+    | j n |
+    n := s size. j := i + 1.
+    [j <= n] whileTrue: [(s at: j) value = 34 ifTrue: [^j]. j := j + 1].
+    ^0
+  ]
+  "fin (indice du dernier octet) d'une chaîne qui commence en i, ou n si non fermée"
+  Highlighter class >> stringEnd: s from: i [ | j | j := self closeString: s from: i. ^j = 0 ifTrue: [s size] ifFalse: [j] ]
+  Highlighter class >> commentEnd: s from: i [ | j | j := self closeComment: s from: i. ^j = 0 ifTrue: [s size] ifFalse: [j] ]
   Highlighter class >> wordEnd: s from: i [
     | j n |
     n := s size. j := i.
@@ -256,6 +263,80 @@ Object subclass: Highlighter [
             ifTrue: [j := j + 1] ifFalse: [go := false]]].
     ^j
   ]
+
+  Highlighter class >> kinds [ ^#(#string #comment #char #symbol #number #keyword #pseudo #class #special #newline) ]
+  "segments colorés de s : Array (état de fin, puis début fin genre…), genres numérotés comme kinds,
+   états 0 aucun, 1 commentaire, 2 chaîne (st/48-screen.lisp) ; nil si la primitive échoue"
+  Highlighter class >> primScan: s state: n [ <primitive: 179> ^nil ]
+  "découpe s en segments colorés : aBlock value: début value: fin value: genre (octets, fin
+   comprise ; le texte ordinaire n'a pas de segment) ; state = nil, #comment ou #string (ouvert à la
+   ligne précédente) ; renvoie l'état en fin de s"
+  Highlighter class >> scan: s from: state do: aBlock [
+    | r k |
+    r := self primScan: s state: (state == #comment ifTrue: [1] ifFalse: [state == #string ifTrue: [2] ifFalse: [0]]).
+    r isNil ifTrue: [^self scanSlow: s from: state do: [:i :j :kind | kind isNil ifFalse: [aBlock value: i value: j value: kind]]].
+    k := self kinds.
+    2 to: r size by: 3 do: [:i | aBlock value: (r at: i) value: (r at: i + 1) value: (k at: (r at: i + 2))].
+    ^#(nil #comment #string) at: (r at: 1) + 1
+  ]
+  "même découpage en Smalltalk (repli de la primitive ; les segments ordinaires ont le genre nil)"
+  Highlighter class >> scanSlow: s from: state do: aBlock [
+    | i n b j kind out piece c |
+    n := s size. i := 1. out := nil.
+    (state == #comment or: [state == #string]) ifTrue: [
+      c := state == #comment ifTrue: [self closeComment: s from: 0] ifFalse: [self closeString: s from: 0].
+      c = 0
+        ifTrue: [n > 0 ifTrue: [aBlock value: 1 value: n value: state]. ^state]
+        ifFalse: [aBlock value: 1 value: c value: state. i := c + 1]].
+    [i <= n] whileTrue: [
+      b := (s at: i) value.
+      kind := nil. j := i.
+      b = 39 ifTrue: [
+        c := self closeString: s from: i.
+        c = 0 ifTrue: [j := n. out := #string] ifFalse: [j := c].
+        kind := #string].
+      b = 34 ifTrue: [
+        c := self closeComment: s from: i.
+        c = 0 ifTrue: [j := n. out := #comment] ifFalse: [j := c].
+        kind := #comment].
+      b = 36 ifTrue: [
+        j := i + 1.
+        [j < n and: [Utf8 isContinuation: (s at: j + 1) value]] whileTrue: [j := j + 1].
+        j > n ifTrue: [j := n].
+        kind := #char].
+      b = 35 ifTrue: [
+        [j < n and: [(self isWordByte: (s at: j + 1) value) or: [(s at: j + 1) value = 58]]] whileTrue: [j := j + 1].
+        kind := #symbol].
+      (self isDigit: b) ifTrue: [j := self numberEnd: s from: i. kind := #number].
+      (self isLetter: b) ifTrue: [
+        j := self wordEnd: s from: i.
+        (j < n and: [(s at: j + 1) value = 58 and: [j + 1 = n or: [(s at: j + 2) value ~= 61]]])
+          ifTrue: [j := j + 1. kind := #keyword]
+          ifFalse: [
+            piece := s copyFrom: i to: j.
+            (self pseudo includes: piece)
+              ifTrue: [kind := #pseudo]
+              ifFalse: [(b >= 65 and: [b <= 90]) ifTrue: [kind := #class]]]].
+      b = 94 ifTrue: [kind := #special].
+      (b = 58 and: [i < n and: [(s at: i + 1) value = 61]]) ifTrue: [j := i + 1. kind := #special].
+      b = 10 ifTrue: [kind := #newline].
+      aBlock value: i value: j value: kind.
+      i := j + 1].
+    ^out
+  ]
+
+  Highlighter class >> ansiCode: kind [
+    kind == #string ifTrue: [^'32'].
+    kind == #comment ifTrue: [^'90'].
+    kind == #char ifTrue: [^'32'].
+    kind == #symbol ifTrue: [^'36'].
+    kind == #number ifTrue: [^'33'].
+    kind == #keyword ifTrue: [^'34'].
+    kind == #pseudo ifTrue: [^'35;1'].
+    kind == #class ifTrue: [^'1'].
+    kind == #special ifTrue: [^'31'].
+    ^nil
+  ]
   Highlighter class >> put: piece on: out code: code [
     code isNil
       ifTrue: [out nextPutAll: piece]
@@ -263,38 +344,16 @@ Object subclass: Highlighter [
   ]
 
   Highlighter class >> highlight: s [
-    | out i n b j piece code |
+    | out p |
     out := WriteStream on: (String new: 64).
-    n := s size. i := 1.
-    [i <= n] whileTrue: [
-      b := (s at: i) value.
-      code := nil. j := i.
-      b = 39 ifTrue: [j := self stringEnd: s from: i. code := '32'].
-      b = 34 ifTrue: [j := self commentEnd: s from: i. code := '90'].
-      b = 36 ifTrue: [
-        j := i + 1.
-        [j < n and: [Utf8 isContinuation: (s at: j + 1) value]] whileTrue: [j := j + 1].
-        j > n ifTrue: [j := n].
-        code := '32'].
-      b = 35 ifTrue: [
-        [j < n and: [(self isWordByte: (s at: j + 1) value) or: [(s at: j + 1) value = 58]]] whileTrue: [j := j + 1].
-        code := '36'].
-      (self isDigit: b) ifTrue: [j := self numberEnd: s from: i. code := '33'].
-      (self isLetter: b) ifTrue: [
-        j := self wordEnd: s from: i.
-        (j < n and: [(s at: j + 1) value = 58 and: [j + 1 = n or: [(s at: j + 2) value ~= 61]]])
-          ifTrue: [j := j + 1. code := '34']
-          ifFalse: [
-            piece := s copyFrom: i to: j.
-            (self pseudo includes: piece)
-              ifTrue: [code := '35;1']
-              ifFalse: [(b >= 65 and: [b <= 90]) ifTrue: [code := '1']]]].
-      b = 94 ifTrue: [code := '31'].
-      (b = 58 and: [i < n and: [(s at: i + 1) value = 61]]) ifTrue: [j := i + 1. code := '31'].
-      b = 10
+    p := 1.
+    self scan: s from: nil do: [:i :j :kind |
+      i > p ifTrue: [out nextPutAll: (s copyFrom: p to: i - 1)].
+      kind == #newline
         ifTrue: [self put: (Utf8 encode: 8629) on: out code: '2']
-        ifFalse: [self put: (s copyFrom: i to: j) on: out code: code].
-      i := j + 1].
+        ifFalse: [self put: (s copyFrom: i to: j) on: out code: (self ansiCode: kind)].
+      p := j + 1].
+    p <= s size ifTrue: [out nextPutAll: (s copyFrom: p to: s size)].
     ^out contents
   ]
 ]

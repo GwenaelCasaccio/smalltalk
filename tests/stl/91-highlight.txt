@@ -1,0 +1,41 @@
+('foo::keyword' '^:special' 'self:pseudo' '12:number' '"note":comment' '#sym:symbol' '$a:char' ''str':string' 'Foo:class' ':=:special' 'nil:pseudo' )
+nil
+('"début:comment' )
+#comment
+('suite":comment' )
+nil
+('encore:comment' )
+#comment
+(':=:special' ''abc:string' )
+#string
+('d':string' '' f':string' )
+nil
+()
+#comment
+true
+0
+'x := 3'
+'x [31m:=[0m [33m3[0m'
+true
+true
+true
+true
+true
+true
+true
+'m "a'
+true
+true
+true
+((5 9 #number ) )
+'2345'
+true
+true
+true
+'c 123'
+true
+true
+true
+true
+true
+false

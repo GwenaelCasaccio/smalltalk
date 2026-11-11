@@ -28,7 +28,7 @@ MouseEvent extend [
 
 "Couleurs de l'interface (attributs Attr) ; Theme current peut être remplacé"
 Object subclass: Theme [
-  | normal selected selectedFocus border borderFocus title titleFocus status menu menuSelected error dim accent |
+  | normal selected selectedFocus border borderFocus title titleFocus status menu menuSelected error dim accent syntax syntaxAttrs |
   Current := nil.
   Theme class >> current [ Current isNil ifTrue: [Current := self basicNew setDefault]. ^Current ]
   Theme class >> current: aTheme [ Current := aTheme ]
@@ -45,8 +45,20 @@ Object subclass: Theme [
     menuSelected := Attr fg: 15 bg: 4.
     error := (Attr fg: 9) + Attr bold.
     dim := Attr fg: 8.
-    accent := Attr fg: 11
+    accent := Attr fg: 11.
+    "coloration syntaxique (mêmes couleurs que le REPL)"
+    syntax := Dictionary new.
+    syntax at: #string put: (Attr fg: 2); at: #char put: (Attr fg: 2); at: #comment put: (Attr fg: 8);
+      at: #symbol put: (Attr fg: 6); at: #number put: (Attr fg: 3); at: #keyword put: (Attr fg: 4);
+      at: #pseudo put: (Attr fg: 5) + Attr bold; at: #class put: Attr bold; at: #special put: (Attr fg: 1).
+    syntaxAttrs := nil
   ]
+  "attribut d'un genre de segment du Highlighter (nil : texte ordinaire)"
+  syntax: kind [ ^kind isNil ifTrue: [nil] ifFalse: [syntax at: kind ifAbsent: [nil]] ]
+  "attributs dans l'ordre de Highlighter kinds (pour la primitive de recoloration)"
+  syntaxAttrs [ ^syntaxAttrs ifNil: [syntaxAttrs := Highlighter kinds collect: [:k | self syntax: k]] ]
+  "change l'attribut d'un genre (#string, #comment… voir Highlighter kinds)"
+  syntax: kind attr: a [ syntax at: kind put: a. syntaxAttrs := nil ]
   normal [ ^normal ]
   selected [ ^selected ]
   selectedFocus [ ^selectedFocus ]
@@ -278,7 +290,7 @@ Object subclass: TextUndo [
 ]
 
 View subclass: TextView [
-  | lines row col goal top left anchorRow anchorCol readOnly onChange version undoStack redoStack typingOpen recording |
+  | lines row col goal top left anchorRow anchorCol readOnly onChange version undoStack redoStack typingOpen recording highlight hlCache |
   Clipboard := ''.
   Versions := 0.
   TextView class >> clipboard [ ^Clipboard ]
@@ -803,6 +815,44 @@ View subclass: TextView [
     ^m isRelease
   ]
 
+  "--- coloration syntaxique (Smalltalk) : highlight: true. Cache par ligne : Array (chaîne, état
+   d'entrée, segments = Highlighter primScan:state:, état de sortie), valide tant que la ligne est la
+   même chaîne (jamais modifiée sur place) avec le même état d'entrée : une frappe ne rebalaye que
+   sa ligne (et les suivantes si l'état de fin change)."
+  highlight [ ^highlight == true ]
+  highlight: aBoolean [ highlight := aBoolean. hlCache := nil ]
+  "cache à jour pour les lignes 0..last"
+  highlightTo: last [
+    | in e line spans |
+    hlCache isNil ifTrue: [hlCache := OrderedCollection new].
+    [hlCache size > lines size] whileTrue: [hlCache removeLast].
+    in := 0.
+    0 to: (last min: lines size - 1) do: [:r |
+      line := lines at: r + 1.
+      e := r < hlCache size ifTrue: [hlCache at: r + 1] ifFalse: [nil].
+      (e notNil and: [(e at: 1) == line and: [(e at: 2) = in]]) ifFalse: [
+        spans := (Highlighter primScan: line state: in) ifNil: [#(0)].
+        e := Array with: line with: in with: spans with: (spans at: 1).
+        r < hlCache size ifTrue: [hlCache at: r + 1 put: e] ifFalse: [hlCache add: e]].
+      in := e at: 4].
+    ^hlCache
+  ]
+  "segments de la ligne r : Array (début fin genre…) en octets, genres de Highlighter kinds"
+  highlightAt: r [
+    | sp k |
+    sp := ((self highlightTo: r) at: r + 1) at: 3.
+    k := Highlighter kinds.
+    ^(2 to: sp size by: 3) asArray collect: [:i | Array with: (sp at: i) with: (sp at: i + 1) with: (k at: (sp at: i + 2))]
+  ]
+  drawHighlightOn: c [
+    | cache attrs e |
+    cache := self highlightTo: top + c height - 1.
+    attrs := self theme syntaxAttrs.
+    0 to: (c height min: lines size - top) - 1 do: [:y |
+      e := cache at: top + y + 1.
+      c recolor: (e at: 3) line: (e at: 1) attrs: attrs x: 0 y: y skip: left width: c width]
+  ]
+
   "--- dessin"
   drawOn: c [
     | t line r sel s1 s2 a b |
@@ -811,6 +861,7 @@ View subclass: TextView [
     sel := self hasSelection ifTrue: [self selectionRange] ifFalse: [nil].
     c lines: lines asArray from: top + 1 x: 0 y: 0 width: c width height: c height attr: t normal
       mark: 0 markAttr: 0 skip: left ellipsis: false.
+    self highlight ifTrue: [self drawHighlightOn: c].
     sel isNil ifFalse: [0 to: c height - 1 do: [:y |
       r := top + y.
       r < lines size ifTrue: [

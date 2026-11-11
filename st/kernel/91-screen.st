@@ -166,6 +166,10 @@ Object subclass: Screen [
   primLines: arr from: first x: x y: y width: w height: h attr: a mark: mark markAttr: ma clip: r skip: skip ellipsis: e [
     <primitive: 154> ^self error: 'bad lines arguments'
   ]
+  "attributs des cellules de la ligne y (caractères gardés) : spans = Highlighter primScan:state:
+   de la ligne line, attrs = attribut de chaque genre (Theme>>syntaxAttrs) ; la colonne skip du
+   texte est affichée en x"
+  primRecolor: spans line: line attrs: attrs x: x y: y skip: skip width: w clip: r [ <primitive: 180> ^self error: 'bad recolor arguments' ]
   clear [ self primFill: self bounds value: 32 ]
   fill: r code: code attr: a [ self primFill: r value: code + (a bitShift: 24) ]
 
@@ -254,6 +258,10 @@ Object subclass: Canvas [
   lines: arr from: first x: x y: y width: w height: h attr: a mark: mark markAttr: ma skip: skip ellipsis: e [
     (w > 0 and: [h > 0]) ifTrue: [
       screen primLines: arr from: first x: x + ox y: y + oy width: w height: h attr: a mark: mark markAttr: ma clip: clip skip: skip ellipsis: e]
+  ]
+  recolor: spans line: line attrs: attrs x: x y: y skip: skip width: w [
+    (w > 0 and: [spans size > 1]) ifTrue: [
+      screen primRecolor: spans line: line attrs: attrs x: x + ox y: y + oy skip: skip width: w clip: clip]
   ]
   clear: a [ self fill: self bounds attr: a ]
   hline: x y: y width: w code: code attr: a [ w > 0 ifTrue: [self fill: (Rect x: x y: y width: w height: 1) code: code attr: a] ]

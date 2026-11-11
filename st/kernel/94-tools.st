@@ -125,6 +125,7 @@ Object subclass: Workspace [
     desktop := aDesktop.
     keep := ToolJob newState.
     editor := TextView new.
+    editor highlight: true.
     editor text: aString.
     output := TextView new.
     output readOnly: true.
@@ -332,6 +333,7 @@ Object subclass: Browser [
     selList := ListView new.
     selList onSelect: [:sel | self selectorSelected: sel].
     source := TextView new.
+    source highlight: true.
     top := SplitView horizontal: (Array with: classList with: sideList with: selList).
     top weights: #(3 -9 3).
     split := SplitView vertical: (Array with: top with: source).
@@ -468,6 +470,7 @@ Object subclass: MethodList [
     list displayBlock: [:m | m printString].
     list onSelect: [:m | source text: (m isNil ifTrue: [''] ifFalse: [m sourceString])].
     source := TextView new.
+    source highlight: true.
     split := SplitView vertical: (Array with: list with: source).
     split weights: #(1 2).
     window := desktop open: split title: aString.
