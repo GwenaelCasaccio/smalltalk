@@ -1,0 +1,62 @@
+1
+2
+2
+1
+2
+#absente
+true
+false
+1
+2
+#un
+#deux
+1
+2
+1
+2
+-10
+10000
+#max
+#min
+#absente
+6
+1
+3
+(#vrai #faux )
+#rien
+true
+1
+false
+1
+2
+1
+true
+false
+#liste
+true
+600
+true
+10
+300
+true
+'key not found'
+#absente
+2
+#nouveau
+301
+301
+301
+'key not found'
+true
+(#a #b true )
+#a
+true
+4
+true
+false
+(3 false true )
+3
+true
+true
+IdentityDictionary ()
+IdentityDictionary (1->2 )

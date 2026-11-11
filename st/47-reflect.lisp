@@ -206,7 +206,11 @@
   (let ((i 0))
     (while (< i (oop-size olds))
       (if (not (& (load (+ (oop-at olds i) 16)) meta-replaced))
-          (mark-replaced! (oop-at olds i) (oop-at news i)))
+          (begin
+            ; le remplaçant prend l'identité de hachage (oid) de l'objet remplacé : les tables
+            ; par identité qui le contenaient restent valides (comme becomeForward: copyHash: true)
+            (store (+ (oop-at news i) 8) (load (+ (oop-at olds i) 8)))
+            (mark-replaced! (oop-at olds i) (oop-at news i))))
       (set! i (+ i 1)))
     (gc!)
     (mc-flush!)))

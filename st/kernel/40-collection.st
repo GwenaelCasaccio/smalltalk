@@ -351,53 +351,75 @@ Collection subclass: OrderedCollection [
   isEmpty [ ^lastIndex < firstIndex ]
 ]
 
+"Table à adressage ouvert linéaire. Une case vide contient la sentinelle Empty (un objet unique) :
+ nil est une clé comme une autre. Points d'extension : hashOf: et key:matches: (hash et = ici,
+ identityHash et == dans IdentityDictionary). Le hachage est mélangé (multiplication par une
+ constante impaire) : des clés consécutives (SmallIntegers, numéros d'objet) ne forment pas de
+ longue suite de cases occupées."
 Collection subclass: Dictionary [
   | keys values count |
+  Empty := Object new.
   Dictionary class >> new [ ^self basicNew init: 8 ]
-  init: n [ keys := Array new: n. values := Array new: n. count := 0 ]
+  Dictionary class >> new: n [ | c | c := 8. [c < (n * 2)] whileTrue: [c := c * 2]. ^self basicNew init: c ]
+  init: n [ keys := Array new: n withAll: Empty. values := Array new: n. count := 0 ]
   size [ ^count ]
   capacity [ ^keys size ]
+  "hachage d'une clé et comparaison de deux clés"
+  hashOf: k [ ^k hash ]
+  key: a matches: b [ ^a = b ]
+  "case d'origine de la clé k (avant les collisions)"
+  homeOf: k [ ^((self hashOf: k) bitAnd: 1073741823) * 40503 \\ keys size + 1 ]
   slotFor: k [
-    | i |
-    i := k hash \\ keys size + 1.
-    [(keys at: i) isNil or: [(keys at: i) = k]] whileFalse: [i := i \\ keys size + 1].
+    | i e |
+    i := self homeOf: k.
+    [(e := keys at: i) == Empty or: [self key: e matches: k]] whileFalse: [i := i \\ keys size + 1].
     ^i
   ]
   grow [
     | ok ov |
     ok := keys. ov := values.
     self init: ok size * 2.
-    1 to: ok size do: [:i | (ok at: i) isNil ifFalse: [self at: (ok at: i) put: (ov at: i)]]
+    1 to: ok size do: [:i | (ok at: i) == Empty ifFalse: [self at: (ok at: i) put: (ov at: i)]]
   ]
   at: k put: v [
     | i |
     count * 2 >= keys size ifTrue: [self grow].
     i := self slotFor: k.
-    (keys at: i) isNil ifTrue: [count := count + 1. keys at: i put: k].
+    (keys at: i) == Empty ifTrue: [count := count + 1. keys at: i put: k].
     values at: i put: v.
     ^v
   ]
   at: k ifAbsent: aBlock [
     | i |
     i := self slotFor: k.
-    (keys at: i) isNil ifTrue: [^aBlock value].
+    (keys at: i) == Empty ifTrue: [^aBlock value].
     ^values at: i
   ]
   at: k [ ^self at: k ifAbsent: [self error: 'key not found'] ]
   at: k ifAbsentPut: aBlock [ ^self at: k ifAbsent: [self at: k put: aBlock value] ]
-  includesKey: k [ ^(keys at: (self slotFor: k)) notNil ]
-  removeKey: k [
-    | ok ov r |
-    (self includesKey: k) ifFalse: [^self error: 'key not found'].
-    ok := keys. ov := values.
-    r := ov at: (self slotFor: k).
-    self init: ok size.
-    1 to: ok size do: [:i |
-      ((ok at: i) notNil and: [(ok at: i) ~= k]) ifTrue: [self at: (ok at: i) put: (ov at: i)]].
+  includesKey: k [ ^(keys at: (self slotFor: k)) ~~ Empty ]
+  removeKey: k [ ^self removeKey: k ifAbsent: [self error: 'key not found'] ]
+  "retrait sans reconstruire la table : les entrées suivantes de la même suite de cases occupées
+   reculent dans le trou si leur case d'origine le permet (sondage linéaire)"
+  removeKey: k ifAbsent: aBlock [
+    | i j h r n |
+    i := self slotFor: k.
+    (keys at: i) == Empty ifTrue: [^aBlock value].
+    r := values at: i.
+    n := keys size.
+    keys at: i put: Empty. values at: i put: nil. count := count - 1.
+    j := i.
+    [j := j \\ n + 1. (keys at: j) == Empty] whileFalse: [
+      h := self homeOf: (keys at: j).
+      "l'entrée j recule en i si sa case d'origine h n'est pas dans l'intervalle circulaire ]i, j]"
+      ((i < j) ifTrue: [h <= i or: [h > j]] ifFalse: [h <= i and: [h > j]]) ifTrue: [
+        keys at: i put: (keys at: j). values at: i put: (values at: j).
+        keys at: j put: Empty. values at: j put: nil.
+        i := j]].
     ^r
   ]
   keysAndValuesDo: aBlock [
-    1 to: keys size do: [:i | (keys at: i) isNil ifFalse: [aBlock value: (keys at: i) value: (values at: i)]]
+    1 to: keys size do: [:i | (keys at: i) == Empty ifFalse: [aBlock value: (keys at: i) value: (values at: i)]]
   ]
   do: aBlock [ self keysAndValuesDo: [:k :v | aBlock value: v] ]
   keysDo: aBlock [ self keysAndValuesDo: [:k :v | aBlock value: k] ]
@@ -414,11 +436,26 @@ Collection subclass: Dictionary [
 Collection subclass: Set [
   | dict |
   Set class >> new [ ^self basicNew init ]
-  init [ dict := Dictionary new ]
+  "classe du dictionnaire sous-jacent (IdentitySet : IdentityDictionary)"
+  dictionaryClass [ ^Dictionary ]
+  init [ dict := self dictionaryClass new ]
   size [ ^dict size ]
   add: x [ dict at: x put: x. ^x ]
   addAll: c [ c do: [:e | self add: e]. ^c ]
   includes: x [ ^dict includesKey: x ]
   remove: x [ ^dict removeKey: x ]
   do: aBlock [ dict keysDo: aBlock ]
+]
+
+"clés comparées par identité (==) et hachées par identityHash (numéro de l'objet : stable à travers
+ les collectes et les migrations) : deux chaînes égales mais distinctes sont deux clés ; une clé
+ modifiée après son insertion est toujours retrouvée"
+Dictionary subclass: IdentityDictionary [
+  hashOf: k [ ^k identityHash ]
+  key: a matches: b [ ^a == b ]
+]
+
+"ensemble par identité (==)"
+Set subclass: IdentitySet [
+  dictionaryClass [ ^IdentityDictionary ]
 ]
