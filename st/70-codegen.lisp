@@ -139,13 +139,51 @@
       ((>= (ivar-index name) 0) (emit! op-push-ivar (ivar-index name) 0))
       (else (emit! op-push-global (lit! (global-assoc-for name)) 0)))))
 
+; --- vérification contre un modèle (check-method!, prim 183) : les noms sont résolus par les
+; tableaux du modèle (Array de String) au lieu des classes et globales vivantes ; rien n'est créé
+; ni installé. Un nom en majuscule inconnu est noté dans cg-warnings (le système vivant le
+; déclarerait comme globale nil).
+(define cg-check 0)
+(define cg-check-cvars 0)
+(define cg-check-globals 0)
+(define cg-warnings (vec-new))
+
+; « undefined variable nom »
+(define (undefined-msg name)
+  (let ((b (sb-new)))
+    (sb-puts! b "undefined variable ")
+    (sb-puts! b name)
+    (sb-str b)))
+
+(define (oop-names-has? arr name)
+  (let ((i 0) (found 0))
+    (while (and (not found) (< i (oop-size arr)))
+      (if (st-str= (oop-at arr i) name) (set! found 1))
+      (set! i (+ i 1)))
+    found))
+
+(define (check-assoc-for name)
+  (cond ((oop-names-has? cg-check-cvars name) st-nil)
+        ((oop-names-has? cg-check-globals name) st-nil)
+        ((upper? (aref u8 name 0))
+         (let ((i 0) (seen 0))
+           (while (< i (vec-len cg-warnings))
+             (if (= (strcmp (vec-get cg-warnings i) name) 0) (set! seen 1))
+             (set! i (+ i 1)))
+           (if (not seen) (vec-push! cg-warnings name)))
+         st-nil)
+        (else (cg-fail! (undefined-msg name)) st-nil)))
+
 ; Association d'une variable de classe ou globale ; création automatique selon le contexte
 (define (global-assoc-for name)
+  (if cg-check (check-assoc-for name) (global-assoc-live name)))
+
+(define (global-assoc-live name)
   (let ((cv (cvar-find name)))
     (cond (cv cv)
           ((global-find name) (global-find name))
           ((or (upper? (aref u8 name 0)) cg-doit) (global-ref name))
-          (else (cg-fail! "undefined variable") st-nil))))
+          (else (cg-fail! (undefined-msg name)) st-nil))))
 
 ; la valeur à stocker est au sommet de la pile (non dépilée)
 (define (gen-store! name)
@@ -439,6 +477,38 @@
                     (= (oop-byte-at code 4) op-pop) (= (oop-byte-at code 5) op-return-self))
                (- quick-setter (oop-byte-at code 3)))
               (else 0))))))
+
+; vérifie la méthode `m` (n-method) contre un modèle : variables d'instance `ivars`, variables de
+; classe `cvars`, globales `globals` (Array de String) ; 1 si elle est correcte (sinon cg-msg,
+; cg-err-line) ; avertissements dans cg-warnings. Le code généré est jeté.
+(define (check-method! m ivars cvars globals)
+  (set! cg-failed 0)
+  (set! cg-msg 0)
+  (set! cg-line 0)
+  (set! cg-class st-nil)
+  (set! cg-ivars ivars)
+  (set-vec-len! cg-binds 0)
+  (set! cg-check 1)
+  (set! cg-check-cvars cvars)
+  (set! cg-check-globals globals)
+  (set-vec-len! cg-warnings 0)
+  (set! cg-doit 0)
+  (set! cg-base-line (node-line m))
+  (let ((params (node-b m)))
+    (let ((a (asm-new (vec-len params) 0)))
+      (set! cg-frame (frame-new a 0 (vec-len params) 0))
+      (let ((i 0))
+        (while (< i (vec-len params))
+          (bind-push! (vec-get params i) cg-frame i)
+          (set! i (+ i 1))))
+      (declare-names! (node-c m))
+      (let ((stmts (node-d m)) (i 0))
+        (while (< i (vec-len stmts))
+          (gen-stmt! (vec-get stmts i))
+          (set! i (+ i 1))))
+      (emit! op-return-self 0 0)))
+  (set! cg-check 0)
+  (not cg-failed))
 
 ; compile et installe la méthode `m` (n-method) dans `class` ; renvoie la CompiledMethod ou 0
 (define (compile-method! class m)

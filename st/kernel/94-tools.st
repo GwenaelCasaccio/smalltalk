@@ -313,10 +313,12 @@ Object subclass: Inspector [
  Il travaille sur un environnement de miroirs (93-mirror.st) : le système vivant par défaut,
  openIn:on: pour un autre (titre « Navigateur : nom »). current = miroir de la classe choisie."
 Object subclass: Browser [
-  | desktop window classList sideList selList source current isMeta env |
+  | desktop window classList sideList selList source current isMeta env problemList |
   Browser class >> openIn: aDesktop [ ^self openIn: aDesktop on: LiveEnvironment default ]
   Browser class >> openIn: aDesktop on: anEnvironment [ ^aDesktop sync: [self new openIn: aDesktop on: anEnvironment] ]
   environment [ ^env ]
+  "dernière liste de problèmes ouverte par verifyModel (MethodList), nil si aucune"
+  problemList [ ^problemList ]
   window [ ^window ]
   classList [ ^classList ]
   sideList [ ^sideList ]
@@ -458,8 +460,36 @@ Object subclass: Browser [
     err isNil ifFalse: [desktop message: 'Erreur : ', err messageText. ^nil].
     self refreshSelectors.
     selList selectItem: m selector.
-    desktop message: 'Compilé : ', m printString.
+    desktop message: 'Compilé : ', m printString , (self warningText: m warnings).
     ^m
+  ]
+  warningText: names [
+    | s first |
+    names isEmpty ifTrue: [^''].
+    s := WriteStream on: (String new: 32).
+    first := true.
+    names do: [:n | first ifFalse: [s nextPutAll: ', ']. first := false. s nextPutAll: n].
+    ^' (attention : ' , s contents , (names size = 1 ifTrue: [' inconnu)'] ifFalse: [' inconnus)'])
+  ]
+  "vérifie tout le modèle (dans un processus de calcul : le bureau reste disponible) ; la liste des
+   méthodes en erreur ou avec des avertissements s'ouvre ensuite"
+  verifyModel [
+    (env respondsTo: #verify) ifFalse: [^desktop message: 'Rien à vérifier : système vivant'].
+    desktop message: 'Vérification du modèle…'.
+    ToolJob run: [[env verify] on: Error do: [:e | 'Erreur : ' , e messageText]] in: desktop then: [:problems | self showProblems: problems]
+  ]
+  showProblems: problems [
+    | notes ms |
+    (problems isKindOf: String) ifTrue: [^desktop message: problems].
+    (problems isKindOf: Collection) ifFalse: [^desktop message: 'Vérification interrompue'].
+    problems isEmpty ifTrue: [^desktop message: 'Modèle vérifié : aucun problème'].
+    notes := Dictionary new.
+    ms := OrderedCollection new.
+    problems do: [:a |
+      (notes includesKey: a key) ifFalse: [ms add: a key].
+      (notes at: a key ifAbsentPut: [OrderedCollection new]) add: a value].
+    problemList := MethodList openIn: desktop title: 'Problèmes du modèle (' , ms size printString , ')' methods: ms notes: notes.
+    desktop message: problems size printString , ' problème(s) dans ' , ms size printString , ' méthode(s)'
   ]
   removeSelected [
     | sel |
@@ -485,7 +515,7 @@ Object subclass: Browser [
     r := OrderedCollection new.
     r add: 'Accepter (Ctrl-S)' -> [self accept];
       add: 'Nouvelle méthode' -> [self newMethod].
-    env isLive ifFalse: [r add: 'Nouvelle classe' -> [self newClass]].
+    env isLive ifFalse: [r add: 'Nouvelle classe' -> [self newClass]; add: 'Vérifier le modèle' -> [self verifyModel]].
     r add: 'Supprimer la méthode' -> [self removeSelected];
       add: 'Senders' -> [self sendersOfSelected];
       add: 'Implementors' -> [self implementorsOfSelected];
@@ -526,9 +556,23 @@ Object subclass: Browser [
 
 "--- liste de méthodes (senders, implementors) avec leur source éditable"
 Object subclass: MethodList [
-  | desktop window list source |
+  | desktop window list source notes |
   MethodList class >> openIn: aDesktop title: aString methods: aCollection [
-    ^aDesktop sync: [self new openIn: aDesktop title: aString methods: aCollection]
+    ^self openIn: aDesktop title: aString methods: aCollection notes: nil
+  ]
+  "notes : Dictionary miroir de méthode -> textes, affichés après la méthode (problèmes d'un modèle)"
+  MethodList class >> openIn: aDesktop title: aString methods: aCollection notes: aDictionary [
+    ^aDesktop sync: [(self new setNotes: aDictionary) openIn: aDesktop title: aString methods: aCollection]
+  ]
+  setNotes: aDictionary [ notes := aDictionary ]
+  noteFor: m [
+    | n s |
+    notes isNil ifTrue: [^''].
+    n := notes at: m ifAbsent: [nil].
+    (n isNil or: [n isEmpty]) ifTrue: [^''].
+    s := WriteStream on: (String new: 32).
+    n do: [:t | s nextPutAll: ' — '; nextPutAll: t].
+    ^s contents
   ]
   window [ ^window ]
   list [ ^list ]
@@ -537,7 +581,7 @@ Object subclass: MethodList [
     | split |
     desktop := aDesktop.
     list := ListView new.
-    list displayBlock: [:m | m printString].
+    list displayBlock: [:m | m printString , (self noteFor: m)].
     list onSelect: [:m | source text: (m isNil ifTrue: [''] ifFalse: [m sourceString])].
     source := TextView new.
     source highlight: true.

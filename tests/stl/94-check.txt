@@ -1,0 +1,38 @@
+(#ok #m 'm [ ^a + b ]' () )
+(#error 1 'undefined variable c' )
+(#ok #m 'm [ ^model ]' () )
+(#error 1 'undefined variable live' )
+Chk>>probe
+(#ok #m 'm [ ^Shared ]' () )
+(#ok #m 'm [ Shared := 3 ]' () )
+(#error 1 'undefined variable a' )
+(#ok #m 'm [ ^Sub new ]' () )
+(#ok #m 'm [ Transcript show: 'x'. ^Smalltalk ]' () )
+(#ok #m 'm [ ^Inconnue new , Autre , Inconnue ]' ('Inconnue' 'Autre' ) )
+false
+(#error 1 '^ is not allowed inside a block (no non-local return)' )
+(#error 1 'cannot assign to a pseudo-variable' )
+(#error 1 'undefined variable inconnu' )
+(#ok #m 'm [ | t | t := 1. ^[:x | t + x + b] ]' () )
+(#error 1 'expression expected' )
+(#ok #error 'error [ ^1 ]' () )
+Sub>>error
+'refusé : line 1: undefined variable zzz'
+false
+('Plus' )
+()
+false
+false
+1
+('Sub>>sum : erreur ligne 1 : undefined variable b' 'Sub>>warn : attention : Plus inconnu' )
+false
+true
+Base>>mot
+'Compilé : Base>>mot (attention : Nouveau, Autre inconnus)'
+nil
+'Erreur : line 1: undefined variable b'
+'4 problème(s) dans 3 méthode(s)'
+'Problèmes du modèle (3)'
+('Base>>mot — attention : Nouveau inconnu — attention : Autre inconnu' 'Sub>>sum — erreur ligne 1 : undefined variable b' 'Sub>>warn — attention : Plus inconnu' )
+'Modèle vérifié : aucun problème'
+'Rien à vérifier : système vivant'

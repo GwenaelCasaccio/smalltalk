@@ -41,7 +41,7 @@ triple [ ^self sum * 3 ]
 3
 0
 'line 1: expression expected'
-'line 1: undefined variable'
+'line 1: undefined variable undefinedThing'
 1
 false
 true

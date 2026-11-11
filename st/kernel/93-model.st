@@ -11,13 +11,16 @@
    superclasses (définition seule, sans méthodes : imported).
  Chaque définition, méthode, Eval [ ] et instruction isolée garde son unité (fichier) d'origine :
  `units` donne, dans l'ordre, les éléments de chaque unité (pour réécrire les fichiers, étape 5).
- La compilation d'une méthode dans un modèle vérifie seulement la syntaxe (prim 182)."
+ Compiler une méthode dans un modèle la vérifie contre le modèle (étape 3, prim 183) : variables
+ d'instance (héritées comprises), variables de classe visibles, globales connues (classes du modèle
+ et globales de la base qui ne sont pas des classes) ; une erreur refuse la méthode, un nom en
+ majuscule inconnu est un avertissement (warnings). verify vérifie tout le modèle."
 
 Error subclass: ModelError [ ]
 
 "une méthode du modèle : sélecteur, source, côté classe, unité d'origine"
 Object subclass: ModelMethod [
-  | selector source classSide unit |
+  | selector source classSide unit warnings |
   ModelMethod class >> selector: aSymbol source: aString classSide: aBoolean unit: aName [
     ^self new setSelector: aSymbol source: aString classSide: aBoolean unit: aName
   ]
@@ -28,6 +31,9 @@ Object subclass: ModelMethod [
   source [ ^source ]
   isClassSide [ ^classSide ]
   unit [ ^unit ]
+  "noms en majuscule inconnus du modèle à la dernière compilation"
+  warnings [ ^warnings ifNil: [#()] ]
+  warnings: anArray [ warnings := anArray ]
 ]
 
 "une classe du modèle"
@@ -98,12 +104,13 @@ Object subclass: ModelClass [
 ]
 
 Environment subclass: ModelEnvironment [
-  | name classes units unitIndex base |
+  | name classes units unitIndex base baseGlobals |
   ModelEnvironment class >> named: aString [ ^self new setName: aString ]
   "copie du système vivant"
   ModelEnvironment class >> fromLive [
     | env |
     env := self named: 'copie du système'.
+    env base: LiveEnvironment default.
     Smalltalk allClasses do: [:c | env snapshotClass: c].
     ^env
   ]
@@ -128,7 +135,14 @@ Environment subclass: ModelEnvironment [
   isLive [ ^false ]
   "environnement d'où viennent les classes étendues mais pas définies (nil : erreur)"
   base [ ^base ]
-  base: anEnvironment [ base := anEnvironment ]
+  base: anEnvironment [ base := anEnvironment. baseGlobals := nil ]
+  "globales connues pour la compilation : classes du modèle et globales de la base qui ne sont
+   pas des classes (calculées une fois)"
+  globalNames [
+    baseGlobals isNil ifTrue: [
+      baseGlobals := (base notNil and: [base respondsTo: #nonClassGlobalNames]) ifTrue: [base nonClassGlobalNames asArray] ifFalse: [#()]].
+    ^classes keys asArray , baseGlobals
+  ]
   "unités dans l'ordre : Associations nom -> éléments #(#define nom) #(#extend nom côtéClasse)
    #(#eval texte) #(#doit texte)"
   units [ ^units ]
@@ -236,6 +250,30 @@ Environment subclass: ModelEnvironment [
     ^c
   ]
 
+  "--- vérification : vérifie toutes les méthodes des classes définies par le modèle (pas les
+   importées) ; renvoie une OrderedCollection d'Associations miroir de méthode -> texte
+   ('erreur ligne N : …' ou 'attention : Foo inconnu') ; met à jour les avertissements"
+  verify [
+    | r g |
+    r := OrderedCollection new.
+    g := self globalNames.
+    self modelClasses do: [:mc |
+      mc isImported ifFalse: [
+        #(false true) do: [:side | | cm iv cv |
+          cm := self mirrorOnModel: mc meta: side.
+          iv := cm allInstVarNames asArray.
+          cv := cm visibleClassVarNames.
+          (mc methodsFor: side) keysAndValuesDo: [:sel :m | | res |
+            m source isNil ifFalse: [
+              res := cm check: m source ivars: iv classVars: cv globals: g.
+              (res at: 1) == #error
+                ifTrue: [r add: (ModelMethodMirror on: m class: cm) -> ('erreur ligne ' , (res at: 2) printString , ' : ' , (res at: 3))]
+                ifFalse: [
+                  m warnings: (res at: 4).
+                  (res at: 4) do: [:w | r add: (ModelMethodMirror on: m class: cm) -> ('attention : ' , w , ' inconnu')]]]]]]].
+    ^(r asArray sort: [:x :y | x key printString <= y key printString]; yourself) asOrderedCollection
+  ]
+
   "--- recherche"
   methodMirrorsDo: aBlock [
     self classes do: [:cm |
@@ -298,18 +336,38 @@ ClassMirror subclass: ModelClassMirror [
     ^m isNil ifTrue: [nil] ifFalse: [ModelMethodMirror on: m class: self]
   ]
   sourceAt: aSymbol [ | m | m := self methodAt: aSymbol. ^m isNil ifTrue: [nil] ifFalse: [m sourceString] ]
-  "dans le modèle : la syntaxe est vérifiée, la méthode remplace celle du même sélecteur (même unité)"
+  ModelClassMirror class >> primCheck: aString ivars: ivars classVars: cvars globals: globals [ <primitive: 183> ^self error: 'cannot check' ]
+  "variables de classe visibles : celles de la classe et de ses superclasses (les deux côtés)"
+  visibleClassVarNames [
+    | r c |
+    r := OrderedCollection new.
+    c := self instanceSide.
+    [c isNil] whileFalse: [r addAll: c classVarNames. c := c superclass].
+    ^r asArray
+  ]
+  "vérifie aString contre le modèle : #(#ok sélecteur source avertissements) ou #(#error ligne message)"
+  check: aString globals: globals [
+    ^self class primCheck: aString ivars: self allInstVarNames asArray classVars: self visibleClassVarNames globals: globals
+  ]
+  "variante sans recalcul des noms visibles (vérification de toutes les méthodes d'une classe)"
+  check: aString ivars: ivars classVars: cvars globals: globals [
+    ^self class primCheck: aString ivars: ivars classVars: cvars globals: globals
+  ]
+  check: aString [ ^self check: aString globals: environment globalNames ]
+  "dans le modèle : la méthode est vérifiée contre le modèle (erreur → failBlock, avertissements
+   gardés : warnings), puis remplace celle du même sélecteur (même unité)"
   compile: aString ifFail: failBlock [
     | r sel old m |
-    r := ModelEnvironment primParseMethod: aString.
-    (r size = 3 and: [(r at: 1) == #error]) ifTrue: [
+    r := self check: aString.
+    (r at: 1) == #error ifTrue: [
       ^failBlock numArgs = 0
         ifTrue: [failBlock value]
         ifFalse: [failBlock value: (CompileError new line: (r at: 2); messageText: (r at: 3); yourself)]].
-    sel := r at: 1.
+    sel := r at: 2.
     old := self methods at: sel ifAbsent: [nil].
-    m := ModelMethod selector: sel source: ((r at: 2) ifNil: [aString]) classSide: meta
+    m := ModelMethod selector: sel source: ((r at: 3) ifNil: [aString]) classSide: meta
       unit: (old isNil ifTrue: [model unit] ifFalse: [old unit]).
+    m warnings: (r at: 4).
     self methods at: sel put: m.
     ^self methodAt: sel
   ]
@@ -356,6 +414,7 @@ MethodMirror subclass: ModelMethodMirror [
   methodClass [ ^mclass ]
   source [ ^method source ]
   unit [ ^method unit ]
+  warnings [ ^method warnings ]
   numArgs [ ^method selector numArgs ]
   "approximation sur le texte : chaque mot-clé du sélecteur apparaît dans la source (après l'en-tête)"
   sendsSelector: aSymbol [

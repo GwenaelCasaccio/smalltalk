@@ -72,6 +72,8 @@ Object subclass: MethodMirror [
   sourceString [ ^self source ifNil: [self selector , ' [ "no source" ]'] ]
   numArgs [ ^self subclassResponsibility ]
   sendsSelector: aSymbol [ ^self subclassResponsibility ]
+  "noms en majuscule inconnus relevés à la compilation (modèle) ; vide pour le système vivant"
+  warnings [ ^#() ]
   printOn: aStream [ aStream print: self methodClass; nextPutAll: '>>'; nextPutAll: self selector ]
 ]
 
@@ -94,6 +96,10 @@ Environment subclass: LiveEnvironment [
     ^(c notNil and: [c isKindOf: Behavior]) ifTrue: [self mirrorOn: c] ifFalse: [nil]
   ]
   implementorsOf: aSymbol [ ^(Smalltalk implementorsOf: aSymbol) collect: [:m | self mirrorOnMethod: m] ]
+  "noms des globales qui ne sont pas des classes (Transcript, Smalltalk, commandes du shell…)"
+  nonClassGlobalNames [
+    ^(Smalltalk globalNames select: [:n | ((Smalltalk at: n) isKindOf: Behavior) not]) collect: [:n | n asString]
+  ]
   sendersOf: aSymbol [ ^(Smalltalk sendersOf: aSymbol) collect: [:m | self mirrorOnMethod: m] ]
   "miroirs d'une classe (ou métaclasse) et d'une CompiledMethod de ce système"
   mirrorOn: aBehavior [ ^LiveClassMirror on: aBehavior in: self ]
