@@ -39,7 +39,8 @@ fn make_vm(entry: &str, keys: Vec<u64>, cols: u16, rows: u16) -> vm::Vm {
     driver.push('\n');
     srcs.push(driver);
     let refs: Vec<&str> = srcs.iter().map(String::as_str).collect();
-    let compiled = compile_many(&refs, &CompileOptions { heap_cells: 1 << 23, prelude: true }).unwrap();
+    // 128 Mo : tas Smalltalk, modèle des conteneurs et conteneur du bac à sable des plans
+    let compiled = compile_many(&refs, &CompileOptions { heap_cells: 1 << 24, prelude: true }).unwrap();
     let mut vm = compiled.vm(1 << 16).unwrap();
     vm.set_fs(Box::new(vm::fs::MemFs::new().with_env("HOME", "/home")));
     vm.set_term_size(cols, rows);
@@ -589,4 +590,98 @@ fn the_text_editor_indents_finds_and_replaces() {
     t.feed(&vm.text());
     let s = show(&t.last_alt.unwrap());
     assert!(s.contains("!  un CHIEN") && s.contains("  CHIEN"), "{s}");
+}
+
+/// Programme Smalltalk (`Eval [ … ]`) exécuté par le chargeur : forme Lisp pour `make_vm`.
+fn st_eval(src: &str) -> String {
+    format!("(if (= (st-load! {}) 0) (trap 9))", lisp_string(src))
+}
+
+#[test]
+fn a_hostile_outline_cannot_reach_the_terminal_or_the_session() {
+    // plan valide (il passe le bac à sable) mais hostile : séquences d'échappement dans le titre, une
+    // note et une tâche, code qui tente de modifier la session, bloc sh, lien javascript:
+    let setup = st_eval(
+        "Eval [
+  | e bel o |
+  e := String with: (Character value: 27).
+  bel := String with: (Character value: 7).
+  Smalltalk at: #SessionSecret put: 'motdepasse'.
+  o := Outline title: 'Piege ' , e , ']0;PWNED' , bel do: [:n1 |
+    n1 code: 'Smalltalk at: #Pwned put: true' language: #smalltalk.
+    n1 code: 'echo pwned' language: #sh.
+    n1 note: 'copie ' , e , ']52;c;cGlyYXRl' , bel , ' fin'.
+    n1 task: 'efface ' , (String with: (Character value: 194) with: (Character value: 155)) , '2J ici'.
+    n1 code: 'Smalltalk at: #SessionSecret ifAbsent: [#absent]' language: #smalltalk.
+    n1 link: 'clic' to: 'javascript:alert(1)'].
+  o saveTo: '/piege.st'
+]",
+    );
+    // après le bureau : la session, et les résultats gardés dans le plan ouvert
+    let check = st_eval(
+        "Eval [
+  ('CHECK ' , (Smalltalk includesKey: #Pwned) printString , ' ' , (Smalltalk at: #SessionSecret)) displayNl.
+  OutlineTool openTools do: [:t |
+    ('RESULTS ' , ((t outline allSelect: [:n | n isCode]) collect: [:n | n result]) asArray printString) displayNl]
+]",
+    );
+    let mut now = tool('S');
+    now.extend(typed("outline file: '/piege.st'\n"));
+    let mut vm = make_vm(&format!("{setup}\n(st-gui!)\n{check}"), now, 100, 24);
+    // le plan est ouvert, l'arbre a le focus sur le premier nœud (le code Smalltalk) : Ctrl-D
+    vm.feed_keys_at(30_000_000, [ctrl('d')]);
+    // bloc sh : Ctrl-D demande confirmation, n refuse
+    vm.feed_keys_at(40_000_000, [KEY_DOWN, ctrl('d')]);
+    vm.feed_keys_at(45_000_000, typed("n"));
+    // dernier bloc de code : lit la session ? (dans le conteneur : non)
+    vm.feed_keys_at(50_000_000, [KEY_DOWN, KEY_DOWN, KEY_DOWN, ctrl('d')]);
+    vm.feed_keys_at(60_000_000, [ctrl('q')]);
+    vm.feed_keys_at(70_000_000, typed("o"));
+    vm.run().unwrap_or_else(|e| panic!("{e}: {}", String::from_utf8_lossy(&vm.text())));
+    let out = String::from_utf8_lossy(&vm.text()).into_owned();
+    // rien d'injecté vers le terminal : aucune séquence OSC, ni BEL, ni contrôle C1
+    assert!(!out.contains("\x1b]"), "séquence OSC envoyée au terminal");
+    assert!(!out.contains('\x07'), "BEL envoyé au terminal");
+    assert!(!out.contains('\u{9b}'), "contrôle C1 envoyé au terminal");
+    // le texte reste visible, les contrôles remplacés par U+FFFD
+    assert!(out.contains("PWNED") && out.contains('\u{fffd}'), "{out:?}");
+    assert!(out.contains("(non fiable)"), "{out:?}");
+    // sh : confirmation demandée (refusée ; rendu différentiel : les mots de l'invite sont séparés
+    // par des déplacements du curseur, « exécuter » n'apparaît que dans cette invite)
+    assert!(out.contains("exécuter"), "{out:?}");
+    // résultats gardés dans le plan : code Smalltalk exécuté dans le conteneur (écriture refusée,
+    // session invisible), sh non exécuté
+    let results = out.lines().find(|l| l.starts_with("RESULTS ")).unwrap_or_else(|| panic!("{out:?}"));
+    assert_eq!(results, "RESULTS ('Erreur : bad key' nil '#absent' )");
+    // la session est intacte
+    assert!(out.contains("CHECK false motdepasse"), "{out:?}");
+}
+
+#[test]
+fn outlines_that_used_to_crash_the_session_are_refused() {
+    // source imbriqué 5000 fois (débordait la pile commune de la VM), allocation sans fin : chacun
+    // ouvert depuis un shell ; le bureau continue, la session aussi
+    let setup = st_eval(
+        "Eval [
+  Fs write: '/profond.st' with: (String new: 5000 withAll: $() , 'Outline title: ''x''' , (String new: 5000 withAll: $)).
+  Fs write: '/tas.st' with: '| a | a := OrderedCollection new. [true] whileTrue: [a add: (Array new: 10000)]'
+]",
+    );
+    let check = st_eval(
+        "Eval [
+  OutlineTool openTools do: [:t | ('OPENED ' , (t path ifNil: ['']) , ' ' , t outline title) displayNl].
+  ('ALIVE ' , (3 + 4) printString) displayNl
+]",
+    );
+    let mut now = tool('S');
+    now.extend(typed("outline file: '/profond.st'. outline file: '/tas.st'\n"));
+    let mut vm = make_vm(&format!("{setup}\n(st-gui!)\n{check}"), now, 100, 24);
+    vm.feed_keys_at(60_000_000, [ctrl('q')]);
+    vm.run().unwrap_or_else(|e| panic!("{e}: {}", String::from_utf8_lossy(&vm.text())));
+    let out = String::from_utf8_lossy(&vm.text()).into_owned();
+    // les deux fichiers sont refusés : chaque outil garde un plan vide sans fichier (message
+    // d'erreur), le second message est visible ; la session répond après le bureau
+    assert_eq!(out.matches("OPENED  Sans titre\n").count(), 2, "{out:?}");
+    assert!(out.contains("conteneur mort : tas plein"), "{out:?}");
+    assert!(out.contains("ALIVE 7"), "{out:?}");
 }
