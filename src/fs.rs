@@ -101,6 +101,12 @@ pub const JOB_ERR_EOF: i64 = 16;
 /// l'environnement du processus ; vide = aucune. Le runtime l'envoie avant chaque lancement
 /// (variables propres à chaque processus Smalltalk).
 pub const EXEC_ENV: u64 = 42;
+/// Heure murale : résultat `secondes micro décalage` (secondes depuis 1970 en UTC, microsecondes,
+/// décalage du fuseau local en secondes, à ajouter pour l'heure locale). `MemFs` : heure fixe
+/// (`MEMFS_TIME`, décalage 3600), changée par `MemFs::set_time`.
+pub const TIME: u64 = 43;
+/// Heure de `MemFs` par défaut : 2026-11-11 08:00:00 UTC.
+pub const MEMFS_TIME: i64 = 1_794_384_000;
 /// Vecteur d'interruption levé par les événements des jobs (pas de signal POSIX : SIGSTOP).
 pub const JOBS_VECTOR: u64 = 19;
 
@@ -383,6 +389,30 @@ fn real_owner(_: &std::fs::Metadata) -> String {
 }
 
 #[cfg(unix)]
+fn real_time() -> (i64, Vec<u8>) {
+    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default();
+    let secs = now.as_secs() as i64;
+    data(format!("{secs} {} {}", now.subsec_micros(), local_offset(secs)).into_bytes())
+}
+
+/// Décalage du fuseau local (secondes) à l'instant `secs`.
+#[cfg(unix)]
+fn local_offset(secs: i64) -> i64 {
+    let t = secs as libc::time_t;
+    let mut tm: libc::tm = unsafe { std::mem::zeroed() };
+    if unsafe { libc::localtime_r(&t, &mut tm) }.is_null() {
+        return 0;
+    }
+    #[allow(clippy::unnecessary_cast)]
+    let off = tm.tm_gmtoff as i64;
+    off
+}
+
+#[cfg(not(unix))]
+fn local_offset(_: i64) -> i64 {
+    0
+}
+
 fn real_disk(path: &str) -> (i64, Vec<u8>) {
     let Ok(c) = std::ffi::CString::new(path) else { return err(EINVAL) };
     let mut st: libc::statvfs = unsafe { std::mem::zeroed() };
@@ -759,6 +789,7 @@ impl Fs for RealFs {
             },
             READLINK => std::fs::read_link(pa).map_or_else(|e| io_err(&e), |t| data(t.to_string_lossy().into_owned().into_bytes())),
             DISK => real_disk(pa),
+            TIME => real_time(),
             READDIR => match std::fs::read_dir(pa) {
                 Ok(rd) => {
                     let mut names: Vec<String> = rd.filter_map(|e| e.ok()).map(|e| e.file_name().to_string_lossy().into_owned()).collect();
@@ -851,6 +882,8 @@ pub struct MemFs {
     exec_env: Vec<(String, Option<String>)>,
     io_jobs: BTreeMap<u64, MemIoJob>,
     notifier: Notifier,
+    /// Heure murale simulée (`TIME`) : secondes UTC, décalage local.
+    time: (i64, i64),
 }
 
 /// Job simulé à entrées-sorties pilotées (`JOB_START`), déterministe (piloté par les événements, pas
@@ -898,6 +931,7 @@ impl Default for MemFs {
             exec_env: Vec::new(),
             io_jobs: BTreeMap::new(),
             notifier: Notifier::default(),
+            time: (MEMFS_TIME, 3600),
         }
     }
 }
@@ -929,6 +963,11 @@ impl MemFs {
 
     pub fn new() -> Self {
         Self::default()
+    }
+
+    /// Heure murale rendue par `TIME` (secondes UTC, décalage local en secondes).
+    pub fn set_time(&mut self, secs: i64, offset: i64) {
+        self.time = (secs, offset);
     }
 
     pub fn with_env(mut self, k: &str, v: &str) -> Self {
@@ -1306,6 +1345,7 @@ impl Fs for MemFs {
                 None => err(EINVAL),
             },
             READLINK => self.links.get(&p).map_or_else(|| err(if self.exists(&p) { EINVAL } else { ENOENT }), |t| data(t.clone().into_bytes())),
+            TIME => data(format!("{} 0 {}", self.time.0, self.time.1).into_bytes()),
             DISK => {
                 let used: usize = self.files.values().map(Vec::len).sum();
                 data(format!("1000000000 {}", 1_000_000_000 - used).into_bytes())
@@ -1663,6 +1703,20 @@ mod tests {
         assert_eq!(f.call(FORGET, b"3", b"").0, 0);
         assert_eq!(f.call(POLL, b"3", b"").0, -ENOENT);
         assert_eq!(f.call(FORGET, b"2", b"").0, 0);
+    }
+
+    #[test]
+    fn time_is_wall_clock_or_fixed() {
+        let mut m = MemFs::new();
+        assert_eq!(s(m.call(TIME, b"", b"")).1, format!("{MEMFS_TIME} 0 3600"));
+        m.set_time(-86_400, -18_000);
+        assert_eq!(s(m.call(TIME, b"", b"")).1, "-86400 0 -18000");
+        let (status, text) = s(RealFs::default().call(TIME, b"", b""));
+        assert_eq!(status, text.len() as i64);
+        let parts: Vec<i64> = text.split(' ').map(|x| x.parse().unwrap()).collect();
+        assert_eq!(parts.len(), 3);
+        // après 2026-01-01, microsecondes < 10^6, décalage à moins de 15 h
+        assert!(parts[0] > 1_767_225_600 && (0..1_000_000).contains(&parts[1]) && parts[2].abs() <= 15 * 3600);
     }
 
     #[test]

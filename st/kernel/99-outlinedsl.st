@@ -12,7 +12,7 @@
  rend. Écriture canonique (dslString, saveTo:) : par nœud, le message de création (dslCreation),
  les attributs non par défaut (dslAttributes), les enfants ; id: seulement pour les nœuds visés par
  un lien ; listes d'enfants découpées (in:) pour rester sous 255 littéraux par bloc. Les valeurs
- s'écrivent par outlineLiteral (chaînes, symboles, entiers, nil, booléens, tableaux, workflow ;
+ s'écrivent par outlineLiteral (chaînes, symboles, entiers, nil, booléens, tableaux, Date, workflow ;
  un autre objet : erreur). Un nouveau genre de nœud définit son constructeur (OutlineNode extend),
  dslCreation et dslAttributes. Chargement : Outline fromString: / load: (évaluation : le fichier
  peut contenir du code ; il est réécrit en valeurs à l'enregistrement)."
@@ -37,6 +37,9 @@ Array extend [
   ]
 ]
 OrderedCollection extend [ outlineLiteral [ ^self asArray outlineLiteral ] ]
+Date extend [
+  outlineLiteral [ | c | c := self civil. ^'(Date year: ' , (c at: 1) printString , ' month: ' , (c at: 2) printString , ' day: ' , (c at: 3) printString , ')' ]
+]
 TaskWorkflow extend [
   outlineLiteral [ ^'(TaskWorkflow states: ' , states outlineLiteral , ' done: ' , doneStates outlineLiteral , ')' ]
   = other [ ^(other isKindOf: TaskWorkflow) and: [states = other states and: [doneStates = other doneStates]] ]
