@@ -16,7 +16,8 @@
 ; par copie de valeurs (world-copy) : entiers, nil/true/false, caractères, chaînes, symboles,
 ; ByteArray, tableaux (imbriqués).
 
-(struct world globals size heapa heapb state code out result msg)
+(struct world globals size heapa heapb state code out result msg
+  mquota mused entry outmax outcut copymax timemax srcmax sealed reason mcdata)
 
 ; état : 0 prêt, 1 évaluation suspendue (budget épuisé), 2 évaluation terminée, 3 mort
 (define world-ready 0)
@@ -33,19 +34,23 @@
 (define world-dead-msg 0)
 (define world-table 0)
 
-(define (globals-save! blk)
-  (let ((i 0) (n (/ (globals-end) 8)))
-    (while (< i n)
-      (aset! blk i (aref 0 i))
-      (set! i (+ i 1)))))
+; --- limites du monde actif (posées par world-enter! d'après le monde ; 0 dans l'hôte)
+; heap-ptr au-delà duquel l'invité meurt (mémoire Lisp : malloc partagé, jamais rendu)
+(define world-lisp-limit 0)
+; échéance (µs de (clock)) de l'évaluation en cours, 0 = aucune
+(define world-deadline 0)
+(define world-out-max 0)
+(define world-src-max 0)
+(define world-is-sealed 0)
+; réserve gardée pour l'hôte en fin de tas Lisp
+(define world-lisp-reserve 1048576)
+
+(define (globals-save! blk) (mem-copy! blk 0 (globals-end)))
 
 (define (globals-load! blk)
   (let ((hp heap-ptr) (st symtab) (wc world-cur) (hb world-host-blk) (wo wout)
         (wd world-dead) (wdc world-dead-code) (wdm world-dead-msg) (wt world-table))
-    (let ((i 0) (n (/ (globals-end) 8)))
-      (while (< i n)
-        (aset! 0 i (aref blk i))
-        (set! i (+ i 1))))
+    (mem-copy! 0 blk (globals-end))
     (set! heap-ptr hp)
     (set! symtab st)
     (set! world-cur wc)
@@ -64,18 +69,32 @@
   (globals-load! (world-globals w))
   (set! world-cur w)
   (set! wout (world-out w))
-  (set! world-dead 0))
+  (set! world-dead 0)
+  ; limites : mémoire Lisp restante du quota (et réserve de l'hôte), sortie, source, scellé
+  (set-world-entry! w heap-ptr)
+  (let ((hard (- (heap-end) world-lisp-reserve)))
+    (set! world-lisp-limit
+      (if (> (world-mquota w) 0) (min hard (+ heap-ptr (max 0 (- (world-mquota w) (world-mused w))))) hard)))
+  (set! world-out-max (world-outmax w))
+  (set! world-src-max (world-srcmax w))
+  (set! world-is-sealed (world-sealed w)))
 
 ; quitte le monde actif (world-cur, partagée : l'argument n'est pas utilisé, car une variable lue
 ; dans l'invité peut y avoir une autre valeur que dans l'hôte)
 (define (world-leave! w)
+  (set-world-mused! world-cur (+ (world-mused world-cur) (max 0 (- heap-ptr (world-entry world-cur)))))
   (globals-save! (world-globals world-cur))
   (globals-load! world-host-blk)
   (set! world-cur 0)
   (set! wout 0))
 
 ; --- sorties : capturées dans un monde invité
-(define (st-putc c) (if world-cur (sb-putc! wout c) (putchar c)))
+(define (st-putc c)
+  (if world-cur
+      (if (or (= world-out-max 0) (< (sbuf-len wout) world-out-max))
+          (sb-putc! wout c)
+          (set-world-outcut! world-cur 1))
+      (putchar c)))
 (define (st-puts s)
   (let ((i 0))
     (while (aref u8 s i)
@@ -109,32 +128,55 @@
 
 ; primitives refusées dans un invité : terminal, interruptions et quantum de la VM, attente,
 ; système de fichiers, fin de session
-(define (world-denied? n)
+(define (world-denied? n argc)
   (or (and (>= n 130) (<= n 132)) (and (>= n 134) (<= n 136))
       (= n 158) (and (>= n 160) (<= n 161)) (= n 163) (= n 164) (= n 165) (= n 169)
-      (and (>= n 172) (<= n 175)) (= n 177) (and (>= n 191) (<= n 199))))
+      (and (>= n 172) (<= n 175)) (= n 177) (and (>= n 191) (<= n 199)) (and (>= n 201) (<= n 203))
+      ; monde scellé : pas de modification des classes, des méthodes ni des globales
+      (and world-is-sealed (world-sealed-denied? n))
+      ; primitives qui analysent un source : taille bornée
+      (and (> world-src-max 0) (world-parses? n) (> argc 0)
+           (let ((src (arg! argc 1))) (and (bytes-obj? src) (> (oop-size src) world-src-max))))))
+
+; 74 subclass:, 77 instanceVariableNames:, 80 Smalltalk at:put:, 140 compilation d'un doit,
+; 142 removeSelector:, 143 compile:, 185 variables de classe, 186 changement de forme,
+; 187 becomeForward:, 188 retrait d'une globale
+(define (world-sealed-denied? n)
+  (or (= n 74) (= n 77) (= n 80) (= n 140) (= n 142) (= n 143) (and (>= n 185) (<= n 188))))
+
+; 140 doit, 143 méthode, 181-183 modèles, 200 changesets
+(define (world-parses? n) (or (= n 140) (= n 143) (and (>= n 181) (<= n 183)) (= n 200)))
 
 ; --- exécution budgétée (pas de fenêtre d'interruption : l'invité ne reçoit pas celles de l'hôte)
 ; 1 terminé (run-result), 0 budget épuisé, -1 mort
+; limites vérifiées à chaque bytecode (mémoire Lisp) et tous les 64 (échéance) : la mémoire
+; dépassée tue le monde (code 4) ; l'échéance le suspend (raison 1, comme un budget épuisé)
 (define (run-budget! n)
   (set! run-done (!= st-abort 0))
   (set! run-result 0)
   (let ((k n))
     (while (and (not run-done) (> k 0))
       (call (aref op-table (fetch!)))
+      (if (> heap-ptr world-lisp-limit) (st-fatal! 4))
+      (if (and (= (& k 63) 0) (> world-deadline 0) (> (clock) world-deadline))
+          (begin (set-world-reason! world-cur 1) (set! k 0)))
       (set! k (- k 1))))
   (cond (world-dead -1)
         (run-done (if (= st-abort 0) 1 -1))
         (else 0)))
 
 ; --- clonage
-; débuts d'objets de [from, to) (vecteur trié)
+; débuts d'objets de [from, to) (vecteur trié) ; le vecteur est réutilisé d'un clonage à l'autre
+; (sinon chaque remise à zéro d'un monde consommerait de la mémoire Lisp)
+(define world-starts 0)
 (define (heap-starts from to)
-  (let ((v (vec-new)) (o from))
+  (if (= world-starts 0) (set! world-starts (vec-new)))
+  (set-vec-len! world-starts 0)
+  (let ((o from))
     (while (< o to)
-      (vec-push! v o)
-      (set! o (heap-next o)))
-    v))
+      (vec-push! world-starts o)
+      (set! o (heap-next o))))
+  world-starts)
 
 (define (starts-has? v x)
   (let ((lo 0) (hi (- (vec-len v) 1)) (found 0))
@@ -148,9 +190,13 @@
 
 (define (reloc v from to d) (if (and (not (int? v)) (>= v from) (< v to)) (+ v d) v))
 
-(define (htab-copy h from to d)
-  (let ((n (hash-new (htab-mode h))) (i 0))
-    (hash-init! n (htab-cap h))
+; copie de la table h (pointeurs de [from, to) décalés de d) ; dans dst s'il a la même capacité
+; (remise à zéro d'un monde : pas de nouvelle allocation), sinon dans une nouvelle table
+(define (htab-copy-into! dst h from to d)
+  (let ((n (if (and dst (= (htab-cap dst) (htab-cap h)) (= (htab-mode dst) (htab-mode h)))
+               dst
+               (let ((x (hash-new (htab-mode h)))) (hash-init! x (htab-cap h)) x)))
+        (i 0))
     (while (< i (htab-cap h))
       (aset! (htab-keys n) i (aref (htab-keys h) i))
       (aset! (htab-vals n) i (reloc (aref (htab-vals h) i) from to d))
@@ -159,53 +205,97 @@
     (set-htab-count! n (htab-count h))
     n))
 
-(define (vec-copy-reloc v from to d)
-  (let ((n (vec-new)) (i 0))
+(define (htab-copy h from to d) (htab-copy-into! 0 h from to d))
+
+(define (vec-copy-reloc-into! dst v from to d)
+  (let ((n (if (and dst (>= (vec-cap dst) (vec-len v))) dst (vec-new))) (i 0))
+    (set-vec-len! n 0)
     (while (< i (vec-len v))
       (vec-push! n (reloc (vec-get v i) from to d))
       (set! i (+ i 1)))
     n))
 
-; nouveau monde : clone de l'hôte dans un tas de `size` octets par demi-espace ; 0 si impossible
-(define (world-new! size)
-  (gc!)
-  (let ((src om-base) (srcend om-free) (live (- om-free om-base)))
-    (if (> (+ live (max 65536 (/ size 8))) size)
-        0
-        (let ((w (malloc (sizeof world))) (a (malloc size)) (b (malloc size)) (blk (malloc (globals-end))))
-          (if (or (= w 0) (= a 0) (= b 0) (= blk 0))
-              0
-              (let ((d (- a src)) (o a) (end (+ a live)))
-                (memcpy a src live)
-                ; objets du nouveau tas : classe et champs pointeurs relocalisés
-                (while (< o end)
-                  (store o (reloc (load o) src srcend d))
-                  (if (= (oop-fmt o) fmt-ptr)
-                      (let ((i 0) (n (oop-size o)))
-                        (while (< i n)
-                          (oop-at-put! o i (reloc (oop-at o i) src srcend d))
-                          (set! i (+ i 1)))))
-                  (set! o (heap-next o)))
-                ; globales : celles qui désignent un objet de l'hôte sont relocalisées
-                (globals-save! blk)
-                (let ((starts (heap-starts src srcend)) (i 0) (n (/ (globals-end) 8)))
-                  (while (< i n)
-                    (let ((v (aref blk i)))
-                      (if (and (not (int? v)) (>= v src) (< v srcend) (starts-has? starts v))
-                          (aset! blk i (+ v d))))
-                    (set! i (+ i 1))))
-                (set-world-globals! w blk)
-                (set-world-size! w size)
-                (set-world-heapa! w a)
-                (set-world-heapb! w b)
-                (set-world-state! w world-ready)
-                (set-world-code! w 0)
-                (set-world-out! w (sb-new))
-                (set-world-result! w 0)
-                (set-world-msg! w 0)
-                ; dans le nouveau monde : son tas, ses structures Lisp, un ordonnanceur neuf
-                (let ((roots st-roots) (syms sym-table) (gidx glob-index))
-                  (world-enter! w)
+(define (vec-copy-reloc v from to d) (vec-copy-reloc-into! 0 v from to d))
+
+; nouveau monde (w = 0), ou remise à zéro de w dans ses blocs (même taille) : clone de l'hôte
+; (srcw = 0) ou du monde srcw, dans un tas de `size` octets par demi-espace ; renvoie le monde, ou 0
+; si impossible (tas trop petit, mémoire insuffisante, taille différente)
+(define (world-clone! w size srcw)
+  (let ((src 0) (srcend 0) (roots 0) (syms 0) (gidx 0) (oroots 0) (osyms 0) (ogidx 0))
+    ; source : tas compacté, structures Lisp qui contiennent des objets
+    (if srcw (world-enter! srcw))
+    (gc!)
+    (set! src om-base)
+    (set! srcend om-free)
+    (set! roots st-roots)
+    (set! syms sym-table)
+    (set! gidx glob-index)
+    (if srcw (world-leave! srcw))
+    ; cible réutilisée : ses anciennes tables Lisp (réutilisées si possible)
+    (if w
+        (begin
+          (world-enter! w)
+          (set! oroots st-roots)
+          (set! osyms sym-table)
+          (set! ogidx glob-index)
+          (world-leave! w)))
+    (let ((live (- srcend src)))
+      (if (or (> (+ live (max 65536 (/ size 8))) size) (and w (!= (world-size w) size))
+              ; mémoire Lisp : blocs du nouveau monde, débuts d'objets, réserve de l'hôte
+              (> (+ (if w 0 (+ (* 2 size) (globals-end) (* mc-size 32) 65536)) (/ live 3) world-lisp-reserve)
+                 (- (heap-end) heap-ptr)))
+          0
+          (let ((nw (if w w (malloc (sizeof world))))
+                (a (if w (world-heapa w) (malloc size)))
+                (b (if w (world-heapb w) (malloc size)))
+                (blk (if w (world-globals w) (malloc (globals-end)))))
+            (if (or (= nw 0) (= a 0) (= b 0) (= blk 0))
+                0
+                (let ((d (- a src)) (o a) (end (+ a live)))
+                  (memcpy a src live)
+                  ; objets du nouveau tas : classe et champs pointeurs relocalisés
+                  (while (< o end)
+                    (store o (reloc (load o) src srcend d))
+                    (if (= (oop-fmt o) fmt-ptr)
+                        (let ((i 0) (n (oop-size o)))
+                          (while (< i n)
+                            (oop-at-put! o i (reloc (oop-at o i) src srcend d))
+                            (set! i (+ i 1)))))
+                    (set! o (heap-next o)))
+                  ; globales de la source : celles qui désignent un objet de la source sont relocalisées
+                  (if srcw (mem-copy! blk (world-globals srcw) (globals-end)) (globals-save! blk))
+                  (let ((starts (heap-starts src srcend)) (i 0) (n (/ (globals-end) 8)))
+                    (while (< i n)
+                      (let ((v (aref blk i)))
+                        (if (and (not (int? v)) (>= v src) (< v srcend) (starts-has? starts v))
+                            (aset! blk i (+ v d))))
+                      (set! i (+ i 1))))
+                  (if (not w)
+                      (begin
+                        (set-world-out! nw (sb-new))
+                        (set-world-mcdata! nw (malloc (* mc-size 32)))
+                        ; limites : aucune (posées par World)
+                        (set-world-mquota! nw 0)
+                        (set-world-outmax! nw 0)
+                        (set-world-copymax! nw 0)
+                        (set-world-timemax! nw 0)
+                        (set-world-srcmax! nw 0)
+                        (set-world-sealed! nw 0)))
+                  (set-world-globals! nw blk)
+                  (set-world-size! nw size)
+                  (set-world-heapa! nw a)
+                  (set-world-heapb! nw b)
+                  (set-world-state! nw world-ready)
+                  (set-world-code! nw 0)
+                  (set-world-result! nw 0)
+                  (set-world-msg! nw 0)
+                  (set-world-mused! nw 0)
+                  (set-world-outcut! nw 0)
+                  (set-world-reason! nw 0)
+                  (set-sbuf-len! (world-out nw) 0)
+                  (aset! u8 (sbuf-data (world-out nw)) 0 0)
+                  ; dans le nouveau monde : son tas, ses structures Lisp, un ordonnanceur neuf
+                  (world-enter! nw)
                   (set! om-size size)
                   (set! om-base a)
                   (set! om-free end)
@@ -213,12 +303,12 @@
                   (set! om-other b)
                   (set! om-mark (- om-limit (max 8192 (/ size 8))))
                   (set! gc-count 0)
-                  (set! mc-data (malloc (* mc-size 32)))
+                  (set! mc-data (world-mcdata nw))
                   (fill-words! mc-data (+ mc-data (* mc-size 32)) 0)
                   (mc-flush!)
-                  (set! st-roots (vec-copy-reloc roots src srcend d))
-                  (set! sym-table (htab-copy syms src srcend d))
-                  (set! glob-index (htab-copy gidx src srcend d))
+                  (set! st-roots (vec-copy-reloc-into! oroots roots src srcend d))
+                  (set! sym-table (htab-copy-into! osyms syms src srcend d))
+                  (set! glob-index (htab-copy-into! ogidx gidx src srcend d))
                   (set! st-procs 0)
                   (set! ip-proc 0)
                   (set! st-idle-proc 0)
@@ -239,8 +329,12 @@
                   (set! st-abort 0)
                   (set! run-done 0)
                   (set! ip-ctx 0)
-                  (world-leave! w))
-                w))))))
+                  (world-leave! nw)
+                  ; le clonage lui-même ne compte pas dans le quota
+                  (set-world-mused! nw 0)
+                  nw)))))))
+
+(define (world-new! size) (world-clone! 0 size 0))
 
 ; --- copie de valeurs entre mondes : constantes du monde source (lues pendant qu'il est actif)
 (struct wconsts nil true false string symbol array bytes character)
@@ -317,7 +411,11 @@
 ; démarre (doit) puis exécute dans w pour un budget ; met à jour l'état
 (define (world-run! w src budget)
   (world-enter! w)
+  (set-world-reason! w 0)
+  (set! world-deadline (if (> (world-timemax w) 0) (+ (clock) (world-timemax w)) 0))
   (let ((ok 1))
+    (if (and src (> (world-srcmax w) 0) (> (str-len src) (world-srcmax w)))
+        (begin (set-world-msg! w (strdup "source too large")) (set! ok 0) (set! src 0)))
     (if src
         (begin
           (set! st-abort 0)
@@ -341,12 +439,12 @@
 
 ; --- primitives (classe World, 98-world.st) : 191-199
 (define (world-copy-out! w v)
-  ; copie la valeur v du monde w dans l'hôte (actif) ; 0 si elle n'est pas copiable
+  ; copie la valeur v du monde w dans l'hôte (actif) ; 0 si elle dépasse la limite de réponse
   (world-enter! w)
   (let ((k (wconsts-current)))
     (world-leave! w)
     (let ((size (world-copy-size k v 0)))
-      (if (< size 0)
+      (if (or (< size 0) (and (> (world-copymax w) 0) (> size (world-copymax w))))
           0
           (begin
             (gc-ensure! (+ 64 size))
@@ -430,7 +528,48 @@
                  (prim-return! argc (if (world-msg w) (st-string (world-msg w)) st-nil))))
              0)))
       ((= n 199)
-       ; code de l'erreur fatale d'un monde mort (2 tas plein, 3 doesNotUnderstand, 9 erreur), 0 sinon
+       ; code de l'erreur fatale d'un monde mort (2 tas plein, 3 doesNotUnderstand, 4 mémoire Lisp,
+       ; 9 erreur), 0 sinon
        (let ((w (world-at (arg! argc 1))))
          (if w (prim-return! argc (st-int (world-code w))) 0)))
+      ((= n 201)
+       ; World class>>primConfigure: poignée key: k value: n : 1 quota de mémoire Lisp (octets),
+       ; 2 sortie max, 3 réponse max (octets), 4 temps max d'une évaluation (µs), 5 source max,
+       ; 6 scellé (0/1) ; 0 = sans limite
+       (let ((w (world-at (arg! argc 1))) (k (arg! argc 2)) (v (arg! argc 3)))
+         (if (and w (int? k) (int? v) (>= (int-val v) 0) (= world-cur 0))
+             (let ((x (int-val v)) (key (int-val k)))
+               (cond ((= key 1) (set-world-mquota! w x))
+                     ((= key 2) (set-world-outmax! w x))
+                     ((= key 3) (set-world-copymax! w x))
+                     ((= key 4) (set-world-timemax! w x))
+                     ((= key 5) (set-world-srcmax! w x))
+                     ((= key 6) (set-world-sealed! w (!= x 0))))
+               (if (and (>= key 1) (<= key 6)) (prim-return! argc v) 0))
+             0)))
+      ((= n 202)
+       ; World class>>primClone: poignée-ou-nil size: octets from: source-ou-nil : nouveau monde
+       ; (nil) ou remise à zéro du monde (mêmes blocs, même taille ; limites gardées), clone de
+       ; l'hôte (nil) ou du monde source ; poignée ou nil
+       (let ((h (arg! argc 1)) (sz (arg! argc 2)) (sh (arg! argc 3)))
+         (let ((w (if (= h st-nil) 0 (world-at h))) (srcw (if (= sh st-nil) 0 (world-at sh))))
+           (if (and (int? sz) (> (int-val sz) 0) (= world-cur 0)
+                    (or (= h st-nil) w) (or (= sh st-nil) (and srcw (!= (world-state srcw) world-dead-state)))
+                    (or (= w 0) (!= w srcw)))
+               (let ((r (world-clone! w (& (int-val sz) -8) srcw)))
+                 (prim-return! argc (cond ((= r 0) st-nil) (w (arg! argc 1)) (else (world-register! r)))))
+               0))))
+      ((= n 203)
+       ; World class>>primInfo: poignée key: k : 1 mémoire Lisp utilisée, 2 sortie tronquée (0/1),
+       ; 3 raison de la dernière suspension (0 budget, 1 temps), 4 taille du tas ; 11-16 limites
+       (let ((w (world-at (arg! argc 1))) (k (arg! argc 2)))
+         (if (and w (int? k))
+             (let ((key (int-val k)))
+               (prim-return! argc (st-int (cond ((= key 1) (world-mused w)) ((= key 2) (world-outcut w))
+                                               ((= key 3) (world-reason w)) ((= key 4) (world-size w))
+                                               ((= key 11) (world-mquota w)) ((= key 12) (world-outmax w))
+                                               ((= key 13) (world-copymax w)) ((= key 14) (world-timemax w))
+                                               ((= key 15) (world-srcmax w)) ((= key 16) (if (world-sealed w) 1 0))
+                                               (else -1)))))
+             0)))
       (else prim-unknown))))

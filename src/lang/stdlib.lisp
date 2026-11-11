@@ -9,6 +9,13 @@
         0
         (begin (set! heap-ptr (+ p n)) p))))
 
+; comme malloc, mais arrête le programme (trap 2) si la mémoire manque : pour les structures de la
+; bibliothèque, qui ne testent pas le résultat (un 0 ferait écrire sur les globales)
+(define (xmalloc n)
+  (let ((p (malloc n)))
+    (if (= p 0) (trap 2))
+    p))
+
 ; --- numérique
 (define (abs x) (if (< x 0) (- x) x))
 (define (min a b) (if (< a b) a b))
@@ -43,7 +50,7 @@
 
 ; --- listes chaînées (fin de liste = 0)
 (define (cons a d)
-  (let ((p (malloc 16)))
+  (let ((p (xmalloc 16)))
     (store p a)
     (store (+ p 8) d)
     p))
@@ -67,10 +74,10 @@
 (struct vec data len cap)
 
 (define (vec-new)
-  (let ((v (malloc (sizeof vec))))
+  (let ((v (xmalloc (sizeof vec))))
     (set-vec-cap! v 4)
     (set-vec-len! v 0)
-    (set-vec-data! v (malloc 32))
+    (set-vec-data! v (xmalloc 32))
     v))
 
 (define (vec-get v i) (aref (vec-data v) i))
@@ -79,7 +86,7 @@
 (define (vec-push! v x)
   (let ((n (vec-len v)))
     (if (= n (vec-cap v))
-        (let ((d (malloc (* 16 (vec-cap v)))))
+        (let ((d (xmalloc (* 16 (vec-cap v)))))
           (memcpy d (vec-data v) (* 8 n))
           (set-vec-data! v d)
           (set-vec-cap! v (* 2 (vec-cap v)))))
@@ -96,10 +103,10 @@
 (struct sbuf data len cap)
 
 (define (sb-new)
-  (let ((b (malloc (sizeof sbuf))))
+  (let ((b (xmalloc (sizeof sbuf))))
     (set-sbuf-cap! b 16)
     (set-sbuf-len! b 0)
-    (set-sbuf-data! b (malloc 16))
+    (set-sbuf-data! b (xmalloc 16))
     b))
 
 ; place pour `need` octets de plus et le 0 final
@@ -108,7 +115,7 @@
     (if (>= (+ n need) cap)
         (begin
           (while (>= (+ n need) cap) (set! cap (* 2 cap)))
-          (let ((d (malloc cap)))
+          (let ((d (xmalloc cap)))
             (memcpy d (sbuf-data b) n)
             (set-sbuf-data! b d)
             (set-sbuf-cap! b cap))))))
@@ -151,7 +158,7 @@
 ; copie d'une chaîne
 (define (strdup s)
   (let ((n (strlen s)))
-    (memcpy (malloc (+ n 1)) s (+ n 1))))
+    (memcpy (xmalloc (+ n 1)) s (+ n 1))))
 
 ; --- table de hachage à adressage ouvert ; clés non nulles
 ; mode 0 : clés entières ; mode 1 : clés chaînes (comparées par contenu ; le hachage de chaque clé
@@ -159,7 +166,7 @@
 (struct htab keys vals cap count mode hashes)
 
 (define (hash-new mode)
-  (let ((h (malloc (sizeof htab))))
+  (let ((h (xmalloc (sizeof htab))))
     (set-htab-mode! h mode)
     (hash-init! h 8)
     h))
@@ -167,9 +174,9 @@
 (define (hash-init! h cap)
   (set-htab-cap! h cap)
   (set-htab-count! h 0)
-  (set-htab-keys! h (malloc (* 8 cap)))
-  (set-htab-vals! h (malloc (* 8 cap)))
-  (set-htab-hashes! h (if (= (htab-mode h) 1) (malloc (* 8 cap)) 0))
+  (set-htab-keys! h (xmalloc (* 8 cap)))
+  (set-htab-vals! h (xmalloc (* 8 cap)))
+  (set-htab-hashes! h (if (= (htab-mode h) 1) (xmalloc (* 8 cap)) 0))
   (mem-fill! (htab-keys h) cap 0))
 
 (define (hash-of h k)

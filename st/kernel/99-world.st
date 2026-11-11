@@ -15,15 +15,45 @@ Error subclass: WorldError [ ]
 Object subclass: World [
   | handle |
   DefaultBudget := 10000000.
+  Template := nil.
+  TooLarge := nil.
   World class >> primNew: n [ <primitive: 191> ^nil ]
   World class >> primRun: h source: s budget: n [ <primitive: 192> ^nil ]
   World class >> primState: h [ <primitive: 193> ^nil ]
   World class >> primOutput: h [ <primitive: 194> ^'' ]
-  World class >> primResult: h [ <primitive: 195> ^nil ]
-  World class >> primAt: h name: n [ <primitive: 196> ^nil ]
+  World class >> primResult: h [ <primitive: 195> ^self tooLarge ]
+  World class >> primAt: h name: n [ <primitive: 196> ^self tooLarge ]
   World class >> primAt: h name: n put: v [ <primitive: 197> ^nil ]
   World class >> primMessage: h [ <primitive: 198> ^nil ]
   World class >> primCode: h [ <primitive: 199> ^0 ]
+  World class >> primConfigure: h key: k value: v [ <primitive: 201> ^nil ]
+  World class >> primClone: h size: n from: src [ <primitive: 202> ^nil ]
+  World class >> primInfo: h key: k [ <primitive: 203> ^nil ]
+  "valeur rendue quand la réponse dépasse la limite (distincte de toute valeur copiée)"
+  World class >> tooLarge [ ^TooLarge ifNil: [TooLarge := Object new] ]
+
+  "--- modèle propre : clone de l'hôte fait juste après le chargement du noyau (avant toute donnée
+   de l'utilisateur : presse-papiers, Workspaces, environnement…) ; les mondes qui doivent être
+   isolés des données de la session en sont clonés"
+  World class >> makeTemplate: heapBytes [
+    | h |
+    h := self primNew: heapBytes.
+    h isNil ifTrue: [^nil].
+    Template := self basicNew setHandle: h.
+    ^Template
+  ]
+  World class >> template [ ^Template ]
+  "nouveau monde cloné du monde source (nil : de l'hôte)"
+  World class >> cloneOf: aWorld size: heapBytes [
+    | h |
+    h := self primClone: nil size: heapBytes from: (aWorld isNil ifTrue: [nil] ifFalse: [aWorld handle]).
+    h isNil ifTrue: [^WorldError signal: 'conteneur impossible : tas trop petit ou mémoire insuffisante'].
+    ^self basicNew setHandle: h
+  ]
+  World class >> fromTemplate: heapBytes [
+    Template isNil ifTrue: [^WorldError signal: 'pas de modèle de conteneur (World makeTemplate:)'].
+    ^self cloneOf: Template size: heapBytes
+  ]
   "budget par défaut d'une évaluation (bytecodes)"
   World class >> defaultBudget [ ^DefaultBudget ]
   World class >> defaultBudget: n [ DefaultBudget := n ]
@@ -37,6 +67,48 @@ Object subclass: World [
   World class >> new [ ^self new: 8388608 ]
   setHandle: h [ handle := h ]
   handle [ ^handle ]
+  isTemplate [ ^self == Template ]
+
+  "--- remise à zéro : le monde redevient un clone de la source (nil : l'hôte) dans ses blocs (pas de
+   nouvelle mémoire ; ses limites sont gardées)"
+  resetFrom: aWorld [
+    | r |
+    r := World primClone: handle size: self size from: (aWorld isNil ifTrue: [nil] ifFalse: [aWorld handle]).
+    r isNil ifTrue: [^WorldError signal: 'remise à zéro impossible'].
+    ^self
+  ]
+  resetFromTemplate [
+    Template isNil ifTrue: [^WorldError signal: 'pas de modèle de conteneur'].
+    ^self resetFrom: Template
+  ]
+  size [ ^World primInfo: handle key: 4 ]
+
+  "--- limites (0 = aucune) : mémoire Lisp (octets, cumulée depuis la création ou la remise à zéro ;
+   dépassée : le monde meurt), sortie (octets ; au-delà elle est tronquée), réponse (octets copiés
+   vers l'hôte ; au-delà : WorldError), temps d'une évaluation (ms ; dépassé : suspendue, raison
+   #time), source (octets, aussi pour les compilations faites dans le monde), scellé (pas de
+   modification des classes, méthodes ni globales)"
+  configure: key value: n [
+    (World primConfigure: handle key: key value: n) isNil ifTrue: [^WorldError signal: 'limite invalide'].
+    ^n
+  ]
+  lispQuota: bytes [ self configure: 1 value: bytes ]
+  outputLimit: bytes [ self configure: 2 value: bytes ]
+  resultLimit: bytes [ self configure: 3 value: bytes ]
+  timeLimit: ms [ self configure: 4 value: ms * 1000 ]
+  "limite du source de l'utilisateur ; la primitive reçoit en plus la marge de l'enveloppe (wrap:)"
+  sourceLimit: bytes [ self configure: 5 value: (bytes = 0 ifTrue: [0] ifFalse: [bytes + 1024]) ]
+  sealed: aBoolean [ self configure: 6 value: (aBoolean ifTrue: [1] ifFalse: [0]) ]
+  lispQuota [ ^World primInfo: handle key: 11 ]
+  outputLimit [ ^World primInfo: handle key: 12 ]
+  resultLimit [ ^World primInfo: handle key: 13 ]
+  timeLimit [ ^(World primInfo: handle key: 14) // 1000 ]
+  sourceLimit [ | n | n := World primInfo: handle key: 15. ^n = 0 ifTrue: [0] ifFalse: [n - 1024] ]
+  isSealed [ ^(World primInfo: handle key: 16) = 1 ]
+  "mémoire Lisp consommée (octets) ; sortie tronquée ; raison de la dernière suspension"
+  lispUsed [ ^World primInfo: handle key: 1 ]
+  outputTruncated [ ^(World primInfo: handle key: 2) = 1 ]
+  suspendReason [ ^(World primInfo: handle key: 3) = 1 ifTrue: [#time] ifFalse: [#budget] ]
   "#ready, #suspended (budget épuisé), #done, #dead"
   state [ ^#(#ready #suspended #done #dead) at: (World primState: handle) + 1 ]
   isDead [ ^self state == #dead ]
@@ -48,6 +120,7 @@ Object subclass: World [
     c := World primCode: handle.
     c = 2 ifTrue: [^'tas plein'].
     c = 3 ifTrue: [^'message non compris (erreur du runtime)'].
+    c = 4 ifTrue: [^'mémoire Lisp épuisée (quota)'].
     c = 0 ifTrue: [^nil].
     ^'erreur fatale'
   ]
@@ -55,7 +128,12 @@ Object subclass: World [
 
   "--- évaluation"
   evaluate: aString [ ^self evaluate: aString budget: DefaultBudget ]
-  evaluate: aString budget: n [ ^self finish: (World primRun: handle source: (self wrap: aString) budget: n) ]
+  evaluate: aString budget: n [
+    | lim |
+    lim := self sourceLimit.
+    (lim > 0 and: [aString size > lim]) ifTrue: [^WorldError signal: 'source trop grande (' , aString size printString , ' octets)'].
+    ^self finish: (World primRun: handle source: (self wrap: aString) budget: n)
+  ]
   "continue une évaluation suspendue"
   resume: n [
     self isSuspended ifFalse: [^WorldError signal: 'aucune évaluation suspendue'].
@@ -79,6 +157,7 @@ Object subclass: World [
     status = -1 ifTrue: [^WorldError signal: 'conteneur mort : ' , (self deathReason ifNil: ['?'])].
     status = 0 ifTrue: [^nil].
     r := World primResult: handle.
+    r == World tooLarge ifTrue: [^WorldError signal: 'réponse trop grande'].
     (r isKindOf: Array) ifFalse: [^r].
     (r at: 3) isNil ifFalse: [^WorldError signal: (r at: 3)].
     "valeur non copiable (devenue nil) : son printString"
@@ -87,10 +166,21 @@ Object subclass: World [
   ]
 
   "--- globales du monde (valeurs copiées)"
-  at: aName [ ^World primAt: handle name: aName asString ]
+  at: aName [
+    | r |
+    r := World primAt: handle name: aName asString.
+    r == World tooLarge ifTrue: [^WorldError signal: 'valeur trop grande ou monde invalide'].
+    ^r
+  ]
   at: aName put: aValue [
     self isDead ifTrue: [^WorldError signal: 'conteneur mort'].
     World primAt: handle name: aName asString put: aValue.
     ^aValue
   ]
+]
+
+"modèle propre des conteneurs, fait à la fin du chargement du noyau (dernier fichier) : avant toute
+ donnée de la session ; la plus petite taille qui contient le noyau"
+Eval [
+  #(3145728 4194304 6291456 8388608) do: [:n | World template isNil ifTrue: [World makeTemplate: n]]
 ]

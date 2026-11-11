@@ -1,0 +1,54 @@
+300000
+7
+true
+'conteneur mort : mémoire Lisp épuisée (quota)'
+true
+'mémoire Lisp épuisée (quota)'
+7
+#ready
+0
+300000
+42
+'conteneur mort : mémoire Lisp épuisée (quota)'
+1
+100
+true
+'court'
+'réponse trop grande'
+'réponse trop grande'
+1
+'valeur trop grande ou monde invalide'
+5
+nil
+true
+#time
+nil
+#budget
+200
+'source trop grande (300 octets)'
+'cannot compile'
+2
+true
+12
+#refuse
+#refuse
+#refuse
+#refuse
+#refuse
+#refuse
+false
+'3'
+true
+true
+false
+'motdepasse'
+true
+false
+true
+false
+4
+2
+3145728
+#refuse
+'motdepasse'
+#HostOnly

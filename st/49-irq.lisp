@@ -152,7 +152,7 @@
   (let ((g (if (and (> n 0) (< n prim-max)) (aref u8 prim-group n) 0)))
     (cond
      ; conteneur : primitives refusées (terminal, interruptions, fichiers…) : la primitive échoue
-     ((and world-cur (world-denied? n)) 0)
+     ((and world-cur (world-denied? n argc)) 0)
      ((> g 0) (call (aref prim-groups g) n argc))
      (else
       (let ((r prim-unknown) (k 1))

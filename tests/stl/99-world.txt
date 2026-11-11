@@ -1,4 +1,4 @@
-World(0 #ready)
+World(1 #ready)
 #ready
 7
 42

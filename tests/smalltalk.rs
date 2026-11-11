@@ -162,7 +162,9 @@ fn run_stl(t: &Path, runtime: &[String], kernel: &[String]) -> Result<(), String
     driver.push_str(&format!("(if (= (st-load! {}) 0) (trap 9))\n", lisp_string(&program)));
     let mut srcs: Vec<&str> = runtime.iter().map(String::as_str).collect();
     srcs.push(&driver);
-    let opts = CompileOptions { heap_cells: 1 << 23, prelude: true };
+    // 128 Mo de mémoire Lisp (allouée paresseusement) : tas Smalltalk de 2 × 16 Mo, noyau, et
+    // quelques conteneurs (tests des mondes)
+    let opts = CompileOptions { heap_cells: 1 << 24, prelude: true };
     let compiled = compile_many(&srcs, &opts).map_err(|e| format!("{name}: {e}"))?;
     let mut vm = compiled.vm(1 << 16).unwrap();
     vm.set_fs(Box::new(vm::fs::MemFs::new().with_env("HOME", "/home")));
