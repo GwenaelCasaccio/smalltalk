@@ -313,7 +313,7 @@ Object subclass: Inspector [
  Il travaille sur un environnement de miroirs (93-mirror.st) : le système vivant par défaut,
  openIn:on: pour un autre (titre « Navigateur : nom »). current = miroir de la classe choisie."
 Object subclass: Browser [
-  | desktop window classList sideList selList source current isMeta env problemList changesTool |
+  | desktop window classList sideList selList source current isMeta env problemList changesTool lastBootstrap |
   Browser class >> openIn: aDesktop [ ^self openIn: aDesktop on: LiveEnvironment default ]
   Browser class >> openIn: aDesktop on: anEnvironment [ ^aDesktop sync: [self new openIn: aDesktop on: anEnvironment] ]
   environment [ ^env ]
@@ -485,6 +485,31 @@ Object subclass: Browser [
     ToolJob run: [[ChangeList from: LiveEnvironment default to: env] on: Error do: [:e | 'Erreur : ' , e messageText]]
       in: desktop then: [:r | self showChanges: r]
   ]
+  "écrit le modèle dans un répertoire et démarre ce noyau dans un processus séparé (Bootstrap,
+   calcul par ToolJob) ; le compte rendu s'ouvre dans une fenêtre"
+  bootstrap [
+    (env isLive or: [(env respondsTo: #writeTo:) not]) ifTrue: [^desktop message: 'Pas de modèle à écrire'].
+    desktop prompt: 'Répertoire du nouveau noyau :' initial: 'bootstrap' then: [:p |
+      p isEmpty ifFalse: [self bootstrapIn: p]]
+  ]
+  bootstrapIn: aPath [
+    | b |
+    b := (Bootstrap on: env) directory: aPath; yourself.
+    desktop message: 'Bootstrap : écriture et démarrage du noyau…'.
+    ToolJob run: [[b run. b] on: Error do: [:e | 'Erreur : ' , e messageText]] in: desktop then: [:r | self showBootstrap: r]
+  ]
+  "dernier compte rendu de bootstrap (Bootstrap), nil si aucun"
+  lastBootstrap [ ^lastBootstrap ]
+  showBootstrap: r [
+    | v |
+    (r isKindOf: String) ifTrue: [^desktop message: r].
+    lastBootstrap := r.
+    v := TextView new.
+    v text: r report.
+    v readOnly: true.
+    desktop open: v title: 'Bootstrap : ' , (r succeeded ifTrue: ['réussi'] ifFalse: ['échec']).
+    desktop message: (r succeeded ifTrue: ['Bootstrap réussi'] ifFalse: ['Bootstrap en échec (code ' , r status printString , ')'])
+  ]
   "dernière fenêtre de différences (ChangesTool), nil si aucune"
   changesTool [ ^changesTool ]
   showChanges: aChangeList [
@@ -535,7 +560,8 @@ Object subclass: Browser [
     env isLive ifFalse: [
       r add: 'Nouvelle classe' -> [self newClass];
         add: 'Vérifier le modèle' -> [self verifyModel];
-        add: 'Différences avec le système vivant' -> [self showDifferences]].
+        add: 'Différences avec le système vivant' -> [self showDifferences];
+        add: 'Bootstrap (écrire et essayer)…' -> [self bootstrap]].
     r add: 'Supprimer la méthode' -> [self removeSelected];
       add: 'Senders' -> [self sendersOfSelected];
       add: 'Implementors' -> [self implementorsOfSelected];

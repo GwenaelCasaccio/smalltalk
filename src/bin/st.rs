@@ -17,6 +17,11 @@ Charge le noyau Smalltalk (st/kernel/*.st) puis les FILE dans l'ordre, et exécu
   --no-kitty     n'active pas le protocole clavier kitty (⌘ non détecté)
   --profile      compte les instructions de la VM par fonction Lisp à partir de la fin du
                  chargement du noyau (rapport sur stderr)
+  --kernel DIR   charge le noyau Smalltalk depuis DIR/*.st au lieu de st/kernel (bootstrap d'un
+                 noyau écrit par un modèle : ModelEnvironment writeTo:, Bootstrap)
+
+Après le noyau, les globales StExecutable (chemin de ce programme) et KernelDirectory (répertoire
+du noyau chargé) sont définies.
 
 Codes de sortie : 0 succès, 1 erreur d'usage/lecture/compilation, 2 erreur d'exécution.";
 
@@ -26,6 +31,11 @@ fn files_in(dir: &Path, ext: &str) -> Vec<PathBuf> {
         .unwrap_or_default();
     v.sort();
     v
+}
+
+/// Littéral de chaîne Smalltalk (apostrophes doublées).
+fn st_string(s: &str) -> String {
+    format!("'{}'", s.replace('\'', "''"))
 }
 
 fn lisp_string(s: &str) -> String {
@@ -54,6 +64,7 @@ fn run() -> Result<ExitCode, String> {
     let mut gui = false;
     let mut kitty = true;
     let mut profile = false;
+    let mut kernel_dir: Option<PathBuf> = None;
     let mut args = std::env::args().skip(1);
     while let Some(a) = args.next() {
         match a.as_str() {
@@ -68,6 +79,7 @@ fn run() -> Result<ExitCode, String> {
             }
             "--no-kitty" => kitty = false,
             "--profile" => profile = true,
+            "--kernel" => kernel_dir = Some(PathBuf::from(args.next().ok_or("--kernel expects a directory")?)),
             "--heap" => {
                 heap = args.next().and_then(|v| v.parse().ok()).ok_or("--heap expects a positive integer")?;
             }
@@ -80,8 +92,21 @@ fn run() -> Result<ExitCode, String> {
     }
     let root = Path::new(env!("CARGO_MANIFEST_DIR"));
     let runtime = files_in(&root.join("st"), "lisp").iter().map(|p| read(p)).collect::<Result<Vec<_>, _>>()?;
-    let kernel_files = files_in(&root.join("st/kernel"), "st").len();
-    let mut sources = files_in(&root.join("st/kernel"), "st").iter().map(|p| read(p)).collect::<Result<Vec<_>, _>>()?;
+    let kdir = kernel_dir.unwrap_or_else(|| root.join("st/kernel"));
+    let kdir = fs::canonicalize(&kdir).map_err(|e| format!("{}: {e}", kdir.display()))?;
+    let kernel = files_in(&kdir, "st");
+    if kernel.is_empty() {
+        return Err(format!("{}: no kernel files (*.st)", kdir.display()));
+    }
+    let mut sources = kernel.iter().map(|p| read(p)).collect::<Result<Vec<_>, _>>()?;
+    // globales du système : programme et noyau (bootstrap d'un autre noyau, Bootstrap)
+    let exe = std::env::current_exe().map(|p| p.display().to_string()).unwrap_or_default();
+    sources.push(format!(
+        "Smalltalk at: #StExecutable put: {}.\nSmalltalk at: #KernelDirectory put: {}.\n",
+        st_string(&exe),
+        st_string(&kdir.display().to_string())
+    ));
+    let kernel_files = sources.len();
     for f in &files {
         sources.push(read(Path::new(f))?);
     }

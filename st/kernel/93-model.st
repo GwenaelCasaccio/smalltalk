@@ -20,7 +20,7 @@ Error subclass: ModelError [ ]
 
 "une méthode du modèle : sélecteur, source, côté classe, unité d'origine"
 Object subclass: ModelMethod [
-  | selector source classSide unit warnings |
+  | selector source classSide unit warnings order |
   ModelMethod class >> selector: aSymbol source: aString classSide: aBoolean unit: aName [
     ^self new setSelector: aSymbol source: aString classSide: aBoolean unit: aName
   ]
@@ -31,6 +31,9 @@ Object subclass: ModelMethod [
   source [ ^source ]
   isClassSide [ ^classSide ]
   unit [ ^unit ]
+  "rang de chargement (ordre des méthodes quand une unité est réécrite)"
+  order [ ^order ifNil: [0] ]
+  order: anInteger [ order := anInteger ]
   "noms en majuscule inconnus du modèle à la dernière compilation"
   warnings [ ^warnings ifNil: [#()] ]
   warnings: anArray [ warnings := anArray ]
@@ -104,7 +107,7 @@ Object subclass: ModelClass [
 ]
 
 Environment subclass: ModelEnvironment [
-  | name classes units unitIndex base baseGlobals complete |
+  | name classes units unitIndex base baseGlobals complete unitTexts dirtyUnits loading counter |
   ModelEnvironment class >> named: aString [ ^self new setName: aString ]
   "copie du système vivant"
   ModelEnvironment class >> fromLive [
@@ -123,13 +126,31 @@ Environment subclass: ModelEnvironment [
     aCollection do: [:p | env loadFile: p].
     ^env
   ]
+  "modèle des fichiers *.st d'un répertoire, dans l'ordre alphabétique (comme le chargement du noyau)"
+  ModelEnvironment class >> fromDirectory: aPath [
+    | dir names env |
+    dir := Fs absolute: aPath.
+    names := ((Fs names: dir) select: [:n | n endsWith: '.st']) asArray sort; yourself.
+    env := self fromFiles: (names collect: [:n | dir , '/' , n]).
+    env name: dir.
+    ^env
+  ]
+  "modèle du noyau en cours (répertoire KernelDirectory, défini par la CLI st)"
+  ModelEnvironment class >> kernel [
+    | d |
+    d := Smalltalk at: #KernelDirectory ifAbsent: [nil].
+    d isNil ifTrue: [^ModelError signal: 'KernelDirectory inconnu (lancer st)'].
+    ^(self fromDirectory: d) name: 'noyau'; yourself
+  ]
   ModelEnvironment class >> primParse: aString [ <primitive: 181> ^self error: 'cannot parse' ]
   ModelEnvironment class >> primParseMethod: aString [ <primitive: 182> ^self error: 'cannot parse' ]
   setName: aString [
     name := aString.
     classes := Dictionary new.
     units := OrderedCollection new.
-    unitIndex := Dictionary new
+    unitIndex := Dictionary new.
+    unitTexts := Dictionary new.
+    dirtyUnits := Set new
   ]
   name [ ^name ]
   name: aString [ name := aString ]
@@ -200,9 +221,23 @@ Environment subclass: ModelEnvironment [
     c classVarNames: cvars.
     (c isImported or: [c unit isNil]) ifTrue: [c unit: aName].
     c imported: false.
+    self touchUnit: c unit.
     ^c
   ]
-  removeClassNamed: aString [ classes removeKey: aString ]
+  removeClassNamed: aString [
+    self unitsMentioning: aString do: [:u | self touchUnit: u].
+    classes removeKey: aString
+  ]
+
+  "--- unités modifiées (réécrites depuis le modèle par writeTo:) ; les autres sont recopiées"
+  nextOrder [ counter := (counter ifNil: [0]) + 1. ^counter ]
+  touchUnit: aName [ (aName isNil or: [loading == true]) ifFalse: [dirtyUnits add: aName] ]
+  isUnitDirty: aName [ ^(dirtyUnits includes: aName) or: [(unitTexts includesKey: aName) not] ]
+  unitsMentioning: aClassName do: aBlock [
+    units do: [:u |
+      (u value anySatisfy: [:it | ((it at: 1) == #define or: [(it at: 1) == #extend]) and: [(it at: 2) = aClassName]])
+        ifTrue: [aBlock value: u key]]
+  ]
 
   "--- chargement de sources"
   load: aString unit: aName [
@@ -211,7 +246,12 @@ Environment subclass: ModelEnvironment [
     (items size = 3 and: [(items at: 1) == #error])
       ifTrue: [^ModelError signal: aName , ':' , (items at: 2) printString , ': ' , (items at: 3)].
     u := self unitNamed: aName.
-    items do: [:it | self loadItem: it into: u unit: aName]
+    "texte d'origine : une unité qui n'est pas modifiée est réécrite telle quelle (commentaires gardés)"
+    (unitTexts includesKey: aName) ifTrue: [dirtyUnits add: aName].
+    unitTexts at: aName put: aString.
+    "le chargement ne marque pas les unités comme modifiées"
+    loading := true.
+    [items do: [:it | self loadItem: it into: u unit: aName]] ensure: [loading := false]
   ]
   loadFile: aPath [
     | p i |
@@ -239,7 +279,7 @@ Environment subclass: ModelEnvironment [
     (it at: 6) do: [:p | c addClassVar: (p at: 1) init: (p at: 2)].
     (it at: 7) do: [:m |
       (c methodsFor: (m at: 1)) at: (m at: 2)
-        put: (ModelMethod selector: (m at: 2) source: (m at: 3) classSide: (m at: 1) unit: aName)]
+        put: ((ModelMethod selector: (m at: 2) source: (m at: 3) classSide: (m at: 1) unit: aName) order: self nextOrder; yourself)]
   ]
   "copie d'une classe du système vivant (unité = Nom.st)"
   snapshotClass: aClass [
@@ -381,11 +421,14 @@ ClassMirror subclass: ModelClassMirror [
     m := ModelMethod selector: sel source: ((r at: 3) ifNil: [aString]) classSide: meta
       unit: (old isNil ifTrue: [model unit] ifFalse: [old unit]).
     m warnings: (r at: 4).
+    m order: (old isNil ifTrue: [environment nextOrder] ifFalse: [old order]).
     self methods at: sel put: m.
+    environment touchUnit: m unit.
     ^self methodAt: sel
   ]
   removeSelector: aSymbol [
     (self methods includesKey: aSymbol) ifFalse: [^ModelError signal: 'no method ' , aSymbol].
+    environment touchUnit: (self methods at: aSymbol) unit.
     self methods removeKey: aSymbol.
     ^aSymbol
   ]

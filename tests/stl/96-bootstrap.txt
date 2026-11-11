@@ -1,0 +1,72 @@
+Environment(/k/src)
+('10-a.st' '20-b.st' )
+false
+OrderedCollection ('/k/out1/10-a.st' '/k/out1/20-b.st' )
+true
+true
+false
+true
+false
+OrderedCollection ('10-a.st' '20-b.st' 'zz-model.st' )
+Object subclass: BootA [
+  | x |
+  Count := 0.
+
+  BootA class >> make [ ^self new ]
+
+  x [ ^x ifNil: [0] ]
+]
+
+Eval [ Smalltalk at: #BootReady put: true ]
+
+
+true
+BootB subclass: BootNew [
+  | n |
+
+  n [ ^n ]
+]
+
+Object extend [
+  bootBye [ ^#bye ]
+]
+
+
+'x [ ^x ifNil: [0] ]'
+(#make #other )
+BootB
+'zz-model.st'
+true
+true
+BootA extend [
+  BootA class >> other [ ^2 ]
+  y [ ^#y ]
+]
+
+Object extend [
+  bootHello [ ^#hello ]
+]
+
+Smalltalk at: #BootDoit put: 1.
+
+
+'StExecutable inconnu (lancer st)'
+ProcessResult(echo -> 0)
+'--kernel /k/boot /k/boot/tests/bootstrap-smoke.st /k/t1.st
+'
+true
+0
+'Eval [ Transcript showCr: 'bootstrap ok : ' , Smalltalk allClasses size printString , ' classes' ]'
+('10-a.st' '20-b.st' 'tests' 'zz-model.st' )
+Bootstrap de /k/boot : réussi
+3 fichier(s) écrit(s)
+--kernel /k/boot /k/boot/tests/bootstrap-smoke.st /k/t1.st
+
+false
+'Bootstrap de /k/boot : échec (code '
+true
+'Bootstrap réussi'
+'Bootstrap : réussi'
+true
+true
+'Pas de modèle à écrire'
