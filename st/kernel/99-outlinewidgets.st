@@ -1,0 +1,255 @@
+"Plans (étape 7) : tableaux et blocs de code dans l'outil.
+ - Tableaux : modifications annulables (editCell:col:to:, editInsertRow:at:, editRemoveRow:,
+   editInsertColumnAt:, editRemoveColumn: ; il reste toujours une ligne et une colonne) ; cellule
+   tapée : vide = nil, entier, sinon texte (OutlineTable parseCell:). TableView (détail d'un
+   tableau) : flèches, Tab cellule suivante, Entrée modifier la cellule, o / O ligne dessous /
+   dessus, a / A colonne à droite / à gauche, d supprimer la ligne, x supprimer la colonne, clic =
+   cellule ; Ctrl-Z / Ctrl-Y annulent dans le plan.
+ - Code : CodeBlock evaluate (texte du résultat) par l'évaluateur de son langage (CodeBlock
+   evaluators : #smalltalk = Compiler (sortie du Transcript puis valeur, ou « Erreur : … »), #sh =
+   Fs run: ; extensible : CodeBlock evaluator: #lang put: [:source | texte]). Outil : Ctrl-D évalue
+   le bloc sélectionné (calcul par ToolJob, résultat gardé dans le nœud, annulable), menu « Évaluer
+   tout le code du plan » (une seule annulation : OutlineGroup). Détail d'un bloc : source
+   (éditable) | résultat."
+
+"--- modification groupée : faites dans l'ordre, défaites dans l'ordre inverse"
+OutlineEdit subclass: OutlineGroup [
+  | edits |
+  edits: aCollection [ edits := aCollection asArray ]
+  do [ edits do: [:e | e do] ]
+  undo [ edits reverseDo: [:e | e undo] ]
+  focus [ ^edits isEmpty ifTrue: [nil] ifFalse: [edits first focus] ]
+  label [ ^'groupe' ]
+]
+
+"--- tableaux"
+OutlineTable class extend [
+  "valeur d'une cellule tapée : vide = nil, entier, sinon le texte"
+  parseCell: aString [
+    | t n |
+    t := aString trimSeparators.
+    t isEmpty ifTrue: [^nil].
+    n := t asSignedInteger.
+    ^n isNil ifTrue: [aString] ifFalse: [n]
+  ]
+]
+OutlineTable extend [
+  insertColumnAt: index values: anArray [
+    | k |
+    k := 0.
+    rows := self rows collect: [:r |
+      k := k + 1.
+      (r copyFrom: 1 to: index - 1) , (Array with: (anArray at: k)) , (r copyFrom: index to: r size)]
+  ]
+  hasEditableDetail [ ^true ]
+  detailPaneIn: aTool [ | v | v := TableView new table: self tool: aTool. ^Array with: v with: v ]
+  editCell: r col: c to: aValue [ ^OutlineTableCell new table: self row: r col: c value: aValue ]
+  editInsertRow: anArray at: index [ ^OutlineTableRows new table: self index: index row: anArray insert: true ]
+  editRemoveRow: index [ ^self height <= 1 ifTrue: [nil] ifFalse: [OutlineTableRows new table: self index: index row: nil insert: false] ]
+  editInsertColumnAt: index [ ^OutlineTableColumns new table: self index: index insert: true ]
+  editRemoveColumn: index [ ^self width <= 1 ifTrue: [nil] ifFalse: [OutlineTableColumns new table: self index: index insert: false] ]
+]
+
+OutlineEdit subclass: OutlineTableCell [
+  | table row col old new |
+  table: t row: r col: c value: v [ table := t. row := r. col := c. new := v ]
+  do [ old := table at: row at: col. table at: row at: col put: new ]
+  undo [ table at: row at: col put: old ]
+  focus [ ^table ]
+  label [ ^'cellule' ]
+]
+OutlineEdit subclass: OutlineTableRows [
+  | table index row insert |
+  table: t index: i row: anArray insert: aBoolean [ table := t. index := i. row := anArray. insert := aBoolean ]
+  do [ insert ifTrue: [self add] ifFalse: [self drop] ]
+  undo [ insert ifTrue: [self drop] ifFalse: [self add] ]
+  add [ table insertRow: (row ifNil: [Array new: table width]) at: index ]
+  drop [ row := (table rows at: index) copy. table removeRow: index ]
+  focus [ ^table ]
+  label [ ^'ligne' ]
+]
+OutlineEdit subclass: OutlineTableColumns [
+  | table index values insert |
+  table: t index: i insert: aBoolean [ table := t. index := i. insert := aBoolean ]
+  do [ insert ifTrue: [self add] ifFalse: [self drop] ]
+  undo [ insert ifTrue: [self drop] ifFalse: [self add] ]
+  add [ table insertColumnAt: index values: (values ifNil: [Array new: table height]) ]
+  drop [ values := (table column: index) asArray. table removeColumn: index ]
+  focus [ ^table ]
+  label [ ^'colonne' ]
+]
+
+"grille d'un tableau : ligne 1 = en-tête (gras, suivie d'un trait) ; curseur (ligne, colonne)"
+View subclass: TableView [
+  | table tool row col top |
+  MaxWidth := 24.
+  table: aTable tool: aTool [ table := aTable. tool := aTool. row := 1. col := 1. top := 0 ]
+  table [ ^table ]
+  canFocus [ ^true ]
+  wantsTab [ ^true ]
+  row [ ^row ]
+  col [ ^col ]
+  "le défilement suit le curseur au dessin (hauteur réelle connue)"
+  row: r col: c [
+    row := (r max: 1) min: table height.
+    col := (c max: 1) min: table width
+  ]
+  restoreFrom: aTableView [ top := aTableView topRow. self row: aTableView row col: aTableView col ]
+  topRow [ ^top ]
+  cellText: v [ ^table cellText: v ]
+  "largeur de chaque colonne (au moins 1, au plus MaxWidth)"
+  widths [ ^(1 to: table width) collect: [:c | (((table column: c) inject: 1 into: [:m :v | m max: (Utf8 columnsOf: (self cellText: v))]) min: MaxWidth)] ]
+  "n = lignes de données visibles (hors en-tête et trait)"
+  scrollToCursorIn: n [
+    top := (top min: (table height - 1 - n max: 0)) max: 0.
+    row <= 1 ifTrue: [^self].
+    row - 2 < top ifTrue: [top := row - 2].
+    row - 2 >= (top + n) ifTrue: [top := row - 1 - n]
+  ]
+  drawOn: c [
+    | t ws y |
+    t := self theme.
+    c fill: c bounds attr: t normal.
+    self scrollToCursorIn: (c height - 2 max: 1).
+    ws := self widths.
+    self drawRow: 1 widths: ws y: 0 on: c header: true.
+    c text: (String new: ((ws inject: 1 into: [:s :w | s + w + 3]) min: c width) withAll: $-) x: 0 y: 1 attr: t dim.
+    y := 2.
+    top + 2 to: table height do: [:r |
+      y < c height ifTrue: [self drawRow: r widths: ws y: y on: c header: false].
+      y := y + 1]
+  ]
+  drawRow: r widths: ws y: y on: c header: isHeader [
+    | t x attr cell |
+    t := self theme.
+    x := 0.
+    c text: '|' x: x y: y attr: t dim.
+    ws doWithIndex: [:w :k |
+      cell := self cellText: (table at: r at: k).
+      attr := (r = row and: [k = col])
+        ifTrue: [focused ifTrue: [t selectedFocus] ifFalse: [t selected]]
+        ifFalse: [isHeader ifTrue: [t normal + Attr bold] ifFalse: [t normal]].
+      c text: ' ' , cell x: x + 1 y: y width: w + 2 attr: attr.
+      x := x + w + 3.
+      c text: '|' x: x y: y attr: t dim]
+  ]
+  handleKey: ev [
+    | k |
+    k := Key code: ev.
+    k = Key up ifTrue: [self row: row - 1 col: col. ^true].
+    k = Key down ifTrue: [self row: row + 1 col: col. ^true].
+    k = Key left ifTrue: [self row: row col: col - 1. ^true].
+    k = Key right ifTrue: [self row: row col: col + 1. ^true].
+    (k = Key tab and: [(Key shift: ev) not]) ifTrue: [
+      col < table width ifTrue: [self row: row col: col + 1] ifFalse: [self row: row + 1 col: 1]. ^true].
+    k = Key enter ifTrue: [tool editCellIn: self. ^true].
+    (Key isPlain: ev) ifFalse: [^false].
+    k = $o value ifTrue: [tool tableEdit: (table editInsertRow: (Array new: table width) at: row + 1) row: row + 1 col: col. ^true].
+    k = $O value ifTrue: [tool tableEdit: (table editInsertRow: (Array new: table width) at: row) row: row col: col. ^true].
+    k = $a value ifTrue: [tool tableEdit: (table editInsertColumnAt: col + 1) row: row col: col + 1. ^true].
+    k = $A value ifTrue: [tool tableEdit: (table editInsertColumnAt: col) row: row col: col. ^true].
+    k = $d value ifTrue: [tool tableEdit: (table editRemoveRow: row) row: row col: col. ^true].
+    k = $x value ifTrue: [tool tableEdit: (table editRemoveColumn: col) row: row col: col. ^true].
+    ^false
+  ]
+  handleMouse: m [
+    | x ws c r |
+    (m isPress and: [m isLeft]) ifFalse: [^m isRelease or: [m isDrag]].
+    m y = 1 ifTrue: [^true].
+    r := m y = 0 ifTrue: [1] ifFalse: [m y - 2 + top + 2].
+    ws := self widths.
+    x := 0. c := 0.
+    ws doWithIndex: [:w :k | (c = 0 and: [m x < (x + w + 3)]) ifTrue: [c := k]. x := x + w + 3].
+    c = 0 ifTrue: [c := table width].
+    r <= table height ifTrue: [self row: r col: c].
+    ^true
+  ]
+]
+
+"--- code"
+CodeBlock extend [
+  "langage → [:source | texte du résultat]"
+  Evaluators := nil.
+]
+CodeBlock class extend [
+  evaluators [ ^Evaluators ifNil: [Evaluators := self defaultEvaluators] ]
+  evaluator: aLanguage put: aBlock [ self evaluators at: aLanguage put: aBlock ]
+  defaultEvaluators [
+    | d |
+    d := Dictionary new.
+    d at: #smalltalk put: [:src | | r out v |
+      r := ToolEval evaluate: src for: nil.
+      out := r at: 3.
+      (out notEmpty and: [out last value = 10]) ifTrue: [out := out copyFrom: 1 to: out size - 1].
+      v := (r at: 1) ifTrue: [ToolEval print: (r at: 2) max: 2000] ifFalse: ['Erreur : ' , (r at: 2)].
+      out isEmpty ifTrue: [v] ifFalse: [out , (String with: (Character value: 10)) , v]].
+    d at: #sh put: [:src | | out |
+      out := [Fs run: src] on: Error do: [:e | 'Erreur : ' , e messageText].
+      (out notEmpty and: [out last value = 10]) ifTrue: [out := out copyFrom: 1 to: out size - 1].
+      out].
+    ^d
+  ]
+]
+CodeBlock extend [
+  canEvaluate [ ^CodeBlock evaluators includesKey: self language ]
+  "texte du résultat (évalué dans le processus courant)"
+  evaluate [
+    | e |
+    e := CodeBlock evaluators at: self language ifAbsent: [nil].
+    e isNil ifTrue: [^'Erreur : langage inconnu ' , self language printString].
+    ^e value: self source
+  ]
+  "source (éditable) | résultat"
+  detailPaneIn: aTool [
+    | ed res sp |
+    ed := EditorView new.
+    ed text: self source.
+    ed onChange: [:x | self source: x text. aTool markDirty. aTool tree refreshNode: self].
+    res := TextView new readOnly: true; yourself.
+    res text: (result isNil ifTrue: ['(pas encore évalué : Ctrl-D)'] ifFalse: ['→ ' , result]).
+    sp := SplitView vertical: (Array with: ed with: res).
+    sp weights: #(2 1).
+    ^Array with: sp with: ed
+  ]
+]
+
+OutlineTool extend [
+  "modification d'un tableau depuis sa vue, puis curseur en (r, c)"
+  tableEdit: anEdit row: r col: c [
+    anEdit isNil ifTrue: [^desktop message: 'Impossible ici'].
+    self run: anEdit.
+    (detail isKindOf: TableView) ifTrue: [detail row: r col: c. window focusView: detail]
+  ]
+  editCellIn: aTableView [
+    | t r c |
+    t := aTableView table. r := aTableView row. c := aTableView col.
+    desktop prompt: 'Cellule (' , r printString , ', ' , c printString , ') :' initial: (t cellText: (t at: r at: c)) then: [:s |
+      self tableEdit: (t editCell: r col: c to: (OutlineTable parseCell: s)) row: r col: c]
+  ]
+  "bloc de code du détail, sinon de la sélection"
+  currentCode [
+    (detailNode notNil and: [detailNode isCode]) ifTrue: [^detailNode].
+    ^(self selectedNode notNil and: [self selectedNode isCode]) ifTrue: [self selectedNode] ifFalse: [nil]
+  ]
+  evaluateCode [
+    | n |
+    n := self currentCode.
+    n isNil ifTrue: [^desktop message: 'Ctrl-D : sélectionner un bloc de code'].
+    n canEvaluate ifFalse: [^desktop message: 'Langage inconnu : ' , n language].
+    desktop message: 'Évaluation…'.
+    ToolJob run: [n evaluate] in: desktop then: [:text |
+      self run: (n editSet: #result: get: #result to: text).
+      desktop message: 'Résultat : ' , (text splitLines ifEmpty: [''] ifNotEmpty: [:ls | ls last])]
+  ]
+  "tous les blocs du plan, dans l'ordre ; une seule annulation"
+  evaluateAll [
+    | blocks |
+    blocks := (outline allSelect: [:n | n isCode]) select: [:n | n canEvaluate].
+    blocks isEmpty ifTrue: [^desktop message: 'Aucun bloc de code'].
+    desktop message: 'Évaluation de ' , blocks size printString , ' bloc(s)…'.
+    ToolJob run: [blocks collect: [:b | b evaluate]] in: desktop then: [:texts | | edits |
+      edits := (1 to: blocks size) collect: [:i | (blocks at: i) editSet: #result: get: #result to: (texts at: i)].
+      self run: (OutlineGroup new edits: edits).
+      desktop message: blocks size printString , ' bloc(s) évalué(s)']
+  ]
+]

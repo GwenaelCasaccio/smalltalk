@@ -23,6 +23,21 @@ OutlineNode extend [
   isTextual [ ^false ]
   canRename [ ^self respondsTo: #title: ]
   rename: aString [ self title: aString ]
+  "Entrée donne le focus au détail (au lieu de renommer)"
+  hasEditableDetail [ ^self isTextual ]
+  "panneau du détail dans l'outil : #(vue à placer, vue à focaliser) ; par défaut la description en
+   lecture seule, ou un éditeur pour un nœud textuel"
+  detailPaneIn: aTool [
+    | v |
+    self isTextual ifTrue: [
+      v := EditorView new.
+      v text: self detailText.
+      v onChange: [:x | self detailText: x text. aTool markDirty. aTool tree refreshNode: self].
+      ^Array with: v with: v].
+    v := TextView new readOnly: true; yourself.
+    v text: self outlineDetail.
+    ^Array with: v with: v
+  ]
   progressSuffix [ | p | p := self progress. ^(p at: 2) = 0 ifTrue: [''] ifFalse: [' ' , self progressString] ]
 ]
 Section extend [
@@ -237,7 +252,7 @@ View subclass: OutlineStatus [
 ]
 
 Object subclass: OutlineTool [
-  | desktop window tree detail split body status outline path history savedVersion textDirty |
+  | desktop window tree detail pane detailNode split body status outline path history savedVersion textDirty |
   "touches de l'arbre (focalisé) → sélecteur unaire de l'outil ; extensible : bind:to:"
   Keymap := nil.
   "outils ouverts (retirés à la fermeture de leur fenêtre)"
@@ -341,26 +356,30 @@ Object subclass: OutlineTool [
     desktop invalidate
   ]
 
-  "--- détail : texte éditable (Note, CodeBlock) ou description en lecture seule"
+  "--- détail : panneau choisi par le nœud (detailPaneIn: → #(panneau vue-à-focaliser)) ; un
+   nouveau panneau pour le même nœud reprend l'état de l'ancien (restoreFrom:) et son focus"
+  pane [ ^pane ]
   showDetail: aNode [
-    | v |
-    (aNode notNil and: [aNode isTextual])
-      ifTrue: [
-        v := EditorView new.
-        v text: aNode detailText.
-        v onChange: [:x | aNode detailText: x text. self markDirty. tree refreshNode: aNode]]
-      ifFalse: [
-        v := TextView new readOnly: true; yourself.
-        v text: (aNode isNil ifTrue: ['(plan vide)'] ifFalse: [aNode outlineDetail])].
-    detail := v.
-    split setViews: (Array with: tree with: detail) orientation: #horizontal.
+    | r old same hadFocus |
+    old := detail.
+    same := aNode notNil and: [aNode == detailNode].
+    hadFocus := old notNil and: [window focusView == old].
+    r := aNode isNil
+      ifTrue: [| v | v := TextView new readOnly: true; yourself. v text: '(plan vide)'. Array with: v with: v]
+      ifFalse: [aNode detailPaneIn: self].
+    pane := r at: 1.
+    detail := r at: 2.
+    detailNode := aNode.
+    (same and: [old notNil and: [(old class == detail class) and: [detail respondsTo: #restoreFrom:]]]) ifTrue: [detail restoreFrom: old].
+    split setViews: (Array with: tree with: pane) orientation: #horizontal.
     split weights: #(1 1).
+    (same and: [hadFocus]) ifTrue: [window focusView: detail].
     desktop invalidate
   ]
-  "Entrée : éditer le texte, ou renommer"
+  "Entrée : éditer le détail (nœud textuel ou à panneau éditable), ou renommer"
   editNode: aNode [
     aNode isNil ifTrue: [^self].
-    aNode isTextual ifTrue: [^window focusView: detail].
+    aNode hasEditableDetail ifTrue: [^window focusView: detail].
     self rename
   ]
   rename [
@@ -473,12 +492,18 @@ Object subclass: OutlineTool [
       'Tout plier / déplier (Maj-Tab)' -> [tree toggleAll].
       'Voir le source' -> [self showSource].
       'Agenda du plan' -> [self agenda].
+      'Évaluer le code (Ctrl-D)' -> [self evaluateCode].
+      'Évaluer tout le code du plan' -> [self evaluateAll].
       'Fermer (F4)' -> [desktop close: window]}
   ]
   handleKey: ev [
     | c |
     c := Key code: ev.
     (Key ctrl: ev) ifTrue: [
+      c = 100 ifTrue: [self evaluateCode. ^true].
+      "annuler / rétablir du plan, sauf dans un éditeur de texte (il a les siens)"
+      ((c = 122 or: [c = 121]) and: [(window focusView isKindOf: TextView) not]) ifTrue: [
+        c = 122 ifTrue: [self undo] ifFalse: [self redo]. ^true].
       c = 110 ifTrue: [self newWindow. ^true].
       c = 111 ifTrue: [self open. ^true].
       c = 115 ifTrue: [self save. ^true].

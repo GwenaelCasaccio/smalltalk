@@ -1,0 +1,54 @@
+1000
+OrderedCollection (('banc' 'avant' nil ) ('loop' 1000 nil ) ('fib' 3022 nil ) )
+OrderedCollection (('banc' 'après' ) ('loop' nil ) ('fib' nil ) )
+OrderedCollection (('banc' 'après' ) ('fib' nil ) )
+nil
+nil
+OrderedCollection (('banc' 'avant' ) ('loop' 1280 ) )
+OrderedCollection (('banc' 'après' ) ('fib' nil ) )
+(nil nil 12 -3 'texte' '1a' )
+'7'
+'bonjour
+42'
+'Erreur : division by zero'
+'salut'
+'Erreur : langage inconnu #cobol'
+false
+'ABC'
+true
+true
+║  ▦ tableau (2×3)           │| banc | avant |             ║
+║  » echo hop (sh)           │| loop | 1280  |             ║
+║                            │| fib  | 3022  |             ║
+(2 2 )
+1000
+true
+true
+(2 2 )
+4
+3
+3
+3
+(nil nil 'nouveau' )
+2
+3
+║  ▦ tableau (2×3)           │| banc | avant |             ║
+║  » echo hop (sh)           │| loop | 1000  |             ║
+║                            │| fib  | 3022  |             ║
+4
+OrderedCollection (('banc' 'avant' nil ) ('loop' 1000 nil ) (nil nil nil ) ('fib' 3022 nil ) )
+3
+(1 1 )
+true
+'7'
+'Résultat : 7'
+» 3 + 4 (smalltalk) → 7
+nil
+true
+'3 + 4 * 2'
+'14'
+'Ctrl-D : sélectionner un bloc de code'
+('14' 'hop' )
+'2 bloc(s) évalué(s)'
+('14' nil )
+'14'

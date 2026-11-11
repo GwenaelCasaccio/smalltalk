@@ -65,7 +65,9 @@ deuxième ligne'.
   tree selectNode: (o tasks at: 2).
   tool detail text displayNl.
   tree selectNode: (o allNodes detect: [:n | n isTable]).
-  tool detail text displayNl.
+  "un tableau a sa grille (TableView) ; sa description reste outlineDetail"
+  (tool detail isKindOf: TableView) printNl.
+  tool detail table outlineDetail displayNl.
   tree selectNode: (o allNodes detect: [:n | n isLink]).
   tool detail text displayNl.
   "--- renommer (Ctrl-R) : modifié"

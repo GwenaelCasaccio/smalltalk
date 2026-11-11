@@ -31,6 +31,7 @@ Tâche : Étape 2
 Priorité : aucune
 Échéance : samedi 14 novembre 2026
 Étiquettes : aucune
+true
 | banc | avant | 
 | loop | 1280  | 
 Lien vers [done] #1 Étape 1 :vm:
