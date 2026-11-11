@@ -240,6 +240,9 @@ Object subclass: OutlineTool [
   | desktop window tree detail split body status outline path history savedVersion textDirty |
   "touches de l'arbre (focalisé) → sélecteur unaire de l'outil ; extensible : bind:to:"
   Keymap := nil.
+  "outils ouverts (retirés à la fermeture de leur fenêtre)"
+  Open := nil.
+  OutlineTool class >> openTools [ ^Open ifNil: [Open := OrderedCollection new] ]
   "genres de nœuds insérables : caractère → Association (libellé -> bloc qui crée le nœud) ; la
    majuscule insère comme dernier enfant"
   NodeKinds := nil.
@@ -306,11 +309,14 @@ Object subclass: OutlineTool [
     window menuBlock: [self menuEntries].
     window closeGuard: [:close | self confirmDiscardThen: close].
     window dirtyBlock: [self isModified].
+    window onClose: [:w | self class openTools remove: self ifAbsent: [nil]].
+    self class openTools add: self.
     window focusView: tree.
     self setOutline: anOutline.
     ^self
   ]
   window [ ^window ]
+  desktop [ ^desktop ]
   tree [ ^tree ]
   detail [ ^detail ]
   outline [ ^outline ]
@@ -466,6 +472,7 @@ Object subclass: OutlineTool [
       'Titre du plan…' -> [self renameOutline].
       'Tout plier / déplier (Maj-Tab)' -> [tree toggleAll].
       'Voir le source' -> [self showSource].
+      'Agenda du plan' -> [self agenda].
       'Fermer (F4)' -> [desktop close: window]}
   ]
   handleKey: ev [

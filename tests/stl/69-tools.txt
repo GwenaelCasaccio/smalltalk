@@ -77,5 +77,5 @@ sortie
 => a TextCollector'
 ''
 ('cd to: '/w/b'' '6 * 7' 'nil foo' 'env at: 'A'' 'Transcript showCr: 'sortie'' ':clear' )
-('Workspace' 'Navigateur de classes' 'Transcript' 'Shell' 'Editeur de texte' 'Plans' )
+('Workspace' 'Navigateur de classes' 'Transcript' 'Shell' 'Editeur de texte' 'Plans' 'Agenda' )
 0

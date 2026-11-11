@@ -89,11 +89,11 @@ true
 │ Shell                 │
 │ Editeur de texte      │
 │ Plans                 │
+│ Agenda                │
 │ Bloc-notes            │
 │ Pavage (F2)           │
 │ Aide (F1)             │
-│ Quitter (Ctrl-Q)      │
-└───────────────────────┘Q quitter
+└ Quitter (Ctrl-Q)      ┘Q quitter
 ----
 true
 'Notes'

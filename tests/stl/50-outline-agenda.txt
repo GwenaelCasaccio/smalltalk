@@ -1,0 +1,99 @@
+2026-11-11
+-2
+true
+false
+true
+true
+true
+nil
+true
+('Corriger le bug' 'Écrire les tests' 'Relire' 'Publier' 'Idées' )
+('Corriger le bug' )
+('Écrire les tests' )
+('Écrire les tests' 'Relire' )
+OutlineQuery((tagged vm & open))
+('Corriger le bug' 'Écrire les tests' )
+2
+'Idées'
+('Relire' )
+2
+Agenda(6 tâches)
+2026-11-11
+('Corriger le bug' )
+('Écrire les tests' )
+('Corriger le bug' 'Écrire les tests' 'Relire' )
+('Corriger le bug' 'Écrire les tests' 'Relire' 'Publier' 'Idées' )
+('Idées' )
+(#test #vm )
+('2026-11-08'->1 '2026-11-11'->1 '2026-11-13'->1 '2026-11-21'->1 )
+[todo] #1 Corriger le bug <2026-11-08> :vm: — Projet
+('Corriger le bug' 'Écrire les tests' 'Relire' )
+2
+('Maison' 'Projet' )
+6
+([todo] Courses <2026-11-11> — maison.st [todo] Écrire les tests <2026-11-11> :vm:test: — projet.st )
+1
+([todo] #1 Corriger le bug <2026-11-08> :vm: — projet.st [todo] Courses <2026-11-11> — maison.st [todo] Écrire les tests <2026-11-11> :vm:test: — projet.st [todo] Relire <2026-11-13> — projet.st [todo] Publier <2026-11-21> — projet.st [todo] #2 Idées — projet.st )
+6
+([todo] #1 Corriger le bug <2026-11-08> :vm: — projet.st )
+([todo] Courses <2026-11-11> — maison.st [todo] Écrire les tests <2026-11-11> :vm:test: — projet.st )
+('Corriger le bug' 'Courses' 'Écrire les tests' 'Relire' )
+OrderedCollection ([todo] Écrire les tests <2026-11-11> :vm:test: — projet.st )
+OrderedCollection ('Corriger le bug' )
+OrderedCollection ('Ancien' )
+OrderedCollection ('Corriger le bug' 'Idées' )
+6
+6
+('maison.st' )
+  agenda               open tasks of the outlines (*.st) of the current directory
+  agenda in: dir       open tasks of the outlines of dir
+  agenda file: path    open tasks of one outline
+  agenda overdue       overdue tasks       agenda today    due today
+  agenda week          overdue or due within 7 days
+  agenda tagged: #x    tasks tagged x      agenda all      every task (an Agenda)
+  agenda ==> where: [:e | e priority = 1] ==> sortBy: [:e | e dueKey]
+'Agenda : /notes'
+── En retard ──
+[todo] #1 Corriger le bug <2026-11-08> :vm: — projet.st
+── mercredi 11 novembre 2026 (aujourd'hui) ──
+[todo] Courses <2026-11-11> — maison.st
+[todo] Écrire les tests <2026-11-11> :vm:test: — projet.st
+── jeudi 12 novembre 2026 ──
+── vendredi 13 novembre 2026 ──
+[todo] Relire <2026-11-13> — projet.st
+── samedi 14 novembre 2026 ──
+── dimanche 15 novembre 2026 ──
+── lundi 16 novembre 2026 ──
+── mardi 17 novembre 2026 ──
+'Corriger le bug'
+'[1:Semaine] 2:À faire 3:Fait 4:Étiquettes'
+'1:Semaine [2:À faire] 3:Fait 4:Étiquettes'
+── dimanche 8 novembre 2026 ──
+[todo] #1 Corriger le bug <2026-11-08> :vm: — projet.st
+── mercredi 11 novembre 2026 ──
+[todo] Courses <2026-11-11> — maison.st
+[todo] Écrire les tests <2026-11-11> :vm:test: — projet.st
+── vendredi 13 novembre 2026 ──
+[todo] Relire <2026-11-13> — projet.st
+── samedi 21 novembre 2026 ──
+[todo] Publier <2026-11-21> — projet.st
+── Sans date ──
+[todo] #2 Idées — projet.st
+('[done] Ancien <2026-11-10> :vm: — projet.st' )
+('── test ──' '[todo] Écrire les tests <2026-11-11> :vm:test: — projet.st' '── vm ──' '[todo] #1 Corriger le bug <2026-11-08> :vm: — projet.st' '[todo] Écrire les tests <2026-11-11> :vm:test: — projet.st' )
+'1:Semaine 2:À faire 3:Fait [4:Étiquettes]'
+#doing
+'/notes/projet.st'
+'Relire'
+true
+#doing
+true
+#todo
+1
+true
+false
+true
+true
+false
+'Agenda : Projet'
+6
