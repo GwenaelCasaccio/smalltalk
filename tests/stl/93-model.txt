@@ -1,0 +1,141 @@
+7
+(#class #class #class #class #class #eval #doit )
+(#class 0 'Object' 'Animal' ('name' ) (('Count' '0' ) ) ((false #name 'name [ ^name ]' ) (false #name: 'name: aString [ name := aString ]' ) (true #named: 'named: s [ ^self new name: s ]' ) ) )
+(#eval 'Eval [ Transcript showCr: 'chargé' ]' )
+(#doit 'Smalltalk at: #Zoo put: 3' )
+false
+false
+(#error 1 'expression expected' )
+(#at:put: 'at: i put: v [ ^v ]' )
+(#foo 'foo [
+  ^1
+]' )
+(#error 1 'expression expected' )
+Environment(zoo)
+false
+('Animal' 'Dog' 'Object' )
+Dog
+ModelClassMirror
+Animal
+Object
+nil
+true
+false
+('name' 'tricks' )
+('tricks' )
+('Count' )
+'Count'->'0'
+OrderedCollection (Dog )
+(#isAnimal #name #name: )
+(#kingdom #named: )
+Animal class
+true
+(#isAnimal )
+'name: aString [ name := aString ]'
+Animal class>>named:
+'zoo.st'
+1
+true
+false
+('Animal>>isAnimal' 'Object>>isAnimal' )
+('Animal class>>named:' )
+1
+(#define #define #extend #extend #extend #eval #doit )
+'Eval [ Transcript showCr: 'chargé' ]'
+'Smalltalk at: #Zoo put: 3'
+true
+false
+true
+Dog>>speak
+ModelMethodMirror
+'speak [ ^'Ouaf' ]'
+'zoo.st'
+'Erreur : line 1: expression expected'
+(#fetch: #speak )
+(#speak )
+'no method absente'
+true
+false
+false
+'Animal subclass: Dog [
+  | tricks |
+
+  speak [ ^'Ouaf' ]
+]
+'
+'Object subclass: Animal [
+  | name |
+  Count := 0.
+
+  Animal class >> kingdom [ ^#animalia ]
+
+  Animal class >> named: s [ ^self new name: s ]
+
+  isAnimal [ ^true ]
+
+  name [ ^name ]
+
+  name: aString [ name := aString ]
+]
+'
+('name' 'lives' )
+('Total' )
+('lives' 'color' )
+'cat.st'
+'Dog is a subclass of Animal'
+'Bad cannot be its own superclass'
+'unknown class Inconnue'
+'cassé.st:1: ']' expected'
+'unknown class Inconnue'
+('a.st' 'b.st' )
+(#a #b )
+'b.st'
+FileA
+false
+Environment(copie du système)
+true
+(#a #live )
+true
+'Live1.st'
+true
+'live [ ^#copie ]'
+#vivant
+false
+Collection
+'Navigateur : copie du système'
+true
+false
+Live1
+ModelClassMirror
+(#a #live )
+'Live1 subclass: NouvelleClasse [
+]'
+Live2
+'Classe créée : Live2'
+Live2
+'Live1 subclass: Live2 [
+  | b |
+  Seen := nil.
+]'
+('a' 'b' )
+'Seen'->'0'
+false
+'Classe modifiée : Live2'
+('b' 'c' )
+('0' '5' )
+'nouvelleMethode [
+  ^self
+]'
+Live2>>deux
+(#deux )
+false
+nil
+'Erreur : Live2 is a subclass of Live1'
+nil
+'Une définition ne contient pas de méthodes (Ctrl-S sur chaque méthode)'
+true
+false
+nil
+'Définition de classe : à faire sur un modèle (menu « Copie du système »)'
+false
+'Navigateur : copie du système'

@@ -33,6 +33,9 @@
 ; fin (exclue) du dernier jeton consommé, début de la méthode en cours (source des méthodes)
 (define prev-end 0)
 (define meth-start 0)
+; 1 : garder le texte des éléments de premier niveau (n-eval, n-doit : champ g) et des valeurs
+; initiales des variables de classe (n-cvar : champ g) — modèles (prim 181) seulement
+(define parse-keep-source 0)
 
 (define s-self (intern "self"))
 (define s-super (intern "super"))
@@ -420,9 +423,11 @@
            (cond
              ((= tok-kind t-assign)
               (adv!)
-              (let ((e (parse-expr)))
-                (expect! t-dot "'.' expected")
-                (vec-push! items (mk n-cvar name e 0))))
+              (let ((start tok-start) (e (parse-expr)))
+                (let ((cv (mk n-cvar name e 0)))
+                  (if parse-keep-source (set-node-g! cv (source-slice start prev-end)))
+                  (expect! t-dot "'.' expected")
+                  (vec-push! items cv))))
              ((= tok-kind t-lbrack)
               (vec-push! items (parse-method-rest name (vec-new) 0)))
              ((= tok-kind t-ident)
@@ -486,11 +491,15 @@
       (cond
         ((or (= tok-kind t-dot) (= tok-kind t-bang)) (adv!))
         (else
-         (let ((e (if (= tok-kind t-caret) (begin (adv!) (mk n-return (parse-expr) 0 0)) (parse-expr))))
+         (let ((start tok-start)
+               (e (if (= tok-kind t-caret) (begin (adv!) (mk n-return (parse-expr) 0 0)) (parse-expr))))
            (if (= tok-kind t-lbrack)
-               (vec-push! items (parse-top-header e))
-               (begin
-                 (vec-push! items (mk n-doit e 0 0))
+               (let ((it (parse-top-header e)))
+                 (if (and parse-keep-source (= (node-kind it) n-eval)) (set-node-g! it (source-slice start prev-end)))
+                 (vec-push! items it))
+               (let ((it (mk n-doit e 0 0)))
+                 (if parse-keep-source (set-node-g! it (source-slice start prev-end)))
+                 (vec-push! items it)
                  (if (not (or (= tok-kind t-dot) (= tok-kind t-bang) (= tok-kind t-eof)))
                      (perr! "'.' expected"))))))))
     (if pe-failed 0 items)))

@@ -414,9 +414,43 @@ Object subclass: Browser [
     aSymbol isNil ifTrue: [^source text: self definition].
     source text: (self target sourceAt: aSymbol)
   ]
-  "compile le texte source dans la cible ; renvoie la CompiledMethod ou nil"
+  "le texte est-il une définition de classe (Super subclass: Nom [ … ]) ? l'élément analysé
+   (voir ModelEnvironment class>>primParse:) ou nil"
+  definitionItem: aString [
+    | items |
+    items := ModelEnvironment primParse: aString.
+    (items size = 1 and: [((items at: 1) at: 1) == #class and: [((items at: 1) at: 2) = 0]]) ifFalse: [^nil].
+    ^items at: 1
+  ]
+  "une définition s'applique à un modèle (pas encore au système vivant) ; renvoie le miroir de la classe ou nil"
+  acceptDefinition: item [
+    | c failed name existing oldVars |
+    (env isLive or: [(env respondsTo: #defineClass:superclass:instVarNames:classVarNames:unit:) not])
+      ifTrue: [desktop message: 'Définition de classe : à faire sur un modèle (menu « Copie du système »)'. ^nil].
+    (item at: 7) isEmpty ifFalse: [desktop message: 'Une définition ne contient pas de méthodes (Ctrl-S sur chaque méthode)'. ^nil].
+    name := item at: 4.
+    existing := env modelClassNamed: name.
+    oldVars := existing isNil ifTrue: [#()] ifFalse: [existing classVarNames].
+    failed := nil.
+    c := [env defineClass: name superclass: (item at: 3) instVarNames: (item at: 5)
+            classVarNames: ((item at: 6) collect: [:p | p at: 1]) unit: name , '.st']
+      on: ModelError do: [:e | failed := e messageText. nil].
+    failed isNil ifFalse: [desktop message: 'Erreur : ' , failed. ^nil].
+    "valeur initiale des seules nouvelles variables de classe (la définition affichée montre nil)"
+    (item at: 6) do: [:p |
+      (oldVars includes: (p at: 1)) ifFalse: [c addClassVar: (p at: 1) init: (p at: 2)]].
+    classList items: self hierarchy.
+    self selectClass: (env classNamed: name).
+    selList selection: 0.
+    desktop message: (existing isNil ifTrue: ['Classe créée : '] ifFalse: ['Classe modifiée : ']) , name.
+    ^env classNamed: name
+  ]
+  "compile le texte source dans la cible (ou applique une définition de classe) ; renvoie le miroir
+   de la méthode (ou de la classe) ou nil"
   accept [
-    | t m err |
+    | t m err item |
+    item := self definitionItem: source text.
+    item isNil ifFalse: [^self acceptDefinition: item].
     t := self target.
     t isNil ifTrue: [desktop message: 'Choisir une classe'. ^nil].
     err := nil.
@@ -447,12 +481,36 @@ Object subclass: Browser [
     sel isNil ifFalse: [MethodList openIn: desktop title: 'Implementors de ', sel methods: (env implementorsOf: sel)]
   ]
   menuEntries [
-    ^{'Accepter (Ctrl-S)' -> [self accept].
-      'Supprimer la méthode' -> [self removeSelected].
-      'Senders' -> [self sendersOfSelected].
-      'Implementors' -> [self implementorsOfSelected].
-      'Enregistrer la classe (fileOut)' -> [self fileOutCurrent]}
+    | r |
+    r := OrderedCollection new.
+    r add: 'Accepter (Ctrl-S)' -> [self accept];
+      add: 'Nouvelle méthode' -> [self newMethod].
+    env isLive ifFalse: [r add: 'Nouvelle classe' -> [self newClass]].
+    r add: 'Supprimer la méthode' -> [self removeSelected];
+      add: 'Senders' -> [self sendersOfSelected];
+      add: 'Implementors' -> [self implementorsOfSelected];
+      add: 'Enregistrer la classe (fileOut)' -> [self fileOutCurrent].
+    env isLive ifTrue: [r add: 'Copie du système (modèle)' -> [self openModelCopy]].
+    ^r asArray
   ]
+  "modèle de méthode dans le panneau (Ctrl-S l'ajoute à la classe choisie)"
+  newMethod [
+    current isNil ifTrue: [^desktop message: 'Choisir une classe'].
+    selList selection: 0.
+    source text: 'nouvelleMethode [
+  ^self
+]'.
+    window focusView: source
+  ]
+  "modèle de définition de classe (sous-classe de la classe choisie)"
+  newClass [
+    selList selection: 0.
+    source text: (current isNil ifTrue: ['Object'] ifFalse: [current instanceSide name]) , ' subclass: NouvelleClasse [
+]'.
+    window focusView: source
+  ]
+  "Browser sur une copie du système vivant (les modifications restent dans la copie)"
+  openModelCopy [ ^Browser openIn: desktop on: ModelEnvironment fromLive ]
   "écrit la classe courante dans Nom.st (répertoire courant du processus)"
   fileOutCurrent [
     | p |
