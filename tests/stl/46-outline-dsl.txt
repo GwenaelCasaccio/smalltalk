@@ -1,0 +1,63 @@
+Outline title: 'Projet VM' do: [:n1 |
+  n1 section: 'Plan' do: [:n2 |
+    n2 task: 'Étape 1' do: [:n3 |
+      n3 id: 1.
+      n3 state: #done.
+      n3 priority: 2.
+      n3 tags: {#vm. #'à faire'}].
+    n2 task: 'Étape 2' do: [:n3 |
+      n3 due: -3.
+      n3 task: 'Sous-tâche'].
+    n2 note: 'texte
+avec l''apostrophe'.
+    n2 checklist: 'Courses' do: [:n3 |
+      n3 item: 'lait' checked: true.
+      n3 item: 'pain' checked: false].
+    n2 table: {{'banc'. 'avant'}. {'loop'. nil}} do: [:n3 |
+      n3 title: 'Mesures'].
+    n2 code: '3 + 4' language: #smalltalk do: [:n3 |
+      n3 result: '7'].
+    n2 link: 'voir étape 1' to: 1.
+    n2 link: 'notes' to: 'notes.st'].
+  n1 quote: 'Simple is beautiful' by: 'anonyme']
+
+true
+true
+true
+'Étape 1'
+1
+true
+(#done #todo #todo )
+'anonyme'
+(#idee #fait )
+#fait
+  n1 workflow: (TaskWorkflow states: {#idee. #fait} done: {#fait}).
+Outline title: 'calculé' do: [:n1 |
+  n1 task: 't1' do: [:n2 |
+    n2 priority: 2].
+  n1 task: 't2' do: [:n2 |
+    n2 priority: 4].
+  n1 task: 't3' do: [:n2 |
+    n2 priority: 6]]
+
+300
+'tâche 300'
+true
+Outline title: 'petit' do: [:n1 |
+  n1 note: 'a'.
+  n1 note: 'b'.
+  n1 in: [:n2 |
+    n2 note: 'c'.
+    n2 note: 'd'.
+    n2 in: [:n3 |
+      n3 note: 'e']]]
+
+6
+true
+'not an outline: 7'
+#compile
+'cannot write an Object in an outline'
+#absent
+Outline title: 'vide'
+
+'vide'
