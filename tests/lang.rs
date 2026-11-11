@@ -597,3 +597,34 @@ fn globals_end_bounds_the_globals_area() {
     assert_eq!(three - two, 8);
     assert_eq!(out_std("(define s \"x\") (print (<= (globals-end) s))"), [1]);
 }
+
+#[test]
+fn block_memory_forms() {
+    // copie (avec chevauchement), remplissage, comparaison, longueur, recherche, hachage
+    assert_eq!(
+        out(r#"(define h (heap-base))
+               (print (mem-copy! h "abcdef" 7))
+               (mem-copy! (+ h 1) h 3)
+               (print (load u8 (+ h 3)))
+               (print (str-len h))
+               (print (mem-cmp h "aabcef" 6))
+               (print (mem-cmp h "aabd" 4))
+               (print (mem-cmp "b" "a" 1))
+               (print (mem-find h 6 "ce" 2))
+               (print (mem-find h 6 "x" 1))
+               (print (mem-find h 6 "" 0))
+               (print (mem-fill! h 2 -1))
+               (print (load (+ h 8)))
+               (print (mem-hash "abc" 3))
+               (print (mem-hash "" 0))
+               (print (str-len ""))"#),
+        vec![0, 99, 6, 0, -1, 1, 3, -1, 0, 0, -1, 193485963, 5381, 0]
+    );
+    // valeur ignorée : compilées pour effet
+    assert_eq!(out("(define h (heap-base)) (mem-fill! h 1 7) (mem-copy! (+ h 8) h 8) (print (load (+ h 8)))"), vec![7]);
+    // bornes : une erreur de la VM
+    assert!(matches!(vm_err("(mem-copy! (heap-base) (heap-base) 1000000000)"), VmError::BadAddress(_)));
+    assert!(matches!(vm_err("(print (mem-hash -1 1))"), VmError::BadAddress(_)));
+    assert!(compile_err("(mem-find 1 2 3)").contains("mem-find"));
+    assert!(compile_err("(define (str-len x) x)").contains("str-len"));
+}

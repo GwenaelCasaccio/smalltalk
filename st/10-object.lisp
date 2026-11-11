@@ -92,17 +92,9 @@
       (fill-words! (+ o 24) (+ o total) (if (= fmt fmt-ptr) st-nil 0))
       o)))
 
-; remplit les mots de [p, end) avec v (déroulé par 4 : chemin chaud de toute allocation)
+; remplit les mots de [p, end) avec v (chemin chaud de toute allocation)
 (define (fill-words! p end v)
-  (while (< (+ p 24) end)
-    (store p v)
-    (store (+ p 8) v)
-    (store (+ p 16) v)
-    (store (+ p 24) v)
-    (set! p (+ p 32)))
-  (while (< p end)
-    (store p v)
-    (set! p (+ p 8))))
+  (if (< p end) (mem-fill! p (>> (- end p) 3) v)))
 
 ; --- classes : [super][méthodes][format][champs fixes][nom][classe désignée (métaclasses)]
 ;             [noms des variables d'instance (Array de Symbol, héritées comprises)]
@@ -143,7 +135,7 @@
 (define sym-table 0)
 
 (define (st-string s)
-  (let ((n (strlen s)))
+  (let ((n (str-len s)))
     (let ((o (oop-alloc cls-string fmt-bytes n)))
       (memcpy (+ o 24) s n)
       o)))
@@ -168,11 +160,8 @@
 
 ; compare avec une chaîne C
 (define (st-str= o s)
-  (let ((i 0) (same (= (oop-size o) (strlen s))))
-    (while (and same (< i (oop-size o)))
-      (set! same (= (oop-byte-at o i) (aref u8 s i)))
-      (set! i (+ i 1)))
-    same))
+  (let ((n (oop-size o)))
+    (and (= n (str-len s)) (= (mem-cmp (+ o 24) s n) 0))))
 
 ; --- variables globales
 (define (globals-init!)
@@ -486,8 +475,6 @@
 
 ; symbole dont le nom est formé des `n` octets à partir de `s`
 (define (st-symbol-n s n)
-  (let ((b (sb-new)) (i 0))
-    (while (< i n)
-      (sb-putc! b (aref u8 s i))
-      (set! i (+ i 1)))
+  (let ((b (sb-new)))
+    (sb-putn! b s n)
     (st-symbol (sb-str b))))

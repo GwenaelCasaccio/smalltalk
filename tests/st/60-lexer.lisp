@@ -69,6 +69,28 @@
 (next-token!)
 (check-eq tok-line 4)
 
+; lignes à travers chaînes et commentaires multilignes, apostrophes doublées, fin de texte
+(lx-init! "'l1\nl2''\n' \"c\n\nc\" #a:b:c ~~> x:= \"fin")
+(check-eq tok-kind t-string)
+(check-eq (strcmp tok-text "l1\nl2'\n") 0)
+(check-eq tok-line 1)
+(next-token!)
+(check-eq tok-kind t-symbol)
+(check-eq (strcmp tok-text "a:b:c") 0)
+(check-eq tok-line 5)
+(next-token!)
+(check-eq (strcmp tok-text "~~>") 0)
+(next-token!)
+(check-eq (strcmp tok-text "x") 0)
+(next-token!)
+(check-eq tok-kind t-assign)
+(next-token!)
+(check-eq tok-kind t-eof)
+(check-eq lx-pos lx-end)
+(lx-init! "''")
+(check-eq tok-kind t-string)
+(check-eq (strlen tok-text) 0)
+
 ; erreurs
 (lx-init! "'abc")
 (check-eq tok-kind t-error)

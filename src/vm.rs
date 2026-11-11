@@ -508,6 +508,67 @@ impl Vm {
             Instr::Store8 => self.store(1)?,
             Instr::Store16 => self.store(2)?,
             Instr::Store32 => self.store(4)?,
+            Instr::MemCopy => {
+                let n = self.pop()?;
+                let src = self.pop()?;
+                let dst = self.pop()?;
+                self.check_below_sp(src, n)?;
+                self.check_below_sp(dst, n)?;
+                self.mem.copy_within(src, dst, n)?;
+            }
+            Instr::MemFill => {
+                let w = self.pop()?;
+                let n = self.pop()?;
+                let dst = self.pop()?;
+                self.check_below_sp(dst, n.checked_mul(8).ok_or(VmError::BadAddress(dst))?)?;
+                self.mem.fill_words(dst, n, w)?;
+            }
+            Instr::MemCmp => {
+                let n = self.pop()?;
+                let b = self.pop()?;
+                let a = self.pop()?;
+                self.check_below_sp(a, n)?;
+                self.check_below_sp(b, n)?;
+                let (x, y) = (self.mem.bytes(a, n)?, self.mem.bytes(b, n)?);
+                let d = x.iter().zip(y).find(|(p, q)| p != q).map_or(0, |(&p, &q)| p as i64 - q as i64);
+                self.push(d as u64)?;
+            }
+            Instr::StrLen => {
+                let a = self.pop()?;
+                let limit = self.sp.saturating_mul(8);
+                if a >= limit {
+                    return Err(VmError::BadAddress(a));
+                }
+                let zone = self.mem.bytes(a, limit - a)?;
+                let n = zone.iter().position(|&c| c == 0).ok_or(VmError::BadAddress(a))?;
+                self.push(n as u64)?;
+            }
+            Instr::MemFind => {
+                let m = self.pop()?;
+                let b = self.pop()?;
+                let n = self.pop()?;
+                let a = self.pop()?;
+                self.check_below_sp(a, n)?;
+                self.check_below_sp(b, m)?;
+                let (hay, needle) = (self.mem.bytes(a, n)?, self.mem.bytes(b, m)?);
+                let i = if needle.is_empty() {
+                    Some(0)
+                } else if needle.len() > hay.len() {
+                    None
+                } else {
+                    let first = needle[0];
+                    (0..=hay.len() - needle.len())
+                        .find(|&i| hay[i] == first && hay[i..i + needle.len()] == *needle)
+                };
+                self.push(i.map_or(-1, |i| i as i64) as u64)?;
+            }
+            Instr::MemHash => {
+                let n = self.pop()?;
+                let a = self.pop()?;
+                self.check_below_sp(a, n)?;
+                let h = self.mem.bytes(a, n)?.iter().fold(5381u32, |h, &c| h.wrapping_mul(33).wrapping_add(c as u32));
+                self.push(h as u64)?;
+            }
 
             Instr::Call { addr, nargs } => self.call(addr, nargs)?,
             Instr::CallIndirect { nargs } => {

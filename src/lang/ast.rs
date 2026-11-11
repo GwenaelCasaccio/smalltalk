@@ -65,6 +65,35 @@ pub enum BinOp {
 }
 
 /// Toute expression laisse exactement une valeur ; les instructions (`set!`, `while`, `print`…) valent 0.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum MemOp {
+    Copy,
+    Fill,
+    Cmp,
+    StrLen,
+    Find,
+    Hash,
+}
+
+impl MemOp {
+    pub fn from_name(name: &str) -> Option<(MemOp, usize)> {
+        Some(match name {
+            "mem-copy!" => (MemOp::Copy, 3),
+            "mem-fill!" => (MemOp::Fill, 3),
+            "mem-cmp" => (MemOp::Cmp, 3),
+            "str-len" => (MemOp::StrLen, 1),
+            "mem-find" => (MemOp::Find, 4),
+            "mem-hash" => (MemOp::Hash, 2),
+            _ => return None,
+        })
+    }
+
+    /// Sans résultat (la forme vaut 0).
+    pub fn is_void(self) -> bool {
+        matches!(self, MemOp::Copy | MemOp::Fill)
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Expr {
     Int(i64),
@@ -112,6 +141,10 @@ pub enum Expr {
     SetHandler(Box<Expr>, Box<Expr>),
     /// `(sys op p1 l1 p2 l2)`, voir `Instr::Sys`.
     Sys(Vec<Expr>),
+    /// Mémoire par blocs, arguments dans l'ordre de la pile de l'instruction : `(mem-copy! dst src n)`,
+    /// `(mem-fill! dst mots v)` (valent 0), `(mem-cmp a b n)`, `(str-len a)`, `(mem-find a n b m)`,
+    /// `(mem-hash a n)`.
+    Mem(MemOp, Vec<Expr>),
     Call(usize, Vec<Expr>),
     CallIndirect(Box<Expr>, Vec<Expr>),
     Return(Option<Box<Expr>>),

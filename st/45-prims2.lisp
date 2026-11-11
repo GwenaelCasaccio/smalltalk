@@ -11,28 +11,17 @@
 (define (oop-cstr o)
   (if (= tmp-sb 0) (set! tmp-sb (sb-new)))
   (sb-reset! tmp-sb)
-  (let ((i 0))
-    (while (< i (oop-size o))
-      (sb-putc! tmp-sb (oop-byte-at o i))
-      (set! i (+ i 1))))
+  (sb-putn! tmp-sb (+ o 24) (oop-size o))
   (sb-str tmp-sb))
 
 (define (bytes-obj? o) (and (not (int? o)) (= (oop-fmt o) fmt-bytes)))
 
-(define (bytes-hash o)
-  (let ((x 5381) (i 0))
-    (while (< i (oop-size o))
-      (set! x (& (+ (* x 33) (oop-byte-at o i)) 1073741823))
-      (set! i (+ i 1)))
-    x))
+; djb2 sur 30 bits (= djb2 sur 32 bits masqué : 2^30 divise 2^32)
+(define (bytes-hash o) (& (mem-hash (+ o 24) (oop-size o)) 1073741823))
 
 (define (bytes-equal? a b)
   (and (= (oop-class a) (oop-class b)) (= (oop-size a) (oop-size b))
-       (let ((i 0) (same 1))
-         (while (and same (< i (oop-size a)))
-           (set! same (= (oop-byte-at a i) (oop-byte-at b i)))
-           (set! i (+ i 1)))
-         same)))
+       (= (mem-cmp (+ a 24) (+ b 24) (oop-size a)) 0)))
 
 ; classe ou métaclasse
 (define (class-obj? o)
@@ -42,13 +31,10 @@
 (define (fixed-of o) (if (= (oop-fmt o) fmt-bytes) 0 (class-fixed (oop-class o))))
 
 (define (copy-elements! dst d0 src s0 n)
-  (let ((i 0) (back (and (= dst src) (> d0 s0))))
-    (while (< i n)
-      (let ((k (if back (- (- n 1) i) i)))
-        (if (= (oop-fmt dst) fmt-bytes)
-            (oop-byte-at-put! dst (+ d0 k) (oop-byte-at src (+ s0 k)))
-            (oop-at-put! dst (+ d0 k) (oop-at src (+ s0 k)))))
-      (set! i (+ i 1)))))
+  (if (> n 0)
+      (if (= (oop-fmt dst) fmt-bytes)
+          (mem-copy! (+ dst 24 d0) (+ src 24 s0) n)
+          (mem-copy! (+ dst 24 (* 8 d0)) (+ src 24 (* 8 s0)) (* 8 n)))))
 
 ; vecteur des mots séparés par des blancs
 (define (split-words s)

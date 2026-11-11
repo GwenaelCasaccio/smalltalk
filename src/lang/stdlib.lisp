@@ -16,23 +16,16 @@
 
 ; --- mémoire (copie `n` octets)
 (define (memcpy dst src n)
-  (let ((i 0))
-    (while (< i n)
-      (aset! u8 dst i (aref u8 src i))
-      (set! i (+ i 1)))
-    dst))
+  (if (> n 0) (mem-copy! dst src n))
+  dst)
 
 ; --- chaînes d'octets (UTF-8) terminées par 0
-(define (strlen s)
-  (let ((n 0))
-    (while (aref u8 s n) (set! n (+ n 1)))
-    n))
+(define (strlen s) (str-len s))
 
+; différence des premiers octets qui diffèrent (0 si égales)
 (define (strcmp a b)
-  (let ((i 0))
-    (while (and (aref u8 a i) (= (aref u8 a i) (aref u8 b i)))
-      (set! i (+ i 1)))
-    (- (aref u8 a i) (aref u8 b i))))
+  (let ((la (str-len a)) (lb (str-len b)))
+    (mem-cmp a b (+ (if (< la lb) la lb) 1))))
 
 ; affiche chaque octet comme un entier
 (define (print-str s)
@@ -109,24 +102,36 @@
     (set-sbuf-data! b (malloc 16))
     b))
 
+; place pour `need` octets de plus et le 0 final
+(define (sb-grow! b need)
+  (let ((n (sbuf-len b)) (cap (sbuf-cap b)))
+    (if (>= (+ n need) cap)
+        (begin
+          (while (>= (+ n need) cap) (set! cap (* 2 cap)))
+          (let ((d (malloc cap)))
+            (memcpy d (sbuf-data b) n)
+            (set-sbuf-data! b d)
+            (set-sbuf-cap! b cap))))))
+
 (define (sb-putc! b c)
   (let ((n (sbuf-len b)))
-    (if (= (+ n 1) (sbuf-cap b))
-        (let ((d (malloc (* 2 (sbuf-cap b)))))
-          (memcpy d (sbuf-data b) n)
-          (set-sbuf-data! b d)
-          (set-sbuf-cap! b (* 2 (sbuf-cap b)))))
+    (if (= (+ n 1) (sbuf-cap b)) (sb-grow! b 1))
     (aset! u8 (sbuf-data b) n c)
     (aset! u8 (sbuf-data b) (+ n 1) 0)
     (set-sbuf-len! b (+ n 1))
     b))
 
-(define (sb-puts! b s)
-  (let ((i 0))
-    (while (aref u8 s i)
-      (sb-putc! b (aref u8 s i))
-      (set! i (+ i 1)))
-    b))
+; ajoute les `k` octets de `p`
+(define (sb-putn! b p k)
+  (if (> k 0)
+      (let ((n (sbuf-len b)))
+        (if (>= (+ n k) (sbuf-cap b)) (sb-grow! b k))
+        (mem-copy! (+ (sbuf-data b) n) p k)
+        (aset! u8 (sbuf-data b) (+ n k) 0)
+        (set-sbuf-len! b (+ n k))))
+  b)
+
+(define (sb-puts! b s) (sb-putn! b s (str-len s)))
 
 ; ajoute l'écriture décimale de `n`
 (define (sb-int! b n)
@@ -165,19 +170,11 @@
   (set-htab-keys! h (malloc (* 8 cap)))
   (set-htab-vals! h (malloc (* 8 cap)))
   (set-htab-hashes! h (if (= (htab-mode h) 1) (malloc (* 8 cap)) 0))
-  (let ((i 0))
-    (while (< i cap)
-      (aset! (htab-keys h) i 0)
-      (set! i (+ i 1)))))
+  (mem-fill! (htab-keys h) cap 0))
 
 (define (hash-of h k)
   (if (= (htab-mode h) 1)
-      (let ((x 5381) (i 0) (c (aref u8 k 0)))
-        (while (!= c 0)
-          (set! x (& (+ (* x 33) c) 4294967295))
-          (set! i (+ i 1))
-          (set! c (aref u8 k i)))
-        x)
+      (mem-hash k (str-len k))
       (* (& k 4294967295) 40503)))
 
 (define (hash-same h a b)
@@ -190,7 +187,8 @@
 (define (hash-slot h k)
   (let ((mask (- (htab-cap h) 1)) (hv (hash-of h k)) (i 0) (done 0))
     (set! hash-last hv)
-    (set! i (& (>>> hv 3) mask))
+    ; chaînes : les bits de poids faible de djb2 dépendent du dernier octet ; entiers : multiples de 8
+    (set! i (& (if (= (htab-mode h) 1) hv (>>> hv 3)) mask))
     (if (= (htab-mode h) 1)
         (let ((keys (htab-keys h)) (hashes (htab-hashes h)))
           (while (not done)

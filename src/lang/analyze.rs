@@ -6,7 +6,7 @@ use super::{LangError, Span};
 
 const RESERVED: &[&str] = &[
     "define", "set!", "if", "cond", "else", "while", "begin", "let", "and", "or", "not", "return",
-    "load", "store", "aref", "aset!", "print", "putchar", "readkey", "flush", "termsize", "sti", "cli", "raise", "set-handler", "set-irq-key", "set-quantum", "clock", "idle", "idle-quiet", "input-ready", "sys", "assert", "trap", "call", "sizeof", "offset", "heap-base", "heap-end", "globals-end",
+    "load", "store", "aref", "aset!", "print", "putchar", "readkey", "flush", "termsize", "sti", "cli", "raise", "set-handler", "set-irq-key", "set-quantum", "clock", "idle", "idle-quiet", "input-ready", "sys", "mem-copy!", "mem-fill!", "mem-cmp", "str-len", "mem-find", "mem-hash", "assert", "trap", "call", "sizeof", "offset", "heap-base", "heap-end", "globals-end",
     "struct", "+", "-", "*", "/", "mod", "=", "!=", "<", "<=", ">", ">=", "&", "|", "^", "<<", ">>",
     ">>>",
 ];
@@ -425,6 +425,15 @@ impl Analyzer {
             "flush" => {
                 expect(args, 0, name, span)?;
                 Ok(Expr::Flush)
+            }
+            _ if MemOp::from_name(name).is_some() => {
+                let (op, n) = MemOp::from_name(name).unwrap();
+                expect(args, n, name, span)?;
+                let mut v = Vec::new();
+                for a in args {
+                    v.push(self.expr(a)?);
+                }
+                Ok(Expr::Mem(op, v))
             }
             "sys" => {
                 expect(args, 5, name, span)?;

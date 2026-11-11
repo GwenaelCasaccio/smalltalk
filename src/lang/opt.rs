@@ -48,7 +48,7 @@ fn children(e: &Expr) -> Vec<&Expr> {
             v
         }
         While(c, body) => std::iter::once(&**c).chain(body.iter()).collect(),
-        Begin(xs) | And(xs) | Or(xs) | Sys(xs) | Call(_, xs) => xs.iter().collect(),
+        Begin(xs) | And(xs) | Or(xs) | Sys(xs) | Mem(_, xs) | Call(_, xs) => xs.iter().collect(),
         Bin(_, a, b) | Store(_, a, b) | SetHandler(a, b) => vec![a, b],
         CallIndirect(f, xs) => xs.iter().chain(std::iter::once(&**f)).collect(),
         Return(x) => x.iter().map(|b| &**b).collect(),
@@ -70,7 +70,7 @@ fn children_mut(e: &mut Expr) -> Vec<&mut Expr> {
             v
         }
         While(c, body) => std::iter::once(&mut **c).chain(body.iter_mut()).collect(),
-        Begin(xs) | And(xs) | Or(xs) | Sys(xs) | Call(_, xs) => xs.iter_mut().collect(),
+        Begin(xs) | And(xs) | Or(xs) | Sys(xs) | Mem(_, xs) | Call(_, xs) => xs.iter_mut().collect(),
         Bin(_, a, b) | Store(_, a, b) | SetHandler(a, b) => vec![&mut **a, &mut **b],
         CallIndirect(f, xs) => xs.iter_mut().chain(std::iter::once(&mut **f)).collect(),
         Return(x) => x.iter_mut().map(|b| &mut **b).collect(),

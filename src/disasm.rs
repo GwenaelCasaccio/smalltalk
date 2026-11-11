@@ -71,6 +71,12 @@ impl fmt::Display for Instr {
             Store8 => write!(f, "store8"),
             Store16 => write!(f, "store16"),
             Store32 => write!(f, "store32"),
+            MemCopy => write!(f, "mem_copy"),
+            MemFill => write!(f, "mem_fill"),
+            MemCmp => write!(f, "mem_cmp"),
+            StrLen => write!(f, "str_len"),
+            MemFind => write!(f, "mem_find"),
+            MemHash => write!(f, "mem_hash"),
             Call { addr, nargs } => write!(f, "call {addr} {nargs}"),
             Ret(n) => write!(f, "ret {n}"),
             CallIndirect { nargs } => write!(f, "call_indirect {nargs}"),
@@ -132,7 +138,7 @@ mod tests {
             AddOvf, SubOvf, MulOvf, And, Or, Xor, Not, Shl, Shr, Shru, Eq, Neq, Gt, Gte, Lt, Lte,
             Jump(1), JmpIfTrue(1), JmpIfFalse(1), Alloc(1), Free(1), LoadLocal(1), StoreLocal(1),
             Load, Store, Load8, Load16, Load32, Load8S, Load16S, Load32S, Store8, Store16, Store32,
-            Call { addr: 1, nargs: 1 }, Ret(1), CallIndirect { nargs: 1 },
+            MemCopy, MemFill, MemCmp, StrLen, MemFind, MemHash, Call { addr: 1, nargs: 1 }, Ret(1), CallIndirect { nargs: 1 },
         ];
         let mnemonics: BTreeSet<_> = all
             .iter()

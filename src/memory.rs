@@ -73,6 +73,36 @@ impl Memory {
         Ok(())
     }
 
+    /// Vue sur `len` octets à partir de `addr`.
+    pub fn bytes(&self, addr: u64, len: u64) -> Result<&[u8], VmError> {
+        let n = usize::try_from(len).map_err(|_| VmError::BadAddress(addr))?;
+        let start = self.byte_range(addr, n)?;
+        Ok(&self.map[start..start + n])
+    }
+
+    /// Copie `len` octets de `src` vers `dst` (zones qui se chevauchent permises).
+    pub fn copy_within(&mut self, src: u64, dst: u64, len: u64) -> Result<(), VmError> {
+        let n = usize::try_from(len).map_err(|_| VmError::BadAddress(src))?;
+        let s = self.byte_range(src, n)?;
+        let d = self.byte_range(dst, n)?;
+        self.map.copy_within(s..s + n, d);
+        Ok(())
+    }
+
+    /// Écrit `value` dans `words` mots de 64 bits à partir de l'adresse `addr` (en octets).
+    pub fn fill_words(&mut self, addr: u64, words: u64, value: u64) -> Result<(), VmError> {
+        let n = usize::try_from(words)
+            .ok()
+            .and_then(|w| w.checked_mul(8))
+            .ok_or(VmError::BadAddress(addr))?;
+        let start = self.byte_range(addr, n)?;
+        let pattern = value.to_le_bytes();
+        for chunk in self.map[start..start + n].chunks_exact_mut(8) {
+            chunk.copy_from_slice(&pattern);
+        }
+        Ok(())
+    }
+
     fn byte_range(&self, addr: u64, width: usize) -> Result<usize, VmError> {
         usize::try_from(addr)
             .ok()

@@ -172,6 +172,7 @@ impl Gen<'_> {
             | Expr::SetHandler(..)
             | Expr::Trap(_)
             | Expr::Print(_) => self.void(e),
+            Expr::Mem(op, _) if op.is_void() => self.void(e),
             _ => {
                 self.expr(e);
                 self.emit(Asm::pop);
@@ -195,6 +196,10 @@ impl Gen<'_> {
             Expr::PutChar(x) => {
                 self.expr(x);
                 self.emit(Asm::putchar);
+            }
+            Expr::Mem(op, v) => {
+                v.iter().for_each(|x| self.expr(x));
+                self.emit(if *op == MemOp::Copy { Asm::mem_copy } else { Asm::mem_fill });
             }
             Expr::Flush => self.emit(Asm::flush),
             Expr::Sti => self.emit(Asm::sti),
@@ -321,6 +326,19 @@ impl Gen<'_> {
             | Expr::Print(_) => {
                 self.void(e);
                 self.emit(|a| a.push(0));
+            }
+            Expr::Mem(op, _) if op.is_void() => {
+                self.void(e);
+                self.emit(|a| a.push(0));
+            }
+            Expr::Mem(op, v) => {
+                v.iter().for_each(|x| self.expr(x));
+                self.emit(match op {
+                    MemOp::Cmp => Asm::mem_cmp,
+                    MemOp::StrLen => Asm::str_len,
+                    MemOp::Find => Asm::mem_find,
+                    _ => Asm::mem_hash,
+                });
             }
             Expr::ReadKey => self.emit(|a| a.readkey()),
             Expr::Clock => self.emit(Asm::clock),

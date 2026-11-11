@@ -5,10 +5,7 @@
 (define (root-get i) (vec-get st-roots i))
 
 (define (copy-words dst src n)
-  (let ((i 0))
-    (while (< i n)
-      (aset! dst i (aref src i))
-      (set! i (+ i 1)))))
+  (if (> n 0) (mem-copy! dst src (* 8 n))))
 
 ; objet remplacé (becomeForward, changement de forme) : bit 5 de la méta ; le mot de classe
 ; contient alors le remplaçant, et la collecte suivante redirige toutes les références vers lui

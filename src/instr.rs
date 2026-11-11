@@ -115,6 +115,24 @@ pub enum Instr {
     Store8,
     Store16,
     Store32,
+    /// Instructions de mémoire par blocs (une seule instruction de la VM, mêmes vérifications que
+    /// `Load`/`Store` : chaque zone doit tenir sous `sp`, sinon `BadAddress`). Adresses et longueurs
+    /// en octets, sauf mention contraire.
+    /// `dst src n ->` : copie `n` octets (zones qui se chevauchent permises).
+    MemCopy,
+    /// `dst n mot ->` : écrit `mot` dans `n` mots de 64 bits consécutifs à partir de `dst`.
+    MemFill,
+    /// `a b n -> d` : 0 si les `n` premiers octets sont égaux, sinon `a[i] - b[i]` au premier
+    /// octet qui diffère (comparaison non signée des octets).
+    MemCmp,
+    /// `a -> n` : nombre d'octets avant le premier octet nul (`BadAddress` s'il n'y en a pas
+    /// sous `sp`).
+    StrLen,
+    /// `a n b m -> i` : position de la première occurrence des `m` octets de `b` dans les `n`
+    /// octets de `a` (0 si `m = 0`), -1 si absente.
+    MemFind,
+    /// `a n -> h` : hachage djb2 des `n` octets (`h = (h * 33 + octet) mod 2^32`, départ 5381).
+    MemHash,
 
     /// Appelle `addr` avec les `nargs` valeurs du sommet comme arguments.
     /// Empile ensuite `[adresse_retour, ancien_fp, nargs]` et `fp = sp`.

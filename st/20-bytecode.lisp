@@ -241,12 +241,7 @@
     m))
 
 ; --- désassembleur : écrit dans un tampon
-(define (sb-oop! b o)
-  (let ((i 0))
-    (while (< i (oop-size o))
-      (sb-putc! b (oop-byte-at o i))
-      (set! i (+ i 1)))
-    b))
+(define (sb-oop! b o) (sb-putn! b (+ o 24) (oop-size o)))
 
 (define (sb-pad! b n width)
   (let ((d 1) (x n))

@@ -1215,3 +1215,116 @@ fn job_events_wake_an_idle_vm() {
     v.run().unwrap();
     assert_eq!(v.stack(), vec![3]);
 }
+
+// ---- instructions de mémoire par blocs ----
+
+/// 4 cellules (32 octets) initialisées avec `words`, puis `code` ; renvoie la pile finale.
+fn with_block(words: [u64; 4], code: Vec<Instr>) -> Result<Vec<u64>, VmError> {
+    let mut all = vec![Alloc(4)];
+    for (i, w) in words.iter().enumerate() {
+        all.extend([Push(8 * i as u64), Push(*w), Store]);
+    }
+    all.extend(code);
+    all.push(Halt);
+    let mut v = vm(all);
+    v.run()?;
+    Ok(v.stack())
+}
+
+fn bytes_word(b: &[u8]) -> u64 {
+    let mut buf = [0u8; 8];
+    buf[..b.len()].copy_from_slice(b);
+    u64::from_le_bytes(buf)
+}
+
+#[test]
+fn mem_copy_copies_bytes_and_handles_overlap() {
+    let w = [bytes_word(b"abcdefgh"), bytes_word(b"ijklmnop"), 0, 0];
+    let s = with_block(w, vec![Push(16), Push(1), Push(5), MemCopy]).unwrap();
+    assert_eq!(s[2], bytes_word(b"bcdef"));
+    // chevauchement vers l'avant et vers l'arrière
+    let s = with_block(w, vec![Push(2), Push(0), Push(10), MemCopy]).unwrap();
+    assert_eq!(&s[0].to_le_bytes(), b"ababcdef");
+    assert_eq!(&s[1].to_le_bytes()[..4], b"ghij");
+    let s = with_block(w, vec![Push(0), Push(3), Push(6), MemCopy]).unwrap();
+    assert_eq!(&s[0].to_le_bytes(), b"defghigh");
+    // n = 0 : rien, même à la limite
+    assert_eq!(with_block(w, vec![Push(32), Push(32), Push(0), MemCopy]).unwrap()[..2], w[..2]);
+    assert_eq!(with_block(w, vec![Push(0), Push(30), Push(3), MemCopy]), Err(VmError::BadAddress(30)));
+    assert_eq!(with_block(w, vec![Push(30), Push(0), Push(3), MemCopy]), Err(VmError::BadAddress(30)));
+    assert_eq!(
+        with_block(w, vec![Push(0), Push(0), Push(u64::MAX), MemCopy]),
+        Err(VmError::BadAddress(0))
+    );
+    assert_eq!(run_err(vec![Push(0), Push(0), MemCopy]), VmError::StackUnderflow);
+}
+
+#[test]
+fn mem_fill_writes_words() {
+    let s = with_block([1, 2, 3, 4], vec![Push(8), Push(2), Push(u64::MAX), MemFill]).unwrap();
+    assert_eq!(s, vec![1, u64::MAX, u64::MAX, 4]);
+    // non aligné
+    let s = with_block([0; 4], vec![Push(4), Push(1), Push(u64::MAX), MemFill]).unwrap();
+    assert_eq!(s, vec![0xFFFF_FFFF << 32, 0xFFFF_FFFF, 0, 0]);
+    assert_eq!(with_block([0; 4], vec![Push(32), Push(0), Push(7), MemFill]).unwrap(), vec![0; 4]);
+    assert_eq!(with_block([0; 4], vec![Push(8), Push(4), Push(7), MemFill]), Err(VmError::BadAddress(8)));
+    assert_eq!(
+        with_block([0; 4], vec![Push(0), Push(u64::MAX), Push(7), MemFill]),
+        Err(VmError::BadAddress(0))
+    );
+}
+
+#[test]
+fn mem_cmp_returns_byte_difference() {
+    let w = [bytes_word(b"abcdefgh"), bytes_word(b"abcxefgh"), bytes_word(b"ab\xffd"), 0];
+    let cmp = |a: u64, b: u64, n: u64| with_block(w, vec![Push(a), Push(b), Push(n), MemCmp]).map(|s| s[4] as i64);
+    assert_eq!(cmp(0, 8, 3), Ok(0));
+    assert_eq!(cmp(0, 8, 8), Ok(b'd' as i64 - b'x' as i64));
+    assert_eq!(cmp(8, 0, 8), Ok(b'x' as i64 - b'd' as i64));
+    // octets non signés
+    assert_eq!(cmp(16, 0, 3), Ok(0xFF - b'c' as i64));
+    assert_eq!(cmp(0, 0, 32), Ok(0));
+    assert_eq!(cmp(32, 32, 0), Ok(0));
+    assert_eq!(cmp(0, 25, 8), Err(VmError::BadAddress(25)));
+}
+
+#[test]
+fn str_len_stops_at_zero_below_sp() {
+    let w = [bytes_word(b"hello"), u64::MAX, u64::MAX, u64::MAX];
+    let len = |a: u64| with_block(w, vec![Push(a), StrLen]).map(|s| s[4]);
+    assert_eq!(len(0), Ok(5));
+    assert_eq!(len(3), Ok(2));
+    assert_eq!(len(5), Ok(0));
+    // pas de zéro avant sp
+    assert_eq!(len(8), Err(VmError::BadAddress(8)));
+    assert_eq!(len(32), Err(VmError::BadAddress(32)));
+    assert_eq!(len(u64::MAX), Err(VmError::BadAddress(u64::MAX)));
+}
+
+#[test]
+fn mem_find_finds_first_occurrence() {
+    let w = [bytes_word(b"abcabcab"), bytes_word(b"cab"), bytes_word(b"zz"), 0];
+    let find = |a: u64, n: u64, b: u64, m: u64| {
+        with_block(w, vec![Push(a), Push(n), Push(b), Push(m), MemFind]).map(|s| s[4] as i64)
+    };
+    assert_eq!(find(0, 8, 8, 3), Ok(2));
+    assert_eq!(find(3, 5, 8, 3), Ok(2));
+    assert_eq!(find(0, 4, 8, 3), Ok(-1));
+    assert_eq!(find(0, 8, 16, 2), Ok(-1));
+    assert_eq!(find(0, 8, 0, 8), Ok(0));
+    assert_eq!(find(0, 2, 0, 3), Ok(-1));
+    assert_eq!(find(0, 0, 8, 0), Ok(0));
+    assert_eq!(find(0, 33, 8, 1), Err(VmError::BadAddress(0)));
+    assert_eq!(find(0, 8, 30, 3), Err(VmError::BadAddress(30)));
+}
+
+#[test]
+fn mem_hash_is_djb2_on_32_bits() {
+    let w = [bytes_word(b"abcdefgh"), u64::MAX, u64::MAX, u64::MAX];
+    let djb2 = |b: &[u8]| b.iter().fold(5381u64, |h, &c| (h * 33 + c as u64) & 0xFFFF_FFFF);
+    let hash = |a: u64, n: u64| with_block(w, vec![Push(a), Push(n), MemHash]).map(|s| s[4]);
+    assert_eq!(hash(0, 0), Ok(5381));
+    assert_eq!(hash(0, 3), Ok(djb2(b"abc")));
+    assert_eq!(hash(0, 32), Ok(djb2(&[b"abcdefgh".as_slice(), &[0xFF; 24]].concat())));
+    assert_eq!(hash(1, 32), Err(VmError::BadAddress(1)));
+}
