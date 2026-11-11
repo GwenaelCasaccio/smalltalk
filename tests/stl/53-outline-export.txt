@@ -1,0 +1,189 @@
+(#html #markdown #org #text )
+===== text
+Projet <VM> & co
+================
+Plan [2/5]
+  [done] #1 Étape 1 :vm:
+  [doing] Étape 2 <2026-11-14> [0/1]
+    [todo] Sous-tâche
+    ¶
+      détail
+      sur deux lignes
+  ☐ Courses [1/2]
+    [x] lait
+    [ ] pain | beurre
+¶
+  Une note avec <balise> & "guillemets".
+▦ Mesures (2×3)
+  | banc | avant |
+  | loop | 1280  |
+  | fib  |       |
+» code (smalltalk)
+  3 + 4
+  → 7
+→ voir étape 1
+→ notes
+« Simple »
+
+===== markdown
+# Projet <VM> & co
+
+## Plan [2/5]
+
+- [x] **#1** Étape 1 `vm` <a id="n1"></a>
+- [ ] *doing* Étape 2 — échéance 2026-11-14
+  - [ ] Sous-tâche
+
+  détail
+  sur deux lignes
+
+
+**Courses** [1/2]
+
+- [x] lait
+- [ ] pain | beurre
+
+
+Une note avec <balise> & "guillemets".
+
+
+*Mesures*
+
+| banc | avant |
+| --- | --- |
+| loop | 1280 |
+| fib |  |
+
+
+```smalltalk
+3 + 4
+```
+Résultat :
+```
+7
+```
+
+
+[voir étape 1](#n1)
+
+
+[notes](notes.txt)
+
+
+« Simple »
+
+
+===== html
+<!DOCTYPE html>
+<html><head><meta charset="utf-8"><title>Projet &lt;VM&gt; &amp; co</title>
+<style>body{font-family:sans-serif;max-width:50em;margin:2em auto;padding:0 1em;line-height:1.4}
+ul.tasks{list-style:none;padding-left:1.2em}
+.done{color:#777;text-decoration:line-through}
+.prio{font-weight:bold;color:#b00}
+.state{font-size:.8em;text-transform:uppercase;color:#05a}
+.tag{font-size:.8em;background:#eee;border-radius:3px;padding:0 .3em;margin-left:.3em}
+time{color:#a60}
+table{border-collapse:collapse}td,th{border:1px solid #ccc;padding:.2em .6em}th{background:#f3f3f3}
+pre{background:#f6f6f6;padding:.5em}pre.result{background:#eef6ee}</style></head><body>
+<h1>Projet &lt;VM&gt; &amp; co</h1>
+<section><h2>Plan [2/5]</h2>
+<ul class="tasks">
+<li id="n1"><input type="checkbox" disabled checked> <span class="prio">#1</span> <span class="done">Étape 1</span><span class="tag">vm</span></li>
+<li><input type="checkbox" disabled> <span class="state">doing</span> <span>Étape 2</span> <time>2026-11-14</time>
+<ul class="tasks">
+<li><input type="checkbox" disabled> <span>Sous-tâche</span></li>
+</ul>
+<p>détail<br>sur deux lignes</p>
+</li>
+</ul>
+<p><strong>Courses</strong> [1/2]</p>
+<ul class="tasks">
+<li><input type="checkbox" disabled checked> lait</li>
+<li><input type="checkbox" disabled> pain | beurre</li>
+</ul>
+</section>
+<p>Une note avec &lt;balise&gt; &amp; &quot;guillemets&quot;.</p>
+<table>
+<caption>Mesures</caption>
+<tr><th>banc</th><th>avant</th></tr>
+<tr><td>loop</td><td>1280</td></tr>
+<tr><td>fib</td><td></td></tr>
+</table>
+<pre><code class="language-smalltalk">3 + 4</code></pre>
+<pre class="result">7</pre>
+<p><a href="#n1">voir étape 1</a></p>
+<p><a href="notes.txt">notes</a></p>
+<p>« Simple »</p>
+</body></html>
+
+===== org
+#+TITLE: Projet <VM> & co
+#+TODO: TODO DOING | DONE
+* Plan [2/5]
+** DONE [#A] Étape 1 :vm:
+:PROPERTIES:
+:CUSTOM_ID: n1
+:END:
+** DOING Étape 2
+DEADLINE: <2026-11-14 Sat>
+*** TODO Sous-tâche
+détail
+sur deux lignes
+
+Courses [1/2]
+- [X] lait
+- [ ] pain | beurre
+
+Une note avec <balise> & "guillemets".
+
+#+CAPTION: Mesures
+| banc | avant |
+|---+---|
+| loop | 1280 |
+| fib |  |
+
+#+BEGIN_SRC smalltalk
+3 + 4
+#+END_SRC
+#+RESULTS:
+: 7
+
+[[#n1][voir étape 1]]
+
+[[file:notes.txt][notes]]
+
+« Simple »
+
+Plan
+Étape 1
+Étape 2
+Sous-tâche
+détail
+Courses
+lait
+pain | beurre
+Une note avec <balise> & "guillemets".
+Mesures
+3 + 4
+voir étape 1
+notes
+Simple
+
+'unknown export format #pdf'
+'/x/projet.md'
+true
+true
+'/x/projet.html'
+html ok
+HTML…
+Markdown…
+Org (Emacs)…
+texte…
+titres…
+'Exporté : /x/projet.org'
+true
+'# vide
+'
+'vide
+====
+'

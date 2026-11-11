@@ -33,8 +33,8 @@ Priorité    aucune  ›
 Étiquettes  aucune  ›
 Progression 0 / 1
 true
-| banc | avant | 
-| loop | 1280  | 
+| banc | avant |
+| loop | 1280  |
 Lien        voir étape 1  ›
 Cible       [done] #1 Étape 1 :vm:  ›
 'Premier pas'

@@ -139,7 +139,7 @@ OutlineTable extend [
       s nextPutAll: '| '.
       r doWithIndex: [:v :c |
         cell := self cellText: v.
-        s nextPutAll: cell; nextPutAll: (String new: (widths at: c) - (Utf8 columnsOf: cell) withAll: $ ); nextPutAll: ' | '].
+        s nextPutAll: cell; nextPutAll: (String new: (widths at: c) - (Utf8 columnsOf: cell) withAll: $ ); nextPutAll: (c < r size ifTrue: [' | '] ifFalse: [' |'])].
       i < self height ifTrue: [s nl]].
     ^s contents
   ]
@@ -589,7 +589,8 @@ Object subclass: OutlineTool [
       'Agenda du plan' -> [self agenda]. 'Voir le source' -> [self showSource]}.
     r add: 'Plan' -> {'Nouveau (Ctrl-N)' -> [self newWindow]. 'Ouvrir… (Ctrl-O)' -> [self open].
       'Enregistrer (Ctrl-S)' -> [self save]. 'Enregistrer sous… (F12)' -> [self saveAs].
-      'Titre du plan…' -> [self renameOutline]. 'Évaluer tout le code du plan' -> [self evaluateAll]}.
+      'Titre du plan…' -> [self renameOutline]. 'Évaluer tout le code du plan' -> [self evaluateAll].
+      'Exporter' -> self exportEntries}.
     r add: 'Aide des touches (?)' -> [self showHelp].
     r add: 'Fermer (F4)' -> [desktop close: window].
     ^r asArray
