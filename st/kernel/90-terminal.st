@@ -318,6 +318,9 @@ Object subclass: Highlighter [
               ifTrue: [kind := #pseudo]
               ifFalse: [(b >= 65 and: [b <= 90]) ifTrue: [kind := #class]]]].
       b = 94 ifTrue: [kind := #special].
+      "==> (pipe)"
+      (b = 61 and: [i + 1 < n and: [(s at: i + 1) value = 61 and: [(s at: i + 2) value = 62]]])
+        ifTrue: [j := i + 2. kind := #special].
       (b = 58 and: [i < n and: [(s at: i + 1) value = 61]]) ifTrue: [j := i + 1. kind := #special].
       b = 10 ifTrue: [kind := #newline].
       aBlock value: i value: j value: kind.

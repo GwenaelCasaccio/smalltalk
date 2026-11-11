@@ -477,3 +477,18 @@ fn code_written_in_a_session_is_replayed_in_the_next_one() {
     assert!(out.contains("=> 14"), "{out}");
     assert!(out.contains("=> false"), "{out}");
 }
+
+#[test]
+fn pipes_with_the_arrow_operator_at_the_prompt() {
+    // ==> envoie le message suivant au résultat ; les étapes sont des messages ordinaires
+    let out = session(vec![
+        typed("#(3 1 2) ==> sortBy: [:x | x] ==> first: 2\n"),
+        typed("'a\nerror 1\nerror 2' ==> grep: 'error' ==> count\n"),
+        typed("3 ==>\n"),
+        typed("7\n"),
+    ]);
+    assert!(out.contains("=> OrderedCollection (1 2 )\n"), "{out:?}");
+    assert!(out.contains("=> 2\n"), "{out:?}");
+    assert!(out.contains("message expected after ==>"), "{out:?}");
+    assert!(out.contains("=> 7\n"), "{out:?}");
+}

@@ -1,4 +1,11 @@
-"Pipes : `valeur | étape | étape`. Chaque étape reçoit la valeur précédente en entier :
+"Pipes. Forme recommandée : `valeur ==> message ==> message` (opérateur du parser, priorité la plus
+ faible : chaque message est envoyé à la valeur de tout ce qui précède) avec les étapes en messages
+ ordinaires, comprises par toute valeur : grep: grep:ignoringCase: grepFixed: where: each: sortBy:
+ first: last: count text exec: writeTo: appendTo: (mêmes règles que les étapes de Pipe ci-dessous) :
+   cat file: 'app.log' ==> grep: 'error' ==> count
+   ls ==> where: [:f | f size > 1000] ==> sortBy: #size ==> last: 5
+   run stream: 'tail -f x.log' ==> exec: 'grep foo' ==> first: 10
+ Forme d'origine, toujours valable : `valeur | étape | étape`. Chaque étape reçoit la valeur précédente en entier :
  - un symbole : message unaire envoyé à la valeur (ls | #size) ;
  - un bloc à un argument (ls | [:l | l first: 2]) ;
  - un Pipe prêt à l'emploi (ls | (Pipe grep: 'txt') | Pipe count).
@@ -27,6 +34,23 @@ Boolean extend [
   | other [ ^other isBoolean ifTrue: [self or: [other]] ifFalse: [other applyTo: self] ]
 ]
 Symbol extend [ applyTo: x [ ^x perform: self ] ]
+
+"étapes de pipe en messages ordinaires (x ==> grep: 'a') : délèguent aux étapes de Pipe"
+Object extend [
+  grep: pattern [ ^self | (Pipe grep: pattern) ]
+  grep: pattern ignoringCase: aBoolean [ ^self | (Pipe grep: pattern ignoringCase: aBoolean) ]
+  grepFixed: aString [ ^self | (Pipe grepFixed: aString) ]
+  where: aBlock [ ^self | (Pipe where: aBlock) ]
+  each: aBlock [ ^self | (Pipe each: aBlock) ]
+  sortBy: aBlock [ ^self | (Pipe sortBy: aBlock) ]
+  first: n [ ^self | (Pipe first: n) ]
+  last: n [ ^self | (Pipe last: n) ]
+  count [ ^self | Pipe count ]
+  text [ ^self | Pipe text ]
+  exec: commandLine [ ^self | (Pipe exec: commandLine) ]
+  writeTo: aPath [ ^self | (Pipe writeTo: aPath) ]
+  appendTo: aPath [ ^self | (Pipe appendTo: aPath) ]
+]
 BlockClosure extend [ applyTo: x [ ^self value: x ] ]
 
 Object subclass: Pipe [

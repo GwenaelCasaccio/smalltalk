@@ -685,7 +685,7 @@ Command subclass: Run [
     ^Fs exec: argv stdin: text echo: Fs echoing
   ]
   "programme lancé comme source de pipe : sa sortie passe à l'étape suivante au fil de l'eau
-   ((run stream: 'producteur') | (Pipe exec: 'consommateur'))"
+   (run stream: 'producteur' ==> exec: 'consommateur')"
   stream: line [
     | words j |
     words := self split: line.

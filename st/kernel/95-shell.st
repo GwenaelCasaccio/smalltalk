@@ -452,6 +452,8 @@ Object subclass: Shell [
       '  ↑ ↓ / Ctrl-P Ctrl-N historique · PageUp/PageDown premier/dernier · Ctrl-R recherche'
       '  Tab complète les noms de globales · [ ( { ou '' non fermés : saisie sur plusieurs lignes'
       'Commandes : :help :quit :clear :history :keys :gui (bureau plein écran) :load fichier.st'
+      'Pipes : valeur ==> message ==> message (ex. cat file: ''app.log'' ==> grep: ''error'' ==> count) ;'
+      '  étapes : grep: grepFixed: where: each: sortBy: first: last: count text exec: writeTo: appendTo:'
       'La variable _ contient le dernier résultat ; les variables non déclarées sont persistantes.')
       do: [:l | Transcript showCr: l]
   ]

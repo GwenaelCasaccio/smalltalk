@@ -52,6 +52,8 @@
 (define s-bar (intern "|"))
 (define s-minus (intern "-"))
 (define s-primitive (intern "primitive:"))
+; opérateur de pipe : `a ==> message` envoie message à la valeur de a (priorité la plus faible)
+(define s-pipe-op (intern "==>"))
 
 (define (mk kind a b c)
   (let ((n (malloc (sizeof node))))
@@ -127,19 +129,32 @@
 
 (define (parse-chain prim) (parse-keyword-rest (parse-binary-rest (parse-unary-rest prim))))
 
-(define (parse-cascade prim)
-  (let ((e (parse-chain prim)))
-    (if (= tok-kind t-semi)
-        (if (= (node-kind e) n-send)
-            (let ((msgs (vec-new)) (rcv (node-a e)))
-              (set-node-a! e 0)
-              (vec-push! msgs e)
-              (while (= tok-kind t-semi)
-                (adv!)
-                (vec-push! msgs (parse-one-msg)))
-              (mk n-cascade rcv msgs 0))
-            (perr! "cascade needs a message"))
-        e)))
+(define (parse-cascade prim) (parse-pipe-rest (cascade-rest (parse-chain prim))))
+
+; `e ; message ; …` si une cascade suit l'envoi e
+(define (cascade-rest e)
+  (if (= tok-kind t-semi)
+      (if (= (node-kind e) n-send)
+          (let ((msgs (vec-new)) (rcv (node-a e)))
+            (set-node-a! e 0)
+            (vec-push! msgs e)
+            (while (= tok-kind t-semi)
+              (adv!)
+              (vec-push! msgs (parse-one-msg)))
+            (mk n-cascade rcv msgs 0))
+          (perr! "cascade needs a message"))
+      e))
+
+; `e ==> message ==> message…` : chaque message (unaire, binaire ou à mots-clés, avec sa suite et
+; une cascade éventuelle) est envoyé à la valeur de tout ce qui précède
+(define (parse-pipe-rest e)
+  (while (is-binary? s-pipe-op)
+    (adv!)
+    (if (or (= tok-kind t-ident) (= tok-kind t-keyword) (= tok-kind t-bar)
+            (and (= tok-kind t-binary) (not (is-binary? s-pipe-op))))
+        (set! e (cascade-rest (parse-keyword-rest (parse-binary-rest (parse-unary-rest e)))))
+        (perr! "message expected after ==>")))
+  e)
 
 (define (parse-unary-rest rcv)
   (while (= tok-kind t-ident)
@@ -149,7 +164,7 @@
   rcv)
 
 (define (parse-binary-rest rcv)
-  (while (or (= tok-kind t-binary) (= tok-kind t-bar))
+  (while (and (or (= tok-kind t-binary) (= tok-kind t-bar)) (not (is-binary? s-pipe-op)))
     (let ((sel (if (= tok-kind t-bar) s-bar tok-text)) (args (vec-new)))
       (adv!)
       (vec-push! args (parse-unary-rest (parse-primary)))
@@ -169,6 +184,7 @@
 ; un message de cascade (receveur 0)
 (define (parse-one-msg)
   (cond ((= tok-kind t-ident) (parse-unary-rest-one))
+        ((is-binary? s-pipe-op) (perr! "==> cannot start a cascade message"))
         ((= tok-kind t-binary)
          (let ((sel tok-text) (args (vec-new)))
            (adv!)
