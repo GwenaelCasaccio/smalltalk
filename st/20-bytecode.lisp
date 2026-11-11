@@ -285,4 +285,4 @@
     b))
 
 ; affiche le listing de la méthode (débogage)
-(define (st-disasm m) (put-str (sb-str (disasm-method! (sb-new) m))))
+(define (st-disasm m) (st-puts (sb-str (disasm-method! (sb-new) m))))

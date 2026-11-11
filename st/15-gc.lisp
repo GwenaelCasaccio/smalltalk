@@ -90,6 +90,8 @@
 
 ; collecte : à n'appeler qu'à un point sûr (toute valeur vivante accessible depuis les racines)
 (define (gc!)
+  ; un monde invité mort ne collecte plus (son autre demi-espace sert d'objets de secours)
+  (if world-dead (return gc-count))
   (set! gc-free om-other)
   (set! gc-scan om-other)
   (gc-forward-roots!)
@@ -103,6 +105,9 @@
   (set! om-mark (- om-limit (max 8192 (/ om-size 8))))
   (set! gc-count (+ gc-count 1))
   (mc-flush!)
+  ; conteneur : si la collecte ne libère pas assez de place (données vivantes au-delà de la marge),
+  ; le quota mémoire est atteint : le monde meurt au lieu de collecter à chaque envoi
+  (if (and world-cur (> om-free om-mark)) (st-fatal! 2))
   ; registres de l'interpréteur (code et littéraux de la méthode active ont bougé) : après le
   ; balayage, quand le contexte copié pointe vers la méthode copiée
   (if ip-ctx (ctx-cache!))
@@ -124,6 +129,8 @@
     (while (< o om-free)
       (hash-put! starts (- o om-base -8) 1)
       (set! o (+ o (* 8 (+ 3 (data-words (oop-fmt o) (oop-size o)))))))
+    ; le dernier objet finit exactement à om-free
+    (if (!= o om-free) (begin (print -2) (print (- o om-free)) (set! bad (+ bad 1))))
     (set! o om-base)
     (while (< o om-free)
       (let ((i 0) (n (if (= (oop-fmt o) fmt-ptr) (oop-size o) 0)))

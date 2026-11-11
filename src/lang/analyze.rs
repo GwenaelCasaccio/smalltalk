@@ -6,7 +6,7 @@ use super::{LangError, Span};
 
 const RESERVED: &[&str] = &[
     "define", "set!", "if", "cond", "else", "while", "begin", "let", "and", "or", "not", "return",
-    "load", "store", "aref", "aset!", "print", "putchar", "readkey", "flush", "termsize", "sti", "cli", "raise", "set-handler", "set-irq-key", "set-quantum", "clock", "idle", "idle-quiet", "input-ready", "sys", "assert", "trap", "call", "sizeof", "offset", "heap-base", "heap-end",
+    "load", "store", "aref", "aset!", "print", "putchar", "readkey", "flush", "termsize", "sti", "cli", "raise", "set-handler", "set-irq-key", "set-quantum", "clock", "idle", "idle-quiet", "input-ready", "sys", "assert", "trap", "call", "sizeof", "offset", "heap-base", "heap-end", "globals-end",
     "struct", "+", "-", "*", "/", "mod", "=", "!=", "<", "<=", ">", ">=", "&", "|", "^", "<<", ">>",
     ">>>",
 ];
@@ -509,6 +509,10 @@ impl Analyzer {
             "heap-end" => {
                 expect(args, 0, name, span)?;
                 Ok(Expr::HeapEnd)
+            }
+            "globals-end" => {
+                expect(args, 0, name, span)?;
+                Ok(Expr::GlobalsEnd)
             }
             "struct" => Err(LangError::new("`struct` is only allowed at top level", span)),
             "else" => Err(LangError::new("`else` outside of `cond`", span)),

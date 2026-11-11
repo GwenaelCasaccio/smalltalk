@@ -1,0 +1,59 @@
+World(0 #ready)
+#ready
+7
+42
+#hote
+#invite
+#hote
+42
+false
+false
+true
+43
+#done
+false
+#hote
+(1 -2 'deux' #trois $4 (5 (6 ) ) nil true false ByteArray (1 2 ) )
+'an Object'
+'OrderedCollection (3 )'
+nil
+5
+'du conteneur
+3
+'
+''
+'doesNotUnderstand: foo'
+'division by zero'
+'à moi'
+'erreur de compilation : expression expected'
+#done
+2
+nil
+#suspended
+true
+nil
+100000
+#done
+'aucune évaluation suspendue'
+nil
+#nouvelle
+5
+9
+(100 'deux' (3 ) )
+(100 'deux' (3 ) )
+nil
+a Host1
+nil
+'/x: Not supported'
+5242904
+'conteneur impossible : tas trop petit, mémoire insuffisante, ou déjà dans un conteneur'
+'conteneur mort : tas plein'
+#dead
+true
+'tas plein'
+'conteneur mort : tas plein'
+'conteneur mort'
+4
+7
+#hote
+'conteneur impossible : tas trop petit, mémoire insuffisante, ou déjà dans un conteneur'

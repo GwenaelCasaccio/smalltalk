@@ -82,7 +82,8 @@
 (define (oop-alloc class fmt n)
   (let ((words (data-words fmt n)))
     (let ((total (+ 24 (* 8 words))) (o om-free))
-      (if (> (+ o total) om-limit) (trap 2))
+      (if (> (+ o total) om-limit)
+          (if world-cur (return (alloc-overflow! class fmt n)) (trap 2)))
       (set! om-free (+ o total))
       (store o class)
       (store (+ o 8) next-oid)
@@ -162,7 +163,7 @@
 (define (st-put-str o)
   (let ((i 0))
     (while (< i (oop-size o))
-      (putchar (oop-byte-at o i))
+      (st-putc (oop-byte-at o i))
       (set! i (+ i 1)))))
 
 ; compare avec une chaîne C

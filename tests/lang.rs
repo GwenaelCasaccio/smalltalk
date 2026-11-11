@@ -588,3 +588,12 @@ fn conditions_with_and_or_not_jump_without_computing_their_value() {
         (print (and (t 2) (t 7))) (print (or (t 0) (t 9)))";
     assert_eq!(out(src), [2, 2, 1, 4, 1, 7, 1, 2, 1, 2, 10, 1, 3, 3, 7, 9]);
 }
+
+#[test]
+fn globals_end_bounds_the_globals_area() {
+    // une globale de plus : 8 octets de plus ; les chaînes viennent après
+    let two = out_std("(define a 1) (define b 2) (set! a 5) (print (globals-end))")[0];
+    let three = out_std("(define a 1) (define b 2) (define c 3) (set! a 5) (print (globals-end))")[0];
+    assert_eq!(three - two, 8);
+    assert_eq!(out_std("(define s \"x\") (print (<= (globals-end) s))"), [1]);
+}

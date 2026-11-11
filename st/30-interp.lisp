@@ -69,34 +69,34 @@
   (let ((c ip-ctx))
     (while (!= c st-nil)
       (let ((m (oop-at c c-method)))
-        (put-str "  ")
+        (st-puts "  ")
         (if (!= (meth-owner m) st-nil) (put-class-name! (meth-owner m)))
-        (put-str ">>")
-        (if (= (meth-sel m) st-nil) (put-str "<block>") (st-put-str (meth-sel m)))
-        (putchar 10))
+        (st-puts ">>")
+        (if (= (meth-sel m) st-nil) (st-puts "<block>") (st-put-str (meth-sel m)))
+        (st-putc 10))
       (set! c (oop-at c c-sender)))))
 
 ; erreur fatale du runtime : message, pile d'appels, puis `trap 9`
 (define (st-fail! msg)
-  (put-str msg)
-  (putchar 10)
+  (st-puts msg)
+  (st-putc 10)
   (st-backtrace)
-  (trap 9))
+  (st-fatal! 9))
 
 ; nom de la classe d'un objet ; "Foo class" pour une métaclasse
 (define (put-class-name! c)
   (if (= (oop-class c) cls-metaclass)
-      (begin (st-put-str (class-name (oop-at c cls-this))) (put-str " class"))
+      (begin (st-put-str (class-name (oop-at c cls-this))) (st-puts " class"))
       (st-put-str (class-name c))))
 
 (define (dnu! sel rcv)
-  (put-str "doesNotUnderstand: ")
+  (st-puts "doesNotUnderstand: ")
   (put-class-name! (oop-class rcv))
-  (put-str ">>")
+  (st-puts ">>")
   (st-put-str sel)
-  (putchar 10)
+  (st-putc 10)
   (st-backtrace)
-  (trap 3))
+  (st-fatal! 3))
 
 ; --- contextes
 ; contexte pour `m` : arguments copiés depuis la pile de l'appelant (ip-sp - argc ..)
@@ -201,7 +201,7 @@
 ; couleur ANSI des messages d'erreur du REPL (`0` pour revenir à la normale)
 (define (repl-color! code)
   (if repl-mode
-      (begin (putchar 27) (put-str "[") (put-str code) (put-str "m"))))
+      (begin (st-putc 27) (st-puts "[") (st-puts code) (st-puts "m"))))
 
 ; état de la boucle : globales (les gestionnaires d'opcodes sont des fonctions séparées)
 (define run-done 0)

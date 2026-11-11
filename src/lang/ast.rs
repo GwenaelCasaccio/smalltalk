@@ -71,6 +71,8 @@ pub enum Expr {
     /// Index dans `Program::strings` ; vaut l'adresse (en octets) de la chaîne, stockée en UTF-8 terminée par 0.
     Str(usize),
     HeapBase,
+    /// Fin (exclue, en octets) de la zone des globales : `[0, globals-end)`.
+    GlobalsEnd,
     HeapEnd,
     Var(VarRef),
     /// Adresse d'entrée de la fonction `functions[i]`.

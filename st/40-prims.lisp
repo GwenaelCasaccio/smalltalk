@@ -66,10 +66,10 @@
 
 (define (put-int n)
   (if (< n 0)
-      (begin (putchar 45) (put-int (- 0 n)))
+      (begin (st-putc 45) (put-int (- 0 n)))
       (begin
         (if (>= n 10) (put-int (/ n 10)))
-        (putchar (+ 48 (mod n 10))))))
+        (st-putc (+ 48 (mod n 10))))))
 
 ; résultat d'un groupe de primitives pour un numéro qui n'est pas le sien (voir run-prim-dispatch!)
 (define prim-unknown -7777)
@@ -124,7 +124,7 @@
                (prim-return! argc (new-sized (arg! argc 0) (int-val (arg! argc 1)))))
              0)))
       ((= n 50)
-       (if (int? (arg! argc 1)) (begin (putchar (int-val (arg! argc 1))) (prim-return! argc rcv)) 0))
+       (if (int? (arg! argc 1)) (begin (st-putc (int-val (arg! argc 1))) (prim-return! argc rcv)) 0))
       ((= n 51)
        (if (int? (arg! argc 1)) (begin (put-int (int-val (arg! argc 1))) (prim-return! argc rcv)) 0))
       (else prim-unknown))))

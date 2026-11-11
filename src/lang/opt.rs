@@ -36,7 +36,7 @@ pub fn optimize(p: &mut Program) {
 fn children(e: &Expr) -> Vec<&Expr> {
     use Expr::*;
     match e {
-        Int(_) | Str(_) | HeapBase | HeapEnd | Var(_) | FuncAddr(_) | Trap(_) | ReadKey | Flush | TermSize | Sti
+        Int(_) | Str(_) | HeapBase | HeapEnd | GlobalsEnd | Var(_) | FuncAddr(_) | Trap(_) | ReadKey | Flush | TermSize | Sti
         | Cli | Clock | InputReady => vec![],
         Set(_, a) | Not(a) | Neg(a) | Load(_, a) | Print(a) | PutChar(a) | Raise(a) | SetIrqKey(a) | SetQuantum(a)
         | Idle(a) | IdleQuiet(a) => vec![a],
@@ -58,7 +58,7 @@ fn children(e: &Expr) -> Vec<&Expr> {
 fn children_mut(e: &mut Expr) -> Vec<&mut Expr> {
     use Expr::*;
     match e {
-        Int(_) | Str(_) | HeapBase | HeapEnd | Var(_) | FuncAddr(_) | Trap(_) | ReadKey | Flush | TermSize | Sti
+        Int(_) | Str(_) | HeapBase | HeapEnd | GlobalsEnd | Var(_) | FuncAddr(_) | Trap(_) | ReadKey | Flush | TermSize | Sti
         | Cli | Clock | InputReady => vec![],
         Set(_, a) | Not(a) | Neg(a) | Load(_, a) | Print(a) | PutChar(a) | Raise(a) | SetIrqKey(a) | SetQuantum(a)
         | Idle(a) | IdleQuiet(a) => vec![&mut **a],
@@ -253,7 +253,7 @@ struct Callee {
 }
 
 fn is_pure_const(e: &Expr) -> bool {
-    matches!(e, Expr::Int(_) | Expr::Str(_) | Expr::FuncAddr(_) | Expr::HeapBase | Expr::HeapEnd)
+    matches!(e, Expr::Int(_) | Expr::Str(_) | Expr::FuncAddr(_) | Expr::HeapBase | Expr::HeapEnd | Expr::GlobalsEnd)
 }
 
 /// Peut exécuter du code inconnu (appel, interruption) qui modifierait une globale.

@@ -5,6 +5,7 @@ use super::ast::*;
 
 /// Disposition mémoire : `[globales][chaînes][tas]`. Toutes les adresses sont en octets.
 pub struct Layout {
+    pub globals_end: u64,
     pub string_addrs: Vec<u64>,
     pub heap_base: u64,
     pub heap_end: u64,
@@ -20,6 +21,7 @@ impl Layout {
             next = next.checked_add((s.len() as u64 + 1).div_ceil(8).checked_mul(8)?)?;
         }
         Some(Layout {
+            globals_end: p.globals.checked_mul(8)?,
             string_addrs,
             heap_base: next,
             heap_end: next.checked_add(heap_cells.checked_mul(8)?)?,
@@ -236,6 +238,10 @@ impl Gen<'_> {
             }
             Expr::HeapEnd => {
                 let v = self.layout.heap_end;
+                self.emit(|a| a.push_u64(v));
+            }
+            Expr::GlobalsEnd => {
+                let v = self.layout.globals_end;
                 self.emit(|a| a.push_u64(v));
             }
             Expr::Var(VarRef::Local(k)) => self.emit(|a| a.load_local(*k)),

@@ -556,13 +556,13 @@
       ((= n 136)
        ; Object>>primFail: message : erreur sans trace (erreurs de fichiers) ; récupérable dans le REPL
        (repl-color! "31")
-       (put-str "Error: ")
+       (st-puts "Error: ")
        (if (bytes-obj? (arg! argc 1)) (st-put-str (arg! argc 1)))
-       (putchar 10)
+       (st-putc 10)
        (repl-color! "0")
        (if repl-mode
            (begin (st-abort! 1) (prim-return! argc st-nil))
-           (trap 9)))
+           (st-fatal! 9)))
       ((= n 130) (prim-return! argc (st-int (readkey))))
       ((= n 131) (flush) (prim-return! argc rcv))
       ((= n 132) (prim-return! argc (st-int (termsize))))

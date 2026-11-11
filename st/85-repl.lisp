@@ -43,8 +43,8 @@
       (let ((text (oop-cstr st-result)))
         (if (= (st-eval! text) 0)
             (begin
-              (put-str "(journal des changements : erreur au rechargement)")
-              (putchar 10)))))
+              (st-puts "(journal des changements : erreur au rechargement)")
+              (st-putc 10)))))
   (set! st-abort 0)
   (st-eval! "ChangeLog enabled: true"))
 
