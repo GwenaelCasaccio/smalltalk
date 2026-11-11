@@ -31,7 +31,7 @@ fn run_with(entry: &str, keys: Vec<u64>, cols: u16, rows: u16) -> Vec<u8> {
 
 fn make_vm(entry: &str, keys: Vec<u64>, cols: u16, rows: u16) -> vm::Vm {
     let mut srcs: Vec<String> = files("st", "lisp").iter().map(|p| fs::read_to_string(p).unwrap()).collect();
-    let mut driver = String::from("(om-init! 4194304)\n");
+    let mut driver = String::from("(om-init! 16777216)\n");
     for p in files("st/kernel", "st") {
         driver.push_str(&format!("(if (= (st-load! {}) 0) (trap 9))\n", lisp_string(&fs::read_to_string(p).unwrap())));
     }

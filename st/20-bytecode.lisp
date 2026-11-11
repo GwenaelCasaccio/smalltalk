@@ -43,6 +43,8 @@
 (def-op! "PUSH_BLOCK" 1)
 (def-op! "IRQ_RETURN" 0)
 (def-op! "DISCARD_RETURN" 0)
+; envoi binaire à chemin rapide (littéral du sélecteur, n° de l'opération : voir arith-ops)
+(def-op! "SEND_ARITH" 2)
 
 (define op-push-self 0)
 (define op-push-nil 1)
@@ -72,7 +74,31 @@
 (define op-irq-return 24)
 ; retour d'un contexte injecté dans un processus (Process>>signal:) : sans valeur, masque inchangé
 (define op-discard-return 25)
-(define op-count 26)
+(define op-send-arith 26)
+(define op-count 27)
+
+;
+; opérations de SEND_ARITH (chemin rapide si les deux opérandes sont des SmallIntegers, sauf == :
+; identité de deux objets quelconques), sinon envoi normal du sélecteur ; voir op-h-send-arith
+(define arith-ops (vec-new))
+(vec-push! arith-ops "+")
+(vec-push! arith-ops "-")
+(vec-push! arith-ops "<")
+(vec-push! arith-ops ">")
+(vec-push! arith-ops "<=")
+(vec-push! arith-ops ">=")
+(vec-push! arith-ops "=")
+(vec-push! arith-ops "~=")
+(vec-push! arith-ops "*")
+(vec-push! arith-ops "==")
+
+; n° de l'opération SEND_ARITH du sélecteur (chaîne), -1 sinon
+(define (arith-index sel)
+  (let ((i 0) (r -1))
+    (while (and (< r 0) (< i (vec-len arith-ops)))
+      (if (= (strcmp (vec-get arith-ops i) sel) 0) (set! r i))
+      (set! i (+ i 1)))
+    r))
 
 (define (op-name op) (vec-get op-names op))
 (define (op-kind op) (vec-get op-kinds op))
@@ -87,6 +113,7 @@
         ((= op op-pop) -1)
         ((= op op-dup) 1)
         ((or (= op op-send) (= op op-super-send)) (- 0 y))
+        ((= op op-send-arith) -1)
         ((or (= op op-return-top) (= op op-block-return)) -1)
         ((or (= op op-jump-false) (= op op-jump-true)) -1)
         (else 0)))
@@ -237,7 +264,7 @@
 
 (define (op-has-literal? op)
   (or (= op op-push-lit) (= op op-push-global) (= op op-store-global)
-      (= op op-send) (= op op-super-send) (= op op-push-block)))
+      (= op op-send) (= op op-super-send) (= op op-push-block) (= op op-send-arith)))
 
 ; une ligne par instruction : `0003 SEND 0 1 ; #foo:`
 (define (disasm-method! b m)

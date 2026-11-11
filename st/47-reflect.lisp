@@ -164,4 +164,4 @@
                (if (= r 0) (set! r (if (< n1 n2) -1 (if (> n1 n2) 1 0))))
                (prim-return! argc (st-int r)))
              0)))
-      (else (run-prim5! n argc)))))
+      (else prim-unknown))))

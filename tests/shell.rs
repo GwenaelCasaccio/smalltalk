@@ -30,7 +30,7 @@ fn shell_raw(keys: Vec<u64>) -> String {
 /// `(µs, touches)` arrive à cet instant ; `at_prompt` est appelé à ce moment-là.
 fn shell_timed(now: Vec<u64>, later: Vec<(u64, Vec<u64>)>, at_prompt: impl FnOnce(&mut vm::Vm)) -> String {
     let mut srcs: Vec<String> = files("st", "lisp").iter().map(|p| fs::read_to_string(p).unwrap()).collect();
-    let mut driver = String::from("(om-init! 4194304)\n");
+    let mut driver = String::from("(om-init! 16777216)\n");
     for p in files("st/kernel", "st") {
         driver.push_str(&format!("(if (= (st-load! {}) 0) (trap 9))\n", lisp_string(&fs::read_to_string(p).unwrap())));
     }
@@ -68,7 +68,7 @@ fn shell_timed(now: Vec<u64>, later: Vec<(u64, Vec<u64>)>, at_prompt: impl FnOnc
 
 fn shell_with(keys: Vec<u64>, fs: Option<vm::fs::MemFs>) -> String {
     let mut srcs: Vec<String> = files("st", "lisp").iter().map(|p| fs::read_to_string(p).unwrap()).collect();
-    let mut driver = String::from("(om-init! 4194304)\n");
+    let mut driver = String::from("(om-init! 16777216)\n");
     for p in files("st/kernel", "st") {
         driver.push_str(&format!("(if (= (st-load! {}) 0) (trap 9))\n", lisp_string(&fs::read_to_string(p).unwrap())));
     }

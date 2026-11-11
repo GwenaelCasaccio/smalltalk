@@ -118,7 +118,42 @@
        (if (not repl-mode) (st-backtrace))
        (repl-color! "0")
        (if repl-mode
-           (begin (set! st-abort 1) (set! st-interrupted 1) (prim-return! argc st-nil))
+           (begin (st-abort! 1) (set! st-interrupted 1) (prim-return! argc st-nil))
            (trap 9)))
       ((= n 163) (set! st-quit 1) (prim-return! argc st-nil))
-      (else 0))))
+      (else prim-unknown))))
+
+; --- aiguillage des primitives : chaque groupe run-primK! traite ses numéros et rend
+; prim-unknown pour les autres. Le groupe d'un numéro est appris à sa première exécution (essai
+; des groupes dans l'ordre) puis retenu dans prim-group (0 = pas encore vu).
+(define prim-max 512)
+(define prim-group 0)
+(define prim-groups 0)
+
+(define (prim-dispatch-init!)
+  (set! prim-group (malloc prim-max))
+  (let ((i 0))
+    (while (< i prim-max)
+      (aset! u8 prim-group i 0)
+      (set! i (+ i 1))))
+  (set! prim-groups (malloc (* 8 7)))
+  (aset! prim-groups 1 run-prim!)
+  (aset! prim-groups 2 run-prim2!)
+  (aset! prim-groups 3 run-prim3!)
+  (aset! prim-groups 4 run-prim4!)
+  (aset! prim-groups 5 run-prim5!)
+  (aset! prim-groups 6 run-prim6!))
+
+(prim-dispatch-init!)
+
+; exécute la primitive n : 1 si réussie, 0 si elle échoue ou n'existe pas
+(define (run-prim-dispatch! n argc)
+  (let ((g (if (and (> n 0) (< n prim-max)) (aref u8 prim-group n) 0)))
+    (if (> g 0)
+        (call (aref prim-groups g) n argc)
+        (let ((r prim-unknown) (k 1))
+          (while (and (= r prim-unknown) (<= k 6))
+            (set! r (call (aref prim-groups k) n argc))
+            (if (and (!= r prim-unknown) (> n 0) (< n prim-max)) (aset! u8 prim-group n k))
+            (set! k (+ k 1)))
+          (if (= r prim-unknown) 0 r)))))

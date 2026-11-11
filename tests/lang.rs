@@ -572,3 +572,19 @@ fn check_eq_traps_when_values_differ() {
     assert_eq!(vm.run(), Err(VmError::Trap(1)));
     assert_eq!(vm.output(), [3, 4]);
 }
+
+#[test]
+fn conditions_with_and_or_not_jump_without_computing_their_value() {
+    // valeur et court-circuit dans if / while / cond, imbrications et littéraux
+    let src = "(define n 0) (define (t x) (set! n (+ n 1)) x)
+        (print (if (and (t 1) (t 0) (t 1)) 1 2)) (print n)
+        (print (if (or (t 0) (t 3) (t 1)) 1 2)) (print n)
+        (print (if (not (and (t 1) (or (t 0) (t 0)))) 1 2)) (print n)
+        (print (if (and) 1 2)) (print (if (or) 1 2)) (print (if (not 0) 1 2))
+        (print (if (or (and (t 1) (t 0)) (not (t 5))) 1 2)) (print n)
+        (print (if (and (or (t 0) (t 1)) (not (t 0))) 1 2))
+        (define i 0) (while (and (< i 5) (not (= i 3))) (set! i (+ i 1))) (print i)
+        (set! i 0) (while (or (< i 2) (= i 2)) (set! i (+ i 1))) (print i)
+        (print (and (t 2) (t 7))) (print (or (t 0) (t 9)))";
+    assert_eq!(out(src), [2, 2, 1, 4, 1, 7, 1, 2, 1, 2, 10, 1, 3, 3, 7, 9]);
+}

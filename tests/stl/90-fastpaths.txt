@@ -1,0 +1,50 @@
+7
+-7
+42
+true
+false
+true
+false
+true
+false
+true
+4611686018427387903
+4611686018427387902
+'débordement'
+'débordement *'
+true
+'débordement -'
+Num(3)
+true
+true
+true
+false
+true
+true
+true
+false
+true
+true
+'argument is not a number'
+'doesNotUnderstand: +'
+55
+9217
+11
+5
+true
+true
+6
+70
+#overridden
+105
+1070
+6
+42
+nil
+#fromQ2
+6
+nil
+3
+4
+#repli
+#repli

@@ -136,17 +136,16 @@ impl Gen<'_> {
             }
             Expr::If(c, t, f) => {
                 let end_l = self.fresh();
-                self.expr(c);
                 match f {
                     Some(f) => {
                         let else_l = self.fresh();
-                        self.emit(|a| a.jmp_if_false(&else_l));
+                        self.jump_if_false(c, &else_l);
                         self.effect(t);
                         self.emit(|a| a.jump(&end_l).label(&else_l));
                         self.effect(f);
                     }
                     None => {
-                        self.emit(|a| a.jmp_if_false(&end_l));
+                        self.jump_if_false(c, &end_l);
                         self.effect(t);
                     }
                 }
@@ -156,8 +155,7 @@ impl Gen<'_> {
             Expr::While(c, body) => {
                 let (start, end) = (self.fresh(), self.fresh());
                 self.emit(|a| a.label(&start));
-                self.expr(c);
-                self.emit(|a| a.jmp_if_false(&end));
+                self.jump_if_false(c, &end);
                 body.iter().for_each(|x| self.effect(x));
                 self.emit(|a| a.jump(&start).label(&end));
             }
@@ -249,8 +247,7 @@ impl Gen<'_> {
             }
             Expr::If(c, t, f) => {
                 let (else_l, end_l) = (self.fresh(), self.fresh());
-                self.expr(c);
-                self.emit(|a| a.jmp_if_false(&else_l));
+                self.jump_if_false(c, &else_l);
                 self.expr(t);
                 self.emit(|a| a.jump(&end_l).label(&else_l));
                 match f {
@@ -357,6 +354,54 @@ impl Gen<'_> {
                     None => self.emit(|a| a.push(0)),
                 }
                 self.emit(|a| a.ret(1));
+            }
+        }
+    }
+
+    /// Condition : saute à `target` si `c` est fausse (0), continue sinon. `and`, `or`, `not` et
+    /// les littéraux deviennent des sauts (même ordre d'évaluation, même court-circuit), sans
+    /// calculer leur valeur.
+    fn jump_if_false(&mut self, c: &Expr, target: &str) {
+        match c {
+            Expr::Int(0) => self.emit(|a| a.jump(target)),
+            Expr::Int(_) => {}
+            Expr::Not(x) => self.jump_if_true(x, target),
+            Expr::And(xs) => xs.iter().for_each(|x| self.jump_if_false(x, target)),
+            Expr::Or(xs) => match xs.split_last() {
+                None => self.emit(|a| a.jump(target)),
+                Some((last, init)) => {
+                    let ok = self.fresh();
+                    init.iter().for_each(|x| self.jump_if_true(x, &ok));
+                    self.jump_if_false(last, target);
+                    self.emit(|a| a.label(&ok));
+                }
+            },
+            _ => {
+                self.expr(c);
+                self.emit(|a| a.jmp_if_false(target));
+            }
+        }
+    }
+
+    /// Saute à `target` si `c` est vraie (non nulle).
+    fn jump_if_true(&mut self, c: &Expr, target: &str) {
+        match c {
+            Expr::Int(0) => {}
+            Expr::Int(_) => self.emit(|a| a.jump(target)),
+            Expr::Not(x) => self.jump_if_false(x, target),
+            Expr::Or(xs) => xs.iter().for_each(|x| self.jump_if_true(x, target)),
+            Expr::And(xs) => match xs.split_last() {
+                None => self.emit(|a| a.jump(target)),
+                Some((last, init)) => {
+                    let fail = self.fresh();
+                    init.iter().for_each(|x| self.jump_if_false(x, &fail));
+                    self.jump_if_true(last, target);
+                    self.emit(|a| a.label(&fail));
+                }
+            },
+            _ => {
+                self.expr(c);
+                self.emit(|a| a.jmp_if_true(target));
             }
         }
     }

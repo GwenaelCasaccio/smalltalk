@@ -10,7 +10,8 @@ use vm::lang::{CompileOptions, compile_many};
 const USAGE: &str = "usage: st [OPTIONS] FILE.st...
 
 Charge le noyau Smalltalk (st/kernel/*.st) puis les FILE dans l'ordre, et exécute leurs instructions.
-  --heap CELLS   taille du tas Smalltalk en cellules de 8 octets (défaut : 4194304)
+  --heap BYTES   taille de chacun des deux demi-espaces du tas Smalltalk, en octets (défaut :
+                 16777216 ; le noyau vivant occupe environ 1,4 Mo ; un tas plus petit multiplie les GC)
   -i             shell interactif (touches spéciales, couleurs) après le chargement des FILE
   --gui          bureau plein écran (fenêtres, souris) après le chargement des FILE
   --no-kitty     n'active pas le protocole clavier kitty (⌘ non détecté)
@@ -47,7 +48,7 @@ fn read(p: &Path) -> Result<String, String> {
 }
 
 fn run() -> Result<ExitCode, String> {
-    let mut heap: u64 = 1 << 22;
+    let mut heap: u64 = 1 << 24;
     let mut files: Vec<String> = Vec::new();
     let mut interactive = false;
     let mut gui = false;

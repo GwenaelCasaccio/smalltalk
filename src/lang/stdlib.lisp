@@ -149,8 +149,9 @@
     (memcpy (malloc (+ n 1)) s (+ n 1))))
 
 ; --- table de hachage à adressage ouvert ; clés non nulles
-; mode 0 : clés entières ; mode 1 : clés chaînes (comparées par contenu)
-(struct htab keys vals cap count mode)
+; mode 0 : clés entières ; mode 1 : clés chaînes (comparées par contenu ; le hachage de chaque clé
+; est gardé dans `hashes` : une case de hachage différent est écartée sans comparer les chaînes)
+(struct htab keys vals cap count mode hashes)
 
 (define (hash-new mode)
   (let ((h (malloc (sizeof htab))))
@@ -163,6 +164,7 @@
   (set-htab-count! h 0)
   (set-htab-keys! h (malloc (* 8 cap)))
   (set-htab-vals! h (malloc (* 8 cap)))
+  (set-htab-hashes! h (if (= (htab-mode h) 1) (malloc (* 8 cap)) 0))
   (let ((i 0))
     (while (< i cap)
       (aset! (htab-keys h) i 0)
@@ -170,25 +172,38 @@
 
 (define (hash-of h k)
   (if (= (htab-mode h) 1)
-      (let ((x 5381) (i 0))
-        (while (aref u8 k i)
-          (set! x (& (+ (* x 33) (aref u8 k i)) 4294967295))
-          (set! i (+ i 1)))
+      (let ((x 5381) (i 0) (c (aref u8 k 0)))
+        (while (!= c 0)
+          (set! x (& (+ (* x 33) c) 4294967295))
+          (set! i (+ i 1))
+          (set! c (aref u8 k i)))
         x)
       (* (& k 4294967295) 40503)))
 
 (define (hash-same h a b)
   (if (= (htab-mode h) 1) (= (strcmp a b) 0) (= a b)))
 
+; hachage de la dernière clé cherchée par hash-slot (mode 1), pour hash-put!
+(define hash-last 0)
+
 ; index de la case contenant `k`, ou de la première case libre
 (define (hash-slot h k)
-  (let ((mask (- (htab-cap h) 1)) (i 0) (done 0))
-    (set! i (& (>>> (hash-of h k) 3) mask))
-    (while (not done)
-      (let ((c (aref (htab-keys h) i)))
-        (if (or (= c 0) (hash-same h c k))
-            (set! done 1)
-            (set! i (& (+ i 1) mask)))))
+  (let ((mask (- (htab-cap h) 1)) (hv (hash-of h k)) (i 0) (done 0))
+    (set! hash-last hv)
+    (set! i (& (>>> hv 3) mask))
+    (if (= (htab-mode h) 1)
+        (let ((keys (htab-keys h)) (hashes (htab-hashes h)))
+          (while (not done)
+            (let ((c (aref keys i)))
+              (if (or (= c 0) (and (= (aref hashes i) hv) (= (strcmp c k) 0)))
+                  (set! done 1)
+                  (set! i (& (+ i 1) mask))))))
+        (let ((keys (htab-keys h)))
+          (while (not done)
+            (let ((c (aref keys i)))
+              (if (or (= c 0) (= c k))
+                  (set! done 1)
+                  (set! i (& (+ i 1) mask)))))))
     i))
 
 (define (hash-has h k) (!= (aref (htab-keys h) (hash-slot h k)) 0))
@@ -202,7 +217,8 @@
     (if (= (aref (htab-keys h) i) 0)
         (begin
           (set-htab-count! h (+ (htab-count h) 1))
-          (aset! (htab-keys h) i k)))
+          (aset! (htab-keys h) i k)
+          (if (= (htab-mode h) 1) (aset! (htab-hashes h) i hash-last))))
     (aset! (htab-vals h) i v)
     (if (> (* 2 (htab-count h)) (htab-cap h)) (hash-grow! h))
     v))
@@ -221,8 +237,9 @@
 
 (define (intern s)
   (if (= symtab 0) (set! symtab (hash-new 1)))
-  (if (hash-has symtab s)
-      (hash-get symtab s)
-      (let ((c (strdup s)))
-        (hash-put! symtab c c)
-        c)))
+  (let ((k (aref (htab-keys symtab) (hash-slot symtab s))))
+    (if k
+        k
+        (let ((c (strdup s)))
+          (hash-put! symtab c c)
+          c))))

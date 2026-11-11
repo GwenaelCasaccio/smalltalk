@@ -140,7 +140,7 @@
        (st-backtrace)
        (repl-color! "0")
        (if repl-mode
-           (begin (set! st-abort 1) (prim-return! argc st-nil))
+           (begin (st-abort! 1) (prim-return! argc st-nil))
            (trap 9)))
       ((= n 91)
        (repl-color! "31")
@@ -152,7 +152,7 @@
        (st-backtrace)
        (repl-color! "0")
        (if repl-mode
-           (begin (set! st-abort 1) (prim-return! argc st-nil))
+           (begin (st-abort! 1) (prim-return! argc st-nil))
            (trap 3)))
       ((= n 92) (st-backtrace) (prim-return! argc rcv))
       ((= n 95)
@@ -182,4 +182,4 @@
            (prim-return! argc (st-int (int-val rcv)))
            (prim-return! argc (st-int (oop-oid rcv)))))
       ((= n 93) (gc!) (prim-return! argc (arg! argc 0)))
-      (else (run-prim3! n argc)))))
+      (else prim-unknown))))

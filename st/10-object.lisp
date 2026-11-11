@@ -88,11 +88,20 @@
       (store (+ o 8) next-oid)
       (set! next-oid (+ next-oid 1))
       (store (+ o 16) (| (<< n 8) fmt))
-      (let ((i 0) (fill (if (= fmt fmt-ptr) st-nil 0)))
-        (while (< i words)
-          (oop-at-put! o i fill)
-          (set! i (+ i 1))))
+      (fill-words! (+ o 24) (+ o total) (if (= fmt fmt-ptr) st-nil 0))
       o)))
+
+; remplit les mots de [p, end) avec v (déroulé par 4 : chemin chaud de toute allocation)
+(define (fill-words! p end v)
+  (while (< (+ p 24) end)
+    (store p v)
+    (store (+ p 8) v)
+    (store (+ p 16) v)
+    (store (+ p 24) v)
+    (set! p (+ p 32)))
+  (while (< p end)
+    (store p v)
+    (set! p (+ p 8))))
 
 ; --- classes : [super][méthodes][format][champs fixes][nom][classe désignée (métaclasses)]
 ;             [noms des variables d'instance (Array de Symbol, héritées comprises)]
@@ -312,29 +321,27 @@
           (if found (mc-store! start sel found))
           found))))
 
-; --- cache global de méthodes : direct-mapped, (classe, sélecteur) → méthode
+; --- cache global de méthodes : direct-mapped, (classe, sélecteur) → méthode. Entrée de 32
+; octets [classe][sélecteur][méthode][génération] ; une entrée n'est valide que si sa génération est
+; mc-epoch : vider le cache (ajout ou retrait de méthode, GC) = incrémenter mc-epoch
 (define mc-size 2048)
 (define mc-data 0)
+(define mc-epoch 1)
 
-(define (mc-flush!)
-  (let ((i 0))
-    (while (< i mc-size)
-      (store (+ mc-data (* i 24)) 0)
-      (set! i (+ i 1)))))
+(define (mc-flush!) (set! mc-epoch (+ mc-epoch 1)))
 
 (define (mc-probe class sel)
-  (let ((i (& (>> (^ class sel) 4) (- mc-size 1))))
-    (let ((base (+ mc-data (* i 24))))
-      (if (and (= (load base) class) (= (load (+ base 8)) sel))
-          (load (+ base 16))
-          0))))
+  (let ((base (+ mc-data (<< (& (>> (^ class sel) 4) (- mc-size 1)) 5))))
+    (if (and (= (load base) class) (= (load (+ base 8)) sel) (= (load (+ base 24)) mc-epoch))
+        (load (+ base 16))
+        0)))
 
 (define (mc-store! class sel method)
-  (let ((i (& (>> (^ class sel) 4) (- mc-size 1))))
-    (let ((base (+ mc-data (* i 24))))
-      (store base class)
-      (store (+ base 8) sel)
-      (store (+ base 16) method))))
+  (let ((base (+ mc-data (<< (& (>> (^ class sel) 4) (- mc-size 1)) 5))))
+    (store base class)
+    (store (+ base 8) sel)
+    (store (+ base 16) method)
+    (store (+ base 24) mc-epoch)))
 
 ; les noms de classes créés avant la classe Symbol n'ont pas encore de classe
 (define (fix-symbol-classes!)
@@ -361,7 +368,8 @@
   (set! st-result 0)
   (set! st-procs 0)
   (set! ip-proc 0)
-  (set! mc-data (malloc (* mc-size 24)))
+  (set! mc-data (malloc (* mc-size 32)))
+  (fill-words! mc-data (+ mc-data (* mc-size 32)) 0)
   (mc-flush!)
   (set! st-nil (oop-alloc 0 fmt-ptr 0))
   (set! st-true (oop-alloc 0 fmt-ptr 0))

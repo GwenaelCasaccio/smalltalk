@@ -71,6 +71,9 @@
         (if (>= n 10) (put-int (/ n 10)))
         (putchar (+ 48 (mod n 10))))))
 
+; résultat d'un groupe de primitives pour un numéro qui n'est pas le sien (voir run-prim-dispatch!)
+(define prim-unknown -7777)
+
 (define (run-prim! n argc)
   (let ((rcv (arg! argc 0)))
     (cond
@@ -124,7 +127,7 @@
        (if (int? (arg! argc 1)) (begin (putchar (int-val (arg! argc 1))) (prim-return! argc rcv)) 0))
       ((= n 51)
        (if (int? (arg! argc 1)) (begin (put-int (int-val (arg! argc 1))) (prim-return! argc rcv)) 0))
-      (else (run-prim2! n argc)))))
+      (else prim-unknown))))
 
 (define (def-prim! c sel nargs n)
   (class-add-method! c (st-symbol sel) (make-prim-method nargs n (st-symbol sel) c)))

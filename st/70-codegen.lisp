@@ -216,7 +216,14 @@
   (let ((super (super-var? rcv)))
     (if super (emit! op-push-self 0 0) (gen-expr! rcv))
     (gen-args! args)
-    (emit! (if super op-super-send op-send) (lit! (st-symbol sel)) (vec-len args))))
+    (emit-send! sel (vec-len args) super)))
+
+; envoi de `sel` (chaîne) : SEND_ARITH pour les sélecteurs binaires à chemin rapide
+(define (emit-send! sel argc super)
+  (let ((k (if (or super (!= argc 1)) -1 (arith-index sel))))
+    (cond (super (emit! op-super-send (lit! (st-symbol sel)) argc))
+          ((>= k 0) (emit! op-send-arith (lit! (st-symbol sel)) k))
+          (else (emit! op-send (lit! (st-symbol sel)) argc)))))
 
 (define (gen-send! n)
   (if (not (gen-inline! n))
@@ -366,14 +373,14 @@
     (let ((top (asm-pc (cg-asm))))
       (emit! op-push-temp i 0)
       (emit! op-push-temp lim 0)
-      (emit! op-send (lit! (st-symbol (if (> step 0) "<=" ">="))) 1)
+      (emit-send! (if (> step 0) "<=" ">=") 1 0)
       (let ((jx (asm-jump-fwd! (cg-asm) op-jump-false)))
         (bind-push! (vec-get (node-a blk) 0) cg-frame i)
         (gen-inline-body! blk)
         (emit! op-pop 0 0)
         (emit! op-push-temp i 0)
         (emit-lit! (st-int step))
-        (emit! op-send (lit! (st-symbol "+")) 1)
+        (emit-send! "+" 1 0)
         (emit! op-store-temp i 0)
         (emit! op-pop 0 0)
         (emit! op-jump top 0)
@@ -417,6 +424,22 @@
   (set! cg-ivars (if (= (oop-class class) cls-metaclass) st-nil (oop-at class cls-ivars)))
   (set-vec-len! cg-binds 0))
 
+; méthode rapide (exécutée par l'interpréteur sans contexte, voir quick! dans 30-interp) : corps
+; vide ou `^self` → quick-self ; `^ivar` → quick-getter - i ; `ivar := argument` (seule
+; instruction, un argument) → quick-setter - i ; 0 sinon
+(define (quick-kind cm)
+  (let ((code (meth-code cm)) (n (meth-nargs cm)))
+    (let ((size (oop-size code)) (op0 (oop-byte-at code 0)))
+      (let ((op1 (if (> size 1) (oop-byte-at code 1) -1))
+            (op2 (if (> size 2) (oop-byte-at code 2) -1)))
+        (cond ((= op0 op-return-self) quick-self)
+              ((and (= op0 op-push-self) (= op1 op-return-top)) quick-self)
+              ((and (= n 0) (= op0 op-push-ivar) (= op2 op-return-top)) (- quick-getter op1))
+              ((and (= n 1) (>= size 7) (= op0 op-push-temp) (= op1 0) (= op2 op-store-ivar)
+                    (= (oop-byte-at code 4) op-pop) (= (oop-byte-at code 5) op-return-self))
+               (- quick-setter (oop-byte-at code 3)))
+              (else 0))))))
+
 ; compile et installe la méthode `m` (n-method) dans `class` ; renvoie la CompiledMethod ou 0
 (define (compile-method! class m)
   (cg-reset! class)
@@ -440,6 +463,7 @@
           0
           (let ((cm (asm-finish! a (st-symbol (node-a m)) class)))
             (oop-at-put! cm m-prim (st-int (node-e m)))
+            (if (= (node-e m) 0) (oop-at-put! cm m-prim (st-int (quick-kind cm))))
             (if (!= (node-g m) 0) (oop-at-put! cm m-source (st-string (node-g m))))
             (class-add-method! class (st-symbol (node-a m)) cm)
             cm)))))

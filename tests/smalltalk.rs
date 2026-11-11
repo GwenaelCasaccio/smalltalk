@@ -154,7 +154,7 @@ fn smalltalk_programs() {
 /// Charge le noyau puis le programme `t` ; compare le texte produit au `.txt` / `.err`.
 fn run_stl(t: &Path, runtime: &[String], kernel: &[String]) -> Result<(), String> {
     let name = t.file_name().unwrap().to_string_lossy().into_owned();
-    let mut driver = String::from("(om-init! 4194304)\n");
+    let mut driver = String::from("(om-init! 16777216)\n");
     for k in kernel {
         driver.push_str(&format!("(if (= (st-load! {}) 0) (trap 9))\n", lisp_string(k)));
     }

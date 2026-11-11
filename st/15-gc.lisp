@@ -93,6 +93,9 @@
   (set! om-mark (- om-limit (max 8192 (/ om-size 8))))
   (set! gc-count (+ gc-count 1))
   (mc-flush!)
+  ; registres de l'interpréteur (code et littéraux de la méthode active ont bougé) : après le
+  ; balayage, quand le contexte copié pointe vers la méthode copiée
+  (if ip-ctx (ctx-cache!))
   gc-count)
 
 ; point sûr : déclenche une collecte si la réserve est entamée

@@ -511,8 +511,9 @@
            (let ((v (arg! argc 1)))
              (st-irq-unwinding! ip-ctx rcv)
              (set! ip-ctx rcv)
+             (ctx-cache!)
              ; déroulement jusqu'au contexte de base (SystemExit) : `run!` s'arrête
-             (if (do-return! v) (set! st-abort 2))
+             (if (do-return! v) (st-abort! 2))
              1)
            0))
       ((= n 125) (prim-return! argc ip-ctx))
@@ -560,9 +561,9 @@
        (putchar 10)
        (repl-color! "0")
        (if repl-mode
-           (begin (set! st-abort 1) (prim-return! argc st-nil))
+           (begin (st-abort! 1) (prim-return! argc st-nil))
            (trap 9)))
       ((= n 130) (prim-return! argc (st-int (readkey))))
       ((= n 131) (flush) (prim-return! argc rcv))
       ((= n 132) (prim-return! argc (st-int (termsize))))
-      (else (run-prim4! n argc)))))
+      (else prim-unknown))))

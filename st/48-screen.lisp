@@ -228,4 +228,4 @@
          (if (and (screen-ok? rcv) (rect-ok? r) (int? v) (>= (int-val v) 0))
              (begin (screen-fill! rcv r (int-val v)) (prim-return! argc rcv))
              0)))
-      (else (run-prim6! n argc)))))
+      (else prim-unknown))))
