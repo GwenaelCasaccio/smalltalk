@@ -1,0 +1,35 @@
+true
+3
+'outline not loaded: too long (more than 300 ms)'
+'outline not loaded: too long (more than 300 ms)'
+'outline not loaded: conteneur mort : mémoire Lisp épuisée (quota)'
+'outline not loaded: conteneur mort : tas plein'
+'outline not loaded: cannot create subclass'
+'outline not loaded: cannot compile'
+'outline not loaded: bad key'
+'outline not loaded: cannot compile'
+'outline not loaded: /etc/passwd: Not supported'
+'outline not loaded: sh: Not supported'
+'absent'
+''
+'x'
+true
+500
+'invalid outline: bad tag'
+'invalid outline: unknown task state #pirate'
+'invalid outline: string expected'
+'invalid outline: duplicate node id 5'
+'outline not loaded: doesNotUnderstand: asOutlineData'
+'outline not loaded: value not allowed in an outline: an Object'
+'invalid outline: bad link target'
+'not an outline'
+'outline not loaded: erreur de compilation : expression expected'
+'invalid outline: outline too deep'
+'invalid outline: too many nodes'
+10
+'outline file too large (218 bytes)'
+true
+false
+'motdepasse'
+'hôte'
+'motdepasse'

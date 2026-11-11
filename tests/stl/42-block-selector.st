@@ -60,7 +60,8 @@ Eval [
   "--- dans un autre processus, et dans un handler"
   r := nil.
   [r := run run + 1] fork.
-  Processor yield.
+  "attendre le processus (une tranche de temps peut retarder son exécution)"
+  [r isNil] whileTrue: [Processor yield].
   r printNl.
   r := [1/0] on: ZeroDivide do: ([:ex | #zero] withSelector: #handle:).
   r printNl

@@ -21,6 +21,7 @@ avec l''apostrophe'.
     n2 link: 'notes' to: 'notes.st'].
   n1 quote: 'Simple is beautiful' by: 'anonyme']
 
+'outline not loaded: doesNotUnderstand: quote:by:'
 true
 true
 true
@@ -54,8 +55,8 @@ Outline title: 'petit' do: [:n1 |
 
 6
 true
-'not an outline: 7'
-#compile
+'not an outline'
+'outline not loaded: erreur de compilation : expression expected'
 'cannot write an Object in an outline'
 #absent
 Outline title: 'vide'

@@ -58,6 +58,6 @@ true
 true
 false
 OrderedCollection ('à faire' )
-'Erreur : not an outline: 7'
+'Erreur : not an outline'
 nil
 'Source : Projet'

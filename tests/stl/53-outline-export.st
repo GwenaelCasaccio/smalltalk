@@ -42,6 +42,8 @@ sur deux lignes'].
   fmt printNl.
   "--- fichiers (MemFs), commande des shells"
   Fs mkdir: '/x'. Fs chdir: '/x'.
+  "le fichier est relu par le bac à sable : sans le genre Quote (défini par ce programme)"
+  o children last remove.
   o saveTo: '/x/projet.st'.
   (o exportAs: #markdown to: '/x/projet.md') printNl.
   ((Fs read: '/x/projet.md') = (o exportAs: #markdown)) printNl.

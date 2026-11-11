@@ -1,0 +1,73 @@
+"Plans : chargement dans un bac à sable (conteneur remis à zéro depuis le modèle propre, scellé,
+ limité) ; un fichier hostile par attaque ; l'hôte reste intact"
+Eval [
+  | load good o deep src |
+  Smalltalk at: #SessionSecret put: 'motdepasse'.
+  TextView clipboard: 'presse-papiers secret'.
+  OutlineSandbox totalMs: 300.
+  load := [:s | [Outline fromString: s. #charge] on: OutlineError do: [:e | e messageText]].
+  "--- un plan ordinaire : aller-retour exact, code du fichier évalué (dans le conteneur)"
+  good := (Outline title: 'Projet' do: [:n1 |
+    n1 section: 'Plan' do: [:n2 |
+      n2 task: 'a' do: [:n3 | n3 state: #done; priority: 1; due: (Date year: 2026 month: 11 day: 14); tags: #(#vm)].
+      n2 note: 'texte'.
+      n2 table: {{'x'. 1}. {nil. 'y'}} do: [:n3 | n3 title: 'T'].
+      n2 code: '3+4' language: #smalltalk do: [:n3 | n3 result: '7'].
+      n2 checklist: 'c' do: [:n3 | n3 item: 'i' checked: true].
+      n2 link: 'l' to: 'f.txt']]) dslString.
+  ((Outline fromString: good) dslString = good) printNl.
+  ((Outline fromString: 'Outline title: ''x'' do: [:n | 1 to: 3 do: [:i | n task: i printString]]') tasks size) printNl.
+  "--- temps : boucle infinie, calcul interminable"
+  (load value: '[true] whileTrue. Outline title: ''x''') printNl.
+  (load value: 'Outline title: ''x'' do: [:n | [true] whileTrue]') printNl.
+  "--- mémoire : Lisp (symboles, compilations), tas du conteneur"
+  OutlineSandbox lispQuota: 20000; totalMs: 3000.
+  (load value: '1 to: 1000000 do: [:i | (''s'' , i printString) asSymbol]. Outline title: ''x''') printNl.
+  OutlineSandbox lispQuota: 8388608; totalMs: 300.
+  (load value: '| a | a := OrderedCollection new. [true] whileTrue: [a add: (Array new: 10000)]') printNl.
+  "--- classes, méthodes, globales : refusées (conteneur scellé)"
+  (load value: 'Object subclass: #Evil. Outline title: ''x''') printNl.
+  (load value: 'Outline compile: ''title [ ^''''pirate'''' ]''. Outline title: ''x''') printNl.
+  (load value: 'Smalltalk at: #Evil put: 1. Outline title: ''x''') printNl.
+  (load value: 'Compiler evaluate: ''1''. Outline title: ''x''') printNl.
+  "--- entrées-sorties : refusées"
+  (load value: 'Fs read: ''/etc/passwd''. Outline title: ''x''') printNl.
+  (load value: '(sh run: ''echo pirate''). Outline title: ''x''') printNl.
+  "--- données de la session : absentes du conteneur (modèle propre)"
+  ((Outline fromString: 'Outline title: (Smalltalk at: #SessionSecret ifAbsent: [''absent''])') title) printNl.
+  ((Outline fromString: 'Outline title: (TextView clipboard ifNil: [''vide''])') title) printNl.
+  "--- sortie inondée : sans effet sur l'hôte"
+  OutlineSandbox outputLimit: 500.
+  ((Outline fromString: '1 to: 20 do: [:i | Transcript show: (String new: 100 withAll: $a)]. Outline title: ''x''') title) printNl.
+  OutlineSandbox world outputTruncated printNl.
+  OutlineSandbox world output size printNl.
+  OutlineSandbox outputLimit: 65536.
+  "--- données forgées : refusées par la reconstruction"
+  (load value: 'Outline title: ''x'' do: [:n | (n task: ''t'') tags: #(1 2)]') printNl.
+  (load value: 'Outline title: ''x'' do: [:n | (n task: ''t'') rawState: #pirate]') printNl.
+  (load value: 'Outline title: ''x'' do: [:n | (n section: ''s'') title: 42]') printNl.
+  (load value: 'Outline title: ''x'' do: [:n | (n task: ''a'') setId: 5. (n task: ''b'') setId: 5]') printNl.
+  (load value: 'Outline title: ''x'' do: [:n | n children add: 3]') printNl.
+  (load value: 'Outline title: ''x'' do: [:n | (n task: ''t'') due: Object new]') printNl.
+  (load value: 'Outline title: ''x'' do: [:n | n link: ''l'' to: #symbole]') printNl.
+  (load value: '#(1 2 3)') printNl.
+  (load value: '3 +') printNl.
+  "--- plafonds : profondeur, nombre de nœuds, taille du source"
+  src := WriteStream on: String new.
+  src nextPutAll: 'Outline title: ''x'' do: [:n | | p | p := n. 1 to: 40 do: [:i | p := p section: ''s'']]'.
+  (load value: src contents) printNl.
+  OutlineSandbox maxNodes: 10.
+  (load value: 'Outline title: ''x'' do: [:n | 1 to: 11 do: [:i | n task: ''t'']]') printNl.
+  ((Outline fromString: 'Outline title: ''x'' do: [:n | 1 to: 10 do: [:i | n task: ''t'']]') tasks size) printNl.
+  OutlineSandbox maxNodes: 50000.
+  OutlineSandbox sourceLimit: 100.
+  (load value: (String new: 200 withAll: $ ) , 'Outline title: ''x''') printNl.
+  OutlineSandbox sourceLimit: 1048576.
+  "--- après les attaques : le conteneur se remet à zéro, l'hôte est intact"
+  ((Outline fromString: good) dslString = good) printNl.
+  (Smalltalk includesKey: #Evil) printNl.
+  (Smalltalk at: #SessionSecret) printNl.
+  (Outline new title: 'hôte') title printNl.
+  "chargement de confiance : évalué dans l'hôte (voit la session)"
+  ((Outline fromTrustedString: 'Outline title: (Smalltalk at: #SessionSecret)') title) printNl
+]

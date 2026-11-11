@@ -29,7 +29,10 @@ avec l''apostrophe'.
   text := o dslString.
   text displayString displayNl.
   "--- aller-retour : relire puis réécrire donne le même texte"
-  again := Outline fromString: text.
+  "le plan contient un genre défini par ce programme (Quote), absent du modèle des conteneurs :
+   le bac à sable le refuse ; le chargement de confiance (évaluation dans l'hôte) le lit"
+  ([Outline fromString: text] on: OutlineError do: [:e | e messageText]) printNl.
+  again := Outline fromTrustedString: text.
   (again dslString = text) printNl.
   (again allNodes size = o allNodes size) printNl.
   ((again allNodes collect: [:x | x kind]) asArray = (o allNodes collect: [:x | x kind]) asArray) printNl.
@@ -43,7 +46,7 @@ avec l''apostrophe'.
   "--- workflow propre au plan : écrit, relu"
   o workflow: (TaskWorkflow states: #(#idee #fait) done: #(#fait)).
   t state: #fait.
-  again := Outline fromString: o dslString.
+  again := Outline fromTrustedString: o dslString.
   again workflow states printNl.
   (again tasks first state) printNl.
   (o dslString splitLines detect: [:l | (l indexOfSubstring: 'workflow') > 0] ifNone: ['?']) displayNl.
@@ -65,11 +68,11 @@ avec l''apostrophe'.
   OutlineWriter chunkSize: 40.
   "--- fichiers (MemFs)"
   o saveTo: 'projet.st'.
-  ((Outline load: 'projet.st') dslString = o dslString) printNl.
+  ((Outline loadTrusted: 'projet.st') dslString = o dslString) printNl.
   "--- erreurs"
   r := [Outline fromString: '3 + 4'] on: OutlineError do: [:e | e messageText].
   r printNl.
-  r := [Outline fromString: 'Outline title: ''x'' do: [:n1 | n1 task: ]'] on: CompileError do: [:e | #compile].
+  r := [Outline fromString: 'Outline title: ''x'' do: [:n1 | n1 task: ]'] on: OutlineError do: [:e | e messageText].
   r printNl.
   r := [(Outline title: 'x' do: [:n1 | n1 task: 'a' do: [:n2 | n2 due: Object new]]) dslString]
     on: OutlineError do: [:e | e messageText].
