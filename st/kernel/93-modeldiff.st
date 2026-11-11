@@ -4,8 +4,8 @@
  (superclasse, variables d'instance, variables de classe), méthode ajoutée / modifiée / supprimée.
  Les retraits ne sont signalés que si le nouvel environnement est complet (isComplete : copie du
  système) ; un modèle partiel (fichiers) ne donne que des ajouts et des modifications, et les
- définitions de ses classes importées ne comptent pas. gnuText = le changeset en syntaxe GNU
- (définitions, `Foo extend [ … ]`, `Eval [ Foo removeSelector: #x ]`), dans un ordre applicable :
+ définitions de ses classes importées ne comptent pas. gnuText = le changeset, fait uniquement de
+ commandes `Eval [ Changes … ]` (93-modeltext.st), dans un ordre applicable :
  classes et définitions dans l'ordre de la hiérarchie, méthodes, retraits de méthodes, retraits de
  classes (sous-classes d'abord). ChangesTool affiche la liste dans le bureau (différences ligne à
  ligne pour les modifications)."
@@ -48,33 +48,53 @@ Object subclass: LineDiff [
 
 "--- un changement"
 Object subclass: Change [
-  | kind className classSide selector oldText newText |
+  | kind className classSide selector oldText newText command commandArray |
   Change class >> kind: k class: aName side: aBoolean selector: aSymbol old: o new: n [
     ^self new setKind: k class: aName side: aBoolean selector: aSymbol old: o new: n
   ]
   setKind: k class: aName side: aBoolean selector: aSymbol old: o new: n [
     kind := k. className := aName. classSide := aBoolean. selector := aSymbol. oldText := o. newText := n
   ]
-  "#addClass #removeClass #changeDefinition #addMethod #changeMethod #removeMethod"
+  "#addClass #removeClass #changeDefinition #addMethod #changeMethod #removeMethod ; relus d'un
+   changeset (ChangeList fromCommands:) : #defineClass #compile #removeMethod #removeClass"
   kind [ ^kind ]
+  "texte de la commande Changes (changeset)"
+  command [ ^command ]
+  command: aString [ command := aString ]
+  "commande relue : #(sélecteur arguments…)"
+  commandArray [ ^commandArray ]
+  commandArray: anArray [ commandArray := anArray ]
+  "exécute la commande relue (Changes, sa cible)"
+  applyCommand [
+    | c sel |
+    c := commandArray. sel := c at: 1.
+    sel == #defineClass:superclass:instVarNames:classVars: ifTrue: [
+      ^Changes defineClass: (c at: 2) superclass: (c at: 3) instVarNames: (c at: 4) classVars: (c at: 5)].
+    sel == #compile:in: ifTrue: [^Changes compile: (c at: 2) in: (c at: 3)].
+    sel == #removeSelector:from: ifTrue: [^Changes removeSelector: (c at: 2) from: (c at: 3)].
+    sel == #removeClass: ifTrue: [^Changes removeClass: (c at: 2)].
+    ^DeployError signal: 'commande inconnue : ' , sel
+  ]
   className [ ^className ]
   isClassSide [ ^classSide == true ]
   selector [ ^selector ]
   oldText [ ^oldText ]
   newText [ ^newText ]
-  isMethodChange [ ^#(#addMethod #changeMethod #removeMethod) includes: kind ]
+  isMethodChange [ ^#(#addMethod #changeMethod #removeMethod #compile) includes: kind ]
   ownerName [ ^self isClassSide ifTrue: [className , ' class'] ifFalse: [className] ]
   label [
     kind == #addClass ifTrue: [^'+ classe ' , className].
     kind == #removeClass ifTrue: [^'- classe ' , className].
-    kind == #changeDefinition ifTrue: [^'~ définition ' , className].
-    ^(kind == #addMethod ifTrue: ['+ '] ifFalse: [kind == #changeMethod ifTrue: ['~ '] ifFalse: ['- ']]) ,
+    (kind == #changeDefinition or: [kind == #defineClass]) ifTrue: [^'~ définition ' , className].
+    ^(kind == #addMethod ifTrue: ['+ '] ifFalse: [(kind == #changeMethod or: [kind == #compile]) ifTrue: ['~ '] ifFalse: ['- ']]) ,
       self ownerName , '>>' , selector
   ]
   printOn: aStream [ aStream nextPutAll: self label ]
   methodText: aString [ ^aString isNil ifTrue: [selector , ' [ "no source" ]'] ifFalse: [aString] ]
-  "texte GNU du changement (relu par le chargeur)"
-  gnuText [
+  "texte du changement dans un changeset : sa commande Changes"
+  gnuText [ ^command ifNil: [self codeText] ]
+  "ancienne forme (code GNU direct), pour mémoire"
+  codeText [
     | nl |
     nl := LineDiff nl.
     (kind == #addClass or: [kind == #changeDefinition]) ifTrue: [^newText].
@@ -86,8 +106,8 @@ Object subclass: Change [
   "texte affiché : différence ligne à ligne pour une modification, sinon le texte ajouté ou retiré"
   displayText [
     (kind == #changeMethod or: [kind == #changeDefinition]) ifTrue: [^LineDiff old: oldText new: newText].
-    (kind == #removeMethod or: [kind == #removeClass]) ifTrue: [^oldText ifNil: ['']].
-    ^kind == #addMethod ifTrue: [self methodText: newText] ifFalse: [newText]
+    (kind == #removeMethod or: [kind == #removeClass]) ifTrue: [^oldText ifNil: [command ifNil: ['']]].
+    ^(kind == #addMethod or: [kind == #compile]) ifTrue: [self methodText: newText] ifFalse: [newText]
   ]
 ]
 
@@ -159,14 +179,17 @@ Object subclass: ChangeList [
       found := true.
       old := oldMirror sourceOf: sel ifAbsent: [found := false. nil].
       found
-        ifFalse: [adds add: (Change kind: #addMethod class: name side: side selector: sel old: nil new: src)]
+        ifFalse: [adds add: ((Change kind: #addMethod class: name side: side selector: sel old: nil new: src)
+          command: (self compileCommand: src selector: sel owner: name side: side); yourself)]
         ifTrue: [
           (src == old or: [src = old]) ifFalse: [
-            adds add: (Change kind: #changeMethod class: name side: side selector: sel old: old new: src)]]].
+            adds add: ((Change kind: #changeMethod class: name side: side selector: sel old: old new: src)
+              command: (self compileCommand: src selector: sel owner: name side: side); yourself)]]].
     complete ifTrue: [
       oldMirror methodSourcesDo: [:sel :src |
         (newMirror includesSelector: sel) ifFalse: [
-          removes add: (Change kind: #removeMethod class: name side: side selector: sel old: src new: nil)]]]
+          removes add: ((Change kind: #removeMethod class: name side: side selector: sel old: src new: nil)
+            command: (Changes removeSelectorCommand: sel from: (self ownerName: name side: side)); yourself)]]]
   ]
   "changements de méthodes d'une même classe groupés, par côté puis sélecteur"
   sortMethodChanges: aCollection [
@@ -177,6 +200,31 @@ Object subclass: ChangeList [
         (x isClassSide not and: [y isClassSide]) or: [x isClassSide = y isClassSide and: [x selector <= y selector]]]]].
     ^a
   ]
+  "--- commandes"
+  ownerName: name side: side [ ^side ifTrue: [name , ' class'] ifFalse: [name] ]
+  compileCommand: src selector: sel owner: name side: side [
+    ^Changes compileCommand: (src ifNil: [sel , ' [ "no source" ]']) in: (self ownerName: name side: side)
+  ]
+  defineCommandOf: aMirror [
+    | inits |
+    inits := (aMirror respondsTo: #classVarInits)
+      ifTrue: [aMirror classVarInits asArray collect: [:a | a key -> a value]]
+      ifFalse: [aMirror classVarNames collect: [:n | n -> nil]].
+    ^Changes defineCommand: aMirror name
+      superclass: (aMirror superclass isNil ifTrue: ['nil'] ifFalse: [aMirror superclass name])
+      instVarNames: aMirror instVarNames classVars: inits
+  ]
+  "nouvelle classe : sa définition puis toutes ses méthodes (côté classe puis instance)"
+  classCommands: aMirror [
+    | s |
+    s := WriteStream on: (String new: 1024).
+    s nextPutAll: (self defineCommandOf: aMirror).
+    #(true false) do: [:side | | m sels |
+      m := side ifTrue: [aMirror classSide] ifFalse: [aMirror].
+      sels := m selectors.
+      sels do: [:sel | s nextPutAll: (self compileCommand: (m sourceOf: sel ifAbsent: [nil]) selector: sel owner: aMirror name side: side)]].
+    ^s contents
+  ]
   compute [
     | complete defs adds removes classRemovals |
     complete := to isComplete.
@@ -186,17 +234,20 @@ Object subclass: ChangeList [
       oc := from classNamed: nc name.
       oc isNil
         ifTrue: [(self isImported: nc) ifFalse: [
-          defs add: (Change kind: #addClass class: nc name side: false selector: nil old: nil new: nc fileOutString)]]
+          defs add: ((Change kind: #addClass class: nc name side: false selector: nil old: nil new: nc fileOutString)
+            command: (self classCommands: nc); yourself)]]
         ifFalse: [
           ((self isImported: nc) or: [self sameDefinition: nc as: oc]) ifFalse: [
-            defs add: (Change kind: #changeDefinition class: nc name side: false selector: nil
-              old: (ChangeList definitionOf: oc) new: (ChangeList definitionOf: nc))].
+            defs add: ((Change kind: #changeDefinition class: nc name side: false selector: nil
+              old: (ChangeList definitionOf: oc) new: (ChangeList definitionOf: nc))
+              command: (self defineCommandOf: nc); yourself)].
           self compareMethodsOf: nc with: oc side: false into: adds removing: removes complete: complete.
           self compareMethodsOf: nc classSide with: oc classSide side: true into: adds removing: removes complete: complete]].
     complete ifTrue: [
       (self inHierarchyOrder: from classes) reverseDo: [:oc |
         (to classNamed: oc name) isNil ifTrue: [
-          classRemovals add: (Change kind: #removeClass class: oc name side: false selector: nil old: (ChangeList definitionOf: oc) new: nil)]]].
+          classRemovals add: ((Change kind: #removeClass class: oc name side: false selector: nil old: (ChangeList definitionOf: oc) new: nil)
+            command: (Changes removeClassCommand: oc name); yourself)]]].
     changes := OrderedCollection new.
     changes addAll: defs; addAll: (self sortMethodChanges: adds); addAll: (self sortMethodChanges: removes); addAll: classRemovals
   ]
@@ -208,6 +259,15 @@ Object subclass: ChangesTool [
   | desktop window list text changes |
   ChangesTool class >> openIn: aDesktop changes: aChangeList title: aString [
     ^aDesktop sync: [self new openIn: aDesktop changes: aChangeList title: aString]
+  ]
+  "ouvre un changeset enregistré (commandes Changes) ; nil et message si illisible"
+  ChangesTool class >> openIn: aDesktop file: aPath [
+    | p cl failed |
+    p := Fs absolute: aPath.
+    failed := nil.
+    cl := [ChangeList fromCommands: (Fs read: p)] on: Error do: [:e | failed := e messageText. nil].
+    failed isNil ifFalse: [aDesktop message: 'Changeset illisible : ' , failed. ^nil].
+    ^self openIn: aDesktop changes: cl title: 'Changeset : ' , p
   ]
   window [ ^window ]
   list [ ^list ]
@@ -237,7 +297,7 @@ Object subclass: ChangesTool [
   showAll [ list selection: 0. text text: changes gnuText ]
   "applique le changeset au système vivant après confirmation (Deployer, étape 6)"
   confirmApply [
-    changes from isLive ifFalse: [^desktop message: 'Le changeset ne part pas du système vivant'].
+    (changes isCommandList or: [changes from isLive]) ifFalse: [^desktop message: 'Le changeset ne part pas du système vivant'].
     desktop confirm: 'Appliquer ' , changes size printString , ' changement(s) au système vivant ?' then: [:ok |
       ok ifTrue: [self applyToLive]]
   ]
@@ -245,7 +305,8 @@ Object subclass: ChangesTool [
   applyToLive [
     | journal failure s |
     failure := nil.
-    journal := [changes applyToLive] on: DeployError do: [:e | failure := e messageText. nil].
+    journal := [changes isCommandList ifTrue: [changes applyCommands] ifFalse: [changes applyToLive]]
+      on: DeployError do: [:e | failure := e messageText. nil].
     list selection: 0.
     failure isNil
       ifTrue: [

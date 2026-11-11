@@ -468,7 +468,9 @@ fn code_written_in_a_session_is_replayed_in_the_next_one() {
     let out = home_session(home_fs(&[]), keys);
     // marqueurs assemblés à l'exécution : absents de l'écho de la ligne tapée
     let log = &out[out.find("<<<").unwrap() + 3..out.find(">>>").unwrap()];
-    assert!(log.contains("Object subclass: Acc") && log.contains("twice") && log.contains("removeSelector: #gone"), "{log}");
+    assert!(log.contains("Changes defineClass: 'Acc'") && log.contains("twice") && log.contains("Changes removeSelector: #gone from: 'Acc'"), "{log}");
+    // le journal n'est fait que de commandes
+    assert!(log.lines().filter(|l| !l.trim().is_empty()).all(|l| l.starts_with("Eval [ Changes ")), "{log}");
     // session 2 : le journal est rejoué au démarrage
     let fs = home_fs(&[("/home/me/.st_changes", log)]);
     let out = home_session(fs, typed("(Acc new add: 5; add: 2; yourself) twice\n(Acc includesSelector: #gone)\n"));

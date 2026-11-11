@@ -175,7 +175,7 @@ Object subclass: Deployer [
     ivars isEmpty ifFalse: [c primInstanceVariableNames: (self joined: ivars)].
     self installClassVars: cvars in: c.
     addedNames add: name.
-    ChangeLog append: (self definitionText: c classVars: cvars).
+    ChangeLog append: (Changes defineCommand: name superclass: sup name asString instVarNames: ivars classVars: cvars).
     log add: 'classe créée : ' , name.
     ^c
   ]
@@ -183,16 +183,6 @@ Object subclass: Deployer [
     | s |
     s := WriteStream on: (String new: 64).
     names do: [:n | s nextPutAll: n; space].
-    ^s contents
-  ]
-  "définition GNU (rejouée par le chargeur), avec les valeurs initiales"
-  definitionText: c classVars: cvars [
-    | s |
-    s := WriteStream on: (String new: 128).
-    s nextPutAll: c superclass name; nextPutAll: ' subclass: '; nextPutAll: c name; nextPutAll: ' ['; nl.
-    c instVarNames isEmpty ifFalse: [s nextPutAll: '  | '; nextPutAll: (self joined: c instVarNames); nextPutAll: '|'; nl].
-    cvars do: [:a | s nextPutAll: '  '; nextPutAll: a key; nextPutAll: ' := '; nextPutAll: (a value ifNil: ['nil']); nextPutAll: '.'; nl].
-    s nextPut: $]; nl.
     ^s contents
   ]
   "Associations des variables de classe : les existantes sont gardées (avec leur valeur)"
@@ -215,33 +205,10 @@ Object subclass: Deployer [
       ifTrue: [self reshape: cls superclass: sup instVarNames: ivars classVars: cvars]
       ifFalse: [cvarsChanged ifTrue: [self changeClassVars: cvars of: cls]].
     (superChanged or: [ivarsChanged or: [cvarsChanged]]) ifTrue: [
-      ChangeLog append: (self replayText: cls classVars: cvars).
+      ChangeLog append: (Changes defineCommand: cls name asString superclass: cls superclass name asString
+        instVarNames: cls instVarNames classVars: cvars).
       log add: 'classe modifiée : ' , cls name].
     ^cls
-  ]
-  "littéral de chaîne Smalltalk (apostrophes doublées)"
-  literal: aString [
-    | s |
-    s := WriteStream on: (String new: aString size + 8).
-    s nextPut: $'.
-    aString do: [:ch | ch = $' ifTrue: [s nextPut: $']. s nextPut: ch].
-    s nextPut: $'.
-    ^s contents
-  ]
-  "rejoué au démarrage suivant (le chargeur ne sait pas changer la forme d'une classe)"
-  replayText: cls classVars: cvars [
-    | s |
-    s := WriteStream on: (String new: 128).
-    s nextPutAll: 'Eval [ Deployer new defineClass: '; nextPutAll: (self literal: cls name asString);
-      nextPutAll: ' superclass: '; nextPutAll: (self literal: cls superclass name asString);
-      nextPutAll: ' instVarNames: #('.
-    cls instVarNames do: [:n | s nextPutAll: (self literal: n asString); space].
-    s nextPutAll: ') classVars: {'.
-    cvars do: [:a |
-      s nextPutAll: (self literal: a key asString); nextPutAll: ' -> ';
-        nextPutAll: (a value isNil ifTrue: ['nil'] ifFalse: [self literal: a value]); nextPutAll: '. '].
-    s nextPutAll: '} ]'; nl.
-    ^s contents
   ]
   subtreeOf: cls [ ^(Array with: cls) , cls allSubclasses asArray ]
   "variables de classe seules : les méthodes de la hiérarchie sont vérifiées puis recompilées"
@@ -309,7 +276,7 @@ Object subclass: Deployer [
     (Deployer isRuntimeClass: aClass) ifTrue: [^self fail: aClass name , ' : classe du runtime'].
     aClass subclasses isEmpty ifFalse: [^self fail: aClass name , ' a des sous-classes : ' , (aClass subclasses collect: [:c | c name]) printString].
     Smalltalk primRemoveKey: aClass name asString.
-    ChangeLog append: 'Eval [ Smalltalk removeClassNamed: ' , (self literal: aClass name asString) , ' ]' , self nl.
+    ChangeLog append: (Changes removeClassCommand: aClass name asString).
     log add: 'classe supprimée : ' , aClass name.
     ^aClass
   ]

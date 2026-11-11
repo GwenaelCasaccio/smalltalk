@@ -219,6 +219,66 @@
 (define (replaceable? o)
   (and (not (int? o)) (!= o st-nil) (!= o st-true) (!= o st-false) (not (class-obj? o))))
 
+;  --- changesets en commandes (prim 200) : `Eval [ Changes sélecteur: littéral … ]` relus comme données,
+; sans rien exécuter. Argument : littéral (nombre, chaîne, symbole, caractère, tableau littéral,
+; ByteArray, nil/true/false) ou tableau `{a -> b. …}` de littéraux et d'Associations de littéraux.
+(define s-changes (intern "Changes"))
+(define s-arrow (intern "->"))
+
+; 1 si n est un argument de commande acceptable
+(define (command-arg-ok? n)
+  (let ((k (node-kind n)))
+    (cond ((or (= k n-int) (= k n-str) (= k n-sym) (= k n-char) (= k n-arr) (= k n-bytes)) 1)
+          ((= k n-var) (or (= (node-a n) s-nil) (= (node-a n) s-true) (= (node-a n) s-false)))
+          ((= k n-brace)
+           (let ((v (node-a n)) (i 0) (ok 1))
+             (while (< i (vec-len v))
+               (let ((e (vec-get v i)))
+                 (if (not (or (command-arg-ok? e)
+                              (and (= (node-kind e) n-send) (= (node-b e) s-arrow) (!= (node-a e) 0)
+                                   (command-arg-ok? (node-a e)) (command-arg-ok? (vec-get (node-c e) 0)))))
+                     (set! ok 0)))
+               (set! i (+ i 1)))
+             ok))
+          (else 0))))
+
+(define (command-arg n)
+  (if (= (node-kind n) n-brace)
+      (let ((v (node-a n)) (i 0))
+        (let ((a (array-new (vec-len v))))
+          (while (< i (vec-len v))
+            (let ((e (vec-get v i)))
+              (oop-at-put! a i
+                (if (= (node-kind e) n-send)
+                    (st-assoc (command-arg (node-a e)) (command-arg (vec-get (node-c e) 0)))
+                    (command-arg e))))
+            (set! i (+ i 1)))
+          a))
+      (literal-of n)))
+
+; l'élément it est-il une commande ? 1 si oui
+(define (command-item-ok? it)
+  (and (= (node-kind it) n-eval) (= (vec-len (node-a it)) 0) (= (vec-len (node-b it)) 1)
+       (let ((e (vec-get (node-b it) 0)))
+         (and (= (node-kind e) n-send) (!= (node-a e) 0)
+              (= (node-kind (node-a e)) n-var) (= (node-a (node-a e)) s-changes)
+              (let ((args (node-c e)) (i 0) (ok 1))
+                (while (< i (vec-len args))
+                  (if (not (command-arg-ok? (vec-get args i))) (set! ok 0))
+                  (set! i (+ i 1)))
+                ok)))))
+
+; #(sélecteur arguments…)
+(define (command-array it)
+  (let ((e (vec-get (node-b it) 0)))
+    (let ((args (node-c e)) (i 0))
+      (let ((r (array-new (+ 1 (vec-len args)))))
+        (oop-at-put! r 0 (st-symbol (node-b e)))
+        (while (< i (vec-len args))
+          (oop-at-put! r (+ i 1) (command-arg (vec-get args i)))
+          (set! i (+ i 1)))
+        r))))
+
 (define (run-prim4! n argc)
   (let ((rcv (arg! argc 0)))
     (cond
@@ -431,6 +491,28 @@
                  (if (!= (oop-at st-procs i) st-nil) (begin (oop-at-put! r j (oop-at st-procs i)) (set! j (+ j 1))))
                  (set! i (+ i 1))))
            (prim-return! argc r))))
+      ((= n 200)
+       ; Changes class>>primParseCommands: : commandes d'un changeset (Array de #(sélecteur arg…)),
+       ; ou #(#error ligne message) si le texte n'est pas fait que de commandes
+       (if (bytes-obj? (arg! argc 1))
+           (begin
+             (gc-ensure! (+ 131072 (* 16 (oop-size (arg! argc 1)))))
+             (let ((items (parse-program (oop-cstr (arg! argc 1)))))
+               (if (= items 0)
+                   (prim-return! argc (model-error-array pe-line pe-msg))
+                   (let ((i 0) (bad 0))
+                     (while (and (not bad) (< i (vec-len items)))
+                       (if (not (command-item-ok? (vec-get items i))) (set! bad (vec-get items i)))
+                       (set! i (+ i 1)))
+                     (if bad
+                         (prim-return! argc (model-error-array (node-line bad) "not a Changes command (Eval [ Changes ... ] with literal arguments)"))
+                         (let ((r (array-new (vec-len items))))
+                           (set! i 0)
+                           (while (< i (vec-len items))
+                             (oop-at-put! r i (command-array (vec-get items i)))
+                             (set! i (+ i 1)))
+                           (prim-return! argc r)))))))
+           0))
       ((= n 144)
        (let ((i (arg! argc 1)))
          (if (and (int? i) (>= (int-val i) 1) (<= (int-val i) (inst-size rcv)))

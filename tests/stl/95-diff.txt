@@ -17,23 +17,15 @@ false
 - old [ ^#ancien ]
 + old [ ^#nouveau ]
 
-Object subclass: DNew [
-  | x |
-  Count := 0.
+Eval [ Changes defineClass: 'DNew' superclass: 'Object' instVarNames: #('x' ) classVars: {'Count' -> '0'. } ]
+Eval [ Changes compile: 'x [ ^x ]' in: 'DNew' ]
 
-  x [ ^x ]
-]
+Eval [ Changes compile: 'added [ ^3 ]' in: 'DLive' ]
 
-DLive extend [
-  added [ ^3 ]
-]
-
-DLive extend [
-  old [ ^#nouveau ]
-]
+Eval [ Changes compile: 'old [ ^#nouveau ]' in: 'DLive' ]
 
 
-(#class #class #class )
+(#eval #eval #eval #eval )
 true
 true
 ('~ définition DLive' '+ classe DAdded' '+ DLive>>neuf' '~ DLive>>old' '- DLive>>keep' '- DLive class>>make' '- classe DLiveSub' )
@@ -43,14 +35,12 @@ true
 +   Total := nil.
   ]
 
-Eval [ DLive removeSelector: #keep ]
+Eval [ Changes removeSelector: #keep from: 'DLive' ]
 
-DLive subclass: DAdded [
+Eval [ Changes defineClass: 'DAdded' superclass: 'DLive' instVarNames: #() classVars: {} ]
+Eval [ Changes compile: 'hello [ ^#hi ]' in: 'DAdded' ]
 
-  hello [ ^#hi ]
-]
-
-"classe supprimée : DLiveSub (le chargeur ne sait pas supprimer une classe)"
+Eval [ Changes removeClass: 'DLiveSub' ]
 
 true
 #ancien

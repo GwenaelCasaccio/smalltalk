@@ -1,0 +1,67 @@
+'l''apostrophe'
+Eval [ Changes compile: 'quote [
+  ^''it''''s''
+]' in: 'CmdA' ]
+
+Eval [ Changes removeSelector: #at:put: from: 'CmdA class' ]
+
+Eval [ Changes removeSelector: #+ from: 'CmdA' ]
+
+Eval [ Changes removeSelector: #'drôle de nom' from: 'CmdA' ]
+
+Eval [ Changes defineClass: 'CmdB' superclass: 'CmdA' instVarNames: #('w' ) classVars: {'N' -> '1 + 1'. 'M' -> nil. } ]
+
+Eval [ Changes removeClass: 'CmdB' ]
+
+Eval [ Changes defineClass: 'CmdA' superclass: 'Object' instVarNames: #('v' ) classVars: {} ]
+
+(#compile:in: 'quote [
+  ^'it''s'
+]' 'CmdA' )
+#drôle de nom
+'it's'
+CmdA
+false
+('v' 'w' )
+2
+false
+'classe inconnue : Inconnue'
+'CmdA : line 1: undefined variable zzz'
+'classe inconnue : Inconnue'
+true
+false
+true
+false
+true
+false
+nil
+false
+true
+('~ définition CmdM' '~ CmdA>>onlyInModel' '- CmdA>>v' )
+'onlyInModel [ ^#m ]'
+OrderedCollection ('~ définition CmdM' '~ CmdA>>onlyInModel' '- CmdA>>v' )
+true
+#m
+'ligne 1 : not a Changes command (Eval [ Changes ... ] with literal arguments)'
+'ligne 1 : not a Changes command (Eval [ Changes ... ] with literal arguments)'
+'ligne 1 : not a Changes command (Eval [ Changes ... ] with literal arguments)'
+'ligne 2 : not a Changes command (Eval [ Changes ... ] with literal arguments)'
+'commande inconnue : oops:'
+'échec à ~ Inconnue>>p2 : classe inconnue : Inconnue (1 commande(s) appliquée(s) avant)'
+(true false )
+Eval [ Changes compile: 'logged [ ^''l'' ]' in: 'CmdA' ]
+Eval [ Changes removeSelector: #logged from: 'CmdA' ]
+Eval [ Changes defineClass: 'CmdLog' superclass: 'Object' instVarNames: #() classVars: {} ]
+Eval [ Changes defineClass: 'CmdLog' superclass: 'Object' instVarNames: #('q' ) classVars: {} ]
+
+4
+'Changeset : /cs.st'
+('~ CmdA>>fromFile' )
+'fromFile [ ^#fichier ]'
+'Déployé : 1 opération(s)'
+#fichier
+nil
+'Changeset illisible : ligne 1 : not a Changes command (Eval [ Changes ... ] with literal arguments)'
+true
+'Changeset à ouvrir : '
+'Changeset : /cs.st'

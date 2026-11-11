@@ -3,8 +3,10 @@
    `:load Foo.st`) ; `Foo fileOut` l'écrit dans Foo.st (répertoire courant du processus).
  - Journal des changements ($HOME/.st_changes, ChangeLog) : en session interactive (REPL, bureau),
    chaque compilation (compile:, Browser), suppression de méthode, création de classe (subclass:,
-   instanceVariableNames:, classe tapée au REPL) y est ajoutée en syntaxe GNU ; le journal est
-   rejoué au démarrage suivant. Les valeurs des variables de classe ne sont pas conservées."
+   instanceVariableNames:, classe tapée au REPL) y est ajoutée sous forme de commande
+   `Eval [ Changes … ]` (93-modeltext.st) ; le journal est rejoué au démarrage suivant (un ancien
+   journal en code GNU direct reste lisible). Les valeurs des variables de classe ne sont pas
+   conservées."
 
 Object subclass: ChangeLog [
   Enabled := false.
@@ -27,18 +29,16 @@ Object subclass: ChangeLog [
   ]
   "--- entrées"
   ChangeLog class >> logMethod: aCompiledMethod [
-    | owner |
     aCompiledMethod source isNil ifTrue: [^self].
-    owner := aCompiledMethod methodClass.
-    self append: owner extendHeader , self nl , (aCompiledMethod source indentedBy: '  ') , self nl , ']' , self nl
+    self append: (Changes compileCommand: aCompiledMethod source in: aCompiledMethod methodClass changeName)
   ]
   ChangeLog class >> logSource: aString in: aBehavior [
-    self append: aBehavior extendHeader , self nl , (aString indentedBy: '  ') , self nl , ']' , self nl
+    self append: (Changes compileCommand: aString in: aBehavior changeName)
   ]
   ChangeLog class >> logRemove: aSymbol in: aBehavior [
-    self append: 'Eval [ ' , aBehavior changeName , ' removeSelector: #' , aSymbol , ' ]' , self nl
+    self append: (Changes removeSelectorCommand: aSymbol from: aBehavior changeName)
   ]
-  ChangeLog class >> logDefinition: aClass [ self append: aClass definitionString ]
+  ChangeLog class >> logDefinition: aClass [ self append: (Changes defineCommandFor: aClass) ]
   "texte à rejouer au démarrage, journalisation coupée pendant la relecture (nil s'il est vide)"
   ChangeLog class >> startupText [
     | t |

@@ -15,18 +15,11 @@ double [
 42
 'Pt2.st'
 true
-Pt2 extend [
-  triple [ ^x * 3 ]
-]
-Pt2 class extend [
-  unit [ ^self new x: 1 ]
-]
-Eval [ Pt2 removeSelector: #double ]
-Object subclass: Pt3 [
-]
-Object subclass: Pt3 [
-  | a b |
-]
+Eval [ Changes compile: 'triple [ ^x * 3 ]' in: 'Pt2' ]
+Eval [ Changes compile: 'unit [ ^self new x: 1 ]' in: 'Pt2 class' ]
+Eval [ Changes removeSelector: #double from: 'Pt2' ]
+Eval [ Changes defineClass: 'Pt3' superclass: 'Object' instVarNames: #() classVars: {} ]
+Eval [ Changes defineClass: 'Pt3' superclass: 'Object' instVarNames: #('a' 'b' ) classVars: {} ]
 
 false
 ''

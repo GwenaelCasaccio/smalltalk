@@ -612,7 +612,9 @@ Object subclass: Browser [
       add: 'Senders' -> [self sendersOfSelected];
       add: 'Implementors' -> [self implementorsOfSelected];
       add: 'Enregistrer la classe (fileOut)' -> [self fileOutCurrent].
-    env isLive ifTrue: [r add: 'Copie du système (modèle)' -> [self openModelCopy]].
+    env isLive ifTrue: [
+      r add: 'Copie du système (modèle)' -> [self openModelCopy];
+        add: 'Ouvrir un changeset…' -> [self openChangeset]].
     ^r asArray
   ]
   "modèle de méthode dans le panneau (Ctrl-S l'ajoute à la classe choisie)"
@@ -630,6 +632,11 @@ Object subclass: Browser [
     source text: (current isNil ifTrue: ['Object'] ifFalse: [current instanceSide name]) , ' subclass: NouvelleClasse [
 ]'.
     window focusView: source
+  ]
+  "ouvre un changeset enregistré (commandes Changes) dans un ChangesTool"
+  openChangeset [
+    desktop prompt: 'Changeset à ouvrir :' initial: 'changes.st' then: [:p |
+      p isEmpty ifFalse: [ChangesTool openIn: desktop file: p]]
   ]
   "Browser sur une copie du système vivant (les modifications restent dans la copie)"
   openModelCopy [ ^Browser openIn: desktop on: ModelEnvironment fromLive ]

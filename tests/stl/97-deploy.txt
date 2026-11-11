@@ -69,13 +69,10 @@ méthodes à corriger :
   DBox>>broken : undefined variable inconnu
 5
 false
-Object subclass: DLog [
-  | a |
-  N := 1.
-]
-Eval [ Deployer new defineClass: 'DLog' superclass: 'Object' instVarNames: #('a' 'b' ) classVars: {'N' -> nil. 'M' -> '''m'''. } ]
-Eval [ Smalltalk removeClassNamed: 'DLog' ]
+Eval [ Changes defineClass: 'DLog' superclass: 'Object' instVarNames: #('a' ) classVars: {'N' -> '1'. } ]
+Eval [ Changes defineClass: 'DLog' superclass: 'Object' instVarNames: #('a' 'b' ) classVars: {'N' -> nil. 'M' -> '''m'''. } ]
+Eval [ Changes removeClass: 'DLog' ]
 
-(#class #eval #eval )
+(#eval #eval #eval )
 ('a' 'b' )
 ('N' 'M' )
