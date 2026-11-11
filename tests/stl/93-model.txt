@@ -134,8 +134,8 @@ nil
 nil
 'Une définition ne contient pas de méthodes (Ctrl-S sur chaque méthode)'
 true
-false
-nil
-'Définition de classe : à faire sur un modèle (menu « Copie du système »)'
-false
+true
+Live9
+'Classe créée : Live9'
+true
 'Navigateur : copie du système'

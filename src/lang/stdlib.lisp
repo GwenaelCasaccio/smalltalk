@@ -230,6 +230,23 @@
       (if (aref ok i) (hash-put! h (aref ok i) (aref ov i)))
       (set! i (+ i 1)))))
 
+; retire la clé `k` (s'il y en a une) ; renvoie 1 si elle était présente. Les clés suivantes de la
+; même grappe sont réinsérées (adressage ouvert linéaire : pas de case « supprimée »)
+(define (hash-remove! h k)
+  (let ((i (hash-slot h k)) (mask (- (htab-cap h) 1)))
+    (if (= (aref (htab-keys h) i) 0)
+        0
+        (let ((j (& (+ i 1) mask)))
+          (aset! (htab-keys h) i 0)
+          (set-htab-count! h (- (htab-count h) 1))
+          (while (!= (aref (htab-keys h) j) 0)
+            (let ((kk (aref (htab-keys h) j)) (vv (aref (htab-vals h) j)))
+              (aset! (htab-keys h) j 0)
+              (set-htab-count! h (- (htab-count h) 1))
+              (hash-put! h kk vv))
+            (set! j (& (+ j 1) mask)))
+          1))))
+
 (define (hash-count h) (htab-count h))
 
 ; --- symboles : chaînes internées (même contenu = même adresse)

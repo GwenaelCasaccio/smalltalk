@@ -195,7 +195,7 @@ Smalltalk at: #Zoo put: 3.
   br source text: 'Live1 subclass: Live3 [ m [ ] ]'.
   br accept printNl.
   d message printNl.
-  "sur le système vivant, une définition renvoie au modèle"
+  "sur le système vivant, une définition crée la classe (Deployer, étape 6)"
   br := Browser openIn: d.
   ((br menuEntries collect: [:e | e key]) includes: 'Copie du système (modèle)') printNl.
   ((br menuEntries collect: [:e | e key]) includes: 'Nouvelle classe') printNl.

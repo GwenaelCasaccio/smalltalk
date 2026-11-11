@@ -1,0 +1,81 @@
+true
+true
+true
+2
+'refusé'
+'refusé'
+'refusé'
+DNew
+('v' 'w' )
+('Count' 'Other' )
+DNew>>count
+42
+OrderedCollection ('classe créée : DNew' )
+'superclasse inconnue : 'Absente''
+43
+('Count' 'Extra' )
+43
+#e
+méthodes à corriger :
+  DNew>>extra : variable de classe retirée Extra
+('Count' 'Extra' 'Other' )
+('w' 'x' 'y' )
+('w' 'x' 'y' 'z' )
+true
+(1 2 3 )
+(10 20 30 60 )
+true
+true
+true
+nil
+nil
+méthodes à corriger :
+  DP>>selfRef : undefined variable y
+  DP>>sum : undefined variable y
+  DP>>x:y: : undefined variable y
+  DP>>y : undefined variable y
+  DQ>>all : undefined variable y
+('w' 'x' 'y' )
+3
+('x' 'y' )
+('x' 'y' 'z' )
+(10 20 30 60 )
+DBox
+DBox class
+('v' 'x' 'y' 'z' )
+(nil 30 )
+false
+(10 20 30 60 )
+forme connue du runtime (OrderedCollection (#Association )) : passer par un bootstrap
+DQ est une sous-classe de DP
+méthodes actives : ('[] dans DP>>reshapeWhileActive' 'DP>>reshapeWhileActive' )
+String : instances sans variables nommées
+DP a des sous-classes : (#DQ )
+Association : classe du runtime
+false
+false
+43
+true
+('~ définition DBox' '+ classe DBox2' '+ DBox>>twice' '~ DBox>>v' '+ DP class>>origin' )
+OrderedCollection ('DBox : 2 instance(s) migrée(s)' 'classe modifiée : DBox' 'classe créée : DBox2' '+ DBox>>twice' '~ DBox>>v' '+ DP class>>origin' )
+('v' 'tag' )
+5
+#vide
+5->5
+3
+0
+true
+méthodes à corriger :
+  DBox>>broken : undefined variable inconnu
+5
+false
+Object subclass: DLog [
+  | a |
+  N := 1.
+]
+Eval [ Deployer new defineClass: 'DLog' superclass: 'Object' instVarNames: #('a' 'b' ) classVars: {'N' -> nil. 'M' -> '''m'''. } ]
+Eval [ Smalltalk removeClassNamed: 'DLog' ]
+
+(#class #eval #eval )
+('a' 'b' )
+('N' 'M' )

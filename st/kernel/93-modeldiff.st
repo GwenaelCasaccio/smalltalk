@@ -227,13 +227,40 @@ Object subclass: ChangesTool [
     window := desktop open: split title: aString.
     window menuBlock: [{
       'Tout le changeset' -> [self showAll].
-      'Enregistrer le changeset…' -> [self saveAs]}].
+      'Enregistrer le changeset…' -> [self saveAs].
+      'Appliquer au système vivant…' -> [self confirmApply]}].
     list items: changes changes asArray.
     changes isEmpty ifFalse: [list selection: 1].
     window focusView: list.
     ^self
   ]
   showAll [ list selection: 0. text text: changes gnuText ]
+  "applique le changeset au système vivant après confirmation (Deployer, étape 6)"
+  confirmApply [
+    changes from isLive ifFalse: [^desktop message: 'Le changeset ne part pas du système vivant'].
+    desktop confirm: 'Appliquer ' , changes size printString , ' changement(s) au système vivant ?' then: [:ok |
+      ok ifTrue: [self applyToLive]]
+  ]
+  "applique ; le journal (ou les raisons du refus) s'affiche dans le panneau ; vrai si appliqué"
+  applyToLive [
+    | journal failure s |
+    failure := nil.
+    journal := [changes applyToLive] on: DeployError do: [:e | failure := e messageText. nil].
+    list selection: 0.
+    failure isNil
+      ifTrue: [
+        s := WriteStream on: (String new: 256).
+        s nextPutAll: 'Appliqué au système vivant :'.
+        journal do: [:l | s nl; nextPutAll: '  '; nextPutAll: l].
+        text text: s contents.
+        window title: window title , ' — appliqué'.
+        desktop message: 'Déployé : ' , journal size printString , ' opération(s)'.
+        ^true]
+      ifFalse: [
+        text text: failure.
+        desktop message: 'Déploiement refusé'.
+        ^false]
+  ]
   saveAs [
     desktop prompt: 'Enregistrer le changeset sous :' initial: 'changes.st' then: [:p | p isEmpty ifFalse: [self saveTo: p]]
   ]

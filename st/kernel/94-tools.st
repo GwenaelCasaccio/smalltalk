@@ -424,12 +424,38 @@ Object subclass: Browser [
     (items size = 1 and: [((items at: 1) at: 1) == #class and: [((items at: 1) at: 2) = 0]]) ifFalse: [^nil].
     ^items at: 1
   ]
-  "une définition s'applique à un modèle (pas encore au système vivant) ; renvoie le miroir de la classe ou nil"
+  "une définition crée ou modifie la classe : dans un modèle (le modèle seul change) ou dans le
+   système vivant (Deployer : création, variables de classe, changement de forme avec migration des
+   instances, après vérification) ; renvoie le miroir de la classe ou nil"
   acceptDefinition: item [
-    | c failed name existing oldVars |
-    (env isLive or: [(env respondsTo: #defineClass:superclass:instVarNames:classVarNames:unit:) not])
-      ifTrue: [desktop message: 'Définition de classe : à faire sur un modèle (menu « Copie du système »)'. ^nil].
+    | failed name existed |
     (item at: 7) isEmpty ifFalse: [desktop message: 'Une définition ne contient pas de méthodes (Ctrl-S sur chaque méthode)'. ^nil].
+    (item at: 3) isNil ifTrue: [desktop message: 'Superclasse nécessaire'. ^nil].
+    name := item at: 4.
+    existed := (env classNamed: name) notNil.
+    failed := env isLive
+      ifTrue: [self defineLive: item]
+      ifFalse: [self defineInModel: item].
+    failed isNil ifFalse: [desktop message: failed. ^nil].
+    classList items: self hierarchy.
+    self selectClass: (env classNamed: name).
+    selList selection: 0.
+    desktop message: (existed ifTrue: ['Classe modifiée : '] ifFalse: ['Classe créée : ']) , name.
+    ^env classNamed: name
+  ]
+  "nil si réussi, sinon le message"
+  defineLive: item [
+    | failed |
+    failed := nil.
+    [Deployer new defineClass: (item at: 4) superclass: (item at: 3) instVarNames: (item at: 5)
+       classVars: ((item at: 6) collect: [:p | (p at: 1) -> (p at: 2)])]
+      on: DeployError do: [:e | failed := e messageText].
+    ^failed isNil ifTrue: [nil] ifFalse: ['Refusé : ' , failed]
+  ]
+  defineInModel: item [
+    | c failed name existing oldVars |
+    (env respondsTo: #defineClass:superclass:instVarNames:classVarNames:unit:)
+      ifFalse: [^'Cet environnement ne sait pas définir de classes'].
     name := item at: 4.
     existing := env modelClassNamed: name.
     oldVars := existing isNil ifTrue: [#()] ifFalse: [existing classVarNames].
@@ -437,15 +463,34 @@ Object subclass: Browser [
     c := [env defineClass: name superclass: (item at: 3) instVarNames: (item at: 5)
             classVarNames: ((item at: 6) collect: [:p | p at: 1]) unit: name , '.st']
       on: ModelError do: [:e | failed := e messageText. nil].
-    failed isNil ifFalse: [desktop message: 'Erreur : ' , failed. ^nil].
+    failed isNil ifFalse: [^'Erreur : ' , failed].
     "valeur initiale des seules nouvelles variables de classe (la définition affichée montre nil)"
     (item at: 6) do: [:p |
       (oldVars includes: (p at: 1)) ifFalse: [c addClassVar: (p at: 1) init: (p at: 2)]].
+    ^nil
+  ]
+  "supprime la classe choisie (confirmation) : système vivant (Deployer : sans sous-classes, pas du
+   runtime) ou modèle"
+  removeClassSelected [
+    | n |
+    current isNil ifTrue: [^desktop message: 'Choisir une classe'].
+    n := current instanceSide name.
+    desktop confirm: 'Supprimer la classe ' , n , ' ?' then: [:ok | ok ifTrue: [self removeClassNamed: n]]
+  ]
+  removeClassNamed: n [
+    | failed |
+    failed := nil.
+    env isLive
+      ifTrue: [[Deployer new removeClass: (Smalltalk at: n)] on: DeployError do: [:e | failed := e messageText]]
+      ifFalse: [
+        (env respondsTo: #removeClassNamed:)
+          ifTrue: [env removeClassNamed: n]
+          ifFalse: [failed := 'cet environnement ne sait pas supprimer de classes']].
+    failed isNil ifFalse: [^desktop message: 'Refusé : ' , failed].
+    current := nil.
     classList items: self hierarchy.
-    self selectClass: (env classNamed: name).
-    selList selection: 0.
-    desktop message: (existing isNil ifTrue: ['Classe créée : '] ifFalse: ['Classe modifiée : ']) , name.
-    ^env classNamed: name
+    source text: ''.
+    desktop message: 'Classe supprimée : ' , n
   ]
   "compile le texte source dans la cible (ou applique une définition de classe) ; renvoie le miroir
    de la méthode (ou de la classe) ou nil"
@@ -557,12 +602,13 @@ Object subclass: Browser [
     r := OrderedCollection new.
     r add: 'Accepter (Ctrl-S)' -> [self accept];
       add: 'Nouvelle méthode' -> [self newMethod].
+    r add: 'Nouvelle classe' -> [self newClass].
     env isLive ifFalse: [
-      r add: 'Nouvelle classe' -> [self newClass];
-        add: 'Vérifier le modèle' -> [self verifyModel];
+      r add: 'Vérifier le modèle' -> [self verifyModel];
         add: 'Différences avec le système vivant' -> [self showDifferences];
         add: 'Bootstrap (écrire et essayer)…' -> [self bootstrap]].
     r add: 'Supprimer la méthode' -> [self removeSelected];
+      add: 'Supprimer la classe…' -> [self removeClassSelected];
       add: 'Senders' -> [self sendersOfSelected];
       add: 'Implementors' -> [self implementorsOfSelected];
       add: 'Enregistrer la classe (fileOut)' -> [self fileOutCurrent].

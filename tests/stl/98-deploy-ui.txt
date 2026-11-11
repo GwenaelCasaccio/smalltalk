@@ -1,0 +1,38 @@
+true
+'Appliquer 2 changement(s) au système vivant ? (o/n) '
+'Déployé : 2 opération(s)'
+Appliqué au système vivant :
+  ~ UiA>>a
+  + UiA>>double
+'Différences — appliqué'
+0
+'Le changeset ne part pas du système vivant'
+false
+'Déploiement refusé'
+méthodes à corriger :
+  UiA>>casse : undefined variable inconnu
+false
+true
+true
+UiB
+'Classe créée : UiB'
+('a' 'b' )
+7
+UiB
+'Classe modifiée : UiB'
+('a' 'c' 'b' )
+5
+7
+nil
+Refusé : méthodes à corriger :
+  UiA>>a : undefined variable a
+  UiA>>a: : undefined variable a
+('a' )
+'Supprimer la classe UiA ? (o/n) '
+'Refusé : UiA a des sous-classes : (#UiB )'
+'Classe supprimée : UiB'
+false
+5
+'Classe supprimée : UiA'
+nil
+true

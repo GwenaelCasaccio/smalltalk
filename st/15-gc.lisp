@@ -10,19 +10,29 @@
       (aset! dst i (aref src i))
       (set! i (+ i 1)))))
 
+; objet remplacé (becomeForward, changement de forme) : bit 5 de la méta ; le mot de classe
+; contient alors le remplaçant, et la collecte suivante redirige toutes les références vers lui
+(define meta-replaced 32)
+
+(define (mark-replaced! old new)
+  (store (+ old 16) (| (load (+ old 16)) meta-replaced))
+  (store old new))
+
 ; copie `o` dans l'espace destination (une seule fois) et renvoie la nouvelle adresse
 (define (gc-forward o)
   (if (int? o)
       o
       (let ((meta (load (+ o 16))))
-        (if (& meta 16)
-            (load o)
+        (cond
+          ((& meta 16) (load o))
+          ((& meta meta-replaced) (gc-forward (load o)))
+          (else
             (let ((words (+ 3 (data-words (& meta 15) (>> meta 8)))) (new gc-free))
               (copy-words new o words)
               (set! gc-free (+ gc-free (* 8 words)))
               (store (+ o 16) (| meta 16))
               (store o new)
-              new)))))
+              new))))))
 
 (define (gc-scan-object! o)
   (let ((meta (load (+ o 16))))

@@ -1,0 +1,413 @@
+"Déploiement à chaud (étape 6 du plan miroirs / modèle) : Deployer applique au système qui tourne
+ des définitions de classes (création, variables de classe, changement de forme avec migration des
+ instances), des méthodes et des suppressions de classes ; ChangeList>>applyToLive applique tout un
+ changeset (étape 4). Tout est vérifié avant d'être appliqué :
+ - classes dont le runtime Lisp connaît la forme (runtimeClassNames) : changement de forme refusé
+   (bootstrap, étape 5) ; ajouter des méthodes reste permis ;
+ - méthodes des classes touchées recompilées en vérification contre la nouvelle forme (variable
+   retirée encore utilisée → refus) ;
+ - méthode d'une classe dont la forme change active dans un processus → refus ;
+ - mémoire de la migration (sinon refus, rien n'est changé).
+ Migration des instances : prim 186 (instances recopiées dans la nouvelle forme, champs gardés
+ par nom, même hachage d'identité ; les anciens objets sont remplacés partout par une collecte).
+ Le ChangeLog note chaque opération sous une forme rejouée au démarrage suivant."
+
+Behavior extend [
+  primClassVariables: anArray [ <primitive: 185> ^self error: 'bad class variables' ]
+  primAllInstances [ <primitive: 189> ^#() ]
+  "instances directes (après une collecte)"
+  allInstances [ ^self primAllInstances ]
+  "format des instances : 0 pointeurs, 1 octets, 2 mots bruts"
+  instanceFormat [ ^self instVarAt: 3 ]
+  Behavior class >> primReshape: specs [ <primitive: 186> ^self error: 'bad reshape specification' ]
+]
+
+Array extend [
+  primBecomeForward: anArray [ <primitive: 187> ^self error: 'cannot become' ]
+  "chaque élément est remplacé partout (références, piles, globales) par l'élément de même rang de
+   anArray ; ni SmallInteger, ni nil/true/false, ni classe"
+  becomeForward: anArray [ ^self primBecomeForward: anArray asArray ]
+]
+
+Object extend [
+  becomeForward: anObject [ (Array with: self) becomeForward: (Array with: anObject) ]
+]
+
+SystemDictionary extend [
+  primRemoveKey: aString [ <primitive: 188> ^false ]
+  "retire la globale (vrai si elle existait) ; les méthodes qui la nomment gardent sa dernière valeur"
+  removeKey: aString [ ^self primRemoveKey: aString asString ]
+  removeClassNamed: aString [ ^Deployer new removeClass: (self at: aString asString) ]
+]
+
+Process class extend [
+  primAllProcesses [ <primitive: 190> ^#() ]
+  "processus vivants"
+  allProcesses [ ^self primAllProcesses ]
+]
+
+Process extend [
+  "contexte où le processus reprendra (pas à jour pour le processus actif)"
+  frameContext [ ^ctx ]
+]
+
+Error subclass: DeployError [ ]
+
+Object subclass: Deployer [
+  | log pending addedNames |
+  Deployer class >> runtimeClassNames [
+    ^#('Object' 'Behavior' 'Class' 'Metaclass' 'UndefinedObject' 'Boolean' 'True' 'False'
+       'Magnitude' 'Number' 'Integer' 'SmallInteger' 'Character' 'Collection' 'SequenceableCollection'
+       'ArrayedCollection' 'Array' 'String' 'Symbol' 'ByteArray' 'CompiledMethod' 'Context'
+       'BlockClosure' 'Association' 'Process' 'Semaphore' 'Message' 'Screen' 'Rect')
+  ]
+  Deployer class >> isRuntimeClass: aClass [ ^self runtimeClassNames includes: aClass instanceClass name asString ]
+  Deployer class >> new [ ^self basicNew init ]
+  init [ log := OrderedCollection new. pending := Dictionary new. addedNames := Set new ]
+  "ce qui a été fait (textes)"
+  log [ ^log ]
+  nl [ ^String with: (Character value: 10) ]
+  fail: aString [ ^DeployError signal: aString ]
+
+  "--- sources en attente (application d'un changeset) : une méthode modifiée ou supprimée par le
+   changeset n'est pas recompilée avec son ancienne source"
+  pendingKey: className side: aBoolean selector: aSymbol [ ^className , (aBoolean ifTrue: [' class'] ifFalse: ['']) , '>>' , aSymbol ]
+  pending: aSourceOrRemoved for: className side: aBoolean selector: aSymbol [
+    pending at: (self pendingKey: className side: aBoolean selector: aSymbol) put: aSourceOrRemoved
+  ]
+  "source à utiliser pour la méthode (nil : rien à compiler)"
+  sourceFor: aBehavior selector: aSymbol [
+    | k |
+    k := self pendingKey: aBehavior instanceClass name asString side: aBehavior isMeta selector: aSymbol.
+    (pending includesKey: k) ifTrue: [| v | v := pending at: k. ^v == #removed ifTrue: [nil] ifFalse: [v]].
+    ^(aBehavior compiledMethodAt: aSymbol) source
+  ]
+  "sélecteurs d'un côté : ceux de la classe, plus ceux que le changeset ajoute"
+  selectorsOf: aBehavior [
+    | r prefix |
+    r := aBehavior selectors asOrderedCollection.
+    prefix := aBehavior instanceClass name asString , (aBehavior isMeta ifTrue: [' class'] ifFalse: ['']) , '>>'.
+    pending keysDo: [:k | | sel |
+      ((k startsWith: prefix) and: [(pending at: k) ~~ #removed]) ifTrue: [
+        sel := (k copyFrom: prefix size + 1 to: k size) asSymbol.
+        (r includes: sel) ifFalse: [r add: sel]]].
+    ^r
+  ]
+
+  "--- vérifications"
+  globalNames [ ^(Smalltalk globalNames collect: [:n | n asString]) asArray , addedNames asArray ]
+  "variables de classe visibles depuis aClass (côté instance), avec cvars pour la classe changed"
+  visibleClassVarsOf: aClass changed: changedClass names: cvarNames super: newSuper [
+    | r c |
+    r := OrderedCollection new.
+    c := aClass.
+    [c isNil] whileFalse: [
+      c == changedClass
+        ifTrue: [r addAll: cvarNames. c := newSuper]
+        ifFalse: [r addAll: c classVarNames. c := c superclass]].
+    ^r asArray
+  ]
+  "vérifie les méthodes des deux côtés de chaque classe de subtree contre les nouvelles formes
+   (newNames : classe -> noms des variables d'instance) ; renvoie les problèmes (textes)"
+  check: subtree newNames: newNames changed: aClass classVars: cvarNames super: newSuper [
+    | problems g |
+    problems := OrderedCollection new.
+    g := self globalNames.
+    subtree do: [:k | | cv lost |
+      cv := self visibleClassVarsOf: k changed: aClass names: cvarNames super: newSuper.
+      "variables de classe visibles avant le changement et plus après : un usage serait une
+       globale inconnue (avertissement du générateur), c'est ici une erreur"
+      lost := (self visibleClassVarsOf: k changed: nil names: #() super: nil) reject: [:n | cv includes: n].
+      (Array with: k with: k class) do: [:b | | iv |
+        iv := b isMeta ifTrue: [#()] ifFalse: [newNames at: k].
+        (self selectorsOf: b) do: [:sel | | src r |
+          src := self sourceFor: b selector: sel.
+          src isNil
+            ifTrue: [(pending includesKey: (self pendingKey: k name asString side: b isMeta selector: sel))
+              ifFalse: [problems add: b name , '>>' , sel , ' : méthode sans source']]
+            ifFalse: [
+              r := ModelClassMirror primCheck: src ivars: iv classVars: cv globals: g.
+              (r at: 1) == #error
+                ifTrue: [problems add: b name , '>>' , sel , ' : ' , (r at: 3)]
+                ifFalse: [(r at: 4) do: [:w | (lost includes: w) ifTrue: [problems add: b name , '>>' , sel , ' : variable de classe retirée ' , w]]]]]]].
+    ^problems
+  ]
+  "méthodes (de leur classe, côté instance) actives dans un processus : labels des cadres"
+  activeFramesIn: classes [
+    | r visit |
+    r := OrderedCollection new.
+    visit := [:start | | c |
+      c := start.
+      [c notNil] whileTrue: [| m |
+        m := c method.
+        (m notNil and: [m methodClass notNil and: [classes includes: m methodClass]])
+          ifTrue: [(r includes: c label) ifFalse: [r add: c label]].
+        c := c sender]].
+    visit value: self primContext.
+    Process allProcesses do: [:p | p == Processor activeProcess ifFalse: [visit value: p frameContext]].
+    ^r
+  ]
+  isSubclass: aClass of: other [
+    | c |
+    c := aClass.
+    [c notNil] whileTrue: [c == other ifTrue: [^true]. c := c superclass].
+    ^false
+  ]
+
+  "--- classes"
+  "définit ou modifie une classe vivante. cvars : Array d'Associations nom -> texte de la valeur
+   initiale (nil = nil ; une variable existante garde sa valeur). Renvoie la classe."
+  defineClass: aName superclass: superName instVarNames: ivars classVars: cvars [
+    | name sup cls |
+    name := aName asString.
+    sup := Smalltalk at: superName asString ifAbsent: [nil].
+    (sup isKindOf: Behavior) ifFalse: [^self fail: 'superclasse inconnue : ' , superName printString].
+    cls := Smalltalk at: name ifAbsent: [nil].
+    (cls notNil and: [(cls isKindOf: Behavior) not]) ifTrue: [^self fail: name , ' est une globale qui n''est pas une classe'].
+    ^cls isNil
+      ifTrue: [self createClass: name superclass: sup instVarNames: ivars classVars: cvars]
+      ifFalse: [self modifyClass: cls superclass: sup instVarNames: ivars classVars: cvars]
+  ]
+  createClass: name superclass: sup instVarNames: ivars classVars: cvars [
+    | c |
+    sup instanceFormat = 0 ifFalse: [ivars isEmpty ifFalse: [^self fail: sup name , ' : instances sans variables nommées']].
+    c := sup primSubclass: name asSymbol.
+    ivars isEmpty ifFalse: [c primInstanceVariableNames: (self joined: ivars)].
+    self installClassVars: cvars in: c.
+    addedNames add: name.
+    ChangeLog append: (self definitionText: c classVars: cvars).
+    log add: 'classe créée : ' , name.
+    ^c
+  ]
+  joined: names [
+    | s |
+    s := WriteStream on: (String new: 64).
+    names do: [:n | s nextPutAll: n; space].
+    ^s contents
+  ]
+  "définition GNU (rejouée par le chargeur), avec les valeurs initiales"
+  definitionText: c classVars: cvars [
+    | s |
+    s := WriteStream on: (String new: 128).
+    s nextPutAll: c superclass name; nextPutAll: ' subclass: '; nextPutAll: c name; nextPutAll: ' ['; nl.
+    c instVarNames isEmpty ifFalse: [s nextPutAll: '  | '; nextPutAll: (self joined: c instVarNames); nextPutAll: '|'; nl].
+    cvars do: [:a | s nextPutAll: '  '; nextPutAll: a key; nextPutAll: ' := '; nextPutAll: (a value ifNil: ['nil']); nextPutAll: '.'; nl].
+    s nextPut: $]; nl.
+    ^s contents
+  ]
+  "Associations des variables de classe : les existantes sont gardées (avec leur valeur)"
+  classVarAssociations: cvars of: c [
+    | old |
+    old := (c instVarAt: 8) ifNil: [#()].
+    ^(cvars collect: [:a | | found |
+      found := old detect: [:x | x key asString = a key asString] ifNone: [nil].
+      found isNil
+        ifTrue: [Association key: a key asString asSymbol value: (a value isNil ifTrue: [nil] ifFalse: [Compiler evaluate: a value])]
+        ifFalse: [found]]) asArray
+  ]
+  installClassVars: cvars in: c [ c primClassVariables: (self classVarAssociations: cvars of: c) ]
+  modifyClass: cls superclass: sup instVarNames: ivars classVars: cvars [
+    | superChanged ivarsChanged cvarsChanged |
+    superChanged := cls superclass ~~ sup.
+    ivarsChanged := cls instVarNames asArray ~= (ivars collect: [:n | n asString]) asArray.
+    cvarsChanged := (cls classVarNames asArray sort; yourself) ~= ((cvars collect: [:a | a key asString]) asArray sort; yourself).
+    (superChanged or: [ivarsChanged])
+      ifTrue: [self reshape: cls superclass: sup instVarNames: ivars classVars: cvars]
+      ifFalse: [cvarsChanged ifTrue: [self changeClassVars: cvars of: cls]].
+    (superChanged or: [ivarsChanged or: [cvarsChanged]]) ifTrue: [
+      ChangeLog append: (self replayText: cls classVars: cvars).
+      log add: 'classe modifiée : ' , cls name].
+    ^cls
+  ]
+  "littéral de chaîne Smalltalk (apostrophes doublées)"
+  literal: aString [
+    | s |
+    s := WriteStream on: (String new: aString size + 8).
+    s nextPut: $'.
+    aString do: [:ch | ch = $' ifTrue: [s nextPut: $']. s nextPut: ch].
+    s nextPut: $'.
+    ^s contents
+  ]
+  "rejoué au démarrage suivant (le chargeur ne sait pas changer la forme d'une classe)"
+  replayText: cls classVars: cvars [
+    | s |
+    s := WriteStream on: (String new: 128).
+    s nextPutAll: 'Eval [ Deployer new defineClass: '; nextPutAll: (self literal: cls name asString);
+      nextPutAll: ' superclass: '; nextPutAll: (self literal: cls superclass name asString);
+      nextPutAll: ' instVarNames: #('.
+    cls instVarNames do: [:n | s nextPutAll: (self literal: n asString); space].
+    s nextPutAll: ') classVars: {'.
+    cvars do: [:a |
+      s nextPutAll: (self literal: a key asString); nextPutAll: ' -> ';
+        nextPutAll: (a value isNil ifTrue: ['nil'] ifFalse: [self literal: a value]); nextPutAll: '. '].
+    s nextPutAll: '} ]'; nl.
+    ^s contents
+  ]
+  subtreeOf: cls [ ^(Array with: cls) , cls allSubclasses asArray ]
+  "variables de classe seules : les méthodes de la hiérarchie sont vérifiées puis recompilées"
+  changeClassVars: cvars of: cls [
+    | subtree names problems |
+    subtree := self subtreeOf: cls.
+    names := Dictionary new.
+    subtree do: [:k | names at: k put: k allInstVarNames].
+    problems := self check: subtree newNames: names changed: cls classVars: (cvars collect: [:a | a key asString]) super: cls superclass.
+    problems isEmpty ifFalse: [^self fail: (self problemsText: problems)].
+    self installClassVars: cvars in: cls.
+    self recompile: subtree
+  ]
+  problemsText: problems [
+    | s |
+    s := WriteStream on: (String new: 128).
+    s nextPutAll: 'méthodes à corriger :'.
+    problems do: [:p | s nl; nextPutAll: '  '; nextPutAll: p].
+    ^s contents
+  ]
+  "changement de forme (variables d'instance, superclasse) de cls et de ses sous-classes"
+  reshape: cls superclass: sup instVarNames: ivars classVars: cvars [
+    | subtree names specs active problems count own |
+    subtree := self subtreeOf: cls.
+    (subtree select: [:k | Deployer isRuntimeClass: k]) isEmpty ifFalse: [
+      ^self fail: 'forme connue du runtime (' , ((subtree select: [:k | Deployer isRuntimeClass: k]) collect: [:k | k name]) printString , ') : passer par un bootstrap'].
+    (self isSubclass: sup of: cls) ifTrue: [^self fail: sup name , ' est une sous-classe de ' , cls name].
+    (subtree allSatisfy: [:k | k instanceFormat = 0]) ifFalse: [^self fail: cls name , ' : instances sans variables nommées'].
+    sup instanceFormat = cls instanceFormat ifFalse: [^self fail: 'format de ' , sup name , ' différent'].
+    "nouvelles listes de variables, de cls vers ses sous-classes"
+    own := (ivars collect: [:n | n asString]) asArray.
+    names := Dictionary new.
+    names at: cls put: (sup allInstVarNames asArray , own).
+    cls allSubclasses do: [:k | names at: k put: (names at: k superclass) , k instVarNames asArray].
+    problems := self check: subtree newNames: names changed: cls classVars: (cvars collect: [:a | a key asString]) super: sup.
+    problems isEmpty ifFalse: [^self fail: (self problemsText: problems)].
+    active := self activeFramesIn: subtree.
+    active isEmpty ifFalse: [^self fail: 'méthodes actives : ' , active asArray printString].
+    specs := subtree collect: [:k | | old new map |
+      old := k allInstVarNames asArray.
+      new := names at: k.
+      map := new collect: [:n | (old indexOf: n) - 1].
+      Array with: k with: (new collect: [:n | n asSymbol]) with: map with: (k == cls ifTrue: [sup] ifFalse: [nil])].
+    count := Smalltalk withoutInterrupts: [Behavior primReshape: specs asArray].
+    count < 0 ifTrue: [^self fail: 'mémoire insuffisante pour migrer les instances'].
+    self installClassVars: cvars in: cls.
+    self recompile: subtree.
+    log add: cls name , ' : ' , count printString , ' instance(s) migrée(s)'
+  ]
+  "recompile (sans journal) les méthodes des deux côtés, sauf celles que le changeset remplace"
+  recompile: subtree [
+    subtree do: [:k |
+      (Array with: k with: k class) do: [:b |
+        b selectors do: [:sel | | k2 |
+          k2 := self pendingKey: k name asString side: b isMeta selector: sel.
+          (pending includesKey: k2) ifFalse: [| src |
+            src := (b compiledMethodAt: sel) source.
+            src isNil ifFalse: [
+              ((b primCompile: src) isKindOf: CompiledMethod) ifFalse: [log add: 'recompilation impossible : ' , b name , '>>' , sel]]]]]]
+  ]
+  "supprime une classe (sans sous-classes, pas du runtime) : sa globale est retirée ; ses instances
+   et les méthodes qui la nomment gardent la classe"
+  removeClass: aClass [
+    (aClass isKindOf: Behavior) ifFalse: [^self fail: 'pas une classe'].
+    (Deployer isRuntimeClass: aClass) ifTrue: [^self fail: aClass name , ' : classe du runtime'].
+    aClass subclasses isEmpty ifFalse: [^self fail: aClass name , ' a des sous-classes : ' , (aClass subclasses collect: [:c | c name]) printString].
+    Smalltalk primRemoveKey: aClass name asString.
+    ChangeLog append: 'Eval [ Smalltalk removeClassNamed: ' , (self literal: aClass name asString) , ' ]' , self nl.
+    log add: 'classe supprimée : ' , aClass name.
+    ^aClass
+  ]
+
+  "--- méthodes"
+  compile: aString in: aBehavior [
+    | m err |
+    err := nil.
+    m := aBehavior compile: aString ifFail: [:e | err := e messageText. nil].
+    err isNil ifFalse: [^self fail: aBehavior name , ' : ' , err].
+    ^m
+  ]
+  behaviorFor: aChange [
+    | c |
+    c := Smalltalk at: aChange className ifAbsent: [nil].
+    (c isKindOf: Behavior) ifFalse: [^self fail: 'classe inconnue : ' , aChange className].
+    ^aChange isClassSide ifTrue: [c class] ifFalse: [c]
+  ]
+
+  "--- changeset : vérifié, puis appliqué dans l'ordre ; en cas d'échec, les opérations réversibles
+   (méthodes, classes créées) sont défaites"
+  applyChangeList: aChangeList [
+    | undo problems failure |
+    aChangeList from isLive ifFalse: [^self fail: 'le changeset ne part pas du système vivant'].
+    aChangeList do: [:c |
+      c kind == #addClass ifTrue: [addedNames add: c className].
+      (c kind == #addMethod or: [c kind == #changeMethod]) ifTrue: [self pending: c newText for: c className side: c isClassSide selector: c selector].
+      c kind == #removeMethod ifTrue: [self pending: #removed for: c className side: c isClassSide selector: c selector]].
+    "chaque méthode ajoutée ou modifiée est vérifiée avant toute application, contre la forme cible
+     de sa classe (celle du nouvel environnement)"
+    problems := self checkMethodsOf: aChangeList.
+    problems isEmpty ifFalse: [^self fail: (self problemsText: problems)].
+    undo := OrderedCollection new.
+    failure := nil.
+    [Smalltalk withoutInterrupts: [aChangeList do: [:c | self apply: c from: aChangeList undo: undo]]]
+      on: Error do: [:e | failure := e messageText].
+    failure isNil ifFalse: [
+      undo reverseDo: [:u | [u value] on: Error do: [:x | log add: 'retour arrière impossible : ' , x messageText]].
+      log add: 'échec : ' , failure.
+      ^self fail: failure].
+    ^log
+  ]
+  checkMethodsOf: aChangeList [
+    | problems g |
+    problems := OrderedCollection new.
+    g := self globalNames.
+    aChangeList do: [:c |
+      ((c kind == #addMethod or: [c kind == #changeMethod]) and: [c newText notNil]) ifTrue: [| m iv cv r |
+        m := aChangeList to classNamed: c className.
+        m isNil ifFalse: [
+          iv := c isClassSide ifTrue: [#()] ifFalse: [m allInstVarNames asArray].
+          cv := (m respondsTo: #visibleClassVarNames)
+            ifTrue: [m visibleClassVarNames]
+            ifFalse: [self visibleClassVarsOf: (Smalltalk at: c className) changed: nil names: #() super: nil].
+          r := ModelClassMirror primCheck: c newText ivars: iv classVars: cv globals: g.
+          (r at: 1) == #error ifTrue: [problems add: c ownerName , '>>' , c selector , ' : ' , (r at: 3)]]]].
+    ^problems
+  ]
+  apply: c from: aChangeList undo: undo [
+    | k b m |
+    k := c kind.
+    k == #addClass ifTrue: [| mirror cls |
+      mirror := aChangeList to classNamed: c className.
+      cls := self defineClass: c className superclass: mirror superclass name
+        instVarNames: mirror instVarNames classVars: (self classVarsOf: mirror).
+      undo add: [Smalltalk primRemoveKey: c className].
+      "ses méthodes"
+      #(false true) do: [:side | | ms target |
+        ms := side ifTrue: [mirror classSide] ifFalse: [mirror].
+        target := side ifTrue: [cls class] ifFalse: [cls].
+        ms methodSourcesDo: [:sel :src | src isNil ifFalse: [self compile: src in: target]]].
+      ^self].
+    k == #changeDefinition ifTrue: [| mirror |
+      mirror := aChangeList to classNamed: c className.
+      ^self defineClass: c className superclass: mirror superclass name
+        instVarNames: mirror instVarNames classVars: (self classVarsOf: mirror)].
+    k == #removeClass ifTrue: [^self removeClass: (Smalltalk at: c className)].
+    b := self behaviorFor: c.
+    (k == #addMethod or: [k == #changeMethod]) ifTrue: [
+      m := self compile: c newText in: b.
+      k == #addMethod
+        ifTrue: [undo add: [b removeSelector: c selector]]
+        ifFalse: [c oldText isNil ifFalse: [undo add: [b compile: c oldText]]].
+      log add: c label.
+      ^self].
+    k == #removeMethod ifTrue: [
+      b removeSelector: c selector.
+      c oldText isNil ifFalse: [undo add: [b compile: c oldText]].
+      log add: c label]
+  ]
+  "variables de classe d'un miroir (avec valeurs initiales du modèle s'il les connaît)"
+  classVarsOf: aMirror [
+    (aMirror respondsTo: #classVarInits) ifTrue: [^aMirror classVarInits asArray collect: [:a | a key -> a value]].
+    ^aMirror classVarNames collect: [:n | n -> nil]
+  ]
+]
+
+ChangeList extend [
+  "applique le changeset au système vivant (Deployer) ; renvoie le journal ou signale DeployError"
+  applyToLive [ ^Deployer new applyChangeList: self ]
+]

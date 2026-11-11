@@ -204,6 +204,21 @@
             na)))))
 
 ; Association de la globale, créée (valeur nil) si absente
+; retire la globale `name` (1 si elle existait) : la dernière entrée prend sa place (les méthodes
+; gardent l'Association elle-même, pas son rang) ; l'Association retirée garde sa valeur
+(define (global-remove! name)
+  (if (hash-has glob-index name)
+      (let ((i (- (hash-get glob-index name) 1)) (last (- glob-count 1)))
+        (hash-remove! glob-index name)
+        (if (!= i last)
+            (let ((a (oop-at st-globals last)))
+              (oop-at-put! st-globals i a)
+              (hash-put! glob-index (oop-cstr (oop-at a 0)) (+ i 1))))
+        (oop-at-put! st-globals last st-nil)
+        (set! glob-count last)
+        1)
+      0))
+
 (define (global-ref name)
   (let ((a (global-find name)))
     (if a a (global-define! name st-nil))))
