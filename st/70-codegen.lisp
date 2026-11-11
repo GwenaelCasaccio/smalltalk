@@ -228,6 +228,13 @@
 
 ; --- expressions
 (define (gen-expr! n)
+  (set! cg-depth (+ cg-depth 1))
+  (if (> cg-depth cg-max-depth)
+      (cg-fail! "expression too deep")
+      (gen-expr-1! n))
+  (set! cg-depth (- cg-depth 1)))
+
+(define (gen-expr-1! n)
   (let ((k (node-kind n)))
     (set! cg-line (node-line n))
     (cond
@@ -454,7 +461,13 @@
     done))
 
 ; --- méthodes
+; profondeur des expressions (gen-expr! est récursif sur la pile commune de la VM : une longue chaîne
+; d'envois `a b c …` donne un arbre profond) ; au-delà, erreur de compilation
+(define cg-depth 0)
+(define cg-max-depth 1000)
+
 (define (cg-reset! class)
+  (set! cg-depth 0)
   (set! cg-failed 0)
   (set! cg-msg 0)
   (set! cg-line 0)

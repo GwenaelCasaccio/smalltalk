@@ -59,6 +59,13 @@
         (else (sb-putc! b (+ 240 (>> c 18))) (sb-putc! b (+ 128 (& (>> c 12) 63)))
               (sb-putc! b (+ 128 (& (>> c 6) 63))) (sb-putc! b (+ 128 (& c 63))))))
 
+; point de code envoyé au terminal : contrôles C0 et C1, DEL, demi-codets et valeurs hors Unicode
+; remplacés par U+FFFD (aucun texte affiché ne peut injecter de séquence d'échappement)
+(define (screen-safe-cp c)
+  (if (or (< c 32) (= c 127) (and (>= c 128) (< c 160)) (and (>= c 55296) (< c 57344)) (> c 1114111))
+      65533
+      c))
+
 ; séquence SGR complète d'un attribut (voir Attr class>>sgr:)
 (define (sb-sgr! b a)
   (let ((st (>> a 18)) (f (- (& a 511) 1)) (bg (- (& (>> a 9) 511) 1)))
@@ -135,7 +142,7 @@
               (let ((iv (>> v 1)) (x (mod i w)) (y (/ i w)))
                 (if (not (and (= atx x) (= aty y))) (sb-move! b x y))
                 (if (!= (>> iv 24) cur) (begin (set! cur (>> iv 24)) (sb-sgr! b cur)))
-                (sb-utf8! b (& iv 16777215))
+                (sb-utf8! b (screen-safe-cp (& iv 16777215)))
                 (store po v)
                 (set! count (+ count 1))
                 (set! atx (+ x 1))

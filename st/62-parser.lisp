@@ -112,7 +112,14 @@
 (define (is-binary? s) (and (= tok-kind t-binary) (= tok-text s)))
 
 ; instance de parseur sur un texte
+; imbrication des expressions (parenthèses, blocs, accolades, tableaux littéraux) : le parser est
+; récursif sur la pile commune de la VM ; au-delà, erreur de syntaxe (au lieu d'un débordement de pile
+; qui arrêterait toute la session, même depuis un conteneur)
+(define pe-depth 0)
+(define parse-max-depth 100)
+
 (define (parse-init! src)
+  (set! pe-depth 0)
   (set! pe-failed 0)
   (set! pe-msg 0)
   (set! pe-line 0)
@@ -121,6 +128,12 @@
 
 ; --- expressions
 (define (parse-expr)
+  (set! pe-depth (+ pe-depth 1))
+  (let ((r (if (> pe-depth parse-max-depth) (perr! "expression nested too deeply") (parse-expr-1))))
+    (set! pe-depth (- pe-depth 1))
+    r))
+
+(define (parse-expr-1)
   (if (= tok-kind t-ident)
       (let ((name tok-text))
         (adv!)
@@ -229,6 +242,12 @@
 
 ; après `#(` ou `(` dans un tableau littéral
 (define (parse-lit-array)
+  (set! pe-depth (+ pe-depth 1))
+  (let ((r (if (> pe-depth parse-max-depth) (perr! "literal array nested too deeply") (parse-lit-array-1))))
+    (set! pe-depth (- pe-depth 1))
+    r))
+
+(define (parse-lit-array-1)
   (let ((items (vec-new)) (k 0))
     (while (and (!= tok-kind t-rpar) (!= tok-kind t-eof))
       (set! k tok-kind)

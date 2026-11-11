@@ -66,6 +66,30 @@ OutlineVisitor subclass: OutlineExporter [
   "texte d'une cellule"
   cell: v [ ^v isNil ifTrue: [''] ifFalse: [v displayString] ]
   dueText: aTask [ ^aTask due isNil ifTrue: [nil] ifFalse: [aTask due displayString] ]
+  "cible d'un lien vers l'extérieur, ou nil si elle n'est pas sûre : seuls http, https, mailto et
+   les chemins relatifs ou absolus sans schéma ; aucun caractère de contrôle ni blanc (un schéma
+   déguisé, java\tscript:, est refusé)"
+  safeHref: aString [
+    | colon stop scheme |
+    aString isString ifFalse: [^nil].
+    aString isEmpty ifTrue: [^nil].
+    (aString detect: [:c | c value < 33 or: [c value = 127]] ifNone: [nil]) isNil ifFalse: [^nil].
+    colon := aString indexOf: $:.
+    colon = 0 ifTrue: [^aString].
+    stop := (aString detect: [:c | '/?#' includes: c] ifNone: [nil]).
+    (stop notNil and: [(aString indexOf: stop) < colon]) ifTrue: [^aString].
+    scheme := (aString copyFrom: 1 to: colon - 1) asLowercase.
+    ^(#('http' 'https' 'mailto') includes: scheme) ifTrue: [aString] ifFalse: [nil]
+  ]
+  "caractères de s qui satisfont aBlock (String)"
+  keep: s where: aBlock [ | w | w := WriteStream on: (String new: s size). s do: [:c | (aBlock value: c) ifTrue: [w nextPut: c]]. ^w contents ]
+  percentAngles: s [
+    | w |
+    w := WriteStream on: (String new: s size).
+    s do: [:c | c = $< ifTrue: [w nextPutAll: '%3C'] ifFalse: [c = $> ifTrue: [w nextPutAll: '%3E'] ifFalse: [w nextPut: c]]].
+    ^w contents
+  ]
+  linkHref: aLink [ ^aLink isInternal ifTrue: ['#n' , aLink target printString] ifFalse: [self safeHref: aLink target displayString] ]
   lines: aString [ ^aString linesWithFinal ]
 ]
 
@@ -110,17 +134,38 @@ OutlineExporter subclass: OutlineMarkdownExporter [
     | pre |
     pre := self inList ifTrue: [self listIndent , '  '] ifFalse: [''].
     self nl.
-    (self lines: aString) do: [:l | out nextPutAll: pre; nextPutAll: l. self nl].
+    (self lines: (self md: aString)) do: [:l | out nextPutAll: pre; nextPutAll: l. self nl].
     self inList ifFalse: [self nl]
   ]
   escape: s [
     | w |
     w := WriteStream on: (String new: s size).
-    s do: [:c | ('|\' includes: c) ifTrue: [w nextPut: $\]. w nextPut: c].
+    s do: [:c | c = $< ifTrue: [w nextPutAll: '&lt;'] ifFalse: [('|\' includes: c) ifTrue: [w nextPut: $\]. w nextPut: c]].
     ^w contents
   ]
+  "texte : pas de HTML brut (< échappé)"
+  md: s [
+    | w |
+    w := WriteStream on: (String new: s size).
+    s do: [:c | c = $< ifTrue: [w nextPutAll: '&lt;'] ifFalse: [w nextPut: c]].
+    ^w contents
+  ]
+  "libellé d'un lien : pas de lien forgé ([ ] échappés)"
+  mdLabel: s [
+    | w |
+    w := WriteStream on: (String new: s size).
+    (self md: s) do: [:c | ('[]\' includes: c) ifTrue: [w nextPut: $\]. w nextPut: c].
+    ^w contents
+  ]
+  "clôture d'un bloc de code : plus longue que toute suite d'accents graves du contenu"
+  fenceFor: aString [
+    | run best |
+    run := 0. best := 0.
+    aString do: [:c | c = $` ifTrue: [run := run + 1. best := best max: run] ifFalse: [run := 0]].
+    ^String new: (best + 1 max: 3) withAll: $`
+  ]
   visitOutline: o [
-    out nextPutAll: '# '; nextPutAll: o title. self nl.
+    out nextPutAll: '# '; nextPutAll: (self md: o title). self nl.
     self childrenOf: o
   ]
   visitSection: n [
@@ -128,7 +173,7 @@ OutlineExporter subclass: OutlineMarkdownExporter [
     self nl.
     out nextPutAll: (String new: (depth + 1 min: 6) withAll: $#); space.
     self anchor: n.
-    out nextPutAll: n title; nextPutAll: n progressSuffix. self nl.
+    out nextPutAll: (self md: n title); nextPutAll: n progressSuffix. self nl.
     saved := listDepth. listDepth := 0.
     self childrenOf: n.
     listDepth := saved
@@ -151,23 +196,23 @@ OutlineExporter subclass: OutlineMarkdownExporter [
       out nextPutAll: (n isComplete ifTrue: ['[x] '] ifFalse: ['[ ] ']).
       (n state == n workflow initialState or: [n isComplete]) ifFalse: [out nextPutAll: '*'; nextPutAll: n state; nextPutAll: '* '].
       n priority isNil ifFalse: [out nextPutAll: '**#'; print: n priority; nextPutAll: '** '].
-      out nextPutAll: n title.
+      out nextPutAll: (self md: n title).
       d := self dueText: n.
-      d isNil ifFalse: [out nextPutAll: ' — échéance '; nextPutAll: d].
+      d isNil ifFalse: [out nextPutAll: ' — échéance '; nextPutAll: (self md: d)].
       n tags do: [:t | out nextPutAll: ' `'; nextPutAll: t; nextPut: $`]]
   ]
-  visitCheckItem: n [ self item: n do: [out nextPutAll: (n isChecked ifTrue: ['[x] '] ifFalse: ['[ ] ']); nextPutAll: n label] ]
+  visitCheckItem: n [ self item: n do: [out nextPutAll: (n isChecked ifTrue: ['[x] '] ifFalse: ['[ ] ']); nextPutAll: (self md: n label)] ]
   visitChecklist: n [
     self inList
-      ifTrue: [self item: n do: [out nextPutAll: '**'; nextPutAll: n title; nextPutAll: '**'; nextPutAll: n progressSuffix]]
-      ifFalse: [self nl. self anchor: n. out nextPutAll: '**'; nextPutAll: n title; nextPutAll: '**'; nextPutAll: n progressSuffix. self nl. self childrenOf: n]
+      ifTrue: [self item: n do: [out nextPutAll: '**'; nextPutAll: (self md: n title); nextPutAll: '**'; nextPutAll: n progressSuffix]]
+      ifFalse: [self nl. self anchor: n. out nextPutAll: '**'; nextPutAll: (self md: n title); nextPutAll: '**'; nextPutAll: n progressSuffix. self nl. self childrenOf: n]
   ]
   visitNote: n [ self anchor: n. self paragraph: n text. self childrenOf: n ]
   visitTable: n [
     | pre |
     pre := self inList ifTrue: [self listIndent , '  '] ifFalse: [''].
     self nl.
-    n title isEmpty ifFalse: [out nextPutAll: pre; nextPutAll: '*'; nextPutAll: n title; nextPutAll: '*'. self nl. self nl].
+    n title isEmpty ifFalse: [out nextPutAll: pre; nextPutAll: '*'; nextPutAll: (self md: n title); nextPutAll: '*'. self nl. self nl].
     n rows doWithIndex: [:r :i |
       out nextPutAll: pre; nextPut: $|.
       r do: [:v | out space; nextPutAll: (self escape: (self cell: v)); nextPutAll: ' |'].
@@ -177,26 +222,36 @@ OutlineExporter subclass: OutlineMarkdownExporter [
     self childrenOf: n
   ]
   visitCode: n [
-    | pre |
+    | pre f lang |
     pre := self inList ifTrue: [self listIndent , '  '] ifFalse: [''].
     self nl.
-    out nextPutAll: pre; nextPutAll: '```'; nextPutAll: n language. self nl.
+    f := self fenceFor: n source.
+    "le langage suit la clôture : seulement lettres, chiffres, - et _"
+    lang := self keep: n language asString where: [:c | c isLetter or: [c isDigit or: ['-_' includes: c]]].
+    out nextPutAll: pre; nextPutAll: f; nextPutAll: lang. self nl.
     (self lines: n source) do: [:l | out nextPutAll: pre; nextPutAll: l. self nl].
-    out nextPutAll: pre; nextPutAll: '```'. self nl.
+    out nextPutAll: pre; nextPutAll: f. self nl.
     n result isNil ifFalse: [
+      f := self fenceFor: n result.
       out nextPutAll: pre; nextPutAll: 'Résultat :'. self nl.
-      out nextPutAll: pre; nextPutAll: '```'. self nl.
+      out nextPutAll: pre; nextPutAll: f. self nl.
       (self lines: n result) do: [:l | out nextPutAll: pre; nextPutAll: l. self nl].
-      out nextPutAll: pre; nextPutAll: '```'. self nl].
+      out nextPutAll: pre; nextPutAll: f. self nl].
     self nl.
     self childrenOf: n
   ]
-  visitLink: n [
+  "lien sûr : [libellé](cible) ; sinon le libellé seul"
+  linkText: n [
     | href |
-    href := n isInternal ifTrue: ['#' , 'n' , n target printString] ifFalse: [n target displayString].
+    href := self linkHref: n.
+    ^href isNil
+      ifTrue: [self mdLabel: n label]
+      ifFalse: ['[' , (self mdLabel: n label) , '](<' , (self percentAngles: href) , '>)']
+  ]
+  visitLink: n [
     self inList
-      ifTrue: [self item: n do: [out nextPutAll: '['; nextPutAll: n label; nextPutAll: ']('; nextPutAll: href; nextPutAll: ')']]
-      ifFalse: [self paragraph: '[' , n label , '](' , href , ')'. self childrenOf: n]
+      ifTrue: [self item: n do: [out nextPutAll: (self linkText: n)]]
+      ifFalse: [self nl. out nextPutAll: (self linkText: n). self nl. self nl. self childrenOf: n]
   ]
   visitNode: n [ self paragraph: n outlineLabel. self childrenOf: n ]
 ]
@@ -293,10 +348,14 @@ pre{background:#f6f6f6;padding:.5em}pre.result{background:#eef6ee}'
     n result isNil ifFalse: [out nextPutAll: '<pre class="result">'; nextPutAll: (self esc: n result); nextPutAll: '</pre>'. self nl].
     self childrenOf: n
   ]
+  "lien sûr ; sinon le libellé seul (cible refusée : javascript:, data:…)"
   visitLink: n [
     | href |
-    href := n isInternal ifTrue: ['#n' , n target printString] ifFalse: [n target displayString].
-    out nextPutAll: '<p><a href="'; nextPutAll: (self esc: href); nextPutAll: '">'; nextPutAll: (self esc: n label); nextPutAll: '</a></p>'. self nl.
+    href := self linkHref: n.
+    href isNil
+      ifTrue: [out nextPutAll: '<p>'; nextPutAll: (self esc: n label); nextPutAll: '</p>']
+      ifFalse: [out nextPutAll: '<p><a href="'; nextPutAll: (self esc: href); nextPutAll: '">'; nextPutAll: (self esc: n label); nextPutAll: '</a></p>'].
+    self nl.
     self childrenOf: n
   ]
   visitNode: n [ out nextPutAll: '<p>'; nextPutAll: (self esc: n outlineLabel); nextPutAll: '</p>'. self nl. self childrenOf: n ]
@@ -366,9 +425,18 @@ OutlineExporter subclass: OutlineOrgExporter [
     self nl.
     self childrenOf: n
   ]
+  "lien sûr : [[cible][libellé]] (http, https, mailto tels quels ; un chemin en file:) ; sinon le libellé"
   visitLink: n [
-    out nextPutAll: '[['; nextPutAll: (n isInternal ifTrue: ['#n' , n target printString] ifFalse: ['file:' , n target displayString]);
-      nextPutAll: ']['; nextPutAll: n label; nextPutAll: ']]'. self nl. self nl.
+    | href label |
+    href := self linkHref: n.
+    label := self keep: n label where: [:c | ('[]' includes: c) not].
+    href isNil
+      ifTrue: [out nextPutAll: label]
+      ifFalse: [
+        (n isInternal not and: [(href indexOf: $:) > 0 and: [((href copyFrom: 1 to: (href indexOf: $:) - 1) detect: [:c | '/?#' includes: c] ifNone: [nil]) isNil]])
+          ifFalse: [n isInternal ifFalse: [href := 'file:' , href]].
+        out nextPutAll: '[['; nextPutAll: (self keep: href where: [:c | ('[]' includes: c) not]); nextPutAll: ']['; nextPutAll: label; nextPutAll: ']]'].
+    self nl. self nl.
     self childrenOf: n
   ]
   visitNode: n [ out nextPutAll: n outlineLabel. self nl. self childrenOf: n ]

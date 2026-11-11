@@ -26,7 +26,7 @@ Plan [2/5]
 « Simple »
 
 ===== markdown
-# Projet <VM> & co
+# Projet &lt;VM> & co
 
 ## Plan [2/5]
 
@@ -44,7 +44,7 @@ Plan [2/5]
 - [ ] pain | beurre
 
 
-Une note avec <balise> & "guillemets".
+Une note avec &lt;balise> & "guillemets".
 
 
 *Mesures*
@@ -64,10 +64,10 @@ Résultat :
 ```
 
 
-[voir étape 1](#n1)
+[voir étape 1](<#n1>)
 
 
-[notes](notes.txt)
+[notes](<notes.txt>)
 
 
 « Simple »

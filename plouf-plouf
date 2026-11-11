@@ -1,0 +1,5 @@
+Outline title: 'Sans titre' do: [:n1 |
+  n1 section: 'Test' do: [:n2 |
+    n2 note: 'Test de note(s)
+
+c''est un test']]

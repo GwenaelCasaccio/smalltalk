@@ -1,0 +1,50 @@
+true
+true
+true
+true
+true
+1
+'line 1: expression nested too deeply'
+'line 1: expression nested too deeply'
+'line 1: literal array nested too deeply'
+'line 1: expression too deep'
+501
+'erreur de compilation : expression nested too deeply'
+'outline not loaded: erreur de compilation : expression nested too deeply'
+7
+true
+true
+true
+true
+<p><a href="https://exemple.org/a?b=1">L</a></p>
+<p><a href="http://exemple.org">L</a></p>
+<p><a href="mailto:moi@exemple.org">L</a></p>
+<p><a href="notes.txt">L</a></p>
+<p><a href="dir/a:b.txt">L</a></p>
+<p><a href="/abs/x.html">L</a></p>
+<p><a href="notes.txt">x](javascript:alert(3)) [y</a></p>
+# liens
+L
+L
+L
+L
+[L](<https://exemple.org/a?b=1>)
+[L](<http://exemple.org>)
+[L](<mailto:moi@exemple.org>)
+[L](<notes.txt>)
+[L](<dir/a:b.txt>)
+[L](</abs/x.html>)
+tab
+[x\](javascript:alert(3)) \[y](<notes.txt>)
+````shonload
+a
+```
+<script>alert(4)</script>
+````
+[[https://exemple.org/a?b=1][L]]
+[[http://exemple.org][L]]
+[[mailto:moi@exemple.org][L]]
+[[file:notes.txt][L]]
+[[file:dir/a:b.txt][L]]
+[[file:/abs/x.html][L]]
+[[file:notes.txt][x(javascript:alert(3)) y]]
