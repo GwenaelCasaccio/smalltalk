@@ -759,7 +759,11 @@ Alt-R : tourner la découpe (pavage)   clic droit : menu contextuel'
     lx := m x - w bounds x. ly := m y - w bounds y.
     m isPress ifTrue: [
       w == self active ifFalse: [self activate: w].
-      m isRight ifTrue: [self openMenu: w menuEntries atX: m x y: m y. ^true].
+      "clic droit : la vue le reçoit d'abord (ex. sélection de l'élément visé), puis le menu"
+      m isRight ifTrue: [
+        w handleMouse: (m translatedX: w bounds x negated y: w bounds y negated).
+        w releaseCapture.
+        self openMenu: w menuEntries atX: m x y: m y. ^true].
       (m isLeft and: [w isCloseX: lx y: ly]) ifTrue: [self close: w. ^true].
       (m isLeft and: [w isTitleX: lx y: ly]) ifTrue: [
         drag := Array with: #move with: w with: lx with: ly. ^true].

@@ -9,7 +9,11 @@
  devient l'enfant ; addNodeKind:label:maker:), Espace état suivant / cocher, p priorité, e échéance,
  : étiquettes, d ou Suppr supprimer, Maj-↑↓ déplacer, Maj-→ sous le frère précédent, Maj-← au
  niveau du parent, Ctrl-Z / Ctrl-Y annuler / rétablir (OutlineHistory ; le texte d'une note ou
- d'un code s'annule dans son éditeur). Le libellé d'un nœud vient de
+ d'un code s'annule dans son éditeur). Tout est aussi accessible à la souris et par le menu
+ (clic droit, F10) : actions du nœud selon son genre (menuEntriesIn:), Ajouter après / dans,
+ Déplacer, Affichage, Plan (sous-menus) ; le détail des tâches, sections, listes, cases et liens est
+ un formulaire (FieldView : Entrée ou clic sur un champ = son action) ; ? (ou le menu) affiche les
+ touches, générées depuis la keymap (OutlineTool label:for:) ; clic sur ▸ / ▾ = plier. Le libellé d'un nœud vient de
  outlineLabel, son détail de outlineDetail (ou detailText/detailText: s'il est textuel) : un
  nouveau genre de nœud les redéfinit. Commande des shells : outline / outline file: 'plan.st'."
 
@@ -24,7 +28,12 @@ OutlineNode extend [
   canRename [ ^self respondsTo: #title: ]
   rename: aString [ self title: aString ]
   "Entrée donne le focus au détail (au lieu de renommer)"
-  hasEditableDetail [ ^self isTextual ]
+  hasEditableDetail [ ^self isTextual or: [self detailFields notNil] ]
+  "champs du détail en formulaire : Array de #(libellé texte action) (action : sélecteur unaire
+   de l'outil, ou nil) ; nil = description en lecture seule"
+  detailFields [ ^nil ]
+  "actions propres au genre du nœud pour le menu de l'outil (libellé -> bloc, ou -> sous-menu)"
+  menuEntriesIn: aTool [ ^#() ]
   "panneau du détail dans l'outil : #(vue à placer, vue à focaliser) ; par défaut la description en
    lecture seule, ou un éditeur pour un nœud textuel"
   detailPaneIn: aTool [
@@ -34,13 +43,18 @@ OutlineNode extend [
       v text: self detailText.
       v onChange: [:x | self detailText: x text. aTool markDirty. aTool tree refreshNode: self].
       ^Array with: v with: v].
+    self detailFields isNil ifFalse: [
+      v := FieldView new tool: aTool fields: self detailFields.
+      ^Array with: v with: v].
     v := TextView new readOnly: true; yourself.
     v text: self outlineDetail.
     ^Array with: v with: v
   ]
+  progressField [ | p | p := self progress. ^(p at: 2) = 0 ifTrue: [#()] ifFalse: [Array with: (Array with: 'Progression' with: (p at: 1) printString , ' / ' , (p at: 2) printString with: nil)] ]
   progressSuffix [ | p | p := self progress. ^(p at: 2) = 0 ifTrue: [''] ifFalse: [' ' , self progressString] ]
 ]
 Section extend [
+  detailFields [ ^(Array with: (Array with: 'Section' with: self title with: #rename)) , self progressField ]
   outlineLabel [ ^self title , self progressSuffix ]
   outlineDetail [
     | p |
@@ -50,6 +64,23 @@ Section extend [
   ]
 ]
 Task extend [
+  detailFields [
+    | w |
+    w := WriteStream on: (String new: 32).
+    self tags do: [:t | w nextPutAll: t] separatedBy: [w space].
+    ^{{'Tâche'. self title. #rename}.
+      {'État'. self state , (self isComplete ifTrue: [' (fini)'] ifFalse: ['']). #cycle}.
+      {'Priorité'. priority isNil ifTrue: ['aucune'] ifFalse: [priority printString]. #cyclePriority}.
+      {'Échéance'. due isNil ifTrue: ['aucune'] ifFalse: [(due respondsTo: #longString) ifTrue: [due longString] ifFalse: [due displayString]]. #editDue}.
+      {'Étiquettes'. w contents isEmpty ifTrue: ['aucune'] ifFalse: [w contents]. #editTags}} , self progressField
+  ]
+  menuEntriesIn: aTool [
+    ^{'État suivant (Espace)' -> [aTool cycle].
+      'État' -> (self workflow states collect: [:st | st asString -> [aTool setState: st]]).
+      'Priorité' -> {'aucune' -> [aTool setPriority: nil]. '1' -> [aTool setPriority: 1]. '2' -> [aTool setPriority: 2]. '3' -> [aTool setPriority: 3]}.
+      'Échéance… (e)' -> [aTool editDue].
+      'Étiquettes… (:)' -> [aTool editTags]}
+  ]
   outlineLabel [
     | s |
     s := WriteStream on: (String new: 40).
@@ -78,6 +109,7 @@ Task extend [
   ]
 ]
 Note extend [
+  menuEntriesIn: aTool [ ^{'Éditer le texte (Entrée)' -> [aTool editNode: self]} ]
   outlineLabel [ ^'¶ ' , self title ]
   isTextual [ ^true ]
   detailText [ ^self text ]
@@ -85,9 +117,13 @@ Note extend [
   canRename [ ^false ]
 ]
 Checklist extend [
+  detailFields [ ^(Array with: (Array with: 'Liste' with: self title with: #rename)) , self progressField ]
+  menuEntriesIn: aTool [ ^{'Ajouter une case (i)' -> [aTool insertKind: $I]} ]
   outlineLabel [ ^(self isComplete ifTrue: ['☑ '] ifFalse: ['☐ ']) , self title , self progressSuffix ]
 ]
 CheckItem extend [
+  detailFields [ ^{{'Case'. self label. #rename}. {'Cochée'. self isChecked ifTrue: ['oui'] ifFalse: ['non']. #cycle}} ]
+  menuEntriesIn: aTool [ ^{'Cocher / décocher (Espace)' -> [aTool cycle]} ]
   outlineLabel [ ^(self isChecked ifTrue: ['[x] '] ifFalse: ['[ ] ']) , self label ]
   rename: aString [ self label: aString ]
   canRename [ ^true ]
@@ -121,6 +157,15 @@ CodeBlock extend [
   canRename [ ^false ]
 ]
 Link extend [
+  detailFields [
+    | n |
+    n := self resolve.
+    ^{{'Lien'. self label. #rename}.
+      {'Cible'. self isInternal
+        ifTrue: [n isNil ifTrue: ['nœud absent (' , target printString , ')'] ifFalse: [n outlineLabel]]
+        ifFalse: [target displayString]. #followLink}}
+  ]
+  menuEntriesIn: aTool [ ^{'Aller à la cible' -> [aTool followLink]} ]
   outlineLabel [ ^'→ ' , self label ]
   outlineDetail [
     | n |
@@ -215,6 +260,24 @@ ListView subclass: OutlineView [
   toggleAll [ folded isEmpty ifTrue: [self foldAll] ifFalse: [self unfoldAll] ]
   foldedNodes [ ^folded ]
 
+  "clic droit : sélectionne (le menu suit) ; clic sur ▸ / ▾ : plier / déplier"
+  handleMouse: m [
+    | i n indent |
+    (m isPress and: [m isLeft not and: [m isWheel not]]) ifTrue: [
+      i := top + m y + 1.
+      i <= items size ifTrue: [self selection: i].
+      ^true].
+    (m isPress and: [m isLeft]) ifTrue: [
+      i := top + m y + 1.
+      i <= items size ifTrue: [
+        n := items at: i.
+        indent := (n depth - 1 max: 0) * 2.
+        (n hasChildren and: [m x between: indent and: indent + 1]) ifTrue: [
+          self selection: i.
+          (self isFolded: n) ifTrue: [self unfold: n] ifFalse: [self fold: n].
+          ^true]]].
+    ^super handleMouse: m
+  ]
   handleKey: ev [
     | c n |
     c := Key code: ev.
@@ -234,6 +297,28 @@ ListView subclass: OutlineView [
   ]
 ]
 
+"détail en formulaire : une ligne par champ #(libellé texte action) ; Entrée ou clic sur le champ
+ sélectionné = son action (sélecteur unaire de l'outil)"
+ListView subclass: FieldView [
+  | tool |
+  tool: anOutlineTool fields: anArray [
+    tool := anOutlineTool.
+    self displayBlock: [:f | | l |
+      l := f at: 1.
+      ' ' , l , (String new: (12 - (Utf8 columnsOf: l) max: 1) withAll: $ ) , (f at: 2) , ((f at: 3) isNil ifTrue: [''] ifFalse: ['  ›'])].
+    self onOpen: [:f | (f at: 3) isNil ifFalse: [tool perform: (f at: 3)]].
+    self items: anArray.
+    self selection: 1
+  ]
+  fields [ ^items ]
+  restoreFrom: aFieldView [ self selection: aFieldView selection ]
+  handleKey: ev [
+    "les lettres ne sautent pas aux champs : elles restent aux raccourcis de l'outil (comme dans l'arbre)"
+    ((Key isPlain: ev) and: [(Key code: ev) > 32 and: [(Key code: ev) < 127]]) ifTrue: [^false].
+    ^super handleKey: ev
+  ]
+]
+
 "ligne d'état : fichier, nœuds, progression, modifié"
 View subclass: OutlineStatus [
   | tool |
@@ -245,7 +330,7 @@ View subclass: OutlineStatus [
     o := tool outline.
     c fill: c bounds attr: t status.
     right := (o allNodes size - 1) printString , ' nœuds' , o progressSuffix ,
-      (tool isModified ifTrue: [' · modifié'] ifFalse: ['']).
+      (tool isModified ifTrue: [' · modifié'] ifFalse: ['']) , ' · ? aide'.
     c text: ' ' , tool pathString x: 0 y: 0 width: (c width - (Utf8 columnsOf: right) - 1 max: 0) attr: t status.
     c text: right x: (c width - (Utf8 columnsOf: right) max: 0) y: 0 attr: t status
   ]
@@ -255,6 +340,8 @@ Object subclass: OutlineTool [
   | desktop window tree detail pane detailNode split body status outline path history savedVersion textDirty |
   "touches de l'arbre (focalisé) → sélecteur unaire de l'outil ; extensible : bind:to:"
   Keymap := nil.
+  "sélecteur → description (aide)"
+  Labels := nil.
   "outils ouverts (retirés à la fermeture de leur fenêtre)"
   Open := nil.
   OutlineTool class >> openTools [ ^Open ifNil: [Open := OrderedCollection new] ]
@@ -279,6 +366,7 @@ Object subclass: OutlineTool [
     k at: (Key withShift: Key left) put: #promote.
     k at: (Key withCtrl: $z value) put: #undo.
     k at: (Key withCtrl: $y value) put: #redo.
+    k at: $? value put: #showHelp.
     ^k
   ]
   OutlineTool class >> nodeKinds [ ^NodeKinds ifNil: [NodeKinds := self defaultNodeKinds] ]
@@ -479,22 +567,139 @@ Object subclass: OutlineTool [
   demote [ self selectedNode isNil ifFalse: [self run: self selectedNode editDemote] ]
   promote [ self selectedNode isNil ifFalse: [self run: self selectedNode editPromote] ]
 
+  "menu de la fenêtre (clic droit, F10) : actions de la grille (si elle a le focus), du nœud
+   (selon son genre : menuEntriesIn:), ajout, déplacement, affichage, plan"
   menuEntries [
-    ^{'Nouveau (Ctrl-N)' -> [self newWindow].
-      'Ouvrir… (Ctrl-O)' -> [self open].
-      'Enregistrer (Ctrl-S)' -> [self save].
-      'Enregistrer sous… (F12)' -> [self saveAs].
-      'Annuler (Ctrl-Z)' -> [self undo].
-      'Rétablir (Ctrl-Y)' -> [self redo].
-      'Renommer le nœud (Ctrl-R)' -> [self rename].
-      'Supprimer le nœud (d)' -> [self removeNode].
-      'Titre du plan…' -> [self renameOutline].
-      'Tout plier / déplier (Maj-Tab)' -> [tree toggleAll].
-      'Voir le source' -> [self showSource].
-      'Agenda du plan' -> [self agenda].
-      'Évaluer le code (Ctrl-D)' -> [self evaluateCode].
-      'Évaluer tout le code du plan' -> [self evaluateAll].
-      'Fermer (F4)' -> [desktop close: window]}
+    | r n |
+    r := OrderedCollection new.
+    n := self selectedNode.
+    ((detail isKindOf: TableView) and: [window focusView == detail]) ifTrue: [r addAll: (self tableEntriesFor: detail)].
+    n isNil ifFalse: [
+      r addAll: (n menuEntriesIn: self).
+      n canRename ifTrue: [r add: 'Renommer… (Ctrl-R)' -> [self rename]]].
+    r add: 'Ajouter après' -> (self addEntriesAsChild: false).
+    n isNil ifFalse: [
+      r add: 'Ajouter dans' -> (self addEntriesAsChild: true).
+      r add: 'Déplacer' -> {'Monter (Maj-↑)' -> [self moveUp]. 'Descendre (Maj-↓)' -> [self moveDown].
+        'Sous le précédent (Maj-→)' -> [self demote]. 'Au niveau du parent (Maj-←)' -> [self promote]}.
+      r add: 'Supprimer (d)' -> [self removeNode]].
+    r add: 'Annuler (Ctrl-Z)' -> [self undo].
+    r add: 'Rétablir (Ctrl-Y)' -> [self redo].
+    r add: 'Affichage' -> {'Plier / déplier (Tab)' -> [tree toggleFold]. 'Tout plier / déplier (Maj-Tab)' -> [tree toggleAll].
+      'Agenda du plan' -> [self agenda]. 'Voir le source' -> [self showSource]}.
+    r add: 'Plan' -> {'Nouveau (Ctrl-N)' -> [self newWindow]. 'Ouvrir… (Ctrl-O)' -> [self open].
+      'Enregistrer (Ctrl-S)' -> [self save]. 'Enregistrer sous… (F12)' -> [self saveAs].
+      'Titre du plan…' -> [self renameOutline]. 'Évaluer tout le code du plan' -> [self evaluateAll]}.
+    r add: 'Aide des touches (?)' -> [self showHelp].
+    r add: 'Fermer (F4)' -> [desktop close: window].
+    ^r asArray
+  ]
+  "genres insérables (triés par lettre) : après la sélection, ou comme dernier enfant"
+  addEntriesAsChild: aBoolean [
+    | keys |
+    keys := (self class nodeKinds keys sortedCopyBy: [:a :b | a value <= b value]).
+    ^keys collect: [:ch | | k |
+      k := aBoolean ifTrue: [ch asUppercase] ifFalse: [ch].
+      ((self class nodeKinds at: ch) key , ' (' , (String with: k) , ')') -> [self insertKind: k]]
+  ]
+  setState: aSymbol [
+    | n |
+    n := self selectedNode.
+    (n notNil and: [n isTask]) ifTrue: [self run: (n editSet: #rawState: get: #rawState to: aSymbol)]
+  ]
+  setPriority: anInteger [
+    | n |
+    n := self selectedNode.
+    (n notNil and: [n isTask]) ifTrue: [self run: (n editSet: #priority: get: #priority to: anInteger)]
+  ]
+  "lien : sélectionne le nœud visé, ou ouvre le fichier (plan ou texte)"
+  followLink [
+    | n t p |
+    n := self selectedNode.
+    (n notNil and: [n isLink]) ifFalse: [^desktop message: 'Pas un lien'].
+    n isInternal ifTrue: [
+      t := n resolve.
+      t isNil ifTrue: [^desktop message: 'Cible absente'].
+      tree selectNode: t.
+      window focusView: tree.
+      ^self].
+    p := Fs absolute: n target.
+    ((p endsWith: '.st') and: [Agenda isOutlineFile: p])
+      ifTrue: [OutlineTool openIn: desktop file: p]
+      ifFalse: [TextEditor openIn: desktop file: p]
+  ]
+
+  "--- aide : touches générées depuis la keymap, les genres de nœuds et les touches fixes"
+  OutlineTool class >> commandLabels [
+    ^Labels ifNil: [Labels := Dictionary new
+      at: #cycle put: 'état suivant / cocher';
+      at: #cyclePriority put: 'priorité (aucune, 1, 2, 3)';
+      at: #editDue put: 'échéance (AAAA-MM-JJ)';
+      at: #editTags put: 'étiquettes';
+      at: #removeNode put: 'supprimer le nœud';
+      at: #moveUp put: 'monter';
+      at: #moveDown put: 'descendre';
+      at: #demote put: 'sous le frère précédent';
+      at: #promote put: 'au niveau du parent';
+      at: #undo put: 'annuler';
+      at: #redo put: 'rétablir';
+      at: #showHelp put: 'cette aide';
+      yourself]
+  ]
+  OutlineTool class >> label: aString for: aSelector [ self commandLabels at: aSelector put: aString ]
+  OutlineTool class >> keyName: ev [
+    | c s |
+    c := Key code: ev.
+    s := WriteStream on: (String new: 16).
+    (Key ctrl: ev) ifTrue: [s nextPutAll: 'Ctrl-'].
+    (Key alt: ev) ifTrue: [s nextPutAll: 'Alt-'].
+    (Key shift: ev) ifTrue: [s nextPutAll: 'Maj-'].
+    s nextPutAll: (c = 32 ifTrue: ['Espace'] ifFalse: [
+      c = Key delete ifTrue: ['Suppr'] ifFalse: [
+      c = Key up ifTrue: ['↑'] ifFalse: [c = Key down ifTrue: ['↓'] ifFalse: [
+      c = Key right ifTrue: ['→'] ifFalse: [c = Key left ifTrue: ['←'] ifFalse: [
+      c = Key enter ifTrue: ['Entrée'] ifFalse: [c = Key tab ifTrue: ['Tab'] ifFalse: [
+      c < 128 ifTrue: [(Key ctrl: ev) ifTrue: [String with: (Character value: c) asUppercase] ifFalse: [String with: (Character value: c)]]
+        ifFalse: [c printString]]]]]]]]]).
+    ^s contents
+  ]
+  helpText [
+    | s nl line keys |
+    nl := String with: (Character value: 10).
+    s := WriteStream on: (String new: 1024).
+    line := [:k :text | s nextPutAll: '  '; nextPutAll: k; nextPutAll: (String new: (16 - (Utf8 columnsOf: k) max: 1) withAll: $ ); nextPutAll: text; nextPutAll: nl].
+    s nextPutAll: 'Arbre (et formulaire du détail)'; nextPutAll: nl.
+    line value: 'Entrée' value: 'éditer le détail, ou renommer'.
+    line value: 'Tab / Maj-Tab' value: 'plier / tout plier ou déplier'.
+    line value: '→ / ←' value: 'déplier, premier enfant / replier, parent'.
+    keys := self class keymap keys asArray sortedCopyBy: [:a :b | (OutlineTool keyName: a) <= (OutlineTool keyName: b)].
+    keys do: [:k | | sel |
+      sel := self class keymap at: k.
+      line value: (OutlineTool keyName: k) value: (self class commandLabels at: sel ifAbsent: [sel])].
+    s nextPutAll: nl; nextPutAll: 'Ajouter (après la sélection ; majuscule : comme dernier enfant)'; nextPutAll: nl.
+    (self class nodeKinds keys sortedCopyBy: [:a :b | a value <= b value]) do: [:ch | line value: (String with: ch) value: (self class nodeKinds at: ch) key].
+    s nextPutAll: nl; nextPutAll: 'Partout'; nextPutAll: nl.
+    line value: 'Ctrl-N / Ctrl-O' value: 'nouveau plan / ouvrir'.
+    line value: 'Ctrl-S / F12' value: 'enregistrer / enregistrer sous'.
+    line value: 'Ctrl-R' value: 'renommer le nœud'.
+    line value: 'Ctrl-D' value: 'évaluer le bloc de code'.
+    line value: 'Clic droit, F10' value: 'menu du nœud et du plan'.
+    s nextPutAll: nl; nextPutAll: 'Tableau (grille du détail)'; nextPutAll: nl.
+    line value: 'flèches, Tab' value: 'changer de cellule'.
+    line value: 'Entrée' value: 'modifier la cellule'.
+    line value: 'o / O' value: 'ligne dessous / dessus'.
+    line value: 'a / A' value: 'colonne à droite / à gauche'.
+    line value: 'd / x' value: 'supprimer la ligne / la colonne'.
+    s nextPutAll: nl; nextPutAll: 'Souris : clic = sélectionner (sur l''élément déjà sélectionné : éditer), clic sur ▸ / ▾ = plier, clic droit = menu'.
+    ^s contents
+  ]
+  showHelp [
+    | v w |
+    v := TextView new readOnly: true; yourself.
+    v text: self helpText.
+    w := desktop open: v title: 'Aide des plans'.
+    w focusView: v.
+    ^w
   ]
   handleKey: ev [
     | c |
@@ -509,7 +714,7 @@ Object subclass: OutlineTool [
       c = 115 ifTrue: [self save. ^true].
       c = 114 ifTrue: [self rename. ^true]].
     c = (Key function: 12) ifTrue: [self saveAs. ^true].
-    window focusView == tree ifFalse: [^false].
+    (window focusView == tree or: [window focusView isKindOf: FieldView]) ifFalse: [^false].
     (c = Key tab and: [Key shift: ev]) ifTrue: [tree toggleAll. ^true].
     (self class keymap includesKey: ev) ifTrue: [self perform: (self class keymap at: ev). ^true].
     ((Key isPlain: ev) and: [c < 128 and: [self class nodeKinds includesKey: (Character value: c) asLowercase]])

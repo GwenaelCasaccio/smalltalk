@@ -34,8 +34,8 @@ deuxième ligne'.
   tool isModified printNl.
   (tree labels collect: [:l | l trimSeparators]) do: [:l | l displayNl].
   tree selectedItem printNl.
-  "le détail suit la sélection"
-  (tool detail text splitLines first) printNl.
+  "le détail suit la sélection (formulaire : une ligne par champ)"
+  (tool detail labels first trimSeparators) printNl.
   "--- pliage : Tab sur la section, ← / →"
   d handleEvent: Key tab.
   tree labels size printNl.
@@ -63,13 +63,13 @@ deuxième ligne'.
   tree labels size printNl.
   "--- détail d'une tâche, d'un tableau, d'un lien"
   tree selectNode: (o tasks at: 2).
-  tool detail text displayNl.
+  tool detail labels do: [:l | l trimSeparators displayNl].
   tree selectNode: (o allNodes detect: [:n | n isTable]).
   "un tableau a sa grille (TableView) ; sa description reste outlineDetail"
   (tool detail isKindOf: TableView) printNl.
   tool detail table outlineDetail displayNl.
   tree selectNode: (o allNodes detect: [:n | n isLink]).
-  tool detail text displayNl.
+  tool detail labels do: [:l | l trimSeparators displayNl].
   "--- renommer (Ctrl-R) : modifié"
   tree selectNode: t.
   ctrl value: $r.

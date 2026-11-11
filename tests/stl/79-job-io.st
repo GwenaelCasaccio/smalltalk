@@ -47,7 +47,8 @@ Eval [
   (run command: 'echo' args: #('a' 'b')) output printNl.
   (run line: 'false') status printNl.
   p := [r := [run command: 'sleep' args: #('100')] on: UserInterrupt do: [:e | #interrompu]] fork.
-  Processor yield.
+  "attendre qu'il soit bloqué dans l'attente du programme (une tranche de temps peut l'interrompre avant)"
+  [p isWaiting] whileFalse: [Processor yield].
   p signal: UserInterrupt new.
   [r isNil] whileTrue: [Processor yield].
   r printNl.

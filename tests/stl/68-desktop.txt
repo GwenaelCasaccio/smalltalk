@@ -93,7 +93,7 @@ true
 │ Bloc-notes            │
 │ Pavage (F2)           │
 │ Aide (F1)             │
-└ Quitter (Ctrl-Q)      ┘Q quitter
+└──────────────────────▾┘Q quitter
 ----
 true
 'Notes'

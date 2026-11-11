@@ -1014,57 +1014,98 @@ View subclass: SplitView [
 
 "Menu surgissant : éléments (libellé -> bloc), Entrée/clic = choix, Échap = annulation.
  onClose: [:item | ] reçoit l'Association choisie ou nil ; le bloc de l'élément est exécuté."
+"menu : entrées libellé -> bloc ; une entrée dont la valeur est un Array d'entrées est un
+ sous-menu (« ▸ » ; il remplace le menu, « ‹ Retour » revient) ; défile s'il est plus haut que la
+ zone où il est placé"
 View subclass: PopupMenu [
-  | entries selection onClose |
+  | entries selection onClose top stack area origin |
   PopupMenu class >> entries: aCollection [ ^self new setEntries: aCollection ]
-  setEntries: aCollection [ entries := aCollection asArray. selection := 1. self fitAtX: 0 y: 0 ]
+  setEntries: aCollection [ entries := aCollection asArray. selection := 1. top := 0. self fitAtX: 0 y: 0 ]
   entries [ ^entries ]
   selection [ ^selection ]
   canFocus [ ^true ]
   onClose: aBlock [ onClose := aBlock ]
-  preferredWidth [ | w | w := 4. entries do: [:e | w := w max: (Utf8 columnsOf: e key) + 4]. ^w ]
+  isSubmenu: entry [ ^entry value isArray ]
+  labelOf: entry [ ^(self isSubmenu: entry) ifTrue: [entry key , ' ▸'] ifFalse: [entry key] ]
+  preferredWidth [ | w | w := 4. entries do: [:e | w := w max: (Utf8 columnsOf: (self labelOf: e)) + 4]. ^w ]
   preferredHeight [ ^entries size + 2 ]
+  "lignes d'entrées visibles"
+  visibleRows [ ^bounds height - 2 max: 1 ]
   "place le menu en (x, y), à l'intérieur de area si fourni"
-  fitAtX: x y: y [ self bounds: (Rect x: x y: y width: self preferredWidth height: self preferredHeight) ]
-  fitAtX: x y: y in: area [
+  fitAtX: x y: y [ origin := Array with: x with: y. self bounds: (Rect x: x y: y width: self preferredWidth height: self preferredHeight) ]
+  fitAtX: x y: y in: anArea [
     | w h |
+    area := anArea. origin := Array with: x with: y.
     w := self preferredWidth min: area width. h := self preferredHeight min: area height.
-    self bounds: (Rect x: ((x min: area right - w) max: area left) y: ((y min: area bottom - h) max: area top) width: w height: h)
+    self bounds: (Rect x: ((x min: area right - w) max: area left) y: ((y min: area bottom - h) max: area top) width: w height: h).
+    self scrollToSelection
   ]
+  refit [ area isNil ifTrue: [self fitAtX: (origin at: 1) y: (origin at: 2)] ifFalse: [self fitAtX: (origin at: 1) y: (origin at: 2) in: area] ]
+  scrollToSelection [
+    selection - 1 < top ifTrue: [top := selection - 1].
+    selection - 1 >= (top + self visibleRows) ifTrue: [top := selection - self visibleRows].
+    top := (top min: (entries size - self visibleRows max: 0)) max: 0
+  ]
+  select: i [ selection := (i max: 1) min: entries size. self scrollToSelection ]
   drawOn: c [
-    | t a |
+    | t a n |
     t := self theme.
     c fill: c bounds attr: t menu.
     c box: c bounds style: #single attr: t menu.
-    1 to: entries size do: [:i |
-      a := i = selection ifTrue: [t menuSelected] ifFalse: [t menu].
-      c text: ' ', (entries at: i) key x: 1 y: i width: c width - 2 attr: a]
+    n := self visibleRows.
+    1 to: (n min: entries size - top) do: [:k |
+      a := k + top = selection ifTrue: [t menuSelected] ifFalse: [t menu].
+      c text: ' ', (self labelOf: (entries at: k + top)) x: 1 y: k width: c width - 2 attr: a].
+    top > 0 ifTrue: [c text: '▴' x: c width - 2 y: 0 attr: t menu].
+    top + n < entries size ifTrue: [c text: '▾' x: c width - 2 y: c height - 1 attr: t menu]
+  ]
+  "ouvre le sous-menu (les entrées remplacent celles du menu)"
+  enter: subEntries [
+    stack isNil ifTrue: [stack := OrderedCollection new].
+    stack addLast: entries.
+    entries := (Array with: '‹ Retour' -> #back) , subEntries asArray.
+    selection := 1. top := 0.
+    self refit
+  ]
+  back [
+    (stack isNil or: [stack isEmpty]) ifTrue: [^self].
+    entries := stack removeLast.
+    selection := 1. top := 0.
+    self refit
   ]
   close: entry [
+    (entry notNil and: [entry value == #back]) ifTrue: [^self back].
+    (entry notNil and: [self isSubmenu: entry]) ifTrue: [^self enter: entry value].
     onClose isNil ifFalse: [onClose value: entry].
     entry isNil ifFalse: [entry value value]
   ]
   handleKey: ev [
     | c |
     c := Key code: ev.
-    c = Key up ifTrue: [selection := selection - 1 max: 1. ^true].
-    c = Key down ifTrue: [selection := selection + 1 min: entries size. ^true].
-    c = Key home ifTrue: [selection := 1. ^true].
-    c = Key end ifTrue: [selection := entries size. ^true].
+    c = Key up ifTrue: [self select: selection - 1. ^true].
+    c = Key down ifTrue: [self select: selection + 1. ^true].
+    c = Key home ifTrue: [self select: 1. ^true].
+    c = Key end ifTrue: [self select: entries size. ^true].
+    c = Key pageUp ifTrue: [self select: selection - self visibleRows. ^true].
+    c = Key pageDown ifTrue: [self select: selection + self visibleRows. ^true].
     c = Key enter ifTrue: [self close: (entries isEmpty ifTrue: [nil] ifFalse: [entries at: selection]). ^true].
+    c = Key right ifTrue: [(entries notEmpty and: [self isSubmenu: (entries at: selection)]) ifTrue: [self enter: (entries at: selection) value]. ^true].
+    (c = Key left or: [c = Key backspace]) ifTrue: [self back. ^true].
     c = Key escape ifTrue: [self close: nil. ^true].
     ((Key isPlain: ev) and: [c > 32 and: [c < 127]]) ifTrue: [
       1 to: entries size do: [:i |
-        (((entries at: i) key at: 1) value = c) ifTrue: [selection := i. self close: (entries at: i). ^true]]].
+        (((entries at: i) key at: 1) value = c) ifTrue: [self select: i. self close: (entries at: i). ^true]]].
     ^true
   ]
   handleMouse: m [
     | i inside |
+    m isWheelUp ifTrue: [top := top - 3 max: 0. ^true].
+    m isWheelDown ifTrue: [top := (top + 3) min: (entries size - self visibleRows max: 0). ^true].
     i := m y.
-    inside := (i between: 1 and: entries size) and: [m x between: 1 and: bounds width - 2].
+    inside := (i between: 1 and: (self visibleRows min: entries size - top)) and: [m x between: 1 and: bounds width - 2].
     inside ifFalse: [m isPress ifTrue: [self close: nil]. ^true].
-    (m isPress or: [m isDrag]) ifTrue: [selection := i].
-    m isRelease ifTrue: [self close: (entries at: i)].
+    (m isPress or: [m isDrag]) ifTrue: [selection := i + top].
+    m isRelease ifTrue: [self close: (entries at: i + top)].
     ^true
   ]
 ]

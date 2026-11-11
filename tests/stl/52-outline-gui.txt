@@ -1,0 +1,56 @@
+('État suivant (Espace)' 'État' 'Priorité' 'Échéance… (e)' 'Étiquettes… (:)' 'Renommer… (Ctrl-R)' 'Ajouter après' 'Ajouter dans' 'Déplacer' 'Supprimer (d)' 'Annuler (Ctrl-Z)' 'Rétablir (Ctrl-Y)' 'Affichage' 'Plan' 'Aide des touches (?)' 'Fermer (F4)' )
+('todo' 'doing' 'done' )
+OrderedCollection ('Cocher / décocher (Espace)' 'Renommer… (Ctrl-R)' )
+OrderedCollection ('Évaluer (Ctrl-D)' 'Éditer le code (Entrée)' 'Langage' 'Ajouter après' )
+('sh' 'smalltalk' )
+Task(#todo Tâche A)
+true
+('‹ Retour' 'todo' 'doing' 'done' )
+nil
+#done
+true
+2
+nil
+('‹ Retour' 'Monter (Maj-↑)' 'Descendre (Maj-↓)' 'Sous le précédent (Maj-→)' 'Au niveau du parent (Maj-←)' )
+OrderedCollection ('État suivant (Espace)' 'État' )
+OrderedCollection ('État suivant (Espace)' 'État' )
+nil
+('‹ Retour' 'liste (c)' 'case (i)' 'code (k)' 'note (n)' 'section (s)' 'tâche (t)' 'tableau (x)' )
+'Tache B'
+'Plan'
+true
+true
+true
+('Tâche       Tâche A  ›' 'État        done (fini)  ›' 'Priorité    aucune  ›' 'Échéance    aucune  ›' 'Étiquettes  aucune  ›' 'Progression 0 / 1' )
+#todo
+true
+2
+1
+2026-12-24
+#doing
+true
+('Lien        vers A  ›' 'Cible       [doing] #1 Tâche A <2026-12-24> [0/1]  ›' )
+true
+'lisez.txt'
+11
+5
+true
+11
+OrderedCollection ('Modifier la cellule (Entrée)' 'Ligne dessous (o)' 'Ligne dessus (O)' )
+3
+'Aide des plans'
+  !               descendre (test)
+  Ctrl-Z          annuler
+  Espace          état suivant / cocher
+  x               tableau
+8
+6
+20
+┌──────────▴┐
+│ entrée 15 │
+│ entrée 16 │
+│ entrée 17 │
+│ entrée 18 │
+│ entrée 19 │
+│ entrée 20 │
+└───────────┘

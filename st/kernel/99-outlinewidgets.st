@@ -43,6 +43,7 @@ OutlineTable extend [
   ]
   hasEditableDetail [ ^true ]
   detailPaneIn: aTool [ | v | v := TableView new table: self tool: aTool. ^Array with: v with: v ]
+  menuEntriesIn: aTool [ ^{'Modifier le tableau (Entrée)' -> [aTool editNode: self]. 'Titre du tableau… (Ctrl-R)' -> [aTool rename]} ]
   editCell: r col: c to: aValue [ ^OutlineTableCell new table: self row: r col: c value: aValue ]
   editInsertRow: anArray at: index [ ^OutlineTableRows new table: self index: index row: anArray insert: true ]
   editRemoveRow: index [ ^self height <= 1 ifTrue: [nil] ifFalse: [OutlineTableRows new table: self index: index row: nil insert: false] ]
@@ -192,6 +193,11 @@ CodeBlock class extend [
 ]
 CodeBlock extend [
   canEvaluate [ ^CodeBlock evaluators includesKey: self language ]
+  menuEntriesIn: aTool [
+    ^{'Évaluer (Ctrl-D)' -> [aTool evaluateCode].
+      'Éditer le code (Entrée)' -> [aTool editNode: self].
+      'Langage' -> ((CodeBlock evaluators keys sortedCopyBy: [:a :b | a <= b]) collect: [:l | l asString -> [aTool setLanguage: l]])}
+  ]
   "texte du résultat (évalué dans le processus courant)"
   evaluate [
     | e |
@@ -225,6 +231,23 @@ OutlineTool extend [
     t := aTableView table. r := aTableView row. c := aTableView col.
     desktop prompt: 'Cellule (' , r printString , ', ' , c printString , ') :' initial: (t cellText: (t at: r at: c)) then: [:s |
       self tableEdit: (t editCell: r col: c to: (OutlineTable parseCell: s)) row: r col: c]
+  ]
+  "actions de la grille (menu, quand elle a le focus)"
+  tableEntriesFor: v [
+    | t |
+    t := v table.
+    ^{'Modifier la cellule (Entrée)' -> [self editCellIn: v].
+      'Ligne dessous (o)' -> [self tableEdit: (t editInsertRow: (Array new: t width) at: v row + 1) row: v row + 1 col: v col].
+      'Ligne dessus (O)' -> [self tableEdit: (t editInsertRow: (Array new: t width) at: v row) row: v row col: v col].
+      'Colonne à droite (a)' -> [self tableEdit: (t editInsertColumnAt: v col + 1) row: v row col: v col + 1].
+      'Colonne à gauche (A)' -> [self tableEdit: (t editInsertColumnAt: v col) row: v row col: v col].
+      'Supprimer la ligne (d)' -> [self tableEdit: (t editRemoveRow: v row) row: v row col: v col].
+      'Supprimer la colonne (x)' -> [self tableEdit: (t editRemoveColumn: v col) row: v row col: v col]}
+  ]
+  setLanguage: aSymbol [
+    | n |
+    n := self currentCode.
+    n isNil ifFalse: [self run: (n editSet: #language: get: #language to: aSymbol)]
   ]
   "bloc de code du détail, sinon de la sélection"
   currentCode [
