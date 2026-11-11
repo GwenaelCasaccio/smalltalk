@@ -3,7 +3,13 @@
  arbre | détail (texte éditable d'une Note ou d'un CodeBlock, description des autres nœuds) et ligne
  d'état. Raccourcis : Tab plier/déplier, Maj-Tab tout plier/déplier, → déplier ou premier enfant,
  ← replier ou parent, Entrée = éditer le texte (Note, code) ou renommer, Ctrl-R renommer, Ctrl-N
- nouveau, Ctrl-O ouvrir, Ctrl-S enregistrer, F12 enregistrer sous. Le libellé d'un nœud vient de
+ nouveau, Ctrl-O ouvrir, Ctrl-S enregistrer, F12 enregistrer sous. Arbre focalisé (keymap
+ extensible : OutlineTool bind:to:) : t s n c i k x ajoutent une tâche, section, note, liste, case,
+ code, tableau après la sélection (majuscule : comme dernier enfant ; une case sur une liste en
+ devient l'enfant ; addNodeKind:label:maker:), Espace état suivant / cocher, p priorité, e échéance,
+ : étiquettes, d ou Suppr supprimer, Maj-↑↓ déplacer, Maj-→ sous le frère précédent, Maj-← au
+ niveau du parent, Ctrl-Z / Ctrl-Y annuler / rétablir (OutlineHistory ; le texte d'une note ou
+ d'un code s'annule dans son éditeur). Le libellé d'un nœud vient de
  outlineLabel, son détail de outlineDetail (ou detailText/detailText: s'il est textuel) : un
  nouveau genre de nœud les redéfinit. Commande des shells : outline / outline file: 'plan.st'."
 
@@ -231,7 +237,48 @@ View subclass: OutlineStatus [
 ]
 
 Object subclass: OutlineTool [
-  | desktop window tree detail split body status outline path dirty |
+  | desktop window tree detail split body status outline path history savedVersion textDirty |
+  "touches de l'arbre (focalisé) → sélecteur unaire de l'outil ; extensible : bind:to:"
+  Keymap := nil.
+  "genres de nœuds insérables : caractère → Association (libellé -> bloc qui crée le nœud) ; la
+   majuscule insère comme dernier enfant"
+  NodeKinds := nil.
+  OutlineTool class >> keymap [ ^Keymap ifNil: [Keymap := self defaultKeymap] ]
+  OutlineTool class >> bind: anEvent to: aSelector [ self keymap at: anEvent put: aSelector ]
+  OutlineTool class >> unbind: anEvent [ self keymap removeKey: anEvent ifAbsent: [nil] ]
+  OutlineTool class >> defaultKeymap [
+    | k |
+    k := Dictionary new.
+    k at: 32 put: #cycle.
+    k at: $p value put: #cyclePriority.
+    k at: $e value put: #editDue.
+    k at: $: value put: #editTags.
+    k at: $d value put: #removeNode.
+    k at: Key delete put: #removeNode.
+    k at: (Key withShift: Key up) put: #moveUp.
+    k at: (Key withShift: Key down) put: #moveDown.
+    k at: (Key withShift: Key right) put: #demote.
+    k at: (Key withShift: Key left) put: #promote.
+    k at: (Key withCtrl: $z value) put: #undo.
+    k at: (Key withCtrl: $y value) put: #redo.
+    ^k
+  ]
+  OutlineTool class >> nodeKinds [ ^NodeKinds ifNil: [NodeKinds := self defaultNodeKinds] ]
+  OutlineTool class >> addNodeKind: aCharacter label: aString maker: aBlock [
+    self nodeKinds at: aCharacter put: aString -> aBlock
+  ]
+  OutlineTool class >> defaultNodeKinds [
+    | k |
+    k := Dictionary new.
+    k at: $t put: 'tâche' -> [Task title: ''].
+    k at: $s put: 'section' -> [Section title: ''].
+    k at: $n put: 'note' -> [Note text: ''].
+    k at: $c put: 'liste' -> [Checklist title: ''].
+    k at: $i put: 'case' -> [CheckItem label: '' checked: false].
+    k at: $k put: 'code' -> [CodeBlock source: '' language: #smalltalk].
+    k at: $x put: 'tableau' -> [OutlineTable rows: #(#('' '') #('' ''))].
+    ^k
+  ]
   OutlineTool class >> openIn: aDesktop [ ^self openIn: aDesktop outline: (Outline title: 'Sans titre') ]
   OutlineTool class >> openIn: aDesktop outline: anOutline [ ^aDesktop sync: [self new openIn: aDesktop outline: anOutline] ]
   "chemin relatif au répertoire courant du processus appelant ; un fichier absent donne un plan vide"
@@ -243,7 +290,9 @@ Object subclass: OutlineTool [
   openIn: aDesktop outline: anOutline [
     desktop := aDesktop.
     outline := anOutline.
-    dirty := false.
+    history := OutlineHistory new.
+    savedVersion := 0.
+    textDirty := false.
     tree := OutlineView new.
     tree onSelect: [:n | self showDetail: n].
     tree onOpen: [:n | self editNode: n].
@@ -267,13 +316,19 @@ Object subclass: OutlineTool [
   outline [ ^outline ]
   path [ ^path ]
   selectedNode [ ^tree selectedItem ]
-  isModified [ ^dirty ]
+  history [ ^history ]
+  isModified [ ^textDirty or: [history version ~= savedVersion] ]
   isSilentResult [ ^true ]
   pathString [ ^path isNil ifTrue: ['Sans titre'] ifFalse: [path] ]
-  updateTitle [ window title: 'Plan : ' , outline title , (dirty ifTrue: [' *'] ifFalse: ['']) ]
-  markDirty [ dirty := true. self updateTitle ]
+  updateTitle [ window title: 'Plan : ' , outline title , (self isModified ifTrue: [' *'] ifFalse: ['']) ]
+  "modification hors historique (texte d'une note ou d'un code : annulé par son éditeur)"
+  markDirty [ textDirty := true. self updateTitle ]
+  markSaved [ textDirty := false. savedVersion := history version. self updateTitle ]
   setOutline: anOutline [
     outline := anOutline.
+    history clear.
+    savedVersion := 0.
+    textDirty := false.
     tree outline: anOutline.
     self showDetail: tree selectedItem.
     self updateTitle.
@@ -307,22 +362,107 @@ Object subclass: OutlineTool [
     n := self selectedNode.
     n isNil ifTrue: [^self].
     n canRename ifFalse: [^desktop message: 'Ce nœud se modifie dans le détail'].
-    desktop prompt: 'Titre :' initial: n title then: [:s |
-      n rename: s.
-      self markDirty.
-      tree refreshNode: n.
-      self showDetail: n]
+    desktop prompt: 'Titre :' initial: n title then: [:s | self run: (n editSet: #rename: get: #title to: s)]
   ]
   renameOutline [
-    desktop prompt: 'Titre du plan :' initial: outline title then: [:s | outline title: s. self markDirty]
+    desktop prompt: 'Titre du plan :' initial: outline title then: [:s | self run: (outline editSet: #title: get: #title to: s)]
   ]
+
+  "--- modifications annulables : exécutées par l'historique, puis arbre, sélection et détail à jour"
+  run: anEdit [
+    anEdit isNil ifTrue: [^desktop message: 'Impossible ici'].
+    history run: anEdit.
+    self afterEdit: anEdit focus
+  ]
+  afterEdit: aNode [
+    tree refresh.
+    tree refreshLabels.
+    aNode isNil ifFalse: [tree selectNode: aNode].
+    self showDetail: tree selectedItem.
+    self updateTitle
+  ]
+  undo [
+    | e |
+    e := history undo.
+    e isNil ifTrue: [^desktop message: 'Rien à annuler'].
+    self afterEdit: e undoFocus
+  ]
+  redo [
+    | e |
+    e := history redo.
+    e isNil ifTrue: [^desktop message: 'Rien à rétablir'].
+    self afterEdit: e focus
+  ]
+  "nouveau nœud du genre aCharacter (majuscule : dernier enfant de la sélection) ; une case
+   ajoutée sur une liste en devient l'enfant ; titre demandé d'abord (Échap : rien n'est ajouté),
+   texte édité ensuite pour une note ou du code"
+  insertKind: aCharacter [
+    | kind child node sel edit |
+    kind := self class nodeKinds at: aCharacter asLowercase ifAbsent: [nil].
+    kind isNil ifTrue: [^nil].
+    child := aCharacter isUppercase.
+    node := kind value value.
+    sel := self selectedNode.
+    (node isCheckItem and: [sel notNil and: [sel isChecklist]]) ifTrue: [child := true].
+    edit := sel isNil
+      ifTrue: [outline editAppend: node]
+      ifFalse: [child ifTrue: [sel editAppend: node] ifFalse: [sel editInsertAfter: node]].
+    node isTextual ifTrue: [self run: edit. ^window focusView: detail].
+    node canRename ifFalse: [^self run: edit].
+    desktop prompt: 'Titre (' , kind key , ') :' initial: '' then: [:s | node rename: s. self run: edit]
+  ]
+  "tâche : état suivant ; case : cocher / décocher"
+  cycle [
+    | n |
+    n := self selectedNode.
+    n isNil ifTrue: [^self].
+    n isTask ifTrue: [^self run: n editAdvance].
+    n isCheckItem ifTrue: [^self run: n editToggle].
+    desktop message: 'Espace : état d''une tâche ou case à cocher'
+  ]
+  cyclePriority [
+    | n |
+    n := self selectedNode.
+    (n notNil and: [n isTask]) ifFalse: [^desktop message: 'Priorité : seulement pour une tâche'].
+    self run: n editCyclePriority
+  ]
+  editDue [
+    | n |
+    n := self selectedNode.
+    (n notNil and: [n isTask]) ifFalse: [^desktop message: 'Échéance : seulement pour une tâche'].
+    desktop prompt: 'Échéance (AAAA-MM-JJ, vide = aucune) :' initial: (n due isNil ifTrue: [''] ifFalse: [n due displayString]) then: [:s | | d |
+      s trimSeparators isEmpty
+        ifTrue: [self run: (n editSet: #due: get: #due to: nil)]
+        ifFalse: [
+          d := Date fromString: s.
+          d isNil
+            ifTrue: [desktop message: 'Date invalide : ' , s]
+            ifFalse: [self run: (n editSet: #due: get: #due to: d)]]]
+  ]
+  editTags [
+    | n w |
+    n := self selectedNode.
+    (n notNil and: [n isTask]) ifFalse: [^desktop message: 'Étiquettes : seulement pour une tâche'].
+    w := WriteStream on: (String new: 32).
+    n tags do: [:t | w nextPutAll: t] separatedBy: [w space].
+    desktop prompt: 'Étiquettes (séparées par des blancs) :' initial: w contents then: [:s |
+      self run: (n editSet: #tags: get: #tags to: (s substrings collect: [:x | x asSymbol]) asArray)]
+  ]
+  removeNode [ self selectedNode isNil ifFalse: [self run: self selectedNode editRemove] ]
+  moveUp [ self selectedNode isNil ifFalse: [self run: self selectedNode editMoveUp] ]
+  moveDown [ self selectedNode isNil ifFalse: [self run: self selectedNode editMoveDown] ]
+  demote [ self selectedNode isNil ifFalse: [self run: self selectedNode editDemote] ]
+  promote [ self selectedNode isNil ifFalse: [self run: self selectedNode editPromote] ]
 
   menuEntries [
     ^{'Nouveau (Ctrl-N)' -> [self newWindow].
       'Ouvrir… (Ctrl-O)' -> [self open].
       'Enregistrer (Ctrl-S)' -> [self save].
       'Enregistrer sous… (F12)' -> [self saveAs].
+      'Annuler (Ctrl-Z)' -> [self undo].
+      'Rétablir (Ctrl-Y)' -> [self redo].
       'Renommer le nœud (Ctrl-R)' -> [self rename].
+      'Supprimer le nœud (d)' -> [self removeNode].
       'Titre du plan…' -> [self renameOutline].
       'Tout plier / déplier (Maj-Tab)' -> [tree toggleAll].
       'Voir le source' -> [self showSource].
@@ -337,7 +477,11 @@ Object subclass: OutlineTool [
       c = 115 ifTrue: [self save. ^true].
       c = 114 ifTrue: [self rename. ^true]].
     c = (Key function: 12) ifTrue: [self saveAs. ^true].
-    (c = Key tab and: [(Key shift: ev) and: [window focusView == tree]]) ifTrue: [tree toggleAll. ^true].
+    window focusView == tree ifFalse: [^false].
+    (c = Key tab and: [Key shift: ev]) ifTrue: [tree toggleAll. ^true].
+    (self class keymap includesKey: ev) ifTrue: [self perform: (self class keymap at: ev). ^true].
+    ((Key isPlain: ev) and: [c < 128 and: [self class nodeKinds includesKey: (Character value: c) asLowercase]])
+      ifTrue: [self insertKind: (Character value: c). ^true].
     ^false
   ]
   "le DSL du plan dans un éditeur de texte (document sans nom)"
@@ -358,7 +502,6 @@ Object subclass: OutlineTool [
         failed ifTrue: [^self]]
       ifFalse: [o := Outline title: (self baseName: p). desktop message: 'Nouveau fichier : ' , p].
     path := p.
-    dirty := false.
     self setOutline: o
   ]
   baseName: p [
@@ -374,8 +517,7 @@ Object subclass: OutlineTool [
     [outline saveTo: p] on: Error do: [:e | desktop message: 'Erreur : ' , e messageText. failed := true].
     failed ifTrue: [^false].
     path := p.
-    dirty := false.
-    self updateTitle.
+    self markSaved.
     desktop message: 'Enregistré : ' , p.
     ^true
   ]

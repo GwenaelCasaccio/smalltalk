@@ -1,0 +1,58 @@
+0
+('a' 'b' 'c' )
+('a' 'c' 'b' )
+('c' 'a' 'b' )
+nil
+nil
+nil
+('c' 'b' )
+true
+nil
+true
+2
+nil
+#doing
+nil
+1
+(#task #task #task #note )
+('c' 'a' 'n' )
+12
+true
+0
+nil
+('c' 'a' 'n' )
+true
+false
+'renommé'
+'m'
+('[todo] Ecrire' )
+true
+('[todo] Ecrire' '[todo] Relire' '▾ Annexes [0/1]' '[todo] Sources' )
+4
+'[doing] #2 Ecrire <2026-12-01> :vm:doc:'
+'Date invalide : 2026-13-01'
+('[todo] Relire' '[doing] #2 Ecrire <2026-12-01> :vm:doc:' '▾ Annexes [0/1]' '[todo] Sources' )
+'Ecrire'
+('▾ [todo] Relire [0/1]' '[doing] #2 Ecrire <2026-12-01> :vm:doc:' '▾ Annexes [0/1]' '[todo] Sources' )
+'Relire'
+('[todo] Relire' '[doing] #2 Ecrire <2026-12-01> :vm:doc:' '▾ Annexes [0/1]' '[todo] Sources' )
+('[todo] Relire' '[doing] #2 Ecrire <2026-12-01> :vm:doc:' '▾ ☐ Courses [1/2]' '[ ] lait' '[x] pain' '▾ Annexes [0/1]' '[todo] Sources' )
+true
+'Idee'
+('[todo] Relire' '¶ Idee' '[doing] #2 Ecrire <2026-12-01> :vm:doc:' '▾ ☐ Courses [1/2]' '[ ] lait' '[x] pain' )
+('[todo] Relire' '¶ Idee' '[doing] #2 Ecrire <2026-12-01> :vm:doc:' '▾ ☐ Courses [1/2]' '[ ] lait' '[x] pain' '▾ Annexes [0/1]' '[todo] Sources' )
+'Annexes'
+('[todo] Relire' '¶ Idee' '[doing] #2 Ecrire <2026-12-01> :vm:doc:' '▾ ☐ Courses [1/2]' '[ ] lait' '[x] pain' )
+()
+'Rien à annuler'
+false
+true
+false
+true
+'Relecture'
+'Relire'
+'Impossible ici'
+('¶ Idee' '[todo] Relire' '[doing] #2 Ecrire <2026-12-01> :vm:doc:' '▾ ☐ Courses [1/2]' '[ ] lait' '[x] pain' )
+'Pourquoi ?'
+'XIdee'
+'Idee'
