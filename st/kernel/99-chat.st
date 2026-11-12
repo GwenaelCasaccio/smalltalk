@@ -358,9 +358,10 @@ Object subclass: ChatServer [
   ]
   logout: nick channel: ch [
     lock critical: [ | l |
-      l := sessions at: nick ifAbsent: [OrderedCollection new].
-      l removeAll: (l select: [:s | s channel == ch]).
-      l isEmpty ifTrue: [sessions removeKey: nick ifAbsent: [nil]]].
+      l := (sessions at: nick ifAbsent: [OrderedCollection new]) reject: [:s | s channel == ch].
+      l isEmpty
+        ifTrue: [sessions removeKey: nick ifAbsent: [nil]]
+        ifFalse: [sessions at: nick put: l asOrderedCollection]].
     self broadcastPresence: nick
   ]
   online [ ^lock critical: [sessions keys asArray sort] ]

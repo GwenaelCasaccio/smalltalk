@@ -1,0 +1,103 @@
+"Client de discussion contre un serveur dans la même VM (réseau et TLS simulés) : empreinte
+ inconnue refusée puis acceptée et retenue, empreinte changée refusée, mauvais mot de passe,
+ historique, messages, non-lus, mentions, conversation active, fils, réactions, sujet, membres,
+ canaux, messages directs, présence, reconnexion automatique"
+Eval [
+  | srv until mk a b events c m |
+  KnownServers path: '/chat-client/known'.
+  srv := ChatServer new directory: '/srv'; port: 7500; iterations: 2; yourself.
+  srv addAccount: 'alice' password: 'secret1'.
+  srv addAccount: 'bob' password: 'secret2'.
+  srv startInBackground.
+  until := [:cond | | n | n := 0. [cond value or: [n > 500]] whileFalse: [(Delay forMilliseconds: 10) wait. n := n + 1]. cond value].
+  mk := [:nick :pw | (ChatClient host: 'localhost' port: 7500 nick: nick password: pw) reconnect: false; yourself].
+
+  "--- empreinte inconnue : refusée par défaut ; acceptée : retenue"
+  a := mk value: 'alice' value: 'secret1'.
+  a connect.
+  (until value: [a state == #refused]) printNl.
+  ((a lastError indexOfSubstring: 'non accepté') > 0) printNl.
+  (KnownServers fingerprintFor: 'localhost:7500') printNl.
+  a := mk value: 'alice' value: 'secret1'.
+  a reconnect: true; delays: #(50).
+  events := OrderedCollection new.
+  a onEvent: [:e :d | events add: e].
+  a trust: [:fp | fp size = 64].
+  a connect.
+  (until value: [a isConnected]) printNl.
+  ((KnownServers fingerprintFor: 'localhost:7500') = srv fingerprint) printNl.
+  a channels printNl.
+  a serverName printNl.
+  "--- mauvais mot de passe ; empreinte changée"
+  b := mk value: 'bob' value: 'faux'.
+  b connect.
+  (until value: [b state == #refused]) printNl.
+  b lastError printNl.
+  "un autre serveur (autre certificat) dont on a retenu une mauvaise empreinte"
+  m := ChatServer new directory: '/srv2'; port: 7501; iterations: 2; yourself.
+  m startInBackground.
+  KnownServers remember: (String new: 64 withAll: $a) for: 'localhost:7501'.
+  b := (ChatClient host: 'localhost' port: 7501 nick: 'bob' password: 'secret2') reconnect: false; yourself.
+  b connect.
+  (until value: [b state == #disconnected and: [b lastError notNil]]) printNl.
+  ((b lastError indexOfSubstring: 'fingerprint mismatch') > 0) printNl.
+  m stop.
+  "--- reconnexion automatique d'alice après le redémarrage du serveur (même certificat : même empreinte)"
+  srv stop.
+  (until value: [a isConnected not]) printNl.
+  srv := ChatServer new directory: '/srv'; port: 7500; iterations: 2; yourself.
+  srv startInBackground.
+  (until value: [a isConnected]) printNl.
+  "--- échanges"
+  b := mk value: 'bob' value: 'secret2'.
+  b connect.
+  (until value: [b isConnected]) printNl.
+  (until value: [(a online includes: 'bob')]) printNl.
+  a active: '#general'.
+  b post: 'bonjour alice' to: '#general'.
+  (until value: [(a conversation: '#general') messages notEmpty]) printNl.
+  c := a conversation: '#general'.
+  (c messages collect: [:x | x author -> x text]) asArray printNl.
+  c unread printNl.
+  a active: nil.
+  b post: 'tu es là @alice ?' to: '#general'.
+  b post: 'et @alicex non' to: '#general'.
+  (until value: [c messages size = 3]) printNl.
+  (Array with: c unread with: c mentions) printNl.
+  (events includes: #mention) printNl.
+  a active: '#general'.
+  (Array with: c unread with: c mentions) printNl.
+  "--- fil et réactions"
+  m := c messages first.
+  a post: 'oui' to: '#general' replyTo: m id.
+  (until value: [(c replyCount: m id) = 1]) printNl.
+  (c roots collect: [:x | x text]) asArray printNl.
+  b react: ':tada:' to: m id in: '#general'.
+  (until value: [(c messageId: m id) reactions notEmpty]) printNl.
+  (c messageId: m id) reactions printNl.
+  "--- canaux, sujet, membres"
+  a join: '#dev'.
+  (until value: [a channels includes: '#dev']) printNl.
+  a topic: 'Smalltalk' in: '#dev'.
+  (until value: [(a conversation: '#dev') topic = 'Smalltalk']) printNl.
+  (a conversation: '#dev') members printNl.
+  a leave: '#dev'.
+  (until value: [(a channels includes: '#dev') not]) printNl.
+  "--- message direct"
+  a direct: 'bob'.
+  a post: 'secret' to: '@bob'.
+  (until value: [(b conversation: '@alice') messages notEmpty]) printNl.
+  ((b conversation: '@alice') messages first text) printNl.
+  b directs printNl.
+  "--- erreur rapportée"
+  m := OrderedCollection new.
+  a onEvent: [:e :d | e == #error ifTrue: [m add: d]].
+  a post: 'x' to: '#inconnu'.
+  (until value: [m notEmpty]) printNl.
+  m first printNl.
+  a disconnect. b disconnect.
+  (until value: [(srv online includes: 'alice') not]) printNl.
+  srv online printNl.
+  a state printNl.
+  srv stop
+]

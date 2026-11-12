@@ -1,0 +1,255 @@
+"Client de discussion (modèle de l'outil du bureau) : connexion TLS épinglée (empreinte retenue à
+ la première connexion dans KnownServers après confirmation, refusée si elle change), identification,
+ processus lecteur qui tient les conversations à jour (messages, réactions, historique, sujets,
+ membres, présence, non-lus, mentions) et prévient les observateurs (onEvent: [:événement :donnée |
+ ], appelé depuis le processus lecteur : l'interface passe par la file du bureau) ; reconnexion
+ automatique (délais croissants) tant qu'on n'a pas été refusé."
+
+"empreintes connues des serveurs : fichier de lignes « hôte:port empreinte »"
+Object subclass: KnownServers [
+  Path := nil.
+  KnownServers class >> path [ ^Path ifNil: [Fs expand: '~/.st/chat/known_servers'] ]
+  KnownServers class >> path: aString [ Path := aString ]
+  KnownServers class >> all [
+    | d |
+    d := Dictionary new.
+    (Fs exists: self path) ifTrue: [
+      (Fs read: self path) splitLines do: [:l | | w | w := l substrings. w size = 2 ifTrue: [d at: (w at: 1) put: (w at: 2)]]].
+    ^d
+  ]
+  KnownServers class >> fingerprintFor: address [ ^self all at: address ifAbsent: [nil] ]
+  KnownServers class >> remember: fingerprint for: address [
+    | d s dir |
+    d := self all.
+    d at: address put: fingerprint.
+    s := WriteStream on: String new.
+    d keys asArray sort do: [:k | s nextPutAll: k; space; nextPutAll: (d at: k); nl].
+    dir := Fs dirname: (Fs absolute: self path).
+    (Fs exists: dir) ifFalse: [Mkdir new parents: dir].
+    Fs write: self path with: s contents
+  ]
+  KnownServers class >> forget: address [
+    | d s |
+    d := self all.
+    (d includesKey: address) ifFalse: [^self].
+    d removeKey: address.
+    s := WriteStream on: String new.
+    d keys asArray sort do: [:k | s nextPutAll: k; space; nextPutAll: (d at: k); nl].
+    Fs write: self path with: s contents
+  ]
+]
+
+"une conversation : canal (#nom) ou message direct (@pseudo)"
+Object subclass: ChatConversation [
+  | target messages unread mentions more topic members loaded |
+  ChatConversation class >> target: t [ ^self new setTarget: t ]
+  setTarget: t [ target := t. messages := OrderedCollection new. unread := 0. mentions := 0. more := false. topic := ''. members := #(). loaded := false ]
+  target [ ^target ]
+  isChannel [ ^(target at: 1) = $# ]
+  messages [ ^messages ]
+  "messages du fil principal (sans les réponses)"
+  roots [ ^messages reject: [:m | m replyTo notNil] ]
+  repliesTo: id [ ^messages select: [:m | m replyTo = id] ]
+  replyCount: id [ ^(messages select: [:m | m replyTo = id]) size ]
+  messageId: id [ ^messages detect: [:m | m id = id] ifNone: [nil] ]
+  unread [ ^unread ]
+  mentions [ ^mentions ]
+  markRead [ unread := 0. mentions := 0 ]
+  more [ ^more ]
+  more: aBoolean [ more := aBoolean ]
+  loaded [ ^loaded ]
+  loaded: aBoolean [ loaded := aBoolean ]
+  topic [ ^topic ]
+  topic: t [ topic := t ]
+  members [ ^members ]
+  members: m [ members := m ]
+  oldestId [ ^messages isEmpty ifTrue: [nil] ifFalse: [messages first id] ]
+  "ajoute (sans doublon, dans l'ordre des numéros) ; rend vrai si le message est nouveau"
+  add: aMessage [
+    | i |
+    (messages anySatisfy: [:m | m id = aMessage id]) ifTrue: [^false].
+    i := messages size.
+    [i > 0 and: [(messages at: i) id > aMessage id]] whileTrue: [i := i - 1].
+    messages add: aMessage beforeIndex: i + 1.
+    messages size > 2000 ifTrue: [messages removeFirst].
+    ^true
+  ]
+  countUnread: isMention [ unread := unread + 1. isMention ifTrue: [mentions := mentions + 1] ]
+  printOn: aStream [ aStream nextPutAll: 'ChatConversation('; nextPutAll: target; nextPut: $) ]
+]
+
+Object subclass: ChatClient [
+  | host port nick password tls create channel state lastError conversations joined online listeners trust reader active reconnect stopping delays serverName fingerprint |
+  ChatClient class >> host: h port: p nick: n password: pw [ ^self new setHost: h port: p nick: n password: pw ]
+  setHost: h port: p nick: n password: pw [
+    host := h. port := p. nick := n. password := pw. tls := true. create := false.
+    state := #disconnected. conversations := Dictionary new. joined := #(). online := #().
+    listeners := OrderedCollection new. reconnect := true. stopping := false.
+    delays := #(1000 2000 4000 8000 15000 30000 60000).
+    "empreinte inconnue : par défaut refusée (l'outil du bureau demande confirmation)"
+    trust := [:fp | false]
+  ]
+  "--- réglages"
+  tls: aBoolean [ tls := aBoolean ]
+  "créer le compte à la connexion (serveur à inscription libre)"
+  create: aBoolean [ create := aBoolean ]
+  reconnect: aBoolean [ reconnect := aBoolean ]
+  "délais (ms) entre les tentatives de reconnexion"
+  delays: anArray [ delays := anArray ]
+  "[:empreinte | vrai pour l'accepter] : appelé pour un serveur inconnu (première connexion)"
+  trust: aBlock [ trust := aBlock ]
+  onEvent: aBlock [ listeners add: aBlock ]
+  address [ ^host , ':' , port printString ]
+  nick [ ^nick ]
+  state [ ^state ]
+  isConnected [ ^state == #connected ]
+  lastError [ ^lastError ]
+  serverName [ ^serverName ]
+  fingerprint [ ^fingerprint ]
+  online [ ^online ]
+  isOnline: aNick [ ^online includes: aNick ]
+  "canaux rejoints ('#nom'), triés"
+  channels [ ^joined ]
+  conversations [ ^conversations ]
+  conversation: target [ ^conversations at: target ifAbsent: [conversations at: target put: (ChatConversation target: target)] ]
+  "messages directs ouverts"
+  directs [ ^(conversations keys select: [:k | (k at: 1) = $@]) asArray sort ]
+  "la conversation affichée : ses nouveaux messages ne comptent pas comme non lus"
+  active: target [ active := target. target isNil ifFalse: [(self conversation: target) markRead] ]
+  active [ ^active ]
+  notify: event with: data [ listeners do: [:b | [b value: event value: data] on: Error do: [:e | nil]] ]
+  setState: s [ state := s. self notify: #state with: s ]
+
+  "--- connexion : dans un processus à part ; rend tout de suite"
+  connect [
+    stopping := false.
+    reader := [self runLoop] newProcess.
+    reader name: 'chat ' , self address.
+    reader resume.
+    ^self
+  ]
+  disconnect [
+    stopping := true.
+    channel isNil ifFalse: [channel close].
+    self setState: #disconnected
+  ]
+  "tentatives successives tant qu'on n'est ni refusé ni arrêté"
+  runLoop [
+    | attempt |
+    attempt := 0.
+    [stopping not] whileTrue: [
+      self session.
+      (stopping or: [state == #refused or: [reconnect not]]) ifTrue: [^self].
+      self setState: #waiting.
+      (Delay forMilliseconds: (delays at: (attempt + 1 min: delays size))) wait.
+      attempt := attempt + 1]
+  ]
+  "une connexion : jusqu'à sa fin"
+  session [
+    | sock pin m accepted |
+    self setState: #connecting.
+    lastError := nil.
+    [pin := tls ifTrue: [KnownServers fingerprintFor: self address] ifFalse: [nil].
+     sock := tls
+       ifTrue: [Socket tlsTo: host port: port pin: pin]
+       ifFalse: [Socket connectTo: host port: port].
+     sock waitConnectedMs: 15000.
+     fingerprint := sock fingerprint.
+     "serveur inconnu : son empreinte doit être acceptée (puis retenue)"
+     accepted := (tls and: [pin isNil]) ifTrue: [trust value: fingerprint] ifFalse: [true].
+     accepted
+       ifFalse: [
+         sock close.
+         lastError := 'certificat du serveur non accepté (' , fingerprint , ')'.
+         state := #refused.
+         self notify: #error with: lastError]
+       ifTrue: [
+         (tls and: [pin isNil]) ifTrue: [KnownServers remember: fingerprint for: self address].
+         channel := ChatProtocol channel: sock.
+         channel send: (CLogin new nick: nick; password: password; create: create; yourself).
+         [(m := channel receive) notNil and: [stopping not]] whileTrue: [self handle: m]]]
+      on: Error do: [:e | lastError := e messageText. self notify: #error with: lastError].
+    channel isNil ifFalse: [channel close].
+    channel := nil.
+    state == #refused ifFalse: [self setState: #disconnected]
+  ]
+  "--- messages du serveur"
+  handle: m [
+    | c new |
+    (m isKindOf: SWelcome) ifTrue: [
+      serverName := m server. joined := m channels.
+      joined do: [:t | self conversation: t].
+      self setState: #connected.
+      joined do: [:t | self history: t].
+      ^self].
+    (m isKindOf: SRefused) ifTrue: [lastError := m reason. state := #refused. self notify: #error with: m reason. ^channel close].
+    (m isKindOf: SMessage) ifTrue: [
+      c := self conversation: m target.
+      new := c add: m.
+      (new and: [m author ~= nick and: [active ~= m target]]) ifTrue: [c countUnread: (self mentionsMe: m text)].
+      (new and: [m author ~= nick and: [self mentionsMe: m text]]) ifTrue: [self notify: #mention with: m].
+      ^self notify: #message with: m].
+    (m isKindOf: SReactions) ifTrue: [
+      ((self conversation: m target) messageId: m id) ifNotNil: [:x | x reactions: m reactions].
+      ^self notify: #reactions with: m].
+    (m isKindOf: SHistory) ifTrue: [
+      c := self conversation: m target.
+      m messages do: [:x | c add: x].
+      c more: m more. c loaded: true.
+      ^self notify: #history with: c].
+    (m isKindOf: SChannel) ifTrue: [
+      c := self conversation: m name.
+      c topic: m topic. c members: m members.
+      ((m members includes: nick) and: [(joined includes: m name) not]) ifTrue: [
+        joined := (joined , (Array with: m name)) asArray sort.
+        c loaded ifFalse: [self history: m name]].
+      ^self notify: #channel with: c].
+    (m isKindOf: SLeft) ifTrue: [joined := (joined reject: [:t | t = m channel]) asArray. ^self notify: #left with: m channel].
+    (m isKindOf: SPresence) ifTrue: [online := m online. ^self notify: #presence with: online].
+    (m isKindOf: SChannels) ifTrue: [^self notify: #channels with: m channels].
+    (m isKindOf: SError) ifTrue: [^self notify: #error with: m text].
+    (m isKindOf: SOk) ifTrue: [^self notify: #ok with: m text].
+    ^self
+  ]
+  "le texte mentionne-t-il @pseudo (mot entier) ?"
+  mentionsMe: aString [
+    | t i e |
+    t := '@' , nick.
+    i := 0.
+    [(i := aString indexOfSubstring: t startingAt: i + 1) > 0] whileTrue: [
+      e := i + t size.
+      (e > aString size or: [((aString at: e) value between: 97 and: 122) not and: [((aString at: e) value between: 48 and: 57) not]])
+        ifTrue: [^true]].
+    ^false
+  ]
+  "--- requêtes"
+  send: aChatMsg [
+    channel isNil ifTrue: [^ChatError signal: 'not connected'].
+    ^channel send: aChatMsg
+  ]
+  post: text to: target [ ^self post: text to: target replyTo: nil ]
+  post: text to: target replyTo: id [ ^self send: (CPost new target: target; text: text; replyTo: id; yourself) ]
+  react: emoji to: id in: target [ ^self send: (CReact new target: target; id: id; emoji: emoji; yourself) ]
+  history: target [ ^self send: (CHistory new target: target; count: 50; yourself) ]
+  "messages plus anciens que ceux déjà chargés"
+  olderIn: target [
+    | c |
+    c := self conversation: target.
+    c oldestId isNil ifTrue: [^self history: target].
+    ^self send: (CHistory new target: target; before: c oldestId; count: 50; yourself)
+  ]
+  join: target [ ^self send: (CJoin new channel: target; yourself) ]
+  leave: target [ ^self send: (CLeave new channel: target; yourself) ]
+  topic: aString in: target [ ^self send: (CTopic new channel: target; topic: aString; yourself) ]
+  listChannels [ ^self send: CList new ]
+  changePassword: old to: new [ ^self send: (CPassword new old: old; new: new; yourself) ]
+  "ouvre un message direct (conversation locale, l'historique est demandé)"
+  direct: aNick [
+    | t |
+    t := '@' , aNick.
+    self conversation: t.
+    self history: t.
+    ^t
+  ]
+  printOn: aStream [ aStream nextPutAll: 'ChatClient('; nextPutAll: nick; nextPut: $@; nextPutAll: self address; space; print: state; nextPut: $) ]
+]
