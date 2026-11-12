@@ -1,0 +1,218 @@
+"Réseau : sockets TCP, en clair ou TLS, sans bloquer la VM (ops NET_* de la VM, src/net.rs). Comme
+ pour les jobs, seul le processus qui attend une socket attend : chaque événement (connexion, données,
+ fin, erreur, connexion entrante) lève le vecteur 19, dont le handler réveille les inscrits (Job
+ addWaiter:). TLS : le serveur présente un certificat (souvent auto-signé : Crypto
+ newCertificateIn:hosts:) ; le client épingle l'empreinte SHA-256 du certificat (pin:) ; sans
+ épingle, l'empreinte vue est disponible (fingerprint) pour être retenue, comme SSH."
+
+Error subclass: NetError [ ]
+
+Object subclass: Socket [
+  | id sem buf pos closed |
+  "connexion (asynchrone : waitConnected) ; options : 'tls', 'tls pin=EMPREINTE'"
+  Socket class >> connectTo: host port: port [ ^self connectTo: host port: port options: '' ]
+  Socket class >> connectTo: host port: port options: opts [
+    | st |
+    st := Fs sys: 47 a: host , ':' , port printString b: opts.
+    st < 0 ifTrue: [^NetError signal: 'connect: ' , (self errorText: st)].
+    ^self basicNew setId: st
+  ]
+  "TLS ; pin : empreinte attendue du certificat du serveur (nil : acceptée et rendue par fingerprint)"
+  Socket class >> tlsTo: host port: port pin: aStringOrNil [
+    ^self connectTo: host port: port options: (aStringOrNil isNil ifTrue: ['tls'] ifFalse: ['tls pin=' , aStringOrNil])
+  ]
+  "message d'une erreur de la VM (texte rendu, sinon le code)"
+  Socket class >> errorText: st [
+    | t |
+    t := Fs primFetch.
+    ^(t notNil and: [t notEmpty]) ifTrue: [t] ifFalse: ['error ' , (0 - st) printString]
+  ]
+  setId: n [ id := n. sem := Semaphore new. buf := ''. pos := 1. closed := false ]
+  id [ ^id ]
+  wake [ sem signal ]
+  "--- état"
+  state [ closed ifTrue: [^0]. ^(Fs sys: 50 a: id printString b: nil) max: 0 ]
+  isConnected [ ^self state \\ 2 = 1 ]
+  isConnecting [ ^self state // 16 \\ 2 = 1 ]
+  hasError [ ^self state // 8 \\ 2 = 1 ]
+  isClosed [ ^closed ]
+  "plus rien n'arrivera : le pair a fermé (tout reçu), erreur, ou fermée par nous"
+  ended [ ^closed or: [self state // 4 \\ 2 = 1 or: [self hasError]] ]
+  "fin : plus rien n'arrivera et tout a été lu"
+  atEnd [ self pull. ^self buffered = 0 and: [self ended] ]
+  info: key [
+    | st |
+    closed ifTrue: [^nil].
+    st := Fs sys: 52 a: id printString b: key.
+    st < 0 ifTrue: [^nil].
+    ^Fs primFetch
+  ]
+  error [ ^self info: 'error' ]
+  peer [ ^self info: 'peer' ]
+  localAddress [ ^self info: 'local' ]
+  "TLS : empreinte SHA-256 du certificat du serveur (nil en clair)"
+  fingerprint [ ^self info: 'fingerprint' ]
+  "--- attente : seul le processus appelant attend ; la condition commence par interroger le système"
+  waitUntil: aBlock [
+    [Job addWaiter: self. aBlock value] whileFalse: [sem wait].
+    Job removeWaiter: self
+  ]
+  "attend au plus ms millisecondes ; rend la valeur de la condition"
+  waitUntil: aBlock timeoutMs: ms [
+    | end ok |
+    end := Delay millisecondClock + ms.
+    [Job addWaiter: self. (ok := aBlock value) or: [Delay millisecondClock >= end]]
+      whileFalse: [sem waitTimeoutMs: (end - Delay millisecondClock max: 1)].
+    Job removeWaiter: self.
+    ^ok
+  ]
+  waitConnected [ ^self waitConnectedMs: 30000 ]
+  waitConnectedMs: ms [
+    (self waitUntil: [self isConnected or: [self hasError]] timeoutMs: ms)
+      ifFalse: [self close. ^NetError signal: 'connect: timeout'].
+    self hasError ifTrue: [ | e | e := self error. self close. ^NetError signal: 'connect: ' , (e ifNil: ['error'])].
+    ^self
+  ]
+  "--- lecture : données reçues mises en tampon"
+  buffered [ ^buf size - pos + 1 ]
+  pull [
+    | st |
+    closed ifTrue: [^self].
+    [(st := Fs sys: 49 a: id printString b: '65536') > 0] whileTrue: [
+      pos > (buf size // 2) ifTrue: [buf := buf copyFrom: pos to: buf size. pos := 1].
+      buf := buf , Fs primFetch]
+  ]
+  take: n [
+    | r |
+    r := buf copyFrom: pos to: pos + n - 1.
+    pos := pos + n.
+    ^r
+  ]
+  "tout ce qui est arrivé ('' s'il n'y a rien)"
+  receiveAvailable [ self pull. ^self take: self buffered ]
+  "attend des données ; '' à la fin"
+  receive [
+    self waitUntil: [self pull. self buffered > 0 or: [self ended]].
+    ^self receiveAvailable
+  ]
+  "exactement n octets (moins à la fin)"
+  receive: n [
+    self waitUntil: [self pull. self buffered >= n or: [self ended]].
+    ^self take: (n min: self buffered)
+  ]
+  "ligne suivante (sans le saut de ligne ni le retour chariot), nil à la fin"
+  nextLine [
+    | i l nl |
+    nl := String with: (Character value: 10).
+    self waitUntil: [self pull. (buf indexOfSubstring: nl startingAt: pos) > 0 or: [self ended]].
+    i := buf indexOfSubstring: nl startingAt: pos.
+    i = 0 ifTrue: [^self buffered > 0 ifTrue: [self take: self buffered] ifFalse: [nil]].
+    l := self take: i - pos + 1.
+    l := l copyFrom: 1 to: l size - 1.
+    (l notEmpty and: [l last value = 13]) ifTrue: [l := l copyFrom: 1 to: l size - 1].
+    ^l
+  ]
+  "--- écriture (mise en file, ne bloque pas)"
+  send: aString [
+    | st |
+    closed ifTrue: [^NetError signal: 'send: socket closed'].
+    st := Fs sys: 48 a: id printString b: aString.
+    st < 0 ifTrue: [^NetError signal: 'send: socket closed'].
+    ^aString
+  ]
+  sendLine: aString [ ^self send: aString , (String with: (Character value: 10)) ]
+  close [
+    closed ifFalse: [Fs sys: 51 a: id printString b: nil. closed := true].
+    sem signal
+  ]
+  printOn: aStream [ aStream nextPutAll: 'Socket('; print: id; nextPutAll: (closed ifTrue: [' closed'] ifFalse: [' ' , (self peer ifNil: ['?'])]); nextPut: $) ]
+]
+
+Object subclass: ServerSocket [
+  | id sem closed |
+  "écoute sur port (0 : choisi par le système, voir port) ; host : '0.0.0.0', '127.0.0.1'…"
+  ServerSocket class >> listenOn: port [ ^self listenOn: port host: '0.0.0.0' options: '' ]
+  ServerSocket class >> listenOn: port host: host options: opts [
+    | st |
+    st := Fs sys: 45 a: host , ':' , port printString b: opts.
+    st < 0 ifTrue: [^NetError signal: 'listen: ' , (Socket errorText: st)].
+    ^self basicNew setId: st
+  ]
+  "TLS avec un certificat et sa clé (fichiers PEM)"
+  ServerSocket class >> tlsOn: port host: host cert: certPath key: keyPath [
+    ^self listenOn: port host: host options: 'tls cert=' , (Fs absolute: certPath) , ' key=' , (Fs absolute: keyPath)
+  ]
+  setId: n [ id := n. sem := Semaphore new. closed := false ]
+  id [ ^id ]
+  wake [ sem signal ]
+  state [ closed ifTrue: [^0]. ^(Fs sys: 50 a: id printString b: nil) max: 0 ]
+  hasPending [ ^self state // 32 \\ 2 = 1 ]
+  info: key [
+    | st |
+    closed ifTrue: [^nil].
+    st := Fs sys: 52 a: id printString b: key.
+    st < 0 ifTrue: [^nil].
+    ^Fs primFetch
+  ]
+  localAddress [ ^self info: 'local' ]
+  port [
+    | a i |
+    a := self localAddress.
+    a isNil ifTrue: [^nil].
+    i := a size.
+    [i > 0 and: [(a at: i) ~= $:]] whileTrue: [i := i - 1].
+    ^(a copyFrom: i + 1 to: a size) asInteger
+  ]
+  fingerprint [ ^self info: 'fingerprint' ]
+  "connexion entrante, sans attendre (nil s'il n'y en a pas)"
+  acceptNow [
+    | st |
+    closed ifTrue: [^nil].
+    st := Fs sys: 46 a: id printString b: nil.
+    st < 0 ifTrue: [^nil].
+    ^Socket basicNew setId: st
+  ]
+  "attend une connexion entrante (nil si le serveur est fermé)"
+  accept [
+    | s |
+    [Job addWaiter: self. closed or: [(s := self acceptNow) notNil]] whileFalse: [sem wait].
+    Job removeWaiter: self.
+    ^s
+  ]
+  close [
+    closed ifFalse: [Fs sys: 51 a: id printString b: nil. closed := true].
+    sem signal
+  ]
+  isClosed [ ^closed ]
+  printOn: aStream [ aStream nextPutAll: 'ServerSocket('; nextPutAll: (self localAddress ifNil: ['closed']); nextPut: $) ]
+]
+
+"Cryptographie de la VM (ring) : résultats en hexadécimal"
+Object subclass: Crypto [
+  Crypto class >> run: cmd data: aString [
+    | st |
+    st := Fs sys: 53 a: cmd b: aString.
+    st < 0 ifTrue: [^NetError signal: 'crypto: ' , cmd].
+    ^Fs primFetch
+  ]
+  Crypto class >> sha256: aString [ ^self run: 'sha256' data: aString ]
+  "n octets aléatoires (système), en hexadécimal"
+  Crypto class >> randomHex: n [ ^self run: 'random ' , n printString data: '' ]
+  "PBKDF2-HMAC-SHA256 (32 octets) ; sel en hexadécimal"
+  Crypto class >> pbkdf2: password salt: saltHex iterations: n [ ^self run: 'pbkdf2 ' , n printString , ' ' , saltHex data: password ]
+  "certificat auto-signé (cert.pem, key.pem) dans dir ; rend son empreinte"
+  Crypto class >> newCertificateIn: dir hosts: aString [
+    | st |
+    st := Fs sys: 54 a: dir b: aString.
+    st < 0 ifTrue: [^NetError signal: 'certificate: ' , (Socket errorText: st)].
+    ^Fs primFetch
+  ]
+  "comparaison en temps constant (empreintes, hachés)"
+  Crypto class >> constantTimeEquals: a with: b [
+    | d |
+    a size = b size ifFalse: [^false].
+    d := 0.
+    1 to: a size do: [:i | d := d bitOr: ((a at: i) value bitXor: (b at: i) value)].
+    ^d = 0
+  ]
+]

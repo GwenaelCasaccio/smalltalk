@@ -1,0 +1,27 @@
+true
+true
+true
+false
+true
+true
+3
+'wire: cannot encode Object'
+'wire: truncated'
+'wire: unknown type 9'
+'wire: truncated'
+'wire: trailing bytes'
+'wire: array too long'
+'wire: integer too long'
+'wire: too deep'
+'abc'
+''
+1000
+'wire: frame too large'
+'wire: frame too large'
+nil
+(Note2 'bonjour' 7 (#a #b ) )
+'invalid data: integer above 10'
+true
+'invalid data: class not accepted: 'Fs''
+'wire: unknown type 77'
+nil

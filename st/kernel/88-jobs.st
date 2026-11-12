@@ -36,6 +36,9 @@ Object subclass: Job [
   "programme piloté : entrée ouverte (write:, closeInput), stdout et stderr séparés"
   Job class >> open: argv [ ^self launch: argv options: '' ]
   Job class >> openLine: aString [ ^self open: (Run new split: aString) ]
+  "tout objet qui répond à wake (job, socket) peut attendre un événement du vecteur 19"
+  Job class >> addWaiter: anObject [ Smalltalk withoutInterrupts: [Waiters add: anObject] ]
+  Job class >> removeWaiter: anObject [ Smalltalk withoutInterrupts: [Waiters remove: anObject ifAbsent: [nil]] ]
   "handler du vecteur 19 (interruptions masquées) : réveille les processus qui attendent un job"
   Job class >> handleEvents [
     | w |

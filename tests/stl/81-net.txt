@@ -1,0 +1,32 @@
+7000
+true
+true
+'bonjour'
+'ligne un'
+'ligne deux'
+'fin'
+' sans saut'
+'dernier'
+nil
+true
+''
+'send: socket closed'
+'send: socket closed'
+('CLIENT 1' 'CLIENT 2' 'CLIENT 3' )
+nil
+'connect: connection refused'
+'listen: address in use'
+#refuse
+64
+true
+true
+true
+'secret'
+true
+'connect: tls handshake failed (server is not tls)'
+'ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad'
+'120fb6cffcf8b32c43e7225256c4f837a86548c92ccc35480805987cb70be17b'
+true
+true
+false
+false

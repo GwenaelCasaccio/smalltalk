@@ -1,0 +1,151 @@
+"Protocole binaire sur les sockets, sans JSON : Wire encode les données simples du registre de
+ données (nil, booléens, entiers, chaînes, symboles, tableaux — le format {#graph …} de
+ DataEncoder) en octets : octet de type, puis entier variable (LEB128) ; les entiers en zigzag.
+ Décodage borné (profondeur, éléments, taille) : les octets viennent du réseau, non fiables.
+ Trames : longueur sur 4 octets (gros-boutiste) puis le contenu, au plus FrameLimit octets ; une
+ trame invalide ou trop longue ferme la connexion. MessageChannel : objets ↔ trames par un
+ DataRegistry (encodés par l'émetteur, décodés et vérifiés par le registre du récepteur, qui fait
+ autorité)."
+
+Error subclass: WireError [ ]
+
+Object subclass: Wire [
+  MaxDepth := 64.
+  MaxElements := 100000.
+  "--- encodage"
+  Wire class >> encode: anObject [
+    | s |
+    s := WriteStream on: (String new: 64).
+    self put: anObject on: s depth: 0.
+    ^s contents
+  ]
+  Wire class >> byte: n on: s [ s nextPut: (Character value: n) ]
+  Wire class >> varint: n on: s [
+    | v |
+    v := n.
+    [v >= 128] whileTrue: [self byte: v \\ 128 + 128 on: s. v := v // 128].
+    self byte: v on: s
+  ]
+  Wire class >> put: v on: s depth: d [
+    d > MaxDepth ifTrue: [^WireError signal: 'wire: too deep'].
+    v isNil ifTrue: [^self byte: 0 on: s].
+    v == true ifTrue: [^self byte: 1 on: s].
+    v == false ifTrue: [^self byte: 2 on: s].
+    v isInteger ifTrue: [self byte: 3 on: s. ^self varint: (v < 0 ifTrue: [v negated * 2 - 1] ifFalse: [v * 2]) on: s].
+    v isSymbol ifTrue: [self byte: 5 on: s. self varint: v size on: s. ^s nextPutAll: v].
+    v isString ifTrue: [self byte: 4 on: s. self varint: v size on: s. ^s nextPutAll: v].
+    (v isKindOf: Array) ifTrue: [
+      self byte: 6 on: s. self varint: v size on: s.
+      ^v do: [:x | self put: x on: s depth: d + 1]].
+    ^WireError signal: 'wire: cannot encode ' , v class name
+  ]
+  "--- décodage (borné)"
+  Wire class >> decode: aString [
+    | r |
+    r := WireReader on: aString.
+    ^r finish: (r next: 0)
+  ]
+]
+
+Object subclass: WireReader [
+  | data pos count |
+  WireReader class >> on: aString [ ^self new setData: aString ]
+  setData: aString [ data := aString. pos := 1. count := 0 ]
+  fail: msg [ ^WireError signal: 'wire: ' , msg ]
+  byte [
+    | b |
+    pos > data size ifTrue: [^self fail: 'truncated'].
+    b := (data at: pos) value.
+    pos := pos + 1.
+    ^b
+  ]
+  varint [
+    | n m b k |
+    n := 0. m := 1. k := 0.
+    [b := self byte. k := k + 1. k > 5 ifTrue: [^self fail: 'integer too long'].
+     n := n + (b \\ 128 * m). m := m * 128. b >= 128] whileTrue.
+    ^n
+  ]
+  bytes: n [
+    | s |
+    pos + n - 1 > data size ifTrue: [^self fail: 'truncated'].
+    s := data copyFrom: pos to: pos + n - 1.
+    pos := pos + n.
+    ^s
+  ]
+  next: depth [
+    | t n v a |
+    depth > 64 ifTrue: [^self fail: 'too deep'].
+    count := count + 1.
+    count > 100000 ifTrue: [^self fail: 'too many values'].
+    t := self byte.
+    t = 0 ifTrue: [^nil].
+    t = 1 ifTrue: [^true].
+    t = 2 ifTrue: [^false].
+    t = 3 ifTrue: [
+      v := self varint.
+      ^v \\ 2 = 0 ifTrue: [v // 2] ifFalse: [((v + 1) // 2) negated]].
+    t = 4 ifTrue: [^self bytes: self varint].
+    t = 5 ifTrue: [^(self bytes: self varint) asSymbol].
+    t = 6 ifTrue: [
+      n := self varint.
+      n > (data size - pos + 1) ifTrue: [^self fail: 'array too long'].
+      a := Array new: n.
+      1 to: n do: [:i | a at: i put: (self next: depth + 1)].
+      ^a].
+    ^self fail: 'unknown type ' , t printString
+  ]
+  finish: v [ pos <= data size ifTrue: [^self fail: 'trailing bytes']. ^v ]
+]
+
+"trames sur une socket : longueur sur 4 octets puis contenu"
+Object subclass: Framing [
+  FrameLimit := 262144.
+  Framing class >> limit [ ^FrameLimit ]
+  Framing class >> limit: n [ FrameLimit := n ]
+  Framing class >> frame: aString [
+    | n s |
+    n := aString size.
+    n > FrameLimit ifTrue: [^WireError signal: 'wire: frame too large'].
+    s := WriteStream on: (String new: n + 4).
+    #(16777216 65536 256 1) do: [:k | s nextPut: (Character value: n // k \\ 256)].
+    s nextPutAll: aString.
+    ^s contents
+  ]
+  Framing class >> send: aString on: aSocket [ ^aSocket send: (self frame: aString) ]
+  "contenu de la trame suivante ; nil à la fin de la connexion ; WireError si elle est invalide"
+  Framing class >> receiveFrom: aSocket [
+    | h n |
+    h := aSocket receive: 4.
+    h size < 4 ifTrue: [h isEmpty ifTrue: [^nil]. ^WireError signal: 'wire: truncated frame'].
+    n := 0.
+    h do: [:c | n := n * 256 + c value].
+    n > FrameLimit ifTrue: [^WireError signal: 'wire: frame too large'].
+    n = 0 ifTrue: [^''].
+    h := aSocket receive: n.
+    h size < n ifTrue: [^WireError signal: 'wire: truncated frame'].
+    ^h
+  ]
+]
+
+"objets ↔ trames par un registre de données (type racine rootName) ; le registre du récepteur fait
+ autorité. Une erreur de format ou de type ferme la connexion (WireError, DataError)."
+Object subclass: MessageChannel [
+  | socket registry root maxObjects |
+  MessageChannel class >> on: aSocket registry: aDataRegistry root: aSymbol [ ^self new setSocket: aSocket registry: aDataRegistry root: aSymbol ]
+  setSocket: aSocket registry: aDataRegistry root: aSymbol [ socket := aSocket. registry := aDataRegistry. root := aSymbol. maxObjects := 1000 ]
+  socket [ ^socket ]
+  maxObjects: n [ maxObjects := n ]
+  send: anObject [ ^Framing send: (Wire encode: (registry encode: anObject root: root)) on: socket ]
+  "objet suivant, nil à la fin ; une donnée invalide ferme la connexion et lève l'erreur"
+  receive [
+    | f |
+    ^[f := Framing receiveFrom: socket.
+      f isNil ifTrue: [nil] ifFalse: [
+        (DataDecoder new registry: registry; maxObjects: maxObjects; maxString: Framing limit; yourself)
+          decode: (Wire decode: f) as: (registry rootNamed: root)]]
+      on: WireError , DataError do: [:e | socket close. e pass]
+  ]
+  close [ socket close ]
+  isConnected [ ^socket isConnected and: [socket ended not] ]
+]
