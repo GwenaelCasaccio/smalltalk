@@ -1,0 +1,32 @@
+# cargo deny check : vulnérabilités connues (RustSec), licences, crates en double, sources.
+# Lancé par .github/workflows/audit.yml (chaque semaine et à chaque changement de Cargo.lock).
+
+[graph]
+all-features = true
+
+[advisories]
+# toute vulnérabilité ou crate retirée (yanked) fait échouer la vérification
+yanked = "deny"
+
+[licenses]
+allow = [
+  "MIT",
+  "Apache-2.0",
+  "Apache-2.0 WITH LLVM-exception",
+  "ISC",
+  "BSD-3-Clause",
+]
+confidence-threshold = 0.9
+
+[licenses.private]
+# la crate du projet n'est pas publiée (pas de champ license)
+ignore = true
+
+[bans]
+multiple-versions = "warn"
+wildcards = "deny"
+
+[sources]
+unknown-registry = "deny"
+unknown-git = "deny"
+allow-registry = ["https://github.com/rust-lang/crates.io-index"]

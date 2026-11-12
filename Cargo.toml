@@ -3,6 +3,7 @@ name = "vm"
 version = "0.1.0"
 edition = "2024"
 default-run = "vm"
+publish = false
 
 [dependencies]
 memmap2 = "0.9.12"

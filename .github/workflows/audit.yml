@@ -1,0 +1,30 @@
+# Audit des dépendances (cargo-deny, deny.toml) : vulnérabilités RustSec, licences, sources.
+# Chaque lundi (une vulnérabilité peut être publiée sans changement du dépôt) et à chaque
+# modification des dépendances.
+name: Audit
+
+on:
+  schedule:
+    - cron: "0 6 * * 1"
+  push:
+    branches: [master]
+    paths: [Cargo.toml, Cargo.lock, deny.toml]
+  pull_request:
+    paths: [Cargo.toml, Cargo.lock, deny.toml]
+  workflow_dispatch:
+
+jobs:
+  cargo-deny:
+    name: cargo deny (${{ matrix.checks }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        checks: [advisories, "licenses bans sources"]
+    # une nouvelle vulnérabilité ne doit pas bloquer les autres vérifications
+    continue-on-error: ${{ matrix.checks == 'advisories' }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: EmbarkStudios/cargo-deny-action@v2
+        with:
+          command: check ${{ matrix.checks }}

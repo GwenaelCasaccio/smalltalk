@@ -1,0 +1,16 @@
+# Mises à jour des dépendances : crates (Cargo.lock) et actions GitHub, chaque semaine.
+version: 2
+updates:
+  - package-ecosystem: cargo
+    directory: /
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 5
+    groups:
+      # rustls, ring, rcgen et leurs dépendances évoluent ensemble
+      tls:
+        patterns: ["rustls*", "ring", "rcgen", "webpki*", "time*"]
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
