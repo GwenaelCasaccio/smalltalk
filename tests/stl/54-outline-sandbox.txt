@@ -5,13 +5,13 @@ true
 'outline not loaded: conteneur mort : mémoire Lisp épuisée (quota)'
 'outline not loaded: conteneur mort : tas plein'
 'outline not loaded: cannot create subclass'
-'outline not loaded: cannot compile'
+'outline not loaded: doesNotUnderstand: compile:'
 'outline not loaded: bad key'
-'outline not loaded: cannot compile'
-'outline not loaded: /etc/passwd: Not supported'
-'outline not loaded: sh: Not supported'
+'outline not loaded: doesNotUnderstand: evaluate:'
+'outline not loaded: doesNotUnderstand: read:'
+'outline not loaded: doesNotUnderstand: run:'
 'absent'
-''
+'absente'
 'x'
 true
 500

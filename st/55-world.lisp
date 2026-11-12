@@ -340,6 +340,8 @@
 ; instantané des globales Lisp au premier om-init! : l'état du runtime avant tout objet Smalltalk
 ; (les structures créées à la demande y valent 0 : un monde démarré à vide crée les siennes)
 (define boot-snapshot 0)
+; 1 : le noyau crée le modèle cloné des conteneurs à sa fin (st --no-world-template : 0)
+(define st-boot-template 1)
 (define (world-boot-snapshot!)
   (if (= boot-snapshot 0)
       (begin
@@ -348,30 +350,45 @@
 
 ; nouveau monde vide : globales de l'instantané, puis om-init! dans le monde (son tas, ses classes
 ; de base, ses symboles) ; les fichiers sont chargés ensuite (World>>load:) ; 0 si impossible
-(define (world-boot! size)
+(define (world-boot! size) (world-boot-into! 0 size))
+
+; démarrage à vide d'un nouveau monde (w = 0), ou de w dans ses blocs (même taille : tas, globales,
+; sortie, cache de méthodes réutilisés ; ses limites gardées)
+(define (world-boot-into! w0 size)
   (if (or (= boot-snapshot 0)
-          (> (+ (* 2 size) (globals-end) (* mc-size 32) 262144 world-lisp-reserve) (- (heap-end) heap-ptr)))
+          (and w0 (!= (world-size w0) size))
+          (> (+ (if w0 0 (+ (* 2 size) (globals-end) (* mc-size 32))) 262144 world-lisp-reserve) (- (heap-end) heap-ptr)))
       0
-      (let ((w (malloc (sizeof world))) (blk (malloc (globals-end))))
+      (let ((w (if w0 w0 (malloc (sizeof world)))) (blk (if w0 (world-globals w0) (malloc (globals-end)))))
         (mem-copy! blk boot-snapshot (globals-end))
         (set-world-globals! w blk)
         (set-world-size! w size)
         (set-world-state! w world-ready)
         (set-world-code! w 0)
-        (set-world-out! w (sb-new))
         (set-world-result! w 0)
         (set-world-msg! w 0)
-        (set-world-mquota! w 0)
         (set-world-mused! w 0)
-        (set-world-outmax! w 0)
         (set-world-outcut! w 0)
-        (set-world-copymax! w 0)
-        (set-world-timemax! w 0)
-        (set-world-srcmax! w 0)
-        (set-world-sealed! w 0)
         (set-world-reason! w 0)
+        (if (not w0)
+            (begin
+              (set-world-out! w (sb-new))
+              (set-world-mquota! w 0)
+              (set-world-outmax! w 0)
+              (set-world-copymax! w 0)
+              (set-world-timemax! w 0)
+              (set-world-srcmax! w 0)
+              (set-world-sealed! w 0)))
+        (set-sbuf-len! (world-out w) 0)
+        (aset! u8 (sbuf-data (world-out w)) 0 0)
         (world-enter! w)
+        (set! om-preset-base (if w0 (world-heapa w0) 0))
+        (set! om-preset-other (if w0 (world-heapb w0) 0))
+        (set! om-preset-mc (if w0 (world-mcdata w0) 0))
         (om-init! size)
+        (set! om-preset-base 0)
+        (set! om-preset-other 0)
+        (set! om-preset-mc 0)
         (set-world-heapa! w om-base)
         (set-world-heapb! w om-other)
         (set-world-mcdata! w mc-data)
@@ -647,16 +664,21 @@
          (oop-at-put! a 0 (st-int (- heap-ptr (heap-base))))
          (oop-at-put! a 1 (st-int (- (heap-end) heap-ptr)))
          (prim-return! argc a)))
+      ((= n 211)
+       ; World class>>primBootTemplateWanted
+       (prim-return! argc (st-bool st-boot-template)))
       ((= n 209)
        ; SystemDictionary>>isInContainer
        (prim-return! argc (st-bool world-cur)))
       ((= n 206)
-       ; World class>>primBoot: octets : nouveau monde démarré à vide (poignée) ou nil
-       (let ((sz (arg! argc 1)))
-         (if (and (int? sz) (> (int-val sz) 0) (= world-cur 0))
-             (let ((w (world-boot! (& (int-val sz) -8))))
-               (prim-return! argc (if (= w 0) st-nil (world-register! w))))
-             0)))
+       ; World class>>primBoot: octets into: poignée-ou-nil : monde démarré à vide (nouveau, ou dans
+       ; les blocs du monde donné) ; poignée ou nil
+       (let ((sz (arg! argc 1)) (h (arg! argc 2)))
+         (let ((w0 (if (= h st-nil) 0 (world-at h))))
+           (if (and (int? sz) (> (int-val sz) 0) (= world-cur 0) (or (= h st-nil) w0))
+               (let ((w (world-boot-into! w0 (& (int-val sz) -8))))
+                 (prim-return! argc (cond ((= w 0) st-nil) (w0 (arg! argc 2)) (else (world-register! w)))))
+               0))))
       ((= n 207)
        ; World class>>primKernelSource: nom → texte du fichier du noyau chargé au démarrage, ou nil
        (let ((nm (arg! argc 1)))

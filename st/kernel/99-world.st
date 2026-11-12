@@ -30,7 +30,9 @@ Object subclass: World [
   World class >> primClone: h size: n from: src [ <primitive: 202> ^nil ]
   World class >> primInfo: h key: k [ <primitive: 203> ^nil ]
   World class >> primLoad: h source: s [ <primitive: 204> ^nil ]
-  World class >> primBoot: n [ <primitive: 206> ^nil ]
+  World class >> primBoot: n into: h [ <primitive: 206> ^nil ]
+  "le modèle cloné doit-il être créé à la fin du noyau ? (st --no-world-template : non)"
+  World class >> bootTemplateWanted [ <primitive: 211> ^true ]
   World class >> primKernelSource: aName [ <primitive: 207> ^nil ]
   World class >> primKernelNames [ <primitive: 208> ^#() ]
   "fichiers du noyau chargés au démarrage (noms, dans l'ordre) et leurs sources gardées"
@@ -40,18 +42,14 @@ Object subclass: World [
    chaque fichier chargé dans l'ordre : un nom de fichier du noyau prend la source gardée au
    démarrage, sinon le chemin est lu (Fs) ; WorldError si un fichier manque ou échoue"
   World class >> bootFrom: fileNames size: heapBytes [
-    | h w |
-    h := self primBoot: heapBytes.
+    | h |
+    h := self primBoot: heapBytes into: nil.
     h isNil ifTrue: [^WorldError signal: 'démarrage impossible : mémoire insuffisante (ou depuis un conteneur)'].
-    w := self basicNew setHandle: h.
-    fileNames do: [:f | | src |
-      src := (self kernelSource: f) ifNil: [[Fs read: (Fs absolute: f)] on: FileError do: [:e | WorldError signal: f , ' : ' , e messageText]].
-      [w load: src] on: WorldError do: [:e | WorldError signal: f , ' : ' , e messageText]].
-    ^w
+    ^(self basicNew setHandle: h) loadFiles: fileNames
   ]
   World class >> bootFromSources: anArray size: heapBytes [
     | h w |
-    h := self primBoot: heapBytes.
+    h := self primBoot: heapBytes into: nil.
     h isNil ifTrue: [^WorldError signal: 'démarrage impossible : mémoire insuffisante (ou depuis un conteneur)'].
     w := self basicNew setHandle: h.
     anArray do: [:src | w load: src].
@@ -96,6 +94,17 @@ Object subclass: World [
   setHandle: h [ handle := h ]
   handle [ ^handle ]
   isTemplate [ ^self == Template ]
+  "redémarre le monde à vide dans ses blocs (même taille, limites gardées) puis charge les fichiers"
+  rebootFrom: fileNames [
+    (World primBoot: self size into: handle) isNil ifTrue: [^WorldError signal: 'redémarrage impossible'].
+    ^self loadFiles: fileNames
+  ]
+  "nom d'un fichier du noyau → source gardée, sinon chemin lu par Fs"
+  loadFiles: fileNames [
+    fileNames do: [:f | | src |
+      src := (World kernelSource: f) ifNil: [[Fs read: (Fs absolute: f)] on: FileError do: [:e | WorldError signal: f , ' : ' , e messageText]].
+      [self load: src] on: WorldError do: [:e | WorldError signal: f , ' : ' , e messageText]]
+  ]
 
   "--- remise à zéro : le monde redevient un clone de la source (nil : l'hôte) dans ses blocs (pas de
    nouvelle mémoire ; ses limites sont gardées)"
@@ -244,7 +253,7 @@ SystemDictionary extend [
  par exemple pour reconstruire des genres de nœuds), une fois. rebuild : modèle refait (après
  addExtension:, par exemple)."
 Object subclass: WorldSpec [
-  | base files extensions size template loadInHost hostLoaded |
+  | base files extensions size template loadInHost hostLoaded stale |
   WorldSpec class >> clone [ ^self new setBase: #clone files: #() ]
   WorldSpec class >> files: aCollection [ ^self new setBase: #files files: aCollection asArray ]
   setBase: aSymbol files: anArray [
@@ -256,6 +265,7 @@ Object subclass: WorldSpec [
   extensions [ ^extensions ]
   "taille d'un demi-espace du tas du modèle (et des mondes clonés par newWorld)"
   size [ ^size ]
+  "une autre taille : un nouveau monde (les blocs de l'ancien ne servent plus)"
   size: bytes [ size := bytes. template := nil ]
   loadInHost: aBoolean [ loadInHost := aBoolean ]
   "ajoute une extension (chemin, relatif au répertoire courant) ; le modèle sera refait"
@@ -263,15 +273,17 @@ Object subclass: WorldSpec [
     | p |
     p := Fs absolute: aPath.
     (extensions includes: p) ifFalse: [extensions add: p].
-    template := nil
+    stale := true
   ]
-  removeExtension: aPath [ extensions remove: (Fs absolute: aPath) ifAbsent: [nil]. template := nil ]
-  isBuilt [ ^template notNil and: [template isDead not] ]
+  removeExtension: aPath [ extensions remove: (Fs absolute: aPath) ifAbsent: [nil]. stale := true ]
+  "extension déjà chargée dans l'hôte (par exemple au démarrage) : seulement dans le modèle"
+  addLoadedExtension: aPath [ self addExtension: aPath. hostLoaded add: (Fs absolute: aPath) ]
+  isBuilt [ ^template notNil and: [stale ~~ true and: [template isDead not]]]
   template [ self isBuilt ifFalse: [self build]. ^template ]
   "nouveau monde cloné du modèle"
   newWorld [ ^World cloneOf: self template size: size ]
   newWorld: bytes [ ^World cloneOf: self template size: bytes ]
-  rebuild [ template := nil. ^self build ]
+  rebuild [ stale := true. ^self build ]
   build [
     | w |
     w := self buildBase.
@@ -279,14 +291,19 @@ Object subclass: WorldSpec [
       src := [Fs read: p] on: FileError do: [:e | WorldError signal: 'extension ' , p , ' : ' , e messageText].
       [w load: src] on: WorldError do: [:e | WorldError signal: 'extension ' , p , ' : ' , e messageText]].
     template := w.
+    stale := false.
     loadInHost ifTrue: [self loadExtensionsInHost].
     ^w
   ]
+  "base du modèle ; un modèle déjà construit (même taille) est refait dans ses blocs : remise à zéro
+   depuis le modèle du démarrage, ou redémarrage à vide (pas de nouvelle mémoire)"
   buildBase [
+    | reuse |
+    reuse := template notNil and: [template size = size].
     base == #clone ifTrue: [
       World template isNil ifTrue: [^WorldError signal: 'pas de modèle cloné (World makeTemplate:)'].
-      ^World cloneOf: World template size: size].
-    ^World bootFrom: files size: size
+      ^reuse ifTrue: [template resetFrom: World template] ifFalse: [World cloneOf: World template size: size]].
+    ^reuse ifTrue: [template rebootFrom: files; yourself] ifFalse: [World bootFrom: files size: size]
   ]
   "chaque extension une seule fois dans l'hôte (déjà vérifiée dans le modèle)"
   loadExtensionsInHost [
@@ -302,5 +319,6 @@ Object subclass: WorldSpec [
 "modèle propre des conteneurs, fait à la fin du chargement du noyau (dernier fichier) : avant toute
  donnée de la session ; la plus petite taille qui contient le noyau"
 Eval [
-  #(3145728 4194304 6291456 8388608) do: [:n | World template isNil ifTrue: [World makeTemplate: n]]
+  World bootTemplateWanted ifTrue: [
+    #(3145728 4194304 6291456 8388608) do: [:n | World template isNil ifTrue: [World makeTemplate: n]]]
 ]

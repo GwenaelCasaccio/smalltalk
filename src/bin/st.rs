@@ -19,9 +19,14 @@ Charge le noyau Smalltalk (st/kernel/*.st) puis les FILE dans l'ordre, et exécu
                  chargement du noyau (rapport sur stderr)
   --kernel DIR   charge le noyau Smalltalk depuis DIR/*.st au lieu de st/kernel (bootstrap d'un
                  noyau écrit par un modèle : ModelEnvironment writeTo:, Bootstrap)
+  --no-extensions        ne charge pas les extensions de $HOME/.st/extensions/*.st
+  --no-world-template    ne crée pas le modèle cloné des conteneurs à la fin du noyau (World
+                         template, WorldSpec clone) ; le bac à sable des plans n'en a pas besoin
 
 Après le noyau, les globales StExecutable (chemin de ce programme) et KernelDirectory (répertoire
-du noyau chargé) sont définies.
+du noyau chargé) sont définies ; puis les extensions ($HOME/.st/extensions/*.st, triées : code de
+confiance, chargé aussi dans le modèle des conteneurs du bac à sable des plans) et la globale
+ExtensionFiles (leurs chemins).
 
 Codes de sortie : 0 succès, 1 erreur d'usage/lecture/compilation, 2 erreur d'exécution.";
 
@@ -65,6 +70,8 @@ fn run() -> Result<ExitCode, String> {
     let mut kitty = true;
     let mut profile = false;
     let mut kernel_dir: Option<PathBuf> = None;
+    let mut extensions = true;
+    let mut world_template = true;
     let mut args = std::env::args().skip(1);
     while let Some(a) = args.next() {
         match a.as_str() {
@@ -78,6 +85,8 @@ fn run() -> Result<ExitCode, String> {
                 gui = true;
             }
             "--no-kitty" => kitty = false,
+            "--no-extensions" => extensions = false,
+            "--no-world-template" => world_template = false,
             "--profile" => profile = true,
             "--kernel" => kernel_dir = Some(PathBuf::from(args.next().ok_or("--kernel expects a directory")?)),
             "--heap" => {
@@ -106,12 +115,30 @@ fn run() -> Result<ExitCode, String> {
         st_string(&exe),
         st_string(&kdir.display().to_string())
     ));
+    // extensions de l'utilisateur : après le noyau, avant les fichiers
+    let ext_files: Vec<PathBuf> = match std::env::var_os("HOME") {
+        Some(h) if extensions => {
+            let d = Path::new(&h).join(".st/extensions");
+            if d.is_dir() { files_in(&d, "st") } else { Vec::new() }
+        }
+        _ => Vec::new(),
+    };
+    for p in &ext_files {
+        sources.push(read(p)?);
+    }
+    sources.push(format!(
+        "Smalltalk at: #ExtensionFiles put: {{{}}}.\n",
+        ext_files.iter().map(|p| st_string(&p.display().to_string())).collect::<Vec<_>>().join(". ")
+    ));
     let kernel_files = sources.len();
     for f in &files {
         sources.push(read(Path::new(f))?);
     }
     // profile-start! : repère du profileur (--profile), appelé après le chargement du noyau
     let mut driver = format!("(define (profile-start!) 0)\n(om-init! {heap})\n");
+    if !world_template {
+        driver.push_str("(set! st-boot-template 0)\n");
+    }
     for (i, s) in sources.iter().enumerate() {
         if i == kernel_files {
             driver.push_str("(profile-start!)\n");

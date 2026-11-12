@@ -1,0 +1,79 @@
+//! Extensions de l'utilisateur ($HOME/.st/extensions/*.st) chargées par la CLI `st` après le noyau :
+//! dans l'hôte, puis dans le modèle des conteneurs du bac à sable des plans ; `--no-extensions`,
+//! `--no-world-template`. Vrai binaire, vrai système de fichiers dans un répertoire temporaire.
+
+use std::path::PathBuf;
+use std::process::Command;
+
+fn temp_home(name: &str) -> PathBuf {
+    let d = std::env::temp_dir().join(format!("vm-ext-{name}-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&d);
+    std::fs::create_dir_all(d.join(".st/extensions")).unwrap();
+    d
+}
+
+const MEETING: &str = "OutlineNode subclass: Meeting [
+  | title who |
+  Meeting class >> title: t who: people [ ^self new setTitle: t who: people ]
+  Meeting class >> fromOutlineFields: f [
+    OutlineSandbox fields: f size: 2.
+    ^self title: (OutlineSandbox string: f at: 1) who: (OutlineSandbox array: (f at: 2))
+  ]
+  setTitle: t who: people [ title := t. who := people asArray ]
+  title [ ^title ]
+  who [ ^who ]
+  kind [ ^#meeting ]
+  outlineDataFields [ ^Array with: title with: who ]
+  dslCreation [ ^{'meeting:'. title. 'who:'. who} ]
+]
+OutlineNode extend [ meeting: t who: people [ ^self build: (Meeting title: t who: people) do: nil ] ]
+Eval [ OutlineSandbox registerKind: #meeting class: Meeting ]
+";
+
+const CHECK: &str = "Eval [ | o |
+  (Smalltalk at: #ExtensionFiles) size printNl.
+  (Smalltalk includesKey: #Meeting) printNl.
+  o := [Outline fromString: 'Outline title: ''x'' do: [:n | n meeting: ''Point'' who: {''Ana''}]']
+    on: OutlineError do: [:e | e messageText].
+  (o isString ifTrue: [o] ifFalse: [o children first who]) printNl.
+  World template isNil printNl ]
+";
+
+fn run_st(home: &PathBuf, args: &[&str]) -> String {
+    let script = home.join("check.st");
+    std::fs::write(&script, CHECK).unwrap();
+    let out = Command::new(env!("CARGO_BIN_EXE_st"))
+        .args(args)
+        .arg(&script)
+        .env("HOME", home)
+        .output()
+        .unwrap();
+    assert!(out.status.success(), "{}{}", String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr));
+    String::from_utf8_lossy(&out.stdout).into_owned()
+}
+
+#[test]
+fn extensions_are_loaded_in_the_host_and_in_the_sandbox() {
+    let home = temp_home("loaded");
+    std::fs::write(home.join(".st/extensions/meeting.st"), MEETING).unwrap();
+    let out = run_st(&home, &[]);
+    assert_eq!(out, "1\ntrue\n('Ana' )\nfalse\n");
+    // sans le modèle cloné du démarrage : le bac à sable (noyau réduit) fonctionne toujours
+    let out = run_st(&home, &["--no-world-template"]);
+    assert_eq!(out, "1\ntrue\n('Ana' )\ntrue\n");
+    // sans les extensions : le genre est inconnu
+    let out = run_st(&home, &["--no-extensions"]);
+    assert_eq!(out, "0\nfalse\n'outline not loaded: doesNotUnderstand: meeting:who:'\nfalse\n");
+    let _ = std::fs::remove_dir_all(&home);
+}
+
+#[test]
+fn a_broken_extension_stops_the_startup_with_an_error() {
+    let home = temp_home("broken");
+    std::fs::write(home.join(".st/extensions/casse.st"), "Object subclass: Casse [ m [ ^ ] ]\n").unwrap();
+    std::fs::write(home.join("x.st"), "Eval [ 1 printNl ]\n").unwrap();
+    let out = Command::new(env!("CARGO_BIN_EXE_st")).arg(home.join("x.st")).env("HOME", &home).output().unwrap();
+    assert!(!out.status.success());
+    assert!(String::from_utf8_lossy(&out.stdout).contains("error line 1"), "{:?}", out);
+    let _ = std::fs::remove_dir_all(&home);
+}

@@ -35,7 +35,8 @@ Eval [
   (load value: '(sh run: ''echo pirate''). Outline title: ''x''') printNl.
   "--- données de la session : absentes du conteneur (modèle propre)"
   ((Outline fromString: 'Outline title: (Smalltalk at: #SessionSecret ifAbsent: [''absent''])') title) printNl.
-  ((Outline fromString: 'Outline title: (TextView clipboard ifNil: [''vide''])') title) printNl.
+  "le presse-papiers du bureau : la classe TextView n'existe même pas dans le noyau réduit"
+  ((Outline fromString: 'Outline title: ((Smalltalk at: #TextView ifAbsent: [nil]) ifNil: [''absente''] ifNotNil: [:c | c clipboard ifNil: [''vide'']])') title) printNl.
   "--- sortie inondée : sans effet sur l'hôte"
   OutlineSandbox outputLimit: 500.
   ((Outline fromString: '1 to: 20 do: [:i | Transcript show: (String new: 100 withAll: $a)]. Outline title: ''x''') title) printNl.

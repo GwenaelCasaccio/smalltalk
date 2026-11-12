@@ -357,12 +357,16 @@
       (set! i (+ i 1)))))
 
 ; --- amorçage
+(define om-preset-base 0)
+(define om-preset-other 0)
+(define om-preset-mc 0)
 (define (om-init! bytes)
   ; état de départ du runtime (avant tout objet) : base des mondes démarrés à vide (world-boot!)
   (world-boot-snapshot!)
   (set! om-size bytes)
-  (set! om-base (malloc bytes))
-  (set! om-other (malloc bytes))
+  ; tas déjà fournis (redémarrage d'un monde dans ses blocs : om-preset-base/other), sinon alloués
+  (set! om-base (if om-preset-base om-preset-base (malloc bytes)))
+  (set! om-other (if om-preset-base om-preset-other (malloc bytes)))
   (set! om-free om-base)
   (set! om-limit (+ om-base bytes))
   (set! om-mark (- om-limit (max 8192 (/ bytes 8))))
@@ -375,7 +379,7 @@
   (set! st-result 0)
   (set! st-procs 0)
   (set! ip-proc 0)
-  (set! mc-data (malloc (* mc-size 32)))
+  (set! mc-data (if om-preset-mc om-preset-mc (malloc (* mc-size 32))))
   (fill-words! mc-data (+ mc-data (* mc-size 32)) 0)
   (mc-flush!)
   (set! st-nil (oop-alloc 0 fmt-ptr 0))

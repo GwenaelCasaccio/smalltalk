@@ -58,6 +58,8 @@ Object subclass: OutlineSandbox [
   | outline count ids |
   Box := nil.
   Kinds := nil.
+  "recette du modèle des conteneurs (défaut : noyau réduit démarré depuis ses fichiers)"
+  Spec := nil.
   "un seul usage du conteneur à la fois (chargements et évaluations de code, de processus différents)"
   Lock := nil.
   OutlineSandbox class >> lock [ ^Lock ifNil: [Lock := Semaphore forMutualExclusion] ]
@@ -73,12 +75,18 @@ Object subclass: OutlineSandbox [
   MaxDepth := 30.
   MaxString := 1048576.
   "réglages (classe) : taille du tas du conteneur et limites"
-  OutlineSandbox class >> heapSize: n [ HeapSize := n. Box := nil ]
-  OutlineSandbox class >> lispQuota: n [ LispQuota := n. Box := nil ]
-  OutlineSandbox class >> resultLimit: n [ ResultLimit := n. Box := nil ]
-  OutlineSandbox class >> outputLimit: n [ OutputLimit := n. Box := nil ]
-  OutlineSandbox class >> sourceLimit: n [ SourceLimit := n. Box := nil ]
-  OutlineSandbox class >> sliceMs: n [ SliceMs := n. Box := nil ]
+  "réglages : le conteneur est gardé (limites reposées) ; seule une autre taille en crée un nouveau"
+  OutlineSandbox class >> heapSize: n [ HeapSize := n. Box := nil. Spec isNil ifFalse: [Spec size: n] ]
+  OutlineSandbox class >> lispQuota: n [ LispQuota := n. self configureBox ]
+  OutlineSandbox class >> resultLimit: n [ ResultLimit := n. self configureBox ]
+  OutlineSandbox class >> outputLimit: n [ OutputLimit := n. self configureBox ]
+  OutlineSandbox class >> sourceLimit: n [ SourceLimit := n. self configureBox ]
+  OutlineSandbox class >> sliceMs: n [ SliceMs := n. self configureBox ]
+  OutlineSandbox class >> configureBox [
+    Box isNil ifTrue: [^self].
+    Box lispQuota: LispQuota; outputLimit: OutputLimit; resultLimit: ResultLimit;
+      timeLimit: SliceMs; sourceLimit: SourceLimit + 64; sealed: true
+  ]
   OutlineSandbox class >> totalMs: n [ TotalMs := n ]
   OutlineSandbox class >> maxNodes: n [ MaxNodes := n ]
   OutlineSandbox class >> totalMs [ ^TotalMs ]
@@ -90,19 +98,41 @@ Object subclass: OutlineSandbox [
       '80-exception.st' '86-date.st' '99-outline.st' '99-outlinedsl.st' '99-outlinesandbox.st')
   ]
   "le conteneur (créé au premier usage depuis le modèle, puis remis à zéro à chaque chargement)"
+  "recette : WorldSpec files: kernelFiles (défaut, construite au premier besoin) ou WorldSpec clone ;
+   les extensions du répertoire de démarrage (ExtensionFiles, déjà chargées dans l'hôte) en font
+   partie"
+  OutlineSandbox class >> spec [
+    | s |
+    Spec isNil ifFalse: [^Spec].
+    s := WorldSpec files: self kernelFiles.
+    s size: HeapSize.
+    (Smalltalk at: #ExtensionFiles ifAbsent: [#()]) do: [:p | s addLoadedExtension: p].
+    Spec := s.
+    ^s
+  ]
+  "le conteneur est gardé : chaque chargement le remet à zéro depuis le modèle de la recette"
+  OutlineSandbox class >> spec: aWorldSpec [ Spec := aWorldSpec ]
+  "extension (fichier de confiance) : chargée dans le modèle des conteneurs et dans l'hôte au
+   prochain chargement"
+  OutlineSandbox class >> addExtension: aPath [ self spec addExtension: aPath ]
+  OutlineSandbox class >> extensions [ ^self spec extensions ]
+  "le modèle (construit, ou reconstruit après addExtension:) ; WorldError si une extension échoue"
+  OutlineSandbox class >> template [ ^[self spec template] on: WorldError do: [:e | OutlineError signal: 'outline sandbox: ' , e messageText] ]
   OutlineSandbox class >> world [
-    | w |
+    | w t |
     Box isNil ifFalse: [^Box].
-    World template isNil ifTrue: [^OutlineError signal: 'no container template (World makeTemplate:)'].
-    w := World fromTemplate: HeapSize.
-    w lispQuota: LispQuota; outputLimit: OutputLimit; resultLimit: ResultLimit;
-      timeLimit: SliceMs; sourceLimit: SourceLimit + 64; sealed: true.
+    t := self template.
+    w := World cloneOf: t size: HeapSize.
     Box := w.
+    self configureBox.
     ^w
   ]
   "genres de nœuds acceptés : genre → [:champs | nœud] (champs déjà vérifiés comme Array)"
   OutlineSandbox class >> kinds [ ^Kinds ifNil: [Kinds := self defaultKinds] ]
   OutlineSandbox class >> registerKind: aSymbol builder: aBlock [ self kinds at: aSymbol put: aBlock ]
+  "genre d'une extension : reconstruit par aClass fromOutlineFields: champs (validation de
+   l'extension, avec les vérificateurs string:at: symbol:at: boolean:at: array: fields:size: fail:)"
+  OutlineSandbox class >> registerKind: aSymbol class: aClass [ self registerKind: aSymbol builder: [:f | aClass fromOutlineFields: f] ]
   OutlineSandbox class >> defaultKinds [
     | k |
     k := Dictionary new.
@@ -132,7 +162,7 @@ Object subclass: OutlineSandbox [
     | w r failure start |
     ^self lock critical: [
       w := self world.
-      w resetFromTemplate.
+      w resetFrom: self template.
       failure := nil.
       start := Delay millisecondClock.
       r := [w evaluate: guest budget: SliceBudget] on: WorldError do: [:e | failure := e messageText. nil].

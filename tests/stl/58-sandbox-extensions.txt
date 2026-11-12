@@ -1,0 +1,16 @@
+0
+'outline not loaded: doesNotUnderstand: meeting:who:'
+true
+('Ana' 'Bo' )
+true
+false
+false
+#Meeting
+'invalid outline: bad attendee'
+'outline sandbox: extension /ext/casse.st : chargement en erreur : error line 1: expression expected'
+false
+2
+true
+false
+true
+#files
