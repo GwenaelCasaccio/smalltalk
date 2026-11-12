@@ -155,36 +155,44 @@ a * 7'.
   mkdir named: '/w/b'.
   sh := ShellTool openIn: d.
   sh2 := ShellTool openIn: d.
+  "chaque commande tourne en arrière-plan : la saisie reste libre, le bloc s'affiche tout de suite"
   typeIn value: sh input value: 'cd to: ''/w/a'''.
   sh input handleKey: Key enter.
   typeIn value: sh2 input value: 'cd to: ''/w/b'''.
   sh2 input handleKey: Key enter.
+  sh waitIdle. sh2 waitIdle.
   sh cwd printNl.
   sh2 cwd printNl.
   sh window title printNl.
   typeIn value: sh input value: 'pwd'.
   sh input handleKey: Key enter.
-  sh output text printNl.
+  sh waitIdle.
+  sh view renderedText printNl.
   typeIn value: sh2 input value: '6 * 7'.
   sh2 input handleKey: Key enter.
   typeIn value: sh2 input value: 'nil foo'.
   sh2 input handleKey: Key enter.
+  sh2 waitIdle.
   "variables d'environnement propres à chaque shell"
   typeIn value: sh input value: 'env at: ''A'' put: ''un'''.
   sh input handleKey: Key enter.
+  sh waitIdle.
   typeIn value: sh2 input value: 'env at: ''A'''.
   sh2 input handleKey: Key enter.
-  sh2 output lines last printNl.
+  sh2 waitIdle.
+  sh2 view renderedLines last printNl.
   typeIn value: sh input value: 'env at: ''A'''.
   sh input handleKey: Key enter.
-  sh output lines last printNl.
+  sh waitIdle.
+  sh view renderedLines last printNl.
   (env at: 'A') printNl.
   typeIn value: sh2 input value: 'Transcript showCr: ''sortie'''.
   sh2 input handleKey: Key enter.
-  sh2 output text printNl.
+  sh2 waitIdle.
+  sh2 view renderedText printNl.
   typeIn value: sh2 input value: ':clear'.
   sh2 input handleKey: Key enter.
-  sh2 output text printNl.
+  sh2 view renderedText printNl.
   sh2 input history asArray printNl.
 
   "--- outils dans le menu principal"

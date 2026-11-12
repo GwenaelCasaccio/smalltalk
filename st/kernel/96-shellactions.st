@@ -43,6 +43,46 @@ Object extend [
 Command extend [
   "une commande seule : les lignes de son résultat"
   shellLines [ ^self value shellLines ]
+  shellPreview: n [ ^self value shellPreview: n ]
+]
+
+"--- aperçu borné d'un résultat (blocs du shell, REPL) : #(lignes total), au plus n lignes ; total =
+ nombre de lignes du résultat complet, nil s'il n'est pas connu (le résultat continue)"
+Object extend [
+  shellPreview: n [
+    | ls |
+    ls := self shellLines.
+    ^Array with: (ls size > n ifTrue: [ls copyFrom: 1 to: n] ifFalse: [ls]) with: ls size
+  ]
+]
+String extend [
+  "les n premières lignes sans découper tout le texte ; total compté ligne par ligne"
+  shellPreview: n [
+    | nl ls start i count |
+    (self size < 65536 or: [(self includes: (Character value: 10)) not]) ifTrue: [
+      ls := self shellLines.
+      ^Array with: (ls size > n ifTrue: [ls copyFrom: 1 to: n] ifFalse: [ls]) with: ls size].
+    nl := String with: (Character value: 10).
+    ls := OrderedCollection new.
+    start := 1. count := 0.
+    [(i := self indexOfSubstring: nl startingAt: start) > 0] whileTrue: [
+      count := count + 1.
+      ls size < n ifTrue: [ls add: (ShellLine text: (self copyFrom: start to: i - 1) withoutAnsi)].
+      start := i + 1].
+    start <= self size ifTrue: [count := count + 1. ls size < n ifTrue: [ls add: (ShellLine text: (self copyFrom: start to: self size) withoutAnsi)]].
+    ^Array with: ls asArray with: count
+  ]
+]
+Collection extend [
+  "les n premiers éléments seulement ; une collection quelconque : son printString, tronqué"
+  shellPreview: n [
+    | some |
+    self isEmpty ifTrue: [^Array with: self shellLines with: 1].
+    ((self allSatisfy: [:e | e isFileEntry]) or: [(self allSatisfy: [:e | e isGrepMatch]) or: [self allSatisfy: [:e | e isJob]]])
+      ifFalse: [^Array with: ((ToolEval print: self max: 20000) linesWithFinal asArray collect: [:l | ShellLine text: l]) with: 1].
+    some := self size > n ifTrue: [(self asOrderedCollection copyFrom: 1 to: n)] ifFalse: [self].
+    ^Array with: some shellLines with: self size
+  ]
 ]
 
 Collection extend [
@@ -289,38 +329,4 @@ ProcessResult extend [
       add: 'Inspecter' -> [tool inspect: self].
     ^r asArray
   ]
-]
-
-"--- une commande tapée dans un shell du bureau : sa ligne (prompt) est liée ; menu : relancer,
- modifier, copier, sortie (lignes affichées entre elle et la commande suivante)"
-Object subclass: ShellCommandRecord [
-  | tool line cwd first last |
-  ShellCommandRecord class >> tool: aShellTool line: aString cwd: dir at: n [ ^self new setTool: aShellTool line: aString cwd: dir at: n ]
-  setTool: aShellTool line: aString cwd: dir at: n [ tool := aShellTool. line := aString. cwd := dir. first := n ]
-  line [ ^line ]
-  cwd [ ^cwd ]
-  "numéros absolus (OutputView) de la ligne du prompt et de la dernière ligne de la sortie"
-  first [ ^first ]
-  last [ ^last ]
-  startedAt: n [ first := n ]
-  finishedAt: n [ last := n ]
-  "texte affiché après la ligne de la commande (ce qui en reste après keepLast:)"
-  outputText [
-    | v s a b nl |
-    v := tool output.
-    a := (first + 1 - v removed) max: 1.
-    b := (last ifNil: [v removed + v lineCount]) - v removed.
-    nl := String with: (Character value: 10).
-    s := WriteStream on: (String new: 256).
-    a to: b do: [:k | k > a ifTrue: [s nextPutAll: nl]. s nextPutAll: (v lineAt: k - 1)].
-    ^s contents
-  ]
-  shellActionsIn: aTool [
-    ^{'Relancer' -> [aTool runCommand: line].
-      'Modifier' -> [aTool editCommand: line].
-      'Copier la commande' -> [aTool copyText: line].
-      'Copier la sortie' -> [aTool copyText: self outputText].
-      'Ouvrir la sortie dans l''éditeur' -> [aTool openText: self outputText title: line]}
-  ]
-  printOn: aStream [ aStream nextPutAll: 'ShellCommandRecord('; print: line; nextPut: $) ]
 ]

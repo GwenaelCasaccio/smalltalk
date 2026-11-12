@@ -57,22 +57,22 @@ true
 '/w/a'
 '/w/b'
 'Shell 1 /w/a'
-'st:/w> cd to: '/w/a'
+'▾ [1] st:/w> cd to: '/w/a'
 => '/w/a'
-st:/w/a> pwd
+▾ [3] st:/w/a> pwd
 => '/w/a''
 '=> nil'
 '=> 'un''
 nil
-'st:/w> cd to: '/w/b'
+'▾ [2] st:/w> cd to: '/w/b'
 => '/w/b'
-st:/w/b> 6 * 7
+▾ [4] st:/w/b> 6 * 7
 => 42
-st:/w/b> nil foo
+▾ [5] st:/w/b> nil foo
 Erreur : doesNotUnderstand: foo
-st:/w/b> env at: 'A'
+▾ [7] st:/w/b> env at: 'A'
 => nil
-st:/w/b> Transcript showCr: 'sortie'
+▾ [9] st:/w/b> Transcript showCr: 'sortie'
 sortie
 => a TextCollector'
 ''

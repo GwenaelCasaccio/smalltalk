@@ -157,11 +157,14 @@ fn click(x: u64, y: u64) -> Vec<u64> {
     vec![mouse_event(MOUSE_LEFT, MOUSE_PRESS, x, y, 0), mouse_event(MOUSE_LEFT, MOUSE_RELEASE, x, y, 0)]
 }
 
-/// Bureau avec ces événements (Ctrl-Q ajouté) ; renvoie (dernier écran du bureau, sortie brute).
+/// Bureau avec ces événements, puis Ctrl-Q plus tard (temps virtuel : les commandes des shells, en
+/// arrière-plan, ont fini) ; renvoie (dernier écran du bureau, sortie brute).
 fn desktop(parts: Vec<Vec<u64>>, cols: u16, rows: u16) -> (Vec<String>, String) {
-    let mut keys: Vec<u64> = parts.into_iter().flatten().collect();
-    keys.push(ctrl('q'));
-    let out = run_with("(st-gui!)", keys, cols, rows);
+    let keys: Vec<u64> = parts.into_iter().flatten().collect();
+    let mut vm = make_vm("(st-gui!)", keys, cols, rows);
+    vm.feed_keys_at(30_000_000, [ctrl('q')]);
+    vm.run().unwrap();
+    let out = vm.text();
     let mut t = Term::new(cols as usize, rows as usize);
     t.feed(&out);
     let screen = t.last_alt.expect("le bureau n'a pas quitté l'écran alternatif");
@@ -490,7 +493,8 @@ fn shell_output_appears_while_the_command_runs() {
     t.feed(&vm.text());
     let screen = t.last_alt.unwrap();
     let s = show(&screen);
-    assert!(s.contains("showCr: 'premiere'") && s.contains("║premiere"), "{s}");
+    // le bloc de la commande : en-tête (en cours, ⟳), puis la sortie au fil de l'eau
+    assert!(s.contains("▾ [1] st:/> Transcript showCr:") && s.contains("⟳") && s.contains("║  premiere"), "{s}");
 }
 
 #[test]
@@ -764,4 +768,18 @@ fn shell_results_are_clickable() {
     let screen = shell_with_listing(twice);
     let s = show(&screen);
     assert!(screen[0].contains("n.txt") && s.contains("║hi"), "{s}");
+}
+
+#[test]
+fn shell_commands_run_in_the_background() {
+    // une commande bloquée n'empêche pas d'en taper une autre : deux blocs, le second fini
+    let mut now = tool('S');
+    now.extend(typed("Semaphore new wait\n6 * 7\n"));
+    let (screen, _) = desktop(vec![now], 80, 16);
+    let s = show(&screen);
+    let slow = screen.iter().find(|l| l.contains("[1] st:/> Semaphore new wait")).expect(&s);
+    assert!(slow.contains("⟳"), "{s}");
+    let fast = screen.iter().find(|l| l.contains("[2] st:/> 6 * 7")).expect(&s);
+    assert!(fast.contains("✓"), "{s}");
+    assert!(s.contains("=> 42"), "{s}");
 }

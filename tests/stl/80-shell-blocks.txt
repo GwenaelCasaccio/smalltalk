@@ -1,0 +1,56 @@
+#running
+true
+true
+(#done #lent #rapide )
+#lent
+#rapide
+4
+'rapide!'
+'out: no block 999999'
+'/s'
+'/s/d'
+'/s/d'
+nil
+'oui'
+#failed
+'Erreur : doesNotUnderstand: foo'
+true
+#interrupted
+#waiting
+(1 2 3 )
+('un' 'deux' '=> 3' )
+'un
+deux
+=> 3
+'
+22
+(#more 0 '… 81 lignes de plus (clic : déplier)' nil )
+'=> ligne 1'
+11
+(#line 10 'ligne 10' ShellLine('ligne 10') )
+(#line 92 'ligne 92' ShellLine('ligne 92') )
+true
+1
+true
+101
+'… 581 lignes de plus (clic : déplier)'
+'… 101 lignes de plus : ouvrir dans une fenêtre'
+('=> (1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30 )' )
+'Replier'
+'[20] 'texte' , (String with: (Character value: 10)) , 'suite''
+'texte
+suite'
+true
+'[21] #(10 20 30) asOrderedCollection (3)'
+(10 20 30 )
+true
+#maVisionneuse
+false
+false
+1
+true
+('3' '4' '5' )
+#header
+true
+false
+nil

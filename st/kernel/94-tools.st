@@ -82,7 +82,9 @@ Object subclass: ToolJob [
   Grace := 1000.
   ToolJob class >> grace [ ^Grace ]
   ToolJob class >> grace: ms [ Grace := ms ]
-  ToolJob class >> run: aBlock in: aDesktop then: doneBlock [ ^self new start: aBlock in: aDesktop then: doneBlock ]
+  ToolJob class >> run: aBlock in: aDesktop then: doneBlock [ ^self new start: aBlock in: aDesktop grace: Grace then: doneBlock ]
+  "grace: 0 = l'interface n'attend pas (le résultat arrive toujours par la file du bureau)"
+  ToolJob class >> run: aBlock in: aDesktop grace: ms then: doneBlock [ ^self new start: aBlock in: aDesktop grace: ms then: doneBlock ]
   "idem en conservant d'un calcul à l'autre les variables d'environnement du processus nommées par
    les clés de state (ex. #envOverlay : variables d'environnement propres à un outil) : le calcul
    les reçoit au départ, et les rend à la fin"
@@ -97,7 +99,7 @@ Object subclass: ToolJob [
   ]
   "état initial à conserver pour un nouvel outil : variables d'environnement de l'appelant"
   ToolJob class >> newState [ ^Dictionary new at: #envOverlay put: Fs envOverlay; yourself ]
-  start: aBlock in: aDesktop then: doneBlock [
+  start: aBlock in: aDesktop grace: ms then: doneBlock [
     | done |
     desktop := aDesktop. onDone := doneBlock. finished := false. detached := false.
     done := Semaphore new.
@@ -105,7 +107,7 @@ Object subclass: ToolJob [
     process priority: Processor userSchedulingPriority.
     process name: 'calcul'.
     process resume.
-    done waitTimeoutMs: Grace.
+    ms > 0 ifTrue: [done waitTimeoutMs: ms].
     Smalltalk withoutInterrupts: [finished ifFalse: [detached := true]].
     detached ifFalse: [self complete].
     ^self
@@ -367,260 +369,6 @@ Object subclass: MethodList [
     err isNil ifFalse: [desktop message: 'Erreur : ', err messageText. ^nil].
     desktop message: 'Compilé : ', new printString.
     ^new
-  ]
-]
-
-"--- Shell : sortie défilante + ligne de commande ; chaque shell garde son répertoire courant"
-"sortie en lecture seule qui ne prend pas le focus (un clic laisse la saisie active)"
-"sortie du ShellTool : texte en lecture seule, non focalisable ; des lignes peuvent être liées à un
- objet (ShellLine : FileEntry, GrepMatch, Job…), leur partie cliquable mise en évidence ; un clic
- (au relâchement) sur une ligne liée appelle onLink: [:objet :x :y | ] (coordonnées de l'écran) ;
- selectedLink = ligne liée choisie au clavier (dessinée en inverse)"
-TextView subclass: OutputView [
-  | links removed onLink selectedLink |
-  canFocus [ ^false ]
-  onLink: aBlock [ onLink := aBlock ]
-  links [ ^links ifNil: [links := Dictionary new] ]
-  removed [ ^removed ifNil: [0] ]
-  "ajoute une ligne (ShellLine) ; liée, elle retient son objet"
-  appendShellLine: aShellLine [
-    self appendLine: aShellLine text.
-    aShellLine isLink ifTrue: [self links at: self removed + self lineCount put: aShellLine]
-  ]
-  "lien de la ligne r (à partir de 0), nil si elle n'est pas liée"
-  linkAtRow: r [ ^self links at: self removed + r + 1 ifAbsent: [nil] ]
-  "lignes liées (indices à partir de 0), dans l'ordre"
-  linkedRows [ ^(self links keys collect: [:k | k - self removed - 1]) asArray sort; yourself ]
-  selectedLink [ ^selectedLink ]
-  selectedLink: r [ selectedLink := r. r isNil ifFalse: [self scrollToRow: r] ]
-  scrollToRow: r [
-    r < top ifTrue: [top := r].
-    r >= (top + self visibleRows) ifTrue: [top := r - self visibleRows + 1]
-  ]
-  keepLast: n [
-    | before gone |
-    before := self lineCount.
-    super keepLast: n.
-    gone := before - self lineCount.
-    gone > 0 ifTrue: [
-      removed := self removed + gone.
-      (self links keys select: [:k | k <= removed]) do: [:k | links removeKey: k].
-      (selectedLink notNil and: [selectedLink < gone]) ifTrue: [selectedLink := nil].
-      selectedLink isNil ifFalse: [selectedLink := selectedLink - gone]]
-  ]
-  text: aString [ super text: aString. links := nil. removed := 0. selectedLink := nil ]
-  drawOn: c [
-    | t |
-    super drawOn: c.
-    t := self theme.
-    0 to: (self visibleRows min: self lineCount - top) - 1 do: [:y | | l line x a |
-      l := self linkAtRow: top + y.
-      (l notNil and: [l from > 0]) ifTrue: [
-        line := self lineAt: top + y.
-        x := (Utf8 columnsOf: (line copyFrom: 1 to: l from - 1)) - left.
-        a := l object shellLinkAttr ifNil: [t normal + Attr underline].
-        top + y = selectedLink ifTrue: [a := t selectedFocus].
-        x >= 0 ifTrue: [c text: (line copyFrom: l from to: (l to min: line size)) x: x y: y attr: a]]]
-  ]
-  handleMouse: m [
-    | l |
-    (m isLeft and: [m isPress or: [m isRelease]]) ifTrue: [
-      l := self linkAtRow: top + m y.
-      l notNil ifTrue: [
-        (m isRelease and: [onLink notNil]) ifTrue: [onLink value: l object value: self absoluteX + m x value: self absoluteY + m y].
-        ^true]].
-    ^super handleMouse: m
-  ]
-]
-
-"sortie d'une commande du ShellTool, écrite par le processus de calcul : ajoutée au panneau au
- fur et à mesure (par la file du bureau)"
-Object subclass: ShellOutput [
-  | tool started |
-  ShellOutput class >> on: aShellTool [ ^self basicNew setTool: aShellTool ]
-  setTool: aShellTool [ tool := aShellTool. started := false ]
-  nextPutAll: aString [
-    | first |
-    aString isEmpty ifTrue: [^aString].
-    first := started not.
-    started := true.
-    tool desktop defer: [tool appendLive: aString first: first].
-    ^aString
-  ]
-  nextPut: c [ ^self nextPutAll: (String with: c) ]
-]
-
-Object subclass: ShellTool [
-  | desktop window output input cwd number job keep |
-  Count := 0.
-  ShellTool class >> openIn: aDesktop [ ^aDesktop sync: [self new openIn: aDesktop] ]
-  desktop [ ^desktop ]
-  window [ ^window ]
-  output [ ^output ]
-  input [ ^input ]
-  cwd [ ^cwd ]
-  desktop [ ^desktop ]
-  openIn: aDesktop [
-    | split |
-    desktop := aDesktop.
-    Count := Count + 1.
-    number := Count.
-    cwd := Fs cwdOrNil.
-    "variables d'environnement propres à ce shell (export dans un shell : pas dans les autres)"
-    keep := ToolJob newState.
-    output := OutputView new.
-    output readOnly: true.
-    output onLink: [:o :x :y | self openActionsFor: o atX: x y: y].
-    input := LineInput new.
-    input onAccept: [:line | self run: line].
-    split := SplitView vertical: (Array with: output with: input).
-    split weights: #(1 -1).
-    window := desktop open: split title: self titleString.
-    window menuBlock: [Array with: 'Effacer' -> [output text: '']].
-    window onKey: [:ev | self handleKey: ev].
-    window onClose: [:w | job isNil ifFalse: [job abort]].
-    window focusView: input.
-    ^self
-  ]
-  isRunning [ ^job notNil and: [job isRunning] ]
-  "Ctrl-C pendant une commande : l'interrompre ; Ctrl-↑ : choisir une entrée liée des résultats
-   (↑↓, Entrée = ouvrir, Maj-F10 ou m = menu, Échap = revenir à la saisie)"
-  handleKey: ev [
-    | c |
-    c := Key code: ev.
-    ((Key ctrl: ev) and: [c = 99 and: [self isRunning]]) ifTrue: [job interrupt. ^true].
-    output selectedLink notNil ifTrue: [^self linkKey: ev].
-    ((Key ctrl: ev) and: [c = Key up]) ifTrue: [self selectLink: -1. ^true].
-    ^false
-  ]
-  linkKey: ev [
-    | c rows i l |
-    c := Key code: ev.
-    rows := output linkedRows.
-    i := rows indexOf: output selectedLink.
-    (c = Key up) ifTrue: [i > 1 ifTrue: [output selectedLink: (rows at: i - 1)]. ^true].
-    (c = Key down) ifTrue: [i < rows size ifTrue: [output selectedLink: (rows at: i + 1)]. ^true].
-    c = Key escape ifTrue: [output selectedLink: nil. ^true].
-    l := output linkAtRow: output selectedLink.
-    l isNil ifTrue: [output selectedLink: nil. ^false].
-    c = Key enter ifTrue: [output selectedLink: nil. l object shellDefaultActionIn: self. ^true].
-    (c = 109 or: [c = (Key function: 10) and: [Key shift: ev]]) ifTrue: [
-      self openActionsFor: l object atX: output absoluteX + 2 y: output absoluteY + output selectedLink - output top + 1.
-      ^true].
-    "autre touche : retour à la saisie"
-    output selectedLink: nil.
-    ^false
-  ]
-  "Ctrl-↑ : la dernière entrée liée"
-  selectLink: n [
-    | rows |
-    rows := output linkedRows.
-    rows isEmpty ifTrue: [^desktop message: 'Aucune entrée dans les résultats'].
-    output selectedLink: rows last
-  ]
-
-  "--- actions sur les entrées des résultats (96-shellactions.st)"
-  "menu de l'objet ; placé pour que sa première entrée (Ouvrir) soit sous le pointeur : un
-   double-clic l'ouvre"
-  openActionsFor: anObject atX: x y: y [
-    | entries |
-    entries := anObject shellActionsIn: self.
-    (entries isNil or: [entries isEmpty]) ifTrue: [^self].
-    desktop openMenu: entries atX: x - 1 y: y - 1
-  ]
-  "commande exécutée comme si elle avait été tapée (prompt, historique)"
-  runCommand: aString [
-    | h |
-    h := input history.
-    (h isEmpty or: [h last ~= aString]) ifTrue: [h add: aString].
-    self run: aString
-  ]
-  insertText: aString [ input insert: aString. window focusView: input ]
-  copyText: aString [ TextView clipboard: aString. desktop message: 'Copié : ' , aString ]
-  prompt: label initial: text then: aBlock [ desktop prompt: label initial: text then: aBlock ]
-  confirm: label then: aBlock [ desktop confirm: label then: aBlock ]
-  inspect: anObject [ Inspector inspect: anObject in: desktop ]
-  "nouveau shell dans ce répertoire"
-  openShellAt: aPath [
-    | t |
-    t := ShellTool openIn: desktop.
-    t setCwd: aPath.
-    ^t
-  ]
-  setCwd: aPath [ cwd := aPath. window title: self titleString ]
-  "remet une commande dans la ligne de saisie"
-  editCommand: aString [ input text: aString. input moveToEnd. window focusView: input ]
-  "texte dans un éditeur (document sans fichier, non modifié)"
-  openText: aString title: aTitle [
-    | e |
-    e := TextEditor openIn: desktop.
-    desktop sync: [e setText: aString name: aTitle].
-    ^e
-  ]
-  titleString [ ^'Shell ', number printString, (cwd isNil ifTrue: [''] ifFalse: [' ', cwd]) ]
-  prompt [ ^cwd isNil ifTrue: ['st> '] ifFalse: ['st:', cwd, '> '] ]
-  "la commande tourne dans un processus à part, dans le répertoire du shell (cwd du processus)"
-  run: line [
-    | dir record |
-    self isRunning ifTrue: [^desktop message: 'Commande en cours (Ctrl-C pour l''interrompre)'].
-    line isEmpty ifTrue: [^output appendLine: self prompt].
-    record := ShellCommandRecord tool: self line: line cwd: cwd at: 0.
-    output appendShellLine: (ShellLine text: self prompt, line object: record from: 0 to: 0).
-    record startedAt: output removed + output lineCount.
-    line = ':clear' ifTrue: [output text: ''. ^self].
-    dir := cwd.
-    job := ToolJob run: [| r |
-        dir isNil ifFalse: [[Fs chdir: dir] on: Error do: [:e | ]].
-        "sortie au fil de l'eau : Transcript et programmes lancés par run (Fs echoing)"
-        Processor activeProcess environment at: #liveOutput put: true.
-        Processor activeProcess environment at: #desktop put: desktop.
-        r := ToolEval evaluate: line for: nil live: (ShellOutput on: self).
-        "le texte du résultat dépend du processus (ex. pwd) : calculé ici, pas dans l'interface"
-        Array with: r with: Fs cwdOrNil with: (self resultLines: r)]
-      in: desktop
-      keeping: keep
-      then: [:a | job := nil. self show: (a at: 1) text: (a at: 3) cwd: (a at: 2).
-        record finishedAt: output removed + output lineCount]
-  ]
-  resultText: r [
-    | ls |
-    ls := self resultLines: r.
-    ls isNil ifTrue: [^nil].
-    ^(ls inject: '' into: [:acc :l | acc isEmpty ifTrue: [l text] ifFalse: [acc , (String with: (Character value: 10)) , l text]])
-  ]
-  "lignes du résultat (ShellLine, liées aux objets montrés), nil s'il n'y a rien à afficher"
-  resultLines: r [
-    | ls |
-    (r at: 1) ifFalse: [^Array with: (ShellLine text: 'Erreur : ', (r at: 2))].
-    (r at: 2) isSilentResult ifTrue: [^nil].
-    ls := [(r at: 2) shellLines] on: Error do: [:e | (ToolEval print: (r at: 2)) linesWithFinal asArray collect: [:x | ShellLine text: x]].
-    ls isEmpty ifTrue: [ls := Array with: (ShellLine text: '')].
-    ^(Array with: ((ls at: 1) prefixedBy: '=> ')) , (ls copyFrom: 2 to: ls size)
-  ]
-  "texte reçu pendant la commande (dans l'interface) : sur une nouvelle ligne après le prompt"
-  appendLive: aString first: isFirst [
-    isFirst ifTrue: [output appendLine: aString] ifFalse: [output appendText: aString].
-    output keepLast: 2000
-  ]
-  "lignes du résultat, sans ligne vide si la sortie au fil de l'eau finissait par un saut de ligne"
-  appendResult: lines [
-    (lines isKindOf: String) ifTrue: [^self appendResult: (Array with: (ShellLine text: lines))].
-    lines doWithIndex: [:l :i |
-      (i = 1 and: [output lines last isEmpty])
-        ifTrue: [output appendText: l text.
-          l isLink ifTrue: [output links at: output removed + output lineCount put: l]]
-        ifFalse: [output appendShellLine: l]]
-  ]
-  show: r text: aString cwd: newCwd [
-    | out |
-    out := r at: 3.
-    out isEmpty ifFalse: [output appendLine: ((out notEmpty and: [out last value = 10]) ifTrue: [out copyFrom: 1 to: out size - 1] ifFalse: [out])].
-    aString isNil ifFalse: [self appendResult: aString].
-    output keepLast: 2000.
-    cwd := newCwd.
-    window title: self titleString.
-    "un programme interactif (run tty:) a pu écrire sur le terminal"
-    desktop repaint
   ]
 ]
 

@@ -1,7 +1,7 @@
 "Shell du bureau : résultats cliquables (lignes liées aux objets), menus d'actions, double-clic,
  clavier (Ctrl-↑), ouverture native (xdg-open / open, MemFs), liens OSC 8 du REPL"
 Eval [
-  | nl ls lines d s t wait click row rowOf labels esc v out e |
+  | nl ls lines d s t wait click row rowOf labels esc v out e selObj |
   nl := String with: (Character value: 10).
   esc := String with: (Character value: 27).
   Fs mkdir: '/w'. Fs mkdir: '/w/sub'.
@@ -38,17 +38,17 @@ Eval [
   s := Screen width: 100 height: 30.
   d := Desktop on: s.
   t := ShellTool openIn: d.
-  wait := [[t isRunning] whileTrue: [(Delay forMilliseconds: 20) wait]].
+  wait := [t waitIdle].
+  selObj := [| x | x := t view selection. (x at: 2) == #line ifTrue: [((x at: 1) bodyLines at: (x at: 3)) object] ifFalse: [x at: 2]].
   rowOf := [:name | (1 to: s lines size) detect: [:i | ((s lines at: i) includesSubstring: name) and: [(s lines at: i) includesSubstring: ':']] ifNone: [0]].
   click := [:x :y | d handleEvent: (MouseEvent encode: 0 action: 0 x: x y: y mods: 0).
     d handleEvent: (MouseEvent encode: 0 action: 1 x: x y: y mods: 0)].
   t run: 'ls'.
   wait value.
-  "les lignes liées : celle de la commande (prompt), puis une par entrée"
-  t output linkedRows size printNl.
-  (t output linkAtRow: t output linkedRows first) object printNl.
-  (t output lineAt: (t output linkedRows at: 2)) printNl.
-  (t output linkAtRow: (t output linkedRows at: 2)) object name printNl.
+  "le bloc : une ligne liée par entrée (l'en-tête porte le menu du bloc)"
+  (t blocks last bodyLines select: [:l | l isLink]) size printNl.
+  t blocks last bodyLines first text printNl.
+  t blocks last bodyLines first object name printNl.
   d draw.
   "clic sur la ligne de sub : le menu de sub"
   row := rowOf value: ' sub'.
@@ -59,25 +59,25 @@ Eval [
   d overlay printNl.
   wait value.
   t cwd printNl.
-  (t output lines anySatisfy: [:x | x = 'st:/w> cd to: ''/w/sub''']) printNl.
+  (t view renderedLines anySatisfy: [:x | x endsWith: 'st:/w> cd to: ''/w/sub''']) printNl.
   t input history last printNl.
   "clic sur une ligne qui n'est pas liée : pas de menu"
   d draw.
   click value: 30 value: (rowOf value: '=> ''/w/sub''') - 1.
   d overlay printNl.
 
-  "--- clavier : Ctrl-↑ choisit la dernière entrée liée, ↑↓, Entrée ouvre, Échap revient"
+  "--- clavier : Ctrl-↑ choisit la dernière rangée (en-têtes, lignes liées), ↑↓, Entrée ouvre, Échap revient"
   t run: 'ls of: ''/w'''.
   wait value.
   d handleEvent: (Key withCtrl: Key up).
-  (t output linkAtRow: t output selectedLink) object name printNl.
+  (selObj value) name printNl.
   d handleEvent: Key up.
   d handleEvent: Key up.
-  (t output linkAtRow: t output selectedLink) object name printNl.
+  (selObj value) name printNl.
   d handleEvent: Key escape.
-  t output selectedLink printNl.
+  t view selection printNl.
   d handleEvent: (Key withCtrl: Key up).
-  [| o | o := (t output linkAtRow: t output selectedLink) object. o isFileEntry and: [o name = 'a.txt']] whileFalse: [d handleEvent: Key up].
+  [| o | o := selObj value. o isFileEntry and: [o name = 'a.txt']] whileFalse: [d handleEvent: Key up].
   d handleEvent: Key enter.
   wait value.
   d active title printNl.
@@ -85,6 +85,7 @@ Eval [
   d close: d active.
   "m : le menu de l'entrée choisie"
   d handleEvent: (Key withCtrl: Key up).
+  [selObj value isFileEntry] whileFalse: [d handleEvent: Key up].
   d handleEvent: $m value.
   (d overlay entries collect: [:a | a key]) first printNl.
   d handleEvent: Key escape.
@@ -165,7 +166,7 @@ Eval [
   v links isEmpty printNl
 ]
 Eval [
-  | d s t wait nl e r rec lines ed |
+  | d s t wait nl e r b lines ed |
   nl := String with: (Character value: 10).
   Fs mkdir: '/o'.
   Fs write: '/o/journal.log' with: 'ligne' , nl.
@@ -206,30 +207,30 @@ Eval [
   (r shellLines collect: [:l | l text]) printNl.
   ((r shellActionsIn: nil) collect: [:a | a key]) printNl.
 
-  "--- dans un shell : la ligne de chaque commande est liée"
+  "--- dans un shell : chaque commande a son bloc, son menu"
   s := Screen width: 100 height: 30.
   d := Desktop on: s.
   t := ShellTool openIn: d.
-  wait := [[t isRunning] whileTrue: [(Delay forMilliseconds: 20) wait]].
+  wait := [t waitIdle].
   t run: '3 + 4'.
   wait value.
   t run: 'run command: ''echo'' args: #(''salut'')'.
   wait value.
-  rec := (t output linkAtRow: t output linkedRows first) object.
-  rec printNl.
-  rec outputText printNl.
-  ((rec shellActionsIn: t) collect: [:a | a key]) printNl.
-  "Relancer : la même commande, une nouvelle ligne"
-  ((rec shellActionsIn: t) detect: [:a | a key = 'Relancer']) value value.
+  b := t blocks first.
+  b printNl.
+  b fullText printNl.
+  ((t blockActions: b) collect: [:a | a key]) printNl.
+  "Relancer : la même commande, un nouveau bloc"
+  ((t blockActions: b) detect: [:a | a key = 'Relancer']) value value.
   wait value.
-  (t output lines select: [:x | x endsWith: '> 3 + 4']) size printNl.
+  (t blocks select: [:x | x line = '3 + 4']) size printNl.
   "Modifier : dans la ligne de saisie"
-  ((rec shellActionsIn: t) detect: [:a | a key = 'Modifier']) value value.
+  ((t blockActions: b) detect: [:a | a key = 'Modifier']) value value.
   t input text printNl.
   (t window focusView == t input) printNl.
   t input text: ''.
   "sortie dans l'éditeur : document sans fichier, non modifié"
-  ((rec shellActionsIn: t) detect: [:a | a key = 'Ouvrir la sortie dans l''éditeur']) value value.
+  ((t blockActions: b) detect: [:a | a key = 'Ouvrir dans l''éditeur']) value value.
   d active title printNl.
   d active focusView text printNl.
   d close: d active.
@@ -238,13 +239,12 @@ Eval [
    son menu (Relancer passe par run line:)"
   t run: 'run command: ''false'' args: #()'.
   wait value.
-  t output lines last printNl.
-  e := (t output linkAtRow: t output lineCount - 1) object.
+  t blocks last bodyLines last text printNl.
+  e := t blocks last bodyLines last object.
   e command printNl.
   ((e shellActionsIn: t) detect: [:a | a key = 'Relancer']) value value.
   wait value.
   t input history last printNl.
-  (t output lines last) printNl.
-  "texte de la commande qui tourne encore : jusqu'à la dernière ligne"
-  (ShellCommandRecord tool: t line: 'x' cwd: nil at: t output removed + t output lineCount) outputText printNl
+  t blocks last bodyLines last text printNl
 ]
+
