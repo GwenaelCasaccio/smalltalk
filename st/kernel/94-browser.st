@@ -223,52 +223,42 @@ View subclass: BrowserPane [
   ]
 ]
 
-"--- cadre du Browser : la barre sur la première ligne, le corps dessous (sans trait de séparation)"
-View subclass: BrowserFrame [
-  | bar body |
-  bar: aView [ bar := aView. bar parent: self ]
-  bar [ ^bar ]
-  body: aView [ body := aView. body parent: self. self layout ]
-  body [ ^body ]
-  children [ ^body isNil ifTrue: [Array with: bar] ifFalse: [Array with: bar with: body] ]
-  layout [
-    bar isNil ifFalse: [bar bounds: (Rect x: 0 y: 0 width: bounds width height: 1)].
-    body isNil ifFalse: [body bounds: (Rect x: 0 y: 1 width: bounds width height: (bounds height - 1 max: 0))]
-  ]
-  drawOn: c [ self drawChildrenOn: c ]
-]
-
-"--- barre de navigation : ◀ ▶, adresse (clic : en taper une), boutons des volets à droite"
+"--- barre de navigation : ◀ ▶, champ d'adresse et de recherche (InputBar, 92-widgets.st), boutons
+ des volets à droite"
 View subclass: BrowserBar [
-  | browser zones |
-  browser: aBrowser [ browser := aBrowser ]
+  | browser input zones |
+  browser: aBrowser input: anInputBar [ browser := aBrowser. input := anInputBar. input parent: self ]
+  input [ ^input ]
+  children [ ^Array with: input ]
   "boutons des volets : (nom libellé)"
   buttons [ ^#(#(#history 'Historique') #(#changes 'Modifications') #(#results 'Résultats')) ]
+  "zones cliquables (début fin action) et place du champ, d'après la largeur"
+  layout [
+    | right w |
+    input isNil ifTrue: [^self].
+    zones := OrderedCollection new.
+    zones add: #(0 2 #back); add: #(3 5 #forward).
+    right := bounds width.
+    self buttons reverseDo: [:b |
+      w := Utf8 columnsOf: (b at: 2).
+      (right - w - 1) > 20 ifTrue: [
+        right := right - w - 1.
+        zones add: (Array with: right with: right + w with: (b at: 1))]].
+    input bounds: (Rect x: 6 y: 0 width: (right - 7 max: 1) height: 1)
+  ]
   drawOn: c [
-    | t a x h dim on right w |
-    t := self theme.
-    a := t status.
+    | a dim on h |
+    a := self theme status.
     dim := Attr with: a fg: 8.
     on := a + Attr bold + Attr underline.
     c fill: c bounds attr: a.
     h := browser history.
-    zones := OrderedCollection new.
     c text: '◀' x: 1 y: 0 attr: (h canBack ifTrue: [a + Attr bold] ifFalse: [dim]).
-    zones add: (Array with: 0 with: 2 with: #back).
     c text: '▶' x: 3 y: 0 attr: (h canForward ifTrue: [a + Attr bold] ifFalse: [dim]).
-    zones add: (Array with: 3 with: 4 with: #forward).
-    "boutons des volets, de droite à gauche"
-    right := c width.
-    self buttons reverseDo: [:b | | lbl |
-      lbl := b at: 2.
-      w := Utf8 columnsOf: lbl.
-      (right - w - 1) > 20 ifTrue: [
-        right := right - w - 1.
-        c text: lbl x: right y: 0 attr: ((browser isPaneShown: (b at: 1)) ifTrue: [on] ifFalse: [a]).
-        zones add: (Array with: right with: right + w with: (b at: 1))]].
-    x := 6.
-    c text: browser location label x: x y: 0 width: (right - x - 1 max: 0) attr: a.
-    zones add: (Array with: x with: right - 1 with: #address)
+    zones do: [:z | (z at: 3) isSymbol & ((#(#back #forward) includes: (z at: 3)) not) ifTrue: [
+      c text: ((self buttons detect: [:b | (b at: 1) == (z at: 3)]) at: 2) x: (z at: 1) y: 0
+        attr: ((browser isPaneShown: (z at: 3)) ifTrue: [on] ifFalse: [a])]].
+    self drawChildrenOn: c
   ]
   handleMouse: m [
     | z |
@@ -289,7 +279,7 @@ View subclass: BrowserBar [
  openIn:on: pour un autre (titre « Navigateur : nom »). current = miroir de la classe choisie."
 Object subclass: Browser [
   | desktop window classList sideList selList source current isMeta env problemList changesTool lastBootstrap
-    history navigating frame bar main panes shown lastSearch changesVersion |
+    history navigating frame bar main panes shown lastSearch changesVersion address addressMode |
   "volets affichés à l'ouverture (#history #changes #results)"
   DefaultPanes := #().
   Browser class >> defaultPanes [ ^DefaultPanes ]
@@ -330,8 +320,16 @@ Object subclass: Browser [
     history := BrowserHistory new.
     navigating := false.
     self makePanes.
-    bar := BrowserBar new browser: self.
-    frame := BrowserFrame new.
+    address := InputBar new.
+    address display: [self location label];
+      placeholder: 'Rechercher ou aller à…';
+      onAccept: [:t | self addressAccepted: t];
+      onDeactivate: [address label: ''. addressMode := #address];
+      onClick: [self focusAddress];
+      completer: [:t | self completionsFor: t].
+    addressMode := #address.
+    bar := BrowserBar new browser: self input: address.
+    frame := BarFrame new.
     frame bar: bar.
     frame body: main.
     window := desktop open: frame title: (env isLive ifTrue: ['Navigateur'] ifFalse: ['Navigateur : ' , env name]).
@@ -401,9 +399,48 @@ Object subclass: Browser [
     l := history forward.
     self goTo: l
   ]
-  "adresse tapée (Ctrl-L, clic sur l'adresse)"
-  promptAddress [
-    desktop prompt: 'Aller à :' initial: self location label then: [:t | self goToAddress: t]
+  "--- champ d'adresse et de recherche (en haut : un seul champ, comme un navigateur internet)"
+  address [ ^address ]
+  addressMode [ ^addressMode ]
+  "Ctrl-L, clic sur l'adresse : l'endroit courant, sélectionné"
+  focusAddress [
+    addressMode := #address.
+    address label: ''.
+    address activate: self location label
+  ]
+  "Ctrl-F : recherche seulement (la dernière requête est proposée)"
+  focusSearch [
+    addressMode := #search.
+    address label: '⌕'.
+    address activate: (lastSearch isNil ifTrue: [''] ifFalse: [lastSearch query])
+  ]
+  promptAddress [ ^self focusAddress ]
+  promptSearch [ ^self focusSearch ]
+  "Entrée : une adresse valide y mène ; tout autre texte (et tout texte en mode recherche) est cherché"
+  addressAccepted: aString [
+    | t l mode |
+    mode := addressMode.
+    addressMode := #address.
+    address label: ''.
+    t := aString trimSeparators.
+    t isEmpty ifTrue: [^self].
+    mode == #search ifFalse: [
+      l := BrowserLocation parse: t in: env.
+      (l notNil and: [l isValid]) ifTrue: [^self navigateTo: l]].
+    ^self search: t
+  ]
+  "Tab : noms de classes, puis (après >>) sélecteurs de la classe"
+  completionsFor: aString [
+    | i l c pre |
+    i := aString indexOfSubstring: '>>'.
+    i = 0 ifTrue: [
+      ^((env classes collect: [:m | m name asString]) select: [:n | n startsWith: aString]) asArray sort; yourself].
+    l := BrowserLocation parse: (aString copyFrom: 1 to: i - 1) in: env.
+    l isNil ifTrue: [^#()].
+    c := l classMirror.
+    c isNil ifTrue: [^#()].
+    pre := (aString copyFrom: i + 2 to: aString size) trimSeparators.
+    ^((c selectors select: [:sel | sel startsWith: pre]) collect: [:sel | l ownerName , '>>' , sel]) asArray
   ]
   goToAddress: aString [
     | l |
@@ -414,7 +451,6 @@ Object subclass: Browser [
   barClicked: aSymbol [
     aSymbol == #back ifTrue: [^self back].
     aSymbol == #forward ifTrue: [^self forward].
-    aSymbol == #address ifTrue: [^self promptAddress].
     ^self togglePane: aSymbol
   ]
 
@@ -562,10 +598,6 @@ Object subclass: Browser [
 
   "--- recherche"
   lastSearch [ ^lastSearch ]
-  promptSearch [
-    desktop prompt: 'Rechercher (texte, *, #sel, Foo>>, /source) :'
-      initial: (lastSearch isNil ifTrue: [''] ifFalse: [lastSearch query]) then: [:t | self search: t]
-  ]
   "calcul dans un processus à part (ToolJob) ; le résultat remplit le volet Résultats"
   search: aString [
     aString trimSeparators isEmpty ifTrue: [^self].
@@ -907,8 +939,9 @@ Object subclass: Browser [
 
 Navigation (comme un navigateur internet)
   Alt-,  Alt-.     précédent / suivant (◀ ▶ de la barre)
-  Ctrl-L           aller à une adresse : Foo, Foo class, Foo>>sel, Foo class>>sel
-                   (aussi : clic sur l''adresse)
+  Ctrl-L           champ du haut (aussi : clic sur l''adresse) : une adresse (Foo, Foo class,
+                   Foo>>sel, Foo class>>sel) y mène, tout autre texte est cherché ;
+                   Tab complète (classes, puis sélecteurs après >>), Échap annule
 
 Volets à droite (clic sur leur nom dans la barre, ou menu Affichage)
   Alt-H            historique des visites (▸ = endroit courant)
@@ -918,7 +951,7 @@ Volets à droite (clic sur leur nom dans la barre, ou menu Affichage)
   Une touche de volet l''affiche et lui donne le focus ; de nouveau : le cache.
   Entrée ou clic sur un élément : y aller.
 
-Recherche (Ctrl-F)
+Recherche (Ctrl-F : le champ du haut, en mode recherche ⌕)
   texte            classes et sélecteurs qui le contiennent (minuscules : casse ignorée)
   * ?              jokers (nom entier)
   #sel             implementors exacts

@@ -12,11 +12,13 @@ Pt subclass: Pt3 [
 ]
 
 Eval [
-  | env l h br d s ctrl alt typeIn labels j m mb |
+  | env l h br d s ctrl alt typeIn labels j m mb waitSearch row x |
   env := LiveEnvironment default.
   ctrl := [:c | Key withCtrl: c value].
   alt := [:c | Key withAlt: c value].
   typeIn := [:str | (Utf8 decode: str) do: [:c | d handleEvent: c]].
+  "recherche : calcul à part (ToolJob), le résultat arrive par la file"
+  waitSearch := [:q | [br lastSearch notNil and: [br lastSearch query = q]] whileFalse: [(Delay forMilliseconds: 50) wait]].
   "--- endroits"
   l := BrowserLocation parse: 'Pt class>>new' in: env.
   l label printNl.
@@ -68,21 +70,70 @@ Eval [
   "la barre montre l'endroit"
   d draw.
   (s lines detect: [:x | x includesSubstring: '◀'] ifNone: [nil]) trimSeparators printNl.
-  "adresse : Ctrl-L"
+  "--- champ du haut (InputBar) : Ctrl-L le focalise, l'adresse courante sélectionnée"
   d handleEvent: (ctrl value: $l).
+  br address isActive printNl.
+  (br window focusView == br address field) printNl.
+  br address field selectedText printNl.
   typeIn value: 'Pt class'.
+  d draw.
+  (s lines detect: [:x | x includesSubstring: '◀'] ifNone: [nil]) trimSeparators printNl.
   d handleEvent: Key enter.
   br location label printNl.
   br sideList selection printNl.
+  "Entrée rend le focus à la vue d'avant"
+  br address isActive printNl.
+  (br window focusView == br classList) printNl.
+  "Échap : rien ne change"
+  d handleEvent: (ctrl value: $l).
+  typeIn value: 'Pt3'.
+  d handleEvent: Key escape.
+  br location label printNl.
+  br address isActive printNl.
+  "ni une adresse valide : le texte est cherché"
   d handleEvent: (ctrl value: $l).
   typeIn value: 'Nulle>>part'.
   d handleEvent: Key enter.
-  d message printNl.
+  waitSearch value: 'Nulle>>part'.
   br location label printNl.
+  (br pane: #results) title printNl.
+  br hidePane: #results.
   d handleEvent: (ctrl value: $l).
   typeIn value: 'Pt3>>zed'.
   d handleEvent: Key enter.
   br source text printNl.
+  "Tab complète : préfixe commun, puis chaque candidat ; après >> les sélecteurs"
+  d handleEvent: (ctrl value: $l).
+  typeIn value: 'Pt'.
+  d handleEvent: Key tab.
+  br address text printNl.
+  d handleEvent: Key tab.
+  br address text printNl.
+  d handleEvent: Key escape.
+  d handleEvent: (ctrl value: $l).
+  typeIn value: 'Pt>>x'.
+  d handleEvent: Key tab.
+  br address text printNl.
+  d handleEvent: Key tab.
+  br address text printNl.
+  d handleEvent: Key tab.
+  br address text printNl.
+  d handleEvent: Key enter.
+  br location label printNl.
+  (br completionsFor: 'Pt class>>') printNl.
+  (br completionsFor: 'Rien>>') printNl.
+  "un clic sur l'adresse l'active ; un clic ailleurs la désactive"
+  d draw.
+  row := (1 to: s lines size) detect: [:i | (s lines at: i) includesSubstring: '◀'].
+  x := (s lines at: row) indexOfSubstring: br location label.
+  "colonne (les lignes sont en UTF-8)"
+  x := Utf8 columnsOf: ((s lines at: row) copyFrom: 1 to: x - 1).
+  d handleEvent: (MouseEvent encode: 0 action: 0 x: x + 1 y: row - 1 mods: 0).
+  d handleEvent: (MouseEvent encode: 0 action: 1 x: x + 1 y: row - 1 mods: 0).
+  br address isActive printNl.
+  br address field selectedText printNl.
+  br window focusView: br classList.
+  br address isActive printNl.
 
   "--- volet historique : Alt-H l'ouvre et le focalise ; Entrée y navigue"
   br shownPanes printNl.
@@ -180,12 +231,15 @@ Eval [
   ((BrowserSearch in: env query: 'nextputall') methods anySatisfy: [:x | x label = 'WriteStream>>nextPutAll:']) printNl.
   "Ctrl-F : le volet Résultats s'ouvre"
   d handleEvent: (ctrl value: $f).
+  br address label printNl.
+  br address text printNl.
+  "en mode recherche, même une adresse valide est cherchée"
   typeIn value: 'Pt3'.
   d handleEvent: Key enter.
   br window title printNl.
-  "calcul à part (ToolJob) : le résultat arrive par la file"
-  [br lastSearch isNil] whileTrue: [(Delay forMilliseconds: 50) wait].
+  waitSearch value: 'Pt3'.
   br window title printNl.
+  br address label printNl.
   br shownPanes printNl.
   (br pane: #results) list labels printNl.
   (br pane: #results) title printNl.

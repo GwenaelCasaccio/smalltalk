@@ -73,11 +73,11 @@ Eval [
   (w evaluate: '3 printString') printNl.
   w sealed: false.
   "--- modèle propre : ne voit pas ce que l'hôte a défini après lui"
-  t := World makeTemplate: 3145728.
+  t := World makeTemplate: 4194304.
   (World template == t) printNl.
   t isTemplate printNl.
   Smalltalk at: #SessionSecret put: 'motdepasse'.
-  big := World fromTemplate: 3145728.
+  big := World fromTemplate: 4194304.
   (big evaluate: 'Smalltalk includesKey: #SessionSecret') printNl.
   "un clone de l'hôte, lui, la voit"
   w resetFrom: nil.

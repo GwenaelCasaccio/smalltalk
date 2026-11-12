@@ -23,35 +23,65 @@ Eval [
   (v find: 'absent' fromRow: 0 col: 0 wrap: true) printNl.
   (v find: '' fromRow: 0 col: 0 wrap: true) printNl.
 
-  "Ctrl-F : invite, Entrée sélectionne la première occurrence"
+  "Ctrl-F : barre en haut de la fenêtre (pas d'invite du bureau) ; chaque frappe sélectionne la
+   première occurrence depuis le curseur"
   ctrl value: $f.
-  d overlay label printNl.
-  type value: 'chat'.
+  d overlay printNl.
+  ed barMode printNl.
+  ed findBar label printNl.
+  (ed window focusView == ed findBar field) printNl.
+  d draw.
+  (s lines anySatisfy: [:x | x includesSubstring: '║Rechercher : ']) printNl.
+  type value: 'ch'.
+  sel value.
+  type value: 'ien'.
+  sel value.
+  type value: 'x'.
+  sel value.
+  d message printNl.
+  key value: Key backspace.
+  key value: Key backspace.
+  key value: Key backspace.
+  key value: Key backspace.
+  sel value.
+  "Entrée : la suivante, la barre reste ouverte ; Ctrl-G aussi"
+  type value: 'at'.
+  sel value.
   key value: Key enter.
   sel value.
-  "Ctrl-G : suivantes, puis reprise au début"
-  ctrl value: $g.
-  sel value.
+  ed barMode printNl.
   ctrl value: $g.
   sel value.
   ctrl value: $g.
   sel value.
   d message printNl.
+  "Échap ferme la barre et garde la sélection ; le focus revient au texte"
+  key value: Key escape.
+  ed barMode printNl.
+  (ed window focusView == v) printNl.
+  sel value.
+  d draw.
+  (s lines anySatisfy: [:x | x includesSubstring: '║Rechercher']) printNl.
+  "Ctrl-G sans barre : suivante du dernier motif"
+  ctrl value: $g.
+  sel value.
   "Ctrl-F propose le dernier motif (sélectionné : taper le remplace)"
   ctrl value: $f.
-  d overlay input text printNl.
+  ed findBar text printNl.
+  ed findBar field selectedText printNl.
   type value: 'zzz'.
-  key value: Key enter.
   d message printNl.
-  "Échap annule sans rien changer"
-  ctrl value: $f.
   key value: Key escape.
-  d overlay printNl.
   ed lastSearch printNl.
+  "un clic dans le texte ferme la barre"
+  ctrl value: $f.
+  ed window focusView: v.
+  ed barMode printNl.
 
-  "aller à la ligne"
+  "aller à la ligne : même barre, fermée par Entrée"
   ctrl value: $l.
-  d overlay input text printNl.
+  ed findBar label printNl.
+  ed findBar text printNl.
   type value: '3'.
   key value: Key enter.
   (Array with: v row with: v col with: v hasSelection) printNl.

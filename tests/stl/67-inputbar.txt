@@ -1,0 +1,33 @@
+'║Chercher : texte à chercher       ║'
+1
+'║Chercher : Résultat : 3           ║'
+true
+true
+'ancien'
+'ab'
+'║Chercher : ab                     ║'
+false
+true
+('change a' 'change ab' 'accepte ab' 'fin' )
+('change x' 'fin' 'annule' )
+true
+'ab'
+true
+('accepte z' 'accepte z' )
+false
+'alp'
+'alpha'
+'alphabet'
+'alpin'
+'alpha'
+'alphabet'
+false
+true
+'Résultat : 3'
+('clic' )
+'a b'
+2
+1
+1
+0
+1

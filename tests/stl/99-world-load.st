@@ -2,7 +2,7 @@
  erreurs du chargeur, monde scellé, temps et mémoire bornés aussi pendant un chargement"
 Eval [
   | w r |
-  w := World fromTemplate: 3145728.
+  w := World fromTemplate: 4194304.
   w load: 'Object subclass: Meeting [
   | when who |
   Meeting class >> at: d with: people [ ^self new setWhen: d who: people ]

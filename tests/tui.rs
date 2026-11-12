@@ -717,3 +717,17 @@ fn browser_navigates_like_a_web_browser() {
     let s = show(&screen);
     assert!(s.contains("Historique (2)") && s.contains("Modifications ("), "{s}");
 }
+
+#[test]
+fn search_bars_are_at_the_top_of_their_window() {
+    // éditeur : Ctrl-F ouvre la barre en haut de la fenêtre (pas l'invite du bas)
+    let (screen, _) = desktop(vec![tool('E'), typed("un chat\nle chat"), vec![ctrl('f')], typed("chat")], 90, 20);
+    let s = show(&screen);
+    let bar = screen.iter().position(|l| l.contains("║Rechercher : chat")).expect(&s);
+    let text = screen.iter().position(|l| l.contains("║un chat")).expect(&s);
+    assert!(bar < text, "{s}");
+    // navigateur : Ctrl-F, le champ du haut passe en mode recherche (⌕)
+    let (screen, _) = desktop(vec![tool('N'), vec![ctrl('f')], typed("Pt")], 100, 22);
+    let s = show(&screen);
+    assert!(screen.iter().take(4).any(|l| l.contains("◀ ▶  ⌕ Pt")), "{s}");
+}

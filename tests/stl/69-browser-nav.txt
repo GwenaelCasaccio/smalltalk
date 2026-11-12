@@ -26,19 +26,38 @@ false
 'Pt>>x'
 4
 '║ ◀ ▶  Pt>>x            Historique Modifications Résultats ║'
+true
+true
+'Pt>>x'
+'║ ◀ ▶  Pt class         Historique Modifications Résultats ║'
 'Pt class'
 2
-'Introuvable : Nulle>>part'
+false
+true
 'Pt class'
+false
+'Pt class'
+'Résultats : Nulle>>part (0)'
 'zed [ ^z ]'
+'Pt'
+'Pt3'
+'Pt>>x'
+'Pt>>x:y:'
+'Pt>>x'
+'Pt>>x'
+()
+()
+true
+'Pt>>x'
+false
 ()
 (#history )
 true
-'▸ Pt3>>zed'
-'Historique (6)'
+'▸ Pt>>x'
+'Historique (7)'
 true
-'Pt3'
-'▸ Pt3'
+'Pt class'
+'▸ Pt class'
 ()
 true
 (#history #results )
@@ -85,8 +104,11 @@ true
 ('Pt3' )
 ()
 true
+'⌕'
+'Nulle>>part'
 'Navigateur *'
 'Navigateur'
+''
 (#changes #results )
 ('— classes (1)' 'Pt3' )
 'Résultats : Pt3 (1)'

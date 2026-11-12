@@ -915,6 +915,203 @@ TextView subclass: LineInput [
   ]
 ]
 
+"Champ d'une barre de saisie (InputBar) : focalisable seulement quand la barre est active ;
+ Entrée, Échap et Tab vont à la barre"
+LineInput subclass: InputField [
+  | bar |
+  bar: anInputBar [ bar := anInputBar ]
+  canFocus [ ^bar notNil and: [bar isActive] ]
+  wantsTab [ ^bar notNil and: [bar hasCompleter] ]
+  focused: aBoolean [
+    super focused: aBoolean.
+    (aBoolean not and: [bar notNil]) ifTrue: [bar fieldLostFocus]
+  ]
+  handleKey: ev [
+    | c before r |
+    c := Key code: ev.
+    c = Key escape ifTrue: [bar cancel. ^true].
+    c = Key enter ifTrue: [bar accept. ^true].
+    (c = Key tab and: [Key isPlain: ev]) ifTrue: [^bar complete].
+    before := self text.
+    r := super handleKey: ev.
+    self text = before ifFalse: [bar textChanged].
+    ^r
+  ]
+  handleMouse: m [ bar isActive ifFalse: [^bar handleMouse: m]. ^super handleMouse: m ]
+]
+
+"Barre de saisie d'une ligne, intégrable dans un outil (barre d'adresse, de recherche…) : libellé,
+ champ, texte d'aide. Inactive, elle affiche display (bloc → texte), sinon le texte d'aide en
+ grisé ; un clic l'active (onClick: [ ], sinon activate: avec le texte affiché). activate: donne
+ le focus au champ (texte proposé sélectionné : la frappe le remplace) ; Entrée → onAccept:
+ [:texte | ] puis la barre se désactive (sauf keepOpen: true), Échap → onCancel: [ ] ; à chaque
+ désactivation (aussi quand le focus part ailleurs) onDeactivate: [ ], et le focus revient à la vue
+ qui l'avait avant ; onChange: [:texte | ] à chaque modification ; Tab complète
+ (completer: [:texte | candidats] : préfixe commun, puis chaque candidat à tour de rôle) ;
+ historique ↑↓ (textes acceptés)."
+View subclass: InputBar [
+  | label placeholder field display onAccept onCancel onChange onDeactivate onClick completer
+    active previous keepOpen cycle cycleIndex |
+  initView [
+    super initView.
+    label := ''. placeholder := ''. active := false. keepOpen := false.
+    field := InputField new.
+    field bar: self.
+    field parent: self
+  ]
+  label [ ^label ]
+  label: aString [ label := aString. self layout ]
+  placeholder: aString [ placeholder := aString ]
+  display: aBlock [ display := aBlock ]
+  onAccept: aBlock [ onAccept := aBlock ]
+  onCancel: aBlock [ onCancel := aBlock ]
+  onChange: aBlock [ onChange := aBlock ]
+  onDeactivate: aBlock [ onDeactivate := aBlock ]
+  onClick: aBlock [ onClick := aBlock ]
+  completer: aBlock [ completer := aBlock ]
+  hasCompleter [ ^completer notNil ]
+  keepOpen: aBoolean [ keepOpen := aBoolean ]
+  field [ ^field ]
+  text [ ^field text ]
+  text: aString [ field text: aString. field moveToEnd ]
+  history [ ^field history ]
+  isActive [ ^active ]
+  children [ ^Array with: field ]
+  labelWidth [ ^label isEmpty ifTrue: [0] ifFalse: [(Utf8 columnsOf: label) + 1] ]
+  layout [ field bounds: (Rect x: self labelWidth y: 0 width: (bounds width - self labelWidth max: 1) height: 1) ]
+  displayText [ ^display isNil ifTrue: [''] ifFalse: [display value] ]
+  "fenêtre qui contient la barre (nil si elle n'est pas placée)"
+  window [
+    | v |
+    v := parent.
+    [v notNil and: [(v isKindOf: Window) not]] whileTrue: [v := v parent].
+    ^v
+  ]
+  activate: aString [
+    | w |
+    w := self window.
+    active ifFalse: [previous := w isNil ifTrue: [nil] ifFalse: [w focusView]].
+    active := true.
+    cycle := nil.
+    self layout.
+    field text: aString.
+    "texte vide : pas de sélection ancrée (elle mangerait la première lettre)"
+    aString isEmpty ifTrue: [field moveToEnd] ifFalse: [field selectAll].
+    w isNil ifTrue: [field focused: true] ifFalse: [w focusView: field]
+  ]
+  "fin de la saisie : le focus revient à la vue d'avant"
+  deactivate [
+    | w p |
+    active ifFalse: [^self].
+    active := false.
+    cycle := nil.
+    w := self window. p := previous. previous := nil.
+    (w notNil and: [p notNil and: [p ~~ field]]) ifTrue: [w focusView: p].
+    field focused: false.
+    onDeactivate isNil ifFalse: [onDeactivate value]
+  ]
+  "le focus est parti ailleurs (clic, Tab) : la barre se désactive sans le reprendre"
+  fieldLostFocus [
+    active ifFalse: [^self].
+    previous := nil.
+    self deactivate
+  ]
+  accept [
+    | t h |
+    t := field text.
+    h := field history.
+    (t notEmpty and: [h isEmpty or: [h last ~= t]]) ifTrue: [h add: t].
+    "onAccept d'abord : le propriétaire connaît encore son mode ; puis la barre se ferme"
+    onAccept isNil ifFalse: [onAccept value: t].
+    keepOpen ifFalse: [self deactivate]
+  ]
+  cancel [
+    self deactivate.
+    onCancel isNil ifFalse: [onCancel value]
+  ]
+  textChanged [
+    cycle := nil.
+    onChange isNil ifFalse: [onChange value: field text]
+  ]
+  "Tab : préfixe commun des candidats, puis chacun à tour de rôle"
+  complete [
+    | t cands p |
+    completer isNil ifTrue: [^false].
+    (cycle notNil and: [field text = (cycle at: cycleIndex)]) ifTrue: [
+      cycleIndex := cycleIndex \\ cycle size + 1.
+      self setCompletion: (cycle at: cycleIndex).
+      ^true].
+    t := field text.
+    cands := (completer value: t) asArray.
+    cands isEmpty ifTrue: [^true].
+    p := self commonPrefix: cands.
+    p size > t size ifTrue: [self setCompletion: p. ^true].
+    cands size > 1 ifTrue: [cycle := cands. cycleIndex := 1. self setCompletion: cands first].
+    ^true
+  ]
+  setCompletion: aString [
+    | c |
+    c := cycle. field text: aString. field moveToEnd.
+    onChange isNil ifFalse: [onChange value: aString].
+    cycle := c
+  ]
+  commonPrefix: strings [
+    | p |
+    p := strings first.
+    strings do: [:s | | n |
+      n := 0.
+      [n < p size and: [n < s size and: [(p at: n + 1) = (s at: n + 1)]]] whileTrue: [n := n + 1].
+      p := p copyFrom: 1 to: n].
+    ^p
+  ]
+  drawOn: c [
+    | a t |
+    a := self theme status.
+    c fill: c bounds attr: a.
+    label isEmpty ifFalse: [c text: label x: 0 y: 0 width: c width attr: a + Attr bold].
+    active ifTrue: [
+      field scrollToCursor.
+      ^field drawOn: (c sub: field bounds)].
+    t := self displayText.
+    t isEmpty
+      ifTrue: [c text: placeholder x: self labelWidth y: 0 width: (c width - self labelWidth max: 0) attr: (Attr with: a fg: 8)]
+      ifFalse: [c text: t x: self labelWidth y: 0 width: (c width - self labelWidth max: 0) attr: a]
+  ]
+  handleMouse: m [
+    (m isPress and: [m isLeft]) ifFalse: [^true].
+    active ifTrue: [^true].
+    onClick isNil ifTrue: [self activate: self displayText] ifFalse: [onClick value].
+    ^true
+  ]
+]
+
+"Cadre : une barre d'une ligne en haut (affichable ou non), le corps dessous, sans trait de
+ séparation"
+View subclass: BarFrame [
+  | bar body showsBar |
+  initView [ super initView. showsBar := true ]
+  bar: aView [ bar := aView. bar parent: self. self layout ]
+  bar [ ^bar ]
+  body: aView [ body := aView. body parent: self. self layout ]
+  body [ ^body ]
+  showsBar [ ^showsBar and: [bar notNil] ]
+  showBar: aBoolean [ showsBar := aBoolean. self layout ]
+  children [
+    | r |
+    r := OrderedCollection new.
+    self showsBar ifTrue: [r add: bar].
+    body isNil ifFalse: [r add: body].
+    ^r asArray
+  ]
+  layout [
+    | h |
+    h := self showsBar ifTrue: [1] ifFalse: [0].
+    self showsBar ifTrue: [bar bounds: (Rect x: 0 y: 0 width: bounds width height: 1)].
+    body isNil ifFalse: [body bounds: (Rect x: 0 y: h width: bounds width height: (bounds height - h max: 0))]
+  ]
+  drawOn: c [ self drawChildrenOn: c ]
+]
+
 "Juxtaposition de vues : #horizontal (côte à côte) ou #vertical (empilées), séparées par un trait.
  Les poids fixent la répartition ; un séparateur se déplace à la souris."
 View subclass: SplitView [

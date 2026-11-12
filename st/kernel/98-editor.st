@@ -1,7 +1,8 @@
 "Éditeur de texte du bureau (TextEditor). Raccourcis classiques : Ctrl-N nouveau, Ctrl-O ouvrir,
  Ctrl-S enregistrer, F12 enregistrer sous, Ctrl-A tout sélectionner (Origine = début de ligne),
- Ctrl-C/X/V presse-papiers, Ctrl-Z/Ctrl-Y annuler/rétablir (par mot), Ctrl-F rechercher, Ctrl-G
- suivant, Ctrl-R remplacer dans tout le texte (o/n/t), Ctrl-L aller à la ligne. Entrée reprend l'indentation de la
+ Ctrl-C/X/V presse-papiers, Ctrl-Z/Ctrl-Y annuler/rétablir (par mot), Ctrl-F rechercher (barre en
+ haut de la fenêtre, InputBar : recherche à chaque frappe, Entrée ou Ctrl-G suivant, Échap ferme),
+ Ctrl-G suivant, Ctrl-R remplacer dans tout le texte (o/n/t), Ctrl-L aller à la ligne (même barre). Entrée reprend l'indentation de la
  ligne ; numéros de ligne (marge à gauche) par le menu de la fenêtre. Titre = nom du fichier (* si modifié), ligne d'état en bas de la
  fenêtre ; fermer une fenêtre modifiée ou quitter le bureau demande confirmation. Depuis un shell du
  bureau : `edit` (document vide) ou `edit file: 'notes.txt'` (créé à l'enregistrement s'il n'existe
@@ -65,7 +66,7 @@ View subclass: EditorStatus [
 ]
 
 Object subclass: TextEditor [
-  | desktop window view status path savedVersion lastSearch lastReplace split gutter body |
+  | desktop window view status path savedVersion lastSearch lastReplace split gutter body frame findBar barMode findOrigin |
   TextEditor class >> openIn: aDesktop [ ^aDesktop sync: [self new openIn: aDesktop] ]
   "chemin relatif au répertoire courant du processus appelant (un shell)"
   TextEditor class >> openIn: aDesktop file: aPath [
@@ -78,7 +79,10 @@ Object subclass: TextEditor [
     view := EditorView new.
     view onChange: [:v | self updateTitle. self updateGutter].
     status := EditorStatus new editor: self.
-    split := SplitView vertical: (Array with: view with: status).
+    self makeFindBar.
+    frame := BarFrame new.
+    frame bar: findBar; body: view; showBar: false.
+    split := SplitView vertical: (Array with: frame with: status).
     split weights: #(1 -1).
     window := desktop open: split title: 'Sans titre'.
     window onKey: [:ev | self handleKey: ev].
@@ -196,8 +200,7 @@ Object subclass: TextEditor [
     desktop invalidate
   ]
   setTop: aView [
-    split setViews: (Array with: aView with: status) orientation: #vertical.
-    split weights: #(1 -1)
+    frame body: aView
   ]
   "la marge s'élargit avec le nombre de lignes"
   updateGutter [
@@ -208,10 +211,48 @@ Object subclass: TextEditor [
 
   "--- recherche"
   lastSearch [ ^lastSearch ]
-  "demande le motif (le précédent est proposé) puis sélectionne l'occurrence suivante"
+  findBar [ ^findBar ]
+  "mode de la barre : #find, #line, nil (cachée)"
+  barMode [ ^barMode ]
+  makeFindBar [
+    findBar := InputBar new.
+    findBar onAccept: [:t | self barAccepted: t];
+      onChange: [:t | barMode == #find ifTrue: [self incrementalFind: t]];
+      onDeactivate: [self closeBar]
+  ]
+  openBar: label mode: aSymbol initial: aString keepOpen: aBoolean [
+    barMode := aSymbol.
+    frame showBar: true.
+    findBar label: label; keepOpen: aBoolean.
+    findBar activate: aString.
+    desktop invalidate
+  ]
+  closeBar [
+    barMode := nil.
+    frame showBar: false.
+    desktop invalidate
+  ]
+  "Ctrl-F : barre de recherche (le dernier motif est proposé) ; chaque frappe sélectionne la
+   première occurrence depuis le point de départ ; Entrée ou Ctrl-G : la suivante ; Échap ferme"
   find [
-    desktop prompt: 'Rechercher :' initial: lastSearch then: [:s |
-      s isEmpty ifFalse: [lastSearch := s. self findAgain]]
+    findOrigin := view selectionStart.
+    self openBar: 'Rechercher :' mode: #find initial: lastSearch keepOpen: true
+  ]
+  incrementalFind: aString [
+    | p |
+    aString isEmpty ifTrue: [^view clearSelection].
+    lastSearch := aString.
+    p := view find: aString fromRow: (findOrigin at: 1) col: (findOrigin at: 2) wrap: true.
+    p isNil ifTrue: [view clearSelection. ^desktop message: 'Introuvable : ' , aString].
+    view selectFrom: (p at: 1) col: (p at: 2) to: (p at: 1) col: (p at: 2) + aString size
+  ]
+  barAccepted: aString [
+    barMode == #find ifTrue: [
+      aString isEmpty ifTrue: [^self].
+      "Entrée sur un motif déjà sélectionné : le suivant"
+      lastSearch := aString.
+      ^self findAgain].
+    barMode == #line ifTrue: [^self goToLineText: aString]
   ]
   "occurrence suivante du dernier motif (reprend au début du texte)"
   findAgain [
@@ -259,12 +300,14 @@ Object subclass: TextEditor [
             ifTrue: [(view position: q before: p) not and: [view position: q before: origin]]
             ifFalse: [(view position: q before: p) not or: [view position: q before: origin]]])) printString]]
   ]
-  goToLine [
-    desktop prompt: 'Aller à la ligne :' initial: (view row + 1) printString then: [:s | | n |
-      n := s trimSeparators asInteger.
-      n isNil
-        ifTrue: [desktop message: 'Numéro de ligne invalide : ' , s]
-        ifFalse: [view goToLine: n]]
+  "Ctrl-L : numéro de ligne dans la barre du haut"
+  goToLine [ self openBar: 'Aller à la ligne :' mode: #line initial: (view row + 1) printString keepOpen: false ]
+  goToLineText: s [
+    | n |
+    n := s trimSeparators asInteger.
+    n isNil
+      ifTrue: [desktop message: 'Numéro de ligne invalide : ' , s]
+      ifFalse: [view goToLine: n]
   ]
   "s'il y a des modifications : enregistrer (o) ou les abandonner (n), puis aBlock ; Échap annule"
   confirmDiscardThen: aBlock [

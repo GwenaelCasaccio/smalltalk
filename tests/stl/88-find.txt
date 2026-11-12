@@ -4,17 +4,34 @@ nil
 (0 0 )
 nil
 nil
-'Rechercher : '
+nil
+#find
+'Rechercher :'
+true
+true
+(0 2 'ch' )
+(0 10 'chien' )
+(0 10 '' )
+'Introuvable : chienx'
+(0 2 'ch' )
 (0 4 'chat' )
 (1 7 'chat' )
+#find
 (3 4 'chat' )
 (0 4 'chat' )
 'Recherche reprise au début'
+nil
+true
+(0 4 'chat' )
+false
+(1 7 'chat' )
+'chat'
 'chat'
 'Introuvable : zzz'
-nil
 'zzz'
-'1'
+nil
+'Aller à la ligne :'
+'2'
 (2 0 false )
 3
 'Numéro de ligne invalide : x'
