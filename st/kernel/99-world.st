@@ -184,6 +184,19 @@ Object subclass: World [
     ^self
   ]
 
+  "évalue code dans le monde et rend sa valeur comme un graphe d'objets typé : encodée dans le monde
+   par son registre registryName (racine rootName), copiée, décodée et vérifiée par le registre de
+   même nom de l'hôte (qui fait autorité : seules ses classes, ses champs, ses types)"
+  evaluate: code as: rootName in: registryName [
+    | nl data reg |
+    reg := DataRegistry named: registryName.
+    reg isNil ifTrue: [^WorldError signal: 'no data registry ' , registryName printString].
+    nl := String with: (Character value: 10).
+    data := self evaluate: '(DataRegistry named: ' , registryName symbolLiteral , ') encode: ([' , nl , code , nl ,
+      '] value) root: ' , rootName symbolLiteral.
+    ^[reg decode: data root: rootName] on: DataError do: [:e | WorldError signal: e messageText]
+  ]
+
   "--- évaluation"
   evaluate: aString [ ^self evaluate: aString budget: DefaultBudget ]
   evaluate: aString budget: n [

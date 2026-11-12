@@ -1,0 +1,40 @@
+(#obj 1 'Person' ('Ana' 30 (#arr (#obj 2 'Person' ('Cy' 7 (#arr (#obj 3 'Person' ('Bo' nil (#arr (#ref 1 ) ) nil nil ) ) ) nil nil ) ) (#ref 3 ) ) (#obj 4 'Date' (9620 ) ) (#obj 5 'Dog' ('Rex' ) ) ) )
+Person(Ana)
+1996-05-04
+Dog
+'Rex'
+('Bo' 'Cy' )
+true
+true
+false
+'cannot encode: Cat not accepted here'
+'invalid data: class not accepted: 'Fs''
+'invalid data: class not accepted: 'Smalltalk''
+'invalid data: bad field count for Person'
+'invalid data: string expected'
+'invalid data: integer above 150'
+'invalid data: integer below 0'
+'invalid data: string expected'
+'invalid data: string too long'
+'empty name'
+'invalid data: dangling reference 9'
+'invalid data: duplicate object id 1'
+'invalid data: Person not accepted here'
+'invalid data: Dog not accepted here'
+'invalid data: array expected'
+'invalid data: unknown tag #pirate'
+'invalid data: empty array'
+'invalid data: dangling reference 1'
+'invalid data: object expected'
+'invalid data: too many objects'
+'invalid data: too many values'
+'no field age in Dog'
+(1 2 3 )
+()
+Person(Zed)
+true
+'invalid data: class not accepted: 'Dog''
+'cannot encode: SmallInteger not accepted here'
+'no data registry #absent'
+(3 'x' nil )
+'invalid data: no alternative matches'
