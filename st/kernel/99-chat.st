@@ -307,6 +307,8 @@ Object subclass: ChatServer [
       server := ServerSocket tlsOn: port host: host cert: cert key: (self path: 'key.pem')]
     ifFalse: [server := ServerSocket listenOn: port host: host options: ''].
     running := true.
+    "prêt : port réel et empreinte (outillage, tests)"
+    Fs write: (self path: 'ready') with: self port printString , ' ' , (self fingerprint ifNil: ['-']) , (String with: (Character value: 10)).
     ^self
   ]
   run [
