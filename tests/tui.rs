@@ -783,3 +783,18 @@ fn shell_commands_run_in_the_background() {
     assert!(fast.contains("✓"), "{s}");
     assert!(s.contains("=> 42"), "{s}");
 }
+
+#[test]
+fn the_text_editor_has_multiple_cursors() {
+    // éditeur : trois lignes, Ctrl-Maj-↑ deux fois (même colonne, bornée), frappe sur les trois
+    // lignes ; la ligne d'état compte les curseurs
+    let mut now = tool('E');
+    now.extend(typed("un\ndeux\ntrois"));
+    let ctrl_shift_up = KEY_UP | CTRL | SHIFT;
+    now.extend([ctrl_shift_up, ctrl_shift_up]);
+    now.extend(typed("#"));
+    let (screen, _) = desktop(vec![now], 80, 16);
+    let s = show(&screen);
+    assert!(s.contains("║un#") && s.contains("║deux#") && s.contains("║trois#"), "{s}");
+    assert!(s.contains("3 curseurs"), "{s}");
+}

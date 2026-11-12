@@ -290,7 +290,7 @@ Object subclass: TextUndo [
 ]
 
 View subclass: TextView [
-  | lines row col goal top left anchorRow anchorCol readOnly onChange version undoStack redoStack typingOpen recording highlight hlCache |
+  | lines row col goal top left anchorRow anchorCol readOnly onChange version undoStack redoStack typingOpen recording highlight hlCache carets rect altPress |
   Clipboard := ''.
   Versions := 0.
   TextView class >> clipboard [ ^Clipboard ]
@@ -325,6 +325,7 @@ View subclass: TextView [
   text: aString [
     lines := aString linesWithFinal.
     row := 0. col := 0. top := 0. left := 0. goal := nil. anchorRow := nil.
+    self clearCarets.
     undoStack := nil. redoStack := nil. typingOpen := false.
     Versions := (Versions ifNil: [0]) + 1.
     version := Versions
@@ -338,6 +339,7 @@ View subclass: TextView [
   top [ ^top ]
   "curseur en (ligne, octet), borné"
   row: r col: c [
+    self clearCarets.
     row := (r max: 0) min: lines size - 1.
     col := (c max: 0) min: self currentLine size.
     goal := nil.
@@ -385,6 +387,7 @@ View subclass: TextView [
   clearSelection [ anchorRow := nil ]
   startSelection [ anchorRow isNil ifTrue: [anchorRow := row. anchorCol := col] ]
   selectAll [
+    self clearCarets.
     anchorRow := 0. anchorCol := 0.
     row := lines size - 1. col := (lines at: lines size) size. goal := nil.
     self scrollToCursor
@@ -552,8 +555,8 @@ View subclass: TextView [
     aBlock value.
     n := (r2 - r1 + 1) + (lines size - size0).
     last := self canUndo ifTrue: [undoStack last] ifFalse: [nil].
-    (typing and: [typingOpen == true and: [last notNil and: [last row = r1 and: [r1 = r2 and: [n = 1 and: [last newLines size = 1]]]]]])
-      ifTrue: [last extendTo: (self linesFrom: r1 to: r1) after: (Array with: row with: col) version: self version]
+    (typing and: [typingOpen == true and: [last notNil and: [last row = r1 and: [n = (r2 - r1 + 1) and: [last newLines size = n]]]]])
+      ifTrue: [last extendTo: (self linesFrom: r1 to: r2) after: (Array with: row with: col) version: self version]
       ifFalse: [
         self undoStack add: (TextUndo row: r1 old: old new: (self linesFrom: r1 to: r1 + n - 1)
           before: before after: (Array with: row with: col) versions: v0 and: self version).
@@ -569,6 +572,7 @@ View subclass: TextView [
     | u |
     (readOnly or: [self canUndo not]) ifTrue: [^false].
     u := undoStack removeLast.
+    self clearCarets.
     self replaceLinesAt: u row count: u newLines size with: u oldLines.
     anchorRow := nil.
     self row: (u before at: 1) col: (u before at: 2).
@@ -582,6 +586,7 @@ View subclass: TextView [
     | u |
     (readOnly or: [self canRedo not]) ifTrue: [^false].
     u := redoStack removeLast.
+    self clearCarets.
     self replaceLinesAt: u row count: u oldLines size with: u newLines.
     anchorRow := nil.
     self row: (u after at: 1) col: (u after at: 2).
@@ -609,6 +614,7 @@ View subclass: TextView [
   insert: aString [
     | rows typing |
     readOnly ifTrue: [^self].
+    self hasCarets ifTrue: [^self multiEdit: #insert text: aString].
     rows := self editRows.
     typing := aString size = 1 and: [self hasSelection not and: [(aString at: 1) value ~= 10]].
     self record: (rows at: 1) to: (rows at: 2) typing: typing during: [self basicInsert: aString].
@@ -641,6 +647,7 @@ View subclass: TextView [
   backspace [
     | rows |
     readOnly ifTrue: [^self].
+    self hasCarets ifTrue: [^self multiEdit: #backspace text: ''].
     rows := self editRows.
     (self hasSelection not and: [col = 0]) ifTrue: [
       row = 0 ifTrue: [^self].
@@ -670,6 +677,7 @@ View subclass: TextView [
   deleteForward [
     | rows |
     readOnly ifTrue: [^self].
+    self hasCarets ifTrue: [^self multiEdit: #delete text: ''].
     rows := self editRows.
     (self hasSelection not and: [col >= self currentLine size]) ifTrue: [
       row >= (lines size - 1) ifTrue: [^self].
@@ -694,6 +702,7 @@ View subclass: TextView [
   killLine [
     | line |
     readOnly ifTrue: [^self].
+    self clearCarets.
     line := self currentLine.
     col < line size ifFalse: [^self deleteForward].
     self record: row to: row typing: false during: [
@@ -701,15 +710,31 @@ View subclass: TextView [
       lines at: row + 1 put: (line copyFrom: 1 to: col).
       self changed]
   ]
-  copySelection [ self hasSelection ifTrue: [Clipboard := self selectedText] ]
+  "plusieurs curseurs : une ligne par sélection"
+  copySelection [
+    | ts |
+    self hasCarets ifFalse: [^self hasSelection ifTrue: [Clipboard := self selectedText]].
+    ts := self caretTexts.
+    ts isEmpty ifFalse: [Clipboard := ts inject: '' into: [:a :t | a isEmpty ifTrue: [t] ifFalse: [a , (String with: (Character value: 10)) , t]]]
+  ]
   cutSelection [
     | rows |
+    self hasCarets ifTrue: [readOnly ifTrue: [^self]. self copySelection. ^self multiEdit: #cut text: ''].
     (readOnly or: [self hasSelection not]) ifTrue: [^self].
     self copySelection.
     rows := self editRows.
     self record: (rows at: 1) to: (rows at: 2) typing: false during: [self deleteSelection. self changed]
   ]
-  paste [ self insert: Clipboard ]
+  "plusieurs curseurs et autant de lignes que de curseurs : une ligne par curseur"
+  paste [
+    | ls |
+    self hasCarets ifFalse: [^self insert: Clipboard].
+    readOnly ifTrue: [^self].
+    ls := Clipboard linesWithFinal asArray.
+    (ls size = self caretCount and: [ls size > 1])
+      ifTrue: [self multiEdit: #insert texts: ls]
+      ifFalse: [self multiEdit: #insert text: Clipboard]
+  ]
 
   "--- déplacements (octets, en respectant UTF-8)"
   leftOf: p in: line [
@@ -758,6 +783,8 @@ View subclass: TextView [
   ]
   "applique un déplacement ; avec shift, étend la sélection"
   move: aBlock extend: shift [
+    rect := nil.
+    self hasCarets ifTrue: [^self moveAll: aBlock extend: shift].
     shift ifTrue: [self startSelection] ifFalse: [self clearSelection].
     aBlock value.
     self scrollToCursor
@@ -769,6 +796,14 @@ View subclass: TextView [
     "toute touche autre que la frappe d'un caractère ferme le mot en cours (annulation)"
     ((c >= 32 and: [(Key isSpecial: c) not and: [(ctrl or: [alt or: [Key super: ev]]) not]]) or: [c = Key backspace])
       ifFalse: [typingOpen := false].
+    "curseurs multiples, sélection verticale"
+    self multiCaretsAllowed ifTrue: [
+      (c = Key escape and: [self hasCarets]) ifTrue: [self clearCarets. ^true].
+      (ctrl and: [shift and: [c = Key up or: [c = Key down]]]) ifTrue: [self addCaretVertically: (c = Key up ifTrue: [-1] ifFalse: [1]). ^true].
+      (alt and: [c = 106]) ifTrue: [self selectNextOccurrence. ^true].
+      (alt and: [c = 98]) ifTrue: [self toggleRectangle. ^true].
+      (rect notNil and: [shift and: [ctrl not and: [(Array with: Key up with: Key down with: Key left with: Key right) includes: c]]])
+        ifTrue: [self extendRectangle: c. ^true]].
     c = Key left ifTrue: [self move: [(ctrl or: [alt]) ifTrue: [self moveLeft. col := self wordLeft] ifFalse: [self moveLeft]] extend: shift. ^true].
     c = Key right ifTrue: [self move: [(ctrl or: [alt]) ifTrue: [col := self wordRight] ifFalse: [self moveRight]] extend: shift. ^true].
     c = Key up ifTrue: [self move: [self moveVertically: -1] extend: shift. ^true].
@@ -803,8 +838,20 @@ View subclass: TextView [
   handleMouse: m [
     m isWheelUp ifTrue: [self scrollBy: -3. ^true].
     m isWheelDown ifTrue: [self scrollBy: 3. ^true].
+    (m isPress and: [m isLeft and: [m alt and: [self multiCaretsAllowed]]]) ifTrue: [
+      typingOpen := false.
+      altPress := self pointAtX: m x y: m y.
+      ^true].
+    (m isDrag and: [m isLeft and: [altPress notNil]]) ifTrue: [
+      self rectangleFrom: (altPress at: 1) column: (altPress at: 2) to: ((self pointAtX: m x y: m y) at: 1) column: ((self pointAtX: m x y: m y) at: 2).
+      ^true].
+    (m isRelease and: [altPress notNil]) ifTrue: [
+      rect isNil ifTrue: [self toggleCaretAt: altPress].
+      altPress := nil.
+      ^true].
     (m isPress and: [m isLeft]) ifTrue: [
       typingOpen := false.
+      self clearCarets.
       self placeCursorX: m x y: m y.
       anchorRow := row. anchorCol := col.
       ^true].
@@ -853,16 +900,268 @@ View subclass: TextView [
       c recolor: (e at: 3) line: (e at: 1) attrs: attrs x: 0 y: y skip: left width: c width]
   ]
 
-  "--- dessin"
-  drawOn: c [
-    | t line r sel s1 s2 a b |
+  "--- curseurs multiples : le curseur principal (row col anchorRow anchorCol goal) et les autres
+   (carets : Arrays #(ligne octet ligne-ancre octet-ancre colonne-visée), ancre nil sans
+   sélection). Chaque déplacement s'applique à tous ; une modification aussi, des positions les
+   plus hautes aux plus basses en décalant les suivantes, en une seule étape d'annulation. Les
+   curseurs qui se rejoignent fusionnent. Sélection verticale (rect = #(ligne colonne ligne
+   colonne), colonnes d'affichage) : un curseur par ligne, chacun avec sa sélection."
+  multiCaretsAllowed [ ^true ]
+  carets [ ^carets ifNil: [#()] ]
+  caretCount [ ^self carets size + 1 ]
+  hasCarets [ ^carets notNil and: [carets notEmpty] ]
+  isRectangle [ ^rect notNil ]
+  clearCarets [ carets := nil. rect := nil ]
+  snapshot [ ^{row. col. anchorRow. anchorCol. goal} ]
+  load: c [ row := c at: 1. col := c at: 2. anchorRow := c at: 3. anchorCol := c at: 4. goal := c at: 5 ]
+  "tous les curseurs, le principal d'abord"
+  allCarets [ ^(Array with: self snapshot) , self carets asArray ]
+  posOf: c [ ^Array with: (c at: 1) with: (c at: 2) ]
+  caretHasSelection: c [ ^(c at: 3) notNil and: [(c at: 3) ~= (c at: 1) or: [(c at: 4) ~= (c at: 2)]] ]
+  startOf: c [
+    | a |
+    (c at: 3) isNil ifTrue: [^self posOf: c].
+    a := Array with: (c at: 3) with: (c at: 4).
+    ^(self position: a before: (self posOf: c)) ifTrue: [a] ifFalse: [self posOf: c]
+  ]
+  endOf: c [
+    | a |
+    (c at: 3) isNil ifTrue: [^self posOf: c].
+    a := Array with: (c at: 3) with: (c at: 4).
+    ^(self position: a before: (self posOf: c)) ifTrue: [self posOf: c] ifFalse: [a]
+  ]
+  sortedCarets: aCollection [
+    | a |
+    a := aCollection asArray copy.
+    a sort: [:x :y | (self position: (self startOf: y) before: (self startOf: x)) not].
+    ^a
+  ]
+  "p (un élément de all) devient le curseur principal, les autres les curseurs secondaires"
+  setCarets: all primary: p [
+    self load: p.
+    carets := (all reject: [:c | c == p]) asOrderedCollection.
+    self mergeCarets
+  ]
+  "curseurs à la même place ou sélections qui se chevauchent : un seul (le principal gardé)"
+  mergeCarets [
+    | all p kept |
+    self hasCarets ifFalse: [carets := nil. ^self].
+    p := self snapshot.
+    all := self sortedCarets: (Array with: p) , carets asArray.
+    kept := OrderedCollection new.
+    all do: [:c | | prev |
+      prev := kept isEmpty ifTrue: [nil] ifFalse: [kept last].
+      (prev notNil and: [(self position: (self startOf: c) before: (self endOf: prev)) or: [(self startOf: c) = (self startOf: prev)]])
+        ifTrue: [c == p ifTrue: [kept removeLast. kept add: c]]
+        ifFalse: [kept add: c]].
+    carets := (kept reject: [:c | c == p]) asOrderedCollection.
+    carets isEmpty ifTrue: [carets := nil]
+  ]
+  "déplacement de tous les curseurs"
+  moveAll: aBlock extend: shift [
+    | all p |
+    all := self allCarets. p := all first.
+    all do: [:c |
+      self load: c.
+      shift ifTrue: [self startSelection] ifFalse: [self clearSelection].
+      aBlock value.
+      c at: 1 put: row; at: 2 put: col; at: 3 put: anchorRow; at: 4 put: anchorCol; at: 5 put: goal].
+    self setCarets: all primary: p.
+    self scrollToCursor
+  ]
+  "remplace le texte de a à b (#(ligne octet)) par t ; rend la fin du texte inséré"
+  replaceFrom: a to: b with: t [
+    | head tail parts r |
+    head := (lines at: (a at: 1) + 1) copyFrom: 1 to: (a at: 2).
+    tail := (lines at: (b at: 1) + 1) copyFrom: (b at: 2) + 1 to: (lines at: (b at: 1) + 1) size.
+    (b at: 1) to: (a at: 1) + 1 by: -1 do: [:i | lines removeIndex: i + 1].
+    parts := t isEmpty ifTrue: [#('')] ifFalse: [t linesWithFinal asArray].
+    r := a at: 1.
+    parts size = 1 ifTrue: [
+      lines at: r + 1 put: head , parts first , tail.
+      ^Array with: r with: head size + parts first size].
+    lines at: r + 1 put: head , parts first.
+    2 to: parts size - 1 do: [:i | lines add: (parts at: i) beforeIndex: r + i].
+    lines add: parts last , tail beforeIndex: r + parts size.
+    ^Array with: r + parts size - 1 with: parts last size
+  ]
+  "position p (après b) décalée par un remplacement qui finissait en b et finit maintenant en e"
+  shift: p from: b to: e [
+    (p at: 1) = (b at: 1) ifTrue: [^Array with: (e at: 1) with: (e at: 2) + (p at: 2) - (b at: 2)].
+    ^Array with: (p at: 1) + (e at: 1) - (b at: 1) with: (p at: 2)
+  ]
+  "plage modifiée par un curseur : sa sélection, sinon selon l'opération (#insert #backspace
+   #delete #cut) ; nil : rien à faire"
+  rangeFor: c kind: kind [
+    | p line |
+    (self caretHasSelection: c) ifTrue: [^Array with: (self startOf: c) with: (self endOf: c)].
+    kind == #cut ifTrue: [^nil].
+    p := self posOf: c.
+    kind == #insert ifTrue: [^Array with: p with: p].
+    line := lines at: (p at: 1) + 1.
+    kind == #backspace ifTrue: [
+      (p at: 2) > 0 ifTrue: [^Array with: (Array with: (p at: 1) with: (self leftOf: (p at: 2) in: line)) with: p].
+      (p at: 1) = 0 ifTrue: [^nil].
+      ^Array with: (Array with: (p at: 1) - 1 with: (lines at: (p at: 1)) size) with: p].
+    (p at: 2) < line size ifTrue: [^Array with: p with: (Array with: (p at: 1) with: (self rightOf: (p at: 2) in: line))].
+    (p at: 1) >= (lines size - 1) ifTrue: [^nil].
+    ^Array with: p with: (Array with: (p at: 1) + 1 with: 0)
+  ]
+  "modification à tous les curseurs ; texts : un texte par curseur (ordre du document) ou nil"
+  multiEdit: kind texts: texts [
+    | all p order ranges r1 r2 typing |
+    all := self allCarets. p := all first.
+    order := self sortedCarets: all.
+    ranges := (order collect: [:c | self rangeFor: c kind: kind]) asArray.
+    r1 := nil. r2 := nil.
+    ranges do: [:x | x isNil ifFalse: [
+      r1 := r1 isNil ifTrue: [(x at: 1) at: 1] ifFalse: [r1 min: ((x at: 1) at: 1)].
+      r2 := r2 isNil ifTrue: [(x at: 2) at: 1] ifFalse: [r2 max: ((x at: 2) at: 1)]]].
+    r1 isNil ifTrue: [^self].
+    typing := kind == #insert and: [texts first size = 1 and: [(texts first at: 1) value ~= 10
+      and: [(all anySatisfy: [:c | self caretHasSelection: c]) not]]].
+    rect := nil.
+    self record: r1 to: r2 typing: typing during: [
+      1 to: order size do: [:i | | x e c b |
+        x := ranges at: i. c := order at: i.
+        x isNil ifFalse: [
+          e := self replaceFrom: (x at: 1) to: (x at: 2) with: (kind == #insert ifTrue: [texts at: i] ifFalse: ['']).
+          b := x at: 2.
+          c at: 1 put: (e at: 1); at: 2 put: (e at: 2); at: 3 put: nil; at: 5 put: nil.
+          i + 1 to: order size do: [:j | | y cj q |
+            y := ranges at: j. cj := order at: j.
+            y isNil ifFalse: [ranges at: j put: (Array with: (self shift: (y at: 1) from: b to: e) with: (self shift: (y at: 2) from: b to: e))].
+            q := self shift: (self posOf: cj) from: b to: e.
+            cj at: 1 put: (q at: 1); at: 2 put: (q at: 2).
+            (cj at: 3) isNil ifFalse: [
+              q := self shift: (Array with: (cj at: 3) with: (cj at: 4)) from: b to: e.
+              cj at: 3 put: (q at: 1); at: 4 put: (q at: 2)]]]].
+      self setCarets: all primary: p.
+      self scrollToCursor.
+      self changed].
+    (kind == #insert and: [(self isWordChar: texts first) not]) ifTrue: [typingOpen := false]
+  ]
+  multiEdit: kind text: aString [ ^self multiEdit: kind texts: (Array new: self caretCount withAll: aString) ]
+  "textes sélectionnés des curseurs, dans l'ordre du document"
+  caretTexts [
+    ^((self sortedCarets: self allCarets) select: [:c | self caretHasSelection: c])
+      collect: [:c | | a b | a := self startOf: c. b := self endOf: c. self textFrom: (a at: 1) col: (a at: 2) to: (b at: 1) col: (b at: 2)]
+  ]
+  "un curseur de plus sur la ligne au-dessus (n = -1) ou au-dessous (n = 1) des curseurs, même colonne"
+  addCaretVertically: n [
+    | all ref r g c |
+    all := self allCarets.
+    ref := all first.
+    all do: [:x | (n < 0 ifTrue: [(x at: 1) < (ref at: 1)] ifFalse: [(x at: 1) > (ref at: 1)]) ifTrue: [ref := x]].
+    r := (ref at: 1) + n.
+    (r between: 0 and: lines size - 1) ifFalse: [^self].
+    g := (ref at: 5) ifNil: [Utf8 widthOf: (lines at: (ref at: 1) + 1) upTo: (ref at: 2)].
+    c := {r. Utf8 byteIndexOf: (lines at: r + 1) column: g. nil. nil. g}.
+    self setCarets: all , (Array with: c) primary: c.
+    self scrollToCursor
+  ]
+  "Alt-J : sans sélection, le mot sous le curseur ; sinon un curseur de plus sur l'occurrence
+   suivante du texte sélectionné (après le dernier curseur, reprise au début)"
+  selectNextOccurrence [
+    | s line a b all last p c |
+    self hasSelection ifFalse: [
+      line := self currentLine. a := col. b := col.
+      [a > 0 and: [self isWordByte: (line at: a) value]] whileTrue: [a := a - 1].
+      [b < line size and: [self isWordByte: (line at: b + 1) value]] whileTrue: [b := b + 1].
+      a = b ifFalse: [anchorRow := row. anchorCol := a. col := b. goal := nil].
+      ^self].
+    s := self selectedText.
+    (s includes: (Character value: 10)) ifTrue: [^self].
+    all := self sortedCarets: self allCarets.
+    last := self endOf: all last.
+    p := self find: s fromRow: (last at: 1) col: (last at: 2) wrap: true.
+    p isNil ifTrue: [^self].
+    (all anySatisfy: [:x | (self startOf: x) = p]) ifTrue: [^self].
+    c := {p at: 1. (p at: 2) + s size. p at: 1. p at: 2. nil}.
+    self setCarets: self allCarets , (Array with: c) primary: c.
+    self scrollToCursor
+  ]
+  "un curseur (avec sa sélection) sur chaque occurrence de s ; rend leur nombre"
+  selectAllOccurrences: s [
+    | all k i |
+    (s isEmpty or: [s includes: (Character value: 10)]) ifTrue: [^0].
+    all := OrderedCollection new.
+    0 to: lines size - 1 do: [:r |
+      i := 1.
+      [(k := (lines at: r + 1) indexOfSubstring: s startingAt: i) > 0] whileTrue: [
+        all add: {r. k - 1 + s size. r. k - 1. nil}.
+        i := k + s size]].
+    all isEmpty ifTrue: [^0].
+    rect := nil.
+    self setCarets: all asArray primary: all first.
+    self scrollToCursor.
+    ^all size
+  ]
+  "Alt-B : sélection verticale depuis le curseur (Maj-flèches l'étendent), ou fin du mode"
+  toggleRectangle [
+    rect isNil
+      ifTrue: [rect := Array with: row with: self cursorColumn with: row with: self cursorColumn. self applyRectangle]
+      ifFalse: [rect := nil]
+  ]
+  rectangleFrom: r0 column: x0 to: r1 column: x1 [ rect := Array with: r0 with: x0 with: r1 with: x1. self applyRectangle ]
+  applyRectangle [
+    | r0 x0 r1 x1 all p |
+    r0 := rect at: 1. x0 := rect at: 2. r1 := rect at: 3. x1 := rect at: 4.
+    all := OrderedCollection new.
+    (r0 min: r1) to: (r0 max: r1) do: [:r | | line c |
+      line := lines at: r + 1.
+      c := {r. Utf8 byteIndexOf: line column: x1. r. Utf8 byteIndexOf: line column: x0. x1}.
+      all add: c.
+      r = r1 ifTrue: [p := c]].
+    self load: p.
+    carets := (all reject: [:c | c == p]) asOrderedCollection.
+    carets isEmpty ifTrue: [carets := nil].
+    self scrollToCursor
+  ]
+  "Maj-flèches en mode rectangle : déplace le coin courant"
+  extendRectangle: key [
+    | r x |
+    r := rect at: 3. x := rect at: 4.
+    key = Key up ifTrue: [r := r - 1 max: 0].
+    key = Key down ifTrue: [r := r + 1 min: lines size - 1].
+    key = Key left ifTrue: [x := x - 1 max: 0].
+    key = Key right ifTrue: [x := x + 1].
+    rect at: 3 put: r; at: 4 put: x.
+    self applyRectangle
+  ]
+  "Alt-clic : ajoute un curseur en (ligne, colonne d'affichage), ou retire celui qui y est"
+  toggleCaretAt: point [
+    | r b all hit c |
+    r := point at: 1.
+    b := Utf8 byteIndexOf: (lines at: r + 1) column: (point at: 2).
+    all := self allCarets.
+    hit := all detect: [:x | (x at: 1) = r and: [(x at: 2) = b]] ifNone: [nil].
+    hit notNil ifTrue: [
+      all size = 1 ifTrue: [^self].
+      all := all reject: [:x | x == hit].
+      ^self setCarets: all primary: all first].
+    c := {r. b. nil. nil. nil}.
+    self setCarets: all , (Array with: c) primary: c
+  ]
+  pointAtX: x y: y [ ^Array with: (((top + y) max: 0) min: lines size - 1) with: (left + x max: 0) ]
+  "sélections et cases des curseurs secondaires"
+  drawCaretsOn: c [
+    | t |
     t := self theme.
-    c fill: c bounds attr: t normal.
-    sel := self hasSelection ifTrue: [self selectionRange] ifFalse: [nil].
-    c lines: lines asArray from: top + 1 x: 0 y: 0 width: c width height: c height attr: t normal
-      mark: 0 markAttr: 0 skip: left ellipsis: false.
-    self highlight ifTrue: [self drawHighlightOn: c].
-    sel isNil ifFalse: [0 to: c height - 1 do: [:y |
+    self carets do: [:k |
+      (self caretHasSelection: k) ifTrue: [self drawSelection: (Array with: ((self startOf: k) at: 1) with: ((self startOf: k) at: 2) with: ((self endOf: k) at: 1) with: ((self endOf: k) at: 2)) on: c].
+      (((k at: 1) between: top and: top + c height - 1)) ifTrue: [ | line x ch |
+        line := lines at: (k at: 1) + 1.
+        x := (Utf8 widthOf: line upTo: (k at: 2)) - left.
+        ch := (k at: 2) < line size
+          ifTrue: [line copyFrom: (k at: 2) + 1 to: (self rightOf: (k at: 2) in: line)]
+          ifFalse: [' '].
+        (x between: 0 and: c width - 1) ifTrue: [c text: ch x: x y: (k at: 1) - top attr: Attr inverse]]]
+  ]
+  drawSelection: sel on: c [
+    | t r line s1 s2 a b |
+    t := self theme.
+    0 to: c height - 1 do: [:y |
       r := top + y.
       r < lines size ifTrue: [
         (r >= (sel at: 1) and: [r <= (sel at: 3)]) ifTrue: [
@@ -872,7 +1171,20 @@ View subclass: TextView [
           a := s1 - left max: 0. b := (s2 - left) min: c width.
           b > a ifTrue: [
             c text: (line copyFrom: (Utf8 byteIndexOf: line column: left + a) + 1 to: (Utf8 byteIndexOf: line column: left + b))
-              x: a y: y width: b - a attr: t selected]]]]].
+              x: a y: y width: b - a attr: t selected]]]]
+  ]
+
+  "--- dessin"
+  drawOn: c [
+    | t line r sel s1 s2 a b |
+    t := self theme.
+    c fill: c bounds attr: t normal.
+    sel := self hasSelection ifTrue: [self selectionRange] ifFalse: [nil].
+    c lines: lines asArray from: top + 1 x: 0 y: 0 width: c width height: c height attr: t normal
+      mark: 0 markAttr: 0 skip: left ellipsis: false.
+    self highlight ifTrue: [self drawHighlightOn: c].
+    sel isNil ifFalse: [self drawSelection: sel on: c].
+    self hasCarets ifTrue: [self drawCaretsOn: c].
     focused ifTrue: [c cursorX: self cursorColumn - left y: row - top]
   ]
 ]
@@ -881,6 +1193,7 @@ View subclass: TextView [
 TextView subclass: LineInput [
   | onAccept history histPos |
   initView [ super initView. history := OrderedCollection new. histPos := 1 ]
+  multiCaretsAllowed [ ^false ]
   onAccept: aBlock [ onAccept := aBlock ]
   history [ ^history ]
   wantsTab [ ^false ]

@@ -58,7 +58,8 @@ View subclass: EditorStatus [
     t := self theme.
     v := editor view.
     c fill: c bounds attr: t status.
-    right := 'ligne ' , (v row + 1) printString , ', col ' , (v cursorColumn + 1) printString ,
+    right := (v caretCount > 1 ifTrue: [v caretCount printString , ' curseurs · '] ifFalse: ['']) ,
+      'ligne ' , (v row + 1) printString , ', col ' , (v cursorColumn + 1) printString ,
       ' · ' , v lineCount printString , ' lignes' , (editor isModified ifTrue: [' · modifié'] ifFalse: ['']).
     c text: ' ' , editor pathString x: 0 y: 0 width: (c width - (Utf8 columnsOf: right) - 1 max: 0) attr: t status.
     c text: right x: (c width - (Utf8 columnsOf: right) max: 0) y: 0 attr: t status
@@ -133,7 +134,11 @@ Object subclass: TextEditor [
   handleKey: ev [
     | c |
     c := Key code: ev.
+    "Alt-Entrée dans la barre de recherche : un curseur sur chaque occurrence"
+    ((Key alt: ev) and: [c = Key enter and: [barMode == #find]]) ifTrue: [self selectAllFound. ^true].
     (Key ctrl: ev) ifTrue: [
+      "Ctrl-D : occurrence suivante (comme Alt-J)"
+      (c = 100 and: [window focusView == view]) ifTrue: [view selectNextOccurrence. ^true].
       c = 110 ifTrue: [self newWindow. ^true].
       c = 111 ifTrue: [self open. ^true].
       c = 115 ifTrue: [self save. ^true].
@@ -306,6 +311,14 @@ Object subclass: TextEditor [
           wrapped
             ifTrue: [(view position: q before: p) not and: [view position: q before: origin]]
             ifFalse: [(view position: q before: p) not or: [view position: q before: origin]]])) printString]]
+  ]
+  "tous les endroits du motif cherché deviennent des curseurs (barre fermée)"
+  selectAllFound [
+    | t n |
+    t := findBar text.
+    findBar deactivate.
+    n := view selectAllOccurrences: t.
+    desktop message: (n = 0 ifTrue: ['Introuvable : ' , t] ifFalse: [n printString , ' curseur(s)'])
   ]
   "Ctrl-L : numéro de ligne dans la barre du haut"
   goToLine [ self openBar: 'Aller à la ligne :' mode: #line initial: (view row + 1) printString keepOpen: false ]
