@@ -169,13 +169,14 @@ Object subclass: Deployer [
       ifFalse: [self modifyClass: cls superclass: sup instVarNames: ivars classVars: cvars]
   ]
   createClass: name superclass: sup instVarNames: ivars classVars: cvars [
-    | c |
+    | c cmd |
     sup instanceFormat = 0 ifFalse: [ivars isEmpty ifFalse: [^self fail: sup name , ' : instances sans variables nommées']].
     c := sup primSubclass: name asSymbol.
     ivars isEmpty ifFalse: [c primInstanceVariableNames: (self joined: ivars)].
     self installClassVars: cvars in: c.
     addedNames add: name.
-    ChangeLog append: (Changes defineCommand: name superclass: sup name asString instVarNames: ivars classVars: cvars).
+    ChangeLog append: (cmd := Changes defineCommand: name superclass: sup name asString instVarNames: ivars classVars: cvars).
+    CodeChanges guard: [CodeChanges live noteClass: name asString old: nil new: c definitionString command: cmd].
     log add: 'classe créée : ' , name.
     ^c
   ]
@@ -197,7 +198,8 @@ Object subclass: Deployer [
   ]
   installClassVars: cvars in: c [ c primClassVariables: (self classVarAssociations: cvars of: c) ]
   modifyClass: cls superclass: sup instVarNames: ivars classVars: cvars [
-    | superChanged ivarsChanged cvarsChanged |
+    | superChanged ivarsChanged cvarsChanged old cmd |
+    old := cls definitionString.
     superChanged := cls superclass ~~ sup.
     ivarsChanged := cls instVarNames asArray ~= (ivars collect: [:n | n asString]) asArray.
     cvarsChanged := (cls classVarNames asArray sort; yourself) ~= ((cvars collect: [:a | a key asString]) asArray sort; yourself).
@@ -205,8 +207,9 @@ Object subclass: Deployer [
       ifTrue: [self reshape: cls superclass: sup instVarNames: ivars classVars: cvars]
       ifFalse: [cvarsChanged ifTrue: [self changeClassVars: cvars of: cls]].
     (superChanged or: [ivarsChanged or: [cvarsChanged]]) ifTrue: [
-      ChangeLog append: (Changes defineCommand: cls name asString superclass: cls superclass name asString
+      ChangeLog append: (cmd := Changes defineCommand: cls name asString superclass: cls superclass name asString
         instVarNames: cls instVarNames classVars: cvars).
+      CodeChanges guard: [CodeChanges live noteClass: cls name asString old: old new: cls definitionString command: cmd].
       log add: 'classe modifiée : ' , cls name].
     ^cls
   ]
@@ -277,6 +280,7 @@ Object subclass: Deployer [
     aClass subclasses isEmpty ifFalse: [^self fail: aClass name , ' a des sous-classes : ' , (aClass subclasses collect: [:c | c name]) printString].
     Smalltalk primRemoveKey: aClass name asString.
     ChangeLog append: (Changes removeClassCommand: aClass name asString).
+    CodeChanges guard: [CodeChanges live noteRemoveClass: aClass name asString old: aClass definitionString].
     log add: 'classe supprimée : ' , aClass name.
     ^aClass
   ]

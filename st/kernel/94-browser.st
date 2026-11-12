@@ -1,0 +1,978 @@
+"Browser façon navigateur internet : chaque endroit visité (classe, côté, méthode) est une
+ BrowserLocation ; BrowserHistory garde les piles précédent / suivant et la liste des visites ; une
+ barre (BrowserBar : ◀ ▶ adresse, volets) en haut ; à droite des volets repliables (BrowserPane) :
+ historique, modifications de l'environnement (journal CodeChanges), résultats de recherche
+ (BrowserSearch)."
+
+"--- un endroit : environnement, classe (par son nom), côté, sélecteur (nil = définition)"
+Object subclass: BrowserLocation [
+  | env className meta selector |
+  BrowserLocation class >> env: anEnvironment className: aString meta: aBoolean selector: aSymbol [
+    ^self new setEnv: anEnvironment className: aString meta: aBoolean selector: aSymbol
+  ]
+  "à partir d'un miroir de méthode"
+  BrowserLocation class >> env: anEnvironment method: aMethodMirror [
+    | c |
+    c := aMethodMirror methodClass.
+    ^self env: anEnvironment className: c instanceSide name asString meta: c isMeta selector: aMethodMirror selector
+  ]
+  "adresse tapée : 'Foo', 'Foo class', 'Foo>>bar', 'Foo class>>bar' (nil si la forme est fausse)"
+  BrowserLocation class >> parse: aString in: anEnvironment [
+    | s i left sel words |
+    s := aString trimSeparators.
+    i := s indexOfSubstring: '>>'.
+    i = 0
+      ifTrue: [left := s. sel := nil]
+      ifFalse: [left := (s copyFrom: 1 to: i - 1) trimSeparators. sel := (s copyFrom: i + 2 to: s size) trimSeparators.
+        sel isEmpty ifTrue: [sel := nil] ifFalse: [sel := sel asSymbol]].
+    words := left substrings.
+    (words size between: 1 and: 2) ifFalse: [^nil].
+    (words size = 2 and: [(words at: 2) ~= 'class']) ifTrue: [^nil].
+    ^self env: anEnvironment className: (words at: 1) meta: words size = 2 selector: sel
+  ]
+  setEnv: anEnvironment className: aString meta: aBoolean selector: aSymbol [
+    env := anEnvironment. className := aString. meta := aBoolean == true. selector := aSymbol
+  ]
+  environment [ ^env ]
+  className [ ^className ]
+  isMeta [ ^meta ]
+  selector [ ^selector ]
+  = other [
+    ^(other isKindOf: BrowserLocation) and: [env == other environment and: [className = other className
+      and: [meta = other isMeta and: [selector = other selector]]]]
+  ]
+  hash [ ^className hash ]
+  ownerName [ ^meta ifTrue: [className , ' class'] ifFalse: [className] ]
+  label [
+    className isNil ifTrue: [^'—'].
+    ^selector isNil ifTrue: [self ownerName] ifFalse: [self ownerName , '>>' , selector]
+  ]
+  printOn: aStream [ aStream nextPutAll: self label ]
+  "miroir de la classe (du bon côté), nil si elle n'existe plus"
+  classMirror [
+    | m |
+    className isNil ifTrue: [^nil].
+    m := env classNamed: className.
+    m isNil ifTrue: [^nil].
+    ^meta ifTrue: [m classSide] ifFalse: [m]
+  ]
+  "la classe et la méthode existent-elles (encore) ?"
+  isValid [
+    | m |
+    m := self classMirror.
+    m isNil ifTrue: [^false].
+    ^selector isNil or: [m includesSelector: selector]
+  ]
+  "même endroit, sans le sélecteur"
+  classLocation [ ^BrowserLocation env: env className: className meta: meta selector: nil ]
+]
+
+"--- historique : précédent / suivant comme un navigateur internet ; visites = tous les endroits
+ vus, dans l'ordre (Limit au plus, sans doublon consécutif)"
+Object subclass: BrowserHistory [
+  | backStack forwardStack current visits |
+  Limit := 200.
+  BrowserHistory class >> new [ ^self basicNew init ]
+  BrowserHistory class >> limit [ ^Limit ]
+  init [ backStack := OrderedCollection new. forwardStack := OrderedCollection new. visits := OrderedCollection new ]
+  current [ ^current ]
+  "nouvelle visite : le suivant est oublié (sans effet si c'est l'endroit courant)"
+  visit: aLocation [
+    (aLocation isNil or: [aLocation className isNil]) ifTrue: [^self].
+    aLocation = current ifTrue: [^self].
+    current isNil ifFalse: [backStack addLast: current. backStack size > Limit ifTrue: [backStack removeFirst]].
+    forwardStack removeAll.
+    current := aLocation.
+    (visits notEmpty and: [visits last = aLocation]) ifFalse: [visits addLast: aLocation].
+    visits size > Limit ifTrue: [visits removeFirst]
+  ]
+  canBack [ ^backStack notEmpty ]
+  canForward [ ^forwardStack notEmpty ]
+  "recule (nil s'il n'y a rien avant) ; rend le nouvel endroit courant"
+  back [
+    self canBack ifFalse: [^nil].
+    forwardStack addLast: current.
+    current := backStack removeLast.
+    ^current
+  ]
+  forward [
+    self canForward ifFalse: [^nil].
+    backStack addLast: current.
+    current := forwardStack removeLast.
+    ^current
+  ]
+  backList [ ^backStack reverse ]
+  forwardList [ ^forwardStack reverse ]
+  "visites, la plus récente d'abord"
+  entries [ ^visits reverse ]
+  size [ ^visits size ]
+  clear [ self init. current := nil ]
+]
+
+"--- recherche dans un environnement. Requêtes : 'texte' (classes et sélecteurs qui le contiennent ;
+ casse ignorée si le texte est en minuscules), jokers * ? (Glob, nom entier), '#sel' (implementors
+ exacts), 'Foo>>' ou 'Foo>>motif' (méthodes de la classe), '/texte' (sources qui contiennent le
+ texte, casse respectée). Résultat : BrowserLocation, classes d'abord puis méthodes, triées."
+Object subclass: BrowserSearch [
+  | env query classes methods title |
+  BrowserSearch class >> in: anEnvironment query: aString [ ^self new setEnv: anEnvironment query: aString ]
+  "résultat fait de miroirs de méthodes (senders, implementors)"
+  BrowserSearch class >> in: anEnvironment methods: aCollection title: aString [
+    ^self new setEnv: anEnvironment methods: aCollection title: aString
+  ]
+  setEnv: anEnvironment methods: aCollection title: aString [
+    env := anEnvironment. query := ''. title := aString.
+    classes := OrderedCollection new.
+    methods := (aCollection collect: [:mm | BrowserLocation env: env method: mm]) asOrderedCollection.
+    self sortResults
+  ]
+  "titre du volet (nil : « Résultats : requête »)"
+  title [ ^title ifNil: ['Résultats : ' , query] ]
+  setEnv: anEnvironment query: aString [ env := anEnvironment. query := aString trimSeparators. self run ]
+  query [ ^query ]
+  classes [ ^classes ]
+  methods [ ^methods ]
+  size [ ^classes size + methods size ]
+  results [ ^classes , methods ]
+  "le motif correspond-il au nom ?"
+  matcher: p [
+    | lower |
+    (p includes: $*) | (p includes: $?) ifTrue: [^[:n | Glob match: p name: n]].
+    lower := p asLowercase.
+    lower = p ifFalse: [^[:n | (n indexOfSubstring: p) > 0]].
+    ^[:n | (n indexOfSubstringIgnoringCase: p) > 0]
+  ]
+  loc: m selector: sel [
+    ^BrowserLocation env: env className: m instanceSide name asString meta: m isMeta selector: sel
+  ]
+  run [
+    | m i |
+    classes := OrderedCollection new.
+    methods := OrderedCollection new.
+    query isEmpty ifTrue: [^self].
+    (query at: 1) = $/ ifTrue: [^self runSource: (query copyFrom: 2 to: query size)].
+    (query at: 1) = $# ifTrue: [
+      (env implementorsOf: (query copyFrom: 2 to: query size) asSymbol) do: [:mm | methods add: (BrowserLocation env: env method: mm)].
+      ^self sortResults].
+    i := query indexOfSubstring: '>>'.
+    i > 0 ifTrue: [^self runIn: (BrowserLocation parse: query in: env) pattern: (query copyFrom: i + 2 to: query size) trimSeparators].
+    m := self matcher: query.
+    env classes do: [:c |
+      (m value: c name asString) ifTrue: [classes add: (self loc: c selector: nil)].
+      (Array with: c with: c classSide) do: [:side |
+        side methodSourcesDo: [:s :src | (m value: s) ifTrue: [methods add: (self loc: side selector: s)]]]].
+    self sortResults
+  ]
+  runIn: aLocation pattern: p [
+    | c m |
+    aLocation isNil ifTrue: [^self].
+    c := aLocation classMirror.
+    c isNil ifTrue: [^self].
+    m := p isEmpty ifTrue: [[:n | true]] ifFalse: [self matcher: p].
+    c selectors do: [:s | (m value: s) ifTrue: [methods add: (self loc: c selector: s)]].
+    self sortResults
+  ]
+  runSource: text [
+    text isEmpty ifTrue: [^self].
+    env classes do: [:c |
+      (Array with: c with: c classSide) do: [:side |
+        side methodSourcesDo: [:s :src |
+          (src notNil and: [(src indexOfSubstring: text) > 0]) ifTrue: [methods add: (self loc: side selector: s)]]]].
+    self sortResults
+  ]
+  sortResults [
+    classes := classes asArray sort: [:a :b | a label <= b label].
+    methods := methods asArray sort: [:a :b | a label <= b label]
+  ]
+]
+
+"--- liste d'un volet : un clic ouvre directement l'élément (une ligne d'en-tête, String, ne s'ouvre pas)"
+ListView subclass: NavList [
+  handleMouse: m [
+    | i |
+    (m isPress and: [m isLeft]) ifFalse: [^super handleMouse: m].
+    i := self top + m y + 1.
+    i > self items size ifTrue: [^true].
+    self selection: i.
+    self open.
+    ^true
+  ]
+]
+
+"--- volet : titre sur la première ligne, liste en dessous"
+View subclass: BrowserPane [
+  | name title list |
+  BrowserPane class >> named: aSymbol title: aString [ ^self new setName: aSymbol title: aString ]
+  | refresher |
+  setName: aSymbol title: aString [ name := aSymbol. title := aString. list := NavList new. list parent: self ]
+  "[ ] évalué avant chaque dessin (contenu relu s'il a changé)"
+  refresher: aBlock [ refresher := aBlock ]
+  name [ ^name ]
+  title [ ^title ]
+  title: aString [ title := aString ]
+  list [ ^list ]
+  children [ ^Array with: list ]
+  layout [ list bounds: (Rect x: 0 y: 1 width: bounds width height: (bounds height - 1 max: 0)) ]
+  drawOn: c [
+    | a |
+    refresher isNil ifFalse: [refresher value].
+    a := list hasFocus ifTrue: [self theme titleFocus] ifFalse: [self theme title].
+    c fill: (Rect x: 0 y: 0 width: c width height: 1) attr: a.
+    c text: title x: 0 y: 0 width: c width attr: a.
+    self drawChildrenOn: c
+  ]
+]
+
+"--- cadre du Browser : la barre sur la première ligne, le corps dessous (sans trait de séparation)"
+View subclass: BrowserFrame [
+  | bar body |
+  bar: aView [ bar := aView. bar parent: self ]
+  bar [ ^bar ]
+  body: aView [ body := aView. body parent: self. self layout ]
+  body [ ^body ]
+  children [ ^body isNil ifTrue: [Array with: bar] ifFalse: [Array with: bar with: body] ]
+  layout [
+    bar isNil ifFalse: [bar bounds: (Rect x: 0 y: 0 width: bounds width height: 1)].
+    body isNil ifFalse: [body bounds: (Rect x: 0 y: 1 width: bounds width height: (bounds height - 1 max: 0))]
+  ]
+  drawOn: c [ self drawChildrenOn: c ]
+]
+
+"--- barre de navigation : ◀ ▶, adresse (clic : en taper une), boutons des volets à droite"
+View subclass: BrowserBar [
+  | browser zones |
+  browser: aBrowser [ browser := aBrowser ]
+  "boutons des volets : (nom libellé)"
+  buttons [ ^#(#(#history 'Historique') #(#changes 'Modifications') #(#results 'Résultats')) ]
+  drawOn: c [
+    | t a x h dim on right w |
+    t := self theme.
+    a := t status.
+    dim := Attr with: a fg: 8.
+    on := a + Attr bold + Attr underline.
+    c fill: c bounds attr: a.
+    h := browser history.
+    zones := OrderedCollection new.
+    c text: '◀' x: 1 y: 0 attr: (h canBack ifTrue: [a + Attr bold] ifFalse: [dim]).
+    zones add: (Array with: 0 with: 2 with: #back).
+    c text: '▶' x: 3 y: 0 attr: (h canForward ifTrue: [a + Attr bold] ifFalse: [dim]).
+    zones add: (Array with: 3 with: 4 with: #forward).
+    "boutons des volets, de droite à gauche"
+    right := c width.
+    self buttons reverseDo: [:b | | lbl |
+      lbl := b at: 2.
+      w := Utf8 columnsOf: lbl.
+      (right - w - 1) > 20 ifTrue: [
+        right := right - w - 1.
+        c text: lbl x: right y: 0 attr: ((browser isPaneShown: (b at: 1)) ifTrue: [on] ifFalse: [a]).
+        zones add: (Array with: right with: right + w with: (b at: 1))]].
+    x := 6.
+    c text: browser location label x: x y: 0 width: (right - x - 1 max: 0) attr: a.
+    zones add: (Array with: x with: right - 1 with: #address)
+  ]
+  handleMouse: m [
+    | z |
+    (m isPress and: [m isLeft]) ifFalse: [^true].
+    zones isNil ifTrue: [^true].
+    z := zones detect: [:e | m x >= (e at: 1) and: [m x < (e at: 2)]] ifNone: [nil].
+    z isNil ifTrue: [^true].
+    browser barClicked: (z at: 3).
+    ^true
+  ]
+]
+
+"--- Browser : barre de navigation ; classes (hiérarchie) | côté instance/classe | sélecteurs, source
+ en dessous ; volets repliables à droite (historique Alt-H, modifications Alt-C, résultats Alt-F).
+ Ctrl-S compile le texte dans la classe (côté) choisie ; Alt-, / Alt-. précédent / suivant ; Ctrl-L
+ aller à une adresse ; Ctrl-F rechercher ; menu : supprimer, senders, implementors…
+ Il travaille sur un environnement de miroirs (93-mirror.st) : le système vivant par défaut,
+ openIn:on: pour un autre (titre « Navigateur : nom »). current = miroir de la classe choisie."
+Object subclass: Browser [
+  | desktop window classList sideList selList source current isMeta env problemList changesTool lastBootstrap
+    history navigating frame bar main panes shown lastSearch changesVersion |
+  "volets affichés à l'ouverture (#history #changes #results)"
+  DefaultPanes := #().
+  Browser class >> defaultPanes [ ^DefaultPanes ]
+  Browser class >> defaultPanes: anArray [ DefaultPanes := anArray asArray ]
+  Browser class >> openIn: aDesktop [ ^self openIn: aDesktop on: LiveEnvironment default ]
+  Browser class >> openIn: aDesktop on: anEnvironment [ ^aDesktop sync: [self new openIn: aDesktop on: anEnvironment] ]
+  environment [ ^env ]
+  "dernière liste de problèmes ouverte par verifyModel (MethodList), nil si aucune"
+  problemList [ ^problemList ]
+  window [ ^window ]
+  classList [ ^classList ]
+  sideList [ ^sideList ]
+  selList [ ^selList ]
+  source [ ^source ]
+  current [ ^current ]
+  "miroir de la classe choisie, côté instance ou côté classe"
+  target [ current isNil ifTrue: [^nil]. ^isMeta ifTrue: [current classSide] ifFalse: [current] ]
+  openIn: aDesktop on: anEnvironment [
+    | top split |
+    desktop := aDesktop.
+    env := anEnvironment.
+    isMeta := false.
+    classList := ListView new.
+    classList displayBlock: [:a | (String new: a value * 2 withAll: (Character value: 32)), a key name].
+    classList onSelect: [:a | self classSelected: (a isNil ifTrue: [nil] ifFalse: [a key])].
+    sideList := ListView new.
+    sideList items: #('instance' 'classe').
+    sideList onSelect: [:s | isMeta := s = 'classe'. self refreshSelectors. self noteLocation].
+    selList := ListView new.
+    selList onSelect: [:sel | self selectorSelected: sel].
+    source := TextView new.
+    source highlight: true.
+    top := SplitView horizontal: (Array with: classList with: sideList with: selList).
+    top weights: #(3 -9 3).
+    split := SplitView vertical: (Array with: top with: source).
+    split weights: #(2 3).
+    main := split.
+    history := BrowserHistory new.
+    navigating := false.
+    self makePanes.
+    bar := BrowserBar new browser: self.
+    frame := BrowserFrame new.
+    frame bar: bar.
+    frame body: main.
+    window := desktop open: frame title: (env isLive ifTrue: ['Navigateur'] ifFalse: ['Navigateur : ' , env name]).
+    window onKey: [:ev | self handleKey: ev].
+    window menuBlock: [self menuEntries].
+    classList items: self hierarchy.
+    sideList selection: 1.
+    DefaultPanes do: [:n | self showPane: n].
+    window focusView: classList.
+    ^self
+  ]
+
+  "--- navigation"
+  history [ ^history ]
+  "l'endroit affiché"
+  location [
+    ^BrowserLocation env: env className: (current isNil ifTrue: [nil] ifFalse: [current instanceSide name asString])
+      meta: isMeta selector: selList selectedItem
+  ]
+  "après chaque choix de l'utilisateur dans les listes : nouvelle visite"
+  noteLocation [
+    navigating == true ifTrue: [^self].
+    history isNil ifTrue: [^self].
+    history visit: self location.
+    self locationChanged
+  ]
+  locationChanged [
+    (self isPaneShown: #history) ifTrue: [self refreshHistory].
+    desktop isNil ifFalse: [desktop invalidate]
+  ]
+  "affiche l'endroit (sans visite) ; faux s'il n'existe plus"
+  goTo: aLocation [
+    aLocation isValid ifFalse: [desktop message: 'Introuvable : ' , aLocation label. ^false].
+    navigating := true.
+    [self showLocation: aLocation] ensure: [navigating := false].
+    self locationChanged.
+    ^true
+  ]
+  showLocation: aLocation [
+    | m |
+    m := aLocation classMirror instanceSide.
+    "classe créée depuis : la hiérarchie est relue"
+    (classList items anySatisfy: [:a | a key = m]) ifFalse: [classList items: self hierarchy].
+    self selectClass: m.
+    sideList selection: (aLocation isMeta ifTrue: [2] ifFalse: [1]).
+    self refreshSelectors.
+    aLocation selector isNil
+      ifTrue: [selList selection: 0. source text: self definition]
+      ifFalse: [selList selectItem: aLocation selector]
+  ]
+  "aller à un endroit (lien d'un volet, adresse tapée) : c'est une visite"
+  navigateTo: aLocation [
+    (self goTo: aLocation) ifFalse: [^false].
+    history visit: self location.
+    self locationChanged.
+    ^true
+  ]
+  back [
+    | l |
+    history canBack ifFalse: [^desktop message: 'Rien avant'].
+    l := history back.
+    self goTo: l
+  ]
+  forward [
+    | l |
+    history canForward ifFalse: [^desktop message: 'Rien après'].
+    l := history forward.
+    self goTo: l
+  ]
+  "adresse tapée (Ctrl-L, clic sur l'adresse)"
+  promptAddress [
+    desktop prompt: 'Aller à :' initial: self location label then: [:t | self goToAddress: t]
+  ]
+  goToAddress: aString [
+    | l |
+    l := BrowserLocation parse: aString in: env.
+    l isNil ifTrue: [^desktop message: 'Adresse invalide : ' , aString].
+    ^self navigateTo: l
+  ]
+  barClicked: aSymbol [
+    aSymbol == #back ifTrue: [^self back].
+    aSymbol == #forward ifTrue: [^self forward].
+    aSymbol == #address ifTrue: [^self promptAddress].
+    ^self togglePane: aSymbol
+  ]
+
+  "--- volets (à droite, empilés ; le panneau disparaît s'ils sont tous cachés)"
+  makePanes [
+    | h c r |
+    shown := OrderedCollection new.
+    panes := Dictionary new.
+    h := BrowserPane named: #history title: 'Historique'.
+    h list onOpen: [:l | (l isKindOf: BrowserLocation) ifTrue: [self navigateTo: l]].
+    c := BrowserPane named: #changes title: 'Modifications'.
+    c list onOpen: [:e | (e isKindOf: CodeChange) ifTrue: [self openChange: e]].
+    c refresher: [self checkChanges].
+    r := BrowserPane named: #results title: 'Résultats'.
+    r list onOpen: [:l | (l isKindOf: BrowserLocation) ifTrue: [self navigateTo: l]].
+    panes at: #history put: h; at: #changes put: c; at: #results put: r
+  ]
+  pane: aSymbol [ ^panes at: aSymbol ]
+  paneNames [ ^#(#history #changes #results) ]
+  isPaneShown: aSymbol [ ^shown notNil and: [shown includes: aSymbol] ]
+  shownPanes [ ^shown asArray ]
+  togglePane: aSymbol [ (self isPaneShown: aSymbol) ifTrue: [self hidePane: aSymbol] ifFalse: [self showPane: aSymbol] ]
+  showPane: aSymbol [
+    (self paneNames includes: aSymbol) ifFalse: [^self].
+    (self isPaneShown: aSymbol) ifTrue: [^self].
+    shown add: aSymbol.
+    "ordre fixe de haut en bas"
+    shown := (self paneNames select: [:n | shown includes: n]) asOrderedCollection.
+    self refreshPane: aSymbol.
+    self rebuild
+  ]
+  hidePane: aSymbol [
+    | f |
+    (self isPaneShown: aSymbol) ifFalse: [^self].
+    f := window isNil ifTrue: [nil] ifFalse: [window focusView].
+    shown remove: aSymbol.
+    self rebuild.
+    (f notNil and: [f == (self pane: aSymbol) list]) ifTrue: [window focusView: classList]
+  ]
+  "ouvre le volet et lui donne le focus (Alt-H… sur un volet caché)"
+  focusPane: aSymbol [
+    self showPane: aSymbol.
+    window focusView: (self pane: aSymbol) list
+  ]
+  rebuild [
+    | side |
+    frame isNil ifTrue: [^self].
+    shown isEmpty
+      ifTrue: [frame body: main]
+      ifFalse: [
+        side := shown size = 1
+          ifTrue: [self pane: shown first]
+          ifFalse: [SplitView vertical: (shown collect: [:n | self pane: n]) asArray].
+        frame body: ((SplitView horizontal: (Array with: main with: side)) weights: #(2 1); yourself)].
+    desktop isNil ifFalse: [desktop invalidate]
+  ]
+  refreshPane: aSymbol [
+    aSymbol == #history ifTrue: [^self refreshHistory].
+    aSymbol == #changes ifTrue: [^self refreshChanges].
+    aSymbol == #results ifTrue: [^self refreshResults]
+  ]
+  "visites, la plus récente d'abord ; ▸ = endroit courant"
+  refreshHistory [
+    | p cur |
+    p := self pane: #history.
+    cur := history current.
+    p list displayBlock: [:l | (l = cur ifTrue: ['▸ '] ifFalse: ['  ']) , l label].
+    p list items: history entries.
+    p title: 'Historique (' , history size printString , ')'
+  ]
+  "journal de l'environnement, le plus récent d'abord ; relu au dessin s'il a changé"
+  refreshChanges [
+    | p j |
+    p := self pane: #changes.
+    j := env journal.
+    changesVersion := j version.
+    p list displayBlock: [:e | e label].
+    p list items: j entries reverse asArray.
+    p title: 'Modifications (' , j size printString , ')'
+  ]
+  checkChanges [
+    ((self isPaneShown: #changes) and: [changesVersion ~= env journal version]) ifTrue: [self refreshChanges]
+  ]
+  refreshResults [
+    | p items |
+    p := self pane: #results.
+    lastSearch isNil ifTrue: [p list items: #(). p title: 'Résultats'. ^self].
+    items := OrderedCollection new.
+    lastSearch classes isEmpty ifFalse: [
+      items add: '— classes (' , lastSearch classes size printString , ')'.
+      items addAll: lastSearch classes].
+    lastSearch methods isEmpty ifFalse: [
+      items add: '— méthodes (' , lastSearch methods size printString , ')'.
+      items addAll: lastSearch methods].
+    p list displayBlock: [:e | (e isKindOf: BrowserLocation) ifTrue: [e label] ifFalse: [e]].
+    p list items: items.
+    p list selection: 0.
+    p title: lastSearch title , ' (' , lastSearch size printString , ')'
+  ]
+
+  "--- modifications (journal de l'environnement)"
+  "va à l'élément modifié (sa classe si la méthode a été supprimée)"
+  openChange: aCodeChange [
+    | c l |
+    c := aCodeChange change.
+    l := BrowserLocation env: env className: c className meta: c isClassSide
+      selector: (c isMethodChange ifTrue: [c selector] ifFalse: [nil]).
+    l isValid ifFalse: [l := l classLocation].
+    l isValid ifFalse: [^desktop message: 'Introuvable : ' , c className].
+    self navigateTo: l
+  ]
+  selectedChange [
+    | e |
+    (self isPaneShown: #changes) ifFalse: [^nil].
+    e := (self pane: #changes) list selectedItem.
+    ^(e isKindOf: CodeChange) ifTrue: [e] ifFalse: [nil]
+  ]
+  "différence de la modification choisie, dans une fenêtre en lecture seule"
+  showChangeDiff [
+    | e t |
+    e := self selectedChange.
+    e isNil ifTrue: [^desktop message: 'Choisir une modification (volet Modifications)'].
+    t := TextView new.
+    t text: e change displayText.
+    t readOnly: true.
+    ^desktop open: t title: 'Différence : ' , e change label
+  ]
+  "écrit les modifications en changeset (commandes Changes, relues par « Ouvrir un changeset… »)"
+  exportChanges [
+    env journal isEmpty ifTrue: [^desktop message: 'Aucune modification'].
+    desktop prompt: 'Enregistrer les modifications sous :' initial: 'changes.st' then: [:p |
+      p isEmpty ifFalse: [self exportChangesTo: p]]
+  ]
+  exportChangesTo: aPath [
+    | err |
+    err := nil.
+    [Fs write: aPath with: env journal commandText] on: Error do: [:e | err := e messageText].
+    err isNil ifFalse: [^desktop message: 'Erreur : ' , err].
+    desktop message: env journal size printString , ' modification(s) enregistrée(s) : ' , (Fs absolute: aPath)
+  ]
+  clearChanges [
+    desktop confirm: 'Vider le journal des modifications ?' then: [:ok |
+      ok ifTrue: [env journal clear. self refreshChanges. desktop invalidate]]
+  ]
+
+  "--- recherche"
+  lastSearch [ ^lastSearch ]
+  promptSearch [
+    desktop prompt: 'Rechercher (texte, *, #sel, Foo>>, /source) :'
+      initial: (lastSearch isNil ifTrue: [''] ifFalse: [lastSearch query]) then: [:t | self search: t]
+  ]
+  "calcul dans un processus à part (ToolJob) ; le résultat remplit le volet Résultats"
+  search: aString [
+    aString trimSeparators isEmpty ifTrue: [^self].
+    window title: self titleString , ' *'.
+    ToolJob run: [BrowserSearch in: env query: aString] in: desktop then: [:r |
+      window title: self titleString.
+      (r isKindOf: BrowserSearch)
+        ifTrue: [self showResults: r]
+        ifFalse: [desktop message: 'Recherche interrompue']]
+  ]
+  showResults: aSearch [
+    lastSearch := aSearch.
+    self showPane: #results.
+    self refreshResults.
+    desktop message: aSearch size printString , ' résultat(s)'.
+    ^aSearch
+  ]
+  "senders / implementors du sélecteur choisi, dans le volet Résultats"
+  searchSenders [
+    | sel |
+    sel := selList selectedItem.
+    sel isNil ifTrue: [^desktop message: 'Choisir une méthode'].
+    ^self showResults: (BrowserSearch in: env methods: (env sendersOf: sel) title: 'Senders de ' , sel)
+  ]
+  searchImplementors [
+    | sel |
+    sel := selList selectedItem.
+    sel isNil ifTrue: [^desktop message: 'Choisir une méthode'].
+    ^self showResults: (BrowserSearch in: env methods: (env implementorsOf: sel) title: 'Implementors de ' , sel)
+  ]
+  titleString [ ^env isLive ifTrue: ['Navigateur'] ifFalse: ['Navigateur : ' , env name] ]
+  "classes en ordre hiérarchique : Associations miroir de classe -> profondeur"
+  hierarchy [
+    | all kids roots r |
+    all := env classes.
+    kids := Dictionary new.
+    roots := OrderedCollection new.
+    all do: [:c | kids at: c put: OrderedCollection new].
+    all do: [:c |
+      (c superclass isNil or: [(kids includesKey: c superclass) not])
+        ifTrue: [roots add: c]
+        ifFalse: [(kids at: c superclass) add: c]].
+    r := OrderedCollection new.
+    roots do: [:c | self add: c depth: 0 kids: kids into: r].
+    ^r
+  ]
+  add: c depth: d kids: kids into: r [
+    r add: c -> d.
+    (kids at: c ifAbsent: [#()]) do: [:k | self add: k depth: d + 1 kids: kids into: r]
+  ]
+  "choisit une classe : miroir, ou classe du système (cherchée par son nom dans l'environnement)"
+  selectClass: aClassOrMirror [
+    | m items |
+    m := aClassOrMirror isClassMirror
+      ifTrue: [aClassOrMirror]
+      ifFalse: [env classNamed: aClassOrMirror instanceClass name asString].
+    m isNil ifTrue: [^self].
+    (aClassOrMirror isClassMirror not and: [aClassOrMirror isMeta]) ifTrue: [m := m classSide].
+    items := classList items.
+    1 to: items size do: [:i | (items at: i) key = m instanceSide ifTrue: [classList selection: i]].
+    m isMeta ifTrue: [sideList selection: 2]
+  ]
+  classSelected: aMirror [
+    current := aMirror.
+    self refreshSelectors.
+    selList selection: 0.
+    source text: self definition.
+    self noteLocation
+  ]
+  definition [
+    | s |
+    current isNil ifTrue: [^''].
+    s := WriteStream on: (String new: 64).
+    s nextPutAll: (current superclass isNil ifTrue: ['nil'] ifFalse: [current superclass name]);
+      nextPutAll: ' subclass: '; nextPutAll: current name; nextPutAll: ' ['; nl.
+    current instVarNames isEmpty ifFalse: [
+      s nextPutAll: '  |'.
+      current instVarNames do: [:n | s space; nextPutAll: n].
+      s nextPutAll: ' |'; nl].
+    current classVarNames do: [:n | s nextPutAll: '  '; nextPutAll: n; nextPutAll: ' := nil.'; nl].
+    s nextPut: $].
+    ^s contents
+  ]
+  refreshSelectors [
+    | t sel |
+    t := self target.
+    sel := selList selectedItem.
+    selList items: (t isNil ifTrue: [#()] ifFalse: [t selectors]).
+    sel isNil ifFalse: [selList selectItem: sel]
+  ]
+  selectorSelected: aSymbol [
+    aSymbol isNil
+      ifTrue: [source text: self definition]
+      ifFalse: [source text: (self target sourceAt: aSymbol)].
+    self noteLocation
+  ]
+  "le texte est-il une définition de classe (Super subclass: Nom [ … ]) ? l'élément analysé
+   (voir ModelEnvironment class>>primParse:) ou nil"
+  definitionItem: aString [
+    | items |
+    items := ModelEnvironment primParse: aString.
+    (items size = 1 and: [((items at: 1) at: 1) == #class and: [((items at: 1) at: 2) = 0]]) ifFalse: [^nil].
+    ^items at: 1
+  ]
+  "une définition crée ou modifie la classe : dans un modèle (le modèle seul change) ou dans le
+   système vivant (Deployer : création, variables de classe, changement de forme avec migration des
+   instances, après vérification) ; renvoie le miroir de la classe ou nil"
+  acceptDefinition: item [
+    | failed name existed |
+    (item at: 7) isEmpty ifFalse: [desktop message: 'Une définition ne contient pas de méthodes (Ctrl-S sur chaque méthode)'. ^nil].
+    (item at: 3) isNil ifTrue: [desktop message: 'Superclasse nécessaire'. ^nil].
+    name := item at: 4.
+    existed := (env classNamed: name) notNil.
+    failed := env isLive
+      ifTrue: [self defineLive: item]
+      ifFalse: [self defineInModel: item].
+    failed isNil ifFalse: [desktop message: failed. ^nil].
+    classList items: self hierarchy.
+    self selectClass: (env classNamed: name).
+    selList selection: 0.
+    desktop message: (existed ifTrue: ['Classe modifiée : '] ifFalse: ['Classe créée : ']) , name.
+    ^env classNamed: name
+  ]
+  "nil si réussi, sinon le message"
+  defineLive: item [
+    | failed |
+    failed := nil.
+    [Deployer new defineClass: (item at: 4) superclass: (item at: 3) instVarNames: (item at: 5)
+       classVars: ((item at: 6) collect: [:p | (p at: 1) -> (p at: 2)])]
+      on: DeployError do: [:e | failed := e messageText].
+    ^failed isNil ifTrue: [nil] ifFalse: ['Refusé : ' , failed]
+  ]
+  defineInModel: item [
+    | c failed name existing oldVars |
+    (env respondsTo: #defineClass:superclass:instVarNames:classVarNames:unit:)
+      ifFalse: [^'Cet environnement ne sait pas définir de classes'].
+    name := item at: 4.
+    existing := env modelClassNamed: name.
+    oldVars := existing isNil ifTrue: [#()] ifFalse: [existing classVarNames].
+    failed := nil.
+    c := [env defineClass: name superclass: (item at: 3) instVarNames: (item at: 5)
+            classVarNames: ((item at: 6) collect: [:p | p at: 1]) unit: name , '.st']
+      on: ModelError do: [:e | failed := e messageText. nil].
+    failed isNil ifFalse: [^'Erreur : ' , failed].
+    "valeur initiale des seules nouvelles variables de classe (la définition affichée montre nil)"
+    (item at: 6) do: [:p |
+      (oldVars includes: (p at: 1)) ifFalse: [c addClassVar: (p at: 1) init: (p at: 2)]].
+    ^nil
+  ]
+  "supprime la classe choisie (confirmation) : système vivant (Deployer : sans sous-classes, pas du
+   runtime) ou modèle"
+  removeClassSelected [
+    | n |
+    current isNil ifTrue: [^desktop message: 'Choisir une classe'].
+    n := current instanceSide name.
+    desktop confirm: 'Supprimer la classe ' , n , ' ?' then: [:ok | ok ifTrue: [self removeClassNamed: n]]
+  ]
+  removeClassNamed: n [
+    | failed |
+    failed := nil.
+    env isLive
+      ifTrue: [[Deployer new removeClass: (Smalltalk at: n)] on: DeployError do: [:e | failed := e messageText]]
+      ifFalse: [
+        (env respondsTo: #removeClassNamed:)
+          ifTrue: [env removeClassNamed: n]
+          ifFalse: [failed := 'cet environnement ne sait pas supprimer de classes']].
+    failed isNil ifFalse: [^desktop message: 'Refusé : ' , failed].
+    current := nil.
+    classList items: self hierarchy.
+    source text: ''.
+    desktop message: 'Classe supprimée : ' , n
+  ]
+  "compile le texte source dans la cible (ou applique une définition de classe) ; renvoie le miroir
+   de la méthode (ou de la classe) ou nil"
+  accept [
+    | t m err item |
+    item := self definitionItem: source text.
+    item isNil ifFalse: [^self acceptDefinition: item].
+    t := self target.
+    t isNil ifTrue: [desktop message: 'Choisir une classe'. ^nil].
+    err := nil.
+    m := t compile: source text ifFail: [:e | err := e. nil].
+    err isNil ifFalse: [desktop message: 'Erreur : ', err messageText. ^nil].
+    self refreshSelectors.
+    selList selectItem: m selector.
+    desktop message: 'Compilé : ', m printString , (self warningText: m warnings).
+    ^m
+  ]
+  warningText: names [
+    | s first |
+    names isEmpty ifTrue: [^''].
+    s := WriteStream on: (String new: 32).
+    first := true.
+    names do: [:n | first ifFalse: [s nextPutAll: ', ']. first := false. s nextPutAll: n].
+    ^' (attention : ' , s contents , (names size = 1 ifTrue: [' inconnu)'] ifFalse: [' inconnus)'])
+  ]
+  "vérifie tout le modèle (dans un processus de calcul : le bureau reste disponible) ; la liste des
+   méthodes en erreur ou avec des avertissements s'ouvre ensuite"
+  verifyModel [
+    (env respondsTo: #verify) ifFalse: [^desktop message: 'Rien à vérifier : système vivant'].
+    desktop message: 'Vérification du modèle…'.
+    ToolJob run: [[env verify] on: Error do: [:e | 'Erreur : ' , e messageText]] in: desktop then: [:problems | self showProblems: problems]
+  ]
+  "changements du modèle par rapport au système vivant (calcul par ToolJob), dans un ChangesTool"
+  showDifferences [
+    (env isLive or: [(env respondsTo: #verify) not]) ifTrue: [^desktop message: 'Pas de modèle à comparer'].
+    desktop message: 'Comparaison avec le système vivant…'.
+    ToolJob run: [[ChangeList from: LiveEnvironment default to: env] on: Error do: [:e | 'Erreur : ' , e messageText]]
+      in: desktop then: [:r | self showChanges: r]
+  ]
+  "écrit le modèle dans un répertoire et démarre ce noyau dans un processus séparé (Bootstrap,
+   calcul par ToolJob) ; le compte rendu s'ouvre dans une fenêtre"
+  bootstrap [
+    (env isLive or: [(env respondsTo: #writeTo:) not]) ifTrue: [^desktop message: 'Pas de modèle à écrire'].
+    desktop prompt: 'Répertoire du nouveau noyau :' initial: 'bootstrap' then: [:p |
+      p isEmpty ifFalse: [self bootstrapIn: p]]
+  ]
+  bootstrapIn: aPath [
+    | b |
+    b := (Bootstrap on: env) directory: aPath; yourself.
+    desktop message: 'Bootstrap : écriture et démarrage du noyau…'.
+    ToolJob run: [[b run. b] on: Error do: [:e | 'Erreur : ' , e messageText]] in: desktop then: [:r | self showBootstrap: r]
+  ]
+  "dernier compte rendu de bootstrap (Bootstrap), nil si aucun"
+  lastBootstrap [ ^lastBootstrap ]
+  showBootstrap: r [
+    | v |
+    (r isKindOf: String) ifTrue: [^desktop message: r].
+    lastBootstrap := r.
+    v := TextView new.
+    v text: r report.
+    v readOnly: true.
+    desktop open: v title: 'Bootstrap : ' , (r succeeded ifTrue: ['réussi'] ifFalse: ['échec']).
+    desktop message: (r succeeded ifTrue: ['Bootstrap réussi'] ifFalse: ['Bootstrap en échec (code ' , r status printString , ')'])
+  ]
+  "dernière fenêtre de différences (ChangesTool), nil si aucune"
+  changesTool [ ^changesTool ]
+  showChanges: aChangeList [
+    (aChangeList isKindOf: String) ifTrue: [^desktop message: aChangeList].
+    (aChangeList isKindOf: ChangeList) ifFalse: [^desktop message: 'Comparaison interrompue'].
+    aChangeList isEmpty ifTrue: [^desktop message: 'Aucune différence avec le système vivant'].
+    changesTool := ChangesTool openIn: desktop changes: aChangeList
+      title: 'Différences : ' , env name , ' (' , aChangeList size printString , ')'.
+    desktop message: aChangeList size printString , ' changement(s)'
+  ]
+  showProblems: problems [
+    | notes ms |
+    (problems isKindOf: String) ifTrue: [^desktop message: problems].
+    (problems isKindOf: Collection) ifFalse: [^desktop message: 'Vérification interrompue'].
+    problems isEmpty ifTrue: [^desktop message: 'Modèle vérifié : aucun problème'].
+    notes := Dictionary new.
+    ms := OrderedCollection new.
+    problems do: [:a |
+      (notes includesKey: a key) ifFalse: [ms add: a key].
+      (notes at: a key ifAbsentPut: [OrderedCollection new]) add: a value].
+    problemList := MethodList openIn: desktop title: 'Problèmes du modèle (' , ms size printString , ')' methods: ms notes: notes.
+    desktop message: problems size printString , ' problème(s) dans ' , ms size printString , ' méthode(s)'
+  ]
+  removeSelected [
+    | sel |
+    sel := selList selectedItem.
+    sel isNil ifTrue: [^self].
+    self target removeSelector: sel.
+    self refreshSelectors.
+    source text: self definition.
+    desktop message: 'Supprimé : ', sel
+  ]
+  sendersOfSelected [
+    | sel |
+    sel := selList selectedItem.
+    sel isNil ifFalse: [MethodList openIn: desktop title: 'Senders de ', sel methods: (env sendersOf: sel)]
+  ]
+  implementorsOfSelected [
+    | sel |
+    sel := selList selectedItem.
+    sel isNil ifFalse: [MethodList openIn: desktop title: 'Implementors de ', sel methods: (env implementorsOf: sel)]
+  ]
+  menuEntries [
+    | r |
+    r := OrderedCollection new.
+    r add: 'Accepter (Ctrl-S)' -> [self accept];
+      add: 'Nouvelle méthode' -> [self newMethod].
+    r add: 'Nouvelle classe' -> [self newClass].
+    env isLive ifFalse: [
+      r add: 'Vérifier le modèle' -> [self verifyModel];
+        add: 'Différences avec le système vivant' -> [self showDifferences];
+        add: 'Bootstrap (écrire et essayer)…' -> [self bootstrap]].
+    r add: 'Supprimer la méthode' -> [self removeSelected];
+      add: 'Supprimer la classe…' -> [self removeClassSelected];
+      add: 'Précédent (Alt-,)' -> [self back];
+      add: 'Suivant (Alt-.)' -> [self forward];
+      add: 'Aller à… (Ctrl-L)' -> [self promptAddress];
+      add: 'Rechercher… (Ctrl-F)' -> [self promptSearch];
+      add: 'Senders' -> [self searchSenders];
+      add: 'Implementors' -> [self searchImplementors];
+      add: 'Senders (fenêtre)' -> [self sendersOfSelected];
+      add: 'Implementors (fenêtre)' -> [self implementorsOfSelected];
+      add: 'Affichage ▸' -> self viewEntries;
+      add: 'Modifications ▸' -> self changesEntries;
+      add: 'Enregistrer la classe (fileOut)' -> [self fileOutCurrent];
+      add: 'Aide du navigateur' -> [self showHelp].
+    env isLive ifTrue: [
+      r add: 'Copie du système (modèle)' -> [self openModelCopy];
+        add: 'Ouvrir un changeset…' -> [self openChangeset]].
+    ^r asArray
+  ]
+  "modèle de méthode dans le panneau (Ctrl-S l'ajoute à la classe choisie)"
+  newMethod [
+    current isNil ifTrue: [^desktop message: 'Choisir une classe'].
+    selList selection: 0.
+    source text: 'nouvelleMethode [
+  ^self
+]'.
+    window focusView: source
+  ]
+  "modèle de définition de classe (sous-classe de la classe choisie)"
+  newClass [
+    selList selection: 0.
+    source text: (current isNil ifTrue: ['Object'] ifFalse: [current instanceSide name]) , ' subclass: NouvelleClasse [
+]'.
+    window focusView: source
+  ]
+  "ouvre un changeset enregistré (commandes Changes) dans un ChangesTool"
+  openChangeset [
+    desktop prompt: 'Changeset à ouvrir :' initial: 'changes.st' then: [:p |
+      p isEmpty ifFalse: [ChangesTool openIn: desktop file: p]]
+  ]
+  "Browser sur une copie du système vivant (les modifications restent dans la copie)"
+  openModelCopy [ ^Browser openIn: desktop on: ModelEnvironment fromLive ]
+  "écrit la classe courante dans Nom.st (répertoire courant du processus)"
+  fileOutCurrent [
+    | p |
+    current isNil ifTrue: [^desktop message: 'Choisir une classe'].
+    p := current fileOut.
+    desktop message: 'Enregistré : ', (Fs absolute: p)
+  ]
+  helpText [
+    ^'Navigateur de classes
+
+Navigation (comme un navigateur internet)
+  Alt-,  Alt-.     précédent / suivant (◀ ▶ de la barre)
+  Ctrl-L           aller à une adresse : Foo, Foo class, Foo>>sel, Foo class>>sel
+                   (aussi : clic sur l''adresse)
+
+Volets à droite (clic sur leur nom dans la barre, ou menu Affichage)
+  Alt-H            historique des visites (▸ = endroit courant)
+  Alt-C            modifications du code (journal de la session, ou du modèle)
+                   d : différence ; menu Modifications : changeset, vider
+  Alt-F            résultats de recherche
+  Une touche de volet l''affiche et lui donne le focus ; de nouveau : le cache.
+  Entrée ou clic sur un élément : y aller.
+
+Recherche (Ctrl-F)
+  texte            classes et sélecteurs qui le contiennent (minuscules : casse ignorée)
+  * ?              jokers (nom entier)
+  #sel             implementors exacts
+  Foo>>  Foo>>m*   méthodes de la classe
+  /texte           sources qui contiennent le texte
+  Senders / Implementors (menu) : dans le volet Résultats
+
+Édition
+  Ctrl-S           compiler la méthode ou appliquer la définition de classe'
+  ]
+  showHelp [
+    | t |
+    t := TextView new.
+    t text: self helpText.
+    t readOnly: true.
+    ^desktop open: t title: 'Aide du navigateur'
+  ]
+  "sous-menu des volets (✓ = affiché)"
+  viewEntries [
+    | mark |
+    mark := [:n :l | ((self isPaneShown: n) ifTrue: ['✓ '] ifFalse: ['  ']) , l].
+    ^{(mark value: #history value: 'Historique (Alt-H)') -> [self togglePane: #history].
+      (mark value: #changes value: 'Modifications (Alt-C)') -> [self togglePane: #changes].
+      (mark value: #results value: 'Résultats (Alt-F)') -> [self togglePane: #results].
+      'Tout masquer' -> [self paneNames do: [:n | self hidePane: n]]}
+  ]
+  changesEntries [
+    ^{'Aller à la modification' -> [self selectedChange ifNotNil: [:e | self openChange: e]].
+      'Différence (d)' -> [self showChangeDiff].
+      'Enregistrer en changeset…' -> [self exportChanges].
+      'Vider le journal…' -> [self clearChanges]}
+  ]
+  "Alt-H / Alt-C / Alt-F : affiche le volet et le focalise, ou le cache s'il a déjà le focus"
+  paneKey: aSymbol [
+    ((self isPaneShown: aSymbol) and: [window focusView == (self pane: aSymbol) list])
+      ifTrue: [self hidePane: aSymbol]
+      ifFalse: [self focusPane: aSymbol]
+  ]
+  handleKey: ev [
+    | c alt ctrl |
+    c := Key code: ev. alt := Key alt: ev. ctrl := Key ctrl: ev.
+    (ctrl and: [c = 115]) ifTrue: [self accept. ^true].
+    (ctrl and: [c = 108]) ifTrue: [self promptAddress. ^true].
+    (ctrl and: [c = 102]) ifTrue: [self promptSearch. ^true].
+    alt ifTrue: [
+      c = 44 ifTrue: [self back. ^true].
+      c = 46 ifTrue: [self forward. ^true].
+      c = 104 ifTrue: [self paneKey: #history. ^true].
+      c = 99 ifTrue: [self paneKey: #changes. ^true].
+      c = 102 ifTrue: [self paneKey: #results. ^true]].
+    "d dans le volet des modifications : différence"
+    ((Key isPlain: ev) and: [c = 100 and: [(self isPaneShown: #changes) and: [window focusView == (self pane: #changes) list]]])
+      ifTrue: [self showChangeDiff. ^true].
+    ^false
+  ]
+]
+

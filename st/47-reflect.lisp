@@ -4,6 +4,19 @@
 ; 145 Object>>instVarAt:put:, 146 Object>>primInstSize (nombre de champs nommés).
 ; Une erreur de compilation est rendue sous forme d'Array (ligne message).
 
+;  recherche d'octets sans tenir compte de la casse ASCII (prim 212) : position 1-based ou 0
+(define (ascii-fold c) (if (and (>= c 65) (<= c 90)) (+ c 32) c))
+(define (ci-find a n b m)
+  (let ((i 0) (found 0) (last (- n m)) (b0 (ascii-fold (load u8 b))))
+    (while (and (= found 0) (<= i last))
+      (if (= (ascii-fold (load u8 (+ a i))) b0)
+          (let ((j 1))
+            (while (and (< j m) (= (ascii-fold (load u8 (+ a i j))) (ascii-fold (load u8 (+ b j)))))
+              (set! j (+ j 1)))
+            (if (= j m) (set! found (+ i 1)))))
+      (set! i (+ i 1)))
+    found))
+
 (define (compile-error-array line msg)
   (let ((a (array-new 2)))
     (oop-at-put! a 0 (st-int line))
@@ -306,6 +319,12 @@
                    (let ((k (mem-find (+ rcv 24 i) (- n i) (+ sub 24) m)))
                      (if (>= k 0) (set! found (+ i k 1)))))
                (prim-return! argc (st-int found)))
+             0)))
+      ((= n 212)
+       ; String>>indexOfSubstringIgnoringCase: sub → position (1-based) de sub, casse ASCII ignorée, ou 0
+       (let ((sub (arg! argc 1)))
+         (if (and (bytes-obj? rcv) (bytes-obj? sub) (> (oop-size sub) 0))
+             (prim-return! argc (st-int (ci-find (+ rcv 24) (oop-size rcv) (+ sub 24) (oop-size sub))))
              0)))
       ((= n 176)
        ; Context>>primRestart : le contexte reprend au début (temporaires remis à nil, arguments

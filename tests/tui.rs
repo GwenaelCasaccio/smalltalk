@@ -686,3 +686,34 @@ fn outlines_that_used_to_crash_the_session_are_refused() {
     assert!(out.contains("conteneur mort : tas plein"), "{out:?}");
     assert!(out.contains("ALIVE 7"), "{out:?}");
 }
+
+fn alt(c: char) -> u64 {
+    (c as u64) | (2 << 24)
+}
+
+#[test]
+fn browser_navigates_like_a_web_browser() {
+    // deux adresses (Ctrl-L), retour (Alt-,), volet historique (Alt-H)
+    let nav = vec![
+        tool('N'),
+        vec![ctrl('l')],
+        typed("Set>>add:\n"),
+        vec![ctrl('l')],
+        typed("OrderedCollection\n"),
+        vec![alt(','), alt('h')],
+    ];
+    let (screen, _) = desktop(nav.clone(), 110, 26);
+    let s = show(&screen);
+    assert!(s.contains("◀ ▶  Set>>add:"), "{s}");
+    assert!(s.contains("add: x [ dict at: x put: x. ^x ]"), "{s}");
+    assert!(s.contains("Historique (2)") && s.contains("▸ Set>>add:"), "{s}");
+    // clic sur « Modifications » dans la barre : le volet s'ajoute sous l'historique
+    let row = screen.iter().position(|l| l.contains("◀ ▶")).unwrap();
+    let line: Vec<char> = screen[row].chars().collect();
+    let col = (0..line.len()).find(|&i| line[i..].iter().collect::<String>().starts_with("Modifications")).unwrap();
+    let mut keys = nav;
+    keys.push(click(col as u64 + 2, row as u64));
+    let (screen, _) = desktop(keys, 110, 26);
+    let s = show(&screen);
+    assert!(s.contains("Historique (2)") && s.contains("Modifications ("), "{s}");
+}

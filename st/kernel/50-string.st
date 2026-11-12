@@ -13,6 +13,11 @@ String extend [
     ^0
   ]
   indexOfSubstring: aString [ ^self indexOfSubstring: aString startingAt: 1 ]
+  "position de aString sans tenir compte de la casse (lettres ASCII), 0 si absente (primitive)"
+  indexOfSubstringIgnoringCase: aString [
+    <primitive: 212>
+    ^aString isEmpty ifTrue: [0] ifFalse: [self asLowercase indexOfSubstring: aString asLowercase]
+  ]
   "lignes séparées par des sauts de ligne (une ligne vide finale pour un saut de ligne final) :
    un envoi par ligne, pas par caractère"
   linesWithFinal [

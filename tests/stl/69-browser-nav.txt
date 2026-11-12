@@ -1,0 +1,104 @@
+'Pt class>>new'
+true
+#new
+'Pt>>sum'
+nil
+nil
+true
+false
+false
+true
+false
+('Pt>>x' 'Pt>>sum' 'Pt' )
+'Pt>>sum'
+'Pt'
+nil
+true
+'Pt>>sum'
+false
+('Pt>>sum' 'Pt' )
+('Pt3' 'Pt>>x' 'Pt>>sum' 'Pt' )
+'Pt3'
+('Pt3' 'Pt>>x' 'Pt>>sum' 'Pt' )
+'Pt>>x'
+'x [ ^x ]'
+'Pt>>sum'
+'Pt>>x'
+4
+'║ ◀ ▶  Pt>>x            Historique Modifications Résultats ║'
+'Pt class'
+2
+'Introuvable : Nulle>>part'
+'Pt class'
+'zed [ ^z ]'
+()
+(#history )
+true
+'▸ Pt3>>zed'
+'Historique (6)'
+true
+'Pt3'
+'▸ Pt3'
+()
+true
+(#history #results )
+(#history )
+()
+('~ Pt>>sum' '+ Pt>>triple' '- Pt>>triple' )
+'09:00'
+'- sum [ ^x + y ]
++ sum [ ^x + y + 1 ]
+'
+'sum [ ^x + y ]'
+('09:00 - Pt>>triple' '09:00 + Pt>>triple' '09:00 ~ Pt>>sum' )
+'09:00 + Pt>>half'
+'Modifications (4)'
+'Pt>>half'
+'Pt'
+'Différence : ~ Pt>>sum'
+'- sum [ ^x + y ]
++ sum [ ^x + y + 1 ]
+'
+'4 modification(s) enregistrée(s) : /nav/mods.st'
+(#compile #compile #removeMethod #compile )
+('+ classe NavTmp' '~ définition NavTmp' '- classe NavTmp' )
+'  Object subclass: NavTmp [
+-   | a |
++   | a b |
+  ]
+'
+true
+('  Historique (Alt-H)' '✓ Modifications (Alt-C)' '  Résultats (Alt-F)' 'Tout masquer' )
+('Aller à la modification' 'Différence (d)' 'Enregistrer en changeset…' 'Vider le journal…' )
+true
+('Pt' 'Pt3' )
+('Pt>>half' 'Pt>>sum' 'Pt>>x' 'Pt>>x:y:' )
+('Pt>>sum' )
+('Pt3>>zed' )
+('Pt3>>zed' )
+('Pt>>half' )
+0
+5
+0
+4
+0
+('Pt3' )
+()
+true
+'Navigateur *'
+'Navigateur'
+(#changes #results )
+('— classes (1)' 'Pt3' )
+'Résultats : Pt3 (1)'
+'Pt3'
+'Pt3'
+'Implementors de x (3)'
+true
+'Senders de half (0)'
+true
+('~ Foo>>bar' )
+'- bar [ ^1 ]
++ bar [ ^2 ]
+'
+true
+(Foo>>bar )

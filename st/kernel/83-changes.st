@@ -33,18 +33,113 @@ Object subclass: ChangeLog [
     self append: (Changes compileCommand: aCompiledMethod source in: aCompiledMethod methodClass changeName)
   ]
   ChangeLog class >> logSource: aString in: aBehavior [
-    self append: (Changes compileCommand: aString in: aBehavior changeName)
+    self append: (Changes compileCommand: aString in: aBehavior changeName).
+    "méthode d'une classe tapée au REPL : déjà installée, ancien source inconnu"
+    CodeChanges guard: [ | p |
+      p := ModelEnvironment primParseMethod: aString.
+      p size = 2 ifTrue: [CodeChanges live noteMethod: aBehavior instanceClass name asString side: aBehavior isMeta
+        selector: (p at: 1) old: nil new: aString existed: nil]]
   ]
   ChangeLog class >> logRemove: aSymbol in: aBehavior [
     self append: (Changes removeSelectorCommand: aSymbol from: aBehavior changeName)
   ]
-  ChangeLog class >> logDefinition: aClass [ self append: (Changes defineCommandFor: aClass) ]
+  ChangeLog class >> logDefinition: aClass [ self logDefinition: aClass old: #unknown ]
+  "old : définition d'avant (nil : nouvelle classe ; #unknown : on ne sait pas)"
+  ChangeLog class >> logDefinition: aClass old: oldDefinition [
+    | cmd |
+    cmd := Changes defineCommandFor: aClass.
+    self append: cmd.
+    CodeChanges guard: [CodeChanges live noteClass: aClass name asString old: oldDefinition new: aClass definitionString command: cmd]
+  ]
   "texte à rejouer au démarrage, journalisation coupée pendant la relecture (nil s'il est vide)"
   ChangeLog class >> startupText [
     | t |
     t := [self contents] on: Error do: [:e | ''].
     ^t isEmpty ifTrue: [nil] ifFalse: [t]
   ]
+]
+
+"Modifications du code de la session (système vivant ; un modèle a son propre journal, voir
+ Environment>>journal) : chaque compilation, suppression de méthode, définition ou suppression de
+ classe (compile:, removeSelector:, subclass:, Deployer, classes tapées au REPL) y est notée, même
+ hors session interactive, sous la forme d'un Change (93-modeldiff.st : libellé, différence, commande
+ Changes) avec l'heure locale ; 500 entrées au plus ; version = compteur de modifications."
+Object subclass: CodeChanges [
+  | entries version |
+  Live := nil.
+  Limit := 500.
+  CodeChanges class >> new [ ^self basicNew init ]
+  CodeChanges class >> live [ ^Live ifNil: [Live := self new] ]
+  CodeChanges class >> limit [ ^Limit ]
+  "secondes locales (nil sans horloge : conteneur…)"
+  CodeChanges class >> now [ ^[Fs localSeconds] on: Error do: [:e | nil] ]
+  "le journal ne doit jamais faire échouer la modification elle-même"
+  CodeChanges class >> guard: aBlock [ ^[aBlock value] on: Error do: [:e | nil] ]
+  init [ entries := OrderedCollection new. version := 0 ]
+  "entrées (CodeChange), la plus ancienne d'abord"
+  entries [ ^entries ]
+  size [ ^entries size ]
+  isEmpty [ ^entries isEmpty ]
+  version [ ^version ]
+  clear [ entries := OrderedCollection new. version := version + 1 ]
+  add: aChange [
+    entries addLast: (CodeChange new setChange: aChange time: self class now).
+    entries size > Limit ifTrue: [entries removeFirst].
+    version := version + 1.
+    ^aChange
+  ]
+  ownerOf: className side: aBoolean [ ^aBoolean ifTrue: [className , ' class'] ifFalse: [className] ]
+  "existed : true (modifiée), false (ajoutée), nil (on ne sait pas)"
+  noteMethod: className side: aBoolean selector: aSymbol old: oldSource new: newSource existed: existed [
+    | c |
+    c := Change kind: (existed isNil ifTrue: [#compile] ifFalse: [existed ifTrue: [#changeMethod] ifFalse: [#addMethod]])
+      class: className side: aBoolean selector: aSymbol old: oldSource new: newSource.
+    c command: (Changes compileCommand: newSource in: (self ownerOf: className side: aBoolean)).
+    ^self add: c
+  ]
+  noteRemove: className side: aBoolean selector: aSymbol old: oldSource [
+    | c |
+    c := Change kind: #removeMethod class: className side: aBoolean selector: aSymbol old: oldSource new: nil.
+    c command: (Changes removeSelectorCommand: aSymbol from: (self ownerOf: className side: aBoolean)).
+    ^self add: c
+  ]
+  "old : ancienne définition (nil : nouvelle classe ; #unknown : on ne sait pas)"
+  noteClass: className old: oldDefinition new: newDefinition command: aString [
+    | c |
+    c := Change kind: (oldDefinition isNil ifTrue: [#addClass] ifFalse: [#changeDefinition]) class: className side: false
+      selector: nil old: (oldDefinition == #unknown ifTrue: [nil] ifFalse: [oldDefinition]) new: newDefinition.
+    c command: aString.
+    ^self add: c
+  ]
+  noteRemoveClass: className old: oldDefinition [
+    | c |
+    c := Change kind: #removeClass class: className side: false selector: nil old: oldDefinition new: nil.
+    c command: (Changes removeClassCommand: className).
+    ^self add: c
+  ]
+  "changeset : les commandes Changes des entrées, dans l'ordre (relu par ChangeList fromCommands:)"
+  commandText [
+    | s |
+    s := WriteStream on: (String new: 256).
+    entries do: [:e | s nextPutAll: e change command].
+    ^s contents
+  ]
+]
+Object subclass: CodeChange [
+  | change time |
+  setChange: aChange time: seconds [ change := aChange. time := seconds ]
+  change [ ^change ]
+  time [ ^time ]
+  "HH:MM (heure locale), ou '--:--'"
+  timeString [
+    | m two |
+    time isNil ifTrue: [^'--:--'].
+    two := [:n | n < 10 ifTrue: ['0' , n printString] ifFalse: [n printString]].
+    m := time \\ 86400 // 60.
+    ^(two value: m // 60) , ':' , (two value: m \\ 60)
+  ]
+  label [ ^self timeString , ' ' , change label ]
+  printOn: aStream [ aStream nextPutAll: self label ]
 ]
 
 String extend [
@@ -106,21 +201,43 @@ Behavior extend [
 
   "--- journalisation (session interactive)"
   compile: aString [
-    | r |
+    | r prev |
+    prev := self journalPrevious: aString.
     r := self primCompile: aString.
-    (r isKindOf: CompiledMethod) ifTrue: [ChangeLog logMethod: r. ^r].
+    (r isKindOf: CompiledMethod) ifTrue: [ChangeLog logMethod: r. self journalCompiled: r previous: prev. ^r].
     ^CompileError new line: (r at: 1); signal: (r at: 2)
   ]
   compile: aString ifFail: aBlock [
-    | r |
+    | r prev |
+    prev := self journalPrevious: aString.
     r := self primCompile: aString.
-    (r isKindOf: CompiledMethod) ifTrue: [ChangeLog logMethod: r. ^r].
+    (r isKindOf: CompiledMethod) ifTrue: [ChangeLog logMethod: r. self journalCompiled: r previous: prev. ^r].
     ^aBlock numArgs = 0 ifTrue: [aBlock value] ifFalse: [aBlock value: (CompileError new line: (r at: 1); messageText: (r at: 2); yourself)]
   ]
   removeSelector: aSymbol [
+    | old |
+    old := CodeChanges guard: [(self ownMethodAt: aSymbol) ifNotNil: [:m | m source]].
     (self primRemoveSelector: aSymbol) ifFalse: [^self error: 'no method ', aSymbol].
     ChangeLog logRemove: aSymbol in: self.
+    CodeChanges guard: [CodeChanges live noteRemove: self instanceClass name asString side: self isMeta selector: aSymbol old: old].
     ^aSymbol
+  ]
+  "journal des modifications : (sélecteur, ancien source, existait) avant la compilation, nil si le
+   texte ne s'analyse pas"
+  journalPrevious: aString [
+    ^CodeChanges guard: [ | p m |
+      p := ModelEnvironment primParseMethod: aString.
+      p size = 2
+        ifTrue: [m := self ownMethodAt: (p at: 1).
+          Array with: (p at: 1) with: (m isNil ifTrue: [nil] ifFalse: [m source]) with: m notNil]
+        ifFalse: [nil]]
+  ]
+  journalCompiled: aMethod previous: prev [
+    CodeChanges guard: [ | old existed |
+      old := nil. existed := nil.
+      (prev notNil and: [(prev at: 1) == aMethod selector]) ifTrue: [old := prev at: 2. existed := prev at: 3].
+      CodeChanges live noteMethod: self instanceClass name asString side: self isMeta selector: aMethod selector
+        old: old new: aMethod source existed: existed]
   ]
 ]
 
@@ -130,8 +247,19 @@ String extend [
 ]
 
 Class extend [
-  subclass: aSymbol [ | c | c := self primSubclass: aSymbol. ChangeLog logDefinition: c. ^c ]
+  subclass: aSymbol [
+    | c old |
+    old := CodeChanges guard: [(Smalltalk at: aSymbol ifAbsent: [nil]) ifNotNil: [:k | (k isKindOf: Class) ifTrue: [k definitionString] ifFalse: [nil]]].
+    c := self primSubclass: aSymbol.
+    ChangeLog logDefinition: c old: old.
+    ^c
+  ]
   primSubclass: aSymbol [ <primitive: 74> ^self error: 'cannot create subclass' ]
-  instanceVariableNames: aString [ self primInstanceVariableNames: aString. ChangeLog logDefinition: self ]
+  instanceVariableNames: aString [
+    | old |
+    old := CodeChanges guard: [self definitionString].
+    self primInstanceVariableNames: aString.
+    ChangeLog logDefinition: self old: old
+  ]
   primInstanceVariableNames: aString [ <primitive: 77> ^self error: 'bad instance variable names' ]
 ]

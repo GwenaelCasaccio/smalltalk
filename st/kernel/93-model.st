@@ -206,7 +206,7 @@ Environment subclass: ModelEnvironment [
   "définit (ou redéfinit) une classe ; renvoie la ModelClass ; ModelError si la superclasse est
    inconnue ou si la hiérarchie bouclerait"
   defineClass: aString superclass: superName instVarNames: ivars classVarNames: cvars unit: aName [
-    | c s |
+    | c s old |
     superName = aString ifTrue: [^ModelError signal: aString , ' cannot be its own superclass'].
     superName isNil ifFalse: [
       self ensureClass: superName.
@@ -215,6 +215,7 @@ Environment subclass: ModelEnvironment [
         s = aString ifTrue: [^ModelError signal: superName , ' is a subclass of ' , aString].
         s := (self modelClassNamed: s) superclassName]].
     c := classes at: aString ifAbsent: [nil].
+    old := c isNil ifTrue: [nil] ifFalse: [self definitionTextOf: c].
     c isNil ifTrue: [c := ModelClass named: aString. classes at: aString put: c].
     c superclassName: superName.
     c instVarNames: ivars.
@@ -222,11 +223,32 @@ Environment subclass: ModelEnvironment [
     (c isImported or: [c unit isNil]) ifTrue: [c unit: aName].
     c imported: false.
     self touchUnit: c unit.
+    self isLoading ifFalse: [
+      self journal noteClass: aString old: old new: (self definitionTextOf: c)
+        command: (Changes defineCommand: aString superclass: superName instVarNames: c instVarNames classVars: c classVars asArray)].
     ^c
   ]
   removeClassNamed: aString [
+    | c |
+    c := classes at: aString ifAbsent: [nil].
     self unitsMentioning: aString do: [:u | self touchUnit: u].
-    classes removeKey: aString
+    classes removeKey: aString.
+    (c notNil and: [self isLoading not]) ifTrue: [self journal noteRemoveClass: aString old: (self definitionTextOf: c)]
+  ]
+  isLoading [ ^loading == true ]
+  "définition d'une classe du modèle (même forme que Behavior>>definitionString)"
+  definitionTextOf: aModelClass [
+    | s |
+    s := WriteStream on: (String new: 128).
+    s nextPutAll: (aModelClass superclassName ifNil: ['nil']);
+      nextPutAll: ' subclass: '; nextPutAll: aModelClass name; nextPutAll: ' ['; nl.
+    aModelClass instVarNames isEmpty ifFalse: [
+      s nextPutAll: '  |'.
+      aModelClass instVarNames do: [:n | s space; nextPutAll: n].
+      s nextPutAll: ' |'; nl].
+    aModelClass classVarNames do: [:n | s nextPutAll: '  '; nextPutAll: n; nextPutAll: ' := nil.'; nl].
+    s nextPut: $]; nl.
+    ^s contents
   ]
 
   "--- unités modifiées (réécrites depuis le modèle par writeTo:) ; les autres sont recopiées"
@@ -424,11 +446,16 @@ ClassMirror subclass: ModelClassMirror [
     m order: (old isNil ifTrue: [environment nextOrder] ifFalse: [old order]).
     self methods at: sel put: m.
     environment touchUnit: m unit.
+    environment isLoading ifFalse: [
+      environment journal noteMethod: model name side: meta selector: sel
+        old: (old isNil ifTrue: [nil] ifFalse: [old source]) new: m source existed: old notNil].
     ^self methodAt: sel
   ]
   removeSelector: aSymbol [
     (self methods includesKey: aSymbol) ifFalse: [^ModelError signal: 'no method ' , aSymbol].
     environment touchUnit: (self methods at: aSymbol) unit.
+    environment isLoading ifFalse: [
+      environment journal noteRemove: model name side: meta selector: aSymbol old: (self methods at: aSymbol) source].
     self methods removeKey: aSymbol.
     ^aSymbol
   ]

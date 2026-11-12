@@ -9,6 +9,10 @@
 
 "--- protocole"
 Object subclass: Environment [
+  | journal |
+  "modifications faites dans l'environnement (CodeChanges, 83-changes.st) ; le système vivant a
+   celui de la session"
+  journal [ ^journal ifNil: [journal := CodeChanges new] ]
   "nom affiché par les outils"
   name [ ^self subclassResponsibility ]
   "vrai si les modifications s'appliquent au système qui tourne"
@@ -101,6 +105,7 @@ Environment subclass: LiveEnvironment [
   LiveEnvironment class >> default [ ^Default ifNil: [Default := self new] ]
   name [ ^'système vivant' ]
   isLive [ ^true ]
+  journal [ ^CodeChanges live ]
   classes [ ^Smalltalk allClasses collect: [:c | self mirrorOn: c] ]
   classNamed: aString [
     | c |
