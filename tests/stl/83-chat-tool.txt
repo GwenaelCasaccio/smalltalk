@@ -1,0 +1,36 @@
+true
+true
+true
+true
+('CANAUX' '▸ #general' '  + rejoindre un canal' 'MESSAGES DIRECTS' '  + message direct' 'EN LIGNE' )
+true
+true
+true
+(#day #head #text #text #text #text )
+'09:00  bob'
+'── mercredi 11 novembre 2026 ──'
+true
+true
+'  #general (1 @)'
+true
+true
+0
+'Discussion'
+('Répondre' 'Réagir ▸' 'Voir le fil' 'Copier le texte' 'Message direct à bob' )
+true
+true
+nil
+true
+OrderedCollection ('  ↳ 1 réponse' '  :+1: 1' )
+2
+true
+true
+'@bob'
+'Commande inconnue : /inconnue (/help)'
+true
+('#dev  1 membre' '#general  2 membres  — Le canal principal' )
+nil
+true
+false
+'abc'
+true

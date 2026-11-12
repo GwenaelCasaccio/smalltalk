@@ -88,11 +88,11 @@ true
 │ Transcript            │
 │ Shell                 │
 │ Editeur de texte      │
+│ Discussion            │
 │ Plans                 │
 │ Agenda                │
 │ Bloc-notes            │
 │ Pavage (F2)           │
-│ Aide (F1)             │
 └──────────────────────▾┘Q quitter
 ----
 true

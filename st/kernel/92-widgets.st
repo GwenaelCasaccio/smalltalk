@@ -1191,9 +1191,24 @@ View subclass: TextView [
 
 "Champ d'une ligne : Entrée appelle onAccept: [:text | ], haut/bas parcourent l'historique"
 TextView subclass: LineInput [
-  | onAccept history histPos |
+  | onAccept history histPos masked |
   initView [ super initView. history := OrderedCollection new. histPos := 1 ]
   multiCaretsAllowed [ ^false ]
+  "saisie masquée (mot de passe) : un • par caractère, ni copie ni historique"
+  masked: aBoolean [ masked := aBoolean ]
+  isMasked [ ^masked == true ]
+  copySelection [ self isMasked ifFalse: [super copySelection] ]
+  cutSelection [ self isMasked ifFalse: [super cutSelection] ]
+  drawOn: c [
+    | s n |
+    self isMasked ifFalse: [^super drawOn: c].
+    n := (Utf8 columnsOf: self text) - left max: 0.
+    s := WriteStream on: (String new: n * 3).
+    n timesRepeat: [s nextPutAll: '•'].
+    c fill: c bounds attr: self theme normal.
+    c text: s contents x: 0 y: 0 width: c width attr: self theme normal.
+    focused ifTrue: [c cursorX: self cursorColumn - left y: 0]
+  ]
   onAccept: aBlock [ onAccept := aBlock ]
   history [ ^history ]
   wantsTab [ ^false ]
@@ -1207,7 +1222,7 @@ TextView subclass: LineInput [
   accept [
     | s |
     s := self text.
-    (s notEmpty and: [history isEmpty or: [history last ~= s]]) ifTrue: [history add: s].
+    (s notEmpty and: [self isMasked not and: [history isEmpty or: [history last ~= s]]]) ifTrue: [history add: s].
     histPos := history size + 1.
     self text: ''.
     onAccept isNil ifFalse: [onAccept value: s]

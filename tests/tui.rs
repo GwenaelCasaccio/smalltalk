@@ -798,3 +798,30 @@ fn the_text_editor_has_multiple_cursors() {
     assert!(s.contains("║un#") && s.contains("║deux#") && s.contains("║trois#"), "{s}");
     assert!(s.contains("3 curseurs"), "{s}");
 }
+
+#[test]
+fn chat_from_a_desktop_shell() {
+    // un serveur lancé depuis un shell du bureau (réseau simulé), son empreinte déjà connue (la
+    // question de confiance est testée dans tests/stl/83-chat-tool.st), puis `chat` : serveur, port,
+    // pseudo, mot de passe (masqué) ; un message envoyé s'affiche
+    let fp = vm::net::sha256_hex(b"memfs-cert-file:/srv/cert.pem");
+    let mut now = tool('S');
+    now.extend(typed(&format!(
+        "(ChatServer new directory: '/srv'; port: 7800; iterations: 2; yourself) addAccount: 'alice' password: 'secret1'; startInBackground. KnownServers remember: '{fp}' for: 'localhost:7800'\n"
+    )));
+    let mut vm = make_vm("(st-gui!)", now, 100, 24);
+    vm.feed_keys_at(10_000_000, typed("chat\n"));
+    // serveur (proposé : localhost), port, pseudo, mot de passe
+    vm.feed_keys_at(20_000_000, typed("\n7800\nalice\nsecret1\n"));
+    vm.feed_keys_at(40_000_000, typed("bonjour le monde\n"));
+    vm.feed_keys_at(60_000_000, [ctrl('q')]);
+    vm.run().unwrap();
+    let out = String::from_utf8_lossy(&vm.text()).into_owned();
+    // invite du mot de passe, saisie masquée (rendu différentiel : on cherche des fragments)
+    assert!(out.contains("passe : ") && out.contains('•'), "{out:?}");
+    let mut t = Term::new(100, 24);
+    t.feed(&vm.text());
+    let s = show(&t.last_alt.unwrap());
+    assert!(s.contains("Discussion") && s.contains("▸ #general"), "{s}");
+    assert!(s.contains("alice") && s.contains("bonjour le monde"), "{s}");
+}

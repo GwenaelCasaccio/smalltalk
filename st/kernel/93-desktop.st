@@ -617,6 +617,13 @@ View subclass: Desktop [
   prompt: aLabel initial: aString then: aBlock [
     self openPrompt: (PromptBox label: aLabel initial: aString) then: aBlock
   ]
+  "invite masquée (mot de passe)"
+  promptSecret: aLabel then: aBlock [
+    | p |
+    p := PromptBox label: aLabel initial: ''.
+    p input masked: true.
+    self openPrompt: p then: aBlock
+  ]
   "question oui/non : aBlock reçoit true ou false (rien si annulée)"
   confirm: aLabel then: aBlock [ self openPrompt: (PromptBox confirm: aLabel) then: aBlock ]
   "choix d'une touche parmi keys (String) : aBlock reçoit la lettre (minuscule)"

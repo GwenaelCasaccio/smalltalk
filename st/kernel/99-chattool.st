@@ -1,0 +1,430 @@
+"Outil « Discussion » du bureau (façon Slack) sur ChatClient : à gauche les canaux et messages
+ directs (non-lus, mentions @, présence ●/○), à droite le sujet, les messages (jour, heure locale,
+ auteur, texte replié à la largeur, réponses ↳, réactions, mentions en évidence ; Page↑ en haut :
+ messages plus anciens) et la saisie (Entrée envoie, Maj-Entrée nouvelle ligne, Échap annule une
+ réponse). Clic sur un message : répondre (fil), réagir, voir le fil, copier, message direct.
+ Commandes : /join #canal, /leave, /topic texte, /msg pseudo texte, /list, /password ancien
+ nouveau, /help. Une mention hors de la fenêtre active s'affiche dans la barre d'état. Les
+ événements du client (processus lecteur) passent par la file du bureau."
+
+"saisie : Entrée envoie (onSend:), Maj-Entrée nouvelle ligne, Échap → onCancel:"
+TextView subclass: ChatInput [
+  | onSend onCancel |
+  onSend: aBlock [ onSend := aBlock ]
+  onCancel: aBlock [ onCancel := aBlock ]
+  wantsTab [ ^false ]
+  handleKey: ev [
+    | c |
+    c := Key code: ev.
+    (c = Key enter and: [(Key shift: ev) not]) ifTrue: [ | t |
+      t := self text.
+      self text: ''.
+      onSend isNil ifFalse: [onSend value: t].
+      ^true].
+    (c = Key escape and: [onCancel notNil]) ifTrue: [onCancel value. ^true].
+    ^super handleKey: ev
+  ]
+]
+
+"messages d'une conversation (ou d'un fil : threadRoot)"
+View subclass: ChatMessagesView [
+  | tool conv threadRoot top follow rows |
+  tool: aChatTool [ tool := aChatTool. top := 0. follow := true. rows := #() ]
+  conversation: aConversation [ conv == aConversation ifFalse: [top := 0. follow := true]. conv := aConversation ]
+  conversation [ ^conv ]
+  threadRoot: aMessage [ threadRoot := aMessage ]
+  canFocus [ ^false ]
+  rows [ ^rows ]
+  "messages montrés : fil principal, ou le message et ses réponses"
+  shown [
+    conv isNil ifTrue: [^#()].
+    threadRoot isNil ifTrue: [^conv roots].
+    ^(OrderedCollection with: ((conv messageId: threadRoot id) ifNil: [threadRoot])) addAll: (conv repliesTo: threadRoot id); yourself
+  ]
+  "rangées : #(genre texte message) ; genres #more #day #head #text #meta"
+  buildRows: width [
+    | r lastDay |
+    r := OrderedCollection new.
+    conv isNil ifTrue: [^r].
+    (threadRoot isNil and: [conv more]) ifTrue: [r add: {#more. '… messages plus anciens (Page↑)'. nil}].
+    lastDay := nil.
+    self shown do: [:m | | day n |
+      day := tool dayOf: m time.
+      day = lastDay ifFalse: [r add: {#day. '── ' , (tool dayLabel: day) , ' ──'. nil}. lastDay := day].
+      r add: {#head. (tool clock: m time) , '  ' , m author. m}.
+      (tool wrap: m text width: (width - 2 max: 10)) do: [:l | r add: {#text. '  ' , l. m}].
+      n := conv replyCount: m id.
+      (threadRoot isNil and: [n > 0]) ifTrue: [r add: {#meta. '  ↳ ' , n printString , (n = 1 ifTrue: [' réponse'] ifFalse: [' réponses']). m}].
+      m reactions isEmpty ifFalse: [r add: {#meta. '  ' , (tool reactionsText: m reactions). m}]].
+    ^r asArray
+  ]
+  maxTop [ ^rows size - bounds height max: 0 ]
+  scrollBy: n [
+    top := ((top + n) max: 0) min: self maxTop.
+    follow := top >= self maxTop.
+    (n < 0 and: [top = 0 and: [threadRoot isNil and: [conv notNil and: [conv more]]]]) ifTrue: [tool loadOlder]
+  ]
+  rowAt: y [ ^(top + y + 1 between: 1 and: rows size) ifTrue: [rows at: top + y + 1] ifFalse: [nil] ]
+  drawOn: c [
+    | t |
+    t := self theme.
+    rows := self buildRows: c width.
+    (follow or: [top > self maxTop]) ifTrue: [top := self maxTop].
+    c fill: c bounds attr: t normal.
+    conv isNil ifTrue: [^c text: 'Choisir un canal à gauche.' x: 1 y: 0 width: c width - 1 attr: (Attr fg: 8)].
+    0 to: (c height min: rows size - top) - 1 do: [:y | | r k a |
+      r := rows at: top + y + 1.
+      k := r at: 1.
+      a := t normal.
+      k == #day ifTrue: [a := Attr fg: 8].
+      k == #more ifTrue: [a := (Attr fg: 8) + Attr italic].
+      k == #meta ifTrue: [a := Attr fg: 6].
+      k == #head ifTrue: [a := (((r at: 3) author = tool nick) ifTrue: [Attr fg: 4] ifFalse: [Attr fg: 3]) + Attr bold].
+      (k == #text and: [tool mentionsMe: (r at: 3)]) ifTrue: [a := (Attr fg: 11) + Attr bold].
+      c text: (r at: 2) x: 0 y: y width: c width attr: a]
+  ]
+  handleMouse: m [
+    | r |
+    m isWheelUp ifTrue: [self scrollBy: -3. ^true].
+    m isWheelDown ifTrue: [self scrollBy: 3. ^true].
+    (m isLeft and: [m isRelease]) ifTrue: [
+      r := self rowAt: m y.
+      r isNil ifFalse: [
+        (r at: 1) == #more ifTrue: [tool loadOlder].
+        (r at: 3) isNil ifFalse: [tool messageClicked: (r at: 3) atX: self absoluteX + m x y: self absoluteY + m y]]].
+    ^true
+  ]
+]
+
+Object subclass: ChatTool [
+  | desktop window client sidebar messages input topicLabel status current replyTo offset openFlag |
+  Tools := nil.
+  ChatTool class >> tools [ ^Tools ifNil: [Tools := OrderedCollection new] ]
+  "dernier serveur et pseudo (fichier ~/.st/chat/client : trame Wire #(hôte port pseudo))"
+  ChatTool class >> settingsPath [ ^Fs expand: '~/.st/chat/client' ]
+  ChatTool class >> lastSettings [
+    ^[(Fs exists: self settingsPath) ifTrue: [Wire decode: (Fs read: self settingsPath)] ifFalse: [nil]]
+      on: Error do: [:e | nil]
+  ]
+  ChatTool class >> saveSettings: anArray [
+    [| dir | dir := Fs dirname: (Fs absolute: self settingsPath).
+     (Fs exists: dir) ifFalse: [Mkdir new parents: dir].
+     Fs write: self settingsPath with: (Wire encode: anArray)] on: Error do: [:e | nil]
+  ]
+  "demande serveur, port, pseudo, mot de passe, puis ouvre"
+  ChatTool class >> openIn: aDesktop [
+    | last |
+    last := self lastSettings ifNil: [#('localhost' 7443 '')].
+    aDesktop prompt: 'Serveur :' initial: (last at: 1) then: [:h |
+      aDesktop prompt: 'Port :' initial: (last at: 2) printString then: [:p |
+        aDesktop prompt: 'Pseudo :' initial: (last at: 3) then: [:n |
+          aDesktop promptSecret: 'Mot de passe :' then: [:pw |
+            self saveSettings: {h. p asInteger ifNil: [7443]. n}.
+            self openIn: aDesktop client: (ChatClient host: h port: (p asInteger ifNil: [7443]) nick: n password: pw)]]]]
+  ]
+  ChatTool class >> openIn: aDesktop client: aChatClient [ ^aDesktop sync: [self new openIn: aDesktop client: aChatClient] ]
+  openIn: aDesktop client: aChatClient [
+    | right main root |
+    desktop := aDesktop.
+    client := aChatClient.
+    offset := [Fs wallClock at: 3] on: Error do: [:e | 0].
+    sidebar := NavList new.
+    sidebar displayBlock: [:e | self sidebarLabel: e]; onOpen: [:e | self sidebarOpen: e].
+    messages := ChatMessagesView new tool: self.
+    topicLabel := Label new.
+    topicLabel attr: Attr bold.
+    input := ChatInput new.
+    input onSend: [:t | self send: t]; onCancel: [self cancelReply].
+    status := StatusBar new.
+    right := SplitView vertical: {topicLabel. messages. input}.
+    right weights: #(-1 1 -3).
+    main := SplitView horizontal: {sidebar. right}.
+    main weights: #(-22 1).
+    root := SplitView vertical: {main. status}.
+    root weights: #(1 -1).
+    window := desktop open: root title: 'Discussion'.
+    window onKey: [:ev | self handleKey: ev].
+    window menuBlock: [self menuEntries].
+    window onClose: [:w | client disconnect. self class tools remove: self ifAbsent: [nil]].
+    window focusView: input.
+    self class tools add: self.
+    client onEvent: [:e :d | desktop defer: [self event: e data: d]].
+    client trust: [:fp | self askTrust: fp].
+    self refresh.
+    client connect.
+    ^self
+  ]
+  window [ ^window ]
+  client [ ^client ]
+  input [ ^input ]
+  messages [ ^messages ]
+  sidebar [ ^sidebar ]
+  current [ ^current ]
+  replyTo [ ^replyTo ]
+  nick [ ^client nick ]
+  mentionsMe: aMessage [ ^aMessage author ~= client nick and: [client mentionsMe: aMessage text] ]
+  "--- temps (heure locale) et texte"
+  dayOf: seconds [ ^(seconds + offset) // 86400 ]
+  dayLabel: day [ ^(Date fromDays: day) longString ]
+  clock: seconds [
+    | m two |
+    two := [:n | n < 10 ifTrue: ['0' , n printString] ifFalse: [n printString]].
+    m := (seconds + offset) \\ 86400 // 60.
+    ^(two value: m // 60) , ':' , (two value: m \\ 60)
+  ]
+  "lignes de largeur w au plus (coupe aux espaces, mots trop longs coupés)"
+  wrap: text width: w [
+    | out |
+    out := OrderedCollection new.
+    text splitLines isEmpty ifTrue: [^#('')].
+    (text linesWithFinal) do: [:para | | line |
+      line := ''.
+      para substrings do: [:word | | wd |
+        wd := word.
+        [(Utf8 columnsOf: wd) > w] whileTrue: [
+          line isEmpty ifFalse: [out add: line. line := ''].
+          out add: (wd copyFrom: 1 to: (Utf8 byteIndexOf: wd column: w)).
+          wd := wd copyFrom: (Utf8 byteIndexOf: wd column: w) + 1 to: wd size].
+        ((Utf8 columnsOf: line) + (Utf8 columnsOf: wd) + (line isEmpty ifTrue: [0] ifFalse: [1])) > w
+          ifTrue: [out add: line. line := wd]
+          ifFalse: [line := line isEmpty ifTrue: [wd] ifFalse: [line , ' ' , wd]]].
+      out add: line].
+    ^out
+  ]
+  reactionsText: reactions [
+    | s |
+    s := WriteStream on: String new.
+    reactions do: [:r | s nextPutAll: (r at: 1); space; print: r size - 1; nextPutAll: '  '].
+    ^s contents trimSeparators
+  ]
+  "--- barre latérale : #(genre cible)"
+  sidebarItems [
+    | r |
+    r := OrderedCollection new.
+    r add: #(#header 'CANAUX').
+    client channels do: [:t | r add: {#conv. t}].
+    r add: #(#join nil).
+    r add: #(#header 'MESSAGES DIRECTS').
+    client directs do: [:t | r add: {#conv. t}].
+    r add: #(#direct nil).
+    r add: #(#header 'EN LIGNE').
+    client online do: [:n | n = client nick ifFalse: [r add: {#user. n}]].
+    ^r asArray
+  ]
+  sidebarLabel: e [
+    | k c u |
+    k := e at: 1.
+    k == #header ifTrue: [^e at: 2].
+    k == #join ifTrue: [^'  + rejoindre un canal'].
+    k == #direct ifTrue: [^'  + message direct'].
+    k == #user ifTrue: [^'  ● ' , (e at: 2)].
+    c := client conversation: (e at: 2).
+    u := c unread > 0 ifTrue: [' (' , c unread printString , (c mentions > 0 ifTrue: [' @'] ifFalse: ['']) , ')'] ifFalse: [''].
+    ^((e at: 2) = current ifTrue: ['▸ '] ifFalse: ['  ']) ,
+      (c isChannel ifTrue: [e at: 2] ifFalse: [((client isOnline: ((e at: 2) copyFrom: 2 to: (e at: 2) size)) ifTrue: ['● '] ifFalse: ['○ ']) , ((e at: 2) copyFrom: 2 to: (e at: 2) size)]) , u
+  ]
+  sidebarOpen: e [
+    | k |
+    k := e at: 1.
+    k == #conv ifTrue: [^self select: (e at: 2)].
+    k == #join ifTrue: [^self promptJoin].
+    k == #direct ifTrue: [^self promptDirect].
+    k == #user ifTrue: [^self select: (client direct: (e at: 2))]
+  ]
+  promptJoin [ desktop prompt: 'Rejoindre le canal :' initial: '#' then: [:t | t size > 1 ifTrue: [self join: t]] ]
+  promptDirect [ desktop prompt: 'Message direct à :' initial: '' then: [:n | n isEmpty ifFalse: [self select: (client direct: n trimSeparators)]] ]
+  join: t [ | n | n := (t at: 1) = $# ifTrue: [t] ifFalse: ['#' , t]. client join: n. current := n. client active: n. self refresh ]
+  "--- conversation affichée"
+  select: target [
+    current := target.
+    client active: target.
+    replyTo := nil.
+    (client conversation: target) loaded ifFalse: [[client history: target] on: Error do: [:e | nil]].
+    window focusView: input.
+    self refresh
+  ]
+  refresh [
+    | c total |
+    sidebar items: self sidebarItems.
+    c := current isNil ifTrue: [nil] ifFalse: [client conversation: current].
+    messages conversation: c.
+    topicLabel text: (c isNil
+      ifTrue: ['']
+      ifFalse: [current , (c topic isEmpty ifTrue: [''] ifFalse: [' — ' , c topic]) ,
+        (c isChannel ifTrue: ['  (' , c members size printString , (c members size = 1 ifTrue: [' membre)'] ifFalse: [' membres)'])] ifFalse: [''])]).
+    status left: (replyTo notNil
+      ifTrue: ['↳ réponse à ' , replyTo author , ' : ' , (replyTo text copyFrom: 1 to: (replyTo text size min: 40)) , '  (Échap : annuler)']
+      ifFalse: [self stateText]).
+    status right: client nick , '@' , client address.
+    total := client conversations inject: 0 into: [:a :x | a + x unread].
+    window title: (total > 0 ifTrue: ['Discussion (' , total printString , ')'] ifFalse: ['Discussion']).
+    desktop invalidate
+  ]
+  stateText [
+    | s |
+    s := client state.
+    s == #connected ifTrue: [^'connecté' , (client serverName ifNil: [''] ifNotNil: [:n | ' à ' , n])].
+    s == #connecting ifTrue: [^'connexion…'].
+    s == #waiting ifTrue: [^'reconnexion bientôt' , (client lastError ifNil: [''] ifNotNil: [:e | ' (' , e , ')'])].
+    s == #refused ifTrue: [^'refusé : ' , (client lastError ifNil: ['?'])].
+    ^'déconnecté' , (client lastError ifNil: [''] ifNotNil: [:e | ' (' , e , ')'])
+  ]
+  "--- événements du client (dans l'interface)"
+  event: e data: d [
+    e == #state ifTrue: [(d == #connected and: [current isNil and: [client channels notEmpty]]) ifTrue: [^self select: client channels first]].
+    e == #mention ifTrue: [desktop active == window ifFalse: [desktop message: 'Mention de ' , d author , ' dans ' , d target , ' : ' , d text]].
+    e == #error ifTrue: [desktop message: 'Discussion : ' , d printString].
+    e == #ok ifTrue: [desktop message: 'Discussion : ' , d].
+    e == #left ifTrue: [d = current ifTrue: [current := nil]].
+    e == #channels ifTrue: [^self showChannels: d].
+    self refresh
+  ]
+  showChannels: list [
+    | entries |
+    entries := list collect: [:c | ((c at: 1) , '  ' , (c at: 3) printString , ((c at: 3) = 1 ifTrue: [' membre'] ifFalse: [' membres']) , ((c at: 2) isEmpty ifTrue: [''] ifFalse: ['  — ' , (c at: 2)])) -> [self join: (c at: 1)]].
+    entries isEmpty ifTrue: [^desktop message: 'Aucun canal'].
+    desktop openMenu: entries atX: window bounds x + 2 y: window bounds y + 2
+  ]
+  "--- envoi et commandes"
+  send: text [
+    | t |
+    t := text trimSeparators.
+    t isEmpty ifTrue: [^self].
+    (t at: 1) = $/ ifTrue: [^self command: t].
+    current isNil ifTrue: [^desktop message: 'Choisir un canal'].
+    [client post: text to: current replyTo: (replyTo isNil ifTrue: [nil] ifFalse: [replyTo id])]
+      on: Error do: [:e | desktop message: 'Non envoyé : ' , e messageText].
+    replyTo := nil.
+    self refresh
+  ]
+  command: line [ [self runCommand: line] on: Error do: [:e | desktop message: 'Discussion : ' , e messageText] ]
+  "texte de la ligne après les k premiers mots"
+  rest: line after: k [
+    | w |
+    w := line substrings.
+    w size <= k ifTrue: [^''].
+    ^(w copyFrom: k + 1 to: w size) inject: '' into: [:a :x | a isEmpty ifTrue: [x] ifFalse: [a , ' ' , x]]
+  ]
+  runCommand: line [
+    | w c t |
+    w := line substrings.
+    c := w at: 1.
+    c = '/join' ifTrue: [^w size > 1 ifTrue: [self join: (w at: 2)] ifFalse: [self promptJoin]].
+    c = '/leave' ifTrue: [^client leave: (w size > 1 ifTrue: [w at: 2] ifFalse: [current])].
+    c = '/topic' ifTrue: [^client topic: (self rest: line after: 1) in: current].
+    c = '/msg' ifTrue: [
+      w size < 2 ifTrue: [^self promptDirect].
+      t := client direct: (w at: 2).
+      self select: t.
+      (self rest: line after: 2) isEmpty ifFalse: [client post: (self rest: line after: 2) to: t].
+      ^self].
+    c = '/list' ifTrue: [^client listChannels].
+    c = '/password' ifTrue: [^w size = 3 ifTrue: [client changePassword: (w at: 2) to: (w at: 3)] ifFalse: [desktop message: '/password ancien nouveau']].
+    c = '/help' ifTrue: [^self showHelp].
+    desktop message: 'Commande inconnue : ' , c , ' (/help)'
+  ]
+  helpText [ ^'Discussion
+
+Entrée : envoyer · Maj-Entrée : nouvelle ligne · Échap : annuler la réponse
+Page↑ / Page↓ : faire défiler (en haut : messages plus anciens)
+Ctrl-↑ / Ctrl-↓ : conversation précédente / suivante
+Clic sur un message : répondre, réagir, voir le fil, copier, message direct
+
+/join #canal          rejoindre (ou créer) un canal
+/leave [#canal]       quitter le canal
+/topic texte          sujet du canal
+/msg pseudo [texte]   message direct
+/list                 liste des canaux (choisir pour rejoindre)
+/password anc. nouv.  changer son mot de passe
+/help                 cette aide' ]
+  showHelp [
+    | t |
+    t := TextView new.
+    t text: self helpText.
+    t readOnly: true.
+    desktop open: t title: 'Aide de la discussion'
+  ]
+  "--- messages"
+  loadOlder [ current isNil ifFalse: [[client olderIn: current] on: Error do: [:e | nil]] ]
+  messageClicked: m atX: x y: y [ desktop openMenu: (self messageActions: m) atX: x - 1 y: y - 1 ]
+  messageActions: m [
+    ^{'Répondre' -> [self replyTo: m].
+      'Réagir ▸' -> (#(':+1:' ':tada:' ':heart:' ':eyes:' ':joy:' ':thinking:') collect: [:e | e -> [self react: e to: m]]) asArray.
+      'Voir le fil' -> [self showThread: m].
+      'Copier le texte' -> [TextView clipboard: m text. desktop message: 'Copié'].
+      ('Message direct à ' , m author) -> [self select: (client direct: m author)]}
+  ]
+  replyTo: m [ replyTo := m. window focusView: input. self refresh ]
+  cancelReply [ replyTo := nil. self refresh ]
+  react: emoji to: m [ [client react: emoji to: m id in: current] on: Error do: [:e | desktop message: e messageText] ]
+  showThread: m [
+    | v root |
+    v := ChatMessagesView new tool: self.
+    v conversation: (client conversation: current).
+    v threadRoot: (m replyTo isNil ifTrue: [m] ifFalse: [((client conversation: current) messageId: m replyTo) ifNil: [m]]).
+    ^desktop open: v title: 'Fil : ' , m author , ' — ' , (m text copyFrom: 1 to: (m text size min: 30))
+  ]
+  "--- confiance dans un serveur inconnu (appelé par le processus du client) : question à l'interface"
+  askTrust: fingerprint [
+    | sem answer |
+    sem := Semaphore new.
+    answer := false.
+    desktop defer: [desktop confirm: 'Serveur ' , client address , ' inconnu, empreinte ' , (fingerprint copyFrom: 1 to: 16) , '… accepter ?'
+      then: [:ok | answer := ok. sem signal]].
+    sem waitTimeoutMs: 300000.
+    ^answer
+  ]
+  "--- clavier et menu"
+  handleKey: ev [
+    | c items i |
+    c := Key code: ev.
+    c = Key pageUp ifTrue: [messages scrollBy: (messages height - 1) negated. ^true].
+    c = Key pageDown ifTrue: [messages scrollBy: messages height - 1. ^true].
+    ((Key ctrl: ev) and: [c = Key up or: [c = Key down]]) ifTrue: [
+      items := self sidebarItems select: [:e | (e at: 1) == #conv].
+      items isEmpty ifTrue: [^true].
+      i := items findFirstIndex: [:e | (e at: 2) = current].
+      i := i = 0 ifTrue: [1] ifFalse: [((i - 1 + (c = Key up ifTrue: [-1] ifFalse: [1])) \\ items size) + 1].
+      self select: ((items at: i) at: 2).
+      ^true].
+    ^false
+  ]
+  menuEntries [
+    ^{'Rejoindre un canal…' -> [self promptJoin].
+      'Message direct…' -> [self promptDirect].
+      'Liste des canaux' -> [[client listChannels] on: Error do: [:e | desktop message: e messageText]].
+      'Quitter le canal' -> [current notNil ifTrue: [[client leave: current] on: Error do: [:e | nil]]].
+      'Sujet du canal…' -> [desktop prompt: 'Sujet :' initial: '' then: [:t | client topic: t in: current]].
+      'Se reconnecter' -> [client disconnect. client connect].
+      'Se déconnecter' -> [client disconnect. self refresh].
+      'Aide (/help)' -> [self showHelp]}
+  ]
+]
+
+SequenceableCollection extend [
+  "indice du premier élément qui vérifie aBlock, 0 sinon"
+  findFirstIndex: aBlock [
+    1 to: self size do: [:i | (aBlock value: (self at: i)) ifTrue: [^i]].
+    ^0
+  ]
+]
+
+"commande des shells : chat (demande serveur, pseudo, mot de passe) ou chat host: port: nick:"
+Command subclass: Chat [
+  helpText [ ^'chat                          open the chat tool (asks server, port, nick, password) (desktop)
+  chat host: h port: p nick: n  same, asks only the password' ]
+  desktop [ ^Desktop forCommands ifNil: [RunError signal: 'chat: no desktop (st -i --gui)'] ]
+  value [ ChatTool openIn: self desktop. ^ShellSilent new ]
+  host: h port: p nick: n [
+    | d |
+    d := self desktop.
+    d promptSecret: 'Mot de passe :' then: [:pw | ChatTool openIn: d client: (ChatClient host: h port: p nick: n password: pw)].
+    ^ShellSilent new
+  ]
+  printOn: aStream [ aStream nextPutAll: 'chat' ]
+]
+
+Eval [
+  Smalltalk at: 'chat' put: Chat new.
+  Desktop registerTool: 'Discussion' action: [:d | ChatTool openIn: d]
+]
