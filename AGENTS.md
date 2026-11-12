@@ -13,7 +13,7 @@ Crate `vm` (edition 2024), dépendances : `memmap2`, `libc`, et pour le réseau 
 ## CI et publication (`.github/`, rien n'est poussé automatiquement)
 - `workflows/ci.yml` (push sur master, PR) : fmt, clippy `-D warnings`, build release Linux + macOS (binaires en artefacts), tests `--release` Linux + macOS (macOS en `continue-on-error` tant qu'il n'a pas été vu passer), bancs (`bench/check.sh`).
 - `workflows/audit.yml` : cargo-deny chaque lundi et à chaque changement de `Cargo.toml`/`Cargo.lock`/`deny.toml` (les vulnérabilités ne bloquent pas les autres vérifications).
-- `workflows/release.yml` : étiquette `v*` → archives `vm-vX-cible.tar.gz` (vm, lisp, st, `examples/`, AGENTS.md) pour linux-x86_64, linux-aarch64, macos-arm64 + `SHA256SUMS`, release GitHub. `st` embarque runtime et noyau (`build.rs` → `OUT_DIR/embedded.rs`, `RUNTIME`/`KERNEL`) : il marche hors du dépôt (`--kernel DIR` pour un autre noyau).
+- `workflows/release.yml` : étiquette `v*` → archives `vm-vX-cible.tar.gz` (vm, lisp, st, `examples/`, README.md, AGENTS.md) pour linux-x86_64, linux-aarch64, macos-arm64 + `SHA256SUMS`, release GitHub. `st` embarque runtime et noyau (`build.rs` → `OUT_DIR/embedded.rs`, `RUNTIME`/`KERNEL`) : il marche hors du dépôt (`--kernel DIR` pour un autre noyau).
 - `dependabot.yml` : crates (groupe TLS) et actions, chaque semaine. La crate a `publish = false`.
 
 ## Organisation
