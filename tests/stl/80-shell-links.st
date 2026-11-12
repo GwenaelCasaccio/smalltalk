@@ -44,9 +44,11 @@ Eval [
     d handleEvent: (MouseEvent encode: 0 action: 1 x: x y: y mods: 0)].
   t run: 'ls'.
   wait value.
+  "les lignes liées : celle de la commande (prompt), puis une par entrée"
   t output linkedRows size printNl.
-  (t output linkAtRow: t output linkedRows first) object name printNl.
-  (t output lineAt: t output linkedRows first) printNl.
+  (t output linkAtRow: t output linkedRows first) object printNl.
+  (t output lineAt: (t output linkedRows at: 2)) printNl.
+  (t output linkAtRow: (t output linkedRows at: 2)) object name printNl.
   d draw.
   "clic sur la ligne de sub : le menu de sub"
   row := rowOf value: ' sub'.
@@ -75,7 +77,7 @@ Eval [
   d handleEvent: Key escape.
   t output selectedLink printNl.
   d handleEvent: (Key withCtrl: Key up).
-  [((t output linkAtRow: t output selectedLink) object name) = 'a.txt'] whileFalse: [d handleEvent: Key up].
+  [| o | o := (t output linkAtRow: t output selectedLink) object. o isFileEntry and: [o name = 'a.txt']] whileFalse: [d handleEvent: Key up].
   d handleEvent: Key enter.
   wait value.
   d active title printNl.
@@ -161,4 +163,88 @@ Eval [
   v linkedRows printNl.
   v text: ''.
   v links isEmpty printNl
+]
+Eval [
+  | d s t wait nl e r rec lines ed |
+  nl := String with: (Character value: 10).
+  Fs mkdir: '/o'.
+  Fs write: '/o/journal.log' with: 'ligne' , nl.
+  Fs write: '/o/x.pdf' with: 'pdf'.
+  Fs write: '/o/notes.txt' with: 'n'.
+  "--- ouvreurs par extension"
+  (FileEntry path: '/o/journal.log') openCommand printNl.
+  open use: #native for: 'log'.
+  (FileEntry path: '/o/journal.log') openCommand printNl.
+  open use: #view for: '.LOG'.
+  (FileEntry path: '/o/journal.log') openCommand printNl.
+  open use: 'run tty: ''less '' , %' for: 'log'.
+  (FileEntry path: '/o/journal.log') openCommand printNl.
+  open use: #edit for: 'pdf'.
+  (FileEntry path: '/o/x.pdf') openCommand printNl.
+  open use: #outline for: 'txt'.
+  (FileEntry path: '/o/notes.txt') openCommand printNl.
+  open openers keys asArray sort printNl.
+  ([open use: #pirate for: 'x'] on: RunError do: [:x | x messageText]) printNl.
+  ([open use: 'pas de chemin' for: 'x'] on: RunError do: [:x | x messageText]) printNl.
+  ([open use: #edit for: '.'] on: RunError do: [:x | x messageText]) printNl.
+  open forget: 'log'. open forget: 'pdf'. open forget: 'txt'.
+  (FileEntry path: '/o/journal.log') openCommand printNl.
+  open openers isEmpty printNl.
+  "un répertoire reste un cd, quel que soit le registre"
+  open use: #native for: 'd'.
+  Fs mkdir: '/o/rep.d'.
+  (FileEntry path: '/o/rep.d') openCommand printNl.
+  open forget: 'd'.
+
+  "--- résultat d'un programme : première ligne liée, menu"
+  r := run command: 'echo' args: #('bonjour').
+  lines := r shellLines.
+  (lines collect: [:l | l text]) printNl.
+  lines first isLink printNl.
+  ((r shellActionsIn: nil) collect: [:a | a key]) printNl.
+  r := (ProcessResult output: 'o' status: 2 command: 'warn x') errorOutput: 'e'; yourself.
+  (r shellLines collect: [:l | l text]) printNl.
+  ((r shellActionsIn: nil) collect: [:a | a key]) printNl.
+
+  "--- dans un shell : la ligne de chaque commande est liée"
+  s := Screen width: 100 height: 30.
+  d := Desktop on: s.
+  t := ShellTool openIn: d.
+  wait := [[t isRunning] whileTrue: [(Delay forMilliseconds: 20) wait]].
+  t run: '3 + 4'.
+  wait value.
+  t run: 'run command: ''echo'' args: #(''salut'')'.
+  wait value.
+  rec := (t output linkAtRow: t output linkedRows first) object.
+  rec printNl.
+  rec outputText printNl.
+  ((rec shellActionsIn: t) collect: [:a | a key]) printNl.
+  "Relancer : la même commande, une nouvelle ligne"
+  ((rec shellActionsIn: t) detect: [:a | a key = 'Relancer']) value value.
+  wait value.
+  (t output lines select: [:x | x endsWith: '> 3 + 4']) size printNl.
+  "Modifier : dans la ligne de saisie"
+  ((rec shellActionsIn: t) detect: [:a | a key = 'Modifier']) value value.
+  t input text printNl.
+  (t window focusView == t input) printNl.
+  t input text: ''.
+  "sortie dans l'éditeur : document sans fichier, non modifié"
+  ((rec shellActionsIn: t) detect: [:a | a key = 'Ouvrir la sortie dans l''éditeur']) value value.
+  d active title printNl.
+  d active focusView text printNl.
+  d close: d active.
+  d active == t window ifFalse: [d activate: t window].
+  "le résultat d'un programme : sortie au fil de l'eau, ligne [exit n] liée au résultat ;
+   son menu (Relancer passe par run line:)"
+  t run: 'run command: ''false'' args: #()'.
+  wait value.
+  t output lines last printNl.
+  e := (t output linkAtRow: t output lineCount - 1) object.
+  e command printNl.
+  ((e shellActionsIn: t) detect: [:a | a key = 'Relancer']) value value.
+  wait value.
+  t input history last printNl.
+  (t output lines last) printNl.
+  "texte de la commande qui tourne encore : jusqu'à la dernière ligne"
+  (ShellCommandRecord tool: t line: 'x' cwd: nil at: t output removed + t output lineCount) outputText printNl
 ]

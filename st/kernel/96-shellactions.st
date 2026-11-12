@@ -117,12 +117,15 @@ FileEntry extend [
     t isNil ifTrue: [^false].
     ^t trimSeparators startsWith: 'Outline title:'
   ]
-  "commande de l'action « Ouvrir » : cd (répertoire), outil des plans, éditeur (texte), sinon natif"
+  "commande de l'action « Ouvrir » : cd (répertoire), ouvreur enregistré pour l'extension
+   (FileEntry opener:for:), outil des plans, éditeur (texte), sinon natif"
   openCommand [
-    | q |
+    | q how |
     q := self quotedPath.
     (link notNil and: [Fs isDirectory: path]) ifTrue: [^'cd to: ' , self linkTarget quotedLiteral].
     isDir ifTrue: [^'cd to: ' , q].
+    how := FileEntry openers at: self extension ifAbsent: [nil].
+    how isNil ifFalse: [^FileEntry command: how for: q].
     self isOutlineFile ifTrue: [^'outline file: ' , q].
     self looksLikeText ifTrue: [^'edit file: ' , q].
     ^'open file: ' , q
@@ -165,6 +168,38 @@ FileEntry extend [
 ]
 
 FileEntry class extend [
+  "ouvreurs par extension (sans point, en minuscules) : #edit (éditeur), #native (application du
+   système), #outline (outil des plans), #view (cat), ou un modèle de commande où % est le chemin
+   entre apostrophes (ex. 'run tty: ''less '' , %') ; réglables dans ~/.strc par la commande open"
+  openers [ ^(Smalltalk at: #FileOpeners ifAbsent: [nil]) ifNil: [Smalltalk at: #FileOpeners put: Dictionary new] ]
+  openerKinds [ ^#(#edit #native #outline #view) ]
+  normalizeExtension: ext [
+    | e |
+    e := ext asString asLowercase.
+    (e notEmpty and: [(e at: 1) = $.]) ifTrue: [e := e copyFrom: 2 to: e size].
+    e isEmpty ifTrue: [^RunError signal: 'open: empty extension'].
+    ^e
+  ]
+  opener: how for: ext [
+    ((how isKindOf: Symbol) and: [(self openerKinds includes: how) not]) ifTrue: [
+      ^RunError signal: 'open: unknown opener ' , how printString , ' (#edit #native #outline #view, or a command with %)'].
+    ((how isKindOf: Symbol) not and: [(how isString and: [(how indexOf: $%) > 0]) not]) ifTrue: [
+      ^RunError signal: 'open: a command must contain % (the quoted path)'].
+    self openers at: (self normalizeExtension: ext) put: how.
+    ^how
+  ]
+  removeOpenerFor: ext [ ^self openers removeKey: (self normalizeExtension: ext) ifAbsent: [nil] ]
+  "commande pour un ouvreur, q = chemin entre apostrophes"
+  command: how for: q [
+    | s i r |
+    how == #edit ifTrue: [^'edit file: ' , q].
+    how == #native ifTrue: [^'open file: ' , q].
+    how == #outline ifTrue: [^'outline file: ' , q].
+    how == #view ifTrue: [^'cat file: ' , q].
+    s := how. r := ''.
+    [(i := s indexOf: $%) > 0] whileTrue: [r := r , (s copyFrom: 1 to: i - 1) , q. s := s copyFrom: i + 1 to: s size].
+    ^r , s
+  ]
   "liens OSC 8 dans le texte des résultats (vrai pendant l'affichage du REPL)"
   hyperlinks [ ^(Smalltalk at: #FileHyperlinks ifAbsent: [false]) == true ]
   hyperlinks: aBoolean during: aBlock [
@@ -233,4 +268,59 @@ Job extend [
       'Attendre' -> [tool runCommand: 'job wait: ' , n].
       'Arrêter' -> [tool runCommand: 'job kill: ' , n]}
   ]
+]
+
+"--- résultat d'un programme (run command:, run line:, sh run:…) : sa première ligne est liée"
+ProcessResult extend [
+  shellLines [
+    | ls |
+    ls := super shellLines.
+    ls isEmpty ifFalse: [ls at: 1 put: (ShellLine text: (ls at: 1) text object: self from: 0 to: 0)].
+    ^ls
+  ]
+  shellActionsIn: tool [
+    | r |
+    r := OrderedCollection new.
+    r add: 'Ouvrir la sortie dans l''éditeur' -> [tool openText: output title: command];
+      add: 'Copier la sortie' -> [tool copyText: output].
+    errorOutput isEmpty ifFalse: [r add: 'Ouvrir les erreurs dans l''éditeur' -> [tool openText: errorOutput title: command , ' (erreurs)']].
+    r add: 'Relancer' -> [tool runCommand: 'run line: ' , command quotedLiteral];
+      add: 'Copier la commande' -> [tool copyText: command];
+      add: 'Inspecter' -> [tool inspect: self].
+    ^r asArray
+  ]
+]
+
+"--- une commande tapée dans un shell du bureau : sa ligne (prompt) est liée ; menu : relancer,
+ modifier, copier, sortie (lignes affichées entre elle et la commande suivante)"
+Object subclass: ShellCommandRecord [
+  | tool line cwd first last |
+  ShellCommandRecord class >> tool: aShellTool line: aString cwd: dir at: n [ ^self new setTool: aShellTool line: aString cwd: dir at: n ]
+  setTool: aShellTool line: aString cwd: dir at: n [ tool := aShellTool. line := aString. cwd := dir. first := n ]
+  line [ ^line ]
+  cwd [ ^cwd ]
+  "numéros absolus (OutputView) de la ligne du prompt et de la dernière ligne de la sortie"
+  first [ ^first ]
+  last [ ^last ]
+  startedAt: n [ first := n ]
+  finishedAt: n [ last := n ]
+  "texte affiché après la ligne de la commande (ce qui en reste après keepLast:)"
+  outputText [
+    | v s a b nl |
+    v := tool output.
+    a := (first + 1 - v removed) max: 1.
+    b := (last ifNil: [v removed + v lineCount]) - v removed.
+    nl := String with: (Character value: 10).
+    s := WriteStream on: (String new: 256).
+    a to: b do: [:k | k > a ifTrue: [s nextPutAll: nl]. s nextPutAll: (v lineAt: k - 1)].
+    ^s contents
+  ]
+  shellActionsIn: aTool [
+    ^{'Relancer' -> [aTool runCommand: line].
+      'Modifier' -> [aTool editCommand: line].
+      'Copier la commande' -> [aTool copyText: line].
+      'Copier la sortie' -> [aTool copyText: self outputText].
+      'Ouvrir la sortie dans l''éditeur' -> [aTool openText: self outputText title: line]}
+  ]
+  printOn: aStream [ aStream nextPutAll: 'ShellCommandRecord('; print: line; nextPut: $) ]
 ]

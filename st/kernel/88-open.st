@@ -41,11 +41,19 @@ Fs class extend [
 Command subclass: Open [
   helpText [ ^'open file: path       open a file with the default application of the system (xdg-open, open)
   open dir: path        same for a directory (file manager)
-  open opener           program used (ST_OPENER, or xdg-open / open found in PATH)' ]
+  open opener           program used (ST_OPENER, or xdg-open / open found in PATH)
+  open use: #edit for: ''log''      how files with this extension are opened (click in a desktop shell):
+                                  #edit #native #outline #view, or a command where % is the quoted path,
+                                  e.g. open use: ''run tty: less  , %'' for: ''log''
+  open forget: ''log''              back to the default (text: editor, otherwise native)
+  open openers                    the registered extensions' ]
   value [ ^self helpText ]
   file: path [ ^Fs openNative: path ]
   dir: path [ ^Fs openNative: path ]
   opener [ ^Fs opener ]
+  use: how for: ext [ ^FileEntry opener: how for: ext ]
+  forget: ext [ ^FileEntry removeOpenerFor: ext ]
+  openers [ ^FileEntry openers ]
   printOn: aStream [ aStream nextPutAll: 'open' ]
 ]
 

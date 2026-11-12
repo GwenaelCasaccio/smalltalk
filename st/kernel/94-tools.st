@@ -548,14 +548,25 @@ Object subclass: ShellTool [
     ^t
   ]
   setCwd: aPath [ cwd := aPath. window title: self titleString ]
+  "remet une commande dans la ligne de saisie"
+  editCommand: aString [ input text: aString. input moveToEnd. window focusView: input ]
+  "texte dans un éditeur (document sans fichier, non modifié)"
+  openText: aString title: aTitle [
+    | e |
+    e := TextEditor openIn: desktop.
+    desktop sync: [e setText: aString name: aTitle].
+    ^e
+  ]
   titleString [ ^'Shell ', number printString, (cwd isNil ifTrue: [''] ifFalse: [' ', cwd]) ]
   prompt [ ^cwd isNil ifTrue: ['st> '] ifFalse: ['st:', cwd, '> '] ]
   "la commande tourne dans un processus à part, dans le répertoire du shell (cwd du processus)"
   run: line [
-    | dir |
+    | dir record |
     self isRunning ifTrue: [^desktop message: 'Commande en cours (Ctrl-C pour l''interrompre)'].
-    output appendLine: self prompt, line.
-    line isEmpty ifTrue: [^self].
+    line isEmpty ifTrue: [^output appendLine: self prompt].
+    record := ShellCommandRecord tool: self line: line cwd: cwd at: 0.
+    output appendShellLine: (ShellLine text: self prompt, line object: record from: 0 to: 0).
+    record startedAt: output removed + output lineCount.
     line = ':clear' ifTrue: [output text: ''. ^self].
     dir := cwd.
     job := ToolJob run: [| r |
@@ -568,7 +579,8 @@ Object subclass: ShellTool [
         Array with: r with: Fs cwdOrNil with: (self resultLines: r)]
       in: desktop
       keeping: keep
-      then: [:a | job := nil. self show: (a at: 1) text: (a at: 3) cwd: (a at: 2)]
+      then: [:a | job := nil. self show: (a at: 1) text: (a at: 3) cwd: (a at: 2).
+        record finishedAt: output removed + output lineCount]
   ]
   resultText: r [
     | ls |

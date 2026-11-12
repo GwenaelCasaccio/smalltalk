@@ -11,9 +11,10 @@ OrderedCollection ('a.txt'->'edit file: '/w/a.txt'' 'b.bin'->'open file: '/w/b.b
 ('Ouvrir' 'Ouvrir dans l'éditeur' 'Ouvrir avec l'application par défaut' 'Afficher' 'Insérer le chemin' 'Copier le chemin' 'Renommer…' 'Copier vers…' 'Propriétés' 'Inspecter' 'Supprimer…' )
 true
 '/w/sub'
-6
-'a.txt'
+7
+ShellCommandRecord('ls')
 '=> - 13 1970-01-01 00:16 a.txt'
+'a.txt'
 'Ouvrir (cd)'
 nil
 '/w/sub'
@@ -25,7 +26,7 @@ nil
 nil
 'a.txt'
 SplitView
-'Ouvrir (cd)'
+'Relancer'
 ''/w/a.txt''
 '/w/a.txt'
 'Nouveau nom : '
@@ -60,3 +61,34 @@ false
 42
 ()
 true
+'edit file: '/o/journal.log''
+'open file: '/o/journal.log''
+'cat file: '/o/journal.log''
+'run tty: 'less ' , '/o/journal.log''
+'edit file: '/o/x.pdf''
+'outline file: '/o/notes.txt''
+('log' 'pdf' 'txt' )
+'open: unknown opener #pirate (#edit #native #outline #view, or a command with %)'
+'open: a command must contain % (the quoted path)'
+'open: empty extension'
+'edit file: '/o/journal.log''
+true
+'cd to: '/o/rep.d''
+('bonjour' )
+true
+('Ouvrir la sortie dans l'éditeur' 'Copier la sortie' 'Relancer' 'Copier la commande' 'Inspecter' )
+('o' '[exit 2]' )
+('Ouvrir la sortie dans l'éditeur' 'Copier la sortie' 'Ouvrir les erreurs dans l'éditeur' 'Relancer' 'Copier la commande' 'Inspecter' )
+ShellCommandRecord('3 + 4')
+'=> 7'
+('Relancer' 'Modifier' 'Copier la commande' 'Copier la sortie' 'Ouvrir la sortie dans l'éditeur' )
+2
+'3 + 4'
+true
+'3 + 4'
+'=> 7'
+'=> [exit 1]'
+'false'
+'run line: 'false''
+'=> [exit 1]'
+''

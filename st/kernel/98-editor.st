@@ -66,7 +66,7 @@ View subclass: EditorStatus [
 ]
 
 Object subclass: TextEditor [
-  | desktop window view status path savedVersion lastSearch lastReplace split gutter body frame findBar barMode findOrigin |
+  | desktop window view status path savedVersion lastSearch lastReplace split gutter body frame findBar barMode findOrigin textName |
   TextEditor class >> openIn: aDesktop [ ^aDesktop sync: [self new openIn: aDesktop] ]
   "chemin relatif au répertoire courant du processus appelant (un shell)"
   TextEditor class >> openIn: aDesktop file: aPath [
@@ -97,12 +97,19 @@ Object subclass: TextEditor [
   ]
   window [ ^window ]
   view [ ^view ]
+  "document sans fichier avec ce texte (non modifié : rien à enregistrer pour le fermer)"
+  setText: aString name: aTitle [
+    view text: aString.
+    savedVersion := view version.
+    textName := aTitle.
+    self updateTitle
+  ]
   path [ ^path ]
   isModified [ ^view version ~= savedVersion ]
   isSilentResult [ ^true ]
   name [
     | i |
-    path isNil ifTrue: [^'Sans titre'].
+    path isNil ifTrue: [^textName ifNil: ['Sans titre']].
     i := path size.
     [i > 0 and: [(path at: i) ~= $/]] whileTrue: [i := i - 1].
     ^path copyFrom: i + 1 to: path size
