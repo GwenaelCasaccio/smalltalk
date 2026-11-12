@@ -17,7 +17,7 @@ Eval [
       n2 table: {{'x'. 1}. {nil. 'y'}}.
       n2 code: '3+4' language: #smalltalk.
       n2 link: 'l' to: 'f.txt']]) dslString.
-  data := w evaluate: '[' , src , '] value asOutlineDataChecked'.
+  data := w evaluate: 'OutlineSandbox encodeOutline: ([' , src , '] value)'.
   ((OutlineSandbox build: data) dslString = src) printNl.
   "dates sans l'heure murale : Date today échoue proprement"
   (w evaluate: '(Date fromString: ''2024-02-29'') printString') printNl.

@@ -52,24 +52,27 @@ Eval [
   a pet: nil.
   "--- données forgées"
   forge := [:d | [reg decode: d as: ptype. #accepte] on: DataError do: [:e | e messageText]].
-  (forge value: #(#obj 1 'Fs' #())) printNl.
-  (forge value: #(#obj 1 'Smalltalk' #())) printNl.
-  (forge value: #(#obj 1 'Person' #('x'))) printNl.
-  (forge value: {#obj. 1. 'Person'. {42. nil. #(#arr). nil. nil}}) printNl.
-  (forge value: {#obj. 1. 'Person'. {'x'. 200. #(#arr). nil. nil}}) printNl.
-  (forge value: {#obj. 1. 'Person'. {'x'. -1. #(#arr). nil. nil}}) printNl.
-  (forge value: {#obj. 1. 'Person'. {#x. nil. #(#arr). nil. nil}}) printNl.
-  (forge value: {#obj. 1. 'Person'. {String new: 41. nil. #(#arr). nil. nil}}) printNl.
-  (forge value: {#obj. 1. 'Person'. {''. nil. #(#arr). nil. nil}}) printNl.
-  (forge value: {#obj. 1. 'Person'. {'x'. nil. {#arr. #(#ref 9)}. nil. nil}}) printNl.
-  (forge value: {#obj. 1. 'Person'. {'x'. nil. {#arr. {#obj. 1. 'Person'. {'y'. nil. #(#arr). nil. nil}}}. nil. nil}}) printNl.
-  (forge value: {#obj. 1. 'Person'. {'x'. nil. #(#arr). nil. {#obj. 2. 'Person'. {'y'. nil. #(#arr). nil. nil}}}}) printNl.
-  (forge value: {#obj. 1. 'Person'. {'x'. nil. #(#arr). {#obj. 2. 'Dog'. {'Rex'}}. nil}}) printNl.
-  (forge value: {#obj. 1. 'Person'. {'x'. nil. 'pas un tableau'. nil. nil}}) printNl.
-  (forge value: {#obj. 1. 'Person'. {'x'. nil. #(#pirate). nil. nil}}) printNl.
-  (forge value: {#obj. 1. 'Person'. {'x'. nil. #(). nil. nil}}) printNl.
-  (forge value: #(#ref 1)) printNl.
+  (forge value: {#graph. #(#ref 1). {#(#obj 1 'Fs' #())}}) printNl.
+  (forge value: {#graph. #(#ref 1). {#(#obj 1 'Smalltalk' #())}}) printNl.
+  (forge value: {#graph. #(#ref 1). {#(#obj 1 'Person' #('x'))}}) printNl.
+  (forge value: {#graph. #(#ref 1). {{#obj. 1. 'Person'. {42. nil. #(#arr). nil. nil}}}}) printNl.
+  (forge value: {#graph. #(#ref 1). {{#obj. 1. 'Person'. {'x'. 200. #(#arr). nil. nil}}}}) printNl.
+  (forge value: {#graph. #(#ref 1). {{#obj. 1. 'Person'. {'x'. -1. #(#arr). nil. nil}}}}) printNl.
+  (forge value: {#graph. #(#ref 1). {{#obj. 1. 'Person'. {#x. nil. #(#arr). nil. nil}}}}) printNl.
+  (forge value: {#graph. #(#ref 1). {{#obj. 1. 'Person'. {String new: 41. nil. #(#arr). nil. nil}}}}) printNl.
+  (forge value: {#graph. #(#ref 1). {{#obj. 1. 'Person'. {''. nil. #(#arr). nil. nil}}}}) printNl.
+  (forge value: {#graph. #(#ref 1). {{#obj. 1. 'Person'. {'x'. nil. {#arr. #(#ref 9)}. nil. nil}}}}) printNl.
+  (forge value: {#graph. #(#ref 1). {{#obj. 1. 'Person'. {'x'. nil. {#arr. #(#ref 1)}. nil. nil}}. {#obj. 1. 'Person'. {'y'. nil. #(#arr). nil. nil}}}}) printNl.
+  (forge value: {#graph. #(#ref 1). {{#obj. 1. 'Person'. {'x'. nil. #(#arr). nil. #(#ref 2)}}. {#obj. 2. 'Person'. {'y'. nil. #(#arr). nil. nil}}}}) printNl.
+  (forge value: {#graph. #(#ref 1). {{#obj. 1. 'Person'. {'x'. nil. #(#arr). #(#ref 2). nil}}. {#obj. 2. 'Dog'. {'Rex'}}}}) printNl.
+  (forge value: {#graph. #(#ref 1). {{#obj. 1. 'Person'. {'x'. nil. 'pas un tableau'. nil. nil}}}}) printNl.
+  (forge value: {#graph. #(#ref 1). {{#obj. 1. 'Person'. {'x'. nil. #(#pirate). nil. nil}}}}) printNl.
+  (forge value: {#graph. #(#ref 1). {{#obj. 1. 'Person'. {'x'. nil. #(). nil. nil}}}}) printNl.
+  (forge value: #(#graph #(#ref 1) #())) printNl.
   (forge value: 'texte') printNl.
+  (forge value: #(#graph 'texte' #())) printNl.
+  "un objet hors de la liste des enregistrements"
+  (forge value: {#graph. #(#ref 1). {{#obj. 1. 'Person'. {'x'. nil. {#arr. {#obj. 2. 'Person'. {'y'. nil. #(#arr). nil. nil}}}. nil. nil}}}}) printNl.
   "plafonds"
   dec := DataDecoder new registry: reg; maxObjects: 2; yourself.
   ([dec decode: (reg encode: back as: ptype) as: ptype] on: DataError do: [:e | e messageText]) printNl.
@@ -78,8 +81,8 @@ Eval [
   "un nom de champ inconnu à l'enregistrement"
   ([reg register: Dog fields: {#age -> DataType integer}] on: DataError do: [:e | e messageText]) printNl.
   "valeurs simples à la racine"
-  (reg decode: #(#arr 1 2 3) as: (DataType arrayOf: DataType integer)) printNl.
-  (reg decode: #(#arr) as: (DataType arrayOf: DataType integer)) printNl
+  (reg decode: #(#graph #(#arr 1 2 3) #()) as: (DataType arrayOf: DataType integer)) printNl.
+  (reg decode: #(#graph #(#arr) #()) as: (DataType arrayOf: DataType integer)) printNl
 ]
 Eval [
   | reg w r p |
@@ -89,7 +92,7 @@ Eval [
   reg register: Person fields: {#name -> DataType string. #age -> (DataType optional: DataType integer).
     #friends -> (DataType optional: (DataType orderedOf: (DataType object: Person))).
     #born -> (DataType optional: DataType string). #pet -> (DataType optional: DataType string)}.
-  w := World cloneOf: nil size: 3145728.
+  w := World cloneOf: nil size: 6291456.
   p := w evaluate: '| a | a := Person new name: ''Zed''; age: 3; yourself. a friends add: a. a' as: #person in: #people.
   p printNl.
   (p friends first == p) printNl.
@@ -102,6 +105,16 @@ Eval [
   r := [w evaluate: '3' as: #person in: #absent] on: WorldError do: [:e | e messageText].
   r printNl.
   "union : premier type qui convient"
-  ((DataRegistry new) decode: #(#arr 3 'x' nil) as: (DataType arrayOf: (DataType optional: (DataType union: {DataType integer. DataType string})))) printNl.
-  ([(DataRegistry new) decode: #(#arr #s) as: (DataType arrayOf: (DataType union: {DataType integer. DataType string}))] on: DataError do: [:e | e messageText]) printNl
+  ((DataRegistry new) decode: #(#graph #(#arr 3 'x' nil) #()) as: (DataType arrayOf: (DataType optional: (DataType union: {DataType integer. DataType string})))) printNl.
+  ([(DataRegistry new) decode: #(#graph #(#arr #s) #()) as: (DataType arrayOf: (DataType union: {DataType integer. DataType string}))] on: DataError do: [:e | e messageText]) printNl.
+  "graphe profond : 100 personnes en chaîne, à travers le conteneur (format plat)"
+  p := w evaluate: '| a b | a := Person new name: ''p1''; yourself. b := a. 2 to: 100 do: [:i | | c | c := Person new name: ''p'' , i printString; yourself. b friends add: c. b := c]. a' as: #person in: #people.
+  r := 0. [p notNil] whileTrue: [r := r + 1. p := p friends isEmpty ifTrue: [nil] ifFalse: [p friends first]].
+  r printNl.
+  "encodage : une valeur d'un autre type est refusée ; une alternative qui échoue ne laisse rien"
+  ([(DataRegistry new) encode: Object new as: DataType string] on: DataError do: [:e | e messageText]) printNl.
+  reg := DataRegistry new.
+  reg register: Person fields: {#name -> DataType string. #age -> DataType integer}.
+  ([reg encode: (Person new name: 'Al'; yourself) as: (DataType union: {DataType object: Person. DataType integer})] on: DataError do: [:e | e messageText]) printNl.
+  (reg encode: 7 as: (DataType union: {DataType object: Person. DataType integer})) printNl
 ]

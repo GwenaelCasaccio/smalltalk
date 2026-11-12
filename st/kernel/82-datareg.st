@@ -3,10 +3,12 @@
  les classes acceptées, leurs champs typés (DataType), un validateur et un crochet après décodage ;
  c'est la liste blanche : aucune autre classe ne peut être créée par le décodage.
  Format (données simples seulement, transportables entre conteneurs par world-copy) : nil, booléens,
- entiers, chaînes, symboles tels quels ; objet {#obj. id. 'Classe'. {valeurs des champs}} à sa
- première rencontre, {#ref. id} ensuite ; collection {#arr. éléments…}.
+ entiers, chaînes, symboles tels quels ; objet {#ref. id} ; collection {#arr. éléments…} ; le tout
+ {#graph. racine. {enregistrements}}, un enregistrement {#obj. id. 'Classe'. {valeurs des champs}}
+ par objet, dans l'ordre de rencontre : format plat, l'imbrication ne dépend que des types (pas de
+ la profondeur du graphe ; world-copy ne copie que 64 niveaux).
  DataEncoder (côté producteur, non fiable) : parcours du graphe selon les types. DataDecoder (côté
- consommateur, qui fait autorité) : 1 repère les objets et les crée (ObjectMirror newInstanceOf:,
+ consommateur, qui fait autorité) : 1 crée les objets de la liste (ObjectMirror newInstanceOf:,
  classe cherchée dans le registre seulement), 2 décode et vérifie chaque champ (types, bornes,
  références), 3 crochets afterDecode puis validateurs ; plafonds : objets, valeurs, tailles."
 
@@ -36,7 +38,8 @@ Object subclass: DataType [
 DataType subclass: DataString [
   | max |
   max: n [ max := n ]
-  encode: v with: codec [ ^v ]
+  "même vérification qu'au décodage : une union passe à l'alternative suivante"
+  encode: v with: codec [ ^self decode: v with: codec ]
   decode: d with: codec [
     (d isString and: [d isSymbol not]) ifFalse: [^codec fail: 'string expected'].
     d size > (max ifNil: [codec maxString]) ifTrue: [^codec fail: 'string too long'].
@@ -44,7 +47,8 @@ DataType subclass: DataString [
   ]
 ]
 DataType subclass: DataSymbol [
-  encode: v with: codec [ ^v ]
+  "même vérification qu'au décodage : une union passe à l'alternative suivante"
+  encode: v with: codec [ ^self decode: v with: codec ]
   decode: d with: codec [
     (d isKindOf: Symbol) ifFalse: [^codec fail: 'symbol expected'].
     d size > codec maxString ifTrue: [^codec fail: 'symbol too long'].
@@ -56,7 +60,8 @@ DataType subclass: DataInteger [
   min: a [ min := a ]
   max: b [ max := b ]
   min: a max: b [ min := a. max := b ]
-  encode: v with: codec [ ^v ]
+  "même vérification qu'au décodage : une union passe à l'alternative suivante"
+  encode: v with: codec [ ^self decode: v with: codec ]
   decode: d with: codec [
     d isInteger ifFalse: [^codec fail: 'integer expected'].
     (min notNil and: [d < min]) ifTrue: [^codec fail: 'integer below ' , min printString].
@@ -65,7 +70,8 @@ DataType subclass: DataInteger [
   ]
 ]
 DataType subclass: DataBoolean [
-  encode: v with: codec [ ^v ]
+  "même vérification qu'au décodage : une union passe à l'alternative suivante"
+  encode: v with: codec [ ^self decode: v with: codec ]
   decode: d with: codec [ (d == true or: [d == false]) ifFalse: [^codec fail: 'boolean expected']. ^d ]
 ]
 DataType subclass: DataOptional [
@@ -93,6 +99,7 @@ DataType subclass: DataArray [
     | r |
     ((d isKindOf: Array) and: [d notEmpty and: [(d at: 1) == #arr]]) ifFalse: [^codec fail: 'array expected'].
     d size - 1 > (max ifNil: [codec maxArray]) ifTrue: [^codec fail: 'array too long'].
+    codec countValues: d size - 1.
     r := OrderedCollection new.
     2 to: d size do: [:i | r add: (type decode: (d at: i) with: codec)].
     ^collection == Array ifTrue: [r asArray] ifFalse: [r]
@@ -106,7 +113,8 @@ DataType subclass: DataUnion [
   first: aBlock with: codec [
     | r ok |
     ok := false.
-    types do: [:t | ok ifFalse: [r := [aBlock value: t] on: DataError do: [:e | #'§none'].
+    types do: [:t | | mark | ok ifFalse: [mark := codec mark.
+      r := [aBlock value: t] on: DataError do: [:e | codec rollback: mark. #'§none'].
       r == #'§none' ifFalse: [ok := true]]].
     ok ifFalse: [^codec fail: 'no alternative matches'].
     ^r
@@ -124,13 +132,20 @@ DataType subclass: DataObject [
 
 "--- registre"
 Object subclass: DataClassEntry [
-  | dataClass fields validator after |
+  | dataClass fields indices validator after |
   dataClass [ ^dataClass ]
   "Array d'Associations nom de champ -> type, dans l'ordre du format"
   fields [ ^fields ]
   validator [ ^validator ]
   after [ ^after ]
-  setClass: aClass fields: anArray [ dataClass := aClass. fields := anArray asArray ]
+  "numéros des champs (rangs des variables d'instance), résolus à l'enregistrement"
+  indices [ ^indices ]
+  setClass: aClass fields: anArray [
+    | names |
+    dataClass := aClass. fields := anArray asArray.
+    names := aClass allInstVarNames asArray.
+    indices := fields collect: [:a | names indexOf: a key asString]
+  ]
   validate: aBlock [ validator := aBlock ]
   afterDecode: aBlock [ after := aBlock ]
 ]
@@ -173,12 +188,23 @@ Object subclass: DataRegistry [
 
 "--- encodage (producteur) : parcours selon les types, identifiants à la première rencontre"
 Object subclass: DataEncoder [
-  | registry ids next |
-  registry: r [ registry := r. ids := IdentityDictionary new. next := 0 ]
+  | registry ids next records objects |
+  registry: r [ registry := r. ids := IdentityDictionary new. next := 0. records := OrderedCollection new. objects := OrderedCollection new ]
   fail: aString [ ^DataError signal: 'cannot encode: ' , aString ]
   maxString [ ^SmallInteger maxVal ]
   maxArray [ ^SmallInteger maxVal ]
-  encode: anObject as: aType [ ^aType encode: anObject with: self ]
+  countValues: n [ ]
+  encode: anObject as: aType [
+    | root |
+    root := aType encode: anObject with: self.
+    ^Array with: #graph with: root with: records asArray
+  ]
+  "une alternative d'union qui échoue ne laisse pas d'enregistrements"
+  mark [ ^records size ]
+  rollback: n [
+    [records size > n] whileTrue: [records removeLast. ids removeKey: objects removeLast].
+    next := n
+  ]
   encodeObject: v as: aType [
     | id e m vals |
     id := ids at: v ifAbsent: [nil].
@@ -188,11 +214,13 @@ Object subclass: DataEncoder [
     next := next + 1.
     id := next.
     ids at: v put: id.
-    m := ObjectMirror on: v.
     vals := Array new: e fields size.
+    records add: (Array with: #obj with: id with: v class name asString with: vals).
+    objects add: v.
+    m := ObjectMirror on: v.
     "les champs après l'enregistrement de l'identifiant : les cycles deviennent des références"
-    e fields doWithIndex: [:a :i | vals at: i put: (a value encode: (m fieldNamed: a key) with: self)].
-    ^Array with: #obj with: id with: v class name asString with: vals
+    e fields doWithIndex: [:a :i | vals at: i put: (a value encode: (m fieldAt: (e indices at: i)) with: self)].
+    ^Array with: #ref with: id
   ]
 ]
 SmallInteger class extend [ maxVal [ ^1073741823 ] ]
@@ -211,57 +239,51 @@ Object subclass: DataDecoder [
   maxString [ ^maxString ]
   maxArray [ ^maxArray ]
   fail: aString [ ^DataError signal: 'invalid data: ' , aString ]
+  mark [ ^0 ]
+  rollback: n [ ]
   "1 objets repérés et créés ; 2 champs décodés ; 3 crochets puis validateurs"
   decode: data as: aType [
     | root |
-    self collect: data.
+    ((data isKindOf: Array) and: [data size = 3 and: [(data at: 1) == #graph and: [(data at: 3) isKindOf: Array]]])
+      ifFalse: [^self fail: 'graph expected'].
+    (data at: 3) size > maxObjects ifTrue: [^self fail: 'too many objects'].
+    (data at: 3) do: [:d | self collectRecord: d].
     records do: [:r | self fill: r].
-    root := aType decode: data with: self.
+    root := aType decode: (data at: 2) with: self.
     records do: [:r | (r at: 3) after isNil ifFalse: [(r at: 3) after value: (r at: 4)]].
     records do: [:r | (r at: 3) validator isNil ifFalse: [(r at: 3) validator value: (r at: 4)]].
     ^root
   ]
-  "parcours itératif de toutes les données : enregistrements d'objets (id, classe du registre)"
-  collect: data [
-    | stack d |
-    stack := OrderedCollection with: data.
-    [stack isEmpty] whileFalse: [
-      d := stack removeLast.
-      count := count + 1.
-      count > maxValues ifTrue: [self fail: 'too many values'].
-      (d isKindOf: Array) ifTrue: [self collectArray: d into: stack]]
+  "plafond du nombre de valeurs (champs et éléments), compté pendant le décodage"
+  countValues: n [
+    count := count + n.
+    count > maxValues ifTrue: [self fail: 'too many values']
   ]
-  collectArray: d into: stack [
-    | tag e id |
-    d isEmpty ifTrue: [^self fail: 'empty array'].
-    tag := d at: 1.
-    tag == #arr ifTrue: [2 to: d size do: [:i | stack add: (d at: i)]. ^self].
-    tag == #ref ifTrue: [
-      (d size = 2 and: [(d at: 2) isInteger]) ifFalse: [^self fail: 'bad reference'].
-      ^self].
-    tag == #obj ifFalse: [^self fail: 'unknown tag ' , tag printString].
-    (d size = 4 and: [(d at: 2) isInteger and: [(d at: 4) isKindOf: Array]]) ifFalse: [^self fail: 'bad object'].
+  "un enregistrement de la liste : objet créé (classe du registre seulement), champs remplis ensuite"
+  collectRecord: d [
+    | e id |
+    ((d isKindOf: Array) and: [d size = 4 and: [(d at: 1) == #obj and: [(d at: 2) isInteger and: [(d at: 4) isKindOf: Array]]]])
+      ifFalse: [^self fail: 'bad object'].
     id := d at: 2.
     (objects includesKey: id) ifTrue: [^self fail: 'duplicate object id ' , id printString].
     e := registry entryNamed: (d at: 3).
     e isNil ifTrue: [^self fail: 'class not accepted: ' , (d at: 3) printString].
     (d at: 4) size = e fields size ifFalse: [^self fail: 'bad field count for ' , (d at: 3)].
-    records size >= maxObjects ifTrue: [^self fail: 'too many objects'].
     objects at: id put: (ObjectMirror newInstanceOf: e dataClass) reflectee.
-    records add: (Array with: id with: d with: e with: (objects at: id)).
-    (d at: 4) do: [:v | stack add: v]
+    records add: (Array with: id with: d with: e with: (objects at: id))
   ]
   "champs d'un objet, décodés selon leurs types"
   fill: r [
     | d e m |
     d := r at: 2. e := r at: 3.
+    self countValues: e fields size.
     m := ObjectMirror on: (r at: 4).
-    e fields doWithIndex: [:a :i | m fieldNamed: a key put: (a value decode: ((d at: 4) at: i) with: self)]
+    e fields doWithIndex: [:a :i | m fieldAt: (e indices at: i) put: (a value decode: ((d at: 4) at: i) with: self)]
   ]
-  "une donnée d'objet : {#obj id …} (déjà créé) ou {#ref id} ; classe acceptée par le type"
+  "une référence {#ref id} à un objet de la liste ; classe acceptée par le type"
   decodeObject: d as: aType [
     | o |
-    ((d isKindOf: Array) and: [d size >= 2 and: [((d at: 1) == #obj or: [(d at: 1) == #ref])]]) ifFalse: [^self fail: 'object expected'].
+    ((d isKindOf: Array) and: [d size = 2 and: [(d at: 1) == #ref]]) ifFalse: [^self fail: 'object expected'].
     o := objects at: (d at: 2) ifAbsent: [nil].
     o isNil ifTrue: [^self fail: 'dangling reference ' , (d at: 2) printString].
     (aType accepts: o class) ifFalse: [^self fail: o class name , ' not accepted here'].

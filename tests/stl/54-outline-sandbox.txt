@@ -15,16 +15,18 @@ true
 'x'
 true
 500
-'invalid outline: bad tag'
+'outline not loaded: cannot encode: symbol expected'
 'invalid outline: unknown task state #pirate'
-'invalid outline: string expected'
+'outline not loaded: cannot encode: string expected'
 'invalid outline: duplicate node id 5'
-'outline not loaded: doesNotUnderstand: asOutlineData'
-'outline not loaded: value not allowed in an outline: an Object'
-'invalid outline: bad link target'
+'outline not loaded: cannot encode: SmallInteger not accepted here'
+'outline not loaded: cannot encode: no alternative matches'
+'outline not loaded: cannot encode: no alternative matches'
 'not an outline'
 'outline not loaded: erreur de compilation : expression expected'
+'outline not loaded: outline too deep'
 'invalid outline: outline too deep'
+'invalid outline: too many nodes'
 'invalid outline: too many nodes'
 10
 'outline file too large (218 bytes)'

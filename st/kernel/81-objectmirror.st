@@ -31,6 +31,9 @@ Object subclass: ObjectMirror [
   hasField: aName [ ^self fieldNames includes: aName asString ]
   fieldNamed: aName [ ^self subclassResponsibility ]
   fieldNamed: aName put: aValue [ ^self subclassResponsibility ]
+  "par numéro de champ (rang dans fieldNames) : pour qui a résolu les noms une fois pour toutes"
+  fieldAt: i [ ^self subclassResponsibility ]
+  fieldAt: i put: aValue [ ^self subclassResponsibility ]
   indexedSize [ ^self subclassResponsibility ]
   indexedAt: i [ ^self subclassResponsibility ]
   indexedAt: i put: aValue [ ^self subclassResponsibility ]
@@ -52,6 +55,8 @@ ObjectMirror subclass: LiveObjectMirror [
   ]
   fieldNamed: aName [ ^reflectee instVarAt: (self indexOfField: aName) ]
   fieldNamed: aName put: aValue [ reflectee instVarAt: (self indexOfField: aName) put: aValue. ^aValue ]
+  fieldAt: i [ ^reflectee instVarAt: i ]
+  fieldAt: i put: aValue [ reflectee instVarAt: i put: aValue. ^aValue ]
   "partie indexée (Array, OrderedCollection…) ; 0 pour un objet sans partie indexée"
   indexedSize [ ^reflectee basicSize ]
   indexedAt: i [ ^reflectee basicAt: i ]

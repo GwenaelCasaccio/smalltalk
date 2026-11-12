@@ -7,23 +7,14 @@ Eval [
   meeting := 'OutlineNode subclass: Meeting [
   | title who |
   Meeting class >> title: t who: people [ ^self new setTitle: t who: people ]
-  "reconstruction validée (données venues du conteneur)"
-  Meeting class >> fromOutlineFields: f [
-    | people |
-    OutlineSandbox fields: f size: 2.
-    people := OutlineSandbox array: (f at: 2).
-    people do: [:p | (p isString and: [p isSymbol not]) ifFalse: [OutlineSandbox fail: ''bad attendee'']].
-    ^self title: (OutlineSandbox string: f at: 1) who: people
-  ]
   setTitle: t who: people [ title := t. who := people asArray ]
   title [ ^title ]
   who [ ^who ]
   kind [ ^#meeting ]
-  outlineDataFields [ ^Array with: title with: who ]
   dslCreation [ ^{''meeting:''. title. ''who:''. who} ]
 ]
 OutlineNode extend [ meeting: t who: people [ ^self build: (Meeting title: t who: people) do: nil ] ]
-Eval [ OutlineSandbox registerKind: #meeting class: Meeting ]'.
+Eval [ OutlineSandbox registerNode: Meeting fields: {#title -> (DataType string max: 200). #who -> (DataType arrayOf: DataType string)} ]'.
   Fs write: '/ext/meeting.st' with: meeting.
   Fs write: '/ext/casse.st' with: 'Object subclass: Casse [ m [ ^ ] ]'.
   plan := 'Outline title: ''Semaine'' do: [:n1 |

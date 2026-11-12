@@ -15,19 +15,14 @@ fn temp_home(name: &str) -> PathBuf {
 const MEETING: &str = "OutlineNode subclass: Meeting [
   | title who |
   Meeting class >> title: t who: people [ ^self new setTitle: t who: people ]
-  Meeting class >> fromOutlineFields: f [
-    OutlineSandbox fields: f size: 2.
-    ^self title: (OutlineSandbox string: f at: 1) who: (OutlineSandbox array: (f at: 2))
-  ]
   setTitle: t who: people [ title := t. who := people asArray ]
   title [ ^title ]
   who [ ^who ]
   kind [ ^#meeting ]
-  outlineDataFields [ ^Array with: title with: who ]
   dslCreation [ ^{'meeting:'. title. 'who:'. who} ]
 ]
 OutlineNode extend [ meeting: t who: people [ ^self build: (Meeting title: t who: people) do: nil ] ]
-Eval [ OutlineSandbox registerKind: #meeting class: Meeting ]
+Eval [ OutlineSandbox registerNode: Meeting fields: {#title -> DataType string. #who -> (DataType arrayOf: DataType string)} ]
 ";
 
 const CHECK: &str = "Eval [ | o |

@@ -6,7 +6,7 @@ true
 false
 false
 #Meeting
-'invalid outline: bad attendee'
+'outline not loaded: cannot encode: string expected'
 'outline sandbox: extension /ext/casse.st : chargement en erreur : error line 1: expression expected'
 false
 2

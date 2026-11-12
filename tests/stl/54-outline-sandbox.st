@@ -57,7 +57,12 @@ Eval [
   src := WriteStream on: String new.
   src nextPutAll: 'Outline title: ''x'' do: [:n | | p | p := n. 1 to: 40 do: [:i | p := p section: ''s'']]'.
   (load value: src contents) printNl.
+  "la même vérification par l'hôte (données produites sans le raccourci du conteneur)"
+  o := Outline title: 'x' do: [:n | deep := n. 1 to: 40 do: [:i | deep := deep section: 's']].
+  ([OutlineSandbox build: (OutlineSandbox registry encode: o root: #outline). #charge] on: OutlineError do: [:e | e messageText]) printNl.
+  o := Outline title: 'x' do: [:n | 1 to: 11 do: [:i | n task: 't']].
   OutlineSandbox maxNodes: 10.
+  ([OutlineSandbox build: (OutlineSandbox registry encode: o root: #outline). #charge] on: OutlineError do: [:e | e messageText]) printNl.
   (load value: 'Outline title: ''x'' do: [:n | 1 to: 11 do: [:i | n task: ''t'']]') printNl.
   ((Outline fromString: 'Outline title: ''x'' do: [:n | 1 to: 10 do: [:i | n task: ''t'']]') tasks size) printNl.
   OutlineSandbox maxNodes: 50000.
