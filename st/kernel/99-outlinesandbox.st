@@ -82,6 +82,13 @@ Object subclass: OutlineSandbox [
   OutlineSandbox class >> totalMs: n [ TotalMs := n ]
   OutlineSandbox class >> maxNodes: n [ MaxNodes := n ]
   OutlineSandbox class >> totalMs [ ^TotalMs ]
+  "noyau réduit du bac à sable (fichiers du noyau, dans l'ordre) : objets, nombres, collections,
+   chaînes, flux, processus, exceptions, dates, modèle des plans, DSL, conversion en données ; ni
+   fichiers, ni terminal, ni shell, ni jobs, ni bureau, ni conteneurs, ni compilateur Smalltalk"
+  OutlineSandbox class >> kernelFiles [
+    ^#('10-object.st' '30-number.st' '40-collection.st' '50-string.st' '60-stream.st' '70-process.st'
+      '80-exception.st' '86-date.st' '99-outline.st' '99-outlinedsl.st' '99-outlinesandbox.st')
+  ]
   "le conteneur (créé au premier usage depuis le modèle, puis remis à zéro à chaque chargement)"
   OutlineSandbox class >> world [
     | w |

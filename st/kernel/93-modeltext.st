@@ -83,25 +83,9 @@ Object subclass: Changes [
   ]
 
   "--- texte des commandes (littéraux : apostrophes doublées)"
-  Changes class >> literal: aString [
-    | s |
-    s := WriteStream on: (String new: aString size + 8).
-    s nextPut: $'.
-    aString do: [:ch | ch = $' ifTrue: [s nextPut: $']. s nextPut: ch].
-    s nextPut: $'.
-    ^s contents
-  ]
-  Changes class >> symbolLiteral: aSymbol [
-    "#foo:bar: ou #+ ; sinon #'…'"
-    | ok |
-    ok := aSymbol notEmpty.
-    aSymbol do: [:ch | (ch isLetter or: [ch isDigit or: [ch = $: or: [ch = $_]]]) ifFalse: [ok := false]].
-    (ok and: [(aSymbol at: 1) isLetter]) ifTrue: [^'#' , aSymbol].
-    ok := aSymbol notEmpty.
-    aSymbol do: [:ch | ('+-*/\<>=~@%|&?,' includes: ch) ifFalse: [ok := false]].
-    ok ifTrue: [^'#' , aSymbol].
-    ^'#' , (self literal: aSymbol)
-  ]
+  "littéraux : voir String>>quotedLiteral et Symbol>>symbolLiteral (50-string.st)"
+  Changes class >> literal: aString [ ^aString quotedLiteral ]
+  Changes class >> symbolLiteral: aSymbol [ ^aSymbol symbolLiteral ]
   Changes class >> namesLiteral: names [
     | s |
     s := WriteStream on: (String new: 64).

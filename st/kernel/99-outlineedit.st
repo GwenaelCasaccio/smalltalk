@@ -140,9 +140,6 @@ OutlineNode extend [
 ]
 
 Task extend [
-  "état brut (nil : l'état initial du workflow)"
-  rawState [ ^state ]
-  rawState: aSymbol [ state := aSymbol ]
   editAdvance [ ^self editSet: #rawState: get: #rawState to: (self workflow next: self state) ]
   editRetreat [ ^self editSet: #rawState: get: #rawState to: (self workflow previous: self state) ]
   "priorité suivante : aucune → 1 → 2 → 3 → aucune"

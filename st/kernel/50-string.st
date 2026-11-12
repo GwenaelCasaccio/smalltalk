@@ -126,3 +126,29 @@ Symbol extend [
     ^n
   ]
 ]
+
+"littéraux Smalltalk (écriture de code : changesets, DSL des plans)"
+String extend [
+  "'…' avec les apostrophes doublées (aussi pour un symbole : son texte)"
+  quotedLiteral [
+    | s |
+    s := WriteStream on: (String new: self size + 8).
+    s nextPut: $'.
+    self do: [:ch | ch = $' ifTrue: [s nextPut: $']. s nextPut: ch].
+    s nextPut: $'.
+    ^s contents
+  ]
+]
+Symbol extend [
+  "#foo:bar: ou #+ ; sinon #'…'"
+  symbolLiteral [
+    | ok |
+    ok := self notEmpty.
+    self do: [:ch | (ch isLetter or: [ch isDigit or: [ch = $: or: [ch = $_]]]) ifFalse: [ok := false]].
+    (ok and: [(self at: 1) isLetter]) ifTrue: [^'#' , self].
+    ok := self notEmpty.
+    self do: [:ch | ('+-*/\<>=~@%|&?,' includes: ch) ifFalse: [ok := false]].
+    ok ifTrue: [^'#' , self].
+    ^'#' , self quotedLiteral
+  ]
+]

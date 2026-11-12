@@ -21,8 +21,8 @@
 Object extend [
   outlineLiteral [ ^OutlineError signal: 'cannot write ' , self printString , ' in an outline' ]
 ]
-String extend [ outlineLiteral [ ^Changes literal: self ] ]
-Symbol extend [ outlineLiteral [ ^Changes symbolLiteral: self ] ]
+String extend [ outlineLiteral [ ^self quotedLiteral ] ]
+Symbol extend [ outlineLiteral [ ^self symbolLiteral ] ]
 Integer extend [ outlineLiteral [ ^self printString ] ]
 UndefinedObject extend [ outlineLiteral [ ^'nil' ] ]
 Boolean extend [ outlineLiteral [ ^self printString ] ]

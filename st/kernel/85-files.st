@@ -769,3 +769,11 @@ Eval [
   Smalltalk at: 'sh' put: Sh new.
   Smalltalk at: 'run' put: Run new
 ]
+
+"heure murale (op TIME 43) : voir 86-date.st (Date today)"
+Fs class extend [
+  "heure murale : #(secondes UTC, microsecondes, décalage local en secondes)"
+  wallClock [ ^((self data: 43 a: nil b: nil) substrings collect: [:s | s asSignedInteger]) asArray ]
+  "secondes depuis 1970 en heure locale"
+  localSeconds [ | w | w := self wallClock. ^(w at: 1) + (w at: 3) ]
+]

@@ -4,13 +4,6 @@
  MemFs : heure fixe (2026-11-11 08:00 UTC, décalage 1 h). Conversions par les algorithmes
  « days from civil » / « civil from days » (H. Hinnant), divisions entières par défaut (//)."
 
-Fs class extend [
-  "heure murale : #(secondes UTC, microsecondes, décalage local en secondes)"
-  wallClock [ ^((self data: 43 a: nil b: nil) substrings collect: [:s | s asSignedInteger]) asArray ]
-  "secondes depuis 1970 en heure locale"
-  localSeconds [ | w | w := self wallClock. ^(w at: 1) + (w at: 3) ]
-]
-
 String extend [
   "morceaux entre les occurrences de aCharacter (morceaux vides compris)"
   splitOn: aCharacter [

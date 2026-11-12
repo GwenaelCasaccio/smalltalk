@@ -202,6 +202,9 @@ OutlineNode subclass: Task [
     (self workflow includes: aSymbol) ifFalse: [^self error: 'unknown task state ' , aSymbol printString].
     state := aSymbol
   ]
+  "état brut (nil : l'état initial du workflow)"
+  rawState [ ^state ]
+  rawState: aSymbol [ state := aSymbol ]
   "état suivant / précédent du workflow (cyclique)"
   advance [ state := self workflow next: self state ]
   retreat [ state := self workflow previous: self state ]
