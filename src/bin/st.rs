@@ -7,6 +7,9 @@ use vm::fs::RealFs;
 use vm::term::StdIo;
 use vm::lang::{CompileOptions, compile_many};
 
+// runtime (st/*.lisp) et noyau (st/kernel/*.st) embarqués à la compilation (build.rs)
+include!(concat!(env!("OUT_DIR"), "/embedded.rs"));
+
 const USAGE: &str = "usage: st [OPTIONS] FILE.st...
 
 Charge le noyau Smalltalk (st/kernel/*.st) puis les FILE dans l'ordre, et exécute leurs instructions.
@@ -17,14 +20,16 @@ Charge le noyau Smalltalk (st/kernel/*.st) puis les FILE dans l'ordre, et exécu
   --no-kitty     n'active pas le protocole clavier kitty (⌘ non détecté)
   --profile      compte les instructions de la VM par fonction Lisp à partir de la fin du
                  chargement du noyau (rapport sur stderr)
-  --kernel DIR   charge le noyau Smalltalk depuis DIR/*.st au lieu de st/kernel (bootstrap d'un
-                 noyau écrit par un modèle : ModelEnvironment writeTo:, Bootstrap)
+  --kernel DIR   charge le noyau Smalltalk depuis DIR/*.st au lieu du noyau embarqué dans le
+                 programme (bootstrap d'un noyau écrit par un modèle : ModelEnvironment writeTo:,
+                 Bootstrap)
   --no-extensions        ne charge pas les extensions de $HOME/.st/extensions/*.st
   --no-world-template    ne crée pas le modèle cloné des conteneurs à la fin du noyau (World
                          template, WorldSpec clone) ; le bac à sable des plans n'en a pas besoin
 
-Après le noyau, les globales StExecutable (chemin de ce programme) et KernelDirectory (répertoire
-du noyau chargé) sont définies ; puis les extensions ($HOME/.st/extensions/*.st, triées : code de
+Le runtime et le noyau sont embarqués dans le programme (il fonctionne hors du dépôt). Après le
+noyau, les globales StExecutable (chemin de ce programme) et KernelDirectory (répertoire du noyau
+chargé : --kernel, sinon st/kernel des sources s'il existe, sinon nil) sont définies ; puis les extensions ($HOME/.st/extensions/*.st, triées : code de
 confiance, chargé aussi dans le modèle des conteneurs du bac à sable des plans) et la globale
 ExtensionFiles (leurs chemins).
 
@@ -99,21 +104,33 @@ fn run() -> Result<ExitCode, String> {
     if files.is_empty() && !interactive {
         return Err(USAGE.to_string());
     }
-    let root = Path::new(env!("CARGO_MANIFEST_DIR"));
-    let runtime = files_in(&root.join("st"), "lisp").iter().map(|p| read(p)).collect::<Result<Vec<_>, _>>()?;
-    let kdir = kernel_dir.unwrap_or_else(|| root.join("st/kernel"));
-    let kdir = fs::canonicalize(&kdir).map_err(|e| format!("{}: {e}", kdir.display()))?;
-    let kernel = files_in(&kdir, "st");
-    if kernel.is_empty() {
-        return Err(format!("{}: no kernel files (*.st)", kdir.display()));
-    }
-    let mut sources = kernel.iter().map(|p| read(p)).collect::<Result<Vec<_>, _>>()?;
+    let runtime: Vec<String> = RUNTIME.iter().map(|(_, s)| s.to_string()).collect();
+    // noyau : --kernel DIR (fichiers), sinon embarqué ; KernelDirectory = son répertoire s'il en a un
+    let (kernel, kdir): (Vec<(String, String)>, Option<PathBuf>) = match kernel_dir {
+        Some(d) => {
+            let d = fs::canonicalize(&d).map_err(|e| format!("{}: {e}", d.display()))?;
+            let files = files_in(&d, "st");
+            if files.is_empty() {
+                return Err(format!("{}: no kernel files (*.st)", d.display()));
+            }
+            let k = files
+                .iter()
+                .map(|p| Ok((p.file_name().unwrap().to_string_lossy().into_owned(), read(p)?)))
+                .collect::<Result<Vec<_>, String>>()?;
+            (k, Some(d))
+        }
+        None => {
+            let src = Path::new(env!("CARGO_MANIFEST_DIR")).join("st/kernel");
+            (KERNEL.iter().map(|(n, s)| (n.to_string(), s.to_string())).collect(), fs::canonicalize(src).ok())
+        }
+    };
+    let mut sources: Vec<String> = kernel.iter().map(|(_, s)| s.clone()).collect();
     // globales du système : programme et noyau (bootstrap d'un autre noyau, Bootstrap)
     let exe = std::env::current_exe().map(|p| p.display().to_string()).unwrap_or_default();
     sources.push(format!(
         "Smalltalk at: #StExecutable put: {}.\nSmalltalk at: #KernelDirectory put: {}.\n",
         st_string(&exe),
-        st_string(&kdir.display().to_string())
+        kdir.map_or_else(|| "nil".to_string(), |d| st_string(&d.display().to_string()))
     ));
     // extensions de l'utilisateur : après le noyau, avant les fichiers
     let ext_files: Vec<PathBuf> = match std::env::var_os("HOME") {
@@ -145,8 +162,8 @@ fn run() -> Result<ExitCode, String> {
         }
         if i < kernel.len() {
             // fichier du noyau : source gardée (mondes démarrés depuis les fichiers du noyau)
-            let name = kernel[i].file_name().unwrap().to_string_lossy().into_owned();
-            driver.push_str(&format!("(if (= (st-load-kernel! {} {}) 0) (trap 9))\n", lisp_string(&name), lisp_string(s)));
+            let name = &kernel[i].0;
+            driver.push_str(&format!("(if (= (st-load-kernel! {} {}) 0) (trap 9))\n", lisp_string(name), lisp_string(s)));
         } else {
             driver.push_str(&format!("(if (= (st-load! {}) 0) (trap 9))\n", lisp_string(s)));
         }
