@@ -92,10 +92,7 @@ impl Gen<'_> {
                 word[..chunk.len()].copy_from_slice(chunk);
                 let word = u64::from_le_bytes(word);
                 if word != 0 {
-                    self.asm = std::mem::take(&mut self.asm)
-                        .push_u64(addr + 8 * i as u64)
-                        .push_u64(word)
-                        .store();
+                    self.asm = std::mem::take(&mut self.asm).push_u64(addr + 8 * i as u64).push_u64(word).store();
                 }
             }
         }

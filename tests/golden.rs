@@ -42,10 +42,7 @@ fn golden_programs() {
         match &expected_err {
             Some(e) => {
                 assert!(!out.status.success(), "{name}: devait échouer");
-                assert!(
-                    stderr.contains(e.trim()),
-                    "{name}: stderr = {stderr:?}, attendu {e:?}"
-                );
+                assert!(stderr.contains(e.trim()), "{name}: stderr = {stderr:?}, attendu {e:?}");
             }
             None => assert!(out.status.success(), "{name}: échec inattendu : {stderr}"),
         }
@@ -81,7 +78,10 @@ fn trace_option_writes_each_instruction_to_stderr() {
     let (stdout, stderr) = run_ok(&["--trace", "--no-prelude", "gcd.lisp"]);
     assert_eq!(stdout, "6\n1\n9\n");
     assert!(stderr.contains("alloc"));
-    assert!(stderr.contains("gcd") && stderr.contains("sp=") && stderr.contains("halt"), "{stderr}");
+    assert!(
+        stderr.contains("gcd") && stderr.contains("sp=") && stderr.contains("halt"),
+        "{stderr}"
+    );
 }
 
 #[test]
@@ -92,7 +92,6 @@ fn runtime_errors_print_a_backtrace() {
     assert!(stderr.contains("runtime error: trap 2"), "{stderr}");
     assert!(stderr.contains("#0 check+") && stderr.contains("#1 main+"), "{stderr}");
 }
-
 
 fn here() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/lang")

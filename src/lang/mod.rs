@@ -1,10 +1,10 @@
 use std::fmt;
 
 pub mod analyze;
-pub mod opt;
 pub mod ast;
 pub mod codegen;
 pub mod lexer;
+pub mod opt;
 pub mod reader;
 
 use crate::{Instr, Vm, VmError};

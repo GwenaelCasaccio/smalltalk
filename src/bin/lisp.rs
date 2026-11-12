@@ -1,7 +1,7 @@
 use std::io::Write;
 use std::process::ExitCode;
 
-use vm::lang::{Compiled, CompileOptions, compile_many};
+use vm::lang::{CompileOptions, Compiled, compile_many};
 use vm::{Out, Status, Vm, VmError};
 
 const USAGE: &str = "usage: lisp [OPTIONS] FILE...

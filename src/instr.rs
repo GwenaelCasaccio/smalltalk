@@ -136,11 +136,16 @@ pub enum Instr {
 
     /// Appelle `addr` avec les `nargs` valeurs du sommet comme arguments.
     /// Empile ensuite `[adresse_retour, ancien_fp, nargs]` et `fp = sp`.
-    Call { addr: u64, nargs: u64 },
+    Call {
+        addr: u64,
+        nargs: u64,
+    },
     /// Retourne en conservant les `nret` valeurs du sommet ; supprime cadre et arguments,
     /// puis réempile les valeurs de retour pour l'appelant.
     Ret(u64),
 
     /// Comme `Call`, mais l'adresse est dépilée (elle est au sommet, au-dessus des arguments).
-    CallIndirect { nargs: u64 },
+    CallIndirect {
+        nargs: u64,
+    },
 }

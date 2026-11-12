@@ -167,7 +167,9 @@ fn overflow_variants_push_result_then_flag() {
 
 #[test]
 fn binary_operations_underflow() {
-    for op in [Add, Sub, Mul, Div, Mod, AddOvf, SubOvf, MulOvf, And, Or, Xor, Shl, Shr, Shru, Eq, Neq, Gt, Gte, Lt, Lte] {
+    for op in [
+        Add, Sub, Mul, Div, Mod, AddOvf, SubOvf, MulOvf, And, Or, Xor, Shl, Shr, Shru, Eq, Neq, Gt, Gte, Lt, Lte,
+    ] {
         assert_eq!(run_err(vec![op]), VmError::StackUnderflow, "{op:?} sans opérande");
         assert_eq!(run_err(vec![Push(1), op]), VmError::StackUnderflow, "{op:?} à 1 opérande");
     }
@@ -328,7 +330,16 @@ fn free_too_many_underflows() {
 
 #[test]
 fn local_load_store() {
-    let v = run(vec![Alloc(2), Push(11), StoreLocal(1), Push(22), StoreLocal(0), LoadLocal(1), LoadLocal(0), Halt]);
+    let v = run(vec![
+        Alloc(2),
+        Push(11),
+        StoreLocal(1),
+        Push(22),
+        StoreLocal(0),
+        LoadLocal(1),
+        LoadLocal(0),
+        Halt,
+    ]);
     assert_eq!(v.stack(), vec![22, 11, 11, 22]);
 }
 
@@ -356,9 +367,7 @@ fn indirect_load_store() {
 #[test]
 fn sized_loads_zero_and_sign_extend() {
     let w = 0x8180_7F01_FFEE_DDCCu64;
-    let load = |i: Instr, addr: u64| {
-        run(vec![Alloc(1), Push(0), Push(w), Store, Push(addr), i, Halt]).stack()[1]
-    };
+    let load = |i: Instr, addr: u64| run(vec![Alloc(1), Push(0), Push(w), Store, Push(addr), i, Halt]).stack()[1];
     assert_eq!(load(Load8, 0), 0xCC);
     assert_eq!(load(Load8S, 0), 0xFFFF_FFFF_FFFF_FFCC);
     assert_eq!(load(Load8S, 4), 1);
@@ -375,9 +384,7 @@ fn sized_loads_zero_and_sign_extend() {
 
 #[test]
 fn sized_stores_write_only_their_bytes() {
-    let store = |i: Instr, addr: u64| {
-        run(vec![Alloc(2), Push(addr), Push(u64::MAX), i, Halt]).stack()
-    };
+    let store = |i: Instr, addr: u64| run(vec![Alloc(2), Push(addr), Push(u64::MAX), i, Halt]).stack();
     assert_eq!(store(Store8, 1), vec![0xFF00, 0]);
     assert_eq!(store(Store16, 7), vec![0xFF << 56, 0xFF]);
     assert_eq!(store(Store32, 4), vec![0xFFFF_FFFF << 32, 0]);
@@ -623,14 +630,7 @@ fn call_pushes_frame_and_sets_fp() {
 
 #[test]
 fn ret_with_several_values() {
-    let code = vec![
-        Push(1),
-        Call { addr: 3, nargs: 1 },
-        Halt,
-        Push(10),
-        Push(20),
-        Ret(2),
-    ];
+    let code = vec![Push(1), Call { addr: 3, nargs: 1 }, Halt, Push(10), Push(20), Ret(2)];
     assert_eq!(run(code).stack(), vec![10, 20]);
 }
 
@@ -644,14 +644,7 @@ fn ret_with_no_value_cleans_everything() {
 
 #[test]
 fn ret_discards_callee_temporaries() {
-    let code = vec![
-        Push(7),
-        Call { addr: 3, nargs: 0 },
-        Halt,
-        Alloc(4),
-        Push(42),
-        Ret(1),
-    ];
+    let code = vec![Push(7), Call { addr: 3, nargs: 0 }, Halt, Alloc(4), Push(42), Ret(1)];
     assert_eq!(run(code).stack(), vec![7, 42]);
 }
 
@@ -1202,10 +1195,24 @@ fn job_events_wake_an_idle_vm() {
     use crate::fs::{JOBS_VECTOR, RealFs};
     // handler JOBS : imprime le vecteur ; idle sans délai : réveillé par la sortie du programme
     // 0 push JOBS | 1 push 3 | 2 set_handler | 3 push -1 | 4 idle | 5 halt | 6 handler
-    let code = vec![Push(JOBS_VECTOR), Push(6), SetHandler, Push(NO_HANDLER), Idle, Halt, LoadLocal(-1), Print, Ret(0)];
+    let code = vec![
+        Push(JOBS_VECTOR),
+        Push(6),
+        SetHandler,
+        Push(NO_HANDLER),
+        Idle,
+        Halt,
+        LoadLocal(-1),
+        Print,
+        Ret(0),
+    ];
     let mut v = vm(code);
     v.set_fs(Box::new(RealFs::default()));
-    let job = v.fs.as_mut().unwrap().call(crate::fs::JOB_START, b"sh\0-c\0sleep 0.05; echo x\0", b"").0;
+    let job =
+        v.fs.as_mut()
+            .unwrap()
+            .call(crate::fs::JOB_START, b"sh\0-c\0sleep 0.05; echo x\0", b"")
+            .0;
     assert!(job > 0);
     v.run().unwrap();
     assert_eq!(v.stack(), vec![2]);
@@ -1250,8 +1257,14 @@ fn mem_copy_copies_bytes_and_handles_overlap() {
     assert_eq!(&s[0].to_le_bytes(), b"defghigh");
     // n = 0 : rien, même à la limite
     assert_eq!(with_block(w, vec![Push(32), Push(32), Push(0), MemCopy]).unwrap()[..2], w[..2]);
-    assert_eq!(with_block(w, vec![Push(0), Push(30), Push(3), MemCopy]), Err(VmError::BadAddress(30)));
-    assert_eq!(with_block(w, vec![Push(30), Push(0), Push(3), MemCopy]), Err(VmError::BadAddress(30)));
+    assert_eq!(
+        with_block(w, vec![Push(0), Push(30), Push(3), MemCopy]),
+        Err(VmError::BadAddress(30))
+    );
+    assert_eq!(
+        with_block(w, vec![Push(30), Push(0), Push(3), MemCopy]),
+        Err(VmError::BadAddress(30))
+    );
     assert_eq!(
         with_block(w, vec![Push(0), Push(0), Push(u64::MAX), MemCopy]),
         Err(VmError::BadAddress(0))
@@ -1267,7 +1280,10 @@ fn mem_fill_writes_words() {
     let s = with_block([0; 4], vec![Push(4), Push(1), Push(u64::MAX), MemFill]).unwrap();
     assert_eq!(s, vec![0xFFFF_FFFF << 32, 0xFFFF_FFFF, 0, 0]);
     assert_eq!(with_block([0; 4], vec![Push(32), Push(0), Push(7), MemFill]).unwrap(), vec![0; 4]);
-    assert_eq!(with_block([0; 4], vec![Push(8), Push(4), Push(7), MemFill]), Err(VmError::BadAddress(8)));
+    assert_eq!(
+        with_block([0; 4], vec![Push(8), Push(4), Push(7), MemFill]),
+        Err(VmError::BadAddress(8))
+    );
     assert_eq!(
         with_block([0; 4], vec![Push(0), Push(u64::MAX), Push(7), MemFill]),
         Err(VmError::BadAddress(0))
@@ -1304,9 +1320,7 @@ fn str_len_stops_at_zero_below_sp() {
 #[test]
 fn mem_find_finds_first_occurrence() {
     let w = [bytes_word(b"abcabcab"), bytes_word(b"cab"), bytes_word(b"zz"), 0];
-    let find = |a: u64, n: u64, b: u64, m: u64| {
-        with_block(w, vec![Push(a), Push(n), Push(b), Push(m), MemFind]).map(|s| s[4] as i64)
-    };
+    let find = |a: u64, n: u64, b: u64, m: u64| with_block(w, vec![Push(a), Push(n), Push(b), Push(m), MemFind]).map(|s| s[4] as i64);
     assert_eq!(find(0, 8, 8, 3), Ok(2));
     assert_eq!(find(3, 5, 8, 3), Ok(2));
     assert_eq!(find(0, 4, 8, 3), Ok(-1));

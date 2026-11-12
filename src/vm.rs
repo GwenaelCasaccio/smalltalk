@@ -3,8 +3,8 @@ use crate::instr::Instr;
 use std::collections::VecDeque;
 use std::time::{Duration, Instant};
 
-use crate::memory::{DEFAULT_CELLS, Memory};
 use crate::fs::{self, Fs};
+use crate::memory::{DEFAULT_CELLS, Memory};
 use crate::signal;
 use crate::term::{self, Io};
 
@@ -557,8 +557,7 @@ impl Vm {
                     None
                 } else {
                     let first = needle[0];
-                    (0..=hay.len() - needle.len())
-                        .find(|&i| hay[i] == first && hay[i..i + needle.len()] == *needle)
+                    (0..=hay.len() - needle.len()).find(|&i| hay[i] == first && hay[i..i + needle.len()] == *needle)
                 };
                 self.push(i.map_or(-1, |i| i as i64) as u64)?;
             }
@@ -566,7 +565,11 @@ impl Vm {
                 let n = self.pop()?;
                 let a = self.pop()?;
                 self.check_below_sp(a, n)?;
-                let h = self.mem.bytes(a, n)?.iter().fold(5381u32, |h, &c| h.wrapping_mul(33).wrapping_add(c as u32));
+                let h = self
+                    .mem
+                    .bytes(a, n)?
+                    .iter()
+                    .fold(5381u32, |h, &c| h.wrapping_mul(33).wrapping_add(c as u32));
                 self.push(h as u64)?;
             }
 
@@ -692,7 +695,11 @@ impl Vm {
                 }
             }
             let now = self.clock_us();
-            let arrival = if watch_input && self.io.is_none() { self.scheduled.front().map(|&(t, _)| t) } else { None };
+            let arrival = if watch_input && self.io.is_none() {
+                self.scheduled.front().map(|&(t, _)| t)
+            } else {
+                None
+            };
             // prochain événement attendu : échéance ou arrivée d'une touche programmée
             let wake_at = match (deadline, arrival) {
                 (Some(d), Some(a)) => Some(d.min(a)),

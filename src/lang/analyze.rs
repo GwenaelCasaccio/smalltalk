@@ -5,9 +5,69 @@ use super::reader::{Kind, Sexp};
 use super::{LangError, Span};
 
 const RESERVED: &[&str] = &[
-    "define", "set!", "if", "cond", "else", "while", "begin", "let", "and", "or", "not", "return",
-    "load", "store", "aref", "aset!", "print", "putchar", "readkey", "flush", "termsize", "sti", "cli", "raise", "set-handler", "set-irq-key", "set-quantum", "clock", "idle", "idle-quiet", "input-ready", "sys", "mem-copy!", "mem-fill!", "mem-cmp", "str-len", "mem-find", "mem-hash", "assert", "trap", "call", "sizeof", "offset", "heap-base", "heap-end", "globals-end",
-    "struct", "+", "-", "*", "/", "mod", "=", "!=", "<", "<=", ">", ">=", "&", "|", "^", "<<", ">>",
+    "define",
+    "set!",
+    "if",
+    "cond",
+    "else",
+    "while",
+    "begin",
+    "let",
+    "and",
+    "or",
+    "not",
+    "return",
+    "load",
+    "store",
+    "aref",
+    "aset!",
+    "print",
+    "putchar",
+    "readkey",
+    "flush",
+    "termsize",
+    "sti",
+    "cli",
+    "raise",
+    "set-handler",
+    "set-irq-key",
+    "set-quantum",
+    "clock",
+    "idle",
+    "idle-quiet",
+    "input-ready",
+    "sys",
+    "mem-copy!",
+    "mem-fill!",
+    "mem-cmp",
+    "str-len",
+    "mem-find",
+    "mem-hash",
+    "assert",
+    "trap",
+    "call",
+    "sizeof",
+    "offset",
+    "heap-base",
+    "heap-end",
+    "globals-end",
+    "struct",
+    "+",
+    "-",
+    "*",
+    "/",
+    "mod",
+    "=",
+    "!=",
+    "<",
+    "<=",
+    ">",
+    ">=",
+    "&",
+    "|",
+    "^",
+    "<<",
+    ">>",
     ">>>",
 ];
 
@@ -92,18 +152,14 @@ impl Analyzer {
         if RESERVED.contains(&name) {
             return Err(LangError::new(format!("`{name}` is reserved"), span));
         }
-        if self.func_ix.contains_key(name)
-            || self.globals.contains_key(name)
-            || self.accessors.contains_key(name)
-        {
+        if self.func_ix.contains_key(name) || self.globals.contains_key(name) || self.accessors.contains_key(name) {
             return Err(LangError::new(format!("`{name}` is already defined"), span));
         }
         Ok(())
     }
 
     fn name_of<'a>(&self, s: &'a Sexp, what: &str) -> Result<&'a str, LangError> {
-        s.sym()
-            .ok_or_else(|| LangError::new(format!("expected {what} name"), s.span))
+        s.sym().ok_or_else(|| LangError::new(format!("expected {what} name"), s.span))
     }
 
     /// Passe 1 : enregistre fonctions, globales et structures (permet les références en avant).
@@ -114,13 +170,10 @@ impl Analyzer {
             match head {
                 Some("define") => {
                     let l = form.list().unwrap();
-                    let target = l
-                        .get(1)
-                        .ok_or_else(|| LangError::new("`define` needs a name", form.span))?;
+                    let target = l.get(1).ok_or_else(|| LangError::new("`define` needs a name", form.span))?;
                     if let Some(sig) = target.list() {
                         let name = self.name_of(
-                            sig.first()
-                                .ok_or_else(|| LangError::new("empty function signature", target.span))?,
+                            sig.first().ok_or_else(|| LangError::new("empty function signature", target.span))?,
                             "function",
                         )?;
                         self.claim(name, sig[0].span)?;
@@ -148,8 +201,7 @@ impl Analyzer {
     fn declare_struct(&mut self, form: &Sexp) -> Result<(), LangError> {
         let l = form.list().unwrap();
         let name = self.name_of(
-            l.get(1)
-                .ok_or_else(|| LangError::new("`struct` needs a name", form.span))?,
+            l.get(1).ok_or_else(|| LangError::new("`struct` needs a name", form.span))?,
             "struct",
         )?;
         if self.structs.contains_key(name) {
@@ -174,9 +226,10 @@ impl Analyzer {
                     if let Some(ty) = Ty::parse(tname) {
                         (fname, Kind::Prim(ty), ty.size(), ty.size())
                     } else {
-                        let info = self.structs.get(tname).ok_or_else(|| {
-                            LangError::new(format!("unknown type `{tname}`"), t.span)
-                        })?;
+                        let info = self
+                            .structs
+                            .get(tname)
+                            .ok_or_else(|| LangError::new(format!("unknown type `{tname}`"), t.span))?;
                         (fname, Kind::Nested, info.size, info.align)
                     }
                 }
@@ -548,11 +601,7 @@ impl Analyzer {
             }
             _ if binop(name).is_some() => {
                 expect(args, 2, name, span)?;
-                Ok(Expr::Bin(
-                    binop(name).unwrap(),
-                    self.boxed(&args[0])?,
-                    self.boxed(&args[1])?,
-                ))
+                Ok(Expr::Bin(binop(name).unwrap(), self.boxed(&args[0])?, self.boxed(&args[1])?))
             }
             _ => self.call_by_name(name, args, span),
         }
@@ -600,13 +649,7 @@ impl Analyzer {
     }
 
     /// Sépare le type optionnel des arguments : `n` arguments = mot, `n + 1` = type puis arguments.
-    fn typed<'a>(
-        &self,
-        args: &'a [Sexp],
-        n: usize,
-        name: &str,
-        span: Span,
-    ) -> Result<(Ty, &'a [Sexp]), LangError> {
+    fn typed<'a>(&self, args: &'a [Sexp], n: usize, name: &str, span: Span) -> Result<(Ty, &'a [Sexp]), LangError> {
         if args.len() == n {
             return Ok((Ty::Word, args));
         }
@@ -647,10 +690,7 @@ impl Analyzer {
             return Err(LangError::new("`define` needs a name", span));
         };
         if target.list().is_some() {
-            return Err(LangError::new(
-                "function definitions are only allowed at top level",
-                target.span,
-            ));
+            return Err(LangError::new("function definitions are only allowed at top level", target.span));
         }
         let name = self.name_of(target, "variable")?;
         if RESERVED.contains(&name) {
@@ -806,10 +846,7 @@ mod tests {
     #[test]
     fn forward_references_to_globals_and_functions() {
         let p = prog("(define (f) (+ g (h))) (define (h) 1) (define g 2)");
-        assert_eq!(
-            p.functions[0].body,
-            vec![Bin(Add, bx(Var(VarRef::Global(0))), bx(Call(1, vec![])))]
-        );
+        assert_eq!(p.functions[0].body, vec![Bin(Add, bx(Var(VarRef::Global(0))), bx(Call(1, vec![])))]);
     }
 
     #[test]
@@ -862,10 +899,7 @@ mod tests {
         assert_eq!(p.globals, 2);
         assert_eq!(
             p.main[1],
-            Begin(vec![
-                Set(VarRef::Global(1), bx(Int(1))),
-                Set(VarRef::Global(1), bx(Int(2))),
-            ])
+            Begin(vec![Set(VarRef::Global(1), bx(Int(1))), Set(VarRef::Global(1), bx(Int(2))),])
         );
     }
 
@@ -876,8 +910,14 @@ mod tests {
             vec![Bin(Add, bx(Bin(Add, bx(Int(1)), bx(Int(2)))), bx(Int(3)))]
         );
         assert_eq!(prog("(- 5)").main, vec![Neg(bx(Int(5)))]);
-        assert_eq!(prog("(- 5 1 1)").main, vec![Bin(Sub, bx(Bin(Sub, bx(Int(5)), bx(Int(1)))), bx(Int(1)))]);
-        assert_eq!(prog("(+) (*) (&) (|) (^) (+ 7)").main, vec![Int(0), Int(1), Int(-1), Int(0), Int(0), Int(7)]);
+        assert_eq!(
+            prog("(- 5 1 1)").main,
+            vec![Bin(Sub, bx(Bin(Sub, bx(Int(5)), bx(Int(1)))), bx(Int(1)))]
+        );
+        assert_eq!(
+            prog("(+) (*) (&) (|) (^) (+ 7)").main,
+            vec![Int(0), Int(1), Int(-1), Int(0), Int(0), Int(7)]
+        );
         assert!(err("(-)").contains("at least 1"));
     }
 
@@ -897,11 +937,7 @@ mod tests {
             vec![If(
                 bx(Int(1)),
                 bx(Begin(vec![Int(2)])),
-                Some(bx(If(
-                    bx(Int(3)),
-                    bx(Begin(vec![Int(4), Int(5)])),
-                    Some(bx(Begin(vec![Int(6)])))
-                )))
+                Some(bx(If(bx(Int(3)), bx(Begin(vec![Int(4), Int(5)])), Some(bx(Begin(vec![Int(6)]))))))
             )]
         );
         assert_eq!(prog("(while 1 2 3)").main, vec![While(bx(Int(1)), vec![Int(2), Int(3)])]);
@@ -922,11 +958,22 @@ mod tests {
             vec![Store(Word, bx(at(Bin(Mul, bx(Int(2)), bx(Int(8))))), bx(Int(3)))]
         );
         assert_eq!(prog("(heap-base) (heap-end)").main, vec![HeapBase, HeapEnd]);
-        assert_eq!(prog("(sys 1 2 3 4 5)").main, vec![Sys(vec![Int(1), Int(2), Int(3), Int(4), Int(5)])]);
+        assert_eq!(
+            prog("(sys 1 2 3 4 5)").main,
+            vec![Sys(vec![Int(1), Int(2), Int(3), Int(4), Int(5)])]
+        );
         assert_eq!(prog("(readkey) (flush) (termsize)").main, vec![ReadKey, Flush, TermSize]);
         assert_eq!(
             prog("(sti) (cli) (raise 3) (set-irq-key 4) (set-quantum 5) (clock) (idle 6)").main,
-            vec![Sti, Cli, Raise(bx(Int(3))), SetIrqKey(bx(Int(4))), SetQuantum(bx(Int(5))), Clock, Idle(bx(Int(6)))]
+            vec![
+                Sti,
+                Cli,
+                Raise(bx(Int(3))),
+                SetIrqKey(bx(Int(4))),
+                SetQuantum(bx(Int(5))),
+                Clock,
+                Idle(bx(Int(6)))
+            ]
         );
         assert_eq!(
             prog("(define (h n) n) (set-handler 2 h)").main,
@@ -954,10 +1001,7 @@ mod tests {
         assert_eq!(prog("(load u64 1)").main, vec![Load(Word, bx(Int(1)))]);
         assert_eq!(prog("(store i16 1 2)").main, vec![Store(I16, bx(Int(1)), bx(Int(2)))]);
         // les éléments d'octets ne sont pas mis à l'échelle
-        assert_eq!(
-            prog("(aref u8 1 2)").main,
-            vec![Load(U8, bx(Bin(Add, bx(Int(1)), bx(Int(2)))))]
-        );
+        assert_eq!(prog("(aref u8 1 2)").main, vec![Load(U8, bx(Bin(Add, bx(Int(1)), bx(Int(2)))))]);
         assert_eq!(
             prog("(aset! u32 1 2 3)").main,
             vec![Store(
@@ -966,7 +1010,10 @@ mod tests {
                 bx(Int(3))
             )]
         );
-        assert_eq!(prog("(sizeof u8) (sizeof i16) (sizeof u32) (sizeof i64)").main, vec![Int(1), Int(2), Int(4), Int(8)]);
+        assert_eq!(
+            prog("(sizeof u8) (sizeof i16) (sizeof u32) (sizeof i64)").main,
+            vec![Int(1), Int(2), Int(4), Int(8)]
+        );
         assert!(err("(load f64 1)").contains("expected a type"));
         assert!(err("(load 1 2 3)").contains("expects 1 arguments, or a type"));
         assert!(err("(aset! 1 2)").contains("expects 3 arguments, or a type"));
@@ -1073,10 +1120,7 @@ mod tests {
     #[test]
     fn return_only_inside_functions() {
         let p = prog("(define (f) (return 1) (return))");
-        assert_eq!(
-            p.functions[0].body,
-            vec![Return(Some(bx(Int(1)))), Return(None)]
-        );
+        assert_eq!(p.functions[0].body, vec![Return(Some(bx(Int(1)))), Return(None)]);
         assert!(err("(return 1)").contains("outside of a function"));
     }
 

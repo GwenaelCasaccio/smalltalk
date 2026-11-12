@@ -43,7 +43,12 @@ fn run_st(home: &PathBuf, args: &[&str]) -> String {
         .env("HOME", home)
         .output()
         .unwrap();
-    assert!(out.status.success(), "{}{}", String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr));
+    assert!(
+        out.status.success(),
+        "{}{}",
+        String::from_utf8_lossy(&out.stdout),
+        String::from_utf8_lossy(&out.stderr)
+    );
     String::from_utf8_lossy(&out.stdout).into_owned()
 }
 
@@ -67,7 +72,11 @@ fn a_broken_extension_stops_the_startup_with_an_error() {
     let home = temp_home("broken");
     std::fs::write(home.join(".st/extensions/casse.st"), "Object subclass: Casse [ m [ ^ ] ]\n").unwrap();
     std::fs::write(home.join("x.st"), "Eval [ 1 printNl ]\n").unwrap();
-    let out = Command::new(env!("CARGO_BIN_EXE_st")).arg(home.join("x.st")).env("HOME", &home).output().unwrap();
+    let out = Command::new(env!("CARGO_BIN_EXE_st"))
+        .arg(home.join("x.st"))
+        .env("HOME", &home)
+        .output()
+        .unwrap();
     assert!(!out.status.success());
     assert!(String::from_utf8_lossy(&out.stdout).contains("error line 1"), "{:?}", out);
     let _ = std::fs::remove_dir_all(&home);

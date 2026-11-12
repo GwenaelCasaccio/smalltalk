@@ -49,8 +49,17 @@ fn posix_signals_become_interrupts() {
     // readkey est réveillé par un signal ; retirer le handler rétablit l'action d'origine
     // 0-2 handler USR2 | 3 readkey | 4 push USR2 | 5 push -1 | 6 set_handler | 7 halt | 8 handler
     let code = vec![
-        Push(SIGUSR2), Push(8), SetHandler, ReadKey, Push(SIGUSR2), Push(NO_HANDLER), SetHandler, Halt,
-        LoadLocal(-1), Print, Ret(0),
+        Push(SIGUSR2),
+        Push(8),
+        SetHandler,
+        ReadKey,
+        Push(SIGUSR2),
+        Push(NO_HANDLER),
+        SetHandler,
+        Halt,
+        LoadLocal(-1),
+        Print,
+        Ret(0),
     ];
     let mut v = Vm::with_memory(code, 64).unwrap();
     assert!(v.attach_signals());

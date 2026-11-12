@@ -50,9 +50,7 @@ pub fn read(src: &str) -> Result<Vec<Sexp>, LangError> {
                 continue;
             }
             Tok::RParen => {
-                let (items, span) = stack
-                    .pop()
-                    .ok_or_else(|| LangError::new("unexpected `)`", t.span))?;
+                let (items, span) = stack.pop().ok_or_else(|| LangError::new("unexpected `)`", t.span))?;
                 Kind::List(items).at(span)
             }
             Tok::Int(n) => Kind::Int(n).at(t.span),

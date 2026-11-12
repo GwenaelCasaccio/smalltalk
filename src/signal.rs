@@ -169,7 +169,11 @@ pub(crate) fn wait(timeout: Option<std::time::Duration>) -> bool {
         }
         return false;
     }
-    let mut p = libc::pollfd { fd, events: libc::POLLIN, revents: 0 };
+    let mut p = libc::pollfd {
+        fd,
+        events: libc::POLLIN,
+        revents: 0,
+    };
     let ms = timeout.map_or(-1, |t| t.as_micros().div_ceil(1000).min(i32::MAX as u128) as i32);
     // SAFETY: un pollfd valide.
     unsafe { libc::poll(&mut p, 1, ms) != 0 }

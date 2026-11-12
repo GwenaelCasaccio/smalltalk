@@ -162,7 +162,11 @@ fn parse_csi(buf: &[u8]) -> Parsed {
     let fin = buf[2 + end];
     let n = 3 + end;
     if buf[2] == b'<' {
-        return if fin == b'M' || fin == b'm' { parse_sgr_mouse(&buf[3..2 + end], fin, n) } else { Parsed::Skip(n) };
+        return if fin == b'M' || fin == b'm' {
+            parse_sgr_mouse(&buf[3..2 + end], fin, n)
+        } else {
+            Parsed::Skip(n)
+        };
     }
     let params = csi_params(&buf[2..2 + end]);
     let p0 = params.first().copied().flatten();
@@ -412,7 +416,11 @@ impl StdIo {
     }
 
     fn wait_input(&self, timeout: Duration) -> bool {
-        let mut fds = libc::pollfd { fd: 0, events: libc::POLLIN, revents: 0 };
+        let mut fds = libc::pollfd {
+            fd: 0,
+            events: libc::POLLIN,
+            revents: 0,
+        };
         // SAFETY: un seul pollfd valide.
         unsafe { libc::poll(&mut fds, 1, timeout.as_millis() as i32) > 0 }
     }
@@ -424,8 +432,16 @@ impl StdIo {
             return true;
         }
         let mut fds = [
-            libc::pollfd { fd: 0, events: libc::POLLIN, revents: 0 },
-            libc::pollfd { fd: wake, events: libc::POLLIN, revents: 0 },
+            libc::pollfd {
+                fd: 0,
+                events: libc::POLLIN,
+                revents: 0,
+            },
+            libc::pollfd {
+                fd: wake,
+                events: libc::POLLIN,
+                revents: 0,
+            },
         ];
         loop {
             // SAFETY: deux pollfd valides.
@@ -525,8 +541,16 @@ impl Io for StdIo {
         }
         let wake = crate::signal::wake_fd();
         let mut fds = [
-            libc::pollfd { fd: 0, events: libc::POLLIN, revents: 0 },
-            libc::pollfd { fd: wake, events: libc::POLLIN, revents: 0 },
+            libc::pollfd {
+                fd: 0,
+                events: libc::POLLIN,
+                revents: 0,
+            },
+            libc::pollfd {
+                fd: wake,
+                events: libc::POLLIN,
+                revents: 0,
+            },
         ];
         let n = if wake >= 0 { 2 } else { 1 };
         let ms = timeout.map_or(-1, |t| t.as_micros().div_ceil(1000).min(i32::MAX as u128) as i32);
@@ -610,7 +634,10 @@ mod tests {
 
     #[test]
     fn tilde_and_function_keys() {
-        assert_eq!(decode_all(b"\x1b[3~\x1b[5~\x1b[6~\x1b[2~"), [KEY_DELETE, KEY_PAGE_UP, KEY_PAGE_DOWN, KEY_INSERT]);
+        assert_eq!(
+            decode_all(b"\x1b[3~\x1b[5~\x1b[6~\x1b[2~"),
+            [KEY_DELETE, KEY_PAGE_UP, KEY_PAGE_DOWN, KEY_INSERT]
+        );
         assert_eq!(decode_all(b"\x1b[1~\x1b[4~"), [KEY_HOME, KEY_END]);
         assert_eq!(decode_all(b"\x1bOP\x1b[15~\x1b[24~"), [KEY_F1, KEY_F1 + 4, KEY_F1 + 11]);
         assert_eq!(decode_all(b"\x1b[3;5~"), [KEY_DELETE | CTRL]);
@@ -647,7 +674,10 @@ mod tests {
 
     #[test]
     fn paste_markers_and_ignored_sequences() {
-        assert_eq!(decode_all(b"\x1b[200~hi\x1b[201~"), [KEY_PASTE_START, k('h'), k('i'), KEY_PASTE_END]);
+        assert_eq!(
+            decode_all(b"\x1b[200~hi\x1b[201~"),
+            [KEY_PASTE_START, k('h'), k('i'), KEY_PASTE_END]
+        );
         assert_eq!(decode_all(b"\x1b[I\x1b[Ox"), [k('x')]);
     }
 
@@ -666,7 +696,10 @@ mod tests {
         assert_eq!(decode_all(b"\x1b[<64;5;5M"), [mouse_event(MOUSE_WHEEL_UP, MOUSE_PRESS, 4, 4, 0)]);
         assert_eq!(decode_all(b"\x1b[<65;5;5M"), [mouse_event(MOUSE_WHEEL_DOWN, MOUSE_PRESS, 4, 4, 0)]);
         assert_eq!(decode_all(b"\x1b[<4;2;2M"), [mouse_event(MOUSE_LEFT, MOUSE_PRESS, 1, 1, SHIFT)]);
-        assert_eq!(decode_all(b"\x1b[<24;2;2M"), [mouse_event(MOUSE_LEFT, MOUSE_PRESS, 1, 1, ALT | CTRL)]);
+        assert_eq!(
+            decode_all(b"\x1b[<24;2;2M"),
+            [mouse_event(MOUSE_LEFT, MOUSE_PRESS, 1, 1, ALT | CTRL)]
+        );
     }
 
     #[test]
@@ -674,7 +707,10 @@ mod tests {
         let ev = decode_all(b"\x1b[<0;300;120M")[0];
         assert!(is_mouse(ev) && !is_mouse(KEY_UP) && !is_mouse(k('a')));
         assert_eq!(mouse_parts(ev), (MOUSE_LEFT, MOUSE_PRESS, 299, 119));
-        assert_eq!(mouse_parts(mouse_event(MOUSE_RIGHT, MOUSE_DRAG, 99_999, 7, CTRL)), (MOUSE_RIGHT, MOUSE_DRAG, 16383, 7));
+        assert_eq!(
+            mouse_parts(mouse_event(MOUSE_RIGHT, MOUSE_DRAG, 99_999, 7, CTRL)),
+            (MOUSE_RIGHT, MOUSE_DRAG, 16383, 7)
+        );
         // l'événement reste un SmallInteger positif côté Smalltalk (< 2^62)
         assert!(mouse_event(MOUSE_WHEEL_RIGHT, MOUSE_DRAG, 16383, 16383, SUPER) < 1 << 62);
     }

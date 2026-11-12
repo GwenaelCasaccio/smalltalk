@@ -1,0 +1,2 @@
+# formatage (cargo fmt, vérifié par la CI) : lignes de 140 colonnes, proche du style existant
+max_width = 140

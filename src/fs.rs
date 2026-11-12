@@ -174,7 +174,11 @@ impl Notifier {
     }
     /// Vecteurs levés depuis le dernier appel.
     pub(crate) fn take(&self) -> u64 {
-        if self.0.load(Ordering::Relaxed) == 0 { 0 } else { self.0.swap(0, Ordering::SeqCst) }
+        if self.0.load(Ordering::Relaxed) == 0 {
+            0
+        } else {
+            self.0.swap(0, Ordering::SeqCst)
+        }
     }
     pub(crate) fn any(&self) -> bool {
         self.0.load(Ordering::Relaxed) != 0
@@ -323,7 +327,12 @@ fn real_cert(dir: &str, hosts: &[u8]) -> (i64, Vec<u8>) {
     if let Err(e) = std::fs::write(dir.join("cert.pem"), cert) {
         return io_err(&e);
     }
-    let written = std::fs::OpenOptions::new().write(true).create(true).truncate(true).mode(0o600).open(dir.join("key.pem"))
+    let written = std::fs::OpenOptions::new()
+        .write(true)
+        .create(true)
+        .truncate(true)
+        .mode(0o600)
+        .open(dir.join("key.pem"))
         .and_then(|mut f| std::io::Write::write_all(&mut f, key.as_bytes()));
     match written {
         Ok(()) => data(fp.into_bytes()),
@@ -480,7 +489,9 @@ fn real_owner(_: &std::fs::Metadata) -> String {
 
 #[cfg(unix)]
 fn real_time() -> (i64, Vec<u8>) {
-    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default();
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap_or_default();
     let secs = now.as_secs() as i64;
     data(format!("{secs} {} {}", now.subsec_micros(), local_offset(secs)).into_bytes())
 }
@@ -582,7 +593,9 @@ impl RealFs {
     fn spawn(&mut self, argv: &[&str], input: &[u8]) -> (i64, Vec<u8>) {
         use std::io::{Read, Write};
         use std::process::Stdio;
-        let Ok((mut reader, writer)) = std::io::pipe() else { return err(EIO) };
+        let Ok((mut reader, writer)) = std::io::pipe() else {
+            return err(EIO);
+        };
         let Ok(w2) = writer.try_clone() else { return err(EIO) };
         let mut cmd = self.command(argv);
         cmd.stdin(Stdio::piped()).stdout(writer).stderr(w2);
@@ -611,12 +624,22 @@ impl RealFs {
         });
         self.next_job += 1;
         let id = self.next_job;
-        self.jobs.insert(id, RealJob { child, out, reader: Some(handle), status: None });
+        self.jobs.insert(
+            id,
+            RealJob {
+                child,
+                out,
+                reader: Some(handle),
+                status: None,
+            },
+        );
         (id as i64, Vec::new())
     }
 
     fn poll_job(&mut self, id: Option<u64>, wait_ms: u64) -> (i64, Vec<u8>) {
-        let Some(job) = id.and_then(|i| self.jobs.get_mut(&i)) else { return err(ENOENT) };
+        let Some(job) = id.and_then(|i| self.jobs.get_mut(&i)) else {
+            return err(ENOENT);
+        };
         let deadline = std::time::Instant::now() + Duration::from_millis(wait_ms);
         while job.status.is_none() {
             match job.child.try_wait() {
@@ -695,7 +718,16 @@ impl RealFs {
         });
         self.next_job += 1;
         let id = self.next_job;
-        self.io_jobs.insert(id, IoJob { pid, stdin: Some(tx), out, err: err_buf, status });
+        self.io_jobs.insert(
+            id,
+            IoJob {
+                pid,
+                stdin: Some(tx),
+                out,
+                err: err_buf,
+                status,
+            },
+        );
         (id as i64, Vec::new())
     }
 
@@ -754,7 +786,9 @@ impl RealFs {
     }
 
     fn kill_job(&mut self, id: Option<u64>) -> (i64, Vec<u8>) {
-        let Some(job) = id.and_then(|i| self.jobs.get_mut(&i)) else { return err(ENOENT) };
+        let Some(job) = id.and_then(|i| self.jobs.get_mut(&i)) else {
+            return err(ENOENT);
+        };
         if job.status.is_none() {
             // SAFETY: pid d'un enfant que nous possédons et n'avons pas encore attendu.
             unsafe {
@@ -774,7 +808,9 @@ impl RealFs {
     fn exec(&self, argv: &[&str], input: &[u8]) -> (i64, Vec<u8>) {
         use std::io::{Read, Write};
         use std::process::Stdio;
-        let Ok((mut reader, writer)) = std::io::pipe() else { return err(EIO) };
+        let Ok((mut reader, writer)) = std::io::pipe() else {
+            return err(EIO);
+        };
         let mut cmd = self.command(argv);
         cmd.stdin(Stdio::piped());
         let Ok(w2) = writer.try_clone() else { return err(EIO) };
@@ -820,9 +856,12 @@ impl Fs for RealFs {
     }
 
     fn busy(&self) -> bool {
-        self.net.busy() || self.io_jobs.values().any(|j| {
-            j.status.lock().unwrap().is_none() || !j.out.buf.lock().unwrap().eof || j.err.as_ref().is_some_and(|e| !e.buf.lock().unwrap().eof)
-        })
+        self.net.busy()
+            || self.io_jobs.values().any(|j| {
+                j.status.lock().unwrap().is_none()
+                    || !j.out.buf.lock().unwrap().eof
+                    || j.err.as_ref().is_some_and(|e| !e.buf.lock().unwrap().eof)
+            })
     }
 
     fn call(&mut self, op: u64, a: &[u8], b: &[u8]) -> (i64, Vec<u8>) {
@@ -888,7 +927,10 @@ impl Fs for RealFs {
             TIME => real_time(),
             READDIR => match std::fs::read_dir(pa) {
                 Ok(rd) => {
-                    let mut names: Vec<String> = rd.filter_map(|e| e.ok()).map(|e| e.file_name().to_string_lossy().into_owned()).collect();
+                    let mut names: Vec<String> = rd
+                        .filter_map(|e| e.ok())
+                        .map(|e| e.file_name().to_string_lossy().into_owned())
+                        .collect();
                     names.sort();
                     let mut out = Vec::new();
                     for n in names {
@@ -1084,7 +1126,11 @@ impl MemFs {
     }
 
     fn resolve(&self, p: &str) -> String {
-        let joined = if p.starts_with('/') { p.to_string() } else { format!("{}/{p}", self.cwd) };
+        let joined = if p.starts_with('/') {
+            p.to_string()
+        } else {
+            format!("{}/{p}", self.cwd)
+        };
         let mut parts: Vec<&str> = Vec::new();
         for c in joined.split('/') {
             match c {
@@ -1113,7 +1159,9 @@ impl MemFs {
         if target.starts_with('/') {
             self.resolve(target)
         } else {
-            let dir = Path::new(link).parent().map_or("/".to_string(), |d| d.to_string_lossy().into_owned());
+            let dir = Path::new(link)
+                .parent()
+                .map_or("/".to_string(), |d| d.to_string_lossy().into_owned());
             self.resolve(&format!("{dir}/{target}"))
         }
     }
@@ -1191,7 +1239,12 @@ impl MemFs {
             if self.dirs.contains(to) && !self.children(to).is_empty() {
                 return err(ENOTEMPTY);
             }
-            let moved_dirs: Vec<String> = self.dirs.iter().filter(|d| *d == from || d.starts_with(&format!("{from}/"))).cloned().collect();
+            let moved_dirs: Vec<String> = self
+                .dirs
+                .iter()
+                .filter(|d| *d == from || d.starts_with(&format!("{from}/")))
+                .cloned()
+                .collect();
             let moved_files: Vec<String> = self.files.keys().filter(|f| f.starts_with(&format!("{from}/"))).cloned().collect();
             for d in moved_dirs {
                 self.dirs.remove(&d);
@@ -1216,7 +1269,12 @@ impl MemFs {
 
 impl MemFs {
     fn mem_job_start(&mut self, argv: &[&str], merge: bool) -> (i64, Vec<u8>) {
-        let mut job = MemIoJob { cat: false, out: StreamBuf::default(), err: (!merge).then(StreamBuf::default), status: None };
+        let mut job = MemIoJob {
+            cat: false,
+            out: StreamBuf::default(),
+            err: (!merge).then(StreamBuf::default),
+            status: None,
+        };
         match argv[0] {
             "cat" => job.cat = true,
             "sleep" => {}
@@ -1325,7 +1383,11 @@ impl Fs for MemFs {
             let fp = crate::net::sha256_hex(format!("memfs-cert:{hosts}").as_bytes());
             let cert = format!("{dir}/cert.pem");
             let key = format!("{dir}/key.pem");
-            self.write(&cert, format!("-----BEGIN CERTIFICATE-----\n{fp}\n-----END CERTIFICATE-----\n").as_bytes(), false);
+            self.write(
+                &cert,
+                format!("-----BEGIN CERTIFICATE-----\n{fp}\n-----END CERTIFICATE-----\n").as_bytes(),
+                false,
+            );
             self.write(&key, b"-----BEGIN PRIVATE KEY-----\nmemfs\n-----END PRIVATE KEY-----\n", false);
             return data(fp.into_bytes());
         }
@@ -1375,7 +1437,10 @@ impl Fs for MemFs {
             SPAWN => {
                 let Some(argv) = split_argv(a) else { return err(EINVAL) };
                 let job = if argv[0] == "sleep" {
-                    MemJob { status: None, out: Vec::new() }
+                    MemJob {
+                        status: None,
+                        out: Vec::new(),
+                    }
                 } else {
                     let (status, out) = self.exec(&argv, b);
                     if status < 0 {
@@ -1395,7 +1460,9 @@ impl Fs for MemFs {
                 return ok();
             }
             POLL | WAIT | KILL => {
-                let Some(job) = job_id(a).and_then(|i| self.jobs.get_mut(&i)) else { return err(ENOENT) };
+                let Some(job) = job_id(a).and_then(|i| self.jobs.get_mut(&i)) else {
+                    return err(ENOENT);
+                };
                 match op {
                     WAIT if job_id(b).is_some() => job.status = job.status.or(Some(0)),
                     KILL => job.status = job.status.or(Some(143)),
@@ -1419,7 +1486,10 @@ impl Fs for MemFs {
             };
         }
         let mut p = self.resolve(pa);
-        if matches!(op, CHDIR | STAT_KIND | STAT_SIZE | STAT_MTIME | STAT_MODE | STAT_OWNER | READ_FILE | READ_AT | READDIR | CHMOD) {
+        if matches!(
+            op,
+            CHDIR | STAT_KIND | STAT_SIZE | STAT_MTIME | STAT_MODE | STAT_OWNER | READ_FILE | READ_AT | READDIR | CHMOD
+        ) {
             p = self.follow(p);
         }
         match op {
@@ -1477,7 +1547,10 @@ impl Fs for MemFs {
                 }
                 None => err(EINVAL),
             },
-            READLINK => self.links.get(&p).map_or_else(|| err(if self.exists(&p) { EINVAL } else { ENOENT }), |t| data(t.clone().into_bytes())),
+            READLINK => self.links.get(&p).map_or_else(
+                || err(if self.exists(&p) { EINVAL } else { ENOENT }),
+                |t| data(t.clone().into_bytes()),
+            ),
             TIME => data(format!("{} 0 {}", self.time.0, self.time.1).into_bytes()),
             DISK => {
                 let used: usize = self.files.values().map(Vec::len).sum();
@@ -1666,7 +1739,9 @@ mod tests {
         wait_state(&mut r, &id, |s| s & JOB_OUT_DATA != 0 && s & JOB_ERR_DATA != 0);
         assert_eq!(r.call(JOB_READ, &id, b"1").1, b"a\n");
         assert_eq!(r.call(JOB_READ, &id, b"2").1, b"e\n");
-        wait_state(&mut r, &id, |s| s & JOB_RUNNING == 0 && s & JOB_OUT_EOF != 0 || s & JOB_OUT_DATA != 0);
+        wait_state(&mut r, &id, |s| {
+            s & JOB_RUNNING == 0 && s & JOB_OUT_EOF != 0 || s & JOB_OUT_DATA != 0
+        });
         wait_state(&mut r, &id, |s| s & JOB_RUNNING == 0);
         assert_eq!(r.call(JOB_READ, &id, b"1").1, b"b\n");
         assert_eq!(r.call(POLL, &id, b"").0, 4);
@@ -1922,7 +1997,11 @@ mod tests {
         let bad = "0".repeat(64);
         let c = f.call(NET_CONNECT, local.as_bytes(), format!("tls pin={bad}").as_bytes()).0;
         assert_eq!(wait_net(&mut f, c, ERROR) & ERROR, ERROR);
-        assert!(s(f.call(NET_INFO, c.to_string().as_bytes(), b"error")).1.contains("fingerprint mismatch"));
+        assert!(
+            s(f.call(NET_INFO, c.to_string().as_bytes(), b"error"))
+                .1
+                .contains("fingerprint mismatch")
+        );
         // connexion refusée (port fermé), mauvaise adresse, clé absente
         let c = f.call(NET_CONNECT, b"127.0.0.1:1", b"").0;
         assert_eq!(wait_net(&mut f, c, ERROR) & ERROR, ERROR);
@@ -1949,7 +2028,10 @@ mod tests {
         assert_eq!(s(m.call(NET_INFO, c.to_string().as_bytes(), b"error")).1, "connection refused");
         assert_eq!(m.call(NET_LISTEN, b"0.0.0.0:7000", b"").0, -98);
         // cryptographie : vecteurs connus (SHA-256 « abc », PBKDF2-HMAC-SHA256 RFC 7914)
-        assert_eq!(s(m.call(CRYPTO, b"sha256", b"abc")).1, "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad");
+        assert_eq!(
+            s(m.call(CRYPTO, b"sha256", b"abc")).1,
+            "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
+        );
         assert_eq!(
             s(m.call(CRYPTO, b"pbkdf2 1 73616c74", b"password")).1,
             "120fb6cffcf8b32c43e7225256c4f837a86548c92ccc35480805987cb70be17b"

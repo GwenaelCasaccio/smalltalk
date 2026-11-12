@@ -36,10 +36,19 @@ pub fn optimize(p: &mut Program) {
 fn children(e: &Expr) -> Vec<&Expr> {
     use Expr::*;
     match e {
-        Int(_) | Str(_) | HeapBase | HeapEnd | GlobalsEnd | Var(_) | FuncAddr(_) | Trap(_) | ReadKey | Flush | TermSize | Sti
-        | Cli | Clock | InputReady => vec![],
-        Set(_, a) | Not(a) | Neg(a) | Load(_, a) | Print(a) | PutChar(a) | Raise(a) | SetIrqKey(a) | SetQuantum(a)
-        | Idle(a) | IdleQuiet(a) => vec![a],
+        Int(_) | Str(_) | HeapBase | HeapEnd | GlobalsEnd | Var(_) | FuncAddr(_) | Trap(_) | ReadKey | Flush | TermSize | Sti | Cli
+        | Clock | InputReady => vec![],
+        Set(_, a)
+        | Not(a)
+        | Neg(a)
+        | Load(_, a)
+        | Print(a)
+        | PutChar(a)
+        | Raise(a)
+        | SetIrqKey(a)
+        | SetQuantum(a)
+        | Idle(a)
+        | IdleQuiet(a) => vec![a],
         If(c, t, f) => {
             let mut v = vec![&**c, &**t];
             if let Some(f) = f {
@@ -58,10 +67,19 @@ fn children(e: &Expr) -> Vec<&Expr> {
 fn children_mut(e: &mut Expr) -> Vec<&mut Expr> {
     use Expr::*;
     match e {
-        Int(_) | Str(_) | HeapBase | HeapEnd | GlobalsEnd | Var(_) | FuncAddr(_) | Trap(_) | ReadKey | Flush | TermSize | Sti
-        | Cli | Clock | InputReady => vec![],
-        Set(_, a) | Not(a) | Neg(a) | Load(_, a) | Print(a) | PutChar(a) | Raise(a) | SetIrqKey(a) | SetQuantum(a)
-        | Idle(a) | IdleQuiet(a) => vec![&mut **a],
+        Int(_) | Str(_) | HeapBase | HeapEnd | GlobalsEnd | Var(_) | FuncAddr(_) | Trap(_) | ReadKey | Flush | TermSize | Sti | Cli
+        | Clock | InputReady => vec![],
+        Set(_, a)
+        | Not(a)
+        | Neg(a)
+        | Load(_, a)
+        | Print(a)
+        | PutChar(a)
+        | Raise(a)
+        | SetIrqKey(a)
+        | SetQuantum(a)
+        | Idle(a)
+        | IdleQuiet(a) => vec![&mut **a],
         If(c, t, f) => {
             let mut v = vec![&mut **c, &mut **t];
             if let Some(f) = f {
@@ -214,9 +232,7 @@ pub fn fold(e: &mut Expr) {
             (x, Int(y), BinOp::Sub) => y.checked_neg().map(|n| Bin(BinOp::Add, Box::new(x.clone()), Box::new(Int(n)))),
             // (x + a) + b = x + (a + b) si a et b sont de même signe (mêmes dépassements)
             (Bin(BinOp::Add, x, ia), Int(b), BinOp::Add) => match **ia {
-                Int(a) if (a >= 0) == (*b >= 0) => {
-                    a.checked_add(*b).map(|s| Bin(BinOp::Add, x.clone(), Box::new(Int(s))))
-                }
+                Int(a) if (a >= 0) == (*b >= 0) => a.checked_add(*b).map(|s| Bin(BinOp::Add, x.clone(), Box::new(Int(s)))),
                 _ => None,
             },
             _ => None,
@@ -253,12 +269,17 @@ struct Callee {
 }
 
 fn is_pure_const(e: &Expr) -> bool {
-    matches!(e, Expr::Int(_) | Expr::Str(_) | Expr::FuncAddr(_) | Expr::HeapBase | Expr::HeapEnd | Expr::GlobalsEnd)
+    matches!(
+        e,
+        Expr::Int(_) | Expr::Str(_) | Expr::FuncAddr(_) | Expr::HeapBase | Expr::HeapEnd | Expr::GlobalsEnd
+    )
 }
 
 /// Peut exécuter du code inconnu (appel, interruption) qui modifierait une globale.
 fn may_run_code(e: &Expr) -> bool {
-    any(e, &|x| matches!(x, Expr::Call(..) | Expr::CallIndirect(..) | Expr::Sti | Expr::SetHandler(..)))
+    any(e, &|x| {
+        matches!(x, Expr::Call(..) | Expr::CallIndirect(..) | Expr::Sti | Expr::SetHandler(..))
+    })
 }
 
 fn writes(e: &Expr, v: VarRef) -> bool {
@@ -317,9 +338,7 @@ fn inline_functions(p: &mut Program) {
 }
 
 fn inlinable(f: &Function) -> bool {
-    f.nparams <= INLINE_PARAMS
-        && size(&f.body) <= INLINE_LIMIT
-        && !f.body.iter().any(|e| any(e, &|x| matches!(x, Expr::Return(_))))
+    f.nparams <= INLINE_PARAMS && size(&f.body) <= INLINE_LIMIT && !f.body.iter().any(|e| any(e, &|x| matches!(x, Expr::Return(_))))
 }
 
 /// Profondeur maximale d'inlining dans un corps déjà déplié (appelés d'un cycle d'appels pas
@@ -336,7 +355,11 @@ fn inline_expr(e: &mut Expr, me: usize, funcs: &[Function], next: &mut i64, dept
         return;
     }
     let f = &funcs[ix];
-    let callee = Callee { nparams: f.nparams, nlocals: f.nlocals, body: f.body.clone() };
+    let callee = Callee {
+        nparams: f.nparams,
+        nlocals: f.nlocals,
+        body: f.body.clone(),
+    };
     let args = std::mem::take(args);
     *e = expand(callee, args, next);
     // le corps d'un appelé pas encore traité (cycle) peut encore contenir des appels à inliner
@@ -361,9 +384,7 @@ fn expand(c: Callee, args: Vec<Expr>, next: &mut i64) -> Expr {
                 _ if is_pure_const(a) => true,
                 Expr::Var(v @ VarRef::Local(_)) => !later.iter().any(|x| writes(x, *v)),
                 Expr::Var(v @ VarRef::Global(_)) => {
-                    !body_runs_code
-                        && !c.body.iter().any(|x| writes(x, *v))
-                        && !later.iter().any(|x| may_run_code(x) || writes(x, *v))
+                    !body_runs_code && !c.body.iter().any(|x| writes(x, *v)) && !later.iter().any(|x| may_run_code(x) || writes(x, *v))
                 }
                 _ => false,
             };
@@ -426,7 +447,14 @@ mod tests {
     }
 
     fn run(src: &str) -> Result<Vec<i64>, crate::VmError> {
-        let c = compile_with(src, &CompileOptions { heap_cells: 256, prelude: false }).unwrap();
+        let c = compile_with(
+            src,
+            &CompileOptions {
+                heap_cells: 256,
+                prelude: false,
+            },
+        )
+        .unwrap();
         let mut vm = c.vm(4096).unwrap();
         vm.run()?;
         Ok(vm.output().to_vec())
@@ -447,18 +475,22 @@ mod tests {
     #[test]
     fn neutral_elements_and_regrouping() {
         let p = optimized("(define (f x) (+ (+ 3 x) 4)) (define (g x) (* (+ x 0) 1)) (define (h x) (- (+ x 1) 1))");
-        assert_eq!(p.functions[0].body, vec![Bin(BinOp::Add, Box::new(Var(VarRef::Local(-1))), Box::new(Int(7)))]);
+        assert_eq!(
+            p.functions[0].body,
+            vec![Bin(BinOp::Add, Box::new(Var(VarRef::Local(-1))), Box::new(Int(7)))]
+        );
         assert_eq!(p.functions[1].body, vec![Var(VarRef::Local(-1))]);
         // signes opposés : pas de regroupement (le dépassement intermédiaire reste)
         assert!(matches!(&p.functions[2].body[0], Bin(BinOp::Add, a, _) if matches!(**a, Bin(..))));
-        assert_eq!(run("(define (h x) (- (+ x 1) 1)) (print (h 9223372036854775807))"), Err(crate::VmError::Overflow));
+        assert_eq!(
+            run("(define (h x) (- (+ x 1) 1)) (print (h 9223372036854775807))"),
+            Err(crate::VmError::Overflow)
+        );
     }
 
     #[test]
     fn constant_globals_are_substituted_unless_read_before_definition() {
-        let p = optimized(
-            "(define a 3) (define b 4) (set! b 5) (define (get-c) c) (print (get-c)) (define c 6) (define (f) (+ a b c))",
-        );
+        let p = optimized("(define a 3) (define b 4) (set! b 5) (define (get-c) c) (print (get-c)) (define c 6) (define (f) (+ a b c))");
         // a : constante ; b : modifiée ; c : lue (par get-c) avant son define
         let f = p.functions.iter().find(|f| f.name == "f").unwrap();
         assert!(!format!("{:?}", f.body).contains("Global(0)"), "{:?}", f.body);
@@ -469,7 +501,10 @@ mod tests {
             Ok(vec![0, 14])
         );
         // une fonction dont l'adresse est prise (handler, appel indirect) compte aussi
-        assert_eq!(run("(define (k) d) (define p k) (print (call p)) (define d 2) (print (call p))"), Ok(vec![0, 2]));
+        assert_eq!(
+            run("(define (k) d) (define p k) (print (call p)) (define d 2) (print (call p))"),
+            Ok(vec![0, 2])
+        );
     }
 
     #[test]
@@ -479,7 +514,10 @@ mod tests {
         assert!(!format!("{:?}", f.body).contains("Call"), "{:?}", f.body);
         // l'argument est évalué une fois, dans un local de l'appelant
         assert_eq!(f.nlocals, 1);
-        assert_eq!(run("(define (sq x) (* x x)) (define (f y) (sq (+ y 1))) (print (f 4))"), Ok(vec![25]));
+        assert_eq!(
+            run("(define (sq x) (* x x)) (define (f y) (sq (+ y 1))) (print (f 4))"),
+            Ok(vec![25])
+        );
         // ordre d'évaluation et effets des arguments
         assert_eq!(
             run("(define n 0) (define (tick) (set! n (+ n 1)) n) (define (sub a b) (- a b))

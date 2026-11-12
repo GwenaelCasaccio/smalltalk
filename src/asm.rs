@@ -59,12 +59,7 @@ impl Asm {
 
     /// Définit un label sur la prochaine instruction émise.
     pub fn label(mut self, name: &str) -> Self {
-        if self
-            .labels
-            .insert(name.to_string(), self.items.len() as u64)
-            .is_some()
-            && self.duplicate.is_none()
-        {
+        if self.labels.insert(name.to_string(), self.items.len() as u64).is_some() && self.duplicate.is_none() {
             self.duplicate = Some(name.to_string());
         }
         self
@@ -160,12 +155,7 @@ impl Asm {
         if let Some(l) = self.duplicate {
             return Err(AsmError::DuplicateLabel(l));
         }
-        let resolve = |l: &str| {
-            self.labels
-                .get(l)
-                .copied()
-                .ok_or_else(|| AsmError::UndefinedLabel(l.to_string()))
-        };
+        let resolve = |l: &str| self.labels.get(l).copied().ok_or_else(|| AsmError::UndefinedLabel(l.to_string()));
         let code = self
             .items
             .iter()
@@ -194,10 +184,7 @@ mod tests {
     #[test]
     fn emits_plain_instructions() {
         let code = Asm::new().push(-1).dup().add().halt().build().unwrap();
-        assert_eq!(
-            code,
-            vec![Instr::Push(u64::MAX), Instr::Dup, Instr::Add, Instr::Halt]
-        );
+        assert_eq!(code, vec![Instr::Push(u64::MAX), Instr::Dup, Instr::Add, Instr::Halt]);
     }
 
     #[test]
@@ -232,14 +219,8 @@ mod tests {
 
     #[test]
     fn undefined_label() {
-        assert_eq!(
-            Asm::new().jump("nope").build(),
-            Err(AsmError::UndefinedLabel("nope".into()))
-        );
-        assert_eq!(
-            Asm::new().call("f", 0).build(),
-            Err(AsmError::UndefinedLabel("f".into()))
-        );
+        assert_eq!(Asm::new().jump("nope").build(), Err(AsmError::UndefinedLabel("nope".into())));
+        assert_eq!(Asm::new().call("f", 0).build(), Err(AsmError::UndefinedLabel("f".into())));
     }
 
     #[test]
@@ -254,10 +235,7 @@ mod tests {
     fn push_label_resolves_to_an_address() {
         let code = Asm::new().push_label("f").halt().label("f").ret(0).build().unwrap();
         assert_eq!(code[0], Instr::Push(2));
-        assert_eq!(
-            Asm::new().push_label("nope").build(),
-            Err(AsmError::UndefinedLabel("nope".into()))
-        );
+        assert_eq!(Asm::new().push_label("nope").build(), Err(AsmError::UndefinedLabel("nope".into())));
     }
 
     #[test]

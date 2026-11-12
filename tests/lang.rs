@@ -2,10 +2,7 @@ use vm::VmError;
 use vm::lang::{CompileOptions, compile_with};
 
 fn run(src: &str, prelude: bool) -> Result<Vec<i64>, VmError> {
-    let opts = CompileOptions {
-        heap_cells: 256,
-        prelude,
-    };
+    let opts = CompileOptions { heap_cells: 256, prelude };
     let compiled = compile_with(src, &opts).unwrap_or_else(|e| panic!("compile error: {e}"));
     let mut vm = compiled.vm(4096).unwrap();
     vm.run()?;
@@ -23,7 +20,14 @@ fn out_std(src: &str) -> Vec<i64> {
 }
 
 fn text(src: &str) -> String {
-    let compiled = compile_with(src, &CompileOptions { heap_cells: 256, prelude: true }).unwrap();
+    let compiled = compile_with(
+        src,
+        &CompileOptions {
+            heap_cells: 256,
+            prelude: true,
+        },
+    )
+    .unwrap();
     let mut vm = compiled.vm(4096).unwrap();
     vm.run().unwrap();
     assert_eq!(vm.sp(), compiled.memory_cells);
@@ -35,9 +39,15 @@ fn vm_err(src: &str) -> VmError {
 }
 
 fn compile_err(src: &str) -> String {
-    compile_with(src, &CompileOptions { heap_cells: 16, prelude: false })
-        .unwrap_err()
-        .to_string()
+    compile_with(
+        src,
+        &CompileOptions {
+            heap_cells: 16,
+            prelude: false,
+        },
+    )
+    .unwrap_err()
+    .to_string()
 }
 
 // ---- étape 3 : noyau ----
@@ -50,14 +60,23 @@ fn empty_program_halts() {
 #[test]
 fn print_and_arithmetic() {
     assert_eq!(out("(print 42) (print -7) (print 0x10)"), [42, -7, 16]);
-    assert_eq!(out("(print (+ 1 2 3)) (print (- 10 3 2)) (print (- 5)) (print (* 2 3 4))"), [6, 5, -5, 24]);
-    assert_eq!(out("(print (/ 7 2)) (print (/ -7 2)) (print (mod 7 3)) (print (mod -7 3))"), [3, -3, 1, -1]);
+    assert_eq!(
+        out("(print (+ 1 2 3)) (print (- 10 3 2)) (print (- 5)) (print (* 2 3 4))"),
+        [6, 5, -5, 24]
+    );
+    assert_eq!(
+        out("(print (/ 7 2)) (print (/ -7 2)) (print (mod 7 3)) (print (mod -7 3))"),
+        [3, -3, 1, -1]
+    );
     assert_eq!(out("(print (+)) (print (*)) (print (&)) (print (+ 9))"), [0, 1, -1, 9]);
 }
 
 #[test]
 fn bitwise_and_shifts() {
-    assert_eq!(out("(print (& 12 10)) (print (| 12 10)) (print (^ 12 10)) (print (^ 5 -1))"), [8, 14, 6, -6]);
+    assert_eq!(
+        out("(print (& 12 10)) (print (| 12 10)) (print (^ 12 10)) (print (^ 5 -1))"),
+        [8, 14, 6, -6]
+    );
     assert_eq!(out("(print (<< 1 10)) (print (>> -16 2)) (print (>>> -1 60))"), [1024, -4, 15]);
 }
 
@@ -72,7 +91,10 @@ fn comparisons_yield_zero_or_one() {
 #[test]
 fn not_and_truthiness() {
     assert_eq!(out("(print (not 0)) (print (not 5)) (print (not (not -3)))"), [1, 0, 1]);
-    assert_eq!(out("(if 0 (print 1) (print 2)) (if -1 (print 3)) (if 7 (print 4) (print 5))"), [2, 3, 4]);
+    assert_eq!(
+        out("(if 0 (print 1) (print 2)) (if -1 (print 3)) (if 7 (print 4) (print 5))"),
+        [2, 3, 4]
+    );
 }
 
 #[test]
@@ -108,21 +130,21 @@ fn while_loop_with_globals() {
 
 #[test]
 fn and_or_are_value_preserving_and_short_circuit() {
-    assert_eq!(out("(print (and 1 2 3)) (print (and 1 0 3)) (print (and)) (print (and 7))"), [3, 0, 1, 7]);
-    assert_eq!(out("(print (or 0 0 5 6)) (print (or 0 0)) (print (or)) (print (or 4))"), [5, 0, 0, 4]);
     assert_eq!(
-        out("(and 0 (print 1)) (or 1 (print 2)) (and 1 (print 3)) (or 0 (print 4))"),
-        [3, 4]
+        out("(print (and 1 2 3)) (print (and 1 0 3)) (print (and)) (print (and 7))"),
+        [3, 0, 1, 7]
     );
+    assert_eq!(
+        out("(print (or 0 0 5 6)) (print (or 0 0)) (print (or)) (print (or 4))"),
+        [5, 0, 0, 4]
+    );
+    assert_eq!(out("(and 0 (print 1)) (or 1 (print 2)) (and 1 (print 3)) (or 0 (print 4))"), [3, 4]);
 }
 
 #[test]
 fn let_scoping_and_shadowing() {
     assert_eq!(out("(let ((x 1) (y 2)) (print (+ x y)))"), [3]);
-    assert_eq!(
-        out("(define x 10) (let ((x 1) (y x)) (print y) (print x)) (print x)"),
-        [10, 1, 10]
-    );
+    assert_eq!(out("(define x 10) (let ((x 1) (y x)) (print y) (print x)) (print x)"), [10, 1, 10]);
     assert_eq!(out("(print (let ((x 2)) (let ((x (* x 3))) x)))"), [6]);
 }
 
@@ -148,7 +170,10 @@ fn runtime_errors_come_from_the_vm() {
 fn compile_errors_are_reported_with_positions() {
     assert_eq!(compile_err("(print x)"), "1:8: unknown variable `x`");
     assert_eq!(compile_err("(print 1"), "1:1: unclosed `(`");
-    assert_eq!(compile_err("\n\n(foo)"), "3:1: unknown function `foo` (use `call` for function values)");
+    assert_eq!(
+        compile_err("\n\n(foo)"),
+        "3:1: unknown function `foo` (use `call` for function values)"
+    );
 }
 
 // ---- étape 4 : fonctions ----
@@ -276,7 +301,14 @@ fn bad_function_value_is_a_vm_error() {
 
 #[test]
 fn infinite_recursion_overflows_the_stack() {
-    let compiled = compile_with("(define (f) (f)) (f)", &CompileOptions { heap_cells: 16, prelude: false }).unwrap();
+    let compiled = compile_with(
+        "(define (f) (f)) (f)",
+        &CompileOptions {
+            heap_cells: 16,
+            prelude: false,
+        },
+    )
+    .unwrap();
     assert_eq!(compiled.vm(64).unwrap().run(), Err(VmError::StackOverflow));
 }
 
@@ -322,7 +354,8 @@ fn identical_literals_share_one_address() {
 
 #[test]
 fn empty_string_escapes_and_unicode() {
-    assert_eq!(out("(print (aref u8 \"\" 0)) (print (aref u8 \"a\\nb\" 1)) (print (aref u8 \"é\" 0)) (print (aref u8 \"é\" 1))"),
+    assert_eq!(
+        out("(print (aref u8 \"\" 0)) (print (aref u8 \"a\\nb\" 1)) (print (aref u8 \"é\" 0)) (print (aref u8 \"é\" 1))"),
         [0, 10, 0xC3, 0xA9]
     );
 }
@@ -334,7 +367,10 @@ fn string_with_embedded_nul() {
 
 #[test]
 fn char_literals_are_integers() {
-    assert_eq!(out("(print #\\a) (print (- #\\z #\\a)) (print #\\newline) (print #\\space)"), [97, 25, 10, 32]);
+    assert_eq!(
+        out("(print #\\a) (print (- #\\z #\\a)) (print #\\newline) (print #\\space)"),
+        [97, 25, 10, 32]
+    );
 }
 
 #[test]
@@ -363,7 +399,10 @@ fn structs() {
 
 #[test]
 fn stdlib_numeric() {
-    assert_eq!(out_std("(print (abs -5)) (print (abs 5)) (print (min 3 -2)) (print (max 3 -2))"), [5, 5, -2, 3]);
+    assert_eq!(
+        out_std("(print (abs -5)) (print (abs 5)) (print (min 3 -2)) (print (max 3 -2))"),
+        [5, 5, -2, 3]
+    );
 }
 
 #[test]
@@ -421,8 +460,14 @@ fn stdlib_lists() {
 
 #[test]
 fn stdlib_names_are_reserved_for_user_code() {
-    let err = compile_with("(define (abs x) x)", &CompileOptions { heap_cells: 16, prelude: true })
-        .unwrap_err();
+    let err = compile_with(
+        "(define (abs x) x)",
+        &CompileOptions {
+            heap_cells: 16,
+            prelude: true,
+        },
+    )
+    .unwrap_err();
     assert!(err.to_string().contains("`abs` is already defined"));
 }
 
@@ -534,7 +579,10 @@ fn assert_passes_or_traps_with_its_line() {
 
 #[test]
 fn symbols_disassembly_and_backtrace() {
-    let opts = CompileOptions { heap_cells: 16, prelude: false };
+    let opts = CompileOptions {
+        heap_cells: 16,
+        prelude: false,
+    };
     // `return` : f n'est pas inlinée (voir plus bas le cas inliné)
     let c = compile_with("(define (f) (trap 3) (return 0)) (define (g) (f)) (g)", &opts).unwrap();
     assert_eq!(c.symbols[0], ("main".to_string(), 0));
@@ -621,9 +669,15 @@ fn block_memory_forms() {
         vec![0, 99, 6, 0, -1, 1, 3, -1, 0, 0, -1, 193485963, 5381, 0]
     );
     // valeur ignorée : compilées pour effet
-    assert_eq!(out("(define h (heap-base)) (mem-fill! h 1 7) (mem-copy! (+ h 8) h 8) (print (load (+ h 8)))"), vec![7]);
+    assert_eq!(
+        out("(define h (heap-base)) (mem-fill! h 1 7) (mem-copy! (+ h 8) h 8) (print (load (+ h 8)))"),
+        vec![7]
+    );
     // bornes : une erreur de la VM
-    assert!(matches!(vm_err("(mem-copy! (heap-base) (heap-base) 1000000000)"), VmError::BadAddress(_)));
+    assert!(matches!(
+        vm_err("(mem-copy! (heap-base) (heap-base) 1000000000)"),
+        VmError::BadAddress(_)
+    ));
     assert!(matches!(vm_err("(print (mem-hash -1 1))"), VmError::BadAddress(_)));
     assert!(compile_err("(mem-find 1 2 3)").contains("mem-find"));
     assert!(compile_err("(define (str-len x) x)").contains("str-len"));

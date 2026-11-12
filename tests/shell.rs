@@ -33,12 +33,23 @@ fn shell_timed(now: Vec<u64>, later: Vec<(u64, Vec<u64>)>, at_prompt: impl FnOnc
     let mut driver = String::from("(om-init! 16777216)\n");
     for p in files("st/kernel", "st") {
         let name = p.file_name().unwrap().to_string_lossy().into_owned();
-        driver.push_str(&format!("(if (= (st-load-kernel! {} {}) 0) (trap 9))\n", lisp_string(&name), lisp_string(&fs::read_to_string(&p).unwrap())));
+        driver.push_str(&format!(
+            "(if (= (st-load-kernel! {} {}) 0) (trap 9))\n",
+            lisp_string(&name),
+            lisp_string(&fs::read_to_string(&p).unwrap())
+        ));
     }
     driver.push_str("(st-repl!)\n");
     srcs.push(driver);
     let refs: Vec<&str> = srcs.iter().map(String::as_str).collect();
-    let compiled = compile_many(&refs, &CompileOptions { heap_cells: 1 << 23, prelude: true }).unwrap();
+    let compiled = compile_many(
+        &refs,
+        &CompileOptions {
+            heap_cells: 1 << 23,
+            prelude: true,
+        },
+    )
+    .unwrap();
     let mut vm = compiled.vm(1 << 16).unwrap();
     vm.set_fs(Box::new(home_fs(&[])));
     vm.set_virtual_clock();
@@ -72,12 +83,23 @@ fn shell_with(keys: Vec<u64>, fs: Option<vm::fs::MemFs>) -> String {
     let mut driver = String::from("(om-init! 16777216)\n");
     for p in files("st/kernel", "st") {
         let name = p.file_name().unwrap().to_string_lossy().into_owned();
-        driver.push_str(&format!("(if (= (st-load-kernel! {} {}) 0) (trap 9))\n", lisp_string(&name), lisp_string(&fs::read_to_string(&p).unwrap())));
+        driver.push_str(&format!(
+            "(if (= (st-load-kernel! {} {}) 0) (trap 9))\n",
+            lisp_string(&name),
+            lisp_string(&fs::read_to_string(&p).unwrap())
+        ));
     }
     driver.push_str("(st-repl!)\n");
     srcs.push(driver);
     let refs: Vec<&str> = srcs.iter().map(String::as_str).collect();
-    let compiled = compile_many(&refs, &CompileOptions { heap_cells: 1 << 23, prelude: true }).unwrap();
+    let compiled = compile_many(
+        &refs,
+        &CompileOptions {
+            heap_cells: 1 << 23,
+            prelude: true,
+        },
+    )
+    .unwrap();
     let mut vm = compiled.vm(1 << 16).unwrap();
     if let Some(fs) = fs {
         vm.set_fs(Box::new(fs));
@@ -179,11 +201,21 @@ fn variables_and_underscore_persist() {
 
 #[test]
 fn errors_are_recoverable() {
-    let out = session(vec![typed("nil foo\n"), typed("1 +\n"), typed("[:a | a] value\n"), typed("6 * 7\n")]);
+    let out = session(vec![
+        typed("nil foo\n"),
+        typed("1 +\n"),
+        typed("[:a | a] value\n"),
+        typed("6 * 7\n"),
+    ]);
     assert!(out.contains("doesNotUnderstand: UndefinedObject>>foo"), "{out:?}");
     let out = session(vec![typed("3 error: 'boom'\n"), typed("1\n")]);
     assert!(out.contains("Error: boom") && out.contains("=> 1\n"), "{out:?}");
-    let out = session(vec![typed("nil foo\n"), typed("1 +\n"), typed("[:a | a] value\n"), typed("6 * 7\n")]);
+    let out = session(vec![
+        typed("nil foo\n"),
+        typed("1 +\n"),
+        typed("[:a | a] value\n"),
+        typed("6 * 7\n"),
+    ]);
     assert!(out.contains("error line"), "{out:?}");
     assert!(out.contains("=> 42\n"), "{out:?}");
 }
@@ -196,7 +228,11 @@ fn cursor_keys_and_editing() {
     assert!(out.contains("st> aXbc\n"), "{out:?}");
     let out = session(vec![typed("bc"), vec![KEY_LEFT | SUPER], typed("a\n")]);
     assert!(out.contains("st> abc\n"), "{out:?}");
-    let out = session(vec![typed("abcd"), vec![ctrl('a'), KEY_DELETE, KEY_END, KEY_BACKSPACE], typed("\n")]);
+    let out = session(vec![
+        typed("abcd"),
+        vec![ctrl('a'), KEY_DELETE, KEY_END, KEY_BACKSPACE],
+        typed("\n"),
+    ]);
     assert!(out.contains("st> bc\n"), "{out:?}");
 }
 
@@ -204,9 +240,17 @@ fn cursor_keys_and_editing() {
 fn words_kill_and_yank() {
     let out = session(vec![typed("one two three"), vec![ctrl('w')], typed("x\n")]);
     assert!(out.contains("st> one two x\n"), "{out:?}");
-    let out = session(vec![typed("one two three"), vec![alt('b'), ctrl('k'), ctrl('a'), ctrl('y')], typed("\n")]);
+    let out = session(vec![
+        typed("one two three"),
+        vec![alt('b'), ctrl('k'), ctrl('a'), ctrl('y')],
+        typed("\n"),
+    ]);
     assert!(out.contains("st> threeone two \n"), "{out:?}");
-    let out = session(vec![typed("aa bb cc"), vec![KEY_LEFT | ALT, KEY_LEFT | CTRL, alt('d')], typed("\n")]);
+    let out = session(vec![
+        typed("aa bb cc"),
+        vec![KEY_LEFT | ALT, KEY_LEFT | CTRL, alt('d')],
+        typed("\n"),
+    ]);
     assert!(out.contains("st> aa  cc\n"), "{out:?}");
     let out = session(vec![typed("ab"), vec![ctrl('t')], typed("\n")]);
     assert!(out.contains("st> ba\n"), "{out:?}");
@@ -222,7 +266,13 @@ fn history_navigation() {
 
 #[test]
 fn reverse_search() {
-    let out = session(vec![typed("1 + 1\n"), typed("5 + 5\n"), vec![ctrl('r')], typed("1 +"), vec![KEY_ENTER, KEY_ENTER]]);
+    let out = session(vec![
+        typed("1 + 1\n"),
+        typed("5 + 5\n"),
+        vec![ctrl('r')],
+        typed("1 +"),
+        vec![KEY_ENTER, KEY_ENTER],
+    ]);
     assert!(out.contains("(search)`1 +': 1 + 1"), "{out:?}");
     assert_eq!(out.matches("=> 2\n").count(), 2, "{out:?}");
 }
@@ -264,8 +314,14 @@ fn ctrl_c_cancels_the_line_and_ctrl_d_quits() {
 
 #[test]
 fn key_tester_names_modified_keys() {
-    let out = session(vec![typed(":keys\n"), vec![KEY_UP | CTRL | ALT, 's' as u64 | SUPER, KEY_F1 + 4, ctrl('c')]]);
-    assert!(out.contains("ctrl+alt+up") && out.contains("super+s") && out.contains("F5"), "{out:?}");
+    let out = session(vec![
+        typed(":keys\n"),
+        vec![KEY_UP | CTRL | ALT, 's' as u64 | SUPER, KEY_F1 + 4, ctrl('c')],
+    ]);
+    assert!(
+        out.contains("ctrl+alt+up") && out.contains("super+s") && out.contains("F5"),
+        "{out:?}"
+    );
 }
 
 #[test]
@@ -470,9 +526,16 @@ fn silent_successful_runs_print_no_result_line() {
 #[test]
 fn mouse_events_reach_smalltalk_and_are_ignored_by_the_line_editor() {
     let click = mouse_event(MOUSE_LEFT, MOUSE_PRESS, 4, 2, 0);
-    let out = session(vec![typed("1 +"), vec![click, mouse_event(MOUSE_WHEEL_UP, MOUSE_PRESS, 0, 0, 0)], typed(" 2\n")]);
+    let out = session(vec![
+        typed("1 +"),
+        vec![click, mouse_event(MOUSE_WHEEL_UP, MOUSE_PRESS, 0, 0, 0)],
+        typed(" 2\n"),
+    ]);
     assert!(out.contains("st> 1 + 2\n=> 3\n"), "{out:?}");
-    let out = session(vec![typed(":keys\n"), vec![mouse_event(MOUSE_RIGHT, MOUSE_DRAG, 299, 119, CTRL), ctrl('c')]]);
+    let out = session(vec![
+        typed(":keys\n"),
+        vec![mouse_event(MOUSE_RIGHT, MOUSE_DRAG, 299, 119, CTRL), ctrl('c')],
+    ]);
     assert!(out.contains("ctrl+mouse-right-drag@299,119"), "{out:?}");
 }
 
@@ -490,7 +553,10 @@ fn compiler_and_reflection_from_the_repl() {
     assert!(out.contains("=> 42\n"), "{out:?}");
     assert!(out.contains("=> Foo>>bar\n") && out.contains("=> 2\n"), "{out:?}");
     assert!(out.contains("=> 'bar [ ^1 + 1 ]'\n"), "{out:?}");
-    assert!(out.contains("Error: line 1: expression expected") && out.contains("=> 3\n"), "{out:?}");
+    assert!(
+        out.contains("Error: line 1: expression expected") && out.contains("=> 3\n"),
+        "{out:?}"
+    );
 }
 
 #[test]
@@ -506,12 +572,23 @@ fn code_written_in_a_session_is_replayed_in_the_next_one() {
     let out = home_session(home_fs(&[]), keys);
     // marqueurs assemblés à l'exécution : absents de l'écho de la ligne tapée
     let log = &out[out.find("<<<").unwrap() + 3..out.find(">>>").unwrap()];
-    assert!(log.contains("Changes defineClass: 'Acc'") && log.contains("twice") && log.contains("Changes removeSelector: #gone from: 'Acc'"), "{log}");
+    assert!(
+        log.contains("Changes defineClass: 'Acc'") && log.contains("twice") && log.contains("Changes removeSelector: #gone from: 'Acc'"),
+        "{log}"
+    );
     // le journal n'est fait que de commandes
-    assert!(log.lines().filter(|l| !l.trim().is_empty()).all(|l| l.starts_with("Eval [ Changes ")), "{log}");
+    assert!(
+        log.lines()
+            .filter(|l| !l.trim().is_empty())
+            .all(|l| l.starts_with("Eval [ Changes ")),
+        "{log}"
+    );
     // session 2 : le journal est rejoué au démarrage
     let fs = home_fs(&[("/home/me/.st_changes", log)]);
-    let out = home_session(fs, typed("(Acc new add: 5; add: 2; yourself) twice\n(Acc includesSelector: #gone)\n"));
+    let out = home_session(
+        fs,
+        typed("(Acc new add: 5; add: 2; yourself) twice\n(Acc includesSelector: #gone)\n"),
+    );
     assert!(out.contains("=> 14"), "{out}");
     assert!(out.contains("=> false"), "{out}");
 }
@@ -559,10 +636,13 @@ fn repl_results_are_numbered_blocks() {
 #[test]
 fn repl_long_results_are_truncated() {
     // au plus 100 lignes, puis une note ; out show: n affiche tout
-    let mut keys = typed("(1 to: 150) inject: '' into: [:a :i | a , 'L' , i printString , (String with: (Character value: 10))]\nout show: 1\n");
+    let mut keys =
+        typed("(1 to: 150) inject: '' into: [:a :i | a , 'L' , i printString , (String with: (Character value: 10))]\nout show: 1\n");
     keys.push(ctrl('d'));
     let out = strip_ansi_only(&shell_raw(keys));
-    let note = out.find("L100\n… 51 lignes de plus : out show: 1 (tout), _1 (l'objet)").expect(&out);
+    let note = out
+        .find("L100\n… 51 lignes de plus : out show: 1 (tout), _1 (l'objet)")
+        .expect(&out);
     assert!(!out[..note].contains("L101"), "{out:?}");
     assert!(out[note..].contains("L101\nL102") && out[note..].contains("L150"), "{out:?}");
 }

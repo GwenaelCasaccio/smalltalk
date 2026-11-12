@@ -4,8 +4,8 @@ use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 use vm::fs::RealFs;
-use vm::term::StdIo;
 use vm::lang::{CompileOptions, compile_many};
+use vm::term::StdIo;
 
 // runtime (st/*.lisp) et noyau (st/kernel/*.st) embarqués à la compilation (build.rs)
 include!(concat!(env!("OUT_DIR"), "/embedded.rs"));
@@ -37,7 +37,11 @@ Codes de sortie : 0 succès, 1 erreur d'usage/lecture/compilation, 2 erreur d'ex
 
 fn files_in(dir: &Path, ext: &str) -> Vec<PathBuf> {
     let mut v: Vec<_> = fs::read_dir(dir)
-        .map(|d| d.map(|e| e.unwrap().path()).filter(|p| p.extension().is_some_and(|e| e == ext)).collect())
+        .map(|d| {
+            d.map(|e| e.unwrap().path())
+                .filter(|p| p.extension().is_some_and(|e| e == ext))
+                .collect()
+        })
         .unwrap_or_default();
     v.sort();
     v
@@ -95,7 +99,10 @@ fn run() -> Result<ExitCode, String> {
             "--profile" => profile = true,
             "--kernel" => kernel_dir = Some(PathBuf::from(args.next().ok_or("--kernel expects a directory")?)),
             "--heap" => {
-                heap = args.next().and_then(|v| v.parse().ok()).ok_or("--heap expects a positive integer")?;
+                heap = args
+                    .next()
+                    .and_then(|v| v.parse().ok())
+                    .ok_or("--heap expects a positive integer")?;
             }
             f if f.starts_with('-') => return Err(format!("unknown option {f}\n{USAGE}")),
             f => files.push(f.to_string()),
@@ -121,7 +128,10 @@ fn run() -> Result<ExitCode, String> {
         }
         None => {
             let src = Path::new(env!("CARGO_MANIFEST_DIR")).join("st/kernel");
-            (KERNEL.iter().map(|(n, s)| (n.to_string(), s.to_string())).collect(), fs::canonicalize(src).ok())
+            (
+                KERNEL.iter().map(|(n, s)| (n.to_string(), s.to_string())).collect(),
+                fs::canonicalize(src).ok(),
+            )
         }
     };
     let mut sources: Vec<String> = kernel.iter().map(|(_, s)| s.clone()).collect();
@@ -145,7 +155,11 @@ fn run() -> Result<ExitCode, String> {
     }
     sources.push(format!(
         "Smalltalk at: #ExtensionFiles put: {{{}}}.\n",
-        ext_files.iter().map(|p| st_string(&p.display().to_string())).collect::<Vec<_>>().join(". ")
+        ext_files
+            .iter()
+            .map(|p| st_string(&p.display().to_string()))
+            .collect::<Vec<_>>()
+            .join(". ")
     ));
     let kernel_files = sources.len();
     for f in &files {
@@ -163,7 +177,11 @@ fn run() -> Result<ExitCode, String> {
         if i < kernel.len() {
             // fichier du noyau : source gardée (mondes démarrés depuis les fichiers du noyau)
             let name = &kernel[i].0;
-            driver.push_str(&format!("(if (= (st-load-kernel! {} {}) 0) (trap 9))\n", lisp_string(name), lisp_string(s)));
+            driver.push_str(&format!(
+                "(if (= (st-load-kernel! {} {}) 0) (trap 9))\n",
+                lisp_string(name),
+                lisp_string(s)
+            ));
         } else {
             driver.push_str(&format!("(if (= (st-load! {}) 0) (trap 9))\n", lisp_string(s)));
         }
@@ -179,7 +197,10 @@ fn run() -> Result<ExitCode, String> {
     let mut srcs: Vec<&str> = runtime.iter().map(String::as_str).collect();
     srcs.push(&driver);
     let cells = (heap + (1 << 20)).max(1 << 23);
-    let opts = CompileOptions { heap_cells: cells, prelude: true };
+    let opts = CompileOptions {
+        heap_cells: cells,
+        prelude: true,
+    };
     let compiled = compile_many(&srcs, &opts).map_err(|e| e.to_string())?;
     let mut vm = compiled.vm(1 << 16).map_err(|e| e.to_string())?;
     vm.set_fs(Box::new(RealFs::default()));

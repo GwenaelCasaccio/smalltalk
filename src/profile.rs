@@ -85,13 +85,26 @@ pub fn run_profiled(vm: &mut Vm, symbols: &[(String, u64)], start: Option<&str>)
     functions.sort_by(|a, b| b.1.cmp(&a.1).then(a.0.cmp(&b.0)));
     let mut instructions: Vec<(String, u64)> = names.into_iter().zip(kinds).filter(|x| x.1 > 0).collect();
     instructions.sort_by(|a, b| b.1.cmp(&a.1).then(a.0.cmp(&b.0)));
-    (result, Profile { total, functions, instructions })
+    (
+        result,
+        Profile {
+            total,
+            functions,
+            instructions,
+        },
+    )
 }
 
 impl fmt::Display for Profile {
     /// Rapport : total, 30 premières fonctions, 12 premières instructions.
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        let pct = |k: u64| if self.total == 0 { 0.0 } else { 100.0 * k as f64 / self.total as f64 };
+        let pct = |k: u64| {
+            if self.total == 0 {
+                0.0
+            } else {
+                100.0 * k as f64 / self.total as f64
+            }
+        };
         writeln!(f, "profil : {} instructions", self.total)?;
         writeln!(f, "  %       instructions      appels  fonction")?;
         for (name, own, calls) in self.functions.iter().take(30) {
@@ -117,7 +130,14 @@ mod tests {
                    (f 1)
                    (profile-start!)
                    (f 2) (f 3)";
-        let c = compile_many(&[src], &CompileOptions { heap_cells: 64, prelude: false }).unwrap();
+        let c = compile_many(
+            &[src],
+            &CompileOptions {
+                heap_cells: 64,
+                prelude: false,
+            },
+        )
+        .unwrap();
         let mut vm = c.vm(256).unwrap();
         let (r, p) = run_profiled(&mut vm, &c.symbols, Some("profile-start!"));
         r.unwrap();

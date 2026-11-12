@@ -51,7 +51,10 @@ fn run_runtime_test(t: &Path, runtime: &[String]) -> Result<(), String> {
     let mut srcs: Vec<String> = runtime.to_vec();
     srcs.push(fs::read_to_string(t).unwrap());
     let refs: Vec<&str> = srcs.iter().map(String::as_str).collect();
-    let opts = CompileOptions { heap_cells: 1 << 22, prelude: true };
+    let opts = CompileOptions {
+        heap_cells: 1 << 22,
+        prelude: true,
+    };
     let compiled = compile_many(&refs, &opts).map_err(|e| format!("{name}: {e}"))?;
     let mut vm = compiled.vm(1 << 16).unwrap();
     let failure = t.with_extension("err");
@@ -116,10 +119,21 @@ fn smalltalk_programs() {
     let kernel: Vec<(String, String)> = {
         let dir = root().join("st/kernel");
         let mut v: Vec<_> = fs::read_dir(&dir)
-            .map(|d| d.map(|e| e.unwrap().path()).filter(|p| p.extension().is_some_and(|e| e == "st")).collect())
+            .map(|d| {
+                d.map(|e| e.unwrap().path())
+                    .filter(|p| p.extension().is_some_and(|e| e == "st"))
+                    .collect()
+            })
             .unwrap_or_default();
         v.sort();
-        v.iter().map(|p| (p.file_name().unwrap().to_string_lossy().into_owned(), fs::read_to_string(p).unwrap())).collect()
+        v.iter()
+            .map(|p| {
+                (
+                    p.file_name().unwrap().to_string_lossy().into_owned(),
+                    fs::read_to_string(p).unwrap(),
+                )
+            })
+            .collect()
     };
     let mut tests: Vec<_> = fs::read_dir(root().join("tests/stl"))
         .unwrap()
@@ -158,7 +172,11 @@ fn run_stl(t: &Path, runtime: &[String], kernel: &[(String, String)]) -> Result<
     let name = t.file_name().unwrap().to_string_lossy().into_owned();
     let mut driver = String::from("(om-init! 16777216)\n");
     for (name, k) in kernel {
-        driver.push_str(&format!("(if (= (st-load-kernel! {} {}) 0) (trap 9))\n", lisp_string(name), lisp_string(k)));
+        driver.push_str(&format!(
+            "(if (= (st-load-kernel! {} {}) 0) (trap 9))\n",
+            lisp_string(name),
+            lisp_string(k)
+        ));
     }
     let program = fs::read_to_string(t).unwrap();
     driver.push_str(&format!("(if (= (st-load! {}) 0) (trap 9))\n", lisp_string(&program)));
@@ -166,7 +184,10 @@ fn run_stl(t: &Path, runtime: &[String], kernel: &[(String, String)]) -> Result<
     srcs.push(&driver);
     // 128 Mo de mémoire Lisp (allouée paresseusement) : tas Smalltalk de 2 × 16 Mo, noyau, et
     // quelques conteneurs (tests des mondes)
-    let opts = CompileOptions { heap_cells: 1 << 24, prelude: true };
+    let opts = CompileOptions {
+        heap_cells: 1 << 24,
+        prelude: true,
+    };
     let compiled = compile_many(&srcs, &opts).map_err(|e| format!("{name}: {e}"))?;
     let mut vm = compiled.vm(1 << 16).unwrap();
     vm.set_fs(Box::new(vm::fs::MemFs::new().with_env("HOME", "/home")));

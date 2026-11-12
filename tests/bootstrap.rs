@@ -42,7 +42,11 @@ fn a_modified_kernel_model_boots_in_a_separate_process() {
         ),
     )
     .unwrap();
-    let out = Command::new(env!("CARGO_BIN_EXE_st")).arg(&script).current_dir(&dir).output().unwrap();
+    let out = Command::new(env!("CARGO_BIN_EXE_st"))
+        .arg(&script)
+        .current_dir(&dir)
+        .output()
+        .unwrap();
     let text = String::from_utf8_lossy(&out.stdout).into_owned();
     assert!(out.status.success(), "{text}\n{}", String::from_utf8_lossy(&out.stderr));
     // le nouveau noyau a démarré, avec les deux modifications
@@ -67,7 +71,11 @@ fn a_modified_kernel_model_boots_in_a_separate_process() {
         .map(|n| n.to_string_lossy().into_owned())
         .collect();
     assert_eq!(changed, ["30-number.st"]);
-    assert!(std::fs::read_to_string(new.join("zz-model.st")).unwrap().contains("bootMarker [ ^42 ]"));
+    assert!(
+        std::fs::read_to_string(new.join("zz-model.st"))
+            .unwrap()
+            .contains("bootMarker [ ^42 ]")
+    );
     let _ = std::fs::remove_dir_all(&dir);
 }
 
@@ -91,7 +99,11 @@ fn a_broken_kernel_is_reported_without_touching_the_running_system() {
         ),
     )
     .unwrap();
-    let out = Command::new(env!("CARGO_BIN_EXE_st")).arg(&script).current_dir(&dir).output().unwrap();
+    let out = Command::new(env!("CARGO_BIN_EXE_st"))
+        .arg(&script)
+        .current_dir(&dir)
+        .output()
+        .unwrap();
     let text = String::from_utf8_lossy(&out.stdout).into_owned();
     assert!(out.status.success(), "{text}");
     assert!(text.contains(": échec (code 2)"), "{text}");

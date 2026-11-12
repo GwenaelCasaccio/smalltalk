@@ -34,14 +34,25 @@ fn make_vm(entry: &str, keys: Vec<u64>, cols: u16, rows: u16) -> vm::Vm {
     let mut driver = String::from("(om-init! 16777216)\n");
     for p in files("st/kernel", "st") {
         let name = p.file_name().unwrap().to_string_lossy().into_owned();
-        driver.push_str(&format!("(if (= (st-load-kernel! {} {}) 0) (trap 9))\n", lisp_string(&name), lisp_string(&fs::read_to_string(&p).unwrap())));
+        driver.push_str(&format!(
+            "(if (= (st-load-kernel! {} {}) 0) (trap 9))\n",
+            lisp_string(&name),
+            lisp_string(&fs::read_to_string(&p).unwrap())
+        ));
     }
     driver.push_str(entry);
     driver.push('\n');
     srcs.push(driver);
     let refs: Vec<&str> = srcs.iter().map(String::as_str).collect();
     // 128 Mo : tas Smalltalk, modèle des conteneurs et conteneur du bac à sable des plans
-    let compiled = compile_many(&refs, &CompileOptions { heap_cells: 1 << 24, prelude: true }).unwrap();
+    let compiled = compile_many(
+        &refs,
+        &CompileOptions {
+            heap_cells: 1 << 24,
+            prelude: true,
+        },
+    )
+    .unwrap();
     let mut vm = compiled.vm(1 << 16).unwrap();
     vm.set_fs(Box::new(vm::fs::MemFs::new().with_env("HOME", "/home")));
     vm.set_term_size(cols, rows);
@@ -68,7 +79,16 @@ struct Term {
 impl Term {
     fn new(cols: usize, rows: usize) -> Self {
         let blank = vec![vec![' '; cols]; rows];
-        Term { cols, rows, main: blank.clone(), alt: blank, in_alt: false, x: 0, y: 0, last_alt: None }
+        Term {
+            cols,
+            rows,
+            main: blank.clone(),
+            alt: blank,
+            in_alt: false,
+            x: 0,
+            y: 0,
+            last_alt: None,
+        }
     }
 
     fn grid(&mut self) -> &mut Vec<Vec<char>> {
@@ -154,7 +174,10 @@ fn f(n: u64) -> u64 {
 }
 
 fn click(x: u64, y: u64) -> Vec<u64> {
-    vec![mouse_event(MOUSE_LEFT, MOUSE_PRESS, x, y, 0), mouse_event(MOUSE_LEFT, MOUSE_RELEASE, x, y, 0)]
+    vec![
+        mouse_event(MOUSE_LEFT, MOUSE_PRESS, x, y, 0),
+        mouse_event(MOUSE_LEFT, MOUSE_RELEASE, x, y, 0),
+    ]
 }
 
 /// Bureau avec ces événements, puis Ctrl-Q plus tard (temps virtuel : les commandes des shells, en
@@ -200,7 +223,15 @@ fn opens_full_screen_and_restores_the_terminal() {
     assert!(screen[0].starts_with(" ≡"), "{}", show(&screen));
     assert!(screen[11].contains("F1 aide") && screen[11].contains("Ctrl-Q"), "{}", show(&screen));
     assert!(screen[0].contains("flottant"), "{}", show(&screen));
-    for seq in ["\x1b[?1049h", "\x1b[?1000h", "\x1b[?1006h", "\x1b[?1006l", "\x1b[?1000l", "\x1b[?25h", "\x1b[?1049l"] {
+    for seq in [
+        "\x1b[?1049h",
+        "\x1b[?1000h",
+        "\x1b[?1006h",
+        "\x1b[?1006l",
+        "\x1b[?1000l",
+        "\x1b[?25h",
+        "\x1b[?1049l",
+    ] {
         assert!(raw.contains(seq), "{seq:?} absent");
     }
     // la souris est coupée avant de quitter l'écran alternatif
@@ -242,7 +273,11 @@ fn mouse_opens_the_main_menu_and_chooses_an_entry() {
     let s = show(&screen);
     assert!(s.contains("Zoom") && s.contains("Fermer"), "{s}");
     let row = screen.iter().position(|l| l.contains("Fermer")).unwrap() as u64;
-    let (screen, _) = desktop(vec![vec![f(1)], vec![mouse_event(MOUSE_RIGHT, MOUSE_PRESS, 10, 5, 0)], click(13, row)], 60, 14);
+    let (screen, _) = desktop(
+        vec![vec![f(1)], vec![mouse_event(MOUSE_RIGHT, MOUSE_PRESS, 10, 5, 0)], click(13, row)],
+        60,
+        14,
+    );
     assert!(!screen[0].contains("Aide"), "{}", show(&screen));
 }
 
@@ -291,7 +326,15 @@ fn tool(initial: char) -> Vec<u64> {
 #[test]
 fn workspace_print_it_and_globals() {
     let (screen, _) = desktop(
-        vec![tool('W'), typed("3 + 4"), vec![ctrl('p'), KEY_END, KEY_ENTER], typed("x := 5"), vec![ctrl('d'), KEY_ENTER], typed("x * 2"), vec![ctrl('p')]],
+        vec![
+            tool('W'),
+            typed("3 + 4"),
+            vec![ctrl('p'), KEY_END, KEY_ENTER],
+            typed("x := 5"),
+            vec![ctrl('d'), KEY_ENTER],
+            typed("x * 2"),
+            vec![ctrl('p')],
+        ],
         80,
         20,
     );
@@ -352,7 +395,11 @@ fn inspect_it_opens_an_inspector() {
 
 #[test]
 fn transcript_window_shows_captured_output() {
-    let (screen, _) = desktop(vec![tool('W'), typed("Transcript showCr: 'coucou'"), vec![ctrl('d')], tool('T')], 80, 20);
+    let (screen, _) = desktop(
+        vec![tool('W'), typed("Transcript showCr: 'coucou'"), vec![ctrl('d')], tool('T')],
+        80,
+        20,
+    );
     let s = show(&screen);
     assert!(screen[0].contains("2:Transcript"), "{s}");
     assert!(s.contains("║coucou"), "{s}");
@@ -382,16 +429,31 @@ fn two_shells_with_the_mouse_in_tiling_mode() {
         20,
     );
     let s = show(&screen);
-    assert!(screen[0].contains("1:Shell 1") && screen[0].contains("2:Shell 2") && screen[0].contains("pavage"), "{s}");
+    assert!(
+        screen[0].contains("1:Shell 1") && screen[0].contains("2:Shell 2") && screen[0].contains("pavage"),
+        "{s}"
+    );
     assert!(s.contains("=> 42"), "{s}");
     // un clic dans le premier shell lui donne le focus : la saisie y va
     let (screen, _) = desktop(
-        vec![click(1, 0), click(3, row), click(1, 0), click(3, row), vec![f(2)], click(5, 10), typed("1 + 1\n")],
+        vec![
+            click(1, 0),
+            click(3, row),
+            click(1, 0),
+            click(3, row),
+            vec![f(2)],
+            click(5, 10),
+            typed("1 + 1\n"),
+        ],
         80,
         20,
     );
     let s = show(&screen);
-    let left: String = screen.iter().map(|l| l.chars().take(40).collect::<String>()).collect::<Vec<_>>().join("\n");
+    let left: String = screen
+        .iter()
+        .map(|l| l.chars().take(40).collect::<String>())
+        .collect::<Vec<_>>()
+        .join("\n");
     assert!(left.contains("=> 2"), "{s}");
 }
 
@@ -437,7 +499,6 @@ fn sigwinch_redraws_the_desktop_at_the_new_size() {
     assert!(screen[0].contains("pavage"), "{s}");
     assert!(!screen[15].trim().is_empty(), "{s}");
 }
-
 
 #[test]
 fn sigint_outside_an_evaluation_only_shows_a_message() {
@@ -494,7 +555,10 @@ fn shell_output_appears_while_the_command_runs() {
     let screen = t.last_alt.unwrap();
     let s = show(&screen);
     // le bloc de la commande : en-tête (en cours, ⟳), puis la sortie au fil de l'eau
-    assert!(s.contains("▾ [1] st:/> Transcript showCr:") && s.contains("⟳") && s.contains("║  premiere"), "{s}");
+    assert!(
+        s.contains("▾ [1] st:/> Transcript showCr:") && s.contains("⟳") && s.contains("║  premiere"),
+        "{s}"
+    );
 }
 
 #[test]
@@ -714,7 +778,9 @@ fn browser_navigates_like_a_web_browser() {
     // clic sur « Modifications » dans la barre : le volet s'ajoute sous l'historique
     let row = screen.iter().position(|l| l.contains("◀ ▶")).unwrap();
     let line: Vec<char> = screen[row].chars().collect();
-    let col = (0..line.len()).find(|&i| line[i..].iter().collect::<String>().starts_with("Modifications")).unwrap();
+    let col = (0..line.len())
+        .find(|&i| line[i..].iter().collect::<String>().starts_with("Modifications"))
+        .unwrap();
     let mut keys = nav;
     keys.push(click(col as u64 + 2, row as u64));
     let (screen, _) = desktop(keys, 110, 26);
@@ -758,7 +824,9 @@ fn shell_results_are_clickable() {
     let s = show(&screen);
     let row = screen.iter().position(|l| l.contains("1970") && l.contains("n.txt")).expect(&s);
     let line: Vec<char> = screen[row].chars().collect();
-    let col = (0..line.len()).find(|&i| line[i..].iter().collect::<String>().starts_with("n.txt")).unwrap() as u64;
+    let col = (0..line.len())
+        .find(|&i| line[i..].iter().collect::<String>().starts_with("n.txt"))
+        .unwrap() as u64;
     // un clic : le menu du fichier
     let screen = shell_with_listing(vec![(40_000_000, click(col + 1, row as u64))]);
     let s = show(&screen);

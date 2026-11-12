@@ -121,7 +121,11 @@ impl Drop for Wake {
 fn wait(fd: i32, events: i16, wake: &Wake) -> (i16, bool) {
     let mut fds = [
         libc::pollfd { fd, events, revents: 0 },
-        libc::pollfd { fd: wake.r, events: libc::POLLIN, revents: 0 },
+        libc::pollfd {
+            fd: wake.r,
+            events: libc::POLLIN,
+            revents: 0,
+        },
     ];
     // SAFETY: poll sur un tableau local de deux pollfd valides.
     let n = unsafe { libc::poll(fds.as_mut_ptr(), 2, -1) };
@@ -158,7 +162,10 @@ struct Sock {
 
 impl Sock {
     fn new() -> Option<Arc<Sock>> {
-        Some(Arc::new(Sock { st: Mutex::new(SockState::default()), wake: Wake::new()? }))
+        Some(Arc::new(Sock {
+            st: Mutex::new(SockState::default()),
+            wake: Wake::new()?,
+        }))
     }
     fn set_error(&self, e: String, n: &Notifier) {
         let mut st = self.st.lock().unwrap();
@@ -191,9 +198,7 @@ impl rustls::client::danger::ServerCertVerifier for PinVerifier {
         let fp = sha256_hex(end_entity.as_ref());
         *self.seen.lock().unwrap() = Some(fp.clone());
         match &self.pin {
-            Some(p) if !p.eq_ignore_ascii_case(&fp) => {
-                Err(rustls::Error::General(format!("certificate fingerprint mismatch (got {fp})")))
-            }
+            Some(p) if !p.eq_ignore_ascii_case(&fp) => Err(rustls::Error::General(format!("certificate fingerprint mismatch (got {fp})"))),
             _ => Ok(rustls::client::danger::ServerCertVerified::assertion()),
         }
     }
@@ -452,7 +457,10 @@ impl Net {
         };
         let _ = listener.set_nonblocking(true);
         let Some(wake) = Wake::new() else { return err(5) };
-        let l = Arc::new(Listener { st: Mutex::new(ListenState::default()), wake });
+        let l = Arc::new(Listener {
+            st: Mutex::new(ListenState::default()),
+            wake,
+        });
         {
             let mut st = l.st.lock().unwrap();
             st.local = listener.local_addr().map(|a| a.to_string()).unwrap_or_default();
@@ -524,7 +532,9 @@ impl Net {
 
     /// Connexion (asynchrone) à `hôte:port` ; options `tls`, `pin=EMPREINTE`.
     pub fn connect(&mut self, addr: &str, opts: &str) -> R {
-        let Some((host, port)) = split_addr(addr) else { return fail("address must be host:port") };
+        let Some((host, port)) = split_addr(addr) else {
+            return fail("address must be host:port");
+        };
         let Some(sock) = Sock::new() else { return err(5) };
         sock.st.lock().unwrap().connecting = true;
         let id = self.next_id();
@@ -563,9 +573,16 @@ impl Net {
             }
             let seen = Arc::new(Mutex::new(None));
             let p = provider();
-            let verifier = PinVerifier { pin, seen: seen.clone(), provider: p.clone() };
+            let verifier = PinVerifier {
+                pin,
+                seen: seen.clone(),
+                provider: p.clone(),
+            };
             let config = match rustls::ClientConfig::builder_with_provider(p).with_safe_default_protocol_versions() {
-                Ok(b) => b.dangerous().with_custom_certificate_verifier(Arc::new(verifier)).with_no_client_auth(),
+                Ok(b) => b
+                    .dangerous()
+                    .with_custom_certificate_verifier(Arc::new(verifier))
+                    .with_no_client_auth(),
                 Err(e) => return sock.set_error(e.to_string(), &n),
             };
             let name = match rustls::pki_types::ServerName::try_from(host.clone()) {
@@ -642,7 +659,9 @@ impl Net {
             l.wake.ring();
             return (0, Vec::new());
         }
-        let Some(s) = self.socks.lock().unwrap().remove(&id) else { return err(ENOENT) };
+        let Some(s) = self.socks.lock().unwrap().remove(&id) else {
+            return err(ENOENT);
+        };
         s.st.lock().unwrap().closed = true;
         s.wake.ring();
         (0, Vec::new())
@@ -703,7 +722,9 @@ pub fn crypto(cmd: &str, b: &[u8], random: &mut dyn FnMut(&mut [u8])) -> R {
         Some("pbkdf2") => {
             let iters = it.next().and_then(|x| x.parse::<u32>().ok()).and_then(std::num::NonZeroU32::new);
             let salt = it.next().and_then(unhex);
-            let (Some(iters), Some(salt)) = (iters, salt) else { return err(EINVAL) };
+            let (Some(iters), Some(salt)) = (iters, salt) else {
+                return err(EINVAL);
+            };
             let mut out = [0u8; 32];
             ring::pbkdf2::derive(ring::pbkdf2::PBKDF2_HMAC_SHA256, iters, &salt, b, &mut out);
             data(hex(&out).into_bytes())
@@ -767,7 +788,9 @@ impl MemNet {
         self.next
     }
     pub fn listen(&mut self, addr: &str, opts: &str) -> R {
-        let Some((_, port)) = split_addr(addr) else { return fail("address must be host:port") };
+        let Some((_, port)) = split_addr(addr) else {
+            return fail("address must be host:port");
+        };
         if self.listeners.values().any(|l| l.port == port) {
             return (-98, b"address in use".to_vec());
         }
@@ -777,7 +800,14 @@ impl MemNet {
             _ => Self::fingerprint_of(port),
         });
         let id = self.next_id();
-        self.listeners.insert(id, MemListener { port, pending: VecDeque::new(), fingerprint: fp });
+        self.listeners.insert(
+            id,
+            MemListener {
+                port,
+                pending: VecDeque::new(),
+                fingerprint: fp,
+            },
+        );
         (id as i64, Vec::new())
     }
     pub fn accept(&mut self, id: u64) -> R {
@@ -785,10 +815,15 @@ impl MemNet {
         l.pending.pop_front().map_or_else(|| err(EAGAIN), |s| (s as i64, Vec::new()))
     }
     pub fn connect(&mut self, addr: &str, opts: &str) -> R {
-        let Some((_, port)) = split_addr(addr) else { return fail("address must be host:port") };
+        let Some((_, port)) = split_addr(addr) else {
+            return fail("address must be host:port");
+        };
         let c = self.next_id();
         let lid = self.listeners.iter().find(|(_, l)| l.port == port).map(|(k, _)| *k);
-        let mut sock = MemSock { port, ..Default::default() };
+        let mut sock = MemSock {
+            port,
+            ..Default::default()
+        };
         match lid {
             None => sock.error = Some("connection refused".into()),
             Some(lid) => {
@@ -804,7 +839,13 @@ impl MemNet {
                     sock.connected = true;
                     sock.peer = Some(s);
                     sock.fingerprint = tls.then(|| fp.clone());
-                    let server = MemSock { connected: true, peer: Some(c), port, fingerprint: self.listeners[&lid].fingerprint.clone(), ..Default::default() };
+                    let server = MemSock {
+                        connected: true,
+                        peer: Some(c),
+                        port,
+                        fingerprint: self.listeners[&lid].fingerprint.clone(),
+                        ..Default::default()
+                    };
                     self.socks.insert(s, server);
                     self.listeners.get_mut(&lid).unwrap().pending.push_back(s);
                 }
@@ -915,14 +956,30 @@ pub trait NetOps {
 macro_rules! net_ops {
     ($t:ty) => {
         impl NetOps for $t {
-            fn listen(&mut self, addr: &str, opts: &str) -> R { <$t>::listen(self, addr, opts) }
-            fn accept(&mut self, id: u64) -> R { <$t>::accept(self, id) }
-            fn connect(&mut self, addr: &str, opts: &str) -> R { <$t>::connect(self, addr, opts) }
-            fn write(&mut self, id: u64, b: &[u8]) -> R { <$t>::write(self, id, b) }
-            fn read(&mut self, id: u64, max: usize) -> R { <$t>::read(self, id, max) }
-            fn state(&self, id: u64) -> R { <$t>::state(self, id) }
-            fn close(&mut self, id: u64) -> R { <$t>::close(self, id) }
-            fn info(&self, id: u64, key: &str) -> R { <$t>::info(self, id, key) }
+            fn listen(&mut self, addr: &str, opts: &str) -> R {
+                <$t>::listen(self, addr, opts)
+            }
+            fn accept(&mut self, id: u64) -> R {
+                <$t>::accept(self, id)
+            }
+            fn connect(&mut self, addr: &str, opts: &str) -> R {
+                <$t>::connect(self, addr, opts)
+            }
+            fn write(&mut self, id: u64, b: &[u8]) -> R {
+                <$t>::write(self, id, b)
+            }
+            fn read(&mut self, id: u64, max: usize) -> R {
+                <$t>::read(self, id, max)
+            }
+            fn state(&self, id: u64) -> R {
+                <$t>::state(self, id)
+            }
+            fn close(&mut self, id: u64) -> R {
+                <$t>::close(self, id)
+            }
+            fn info(&self, id: u64, key: &str) -> R {
+                <$t>::info(self, id, key)
+            }
         }
     };
 }

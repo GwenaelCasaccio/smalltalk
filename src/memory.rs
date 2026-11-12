@@ -18,9 +18,7 @@ impl Memory {
         if cells == 0 {
             return Err(VmError::Memory("size must be > 0".into()));
         }
-        let bytes = cells
-            .checked_mul(8)
-            .ok_or_else(|| VmError::Memory("size overflow".into()))?;
+        let bytes = cells.checked_mul(8).ok_or_else(|| VmError::Memory("size overflow".into()))?;
         let map = MmapMut::map_anon(bytes).map_err(|e| VmError::Memory(e.to_string()))?;
         Ok(Memory { map, cells })
     }

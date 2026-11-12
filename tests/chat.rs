@@ -59,7 +59,11 @@ fn start_server(home: &Path) -> (Server, u16, String) {
 fn client(home: &Path, script: &str) -> String {
     let file = home.join(format!("client-{}.st", script.len()));
     std::fs::write(&file, script).unwrap();
-    let out = Command::new(st()).args(["--no-extensions", file.to_str().unwrap()]).env("HOME", home).output().unwrap();
+    let out = Command::new(st())
+        .args(["--no-extensions", file.to_str().unwrap()])
+        .env("HOME", home)
+        .output()
+        .unwrap();
     String::from_utf8_lossy(&out.stdout).into_owned() + &String::from_utf8_lossy(&out.stderr)
 }
 
@@ -105,8 +109,14 @@ fn two_st_processes_chat_over_real_tls() {
     // bob : lit l'historique, voit le message d'alice
     let out = client(
         &home,
-        &script(port, &fp, "bob", "secret2", "(until value: [(c conversation: '#general') messages notEmpty]) printNl.
-  Transcript showCr: 'MSG ' , (c conversation: '#general') messages last author , ': ' , (c conversation: '#general') messages last text."),
+        &script(
+            port,
+            &fp,
+            "bob",
+            "secret2",
+            "(until value: [(c conversation: '#general') messages notEmpty]) printNl.
+  Transcript showCr: 'MSG ' , (c conversation: '#general') messages last author , ': ' , (c conversation: '#general') messages last text.",
+        ),
     );
     assert!(out.contains("MSG alice: bonjour de alice"), "{out}");
     // mauvais mot de passe : refusé

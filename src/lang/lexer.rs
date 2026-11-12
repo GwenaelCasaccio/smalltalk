@@ -78,9 +78,7 @@ impl Lexer {
         if self.bump() != Some('\\') {
             return Err(LangError::new("expected `\\` after `#`", start));
         }
-        let first = self
-            .bump()
-            .ok_or_else(|| LangError::new("unterminated character literal", start))?;
+        let first = self.bump().ok_or_else(|| LangError::new("unterminated character literal", start))?;
         if !first.is_alphabetic() {
             return Ok(Tok::Char(first as i64));
         }
@@ -99,10 +97,7 @@ impl Lexer {
             "nul" => 0,
             "return" => 13,
             _ => {
-                return Err(LangError::new(
-                    format!("unknown character name `{name}`"),
-                    start,
-                ));
+                return Err(LangError::new(format!("unknown character name `{name}`"), start));
             }
         };
         Ok(Tok::Char(code))
@@ -119,10 +114,7 @@ impl Lexer {
         }
         match parse_int(&s) {
             Some(Ok(n)) => Ok(Tok::Int(n)),
-            Some(Err(())) => Err(LangError::new(
-                format!("integer `{s}` out of range"),
-                start,
-            )),
+            Some(Err(())) => Err(LangError::new(format!("integer `{s}` out of range"), start)),
             None => Ok(Tok::Sym(s)),
         }
     }
@@ -205,20 +197,16 @@ mod tests {
     fn parens_and_symbols() {
         assert_eq!(
             toks("(foo bar)"),
-            vec![
-                Tok::LParen,
-                Tok::Sym("foo".into()),
-                Tok::Sym("bar".into()),
-                Tok::RParen
-            ]
+            vec![Tok::LParen, Tok::Sym("foo".into()), Tok::Sym("bar".into()), Tok::RParen]
         );
     }
 
     #[test]
     fn integers() {
-        assert_eq!(toks("0 42 -7 +3 0x1F -0x10"), vec![
-            Tok::Int(0), Tok::Int(42), Tok::Int(-7), Tok::Int(3), Tok::Int(31), Tok::Int(-16)
-        ]);
+        assert_eq!(
+            toks("0 42 -7 +3 0x1F -0x10"),
+            vec![Tok::Int(0), Tok::Int(42), Tok::Int(-7), Tok::Int(3), Tok::Int(31), Tok::Int(-16)]
+        );
         assert_eq!(toks("9223372036854775807"), vec![Tok::Int(i64::MAX)]);
         assert_eq!(toks("-9223372036854775808"), vec![Tok::Int(i64::MIN)]);
     }
@@ -270,10 +258,7 @@ mod tests {
 
     #[test]
     fn comments_are_skipped() {
-        assert_eq!(
-            toks("1 ; commentaire (\n2;3\n"),
-            vec![Tok::Int(1), Tok::Int(2)]
-        );
+        assert_eq!(toks("1 ; commentaire (\n2;3\n"), vec![Tok::Int(1), Tok::Int(2)]);
     }
 
     #[test]

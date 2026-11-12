@@ -8,10 +8,7 @@ fn run(asm: Asm) -> Vm {
 }
 
 fn run_err(asm: Asm) -> VmError {
-    Vm::with_memory(asm.build().unwrap(), 4096)
-        .unwrap()
-        .run()
-        .unwrap_err()
+    Vm::with_memory(asm.build().unwrap(), 4096).unwrap().run().unwrap_err()
 }
 
 fn factorial_program(n: i64) -> Asm {
@@ -86,29 +83,27 @@ fn recursive_fibonacci() {
 
 #[test]
 fn iterative_sum_with_locals() {
-    let vm = run(
-        Asm::new()
-            .alloc(2) // i, sum
-            .push(100)
-            .store_local(0)
-            .label("loop")
-            .load_local(0)
-            .jmp_if_false("done")
-            .load_local(1)
-            .load_local(0)
-            .add()
-            .store_local(1)
-            .load_local(0)
-            .push(1)
-            .sub()
-            .store_local(0)
-            .jump("loop")
-            .label("done")
-            .load_local(1)
-            .print()
-            .free(2)
-            .halt(),
-    );
+    let vm = run(Asm::new()
+        .alloc(2) // i, sum
+        .push(100)
+        .store_local(0)
+        .label("loop")
+        .load_local(0)
+        .jmp_if_false("done")
+        .load_local(1)
+        .load_local(0)
+        .add()
+        .store_local(1)
+        .load_local(0)
+        .push(1)
+        .sub()
+        .store_local(0)
+        .jump("loop")
+        .label("done")
+        .load_local(1)
+        .print()
+        .free(2)
+        .halt());
     assert_eq!(vm.output(), &[5050]);
     assert_eq!(vm.sp(), 0);
 }
@@ -116,15 +111,13 @@ fn iterative_sum_with_locals() {
 #[test]
 fn overflow_detection_with_special_instructions() {
     // multiplie i64::MAX par 2 et affiche le flag puis le résultat wrapping
-    let vm = run(
-        Asm::new()
-            .push(i64::MAX)
-            .push(2)
-            .mul_ovf()
-            .print() // flag
-            .print() // résultat
-            .halt(),
-    );
+    let vm = run(Asm::new()
+        .push(i64::MAX)
+        .push(2)
+        .mul_ovf()
+        .print() // flag
+        .print() // résultat
+        .halt());
     assert_eq!(vm.output(), &[1, -2]);
 }
 
@@ -152,53 +145,51 @@ fn checked_addition_with_carry_branching() {
 #[test]
 fn heap_like_array_through_indirect_access() {
     // remplit 5 cellules avec i*i puis affiche la somme via load
-    let vm = run(
-        Asm::new()
-            .alloc(5)
-            .alloc(1) // i en local 5
-            .label("fill")
-            .load_local(5)
-            .push(5)
-            .lt()
-            .jmp_if_false("sum")
-            .load_local(5) // adresse en octets
-            .push(8)
-            .mul()
-            .load_local(5)
-            .load_local(5)
-            .mul() // valeur
-            .store()
-            .load_local(5)
-            .push(1)
-            .add()
-            .store_local(5)
-            .jump("fill")
-            .label("sum")
-            .push(0)
-            .store_local(5)
-            .alloc(1) // acc en local 6
-            .label("acc")
-            .load_local(5)
-            .push(5)
-            .lt()
-            .jmp_if_false("end")
-            .load_local(6)
-            .load_local(5)
-            .push(8)
-            .mul()
-            .load()
-            .add()
-            .store_local(6)
-            .load_local(5)
-            .push(1)
-            .add()
-            .store_local(5)
-            .jump("acc")
-            .label("end")
-            .load_local(6)
-            .print()
-            .halt(),
-    );
+    let vm = run(Asm::new()
+        .alloc(5)
+        .alloc(1) // i en local 5
+        .label("fill")
+        .load_local(5)
+        .push(5)
+        .lt()
+        .jmp_if_false("sum")
+        .load_local(5) // adresse en octets
+        .push(8)
+        .mul()
+        .load_local(5)
+        .load_local(5)
+        .mul() // valeur
+        .store()
+        .load_local(5)
+        .push(1)
+        .add()
+        .store_local(5)
+        .jump("fill")
+        .label("sum")
+        .push(0)
+        .store_local(5)
+        .alloc(1) // acc en local 6
+        .label("acc")
+        .load_local(5)
+        .push(5)
+        .lt()
+        .jmp_if_false("end")
+        .load_local(6)
+        .load_local(5)
+        .push(8)
+        .mul()
+        .load()
+        .add()
+        .store_local(6)
+        .load_local(5)
+        .push(1)
+        .add()
+        .store_local(5)
+        .jump("acc")
+        .label("end")
+        .load_local(6)
+        .print()
+        .halt());
     assert_eq!(vm.output(), &[1 + 4 + 9 + 16]);
 }
 
