@@ -66,7 +66,7 @@ Object subclass: Fs [
    au cwd du processus, ~ = $HOME, `.`/`..` résolus logiquement comme cd en bash) avant d'aller à
    la VM ; les programmes lancés reçoivent le cwd du processus (EXEC_DIR)."
   "opérations dont le 1er argument est un chemin : 3-13, 16, 23-25, 27-29 (pas la cible de 26)"
-  Fs class >> isPathOp: op [ ^op <= 13 ifTrue: [op >= 3] ifFalse: [op = 16 or: [op >= 23 and: [op <= 29 and: [op ~= 26]]]] ]
+  Fs class >> isPathOp: op [ ^op <= 13 ifTrue: [op >= 3] ifFalse: [op = 16 or: [op = 44 or: [op >= 23 and: [op <= 29 and: [op ~= 26]]]]] ]
   "opérations qui lancent un programme : RUN, EXEC, EXEC_TTY, SPAWN, JOB_START"
   Fs class >> isExecOp: op [ ^op = 14 or: [op = 22 or: [op = 30 or: [op = 31 or: [op = 37]]]] ]
   Fs class >> sys: op a: a b: b [
@@ -425,9 +425,12 @@ Command subclass: Cd [
 ]
 
 Command subclass: Cat [
-  helpText [ ^'cat file: path       contents of a file as a String' ]
+  helpText [ ^'cat file: path       contents of a file as a String ; above FileText threshold (1 MB), a
+                       FileText (read on demand : preview, viewer, grep: count first: last:, contents)
+  cat all: path        the whole file as a String, whatever its size' ]
   value [ ^self helpText ]
-  file: path [ ^Fs read: path ]
+  file: path [ ^(Fs size: path) > FileText threshold ifTrue: [FileText on: path] ifFalse: [Fs read: path] ]
+  all: path [ ^Fs read: path ]
 ]
 
 Command subclass: Mkdir [

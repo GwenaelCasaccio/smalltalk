@@ -269,6 +269,8 @@ Object subclass: LineEditor [
 Object subclass: Shell [
   Editor := nil.
   Hyperlinks := nil.
+  PreviewLines := 100.
+  Background := nil.
   Started := false.
   Pending := nil.
   Quiet := false.
@@ -340,6 +342,7 @@ Object subclass: Shell [
     Started ifFalse: [Started := true. self startup].
     Pending notNil ifTrue: [r := Pending. Pending := nil. ^r].
     Job reportFinished.
+    self reportBlocks.
     text := ''. done := false. result := nil.
     [done] whileFalse: [
       first := text isEmpty.
@@ -458,6 +461,9 @@ Object subclass: Shell [
       'Fichiers : les noms affichés (ls, find, grep) sont des liens file:// que le terminal sait ouvrir'
       '  (ST_HYPERLINKS=0 pour les couper) ; open file: chemin ouvre avec l''application du système (xdg-open, open)'
       '  Au bureau (:gui) : clic sur une entrée = menu d''actions, double-clic = ouvrir, Ctrl-↑ = au clavier'
+      'Blocs : chaque résultat est numéroté [n] (variable _n, out at: n) ; affichage limité à 100 lignes (out show: n pour tout) ;'
+      '  une ligne qui finit par & tourne en arrière-plan (résultat annoncé avant le prompt suivant ; out, out wait: n, out kill: n)'
+      '  Gros fichiers : cat file: rend un FileText au-delà de 1 Mo (lu à la demande : grep: count first: last: contents)'
       'La variable _ contient le dernier résultat ; les variables non déclarées sont persistantes.')
       do: [:l | Transcript showCr: l]
   ]
@@ -483,10 +489,68 @@ Object subclass: Shell [
     ^(Fs getenv: 'ST_HYPERLINKS') ~= '0'
   ]
   Shell class >> hyperlinks: aBooleanOrNil [ Hyperlinks := aBooleanOrNil ]
+  "--- résultats en blocs (comme les shells du bureau) : chaque résultat est le bloc n (_n, out at:
+   n), affiché « [n] => … », au plus PreviewLines lignes (out show: n pour tout) ; une ligne qui
+   finit par & part en arrière-plan (Shell runInBackground:), son résultat est annoncé avant le
+   prompt suivant"
+  Shell class >> previewLines [ ^PreviewLines ]
+  Shell class >> previewLines: n [ PreviewLines := n ]
+  Shell class >> background [ ^Background ifNil: [Background := OrderedCollection new] ]
+  "le bloc du résultat de la ligne _in (évaluée au premier plan)"
+  Shell class >> recordResult: v [
+    | b |
+    b := ShellBlock line: (Smalltalk at: '_in' ifAbsent: ['']) cwd: Fs cwdOrNil prompt: 'st> '.
+    b finishWith: v.
+    ^b
+  ]
   Shell class >> printResult: v [
+    | b |
     Quiet ifTrue: [Quiet := false. Terminal flush. ^self].
+    b := self recordResult: v.
     v isSilentResult ifTrue: [Terminal flush. ^self].
-    Transcript show: (Ansi gray: '=> '); show: (FileEntry hyperlinks: self hyperlinks during: [v shellString]); nl.
+    Transcript show: (Ansi gray: '[' , b number printString , '] => ');
+      show: (self truncated: (FileEntry hyperlinks: self hyperlinks during: [v shellString]) block: b); nl.
+    Terminal flush
+  ]
+  "au plus PreviewLines lignes, puis une note"
+  Shell class >> truncated: aString block: b [
+    | nl i n cut |
+    nl := String with: (Character value: 10).
+    i := 0. n := 0. cut := 0.
+    [(i := aString indexOfSubstring: nl startingAt: i + 1) > 0] whileTrue: [
+      n := n + 1.
+      n = PreviewLines ifTrue: [cut := i]].
+    cut = 0 ifTrue: [^aString].
+    ^(aString copyFrom: 1 to: cut - 1) , nl ,
+      (Ansi gray: '… ' , (n + 1 - PreviewLines) printString , ' lignes de plus : out show: ' , b number printString ,
+        ' (tout), ' , b variableName , ' (l''objet)')
+  ]
+  "ligne finie par & : évaluée dans un processus à part ; le prompt revient tout de suite"
+  Shell class >> runInBackground: aLine [
+    | src b |
+    src := aLine trimSeparators.
+    src := (src copyFrom: 1 to: src size - 1) trimSeparators.
+    b := ShellBlock line: src cwd: Fs cwdOrNil prompt: 'st> '.
+    self background add: b.
+    b startInBackground.
+    Transcript show: (Ansi gray: '[' , b number printString , '] en arrière-plan : ' , src); nl.
+    Terminal flush.
+    ^b
+  ]
+  "blocs d'arrière-plan finis depuis le dernier prompt : état, sortie et aperçu du résultat"
+  Shell class >> reportBlocks [
+    | done |
+    done := self background select: [:b | b isDone].
+    done isEmpty ifTrue: [^self].
+    done do: [:b |
+      self background remove: b.
+      Transcript show: (Ansi gray: '[' , b number printString , '] ' , b statusText , ' : ' , b line); nl.
+      b live isEmpty ifFalse: [Transcript show: (self truncated: b live block: b)].
+      (b live notEmpty and: [b live last value ~= 10]) ifTrue: [Transcript nl].
+      b succeeded
+        ifTrue: [b value isSilentResult ifFalse: [
+          Transcript show: (Ansi gray: '=> '); show: (self truncated: (FileEntry hyperlinks: self hyperlinks during: [b value shellString]) block: b); nl]]
+        ifFalse: [Transcript show: (Ansi red: (b resultLines first text)); nl]].
     Terminal flush
   ]
   Shell class >> failed [ Terminal flush ]

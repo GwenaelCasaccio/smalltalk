@@ -2,6 +2,7 @@
 
 Object extend [
   isFileEntry [ ^false ]
+  isShellBlock [ ^false ]
   shellString [ ^Highlighter highlight: self printString ]
 ]
 
@@ -72,6 +73,10 @@ Collection extend [
   shellString [
     | w out nl |
     (self notEmpty and: [self allSatisfy: [:e | e isGrepMatch]]) ifTrue: [
+      out := ''. nl := String new: 1 withAll: (Character value: 10).
+      self doWithIndex: [:e :i | i > 1 ifTrue: [out := out , nl]. out := out , e shellRow].
+      ^out].
+    (self notEmpty and: [self allSatisfy: [:e | e isShellBlock]]) ifTrue: [
       out := ''. nl := String new: 1 withAll: (Character value: 10).
       self doWithIndex: [:e :i | i > 1 ifTrue: [out := out , nl]. out := out , e shellRow].
       ^out].

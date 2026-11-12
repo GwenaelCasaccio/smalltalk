@@ -87,7 +87,32 @@ fn shell_with(keys: Vec<u64>, fs: Option<vm::fs::MemFs>) -> String {
     String::from_utf8_lossy(&vm.text()).into_owned()
 }
 
+/// Sortie sans ANSI ; le numéro de bloc des résultats (`[12] => `) est retiré (`=> `) : les tests
+/// de la numérotation regardent la sortie brute.
 fn strip_ansi(s: &str) -> String {
+    unnumber(&strip_ansi_only(s))
+}
+
+fn unnumber(s: &str) -> String {
+    let mut out = String::new();
+    let mut rest = s;
+    while let Some(i) = rest.find('[') {
+        out.push_str(&rest[..i]);
+        let after = &rest[i + 1..];
+        let digits = after.chars().take_while(|c| c.is_ascii_digit()).count();
+        if digits > 0 && after[digits..].starts_with("] => ") {
+            out.push_str("=> ");
+            rest = &after[digits + 5..];
+        } else {
+            out.push('[');
+            rest = after;
+        }
+    }
+    out.push_str(rest);
+    out
+}
+
+fn strip_ansi_only(s: &str) -> String {
     let mut out = String::new();
     let mut it = s.chars().peekable();
     while let Some(c) = it.next() {
@@ -517,4 +542,47 @@ fn repl_file_names_are_terminal_hyperlinks() {
     assert!(strip_ansi(&out).contains("a b.txt"), "{out:?}");
     let out = shell_with(keys, Some(fs().with_env("ST_HYPERLINKS", "0")));
     assert!(!out.contains("\x1b]8;;"), "{out:?}");
+}
+
+#[test]
+fn repl_results_are_numbered_blocks() {
+    // chaque résultat est un bloc : [n] => …, réutilisable par _n et out at: n
+    let mut keys = typed("3 + 4\n_1 * 2\n(out at: 2) + 1\nout\n");
+    keys.push(ctrl('d'));
+    let out = strip_ansi_only(&shell_raw(keys));
+    assert!(out.contains("[1] => 7\n"), "{out:?}");
+    assert!(out.contains("[2] => 14\n"), "{out:?}");
+    assert!(out.contains("[3] => 15\n"), "{out:?}");
+    assert!(out.contains("[1] ✓") && out.contains("  3 + 4"), "{out:?}");
+}
+
+#[test]
+fn repl_long_results_are_truncated() {
+    // au plus 100 lignes, puis une note ; out show: n affiche tout
+    let mut keys = typed("(1 to: 150) inject: '' into: [:a :i | a , 'L' , i printString , (String with: (Character value: 10))]\nout show: 1\n");
+    keys.push(ctrl('d'));
+    let out = strip_ansi_only(&shell_raw(keys));
+    let note = out.find("L100\n… 51 lignes de plus : out show: 1 (tout), _1 (l'objet)").expect(&out);
+    assert!(!out[..note].contains("L101"), "{out:?}");
+    assert!(out[note..].contains("L101\nL102") && out[note..].contains("L150"), "{out:?}");
+}
+
+#[test]
+fn repl_lines_ending_with_ampersand_run_in_the_background() {
+    // le prompt revient tout de suite ; le résultat est annoncé avant le prompt suivant
+    let now = typed("(Delay forMilliseconds: 500) wait. 42 &\n");
+    let mut later = typed("1 + 1\n");
+    later.push(ctrl('d'));
+    let out = shell_timed(now, vec![(3_000_000, later)], |_| {});
+    let launched = out.find("[1] en arrière-plan : (Delay forMilliseconds: 500) wait. 42").expect(&out);
+    let reported = out.find("[1] ✓").expect(&out);
+    assert!(launched < reported, "{out:?}");
+    assert!(out[reported..].contains("=> 42"), "{out:?}");
+    assert!(out.contains("=> 2"), "{out:?}");
+    // out kill: n interrompt un bloc d'arrière-plan
+    let now = typed("Semaphore new wait &\n");
+    let mut later = typed("out kill: 1\n1\n");
+    later.push(ctrl('d'));
+    let out = shell_timed(now, vec![(3_000_000, later)], |_| {});
+    assert!(out.contains("[1] ■") && out.contains("Interrompu"), "{out:?}");
 }

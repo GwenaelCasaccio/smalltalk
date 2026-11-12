@@ -48,6 +48,13 @@
   (set! st-abort 0)
   (st-eval! "ChangeLog enabled: true"))
 
+;  ligne qui finit par & (blancs ignorés) : à évaluer en arrière-plan
+(define (bg-line? s)
+  (let ((n (strlen s)))
+    (while (and (> n 0) (or (= (load u8 (+ s (- n 1))) 32) (= (load u8 (+ s (- n 1))) 10)))
+      (set! n (- n 1)))
+    (and (> n 1) (= (load u8 (+ s (- n 1))) 38) (not (= (load u8 (+ s (- n 2))) 38)))))
+
 (define (st-repl!)
   (set! repl-mode 1)
   (st-replay-changes!)
@@ -70,12 +77,16 @@
          (set! st-abort 0)
          ; Ctrl-C lève SIGINT pendant l'évaluation seulement (au prompt, c'est une touche)
          (st-irq-key! ctrl-c-key)
-         (set! load-ok (st-eval! (oop-cstr (oop-at (global-find "_in") 1))))
+         ; une ligne finie par & : en arrière-plan (bloc), le prompt revient tout de suite
+         (if (bg-line? (oop-cstr (oop-at (global-find "_in") 1)))
+             (begin (st-eval! "Shell runInBackground: _in") (set! load-ok 2))
+             (set! load-ok (st-eval! (oop-cstr (oop-at (global-find "_in") 1)))))
          (st-irq-key! 0)
          ; une évaluation abandonnée (erreur, ^C) peut avoir laissé un handler masqué
          (st-irq-unmask!)
          (cond
            (st-quit (set! go 0))
+           ((= load-ok 2) (set! st-abort 0))
            ((= load-ok 1)
             (global-define! "_" st-result)
             (set! st-abort 0)

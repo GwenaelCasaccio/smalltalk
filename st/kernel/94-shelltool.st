@@ -76,7 +76,10 @@ Object subclass: ShellOutput [
   setTool: aShellTool block: aShellBlock [ tool := aShellTool. block := aShellBlock ]
   nextPutAll: aString [
     aString isEmpty ifTrue: [^aString].
-    tool desktop defer: [block appendLive: aString. tool changed].
+    "sans outil (REPL, arrière-plan) : directement dans le bloc"
+    tool isNil
+      ifTrue: [block appendLive: aString]
+      ifFalse: [tool desktop defer: [block appendLive: aString. tool changed]].
     ^aString
   ]
   nextPut: c [ ^self nextPutAll: (String with: c) ]
@@ -141,6 +144,24 @@ Object subclass: ShellBlock [
   scroll: n [ scroll := n max: 0 ]
   variableName [ ^'_' , number printString ]
   started: aJob [ job := aJob. state := #running. start := Delay millisecondClock ]
+  "résultat d'une évaluation déjà faite (REPL au premier plan)"
+  finishWith: anObject [
+    start := stop := Delay millisecondClock.
+    self finish: (Array with: true with: anObject with: '') preview: nil
+  ]
+  "évaluation dans un processus à part, sans bureau (REPL : ligne finie par &)"
+  startInBackground [
+    | p |
+    p := [| r |
+      r := ToolEval evaluate: line for: nil live: (ShellOutput on: nil block: self).
+      ((r at: 1) and: [(r at: 2) isKindOf: Command]) ifTrue: [
+        r := [Array with: true with: (r at: 2) value with: (r at: 3)] on: Error do: [:e | Array with: false with: e messageText with: (r at: 3)]].
+      self finish: r preview: (ShellTool previewOf: r)] newProcess.
+    p priority: Processor userSchedulingPriority.
+    p name: 'bloc ' , number printString.
+    self started: (ProcessJob on: p).
+    p resume
+  ]
   interrupt [ job isNil ifFalse: [interrupted := true. job interrupt] ]
   abort [ job isNil ifFalse: [job abort. job := nil. state := #interrupted. stop := Delay millisecondClock] ]
   "durée en ms (jusqu'à maintenant s'il tourne ; nil s'il n'est pas parti)"
@@ -580,7 +601,8 @@ Object subclass: ShellTool [
         r add: 'Ouvrir dans une fenêtre' -> [self viewResult: b];
           add: 'Inspecter' -> [self inspect: b value];
           add: 'Insérer ' , b variableName -> [self insertText: b variableName]].
-      r add: 'Ouvrir dans l''éditeur' -> [self openText: b fullText title: b line];
+      (b value isKindOf: (Smalltalk at: #FileText)) ifFalse: [r add: 'Ouvrir dans l''éditeur' -> [self openText: b fullText title: b line]].
+      r
         add: 'Copier le résultat' -> [self copyText: b fullText]].
     r add: 'Copier la commande' -> [self copyText: b line];
       add: 'Relancer' -> [self runCommand: b line];
@@ -704,8 +726,9 @@ Object subclass: ShellTool [
     "un programme interactif (run tty:) a pu écrire sur le terminal"
     desktop repaint
   ]
+  previewOf: r [ ^self class previewOf: r ]
   "aperçu du résultat : #(lignes total) (au plus ShellBlock expandedLines lignes), nil si erreur"
-  previewOf: r [
+  ShellTool class >> previewOf: r [
     | p ls |
     (r at: 1) ifFalse: [^nil].
     (r at: 2) isSilentResult ifTrue: [^Array with: #() with: 0].
@@ -726,15 +749,56 @@ Object subclass: ShellTool [
   waitIdle [ [self isRunning] whileTrue: [(Delay forMilliseconds: 10) wait] ]
 ]
 
+"--- un processus lancé à part (bloc d'arrière-plan du REPL), vu comme un ToolJob"
+Object subclass: ProcessJob [
+  | process |
+  ProcessJob class >> on: aProcess [ ^self new setProcess: aProcess ]
+  setProcess: aProcess [ process := aProcess ]
+  isRunning [ ^process notNil ]
+  interrupt [ process isNil ifFalse: [process signal: UserInterrupt new] ]
+  abort [ | p | p := process. process := nil. p isNil ifFalse: [p terminate] ]
+]
+
 "--- out at: n = résultat du bloc n (aussi la variable _n)"
 Command subclass: Out [
-  helpText [ ^'out at: n           result of block n of a shell (also the variable _n)
+  helpText [ ^'out                 the known blocks (number, state, duration, command)
+  out at: n           result of block n (also the variable _n)
   out block: n        the block itself (line, state, value, duration…)
-  out                 numbers of the known blocks' ]
-  value [ ^ShellBlock all keys asArray sort ]
+  out show: n         the whole result of block n (not truncated)
+  out wait: n         wait for block n (background), then its result
+  out kill: n         interrupt block n' ]
+  value [ ^(ShellBlock all keys asArray sort collect: [:k | ShellBlock at: k]) ]
   at: n [ ^(self block: n) value ]
+  show: n [
+    | b |
+    b := self block: n.
+    b live isEmpty ifFalse: [Transcript show: b live].
+    b succeeded
+      ifTrue: [Transcript show: (FileEntry hyperlinks: Shell hyperlinks during: [b value shellString]); nl]
+      ifFalse: [Transcript show: b resultLines first text; nl].
+    ^ShellSilent new
+  ]
+  wait: n [
+    | b |
+    b := self block: n.
+    [b isRunning] whileTrue: [(Delay forMilliseconds: 20) wait].
+    ^b value
+  ]
+  kill: n [ (self block: n) interrupt. ^ShellSilent new ]
   block: n [ ^(ShellBlock at: n) ifNil: [RunError signal: 'out: no block ' , n printString] ]
   printOn: aStream [ aStream nextPutAll: 'out' ]
+]
+
+"résultat à ne pas afficher"
+Object subclass: ShellSilent [
+  isSilentResult [ ^true ]
+]
+
+ShellBlock extend [
+  isShellBlock [ ^true ]
+  "liste des blocs (out) : une ligne par bloc"
+  shellRow [ ^'[' , number printString , '] ' , self statusText , '  ' , line ]
+  shellString [ ^self shellRow ]
 ]
 
 Eval [ Smalltalk at: 'out' put: Out new ]

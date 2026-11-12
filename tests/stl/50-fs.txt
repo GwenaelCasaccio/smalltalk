@@ -27,5 +27,9 @@ false
   ls of: path         entries of a directory (or the file itself)
   ls allOf: path      same, hidden files included
   ls matching: glob   entries matching a pattern (* ? [abc] [a-z] [!abc]), e.g. 'src/*.st'
-  cat file: path       contents of a file as a String
-cat file: path       contents of a file as a String
+  cat file: path       contents of a file as a String ; above FileText threshold (1 MB), a
+                       FileText (read on demand : preview, viewer, grep: count first: last:, contents)
+  cat all: path        the whole file as a String, whatever its size
+cat file: path       contents of a file as a String ; above FileText threshold (1 MB), a
+                       FileText (read on demand : preview, viewer, grep: count first: last:, contents)
+  cat all: path        the whole file as a String, whatever its size

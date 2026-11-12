@@ -105,6 +105,9 @@ pub const EXEC_ENV: u64 = 42;
 /// décalage du fuseau local en secondes, à ajouter pour l'heure locale). `MemFs` : heure fixe
 /// (`MEMFS_TIME`, décalage 3600), changée par `MemFs::set_time`.
 pub const TIME: u64 = 43;
+/// Lecture partielle : `p1` = chemin, `p2` = `position longueur` (octets) ; résultat = les octets lus
+/// (moins à la fin du fichier, rien au-delà), statut = leur nombre.
+pub const READ_AT: u64 = 44;
 /// Heure de `MemFs` par défaut : 2026-11-11 08:00:00 UTC.
 pub const MEMFS_TIME: i64 = 1_794_384_000;
 /// Vecteur d'interruption levé par les événements des jobs (pas de signal POSIX : SIGSTOP).
@@ -212,6 +215,31 @@ fn job_state(running: bool, out: &StreamBuf, err: Option<&StreamBuf>) -> i64 {
     let mut s = if running { JOB_RUNNING } else { 0 } | out.state(JOB_OUT_DATA, JOB_OUT_EOF);
     s |= err.map_or(JOB_ERR_EOF, |e| e.state(JOB_ERR_DATA, JOB_ERR_EOF));
     s
+}
+
+/// `position longueur` (READ_AT), longueur bornée à 16 Mo.
+fn parse_range(b: &[u8]) -> Option<(u64, u64)> {
+    let t = text(b)?;
+    let mut it = t.split(' ');
+    let pos = it.next()?.parse().ok()?;
+    let len: u64 = it.next()?.parse().ok()?;
+    Some((pos, len.min(16 << 20)))
+}
+
+fn read_at(path: &str, pos: u64, len: u64) -> (i64, Vec<u8>) {
+    use std::io::{Read, Seek, SeekFrom};
+    let mut f = match std::fs::File::open(path) {
+        Ok(f) => f,
+        Err(e) => return io_err(&e),
+    };
+    if let Err(e) = f.seek(SeekFrom::Start(pos)) {
+        return io_err(&e);
+    }
+    let mut buf = Vec::new();
+    match f.take(len).read_to_end(&mut buf) {
+        Ok(_) => data(buf),
+        Err(e) => io_err(&e),
+    }
 }
 
 fn data(bytes: Vec<u8>) -> (i64, Vec<u8>) {
@@ -811,6 +839,10 @@ impl Fs for RealFs {
                 None => err(EINVAL),
             },
             READ_FILE => std::fs::read(pa).map_or_else(|e| io_err(&e), data),
+            READ_AT => match parse_range(b) {
+                Some((pos, len)) => read_at(pa, pos, len),
+                None => err(EINVAL),
+            },
             WRITE_FILE => unit(std::fs::write(pa, b)),
             APPEND_FILE => unit(
                 std::fs::OpenOptions::new()
@@ -1296,7 +1328,7 @@ impl Fs for MemFs {
             };
         }
         let mut p = self.resolve(pa);
-        if matches!(op, CHDIR | STAT_KIND | STAT_SIZE | STAT_MTIME | STAT_MODE | STAT_OWNER | READ_FILE | READDIR | CHMOD) {
+        if matches!(op, CHDIR | STAT_KIND | STAT_SIZE | STAT_MTIME | STAT_MODE | STAT_OWNER | READ_FILE | READ_AT | READDIR | CHMOD) {
             p = self.follow(p);
         }
         match op {
@@ -1447,6 +1479,15 @@ impl Fs for MemFs {
                 Some(f) => data(f.clone()),
                 None => err(if self.dirs.contains(&p) { EISDIR } else { ENOENT }),
             },
+            READ_AT => match (self.files.get(&p), parse_range(b)) {
+                (Some(f), Some((pos, len))) => {
+                    let start = (pos as usize).min(f.len());
+                    let end = start.saturating_add(len as usize).min(f.len());
+                    data(f[start..end].to_vec())
+                }
+                (None, _) => err(if self.dirs.contains(&p) { EISDIR } else { ENOENT }),
+                _ => err(EINVAL),
+            },
             WRITE_FILE => self.write(&p, b, false),
             APPEND_FILE => self.write(&p, b, true),
             _ => err(ENOSYS),
@@ -1471,6 +1512,9 @@ mod tests {
         assert_eq!(f.call(WRITE_FILE, b"a/f", b"hello").0, 0);
         assert_eq!(f.call(APPEND_FILE, b"a/f", b" you").0, 0);
         assert_eq!(s(f.call(READ_FILE, b"/a/f", b"")), (9, "hello you".into()));
+        assert_eq!(s(f.call(READ_AT, b"/a/f", b"6 100")), (3, "you".into()));
+        assert_eq!(s(f.call(READ_AT, b"/a/f", b"20 5")), (0, String::new()));
+        assert_eq!(f.call(READ_AT, b"/a", b"0 1").0, -EISDIR);
         assert_eq!(f.call(STAT_SIZE, b"a/f", b"").0, 9);
         assert_eq!(f.call(STAT_KIND, b"a", b"").0, 1);
         assert_eq!(f.call(STAT_KIND, b"a/f", b"").0, 0);
@@ -1845,6 +1889,11 @@ mod tests {
         assert_eq!(f.call(WRITE_FILE, &p("a"), b"abc").0, 0);
         assert_eq!(f.call(APPEND_FILE, &p("a"), b"d").0, 0);
         assert_eq!(s(f.call(READ_FILE, &p("a"), b"")), (4, "abcd".into()));
+        assert_eq!(s(f.call(READ_AT, &p("a"), b"1 2")), (2, "bc".into()));
+        assert_eq!(s(f.call(READ_AT, &p("a"), b"3 10")), (1, "d".into()));
+        assert_eq!(s(f.call(READ_AT, &p("a"), b"9 10")), (0, String::new()));
+        assert_eq!(f.call(READ_AT, &p("a"), b"x").0, -EINVAL);
+        assert_eq!(f.call(READ_AT, &p("absent"), b"0 1").0, -ENOENT);
         assert_eq!(f.call(STAT_SIZE, &p("a"), b"").0, 4);
         assert_eq!(f.call(STAT_KIND, d.as_bytes(), b"").0, 1);
         assert!(f.call(STAT_MTIME, &p("a"), b"").0 > 0);

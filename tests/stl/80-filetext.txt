@@ -1,0 +1,52 @@
+'ligne 1
+'
+''
+FileText(/g/big.txt, 2.8K)
+'petit
+'
+true
+(('ligne 1' 'ligne 2' 'ligne 3' ) 24 )
+'ligne 15'
+(('ligne 299' 'ligne 300' ) 2872 )
+('ligne 48' 'ligne 49' 'ligne 50' )
+8
+300
+(1 64 64 22 )
+3
+1382
+'ligne 150'
+nil
+'ligne 29
+ligne 290
+ligne 291
+ligne 292
+ligne 293
+ligne 294
+ligne 295
+ligne 296
+ligne 297
+ligne 298
+ligne 299'
+300
+'ligne 1
+ligne 2'
+'ligne 299
+ligne 300'
+30
+('ligne 1' 'ligne 2' 'ligne 3' )
+nil
+FileText
+(#more 0 '… 280 lignes de plus (clic : déplier)' nil )
+('Replier' 'Tout afficher' 'Ouvrir dans une fenêtre' 'Inspecter' 'Insérer _1' 'Copier le résultat' 'Copier la commande' 'Relancer' 'Modifier' 'Épingler (jamais oublié)' 'Supprimer le bloc' )
+'big.txt (2.8K)'
+'ligne 1'
+'ligne 13'
+'ligne 300'
+true
+'ligne 299'
+12
+2762
+'ligne 1'
+'ligne 200'
+'Recherche reprise au début'
+'ligne 200'
