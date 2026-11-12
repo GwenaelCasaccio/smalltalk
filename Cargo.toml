@@ -7,6 +7,10 @@ default-run = "vm"
 [dependencies]
 memmap2 = "0.9.12"
 libc = "0.2"
+# réseau : TLS (sockets chiffrées), hachage des mots de passe et aléa (ring), certificat auto-signé
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
+ring = "0.17"
+rcgen = { version = "0.13", default-features = false, features = ["ring", "pem", "crypto"] }
 
 # les tests Smalltalk exécutent beaucoup de code dans la VM : sans optimisation ils sont ~20x plus lents
 [profile.test]

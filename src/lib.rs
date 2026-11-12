@@ -4,6 +4,7 @@ pub mod error;
 pub mod instr;
 pub mod lang;
 pub mod memory;
+pub mod net;
 pub mod profile;
 pub mod fs;
 pub mod signal;

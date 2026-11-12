@@ -108,6 +108,26 @@ pub const TIME: u64 = 43;
 /// Lecture partielle : `p1` = chemin, `p2` = `position longueur` (octets) ; résultat = les octets lus
 /// (moins à la fin du fichier, rien au-delà), statut = leur nombre.
 pub const READ_AT: u64 = 44;
+/// Réseau (`net.rs`) : `p1` = `hôte:port`, `p2` = options (`tls cert=… key=…`) ; statut = n° du serveur.
+pub const NET_LISTEN: u64 = 45;
+/// `p1` = n° du serveur : n° de la connexion entrante, ou `-EAGAIN`.
+pub const NET_ACCEPT: u64 = 46;
+/// `p1` = `hôte:port`, `p2` = options (`tls`, `pin=EMPREINTE`) ; asynchrone : statut = n° de la socket.
+pub const NET_CONNECT: u64 = 47;
+/// `p1` = n°, `p2` = octets mis en file (`-EPIPE` si la socket est fermée ou en erreur).
+pub const NET_WRITE: u64 = 48;
+/// `p1` = n°, `p2` = taille maximale (texte, 65536 par défaut) : octets reçus, consommés.
+pub const NET_READ: u64 = 49;
+/// `p1` = n° : bits `net::CONNECTED DATA EOF ERROR CONNECTING PENDING`.
+pub const NET_STATE: u64 = 50;
+pub const NET_CLOSE: u64 = 51;
+/// `p1` = n°, `p2` = `peer`, `local`, `error` ou `fingerprint`.
+pub const NET_INFO: u64 = 52;
+/// `p1` = `sha256` | `random N` | `pbkdf2 ITÉRATIONS SEL-HEX`, `p2` = données : résultat en hexadécimal.
+pub const CRYPTO: u64 = 53;
+/// `p1` = répertoire (y écrit `cert.pem` et `key.pem`, clé en 0600), `p2` = noms (virgules) ;
+/// résultat = empreinte SHA-256 du certificat.
+pub const TLS_CERT: u64 = 54;
 /// Heure de `MemFs` par défaut : 2026-11-11 08:00:00 UTC.
 pub const MEMFS_TIME: i64 = 1_794_384_000;
 /// Vecteur d'interruption levé par les événements des jobs (pas de signal POSIX : SIGSTOP).
@@ -267,6 +287,48 @@ pub struct RealFs {
     exec_env: Vec<(String, Option<String>)>,
     io_jobs: BTreeMap<u64, IoJob>,
     notifier: Notifier,
+    net: crate::net::Net,
+}
+
+/// Opérations réseau (`NET_*`) : `None` si `op` n'en est pas une.
+fn net_call(net: &mut dyn crate::net::NetOps, op: u64, pa: &str, b: &[u8]) -> Option<(i64, Vec<u8>)> {
+    let id = pa.trim().parse::<u64>().ok();
+    let pb = std::str::from_utf8(b).unwrap_or("");
+    let with = |f: &mut dyn FnMut(u64) -> (i64, Vec<u8>)| id.map_or_else(|| err(EINVAL), f);
+    Some(match op {
+        NET_LISTEN => net.listen(pa, pb),
+        NET_CONNECT => net.connect(pa, pb),
+        NET_ACCEPT => with(&mut |i| net.accept(i)),
+        NET_WRITE => with(&mut |i| net.write(i, b)),
+        NET_READ => with(&mut |i| net.read(i, pb.trim().parse().unwrap_or(65536))),
+        NET_STATE => with(&mut |i| net.state(i)),
+        NET_CLOSE => with(&mut |i| net.close(i)),
+        NET_INFO => with(&mut |i| net.info(i, pb.trim())),
+        _ => return None,
+    })
+}
+
+/// TLS_CERT (RealFs) : certificat auto-signé écrit dans le répertoire `dir`.
+fn real_cert(dir: &str, hosts: &[u8]) -> (i64, Vec<u8>) {
+    use std::os::unix::fs::OpenOptionsExt;
+    let Some(hosts) = text(hosts) else { return err(EINVAL) };
+    let (cert, key, fp) = match crate::net::cert_gen(hosts) {
+        Ok(x) => x,
+        Err(e) => return (-EINVAL, e.into_bytes()),
+    };
+    if let Err(e) = std::fs::create_dir_all(dir) {
+        return io_err(&e);
+    }
+    let dir = std::path::Path::new(dir);
+    if let Err(e) = std::fs::write(dir.join("cert.pem"), cert) {
+        return io_err(&e);
+    }
+    let written = std::fs::OpenOptions::new().write(true).create(true).truncate(true).mode(0o600).open(dir.join("key.pem"))
+        .and_then(|mut f| std::io::Write::write_all(&mut f, key.as_bytes()));
+    match written {
+        Ok(()) => data(fp.into_bytes()),
+        Err(e) => io_err(&e),
+    }
 }
 
 /// Entrées de `EXEC_ENV`.
@@ -753,11 +815,12 @@ fn text(b: &[u8]) -> Option<&str> {
 
 impl Fs for RealFs {
     fn set_notifier(&mut self, n: Notifier) {
+        self.net.set_notifier(n.clone());
         self.notifier = n;
     }
 
     fn busy(&self) -> bool {
-        self.io_jobs.values().any(|j| {
+        self.net.busy() || self.io_jobs.values().any(|j| {
             j.status.lock().unwrap().is_none() || !j.out.buf.lock().unwrap().eof || j.err.as_ref().is_some_and(|e| !e.buf.lock().unwrap().eof)
         })
     }
@@ -765,7 +828,12 @@ impl Fs for RealFs {
     fn call(&mut self, op: u64, a: &[u8], b: &[u8]) -> (i64, Vec<u8>) {
         use std::io::Write;
         let Some(pa) = text(a) else { return err(EINVAL) };
+        if let Some(r) = net_call(&mut self.net, op, pa, b) {
+            return r;
+        }
         match op {
+            CRYPTO => crate::net::crypto(pa, b, &mut crate::net::system_random),
+            TLS_CERT => real_cert(pa, b),
             CWD => match std::env::current_dir() {
                 Ok(d) => data(d.to_string_lossy().into_owned().into_bytes()),
                 Err(e) => io_err(&e),
@@ -918,6 +986,8 @@ pub struct MemFs {
     time: (i64, i64),
     /// Chemins reçus par les ouvreurs simulés `xdg-open` et `open` (listés par `memfs-opened`).
     opened: Vec<String>,
+    /// Réseau simulé (déterministe).
+    net: crate::net::MemNet,
 }
 
 /// Job simulé à entrées-sorties pilotées (`JOB_START`), déterministe (piloté par les événements, pas
@@ -967,6 +1037,7 @@ impl Default for MemFs {
             notifier: Notifier::default(),
             time: (MEMFS_TIME, 3600),
             opened: Vec::new(),
+            net: crate::net::MemNet::default(),
         }
     }
 }
@@ -1233,11 +1304,31 @@ impl MemFs {
 
 impl Fs for MemFs {
     fn set_notifier(&mut self, n: Notifier) {
+        self.net.set_notifier(n.clone());
         self.notifier = n;
     }
 
     fn call(&mut self, op: u64, a: &[u8], b: &[u8]) -> (i64, Vec<u8>) {
         let Some(pa) = text(a) else { return err(EINVAL) };
+        if let Some(r) = net_call(&mut self.net, op, pa, b) {
+            return r;
+        }
+        if op == CRYPTO {
+            let net = &mut self.net;
+            return crate::net::crypto(pa, b, &mut |out| net.random(out));
+        }
+        if op == TLS_CERT {
+            // certificat simulé : fichiers PEM factices, empreinte déterministe
+            let Some(hosts) = text(b) else { return err(EINVAL) };
+            let dir = self.resolve(pa);
+            let _ = self.call(MKDIR, dir.as_bytes(), b"");
+            let fp = crate::net::sha256_hex(format!("memfs-cert:{hosts}").as_bytes());
+            let cert = format!("{dir}/cert.pem");
+            let key = format!("{dir}/key.pem");
+            self.write(&cert, format!("-----BEGIN CERTIFICATE-----\n{fp}\n-----END CERTIFICATE-----\n").as_bytes(), false);
+            self.write(&key, b"-----BEGIN PRIVATE KEY-----\nmemfs\n-----END PRIVATE KEY-----\n", false);
+            return data(fp.into_bytes());
+        }
         if op == JOB_START {
             return match (split_argv(a), text(b)) {
                 (Some(argv), Some(opts)) => self.mem_job_start(&argv, opts.split(' ').any(|o| o == "merge")),
@@ -1757,6 +1848,121 @@ mod tests {
         assert_eq!(f.call(FORGET, b"3", b"").0, 0);
         assert_eq!(f.call(POLL, b"3", b"").0, -ENOENT);
         assert_eq!(f.call(FORGET, b"2", b"").0, 0);
+    }
+
+    /// Attend (au plus 5 s) que l'état de la socket contienne `bits`.
+    fn wait_net(f: &mut dyn Fs, id: i64, bits: i64) -> i64 {
+        let idb = id.to_string();
+        for _ in 0..500 {
+            let st = f.call(NET_STATE, idb.as_bytes(), b"").0;
+            if st >= 0 && st & bits == bits {
+                return st;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+        f.call(NET_STATE, idb.as_bytes(), b"").0
+    }
+
+    /// Lit jusqu'à `n` octets (au plus 5 s).
+    fn read_n(f: &mut dyn Fs, id: i64, n: usize) -> String {
+        let mut got = Vec::new();
+        for _ in 0..500 {
+            got.extend(f.call(NET_READ, id.to_string().as_bytes(), b"").1);
+            if got.len() >= n {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+        String::from_utf8_lossy(&got).into_owned()
+    }
+
+    fn echo_round_trip(f: &mut dyn Fs, listen_opts: &[u8], connect_opts: &[u8]) -> (i64, i64) {
+        use crate::net::*;
+        let srv = f.call(NET_LISTEN, b"127.0.0.1:0", listen_opts).0;
+        assert!(srv > 0);
+        let local = String::from_utf8(f.call(NET_INFO, srv.to_string().as_bytes(), b"local").1).unwrap();
+        let c = f.call(NET_CONNECT, local.as_bytes(), connect_opts).0;
+        assert!(c > 0);
+        assert_eq!(wait_net(f, srv, PENDING) & PENDING, PENDING);
+        let s = f.call(NET_ACCEPT, srv.to_string().as_bytes(), b"").0;
+        assert!(s > 0);
+        assert_eq!(wait_net(f, c, CONNECTED) & CONNECTED, CONNECTED);
+        assert_eq!(f.call(NET_WRITE, c.to_string().as_bytes(), b"bonjour").0, 7);
+        assert_eq!(read_n(f, s, 7), "bonjour");
+        f.call(NET_WRITE, s.to_string().as_bytes(), b"retour");
+        assert_eq!(read_n(f, c, 6), "retour");
+        // fermeture du client : le serveur voit la fin
+        assert_eq!(f.call(NET_CLOSE, c.to_string().as_bytes(), b"").0, 0);
+        assert_eq!(wait_net(f, s, EOF) & EOF, EOF);
+        assert_eq!(f.call(NET_WRITE, c.to_string().as_bytes(), b"x").0, -ENOENT);
+        f.call(NET_CLOSE, srv.to_string().as_bytes(), b"");
+        (srv, s)
+    }
+
+    #[test]
+    fn realfs_sockets_plain_and_tls() {
+        use crate::net::*;
+        let mut f = RealFs::default();
+        echo_round_trip(&mut f, b"", b"");
+        // TLS : certificat auto-signé, épingle juste puis fausse
+        let dir = std::env::temp_dir().join(format!("vmnet-{}", std::process::id()));
+        let d = dir.to_string_lossy().into_owned();
+        let (st, fp) = s(f.call(TLS_CERT, d.as_bytes(), b"localhost,127.0.0.1"));
+        assert_eq!((st, fp.len()), (64, 64));
+        let opts = format!("tls cert={d}/cert.pem key={d}/key.pem");
+        echo_round_trip(&mut f, opts.as_bytes(), format!("tls pin={fp}").as_bytes());
+        let srv = f.call(NET_LISTEN, b"127.0.0.1:0", opts.as_bytes()).0;
+        assert_eq!(s(f.call(NET_INFO, srv.to_string().as_bytes(), b"fingerprint")).1, fp);
+        let local = String::from_utf8(f.call(NET_INFO, srv.to_string().as_bytes(), b"local").1).unwrap();
+        // sans épingle : connecté, l'empreinte vue est rendue
+        let c = f.call(NET_CONNECT, local.as_bytes(), b"tls").0;
+        assert_eq!(wait_net(&mut f, c, CONNECTED) & CONNECTED, CONNECTED);
+        assert_eq!(s(f.call(NET_INFO, c.to_string().as_bytes(), b"fingerprint")).1, fp);
+        // épingle fausse : refusé
+        let bad = "0".repeat(64);
+        let c = f.call(NET_CONNECT, local.as_bytes(), format!("tls pin={bad}").as_bytes()).0;
+        assert_eq!(wait_net(&mut f, c, ERROR) & ERROR, ERROR);
+        assert!(s(f.call(NET_INFO, c.to_string().as_bytes(), b"error")).1.contains("fingerprint mismatch"));
+        // connexion refusée (port fermé), mauvaise adresse, clé absente
+        let c = f.call(NET_CONNECT, b"127.0.0.1:1", b"").0;
+        assert_eq!(wait_net(&mut f, c, ERROR) & ERROR, ERROR);
+        assert_eq!(f.call(NET_CONNECT, b"pas-de-port", b"").0, -EINVAL);
+        assert_eq!(f.call(NET_LISTEN, b"127.0.0.1:0", b"tls").0, -EINVAL);
+        assert_eq!(f.call(NET_LISTEN, b"127.0.0.1:0", b"tls cert=/absent key=/absent").0, -EINVAL);
+        assert!(f.busy());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn memfs_network_and_crypto() {
+        use crate::net::*;
+        let mut m = MemFs::new();
+        echo_round_trip(&mut m, b"", b"");
+        let srv = m.call(NET_LISTEN, b"0.0.0.0:7000", b"tls").0;
+        let fp = MemNet::fingerprint_of(7000);
+        assert_eq!(s(m.call(NET_INFO, srv.to_string().as_bytes(), b"fingerprint")).1, fp);
+        let c = m.call(NET_CONNECT, b"localhost:7000", format!("tls pin={fp}").as_bytes()).0;
+        assert_eq!(m.call(NET_STATE, c.to_string().as_bytes(), b"").0 & CONNECTED, CONNECTED);
+        let c = m.call(NET_CONNECT, b"localhost:7000", b"tls pin=00").0;
+        assert!(s(m.call(NET_INFO, c.to_string().as_bytes(), b"error")).1.contains("mismatch"));
+        let c = m.call(NET_CONNECT, b"localhost:7001", b"").0;
+        assert_eq!(s(m.call(NET_INFO, c.to_string().as_bytes(), b"error")).1, "connection refused");
+        assert_eq!(m.call(NET_LISTEN, b"0.0.0.0:7000", b"").0, -98);
+        // cryptographie : vecteurs connus (SHA-256 « abc », PBKDF2-HMAC-SHA256 RFC 7914)
+        assert_eq!(s(m.call(CRYPTO, b"sha256", b"abc")).1, "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad");
+        assert_eq!(
+            s(m.call(CRYPTO, b"pbkdf2 1 73616c74", b"password")).1,
+            "120fb6cffcf8b32c43e7225256c4f837a86548c92ccc35480805987cb70be17b"
+        );
+        let r1 = s(m.call(CRYPTO, b"random 16", b"")).1;
+        let r2 = s(m.call(CRYPTO, b"random 16", b"")).1;
+        assert_eq!((r1.len(), r1 != r2), (32, true));
+        assert_eq!(m.call(CRYPTO, b"random 0", b"").0, -EINVAL);
+        assert_eq!(m.call(CRYPTO, b"pbkdf2 0 00", b"x").0, -EINVAL);
+        assert_eq!(s(RealFs::default().call(CRYPTO, b"random 8", b"")).1.len(), 16);
+        let (st, fp) = s(m.call(TLS_CERT, b"/certs", b"localhost"));
+        assert_eq!((st, fp.len()), (64, 64));
+        assert!(s(m.call(READ_FILE, b"/certs/cert.pem", b"")).1.contains("BEGIN CERTIFICATE"));
     }
 
     #[test]
