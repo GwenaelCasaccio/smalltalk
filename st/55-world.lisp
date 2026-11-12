@@ -166,29 +166,12 @@
         (else 0)))
 
 ; --- clonage
-; débuts d'objets de [from, to) (vecteur trié) ; le vecteur est réutilisé d'un clonage à l'autre
-; (sinon chaque remise à zéro d'un monde consommerait de la mémoire Lisp)
-(define world-starts 0)
-(define (heap-starts from to)
-  (if (= world-starts 0) (set! world-starts (vec-new)))
-  (set-vec-len! world-starts 0)
-  (let ((o from))
-    (while (< o to)
-      (vec-push! world-starts o)
-      (set! o (heap-next o))))
-  world-starts)
-
-(define (starts-has? v x)
-  (let ((lo 0) (hi (- (vec-len v) 1)) (found 0))
-    (while (and (not found) (<= lo hi))
-      (let ((mid (/ (+ lo hi) 2)))
-        (let ((y (vec-get v mid)))
-          (cond ((= y x) (set! found 1))
-                ((< y x) (set! lo (+ mid 1)))
-                (else (set! hi (- mid 1)))))))
-    found))
-
 (define (reloc v from to d) (if (and (not (int? v)) (>= v from) (< v to)) (+ v d) v))
+; relocalisation des globales racines (roots-map!) : paramètres dans des globales (du monde cloné)
+(define reloc-from 0)
+(define reloc-to 0)
+(define reloc-d 0)
+(define (reloc-root v) (reloc v reloc-from reloc-to reloc-d))
 
 ; copie de la table h (pointeurs de [from, to) décalés de d) ; dans dst s'il a la même capacité
 ; (remise à zéro d'un monde : pas de nouvelle allocation), sinon dans une nouvelle table
@@ -262,14 +245,10 @@
                             (oop-at-put! o i (reloc (oop-at o i) src srcend d))
                             (set! i (+ i 1)))))
                     (set! o (heap-next o)))
-                  ; globales de la source : celles qui désignent un objet de la source sont relocalisées
+                  ; globales de la source (relocalisées plus bas, dans le monde : seules les racines
+                  ; du GC sont des pointeurs ; un entier brut égal par hasard à l'adresse d'un objet
+                  ; ne doit pas être décalé)
                   (if srcw (mem-copy! blk (world-globals srcw) (globals-end)) (globals-save! blk))
-                  (let ((starts (heap-starts src srcend)) (i 0) (n (/ (globals-end) 8)))
-                    (while (< i n)
-                      (let ((v (aref blk i)))
-                        (if (and (not (int? v)) (>= v src) (< v srcend) (starts-has? starts v))
-                            (aset! blk i (+ v d))))
-                      (set! i (+ i 1))))
                   (if (not w)
                       (begin
                         (set-world-out! nw (sb-new))
@@ -296,6 +275,8 @@
                   (aset! u8 (sbuf-data (world-out nw)) 0 0)
                   ; dans le nouveau monde : son tas, ses structures Lisp, un ordonnanceur neuf
                   (world-enter! nw)
+                  (set! reloc-from src) (set! reloc-to srcend) (set! reloc-d d)
+                  (roots-map! reloc-root)
                   (set! om-size size)
                   (set! om-base a)
                   (set! om-free end)

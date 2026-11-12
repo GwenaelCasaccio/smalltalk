@@ -126,4 +126,25 @@
 (check-eq sym-table host-syms)
 (check-eq (heap-verify) 0)
 (check-eq (oop-class (root-get root)) cls-array)
+; une globale Lisp qui n'est pas une racine du GC, égale par hasard à l'adresse d'un objet de l'hôte,
+; n'est pas relocalisée au clonage (avant : toute valeur qui ressemblait à un début d'objet l'était,
+; ex. une réserve de 1 Mo devenue 47 Mo) ; les racines, elles, le sont
+; (dans une fonction : un let du niveau principal serait fait de globales, propres à chaque monde)
+(define looks-like-ptr 0)
+; le clonage commence par une collection (demi-espace suivant) : après deux collections, nil
+; reviendra à l'adresse prise avant la seconde, qui sera donc un début d'objet de la source
+(define (probe-clone)
+  (let ((nil0 0) (w3 0) (v 0) (n 0))
+    (gc!)
+    (set! nil0 st-nil)
+    (gc!)
+    (set! looks-like-ptr nil0)
+    (set! w3 (world-new! 262144))
+    (world-enter! w3)
+    (set! v looks-like-ptr)
+    (set! n st-nil)
+    (world-leave! w3)
+    (check-eq v nil0)
+    (check-eq (!= n nil0) 1)))
+(probe-clone)
 (print 98)
