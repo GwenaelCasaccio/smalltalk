@@ -6,6 +6,15 @@ Crate `vm` (edition 2024), dépendances : `memmap2`, `libc`, et pour le réseau 
 - `cargo test` : tout tester (unitaires, intégration, doctest)
 - `cargo clippy --all-targets` : doit rester sans warning
 - `cargo run` : démo (factorielle de 10)
+- `cargo fmt` : formatage (`rustfmt.toml` : 140 colonnes), vérifié par la CI (`cargo fmt --all --check`)
+- `./bench/check.sh` : bancs comparés à `bench/baseline.txt` (échec au-delà de `BENCH_THRESHOLD` %, 3 par défaut) ; `--update` après une amélioration voulue ou un changement accepté
+- `cargo deny check` : audit des dépendances (`deny.toml` : RustSec, licences autorisées, sources)
+
+## CI et publication (`.github/`, rien n'est poussé automatiquement)
+- `workflows/ci.yml` (push sur master, PR) : fmt, clippy `-D warnings`, build release Linux + macOS (binaires en artefacts), tests `--release` Linux + macOS (macOS en `continue-on-error` tant qu'il n'a pas été vu passer), bancs (`bench/check.sh`).
+- `workflows/audit.yml` : cargo-deny chaque lundi et à chaque changement de `Cargo.toml`/`Cargo.lock`/`deny.toml` (les vulnérabilités ne bloquent pas les autres vérifications).
+- `workflows/release.yml` : étiquette `v*` → archives `vm-vX-cible.tar.gz` (vm, lisp, st, `examples/`, AGENTS.md) pour linux-x86_64, linux-aarch64, macos-arm64 + `SHA256SUMS`, release GitHub. `st` embarque runtime et noyau (`build.rs` → `OUT_DIR/embedded.rs`, `RUNTIME`/`KERNEL`) : il marche hors du dépôt (`--kernel DIR` pour un autre noyau).
+- `dependabot.yml` : crates (groupe TLS) et actions, chaque semaine. La crate a `publish = false`.
 
 ## Organisation
 | Fichier | Rôle |
@@ -67,7 +76,7 @@ Langage minimal à syntaxe Lisp compilé vers la VM ; cible d'un futur langage d
 
 ## Performance
 - Profileur : `src/profile.rs` (`run_profiled(vm, symboles, Some("profile-start!"))` → `Profile` : total, instructions propres et appels reçus par fonction, instructions par mnémonique ; exécution pas à pas). CLI : `lisp --profile` (comptage à partir du premier appel de `profile-start!` si le programme la définit) et `st --profile` (le pilote appelle `profile-start!` après le chargement du noyau) ; rapport sur stderr.
-- Bancs d'essai : `bench/*.st` (commentaire de tête `unités: N`), `./bench/run.sh [nom...]` → instructions de la VM par unité (déterministe, ≈ 100 millions d'instructions par seconde).
+- Bancs d'essai : `bench/*.st` (commentaire de tête `unités: N`), `./bench/run.sh [nom...]` → instructions de la VM par unité (déterministe, ≈ 100 millions d'instructions par seconde ; `compile` varie de ≈ 0,03 %) ; `./bench/check.sh` compare à `bench/baseline.txt` (CI).
 - Optimiseur Lisp (`src/lang/opt.rs`, toujours actif, entre `analyze` et `codegen`) : globales constantes (une seule affectation, par un `define` du niveau principal qui se plie en entier, et aucun code exécuté avant ne peut la lire, même par les fonctions atteintes ou dont l'adresse est prise), pliage des constantes (seulement si le calcul réussit : dépassement et division par zéro restent des erreurs d'exécution ; éléments neutres ; `(x + a) + b` si a et b de même signe), inlining des petites fonctions (sans `return`, ≤ 6 paramètres, ≤ 40 nœuds ; appelés traités avant les appelants ; arguments évalués dans l'ordre dans des locaux de l'appelant, sauf littéraux et variables qui ne peuvent pas changer avant leur lecture). Une fonction inlinée n'apparaît plus dans les piles d'appels (le code compte pour l'appelant) ; un `return` empêche l'inlining.
 - Mesures (instructions par unité) :
 
