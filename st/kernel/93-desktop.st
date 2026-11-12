@@ -333,6 +333,9 @@ View subclass: Desktop [
   Current := nil.
   Tools := nil.
   Desktop class >> current [ ^Current ]
+  "bureau des commandes du shell (edit, outline…) : celui du ShellTool qui les exécute (variable
+   #desktop du processus), sinon le bureau qui tourne"
+  Desktop class >> forCommands [ ^(Processor activeProcess environment at: #desktop ifAbsent: [nil]) ifNil: [Current] ]
   "outils du menu principal : libellé -> [:desktop | ]"
   Desktop class >> tools [ Tools isNil ifTrue: [Tools := OrderedCollection new]. ^Tools ]
   Desktop class >> registerTool: aString action: aBlock [

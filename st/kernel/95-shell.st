@@ -268,6 +268,7 @@ Object subclass: LineEditor [
 
 Object subclass: Shell [
   Editor := nil.
+  Hyperlinks := nil.
   Started := false.
   Pending := nil.
   Quiet := false.
@@ -454,6 +455,9 @@ Object subclass: Shell [
       'Commandes : :help :quit :clear :history :keys :gui (bureau plein écran) :load fichier.st'
       'Pipes : valeur ==> message ==> message (ex. cat file: ''app.log'' ==> grep: ''error'' ==> count) ;'
       '  étapes : grep: grepFixed: where: each: sortBy: first: last: count text exec: writeTo: appendTo:'
+      'Fichiers : les noms affichés (ls, find, grep) sont des liens file:// que le terminal sait ouvrir'
+      '  (ST_HYPERLINKS=0 pour les couper) ; open file: chemin ouvre avec l''application du système (xdg-open, open)'
+      '  Au bureau (:gui) : clic sur une entrée = menu d''actions, double-clic = ouvrir, Ctrl-↑ = au clavier'
       'La variable _ contient le dernier résultat ; les variables non déclarées sont persistantes.')
       do: [:l | Transcript showCr: l]
   ]
@@ -472,10 +476,17 @@ Object subclass: Shell [
     Transcript show: Ansi mouseOff
   ]
 
+  "liens file:// (OSC 8) sur les noms de fichiers des résultats : le terminal les ouvre (kitty,
+   WezTerm, iTerm2, GNOME Terminal…) ; ST_HYPERLINKS=0 ou Shell hyperlinks: false pour les couper"
+  Shell class >> hyperlinks [
+    Hyperlinks isNil ifFalse: [^Hyperlinks].
+    ^(Fs getenv: 'ST_HYPERLINKS') ~= '0'
+  ]
+  Shell class >> hyperlinks: aBooleanOrNil [ Hyperlinks := aBooleanOrNil ]
   Shell class >> printResult: v [
     Quiet ifTrue: [Quiet := false. Terminal flush. ^self].
     v isSilentResult ifTrue: [Terminal flush. ^self].
-    Transcript show: (Ansi gray: '=> '); show: v shellString; nl.
+    Transcript show: (Ansi gray: '=> '); show: (FileEntry hyperlinks: self hyperlinks during: [v shellString]); nl.
     Terminal flush
   ]
   Shell class >> failed [ Terminal flush ]

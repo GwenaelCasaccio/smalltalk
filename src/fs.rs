@@ -884,6 +884,8 @@ pub struct MemFs {
     notifier: Notifier,
     /// Heure murale simulée (`TIME`) : secondes UTC, décalage local.
     time: (i64, i64),
+    /// Chemins reçus par les ouvreurs simulés `xdg-open` et `open` (listés par `memfs-opened`).
+    opened: Vec<String>,
 }
 
 /// Job simulé à entrées-sorties pilotées (`JOB_START`), déterministe (piloté par les événements, pas
@@ -932,12 +934,14 @@ impl Default for MemFs {
             io_jobs: BTreeMap::new(),
             notifier: Notifier::default(),
             time: (MEMFS_TIME, 3600),
+            opened: Vec::new(),
         }
     }
 }
 
 impl MemFs {
-    /// Programmes simulés : echo, cat (stdin), printenv NOM, pwd (répertoire de `EXEC_DIR`), true, false.
+    /// Programmes simulés : echo, cat (stdin), printenv NOM, pwd (répertoire de `EXEC_DIR`), true, false,
+    /// memfs-opened (chemins reçus par les ouvreurs simulés, un par ligne).
     fn exec(&self, argv: &[&str], input: &[u8]) -> (i64, Vec<u8>) {
         let args = &argv[1..];
         match argv[0] {
@@ -945,6 +949,7 @@ impl MemFs {
             "echo" => (0, format!("{}\n", args.join(" ")).into_bytes()),
             "cat" => (0, input.to_vec()),
             "true" => (0, Vec::new()),
+            "memfs-opened" => (0, self.opened.iter().map(|p| format!("{p}\n")).collect::<String>().into_bytes()),
             "false" => (1, Vec::new()),
             "printenv" => {
                 let name = args.first().copied().unwrap_or("");
@@ -1112,6 +1117,11 @@ impl MemFs {
         match argv[0] {
             "cat" => job.cat = true,
             "sleep" => {}
+            // ouvreurs natifs simulés : le chemin est noté, rien n'est lancé
+            "xdg-open" | "open" => {
+                self.opened.extend(argv[1..].iter().map(|a| a.to_string()));
+                job.finish(0);
+            }
             // sh -c CMD : comme RUN (seul `echo` est simulé)
             "sh" if argv.get(1) == Some(&"-c") => {
                 let (status, out) = self.call(RUN, argv.get(2).unwrap_or(&"").as_bytes(), b"");
@@ -1703,6 +1713,17 @@ mod tests {
         assert_eq!(f.call(FORGET, b"3", b"").0, 0);
         assert_eq!(f.call(POLL, b"3", b"").0, -ENOENT);
         assert_eq!(f.call(FORGET, b"2", b"").0, 0);
+    }
+
+    #[test]
+    fn memfs_native_openers_record_their_paths() {
+        let mut m = MemFs::new();
+        assert_eq!(s(m.call(EXEC, b"memfs-opened\0", b"")), (0, String::new()));
+        let id = m.call(JOB_START, b"xdg-open\0/a b.pdf\0", b"merge").0;
+        assert!(id > 0);
+        assert_eq!(m.call(POLL, id.to_string().as_bytes(), b"").0, 0);
+        m.call(JOB_START, b"open\0/d\0", b"merge");
+        assert_eq!(s(m.call(EXEC, b"memfs-opened\0", b"")).1, "/a b.pdf\n/d\n");
     }
 
     #[test]

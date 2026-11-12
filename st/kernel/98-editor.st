@@ -320,10 +320,18 @@ Object subclass: TextEditor [
 "commande des shells du bureau"
 Command subclass: Edit [
   helpText [ ^'edit                 open an empty text editor (desktop)
-  edit file: path     edit a file (created when saved if it does not exist)' ]
-  desktop [ ^Desktop current ifNil: [RunError signal: 'edit: no desktop (st -i --gui)'] ]
+  edit file: path     edit a file (created when saved if it does not exist)
+  edit file: path line: n   same, cursor on line n' ]
+  desktop [ ^Desktop forCommands ifNil: [RunError signal: 'edit: no desktop (st -i --gui)'] ]
   value [ ^TextEditor openIn: self desktop ]
   file: aPath [ ^TextEditor openIn: self desktop file: aPath ]
+  "ouvre le fichier et place le curseur à la ligne n"
+  file: aPath line: n [
+    | e |
+    e := self file: aPath.
+    self desktop sync: [e view goToLine: n].
+    ^e
+  ]
   printOn: aStream [ aStream nextPutAll: 'edit' ]
 ]
 

@@ -51,8 +51,8 @@ FileEntry extend [
   shellRow: sizeWidth [
     ^(link notNil ifTrue: ['l'] ifFalse: [isDir ifTrue: ['d'] ifFalse: ['-']]) , ' ' , (size printString padLeft: sizeWidth) , ' ' , modified epochString , ' ' ,
       (link notNil
-        ifTrue: [(Ansi csi: '36m') , label , Ansi reset , ' -> ' , link]
-        ifFalse: [isDir ifTrue: [(Ansi csi: '1;34m') , label , Ansi reset] ifFalse: [label]])
+        ifTrue: [(Ansi csi: '36m') , (self hyperlinked: label) , Ansi reset , ' -> ' , link]
+        ifFalse: [isDir ifTrue: [(Ansi csi: '1;34m') , (self hyperlinked: label) , Ansi reset] ifFalse: [self hyperlinked: label]])
   ]
   "détails (commande stat)"
   shellString [

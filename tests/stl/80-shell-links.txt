@@ -1,0 +1,62 @@
+('a.txt' 'b.bin' 'code.st' 'lien' 'plan.st' 'sub' )
+('a.txt' 'b.bin' 'code.st' 'lien' 'plan.st' 'sub' )
+'l  0 1970-01-01 00:16 lien -> sub'
+('7' )
+false
+3
+'a.txt'
+OrderedCollection ('a.txt'->'edit file: '/w/a.txt'' 'b.bin'->'open file: '/w/b.bin'' 'code.st'->'edit file: '/w/code.st'' 'lien'->'cd to: '/w/sub'' 'plan.st'->'outline file: '/w/plan.st'' 'sub'->'cd to: '/w/sub'' )
+13
+('Ouvrir (cd)' 'Lister' 'Ouvrir un shell ici' 'Ouvrir dans le gestionnaire de fichiers' 'Rechercher dedans…' 'Taille' 'Insérer le chemin' 'Copier le chemin' 'Renommer…' 'Copier vers…' 'Propriétés' 'Inspecter' 'Supprimer…' )
+('Ouvrir' 'Ouvrir dans l'éditeur' 'Ouvrir avec l'application par défaut' 'Afficher' 'Insérer le chemin' 'Copier le chemin' 'Renommer…' 'Copier vers…' 'Propriétés' 'Inspecter' 'Supprimer…' )
+true
+'/w/sub'
+6
+'a.txt'
+'=> - 13 1970-01-01 00:16 a.txt'
+'Ouvrir (cd)'
+nil
+'/w/sub'
+true
+'cd to: '/w/sub''
+nil
+'sub'
+'lien'
+nil
+'a.txt'
+SplitView
+'Ouvrir (cd)'
+''/w/a.txt''
+'/w/a.txt'
+'Nouveau nom : '
+true
+'mv from: '/w/b.bin' to: '/w/c.bin''
+nil
+'xdg-open'
+'open: no graphical session (DISPLAY, WAYLAND_DISPLAY) ; use run tty: 'xdg-open /w/c.bin''
+'/w/c.bin'
+#absent
+'open'
+'/w/sub'
+'/w/c.bin
+/w/sub
+'
+'open file: '/w/c.bin''
+'file:///a%20b/%C3%A9.txt'
+true
+true
+'- 13 1970-01-01 00:16 a.txt'
+true
+false
+'xy'
+true
+false
+('/w/a.txt:2: chat' )
+'/w/a.txt'
+'Ouvrir à la ligne 2'
+1
+(1 )
+(0 )
+42
+()
+true

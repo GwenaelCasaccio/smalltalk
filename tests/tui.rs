@@ -731,3 +731,37 @@ fn search_bars_are_at_the_top_of_their_window() {
     let s = show(&screen);
     assert!(screen.iter().take(4).any(|l| l.contains("◀ ▶  ⌕ Pt")), "{s}");
 }
+
+/// Shell du bureau : un fichier dans /t, puis `ls of: '/t'` ; `extra` = événements programmés.
+fn shell_with_listing(extra: Vec<(u64, Vec<u64>)>) -> Vec<String> {
+    let mut now = tool('S');
+    now.extend(typed("Fs mkdir: '/t'. Fs write: '/t/n.txt' with: 'hi'. 1\n"));
+    let mut vm = make_vm("(st-gui!)", now, 90, 20);
+    vm.feed_keys_at(20_000_000, typed("ls of: '/t'\n"));
+    for (t, k) in extra {
+        vm.feed_keys_at(t, k);
+    }
+    vm.feed_keys_at(90_000_000, [ctrl('q')]);
+    vm.run().unwrap();
+    let mut t = Term::new(90, 20);
+    t.feed(&vm.text());
+    t.last_alt.unwrap()
+}
+
+#[test]
+fn shell_results_are_clickable() {
+    let screen = shell_with_listing(vec![]);
+    let s = show(&screen);
+    let row = screen.iter().position(|l| l.contains("1970") && l.contains("n.txt")).expect(&s);
+    let line: Vec<char> = screen[row].chars().collect();
+    let col = (0..line.len()).find(|&i| line[i..].iter().collect::<String>().starts_with("n.txt")).unwrap() as u64;
+    // un clic : le menu du fichier
+    let screen = shell_with_listing(vec![(40_000_000, click(col + 1, row as u64))]);
+    let s = show(&screen);
+    assert!(s.contains("Ouvrir dans l'éditeur") && s.contains("Copier le chemin"), "{s}");
+    // un double-clic : la première entrée (Ouvrir) ; un fichier texte s'ouvre dans l'éditeur
+    let twice = vec![(40_000_000, click(col + 1, row as u64)), (45_000_000, click(col + 1, row as u64))];
+    let screen = shell_with_listing(twice);
+    let s = show(&screen);
+    assert!(screen[0].contains("n.txt") && s.contains("║hi"), "{s}");
+}

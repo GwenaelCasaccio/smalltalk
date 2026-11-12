@@ -98,6 +98,17 @@ fn strip_ansi(s: &str) -> String {
                     break;
                 }
             }
+        } else if c == '\x1b' && it.peek() == Some(&']') {
+            // OSC (liens OSC 8…) : jusqu'à BEL ou ESC \
+            while let Some(d) = it.next() {
+                if d == '\x07' {
+                    break;
+                }
+                if d == '\x1b' {
+                    it.next();
+                    break;
+                }
+            }
         } else {
             out.push(c);
         }
@@ -493,4 +504,17 @@ fn pipes_with_the_arrow_operator_at_the_prompt() {
     assert!(out.contains("=> 2\n"), "{out:?}");
     assert!(out.contains("message expected after ==>"), "{out:?}");
     assert!(out.contains("=> 7\n"), "{out:?}");
+}
+
+#[test]
+fn repl_file_names_are_terminal_hyperlinks() {
+    // ls au REPL : chaque nom est un lien file:// (OSC 8) ; ST_HYPERLINKS=0 les coupe
+    let fs = || vm::fs::MemFs::new().with_env("HOME", "/home");
+    let mut keys = typed("Fs mkdir: '/d'. Fs write: '/d/a b.txt' with: 'x'. 1\nls of: '/d'\n");
+    keys.push(ctrl('d'));
+    let out = shell_with(keys.clone(), Some(fs()));
+    assert!(out.contains("\x1b]8;;file:///d/a%20b.txt\x1b\\a b.txt\x1b]8;;\x1b\\"), "{out:?}");
+    assert!(strip_ansi(&out).contains("a b.txt"), "{out:?}");
+    let out = shell_with(keys, Some(fs().with_env("ST_HYPERLINKS", "0")));
+    assert!(!out.contains("\x1b]8;;"), "{out:?}");
 }

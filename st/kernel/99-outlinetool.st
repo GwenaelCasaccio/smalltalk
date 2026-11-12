@@ -800,7 +800,7 @@ Object subclass: OutlineTool [
 Command subclass: OutlineCommand [
   helpText [ ^'outline              open an empty outline (desktop)
   outline file: path  open an outline file (created when saved if it does not exist)' ]
-  desktop [ ^Desktop current ifNil: [RunError signal: 'outline: no desktop (st -i --gui)'] ]
+  desktop [ ^Desktop forCommands ifNil: [RunError signal: 'outline: no desktop (st -i --gui)'] ]
   value [ ^OutlineTool openIn: self desktop ]
   file: aPath [ ^OutlineTool openIn: self desktop file: aPath ]
   printOn: aStream [ aStream nextPutAll: 'outline' ]

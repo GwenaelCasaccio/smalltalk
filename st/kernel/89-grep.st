@@ -22,7 +22,7 @@ Object subclass: GrepMatch [
   printOn: aStream [ aStream nextPutAll: 'GrepMatch('; nextPutAll: self plainString; nextPut: $) ]
   shellRow [
     | head |
-    head := (file isNil ifTrue: [''] ifFalse: [(Ansi wrap: file with: '35') , (Ansi wrap: self separator with: '36')]) ,
+    head := (file isNil ifTrue: [''] ifFalse: [(Ansi wrap: (FileEntry hyperlink: (Fs absolute: file) text: file) with: '35') , (Ansi wrap: self separator with: '36')]) ,
       (Ansi wrap: line printString with: '32') , (Ansi wrap: self separator with: '36') , ' '.
     (context or: [from isNil]) ifTrue: [^head , text].
     ^head , (text copyFrom: 1 to: from - 1) , (Ansi wrap: (text copyFrom: from to: to - 1) with: '1;31') , (text copyFrom: to to: text size)
