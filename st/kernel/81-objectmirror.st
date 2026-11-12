@@ -1,0 +1,60 @@
+"Miroirs d'objets : lecture et écriture de l'état d'un objet par une API réflexive (champs nommés,
+ partie indexée), création d'une instance sans initialisation. Servent à la (dé)sérialisation des
+ graphes d'objets entre conteneurs (registre de données) : le code qui les utilise ne touche aux
+ objets que par eux. Fichier du noyau réduit des conteneurs (pas de dépendance aux autres miroirs).
+ Contient aussi les primitives de réflexion sur l'état (déplacées de 82-reflect.st)."
+
+Object extend [
+  instVarAt: i [ <primitive: 144> ^IndexOutOfRange new signal: 'bad instance variable index' ]
+  instVarAt: i put: v [ <primitive: 145> ^IndexOutOfRange new signal: 'bad instance variable index' ]
+  "nombre de variables d'instance nommées"
+  instSize [ <primitive: 146> ^0 ]
+]
+
+Behavior extend [
+  "noms de toutes les variables d'instance (héritées comprises)"
+  allInstVarNames [ | a | a := self instVarAt: 7. ^a isNil ifTrue: [#()] ifFalse: [a collect: [:s | s asString]] ]
+]
+
+Error subclass: MirrorError [ ]
+
+"miroir d'objet (abstrait) ; ObjectMirror on: x donne le miroir d'un objet du système vivant"
+Object subclass: ObjectMirror [
+  ObjectMirror class >> on: anObject [ ^LiveObjectMirror on: anObject ]
+  "nouvelle instance de aClass, sans initialisation (basicNew), et son miroir"
+  ObjectMirror class >> newInstanceOf: aClass [ ^self on: aClass basicNew ]
+  ObjectMirror class >> newInstanceOf: aClass size: n [ ^self on: (aClass basicNew: n) ]
+  reflectee [ ^self subclassResponsibility ]
+  objectClass [ ^self subclassResponsibility ]
+  className [ ^self objectClass name asString ]
+  fieldNames [ ^self subclassResponsibility ]
+  hasField: aName [ ^self fieldNames includes: aName asString ]
+  fieldNamed: aName [ ^self subclassResponsibility ]
+  fieldNamed: aName put: aValue [ ^self subclassResponsibility ]
+  indexedSize [ ^self subclassResponsibility ]
+  indexedAt: i [ ^self subclassResponsibility ]
+  indexedAt: i put: aValue [ ^self subclassResponsibility ]
+]
+
+ObjectMirror subclass: LiveObjectMirror [
+  | reflectee names |
+  LiveObjectMirror class >> on: anObject [ ^self new setReflectee: anObject ]
+  setReflectee: anObject [ reflectee := anObject ]
+  reflectee [ ^reflectee ]
+  objectClass [ ^reflectee class ]
+  "noms des variables d'instance (héritées comprises, dans l'ordre des cases)"
+  fieldNames [ ^names ifNil: [names := reflectee class allInstVarNames asArray] ]
+  indexOfField: aName [
+    | i |
+    i := self fieldNames indexOf: aName asString.
+    i = 0 ifTrue: [^MirrorError signal: 'no field ' , aName asString , ' in ' , self className].
+    ^i
+  ]
+  fieldNamed: aName [ ^reflectee instVarAt: (self indexOfField: aName) ]
+  fieldNamed: aName put: aValue [ reflectee instVarAt: (self indexOfField: aName) put: aValue. ^aValue ]
+  "partie indexée (Array, OrderedCollection…) ; 0 pour un objet sans partie indexée"
+  indexedSize [ ^reflectee basicSize ]
+  indexedAt: i [ ^reflectee basicAt: i ]
+  indexedAt: i put: aValue [ ^reflectee basicAt: i put: aValue ]
+  printOn: aStream [ aStream nextPutAll: 'a mirror on '; print: reflectee ]
+]

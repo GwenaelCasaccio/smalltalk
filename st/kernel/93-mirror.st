@@ -27,6 +27,9 @@ Object subclass: Environment [
 ]
 
 Object subclass: ClassMirror [
+  "nouvelle instance (sans initialisation) : seulement pour le système vivant"
+  instantiate [ ^MirrorError signal: 'no instances of ' , self name , ' in ' , self environment name ]
+  instantiate: n [ ^self instantiate ]
   | environment |
   environment [ ^environment ]
   isClassMirror [ ^true ]
@@ -130,6 +133,9 @@ ClassMirror subclass: LiveClassMirror [
   subclasses [ ^reflectee subclasses collect: [:c | self mirror: c] ]
   instVarNames [ ^reflectee instVarNames ]
   allInstVarNames [ ^reflectee allInstVarNames ]
+  "nouvelle instance (sans initialisation), par son miroir d'objet"
+  instantiate [ ^ObjectMirror newInstanceOf: reflectee ]
+  instantiate: n [ ^ObjectMirror newInstanceOf: reflectee size: n ]
   classVarNames [ ^reflectee classVarNames ]
   selectors [ ^reflectee selectors ]
   methodAt: aSymbol [

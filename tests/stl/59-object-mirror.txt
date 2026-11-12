@@ -1,0 +1,19 @@
+a mirror on a Point3
+'Point3'
+('x' 'y' 'z' )
+2
+3
+15
+false
+'no field w in Point3'
+('x' 'y' 'z' 'w' )
+('x' 'y' 'z' )
+true
+3
+3
+(nil #b nil )
+3
+0
+true
+true
+'no instances of Q in m'

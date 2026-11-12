@@ -9,12 +9,7 @@ Error subclass: CompileError [
   messageText [ ^'line ', line printString, ': ', super messageText ]
 ]
 
-Object extend [
-  instVarAt: i [ <primitive: 144> ^IndexOutOfRange new signal: 'bad instance variable index' ]
-  instVarAt: i put: v [ <primitive: 145> ^IndexOutOfRange new signal: 'bad instance variable index' ]
-  "nombre de variables d'instance nommées"
-  instSize [ <primitive: 146> ^0 ]
-]
+"instVarAt:, instVarAt:put:, instSize, allInstVarNames : voir 81-objectmirror.st"
 
 "Une classe : [super][méthodes][format][champs fixes][nom][classe désignée][ivars][cvars][nb méthodes] ;
  la table des méthodes est un Array de paires (sélecteur méthode), nil = case libre."
@@ -71,8 +66,6 @@ Behavior extend [
     (r isKindOf: CompiledMethod) ifTrue: [^r].
     ^aBlock numArgs = 0 ifTrue: [aBlock value] ifFalse: [aBlock value: (CompileError new line: (r at: 1); messageText: (r at: 2); yourself)]
   ]
-  "noms de toutes les variables d'instance (héritées comprises)"
-  allInstVarNames [ | a | a := self instVarAt: 7. ^a isNil ifTrue: [#()] ifFalse: [a collect: [:s | s asString]] ]
   "variables d'instance ajoutées par la classe elle-même"
   instVarNames [
     | all n |
