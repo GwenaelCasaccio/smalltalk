@@ -25,6 +25,12 @@ true
 true
 ((':tada:' 'bob' ) )
 true
+'bonjour alice !'
+'et @alicex non'
+true
+true
+('' 'oui' )
+true
 true
 ('alice' )
 true

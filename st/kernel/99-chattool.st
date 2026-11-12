@@ -7,11 +7,13 @@
  nouveau, /help. Une mention hors de la fenêtre active s'affiche dans la barre d'état. Les
  événements du client (processus lecteur) passent par la file du bureau."
 
-"saisie : Entrée envoie (onSend:), Maj-Entrée nouvelle ligne, Échap → onCancel:"
+"saisie : Entrée envoie (onSend:), Maj-Entrée nouvelle ligne, Échap → onCancel:, ↑ dans une saisie
+ vide → onEditLast: (modifier son dernier message)"
 TextView subclass: ChatInput [
-  | onSend onCancel |
+  | onSend onCancel onEditLast |
   onSend: aBlock [ onSend := aBlock ]
   onCancel: aBlock [ onCancel := aBlock ]
+  onEditLast: aBlock [ onEditLast := aBlock ]
   wantsTab [ ^false ]
   handleKey: ev [
     | c |
@@ -22,6 +24,7 @@ TextView subclass: ChatInput [
       onSend isNil ifFalse: [onSend value: t].
       ^true].
     (c = Key escape and: [onCancel notNil]) ifTrue: [onCancel value. ^true].
+    (c = Key up and: [onEditLast notNil and: [self text isEmpty and: [(Key ctrl: ev) not]]]) ifTrue: [onEditLast value. ^true].
     ^super handleKey: ev
   ]
 ]
@@ -51,8 +54,10 @@ View subclass: ChatMessagesView [
     self shown do: [:m | | day n |
       day := tool dayOf: m time.
       day = lastDay ifFalse: [r add: {#day. '── ' , (tool dayLabel: day) , ' ──'. nil}. lastDay := day].
-      r add: {#head. (tool clock: m time) , '  ' , m author. m}.
-      (tool wrap: m text width: (width - 2 max: 10)) do: [:l | r add: {#text. '  ' , l. m}].
+      r add: {#head. (tool clock: m time) , '  ' , m author , (m edited ifTrue: ['  (modifié)'] ifFalse: ['']). m}.
+      m deleted
+        ifTrue: [r add: {#gone. '  (message supprimé)'. m}]
+        ifFalse: [(tool wrap: m text width: (width - 2 max: 10)) do: [:l | r add: {#text. '  ' , l. m}]].
       n := conv replyCount: m id.
       (threadRoot isNil and: [n > 0]) ifTrue: [r add: {#meta. '  ↳ ' , n printString , (n = 1 ifTrue: [' réponse'] ifFalse: [' réponses']). m}].
       m reactions isEmpty ifFalse: [r add: {#meta. '  ' , (tool reactionsText: m reactions). m}]].
@@ -77,6 +82,7 @@ View subclass: ChatMessagesView [
       k := r at: 1.
       a := t normal.
       k == #day ifTrue: [a := Attr fg: 8].
+      k == #gone ifTrue: [a := (Attr fg: 8) + Attr italic].
       k == #more ifTrue: [a := (Attr fg: 8) + Attr italic].
       k == #meta ifTrue: [a := Attr fg: 6].
       k == #head ifTrue: [a := (((r at: 3) author = tool nick) ifTrue: [Attr fg: 4] ifFalse: [Attr fg: 3]) + Attr bold].
@@ -134,7 +140,7 @@ Object subclass: ChatTool [
     topicLabel := Label new.
     topicLabel attr: Attr bold.
     input := ChatInput new.
-    input onSend: [:t | self send: t]; onCancel: [self cancelReply].
+    input onSend: [:t | self send: t]; onCancel: [self cancelReply]; onEditLast: [self editLast].
     status := StatusBar new.
     right := SplitView vertical: {topicLabel. messages. input}.
     right weights: #(-1 1 -3).
@@ -326,9 +332,11 @@ Object subclass: ChatTool [
   helpText [ ^'Discussion
 
 Entrée : envoyer · Maj-Entrée : nouvelle ligne · Échap : annuler la réponse
+↑ dans une saisie vide : modifier son dernier message
 Page↑ / Page↓ : faire défiler (en haut : messages plus anciens)
 Ctrl-↑ / Ctrl-↓ : conversation précédente / suivante
-Clic sur un message : répondre, réagir, voir le fil, copier, message direct
+Clic sur un message : répondre, réagir, voir le fil, copier, message direct ;
+  les siens : modifier, supprimer
 
 /join #canal          rejoindre (ou créer) un canal
 /leave [#canal]       quitter le canal
@@ -348,6 +356,32 @@ Clic sur un message : répondre, réagir, voir le fil, copier, message direct
   loadOlder [ current isNil ifFalse: [[client olderIn: current] on: Error do: [:e | nil]] ]
   messageClicked: m atX: x y: y [ desktop openMenu: (self messageActions: m) atX: x - 1 y: y - 1 ]
   messageActions: m [
+    | r |
+    m deleted ifTrue: [^{'Répondre' -> [self replyTo: m]. 'Voir le fil' -> [self showThread: m]}].
+    r := self commonActions: m.
+    m author = client nick ifTrue: [
+      r := r , {'Modifier…' -> [self editMessage: m]. 'Supprimer…' -> [self deleteMessage: m]}].
+    ^r
+  ]
+  "modifier : invite avec le texte actuel"
+  editMessage: m [
+    desktop prompt: 'Modifier :' initial: m text then: [:t |
+      (t trimSeparators isEmpty or: [t = m text]) ifFalse: [
+        [client edit: m id in: current text: t] on: Error do: [:e | desktop message: e messageText]]]
+  ]
+  deleteMessage: m [
+    desktop confirm: 'Supprimer ce message ?' then: [:ok |
+      ok ifTrue: [[client delete: m id in: current] on: Error do: [:e | desktop message: e messageText]]]
+  ]
+  "↑ dans une saisie vide : modifier son dernier message"
+  editLast [
+    | m |
+    current isNil ifTrue: [^self].
+    m := client lastOwnIn: current.
+    m isNil ifTrue: [^desktop message: 'Aucun message à modifier'].
+    self editMessage: m
+  ]
+  commonActions: m [
     ^{'Répondre' -> [self replyTo: m].
       'Réagir ▸' -> (#(':+1:' ':tada:' ':heart:' ':eyes:' ':joy:' ':thinking:') collect: [:e | e -> [self react: e to: m]]) asArray.
       'Voir le fil' -> [self showThread: m].

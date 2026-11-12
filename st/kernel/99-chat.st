@@ -1,7 +1,8 @@
 "Discussion (façon Slack), entièrement en Smalltalk, sans HTTP ni JSON : sockets TLS (88-net.st),
  trames Wire (88-wire.st), messages typés décodés par le registre #chat (le récepteur fait
  autorité). Canaux (#nom), messages directs (@pseudo), historique, présence, sujets, fils de
- réponses (replyTo), réactions ; comptes enregistrés côté serveur (PBKDF2). Ce fichier : le
+ réponses (replyTo), réactions, modification et suppression par l'auteur (edited, deleted : un
+ message supprimé reste, vidé, pour ses réponses) ; comptes enregistrés côté serveur (PBKDF2). Ce fichier : le
  protocole (ChatMsg et ses sous-classes, ChatProtocol registry) et le serveur (ChatServer : un
  processus par connexion, état commun sous verrou, journal des messages en trames Wire relu au
  démarrage). Client : 99-chatclient.st ; outil du bureau : 99-chattool.st."
@@ -49,6 +50,18 @@ ChatMsg subclass: CHistory [
   before [ ^before ] before: x [ before := x ]
   count [ ^count ] count: x [ count := x ]
 ]
+"modifie (texte) ou supprime son propre message id"
+ChatMsg subclass: CEdit [
+  | target id text |
+  target [ ^target ] target: x [ target := x ]
+  id [ ^id ] id: x [ id := x ]
+  text [ ^text ] text: x [ text := x ]
+]
+ChatMsg subclass: CDelete [
+  | target id |
+  target [ ^target ] target: x [ target := x ]
+  id [ ^id ] id: x [ id := x ]
+]
 ChatMsg subclass: CList [ ]
 ChatMsg subclass: CPing [ ]
 ChatMsg subclass: CPassword [
@@ -67,7 +80,7 @@ ChatMsg subclass: SRefused [ | reason | reason [ ^reason ] reason: x [ reason :=
 ChatMsg subclass: SError [ | text | text [ ^text ] text: x [ text := x ] ]
 "reactions : Array de #(emoji pseudo pseudo…)"
 ChatMsg subclass: SMessage [
-  | id target author time text replyTo reactions |
+  | id target author time text replyTo reactions edited deleted |
   id [ ^id ] id: x [ id := x ]
   target [ ^target ] target: x [ target := x ]
   author [ ^author ] author: x [ author := x ]
@@ -75,6 +88,9 @@ ChatMsg subclass: SMessage [
   text [ ^text ] text: x [ text := x ]
   replyTo [ ^replyTo ] replyTo: x [ replyTo := x ]
   reactions [ ^reactions ifNil: [#()] ] reactions: x [ reactions := x ]
+  "modifié par son auteur ; supprimé (texte vidé, gardé pour ses réponses)"
+  edited [ ^edited == true ] edited: x [ edited := x ]
+  deleted [ ^deleted == true ] deleted: x [ deleted := x ]
   "copie vue par un autre destinataire (messages directs : la cible est l'interlocuteur)"
   copyWithTarget: t [ ^self copy target: t; yourself ]
   printOn: aStream [ aStream nextPutAll: 'SMessage('; print: id; space; nextPutAll: (target ifNil: ['?']); space; nextPutAll: (author ifNil: ['?']); nextPutAll: ': '; nextPutAll: (text ifNil: ['']); nextPut: $) ]
@@ -84,6 +100,17 @@ ChatMsg subclass: SReactions [
   target [ ^target ] target: x [ target := x ]
   id [ ^id ] id: x [ id := x ]
   reactions [ ^reactions ] reactions: x [ reactions := x ]
+]
+ChatMsg subclass: SEdited [
+  | target id text |
+  target [ ^target ] target: x [ target := x ]
+  id [ ^id ] id: x [ id := x ]
+  text [ ^text ] text: x [ text := x ]
+]
+ChatMsg subclass: SDeleted [
+  | target id |
+  target [ ^target ] target: x [ target := x ]
+  id [ ^id ] id: x [ id := x ]
 ]
 ChatMsg subclass: SHistory [
   | target messages more |
@@ -131,6 +158,8 @@ Object subclass: ChatProtocol [
     r register: CPost fields: {#target -> target. #text -> text. #replyTo -> (DataType optional: id)}.
     r register: CReact fields: {#target -> target. #id -> id. #emoji -> (DataType string max: 32)}.
     r register: CHistory fields: {#target -> target. #before -> (DataType optional: id). #count -> (DataType integer min: 1 max: 200)}.
+    r register: CEdit fields: {#target -> target. #id -> id. #text -> text}.
+    r register: CDelete fields: {#target -> target. #id -> id}.
     r register: CList fields: #().
     r register: CPing fields: #().
     r register: CPassword fields: {#old -> s. #new -> s}.
@@ -139,7 +168,10 @@ Object subclass: ChatProtocol [
     r register: SError fields: {#text -> s}.
     msg := DataType object: SMessage.
     r register: SMessage fields: {#id -> id. #target -> target. #author -> nick. #time -> DataType integer.
-      #text -> text. #replyTo -> (DataType optional: id). #reactions -> (DataType optional: reactions)}.
+      #text -> (DataType string max: 4000). #replyTo -> (DataType optional: id). #reactions -> (DataType optional: reactions).
+      #edited -> (DataType optional: DataType boolean). #deleted -> (DataType optional: DataType boolean)}.
+    r register: SEdited fields: {#target -> target. #id -> id. #text -> text}.
+    r register: SDeleted fields: {#target -> target. #id -> id}.
     r register: SReactions fields: {#target -> target. #id -> id. #reactions -> reactions}.
     r register: SHistory fields: {#target -> target. #messages -> ((DataType arrayOf: msg) max: 200). #more -> (DataType optional: DataType boolean)}.
     r register: SChannels fields: {#channels -> (DataType arrayOf: (DataType arrayOf: (DataType union: {s. DataType integer})))}.
@@ -293,6 +325,8 @@ Object subclass: ChatServer [
         on: Error do: [:e | nil].
       (m isKindOf: SMessage) ifTrue: [self remember: m in: m target. nextId := nextId max: m id + 1].
       (m isKindOf: SReactions) ifTrue: [(self find: m id in: m target) ifNotNil: [:x | x reactions: m reactions]].
+      (m isKindOf: SEdited) ifTrue: [(self find: m id in: m target) ifNotNil: [:x | x text: m text; edited: true]].
+      (m isKindOf: SDeleted) ifTrue: [(self find: m id in: m target) ifNotNil: [:x | x text: ''; deleted: true; reactions: #()]].
       p := p + 4 + n]
   ]
   "--- démarrage : charge l'état, crée le certificat au besoin, écoute ; run = boucle d'acceptation"
@@ -398,6 +432,8 @@ Object subclass: ChatServer [
     (msg isKindOf: CLeave) ifTrue: [^self leave: msg channel from: nick on: ch].
     (msg isKindOf: CTopic) ifTrue: [^self topic: msg from: nick on: ch].
     (msg isKindOf: CReact) ifTrue: [^self react: msg from: nick on: ch].
+    (msg isKindOf: CEdit) ifTrue: [^self edit: msg from: nick on: ch].
+    (msg isKindOf: CDelete) ifTrue: [^self delete: msg from: nick on: ch].
     (msg isKindOf: CList) ifTrue: [^self send: (SChannels new channels: (lock critical: [channels keys asArray sort collect: [:k | | c |
       c := channels at: k. {'#' , k. c at: 1. (c at: 2) size}]]); yourself) to: ch].
     (msg isKindOf: CPassword) ifTrue: [^self password: msg for: nick on: ch].
@@ -466,6 +502,42 @@ Object subclass: ChatServer [
         SReactions new target: key; id: m id; reactions: m reactions; yourself]].
     r isNil ifTrue: [^self send: (SError new text: 'no message ' , msg id printString; yourself) to: ch].
     self deliver: r in: key
+  ]
+  "son propre message, pas supprimé : le message, sinon le texte de l'erreur"
+  ownMessage: id in: target for: nick [
+    | key m |
+    key := self keyOf: target for: nick.
+    key isNil ifTrue: [^'cannot access ' , target printString].
+    m := self find: id in: key.
+    m isNil ifTrue: [^'no message ' , id printString].
+    m author = nick ifFalse: [^'not your message'].
+    m deleted ifTrue: [^'message deleted'].
+    ^m
+  ]
+  edit: msg from: nick on: ch [
+    | m r |
+    msg text isEmpty ifTrue: [^self send: (SError new text: 'empty message'; yourself) to: ch].
+    r := lock critical: [
+      m := self ownMessage: msg id in: msg target for: nick.
+      m isString ifTrue: [m] ifFalse: [
+        m text: msg text; edited: true.
+        r := SEdited new target: m target; id: m id; text: m text; yourself.
+        self appendLog: r.
+        r]].
+    r isString ifTrue: [^self send: (SError new text: r; yourself) to: ch].
+    self deliver: r in: r target
+  ]
+  delete: msg from: nick on: ch [
+    | m r |
+    r := lock critical: [
+      m := self ownMessage: msg id in: msg target for: nick.
+      m isString ifTrue: [m] ifFalse: [
+        m text: ''; deleted: true; reactions: #().
+        r := SDeleted new target: m target; id: m id; yourself.
+        self appendLog: r.
+        r]].
+    r isString ifTrue: [^self send: (SError new text: r; yourself) to: ch].
+    self deliver: r in: r target
   ]
   history: msg for: nick on: ch [
     | key ms sel |

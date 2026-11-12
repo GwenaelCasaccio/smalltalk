@@ -69,6 +69,30 @@ Eval [
   (until value: [((ca conversation: '#general') messageId: w id) reactions notEmpty]) printNl.
   d draw.
   ((ta messages rows select: [:r | (r at: 1) == #meta]) collect: [:r | r at: 2]) printNl.
+  "--- ses propres messages : modifier, supprimer (menu) ; ↑ dans une saisie vide"
+  ca post: 'à moi' to: '#general'.
+  (until value: [((ca conversation: '#general') roots anySatisfy: [:x | x author = 'alice'])]) printNl.
+  w := (ca conversation: '#general') roots detect: [:x | x author = 'alice'].
+  ((ta messageActions: w) collect: [:a | a key]) printNl.
+  ((ta messageActions: w) detect: [:a | a key = 'Modifier…']) value value.
+  d overlay input text printNl.
+  d overlay input text: 'à moi (corrigé)'.
+  d handleEvent: Key enter.
+  (until value: [w edited]) printNl.
+  d draw.
+  ((ta messages rows detect: [:r | (r at: 3) == w and: [(r at: 1) == #head]]) at: 2) printNl.
+  ta window focusView: ta input.
+  d handleEvent: Key up.
+  d overlay label printNl.
+  d overlay input text printNl.
+  d handleEvent: Key escape.
+  ((ta messageActions: w) detect: [:a | a key = 'Supprimer…']) value value.
+  typeIn value: 'o'.
+  (until value: [w deleted]) printNl.
+  d draw.
+  ((ta messages rows select: [:r | (r at: 1) == #gone]) collect: [:r | r at: 2]) printNl.
+  ((ta messageActions: w) collect: [:a | a key]) printNl.
+  w := (ca conversation: '#general') messages first.
   "le fil dans une fenêtre"
   ta showThread: w.
   d draw.

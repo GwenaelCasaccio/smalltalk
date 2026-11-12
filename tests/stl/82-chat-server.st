@@ -86,6 +86,25 @@ Eval [
   (upTo value: a value: SOk) text printNl.
   a send: (CPassword new old: 'faux'; new: 'nouveau2'; yourself).
   (upTo value: a value: SError) text printNl.
+  "--- modification et suppression : par l'auteur seulement"
+  a send: (CEdit new target: '#general'; id: 1; text: 'bonjour (corrigé)'; yourself).
+  m := upTo value: b value: SEdited.
+  (Array with: m id with: m target with: m text) printNl.
+  upTo value: a value: SEdited.
+  b send: (CEdit new target: '#general'; id: 1; text: 'piraté'; yourself).
+  (upTo value: b value: SError) text printNl.
+  b send: (CDelete new target: '#general'; id: 1; yourself).
+  (upTo value: b value: SError) text printNl.
+  b send: (CEdit new target: '#general'; id: 999; text: 'x'; yourself).
+  (upTo value: b value: SError) text printNl.
+  b send: (CDelete new target: '#general'; id: 2; yourself).
+  (upTo value: a value: SDeleted) id printNl.
+  upTo value: b value: SDeleted.
+  b send: (CEdit new target: '#general'; id: 2; text: 'revenu'; yourself).
+  (upTo value: b value: SError) text printNl.
+  a send: (CHistory new target: '#general'; count: 10; yourself).
+  h := upTo value: a value: SHistory.
+  (h messages collect: [:x | {x id. x text. x edited. x deleted}]) printNl.
   "--- débit : au-delà de 30 requêtes en 10 s"
   1 to: 35 do: [:i | b send: CPing new].
   (upTo value: b value: SError) text printNl.
@@ -111,6 +130,7 @@ Eval [
   a send: (CHistory new target: '#general'; count: 10; yourself).
   h := upTo value: a value: SHistory.
   (h messages collect: [:x | x id -> x reactions]) printNl.
+  (h messages collect: [:x | {x text. x edited. x deleted}]) printNl.
   a send: (CPost new target: '#general'; text: 'après'; yourself).
   (upTo value: a value: SMessage) id printNl.
   (srv fingerprint = fp) printNl.

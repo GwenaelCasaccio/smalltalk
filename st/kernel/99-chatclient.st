@@ -192,6 +192,12 @@ Object subclass: ChatClient [
     (m isKindOf: SReactions) ifTrue: [
       ((self conversation: m target) messageId: m id) ifNotNil: [:x | x reactions: m reactions].
       ^self notify: #reactions with: m].
+    (m isKindOf: SEdited) ifTrue: [
+      ((self conversation: m target) messageId: m id) ifNotNil: [:x | x text: m text; edited: true].
+      ^self notify: #edited with: m].
+    (m isKindOf: SDeleted) ifTrue: [
+      ((self conversation: m target) messageId: m id) ifNotNil: [:x | x text: ''; deleted: true; reactions: #()].
+      ^self notify: #deleted with: m].
     (m isKindOf: SHistory) ifTrue: [
       c := self conversation: m target.
       m messages do: [:x | c add: x].
@@ -231,6 +237,11 @@ Object subclass: ChatClient [
   post: text to: target replyTo: id [ ^self send: (CPost new target: target; text: text; replyTo: id; yourself) ]
   react: emoji to: id in: target [ ^self send: (CReact new target: target; id: id; emoji: emoji; yourself) ]
   history: target [ ^self send: (CHistory new target: target; count: 50; yourself) ]
+  "son propre message : nouveau texte, ou suppression"
+  edit: id in: target text: aString [ ^self send: (CEdit new target: target; id: id; text: aString; yourself) ]
+  delete: id in: target [ ^self send: (CDelete new target: target; id: id; yourself) ]
+  "son dernier message (non supprimé) de la conversation, nil s'il n'y en a pas"
+  lastOwnIn: target [ ^(self conversation: target) messages reverse detect: [:m | m author = nick and: [m deleted not]] ifNone: [nil] ]
   "messages plus anciens que ceux déjà chargés"
   olderIn: target [
     | c |

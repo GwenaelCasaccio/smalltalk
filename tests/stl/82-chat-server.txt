@@ -30,6 +30,13 @@ false
 '#dev'
 'password changed'
 'password not changed'
+(1 '#general' 'bonjour (corrigé)' )
+'not your message'
+'not your message'
+'no message 999'
+2
+'message deleted'
+((1 'bonjour (corrigé)' true false ) (2 '' false true ) )
 'slow down'
 ''
 nil
@@ -38,5 +45,6 @@ SPong
 true
 ('#general' )
 (1->((':+1:' 'alice' ) ) 2->() )
+(('bonjour (corrigé)' true false ) ('' false true ) )
 4
 true

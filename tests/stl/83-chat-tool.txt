@@ -22,6 +22,16 @@ true
 nil
 true
 OrderedCollection ('  ↳ 1 réponse' '  :+1: 1' )
+true
+('Répondre' 'Réagir ▸' 'Voir le fil' 'Copier le texte' 'Message direct à alice' 'Modifier…' 'Supprimer…' )
+'à moi'
+true
+'09:00  alice  (modifié)'
+'Modifier : '
+'à moi (corrigé)'
+true
+OrderedCollection ('  (message supprimé)' )
+('Répondre' 'Voir le fil' )
 2
 true
 true

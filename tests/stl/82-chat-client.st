@@ -75,6 +75,16 @@ Eval [
   b react: ':tada:' to: m id in: '#general'.
   (until value: [(c messageId: m id) reactions notEmpty]) printNl.
   (c messageId: m id) reactions printNl.
+  "--- modification et suppression (b est l'auteur du premier message)"
+  b edit: m id in: '#general' text: 'bonjour alice !'.
+  (until value: [(c messageId: m id) edited]) printNl.
+  (c messageId: m id) text printNl.
+  (b lastOwnIn: '#general') text printNl.
+  a post: 'à supprimer' to: '#general'.
+  (until value: [(a lastOwnIn: '#general') notNil and: [(a lastOwnIn: '#general') text = 'à supprimer']]) printNl.
+  a delete: (a lastOwnIn: '#general') id in: '#general'.
+  (until value: [(c messages last) deleted]) printNl.
+  (Array with: c messages last text with: (a lastOwnIn: '#general') text) printNl.
   "--- canaux, sujet, membres"
   a join: '#dev'.
   (until value: [a channels includes: '#dev']) printNl.
