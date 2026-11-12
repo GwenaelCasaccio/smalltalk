@@ -1,0 +1,501 @@
+"Discussion (façon Slack), entièrement en Smalltalk, sans HTTP ni JSON : sockets TLS (88-net.st),
+ trames Wire (88-wire.st), messages typés décodés par le registre #chat (le récepteur fait
+ autorité). Canaux (#nom), messages directs (@pseudo), historique, présence, sujets, fils de
+ réponses (replyTo), réactions ; comptes enregistrés côté serveur (PBKDF2). Ce fichier : le
+ protocole (ChatMsg et ses sous-classes, ChatProtocol registry) et le serveur (ChatServer : un
+ processus par connexion, état commun sous verrou, journal des messages en trames Wire relu au
+ démarrage). Client : 99-chatclient.st ; outil du bureau : 99-chattool.st."
+
+Error subclass: ChatError [ ]
+
+"--- messages (champs typés dans ChatProtocol registry)"
+Object subclass: ChatMsg [
+  isChatMsg [ ^true ]
+  printOn: aStream [ aStream nextPutAll: self class name ]
+]
+"client → serveur"
+ChatMsg subclass: CLogin [
+  | nick password create |
+  nick [ ^nick ] nick: x [ nick := x ]
+  password [ ^password ] password: x [ password := x ]
+  "vrai : créer le compte (si le serveur accepte les inscriptions)"
+  create [ ^create == true ] create: x [ create := x ]
+]
+ChatMsg subclass: CJoin [ | channel | channel [ ^channel ] channel: x [ channel := x ] ]
+ChatMsg subclass: CLeave [ | channel | channel [ ^channel ] channel: x [ channel := x ] ]
+ChatMsg subclass: CTopic [
+  | channel topic |
+  channel [ ^channel ] channel: x [ channel := x ]
+  topic [ ^topic ] topic: x [ topic := x ]
+]
+"target : '#canal' ou '@pseudo' ; replyTo : numéro du message parent (fil), ou nil"
+ChatMsg subclass: CPost [
+  | target text replyTo |
+  target [ ^target ] target: x [ target := x ]
+  text [ ^text ] text: x [ text := x ]
+  replyTo [ ^replyTo ] replyTo: x [ replyTo := x ]
+]
+"ajoute ou retire (bascule) sa réaction emoji au message id"
+ChatMsg subclass: CReact [
+  | target id emoji |
+  target [ ^target ] target: x [ target := x ]
+  id [ ^id ] id: x [ id := x ]
+  emoji [ ^emoji ] emoji: x [ emoji := x ]
+]
+"les count messages avant le numéro before (nil : les derniers)"
+ChatMsg subclass: CHistory [
+  | target before count |
+  target [ ^target ] target: x [ target := x ]
+  before [ ^before ] before: x [ before := x ]
+  count [ ^count ] count: x [ count := x ]
+]
+ChatMsg subclass: CList [ ]
+ChatMsg subclass: CPing [ ]
+ChatMsg subclass: CPassword [
+  | old new |
+  old [ ^old ] old: x [ old := x ]
+  new [ ^new ] new: x [ new := x ]
+]
+"serveur → client"
+ChatMsg subclass: SWelcome [
+  | nick channels server |
+  nick [ ^nick ] nick: x [ nick := x ]
+  channels [ ^channels ] channels: x [ channels := x ]
+  server [ ^server ] server: x [ server := x ]
+]
+ChatMsg subclass: SRefused [ | reason | reason [ ^reason ] reason: x [ reason := x ] ]
+ChatMsg subclass: SError [ | text | text [ ^text ] text: x [ text := x ] ]
+"reactions : Array de #(emoji pseudo pseudo…)"
+ChatMsg subclass: SMessage [
+  | id target author time text replyTo reactions |
+  id [ ^id ] id: x [ id := x ]
+  target [ ^target ] target: x [ target := x ]
+  author [ ^author ] author: x [ author := x ]
+  time [ ^time ] time: x [ time := x ]
+  text [ ^text ] text: x [ text := x ]
+  replyTo [ ^replyTo ] replyTo: x [ replyTo := x ]
+  reactions [ ^reactions ifNil: [#()] ] reactions: x [ reactions := x ]
+  "copie vue par un autre destinataire (messages directs : la cible est l'interlocuteur)"
+  copyWithTarget: t [ ^self copy target: t; yourself ]
+  printOn: aStream [ aStream nextPutAll: 'SMessage('; print: id; space; nextPutAll: (target ifNil: ['?']); space; nextPutAll: (author ifNil: ['?']); nextPutAll: ': '; nextPutAll: (text ifNil: ['']); nextPut: $) ]
+]
+ChatMsg subclass: SReactions [
+  | target id reactions |
+  target [ ^target ] target: x [ target := x ]
+  id [ ^id ] id: x [ id := x ]
+  reactions [ ^reactions ] reactions: x [ reactions := x ]
+]
+ChatMsg subclass: SHistory [
+  | target messages more |
+  target [ ^target ] target: x [ target := x ]
+  messages [ ^messages ] messages: x [ messages := x ]
+  "vrai : il y a des messages plus anciens"
+  more [ ^more == true ] more: x [ more := x ]
+]
+"channels : Array de #(nom sujet membres)"
+ChatMsg subclass: SChannels [ | channels | channels [ ^channels ] channels: x [ channels := x ] ]
+ChatMsg subclass: SChannel [
+  | name topic members |
+  name [ ^name ] name: x [ name := x ]
+  topic [ ^topic ] topic: x [ topic := x ]
+  members [ ^members ] members: x [ members := x ]
+]
+ChatMsg subclass: SLeft [ | channel | channel [ ^channel ] channel: x [ channel := x ] ]
+"online : Array des pseudos connectés"
+ChatMsg subclass: SPresence [
+  | nick online |
+  nick [ ^nick ] nick: x [ nick := x ]
+  online [ ^online ] online: x [ online := x ]
+]
+ChatMsg subclass: SPong [ ]
+ChatMsg subclass: SOk [ | text | text [ ^text ] text: x [ text := x ] ]
+
+Object subclass: ChatProtocol [
+  Registry := nil.
+  "le registre #chat (le même des deux côtés ; celui du récepteur fait autorité)"
+  ChatProtocol class >> registry [ ^Registry ifNil: [Registry := self buildRegistry] ]
+  ChatProtocol class >> nickType [ ^DataType string max: 20 ]
+  ChatProtocol class >> textType [ ^DataType string max: 4000 ]
+  ChatProtocol class >> targetType [ ^DataType string max: 64 ]
+  ChatProtocol class >> idType [ ^DataType integer min: 1 ]
+  ChatProtocol class >> buildRegistry [
+    | r s nick text target id reactions msg |
+    r := DataRegistry new.
+    s := DataType string max: 200.
+    nick := self nickType. text := self textType. target := self targetType. id := self idType.
+    reactions := DataType arrayOf: ((DataType arrayOf: (DataType string max: 32)) max: 101).
+    r register: CLogin fields: {#nick -> nick. #password -> (DataType string max: 200). #create -> (DataType optional: DataType boolean)}.
+    r register: CJoin fields: {#channel -> target}.
+    r register: CLeave fields: {#channel -> target}.
+    r register: CTopic fields: {#channel -> target. #topic -> s}.
+    r register: CPost fields: {#target -> target. #text -> text. #replyTo -> (DataType optional: id)}.
+    r register: CReact fields: {#target -> target. #id -> id. #emoji -> (DataType string max: 32)}.
+    r register: CHistory fields: {#target -> target. #before -> (DataType optional: id). #count -> (DataType integer min: 1 max: 200)}.
+    r register: CList fields: #().
+    r register: CPing fields: #().
+    r register: CPassword fields: {#old -> s. #new -> s}.
+    r register: SWelcome fields: {#nick -> nick. #channels -> (DataType arrayOf: target). #server -> s}.
+    r register: SRefused fields: {#reason -> s}.
+    r register: SError fields: {#text -> s}.
+    msg := DataType object: SMessage.
+    r register: SMessage fields: {#id -> id. #target -> target. #author -> nick. #time -> DataType integer.
+      #text -> text. #replyTo -> (DataType optional: id). #reactions -> (DataType optional: reactions)}.
+    r register: SReactions fields: {#target -> target. #id -> id. #reactions -> reactions}.
+    r register: SHistory fields: {#target -> target. #messages -> ((DataType arrayOf: msg) max: 200). #more -> (DataType optional: DataType boolean)}.
+    r register: SChannels fields: {#channels -> (DataType arrayOf: (DataType arrayOf: (DataType union: {s. DataType integer})))}.
+    r register: SChannel fields: {#name -> target. #topic -> s. #members -> (DataType arrayOf: nick)}.
+    r register: SLeft fields: {#channel -> target}.
+    r register: SPresence fields: {#nick -> nick. #online -> (DataType arrayOf: nick)}.
+    r register: SPong fields: #().
+    r register: SOk fields: {#text -> s}.
+    r root: #msg put: (DataType kindOf: ChatMsg).
+    ^r
+  ]
+  "pseudo, nom de canal : lettres minuscules, chiffres, - et _"
+  ChatProtocol class >> validName: aString max: n [
+    (aString isString and: [aString size between: 1 and: n]) ifFalse: [^false].
+    ^aString allSatisfy: [:c | (c value between: 97 and: 122) or: [(c value between: 48 and: 57) or: [c = $- or: [c = $_]]]]
+  ]
+  ChatProtocol class >> channel: aSocket [ ^MessageChannel on: aSocket registry: self registry root: #msg ]
+]
+
+"--- serveur. Répertoire : accounts (une ligne par compte : pseudo itérations sel haché),
+ channels (trame Wire : #(nom sujet membres…)), log (trames Wire des SMessage / SReactions, relues
+ au démarrage), cert.pem / key.pem (TLS, créés au premier démarrage). Conversations : clé
+ '#canal' ou '@a|b' (pseudos triés) ; les messages directs sont livrés à chacun avec l'autre pour
+ cible."
+Object subclass: ChatServer [
+  | dir port host tls name openRegistration iterations server lock accounts channels convs sessions nextId keep log running |
+  ChatServer class >> new [ ^self basicNew init ]
+  init [
+    port := 7443. host := '0.0.0.0'. tls := true. name := 'st-chat'.
+    openRegistration := false. iterations := 100000. keep := 1000.
+    lock := Semaphore forMutualExclusion.
+    accounts := Dictionary new. channels := Dictionary new. convs := Dictionary new. sessions := Dictionary new.
+    nextId := 1. running := false
+  ]
+  "--- réglages"
+  directory: aPath [ dir := Fs absolute: aPath ]
+  directory [ ^dir ]
+  port: n [ port := n ]
+  port [ ^server isNil ifTrue: [port] ifFalse: [server port] ]
+  host: aString [ host := aString ]
+  tls: aBoolean [ tls := aBoolean ]
+  name: aString [ name := aString ]
+  "inscription libre (CLogin create: true) ; sinon comptes créés par addAccount:password:"
+  openRegistration: aBoolean [ openRegistration := aBoolean ]
+  iterations: n [ iterations := n ]
+  "messages gardés en mémoire par conversation"
+  keep: n [ keep := n ]
+  isRunning [ ^running ]
+  fingerprint [ ^server isNil ifTrue: [nil] ifFalse: [server fingerprint] ]
+  path: f [
+    dir isNil ifTrue: [self directory: '~/.st/chat-server'].
+    (Fs exists: dir) ifFalse: [Mkdir new parents: dir].
+    ^dir , '/' , f
+  ]
+  "--- comptes"
+  hash: password salt: salt [ ^Crypto pbkdf2: password salt: salt iterations: iterations ]
+  addAccount: nick password: password [
+    (ChatProtocol validName: nick max: 20) ifFalse: [^ChatError signal: 'invalid nick: ' , nick printString].
+    password size < 4 ifTrue: [^ChatError signal: 'password too short'].
+    ^lock critical: [
+      (accounts includesKey: nick) ifTrue: [ChatError signal: 'account exists: ' , nick].
+      self setPassword: password for: nick.
+      nick]
+  ]
+  "(sous verrou)"
+  setPassword: password for: nick [
+    | salt |
+    salt := Crypto randomHex: 16.
+    accounts at: nick put: (Array with: iterations with: salt with: (self hash: password salt: salt)).
+    self saveAccounts
+  ]
+  removeAccount: nick [ lock critical: [accounts removeKey: nick ifAbsent: [nil]. self saveAccounts] ]
+  accountNames [ ^lock critical: [accounts keys asArray sort] ]
+  checkPassword: password for: nick [
+    | a |
+    a := accounts at: nick ifAbsent: [nil].
+    a isNil ifTrue: [^false].
+    ^Crypto constantTimeEquals: (Crypto pbkdf2: password salt: (a at: 2) iterations: (a at: 1)) with: (a at: 3)
+  ]
+  saveAccounts [
+    | s |
+    s := WriteStream on: String new.
+    accounts keysAndValuesDo: [:k :a | s nextPutAll: k; space; print: (a at: 1); space; nextPutAll: (a at: 2); space; nextPutAll: (a at: 3); nl].
+    Fs write: (self path: 'accounts') with: s contents
+  ]
+  loadAccounts [
+    (Fs exists: (self path: 'accounts')) ifFalse: [^self].
+    (Fs read: (self path: 'accounts')) splitLines do: [:l | | w |
+      w := l substrings.
+      w size = 4 ifTrue: [accounts at: (w at: 1) put: (Array with: (w at: 2) asInteger with: (w at: 3) with: (w at: 4))]]
+  ]
+  "--- canaux : nom -> #(sujet membres(OrderedCollection))"
+  channel: n [ ^channels at: n ifAbsent: [nil] ]
+  ensureChannel: n [ ^channels at: n ifAbsent: [channels at: n put: (Array with: '' with: OrderedCollection new)] ]
+  saveChannels [
+    Fs write: (self path: 'channels') with: (Wire encode: (channels keys asArray sort collect: [:k | | c |
+      c := channels at: k. {k. c at: 1. (c at: 2) asArray}]))
+  ]
+  loadChannels [
+    (Fs exists: (self path: 'channels')) ifFalse: [^self].
+    ([Wire decode: (Fs read: (self path: 'channels'))] on: WireError do: [:e | #()]) do: [:c |
+      channels at: (c at: 1) put: (Array with: (c at: 2) with: (c at: 3) asOrderedCollection)]
+  ]
+  "--- conversations"
+  conv: key [ ^convs at: key ifAbsent: [convs at: key put: OrderedCollection new] ]
+  dmKey: a with: b [ ^a < b ifTrue: ['@' , a , '|' , b] ifFalse: ['@' , b , '|' , a] ]
+  "cible vue par nick pour une conversation"
+  target: key for: nick [
+    | i |
+    (key at: 1) = $# ifTrue: [^key].
+    i := key indexOf: $|.
+    ^(key copyFrom: 2 to: i - 1) = nick ifTrue: ['@' , (key copyFrom: i + 1 to: key size)] ifFalse: ['@' , (key copyFrom: 2 to: i - 1)]
+  ]
+  "clé de la conversation que nick désigne par target, nil si elle lui est interdite"
+  keyOf: target for: nick [
+    | n c |
+    (target isString and: [target size > 1]) ifFalse: [^nil].
+    n := target copyFrom: 2 to: target size.
+    c := self channel: n.
+    (target at: 1) = $# ifTrue: [^(c notNil and: [(c at: 2) includes: nick]) ifTrue: [target] ifFalse: [nil]].
+    (target at: 1) = $@ ifTrue: [^(accounts includesKey: n) ifTrue: [self dmKey: nick with: n] ifFalse: [nil]].
+    ^nil
+  ]
+  "pseudos qui voient la conversation"
+  viewers: key [
+    | i |
+    (key at: 1) = $# ifTrue: [^((self channel: (key copyFrom: 2 to: key size)) ifNil: [#(nil #())]) at: 2].
+    i := key indexOf: $|.
+    ^Array with: (key copyFrom: 2 to: i - 1) with: (key copyFrom: i + 1 to: key size)
+  ]
+  find: id in: key [ ^(self conv: key) detect: [:m | m id = id] ifNone: [nil] ]
+  remember: aMessage in: key [
+    | c |
+    c := self conv: key.
+    c addLast: aMessage.
+    c size > keep ifTrue: [c removeFirst]
+  ]
+  "journal : trames Wire des SMessage (cible = clé) et SReactions"
+  appendLog: aChatMsg [
+    Fs append: (self path: 'log') with: (Framing frame: (Wire encode: (ChatProtocol registry encode: aChatMsg root: #msg)))
+  ]
+  loadLog [
+    | data p n m |
+    (Fs exists: (self path: 'log')) ifFalse: [^self].
+    data := Fs read: (self path: 'log').
+    p := 1.
+    [p + 3 <= data size] whileTrue: [
+      n := 0.
+      p to: p + 3 do: [:i | n := n * 256 + (data at: i) value].
+      m := [ChatProtocol registry decode: (Wire decode: (data copyFrom: p + 4 to: p + 3 + n)) root: #msg]
+        on: Error do: [:e | nil].
+      (m isKindOf: SMessage) ifTrue: [self remember: m in: m target. nextId := nextId max: m id + 1].
+      (m isKindOf: SReactions) ifTrue: [(self find: m id in: m target) ifNotNil: [:x | x reactions: m reactions]].
+      p := p + 4 + n]
+  ]
+  "--- démarrage : charge l'état, crée le certificat au besoin, écoute ; run = boucle d'acceptation"
+  start [
+    | cert |
+    self path: 'log'.
+    lock critical: [self loadAccounts. self loadChannels. self loadLog].
+    (self channel: 'general') isNil ifTrue: [self ensureChannel: 'general'. self saveChannels].
+    tls ifTrue: [
+      cert := self path: 'cert.pem'.
+      (Fs exists: cert) ifFalse: [Crypto newCertificateIn: dir hosts: 'localhost,127.0.0.1'].
+      server := ServerSocket tlsOn: port host: host cert: cert key: (self path: 'key.pem')]
+    ifFalse: [server := ServerSocket listenOn: port host: host options: ''].
+    running := true.
+    ^self
+  ]
+  run [
+    | s |
+    server isNil ifTrue: [self start].
+    [running and: [(s := server accept) notNil]] whileTrue: [
+      [:sock | [self serve: sock] fork] value: s].
+    ^self
+  ]
+  "démarre et accepte dans un processus à part ; rend le serveur"
+  startInBackground [ self start. [self run] fork. ^self ]
+  stop [
+    running := false.
+    server isNil ifFalse: [server close].
+    lock critical: [sessions do: [:l | l do: [:ses | ses close]]]
+  ]
+  "--- une connexion"
+  serve: aSocket [
+    | ch msg nick |
+    ch := ChatProtocol channel: aSocket.
+    [aSocket waitConnectedMs: 30000.
+     msg := ch receive.
+     nick := self login: msg on: ch.
+     nick isNil ifFalse: [
+       [[(msg := ch receive) notNil] whileTrue: [self handle: msg from: nick on: ch]]
+         ensure: [self logout: nick channel: ch]]]
+      on: Error do: [:e | nil].
+    aSocket close
+  ]
+  send: aChatMsg to: ch [ [ch send: aChatMsg] on: Error do: [:e | nil] ]
+  login: msg on: ch [
+    | nick |
+    (msg isKindOf: CLogin) ifFalse: [self send: (SRefused new reason: 'login expected') to: ch. ^nil].
+    nick := msg nick.
+    lock critical: [
+      (msg create and: [openRegistration and: [(accounts includesKey: nick) not]]) ifTrue: [
+        ((ChatProtocol validName: nick max: 20) and: [msg password size >= 4]) ifTrue: [
+          self setPassword: msg password for: nick]]].
+    (lock critical: [self checkPassword: msg password for: nick]) ifFalse: [
+      self send: (SRefused new reason: 'bad nick or password') to: ch. ^nil].
+    lock critical: [
+      (sessions at: nick ifAbsentPut: [OrderedCollection new]) add: (ChatSession new nick: nick channel: ch).
+      channels keysAndValuesDo: [:k :c | (k = 'general' and: [((c at: 2) includes: nick) not]) ifTrue: [(c at: 2) add: nick. self saveChannels]]].
+    self send: (SWelcome new nick: nick; server: name;
+      channels: (lock critical: [((channels keys select: [:k | ((channels at: k) at: 2) includes: nick]) collect: [:k | '#' , k]) asArray sort]); yourself) to: ch.
+    (lock critical: [channels keys select: [:k | ((channels at: k) at: 2) includes: nick]]) do: [:k | self send: (self channelInfo: k) to: ch].
+    self broadcastPresence: nick.
+    ^nick
+  ]
+  logout: nick channel: ch [
+    lock critical: [ | l |
+      l := sessions at: nick ifAbsent: [OrderedCollection new].
+      l removeAll: (l select: [:s | s channel == ch]).
+      l isEmpty ifTrue: [sessions removeKey: nick ifAbsent: [nil]]].
+    self broadcastPresence: nick
+  ]
+  online [ ^lock critical: [sessions keys asArray sort] ]
+  broadcastPresence: nick [
+    | m |
+    m := SPresence new nick: nick; online: self online; yourself.
+    (lock critical: [sessions values inject: OrderedCollection new into: [:a :l | a addAll: l; yourself]]) do: [:s | self send: m to: s channel]
+  ]
+  "envoie aMsg (ou, pour un SMessage, sa copie vue par chacun) aux sessions des pseudos de key"
+  deliver: aMsg in: key [
+    | targets |
+    targets := lock critical: [(self viewers: key) inject: OrderedCollection new into: [:a :n |
+      (sessions at: n ifAbsent: [#()]) do: [:s | a add: n -> s]. a]].
+    targets do: [:a | | m |
+      m := (aMsg respondsTo: #target:) ifTrue: [aMsg copy target: (self target: key for: a key); yourself] ifFalse: [aMsg].
+      self send: m to: a value channel]
+  ]
+  channelInfo: k [
+    | c |
+    c := self channel: k.
+    ^SChannel new name: '#' , k; topic: (c at: 1); members: (c at: 2) asArray sort; yourself
+  ]
+  "--- requêtes"
+  handle: msg from: nick on: ch [
+    | session |
+    session := lock critical: [(sessions at: nick ifAbsent: [#()]) detect: [:s | s channel == ch] ifNone: [nil]].
+    (session notNil and: [session allow]) ifFalse: [^self send: (SError new text: 'slow down'; yourself) to: ch].
+    (msg isKindOf: CPing) ifTrue: [^self send: SPong new to: ch].
+    (msg isKindOf: CPost) ifTrue: [^self post: msg from: nick on: ch].
+    (msg isKindOf: CHistory) ifTrue: [^self history: msg for: nick on: ch].
+    (msg isKindOf: CJoin) ifTrue: [^self join: msg channel from: nick on: ch].
+    (msg isKindOf: CLeave) ifTrue: [^self leave: msg channel from: nick on: ch].
+    (msg isKindOf: CTopic) ifTrue: [^self topic: msg from: nick on: ch].
+    (msg isKindOf: CReact) ifTrue: [^self react: msg from: nick on: ch].
+    (msg isKindOf: CList) ifTrue: [^self send: (SChannels new channels: (lock critical: [channels keys asArray sort collect: [:k | | c |
+      c := channels at: k. {'#' , k. c at: 1. (c at: 2) size}]]); yourself) to: ch].
+    (msg isKindOf: CPassword) ifTrue: [^self password: msg for: nick on: ch].
+    self send: (SError new text: 'unexpected ' , msg class name; yourself) to: ch
+  ]
+  channelName: aTarget [
+    | n |
+    (aTarget isString and: [aTarget size > 1 and: [(aTarget at: 1) = $#]]) ifFalse: [^nil].
+    n := aTarget copyFrom: 2 to: aTarget size.
+    ^(ChatProtocol validName: n max: 30) ifTrue: [n] ifFalse: [nil]
+  ]
+  join: aTarget from: nick on: ch [
+    | n |
+    n := self channelName: aTarget.
+    n isNil ifTrue: [^self send: (SError new text: 'invalid channel ' , aTarget printString; yourself) to: ch].
+    lock critical: [ | c |
+      c := self ensureChannel: n.
+      ((c at: 2) includes: nick) ifFalse: [(c at: 2) add: nick].
+      self saveChannels].
+    self deliver: (self channelInfo: n) in: '#' , n
+  ]
+  leave: aTarget from: nick on: ch [
+    | n |
+    n := self channelName: aTarget.
+    (n isNil or: [(self channel: n) isNil]) ifTrue: [^self send: (SError new text: 'no channel ' , aTarget printString; yourself) to: ch].
+    lock critical: [((self channel: n) at: 2) remove: nick ifAbsent: [nil]. self saveChannels].
+    (lock critical: [sessions at: nick ifAbsent: [#()]]) do: [:s | self send: (SLeft new channel: '#' , n; yourself) to: s channel].
+    self deliver: (self channelInfo: n) in: '#' , n
+  ]
+  topic: msg from: nick on: ch [
+    | n |
+    n := self channelName: msg channel.
+    (n notNil and: [(self keyOf: msg channel for: nick) notNil]) ifFalse: [^self send: (SError new text: 'not a member of ' , msg channel printString; yourself) to: ch].
+    lock critical: [(self channel: n) at: 1 put: msg topic. self saveChannels].
+    self deliver: (self channelInfo: n) in: '#' , n
+  ]
+  post: msg from: nick on: ch [
+    | key m |
+    key := lock critical: [self keyOf: msg target for: nick].
+    key isNil ifTrue: [^self send: (SError new text: 'cannot post to ' , msg target printString; yourself) to: ch].
+    msg text isEmpty ifTrue: [^self send: (SError new text: 'empty message'; yourself) to: ch].
+    m := lock critical: [
+      (msg replyTo notNil and: [(self find: msg replyTo in: key) isNil]) ifTrue: [nil] ifFalse: [
+        m := SMessage new id: nextId; target: key; author: nick; time: Fs wallClock first; text: msg text; replyTo: msg replyTo; reactions: #(); yourself.
+        nextId := nextId + 1.
+        self remember: m in: key.
+        self appendLog: m.
+        m]].
+    m isNil ifTrue: [^self send: (SError new text: 'no message ' , msg replyTo printString; yourself) to: ch].
+    self deliver: m in: key
+  ]
+  react: msg from: nick on: ch [
+    | key m r |
+    key := lock critical: [self keyOf: msg target for: nick].
+    key isNil ifTrue: [^self send: (SError new text: 'cannot react in ' , msg target printString; yourself) to: ch].
+    r := lock critical: [
+      m := self find: msg id in: key.
+      m isNil ifTrue: [nil] ifFalse: [ | rs e |
+        rs := (m reactions collect: [:x | x asOrderedCollection]) asOrderedCollection.
+        e := rs detect: [:x | x first = msg emoji] ifNone: [nil].
+        e isNil ifTrue: [rs add: (OrderedCollection with: msg emoji with: nick)] ifFalse: [
+          (e includes: nick) ifTrue: [e remove: nick] ifFalse: [e add: nick].
+          e size = 1 ifTrue: [rs remove: e]].
+        m reactions: (rs collect: [:x | x asArray]) asArray.
+        self appendLog: (SReactions new target: key; id: m id; reactions: m reactions; yourself).
+        SReactions new target: key; id: m id; reactions: m reactions; yourself]].
+    r isNil ifTrue: [^self send: (SError new text: 'no message ' , msg id printString; yourself) to: ch].
+    self deliver: r in: key
+  ]
+  history: msg for: nick on: ch [
+    | key ms sel |
+    key := lock critical: [self keyOf: msg target for: nick].
+    key isNil ifTrue: [^self send: (SError new text: 'cannot read ' , msg target printString; yourself) to: ch].
+    ms := lock critical: [(self conv: key) asArray].
+    sel := msg before isNil ifTrue: [ms] ifFalse: [ms select: [:m | m id < msg before]].
+    self send: (SHistory new target: msg target;
+      messages: ((sel copyFrom: (sel size - msg count + 1 max: 1) to: sel size) collect: [:m | m copyWithTarget: msg target]);
+      more: sel size > msg count; yourself) to: ch
+  ]
+  password: msg for: nick on: ch [
+    | ok |
+    ok := lock critical: [(self checkPassword: msg old for: nick) and: [msg new size >= 4]].
+    ok ifFalse: [^self send: (SError new text: 'password not changed'; yourself) to: ch].
+    lock critical: [self setPassword: msg new for: nick].
+    self send: (SOk new text: 'password changed'; yourself) to: ch
+  ]
+]
+
+"une session : un client connecté (pseudo, canal d'objets) ; limite de débit (30 requêtes / 10 s)"
+Object subclass: ChatSession [
+  | nick channel stamps |
+  nick: n channel: c [ nick := n. channel := c. stamps := OrderedCollection new ]
+  nick [ ^nick ]
+  channel [ ^channel ]
+  close [ channel close ]
+  allow [
+    | now |
+    now := Delay millisecondClock.
+    [stamps notEmpty and: [now - stamps first > 10000]] whileTrue: [stamps removeFirst].
+    stamps size >= 30 ifTrue: [^false].
+    stamps add: now.
+    ^true
+  ]
+]

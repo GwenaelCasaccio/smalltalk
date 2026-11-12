@@ -726,7 +726,8 @@ pub fn cert_gen(hosts: &str) -> Result<(String, String, String), String> {
 }
 
 // --- réseau simulé (MemFs) : déterministe, pas de thread ; une connexion vers un port sans serveur
-// est refusée ; TLS simulé (empreinte du « certificat » = SHA-256 de `memfs:PORT`), épingle vérifiée
+// est refusée ; TLS simulé (empreinte du « certificat » = SHA-256 du chemin du certificat, ou de
+// `memfs:PORT` sans certificat), épingle vérifiée
 #[derive(Default)]
 struct MemSock {
     inbound: Vec<u8>,
@@ -770,7 +771,11 @@ impl MemNet {
         if self.listeners.values().any(|l| l.port == port) {
             return (-98, b"address in use".to_vec());
         }
-        let fp = option(opts, "tls").map(|_| Self::fingerprint_of(port));
+        // empreinte stable pour un même certificat (redémarrage sur un autre port), sinon par port
+        let fp = option(opts, "tls").map(|_| match option(opts, "cert") {
+            Some(c) if !c.is_empty() => sha256_hex(format!("memfs-cert-file:{c}").as_bytes()),
+            _ => Self::fingerprint_of(port),
+        });
         let id = self.next_id();
         self.listeners.insert(id, MemListener { port, pending: VecDeque::new(), fingerprint: fp });
         (id as i64, Vec::new())
@@ -788,7 +793,7 @@ impl MemNet {
             None => sock.error = Some("connection refused".into()),
             Some(lid) => {
                 let tls = option(opts, "tls").is_some();
-                let fp = Self::fingerprint_of(port);
+                let fp = self.listeners[&lid].fingerprint.clone().unwrap_or_default();
                 let pin = option(opts, "pin");
                 if tls && self.listeners[&lid].fingerprint.is_none() {
                     sock.error = Some("tls handshake failed (server is not tls)".into());

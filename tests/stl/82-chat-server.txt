@@ -1,0 +1,42 @@
+'account exists: alice'
+'invalid nick: 'Ali Ce''
+true
+'bad nick or password'
+'bad nick or password'
+('alice' ('#general' ) 'st-chat' )
+('alice' )
+('#general' )
+('alice' )
+(1 '#general' 'alice' 'bonjour à tous' )
+1
+1
+'no message 999'
+('@alice' 'alice' 'psst' )
+'@bob'
+'cannot post to '@personne''
+((':+1:' 'bob' ) )
+((':+1:' 'bob' ) )
+((':+1:' 'bob' 'alice' ) )
+((':+1:' 'alice' ) )
+('bonjour à tous' 'salut' )
+false
+((2 ) true )
+('@alice'->'psst' )
+('#dev' ('alice' ) )
+'cannot post to '#dev''
+'le développement'
+'invalid channel '#Pas Bon''
+(('#dev' 'le développement' 1 ) ('#general' '' 2 ) )
+'#dev'
+'password changed'
+'password not changed'
+'slow down'
+''
+nil
+SPong
+('alice' 'bob' )
+true
+('#general' )
+(1->((':+1:' 'alice' ) ) 2->() )
+4
+true
