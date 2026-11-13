@@ -33,5 +33,5 @@ true
 'db: bad record: trailing bytes'
 'db: bad record: trailing bytes'
 'db: bad record: integer too long'
-'db: unknown class Disparue'
+a DbUnknown(Disparue)
 'db: duplicate class id 1'

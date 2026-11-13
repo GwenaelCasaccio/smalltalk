@@ -1,0 +1,11 @@
+('Ada' 36 nil )
+293
+(#DbNewName 5 )
+('a DbUnknown(DbGone)' 'DbGone' 1 'deux' ('a' 'b' ) )
+((4 5 ) )
+'db: no stored field zz in DbGone'
+'db: cannot store instances of DbUnknown'
+(3 2 )
+(0 2 )
+('Ada' 293 #DbNewName 5 'DbGone' )
+('Ada' 293 )

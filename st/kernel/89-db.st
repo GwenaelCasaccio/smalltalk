@@ -27,6 +27,10 @@ Error subclass: DbError [ ]
 Behavior extend [
   "les instances peuvent-elles être enregistrées dans une base ?"
   dbStorable [ ^true ]
+  "évolution du schéma (étape 12) : champs renommés depuis leur enregistrement ({'ancien' -> 'nouveau'})"
+  dbRenamedFields [ ^#() ]
+  "anciens noms de la classe (ses instances enregistrées sous ces noms sont les siennes)"
+  dbFormerNames [ ^#() ]
   "variables d'instance non enregistrées (caches…) : relues à nil"
   dbTransientFieldNames [ ^#() ]
   "format des instances : 0 pointeurs, 1 octets, 2 mots"
@@ -64,7 +68,42 @@ Dictionary class extend [ emptyMarker [ ^Empty ] ]
 
 "Après le chargement de tout un graphe : un objet dont l'état dépend de la session (hachages par
  identité) se remet en ordre ; vrai s'il a changé quelque chose"
-Object extend [ dbAfterLoad [ ^false ] ]
+Object extend [
+  dbAfterLoad [ ^false ]
+  "objet chargé d'une forme enregistrée différente de sa classe actuelle (champs ajoutés, retirés,
+   renommés, classe renommée) : oldFields (DbOldFields) donne toutes les valeurs enregistrées, sous
+   leurs anciens noms ; les champs vivants sont déjà remplis par nom (renommages compris)"
+  dbMigrateFrom: oldFields [ ^self ]
+]
+
+"valeurs d'un enregistrement sous leurs noms enregistrés (migrations)"
+Object subclass: DbOldFields [
+  | className names values |
+  DbOldFields class >> className: aString names: anArray values: vals [ ^self new setClassName: aString names: anArray values: vals ]
+  setClassName: aString names: anArray values: vals [ className := aString. names := anArray. values := vals ]
+  className [ ^className ]
+  fieldNames [ ^names ]
+  includes: aName [ ^names includes: aName asString ]
+  at: aName ifAbsent: aBlock [ | i | i := names indexOf: aName asString. ^i = 0 ifTrue: [aBlock value] ifFalse: [values at: i] ]
+  at: aName [ ^self at: aName ifAbsent: [DbError signal: 'db: no stored field ' , aName asString , ' in ' , className] ]
+  keysAndValuesDo: aBlock [ 1 to: names size do: [:i | aBlock value: (names at: i) value: (values at: i)] ]
+  printOn: aStream [ aStream nextPutAll: 'DbOldFields('; nextPutAll: className; nextPut: $) ]
+]
+
+"objet enregistré dont la classe n'existe plus (ni sous un ancien nom) : consultable, pas
+ enregistrable (la classe d'origine serait perdue)"
+Object subclass: DbUnknown [
+  | className fields indexed |
+  DbUnknown class >> dbStorable [ ^false ]
+  setClassName: aString fields: oldFields indexed: anObject [ className := aString. fields := oldFields. indexed := anObject ]
+  className [ ^className ]
+  "les valeurs enregistrées (DbOldFields)"
+  fields [ ^fields ]
+  fieldNamed: aName [ ^fields at: aName ]
+  "partie indexée : Array (pointeurs, mots) ou String (octets), nil s'il n'y en a pas"
+  indexed [ ^indexed ]
+  printOn: aStream [ aStream nextPutAll: 'a DbUnknown('; nextPutAll: className; nextPut: $) ]
+]
 "les références directes d'une instance sont chargées avec elle (son dbAfterLoad écrit dedans :
  chargées plus tard, elles seraient déjà surveillées et passeraient pour modifiées)"
 Behavior extend [ dbLoadsReferences [ ^false ] ]
@@ -84,12 +123,16 @@ Dictionary extend [
 
 "forme d'une classe dans une base"
 Object subclass: DbClassInfo [
-  | id className fieldNames format liveClass liveIvars slots map |
+  | id className fieldNames format liveClass liveIvars slots map outdated |
   DbClassInfo class >> id: n className: aString fieldNames: names format: f [
     ^self new setId: n className: aString fieldNames: names format: f
   ]
   DbClassInfo class >> fromData: anArray [
     ^self id: (anArray at: 1) className: (anArray at: 2) fieldNames: (anArray at: 3) format: (anArray at: 4)
+  ]
+  "classe qui déclare ce nom parmi ses anciens noms, ou nil"
+  DbClassInfo class >> classFormerlyNamed: aName [
+    ^Smalltalk allClasses detect: [:c | c dbFormerNames anySatisfy: [:x | x asString = aName]] ifNone: [nil]
   ]
   "forme actuelle d'une classe vivante : champs enregistrés = variables moins les transitoires"
   DbClassInfo class >> fieldNamesOf: aClass [
@@ -112,31 +155,62 @@ Object subclass: DbClassInfo [
   matches: aClass [
     | iv |
     iv := aClass instVarAt: 7.
-    (liveClass == aClass and: [liveIvars == iv]) ifTrue: [^true].
+    "liée pour décoder ne veut pas dire identique : une forme dépassée est liée aussi"
+    (liveClass == aClass and: [liveIvars == iv and: [outdated == false]]) ifTrue: [^true].
     (className = aClass name asString and: [format = aClass dbFormat
       and: [fieldNames = (DbClassInfo fieldNamesOf: aClass)]]) ifFalse: [^false].
     self bindTo: aClass.
     ^true
   ]
-  "rangs : slots = case vivante de chaque champ enregistré (0 = absent de la classe vivante)"
+  "rangs : slots = case vivante de chaque champ enregistré, renommages de la classe compris (0 =
+   absent de la classe vivante) ; outdated = la forme enregistrée n'est plus celle de la classe"
   bindTo: aClass [
-    | live |
+    | live renames |
     live := aClass allInstVarNames asArray.
-    slots := fieldNames collect: [:n | live indexOf: n].
+    renames := aClass dbRenamedFields.
+    slots := fieldNames collect: [:n | | r |
+      r := renames detect: [:a | a key asString = n] ifNone: [nil].
+      live indexOf: (r isNil ifTrue: [n] ifFalse: [r value asString])].
+    outdated := className ~= aClass name asString or: [fieldNames ~= (DbClassInfo fieldNamesOf: aClass)].
     liveClass := aClass.
     liveIvars := aClass instVarAt: 7
   ]
-  "classe vivante de ce nom (DbError si elle n'existe plus ou a changé de format)"
-  liveClass [
+  "classe vivante de ce nom, ou qui l'a porté (dbFormerNames) ; nil si aucune ; DbError si son
+   format a changé"
+  liveClassOrNil [
     | c |
     (liveClass notNil and: [liveIvars == (liveClass instVarAt: 7)]) ifTrue: [^liveClass].
     c := Smalltalk at: className asSymbol ifAbsent: [nil].
-    (c notNil and: [c isClass]) ifFalse: [^DbError signal: 'db: unknown class ' , className].
+    (c notNil and: [c isClass]) ifFalse: [c := DbClassInfo classFormerlyNamed: className].
+    c isNil ifTrue: [^nil].
     c dbFormat = format ifFalse: [^DbError signal: 'db: format of ' , className , ' changed'].
     self bindTo: c.
     ^c
   ]
-  slots [ self liveClass. ^slots ]
+  "classe vivante (DbError si elle n'existe plus)"
+  liveClass [
+    | c |
+    (liveClass notNil and: [liveIvars == (liveClass instVarAt: 7)]) ifTrue: [^liveClass].
+    c := self liveClassOrNil.
+    c isNil ifTrue: [^DbError signal: 'db: unknown class ' , className].
+    ^c
+  ]
+  "la classe n'existe plus"
+  isMissing [ ^self liveClassOrNil isNil ]
+  "forme enregistrée différente de la classe actuelle (ou classe disparue)"
+  isOutdated [ ^self liveClassOrNil isNil or: [outdated] ]
+  slots [
+    (liveClass notNil and: [liveIvars == (liveClass instVarAt: 7)]) ifTrue: [^slots].
+    self liveClass.
+    ^slots
+  ]
+  "rangs des champs (nil si la classe a disparu) : une seule résolution de la classe vivante"
+  slotsOrNil [
+    (liveClass notNil and: [liveIvars == (liveClass instVarAt: 7)]) ifTrue: [^slots].
+    ^self liveClassOrNil isNil ifTrue: [nil] ifFalse: [slots]
+  ]
+  "après slotsOrNil ou liveClass : la forme liée est-elle dépassée ?"
+  boundOutdated [ ^outdated ]
   printOn: aStream [ aStream nextPutAll: 'DbClassInfo('; print: id; space; nextPutAll: className; nextPut: $) ]
 ]
 
@@ -208,7 +282,7 @@ Object subclass: DbSchema [
 
 "encodeur et décodeur d'enregistrements ; un codec sert à une base (son schéma)"
 Object subclass: DbCodec [
-  | schema buf n data pos limit refs resolve lastClass lastInfo |
+  | schema buf n data pos limit refs resolve lastClass lastInfo old |
   DbCodec class >> on: aSchema [ ^self new setSchema: aSchema ]
   setSchema: aSchema [ schema := aSchema. buf := String new: 256 ]
   schema [ ^schema ]
@@ -275,10 +349,18 @@ Object subclass: DbCodec [
     self start: aString resolve: resolveBlock.
     info := schema infoAt: self varint.
     k := self varint.
-    obj := k = 0 ifTrue: [info liveClass basicNew] ifFalse: [info liveClass basicNew: k].
+    obj := self newFor: info size: k.
     self fill: obj info: info size: k.
     ^obj
   ]
+  newFor: info size: k [
+    | c |
+    c := info liveClassOrNil.
+    c isNil ifTrue: [^DbUnknown basicNew].
+    ^k = 0 ifTrue: [c basicNew] ifFalse: [c basicNew: k]
+  ]
+  "après un remplissage : valeurs enregistrées (DbOldFields) si la forme était dépassée, sinon nil"
+  migrationData [ ^old ]
   "remet l'état de anObject à celui des octets, sur place ; faux (rien n'est changé) si la classe ou
    la taille indexée diffère : l'appelant crée alors un nouvel objet (decode:resolve:) et le substitue"
   refresh: anObject from: aString resolve: resolveBlock [
@@ -286,7 +368,7 @@ Object subclass: DbCodec [
     self start: aString resolve: resolveBlock.
     info := schema infoAt: self varint.
     k := self varint.
-    (anObject class == info liveClass and: [anObject basicSize = k]) ifFalse: [resolve := nil. ^false].
+    (info isMissing not and: [anObject class == info liveClass and: [anObject basicSize = k]]) ifFalse: [resolve := nil. ^false].
     "les cases absentes de l'enregistrement (champ nouveau ou transitoire) valent nil"
     1 to: anObject instSize do: [:i | anObject instVarAt: i put: nil].
     self fill: anObject info: info size: k.
@@ -299,7 +381,7 @@ Object subclass: DbCodec [
     self start: aString resolve: nil.
     info := schema infoAt: self varint.
     k := self varint.
-    ^k = 0 ifTrue: [info liveClass basicNew] ifFalse: [info liveClass basicNew: k]
+    ^self newFor: info size: k
   ]
   "remplit un objet créé par instantiate: avec les mêmes octets"
   fill: anObject from: aString resolve: resolveBlock [
@@ -325,12 +407,25 @@ Object subclass: DbCodec [
   ]
   start: aString resolve: aBlock [ data := aString. pos := 1. limit := aString size. resolve := aBlock ]
   fill: obj info: info size: k [
-    | sl f v |
-    sl := info slots.
-    1 to: sl size do: [:i |
-      v := self value.
-      f := sl at: i.
-      f = 0 ifFalse: [obj instVarAt: f put: v]].
+    | sl f v vals |
+    old := nil.
+    sl := info slotsOrNil.
+    sl isNil ifTrue: [^self fillUnknown: obj info: info size: k].
+    info boundOutdated
+      ifTrue: [
+        "forme dépassée : valeurs gardées pour dbMigrateFrom:"
+        vals := Array new: sl size.
+        1 to: sl size do: [:i |
+          v := self value.
+          vals at: i put: v.
+          f := sl at: i.
+          f = 0 ifFalse: [obj instVarAt: f put: v]].
+        old := DbOldFields className: info className names: info fieldNames values: vals]
+      ifFalse: [
+        1 to: sl size do: [:i |
+          v := self value.
+          f := sl at: i.
+          f = 0 ifFalse: [obj instVarAt: f put: v]]].
     k > 0 ifTrue: [
       f := info format.
       f = 0 ifTrue: [1 to: k do: [:i | obj basicAt: i put: self value]].
@@ -343,6 +438,25 @@ Object subclass: DbCodec [
       f = 2 ifTrue: [1 to: k do: [:i | obj basicAt: i put: self value]]].
     pos <= limit ifTrue: [^self fail: 'trailing bytes'].
     resolve := nil.
+    ^obj
+  ]
+  "classe disparue : un DbUnknown avec les valeurs enregistrées"
+  fillUnknown: obj info: info size: k [
+    | vals ix f |
+    vals := Array new: info fieldNames size.
+    1 to: vals size do: [:i | vals at: i put: self value].
+    ix := nil.
+    k > 0 ifTrue: [
+      f := info format.
+      f = 1
+        ifTrue: [
+          pos + k - 1 > limit ifTrue: [^self fail: 'truncated'].
+          ix := data copyFrom: pos to: pos + k - 1.
+          pos := pos + k]
+        ifFalse: [ix := Array new: k. 1 to: k do: [:i | ix at: i put: self value]]].
+    pos <= limit ifTrue: [^self fail: 'trailing bytes'].
+    resolve := nil.
+    obj setClassName: info className fields: (DbOldFields className: info className names: info fieldNames values: vals) indexed: ix.
     ^obj
   ]
   fail: msg [ resolve := nil. ^DbError signal: 'db: bad record: ' , msg ]

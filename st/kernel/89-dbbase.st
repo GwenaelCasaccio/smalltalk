@@ -401,6 +401,13 @@ Object subclass: ObjectDB [
   ]
   "exclusion des commits (et de l'attribution des oids)"
   critical: aBlock [ ^lock critical: aBlock ]
+  allOids [ ^versions keys ]
+  "n° de forme d'une version (lu au début de ses octets)"
+  classIdOf: aRecord [
+    ^(DbReader on: (Fs read: (log pathOf: aRecord segment) at: aRecord offset size: (10 min: aRecord size))) varint
+  ]
+  "réécrit dans la forme actuelle les objets enregistrés sous une forme dépassée : {réécrits. laissés (classe disparue)}"
+  upgrade [ ^self session upgrade: 200 ]
   "commits des autres processus st lus (sans verrou de fichier) ; rend leur nombre"
   catchUp [ ^readOnly ifTrue: [0] ifFalse: [self critical: [log catchUp]] ]
 
@@ -633,7 +640,7 @@ Object subclass: DbSession [
   ]
   noteLoaded: oid [ tick := tick + 1. loadSeq at: oid put: tick. loadedN := loadedN + 1 ]
   loadBatchFrom: oid [
-    | batch bytes recs queue must stubs reals fill |
+    | batch bytes recs queue must stubs reals fill migrations |
     batch := OrderedCollection new.
     bytes := Dictionary new.
     recs := Dictionary new.
@@ -649,21 +656,26 @@ Object subclass: DbSession [
         recs at: o put: r.
         batch add: o.
         refs := (shells refsIn: b) reject: [:x | bytes includesKey: x].
-        (db schema infoAt: (shells classIdOf: b)) liveClass dbLoadsReferences
+        ((db schema infoAt: (shells classIdOf: b)) liveClassOrNil ifNil: [false] ifNotNil: [:c | c dbLoadsReferences])
           ifTrue: [must addAll: refs]
           ifFalse: [queue addAll: refs]]].
     "objets vides, remplis : leurs références vers des objets non chargés sont des stubs"
     reals := batch collect: [:o | shells instantiate: (bytes at: o)].
     fill := DbCodec on: db schema.
-    batch doWithIndex: [:o :k | fill fill: (reals at: k) from: (bytes at: o) resolve: [:r | self resolve: r]].
+    migrations := Dictionary new.
+    batch doWithIndex: [:o :k |
+      fill fill: (reals at: k) from: (bytes at: o) resolve: [:r | self resolve: r].
+      fill migrationData isNil ifFalse: [migrations at: o put: fill migrationData]].
     stubs := batch collect: [:o | objects at: o ifAbsent: [self stubFor: o]].
     stubs asArray primBecomeForward: reals asArray.
-    "désormais objects, oids et toutes les références désignent les objets chargés"
+    "désormais objects, oids et toutes les références désignent les objets chargés ; formes
+     dépassées migrées (avant les rehachages : une migration peut changer un hachage)"
+    migrations keysAndValuesDo: [:o :d | (objects at: o) dbMigrateFrom: d].
     reals do: [:o | o class dbLoadsReferences ifTrue: [hooked add: o]. o dbAfterLoad].
     batch do: [:o | | x |
       x := objects at: o.
       versionOf at: o put: (recs at: o) commit.
-      saved at: o put: (fill encode: x refs: [:y | oids at: y]).
+      saved at: o put: ((x class dbStorable) ifTrue: [fill encode: x refs: [:y | oids at: y]] ifFalse: [bytes at: o]).
       self noteLoaded: o.
       self watch: x]
   ]
@@ -764,7 +776,8 @@ Object subclass: DbSession [
     r := OrderedCollection new.
     self candidates do: [:oid | | o |
       o := objects at: oid.
-      (codec encode: o refs: [:x | oids at: x ifAbsent: [0]]) = (saved at: oid ifAbsent: [nil]) ifFalse: [r add: o]].
+      (o class dbStorable and: [(codec encode: o refs: [:x | oids at: x ifAbsent: [0]]) = (saved at: oid ifAbsent: [nil])])
+        ifFalse: [r add: o]].
     ^r
   ]
   begin [
@@ -798,7 +811,9 @@ Object subclass: DbSession [
     snapshot := last.
     refreshed do: [:o | | oid |
       oid := oids at: o.
-      saved at: oid put: (codec encode: o refs: [:y | oids at: y]).
+      saved at: oid put: (o class dbStorable
+        ifTrue: [codec encode: o refs: [:y | oids at: y]]
+        ifFalse: [db bytesOf: (db recordFor: oid at: last)]).
       self watch: o]
   ]
   "objet de l'oid relu depuis la version r (sur place, ou remplacé si sa taille a changé)"
@@ -811,8 +826,34 @@ Object subclass: DbSession [
     (c refresh: o from: b resolve: [:x | self resolve: x]) ifFalse: [
       fresh := c decode: b resolve: [:x | self resolve: x].
       o becomeForward: fresh].
+    c migrationData isNil ifFalse: [(objects at: oid) dbMigrateFrom: c migrationData].
     versionOf at: oid put: r commit.
     ^objects at: oid
+  ]
+  "--- évolution du schéma (étape 12) : les objets enregistrés sous une forme dépassée sont
+   réécrits dans la forme actuelle (par lots de batch objets, une transaction chacun) ; les objets
+   dont la classe a disparu sont laissés. Rend {réécrits. laissés}"
+  upgrade: batch [
+    | outdated missing done |
+    inTx ifTrue: [^DbError signal: 'db: upgrade inside a transaction'].
+    db catchUp.
+    outdated := OrderedCollection new.
+    missing := 0.
+    (db allOids asArray sort: [:a :b | a <= b]; yourself) do: [:oid | | info |
+      info := db schema infoAt: (db classIdOf: (db latestRecord: oid)).
+      info isMissing
+        ifTrue: [missing := missing + 1]
+        ifFalse: [info isOutdated ifTrue: [outdated add: oid]]].
+    done := 0.
+    [done < outdated size] whileTrue: [| part |
+      part := outdated copyFrom: done + 1 to: (done + batch min: outdated size).
+      db transaction: [
+        part do: [:oid | | o |
+          o := self objectAt: oid.
+          o dbIsStub ifTrue: [o := self fault: o].
+          self touch: o]].
+      done := done + part size].
+    ^{outdated size. missing}
   ]
   "l'objet compte comme écrit par la transaction (conflit si un autre commit l'a modifié)"
   touch: anObject [
@@ -898,7 +939,8 @@ Object subclass: DbSession [
     cands do: [:oid | | o b |
       o := objects at: oid.
       b := saved at: oid ifAbsent: [nil].
-      (codec encode: o refs: [:x | oids at: x ifAbsent: [0]]) = b ifFalse: [
+      "un DbUnknown (classe disparue) ne s'encode pas : il reprend ses octets"
+      (o class dbStorable and: [(codec encode: o refs: [:x | oids at: x ifAbsent: [0]]) = b]) ifFalse: [
         "la reprise elle-même n'est pas une écriture à noter"
         o primDbWatch: false.
         self restore: o]].
