@@ -14,7 +14,8 @@
    (pointeurs : valeurs ; octets : bruts ; mots : entiers).
  Valeur = octet de type : 0 nil, 1 true, 2 false, 3 entier ≥ 0 (varint), 4 entier < 0 (varint de
  -1 - n), 5 caractère (varint), 6 symbole (varint longueur, octets), 7 référence (varint oid),
- 8 classe (nom), 9 métaclasse (nom de la classe), 16 + k entier k de 0 à 239.
+ 8 classe (nom), 9 métaclasse (nom de la classe), 10 case vide d'un dictionnaire (EmptySlot),
+ 16 + k entier k de 0 à 239.
  Valeurs immédiates : nil, booléens, SmallInteger, Character, Symbol, classes ; tout autre objet
  (chaînes comprises : elles ont une identité) est une référence, numérotée par le bloc refs: de
  l'appelant et rendue par son bloc resolve:. Une classe refuse d'être enregistrée par
@@ -58,6 +59,24 @@ Character extend [ dbPutOn: aCodec [ aCodec byte: 5. aCodec varint: self value ]
 Symbol extend [ dbPutOn: aCodec [ aCodec byte: 6. aCodec putBytes: self ] ]
 Class extend [ dbPutOn: aCodec [ aCodec byte: 8. aCodec putBytes: self name ] ]
 Metaclass extend [ dbPutOn: aCodec [ aCodec byte: 9. aCodec putBytes: self soleInstance name ] ]
+EmptySlot extend [ dbPutOn: aCodec [ aCodec byte: 10 ] ]
+Dictionary class extend [ emptyMarker [ ^Empty ] ]
+
+"Après le chargement de tout un graphe : un objet dont l'état dépend de la session (hachages par
+ identité) se remet en ordre ; vrai s'il a changé quelque chose"
+Object extend [ dbAfterLoad [ ^false ] ]
+Dictionary extend [
+  "rehachage sur place (mêmes tableaux) : les hachages d'identité changent d'une session à l'autre"
+  dbAfterLoad [
+    | ks vs |
+    ks := OrderedCollection new. vs := OrderedCollection new.
+    self keysAndValuesDo: [:k :v | ks add: k. vs add: v].
+    1 to: keys size do: [:i | keys at: i put: Empty. values at: i put: nil].
+    count := 0.
+    1 to: ks size do: [:i | self at: (ks at: i) put: (vs at: i)].
+    ^true
+  ]
+]
 
 "forme d'une classe dans une base"
 Object subclass: DbClassInfo [
@@ -247,6 +266,23 @@ Object subclass: DbCodec [
     self fill: anObject info: info size: k.
     ^true
   ]
+  "objet vide (sans état) de la forme et de la taille décrites : premier temps d'un chargement de
+   graphe (cycles) ; fill:from:resolve: le remplit ensuite"
+  instantiate: aString [
+    | info k |
+    self start: aString resolve: nil.
+    info := schema infoAt: self varint.
+    k := self varint.
+    ^k = 0 ifTrue: [info liveClass basicNew] ifFalse: [info liveClass basicNew: k]
+  ]
+  "remplit un objet créé par instantiate: avec les mêmes octets"
+  fill: anObject from: aString resolve: resolveBlock [
+    | info k |
+    self start: aString resolve: resolveBlock.
+    info := schema infoAt: self varint.
+    k := self varint.
+    ^self fill: anObject info: info size: k
+  ]
   "n° de forme d'un enregistrement"
   classIdOf: aString [ self start: aString resolve: nil. ^self varint ]
   "oids référencés par un enregistrement, dans l'ordre (doublons compris)"
@@ -330,6 +366,7 @@ Object subclass: DbCodec [
     t = 4 ifTrue: [^-1 - self varint].
     t = 5 ifTrue: [^Character value: self varint].
     t = 6 ifTrue: [^self bytes asSymbol].
+    t = 10 ifTrue: [^Dictionary emptyMarker].
     (t = 8 or: [t = 9]) ifTrue: [
       c := Smalltalk at: self bytes asSymbol ifAbsent: [nil].
       (c notNil and: [c isClass]) ifFalse: [^self fail: 'unknown class'].

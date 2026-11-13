@@ -90,7 +90,7 @@ Object subclass: DbReader [
 
 "une version d'objet dans le journal : oid, commit de la version précédente, emplacement des octets"
 Object subclass: DbLogRecord [
-  | oid prev segment offset size bytes |
+  | oid prev segment offset size bytes commit |
   DbLogRecord class >> oid: o prev: p bytes: b [ ^self new setOid: o prev: p bytes: b ]
   setOid: o prev: p bytes: b [ oid := o. prev := p. bytes := b. size := b size ]
   oid [ ^oid ]
@@ -102,6 +102,9 @@ Object subclass: DbLogRecord [
   offset [ ^offset ]
   segment: s offset: o [ segment := s. offset := o ]
   forgetBytes [ bytes := nil ]
+  "commit qui a écrit cette version"
+  commit [ ^commit ]
+  commit: n [ commit := n ]
   printOn: aStream [ aStream nextPutAll: 'DbLogRecord(oid '; print: oid; nextPutAll: ' prev '; print: prev; nextPut: $) ]
 ]
 
@@ -296,7 +299,7 @@ Object subclass: DbLog [
     (DbLog sha256: body) = sum ifFalse: [^nil].
     f := DbFrame new.
     ([f readPayload: body keepBytes: keepBytes. true] on: DbError do: [:e | false]) ifFalse: [^nil].
-    f records do: [:r | r segment: s offset: pos + 8 + r offset].
+    f records do: [:r | r segment: s offset: pos + 8 + r offset. r commit: f commit].
     f segment: s position: pos size: n + 40.
     ^f
   ]
@@ -369,7 +372,7 @@ Object subclass: DbLog [
     Fs append: p with: w contents.
     self fsync: p.
     at := pl value.
-    aFrame records doWithIndex: [:r :i | r segment: segments last offset: pos + 8 + (at at: i)].
+    aFrame records doWithIndex: [:r :i | r segment: segments last offset: pos + 8 + (at at: i). r commit: aFrame commit].
     aFrame segment: segments last position: pos size: w size.
     endSize := pos + w size.
     lastCommit := aFrame commit.

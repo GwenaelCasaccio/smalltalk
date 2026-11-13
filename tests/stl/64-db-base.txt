@@ -1,0 +1,30 @@
+(nil 0 nil )
+(1 1 17 true true )
+nil
+(2 'Alice' 30 'Bob' )
+true
+#a
+#b
+(true false true )
+(nil true 42 -7 $x #sym DbPerson )
+(#index #misc #pair #people )
+nil
+(DbPerson )
+2
+(14 )
+true
+3
+(DbPerson(Alice) DbPerson(Bob) DbPerson(Carol) )
+31
+('Alice' 3 true false )
+true
+nil
+('db: cannot store instances of BlockClosure' 3 false )
+4
+true
+'Fred'
+99
+('Alice' 99 nil )
+1
+'texte'
+'db: root is not a Dictionary'

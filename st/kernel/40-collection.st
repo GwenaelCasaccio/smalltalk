@@ -356,9 +356,12 @@ Collection subclass: OrderedCollection [
  identityHash et == dans IdentityDictionary). Le hachage est mélangé (multiplication par une
  constante impaire) : des clés consécutives (SmallIntegers, numéros d'objet) ne forment pas de
  longue suite de cases occupées."
+"marqueur des cases vides des dictionnaires (une classe à lui : une base objet le reconnaît)"
+Object subclass: EmptySlot [ printOn: aStream [ aStream nextPutAll: 'an EmptySlot' ] ]
+
 Collection subclass: Dictionary [
   | keys values count |
-  Empty := Object new.
+  Empty := EmptySlot new.
   Dictionary class >> new [ ^self basicNew init: 8 ]
   Dictionary class >> new: n [ | c | c := 8. [c < (n * 2)] whileTrue: [c := c * 2]. ^self basicNew init: c ]
   init: n [ keys := Array new: n withAll: Empty. values := Array new: n. count := 0 ]
