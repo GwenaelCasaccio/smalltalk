@@ -1,0 +1,20 @@
+(12 10 ('index-0000000005' 'index-0000000010' ) )
+((1 1217 10 ) 12 11 (1 2 3 4 5 6 7 8 9 10 11 ) )
+((1 599 5 ) 11 )
+(nil 11 11 )
+(12 ('index-0000000012' ) )
+100
+(6 true )
+('CURRENT' 'gen-000001' 'lock' 'users' )
+'gen-000001'
+('index-0000000001' 'log-000001' )
+'db: closed'
+(1 'x30' false true )
+42
+42
+(7 ('CURRENT' 'gen-000002' 'lock' 'users' ) 'gen-000002' )
+42
+'db: database in use (compaction needs exclusive access)'
+42
+(('CURRENT' 'gen-000003' 'lock' 'users' ) 'gen-000003' )
+'db: no database in /absente'

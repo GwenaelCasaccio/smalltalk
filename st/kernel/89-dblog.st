@@ -92,7 +92,12 @@ Object subclass: DbReader [
 Object subclass: DbLogRecord [
   | oid prev segment offset size bytes commit |
   DbLogRecord class >> oid: o prev: p bytes: b [ ^self new setOid: o prev: p bytes: b ]
-  setOid: o prev: p bytes: b [ oid := o. prev := p. bytes := b. size := b size ]
+  "version d'un point de reprise (sans ses octets)"
+  DbLogRecord class >> oid: o prev: p segment: s offset: off size: n commit: c [
+    ^(self new setOid: o prev: p bytes: nil) setSize: n; segment: s offset: off; commit: c; yourself
+  ]
+  setOid: o prev: p bytes: b [ oid := o. prev := p. bytes := b. size := b isNil ifTrue: [0] ifFalse: [b size] ]
+  setSize: n [ size := n ]
   oid [ ^oid ]
   prev [ ^prev ]
   bytes [ ^bytes ]
@@ -181,7 +186,7 @@ Object subclass: DbFrame [
 ]
 
 Object subclass: DbLog [
-  | dir segments lastCommit endSize sync segmentLimit keepBytes listener |
+  | dir segments lastCommit endSize sync segmentLimit keepBytes listener lockFile start |
   Header := nil.
   MaxFrame := 8388608.
   DbLog class >> header [ ^Header ifNil: [Header := 'ODBLOG1' , (String with: (Character value: 10))] ]
@@ -194,6 +199,12 @@ Object subclass: DbLog [
   ]
   "ouvre (crée si besoin) le journal du répertoire, après reprise"
   DbLog class >> open: aDirectory [ ^self new setDir: aDirectory; recover; yourself ]
+  "journal du répertoire aDirectory, verrou lockPath ; start = point de reprise {segment. position.
+   commit} (étape 11) : ce qui le précède est tenu pour bon, seule la suite est relue ; nil, ou un
+   point qui ne correspond pas au journal : tout est relu (usedStart = nil)"
+  DbLog class >> open: aDirectory lockPath: lockPath after: start [
+    ^self new setDir: aDirectory; lockFile: lockPath; start: start; recover; yourself
+  ]
   "répertoire parent d'un chemin absolu"
   DbLog class >> parentOf: p [
     | i |
@@ -212,6 +223,10 @@ Object subclass: DbLog [
       r basicAt: i put: v].
     ^r
   ]
+  lockFile: aPath [ lockFile := aPath ]
+  start: aPoint [ start := aPoint ]
+  "point de reprise utilisé à l'ouverture, ou nil"
+  usedStart [ ^start ]
   setDir: aDirectory [
     dir := Fs absolute: aDirectory.
     sync := true.
@@ -228,7 +243,7 @@ Object subclass: DbLog [
   "tests : sans fsync, une coupure garde ce que MemFs veut bien"
   sync: aBoolean [ sync := aBoolean ]
   pathOf: n [ ^dir , '/' , (DbLog segmentName: n) ]
-  lockPath [ ^dir , '/lock' ]
+  lockPath [ ^lockFile ifNil: [dir , '/lock'] ]
   fsync: p [ sync ifTrue: [Fs fsync: p] ]
   corrupt: msg [ ^DbError signal: 'db: corrupt log: ' , msg ]
 
@@ -248,9 +263,15 @@ Object subclass: DbLog [
     segments sort: [:a :b | a <= b].
     1 to: segments size do: [:i | (segments at: i) = i ifFalse: [^self corrupt: 'missing segment ' , i printString]].
     lastCommit := 0.
-    segments isEmpty ifTrue: [^self newSegment].
+    segments isEmpty ifTrue: [start := nil. ^self newSegment].
     last := segments last.
-    segments do: [:s | self scanSegment: s last: s = last do: nil]
+    "point de reprise : son segment existe et contient sa position"
+    (start notNil and: [(start at: 1) <= last and: [(Fs size: (self pathOf: (start at: 1))) >= (start at: 2)]])
+      ifFalse: [start := nil].
+    start isNil ifTrue: [^segments do: [:s | self scanSegment: s last: s = last from: DbLog header size do: nil]].
+    lastCommit := start at: 3.
+    (start at: 1) to: last do: [:s |
+      self scanSegment: s last: s = last from: (s = (start at: 1) ifTrue: [start at: 2] ifFalse: [DbLog header size]) do: nil]
   ]
   newSegment [
     | n p |
@@ -263,18 +284,18 @@ Object subclass: DbLog [
     endSize := DbLog header size
   ]
   "parcourt les trames du segment s ; dans le dernier, une fin déchirée est coupée"
-  scanSegment: s last: isLast do: aBlock [
+  scanSegment: s last: isLast from: startPos do: aBlock [
     | p size pos f |
     p := self pathOf: s.
     size := Fs size: p.
-    size < DbLog header size ifTrue: [
+    (startPos = DbLog header size and: [size < DbLog header size]) ifTrue: [
       isLast ifFalse: [^self corrupt: 'short segment ' , s printString].
       "en-tête déchiré : segment réécrit vide"
       Fs write: p with: DbLog header.
       self fsync: p.
       ^endSize := DbLog header size].
     (Fs read: p at: 0 size: DbLog header size) = DbLog header ifFalse: [^self corrupt: 'bad header in segment ' , s printString].
-    pos := DbLog header size.
+    pos := startPos.
     [pos < size] whileTrue: [
       f := self frameAt: pos in: s size: size.
       f isNil ifTrue: [
@@ -330,18 +351,20 @@ Object subclass: DbLog [
   "chaque commit, dans l'ordre, depuis le début"
   framesDo: aBlock [ self framesFrom: 1 do: aBlock ]
   "chaque commit à partir du segment s (sans les octets des versions : keepBytes: false)"
-  framesFrom: s do: aBlock [
+  framesFrom: s do: aBlock [ self framesFrom: s position: DbLog header size after: 0 do: aBlock ]
+  "chaque commit à partir de la position pos du segment s, le précédent étant le commit c"
+  framesFrom: s position: pos after: c do: aBlock [
     | saved |
     saved := lastCommit.
-    lastCommit := 0.
-    [s to: segments size do: [:i | self scanReadOnly: i do: aBlock]]
+    lastCommit := c.
+    [s to: segments size do: [:i | self scanReadOnly: i from: (i = s ifTrue: [pos] ifFalse: [DbLog header size]) do: aBlock]]
       ensure: [lastCommit := saved]
   ]
-  scanReadOnly: s do: aBlock [
+  scanReadOnly: s from: startPos do: aBlock [
     | p size pos f |
     p := self pathOf: s.
     size := s = segments size ifTrue: [endSize] ifFalse: [Fs size: p].
-    pos := DbLog header size.
+    pos := startPos.
     [pos < size] whileTrue: [
       f := self frameAt: pos in: s size: size.
       f isNil ifTrue: [^self corrupt: 'bad frame in segment ' , s printString , ' at ' , pos printString].

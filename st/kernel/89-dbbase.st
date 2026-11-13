@@ -86,12 +86,17 @@ DbError subclass: CommitConflict [
 ]
 
 Object subclass: ObjectDB [
-  | dir log schema versions commitOids nextOid lock sessions readOnly closed |
+  | dir log schema versions commitOids nextOid lock sessions readOnly closed users gen lastCheckpoint |
   Open := nil.
   Registry := nil.
   Capacity := 65536.
   FaultBatch := 64.
   Retries := 10.
+  "relire une trame coûte ≈ 36 ms : au plus 100 trames à relire à l'ouverture"
+  CheckpointEvery := 100.
+  "un point de reprise est écrit tous les n commits (nil = jamais automatiquement)"
+  ObjectDB class >> checkpointEvery [ ^CheckpointEvery ]
+  ObjectDB class >> checkpointEvery: n [ CheckpointEvery := n ]
   "objets chargés au plus par un défaut de stub (lui et ceux qu'il atteint, en largeur)"
   ObjectDB class >> faultBatch [ ^FaultBatch ]
   ObjectDB class >> faultBatch: n [ FaultBatch := n max: 1 ]
@@ -113,12 +118,106 @@ Object subclass: ObjectDB [
   "instance privée en écriture (hors du registre) : comme un autre processus st sur le même
    répertoire (tests)"
   ObjectDB class >> openUnshared: aDirectory [ ^self newOn: (Fs absolute: aDirectory) readOnly: false ]
-  ObjectDB class >> newOn: aPath readOnly: aBoolean [
+  ObjectDB class >> newOn: aPath readOnly: aBoolean [ ^self newOn: aPath readOnly: aBoolean shared: true ]
+  "shared : prend le verrou partagé users (toute instance ouverte ; le compactage le prend exclusif)"
+  ObjectDB class >> newOn: aPath readOnly: aBoolean shared: aFlag [
     | db |
     self prepareBarrier.
-    db := self new setDir: aPath readOnly: aBoolean.
+    db := self new setDir: aPath readOnly: aBoolean shared: aFlag.
     self openDatabases add: db.
     ^db
+  ]
+  "ferme les instances de cette session Smalltalk sur le répertoire"
+  ObjectDB class >> closeAllOn: aDirectory [
+    | p |
+    p := Fs absolute: aDirectory.
+    (self openDatabases select: [:db | db directory = p]) do: [:db | db close]
+  ]
+  "répertoire de la génération courante du journal (fichier CURRENT ; sans lui, la base elle-même)"
+  ObjectDB class >> generationDirOf: aPath [
+    | c |
+    (Fs exists: aPath , '/CURRENT') ifFalse: [^aPath].
+    c := (Fs read: aPath , '/CURRENT') trimSeparators.
+    ^aPath , '/' , c
+  ]
+  "--- compactage (étape 11) : ne garde que la dernière version des objets atteignables depuis la
+   racine, dans une nouvelle génération du journal (gen-NNNNNN, commits renumérotés à partir de 1,
+   trames d'au plus 4 Mo), avec son point de reprise ; puis CURRENT désigne la nouvelle génération
+   (temporaire, fsync, renommage, fsync) et l'ancienne est supprimée. Une coupure avant la bascule
+   laisse l'ancienne intacte (les restes sont nettoyés au compactage suivant), après, la nouvelle.
+   Exige l'accès exclusif : les instances de cette session Smalltalk sont fermées, et aucun autre
+   processus ne doit avoir la base ouverte (verrou users, sinon DbError). Les oids sont gardés.
+   Rend {objets gardés. octets avant. octets après}."
+  ObjectDB class >> compact: aDirectory [
+    | p excl |
+    p := Fs absolute: aDirectory.
+    self closeAllOn: p.
+    (Fs exists: p) ifFalse: [^DbError signal: 'db: no database in ' , p].
+    excl := Fs tryLock: p , '/users' exclusive: true.
+    excl isNil ifTrue: [^DbError signal: 'db: database in use (compaction needs exclusive access)'].
+    ^[self compactLocked: p] ensure: [excl release]
+  ]
+  ObjectDB class >> compactLocked: p [
+    | reader oldGen codec seen queue order n newName newDir newLog frame sz before after w |
+    reader := self new setDir: p readOnly: true shared: false.
+    oldGen := reader generationDirectory.
+    before := self logBytesIn: oldGen.
+    "objets atteignables depuis la racine, en largeur"
+    codec := DbCodec on: reader schema.
+    seen := Set new. queue := OrderedCollection new. order := OrderedCollection new.
+    (reader includesOid: 1) ifTrue: [queue add: 1].
+    [queue isEmpty] whileFalse: [| oid |
+      oid := queue removeFirst.
+      (seen includes: oid) ifFalse: [
+        seen add: oid.
+        order add: oid.
+        (codec refsIn: (reader bytesOf: (reader latestRecord: oid))) do: [:r | (seen includes: r) ifFalse: [queue add: r]]]].
+    "génération suivante ; restes d'un compactage interrompu supprimés"
+    n := oldGen = p ifTrue: [0] ifFalse: [(oldGen copyFrom: oldGen size - 5 to: oldGen size) asInteger].
+    newName := 'gen-' , (self pad: n + 1 width: 6).
+    newDir := p , '/' , newName.
+    (Fs names: p) do: [:x | ((x startsWith: 'gen-') and: [(p , '/' , x) ~= oldGen]) ifTrue: [self removeFlatDirectory: p , '/' , x]].
+    Fs mkdir: newDir.
+    Fs fsync: p.
+    newLog := DbLog open: newDir lockPath: p , '/lock' after: nil.
+    frame := DbFrame new.
+    frame infos: (reader schema infos).
+    sz := 0.
+    order do: [:oid | | b |
+      b := reader bytesOf: (reader latestRecord: oid).
+      frame addOid: oid prev: 0 bytes: b.
+      sz := sz + b size + 16.
+      sz > 4194304 ifTrue: [newLog append: frame. frame := DbFrame new. sz := 0]].
+    frame records isEmpty ifFalse: [newLog append: frame].
+    after := self logBytesIn: newDir.
+    "bascule"
+    Fs write: p , '/CURRENT.tmp' with: newName.
+    Fs fsync: p , '/CURRENT.tmp'.
+    Fs rename: p , '/CURRENT.tmp' to: p , '/CURRENT'.
+    Fs fsync: p.
+    "ancienne génération"
+    oldGen = p
+      ifTrue: [(Fs names: p) do: [:x | ((x startsWith: 'log-') or: [x startsWith: 'index-']) ifTrue: [Fs unlink: p , '/' , x]]]
+      ifFalse: [self removeFlatDirectory: oldGen].
+    Fs fsync: p.
+    "point de reprise de la nouvelle génération"
+    w := self new setDir: p readOnly: false shared: false.
+    w checkpoint.
+    ^{order size. before. after}
+  ]
+  "octets des segments du journal d'un répertoire de génération"
+  ObjectDB class >> logBytesIn: aDir [
+    | t |
+    t := 0.
+    (Fs names: aDir) do: [:x | (x startsWith: 'log-') ifTrue: [t := t + (Fs size: aDir , '/' , x)]].
+    ^t
+  ]
+  ObjectDB class >> pad: n width: w [ | s | s := n printString. ^(String new: (w - s size max: 0) withAll: $0) , s ]
+  "supprime les fichiers d'un répertoire (sans sous-répertoires) puis le répertoire"
+  ObjectDB class >> removeFlatDirectory: aPath [
+    (Fs exists: aPath) ifFalse: [^self].
+    (Fs names: aPath) do: [:n | Fs unlink: aPath , '/' , n].
+    Fs rmdir: aPath
   ]
   ObjectDB class >> registry [ ^Registry ifNil: [Registry := Dictionary new] ]
   ObjectDB class >> openDatabases [ ^Open ifNil: [Open := OrderedCollection new] ]
@@ -157,10 +256,14 @@ Object subclass: ObjectDB [
     mine isNil ifFalse: [^DbError new signal: mine]
   ]
 
-  setDir: aPath readOnly: aBoolean [
+  setDir: aPath readOnly: aBoolean shared: aFlag [
+    | cp |
     dir := aPath.
     readOnly := aBoolean.
-    log := DbLog open: dir.
+    (Fs exists: dir) ifFalse: [[Fs mkdir: dir] on: FileError do: [:e | (Fs isDirectory: dir) ifFalse: [e pass]]].
+    "un compactage en cours tient ce verrou exclusif"
+    users := aFlag ifTrue: [Fs lock: dir , '/users' exclusive: false timeoutMs: 10000] ifFalse: [nil].
+    gen := ObjectDB generationDirOf: dir.
     schema := DbSchema new.
     versions := Dictionary new.
     commitOids := Dictionary new.
@@ -168,7 +271,12 @@ Object subclass: ObjectDB [
     lock := Semaphore forMutualExclusion.
     sessions := IdentityDictionary new.
     closed := false.
-    self readLog.
+    cp := self readCheckpoint.
+    log := DbLog open: gen lockPath: dir , '/lock' after: (cp isNil ifTrue: [nil] ifFalse: [cp at: 1]).
+    lastCheckpoint := 0.
+    (cp notNil and: [log usedStart notNil])
+      ifTrue: [self installCheckpoint: (cp at: 2)]
+      ifFalse: [self readLog].
     "commits des autres processus, lus par catchUp"
     log listener: [:f | self noteFrame: f]
   ]
@@ -183,8 +291,113 @@ Object subclass: ObjectDB [
     closed ifTrue: [^self].
     ObjectDB distributeDirty.
     closed := true.
+    users isNil ifFalse: [users release].
     ObjectDB openDatabases remove: self ifAbsent: [nil].
     (ObjectDB registry at: dir ifAbsent: [nil]) == self ifTrue: [ObjectDB registry removeKey: dir]
+  ]
+  generationDirectory [ ^gen ]
+  "--- points de reprise (étape 11) : fichier index-NNNNNNNNNN de la génération : 'ODBIDX1' + saut
+   de ligne, varint commit, segment, position (fin du journal à ce commit), prochain oid, formes
+   écrites, dernière version de chaque oid (oid commit prev segment position taille), puis SHA-256
+   de tout ce qui précède. À l'ouverture, le plus récent valide est chargé et seule la suite du
+   journal est relue (les sessions ouvertes ensuite ont un instantané plus récent : les anciennes
+   versions ne leur servent plus). Écrit sous le verrou d'écriture : temporaire, fsync, renommage,
+   fsync du répertoire ; seuls les deux plus récents sont gardés."
+  checkpoint [ ^self critical: [log writeLocked: [self writeCheckpoint]] ]
+  lastCheckpoint [ ^lastCheckpoint ]
+  writeCheckpoint [
+    | w body name tmp infos olds |
+    w := DbWriter new.
+    w raw: 'ODBIDX1' , (String with: (Character value: 10)).
+    w varint: log lastCommit; varint: log segments last; varint: log endSize; varint: nextOid.
+    infos := schema infos reject: [:i | schema pending includes: i].
+    w varint: infos size.
+    infos do: [:i |
+      w varint: i id; string: i className; varint: i fieldNames size.
+      i fieldNames do: [:f | w string: f].
+      w varint: i format].
+    w varint: versions size.
+    versions keysAndValuesDo: [:oid :list | | r |
+      r := list last.
+      w varint: oid; varint: r commit; varint: r prev; varint: r segment; varint: r offset; varint: r size].
+    body := w contents.
+    name := gen , '/index-' , (ObjectDB pad: log lastCommit width: 10).
+    tmp := name , '.tmp'.
+    Fs write: tmp with: body , (DbLog sha256: body).
+    Fs fsync: tmp.
+    Fs rename: tmp to: name.
+    Fs fsync: gen.
+    lastCheckpoint := log lastCommit.
+    olds := self checkpointNames.
+    olds size > 2 ifTrue: [(olds copyFrom: 3 to: olds size) do: [:n | Fs unlink: gen , '/' , n]].
+    ^lastCheckpoint
+  ]
+  "noms des points de reprise, le plus récent d'abord"
+  checkpointNames [
+    | r |
+    r := ((Fs names: gen) select: [:n | n size = 16 and: [n startsWith: 'index-']]) asArray.
+    r sort: [:a :b | a >= b].
+    ^r
+  ]
+  "le plus récent point de reprise valide : {{segment. position. commit}. données}, ou nil"
+  readCheckpoint [
+    | names r i |
+    (Fs exists: gen) ifFalse: [^nil].
+    names := self checkpointNames.
+    r := nil. i := 1.
+    [r isNil and: [i <= names size]] whileTrue: [
+      r := self checkpointAt: gen , '/' , (names at: i).
+      i := i + 1].
+    ^r
+  ]
+  checkpointAt: aPath [
+    | raw body |
+    raw := Fs read: aPath.
+    raw size > 40 ifFalse: [^nil].
+    body := raw copyFrom: 1 to: raw size - 32.
+    (DbLog sha256: body) = (raw copyFrom: raw size - 31 to: raw size) ifFalse: [^nil].
+    ^[self parseCheckpoint: body] on: DbError do: [:e | nil]
+  ]
+  parseCheckpoint: body [
+    | rd commit seg pos data k infos recs |
+    rd := DbReader on: body.
+    (rd raw: 8) = ('ODBIDX1' , (String with: (Character value: 10))) ifFalse: [^nil].
+    commit := rd varint. seg := rd varint. pos := rd varint.
+    data := OrderedCollection new.
+    data add: rd varint.
+    k := rd varint.
+    infos := OrderedCollection new.
+    k timesRepeat: [| id name n fields |
+      id := rd varint. name := rd string. n := rd varint.
+      fields := OrderedCollection new.
+      n timesRepeat: [fields add: rd string].
+      infos add: (DbClassInfo id: id className: name fieldNames: fields asArray format: rd varint)].
+    data add: infos.
+    k := rd varint.
+    recs := OrderedCollection new.
+    k timesRepeat: [| oid c prev sg off size |
+      oid := rd varint. c := rd varint. prev := rd varint. sg := rd varint. off := rd varint. size := rd varint.
+      recs add: (DbLogRecord oid: oid prev: prev segment: sg offset: off size: size commit: c)].
+    data add: recs.
+    rd atEnd ifFalse: [^nil].
+    ^{{seg. pos. commit}. data}
+  ]
+  "état du point de reprise, puis les commits qui le suivent"
+  installCheckpoint: data [
+    | start |
+    nextOid := data at: 1.
+    (data at: 2) do: [:i | schema merge: i].
+    (data at: 3) do: [:r | versions at: r oid put: (OrderedCollection with: r)].
+    start := log usedStart.
+    lastCheckpoint := start at: 3.
+    log keepBytes: false.
+    log framesFrom: (start at: 1) position: (start at: 2) after: (start at: 3) do: [:f | self noteFrame: f].
+    log keepBytes: true.
+    schema clearPending
+  ]
+  "point de reprise automatique (sous le verrou d'écriture, après un commit)"
+  afterCommit [
+    (CheckpointEvery notNil and: [log lastCommit - lastCheckpoint >= CheckpointEvery]) ifTrue: [self writeCheckpoint]
   ]
   "exclusion des commits (et de l'attribution des oids)"
   critical: aBlock [ ^lock critical: aBlock ]
@@ -656,6 +869,7 @@ Object subclass: DbSession [
       versionOf at: r oid put: frame commit].
     db noteFrame: frame.
     db schema clearPending.
+    db afterCommit.
     "rien n'a été validé par d'autres entre l'instantané et ce commit : l'instantané avance"
     before = snapshot ifTrue: [snapshot := frame commit].
     ^frame commit
