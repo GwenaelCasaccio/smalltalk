@@ -2,11 +2,11 @@
 accessors 3493
 blocks 3397
 collection 8391
-compile 2911667
-dbcodec 64757
-dbtree 66130
-dictionary 55461
+compile 2707757
+dbcodec 65381
+dbtree 66483
+dictionary 55513
 fib 2832
-identity 40054
+identity 40093
 loop 1280
-strings 10578
+strings 10581
