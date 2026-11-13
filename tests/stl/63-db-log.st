@@ -102,12 +102,30 @@ Eval [
   Fs write: '/hdr/log-000001' with: 'NOTALOG!'.
   ([DbLog open: '/hdr'] on: DbError do: [:e | e messageText]) printNl.
 
-  "--- un journal allongé ailleurs depuis l'ouverture est refusé"
+  "--- deux journaux sur le même répertoire (deux processus) : rattrapage"
   log := DbLog open: '/two'.
   d2 := DbLog open: '/two'.
+  frames := OrderedCollection new.
+  d2 listener: [:x | frames add: x commit].
   log append: (mk value: 'A').
-  ([d2 append: (mk value: 'B')] on: DbError do: [:e | e messageText]) printNl.
+  {d2 catchUp. d2 lastCommit. frames asArray} printNl.
+  "un ajout rattrape d'abord ce que les autres ont écrit"
+  log append: (mk value: 'B').
+  (d2 append: (mk value: 'C')) commit printNl.
+  frames asArray printNl.
+  {log catchUp. log lastCommit} printNl.
   (DbLog open: '/two') lastCommit printNl.
   "le verrou est rendu après chaque ajout"
-  (Fs tryLock: '/two/lock' exclusive: true) isHeld printNl
+  (Fs tryLock: '/two/lock' exclusive: true) release; isHeld.
+  "une trame en cours d'écriture (ou déchirée) arrête la lecture sans rien couper ; l'écrivain suivant la coupe"
+  Fs append: '/two/log-000001' with: 'ODBC' , (String new: 3 withAll: (Character value: 0)).
+  {log catchUp. log lastCommit} printNl.
+  (log append: (mk value: 'D')) commit printNl.
+  {d2 catchUp. d2 lastCommit. (DbLog open: '/two') lastCommit} printNl.
+  "nouveau segment créé par l'autre : suivi"
+  log segmentLimit: 100.
+  log append: (mk value: 'E').
+  {d2 catchUp. d2 segments. d2 lastCommit} printNl.
+  (log bytesOf: (d2 append: (mk value: 'F')) records first) printNl.
+  {log catchUp. log lastCommit} printNl
 ]

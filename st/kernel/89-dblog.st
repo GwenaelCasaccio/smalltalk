@@ -181,7 +181,7 @@ Object subclass: DbFrame [
 ]
 
 Object subclass: DbLog [
-  | dir segments lastCommit endSize sync segmentLimit keepBytes |
+  | dir segments lastCommit endSize sync segmentLimit keepBytes listener |
   Header := nil.
   MaxFrame := 8388608.
   DbLog class >> header [ ^Header ifNil: [Header := 'ODBLOG1' , (String with: (Character value: 10))] ]
@@ -233,11 +233,16 @@ Object subclass: DbLog [
   corrupt: msg [ ^DbError signal: 'db: corrupt log: ' , msg ]
 
   "--- reprise"
+  "reprise sous le verrou exclusif : un autre processus peut être en train d'écrire une trame,
+   qu'une coupure prendrait pour une fin déchirée"
   recover [
-    | names last |
     (Fs exists: dir) ifFalse: [
-      Fs mkdir: dir.
+      [Fs mkdir: dir] on: FileError do: [:e | (Fs isDirectory: dir) ifFalse: [e pass]].
       self fsync: (DbLog parentOf: dir)].
+    Fs withLock: self lockPath exclusive: true do: [self recoverLocked]
+  ]
+  recoverLocked [
+    | names last |
     names := (Fs names: dir) select: [:n | n size = 10 and: [n startsWith: 'log-']].
     segments := (names collect: [:n | (n copyFrom: 5 to: 10) asInteger]) asArray.
     segments sort: [:a :b | a <= b].
@@ -349,15 +354,65 @@ Object subclass: DbLog [
   "octets d'une version relue (emplacement d'un DbLogRecord)"
   bytesOf: aRecord [ ^Fs read: (self pathOf: aRecord segment) at: aRecord offset size: aRecord size ]
 
+  "--- plusieurs processus (étape 8)"
+  "bloc appelé avec chaque trame lue par catchUp (commits des autres processus)"
+  listener: aBlock [ listener := aBlock ]
+  "lit les trames ajoutées depuis (par d'autres processus), sans verrou : s'arrête à une trame
+   incomplète (en cours d'écriture, ou déchirée par la mort de son auteur) ; suit les nouveaux
+   segments ; rend le nombre de trames lues"
+  catchUp [
+    | n s p size f more |
+    n := 0.
+    more := true.
+    [more] whileTrue: [
+      s := segments last.
+      p := self pathOf: s.
+      size := Fs size: p.
+      [endSize < size and: [(f := self frameAt: endSize in: s size: size) notNil]] whileTrue: [
+        f commit = (lastCommit + 1) ifFalse: [^self corrupt: 'commit ' , f commit printString , ' after ' , lastCommit printString].
+        lastCommit := f commit.
+        endSize := endSize + f size.
+        n := n + 1.
+        listener isNil ifFalse: [listener value: f]].
+      more := endSize >= size and: [self nextSegmentReady].
+      more ifTrue: [
+        segments := segments , {s + 1}.
+        endSize := DbLog header size]].
+    ^n
+  ]
+  "le segment suivant existe-t-il avec son en-tête ?"
+  nextSegmentReady [
+    | p |
+    p := self pathOf: segments size + 1.
+    (Fs exists: p) ifFalse: [^false].
+    (Fs size: p) < DbLog header size ifTrue: [^false].
+    ^(Fs read: p at: 0 size: DbLog header size) = DbLog header
+  ]
+  "aBlock sous le verrou exclusif, journal rattrapé et fin déchirée (auteur mort) coupée"
+  writeLocked: aBlock [
+    ^Fs withLock: self lockPath exclusive: true do: [
+      self catchUp.
+      self cutTornTail.
+      aBlock value]
+  ]
+  cutTornTail [
+    | p s size |
+    s := segments last.
+    p := self pathOf: s.
+    size := Fs size: p.
+    size = endSize ifTrue: [^self].
+    (self validFrameAfter: endSize in: s size: size) ifTrue: [^self corrupt: 'bad frame before valid ones in segment ' , s printString].
+    Fs truncate: p to: endSize.
+    self fsync: p
+  ]
+
   "--- écriture"
   "écrit le commit (numéro et heure attribués) ; durable au retour ; rend la trame placée"
-  append: aFrame [
-    ^Fs withLock: self lockPath exclusive: true do: [self appendLocked: aFrame]
-  ]
+  append: aFrame [ ^self writeLocked: [self appendLocked: aFrame] ]
+  "sous writeLocked: (journal rattrapé)"
   appendLocked: aFrame [
     | pl body w at p pos |
     p := self pathOf: segments last.
-    (Fs size: p) = endSize ifFalse: [^DbError signal: 'db: log changed by another process'].
     aFrame commit: lastCommit + 1.
     aFrame time isNil ifTrue: [aFrame time: (Fs wallClock at: 1)].
     pl := aFrame payload.

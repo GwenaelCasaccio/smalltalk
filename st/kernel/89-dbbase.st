@@ -110,6 +110,9 @@ Object subclass: ObjectDB [
   ]
   "vue privée en lecture seule (journal relu, instantané au dernier commit)"
   ObjectDB class >> read: aDirectory [ ^self newOn: (Fs absolute: aDirectory) readOnly: true ]
+  "instance privée en écriture (hors du registre) : comme un autre processus st sur le même
+   répertoire (tests)"
+  ObjectDB class >> openUnshared: aDirectory [ ^self newOn: (Fs absolute: aDirectory) readOnly: false ]
   ObjectDB class >> newOn: aPath readOnly: aBoolean [
     | db |
     self prepareBarrier.
@@ -165,7 +168,9 @@ Object subclass: ObjectDB [
     lock := Semaphore forMutualExclusion.
     sessions := IdentityDictionary new.
     closed := false.
-    self readLog
+    self readLog.
+    "commits des autres processus, lus par catchUp"
+    log listener: [:f | self noteFrame: f]
   ]
   directory [ ^dir ]
   log [ ^log ]
@@ -183,6 +188,8 @@ Object subclass: ObjectDB [
   ]
   "exclusion des commits (et de l'attribution des oids)"
   critical: aBlock [ ^lock critical: aBlock ]
+  "commits des autres processus st lus (sans verrou de fichier) ; rend leur nombre"
+  catchUp [ ^readOnly ifTrue: [0] ifFalse: [self critical: [log catchUp]] ]
 
   "--- journal et versions"
   readLog [
@@ -192,8 +199,9 @@ Object subclass: ObjectDB [
     schema clearPending
   ]
   noteFrame: aFrame [
-    aFrame infos do: [:i | (schema includesId: i id) ifFalse: [schema add: i]].
+    aFrame infos do: [:i | schema merge: i].
     aFrame records do: [:r |
+      r forgetBytes.
       (versions at: r oid ifAbsent: [versions at: r oid put: OrderedCollection new]) add: r.
       nextOid := nextOid max: r oid + 1].
     commitOids at: aFrame commit put: (aFrame records collect: [:r | r oid]) asArray
@@ -492,6 +500,7 @@ Object subclass: DbSession [
   refresh [
     | last changed refreshed |
     inTx ifTrue: [^DbError signal: 'db: refresh inside a transaction'].
+    db catchUp.
     last := db lastCommit.
     last = snapshot ifTrue: [^self].
     changed := db oidsChangedFrom: snapshot + 1 to: last.
@@ -537,7 +546,8 @@ Object subclass: DbSession [
     db checkOpen.
     inTx ifFalse: [^DbError signal: 'db: no transaction'].
     ObjectDB distributeDirty.
-    ^db critical: [self commitLocked]
+    "verrou de la session Smalltalk, puis du fichier (autres processus st) : journal rattrapé"
+    ^db critical: [db log writeLocked: [self commitLocked]]
   ]
   commitLocked [
     | work assigned frame encoded i first before conflicts |
@@ -565,7 +575,7 @@ Object subclass: DbSession [
        encoded do: [:e | | v |
          v := db latestRecord: (e at: 1).
          frame addOid: (e at: 1) prev: (v isNil ifTrue: [0] ifFalse: [v commit]) bytes: (e at: 2)].
-       db log append: frame]]
+       db log appendLocked: frame]]
       ifCurtailed: [
         assigned do: [:x | oids removeKey: x].
         db nextOid: first].
@@ -575,12 +585,11 @@ Object subclass: DbSession [
     inTx := false.
     self clearCandidates.
     encoded isEmpty ifTrue: [^nil].
-    db noteFrame: frame.
-    db schema clearPending.
     frame records do: [:r |
       saved at: r oid put: r bytes.
-      versionOf at: r oid put: frame commit.
-      r forgetBytes].
+      versionOf at: r oid put: frame commit].
+    db noteFrame: frame.
+    db schema clearPending.
     "rien n'a été validé par d'autres entre l'instantané et ce commit : l'instantané avance"
     before = snapshot ifTrue: [snapshot := frame commit].
     ^frame commit

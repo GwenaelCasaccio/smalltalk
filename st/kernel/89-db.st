@@ -101,7 +101,10 @@ Object subclass: DbClassInfo [
     id := n. className := aString asString. fieldNames := names asArray. format := f
   ]
   id [ ^id ]
+  "nouveau numéro (forme pas encore écrite, dont le numéro a été pris par un autre processus)"
+  id: n [ id := n ]
   className [ ^className ]
+  sameShapeAs: anInfo [ ^className = anInfo className and: [fieldNames = anInfo fieldNames and: [format = anInfo format]] ]
   fieldNames [ ^fieldNames ]
   format [ ^format ]
   asData [ ^{id. className. fieldNames. format} ]
@@ -172,6 +175,23 @@ Object subclass: DbSchema [
         pending add: i].
       byClass at: aClass put: i.
       i]
+  ]
+  "forme lue dans le journal (commit d'un autre processus compris) : ajoutée ; si son numéro est
+   celui d'une forme locale pas encore écrite, la même forme devient écrite, une autre forme
+   locale prend un nouveau numéro ; un conflit avec une forme écrite est une corruption"
+  merge: anInfo [
+    | local |
+    (self includesId: anInfo id) ifFalse: [^self add: anInfo].
+    local := self infoAt: anInfo id.
+    (local sameShapeAs: anInfo) ifTrue: [pending remove: local ifAbsent: [nil]. ^local].
+    (pending includes: local) ifFalse: [^DbError signal: 'db: schema conflict on class id ' , anInfo id printString].
+    ^Smalltalk withoutInterrupts: [
+      byId at: local id put: nil.
+      count := count - 1.
+      self add: anInfo.
+      local id: nextId.
+      self add: local.
+      anInfo]
   ]
   infoAt: id [
     | i |
