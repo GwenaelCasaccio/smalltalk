@@ -43,6 +43,9 @@ const RESERVED: &[&str] = &[
     "str-len",
     "mem-find",
     "mem-hash",
+    "+?",
+    "-?",
+    "*?",
     "atomic-cas",
     "atomic-cas!",
     "atomic-swap!",
@@ -620,6 +623,11 @@ impl Analyzer {
                         Ok(it.fold(first, |acc, x| Expr::Bin(op, Box::new(acc), Box::new(x))))
                     }
                 }
+            }
+            "+?" | "-?" | "*?" => {
+                expect(args, 3, name, span)?;
+                let op = binop(&name[..1]).unwrap();
+                Ok(Expr::OvfOr(op, self.boxed(&args[0])?, self.boxed(&args[1])?, self.boxed(&args[2])?))
             }
             _ if binop(name).is_some() => {
                 expect(args, 2, name, span)?;

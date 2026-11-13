@@ -11,6 +11,7 @@ true
 'wire: truncated'
 'wire: trailing bytes'
 'wire: array too long'
+'wire: truncated'
 'wire: integer too long'
 'wire: too deep'
 'abc'

@@ -223,7 +223,6 @@ Object subclass: DataEncoder [
     ^Array with: #ref with: id
   ]
 ]
-SmallInteger class extend [ maxVal [ ^1073741823 ] ]
 
 "--- décodage (consommateur) : la sécurité est ici"
 Object subclass: DataDecoder [

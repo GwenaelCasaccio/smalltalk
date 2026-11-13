@@ -59,6 +59,7 @@ fn children(e: &Expr) -> Vec<&Expr> {
         While(c, body) => std::iter::once(&**c).chain(body.iter()).collect(),
         Begin(xs) | And(xs) | Or(xs) | Sys(xs) | Mem(_, xs) | Call(_, xs) => xs.iter().collect(),
         Bin(_, a, b) | Store(_, a, b) | SetHandler(a, b) => vec![a, b],
+        OvfOr(_, a, b, alt) => vec![a, b, alt],
         CallIndirect(f, xs) => xs.iter().chain(std::iter::once(&**f)).collect(),
         Return(x) => x.iter().map(|b| &**b).collect(),
     }
@@ -90,6 +91,7 @@ fn children_mut(e: &mut Expr) -> Vec<&mut Expr> {
         While(c, body) => std::iter::once(&mut **c).chain(body.iter_mut()).collect(),
         Begin(xs) | And(xs) | Or(xs) | Sys(xs) | Mem(_, xs) | Call(_, xs) => xs.iter_mut().collect(),
         Bin(_, a, b) | Store(_, a, b) | SetHandler(a, b) => vec![&mut **a, &mut **b],
+        OvfOr(_, a, b, alt) => vec![&mut **a, &mut **b, &mut **alt],
         CallIndirect(f, xs) => xs.iter_mut().chain(std::iter::once(&mut **f)).collect(),
         Return(x) => x.iter_mut().map(|b| &mut **b).collect(),
     }
@@ -235,6 +237,11 @@ pub fn fold(e: &mut Expr) {
                 Int(a) if (a >= 0) == (*b >= 0) => a.checked_add(*b).map(|s| Bin(BinOp::Add, x.clone(), Box::new(Int(s)))),
                 _ => None,
             },
+            _ => None,
+        },
+        // deux littéraux : le résultat, ou le repli en cas de dépassement
+        OvfOr(op, a, b, alt) => match (&**a, &**b) {
+            (Int(x), Int(y)) => Some(eval(*op, *x, *y).map_or_else(|| (**alt).clone(), Int)),
             _ => None,
         },
         Neg(a) => match **a {

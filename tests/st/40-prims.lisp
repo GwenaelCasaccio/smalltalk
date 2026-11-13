@@ -46,7 +46,16 @@
 (check-int 3 "bitShift:" 62 3)
 (check-int 3 "bitShift:" 70 3)
 (check-int (- 0 big 1) "-" 1 (- 0 big 1))
-(check-int 3000000000 "*" 3 3000000000)
+; `*` sur 63 bits : un produit qui tient réussit, sinon la primitive échoue (repli : le receveur)
+(check-int 3000000000 "*" 3 9000000000)
+(check-int 2147483648 "*" 2147483647 4611686016279904256)
+(check-int 2147483648 "*" 2147483648 2147483648)
+(check-int (- 0 big 1) "*" -1 (- 0 big 1))
+(check-int (- 0 big 1) "*" 1 (- 0 big 1))
+; quotients qui ne tiennent pas (minVal par -1) : échec
+(check-int (- 0 big 1) "//" -1 (- 0 big 1))
+(check-int (- 0 big 1) "quo:" -1 (- 0 big 1))
+(check-int (- 0 big 1) "\\\\" -1 0)
 
 ; identité, classe, taille, accès indexés
 (define s (st-string "abc"))

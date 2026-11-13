@@ -684,6 +684,38 @@ fn block_memory_forms() {
 }
 
 #[test]
+fn arithmetic_with_overflow_fallback() {
+    assert_eq!(
+        out("(define big 4611686018427387904)
+             (define (mul a b) (*? a b -1))
+             (print (mul 3 4))
+             (print (mul big 2))
+             (print (mul big -2))
+             (print (mul 3037000499 3037000499))
+             (print (mul 3037000500 3037000500))
+             (print (+? 9223372036854775807 1 -2))
+             (print (+? 9223372036854775806 1 -2))
+             (print (-? (- 0 9223372036854775807 1) 1 -3))
+             (print (-? 0 9223372036854775807 -3))"),
+        vec![12, -1, i64::MIN, 9223372030926249001, -1, -2, i64::MAX, -3, -i64::MAX]
+    );
+    // le repli n'est évalué qu'en cas de dépassement ; littéraux pliés par l'optimiseur
+    assert_eq!(
+        out("(define n 0) (define (side! v) (set! n (+ n 1)) v) (define big 4611686018427387904)
+             (print (*? big 1 (side! 9))) (print n) (print (*? big 4 (side! 9))) (print n)
+             (print (*? 4611686018427387904 4 (side! 8))) (print n)"),
+        vec![4611686018427387904, 0, 9, 1, 8, 2]
+    );
+    // valeur ignorée
+    assert_eq!(
+        out("(define big 4611686018427387904) (*? big big (print 7)) (*? 2 3 (print 8)) (print 1)"),
+        vec![7, 1]
+    );
+    assert!(compile_err("(*? 1 2)").contains("*?"));
+    assert!(compile_err("(define (+? a b c) a)").contains("+?"));
+}
+
+#[test]
 fn atomic_forms() {
     assert_eq!(
         out(r#"(define h (heap-base))

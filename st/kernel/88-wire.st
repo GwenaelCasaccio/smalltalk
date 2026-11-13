@@ -26,12 +26,24 @@ Object subclass: Wire [
     [v >= 128] whileTrue: [self byte: v \\ 128 + 128 on: s. v := v // 128].
     self byte: v on: s
   ]
+  "entier en zigzag (n >= 0 → 2n, n < 0 → -2n - 1) puis LEB128, sans calculer le zigzag lui-même
+   (il dépasserait les SmallIntegers) : premier octet = 6 bits de |n| (ou de -n - 1) et le signe, la
+   suite = le reste divisé par 64"
+  Wire class >> zigzag: v on: s [
+    | u b r |
+    u := v < 0 ifTrue: [(v + 1) negated] ifFalse: [v].
+    b := u \\ 64 * 2 + (v < 0 ifTrue: [1] ifFalse: [0]).
+    r := u // 64.
+    r = 0 ifTrue: [^self byte: b on: s].
+    self byte: b + 128 on: s.
+    ^self varint: r on: s
+  ]
   Wire class >> put: v on: s depth: d [
     d > MaxDepth ifTrue: [^WireError signal: 'wire: too deep'].
     v isNil ifTrue: [^self byte: 0 on: s].
     v == true ifTrue: [^self byte: 1 on: s].
     v == false ifTrue: [^self byte: 2 on: s].
-    v isInteger ifTrue: [self byte: 3 on: s. ^self varint: (v < 0 ifTrue: [v negated * 2 - 1] ifFalse: [v * 2]) on: s].
+    v isInteger ifTrue: [self byte: 3 on: s. ^self zigzag: v on: s].
     v isSymbol ifTrue: [self byte: 5 on: s. self varint: v size on: s. ^s nextPutAll: v].
     v isString ifTrue: [self byte: 4 on: s. self varint: v size on: s. ^s nextPutAll: v].
     (v isKindOf: Array) ifTrue: [
@@ -66,6 +78,18 @@ Object subclass: WireReader [
      n := n + (b \\ 128 * m). m := m * 128. b >= 128] whileTrue.
     ^n
   ]
+  "entier écrit par Wire class>>zigzag:on: (9 octets au plus : tout SmallInteger)"
+  zigzag [
+    | f u b n m k |
+    f := self byte.
+    u := f \\ 128 // 2.
+    f >= 128 ifTrue: [
+      n := 0. m := 1. k := 0.
+      [b := self byte. k := k + 1. k > 8 ifTrue: [^self fail: 'integer too long'].
+       n := n + (b \\ 128 * m). b >= 128] whileTrue: [m := m * 128].
+      u := u + (n * 64)].
+    ^f odd ifTrue: [u negated - 1] ifFalse: [u]
+  ]
   bytes: n [
     | s |
     pos + n - 1 > data size ifTrue: [^self fail: 'truncated'].
@@ -82,9 +106,7 @@ Object subclass: WireReader [
     t = 0 ifTrue: [^nil].
     t = 1 ifTrue: [^true].
     t = 2 ifTrue: [^false].
-    t = 3 ifTrue: [
-      v := self varint.
-      ^v \\ 2 = 0 ifTrue: [v // 2] ifFalse: [((v + 1) // 2) negated]].
+    t = 3 ifTrue: [^self zigzag].
     t = 4 ifTrue: [^self bytes: self varint].
     t = 5 ifTrue: [^(self bytes: self varint) asSymbol].
     t = 6 ifTrue: [

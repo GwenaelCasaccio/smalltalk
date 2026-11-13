@@ -128,6 +128,9 @@ pub enum Expr {
     Not(Box<Expr>),
     Neg(Box<Expr>),
     Bin(BinOp, Box<Expr>, Box<Expr>),
+    /// `(+? a b repli)`, `(-? a b repli)`, `(*? a b repli)` (`Add`/`Sub`/`Mul` seulement) : `a op b`,
+    /// ou `repli` (évalué seulement dans ce cas) si le calcul dépasse 64 bits.
+    OvfOr(BinOp, Box<Expr>, Box<Expr>, Box<Expr>),
     /// Adresses en octets.
     Load(Ty, Box<Expr>),
     Store(Ty, Box<Expr>, Box<Expr>),

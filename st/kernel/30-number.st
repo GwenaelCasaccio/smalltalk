@@ -83,7 +83,14 @@ Integer extend [
     ^self arithError: other
   ]
   / other [ ^self // other ]
-  rem: other [ ^self - ((self quo: other) * other) ]
+  "reste du signe du receveur (quo:) ; calculé depuis \\ (du signe de l'argument) : minVal rem: -1
+   vaut 0 alors que minVal quo: -1 déborde"
+  rem: other [
+    | m |
+    m := self \\ other.
+    (m ~= 0 and: [(m < 0) ~= (self < 0)]) ifTrue: [m := m - other].
+    ^m
+  ]
   hash [ ^self ]
   even [ ^self \\ 2 = 0 ]
   odd [ ^self \\ 2 = 1 ]
@@ -162,6 +169,10 @@ Integer extend [
 ]
 
 SmallInteger extend [
+  "bornes des SmallIntegers (63 bits) : toutes les opérations y restent, un résultat au-delà est une
+   erreur de débordement (pas de grands entiers)"
+  SmallInteger class >> maxVal [ ^4611686018427387903 ]
+  SmallInteger class >> minVal [ ^-4611686018427387904 ]
   + other [ <primitive: 1> ^self arithError: other ]
   - other [ <primitive: 2> ^self arithError: other ]
   * other [ <primitive: 3> ^self arithError: other ]

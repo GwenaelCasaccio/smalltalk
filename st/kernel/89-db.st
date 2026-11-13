@@ -21,7 +21,7 @@
  l'appelant et rendue par son bloc resolve:. Une classe refuse d'être enregistrée par
  dbStorable (blocs, contextes, processus, sémaphores, méthodes, verrous, sockets) : DbError.
  Varints : 7 bits par octet, poids faibles d'abord, au plus 9 octets (le 9e au plus 63 : les
- SmallIntegers de la VM vont jusqu'à 2^62 - 1 ; SmallInteger maxVal du noyau vaut 2^30 - 1)."
+ SmallIntegers vont jusqu'à SmallInteger maxVal = 2^62 - 1)."
 
 Error subclass: DbError [ ]
 

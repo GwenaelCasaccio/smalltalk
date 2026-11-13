@@ -293,7 +293,7 @@
         ((= k 5) (st-bool (>= a b)))
         ((= k 6) (st-bool (= a b)))
         ((= k 7) (st-bool (!= a b)))
-        ((= k 8) (if (and (small? a) (small? b)) (st-int (* a b)) 0))
+        ((= k 8) (int-mul a b))
         (else 0)))
 
 (define (op-h-send-arith)

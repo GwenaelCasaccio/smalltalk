@@ -26,7 +26,9 @@ Eval [
   (bad value: #(4 5 65)) printNl.
   (bad value: #(0 0)) printNl.
   (bad value: #(6 200 1)) printNl.
+  "entier : 9 octets au plus (tout SmallInteger) ; 6 octets de suite sans fin = tronqué, 10 = trop long"
   (bad value: #(3 255 255 255 255 255 255)) printNl.
+  (bad value: #(3 255 255 255 255 255 255 255 255 255 255 1)) printNl.
   (bad value: ((1 to: 70) inject: #() into: [:a :i | a , #(6 1)]) , #(0)) printNl.
 
   "--- trames sur une socket"

@@ -275,6 +275,22 @@ impl Gen<'_> {
                 self.expr(x);
                 self.emit(Asm::neg);
             }
+            // a b op_ovf → résultat drapeau ; drapeau faux : le résultat reste, sinon il est
+            // remplacé par le repli
+            Expr::OvfOr(op, x, y, alt) => {
+                self.expr(x);
+                self.expr(y);
+                self.emit(match op {
+                    BinOp::Add => Asm::add_ovf,
+                    BinOp::Sub => Asm::sub_ovf,
+                    _ => Asm::mul_ovf,
+                });
+                let end = self.fresh();
+                self.emit(|a| a.jmp_if_false(&end));
+                self.emit(Asm::pop);
+                self.expr(alt);
+                self.emit(|a| a.label(&end));
+            }
             Expr::Bin(op, x, y) => {
                 self.expr(x);
                 self.expr(y);

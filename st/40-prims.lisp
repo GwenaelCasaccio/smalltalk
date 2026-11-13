@@ -7,7 +7,8 @@
 ;   27 perform: 28 perform:with: 29 perform:with:with:      (Object)
 ;   40 basicNew 41 basicNew:                                (Class)
 ;   50 primPutChar: 51 primPrintInt:                        (Object)
-; `*` n'accepte que des opérandes de 32 bits : au-delà elle échoue (pas de grands entiers).
+; SmallIntegers sur 63 bits (-2^62 .. 2^62 - 1) pour toutes les opérations : un résultat qui ne
+; tient pas fait échouer la primitive (pas de grands entiers : le repli signale le dépassement).
 
 (define (prim-return! argc v)
   (set! ip-sp (- ip-sp (+ argc 1)))
@@ -30,13 +31,20 @@
 
 (define (floor-mod a b) (- a (* b (floor-div a b))))
 
-(define (small? n) (and (>= n -2147483648) (<= n 2147483647)))
+; produit de deux SmallIntegers en SmallInteger, ou 0 s'il ne tient pas sur 63 bits (le repli de
+; `*?` en cas de dépassement sur 64 bits, i64::MIN, ne tient jamais sur 63 bits)
+(define (int-mul a b)
+  (let ((r (*? a b -9223372036854775808)))
+    (if (fits-int? r) (st-int r) 0)))
+
+; quotient en SmallInteger, ou 0 s'il ne tient pas (seul cas : minVal par -1)
+(define (int-result r) (if (fits-int? r) (st-int r) 0))
 
 (define (prim-int n a b)
   (cond ((= n 1) (let ((r (+ a b))) (if (fits-int? r) (st-int r) 0)))
         ((= n 2) (let ((r (- a b))) (if (fits-int? r) (st-int r) 0)))
-        ((= n 3) (if (and (small? a) (small? b)) (st-int (* a b)) 0))
-        ((= n 4) (if (= b 0) 0 (st-int (floor-div a b))))
+        ((= n 3) (int-mul a b))
+        ((= n 4) (if (= b 0) 0 (int-result (floor-div a b))))
         ((= n 5) (if (= b 0) 0 (st-int (floor-mod a b))))
         ((= n 6) (st-bool (< a b)))
         ((= n 7) (st-bool (> a b)))
@@ -52,7 +60,7 @@
                ((< b 0) (st-int (>> a (- 0 b))))
                ((> b 62) 0)
                (else (let ((r (<< a b))) (if (= (>> r b) a) (if (fits-int? r) (st-int r) 0) 0)))))
-        ((= n 16) (if (= b 0) 0 (st-int (/ a b))))
+        ((= n 16) (if (= b 0) 0 (int-result (/ a b))))
         (else 0)))
 
 ; indice (1..) d'un élément indexable de `o`, ou 0 s'il est hors bornes
