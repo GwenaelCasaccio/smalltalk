@@ -1,0 +1,70 @@
+255
+255
+2748
+10
+511
+1295
+1295
+99
+-255
+-255
+-13
+(16 3 -7 -10 )
+(255 1 )
+256
+255
+4611686018427387903
+-4611686018427387904
+-4611686018427387904
+4611686018427387903
+-4611686018427387904
+4611686018427387903
+true
+'doesNotUnderstand: r1'
+16rG -> 'line 1: invalid digit for radix'
+16r -> 'line 1: invalid digit for radix'
+2r102 -> 'line 1: invalid digit for radix'
+16rFG -> 'line 1: invalid digit for radix'
+1r0 -> 'doesNotUnderstand: r0'
+37r1 -> 'doesNotUnderstand: r1'
+16r1FFFFFFFFFFFFFFFF -> 'line 1: number too large'
+16r4000000000000000 -> 'line 1: number too large'
+-16r4000000000000001 -> 'line 1: number too large'
+4611686018427387904 -> 'line 1: number too large'
+-16r-1 -> 'line 1: invalid digit for radix'
+16r- -> 'line 1: invalid digit for radix'
+2r 1 -> 'line 1: invalid digit for radix'
+'FF'
+'11111111'
+'-FF'
+'16rFF'
+'-16rFF'
+'2r11111111'
+'16rFF'
+'255'
+'ZZ'
+'-16r4000000000000000'
+'005'
+'-005'
+'00FF'
+'12345'
+'377'
+255
+255
+-10
+nil
+nil
+nil
+4611686018427387903
+'arithmetic overflow'
+255
+-255
+-255
+255
+nil
+nil
+nil
+15
+15
+7
+'fin'

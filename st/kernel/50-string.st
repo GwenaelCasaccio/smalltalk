@@ -82,17 +82,18 @@ String extend [
     [b >= a and: [(self at: b) isSeparator]] whileTrue: [b := b - 1].
     ^self copyFrom: a to: b
   ]
-  asInteger [
-    | n neg start |
-    self isEmpty ifTrue: [^nil].
-    neg := (self at: 1) = $-.
-    start := neg ifTrue: [2] ifFalse: [1].
-    start > self size ifTrue: [^nil].
-    n := 0.
-    start to: self size do: [:i |
-      (self at: i) isDigit ifFalse: [^nil].
-      n := n * 10 + (self at: i) digitValue].
-    ^neg ifTrue: [n negated] ifFalse: [n]
+  asInteger [ ^Integer readFrom: self radix: 10 ]
+  "entier décimal ou en base (`255`, `-12`, `16rFF`, `-16rff`, `16r-FF`), nil si invalide"
+  asNumber [
+    | r neg body base |
+    r := self indexOf: $r.
+    r = 0 ifTrue: [^self asInteger].
+    neg := self notEmpty and: [(self at: 1) = $-].
+    base := (self copyFrom: (neg ifTrue: [2] ifFalse: [1]) to: r - 1) asInteger.
+    (base isNil or: [(base between: 2 and: 36) not]) ifTrue: [^nil].
+    body := self copyFrom: r + 1 to: self size.
+    (neg and: [body notEmpty and: [(body at: 1) = $-]]) ifTrue: [^nil].
+    ^Integer readFrom: (neg ifTrue: ['-' , body] ifFalse: [body]) radix: base
   ]
   substrings [
     | r s |

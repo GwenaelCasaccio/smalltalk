@@ -22,7 +22,7 @@ Eval [
   lines := OrderedCollection new.
   #(#scanSlow:from:do: #closeString:from: #highlight: #numberEnd:from:) do: [:sel |
     lines addAll: (Highlighter class compiledMethodAt: sel) sourceString linesWithFinal].
-  lines addAll: #('' '''' '''''' '"' '""' '$' '$''' '#' '#foo:bar: #+' 'x:=y' 'a: =b' 'a:= b' '12.5e3 3.x 2r101'
+  lines addAll: #('' '''' '''''' '"' '""' '$' '$''' '#' '#foo:bar: #+' 'x:=y' 'a: =b' 'a:= b' '12.5e3 3.x 2r101' '16rff 16r-FF -16rA'
     'é ''é'' "é" $é' 'thisContext selfish nil' 'Foo:' 'a:' '^' ':').
   lines do: [:l |
     #(nil #comment #string) do: [:st | | fast slow o1 o2 |

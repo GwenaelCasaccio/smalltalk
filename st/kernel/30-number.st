@@ -56,6 +56,23 @@ Number extend [
 ]
 
 Integer extend [
+  "entier écrit en base (2 à 36, chiffres 0-9 puis A-Z ou a-z, signe - en tête), nil si invalide ;
+   prim 225 (repli : le même calcul en Smalltalk)"
+  Integer class >> readFrom: aString radix: base [
+    <primitive: 225>
+    | n neg start d |
+    (base between: 2 and: 36) ifFalse: [^nil].
+    aString isEmpty ifTrue: [^nil].
+    neg := (aString at: 1) = $-.
+    start := neg ifTrue: [2] ifFalse: [1].
+    start > aString size ifTrue: [^nil].
+    n := 0.
+    start to: aString size do: [:i |
+      d := (aString at: i) radixDigitValue.
+      (d isNil or: [d >= base]) ifTrue: [^nil].
+      n := neg ifTrue: [n * base - d] ifFalse: [n * base + d]].
+    ^n
+  ]
   isInteger [ ^true ]
   arithError: other [
     (other isKindOf: Number) ifFalse: [^self error: 'argument is not a number'].
@@ -116,8 +133,30 @@ Integer extend [
     digits := OrderedCollection new.
     [n > 0] whileTrue: [digits add: (n \\ base). n := n // base].
     self < 0 ifTrue: [s nextPut: $-].
-    digits reverseDo: [:d | s nextPut: (Character value: (d < 10 ifTrue: [48 + d] ifFalse: [87 + d]))].
+    digits reverseDo: [:d | s nextPut: (Character value: (d < 10 ifTrue: [48 + d] ifFalse: [55 + d]))].
     ^s contents
+  ]
+  "16rFF (base 10 : sans préfixe)"
+  printString: base radix: withPrefix [
+    | s |
+    withPrefix ifFalse: [^self printString: base].
+    s := self printString: base.
+    ^self < 0
+      ifTrue: ['-' , (base printString: 10) , 'r' , (s copyFrom: 2 to: s size)]
+      ifFalse: [(base printString: 10) , 'r' , s]
+  ]
+  radix: base [ ^self printString: base radix: true ]
+  printStringRadix: base [ ^self printString: base radix: true ]
+  storeString: base [ ^self printString: base radix: base ~= 10 ]
+  printOn: aStream base: base [ aStream nextPutAll: (self printString: base) ]
+  printPaddedWith: aCharacter to: width [ ^self printString: 10 paddedWith: aCharacter to: width ]
+  printString: base paddedWith: aCharacter to: width [
+    | s pad |
+    s := self printString: base.
+    self < 0 ifTrue: [s := s copyFrom: 2 to: s size].
+    pad := width - s size - (self < 0 ifTrue: [1] ifFalse: [0]).
+    pad > 0 ifTrue: [s := (String new: pad withAll: aCharacter) , s].
+    ^self < 0 ifTrue: ['-' , s] ifFalse: [s]
   ]
   printNl [ Transcript showCr: self printString ]
 ]
@@ -160,7 +199,9 @@ Character extend [
   isSeparator [ ^value = 32 or: [value = 10 or: [value = 9 or: [value = 13]]] ]
   asUppercase [ ^self isLowercase ifTrue: [Character value: value - 32] ifFalse: [self] ]
   asLowercase [ ^self isUppercase ifTrue: [Character value: value + 32] ifFalse: [self] ]
-  digitValue [ ^self isDigit ifTrue: [value - 48] ifFalse: [value - 55] ]
+  "valeur d'un chiffre (0-9, A-Z, a-z), nil sinon"
+  radixDigitValue [ self isDigit ifTrue: [^value - 48]. self isUppercase ifTrue: [^value - 55]. self isLowercase ifTrue: [^value - 87]. ^nil ]
+  digitValue [ self isDigit ifTrue: [^value - 48]. self isLowercase ifTrue: [^value - 87]. ^value - 55 ]
   printOn: aStream [ aStream nextPutAll: '$'; nextPut: self ]
   displayString [ ^String with: self ]
   isNumber [ ^false ]

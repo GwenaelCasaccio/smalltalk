@@ -146,24 +146,45 @@
 (define (digit-value c)
   (cond ((digit? c) (- c 48))
         ((upper? c) (+ 10 (- c 65)))
+        ((lower? c) (+ 10 (- c 97)))
         (else 99)))
 
-; entier (éventuellement `16r1F`) ; `neg` = 1 pour un littéral négatif
+; plus grand SmallInteger (2^62 - 1) ; un littéral négatif peut valoir 2^62
+(define lx-int-max 4611686018427387903)
+
+; ajoute le chiffre d à v en base radix ; 0 si la valeur dépasse la borne (neg : 2^62)
+(define (lx-digit-fits? v d radix neg)
+  (let ((lim (if neg (+ (- lx-int-max d) 1) (- lx-int-max d))))
+    (<= v (/ lim radix))))
+
+; entier : décimal, ou en base `Nr` (2 <= N <= 36, chiffres 0-9 puis A-Z ou a-z : `16rFF`,
+; `16rff`, `2r1010`, `36rZZ`, négatif `-16rFF` ou `16r-FF`) ; `neg` = 1 pour un littéral négatif
 (define (lx-number! neg)
-  (let ((v 0) (radix 10) (bad 0))
+  (let ((v 0) (radix 10) (bad 0) (msg "number too large"))
     (while (digit? (lx-char))
-      (if (> v 100000000000000000) (set! bad 1) (set! v (+ (* v 10) (- (lx-char) 48))))
+      (if (lx-digit-fits? v (- (lx-char) 48) 10 neg)
+          (set! v (+ (* v 10) (- (lx-char) 48)))
+          (set! bad 1))
       (lx-advance!))
-    (if (and (= (lx-char) 114) (< (digit-value (lx-char-at 1)) 36) (<= v 36) (>= v 2))
+    (if (and (= (lx-char) 114) (<= v 36) (>= v 2) (not bad))
         (begin
           (set! radix v)
           (set! v 0)
           (lx-advance!)
+          (if (and (= (lx-char) 45) (not neg)) (begin (set! neg 1) (lx-advance!)))
+          (if (>= (digit-value (lx-char)) radix)
+              (begin (set! bad 1) (set! msg "invalid digit for radix")))
           (while (< (digit-value (lx-char)) radix)
-            (if (> v 100000000000000000) (set! bad 1) (set! v (+ (* v radix) (digit-value (lx-char)))))
-            (lx-advance!))))
+            (if (lx-digit-fits? v (digit-value (lx-char)) radix neg)
+                (set! v (+ (* v radix) (digit-value (lx-char))))
+                (set! bad 1))
+            (lx-advance!))
+          (if (and (not bad) (alnum? (lx-char)))
+              (begin (set! bad 1) (set! msg "invalid digit for radix")))))
     (if bad
-        (lx-error! "number too large")
+        (begin
+          (while (alnum? (lx-char)) (lx-advance!))
+          (lx-error! msg))
         (begin
           (set! tok-val (if neg (- 0 v) v))
           (lx-token! t-int 0)))))
