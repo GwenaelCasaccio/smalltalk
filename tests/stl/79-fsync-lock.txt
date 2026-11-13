@@ -1,0 +1,15 @@
+false
+'abcde'
+'neuf'
+2
+a FileLock(/db/lock sh)
+true
+nil
+a FileLock(/db/lock sh released)
+nil
+'/db/lock: Resource temporarily unavailable'
+nil
+true
+#erreur
+#libre
+true

@@ -128,6 +128,15 @@ pub const CRYPTO: u64 = 53;
 /// `p1` = répertoire (y écrit `cert.pem` et `key.pem`, clé en 0600), `p2` = noms (virgules) ;
 /// résultat = empreinte SHA-256 du certificat.
 pub const TLS_CERT: u64 = 54;
+/// Écriture durable : `p1` = fichier (son contenu) ou répertoire (ses entrées : créations, renommages,
+/// suppressions) mis sur disque (`fsync`). `MemFs` : seul ce qui a été synchronisé survit à
+/// `MemFs::crash` (programme simulé `memfs-crash N`).
+pub const FSYNC: u64 = 55;
+/// Verrou consultatif entre processus (`flock`, sans attente) : `p1` = fichier (créé s'il manque),
+/// `p2` = `ex` (exclusif) ou `sh` (partagé) → statut = n° du verrou, ou `-EAGAIN` s'il est pris
+/// (chaque prise est indépendante : deux prises dans la même VM se gênent comme deux processus) ;
+/// `p2` = `un N` libère le verrou N. Un verrou tombe avec le processus (et à `MemFs::crash`).
+pub const FLOCK: u64 = 56;
 /// Heure de `MemFs` par défaut : 2026-11-11 08:00:00 UTC.
 pub const MEMFS_TIME: i64 = 1_794_384_000;
 /// Vecteur d'interruption levé par les événements des jobs (pas de signal POSIX : SIGSTOP).
@@ -266,6 +275,10 @@ fn read_at(path: &str, pos: u64, len: u64) -> (i64, Vec<u8>) {
     }
 }
 
+fn parent_of(p: &str) -> String {
+    Path::new(p).parent().map_or("/".to_string(), |d| d.to_string_lossy().into_owned())
+}
+
 fn data(bytes: Vec<u8>) -> (i64, Vec<u8>) {
     (bytes.len() as i64, bytes)
 }
@@ -292,6 +305,51 @@ pub struct RealFs {
     io_jobs: BTreeMap<u64, IoJob>,
     notifier: Notifier,
     net: crate::net::Net,
+    /// Verrous tenus (`FLOCK`) : le fichier ouvert porte le verrou, le fermer le libère.
+    locks: BTreeMap<u64, std::fs::File>,
+    next_lock: u64,
+}
+
+/// Argument de `FLOCK` : `Some(Ok(exclusif))` pour prendre, `Some(Err(n))` pour libérer le verrou n.
+fn parse_flock(b: &[u8]) -> Option<Result<bool, u64>> {
+    match text(b)?.trim() {
+        "ex" => Some(Ok(true)),
+        "sh" => Some(Ok(false)),
+        t => Some(Err(t.strip_prefix("un ")?.trim().parse().ok()?)),
+    }
+}
+
+fn real_fsync(p: &str) -> (i64, Vec<u8>) {
+    unit(std::fs::File::open(p).and_then(|f| f.sync_all()))
+}
+
+impl RealFs {
+    fn flock(&mut self, p: &str, b: &[u8]) -> (i64, Vec<u8>) {
+        use std::os::fd::AsRawFd;
+        match parse_flock(b) {
+            Some(Ok(exclusive)) => {
+                let f = match std::fs::OpenOptions::new().read(true).append(true).create(true).open(p) {
+                    Ok(f) => f,
+                    Err(e) => return io_err(&e),
+                };
+                let how = if exclusive { libc::LOCK_EX } else { libc::LOCK_SH };
+                // SAFETY: descripteur valide, tenu par `f` pendant l'appel.
+                if unsafe { libc::flock(f.as_raw_fd(), how | libc::LOCK_NB) } != 0 {
+                    let e = std::io::Error::last_os_error();
+                    return if e.kind() == std::io::ErrorKind::WouldBlock {
+                        err(EAGAIN)
+                    } else {
+                        io_err(&e)
+                    };
+                }
+                self.next_lock += 1;
+                self.locks.insert(self.next_lock, f);
+                (self.next_lock as i64, Vec::new())
+            }
+            Some(Err(n)) => self.locks.remove(&n).map_or_else(|| err(ENOENT), |_| ok()),
+            None => err(EINVAL),
+        }
+    }
 }
 
 /// Opérations réseau (`NET_*`) : `None` si `op` n'en est pas une.
@@ -925,6 +983,8 @@ impl Fs for RealFs {
             READLINK => std::fs::read_link(pa).map_or_else(|e| io_err(&e), |t| data(t.to_string_lossy().into_owned().into_bytes())),
             DISK => real_disk(pa),
             TIME => real_time(),
+            FSYNC => real_fsync(pa),
+            FLOCK => self.flock(pa, b),
             READDIR => match std::fs::read_dir(pa) {
                 Ok(rd) => {
                     let mut names: Vec<String> = rd
@@ -1030,6 +1090,16 @@ pub struct MemFs {
     opened: Vec<String>,
     /// Réseau simulé (déterministe).
     net: crate::net::MemNet,
+    /// Durabilité (`FSYNC`, `crash`) : chaque fichier a un inode ; `dnames` = noms sur disque (fixés
+    /// par la synchronisation de leur répertoire), `dcontent` = contenu sur disque de chaque inode
+    /// (fixé par la synchronisation du fichier). Les répertoires sont durables dès leur création.
+    ino: BTreeMap<String, u64>,
+    next_ino: u64,
+    dnames: BTreeMap<String, u64>,
+    dcontent: BTreeMap<u64, Vec<u8>>,
+    /// Verrous (`FLOCK`) : n° → (chemin, exclusif).
+    locks: BTreeMap<u64, (String, bool)>,
+    next_lock: u64,
 }
 
 /// Job simulé à entrées-sorties pilotées (`JOB_START`), déterministe (piloté par les événements, pas
@@ -1080,6 +1150,12 @@ impl Default for MemFs {
             time: (MEMFS_TIME, 3600),
             opened: Vec::new(),
             net: crate::net::MemNet::default(),
+            ino: BTreeMap::new(),
+            next_ino: 0,
+            dnames: BTreeMap::new(),
+            dcontent: BTreeMap::new(),
+            locks: BTreeMap::new(),
+            next_lock: 0,
         }
     }
 }
@@ -1113,6 +1189,104 @@ impl MemFs {
 
     pub fn new() -> Self {
         Self::default()
+    }
+
+    fn ino_of(&mut self, p: &str) -> u64 {
+        if let Some(&i) = self.ino.get(p) {
+            return i;
+        }
+        self.next_ino += 1;
+        self.ino.insert(p.to_string(), self.next_ino);
+        self.next_ino
+    }
+
+    fn fsync(&mut self, p: &str) -> (i64, Vec<u8>) {
+        if self.dirs.contains(p) {
+            let names: Vec<String> = self
+                .children(p)
+                .into_iter()
+                .map(|n| if p == "/" { format!("/{n}") } else { format!("{p}/{n}") })
+                .collect();
+            self.dnames.retain(|k, _| parent_of(k) != p);
+            for n in names {
+                if self.files.contains_key(&n) {
+                    let i = self.ino_of(&n);
+                    self.dnames.insert(n, i);
+                }
+            }
+            return ok();
+        }
+        let Some(cur) = self.files.get(p) else { return err(ENOENT) };
+        let cur = cur.clone();
+        let i = self.ino_of(p);
+        let d = self.dcontent.entry(i).or_default();
+        if cur.starts_with(d) {
+            let n = d.len();
+            d.extend_from_slice(&cur[n..]);
+        } else {
+            *d = cur;
+        }
+        ok()
+    }
+
+    /// Coupure de courant simulée : ne restent que les fichiers dont le nom a été synchronisé (par
+    /// leur répertoire), avec leur contenu synchronisé ; d'une suite écrite après la dernière
+    /// synchronisation (le contenu actuel prolonge le contenu sur disque), les `keep` premiers octets
+    /// survivent aussi (écriture partielle). Les verrous tombent. Répertoires, liens et droits restent.
+    pub fn crash(&mut self, keep: usize) {
+        let mut files = BTreeMap::new();
+        for (p, id) in &self.dnames {
+            if !self.dirs.contains(&parent_of(p)) {
+                continue;
+            }
+            let mut c = self.dcontent.get(id).cloned().unwrap_or_default();
+            let cur = self.ino.iter().find(|(_, i)| *i == id).and_then(|(cp, _)| self.files.get(cp));
+            if let Some(cur) = cur
+                && cur.starts_with(&c)
+            {
+                let n = c.len();
+                c.extend_from_slice(&cur[n..n + (cur.len() - n).min(keep)]);
+            }
+            files.insert(p.clone(), c);
+        }
+        // ce qui a survécu est sur disque
+        self.dcontent = files.iter().map(|(p, c)| (self.dnames[p], c.clone())).collect();
+        self.files = files;
+        self.ino = self.dnames.clone();
+        self.locks.clear();
+    }
+
+    fn flock(&mut self, p: &str, b: &[u8]) -> (i64, Vec<u8>) {
+        match parse_flock(b) {
+            Some(Ok(exclusive)) => {
+                if !self.files.contains_key(p) {
+                    let r = self.write(p, b"", true);
+                    if r.0 < 0 {
+                        return r;
+                    }
+                }
+                if self.locks.values().any(|(q, ex)| q == p && (exclusive || *ex)) {
+                    return err(EAGAIN);
+                }
+                self.next_lock += 1;
+                self.locks.insert(self.next_lock, (p.to_string(), exclusive));
+                (self.next_lock as i64, Vec::new())
+            }
+            Some(Err(n)) => self.locks.remove(&n).map_or_else(|| err(ENOENT), |_| ok()),
+            None => err(EINVAL),
+        }
+    }
+
+    /// Programmes simulés qui agissent sur le système simulé : `memfs-crash N` (coupure, `crash(N)`).
+    fn exec_mut(&mut self, argv: &[&str]) -> Option<(i64, Vec<u8>)> {
+        match argv[0] {
+            "memfs-crash" => {
+                let keep = argv.get(1).and_then(|n| n.parse().ok()).unwrap_or(0);
+                self.crash(keep);
+                Some((0, Vec::new()))
+            }
+            _ => None,
+        }
     }
 
     /// Heure murale rendue par `TIME` (secondes UTC, décalage local en secondes).
@@ -1252,11 +1426,19 @@ impl MemFs {
             }
             for f in moved_files {
                 let c = self.files.remove(&f).unwrap();
-                self.files.insert(format!("{to}{}", &f[from.len()..]), c);
+                let dest = format!("{to}{}", &f[from.len()..]);
+                if let Some(i) = self.ino.remove(&f) {
+                    self.ino.insert(dest.clone(), i);
+                }
+                self.files.insert(dest, c);
             }
         } else {
             let c = self.files.remove(from).unwrap();
             self.files.insert(to.to_string(), c);
+            match self.ino.remove(from) {
+                Some(i) => self.ino.insert(to.to_string(), i),
+                None => self.ino.remove(to),
+            };
             let m = self.mtimes.remove(from).unwrap_or(0);
             self.mtimes.insert(to.to_string(), m);
             if let Some(mode) = self.modes.remove(from) {
@@ -1298,7 +1480,7 @@ impl MemFs {
                 job.finish(3);
             }
             _ => {
-                let (status, out) = self.exec(argv, b"");
+                let (status, out) = self.exec_mut(argv).unwrap_or_else(|| self.exec(argv, b""));
                 if status < 0 {
                     return (status, Vec::new());
                 }
@@ -1432,7 +1614,9 @@ impl Fs for MemFs {
                 return ok();
             }
             ENVLIST => return data(env_list(&self.env)),
-            EXEC => return split_argv(a).map_or_else(|| err(EINVAL), |argv| self.exec(&argv, b)),
+            EXEC => {
+                return split_argv(a).map_or_else(|| err(EINVAL), |argv| self.exec_mut(&argv).unwrap_or_else(|| self.exec(&argv, b)));
+            }
             EXEC_TTY => return split_argv(a).map_or_else(|| err(EINVAL), |argv| self.exec(&argv, b"")),
             SPAWN => {
                 let Some(argv) = split_argv(a) else { return err(EINVAL) };
@@ -1488,7 +1672,7 @@ impl Fs for MemFs {
         let mut p = self.resolve(pa);
         if matches!(
             op,
-            CHDIR | STAT_KIND | STAT_SIZE | STAT_MTIME | STAT_MODE | STAT_OWNER | READ_FILE | READ_AT | READDIR | CHMOD
+            CHDIR | STAT_KIND | STAT_SIZE | STAT_MTIME | STAT_MODE | STAT_OWNER | READ_FILE | READ_AT | READDIR | CHMOD | FSYNC | FLOCK
         ) {
             p = self.follow(p);
         }
@@ -1615,6 +1799,7 @@ impl Fs for MemFs {
                 if self.dirs.contains(&p) {
                     err(EISDIR)
                 } else if self.files.remove(&p).is_some() || self.links.remove(&p).is_some() {
+                    self.ino.remove(&p);
                     ok()
                 } else {
                     err(ENOENT)
@@ -1654,6 +1839,8 @@ impl Fs for MemFs {
             },
             WRITE_FILE => self.write(&p, b, false),
             APPEND_FILE => self.write(&p, b, true),
+            FSYNC => self.fsync(&p),
+            FLOCK => self.flock(&p, b),
             _ => err(ENOSYS),
         }
     }
@@ -2056,6 +2243,105 @@ mod tests {
         assert_eq!(m.call(POLL, id.to_string().as_bytes(), b"").0, 0);
         m.call(JOB_START, b"open\0/d\0", b"merge");
         assert_eq!(s(m.call(EXEC, b"memfs-opened\0", b"")).1, "/a b.pdf\n/d\n");
+    }
+
+    #[test]
+    fn memfs_crash_keeps_only_synced_data() {
+        let mut m = MemFs::new();
+        m.call(MKDIR, b"/db", b"");
+        m.call(WRITE_FILE, b"/db/log", b"abc");
+        // ni le nom ni le contenu ne sont synchronisés
+        m.crash(0);
+        assert_eq!(m.call(STAT_KIND, b"/db/log", b"").0, -ENOENT);
+        assert_eq!(m.call(STAT_KIND, b"/db", b"").0, 1);
+        // contenu synchronisé, nom pas encore : perdu
+        m.call(WRITE_FILE, b"/db/log", b"abc");
+        assert_eq!(m.call(FSYNC, b"/db/log", b"").0, 0);
+        m.crash(0);
+        assert_eq!(m.call(STAT_KIND, b"/db/log", b"").0, -ENOENT);
+        // nom puis contenu synchronisés ; une suite non synchronisée est coupée à `keep` octets
+        m.call(WRITE_FILE, b"/db/log", b"abc");
+        m.call(FSYNC, b"/db/log", b"");
+        m.call(FSYNC, b"/db", b"");
+        m.call(APPEND_FILE, b"/db/log", b"defgh");
+        m.crash(2);
+        assert_eq!(s(m.call(READ_FILE, b"/db/log", b"")), (5, "abcde".into()));
+        // ce qui a survécu est sur disque
+        m.crash(10);
+        assert_eq!(s(m.call(READ_FILE, b"/db/log", b"")).1, "abcde");
+        // réécriture non synchronisée : l'ancien contenu revient
+        m.call(WRITE_FILE, b"/db/log", b"xyz");
+        m.crash(10);
+        assert_eq!(s(m.call(READ_FILE, b"/db/log", b"")).1, "abcde");
+        // remplacement atomique : écrire, synchroniser, renommer, synchroniser le répertoire
+        m.call(WRITE_FILE, b"/db/tmp", b"new");
+        m.call(FSYNC, b"/db/tmp", b"");
+        m.call(RENAME, b"/db/tmp", b"/db/log");
+        m.crash(0);
+        assert_eq!(s(m.call(READ_FILE, b"/db/log", b"")).1, "abcde", "renommage pas encore durable");
+        m.call(WRITE_FILE, b"/db/tmp", b"new");
+        m.call(FSYNC, b"/db/tmp", b"");
+        m.call(RENAME, b"/db/tmp", b"/db/log");
+        m.call(FSYNC, b"/db", b"");
+        m.crash(0);
+        assert_eq!(s(m.call(READ_FILE, b"/db/log", b"")).1, "new");
+        assert_eq!(m.call(STAT_KIND, b"/db/tmp", b"").0, -ENOENT);
+        // une suppression non synchronisée est défaite
+        m.call(UNLINK, b"/db/log", b"");
+        m.crash(0);
+        assert_eq!(s(m.call(READ_FILE, b"/db/log", b"")).1, "new");
+        assert_eq!(m.call(FSYNC, b"/absent", b"").0, -ENOENT);
+        // programme simulé
+        m.call(APPEND_FILE, b"/db/log", b"123");
+        assert_eq!(m.call(EXEC, b"memfs-crash\x001\x00", b"").0, 0);
+        assert_eq!(s(m.call(READ_FILE, b"/db/log", b"")).1, "new1");
+    }
+
+    #[test]
+    fn memfs_locks_exclude_like_processes() {
+        let mut m = MemFs::new();
+        let a = m.call(FLOCK, b"/lock", b"sh").0;
+        let b = m.call(FLOCK, b"/lock", b"sh").0;
+        assert!(a > 0 && b > a, "partagés ensemble");
+        assert_eq!(m.call(STAT_SIZE, b"/lock", b"").0, 0, "fichier créé");
+        assert_eq!(m.call(FLOCK, b"/lock", b"ex").0, -EAGAIN);
+        assert_eq!(m.call(FLOCK, b"/lock", format!("un {a}").as_bytes()).0, 0);
+        assert_eq!(m.call(FLOCK, b"/lock", format!("un {a}").as_bytes()).0, -ENOENT);
+        m.call(FLOCK, b"/lock", format!("un {b}").as_bytes());
+        let x = m.call(FLOCK, b"/lock", b"ex").0;
+        assert!(x > 0);
+        assert_eq!(m.call(FLOCK, b"/lock", b"sh").0, -EAGAIN);
+        assert!(m.call(FLOCK, b"/other", b"ex").0 > 0, "autre fichier");
+        assert_eq!(m.call(FLOCK, b"/lock", b"bad").0, -EINVAL);
+        assert_eq!(m.call(FLOCK, b"/no/dir/lock", b"ex").0, -ENOENT);
+        m.crash(0);
+        assert!(m.call(FLOCK, b"/lock", b"ex").0 > 0, "la coupure libère les verrous");
+    }
+
+    #[test]
+    fn realfs_fsync_and_flock() {
+        let dir = std::env::temp_dir().join(format!("vm-flock-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir(&dir).unwrap();
+        let p = |n: &str| dir.join(n).to_string_lossy().into_owned().into_bytes();
+        let (mut f, mut g) = (RealFs::default(), RealFs::default());
+        f.call(WRITE_FILE, &p("log"), b"abc");
+        assert_eq!(f.call(FSYNC, &p("log"), b"").0, 0);
+        assert_eq!(f.call(FSYNC, dir.to_string_lossy().as_bytes(), b"").0, 0);
+        assert_eq!(f.call(FSYNC, &p("absent"), b"").0, -ENOENT);
+        let a = f.call(FLOCK, &p("lock"), b"ex").0;
+        assert!(a > 0);
+        assert_eq!(g.call(FLOCK, &p("lock"), b"sh").0, -EAGAIN, "autre VM du même processus");
+        assert_eq!(f.call(FLOCK, &p("lock"), b"ex").0, -EAGAIN, "seconde prise de la même VM");
+        assert_eq!(f.call(FLOCK, &p("lock"), format!("un {a}").as_bytes()).0, 0);
+        let s1 = g.call(FLOCK, &p("lock"), b"sh").0;
+        let s2 = f.call(FLOCK, &p("lock"), b"sh").0;
+        assert!(s1 > 0 && s2 > 0);
+        assert_eq!(f.call(FLOCK, &p("lock"), b"ex").0, -EAGAIN);
+        drop(g);
+        f.call(FLOCK, &p("lock"), format!("un {s2}").as_bytes());
+        assert!(f.call(FLOCK, &p("lock"), b"ex").0 > 0, "verrou libéré à la fin de la VM");
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]

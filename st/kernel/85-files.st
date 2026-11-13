@@ -15,6 +15,7 @@ Error subclass: FileError [
   FileError class >> code: c path: p [ ^self new setCode: c; signal: p , ': ' , (self describe: c) ]
   FileError class >> describe: c [
     c = 2 ifTrue: [^'No such file or directory'].
+    c = 11 ifTrue: [^'Resource temporarily unavailable'].
     c = 13 ifTrue: [^'Permission denied'].
     c = 17 ifTrue: [^'File exists'].
     c = 18 ifTrue: [^'Invalid cross-device link'].
@@ -44,6 +45,26 @@ String extend [
   ]
 ]
 
+"Verrou tenu (Fs tryLock:exclusive:) : release le libère (sans effet s'il l'est déjà)"
+Object subclass: FileLock [
+  | path handle exclusive |
+  FileLock class >> path: p handle: n exclusive: b [ ^self new setPath: p handle: n exclusive: b ]
+  setPath: p handle: n exclusive: b [ path := p. handle := n. exclusive := b ]
+  path [ ^path ]
+  isExclusive [ ^exclusive ]
+  isHeld [ ^handle notNil ]
+  release [
+    handle isNil ifTrue: [^self].
+    Fs sys: 56 a: path b: 'un ' , handle printString.
+    handle := nil
+  ]
+  printOn: aStream [
+    aStream nextPutAll: 'a FileLock('; nextPutAll: path; nextPutAll: (exclusive ifTrue: [' ex'] ifFalse: [' sh']).
+    handle isNil ifTrue: [aStream nextPutAll: ' released'].
+    aStream nextPut: $)
+  ]
+]
+
 "Système d'exploitation : appels système (instruction Sys) ; toutes les erreurs lèvent FileError"
 Object subclass: Fs [
   Fs class >> primSys: op a: a b: b [ <primitive: 134> ^-38 ]
@@ -65,8 +86,8 @@ Object subclass: Fs [
   "Répertoire courant propre à chaque processus : les chemins sont rendus absolus ici (relatifs
    au cwd du processus, ~ = $HOME, `.`/`..` résolus logiquement comme cd en bash) avant d'aller à
    la VM ; les programmes lancés reçoivent le cwd du processus (EXEC_DIR)."
-  "opérations dont le 1er argument est un chemin : 3-13, 16, 23-25, 27-29 (pas la cible de 26)"
-  Fs class >> isPathOp: op [ ^op <= 13 ifTrue: [op >= 3] ifFalse: [op = 16 or: [op = 44 or: [op = 54 or: [op >= 23 and: [op <= 29 and: [op ~= 26]]]]]] ]
+  "opérations dont le 1er argument est un chemin : 3-13, 16, 23-25, 27-29 (pas la cible de 26), 44, 54-56"
+  Fs class >> isPathOp: op [ ^op <= 13 ifTrue: [op >= 3] ifFalse: [op = 16 or: [op = 44 or: [op = 54 or: [op = 55 or: [op = 56 or: [op >= 23 and: [op <= 29 and: [op ~= 26]]]]]]]] ]
   "opérations qui lancent un programme : RUN, EXEC, EXEC_TTY, SPAWN, JOB_START"
   Fs class >> isExecOp: op [ ^op = 14 or: [op = 22 or: [op = 30 or: [op = 31 or: [op = 37]]]] ]
   Fs class >> sys: op a: a b: b [
@@ -161,6 +182,39 @@ Object subclass: Fs [
   Fs class >> read: p [ ^self data: 11 a: p b: nil ]
   Fs class >> write: p with: aString [ ^self call: 12 a: p b: aString ]
   Fs class >> append: p with: aString [ ^self call: 13 a: p b: aString ]
+  "Durabilité (op FSYNC) : met sur disque le contenu d'un fichier, ou les entrées d'un répertoire
+   (créations, renommages, suppressions). Remplacement sûr : écrire un temporaire, fsync:,
+   rename:to:, fsync: du répertoire."
+  Fs class >> fsync: p [ ^self call: 55 a: p b: nil ]
+  "Verrous consultatifs entre processus (op FLOCK, flock sans attente) : un FileLock, ou nil si le
+   verrou est pris ; le fichier est créé s'il manque. Deux prises dans la même session se gênent
+   comme deux processus. Un verrou tombe avec le processus Unix."
+  Fs class >> tryLock: p exclusive: aBoolean [
+    | r |
+    r := self sys: 56 a: p b: (aBoolean ifTrue: ['ex'] ifFalse: ['sh']).
+    r = -11 ifTrue: [^nil].
+    r < 0 ifTrue: [^FileError code: 0 - r path: p].
+    ^FileLock path: (self absolute: p) handle: r exclusive: aBoolean
+  ]
+  "attend le verrou au plus ms millisecondes (essais espacés) ; FileError (11) sinon"
+  Fs class >> lock: p exclusive: aBoolean timeoutMs: ms [
+    | l start pause |
+    start := Delay millisecondClock. pause := 1.
+    [(l := self tryLock: p exclusive: aBoolean) isNil] whileTrue: [
+      Delay millisecondClock - start >= ms ifTrue: [^FileError code: 11 path: p].
+      (Delay forMilliseconds: pause) wait.
+      pause := pause * 2 min: 50].
+    ^l
+  ]
+  "exécute aBlock sous le verrou (attente au plus 10 s), libéré à la sortie"
+  Fs class >> withLock: p exclusive: aBoolean do: aBlock [
+    | l |
+    l := self lock: p exclusive: aBoolean timeoutMs: 10000.
+    ^aBlock ensure: [l release]
+  ]
+  "Tests (MemFs seulement) : coupure de courant simulée ; ne reste sur disque que ce qui a été
+   synchronisé par fsync:, plus les n premiers octets de chaque suite écrite après"
+  Fs class >> simulateCrash: n [ ^(self exec: {'memfs-crash'. n printString} stdin: '') status ]
   "exécute une commande par sh (stdin fermé, erreurs fusionnées) ; renvoie la sortie, le code de sortie est dans `status`"
   Fs class >> run: cmd [
     | r |
