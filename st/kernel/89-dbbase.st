@@ -272,13 +272,20 @@ Object subclass: ObjectDB [
     sessions := IdentityDictionary new.
     closed := false.
     cp := skipCheckpoint == true ifTrue: [nil] ifFalse: [self readCheckpoint].
-    log := DbLog open: gen lockPath: dir , '/lock' after: (cp isNil ifTrue: [nil] ifFalse: [cp at: 1]).
+    (cp notNil and: [self checkpointFits: (cp at: 1)]) ifFalse: [cp := nil].
     lastCheckpoint := 0.
-    (cp notNil and: [log usedStart notNil])
-      ifTrue: [self installCheckpoint: (cp at: 2)]
-      ifFalse: [self readLog].
-    "commits des autres processus, lus par catchUp"
-    log listener: [:f | self noteFrame: f]
+    cp isNil ifFalse: [self installCheckpointData: (cp at: 2) start: (cp at: 1)].
+    "une seule lecture du journal : la reprise passe chaque trame (après le point de reprise) à
+     noteFrame:, qui reste le destinataire des commits des autres processus (catchUp)"
+    log := DbLog open: gen lockPath: dir , '/lock' after: (cp isNil ifTrue: [nil] ifFalse: [cp at: 1]) listener: [:f | self noteFrame: f].
+    (cp notNil and: [log usedStart isNil]) ifTrue: [^DbError signal: 'db: checkpoint rejected by the log'].
+    schema clearPending
+  ]
+  "le point de reprise désigne-t-il un segment présent et assez long ? (même règle que DbLog)"
+  checkpointFits: start [
+    | p |
+    p := gen , '/' , (DbLog segmentName: (start at: 1)).
+    ^(Fs exists: p) and: [(Fs sizeAbs: p) >= (start at: 2)]
   ]
   directory [ ^dir ]
   log [ ^log ]
@@ -385,18 +392,12 @@ Object subclass: ObjectDB [
     rd atEnd ifFalse: [^nil].
     ^{{seg. pos. commit}. data}
   ]
-  "état du point de reprise, puis les commits qui le suivent"
-  installCheckpoint: data [
-    | start |
+  "état du point de reprise (les commits qui le suivent arrivent par la reprise du journal)"
+  installCheckpointData: data start: start [
     nextOid := data at: 1.
     (data at: 2) do: [:i | schema merge: i].
     (data at: 3) do: [:r | versions at: r oid put: (OrderedCollection with: r)].
-    start := log usedStart.
-    lastCheckpoint := start at: 3.
-    log keepBytes: false.
-    log framesFrom: (start at: 1) position: (start at: 2) after: (start at: 3) do: [:f | self noteFrame: f].
-    log keepBytes: true.
-    schema clearPending
+    lastCheckpoint := start at: 3
   ]
   "point de reprise automatique (sous le verrou d'écriture, après un commit)"
   afterCommit [
@@ -415,12 +416,6 @@ Object subclass: ObjectDB [
   catchUp [ ^readOnly ifTrue: [0] ifFalse: [self critical: [log catchUp]] ]
 
   "--- journal et versions"
-  readLog [
-    log keepBytes: false.
-    log framesDo: [:f | self noteFrame: f].
-    log keepBytes: true.
-    schema clearPending
-  ]
   noteFrame: aFrame [
     aFrame infos do: [:i | schema merge: i].
     aFrame records do: [:r |

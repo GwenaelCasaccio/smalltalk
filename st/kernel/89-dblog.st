@@ -20,6 +20,17 @@
  (TRUNCATE + fsync). Ailleurs (segment qui n'est pas le dernier, trame valide plus loin, numéros de
  commit qui se suivent mal, en-tête faux) : DbError « corrupt log », rien n'est modifié."
 
+"chemins du journal : déjà absolus et normalisés (sans absolute:, qui coûtait la moitié d'une lecture)"
+Fs class extend [
+  readAbs: p at: pos size: n [
+    | r |
+    r := self primSys: 44 a: p b: pos printString , ' ' , n printString.
+    r < 0 ifTrue: [^FileError code: 0 - r path: p].
+    ^self primFetch
+  ]
+  sizeAbs: p [ | r | r := self primSys: 4 a: p b: nil. r < 0 ifTrue: [^FileError code: 0 - r path: p]. ^r ]
+]
+
 "tampon d'écriture d'octets"
 Object subclass: DbWriter [
   | buf n |
@@ -71,7 +82,7 @@ Object subclass: DbReader [
     | v b shift |
     v := 0. shift := 0.
     [b := self byte.
-     (shift >= 56 and: [shift > 56 or: [b > (SmallInteger maxVal bitShift: -56)]]) ifTrue: [^self fail].
+     (shift >= 56 and: [shift > 56 or: [b > 63]]) ifTrue: [^self fail].
      v := v bitOr: ((b bitAnd: 127) bitShift: shift).
      shift := shift + 7.
      b >= 128] whileTrue.
@@ -205,6 +216,11 @@ Object subclass: DbLog [
   DbLog class >> open: aDirectory lockPath: lockPath after: start [
     ^self new setDir: aDirectory; lockFile: lockPath; start: start; recover; yourself
   ]
+  "idem ; chaque trame relue par la reprise (après le point de reprise) est passée à aBlock, qui
+   reste le destinataire des trames lues par catchUp : le journal n'est lu qu'une fois"
+  DbLog class >> open: aDirectory lockPath: lockPath after: start listener: aBlock [
+    ^self new setDir: aDirectory; lockFile: lockPath; start: start; listener: aBlock; recover; yourself
+  ]
   "répertoire parent d'un chemin absolu"
   DbLog class >> parentOf: p [
     | i |
@@ -213,16 +229,7 @@ Object subclass: DbLog [
     ^i <= 1 ifTrue: ['/'] ifFalse: [p copyFrom: 1 to: i - 1]
   ]
   "SHA-256 brut (32 octets)"
-  DbLog class >> sha256: aString [
-    | h r v |
-    h := Crypto sha256: aString.
-    r := String new: 32.
-    1 to: 32 do: [:i |
-      v := 0.
-      (h copyFrom: i * 2 - 1 to: i * 2) do: [:c | v := v * 16 + (c value <= 57 ifTrue: [c value - 48] ifFalse: [c value - 87])].
-      r basicAt: i put: v].
-    ^r
-  ]
+  DbLog class >> sha256: aString [ ^(Crypto sha256: aString) hexToBytes ]
   lockFile: aPath [ lockFile := aPath ]
   start: aPoint [ start := aPoint ]
   "point de reprise utilisé à l'ouverture, ou nil"
@@ -266,12 +273,12 @@ Object subclass: DbLog [
     segments isEmpty ifTrue: [start := nil. ^self newSegment].
     last := segments last.
     "point de reprise : son segment existe et contient sa position"
-    (start notNil and: [(start at: 1) <= last and: [(Fs size: (self pathOf: (start at: 1))) >= (start at: 2)]])
+    (start notNil and: [(start at: 1) <= last and: [(Fs sizeAbs: (self pathOf: (start at: 1))) >= (start at: 2)]])
       ifFalse: [start := nil].
-    start isNil ifTrue: [^segments do: [:s | self scanSegment: s last: s = last from: DbLog header size do: nil]].
+    start isNil ifTrue: [^segments do: [:s | self scanSegment: s last: s = last from: DbLog header size do: listener]].
     lastCommit := start at: 3.
     (start at: 1) to: last do: [:s |
-      self scanSegment: s last: s = last from: (s = (start at: 1) ifTrue: [start at: 2] ifFalse: [DbLog header size]) do: nil]
+      self scanSegment: s last: s = last from: (s = (start at: 1) ifTrue: [start at: 2] ifFalse: [DbLog header size]) do: listener]
   ]
   newSegment [
     | n p |
@@ -287,14 +294,14 @@ Object subclass: DbLog [
   scanSegment: s last: isLast from: startPos do: aBlock [
     | p size pos f |
     p := self pathOf: s.
-    size := Fs size: p.
+    size := Fs sizeAbs: p.
     (startPos = DbLog header size and: [size < DbLog header size]) ifTrue: [
       isLast ifFalse: [^self corrupt: 'short segment ' , s printString].
       "en-tête déchiré : segment réécrit vide"
       Fs write: p with: DbLog header.
       self fsync: p.
       ^endSize := DbLog header size].
-    (Fs read: p at: 0 size: DbLog header size) = DbLog header ifFalse: [^self corrupt: 'bad header in segment ' , s printString].
+    (Fs readAbs: p at: 0 size: DbLog header size) = DbLog header ifFalse: [^self corrupt: 'bad header in segment ' , s printString].
     pos := startPos.
     [pos < size] whileTrue: [
       f := self frameAt: pos in: s size: size.
@@ -315,11 +322,11 @@ Object subclass: DbLog [
     | p h n body f sum ok |
     pos + 8 > size ifTrue: [^nil].
     p := self pathOf: s.
-    h := Fs read: p at: pos size: 8.
+    h := Fs readAbs: p at: pos size: 8.
     (h copyFrom: 1 to: 4) = DbLog magic ifFalse: [^nil].
     n := (DbReader on: (h copyFrom: 5 to: 8)) uint32.
     (n > MaxFrame or: [pos + 8 + n + 32 > size]) ifTrue: [^nil].
-    body := Fs read: p at: pos + 8 size: n + 32.
+    body := Fs readAbs: p at: pos + 8 size: n + 32.
     sum := body copyFrom: n + 1 to: n + 32.
     body := body copyFrom: 1 to: n.
     (DbLog sha256: body) = sum ifFalse: [^nil].
@@ -335,7 +342,7 @@ Object subclass: DbLog [
     p := self pathOf: s.
     at := pos + 1.
     [at < size] whileTrue: [
-      chunk := Fs read: p at: at size: (1048576 min: size - at).
+      chunk := Fs readAbs: p at: at size: (1048576 min: size - at).
       i := chunk indexOfSubstring: DbLog magic startingAt: 1.
       [i > 0] whileTrue: [
         f := self frameAt: at + i - 1 in: s size: size.
@@ -363,7 +370,7 @@ Object subclass: DbLog [
   scanReadOnly: s from: startPos do: aBlock [
     | p size pos f |
     p := self pathOf: s.
-    size := s = segments size ifTrue: [endSize] ifFalse: [Fs size: p].
+    size := s = segments size ifTrue: [endSize] ifFalse: [Fs sizeAbs: p].
     pos := startPos.
     [pos < size] whileTrue: [
       f := self frameAt: pos in: s size: size.
@@ -375,7 +382,7 @@ Object subclass: DbLog [
   ]
   keepBytes: aBoolean [ keepBytes := aBoolean ]
   "octets d'une version relue (emplacement d'un DbLogRecord)"
-  bytesOf: aRecord [ ^Fs read: (self pathOf: aRecord segment) at: aRecord offset size: aRecord size ]
+  bytesOf: aRecord [ ^Fs readAbs: (self pathOf: aRecord segment) at: aRecord offset size: aRecord size ]
 
   "--- plusieurs processus (étape 8)"
   "bloc appelé avec chaque trame lue par catchUp (commits des autres processus)"
@@ -390,7 +397,7 @@ Object subclass: DbLog [
     [more] whileTrue: [
       s := segments last.
       p := self pathOf: s.
-      size := Fs size: p.
+      size := Fs sizeAbs: p.
       [endSize < size and: [(f := self frameAt: endSize in: s size: size) notNil]] whileTrue: [
         f commit = (lastCommit + 1) ifFalse: [^self corrupt: 'commit ' , f commit printString , ' after ' , lastCommit printString].
         lastCommit := f commit.
@@ -408,8 +415,8 @@ Object subclass: DbLog [
     | p |
     p := self pathOf: segments size + 1.
     (Fs exists: p) ifFalse: [^false].
-    (Fs size: p) < DbLog header size ifTrue: [^false].
-    ^(Fs read: p at: 0 size: DbLog header size) = DbLog header
+    (Fs sizeAbs: p) < DbLog header size ifTrue: [^false].
+    ^(Fs readAbs: p at: 0 size: DbLog header size) = DbLog header
   ]
   "aBlock sous le verrou exclusif, journal rattrapé et fin déchirée (auteur mort) coupée"
   writeLocked: aBlock [
@@ -422,7 +429,7 @@ Object subclass: DbLog [
     | p s size |
     s := segments last.
     p := self pathOf: s.
-    size := Fs size: p.
+    size := Fs sizeAbs: p.
     size = endSize ifTrue: [^self].
     (self validFrameAfter: endSize in: s size: size) ifTrue: [^self corrupt: 'bad frame before valid ones in segment ' , s printString].
     Fs truncate: p to: endSize.

@@ -1,0 +1,18 @@
+true
+true
+true
+(2 true )
+(1 'x' #y nil )
+true
+(1 'x' #y )
+'db: bad record: truncated'
+'db: bad record: trailing bytes'
+'db: bad record: truncated'
+true
+true
+2
+true
+((0 255 122 ) (0 255 122 ) 0 )
+'db: odd hexadecimal length'
+'db: bad hexadecimal digit'
+true

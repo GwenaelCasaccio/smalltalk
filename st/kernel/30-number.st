@@ -106,7 +106,9 @@ Integer extend [
   printOn: aStream [ aStream nextPutAll: (self printString: 10) ]
   printString [ ^self printString: 10 ]
   displayString [ ^self printString: 10 ]
+  "prim 223 (repli : le même calcul en Smalltalk)"
   printString: base [
+    <primitive: 223>
     | n s digits |
     self = 0 ifTrue: [^'0'].
     n := self abs.

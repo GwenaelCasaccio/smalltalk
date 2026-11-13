@@ -20,9 +20,29 @@
  (chaînes comprises : elles ont une identité) est une référence, numérotée par le bloc refs: de
  l'appelant et rendue par son bloc resolve:. Une classe refuse d'être enregistrée par
  dbStorable (blocs, contextes, processus, sémaphores, méthodes, verrous, sockets) : DbError.
- Varints : 7 bits par octet, poids faibles d'abord, au plus 9 octets."
+ Varints : 7 bits par octet, poids faibles d'abord, au plus 9 octets (le 9e au plus 63 : les
+ SmallIntegers de la VM vont jusqu'à 2^62 - 1 ; SmallInteger maxVal du noyau vaut 2^30 - 1)."
 
 Error subclass: DbError [ ]
+
+String extend [
+  "octets d'un texte hexadécimal (prim 218 ; repli : même résultat en Smalltalk)"
+  hexToBytes [ <primitive: 218> ^self hexToBytesSlow ]
+  hexToBytesSlow [
+    | r v |
+    self size odd ifTrue: [^DbError signal: 'db: odd hexadecimal length'].
+    r := String new: self size // 2.
+    1 to: r size do: [:i |
+      v := 0.
+      i * 2 - 1 to: i * 2 do: [:j | | c d |
+        c := (self at: j) value.
+        d := c <= 57 ifTrue: [c - 48] ifFalse: [c >= 97 ifTrue: [c - 87] ifFalse: [c - 55]].
+        (d between: 0 and: 15) ifFalse: [^DbError signal: 'db: bad hexadecimal digit'].
+        v := v * 16 + d].
+      r basicAt: i put: v].
+    ^r
+  ]
+]
 
 Behavior extend [
   "les instances peuvent-elles être enregistrées dans une base ?"
@@ -282,22 +302,47 @@ Object subclass: DbSchema [
 
 "encodeur et décodeur d'enregistrements ; un codec sert à une base (son schéma)"
 Object subclass: DbCodec [
-  | schema buf n data pos limit refs resolve lastClass lastInfo old |
+  | schema buf n data pos limit refs resolve lastClass lastInfo old slowOnly |
   DbCodec class >> on: aSchema [ ^self new setSchema: aSchema ]
   setSchema: aSchema [ schema := aSchema. buf := String new: 256 ]
   schema [ ^schema ]
+  "tests : vrai = code Smalltalk seulement (référence des primitives 219-222)"
+  slowOnly: aBoolean [ slowOnly := aBoolean ]
+  fast [ ^slowOnly ~~ true ]
 
   "--- encodage"
   "octets de l'état de anObject ; refBlock donne l'oid de chaque objet référencé"
+  "octets de l'état de anObject (primitives 220-221 de 47-dbcodec.lisp : objets référencés, puis
+   octets avec leurs oids ; repli et référence : encodeSlow:refs:, mêmes octets)"
   encode: anObject refs: refBlock [
-    | info cls k f sl |
+    | info objs oids r sl marker |
+    self fast ifFalse: [^self encodeSlow: anObject refs: refBlock].
+    info := self infoOf: anObject.
+    sl := info slots.
+    marker := Dictionary emptyMarker.
+    objs := self primRefsOf: anObject slots: sl format: info format empty: marker.
+    objs isNil ifTrue: [^self encodeSlow: anObject refs: refBlock].
+    oids := Array new: objs size.
+    1 to: objs size do: [:i | oids at: i put: (refBlock value: (objs at: i))].
+    r := self primEncode: anObject id: info id slots: sl format: info format oids: oids empty: marker.
+    ^r isNil ifTrue: [self encodeSlow: anObject refs: refBlock] ifFalse: [r]
+  ]
+  primRefsOf: obj slots: sl format: f empty: marker [ <primitive: 220> ^nil ]
+  primEncode: obj id: id slots: sl format: f oids: oids empty: marker [ <primitive: 221> ^nil ]
+  "forme de la classe de anObject (une entrée de cache : la dernière classe encodée)"
+  infoOf: anObject [
+    | cls |
+    cls := anObject class.
+    (cls == lastClass and: [lastInfo matches: cls]) ifTrue: [^lastInfo].
+    lastInfo := schema infoFor: cls.
+    lastClass := cls.
+    ^lastInfo
+  ]
+  encodeSlow: anObject refs: refBlock [
+    | info k f sl |
     refs := refBlock.
     n := 0.
-    cls := anObject class.
-    "une entrée de cache : la dernière classe encodée (sa forme vérifiée par identité)"
-    (cls == lastClass and: [lastInfo matches: cls])
-      ifTrue: [info := lastInfo]
-      ifFalse: [info := schema infoFor: cls. lastClass := cls. lastInfo := info].
+    info := self infoOf: anObject.
     self varint: info id.
     k := anObject basicSize.
     self varint: k.
@@ -394,7 +439,18 @@ Object subclass: DbCodec [
   "n° de forme d'un enregistrement"
   classIdOf: aString [ self start: aString resolve: nil. ^self varint ]
   "oids référencés par un enregistrement, dans l'ordre (doublons compris)"
+  "oids référencés par un enregistrement (prim 222 ; repli : refsInSlow:)"
   refsIn: aString [
+    | info k r |
+    self fast ifFalse: [^self refsInSlow: aString].
+    self start: aString resolve: nil.
+    info := schema infoAt: self varint.
+    k := self varint.
+    r := self primRefsIn: aString at: pos fields: info fieldNames size size: k format: info format.
+    ^r isNil ifTrue: [self refsInSlow: aString] ifFalse: [r]
+  ]
+  primRefsIn: s at: p fields: nf size: k format: f [ <primitive: 222> ^nil ]
+  refsInSlow: aString [
     | info k r |
     r := OrderedCollection new.
     self start: aString resolve: [:oid | r add: oid. nil].
@@ -411,6 +467,17 @@ Object subclass: DbCodec [
     old := nil.
     sl := info slotsOrNil.
     sl isNil ifTrue: [^self fillUnknown: obj info: info size: k].
+    "forme à jour : primitive 219 (valeurs immédiates écrites, références rendues) ; repli : la suite"
+    (self fast and: [info boundOutdated not]) ifTrue: [| refs2 |
+      refs2 := self primFill: obj bytes: data at: pos size: k slots: sl format: info format empty: Dictionary emptyMarker.
+      refs2 isNil ifFalse: [
+        1 to: refs2 size by: 2 do: [:i | | slot |
+          slot := refs2 at: i.
+          slot > 0
+            ifTrue: [obj instVarAt: slot put: (resolve value: (refs2 at: i + 1))]
+            ifFalse: [obj basicAt: 0 - slot put: (resolve value: (refs2 at: i + 1))]].
+        resolve := nil.
+        ^obj]].
     info boundOutdated
       ifTrue: [
         "forme dépassée : valeurs gardées pour dbMigrateFrom:"
@@ -459,6 +526,7 @@ Object subclass: DbCodec [
     obj setClassName: info className fields: (DbOldFields className: info className names: info fieldNames values: vals) indexed: ix.
     ^obj
   ]
+  primFill: obj bytes: s at: p size: k slots: sl format: f empty: marker [ <primitive: 219> ^nil ]
   fail: msg [ resolve := nil. ^DbError signal: 'db: bad record: ' , msg ]
   nextByte [
     | b |
@@ -477,7 +545,7 @@ Object subclass: DbCodec [
     [b := self nextByte.
      shift >= 56 ifTrue: [
        "9e octet : le dernier, borné pour rester un SmallInteger"
-       (shift > 56 or: [b > (SmallInteger maxVal bitShift: -56)]) ifTrue: [^self fail: 'integer too long']].
+       (shift > 56 or: [b > 63]) ifTrue: [^self fail: 'integer too long']].
      v := v bitOr: ((b bitAnd: 127) bitShift: shift).
      shift := shift + 7.
      b >= 128] whileTrue.

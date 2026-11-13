@@ -13,6 +13,8 @@
  une racine interne à un seul enfant est remplacée par lui. verify contrôle les invariants
  (tests)."
 
+Array extend [ primBSearch: key count: n inner: aBoolean [ <primitive: 224> ^nil ] ]
+
 "--- PersistentDictionary"
 Object subclass: BTreeLeaf [
   | count keys values next |
@@ -21,8 +23,10 @@ Object subclass: BTreeLeaf [
   count [ ^count ] keys [ ^keys ] values [ ^values ] next [ ^next ]
   next: aLeaf [ next := aLeaf ]
   isLeaf [ ^true ]
-  "premier rang i (1..count+1) tel que keys[i] >= key"
-  find: key [
+  "premier rang i (1..count+1) tel que keys[i] >= key (prim 224 pour les clés entières et
+   chaînes ; repli et référence : findSlow:)"
+  find: key [ ^(keys primBSearch: key count: count inner: false) ifNil: [self findSlow: key] ]
+  findSlow: key [
     | lo hi mid |
     lo := 1. hi := count + 1.
     [lo < hi] whileTrue: [
@@ -129,8 +133,15 @@ Object subclass: BTreeInner [
   count [ ^count ] keys [ ^keys ] children [ ^children ]
   setCount: n [ count := n ]
   isLeaf [ ^false ]
-  "rang de l'enfant qui contient key"
-  childIndex: key [
+  "tests : séparateurs donnés (enfants factices) — n enfants, séparateurs = les n - 1 dernières clés"
+  setChildren: sortedKeys first: n [
+    count := n.
+    1 to: n - 1 do: [:i | keys at: i put: (sortedKeys at: i + 1)].
+    1 to: n do: [:i | children at: i put: nil]
+  ]
+  "rang de l'enfant qui contient key (prim 224 ; repli et référence : childIndexSlow:)"
+  childIndex: key [ ^(keys primBSearch: key count: count inner: true) ifNil: [self childIndexSlow: key] ]
+  childIndexSlow: key [
     | lo hi mid |
     lo := 1. hi := count.
     [lo < hi] whileTrue: [
