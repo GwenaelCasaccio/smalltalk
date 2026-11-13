@@ -11,7 +11,7 @@ true
 nil
 (DbPerson )
 2
-(14 )
+true
 true
 3
 (DbPerson(Alice) DbPerson(Bob) DbPerson(Carol) )

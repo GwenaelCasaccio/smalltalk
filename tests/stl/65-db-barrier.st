@@ -93,7 +93,8 @@ Eval [
   old := ObjectDB dirtyCapacity.
   ObjectDB dirtyCapacity: 2.
   5 to: 8 do: [:i | (cells at: i) v: i * 100].
-  {db commit. db encodedCount > 200} printNl.
+  "(tous les objets chargés : le reste est encore en stubs)"
+  {db commit. db encodedCount = db loadedCount} printNl.
   ObjectDB dirtyCapacity: old.
   ((((ObjectDB open: '/bar') at: #cells) asArray copyFrom: 4 to: 8) collect: [:x | x v]) printNl.
   db close. d close.

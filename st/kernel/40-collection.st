@@ -400,7 +400,7 @@ Collection subclass: Dictionary [
   ]
   at: k [ ^self at: k ifAbsent: [self error: 'key not found'] ]
   at: k ifAbsentPut: aBlock [ ^self at: k ifAbsent: [self at: k put: aBlock value] ]
-  includesKey: k [ ^(keys at: (self slotFor: k)) ~~ Empty ]
+  includesKey: k [ ^((keys at: (self slotFor: k)) == Empty) not ]
   removeKey: k [ ^self removeKey: k ifAbsent: [self error: 'key not found'] ]
   "retrait sans reconstruire la table : les entrées suivantes de la même suite de cases occupées
    reculent dans le trou si leur case d'origine le permet (sondage linéaire)"

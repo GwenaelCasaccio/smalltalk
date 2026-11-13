@@ -46,7 +46,7 @@ Eval [
   db2 commit printNl.
   frames := OrderedCollection new.
   db2 log framesDo: [:f | frames add: f].
-  (frames last records collect: [:x | x oid]) asArray printNl.
+  ((frames last records collect: [:x | x oid]) asArray = {db2 oidOf: people first}) printNl.
   ((frames last records first prev) = 1) printNl.
   "un nouvel objet atteint depuis un objet enregistré"
   people add: (DbPerson new name: 'Carol'; age: 40; yourself).

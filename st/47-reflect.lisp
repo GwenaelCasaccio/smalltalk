@@ -349,8 +349,10 @@
              (prim-return! argc a))))
       ((= n 216)
        ; ObjectDB class>>primDirtyCapacity: n : nouvelle liste de n places (les objets notés sont
-       ; gardés, au plus n) ; rend l'ancienne capacité
+       ; gardés, au plus n) ; rend l'ancienne capacité ; n = -1 : lecture seule
        (let ((k (arg! argc 1)))
+         (if (and (int? k) (= (int-val k) -1))
+             (return (prim-return! argc (st-int (if st-dirty (oop-size st-dirty) 0)))))
          (if (and (int? k) (>= (int-val k) 0) (<= (int-val k) 16777216))
              (begin
                (gc-ensure! (+ 64 (* 8 (int-val k))))

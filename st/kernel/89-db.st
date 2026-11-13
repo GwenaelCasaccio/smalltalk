@@ -65,6 +65,10 @@ Dictionary class extend [ emptyMarker [ ^Empty ] ]
 "Après le chargement de tout un graphe : un objet dont l'état dépend de la session (hachages par
  identité) se remet en ordre ; vrai s'il a changé quelque chose"
 Object extend [ dbAfterLoad [ ^false ] ]
+"les références directes d'une instance sont chargées avec elle (son dbAfterLoad écrit dedans :
+ chargées plus tard, elles seraient déjà surveillées et passeraient pour modifiées)"
+Behavior extend [ dbLoadsReferences [ ^false ] ]
+Dictionary class extend [ dbLoadsReferences [ ^true ] ]
 Dictionary extend [
   "rehachage sur place (mêmes tableaux) : les hachages d'identité changent d'une session à l'autre"
   dbAfterLoad [

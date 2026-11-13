@@ -80,9 +80,11 @@ Object subclass: OutlineSandbox [
   OutlineSandbox class >> template [ ^[self spec template] on: WorldError do: [:e | OutlineError signal: 'outline sandbox: ' , e messageText] ]
   OutlineSandbox class >> world [
     | w t |
-    Box isNil ifFalse: [^Box].
+    "gardé tant qu'il a la taille de la recette (une autre recette peut en demander plus)"
+    (Box notNil and: [Box size = self spec size]) ifTrue: [^Box].
     t := self template.
-    w := World cloneOf: t size: HeapSize.
+    "taille de la recette (HeapSize pour la recette par défaut, plus pour un clone du noyau complet)"
+    w := World cloneOf: t size: self spec size.
     Box := w.
     self configureBox.
     ^w

@@ -641,7 +641,9 @@ Object subclass: Browser [
         ifTrue: [roots add: c]
         ifFalse: [(kids at: c superclass) add: c]].
     r := OrderedCollection new.
-    roots do: [:c | self add: c depth: 0 kids: kids into: r].
+    "Object d'abord ; puis les autres racines (classes sans superclasse : DbStub…)"
+    roots do: [:c | c name asString = 'Object' ifTrue: [self add: c depth: 0 kids: kids into: r]].
+    roots do: [:c | c name asString = 'Object' ifFalse: [self add: c depth: 0 kids: kids into: r]].
     ^r
   ]
   add: c depth: d kids: kids into: r [

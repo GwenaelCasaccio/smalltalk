@@ -1,0 +1,20 @@
+1
+(9 true )
+(true true true )
+45150
+(true 308 )
+true
+#tete
+#queue
+(true 4 false DbNode )
+true
+(true false true true )
+(2 1 true )
+1000
+3
+#fin
+3
+1
+(true 151 true true )
+false
+'DbNode(3)'

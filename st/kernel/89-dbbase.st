@@ -1,8 +1,12 @@
 "Base objet, étape 4 : base à une seule session (en Smalltalk), sur le journal (DbLog) et le codec.
 
  Une base = un répertoire. ObjectDB open: chemin relit le journal (formes, dernière version de
- chaque oid) puis charge tout le graphe atteignable depuis la racine (chargement paresseux :
- étape 6). L'oid 1 est la tenue de la racine (DbRoot) : root / root: (n'importe quel objet
+ chaque oid) puis charge la racine ; le reste est chargé à la demande (étape 6) : une référence vers
+ un objet pas encore chargé est un DbStub (classe sans superclasse : tout message passe par
+ doesNotUnderstand:), qui au premier message charge son objet et ceux qu'il atteint (au plus
+ faultBatch objets pas encore chargés, en largeur), puis un seul becomeForward: remplace tous les
+ stubs du lot par leurs objets (collecte complète : c'est elle qui garantit qu'un oid n'est jamais
+ représenté que par un seul objet, stub avant, objet après) ; le message est alors renvoyé à l'objet. L'oid 1 est la tenue de la racine (DbRoot) : root / root: (n'importe quel objet
  enregistrable), et at: / at:put: / removeKey: / includesKey: / keys sur une racine Dictionary
  (créée au premier at:put:).
 
@@ -15,10 +19,35 @@
  enregistrable…), rien n'est écrit ni attribué. abort : chaque objet connu modifié reprend son
  dernier état enregistré (sur place, ou par becomeForward: si sa taille a changé) ; les objets
  nouveaux redeviennent ordinaires.
- Après chargement, dbAfterLoad (rehachage des dictionnaires) ; l'état de référence de chaque objet
- est alors son encodage (pas les octets lus) : un rehachage n'est pas une modification.
+ Après chargement d'un lot, dbAfterLoad (rehachage des dictionnaires, qui peut charger les clés) ;
+ l'état de référence de chaque objet est alors son encodage (pas les octets lus) : un rehachage
+ n'est pas une modification. Un stub ne se fait pas charger par l'encodage (dbPutOn:), ni par
+ identityHash (prim 97) ou == (identité directe) ; un stub d'une autre base rangé dans celle-ci est
+ chargé puis copié comme objet nouveau. Les primitives ne lisent les champs d'un argument qu'après
+ avoir vérifié sa classe ou son format : un stub (pointeurs, deux champs nommés, rien d'indexé) les
+ fait échouer vers leur code de repli, qui lui envoie des messages.
  Un objet enregistré mais devenu inatteignable reste dans la session (et dans le journal) :
  compactage à l'étape 11."
+
+"objet pas encore chargé d'une base (sa superclasse est retirée par l'Eval qui suit)"
+Object subclass: DbStub [
+  | dbStubDb dbStubOid |
+  DbStub class >> db: aDb oid: n [ ^self basicNew dbStubSetDb: aDb oid: n ]
+  DbStub class >> dbStorable [ ^false ]
+  dbStubSetDb: aDb oid: n [ dbStubDb := aDb. dbStubOid := n ]
+  dbStubDb [ ^dbStubDb ]
+  dbStubOid [ ^dbStubOid ]
+  dbIsStub [ ^true ]
+  identityHash [ <primitive: 97> ]
+  dbPutOn: aCodec [ aCodec putRef: self ]
+  doesNotUnderstand: aMessage [
+    "après fault:, self est l'objet chargé : plus de variable d'instance du stub ici"
+    ^(dbStubDb fault: self) perform: aMessage selector withArguments: aMessage arguments
+  ]
+]
+Eval [ DbStub instVarAt: 1 put: nil ]
+
+Object extend [ dbIsStub [ ^false ] ]
 
 "tenue de la racine d'une base (oid 1)"
 Object subclass: DbRoot [
@@ -38,6 +67,10 @@ Object subclass: ObjectDB [
   | dir log schema codec shells objects oids saved versions nextOid closed dirty fullScan encodedCount |
   Open := nil.
   Capacity := 65536.
+  FaultBatch := 64.
+  "objets chargés au plus par un défaut de stub (lui et ceux qu'il atteint, en largeur)"
+  ObjectDB class >> faultBatch [ ^FaultBatch ]
+  ObjectDB class >> faultBatch: n [ FaultBatch := n max: 1 ]
   ObjectDB class >> open: aDirectory [
     | db |
     self primDirtyCapacity < Capacity ifTrue: [self primDirtyCapacity: Capacity].
@@ -49,7 +82,7 @@ Object subclass: ObjectDB [
   "objets écrits depuis le relevé précédent (Array), ou -1 si la liste a débordé"
   ObjectDB class >> primTakeDirty [ <primitive: 215> ^-1 ]
   ObjectDB class >> primDirtyCapacity: n [ <primitive: 216> ^0 ]
-  ObjectDB class >> primDirtyCapacity [ | c | c := self primDirtyCapacity: 0. self primDirtyCapacity: c. ^c ]
+  ObjectDB class >> primDirtyCapacity [ ^self primDirtyCapacity: -1 ]
   "capacité de la liste des objets écrits entre deux relevés (au-delà : comparaison complète)"
   ObjectDB class >> dirtyCapacity: n [ Capacity := n. self primDirtyCapacity: n ]
   ObjectDB class >> dirtyCapacity [ ^Capacity ]
@@ -103,7 +136,7 @@ Object subclass: ObjectDB [
     ObjectDB distributeDirty.
     r := OrderedCollection new.
     fullScan
-      ifTrue: [objects keysDo: [:oid | r add: oid]]
+      ifTrue: [objects keysAndValuesDo: [:oid :o | o dbIsStub ifFalse: [r add: oid]]]
       ifFalse: [dirty do: [:o | r add: (oids at: o)]].
     ^r asArray sort: [:a :b | a <= b]; yourself
   ]
@@ -127,34 +160,60 @@ Object subclass: ObjectDB [
     r isNil ifTrue: [^DbError signal: 'db: dangling reference to oid ' , oid printString].
     ^log bytesOf: r
   ]
-  "graphe atteignable depuis l'oid 1 : objets vides d'abord (cycles), puis remplis"
+  "racine : la tenue (oid 1) est chargée tout de suite"
   loadGraph [
-    | queue bytes resolve holder |
+    | holder |
     (versions includesKey: 1) ifFalse: [
       holder := DbRoot new.
       objects at: 1 put: holder.
       oids at: holder put: 1.
       ^self watch: holder].
-    queue := OrderedCollection new.
-    bytes := Dictionary new.
-    resolve := [:oid |
-      objects at: oid ifAbsent: [| b o |
-        b := self bytesOfOid: oid.
-        o := shells instantiate: b.
-        bytes at: oid put: b.
-        objects at: oid put: o.
-        oids at: o put: oid.
-        queue add: oid.
-        o]].
-    resolve value: 1.
-    [queue isEmpty] whileFalse: [| oid |
-      oid := queue removeFirst.
-      codec fill: (objects at: oid) from: (bytes at: oid) resolve: resolve].
-    objects do: [:o | o dbAfterLoad].
-    "état de référence = encodage après chargement ; puis surveillés"
-    objects keysAndValuesDo: [:oid :o | saved at: oid put: (codec encode: o refs: [:x | oids at: x])].
-    objects do: [:o | self watch: o]
+    self fault: (self stubFor: 1)
   ]
+  stubFor: oid [
+    | st |
+    st := DbStub db: self oid: oid.
+    objects at: oid put: st.
+    oids at: st put: oid.
+    ^st
+  ]
+  "charge l'objet du stub et un lot de ceux qu'il atteint ; rend l'objet (le stub est remplacé)"
+  fault: aStub [
+    | oid batch bytes queue must stubs reals fill resolve |
+    oid := aStub dbStubOid.
+    (objects at: oid ifAbsent: [nil]) == aStub ifFalse: [^DbError signal: 'db: stub of another session'].
+    batch := OrderedCollection new.
+    bytes := Dictionary new.
+    queue := OrderedCollection with: oid.
+    "must : références d'un objet qui doivent venir avec lui (dbLoadsReferences), hors limite"
+    must := OrderedCollection new.
+    [must notEmpty or: [queue notEmpty and: [batch size < FaultBatch]]] whileTrue: [| o |
+      o := must notEmpty ifTrue: [must removeFirst] ifFalse: [queue removeFirst].
+      ((bytes includesKey: o) not and: [(objects at: o ifAbsent: [nil]) == nil or: [(objects at: o) dbIsStub]]) ifTrue: [| b refs |
+        b := self bytesOfOid: o.
+        bytes at: o put: b.
+        batch add: o.
+        refs := (shells refsIn: b) reject: [:r | bytes includesKey: r].
+        (schema infoAt: (shells classIdOf: b)) liveClass dbLoadsReferences
+          ifTrue: [must addAll: refs]
+          ifFalse: [queue addAll: refs]]].
+    "objets vides, remplis : leurs références vers des objets non chargés sont des stubs"
+    reals := batch collect: [:o | shells instantiate: (bytes at: o)].
+    fill := DbCodec on: schema.
+    resolve := [:r | objects at: r ifAbsent: [self stubFor: r]].
+    batch doWithIndex: [:o :k | fill fill: (reals at: k) from: (bytes at: o) resolve: resolve].
+    stubs := batch collect: [:o | objects at: o ifAbsent: [self stubFor: o]].
+    stubs asArray primBecomeForward: reals asArray.
+    "désormais objects, oids et toutes les références désignent les objets chargés"
+    reals do: [:o | o dbAfterLoad].
+    batch do: [:o | | x |
+      x := objects at: o.
+      saved at: o put: (fill encode: x refs: [:y | oids at: y]).
+      self watch: x].
+    ^objects at: oid
+  ]
+  "nombre d'objets chargés (sans les stubs)"
+  loadedCount [ | n | n := 0. objects do: [:o | o dbIsStub ifFalse: [n := n + 1]]. ^n ]
 
   "--- racine"
   holder [ ^objects at: 1 ]
@@ -177,7 +236,8 @@ Object subclass: ObjectDB [
   "--- identité"
   isPersistent: anObject [ ^oids includesKey: anObject ]
   oidOf: anObject [ ^oids at: anObject ifAbsent: [nil] ]
-  objectAt: oid [ ^objects at: oid ifAbsent: [nil] ]
+  "objet de l'oid (un stub s'il n'est pas encore chargé), nil si l'oid n'a jamais été enregistré"
+  objectAt: oid [ ^objects at: oid ifAbsent: [(versions includesKey: oid) ifTrue: [self stubFor: oid] ifFalse: [nil]] ]
 
   "--- commit"
   "objets connus dont l'encodage diffère du dernier état enregistré (sans les nouveaux)"
@@ -200,7 +260,10 @@ Object subclass: ObjectDB [
      [i <= work size] whileTrue: [| oid o b |
        oid := work at: i.
        o := oid < first ifTrue: [objects at: oid] ifFalse: [assigned at: oid - first + 1].
-       b := codec encode: o refs: [:x |
+       b := codec encode: o refs: [:y | | x |
+         "un stub d'une autre base : son objet, copié ici comme objet nouveau"
+         x := y.
+         (x dbIsStub and: [(oids includesKey: x) not]) ifTrue: [x := x dbStubDb fault: x].
          oids at: x ifAbsent: [
            assigned add: x.
            oids at: x put: nextOid.
