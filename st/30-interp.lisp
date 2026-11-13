@@ -179,6 +179,7 @@
   (cond ((= p quick-self) (prim-return! argc rcv))
         ((> p quick-setter) (prim-return! argc (oop-at rcv (- quick-getter p))))
         (else
+         (barrier! rcv)
          (oop-at-put! rcv (- quick-setter p) (oop-at ip-ctx (- ip-sp 1)))
          (prim-return! argc rcv))))
 
@@ -238,7 +239,10 @@
   (let ((d (fetch!)))
     (push! (oop-at (outer-ctx d) (+ c-fixed (fetch!))))))
 (define (op-h-store-temp) (oop-at-put! ip-ctx (+ c-fixed (fetch!)) (top!)))
-(define (op-h-store-ivar) (oop-at-put! (cur-rcv) (fetch!) (top!)))
+(define (op-h-store-ivar)
+  (let ((o (cur-rcv)))
+    (barrier! o)
+    (oop-at-put! o (fetch!) (top!))))
 (define (op-h-store-global) (oop-at-put! (cur-lit (fetch!)) 1 (top!)))
 (define (op-h-store-outer)
   (let ((d (fetch!)))

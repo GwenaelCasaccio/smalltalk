@@ -75,6 +75,26 @@
 (define (oop-byte-at o i) (aref u8 (+ o 24) i))
 (define (oop-byte-at-put! o i v) (aset! u8 (+ o 24) i v))
 
+; --- barrière d'écriture (base objet) : bit 6 de la méta = objet surveillé (4 = copié par le GC,
+; 5 = remplacé). La première écriture Smalltalk dans un objet surveillé (STORE_IVAR, setter rapide,
+; primitives 24 96 145 150) efface le bit et note l'objet dans st-dirty (Array du tas, racine du GC) ;
+; la base objet relève la liste (prim 215) et décide de tout le reste. Liste pleine (ou pas encore
+; créée) : st-dirty-overflow, la base doit alors tout comparer. Le bit suit l'objet à travers les
+; collectes (méta recopiée).
+(define meta-watched 64)
+(define st-dirty 0)
+(define st-dirty-count 0)
+(define st-dirty-overflow 0)
+(define (barrier! o)
+  (if (& (load (+ o 16)) meta-watched) (barrier-hit! o)))
+(define (barrier-hit! o)
+  (store (+ o 16) (^ (load (+ o 16)) meta-watched))
+  (if (and st-dirty (< st-dirty-count (oop-size st-dirty)))
+      (begin
+        (oop-at-put! st-dirty st-dirty-count o)
+        (set! st-dirty-count (+ st-dirty-count 1)))
+      (set! st-dirty-overflow 1)))
+
 ; mots occupés par les données
 (define (data-words fmt n) (if (= fmt fmt-bytes) (>> (+ n 7) 3) n))
 

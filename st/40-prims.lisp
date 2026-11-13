@@ -96,6 +96,7 @@
                (else (prim-return! argc (oop-at rcv s))))))
       ((= n 24)
        (let ((s (indexed-slot rcv (arg! argc 1))) (v (arg! argc 2)))
+         (if (>= s 0) (barrier! rcv))
          (cond ((< s 0) 0)
                ((= (oop-fmt rcv) fmt-bytes)
                 (if (and (int? v) (>= (int-val v) 0) (<= (int-val v) 255))

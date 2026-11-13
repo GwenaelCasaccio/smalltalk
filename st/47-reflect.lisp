@@ -320,6 +320,50 @@
                      (if (>= k 0) (set! found (+ i k 1)))))
                (prim-return! argc (st-int found)))
              0)))
+      ((= n 213)
+       ; Object>>primDbWatch: bool : pose ou retire le bit de surveillance ; rend l'ancien état
+       (if (or (int? rcv) (not (or (= (arg! argc 1) st-true) (= (arg! argc 1) st-false))))
+           0
+           (let ((old (& (load (+ rcv 16)) meta-watched)))
+             (store (+ rcv 16) (if (= (arg! argc 1) st-true)
+                                   (| (load (+ rcv 16)) meta-watched)
+                                   (& (load (+ rcv 16)) (- -1 meta-watched))))
+             (prim-return! argc (st-bool old)))))
+      ((= n 214)
+       ; Object>>primDbIsWatched
+       (prim-return! argc (st-bool (and (not (int? rcv)) (& (load (+ rcv 16)) meta-watched)))))
+      ((= n 215)
+       ; ObjectDB class>>primTakeDirty : objets écrits depuis le relevé précédent (Array), ou -1 si
+       ; la liste a débordé (des objets ont été écrits sans être notés) ; la liste est vidée
+       (gc-ensure! (+ 64 (* 8 st-dirty-count)))
+       (if st-dirty-overflow
+           (begin
+             (dirty-clear!)
+             (set! st-dirty-overflow 0)
+             (prim-return! argc (st-int -1)))
+           (let ((a (oop-alloc cls-array fmt-ptr st-dirty-count)) (i 0))
+             (while (< i st-dirty-count)
+               (oop-at-put! a i (oop-at st-dirty i))
+               (set! i (+ i 1)))
+             (dirty-clear!)
+             (prim-return! argc a))))
+      ((= n 216)
+       ; ObjectDB class>>primDirtyCapacity: n : nouvelle liste de n places (les objets notés sont
+       ; gardés, au plus n) ; rend l'ancienne capacité
+       (let ((k (arg! argc 1)))
+         (if (and (int? k) (>= (int-val k) 0) (<= (int-val k) 16777216))
+             (begin
+               (gc-ensure! (+ 64 (* 8 (int-val k))))
+               (let ((a (oop-alloc cls-array fmt-ptr (int-val k)))
+                     (old (if st-dirty (oop-size st-dirty) 0)) (i 0))
+                 (while (and (< i st-dirty-count) (< i (int-val k)))
+                   (oop-at-put! a i (oop-at st-dirty i))
+                   (set! i (+ i 1)))
+                 (if (< (int-val k) st-dirty-count) (set! st-dirty-overflow 1))
+                 (set! st-dirty-count i)
+                 (set! st-dirty a)
+                 (prim-return! argc (st-int old))))
+             0)))
       ((= n 212)
        ; String>>indexOfSubstringIgnoringCase: sub → position (1-based) de sub, casse ASCII ignorée, ou 0
        (let ((sub (arg! argc 1)))
@@ -535,6 +579,7 @@
        (let ((i (arg! argc 1)))
          (if (and (int? i) (>= (int-val i) 1) (<= (int-val i) (inst-size rcv)))
              (begin
+               (barrier! rcv)
                (oop-at-put! rcv (- (int-val i) 1) (arg! argc 2))
                (prim-return! argc (arg! argc 2)))
              0)))
@@ -564,3 +609,11 @@
                (prim-return! argc (st-int r)))
              0)))
       (else prim-unknown))))
+
+; liste des objets écrits vidée (références lâchées)
+(define (dirty-clear!)
+  (let ((i 0))
+    (while (< i st-dirty-count)
+      (oop-at-put! st-dirty i st-nil)
+      (set! i (+ i 1))))
+  (set! st-dirty-count 0))

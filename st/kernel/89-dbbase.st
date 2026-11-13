@@ -6,8 +6,10 @@
  enregistrable), et at: / at:put: / removeKey: / includesKey: / keys sur une racine Dictionary
  (créée au premier at:put:).
 
- commit : chaque objet connu de la session est réencodé et comparé à son dernier état enregistré
- (pas encore de barrière d'écriture : étape 5) ; les objets nouveaux atteints depuis un objet
+ commit : chaque objet écrit depuis le dernier commit (barrière d'écriture, étape 5 : les objets
+ enregistrés sont surveillés, la VM note la première écriture dans chacun ; liste relevée par
+ ObjectDB distributeDirty et répartie entre les bases ouvertes) est réencodé et comparé à son dernier
+ état enregistré ; si la liste a débordé, tous les objets connus le sont ; les objets nouveaux atteints depuis un objet
  enregistré reçoivent un oid (parcours en largeur) ; un seul commit (trame) pour toutes les versions
  changées, durable au retour ; rend son numéro, ou nil si rien n'a changé. En cas d'erreur (objet non
  enregistrable…), rien n'est écrit ni attribué. abort : chaque objet connu modifié reprend son
@@ -25,9 +27,39 @@ Object subclass: DbRoot [
   value: v [ value := v ]
 ]
 
+"barrière d'écriture (prims 213-216, 10-object.lisp)"
+Object extend [
+  "pose (true) ou retire la surveillance ; rend l'ancien état (faux pour un SmallInteger)"
+  primDbWatch: aBoolean [ <primitive: 213> ^false ]
+  dbIsWatched [ <primitive: 214> ^false ]
+]
+
 Object subclass: ObjectDB [
-  | dir log schema codec shells objects oids saved versions nextOid closed |
-  ObjectDB class >> open: aDirectory [ ^self new setDir: aDirectory ]
+  | dir log schema codec shells objects oids saved versions nextOid closed dirty fullScan encodedCount |
+  Open := nil.
+  Capacity := 65536.
+  ObjectDB class >> open: aDirectory [
+    | db |
+    self primDirtyCapacity < Capacity ifTrue: [self primDirtyCapacity: Capacity].
+    db := self new setDir: aDirectory.
+    self openDatabases add: db.
+    ^db
+  ]
+  ObjectDB class >> openDatabases [ ^Open ifNil: [Open := OrderedCollection new] ]
+  "objets écrits depuis le relevé précédent (Array), ou -1 si la liste a débordé"
+  ObjectDB class >> primTakeDirty [ <primitive: 215> ^-1 ]
+  ObjectDB class >> primDirtyCapacity: n [ <primitive: 216> ^0 ]
+  ObjectDB class >> primDirtyCapacity [ | c | c := self primDirtyCapacity: 0. self primDirtyCapacity: c. ^c ]
+  "capacité de la liste des objets écrits entre deux relevés (au-delà : comparaison complète)"
+  ObjectDB class >> dirtyCapacity: n [ Capacity := n. self primDirtyCapacity: n ]
+  ObjectDB class >> dirtyCapacity [ ^Capacity ]
+  "relève la liste de la VM et la répartit entre les bases ouvertes"
+  ObjectDB class >> distributeDirty [
+    | d |
+    d := self primTakeDirty.
+    d = -1 ifTrue: [^self openDatabases do: [:db | db noteOverflow]].
+    d do: [:o | self openDatabases do: [:db | db noteWritten: o]]
+  ]
   setDir: aDirectory [
     dir := Fs absolute: aDirectory.
     log := DbLog open: dir.
@@ -41,6 +73,9 @@ Object subclass: ObjectDB [
     versions := Dictionary new.
     nextOid := 2.
     closed := false.
+    dirty := IdentitySet new.
+    fullScan := false.
+    encodedCount := 0.
     self readLog.
     self loadGraph
   ]
@@ -51,7 +86,28 @@ Object subclass: ObjectDB [
   "nombre d'objets connus de la session"
   size [ ^objects size ]
   isClosed [ ^closed ]
-  close [ closed := true ]
+  close [
+    closed ifTrue: [^self].
+    ObjectDB distributeDirty.
+    closed := true.
+    ObjectDB openDatabases remove: self ifAbsent: [nil]
+  ]
+  "nombre d'objets réencodés par le dernier commit (ou abort)"
+  encodedCount [ ^encodedCount ]
+  noteWritten: anObject [ (oids includesKey: anObject) ifTrue: [dirty add: anObject] ]
+  noteOverflow [ fullScan := true ]
+  watch: anObject [ anObject primDbWatch: true ]
+  "oids à examiner : écrits depuis le dernier commit (tous si la liste a débordé), triés"
+  candidates [
+    | r |
+    ObjectDB distributeDirty.
+    r := OrderedCollection new.
+    fullScan
+      ifTrue: [objects keysDo: [:oid | r add: oid]]
+      ifFalse: [dirty do: [:o | r add: (oids at: o)]].
+    ^r asArray sort: [:a :b | a <= b]; yourself
+  ]
+  clearCandidates [ dirty := IdentitySet new. fullScan := false ]
   checkOpen [ closed ifTrue: [^DbError signal: 'db: closed'] ]
 
   "--- ouverture"
@@ -78,7 +134,7 @@ Object subclass: ObjectDB [
       holder := DbRoot new.
       objects at: 1 put: holder.
       oids at: holder put: 1.
-      ^self].
+      ^self watch: holder].
     queue := OrderedCollection new.
     bytes := Dictionary new.
     resolve := [:oid |
@@ -95,8 +151,9 @@ Object subclass: ObjectDB [
       oid := queue removeFirst.
       codec fill: (objects at: oid) from: (bytes at: oid) resolve: resolve].
     objects do: [:o | o dbAfterLoad].
-    "état de référence = encodage après chargement"
-    objects keysAndValuesDo: [:oid :o | saved at: oid put: (codec encode: o refs: [:x | oids at: x])]
+    "état de référence = encodage après chargement ; puis surveillés"
+    objects keysAndValuesDo: [:oid :o | saved at: oid put: (codec encode: o refs: [:x | oids at: x])].
+    objects do: [:o | self watch: o]
   ]
 
   "--- racine"
@@ -127,17 +184,15 @@ Object subclass: ObjectDB [
   changedObjects [
     | r |
     r := OrderedCollection new.
-    objects keysAndValuesDo: [:oid :o |
+    self candidates do: [:oid | | o |
+      o := objects at: oid.
       (codec encode: o refs: [:x | oids at: x ifAbsent: [0]]) = (saved at: oid ifAbsent: [nil]) ifFalse: [r add: o]].
     ^r
   ]
   commit [
     | work assigned frame encoded i first |
     self checkOpen.
-    work := OrderedCollection new.
-    objects keysDo: [:oid | work add: oid].
-    work := work asArray sort: [:a :b | a <= b]; yourself.
-    work := OrderedCollection new addAll: work; yourself.
+    work := OrderedCollection new addAll: self candidates; yourself.
     assigned := OrderedCollection new.
     first := nextOid.
     encoded := OrderedCollection new.
@@ -166,29 +221,39 @@ Object subclass: ObjectDB [
       ifCurtailed: [
         assigned do: [:x | oids removeKey: x].
         nextOid := first].
-    encoded isEmpty ifTrue: [^nil].
-    "écrit : les nouveaux objets entrent dans la session"
+    encodedCount := work size.
+    "examinés (et nouveaux) : de nouveau surveillés"
     assigned doWithIndex: [:x :k | objects at: first + k - 1 put: x].
+    work do: [:oid | self watch: (objects at: oid)].
+    self clearCandidates.
+    encoded isEmpty ifTrue: [^nil].
     frame records do: [:r | versions at: r oid put: r. saved at: r oid put: r bytes. r forgetBytes].
     schema clearPending.
     ^frame commit
   ]
   "les objets connus modifiés reprennent leur dernier état enregistré"
   abort [
-    | resolve |
+    | resolve cands |
     self checkOpen.
     resolve := [:oid | objects at: oid ifAbsent: [DbError signal: 'db: dangling reference to oid ' , oid printString]].
-    self changedObjects do: [:o | | oid b fresh |
-      oid := oids at: o.
+    cands := self candidates.
+    encodedCount := cands size.
+    cands do: [:oid | | o b fresh |
+      o := objects at: oid.
       b := saved at: oid ifAbsent: [nil].
-      b isNil
-        ifTrue: [
-          "tenue de racine pas encore enregistrée"
-          oid = 1 ifTrue: [o value: nil]]
-        ifFalse: [
-          (codec refresh: o from: b resolve: resolve) ifFalse: [
-            fresh := codec decode: b resolve: resolve.
-            o becomeForward: fresh]]]
+      (codec encode: o refs: [:x | oids at: x ifAbsent: [0]]) = b ifFalse: [
+        "la reprise elle-même n'est pas une écriture à noter"
+        o primDbWatch: false.
+        b isNil
+          ifTrue: [
+            "tenue de racine pas encore enregistrée"
+            oid = 1 ifTrue: [o value: nil]]
+          ifFalse: [
+            (codec refresh: o from: b resolve: resolve) ifFalse: [
+              fresh := codec decode: b resolve: resolve.
+              o becomeForward: fresh]]].
+      self watch: (objects at: oid)].
+    self clearCandidates
   ]
   printOn: aStream [ aStream nextPutAll: 'ObjectDB('; nextPutAll: dir; nextPutAll: ', commit '; print: self lastCommit; nextPut: $) ]
 ]

@@ -76,7 +76,8 @@
   (if st-idle-proc (set! st-idle-proc (call f st-idle-proc)))
   (if st-inject-method (set! st-inject-method (call f st-inject-method)))
   (if st-input-sem (set! st-input-sem (call f st-input-sem)))
-  (if st-sys-early (set! st-sys-early (call f st-sys-early))))
+  (if st-sys-early (set! st-sys-early (call f st-sys-early)))
+  (if st-dirty (set! st-dirty (call f st-dirty))))
 
 (define (gc-forward-roots!)
   (roots-map! gc-forward)

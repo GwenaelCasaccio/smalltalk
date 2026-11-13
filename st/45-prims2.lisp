@@ -159,6 +159,7 @@
                         (<= (- (int-val e) 0) (- (oop-size rcv) (fixed-of rcv)))
                         (<= (+ (int-val ss) (- cnt 1)) (- (oop-size src) (fixed-of src))))
                    (begin
+                     (barrier! rcv)
                      (copy-elements! rcv (+ (fixed-of rcv) (- (int-val s) 1)) src (+ (fixed-of src) (- (int-val ss) 1)) cnt)
                      (prim-return! argc rcv))
                    0))

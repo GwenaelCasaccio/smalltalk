@@ -313,6 +313,7 @@
          (if (and (ptr-array? rcv) (= (fixed-of rcv) 0) (int? a) (int? b)
                   (>= (int-val a) 1) (<= (int-val b) (oop-size rcv)))
              (let ((i (- (int-val a) 1)))
+               (barrier! rcv)
                (while (< i (int-val b))
                  (oop-at-put! rcv i v)
                  (set! i (+ i 1)))
