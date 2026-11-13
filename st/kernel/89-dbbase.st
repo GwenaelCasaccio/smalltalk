@@ -293,6 +293,9 @@ Object subclass: ObjectDB [
   changedObjects [ ^self session changedObjects ]
   encodedCount [ ^self session encodedCount ]
   loadedCount [ ^self session loadedCount ]
+  evict [ ^self session evict ]
+  evictKeeping: n [ ^self session evictKeeping: n except: #() ]
+  maxLoaded: n [ ^self session maxLoaded: n ]
   size [ ^self session size ]
   printOn: aStream [ aStream nextPutAll: 'ObjectDB('; nextPutAll: dir; nextPutAll: ', commit '; print: self lastCommit; nextPut: $) ]
 ]
@@ -300,7 +303,7 @@ Object subclass: ObjectDB [
 "vue d'un processus sur une base : ses copies des objets, son instantané, sa transaction"
 Object subclass: DbSession [
   | db process codec shells objects oids saved versionOf snapshot inTx dirty touched fullScan
-    encodedCount loading loadTouched hooked |
+    encodedCount loading loadTouched hooked loadSeq tick loadedN maxLoaded |
   DbSession class >> on: aDb process: aProcess [ ^self new setDb: aDb process: aProcess ]
   setDb: aDb process: aProcess [
     db := aDb.
@@ -319,7 +322,11 @@ Object subclass: DbSession [
     fullScan := false.
     encodedCount := 0.
     loading := false.
-    hooked := IdentitySet new
+    hooked := IdentitySet new.
+    loadSeq := Dictionary new.
+    tick := 0.
+    loadedN := 0.
+    maxLoaded := nil
   ]
   db [ ^db ]
   process [ ^process ]
@@ -366,6 +373,7 @@ Object subclass: DbSession [
       holder := DbRoot new.
       objects at: 1 put: holder.
       oids at: holder put: 1.
+      self noteLoaded: 1.
       ^self watch: holder].
     self fault: (self stubFor: 1)
   ]
@@ -405,8 +413,12 @@ Object subclass: DbSession [
     oid := aStub dbStubOid.
     (objects at: oid ifAbsent: [nil]) == aStub ifFalse: [^DbError signal: 'db: stale stub'].
     self loading: [self loadBatchFrom: oid].
+    "au-delà de maxLoaded : les plus anciens chargés redeviennent des stubs (pas l'objet demandé)"
+    (maxLoaded notNil and: [loadedN > maxLoaded]) ifTrue: [
+      self evictKeeping: maxLoaded * 3 // 4 except: {objects at: oid}].
     ^objects at: oid
   ]
+  noteLoaded: oid [ tick := tick + 1. loadSeq at: oid put: tick. loadedN := loadedN + 1 ]
   loadBatchFrom: oid [
     | batch bytes recs queue must stubs reals fill |
     batch := OrderedCollection new.
@@ -439,7 +451,61 @@ Object subclass: DbSession [
       x := objects at: o.
       versionOf at: o put: (recs at: o) commit.
       saved at: o put: (fill encode: x refs: [:y | oids at: y]).
+      self noteLoaded: o.
       self watch: x]
+  ]
+
+  "--- éviction (étape 9) : des objets chargés redeviennent des stubs (un seul becomeForward: dans
+   l'autre sens ; le stub reprend le hachage d'identité de l'objet, puis le rendra à l'objet
+   rechargé). Jamais évincés : objets écrits ou touchés dans la transaction, tenue de la racine,
+   tableaux d'un dictionnaire chargé (sinon il faudrait le rehacher), receveurs d'une méthode en
+   cours dans un processus (leurs variables d'instance seraient lues dans le stub)."
+  "nombre d'objets chargés au plus (nil = pas de limite) : au-delà, éviction des plus anciens"
+  maxLoaded [ ^maxLoaded ]
+  maxLoaded: n [ maxLoaded := n ]
+  pinned [
+    | r |
+    ObjectDB distributeDirty.
+    r := IdentitySet new.
+    dirty do: [:o | r add: o].
+    touched do: [:oid | r add: (objects at: oid)].
+    r add: self holder.
+    hooked do: [:h | 1 to: h instSize do: [:i | r add: (h instVarAt: i)]].
+    self activeReceiversInto: r.
+    ^r
+  ]
+  activeReceiversInto: aSet [
+    | visit |
+    visit := [:start | | c |
+      c := start.
+      [c notNil] whileTrue: [aSet add: c receiver. c := c sender]].
+    visit value: self primContext.
+    Process allProcesses do: [:p | p == Processor activeProcess ifFalse: [visit value: p frameContext]]
+  ]
+  "tous les objets évinçables ; rend leur nombre"
+  evict [ ^self evictKeeping: 0 except: #() ]
+  "garde au plus n objets chargés (les plus récemment chargés), sans toucher à others"
+  evictKeeping: n except: others [
+    | pins cands k chosen |
+    pins := self pinned.
+    others do: [:o | pins add: o].
+    cands := OrderedCollection new.
+    objects keysAndValuesDo: [:oid :o | (o dbIsStub not and: [(pins includes: o) not]) ifTrue: [cands add: oid]].
+    k := (self loadedCount - n) min: cands size.
+    k <= 0 ifTrue: [^0].
+    chosen := cands asArray sort: [:a :b | (loadSeq at: a ifAbsent: [0]) <= (loadSeq at: b ifAbsent: [0])]; yourself.
+    ^self evictOids: (chosen copyFrom: 1 to: k)
+  ]
+  evictOids: anArray [
+    | reals stubs |
+    reals := anArray collect: [:oid | objects at: oid].
+    stubs := anArray collect: [:oid | DbStub db: self oid: oid].
+    reals do: [:o | o primDbWatch: false. (hooked includes: o) ifTrue: [hooked remove: o]].
+    anArray do: [:oid | saved removeKey: oid ifAbsent: [nil]. loadSeq removeKey: oid ifAbsent: [nil]].
+    "objects, oids et toutes les références désignent désormais les stubs"
+    reals primBecomeForward: stubs.
+    loadedN := loadedN - anArray size.
+    ^anArray size
   ]
 
   "--- racine"
@@ -580,7 +646,7 @@ Object subclass: DbSession [
         assigned do: [:x | oids removeKey: x].
         db nextOid: first].
     encodedCount := work size.
-    assigned doWithIndex: [:x :k | objects at: first + k - 1 put: x].
+    assigned doWithIndex: [:x :k | objects at: first + k - 1 put: x. self noteLoaded: first + k - 1].
     work do: [:oid | self watch: (objects at: oid)].
     inTx := false.
     self clearCandidates.
