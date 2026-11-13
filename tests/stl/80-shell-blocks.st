@@ -150,6 +150,9 @@ Eval [
   ShellTool maxBlocks: 3.
   1 to: 5 do: [:i | t run: i printString].
   t waitIdle.
+  "une commande de plus, toutes les autres finies : l'oubli ne dépend pas de l'ordonnancement"
+  t run: '6'.
+  t waitIdle.
   (t blocks collect: [:x | x line]) asArray printNl.
   ShellTool maxBlocks: 200.
 

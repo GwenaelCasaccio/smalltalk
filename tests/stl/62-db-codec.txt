@@ -1,0 +1,37 @@
+73
+true
+true
+true
+(1 )
+(DbPoint 3 -4 true nil )
+(DbClassInfo(1 Array) DbClassInfo(2 DbPoint) )
+()
+('x' 'y' 'label' )
+('Array' 'DbPoint' )
+()
+2
+(1 2 nil #haut )
+('x' 'y' 'label' 'z' )
+('é texte' String false )
+(3003 true )
+(ByteArray (1 2 255 ) )
+(OrderedCollection (5 6 7 ) )
+true
+(1 1 true nil )
+false
+false
+(7 8 )
+true
+()
+(7 ('x' 'y' 'label' 'color' ) )
+(2 1 #lab nil )
+7
+'db: cannot store instances of BlockClosure'
+'db: cannot store instances of Semaphore'
+'db: unknown class id 122'
+'db: bad record: truncated'
+'db: bad record: trailing bytes'
+'db: bad record: trailing bytes'
+'db: bad record: integer too long'
+'db: unknown class Disparue'
+'db: duplicate class id 1'

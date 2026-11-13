@@ -3,7 +3,7 @@
 Object subclass: HostOnly [ ]
 Eval [
   | w t r big |
-  w := World new: 4194304.
+  w := World new: 8388608.
   "--- mémoire Lisp : compilations et symboles consomment le malloc partagé"
   w lispQuota: 300000.
   w lispQuota printNl.
