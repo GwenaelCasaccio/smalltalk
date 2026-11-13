@@ -1,40 +1,55 @@
-"Base objet, étape 4 : base à une seule session (en Smalltalk), sur le journal (DbLog) et le codec.
+"Base objet (en Smalltalk), sur le journal (DbLog) et le codec : étapes 4 à 7.
 
- Une base = un répertoire. ObjectDB open: chemin relit le journal (formes, dernière version de
- chaque oid) puis charge la racine ; le reste est chargé à la demande (étape 6) : une référence vers
- un objet pas encore chargé est un DbStub (classe sans superclasse : tout message passe par
- doesNotUnderstand:), qui au premier message charge son objet et ceux qu'il atteint (au plus
- faultBatch objets pas encore chargés, en largeur), puis un seul becomeForward: remplace tous les
- stubs du lot par leurs objets (collecte complète : c'est elle qui garantit qu'un oid n'est jamais
- représenté que par un seul objet, stub avant, objet après) ; le message est alors renvoyé à l'objet. L'oid 1 est la tenue de la racine (DbRoot) : root / root: (n'importe quel objet
- enregistrable), et at: / at:put: / removeKey: / includesKey: / keys sur une racine Dictionary
- (créée au premier at:put:).
+ Une base = un répertoire. ObjectDB open: chemin rend la base ouverte de ce répertoire (une seule
+ par session Smalltalk : tous les processus la partagent) ; ObjectDB read: chemin ouvre une vue
+ privée en lecture seule (relit le journal ; tests, inspection). La base garde le journal, le
+ schéma, l'index des versions (oid -> versions, par commit croissant) et les oids de chaque commit.
 
- commit : chaque objet écrit depuis le dernier commit (barrière d'écriture, étape 5 : les objets
- enregistrés sont surveillés, la VM note la première écriture dans chacun ; liste relevée par
- ObjectDB distributeDirty et répartie entre les bases ouvertes) est réencodé et comparé à son dernier
- état enregistré ; si la liste a débordé, tous les objets connus le sont ; les objets nouveaux atteints depuis un objet
- enregistré reçoivent un oid (parcours en largeur) ; un seul commit (trame) pour toutes les versions
- changées, durable au retour ; rend son numéro, ou nil si rien n'a changé. En cas d'erreur (objet non
- enregistrable…), rien n'est écrit ni attribué. abort : chaque objet connu modifié reprend son
- dernier état enregistré (sur place, ou par becomeForward: si sa taille a changé) ; les objets
- nouveaux redeviennent ordinaires.
- Après chargement d'un lot, dbAfterLoad (rehachage des dictionnaires, qui peut charger les clés) ;
- l'état de référence de chaque objet est alors son encodage (pas les octets lus) : un rehachage
- n'est pas une modification. Un stub ne se fait pas charger par l'encodage (dbPutOn:), ni par
- identityHash (prim 97) ou == (identité directe) ; un stub d'une autre base rangé dans celle-ci est
- chargé puis copié comme objet nouveau. Les primitives ne lisent les champs d'un argument qu'après
- avoir vérifié sa classe ou son format : un stub (pointeurs, deux champs nommés, rien d'indexé) les
- fait échouer vers leur code de repli, qui lui envoie des messages.
- Un objet enregistré mais devenu inatteignable reste dans la session (et dans le journal) :
- compactage à l'étape 11."
+ Sessions (étape 7) : chaque processus Smalltalk a sa session (DbSession, créée au premier usage,
+ non héritée par les processus qu'il crée) : ses propres copies des objets, un instantané (n° de
+ commit). Hors transaction, on lit l'état de l'instantané ; toute écriture dans un objet enregistré
+ est refusée (DbError, l'objet reprend son état). begin rafraîchit sur place les objets chargés
+ jusqu'au dernier commit puis ouvre la transaction ; commit (isolation par instantané) : si un
+ objet écrit a une version plus récente que l'instantané, CommitConflict (le premier qui valide
+ gagne ; abort puis nouvel essai : transactionRetrying:) ; touch: objet le compte comme écrit
+ (contre le « write skew » : deux transactions qui lisent la même donnée et écrivent chacune
+ ailleurs). Écrire dans un objet de la session d'un autre processus est refusé ; le lire n'est pas
+ détecté (règle : ne pas passer d'objets enregistrés d'un processus à l'autre).
 
-"objet pas encore chargé d'une base (sa superclasse est retirée par l'Eval qui suit)"
+ Refus : la VM note chaque première écriture dans un objet surveillé avec le processus qui écrit et
+ lève le vecteur logiciel 9 ; son gestionnaire (ObjectDB distributeDirty) répartit les écritures
+ entre les sessions et refuse ce qui doit l'être. Avec les interruptions masquées
+ (withoutInterrupts:), le refus vient au démasquage ; si la liste a déborde (dirtyCapacity:), les
+ écritures perdues ne peuvent plus être refusées : chaque session compare alors tous ses objets.
+
+ Chargement paresseux (étape 6) : une référence vers un objet pas encore chargé est un DbStub
+ (classe sans superclasse : tout message passe par doesNotUnderstand:), qui au premier message
+ charge son objet (version de l'instantané de sa session) et ceux qu'il atteint (au plus faultBatch
+ objets pas encore chargés, en largeur), puis un seul becomeForward: remplace tous les stubs du lot
+ par leurs objets (collecte complète : un oid n'est jamais représenté que par un seul objet dans
+ une session, stub avant, objet après) ; le message est alors renvoyé à l'objet. À un stub, on
+ n'envoie que ==, dbIsStub, identityHash, dbStubOid, dbStubDb (tout autre message le charge).
+
+ L'oid 1 est la tenue de la racine (DbRoot) : root / root: (n'importe quel objet enregistrable), et
+ at: / at:put: / removeKey: / includesKey: / keys sur une racine Dictionary (créée au premier
+ besoin). commit : chaque objet écrit dans la transaction (barrière d'écriture, étape 5) est
+ réencodé et comparé à son dernier état enregistré ; les objets nouveaux atteints reçoivent un oid
+ (parcours en largeur) ; un seul commit (trame) pour toutes les versions changées, durable au
+ retour ; rend son numéro, ou nil si rien n'a changé. En cas d'erreur, rien n'est écrit ni
+ attribué. abort : chaque objet modifié reprend son dernier état enregistré (sur place, ou par
+ becomeForward: si sa taille a changé) ; les objets nouveaux redeviennent ordinaires.
+ Chargement et rafraîchissement : dbAfterLoad (rehachage des dictionnaires : les hachages
+ d'identité sont propres à chaque session), écritures de la phase de chargement non comptées ;
+ l'état de référence de chaque objet est son encodage après coup. Un objet enregistré mais devenu
+ inatteignable reste dans la session et le journal (compactage : étape 11)."
+
+"objet pas encore chargé d'une session (sa superclasse est retirée par l'Eval qui suit)"
 Object subclass: DbStub [
   | dbStubDb dbStubOid |
-  DbStub class >> db: aDb oid: n [ ^self basicNew dbStubSetDb: aDb oid: n ]
+  DbStub class >> db: aSession oid: n [ ^self basicNew dbStubSetDb: aSession oid: n ]
   DbStub class >> dbStorable [ ^false ]
-  dbStubSetDb: aDb oid: n [ dbStubDb := aDb. dbStubOid := n ]
+  dbStubSetDb: aSession oid: n [ dbStubDb := aSession. dbStubOid := n ]
+  "la session (DbSession) du stub"
   dbStubDb [ ^dbStubDb ]
   dbStubOid [ ^dbStubOid ]
   dbIsStub [ ^true ]
@@ -56,114 +71,290 @@ Object subclass: DbRoot [
   value: v [ value := v ]
 ]
 
-"barrière d'écriture (prims 213-216, 10-object.lisp)"
+"barrière d'écriture (prims 213-217, 10-object.lisp)"
 Object extend [
   "pose (true) ou retire la surveillance ; rend l'ancien état (faux pour un SmallInteger)"
   primDbWatch: aBoolean [ <primitive: 213> ^false ]
   dbIsWatched [ <primitive: 214> ^false ]
 ]
 
+"conflit au commit : des objets écrits ont été modifiés par un autre commit depuis l'instantané"
+DbError subclass: CommitConflict [
+  | oids |
+  oids [ ^oids ]
+  oids: anArray [ oids := anArray ]
+]
+
 Object subclass: ObjectDB [
-  | dir log schema codec shells objects oids saved versions nextOid closed dirty fullScan encodedCount |
+  | dir log schema versions commitOids nextOid lock sessions readOnly closed |
   Open := nil.
+  Registry := nil.
   Capacity := 65536.
   FaultBatch := 64.
+  Retries := 10.
   "objets chargés au plus par un défaut de stub (lui et ceux qu'il atteint, en largeur)"
   ObjectDB class >> faultBatch [ ^FaultBatch ]
   ObjectDB class >> faultBatch: n [ FaultBatch := n max: 1 ]
+  "essais de transactionRetrying:"
+  ObjectDB class >> retries [ ^Retries ]
+  ObjectDB class >> retries: n [ Retries := n max: 1 ]
+  "la base ouverte du répertoire (partagée par les processus) ; ouverte si besoin"
   ObjectDB class >> open: aDirectory [
+    | p db |
+    p := Fs absolute: aDirectory.
+    db := self registry at: p ifAbsent: [nil].
+    (db notNil and: [db isClosed not]) ifTrue: [^db].
+    db := self newOn: p readOnly: false.
+    self registry at: p put: db.
+    ^db
+  ]
+  "vue privée en lecture seule (journal relu, instantané au dernier commit)"
+  ObjectDB class >> read: aDirectory [ ^self newOn: (Fs absolute: aDirectory) readOnly: true ]
+  ObjectDB class >> newOn: aPath readOnly: aBoolean [
     | db |
-    self primDirtyCapacity < Capacity ifTrue: [self primDirtyCapacity: Capacity].
-    db := self new setDir: aDirectory.
+    self prepareBarrier.
+    db := self new setDir: aPath readOnly: aBoolean.
     self openDatabases add: db.
     ^db
   ]
+  ObjectDB class >> registry [ ^Registry ifNil: [Registry := Dictionary new] ]
   ObjectDB class >> openDatabases [ ^Open ifNil: [Open := OrderedCollection new] ]
-  "objets écrits depuis le relevé précédent (Array), ou -1 si la liste a débordé"
+  "liste des écritures assez grande, vecteur 9 levé à chaque écriture notée, gestionnaire posé"
+  ObjectDB class >> prepareBarrier [
+    self primDirtyCapacity < Capacity ifTrue: [self primDirtyCapacity: Capacity].
+    (Smalltalk signalHandlerAt: 9) isNil ifTrue: [Smalltalk onSignal: 9 do: [ObjectDB distributeDirty]].
+    self primDirtyRaise: true
+  ]
+  "écritures notées depuis le relevé précédent : Array de paires (objet, processus), ou -1"
   ObjectDB class >> primTakeDirty [ <primitive: 215> ^-1 ]
   ObjectDB class >> primDirtyCapacity: n [ <primitive: 216> ^0 ]
   ObjectDB class >> primDirtyCapacity [ ^self primDirtyCapacity: -1 ]
-  "capacité de la liste des objets écrits entre deux relevés (au-delà : comparaison complète)"
+  ObjectDB class >> primDirtyRaise: aBoolean [ <primitive: 217> ^false ]
+  "capacité de la liste des écritures entre deux relevés (au-delà : comparaison complète)"
   ObjectDB class >> dirtyCapacity: n [ Capacity := n. self primDirtyCapacity: n ]
   ObjectDB class >> dirtyCapacity [ ^Capacity ]
-  "relève la liste de la VM et la répartit entre les bases ouvertes"
+  "relève la liste de la VM, la répartit entre les sessions des bases ouvertes, puis signale les
+   refus (au processus qui a écrit ; tout de suite si c'est le processus actif)"
   ObjectDB class >> distributeDirty [
-    | d |
+    | d refusals mine |
     d := self primTakeDirty.
     d = -1 ifTrue: [^self openDatabases do: [:db | db noteOverflow]].
-    d do: [:o | self openDatabases do: [:db | db noteWritten: o]]
+    refusals := OrderedCollection new.
+    1 to: d size by: 2 do: [:i | | o p |
+      o := d at: i. p := d at: i + 1.
+      p isNil ifTrue: [p := Processor activeProcess].
+      self openDatabases do: [:db | | r |
+        r := db noteWrite: o by: p.
+        r isNil ifFalse: [refusals add: p -> r]]].
+    mine := nil.
+    refusals do: [:a |
+      a key == Processor activeProcess
+        ifTrue: [mine isNil ifTrue: [mine := a value]]
+        ifFalse: [a key isTerminated ifFalse: [a key signal: (DbError new messageText: a value)]]].
+    mine isNil ifFalse: [^DbError new signal: mine]
   ]
-  setDir: aDirectory [
-    dir := Fs absolute: aDirectory.
+
+  setDir: aPath readOnly: aBoolean [
+    dir := aPath.
+    readOnly := aBoolean.
     log := DbLog open: dir.
     schema := DbSchema new.
-    codec := DbCodec on: schema.
-    "second codec : crée les objets vides pendant qu'un remplissage est en cours"
-    shells := DbCodec on: schema.
-    objects := Dictionary new.
-    oids := IdentityDictionary new.
-    saved := Dictionary new.
     versions := Dictionary new.
+    commitOids := Dictionary new.
     nextOid := 2.
+    lock := Semaphore forMutualExclusion.
+    sessions := IdentityDictionary new.
     closed := false.
-    dirty := IdentitySet new.
-    fullScan := false.
-    encodedCount := 0.
-    self readLog.
-    self loadGraph
+    self readLog
   ]
   directory [ ^dir ]
   log [ ^log ]
   schema [ ^schema ]
   lastCommit [ ^log lastCommit ]
-  "nombre d'objets connus de la session"
-  size [ ^objects size ]
+  isReadOnly [ ^readOnly ]
   isClosed [ ^closed ]
+  checkOpen [ closed ifTrue: [^DbError signal: 'db: closed'] ]
   close [
     closed ifTrue: [^self].
     ObjectDB distributeDirty.
     closed := true.
-    ObjectDB openDatabases remove: self ifAbsent: [nil]
+    ObjectDB openDatabases remove: self ifAbsent: [nil].
+    (ObjectDB registry at: dir ifAbsent: [nil]) == self ifTrue: [ObjectDB registry removeKey: dir]
   ]
-  "nombre d'objets réencodés par le dernier commit (ou abort)"
-  encodedCount [ ^encodedCount ]
-  noteWritten: anObject [ (oids includesKey: anObject) ifTrue: [dirty add: anObject] ]
-  noteOverflow [ fullScan := true ]
-  watch: anObject [ anObject primDbWatch: true ]
-  "oids à examiner : écrits depuis le dernier commit (tous si la liste a débordé), triés"
-  candidates [
-    | r |
-    ObjectDB distributeDirty.
-    r := OrderedCollection new.
-    fullScan
-      ifTrue: [objects keysAndValuesDo: [:oid :o | o dbIsStub ifFalse: [r add: oid]]]
-      ifFalse: [dirty do: [:o | r add: (oids at: o)]].
-    ^r asArray sort: [:a :b | a <= b]; yourself
-  ]
-  clearCandidates [ dirty := IdentitySet new. fullScan := false ]
-  checkOpen [ closed ifTrue: [^DbError signal: 'db: closed'] ]
+  "exclusion des commits (et de l'attribution des oids)"
+  critical: aBlock [ ^lock critical: aBlock ]
 
-  "--- ouverture"
+  "--- journal et versions"
   readLog [
     log keepBytes: false.
-    log framesDo: [:f |
-      f infos do: [:i | (schema includesId: i id) ifFalse: [schema add: i]].
-      f records do: [:r |
-        versions at: r oid put: r.
-        nextOid := nextOid max: r oid + 1]].
+    log framesDo: [:f | self noteFrame: f].
     log keepBytes: true.
     schema clearPending
   ]
-  bytesOfOid: oid [
-    | r |
-    r := versions at: oid ifAbsent: [nil].
-    r isNil ifTrue: [^DbError signal: 'db: dangling reference to oid ' , oid printString].
-    ^log bytesOf: r
+  noteFrame: aFrame [
+    aFrame infos do: [:i | (schema includesId: i id) ifFalse: [schema add: i]].
+    aFrame records do: [:r |
+      (versions at: r oid ifAbsent: [versions at: r oid put: OrderedCollection new]) add: r.
+      nextOid := nextOid max: r oid + 1].
+    commitOids at: aFrame commit put: (aFrame records collect: [:r | r oid]) asArray
   ]
+  "dernière version de l'oid (nil s'il n'existe pas)"
+  latestRecord: oid [ | v | v := versions at: oid ifAbsent: [nil]. ^v isNil ifTrue: [nil] ifFalse: [v last] ]
+  "version visible à l'instantané s (la plus récente de commit ≤ s), ou nil"
+  recordFor: oid at: s [
+    | v |
+    v := versions at: oid ifAbsent: [nil].
+    v isNil ifTrue: [^nil].
+    v size to: 1 by: -1 do: [:i | (v at: i) commit <= s ifTrue: [^v at: i]].
+    ^nil
+  ]
+  includesOid: oid [ ^versions includesKey: oid ]
+  bytesOf: aRecord [ ^log bytesOf: aRecord ]
+  "oids écrits par les commits de a à b"
+  oidsChangedFrom: a to: b [
+    | r |
+    r := Set new.
+    a to: b do: [:c | (commitOids at: c ifAbsent: [#()]) do: [:o | r add: o]].
+    ^r
+  ]
+  allocateOid [ nextOid := nextOid + 1. ^nextOid - 1 ]
+  nextOid [ ^nextOid ]
+  nextOid: n [ nextOid := n ]
+
+  "--- sessions"
+  "session du processus actif (créée au premier usage)"
+  session [ ^self sessionFor: Processor activeProcess ]
+  sessionFor: aProcess [
+    | s |
+    s := sessions at: aProcess ifAbsent: [nil].
+    s isNil ifFalse: [^s].
+    self checkOpen.
+    "les sessions des processus terminés sont oubliées"
+    (sessions keys select: [:p | p isTerminated]) do: [:p | sessions removeKey: p].
+    s := DbSession on: self process: aProcess.
+    sessions at: aProcess put: s.
+    s loadRoot.
+    ^s
+  ]
+  sessions [ ^sessions values ]
+  "oublie la session du processus actif (une nouvelle sera créée au prochain usage)"
+  closeSession [ sessions removeKey: Processor activeProcess ifAbsent: [nil] ]
+  noteWrite: anObject by: aProcess [
+    | s |
+    s := self sessionOwning: anObject.
+    ^s isNil ifTrue: [nil] ifFalse: [s noteWrite: anObject by: aProcess]
+  ]
+  noteOverflow [ sessions do: [:s | s noteOverflow] ]
+  "la session (de cette base) qui possède l'objet, ou nil"
+  sessionOwning: anObject [ ^sessions detect: [:s | s owns: anObject] ifNone: [nil] ]
+
+  "--- raccourcis vers la session du processus actif"
+  begin [ ^self session begin ]
+  commit [ ^self session commit ]
+  abort [ ^self session abort ]
+  refresh [ ^self session refresh ]
+  touch: anObject [ ^self session touch: anObject ]
+  inTransaction [ ^self session inTransaction ]
+  snapshot [ ^self session snapshot ]
+  "begin, aBlock, commit ; abort si aBlock ou le commit échoue (CommitConflict compris)"
+  transaction: aBlock [
+    | r |
+    self begin.
+    [r := aBlock value. self commit] ifCurtailed: [self session inTransaction ifTrue: [self abort]].
+    ^r
+  ]
+  "comme transaction:, recommencée (au plus retries fois) tant qu'il y a conflit"
+  transactionRetrying: aBlock [
+    | n |
+    n := 0.
+    ^[self transaction: aBlock] on: CommitConflict do: [:e |
+      n := n + 1.
+      n >= Retries ifTrue: [e pass] ifFalse: [e retry]]
+  ]
+  root [ ^self session root ]
+  root: anObject [ ^self session root: anObject ]
+  at: key [ ^self session at: key ]
+  at: key ifAbsent: aBlock [ ^self session at: key ifAbsent: aBlock ]
+  at: key put: value [ ^self session at: key put: value ]
+  includesKey: key [ ^self session includesKey: key ]
+  removeKey: key [ ^self session removeKey: key ]
+  keys [ ^self session keys ]
+  isPersistent: anObject [ ^self session isPersistent: anObject ]
+  oidOf: anObject [ ^self session oidOf: anObject ]
+  objectAt: oid [ ^self session objectAt: oid ]
+  changedObjects [ ^self session changedObjects ]
+  encodedCount [ ^self session encodedCount ]
+  loadedCount [ ^self session loadedCount ]
+  size [ ^self session size ]
+  printOn: aStream [ aStream nextPutAll: 'ObjectDB('; nextPutAll: dir; nextPutAll: ', commit '; print: self lastCommit; nextPut: $) ]
+]
+
+"vue d'un processus sur une base : ses copies des objets, son instantané, sa transaction"
+Object subclass: DbSession [
+  | db process codec shells objects oids saved versionOf snapshot inTx dirty touched fullScan
+    encodedCount loading loadTouched hooked |
+  DbSession class >> on: aDb process: aProcess [ ^self new setDb: aDb process: aProcess ]
+  setDb: aDb process: aProcess [
+    db := aDb.
+    process := aProcess.
+    codec := DbCodec on: db schema.
+    "second codec : crée les objets vides pendant qu'un remplissage est en cours"
+    shells := DbCodec on: db schema.
+    objects := Dictionary new.
+    oids := IdentityDictionary new.
+    saved := Dictionary new.
+    versionOf := Dictionary new.
+    snapshot := db lastCommit.
+    inTx := false.
+    dirty := IdentitySet new.
+    touched := Set new.
+    fullScan := false.
+    encodedCount := 0.
+    loading := false.
+    hooked := IdentitySet new
+  ]
+  db [ ^db ]
+  process [ ^process ]
+  snapshot [ ^snapshot ]
+  inTransaction [ ^inTx ]
+  encodedCount [ ^encodedCount ]
+  size [ ^objects size ]
+  "nombre d'objets chargés (sans les stubs)"
+  loadedCount [ | n | n := 0. objects do: [:o | o dbIsStub ifFalse: [n := n + 1]]. ^n ]
+  owns: anObject [ ^oids includesKey: anObject ]
+  watch: anObject [ anObject primDbWatch: true ]
+
+  "--- écritures notées (ObjectDB distributeDirty) : nil, ou le message du refus"
+  noteWrite: anObject by: aProcess [
+    aProcess == process ifFalse: [self restore: anObject. ^'db: object of another session'].
+    loading ifTrue: [loadTouched add: anObject. ^nil].
+    inTx ifFalse: [self restore: anObject. ^'db: write outside a transaction'].
+    dirty add: anObject.
+    ^nil
+  ]
+  noteOverflow [ fullScan := true ]
+  "écriture refusée : l'objet reprend son état enregistré"
+  restore: anObject [
+    | oid b fresh c |
+    oid := oids at: anObject.
+    b := saved at: oid ifAbsent: [nil].
+    c := DbCodec on: db schema.
+    b isNil
+      ifTrue: [oid = 1 ifTrue: [anObject value: nil]]
+      ifFalse: [
+        (c refresh: anObject from: b resolve: [:r | self resolve: r]) ifFalse: [
+          fresh := c decode: b resolve: [:r | self resolve: r].
+          anObject becomeForward: fresh]].
+    "les écritures de la reprise elle-même (objet non surveillé) ne sont pas notées"
+    self watch: (objects at: oid)
+  ]
+  resolve: oid [ ^objects at: oid ifAbsent: [self stubFor: oid] ]
+
+  "--- chargement"
   "racine : la tenue (oid 1) est chargée tout de suite"
-  loadGraph [
+  loadRoot [
     | holder |
-    (versions includesKey: 1) ifFalse: [
+    (db includesOid: 1) ifFalse: [
       holder := DbRoot new.
       objects at: 1 put: holder.
       oids at: holder put: 1.
@@ -177,43 +368,71 @@ Object subclass: ObjectDB [
     oids at: st put: oid.
     ^st
   ]
+  "version de l'oid pour cette session : celle de l'instantané, ou la sienne si plus récente"
+  recordOf: oid [
+    | r |
+    r := db recordFor: oid at: snapshot.
+    (r isNil or: [(versionOf at: oid ifAbsent: [0]) > r commit]) ifTrue: [r := db latestRecord: oid].
+    r isNil ifTrue: [^DbError signal: 'db: dangling reference to oid ' , oid printString].
+    ^r
+  ]
+  "aBlock en phase de chargement : les écritures de cette session par son processus n'y sont pas
+   des modifications ; l'état de référence de ce qu'elle a écrit est repris ensuite"
+  loading: aBlock [
+    | r |
+    ObjectDB distributeDirty.
+    loading ifTrue: [^aBlock value].
+    loading := true.
+    loadTouched := IdentitySet new.
+    [r := aBlock value. ObjectDB distributeDirty] ensure: [loading := false].
+    loadTouched do: [:o | | oid |
+      oid := oids at: o.
+      saved at: oid put: (codec encode: o refs: [:y | oids at: y]).
+      self watch: o].
+    ^r
+  ]
   "charge l'objet du stub et un lot de ceux qu'il atteint ; rend l'objet (le stub est remplacé)"
   fault: aStub [
-    | oid batch bytes queue must stubs reals fill resolve |
+    | oid |
     oid := aStub dbStubOid.
-    (objects at: oid ifAbsent: [nil]) == aStub ifFalse: [^DbError signal: 'db: stub of another session'].
+    (objects at: oid ifAbsent: [nil]) == aStub ifFalse: [^DbError signal: 'db: stale stub'].
+    self loading: [self loadBatchFrom: oid].
+    ^objects at: oid
+  ]
+  loadBatchFrom: oid [
+    | batch bytes recs queue must stubs reals fill |
     batch := OrderedCollection new.
     bytes := Dictionary new.
+    recs := Dictionary new.
     queue := OrderedCollection with: oid.
     "must : références d'un objet qui doivent venir avec lui (dbLoadsReferences), hors limite"
     must := OrderedCollection new.
-    [must notEmpty or: [queue notEmpty and: [batch size < FaultBatch]]] whileTrue: [| o |
+    [must notEmpty or: [queue notEmpty and: [batch size < ObjectDB faultBatch]]] whileTrue: [| o |
       o := must notEmpty ifTrue: [must removeFirst] ifFalse: [queue removeFirst].
-      ((bytes includesKey: o) not and: [(objects at: o ifAbsent: [nil]) == nil or: [(objects at: o) dbIsStub]]) ifTrue: [| b refs |
-        b := self bytesOfOid: o.
+      ((bytes includesKey: o) not and: [(objects at: o ifAbsent: [nil]) == nil or: [(objects at: o) dbIsStub]]) ifTrue: [| r b refs |
+        r := self recordOf: o.
+        b := db bytesOf: r.
         bytes at: o put: b.
+        recs at: o put: r.
         batch add: o.
-        refs := (shells refsIn: b) reject: [:r | bytes includesKey: r].
-        (schema infoAt: (shells classIdOf: b)) liveClass dbLoadsReferences
+        refs := (shells refsIn: b) reject: [:x | bytes includesKey: x].
+        (db schema infoAt: (shells classIdOf: b)) liveClass dbLoadsReferences
           ifTrue: [must addAll: refs]
           ifFalse: [queue addAll: refs]]].
     "objets vides, remplis : leurs références vers des objets non chargés sont des stubs"
     reals := batch collect: [:o | shells instantiate: (bytes at: o)].
-    fill := DbCodec on: schema.
-    resolve := [:r | objects at: r ifAbsent: [self stubFor: r]].
-    batch doWithIndex: [:o :k | fill fill: (reals at: k) from: (bytes at: o) resolve: resolve].
+    fill := DbCodec on: db schema.
+    batch doWithIndex: [:o :k | fill fill: (reals at: k) from: (bytes at: o) resolve: [:r | self resolve: r]].
     stubs := batch collect: [:o | objects at: o ifAbsent: [self stubFor: o]].
     stubs asArray primBecomeForward: reals asArray.
     "désormais objects, oids et toutes les références désignent les objets chargés"
-    reals do: [:o | o dbAfterLoad].
+    reals do: [:o | o class dbLoadsReferences ifTrue: [hooked add: o]. o dbAfterLoad].
     batch do: [:o | | x |
       x := objects at: o.
+      versionOf at: o put: (recs at: o) commit.
       saved at: o put: (fill encode: x refs: [:y | oids at: y]).
-      self watch: x].
-    ^objects at: oid
+      self watch: x]
   ]
-  "nombre d'objets chargés (sans les stubs)"
-  loadedCount [ | n | n := 0. objects do: [:o | o dbIsStub ifFalse: [n := n + 1]]. ^n ]
 
   "--- racine"
   holder [ ^objects at: 1 ]
@@ -222,7 +441,7 @@ Object subclass: ObjectDB [
   rootDictionary [
     | r |
     r := self root.
-    r isNil ifTrue: [^self root: Dictionary new].
+    r == nil ifTrue: [^self root: Dictionary new].
     (r isKindOf: Dictionary) ifFalse: [^DbError signal: 'db: root is not a Dictionary'].
     ^r
   ]
@@ -237,10 +456,22 @@ Object subclass: ObjectDB [
   isPersistent: anObject [ ^oids includesKey: anObject ]
   oidOf: anObject [ ^oids at: anObject ifAbsent: [nil] ]
   "objet de l'oid (un stub s'il n'est pas encore chargé), nil si l'oid n'a jamais été enregistré"
-  objectAt: oid [ ^objects at: oid ifAbsent: [(versions includesKey: oid) ifTrue: [self stubFor: oid] ifFalse: [nil]] ]
+  objectAt: oid [ ^objects at: oid ifAbsent: [(db includesOid: oid) ifTrue: [self stubFor: oid] ifFalse: [nil]] ]
 
-  "--- commit"
-  "objets connus dont l'encodage diffère du dernier état enregistré (sans les nouveaux)"
+  "--- transactions"
+  "oids à examiner : écrits dans la transaction (tous les objets chargés si la liste a débordé), triés"
+  candidates [
+    | r |
+    ObjectDB distributeDirty.
+    r := Set new.
+    fullScan
+      ifTrue: [objects keysAndValuesDo: [:oid :o | o dbIsStub ifFalse: [r add: oid]]]
+      ifFalse: [dirty do: [:o | r add: (oids at: o)]].
+    r addAll: touched.
+    ^r asArray sort: [:a :b | a <= b]; yourself
+  ]
+  clearCandidates [ dirty := IdentitySet new. touched := Set new. fullScan := false ]
+  "objets dont l'encodage diffère du dernier état enregistré (sans les nouveaux)"
   changedObjects [
     | r |
     r := OrderedCollection new.
@@ -249,74 +480,145 @@ Object subclass: ObjectDB [
       (codec encode: o refs: [:x | oids at: x ifAbsent: [0]]) = (saved at: oid ifAbsent: [nil]) ifFalse: [r add: o]].
     ^r
   ]
+  begin [
+    db checkOpen.
+    db isReadOnly ifTrue: [^DbError signal: 'db: read-only view'].
+    inTx ifTrue: [^DbError signal: 'db: transaction already open'].
+    self refresh.
+    inTx := true.
+    self clearCandidates
+  ]
+  "instantané avancé au dernier commit : les objets chargés modifiés depuis sont relus sur place"
+  refresh [
+    | last changed refreshed |
+    inTx ifTrue: [^DbError signal: 'db: refresh inside a transaction'].
+    last := db lastCommit.
+    last = snapshot ifTrue: [^self].
+    changed := db oidsChangedFrom: snapshot + 1 to: last.
+    refreshed := IdentitySet new.
+    self loading: [
+      changed do: [:oid | | o r |
+        o := objects at: oid ifAbsent: [nil].
+        (o == nil or: [o dbIsStub]) ifFalse: [
+          r := db recordFor: oid at: last.
+          r commit = (versionOf at: oid ifAbsent: [0]) ifFalse: [
+            refreshed add: (self reload: oid from: r)]]].
+      "dictionnaires dont l'objet ou les tableaux ont été relus : rangés selon les hachages de cette session"
+      hooked do: [:h |
+        ((refreshed includes: h) or: [(1 to: h instSize) anySatisfy: [:i | refreshed includes: (h instVarAt: i)]])
+          ifTrue: [h dbAfterLoad]]].
+    snapshot := last.
+    refreshed do: [:o | | oid |
+      oid := oids at: o.
+      saved at: oid put: (codec encode: o refs: [:y | oids at: y]).
+      self watch: o]
+  ]
+  "objet de l'oid relu depuis la version r (sur place, ou remplacé si sa taille a changé)"
+  reload: oid from: r [
+    | o b c fresh |
+    o := objects at: oid.
+    b := db bytesOf: r.
+    c := DbCodec on: db schema.
+    o primDbWatch: false.
+    (c refresh: o from: b resolve: [:x | self resolve: x]) ifFalse: [
+      fresh := c decode: b resolve: [:x | self resolve: x].
+      o becomeForward: fresh].
+    versionOf at: oid put: r commit.
+    ^objects at: oid
+  ]
+  "l'objet compte comme écrit par la transaction (conflit si un autre commit l'a modifié)"
+  touch: anObject [
+    inTx ifFalse: [^DbError signal: 'db: no transaction'].
+    (oids includesKey: anObject) ifFalse: [^DbError signal: 'db: not a persistent object'].
+    touched add: (oids at: anObject).
+    ^anObject
+  ]
   commit [
-    | work assigned frame encoded i first |
-    self checkOpen.
+    db checkOpen.
+    inTx ifFalse: [^DbError signal: 'db: no transaction'].
+    ObjectDB distributeDirty.
+    ^db critical: [self commitLocked]
+  ]
+  commitLocked [
+    | work assigned frame encoded i first before conflicts |
     work := OrderedCollection new addAll: self candidates; yourself.
+    conflicts := work select: [:oid | | r | r := db latestRecord: oid. r notNil and: [r commit > snapshot and: [r commit ~= (versionOf at: oid ifAbsent: [0])]]].
+    conflicts isEmpty ifFalse: [
+      ^(CommitConflict new oids: conflicts asArray) signal: 'db: commit conflict on ' , conflicts size printString , ' object(s)'].
     assigned := OrderedCollection new.
-    first := nextOid.
+    first := db nextOid.
     encoded := OrderedCollection new.
+    before := db lastCommit.
     [i := 1.
      [i <= work size] whileTrue: [| oid o b |
        oid := work at: i.
        o := oid < first ifTrue: [objects at: oid] ifFalse: [assigned at: oid - first + 1].
-       b := codec encode: o refs: [:y | | x |
-         "un stub d'une autre base : son objet, copié ici comme objet nouveau"
-         x := y.
-         (x dbIsStub and: [(oids includesKey: x) not]) ifTrue: [x := x dbStubDb fault: x].
-         oids at: x ifAbsent: [
-           assigned add: x.
-           oids at: x put: nextOid.
-           work add: nextOid.
-           nextOid := nextOid + 1.
-           nextOid - 1]].
+       b := codec encode: o refs: [:y | self oidForCommit: y assigned: assigned work: work].
        "une racine vide jamais enregistrée n'est pas une modification"
-       (b = (saved at: oid ifAbsent: [nil]) or: [oid = 1 and: [o value isNil and: [(saved includesKey: 1) not]]])
+       ((b = (saved at: oid ifAbsent: [nil]) and: [(touched includes: oid) not])
+          or: [oid = 1 and: [o value == nil and: [(saved includesKey: 1) not]]])
          ifFalse: [encoded add: {oid. b}].
        i := i + 1].
      encoded isEmpty ifFalse: [
        frame := DbFrame new.
-       frame infos: schema pending.
+       frame infos: db schema pending.
        encoded do: [:e | | v |
-         v := versions at: (e at: 1) ifAbsent: [nil].
+         v := db latestRecord: (e at: 1).
          frame addOid: (e at: 1) prev: (v isNil ifTrue: [0] ifFalse: [v commit]) bytes: (e at: 2)].
-       log append: frame]]
+       db log append: frame]]
       ifCurtailed: [
         assigned do: [:x | oids removeKey: x].
-        nextOid := first].
+        db nextOid: first].
     encodedCount := work size.
-    "examinés (et nouveaux) : de nouveau surveillés"
     assigned doWithIndex: [:x :k | objects at: first + k - 1 put: x].
     work do: [:oid | self watch: (objects at: oid)].
+    inTx := false.
     self clearCandidates.
     encoded isEmpty ifTrue: [^nil].
-    frame records do: [:r | versions at: r oid put: r. saved at: r oid put: r bytes. r forgetBytes].
-    schema clearPending.
+    db noteFrame: frame.
+    db schema clearPending.
+    frame records do: [:r |
+      saved at: r oid put: r bytes.
+      versionOf at: r oid put: frame commit.
+      r forgetBytes].
+    "rien n'a été validé par d'autres entre l'instantané et ce commit : l'instantané avance"
+    before = snapshot ifTrue: [snapshot := frame commit].
     ^frame commit
   ]
-  "les objets connus modifiés reprennent leur dernier état enregistré"
+  "oid d'un objet référencé pendant le commit (nouvel objet : oid attribué, à encoder aussi)"
+  oidForCommit: y assigned: assigned work: work [
+    | x |
+    x := y.
+    x dbIsStub ifTrue: [
+      x dbStubDb == self ifFalse: [
+        x dbStubDb db == db ifTrue: [^DbError signal: 'db: object of another session'].
+        "stub d'une autre base : son objet, copié ici comme objet nouveau"
+        x := x dbStubDb fault: x]].
+    (oids includesKey: x) ifTrue: [^oids at: x].
+    (db sessionOwning: x) isNil ifFalse: [^DbError signal: 'db: object of another session'].
+    assigned add: x.
+    oids at: x put: db allocateOid.
+    work add: (oids at: x).
+    ^oids at: x
+  ]
   abort [
-    | resolve cands |
-    self checkOpen.
-    resolve := [:oid | objects at: oid ifAbsent: [DbError signal: 'db: dangling reference to oid ' , oid printString]].
+    | cands |
+    db checkOpen.
     cands := self candidates.
     encodedCount := cands size.
-    cands do: [:oid | | o b fresh |
+    cands do: [:oid | | o b |
       o := objects at: oid.
       b := saved at: oid ifAbsent: [nil].
       (codec encode: o refs: [:x | oids at: x ifAbsent: [0]]) = b ifFalse: [
         "la reprise elle-même n'est pas une écriture à noter"
         o primDbWatch: false.
-        b isNil
-          ifTrue: [
-            "tenue de racine pas encore enregistrée"
-            oid = 1 ifTrue: [o value: nil]]
-          ifFalse: [
-            (codec refresh: o from: b resolve: resolve) ifFalse: [
-              fresh := codec decode: b resolve: resolve.
-              o becomeForward: fresh]]].
-      self watch: (objects at: oid)].
+        self restore: o]].
+    inTx := false.
     self clearCandidates
   ]
-  printOn: aStream [ aStream nextPutAll: 'ObjectDB('; nextPutAll: dir; nextPutAll: ', commit '; print: self lastCommit; nextPut: $) ]
+  printOn: aStream [
+    aStream nextPutAll: 'DbSession('; print: snapshot.
+    inTx ifTrue: [aStream nextPutAll: ' tx'].
+    aStream nextPut: $)
+  ]
 ]

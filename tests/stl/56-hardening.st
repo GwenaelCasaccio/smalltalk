@@ -29,7 +29,7 @@ Eval [
   t := WriteStream on: String new. t nextPut: $1. 500 timesRepeat: [t nextPutAll: ' + 1'].
   ([Compiler evaluate: t contents] on: Error do: [:e | e messageText]) printNl.
   "dans un conteneur et dans le bac à sable des plans : idem, l'hôte continue"
-  w := World new: 4194304.
+  w := World new: 8388608.
   ([w evaluate: (deep value: $( value: $) value: 5000)] on: WorldError do: [:e | e messageText]) printNl.
   OutlineSandbox totalMs: 2000.
   ([Outline fromString: (deep value: $( value: $) value: 5000)] on: OutlineError do: [:e | e messageText]) printNl.

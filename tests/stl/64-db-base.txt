@@ -1,6 +1,8 @@
-(nil 0 nil )
-(1 1 17 true true )
+(nil 0 false )
 nil
+(1 1 17 true true false )
+nil
+true
 (2 'Alice' 30 'Bob' )
 true
 #a
@@ -8,7 +10,8 @@ true
 (true false true )
 (nil true 42 -7 $x #sym DbPerson )
 (#index #misc #pair #people )
-nil
+'db: read-only view'
+('db: write outside a transaction' 30 )
 (DbPerson )
 2
 true
@@ -16,15 +19,15 @@ true
 3
 (DbPerson(Alice) DbPerson(Bob) DbPerson(Carol) )
 31
-('Alice' 3 true false )
+('Alice' 3 true false false )
 true
 nil
-('db: cannot store instances of BlockClosure' 3 false )
+('db: cannot store instances of BlockClosure' 3 false true )
 4
 true
 'Fred'
 99
 ('Alice' 99 nil )
-1
+#fait
 'texte'
 'db: root is not a Dictionary'

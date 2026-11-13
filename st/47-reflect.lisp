@@ -333,8 +333,9 @@
        ; Object>>primDbIsWatched
        (prim-return! argc (st-bool (and (not (int? rcv)) (& (load (+ rcv 16)) meta-watched)))))
       ((= n 215)
-       ; ObjectDB class>>primTakeDirty : objets écrits depuis le relevé précédent (Array), ou -1 si
-       ; la liste a débordé (des objets ont été écrits sans être notés) ; la liste est vidée
+       ; ObjectDB class>>primTakeDirty : objets écrits depuis le relevé précédent (Array de paires
+       ; objet, processus), ou -1 si la liste a débordé (des objets ont été écrits sans être notés) ;
+       ; la liste est vidée
        (gc-ensure! (+ 64 (* 8 st-dirty-count)))
        (if st-dirty-overflow
            (begin
@@ -348,23 +349,32 @@
              (dirty-clear!)
              (prim-return! argc a))))
       ((= n 216)
-       ; ObjectDB class>>primDirtyCapacity: n : nouvelle liste de n places (les objets notés sont
-       ; gardés, au plus n) ; rend l'ancienne capacité ; n = -1 : lecture seule
+       ; ObjectDB class>>primDirtyCapacity: n : nouvelle liste de n écritures (les écritures notées
+       ; sont gardées, au plus n) ; rend l'ancienne capacité ; n = -1 : lecture seule
        (let ((k (arg! argc 1)))
          (if (and (int? k) (= (int-val k) -1))
-             (return (prim-return! argc (st-int (if st-dirty (oop-size st-dirty) 0)))))
-         (if (and (int? k) (>= (int-val k) 0) (<= (int-val k) 16777216))
-             (begin
-               (gc-ensure! (+ 64 (* 8 (int-val k))))
-               (let ((a (oop-alloc cls-array fmt-ptr (int-val k)))
-                     (old (if st-dirty (oop-size st-dirty) 0)) (i 0))
-                 (while (and (< i st-dirty-count) (< i (int-val k)))
+             (return (prim-return! argc (st-int (if st-dirty (/ (oop-size st-dirty) 2) 0)))))
+         (if (and (int? k) (>= (int-val k) 0) (<= (int-val k) 8388608))
+             (let ((cells (* 2 (int-val k))))
+               (gc-ensure! (+ 64 (* 8 cells)))
+               (let ((a (oop-alloc cls-array fmt-ptr cells))
+                     (old (if st-dirty (/ (oop-size st-dirty) 2) 0)) (i 0))
+                 (while (and (< i st-dirty-count) (< i cells))
                    (oop-at-put! a i (oop-at st-dirty i))
                    (set! i (+ i 1)))
-                 (if (< (int-val k) st-dirty-count) (set! st-dirty-overflow 1))
+                 (if (< cells st-dirty-count) (set! st-dirty-overflow 1))
                  (set! st-dirty-count i)
                  (set! st-dirty a)
                  (prim-return! argc (st-int old))))
+             0)))
+      ((= n 217)
+       ; ObjectDB class>>primDirtyRaise: bool : lever le vecteur 9 à chaque écriture notée ; rend
+       ; l'ancien réglage
+       (let ((on (arg! argc 1)) (old st-dirty-raise))
+         (if (or (= on st-true) (= on st-false))
+             (begin
+               (set! st-dirty-raise (= on st-true))
+               (prim-return! argc (st-bool old)))
              0)))
       ((= n 212)
        ; String>>indexOfSubstringIgnoringCase: sub → position (1-based) de sub, casse ASCII ignorée, ou 0

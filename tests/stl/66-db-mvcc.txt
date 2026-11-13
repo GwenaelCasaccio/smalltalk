@@ -1,0 +1,34 @@
+true
+false
+false
+(100 100 )
+a DbAccount
+100
+150
+#ok
+160
+4
+'CommitConflict : db: commit conflict on 1 object(s)'
+true
+true
+160
+(2 15 15 )
+(7 8 )
+(400 300 )
+((9 10 ) (401 301 ) )
+11
+'CommitConflict : db: commit conflict on 2 object(s)'
+'db: no transaction'
+'DbError : db: object of another session'
+0
+'DbError : db: object of another session'
+'DbError : db: write outside a transaction'
+0
+301
+999
+(#compteA #compteB 0 )
+false
+'db: no transaction'
+'db: transaction already open'
+'db: refresh inside a transaction'
+(0 true )

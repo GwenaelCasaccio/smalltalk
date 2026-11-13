@@ -164,12 +164,14 @@ Object subclass: DbSchema [
     info := byClass at: aClass ifAbsent: [nil].
     (info notNil and: [info matches: aClass]) ifTrue: [^info].
     aClass dbStorable ifFalse: [^DbError signal: 'db: cannot store instances of ' , aClass name].
-    info := self infos detect: [:i | i matches: aClass] ifNone: [nil].
-    info isNil ifTrue: [
-      info := self add: (DbClassInfo id: nextId className: aClass name fieldNames: (DbClassInfo fieldNamesOf: aClass) format: aClass dbFormat).
-      pending add: info].
-    byClass at: aClass put: info.
-    ^info
+    "création sans être interrompu : le schéma est partagé par les sessions des processus"
+    ^Smalltalk withoutInterrupts: [| i |
+      i := self infos detect: [:x | x matches: aClass] ifNone: [nil].
+      i isNil ifTrue: [
+        i := self add: (DbClassInfo id: nextId className: aClass name fieldNames: (DbClassInfo fieldNamesOf: aClass) format: aClass dbFormat).
+        pending add: i].
+      byClass at: aClass put: i.
+      i]
   ]
   infoAt: id [
     | i |
