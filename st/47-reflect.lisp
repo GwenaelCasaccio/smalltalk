@@ -458,6 +458,11 @@
                        (prim-return! argc a)))
                    0))
              0)))
+      ((and (>= n 226) (<= n 231))
+       ; opérations atomiques sur une case (pair = variable d'instance, impair = case indexée) :
+       ; 226/227 compareAndSwap:with: (identité) → booléen, 228/229 swap: → ancienne valeur,
+       ; 230/231 fetchAdd: (SmallIntegers) → ancienne valeur ; échoue sinon (repli Smalltalk)
+       (atom-prim! argc (= (& n 1) 1) (/ (- n 226) 2)))
       ((= n 225)
        ; Integer class>>primReadFrom: s radix: b → entier (signe - en tête, chiffres 0-9 A-Z a-z),
        ; nil si le texte n'est pas un entier dans cette base ; échoue si la valeur dépasse les
@@ -780,6 +785,61 @@
         (if (not (and (int? v) (>= (int-val v) 0) (<= (int-val v) nf))) (set! ok 0)))
       (set! i (+ i 1)))
     ok))
+
+; --- opérations atomiques (prims 226-231)
+; Une primitive n'est jamais coupée par une interruption ni par un changement de processus : les
+; formes atomic-* du Lisp ne sont pas indispensables ici, elles disent ce que l'on fait (et
+; resteraient justes si une case pouvait être modifiée ailleurs).
+
+; adresse (octets, alignée) du mot de la case visée, ou -1 : variable d'instance i (objet à
+; pointeurs) ou case indexée i (pointeurs ou mots bruts ; pas les octets)
+(define (atom-addr rcv i indexed)
+  (cond ((int? rcv) -1)
+        (indexed
+         (let ((s (indexed-slot rcv i)))
+           (if (and (>= s 0) (!= (oop-fmt rcv) fmt-bytes)) (+ rcv (* 8 (+ s 3))) -1)))
+        ((and (int? i) (>= (int-val i) 1) (<= (int-val i) (inst-size rcv))) (+ rcv (* 8 (+ (int-val i) 2))))
+        (else -1)))
+
+; mot à écrire pour la valeur v ; `atom-ok` faux si la case ne peut pas la recevoir (mots bruts :
+; SmallInteger seulement)
+(define atom-ok 0)
+(define (atom-raw v words)
+  (set! atom-ok (or (not words) (int? v)))
+  (if words (int-val v) v))
+
+; op 0 compareAndSwap:with:, 1 swap:, 2 fetchAdd:
+(define (atom-prim! argc indexed op)
+  (let ((rcv (arg! argc 0)))
+    (let ((a (atom-addr rcv (arg! argc 1) indexed))
+          (words (and indexed (not (int? rcv)) (= (oop-fmt rcv) fmt-words))))
+      (if (< a 0)
+          0
+          (let ((raw (load a)))
+            (if (and words (not (fits-int? raw)))
+                0
+                (let ((old (if words (st-int raw) raw)) (v (arg! argc 2)))
+                  (cond
+                    ((= op 0)
+                     (let ((new (atom-raw (arg! argc 3) words)))
+                       (cond ((not atom-ok) 0)
+                             ((!= old v) (prim-return! argc st-false))
+                             (else
+                              (barrier! rcv)
+                              (prim-return! argc (if (atomic-cas! a raw new) st-true st-false))))))
+                    ((= op 1)
+                     (let ((new (atom-raw v words)))
+                       (if atom-ok
+                           (begin (barrier! rcv) (atomic-swap! a new) (prim-return! argc old))
+                           0)))
+                    (else
+                     (if (and (int? old) (int? v) (fits-int? (+ (int-val old) (int-val v))))
+                         (begin
+                           (barrier! rcv)
+                           ; pointeurs : valeur taguée (2n + 1), le pas vaut 2d ; mots bruts : d
+                           (atomic-add! a (if words (int-val v) (* 2 (int-val v))))
+                           (prim-return! argc old))
+                         0))))))))))
 
 ; écriture d'un entier en base b (2 à 36) : String du tas (place déjà réservée)
 (define int-digits 0)

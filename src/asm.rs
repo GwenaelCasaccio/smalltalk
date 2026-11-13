@@ -144,6 +144,7 @@ impl Asm {
         load8s => Load8S, load16s => Load16S, load32s => Load32S,
         store8 => Store8, store16 => Store16, store32 => Store32,
         mem_copy => MemCopy, mem_fill => MemFill, mem_cmp => MemCmp, str_len => StrLen, mem_find => MemFind, mem_hash => MemHash,
+        cas => Cas, xchg => Xchg, fetch_add => FetchAdd, fetch_and => FetchAnd, fetch_or => FetchOr, fetch_xor => FetchXor,
     }
 
     pub fn build(self) -> Result<Vec<Instr>, AsmError> {

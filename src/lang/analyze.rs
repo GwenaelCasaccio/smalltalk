@@ -43,6 +43,13 @@ const RESERVED: &[&str] = &[
     "str-len",
     "mem-find",
     "mem-hash",
+    "atomic-cas",
+    "atomic-cas!",
+    "atomic-swap!",
+    "atomic-add!",
+    "atomic-and!",
+    "atomic-or!",
+    "atomic-xor!",
     "assert",
     "trap",
     "call",
@@ -478,6 +485,21 @@ impl Analyzer {
             "flush" => {
                 expect(args, 0, name, span)?;
                 Ok(Expr::Flush)
+            }
+            // (atomic-cas! p attendu nouveau) → 1 si le mot valait `attendu` (et vaut maintenant
+            // `nouveau`), sinon 0 : `attendu` est gardé dans une liaison cachée pour la comparaison,
+            // les arguments restant évalués dans l'ordre
+            "atomic-cas!" => {
+                expect(args, 3, name, span)?;
+                let p = self.expr(&args[0])?;
+                let a = self.expr(&args[1])?;
+                let n = self.expr(&args[2])?;
+                self.scopes.push(HashMap::new());
+                let t = self.bind(" atomic-cas-expected");
+                self.scopes.pop();
+                let saved = Expr::Begin(vec![Expr::Set(t, Box::new(a)), Expr::Var(t)]);
+                let cas = Expr::Mem(MemOp::Cas, vec![p, saved, n]);
+                Ok(Expr::Bin(BinOp::Eq, Box::new(cas), Box::new(Expr::Var(t))))
             }
             _ if MemOp::from_name(name).is_some() => {
                 let (op, n) = MemOp::from_name(name).unwrap();

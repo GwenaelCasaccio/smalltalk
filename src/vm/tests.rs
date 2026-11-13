@@ -1342,3 +1342,179 @@ fn mem_hash_is_djb2_on_32_bits() {
     assert_eq!(hash(0, 32), Ok(djb2(&[b"abcdefgh".as_slice(), &[0xFF; 24]].concat())));
     assert_eq!(hash(1, 32), Err(VmError::BadAddress(1)));
 }
+
+// ---- opérations atomiques ----
+
+/// Comme `with_block`, en ne gardant que les valeurs empilées par `code` et les 4 mots.
+fn atomic(words: [u64; 4], code: Vec<Instr>) -> Result<(Vec<u64>, Vec<u64>), VmError> {
+    let s = with_block(words, code)?;
+    Ok((s[..4].to_vec(), s[4..].to_vec()))
+}
+
+#[test]
+fn cas_writes_only_when_the_word_matches() {
+    let w = [5, 7, 0, 0];
+    assert_eq!(atomic(w, vec![Push(0), Push(5), Push(9), Cas]), Ok((vec![9, 7, 0, 0], vec![5])));
+    // raté : mot inchangé, ancienne valeur rendue
+    assert_eq!(atomic(w, vec![Push(8), Push(5), Push(9), Cas]), Ok((vec![5, 7, 0, 0], vec![7])));
+    // bornes et valeurs négatives (comparaison bit à bit)
+    let w = [i64::MIN as u64, i64::MAX as u64, u64::MAX, 0];
+    let (m, s) = atomic(w, vec![Push(16), Push(u64::MAX), Push(i64::MIN as u64), Cas]).unwrap();
+    assert_eq!((m[2], s), (i64::MIN as u64, vec![u64::MAX]));
+    let (m, _) = atomic(w, vec![Push(0), Push(i64::MIN as u64), Push(i64::MAX as u64), Cas]).unwrap();
+    assert_eq!(m[0], i64::MAX as u64);
+}
+
+#[test]
+fn xchg_and_fetch_ops_return_the_old_word() {
+    let w = [0b1100, 10, 0, 0];
+    assert_eq!(atomic(w, vec![Push(0), Push(3), Xchg]), Ok((vec![3, 10, 0, 0], vec![0b1100])));
+    assert_eq!(
+        atomic(w, vec![Push(8), Push(-4i64 as u64), FetchAdd]),
+        Ok((vec![0b1100, 6, 0, 0], vec![10]))
+    );
+    assert_eq!(
+        atomic(w, vec![Push(0), Push(0b1010), FetchAnd]),
+        Ok((vec![0b1000, 10, 0, 0], vec![0b1100]))
+    );
+    assert_eq!(
+        atomic(w, vec![Push(0), Push(0b1010), FetchOr]),
+        Ok((vec![0b1110, 10, 0, 0], vec![0b1100]))
+    );
+    assert_eq!(
+        atomic(w, vec![Push(0), Push(0b1010), FetchXor]),
+        Ok((vec![0b0110, 10, 0, 0], vec![0b1100]))
+    );
+    // plusieurs opérations à la suite
+    let code = vec![
+        Push(8),
+        Push(1),
+        FetchAdd,
+        Pop,
+        Push(8),
+        Push(1),
+        FetchAdd,
+        Pop,
+        Push(8),
+        Push(12),
+        Push(0),
+        Cas,
+    ];
+    assert_eq!(atomic(w, code), Ok((vec![0b1100, 0, 0, 0], vec![12])));
+}
+
+#[test]
+fn fetch_add_overflow_leaves_the_word_unchanged() {
+    let w = [i64::MAX as u64, i64::MIN as u64, 0, 0];
+    assert_eq!(atomic(w, vec![Push(0), Push(1), FetchAdd]), Err(VmError::Overflow));
+    assert_eq!(atomic(w, vec![Push(8), Push(u64::MAX), FetchAdd]), Err(VmError::Overflow));
+    assert_eq!(
+        atomic(w, vec![Push(0), Push(i64::MIN as u64), FetchAdd]),
+        Ok((vec![u64::MAX, i64::MIN as u64, 0, 0], vec![i64::MAX as u64]))
+    );
+    // le mot n'est pas écrit avant l'erreur
+    let mut v = vm(vec![
+        Alloc(1),
+        Push(0),
+        Push(i64::MAX as u64),
+        Store,
+        Push(0),
+        Push(1),
+        FetchAdd,
+        Halt,
+    ]);
+    assert_eq!(v.run(), Err(VmError::Overflow));
+    assert_eq!(v.stack()[0], i64::MAX as u64);
+}
+
+#[test]
+fn atomic_errors() {
+    let w = [0; 4];
+    for op in [Xchg, FetchAdd, FetchAnd, FetchOr, FetchXor] {
+        assert_eq!(atomic(w, vec![Push(4), Push(1), op]), Err(VmError::Misaligned(4)), "{op}");
+        assert_eq!(atomic(w, vec![Push(32), Push(1), op]), Err(VmError::BadAddress(32)), "{op}");
+        assert_eq!(
+            atomic(w, vec![Push(u64::MAX - 7), Push(1), op]),
+            Err(VmError::BadAddress(u64::MAX - 7)),
+            "{op}"
+        );
+        assert_eq!(run_err(vec![Push(0), op]), VmError::StackUnderflow, "{op}");
+    }
+    assert_eq!(atomic(w, vec![Push(1), Push(0), Push(1), Cas]), Err(VmError::Misaligned(1)));
+    // le mot doit tenir sous sp : la cellule 4 (adresse 32) est celle des opérandes dépilés
+    assert_eq!(atomic(w, vec![Push(32), Push(0), Push(1), Cas]), Err(VmError::BadAddress(32)));
+    assert_eq!(run_err(vec![Push(0), Push(0), Cas]), VmError::StackUnderflow);
+    assert_eq!(VmError::Misaligned(3).to_string(), "misaligned atomic access at 3");
+}
+
+/// Boucle principale qui incrémente le mot 0 `n` fois pendant qu'un handler TICK (toutes les
+/// `quantum` instructions) l'incrémente aussi ; rend (mot 0, nombre de ticks). `atomic` : par
+/// `FetchAdd`, sinon `Load` + `Add` + `Store` (le handler peut tomber entre la lecture et l'écriture).
+fn race(n: i64, quantum: i64, atomic: bool) -> (u64, u64) {
+    let mut a = crate::asm::Asm::new()
+        .alloc(3)
+        .push(TICK as i64)
+        .push_label("tick")
+        .set_handler()
+        .push(quantum)
+        .set_quantum()
+        .sti()
+        .label("loop");
+    a = if atomic {
+        a.push(0).push(1).fetch_add().pop()
+    } else {
+        a.push(0).push(0).load().push(1).add().store()
+    };
+    let code = a
+        // compteur de boucle : mot 1
+        .push(8)
+        .push(1)
+        .fetch_add()
+        .push(n - 1)
+        .lt()
+        .jmp_if_true("loop")
+        .cli()
+        .halt()
+        .label("tick")
+        .push(0)
+        .push(1)
+        .fetch_add()
+        .pop()
+        .push(16)
+        .push(1)
+        .fetch_add()
+        .pop()
+        .ret(0)
+        .build()
+        .unwrap();
+    let mut v = vm(code);
+    v.run().unwrap();
+    let s = v.stack();
+    (s[0], s[2])
+}
+
+#[test]
+fn fetch_add_is_not_split_by_interrupts() {
+    let (total, ticks) = race(2000, 23, true);
+    assert!(ticks > 100, "{ticks}");
+    assert_eq!(total, 2000 + ticks);
+    // le même calcul sans opération atomique perd des incréments
+    let (total, ticks) = race(2000, 23, false);
+    assert!(ticks > 100 && total < 2000 + ticks, "{total} {ticks}");
+}
+
+#[test]
+fn atomic_ops_disassemble_and_assemble() {
+    let code = crate::asm::Asm::new()
+        .cas()
+        .xchg()
+        .fetch_add()
+        .fetch_and()
+        .fetch_or()
+        .fetch_xor()
+        .build()
+        .unwrap();
+    assert_eq!(code, vec![Cas, Xchg, FetchAdd, FetchAnd, FetchOr, FetchXor]);
+    let names: Vec<String> = code.iter().map(|i| i.to_string()).collect();
+    assert_eq!(names, ["cas", "xchg", "fetch_add", "fetch_and", "fetch_or", "fetch_xor"]);
+}

@@ -334,7 +334,14 @@ impl Gen<'_> {
                     MemOp::Cmp => Asm::mem_cmp,
                     MemOp::StrLen => Asm::str_len,
                     MemOp::Find => Asm::mem_find,
-                    _ => Asm::mem_hash,
+                    MemOp::Hash => Asm::mem_hash,
+                    MemOp::Cas => Asm::cas,
+                    MemOp::Swap => Asm::xchg,
+                    MemOp::FetchAdd => Asm::fetch_add,
+                    MemOp::FetchAnd => Asm::fetch_and,
+                    MemOp::FetchOr => Asm::fetch_or,
+                    MemOp::FetchXor => Asm::fetch_xor,
+                    MemOp::Copy | MemOp::Fill => unreachable!("instruction sans résultat"),
                 });
             }
             Expr::ReadKey => self.emit(|a| a.readkey()),

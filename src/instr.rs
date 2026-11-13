@@ -134,6 +134,20 @@ pub enum Instr {
     /// `a n -> h` : hachage djb2 des `n` octets (`h = (h * 33 + octet) mod 2^32`, départ 5381).
     MemHash,
 
+    /// Opérations atomiques sur un mot de 64 bits : une seule instruction de la VM, donc jamais
+    /// coupée par une interruption. Adresse en octets, **alignée sur 8** (`Misaligned`), le mot
+    /// doit tenir sous `sp` (`BadAddress`). Toutes rendent l'ancienne valeur du mot.
+    /// `adr attendu nouveau -> ancien` : écrit `nouveau` si le mot vaut `attendu`.
+    Cas,
+    /// `adr v -> ancien` : échange.
+    Xchg,
+    /// `adr delta -> ancien` : ajoute `delta` (i64 ; dépassement : `Overflow`, mot inchangé).
+    FetchAdd,
+    /// `adr masque -> ancien` : et / ou / ou exclusif bit à bit.
+    FetchAnd,
+    FetchOr,
+    FetchXor,
+
     /// Appelle `addr` avec les `nargs` valeurs du sommet comme arguments.
     /// Empile ensuite `[adresse_retour, ancien_fp, nargs]` et `fp = sp`.
     Call {

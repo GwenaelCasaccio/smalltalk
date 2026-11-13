@@ -682,3 +682,34 @@ fn block_memory_forms() {
     assert!(compile_err("(mem-find 1 2 3)").contains("mem-find"));
     assert!(compile_err("(define (str-len x) x)").contains("str-len"));
 }
+
+#[test]
+fn atomic_forms() {
+    assert_eq!(
+        out(r#"(define h (heap-base))
+               (store h 5)
+               (print (atomic-cas h 5 9))
+               (print (atomic-cas! h 9 1))
+               (print (atomic-cas! h 9 2))
+               (print (atomic-swap! h 4))
+               (print (atomic-add! h 3))
+               (print (atomic-and! h 6))
+               (print (atomic-or! h 9))
+               (print (atomic-xor! h 15))
+               (print (load h))"#),
+        vec![5, 1, 0, 1, 4, 7, 6, 15, 0]
+    );
+    // atomic-cas! dans une fonction : liaison cachée locale, réutilisable à chaque appel
+    assert_eq!(
+        out("(define (f p) (atomic-cas! p 0 1)) (define h (heap-base)) (print (f h)) (print (f h)) (print (load h))"),
+        vec![1, 0, 1]
+    );
+    assert!(matches!(
+        vm_err("(print (atomic-add! (+ (heap-base) 2) 1))"),
+        VmError::Misaligned(_)
+    ));
+    assert!(matches!(vm_err("(print (atomic-swap! -8 1))"), VmError::BadAddress(_)));
+    assert!(compile_err("(atomic-cas! 1 2)").contains("atomic-cas!"));
+    assert!(compile_err("(atomic-add! 1)").contains("atomic-add!"));
+    assert!(compile_err("(define (atomic-swap! x) x)").contains("atomic-swap!"));
+}

@@ -1,0 +1,34 @@
+(true 3 false 3 true 5 )
+(nil #x #y )
+(5 15 -5 )
+(false true 0 )
+(4611686018427387902 4611686018427387903 )
+('arithmetic overflow' 4611686018427387903 )
+(-4611686018427387903 -4611686018427387904 )
+('arithmetic overflow' -4611686018427387904 )
+(#MessageNotUnderstood 'texte' )
+#IndexOutOfRange
+#IndexOutOfRange
+#IndexOutOfRange
+#IndexOutOfRange
+#IndexOutOfRange
+(true false nil nil 0 (7 #z 5 ) )
+'hors bornes'
+(true false 99 98 'AcC' )
+('octet refusé' 'AcC' )
+(1 1 2 12 12 9 )
+(true false #a #a an AtomicValue(1) )
+(10 10 11 )
+an AtomicValue(nil)
+4000
+true
+800
+(true 9 )
+(true false )
+(true false )
+(true false )
+(true false )
+(true false )
+(true false )
+(false true 3 )
+'fin'

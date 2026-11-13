@@ -40,6 +40,43 @@ Object extend [
   size [ ^self basicSize ]
   basicAt: index [ <primitive: 23> ^self checkIndex: index ]
   basicAt: index put: value [ <primitive: 24> ^self checkIndex: index ]
+  "opérations atomiques sur une case : variable d'instance (instVarAt:…) ou case indexée
+   (basicAt:…) ; jamais coupées par un changement de processus ni une interruption. Comparaison par
+   identité (==). Prims 226-231 ; repli (octets, index invalide, valeur refusée) : le même calcul,
+   interruptions masquées (atomically:)"
+  instVarAt: i compareAndSwap: old with: new [
+    <primitive: 226>
+    ^self atomically: [(self instVarAt: i) == old and: [self instVarAt: i put: new. true]]
+  ]
+  basicAt: i compareAndSwap: old with: new [
+    <primitive: 227>
+    ^self atomically: [(self basicAt: i) == old and: [self basicAt: i put: new. true]]
+  ]
+  "rend l'ancienne valeur"
+  instVarAt: i swap: new [
+    <primitive: 228>
+    ^self atomically: [| o | o := self instVarAt: i. self instVarAt: i put: new. o]
+  ]
+  basicAt: i swap: new [
+    <primitive: 229>
+    ^self atomically: [| o | o := self basicAt: i. self basicAt: i put: new. o]
+  ]
+  "ajoute delta (SmallIntegers ; débordement : erreur, case inchangée), rend l'ancienne valeur"
+  instVarAt: i fetchAdd: delta [
+    <primitive: 230>
+    ^self atomically: [| o | o := self instVarAt: i. self instVarAt: i put: o + delta. o]
+  ]
+  basicAt: i fetchAdd: delta [
+    <primitive: 231>
+    ^self atomically: [| o | o := self basicAt: i. self basicAt: i put: o + delta. o]
+  ]
+  "aBlock interruptions masquées (pas de changement de processus pendant son exécution)"
+  atomically: aBlock [
+    | old |
+    old := self primAtomicMask: true.
+    ^aBlock ensure: [self primAtomicMask: old]
+  ]
+  primAtomicMask: aBoolean [ <primitive: 159> ^false ]
   checkIndex: index [
     ^self error: 'Index value ' , index printString , ' out of range: only ' , self basicSize printString , ' elements'
   ]

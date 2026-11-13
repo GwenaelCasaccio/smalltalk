@@ -21,6 +21,10 @@
 (define (min a b) (if (< a b) a b))
 (define (max a b) (if (> a b) a b))
 
+; --- atomiques (mot de 64 bits aligné) : rendent l'ancienne valeur
+(define (atomic-inc! p) (atomic-add! p 1))
+(define (atomic-dec! p) (atomic-add! p -1))
+
 ; --- mémoire (copie `n` octets)
 (define (memcpy dst src n)
   (if (> n 0) (mem-copy! dst src n))

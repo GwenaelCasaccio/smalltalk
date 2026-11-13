@@ -572,6 +572,21 @@ impl Vm {
                     .fold(5381u32, |h, &c| h.wrapping_mul(33).wrapping_add(c as u32));
                 self.push(h as u64)?;
             }
+            Instr::Cas => {
+                let new = self.pop()?;
+                let expected = self.pop()?;
+                let a = self.pop()?;
+                let old = self.atomic_word(a)?;
+                if old == expected {
+                    self.mem.store(a, 8, new)?;
+                }
+                self.push(old)?;
+            }
+            Instr::Xchg => self.atomic(|_, v| Some(v))?,
+            Instr::FetchAdd => self.atomic(|old, d| (old as i64).checked_add(d as i64).map(|r| r as u64))?,
+            Instr::FetchAnd => self.atomic(|old, m| Some(old & m))?,
+            Instr::FetchOr => self.atomic(|old, m| Some(old | m))?,
+            Instr::FetchXor => self.atomic(|old, m| Some(old ^ m))?,
 
             Instr::Call { addr, nargs } => self.call(addr, nargs)?,
             Instr::CallIndirect { nargs } => {
@@ -911,6 +926,25 @@ impl Vm {
         let a = self.pop()?;
         self.check_below_sp(a, width)?;
         self.mem.store(a, width as usize, v)
+    }
+
+    /// Mot visé par une opération atomique : aligné sur 8, sous `sp`.
+    fn atomic_word(&self, a: u64) -> Result<u64, VmError> {
+        if !a.is_multiple_of(8) {
+            return Err(VmError::Misaligned(a));
+        }
+        self.check_below_sp(a, 8)?;
+        self.mem.load(a, 8)
+    }
+
+    /// `adr v -> ancien` : remplace le mot par `f(ancien, v)` (`None` = dépassement, mot inchangé).
+    fn atomic(&mut self, f: impl FnOnce(u64, u64) -> Option<u64>) -> Result<(), VmError> {
+        let v = self.pop()?;
+        let a = self.pop()?;
+        let old = self.atomic_word(a)?;
+        let new = f(old, v).ok_or(VmError::Overflow)?;
+        self.mem.store(a, 8, new)?;
+        self.push(old)
     }
 
     fn local_addr(&self, k: i64) -> Result<u64, VmError> {

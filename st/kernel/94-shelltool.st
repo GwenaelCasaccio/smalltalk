@@ -97,7 +97,7 @@ Object subclass: ShellOutput [
 "--- un bloc : une commande et son résultat (un objet)"
 Object subclass: ShellBlock [
   | number line cwd prompt state value error live liveLines lines total start stop job pinned folded expanded scroll interrupted envAtLaunch |
-  Counter := 0.
+  Counter := AtomicValue value: 0.
   All := nil.
   PreviewLines := 20.
   ExpandedLines := 500.
@@ -110,8 +110,9 @@ Object subclass: ShellBlock [
   "lignes gardées pour un bloc déplié (au-delà : ouvrir dans une fenêtre)"
   ShellBlock class >> expandedLines [ ^ExpandedLines ]
   ShellBlock class >> line: aString cwd: dir prompt: p [
-    Counter := Counter + 1.
-    ^self new setNumber: Counter line: aString cwd: dir prompt: p
+    "numéro attribué atomiquement : deux shells qui lancent une commande en même temps ont des
+     numéros différents"
+    ^self new setNumber: Counter incrementAndGet line: aString cwd: dir prompt: p
   ]
   setNumber: n line: aString cwd: dir prompt: p [
     number := n. line := aString. cwd := dir. prompt := p.

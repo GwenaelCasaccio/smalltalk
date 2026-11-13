@@ -22,6 +22,8 @@ pub enum VmError {
     Trap(u64),
     /// Numéro de vecteur d'interruption >= `vm::VECTORS`.
     BadVector(u64),
+    /// Adresse d'une opération atomique non alignée sur 8 octets.
+    Misaligned(u64),
 }
 
 impl fmt::Display for VmError {
@@ -39,6 +41,7 @@ impl fmt::Display for VmError {
             VmError::NoFrame => write!(f, "ret outside of a call"),
             VmError::Trap(c) => write!(f, "trap {c}"),
             VmError::BadVector(n) => write!(f, "bad interrupt vector {n}"),
+            VmError::Misaligned(a) => write!(f, "misaligned atomic access at {a}"),
         }
     }
 }

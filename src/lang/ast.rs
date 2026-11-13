@@ -73,6 +73,13 @@ pub enum MemOp {
     StrLen,
     Find,
     Hash,
+    /// Opérations atomiques (une instruction de la VM, mot de 64 bits aligné) : rendent l'ancien mot.
+    Cas,
+    Swap,
+    FetchAdd,
+    FetchAnd,
+    FetchOr,
+    FetchXor,
 }
 
 impl MemOp {
@@ -84,6 +91,12 @@ impl MemOp {
             "str-len" => (MemOp::StrLen, 1),
             "mem-find" => (MemOp::Find, 4),
             "mem-hash" => (MemOp::Hash, 2),
+            "atomic-cas" => (MemOp::Cas, 3),
+            "atomic-swap!" => (MemOp::Swap, 2),
+            "atomic-add!" => (MemOp::FetchAdd, 2),
+            "atomic-and!" => (MemOp::FetchAnd, 2),
+            "atomic-or!" => (MemOp::FetchOr, 2),
+            "atomic-xor!" => (MemOp::FetchXor, 2),
             _ => return None,
         })
     }
@@ -143,7 +156,8 @@ pub enum Expr {
     Sys(Vec<Expr>),
     /// Mémoire par blocs, arguments dans l'ordre de la pile de l'instruction : `(mem-copy! dst src n)`,
     /// `(mem-fill! dst mots v)` (valent 0), `(mem-cmp a b n)`, `(str-len a)`, `(mem-find a n b m)`,
-    /// `(mem-hash a n)`.
+    /// `(mem-hash a n)` ; atomiques `(atomic-cas p attendu nouveau)`, `(atomic-swap! p v)`,
+    /// `(atomic-add! p d)`, `(atomic-and! p m)`, `(atomic-or! p m)`, `(atomic-xor! p m)` (ancien mot).
     Mem(MemOp, Vec<Expr>),
     Call(usize, Vec<Expr>),
     CallIndirect(Box<Expr>, Vec<Expr>),

@@ -55,7 +55,7 @@ Object subclass: OutlineSandbox [
    fichiers, ni terminal, ni shell, ni jobs, ni bureau, ni conteneurs, ni compilateur Smalltalk"
   OutlineSandbox class >> kernelFiles [
     ^#('10-object.st' '30-number.st' '40-collection.st' '50-string.st' '60-stream.st' '70-process.st'
-      '80-exception.st' '81-objectmirror.st' '82-datareg.st' '86-date.st' '99-outline.st' '99-outlinedsl.st' '99-outlinesandbox.st')
+      '80-exception.st' '81-atomic.st' '81-objectmirror.st' '82-datareg.st' '86-date.st' '99-outline.st' '99-outlinedsl.st' '99-outlinesandbox.st')
   ]
   "le conteneur (créé au premier usage depuis le modèle, puis remis à zéro à chaque chargement)"
   "recette : WorldSpec files: kernelFiles (défaut, construite au premier besoin) ou WorldSpec clone ;
