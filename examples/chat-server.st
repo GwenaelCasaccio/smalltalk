@@ -6,6 +6,7 @@
    ST_CHAT_OPEN      1 : inscription libre (les clients créent leur compte)
    ST_CHAT_ACCOUNTS  comptes à créer s'ils n'existent pas : 'alice:motdepasse bob:autre'
    ST_CHAT_PLAIN     1 : sans TLS (réseau de confiance seulement)
+   ST_CHAT_DB        1 : données dans une base objet (sous-répertoire db) au lieu des fichiers
  Au démarrage, le fichier ready du répertoire contient « port empreinte » ; l'empreinte du
  certificat est à donner aux utilisateurs (leur client la demande à la première connexion)."
 Eval [
@@ -16,7 +17,8 @@ Eval [
     host: (env value: 'ST_CHAT_HOST' value: '0.0.0.0');
     port: (env value: 'ST_CHAT_PORT' value: '7443') asInteger;
     openRegistration: (env value: 'ST_CHAT_OPEN' value: '0') = '1';
-    tls: (env value: 'ST_CHAT_PLAIN' value: '0') ~= '1'.
+    tls: (env value: 'ST_CHAT_PLAIN' value: '0') ~= '1';
+    database: (env value: 'ST_CHAT_DB' value: '0') = '1'.
   accounts := (env value: 'ST_CHAT_ACCOUNTS' value: '') substrings.
   accounts do: [:a | | i |
     i := a indexOf: $:.

@@ -197,7 +197,7 @@ Object subclass: ChatProtocol [
  '#canal' ou '@a|b' (pseudos triés) ; les messages directs sont livrés à chacun avec l'autre pour
  cible."
 Object subclass: ChatServer [
-  | dir port host tls name openRegistration iterations server lock accounts channels convs sessions nextId keep log running |
+  | dir port host tls name openRegistration iterations server lock accounts channels convs sessions nextId keep log running database store |
   ChatServer class >> new [ ^self basicNew init ]
   init [
     port := 7443. host := '0.0.0.0'. tls := true. name := 'st-chat'.
@@ -219,6 +219,10 @@ Object subclass: ChatServer [
   iterations: n [ iterations := n ]
   "messages gardés en mémoire par conversation"
   keep: n [ keep := n ]
+  "données dans une base objet (répertoire db du serveur) au lieu des fichiers accounts, channels, log"
+  database: aBoolean [ database := aBoolean ]
+  usesDatabase [ ^database == true ]
+  store [ ^store ]
   isRunning [ ^running ]
   fingerprint [ ^server isNil ifTrue: [nil] ifFalse: [server fingerprint] ]
   path: f [
@@ -241,9 +245,14 @@ Object subclass: ChatServer [
     | salt |
     salt := Crypto randomHex: 16.
     accounts at: nick put: (Array with: iterations with: salt with: (self hash: password salt: salt)).
-    self saveAccounts
+    self saveAccount: nick
   ]
-  removeAccount: nick [ lock critical: [accounts removeKey: nick ifAbsent: [nil]. self saveAccounts] ]
+  removeAccount: nick [ lock critical: [accounts removeKey: nick ifAbsent: [nil]. self saveAccount: nick] ]
+  "(sous verrou)"
+  saveAccount: nick [
+    self openStore isNil ifTrue: [^self saveAccounts].
+    store account: nick put: (accounts at: nick ifAbsent: [nil])
+  ]
   accountNames [ ^lock critical: [accounts keys asArray sort] ]
   checkPassword: password for: nick [
     | a |
@@ -258,6 +267,7 @@ Object subclass: ChatServer [
     Fs write: (self path: 'accounts') with: s contents
   ]
   loadAccounts [
+    self openStore isNil ifFalse: [^store accounts keysAndValuesDo: [:k :a | accounts at: k put: a]].
     (Fs exists: (self path: 'accounts')) ifFalse: [^self].
     (Fs read: (self path: 'accounts')) splitLines do: [:l | | w |
       w := l substrings.
@@ -267,10 +277,14 @@ Object subclass: ChatServer [
   channel: n [ ^channels at: n ifAbsent: [nil] ]
   ensureChannel: n [ ^channels at: n ifAbsent: [channels at: n put: (Array with: '' with: OrderedCollection new)] ]
   saveChannels [
+    self openStore isNil ifFalse: [^store channels: (channels keys asArray collect: [:k | | c |
+      c := channels at: k. {k. c at: 1. (c at: 2) asArray}])].
     Fs write: (self path: 'channels') with: (Wire encode: (channels keys asArray sort collect: [:k | | c |
       c := channels at: k. {k. c at: 1. (c at: 2) asArray}]))
   ]
   loadChannels [
+    self openStore isNil ifFalse: [^store channels do: [:c |
+      channels at: (c at: 1) put: (Array with: (c at: 2) with: (c at: 3) asOrderedCollection)]].
     (Fs exists: (self path: 'channels')) ifFalse: [^self].
     ([Wire decode: (Fs read: (self path: 'channels'))] on: WireError do: [:e | #()]) do: [:c |
       channels at: (c at: 1) put: (Array with: (c at: 2) with: (c at: 3) asOrderedCollection)]
@@ -311,10 +325,22 @@ Object subclass: ChatServer [
   ]
   "journal : trames Wire des SMessage (cible = clé) et SReactions"
   appendLog: aChatMsg [
+    | m |
+    self openStore isNil ifFalse: [
+      "base : chaque message est enregistré en entier (réactions, modification, suppression comprises)"
+      m := (aChatMsg isKindOf: SMessage) ifTrue: [aChatMsg] ifFalse: [self find: aChatMsg id in: aChatMsg target].
+      m isNil ifFalse: [store message: m id in: m target bytes: (Wire encode: (ChatProtocol registry encode: m root: #msg)) isNew: m == aChatMsg].
+      ^self].
     Fs append: (self path: 'log') with: (Framing frame: (Wire encode: (ChatProtocol registry encode: aChatMsg root: #msg)))
   ]
   loadLog [
     | data p n m |
+    self openStore isNil ifFalse: [
+      nextId := nextId max: store nextId.
+      store lastMessages: keep do: [:key :bytes |
+        m := [ChatProtocol registry decode: (Wire decode: bytes) root: #msg] on: Error do: [:e | nil].
+        (m isKindOf: SMessage) ifTrue: [self remember: m in: key]].
+      ^self].
     (Fs exists: (self path: 'log')) ifFalse: [^self].
     data := Fs read: (self path: 'log').
     p := 1.
@@ -354,8 +380,15 @@ Object subclass: ChatServer [
   ]
   "démarre et accepte dans un processus à part ; rend le serveur"
   startInBackground [ self start. [self run] fork. ^self ]
+  "base ouverte au premier besoin (nil sans base)"
+  openStore [
+    self usesDatabase ifFalse: [^nil].
+    store isNil ifTrue: [store := ChatStore on: (self path: 'db')].
+    ^store
+  ]
   stop [
     running := false.
+    store isNil ifFalse: [store close. store := nil].
     server isNil ifFalse: [server close].
     lock critical: [sessions do: [:l | l do: [:ses | ses close]]]
   ]
@@ -556,6 +589,112 @@ Object subclass: ChatServer [
     lock critical: [self setPassword: msg new for: nick].
     self send: (SOk new text: 'password changed'; yourself) to: ch
   ]
+]
+
+"Données du serveur dans une base objet (ObjectDB). Un seul processus, le magasin, a une session
+ sur la base : les processus des connexions lui confient leurs opérations (file, puis attente du
+ résultat), chacune dans une transaction (un commit par opération). Rien de persistant ne sort du
+ magasin ni n'y entre : tout est copié (comptes, canaux) ou transporté en octets (messages, encodés
+ en Wire comme dans le journal). Racine : #accounts (PersistentDictionary pseudo -> #(itérations sel
+ hachage)), #channels (nom -> #(sujet membres)), #messages (n° -> octets), #convs (clé -> PersistentList
+ des n°, dans l'ordre), #nextId. Au démarrage, seuls les keep derniers messages de chaque conversation
+ sont relus."
+Object subclass: ChatStore [
+  | dir db queue process |
+  ChatStore class >> on: aPath [ ^self new setDir: aPath ]
+  setDir: aPath [
+    dir := aPath.
+    queue := SharedQueue new.
+    process := [self loop] newProcess.
+    process name: 'chat-store'.
+    process resume.
+    self do: [db := ObjectDB open: dir. self ensureRoot]
+  ]
+  directory [ ^dir ]
+  db [ ^db ]
+  loop [
+    | job r |
+    [job := queue next. job notNil] whileTrue: [
+      r := [{#ok. (job at: 1) value}] on: Error do: [:e | {#error. e messageText}].
+      job at: 3 put: r.
+      (job at: 2) signal].
+    db isNil ifFalse: [db closeSession]
+  ]
+  "exécute aBlock dans le magasin et rend sa valeur (ChatError si le bloc échoue)"
+  do: aBlock [
+    | job r |
+    process isNil ifTrue: [^ChatError signal: 'chat store closed'].
+    job := Array with: aBlock with: Semaphore new with: nil.
+    queue nextPut: job.
+    (job at: 2) wait.
+    r := job at: 3.
+    (r at: 1) == #ok ifFalse: [^ChatError signal: 'chat store: ' , (r at: 2)].
+    ^r at: 2
+  ]
+  transaction: aBlock [ ^self do: [db transactionRetrying: aBlock] ]
+  close [ process isNil ifFalse: [queue nextPut: nil. process := nil] ]
+  ensureRoot [
+    db transaction: [
+      #(#accounts #channels #messages #convs) do: [:k |
+        (db includesKey: k) ifFalse: [db at: k put: PersistentDictionary new]].
+      (db includesKey: #nextId) ifFalse: [db at: #nextId put: 1]]
+  ]
+  "copie non persistante d'un tableau de chaînes, d'entiers et de tableaux"
+  copyOut: x [
+    x isString ifTrue: [^x copy].
+    (x isKindOf: Array) ifTrue: [^x collect: [:e | self copyOut: e]].
+    ^x
+  ]
+  "--- comptes : nil retire"
+  account: nick put: anArray [
+    | n a |
+    n := nick copy. a := self copyOut: anArray.
+    self transaction: [a isNil ifTrue: [(db at: #accounts) removeKey: n ifAbsent: [nil]] ifFalse: [(db at: #accounts) at: n put: a]]
+  ]
+  "Dictionary pseudo -> #(itérations sel hachage)"
+  accounts [
+    ^self do: [| d | d := Dictionary new. (db at: #accounts) keysAndValuesDo: [:k :v | d at: k copy put: (self copyOut: v)]. d]
+  ]
+  "--- canaux : tableau de #(nom sujet membres) ; seuls les canaux changés sont réécrits"
+  channels: anArray [
+    | cs |
+    cs := self copyOut: anArray.
+    self transaction: [| d |
+      d := db at: #channels.
+      cs do: [:c | | old v |
+        v := Array with: (c at: 2) with: (c at: 3).
+        old := d at: (c at: 1) ifAbsent: [nil].
+        old = v ifFalse: [d at: (c at: 1) put: v]].
+      (d keys reject: [:k | cs anySatisfy: [:c | (c at: 1) = k]]) do: [:k | d removeKey: k]]
+  ]
+  channels [
+    ^self do: [| r | r := OrderedCollection new.
+      (db at: #channels) keysAndValuesDo: [:k :v | r add: (self copyOut: {k. v at: 1. v at: 2})].
+      r asArray]
+  ]
+  "--- messages"
+  message: id in: key bytes: aString isNew: aBoolean [
+    | k b |
+    k := key copy. b := aString copy.
+    self transaction: [
+      (db at: #messages) at: id put: b.
+      aBoolean ifTrue: [
+        ((db at: #convs) at: k ifAbsentPut: [PersistentList new]) add: id.
+        db at: #nextId put: ((db at: #nextId) max: id + 1)]]
+  ]
+  nextId [ ^self do: [db at: #nextId] ]
+  "les n derniers messages de chaque conversation, dans l'ordre : aBlock value: clé value: octets"
+  lastMessages: n do: aBlock [
+    | all |
+    all := self do: [| r | r := OrderedCollection new.
+      (db at: #convs) keysAndValuesDo: [:k :l |
+        (l size - n + 1 max: 1) to: l size do: [:i | | b |
+          b := (db at: #messages) at: (l at: i) ifAbsent: [nil].
+          b isNil ifFalse: [r add: {k copy. b copy}]]].
+      r].
+    all do: [:e | aBlock value: (e at: 1) value: (e at: 2)]
+  ]
+  messageCount [ ^self do: [(db at: #messages) size] ]
 ]
 
 "une session : un client connecté (pseudo, canal d'objets) ; limite de débit (30 requêtes / 10 s)"

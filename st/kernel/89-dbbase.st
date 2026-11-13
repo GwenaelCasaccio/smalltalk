@@ -489,6 +489,16 @@ Object subclass: ObjectDB [
     [r := aBlock value. self commit] ifCurtailed: [self session inTransaction ifTrue: [self abort]].
     ^r
   ]
+  "isolation sérialisable pour les transactions suivantes de la session du processus"
+  serializable: aBoolean [ ^self session serializable: aBoolean ]
+  "une transaction sérialisable (la session retrouve ensuite son réglage)"
+  serializableTransaction: aBlock [
+    | s old |
+    s := self session.
+    old := s serializable.
+    s serializable: true.
+    ^[self transaction: aBlock] ensure: [s serializable: old]
+  ]
   "comme transaction:, recommencée (au plus retries fois) tant qu'il y a conflit"
   transactionRetrying: aBlock [
     | n |
@@ -521,7 +531,7 @@ Object subclass: ObjectDB [
 "vue d'un processus sur une base : ses copies des objets, son instantané, sa transaction"
 Object subclass: DbSession [
   | db process codec shells objects oids saved versionOf snapshot inTx dirty touched fullScan
-    encodedCount loading loadTouched hooked loadSeq tick loadedN maxLoaded |
+    encodedCount loading loadTouched hooked loadSeq tick loadedN maxLoaded serializable |
   DbSession class >> on: aDb process: aProcess [ ^self new setDb: aDb process: aProcess ]
   setDb: aDb process: aProcess [
     db := aDb.
@@ -853,6 +863,21 @@ Object subclass: DbSession [
       done := done + part size].
     ^{outdated size. missing}
   ]
+  "--- isolation sérialisable (étape 15, optionnelle) : la base ne voit pas les lectures, mais tout
+   objet lu est chargé ; au commit, un objet chargé (pas un stub) modifié par un commit d'un autre
+   depuis l'instantané est un conflit. Validation optimiste de l'ensemble des lectures, prudente
+   (des conflits de trop : un objet chargé mais pas lu dans la transaction compte aussi), mais
+   sérialisable ; une insertion dans une collection lue la modifie (pas de fantôme)."
+  serializable [ ^serializable == true ]
+  serializable: aBoolean [ serializable := aBoolean ]
+  readConflicts [
+    | changed |
+    changed := db oidsChangedFrom: snapshot + 1 to: db lastCommit.
+    ^(changed select: [:oid | | o r |
+      o := objects at: oid ifAbsent: [nil].
+      r := db latestRecord: oid.
+      (o == nil or: [o dbIsStub]) not and: [r notNil and: [r commit ~= (versionOf at: oid ifAbsent: [0])]]]) asArray
+  ]
   "l'objet compte comme écrit par la transaction (conflit si un autre commit l'a modifié)"
   touch: anObject [
     inTx ifFalse: [^DbError signal: 'db: no transaction'].
@@ -871,6 +896,8 @@ Object subclass: DbSession [
     | work assigned frame encoded i first before conflicts |
     work := OrderedCollection new addAll: self candidates; yourself.
     conflicts := work select: [:oid | | r | r := db latestRecord: oid. r notNil and: [r commit > snapshot and: [r commit ~= (versionOf at: oid ifAbsent: [0])]]].
+    "sérialisable : aussi les objets chargés (ils contiennent les objets lus) modifiés depuis l'instantané"
+    serializable == true ifTrue: [conflicts := (Set new addAll: conflicts; addAll: self readConflicts; yourself) asArray].
     conflicts isEmpty ifFalse: [
       ^(CommitConflict new oids: conflicts asArray) signal: 'db: commit conflict on ' , conflicts size printString , ' object(s)'].
     assigned := OrderedCollection new.
