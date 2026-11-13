@@ -1,0 +1,99 @@
+"Base objet, étape 13 : outil du bureau. DbTool openIn: bureau dir: chemin : une vue en lecture seule
+ de la base (ObjectDB read:) ; liste des clés de la racine (ou la racine seule si ce n'est pas un
+ Dictionary), Entrée = inspecter la valeur ; ligne d'état (commits, objets, clés). Touches : r
+ recharger, v vérifier, i inspecter la racine ; menu : recharger, vérifier, statistiques, compacter…
+ (confirmation), sauvegarder… (invite de la destination), inspecter la racine. Les comptes rendus
+ s'ouvrent dans une fenêtre (ResultViewer). Commande des shells : odb browse: chemin ; outil
+ « Objets (base) » du menu principal (initiale O, libre ; invite du répertoire)."
+
+View subclass: DbToolStatus [
+  | tool |
+  tool: aDbTool [ tool := aDbTool ]
+  canFocus [ ^false ]
+  drawOn: c [
+    | t right |
+    t := self theme.
+    c fill: c bounds attr: t status.
+    right := tool statusText.
+    c text: ' ' , tool directory x: 0 y: 0 width: (c width - (Utf8 columnsOf: right) - 2 max: 0) attr: t status.
+    c text: right x: (c width - (Utf8 columnsOf: right) max: 0) y: 0 attr: t status
+  ]
+]
+
+Object subclass: DbTool [
+  | desktop dir db list status window keys |
+  DbTool class >> openIn: aDesktop dir: aPath [ ^aDesktop sync: [self new openIn: aDesktop dir: (Fs absolute: aPath)] ]
+  openIn: aDesktop dir: aPath [
+    desktop := aDesktop.
+    dir := aPath.
+    list := ListView new.
+    list displayBlock: [:k | self labelOf: k].
+    list onOpen: [:k | self inspectKey: k].
+    status := DbToolStatus new tool: self.
+    window := desktop open: ((SplitView vertical: (Array with: list with: status)) weights: #(1 -1); yourself) title: 'Base : ' , dir.
+    window onKey: [:ev | self handleKey: ev].
+    window menuBlock: [self menuEntries].
+    window onClose: [self closeDb].
+    window focusView: list.
+    self reload.
+    ^self
+  ]
+  directory [ ^dir ]
+  db [ ^db ]
+  list [ ^list ]
+  window [ ^window ]
+  keys [ ^keys ]
+  closeDb [ db isNil ifFalse: [db close. db := nil] ]
+  "vue relue (les commits faits ailleurs depuis apparaissent)"
+  reload [
+    | r |
+    self closeDb.
+    db := ObjectDB read: dir.
+    r := db root.
+    keys := (r isKindOf: Dictionary)
+      ifTrue: [r keys asArray sort: [:a :b | a printString <= b printString]; yourself]
+      ifFalse: [r == nil ifTrue: [#()] ifFalse: [{#racine}]].
+    list items: keys.
+    desktop invalidate
+  ]
+  valueOf: k [ ^(db root isKindOf: Dictionary) ifTrue: [db at: k] ifFalse: [db root] ]
+  labelOf: k [ ^k printString , ' : ' , (ToolEval print: (self valueOf: k) max: 80) ]
+  inspectKey: k [ Inspector inspect: (self valueOf: k) in: desktop ]
+  statusText [ ^db isNil ifTrue: [''] ifFalse: [db lastCommit printString , ' commits · ' , db versionsIndex size printString , ' objets · ' , keys size printString , ' clés'] ]
+  show: aReport [ ResultViewer open: aReport shellString title: aReport title in: desktop ]
+  verify [ self show: (ObjectDB verify: dir) ]
+  stats [ self show: (ObjectDB stats: dir) ]
+  compact [
+    desktop confirm: 'Compacter la base ' , dir , ' ?' then: [:ok |
+      ok ifTrue: [| r |
+        self closeDb.
+        r := [ObjectDB compact: dir] on: DbError do: [:e | desktop message: e messageText. nil].
+        r isNil ifFalse: [desktop message: 'Compactée : ' , (r at: 1) printString , ' objets gardés, ' , (r at: 3) printString , ' octets'].
+        self reload]]
+  ]
+  backup [
+    desktop prompt: 'Copie vers :' initial: dir , '.copie' then: [:d |
+      self show: ([ObjectDB backup: dir to: d] on: DbError do: [:e | (DbReport title: 'copie') problem: e messageText; yourself])]
+  ]
+  inspectRoot [ Inspector inspect: db root in: desktop ]
+  handleKey: ev [
+    (Key isPlain: ev) ifFalse: [^false].
+    ev = $r value ifTrue: [self reload. ^true].
+    ev = $v value ifTrue: [self verify. ^true].
+    ev = $i value ifTrue: [self inspectRoot. ^true].
+    ^false
+  ]
+  menuEntries [
+    ^{'Recharger (r)' -> [self reload].
+      'Vérifier (v)' -> [self verify].
+      'Statistiques' -> [self stats].
+      'Compacter…' -> [self compact].
+      'Sauvegarder…' -> [self backup].
+      'Inspecter la racine (i)' -> [self inspectRoot]}
+  ]
+]
+
+Eval [
+  Desktop registerTool: 'Objets (base)' action: [:d |
+    d prompt: 'Base objet (répertoire) :' initial: Fs cwd then: [:p | DbTool openIn: d dir: p]]
+]

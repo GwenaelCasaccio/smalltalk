@@ -86,7 +86,7 @@ DbError subclass: CommitConflict [
 ]
 
 Object subclass: ObjectDB [
-  | dir log schema versions commitOids nextOid lock sessions readOnly closed users gen lastCheckpoint |
+  | dir log schema versions commitOids nextOid lock sessions readOnly closed users gen lastCheckpoint skipCheckpoint |
   Open := nil.
   Registry := nil.
   Capacity := 65536.
@@ -271,7 +271,7 @@ Object subclass: ObjectDB [
     lock := Semaphore forMutualExclusion.
     sessions := IdentityDictionary new.
     closed := false.
-    cp := self readCheckpoint.
+    cp := skipCheckpoint == true ifTrue: [nil] ifFalse: [self readCheckpoint].
     log := DbLog open: gen lockPath: dir , '/lock' after: (cp isNil ifTrue: [nil] ifFalse: [cp at: 1]).
     lastCheckpoint := 0.
     (cp notNil and: [log usedStart notNil])
@@ -296,6 +296,9 @@ Object subclass: ObjectDB [
     (ObjectDB registry at: dir ifAbsent: [nil]) == self ifTrue: [ObjectDB registry removeKey: dir]
   ]
   generationDirectory [ ^gen ]
+  "avant setDir: : ne pas utiliser de point de reprise (tout le journal est relu ; db verify)"
+  skipCheckpoint: aBoolean [ skipCheckpoint := aBoolean ]
+  versionsIndex [ ^versions ]
   "--- points de reprise (étape 11) : fichier index-NNNNNNNNNN de la génération : 'ODBIDX1' + saut
    de ligne, varint commit, segment, position (fin du journal à ce commit), prochain oid, formes
    écrites, dernière version de chaque oid (oid commit prev segment position taille), puis SHA-256

@@ -89,10 +89,10 @@ true
 │ Shell                 │
 │ Editeur de texte      │
 │ Discussion            │
+│ Objets (base)         │
 │ Plans                 │
 │ Agenda                │
 │ Bloc-notes            │
-│ Pavage (F2)           │
 └──────────────────────▾┘Q quitter
 ----
 true

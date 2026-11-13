@@ -1,0 +1,30 @@
+(6 1 '6' )
+(true 6 1 1 )
+'base /tools : OK'
+OrderedCollection ('pas de base dans /absente' )
+(false 1 true )
+true
+(false true )
+(3 9 )
+4
+true
+'db: backup destination exists: /copie'
+(('CURRENT' 'gen-000001' ) 'texte' )
+('  odb open: path          the database in path (ObjectDB, created if needed)' '  odb stats: path         statistics (commits, objects, log size, checkpoint)' )
+'base /tools : OK'
+true
+6
+1
+4
+(#a #b )
+'Base : /tools'
+'#a : a DbThing'
+'1 commits · 6 objets · 2 clés'
+true
+true
+3
+(#a #b #c )
+('Recharger (r)' 'Vérifier (v)' 'Statistiques' 'Compacter…' 'Sauvegarder…' 'Inspecter la racine (i)' )
+('Base : /tools' )
+('Base : /tools' 'base /tools' )
+true
