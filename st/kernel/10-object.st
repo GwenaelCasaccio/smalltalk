@@ -46,10 +46,21 @@ Object extend [
   perform: aSymbol [ <primitive: 27> ^self error: 'perform: failed' ]
   perform: aSymbol with: a [ <primitive: 28> ^self error: 'perform:with: failed' ]
   perform: aSymbol with: a with: b [ <primitive: 29> ^self error: 'perform:with:with: failed' ]
+  "la primitive 29 retire le sélecteur et envoie avec tous les arguments qui suivent"
+  perform: aSymbol with: a with: b with: c [ <primitive: 29> ^self error: 'perform: failed' ]
+  perform: aSymbol with: a with: b with: c with: d [ <primitive: 29> ^self error: 'perform: failed' ]
+  perform: aSymbol with: a with: b with: c with: d with: e [ <primitive: 29> ^self error: 'perform: failed' ]
+  perform: aSymbol with: a with: b with: c with: d with: e with: f [ <primitive: 29> ^self error: 'perform: failed' ]
   perform: aSymbol withArguments: anArray [
-    anArray size = 0 ifTrue: [^self perform: aSymbol].
-    anArray size = 1 ifTrue: [^self perform: aSymbol with: (anArray at: 1)].
-    anArray size = 2 ifTrue: [^self perform: aSymbol with: (anArray at: 1) with: (anArray at: 2)].
+    | n |
+    n := anArray size.
+    n = 0 ifTrue: [^self perform: aSymbol].
+    n = 1 ifTrue: [^self perform: aSymbol with: (anArray at: 1)].
+    n = 2 ifTrue: [^self perform: aSymbol with: (anArray at: 1) with: (anArray at: 2)].
+    n = 3 ifTrue: [^self perform: aSymbol with: (anArray at: 1) with: (anArray at: 2) with: (anArray at: 3)].
+    n = 4 ifTrue: [^self perform: aSymbol with: (anArray at: 1) with: (anArray at: 2) with: (anArray at: 3) with: (anArray at: 4)].
+    n = 5 ifTrue: [^self perform: aSymbol with: (anArray at: 1) with: (anArray at: 2) with: (anArray at: 3) with: (anArray at: 4) with: (anArray at: 5)].
+    n = 6 ifTrue: [^self perform: aSymbol with: (anArray at: 1) with: (anArray at: 2) with: (anArray at: 3) with: (anArray at: 4) with: (anArray at: 5) with: (anArray at: 6)].
     ^self error: 'too many arguments'
   ]
   primPutChar: anInteger [ <primitive: 50> ^self ]
