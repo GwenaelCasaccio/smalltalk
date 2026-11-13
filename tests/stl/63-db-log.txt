@@ -1,0 +1,25 @@
+(0 (1 ) 8 )
+(1 1 8 89 )
+'premier A'
+'second A'
+(2 true )
+2
+((1 'meta A' 'Foo' ('a' 'b' ) (1 2 ) ) (2 'meta B' 'Foo' ('a' 'b' ) (1 2 ) ) )
+('second A' 'second B' )
+('lock' 'log-000001' )
+(90 89 () (1 2 ) )
+'db: corrupt log: bad frame before valid ones in segment 1'
+true
+(1 true )
+(1 2 3 )
+('lock' 'log-000001' 'log-000002' 'log-000003' )
+(5 6 )
+((1 1 ) (2 1 ) (3 2 ) (4 2 ) (5 3 ) (6 3 ) )
+(5 6 )
+'db: corrupt log: missing segment 2'
+(0 'ODBLOG1
+' )
+'db: corrupt log: bad header in segment 1'
+'db: log changed by another process'
+1
+true

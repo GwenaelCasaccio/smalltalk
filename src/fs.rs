@@ -137,6 +137,9 @@ pub const FSYNC: u64 = 55;
 /// (chaque prise est indépendante : deux prises dans la même VM se gênent comme deux processus) ;
 /// `p2` = `un N` libère le verrou N. Un verrou tombe avec le processus (et à `MemFs::crash`).
 pub const FLOCK: u64 = 56;
+/// Taille d'un fichier changée : `p1` = fichier, `p2` = nouvelle taille (texte) ; coupé, ou prolongé
+/// par des zéros. `MemFs` : non durable avant `FSYNC`, comme toute écriture.
+pub const TRUNCATE: u64 = 57;
 /// Heure de `MemFs` par défaut : 2026-11-11 08:00:00 UTC.
 pub const MEMFS_TIME: i64 = 1_794_384_000;
 /// Vecteur d'interruption levé par les événements des jobs (pas de signal POSIX : SIGSTOP).
@@ -985,6 +988,10 @@ impl Fs for RealFs {
             TIME => real_time(),
             FSYNC => real_fsync(pa),
             FLOCK => self.flock(pa, b),
+            TRUNCATE => match text(b).and_then(|t| t.trim().parse::<u64>().ok()) {
+                Some(n) => unit(std::fs::OpenOptions::new().write(true).open(pa).and_then(|f| f.set_len(n))),
+                None => err(EINVAL),
+            },
             READDIR => match std::fs::read_dir(pa) {
                 Ok(rd) => {
                     let mut names: Vec<String> = rd
@@ -1672,7 +1679,19 @@ impl Fs for MemFs {
         let mut p = self.resolve(pa);
         if matches!(
             op,
-            CHDIR | STAT_KIND | STAT_SIZE | STAT_MTIME | STAT_MODE | STAT_OWNER | READ_FILE | READ_AT | READDIR | CHMOD | FSYNC | FLOCK
+            CHDIR
+                | STAT_KIND
+                | STAT_SIZE
+                | STAT_MTIME
+                | STAT_MODE
+                | STAT_OWNER
+                | READ_FILE
+                | READ_AT
+                | READDIR
+                | CHMOD
+                | FSYNC
+                | FLOCK
+                | TRUNCATE
         ) {
             p = self.follow(p);
         }
@@ -1841,6 +1860,15 @@ impl Fs for MemFs {
             APPEND_FILE => self.write(&p, b, true),
             FSYNC => self.fsync(&p),
             FLOCK => self.flock(&p, b),
+            TRUNCATE => match (text(b).and_then(|t| t.trim().parse::<usize>().ok()), self.files.get_mut(&p)) {
+                (None, _) => err(EINVAL),
+                (Some(n), Some(f)) => {
+                    f.resize(n, 0);
+                    self.touch(&p);
+                    ok()
+                }
+                (Some(_), None) => err(if self.dirs.contains(&p) { EISDIR } else { ENOENT }),
+            },
             _ => err(ENOSYS),
         }
     }
@@ -2319,28 +2347,67 @@ mod tests {
     }
 
     #[test]
+    fn truncate_cuts_or_extends() {
+        let dir = std::env::temp_dir().join(format!("vm-trunc-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir(&dir).unwrap();
+        let real = dir.join("f").to_string_lossy().into_owned();
+        let mut r = RealFs::default();
+        let mut m = MemFs::new();
+        for (f, p) in [(&mut r as &mut dyn Fs, real.as_str()), (&mut m as &mut dyn Fs, "/f")] {
+            f.call(WRITE_FILE, p.as_bytes(), b"abcdef");
+            assert_eq!(f.call(TRUNCATE, p.as_bytes(), b"2").0, 0);
+            assert_eq!(s(f.call(READ_FILE, p.as_bytes(), b"")), (2, "ab".into()));
+            assert_eq!(f.call(TRUNCATE, p.as_bytes(), b"4").0, 0);
+            assert_eq!(f.call(READ_FILE, p.as_bytes(), b"").1, b"ab\0\0");
+            assert_eq!(f.call(TRUNCATE, p.as_bytes(), b"x").0, -EINVAL);
+            assert_eq!(f.call(TRUNCATE, format!("{p}-absent").as_bytes(), b"0").0, -ENOENT);
+        }
+        // MemFs : la coupe n'est pas durable avant FSYNC
+        m.call(FSYNC, b"/", b"");
+        m.call(WRITE_FILE, b"/f", b"abcdef");
+        m.call(FSYNC, b"/f", b"");
+        m.call(TRUNCATE, b"/f", b"1");
+        m.crash(0);
+        assert_eq!(s(m.call(READ_FILE, b"/f", b"")).1, "abcdef");
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
     fn realfs_fsync_and_flock() {
         let dir = std::env::temp_dir().join(format!("vm-flock-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir(&dir).unwrap();
         let p = |n: &str| dir.join(n).to_string_lossy().into_owned().into_bytes();
         let (mut f, mut g) = (RealFs::default(), RealFs::default());
+        // une prise censée réussir peut échouer un instant : un programme lancé en parallèle par un
+        // autre test garde une copie du descripteur entre fork et exec (flock suit l'ouverture)
+        let take = |fs: &mut RealFs, path: &[u8], how: &[u8]| {
+            for _ in 0..200 {
+                let r = fs.call(FLOCK, path, how).0;
+                if r != -EAGAIN {
+                    return r;
+                }
+                std::thread::sleep(Duration::from_millis(5));
+            }
+            -EAGAIN
+        };
         f.call(WRITE_FILE, &p("log"), b"abc");
         assert_eq!(f.call(FSYNC, &p("log"), b"").0, 0);
         assert_eq!(f.call(FSYNC, dir.to_string_lossy().as_bytes(), b"").0, 0);
         assert_eq!(f.call(FSYNC, &p("absent"), b"").0, -ENOENT);
-        let a = f.call(FLOCK, &p("lock"), b"ex").0;
+        let a = take(&mut f, &p("lock"), b"ex");
         assert!(a > 0);
         assert_eq!(g.call(FLOCK, &p("lock"), b"sh").0, -EAGAIN, "autre VM du même processus");
         assert_eq!(f.call(FLOCK, &p("lock"), b"ex").0, -EAGAIN, "seconde prise de la même VM");
         assert_eq!(f.call(FLOCK, &p("lock"), format!("un {a}").as_bytes()).0, 0);
-        let s1 = g.call(FLOCK, &p("lock"), b"sh").0;
-        let s2 = f.call(FLOCK, &p("lock"), b"sh").0;
+        let s1 = take(&mut g, &p("lock"), b"sh");
+        let s2 = take(&mut f, &p("lock"), b"sh");
         assert!(s1 > 0 && s2 > 0);
         assert_eq!(f.call(FLOCK, &p("lock"), b"ex").0, -EAGAIN);
         drop(g);
         f.call(FLOCK, &p("lock"), format!("un {s2}").as_bytes());
-        assert!(f.call(FLOCK, &p("lock"), b"ex").0 > 0, "verrou libéré à la fin de la VM");
+        assert!(take(&mut f, &p("lock"), b"ex") > 0, "verrou libéré à la fin de la VM");
         std::fs::remove_dir_all(&dir).unwrap();
     }
 

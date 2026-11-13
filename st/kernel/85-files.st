@@ -86,8 +86,8 @@ Object subclass: Fs [
   "Répertoire courant propre à chaque processus : les chemins sont rendus absolus ici (relatifs
    au cwd du processus, ~ = $HOME, `.`/`..` résolus logiquement comme cd en bash) avant d'aller à
    la VM ; les programmes lancés reçoivent le cwd du processus (EXEC_DIR)."
-  "opérations dont le 1er argument est un chemin : 3-13, 16, 23-25, 27-29 (pas la cible de 26), 44, 54-56"
-  Fs class >> isPathOp: op [ ^op <= 13 ifTrue: [op >= 3] ifFalse: [op = 16 or: [op = 44 or: [op = 54 or: [op = 55 or: [op = 56 or: [op >= 23 and: [op <= 29 and: [op ~= 26]]]]]]]] ]
+  "opérations dont le 1er argument est un chemin : 3-13, 16, 23-25, 27-29 (pas la cible de 26), 44, 54-57"
+  Fs class >> isPathOp: op [ ^op <= 13 ifTrue: [op >= 3] ifFalse: [op = 16 or: [op = 44 or: [op = 54 or: [op = 55 or: [op = 56 or: [op = 57 or: [op >= 23 and: [op <= 29 and: [op ~= 26]]]]]]]]] ]
   "opérations qui lancent un programme : RUN, EXEC, EXEC_TTY, SPAWN, JOB_START"
   Fs class >> isExecOp: op [ ^op = 14 or: [op = 22 or: [op = 30 or: [op = 31 or: [op = 37]]]] ]
   Fs class >> sys: op a: a b: b [
@@ -186,6 +186,8 @@ Object subclass: Fs [
    (créations, renommages, suppressions). Remplacement sûr : écrire un temporaire, fsync:,
    rename:to:, fsync: du répertoire."
   Fs class >> fsync: p [ ^self call: 55 a: p b: nil ]
+  "taille du fichier ramenée à n octets (prolongé par des zéros si n est plus grand ; op TRUNCATE)"
+  Fs class >> truncate: p to: n [ ^self call: 57 a: p b: n printString ]
   "Verrous consultatifs entre processus (op FLOCK, flock sans attente) : un FileLock, ou nil si le
    verrou est pris ; le fichier est créé s'il manque. Deux prises dans la même session se gênent
    comme deux processus. Un verrou tombe avec le processus Unix."
