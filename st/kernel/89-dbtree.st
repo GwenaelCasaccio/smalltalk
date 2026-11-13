@@ -7,8 +7,11 @@
  même genre) ; feuilles chaînées (next) pour les parcours dans l'ordre et par intervalle.
  PersistentSet : un PersistentDictionary (éléments = clés). PersistentList : B-arbre compté (taille
  de chaque sous-arbre) : at:, at:put:, insert:before:, add:, addFirst:, removeIndex: en
- O(log n). Ordre (taille maximale d'un nœud) : new: n (par défaut 32, au moins 4). Retraits sans
- rééquilibrage : une feuille peut devenir pauvre ou vide (parcours et recherches restent justes)."
+  O(log n). Ordre (taille maximale d'un nœud) : new: n (par défaut 32, au moins 4).
+ Rééquilibrage aux retraits : un nœud (sauf la racine) garde au moins order // 2 éléments (2 enfants
+ au moins pour un nœud interne) ; sinon il emprunte au voisin qui en a plus, ou fusionne avec lui ;
+ une racine interne à un seul enfant est remplacée par lui. verify contrôle les invariants
+ (tests)."
 
 "--- PersistentDictionary"
 Object subclass: BTreeLeaf [
@@ -75,6 +78,37 @@ Object subclass: BTreeLeaf [
     count := count - 1.
     ^true
   ]
+  removeKey: key order: order [ ^self removeKey: key ]
+  "--- rééquilibrage"
+  popFirst [ | e | e := {keys at: 1. values at: 1}. self removeKey: (keys at: 1). ^e ]
+  popLast [ | e | e := {keys at: count. values at: count}. keys at: count put: nil. values at: count put: nil. count := count - 1. ^e ]
+  pushFirst: e [
+    count > 0 ifTrue: [
+      keys primReplaceFrom: 2 to: count + 1 with: keys startingAt: 1.
+      values primReplaceFrom: 2 to: count + 1 with: values startingAt: 1].
+    keys at: 1 put: (e at: 1). values at: 1 put: (e at: 2).
+    count := count + 1
+  ]
+  pushLast: e [ count := count + 1. keys at: count put: (e at: 1). values at: count put: (e at: 2) ]
+  "reprend toutes les entrées de la feuille de droite (qui disparaît)"
+  absorb: right [
+    | n |
+    n := right count.
+    n > 0 ifTrue: [
+      keys primReplaceFrom: count + 1 to: count + n with: right keys startingAt: 1.
+      values primReplaceFrom: count + 1 to: count + n with: right values startingAt: 1].
+    count := count + n.
+    next := right next
+  ]
+  verifyLo: lo hi: hi min: m root: isRoot into: leaves [
+    (isRoot or: [count >= m]) ifFalse: [^self error: 'btree: leaf underflow'].
+    1 to: count do: [:i |
+      (i > 1 and: [((keys at: i - 1) < (keys at: i)) not]) ifTrue: [^self error: 'btree: leaf keys out of order'].
+      (lo notNil and: [(keys at: i) < lo]) ifTrue: [^self error: 'btree: key below its bound'].
+      (hi notNil and: [((keys at: i) < hi) not]) ifTrue: [^self error: 'btree: key above its bound']].
+    leaves add: self.
+    ^1
+  ]
   leafFor: key [ ^self ]
   firstLeaf [ ^self ]
   depth [ ^1 ]
@@ -134,7 +168,104 @@ Object subclass: BTreeInner [
     count := half.
     ^sep -> right
   ]
-  removeKey: key [ ^(children at: (self childIndex: key)) removeKey: key ]
+  "retire la clé du sous-arbre (rend vrai si elle y était) ; l'enfant touché est rééquilibré"
+  removeKey: key order: order [
+    | i r |
+    i := self childIndex: key.
+    r := (children at: i) removeKey: key order: order.
+    r ifTrue: [self fixChild: i order: order].
+    ^r
+  ]
+  fixChild: i order: order [
+    | m c left right e |
+    m := order // 2.
+    c := children at: i.
+    c isLeaf ifFalse: [m := m max: 2].
+    c count >= m ifTrue: [^self].
+    left := i > 1 ifTrue: [children at: i - 1] ifFalse: [nil].
+    right := i < count ifTrue: [children at: i + 1] ifFalse: [nil].
+    c isLeaf ifTrue: [
+      (left notNil and: [left count > m]) ifTrue: [
+        e := left popLast. c pushFirst: e. keys at: i - 1 put: (e at: 1). ^self].
+      (right notNil and: [right count > m]) ifTrue: [
+        c pushLast: right popFirst. keys at: i put: (right keys at: 1). ^self].
+      left notNil ifTrue: [left absorb: c. ^self removeChildAt: i].
+      c absorb: right.
+      ^self removeChildAt: i + 1].
+    (left notNil and: [left count > m]) ifTrue: [
+      e := left popLastChild. c pushFirstChild: (e at: 1) sep: (keys at: i - 1). keys at: i - 1 put: (e at: 2). ^self].
+    (right notNil and: [right count > m]) ifTrue: [
+      e := right popFirstChild. c pushLastChild: (e at: 1) sep: (keys at: i). keys at: i put: (e at: 2). ^self].
+    left notNil ifTrue: [left absorb: c sep: (keys at: i - 1). ^self removeChildAt: i].
+    c absorb: right sep: (keys at: i).
+    ^self removeChildAt: i + 1
+  ]
+  "retire l'enfant j (j >= 2) et le séparateur qui le précède"
+  removeChildAt: j [
+    j < count ifTrue: [
+      children primReplaceFrom: j to: count - 1 with: children startingAt: j + 1.
+      keys primReplaceFrom: j - 1 to: count - 2 with: keys startingAt: j].
+    children at: count put: nil.
+    keys at: count - 1 put: nil.
+    count := count - 1
+  ]
+  "premier enfant retiré : {enfant. nouvelle plus petite clé du nœud}"
+  popFirstChild [
+    | e |
+    e := {children at: 1. keys at: 1}.
+    children primReplaceFrom: 1 to: count - 1 with: children startingAt: 2.
+    count > 2 ifTrue: [keys primReplaceFrom: 1 to: count - 2 with: keys startingAt: 2].
+    children at: count put: nil.
+    keys at: count - 1 put: nil.
+    count := count - 1.
+    ^e
+  ]
+  "dernier enfant retiré : {enfant. sa plus petite clé}"
+  popLastChild [
+    | e |
+    e := {children at: count. keys at: count - 1}.
+    children at: count put: nil.
+    keys at: count - 1 put: nil.
+    count := count - 1.
+    ^e
+  ]
+  "nouvel enfant en tête ; sep = plus petite clé de l'ancien premier enfant"
+  pushFirstChild: aNode sep: sep [
+    children primReplaceFrom: 2 to: count + 1 with: children startingAt: 1.
+    count > 1 ifTrue: [keys primReplaceFrom: 2 to: count with: keys startingAt: 1].
+    children at: 1 put: aNode.
+    keys at: 1 put: sep.
+    count := count + 1
+  ]
+  "nouvel enfant en queue ; sep = sa plus petite clé"
+  pushLastChild: aNode sep: sep [
+    keys at: count put: sep.
+    count := count + 1.
+    children at: count put: aNode
+  ]
+  "reprend tous les enfants du nœud de droite, séparés par sep"
+  absorb: right sep: sep [
+    | n |
+    n := right count.
+    keys at: count put: sep.
+    n > 1 ifTrue: [keys primReplaceFrom: count + 1 to: count + n - 1 with: right keys startingAt: 1].
+    children primReplaceFrom: count + 1 to: count + n with: right children startingAt: 1.
+    count := count + n
+  ]
+  verifyLo: lo hi: hi min: m root: isRoot into: leaves [
+    | d dd |
+    (isRoot ifTrue: [count >= 2] ifFalse: [count >= (m max: 2)]) ifFalse: [^self error: 'btree: inner underflow'].
+    2 to: count - 1 do: [:i | ((keys at: i - 1) < (keys at: i)) ifFalse: [^self error: 'btree: separators out of order']].
+    d := nil.
+    1 to: count do: [:j |
+      dd := (children at: j)
+        verifyLo: (j = 1 ifTrue: [lo] ifFalse: [keys at: j - 1])
+        hi: (j = count ifTrue: [hi] ifFalse: [keys at: j])
+        min: m root: false into: leaves.
+      (d notNil and: [d ~= dd]) ifTrue: [^self error: 'btree: leaves at different depths'].
+      d := dd].
+    ^d + 1
+  ]
   leafFor: key [ ^(children at: (self childIndex: key)) leafFor: key ]
   firstLeaf [ ^(children at: 1) firstLeaf ]
   depth [ ^(children at: 1) depth + 1 ]
@@ -168,9 +299,25 @@ Object subclass: PersistentDictionary [
     absent := false.
     v := root at: key ifAbsent: [absent := true].
     absent ifTrue: [^aBlock value].
-    root removeKey: key.
+    root removeKey: key order: order.
     size := size - 1.
+    (root isLeaf not and: [root count = 1]) ifTrue: [root := root children at: 1].
     ^v
+  ]
+  "invariants (tests) : rend vrai, ou une erreur"
+  verify [
+    | leaves leaf n |
+    leaves := OrderedCollection new.
+    root verifyLo: nil hi: nil min: order // 2 root: true into: leaves.
+    leaf := root firstLeaf. n := 0.
+    1 to: leaves size do: [:i | | l |
+      l := leaves at: i.
+      l == leaf ifFalse: [^self error: 'btree: broken leaf chain'].
+      n := n + l count.
+      leaf := l next].
+    leaf isNil ifFalse: [^self error: 'btree: leaf chain too long'].
+    n = size ifFalse: [^self error: 'btree: size mismatch'].
+    ^true
   ]
   removeKey: key [ ^self removeKey: key ifAbsent: [self error: 'key not found'] ]
   "dans l'ordre des clés"
@@ -262,6 +409,20 @@ Object subclass: CListLeaf [
   ]
   from: a to: b do: aBlock [ a to: b do: [:i | aBlock value: (items at: i)] ]
   depth [ ^1 ]
+  removeAt: i order: order [ ^self removeAt: i ]
+  isLeaf [ ^true ]
+  popFirst [ ^self removeAt: 1 ]
+  popLast [ ^self removeAt: count ]
+  pushFirst: x [ count > 0 ifTrue: [items primReplaceFrom: 2 to: count + 1 with: items startingAt: 1]. items at: 1 put: x. count := count + 1 ]
+  pushLast: x [ count := count + 1. items at: count put: x ]
+  absorb: right [
+    right count > 0 ifTrue: [items primReplaceFrom: count + 1 to: count + right count with: right items startingAt: 1].
+    count := count + right count
+  ]
+  verifyMin: m root: isRoot [
+    (isRoot or: [count >= m]) ifFalse: [^self error: 'btree: leaf underflow'].
+    ^{1. count}
+  ]
 ]
 
 Object subclass: CListInner [
@@ -315,12 +476,68 @@ Object subclass: CListInner [
     count := half.
     ^right
   ]
-  removeAt: i [
+  removeAt: i order: order [
     | p x |
     p := self locate: i.
-    x := (children at: (p at: 1)) removeAt: (p at: 2).
+    x := (children at: (p at: 1)) removeAt: (p at: 2) order: order.
     sizes at: (p at: 1) put: (sizes at: (p at: 1)) - 1.
+    self fixChild: (p at: 1) order: order.
     ^x
+  ]
+  isLeaf [ ^false ]
+  fixChild: i order: order [
+    | m c left right |
+    m := order // 2.
+    c := children at: i.
+    c isLeaf ifFalse: [m := m max: 2].
+    c count >= m ifTrue: [^self].
+    left := i > 1 ifTrue: [children at: i - 1] ifFalse: [nil].
+    right := i < count ifTrue: [children at: i + 1] ifFalse: [nil].
+    (left notNil and: [left count > m]) ifTrue: [
+      c pushFirst: left popLast. self resize: i - 1; resize: i. ^self].
+    (right notNil and: [right count > m]) ifTrue: [
+      c pushLast: right popFirst. self resize: i; resize: i + 1. ^self].
+    left notNil ifTrue: [left absorb: c. self resize: i - 1. ^self removeChildAt: i].
+    c absorb: right.
+    self resize: i.
+    ^self removeChildAt: i + 1
+  ]
+  resize: j [ sizes at: j put: (children at: j) size ]
+  removeChildAt: j [
+    j < count ifTrue: [
+      children primReplaceFrom: j to: count - 1 with: children startingAt: j + 1.
+      sizes primReplaceFrom: j to: count - 1 with: sizes startingAt: j + 1].
+    children at: count put: nil.
+    sizes at: count put: nil.
+    count := count - 1
+  ]
+  popFirst [ | c | c := children at: 1. self removeChildAt: 1. ^c ]
+  popLast [ | c | c := children at: count. self removeChildAt: count. ^c ]
+  pushFirst: aNode [
+    children primReplaceFrom: 2 to: count + 1 with: children startingAt: 1.
+    sizes primReplaceFrom: 2 to: count + 1 with: sizes startingAt: 1.
+    children at: 1 put: aNode.
+    sizes at: 1 put: aNode size.
+    count := count + 1
+  ]
+  pushLast: aNode [ count := count + 1. children at: count put: aNode. sizes at: count put: aNode size ]
+  absorb: right [
+    children primReplaceFrom: count + 1 to: count + right count with: right children startingAt: 1.
+    sizes primReplaceFrom: count + 1 to: count + right count with: right sizes startingAt: 1.
+    count := count + right count
+  ]
+  "{profondeur. nombre d'éléments}, ou une erreur"
+  verifyMin: m root: isRoot [
+    | d n r |
+    (isRoot ifTrue: [count >= 2] ifFalse: [count >= (m max: 2)]) ifFalse: [^self error: 'btree: inner underflow'].
+    d := nil. n := 0.
+    1 to: count do: [:j |
+      r := (children at: j) verifyMin: m root: false.
+      (r at: 2) = (sizes at: j) ifFalse: [^self error: 'btree: wrong subtree size'].
+      (d notNil and: [d ~= (r at: 1)]) ifTrue: [^self error: 'btree: leaves at different depths'].
+      d := r at: 1.
+      n := n + (r at: 2)].
+    ^{d + 1. n}
   ]
   "éléments a..b (rangs dans ce sous-arbre)"
   from: a to: b do: aBlock [
@@ -365,7 +582,21 @@ Object subclass: PersistentList [
   addLast: x [ ^self add: x ]
   addFirst: x [ ^self insert: x before: 1 ]
   addAll: aCollection [ aCollection do: [:x | self add: x]. ^aCollection ]
-  removeIndex: i [ | x | self check: i. x := root removeAt: i. size := size - 1. ^x ]
+  removeIndex: i [
+    | x |
+    self check: i.
+    x := root removeAt: i order: order.
+    size := size - 1.
+    (root isLeaf not and: [root count = 1]) ifTrue: [root := root children at: 1].
+    ^x
+  ]
+  "invariants (tests) : rend vrai, ou une erreur"
+  verify [
+    | r |
+    r := root verifyMin: order // 2 root: true.
+    (r at: 2) = size ifFalse: [^self error: 'btree: size mismatch'].
+    ^true
+  ]
   removeFirst [ ^self removeIndex: 1 ]
   removeLast [ ^self removeIndex: size ]
   from: a to: b do: aBlock [ (a <= b and: [size > 0]) ifTrue: [root from: (a max: 1) to: (b min: size) do: aBlock] ]

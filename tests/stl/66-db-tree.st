@@ -8,7 +8,7 @@ Eval [
   1 to: 2000 do: [:i |
     x := x * 75 + 74 \\ 65537.
     d at: x put: i. ref at: x put: i].
-  {d size = ref size. d depth > 3} printNl.
+  {d size = ref size. d depth > 3. d verify} printNl.
   ok := true.
   ref keysAndValuesDo: [:kk :v | (d at: kk) = v ifFalse: [ok := false]].
   ok printNl.
@@ -18,7 +18,7 @@ Eval [
   (keys = r) printNl.
   "retraits"
   1 to: r size by: 3 do: [:i | d removeKey: (r at: i). ref removeKey: (r at: i)].
-  {d size = ref size. d keys asArray = (ref keys asArray sort: [:a :b | a <= b]; yourself)} printNl.
+  {d size = ref size. d keys asArray = (ref keys asArray sort: [:a :b | a <= b]; yourself). d verify} printNl.
   ok := true.
   r doWithIndex: [:kk :i | (d includesKey: kk) = (ref includesKey: kk) ifFalse: [ok := false]].
   ok printNl.
@@ -29,6 +29,18 @@ Eval [
   s := OrderedCollection new.
   d from: 100 to: 400 keysAndValuesDo: [:kk :v | s add: kk].
   (s asArray = (d keys asArray select: [:kk | kk >= 100 and: [kk <= 400]]) asArray) printNl.
+  "rééquilibrage : presque tout retirer, dans un ordre mêlé, en vérifiant les invariants"
+  ok := true.
+  keys := d keys asArray.
+  x := 3.
+  [d size > 5] whileTrue: [| kk |
+    x := x * 75 + 74 \\ 65537.
+    kk := keys at: x \\ keys size + 1.
+    (d includesKey: kk) ifTrue: [d removeKey: kk. ref removeKey: kk. d size \\ 50 = 0 ifTrue: [d verify]]].
+  {d size. d depth. d verify. d keys asArray = (ref keys asArray sort: [:a :b | a <= b]; yourself)} printNl.
+  "et remplir de nouveau"
+  1 to: 300 do: [:i | d at: i * 7 put: i. ref at: i * 7 put: i].
+  {d verify. d size = ref size. (ref keys allSatisfy: [:kk | (d at: kk) = (ref at: kk)])} printNl.
   "chaînes"
   d := PersistentDictionary new: 4.
   #('pomme' 'abricot' 'kiwi' 'banane' 'figue' 'cerise' 'datte') do: [:f | d at: f put: f size].
@@ -49,7 +61,17 @@ Eval [
     x := x * 75 + 74 \\ 65537.
     pos := x \\ oc size + 1.
     (l removeIndex: pos) = (oc removeIndex: pos) ifFalse: [ok := false]].
-  {l size. l asArray = oc asArray} printNl.
+  {l size. l asArray = oc asArray. l verify} printNl.
+  "rééquilibrage : vider presque tout, par le milieu, le début et la fin"
+  [oc size > 3] whileTrue: [| pos |
+    x := x * 75 + 74 \\ 65537.
+    pos := x \\ oc size + 1.
+    (l removeIndex: pos) = (oc removeIndex: pos) ifFalse: [ok := false].
+    oc size \\ 40 = 0 ifTrue: [l verify]].
+  {l size. l depth. l verify. l asArray = oc asArray. ok} printNl.
+  1 to: 400 do: [:i | l add: i. oc add: i].
+  l removeFirst. oc removeFirst.
+  {l verify. l asArray = oc asArray} printNl.
   l at: 10 put: #dix. oc at: 10 put: #dix.
   {l at: 10. l first = oc first. l last = oc last. l asArray = oc asArray} printNl.
   s := OrderedCollection new.
