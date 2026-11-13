@@ -75,6 +75,7 @@ Object subclass: ChatConversation [
     ^true
   ]
   countUnread: isMention [ unread := unread + 1. isMention ifTrue: [mentions := mentions + 1] ]
+  hasId: n [ ^messages anySatisfy: [:m | m id = n] ]
   printOn: aStream [ aStream nextPutAll: 'ChatConversation('; nextPutAll: target; nextPut: $) ]
 ]
 
@@ -185,8 +186,11 @@ Object subclass: ChatClient [
     (m isKindOf: SRefused) ifTrue: [lastError := m reason. state := #refused. self notify: #error with: m reason. ^channel close].
     (m isKindOf: SMessage) ifTrue: [
       c := self conversation: m target.
-      new := c add: m.
+      "compteurs mis à jour avant que le message ne soit visible : qui attend le message voit
+       aussi son non-lu (un processus peut reprendre la main entre les deux)"
+      new := (c hasId: m id) not.
       (new and: [m author ~= nick and: [active ~= m target]]) ifTrue: [c countUnread: (self mentionsMe: m text)].
+      c add: m.
       (new and: [m author ~= nick and: [self mentionsMe: m text]]) ifTrue: [self notify: #mention with: m].
       ^self notify: #message with: m].
     (m isKindOf: SReactions) ifTrue: [
@@ -198,9 +202,17 @@ Object subclass: ChatClient [
     (m isKindOf: SDeleted) ifTrue: [
       ((self conversation: m target) messageId: m id) ifNotNil: [:x | x text: ''; deleted: true; reactions: #()].
       ^self notify: #deleted with: m].
-    (m isKindOf: SHistory) ifTrue: [
+    (m isKindOf: SHistory) ifTrue: [| newest catchUp |
       c := self conversation: m target.
-      m messages do: [:x | c add: x].
+      "après une reconnexion, l'historique ramène les messages manqués : plus récents que le
+       dernier connu, ils comptent comme non lus (pas au premier chargement, ni en remontant)"
+      catchUp := c loaded and: [c messages notEmpty].
+      newest := catchUp ifTrue: [c messages last id] ifFalse: [nil].
+      m messages do: [:x |
+        (((c hasId: x id) not) and: [catchUp and: [x id > newest and: [x author ~= nick]]]) ifTrue: [
+          active ~= m target ifTrue: [c countUnread: (self mentionsMe: x text)].
+          (self mentionsMe: x text) ifTrue: [self notify: #mention with: x]].
+        c add: x].
       c more: m more. c loaded: true.
       ^self notify: #history with: c].
     (m isKindOf: SChannel) ifTrue: [
