@@ -90,6 +90,44 @@ pub fn read_at(src: &str, file: u32, first_line: usize) -> Result<Vec<Sexp>, Lan
     Ok(top)
 }
 
+/// Écriture canonique des S-expressions (oracle du reader écrit en Lisp, `lc/`) : une forme de
+/// premier niveau par ligne ; `i`/`c` entier/caractère, `s` chaîne (longueur en octets puis
+/// octets), `y` symbole (idem), `(` liste puis ses éléments et `)` avec la position de sa
+/// parenthèse fermante ; chaque élément précédé de `ligne:colonne:`.
+pub fn dump(forms: &[Sexp]) -> String {
+    fn one(s: &Sexp, out: &mut String) {
+        let at = format!("{}:{}:", s.span.line, s.span.col);
+        match &s.kind {
+            Kind::Int(n) => out.push_str(&format!("i{at}{n}")),
+            Kind::Char(n) => out.push_str(&format!("c{at}{n}")),
+            Kind::Str(t) => out.push_str(&format!("s{at}{}:{t}", t.len())),
+            Kind::Sym(t) => out.push_str(&format!("y{at}{}:{t}", t.len())),
+            Kind::List(items) => {
+                out.push_str(&format!("({at}"));
+                for x in items {
+                    out.push(' ');
+                    one(x, out);
+                }
+                out.push_str(&format!(" ){}:{}:", s.end.line, s.end.col));
+            }
+        }
+    }
+    let mut out = String::new();
+    for f in forms {
+        one(f, &mut out);
+        out.push('\n');
+    }
+    out
+}
+
+/// Comme `dump` pour un texte entier ; une erreur : `error ligne:colonne: message`.
+pub fn dump_source(src: &str) -> String {
+    match read(src) {
+        Ok(forms) => dump(&forms),
+        Err(e) => format!("error {e}\n"),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

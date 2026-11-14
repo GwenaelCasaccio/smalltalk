@@ -50,6 +50,10 @@ impl std::error::Error for LangError {}
 const STDLIB: &str = include_str!("stdlib.lisp");
 const DEBUGLIB: &str = include_str!("debug.lisp");
 
+/// Compilateur Lisp écrit en Lisp (plan du Lisp vivant, étape 8 ; `src/lang/lc/`), dans l'ordre :
+/// à ajouter aux sources d'un programme (avec le prélude) qui veut compiler du Lisp lui-même.
+pub const LISP_COMPILER: [(&str, &str); 1] = [("lc/10-reader.lisp", include_str!("lc/10-reader.lisp"))];
+
 #[derive(Debug, Clone)]
 pub struct CompileOptions {
     /// Taille du tas en cellules.
