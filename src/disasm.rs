@@ -86,6 +86,7 @@ impl fmt::Display for Instr {
             Call { addr, nargs } => write!(f, "call {addr} {nargs}"),
             Ret(n) => write!(f, "ret {n}"),
             CallIndirect { nargs } => write!(f, "call_indirect {nargs}"),
+            Fp => write!(f, "fp"),
         }
     }
 }
@@ -217,6 +218,7 @@ mod tests {
             Call { addr: 1, nargs: 1 },
             Ret(1),
             CallIndirect { nargs: 1 },
+            Fp,
         ];
         let mnemonics: BTreeSet<_> = all.iter().map(|i| i.to_string().split(' ').next().unwrap().to_string()).collect();
         assert_eq!(mnemonics.len(), all.len());

@@ -46,6 +46,7 @@ impl fmt::Display for LangError {
 impl std::error::Error for LangError {}
 
 const STDLIB: &str = include_str!("stdlib.lisp");
+const DEBUGLIB: &str = include_str!("debug.lisp");
 
 #[derive(Debug, Clone)]
 pub struct CompileOptions {
@@ -77,8 +78,11 @@ pub struct Compiled {
 
 impl Compiled {
     /// Crée une VM dont la mémoire laisse `stack_cells` cellules de pile.
+    /// Les métadonnées de débogage sont transmises au programme (`fs::DEBUG_INFO`).
     pub fn vm(&self, stack_cells: usize) -> Result<Vm, VmError> {
-        Vm::with_memory(self.code.clone(), self.memory_cells as usize + stack_cells)
+        let mut vm = Vm::with_memory(self.code.clone(), self.memory_cells as usize + stack_cells)?;
+        vm.set_debug_info(self.debug.encode());
+        Ok(vm)
     }
 
     /// Listing du code avec les noms de fonctions.
@@ -102,8 +106,11 @@ impl Compiled {
     }
 }
 
-/// Nom de la source du prélude dans les métadonnées.
+/// Sources du prélude (dans cet ordre, en tête des métadonnées) : bibliothèque standard, puis
+/// introspection (`dbg-…`).
 pub const PRELUDE_NAME: &str = "stdlib.lisp";
+pub const DEBUGLIB_NAME: &str = "debug.lisp";
+const PRELUDE: [(&str, &str); 2] = [(PRELUDE_NAME, STDLIB), (DEBUGLIB_NAME, DEBUGLIB)];
 
 pub fn compile(src: &str) -> Result<Compiled, LangError> {
     compile_with(src, &CompileOptions::default())
@@ -128,11 +135,13 @@ pub fn compile_named(srcs: &[(&str, &str)], opts: &CompileOptions) -> Result<Com
     let mut forms = Vec::new();
     let mut files = Vec::new();
     if opts.prelude {
-        forms.extend(reader::read_in(STDLIB, 0).expect("stdlib must parse"));
-        files.push(debug::SourceFile {
-            name: PRELUDE_NAME.into(),
-            text: STDLIB.into(),
-        });
+        for (name, text) in PRELUDE {
+            forms.extend(reader::read_in(text, files.len() as u32).expect("prelude must parse"));
+            files.push(debug::SourceFile {
+                name: name.into(),
+                text: text.into(),
+            });
+        }
     }
     for (name, src) in srcs {
         forms.extend(reader::read_in(src, files.len() as u32)?);
@@ -163,10 +172,11 @@ pub fn compile_named(srcs: &[(&str, &str)], opts: &CompileOptions) -> Result<Com
 
 /// Nom de la source de rang `file` d'une compilation par `compile_named` (prélude compris).
 pub fn source_name<'a>(srcs: &[(&'a str, &str)], opts: &CompileOptions, file: u32) -> &'a str {
-    match (opts.prelude, file as usize) {
-        (true, 0) => PRELUDE_NAME,
-        (true, i) => srcs.get(i - 1).map_or("?", |s| s.0),
-        (false, i) => srcs.get(i).map_or("?", |s| s.0),
+    let i = file as usize;
+    match opts.prelude {
+        true if i < PRELUDE.len() => PRELUDE[i].0,
+        true => srcs.get(i - PRELUDE.len()).map_or("?", |s| s.0),
+        false => srcs.get(i).map_or("?", |s| s.0),
     }
 }
 

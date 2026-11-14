@@ -162,4 +162,229 @@ pub enum Instr {
     CallIndirect {
         nargs: u64,
     },
+
+    /// `-> fp` : pointeur de cadre courant (en cellules ; 0 dans le cadre principal).
+    Fp,
+}
+/// Nombre d'opcodes de l'encodage (`Instr::encode`).
+pub const OPCODES: u64 = 78;
+
+impl Instr {
+    /// Encodage stable en trois mots `[opcode, a, b]` (opérandes absents = 0 ; `LoadLocal`,
+    /// `StoreLocal` : `a` = i64 bit à bit ; `Call` : `a` = adresse, `b` = nargs). Les opcodes
+    /// suivent l'ordre de déclaration et ne doivent jamais changer (code lu par le programme
+    /// lui-même : `fs::CODE_READ`, désassembleur Lisp).
+    pub fn encode(self) -> [u64; 3] {
+        use Instr::*;
+        match self {
+            Nop => [0, 0, 0],
+            Halt => [1, 0, 0],
+            Push(a) => [2, a, 0],
+            Pop => [3, 0, 0],
+            Dup => [4, 0, 0],
+            Print => [5, 0, 0],
+            PutChar => [6, 0, 0],
+            ReadKey => [7, 0, 0],
+            Flush => [8, 0, 0],
+            TermSize => [9, 0, 0],
+            Sti => [10, 0, 0],
+            Cli => [11, 0, 0],
+            SetHandler => [12, 0, 0],
+            Raise => [13, 0, 0],
+            SetIrqKey => [14, 0, 0],
+            SetQuantum => [15, 0, 0],
+            Clock => [16, 0, 0],
+            Idle => [17, 0, 0],
+            IdleQuiet => [18, 0, 0],
+            InputReady => [19, 0, 0],
+            Sys => [20, 0, 0],
+            Trap(a) => [21, a, 0],
+            Add => [22, 0, 0],
+            Sub => [23, 0, 0],
+            Mul => [24, 0, 0],
+            Div => [25, 0, 0],
+            Mod => [26, 0, 0],
+            Neg => [27, 0, 0],
+            AddOvf => [28, 0, 0],
+            SubOvf => [29, 0, 0],
+            MulOvf => [30, 0, 0],
+            And => [31, 0, 0],
+            Or => [32, 0, 0],
+            Xor => [33, 0, 0],
+            Not => [34, 0, 0],
+            Shl => [35, 0, 0],
+            Shr => [36, 0, 0],
+            Shru => [37, 0, 0],
+            Eq => [38, 0, 0],
+            Neq => [39, 0, 0],
+            Gt => [40, 0, 0],
+            Gte => [41, 0, 0],
+            Lt => [42, 0, 0],
+            Lte => [43, 0, 0],
+            Jump(a) => [44, a, 0],
+            JmpIfTrue(a) => [45, a, 0],
+            JmpIfFalse(a) => [46, a, 0],
+            Alloc(a) => [47, a, 0],
+            Free(a) => [48, a, 0],
+            LoadLocal(k) => [49, k as u64, 0],
+            StoreLocal(k) => [50, k as u64, 0],
+            Load => [51, 0, 0],
+            Store => [52, 0, 0],
+            Load8 => [53, 0, 0],
+            Load16 => [54, 0, 0],
+            Load32 => [55, 0, 0],
+            Load8S => [56, 0, 0],
+            Load16S => [57, 0, 0],
+            Load32S => [58, 0, 0],
+            Store8 => [59, 0, 0],
+            Store16 => [60, 0, 0],
+            Store32 => [61, 0, 0],
+            MemCopy => [62, 0, 0],
+            MemFill => [63, 0, 0],
+            MemCmp => [64, 0, 0],
+            StrLen => [65, 0, 0],
+            MemFind => [66, 0, 0],
+            MemHash => [67, 0, 0],
+            Cas => [68, 0, 0],
+            Xchg => [69, 0, 0],
+            FetchAdd => [70, 0, 0],
+            FetchAnd => [71, 0, 0],
+            FetchOr => [72, 0, 0],
+            FetchXor => [73, 0, 0],
+            Call { addr, nargs } => [74, addr, nargs],
+            Ret(a) => [75, a, 0],
+            CallIndirect { nargs } => [76, nargs, 0],
+            Fp => [77, 0, 0],
+        }
+    }
+
+    /// Inverse de `encode` (None : opcode inconnu, ou opérande inutilisé non nul).
+    pub fn decode(w: [u64; 3]) -> Option<Instr> {
+        use Instr::*;
+        let [op, a, b] = w;
+        let i = match op {
+            0 => Nop,
+            1 => Halt,
+            2 => Push(a),
+            3 => Pop,
+            4 => Dup,
+            5 => Print,
+            6 => PutChar,
+            7 => ReadKey,
+            8 => Flush,
+            9 => TermSize,
+            10 => Sti,
+            11 => Cli,
+            12 => SetHandler,
+            13 => Raise,
+            14 => SetIrqKey,
+            15 => SetQuantum,
+            16 => Clock,
+            17 => Idle,
+            18 => IdleQuiet,
+            19 => InputReady,
+            20 => Sys,
+            21 => Trap(a),
+            22 => Add,
+            23 => Sub,
+            24 => Mul,
+            25 => Div,
+            26 => Mod,
+            27 => Neg,
+            28 => AddOvf,
+            29 => SubOvf,
+            30 => MulOvf,
+            31 => And,
+            32 => Or,
+            33 => Xor,
+            34 => Not,
+            35 => Shl,
+            36 => Shr,
+            37 => Shru,
+            38 => Eq,
+            39 => Neq,
+            40 => Gt,
+            41 => Gte,
+            42 => Lt,
+            43 => Lte,
+            44 => Jump(a),
+            45 => JmpIfTrue(a),
+            46 => JmpIfFalse(a),
+            47 => Alloc(a),
+            48 => Free(a),
+            49 => LoadLocal(a as i64),
+            50 => StoreLocal(a as i64),
+            51 => Load,
+            52 => Store,
+            53 => Load8,
+            54 => Load16,
+            55 => Load32,
+            56 => Load8S,
+            57 => Load16S,
+            58 => Load32S,
+            59 => Store8,
+            60 => Store16,
+            61 => Store32,
+            62 => MemCopy,
+            63 => MemFill,
+            64 => MemCmp,
+            65 => StrLen,
+            66 => MemFind,
+            67 => MemHash,
+            68 => Cas,
+            69 => Xchg,
+            70 => FetchAdd,
+            71 => FetchAnd,
+            72 => FetchOr,
+            73 => FetchXor,
+            74 => Call { addr: a, nargs: b },
+            75 => Ret(a),
+            76 => CallIndirect { nargs: a },
+            77 => Fp,
+            _ => return None,
+        };
+        (i.encode() == w).then_some(i)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Une instruction de chaque opcode (opérandes non nuls quand elle en a).
+    fn all() -> Vec<Instr> {
+        (0..OPCODES)
+            .map(|op| {
+                [[op, 5, 2], [op, 5, 0], [op, 0, 0]]
+                    .into_iter()
+                    .find_map(Instr::decode)
+                    .unwrap_or_else(|| panic!("opcode {op}"))
+            })
+            .collect()
+    }
+
+    #[test]
+    fn encoding_round_trips_for_every_opcode() {
+        let all = all();
+        for (op, i) in all.iter().enumerate() {
+            assert_eq!(i.encode()[0], op as u64);
+            assert_eq!(Instr::decode(i.encode()), Some(*i));
+        }
+        // mnémoniques distincts : chaque variante a son opcode
+        let names: std::collections::BTreeSet<String> = all.iter().map(|i| i.to_string().split(' ').next().unwrap().to_string()).collect();
+        assert_eq!(names.len(), OPCODES as usize);
+        // opérandes négatifs, adresses complètes
+        for i in [
+            Instr::LoadLocal(-3),
+            Instr::Push(u64::MAX),
+            Instr::Call { addr: u64::MAX, nargs: 7 },
+        ] {
+            assert_eq!(Instr::decode(i.encode()), Some(i));
+        }
+        assert_eq!(Instr::Fp.encode(), [77, 0, 0]);
+        // opcode inconnu, opérande inutilisé non nul
+        assert_eq!(Instr::decode([OPCODES, 0, 0]), None);
+        assert_eq!(Instr::decode([0, 1, 0]), None);
+        assert_eq!(Instr::decode([2, 1, 1]), None);
+    }
 }

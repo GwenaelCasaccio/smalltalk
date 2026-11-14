@@ -127,6 +127,8 @@ impl Gen<'_> {
 
     fn function(&mut self, ix: usize, f: &Function) {
         self.emit(|a| a.label(&fn_label(ix)));
+        // entrée (réservation des locaux) : ligne du `define`
+        self.mark(f.loc);
         if f.nlocals > 0 {
             self.emit(|a| a.alloc(f.nlocals as u64));
         }
@@ -396,6 +398,7 @@ impl Gen<'_> {
                 });
             }
             Expr::ReadKey => self.emit(|a| a.readkey()),
+            Expr::FramePointer => self.emit(|a| a.fp()),
             Expr::Clock => self.emit(Asm::clock),
             Expr::Idle(t) => {
                 self.expr(t);

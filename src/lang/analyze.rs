@@ -24,6 +24,7 @@ const RESERVED: &[&str] = &[
     "print",
     "putchar",
     "readkey",
+    "frame-pointer",
     "flush",
     "termsize",
     "sti",
@@ -538,6 +539,10 @@ impl Analyzer {
             "readkey" => {
                 expect(args, 0, name, span)?;
                 Ok(Expr::ReadKey)
+            }
+            "frame-pointer" => {
+                expect(args, 0, name, span)?;
+                Ok(Expr::FramePointer)
             }
             "flush" => {
                 expect(args, 0, name, span)?;

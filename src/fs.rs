@@ -149,6 +149,14 @@ pub const IMAGE_SAVE: u64 = 59;
 /// Éléments de démarrage (`Vm::set_boot_items`) : `p1` = numéro (texte) → longueur de l'élément
 /// (résultat à lire par `FETCH`), ou `-ENOENT`.
 pub const BOOT_ITEM: u64 = 60;
+/// Introspection (traitées par la VM, sans `Fs`) : `DEBUG_INFO` → longueur des métadonnées de
+/// débogage encodées (`lang::debug::DebugInfo::encode`, résultat à lire par `FETCH`), ou
+/// `-ENOENT` ; `CODE_READ` (`p1` = `début nombre`) → nombre d'instructions lues (bornées par la
+/// fin du code), résultat = 24 octets par instruction (`Instr::encode`, trois mots
+/// petit-boutistes) ; `CODE_SIZE` → nombre d'instructions du code.
+pub const DEBUG_INFO: u64 = 61;
+pub const CODE_READ: u64 = 62;
+pub const CODE_SIZE: u64 = 63;
 /// Heure de `MemFs` par défaut : 2026-11-11 08:00:00 UTC.
 pub const MEMFS_TIME: i64 = 1_794_384_000;
 /// Vecteur d'interruption levé par les événements des jobs (pas de signal POSIX : SIGSTOP).

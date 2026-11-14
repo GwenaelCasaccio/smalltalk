@@ -91,6 +91,8 @@ pub struct Vm {
     vbase: u64,
     /// Éléments de démarrage (`fs::BOOT_ITEM`) et image sur disque (`fs::IMAGE_LOAD`/`IMAGE_SAVE`).
     boot: Vec<Vec<u8>>,
+    /// Métadonnées de débogage encodées (`fs::DEBUG_INFO`, `Vm::set_debug_info`).
+    debug_info: Vec<u8>,
     image: Option<ImageConfig>,
     image_notes: Vec<String>,
 }
@@ -146,6 +148,7 @@ impl Vm {
             vclock: 0,
             vbase: 0,
             boot: Vec::new(),
+            debug_info: Vec::new(),
             image: None,
             image_notes: Vec::new(),
         })
@@ -348,6 +351,7 @@ impl Vm {
             Instr::Pop => {
                 self.pop()?;
             }
+            Instr::Fp => self.push(self.fp)?,
             Instr::Dup => {
                 let v = self.peek()?;
                 self.push(v)?;
@@ -909,6 +913,11 @@ impl Vm {
         self.boot = items;
     }
 
+    /// Métadonnées de débogage lues par le programme (`fs::DEBUG_INFO` ; `Compiled::vm` les pose).
+    pub fn set_debug_info(&mut self, bytes: Vec<u8>) {
+        self.debug_info = bytes;
+    }
+
     /// Image sur disque utilisée par `fs::IMAGE_LOAD` / `fs::IMAGE_SAVE`.
     pub fn set_image(&mut self, cfg: ImageConfig) {
         self.image = Some(cfg);
@@ -1021,6 +1030,30 @@ impl Vm {
                     }
                     None => Ok(-fs::ENOENT),
                 }
+            }
+            fs::DEBUG_INFO => {
+                if self.debug_info.is_empty() {
+                    return Ok(-fs::ENOENT);
+                }
+                self.sys_result = self.debug_info.clone();
+                Ok(self.sys_result.len() as i64)
+            }
+            fs::CODE_SIZE => Ok(self.code.len() as i64),
+            fs::CODE_READ => {
+                let a = String::from_utf8_lossy(&self.mem.read_bytes(p1, l1)?).into_owned();
+                let mut it = a.split_whitespace().map(|x| x.parse::<u64>().ok());
+                let (Some(Some(start)), Some(Some(count))) = (it.next(), it.next()) else {
+                    return Ok(-fs::EINVAL);
+                };
+                let len = self.code.len() as u64;
+                let start = start.min(len);
+                let end = start.saturating_add(count).min(len);
+                let mut out = Vec::with_capacity(((end - start) * 24) as usize);
+                for i in &self.code[start as usize..end as usize] {
+                    i.encode().iter().for_each(|w| out.extend_from_slice(&w.to_le_bytes()));
+                }
+                self.sys_result = out;
+                Ok((end - start) as i64)
             }
             fs::LEN => Ok(self.sys_result.len() as i64),
             fs::FETCH => {

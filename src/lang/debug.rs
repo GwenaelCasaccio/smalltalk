@@ -424,7 +424,8 @@ mod tests {
         let named = compile_named(&[("x.lisp", src)], &CompileOptions::default()).unwrap();
         assert_eq!(many.code, named.code);
         assert_eq!(named.debug.files[0].name, crate::lang::PRELUDE_NAME);
-        assert_eq!(named.debug.files[1].name, "x.lisp");
+        assert_eq!(named.debug.files[1].name, crate::lang::DEBUGLIB_NAME);
+        assert_eq!(named.debug.files[2].name, "x.lisp");
     }
 
     #[test]
@@ -451,9 +452,11 @@ mod tests {
             "(define (f x)\n  (let ((t (add x 1)))\n    (print t)\n    t))"
         );
         assert_eq!(func(d, "add").params, ["a", "b"]);
-        // chaque instruction de f est à une ligne de f ; l'appel à add est à la ligne 4
-        let lines: Vec<u32> = (f.entry..f.end).filter_map(|ip| d.loc_at(ip)).map(|l| l.line).collect();
-        assert!(lines.iter().all(|l| (4..=6).contains(l)), "{lines:?}");
+        // chaque instruction de f est à une ligne de f (l'entrée : celle du define) ; l'appel à
+        // add est à la ligne 4
+        let lines: Vec<u32> = (f.entry..f.end).map(|ip| d.loc_at(ip).unwrap().line).collect();
+        assert!(lines.iter().all(|l| (3..=6).contains(l)), "{lines:?}");
+        assert_eq!(lines[0], 3);
         let call = (f.entry..f.end)
             .find(|&ip| matches!(c.code[ip as usize], crate::Instr::Call { .. }))
             .unwrap();

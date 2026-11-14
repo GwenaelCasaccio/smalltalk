@@ -36,8 +36,8 @@ pub fn optimize(p: &mut Program) {
 fn children(e: &Expr) -> Vec<&Expr> {
     use Expr::*;
     match e {
-        Int(_) | Str(_) | HeapBase | HeapEnd | GlobalsEnd | Var(_) | FuncAddr(_) | Trap(_) | ReadKey | Flush | TermSize | Sti | Cli
-        | Clock | InputReady => vec![],
+        Int(_) | Str(_) | HeapBase | HeapEnd | GlobalsEnd | Var(_) | FuncAddr(_) | Trap(_) | ReadKey | FramePointer | Flush | TermSize
+        | Sti | Cli | Clock | InputReady => vec![],
         At(_, a)
         | Set(_, a)
         | Not(a)
@@ -69,8 +69,8 @@ fn children(e: &Expr) -> Vec<&Expr> {
 fn children_mut(e: &mut Expr) -> Vec<&mut Expr> {
     use Expr::*;
     match e {
-        Int(_) | Str(_) | HeapBase | HeapEnd | GlobalsEnd | Var(_) | FuncAddr(_) | Trap(_) | ReadKey | Flush | TermSize | Sti | Cli
-        | Clock | InputReady => vec![],
+        Int(_) | Str(_) | HeapBase | HeapEnd | GlobalsEnd | Var(_) | FuncAddr(_) | Trap(_) | ReadKey | FramePointer | Flush | TermSize
+        | Sti | Cli | Clock | InputReady => vec![],
         At(_, a)
         | Set(_, a)
         | Not(a)

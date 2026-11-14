@@ -151,6 +151,8 @@ pub enum Expr {
     /// Émet l'octet de poids faible comme caractère.
     PutChar(Box<Expr>),
     ReadKey,
+    /// `(frame-pointer)` : `fp` de la fonction en cours (en cellules), voir `Instr::Fp`.
+    FramePointer,
     Flush,
     TermSize,
     /// Interruptions de la VM : `Sti`/`Cli` (valent 0), `(raise n)`, `(set-handler n f)` (valent 0).

@@ -1518,3 +1518,46 @@ fn atomic_ops_disassemble_and_assemble() {
     let names: Vec<String> = code.iter().map(|i| i.to_string()).collect();
     assert_eq!(names, ["cas", "xchg", "fetch_add", "fetch_and", "fetch_or", "fetch_xor"]);
 }
+
+// ---- introspection : Fp, DEBUG_INFO, CODE_READ, CODE_SIZE ----
+
+#[test]
+fn fp_pushes_the_frame_pointer() {
+    // cadre principal : 0 ; dans f (appelée avec 1 argument après 1 case) : sp au moment de
+    // l'appel + 3 cellules du cadre
+    let v = run(vec![Fp, Push(9), Call { addr: 5, nargs: 1 }, Halt, Nop, Fp, Ret(1)]);
+    assert_eq!(v.stack(), [0, 5]);
+}
+
+#[test]
+fn code_read_returns_encoded_instructions_within_bounds() {
+    let mut code = sys(fs::CODE_READ, 400, 3, 0, 0); // "1 2"
+    code.extend(sys(fs::FETCH, 304, 48, 0, 0));
+    code.extend(sys(fs::CODE_READ, 410, 5, 0, 0)); // "25 9" : au-delà de la fin → tronqué
+    code.extend(sys(fs::CODE_READ, 420, 2, 0, 0)); // "x" : invalide
+    code.extend(sys(fs::CODE_SIZE, 0, 0, 0, 0));
+    code.push(Halt);
+    let n = code.len() as u64;
+    let mut v = vm(code.clone());
+    v.mem.write_bytes(400, b"1 2").unwrap();
+    v.mem.write_bytes(410, b"25 9 ").unwrap();
+    v.mem.write_bytes(420, b"x ").unwrap();
+    v.run().unwrap();
+    assert_eq!(v.stack(), [2, 48, n - 25, (-fs::EINVAL) as u64, n]);
+    let words: Vec<u64> = (0..6).map(|i| v.mem.read(304 / 8 + i).unwrap()).collect();
+    assert_eq!(&words[..3], &code[1].encode());
+    assert_eq!(&words[3..], &code[2].encode());
+}
+
+#[test]
+fn debug_info_is_absent_unless_set() {
+    let code = [sys(fs::DEBUG_INFO, 0, 0, 0, 0), sys(fs::FETCH, 300, 8, 0, 0), vec![Halt]].concat();
+    let mut v = vm(code.clone());
+    v.run().unwrap();
+    assert_eq!(v.stack()[0], (-fs::ENOENT) as u64);
+    let mut v = vm(code);
+    v.set_debug_info(b"LDBG1\nxy".to_vec());
+    v.run().unwrap();
+    assert_eq!(v.stack(), [8, 8]);
+    assert_eq!(v.mem.read_bytes(300, 8).unwrap(), b"LDBG1\nxy");
+}
