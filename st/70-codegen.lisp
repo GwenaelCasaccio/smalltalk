@@ -486,7 +486,8 @@
         (cond ((= op0 op-return-self) quick-self)
               ((and (= op0 op-push-self) (= op1 op-return-top)) quick-self)
               ((and (= n 0) (= op0 op-push-ivar) (= op2 op-return-top)) (- quick-getter op1))
-              ((and (= n 1) (>= size 7) (= op0 op-push-temp) (= op1 0) (= op2 op-store-ivar)
+              ; PUSH_TEMP 0, STORE_IVAR i, POP, RETURN_SELF : 6 octets
+              ((and (= n 1) (>= size 6) (= op0 op-push-temp) (= op1 0) (= op2 op-store-ivar)
                     (= (oop-byte-at code 4) op-pop) (= (oop-byte-at code 5) op-return-self))
                (- quick-setter (oop-byte-at code 3)))
               (else 0))))))

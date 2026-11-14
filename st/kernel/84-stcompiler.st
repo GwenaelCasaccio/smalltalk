@@ -537,7 +537,8 @@ StBytecodes subclass: StCompiler [
     op0 = ReturnSelf ifTrue: [^QuickSelf].
     (op0 = PushSelf and: [op1 = ReturnTop]) ifTrue: [^QuickSelf].
     (n = 0 and: [op0 = PushIvar and: [op2 = ReturnTop]]) ifTrue: [^QuickGetter - op1].
-    (n = 1 and: [size >= 7 and: [op0 = PushTemp and: [op1 = 0 and: [op2 = StoreIvar
+    "PUSH_TEMP 0, STORE_IVAR i, POP, RETURN_SELF : 6 octets"
+    (n = 1 and: [size >= 6 and: [op0 = PushTemp and: [op1 = 0 and: [op2 = StoreIvar
         and: [(code at: 5) = Pop and: [(code at: 6) = ReturnSelf]]]]]])
       ifTrue: [^QuickSetter - (code at: 4)].
     ^0
