@@ -140,12 +140,16 @@
 
 ; 74 subclass:, 77 instanceVariableNames:, 80 Smalltalk at:put:, 140 compilation d'un doit,
 ; 142 removeSelector:, 143 compile:, 185 variables de classe, 186 changement de forme,
-; 187 becomeForward:, 188 retrait d'une globale
+; 187 becomeForward:, 188 retrait d'une globale, 237 globale créée par le compilateur Smalltalk,
+; 238 installation d'une méthode, 241 choix du compilateur
 (define (world-sealed-denied? n)
-  (or (= n 74) (= n 77) (= n 80) (= n 140) (= n 142) (= n 143) (and (>= n 185) (<= n 188)) (= n 205)))
+  (or (= n 74) (= n 77) (= n 80) (= n 140) (= n 142) (= n 143) (and (>= n 185) (<= n 188)) (= n 205)
+      (= n 237) (= n 238) (= n 241)))
 
-; 140 doit, 143 méthode, 181-183 modèles, 200 changesets
-(define (world-parses? n) (or (= n 140) (= n 143) (and (>= n 181) (<= n 183)) (= n 200) (= n 205)))
+; 140 doit, 143 méthode, 181-183 modèles, 200 changesets ; oracles du compilateur Smalltalk :
+; 232 jetons, 236 arbre, 239 méthode
+(define (world-parses? n) (or (= n 140) (= n 143) (and (>= n 181) (<= n 183)) (= n 200) (= n 205)
+                              (= n 232) (= n 236) (= n 239)))
 
 ; --- exécution budgétée (pas de fenêtre d'interruption : l'invité ne reçoit pas celles de l'hôte)
 ; 1 terminé (run-result), 0 budget épuisé, -1 mort
@@ -294,6 +298,9 @@
                   (set! ip-proc 0)
                   (set! st-idle-proc 0)
                   (set! proc-front 0)
+                  ; un monde compile avec le compilateur du runtime (quota de mémoire Lisp, limite des
+                  ; sources), quel que soit le choix de l'hôte
+                  (set! st-compiler 0)
                   (set! st-sys-early 0)
                   (set! st-quantum 0)
                   (set! st-next-deadline 0)
@@ -681,19 +688,23 @@
            (let ((r (root-get (- (vec-len st-roots) 1))))
              (set-vec-len! st-roots (- (vec-len st-roots) 1))
              (prim-return! argc r)))))
+      ((and (= n 205) (= st-compiler 1)) 0)
       ((= n 205)
        ; SystemDictionary>>primLoadSource: texte : le chargeur dans le monde actif (hôte ou monde
        ; non scellé) depuis une primitive : contexte courant sauvé (racine du GC) et restauré,
        ; messages d'erreur capturés ; nil si tout s'est bien passé, sinon le texte des erreurs
        (let ((s (arg! argc 1)))
          (if (bytes-obj? s)
-             (let ((src (strdup (oop-cstr s))) (idx 0) (ok 0) (saved-capture load-capture) (errs (sb-new)))
+             (let ((src (strdup (oop-cstr s))) (idx 0) (ok 0) (saved-capture load-capture) (errs (sb-new))
+                   (saved-ok load-ok))
                (ctx-save!)
                (set! idx (vec-len st-roots))
                (root-add! ip-ctx)
                (set! load-capture errs)
                (set! ok (st-load! src))
                (set! load-capture saved-capture)
+               ; le chargement en cours (celui qui appelle loadSource:) garde son propre état
+               (set! load-ok saved-ok)
                (ctx-load! (root-get idx))
                (set-vec-len! st-roots idx)
                (gc-ensure! (+ 64 (sb-len errs)))

@@ -1,0 +1,28 @@
+(false false true true )
+'SwCell>>twice'
+(1 'line 1: undefined variable zork' )
+(1 'line 1: ')' expected' )
+0
+42
+6
+'line 1: expression expected'
+nil
+24
+'error line 1: expression expected
+'
+((#class 0 'Object' 'Q' ('a' ) (('V' '1' ) ) ((false #foo 'foo [ ^a ]' ) (true #bar 'bar [ ]' ) ) ) (#class 1 nil 'Q' () () ((false #baz: 'baz: x [ ^x ]' ) ) ) (#eval 'Eval [ 1 ]' ) (#doit '3 + 4' ) )
+((#doit 'Object subclass: [ ]' ) )
+(#foo: 'foo: a [
+  ^a + 1
+]' )
+(#error 1 'undefined variable q' )
+(#ok #foo 'foo [ ^a + Zork ]' ('Zork' ) )
+((#defineClass:superclass:instVarNames:classVars: 'Foo' 'Object' ('a' ) ('N'->'0' ) ) (#removeClass: 'Foo' ) )
+(#error 1 'not a Changes command (Eval [ Changes ... ] with literal arguments)' )
+false
+true
+7
+'cannot compile'
+false
+#refuse
+'fin'

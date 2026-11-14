@@ -26,6 +26,20 @@ Charge le noyau Smalltalk (st/kernel/*.st) puis les FILE dans l'ordre, et exécu
   --no-extensions        ne charge pas les extensions de $HOME/.st/extensions/*.st
   --no-world-template    ne crée pas le modèle cloné des conteneurs à la fin du noyau (World
                          template, WorldSpec clone) ; le bac à sable des plans n'en a pas besoin
+  --compiler C           compilateur des sources après le démarrage (fichiers, REPL, Browser,
+                         modèles) : smalltalk (défaut, st/kernel/84-st*.st) ou lisp (celui du
+                         runtime, ≈ 100 fois plus rapide)
+  --bootstrap C          compilateur du noyau quand il est chargé depuis ses sources : lisp
+                         (défaut) ou smalltalk (méthodes du noyau recompilées par le compilateur
+                         Smalltalk, ≈ 4 minutes ; même image, octet pour octet)
+  --no-image, --from-sources
+                         recharge le noyau depuis ses sources sans lire ni écrire d'image
+  --rebuild-image        recharge le noyau depuis ses sources et réécrit l'image
+
+Image : le noyau chargé est gardé dans une image sur disque ($ST_IMAGE_DIR, sinon
+$HOME/.st/images ; une par version du programme et de ses réglages) et relu aux démarrages
+suivants au lieu d'être recompilé (pas pour un noyau --kernel). ST_IMAGE_VERBOSE=1 : dit sur
+stderr si l'image a été lue, écrite ou ignorée.
 
 Le runtime et le noyau sont embarqués dans le programme (il fonctionne hors du dépôt). Après le
 noyau, les globales StExecutable (chemin de ce programme) et KernelDirectory (répertoire du noyau
@@ -52,19 +66,48 @@ fn st_string(s: &str) -> String {
     format!("'{}'", s.replace('\'', "''"))
 }
 
-fn lisp_string(s: &str) -> String {
-    let mut out = String::from("\"");
-    for c in s.chars() {
-        match c {
-            '"' => out.push_str("\\\""),
-            '\\' => out.push_str("\\\\"),
-            '\n' => out.push_str("\\n"),
-            '\t' => out.push_str("\\t"),
-            c => out.push(c),
+/// Fichier de l'image de ce programme (code compilé, réglages, noyau embarqué) et son empreinte :
+/// `$ST_IMAGE_DIR` ou `$HOME/.st/images`, `<empreinte>.img` ; None sans répertoire. Les autres
+/// images du répertoire au-delà des 3 plus récentes sont retirées avant d'en écrire une nouvelle.
+fn image_file(compiled: &vm::lang::Compiled, heap: u64, template: bool, bootstrap: bool) -> Option<(PathBuf, [u8; 32])> {
+    use std::hash::{Hash, Hasher};
+    let dir = match std::env::var_os("ST_IMAGE_DIR") {
+        Some(d) => PathBuf::from(d),
+        None => Path::new(&std::env::var_os("HOME")?).join(".st/images"),
+    };
+    let mut h = std::collections::hash_map::DefaultHasher::new();
+    compiled.code.hash(&mut h);
+    let code = h.finish().to_le_bytes();
+    let cfg = format!(
+        "{} {} {heap} {} {}",
+        env!("CARGO_PKG_VERSION"),
+        compiled.memory_cells,
+        template as u8,
+        bootstrap as u8
+    );
+    let mut parts: Vec<&[u8]> = vec![&code, cfg.as_bytes()];
+    for (n, s) in KERNEL {
+        parts.push(n.as_bytes());
+        parts.push(s.as_bytes());
+    }
+    let fp = vm::image::fingerprint(&parts);
+    let path = dir.join(format!("{}.img", &vm::image::hex(&fp)[..24]));
+    if !path.exists() {
+        let mut old: Vec<(std::time::SystemTime, PathBuf)> = fs::read_dir(&dir)
+            .map(|d| {
+                d.filter_map(|e| e.ok())
+                    .map(|e| e.path())
+                    .filter(|p| p.extension().is_some_and(|e| e == "img"))
+                    .filter_map(|p| Some((fs::metadata(&p).ok()?.modified().ok()?, p)))
+                    .collect()
+            })
+            .unwrap_or_default();
+        old.sort_by(|a, b| b.0.cmp(&a.0));
+        for (_, p) in old.iter().skip(3) {
+            let _ = fs::remove_file(p);
         }
     }
-    out.push('"');
-    out
+    Some((path, fp))
 }
 
 fn read(p: &Path) -> Result<String, String> {
@@ -81,6 +124,10 @@ fn run() -> Result<ExitCode, String> {
     let mut kernel_dir: Option<PathBuf> = None;
     let mut extensions = true;
     let mut world_template = true;
+    let mut image = true;
+    let mut rebuild_image = false;
+    let mut after_smalltalk = true;
+    let mut bootstrap_smalltalk = false;
     let mut args = std::env::args().skip(1);
     while let Some(a) = args.next() {
         match a.as_str() {
@@ -96,6 +143,22 @@ fn run() -> Result<ExitCode, String> {
             "--no-kitty" => kitty = false,
             "--no-extensions" => extensions = false,
             "--no-world-template" => world_template = false,
+            "--no-image" | "--from-sources" => image = false,
+            "--compiler" => {
+                after_smalltalk = match args.next().as_deref() {
+                    Some("smalltalk") => true,
+                    Some("lisp") => false,
+                    _ => return Err("--compiler expects smalltalk or lisp".into()),
+                }
+            }
+            "--bootstrap" => {
+                bootstrap_smalltalk = match args.next().as_deref() {
+                    Some("smalltalk") => true,
+                    Some("lisp") => false,
+                    _ => return Err("--bootstrap expects lisp or smalltalk".into()),
+                }
+            }
+            "--rebuild-image" => rebuild_image = true,
             "--profile" => profile = true,
             "--kernel" => kernel_dir = Some(PathBuf::from(args.next().ok_or("--kernel expects a directory")?)),
             "--heap" => {
@@ -113,6 +176,7 @@ fn run() -> Result<ExitCode, String> {
     }
     let runtime: Vec<String> = RUNTIME.iter().map(|(_, s)| s.to_string()).collect();
     // noyau : --kernel DIR (fichiers), sinon embarqué ; KernelDirectory = son répertoire s'il en a un
+    let kernel_dir_given = kernel_dir.clone();
     let (kernel, kdir): (Vec<(String, String)>, Option<PathBuf>) = match kernel_dir {
         Some(d) => {
             let d = fs::canonicalize(&d).map_err(|e| format!("{}: {e}", d.display()))?;
@@ -161,39 +225,36 @@ fn run() -> Result<ExitCode, String> {
             .collect::<Vec<_>>()
             .join(". ")
     ));
-    let kernel_files = sources.len();
-    for f in &files {
-        sources.push(read(Path::new(f))?);
-    }
-    // profile-start! : repère du profileur (--profile), appelé après le chargement du noyau
-    let mut driver = format!("(define (profile-start!) 0)\n(om-init! {heap})\n");
-    if !world_template {
-        driver.push_str("(set! st-boot-template 0)\n");
-    }
-    for (i, s) in sources.iter().enumerate() {
-        if i == kernel_files {
-            driver.push_str("(profile-start!)\n");
-        }
-        if i < kernel.len() {
-            // fichier du noyau : source gardée (mondes démarrés depuis les fichiers du noyau)
-            let name = &kernel[i].0;
-            driver.push_str(&format!(
-                "(if (= (st-load-kernel! {} {}) 0) (trap 9))\n",
-                lisp_string(name),
-                lisp_string(s)
-            ));
-        } else {
-            driver.push_str(&format!("(if (= (st-load! {}) 0) (trap 9))\n", lisp_string(s)));
-        }
-    }
-    if sources.len() == kernel_files {
-        driver.push_str("(profile-start!)\n");
-    }
-    if gui {
-        driver.push_str("(st-gui!)\n");
+    // pilote toujours identique (image) : réglages et textes par les éléments de démarrage
+    let late = sources.len() - kernel.len() + files.len();
+    let mode = if gui {
+        2
     } else if interactive {
-        driver.push_str("(st-repl!)\n");
+        1
+    } else {
+        0
+    };
+    let mut boot: Vec<Vec<u8>> = vec![
+        format!(
+            "{heap} {} {mode} {} {late} {} {}",
+            world_template as u8,
+            kernel.len(),
+            after_smalltalk as u8,
+            bootstrap_smalltalk as u8
+        )
+        .into_bytes(),
+    ];
+    for (name, src) in &kernel {
+        boot.push(name.clone().into_bytes());
+        boot.push(src.clone().into_bytes());
     }
+    for s in &sources[kernel.len()..] {
+        boot.push(s.clone().into_bytes());
+    }
+    for f in &files {
+        boot.push(read(Path::new(f))?.into_bytes());
+    }
+    let driver = String::from("(st-cli-main!)\n");
     let mut srcs: Vec<&str> = runtime.iter().map(String::as_str).collect();
     srcs.push(&driver);
     let cells = (heap + (1 << 20)).max(1 << 23);
@@ -203,6 +264,21 @@ fn run() -> Result<ExitCode, String> {
     };
     let compiled = compile_many(&srcs, &opts).map_err(|e| e.to_string())?;
     let mut vm = compiled.vm(1 << 16).map_err(|e| e.to_string())?;
+    vm.set_boot_items(boot);
+    // image : seulement pour le noyau embarqué (un noyau --kernel sert aux essais de bootstrap)
+    let image_path = if image && kernel_dir_given.is_none() {
+        image_file(&compiled, heap, world_template, bootstrap_smalltalk)
+    } else {
+        None
+    };
+    if let Some((path, fingerprint)) = &image_path {
+        vm.set_image(vm::vm::ImageConfig {
+            path: path.clone(),
+            fingerprint: *fingerprint,
+            load: !rebuild_image,
+            save: true,
+        });
+    }
     vm.set_fs(Box::new(RealFs::default()));
     vm.attach_signals();
     if interactive {
@@ -219,6 +295,11 @@ fn run() -> Result<ExitCode, String> {
     } else {
         vm.run()
     };
+    if std::env::var("ST_IMAGE_VERBOSE").is_ok_and(|v| v == "1") {
+        for note in vm.image_notes() {
+            eprintln!("st: {note}");
+        }
+    }
     let mut out = std::io::stdout();
     let _ = out.write_all(&vm.text());
     let _ = out.flush();

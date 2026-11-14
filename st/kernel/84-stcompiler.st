@@ -1,0 +1,618 @@
+"Compilateur Smalltalk écrit en Smalltalk, étapes 4 et 5 : portées et génération de bytecodes.
+ StCompiler parcourt l'arbre (84-stast.st) comme le générateur du runtime (st/70-codegen.lisp)
+ et produit les mêmes CompiledMethod, octet pour octet : mêmes bytecodes (st/20-bytecode.lisp),
+ littéraux dans le même ordre (dédoublonnés par identité), même hauteur de pile, mêmes lignes,
+ mêmes noms de cases, mêmes méthodes rapides ; les globales inconnues sont créées au même moment.
+ Portées : un StFrame par vrai contexte (méthode ou bloc non inliné) ; les blocs inlinés
+ (ifTrue:, and:, whileTrue:, to:do: …) prennent des cases du frame englobant ; binds = pile des
+ liaisons visibles (nom, frame, case), tronquée en sortie de portée. Pas de retour non local.
+ Erreurs : la première est gardée (errorMessage, errorLine) et la génération continue, comme
+ dans le runtime ; le résultat est alors nil.
+ Mode vérification (checkMethod:ivars:classVars:globals:) : les noms sont résolus par des
+ tableaux de noms (modèle) au lieu des classes et des globales vivantes, rien n'est créé ni
+ installé ; une majuscule inconnue est un avertissement (warnings)."
+"opcodes (numéros de st/20-bytecode.lisp), partagés par l'assembleur et le générateur"
+Object subclass: StBytecodes [
+
+  PushSelf := 0. PushNil := 1. PushTrue := 2. PushFalse := 3. PushLit := 4. PushTemp := 5.
+  PushIvar := 6. PushGlobal := 7. PushOuter := 8. StoreTemp := 9. StoreIvar := 10.
+  StoreGlobal := 11. StoreOuter := 12. Pop := 13. Dup := 14. Send := 15. SuperSend := 16.
+  ReturnTop := 17. ReturnSelf := 18. BlockReturn := 19. Jump := 20. JumpFalse := 21.
+  JumpTrue := 22. PushBlock := 23. SendArith := 26.
+  "genre des opérandes de chaque opcode : 0 aucun, 1 un octet, 2 deux octets, 3 adresse sur 16 bits"
+  Kinds := #(0 0 0 0 1 1 1 1 2 1 1 1 2 0 0 2 2 0 0 0 3 3 3 1 0 0 2).
+  "opérations de SEND_ARITH (chemin rapide)"
+  ArithOps := #(#+ #- #< #> #<= #>= #= #~= #* #==).
+]
+
+StBytecodes subclass: StAssembler [
+  | nargs ntemps code lits depth maxDepth lines names |
+  StAssembler class >> nargs: n [ ^self new setNargs: n ]
+  StAssembler class >> arithIndexOf: aSymbol [ ^(ArithOps indexOf: aSymbol) - 1 ]
+  setNargs: n [
+    nargs := n. ntemps := 0.
+    code := OrderedCollection new. lits := OrderedCollection new.
+    depth := 0. maxDepth := 0.
+    lines := OrderedCollection new. names := OrderedCollection new
+  ]
+  ntemps: n [ ntemps := n ]
+  pc [ ^code size ]
+  depth [ ^depth ]
+  depth: n [ depth := n ]
+  "note la ligne (relative) des bytecodes émis à partir d'ici, si elle change"
+  noteLine: n [ (n > 0 and: [lines isEmpty or: [lines last ~= n]]) ifTrue: [lines add: code size; add: n] ]
+  "nom de la case idx du contexte"
+  name: aSymbol at: idx [ [names size <= idx] whileTrue: [names add: nil]. names at: idx + 1 put: aSymbol ]
+  "indice du littéral (ajouté s'il n'y est pas, par identité)"
+  literal: anObject [
+    1 to: lits size do: [:i | (lits at: i) == anObject ifTrue: [^i - 1]].
+    lits add: anObject.
+    ^lits size - 1
+  ]
+  delta: op y: y [
+    op <= PushOuter ifTrue: [^1].
+    op = PushBlock ifTrue: [^1].
+    op = Pop ifTrue: [^-1].
+    op = Dup ifTrue: [^1].
+    (op = Send or: [op = SuperSend]) ifTrue: [^0 - y].
+    op = SendArith ifTrue: [^-1].
+    (op = ReturnTop or: [op = BlockReturn]) ifTrue: [^-1].
+    (op = JumpFalse or: [op = JumpTrue]) ifTrue: [^-1].
+    ^0
+  ]
+  "émet op et ses opérandes ; rend la position (à partir de 0) du premier opérande"
+  op: op x: x y: y [
+    | k p |
+    k := Kinds at: op + 1.
+    code add: op.
+    p := code size.
+    k = 1 ifTrue: [code add: x].
+    k = 2 ifTrue: [code add: x; add: y].
+    k = 3 ifTrue: [code add: (x bitAnd: 255); add: (x bitShift: -8)].
+    depth := depth + (self delta: op y: y).
+    depth > maxDepth ifTrue: [maxDepth := depth].
+    ^p
+  ]
+  "saut en avant : adresse fixée par patch:"
+  jumpForward: op [ ^self op: op x: 0 y: 0 ]
+  patch: p [
+    | here |
+    here := code size.
+    code at: p + 1 put: (here bitAnd: 255).
+    code at: p + 2 put: (here bitShift: -8).
+    ^here
+  ]
+  "la CompiledMethod (sélecteur, classe) ; primitive 0, sans source"
+  finishSelector: sel class: owner [
+    | m bytes |
+    m := CompiledMethod basicNew.
+    bytes := ByteArray new: code size.
+    code doWithIndex: [:b :i | bytes at: i put: b].
+    m instVarAt: 1 put: nargs.
+    m instVarAt: 2 put: ntemps.
+    m instVarAt: 3 put: maxDepth + 2.
+    m instVarAt: 4 put: lits asArray.
+    m instVarAt: 5 put: bytes.
+    m instVarAt: 6 put: sel.
+    m instVarAt: 7 put: owner.
+    m instVarAt: 8 put: 0.
+    m instVarAt: 9 put: nil.
+    m instVarAt: 10 put: lines asArray.
+    m instVarAt: 11 put: (names collect: [:n | n isNil ifTrue: [nil] ifFalse: [n asString]]) asArray.
+    ^m
+  ]
+]
+
+"vrai contexte : son assembleur, le frame englobant, ses cases (arguments compris)"
+Object subclass: StFrame [
+  | asm parent nslots nargs isBlock |
+  StFrame class >> asm: a parent: f nargs: n block: aBoolean [ ^self new setAsm: a parent: f nargs: n block: aBoolean ]
+  setAsm: a parent: f nargs: n block: aBoolean [ asm := a. parent := f. nslots := n. nargs := n. isBlock := aBoolean ]
+  asm [ ^asm ]
+  parent [ ^parent ]
+  nslots [ ^nslots ]
+  nslots: n [ nslots := n ]
+  nargs [ ^nargs ]
+  isBlock [ ^isBlock ]
+]
+
+StBytecodes subclass: StCompiler [
+  | frame binds theClass ivars failed message line errorLine isDoIt baseLine depth checking checkClassVars checkGlobals warnings curAsm |
+  MaxDepth := 1000.
+  QuickSelf := -1. QuickGetter := -2. QuickSetter := -1000.
+
+  "--- entrées (texte)"
+  "compile la méthode (source GNU sel [ corps ] ou Smalltalk-80) dans aClass et l'installe ;
+   rend la CompiledMethod, ou un StCompileError (line, messageText) en cas d'erreur"
+  StCompiler class >> compile: aString in: aClass [ ^self compile: aString in: aClass install: true ]
+  StCompiler class >> compile: aString in: aClass install: aBoolean [
+    | node c m err |
+    node := [StParser parseMethod: aString] on: StParseError do: [:e | err := StCompileError line: e line message: e messageText. nil].
+    err isNil ifFalse: [^err].
+    c := self new.
+    m := c compileMethod: node in: aClass install: aBoolean.
+    ^m isNil ifTrue: [StCompileError line: c errorLine message: c errorMessage] ifFalse: [m]
+  ]
+  "do-it (| t | instructions) compilé dans aClass (accès aux variables d'instance du receveur) ;
+   rend la CompiledMethod (sélecteur #doit, texte en source) ou un StCompileError"
+  StCompiler class >> compileDoIt: aString in: aClass [
+    | node c m err |
+    node := [StParser parseDoIt: aString] on: StParseError do: [:e | err := StCompileError line: e line message: e messageText. nil].
+    err isNil ifFalse: [^err].
+    c := self new.
+    m := c compileDoItTemporaries: node temporaries statements: node statements in: aClass.
+    m isNil ifTrue: [^StCompileError line: c errorLine message: c errorMessage].
+    m instVarAt: 9 put: aString.
+    ^m
+  ]
+  "amorce par le compilateur Smalltalk (st --bootstrap smalltalk) : chaque méthode des classes du
+   noyau recompilée et réinstallée depuis le texte d'origine de son fichier (les Eval ne sont pas
+   réexécutés) ; rend le nombre de méthodes, ou signale la première erreur"
+  StCompiler class >> recompileKernel [
+    | n |
+    n := 0.
+    World kernelFileNames do: [:f |
+      (StParser parseProgram: (World kernelSource: f)) items do: [:it |
+        (it isKindOf: StClassNode) ifTrue: [| cls |
+          cls := (self primGlobalAt: it name create: false) value.
+          it methods do: [:m | | target c |
+            target := (it kind == #classExtend or: [m classSide]) ifTrue: [cls class] ifFalse: [cls].
+            c := self new.
+            (c compileMethod: m in: target install: true) isNil
+              ifTrue: [self error: f , ' : ' , c errorMessage].
+            n := n + 1]]]].
+    ^n
+  ]
+  StCompiler class >> primGlobalAt: aName create: aBoolean [ <primitive: 237> ^self error: 'primGlobalAt:create: needs a name' ]
+  "oracle : la méthode compilée par le compilateur du runtime (st/70-codegen.lisp) sans être
+   installée, ou #(ligne message)"
+  StCompiler class >> primLispCompile: aString in: aClass [ <primitive: 239> ^self error: 'primLispCompile:in: needs a String and a class' ]
+
+  errorMessage [ ^message ]
+  errorLine [ ^errorLine ]
+  failed [ ^failed ]
+  warnings [ ^warnings ]
+
+  "--- état"
+  reset: aClass [
+    depth := 0. failed := false. message := nil. line := 0. errorLine := 0.
+    theClass := aClass.
+    ivars := (aClass isNil or: [aClass class == Metaclass]) ifTrue: [nil] ifFalse: [aClass instVarAt: 7].
+    binds := OrderedCollection new.
+    checking := false. warnings := OrderedCollection new
+  ]
+  fail: msg [ failed ifFalse: [failed := true. message := msg. errorLine := line]. ^nil ]
+  asm [ ^curAsm ]
+  "frame courant (et son assembleur)"
+  frame: aFrame [ frame := aFrame. curAsm := aFrame isNil ifTrue: [nil] ifFalse: [aFrame asm] ]
+  emit: op [ ^self emit: op x: 0 y: 0 ]
+  emit: op x: x [ ^self emit: op x: x y: 0 ]
+  emit: op x: x y: y [
+    line > 0 ifTrue: [curAsm noteLine: (1 max: 1 + (line - baseLine))].
+    ^curAsm op: op x: x y: y
+  ]
+  literal: anObject [ | i | i := self asm literal: anObject. i > 255 ifTrue: [self fail: 'too many literals']. ^i ]
+  emitLiteral: anObject [ ^self emit: PushLit x: (self literal: anObject) ]
+  allocSlot [
+    | i |
+    i := frame nslots.
+    i >= 255 ifTrue: [self fail: 'too many temporaries'].
+    frame nslots: i + 1.
+    ^i
+  ]
+  bind: aSymbol frame: aFrame index: idx [
+    aFrame asm name: aSymbol at: idx.
+    binds add: {aSymbol. aFrame. idx}
+  ]
+  declare: names [ names do: [:n | self bind: n frame: frame index: self allocSlot] ]
+  findBind: aSymbol [ binds size to: 1 by: -1 do: [:i | ((binds at: i) at: 1) == aSymbol ifTrue: [^binds at: i]]. ^nil ]
+  truncateBinds: n [ [binds size > n] whileTrue: [binds removeLast] ]
+  frameDepth: target [ | f d | f := frame. d := 0. [f ~~ target and: [f notNil]] whileTrue: [f := f parent. d := d + 1]. ^d ]
+  "même nom (Symbol ou String : mêmes octets ; sans allocation)"
+  name: a is: b [ ^a == b or: [a size = b size and: [(a primCompare: b) = 0]] ]
+  "indice (à partir de 0) de la variable d'instance, ou -1"
+  ivarIndex: aSymbol [
+    | found |
+    found := -1.
+    ivars isNil ifFalse: [1 to: ivars size do: [:i | (self name: (ivars at: i) is: aSymbol) ifTrue: [found := i - 1]]].
+    ^found
+  ]
+  "classe dont dépendent les variables de classe (l'instance d'une métaclasse)"
+  classVarClass [ ^theClass class == Metaclass ifTrue: [theClass instVarAt: 6] ifFalse: [theClass] ]
+  "Association de la variable de classe (chaîne des superclasses), ou nil"
+  classVarAt: aSymbol [
+    | c d |
+    c := self classVarClass.
+    [c notNil] whileTrue: [
+      d := c instVarAt: 8.
+      d isNil ifFalse: [d size to: 1 by: -1 do: [:i | (self name: (d at: i) key is: aSymbol) ifTrue: [^d at: i]]].
+      c := c instVarAt: 1].
+    ^nil
+  ]
+
+  "--- variables"
+  genVariable: aSymbol [
+    | b i |
+    b := self findBind: aSymbol.
+    aSymbol == #self ifTrue: [^self emit: PushSelf].
+    aSymbol == #nil ifTrue: [^self emit: PushNil].
+    aSymbol == #true ifTrue: [^self emit: PushTrue].
+    aSymbol == #false ifTrue: [^self emit: PushFalse].
+    aSymbol == #super ifTrue: [self fail: 'super must be a message receiver'. ^self emit: PushNil].
+    b isNil ifFalse: [
+      (b at: 2) == frame ifTrue: [^self emit: PushTemp x: (b at: 3)].
+      ^self emit: PushOuter x: (self frameDepth: (b at: 2)) y: (b at: 3)].
+    i := self ivarIndex: aSymbol.
+    i >= 0 ifTrue: [^self emit: PushIvar x: i].
+    ^self emit: PushGlobal x: (self literal: (self globalAssociation: aSymbol))
+  ]
+  "la valeur à stocker est au sommet de la pile (non dépilée)"
+  genStore: aSymbol [
+    | b i |
+    b := self findBind: aSymbol.
+    (#(#self #super #nil #true #false) includes: aSymbol) ifTrue: [^self fail: 'cannot assign to a pseudo-variable'].
+    b isNil ifFalse: [
+      (b at: 2) == frame ifTrue: [^self emit: StoreTemp x: (b at: 3)].
+      ^self emit: StoreOuter x: (self frameDepth: (b at: 2)) y: (b at: 3)].
+    i := self ivarIndex: aSymbol.
+    i >= 0 ifTrue: [^self emit: StoreIvar x: i].
+    ^self emit: StoreGlobal x: (self literal: (self globalAssociation: aSymbol))
+  ]
+  isUppercase: aSymbol [ | c | c := aSymbol first value. ^c >= 65 and: [c <= 90] ]
+  "Association d'une variable de classe ou d'une globale (créée selon le contexte)"
+  globalAssociation: aSymbol [
+    | a |
+    checking ifTrue: [^self checkAssociation: aSymbol].
+    a := self classVarAt: aSymbol.
+    a isNil ifFalse: [^a].
+    a := StCompiler primGlobalAt: aSymbol create: false.
+    a isNil ifFalse: [^a].
+    ((self isUppercase: aSymbol) or: [isDoIt]) ifTrue: [^StCompiler primGlobalAt: aSymbol create: true].
+    ^self fail: 'undefined variable ' , aSymbol
+  ]
+  checkAssociation: aSymbol [
+    | s |
+    s := aSymbol asString.
+    (checkClassVars anySatisfy: [:n | self name: n is: aSymbol]) ifTrue: [^nil].
+    (checkGlobals anySatisfy: [:n | self name: n is: aSymbol]) ifTrue: [^nil].
+    (self isUppercase: aSymbol) ifTrue: [(warnings anySatisfy: [:w | w = s]) ifFalse: [warnings add: s]. ^nil].
+    ^self fail: 'undefined variable ' , aSymbol
+  ]
+
+  "--- littéraux (un objet neuf à chaque fois, comme literal-of du runtime)"
+  literalOf: aNode [
+    | v a |
+    aNode isLiteralArray ifTrue: [
+      aNode isByteArray ifTrue: [
+        a := ByteArray new: aNode contents size.
+        aNode contents doWithIndex: [:n :i | a at: i put: n value].
+        ^a].
+      a := Array new: aNode contents size.
+      aNode contents doWithIndex: [:n :i | a at: i put: (self literalOf: n)].
+      ^a].
+    v := aNode value.
+    (v isString and: [v isSymbol not]) ifTrue: [^v copy].
+    ^v
+  ]
+
+  "--- expressions"
+  genExpression: aNode [
+    depth := depth + 1.
+    depth > MaxDepth
+      ifTrue: [self fail: 'expression too deep']
+      ifFalse: [self genExpression1: aNode].
+    depth := depth - 1
+  ]
+  genExpression1: aNode [
+    line := aNode line.
+    aNode isLiteral ifTrue: [^self emitLiteral: (self literalOf: aNode)].
+    aNode isVariable ifTrue: [^self genVariable: aNode name].
+    aNode isAssignment ifTrue: [self genExpression: aNode value. ^self genStore: aNode variable name].
+    aNode isMessage ifTrue: [^self genSend: aNode].
+    aNode isCascade ifTrue: [^self genCascade: aNode].
+    aNode isBlock ifTrue: [^self genBlock: aNode].
+    aNode isBrace ifTrue: [^self genBrace: aNode].
+    self fail: 'bad expression'.
+    ^self emit: PushNil
+  ]
+  genArguments: nodes [ nodes do: [:n | self genExpression: n] ]
+  isSuper: aNode [ ^aNode isVariable and: [aNode name == #super] ]
+  genSendTo: rcv selector: sel arguments: args [
+    | sup |
+    sup := self isSuper: rcv.
+    sup ifTrue: [self emit: PushSelf] ifFalse: [self genExpression: rcv].
+    self genArguments: args.
+    self emitSend: sel argc: args size sup: sup
+  ]
+  "SEND_ARITH pour les sélecteurs binaires à chemin rapide"
+  emitSend: sel argc: argc sup: sup [
+    | k |
+    k := (sup or: [argc ~= 1]) ifTrue: [-1] ifFalse: [StAssembler arithIndexOf: sel].
+    sup ifTrue: [^self emit: SuperSend x: (self literal: sel) y: argc].
+    k >= 0 ifTrue: [^self emit: SendArith x: (self literal: sel) y: k].
+    ^self emit: Send x: (self literal: sel) y: argc
+  ]
+  genSend: aNode [
+    (self genInline: aNode) ifFalse: [self genSendTo: aNode receiver selector: aNode selector arguments: aNode arguments]
+  ]
+  genCascade: aNode [
+    | msgs rcv sup last |
+    msgs := aNode messages. rcv := aNode receiver.
+    sup := self isSuper: rcv.
+    sup ifTrue: [self emit: PushSelf] ifFalse: [self genExpression: rcv].
+    last := msgs size.
+    msgs doWithIndex: [:m :i |
+      i < last ifTrue: [self emit: Dup].
+      self genArguments: m arguments.
+      self emit: (sup ifTrue: [SuperSend] ifFalse: [Send]) x: (self literal: m selector) y: m arguments size.
+      i < last ifTrue: [self emit: Pop]]
+  ]
+  "{a. b} : Array basicNew: n puis basicAt:put:"
+  genBrace: aNode [
+    self emit: PushGlobal x: (self literal: (StCompiler primGlobalAt: #Array create: true)).
+    self emitLiteral: aNode elements size.
+    self emit: Send x: (self literal: #basicNew:) y: 1.
+    aNode elements doWithIndex: [:e :i |
+      self emit: Dup.
+      self emitLiteral: i.
+      self genExpression: e.
+      self emit: Send x: (self literal: #basicAt:put:) y: 2.
+      self emit: Pop]
+  ]
+
+  "--- instructions et corps"
+  "instruction : valeur dépilée ; vrai si c'était un ^"
+  genStatement: aNode [
+    aNode isReturn ifTrue: [self genReturn: aNode. ^true].
+    self genExpression: aNode.
+    self emit: Pop.
+    ^false
+  ]
+  genReturn: aNode [
+    line := aNode line.
+    frame isBlock ifTrue: [self fail: '^ is not allowed inside a block (no non-local return)'].
+    self genExpression: aNode value.
+    self emit: ReturnTop
+  ]
+  "instructions dont la dernière laisse sa valeur (nil si vide ou si c'est un ^)"
+  genBodyValue: stmts [
+    | n |
+    n := stmts size.
+    n = 0 ifTrue: [^self emit: PushNil].
+    1 to: n - 1 do: [:i | self genStatement: (stmts at: i)].
+    stmts last isReturn
+      ifTrue: [self genReturn: stmts last. self emit: PushNil]
+      ifFalse: [self genExpression: stmts last]
+  ]
+  "bloc inliné (sans paramètre) : laisse sa valeur"
+  genInlineBody: aBlockNode [
+    | mark |
+    mark := binds size.
+    self declare: aBlockNode body temporaryNames.
+    self genBodyValue: aBlockNode body statements.
+    self truncateBinds: mark
+  ]
+
+  "--- vrais blocs"
+  genBlock: aNode [
+    | params saved mark a f m |
+    params := aNode argumentNames.
+    saved := frame. mark := binds size.
+    a := StAssembler nargs: params size.
+    f := StFrame asm: a parent: saved nargs: params size block: true.
+    self frame: f.
+    params doWithIndex: [:p :i | self bind: p frame: f index: i - 1].
+    self declare: aNode body temporaryNames.
+    self genBodyValue: aNode body statements.
+    self emit: BlockReturn.
+    a ntemps: f nslots - params size.
+    m := a finishSelector: nil class: theClass.
+    self frame: saved.
+    self truncateBinds: mark.
+    self emit: PushBlock x: (self literal: m)
+  ]
+
+  "--- structures de contrôle inlinées"
+  isLiteralBlock: aNode args: n [ ^aNode isBlock and: [aNode numArgs = n] ]
+  argument: aNode at: i isBlock: n [ ^self isLiteralBlock: (aNode arguments at: i) args: n ]
+  genIf: rcv then: tb else: fb [
+    | jf d je |
+    self genExpression: rcv.
+    jf := self asm jumpForward: JumpFalse.
+    d := self asm depth.
+    tb isNil ifTrue: [self emit: PushNil] ifFalse: [self genInlineBody: tb].
+    je := self asm jumpForward: Jump.
+    self asm depth: d.
+    self asm patch: jf.
+    fb isNil ifTrue: [self emit: PushNil] ifFalse: [self genInlineBody: fb].
+    self asm patch: je
+  ]
+  "and: / or: : jop = saut quand le receveur décide, result = valeur alors"
+  genShort: rcv block: blk jump: jop result: result [
+    | j d je |
+    self genExpression: rcv.
+    j := self asm jumpForward: jop.
+    d := self asm depth.
+    self genInlineBody: blk.
+    je := self asm jumpForward: Jump.
+    self asm depth: d.
+    self asm patch: j.
+    self emit: result.
+    self asm patch: je
+  ]
+  genWhile: condBlock body: bodyBlock jump: jop [
+    | top jx |
+    top := self asm pc.
+    self genInlineBody: condBlock.
+    jx := self asm jumpForward: jop.
+    bodyBlock isNil ifFalse: [self genInlineBody: bodyBlock. self emit: Pop].
+    self emit: Jump x: top.
+    self asm patch: jx.
+    self emit: PushNil
+  ]
+  genWhile0: condBlock jump: jop [
+    | top |
+    top := self asm pc.
+    self genInlineBody: condBlock.
+    self emit: jop x: top.
+    self emit: PushNil
+  ]
+  genRepeat: aBlock [
+    | top |
+    top := self asm pc.
+    self genInlineBody: aBlock.
+    self emit: Pop.
+    self emit: Jump x: top.
+    self emit: PushNil
+  ]
+  "rcv to: limit [by: step] do: [:i | …] ; step = entier littéral"
+  genTo: rcv limit: limit step: step block: blk [
+    | mark i lim top jx |
+    mark := binds size.
+    i := self allocSlot.
+    lim := self allocSlot.
+    self genExpression: rcv.
+    self emit: StoreTemp x: i.
+    self emit: Pop.
+    self genExpression: limit.
+    self emit: StoreTemp x: lim.
+    self emit: Pop.
+    top := self asm pc.
+    self emit: PushTemp x: i.
+    self emit: PushTemp x: lim.
+    self emitSend: (step > 0 ifTrue: [#<=] ifFalse: [#>=]) argc: 1 sup: false.
+    jx := self asm jumpForward: JumpFalse.
+    self bind: blk argumentNames first frame: frame index: i.
+    self genInlineBody: blk.
+    self emit: Pop.
+    self emit: PushTemp x: i.
+    self emitLiteral: step.
+    self emitSend: #+ argc: 1 sup: false.
+    self emit: StoreTemp x: i.
+    self emit: Pop.
+    self emit: Jump x: top.
+    self asm patch: jx.
+    self emit: PushNil.
+    self truncateBinds: mark
+  ]
+  "tente d'inliner l'envoi ; vrai si c'est fait"
+  genInline: aNode [
+    | rcv sel args step |
+    rcv := aNode receiver. sel := aNode selector. args := aNode arguments.
+    (sel == #ifTrue: and: [self argument: aNode at: 1 isBlock: 0]) ifTrue: [self genIf: rcv then: args first else: nil. ^true].
+    (sel == #ifFalse: and: [self argument: aNode at: 1 isBlock: 0]) ifTrue: [self genIf: rcv then: nil else: args first. ^true].
+    (sel == #ifTrue:ifFalse: and: [(self argument: aNode at: 1 isBlock: 0) and: [self argument: aNode at: 2 isBlock: 0]])
+      ifTrue: [self genIf: rcv then: args first else: args last. ^true].
+    (sel == #ifFalse:ifTrue: and: [(self argument: aNode at: 1 isBlock: 0) and: [self argument: aNode at: 2 isBlock: 0]])
+      ifTrue: [self genIf: rcv then: args last else: args first. ^true].
+    (sel == #and: and: [self argument: aNode at: 1 isBlock: 0])
+      ifTrue: [self genShort: rcv block: args first jump: JumpFalse result: PushFalse. ^true].
+    (sel == #or: and: [self argument: aNode at: 1 isBlock: 0])
+      ifTrue: [self genShort: rcv block: args first jump: JumpTrue result: PushTrue. ^true].
+    (sel == #whileTrue: and: [(self isLiteralBlock: rcv args: 0) and: [self argument: aNode at: 1 isBlock: 0]])
+      ifTrue: [self genWhile: rcv body: args first jump: JumpFalse. ^true].
+    (sel == #whileFalse: and: [(self isLiteralBlock: rcv args: 0) and: [self argument: aNode at: 1 isBlock: 0]])
+      ifTrue: [self genWhile: rcv body: args first jump: JumpTrue. ^true].
+    (sel == #whileTrue and: [self isLiteralBlock: rcv args: 0]) ifTrue: [self genWhile0: rcv jump: JumpTrue. ^true].
+    (sel == #whileFalse and: [self isLiteralBlock: rcv args: 0]) ifTrue: [self genWhile0: rcv jump: JumpFalse. ^true].
+    (sel == #repeat and: [self isLiteralBlock: rcv args: 0]) ifTrue: [self genRepeat: rcv. ^true].
+    (sel == #to:do: and: [self argument: aNode at: 2 isBlock: 1])
+      ifTrue: [self genTo: rcv limit: args first step: 1 block: args last. ^true].
+    (sel == #to:by:do: and: [(self argument: aNode at: 3 isBlock: 1) and: [(args at: 2) isLiteral
+        and: [(args at: 2) isLiteralArray not and: [(args at: 2) value isInteger and: [(args at: 2) value ~= 0]]]]])
+      ifTrue: [self genTo: rcv limit: args first step: (args at: 2) value block: args last. ^true].
+    ^false
+  ]
+
+  "--- méthodes"
+  "méthode rapide (exécutée sans contexte) : -1 corps vide ou ^self, -2 - i ^ivar,
+   -1000 - i ivar := argument ; 0 sinon"
+  quickKindOf: m [
+    | code n size op0 op1 op2 |
+    code := m instVarAt: 5. n := m instVarAt: 1.
+    size := code size.
+    op0 := code at: 1.
+    op1 := size > 1 ifTrue: [code at: 2] ifFalse: [-1].
+    op2 := size > 2 ifTrue: [code at: 3] ifFalse: [-1].
+    op0 = ReturnSelf ifTrue: [^QuickSelf].
+    (op0 = PushSelf and: [op1 = ReturnTop]) ifTrue: [^QuickSelf].
+    (n = 0 and: [op0 = PushIvar and: [op2 = ReturnTop]]) ifTrue: [^QuickGetter - op1].
+    (n = 1 and: [size >= 7 and: [op0 = PushTemp and: [op1 = 0 and: [op2 = StoreIvar
+        and: [(code at: 5) = Pop and: [(code at: 6) = ReturnSelf]]]]]])
+      ifTrue: [^QuickSetter - (code at: 4)].
+    ^0
+  ]
+  "corps d'une méthode dans un frame neuf : arguments, temporaires, instructions, ^self"
+  genMethodBody: aMethodNode [
+    | params a |
+    params := aMethodNode argumentNames.
+    a := StAssembler nargs: params size.
+    self frame: (StFrame asm: a parent: nil nargs: params size block: false).
+    params doWithIndex: [:p :i | self bind: p frame: frame index: i - 1].
+    self declare: aMethodNode body temporaryNames.
+    aMethodNode body statements do: [:s | self genStatement: s].
+    self emit: ReturnSelf.
+    a ntemps: frame nslots - params size.
+    ^a
+  ]
+  "compile la méthode dans aClass ; l'installe si install ; rend la CompiledMethod ou nil
+   (errorMessage, errorLine)"
+  compileMethod: aMethodNode in: aClass install: install [
+    | a cm |
+    self reset: aClass.
+    isDoIt := false.
+    baseLine := aMethodNode line.
+    a := self genMethodBody: aMethodNode.
+    failed ifTrue: [^nil].
+    cm := a finishSelector: aMethodNode selector class: aClass.
+    cm instVarAt: 8 put: aMethodNode primitive.
+    aMethodNode primitive = 0 ifTrue: [cm instVarAt: 8 put: (self quickKindOf: cm)].
+    aMethodNode source isNil ifFalse: [cm instVarAt: 9 put: aMethodNode source].
+    install ifTrue: [aClass primInstall: cm selector: aMethodNode selector].
+    ^cm
+  ]
+  "instructions d'un Eval ou d'un do-it comme méthode #doit de aClass qui rend la valeur de la
+   dernière ; une minuscule inconnue y est une globale"
+  compileDoItTemporaries: temps statements: stmts in: aClass [
+    | a |
+    self reset: aClass.
+    isDoIt := true.
+    baseLine := 1.
+    a := StAssembler nargs: 0.
+    self frame: (StFrame asm: a parent: nil nargs: 0 block: false).
+    self declare: (temps collect: [:v | v isSymbol ifTrue: [v] ifFalse: [v name]]).
+    self genBodyValue: stmts.
+    self emit: ReturnTop.
+    a ntemps: frame nslots.
+    failed ifTrue: [^nil].
+    ^a finishSelector: #doit class: aClass
+  ]
+  "vérifie la méthode contre un modèle (tableaux de noms) ; vrai si elle est correcte (sinon
+   errorMessage, errorLine) ; avertissements dans warnings ; le code est jeté"
+  checkMethod: aMethodNode ivars: ivarNames classVars: cvarNames globals: globalNames [
+    self reset: nil.
+    ivars := ivarNames.
+    checking := true.
+    checkClassVars := cvarNames.
+    checkGlobals := globalNames.
+    isDoIt := false.
+    baseLine := aMethodNode line.
+    self genMethodBody: aMethodNode.
+    ^failed not
+  ]
+]
+
+Error subclass: StCompileError [
+  | line |
+  StCompileError class >> line: n message: aString [ ^self new setLine: n message: aString ]
+  setLine: n message: aString [ line := n. self messageText: aString ]
+  line [ ^line ]
+  isCompileError [ ^true ]
+]
+
+Object extend [ isCompileError [ ^false ] ]
+
+Behavior extend [
+  "installe une méthode (table des méthodes, cache vidé) ; prim 238"
+  primInstall: aMethod selector: aSymbol [ <primitive: 238> ^self error: 'primInstall:selector: failed' ]
+]

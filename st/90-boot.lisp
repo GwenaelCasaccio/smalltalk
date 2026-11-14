@@ -1,0 +1,90 @@
+; Démarrage de la CLI `st` avec une image sur disque (src/image.rs).
+; Le pilote est toujours le même texte (`(st-cli-main!)`) : les
+; adresses des fonctions sont rangées dans la mémoire, le code doit être identique d'une exécution
+; à l'autre. Ce qui change (réglages, noyau, extensions, fichiers) arrive par les éléments de
+; démarrage (Sys BOOT_ITEM) :
+;   0 : « tas modèle mode nk nl après amorce » (entiers : taille d'un demi-espace, 1 = modèle des
+;       conteneurs, mode 0 fichiers / 1 REPL / 2 bureau, nk fichiers du noyau, nl textes chargés
+;       ensuite, compilateur après le démarrage 1 Smalltalk / 0 runtime, amorce 1 : méthodes du
+;       noyau recompilées par le compilateur Smalltalk avant l'image)
+;   1 .. 2nk : nom puis source de chaque fichier du noyau
+;   2nk+1 .. : textes chargés après le noyau (globales du système, extensions, fichiers)
+; Image (Sys IMAGE_LOAD) : si une image valide de ce programme existe, la mémoire et l'état de la
+; VM sont rétablis et le noyau n'est pas rechargé ; sinon le noyau est chargé puis l'image écrite
+; (IMAGE_SAVE, après une collecte : le demi-espace inactif et la fin libre du tas ne sont pas
+; sauvés).
+
+; repère du profileur (`st --profile`) : le comptage commence à son premier appel (return :
+; jamais inliné, l'appel doit rester)
+(define (profile-start!) (return 0))
+
+(define boot-op-load 58)
+(define boot-op-save 59)
+(define boot-op-item 60)
+(define boot-op-fetch 21)
+
+; élément de démarrage n (chaîne C allouée), ou 0
+(define (boot-item n)
+  (let ((b (sb-new)))
+    (sb-int! b n)
+    (let ((len (sys boot-op-item (sb-str b) (sb-len b) 0 0)))
+      (if (< len 0)
+          0
+          (let ((buf (xmalloc (+ len 1))))
+            (sys boot-op-fetch buf len 0 0)
+            (aset! u8 buf len 0)
+            buf)))))
+
+; k-ième entier (à partir de 0) d'une chaîne C d'entiers séparés par des blancs
+(define (boot-int s k)
+  (let ((i 0) (n 0) (v 0) (neg 0) (in 0) (r 0) (done 0))
+    (while (and (not done) (!= (load u8 (+ s i)) 0))
+      (let ((c (load u8 (+ s i))))
+        (if (or (= c 32) (= c 9) (= c 10))
+            (if in
+                (begin
+                  (if (= n k) (begin (set! r (if neg (- 0 v) v)) (set! done 1)))
+                  (set! n (+ n 1)) (set! in 0) (set! v 0) (set! neg 0)))
+            (begin
+              (set! in 1)
+              (if (= c 45) (set! neg 1) (set! v (+ (* v 10) (- c 48)))))))
+      (set! i (+ i 1)))
+    (if (and (not done) in (= n k)) (set! r (if neg (- 0 v) v)))
+    r))
+
+(define (boot-image-load!)
+  (let ((b (sb-new)))
+    (sb-int! b heap-ptr)
+    (sys boot-op-load (sb-str b) (sb-len b) 0 0)))
+
+(define (boot-image-save!)
+  (gc!)
+  (let ((b (sb-new)))
+    (sb-int! b heap-ptr)
+    (sb-putc! b 32) (sb-int! b om-other) (sb-putc! b 32) (sb-int! b (+ om-other om-size))
+    (sb-putc! b 32) (sb-int! b om-free) (sb-putc! b 32) (sb-int! b om-limit)
+    (sys boot-op-save (sb-str b) (sb-len b) 0 0)))
+
+(define (st-cli-main!)
+  (let ((cfg (boot-item 0)))
+    (let ((heap (boot-int cfg 0)) (tmpl (boot-int cfg 1)) (mode (boot-int cfg 2))
+          (nk (boot-int cfg 3)) (nl (boot-int cfg 4)) (after (boot-int cfg 5)) (amorce (boot-int cfg 6)))
+      (if (= (boot-image-load!) 0)
+          (begin
+            (om-init! heap)
+            (if (= tmpl 0) (set! st-boot-template 0))
+            (let ((i 0))
+              (while (< i nk)
+                (if (= (st-load-kernel! (boot-item (+ 1 (* 2 i))) (boot-item (+ 2 (* 2 i)))) 0) (trap 9))
+                (set! i (+ i 1))))
+            (if (= amorce 1) (st-send0 (oop-at (global-find "StCompiler") 1) (st-symbol "recompileKernel")))
+            (boot-image-save!)))
+      ; compilateur des sources après le démarrage (Compiler useSmalltalk:)
+      (set! st-compiler (if (= after 1) 1 0))
+      (profile-start!)
+      (let ((i 0))
+        (while (< i nl)
+          (if (= (st-load! (boot-item (+ 1 (* 2 nk) i))) 0) (trap 9))
+          (set! i (+ i 1))))
+      (cond ((= mode 2) (st-gui!))
+            ((= mode 1) (st-repl!))))))

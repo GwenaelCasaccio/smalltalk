@@ -1,0 +1,42 @@
+true
+true
+true
+(1 'undefined variable zork' )
+(1 'cannot assign to a pseudo-variable' )
+(1 'super must be a message receiver' )
+(1 '^ is not allowed inside a block (no non-local return)' )
+(1 'cannot assign to a pseudo-variable' )
+(4 'undefined variable qux' )
+(1 'too many literals' )
+(1 '')' expected' )
+(1 'parameter name expected' )
+#foo
+(5050 2432902008176640000 (10 20 ) 16 (1 2 ) 'a CgSub!' )
+(7 0 0 )
+q1 [ ] -> -1
+q2 [ ^self ] -> -1
+q3 [ ^b ] -> -3
+q4: v [ b := v ] -> 0
+q5 [ ^1 ] -> 0
+'| t | t := 3. t + 4' true
+'^1' true
+'' true
+'a := 5. b' true
+'cgDoItGlobal := 3. cgDoItGlobal + 1' true
+'self foo: [:x | x]' true
+'1 +' true
+'[:x | ^x]' true
+14
+foo [ ^a + b ] true (#ok #foo 'foo [ ^a + b ]' () )
+foo [ ^zork ] true (#error 1 'undefined variable zork' )
+foo [ ^Zork + Bar + Zork ] true (#ok #foo 'foo [ ^Zork + Bar + Zork ]' ('Zork' 'Bar' ) )
+foo [ ^K + Smalltalk ] true (#ok #foo 'foo [ ^K + Smalltalk ]' () )
+foo [ q := 1 ] true (#error 1 'undefined variable q' )
+foo [ ^self := 1 ] true (#error 1 'cannot assign to a pseudo-variable' )
+OrderedCollection true
+OrderedCollection class true
+StParser true
+StParser class true
+CgCheck true
+CgCheck class true
+'fin'

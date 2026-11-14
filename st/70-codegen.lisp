@@ -523,6 +523,9 @@
   (set! cg-check 0)
   (not cg-failed))
 
+; 1 : compile-method! n'installe pas la méthode (oracle du compilateur Smalltalk, prim 239)
+(define cg-no-install 0)
+
 ; compile et installe la méthode `m` (n-method) dans `class` ; renvoie la CompiledMethod ou 0
 (define (compile-method! class m)
   (cg-reset! class)
@@ -548,7 +551,7 @@
             (oop-at-put! cm m-prim (st-int (node-e m)))
             (if (= (node-e m) 0) (oop-at-put! cm m-prim (st-int (quick-kind cm))))
             (if (!= (node-g m) 0) (oop-at-put! cm m-source (st-string (node-g m))))
-            (class-add-method! class (st-symbol (node-a m)) cm)
+            (if (not cg-no-install) (class-add-method! class (st-symbol (node-a m)) cm))
             cm)))))
 
 ; compile des instructions d'un `Eval` ou d'une instruction isolée comme méthode de UndefinedObject

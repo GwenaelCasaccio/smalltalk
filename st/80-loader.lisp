@@ -159,8 +159,18 @@
       ((= k n-eval) (run-doit! (node-a it) (node-b it)))
       ((= k n-class) (load-class! it)))))
 
-; charge un texte source ; renvoie 1 si tout s'est bien passé
+; charge un texte source ; renvoie 1 si tout s'est bien passé ; avec le compilateur Smalltalk
+; (st-compiler, hors d'un monde), par StLoader class>>load:
 (define (st-load! src)
+  (if (and (= st-compiler 1) (= world-cur 0))
+      (st-load-by-smalltalk! src)
+      (st-load-lisp! src)))
+
+(define (st-load-by-smalltalk! src)
+  (let ((r (st-send1 (oop-at (global-find "StLoader") 1) (st-symbol "load:") (st-string src))))
+    (if (or st-quit (and (= r st-true) (= st-abort 0))) 1 0)))
+
+(define (st-load-lisp! src)
   (set! load-ok 1)
   (let ((items (parse-program src)))
     (if (= items 0)

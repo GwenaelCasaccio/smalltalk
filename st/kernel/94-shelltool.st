@@ -144,7 +144,10 @@ Object subclass: ShellBlock [
   scroll [ ^scroll ]
   scroll: n [ scroll := n max: 0 ]
   variableName [ ^'_' , number printString ]
-  started: aJob [ job := aJob. state := #running. start := Delay millisecondClock ]
+  "lancement : l'état passe à #running avant que le calcul ne parte (il peut finir avant que
+   ToolJob ne rende la main : finish: est alors déjà passé, started: ne change plus l'état)"
+  starting [ state := #running. start := Delay millisecondClock ]
+  started: aJob [ state == #running ifTrue: [job := aJob] ]
   "résultat d'une évaluation déjà faite (REPL au premier plan)"
   finishWith: anObject [
     start := stop := Delay millisecondClock.
@@ -160,6 +163,7 @@ Object subclass: ShellBlock [
       self finish: r preview: (ShellTool previewOf: r)] newProcess.
     p priority: Processor userSchedulingPriority.
     p name: 'bloc ' , number printString.
+    self starting.
     self started: (ProcessJob on: p).
     p resume
   ]
@@ -700,6 +704,7 @@ Object subclass: ShellTool [
     env0 := Dictionary new.
     keep keysAndValuesDo: [:k :x | env0 at: k put: x].
     b envAtLaunch: env0.
+    b starting.
     b started: (ToolJob run: [| r env |
         env := Processor activeProcess environment.
         env0 keysAndValuesDo: [:k :v | env at: k put: v].

@@ -568,7 +568,15 @@
       (sb-puts! b (vec-get v i))
       (set! i (+ i 1)))))
 
+; 1 : chaque nœud est précédé de `@ligne ` et les sources gardées (champ g des méthodes, Eval,
+; instructions, variables de classe) suivent entre accolades (oracle du parser Smalltalk, prim 236)
+(define dump-lines 0)
+
+(define (dump-source! b n)
+  (if (and dump-lines (node-g n)) (begin (sb-puts! b " {") (sb-puts! b (node-g n)) (sb-putc! b 125))))
+
 (define (dump! b n)
+  (if dump-lines (begin (sb-putc! b 64) (sb-int! b (node-line n)) (sb-putc! b 32)))
   (let ((k (node-kind n)))
     (cond
       ((= k n-int) (sb-int! b (node-a n)))
@@ -617,9 +625,10 @@
        (sb-puts! b ")")
        (if (!= (node-e n) 0) (begin (sb-puts! b " prim ") (sb-int! b (node-e n))))
        (dump-list! b (node-d n))
+       (dump-source! b n)
        (sb-putc! b 41))
       ((= k n-ivars) (sb-puts! b "(ivars ") (dump-names! b (node-a n)) (sb-putc! b 41))
-      ((= k n-cvar) (sb-puts! b "(cvar ") (sb-puts! b (node-a n)) (sb-putc! b 32) (dump! b (node-b n)) (sb-putc! b 41))
+      ((= k n-cvar) (sb-puts! b "(cvar ") (sb-puts! b (node-a n)) (sb-putc! b 32) (dump! b (node-b n)) (dump-source! b n) (sb-putc! b 41))
       ((= k n-class)
        (sb-puts! b "(class ")
        (sb-puts! b (node-b n))
@@ -633,9 +642,30 @@
        (dump-names! b (node-a n))
        (sb-puts! b ")")
        (dump-list! b (node-b n))
+       (dump-source! b n)
        (sb-putc! b 41))
-      ((= k n-doit) (sb-puts! b "(doit ") (dump! b (node-a n)) (sb-putc! b 41))
+      ((= k n-doit) (sb-puts! b "(doit ") (dump! b (node-a n)) (dump-source! b n) (sb-putc! b 41))
       (else (sb-puts! b "?")))))
+
+; texte de l'AST d'un élément analysé par `kind` (0 programme, 1 méthode seule, 2 do-it), ou
+; "ERROR ligne: message" (prim 236)
+(define (parse-dump-kind src kind)
+  (let ((b (sb-new)))
+    (cond ((= kind 0)
+           (let ((items (parse-program src)))
+             (if (= items 0)
+                 (begin (sb-puts! b "ERROR ") (sb-int! b pe-line) (sb-puts! b ": ") (sb-puts! b pe-msg))
+                 (let ((i 0))
+                   (while (< i (vec-len items))
+                     (if (> i 0) (sb-putc! b 10))
+                     (dump! b (vec-get items i))
+                     (set! i (+ i 1)))))))
+          (else
+           (let ((n (if (= kind 1) (parse-method-source src) (parse-doit-source src))))
+             (if (= n 0)
+                 (begin (sb-puts! b "ERROR ") (sb-int! b pe-line) (sb-puts! b ": ") (sb-puts! b pe-msg))
+                 (dump! b n)))))
+    (sb-str b)))
 
 ; texte de l'AST d'un programme, ou "ERROR ligne: message"
 (define (parse-dump src)

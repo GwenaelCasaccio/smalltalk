@@ -140,6 +140,15 @@ pub const FLOCK: u64 = 56;
 /// Taille d'un fichier changée : `p1` = fichier, `p2` = nouvelle taille (texte) ; coupé, ou prolongé
 /// par des zéros. `MemFs` : non durable avant `FSYNC`, comme toute écriture.
 pub const TRUNCATE: u64 = 57;
+/// Image sur disque (traitées par la VM, pas par `Fs`) : `IMAGE_LOAD` (`p1` = limite, en octets,
+/// de la mémoire déjà écrite par le programme) → 1 si l'image configurée (`Vm::set_image`) est
+/// valide et chargée (mémoire et état de la VM rétablis), sinon 0 ; `IMAGE_SAVE` (`p1` =
+/// `fin début-sauté fin-sautée…`, en octets) → 0, ou `-EIO` ; sans image configurée : 0.
+pub const IMAGE_LOAD: u64 = 58;
+pub const IMAGE_SAVE: u64 = 59;
+/// Éléments de démarrage (`Vm::set_boot_items`) : `p1` = numéro (texte) → longueur de l'élément
+/// (résultat à lire par `FETCH`), ou `-ENOENT`.
+pub const BOOT_ITEM: u64 = 60;
 /// Heure de `MemFs` par défaut : 2026-11-11 08:00:00 UTC.
 pub const MEMFS_TIME: i64 = 1_794_384_000;
 /// Vecteur d'interruption levé par les événements des jobs (pas de signal POSIX : SIGSTOP).

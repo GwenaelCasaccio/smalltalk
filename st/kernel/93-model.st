@@ -142,8 +142,16 @@ Environment subclass: ModelEnvironment [
     d isNil ifTrue: [^ModelError signal: 'KernelDirectory inconnu (lancer st)'].
     ^(self fromDirectory: d) name: 'noyau'; yourself
   ]
-  ModelEnvironment class >> primParse: aString [ <primitive: 181> ^self error: 'cannot parse' ]
-  ModelEnvironment class >> primParseMethod: aString [ <primitive: 182> ^self error: 'cannot parse' ]
+  ModelEnvironment class >> primParse: aString [
+    <primitive: 181>
+    (Compiler useSmalltalkFor: aString) ifFalse: [^self error: 'cannot parse'].
+    ^StSourceItems modelItemsOf: aString
+  ]
+  ModelEnvironment class >> primParseMethod: aString [
+    <primitive: 182>
+    (Compiler useSmalltalkFor: aString) ifFalse: [^self error: 'cannot parse'].
+    ^StSourceItems methodOf: aString
+  ]
   setName: aString [
     name := aString.
     classes := Dictionary new.
@@ -411,7 +419,11 @@ ClassMirror subclass: ModelClassMirror [
   ]
   "définition avec les valeurs initiales du modèle"
   classVarInits [ ^model classVars ]
-  ModelClassMirror class >> primCheck: aString ivars: ivars classVars: cvars globals: globals [ <primitive: 183> ^self error: 'cannot check' ]
+  ModelClassMirror class >> primCheck: aString ivars: ivars classVars: cvars globals: globals [
+    <primitive: 183>
+    (Compiler useSmalltalkFor: aString) ifFalse: [^self error: 'cannot check'].
+    ^StSourceItems check: aString ivars: ivars classVars: cvars globals: globals
+  ]
   "variables de classe visibles : celles de la classe et de ses superclasses (les deux côtés)"
   visibleClassVarNames [
     | r c |

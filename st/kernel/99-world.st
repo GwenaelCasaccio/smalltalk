@@ -251,7 +251,11 @@ Object subclass: World [
 ]
 
 SystemDictionary extend [
-  primLoadSource: aString [ <primitive: 205> ^'loader unavailable here' ]
+  primLoadSource: aString [
+    <primitive: 205>
+    (Compiler useSmalltalkFor: aString) ifFalse: [^'loader unavailable here'].
+    ^StLoader loadCapturing: aString
+  ]
   "charge un texte source (classes GNU, extend, Eval) dans le système courant ; nil si tout s'est
    bien passé, sinon le texte des erreurs (« error line N: … ») ; refusé dans un monde scellé"
   loadSource: aString [ ^self primLoadSource: aString ]

@@ -12,7 +12,11 @@
 
 Object subclass: Changes [
   Target := nil.
-  Changes class >> primParseCommands: aString [ <primitive: 200> ^nil ]
+  Changes class >> primParseCommands: aString [
+    <primitive: 200>
+    (Compiler useSmalltalkFor: aString) ifFalse: [^nil].
+    ^StSourceItems commandsOf: aString
+  ]
   "environnement visé (nil : système vivant)"
   Changes class >> target [ ^Target ]
   Changes class >> target: anEnvironment [ Target := anEnvironment ]

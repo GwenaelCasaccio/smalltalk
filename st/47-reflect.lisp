@@ -295,6 +295,7 @@
 (define (run-prim4! n argc)
   (let ((rcv (arg! argc 0)))
     (cond
+      ((and (= n 140) (= st-compiler 1)) 0)
       ((= n 140)
        (if (bytes-obj? (arg! argc 1))
            (begin
@@ -463,6 +464,157 @@
        ; 226/227 compareAndSwap:with: (identité) → booléen, 228/229 swap: → ancienne valeur,
        ; 230/231 fetchAdd: (SmallIntegers) → ancienne valeur ; échoue sinon (repli Smalltalk)
        (atom-prim! argc (= (& n 1) 1) (/ (- n 226) 2)))
+      ((= n 232)
+       ; StScanner class>>primLispTokens: : jetons du lexer du runtime (oracle du scanner Smalltalk),
+       ; Array de #(genre texte valeur ligne début) jusqu'à t-eof ou la première t-error comprise
+       (if (bytes-obj? (arg! argc 1))
+           (let ((count 0) (bytes 0))
+             (lx-init! (oop-cstr (arg! argc 1)))
+             (let ((go 1))
+               (while go
+                 (set! count (+ count 1))
+                 (if (tok-has-text?) (set! bytes (+ bytes (* 8 (+ 4 (/ (strlen tok-text) 8))))))
+                 (if (or (= tok-kind t-eof) (= tok-kind t-error)) (set! go 0) (next-token!))))
+             (gc-ensure! (+ 4096 (* 8 count) (* 72 count) bytes))
+             (let ((r (array-new count)) (i 0))
+               (lx-init! (oop-cstr (arg! argc 1)))
+               (while (< i count)
+                 (let ((t (array-new 5)))
+                   (oop-at-put! t 0 (st-int tok-kind))
+                   (oop-at-put! t 1 (if (tok-has-text?) (st-string tok-text) st-nil))
+                   (oop-at-put! t 2 (st-int tok-val))
+                   (oop-at-put! t 3 (st-int tok-line))
+                   (oop-at-put! t 4 (st-int tok-start))
+                   (oop-at-put! r i t))
+                 (set! i (+ i 1))
+                 (if (< i count) (next-token!)))
+               (prim-return! argc r)))
+           0))
+      ((= n 233)
+       ; String>>primSpan: table mask: m from: i to: j → premier indice k (i <= k <= j) dont l'octet
+       ; b vérifie (table[b] & m) = 0, ou j + 1 (table : ByteArray de 256 classes ; indices à partir de 1)
+       (let ((tbl (arg! argc 1)) (m (arg! argc 2)) (i (arg! argc 3)) (j (arg! argc 4)))
+         (if (and (bytes-obj? rcv) (bytes-obj? tbl) (= (oop-size tbl) 256) (int? m) (int? i) (int? j)
+                  (>= (int-val i) 1) (<= (int-val j) (oop-size rcv)))
+             (let ((k (- (int-val i) 1)) (stop (int-val j)) (mask (int-val m)) (tb (+ tbl 24)) (src (+ rcv 24)))
+               (while (and (< k stop) (& (aref u8 tb (aref u8 src k)) mask))
+                 (set! k (+ k 1)))
+               (prim-return! argc (st-int (+ k 1))))
+             0)))
+      ((= n 234)
+       ; String>>primCount: b from: i to: j → nombre d'octets égaux à b entre i et j (indices à partir de 1)
+       (let ((b (arg! argc 1)) (i (arg! argc 2)) (j (arg! argc 3)))
+         (if (and (bytes-obj? rcv) (int? b) (int? i) (int? j) (>= (int-val i) 1) (<= (int-val j) (oop-size rcv)))
+             (let ((k (- (int-val i) 1)) (stop (int-val j)) (c (int-val b)) (src (+ rcv 24)) (r 0))
+               (while (< k stop)
+                 (if (= (aref u8 src k) c) (set! r (+ r 1)))
+                 (set! k (+ k 1)))
+               (prim-return! argc (st-int r)))
+             0)))
+      ((= n 235)
+       ; String>>primSymbolFrom: i to: j → symbole interné des octets i..j (sans octet nul)
+       (let ((i (arg! argc 1)) (j (arg! argc 2)))
+         (if (and (bytes-obj? rcv) (int? i) (int? j) (>= (int-val i) 1) (<= (int-val j) (oop-size rcv))
+                  (<= (int-val i) (+ (int-val j) 1))
+                  (< (mem-find (+ rcv 24 (- (int-val i) 1)) (+ (- (int-val j) (int-val i)) 1) "" 1) 0))
+             (begin
+               (gc-ensure! (+ 256 (- (int-val j) (int-val i))))
+               (let ((r (arg! argc 0)))
+                 (if (= tmp-sb 0) (set! tmp-sb (sb-new)))
+                 (sb-reset! tmp-sb)
+                 (sb-putn! tmp-sb (+ r 24 (- (int-val i) 1)) (+ (- (int-val j) (int-val i)) 1))
+                 (prim-return! argc (st-symbol (sb-str tmp-sb)))))
+             0)))
+      ((= n 236)
+       ; StParser class>>primLispDump: src kind: k flags: f : AST du parser du runtime en texte (oracle
+       ; du parser Smalltalk) ; k = 0 programme, 1 méthode seule, 2 do-it ; f : 1 lignes et sources,
+       ; 2 sources des éléments de premier niveau gardées (parse-keep-source)
+       (let ((k (arg! argc 2)) (f (arg! argc 3)))
+         (if (and (bytes-obj? (arg! argc 1)) (int? k) (int? f) (>= (int-val k) 0) (<= (int-val k) 2))
+             (let ((src (oop-cstr (arg! argc 1))))
+               (set! dump-lines (& (int-val f) 1))
+               (set! parse-keep-source (if (& (int-val f) 2) 1 0))
+               (let ((text (parse-dump-kind (strdup src) (int-val k))))
+                 (set! dump-lines 0)
+                 (set! parse-keep-source 0)
+                 (gc-ensure! (+ 256 (strlen text)))
+                 (prim-return! argc (st-string text))))
+             0)))
+      ((= n 237)
+       ; StCompiler class>>primGlobalAt: nom create: bool → Association de la globale (créée avec la
+       ; valeur nil si create est vrai et qu'elle n'existe pas, comme global-ref), ou nil
+       (let ((c (arg! argc 2)))
+         (if (and (bytes-obj? (arg! argc 1)) (> (oop-size (arg! argc 1)) 0) (or (= c st-true) (= c st-false)))
+             (begin
+               (gc-ensure! (+ 4096 (* 16 (oop-size st-globals))))
+               (let ((name (oop-cstr (arg! argc 1))))
+                 (let ((a (global-find name)))
+                   (prim-return! argc (cond (a a)
+                                            ((= (arg! argc 2) st-true) (global-ref name))
+                                            (else st-nil))))))
+             0)))
+      ((= n 238)
+       ; Behavior>>primInstall: méthode selector: sélecteur → installe la méthode (table des
+       ; méthodes de la classe, cache vidé), rend la méthode
+       (let ((m (arg! argc 1)) (sel (arg! argc 2)))
+         (if (and (class-obj? rcv) (not (int? m)) (= (oop-class m) cls-method)
+                  (not (int? sel)) (= (oop-class sel) cls-symbol))
+             (begin
+               (gc-ensure! (+ 1024 (* 32 (if (= (oop-at rcv cls-methods) st-nil) 16 (oop-size (oop-at rcv cls-methods))))))
+               (class-add-method! (arg! argc 0) (arg! argc 2) (arg! argc 1))
+               (prim-return! argc (arg! argc 1)))
+             0)))
+      ((= n 239)
+       ; StCompiler class>>primLispCompile: source in: classe → CompiledMethod compilée par le
+       ; compilateur du runtime, sans l'installer (oracle), ou #(ligne message)
+       (if (and (bytes-obj? (arg! argc 1)) (class-obj? (arg! argc 2)))
+           (begin
+             (gc-ensure! (+ 65536 (* 64 (oop-size (arg! argc 1)))))
+             (let ((node (parse-method-source (oop-cstr (arg! argc 1)))))
+               (if (= node 0)
+                   (prim-return! argc (compile-error-array pe-line pe-msg))
+                   (begin
+                     (set! cg-no-install 1)
+                     (let ((m (compile-method! (arg! argc 2) node)))
+                       (set! cg-no-install 0)
+                       (prim-return! argc (if (= m 0) (compile-error-array cg-err-line cg-msg) m)))))))
+           0))
+      ((= n 244)
+       ; Compiler class>>primSourceLimit → taille maximale d'un source à analyser dans le monde
+       ; courant (la limite du monde, plus la marge des primitives ; 0 : aucune)
+       (prim-return! argc (st-int (if (> world-src-max 0) world-src-max 0))))
+      ((= n 243)
+       ; StLoader class>>primQuitting → vrai après SystemExit (le chargement s'arrête)
+       (prim-return! argc (st-bool st-quit)))
+      ((= n 240)
+       ; StLoader class>>primLoadError: ligne message: texte → affiche « error line N: texte » comme
+       ; le chargeur du runtime (en rouge en session interactive)
+       (if (and (int? (arg! argc 1)) (bytes-obj? (arg! argc 2)))
+           (begin (load-error-out! (int-val (arg! argc 1)) (oop-cstr (arg! argc 2))) (prim-return! argc rcv))
+           0))
+      ((= n 241)
+       ; Compiler class>>primUseSmalltalk: bool (nil : lecture) → ancien réglage (voir st-compiler)
+       (let ((b (arg! argc 1)) (old (st-bool (= st-compiler 1))))
+         (cond ((= b st-true) (set! st-compiler 1) (prim-return! argc old))
+               ((= b st-false) (set! st-compiler 0) (prim-return! argc old))
+               ((= b st-nil) (prim-return! argc old))
+               (else 0))))
+      ((= n 242)
+       ; CompiledMethod>>primRunWithReceiver: rcv → valeur de la méthode (sans argument) exécutée
+       ; dans un contexte de base neuf (comme les instructions du chargeur du runtime : piles
+       ; d'appels, abandon) ; le contexte courant est sauvé (racine du GC) et restauré
+       (if (and (not (int? rcv)) (= (oop-class rcv) cls-method) (= (meth-nargs rcv) 0))
+           (begin
+             (gc-ensure! (+ 1024 (* 8 (+ c-fixed (meth-ntemps rcv) (meth-stack rcv)))))
+             (let ((idx 0) (r 0))
+               (ctx-save!)
+               (set! idx (vec-len st-roots))
+               (root-add! ip-ctx)
+               (set! r (st-run-method (arg! argc 0) (arg! argc 1)))
+               (ctx-load! (root-get idx))
+               (set-vec-len! st-roots idx)
+               (prim-return! argc r)))
+           0))
       ((= n 225)
        ; Integer class>>primReadFrom: s radix: b → entier (signe - en tête, chiffres 0-9 A-Z a-z),
        ; nil si le texte n'est pas un entier dans cette base ; échoue si la valeur dépasse les
@@ -547,6 +699,7 @@
              (gc-ensure! (+ 1024 (* 16 (oop-size (oop-at rcv cls-methods)))))
              (prim-return! argc (st-bool (class-remove-method! (arg! argc 0) (arg! argc 1)))))
            0))
+      ((and (= n 143) (= st-compiler 1)) 0)
       ((= n 143)
        (if (and (class-obj? rcv) (bytes-obj? (arg! argc 1)))
            (begin
@@ -559,6 +712,7 @@
                          (prim-return! argc (compile-error-array cg-err-line cg-msg))
                          (prim-return! argc m))))))
            0))
+      ((and (= n 181) (= st-compiler 1)) 0)
       ((= n 181)
        ; ModelEnvironment class>>primParse: : éléments de premier niveau d'un texte source
        (if (bytes-obj? (arg! argc 1))
@@ -581,6 +735,7 @@
                        (set! i (+ i 1)))
                      (prim-return! argc r)))))
            0))
+      ((and (= n 182) (= st-compiler 1)) 0)
       ((= n 182)
        ; ModelEnvironment class>>primParseMethod: : #(sélecteur source) d'une méthode seule
        ; (`sel args [ corps ]` ou forme Smalltalk-80), ou #(#error ligne message)
@@ -595,6 +750,7 @@
                      (oop-at-put! r 1 (st-string-or-nil (node-g m)))
                      (prim-return! argc r)))))
            0))
+      ((and (= n 183) (= st-compiler 1)) 0)
       ((= n 183)
        ; ModelClassMirror class>>primCheck:ivars:classVars:globals: : vérifie une méthode contre un
        ; modèle ; #(#ok sélecteur source avertissements) ou #(#error ligne message)
@@ -693,6 +849,7 @@
                  (if (!= (oop-at st-procs i) st-nil) (begin (oop-at-put! r j (oop-at st-procs i)) (set! j (+ j 1))))
                  (set! i (+ i 1))))
            (prim-return! argc r))))
+      ((and (= n 200) (= st-compiler 1)) 0)
       ((= n 200)
        ; Changes class>>primParseCommands: : commandes d'un changeset (Array de #(sélecteur arg…)),
        ; ou #(#error ligne message) si le texte n'est pas fait que de commandes
@@ -785,6 +942,11 @@
         (if (not (and (int? v) (>= (int-val v) 0) (<= (int-val v) nf))) (set! ok 0)))
       (set! i (+ i 1)))
     ok))
+
+; jeton courant du lexer avec un texte (identifiant, mot-clé, opérateur, symbole, chaîne, erreur)
+(define (tok-has-text?)
+  (or (= tok-kind t-ident) (= tok-kind t-keyword) (= tok-kind t-binary) (= tok-kind t-symbol)
+      (= tok-kind t-string) (= tok-kind t-error)))
 
 ; --- opérations atomiques (prims 226-231)
 ; Une primitive n'est jamais coupée par une interruption ni par un changement de processus : les

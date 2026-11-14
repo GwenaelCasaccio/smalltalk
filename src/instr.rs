@@ -1,5 +1,5 @@
 /// Instructions de la VM. Les opérandes sont immédiats.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Instr {
     Nop,
     Halt,

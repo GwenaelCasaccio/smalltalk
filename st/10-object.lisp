@@ -61,6 +61,10 @@
 (define glob-count 0)
 ; valeur de la dernière instruction exécutée par le chargeur (racine du GC si non nulle)
 (define st-result 0)
+; compilateur des sources après l'amorçage : 0 celui du runtime (st/60-80), 1 celui écrit en
+; Smalltalk (st/kernel/84-st*.st) : les primitives de compilation échouent alors et leur repli
+; Smalltalk l'appelle ; st-load! et st-eval! passent par StLoader (Compiler useSmalltalk:)
+(define st-compiler 0)
 ; ordonnanceur : tableau des processus vivants et processus actif (0 = pas encore créé)
 (define st-procs 0)
 (define ip-proc 0)

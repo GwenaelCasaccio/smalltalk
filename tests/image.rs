@@ -1,0 +1,157 @@
+//! Image sur disque de la CLI `st` (src/image.rs, st/90-boot.lisp) : le premier démarrage charge le
+//! noyau et écrit l'image, les suivants la relisent ; le système relu se comporte comme le système
+//! compilé (classes, processus, tranches de temps, Delay, conteneurs, interruptions) ; une image
+//! corrompue, tronquée ou d'un autre programme est ignorée et refaite ; --no-image,
+//! --rebuild-image ; une image par réglage (--heap, --no-world-template). Vrai binaire,
+//! répertoire d'images temporaire (ST_IMAGE_DIR).
+
+use std::path::{Path, PathBuf};
+use std::process::Command;
+
+fn temp_dir(name: &str) -> PathBuf {
+    let d = std::env::temp_dir().join(format!("vm-image-{name}-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&d);
+    std::fs::create_dir_all(&d).unwrap();
+    d
+}
+
+/// Programme qui touche à ce que l'image doit rétablir.
+const PROGRAM: &str = "Object subclass: ImgPoint [ | x | x [ ^x ] x: v [ x := v ] ]
+Eval [ | a b p q sem w |
+  (ImgPoint new x: 3; x) printNl.
+  \"tranches de temps : deux processus qui ne cèdent jamais la main\"
+  a := 0. b := 0.
+  p := [[true] whileTrue: [a := a + 1]] fork.
+  q := [[true] whileTrue: [b := b + 1]] fork.
+  [a < 1000 or: [b < 1000]] whileTrue: [].
+  p terminate. q terminate.
+  'tranches' printNl.
+  \"Delay et horloge\"
+  (Delay forMilliseconds: 5) wait.
+  'delay' printNl.
+  \"interruptions logicielles\"
+  sem := 0.
+  Smalltalk onSignal: 0 do: [sem := sem + 1].
+  Smalltalk raiseSignal: 0.
+  1 to: 3 do: [:i | ].
+  sem printNl.
+  \"conteneurs : modèle cloné à la fin du noyau\"
+  World template isNil printNl.
+  w := World fromTemplate: 8388608.
+  (w evaluate: '6 * 7') printNl.
+  (Compiler evaluate: '3 + 4') printNl ]
+";
+
+const EXPECTED: &str = "3\n'tranches'\n'delay'\n1\nfalse\n42\n7\n";
+
+fn run(dir: &Path, args: &[&str]) -> (String, String) {
+    run_program(dir, args, PROGRAM)
+}
+
+fn run_program(dir: &Path, args: &[&str], program: &str) -> (String, String) {
+    let prog = dir.join("prog.st");
+    std::fs::write(&prog, program).unwrap();
+    let out = Command::new(env!("CARGO_BIN_EXE_st"))
+        .args(args)
+        .arg(&prog)
+        .env("ST_IMAGE_DIR", dir.join("images"))
+        .env("ST_IMAGE_VERBOSE", "1")
+        .output()
+        .unwrap();
+    let stdout = String::from_utf8_lossy(&out.stdout).into_owned();
+    let stderr = String::from_utf8_lossy(&out.stderr).into_owned();
+    assert!(out.status.success(), "{stdout}{stderr}");
+    (stdout, stderr)
+}
+
+fn images(dir: &Path) -> Vec<PathBuf> {
+    let mut v: Vec<PathBuf> = std::fs::read_dir(dir.join("images"))
+        .map(|d| {
+            d.map(|e| e.unwrap().path())
+                .filter(|p| p.extension().is_some_and(|e| e == "img"))
+                .collect()
+        })
+        .unwrap_or_default();
+    v.sort();
+    v
+}
+
+#[test]
+fn the_image_is_written_then_reused() {
+    let dir = temp_dir("reuse");
+    let (out, err) = run(&dir, &[]);
+    assert_eq!(out, EXPECTED);
+    assert!(err.contains("image written"), "{err}");
+    let imgs = images(&dir);
+    assert_eq!(imgs.len(), 1);
+    let (out, err) = run(&dir, &[]);
+    assert_eq!(out, EXPECTED);
+    assert!(err.contains("image loaded"), "{err}");
+    // encore une fois : l'image n'est pas réécrite
+    let before = std::fs::metadata(&imgs[0]).unwrap().modified().unwrap();
+    let (out, _) = run(&dir, &[]);
+    assert_eq!(out, EXPECTED);
+    assert_eq!(std::fs::metadata(&imgs[0]).unwrap().modified().unwrap(), before);
+}
+
+#[test]
+fn bad_images_are_ignored_and_rebuilt() {
+    let dir = temp_dir("bad");
+    run(&dir, &[]);
+    let img = images(&dir).pop().unwrap();
+    let good = std::fs::read(&img).unwrap();
+    // octet modifié au milieu
+    let mut bad = good.clone();
+    let mid = bad.len() / 2;
+    bad[mid] ^= 0x55;
+    std::fs::write(&img, &bad).unwrap();
+    let (out, err) = run(&dir, &[]);
+    assert_eq!(out, EXPECTED);
+    assert!(err.contains("image ignored") && err.contains("checksum"), "{err}");
+    assert!(err.contains("image written"), "{err}");
+    assert_eq!(std::fs::read(&img).unwrap().len(), good.len());
+    // tronquée
+    std::fs::write(&img, &good[..good.len() / 3]).unwrap();
+    let (out, err) = run(&dir, &[]);
+    assert_eq!(out, EXPECTED);
+    assert!(err.contains("image ignored"), "{err}");
+    // pas une image
+    std::fs::write(&img, b"hello").unwrap();
+    let (out, err) = run(&dir, &[]);
+    assert_eq!(out, EXPECTED);
+    assert!(err.contains("not an image"), "{err}");
+    // image d'un autre programme sous ce nom : empreinte différente
+    let mut other = good.clone();
+    other[8] ^= 1;
+    std::fs::write(&img, &other).unwrap();
+    let (_, err) = run(&dir, &[]);
+    assert!(err.contains("image ignored"), "{err}");
+    let (_, err) = run(&dir, &[]);
+    assert!(err.contains("image loaded"), "{err}");
+}
+
+#[test]
+fn image_options() {
+    let dir = temp_dir("opts");
+    // --no-image : rien n'est écrit ni lu
+    let (out, err) = run(&dir, &["--no-image"]);
+    assert_eq!(out, EXPECTED);
+    assert!(!err.contains("image"), "{err}");
+    assert!(images(&dir).is_empty());
+    run(&dir, &[]);
+    let img = images(&dir).pop().unwrap();
+    // --rebuild-image : le noyau est rechargé, l'image réécrite
+    let (out, err) = run(&dir, &["--rebuild-image"]);
+    assert_eq!(out, EXPECTED);
+    assert!(err.contains("image written") && !err.contains("image loaded"), "{err}");
+    // une image par réglage
+    let (_, err) = run(&dir, &["--heap", "8388608"]);
+    assert!(err.contains("image written"), "{err}");
+    let (out, err) = run_program(&dir, &["--no-world-template"], "Eval [ World template isNil printNl ]");
+    assert_eq!(out, "true\n");
+    assert!(err.contains("image written"), "{err}");
+    assert_eq!(images(&dir).len(), 3);
+    assert!(images(&dir).contains(&img));
+    let (_, err) = run(&dir, &["--heap", "8388608"]);
+    assert!(err.contains("image loaded"), "{err}");
+}

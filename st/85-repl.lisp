@@ -2,7 +2,20 @@
 ; `Shell printResult:`. Les erreurs (compilation ou exécution) sont signalées puis la boucle continue.
 ; Les variables non déclarées sont des globales, donc persistantes d'une entrée à l'autre.
 
+; avec le compilateur Smalltalk : StLoader class>>evaluate: rend #(réussi valeur)
 (define (st-eval! src)
+  (if (= st-compiler 1) (st-eval-by-smalltalk! src) (st-eval-lisp! src)))
+
+(define (st-eval-by-smalltalk! src)
+  (set! st-result st-nil)
+  (let ((r (st-send1 (oop-at (global-find "StLoader") 1) (st-symbol "evaluate:") (st-string src))))
+    (if (and (= st-abort 0) (not (int? r)) (= (oop-class r) cls-array) (= (oop-size r) 2))
+        (begin
+          (set! st-result (oop-at r 1))
+          (if (= (oop-at r 0) st-true) 1 0))
+        0)))
+
+(define (st-eval-lisp! src)
   (set! load-ok 1)
   (set! st-result st-nil)
   (let ((items (parse-program src)))

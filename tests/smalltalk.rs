@@ -179,13 +179,20 @@ fn run_stl(t: &Path, runtime: &[String], kernel: &[(String, String)]) -> Result<
         ));
     }
     let program = fs::read_to_string(t).unwrap();
+    // STL_COMPILER=smalltalk : le programme est chargé et compilé par le compilateur écrit en
+    // Smalltalk (st/kernel/84-st*.st) au lieu de celui du runtime (même résultat attendu)
+    if std::env::var("STL_COMPILER").is_ok_and(|c| c == "smalltalk") {
+        driver.push_str("(set! st-compiler 1)\n");
+    }
     driver.push_str(&format!("(if (= (st-load! {}) 0) (trap 9))\n", lisp_string(&program)));
     let mut srcs: Vec<&str> = runtime.iter().map(String::as_str).collect();
     srcs.push(&driver);
-    // 128 Mo de mémoire Lisp (allouée paresseusement) : tas Smalltalk de 2 × 16 Mo, noyau, et
+    // 256 Mo de mémoire Lisp (allouée paresseusement) : tas Smalltalk de 2 × 16 Mo, noyau, et
     // quelques conteneurs (tests des mondes)
+    // (256 Mo : quelques tests de conteneurs étaient à la limite des 128 Mo ; la mémoire Lisp
+    // n'est jamais rendue, et l'arbre du parser du runtime y reste)
     let opts = CompileOptions {
-        heap_cells: 1 << 24,
+        heap_cells: 1 << 25,
         prelude: true,
     };
     let compiled = compile_many(&srcs, &opts).map_err(|e| format!("{name}: {e}"))?;

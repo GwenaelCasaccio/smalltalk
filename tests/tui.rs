@@ -40,6 +40,10 @@ fn make_vm(entry: &str, keys: Vec<u64>, cols: u16, rows: u16) -> vm::Vm {
             lisp_string(&fs::read_to_string(&p).unwrap())
         ));
     }
+    // STL_COMPILER=smalltalk : compilateur écrit en Smalltalk après le noyau
+    if std::env::var("STL_COMPILER").is_ok_and(|c| c == "smalltalk") {
+        driver.push_str("(set! st-compiler 1)\n");
+    }
     driver.push_str(entry);
     driver.push('\n');
     srcs.push(driver);

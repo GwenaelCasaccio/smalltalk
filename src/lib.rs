@@ -2,6 +2,7 @@ pub mod asm;
 pub mod disasm;
 pub mod error;
 pub mod fs;
+pub mod image;
 pub mod instr;
 pub mod lang;
 pub mod memory;

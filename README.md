@@ -91,6 +91,8 @@ st hello.st
 
 (`st` = `cargo run --release --bin st --`.) Codes de sortie : 0 succès, 1 erreur d'usage ou de compilation, 2 erreur d'exécution (message et pile d'appels sur la sortie).
 
+Le premier lancement charge le noyau depuis ses sources (≈ 2 s) et le garde dans une **image** (`~/.st/images`, ≈ 30 Mo) : les lancements suivants démarrent en ≈ 0,1 s. Après le démarrage, les sources sont compilées par le **compilateur écrit en Smalltalk** (`st/kernel/84-st*.st`), qui produit exactement les mêmes méthodes que celui du runtime en Lisp ; les fichiers chargés sont gardés compilés dans `~/.st/cache`. Options : `--compiler lisp` (compilateur du runtime, ≈ 100 fois plus rapide), `--no-image`, `--rebuild-image`, `--bootstrap smalltalk` (noyau recompilé par le compilateur Smalltalk). `st --help` les détaille.
+
 ### Le shell interactif
 
 ```sh
@@ -164,9 +166,9 @@ cargo fmt --all --check
 | `tests/lang.rs`, `tests/golden.rs` | Lisp (`tests/lang/NAME.lisp` + `.out` / `.err`) |
 | `tests/smalltalk.rs` | runtime (`tests/st/*.lisp`) et programmes Smalltalk (`tests/stl/*.st` + `.out`/`.txt`/`.err`) |
 | `tests/shell.rs`, `tests/tui.rs` | REPL et bureau, touches injectées, horloge virtuelle |
-| `tests/bootstrap.rs`, `tests/extensions.rs`, `tests/chat.rs`, `tests/signals.rs` | vrai binaire `st` : bootstrap du noyau, extensions, chat TLS entre processus, signaux POSIX |
+| `tests/bootstrap.rs`, `tests/extensions.rs`, `tests/chat.rs`, `tests/signals.rs`, `tests/image.rs` | vrai binaire `st` : bootstrap du noyau, extensions, chat TLS entre processus, signaux POSIX, image sur disque |
 
-Les tests Smalltalk utilisent un système de fichiers simulé (`MemFs`). Un seul programme : `STL_ONLY=nom cargo test --release --test smalltalk smalltalk_programs` ; `STL_BLESS=1` enregistre la sortie obtenue.
+Les tests Smalltalk utilisent un système de fichiers simulé (`MemFs`). Un seul programme : `STL_ONLY=nom cargo test --release --test smalltalk smalltalk_programs` ; `STL_BLESS=1` enregistre la sortie obtenue. `STL_COMPILER=smalltalk` fait passer les programmes, le REPL et le bureau des tests par le compilateur écrit en Smalltalk (mêmes résultats attendus).
 
 ## Performances
 

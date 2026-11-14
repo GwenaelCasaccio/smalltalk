@@ -89,6 +89,20 @@ pub struct Vm {
     virtual_clock: bool,
     vclock: u64,
     vbase: u64,
+    /// Éléments de démarrage (`fs::BOOT_ITEM`) et image sur disque (`fs::IMAGE_LOAD`/`IMAGE_SAVE`).
+    boot: Vec<Vec<u8>>,
+    image: Option<ImageConfig>,
+    image_notes: Vec<String>,
+}
+
+/// Image sur disque : fichier, empreinte du programme ; `load` : relire l'image si elle est
+/// valide, `save` : l'écrire au point prévu par le programme.
+#[derive(Debug, Clone)]
+pub struct ImageConfig {
+    pub path: std::path::PathBuf,
+    pub fingerprint: [u8; 32],
+    pub load: bool,
+    pub save: bool,
 }
 
 impl Vm {
@@ -131,6 +145,9 @@ impl Vm {
             virtual_clock: false,
             vclock: 0,
             vbase: 0,
+            boot: Vec::new(),
+            image: None,
+            image_notes: Vec::new(),
         })
     }
 
@@ -875,8 +892,124 @@ impl Vm {
         Ok(())
     }
 
+    /// Éléments de démarrage lus par le programme (`fs::BOOT_ITEM`).
+    pub fn set_boot_items(&mut self, items: Vec<Vec<u8>>) {
+        self.boot = items;
+    }
+
+    /// Image sur disque utilisée par `fs::IMAGE_LOAD` / `fs::IMAGE_SAVE`.
+    pub fn set_image(&mut self, cfg: ImageConfig) {
+        self.image = Some(cfg);
+    }
+
+    /// Ce qui s'est passé pour l'image (chargée, écrite, refusée et pourquoi), dans l'ordre.
+    pub fn image_notes(&self) -> &[String] {
+        &self.image_notes
+    }
+
+    fn image_state(&self) -> crate::image::VmState {
+        crate::image::VmState {
+            handled: self.handled,
+            handlers: self.handlers,
+            quantum: self.quantum,
+            irq_key: self.irq_key,
+            clock_us: self.clock_us(),
+        }
+    }
+
+    /// `IMAGE_SAVE` : `args` = fin de la mémoire à sauver puis paires de zones sautées.
+    fn image_save(&mut self, args: &str) -> i64 {
+        let Some(cfg) = self.image.clone() else { return 0 };
+        if !cfg.save {
+            return 0;
+        }
+        let nums: Vec<u64> = args.split_whitespace().filter_map(|w| w.parse().ok()).collect();
+        let Some((&end, rest)) = nums.split_first() else {
+            return -fs::EINVAL;
+        };
+        let skips: Vec<(u64, u64)> = rest.chunks(2).filter(|c| c.len() == 2).map(|c| (c[0], c[1])).collect();
+        let r = crate::image::encode(&self.mem, end, &skips, &cfg.fingerprint, &self.image_state())
+            .and_then(|data| crate::image::save(&cfg.path, &data).map(|_| data.len()));
+        match r {
+            Ok(n) => {
+                self.image_notes.push(format!("image written: {} ({n} bytes)", cfg.path.display()));
+                0
+            }
+            Err(e) => {
+                self.image_notes.push(format!("image not written: {e}"));
+                -fs::EIO
+            }
+        }
+    }
+
+    /// `IMAGE_LOAD` : `args` = limite de la mémoire déjà écrite par le programme.
+    fn image_load(&mut self, args: &str) -> i64 {
+        let Some(cfg) = self.image.clone() else { return 0 };
+        if !cfg.load {
+            return 0;
+        }
+        let Ok(data) = std::fs::read(&cfg.path) else { return 0 };
+        let written: u64 = args.trim().parse().unwrap_or(0);
+        let (end, state, segs) = match crate::image::decode(&data, &cfg.fingerprint) {
+            Ok(r) => r,
+            Err(e) => {
+                self.image_notes.push(format!("image ignored ({}): {e}", cfg.path.display()));
+                return 0;
+            }
+        };
+        if state.handlers.iter().any(|&a| a >= self.code.len() as u64) || end > self.mem.len() as u64 * 8 {
+            self.image_notes.push(format!("image ignored ({}): bad state", cfg.path.display()));
+            return 0;
+        }
+        if let Err(e) = crate::image::restore(&mut self.mem, written, &segs) {
+            self.image_notes.push(format!("image ignored ({}): {e}", cfg.path.display()));
+            return 0;
+        }
+        // état hors mémoire : vecteurs (signaux POSIX réinstallés), tranche, touche, horloge
+        self.handlers = state.handlers;
+        self.handled = state.handled;
+        for n in 0..VECTORS {
+            if self.handled & (1 << n) != 0 && self.signals && self.saved_actions[n as usize].is_none() {
+                self.saved_actions[n as usize] = signal::install(n);
+            }
+        }
+        self.irq_key = state.irq_key;
+        self.retired += self.armed - self.countdown;
+        self.quantum = state.quantum;
+        self.quantum_left = if self.quantum == 0 { u64::MAX } else { self.quantum };
+        if self.virtual_clock {
+            self.vclock = state.clock_us;
+            self.vbase = self.instructions();
+        } else {
+            self.start = Instant::now()
+                .checked_sub(Duration::from_micros(state.clock_us))
+                .unwrap_or_else(Instant::now);
+        }
+        self.set_if(self.if_flag);
+        self.image_notes.push(format!("image loaded: {}", cfg.path.display()));
+        1
+    }
+
     fn sys(&mut self, op: u64, p1: u64, l1: u64, p2: u64, l2: u64) -> Result<i64, VmError> {
         match op {
+            fs::IMAGE_LOAD | fs::IMAGE_SAVE => {
+                let a = String::from_utf8_lossy(&self.mem.read_bytes(p1, l1)?).into_owned();
+                Ok(if op == fs::IMAGE_LOAD {
+                    self.image_load(&a)
+                } else {
+                    self.image_save(&a)
+                })
+            }
+            fs::BOOT_ITEM => {
+                let a = String::from_utf8_lossy(&self.mem.read_bytes(p1, l1)?).into_owned();
+                match a.trim().parse::<usize>().ok().and_then(|i| self.boot.get(i)) {
+                    Some(item) => {
+                        self.sys_result = item.clone();
+                        Ok(item.len() as i64)
+                    }
+                    None => Ok(-fs::ENOENT),
+                }
+            }
             fs::LEN => Ok(self.sys_result.len() as i64),
             fs::FETCH => {
                 let n = (self.sys_result.len() as u64).min(l1);

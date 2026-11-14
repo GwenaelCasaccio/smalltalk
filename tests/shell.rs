@@ -21,6 +21,15 @@ fn lisp_string(s: &str) -> String {
 }
 
 /// Exécute le shell avec ces événements ; renvoie le texte brut produit.
+/// STL_COMPILER=smalltalk : les lignes tapées sont compilées par le compilateur écrit en Smalltalk
+fn compiler_choice() -> &'static str {
+    if std::env::var("STL_COMPILER").is_ok_and(|c| c == "smalltalk") {
+        "(set! st-compiler 1)\n"
+    } else {
+        ""
+    }
+}
+
 fn shell_raw(keys: Vec<u64>) -> String {
     shell_with(keys, None)
 }
@@ -39,6 +48,7 @@ fn shell_timed(now: Vec<u64>, later: Vec<(u64, Vec<u64>)>, at_prompt: impl FnOnc
             lisp_string(&fs::read_to_string(&p).unwrap())
         ));
     }
+    driver.push_str(compiler_choice());
     driver.push_str("(st-repl!)\n");
     srcs.push(driver);
     let refs: Vec<&str> = srcs.iter().map(String::as_str).collect();
@@ -89,6 +99,7 @@ fn shell_with(keys: Vec<u64>, fs: Option<vm::fs::MemFs>) -> String {
             lisp_string(&fs::read_to_string(&p).unwrap())
         ));
     }
+    driver.push_str(compiler_choice());
     driver.push_str("(st-repl!)\n");
     srcs.push(driver);
     let refs: Vec<&str> = srcs.iter().map(String::as_str).collect();

@@ -52,7 +52,15 @@ Behavior extend [
     (self primRemoveSelector: aSymbol) ifFalse: [^self error: 'no method ', aSymbol].
     ^aSymbol
   ]
-  primCompile: aString [ <primitive: 143> ^self error: 'cannot compile' ]
+  "compile et installe ; rend la CompiledMethod ou #(ligne message) (prim 143 ; compilateur
+   Smalltalk : repli, Compiler useSmalltalk:)"
+  primCompile: aString [
+    <primitive: 143>
+    | r |
+    (Compiler useSmalltalkFor: aString) ifFalse: [^self error: 'cannot compile'].
+    r := StCompiler compile: aString in: self.
+    ^r isCompileError ifTrue: [{r line. r messageText}] ifFalse: [r]
+  ]
   "compile et installe une méthode (`sel args [ corps ]`) ; renvoie la CompiledMethod ou signale CompileError"
   compile: aString [
     | r |
@@ -172,7 +180,15 @@ SystemDictionary extend [
 ]
 
 Object subclass: Compiler [
-  Compiler class >> primCompile: aString for: anObject [ <primitive: 140> ^self error: 'cannot compile' ]
+  "do-it compilé dans la classe de anObject : CompiledMethod ou #(ligne message) (prim 140 ;
+   compilateur Smalltalk : repli)"
+  Compiler class >> primCompile: aString for: anObject [
+    <primitive: 140>
+    | r |
+    (self useSmalltalkFor: aString) ifFalse: [^self error: 'cannot compile'].
+    r := StCompiler compileDoIt: aString in: anObject class.
+    ^r isCompileError ifTrue: [{r line. r messageText}] ifFalse: [r]
+  ]
   "compile des instructions (`| t | a. b`) comme méthode de la classe de anObject (accès à ses
    variables d'instance) ; renvoie la CompiledMethod ou signale CompileError"
   Compiler class >> compile: aString for: anObject [
