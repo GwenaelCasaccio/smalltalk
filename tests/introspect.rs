@@ -8,6 +8,7 @@ fn compiled(src: &str) -> Compiled {
     let opts = CompileOptions {
         heap_cells: 1 << 17,
         prelude: true,
+        spare_globals: 0,
     };
     compile_named(&[("prog.lisp", src)], &opts).unwrap_or_else(|e| panic!("compile error: {e}"))
 }
@@ -169,4 +170,88 @@ fn frame_pointer_form() {
          (put-str (if (outer) \"nested\" \"?\"))",
     );
     assert_eq!(out, "main0 caller0 nested");
+}
+
+#[test]
+fn code_appended_and_patched_from_lisp() {
+    let src = "
+(define (old x) (return (+ x 1)))
+(define (use-old y) (return (* 2 (old y))))
+(define (op name) (dbg-opcode name))
+; nouvelle fonction (x -> x * 10 + 1) construite instruction par instruction
+(define (build-new)
+  (let ((b (dbg-code-new)))
+    (dbg-code-emit! b (op \"load_local\") -1 0)
+    (dbg-code-emit! b (op \"push\") 10 0)
+    (dbg-code-emit! b (op \"mul\") 0 0)
+    (dbg-code-emit! b (op \"push\") 1 0)
+    (dbg-code-emit! b (op \"add\") 0 0)
+    (dbg-code-emit! b (op \"ret\") 1 0)
+    (return b)))
+(let ((size (dbg-code-size)) (b (build-new)) (at 0))
+  (print (dbg-code-count b))
+  (set! at (dbg-code-append! b))
+  (print (= at size))
+  (print (= (dbg-code-size) (+ size 6)))
+  (print (call at 4))
+  (print (use-old 3))
+  ; redéfinition : un saut à l'entrée de old mène au nouveau code, appels déjà compilés compris
+  (print (dbg-code-patch! (dbg-fn-entry (dbg-function-named \"old\")) (op \"jump\") at 0))
+  (print (use-old 3))
+  ; refus : cible hors du code, adresse hors du code, opcode inconnu
+  (print (dbg-code-patch! 0 (op \"jump\") 1000000 0))
+  (print (dbg-code-patch! 1000000 (op \"nop\") 0 0))
+  (let ((bad (dbg-code-new)))
+    (dbg-code-emit! bad 9999 0 0)
+    (print (dbg-code-append! bad)))
+  (print (= (dbg-code-size) (+ size 6)))
+  (print (dbg-opcode \"absente\")))
+; désassemblage du code ajouté (hors des fonctions connues : adresses brutes)
+(let ((b (dbg-out-reset!)) (start (- (dbg-code-size) 6)))
+  (dbg-disasm-range-into! b start (dbg-code-size))
+  (put-str (sb-str b)))
+";
+    let c = compiled(src);
+    let (text, vm) = run(&c);
+    assert_eq!(vm.output(), [6, 1, 1, 41, 8, 0, 62, -22, -22, -22, 1, -1]);
+    let base = c.code.len();
+    let want: String = ["load_local -1", "push 10", "mul", "push 1", "add", "ret 1"]
+        .iter()
+        .enumerate()
+        .map(|(i, t)| format!("  {:04}  {t}\n", base + i))
+        .collect();
+    assert_eq!(text, want);
+}
+
+#[test]
+fn spare_globals_are_inside_the_globals_zone() {
+    let opts = CompileOptions {
+        heap_cells: 1 << 12,
+        prelude: false,
+        spare_globals: 16,
+    };
+    let src = "(define a 1) (define b 2)
+               (print (- (spare-end) (spare-base)))
+               (print (= (spare-end) (globals-end)))
+               (print (= (spare-base) 16))
+               (store (+ (spare-base) 8) 77)
+               (print (load (+ (spare-base) 8)))
+               (print (<= (globals-end) (heap-base)))";
+    let c = compile_named(&[("p.lisp", src)], &opts).unwrap();
+    let mut vm = c.vm(1024).unwrap();
+    vm.run().unwrap();
+    assert_eq!(vm.output(), [128, 1, 1, 77, 1]);
+    // sans réserve : vide
+    let opts = CompileOptions { spare_globals: 0, ..opts };
+    let c = compile_named(
+        &[(
+            "p.lisp",
+            "(print (- (spare-end) (spare-base))) (print (= (spare-end) (globals-end)))",
+        )],
+        &opts,
+    )
+    .unwrap();
+    let mut vm = c.vm(1024).unwrap();
+    vm.run().unwrap();
+    assert_eq!(vm.output(), [0, 1]);
 }

@@ -1561,3 +1561,141 @@ fn debug_info_is_absent_unless_set() {
     assert_eq!(v.stack(), [8, 8]);
     assert_eq!(v.mem.read_bytes(300, 8).unwrap(), b"LDBG1\nxy");
 }
+
+// ---- code ajouté à l'exécution : CODE_APPEND, CODE_PATCH, image ----
+
+/// VM de 1024 cellules (tampons d'instructions encodées).
+fn big(code: Vec<Instr>) -> Vm {
+    Vm::with_memory(code, 1024).unwrap()
+}
+
+fn encoded(instrs: &[Instr]) -> Vec<u8> {
+    instrs.iter().flat_map(|i| i.encode()).flat_map(|w| w.to_le_bytes()).collect()
+}
+
+#[test]
+fn code_append_adds_valid_code_and_refuses_the_rest() {
+    // le programme ajoute une fonction (x -> x * 10 + 1) puis l'appelle par l'adresse rendue
+    let code = [
+        vec![Push(4)],
+        sys(fs::CODE_APPEND, 400, 6 * 24, 0, 0),
+        vec![CallIndirect { nargs: 1 }, Halt],
+    ]
+    .concat();
+    let n = code.len() as u64;
+    let mut v = big(code);
+    let f = [LoadLocal(-1), Push(10), Mul, Push(1), Add, Ret(1)];
+    v.mem.write_bytes(400, &encoded(&f)).unwrap();
+    v.run().unwrap();
+    assert_eq!(v.stack(), [41]);
+    assert_eq!(v.code().len() as u64, n + 6);
+    // refus : taille, opcode inconnu, saut hors du nouveau code ; le code ne change pas
+    for bad in [
+        vec![1u8; 23],
+        [7u64, 0, 0, 999, 0, 0].iter().flat_map(|w| w.to_le_bytes()).collect(),
+        encoded(&[Jump(100)]),
+    ] {
+        let mut v = big([sys(fs::CODE_APPEND, 400, bad.len() as u64, 0, 0), vec![Halt]].concat());
+        v.mem.write_bytes(400, &bad).unwrap();
+        v.run().unwrap();
+        assert_eq!(v.stack(), [(-fs::EINVAL) as u64]);
+        assert_eq!(v.code().len(), 7);
+    }
+    // un saut vers le code ajouté lui-même est valide
+    let mut v = big([sys(fs::CODE_APPEND, 400, 48, 0, 0), vec![Halt]].concat());
+    v.mem.write_bytes(400, &encoded(&[Jump(8), Halt])).unwrap();
+    v.run().unwrap();
+    assert_eq!(v.stack(), [7]);
+}
+
+#[test]
+fn code_patch_replaces_one_instruction() {
+    // remplace le `push 1` (adresse 7) par `push 99`
+    let code = [sys(fs::CODE_PATCH, 400, 1, 410, 24), vec![Pop, Push(1), Halt]].concat();
+    let mut v = big(code);
+    v.mem.write_bytes(400, b"7").unwrap();
+    v.mem.write_bytes(410, &encoded(&[Push(99)])).unwrap();
+    v.run().unwrap();
+    assert_eq!(v.stack(), [99]);
+    // adresse hors du code, cible hors du code, deux instructions
+    for (addr, instrs) in [
+        (&b"9"[..], vec![Nop]),
+        (b"7", vec![Jump(50)]),
+        (b"7", vec![Nop, Nop]),
+        (b"x", vec![Nop]),
+    ] {
+        let mut v = big([
+            sys(fs::CODE_PATCH, 400, addr.len() as u64, 410, 24 * instrs.len() as u64),
+            vec![Halt],
+        ]
+        .concat());
+        v.mem.write_bytes(400, addr).unwrap();
+        v.mem.write_bytes(410, &encoded(&instrs)).unwrap();
+        v.run().unwrap();
+        assert_eq!(v.stack(), [(-fs::EINVAL) as u64], "{addr:?} {instrs:?}");
+    }
+}
+
+#[test]
+fn images_keep_appended_and_patched_code() {
+    let dir = std::env::temp_dir().join(format!("vm-code-image-{}", std::process::id()));
+    let path = dir.join("t.img");
+    let cfg = |load| ImageConfig {
+        path: path.clone(),
+        fingerprint: [7; 32],
+        load,
+        save: true,
+    };
+    // programme : charge l'image (0 la première fois) ; sinon ajoute du code, remplace
+    // l'instruction 30, sauve l'image
+    let mut code = sys(fs::IMAGE_LOAD, 300, 1, 0, 0); // "0"
+    code.extend([JmpIfTrue(29)]);
+    code.extend(sys(fs::CODE_APPEND, 400, 48, 0, 0));
+    code.extend(sys(fs::CODE_PATCH, 500, 2, 510, 24));
+    code.extend(sys(fs::IMAGE_SAVE, 600, 4, 0, 0)); // "4096"
+    code.extend([Halt, Nop, Nop, Nop, Nop, Nop, Nop]);
+    assert_eq!(code.len(), 32);
+    code[28] = Halt;
+    code[29] = Halt;
+    code[30] = Push(1);
+    code[31] = Halt;
+    let prepare = |v: &mut Vm| {
+        v.mem.write_bytes(300, b"0").unwrap();
+        v.mem.write_bytes(400, &encoded(&[Push(5), Halt])).unwrap();
+        v.mem.write_bytes(500, b"30").unwrap();
+        v.mem.write_bytes(510, &encoded(&[Push(2)])).unwrap();
+        v.mem.write_bytes(600, b"4096").unwrap();
+    };
+    let mut v = big(code.clone());
+    v.set_image(cfg(false));
+    prepare(&mut v);
+    v.run().unwrap();
+    assert!(
+        v.image_notes().iter().any(|n| n.starts_with("image written")),
+        "{:?}",
+        v.image_notes()
+    );
+    let (saved_code, _) = (v.code().to_vec(), ());
+    assert_eq!(saved_code.len(), 34);
+    // nouvelle VM, même programme : l'image rétablit le code ajouté et remplacé
+    let mut w = big(code.clone());
+    w.set_image(cfg(true));
+    prepare(&mut w);
+    w.run().unwrap();
+    assert!(
+        w.image_notes().iter().any(|n| n.starts_with("image loaded")),
+        "{:?}",
+        w.image_notes()
+    );
+    assert_eq!(w.code(), &saved_code[..]);
+    assert_eq!(w.code()[30], Push(2));
+    // une image dont le code ne convient pas (autre longueur d'origine) est ignorée
+    let mut other = code.clone();
+    other.push(Nop);
+    let mut x = big(other);
+    x.set_image(cfg(true));
+    prepare(&mut x);
+    x.run().unwrap();
+    assert!(x.image_notes().iter().any(|n| n.contains("image ignored")), "{:?}", x.image_notes());
+    let _ = std::fs::remove_dir_all(&dir);
+}

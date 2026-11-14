@@ -399,6 +399,7 @@ mod tests {
         CompileOptions {
             heap_cells: 256,
             prelude: false,
+            spare_globals: 0,
         }
     }
 

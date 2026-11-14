@@ -3,16 +3,18 @@
 //! doit être le même (empreinte : code compilé, réglages, sources chargées) : les adresses des
 //! fonctions sont rangées dans la mémoire.
 //!
-//! Format : `STIMAGE1`, empreinte (32 octets), état (`STATE_WORDS` mots), limite de la mémoire
-//! sauvée (`end`, en octets), nombre de segments, puis chaque segment (adresse, longueur, octets :
-//! les pages non nulles de `[0, end)` hors des zones sautées), et la somme SHA-256 de tout ce qui
-//! précède. Écrite dans un fichier temporaire puis renommée : jamais d'image à moitié écrite.
+//! Format : `STIMAGE2`, empreinte (32 octets), état (`STATE_WORDS` mots), code modifié depuis la
+//! compilation (longueur du code d'origine, nombre puis `(adresse, instruction)` des instructions
+//! remplacées, nombre puis instructions ajoutées ; instruction = trois mots `Instr::encode`),
+//! limite de la mémoire sauvée (`end`, en octets), nombre de segments, puis chaque segment
+//! (adresse, longueur, octets : les pages non nulles de `[0, end)` hors des zones sautées), et la
+//! somme SHA-256 de tout ce qui précède. Écrite dans un fichier temporaire puis renommée : jamais d'image à moitié écrite.
 
 use std::path::Path;
 
 use crate::memory::Memory;
 
-const MAGIC: &[u8; 8] = b"STIMAGE1";
+const MAGIC: &[u8; 8] = b"STIMAGE2";
 const PAGE: u64 = 4096;
 /// Nombre de vecteurs d'interruption (`vm::VECTORS`).
 pub const VECTOR_COUNT: usize = 32;
@@ -26,6 +28,11 @@ pub struct VmState {
     pub irq_key: u64,
     /// Horloge (`Clock`, µs) au moment de l'instantané : elle reprend de là.
     pub clock_us: u64,
+    /// Code : longueur d'origine, instructions d'origine remplacées, instructions ajoutées
+    /// (`fs::CODE_PATCH`, `fs::CODE_APPEND`).
+    pub code_base: u64,
+    pub patches: Vec<(u64, [u64; 3])>,
+    pub appended: Vec<[u64; 3]>,
 }
 
 const STATE_WORDS: usize = 4 + VECTOR_COUNT;
@@ -46,7 +53,21 @@ impl VmState {
             irq_key: w[2],
             clock_us: w[3],
             handlers,
+            code_base: 0,
+            patches: Vec::new(),
+            appended: Vec::new(),
         }
+    }
+
+    fn code_words(&self) -> Vec<u64> {
+        let mut w = vec![self.code_base, self.patches.len() as u64];
+        for (a, i) in &self.patches {
+            w.push(*a);
+            w.extend_from_slice(i);
+        }
+        w.push(self.appended.len() as u64);
+        self.appended.iter().for_each(|i| w.extend_from_slice(i));
+        w
     }
 }
 
@@ -85,7 +106,7 @@ pub fn encode(mem: &Memory, end: u64, skips: &[(u64, u64)], fp: &[u8; 32], state
     let mut out = Vec::with_capacity(end as usize / 2);
     out.extend_from_slice(MAGIC);
     out.extend_from_slice(fp);
-    for w in state.words() {
+    for w in state.words().into_iter().chain(state.code_words()) {
         out.extend_from_slice(&w.to_le_bytes());
     }
     out.extend_from_slice(&end.to_le_bytes());
@@ -160,7 +181,23 @@ pub fn decode<'a>(data: &'a [u8], fp: &[u8; 32]) -> Result<(u64, VmState, Vec<(u
         words.push(word(body, at).ok_or("truncated image")?);
         at += 8;
     }
-    let state = VmState::from_words(&words);
+    let mut state = VmState::from_words(&words);
+    let mut next = || {
+        let w = word(body, at).ok_or("truncated image");
+        at += 8;
+        w
+    };
+    state.code_base = next()?;
+    let np = next()?;
+    for _ in 0..np {
+        let a = next()?;
+        let i = [next()?, next()?, next()?];
+        state.patches.push((a, i));
+    }
+    let na = next()?;
+    for _ in 0..na {
+        state.appended.push([next()?, next()?, next()?]);
+    }
     let end = word(body, at).ok_or("truncated image")?;
     at += 8;
     let count = word(body, at).ok_or("truncated image")?;
@@ -214,6 +251,9 @@ mod tests {
             quantum: 1000,
             irq_key: 3,
             clock_us: 123456,
+            code_base: 40,
+            patches: vec![(3, [44, 39, 0])],
+            appended: vec![[2, 7, 0], [75, 1, 0]],
         }
     }
 

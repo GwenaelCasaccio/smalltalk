@@ -157,6 +157,13 @@ pub const BOOT_ITEM: u64 = 60;
 pub const DEBUG_INFO: u64 = 61;
 pub const CODE_READ: u64 = 62;
 pub const CODE_SIZE: u64 = 63;
+/// Code ajouté à l'exécution (traitées par la VM) : `CODE_APPEND` (`p1` = instructions encodées,
+/// 24 octets chacune) → adresse de la première (fin du code avant l'ajout), ou `-EINVAL`
+/// (instruction inconnue, taille, cible de saut ou d'appel hors du nouveau code) ; `CODE_PATCH`
+/// (`p1` = adresse en texte, `p2` = une instruction encodée) → 0, ou `-EINVAL` (adresse ou cible
+/// hors du code). Le code changé est gardé par l'image (`IMAGE_SAVE`).
+pub const CODE_APPEND: u64 = 64;
+pub const CODE_PATCH: u64 = 65;
 /// Heure de `MemFs` par défaut : 2026-11-11 08:00:00 UTC.
 pub const MEMFS_TIME: i64 = 1_794_384_000;
 /// Vecteur d'interruption levé par les événements des jobs (pas de signal POSIX : SIGSTOP).

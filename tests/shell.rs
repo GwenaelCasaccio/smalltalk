@@ -58,6 +58,8 @@ fn shell_timed(now: Vec<u64>, later: Vec<(u64, Vec<u64>)>, at_prompt: impl FnOnc
         &CompileOptions {
             heap_cells: 1 << 23,
             prelude: true,
+            // réserve de globales du runtime (code ajouté à l'exécution), comme la CLI st
+            spare_globals: 1024,
         },
     )
     .unwrap();
@@ -110,6 +112,8 @@ fn shell_with(keys: Vec<u64>, fs: Option<vm::fs::MemFs>) -> String {
         &CompileOptions {
             heap_cells: 1 << 23,
             prelude: true,
+            // réserve de globales du runtime (code ajouté à l'exécution), comme la CLI st
+            spare_globals: 1024,
         },
     )
     .unwrap();

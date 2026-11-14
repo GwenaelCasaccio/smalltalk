@@ -54,6 +54,8 @@ fn run_runtime_test(t: &Path, runtime: &[String]) -> Result<(), String> {
     let opts = CompileOptions {
         heap_cells: 1 << 22,
         prelude: true,
+        // réserve de globales du runtime (code ajouté à l'exécution), comme la CLI st
+        spare_globals: 1024,
     };
     let compiled = compile_runtime(&refs, &name, &opts).map_err(|e| format!("{name}: {e}"))?;
     let mut vm = compiled.vm(1 << 16).unwrap();
@@ -194,6 +196,8 @@ fn run_stl(t: &Path, runtime: &[String], kernel: &[(String, String)]) -> Result<
     let opts = CompileOptions {
         heap_cells: 1 << 25,
         prelude: true,
+        // réserve de globales du runtime (code ajouté à l'exécution), comme la CLI st
+        spare_globals: 1024,
     };
     let compiled = compile_runtime(&srcs, "(pilote)", &opts).map_err(|e| format!("{name}: {e}"))?;
     let mut vm = compiled.vm(1 << 16).unwrap();

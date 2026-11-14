@@ -135,6 +135,7 @@ mod tests {
             &CompileOptions {
                 heap_cells: 64,
                 prelude: false,
+                spare_globals: 0,
             },
         )
         .unwrap();

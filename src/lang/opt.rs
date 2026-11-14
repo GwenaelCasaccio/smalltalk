@@ -36,8 +36,8 @@ pub fn optimize(p: &mut Program) {
 fn children(e: &Expr) -> Vec<&Expr> {
     use Expr::*;
     match e {
-        Int(_) | Str(_) | HeapBase | HeapEnd | GlobalsEnd | Var(_) | FuncAddr(_) | Trap(_) | ReadKey | FramePointer | Flush | TermSize
-        | Sti | Cli | Clock | InputReady => vec![],
+        Int(_) | Str(_) | HeapBase | HeapEnd | GlobalsEnd | SpareBase | SpareEnd | Var(_) | FuncAddr(_) | Trap(_) | ReadKey
+        | FramePointer | Flush | TermSize | Sti | Cli | Clock | InputReady => vec![],
         At(_, a)
         | Set(_, a)
         | Not(a)
@@ -69,8 +69,8 @@ fn children(e: &Expr) -> Vec<&Expr> {
 fn children_mut(e: &mut Expr) -> Vec<&mut Expr> {
     use Expr::*;
     match e {
-        Int(_) | Str(_) | HeapBase | HeapEnd | GlobalsEnd | Var(_) | FuncAddr(_) | Trap(_) | ReadKey | FramePointer | Flush | TermSize
-        | Sti | Cli | Clock | InputReady => vec![],
+        Int(_) | Str(_) | HeapBase | HeapEnd | GlobalsEnd | SpareBase | SpareEnd | Var(_) | FuncAddr(_) | Trap(_) | ReadKey
+        | FramePointer | Flush | TermSize | Sti | Cli | Clock | InputReady => vec![],
         At(_, a)
         | Set(_, a)
         | Not(a)
@@ -325,7 +325,14 @@ struct Grown {
 fn is_pure_const(e: &Expr) -> bool {
     matches!(
         e,
-        Expr::Int(_) | Expr::Str(_) | Expr::FuncAddr(_) | Expr::HeapBase | Expr::HeapEnd | Expr::GlobalsEnd
+        Expr::Int(_)
+            | Expr::Str(_)
+            | Expr::FuncAddr(_)
+            | Expr::HeapBase
+            | Expr::HeapEnd
+            | Expr::GlobalsEnd
+            | Expr::SpareBase
+            | Expr::SpareEnd
     )
 }
 
@@ -525,6 +532,7 @@ mod tests {
             &CompileOptions {
                 heap_cells: 256,
                 prelude: false,
+                spare_globals: 0,
             },
         )
         .unwrap();

@@ -3,8 +3,10 @@ use crate::instr::Instr;
 
 use super::ast::*;
 
-/// Disposition mémoire : `[globales][chaînes][tas]`. Toutes les adresses sont en octets.
+/// Disposition mémoire : `[globales][réserve][chaînes][tas]`. Toutes les adresses sont en octets ;
+/// la réserve fait partie de la zone des globales (`globals_end` est après elle).
 pub struct Layout {
+    pub spare_base: u64,
     pub globals_end: u64,
     pub string_addrs: Vec<u64>,
     pub heap_base: u64,
@@ -12,8 +14,10 @@ pub struct Layout {
 }
 
 impl Layout {
-    pub fn new(p: &Program, heap_cells: u64) -> Option<Layout> {
-        let mut next = p.globals.checked_mul(8)?;
+    pub fn new(p: &Program, heap_cells: u64, spare_cells: u64) -> Option<Layout> {
+        let spare_base = p.globals.checked_mul(8)?;
+        let globals_end = spare_base.checked_add(spare_cells.checked_mul(8)?)?;
+        let mut next = globals_end;
         let mut string_addrs = Vec::with_capacity(p.strings.len());
         for s in &p.strings {
             string_addrs.push(next);
@@ -21,7 +25,8 @@ impl Layout {
             next = next.checked_add((s.len() as u64 + 1).div_ceil(8).checked_mul(8)?)?;
         }
         Some(Layout {
-            globals_end: p.globals.checked_mul(8)?,
+            spare_base,
+            globals_end,
             string_addrs,
             heap_base: next,
             heap_end: next.checked_add(heap_cells.checked_mul(8)?)?,
@@ -279,8 +284,12 @@ impl Gen<'_> {
                 let v = self.layout.heap_end;
                 self.emit(|a| a.push_u64(v));
             }
-            Expr::GlobalsEnd => {
+            Expr::GlobalsEnd | Expr::SpareEnd => {
                 let v = self.layout.globals_end;
+                self.emit(|a| a.push_u64(v));
+            }
+            Expr::SpareBase => {
+                let v = self.layout.spare_base;
                 self.emit(|a| a.push_u64(v));
             }
             Expr::Var(VarRef::Local(k)) => self.emit(|a| a.load_local(*k)),

@@ -261,6 +261,8 @@ fn run() -> Result<ExitCode, String> {
     let opts = CompileOptions {
         heap_cells: cells,
         prelude: true,
+        // réserve de globales du runtime (code ajouté à l'exécution), comme la CLI st
+        spare_globals: 1024,
     };
     let compiled = compile_named(&srcs, &opts).map_err(|e| match e.span {
         Some(s) => format!("{}:{e}", vm::lang::source_name(&srcs, &opts, s.file)),

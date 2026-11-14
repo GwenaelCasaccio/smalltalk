@@ -1,6 +1,6 @@
 use crate::error::VmError;
 use crate::instr::Instr;
-use std::collections::VecDeque;
+use std::collections::{BTreeSet, VecDeque};
 use std::time::{Duration, Instant};
 
 use crate::fs::{self, Fs};
@@ -93,6 +93,10 @@ pub struct Vm {
     boot: Vec<Vec<u8>>,
     /// Métadonnées de débogage encodées (`fs::DEBUG_INFO`, `Vm::set_debug_info`).
     debug_info: Vec<u8>,
+    /// Longueur du code d'origine et adresses du code d'origine remplacées (`fs::CODE_PATCH`) :
+    /// avec les instructions ajoutées (`fs::CODE_APPEND`), ce qu'une image garde du code.
+    code_base: u64,
+    patched: BTreeSet<u64>,
     image: Option<ImageConfig>,
     image_notes: Vec<String>,
 }
@@ -114,6 +118,8 @@ impl Vm {
 
     pub fn with_memory(code: Vec<Instr>, cells: usize) -> Result<Self, VmError> {
         Ok(Vm {
+            code_base: code.len() as u64,
+            patched: BTreeSet::new(),
             code,
             mem: Memory::new(cells)?,
             sp: 0,
@@ -935,7 +941,86 @@ impl Vm {
             quantum: self.quantum,
             irq_key: self.irq_key,
             clock_us: self.clock_us(),
+            code_base: self.code_base,
+            patches: self.patched.iter().map(|&a| (a, self.code[a as usize].encode())).collect(),
+            appended: self.code[self.code_base as usize..].iter().map(|i| i.encode()).collect(),
         }
+    }
+
+    /// Instructions valides pour un code de `len` instructions : cibles des sauts et des appels
+    /// dans le code.
+    fn code_fits(instrs: &[Instr], len: u64) -> bool {
+        instrs.iter().all(|i| match i {
+            Instr::Jump(a) | Instr::JmpIfTrue(a) | Instr::JmpIfFalse(a) | Instr::Call { addr: a, .. } => *a < len,
+            _ => true,
+        })
+    }
+
+    fn decode_code(bytes: &[u8]) -> Option<Vec<Instr>> {
+        if !bytes.len().is_multiple_of(24) {
+            return None;
+        }
+        bytes
+            .chunks(24)
+            .map(|c| {
+                let w = |k: usize| u64::from_le_bytes(c[8 * k..8 * k + 8].try_into().unwrap());
+                Instr::decode([w(0), w(1), w(2)])
+            })
+            .collect()
+    }
+
+    /// `CODE_APPEND` : instructions encodées ajoutées à la fin du code → adresse de la première.
+    fn code_append(&mut self, bytes: &[u8]) -> i64 {
+        let Some(instrs) = Self::decode_code(bytes) else {
+            return -fs::EINVAL;
+        };
+        let base = self.code.len() as u64;
+        if !Self::code_fits(&instrs, base + instrs.len() as u64) {
+            return -fs::EINVAL;
+        }
+        self.code.extend(instrs);
+        base as i64
+    }
+
+    /// `CODE_PATCH` : remplace l'instruction à l'adresse `addr`.
+    fn code_patch(&mut self, addr: &str, bytes: &[u8]) -> i64 {
+        let len = self.code.len() as u64;
+        let (Ok(a), Some(instrs)) = (addr.trim().parse::<u64>(), Self::decode_code(bytes)) else {
+            return -fs::EINVAL;
+        };
+        if a >= len || instrs.len() != 1 || !Self::code_fits(&instrs, len) {
+            return -fs::EINVAL;
+        }
+        self.code[a as usize] = instrs[0];
+        if a < self.code_base {
+            self.patched.insert(a);
+        }
+        0
+    }
+
+    /// Code d'une image : remplacements et ajouts appliqués au code d'origine, s'ils sont valides.
+    fn restore_code(&mut self, state: &crate::image::VmState) -> Result<(), &'static str> {
+        if state.code_base != self.code_base || self.code.len() as u64 != self.code_base || !self.patched.is_empty() {
+            return Err("code already changed or of another length");
+        }
+        let appended: Option<Vec<Instr>> = state.appended.iter().map(|w| Instr::decode(*w)).collect();
+        let patches: Option<Vec<(u64, Instr)>> = state.patches.iter().map(|(a, w)| Instr::decode(*w).map(|i| (*a, i))).collect();
+        let (Some(appended), Some(patches)) = (appended, patches) else {
+            return Err("bad instruction");
+        };
+        let len = self.code_base + appended.len() as u64;
+        if !Self::code_fits(&appended, len) || !Self::code_fits(&patches.iter().map(|p| p.1).collect::<Vec<_>>(), len) {
+            return Err("bad jump target");
+        }
+        if patches.iter().any(|(a, _)| *a >= self.code_base) {
+            return Err("bad patch address");
+        }
+        self.code.extend(appended);
+        for (a, i) in patches {
+            self.code[a as usize] = i;
+            self.patched.insert(a);
+        }
+        Ok(())
     }
 
     /// `IMAGE_SAVE` : `args` = fin de la mémoire à sauver puis paires de zones sautées.
@@ -978,8 +1063,13 @@ impl Vm {
                 return 0;
             }
         };
-        if state.handlers.iter().any(|&a| a >= self.code.len() as u64) || end > self.mem.len() as u64 * 8 {
+        let new_len = state.code_base + state.appended.len() as u64;
+        if state.handlers.iter().any(|&a| a >= new_len) || end > self.mem.len() as u64 * 8 {
             self.image_notes.push(format!("image ignored ({}): bad state", cfg.path.display()));
+            return 0;
+        }
+        if let Err(e) = self.restore_code(&state) {
+            self.image_notes.push(format!("image ignored ({}): {e}", cfg.path.display()));
             return 0;
         }
         if let Err(e) = crate::image::restore(&mut self.mem, written, &segs) {
@@ -1039,6 +1129,15 @@ impl Vm {
                 Ok(self.sys_result.len() as i64)
             }
             fs::CODE_SIZE => Ok(self.code.len() as i64),
+            fs::CODE_APPEND => {
+                let b = self.mem.read_bytes(p1, l1)?;
+                Ok(self.code_append(&b))
+            }
+            fs::CODE_PATCH => {
+                let a = String::from_utf8_lossy(&self.mem.read_bytes(p1, l1)?).into_owned();
+                let b = self.mem.read_bytes(p2, l2)?;
+                Ok(self.code_patch(&a, &b))
+            }
             fs::CODE_READ => {
                 let a = String::from_utf8_lossy(&self.mem.read_bytes(p1, l1)?).into_owned();
                 let mut it = a.split_whitespace().map(|x| x.parse::<u64>().ok());

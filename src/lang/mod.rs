@@ -54,6 +54,10 @@ pub struct CompileOptions {
     pub heap_cells: u64,
     /// Inclut la bibliothèque standard (`malloc`, `strlen`, `cons`…).
     pub prelude: bool,
+    /// Cellules de réserve à la fin de la zone des globales (`[spare-base, spare-end)`, dans
+    /// `[0, globals-end)` : propres à chaque monde), pour des globales créées à l'exécution
+    /// (code ajouté, `fs::CODE_APPEND`).
+    pub spare_globals: u64,
 }
 
 impl Default for CompileOptions {
@@ -61,6 +65,7 @@ impl Default for CompileOptions {
         CompileOptions {
             heap_cells: 1 << 16,
             prelude: true,
+            spare_globals: 0,
         }
     }
 }
@@ -156,7 +161,7 @@ pub fn compile_named(srcs: &[(&str, &str)], opts: &CompileOptions) -> Result<Com
         msg: "memory layout too large".into(),
         span: None,
     };
-    let layout = codegen::Layout::new(&program, opts.heap_cells).ok_or_else(too_big)?;
+    let layout = codegen::Layout::new(&program, opts.heap_cells, opts.spare_globals).ok_or_else(too_big)?;
     let generated = codegen::generate(&program, &layout).map_err(|e| LangError {
         msg: format!("internal error: {e}"),
         span: None,

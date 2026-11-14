@@ -495,3 +495,50 @@
   (let ((f (dbg-function-named name)))
     (if f (put-str (sb-str (dbg-disasm-into! (dbg-out-reset!) f))))
     (if f 1 0)))
+
+; --- code ajouté à l'exécution (ops Sys CODE_APPEND, CODE_PATCH) : tampon d'instructions
+; encodées (24 octets chacune : opcode, a, b), puis ajout à la fin du code ou remplacement
+(define dbg-op-code-append 64)
+(define dbg-op-code-patch 65)
+
+(define (dbg-code-new) (sb-new))
+
+(define (dbg-sb-word! b w)
+  (let ((i 0))
+    (while (< i 8)
+      (sb-putc! b (& (>>> w (* 8 i)) 255))
+      (set! i (+ i 1)))
+    b))
+
+; ajoute une instruction au tampon ; rend son rang dans le tampon
+(define (dbg-code-emit! b op x y)
+  (dbg-sb-word! b op)
+  (dbg-sb-word! b x)
+  (dbg-sb-word! b y)
+  (- (/ (sb-len b) 24) 1))
+
+(define (dbg-code-count b) (/ (sb-len b) 24))
+
+; adresse que prendra la prochaine instruction ajoutée
+(define (dbg-code-next) (dbg-code-size))
+
+; ajoute le tampon à la fin du code : adresse de sa première instruction, ou -22 (EINVAL :
+; instruction inconnue, cible de saut ou d'appel hors du code)
+(define (dbg-code-append! b) (sys dbg-op-code-append (sb-str b) (sb-len b) 0 0))
+
+; remplace l'instruction à l'adresse `addr` : 0, ou -22
+(define (dbg-code-patch! addr op x y)
+  (let ((b (dbg-code-new)))
+    (dbg-code-emit! b op x y)
+    (if (= dbg-arg 0) (set! dbg-arg (sb-new)))
+    (set-sbuf-len! dbg-arg 0)
+    (dbg-sb-int! dbg-arg addr)
+    (sys dbg-op-code-patch (sb-str dbg-arg) (sb-len dbg-arg) (sb-str b) (sb-len b))))
+
+; opcode d'un mnémonique (`push`, `call`…), ou -1
+(define (dbg-opcode name)
+  (let ((op 0) (n (dbg-opcode-count)) (r -1))
+    (while (and (< r 0) (< op n))
+      (if (= (strcmp (dbg-mnemonic op) name) 0) (set! r op))
+      (set! op (+ op 1)))
+    r))

@@ -62,6 +62,8 @@ const RESERVED: &[&str] = &[
     "heap-base",
     "heap-end",
     "globals-end",
+    "spare-base",
+    "spare-end",
     "struct",
     "+",
     "-",
@@ -659,6 +661,14 @@ impl Analyzer {
             "globals-end" => {
                 expect(args, 0, name, span)?;
                 Ok(Expr::GlobalsEnd)
+            }
+            "spare-base" => {
+                expect(args, 0, name, span)?;
+                Ok(Expr::SpareBase)
+            }
+            "spare-end" => {
+                expect(args, 0, name, span)?;
+                Ok(Expr::SpareEnd)
             }
             "struct" => Err(LangError::new("`struct` is only allowed at top level", span)),
             "else" => Err(LangError::new("`else` outside of `cond`", span)),

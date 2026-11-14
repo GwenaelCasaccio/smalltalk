@@ -2,7 +2,11 @@ use vm::VmError;
 use vm::lang::{CompileOptions, compile_with};
 
 fn run(src: &str, prelude: bool) -> Result<Vec<i64>, VmError> {
-    let opts = CompileOptions { heap_cells: 256, prelude };
+    let opts = CompileOptions {
+        heap_cells: 256,
+        prelude,
+        spare_globals: 0,
+    };
     let compiled = compile_with(src, &opts).unwrap_or_else(|e| panic!("compile error: {e}"));
     let mut vm = compiled.vm(4096).unwrap();
     vm.run()?;
@@ -25,6 +29,7 @@ fn text(src: &str) -> String {
         &CompileOptions {
             heap_cells: 256,
             prelude: true,
+            spare_globals: 0,
         },
     )
     .unwrap();
@@ -44,6 +49,7 @@ fn compile_err(src: &str) -> String {
         &CompileOptions {
             heap_cells: 16,
             prelude: false,
+            spare_globals: 0,
         },
     )
     .unwrap_err()
@@ -306,6 +312,7 @@ fn infinite_recursion_overflows_the_stack() {
         &CompileOptions {
             heap_cells: 16,
             prelude: false,
+            spare_globals: 0,
         },
     )
     .unwrap();
@@ -465,6 +472,7 @@ fn stdlib_names_are_reserved_for_user_code() {
         &CompileOptions {
             heap_cells: 16,
             prelude: true,
+            spare_globals: 0,
         },
     )
     .unwrap_err();
@@ -582,6 +590,7 @@ fn symbols_disassembly_and_backtrace() {
     let opts = CompileOptions {
         heap_cells: 16,
         prelude: false,
+        spare_globals: 0,
     };
     // `return` : f n'est pas inlinée (voir plus bas le cas inliné)
     let c = compile_with("(define (f) (trap 3) (return 0)) (define (g) (f)) (g)", &opts).unwrap();

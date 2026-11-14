@@ -55,6 +55,8 @@ fn make_vm(entry: &str, keys: Vec<u64>, cols: u16, rows: u16) -> vm::Vm {
         &CompileOptions {
             heap_cells: 1 << 24,
             prelude: true,
+            // réserve de globales du runtime (code ajouté à l'exécution), comme la CLI st
+            spare_globals: 1024,
         },
     )
     .unwrap();

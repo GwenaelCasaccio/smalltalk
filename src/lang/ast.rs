@@ -126,6 +126,9 @@ pub enum Expr {
     HeapBase,
     /// Fin (exclue, en octets) de la zone des globales : `[0, globals-end)`.
     GlobalsEnd,
+    /// Réserve de globales `[spare-base, spare-end)` (en octets, voir `CompileOptions::spare_globals`).
+    SpareBase,
+    SpareEnd,
     HeapEnd,
     Var(VarRef),
     /// Adresse d'entrée de la fonction `functions[i]`.
