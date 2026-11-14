@@ -29,7 +29,7 @@ Eval [
       (info sigs: meta) keysAndValuesDo: [:sel :s |
         n := n + 1.
         (understood value: (meta ifTrue: [cls class] ifFalse: [cls]) value: sel) ifFalse: [bad add: cn , (meta ifTrue: [' class'] ifFalse: ['']) , '>>' , sel].
-        ctx := TyContext selfType: (TyRef name: cn args: #()) params: info params.
+        ctx := (TyContext selfType: (TyRef name: cn args: #()) params: info params) withParams: s params.
         (s args , {s result}) do: [:t | (env unknownNamesIn: t in: ctx) isEmpty ifFalse: [bad add: cn , '>>' , sel , ' : ' , (env unknownNamesIn: t in: ctx) printString]]]]].
   bad asArray printNl.
   (n > 250) printNl.

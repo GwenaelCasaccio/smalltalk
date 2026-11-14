@@ -103,7 +103,7 @@ TyClassInfo extend [
   copyInfo [
     | c |
     c := TyClassInfo named: name.
-    c superRef: superRef; params: params; liveClass: liveClass.
+    c superRef: superRef; params: self paramParams; liveClass: liveClass.
     ivars keysAndValuesDo: [:k :v | c ivars at: k put: v].
     #(false true) do: [:m | (self sigs: m) keysAndValuesDo: [:k :v | (c sigs: m) at: k put: v]].
     ^c
@@ -176,8 +176,10 @@ Object subclass: TypeChecker [
     args := (1 to: aMethodNode numArgs) collect: [:i | nil].
     result := nil.
     any := false.
+    named := #().
     aMethodNode pragmas do: [:p | | d |
       d := self partsOf: p.
+      (d includesKey: 'typeParams:') ifTrue: [named := TypeParser parseParams: (d at: 'typeParams:')].
       (d includesKey: 'args:') ifTrue: [
         any := true.
         (d at: 'args:') doWithIndex: [:t :i | i <= args size ifTrue: [args at: i put: (TypeParser parse: t)]]].
@@ -187,7 +189,7 @@ Object subclass: TypeChecker [
         i := aMethodNode argumentNames indexOf: (d at: 'arg:') asSymbol.
         i > 0 ifTrue: [any := true. args at: i put: (TypeParser parse: (d at: 'type:'))]]].
     any ifFalse: [^nil].
-    ^TySig selector: aMethodNode selector args: (args collect: [:t | t ifNil: [TyType any]]) result: (result ifNil: [TyType any])
+    ^TySig params: named selector: aMethodNode selector args: (args collect: [:t | t ifNil: [TyType any]]) result: (result ifNil: [TyType any])
   ]
   TypeChecker class >> declareFrom: aMethodNode in: aName meta: aBoolean env: anEnv [
     | s |
@@ -199,7 +201,7 @@ Object subclass: TypeChecker [
     pragmas do: [:p | | d |
       d := self partsOf: p.
       ((d includesKey: 'ivar:') and: [d includesKey: 'type:']) ifTrue: [anEnv declareIvar: (d at: 'ivar:') asString type: (d at: 'type:') in: aName].
-      (d includesKey: 'typeParams:') ifTrue: [(anEnv ensureClass: aName) params: ((d at: 'typeParams:') substrings)].
+      (d includesKey: 'typeParams:') ifTrue: [(anEnv ensureClass: aName) params: (TypeParser parseParams: (d at: 'typeParams:'))].
       (d includesKey: 'superclass:') ifTrue: [(anEnv ensureClass: aName) superRef: (TypeParser parse: (d at: 'superclass:'))]]
   ]
   TypeChecker class >> declareClassNode: aClassNode env: anEnv [
@@ -207,8 +209,12 @@ Object subclass: TypeChecker [
     info := anEnv ensureClass: aClassNode name asString.
     (aClassNode isDefinition and: [aClassNode superclassName notNil]) ifTrue: [info superRef: (TyRef name: aClassNode superclassName asString args: #())].
     self declareClassPragmas: aClassNode pragmas in: aClassNode name asString env: anEnv.
-    aClassNode methods do: [:m |
-      [self declareFrom: m in: aClassNode name asString meta: (aClassNode kind == #classExtend or: [m classSide]) env: anEnv] on: TypeSyntaxError do: [:e | nil]]
+    aClassNode methods do: [:m | | side |
+      side := aClassNode kind == #classExtend or: [m classSide].
+      "une méthode sans types du texte est comprise (signature any)"
+      ((anEnv classInfo: aClassNode name asString) declaredSigFor: m selector meta: side) isNil ifTrue: [
+        anEnv declareSig: (anEnv anySigFor: m selector) in: aClassNode name asString meta: side].
+      [self declareFrom: m in: aClassNode name asString meta: side env: anEnv] on: TypeSyntaxError do: [:e | nil]]
   ]
 
   setEnv: anEnv [ env := anEnv. problems := OrderedCollection new. bindings := Dictionary new. facts := Dictionary new. assigned := OrderedCollection new ]
@@ -229,8 +235,8 @@ Object subclass: TypeChecker [
     | info params |
     className := aName. meta := aBoolean.
     info := env classInfo: aName.
-    params := info isNil ifTrue: [#()] ifFalse: [info params].
-    selfType := TyRef name: aName args: (params collect: [:p | TyRef name: p args: #()]).
+    params := info isNil ifTrue: [#()] ifFalse: [info paramParams].
+    selfType := TyRef name: aName args: (params collect: [:p | TyRef name: p name args: #()]).
     meta ifTrue: [selfType := TyMeta of: selfType].
     ctx := TyContext selfType: selfType params: params.
     info isNil ifFalse: [
@@ -255,12 +261,15 @@ Object subclass: TypeChecker [
     | sig |
     self setClass: aName meta: aBoolean.
     sig := [TypeChecker sigOf: m] on: TypeSyntaxError do: [:e | self problem: 'type invalide : ' , e messageText at: m. nil].
+    "paramètres de type de la méthode : opaques dans son corps"
+    (sig notNil and: [sig isGeneric]) ifTrue: [ctx := ctx withParams: sig params].
     "sans pragmas : la signature déclarée à part (déclarations), le corps restant du code non
      annoté : les paramètres de type de la classe y valent any"
     sig isNil ifTrue: [| info |
       info := env classInfo: aName.
       sig := info isNil ifTrue: [nil] ifFalse: [info declaredSigFor: m selector meta: aBoolean].
       (sig notNil and: [info params notEmpty]) ifTrue: [sig := env substSig: sig with: (env bindings: info params to: #()) selfType: nil].
+      (sig notNil and: [sig isGeneric]) ifTrue: [sig := env instantiate: sig with: Dictionary new].
       selfType := TyRef name: aName args: #().
       aBoolean ifTrue: [selfType := TyMeta of: selfType].
       ctx := TyContext selfType: selfType params: #()].
@@ -408,11 +417,20 @@ Object subclass: TypeChecker [
           facts at: name put: (self widen: t)]]
       ifFalse: [
         (self assignable: t to: b declared)
-          ifTrue: [facts at: name put: ((t isAny or: [t isNever]) ifTrue: [b declared] ifFalse: [t])]
+          ifTrue: [facts at: name put: (self narrow: b declared to: t)]
           ifFalse: [
             self problem: name , ' := ' , t printString , ' : ' , b declared printString , ' attendu' at: node.
             facts removeKey: name ifAbsent: [nil]]].
     ^t
+  ]
+  "type d'une variable écrite après l'affectation d'une valeur de type t : une union écrite se réduit
+   aux membres qui acceptent la valeur ; sinon le type écrit (garde ses arguments génériques)"
+  narrow: declared to: t [
+    | keep |
+    (t isAny or: [t isNever]) ifTrue: [^declared].
+    declared isUnion ifFalse: [^declared].
+    keep := declared members select: [:m | t members anySatisfy: [:x | self assignable: x to: m]].
+    ^keep isEmpty ifTrue: [declared] ifFalse: [TyType union: keep]
   ]
   "type d'une expression là où un type est attendu (un bloc littéral prend les types d'arguments)"
   typeOf: node expected: aType [
@@ -498,9 +516,27 @@ Object subclass: TypeChecker [
     (#(#whileTrue: #whileFalse: #whileTrue #whileFalse) includes: sel) ifTrue: [(node receiver isBlock) ifTrue: [^self typeOfWhile: node]].
     (#(#to:do: #to:by:do:) includes: sel) ifTrue: [node arguments last isBlock ifTrue: [^self typeOfToDo: node]].
     (#(#ifNil: #ifNotNil: #ifNil:ifNotNil: #ifNotNil:ifNil:) includes: sel) ifTrue: [^self typeOfIfNil: node].
+    node isSuperSend ifTrue: [^self typeOfSuperSend: node].
     r := self typeOf: node receiver.
-    node isSuperSend ifTrue: [r := self superType].
     ^self typeOfSend: sel receiverType: r args: node arguments at: node
+  ]
+  "envoi à super : cherché dans la superclasse, self reste la classe en cours"
+  typeOfSuperSend: node [
+    | st sig argTypes |
+    st := self superType.
+    st isAny ifTrue: [node arguments do: [:a | self typeOf: a]. ^TyType any].
+    sig := env sigFor: node selector onClass: st subclasses: false selfAs: (meta ifTrue: [selfType] ifFalse: [TyType selfType]).
+    sig isNil ifTrue: [
+      self problem: st printString , ' ne comprend pas #' , node selector at: node.
+      node arguments do: [:a | self typeOf: a].
+      ^TyType any].
+    sig isGeneric
+      ifTrue: [argTypes := self genericArgs: node arguments sig: sig. sig := env instantiate: sig with: (self bindingsFor: sig args: argTypes)]
+      ifFalse: [argTypes := (1 to: node arguments size) collect: [:i | self typeOf: (node arguments at: i) expected: (sig args at: i)]].
+    1 to: node arguments size do: [:i |
+      (self assignable: (argTypes at: i) to: (sig args at: i)) ifFalse: [
+        self problem: 'argument ' , i printString , ' de #' , node selector , ' : ' , (argTypes at: i) printString , ' au lieu de ' , (sig args at: i) printString at: (node arguments at: i)]].
+    ^sig result
   ]
   superType [
     | info |
@@ -529,9 +565,13 @@ Object subclass: TypeChecker [
               ifTrue: [self problem: '#' , sel , ' envoyé à une valeur peut-être nil (' , r printString , ')' at: node]
               ifFalse: [self problem: (self describe: m) , ' ne comprend pas #' , sel at: node]]
           ifFalse: [sigs add: s]]].
-    argTypes := (1 to: argNodes size) collect: [:i | | expected |
-      expected := sigs isEmpty ifTrue: [nil] ifFalse: [(sigs first args at: i) ifNil: [nil]].
-      self typeOf: (argNodes at: i) expected: expected].
+    (sigs notEmpty and: [sigs first isGeneric]) ifTrue: [
+      argTypes := self genericArgs: argNodes sig: sigs first.
+      sigs := sigs collect: [:s | s isGeneric ifTrue: [env instantiate: s with: (self bindingsFor: s args: argTypes)] ifFalse: [s]]]
+    ifFalse: [
+      argTypes := (1 to: argNodes size) collect: [:i | | expected |
+        expected := sigs isEmpty ifTrue: [nil] ifFalse: [(sigs first args at: i) ifNil: [nil]].
+        self typeOf: (argNodes at: i) expected: expected]].
     sigs do: [:s |
       1 to: argNodes size do: [:i |
         (self assignable: (argTypes at: i) to: (s args at: i)) ifFalse: [
@@ -539,6 +579,39 @@ Object subclass: TypeChecker [
     (r isAny or: [sigs isEmpty]) ifTrue: [^TyType any].
     results := sigs collect: [:s | s result].
     ^TyType union: results
+  ]
+  "arguments d'un envoi générique : les autres d'abord (liaisons), puis les blocs littéraux avec les
+   types attendus en partie liés (leur résultat lie le reste)"
+  genericArgs: argNodes sig: aSig [
+    | types names b |
+    names := aSig paramNames.
+    types := Array new: argNodes size.
+    b := Dictionary new.
+    1 to: argNodes size do: [:i | | n |
+      n := argNodes at: i.
+      n isBlock ifFalse: [
+        types at: i put: (self typeOf: n expected: (aSig args at: i)).
+        env infer: (types at: i) against: (aSig args at: i) params: names into: b]].
+    1 to: argNodes size do: [:i | | n expected |
+      n := argNodes at: i.
+      n isBlock ifTrue: [
+        expected := env partial: (aSig args at: i) params: names with: b.
+        "un résultat encore libre n'est pas vérifié"
+        (expected isBlockType and: [(aSig args at: i) isBlockType]) ifTrue: [
+          expected := TyBlock args: expected args result: (self freeResult: (aSig args at: i) result params: names bindings: b)].
+        types at: i put: (self typeOf: n expected: expected).
+        env infer: (types at: i) against: (aSig args at: i) params: names into: b]].
+    ^types
+  ]
+  freeResult: f params: names bindings: b [
+    (f isRef and: [f args isEmpty and: [(names includes: f name) and: [(b includesKey: f name) not]]]) ifTrue: [^TyType any].
+    ^env partial: f params: names with: b
+  ]
+  bindingsFor: aSig args: argTypes [
+    | b |
+    b := Dictionary new.
+    1 to: argTypes size do: [:i | env infer: (argTypes at: i) against: (aSig args at: i) params: aSig paramNames into: b].
+    ^b
   ]
   typeOfBlockValue: r args: argNodes at: node [
     | argTypes |

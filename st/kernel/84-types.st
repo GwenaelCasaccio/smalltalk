@@ -187,14 +187,31 @@ TyType subclass: TyBlock [
   ]
 ]
 
-"signature d'un message : sélecteur, types des arguments, type du résultat"
+"paramètre de type : nom, borne (type, nil : aucune) ; écrit `T` ou `T: Magnitude`"
+Object subclass: TyParam [
+  | name bound |
+  TyParam class >> name: aString bound: aType [ ^self new setName: aString bound: aType ]
+  setName: aString bound: aType [ name := aString asString. bound := aType ]
+  name [ ^name ]
+  bound [ ^bound ]
+  printOn: aStream [ aStream nextPutAll: name. bound isNil ifFalse: [aStream nextPutAll: ': '. bound printTypeOn: aStream] ]
+]
+
+"signature d'un message : paramètres de type (génériques de la méthode), sélecteur, types des
+ arguments, type du résultat ; `<R> collect: [:T | R] -> Array<R>`"
 Object subclass: TySig [
-  | selector args result |
+  | selector args result params |
   TySig class >> selector: aSymbol args: types result: aType [ ^self new setSelector: aSymbol args: types result: aType ]
-  setSelector: aSymbol args: types result: aType [ selector := aSymbol asSymbol. args := types asArray. result := aType ]
+  TySig class >> params: someParams selector: aSymbol args: types result: aType [ ^(self new setSelector: aSymbol args: types result: aType) params: someParams; yourself ]
+  setSelector: aSymbol args: types result: aType [ selector := aSymbol asSymbol. args := types asArray. result := aType. params := #() ]
   selector [ ^selector ]
   args [ ^args ]
   result [ ^result ]
+  "paramètres de type de la méthode (TyParam)"
+  params [ ^params ]
+  params: someParams [ params := someParams asArray ]
+  paramNames [ ^params collect: [:p | p name] ]
+  isGeneric [ ^params notEmpty ]
   numArgs [ ^args size ]
   keywords [
     | r s |
@@ -204,6 +221,10 @@ Object subclass: TySig [
     ^r asArray
   ]
   printOn: aStream [
+    params isEmpty ifFalse: [
+      aStream nextPut: $<.
+      params doWithIndex: [:p :i | i > 1 ifTrue: [aStream nextPutAll: ', ']. aStream print: p].
+      aStream nextPutAll: '> '].
     args isEmpty
       ifTrue: [aStream nextPutAll: selector]
       ifFalse: [
@@ -337,8 +358,41 @@ Object subclass: TypeParser [
     ^TyProtocol sigs: sigs
   ]
   parseSignature [ ^self parseSignatureUntil: #(#eof) ]
+  "paramètres de type : `T`, `K, V`, `T: Magnitude` (séparés par des virgules ou des blancs)"
+  TypeParser class >> parseParams: aString [ ^self new setSource: aString; parseWholeParams ]
+  parseWholeParams [
+    | ps |
+    ps := self parseParamsUntil: #eof.
+    kind == #eof ifFalse: [^self fail: 'end of type parameters expected'].
+    ^ps
+  ]
+  parseParamsUntil: stop [
+    | ps |
+    ps := OrderedCollection new.
+    [kind ~= stop and: [kind ~~ #eof]] whileTrue: [| name bound |
+      (kind == #ident or: [kind == #keyword]) ifFalse: [^self fail: 'type parameter expected'].
+      name := kind == #keyword ifTrue: [text copyFrom: 1 to: text size - 1] ifFalse: [text].
+      (name first isUppercase) ifFalse: [^self fail: 'type parameter expected'].
+      bound := nil.
+      kind == #keyword
+        ifTrue: [self next. bound := self parsePrimary]
+        ifFalse: [self next. kind = $: ifTrue: [self next. bound := self parsePrimary]].
+      ps add: (TyParam name: name bound: bound).
+      kind = $, ifTrue: [self next]].
+    ^ps asArray
+  ]
+  "`<R, S>` en tête d'une signature, sinon (`< T -> Boolean` : sélecteur binaire) retour en arrière"
+  tryParams [
+    | state ps |
+    state := {pos. kind. text. start}.
+    ps := [self next. self parseParamsUntil: $>] on: TypeSyntaxError do: [:e | nil].
+    (ps notNil and: [ps notEmpty and: [kind = $>]]) ifTrue: [self next. ^ps].
+    pos := state at: 1. kind := state at: 2. text := state at: 3. start := state at: 4.
+    ^#()
+  ]
   parseSignatureUntil: stops [
-    | sel args r b |
+    | sel args r b params |
+    params := kind = $< ifTrue: [self tryParams] ifFalse: [#()].
     args := OrderedCollection new.
     kind == #keyword
       ifTrue: [
@@ -356,7 +410,7 @@ Object subclass: TypeParser [
     kind == #arrow
       ifTrue: [self next. r := self parseType]
       ifFalse: [r := TyType any].
-    ^TySig selector: sel asSymbol args: args result: r
+    ^TySig params: params selector: sel asSymbol args: args result: r
   ]
   "type d'un argument de signature : une union s'arrête au mot-clé suivant ou à ->"
   parseSigArg [

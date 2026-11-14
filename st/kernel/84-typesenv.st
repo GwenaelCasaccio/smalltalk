@@ -17,7 +17,7 @@
 
 "une classe connue de l'environnement"
 Object subclass: TyClassInfo [
-  | name superRef params ivars instSigs classSigs liveClass |
+  | name superRef params ivars instSigs classSigs liveClass bounds |
   TyClassInfo class >> named: aString [ ^self new setName: aString ]
   setName: aString [
     name := aString asString. params := #(). ivars := Dictionary new.
@@ -28,7 +28,14 @@ Object subclass: TyClassInfo [
   superRef [ ^superRef ]
   superRef: aRef [ superRef := aRef ]
   params [ ^params ]
-  params: names [ params := names asArray collect: [:n | n asString] ]
+  "noms, ou TyParam (bornes gardées : paramParams)"
+  params: someParams [
+    bounds := Dictionary new.
+    params := someParams asArray collect: [:p |
+      (p isKindOf: TyParam) ifTrue: [p bound isNil ifFalse: [bounds at: p name put: p bound]. p name] ifFalse: [p asString]]
+  ]
+  "paramètres avec leurs bornes (TyParam)"
+  paramParams [ ^params collect: [:n | TyParam name: n bound: (bounds isNil ifTrue: [nil] ifFalse: [bounds at: n ifAbsent: [nil]])] ]
   ivars [ ^ivars ]
   sigs: meta [ ^meta ifTrue: [classSigs] ifFalse: [instSigs] ]
   liveClass [ ^liveClass ]
@@ -49,14 +56,28 @@ Object subclass: TyProtocolInfo [
 "portée d'une vérification : type de self (TyRef de la classe en cours) et paramètres de type
  visibles (noms), opaques"
 Object subclass: TyContext [
-  | selfType params |
+  | selfType params bounds |
   TyContext class >> new [ ^super new setSelfType: nil params: #() ]
-  TyContext class >> selfType: aType params: names [ ^super new setSelfType: aType params: names ]
-  setSelfType: aType params: names [ selfType := aType. params := names asArray collect: [:n | n asString] ]
+  "params : noms ou TyParam (avec borne)"
+  TyContext class >> selfType: aType params: someParams [ ^super new setSelfType: aType params: someParams ]
+  setSelfType: aType params: someParams [
+    selfType := aType.
+    bounds := Dictionary new.
+    params := someParams asArray collect: [:p |
+      (p isKindOf: TyParam)
+        ifTrue: [p bound isNil ifFalse: [bounds at: p name put: p bound]. p name]
+        ifFalse: [p asString]]
+  ]
   selfType [ ^selfType ]
   params [ ^params ]
   isParam: aString [ ^params includes: aString ]
-  withParams: names [ ^TyContext selfType: selfType params: params , (names asArray collect: [:n | n asString]) ]
+  "borne d'un paramètre (nil : aucune)"
+  boundOf: aString [ ^bounds at: aString ifAbsent: [nil] ]
+  withParams: someParams [
+    | c |
+    c := TyContext selfType: selfType params: someParams.
+    ^TyContext selfType: selfType params: (params collect: [:n | TyParam name: n bound: (self boundOf: n)]) , (c params collect: [:n | TyParam name: n bound: (c boundOf: n)])
+  ]
 ]
 
 Object subclass: TypeEnvironment [
@@ -150,8 +171,62 @@ Object subclass: TypeEnvironment [
     t isProtocol ifTrue: [^TyProtocol sigs: (t sigs collect: [:s | self substSig: s with: bindings selfType: selfType])].
     ^t
   ]
-  substSig: s with: bindings selfType: selfType [
-    ^TySig selector: s selector args: (s args collect: [:a | self subst: a with: bindings selfType: selfType]) result: (self subst: s result with: bindings selfType: selfType)
+  substSig: s with: someBindings selfType: selfType [
+    | bindings |
+    bindings := someBindings.
+    s isGeneric ifTrue: [
+      "les paramètres de la méthode masquent ceux de la classe"
+      bindings := Dictionary new.
+      someBindings keysAndValuesDo: [:k :v | (s paramNames includes: k) ifFalse: [bindings at: k put: v]]].
+    ^TySig params: (s params collect: [:p | p bound isNil ifTrue: [p] ifFalse: [TyParam name: p name bound: (self subst: p bound with: bindings selfType: selfType)]])
+      selector: s selector
+      args: (s args collect: [:a | self subst: a with: bindings selfType: selfType])
+      result: (self subst: s result with: bindings selfType: selfType)
+  ]
+  "--- génériques de méthode : inférence des paramètres d'après les types réels"
+  "ajoute à bindings ce que l'on apprend en confrontant le type réel a au type écrit f"
+  infer: a against: f params: names into: bindings [
+    | ps |
+    a isAny ifTrue: [^self].
+    (f isRef and: [f args isEmpty and: [names includes: f name]]) ifTrue: [
+      bindings at: f name put: (TyType union: {bindings at: f name ifAbsent: [TyType never]. a}).
+      ^self].
+    f isUnion ifTrue: [
+      ps := f members select: [:m | m isRef and: [m args isEmpty and: [names includes: m name]]].
+      ps size = 1 ifTrue: [| others rest |
+        others := f members reject: [:m | m == ps first].
+        rest := a members reject: [:m | others anySatisfy: [:o | self isAssignable: m to: o]].
+        rest isEmpty ifFalse: [self infer: (TyType union: rest) against: ps first params: names into: bindings]].
+      ^self].
+    (f isBlockType and: [a isBlockType and: [f numArgs = a numArgs]]) ifTrue: [
+      1 to: f numArgs do: [:i | self infer: (a args at: i) against: (f args at: i) params: names into: bindings].
+      self infer: a result against: f result params: names into: bindings.
+      ^self].
+    (f isRef and: [a isRef and: [f args notEmpty]]) ifTrue: [| cur seen |
+      cur := a.
+      seen := Set new.
+      [cur notNil and: [cur name ~= f name and: [(seen includes: cur name) not]]] whileTrue: [| info |
+        seen add: cur name.
+        info := self classInfo: cur name.
+        cur := (info isNil or: [info superRef isNil]) ifTrue: [nil] ifFalse: [self subst: info superRef with: (self bindings: info params to: cur args)]].
+      (cur notNil and: [cur name = f name]) ifTrue: [
+        1 to: (f args size min: cur args size) do: [:i | self infer: (cur args at: i) against: (f args at: i) params: names into: bindings]]]
+  ]
+  "signature d'une méthode générique pour ces liaisons (paramètres non liés : any)"
+  instantiate: aSig with: bindings [
+    | b |
+    b := Dictionary new.
+    aSig params do: [:p | b at: p name put: (bindings at: p name ifAbsent: [TyType any])].
+    ^TySig selector: aSig selector
+      args: (aSig args collect: [:t | self subst: t with: b])
+      result: (self subst: aSig result with: b)
+  ]
+  "remplace les paramètres de la méthode encore libres par any (types attendus d'un bloc)"
+  partial: aType params: names with: bindings [
+    | b |
+    b := Dictionary new.
+    names do: [:n | b at: n put: (bindings at: n ifAbsent: [TyType any])].
+    ^self subst: aType with: b
   ]
   "paramètres -> arguments (manquants : any)"
   bindings: names to: args [
@@ -245,7 +320,10 @@ Object subclass: TypeEnvironment [
     t isProtocol ifTrue: [^t sigFor: aSymbol].
     t isMeta ifTrue: [^self sigFor: aSymbol onClass: t].
     t isRef ifTrue: [
-      (ctx isParam: t name) ifTrue: [^self sigFor: aSymbol onClass: (TyRef name: 'Object' args: #()) subclasses: false selfAs: t].
+      (ctx isParam: t name) ifTrue: [| bound |
+        bound := ctx boundOf: t name.
+        bound isNil ifFalse: [^self sigFor: aSymbol on: bound in: ctx].
+        ^self sigFor: aSymbol onClass: (TyRef name: 'Object' args: #()) subclasses: false selfAs: t].
       (self isProtocolName: t name) ifTrue: [^(self expandProtocol: t) sigFor: aSymbol].
       ^self sigFor: aSymbol onClass: t].
     ^nil
@@ -266,7 +344,9 @@ Object subclass: TypeEnvironment [
     b isNilType ifTrue: [^a isRef and: [a name = 'UndefinedObject']].
     b isSelfType ifTrue: [^a isSelfType].
     a isSelfType ifTrue: [^ctx selfType isNil or: [self isAssignable: ctx selfType to: b in: ctx]].
-    (a isRef and: [ctx isParam: a name]) ifTrue: [^b isRef and: [b name = a name or: [b name = 'Object' and: [(ctx isParam: 'Object') not]]]].
+    (a isRef and: [ctx isParam: a name]) ifTrue: [
+      (b isRef and: [b name = a name or: [b name = 'Object']]) ifTrue: [^true].
+      ^(ctx boundOf: a name) notNil and: [self isAssignable: (ctx boundOf: a name) to: b in: ctx]].
     (b isRef and: [ctx isParam: b name]) ifTrue: [^false].
     key := a printString , ' <: ' , b printString.
     (assuming includes: key) ifTrue: [^true].

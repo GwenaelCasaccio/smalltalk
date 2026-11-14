@@ -8,8 +8,8 @@
  TypeEnvironment standard = environnement vivant + toutes les déclarations (sous-classes de
  TypeDeclarations, par ordre de nom), gardé jusqu'à TypeEnvironment resetStandard. Une
  déclaration ne dit rien de l'exécution : un message déclaré doit exister (tests/stl/38-typeskernel.st
- le vérifie pour le noyau). Les paramètres de type d'une méthode (detect:ifNone: -> T | R) viennent
- à l'étape 6 : en attendant, any."
+ le vérifie pour le noyau). Paramètres de type d'une méthode : `<R> collect: [:T | R] -> Array<R>`
+ (étape 6 : liés à l'appel d'après les arguments et le résultat des blocs)."
 
 Object subclass: TypeDeclarations [
   declareIn: anEnvironment [ ^self subclassResponsibility ]
@@ -69,7 +69,7 @@ TypeDeclarations subclass: KernelTypes [
   ]
   objects: env [
     env class: 'Object' sigs: #(
-      '= any -> Boolean' '~= any -> Boolean' '-> any -> Association<self, any>' '== any -> Boolean' '~~ any -> Boolean' 'hash -> Integer' 'identityHash -> Integer'
+      '= any -> Boolean' '~= any -> Boolean' '<R> -> R -> Association<self, R>' '== any -> Boolean' '~~ any -> Boolean' 'hash -> Integer' 'identityHash -> Integer'
       'class -> any' 'isNil -> Boolean' 'notNil -> Boolean' 'isKindOf: any -> Boolean' 'isMemberOf: any -> Boolean'
       'respondsTo: Symbol -> Boolean' 'isString -> Boolean' 'isSymbol -> Boolean' 'isNumber -> Boolean' 'isInteger -> Boolean'
       'isCharacter -> Boolean' 'isArray -> Boolean' 'isClass -> Boolean'
@@ -89,7 +89,7 @@ TypeDeclarations subclass: KernelTypes [
   booleans: env [
     env class: 'Boolean' sigs: #('& Boolean -> Boolean' '| Boolean -> Boolean' 'not -> Boolean' 'and: [Boolean] -> Boolean'
       'or: [Boolean] -> Boolean' 'xor: Boolean -> Boolean' 'ifTrue: [any] -> any' 'ifFalse: [any] -> any'
-      'ifTrue: [any] ifFalse: [any] -> any' 'ifFalse: [any] ifTrue: [any] -> any' 'displayString -> String')
+      '<R, S> ifTrue: [R] ifFalse: [S] -> R | S' '<R, S> ifFalse: [R] ifTrue: [S] -> R | S' 'displayString -> String')
   ]
   numbers: env [
     env protocol: 'Comparable<T>' sigs: #('< T -> Boolean' '<= T -> Boolean' '> T -> Boolean' '>= T -> Boolean').
@@ -133,8 +133,8 @@ TypeDeclarations subclass: KernelTypes [
   collections: env [
     env class: 'Collection<T>' super: 'Object' sigs: #('size -> Integer' 'isEmpty -> Boolean' 'notEmpty -> Boolean'
       'do: [:T | any] -> self' 'select: [:T | Boolean] -> Collection<T>' 'reject: [:T | Boolean] -> Collection<T>'
-      'collect: [:T | any] -> Collection<any>' 'detect: [:T | Boolean] -> T' 'detect: [:T | Boolean] ifNone: [any] -> any'
-      'includes: any -> Boolean' 'inject: any into: [:any :T | any] -> any' 'allSatisfy: [:T | Boolean] -> Boolean'
+      '<R> collect: [:T | R] -> Collection<R>' 'detect: [:T | Boolean] -> T' '<R> detect: [:T | Boolean] ifNone: [R] -> T | R'
+      'includes: any -> Boolean' '<A> inject: A into: [:A :T | A] -> A' 'allSatisfy: [:T | Boolean] -> Boolean'
       'anySatisfy: [:T | Boolean] -> Boolean' 'count: [:T | Boolean] -> Integer' 'anyOne -> T'
       'asArray -> Array<T>' 'asOrderedCollection -> OrderedCollection<T>' 'do: [:T | any] separatedBy: [any] -> self'
       'max -> T' 'min -> T').
@@ -142,26 +142,26 @@ TypeDeclarations subclass: KernelTypes [
       'at: Integer -> T' 'indexOf: any -> Integer' 'copyFrom: Integer to: Integer -> SequenceableCollection<T>'
       'reversed -> SequenceableCollection<T>' 'reverse -> SequenceableCollection<T>'
       'doWithIndex: [:T :Integer | any] -> self' 'keysAndValuesDo: [:Integer :T | any] -> self' 'reverseDo: [:T | any] -> self'
-      'with: SequenceableCollection<any> do: [:T :any | any] -> self' 'sort -> self' 'sort: [:T :T | Boolean] -> self'
-      'findFirstIndex: [:T | Boolean] -> Integer' 'collect: [:T | any] -> Array<any>').
+      '<E> with: SequenceableCollection<E> do: [:T :E | any] -> self' 'sort -> self' 'sort: [:T :T | Boolean] -> self'
+      'findFirstIndex: [:T | Boolean] -> Integer' '<R> collect: [:T | R] -> Array<R>').
     env class: 'ArrayedCollection<T>' super: 'SequenceableCollection<T>' sigs: #('size -> Integer' 'at: Integer -> T' 'at: Integer put: T -> T').
     env classSide: 'ArrayedCollection' sigs: #('new: Integer -> instance' 'with: any -> instance' 'with: any with: any -> instance'
       'with: any with: any with: any -> instance' 'new: Integer withAll: any -> instance').
-    env class: 'Array<T>' super: 'ArrayedCollection<T>' sigs: #('at: Integer ifAbsent: [any] -> any' 'atAllPut: T -> self').
+    env class: 'Array<T>' super: 'ArrayedCollection<T>' sigs: #('<R> at: Integer ifAbsent: [R] -> T | R' 'atAllPut: T -> self').
     env class: 'OrderedCollection<T>' super: 'SequenceableCollection<T>' sigs: #('add: T -> T' 'addFirst: T -> T' 'addLast: T -> T'
       'addAll: Collection<T> -> Collection<T>' 'add: T beforeIndex: Integer -> T' 'at: Integer -> T' 'at: Integer put: T -> T'
-      'remove: any -> T' 'remove: any ifAbsent: [any] -> any' 'removeFirst -> T' 'removeLast -> T' 'removeIndex: Integer -> T'
-      'removeAll -> self' 'size -> Integer' 'collect: [:T | any] -> OrderedCollection<any>').
+      'remove: any -> T' '<R> remove: any ifAbsent: [R] -> T | R' 'removeFirst -> T' 'removeLast -> T' 'removeIndex: Integer -> T'
+      'removeAll -> self' 'size -> Integer' '<R> collect: [:T | R] -> OrderedCollection<R>').
     env class: 'Interval' super: 'SequenceableCollection<Integer>' sigs: #('at: Integer -> Integer' 'size -> Integer').
     env classSide: 'Interval' sigs: #('from: Integer to: Integer by: Integer -> Interval').
-    env class: 'Dictionary<K, V>' super: 'Collection<V>' sigs: #('at: K -> V' 'at: K put: V -> V' 'at: K ifAbsent: [any] -> any'
-      'at: K ifAbsentPut: [V] -> V' 'includesKey: K -> Boolean' 'removeKey: K -> V' 'removeKey: K ifAbsent: [any] -> any'
+    env class: 'Dictionary<K, V>' super: 'Collection<V>' sigs: #('at: K -> V' 'at: K put: V -> V' '<R> at: K ifAbsent: [R] -> V | R'
+      'at: K ifAbsentPut: [V] -> V' 'includesKey: K -> Boolean' 'removeKey: K -> V' '<R> removeKey: K ifAbsent: [R] -> V | R'
       'keys -> OrderedCollection<K>' 'values -> OrderedCollection<V>' 'keysAndValuesDo: [:K :V | any] -> self' 'keysDo: [:K | any] -> self'
       'associationsDo: [:Association<K, V> | any] -> self' 'size -> Integer').
     env class: 'Set<T>' super: 'Collection<T>' sigs: #('add: T -> T' 'addAll: Collection<T> -> Collection<T>' 'remove: T -> T'
-      'remove: T ifAbsent: [any] -> any' 'includes: any -> Boolean' 'size -> Integer').
+      '<R> remove: T ifAbsent: [R] -> T | R' 'includes: any -> Boolean' 'size -> Integer').
     env class: 'Association<K, V>' super: 'Object' sigs: #('key -> K' 'value -> V' 'value: V -> self').
-    env classSide: 'Association' sigs: #('key: any value: any -> Association<any, any>')
+    env classSide: 'Association' sigs: #('<K, V> key: K value: V -> Association<K, V>')
   ]
   blocks: env [
     env class: 'BlockClosure' sigs: #('numArgs -> Integer' 'value -> any' 'value: any -> any' 'value: any value: any -> any'

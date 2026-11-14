@@ -1,0 +1,34 @@
+<R> collect: [:T | R] -> Array<R>
+<K, V: Magnitude> at: K put: V -> V
+< T -> Boolean
+<= T -> Boolean
+<R> -> R -> Association<self, R>
+('R' )
+(K V )
+(T: Magnitude U )
+Comparable<T>
+'erreur'
+'erreur'
+Integer
+String
+Integer
+Integer
+detect: [:T | Boolean] ifNone: [nil] -> T | nil
+f: any -> any
+< Magnitude -> Boolean
+nil
+true
+false
+true
+G>>a ligne 2 : String ne comprend pas #foo
+G>>c ligne 4 : #+ envoyé à une valeur peut-être nil (Integer | nil)
+G>>f ligne 7 : argument 1 de #, : Integer au lieu de String
+G>>h ligne 9 : String ne comprend pas #+
+Stack>>peek ligne 10 : résultat T | nil : T attendu
+Stack>>wrong: ligne 11 : T ne comprend pas #foo
+Util>>bad: ligne 17 : T ne comprend pas #foo
+Util>>use ligne 24 : argument 1 de #push: : String au lieu de Integer
+Util>>use ligne 26 : #+ envoyé à une valeur peut-être nil (Integer | nil)
+Util>>use ligne 28 : String ne comprend pas #+
+Util>>use ligne 30 : String ne comprend pas #+
+(#Collection->0 #SequenceableCollection->3 #OrderedCollection->0 #Dictionary->0 #Association->0 #Set->0 )
