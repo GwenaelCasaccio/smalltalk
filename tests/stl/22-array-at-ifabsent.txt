@@ -1,0 +1,18 @@
+10
+30
+#absent
+#absent
+#absent
+#absent
+#absent
+#absent
+#absent
+#absent
+#vide
+#vide
+nil
+1
+nil
+#deux
+(2 3 )
+#erreur

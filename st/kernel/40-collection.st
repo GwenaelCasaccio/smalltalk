@@ -183,6 +183,12 @@ ArrayedCollection class extend [
 
 Array extend [
   isArray [ ^true ]
+  "élément de rang i, ou la valeur de aBlock si i n'est pas un rang du tableau (entier de 1 à size)"
+  at: i ifAbsent: aBlock [
+    ^(i isInteger and: [i >= 1 and: [i <= self size]])
+      ifTrue: [self basicAt: i]
+      ifFalse: [aBlock value]
+  ]
   primFrom: a to: b put: v [ <primitive: 150> ^self error: 'bad range' ]
   from: a to: b put: v [ b >= a ifTrue: [self primFrom: a to: b put: v] ]
   atAllPut: v [ self from: 1 to: self size put: v ]
