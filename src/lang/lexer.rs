@@ -21,6 +21,7 @@ struct Lexer {
     pos: usize,
     line: usize,
     col: usize,
+    file: u32,
 }
 
 impl Lexer {
@@ -28,6 +29,7 @@ impl Lexer {
         Span {
             line: self.line,
             col: self.col,
+            file: self.file,
         }
     }
 
@@ -138,11 +140,17 @@ fn parse_int(s: &str) -> Option<Result<i64, ()>> {
 }
 
 pub fn lex(src: &str) -> Result<Vec<Token>, LangError> {
+    lex_in(src, 0)
+}
+
+/// Comme `lex`, les positions portant le rang `file` de la source.
+pub fn lex_in(src: &str, file: u32) -> Result<Vec<Token>, LangError> {
     let mut lx = Lexer {
         chars: src.chars().collect(),
         pos: 0,
         line: 1,
         col: 1,
+        file,
     };
     let mut out = Vec::new();
     while let Some(c) = lx.peek() {
@@ -264,10 +272,10 @@ mod tests {
     #[test]
     fn positions() {
         let t = lex("(a\n  bc)").unwrap();
-        assert_eq!(t[0].span, Span { line: 1, col: 1 });
-        assert_eq!(t[1].span, Span { line: 1, col: 2 });
-        assert_eq!(t[2].span, Span { line: 2, col: 3 });
-        assert_eq!(t[3].span, Span { line: 2, col: 5 });
+        assert_eq!(t[0].span, Span { line: 1, col: 1, file: 0 });
+        assert_eq!(t[1].span, Span { line: 1, col: 2, file: 0 });
+        assert_eq!(t[2].span, Span { line: 2, col: 3, file: 0 });
+        assert_eq!(t[3].span, Span { line: 2, col: 5, file: 0 });
     }
 
     #[test]

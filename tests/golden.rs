@@ -91,6 +91,9 @@ fn runtime_errors_print_a_backtrace() {
     let stderr = String::from_utf8_lossy(&out.stderr);
     assert!(stderr.contains("runtime error: trap 2"), "{stderr}");
     assert!(stderr.contains("#0 check+") && stderr.contains("#1 main+"), "{stderr}");
+    // fichier, ligne et valeurs des paramètres de chaque cadre
+    assert!(stderr.contains("(err_assert.lisp:2) x=0"), "{stderr}");
+    assert!(stderr.contains("(err_assert.lisp:5)"), "{stderr}");
 }
 
 fn here() -> PathBuf {
@@ -141,4 +144,10 @@ fn several_files_form_one_program() {
     let out = lisp(&["lib.lisp", "bad.lisp"], &d);
     assert_eq!(out.status.code(), Some(1));
     assert!(String::from_utf8_lossy(&out.stderr).starts_with("bad.lisp:"));
+    // erreur d'analyse : attribuée au fichier qui la contient
+    let out = lisp(&["lib.lisp", "badref.lisp"], &d);
+    assert_eq!(out.status.code(), Some(1));
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert!(stderr.starts_with("badref.lisp:2:"), "{stderr}");
+    assert!(stderr.contains("unknown variable `missing-name`"), "{stderr}");
 }

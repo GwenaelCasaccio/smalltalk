@@ -38,7 +38,8 @@ fn children(e: &Expr) -> Vec<&Expr> {
     match e {
         Int(_) | Str(_) | HeapBase | HeapEnd | GlobalsEnd | Var(_) | FuncAddr(_) | Trap(_) | ReadKey | Flush | TermSize | Sti | Cli
         | Clock | InputReady => vec![],
-        Set(_, a)
+        At(_, a)
+        | Set(_, a)
         | Not(a)
         | Neg(a)
         | Load(_, a)
@@ -70,7 +71,8 @@ fn children_mut(e: &mut Expr) -> Vec<&mut Expr> {
     match e {
         Int(_) | Str(_) | HeapBase | HeapEnd | GlobalsEnd | Var(_) | FuncAddr(_) | Trap(_) | ReadKey | Flush | TermSize | Sti | Cli
         | Clock | InputReady => vec![],
-        Set(_, a)
+        At(_, a)
+        | Set(_, a)
         | Not(a)
         | Neg(a)
         | Load(_, a)
@@ -108,10 +110,34 @@ fn any(e: &Expr, p: &impl Fn(&Expr) -> bool) -> bool {
     p(e) || children(e).into_iter().any(|c| any(c, p))
 }
 
+/// Nombre de nœuds (les positions `At` ne comptent pas : elles ne produisent pas de code).
 fn size(xs: &[Expr]) -> usize {
     let mut n = 0;
-    xs.iter().for_each(|e| walk(e, &mut |_| n += 1));
+    xs.iter().for_each(|e| walk(e, &mut |x| n += !matches!(x, Expr::At(..)) as usize));
     n
+}
+
+/// Retire les positions de tout le programme (tests de la forme de l'arbre).
+#[cfg(test)]
+pub(crate) fn strip_positions(p: &mut Program) {
+    p.functions.iter_mut().flat_map(|f| &mut f.body).for_each(strip_at);
+    p.main.iter_mut().for_each(strip_at);
+}
+
+/// Retire les positions (code recopié par l'inlining : il compte pour l'instruction de l'appelant).
+fn strip_at(e: &mut Expr) {
+    while let Expr::At(_, inner) = e {
+        *e = std::mem::replace(&mut **inner, Expr::Int(0));
+    }
+    for c in children_mut(e) {
+        strip_at(c);
+    }
+}
+
+fn add_sorted<T: Ord + Copy>(v: &mut Vec<T>, xs: impl IntoIterator<Item = T>) {
+    v.extend(xs);
+    v.sort_unstable();
+    v.dedup();
 }
 
 // --- globales constantes
@@ -149,7 +175,11 @@ fn constant_globals(p: &mut Program) {
     let mut visited = vec![false; p.functions.len()];
     let mut consts: Vec<Option<i64>> = vec![None; ng];
     for item in &p.main {
-        if let Expr::Set(VarRef::Global(g), v) = item {
+        let mut stmt = item;
+        while let Expr::At(_, inner) = stmt {
+            stmt = inner;
+        }
+        if let Expr::Set(VarRef::Global(g), v) = stmt {
             let mut v = (**v).clone();
             fold(&mut v);
             if let Expr::Int(n) = v
@@ -172,19 +202,26 @@ fn constant_globals(p: &mut Program) {
     if consts.iter().all(Option::is_none) {
         return;
     }
-    fn subst(e: &mut Expr, consts: &[Option<i64>]) {
+    fn subst(e: &mut Expr, consts: &[Option<i64>], used: &mut Vec<u64>) {
         if let Expr::Var(VarRef::Global(g)) = e
             && let Some(n) = consts[*g as usize]
         {
+            used.push(*g);
             *e = Expr::Int(n);
             return;
         }
         for c in children_mut(e) {
-            subst(c, consts);
+            subst(c, consts, used);
         }
     }
-    p.functions.iter_mut().flat_map(|f| &mut f.body).for_each(|e| subst(e, &consts));
-    p.main.iter_mut().for_each(|e| subst(e, &consts));
+    for f in &mut p.functions {
+        let mut used = Vec::new();
+        f.body.iter_mut().for_each(|e| subst(e, &consts, &mut used));
+        add_sorted(&mut f.folded, used);
+    }
+    let mut used = Vec::new();
+    p.main.iter_mut().for_each(|e| subst(e, &consts, &mut used));
+    add_sorted(&mut p.main_folded, used);
 }
 
 // --- pliage
@@ -270,9 +307,19 @@ pub fn fold(e: &mut Expr) {
 // --- inlining
 
 struct Callee {
+    name: String,
     nparams: usize,
     nlocals: i64,
     body: Vec<Expr>,
+    params: Vec<String>,
+    local_names: Vec<String>,
+}
+
+/// Ce que l'inlining ajoute à la fonction en cours : noms des nouveaux locaux, dépendances.
+struct Grown {
+    names: Vec<String>,
+    inlined: Vec<usize>,
+    folded: Vec<u64>,
 }
 
 fn is_pure_const(e: &Expr) -> bool {
@@ -336,11 +383,20 @@ fn inline_functions(p: &mut Program) {
     for f in order {
         let mut body = std::mem::take(&mut p.functions[f].body);
         let mut next = p.functions[f].nlocals;
+        let mut grown = Grown {
+            names: Vec::new(),
+            inlined: Vec::new(),
+            folded: Vec::new(),
+        };
         for e in &mut body {
-            inline_expr(e, f, &p.functions, &mut next, 0);
+            inline_expr(e, f, &p.functions, &mut next, &mut grown, 0);
         }
-        p.functions[f].body = body;
-        p.functions[f].nlocals = next;
+        let func = &mut p.functions[f];
+        func.body = body;
+        func.nlocals = next;
+        func.local_names.extend(grown.names);
+        add_sorted(&mut func.inlined, grown.inlined);
+        add_sorted(&mut func.folded, grown.folded);
     }
 }
 
@@ -352,9 +408,9 @@ fn inlinable(f: &Function) -> bool {
 /// encore traités).
 const INLINE_DEPTH: usize = 4;
 
-fn inline_expr(e: &mut Expr, me: usize, funcs: &[Function], next: &mut i64, depth: usize) {
+fn inline_expr(e: &mut Expr, me: usize, funcs: &[Function], next: &mut i64, grown: &mut Grown, depth: usize) {
     for c in children_mut(e) {
-        inline_expr(c, me, funcs, next, depth);
+        inline_expr(c, me, funcs, next, grown, depth);
     }
     let Expr::Call(ix, args) = e else { return };
     let ix = *ix;
@@ -363,22 +419,29 @@ fn inline_expr(e: &mut Expr, me: usize, funcs: &[Function], next: &mut i64, dept
     }
     let f = &funcs[ix];
     let callee = Callee {
+        name: f.name.clone(),
         nparams: f.nparams,
         nlocals: f.nlocals,
         body: f.body.clone(),
+        params: f.params.clone(),
+        local_names: f.local_names.clone(),
     };
+    grown.inlined.push(ix);
+    grown.inlined.extend(&f.inlined);
+    grown.folded.extend(&f.folded);
     let args = std::mem::take(args);
-    *e = expand(callee, args, next);
+    *e = expand(callee, args, next, &mut grown.names);
     // le corps d'un appelé pas encore traité (cycle) peut encore contenir des appels à inliner
     if depth < INLINE_DEPTH {
-        inline_expr(e, me, funcs, next, depth + 1);
+        inline_expr(e, me, funcs, next, grown, depth + 1);
     }
 }
 
-fn expand(c: Callee, args: Vec<Expr>, next: &mut i64) -> Expr {
+fn expand(c: Callee, args: Vec<Expr>, next: &mut i64, names: &mut Vec<String>) -> Expr {
     let np = c.nparams as i64;
     let base = *next;
     *next += c.nlocals;
+    names.extend(c.local_names.iter().map(|n| format!("{}/{n}", c.name)));
     let body_runs_code = c.body.iter().any(may_run_code);
     let mut pre = Vec::new();
     let mut subst: Vec<Expr> = Vec::with_capacity(args.len());
@@ -400,6 +463,7 @@ fn expand(c: Callee, args: Vec<Expr>, next: &mut i64) -> Expr {
         } else {
             let t = *next;
             *next += 1;
+            names.push(format!("{}/arg:{}", c.name, c.params[i]));
             pre.push(Expr::Set(VarRef::Local(t), Box::new(a.clone())));
             subst.push(Expr::Var(VarRef::Local(t)));
         }
@@ -431,6 +495,7 @@ fn expand(c: Callee, args: Vec<Expr>, next: &mut i64) -> Expr {
     }
     let mut body = c.body;
     for e in &mut body {
+        strip_at(e);
         rename(e, base, np, &subst);
     }
     pre.extend(body);
@@ -450,6 +515,7 @@ mod tests {
     fn optimized(src: &str) -> Program {
         let mut p = analyze(&read(src).unwrap()).unwrap();
         optimize(&mut p);
+        strip_positions(&mut p);
         p
     }
 

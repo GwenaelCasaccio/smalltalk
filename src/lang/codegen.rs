@@ -39,21 +39,32 @@ struct Gen<'a> {
     labels: u64,
     layout: &'a Layout,
     strings: &'a [String],
+    /// Positions des instructions (`Expr::At`) : étiquette posée à leur début.
+    lines: Vec<(String, Loc)>,
 }
 
 fn fn_label(ix: usize) -> String {
     format!("fn_{ix}")
 }
 
-/// Renvoie le code et les symboles (`main` en 0, puis chaque fonction avec son adresse d'entrée).
+/// Symboles : `main` en 0, puis chaque fonction avec son adresse d'entrée.
 pub type Symbols = Vec<(String, u64)>;
 
-pub fn generate(p: &Program, layout: &Layout) -> Result<(Vec<Instr>, Symbols), AsmError> {
+/// Code produit, symboles, et table des lignes : `(adresse, position)` par adresse croissante
+/// (à une même adresse, la dernière instruction commencée l'emporte).
+pub struct Generated {
+    pub code: Vec<Instr>,
+    pub symbols: Symbols,
+    pub lines: Vec<(u64, Loc)>,
+}
+
+pub fn generate(p: &Program, layout: &Layout) -> Result<Generated, AsmError> {
     let mut g = Gen {
         asm: Asm::new(),
         labels: 0,
         layout,
         strings: &p.strings,
+        lines: Vec::new(),
     };
     g.startup();
     for e in &p.main {
@@ -67,7 +78,15 @@ pub fn generate(p: &Program, layout: &Layout) -> Result<(Vec<Instr>, Symbols), A
     let (code, labels) = g.asm.build_with_labels()?;
     let mut symbols = vec![("main".to_string(), 0)];
     symbols.extend(p.functions.iter().enumerate().map(|(i, f)| (f.name.clone(), labels[&fn_label(i)])));
-    Ok((code, symbols))
+    let mut lines: Vec<(u64, Loc)> = Vec::with_capacity(g.lines.len());
+    for (label, at) in &g.lines {
+        let ip = labels[label];
+        match lines.last_mut() {
+            Some(last) if last.0 == ip => last.1 = *at,
+            _ => lines.push((ip, *at)),
+        }
+    }
+    Ok(Generated { code, symbols, lines })
 }
 
 impl Gen<'_> {
@@ -78,6 +97,14 @@ impl Gen<'_> {
     fn fresh(&mut self) -> String {
         self.labels += 1;
         format!("L{}", self.labels)
+    }
+
+    /// Début d'une instruction : étiquette pour la table des lignes (aucun code produit).
+    fn mark(&mut self, at: Loc) {
+        self.labels += 1;
+        let l = format!("P{}", self.labels);
+        self.emit(|a| a.label(&l));
+        self.lines.push((l, at));
     }
 
     fn startup(&mut self) {
@@ -123,6 +150,10 @@ impl Gen<'_> {
     /// `set!`, `store`, `print`… dont la valeur est ignorée).
     fn effect(&mut self, e: &Expr) {
         match e {
+            Expr::At(at, x) => {
+                self.mark(*at);
+                self.effect(x);
+            }
             Expr::Int(_) => {}
             Expr::Set(VarRef::Local(k), v) => {
                 self.expr(v);
@@ -229,6 +260,10 @@ impl Gen<'_> {
 
     fn expr(&mut self, e: &Expr) {
         match e {
+            Expr::At(at, x) => {
+                self.mark(*at);
+                self.expr(x);
+            }
             Expr::Int(n) => self.emit(|a| a.push(*n)),
             Expr::Str(i) => {
                 let addr = self.layout.string_addrs[*i];

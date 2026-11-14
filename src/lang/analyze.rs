@@ -116,6 +116,17 @@ struct Analyzer {
     scopes: Vec<HashMap<String, VarRef>>,
     /// Nombre de locaux de la fonction en cours (None au niveau principal).
     nlocals: Option<i64>,
+    /// Débogage : noms des locaux de la fonction en cours, des globales, structures déclarées.
+    local_names: Vec<String>,
+    global_names: Vec<GlobalName>,
+    struct_defs: Vec<StructDef>,
+}
+
+fn loc(span: Span) -> Loc {
+    Loc {
+        file: span.file,
+        line: span.line as u32,
+    }
 }
 
 pub fn analyze(forms: &[Sexp]) -> Result<Program, LangError> {
@@ -131,6 +142,9 @@ pub fn analyze(forms: &[Sexp]) -> Result<Program, LangError> {
         string_ix: HashMap::new(),
         scopes: Vec::new(),
         nlocals: None,
+        local_names: Vec::new(),
+        global_names: Vec::new(),
+        struct_defs: Vec::new(),
     };
     let items = a.declare(forms)?;
     let mut functions: Vec<Option<Function>> = vec![None; a.func_names.len()];
@@ -144,9 +158,9 @@ pub fn analyze(forms: &[Sexp]) -> Result<Program, LangError> {
                     [e] => a.expr(e)?,
                     _ => return Err(LangError::new("`define` takes at most one value", form.span)),
                 };
-                main.push(Expr::Set(VarRef::Global(addr), Box::new(init)));
+                main.push(Expr::At(loc(form.span), Box::new(Expr::Set(VarRef::Global(addr), Box::new(init)))));
             }
-            Item::Expr(form) => main.push(a.expr(form)?),
+            Item::Expr(form) => main.push(Expr::At(loc(form.span), Box::new(a.expr(form)?))),
         }
     }
     Ok(Program {
@@ -154,6 +168,9 @@ pub fn analyze(forms: &[Sexp]) -> Result<Program, LangError> {
         globals: a.next_global,
         functions: functions.into_iter().map(|f| f.unwrap()).collect(),
         main,
+        global_names: a.global_names,
+        structs: a.struct_defs,
+        main_folded: Vec::new(),
     })
 }
 
@@ -166,6 +183,16 @@ impl Analyzer {
             return Err(LangError::new(format!("`{name}` is already defined"), span));
         }
         Ok(())
+    }
+
+    /// Nouvelle cellule globale (débogage : son nom).
+    fn new_global(&mut self, name: &str, hidden: bool) -> u64 {
+        self.next_global += 1;
+        self.global_names.push(GlobalName {
+            name: name.to_string(),
+            hidden,
+        });
+        self.next_global - 1
     }
 
     fn name_of<'a>(&self, s: &'a Sexp, what: &str) -> Result<&'a str, LangError> {
@@ -195,8 +222,7 @@ impl Analyzer {
                     } else {
                         let name = self.name_of(target, "variable")?;
                         self.claim(name, target.span)?;
-                        let addr = self.next_global;
-                        self.next_global += 1;
+                        let addr = self.new_global(name, false);
                         self.globals.insert(name.to_string(), addr);
                         items.push(Item::Global(addr, form));
                     }
@@ -222,7 +248,7 @@ impl Analyzer {
         }
         enum Kind {
             Prim(Ty),
-            Nested,
+            Nested(String),
         }
         let mut fields: Vec<(String, u64)> = Vec::new();
         let mut kinds: Vec<Kind> = Vec::new();
@@ -240,7 +266,7 @@ impl Analyzer {
                             .structs
                             .get(tname)
                             .ok_or_else(|| LangError::new(format!("unknown type `{tname}`"), t.span))?;
-                        (fname, Kind::Nested, info.size, info.align)
+                        (fname, Kind::Nested(tname.to_string()), info.size, info.align)
                     }
                 }
                 Some(_) => return Err(LangError::new("expected `(field type)`", f.span)),
@@ -259,7 +285,7 @@ impl Analyzer {
             let get = format!("{name}-{f}");
             self.claim(&get, form.span)?;
             match kind {
-                Kind::Nested => {
+                Kind::Nested(_) => {
                     self.accessors.insert(get, Accessor::Addr(*off));
                 }
                 Kind::Prim(ty) => {
@@ -271,6 +297,23 @@ impl Analyzer {
             }
         }
         let size = size.next_multiple_of(align);
+        self.struct_defs.push(StructDef {
+            name: name.to_string(),
+            fields: fields
+                .iter()
+                .zip(kinds)
+                .map(|((f, off), k)| {
+                    let ty = match k {
+                        Kind::Prim(ty) => FieldTy::Prim(ty),
+                        Kind::Nested(s) => FieldTy::Struct(s),
+                    };
+                    (f.clone(), *off, ty)
+                })
+                .collect(),
+            size,
+            align,
+            loc: loc(form.span),
+        });
         self.structs.insert(name.to_string(), StructInfo { fields, size, align });
         Ok(())
     }
@@ -292,7 +335,8 @@ impl Analyzer {
         }
         self.scopes = vec![params, HashMap::new()];
         self.nlocals = Some(0);
-        let body = self.exprs(&l[2..])?;
+        self.local_names.clear();
+        let body = self.stmts(&l[2..])?;
         self.scopes.clear();
         let nlocals = self.nlocals.take().unwrap();
         Ok(Function {
@@ -300,6 +344,12 @@ impl Analyzer {
             nparams: n,
             nlocals,
             body,
+            params: sig[1..].iter().map(|p| p.sym().unwrap().to_string()).collect(),
+            local_names: std::mem::take(&mut self.local_names),
+            loc: loc(form.span),
+            end_line: form.end.line as u32,
+            inlined: Vec::new(),
+            folded: Vec::new(),
         })
     }
 
@@ -327,9 +377,9 @@ impl Analyzer {
             let addr = match self.globals.get(name) {
                 Some(&a) => a,
                 None => {
-                    self.next_global += 1;
-                    self.globals.insert(name.to_string(), self.next_global - 1);
-                    self.next_global - 1
+                    let a = self.new_global(name, false);
+                    self.globals.insert(name.to_string(), a);
+                    a
                 }
             };
             return VarRef::Global(addr);
@@ -340,12 +390,11 @@ impl Analyzer {
         let v = match &mut self.nlocals {
             Some(n) => {
                 *n += 1;
-                VarRef::Local(*n - 1)
+                let k = *n - 1;
+                self.local_names.push(name.to_string());
+                VarRef::Local(k)
             }
-            None => {
-                self.next_global += 1;
-                VarRef::Global(self.next_global - 1)
-            }
+            None => VarRef::Global(self.new_global(name, true)),
         };
         self.scopes.last_mut().unwrap().insert(name.to_string(), v);
         v
@@ -353,6 +402,11 @@ impl Analyzer {
 
     fn exprs(&mut self, xs: &[Sexp]) -> Result<Vec<Expr>, LangError> {
         xs.iter().map(|x| self.expr(x)).collect()
+    }
+
+    /// Suite d'instructions : chacune porte sa position (`Expr::At`).
+    fn stmts(&mut self, xs: &[Sexp]) -> Result<Vec<Expr>, LangError> {
+        xs.iter().map(|x| Ok(Expr::At(loc(x.span), Box::new(self.expr(x)?)))).collect()
     }
 
     fn boxed(&mut self, x: &Sexp) -> Result<Box<Expr>, LangError> {
@@ -422,9 +476,9 @@ impl Analyzer {
                 if args.is_empty() {
                     return Err(LangError::new("`while` needs a condition", span));
                 }
-                Ok(Expr::While(self.boxed(&args[0])?, self.exprs(&args[1..])?))
+                Ok(Expr::While(self.boxed(&args[0])?, self.stmts(&args[1..])?))
             }
-            "begin" => Ok(Expr::Begin(self.exprs(args)?)),
+            "begin" => Ok(Expr::Begin(self.stmts(args)?)),
             "let" => self.let_form(args, span),
             "and" => Ok(Expr::And(self.exprs(args)?)),
             "or" => Ok(Expr::Or(self.exprs(args)?)),
@@ -750,15 +804,15 @@ impl Analyzer {
             if RESERVED.contains(&name) {
                 return Err(LangError::new(format!("`{name}` is reserved"), pair[0].span));
             }
-            inits.push((name, self.expr(&pair[1])?));
+            inits.push((name, self.expr(&pair[1])?, loc(b.span)));
         }
         self.scopes.push(HashMap::new());
         let mut out = Vec::new();
-        for (name, init) in inits {
+        for (name, init, at) in inits {
             let v = self.bind(name);
-            out.push(Expr::Set(v, Box::new(init)));
+            out.push(Expr::At(at, Box::new(Expr::Set(v, Box::new(init)))));
         }
-        out.extend(self.exprs(&args[1..])?);
+        out.extend(self.stmts(&args[1..])?);
         self.scopes.pop();
         Ok(Expr::Begin(out))
     }
@@ -774,10 +828,10 @@ impl Analyzer {
                 if i != clauses.len() - 1 {
                     return Err(LangError::new("`else` must be the last clause", c.span));
                 }
-                parsed.push((None, Expr::Begin(self.exprs(&l[1..])?)));
+                parsed.push((None, Expr::Begin(self.stmts(&l[1..])?)));
             } else {
                 let test = self.expr(&l[0])?;
-                parsed.push((Some(test), Expr::Begin(self.exprs(&l[1..])?)));
+                parsed.push((Some(test), Expr::Begin(self.stmts(&l[1..])?)));
             }
         }
         let mut acc: Option<Expr> = None;
@@ -833,8 +887,11 @@ mod tests {
     use Expr::*;
     use Ty::*;
 
+    /// Programme analysé, sans les positions (`Expr::At`, testées à part).
     fn prog(src: &str) -> Program {
-        analyze(&read(src).unwrap()).unwrap()
+        let mut p = analyze(&read(src).unwrap()).unwrap();
+        crate::lang::opt::strip_positions(&mut p);
+        p
     }
 
     fn err(src: &str) -> String {

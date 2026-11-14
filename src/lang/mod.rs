@@ -3,6 +3,7 @@ use std::fmt;
 pub mod analyze;
 pub mod ast;
 pub mod codegen;
+pub mod debug;
 pub mod lexer;
 pub mod opt;
 pub mod reader;
@@ -13,6 +14,9 @@ use crate::{Instr, Vm, VmError};
 pub struct Span {
     pub line: usize,
     pub col: usize,
+    /// Rang de la source dans la compilation (0 pour une source seule ; prélude à part, voir
+    /// `compile_named`).
+    pub file: u32,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -67,6 +71,8 @@ pub struct Compiled {
     pub memory_cells: u64,
     /// Noms et adresses d'entrée : `main` puis les fonctions (prélude compris).
     pub symbols: Vec<(String, u64)>,
+    /// Métadonnées de débogage (sans effet sur le code).
+    pub debug: debug::DebugInfo,
 }
 
 impl Compiled {
@@ -89,7 +95,15 @@ impl Compiled {
     pub fn backtrace(&self, vm: &Vm) -> Vec<String> {
         vm.backtrace().into_iter().map(|a| self.locate(a)).collect()
     }
+
+    /// Pile d'appels détaillée : `fonction+décalage (fichier:ligne) param=valeur local=valeur`.
+    pub fn detailed_backtrace(&self, vm: &Vm) -> Vec<String> {
+        self.debug.frames(vm).iter().map(|f| self.debug.frame_line(f)).collect()
+    }
 }
+
+/// Nom de la source du prélude dans les métadonnées.
+pub const PRELUDE_NAME: &str = "stdlib.lisp";
 
 pub fn compile(src: &str) -> Result<Compiled, LangError> {
     compile_with(src, &CompileOptions::default())
@@ -103,12 +117,29 @@ pub fn compile_with(src: &str, opts: &CompileOptions) -> Result<Compiled, LangEr
 /// Les positions d'une erreur de lecture sont relatives à sa source ; celles de l'analyse
 /// ne disent pas de quelle source elles viennent.
 pub fn compile_many(srcs: &[&str], opts: &CompileOptions) -> Result<Compiled, LangError> {
+    let names: Vec<String> = (1..=srcs.len()).map(|i| format!("<source {i}>")).collect();
+    let named: Vec<(&str, &str)> = names.iter().map(String::as_str).zip(srcs.iter().copied()).collect();
+    compile_named(&named, opts)
+}
+
+/// Comme `compile_many`, chaque source avec son nom (métadonnées de débogage). Les positions des
+/// erreurs portent le rang de leur source (`Span::file`) : voir `source_name`.
+pub fn compile_named(srcs: &[(&str, &str)], opts: &CompileOptions) -> Result<Compiled, LangError> {
     let mut forms = Vec::new();
+    let mut files = Vec::new();
     if opts.prelude {
-        forms.extend(reader::read(STDLIB).expect("stdlib must parse"));
+        forms.extend(reader::read_in(STDLIB, 0).expect("stdlib must parse"));
+        files.push(debug::SourceFile {
+            name: PRELUDE_NAME.into(),
+            text: STDLIB.into(),
+        });
     }
-    for src in srcs {
-        forms.extend(reader::read(src)?);
+    for (name, src) in srcs {
+        forms.extend(reader::read_in(src, files.len() as u32)?);
+        files.push(debug::SourceFile {
+            name: name.to_string(),
+            text: src.to_string(),
+        });
     }
     let mut program = analyze::analyze(&forms)?;
     opt::optimize(&mut program);
@@ -117,13 +148,80 @@ pub fn compile_many(srcs: &[&str], opts: &CompileOptions) -> Result<Compiled, La
         span: None,
     };
     let layout = codegen::Layout::new(&program, opts.heap_cells).ok_or_else(too_big)?;
-    let (code, symbols) = codegen::generate(&program, &layout).map_err(|e| LangError {
+    let generated = codegen::generate(&program, &layout).map_err(|e| LangError {
         msg: format!("internal error: {e}"),
         span: None,
     })?;
+    let debug = debug_info(&program, &generated, files);
     Ok(Compiled {
-        code,
+        code: generated.code,
         memory_cells: layout.total(),
-        symbols,
+        symbols: generated.symbols,
+        debug,
     })
+}
+
+/// Nom de la source de rang `file` d'une compilation par `compile_named` (prélude compris).
+pub fn source_name<'a>(srcs: &[(&'a str, &str)], opts: &CompileOptions, file: u32) -> &'a str {
+    match (opts.prelude, file as usize) {
+        (true, 0) => PRELUDE_NAME,
+        (true, i) => srcs.get(i - 1).map_or("?", |s| s.0),
+        (false, i) => srcs.get(i).map_or("?", |s| s.0),
+    }
+}
+
+fn debug_info(p: &ast::Program, g: &codegen::Generated, files: Vec<debug::SourceFile>) -> debug::DebugInfo {
+    let mut functions = Vec::with_capacity(p.functions.len() + 1);
+    let ends: Vec<u64> = g.symbols[1..]
+        .iter()
+        .map(|s| s.1)
+        .chain(std::iter::once(g.code.len() as u64))
+        .collect();
+    functions.push(debug::FunctionInfo {
+        name: "main".into(),
+        entry: 0,
+        end: ends[0],
+        params: Vec::new(),
+        locals: Vec::new(),
+        loc: ast::Loc::default(),
+        end_line: 0,
+        inlined: Vec::new(),
+        folded: p.main_folded.clone(),
+    });
+    for (i, f) in p.functions.iter().enumerate() {
+        debug_assert_eq!(f.local_names.len() as i64, f.nlocals, "{}", f.name);
+        functions.push(debug::FunctionInfo {
+            name: f.name.clone(),
+            entry: g.symbols[i + 1].1,
+            end: ends[i + 1],
+            params: f.params.clone(),
+            locals: f.local_names.clone(),
+            loc: f.loc,
+            end_line: f.end_line,
+            inlined: f.inlined.iter().map(|&j| j + 1).collect(),
+            folded: f.folded.clone(),
+        });
+    }
+    let mut folded = vec![false; p.global_names.len()];
+    for f in &functions {
+        f.folded.iter().for_each(|&c| folded[c as usize] = true);
+    }
+    let globals = p
+        .global_names
+        .iter()
+        .enumerate()
+        .map(|(i, n)| debug::GlobalInfo {
+            name: n.name.clone(),
+            addr: i as u64 * 8,
+            hidden: n.hidden,
+            folded: folded[i],
+        })
+        .collect();
+    debug::DebugInfo {
+        files,
+        functions,
+        lines: g.lines.clone(),
+        globals,
+        structs: p.structs.clone(),
+    }
 }

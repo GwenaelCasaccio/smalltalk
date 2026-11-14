@@ -272,23 +272,35 @@ impl Vm {
     /// Adresse de la dernière instruction exécutée dans chaque cadre, du plus interne au plus externe
     /// (utile après une erreur). Les adresses de retour sont lues dans les cadres d'appel.
     pub fn backtrace(&self) -> Vec<u64> {
+        self.frames().into_iter().map(|(ip, _)| ip).collect()
+    }
+
+    /// Cadres de la pile, du plus interne au plus externe : `(adresse de l'instruction en cours,
+    /// fp du cadre)` ; le dernier est le cadre principal (fp = 0) sauf pile corrompue.
+    pub fn frames(&self) -> Vec<(u64, u64)> {
         let mut frames = Vec::new();
-        if self.ip > 0 {
-            frames.push(self.ip - 1);
-        }
         let mut fp = self.fp;
+        if self.ip > 0 {
+            frames.push((self.ip - 1, fp));
+        }
         // chaque cadre occupe au moins 3 cellules : la boucle est bornée par la taille de la pile
         while fp >= 3 && frames.len() <= self.sp as usize {
             let (Ok(ret), Ok(old_fp)) = (self.mem.read(fp - 3), self.mem.read(fp - 2)) else {
                 break;
             };
-            frames.push(ret.wrapping_sub(1));
             if old_fp >= fp {
+                frames.push((ret.wrapping_sub(1), u64::MAX));
                 break;
             }
             fp = old_fp;
+            frames.push((ret.wrapping_sub(1), fp));
         }
         frames
+    }
+
+    /// Cellule `cell` de la mémoire (lecture seule, sans la borne de `sp`).
+    pub fn cell(&self, cell: u64) -> Result<u64, VmError> {
+        self.mem.read(cell)
     }
 
     /// Valeurs émises par `Print`.

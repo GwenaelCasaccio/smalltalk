@@ -4,7 +4,7 @@ use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 use vm::fs::RealFs;
-use vm::lang::{CompileOptions, compile_many};
+use vm::lang::{CompileOptions, compile_named};
 use vm::term::StdIo;
 
 // runtime (st/*.lisp) et noyau (st/kernel/*.st) embarqués à la compilation (build.rs)
@@ -174,7 +174,7 @@ fn run() -> Result<ExitCode, String> {
     if files.is_empty() && !interactive {
         return Err(USAGE.to_string());
     }
-    let runtime: Vec<String> = RUNTIME.iter().map(|(_, s)| s.to_string()).collect();
+    let runtime: Vec<(String, String)> = RUNTIME.iter().map(|(n, s)| (format!("st/{n}"), s.to_string())).collect();
     // noyau : --kernel DIR (fichiers), sinon embarqué ; KernelDirectory = son répertoire s'il en a un
     let kernel_dir_given = kernel_dir.clone();
     let (kernel, kdir): (Vec<(String, String)>, Option<PathBuf>) = match kernel_dir {
@@ -255,14 +255,17 @@ fn run() -> Result<ExitCode, String> {
         boot.push(read(Path::new(f))?.into_bytes());
     }
     let driver = String::from("(st-cli-main!)\n");
-    let mut srcs: Vec<&str> = runtime.iter().map(String::as_str).collect();
-    srcs.push(&driver);
+    let mut srcs: Vec<(&str, &str)> = runtime.iter().map(|(n, s)| (n.as_str(), s.as_str())).collect();
+    srcs.push(("(pilote)", &driver));
     let cells = (heap + (1 << 20)).max(1 << 23);
     let opts = CompileOptions {
         heap_cells: cells,
         prelude: true,
     };
-    let compiled = compile_many(&srcs, &opts).map_err(|e| e.to_string())?;
+    let compiled = compile_named(&srcs, &opts).map_err(|e| match e.span {
+        Some(s) => format!("{}:{e}", vm::lang::source_name(&srcs, &opts, s.file)),
+        None => e.to_string(),
+    })?;
     let mut vm = compiled.vm(1 << 16).map_err(|e| e.to_string())?;
     vm.set_boot_items(boot);
     // image : seulement pour le noyau embarqué (un noyau --kernel sert aux essais de bootstrap)
@@ -303,11 +306,20 @@ fn run() -> Result<ExitCode, String> {
     let mut out = std::io::stdout();
     let _ = out.write_all(&vm.text());
     let _ = out.flush();
+    // pile Lisp du runtime (erreur de la VM : trap du runtime, dépassement…)
+    let trace = if result.is_err() {
+        compiled.detailed_backtrace(&vm)
+    } else {
+        Vec::new()
+    };
     drop(vm);
     match result {
         Ok(_) => Ok(ExitCode::SUCCESS),
         Err(e) => {
             eprintln!("runtime error: {e}");
+            for (depth, frame) in trace.iter().take(40).enumerate() {
+                eprintln!("  #{depth} {frame}");
+            }
             Ok(ExitCode::from(2))
         }
     }

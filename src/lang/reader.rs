@@ -1,4 +1,4 @@
-use super::lexer::{Tok, lex};
+use super::lexer::{Tok, lex_in};
 use super::{LangError, Span};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -14,6 +14,8 @@ pub enum Kind {
 pub struct Sexp {
     pub kind: Kind,
     pub span: Span,
+    /// Fin : la parenthèse fermante d'une liste, le début d'un atome.
+    pub end: Span,
 }
 
 impl Sexp {
@@ -34,16 +36,25 @@ impl Sexp {
 
 impl Kind {
     fn at(self, span: Span) -> Sexp {
-        Sexp { kind: self, span }
+        Sexp {
+            kind: self,
+            span,
+            end: span,
+        }
     }
 }
 
 /// Lit une suite de S-expressions de premier niveau (itératif : pas de limite de profondeur).
 pub fn read(src: &str) -> Result<Vec<Sexp>, LangError> {
+    read_in(src, 0)
+}
+
+/// Comme `read`, les positions portant le rang `file` de la source.
+pub fn read_in(src: &str, file: u32) -> Result<Vec<Sexp>, LangError> {
     let mut top: Vec<Sexp> = Vec::new();
     let mut stack: Vec<(Vec<Sexp>, Span)> = Vec::new();
 
-    for t in lex(src)? {
+    for t in lex_in(src, file)? {
         let sexp = match t.tok {
             Tok::LParen => {
                 stack.push((Vec::new(), t.span));
@@ -51,7 +62,11 @@ pub fn read(src: &str) -> Result<Vec<Sexp>, LangError> {
             }
             Tok::RParen => {
                 let (items, span) = stack.pop().ok_or_else(|| LangError::new("unexpected `)`", t.span))?;
-                Kind::List(items).at(span)
+                Sexp {
+                    kind: Kind::List(items),
+                    span,
+                    end: t.span,
+                }
             }
             Tok::Int(n) => Kind::Int(n).at(t.span),
             Tok::Char(n) => Kind::Char(n).at(t.span),
@@ -102,9 +117,9 @@ mod tests {
     #[test]
     fn spans_point_to_opening_paren() {
         let r = read("  (a (b))").unwrap();
-        assert_eq!(r[0].span, Span { line: 1, col: 3 });
+        assert_eq!(r[0].span, Span { line: 1, col: 3, file: 0 });
         let inner = &r[0].list().unwrap()[1];
-        assert_eq!(inner.span, Span { line: 1, col: 6 });
+        assert_eq!(inner.span, Span { line: 1, col: 6, file: 0 });
     }
 
     #[test]

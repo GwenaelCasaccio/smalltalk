@@ -107,8 +107,19 @@ impl MemOp {
     }
 }
 
+/// Position d'une instruction : rang de la source et ligne.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct Loc {
+    pub file: u32,
+    pub line: u32,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Expr {
+    /// Instruction d'une suite (corps de fonction, `begin`, `let`, `while`, clause de `cond`,
+    /// niveau principal) et sa position. Ne produit aucune instruction de la VM : la génération
+    /// note seulement l'adresse (table des lignes), le reste du compilateur la traverse.
+    At(Loc, Box<Expr>),
     Int(i64),
     /// Index dans `Program::strings` ; vaut l'adresse (en octets) de la chaîne, stockée en UTF-8 terminée par 0.
     Str(usize),
@@ -173,6 +184,42 @@ pub struct Function {
     pub nparams: usize,
     pub nlocals: i64,
     pub body: Vec<Expr>,
+    /// Débogage : noms des paramètres, nom de chaque local (case `fp + k` ; les locaux ajoutés
+    /// par l'inlining s'appellent `appelé/nom`, ou `appelé/arg:param` pour un argument), position
+    /// du `define` et ligne de sa parenthèse fermante.
+    pub params: Vec<String>,
+    pub local_names: Vec<String>,
+    pub loc: Loc,
+    pub end_line: u32,
+    /// Fonctions dont le corps a été recopié ici (inlining, transitif) et globales pliées en
+    /// constantes dans ce corps (y compris par les corps recopiés), triées sans doublon.
+    pub inlined: Vec<usize>,
+    pub folded: Vec<u64>,
+}
+
+/// Nom d'une globale (`hidden` : liaison d'un `let` du niveau principal).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct GlobalName {
+    pub name: String,
+    pub hidden: bool,
+}
+
+/// Type d'un champ de structure.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum FieldTy {
+    Prim(Ty),
+    /// Structure incluse par valeur (son nom).
+    Struct(String),
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct StructDef {
+    pub name: String,
+    /// (nom, décalage en octets, type)
+    pub fields: Vec<(String, u64, FieldTy)>,
+    pub size: u64,
+    pub align: u64,
+    pub loc: Loc,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -182,4 +229,9 @@ pub struct Program {
     pub globals: u64,
     pub functions: Vec<Function>,
     pub main: Vec<Expr>,
+    /// Débogage : nom de chaque globale (index = cellule), structures dans l'ordre de
+    /// déclaration, globales pliées dans le niveau principal.
+    pub global_names: Vec<GlobalName>,
+    pub structs: Vec<StructDef>,
+    pub main_folded: Vec<u64>,
 }

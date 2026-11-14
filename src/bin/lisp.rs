@@ -1,7 +1,7 @@
 use std::io::Write;
 use std::process::ExitCode;
 
-use vm::lang::{CompileOptions, Compiled, compile_many};
+use vm::lang::{CompileOptions, Compiled, compile_named, source_name};
 use vm::{Out, Status, Vm, VmError};
 
 const USAGE: &str = "usage: lisp [OPTIONS] FILE...
@@ -100,12 +100,14 @@ fn main() -> ExitCode {
             return ExitCode::from(1);
         }
     }
-    let refs: Vec<&str> = sources.iter().map(String::as_str).collect();
-    let compiled = match compile_many(&refs, &opts) {
+    let named: Vec<(&str, &str)> = files.iter().map(String::as_str).zip(sources.iter().map(String::as_str)).collect();
+    let compiled = match compile_named(&named, &opts) {
         Ok(c) => c,
         Err(e) => {
-            let sep = if e.span.is_some() { "" } else { " " };
-            eprintln!("{}:{sep}{e}", files.join(" "));
+            match e.span {
+                Some(s) => eprintln!("{}:{e}", source_name(&named, &opts, s.file)),
+                None => eprintln!("{}: {e}", files.join(" ")),
+            }
             return ExitCode::from(1);
         }
     };
@@ -143,7 +145,7 @@ fn main() -> ExitCode {
         Ok(()) => ExitCode::SUCCESS,
         Err(e) => {
             eprintln!("runtime error: {e}");
-            for (depth, frame) in compiled.backtrace(&machine).iter().enumerate() {
+            for (depth, frame) in compiled.detailed_backtrace(&machine).iter().enumerate() {
                 eprintln!("  #{depth} {frame}");
             }
             ExitCode::from(2)
