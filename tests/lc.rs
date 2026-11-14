@@ -604,3 +604,66 @@ fn the_lisp_compiler_applies_units_and_keeps_the_vm_in_sync() {
     let units: Vec<&str> = info.files.iter().map(|f| f.name.as_str()).filter(|n| n.len() == 1).collect();
     assert_eq!(units, ["a", "b", "c", "d", "e", "g", "h", "j"]);
 }
+
+/// Exécute un compilateur Lisp (code et métadonnées, `cells` cellules) sur `items` : rend le code
+/// encodé, les métadonnées et les cellules qu'il produit.
+fn self_compile(code: Vec<vm::Instr>, debug: Vec<u8>, cells: usize, items: &[Vec<u8>]) -> (Vec<u8>, Vec<u8>, u64) {
+    let mut vm = vm::Vm::with_memory(code, cells + (1 << 20)).unwrap();
+    vm.set_debug_info(debug);
+    vm.set_boot_items(items.to_vec());
+    vm.run().unwrap_or_else(|e| panic!("{e}"));
+    let out = vm.text();
+    let nl = out.iter().position(|&b| b == b'\n').unwrap();
+    let header = String::from_utf8_lossy(&out[..nl]).into_owned();
+    let nums: Vec<usize> = header
+        .split(' ')
+        .map(|x| x.parse().unwrap_or_else(|_| panic!("{header}")))
+        .collect();
+    let code = out[nl + 1..nl + 1 + nums[0]].to_vec();
+    let dbg = out[nl + 1 + nums[0]..nl + 1 + nums[0] + nums[1]].to_vec();
+    (code, dbg, nums[2] as u64)
+}
+
+fn decode_code(bytes: &[u8]) -> Vec<vm::Instr> {
+    bytes
+        .chunks(24)
+        .map(|c| {
+            let w = |k: usize| u64::from_le_bytes(c[8 * k..8 * k + 8].try_into().unwrap());
+            vm::Instr::decode([w(0), w(1), w(2)]).unwrap()
+        })
+        .collect()
+}
+
+#[test]
+fn the_lisp_compiler_reaches_a_fixed_point() {
+    // le programme : prélude, compilateur Lisp, pilote qui compile les sources reçues
+    let driver = format!("{PUT_BYTES}(let ((b (sb-new))) (lc-compile-boot-items! b) (put-bytes (sb-str b) (sb-len b)))\n");
+    let mut srcs: Vec<(&str, &str)> = LISP_COMPILER.to_vec();
+    srcs.push(("driver.lisp", &driver));
+    let (heap, spare) = (1u64 << 23, 0u64);
+    let opts = CompileOptions {
+        heap_cells: heap,
+        prelude: true,
+        spare_globals: spare,
+    };
+    // C1 : compilé par le compilateur Rust
+    let c1 = compile_named(&srcs, &opts).unwrap();
+    let prelude = vm::lang::prelude_sources();
+    let mut items: Vec<Vec<u8>> = vec![format!("{} {heap} {spare}", prelude.len() + srcs.len()).into_bytes()];
+    for (n, t) in prelude.iter().chain(srcs.iter()) {
+        items.push(n.as_bytes().to_vec());
+        items.push(t.as_bytes().to_vec());
+    }
+    let c1_code: Vec<u8> = c1.code.iter().flat_map(|i| i.encode()).flat_map(|w| w.to_le_bytes()).collect();
+    // L1 : le programme compilé par lui-même (C1 en marche) = C1
+    let (l1_code, l1_dbg, l1_cells) = self_compile(c1.code.clone(), c1.debug.encode(), c1.memory_cells as usize, &items);
+    assert_eq!(l1_cells, c1.memory_cells);
+    assert!(l1_code == c1_code, "L1 diffère de C1 (code)");
+    assert!(l1_dbg == c1.debug.encode(), "L1 diffère de C1 (métadonnées)");
+    // L2 : le code produit par le compilateur Lisp, exécuté, se recompile à l'identique
+    let (l2_code, l2_dbg, l2_cells) = self_compile(decode_code(&l1_code), l1_dbg.clone(), l1_cells as usize, &items);
+    assert_eq!(l2_cells, l1_cells);
+    assert!(l2_code == l1_code, "L2 diffère de L1 (code)");
+    assert!(l2_dbg == l1_dbg, "L2 diffère de L1 (métadonnées)");
+    assert!(l1_code.len() / 24 > 10_000, "{}", l1_code.len() / 24);
+}
