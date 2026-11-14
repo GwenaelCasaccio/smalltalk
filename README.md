@@ -13,8 +13,8 @@ Un système complet construit couche par couche, en partant d'une simple machine
 │ Runtime Smalltalk-80 écrit en Lisp : interpréteur de bytecodes, GC   │
 │ copiant, primitives, compilateur Smalltalk auto-hébergé     st/*.lisp │
 ├──────────────────────────────────────────────────────────────────────┤
-│ Lisp bas niveau (un seul type : le mot de 64 bits), optimiseur       │
-│                                                            src/lang/ │
+│ Lisp bas niveau (un seul type : le mot de 64 bits), optimiseur,      │
+│ débogueur ; compilateur Lisp aussi écrit en Lisp   src/lang/, lc/    │
 ├──────────────────────────────────────────────────────────────────────┤
 │ VM à pile en Rust : mémoire linéaire, appels, interruptions, signaux,│
 │ terminal, fichiers, programmes, sockets TLS              src/*.rs    │
@@ -58,7 +58,7 @@ cargo run --release --bin lisp -- fact.lisp     # 2432902008176640000
 cargo run --release --bin lisp -- --disasm fact.lisp   # code de la VM généré
 ```
 
-Options : `--heap N`, `--stack N`, `--no-prelude`, `--disasm`, `--trace`, `--profile`.
+Options : `--heap N`, `--stack N`, `--spare N`, `--no-prelude`, `--disasm`, `--trace`, `--profile`, `--debug`, `--debug-server` (voir [Inspecter, modifier et déboguer le Lisp](#inspecter-modifier-et-déboguer-le-lisp)).
 
 ### Le Smalltalk
 
@@ -121,17 +121,117 @@ Chaque résultat est un bloc numéroté réutilisable (`_n`). `:help` liste les 
 st -i --gui          # ou :gui depuis le REPL
 ```
 
-Un bureau plein écran dans le terminal, au clavier et à la souris, avec des fenêtres flottantes ou en pavage :
+Un bureau plein écran dans le terminal, au clavier et à la souris, avec des fenêtres flottantes ou en pavage. F1 affiche l'aide, F10 ou Alt-M le menu principal (une entrée se choisit par son initiale), Ctrl-Q quitte. Un terminal avec le protocole clavier kitty (kitty, WezTerm, Ghostty, iTerm2) donne accès à toutes les combinaisons ; sinon `--no-kitty`. Dans chaque outil, `?` ou le menu de la fenêtre (clic droit) liste ses commandes.
 
-- **Workspace** : Ctrl-D do it, Ctrl-P print it, Ctrl-O inspect it ;
-- **Browser** façon navigateur internet : adresse `Foo>>bar`, historique, recherche, journal des modifications ;
-- **Inspecteur** et **débogueur** (reprendre, redémarrer un cadre) ;
-- **Shell** dont les commandes tournent en arrière-plan et dont les résultats sont cliquables ;
-- **éditeur de texte** : coloration, annulation, recherche et remplacement, curseurs multiples, sélection verticale ;
-- **Plans** (outlines à la org-mode, en objets) et **agenda** ;
-- **Discussion** (client du serveur de chat, voir plus bas).
+## Les outils du bureau
 
-F1 affiche l'aide, F10 ou Alt-M le menu principal, Ctrl-Q quitte. Un terminal avec le protocole clavier kitty (kitty, WezTerm, Ghostty, iTerm2) donne accès à toutes les combinaisons ; sinon `--no-kitty`.
+| Outil (initiale) | Rôle | Depuis un shell du bureau |
+|---|---|---|
+| **Workspace** (W) | éditeur de code : Ctrl-D do it, Ctrl-P print it, Ctrl-O inspect it ; Ctrl-C interrompt | — |
+| **Navigateur de classes** (N) | Browser façon navigateur internet : adresse `Foo>>bar` (Ctrl-L), historique (Alt-, / Alt-.), recherche (Ctrl-F), volets des modifications et des résultats, Ctrl-S compile | — |
+| **Transcript** (T) | sortie des programmes | — |
+| **Shell** (S) | commandes en arrière-plan, résultats en blocs cliquables (`_n`, `out show: n`) | — |
+| **Editeur de texte** (E) | coloration, annulation, recherche et remplacement, curseurs multiples, sélection verticale ; menu « Déboguer ce fichier Lisp » | `edit file: 'notes.txt'` |
+| **Plans** (P) et **Agenda** (A) | outlines à la org-mode en objets, tâches, tableaux, code, exports Markdown / HTML / Org | `outline file: 'plan.st'`, `agenda` |
+| **Discussion** (D) | client du serveur de chat (voir plus bas) | `chat` |
+| **Objets (base)** (O) | une base objet : clés de la racine, vérifier, compacter, sauvegarder | `odb browse: 'base'` |
+| **Lisp (runtime)** (L) | le Lisp du runtime : fonctions, globales, structures, sources, désassemblage, appelants, pile ; modifier et tracer à chaud | — |
+| **Mise au point Lisp** (M) | sessions de débogage de programmes Lisp (VM imbriquée ou autre processus) | — |
+| **Conteneurs** (C) | mondes Smalltalk isolés : création, évaluation, inspection, erreurs, navigateur | — |
+
+L'**inspecteur** s'ouvre depuis un Workspace (Ctrl-O), un shell ou un résultat. Le **débogueur** Smalltalk s'ouvre tout seul quand une évaluation lancée depuis un outil échoue : pile, source avec la ligne courante, variables ; Ctrl-G reprendre, Ctrl-R redémarrer le cadre choisi, Échap abandonner.
+
+## Faire évoluer le code Smalltalk
+
+Plusieurs approches, de la plus directe à la plus prudente :
+
+1. **Directement dans le système vivant** : Browser (Ctrl-S), `Foo compile: 'bar [ ^1 ]'`, classes tapées au REPL. Les modifications sont journalisées (`~/.st_changes`) et rejouées au démarrage suivant ; `fileOut` écrit une classe en syntaxe GNU.
+2. **Dans un modèle** : « Copie du système (modèle) » dans le menu du Browser, ou `ModelEnvironment fromFiles: #('a.st')`. On modifie un modèle statique sans toucher au système qui tourne, puis : « Vérifier le modèle », « Différences avec le système vivant » (un changeset), « Appliquer au système vivant… » (vérifié avant, avec migration des instances si la forme d'une classe change), ou « Bootstrap » (écrit le noyau modifié et démarre un autre `st --kernel` dessus pour l'essayer).
+3. **Dans un conteneur** : voir [Conteneurs](#conteneurs) ; on y essaie du code sur une copie du système, sans risque pour la session.
+
+Les changesets sont des fichiers de commandes `Changes …` relus sans rien exécuter (`ChangesTool`, « Ouvrir un changeset… »).
+
+## Conteneurs
+
+Un conteneur (`World`) est un monde Smalltalk isolé **dans la même VM** : son tas, ses classes, ses globales. Rien n'est partagé avec l'hôte : les échanges se font par copie de données (entiers, chaînes, symboles, tableaux…). Une erreur, une boucle sans fin ou un tas plein n'atteignent que lui. On peut limiter sa mémoire Lisp, son temps par évaluation, sa sortie, la taille des réponses et des sources, et le **sceller** (plus de modification de classes, de méthodes ni de globales). Le terminal, les fichiers, le réseau et les programmes y sont refusés.
+
+**Depuis le code** :
+
+```smalltalk
+| w |
+w := World new: 8388608.                 "clone de la session ; World fromTemplate: = modèle propre du démarrage"
+w load: 'Object subclass: Foo [ bar [ ^42 ] ]'.
+w timeLimit: 1000; sealed: true.
+(w evaluate: 'Foo new bar') printNl.     "42"
+[w evaluate: 'nil foo'] on: WorldError do: [:e | e messageText displayNl].
+(w evaluate: '[true] whileTrue' budget: 100000) printNl.   "nil : suspendu (w resume: n)"
+w output displayNl                       "sortie capturée"
+```
+
+`World bootFrom: fichiers size: n` démarre un monde à vide depuis des fichiers du noyau (noyau réduit) ; `WorldSpec` décrit une recette (base + extensions) dont on tire des mondes. Les plans ouverts depuis un fichier sont évalués dans un conteneur scellé : un plan hostile ne voit ni la session ni les fichiers.
+
+**Depuis le bureau** : l'outil **Conteneurs** (C).
+
+- `n` crée un conteneur : base `clone` (copie de la session), `modele` (modèle propre, sans les données de la session) ou `bac` (noyau réduit), taille du tas, puis limites sous la forme `lisp=16777216 temps=0 sortie=1048576 réponse=0 source=0 scellé=non` (`l` pour les changer ensuite ; 0 = aucune).
+- Entrée, puis du code dans la ligne du bas : l'évaluation tourne en tâche de fond (Ctrl-C l'interrompt) ; au-delà de 30 s elle est suspendue, `c` la reprend.
+- `e` montre la dernière erreur avec sa pile, relevée dans le conteneur ; `i` inspecte la dernière valeur, `g` une expression (dans l'inspecteur, Entrée descend dans un champ, ← remonte).
+- `b` ouvre le Browser **sur le conteneur** : Ctrl-S y compile la méthode, pas dans la session.
+- `f` charge un fichier source, `r` remet à zéro depuis la base, `d` oublie le conteneur.
+
+Pas de pas à pas dans un conteneur : une erreur donne son message et sa pile.
+
+## Inspecter, modifier et déboguer le Lisp
+
+Le Lisp est vivant lui aussi : chaque programme garde ses métadonnées de débogage (fonctions, lignes, variables, structures), on peut y ajouter et redéfinir du code pendant qu'il tourne, et le déboguer pas à pas. Plusieurs approches :
+
+**En ligne de commande**, sur un programme Lisp :
+
+```sh
+lisp --debug prog.lisp          # invite (lisp) : step, next, finish, continue, break prog.lisp:12,
+                                # break nom-de-fonction, bt, locals, print x, list, restart…
+lisp --debug-server prog.lisp   # même protocole pour un autre programme (réponses terminées par @end)
+```
+
+Une erreur d'exécution affiche toujours une pile `#n fonction+décalage (fichier:ligne) x=…`.
+
+**Depuis le Lisp lui-même** (`src/lang/debug.lisp`, dans le prélude) : `(dbg-backtrace)`, `(dbg-describe adresse "struct")`, `(dbg-disasm "fonction")`, `(dbg-function-named "f")`, `(dbg-eval "nom" "(define (f x) …)")` (compile et installe du code à chaud ; une fonction redéfinie est suivie par tous ses appels, ceux qui l'avaient inlinée sont recompilés), `(dbg-trace! "f" 1)` / `(dbg-untrace! "f")`.
+
+**Depuis Smalltalk, sur le runtime en cours** : la globale `Lisp` donne des miroirs du Lisp qui fait tourner le Smalltalk.
+
+```smalltalk
+(Lisp functionNamed: 'floor-div') source displayNl.
+(Lisp functionNamed: 'floor-div') callers printNl.
+Lisp backtrace printNl.
+Lisp evaluate: '(define (double x) (* 2 x)) (double 21)'.     "42"
+(Lisp functionNamed: 'floor-div') trace.                     "compte les appels ; untrace"
+Lisp useLispCompiler: true      "unités compilées par le compilateur Lisp écrit en Lisp"
+```
+
+Dans le bureau, l'outil **Lisp (runtime)** (L) parcourt fonctions, globales et structures (d source/désassemblage, c appelants, e appelés, r références, p pile) ; la source d'une fonction s'y modifie et Ctrl-S l'installe à chaud, `t` la trace. Les fichiers `~/.st/extensions/*.lisp` sont compilés dans le runtime au démarrage.
+
+**Déboguer un programme Lisp depuis Smalltalk**, de deux façons :
+
+- dans une **VM imbriquée** (un conteneur Lisp : sa mémoire et son code, rien de partagé) : `Lisp debug: source named: 'prog'`, `Lisp debugFile: 'prog.lisp'` ;
+- dans **un autre processus** (`lisp --debug-server`) : `Lisp debugRemote: 'prog.lisp'`.
+
+Les deux rendent un objet au même protocole (`step next finish continue break: backtrace locals: print: output…`). Dans le bureau :
+
+- l'outil **Mise au point Lisp** (M) liste les sessions : `n` nouvelle session sur un fichier en VM imbriquée, `p` dans un autre processus, Entrée ouvre le débogueur, `r` redémarre, `d` ferme, `x` oublie ;
+- dans l'**éditeur de texte**, le menu « Déboguer ce fichier Lisp » débogue le texte en cours d'édition ;
+- la fenêtre du **débogueur** montre la source avec la ligne en cours, la pile, les variables du cadre choisi et la sortie : `s` step, `n` next, `f` finish, `c` continue, `i` stepi, `r` restart, `b` point d'arrêt sur la ligne du curseur, `a` sur une fonction. La fermer garde la session.
+
+## Base objet
+
+Une base objet transactionnelle, transparente et partagée entre processus `st`, entièrement en Smalltalk : on y range des objets ordinaires, chargés à la demande, avec des transactions isolées par instantané (sérialisables sur demande).
+
+```smalltalk
+| db |
+db := ObjectDB open: 'ma-base'.
+db transaction: [db at: #compteur put: 1].
+(db at: #compteur) printNl.
+```
+
+`PersistentDictionary`, `PersistentSet` et `PersistentList` (B-arbres) ne chargent et n'écrivent que les nœuds touchés. Commande des shells : `odb stats: 'ma-base'`, `verify:`, `compact:`, `backup:to:`, `browse:` ; outil **Objets (base)** (O).
 
 ## Serveur de discussion
 
@@ -203,7 +303,8 @@ Dependabot propose les mises à jour des crates et des actions.
 
 ```
 src/            VM (vm.rs, memory.rs, instr.rs, asm.rs, term.rs, signal.rs, fs.rs, net.rs…)
-src/lang/       compilateur Lisp (lexer, reader, analyze, opt, codegen, stdlib.lisp)
+src/lang/       compilateur Lisp (lexer, reader, analyze, opt, codegen, stdlib.lisp, debug.lisp),
+                compilation incrémentale, débogueur ; lc/ = compilateur Lisp écrit en Lisp
 src/bin/        CLI lisp et st
 st/*.lisp       runtime Smalltalk (objets, GC, bytecodes, interpréteur, primitives, parser,
                 générateur de code, chargeur, ordonnanceur, conteneurs…)
@@ -226,4 +327,5 @@ build.rs        embarque st/*.lisp et st/kernel/*.st dans le binaire st
 Limites principales :
 - pas de retour non local (`^` seulement dans une méthode ou un bloc inliné) ;
 - pas de grands entiers ni de flottants ;
-- pas d'image sur disque : le noyau est rechargé à chaque démarrage, en moins d'une seconde.
+- pas d'image sur disque pour les conteneurs ;
+- pas de pas à pas pour le Smalltalk (le débogueur reprend et redémarre des cadres), ni dans un conteneur.
