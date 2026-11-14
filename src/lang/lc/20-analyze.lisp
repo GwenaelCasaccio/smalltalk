@@ -1206,8 +1206,9 @@
   (sb-putc! b 10)
   b)
 
-; sources : éléments de démarrage 1..n (0 = leur nombre), lues, analysées, écrites
-(define (lc-analyze-boot-items! b)
+; sources : éléments de démarrage 1..n (0 = leur nombre), lues, analysées (et optimisées si
+; `optimize`, lc/30-opt.lisp), écrites
+(define (lc-analyze-boot-items! b optimize)
   (let ((n 0) (forms (vec-new)) (k 0) (src 0) (fs 0) (i 0) (p 0))
     (set! lc-err 0)
     (set! src (lc-boot-item 0))
@@ -1223,6 +1224,7 @@
               (set! i (+ i 1)))))
       (set! k (+ k 1)))
     (if (= lc-err 0) (set! p (lc-analyze forms)))
+    (if (and p optimize) (lc-optimize p))
     (if lc-err (lc-dump-error! b) (lc-dump-prog! b p))))
 
 ; entier décimal (positif) d'une chaîne

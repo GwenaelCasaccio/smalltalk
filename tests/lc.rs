@@ -186,6 +186,15 @@ fn programs() -> Vec<(String, Vec<(String, String)>)> {
         "(define (f a) (aref u16 a 3)) (define (g a) (aset! a 2 7)) (define (h a) (aref a 1)) (assert (= 1 1)) (trap 5)",
         "\"abc\" \"abc\" \"a\\0b\" \"\" (define (f) \"abc\")",
         "(define (f) (call f)) (set-handler 3 f) (define x f) (define (g) (return)) (define (h) (if 1 (return 2)) 3)",
+        // pliage : réussi ou laissé (dépassement, division par 0, décalage), éléments neutres, regroupement
+        "(define (f x) (+ (+ 1 (* 2 3)) (/ 7 0) (mod 7 0) (/ -9223372036854775808 -1) (mod -9223372036854775808 -1) (+ 9223372036854775807 1) (- -9223372036854775808 1) (* 4611686018427387904 2) (<< 1 64) (<< 1 -1) (>> -8 1) (>>> -8 60) (- 3) (- -9223372036854775808) (not 0) (not 5) (< 1 2) (= 2 2) (!= 1 1) (& 12 10) (| 12 3) (^ 5 1) (>= 1 1) (<= 2 1) (> 3 4) (* x 1) (/ x 1) (+ x 0) (- x 0) (| x 0) (^ x 0) (<< x 0) (>> x 0) (>>> x 0) (+ 0 x) (| 0 x) (^ 0 x) (* 1 x) (+ 5 x) (- x 3) (- x -9223372036854775808) (+ (+ x 3) 4) (+ (+ x -3) -4) (+ (+ x 3) -4) (+ (+ x 9223372036854775807) 1)))",
+        "(define (f x) (+? 1 2 x) (+? 9223372036854775807 1 x) (-? -9223372036854775808 1 7) (*? 3 4 0) (*? x 2 0) (if 0 1 2) (if 3 1 2) (if 0 1) (while 0 (print 1)) (if x (if 1 2 3) 4))",
+        // globales constantes : lues avant leur define (directement, par une fonction, par une adresse), modifiées
+        "(define a 3) (define b 4) (set! b 5) (define (get-c) c) (print (get-c)) (define c 6) (define (k) d) (define p k) (print (call p)) (define d 2) (define e (+ 1 2)) (define g (get-c)) (define (f) (+ a b c d e g))",
+        // inlining : arguments évalués dans l'ordre, paramètre affecté, globales et appels, locaux de l'appelé, cycle, return, trop gros
+        "(define (sq x) (* x x)) (define (f y) (sq (+ y 1))) (define n 0) (define (tick) (set! n (+ n 1)) n) (define (sub a b) (- a b)) (define (g) (sub (tick) (tick))) (define (pair a b) (+ (* a 10) b)) (define (h x) (pair x (begin (set! x 5) x))) (define gl 1) (define (bump) (set! gl 7) 0) (define (hh a) (+ (bump) a)) (define (i) (hh gl)) (define (acc a) (let ((t (* a 2))) (set! a (+ a t)) a)) (define (j) (let ((s 0) (i 0)) (while (< i 4) (set! s (+ s (acc i))) (set! i (+ i 1))) s))",
+        "(define (r n) (if (= n 0) 0 (r (- n 1)))) (define (q n) (return n)) (define (a1 n) (b1 n)) (define (b1 n) (if n (a1 (- n 1)) 0)) (define (big x) (+ x 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30 31 32 33 34 35 36 37 38 39)) (define (seven a b c d e f g) (+ a b c d e f g)) (define (u) (+ (r 3) (q 1) (a1 2) (big 1) (seven 1 2 3 4 5 6 7)))",
+        "(define (inner x) (* x 3)) (define (mid x) (inner (+ x 1))) (define (outer x) (mid (mid x))) (define k 4) (define (uses-k) (+ k (mid k))) (define (wr) (set! k 5))",
     ];
     for (i, e) in ok.iter().enumerate() {
         v.push((format!("forme {i}"), vec![("p.lisp".into(), e.to_string())]));
@@ -193,10 +202,11 @@ fn programs() -> Vec<(String, Vec<(String, String)>)> {
     v
 }
 
-#[test]
-fn the_analyzer_matches_the_rust_analyzer() {
+/// Analyse (et optimisation si `optimize`) de chaque programme par le Lisp et par Rust.
+fn compare_programs(optimize: bool) {
     let c = program(&format!(
-        "{PUT_BYTES}(let ((b (sb-new))) (lc-analyze-boot-items! b) (put-bytes (sb-str b) (sb-len b)))"
+        "{PUT_BYTES}(let ((b (sb-new))) (lc-analyze-boot-items! b {}) (put-bytes (sb-str b) (sb-len b)))",
+        optimize as u8
     ));
     let opts = CompileOptions {
         heap_cells: 0,
@@ -220,7 +230,7 @@ fn the_analyzer_matches_the_rust_analyzer() {
         vm.run().unwrap_or_else(|e| panic!("{name}: {e}: {:?}", c.detailed_backtrace(&vm)));
         let lisp = String::from_utf8_lossy(&vm.text()).into_owned();
         let named: Vec<(&str, &str)> = srcs.iter().map(|(n, t)| (n.as_str(), t.as_str())).collect();
-        let rust = vm::lang::astdump::analyze_sources(&named, &opts, false);
+        let rust = vm::lang::astdump::analyze_sources(&named, &opts, optimize);
         // un programme d'erreur échoue vraiment, les autres s'analysent vraiment
         let expect_error = name.starts_with("erreur") || name.contains("/err_unclosed") || name.contains("/err_unknown_var");
         assert_eq!(
@@ -240,10 +250,20 @@ fn the_analyzer_matches_the_rust_analyzer() {
                 .unwrap_or(lisp.lines().count().min(rust.lines().count()));
             failures.push(format!(
                 "{name}: ligne {at}\n  lisp: {}\n  rust: {}",
-                lisp.lines().nth(at).unwrap_or("<fin>").chars().take(300).collect::<String>(),
-                rust.lines().nth(at).unwrap_or("<fin>").chars().take(300).collect::<String>()
+                lisp.lines().nth(at).unwrap_or("<fin>").chars().take(400).collect::<String>(),
+                rust.lines().nth(at).unwrap_or("<fin>").chars().take(400).collect::<String>()
             ));
         }
     }
     assert!(failures.is_empty(), "{} différences :\n{}", failures.len(), failures.join("\n"));
+}
+
+#[test]
+fn the_analyzer_matches_the_rust_analyzer() {
+    compare_programs(false);
+}
+
+#[test]
+fn the_optimizer_matches_the_rust_optimizer() {
+    compare_programs(true);
 }
