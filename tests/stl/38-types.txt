@@ -1,0 +1,73 @@
+'any'
+'unknown'
+'never'
+'nil'
+'self'
+'instance'
+'Integer'
+'Array<T>'
+'Dictionary<K, V>'
+'Array<Array<Integer>>'
+'Dictionary<String, Array<T>>'
+true
+'Integer class'
+'Array<T> class | nil'
+true
+true
+('K' 'V' )
+'Integer | nil'
+'Integer | nil'
+'Integer | String'
+'Integer | String | Symbol | nil'
+'any'
+'unknown'
+'any'
+'Integer'
+'never'
+'nil'
+'Array<Integer | nil> | nil'
+true
+Integer | String
+never
+Integer | nil
+never
+'[Integer]'
+'[:Integer | String]'
+'[:Integer :T | Boolean]'
+'[:(Integer | nil) | String | nil]'
+'[[:T | R]]'
+'[:[:A | B] | C]'
+2
+'{ + Number -> Number; at: Integer -> T; size -> Integer }'
+'{ do: [:T | any] -> self }'
+'{}'
+at: Integer put: (T | nil) -> T
+#at:put:
+(Integer T | nil )
+T
+size -> any
+<= Magnitude -> Boolean
+, String -> String
+inject: T into: [:T :E | T] -> T
+at: Integer -> T
+true
+true
+false
+true
+1
+'type expected (position 1 in '')'
+'type expected (position 10 in 'Integer |')'
+'unknown type name integer (position 1 in 'integer')'
+'type expected (position 7 in 'Array<')'
+''>' expected (position 14 in 'Array<Integer')'
+'type expected (position 15 in 'Array<Integer,>')'
+''|' expected (position 10 in '[:Integer')'
+''|' expected (position 11 in '[:Integer Boolean]')'
+'')' expected (position 9 in '(Integer')'
+'end of type expected (position 8 in 'Integer)')'
+'selector declared twice: size (position 36 in '{ size -> Integer; size -> String }')'
+''}' expected (position 7 in '{ size')'
+'type expected (position 1 in '3')'
+'end of type expected (position 9 in 'Integer String')'
+5
+nil
