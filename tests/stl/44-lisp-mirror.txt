@@ -1,0 +1,61 @@
+true
+true
+'(niveau principal)'
+'send!'
+'st/30-interp.lisp'
+true
+('sel' 'argc' 'super' )
+true
+true
+true
+true
+true
+true
+nil
+nil
+true
+true
+true
+true
+true
+true
+true
+OrderedCollection ('stdlib.lisp' 'debug.lisp' '(pilote)' )
+'ip-ctx'
+true
+Context
+nil
+true
+nil
+nil
+true
+26
+('data' 'len' 'cap' )
+24
+('i64' 'i64' 'i64' )
+true
+true
+10
+nil
+nil
+nil
+'(struct htab (keys i64) (vals i64) (cap i64) (count i64) (mode i64) (hashes i64))'
+OrderedCollection ('name' 'entry' 'end' )
+'lm-query'
+true
+true
+245
+true
+true
+'st/30-interp.lisp'
+true
+true
+true
+true
+'appelants de send!'
+true
+'st/30-interp.lisp'
+'lookup'
+true
+'(struct sbuf (data i64) (len i64) (cap i64))'
+'Lisp (runtime)'

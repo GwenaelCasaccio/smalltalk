@@ -90,9 +90,9 @@ true
 │ Editeur de texte      │
 │ Discussion            │
 │ Objets (base)         │
+│ Lisp (runtime)        │
 │ Plans                 │
 │ Agenda                │
-│ Bloc-notes            │
 └──────────────────────▾┘Q quitter
 ----
 true

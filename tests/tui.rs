@@ -4,7 +4,7 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use vm::lang::{CompileOptions, compile_many};
+use vm::lang::{CompileOptions, compile_named};
 use vm::term::*;
 
 fn files(dir: &str, ext: &str) -> Vec<PathBuf> {
@@ -49,8 +49,9 @@ fn make_vm(entry: &str, keys: Vec<u64>, cols: u16, rows: u16) -> vm::Vm {
     srcs.push(driver);
     let refs: Vec<&str> = srcs.iter().map(String::as_str).collect();
     // 128 Mo : tas Smalltalk, modèle des conteneurs et conteneur du bac à sable des plans
-    let compiled = compile_many(
+    let compiled = compile_runtime(
         &refs,
+        "(pilote)",
         &CompileOptions {
             heap_cells: 1 << 24,
             prelude: true,
@@ -265,12 +266,13 @@ fn help_window_and_layout_toggle() {
 
 #[test]
 fn mouse_opens_the_main_menu_and_chooses_an_entry() {
-    // clic sur ≡ : menu ; les entrées sans outil enregistré sont Pavage, Aide, Quitter
-    let (screen, _) = desktop(vec![click(1, 0)], 60, 14);
+    // clic sur ≡ : menu ; les entrées sans outil enregistré sont Pavage, Aide, Quitter (écran
+    // assez haut pour tout le menu : sinon il défile)
+    let (screen, _) = desktop(vec![click(1, 0)], 60, 18);
     let s = show(&screen);
     assert!(s.contains("Aide (F1)") && s.contains("Quitter (Ctrl-Q)"), "{s}");
     let row = screen.iter().position(|l| l.contains("Aide (F1)")).unwrap() as u64;
-    let (screen, _) = desktop(vec![click(1, 0), click(4, row)], 60, 14);
+    let (screen, _) = desktop(vec![click(1, 0), click(4, row)], 60, 18);
     assert!(screen[0].contains("1:Aide"), "{}", show(&screen));
     // clic droit dans la fenêtre : menu contextuel ; « Fermer » la ferme
     let (screen, _) = desktop(vec![vec![f(1)], vec![mouse_event(MOUSE_RIGHT, MOUSE_PRESS, 10, 5, 0)]], 60, 14);
@@ -896,4 +898,25 @@ fn chat_from_a_desktop_shell() {
     let s = show(&t.last_alt.unwrap());
     assert!(s.contains("Discussion") && s.contains("▸ #general"), "{s}");
     assert!(s.contains("alice") && s.contains("bonjour le monde"), "{s}");
+}
+
+/// Noms des sources pour les métadonnées de débogage : `st/NOM.lisp` pour les fichiers du
+/// runtime (en tête, triés), puis `last` pour les suivantes.
+fn source_names(n: usize, last: &str) -> Vec<String> {
+    let mut v: Vec<String> = fs::read_dir(Path::new(env!("CARGO_MANIFEST_DIR")).join("st"))
+        .unwrap()
+        .map(|e| e.unwrap().path())
+        .filter(|p| p.extension().is_some_and(|e| e == "lisp"))
+        .map(|p| format!("st/{}", p.file_name().unwrap().to_string_lossy()))
+        .collect();
+    v.sort();
+    v.resize(n.max(v.len()), last.to_string());
+    v.truncate(n);
+    v
+}
+
+fn compile_runtime(srcs: &[&str], last: &str, opts: &CompileOptions) -> Result<vm::lang::Compiled, vm::lang::LangError> {
+    let names = source_names(srcs.len(), last);
+    let named: Vec<(&str, &str)> = names.iter().map(String::as_str).zip(srcs.iter().copied()).collect();
+    compile_named(&named, opts)
 }

@@ -5,7 +5,7 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use vm::lang::{CompileOptions, compile_many};
+use vm::lang::{CompileOptions, compile_named};
 
 fn root() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).to_path_buf()
@@ -55,7 +55,7 @@ fn run_runtime_test(t: &Path, runtime: &[String]) -> Result<(), String> {
         heap_cells: 1 << 22,
         prelude: true,
     };
-    let compiled = compile_many(&refs, &opts).map_err(|e| format!("{name}: {e}"))?;
+    let compiled = compile_runtime(&refs, &name, &opts).map_err(|e| format!("{name}: {e}"))?;
     let mut vm = compiled.vm(1 << 16).unwrap();
     let failure = t.with_extension("err");
     if failure.exists() {
@@ -195,7 +195,7 @@ fn run_stl(t: &Path, runtime: &[String], kernel: &[(String, String)]) -> Result<
         heap_cells: 1 << 25,
         prelude: true,
     };
-    let compiled = compile_many(&srcs, &opts).map_err(|e| format!("{name}: {e}"))?;
+    let compiled = compile_runtime(&srcs, "(pilote)", &opts).map_err(|e| format!("{name}: {e}"))?;
     let mut vm = compiled.vm(1 << 16).unwrap();
     vm.set_fs(Box::new(vm::fs::MemFs::new().with_env("HOME", "/home")));
     // Delay : horloge virtuelle déterministe (pas d'attente réelle)
@@ -225,4 +225,25 @@ fn run_stl(t: &Path, runtime: &[String], kernel: &[(String, String)]) -> Result<
         return Err(format!("{name}: texte\n--- obtenu\n{text}\n--- attendu\n{expected}"));
     }
     Ok(())
+}
+
+/// Noms des sources pour les métadonnées de débogage : `st/NOM.lisp` pour les fichiers du
+/// runtime (en tête, triés), puis `last` pour les suivantes.
+fn source_names(n: usize, last: &str) -> Vec<String> {
+    let mut v: Vec<String> = fs::read_dir(Path::new(env!("CARGO_MANIFEST_DIR")).join("st"))
+        .unwrap()
+        .map(|e| e.unwrap().path())
+        .filter(|p| p.extension().is_some_and(|e| e == "lisp"))
+        .map(|p| format!("st/{}", p.file_name().unwrap().to_string_lossy()))
+        .collect();
+    v.sort();
+    v.resize(n.max(v.len()), last.to_string());
+    v.truncate(n);
+    v
+}
+
+fn compile_runtime(srcs: &[&str], last: &str, opts: &CompileOptions) -> Result<vm::lang::Compiled, vm::lang::LangError> {
+    let names = source_names(srcs.len(), last);
+    let named: Vec<(&str, &str)> = names.iter().map(String::as_str).zip(srcs.iter().copied()).collect();
+    compile_named(&named, opts)
 }

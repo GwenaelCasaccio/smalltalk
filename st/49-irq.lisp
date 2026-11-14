@@ -136,14 +136,15 @@
     (while (< i prim-max)
       (aset! u8 prim-group i 0)
       (set! i (+ i 1))))
-  (set! prim-groups (malloc (* 8 8)))
+  (set! prim-groups (malloc (* 8 9)))
   (aset! prim-groups 1 run-prim!)
   (aset! prim-groups 2 run-prim2!)
   (aset! prim-groups 3 run-prim3!)
   (aset! prim-groups 4 run-prim4!)
   (aset! prim-groups 5 run-prim5!)
   (aset! prim-groups 6 run-prim6!)
-  (aset! prim-groups 7 run-prim7!))
+  (aset! prim-groups 7 run-prim7!)
+  (aset! prim-groups 8 run-prim8!))
 
 (prim-dispatch-init!)
 
@@ -156,7 +157,7 @@
      ((> g 0) (call (aref prim-groups g) n argc))
      (else
       (let ((r prim-unknown) (k 1))
-        (while (and (= r prim-unknown) (<= k 7))
+        (while (and (= r prim-unknown) (<= k 8))
           (set! r (call (aref prim-groups k) n argc))
           (if (and (!= r prim-unknown) (> n 0) (< n prim-max)) (aset! u8 prim-group n k))
           (set! k (+ k 1)))

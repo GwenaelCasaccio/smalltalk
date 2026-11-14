@@ -3,7 +3,7 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use vm::lang::{CompileOptions, compile_many};
+use vm::lang::{CompileOptions, compile_named};
 use vm::term::*;
 
 fn files(dir: &str, ext: &str) -> Vec<PathBuf> {
@@ -52,8 +52,9 @@ fn shell_timed(now: Vec<u64>, later: Vec<(u64, Vec<u64>)>, at_prompt: impl FnOnc
     driver.push_str("(st-repl!)\n");
     srcs.push(driver);
     let refs: Vec<&str> = srcs.iter().map(String::as_str).collect();
-    let compiled = compile_many(
+    let compiled = compile_runtime(
         &refs,
+        "(pilote)",
         &CompileOptions {
             heap_cells: 1 << 23,
             prelude: true,
@@ -103,8 +104,9 @@ fn shell_with(keys: Vec<u64>, fs: Option<vm::fs::MemFs>) -> String {
     driver.push_str("(st-repl!)\n");
     srcs.push(driver);
     let refs: Vec<&str> = srcs.iter().map(String::as_str).collect();
-    let compiled = compile_many(
+    let compiled = compile_runtime(
         &refs,
+        "(pilote)",
         &CompileOptions {
             heap_cells: 1 << 23,
             prelude: true,
@@ -676,4 +678,25 @@ fn repl_lines_ending_with_ampersand_run_in_the_background() {
     later.push(ctrl('d'));
     let out = shell_timed(now, vec![(3_000_000, later)], |_| {});
     assert!(out.contains("[1] ■") && out.contains("Interrompu"), "{out:?}");
+}
+
+/// Noms des sources pour les métadonnées de débogage : `st/NOM.lisp` pour les fichiers du
+/// runtime (en tête, triés), puis `last` pour les suivantes.
+fn source_names(n: usize, last: &str) -> Vec<String> {
+    let mut v: Vec<String> = fs::read_dir(Path::new(env!("CARGO_MANIFEST_DIR")).join("st"))
+        .unwrap()
+        .map(|e| e.unwrap().path())
+        .filter(|p| p.extension().is_some_and(|e| e == "lisp"))
+        .map(|p| format!("st/{}", p.file_name().unwrap().to_string_lossy()))
+        .collect();
+    v.sort();
+    v.resize(n.max(v.len()), last.to_string());
+    v.truncate(n);
+    v
+}
+
+fn compile_runtime(srcs: &[&str], last: &str, opts: &CompileOptions) -> Result<vm::lang::Compiled, vm::lang::LangError> {
+    let names = source_names(srcs.len(), last);
+    let named: Vec<(&str, &str)> = names.iter().map(String::as_str).zip(srcs.iter().copied()).collect();
+    compile_named(&named, opts)
 }
