@@ -1,4 +1,4 @@
-use super::lexer::{Tok, lex_in};
+use super::lexer::{Tok, lex_at};
 use super::{LangError, Span};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -51,10 +51,16 @@ pub fn read(src: &str) -> Result<Vec<Sexp>, LangError> {
 
 /// Comme `read`, les positions portant le rang `file` de la source.
 pub fn read_in(src: &str, file: u32) -> Result<Vec<Sexp>, LangError> {
+    read_at(src, file, 1)
+}
+
+/// Comme `read_in`, le texte commençant à la ligne `first_line` de sa source (fonction relue
+/// depuis sa source pour être recompilée).
+pub fn read_at(src: &str, file: u32, first_line: usize) -> Result<Vec<Sexp>, LangError> {
     let mut top: Vec<Sexp> = Vec::new();
     let mut stack: Vec<(Vec<Sexp>, Span)> = Vec::new();
 
-    for t in lex_in(src, file)? {
+    for t in lex_at(src, file, first_line)? {
         let sexp = match t.tok {
             Tok::LParen => {
                 stack.push((Vec::new(), t.span));

@@ -1,0 +1,23 @@
+3
+42
+15
+42
+42
+'evaluate'
+'(define (lisp-triple x) (* 3 x)) (lisp-triple 14)'
+('x' )
+'evaluate:1:6: unknown variable `nope`'
+'evaluate:1:1: function `lisp-triple` expects 1 argument(s), got 2'
+'deux:1:37: `lisp-triple` is already defined'
+lisp-triple (lisp-triple (modifiée):1)
+60
+false
+true
+('floor-mod' 'prim-int' )
+true
+(3 -4 1 1 )
+4
+(3 -4 1 1 )
+0
+true
+true

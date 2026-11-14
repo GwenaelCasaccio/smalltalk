@@ -17,7 +17,26 @@ Object subclass: LispEnvironment [
     <primitive: 245>
     ^LispError new signal: 'Lisp metadata unavailable'
   ]
+  LispEnvironment class >> primCompile: aSource name: aName [
+    <primitive: 246>
+    ^LispError new signal: 'Lisp compilation unavailable'
+  ]
   query: k with: x [ ^LispEnvironment primQuery: k with: x ]
+
+  "compilation à l'exécution (étape 5) : l'unité (fonctions, globales, structures, expressions)
+   est compilée contre le runtime puis exécutée ; rend la valeur de sa dernière forme (mot), ou
+   LispError. Une fonction redéfinie remplace l'ancienne partout ; ses dépendants (inlining,
+   globales pliées, arité) sont recompilés. Le code est partagé par tous les mondes."
+  evaluate: aString [ ^self load: aString named: 'evaluate' ]
+  load: aString named: aName [
+    | r |
+    r := LispEnvironment primCompile: aString name: aName.
+    self reset.
+    (r at: 1) ifFalse: [^LispError new signal: (r at: 2)].
+    ^r at: 2
+  ]
+  "descriptions gardées oubliées (code ajouté)"
+  reset [ infos := nil. globalInfos := nil. structInfos := nil ]
   name [ ^'Lisp runtime' ]
   printOn: aStream [ aStream nextPutAll: 'Lisp runtime' ]
 
@@ -102,6 +121,10 @@ Object subclass: LispFunctionMirror [
   inlinedNames [ ^self info at: 9 ]
   foldedNames [ ^self info at: 10 ]
   isMain [ ^index = 0 ]
+  "dernière définition de ce nom (une fonction redéfinie garde ses anciennes versions)"
+  isCurrent [ ^(env functionNamed: self name) = self ]
+  "remplace la fonction par une nouvelle définition (source complète) ; rend son miroir"
+  compile: aSource [ env load: aSource named: self name , ' (modifiée)'. ^env functionNamed: self name ]
   location [ self isMain ifTrue: [^'(niveau principal)']. ^self fileName , ':' , self line printString ]
   "source (nil pour main), désassemblage (même texte que lisp --disasm)"
   source [ ^env sourceOf: index ]

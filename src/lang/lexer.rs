@@ -145,10 +145,15 @@ pub fn lex(src: &str) -> Result<Vec<Token>, LangError> {
 
 /// Comme `lex`, les positions portant le rang `file` de la source.
 pub fn lex_in(src: &str, file: u32) -> Result<Vec<Token>, LangError> {
+    lex_at(src, file, 1)
+}
+
+/// Comme `lex_in`, le texte commençant à la ligne `first_line` de sa source.
+pub fn lex_at(src: &str, file: u32, first_line: usize) -> Result<Vec<Token>, LangError> {
     let mut lx = Lexer {
         chars: src.chars().collect(),
         pos: 0,
-        line: 1,
+        line: first_line,
         col: 1,
         file,
     };

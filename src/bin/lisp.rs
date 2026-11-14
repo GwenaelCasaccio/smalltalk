@@ -9,6 +9,8 @@ const USAGE: &str = "usage: lisp [OPTIONS] FILE...
 Compile les FILE comme un seul programme (dans l'ordre) et l'exécute ; chaque `print` écrit une ligne.
   --heap CELLS   taille du tas en cellules de 8 octets (défaut : 65536)
   --stack CELLS  taille de la pile en cellules u64 (défaut : 4194304)
+  --spare CELLS  réserve de globales pour le code compilé à l'exécution (dbg-compile!,
+                 dbg-eval ; défaut : 256)
   --no-prelude   ne pas charger la bibliothèque standard
   --disasm       affiche le code généré (avec noms de fonctions) sans l'exécuter
   --trace        écrit sur stderr chaque instruction exécutée (ip, instruction, haut de pile)
@@ -39,7 +41,10 @@ fn run_traced(vm: &mut Vm, compiled: &Compiled) -> Result<(), VmError> {
 }
 
 fn main() -> ExitCode {
-    let mut opts = CompileOptions::default();
+    let mut opts = CompileOptions {
+        spare_globals: 256,
+        ..CompileOptions::default()
+    };
     let mut stack: u64 = 1 << 22;
     let (mut disasm, mut trace, mut profile) = (false, false, false);
     let mut files: Vec<String> = Vec::new();
@@ -67,6 +72,7 @@ fn main() -> ExitCode {
                 Ok(())
             }
             "--heap" => number("--heap", args.next()).map(|n| opts.heap_cells = n),
+            "--spare" => number("--spare", args.next()).map(|n| opts.spare_globals = n),
             "--stack" => number("--stack", args.next()).map(|n| stack = n),
             _ if !a.starts_with('-') => {
                 files.push(a);

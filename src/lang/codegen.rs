@@ -94,6 +94,55 @@ pub fn generate(p: &Program, layout: &Layout) -> Result<Generated, AsmError> {
     Ok(Generated { code, symbols, lines })
 }
 
+/// Nom de la fonction d'initialisation d'une unité dans ses symboles.
+pub const UNIT_INIT: &str = "(init)";
+
+/// Unité compilée à l'exécution, placée à l'adresse `origin` : d'abord la fonction
+/// d'initialisation (niveau principal de l'unité, sans argument, rend la valeur de la dernière
+/// forme), puis les fonctions de l'unité ; les fonctions déjà présentes (`ext`) ne sont pas
+/// produites, leurs appels vont à leur adresse. Les chaînes sont aux adresses de `layout`
+/// (écrites en mémoire par l'appelant). Symboles : `UNIT_INIT` puis les fonctions de l'unité.
+pub fn generate_unit(p: &Program, layout: &Layout, origin: u64) -> Result<Generated, AsmError> {
+    let mut g = Gen {
+        asm: Asm::new(),
+        labels: 0,
+        layout,
+        strings: &p.strings,
+        lines: Vec::new(),
+    };
+    g.emit(|a| a.label("unit_init"));
+    g.seq(&p.main);
+    g.emit(|a| a.ret(1));
+    let mut externs = std::collections::HashMap::new();
+    for (i, f) in p.functions.iter().enumerate() {
+        match f.ext {
+            Some(entry) => {
+                externs.insert(fn_label(i), entry);
+            }
+            None => g.function(i, f),
+        }
+    }
+    let (code, labels) = g.asm.build_at(origin, &externs)?;
+    let mut symbols = vec![(UNIT_INIT.to_string(), labels["unit_init"])];
+    symbols.extend(
+        p.functions
+            .iter()
+            .enumerate()
+            .filter(|(_, f)| f.ext.is_none())
+            .map(|(i, f)| (f.name.clone(), labels[&fn_label(i)])),
+    );
+    let mut lines: Vec<(u64, Loc)> = Vec::with_capacity(g.lines.len());
+    for (label, at) in &g.lines {
+        let ip = labels[label];
+        match lines.last_mut() {
+            Some(last) if last.0 == ip => last.1 = *at,
+            _ => lines.push((ip, *at)),
+        }
+    }
+    lines.sort_by_key(|l| l.0);
+    Ok(Generated { code, symbols, lines })
+}
+
 impl Gen<'_> {
     fn emit(&mut self, f: impl FnOnce(Asm) -> Asm) {
         self.asm = f(std::mem::take(&mut self.asm));

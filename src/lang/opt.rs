@@ -21,6 +21,17 @@ pub const INLINE_PARAMS: usize = 6;
 
 pub fn optimize(p: &mut Program) {
     constant_globals(p);
+    fold_and_inline(p);
+}
+
+/// Unité compilée à l'exécution : ni globales constantes (une autre unité peut les modifier),
+/// ni inlining des fonctions déjà présentes (`ext`) ; l'inlining entre fonctions de l'unité
+/// reste (dépendances notées dans `inlined`).
+pub fn optimize_unit(p: &mut Program) {
+    fold_and_inline(p);
+}
+
+fn fold_and_inline(p: &mut Program) {
     for f in &mut p.functions {
         f.body.iter_mut().for_each(fold);
     }
@@ -408,7 +419,10 @@ fn inline_functions(p: &mut Program) {
 }
 
 fn inlinable(f: &Function) -> bool {
-    f.nparams <= INLINE_PARAMS && size(&f.body) <= INLINE_LIMIT && !f.body.iter().any(|e| any(e, &|x| matches!(x, Expr::Return(_))))
+    f.ext.is_none()
+        && f.nparams <= INLINE_PARAMS
+        && size(&f.body) <= INLINE_LIMIT
+        && !f.body.iter().any(|e| any(e, &|x| matches!(x, Expr::Return(_))))
 }
 
 /// Profondeur maximale d'inlining dans un corps déjà déplié (appelés d'un cycle d'appels pas

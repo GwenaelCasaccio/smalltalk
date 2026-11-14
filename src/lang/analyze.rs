@@ -123,6 +123,24 @@ struct Analyzer {
     local_names: Vec<String>,
     global_names: Vec<GlobalName>,
     struct_defs: Vec<StructDef>,
+    /// Unité compilée à l'exécution : entrée de chaque fonction déjà présente (None : définie
+    /// ici), première cellule des nouvelles globales et limite (exclue).
+    func_ext: Vec<Option<u64>>,
+    global_base: u64,
+    cell_limit: u64,
+}
+
+/// Environnement d'une unité compilée à l'exécution (voir `incremental`) : ce qui est déjà
+/// présent dans le programme. Une unité peut redéfinir une fonction ou réaffecter une globale ;
+/// ses nouvelles globales prennent les cellules `[first_cell, cell_limit)`.
+pub struct UnitEnv {
+    /// (nom, arité, entrée)
+    pub functions: Vec<(String, usize, u64)>,
+    /// (nom, cellule)
+    pub globals: Vec<(String, u64)>,
+    pub structs: Vec<StructDef>,
+    pub first_cell: u64,
+    pub cell_limit: u64,
 }
 
 fn loc(span: Span) -> Loc {
@@ -133,6 +151,15 @@ fn loc(span: Span) -> Loc {
 }
 
 pub fn analyze(forms: &[Sexp]) -> Result<Program, LangError> {
+    analyze_in(forms, None)
+}
+
+/// Analyse d'une unité contre l'environnement `env` (programme déjà présent).
+pub fn analyze_unit(forms: &[Sexp], env: &UnitEnv) -> Result<Program, LangError> {
+    analyze_in(forms, Some(env))
+}
+
+fn analyze_in(forms: &[Sexp], env: Option<&UnitEnv>) -> Result<Program, LangError> {
     let mut a = Analyzer {
         func_names: Vec::new(),
         func_arity: Vec::new(),
@@ -148,9 +175,45 @@ pub fn analyze(forms: &[Sexp]) -> Result<Program, LangError> {
         local_names: Vec::new(),
         global_names: Vec::new(),
         struct_defs: Vec::new(),
+        func_ext: Vec::new(),
+        global_base: 0,
+        cell_limit: u64::MAX,
     };
+    if let Some(env) = env {
+        for s in &env.structs {
+            a.install_struct(s);
+        }
+        for (name, arity, entry) in &env.functions {
+            a.func_ix.insert(name.clone(), a.func_names.len());
+            a.func_names.push(name.clone());
+            a.func_arity.push(*arity);
+            a.func_ext.push(Some(*entry));
+        }
+        for (name, cell) in &env.globals {
+            a.globals.insert(name.clone(), *cell);
+        }
+        a.next_global = env.first_cell;
+        a.global_base = env.first_cell;
+        a.cell_limit = env.cell_limit;
+    }
     let items = a.declare(forms)?;
-    let mut functions: Vec<Option<Function>> = vec![None; a.func_names.len()];
+    let mut functions: Vec<Option<Function>> = (0..a.func_names.len())
+        .map(|i| {
+            a.func_ext[i].map(|entry| Function {
+                name: a.func_names[i].clone(),
+                nparams: a.func_arity[i],
+                nlocals: 0,
+                body: Vec::new(),
+                params: Vec::new(),
+                local_names: Vec::new(),
+                loc: Loc::default(),
+                end_line: 0,
+                inlined: Vec::new(),
+                folded: Vec::new(),
+                ext: Some(entry),
+            })
+        })
+        .collect();
     let mut main = Vec::new();
     for item in items {
         match item {
@@ -166,6 +229,15 @@ pub fn analyze(forms: &[Sexp]) -> Result<Program, LangError> {
             Item::Expr(form) => main.push(Expr::At(loc(form.span), Box::new(a.expr(form)?))),
         }
     }
+    if a.next_global > a.cell_limit {
+        return Err(LangError {
+            msg: format!(
+                "no room for {} more globals (spare globals exhausted)",
+                a.next_global - a.cell_limit
+            ),
+            span: None,
+        });
+    }
     Ok(Program {
         strings: a.strings,
         globals: a.next_global,
@@ -174,6 +246,7 @@ pub fn analyze(forms: &[Sexp]) -> Result<Program, LangError> {
         global_names: a.global_names,
         structs: a.struct_defs,
         main_folded: Vec::new(),
+        global_base: a.global_base,
     })
 }
 
@@ -186,6 +259,34 @@ impl Analyzer {
             return Err(LangError::new(format!("`{name}` is already defined"), span));
         }
         Ok(())
+    }
+
+    fn is_extern_fn(&self, name: &str) -> bool {
+        self.func_ix.get(name).is_some_and(|&ix| self.func_ext[ix].is_some())
+    }
+
+    /// Structure déjà présente (unité) : accesseurs comme `declare_struct`.
+    fn install_struct(&mut self, s: &StructDef) {
+        for (f, off, ty) in &s.fields {
+            let get = format!("{}-{f}", s.name);
+            match ty {
+                FieldTy::Struct(_) => {
+                    self.accessors.insert(get, Accessor::Addr(*off));
+                }
+                FieldTy::Prim(t) => {
+                    self.accessors.insert(get, Accessor::Get(*off, *t));
+                    self.accessors.insert(format!("set-{}-{f}!", s.name), Accessor::Set(*off, *t));
+                }
+            }
+        }
+        self.structs.insert(
+            s.name.clone(),
+            StructInfo {
+                fields: s.fields.iter().map(|(n, o, _)| (n.clone(), *o)).collect(),
+                size: s.size,
+                align: s.align,
+            },
+        );
     }
 
     /// Nouvelle cellule globale (débogage : son nom).
@@ -216,16 +317,26 @@ impl Analyzer {
                             sig.first().ok_or_else(|| LangError::new("empty function signature", target.span))?,
                             "function",
                         )?;
-                        self.claim(name, sig[0].span)?;
+                        // une unité peut redéfinir une fonction déjà présente (une seule fois)
+                        if !self.is_extern_fn(name) {
+                            self.claim(name, sig[0].span)?;
+                        }
                         let ix = self.func_names.len();
                         self.func_names.push(name.to_string());
                         self.func_arity.push(sig.len() - 1);
+                        self.func_ext.push(None);
                         self.func_ix.insert(name.to_string(), ix);
                         items.push(Item::Func(ix, form));
                     } else {
                         let name = self.name_of(target, "variable")?;
-                        self.claim(name, target.span)?;
-                        let addr = self.new_global(name, false);
+                        // une unité qui redéfinit une globale déjà présente lui donne une valeur
+                        let addr = match self.globals.get(name) {
+                            Some(&cell) if cell < self.global_base && !self.func_ix.contains_key(name) => cell,
+                            _ => {
+                                self.claim(name, target.span)?;
+                                self.new_global(name, false)
+                            }
+                        };
                         self.globals.insert(name.to_string(), addr);
                         items.push(Item::Global(addr, form));
                     }
@@ -353,6 +464,7 @@ impl Analyzer {
             end_line: form.end.line as u32,
             inlined: Vec::new(),
             folded: Vec::new(),
+            ext: None,
         })
     }
 

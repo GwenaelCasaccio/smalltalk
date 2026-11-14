@@ -200,6 +200,9 @@ pub struct Function {
     /// constantes dans ce corps (y compris par les corps recopiés), triées sans doublon.
     pub inlined: Vec<usize>,
     pub folded: Vec<u64>,
+    /// Fonction déjà présente dans le code (unité compilée à l'exécution) : son adresse
+    /// d'entrée ; pas de corps, ni code produit, ni inlining.
+    pub ext: Option<u64>,
 }
 
 /// Nom d'une globale (`hidden` : liaison d'un `let` du niveau principal).
@@ -239,4 +242,6 @@ pub struct Program {
     pub global_names: Vec<GlobalName>,
     pub structs: Vec<StructDef>,
     pub main_folded: Vec<u64>,
+    /// Première cellule nommée par `global_names` (0 ; pour une unité : la première nouvelle).
+    pub global_base: u64,
 }

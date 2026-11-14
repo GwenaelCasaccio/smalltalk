@@ -1,0 +1,461 @@
+//! Compilation à l'exécution (plan du Lisp vivant, étape 5) : le compilateur Rust appelé comme un
+//! service par le programme en cours (`fs::LISP_COMPILE`, `vm::CodeService`). Une unité (formes
+//! Lisp : fonctions, globales, structures, expressions) est compilée contre ce qui est déjà
+//! présent (métadonnées de débogage) puis ajoutée à la fin du code.
+//!
+//! - Une fonction redéfinie reçoit un nouveau code ; chacune de ses anciennes entrées est
+//!   remplacée par un saut vers lui (appels déjà compilés, adresses prises, handlers).
+//! - Les dépendants sont recompilés depuis leur source dans la même unité : fonctions qui
+//!   avaient inliné une fonction redéfinie, qui avaient plié une globale que l'unité écrit, et
+//!   appelants d'une fonction dont l'arité change (une erreur dans l'un d'eux refuse l'unité).
+//! - Une unité n'inline pas les fonctions déjà présentes et ne plie pas les globales : les
+//!   dépendances d'une redéfinition suivante sont donc toutes connues (`inlined` des fonctions
+//!   de l'unité, entre elles).
+//! - Nouvelles globales : cellules de la réserve (`spare-base`), dans l'ordre ; chaînes : dans
+//!   le tampon fourni par le programme.
+//! - Une structure déjà déclarée ne peut pas être redéfinie.
+
+use std::collections::{HashMap, HashSet};
+
+use super::analyze::{UnitEnv, analyze_unit};
+use super::ast::Loc;
+use super::codegen::{Generated, Layout, UNIT_INIT, generate_unit};
+use super::debug::{DebugInfo, FunctionInfo, GlobalInfo, Reader, SourceFile, Writer};
+use super::reader::{Kind, Sexp, read_at, read_in};
+use super::{Compiled, LangError, opt};
+use crate::instr::Instr;
+use crate::vm::{CodeChange, CodeService};
+
+#[derive(Clone)]
+struct State {
+    info: DebugInfo,
+    /// Prochaine cellule libre de la réserve, et sa fin (exclue).
+    next_cell: u64,
+    cell_limit: u64,
+    /// Entrées successives de chaque fonction (la dernière est l'actuelle).
+    entries: HashMap<String, Vec<u64>>,
+}
+
+pub struct Service {
+    st: State,
+    pending: Option<State>,
+    spare_base: u64,
+    globals_end: u64,
+    heap_base: u64,
+    heap_end: u64,
+}
+
+/// Nom de la fonction d'initialisation d'une unité dans les métadonnées.
+pub fn init_name(unit: &str) -> String {
+    format!("{UNIT_INIT} {unit}")
+}
+
+impl Service {
+    pub fn new(c: &Compiled) -> Service {
+        let mut entries: HashMap<String, Vec<u64>> = HashMap::new();
+        for f in c.debug.functions.iter().skip(1) {
+            entries.entry(f.name.clone()).or_default().push(f.entry);
+        }
+        Service {
+            st: State {
+                info: c.debug.clone(),
+                next_cell: c.spare_base / 8,
+                cell_limit: c.globals_end / 8,
+                entries,
+            },
+            pending: None,
+            spare_base: c.spare_base,
+            globals_end: c.globals_end,
+            heap_base: c.heap_base,
+            heap_end: c.heap_end,
+        }
+    }
+}
+
+/// Rang de la dernière fonction de chaque nom (hors `main` et initialisations d'unités).
+fn latest(info: &DebugInfo) -> HashMap<String, usize> {
+    let mut m = HashMap::new();
+    for (i, f) in info.functions.iter().enumerate().skip(1) {
+        if !f.name.starts_with(UNIT_INIT) {
+            m.insert(f.name.clone(), i);
+        }
+    }
+    m
+}
+
+/// Fonctions définies par l'unité (nom, arité), globales définies ou affectées (`set!`).
+fn scan_unit(forms: &[Sexp]) -> (Vec<(String, usize)>, HashSet<String>) {
+    fn walk(s: &Sexp, written: &mut HashSet<String>) {
+        if let Kind::List(items) = &s.kind {
+            if items.first().and_then(|h| h.sym()) == Some("set!")
+                && let Some(n) = items.get(1).and_then(|n| n.sym())
+            {
+                written.insert(n.to_string());
+            }
+            items.iter().for_each(|x| walk(x, written));
+        }
+    }
+    let (mut fns, mut written) = (Vec::new(), HashSet::new());
+    for form in forms {
+        let l = form.list().unwrap_or(&[]);
+        if l.first().and_then(|h| h.sym()) == Some("define") {
+            match l.get(1) {
+                Some(t) if t.list().is_some() => {
+                    let sig = t.list().unwrap();
+                    if let Some(n) = sig.first().and_then(|n| n.sym()) {
+                        fns.push((n.to_string(), sig.len() - 1));
+                    }
+                }
+                Some(t) => {
+                    if let Some(n) = t.sym() {
+                        written.insert(n.to_string());
+                    }
+                }
+                None => {}
+            }
+        }
+        walk(form, &mut written);
+    }
+    (fns, written)
+}
+
+impl State {
+    /// Message d'une erreur : `source:ligne:colonne: message`, ou `unité: message` sans position.
+    fn message(&self, e: &LangError) -> String {
+        match e.span {
+            Some(s) => {
+                let name = self.info.files.get(s.file as usize).map_or("?", |f| f.name.as_str());
+                format!("{name}:{e}")
+            }
+            None => format!("{}: {}", self.info.files.last().map_or("?", |f| f.name.as_str()), e.msg),
+        }
+    }
+
+    /// Compile l'unité `src` (nom `unit`) placée à `origin`, chaînes dans `[buf, buf + cap)`.
+    fn compile(&mut self, l: &Service, unit: &str, src: &str, buf: u64, cap: u64, code: &[Instr]) -> Result<CodeChange, String> {
+        let file = self.info.files.len() as u32;
+        self.info.files.push(SourceFile {
+            name: unit.to_string(),
+            text: src.to_string(),
+        });
+        let forms_u = read_in(src, file).map_err(|e| self.message(&e))?;
+        let (defined, written) = scan_unit(&forms_u);
+        let now = latest(&self.info);
+        let redefined: HashSet<&str> = defined
+            .iter()
+            .filter(|(n, _)| now.contains_key(n))
+            .map(|(n, _)| n.as_str())
+            .collect();
+        let arity_changed: Vec<&str> = defined
+            .iter()
+            .filter(|(n, a)| now.get(n).is_some_and(|&i| self.info.functions[i].params.len() != *a))
+            .map(|(n, _)| n.as_str())
+            .collect();
+        // cellules des globales que l'unité écrit (celles qui existent déjà)
+        let mut cells: HashMap<&str, u64> = HashMap::new();
+        for (i, g) in self.info.globals.iter().enumerate() {
+            cells.insert(g.name.as_str(), i as u64);
+        }
+        let written_cells: HashSet<u64> = written.iter().filter_map(|n| cells.get(n.as_str()).copied()).collect();
+        // entrées des fonctions dont l'arité change : leurs appelants sont recompilés
+        let changed_entries: HashSet<u64> = arity_changed.iter().flat_map(|n| self.entries[*n].iter().copied()).collect();
+        let mut dependents: Vec<usize> = now
+            .iter()
+            .filter(|(name, _)| !redefined.contains(name.as_str()))
+            .filter(|&(_, &i)| {
+                let f = &self.info.functions[i];
+                f.inlined.iter().any(|&j| redefined.contains(self.info.functions[j].name.as_str()))
+                    || f.folded.iter().any(|c| written_cells.contains(c))
+                    || code
+                        .get(f.entry as usize..f.end as usize)
+                        .unwrap_or(&[])
+                        .iter()
+                        .any(|ins| matches!(ins, Instr::Call { addr, .. } if changed_entries.contains(addr)))
+            })
+            .map(|(_, &i)| i)
+            .collect();
+        dependents.sort_unstable();
+        let mut forms = forms_u;
+        for &i in &dependents {
+            let f = &self.info.functions[i];
+            let text = self
+                .info
+                .source_of(i)
+                .ok_or_else(|| format!("cannot recompile `{}`: no source", f.name))?;
+            let fs =
+                read_at(&text, f.loc.file, f.loc.line as usize).map_err(|e| format!("recompiling `{}`: {}", f.name, self.message(&e)))?;
+            // les lignes de la fonction peuvent contenir d'autres formes : seulement son define
+            let own = fs.into_iter().find(|form| {
+                let l = form.list().unwrap_or(&[]);
+                l.first().and_then(|h| h.sym()) == Some("define")
+                    && l.get(1).and_then(|t| t.list()).and_then(|sig| sig.first()).and_then(|n| n.sym()) == Some(f.name.as_str())
+            });
+            forms.push(own.ok_or_else(|| format!("cannot recompile `{}`: definition not found in its source", f.name))?);
+        }
+        let env = UnitEnv {
+            functions: now
+                .iter()
+                .map(|(n, &i)| {
+                    let f = &self.info.functions[i];
+                    (n.clone(), f.params.len(), *self.entries[n].last().unwrap())
+                })
+                .collect(),
+            globals: self
+                .info
+                .globals
+                .iter()
+                .enumerate()
+                .map(|(i, g)| (g.name.clone(), i as u64))
+                .collect(),
+            structs: self.info.structs.clone(),
+            first_cell: self.next_cell,
+            cell_limit: self.cell_limit,
+        };
+        let mut program = analyze_unit(&forms, &env).map_err(|e| self.message(&e))?;
+        opt::optimize_unit(&mut program);
+        // chaînes de l'unité : dans le tampon, chacune sur un nombre entier de cellules
+        let mut writes = Vec::new();
+        let mut string_addrs = Vec::new();
+        let mut at = buf;
+        for s in &program.strings {
+            let mut bytes = s.as_bytes().to_vec();
+            bytes.push(0);
+            bytes.resize(bytes.len().div_ceil(8) * 8, 0);
+            string_addrs.push(at);
+            at += bytes.len() as u64;
+            writes.push((string_addrs[string_addrs.len() - 1], bytes));
+        }
+        if at - buf > cap {
+            return Err(format!("{unit}: strings need {} bytes, buffer has {cap}", at - buf));
+        }
+        let layout = Layout {
+            spare_base: l.spare_base,
+            globals_end: l.globals_end,
+            string_addrs,
+            heap_base: l.heap_base,
+            heap_end: l.heap_end,
+        };
+        let origin = code.len() as u64;
+        let g: Generated = generate_unit(&program, &layout, origin).map_err(|e| format!("internal error: {e}"))?;
+        let end = origin + g.code.len() as u64;
+        // métadonnées ajoutées : la source, l'initialisation et les fonctions de l'unité
+        let first = self.info.functions.len();
+        let unit_fns: Vec<usize> = program
+            .functions
+            .iter()
+            .enumerate()
+            .filter(|(_, f)| f.ext.is_none())
+            .map(|(i, _)| i)
+            .collect();
+        let index_of: HashMap<usize, usize> = unit_fns.iter().enumerate().map(|(k, &i)| (i, first + 1 + k)).collect();
+        let ends: Vec<u64> = g.symbols[1..].iter().map(|s| s.1).chain(std::iter::once(end)).collect();
+        let mut delta = DebugInfo {
+            files: vec![self.info.files[file as usize].clone()],
+            ..DebugInfo::default()
+        };
+        delta.functions.push(FunctionInfo {
+            name: init_name(unit),
+            entry: g.symbols[0].1,
+            end: ends[0],
+            params: Vec::new(),
+            locals: Vec::new(),
+            loc: Loc { file, line: 0 },
+            end_line: 0,
+            inlined: Vec::new(),
+            folded: Vec::new(),
+        });
+        for (k, &i) in unit_fns.iter().enumerate() {
+            let f = &program.functions[i];
+            delta.functions.push(FunctionInfo {
+                name: f.name.clone(),
+                entry: g.symbols[k + 1].1,
+                end: ends[k + 1],
+                params: f.params.clone(),
+                locals: f.local_names.clone(),
+                loc: f.loc,
+                end_line: f.end_line,
+                inlined: f.inlined.iter().filter_map(|j| index_of.get(j).copied()).collect(),
+                folded: Vec::new(),
+            });
+        }
+        delta.lines = g.lines.clone();
+        for (k, n) in program.global_names.iter().enumerate() {
+            let cell = program.global_base + k as u64;
+            debug_assert_eq!(cell as usize, self.info.globals.len() + k);
+            delta.globals.push(GlobalInfo {
+                name: n.name.clone(),
+                addr: cell * 8,
+                hidden: n.hidden,
+                folded: false,
+            });
+        }
+        delta.structs = program.structs.clone();
+        // anciennes entrées des fonctions redéfinies (et des dépendants recompilés) → nouveau code
+        let mut patches = Vec::new();
+        for (k, &i) in unit_fns.iter().enumerate() {
+            let name = &program.functions[i].name;
+            let entry = g.symbols[k + 1].1;
+            let hist = self.entries.entry(name.clone()).or_default();
+            for &old in hist.iter() {
+                patches.push((old, Instr::Jump(entry)));
+            }
+            hist.push(entry);
+        }
+        // les globales écrites ne sont plus des constantes
+        for &c in &written_cells {
+            self.info.globals[c as usize].folded = false;
+        }
+        self.next_cell = program.globals;
+        self.info.files.pop();
+        self.info.files.extend(delta.files.iter().cloned());
+        self.info.functions.extend(delta.functions.iter().cloned());
+        self.info.lines.extend(delta.lines.iter().copied());
+        self.info.globals.extend(delta.globals.iter().cloned());
+        self.info.structs.extend(delta.structs.iter().cloned());
+        Ok(CodeChange {
+            appended: g.code,
+            patches,
+            writes,
+            entry: g.symbols[0].1,
+            result: delta.encode(),
+        })
+    }
+}
+
+impl CodeService for Service {
+    /// `args` = `tampon capacité nom`.
+    fn compile(&mut self, src: &str, args: &str, code: &[Instr]) -> Result<CodeChange, String> {
+        let mut it = args.splitn(3, ' ');
+        let (Some(Ok(buf)), Some(Ok(cap))) = (it.next().map(str::parse::<u64>), it.next().map(str::parse::<u64>)) else {
+            return Err("bad arguments (expected `buffer capacity name`)".into());
+        };
+        let unit = it.next().unwrap_or("unit").to_string();
+        let mut st = self.st.clone();
+        let ch = st.compile(self, &unit, src, buf, cap, code)?;
+        self.pending = Some(st);
+        Ok(ch)
+    }
+
+    fn accept(&mut self) {
+        if let Some(st) = self.pending.take() {
+            self.st = st;
+        }
+    }
+
+    fn debug_info(&self) -> Vec<u8> {
+        self.st.info.encode()
+    }
+
+    fn save(&self) -> Vec<u8> {
+        let mut w = Writer(b"LSVC1\n".to_vec());
+        w.uint(self.st.next_cell);
+        w.uint(self.st.cell_limit);
+        let info = self.st.info.encode();
+        w.uint(info.len() as u64);
+        w.0.extend_from_slice(&info);
+        let mut names: Vec<&String> = self.st.entries.keys().collect();
+        names.sort();
+        w.uint(names.len() as u64);
+        for n in names {
+            w.str(n);
+            let e = &self.st.entries[n];
+            w.uint(e.len() as u64);
+            e.iter().for_each(|&a| w.uint(a));
+        }
+        w.0
+    }
+
+    fn load(&mut self, data: &[u8]) -> Result<(), String> {
+        let mut r = Reader { data, pos: 0 };
+        if r.bytes(6)? != b"LSVC1\n" {
+            return Err("not a code service state".into());
+        }
+        let next_cell = r.uint()?;
+        let cell_limit = r.uint()?;
+        let n = r.count()?;
+        let info = DebugInfo::decode(r.bytes(n)?)?;
+        let mut entries = HashMap::new();
+        for _ in 0..r.count()? {
+            let name = r.str()?;
+            let k = r.count()?;
+            let e: Result<Vec<u64>, String> = (0..k).map(|_| r.uint()).collect();
+            entries.insert(name, e?);
+        }
+        if r.pos != data.len() || cell_limit != self.st.cell_limit {
+            return Err("bad code service state".into());
+        }
+        self.st = State {
+            info,
+            next_cell,
+            cell_limit,
+            entries,
+        };
+        self.pending = None;
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::lang::{CompileOptions, compile_named};
+
+    fn compiled() -> Compiled {
+        let opts = CompileOptions {
+            heap_cells: 1 << 12,
+            prelude: false,
+            spare_globals: 8,
+        };
+        compile_named(&[("p.lisp", "(define (f x) (* x 2)) (define (g y) (f y)) (define k 3)")], &opts).unwrap()
+    }
+
+    #[test]
+    fn compile_does_not_change_the_service_until_accepted() {
+        let c = compiled();
+        let mut s = Service::new(&c);
+        let before = s.debug_info();
+        let mut code = c.code.clone();
+        let ch = s.compile("(define (f x) (+ x 1)) (define n 4) (f n)", "1000 64 u", &code).unwrap();
+        assert_eq!(s.debug_info(), before);
+        // f (déjà présente) redéfinie : un saut à son ancienne entrée ; g l'avait inlinée : recompilée
+        let f_entry = c.debug.functions.iter().find(|f| f.name == "f").unwrap().entry;
+        assert!(ch.patches.iter().any(|(a, i)| *a == f_entry && matches!(i, Instr::Jump(_))));
+        assert_eq!(ch.patches.len(), 2, "{:?}", ch.patches);
+        assert_eq!(ch.entry, c.code.len() as u64);
+        code.extend(ch.appended);
+        s.accept();
+        let info = DebugInfo::decode(&s.debug_info()).unwrap();
+        assert_eq!(info.files.last().unwrap().name, "u");
+        assert_eq!(info.globals.last().unwrap().name, "n");
+        assert_eq!(info.globals.last().unwrap().addr, c.spare_base);
+        // l'erreur ne change rien
+        let after = s.debug_info();
+        assert!(s.compile("(+ 1 nope)", "1000 64 v", &code).unwrap_err().starts_with("v:1:6:"));
+        s.accept();
+        assert_eq!(s.debug_info(), after);
+        assert!(s.compile("1", "x", &code).is_err());
+    }
+
+    #[test]
+    fn state_round_trips_through_save_and_load() {
+        let c = compiled();
+        let mut s = Service::new(&c);
+        let mut code = c.code.clone();
+        let ch = s.compile("(define (h z) (+ z k)) (define m 1)", "1000 64 u", &code).unwrap();
+        code.extend(ch.appended);
+        s.accept();
+        let saved = s.save();
+        let mut t = Service::new(&c);
+        t.load(&saved).unwrap();
+        assert_eq!(t.debug_info(), s.debug_info());
+        // la suite continue au même point (cellules, entrées)
+        let a = s.compile("(define (h z) z) (define q 2)", "1000 64 w", &code).unwrap();
+        let b = t.compile("(define (h z) z) (define q 2)", "1000 64 w", &code).unwrap();
+        assert_eq!(a.appended, b.appended);
+        assert_eq!(a.patches, b.patches);
+        assert!(t.load(b"nope").is_err());
+        let mut cut = saved.clone();
+        cut.truncate(saved.len() - 1);
+        assert!(t.load(&cut).is_err());
+    }
+}

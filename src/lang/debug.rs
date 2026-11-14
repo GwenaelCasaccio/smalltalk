@@ -302,10 +302,10 @@ pub const FRAME_VARS: usize = 16;
 /// Codes des types primitifs des champs (le suivant = structure, suivie de son nom).
 const TYS: [Ty; 7] = [Ty::I8, Ty::U8, Ty::I16, Ty::U16, Ty::I32, Ty::U32, Ty::Word];
 
-struct Writer(Vec<u8>);
+pub(crate) struct Writer(pub(crate) Vec<u8>);
 
 impl Writer {
-    fn uint(&mut self, mut v: u64) {
+    pub(crate) fn uint(&mut self, mut v: u64) {
         loop {
             let b = (v & 0x7f) as u8;
             v >>= 7;
@@ -316,7 +316,7 @@ impl Writer {
             self.0.push(b | 0x80);
         }
     }
-    fn str(&mut self, s: &str) {
+    pub(crate) fn str(&mut self, s: &str) {
         self.uint(s.len() as u64);
         self.0.extend_from_slice(s.as_bytes());
     }
@@ -334,13 +334,13 @@ impl Writer {
     }
 }
 
-struct Reader<'a> {
-    data: &'a [u8],
-    pos: usize,
+pub(crate) struct Reader<'a> {
+    pub(crate) data: &'a [u8],
+    pub(crate) pos: usize,
 }
 
 impl Reader<'_> {
-    fn bytes(&mut self, n: usize) -> Result<&[u8], String> {
+    pub(crate) fn bytes(&mut self, n: usize) -> Result<&[u8], String> {
         let end = self
             .pos
             .checked_add(n)
@@ -350,7 +350,7 @@ impl Reader<'_> {
         self.pos = end;
         Ok(b)
     }
-    fn uint(&mut self) -> Result<u64, String> {
+    pub(crate) fn uint(&mut self) -> Result<u64, String> {
         let mut v = 0u64;
         for shift in (0..64).step_by(7) {
             let b = self.bytes(1)?[0];
@@ -365,14 +365,14 @@ impl Reader<'_> {
         u32::try_from(self.uint()?).map_err(|_| "bad integer".into())
     }
     /// Nombre d'éléments (borné par les octets restants : une donnée invalide n'alloue pas tout).
-    fn count(&mut self) -> Result<usize, String> {
+    pub(crate) fn count(&mut self) -> Result<usize, String> {
         let n = self.uint()?;
         if n > (self.data.len() - self.pos) as u64 {
             return Err("bad count".into());
         }
         Ok(n as usize)
     }
-    fn str(&mut self) -> Result<String, String> {
+    pub(crate) fn str(&mut self) -> Result<String, String> {
         let n = self.count()?;
         String::from_utf8(self.bytes(n)?.to_vec()).map_err(|_| "bad string".into())
     }

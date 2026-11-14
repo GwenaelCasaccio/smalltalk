@@ -4,6 +4,7 @@ pub mod analyze;
 pub mod ast;
 pub mod codegen;
 pub mod debug;
+pub mod incremental;
 pub mod lexer;
 pub mod opt;
 pub mod reader;
@@ -79,14 +80,21 @@ pub struct Compiled {
     pub symbols: Vec<(String, u64)>,
     /// Métadonnées de débogage (sans effet sur le code).
     pub debug: debug::DebugInfo,
+    /// Disposition mémoire (en octets) : réserve de globales, fin des globales, tas.
+    pub spare_base: u64,
+    pub globals_end: u64,
+    pub heap_base: u64,
+    pub heap_end: u64,
 }
 
 impl Compiled {
     /// Crée une VM dont la mémoire laisse `stack_cells` cellules de pile.
-    /// Les métadonnées de débogage sont transmises au programme (`fs::DEBUG_INFO`).
+    /// Les métadonnées de débogage sont transmises au programme (`fs::DEBUG_INFO`), et le
+    /// service de compilation à l'exécution est mis en place (`fs::LISP_COMPILE`).
     pub fn vm(&self, stack_cells: usize) -> Result<Vm, VmError> {
         let mut vm = Vm::with_memory(self.code.clone(), self.memory_cells as usize + stack_cells)?;
         vm.set_debug_info(self.debug.encode());
+        vm.set_code_service(Box::new(incremental::Service::new(self)));
         Ok(vm)
     }
 
@@ -105,9 +113,16 @@ impl Compiled {
         vm.backtrace().into_iter().map(|a| self.locate(a)).collect()
     }
 
-    /// Pile d'appels détaillée : `fonction+décalage (fichier:ligne) param=valeur local=valeur`.
+    /// Pile d'appels détaillée : `fonction+décalage (fichier:ligne) param=valeur local=valeur`
+    /// (métadonnées à jour de la VM : code compilé à l'exécution compris).
     pub fn detailed_backtrace(&self, vm: &Vm) -> Vec<String> {
-        self.debug.frames(vm).iter().map(|f| self.debug.frame_line(f)).collect()
+        let info = if vm.code().len() == self.code.len() {
+            None
+        } else {
+            debug::DebugInfo::decode(&vm.current_debug_info()).ok()
+        };
+        let info = info.as_ref().unwrap_or(&self.debug);
+        info.frames(vm).iter().map(|f| info.frame_line(f)).collect()
     }
 }
 
@@ -172,6 +187,10 @@ pub fn compile_named(srcs: &[(&str, &str)], opts: &CompileOptions) -> Result<Com
         memory_cells: layout.total(),
         symbols: generated.symbols,
         debug,
+        spare_base: layout.spare_base,
+        globals_end: layout.globals_end,
+        heap_base: layout.heap_base,
+        heap_end: layout.heap_end,
     })
 }
 

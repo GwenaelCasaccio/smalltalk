@@ -153,8 +153,23 @@ impl Asm {
 
     /// Comme `build`, en renvoyant aussi l'adresse de chaque label.
     pub fn build_with_labels(self) -> Result<(Vec<Instr>, HashMap<String, u64>), AsmError> {
+        self.build_at(0, &HashMap::new())
+    }
+
+    /// Code placé à l'adresse `origin` (labels décalés d'autant) ; `externs` = labels définis
+    /// hors de ce code, à des adresses absolues (code déjà présent). Renvoie les adresses
+    /// absolues des labels.
+    pub fn build_at(mut self, origin: u64, externs: &HashMap<String, u64>) -> Result<(Vec<Instr>, HashMap<String, u64>), AsmError> {
         if let Some(l) = self.duplicate {
             return Err(AsmError::DuplicateLabel(l));
+        }
+        for v in self.labels.values_mut() {
+            *v += origin;
+        }
+        for (l, a) in externs {
+            if self.labels.insert(l.clone(), *a).is_some() {
+                return Err(AsmError::DuplicateLabel(l.clone()));
+            }
         }
         let resolve = |l: &str| self.labels.get(l).copied().ok_or_else(|| AsmError::UndefinedLabel(l.to_string()));
         let code = self

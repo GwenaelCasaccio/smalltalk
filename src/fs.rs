@@ -164,6 +164,14 @@ pub const CODE_SIZE: u64 = 63;
 /// hors du code). Le code changé est gardé par l'image (`IMAGE_SAVE`).
 pub const CODE_APPEND: u64 = 64;
 pub const CODE_PATCH: u64 = 65;
+/// Compilation à l'exécution (traitée par la VM, `vm::CodeService` ; sans service : `-ENOSYS`) :
+/// `p1` = source Lisp de l'unité, `p2` = `tampon capacité nom` (tampon de la mémoire du
+/// programme où écrire les chaînes de l'unité, nom de l'unité dans les métadonnées) →
+/// adresse de la fonction d'initialisation de l'unité (à appeler, sans argument : elle exécute
+/// les formes du niveau principal de l'unité et rend la valeur de la dernière), résultat = les
+/// métadonnées ajoutées (format LDBG1) ; ou `-EINVAL`, résultat = le message d'erreur
+/// (`nom:ligne:colonne: message`).
+pub const LISP_COMPILE: u64 = 66;
 /// Heure de `MemFs` par défaut : 2026-11-11 08:00:00 UTC.
 pub const MEMFS_TIME: i64 = 1_794_384_000;
 /// Vecteur d'interruption levé par les événements des jobs (pas de signal POSIX : SIGSTOP).

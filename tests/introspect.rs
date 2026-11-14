@@ -8,7 +8,7 @@ fn compiled(src: &str) -> Compiled {
     let opts = CompileOptions {
         heap_cells: 1 << 17,
         prelude: true,
-        spare_globals: 0,
+        spare_globals: 64,
     };
     compile_named(&[("prog.lisp", src)], &opts).unwrap_or_else(|e| panic!("compile error: {e}"))
 }
@@ -254,4 +254,141 @@ fn spare_globals_are_inside_the_globals_zone() {
     let mut vm = c.vm(1024).unwrap();
     vm.run().unwrap();
     assert_eq!(vm.output(), [0, 1]);
+}
+
+/// Programme qui compile des unités à l'exécution ; rend (texte, sorties, VM).
+fn run_units(src: &str) -> (String, Vec<i64>, vm::Vm, Compiled) {
+    let c = compiled(src);
+    let (text, vm) = run(&c);
+    let out = vm.output().to_vec();
+    (text, out, vm, c)
+}
+
+#[test]
+fn units_compiled_at_run_time() {
+    let src = r#"
+(struct pt x (y i16))
+(define (ok r) (if dbg-eval-ok r -999))
+(define (show-error) (put-str dbg-compile-message) (putchar 10) (return 0))
+; valeur de la dernière forme ; fonctions, globales, chaînes, structures, récursion
+(print (ok (dbg-eval "u1" "(define (fact n) (if (< n 2) 1 (* n (fact (- n 1))))) (fact 10)")))
+(print (ok (dbg-eval "u2" "(define total 5) (set! total (+ total (fact 3))) total")))
+(print (ok (dbg-eval "u3" "(strlen \"bonjour\")")))
+(print (ok (dbg-eval "u4" "(let ((p (malloc (sizeof pt)))) (set-pt-y! p -3) (pt-y p))")))
+(print (ok (dbg-eval "u5" "(struct seg (a pt) (b pt)) (sizeof seg)")))
+(print (ok (dbg-eval "u6" "(+ total (fact 4))")))
+; erreurs : position dans l'unité, structure ou fonction déjà définie dans la même unité
+(dbg-eval "u7" "(define (f x) x)
+(+ 1 nope)") (show-error)
+(dbg-eval "u8" "(struct pt a)") (show-error)
+(dbg-eval "u9" "(define (h) 1) (define (h) 2)") (show-error)
+(print dbg-eval-ok)
+"#;
+    let (text, out, _, _) = run_units(src);
+    assert_eq!(out, [3628800, 11, 7, -3, 32, 35, 0]);
+    let lines: Vec<&str> = text.lines().collect();
+    assert_eq!(lines[0], "u7:2:6: unknown variable `nope`");
+    assert!(lines[1].starts_with("u8:1:9: struct `pt` is already defined"), "{}", lines[1]);
+    assert!(lines[2].starts_with("u9:1:25: `h` is already defined"), "{}", lines[2]);
+}
+
+#[test]
+fn redefinitions_follow_calls_inlining_folding_and_arity() {
+    let src = r#"
+(define (sq x) (* x x))
+(define (use-sq y) (+ (sq y) 1))
+(define (callee a) (return (+ a 100)))
+(define (caller z) (return (callee z)))
+(define (via-pointer) (return (call callee 1)))
+(define k 10)
+(define (uses-k) (+ k 1))
+(define (show-error) (put-str dbg-compile-message) (putchar 10) (return 0))
+(print (use-sq 3))
+; sq était inlinée dans use-sq : use-sq est recompilée
+(dbg-eval "a" "(define (sq x) (+ x x))")
+(print (use-sq 3))
+; k était pliée dans uses-k : uses-k est recompilée
+(print (uses-k))
+(dbg-eval "b" "(set! k 20)")
+(print (uses-k))
+; appel direct, adresse prise : le saut à l'ancienne entrée mène au nouveau code
+(dbg-eval "c" "(define (callee a) (return (+ a 1000)))")
+(print (caller 1))
+(print (via-pointer))
+; deux redéfinitions : toutes les anciennes entrées mènent à la dernière
+(dbg-eval "d" "(define (callee a) (return (+ a 5000)))")
+(print (caller 1))
+(print (via-pointer))
+; arité changée : refusée sans ses appelants (le message nomme l'appelant), acceptée avec eux
+(dbg-eval "e" "(define (callee a b) (return (+ a b)))")
+(show-error)
+(dbg-eval "f" "(define (callee a b) (return (+ a b))) (define (caller z) (return (callee z 7))) (define (via-pointer) (return 0))")
+(print dbg-eval-ok)
+(print (caller 1))
+; métadonnées : la dernière définition, sa source et sa ligne
+(print (= (dbg-function-named "callee") (dbg-function-at (dbg-fn-entry (dbg-function-named "callee")))))
+(put-str (dbg-source-at (dbg-fn-entry (dbg-function-named "callee")))) (putchar 10)
+(put-str (sb-str (dbg-source-into! (dbg-out-reset!) (dbg-function-named "use-sq")))) (putchar 10)
+"#;
+    let (text, out, _, _) = run_units(src);
+    assert_eq!(out, [10, 7, 11, 21, 1001, 1001, 5001, 5001, 1, 8, 1]);
+    let lines: Vec<&str> = text.lines().collect();
+    assert!(lines[0].contains("function `callee` expects 2 argument(s), got 1"), "{}", lines[0]);
+    assert!(lines[0].starts_with("prog.lisp:5:"), "{}", lines[0]);
+    assert_eq!(lines[1], "f");
+    // la source d'un dépendant recompilé reste celle de son fichier
+    assert_eq!(lines[2], "(define (use-sq y) (+ (sq y) 1))");
+}
+
+#[test]
+fn backtraces_and_metadata_cover_compiled_units() {
+    let src = r#"
+(dbg-eval "unité" "(define (inner v)
+  (let ((w (* v 2)))
+    (dbg-backtrace)
+    (trap 4)
+    (return w)))
+(define (outer) (return (inner 21)))
+(outer)")
+"#;
+    let c = compiled(src);
+    let mut vm = c.vm(1 << 14).unwrap();
+    assert_eq!(vm.run(), Err(vm::VmError::Trap(4)));
+    let text = String::from_utf8(vm.text()).unwrap();
+    let lisp: Vec<&str> = text.lines().collect();
+    assert!(
+        lisp[0].starts_with("#0 inner+") && lisp[0].ends_with("(unité:3) v=21 w=42"),
+        "{}",
+        lisp[0]
+    );
+    assert!(lisp[1].starts_with("#1 outer+") && lisp[1].ends_with("(unité:6)"), "{}", lisp[1]);
+    assert!(lisp[2].starts_with("#2 (init) unité+"), "{}", lisp[2]);
+    assert!(lisp[3].starts_with("#3 dbg-eval+"), "{}", lisp[3]);
+    assert!(lisp[4].starts_with("#4 main+"), "{}", lisp[4]);
+    // côté Rust : les métadonnées de la VM (code ajouté compris)
+    let rust = c.detailed_backtrace(&vm);
+    assert!(
+        rust[0].starts_with("inner+") && rust[0].ends_with("(unité:4) v=21 w=42"),
+        "{}",
+        rust[0]
+    );
+    assert!(rust[1].starts_with("outer+"), "{}", rust[1]);
+    let info = vm::lang::debug::DebugInfo::decode(&vm.current_debug_info()).unwrap();
+    assert_eq!(info.files.last().unwrap().name, "unité");
+    assert!(info.functions.iter().any(|f| f.name == "(init) unité"));
+}
+
+#[test]
+fn spare_globals_run_out() {
+    let opts = CompileOptions {
+        heap_cells: 1 << 17,
+        prelude: true,
+        spare_globals: 2,
+    };
+    let src = r#"(print (dbg-eval "a" "(define x 1) (define y 2) (+ x y)"))
+(dbg-eval "b" "(define z 3)") (put-str dbg-compile-message)"#;
+    let c = compile_named(&[("p.lisp", src)], &opts).unwrap();
+    let (text, vm) = run(&c);
+    assert_eq!(vm.output(), [3]);
+    assert_eq!(text, "b: no room for 1 more globals (spare globals exhausted)");
 }

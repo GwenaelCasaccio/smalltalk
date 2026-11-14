@@ -178,18 +178,19 @@
             0))
       0))
 
+; la définition la plus récente (une fonction redéfinie à l'exécution garde ses anciennes)
 (define (dbg-function-named s)
-  (let ((i 0) (n (dbg-function-count)) (r 0))
-    (while (and (= r 0) (< i n))
+  (let ((i (- (dbg-function-count) 1)) (r 0))
+    (while (and (= r 0) (>= i 0))
       (if (= (strcmp (dbg-fn-name (vec-get dbg-fns i)) s) 0) (set! r (vec-get dbg-fns i)))
-      (set! i (+ i 1)))
+      (set! i (- i 1)))
     r))
 
 (define (dbg-global-named s)
-  (let ((i 0) (n (if (dbg-load!) (vec-len dbg-globals) 0)) (r 0))
-    (while (and (= r 0) (< i n))
+  (let ((i (- (if (dbg-load!) (vec-len dbg-globals) 0) 1)) (r 0))
+    (while (and (= r 0) (>= i 0))
       (if (= (strcmp (dbg-global-name (vec-get dbg-globals i)) s) 0) (set! r (vec-get dbg-globals i)))
-      (set! i (+ i 1)))
+      (set! i (- i 1)))
     r))
 
 (define (dbg-global-value g) (load (dbg-global-addr g)))
@@ -542,3 +543,53 @@
       (if (= (strcmp (dbg-mnemonic op) name) 0) (set! r op))
       (set! op (+ op 1)))
     r))
+
+; --- compilation à l'exécution (op Sys LISP_COMPILE : le compilateur du programme comme service)
+; Une unité (fonctions, globales, structures, expressions) est compilée contre ce qui existe ;
+; une fonction redéfinie remplace l'ancienne partout (saut à ses anciennes entrées), ses
+; dépendants (inlining, globales pliées, arité) sont recompilés. Les métadonnées déjà lues sont
+; complétées.
+(define dbg-op-lisp-compile 66)
+(define dbg-op-len 20)
+(define dbg-compile-message 0)
+
+; ajoute aux métadonnées lues celles du tampon `blob` (format LDBG1, mêmes rangs)
+(define (dbg-merge! blob)
+  (set! dbg-buf blob)
+  (set! dbg-pos 6)
+  (dbg-read-files!)
+  (dbg-read-functions!)
+  (dbg-read-lines!)
+  (dbg-read-globals!)
+  (dbg-read-structs!)
+  0)
+
+; compile l'unité `src` nommée `name` : adresse de sa fonction d'initialisation (à appeler sans
+; argument), ou -1 (message dans dbg-compile-message)
+(define (dbg-compile! name src)
+  (let ((n (strlen src)) (cap 0) (buf 0) (r 0) (len 0) (blob 0) (a (sb-new)))
+    (set! cap (+ 64 (* 2 n)))
+    (set! buf (xmalloc cap))
+    (dbg-sb-int! a buf)
+    (sb-putc! a 32)
+    (dbg-sb-int! a cap)
+    (sb-putc! a 32)
+    (sb-puts! a name)
+    (set! r (sys dbg-op-lisp-compile src n (sb-str a) (sb-len a)))
+    (set! len (sys dbg-op-len 0 0 0 0))
+    (set! blob (xmalloc (+ len 1)))
+    (sys dbg-op-fetch blob len 0 0)
+    (store u8 (+ blob len) 0)
+    (if (< r 0)
+        (begin (set! dbg-compile-message blob) -1)
+        (begin
+          (if (= dbg-ready 1) (dbg-merge! blob))
+          r))))
+
+; compile puis exécute l'unité : valeur de sa dernière forme ; dbg-eval-ok vaut 0 en cas
+; d'erreur de compilation (message dans dbg-compile-message, valeur 0)
+(define dbg-eval-ok 0)
+(define (dbg-eval name src)
+  (let ((entry (dbg-compile! name src)))
+    (set! dbg-eval-ok (>= entry 0))
+    (if (>= entry 0) (call entry) 0)))

@@ -132,8 +132,8 @@
   (or (and (>= n 130) (<= n 132)) (and (>= n 134) (<= n 136))
       (= n 158) (and (>= n 160) (<= n 161)) (= n 163) (= n 164) (= n 165) (= n 169)
       (and (>= n 172) (<= n 175)) (= n 177) (and (>= n 191) (<= n 199)) (and (>= n 201) (<= n 204)) (and (>= n 206) (<= n 208))
-      ; miroirs du Lisp : mémoire et pile de l'hôte
-      (= n 245)
+      ; miroirs du Lisp : mémoire et pile de l'hôte ; compilation du Lisp (code partagé)
+      (= n 245) (= n 246)
       ; monde scellé : pas de modification des classes, des méthodes ni des globales
       (and world-is-sealed (world-sealed-denied? n))
       ; primitives qui analysent un source : taille bornée

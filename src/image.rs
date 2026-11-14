@@ -33,6 +33,8 @@ pub struct VmState {
     pub code_base: u64,
     pub patches: Vec<(u64, [u64; 3])>,
     pub appended: Vec<[u64; 3]>,
+    /// État du service de compilation (`vm::CodeService::save`), vide sans service.
+    pub service: Vec<u8>,
 }
 
 const STATE_WORDS: usize = 4 + VECTOR_COUNT;
@@ -56,6 +58,7 @@ impl VmState {
             code_base: 0,
             patches: Vec::new(),
             appended: Vec::new(),
+            service: Vec::new(),
         }
     }
 
@@ -67,6 +70,13 @@ impl VmState {
         }
         w.push(self.appended.len() as u64);
         self.appended.iter().for_each(|i| w.extend_from_slice(i));
+        // état du service : longueur en octets puis les octets par mots (complétés de zéros)
+        w.push(self.service.len() as u64);
+        for c in self.service.chunks(8) {
+            let mut b = [0u8; 8];
+            b[..c.len()].copy_from_slice(c);
+            w.push(u64::from_le_bytes(b));
+        }
         w
     }
 }
@@ -198,6 +208,14 @@ pub fn decode<'a>(data: &'a [u8], fp: &[u8; 32]) -> Result<(u64, VmState, Vec<(u
     for _ in 0..na {
         state.appended.push([next()?, next()?, next()?]);
     }
+    let ns = next()? as usize;
+    if ns > body.len() {
+        return Err("truncated image".into());
+    }
+    for _ in 0..ns.div_ceil(8) {
+        state.service.extend_from_slice(&next()?.to_le_bytes());
+    }
+    state.service.truncate(ns);
     let end = word(body, at).ok_or("truncated image")?;
     at += 8;
     let count = word(body, at).ok_or("truncated image")?;
@@ -254,6 +272,7 @@ mod tests {
             code_base: 40,
             patches: vec![(3, [44, 39, 0])],
             appended: vec![[2, 7, 0], [75, 1, 0]],
+            service: b"service state, 30 bytes long.".to_vec(),
         }
     }
 

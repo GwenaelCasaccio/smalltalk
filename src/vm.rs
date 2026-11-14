@@ -53,6 +53,7 @@ pub struct Vm {
     scheduled: VecDeque<(u64, u64)>,
     term_size: (u16, u16),
     fs: Option<Box<dyn Fs>>,
+    code_service: Option<Box<dyn CodeService>>,
     sys_result: Vec<u8>,
     poll_count: u32,
     /// Drapeau IF : les interruptions ne sont livrées que s'il est vrai.
@@ -101,6 +102,32 @@ pub struct Vm {
     image_notes: Vec<String>,
 }
 
+/// Service de compilation à l'exécution (`fs::LISP_COMPILE`, mis en place par `Compiled::vm`,
+/// voir `lang::incremental`) : compile une unité contre le programme en cours. `compile` ne
+/// change pas son état : la VM applique le changement (validé en entier d'abord) puis appelle
+/// `accept`. Son état (métadonnées, globales allouées…) est gardé par l'image.
+pub trait CodeService {
+    /// `args` : texte des arguments de l'op (voir `fs::LISP_COMPILE`), `code` : code actuel.
+    fn compile(&mut self, src: &str, args: &str, code: &[Instr]) -> Result<CodeChange, String>;
+    fn accept(&mut self);
+    /// Métadonnées de débogage à jour (`fs::DEBUG_INFO`).
+    fn debug_info(&self) -> Vec<u8>;
+    fn save(&self) -> Vec<u8>;
+    fn load(&mut self, data: &[u8]) -> Result<(), String>;
+}
+
+/// Changement produit par une compilation : instructions ajoutées à la fin du code, instructions
+/// remplacées, octets écrits en mémoire (chaînes), entrée de la fonction d'initialisation,
+/// résultat rendu au programme.
+#[derive(Debug)]
+pub struct CodeChange {
+    pub appended: Vec<Instr>,
+    pub patches: Vec<(u64, Instr)>,
+    pub writes: Vec<(u64, Vec<u8>)>,
+    pub entry: u64,
+    pub result: Vec<u8>,
+}
+
 /// Image sur disque : fichier, empreinte du programme ; `load` : relire l'image si elle est
 /// valide, `save` : l'écrire au point prévu par le programme.
 #[derive(Debug, Clone)]
@@ -132,6 +159,7 @@ impl Vm {
             scheduled: VecDeque::new(),
             term_size: (80, 24),
             fs: None,
+            code_service: None,
             sys_result: Vec::new(),
             poll_count: 0,
             if_flag: false,
@@ -924,6 +952,69 @@ impl Vm {
         self.debug_info = bytes;
     }
 
+    /// Service de compilation à l'exécution (`fs::LISP_COMPILE`).
+    pub fn set_code_service(&mut self, s: Box<dyn CodeService>) {
+        self.code_service = Some(s);
+    }
+
+    /// Métadonnées de débogage à jour (celles du service s'il y en a un : code ajouté compris).
+    pub fn current_debug_info(&self) -> Vec<u8> {
+        match &self.code_service {
+            Some(s) => s.debug_info(),
+            None => self.debug_info.clone(),
+        }
+    }
+
+    /// `LISP_COMPILE` : compile par le service, applique le changement en entier ou rien.
+    fn lisp_compile(&mut self, src: &str, args: &str) -> i64 {
+        let Some(mut service) = self.code_service.take() else {
+            return -fs::ENOSYS;
+        };
+        let r = match service.compile(src, args, &self.code) {
+            Err(msg) => Err(msg),
+            Ok(ch) => {
+                let len = self.code.len() as u64 + ch.appended.len() as u64;
+                let patches: Vec<Instr> = ch.patches.iter().map(|p| p.1).collect();
+                let writes_ok = ch
+                    .writes
+                    .iter()
+                    .all(|(a, b)| a.checked_add(b.len() as u64).is_some_and(|e| e <= self.sp.saturating_mul(8)));
+                if !Self::code_fits(&ch.appended, len)
+                    || !Self::code_fits(&patches, len)
+                    || ch.patches.iter().any(|p| p.0 >= len)
+                    || !writes_ok
+                    || ch.entry >= len
+                {
+                    Err("internal error: invalid code change".to_string())
+                } else {
+                    for (a, b) in &ch.writes {
+                        self.mem.write_bytes(*a, b).expect("adresse vérifiée");
+                    }
+                    self.code.extend(ch.appended);
+                    for (a, i) in ch.patches {
+                        self.code[a as usize] = i;
+                        if a < self.code_base {
+                            self.patched.insert(a);
+                        }
+                    }
+                    service.accept();
+                    Ok((ch.entry, ch.result))
+                }
+            }
+        };
+        self.code_service = Some(service);
+        match r {
+            Ok((entry, result)) => {
+                self.sys_result = result;
+                entry as i64
+            }
+            Err(msg) => {
+                self.sys_result = msg.into_bytes();
+                -fs::EINVAL
+            }
+        }
+    }
+
     /// Image sur disque utilisée par `fs::IMAGE_LOAD` / `fs::IMAGE_SAVE`.
     pub fn set_image(&mut self, cfg: ImageConfig) {
         self.image = Some(cfg);
@@ -944,6 +1035,7 @@ impl Vm {
             code_base: self.code_base,
             patches: self.patched.iter().map(|&a| (a, self.code[a as usize].encode())).collect(),
             appended: self.code[self.code_base as usize..].iter().map(|i| i.encode()).collect(),
+            service: self.code_service.as_ref().map_or_else(Vec::new, |s| s.save()),
         }
     }
 
@@ -998,8 +1090,25 @@ impl Vm {
         0
     }
 
-    /// Code d'une image : remplacements et ajouts appliqués au code d'origine, s'ils sont valides.
-    fn restore_code(&mut self, state: &crate::image::VmState) -> Result<(), &'static str> {
+    /// Code d'une image : remplacements et ajouts appliqués au code d'origine, s'ils sont valides ;
+    /// état du service de compilation.
+    fn restore_code(&mut self, state: &crate::image::VmState) -> Result<(), String> {
+        let (appended, patches) = self.check_image_code(state)?;
+        if let Some(s) = &mut self.code_service
+            && !state.service.is_empty()
+        {
+            s.load(&state.service)?;
+        }
+        self.code.extend(appended);
+        for (a, i) in patches {
+            self.code[a as usize] = i;
+            self.patched.insert(a);
+        }
+        Ok(())
+    }
+
+    #[allow(clippy::type_complexity)]
+    fn check_image_code(&self, state: &crate::image::VmState) -> Result<(Vec<Instr>, Vec<(u64, Instr)>), &'static str> {
         if state.code_base != self.code_base || self.code.len() as u64 != self.code_base || !self.patched.is_empty() {
             return Err("code already changed or of another length");
         }
@@ -1015,12 +1124,7 @@ impl Vm {
         if patches.iter().any(|(a, _)| *a >= self.code_base) {
             return Err("bad patch address");
         }
-        self.code.extend(appended);
-        for (a, i) in patches {
-            self.code[a as usize] = i;
-            self.patched.insert(a);
-        }
-        Ok(())
+        Ok((appended, patches))
     }
 
     /// `IMAGE_SAVE` : `args` = fin de la mémoire à sauver puis paires de zones sautées.
@@ -1122,11 +1226,17 @@ impl Vm {
                 }
             }
             fs::DEBUG_INFO => {
-                if self.debug_info.is_empty() {
+                let info = self.current_debug_info();
+                if info.is_empty() {
                     return Ok(-fs::ENOENT);
                 }
-                self.sys_result = self.debug_info.clone();
+                self.sys_result = info;
                 Ok(self.sys_result.len() as i64)
+            }
+            fs::LISP_COMPILE => {
+                let src = String::from_utf8_lossy(&self.mem.read_bytes(p1, l1)?).into_owned();
+                let args = String::from_utf8_lossy(&self.mem.read_bytes(p2, l2)?).into_owned();
+                Ok(self.lisp_compile(&src, &args))
             }
             fs::CODE_SIZE => Ok(self.code.len() as i64),
             fs::CODE_APPEND => {

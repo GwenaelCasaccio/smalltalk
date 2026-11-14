@@ -92,11 +92,12 @@
     (if (and (> lo 0) (< ip (dbg-fn-end (vec-get dbg-fns (- lo 1))))) (set! r (- lo 1)))
     r))
 
+; la définition la plus récente
 (define (lm-index-named s)
-  (let ((i 0) (n (vec-len dbg-fns)) (r -1))
-    (while (and (< r 0) (< i n))
+  (let ((i (- (vec-len dbg-fns) 1)) (r -1))
+    (while (and (< r 0) (>= i 0))
       (if (= (strcmp (dbg-fn-name (vec-get dbg-fns i)) s) 0) (set! r i))
-      (set! i (+ i 1)))
+      (set! i (- i 1)))
     r))
 
 (define (lm-function-info i)
@@ -345,8 +346,27 @@
                0))
           (else 0))))
 
+; prim 246 `LispEnvironment class>>primCompile: source name: nom` : compile l'unité par le
+; service de la VM (dbg-compile!, plan du Lisp vivant étape 5) puis exécute son initialisation →
+; #(true valeur) ou #(false message). L'initialisation peut tout faire (allouer, collecter) :
+; rien n'est gardé à travers elle.
+(define (lm-compile argc)
+  (let ((s (arg! argc 1)) (nm (arg! argc 2)) (name 0) (entry 0) (v 0) (r 0))
+    (set! name (strdup (oop-cstr nm)))
+    (set! entry (dbg-compile! name (oop-cstr s)))
+    (if (>= entry 0) (set! v (call entry)))
+    (gc-ensure! (+ 512 (if (< entry 0) (lm-str-bytes (strlen dbg-compile-message)) 0)))
+    (set! r (array-new 2))
+    (oop-at-put! r 0 (st-bool (>= entry 0)))
+    (oop-at-put! r 1 (if (>= entry 0) (lm-word v) (st-string dbg-compile-message)))
+    (prim-return! argc r)))
+
 (define (run-prim8! n argc)
-  (cond ((= n 245)
+  (cond ((= n 246)
+         (if (and (= argc 2) (bytes-obj? (arg! argc 1)) (bytes-obj? (arg! argc 2)) (dbg-load!))
+             (lm-compile argc)
+             0))
+        ((= n 245)
          (let ((k (arg! argc 1)))
            (if (and (= argc 2) (int? k) (dbg-load!))
                (let ((r (lm-query (int-val k) (arg! argc 2))))
