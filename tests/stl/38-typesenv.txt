@@ -1,0 +1,100 @@
+('Integer' 'any' true )
+('any' 'Integer' true )
+('never' 'Integer' true )
+('Integer' 'unknown' true )
+('unknown' 'Integer' false )
+('unknown' 'any' true )
+('nil' 'Integer' false )
+('nil' 'Integer | nil' true )
+('nil' 'UndefinedObject' true )
+('nil' 'Object' false )
+('Integer | nil' 'Integer' false )
+('Integer | nil' 'Integer | nil' true )
+('Integer' 'Integer | String' true )
+('Integer | String' 'Integer' false )
+('SmallInteger | Integer' 'Number' true )
+('Integer' 'never' false )
+('Integer' 'nil' false )
+('TeDog' 'TeAnimal' true )
+('TeAnimal' 'TeDog' false )
+('SmallInteger' 'Integer' true )
+('SmallInteger' 'Object' true )
+('String' 'Integer' false )
+('Symbol' 'String' true )
+('TeDog' 'Speaker' true )
+('TeRobot' 'Speaker' true )
+('Integer' 'Speaker' false )
+('TeRobot' 'Named' true )
+('TeRobot' 'TeAnimal' true )
+('TeAnimal' 'TeRobot' true )
+('String' 'TeAnimal' false )
+('{ speak -> String }' 'Speaker' true )
+('{ speak -> Integer }' 'Speaker' false )
+('{ speak -> String; name -> String }' 'TeAnimal' true )
+('Speaker' '{ speak -> String }' true )
+('TeDog' '{ fetch -> TeDog }' true )
+('TeNode' 'Chain' true )
+('Chain' 'Chain' true )
+('TeNode | nil' 'Chain | nil' true )
+('TeBox<Integer>' 'TeBox<Integer>' true )
+('TeBox<SmallInteger>' 'TeBox<Integer>' true )
+('TeBox<String>' 'TeBox<Integer>' false )
+('TeBox' 'TeBox<Integer>' true )
+('TeBox<Integer>' 'TeBox' true )
+('TeIntBox' 'TeBox<Integer>' true )
+('TeIntBox' 'TeBox<String>' false )
+('TeBox<Integer>' 'Holder<Integer>' true )
+('TeBox<Integer>' 'Holder<String>' false )
+('TeIntBox' 'Holder<Number>' true )
+('TeBox<TeDog>' 'Holder<Speaker>' true )
+('[:Integer | String]' '[:Integer | String]' true )
+('[:Number | String]' '[:Integer | String]' true )
+('[:Integer | String]' '[:Number | String]' false )
+('[:Integer | Symbol]' '[:Integer | String]' true )
+('[:Integer | String]' '[:Integer | Symbol]' false )
+('[Integer]' '[:Integer | Integer]' false )
+('[Integer]' 'BlockClosure' true )
+('[Integer]' 'Object' true )
+('BlockClosure' '[Integer]' true )
+('[:Integer | nil]' '[:Integer | any]' true )
+('TeDog class' 'TeAnimal class' true )
+('TeAnimal class' 'TeDog class' false )
+('TeDog class' 'Class' true )
+('TeDog class' 'Object' true )
+('TeDog class' 'TeDog' false )
+true
+true
+false
+true
+true
+false
+false
+true
+value -> Integer
+value: Integer -> TeIntBox
+value -> String
+value -> any
+fetch -> TeDog
+speak -> String
+printString -> any
+nil
+nil
+new -> TeBox
+new -> TeIntBox
+itself -> TeBox class
+nope -> any
+nil
+speak -> String
+value -> Integer
+isNil -> any
+value: any -> any
+speak -> String
+('Zork' 'Quux' )
+()
+true
+false
+('Integer' )
+foo -> any
+1
+#absent
+0

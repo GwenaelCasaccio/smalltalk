@@ -1,0 +1,325 @@
+"Typage structurel graduel, étape 3 : environnement de types et relation « assignable à ».
+ TypeEnvironment connaît des classes (TyClassInfo : superclasse avec ses arguments, paramètres de
+ type, types des variables d'instance, signatures des deux côtés) et des protocoles nommés
+ (TyProtocolInfo : paramètres, signatures). Un environnement « vivant » (TypeEnvironment live)
+ prend en plus la hiérarchie et les messages compris des classes du système qui tourne : un message
+ compris mais non déclaré a la signature any. Les noms d'un type se résolvent dans l'ordre :
+ paramètre de type de la portée (TyContext), protocole, classe.
+ Assignable (isAssignable:to:in:), comme TypeScript : any des deux côtés et never à gauche
+ passent ; unknown n'accepte que unknown/any ; nil strict (seulement vers nil, une union qui le
+ contient, UndefinedObject) ; union à gauche : chaque membre, à droite : un membre ; self seulement
+ vers self (ou sa classe) ; paramètre de type opaque (seulement vers lui-même) ; blocs : même arité,
+ arguments contravariants, résultat covariant ; classe vers classe : héritage (arguments des
+ génériques covariants), sinon structurel si la classe cible déclare des signatures (toutes
+ fournies, compatibles) ; protocole : structurel (signatures : même arité, arguments bivariants
+ comme les méthodes de TypeScript, résultat covariant) ; protocoles récursifs : une comparaison en
+ cours est supposée vraie."
+
+"une classe connue de l'environnement"
+Object subclass: TyClassInfo [
+  | name superRef params ivars instSigs classSigs liveClass |
+  TyClassInfo class >> named: aString [ ^self new setName: aString ]
+  setName: aString [
+    name := aString asString. params := #(). ivars := Dictionary new.
+    instSigs := Dictionary new. classSigs := Dictionary new
+  ]
+  name [ ^name ]
+  "superclasse : TyRef (arguments exprimés par les paramètres de la classe), nil pour une racine"
+  superRef [ ^superRef ]
+  superRef: aRef [ superRef := aRef ]
+  params [ ^params ]
+  params: names [ params := names asArray collect: [:n | n asString] ]
+  ivars [ ^ivars ]
+  sigs: meta [ ^meta ifTrue: [classSigs] ifFalse: [instSigs] ]
+  liveClass [ ^liveClass ]
+  liveClass: aClass [ liveClass := aClass ]
+  declaredSigFor: aSymbol meta: meta [ ^(self sigs: meta) at: aSymbol asSymbol ifAbsent: [nil] ]
+  printOn: aStream [ aStream nextPutAll: 'TyClassInfo('; nextPutAll: name; nextPutAll: ')' ]
+]
+
+Object subclass: TyProtocolInfo [
+  | name params protocol |
+  TyProtocolInfo class >> named: aString params: names protocol: aProtocol [ ^self new setName: aString params: names protocol: aProtocol ]
+  setName: aString params: names protocol: aProtocol [ name := aString asString. params := names asArray collect: [:n | n asString]. protocol := aProtocol ]
+  name [ ^name ]
+  params [ ^params ]
+  protocol [ ^protocol ]
+]
+
+"portée d'une vérification : type de self (TyRef de la classe en cours) et paramètres de type
+ visibles (noms), opaques"
+Object subclass: TyContext [
+  | selfType params |
+  TyContext class >> new [ ^super new setSelfType: nil params: #() ]
+  TyContext class >> selfType: aType params: names [ ^super new setSelfType: aType params: names ]
+  setSelfType: aType params: names [ selfType := aType. params := names asArray collect: [:n | n asString] ]
+  selfType [ ^selfType ]
+  params [ ^params ]
+  isParam: aString [ ^params includes: aString ]
+  withParams: names [ ^TyContext selfType: selfType params: params , (names asArray collect: [:n | n asString]) ]
+]
+
+Object subclass: TypeEnvironment [
+  | classes protocols live assuming |
+  Live := nil.
+  TypeEnvironment class >> new [ ^super new init ]
+  "environnement sur le système qui tourne (hiérarchie, messages compris) ; sans déclarations"
+  TypeEnvironment class >> live [ ^self new useLiveClasses: true; yourself ]
+  init [ classes := Dictionary new. protocols := Dictionary new. live := false. assuming := Set new ]
+  useLiveClasses: aBoolean [ live := aBoolean ]
+  usesLiveClasses [ ^live ]
+
+  "--- déclarations"
+  "classe (crée ou complète) : superclasse écrite comme un type ('Object', 'Collection<T>'), paramètres"
+  declareClass: aName superclass: superString params: names [
+    | info |
+    info := self ensureClass: aName.
+    info superRef: (superString isNil ifTrue: [nil] ifFalse: [TypeParser parse: superString]).
+    info params: names.
+    ^info
+  ]
+  declareClass: aName params: names [ (self ensureClass: aName) params: names. ^self classInfo: aName ]
+  "signature écrite d'un message du côté instance (meta : côté classe)"
+  declare: sigString in: aName [ ^self declare: sigString in: aName meta: false ]
+  declare: sigString in: aName meta: meta [ | s | s := TypeParser parseSignature: sigString. ^self declareSig: s in: aName meta: meta ]
+  declareSig: aSig in: aName meta: meta [ ((self ensureClass: aName) sigs: meta) at: aSig selector put: aSig. ^aSig ]
+  declareIvar: ivarName type: typeString in: aName [ ^(self ensureClass: aName) ivars at: ivarName asString put: (TypeParser parse: typeString) ]
+  "protocole nommé : `{ … }` écrit, paramètres"
+  declareProtocol: aName params: names type: aString [
+    | t |
+    t := TypeParser parse: aString.
+    t isProtocol ifFalse: [^TypeSyntaxError new signal: 'protocol expected: ' , aString].
+    ^protocols at: aName asString put: (TyProtocolInfo named: aName params: names protocol: t)
+  ]
+  ensureClass: aName [
+    | n |
+    n := aName asString.
+    ^classes at: n ifAbsent: [| info | info := self newInfoFor: n. classes at: n put: info. info]
+  ]
+  newInfoFor: aName [
+    | info c |
+    info := TyClassInfo named: aName.
+    c := self liveClassNamed: aName.
+    c isNil ifFalse: [
+      info liveClass: c.
+      c superclass isNil ifFalse: [info superRef: (TyRef name: c superclass name asString args: #())]].
+    ^info
+  ]
+  liveClassNamed: aName [
+    | c |
+    live ifFalse: [^nil].
+    c := Smalltalk at: aName asString ifAbsent: [nil].
+    ^(c notNil and: [c isKindOf: Behavior]) ifTrue: [c] ifFalse: [nil]
+  ]
+
+  "--- noms"
+  classInfo: aName [
+    | n |
+    n := aName asString.
+    (classes includesKey: n) ifTrue: [^classes at: n].
+    (self liveClassNamed: n) isNil ifTrue: [^nil].
+    ^self ensureClass: n
+  ]
+  protocolInfo: aName [ ^protocols at: aName asString ifAbsent: [nil] ]
+  isClassName: aName [ ^(self classInfo: aName) notNil ]
+  isProtocolName: aName [ ^(self protocolInfo: aName) notNil ]
+  "noms inconnus d'un type (ni paramètre de la portée, ni protocole, ni classe)"
+  unknownNamesIn: aType in: aContext [ | r | r := OrderedCollection new. self collectUnknown: aType in: aContext into: r. ^r asArray ]
+  collectUnknown: t in: ctx into: r [
+    t isRef ifTrue: [
+      ((ctx isParam: t name) or: [(self isProtocolName: t name) or: [self isClassName: t name]])
+        ifFalse: [(r includes: t name) ifFalse: [r add: t name]].
+      t args do: [:a | self collectUnknown: a in: ctx into: r]].
+    t isMeta ifTrue: [self collectUnknown: t instanceType in: ctx into: r].
+    t isUnion ifTrue: [t members do: [:m | self collectUnknown: m in: ctx into: r]].
+    t isBlockType ifTrue: [t args do: [:a | self collectUnknown: a in: ctx into: r]. self collectUnknown: t result in: ctx into: r].
+    t isProtocol ifTrue: [t sigs do: [:s | s args do: [:a | self collectUnknown: a in: ctx into: r]. self collectUnknown: s result in: ctx into: r]]
+  ]
+
+  "--- substitution des paramètres de type (Dictionary nom -> type) ; self remplacé si selfType"
+  subst: t with: bindings [ ^self subst: t with: bindings selfType: nil ]
+  subst: t with: bindings selfType: selfType [
+    t isSelfType ifTrue: [^selfType ifNil: [t]].
+    t isInstanceType ifTrue: [^selfType isNil ifTrue: [t] ifFalse: [selfType isMeta ifTrue: [selfType instanceType] ifFalse: [selfType]]].
+    t isRef ifTrue: [
+      (t args isEmpty and: [bindings includesKey: t name]) ifTrue: [^bindings at: t name].
+      ^TyRef name: t name args: (t args collect: [:a | self subst: a with: bindings selfType: selfType])].
+    t isMeta ifTrue: [^TyMeta of: (self subst: t instanceType with: bindings selfType: selfType)].
+    t isUnion ifTrue: [^TyType union: (t members collect: [:m | self subst: m with: bindings selfType: selfType])].
+    t isBlockType ifTrue: [^TyBlock args: (t args collect: [:a | self subst: a with: bindings selfType: selfType]) result: (self subst: t result with: bindings selfType: selfType)].
+    t isProtocol ifTrue: [^TyProtocol sigs: (t sigs collect: [:s | self substSig: s with: bindings selfType: selfType])].
+    ^t
+  ]
+  substSig: s with: bindings selfType: selfType [
+    ^TySig selector: s selector args: (s args collect: [:a | self subst: a with: bindings selfType: selfType]) result: (self subst: s result with: bindings selfType: selfType)
+  ]
+  "paramètres -> arguments (manquants : any)"
+  bindings: names to: args [
+    | d |
+    d := Dictionary new.
+    names doWithIndex: [:n :i | d at: n put: (i <= args size ifTrue: [args at: i] ifFalse: [TyType any])].
+    ^d
+  ]
+
+  "--- signatures des messages"
+  "signature générique d'un message compris mais non déclaré"
+  anySigFor: aSymbol [ ^TySig selector: aSymbol args: ((1 to: aSymbol numArgs) collect: [:i | TyType any]) result: TyType any ]
+  "signature d'aSymbol envoyé à une valeur du type ref (TyRef d'une classe, ou TyMeta) : déclarée
+   (paramètres de la classe et self substitués), sinon any si le message est compris, sinon nil"
+  sigFor: aSymbol onClass: ref [
+    | meta cur seen |
+    meta := ref isMeta.
+    cur := meta ifTrue: [ref instanceType] ifFalse: [ref].
+    seen := Set new.
+    [cur notNil] whileTrue: [| info s b |
+      (seen includes: cur name) ifTrue: [^nil].
+      seen add: cur name.
+      info := self classInfo: cur name.
+      info isNil ifTrue: [^self anySigFor: aSymbol].
+      b := self bindings: info params to: cur args.
+      s := info declaredSigFor: aSymbol meta: meta.
+      s isNil ifFalse: [^self substSig: s with: b selfType: ref].
+      cur := info superRef isNil ifTrue: [nil] ifFalse: [self subst: info superRef with: b]].
+    ^(self understands: aSymbol class: ref) ifTrue: [self anySigFor: aSymbol] ifFalse: [nil]
+  ]
+  "le message est-il compris ? (classes vivantes ; sans elles, on ne sait pas : vrai)"
+  understands: aSymbol class: ref [
+    | info c |
+    info := self classInfo: (ref isMeta ifTrue: [ref instanceType name] ifFalse: [ref name]).
+    (info isNil or: [info liveClass isNil]) ifTrue: [^live not or: [info isNil]].
+    c := info liveClass.
+    ref isMeta ifTrue: [c := c class].
+    ^c canUnderstand: aSymbol
+  ]
+  "toutes les signatures déclarées d'une classe et de ses superclasses (sauf Object), arguments substitués"
+  declaredProtocolOf: ref [
+    | d cur seen |
+    d := Dictionary new.
+    cur := ref isMeta ifTrue: [ref instanceType] ifFalse: [ref].
+    seen := Set new.
+    [cur notNil and: [cur name ~= 'Object' and: [(seen includes: cur name) not]]] whileTrue: [| info b |
+      seen add: cur name.
+      info := self classInfo: cur name.
+      info isNil
+        ifTrue: [cur := nil]
+        ifFalse: [
+          b := self bindings: info params to: cur args.
+          (info sigs: ref isMeta) keysAndValuesDo: [:k :s | (d includesKey: k) ifFalse: [d at: k put: (self substSig: s with: b selfType: ref)]].
+          cur := info superRef isNil ifTrue: [nil] ifFalse: [self subst: info superRef with: b]]].
+    ^d
+  ]
+  "protocole d'un nom (TyRef d'un protocole nommé), paramètres substitués"
+  expandProtocol: ref [
+    | info |
+    info := self protocolInfo: ref name.
+    ^self subst: info protocol with: (self bindings: info params to: ref args)
+  ]
+  "signature d'un message pour une valeur de type t (nil : pas comprise ; any pour any)"
+  sigFor: aSymbol on: t in: ctx [
+    | s |
+    (t isAny or: [t isUnknown not and: [t isNever]]) ifTrue: [^self anySigFor: aSymbol].
+    t isSelfType ifTrue: [^ctx selfType isNil ifTrue: [self anySigFor: aSymbol] ifFalse: [self sigFor: aSymbol on: ctx selfType in: ctx]].
+    t isNilType ifTrue: [^self sigFor: aSymbol onClass: (TyRef name: 'UndefinedObject' args: #())].
+    t isBlockType ifTrue: [^self sigFor: aSymbol onClass: (TyRef name: 'BlockClosure' args: #())].
+    t isProtocol ifTrue: [^t sigFor: aSymbol].
+    t isMeta ifTrue: [^self sigFor: aSymbol onClass: t].
+    t isRef ifTrue: [
+      (ctx isParam: t name) ifTrue: [^self sigFor: aSymbol onClass: (TyRef name: 'Object' args: #())].
+      (self isProtocolName: t name) ifTrue: [^(self expandProtocol: t) sigFor: aSymbol].
+      ^self sigFor: aSymbol onClass: t].
+    ^nil
+  ]
+
+  "--- assignable"
+  isAssignable: a to: b [ ^self isAssignable: a to: b in: TyContext new ]
+  isAssignable: a to: b in: ctx [
+    | key r |
+    (b isAny or: [a isAny or: [a isNever or: [b isUnknown]]]) ifTrue: [^true].
+    "instance non substitué (hors d'un envoi) : pas vérifié"
+    (a isInstanceType or: [b isInstanceType]) ifTrue: [^true].
+    a isUnknown ifTrue: [^false].
+    a isUnion ifTrue: [^a members allSatisfy: [:m | self isAssignable: m to: b in: ctx]].
+    b isUnion ifTrue: [^b members anySatisfy: [:m | self isAssignable: a to: m in: ctx]].
+    b isNever ifTrue: [^false].
+    a isNilType ifTrue: [^b isNilType or: [b isRef and: [b name = 'UndefinedObject']]].
+    b isNilType ifTrue: [^a isRef and: [a name = 'UndefinedObject']].
+    b isSelfType ifTrue: [^a isSelfType].
+    a isSelfType ifTrue: [^ctx selfType isNil or: [self isAssignable: ctx selfType to: b in: ctx]].
+    (a isRef and: [ctx isParam: a name]) ifTrue: [^b isRef and: [b name = a name or: [b name = 'Object' and: [(ctx isParam: 'Object') not]]]].
+    (b isRef and: [ctx isParam: b name]) ifTrue: [^false].
+    key := a printString , ' <: ' , b printString.
+    (assuming includes: key) ifTrue: [^true].
+    assuming add: key.
+    r := [self assign: a to: b in: ctx] ensure: [assuming remove: key ifAbsent: [nil]].
+    ^r
+  ]
+  assign: a to: b in: ctx [
+    | ap |
+    a isBlockType ifTrue: [
+      b isBlockType ifTrue: [^self block: a fits: b in: ctx].
+      ^self isAssignable: (TyRef name: 'BlockClosure' args: #()) to: b in: ctx].
+    b isBlockType ifTrue: [^a isRef and: [a name = 'BlockClosure']].
+    (b isRef and: [self isProtocolName: b name]) ifTrue: [^self provides: a protocol: (self expandProtocol: b) in: ctx].
+    b isProtocol ifTrue: [^self provides: a protocol: b in: ctx].
+    (a isRef and: [self isProtocolName: a name]) ifTrue: [^self assign: (self expandProtocol: a) to: b in: ctx].
+    a isMeta ifTrue: [
+      b isMeta ifTrue: [^self isSubclass: a instanceType of: b instanceType in: ctx].
+      (#('Object' 'Behavior' 'ClassDescription' 'Class') includes: b name) ifTrue: [^true].
+      ^self structural: a to: b in: ctx].
+    b isMeta ifTrue: [^false].
+    a isProtocol ifTrue: [^self structural: a to: b in: ctx].
+    (a isRef and: [b isRef]) ifTrue: [
+      (self isSubclass: a of: b in: ctx) ifTrue: [^true].
+      ^self structural: a to: b in: ctx].
+    ^false
+  ]
+  "héritage : a (ou une de ses superclasses) est la classe de b, arguments covariants"
+  isSubclass: a of: b in: ctx [
+    | cur seen |
+    cur := a.
+    seen := Set new.
+    [cur notNil] whileTrue: [| info |
+      cur name = b name ifTrue: [^self args: cur args fit: b args in: ctx].
+      (seen includes: cur name) ifTrue: [^false].
+      seen add: cur name.
+      info := self classInfo: cur name.
+      cur := (info isNil or: [info superRef isNil]) ifTrue: [nil] ifFalse: [self subst: info superRef with: (self bindings: info params to: cur args)]].
+    ^false
+  ]
+  args: as fit: bs in: ctx [
+    bs isEmpty ifTrue: [^true].
+    1 to: bs size do: [:i |
+      (self isAssignable: (i <= as size ifTrue: [as at: i] ifFalse: [TyType any]) to: (bs at: i) in: ctx) ifFalse: [^false]].
+    ^true
+  ]
+  "repli structurel vers une classe : seulement si elle déclare des signatures, toutes fournies"
+  structural: a to: b in: ctx [
+    | req |
+    (b isRef and: [(self classInfo: b name) notNil]) ifFalse: [^false].
+    req := self declaredProtocolOf: b.
+    req isEmpty ifTrue: [^false].
+    ^self provides: a protocol: (TyProtocol sigs: req values) in: ctx
+  ]
+  "a fournit chaque signature du protocole"
+  provides: a protocol: p in: ctx [
+    1 to: p sigs size do: [:i | | req got |
+      req := p sigs at: i.
+      got := self sigFor: req selector on: a in: ctx.
+      got isNil ifTrue: [^false].
+      (self sig: got fits: req in: ctx) ifFalse: [^false]].
+    ^true
+  ]
+  "signature fournie compatible avec la requise : arité, arguments bivariants, résultat covariant"
+  sig: got fits: req in: ctx [
+    got numArgs = req numArgs ifFalse: [^false].
+    1 to: req numArgs do: [:i | | x y |
+      x := got args at: i. y := req args at: i.
+      ((self isAssignable: y to: x in: ctx) or: [self isAssignable: x to: y in: ctx]) ifFalse: [^false]].
+    ^self isAssignable: got result to: req result in: ctx
+  ]
+  block: a fits: b in: ctx [
+    a numArgs = b numArgs ifFalse: [^false].
+    1 to: b numArgs do: [:i | (self isAssignable: (b args at: i) to: (a args at: i) in: ctx) ifFalse: [^false]].
+    ^self isAssignable: a result to: b result in: ctx
+  ]
+]

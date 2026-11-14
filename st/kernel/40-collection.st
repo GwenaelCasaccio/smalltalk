@@ -453,6 +453,7 @@ Collection subclass: Set [
   addAll: c [ c do: [:e | self add: e]. ^c ]
   includes: x [ ^dict includesKey: x ]
   remove: x [ ^dict removeKey: x ]
+  remove: x ifAbsent: aBlock [ ^dict removeKey: x ifAbsent: aBlock ]
   do: aBlock [ dict keysDo: aBlock ]
 ]
 
