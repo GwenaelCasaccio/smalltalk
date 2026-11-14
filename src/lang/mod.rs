@@ -2,6 +2,7 @@ use std::fmt;
 
 pub mod analyze;
 pub mod ast;
+pub mod astdump;
 pub mod codegen;
 pub mod debug;
 pub mod debugger;
@@ -52,7 +53,10 @@ const DEBUGLIB: &str = include_str!("debug.lisp");
 
 /// Compilateur Lisp écrit en Lisp (plan du Lisp vivant, étape 8 ; `src/lang/lc/`), dans l'ordre :
 /// à ajouter aux sources d'un programme (avec le prélude) qui veut compiler du Lisp lui-même.
-pub const LISP_COMPILER: [(&str, &str); 1] = [("lc/10-reader.lisp", include_str!("lc/10-reader.lisp"))];
+pub const LISP_COMPILER: [(&str, &str); 2] = [
+    ("lc/10-reader.lisp", include_str!("lc/10-reader.lisp")),
+    ("lc/20-analyze.lisp", include_str!("lc/20-analyze.lisp")),
+];
 
 #[derive(Debug, Clone)]
 pub struct CompileOptions {
@@ -136,6 +140,11 @@ impl Compiled {
 pub const PRELUDE_NAME: &str = "stdlib.lisp";
 pub const DEBUGLIB_NAME: &str = "debug.lisp";
 const PRELUDE: [(&str, &str); 2] = [(PRELUDE_NAME, STDLIB), (DEBUGLIB_NAME, DEBUGLIB)];
+
+/// Sources du prélude (nom, texte), dans l'ordre.
+pub fn prelude_sources() -> [(&'static str, &'static str); 2] {
+    PRELUDE
+}
 
 pub fn compile(src: &str) -> Result<Compiled, LangError> {
     compile_with(src, &CompileOptions::default())
