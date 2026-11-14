@@ -303,6 +303,16 @@
     (adv!)
     (parse-names-until-bar into)))
 
+; temporaires et pragmas mêlés (blocs, Eval, do-its) : les pragmas (typage) sont ignorés ; un
+; pragma primitive: est refusé hors d'une méthode
+(define (parse-temps-pragmas into)
+  (while (and (not pe-failed) (or (= tok-kind t-bar) (is-binary? s-lt)))
+    (if (= tok-kind t-bar)
+        (parse-temps into)
+        (begin
+          (parse-pragma)
+          (if (= pr-was-primitive 1) (perr! "primitive pragma outside a method"))))))
+
 ; après `[` : paramètres, temporaires, instructions, `]`
 (define (parse-block)
   (let ((params (vec-new)) (temps (vec-new)))
@@ -313,7 +323,7 @@
           (perr! "parameter name expected")))
     (if (> (vec-len params) 0)
         (if (= tok-kind t-bar) (adv!) (if (!= tok-kind t-rbrack) (perr! "'|' expected after block parameters"))))
-    (parse-temps temps)
+    (parse-temps-pragmas temps)
     (let ((stmts (parse-statements t-rbrack)))
       (expect! t-rbrack "']' expected")
       (mk n-block params temps stmts))))
@@ -336,13 +346,16 @@
 
 ; --- méthodes (syntaxe de classes GNU)
 ; `<primitive: N>` ou autre pragma ignoré ; renvoie le numéro de primitive (0 sinon)
+(define pr-was-primitive 0)
 (define (parse-pragma)
   (let ((prim 0))
     (adv!)
+    (set! pr-was-primitive 0)
     (if (= tok-kind t-keyword)
         (begin
           (if (= tok-text s-primitive)
               (begin
+                (set! pr-was-primitive 1)
                 (adv!)
                 (if (= tok-kind t-int) (begin (set! prim tok-val) (adv!)) (perr! "primitive number expected")))
               (while (and (!= tok-kind t-eof) (not (is-binary? s-gt)))
@@ -494,7 +507,7 @@
       ((and (= k n-var) (= (node-a e) s-eval))
        (adv!)
        (let ((temps (vec-new)))
-         (parse-temps temps)
+         (parse-temps-pragmas temps)
          (let ((stmts (parse-statements t-rbrack)))
            (expect! t-rbrack "']' expected")
            (mk n-eval temps stmts 0))))

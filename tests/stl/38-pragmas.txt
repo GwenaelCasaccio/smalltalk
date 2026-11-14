@@ -1,0 +1,34 @@
+true
+true
+true
+'ERROR 1: primitive pragma outside a method'
+(#ivar:type: #typeParams: )
+(#a 'Integer' )
+2
+(#args:returns: )
+(('Integer' ('T' 3 ) ) 'Integer' )
+true
+true
+(#arg:type:->(#y 'T' ) #var:type:->(#z 'Integer' ) )
+(#z )
+true
+(#var:type: )
+foo: x [
+  <args: #('Integer' #('T' 3)) returns: 'Integer'>
+  ^[:y | | z | <arg: #y type: 'T'> <var: #z type: 'Integer'> z := y] value: x
+]
+true
+true
+false
+(CompiledMethod CompiledMethod )
+true
+true
+true
+PgHost>>foo:
+(11 12 )
+(1 'primitive pragma outside a method' )
+(1 'primitive pragma outside a method' )
+42
+42
+5
+3

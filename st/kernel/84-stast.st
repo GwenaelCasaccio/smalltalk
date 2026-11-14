@@ -84,6 +84,12 @@ StValueNode subclass: StLiteralValueNode [
 "#( … ) ou #[ … ] : contents = nœuds littéraux"
 StValueNode subclass: StLiteralArrayNode [
   | contents isByteArray |
+  "valeur du tableau (Array ou ByteArray ; tableaux imbriqués compris)"
+  literalArrayValue [
+    | a |
+    isByteArray ifTrue: [a := ByteArray new: contents size. contents doWithIndex: [:n :i | a at: i put: n value]. ^a].
+    ^contents collect: [:n | n isLiteralArray ifTrue: [n literalArrayValue] ifFalse: [n value]]
+  ]
   StLiteralArrayNode class >> contents: nodes byteArray: aBoolean [ ^self new setContents: nodes byteArray: aBoolean ]
   setContents: nodes byteArray: aBoolean [ contents := self adoptAll: nodes asArray. isByteArray := aBoolean ]
   contents [ ^contents ]
@@ -196,15 +202,19 @@ StValueNode subclass: StBlockNode [
 
 "--- instructions"
 StNode subclass: StSequenceNode [
-  | temporaries statements |
+  | temporaries statements pragmas |
   StSequenceNode class >> temporaries: vars statements: nodes [ ^self new setTemporaries: vars statements: nodes ]
-  setTemporaries: vars statements: nodes [ temporaries := self adoptAll: vars asArray. statements := self adoptAll: nodes asArray ]
+  setTemporaries: vars statements: nodes [ temporaries := self adoptAll: vars asArray. statements := self adoptAll: nodes asArray. pragmas := #() ]
   temporaries [ ^temporaries ]
   temporaryNames [ ^temporaries collect: [:v | v name] ]
   statements [ ^statements ]
+  "pragmas écrits parmi les temporaires d'un bloc, d'un Eval ou d'un do-it (typage ; ceux d'une
+   méthode sont ceux du StMethodNode)"
+  pragmas [ ^pragmas ]
+  pragmas: aCollection [ pragmas := self adoptAll: aCollection asArray ]
   isSequence [ ^true ]
-  children [ ^temporaries , statements ]
-  equalFields: other [ ^temporaries = other temporaries and: [statements = other statements] ]
+  children [ ^pragmas , temporaries , statements ]
+  equalFields: other [ ^temporaries = other temporaries and: [statements = other statements and: [pragmas = other pragmas]] ]
   acceptVisitor: aVisitor [ ^aVisitor visitSequenceNode: self ]
 ]
 
@@ -310,13 +320,16 @@ StNode subclass: StDoItNode [
 "Super subclass: Nom [ … ] (kind #define), Nom extend [ … ] (#extend), Nom class extend [ … ]
  (#classExtend) ; items : StInstanceVariablesNode, StClassVariableNode, StMethodNode"
 StNode subclass: StClassNode [
-  | superclassName name kind items |
+  | superclassName name kind items pragmas |
   StClassNode class >> name: aSymbol superclassName: superName kind: aKind items: nodes [
     ^self new setName: aSymbol superclassName: superName kind: aKind items: nodes
   ]
   setName: aSymbol superclassName: superName kind: aKind items: nodes [
-    name := aSymbol. superclassName := superName. kind := aKind. items := self adoptAll: nodes asArray
+    name := aSymbol. superclassName := superName. kind := aKind. items := self adoptAll: nodes asArray. pragmas := #()
   ]
+  "pragmas du corps de la classe (`<ivar: #a type: 'Integer'>`…), à part des éléments"
+  pragmas [ ^pragmas ]
+  pragmas: aCollection [ pragmas := self adoptAll: aCollection asArray ]
   name [ ^name ]
   superclassName [ ^superclassName ]
   kind [ ^kind ]
@@ -325,8 +338,8 @@ StNode subclass: StClassNode [
   methods [ ^items select: [:i | i isMethod] ]
   instanceVariableNames [ | r | r := OrderedCollection new. items do: [:i | (i isKindOf: StInstanceVariablesNode) ifTrue: [r addAll: i names]]. ^r asArray ]
   classVariables [ ^items select: [:i | i isKindOf: StClassVariableNode] ]
-  children [ ^items ]
-  equalFields: other [ ^name == other name and: [superclassName == other superclassName and: [kind == other kind and: [items = other items]]] ]
+  children [ ^pragmas , items ]
+  equalFields: other [ ^name == other name and: [superclassName == other superclassName and: [kind == other kind and: [items = other items and: [pragmas = other pragmas]]]] ]
   acceptVisitor: aVisitor [ ^aVisitor visitClassNode: self ]
 ]
 
@@ -521,7 +534,14 @@ StNodeVisitor subclass: StFormatter [
   literal: v [
     v isSymbol ifTrue: [^out nextPutAll: v symbolLiteral].
     v isString ifTrue: [^out nextPutAll: v quotedLiteral].
+    (v isKindOf: Array) ifTrue: [out nextPut: $#. ^self arrayLiteral: v].
     out print: v
+  ]
+  "tableau littéral (argument d'un pragma) : symboles et tableaux imbriqués écrits avec leur #"
+  arrayLiteral: v [
+    out nextPut: $(.
+    v doWithIndex: [:e :i | i > 1 ifTrue: [out space]. self literal: e].
+    out nextPut: $)
   ]
   visitLiteralValueNode: aNode [ self literal: aNode value ]
   "élément d'un tableau littéral (sans # pour les symboles imbriqués, comme à la lecture)"
@@ -583,11 +603,13 @@ StNodeVisitor subclass: StFormatter [
     aNode arguments do: [:a | out nextPutAll: ':'; nextPutAll: a name; space].
     aNode arguments isEmpty ifFalse: [out nextPutAll: '| '].
     aNode body temporaries isEmpty ifFalse: [self temporaries: aNode body temporaryNames. out space].
+    aNode body pragmas do: [:p | self visit: p. out space].
     aNode body statements doWithIndex: [:s :i | i > 1 ifTrue: [out nextPutAll: '. ']. self visit: s].
     out nextPut: $]
   ]
   visitSequenceNode: aNode [
     aNode temporaries isEmpty ifFalse: [self temporaries: aNode temporaryNames. self newLine].
+    aNode pragmas do: [:p | self visit: p. self newLine].
     self statements: aNode statements
   ]
   visitReturnNode: aNode [ out nextPut: $^. self visit: aNode value max: 4 ]
@@ -632,6 +654,7 @@ StNodeVisitor subclass: StFormatter [
     aNode kind == #extend ifTrue: [out nextPutAll: aNode name; nextPutAll: ' extend'].
     aNode kind == #classExtend ifTrue: [out nextPutAll: aNode name; nextPutAll: ' class extend'].
     out nextPutAll: ' ['.
+    self indented: [aNode pragmas do: [:p | self newLine. self visit: p]].
     self indented: [aNode items do: [:it |
       self newLine.
       (it isMethod and: [it classSide]) ifTrue: [out nextPutAll: aNode name; nextPutAll: ' class >> '].

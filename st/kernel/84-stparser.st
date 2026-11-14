@@ -14,7 +14,7 @@ Error subclass: StParseError [
 ]
 
 Object subclass: StParser [
-  | scanner source prevLine prevEnd methStart depth keepSource bareMethodOk tok |
+  | scanner source prevLine prevEnd methStart depth keepSource bareMethodOk tok classPragmas |
   "tok : genre du jeton courant (copie de scanner kind)"
   MaxDepth := 100.
 
@@ -83,9 +83,9 @@ Object subclass: StParser [
   parseDoIt: aString [
     | temps stmts |
     self init: aString.
-    temps := self parseTemporaries.
+    temps := self parseTemporariesAndPragmas.
     stmts := self parseStatementsUntil: #eof.
-    ^self node: (StEvalNode body: (StSequenceNode temporaries: temps statements: stmts)) from: 0
+    ^self node: (StEvalNode body: (self sequenceFrom: temps statements: stmts)) from: 0
   ]
 
   "--- jetons"
@@ -358,6 +358,23 @@ Object subclass: StParser [
     [tok == #bar] whileTrue: [self advance. self parseNamesUntilBarInto: names].
     ^names
   ]
+  "temporaires et pragmas mêlés (blocs, Eval, do-its : pragmas de typage) ; #(temporaires pragmas)"
+  parseTemporariesAndPragmas [
+    | names pragmas p |
+    names := OrderedCollection new.
+    pragmas := OrderedCollection new.
+    [(self isBinary: #<) or: [tok == #bar]] whileTrue: [
+      tok == #bar
+        ifTrue: [self advance. self parseNamesUntilBarInto: names]
+        ifFalse: [
+          p := self parsePragma.
+          p isPrimitive ifTrue: [self fail: 'primitive pragma outside a method'].
+          pragmas add: p]].
+    ^{names. pragmas}
+  ]
+  sequenceFrom: tp statements: stmts [
+    ^(StSequenceNode temporaries: (tp at: 1) statements: stmts) pragmas: (tp at: 2); yourself
+  ]
   "après [ : paramètres, temporaires, instructions, ]"
   parseBlockFrom: start [
     | params temps stmts |
@@ -371,10 +388,10 @@ Object subclass: StParser [
       tok == #bar
         ifTrue: [self advance]
         ifFalse: [tok == #rbrack ifFalse: [self fail: '''|'' expected after block parameters']]].
-    temps := self parseTemporaries.
+    temps := self parseTemporariesAndPragmas.
     stmts := self parseStatementsUntil: #rbrack.
     self expect: #rbrack message: ''']'' expected'.
-    ^self node: (StBlockNode arguments: params body: (StSequenceNode temporaries: temps statements: stmts)) from: start
+    ^self node: (StBlockNode arguments: params body: (self sequenceFrom: temps statements: stmts)) from: start
   ]
   parseStatement [
     | start |
@@ -399,9 +416,14 @@ Object subclass: StParser [
   "--- méthodes (syntaxe de classes GNU)"
   "<primitive: N> ou autre pragma ; rend le StPragmaNode"
   parsePragma [
-    | start sel args |
+    | start |
     start := scanner start.
     self advance.
+    ^self parsePragmaFrom: start
+  ]
+  "après le < du pragma qui commence à start"
+  parsePragmaFrom: start [
+    | sel args |
     args := #().
     tok == #keyword
       ifTrue: [
@@ -419,7 +441,9 @@ Object subclass: StParser [
             [tok ~~ #eof and: [(self isBinary: #>) not]] whileTrue: [
               tok == #keyword ifTrue: [b nextPutAll: self text].
               (#(#int #char #string #symbol) includes: tok) ifTrue: [vals add: self literalValue].
-              self advance].
+              tok == #hashpar
+                ifTrue: [| as | as := scanner start. self advance. vals add: (self parseLiteralArrayFrom: as) literalArrayValue]
+                ifFalse: [self advance]].
             sel := b contents asSymbol.
             args := vals asArray]]
       ifFalse: [self fail: 'pragma keyword expected'].
@@ -496,6 +520,7 @@ Object subclass: StParser [
   parseClassBody [
     | items first names name start e cv |
     items := OrderedCollection new.
+    classPragmas := OrderedCollection new.
     [tok ~~ #rbrack and: [tok ~~ #eof]] whileTrue: [
       methStart := scanner start.
       tok == #bar
@@ -521,8 +546,13 @@ Object subclass: StParser [
               self advance.
               tok == #keyword
                 ifTrue: [
-                  [tok ~~ #eof and: [(self isBinary: #>) not]] whileTrue: [self advance].
-                  (self isBinary: #>) ifTrue: [self advance] ifFalse: [self fail: '''>'' expected']]
+                  "pragma du corps de la classe (typage) : gardé dans classPragmas, à part des éléments"
+                  self text == #primitive:
+                    ifTrue: [
+                      "comme le runtime : sauté jusqu'au >"
+                      [tok ~~ #eof and: [(self isBinary: #>) not]] whileTrue: [self advance].
+                      (self isBinary: #>) ifTrue: [self advance] ifFalse: [self fail: '''>'' expected']]
+                    ifFalse: [classPragmas add: (self parsePragmaFrom: methStart)]]
                 ifFalse: [| params |
                   params := OrderedCollection new.
                   self parseParameterInto: params.
@@ -569,10 +599,10 @@ Object subclass: StParser [
     | temps stmts cn c |
     (e isVariable and: [e name == #Eval]) ifTrue: [
       self advance.
-      temps := self parseTemporaries.
+      temps := self parseTemporariesAndPragmas.
       stmts := self parseStatementsUntil: #rbrack.
       self expect: #rbrack message: ''']'' expected'.
-      ^self node: (StEvalNode body: (StSequenceNode temporaries: temps statements: stmts)) from: e start].
+      ^self node: (StEvalNode body: (self sequenceFrom: temps statements: stmts)) from: e start].
     (e isMessage and: [e selector == #subclass: and: [(self headName: e receiver) notNil
         and: [(self headName: e arguments first) notNil]]]) ifTrue: [
       self advance.
@@ -592,6 +622,7 @@ Object subclass: StParser [
     | line c |
     line := prevLine.
     c := StClassNode name: cn superclassName: sn kind: k items: self parseClassBody.
+    c pragmas: classPragmas.
     c line: line.
     c start: start stop: prevEnd.
     ^c

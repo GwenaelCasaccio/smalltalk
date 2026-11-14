@@ -28,7 +28,7 @@
 (define (parse-doit-source src)
   (parse-init! src)
   (let ((temps (vec-new)))
-    (parse-temps temps)
+    (parse-temps-pragmas temps)
     (let ((stmts (parse-statements t-eof)))
       (if pe-failed 0 (mk n-eval temps stmts 0)))))
 
