@@ -21,7 +21,7 @@ use super::analyze::{UnitEnv, analyze_unit};
 use super::ast::Loc;
 use super::codegen::{Generated, Layout, UNIT_INIT, generate_unit};
 use super::debug::{DebugInfo, FunctionInfo, GlobalInfo, Reader, SourceFile, Writer};
-use super::reader::{Kind, Sexp, read_at, read_in};
+use super::reader::{Kind, Sexp, read_at};
 use super::{Compiled, LangError, opt};
 use crate::instr::Instr;
 use crate::vm::{CodeChange, CodeService};
@@ -131,14 +131,27 @@ impl State {
         }
     }
 
-    /// Compile l'unité `src` (nom `unit`) placée à `origin`, chaînes dans `[buf, buf + cap)`.
-    fn compile(&mut self, l: &Service, unit: &str, src: &str, buf: u64, cap: u64, code: &[Instr]) -> Result<CodeChange, String> {
+    /// Compile l'unité `src` (nom `unit`, texte commençant à la ligne `line` de cette source)
+    /// placée à la fin du code, chaînes dans `[buf, buf + cap)`.
+    #[allow(clippy::too_many_arguments)]
+    fn compile(
+        &mut self,
+        l: &Service,
+        unit: &str,
+        line: usize,
+        src: &str,
+        buf: u64,
+        cap: u64,
+        code: &[Instr],
+    ) -> Result<CodeChange, String> {
         let file = self.info.files.len() as u32;
+        // texte gardé précédé de lignes vides : les lignes des fonctions sont celles de la source
+        // d'origine (fonction recompilée depuis son fichier) et leur texte se retrouve
         self.info.files.push(SourceFile {
             name: unit.to_string(),
-            text: src.to_string(),
+            text: "\n".repeat(line.saturating_sub(1)) + src,
         });
-        let forms_u = read_in(src, file).map_err(|e| self.message(&e))?;
+        let forms_u = read_at(src, file, line).map_err(|e| self.message(&e))?;
         let (defined, written) = scan_unit(&forms_u);
         let now = latest(&self.info);
         let redefined: HashSet<&str> = defined
@@ -323,15 +336,16 @@ impl State {
 }
 
 impl CodeService for Service {
-    /// `args` = `tampon capacité nom`.
+    /// `args` = `tampon capacité ligne nom`.
     fn compile(&mut self, src: &str, args: &str, code: &[Instr]) -> Result<CodeChange, String> {
-        let mut it = args.splitn(3, ' ');
-        let (Some(Ok(buf)), Some(Ok(cap))) = (it.next().map(str::parse::<u64>), it.next().map(str::parse::<u64>)) else {
-            return Err("bad arguments (expected `buffer capacity name`)".into());
+        let mut it = args.splitn(4, ' ');
+        let num = |x: Option<&str>| x.and_then(|v| v.parse::<u64>().ok());
+        let (Some(buf), Some(cap), Some(line)) = (num(it.next()), num(it.next()), num(it.next())) else {
+            return Err("bad arguments (expected `buffer capacity line name`)".into());
         };
         let unit = it.next().unwrap_or("unit").to_string();
         let mut st = self.st.clone();
-        let ch = st.compile(self, &unit, src, buf, cap, code)?;
+        let ch = st.compile(self, &unit, line.max(1) as usize, src, buf, cap, code)?;
         self.pending = Some(st);
         Ok(ch)
     }
@@ -415,7 +429,9 @@ mod tests {
         let mut s = Service::new(&c);
         let before = s.debug_info();
         let mut code = c.code.clone();
-        let ch = s.compile("(define (f x) (+ x 1)) (define n 4) (f n)", "1000 64 u", &code).unwrap();
+        let ch = s
+            .compile("(define (f x) (+ x 1)) (define n 4) (f n)", "1000 64 1 u", &code)
+            .unwrap();
         assert_eq!(s.debug_info(), before);
         // f (déjà présente) redéfinie : un saut à son ancienne entrée ; g l'avait inlinée : recompilée
         let f_entry = c.debug.functions.iter().find(|f| f.name == "f").unwrap().entry;
@@ -430,7 +446,7 @@ mod tests {
         assert_eq!(info.globals.last().unwrap().addr, c.spare_base);
         // l'erreur ne change rien
         let after = s.debug_info();
-        assert!(s.compile("(+ 1 nope)", "1000 64 v", &code).unwrap_err().starts_with("v:1:6:"));
+        assert!(s.compile("(+ 1 nope)", "1000 64 1 v", &code).unwrap_err().starts_with("v:1:6:"));
         s.accept();
         assert_eq!(s.debug_info(), after);
         assert!(s.compile("1", "x", &code).is_err());
@@ -441,7 +457,7 @@ mod tests {
         let c = compiled();
         let mut s = Service::new(&c);
         let mut code = c.code.clone();
-        let ch = s.compile("(define (h z) (+ z k)) (define m 1)", "1000 64 u", &code).unwrap();
+        let ch = s.compile("(define (h z) (+ z k)) (define m 1)", "1000 64 1 u", &code).unwrap();
         code.extend(ch.appended);
         s.accept();
         let saved = s.save();
@@ -449,8 +465,8 @@ mod tests {
         t.load(&saved).unwrap();
         assert_eq!(t.debug_info(), s.debug_info());
         // la suite continue au même point (cellules, entrées)
-        let a = s.compile("(define (h z) z) (define q 2)", "1000 64 w", &code).unwrap();
-        let b = t.compile("(define (h z) z) (define q 2)", "1000 64 w", &code).unwrap();
+        let a = s.compile("(define (h z) z) (define q 2)", "1000 64 1 w", &code).unwrap();
+        let b = t.compile("(define (h z) z) (define q 2)", "1000 64 1 w", &code).unwrap();
         assert_eq!(a.appended, b.appended);
         assert_eq!(a.patches, b.patches);
         assert!(t.load(b"nope").is_err());

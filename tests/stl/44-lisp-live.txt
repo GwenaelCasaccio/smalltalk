@@ -1,0 +1,36 @@
+false
+true
+true
+'st/40-prims.lisp'
+true
+(3 -4 1 )
+3
+true
+0
+true
+false
+nil
+(3 -4 )
+'no such function or no source'
+1
+true
+12
+nil
+8
+true
+true
+false
+'Compilée : live-double'
+40
+'live-double'
+true
+'Erreur : evaluate:1:30: unknown variable `nope`'
+40
+false
+'Tracée : live-double'
+true
+true
+'Trace arrêtée : live-double'
+false
+false
+'Rien à compiler (source d'une fonction)'

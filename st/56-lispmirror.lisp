@@ -26,6 +26,10 @@
 ;                  prise : call, handler, table)
 ; 17  #(adr nom)   description de la structure `nom` à l'adresse (String) ; nil hors de la zone
 ; 18  adresse      mot à cette adresse (zone [0, heap-end)), ou nil hors de la zone
+; 19  nom          appels comptés par la trace de la fonction, ou -1 si elle n'est pas tracée
+; 20  #(nom bavard) trace la fonction (redéfinie avec le crochet, étape 6) → true, ou le message
+; 21  nom          arrête sa trace (source d'origine recompilée) → true, ou false
+; 22  nom          remet son compteur à 0 → true, ou false
 ; Un mot rendu au Smalltalk : SmallInteger s'il tient, sinon son écriture décimale (String).
 ; Échec (repli Smalltalk) : métadonnées absentes, k inconnu, argument invalide.
 
@@ -344,16 +348,29 @@
                    (begin (gc-ensure! 256) (lm-word (load (int-val x))))
                    st-nil)
                0))
+          ((= k 19) (if (bytes-obj? x) (st-int (dbg-trace-count-of (oop-cstr x))) 0))
+          ((= k 20)
+           (if (and (not (int? x)) (= (oop-class x) cls-array) (= (oop-size x) 2) (bytes-obj? (oop-at x 0)))
+               (let ((verbose (= (oop-at x 1) st-true)) (ok 0))
+                 (set! ok (dbg-trace! (strdup (oop-cstr (oop-at x 0))) verbose))
+                 (gc-ensure! (+ 512 (lm-str-bytes (if (and (= ok 0) dbg-compile-message) (strlen dbg-compile-message) 0))))
+                 (cond (ok st-true)
+                       (dbg-compile-message (st-string dbg-compile-message))
+                       (else (st-string "no such function or no source"))))
+               0))
+          ((= k 21) (if (bytes-obj? x) (st-bool (dbg-untrace! (strdup (oop-cstr x)))) 0))
+          ((= k 22) (if (bytes-obj? x) (st-bool (dbg-trace-reset! (oop-cstr x))) 0))
           (else 0))))
 
-; prim 246 `LispEnvironment class>>primCompile: source name: nom` : compile l'unité par le
-; service de la VM (dbg-compile!, plan du Lisp vivant étape 5) puis exécute son initialisation →
-; #(true valeur) ou #(false message). L'initialisation peut tout faire (allouer, collecter) :
-; rien n'est gardé à travers elle.
+; prim 246 `LispEnvironment class>>primCompile: source name: nom line: ligne` : compile l'unité
+; par le service de la VM (dbg-compile-at!, plan du Lisp vivant étapes 5-6 ; texte commençant à
+; cette ligne de la source `nom`) puis exécute son initialisation → #(true valeur) ou
+; #(false message). L'initialisation peut tout faire (allouer, collecter) : rien n'est gardé à
+; travers elle.
 (define (lm-compile argc)
-  (let ((s (arg! argc 1)) (nm (arg! argc 2)) (name 0) (entry 0) (v 0) (r 0))
+  (let ((s (arg! argc 1)) (nm (arg! argc 2)) (line (int-val (arg! argc 3))) (name 0) (entry 0) (v 0) (r 0))
     (set! name (strdup (oop-cstr nm)))
-    (set! entry (dbg-compile! name (oop-cstr s)))
+    (set! entry (dbg-compile-at! name line (oop-cstr s)))
     (if (>= entry 0) (set! v (call entry)))
     (gc-ensure! (+ 512 (if (< entry 0) (lm-str-bytes (strlen dbg-compile-message)) 0)))
     (set! r (array-new 2))
@@ -363,7 +380,8 @@
 
 (define (run-prim8! n argc)
   (cond ((= n 246)
-         (if (and (= argc 2) (bytes-obj? (arg! argc 1)) (bytes-obj? (arg! argc 2)) (dbg-load!))
+         (if (and (= argc 3) (bytes-obj? (arg! argc 1)) (bytes-obj? (arg! argc 2)) (int? (arg! argc 3))
+                  (>= (int-val (arg! argc 3)) 1) (dbg-load!))
              (lm-compile argc)
              0))
         ((= n 245)

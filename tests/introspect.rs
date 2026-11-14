@@ -392,3 +392,37 @@ fn spare_globals_run_out() {
     assert_eq!(vm.output(), [3]);
     assert_eq!(text, "b: no room for 1 more globals (spare globals exhausted)");
 }
+
+#[test]
+fn traces_count_calls_through_inlined_copies() {
+    let src = r#"(define (sq x) (* x x))
+(define (sum-sq n) (let ((s 0) (i 0)) (while (< i n) (set! s (+ s (sq i))) (set! i (+ i 1))) s))
+(print (dbg-trace-count-of "sq"))
+(print (sum-sq 4))
+; sq était inlinée dans sum-sq : sum-sq est recompilée, ses appels sont comptés
+(print (dbg-trace! "sq" 0))
+(print (sum-sq 4))
+(print (dbg-trace-count-of "sq"))
+(print (dbg-trace-reset! "sq"))
+(print (dbg-trace-count-of "sq"))
+; bavard : chaque appel, avec ses paramètres ; la fonction garde sa source et ses lignes
+(print (dbg-trace! "sq" 1))
+(print (sum-sq 2))
+(put-str (dbg-source-at (dbg-fn-entry (dbg-function-named "sq")))) (putchar 10)
+(print (dbg-line-at (dbg-fn-entry (dbg-function-named "sq"))))
+(print (dbg-untrace! "sq"))
+(print (sum-sq 4))
+(print (dbg-trace-count-of "sq"))
+(print (dbg-untrace! "sq"))
+(print (dbg-trace! "absente" 0))
+; la source d'origine est rétablie à l'identique
+(put-str (sb-str (dbg-source-into! (dbg-out-reset!) (dbg-function-named "sq"))))
+"#;
+    let (text, out, _, _) = run_units(src);
+    assert_eq!(out, [-1, 14, 1, 14, 4, 1, 0, 1, 1, 1, 1, 14, -1, 0, 0]);
+    let lines: Vec<&str> = text.lines().collect();
+    assert_eq!(lines[0], "→ sq+0 (prog.lisp:1) x=0");
+    assert_eq!(lines[1], "→ sq+0 (prog.lisp:1) x=1");
+    assert_eq!(lines[2], "prog.lisp");
+    assert_eq!(lines[3], "(define (sq x) (* x x))");
+}

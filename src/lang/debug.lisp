@@ -566,13 +566,19 @@
 
 ; compile l'unité `src` nommée `name` : adresse de sa fonction d'initialisation (à appeler sans
 ; argument), ou -1 (message dans dbg-compile-message)
-(define (dbg-compile! name src)
+(define (dbg-compile! name src) (dbg-compile-at! name 1 src))
+
+; même chose, le texte commençant à la ligne `line` de la source `name` (fonction recompilée
+; depuis son fichier : mêmes noms de source et numéros de ligne)
+(define (dbg-compile-at! name line src)
   (let ((n (strlen src)) (cap 0) (buf 0) (r 0) (len 0) (blob 0) (a (sb-new)))
     (set! cap (+ 64 (* 2 n)))
     (set! buf (xmalloc cap))
     (dbg-sb-int! a buf)
     (sb-putc! a 32)
     (dbg-sb-int! a cap)
+    (sb-putc! a 32)
+    (dbg-sb-int! a line)
     (sb-putc! a 32)
     (sb-puts! a name)
     (set! r (sys dbg-op-lisp-compile src n (sb-str a) (sb-len a)))
@@ -589,7 +595,89 @@
 ; compile puis exécute l'unité : valeur de sa dernière forme ; dbg-eval-ok vaut 0 en cas
 ; d'erreur de compilation (message dans dbg-compile-message, valeur 0)
 (define dbg-eval-ok 0)
-(define (dbg-eval name src)
-  (let ((entry (dbg-compile! name src)))
+(define (dbg-eval name src) (dbg-eval-at name 1 src))
+
+(define (dbg-eval-at name line src)
+  (let ((entry (dbg-compile-at! name line src)))
     (set! dbg-eval-ok (>= entry 0))
     (if (>= entry 0) (call entry) 0)))
+
+; --- traces : une fonction tracée est redéfinie (compilation à l'exécution) avec un appel au
+; crochet en tête de son corps ; ses dépendants (inlining) sont recompilés : tous les appels
+; passent par lui. `dbg-untrace!` recompile la source d'origine. Le crochet compte les appels
+; et, en mode bavard, écrit `→ nom+0 (source:ligne) a=1 …` (paramètres ; locaux pas encore
+; calculés). Il ne se rappelle pas lui-même (fonction tracée appelée par le crochet).
+(struct dbg-trace name source count verbose entry file line)
+(define dbg-traces 0)
+(define dbg-in-trace 0)
+; toujours 0 : `(if dbg-never (return 0))` rend la version tracée non inlinable (une unité ne
+; plie pas les globales), son cadre est donc le sien
+(define dbg-never 0)
+
+(define (dbg-trace-of name)
+  (if (= dbg-traces 0) (set! dbg-traces (hash-new 1)))
+  (if (hash-has dbg-traces name) (hash-get dbg-traces name) 0))
+
+(define (dbg-trace-hit! t fp)
+  (if (= dbg-in-trace 0)
+      (begin
+        (set! dbg-in-trace 1)
+        (set-dbg-trace-count! t (+ (dbg-trace-count t) 1))
+        (if (dbg-trace-verbose t)
+            (let ((b (sb-new)))
+              (sb-puts! b "→ ")
+              (dbg-frame-into! b (dbg-trace-entry t) fp fp)
+              (sb-putc! b 10)
+              (put-str (sb-str b))))
+        (set! dbg-in-trace 0)))
+  0)
+
+; trace la fonction `name` (bavard : écrit chaque appel) ; 1, ou 0 (fonction ou source
+; inconnue, compilation refusée : dbg-compile-message)
+(define (dbg-trace! name verbose)
+  (let ((f (dbg-function-named name)) (t (dbg-trace-of name)) (src 0) (cut 0) (b 0) (entry 0))
+    (if (and f (> (dbg-fn-line f) 0))
+        (begin
+          (if (= t 0)
+              (begin
+                (set! t (xmalloc (sizeof dbg-trace)))
+                (set-dbg-trace-name! t (strdup name))
+                (set-dbg-trace-source! t (strdup (sb-str (dbg-source-into! (dbg-out-reset!) f))))
+                (set-dbg-trace-count! t 0)
+                (set-dbg-trace-file! t (dbg-file-name (vec-get dbg-files (dbg-fn-file f))))
+                (set-dbg-trace-line! t (dbg-fn-line f))
+                (hash-put! dbg-traces (dbg-trace-name t) t)))
+          (set-dbg-trace-verbose! t verbose)
+          ; nouvelle source : l'appel au crochet juste après la signature
+          (set! src (dbg-trace-source t))
+          (set! cut (+ (mem-find src (strlen src) ")" 1) 1))
+          (set! b (sb-new))
+          (sb-putn! b src cut)
+          (sb-puts! b " (dbg-trace-hit! ")
+          (dbg-sb-int! b t)
+          (sb-puts! b " (frame-pointer)) (if dbg-never (return 0))")
+          (sb-puts! b (+ src cut))
+          (set! entry (dbg-eval-at (dbg-trace-file t) (dbg-trace-line t) (sb-str b)))
+          (if dbg-eval-ok
+              (begin (set-dbg-trace-entry! t (dbg-fn-entry (dbg-function-named name))) 1)
+              0))
+        0)))
+
+; arrête la trace (source d'origine recompilée) ; 1, ou 0 si la fonction n'était pas tracée
+(define (dbg-untrace! name)
+  (let ((t (dbg-trace-of name)))
+    (if t
+        (begin
+          (dbg-eval-at (dbg-trace-file t) (dbg-trace-line t) (dbg-trace-source t))
+          (if dbg-eval-ok (begin (hash-remove! dbg-traces name) 1) 0))
+        0)))
+
+; nombre d'appels comptés depuis le début de la trace, ou -1 si la fonction n'est pas tracée
+(define (dbg-trace-count-of name)
+  (let ((t (dbg-trace-of name)))
+    (if t (dbg-trace-count t) -1)))
+
+(define (dbg-trace-reset! name)
+  (let ((t (dbg-trace-of name)))
+    (if t (set-dbg-trace-count! t 0))
+    (if t 1 0)))

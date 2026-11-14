@@ -9,7 +9,7 @@
 'evaluate:1:6: unknown variable `nope`'
 'evaluate:1:1: function `lisp-triple` expects 1 argument(s), got 2'
 'deux:1:37: `lisp-triple` is already defined'
-lisp-triple (lisp-triple (modifiée):1)
+lisp-triple (evaluate:1)
 60
 false
 true
@@ -19,5 +19,6 @@ true
 4
 (3 -4 1 1 )
 0
+true
 true
 true

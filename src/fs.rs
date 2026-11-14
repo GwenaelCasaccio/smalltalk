@@ -165,8 +165,9 @@ pub const CODE_SIZE: u64 = 63;
 pub const CODE_APPEND: u64 = 64;
 pub const CODE_PATCH: u64 = 65;
 /// Compilation à l'exécution (traitée par la VM, `vm::CodeService` ; sans service : `-ENOSYS`) :
-/// `p1` = source Lisp de l'unité, `p2` = `tampon capacité nom` (tampon de la mémoire du
-/// programme où écrire les chaînes de l'unité, nom de l'unité dans les métadonnées) →
+/// `p1` = source Lisp de l'unité, `p2` = `tampon capacité ligne nom` (tampon de la mémoire du
+/// programme où écrire les chaînes de l'unité ; ligne de la source où commence le texte, 1 en
+/// général ; nom de la source de l'unité dans les métadonnées) →
 /// adresse de la fonction d'initialisation de l'unité (à appeler, sans argument : elle exécute
 /// les formes du niveau principal de l'unité et rend la valeur de la dernière), résultat = les
 /// métadonnées ajoutées (format LDBG1) ; ou `-EINVAL`, résultat = le message d'erreur

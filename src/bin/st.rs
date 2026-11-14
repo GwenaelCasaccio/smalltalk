@@ -44,8 +44,9 @@ stderr si l'image a été lue, écrite ou ignorée.
 Le runtime et le noyau sont embarqués dans le programme (il fonctionne hors du dépôt). Après le
 noyau, les globales StExecutable (chemin de ce programme) et KernelDirectory (répertoire du noyau
 chargé : --kernel, sinon st/kernel des sources s'il existe, sinon nil) sont définies ; puis les extensions ($HOME/.st/extensions/*.st, triées : code de
-confiance, chargé aussi dans le modèle des conteneurs du bac à sable des plans) et la globale
-ExtensionFiles (leurs chemins).
+confiance, chargé aussi dans le modèle des conteneurs du bac à sable des plans ; et *.lisp, triées
+avec elles : code Lisp compilé dans le runtime, `Lisp load:named:`) et les globales
+ExtensionFiles et LispExtensionFiles (leurs chemins).
 
 Codes de sortie : 0 succès, 1 erreur d'usage/lecture/compilation, 2 erreur d'exécution.";
 
@@ -207,23 +208,32 @@ fn run() -> Result<ExitCode, String> {
         kdir.map_or_else(|| "nil".to_string(), |d| st_string(&d.display().to_string()))
     ));
     // extensions de l'utilisateur : après le noyau, avant les fichiers
-    let ext_files: Vec<PathBuf> = match std::env::var_os("HOME") {
-        Some(h) if extensions => {
-            let d = Path::new(&h).join(".st/extensions");
-            if d.is_dir() { files_in(&d, "st") } else { Vec::new() }
-        }
-        _ => Vec::new(),
+    let ext_dir = match std::env::var_os("HOME") {
+        Some(h) if extensions => Some(Path::new(&h).join(".st/extensions")).filter(|d| d.is_dir()),
+        _ => None,
     };
-    for p in &ext_files {
-        sources.push(read(p)?);
+    let ext_files: Vec<PathBuf> = ext_dir.as_ref().map_or_else(Vec::new, |d| files_in(d, "st"));
+    let lisp_ext_files: Vec<PathBuf> = ext_dir.as_ref().map_or_else(Vec::new, |d| files_in(d, "lisp"));
+    // dans l'ordre des noms, Smalltalk et Lisp mêlés (une extension Lisp peut servir aux suivantes)
+    let mut all_ext: Vec<&PathBuf> = ext_files.iter().chain(&lisp_ext_files).collect();
+    all_ext.sort_by_key(|p| p.file_name().map(|n| n.to_os_string()));
+    for p in all_ext {
+        if p.extension().is_some_and(|e| e == "lisp") {
+            let path = p.display().to_string();
+            sources.push(format!(
+                "Eval [ Lisp load: {} named: {} ]\n",
+                st_string(&read(p)?),
+                st_string(&path)
+            ));
+        } else {
+            sources.push(read(p)?);
+        }
     }
+    let names = |v: &[PathBuf]| v.iter().map(|p| st_string(&p.display().to_string())).collect::<Vec<_>>().join(". ");
     sources.push(format!(
-        "Smalltalk at: #ExtensionFiles put: {{{}}}.\n",
-        ext_files
-            .iter()
-            .map(|p| st_string(&p.display().to_string()))
-            .collect::<Vec<_>>()
-            .join(". ")
+        "Smalltalk at: #ExtensionFiles put: {{{}}}.\nSmalltalk at: #LispExtensionFiles put: {{{}}}.\n",
+        names(&ext_files),
+        names(&lisp_ext_files)
     ));
     // pilote toujours identique (image) : réglages et textes par les éléments de démarrage
     let late = sources.len() - kernel.len() + files.len();
