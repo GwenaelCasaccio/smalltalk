@@ -129,6 +129,7 @@ Object subclass: TextEditor [
       'Remplacer… (Ctrl-R)' -> [self replace].
       'Aller à la ligne… (Ctrl-L)' -> [self goToLine].
       (self showsLineNumbers ifTrue: ['Masquer les numéros de ligne'] ifFalse: ['Numéros de ligne']) -> [self toggleLineNumbers].
+      'Déboguer ce fichier Lisp' -> [self debugLisp].
       'Fermer (F4)' -> [desktop close: window]}
   ]
   handleKey: ev [

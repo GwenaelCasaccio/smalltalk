@@ -883,7 +883,7 @@ Object subclass: Browser [
     r add: 'Accepter (Ctrl-S)' -> [self accept];
       add: 'Nouvelle méthode' -> [self newMethod].
     r add: 'Nouvelle classe' -> [self newClass].
-    env isLive ifFalse: [
+    (env isLive not and: [env respondsTo: #verify]) ifTrue: [
       r add: 'Vérifier le modèle' -> [self verifyModel];
         add: 'Différences avec le système vivant' -> [self showDifferences];
         add: 'Bootstrap (écrire et essayer)…' -> [self bootstrap]].

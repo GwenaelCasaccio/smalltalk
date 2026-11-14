@@ -931,3 +931,22 @@ fn compile_runtime(srcs: &[&str], last: &str, opts: &CompileOptions) -> Result<v
     named.extend(names.iter().map(String::as_str).zip(srcs.iter().copied()).skip(nst));
     compile_named(&named, opts)
 }
+
+#[test]
+fn containers_from_the_main_menu() {
+    // outil « Conteneurs » (C) : nouveau conteneur avec les réglages proposés, évaluation par la
+    // ligne du bas (dans un processus à part), erreur signalée en barre d'état
+    let mut now = tool('C');
+    now.extend(typed("n\n\n\n"));
+    let mut vm = make_vm("(st-gui!)", now, 120, 30);
+    vm.feed_keys_at(10_000_000, typed("\n6 * 7\n"));
+    vm.feed_keys_at(20_000_000, typed("nil foo\n"));
+    vm.feed_keys_at(30_000_000, [ctrl('q')]);
+    vm.run().unwrap();
+    let mut t = Term::new(120, 30);
+    t.feed(&vm.text());
+    let s = show(&t.last_alt.unwrap());
+    assert!(s.contains("Conteneurs") && s.contains("conteneur 1"), "{s}");
+    assert!(s.contains("=> 42") && s.contains("» nil foo"), "{s}");
+    assert!(s.contains("doesNotUnderstand: foo"), "{s}");
+}

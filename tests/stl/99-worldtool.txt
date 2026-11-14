@@ -1,0 +1,91 @@
+'conteneur 1'
+#ready
+true
+true
+'42'
+'SmallInteger'
+'bonjour
+'
+1
+'OrderedCollection (3 #x )'
+2
+43
+'#invite'
+#hote
+true
+'doesNotUnderstand: foo:'
+'MessageNotUnderstood'
+true
+true
+('[] dans code ligne 3' )
+('Integer>>divError: ligne 2' 'SmallInteger>>// ligne 1' 'Integer>>/ ligne 1' 'WtHost>>boom: ligne 1' '[] dans code ligne 2' 'SequenceableCollection>>collect: ligne 4' '[] dans code ligne 2' )
+'division by zero'
+'ZeroDivide'
+true
+true
+true
+#suspended
+'300000'
+#done
+true
+true
+true
+nil
+'lisp=33554432 temps=5000 sortie=4096 réponse=0 source=0 scellé=non'
+'valeur invalide : temps=x'
+'limite inconnue : vitesse'
+'clé=valeur attendu : temps'
+'lisp=33554432 temps=5000 sortie=4096 réponse=0 source=0 scellé=non'
+nil
+true
+false
+'conteneur 1'
+WtHost
+Object
+WtHost class
+Object class
+(#boom: #value )
+'value [ ^#invite ]'
+nil
+true
+true
+true
+WtHost>>double:
+'double: x [ ^x * 2 ]'
+1
+(#boom: #double: #value )
+42
+'erreur ligne 1'
+('WtHost>>double:' )
+()
+true
+(#boom: #value )
+true
+()
+('key' 'value' )
+true
+true
+'Association'
+'#k->(1 'deux' )'
+(('key' '#k' ) ('value' '(1 'deux' )' ) )
+0
+'Array'
+('1' ''deux'' )
+'7'
+nil
+'line 0: conteneur scellé : compilation refusée'
+nil
+'7'
+true
+'false'
+'#hote'
+2
+true
+true
+true
+false
+'6'
+'false'
+Object
+'MessageNotUnderstood'
+'base inconnue : autre (clone, modele, bac)'

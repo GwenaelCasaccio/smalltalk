@@ -179,8 +179,14 @@ View subclass: LispDebuggerStatus [
 ]
 
 Object subclass: LispDebugger [
-  | desktop debuggee window source frames vars output status rows |
+  | desktop debuggee window source frames vars output status rows session |
   LispDebugger class >> openIn: aDesktop on: aDebuggee title: aString [ ^aDesktop sync: [self new openIn: aDesktop on: aDebuggee title: aString] ]
+  "fenêtre d'une session gardée (LispSession) : la fermer ne ferme pas la session"
+  LispDebugger class >> openIn: aDesktop session: aSession [
+    ^aDesktop sync: [self new setSession: aSession; openIn: aDesktop on: aSession debuggee title: 'Débogueur Lisp : ' , aSession name]
+  ]
+  setSession: aSession [ session := aSession ]
+  session [ ^session ]
   openIn: aDesktop on: aDebuggee title: aString [
     desktop := aDesktop.
     debuggee := aDebuggee.
@@ -203,7 +209,7 @@ Object subclass: LispDebugger [
       title: aString.
     window onKey: [:ev | self handleKey: ev].
     window menuBlock: [self menuEntries].
-    window onClose: [:win | debuggee close].
+    window onClose: [:win | session isNil ifTrue: [debuggee close] ifFalse: [session windowClosed: self]].
     window focusView: source.
     self refresh.
     ^self

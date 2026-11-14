@@ -1,0 +1,51 @@
+'Conteneurs'
+'Aucun conteneur : n pour en créer un'
+'Créé : conteneur 1'
+WorldSession(conteneur 1)
+1
+true
+true
+'» Transcript showCr: 'salut'. 6 * 7
+  salut
+=> 42
+'
+'Erreur : doesNotUnderstand: nope (e : détails)'
+'Erreur (conteneur 1)'
+'Inspecteur (conteneur 1) : Association'
+'Inspecteur (conteneur 1) : Array'
+'Inspecteur (conteneur 1) : Association'
+'Navigateur : conteneur 1'
+WtUiHost
+WtUiHost>>value
+'Compilé : WtUiHost>>value'
+'#modifie'
+#hote
+false
+'Limites : lisp=16777216 temps=2000 sortie=1048576 réponse=0 source=0 scellé=non'
+'Remis à zéro'
+'#hote'
+0
+false
+'Mise au point Lisp'
+'/prog.lisp'
+'VM imbriquée'
+'Débogueur Lisp : /prog.lisp'
+'halt'
+OrderedCollection ('9' '16' )
+false
+nil
+'Débogueur Lisp : /prog.lisp'
+true
+'Redémarrée'
+'start · main:2'
+true
+'fermée'
+false
+true
+false
+true
+true
+'Débogueur Lisp : Sans titre'
+'ready · main:1'
+OrderedCollection ('3' )
+'Erreur : Sans titre:1:8: unknown variable `nope`'

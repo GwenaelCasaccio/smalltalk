@@ -134,3 +134,55 @@ fn smalltalk_debugs_a_lisp_program_in_another_process() {
     );
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn the_lisp_sessions_tool_debugs_a_program_in_another_process() {
+    let dir = temp_dir("sessions");
+    let prog = dir.join("p.lisp");
+    std::fs::write(&prog, PROG).unwrap();
+    let script = dir.join("d.st");
+    std::fs::write(
+        &script,
+        format!(
+            "Eval [ | d t s w |
+  d := Desktop on: (Screen width: 120 height: 40).
+  t := LispSessionsTool openIn: d.
+  s := t open: {path} remote: true.
+  s kindLabel printNl.
+  s stateLabel printNl.
+  w := d windows last.
+  w title printNl.
+  d handleEvent: $c value.
+  s stateLabel printNl.
+  s debuggee output printNl.
+  d close: w.
+  s isClosed printNl.
+  s close.
+  s isClosed printNl.
+  s restart.
+  s isClosed printNl.
+  s stateLabel printNl.
+  s forget.
+  s isClosed printNl.
+  LispSession all size printNl ]\n",
+            path = quoted(&prog)
+        ),
+    )
+    .unwrap();
+    let out = Command::new(env!("CARGO_BIN_EXE_st"))
+        .arg(&script)
+        .env("HOME", &dir)
+        .env("ST_IMAGE_DIR", dir.join("img"))
+        .output()
+        .unwrap();
+    let stdout = String::from_utf8_lossy(&out.stdout);
+    assert!(out.status.success(), "{stdout}{}", String::from_utf8_lossy(&out.stderr));
+    let name = prog.display().to_string();
+    assert_eq!(
+        stdout,
+        format!(
+            "'processus'\n'ready · main:5'\n'Débogueur Lisp : {name}'\n'halt'\nOrderedCollection ('5' '5' '7' )\nfalse\ntrue\nfalse\n'ready · main:5'\ntrue\n0\n"
+        )
+    );
+    let _ = std::fs::remove_dir_all(&dir);
+}
