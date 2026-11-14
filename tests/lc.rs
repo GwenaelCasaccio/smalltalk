@@ -364,3 +364,185 @@ fn the_code_generator_matches_the_rust_compiler() {
     assert!(failures.is_empty(), "{} différences :\n{}", failures.len(), failures.join("\n"));
     assert!(compared > 30, "{compared}");
 }
+
+/// Unités compilées à l'exécution, l'une après l'autre : le changement calculé par le compilateur
+/// Lisp (`lc-unit-compile`) doit être celui qu'applique le service Rust (code ajouté, instructions
+/// remplacées, octets écrits, entrée, métadonnées ajoutées ; ou le même message d'erreur).
+const UNIT_DRIVER: &str = r#"
+(define (sq x) (* x x))
+(define (use-sq y) (+ (sq y) 1))
+(define (callee a) (return (+ a 100)))
+(define (caller z) (return (callee z)))
+(define (via-pointer) (return (call callee 1)))
+(define k 10)
+(define (uses-k) (+ k 1))
+(define (two-a x) (sq x)) (define (two-b x) (* 2 x))
+(struct pt x (y i16))
+
+(define (say s) (put-str s) (putchar 10))
+(define (num n) (let ((b (sb-new))) (dbg-sb-int! b n) (sb-str b)))
+
+; compare le changement du compilateur Lisp à ce qu'a fait le service Rust ; rend 1 si identique
+(define (check-unit name line src)
+  (let ((size0 (dbg-code-size)) (n0 0) (snap 0) (cap (+ 64 (* 2 (strlen src)))) (buf 0) (ch 0) (args (sb-new))
+        (r 0) (len 0) (res 0) (i 0) (j 0) (n 0) (pmap (hash-new 0)) (changed 0) (s 0) (a 0) (ok 1) (used 0))
+    (set! n0 (dbg-read-code! 0 size0))
+    (set! snap (xmalloc (* 24 n0)))
+    (mem-copy! snap dbg-code (* 24 n0))
+    (set! buf (xmalloc cap))
+    (set! ch (lc-unit-compile name line src buf cap))
+    ; tampon trop petit (chaînes des dépendants) : la place demandée, pour les deux compilateurs
+    (if (and (= ch 0) (> (dbg-strings-needed lc-u-message) 0))
+        (begin
+          (set! cap (dbg-strings-needed lc-u-message))
+          (set! buf (xmalloc cap))
+          (set! ch (lc-unit-compile name line src buf cap))))
+    (dbg-sb-int! args buf) (sb-putc! args 32) (dbg-sb-int! args cap) (sb-putc! args 32)
+    (dbg-sb-int! args line) (sb-putc! args 32) (sb-puts! args name)
+    (set! r (sys 66 src (strlen src) (sb-str args) (sb-len args)))
+    (set! len (sys 20 0 0 0 0))
+    (set! res (xmalloc (+ len 1)))
+    (sys 21 res len 0 0)
+    (store u8 (+ res len) 0)
+    (cond ((and (< r 0) (= ch 0))
+           (if (= (strcmp res lc-u-message) 0)
+               (begin (put-str "(") (put-str res) (put-str ") ") (say "ok erreur"))
+               (begin (say (lc-m (lc-m "diff message lisp « " lc-u-message " »") " rust « " (lc-m res " »" ""))) (set! ok 0))))
+          ((< r 0) (say (lc-m "diff rust en erreur : " res "")) (set! ok 0))
+          ((= ch 0) (say (lc-m "diff lisp en erreur : " lc-u-message "")) (set! ok 0))
+          (else
+           (if (!= r (lc-change-entry ch)) (begin (say "diff entrée") (set! ok 0)))
+           ; code ajouté
+           (set! n (vec-len (lc-change-code-op ch)))
+           (if (!= (dbg-code-size) (+ size0 n)) (begin (say (lc-m "diff taille du code, lisp " (num n) "")) (set! ok 0)))
+           (if ok
+               (begin
+                 (dbg-read-code! size0 n)
+                 (while (< i n)
+                   (if (or (!= (dbg-code-op i) (vec-get (lc-change-code-op ch) i)) (!= (dbg-code-a i) (vec-get (lc-change-code-a ch) i))
+                           (!= (dbg-code-b i) (vec-get (lc-change-code-b ch) i)))
+                       (begin (if ok (say (lc-m "diff code à " (num (+ size0 i)) ""))) (set! ok 0)))
+                   (set! i (+ i 1)))))
+           ; instructions remplacées : exactement les patchs du Lisp (sauts aux nouvelles entrées)
+           (set! i 0)
+           (while (< i (vec-len (lc-change-patch-addr ch)))
+             (hash-put! pmap (+ (vec-get (lc-change-patch-addr ch) i) 1) (vec-get (lc-change-patch-target ch) i))
+             (set! i (+ i 1)))
+           (dbg-read-code! 0 n0)
+           (set! i 0)
+           (while (< i n0)
+             (if (!= (mem-cmp (+ snap (* 24 i)) (+ dbg-code (* 24 i)) 24) 0)
+                 (begin
+                   (set! changed (+ changed 1))
+                   (if (or (not (hash-has pmap (+ i 1))) (!= (dbg-code-op i) lc-i-jump) (!= (dbg-code-a i) (hash-get pmap (+ i 1))))
+                       (begin (say (lc-m "diff patch à " (num i) "")) (set! ok 0)))))
+             (set! i (+ i 1)))
+           (if (!= changed (hash-count pmap)) (begin (say (lc-m "diff nombre de patchs, rust " (num changed) "")) (set! ok 0)))
+           ; octets écrits : les chaînes complétées de zéros, rien d'autre
+           (set! i 0)
+           (while (< i (vec-len (lc-change-writes ch)))
+             (set! a (vec-get (lc-change-writes ch) i))
+             (set! s (vec-get (lc-change-writes ch) (+ i 1)))
+             (if (!= (mem-cmp a (lc-str-text s) (lc-str-len s)) 0) (begin (say "diff chaîne") (set! ok 0)))
+             (set! j (lc-str-len s))
+             (while (< j (* 8 (/ (+ (lc-str-len s) 8) 8)))
+               (if (load u8 (+ a j)) (begin (say "diff fin de chaîne") (set! ok 0)))
+               (set! j (+ j 1)))
+             (set! used (+ (- a buf) (* 8 (/ (+ (lc-str-len s) 8) 8))))
+             (set! i (+ i 2)))
+           (set! j used)
+           (while (< j cap)
+             (if (load u8 (+ buf j)) (begin (say "diff tampon") (set! ok 0) (set! j cap)))
+             (set! j (+ j 1)))
+           ; métadonnées ajoutées
+           (if (or (!= len (sb-len (lc-change-delta ch))) (!= (mem-cmp res (sb-str (lc-change-delta ch)) len) 0))
+               (begin (say (lc-m "diff métadonnées, longueurs rust " (num len) (lc-m " lisp " (num (sb-len (lc-change-delta ch))) ""))) (set! ok 0)))
+           (if ok (begin (lc-unit-accept! ch) (say "ok")))))
+    ok))
+
+(let ((cfg (lc-boot-item 0)) (n 0) (i 0) (name 0) (line 0) (src 0))
+  (set! n (lc-dec-value cfg))
+  (while (< i n)
+    (set! name (lc-boot-item (+ 1 (* 3 i))))
+    (set! line (lc-dec-value (lc-boot-item (+ 2 (* 3 i)))))
+    (set! src (lc-boot-item (+ 3 (* 3 i))))
+    (put-str name) (put-str ": ")
+    (check-unit name line src)
+    (set! i (+ i 1))))
+"#;
+
+#[test]
+fn units_compile_like_the_rust_service() {
+    let mut srcs: Vec<(&str, &str)> = LISP_COMPILER.to_vec();
+    srcs.push(("driver.lisp", UNIT_DRIVER));
+    // 256 Mo : chaque unité copie tout le code (comparaison des patchs) et la mémoire Lisp
+    // n'est jamais rendue
+    let opts = CompileOptions {
+        heap_cells: 1 << 25,
+        prelude: true,
+        spare_globals: 12,
+    };
+    let c = compile_named(&srcs, &opts).unwrap_or_else(|e| panic!("{e}"));
+    let units: &[(&str, u32, &str)] = &[
+        ("u1", 1, "(define (fact n) (if (< n 2) 1 (* n (fact (- n 1))))) (fact 10)"),
+        ("u2", 1, "(define total 5) (set! total (+ total (fact 3))) total"),
+        ("u3", 1, "(strlen \"bonjour\") \"\" \"abcdefgh\" \"a\\0b\""),
+        ("u4", 1, "(let ((p (malloc (sizeof pt)))) (set-pt-y! p -3) (pt-y p))"),
+        (
+            "u5",
+            1,
+            "(struct seg (a pt) (b pt)) (define (seg-sum s) (+ (pt-x (seg-a s)) (pt-y (seg-b s)))) (sizeof seg)",
+        ),
+        // erreurs : position, structure déjà déclarée, deux définitions, arité sans les appelants
+        ("e1", 1, "(define (f x) x)\n(+ 1 nope)"),
+        ("e2", 1, "(struct pt a)"),
+        ("e3", 1, "(define (h) 1) (define (h) 2)"),
+        ("e4", 1, "(define (callee a b) (return (+ a b)))"),
+        // redéfinitions : inlining (use-sq, two-a sur la même ligne que two-b), globale pliée,
+        // appels directs et adresse prise, deux fois de suite, arité avec ses appelants
+        ("r1", 1, "(define (sq x) (+ x x))"),
+        ("r2", 1, "(set! k 20)"),
+        ("r3", 1, "(define (callee a) (return (+ a 1000)))"),
+        ("r4", 1, "(define (callee a) (return (+ a 5000)))"),
+        (
+            "r5",
+            1,
+            "(define (callee a b) (return (+ a b))) (define (caller z) (return (callee z 7))) (define (via-pointer) (return 0))",
+        ),
+        ("r6", 1, "(define (sq x) (* x x x))"),
+        // une fonction de l'unité inlinée dans une autre de l'unité, puis redéfinie
+        ("i1", 1, "(define (tiny a) (+ a 1)) (define (user b) (tiny (tiny b)))"),
+        ("i2", 1, "(define (tiny a) (+ a 2))"),
+        // fonction recompilée depuis son fichier (ligne de départ)
+        ("driver.lisp", 9, "(define (two-b x) (* 3 x))"),
+        // une fonction du prélude très inlinée (vec-get) : dépendants partout, compilateur compris
+        ("v1", 1, "(define (vec-get v i) (aref (vec-data v) i))"),
+        // réserve de globales épuisée
+        (
+            "g1",
+            1,
+            "(define a1 1) (define a2 2) (define a3 3) (define a4 4) (define a5 5) (define a6 6) (define a7 7) (define a8 8) (define a9 9) (define a10 10) (define a11 11) (define a12 12) (define a13 13) (define a14 14) (define a15 15)",
+        ),
+    ];
+    let mut items: Vec<Vec<u8>> = vec![units.len().to_string().into_bytes()];
+    for (n, l, s) in units {
+        items.push(n.as_bytes().to_vec());
+        items.push(l.to_string().into_bytes());
+        items.push(s.as_bytes().to_vec());
+    }
+    let mut vm = c.vm(1 << 20).unwrap();
+    vm.set_boot_items(items);
+    vm.run().unwrap_or_else(|e| panic!("{e}: {:?}", c.detailed_backtrace(&vm)));
+    let out = String::from_utf8_lossy(&vm.text()).into_owned();
+    let bad: Vec<&str> = out.lines().filter(|l| !l.ends_with(": ok") && !l.ends_with(" ok erreur")).collect();
+    assert!(bad.is_empty(), "{out}");
+    assert_eq!(out.lines().count(), units.len(), "{out}");
+    // les erreurs attendues en sont vraiment
+    for name in ["e1", "e2", "e3", "e4", "g1"] {
+        assert!(
+            out.lines()
+                .any(|l| l.starts_with(&format!("{name}: (")) && l.ends_with(" ok erreur")),
+            "{name}: {out}"
+        );
+    }
+}

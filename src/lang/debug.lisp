@@ -568,11 +568,32 @@
 ; argument), ou -1 (message dans dbg-compile-message)
 (define (dbg-compile! name src) (dbg-compile-at! name 1 src))
 
+; place demandée par un message « …: strings need N bytes, buffer has M » (dépendants recompilés
+; avec leurs chaînes : le tampon dimensionné d'après l'unité ne suffit pas), ou -1
+(define (dbg-strings-needed msg)
+  (let ((p (mem-find msg (strlen msg) ": strings need " 15)) (v 0) (q 0))
+    (if (< p 0)
+        -1
+        (begin
+          (set! q (+ msg p 15))
+          (while (and (>= (load u8 q) 48) (<= (load u8 q) 57))
+            (set! v (+ (* v 10) (- (load u8 q) 48)))
+            (set! q (+ q 1)))
+          v))))
+
 ; même chose, le texte commençant à la ligne `line` de la source `name` (fonction recompilée
-; depuis son fichier : mêmes noms de source et numéros de ligne)
+; depuis son fichier : mêmes noms de source et numéros de ligne) ; tampon des chaînes agrandi et
+; compilation refaite une fois s'il ne suffit pas
 (define (dbg-compile-at! name line src)
-  (let ((n (strlen src)) (cap 0) (buf 0) (r 0) (len 0) (blob 0) (a (sb-new)))
-    (set! cap (+ 64 (* 2 n)))
+  (let ((r (dbg-compile-try! name line src (+ 64 (* 2 (strlen src))))) (need 0))
+    (if (< r 0)
+        (begin
+          (set! need (dbg-strings-needed dbg-compile-message))
+          (if (> need 0) (set! r (dbg-compile-try! name line src need)))))
+    r))
+
+(define (dbg-compile-try! name line src cap)
+  (let ((n (strlen src)) (buf 0) (r 0) (len 0) (blob 0) (a (sb-new)))
     (set! buf (xmalloc cap))
     (dbg-sb-int! a buf)
     (sb-putc! a 32)
