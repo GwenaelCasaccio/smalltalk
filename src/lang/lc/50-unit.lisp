@@ -1,8 +1,9 @@
 ; --- Compilateur Lisp écrit en Lisp, étape 8e : compilation d'une unité à l'exécution (port de
 ; src/lang/incremental.rs). L'environnement est celui du programme en cours, d'après ses
-; métadonnées (debug.lisp : dbg-fns, dbg-globals, dbg-structs, dbg-files) ; l'état propre au
-; compilateur (entrées successives de chaque fonction, prochaine cellule de la réserve) est tenu
-; ici. `lc-unit-compile` calcule le changement (code ajouté, patchs, chaînes, entrée, métadonnées
+; métadonnées (debug.lisp : dbg-fns, dbg-globals, dbg-structs, dbg-files), et tout l'état du
+; service s'en déduit : entrées successives d'une fonction = celles des fonctions de ce nom dans
+; l'ordre (hors initialisations), prochaine cellule = nombre de globales connues. Le service de
+; la VM et ce compilateur peuvent donc alterner. `lc-unit-compile` calcule le changement (code ajouté, patchs, chaînes, entrée, métadonnées
 ; ajoutées au format LDBG1) sans rien appliquer ; `lc-unit-accept!` met l'état à jour une fois
 ; le changement appliqué. Même résultat que le service Rust (oracle : tests/lc.rs).
 
@@ -12,21 +13,26 @@
 (define lc-u-cell-limit 0)
 
 (define (lc-unit-init!)
+  (if (= lc-u-ready 0)
+      (begin
+        (dbg-load!)
+        (set! lc-u-cell-limit (/ (spare-end) 8))
+        (set! lc-u-ready 1))))
+
+; état du service d'après les métadonnées : entrées successives de chaque nom, prochaine cellule
+(define (lc-u-state!)
   (let ((i 1) (f 0) (v 0))
-    (if (= lc-u-ready 0)
-        (begin
-          (dbg-load!)
-          (set! lc-u-entries (hash-new 1))
-          (while (< i (vec-len dbg-fns))
-            (set! f (vec-get dbg-fns i))
+    (set! lc-u-entries (hash-new 1))
+    (while (< i (vec-len dbg-fns))
+      (set! f (vec-get dbg-fns i))
+      (if (not (lc-starts-with (dbg-fn-name f) "(init)"))
+          (begin
             (if (hash-has lc-u-entries (dbg-fn-name f))
                 (set! v (hash-get lc-u-entries (dbg-fn-name f)))
                 (begin (set! v (vec-new)) (hash-put! lc-u-entries (dbg-fn-name f) v)))
-            (vec-push! v (dbg-fn-entry f))
-            (set! i (+ i 1)))
-          (set! lc-u-next-cell (/ (spare-base) 8))
-          (set! lc-u-cell-limit (/ (spare-end) 8))
-          (set! lc-u-ready 1)))))
+            (vec-push! v (dbg-fn-entry f))))
+      (set! i (+ i 1)))
+    (set! lc-u-next-cell (max (/ (spare-base) 8) (vec-len dbg-globals)))))
 
 ; changement calculé : code (vecteurs opcode, a, b), patchs (adresses ; instruction = saut à
 ; l'entrée correspondante), chaînes (adresse, lc-str), entrée, métadonnées ajoutées (tampon) ;
@@ -251,6 +257,7 @@
         (pt (vec-new)) (writes (vec-new)) (new-fns (vec-new)) (hist 0) (k 0) (e 0) (keep 0) (fnames (vec-new))
         (farity (vec-new)) (fentry (vec-new)) (gnames (vec-new)) (gcells (vec-new)) (structs (vec-new)) (w 0) (dep 0))
     (lc-unit-init!)
+    (lc-u-state!)
     (set! lc-err 0)
     (set! file (vec-len dbg-files))
     ; texte gardé précédé de lignes vides (lignes de la source d'origine)
@@ -431,23 +438,81 @@
     (set-lc-change-written! ch written)
     (return ch)))
 
-; le changement a été appliqué : entrées, prochaine cellule, métadonnées complétées
+; le changement a été appliqué : métadonnées complétées (entrées et prochaine cellule s'en
+; déduisent), globales écrites plus pliées
 (define (lc-unit-accept! ch)
-  (let ((i 0) (v (lc-change-new-fns ch)) (name 0) (hist 0) (blob 0) (d (lc-change-delta ch)))
-    (while (< i (vec-len v))
-      (set! name (vec-get v i))
-      (if (hash-has lc-u-entries name)
-          (set! hist (hash-get lc-u-entries name))
-          (begin (set! hist (vec-new)) (hash-put! lc-u-entries name hist)))
-      (vec-push! hist (vec-get v (+ i 1)))
-      (set! i (+ i 2)))
-    (set! i 0)
+  (let ((i 0) (blob 0) (d (lc-change-delta ch)))
     (while (< i (vec-len (lc-change-written ch)))
       (set-dbg-global-flags! (vec-get dbg-globals (vec-get (lc-change-written ch) i))
                              (& (dbg-global-flags (vec-get dbg-globals (vec-get (lc-change-written ch) i))) 1))
       (set! i (+ i 1)))
-    (set! lc-u-next-cell (lc-change-next-cell ch))
     (set! blob (xmalloc (+ (sb-len d) 1)))
     (mem-copy! blob (sb-str d) (sb-len d))
     (dbg-merge! blob)
     0))
+
+; --- compilation appliquée par le programme lui-même (remplace le service de la VM : dbg-compiler)
+(define lc-op-code-append 64)
+(define lc-op-code-patch 65)
+(define lc-op-debug-append 70)
+
+; écrit les chaînes de l'unité (complétées de zéros) à leurs adresses
+(define (lc-u-write-strings! ch)
+  (let ((v (lc-change-writes ch)) (i 0) (a 0) (s 0) (j 0) (n 0))
+    (while (< i (vec-len v))
+      (set! a (vec-get v i))
+      (set! s (vec-get v (+ i 1)))
+      (set! n (* 8 (/ (+ (lc-str-len s) 8) 8)))
+      (mem-copy! a (lc-str-text s) (lc-str-len s))
+      (set! j (lc-str-len s))
+      (while (< j n) (store u8 (+ a j) 0) (set! j (+ j 1)))
+      (set! i (+ i 2)))))
+
+; compile et applique l'unité : entrée de son initialisation, ou -1 (dbg-compile-message)
+(define (lc-compile-at! name line src)
+  (let ((cap (+ 64 (* 2 (strlen src)))) (buf 0) (ch 0) (need 0) (code (sb-new)) (i 0) (r 0) (w (sb-new)) (pb (sb-new)) (pa (sb-new)) (d 0))
+    (set! buf (xmalloc cap))
+    (set! ch (lc-unit-compile name line src buf cap))
+    (if (= ch 0)
+        (begin
+          (set! need (dbg-strings-needed lc-u-message))
+          (if (> need 0)
+              (begin
+                (set! buf (xmalloc need))
+                (set! ch (lc-unit-compile name line src buf need))))))
+    (if (= ch 0) (begin (set! dbg-compile-message lc-u-message) (return -1)))
+    (lc-u-write-strings! ch)
+    ; code ajouté (à l'origine calculée : personne n'a ajouté de code entre-temps)
+    (while (< i (vec-len (lc-change-code-op ch)))
+      (lc-sb-word! code (vec-get (lc-change-code-op ch) i))
+      (lc-sb-word! code (vec-get (lc-change-code-a ch) i))
+      (lc-sb-word! code (vec-get (lc-change-code-b ch) i))
+      (set! i (+ i 1)))
+    (set! r (sys lc-op-code-append (sb-str code) (sb-len code) 0 0))
+    (if (!= r (lc-change-entry ch)) (begin (set! dbg-compile-message "internal error: code not appended at its origin") (return -1)))
+    ; anciennes entrées → saut au nouveau code
+    (set! i 0)
+    (while (< i (vec-len (lc-change-patch-addr ch)))
+      (set-sbuf-len! pa 0)
+      (dbg-sb-int! pa (vec-get (lc-change-patch-addr ch) i))
+      (set-sbuf-len! pb 0)
+      (lc-sb-word! pb lc-i-jump)
+      (lc-sb-word! pb (vec-get (lc-change-patch-target ch) i))
+      (lc-sb-word! pb 0)
+      (sys lc-op-code-patch (sb-str pa) (sb-len pa) (sb-str pb) (sb-len pb))
+      (set! i (+ i 1)))
+    ; le service de la VM reprend les métadonnées (image, DEBUG_INFO, piles d'appels de Rust)
+    (set! i 0)
+    (while (< i (vec-len (lc-change-written ch)))
+      (dbg-sb-int! w (vec-get (lc-change-written ch) i))
+      (sb-putc! w 32)
+      (set! i (+ i 1)))
+    (set! d (lc-change-delta ch))
+    (sys lc-op-debug-append (sb-str d) (sb-len d) (sb-str w) (sb-len w))
+    (lc-unit-accept! ch)
+    (return (lc-change-entry ch))))
+
+; choisit le compilateur des unités (dbg-compile!, dbg-eval, Lisp evaluate:) : celui-ci, ou le
+; service de la VM
+(define (lc-use!) (lc-unit-init!) (set! dbg-compiler lc-compile-at!) 0)
+(define (lc-unuse!) (set! dbg-compiler 0) 0)

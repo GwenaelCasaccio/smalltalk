@@ -112,7 +112,9 @@ fn programs() -> Vec<(String, Vec<(String, String)>)> {
     for p in lisp_files(&root().join("tests/lang")) {
         v.push((p.display().to_string(), vec![read(&p)]));
     }
+    // comme la CLI `st` : runtime, compilateur Lisp, pilote
     let mut rt: Vec<(String, String)> = lisp_files(&root().join("st")).iter().map(|p| read(p)).collect();
+    rt.extend(LISP_COMPILER.iter().map(|(n, t)| (n.to_string(), t.to_string())));
     rt.push(("(pilote)".into(), "(st-cli-main!)\n".into()));
     v.push(("runtime Smalltalk".into(), rt));
     v.push((
@@ -545,4 +547,60 @@ fn units_compile_like_the_rust_service() {
             "{name}: {out}"
         );
     }
+}
+
+#[test]
+fn the_lisp_compiler_applies_units_and_keeps_the_vm_in_sync() {
+    let driver = r#"
+(define (sq x) (* x x))
+(define (use-sq y) (+ (sq y) 1))
+(define (callee a) (return (+ a 100)))
+(define (caller z) (return (callee z)))
+(define k 10)
+(define (uses-k) (+ k 1))
+(define (show-error) (put-str dbg-compile-message) (putchar 10) (return 0))
+(lc-use!)
+(print (dbg-eval "a" "(define (twice x) (* 2 x)) (twice 21)"))
+(print (dbg-eval "b" "(define g 5) (+ g (twice 1))"))
+(print (dbg-eval "c" "(strlen \"bonjour\")"))
+(print (use-sq 3))
+(dbg-eval "d" "(define (sq x) (+ x x))")
+(print (use-sq 3))
+(dbg-eval "e" "(set! k 20)")
+(print (uses-k))
+(dbg-eval "f" "(define (callee a b) (return (+ a b)))")
+(show-error)
+; le service de la VM prend le relais, puis le compilateur Lisp : ils voient le même état
+(lc-unuse!)
+(print (dbg-eval "g" "(define (callee a) (return (+ a 1000)))"))
+(print (caller 1))
+(lc-use!)
+(print (dbg-eval "h" "(define (callee a) (return (+ a 5000))) (+ g (twice 3))"))
+(print (caller 1))
+(print (dbg-eval "i" "(+ 1 nope)"))
+(show-error)
+(dbg-eval "j" "(define (inner v)\n  (let ((w (* v 2)))\n    (trap 4)\n    (return w)))\n(inner 21)")
+"#;
+    let mut srcs: Vec<(&str, &str)> = LISP_COMPILER.to_vec();
+    srcs.push(("driver.lisp", driver));
+    let opts = CompileOptions {
+        heap_cells: 1 << 23,
+        prelude: true,
+        spare_globals: 16,
+    };
+    let c = compile_named(&srcs, &opts).unwrap_or_else(|e| panic!("{e}"));
+    let mut vm = c.vm(1 << 20).unwrap();
+    assert_eq!(vm.run(), Err(vm::VmError::Trap(4)));
+    assert_eq!(vm.output(), [42, 7, 7, 10, 7, 21, 0, 1001, 11, 5001, 0]);
+    let text = String::from_utf8_lossy(&vm.text()).into_owned();
+    let lines: Vec<&str> = text.lines().collect();
+    assert!(lines[0].contains("function `callee` expects 2 argument(s), got 1"), "{text}");
+    assert_eq!(lines[1], "i:1:6: unknown variable `nope`");
+    // le service de la VM connaît les unités compilées par le Lisp : piles d'appels de Rust
+    let bt = c.detailed_backtrace(&vm);
+    assert!(bt[0].starts_with("inner+") && bt[0].ends_with("(j:3) v=21 w=42"), "{bt:?}");
+    assert!(bt[1].starts_with("(init) j+"), "{bt:?}");
+    let info = vm::lang::debug::DebugInfo::decode(&vm.current_debug_info()).unwrap();
+    let units: Vec<&str> = info.files.iter().map(|f| f.name.as_str()).filter(|n| n.len() == 1).collect();
+    assert_eq!(units, ["a", "b", "c", "d", "e", "g", "h", "j"]);
 }

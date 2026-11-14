@@ -1,0 +1,25 @@
+false
+false
+true
+3
+42
+42
+42
+'(define (lc-triple x) (* 3 x)) (lc-triple 14)'
+'evaluate:1:6: unknown variable `nope`'
+'evaluate:1:1: function `lc-triple` expects 1 argument(s), got 2'
+lc-triple (evaluate:1)
+60
+(3 -4 1 1 )
+4
+(3 -4 1 1 )
+0
+true
+(3 2 )
+2
+true
+true
+true
+72
+false
+342

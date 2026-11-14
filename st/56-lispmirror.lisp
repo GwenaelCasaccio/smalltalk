@@ -30,6 +30,8 @@
 ; 20  #(nom bavard) trace la fonction (redéfinie avec le crochet, étape 6) → true, ou le message
 ; 21  nom          arrête sa trace (source d'origine recompilée) → true, ou false
 ; 22  nom          remet son compteur à 0 → true, ou false
+; 23  booléen|nil  compilateur des unités : true = le compilateur Lisp écrit en Lisp (lc/,
+;                  lc-use!), false = le service de la VM ; nil = sans changer → le réglage d'avant
 ; Un mot rendu au Smalltalk : SmallInteger s'il tient, sinon son écriture décimale (String).
 ; Échec (repli Smalltalk) : métadonnées absentes, k inconnu, argument invalide.
 
@@ -360,6 +362,11 @@
                0))
           ((= k 21) (if (bytes-obj? x) (st-bool (dbg-untrace! (strdup (oop-cstr x)))) 0))
           ((= k 22) (if (bytes-obj? x) (st-bool (dbg-trace-reset! (oop-cstr x))) 0))
+          ((= k 23)
+           (let ((old (st-bool dbg-compiler)))
+             (cond ((= x st-true) (lc-use!))
+                   ((= x st-false) (lc-unuse!)))
+             old))
           (else 0))))
 
 ; prim 246 `LispEnvironment class>>primCompile: source name: nom line: ligne` : compile l'unité

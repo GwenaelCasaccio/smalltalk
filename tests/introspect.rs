@@ -363,9 +363,9 @@ fn backtraces_and_metadata_cover_compiled_units() {
     );
     assert!(lisp[1].starts_with("#1 outer+") && lisp[1].ends_with("(unité:6)"), "{}", lisp[1]);
     assert!(lisp[2].starts_with("#2 (init) unité+"), "{}", lisp[2]);
-    assert!(lisp[3].starts_with("#3 dbg-eval-at+"), "{}", lisp[3]);
-    assert!(lisp[4].starts_with("#4 dbg-eval+"), "{}", lisp[4]);
-    assert!(lisp[5].starts_with("#5 main+"), "{}", lisp[5]);
+    // puis dbg-eval (et dbg-eval-at selon l'inlining du prélude), et main en dernier
+    assert!(lisp[3].starts_with("#3 dbg-eval"), "{}", lisp[3]);
+    assert!(lisp.last().unwrap().contains(" main+"), "{text}");
     // côté Rust : les métadonnées de la VM (code ajouté compris)
     let rust = c.detailed_backtrace(&vm);
     assert!(

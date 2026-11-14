@@ -379,6 +379,39 @@ impl CodeService for Service {
         w.0
     }
 
+    fn merge(&mut self, delta: &[u8], written: &[u64]) -> Result<(), String> {
+        let d = DebugInfo::decode(delta)?;
+        let st = &mut self.st;
+        if written.iter().any(|&c| c as usize >= st.info.globals.len()) {
+            return Err("bad written cell".into());
+        }
+        if d.globals
+            .iter()
+            .enumerate()
+            .any(|(k, g)| g.addr / 8 != (st.info.globals.len() + k) as u64)
+        {
+            return Err("globals not in order".into());
+        }
+        for f in &d.functions {
+            if !f.name.starts_with(UNIT_INIT) {
+                st.entries.entry(f.name.clone()).or_default().push(f.entry);
+            }
+        }
+        for &c in written {
+            st.info.globals[c as usize].folded = false;
+        }
+        if let Some(g) = d.globals.last() {
+            st.next_cell = g.addr / 8 + 1;
+        }
+        st.info.files.extend(d.files);
+        st.info.functions.extend(d.functions);
+        st.info.lines.extend(d.lines);
+        st.info.globals.extend(d.globals);
+        st.info.structs.extend(d.structs);
+        self.pending = None;
+        Ok(())
+    }
+
     fn open_debuggee(&self, name: &str, src: &str, heap_cells: u64, stack_cells: usize) -> Result<Box<dyn Debuggee>, String> {
         let s = super::debugger::Session::open(&[(name, src)], heap_cells, stack_cells)?;
         Ok(Box::new(s))

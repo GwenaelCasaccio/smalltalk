@@ -272,6 +272,8 @@ fn run() -> Result<ExitCode, String> {
     }
     let driver = String::from("(st-cli-main!)\n");
     let mut srcs: Vec<(&str, &str)> = runtime.iter().map(|(n, s)| (n.as_str(), s.as_str())).collect();
+    // compilateur Lisp écrit en Lisp (Lisp useLispCompiler:)
+    srcs.extend(vm::lang::LISP_COMPILER);
     srcs.push(("(pilote)", &driver));
     let cells = (heap + (1 << 20)).max(1 << 23);
     let opts = CompileOptions {

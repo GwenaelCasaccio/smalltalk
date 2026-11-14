@@ -181,6 +181,12 @@ pub const LISP_COMPILE: u64 = 66;
 pub const DBG_OPEN: u64 = 67;
 pub const DBG_COMMAND: u64 = 68;
 pub const DBG_CLOSE: u64 = 69;
+/// Unité compilée et appliquée par le programme lui-même (compilateur Lisp en Lisp : chaînes
+/// écrites, `CODE_APPEND`, `CODE_PATCH`) : `p1` = ses métadonnées (LDBG1, comme le résultat de
+/// `LISP_COMPILE`), `p2` = cellules des globales qu'elle écrit → 0, ou `-EINVAL` (métadonnées
+/// invalides : rien n'est changé) ; le service de compilation en fait son état (fonctions,
+/// entrées successives, prochaine cellule, globales plus pliées).
+pub const DEBUG_APPEND: u64 = 70;
 /// Heure de `MemFs` par défaut : 2026-11-11 08:00:00 UTC.
 pub const MEMFS_TIME: i64 = 1_794_384_000;
 /// Vecteur d'interruption levé par les événements des jobs (pas de signal POSIX : SIGSTOP).

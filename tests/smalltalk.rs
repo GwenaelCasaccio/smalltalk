@@ -246,8 +246,17 @@ fn source_names(n: usize, last: &str) -> Vec<String> {
     v
 }
 
+/// Runtime (fichiers de st/, en tête de `srcs`), compilateur Lisp écrit en Lisp, puis le reste,
+/// comme la CLI `st`.
 fn compile_runtime(srcs: &[&str], last: &str, opts: &CompileOptions) -> Result<vm::lang::Compiled, vm::lang::LangError> {
+    let nst = fs::read_dir(Path::new(env!("CARGO_MANIFEST_DIR")).join("st"))
+        .unwrap()
+        .filter(|e| e.as_ref().unwrap().path().extension().is_some_and(|x| x == "lisp"))
+        .count()
+        .min(srcs.len());
     let names = source_names(srcs.len(), last);
-    let named: Vec<(&str, &str)> = names.iter().map(String::as_str).zip(srcs.iter().copied()).collect();
+    let mut named: Vec<(&str, &str)> = names.iter().map(String::as_str).zip(srcs.iter().copied()).take(nst).collect();
+    named.extend(vm::lang::LISP_COMPILER);
+    named.extend(names.iter().map(String::as_str).zip(srcs.iter().copied()).skip(nst));
     compile_named(&named, opts)
 }

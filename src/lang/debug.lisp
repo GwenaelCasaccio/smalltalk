@@ -584,7 +584,16 @@
 ; même chose, le texte commençant à la ligne `line` de la source `name` (fonction recompilée
 ; depuis son fichier : mêmes noms de source et numéros de ligne) ; tampon des chaînes agrandi et
 ; compilation refaite une fois s'il ne suffit pas
+; compilateur des unités : 0 = le service de la VM (compilateur Rust) ; sinon l'adresse d'une
+; fonction (nom ligne source) → entrée ou -1 (dbg-compile-message), par exemple le compilateur Lisp
+; écrit en Lisp (lc-use!)
+(define dbg-compiler 0)
+
 (define (dbg-compile-at! name line src)
+  (if dbg-compiler (return (call dbg-compiler name line src)))
+  (return (dbg-compile-by-service! name line src)))
+
+(define (dbg-compile-by-service! name line src)
   (let ((r (dbg-compile-try! name line src (+ 64 (* 2 (strlen src))))) (need 0))
     (if (< r 0)
         (begin

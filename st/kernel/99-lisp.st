@@ -45,6 +45,10 @@ Object subclass: LispEnvironment [
   journal: aString named: aName line: aLine [
     ChangeLog append: 'Eval [ Lisp load: ' , (Changes literal: aString) , ' named: ' , (Changes literal: aName) , ' line: ' , aLine printString , ' ]' , ChangeLog nl
   ]
+  "compilateur des unités (étape 8) : le compilateur Lisp écrit en Lisp (true) ou le service de
+   la VM, compilateur Rust (false, par défaut) ; même code produit. Rend le réglage d'avant"
+  useLispCompiler: aBoolean [ | r | r := self query: 23 with: aBoolean. self reset. ^r ]
+  usesLispCompiler [ ^self query: 23 with: nil ]
   "traces (étape 6) : appels comptés ; bavard : chaque appel écrit sur la sortie"
   trace: aName verbose: aBoolean [
     | r |

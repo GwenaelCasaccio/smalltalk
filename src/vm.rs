@@ -120,6 +120,10 @@ pub trait CodeService {
     fn debug_info(&self) -> Vec<u8>;
     fn save(&self) -> Vec<u8>;
     fn load(&mut self, data: &[u8]) -> Result<(), String>;
+    /// Unité compilée par le programme lui-même (compilateur Lisp écrit en Lisp) et déjà
+    /// appliquée (`fs::DEBUG_APPEND`) : ses métadonnées (`delta`, LDBG1) et les cellules des
+    /// globales qu'elle écrit (plus pliées) deviennent l'état du service.
+    fn merge(&mut self, delta: &[u8], written: &[u64]) -> Result<(), String>;
     /// Programme débogué dans une VM imbriquée (`fs::DBG_OPEN`) : `src` compilé seul, mémoire et
     /// code à lui (rien de partagé avec cette VM).
     fn open_debuggee(&self, name: &str, src: &str, heap_cells: u64, stack_cells: usize) -> Result<Box<dyn Debuggee>, String>;
@@ -1301,6 +1305,23 @@ impl Vm {
                     .parse::<u64>()
                     .unwrap_or(0);
                 Ok(if self.debuggees.remove(&id).is_some() { 0 } else { -fs::ENOENT })
+            }
+            fs::DEBUG_APPEND => {
+                let delta = self.mem.read_bytes(p1, l1)?;
+                let written: Vec<u64> = String::from_utf8_lossy(&self.mem.read_bytes(p2, l2)?)
+                    .split_whitespace()
+                    .filter_map(|w| w.parse().ok())
+                    .collect();
+                Ok(match &mut self.code_service {
+                    Some(s) => match s.merge(&delta, &written) {
+                        Ok(()) => 0,
+                        Err(e) => {
+                            self.sys_result = e.into_bytes();
+                            -fs::EINVAL
+                        }
+                    },
+                    None => -fs::ENOSYS,
+                })
             }
             fs::LISP_COMPILE => {
                 let src = String::from_utf8_lossy(&self.mem.read_bytes(p1, l1)?).into_owned();
