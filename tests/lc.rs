@@ -267,3 +267,100 @@ fn the_analyzer_matches_the_rust_analyzer() {
 fn the_optimizer_matches_the_rust_optimizer() {
     compare_programs(true);
 }
+
+#[test]
+fn the_code_generator_matches_the_rust_compiler() {
+    let c = program(&format!(
+        "{PUT_BYTES}(let ((b (sb-new))) (lc-compile-boot-items! b) (put-bytes (sb-str b) (sb-len b)))"
+    ));
+    let mut failures = Vec::new();
+    let mut compared = 0;
+    for (name, srcs) in &programs() {
+        let expect_error = name.starts_with("erreur") || name.contains("/err_unclosed") || name.contains("/err_unknown_var");
+        if expect_error {
+            continue;
+        }
+        let (heap, spare) = (4096u64, 16u64);
+        let opts = CompileOptions {
+            heap_cells: heap,
+            prelude: true,
+            spare_globals: spare,
+        };
+        let named: Vec<(&str, &str)> = srcs.iter().map(|(n, t)| (n.as_str(), t.as_str())).collect();
+        let rust = compile_named(&named, &opts).unwrap_or_else(|e| panic!("{name}: {e}"));
+        let mut items: Vec<Vec<u8>> = Vec::new();
+        let prelude = vm::lang::prelude_sources();
+        items.push(format!("{} {heap} {spare}", prelude.len() + srcs.len()).into_bytes());
+        for (n, t) in prelude.iter() {
+            items.push(n.as_bytes().to_vec());
+            items.push(t.as_bytes().to_vec());
+        }
+        for (n, t) in srcs {
+            items.push(n.as_bytes().to_vec());
+            items.push(t.as_bytes().to_vec());
+        }
+        let mut vm = c.vm(1 << 20).unwrap();
+        vm.set_boot_items(items);
+        vm.run().unwrap_or_else(|e| panic!("{name}: {e}: {:?}", c.detailed_backtrace(&vm)));
+        let out = vm.text();
+        let nl = out.iter().position(|&b| b == b'\n').unwrap();
+        let header = String::from_utf8_lossy(&out[..nl]).into_owned();
+        let nums: Vec<usize> = header
+            .split(' ')
+            .map(|x| x.parse().unwrap_or_else(|_| panic!("{name}: {header}")))
+            .collect();
+        let code = &out[nl + 1..nl + 1 + nums[0]];
+        let dbg = &out[nl + 1 + nums[0]..nl + 1 + nums[0] + nums[1]];
+        let rust_code: Vec<u8> = rust.code.iter().flat_map(|i| i.encode()).flat_map(|w| w.to_le_bytes()).collect();
+        if code != rust_code.as_slice() {
+            let at = (0..code.len().min(rust_code.len()))
+                .find(|&i| code[i] != rust_code[i])
+                .unwrap_or(code.len().min(rust_code.len()))
+                / 24;
+            let show = |b: &[u8]| {
+                b.get(at * 24..at * 24 + 24).map_or("<fin>".to_string(), |w| {
+                    let w = |k: usize| u64::from_le_bytes(w[8 * k..8 * k + 8].try_into().unwrap());
+                    vm::Instr::decode([w(0), w(1), w(2)]).map_or("?".to_string(), |i| i.to_string())
+                })
+            };
+            failures.push(format!(
+                "{name}: code, instruction {at} ({}) : lisp {} / rust {} ; tailles {} / {}",
+                rust.debug
+                    .function_at(at as u64)
+                    .map_or("?".to_string(), |f| rust.debug.functions[f].name.clone()),
+                show(code),
+                show(&rust_code),
+                code.len() / 24,
+                rust_code.len() / 24
+            ));
+        } else if dbg != rust.debug.encode().as_slice() {
+            let lisp = vm::lang::debug::DebugInfo::decode(dbg);
+            failures.push(format!(
+                "{name}: métadonnées différentes ({})",
+                match lisp {
+                    Err(e) => e,
+                    Ok(l) => {
+                        let r = &rust.debug;
+                        if l.files != r.files {
+                            "sources".into()
+                        } else if l.functions != r.functions {
+                            let i = l.functions.iter().zip(&r.functions).position(|(a, b)| a != b).unwrap_or(0);
+                            format!("fonction {i} : {:?} / {:?}", l.functions.get(i), r.functions.get(i))
+                        } else if l.lines != r.lines {
+                            "lignes".into()
+                        } else if l.globals != r.globals {
+                            "globales".into()
+                        } else {
+                            "structures".into()
+                        }
+                    }
+                }
+            ));
+        } else if nums[2] as u64 != rust.memory_cells {
+            failures.push(format!("{name}: cellules {} / {}", nums[2], rust.memory_cells));
+        }
+        compared += 1;
+    }
+    assert!(failures.is_empty(), "{} différences :\n{}", failures.len(), failures.join("\n"));
+    assert!(compared > 30, "{compared}");
+}

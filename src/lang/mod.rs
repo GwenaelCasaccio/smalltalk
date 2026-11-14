@@ -53,10 +53,11 @@ const DEBUGLIB: &str = include_str!("debug.lisp");
 
 /// Compilateur Lisp écrit en Lisp (plan du Lisp vivant, étape 8 ; `src/lang/lc/`), dans l'ordre :
 /// à ajouter aux sources d'un programme (avec le prélude) qui veut compiler du Lisp lui-même.
-pub const LISP_COMPILER: [(&str, &str); 3] = [
+pub const LISP_COMPILER: [(&str, &str); 4] = [
     ("lc/10-reader.lisp", include_str!("lc/10-reader.lisp")),
     ("lc/20-analyze.lisp", include_str!("lc/20-analyze.lisp")),
     ("lc/30-opt.lisp", include_str!("lc/30-opt.lisp")),
+    ("lc/40-codegen.lisp", include_str!("lc/40-codegen.lisp")),
 ];
 
 #[derive(Debug, Clone)]
