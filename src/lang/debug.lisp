@@ -681,3 +681,54 @@
   (let ((t (dbg-trace-of name)))
     (if t (set-dbg-trace-count! t 0))
     (if t 1 0)))
+
+; --- débogueur : programme Lisp dans une VM imbriquée (op Sys DBG_OPEN/DBG_COMMAND/DBG_CLOSE) :
+; compilé seul, sans inlining, mémoire et code à lui ; piloté par commandes texte (voir
+; src/lang/debugger.rs : step next finish continue stepi break clear breaks bt locals print
+; list state budget restart)
+(define dbg-op-dbg-open 67)
+(define dbg-op-dbg-command 68)
+(define dbg-op-dbg-close 69)
+(define dbg-reply 0)
+(define dbg-reply-cap 0)
+
+; résultat de la dernière op (longueur n) dans le tampon réutilisé, terminé par 0
+(define (dbg-fetch-reply n)
+  (if (> (+ n 1) dbg-reply-cap)
+      (begin
+        (set! dbg-reply-cap (+ n 1 (>> n 1)))
+        (set! dbg-reply (xmalloc dbg-reply-cap))))
+  (sys dbg-op-fetch dbg-reply n 0 0)
+  (store u8 (+ dbg-reply n) 0)
+  dbg-reply)
+
+(define (dbg-num-arg! n)
+  (if (= dbg-arg 0) (set! dbg-arg (sb-new)))
+  (set-sbuf-len! dbg-arg 0)
+  (dbg-sb-int! dbg-arg n))
+
+; ouvre une session (tas et pile en cellules) : son numéro, ou -1 (dbg-compile-message)
+(define (dbg-session-open! name src heap stack)
+  (let ((a (sb-new)) (r 0))
+    (dbg-sb-int! a heap)
+    (sb-putc! a 32)
+    (dbg-sb-int! a stack)
+    (sb-putc! a 32)
+    (sb-puts! a name)
+    (set! r (sys dbg-op-dbg-open src (strlen src) (sb-str a) (sb-len a)))
+    (if (< r 0)
+        (begin
+          (set! dbg-compile-message (strdup (dbg-fetch-reply (sys dbg-op-len 0 0 0 0))))
+          -1)
+        r)))
+
+; réponse (lignes) à une commande, valable jusqu'à la suivante ; 0 si la session est inconnue
+(define (dbg-session-command id cmd)
+  (let ((n 0))
+    (dbg-num-arg! id)
+    (set! n (sys dbg-op-dbg-command (sb-str dbg-arg) (sb-len dbg-arg) cmd (strlen cmd)))
+    (if (< n 0) 0 (dbg-fetch-reply n))))
+
+(define (dbg-session-close! id)
+  (dbg-num-arg! id)
+  (sys dbg-op-dbg-close (sb-str dbg-arg) (sb-len dbg-arg) 0 0))

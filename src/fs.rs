@@ -173,6 +173,14 @@ pub const CODE_PATCH: u64 = 65;
 /// métadonnées ajoutées (format LDBG1) ; ou `-EINVAL`, résultat = le message d'erreur
 /// (`nom:ligne:colonne: message`).
 pub const LISP_COMPILE: u64 = 66;
+/// Débogueur (traitées par la VM, voir `lang::debugger`) : `DBG_OPEN` (`p1` = source Lisp,
+/// `p2` = `tas pile nom`, en cellules) → numéro de session (programme compilé sans inlining dans
+/// une VM imbriquée, arrêté à sa première instruction), ou `-EINVAL` et le message ;
+/// `DBG_COMMAND` (`p1` = numéro, `p2` = commande) → longueur de la réponse (lignes, résultat à
+/// lire par `FETCH`), ou `-ENOENT` ; `DBG_CLOSE` (`p1` = numéro) → 0 ou `-ENOENT`.
+pub const DBG_OPEN: u64 = 67;
+pub const DBG_COMMAND: u64 = 68;
+pub const DBG_CLOSE: u64 = 69;
 /// Heure de `MemFs` par défaut : 2026-11-11 08:00:00 UTC.
 pub const MEMFS_TIME: i64 = 1_794_384_000;
 /// Vecteur d'interruption levé par les événements des jobs (pas de signal POSIX : SIGSTOP).

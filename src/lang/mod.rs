@@ -4,6 +4,7 @@ pub mod analyze;
 pub mod ast;
 pub mod codegen;
 pub mod debug;
+pub mod debugger;
 pub mod incremental;
 pub mod lexer;
 pub mod opt;
@@ -152,6 +153,16 @@ pub fn compile_many(srcs: &[&str], opts: &CompileOptions) -> Result<Compiled, La
 /// Comme `compile_many`, chaque source avec son nom (métadonnées de débogage). Les positions des
 /// erreurs portent le rang de leur source (`Span::file`) : voir `source_name`.
 pub fn compile_named(srcs: &[(&str, &str)], opts: &CompileOptions) -> Result<Compiled, LangError> {
+    compile_full(srcs, opts, true)
+}
+
+/// Comme `compile_named`, sans inlining (programme débogué : chaque fonction a son code, ses
+/// points d'arrêt et ses cadres ; le pliage des constantes reste).
+pub fn compile_for_debug(srcs: &[(&str, &str)], opts: &CompileOptions) -> Result<Compiled, LangError> {
+    compile_full(srcs, opts, false)
+}
+
+fn compile_full(srcs: &[(&str, &str)], opts: &CompileOptions, inline: bool) -> Result<Compiled, LangError> {
     let mut forms = Vec::new();
     let mut files = Vec::new();
     if opts.prelude {
@@ -171,7 +182,11 @@ pub fn compile_named(srcs: &[(&str, &str)], opts: &CompileOptions) -> Result<Com
         });
     }
     let mut program = analyze::analyze(&forms)?;
-    opt::optimize(&mut program);
+    if inline {
+        opt::optimize(&mut program);
+    } else {
+        opt::optimize_without_inlining(&mut program);
+    }
     let too_big = || LangError {
         msg: "memory layout too large".into(),
         span: None,

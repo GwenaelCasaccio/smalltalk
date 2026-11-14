@@ -31,6 +31,15 @@ pub fn optimize_unit(p: &mut Program) {
     fold_and_inline(p);
 }
 
+/// Programme débogué : globales constantes et pliage, sans inlining.
+pub fn optimize_without_inlining(p: &mut Program) {
+    constant_globals(p);
+    for f in &mut p.functions {
+        f.body.iter_mut().for_each(fold);
+    }
+    p.main.iter_mut().for_each(fold);
+}
+
 fn fold_and_inline(p: &mut Program) {
     for f in &mut p.functions {
         f.body.iter_mut().for_each(fold);

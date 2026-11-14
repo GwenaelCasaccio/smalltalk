@@ -24,7 +24,7 @@ use super::debug::{DebugInfo, FunctionInfo, GlobalInfo, Reader, SourceFile, Writ
 use super::reader::{Kind, Sexp, read_at};
 use super::{Compiled, LangError, opt};
 use crate::instr::Instr;
-use crate::vm::{CodeChange, CodeService};
+use crate::vm::{CodeChange, CodeService, Debuggee};
 
 #[derive(Clone)]
 struct State {
@@ -377,6 +377,11 @@ impl CodeService for Service {
             e.iter().for_each(|&a| w.uint(a));
         }
         w.0
+    }
+
+    fn open_debuggee(&self, name: &str, src: &str, heap_cells: u64, stack_cells: usize) -> Result<Box<dyn Debuggee>, String> {
+        let s = super::debugger::Session::open(&[(name, src)], heap_cells, stack_cells)?;
+        Ok(Box::new(s))
     }
 
     fn load(&mut self, data: &[u8]) -> Result<(), String> {

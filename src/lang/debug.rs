@@ -111,7 +111,17 @@ impl DebugInfo {
     /// Cadres de la pile de `vm`, du plus interne au plus externe, avec les valeurs des
     /// paramètres et des locaux.
     pub fn frames(&self, vm: &Vm) -> Vec<Frame> {
-        let raw = vm.frames();
+        self.frames_at(vm, None)
+    }
+
+    /// Comme `frames`, le cadre le plus interne décrit à l'adresse `ip0` (prochaine instruction
+    /// d'un programme arrêté, par exemple à l'entrée d'une fonction, au lieu de la dernière
+    /// exécutée).
+    pub fn frames_at(&self, vm: &Vm, ip0: Option<u64>) -> Vec<Frame> {
+        let mut raw = vm.frames();
+        if let (Some(ip), Some(first)) = (ip0, raw.first_mut()) {
+            first.0 = ip;
+        }
         // limite (exclue) des cases du cadre i : sp pour le plus interne, sinon le début des
         // arguments du cadre appelé
         let mut limit = vm.sp();

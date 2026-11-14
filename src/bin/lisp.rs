@@ -16,6 +16,11 @@ Compile les FILE comme un seul programme (dans l'ordre) et l'exécute ; chaque `
   --trace        écrit sur stderr chaque instruction exécutée (ip, instruction, haut de pile)
   --profile      compte les instructions par fonction (rapport sur stderr) ; si le programme
                  définit `profile-start!`, le comptage commence à son premier appel
+  --debug        débogueur : le programme est arrêté au début ; commandes sur l'entrée (step,
+                 next, finish, continue, stepi, break source:ligne|fonction, clear, breaks, bt,
+                 locals [n], print nom, list [n], state, budget n, quit)
+  --debug-server même chose sans invite, chaque réponse terminée par une ligne `@end` (pour
+                 un autre programme : débogueur du bureau Smalltalk)
 
 Codes de sortie : 0 succès, 1 erreur d'usage/lecture/compilation, 2 erreur d'exécution.";
 
@@ -47,6 +52,8 @@ fn main() -> ExitCode {
     };
     let mut stack: u64 = 1 << 22;
     let (mut disasm, mut trace, mut profile) = (false, false, false);
+    // 0 : exécution ; 1 : débogueur (invite) ; 2 : serveur de débogage
+    let mut debug = 0u8;
     let mut files: Vec<String> = Vec::new();
     let mut args = std::env::args().skip(1);
     while let Some(a) = args.next() {
@@ -69,6 +76,14 @@ fn main() -> ExitCode {
             }
             "--profile" => {
                 profile = true;
+                Ok(())
+            }
+            "--debug" => {
+                debug = 1;
+                Ok(())
+            }
+            "--debug-server" => {
+                debug = 2;
                 Ok(())
             }
             "--heap" => number("--heap", args.next()).map(|n| opts.heap_cells = n),
@@ -128,6 +143,17 @@ fn main() -> ExitCode {
             return ExitCode::from(1);
         }
     };
+    if debug > 0 {
+        // sans inlining : chaque fonction a son code, ses points d'arrêt et ses cadres
+        let c = match vm::lang::compile_for_debug(&named, &opts) {
+            Ok(c) => c,
+            Err(e) => {
+                eprintln!("{e}");
+                return ExitCode::from(1);
+            }
+        };
+        return debug_loop(c, stack as usize, debug == 2);
+    }
     machine.attach_signals();
     let result = if trace {
         run_traced(&mut machine, &compiled)
@@ -157,4 +183,40 @@ fn main() -> ExitCode {
             ExitCode::from(2)
         }
     }
+}
+
+/// Débogueur : commandes lues sur l'entrée, réponses sur la sortie (serveur : chaque réponse
+/// terminée par `@end`, pas d'invite).
+fn debug_loop(compiled: Compiled, stack: usize, server: bool) -> ExitCode {
+    use std::io::BufRead;
+    let mut session = match vm::lang::debugger::Session::new(compiled, stack) {
+        Ok(s) => s,
+        Err(e) => {
+            eprintln!("error: {e}");
+            return ExitCode::from(1);
+        }
+    };
+    let mut out = std::io::stdout().lock();
+    let reply = |lines: &[String], out: &mut std::io::StdoutLock| {
+        for l in lines {
+            let _ = writeln!(out, "{l}");
+        }
+        if server {
+            let _ = writeln!(out, "@end");
+        } else {
+            let _ = write!(out, "(lisp) ");
+        }
+        let _ = out.flush();
+    };
+    let first = session.command("state");
+    reply(&first, &mut out);
+    for line in std::io::stdin().lock().lines() {
+        let Ok(line) = line else { break };
+        if matches!(line.trim(), "quit" | "q") {
+            break;
+        }
+        let r = session.command(&line);
+        reply(&r, &mut out);
+    }
+    ExitCode::SUCCESS
 }

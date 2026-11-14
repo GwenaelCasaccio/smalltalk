@@ -202,10 +202,16 @@ fn run() -> Result<ExitCode, String> {
     let mut sources: Vec<String> = kernel.iter().map(|(_, s)| s.clone()).collect();
     // globales du système : programme et noyau (bootstrap d'un autre noyau, Bootstrap)
     let exe = std::env::current_exe().map(|p| p.display().to_string()).unwrap_or_default();
+    // le binaire `lisp` à côté de `st` (débogueur d'un programme Lisp dans un autre processus)
+    let lisp_exe = std::env::current_exe()
+        .ok()
+        .map(|p| p.with_file_name("lisp"))
+        .filter(|p| p.is_file());
     sources.push(format!(
-        "Smalltalk at: #StExecutable put: {}.\nSmalltalk at: #KernelDirectory put: {}.\n",
+        "Smalltalk at: #StExecutable put: {}.\nSmalltalk at: #KernelDirectory put: {}.\nSmalltalk at: #LispExecutable put: {}.\n",
         st_string(&exe),
-        kdir.map_or_else(|| "nil".to_string(), |d| st_string(&d.display().to_string()))
+        kdir.map_or_else(|| "nil".to_string(), |d| st_string(&d.display().to_string())),
+        lisp_exe.map_or_else(|| "nil".to_string(), |p| st_string(&p.display().to_string()))
     ));
     // extensions de l'utilisateur : après le noyau, avant les fichiers
     let ext_dir = match std::env::var_os("HOME") {

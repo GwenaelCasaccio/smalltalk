@@ -33,7 +33,7 @@ Object subclass: DbTool [
     window := desktop open: ((SplitView vertical: (Array with: list with: status)) weights: #(1 -1); yourself) title: 'Base : ' , dir.
     window onKey: [:ev | self handleKey: ev].
     window menuBlock: [self menuEntries].
-    window onClose: [self closeDb].
+    window onClose: [:win | self closeDb].
     window focusView: list.
     self reload.
     ^self

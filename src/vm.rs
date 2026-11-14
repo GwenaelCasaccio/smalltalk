@@ -54,6 +54,9 @@ pub struct Vm {
     term_size: (u16, u16),
     fs: Option<Box<dyn Fs>>,
     code_service: Option<Box<dyn CodeService>>,
+    /// Programmes débogués dans des VM imbriquées (`fs::DBG_OPEN`), par numéro.
+    debuggees: std::collections::BTreeMap<u64, Box<dyn Debuggee>>,
+    next_debuggee: u64,
     sys_result: Vec<u8>,
     poll_count: u32,
     /// Drapeau IF : les interruptions ne sont livrées que s'il est vrai.
@@ -106,6 +109,9 @@ pub struct Vm {
 /// voir `lang::incremental`) : compile une unité contre le programme en cours. `compile` ne
 /// change pas son état : la VM applique le changement (validé en entier d'abord) puis appelle
 /// `accept`. Son état (métadonnées, globales allouées…) est gardé par l'image.
+/// Taille maximale (cellules) du tas et de la pile d'un programme débogué dans une VM imbriquée.
+pub const DEBUGGEE_MAX_CELLS: u64 = 1 << 23;
+
 pub trait CodeService {
     /// `args` : texte des arguments de l'op (voir `fs::LISP_COMPILE`), `code` : code actuel.
     fn compile(&mut self, src: &str, args: &str, code: &[Instr]) -> Result<CodeChange, String>;
@@ -114,6 +120,15 @@ pub trait CodeService {
     fn debug_info(&self) -> Vec<u8>;
     fn save(&self) -> Vec<u8>;
     fn load(&mut self, data: &[u8]) -> Result<(), String>;
+    /// Programme débogué dans une VM imbriquée (`fs::DBG_OPEN`) : `src` compilé seul, mémoire et
+    /// code à lui (rien de partagé avec cette VM).
+    fn open_debuggee(&self, name: &str, src: &str, heap_cells: u64, stack_cells: usize) -> Result<Box<dyn Debuggee>, String>;
+}
+
+/// Session de débogage (`lang::debugger::Session`) : une commande texte → les lignes de la
+/// réponse.
+pub trait Debuggee {
+    fn command(&mut self, line: &str) -> Vec<String>;
 }
 
 /// Changement produit par une compilation : instructions ajoutées à la fin du code, instructions
@@ -160,6 +175,8 @@ impl Vm {
             term_size: (80, 24),
             fs: None,
             code_service: None,
+            debuggees: std::collections::BTreeMap::new(),
+            next_debuggee: 1,
             sys_result: Vec::new(),
             poll_count: 0,
             if_flag: false,
@@ -965,6 +982,30 @@ impl Vm {
         }
     }
 
+    /// `DBG_OPEN` : `args` = `tas pile nom` (cellules ; bornés par `DEBUGGEE_MAX_CELLS`).
+    fn debug_open(&mut self, src: &str, args: &str) -> i64 {
+        let mut it = args.splitn(3, ' ');
+        let num = |x: Option<&str>| x.and_then(|v| v.parse::<u64>().ok());
+        let (Some(heap), Some(stack)) = (num(it.next()), num(it.next())) else {
+            self.sys_result = b"bad arguments (expected `heap stack name`)".to_vec();
+            return -fs::EINVAL;
+        };
+        let name = it.next().unwrap_or("debuggee");
+        let Some(service) = &self.code_service else { return -fs::ENOSYS };
+        match service.open_debuggee(name, src, heap.min(DEBUGGEE_MAX_CELLS), stack.min(DEBUGGEE_MAX_CELLS) as usize) {
+            Ok(d) => {
+                let id = self.next_debuggee;
+                self.next_debuggee += 1;
+                self.debuggees.insert(id, d);
+                id as i64
+            }
+            Err(msg) => {
+                self.sys_result = msg.into_bytes();
+                -fs::EINVAL
+            }
+        }
+    }
+
     /// `LISP_COMPILE` : compile par le service, applique le changement en entier ou rien.
     fn lisp_compile(&mut self, src: &str, args: &str) -> i64 {
         let Some(mut service) = self.code_service.take() else {
@@ -1232,6 +1273,34 @@ impl Vm {
                 }
                 self.sys_result = info;
                 Ok(self.sys_result.len() as i64)
+            }
+            fs::DBG_OPEN => {
+                let src = String::from_utf8_lossy(&self.mem.read_bytes(p1, l1)?).into_owned();
+                let args = String::from_utf8_lossy(&self.mem.read_bytes(p2, l2)?).into_owned();
+                Ok(self.debug_open(&src, &args))
+            }
+            fs::DBG_COMMAND => {
+                let id = String::from_utf8_lossy(&self.mem.read_bytes(p1, l1)?)
+                    .trim()
+                    .parse::<u64>()
+                    .unwrap_or(0);
+                let cmd = String::from_utf8_lossy(&self.mem.read_bytes(p2, l2)?).into_owned();
+                Ok(match self.debuggees.get_mut(&id) {
+                    Some(d) => {
+                        let mut text = d.command(&cmd).join("\n");
+                        text.push('\n');
+                        self.sys_result = text.into_bytes();
+                        self.sys_result.len() as i64
+                    }
+                    None => -fs::ENOENT,
+                })
+            }
+            fs::DBG_CLOSE => {
+                let id = String::from_utf8_lossy(&self.mem.read_bytes(p1, l1)?)
+                    .trim()
+                    .parse::<u64>()
+                    .unwrap_or(0);
+                Ok(if self.debuggees.remove(&id).is_some() { 0 } else { -fs::ENOENT })
             }
             fs::LISP_COMPILE => {
                 let src = String::from_utf8_lossy(&self.mem.read_bytes(p1, l1)?).into_owned();

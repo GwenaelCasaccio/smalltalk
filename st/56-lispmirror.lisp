@@ -378,8 +378,36 @@
     (oop-at-put! r 1 (if (>= entry 0) (lm-word v) (st-string dbg-compile-message)))
     (prim-return! argc r)))
 
+; prims 247-249 du débogueur Lisp (étape 7 : programme dans une VM imbriquée, voir debug.lisp) :
+; 247 `LispLocalDebuggee class>>primOpen: source name: nom heap: cellules stack: cellules` →
+; numéro de session ou String (message) ; 248 `primCommand: n text: commande` → String (lignes
+; de la réponse) ou nil ; 249 `primClose: n` → booléen
+(define (lm-debug argc n)
+  (cond ((= n 247)
+         (if (and (= argc 4) (bytes-obj? (arg! argc 1)) (bytes-obj? (arg! argc 2)) (int? (arg! argc 3)) (int? (arg! argc 4))
+                  (> (int-val (arg! argc 3)) 0) (> (int-val (arg! argc 4)) 0))
+             (let ((name (strdup (oop-cstr (arg! argc 2)))) (id 0) (heap (int-val (arg! argc 3))) (stack (int-val (arg! argc 4))))
+               (set! id (dbg-session-open! name (oop-cstr (arg! argc 1)) heap stack))
+               (if (< id 0)
+                   (begin (gc-ensure! (lm-str-bytes (strlen dbg-compile-message))) (prim-return! argc (st-string dbg-compile-message)))
+                   (prim-return! argc (st-int id))))
+             0))
+        ((= n 248)
+         (if (and (= argc 2) (int? (arg! argc 1)) (bytes-obj? (arg! argc 2)))
+             (let ((r (dbg-session-command (int-val (arg! argc 1)) (oop-cstr (arg! argc 2)))))
+               (if r
+                   (begin (gc-ensure! (lm-str-bytes (strlen r))) (prim-return! argc (st-string r)))
+                   (prim-return! argc st-nil)))
+             0))
+        ((= n 249)
+         (if (and (= argc 1) (int? (arg! argc 1)))
+             (prim-return! argc (st-bool (= (dbg-session-close! (int-val (arg! argc 1))) 0)))
+             0))
+        (else 0)))
+
 (define (run-prim8! n argc)
-  (cond ((= n 246)
+  (cond ((and (>= n 247) (<= n 249)) (lm-debug argc n))
+        ((= n 246)
          (if (and (= argc 3) (bytes-obj? (arg! argc 1)) (bytes-obj? (arg! argc 2)) (int? (arg! argc 3))
                   (>= (int-val (arg! argc 3)) 1) (dbg-load!))
              (lm-compile argc)

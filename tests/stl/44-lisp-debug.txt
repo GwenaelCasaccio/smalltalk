@@ -1,0 +1,45 @@
+('ready' 'main' 'prog' 7 )
+nil
+'0'
+('step' 'main' 8 )
+('twice' 6 )
+('finish' 'main' 8 )
+true
+true
+('add' 'prog:9' )
+('break' 'main' 9 )
+1
+()
+('error division by zero' 10 )
+OrderedCollection ('8' '8' )
+'1'
+'error division by zero'
+'division by zero'
+10
+('start' 7 )
+OrderedCollection ()
+'no code at prog:99'
+'debug session closed'
+'bad:1:6: unknown variable `nope`'
+'Débogueur Lisp : prog'
+'ready · main · prog:7 · s n f c i r b · ? aide'
+9
+'step · twice · prog:6 · s n f c i r b · ? aide'
+2
+('x' )
+'step · main · prog:9 · s n f c i r b · ? aide'
+(4 5 6 7 8 9 10 )
+'Point d'arrêt : prog:9'
+('prog:9' )
+'    9 => (set! count (+ count 1))'
+'Erreur : division by zero'
+'error division by zero · main · prog:10 · s n f c i r b · ? aide'
+'   10 => (print (/ count 0))'
+'8
+8'
+'Redémarré'
+'break · main · prog:9 · s n f c i r b · ? aide'
+'Point d'arrêt retiré : prog:9'
+()
+true
+true
