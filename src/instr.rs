@@ -104,12 +104,6 @@ pub enum Instr {
     Load,
     /// `addr valeur ->` : mot de 64 bits.
     Store,
-    /// `-> valeur` : mot de 64 bits à l'adresse `a` (en octets), comme `Push(a)` puis `Load`.
-    LoadAbs(u64),
-    /// `valeur ->` : écrit le mot à l'adresse `a` ; mêmes vérifications que `Store`.
-    StoreAbs(u64),
-    /// `a -> a + k` : comme `Push(k)` puis `Add` (dépassement : `Overflow`).
-    AddImm(i64),
     /// `addr -> valeur` : 8/16/32 bits étendus par des zéros (`*U`) ou du signe (`*S`).
     Load8,
     Load16,
