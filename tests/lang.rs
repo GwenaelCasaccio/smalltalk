@@ -684,6 +684,28 @@ fn block_memory_forms() {
 }
 
 #[test]
+fn globals_and_constant_additions_use_direct_instructions() {
+    // (set! g (+ g 1)) : load_abs, add_imm, store_abs ; mêmes résultats et mêmes erreurs
+    let compiled = vm::lang::compile("(define g 5) (define (inc!) (set! g (+ g 1))) (inc!) (print g) (print (- g 2))").unwrap();
+    let listing = compiled.disasm();
+    assert!(
+        listing.contains("load_abs") && listing.contains("store_abs") && listing.contains("add_imm"),
+        "{listing}"
+    );
+    assert_eq!(
+        out("(define g 5) (set! g (+ g 1)) (print g) (print (- g 2)) (print (- 0 g))"),
+        vec![6, 4, -6]
+    );
+    assert_eq!(vm_err("(define g 9223372036854775807) (print (+ g 1))"), VmError::Overflow);
+    assert_eq!(vm_err("(define g (- 0 9223372036854775807 1)) (print (- g 1))"), VmError::Overflow);
+    // un label sur la seconde instruction empêche la fusion (boucle : relu à chaque tour)
+    assert_eq!(
+        out("(define i 0) (define s 0) (while (< i 5) (set! s (+ s i)) (set! i (+ i 1))) (print s)"),
+        vec![10]
+    );
+}
+
+#[test]
 fn arithmetic_with_overflow_fallback() {
     assert_eq!(
         out("(define big 4611686018427387904)

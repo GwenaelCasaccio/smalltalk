@@ -1518,3 +1518,29 @@ fn atomic_ops_disassemble_and_assemble() {
     let names: Vec<String> = code.iter().map(|i| i.to_string()).collect();
     assert_eq!(names, ["cas", "xchg", "fetch_add", "fetch_and", "fetch_or", "fetch_xor"]);
 }
+
+// ---- accès direct (LoadAbs, StoreAbs) et addition d'une constante (AddImm) ----
+
+#[test]
+fn load_abs_and_store_abs_access_a_fixed_address() {
+    let s = with_block([5, 7, 0, 0], vec![LoadAbs(8), StoreAbs(16), LoadAbs(0), AddImm(10), StoreAbs(24)]).unwrap();
+    assert_eq!(&s[..4], &[5, 7, 7, 15]);
+    // mêmes bornes que Load/Store : le mot doit tenir sous sp, accès non alignés permis
+    assert_eq!(with_block([1, 2, 3, 4], vec![LoadAbs(4), Pop]).map(|s| s.len()), Ok(4));
+    assert_eq!(with_block([0; 4], vec![LoadAbs(32)]), Err(VmError::BadAddress(32)));
+    assert_eq!(
+        with_block([0; 4], vec![LoadAbs(u64::MAX - 3)]),
+        Err(VmError::BadAddress(u64::MAX - 3))
+    );
+    assert_eq!(with_block([0; 4], vec![Push(1), StoreAbs(32)]), Err(VmError::BadAddress(32)));
+    assert_eq!(run_err(vec![StoreAbs(0)]), VmError::StackUnderflow);
+}
+
+#[test]
+fn add_imm_is_a_checked_addition() {
+    assert_eq!(run(vec![Push(5), AddImm(-7), Print, Halt]).output(), &[-2]);
+    assert_eq!(run(vec![Push(i64::MAX as u64), AddImm(0), Print, Halt]).output(), &[i64::MAX]);
+    assert_eq!(run_err(vec![Push(i64::MAX as u64), AddImm(1)]), VmError::Overflow);
+    assert_eq!(run_err(vec![Push(i64::MIN as u64), AddImm(-1)]), VmError::Overflow);
+    assert_eq!(run_err(vec![AddImm(1)]), VmError::StackUnderflow);
+}

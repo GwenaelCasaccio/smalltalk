@@ -78,6 +78,61 @@ impl Asm {
         self.emit(Instr::Push(v))
     }
 
+    pub fn load_abs(self, addr: u64) -> Self {
+        self.emit(Instr::LoadAbs(addr))
+    }
+
+    pub fn store_abs(self, addr: u64) -> Self {
+        self.emit(Instr::StoreAbs(addr))
+    }
+
+    pub fn add_imm(self, k: i64) -> Self {
+        self.emit(Instr::AddImm(k))
+    }
+
+    /// Fusionne des paires d'instructions voisines en une instruction de même effet (même
+    /// résultat, mêmes erreurs) : `Push(a) Load` → `LoadAbs(a)`, `Push(k) Add` → `AddImm(k)`,
+    /// `Push(k) Sub` → `AddImm(-k)` (k ≠ i64::MIN). Jamais à travers un label (la seconde
+    /// instruction d'une paire ne doit pas être une cible).
+    pub fn peephole(mut self) -> Self {
+        let targets: std::collections::HashSet<u64> = self.labels.values().copied().collect();
+        let mut out: Vec<Item> = Vec::with_capacity(self.items.len());
+        // ancien indice → nouvel indice (labels)
+        let mut remap: Vec<u64> = Vec::with_capacity(self.items.len() + 1);
+        let mut items = std::mem::take(&mut self.items).into_iter().peekable();
+        let mut i = 0u64;
+        while let Some(item) = items.next() {
+            remap.push(out.len() as u64);
+            let fused = match (&item, items.peek()) {
+                (Item::Raw(Instr::Push(k)), Some(Item::Raw(next))) if !targets.contains(&(i + 1)) => match next {
+                    Instr::Load => Some(Instr::LoadAbs(*k)),
+                    Instr::Add => Some(Instr::AddImm(*k as i64)),
+                    Instr::Sub if *k as i64 != i64::MIN => Some(Instr::AddImm((*k as i64).wrapping_neg())),
+                    _ => None,
+                },
+                _ => None,
+            };
+            match fused {
+                Some(f) => {
+                    items.next();
+                    remap.push(out.len() as u64);
+                    out.push(Item::Raw(f));
+                    i += 2;
+                }
+                None => {
+                    out.push(item);
+                    i += 1;
+                }
+            }
+        }
+        remap.push(out.len() as u64);
+        for v in self.labels.values_mut() {
+            *v = remap[*v as usize];
+        }
+        self.items = out;
+        self
+    }
+
     pub fn trap(self, code: u64) -> Self {
         self.emit(Instr::Trap(code))
     }
@@ -181,6 +236,44 @@ impl Asm {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn peephole_fuses_pushes_but_not_across_labels() {
+        use Instr::*;
+        let (code, labels) = Asm::new()
+            .push(16)
+            .load()
+            .push(3)
+            .add()
+            .push(2)
+            .sub()
+            .push(i64::MIN)
+            .sub()
+            .push(8)
+            .label("cible")
+            .load()
+            .jump("cible")
+            .label("fin")
+            .halt()
+            .peephole()
+            .build_with_labels()
+            .unwrap();
+        assert_eq!(
+            code,
+            vec![
+                LoadAbs(16),
+                AddImm(3),
+                AddImm(-2),
+                Push(i64::MIN as u64),
+                Sub,
+                Push(8),
+                Load,
+                Jump(6),
+                Halt
+            ]
+        );
+        assert_eq!((labels["cible"], labels["fin"]), (6, 8));
+    }
 
     #[test]
     fn emits_plain_instructions() {

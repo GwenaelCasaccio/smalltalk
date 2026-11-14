@@ -64,7 +64,8 @@ pub fn generate(p: &Program, layout: &Layout) -> Result<(Vec<Instr>, Symbols), A
     for (i, f) in p.functions.iter().enumerate() {
         g.function(i, f);
     }
-    let (code, labels) = g.asm.build_with_labels()?;
+    // paires d'instructions voisines fusionnées (même effet) : Push+Load, Push+Add, Push+Sub
+    let (code, labels) = g.asm.peephole().build_with_labels()?;
     let mut symbols = vec![("main".to_string(), 0)];
     symbols.extend(p.functions.iter().enumerate().map(|(i, f)| (f.name.clone(), labels[&fn_label(i)])));
     Ok((code, symbols))
@@ -129,9 +130,8 @@ impl Gen<'_> {
                 self.emit(|a| a.store_local(*k));
             }
             Expr::Set(VarRef::Global(addr), v) => {
-                self.emit(|a| a.push_u64(*addr * 8));
                 self.expr(v);
-                self.emit(Asm::store);
+                self.emit(|a| a.store_abs(*addr * 8));
             }
             Expr::If(c, t, f) => {
                 let end_l = self.fresh();
@@ -247,7 +247,7 @@ impl Gen<'_> {
                 self.emit(|a| a.push_u64(v));
             }
             Expr::Var(VarRef::Local(k)) => self.emit(|a| a.load_local(*k)),
-            Expr::Var(VarRef::Global(addr)) => self.emit(|a| a.push_u64(*addr * 8).load()),
+            Expr::Var(VarRef::Global(addr)) => self.emit(|a| a.load_abs(*addr * 8)),
             Expr::FuncAddr(i) => self.emit(|a| a.push_label(&fn_label(*i))),
             Expr::Set(..) | Expr::While(..) => {
                 self.effect(e);

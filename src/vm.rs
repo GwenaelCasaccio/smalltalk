@@ -515,6 +515,20 @@ impl Vm {
                 self.mem.write(a, v)?;
             }
             Instr::Load => self.load(8, false)?,
+            Instr::LoadAbs(a) => {
+                self.check_below_sp(a, 8)?;
+                let v = self.mem.load(a, 8)?;
+                self.push(v)?;
+            }
+            Instr::StoreAbs(a) => {
+                let v = self.pop()?;
+                self.check_below_sp(a, 8)?;
+                self.mem.store(a, 8, v)?;
+            }
+            Instr::AddImm(k) => {
+                let a = self.pop()? as i64;
+                self.push(a.checked_add(k).ok_or(VmError::Overflow)? as u64)?;
+            }
             Instr::Load8 => self.load(1, false)?,
             Instr::Load16 => self.load(2, false)?,
             Instr::Load32 => self.load(4, false)?,
