@@ -58,7 +58,7 @@ cargo run --release --bin lisp -- fact.lisp     # 2432902008176640000
 cargo run --release --bin lisp -- --disasm fact.lisp   # code de la VM généré
 ```
 
-Options : `--heap N`, `--stack N`, `--spare N`, `--no-prelude`, `--disasm`, `--trace`, `--profile`, `--debug`, `--debug-server` (voir [Inspecter, modifier et déboguer le Lisp](#inspecter-modifier-et-déboguer-le-lisp)).
+Options : `--heap N`, `--stack N`, `--spare N`, `--no-prelude`, `--disasm`, `--trace`, `--profile`, `--lisp-compiler`, `--debug`, `--debug-server` (voir [Inspecter, modifier et déboguer le Lisp](#inspecter-modifier-et-déboguer-le-lisp)).
 
 ### Le Smalltalk
 
@@ -139,6 +139,8 @@ Un bureau plein écran dans le terminal, au clavier et à la souris, avec des fe
 | **Mise au point Lisp** (M) | sessions de débogage de programmes Lisp (VM imbriquée ou autre processus) | — |
 | **Conteneurs** (C) | mondes Smalltalk isolés : création, évaluation, inspection, erreurs, navigateur | — |
 
+Le guide [`docs/bureau.md`](docs/bureau.md) présente chaque outil en détail : utilisation, raccourcis, limites.
+
 L'**inspecteur** s'ouvre depuis un Workspace (Ctrl-O), un shell ou un résultat. Le **débogueur** Smalltalk s'ouvre tout seul quand une évaluation lancée depuis un outil échoue : pile, source avec la ligne courante, variables ; Ctrl-G reprendre, Ctrl-R redémarrer le cadre choisi, Échap abandonner.
 
 ## Faire évoluer le code Smalltalk
@@ -206,6 +208,8 @@ Lisp evaluate: '(define (double x) (* 2 x)) (double 21)'.     "42"
 (Lisp functionNamed: 'floor-div') trace.                     "compte les appels ; untrace"
 Lisp useLispCompiler: true      "unités compilées par le compilateur Lisp écrit en Lisp"
 ```
+
+Le code compilé à l'exécution passe par défaut par le service de la VM, écrit en Rust (≈ 5 fois plus rapide). Le compilateur Lisp écrit en Lisp (`src/lang/lc`) produit exactement le même code, octet pour octet, et se choisit au démarrage par `st --lisp-compiler lisp` ou `lisp --lisp-compiler`, ou en cours de route par `Lisp useLispCompiler: true` / `(lc-use!)`. Le compilateur Rust compile toujours les programmes au démarrage.
 
 Dans le bureau, l'outil **Lisp (runtime)** (L) parcourt fonctions, globales et structures (d source/désassemblage, c appelants, e appelés, r références, p pile) ; la source d'une fonction s'y modifie et Ctrl-S l'installe à chaud, `t` la trace. Les fichiers `~/.st/extensions/*.lisp` sont compilés dans le runtime au démarrage.
 
@@ -317,7 +321,7 @@ build.rs        embarque st/*.lisp et st/kernel/*.st dans le binaire st
 
 ## Documentation
 
-[`AGENTS.md`](AGENTS.md) est la référence détaillée. Elle couvre :
+[`docs/bureau.md`](docs/bureau.md) est le guide du bureau et de ses outils. [`AGENTS.md`](AGENTS.md) est la référence détaillée. Elle couvre :
 - le jeu d'instructions et la convention d'appel ;
 - le Lisp ;
 - les conventions du runtime (GC, valeurs taguées, primitives) ;

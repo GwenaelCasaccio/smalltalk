@@ -29,6 +29,10 @@ Charge le noyau Smalltalk (st/kernel/*.st) puis les FILE dans l'ordre, et exécu
   --compiler C           compilateur des sources après le démarrage (fichiers, REPL, Browser,
                          modèles) : smalltalk (défaut, st/kernel/84-st*.st) ou lisp (celui du
                          runtime, ≈ 100 fois plus rapide)
+  --lisp-compiler C      compilateur des unités Lisp compilées à l'exécution (Lisp evaluate:,
+                         LispBrowser, extensions *.lisp, traces) : service (défaut, en Rust, ≈ 5
+                         fois plus rapide) ou lisp (compilateur Lisp écrit en Lisp, src/lang/lc :
+                         même code, octet pour octet ; `Lisp useLispCompiler:` en cours de route)
   --bootstrap C          compilateur du noyau quand il est chargé depuis ses sources : lisp
                          (défaut) ou smalltalk (méthodes du noyau recompilées par le compilateur
                          Smalltalk, ≈ 4 minutes ; même image, octet pour octet)
@@ -129,6 +133,7 @@ fn run() -> Result<ExitCode, String> {
     let mut rebuild_image = false;
     let mut after_smalltalk = true;
     let mut bootstrap_smalltalk = false;
+    let mut lisp_compiler = false;
     let mut args = std::env::args().skip(1);
     while let Some(a) = args.next() {
         match a.as_str() {
@@ -150,6 +155,13 @@ fn run() -> Result<ExitCode, String> {
                     Some("smalltalk") => true,
                     Some("lisp") => false,
                     _ => return Err("--compiler expects smalltalk or lisp".into()),
+                }
+            }
+            "--lisp-compiler" => {
+                lisp_compiler = match args.next().as_deref() {
+                    Some("service") => false,
+                    Some("lisp") => true,
+                    _ => return Err("--lisp-compiler expects service or lisp".into()),
                 }
             }
             "--bootstrap" => {
@@ -213,6 +225,10 @@ fn run() -> Result<ExitCode, String> {
         kdir.map_or_else(|| "nil".to_string(), |d| st_string(&d.display().to_string())),
         lisp_exe.map_or_else(|| "nil".to_string(), |p| st_string(&p.display().to_string()))
     ));
+    // compilateur des unités Lisp (avant les extensions .lisp, qui s'en servent)
+    if lisp_compiler {
+        sources.push("Lisp useLispCompiler: true.\n".to_string());
+    }
     // extensions de l'utilisateur : après le noyau, avant les fichiers
     let ext_dir = match std::env::var_os("HOME") {
         Some(h) if extensions => Some(Path::new(&h).join(".st/extensions")).filter(|d| d.is_dir()),

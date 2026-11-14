@@ -1,0 +1,410 @@
+# Le bureau et ses outils
+
+Le bureau est un environnement plein écran dans le terminal, écrit entièrement en Smalltalk (`st/kernel/9*.st`). On s'en sert au clavier et à la souris. Ce guide présente chaque outil : à quoi il sert, comment l'ouvrir et l'utiliser, et ses limites.
+
+Sommaire :
+
+- [Démarrer et se déplacer](#démarrer-et-se-déplacer)
+- [Workspace](#workspace)
+- [Inspecteur](#inspecteur)
+- [Débogueur Smalltalk](#débogueur-smalltalk)
+- [Navigateur de classes](#navigateur-de-classes)
+- [Transcript](#transcript)
+- [Shell](#shell)
+- [Éditeur de texte](#éditeur-de-texte)
+- [Plans et agenda](#plans-et-agenda)
+- [Discussion](#discussion)
+- [Objets (base)](#objets-base)
+- [Lisp (runtime)](#lisp-runtime)
+- [Mise au point Lisp](#mise-au-point-lisp)
+- [Conteneurs](#conteneurs)
+- [Limites générales](#limites-générales)
+
+## Démarrer et se déplacer
+
+```sh
+st -i --gui        # bureau directement
+st -i              # REPL, puis :gui
+```
+
+Il faut un terminal d'au moins 80 colonnes environ. Avec le protocole clavier kitty (kitty, WezTerm, Ghostty, iTerm2), toutes les combinaisons de touches sont reconnues ; sur un autre terminal, lancer avec `--no-kitty`. Sur macOS, Option doit être réglée en « Meta » pour que les raccourcis Alt fonctionnent.
+
+**Menu principal** : F10 ou Alt-M, ou le ≡ de la barre du haut. Une entrée se choisit aussi par son initiale :
+
+| Initiale | Outil |
+|---|---|
+| W | Workspace |
+| N | Navigateur de classes |
+| T | Transcript |
+| S | Shell |
+| E | Editeur de texte |
+| P / A | Plans / Agenda |
+| D | Discussion |
+| O | Objets (base) |
+| L | Lisp (runtime) |
+| M | Mise au point Lisp |
+| C | Conteneurs |
+
+**Fenêtres** :
+
+| Touche | Action |
+|---|---|
+| F1 | aide du bureau |
+| F2 | fenêtres flottantes ou en pavage |
+| F3 | agrandir / rétablir la fenêtre active |
+| F4 | fermer la fenêtre |
+| F8, Maj-F8 | fenêtre suivante / précédente |
+| Tab, Maj-Tab, F6 | vue suivante dans la fenêtre (sauf dans un texte, où Tab insère) |
+| Alt-flèches | fenêtre voisine |
+| Alt-Maj-flèches | déplacer (en pavage : échanger avec la voisine) |
+| Alt-Ctrl-flèches | redimensionner |
+| Alt-R | tourner la découpe (pavage) |
+| clic droit | menu de la fenêtre (toutes les commandes de l'outil) |
+| Ctrl-Q | quitter (confirmation si un document est modifié) |
+
+À la souris : un clic active une fenêtre ; on la déplace en tirant son titre, on la redimensionne par le coin en bas à droite, et le `×` la ferme. En pavage, on déplace la frontière entre deux fenêtres en la tirant.
+
+**Ce qu'il faut savoir** :
+
+- Le bureau tourne dans un processus Smalltalk à lui. Les calculs lancés depuis un outil (do it, commandes du shell, évaluations) tournent dans un processus à part : l'interface reste libre, et **Ctrl-C interrompt le calcul en cours** de l'outil actif. Hors calcul, Ctrl-C est une touche ordinaire (copier).
+- Une erreur dans un outil s'affiche dans la barre d'état ; le bureau continue.
+- Dans la plupart des outils, `?` ou l'entrée « Aide » du menu de la fenêtre affiche les commandes de l'outil.
+
+## Workspace
+
+**Présentation** : un éditeur de code Smalltalk pour essayer des expressions, avec une zone de sortie.
+
+**Utilisation** :
+
+| Touche | Action |
+|---|---|
+| Ctrl-D | do it : exécute la sélection, ou la ligne courante |
+| Ctrl-P | print it : insère le résultat après le code, sélectionné |
+| Ctrl-O ou Alt-I | inspect it : ouvre un inspecteur sur le résultat |
+| Ctrl-C | interrompt l'évaluation en cours |
+
+La sortie (`Transcript`, `printNl`) apparaît dans la zone du bas et sur le Transcript du bureau. Chaque Workspace garde ses propres variables d'environnement. Pendant un calcul, le titre devient `Workspace *`. Une erreur ouvre le [débogueur](#débogueur-smalltalk).
+
+**Limites** : l'éditeur est l'éditeur de texte du bureau (voir [Éditeur de texte](#éditeur-de-texte)) ; il n'y a pas de complétion du code.
+
+## Inspecteur
+
+**Présentation** : montre un objet champ par champ : `self`, les variables d'instance, puis les éléments indexés (500 au plus).
+
+**Ouvrir** : Ctrl-O dans un Workspace, « Inspecter » dans un menu du shell ou d'un résultat, ou par le code : `Inspector inspect: objet in: Desktop current`.
+
+**Utilisation** :
+
+- Entrée plonge dans le champ choisi ; ← ou Retour arrière revient en arrière.
+- La ligne du bas évalue une expression où `self` désigne l'objet inspecté.
+- Le menu propose aussi « Navigateur sur la classe ».
+
+**Limites** : la vue n'est pas mise à jour automatiquement si l'objet change ailleurs (elle l'est après une évaluation de la ligne du bas).
+
+## Débogueur Smalltalk
+
+**Présentation** : s'ouvre tout seul quand une évaluation lancée depuis un outil (Workspace, inspecteur, shell) rencontre une erreur non traitée. Il montre la pile des appels (sans la mécanique interne des exceptions), le source de la méthode choisie avec la ligne courante, et ses variables.
+
+**Utilisation** :
+
+| Touche | Action |
+|---|---|
+| Entrée (variables) | inspecter la valeur |
+| Ctrl-G | reprendre (exception reprenable seulement) |
+| Ctrl-R | redémarrer le cadre choisi (ses `ensure:` sont exécutés d'abord) |
+| Échap ou fermer la fenêtre | abandonner ; l'outil affiche l'erreur |
+
+**Limites** :
+
+- Pas de pas à pas.
+- Pas de retour non local en Smalltalk dans ce système (`^` seulement au niveau de la méthode ou d'un bloc inliné).
+- Désactivable par `Debugger enabled: false`.
+
+## Navigateur de classes
+
+**Présentation** : le Browser, organisé comme un navigateur internet. On y trouve la hiérarchie des classes, les côtés instance et classe, les sélecteurs et le source. Le champ du haut sert à la fois d'adresse et de recherche. Il garde un historique et des volets.
+
+**Utilisation** :
+
+- **Naviguer** :
+  - Ctrl-L : champ d'adresse. On y tape `Foo`, `Foo class`, `Foo>>bar` ou `Foo class>>bar` ; Tab complète.
+  - Ctrl-F : recherche. On peut taper un texte, des jokers `* ?`, `#sel` (implementors), `Foo>>motif`, ou `/texte` (cherche dans les sources).
+  - Alt-, et Alt-. : précédent et suivant.
+- **Modifier** :
+  - Ctrl-S compile le source affiché.
+  - Une définition `Super subclass: Nom [ | a b | ]`, sans méthodes, crée ou modifie la classe.
+  - Les entrées « Nouvelle méthode » et « Nouvelle classe » du menu donnent un modèle à compléter.
+- **Volets** :
+  - Alt-H : historique.
+  - Alt-C : modifications du code de la session. `d` y montre la différence ; le menu Modifications l'enregistre en changeset.
+  - Alt-F : résultats de recherche.
+- **Menu** : Senders, Implementors, supprimer la méthode ou la classe, fileOut, « Copie du système (modèle) », « Ouvrir un changeset… ».
+- **Sur un modèle** (« Copie du système ») : rien ne touche le système qui tourne. Le menu propose aussi « Vérifier le modèle », « Différences avec le système vivant » (changeset applicable) et « Bootstrap » (écrit le noyau modifié et démarre un autre `st` dessus).
+- **Sur un conteneur** (depuis l'outil [Conteneurs](#conteneurs)) : Ctrl-S compile dans le conteneur.
+
+**Limites** :
+
+- Changer la forme d'une classe du runtime (classes créées par l'amorçage Lisp) est refusé : il faut passer par un bootstrap.
+- Un bloc déjà créé par une ancienne version d'une méthode garde l'ancien code.
+- Dans un conteneur, on ne peut ni définir ni supprimer de classe depuis le navigateur.
+
+## Transcript
+
+**Présentation** : la sortie des programmes (`Transcript show:`, `printNl`…) pendant que le bureau tourne.
+
+**Limites** : la fenêtre n'affiche que les 1000 dernières lignes, et la zone de sortie d'un Workspace les 500 dernières.
+
+## Shell
+
+**Présentation** : un shell dont le langage est Smalltalk. Les commandes sont des objets : `ls`, `cd to:`, `cat file:`, `grep:in:`, `find`, `run line:`, `env`… Chaque commande tourne **en arrière-plan** dans son propre bloc, et la ligne de saisie reste libre.
+
+**Utilisation** :
+
+- Taper une commande, puis Entrée.
+- Chaque bloc a un numéro et un état (en attente, ⟳ en cours, ✓, ✗, ■ interrompu) et une durée. Son résultat est un objet réutilisable : `_3`, `_` (le dernier), `out show: 3` (tout le texte), `out kill: 3`.
+- Les résultats sont **cliquables** : noms de fichiers, résultats de `grep`, jobs. Un clic ouvre un menu d'actions, dont l'éditeur, cd, ouvrir, copier le chemin et supprimer ; un double-clic exécute la première action.
+- Au clavier :
+  - Ctrl-↑ choisit le dernier élément lié, ↑↓ se déplacent ;
+  - Entrée exécute l'action par défaut, `m` ouvre le menu, Échap revient à la saisie ;
+  - Espace plie ou déplie un bloc ;
+  - Ctrl-C interrompt le bloc choisi, ou le dernier en cours.
+- Pipes : `cat file: 'app.log' ==> grep: 'error' ==> count`.
+- Commandes qui ouvrent des outils : `edit file:`, `outline file:`, `agenda`, `chat`, `odb browse:`, `open file:`.
+- `:clear` efface les blocs finis non épinglés, `:help` donne l'aide, `ls help` l'aide d'une commande.
+
+**Limites** :
+
+- Chaque shell a son répertoire et ses variables. Une commande part avec l'état qu'il avait à son lancement : un `cd` encore en cours n'affecte pas les commandes déjà lancées.
+- Au plus 8 commandes tournent à la fois, les suivantes attendent leur tour, et seuls les 200 derniers blocs sont gardés.
+- `run tty:` (vim, less…) prend le terminal et bloque le bureau le temps du programme.
+- Les gros fichiers (plus de 1 Mo) s'affichent dans un visualiseur qui ne lit que ce qui est visible.
+
+## Éditeur de texte
+
+**Présentation** : un éditeur de fichiers texte avec coloration Smalltalk, annulation, recherche et remplacement, curseurs multiples et sélection verticale.
+
+**Ouvrir** : menu principal (E), `edit` ou `edit file: 'notes.txt'` dans un shell (un fichier absent est créé à l'enregistrement).
+
+**Utilisation** :
+
+| Touche | Action |
+|---|---|
+| Ctrl-N, Ctrl-O, Ctrl-S, F12 | nouveau, ouvrir, enregistrer, enregistrer sous |
+| Ctrl-Z, Ctrl-Y | annuler, rétablir (la frappe est regroupée par mot) |
+| Ctrl-F | barre de recherche en haut : chaque frappe cherche ; Entrée ou Ctrl-G passe à la suivante ; Alt-Entrée met un curseur sur chaque occurrence |
+| Ctrl-R | remplacer : o remplacer, n passer, t toutes les suivantes, Échap arrêter |
+| Ctrl-L | aller à une ligne |
+| Ctrl-Maj-↑ / ↓ | ajouter un curseur au-dessus / au-dessous |
+| Alt-J ou Ctrl-D | sélectionner l'occurrence suivante du mot |
+| Alt-B | sélection verticale (étendue par Maj-flèches) ; Alt-glisser à la souris |
+| Alt-clic | ajouter ou retirer un curseur |
+| Échap | revenir à un seul curseur |
+| Maj-flèches, Alt-A | sélectionner, tout sélectionner |
+| Ctrl-C, Ctrl-X, Ctrl-V | copier, couper, coller (une ligne par curseur) |
+
+Entrée reprend l'indentation de la ligne précédente (Maj-Entrée ne le fait pas). Le menu de la fenêtre donne les numéros de ligne et l'entrée « Déboguer ce fichier Lisp » (voir [Mise au point Lisp](#mise-au-point-lisp)). Le titre porte `*` si le document est modifié ; la fermeture demande alors confirmation.
+
+**Limites** :
+
+- Une colonne vaut un point de code : les caractères larges (CJK, emoji) décalent l'affichage.
+- La recherche est sensible à la casse, sur une seule ligne et sans expressions régulières.
+- Le presse-papiers est interne au bureau : ce n'est pas celui du système.
+
+## Plans et agenda
+
+**Présentation** : des plans à la org-mode (sections, tâches, notes, listes de cases, tableaux, blocs de code, liens), mais en objets Smalltalk. Un plan s'enregistre dans un fichier `.st` lisible, et l'agenda rassemble les tâches de plusieurs plans.
+
+**Ouvrir** : menu (P, A), `outline file: 'plan.st'` ou `agenda` dans un shell.
+
+**Utilisation des plans** :
+
+- **Naviguer** : Tab plie ou déplie, → ← descendent ou remontent, Maj-Tab plie ou déplie tout.
+- **Ajouter un nœud** (après le nœud choisi, majuscule = dernier enfant) : `t` tâche, `s` section, `n` note, `c` liste de cases, `i` case, `k` code, `x` tableau.
+- **Modifier** :
+  - Espace : état suivant de la tâche ; `p` priorité ; `e` échéance (AAAA-MM-JJ) ; `:` étiquettes ;
+  - Ctrl-R : renommer (F2 est pris par le bureau) ;
+  - `d` : supprimer ;
+  - Maj-↑↓ : déplacer ; Maj-→ / Maj-← : descendre / remonter d'un niveau ;
+  - Ctrl-Z / Ctrl-Y : annuler / rétablir.
+- **Détail** : Entrée y donne le focus. Une note ou un code s'y édite ; un tableau s'y modifie au clavier (Entrée édite la cellule, `o` ajoute une ligne, `a` une colonne, `d` / `x` les suppriment).
+- **Code** : Ctrl-D évalue un bloc de code. Le menu propose aussi « Évaluer tout le code du plan ».
+- **Exports** : menu Plan ▸ Exporter (texte, Markdown, HTML, Org).
+- Clic droit : toutes les actions du nœud ; `?` : l'aide générée.
+
+**Utilisation de l'agenda** :
+
+- Vues 1 à 9 : Semaine (en retard + 7 jours), À faire, Fait, Étiquettes.
+- Entrée ouvre le plan sur la tâche, Espace passe la tâche à l'état suivant, `r` recharge.
+
+**Limites** :
+
+- **Un plan lu depuis un fichier n'est pas fiable** : il est évalué dans un conteneur scellé, et son code Smalltalk s'exécute dans ce conteneur, sans voir la session. Le code `sh` demande confirmation. « Faire confiance au plan… » lève ces protections pour la session.
+- Un genre de nœud défini après le démarrage exige le chargement de confiance.
+- Le chargement prend environ 0,1 s et bloque l'interface.
+
+## Discussion
+
+**Présentation** : le client du serveur de discussion du projet (canaux, messages directs, fils, réactions, modification et suppression de ses messages, présence), sur TLS avec épinglage du certificat. Le serveur se lance avec `st examples/chat-server.st` (voir le README).
+
+**Ouvrir** : menu (D) ou `chat` dans un shell. L'outil demande le serveur, le port, le pseudo et le mot de passe (saisie masquée). À la première connexion, il demande aussi de confirmer l'empreinte du serveur.
+
+**Utilisation** :
+
+- Barre latérale : canaux (non-lus, `@` si on est mentionné), messages directs (● en ligne), + rejoindre.
+- Entrée envoie, Maj-Entrée passe à la ligne, ↑ dans une saisie vide modifie son dernier message.
+- Ctrl-↑ / Ctrl-↓ : conversation précédente / suivante ; Page↑ en haut de la liste charge les messages plus anciens.
+- Un clic sur un message ouvre son menu : répondre, réagir, voir le fil, copier, et pour ses propres messages modifier ou supprimer.
+- Commandes : `/join`, `/leave`, `/topic`, `/msg`, `/list`, `/password`, `/help`.
+
+**Limites** :
+
+- Un serveur dont l'empreinte a changé est refusé.
+- Pas de pièces jointes.
+- Le serveur limite le débit à 30 requêtes par 10 s.
+
+## Objets (base)
+
+**Présentation** : une vue en lecture seule d'une base objet (`ObjectDB`) : les clés de sa racine et leurs valeurs, avec des outils d'entretien.
+
+**Ouvrir** : menu (O) ; l'outil demande le répertoire de la base. Depuis un shell : `odb browse: 'base'`.
+
+**Utilisation** :
+
+- Entrée inspecte la valeur.
+- `r` recharge (les commits faits ailleurs apparaissent), `v` vérifie, `i` inspecte la racine.
+- Menu : statistiques, compacter… (confirmation), sauvegarder… (destination demandée).
+
+**Limites** :
+
+- La vue est en lecture seule : on modifie une base par le code, dans des transactions.
+- Le compactage exige que personne d'autre n'ait la base ouverte.
+
+## Lisp (runtime)
+
+**Présentation** : un navigateur du **Lisp qui fait tourner le Smalltalk**. On y voit les fonctions, globales et structures du runtime, avec leur source, leur désassemblage, leurs appelants et appelés, et la pile Lisp. On peut y modifier une fonction à chaud et la tracer.
+
+**Ouvrir** : menu (L).
+
+**Utilisation** : trois colonnes, sources (plus `(globales)` et `(structures)`) | éléments | texte.
+
+| Touche | Action |
+|---|---|
+| d | source / désassemblage |
+| c / e | appelants / appelés |
+| r | références (endroits qui prennent l'adresse de la fonction) |
+| i | fonctions où elle a été inlinée |
+| t | tracer / ne plus tracer (nombre d'appels dans la ligne d'état) |
+| / | aller à une fonction |
+| p | pile Lisp |
+| Entrée | inspecter (pour une globale : l'objet qu'elle désigne) |
+| Retour arrière | liste précédente |
+| Ctrl-S | dans le source d'une fonction : compiler et installer la nouvelle version |
+
+Quand une fonction est redéfinie, tous ses appels passent par la nouvelle version, et les fonctions qui l'avaient inlinée sont recompilées. La modification est notée dans le journal des sessions interactives et rejouée au démarrage suivant.
+
+**Limites** :
+
+- On travaille sur le runtime **en marche** : une fonction cassée peut arrêter la session. Pour essayer, utiliser plutôt la [Mise au point Lisp](#mise-au-point-lisp) sur un programme à part.
+- Une structure déjà déclarée ne peut pas être redéfinie.
+- La réserve de globales du runtime est limitée (1024 cellules).
+- Refusé dans un conteneur.
+
+## Mise au point Lisp
+
+**Présentation** : déboguer pas à pas un programme Lisp, isolé de la session. Il y a deux façons de le faire tourner :
+
+- **dans une VM imbriquée** : un conteneur Lisp, avec sa mémoire et son code ; rien n'est partagé avec la session ;
+- **dans un autre processus** : `lisp --debug-server`, le binaire `lisp` posé à côté de `st`.
+
+Le programme est compilé sans inlining (chaque fonction a ses points d'arrêt et son cadre), puis arrêté à sa première instruction.
+
+**Ouvrir** : menu (M). Ou bien, dans l'éditeur de texte, menu « Déboguer ce fichier Lisp » (texte de l'éditeur, VM imbriquée).
+
+**Utilisation de la liste des sessions** :
+
+| Touche | Action |
+|---|---|
+| n | nouvelle session sur un fichier, en VM imbriquée |
+| p | nouvelle session sur un fichier, dans un autre processus |
+| Entrée | ouvrir la fenêtre du débogueur (activée si elle est déjà ouverte) |
+| r | redémarrer (rouvre une session fermée) |
+| d / x | fermer / oublier la session |
+| g | relire l'état |
+
+**Utilisation de la fenêtre du débogueur** : elle montre le source avec la ligne en cours, la pile (choisir un cadre montre ses variables), les variables, la sortie et l'état.
+
+| Touche | Action |
+|---|---|
+| s | step : instruction suivante, en entrant dans les appels |
+| n | next : sans entrer dans les appels |
+| f | finish : jusqu'au retour de la fonction |
+| c | continue : jusqu'à un point d'arrêt ou la fin |
+| i | stepi : une instruction de la VM |
+| r | redémarrer depuis le début (points d'arrêt gardés) |
+| b | point d'arrêt sur la ligne du curseur |
+| a | point d'arrêt sur une fonction |
+
+Fermer la fenêtre garde la session : on la rouvre depuis la liste.
+
+**Limites** :
+
+- Chaque commande a un budget de 10 millions d'instructions ; au-delà, l'état est `budget` et `c` continue.
+- Après une erreur d'exécution, le programme reste inspectable mais ne repart que par `r`.
+- Pas de modification du code pendant la session : on modifie le fichier, puis on redémarre.
+- Le mode « autre processus » exige le binaire `lisp` à côté de `st`. En VM imbriquée, le tas et la pile du programme sont bornés.
+- Un fichier n'est lu qu'à l'ouverture de la session : un redémarrage ne le relit pas.
+
+## Conteneurs
+
+**Présentation** : des mondes Smalltalk isolés dans la même VM, chacun avec son tas, ses classes et ses globales. L'outil sert à les créer, y évaluer du code, inspecter leurs valeurs, lire leurs erreurs, parcourir et modifier leurs classes. Rien n'est partagé avec la session : tout passe par des copies de données (entiers, chaînes, symboles, tableaux). On s'en sert pour essayer du code sans risque : une erreur, une boucle sans fin ou un tas plein n'atteignent que le conteneur.
+
+**Ouvrir** : menu (C).
+
+**Utilisation** : la liste des conteneurs à gauche ; à droite, l'état, le journal des évaluations et la ligne d'évaluation.
+
+| Touche (liste) | Action |
+|---|---|
+| n | nouveau conteneur : base, taille du tas, limites |
+| Entrée | aller à la ligne d'évaluation (Entrée y évalue le code) |
+| c | continuer une évaluation suspendue |
+| Ctrl-C | interrompre l'évaluation en cours |
+| e | dernière erreur : message, classe, sortie et pile (relevée dans le conteneur, lignes comptées depuis le code tapé) |
+| i | inspecter la dernière valeur |
+| g | inspecter la valeur d'une expression |
+| b | navigateur de classes du conteneur |
+| l | limites |
+| f | charger un fichier source (classes GNU, `Eval`) |
+| r | remettre à zéro depuis sa base |
+| d | oublier le conteneur |
+
+- **Bases** :
+  - `clone` : copie de la session au moment de la création ;
+  - `modele` : modèle propre fait au démarrage, sans les données de la session ;
+  - `bac` : noyau réduit, démarré à vide, plus la réflexion ; ni fichiers, ni terminal, ni bureau.
+- **Limites**, en une ligne `clé=valeur` (0 = aucune) :
+  - `lisp=` mémoire Lisp en octets ; au-delà, le conteneur meurt ;
+  - `temps=` ms par évaluation ; au-delà, elle est suspendue ;
+  - `sortie=` octets ; au-delà, la sortie est tronquée ;
+  - `réponse=` octets copiés vers la session ;
+  - `source=` taille du code ;
+  - `scellé=oui|non` : plus de modification de classes, de méthodes ni de globales.
+- **Évaluation** : elle tourne par tranches en tâche de fond. Au-delà de 30 s, elle est suspendue, et `c` la reprend.
+- **Inspecteur d'un conteneur** : Entrée descend dans un champ, ← remonte. Dans sa ligne du bas, `it` désigne l'objet inspecté.
+- **Navigateur d'un conteneur** : c'est le navigateur habituel, mais Ctrl-S compile dans le conteneur ; c'est refusé s'il est scellé.
+
+**Limites** :
+
+- Pas de pas à pas dans un conteneur : une erreur donne son message et sa pile, mais le débogueur ne s'y ouvre pas.
+- Une nouvelle évaluation, ou une requête du navigateur ou de l'inspecteur, **abandonne une évaluation suspendue**.
+- Dans un conteneur scellé, les valeurs ne sont pas gardées : rien à inspecter.
+- Le terminal, les fichiers, le réseau, les programmes, les interruptions et les `Delay` y sont refusés, et on ne peut pas créer de conteneur dans un conteneur.
+- La mémoire d'un conteneur n'est pas rendue quand on l'oublie.
+- Les conteneurs ne sont pas gardés dans l'image : ils disparaissent à la fin de la session.
+- Le navigateur ne peut ni définir ni supprimer de classe ; pour cela, utiliser `f` (charger un source) ou l'évaluation.
+
+## Limites générales
+
+- Le Smalltalk est interprété deux fois (un interpréteur de bytecodes écrit en Lisp, lui-même compilé pour la VM) : compter environ 30 µs par envoi de message. Une touche dans la fenêtre active coûte environ 20 ms, un redessin complet environ 60 ms.
+- Pas de flottants, pas de grands entiers (`21 factorial` déborde) et pas de retour non local.
+- Le texte affiché dans le bureau est filtré : aucune séquence d'échappement ne peut atteindre le terminal. La sortie du REPL, elle, ne l'est pas, car elle porte les couleurs du shell.
+- Les tests du bureau (`tests/tui.rs`, `tests/stl/*.st`) donnent des exemples d'utilisation pilotés au clavier.

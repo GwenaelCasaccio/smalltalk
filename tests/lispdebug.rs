@@ -186,3 +186,38 @@ fn the_lisp_sessions_tool_debugs_a_program_in_another_process() {
     );
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn the_lisp_cli_compiles_live_code_with_either_compiler() {
+    // `lisp --lisp-compiler` : le code compilé à l'exécution passe par le compilateur Lisp écrit en
+    // Lisp ; mêmes résultats et mêmes messages d'erreur que par le service de la VM, erreurs du
+    // programme toujours attribuées à son fichier
+    let dir = temp_dir("lc-cli");
+    std::fs::write(
+        dir.join("live.lisp"),
+        "(define (sq x) (* x x))
+(define (twice x) (+ (sq x) (sq x)))
+(print (twice 3))
+(print (dbg-eval \"u1\" \"(define (sq x) (+ x 100)) (twice 3)\"))
+(print (twice 3))
+(print (dbg-compile! \"u2\" \"(define (bad) nope)\"))
+(put-str dbg-compile-message) (putchar 10)
+(print (if (= dbg-compiler 0) 0 1))
+",
+    )
+    .unwrap();
+    std::fs::write(dir.join("bad.lisp"), "(print 1)\n(print nope)\n").unwrap();
+    let (service, err, code) = lisp(&["live.lisp"], &dir, "");
+    assert_eq!(code, Some(0), "{err}");
+    let (lc, err, code) = lisp(&["--lisp-compiler", "live.lisp"], &dir, "");
+    assert_eq!(code, Some(0), "{err}");
+    assert_eq!(service, "18\n206\n206\n-1\nu2:1:15: unknown variable `nope`\n0\n");
+    assert_eq!(lc, "18\n206\n206\n-1\nu2:1:15: unknown variable `nope`\n1\n");
+    let (_, err, code) = lisp(&["--lisp-compiler", "bad.lisp"], &dir, "");
+    assert_eq!(code, Some(1));
+    assert!(err.starts_with("bad.lisp:2:8: unknown variable `nope`"), "{err}");
+    let (_, err, code) = lisp(&["--lisp-compiler", "--no-prelude", "bad.lisp"], &dir, "");
+    assert_eq!(code, Some(1));
+    assert!(err.contains("needs the prelude"), "{err}");
+    let _ = std::fs::remove_dir_all(&dir);
+}

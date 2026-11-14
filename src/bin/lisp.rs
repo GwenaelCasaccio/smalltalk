@@ -11,6 +11,11 @@ Compile les FILE comme un seul programme (dans l'ordre) et l'exécute ; chaque `
   --stack CELLS  taille de la pile en cellules u64 (défaut : 4194304)
   --spare CELLS  réserve de globales pour le code compilé à l'exécution (dbg-compile!,
                  dbg-eval ; défaut : 256)
+  --lisp-compiler
+                 le code compilé à l'exécution (dbg-compile!, dbg-eval, dbg-trace!) passe par le
+                 compilateur Lisp écrit en Lisp (src/lang/lc, ajouté au programme) au lieu du
+                 service de la VM (en Rust, ≈ 5 fois plus rapide) ; même code, octet pour octet.
+                 Tas d'au moins 4194304 cellules (le compilateur y garde ses tables)
   --no-prelude   ne pas charger la bibliothèque standard
   --disasm       affiche le code généré (avec noms de fonctions) sans l'exécuter
   --trace        écrit sur stderr chaque instruction exécutée (ip, instruction, haut de pile)
@@ -54,6 +59,7 @@ fn main() -> ExitCode {
     let (mut disasm, mut trace, mut profile) = (false, false, false);
     // 0 : exécution ; 1 : débogueur (invite) ; 2 : serveur de débogage
     let mut debug = 0u8;
+    let mut lisp_compiler = false;
     let mut files: Vec<String> = Vec::new();
     let mut args = std::env::args().skip(1);
     while let Some(a) = args.next() {
@@ -76,6 +82,10 @@ fn main() -> ExitCode {
             }
             "--profile" => {
                 profile = true;
+                Ok(())
+            }
+            "--lisp-compiler" => {
+                lisp_compiler = true;
                 Ok(())
             }
             "--debug" => {
@@ -121,7 +131,19 @@ fn main() -> ExitCode {
             return ExitCode::from(1);
         }
     }
-    let named: Vec<(&str, &str)> = files.iter().map(String::as_str).zip(sources.iter().map(String::as_str)).collect();
+    let mut named: Vec<(&str, &str)> = files.iter().map(String::as_str).zip(sources.iter().map(String::as_str)).collect();
+    if lisp_compiler {
+        if !opts.prelude {
+            eprintln!("error: --lisp-compiler needs the prelude");
+            return ExitCode::from(1);
+        }
+        // le compilateur Lisp et son activation, avant le programme (qui peut compiler dès le début)
+        let mut v: Vec<(&str, &str)> = vm::lang::LISP_COMPILER.to_vec();
+        v.push(("<lisp-compiler>", "(lc-use!)\n"));
+        v.extend(named);
+        named = v;
+        opts.heap_cells = opts.heap_cells.max(1 << 22);
+    }
     let compiled = match compile_named(&named, &opts) {
         Ok(c) => c,
         Err(e) => {

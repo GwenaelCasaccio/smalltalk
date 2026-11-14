@@ -47,7 +47,7 @@ jobs:
           name="vm-${GITHUB_REF_NAME}-${{ matrix.target }}"
           mkdir -p "dist/$name"
           cp target/release/vm target/release/lisp target/release/st "dist/$name/"
-          cp -R examples README.md AGENTS.md "dist/$name/"
+          cp -R examples docs README.md AGENTS.md "dist/$name/"
           tar -C dist -czf "dist/$name.tar.gz" "$name"
           echo "ARCHIVE=dist/$name.tar.gz" >> "$GITHUB_ENV"
       - uses: actions/upload-artifact@v4
