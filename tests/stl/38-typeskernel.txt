@@ -1,0 +1,40 @@
+true
+()
+true
+('T' )
+'at: Integer -> Integer'
+'at: Integer -> Character'
+', String -> String'
+'first -> String'
+'first -> Integer'
+'at: Symbol -> Integer'
+'keys -> Array<Symbol>'
+'do: [:Integer | any] -> Dictionary<Symbol, Integer>'
+'+ Integer -> Integer'
+'max: Date -> Date'
+'new -> OrderedCollection'
+'today -> Date'
+'key -> String'
+'nil'
+'printString -> String'
+'x -> Integer'
+'x: Integer y: Integer -> TkPoint'
+('Array<Integer>' 'Collection<Integer>' true )
+('Array<Integer>' 'SequenceableCollection<Number>' true )
+('Array<String>' 'Collection<Integer>' false )
+('Interval' 'SequenceableCollection<Integer>' true )
+('Interval' 'Collection<String>' false )
+('String' 'SequenceableCollection<Character>' true )
+('Symbol' 'String' true )
+('String' 'Symbol' false )
+('Integer' 'Comparable<Integer>' true )
+('String' 'Comparable<String>' true )
+('Integer' 'Comparable<String>' false )
+('SmallInteger' 'Magnitude' true )
+('Dictionary<Symbol, Integer>' 'Collection<Integer>' true )
+('True' 'Boolean' true )
+('OrderedCollection<Integer>' 'Array<Integer>' false )
+('TkPoint' '{ x -> Integer }' true )
+('Date' 'Comparable<Date>' true )
+true
+false

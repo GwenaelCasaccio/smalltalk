@@ -1,0 +1,193 @@
+"Typage structurel graduel, étape 4 : déclarations de types du noyau, séparées de son code (comme
+ les fichiers .d.ts de TypeScript). Une déclaration est une sous-classe de TypeDeclarations dont
+ declareIn: applique des signatures écrites à un environnement :
+   env class: 'Array<T>' super: 'ArrayedCollection<T>' sigs: #('at: Integer -> T' …)
+   env class: 'String' sigs: #(…)          (superclasse : celle du système vivant)
+   env classSide: 'Date' sigs: #('today -> Date')
+   env protocol: 'Comparable<T>' sigs: #('< T -> Boolean')
+ TypeEnvironment standard = environnement vivant + toutes les déclarations (sous-classes de
+ TypeDeclarations, par ordre de nom), gardé jusqu'à TypeEnvironment resetStandard. Une
+ déclaration ne dit rien de l'exécution : un message déclaré doit exister (tests/stl/38-typeskernel.st
+ le vérifie pour le noyau). Les paramètres de type d'une méthode (detect:ifNone: -> T | R) viennent
+ à l'étape 6 : en attendant, any."
+
+Object subclass: TypeDeclarations [
+  declareIn: anEnvironment [ ^self subclassResponsibility ]
+  "toutes les déclarations du système, dans l'ordre de leur nom"
+  TypeDeclarations class >> all [
+    ^(self allSubclasses asArray sort: [:a :b | a name <= b name]; yourself) collect: [:c | c new]
+  ]
+]
+
+TypeEnvironment extend [
+  "nom écrit avec ses paramètres : 'Dictionary<K, V>' → #('Dictionary' #('K' 'V'))"
+  splitName: aString [
+    | t |
+    t := TypeParser parse: aString.
+    (t isRef and: [t args allSatisfy: [:a | a isRef and: [a args isEmpty]]]) ifFalse: [^TypeSyntaxError new signal: 'class name expected: ' , aString].
+    ^{t name. t args collect: [:a | a name]}
+  ]
+  class: aName super: superString sigs: sigStrings [
+    | p |
+    p := self splitName: aName.
+    self declareClass: (p at: 1) superclass: superString params: (p at: 2).
+    sigStrings do: [:s | self declare: s in: (p at: 1)]
+  ]
+  class: aName sigs: sigStrings [
+    | p info |
+    p := self splitName: aName.
+    info := self ensureClass: (p at: 1).
+    (p at: 2) isEmpty ifFalse: [info params: (p at: 2)].
+    sigStrings do: [:s | self declare: s in: (p at: 1)]
+  ]
+  classSide: aName sigs: sigStrings [ sigStrings do: [:s | self declare: s in: aName meta: true] ]
+  protocol: aName sigs: sigStrings [
+    | p |
+    p := self splitName: aName.
+    ^self declareProtocol: (p at: 1) params: (p at: 2) type: '{ ' , (sigStrings inject: '' into: [:a :s | a isEmpty ifTrue: [s] ifFalse: [a , '; ' , s]]) , ' }'
+  ]
+  "applique des déclarations (TypeDeclarations)"
+  load: someDeclarations [ someDeclarations do: [:d | d declareIn: self] ]
+]
+
+TypeEnvironment class extend [
+  standard [ ^Standard ifNil: [Standard := self live load: TypeDeclarations all; yourself] ]
+  resetStandard [ Standard := nil ]
+]
+
+TypeDeclarations subclass: KernelTypes [
+  declareIn: env [
+    self objects: env.
+    self booleans: env.
+    self numbers: env.
+    self strings: env.
+    self collections: env.
+    self blocks: env.
+    self streams: env.
+    self exceptions: env.
+    self dates: env
+  ]
+  objects: env [
+    env class: 'Object' sigs: #(
+      '= any -> Boolean' '~= any -> Boolean' '== any -> Boolean' '~~ any -> Boolean' 'hash -> Integer' 'identityHash -> Integer'
+      'class -> any' 'isNil -> Boolean' 'notNil -> Boolean' 'isKindOf: any -> Boolean' 'isMemberOf: any -> Boolean'
+      'respondsTo: Symbol -> Boolean' 'isString -> Boolean' 'isSymbol -> Boolean' 'isNumber -> Boolean' 'isInteger -> Boolean'
+      'isCharacter -> Boolean' 'isArray -> Boolean' 'isClass -> Boolean'
+      'printString -> String' 'displayString -> String' 'printOn: Stream -> self' 'printNl -> self' 'displayNl -> self'
+      'copy -> self' 'shallowCopy -> self' 'yourself -> self' 'error: String -> never' 'subclassResponsibility -> never'
+      'halt -> self' 'perform: Symbol -> any' 'perform: Symbol with: any -> any' 'instVarAt: Integer -> any'
+      'instVarAt: Integer put: any -> any' 'basicSize -> Integer' 'basicAt: Integer -> any' 'basicAt: Integer put: any -> any'
+      'ifNil: [any] -> any' 'ifNotNil: [:self | any] -> any' 'ifNil: [any] ifNotNil: [:self | any] -> any' 'assert: Boolean -> self').
+    env classSide: 'Object' sigs: #('new -> instance' 'new: Integer -> instance' 'basicNew -> instance' 'basicNew: Integer -> instance'
+      'name -> String' 'superclass -> any' 'selectors -> any' 'canUnderstand: Symbol -> Boolean' 'inheritsFrom: any -> Boolean'
+      'instanceVariableNames: String -> self' 'compile: String -> any').
+    env class: 'UndefinedObject' sigs: #('isNil -> Boolean' 'notNil -> Boolean' 'printOn: Stream -> self')
+  ]
+  booleans: env [
+    env class: 'Boolean' sigs: #('& Boolean -> Boolean' '| Boolean -> Boolean' 'not -> Boolean' 'and: [Boolean] -> Boolean'
+      'or: [Boolean] -> Boolean' 'xor: Boolean -> Boolean' 'ifTrue: [any] -> any' 'ifFalse: [any] -> any'
+      'ifTrue: [any] ifFalse: [any] -> any' 'ifFalse: [any] ifTrue: [any] -> any' 'displayString -> String')
+  ]
+  numbers: env [
+    env protocol: 'Comparable<T>' sigs: #('< T -> Boolean' '<= T -> Boolean' '> T -> Boolean' '>= T -> Boolean').
+    env class: 'Magnitude' sigs: #('< self -> Boolean' '<= self -> Boolean' '> self -> Boolean' '>= self -> Boolean'
+      'between: self and: self -> Boolean' 'max: self -> self' 'min: self -> self').
+    env class: 'Number' sigs: #('< Number -> Boolean' '<= Number -> Boolean' '> Number -> Boolean' '>= Number -> Boolean'
+      'max: Number -> Number' 'min: Number -> Number' 'between: Number and: Number -> Boolean'
+      'abs -> Number' 'negated -> Number' 'squared -> Number' 'sign -> Integer' 'isZero -> Boolean' 'negative -> Boolean'
+      'positive -> Boolean' 'strictlyPositive -> Boolean' 'to: Number -> Interval' 'to: Number by: Number -> Interval'
+      'to: Number do: [:Integer | any] -> self' 'to: Number by: Number do: [:Integer | any] -> self').
+    env class: 'Integer' sigs: #('+ Integer -> Integer' '- Integer -> Integer' '* Integer -> Integer' '/ Integer -> Integer'
+      '// Integer -> Integer' '\\ Integer -> Integer' 'rem: Integer -> Integer' 'quo: Integer -> Integer'
+      '< Integer -> Boolean' '<= Integer -> Boolean' '> Integer -> Boolean' '>= Integer -> Boolean'
+      'max: Integer -> Integer' 'min: Integer -> Integer' 'between: Integer and: Integer -> Boolean'
+      'abs -> Integer' 'negated -> Integer' 'squared -> Integer' 'gcd: Integer -> Integer' 'lcm: Integer -> Integer'
+      'factorial -> Integer' 'raisedTo: Integer -> Integer' 'even -> Boolean' 'odd -> Boolean' 'isPrime -> Boolean'
+      'bitAnd: Integer -> Integer' 'bitOr: Integer -> Integer' 'bitXor: Integer -> Integer' 'bitShift: Integer -> Integer'
+      'asCharacter -> Character' 'asInteger -> Integer' 'timesRepeat: [any] -> self' 'printString: Integer -> String'
+      'printString -> String' 'printPaddedWith: Character to: Integer -> String' 'radix: Integer -> String').
+    env classSide: 'SmallInteger' sigs: #('maxVal -> Integer' 'minVal -> Integer').
+    env classSide: 'Integer' sigs: #('readFrom: String radix: Integer -> Integer | nil').
+    env class: 'Character' sigs: #('< Character -> Boolean' 'value -> Integer' 'asInteger -> Integer' 'asCharacter -> Character'
+      'asUppercase -> Character' 'asLowercase -> Character' 'isDigit -> Boolean' 'isLetter -> Boolean' 'isUppercase -> Boolean'
+      'isLowercase -> Boolean' 'isSeparator -> Boolean' 'isVowel -> Boolean' 'digitValue -> Integer').
+    env classSide: 'Character' sigs: #('value: Integer -> Character' 'cr -> Character' 'nl -> Character' 'space -> Character' 'tab -> Character')
+  ]
+  strings: env [
+    env class: 'String' super: 'ArrayedCollection<Character>' sigs: #(', String -> String' '= any -> Boolean'
+      '< String -> Boolean' '<= String -> Boolean' '> String -> Boolean' '>= String -> Boolean'
+      'size -> Integer' 'at: Integer -> Character' 'at: Integer put: Character -> Character' 'isEmpty -> Boolean'
+      'includes: Character -> Boolean' 'includesSubstring: String -> Boolean' 'startsWith: String -> Boolean'
+      'endsWith: String -> Boolean' 'indexOfSubstring: String -> Integer' 'indexOfSubstring: String startingAt: Integer -> Integer'
+      'occurrencesOfString: String -> Integer' 'asSymbol -> Symbol' 'asString -> String' 'asNumber -> Integer | nil'
+      'asInteger -> Integer | nil' 'asUppercase -> String' 'asLowercase -> String' 'trimSeparators -> String'
+      'splitOn: Character -> OrderedCollection<String>' 'splitLines -> Array<String>' 'substrings -> Array<String>'
+      'padLeft: Integer -> String' 'padRight: Integer -> String' 'quotedLiteral -> String' 'withoutAnsi -> String'
+      'copyFrom: Integer to: Integer -> String' 'reversed -> String' 'displayString -> String' 'printString -> String').
+    env classSide: 'String' sigs: #('new: Integer withAll: Character -> instance').
+    env class: 'Symbol' sigs: #('numArgs -> Integer' 'asString -> String' 'asSymbol -> Symbol' 'symbolLiteral -> String')
+  ]
+  collections: env [
+    env class: 'Collection<T>' super: 'Object' sigs: #('size -> Integer' 'isEmpty -> Boolean' 'notEmpty -> Boolean'
+      'do: [:T | any] -> self' 'select: [:T | Boolean] -> Collection<T>' 'reject: [:T | Boolean] -> Collection<T>'
+      'collect: [:T | any] -> Collection<any>' 'detect: [:T | Boolean] -> T' 'detect: [:T | Boolean] ifNone: [any] -> any'
+      'includes: any -> Boolean' 'inject: any into: [:any :T | any] -> any' 'allSatisfy: [:T | Boolean] -> Boolean'
+      'anySatisfy: [:T | Boolean] -> Boolean' 'count: [:T | Boolean] -> Integer' 'anyOne -> T'
+      'asArray -> Array<T>' 'asOrderedCollection -> OrderedCollection<T>' 'do: [:T | any] separatedBy: [any] -> self'
+      'max -> T' 'min -> T').
+    env class: 'SequenceableCollection<T>' super: 'Collection<T>' sigs: #('first -> T' 'last -> T' ', SequenceableCollection<T> -> self'
+      'indexOf: any -> Integer' 'copyFrom: Integer to: Integer -> self' 'reversed -> self' 'reverse -> self'
+      'doWithIndex: [:T :Integer | any] -> self' 'keysAndValuesDo: [:Integer :T | any] -> self' 'reverseDo: [:T | any] -> self'
+      'with: SequenceableCollection<any> do: [:T :any | any] -> self' 'sort -> self' 'sort: [:T :T | Boolean] -> self'
+      'findFirstIndex: [:T | Boolean] -> Integer' 'collect: [:T | any] -> Array<any>').
+    env class: 'ArrayedCollection<T>' super: 'SequenceableCollection<T>' sigs: #('size -> Integer' 'at: Integer -> T' 'at: Integer put: T -> T').
+    env classSide: 'ArrayedCollection' sigs: #('new: Integer -> instance' 'with: any -> instance' 'with: any with: any -> instance'
+      'with: any with: any with: any -> instance' 'new: Integer withAll: any -> instance').
+    env class: 'Array<T>' super: 'ArrayedCollection<T>' sigs: #('at: Integer ifAbsent: [any] -> any' 'atAllPut: T -> self').
+    env class: 'OrderedCollection<T>' super: 'SequenceableCollection<T>' sigs: #('add: T -> T' 'addFirst: T -> T' 'addLast: T -> T'
+      'addAll: Collection<T> -> Collection<T>' 'add: T beforeIndex: Integer -> T' 'at: Integer -> T' 'at: Integer put: T -> T'
+      'remove: any -> T' 'remove: any ifAbsent: [any] -> any' 'removeFirst -> T' 'removeLast -> T' 'removeIndex: Integer -> T'
+      'removeAll -> self' 'size -> Integer' 'collect: [:T | any] -> OrderedCollection<any>').
+    env class: 'Interval' super: 'SequenceableCollection<Integer>' sigs: #('at: Integer -> Integer' 'size -> Integer').
+    env classSide: 'Interval' sigs: #('from: Integer to: Integer by: Integer -> Interval').
+    env class: 'Dictionary<K, V>' super: 'Collection<V>' sigs: #('at: K -> V' 'at: K put: V -> V' 'at: K ifAbsent: [any] -> any'
+      'at: K ifAbsentPut: [V] -> V' 'includesKey: K -> Boolean' 'removeKey: K -> V' 'removeKey: K ifAbsent: [any] -> any'
+      'keys -> Array<K>' 'values -> Array<V>' 'keysAndValuesDo: [:K :V | any] -> self' 'keysDo: [:K | any] -> self'
+      'associationsDo: [:Association<K, V> | any] -> self' 'size -> Integer').
+    env class: 'Set<T>' super: 'Collection<T>' sigs: #('add: T -> T' 'addAll: Collection<T> -> Collection<T>' 'remove: T -> T'
+      'remove: T ifAbsent: [any] -> any' 'includes: any -> Boolean' 'size -> Integer').
+    env class: 'Association<K, V>' super: 'Object' sigs: #('key -> K' 'value -> V' 'value: V -> V').
+    env classSide: 'Association' sigs: #('key: any value: any -> Association<any, any>')
+  ]
+  blocks: env [
+    env class: 'BlockClosure' sigs: #('numArgs -> Integer' 'value -> any' 'value: any -> any' 'value: any value: any -> any'
+      'value: any value: any value: any -> any' 'valueWithArguments: Array<any> -> any' 'whileTrue: [any] -> nil'
+      'whileFalse: [any] -> nil' 'whileTrue -> nil' 'whileFalse -> nil' 'repeat -> never' 'ensure: [any] -> any'
+      'ifCurtailed: [any] -> any' 'on: any do: [:Exception | any] -> any' 'fork -> any' 'newProcess -> any')
+  ]
+  streams: env [
+    env class: 'Stream' sigs: #('nextPut: any -> any' 'nextPutAll: any -> any' 'print: any -> self' 'display: any -> self'
+      'cr -> self' 'nl -> self' 'space -> self' 'tab -> self' '<< any -> self').
+    env class: 'WriteStream' sigs: #('contents -> any' 'reset -> self' 'isEmpty -> Boolean' 'size -> Integer').
+    env classSide: 'WriteStream' sigs: #('on: any -> WriteStream' 'with: any -> WriteStream').
+    env class: 'ReadStream' sigs: #('next -> any' 'peek -> any' 'atEnd -> Boolean' 'skip: Integer -> self' 'upToEnd -> any').
+    env classSide: 'ReadStream' sigs: #('on: any -> ReadStream').
+    env class: 'TextCollector' sigs: #('show: String -> self' 'showCr: String -> self' 'display: any -> self' 'print: any -> self'
+      'nextPutAll: String -> self' 'flush -> self')
+  ]
+  exceptions: env [
+    env class: 'Exception' sigs: #('messageText -> String' 'messageText: String -> self' 'description -> String' 'signal -> any'
+      'signal: String -> any' 'return: any -> never' 'retry -> never' 'resume: any -> never' 'pass -> never' 'isResumable -> Boolean').
+    env classSide: 'Exception' sigs: #('signal -> any' 'signal: String -> any' 'new -> instance')
+  ]
+  dates: env [
+    env class: 'Date' sigs: #('year -> Integer' 'month -> Integer' 'day -> Integer' 'dayOfWeek -> Integer' 'dayOfYear -> Integer'
+      'days -> Integer' 'dayName -> String' 'monthName -> String' 'isoString -> String' 'longString -> String'
+      'isLeapYear -> Boolean' 'isWeekend -> Boolean' 'isToday -> Boolean' 'daysInMonth -> Integer'
+      '+ Integer -> Date' 'addDays: Integer -> Date' 'addWeeks: Integer -> Date' 'addMonths: Integer -> Date'
+      'addYears: Integer -> Date' 'daysUntil: Date -> Integer' 'firstOfMonth -> Date' 'lastOfMonth -> Date'
+      'startOfWeek -> Date' '< Date -> Boolean').
+    env classSide: 'Date' sigs: #('today -> Date' 'year: Integer month: Integer day: Integer -> Date' 'fromDays: Integer -> Date'
+      'fromString: String -> Date | nil' 'isLeapYear: Integer -> Boolean' 'daysInMonth: Integer year: Integer -> Integer')
+  ]
+]

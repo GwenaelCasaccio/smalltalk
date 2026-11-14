@@ -61,7 +61,7 @@ Object subclass: TyContext [
 
 Object subclass: TypeEnvironment [
   | classes protocols live assuming |
-  Live := nil.
+  Standard := nil.
   TypeEnvironment class >> new [ ^super new init ]
   "environnement sur le système qui tourne (hiérarchie, messages compris) ; sans déclarations"
   TypeEnvironment class >> live [ ^self new useLiveClasses: true; yourself ]
