@@ -69,7 +69,7 @@ TypeDeclarations subclass: KernelTypes [
   ]
   objects: env [
     env class: 'Object' sigs: #(
-      '= any -> Boolean' '~= any -> Boolean' '== any -> Boolean' '~~ any -> Boolean' 'hash -> Integer' 'identityHash -> Integer'
+      '= any -> Boolean' '~= any -> Boolean' '-> any -> Association<self, any>' '== any -> Boolean' '~~ any -> Boolean' 'hash -> Integer' 'identityHash -> Integer'
       'class -> any' 'isNil -> Boolean' 'notNil -> Boolean' 'isKindOf: any -> Boolean' 'isMemberOf: any -> Boolean'
       'respondsTo: Symbol -> Boolean' 'isString -> Boolean' 'isSymbol -> Boolean' 'isNumber -> Boolean' 'isInteger -> Boolean'
       'isCharacter -> Boolean' 'isArray -> Boolean' 'isClass -> Boolean'
@@ -81,6 +81,9 @@ TypeDeclarations subclass: KernelTypes [
     env classSide: 'Object' sigs: #('new -> instance' 'new: Integer -> instance' 'basicNew -> instance' 'basicNew: Integer -> instance'
       'name -> String' 'superclass -> any' 'selectors -> any' 'canUnderstand: Symbol -> Boolean' 'inheritsFrom: any -> Boolean'
       'instanceVariableNames: String -> self' 'compile: String -> any').
+    env class: 'Behavior' sigs: #('name -> String' 'superclass -> any' 'selectors -> any' 'instanceClass -> any'
+      'includesSelector: Symbol -> Boolean' 'sourceCodeAt: Symbol -> String | nil' 'compile: String -> any'
+      'canUnderstand: Symbol -> Boolean' 'inheritsFrom: any -> Boolean' 'isMeta -> Boolean').
     env class: 'UndefinedObject' sigs: #('isNil -> Boolean' 'notNil -> Boolean' 'printOn: Stream -> self')
   ]
   booleans: env [
@@ -135,8 +138,9 @@ TypeDeclarations subclass: KernelTypes [
       'anySatisfy: [:T | Boolean] -> Boolean' 'count: [:T | Boolean] -> Integer' 'anyOne -> T'
       'asArray -> Array<T>' 'asOrderedCollection -> OrderedCollection<T>' 'do: [:T | any] separatedBy: [any] -> self'
       'max -> T' 'min -> T').
-    env class: 'SequenceableCollection<T>' super: 'Collection<T>' sigs: #('first -> T' 'last -> T' ', SequenceableCollection<T> -> self'
-      'indexOf: any -> Integer' 'copyFrom: Integer to: Integer -> self' 'reversed -> self' 'reverse -> self'
+    env class: 'SequenceableCollection<T>' super: 'Collection<T>' sigs: #('first -> T' 'last -> T' ', SequenceableCollection<T> -> SequenceableCollection<T>'
+      'at: Integer -> T' 'indexOf: any -> Integer' 'copyFrom: Integer to: Integer -> SequenceableCollection<T>'
+      'reversed -> SequenceableCollection<T>' 'reverse -> SequenceableCollection<T>'
       'doWithIndex: [:T :Integer | any] -> self' 'keysAndValuesDo: [:Integer :T | any] -> self' 'reverseDo: [:T | any] -> self'
       'with: SequenceableCollection<any> do: [:T :any | any] -> self' 'sort -> self' 'sort: [:T :T | Boolean] -> self'
       'findFirstIndex: [:T | Boolean] -> Integer' 'collect: [:T | any] -> Array<any>').
@@ -152,17 +156,17 @@ TypeDeclarations subclass: KernelTypes [
     env classSide: 'Interval' sigs: #('from: Integer to: Integer by: Integer -> Interval').
     env class: 'Dictionary<K, V>' super: 'Collection<V>' sigs: #('at: K -> V' 'at: K put: V -> V' 'at: K ifAbsent: [any] -> any'
       'at: K ifAbsentPut: [V] -> V' 'includesKey: K -> Boolean' 'removeKey: K -> V' 'removeKey: K ifAbsent: [any] -> any'
-      'keys -> Array<K>' 'values -> Array<V>' 'keysAndValuesDo: [:K :V | any] -> self' 'keysDo: [:K | any] -> self'
+      'keys -> OrderedCollection<K>' 'values -> OrderedCollection<V>' 'keysAndValuesDo: [:K :V | any] -> self' 'keysDo: [:K | any] -> self'
       'associationsDo: [:Association<K, V> | any] -> self' 'size -> Integer').
     env class: 'Set<T>' super: 'Collection<T>' sigs: #('add: T -> T' 'addAll: Collection<T> -> Collection<T>' 'remove: T -> T'
       'remove: T ifAbsent: [any] -> any' 'includes: any -> Boolean' 'size -> Integer').
-    env class: 'Association<K, V>' super: 'Object' sigs: #('key -> K' 'value -> V' 'value: V -> V').
+    env class: 'Association<K, V>' super: 'Object' sigs: #('key -> K' 'value -> V' 'value: V -> self').
     env classSide: 'Association' sigs: #('key: any value: any -> Association<any, any>')
   ]
   blocks: env [
     env class: 'BlockClosure' sigs: #('numArgs -> Integer' 'value -> any' 'value: any -> any' 'value: any value: any -> any'
       'value: any value: any value: any -> any' 'valueWithArguments: Array<any> -> any' 'whileTrue: [any] -> nil'
-      'whileFalse: [any] -> nil' 'whileTrue -> nil' 'whileFalse -> nil' 'repeat -> never' 'ensure: [any] -> any'
+      'whileFalse: [any] -> nil' 'whileTrue -> nil' 'whileFalse -> nil' 'repeat -> any' 'ensure: [any] -> any'
       'ifCurtailed: [any] -> any' 'on: any do: [:Exception | any] -> any' 'fork -> any' 'newProcess -> any')
   ]
   streams: env [
@@ -177,7 +181,7 @@ TypeDeclarations subclass: KernelTypes [
   ]
   exceptions: env [
     env class: 'Exception' sigs: #('messageText -> String' 'messageText: String -> self' 'description -> String' 'signal -> any'
-      'signal: String -> any' 'return: any -> never' 'retry -> never' 'resume: any -> never' 'pass -> never' 'isResumable -> Boolean').
+      'signal: String -> any' 'return: any -> any' 'retry -> any' 'resume: any -> any' 'pass -> any' 'isResumable -> Boolean').
     env classSide: 'Exception' sigs: #('signal -> any' 'signal: String -> any' 'new -> instance')
   ]
   dates: env [

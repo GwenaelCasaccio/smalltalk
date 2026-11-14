@@ -349,7 +349,9 @@ Object subclass: TypeParser [
         kind == #ident
           ifTrue: [sel := text. self next]
           ifFalse: [
-            sel := self readBinarySelector.
+            kind == #arrow
+              ifTrue: [sel := '->'. self next]
+              ifFalse: [sel := self readBinarySelector].
             args add: self parseSigArg]].
     kind == #arrow
       ifTrue: [self next. r := self parseType]

@@ -8,7 +8,7 @@ true
 'first -> String'
 'first -> Integer'
 'at: Symbol -> Integer'
-'keys -> Array<Symbol>'
+'keys -> OrderedCollection<Symbol>'
 'do: [:Integer | any] -> Dictionary<Symbol, Integer>'
 '+ Integer -> Integer'
 'max: Date -> Date'

@@ -1,0 +1,44 @@
+Pt>>wrongReturn ligne 11 : résultat Integer : String attendu
+Pt>>implicitSelf ligne 12 : la méthode rend self (Pt) au lieu de Integer
+Pt>>badArg ligne 13 : argument 1 de #+ : Integer au lieu de Pt
+Pt>>badMessage ligne 14 : Integer ne comprend pas #foo
+Pt>>badAssign ligne 15 : x := String : Integer attendu
+Pt>>nilArg ligne 16 : argument 1 de #x:y: : nil au lieu de Integer
+Pt>>label: ligne 17 : #size envoyé à une valeur peut-être nil (String | nil)
+Pt>>infer ligne 24 : String ne comprend pas #+
+Pt>>declaredNil ligne 27 : #+ envoyé à une valeur peut-être nil (Integer | nil)
+Pt>>blockTyped ligne 29 : argument 1 du bloc : String au lieu de Integer
+Pt>>blockArity ligne 30 : bloc [:any :any | any] appelé avec 1 argument(s)
+Pt>>blockExpected ligne 31 : Integer ne comprend pas #foo
+Pt>>genericsBad: ligne 34 : String ne comprend pas #+
+Pt>>condition ligne 35 : condition Integer : Boolean attendu
+Pt>>loops ligne 36 : to:do: : String au lieu de Integer
+Pt>>unknownType: ligne 38 : type inconnu : Zork
+Pt>>invalidType: ligne 39 : type invalide : type expected (position 7 in 'Array<')
+Pt>>supBad ligne 41 : Object ne comprend pas #nope
+Eval ligne 46 : Pt ne comprend pas #z
+--- TcAccount
+TcAccount>>bad ligne 1 : résultat String | nil : Integer attendu
+TcAccount>>ownerSize ligne 1 : #size envoyé à une valeur peut-être nil (String | nil)
+TcAccount>>untyped ligne 1 : String ne comprend pas #foo
+TcAccount>>untyped ligne 1 : #foo envoyé à une valeur peut-être nil (String | nil)
+--- méthode
+ligne 1 : #, envoyé à une valeur peut-être nil (String | nil)
+ligne 1 : argument 1 de #, : Integer au lieu de String
+(aucun)
+ligne 1 : argument 1 de #owner: : Integer au lieu de String
+ligne 1 : argument 1 de #deposit: : String au lieu de Integer
+ligne 1 : syntaxe : expression expected
+(aucun)
+5
+ligne 1 : self (Interval) ne comprend pas #at:put:
+ligne 1 : self (Collection) ne comprend pas #nope
+(aucun)
+(aucun)
+ligne 1 : la méthode rend self (TcAccount) au lieu de Integer
+(aucun)
+(aucun)
+(aucun)
+ligne 1 : résultat self : TcAccount attendu
+ligne 1 : ShellLine class ne comprend pas #text:object:from:to:max:
+(#Behavior->0 #Collection->0 #SequenceableCollection->3 #OrderedCollection->0 #Dictionary->0 #Association->0 #Date->0 #Interval->0 #Boolean->0 #True->0 )

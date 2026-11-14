@@ -60,7 +60,7 @@ Object subclass: TyContext [
 ]
 
 Object subclass: TypeEnvironment [
-  | classes protocols live assuming |
+  | classes protocols live assuming annotated |
   Standard := nil.
   TypeEnvironment class >> new [ ^super new init ]
   "environnement sur le système qui tourne (hiérarchie, messages compris) ; sans déclarations"
@@ -166,7 +166,12 @@ Object subclass: TypeEnvironment [
   anySigFor: aSymbol [ ^TySig selector: aSymbol args: ((1 to: aSymbol numArgs) collect: [:i | TyType any]) result: TyType any ]
   "signature d'aSymbol envoyé à une valeur du type ref (TyRef d'une classe, ou TyMeta) : déclarée
    (paramètres de la classe et self substitués), sinon any si le message est compris, sinon nil"
-  sigFor: aSymbol onClass: ref [
+  sigFor: aSymbol onClass: ref [ ^self sigFor: aSymbol onClass: ref subclasses: false ]
+  "subclasses : vrai pour self (dans une classe abstraite, un message compris par chacune des
+   sous-classes est compris)"
+  sigFor: aSymbol onClass: ref subclasses: allowSubclasses [ ^self sigFor: aSymbol onClass: ref subclasses: allowSubclasses selfAs: ref ]
+  "selfAs : type mis à la place de self dans la signature (le receveur : sa classe, self, un paramètre)"
+  sigFor: aSymbol onClass: ref subclasses: allowSubclasses selfAs: selfRef [
     | meta cur seen |
     meta := ref isMeta.
     cur := meta ifTrue: [ref instanceType] ifFalse: [ref].
@@ -178,18 +183,29 @@ Object subclass: TypeEnvironment [
       info isNil ifTrue: [^self anySigFor: aSymbol].
       b := self bindings: info params to: cur args.
       s := info declaredSigFor: aSymbol meta: meta.
-      s isNil ifFalse: [^self substSig: s with: b selfType: ref].
+      s isNil ifFalse: [^self substSig: s with: b selfType: selfRef].
       cur := info superRef isNil ifTrue: [nil] ifFalse: [self subst: info superRef with: b]].
-    ^(self understands: aSymbol class: ref) ifTrue: [self anySigFor: aSymbol] ifFalse: [nil]
+    ^(self understands: aSymbol class: ref subclasses: allowSubclasses) ifTrue: [self anySigFor: aSymbol] ifFalse: [nil]
   ]
   "le message est-il compris ? (classes vivantes ; sans elles, on ne sait pas : vrai)"
-  understands: aSymbol class: ref [
+  understands: aSymbol class: ref [ ^self understands: aSymbol class: ref subclasses: false ]
+  understands: aSymbol class: ref subclasses: allowSubclasses [
     | info c |
     info := self classInfo: (ref isMeta ifTrue: [ref instanceType name] ifFalse: [ref name]).
     (info isNil or: [info liveClass isNil]) ifTrue: [^live not or: [info isNil]].
     c := info liveClass.
     ref isMeta ifTrue: [c := c class].
-    ^c canUnderstand: aSymbol
+    ^allowSubclasses ifTrue: [self class: c understands: aSymbol] ifFalse: [c canUnderstand: aSymbol]
+  ]
+  "compris par la classe, ou (classe abstraite) par chacune de ses sous-classes"
+  class: c understands: aSymbol [
+    | subs |
+    (c canUnderstand: aSymbol) ifTrue: [^true].
+    subs := c subclasses.
+    subs isEmpty ifTrue: [^false].
+    "arrêt au premier qui ne comprend pas (une feuille sans le message, le plus souvent tout de suite)"
+    1 to: subs size do: [:i | (self class: (subs at: i) understands: aSymbol) ifFalse: [^false]].
+    ^true
   ]
   "toutes les signatures déclarées d'une classe et de ses superclasses (sauf Object), arguments substitués"
   declaredProtocolOf: ref [
@@ -218,13 +234,18 @@ Object subclass: TypeEnvironment [
   sigFor: aSymbol on: t in: ctx [
     | s |
     (t isAny or: [t isUnknown not and: [t isNever]]) ifTrue: [^self anySigFor: aSymbol].
-    t isSelfType ifTrue: [^ctx selfType isNil ifTrue: [self anySigFor: aSymbol] ifFalse: [self sigFor: aSymbol on: ctx selfType in: ctx]].
+    t isSelfType ifTrue: [
+      ctx selfType isNil ifTrue: [^self anySigFor: aSymbol].
+      ((ctx selfType isRef and: [(self isProtocolName: ctx selfType name) not]) or: [ctx selfType isMeta]) ifTrue: [
+        s := self sigFor: aSymbol onClass: ctx selfType subclasses: true selfAs: (ctx selfType isMeta ifTrue: [ctx selfType] ifFalse: [t]).
+        ^s].
+      ^self sigFor: aSymbol on: ctx selfType in: ctx].
     t isNilType ifTrue: [^self sigFor: aSymbol onClass: (TyRef name: 'UndefinedObject' args: #())].
     t isBlockType ifTrue: [^self sigFor: aSymbol onClass: (TyRef name: 'BlockClosure' args: #())].
     t isProtocol ifTrue: [^t sigFor: aSymbol].
     t isMeta ifTrue: [^self sigFor: aSymbol onClass: t].
     t isRef ifTrue: [
-      (ctx isParam: t name) ifTrue: [^self sigFor: aSymbol onClass: (TyRef name: 'Object' args: #())].
+      (ctx isParam: t name) ifTrue: [^self sigFor: aSymbol onClass: (TyRef name: 'Object' args: #()) subclasses: false selfAs: t].
       (self isProtocolName: t name) ifTrue: [^(self expandProtocol: t) sigFor: aSymbol].
       ^self sigFor: aSymbol onClass: t].
     ^nil

@@ -1,0 +1,680 @@
+"Typage structurel graduel, étape 5 : le vérificateur. TypeChecker parcourt l'arbre d'une méthode
+ (StParser) et signale des problèmes (TypeProblem : ligne, message) sans rien changer au code :
+ - types des arguments, du résultat et des temporaires écrits dans les pragmas de la méthode
+   (<args: #('T' …) returns: 'R'>, <return: 'R' args: #(…)>, <arg: #x type: 'T'>, <returns: 'R'>,
+   <var: #t type: 'T'>), sinon ceux que l'environnement déclare pour cette méthode, sinon any ;
+   pragmas des blocs (<arg: #x type: 'T'>, <var: …>, <returns: …>) ;
+ - variables d'instance typées par l'environnement (<ivar: #a type: 'T'> du corps de la classe,
+   ou de la méthode de classe classTypes, voir TypeEnvironment loadAnnotationsOf:) ;
+ - temporaire sans type écrit (code non annoté) : suivi de ses affectations (la dernière vaut
+   jusqu'à la suivante, union après une branche ; élargi : SmallInteger → Integer, True/False →
+   Boolean ; any avant la première) ; temporaire typé (<var:>) : chaque affectation vérifiée ;
+ - envois : message compris par chaque membre du type du receveur (une union qui contient nil :
+   « message envoyé à une valeur peut-être nil »), arguments assignables, résultat déclaré ;
+   blocs : value… vérifiés contre leur type, un bloc littéral passé là où un type de bloc est
+   attendu prend ses types d'arguments ;
+ - formes inlinées : ifTrue:… (receveur Boolean, résultat = union des branches, | nil pour une
+   seule branche), and:/or:, whileTrue:…, to:do: (variable Integer), ifNil:/ifNotNil: (argument
+   sans nil) ;
+ - rétrécissement : isNil, notNil, == nil, ~~ nil, isKindOf: Classe, isString…, and:, or:, not,
+   dans les branches, et après une branche qui sort toujours (^… ou never) pour la suite ;
+ - retours (^) vérifiés contre le type du résultat ; fin de méthode sans ^ : self.
+ any n'est jamais vérifié : du code sans annotation ne donne que les erreurs sûres (message non
+ compris par un littéral, un self connu…)."
+
+Object subclass: TypeProblem [
+  | line message method |
+  TypeProblem class >> line: n message: aString [ ^self new setLine: n message: aString ]
+  setLine: n message: aString [ line := n. message := aString ]
+  line [ ^line ]
+  message [ ^message ]
+  method [ ^method ]
+  method: aString [ method := aString ]
+  printOn: aStream [
+    method isNil ifFalse: [aStream nextPutAll: method; nextPutAll: ' '].
+    aStream nextPutAll: 'ligne '; print: (line ifNil: [0]); nextPutAll: ' : '; nextPutAll: message
+  ]
+]
+
+"variable visible : nom, type déclaré (nil : à inférer), genre (#arg #temp #ivar)"
+Object subclass: TyBinding [
+  | name declared kind |
+  TyBinding class >> name: aString type: aType kind: aSymbol [ ^self new setName: aString type: aType kind: aSymbol ]
+  setName: aString type: aType kind: aSymbol [ name := aString. declared := aType. kind := aSymbol ]
+  name [ ^name ]
+  declared [ ^declared ]
+  declared: aType [ declared := aType ]
+  kind [ ^kind ]
+  type [ ^declared ifNil: [TyType any] ]
+]
+
+TypeEnvironment extend [
+  "copie indépendante (les déclarations d'un fichier vérifié ne touchent pas l'environnement)"
+  fork [
+    | e |
+    e := TypeEnvironment new useLiveClasses: live; yourself.
+    classes keysAndValuesDo: [:k :info | e installInfo: info copyInfo].
+    protocols keysAndValuesDo: [:k :p | e installProtocol: p].
+    ^e
+  ]
+  installInfo: info [ classes at: info name put: info ]
+  installProtocol: p [ protocols at: p name put: p ]
+  "pragmas de typage des méthodes d'une classe vivante (les deux côtés) : signatures déclarées ;
+   pragmas de classe dans la méthode de classe classTypes (<ivar:type:>, <typeParams:>) ; une fois
+   par classe (forgetAnnotationsOf: pour relire)"
+  loadAnnotationsOf: aClass [
+    | done |
+    done := self annotated.
+    (done includes: aClass name) ifTrue: [^self].
+    done add: aClass name.
+    {aClass. aClass class} do: [:side |
+      side selectorsAndMethodsDo: [:sel :m | | src |
+        src := m source.
+        (src notNil and: [TypeChecker mayHaveTypes: src]) ifTrue: [
+          [TypeChecker declareFrom: (StParser new parseMethod: src) in: aClass name meta: side isMeta env: self]
+            on: Error do: [:e | nil]]]].
+    (aClass class includesSelector: #classTypes) ifTrue: [
+      [TypeChecker declareClassPragmas: (StParser new parseMethod: (aClass class sourceCodeAt: #classTypes)) pragmas in: aClass name env: self]
+        on: Error do: [:e | nil]]
+  ]
+  forgetAnnotationsOf: aClass [ self annotated remove: aClass name ifAbsent: [nil] ]
+  annotated [ ^annotated ifNil: [annotated := Set new] ]
+]
+
+TypeEnvironment extend [
+  "signature déclarée (pas seulement comprise) d'un message, en remontant les superclasses ; nil sinon"
+  declaredSigFor: aSymbol onClass: ref [
+    | cur seen |
+    cur := ref.
+    seen := Set new.
+    [cur notNil and: [(seen includes: cur name) not]] whileTrue: [| info s b |
+      seen add: cur name.
+      info := self classInfo: cur name.
+      info isNil ifTrue: [^nil].
+      b := self bindings: info params to: cur args.
+      s := info declaredSigFor: aSymbol meta: false.
+      s isNil ifFalse: [^self substSig: s with: b selfType: ref].
+      cur := info superRef isNil ifTrue: [nil] ifFalse: [self subst: info superRef with: b]].
+    ^nil
+  ]
+]
+
+TyClassInfo extend [
+  copyInfo [
+    | c |
+    c := TyClassInfo named: name.
+    c superRef: superRef; params: params; liveClass: liveClass.
+    ivars keysAndValuesDo: [:k :v | c ivars at: k put: v].
+    #(false true) do: [:m | (self sigs: m) keysAndValuesDo: [:k :v | (c sigs: m) at: k put: v]].
+    ^c
+  ]
+]
+
+Object subclass: TypeChecker [
+  | env ctx selfType className meta returnType problems bindings facts assigned methodName |
+  "--- entrées"
+  "problèmes d'une méthode (source) de la classe (ou métaclasse) aClass"
+  TypeChecker class >> checkMethod: aString in: aClass [ ^self checkMethod: aString in: aClass env: TypeEnvironment standard ]
+  TypeChecker class >> checkMethod: aString in: aClass env: anEnv [
+    | m err |
+    anEnv loadAnnotationsOf: aClass instanceClass.
+    err := nil.
+    m := [StParser new parseMethod: aString] on: StParseError do: [:e | err := TypeProblem line: e line message: 'syntaxe : ' , e messageText. nil].
+    err isNil ifFalse: [^{err}].
+    ^self new setEnv: anEnv; checkMethodNode: m className: aClass instanceClass name asString meta: aClass isMeta
+  ]
+  "problèmes de toutes les méthodes d'une classe (les deux côtés), chacun avec sa méthode"
+  TypeChecker class >> checkClass: aClass [ ^self checkClass: aClass env: TypeEnvironment standard ]
+  TypeChecker class >> checkClass: aClass env: anEnv [
+    | r |
+    r := OrderedCollection new.
+    anEnv loadAnnotationsOf: aClass.
+    {aClass. aClass class} do: [:side |
+      (side selectors asArray sort; yourself) do: [:sel | | src |
+        src := side sourceCodeAt: sel.
+        src isNil ifFalse: [
+          (self checkMethod: src in: side env: anEnv) do: [:p | p method: side name , '>>' , sel. r add: p]]]].
+    ^r asArray
+  ]
+  "problèmes d'un texte source (classes GNU, Eval) vérifié sans être chargé : ses classes et leurs
+   annotations sont déclarées dans une copie de l'environnement"
+  TypeChecker class >> checkSource: aString [ ^self checkSource: aString env: TypeEnvironment standard ]
+  TypeChecker class >> checkSource: aString env: baseEnv [
+    | prog env r err |
+    err := nil.
+    prog := [StParser new parseProgram: aString] on: StParseError do: [:e | err := TypeProblem line: e line message: 'syntaxe : ' , e messageText. nil].
+    err isNil ifFalse: [^{err}].
+    env := baseEnv fork.
+    r := OrderedCollection new.
+    prog items do: [:it | (it isKindOf: StClassNode) ifTrue: [self declareClassNode: it env: env]].
+    prog items do: [:it |
+      (it isKindOf: StClassNode) ifTrue: [
+        it methods do: [:m | | side |
+          side := (it kind == #classExtend or: [m classSide]).
+          ((self new setEnv: env) checkMethodNode: m className: it name asString meta: side)
+            do: [:p | p method: it name , (side ifTrue: [' class'] ifFalse: ['']) , '>>' , m selector. r add: p]]].
+      (it isKindOf: StEvalNode) ifTrue: [
+        ((self new setEnv: env) checkSequence: it body className: 'UndefinedObject') do: [:p | p method: 'Eval'. r add: p]]].
+    ^r asArray
+  ]
+  "--- déclarations tirées des pragmas"
+  "le source a-t-il peut-être des pragmas de typage ? (évite d'analyser les autres)"
+  TypeChecker class >> mayHaveTypes: aString [
+    ^#('<args:' '<arg:' '<returns:' '<return:' '<var:' '<typeParams:' '<ivar:') anySatisfy: [:k | (aString indexOfSubstring: k) > 0]
+  ]
+  "valeurs d'un pragma par mot-clé : <arg: #x type: 'T'> → {'arg:' -> #x. 'type:' -> 'T'}"
+  TypeChecker class >> partsOf: aPragma [
+    | d kws |
+    d := Dictionary new.
+    kws := (TySig selector: aPragma selector args: #() result: nil) keywords.
+    kws size = aPragma arguments size ifTrue: [kws doWithIndex: [:k :i | d at: k put: (aPragma arguments at: i)]].
+    ^d
+  ]
+  "signature (TySig, types non résolus) écrite par les pragmas d'une méthode, ou nil"
+  TypeChecker class >> sigOf: aMethodNode [
+    | args result named any |
+    args := (1 to: aMethodNode numArgs) collect: [:i | nil].
+    result := nil.
+    any := false.
+    aMethodNode pragmas do: [:p | | d |
+      d := self partsOf: p.
+      (d includesKey: 'args:') ifTrue: [
+        any := true.
+        (d at: 'args:') doWithIndex: [:t :i | i <= args size ifTrue: [args at: i put: (TypeParser parse: t)]]].
+      (d includesKey: 'returns:') ifTrue: [any := true. result := TypeParser parse: (d at: 'returns:')].
+      (d includesKey: 'return:') ifTrue: [any := true. result := TypeParser parse: (d at: 'return:')].
+      ((d includesKey: 'arg:') and: [d includesKey: 'type:']) ifTrue: [| i |
+        i := aMethodNode argumentNames indexOf: (d at: 'arg:') asSymbol.
+        i > 0 ifTrue: [any := true. args at: i put: (TypeParser parse: (d at: 'type:'))]]].
+    any ifFalse: [^nil].
+    ^TySig selector: aMethodNode selector args: (args collect: [:t | t ifNil: [TyType any]]) result: (result ifNil: [TyType any])
+  ]
+  TypeChecker class >> declareFrom: aMethodNode in: aName meta: aBoolean env: anEnv [
+    | s |
+    s := self sigOf: aMethodNode.
+    s isNil ifFalse: [anEnv declareSig: s in: aName meta: aBoolean]
+  ]
+  "pragmas de classe : <ivar: #a type: 'T'>, <typeParams: 'K V'>, <superclass: 'Collection<T>'>"
+  TypeChecker class >> declareClassPragmas: pragmas in: aName env: anEnv [
+    pragmas do: [:p | | d |
+      d := self partsOf: p.
+      ((d includesKey: 'ivar:') and: [d includesKey: 'type:']) ifTrue: [anEnv declareIvar: (d at: 'ivar:') asString type: (d at: 'type:') in: aName].
+      (d includesKey: 'typeParams:') ifTrue: [(anEnv ensureClass: aName) params: ((d at: 'typeParams:') substrings)].
+      (d includesKey: 'superclass:') ifTrue: [(anEnv ensureClass: aName) superRef: (TypeParser parse: (d at: 'superclass:'))]]
+  ]
+  TypeChecker class >> declareClassNode: aClassNode env: anEnv [
+    | info |
+    info := anEnv ensureClass: aClassNode name asString.
+    (aClassNode isDefinition and: [aClassNode superclassName notNil]) ifTrue: [info superRef: (TyRef name: aClassNode superclassName asString args: #())].
+    self declareClassPragmas: aClassNode pragmas in: aClassNode name asString env: anEnv.
+    aClassNode methods do: [:m |
+      [self declareFrom: m in: aClassNode name asString meta: (aClassNode kind == #classExtend or: [m classSide]) env: anEnv] on: TypeSyntaxError do: [:e | nil]]
+  ]
+
+  setEnv: anEnv [ env := anEnv. problems := OrderedCollection new. bindings := Dictionary new. facts := Dictionary new. assigned := OrderedCollection new ]
+  problems [ ^problems asArray ]
+  problem: aString at: aNode [ problems add: (TypeProblem line: (aNode isNil ifTrue: [0] ifFalse: [aNode line]) message: aString) ]
+  "type écrit dans un pragma (problème si invalide ou si un nom est inconnu ; any alors)"
+  parseType: aString at: aNode [
+    | t unknown |
+    aString isString ifFalse: [self problem: 'type attendu dans le pragma' at: aNode. ^TyType any].
+    t := [TypeParser parse: aString] on: TypeSyntaxError do: [:e | self problem: 'type invalide : ' , e messageText at: aNode. nil].
+    t isNil ifTrue: [^TyType any].
+    unknown := env unknownNamesIn: t in: ctx.
+    unknown isEmpty ifFalse: [self problem: 'type inconnu : ' , (unknown inject: '' into: [:a :b | a isEmpty ifTrue: [b] ifFalse: [a , ', ' , b]]) at: aNode. ^TyType any].
+    ^t
+  ]
+  "contexte de la classe : self, paramètres de type"
+  setClass: aName meta: aBoolean [
+    | info params |
+    className := aName. meta := aBoolean.
+    info := env classInfo: aName.
+    params := info isNil ifTrue: [#()] ifFalse: [info params].
+    selfType := TyRef name: aName args: (params collect: [:p | TyRef name: p args: #()]).
+    meta ifTrue: [selfType := TyMeta of: selfType].
+    ctx := TyContext selfType: selfType params: params.
+    info isNil ifFalse: [
+      meta ifFalse: [info ivars keysAndValuesDo: [:k :t | bindings at: k put: (TyBinding name: k type: t kind: #ivar)]]].
+    self declareInheritedIvars: info
+  ]
+  declareInheritedIvars: info [
+    | cur seen |
+    meta ifTrue: [^self].
+    cur := info isNil ifTrue: [nil] ifFalse: [info superRef].
+    seen := Set new.
+    [cur notNil and: [(seen includes: cur name) not]] whileTrue: [| i |
+      seen add: cur name.
+      i := env classInfo: cur name.
+      i isNil
+        ifTrue: [cur := nil]
+        ifFalse: [
+          i ivars keysAndValuesDo: [:k :t | (bindings includesKey: k) ifFalse: [bindings at: k put: (TyBinding name: k type: t kind: #ivar)]].
+          cur := i superRef]]
+  ]
+  checkMethodNode: m className: aName meta: aBoolean [
+    | sig |
+    self setClass: aName meta: aBoolean.
+    sig := [TypeChecker sigOf: m] on: TypeSyntaxError do: [:e | self problem: 'type invalide : ' , e messageText at: m. nil].
+    "sans pragmas : la signature déclarée à part (déclarations), le corps restant du code non
+     annoté : les paramètres de type de la classe y valent any"
+    sig isNil ifTrue: [| info |
+      info := env classInfo: aName.
+      sig := info isNil ifTrue: [nil] ifFalse: [info declaredSigFor: m selector meta: aBoolean].
+      (sig notNil and: [info params notEmpty]) ifTrue: [sig := env substSig: sig with: (env bindings: info params to: #()) selfType: nil].
+      selfType := TyRef name: aName args: #().
+      aBoolean ifTrue: [selfType := TyMeta of: selfType].
+      ctx := TyContext selfType: selfType params: #()].
+    "noms des types écrits"
+    sig isNil ifFalse: [(sig args , {sig result}) do: [:t | (env unknownNamesIn: t in: ctx) do: [:n | self problem: 'type inconnu : ' , n at: m]]].
+    m argumentNames doWithIndex: [:a :i |
+      bindings at: a asString put: (TyBinding name: a asString type: (sig isNil ifTrue: [TyType any] ifFalse: [sig args at: i]) kind: #arg)].
+    returnType := (sig isNil or: [sig result isAny]) ifTrue: [nil] ifFalse: [sig result].
+    self declareTemps: m temporaries pragmas: m pragmas.
+    self typeOfStatements: m statements.
+    (returnType notNil and: [m statements isEmpty or: [(self statementExits: m statements last) not]]) ifTrue: [
+      (self assignable: TyType selfType to: returnType) ifFalse: [
+        self problem: 'la méthode rend self (' , selfType printString , ') au lieu de ' , returnType printString at: (m statements isEmpty ifTrue: [m] ifFalse: [m statements last])]].
+    ^self problems
+  ]
+  checkSequence: aSequence className: aName [
+    self setClass: aName meta: false.
+    self declareTemps: aSequence temporaries pragmas: aSequence pragmas.
+    self typeOfStatements: aSequence statements.
+    ^self problems
+  ]
+  "temporaires (types des pragmas <var: #t type: 'T'>, sinon inférés)"
+  declareTemps: temps pragmas: pragmas [
+    temps do: [:v | bindings at: v name asString put: (TyBinding name: v name asString type: nil kind: #inferred)].
+    pragmas do: [:p | | d |
+      d := TypeChecker partsOf: p.
+      ((d includesKey: 'var:') and: [d includesKey: 'type:']) ifTrue: [| b |
+        b := bindings at: (d at: 'var:') asString ifAbsent: [nil].
+        b isNil
+          ifTrue: [self problem: 'pas de temporaire ' , (d at: 'var:') asString at: p]
+          ifFalse: [
+            bindings at: b name put: (TyBinding name: b name type: (self parseType: (d at: 'type:') at: p) kind: #temp).
+            facts removeKey: b name ifAbsent: [nil]]]]
+  ]
+
+  "--- assignable dans le contexte"
+  assignable: a to: b [ ^env isAssignable: a to: b in: ctx ]
+  "type d'une valeur rangée dans une variable sans type écrit"
+  widen: t [
+    t isRef ifTrue: [
+      t name = 'SmallInteger' ifTrue: [^TyType named: 'Integer'].
+      (t name = 'True' or: [t name = 'False']) ifTrue: [^TyType named: 'Boolean']].
+    t isUnion ifTrue: [^TyType union: (t members collect: [:m | self widen: m])].
+    ^t
+  ]
+
+  "--- instructions"
+  "type de la dernière instruction (nil si aucune) ; rétrécissement après une branche qui sort"
+  typeOfStatements: statements [
+    | t |
+    t := TyType nilType.
+    statements do: [:s |
+      t := self typeOf: s.
+      self narrowAfter: s].
+    ^t
+  ]
+  narrowAfter: s [
+    | sel cond fx |
+    s isMessage ifFalse: [^self].
+    sel := s selector.
+    (#(#ifTrue: #ifFalse:) includes: sel) ifFalse: [^self].
+    (s arguments first isBlock and: [self alwaysExits: s arguments first]) ifFalse: [^self].
+    cond := self conditionFacts: s receiver.
+    fx := sel == #ifTrue: ifTrue: [cond at: 2] ifFalse: [cond at: 1].
+    fx keysAndValuesDo: [:k :v | facts at: k put: v]
+  ]
+  "le bloc (inliné) sort-il toujours ? dernière instruction ^… ou d'un type never"
+  alwaysExits: aBlock [
+    aBlock statements isEmpty ifTrue: [^false].
+    ^self statementExits: aBlock statements last
+  ]
+  "l'instruction sort-elle toujours ? ^…, error:…, ou ifTrue:ifFalse: dont les deux branches sortent"
+  statementExits: s [
+    s isReturn ifTrue: [^true].
+    s isMessage ifFalse: [^false].
+    (#(#error: #subclassResponsibility #signal #signal:) includes: s selector) ifTrue: [^true].
+    (#(#ifTrue:ifFalse: #ifFalse:ifTrue: #ifNil:ifNotNil: #ifNotNil:ifNil:) includes: s selector) ifTrue: [
+      ^s arguments allSatisfy: [:a | a isBlock and: [self alwaysExits: a]]].
+    ^false
+  ]
+
+  "--- expressions"
+  typeOf: node [
+    node isReturn ifTrue: [^self typeOfReturn: node].
+    node isAssignment ifTrue: [^self typeOfAssignment: node].
+    node isVariable ifTrue: [^self typeOfVariable: node].
+    node isLiteralArray ifTrue: [^self typeOfLiteralArray: node].
+    node isLiteral ifTrue: [^self typeOfLiteral: node value].
+    node isBrace ifTrue: [^TyType named: 'Array' args: {self widen: (TyType union: (node elements collect: [:e | self typeOf: e]))}].
+    node isBlock ifTrue: [^self typeOfBlock: node expected: nil].
+    node isCascade ifTrue: [^self typeOfCascade: node].
+    node isMessage ifTrue: [^self typeOfMessage: node].
+    ^TyType any
+  ]
+  typeOfLiteral: v [
+    v isNil ifTrue: [^TyType nilType].
+    v isSymbol ifTrue: [^TyType named: 'Symbol'].
+    v isString ifTrue: [^TyType named: 'String'].
+    v isInteger ifTrue: [^TyType named: 'Integer'].
+    v isCharacter ifTrue: [^TyType named: 'Character'].
+    (v == true or: [v == false]) ifTrue: [^TyType named: 'Boolean'].
+    ^TyType named: v class name asString
+  ]
+  typeOfLiteralArray: node [
+    node isByteArray ifTrue: [^TyType named: 'ByteArray'].
+    node contents isEmpty ifTrue: [^TyType named: 'Array' args: {TyType any}].
+    ^TyType named: 'Array' args: {self widen: (TyType union: (node contents collect: [:e |
+      e isLiteralArray ifTrue: [self typeOfLiteralArray: e] ifFalse: [self typeOfLiteral: e value]]))}
+  ]
+  typeOfVariable: node [
+    | n b g |
+    n := node name.
+    n == #self ifTrue: [^TyType selfType].
+    n == #super ifTrue: [^TyType selfType].
+    n == #nil ifTrue: [^TyType nilType].
+    (n == #true or: [n == #false]) ifTrue: [^TyType named: 'Boolean'].
+    n == #thisContext ifTrue: [^TyType any].
+    (facts includesKey: n asString) ifTrue: [^facts at: n asString].
+    b := bindings at: n asString ifAbsent: [nil].
+    b isNil ifFalse: [^(b kind == #inferred and: [b declared isNil]) ifTrue: [TyType any] ifFalse: [b type]].
+    n == #Transcript ifTrue: [^TyType named: 'TextCollector'].
+    "une classe connue de l'environnement (vivante, ou déclarée par le texte vérifié)"
+    (n first isUppercase and: [(env classInfo: n asString) notNil]) ifTrue: [^TyMeta of: (TyRef name: n asString args: #())].
+    ^TyType any
+  ]
+  typeOfReturn: node [
+    | t |
+    t := returnType isNil ifTrue: [self typeOf: node value] ifFalse: [self typeOf: node value expected: returnType].
+    (returnType notNil and: [(self assignable: t to: returnType) not]) ifTrue: [
+      self problem: 'résultat ' , t printString , ' : ' , returnType printString , ' attendu' at: node].
+    ^TyType never
+  ]
+  typeOfAssignment: node [
+    | name b t |
+    name := node variable name asString.
+    b := bindings at: name ifAbsent: [nil].
+    t := (b notNil and: [b declared notNil]) ifTrue: [self typeOf: node value expected: b declared] ifFalse: [self typeOf: node value].
+    assigned add: name.
+    b isNil ifTrue: [^t].
+    b kind == #inferred
+      ifTrue: [
+        "temporaire sans type écrit : union de ses affectations ; la dernière vaut jusqu'à la suivante"
+        t isNever ifFalse: [
+          b declared: (b declared isNil ifTrue: [self widen: t] ifFalse: [TyType union: {b declared. self widen: t}]).
+          facts at: name put: (self widen: t)]]
+      ifFalse: [
+        (self assignable: t to: b declared)
+          ifTrue: [facts at: name put: ((t isAny or: [t isNever]) ifTrue: [b declared] ifFalse: [t])]
+          ifFalse: [
+            self problem: name , ' := ' , t printString , ' : ' , b declared printString , ' attendu' at: node.
+            facts removeKey: name ifAbsent: [nil]]].
+    ^t
+  ]
+  "type d'une expression là où un type est attendu (un bloc littéral prend les types d'arguments)"
+  typeOf: node expected: aType [
+    (node isBlock and: [aType notNil and: [aType isBlockType]]) ifTrue: [^self typeOfBlock: node expected: aType].
+    ^self typeOf: node
+  ]
+  "bloc : types des arguments (pragmas, sinon attendus, sinon any), résultat (dernière instruction)"
+  typeOfBlock: node expected: aType [
+    | argTypes saved r declaredResult |
+    saved := self saveScope.
+    argTypes := node argumentNames collect: [:a | TyType any].
+    (aType notNil and: [aType numArgs = node numArgs]) ifTrue: [argTypes := aType args copy].
+    (aType notNil and: [aType numArgs ~= node numArgs]) ifTrue: [
+      self problem: 'bloc à ' , node numArgs printString , ' argument(s) : ' , aType numArgs printString , ' attendu(s) (' , aType printString , ')' at: node].
+    declaredResult := nil.
+    node body pragmas do: [:p | | d |
+      d := TypeChecker partsOf: p.
+      ((d includesKey: 'arg:') and: [d includesKey: 'type:']) ifTrue: [| i |
+        i := node argumentNames indexOf: (d at: 'arg:') asSymbol.
+        i = 0
+          ifTrue: [self problem: 'pas d''argument ' , (d at: 'arg:') asString at: p]
+          ifFalse: [| t | t := self parseType: (d at: 'type:') at: p.
+            (aType notNil and: [aType numArgs = node numArgs and: [(self assignable: (aType args at: i) to: t) not]]) ifTrue: [
+              self problem: 'argument ' , (d at: 'arg:') asString , ' : ' , t printString , ' ne reçoit pas ' , (aType args at: i) printString at: p].
+            argTypes at: i put: t]].
+      (d includesKey: 'returns:') ifTrue: [declaredResult := self parseType: (d at: 'returns:') at: p]].
+    node argumentNames doWithIndex: [:a :i | bindings at: a asString put: (TyBinding name: a asString type: (argTypes at: i) kind: #arg). facts removeKey: a asString ifAbsent: [nil]].
+    self declareTemps: node temporaries pragmas: node body pragmas.
+    r := self typeOfStatements: node statements.
+    declaredResult isNil ifFalse: [
+      (self assignable: r to: declaredResult) ifFalse: [self problem: 'bloc : résultat ' , r printString , ' : ' , declaredResult printString , ' attendu' at: node].
+      r := declaredResult].
+    (aType notNil and: [aType isBlockType and: [(self assignable: r to: aType result) not]]) ifTrue: [
+      self problem: 'bloc : résultat ' , r printString , ' : ' , aType result printString , ' attendu' at: node].
+    self restoreScope: saved.
+    ^TyBlock args: argTypes result: r
+  ]
+  "portée sauvée / rétablie autour d'un bloc ; les variables affectées dedans perdent leur
+   rétrécissement"
+  "(Dictionary>>copy partage le stockage : vraie copie)"
+  copyOf: aDictionary [ | d | d := Dictionary new. aDictionary keysAndValuesDo: [:k :v | d at: k put: v]. ^d ]
+  saveScope [ ^{self copyOf: bindings. self copyOf: facts. assigned size} ]
+  "après le bloc, une variable affectée dedans vaut l'union de son type d'avant et de sa dernière
+   valeur dans le bloc (la branche a pu ne pas s'exécuter)"
+  restoreScope: saved [
+    | inner innerFacts before |
+    inner := (assigned copyFrom: (saved at: 3) + 1 to: assigned size) asArray.
+    innerFacts := facts.
+    bindings := saved at: 1.
+    facts := saved at: 2.
+    inner do: [:n | | b |
+      b := bindings at: n ifAbsent: [nil].
+      before := facts at: n ifAbsent: [b isNil ifTrue: [nil] ifFalse: [b declared]].
+      ((innerFacts includesKey: n) and: [before notNil])
+        ifTrue: [facts at: n put: (TyType union: {before. innerFacts at: n})]
+        ifFalse: [facts removeKey: n ifAbsent: [nil]]]
+  ]
+  "bloc inliné (branche, corps de boucle) : rétrécissement donné, mêmes variables"
+  typeOfInlined: node facts: someFacts [
+    | saved r |
+    node isBlock ifFalse: [^self typeOfSend: #value receiverType: (self typeOf: node) args: #() at: node].
+    saved := self saveScope.
+    someFacts keysAndValuesDo: [:k :v | facts at: k put: v].
+    self declareTemps: node temporaries pragmas: node body pragmas.
+    r := self typeOfStatements: node statements.
+    self restoreScope: saved.
+    ^r
+  ]
+  typeOfCascade: node [
+    | r t |
+    r := self typeOf: node receiver.
+    t := r.
+    node messages do: [:m | t := self typeOfSend: m selector receiverType: r args: m arguments at: m].
+    ^t
+  ]
+
+  "--- envois"
+  typeOfMessage: node [
+    | sel r |
+    sel := node selector.
+    (#(#ifTrue: #ifFalse: #ifTrue:ifFalse: #ifFalse:ifTrue:) includes: sel) ifTrue: [^self typeOfIf: node].
+    (#(#and: #or:) includes: sel) ifTrue: [^self typeOfAndOr: node].
+    (#(#whileTrue: #whileFalse: #whileTrue #whileFalse) includes: sel) ifTrue: [(node receiver isBlock) ifTrue: [^self typeOfWhile: node]].
+    (#(#to:do: #to:by:do:) includes: sel) ifTrue: [node arguments last isBlock ifTrue: [^self typeOfToDo: node]].
+    (#(#ifNil: #ifNotNil: #ifNil:ifNotNil: #ifNotNil:ifNil:) includes: sel) ifTrue: [^self typeOfIfNil: node].
+    r := self typeOf: node receiver.
+    node isSuperSend ifTrue: [r := self superType].
+    ^self typeOfSend: sel receiverType: r args: node arguments at: node
+  ]
+  superType [
+    | info |
+    info := env classInfo: className.
+    (info isNil or: [info superRef isNil]) ifTrue: [^TyType any].
+    ^meta ifTrue: [TyMeta of: info superRef] ifFalse: [info superRef]
+  ]
+  describe: t [ ^t isSelfType ifTrue: ['self (' , selfType printString , ')'] ifFalse: [t printString] ]
+  "envoi de sel à une valeur de type r : compris par chaque membre, arguments, résultat"
+  typeOfSend: sel receiverType: r args: argNodes at: node [
+    | sigs results ok argTypes |
+    (r isBlockType and: [#(#value #value: #value:value: #value:value:value: #value:value:value:value:) includes: sel]) ifTrue: [
+      ^self typeOfBlockValue: r args: argNodes at: node].
+    sigs := OrderedCollection new.
+    ok := true.
+    r isAny ifFalse: [
+      r members do: [:m | | s |
+        "nil strict : seulement les messages déclarés pour nil (isNil, ifNil:, printString…)"
+        s := m isNilType
+          ifTrue: [env declaredSigFor: sel onClass: (TyRef name: 'UndefinedObject' args: #())]
+          ifFalse: [env sigFor: sel on: m in: ctx].
+        s isNil
+          ifTrue: [
+            ok := false.
+            (m isNilType and: [r isUnion])
+              ifTrue: [self problem: '#' , sel , ' envoyé à une valeur peut-être nil (' , r printString , ')' at: node]
+              ifFalse: [self problem: (self describe: m) , ' ne comprend pas #' , sel at: node]]
+          ifFalse: [sigs add: s]]].
+    argTypes := (1 to: argNodes size) collect: [:i | | expected |
+      expected := sigs isEmpty ifTrue: [nil] ifFalse: [(sigs first args at: i) ifNil: [nil]].
+      self typeOf: (argNodes at: i) expected: expected].
+    sigs do: [:s |
+      1 to: argNodes size do: [:i |
+        (self assignable: (argTypes at: i) to: (s args at: i)) ifFalse: [
+          self problem: 'argument ' , i printString , ' de #' , sel , ' : ' , (argTypes at: i) printString , ' au lieu de ' , (s args at: i) printString at: (argNodes at: i)]]].
+    (r isAny or: [sigs isEmpty]) ifTrue: [^TyType any].
+    results := sigs collect: [:s | s result].
+    ^TyType union: results
+  ]
+  typeOfBlockValue: r args: argNodes at: node [
+    | argTypes |
+    argNodes size = r numArgs ifFalse: [
+      self problem: 'bloc ' , r printString , ' appelé avec ' , argNodes size printString , ' argument(s)' at: node.
+      argNodes do: [:a | self typeOf: a].
+      ^r result].
+    argTypes := argNodes collect: [:a | self typeOf: a].
+    argTypes doWithIndex: [:t :i |
+      (self assignable: t to: (r args at: i)) ifFalse: [
+        self problem: 'argument ' , i printString , ' du bloc : ' , t printString , ' au lieu de ' , (r args at: i) printString at: (argNodes at: i)]].
+    ^r result
+  ]
+  checkCondition: aType at: node [
+    (self assignable: aType to: (TyType named: 'Boolean')) ifFalse: [self problem: 'condition ' , aType printString , ' : Boolean attendu' at: node]
+  ]
+  typeOfIf: node [
+    | cond rt sel ts f |
+    sel := node selector.
+    rt := self typeOf: node receiver.
+    self checkCondition: rt at: node receiver.
+    cond := self conditionFacts: node receiver.
+    ts := OrderedCollection new.
+    f := (sel == #ifTrue: or: [sel == #ifTrue:ifFalse:]) ifTrue: [#(1 2)] ifFalse: [#(2 1)].
+    node arguments doWithIndex: [:a :i | ts add: (self typeOfInlined: a facts: (cond at: (f at: i)))].
+    node arguments size = 1 ifTrue: [ts add: TyType nilType].
+    ^TyType union: ts
+  ]
+  typeOfAndOr: node [
+    | cond rt |
+    rt := self typeOf: node receiver.
+    self checkCondition: rt at: node receiver.
+    cond := self conditionFacts: node receiver.
+    self checkCondition: (self typeOfInlined: node arguments first facts: (cond at: (node selector == #and: ifTrue: [1] ifFalse: [2]))) at: node arguments first.
+    ^TyType named: 'Boolean'
+  ]
+  typeOfWhile: node [
+    | cond rt c |
+    rt := self typeOfInlined: node receiver facts: Dictionary new.
+    (#(#whileTrue: #whileFalse:) includes: node selector) ifTrue: [
+      self checkCondition: rt at: node receiver.
+      c := node receiver statements isEmpty ifTrue: [nil] ifFalse: [node receiver statements last].
+      cond := c isNil ifTrue: [{Dictionary new. Dictionary new}] ifFalse: [self conditionFacts: c].
+      self typeOfInlined: node arguments first facts: (cond at: (node selector == #whileTrue: ifTrue: [1] ifFalse: [2]))].
+    ^TyType nilType
+  ]
+  typeOfToDo: node [
+    | rt saved blk d |
+    rt := self typeOf: node receiver.
+    (self assignable: rt to: (TyType named: 'Integer')) ifFalse: [self problem: 'to:do: : ' , rt printString , ' au lieu de Integer' at: node receiver].
+    node arguments allButLastDo: [:a | | t |
+      t := self typeOf: a.
+      (self assignable: t to: (TyType named: 'Integer')) ifFalse: [self problem: 'to:do: : ' , t printString , ' au lieu de Integer' at: a]].
+    blk := node arguments last.
+    saved := self saveScope.
+    blk argumentNames do: [:a | bindings at: a asString put: (TyBinding name: a asString type: (TyType named: 'Integer') kind: #arg)].
+    d := Dictionary new.
+    self typeOfInlined: blk facts: d.
+    self restoreScope: saved.
+    ^rt
+  ]
+  typeOfIfNil: node [
+    | rt nonNil ts sel |
+    sel := node selector.
+    rt := self typeOf: node receiver.
+    nonNil := rt withoutNil.
+    ts := OrderedCollection new.
+    node arguments doWithIndex: [:a :i | | kw |
+      kw := (TySig selector: sel args: #() result: nil) keywords at: i.
+      kw = 'ifNil:'
+        ifTrue: [ts add: (self typeOfInlined: a facts: Dictionary new)]
+        ifFalse: [ts add: (self typeOfNotNilBlock: a value: nonNil)]].
+    node arguments size = 1 ifTrue: [ts add: (sel == #ifNil: ifTrue: [nonNil] ifFalse: [TyType nilType])].
+    ^TyType union: ts
+  ]
+  typeOfNotNilBlock: a value: aType [
+    | saved r |
+    (a isBlock and: [a numArgs = 1]) ifFalse: [^self typeOfInlined: a facts: Dictionary new].
+    saved := self saveScope.
+    bindings at: a argumentNames first asString put: (TyBinding name: a argumentNames first asString type: aType kind: #arg).
+    r := self typeOfInlined: a facts: Dictionary new.
+    self restoreScope: saved.
+    ^r
+  ]
+
+  "--- rétrécissement : #(faits-si-vrai faits-si-faux), Dictionary nom -> type"
+  conditionFacts: node [
+    | none sel v t |
+    none := {Dictionary new. Dictionary new}.
+    node isMessage ifFalse: [^none].
+    sel := node selector.
+    sel == #not ifTrue: [| c | c := self conditionFacts: node receiver. ^{c at: 2. c at: 1}].
+    sel == #and: ifTrue: [| a b r |
+      a := self conditionFacts: node receiver.
+      b := node arguments first isBlock
+        ifTrue: [node arguments first statements isEmpty ifTrue: [none] ifFalse: [self conditionFacts: node arguments first statements last]]
+        ifFalse: [none].
+      r := Dictionary new.
+      (a at: 1) keysAndValuesDo: [:k :x | r at: k put: x].
+      (b at: 1) keysAndValuesDo: [:k :x | r at: k put: x].
+      ^{r. Dictionary new}].
+    sel == #or: ifTrue: [| a b r |
+      a := self conditionFacts: node receiver.
+      b := node arguments first isBlock
+        ifTrue: [node arguments first statements isEmpty ifTrue: [none] ifFalse: [self conditionFacts: node arguments first statements last]]
+        ifFalse: [none].
+      r := Dictionary new.
+      (a at: 2) keysAndValuesDo: [:k :x | r at: k put: x].
+      (b at: 2) keysAndValuesDo: [:k :x | r at: k put: x].
+      ^{Dictionary new. r}].
+    node receiver isVariable ifFalse: [^none].
+    v := node receiver name asString.
+    (#('self' 'super' 'nil' 'true' 'false' 'thisContext') includes: v) ifTrue: [^none].
+    t := self typeOfVariableNamed: v.
+    (sel == #isNil or: [(sel == #== or: [sel == #=]) and: [self isNilNode: node arguments first]]) ifTrue: [
+      ^{Dictionary new at: v put: TyType nilType; yourself. Dictionary new at: v put: t withoutNil; yourself}].
+    (sel == #notNil or: [(sel == #~~ or: [sel == #~=]) and: [self isNilNode: node arguments first]]) ifTrue: [
+      ^{Dictionary new at: v put: t withoutNil; yourself. Dictionary new at: v put: TyType nilType; yourself}].
+    (sel == #isKindOf: and: [node arguments first isVariable]) ifTrue: [| g |
+      g := Smalltalk at: node arguments first name ifAbsent: [nil].
+      (g notNil and: [g isKindOf: Behavior]) ifTrue: [^{Dictionary new at: v put: (TyRef name: g name asString args: #()); yourself. Dictionary new}]].
+    (#(#isString #isSymbol #isInteger #isNumber #isCharacter #isArray) includes: sel) ifTrue: [| n |
+      n := (Dictionary new at: #isString put: 'String'; at: #isSymbol put: 'Symbol'; at: #isInteger put: 'Integer';
+        at: #isNumber put: 'Number'; at: #isCharacter put: 'Character'; at: #isArray put: 'Array'; yourself) at: sel.
+      ^{Dictionary new at: v put: (TyRef name: n args: #()); yourself. Dictionary new}].
+    ^none
+  ]
+  isNilNode: n [ ^n isVariable and: [n name == #nil] ]
+  typeOfVariableNamed: aString [
+    | b |
+    (facts includesKey: aString) ifTrue: [^facts at: aString].
+    b := bindings at: aString ifAbsent: [nil].
+    ^b isNil ifTrue: [TyType any] ifFalse: [b type]
+  ]
+]
+
+SequenceableCollection extend [
+  allButLastDo: aBlock [ 1 to: self size - 1 do: [:i | aBlock value: (self at: i)] ]
+]

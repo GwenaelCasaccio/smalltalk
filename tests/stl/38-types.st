@@ -41,6 +41,7 @@ Eval [
   (TypeParser parseSignature: 'size') printNl.
   (TypeParser parseSignature: '<= Magnitude -> Boolean') printNl.
   (TypeParser parseSignature: ', String -> String') printNl.
+  (TypeParser parseSignature: '-> any -> Association<self, any>') printNl.
   (TypeParser parseSignature: 'inject: T into: [:T :E | T] -> T') printNl.
   ((TypeParser parse: '{ size -> Integer; at: Integer -> T }') sigFor: #at:) printNl.
   "--- écriture canonique relue à l'identique, égalité"

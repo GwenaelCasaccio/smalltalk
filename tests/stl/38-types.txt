@@ -48,6 +48,7 @@ T
 size -> any
 <= Magnitude -> Boolean
 , String -> String
+-> any -> Association<self, any>
 inject: T into: [:T :E | T] -> T
 at: Integer -> T
 true

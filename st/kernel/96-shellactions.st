@@ -298,7 +298,7 @@ Job extend [
   shellLine [
     | t |
     t := self shellRow withoutAnsi.
-    ^ShellLine text: t object: self from: 1 to: (t indexOf: $]) max: 1
+    ^ShellLine text: t object: self from: 1 to: ((t indexOf: $]) max: 1)
   ]
   shellActionsIn: tool [
     | n |
