@@ -295,6 +295,38 @@ TypeEnvironment extend [
     ^r
   ]
   annotationSigs [ ^annotationSigs ifNil: [annotationSigs := Dictionary new] ]
+  "sélecteurs compris par toute valeur de aType (classes vivantes ; union : ceux de tous ses membres,
+   nil compté seulement s'il est seul) ; nil pour any ou unknown (pas de complétion)"
+  selectorsFor: aType [
+    | ms sets r |
+    ms := aType members.
+    (ms size > 1) ifTrue: [ms := ms reject: [:m | m isKindOf: TyNil]].
+    sets := ms collect: [:m | self selectorsOfMember: m].
+    (sets anySatisfy: [:x | x isNil]) ifTrue: [^nil].
+    sets isEmpty ifTrue: [^nil].
+    r := sets first.
+    2 to: sets size do: [:i | r := r select: [:x | (sets at: i) includes: x]].
+    ^r
+  ]
+  selectorsOfMember: m [
+    | c |
+    (m isKindOf: TyNil) ifTrue: [^self allSelectorsOf: UndefinedObject].
+    m isBlockType ifTrue: [^self allSelectorsOf: BlockClosure].
+    m isMeta ifTrue: [
+      c := Smalltalk at: m name asSymbol ifAbsent: [nil].
+      ^(c isKindOf: Behavior) ifTrue: [self allSelectorsOf: c class] ifFalse: [nil]].
+    m isRef ifTrue: [
+      c := Smalltalk at: m name asSymbol ifAbsent: [nil].
+      ^(c isKindOf: Behavior) ifTrue: [self allSelectorsOf: c] ifFalse: [self allSelectorsOf: Object]].
+    ^nil
+  ]
+  allSelectorsOf: aClass [
+    | r c |
+    r := Set new.
+    c := aClass.
+    [c notNil] whileTrue: [r addAll: c selectors. c := c superclass].
+    ^r
+  ]
   "classe vivante d'un type self (TyRef ou TyMeta)"
   TypeEnvironment class >> classNamed: aSelfType [
     | ref c |
@@ -1176,6 +1208,29 @@ Object subclass: TypeMap [
     ^pos + col
   ]
   describeAtLine: row byte: col [ ^self describeAt: (self positionOfLine: row byte: col) ]
+  "--- complétion : sélecteurs compris par le type du receveur qui finit à (ligne, octet) ; nil pour
+   le receveur : noms visibles (déclarations, variables de la session, pseudo-variables, classes)"
+  completionsAtLine: row byte: col prefix: p [
+    ^self completionsAt: (col isNil ifTrue: [nil] ifFalse: [self positionOfLine: row byte: col]) prefix: p
+  ]
+  completionsAt: pos prefix: p [
+    | sp sels |
+    pos isNil ifTrue: [^self namesWithPrefix: p].
+    sp := nil.
+    spans do: [:x | (x stop = pos and: [x start < pos and: [sp isNil or: [x size > sp size]]]) ifTrue: [sp := x]].
+    sp isNil ifTrue: [^self namesWithPrefix: p].
+    sels := TypeEnvironment standard selectorsFor: sp type.
+    sels isNil ifTrue: [^#()].
+    ^((sels select: [:s | s startsWith: p]) collect: [:s | s asString]) asSortedCollection asArray
+  ]
+  namesWithPrefix: p [
+    | r |
+    r := Set new.
+    #('self' 'super' 'nil' 'true' 'false' 'thisContext') do: [:n | r add: n].
+    spans do: [:sp | (sp kind ~~ #send and: [sp kind ~~ #expr and: [sp name notEmpty]]) ifTrue: [r add: sp name]].
+    (p notEmpty and: [p first isUppercase]) ifTrue: [Smalltalk allClasses do: [:c | r add: c name asString]].
+    ^((r select: [:n | (n startsWith: p) and: [n ~= p]]) asSortedCollection: [:a :b | a <= b]) asArray
+  ]
   problemsOnLine: n [ ^problems select: [:p | p line = n] ]
 ]
 

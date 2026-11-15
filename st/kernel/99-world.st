@@ -276,7 +276,7 @@ Object subclass: WorldSpec [
   setBase: aSymbol files: anArray [
     base := aSymbol. files := anArray. extensions := OrderedCollection new.
     "un clone porte le noyau complet : 4 Mo le laissaient presque plein (collectes incessantes)"
-    size := aSymbol == #clone ifTrue: [6291456] ifFalse: [4194304].
+    size := aSymbol == #clone ifTrue: [8388608] ifFalse: [4194304].
     loadInHost := true. hostLoaded := Set new
   ]
   base [ ^base ]

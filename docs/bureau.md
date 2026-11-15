@@ -29,6 +29,8 @@ st -i              # REPL, puis :gui
 
 Il faut un terminal d'au moins 80 colonnes environ. Avec le protocole clavier kitty (kitty, WezTerm, Ghostty, iTerm2), toutes les combinaisons de touches sont reconnues ; sur un autre terminal, lancer avec `--no-kitty`. Sur macOS, Option doit être réglée en « Meta » pour que les raccourcis Alt fonctionnent.
 
+**Complétion par type** : dans le source d'une méthode et dans le Workspace, **Tab** après un début de nom complète. Après un receveur, Tab propose les messages compris par son type ; un mot-clé est complété jusqu'à son `:`. En début d'instruction ou en argument, il propose les noms visibles : variables, pseudo-variables, et classes si le nom commence par une majuscule. S'il y a plusieurs candidats, le préfixe commun est inséré et une bulle les liste. Pour un receveur `any`, rien n'est proposé. Sans nom commencé, Tab indente comme avant.
+
 **Types sous le curseur** : dans le source d'une méthode (navigateur, liste de méthodes) et dans le Workspace, **Alt-T** ouvre une bulle. Elle donne le type de ce qui est sous le curseur et son origine (« t : Integer — inféré : fixé par la première affectation (ligne 3) »), puis les problèmes de types de la ligne. Une autre touche la referme. À la souris, il suffit de **poser le pointeur** sur un nom : la bulle apparaît après 300 ms (`Desktop hoverDelay: ms`) et disparaît quand le pointeur quitte la vue, à une touche ou à un clic. Le bureau active pour cela le suivi de tous les mouvements de la souris (mode 1003 du terminal). Un mouvement qui ne change rien ne redessine pas l'écran. Voir [docs/types.md](types.md).
 
 **Menu principal** : F10 ou Alt-M, ou le ≡ de la barre du haut. Une entrée se choisit aussi par son initiale :

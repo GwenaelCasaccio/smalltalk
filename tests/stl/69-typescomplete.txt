@@ -1,0 +1,21 @@
+tcObj := TcP new. tcObj tcSecond: 
+tcObj := TcP new. tcObj tcFirst
+tcObj := TcP new. tcObj tc
+tcFirst
+tcSecond:with:
+tcThird
+tcObj := TcP new. tcObj tcThird asUppercase
+3 isZero
+TcP new
+new
+new:
+| tcLocal | tcLocal := 3. tcLocal
+TcPx := 1. TcP
+TcP
+TcPx
+zzUnknownVar fo
+(aucune complétion)
+x   
+tcFirst [
+  ^n isZero
+]

@@ -831,7 +831,9 @@ View subclass: TextView [
     c = Key enter ifTrue: [self newline. ^true].
     c = Key backspace ifTrue: [self backspace. ^true].
     c = Key delete ifTrue: [self deleteForward. ^true].
-    (c = Key tab and: [(Key isPlain: ev)]) ifTrue: [self insert: '  '. ^true].
+    (c = Key tab and: [(Key isPlain: ev)]) ifTrue: [
+      (typeSource notNil and: [self completeAtCaret]) ifTrue: [^true].
+      self insert: '  '. ^true].
     (Key isSpecial: c) ifTrue: [^false].
     (ctrl or: [alt or: [Key super: ev]]) ifTrue: [^false].
     c >= 32 ifTrue: [self insert: (Utf8 encode: c). ^true].
@@ -1254,6 +1256,40 @@ View subclass: TextView [
     ls := self tipLinesAtRow: row byte: col.
     ls isNil ifTrue: [ls := #('(pas de type ici)')].
     ^self showTip: ls row: row column: self cursorColumn
+  ]
+  "Tab après un début de nom : messages compris par le type du receveur (ou noms visibles) ; un seul
+   candidat est inséré (jusqu'au premier mot-clé), plusieurs : leur préfixe commun, liste dans la bulle ;
+   faux s'il n'y a pas de nom commencé (Tab indente)"
+  completeAtCaret [
+    | line ws prefix e ch recvCol m cands one common more |
+    line := self currentLine.
+    ws := col.
+    [ws > 0 and: [| k | k := line at: ws. k isLetter or: [k isDigit or: [k = $_]]]] whileTrue: [ws := ws - 1].
+    ws = col ifTrue: [^false].
+    prefix := line copyFrom: ws + 1 to: col.
+    e := ws.
+    [e > 0 and: [(line at: e) = $ ]] whileTrue: [e := e - 1].
+    recvCol := nil.
+    e > 0 ifTrue: [
+      ch := line at: e.
+      (ch isLetter or: [ch isDigit or: [ch = $_ or: [ch = $) or: [ch = $] or: [ch = $} or: [ch = $']]]]]]) ifTrue: [recvCol := e]].
+    m := self typeMap.
+    m isNil ifTrue: [^false].
+    cands := [m completionsAtLine: row + 1 byte: recvCol prefix: prefix] on: Error do: [:x | #()].
+    cands isEmpty ifTrue: [self showTip: #('(aucune complétion)') row: row column: self cursorColumn. ^true].
+    one := [:sel | | i | i := sel indexOf: $:. i = 0 ifTrue: [sel] ifFalse: [(sel copyFrom: 1 to: i) , ' ']].
+    cands size = 1 ifTrue: [
+      self insert: ((one value: cands first) copyFrom: prefix size + 1 to: (one value: cands first) size).
+      ^true].
+    common := cands first.
+    cands do: [:x | | n | n := 0.
+      [n < common size and: [n < x size and: [(common at: n + 1) = (x at: n + 1)]]] whileTrue: [n := n + 1].
+      common := common copyFrom: 1 to: n].
+    (common indexOf: $:) > 0 ifTrue: [common := common copyFrom: 1 to: (common indexOf: $:)].
+    common size > prefix size ifTrue: [self insert: (common copyFrom: prefix size + 1 to: common size)].
+    more := cands size > 12 ifTrue: [{'… (+' , (cands size - 12) printString , ')'}] ifFalse: [#()].
+    self showTip: (cands size > 12 ifTrue: [cands copyFrom: 1 to: 12] ifFalse: [cands]) , more row: row column: self cursorColumn.
+    ^true
   ]
   "survol au point local (x, y) : bulle du type sous le pointeur"
   hoverX: x y: y [

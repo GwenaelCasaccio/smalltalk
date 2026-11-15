@@ -282,6 +282,10 @@ Object subclass: ShiftedTypeMap [
   describeAtLine: r byte: b [ ^map describeAtLine: (shift fullLine: r) byte: (shift fullByte: b line: r) ]
   problems [ ^map problems collect: [:p | TypeProblem line: (shift displayLine: p line) message: p message] ]
   problemsOnLine: r [ ^self problems select: [:p | p line = r] ]
+  completionsAtLine: r byte: b prefix: p [
+    b isNil ifTrue: [^map completionsAt: nil prefix: p].
+    ^map completionsAtLine: (shift fullLine: r) byte: (shift fullByte: b line: r) prefix: p
+  ]
 ]
 
 "méthode affichée par le Browser : ses annotations et son texte affiché"
