@@ -54,6 +54,7 @@ pub fn run_profiled(vm: &mut Vm, symbols: &[(String, u64)], start: Option<&str>)
     let mut calls = vec![0u64; syms.len().max(1)];
     let mut kinds = vec![0u64; names.len()];
     let mut total = 0u64;
+    let mut added = 0u64;
     let result = loop {
         let ip = vm.ip();
         if !counting && Some(ip) == start_addr {
@@ -69,6 +70,18 @@ pub fn run_profiled(vm: &mut Vm, symbols: &[(String, u64)], start: Option<&str>)
             {
                 calls[owner[addr as usize]] += 1;
             }
+        } else if counting && let Some(&i) = vm.code().get(ip as usize) {
+            // code ajouté à l'exécution (unités compilées, méthodes Smalltalk traduites)
+            added += 1;
+            total += 1;
+            let m = mnemonic(&i);
+            match names.iter().position(|x| *x == m) {
+                Some(k) => kinds[k] += 1,
+                None => {
+                    names.push(m);
+                    kinds.push(1);
+                }
+            }
         }
         match vm.step() {
             Ok(Status::Halted) => break Ok(()),
@@ -82,6 +95,9 @@ pub fn run_profiled(vm: &mut Vm, symbols: &[(String, u64)], start: Option<&str>)
         .filter(|(i, _)| own[*i] > 0 || calls[*i] > 0)
         .map(|(i, s)| (s.0.clone(), own[i], calls[i]))
         .collect();
+    if added > 0 {
+        functions.push(("(code ajouté)".to_string(), added, 0));
+    }
     functions.sort_by(|a, b| b.1.cmp(&a.1).then(a.0.cmp(&b.0)));
     let mut instructions: Vec<(String, u64)> = names.into_iter().zip(kinds).filter(|x| x.1 > 0).collect();
     instructions.sort_by(|a, b| b.1.cmp(&a.1).then(a.0.cmp(&b.0)));

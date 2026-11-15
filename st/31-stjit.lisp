@@ -1,0 +1,451 @@
+; JIT des méthodes Smalltalk (plan du JIT, étape 4) : une méthode chaude (activations comptées
+; par activate!, sauts arrière par op-h-jump) est traduite en une fonction Lisp, compilée à
+; chaud par le service de la VM (LISP_COMPILE) ; le JIT des instructions de la VM la compile ensuite
+; en natif. Les contextes restent ceux de l'interpréteur (pile, temporaires, pc et sp dans le
+; contexte : débogueur, exceptions, GC, processus inchangés) ; ce qui disparaît : le décodage et
+; l'aiguillage de chaque bytecode, les opérandes relus, la fenêtre d'interruption de chaque bytecode
+; (une par bloc de base), les accès à la pile par ip-sp (profondeur connue à la compilation).
+;
+; Fonction produite : machine à états sur ip-pc. Une clause par bloc de base (cible de saut, suite
+; d'un saut ou d'un retour), découpé en segments aux points de reprise (après un envoi : un contexte
+; activé y reviendra). Une entrée = un début de bloc ou un point de reprise ; ailleurs (contexte
+; interrompu entre deux bytecodes avant la compilation) la fonction rend 0 sans rien faire et run!
+; interprète un bytecode. Elle rend 1 dès qu'elle a avancé et que le contexte actif change (envoi
+; activé, retour, interruption livrée, collecte qui l'a déplacé) ou que run! doit s'arrêter.
+; ip-pc et ip-sp sont exacts à chaque appel de fonction du runtime (envoi, collecte, échec) et à
+; chaque fenêtre d'interruption.
+
+(define m-jit 11)
+; entrées (activations, retours, sauts arrière) avant compilation ; 0 = JIT des méthodes coupé
+(define stjit-default-threshold 10000)
+(define stjit-threshold stjit-default-threshold)
+; seuil demandé par le pilote (n + 1, 0 = défaut) : posé avant le chargement du noyau et de nouveau
+; après une image (qui garde le seuil du lancement qui l'a écrite)
+(define (stjit-configure! n)
+  (set! stjit-threshold (if (> n 0) (- n 1) stjit-default-threshold)))
+
+; opcode réservé (hors du jeu de bytecodes) et tampon de 64 Ko qui n'en contient que lui : ip-code
+; d'une méthode compilée (ctx-cache!)
+(define stjit-op 255)
+(define stjit-trap 0)
+(define (stjit-trap-init!)
+  (set! stjit-trap (xmalloc 65536))
+  ; mots dont chaque octet vaut 255 (stjit-op)
+  (mem-fill! stjit-trap 8192 -1))
+(stjit-trap-init!)
+
+; contexte d'une méthode compilée devenu actif (ctx-cache!) : fetch! lit le tampon de stjit-op,
+; dont le gestionnaire appelle le code compilé (aucun test par bytecode) ; pas dans un monde (le
+; code compilé n'y sert pas : run! sans fenêtre d'interruption)
+(define (stjit-enter! m)
+  (if (not world-cur)
+      (begin
+        (set! ip-jit (- -2 (int-val (oop-at m m-jit))))
+        (set! ip-code stjit-trap))))
+
+; gestionnaire de stjit-op : le code compilé à ip-pc ; hors d'une de ses entrées (contexte arrêté
+; entre deux bytecodes avant la compilation), un bytecode interprété depuis le vrai code
+(define (op-h-jit)
+  (set! ip-pc (- ip-pc 1))
+  (if (= (call ip-jit) 0)
+      (let ((c ip-ctx))
+        (set! ip-code (+ (oop-at (oop-at ip-ctx c-method) m-code) 24))
+        (call (aref op-table (fetch!)))
+        ; même contexte (sans ctx-cache!) : la méthode reste compilée
+        (if (= ip-ctx c) (set! ip-code stjit-trap)))))
+; (après op-table-init! de 30-interp, chargé avant)
+(aset! op-table stjit-op op-h-jit)
+; taille maximale du code d'une méthode compilée (octets de bytecodes)
+(define stjit-max-bytes 1500)
+(define stjit-compiled 0)
+; mise au point : chemin d'un fichier où ajouter le texte de chaque méthode compilée (0 : aucun)
+(define stjit-dump 0)
+(define stjit-failures 0)
+(define stjit-buf 0)
+(define stjit-args 0)
+(define stjit-strs 0)
+(define stjit-lits 0)
+(define stjit-depth 0)
+(define stjit-lead 0)
+(define stjit-cap 0)
+(define stjit-base 0)
+(define stjit-code 0)
+; entrée du code compilé de la méthode du contexte actif (0 : interprétée), posée par ctx-cache!
+(define ip-jit 0)
+
+; jitState d'une méthode : nil (jamais activée) ; SmallInteger k ≥ 1 = activations (et sauts
+; arrière) restant avant la compilation, décompté en ligne par activate! ; 0 = pas compilable ;
+; -(e + 2) = compilée, entrée e. La méthode utilise son code dès sa traduction (le choix ne dépend
+; pas du fil de compilation native : compte d'instructions et horloge virtuelle déterministes) ;
+; JIT_HINT demande tout de suite son code natif.
+
+; compte de départ : le seuil ; coupé (ou dans un monde, où le code compilé ne sert pas) : un compte
+; qui n'arrive jamais à zéro
+(define (stjit-start)
+  (if (or world-cur (= stjit-threshold 0)) (<< 1 60) stjit-threshold))
+
+; le compte en ligne ne s'applique pas (j : nil, 1, 0 ou < 0) : premier compte, ou compilation
+; quand le compte est fini ; entrée du code compilé, ou 0
+(define (stjit-count! m j)
+  (cond ((not (int? j)) (oop-at-put! m m-jit (st-int (stjit-start))) 0)
+        ((= j 3)
+         (if (or world-cur (= stjit-threshold 0))
+             (begin (oop-at-put! m m-jit (st-int (stjit-start))) 0)
+             (stjit-compile! m)))
+        (else 0)))
+
+; saut arrière dans la méthode active (interprétée) : même compte ; compilée au seuil, utilisée
+; tout de suite
+(define (stjit-loop!)
+  (let ((m (oop-at ip-ctx c-method)))
+    (let ((j (oop-at m m-jit)))
+      (if (and (& j 1) (> j 3))
+          (oop-at-put! m m-jit (- j 2))
+          (let ((e (stjit-count! m j)))
+            (if e (begin (set! ip-jit e) (set! ip-code stjit-trap))))))))
+
+; envoi depuis le code compilé (littéral n° lit) : ip-pc / ip-sp exacts, point sûr, envoi ; vrai
+; s'il faut rendre la main à run! (contexte changé, arrêt, ou ip-pc ailleurs qu'au point de reprise)
+(define (stjit-send! lit argc super pc sp)
+  (set! ip-pc pc)
+  (set! ip-sp sp)
+  ; le sélecteur est lu après le point sûr (une collecte le déplace)
+  (gc-check!)
+  (let ((c ip-ctx))
+    (send! (oop-at ip-lits lit) argc super)
+    (or run-done (!= ip-ctx c) (!= ip-pc pc))))
+
+(define (stjit-nonbool! pc sp)
+  (set! ip-pc pc)
+  (set! ip-sp sp)
+  (st-fail! "non-boolean receiver"))
+
+(define (sj! s) (sb-puts! stjit-buf s))
+(define (sjn! n) (sb-int! stjit-buf n))
+
+; --- pile symbolique du bloc en cours : genre et argument de chaque case (genre 0 : la valeur est
+; dans le contexte) ; les autres genres sont des valeurs qu'aucun bytecode avant leur usage ne peut
+; changer (les écritures et les envois matérialisent d'abord la pile)
+(define sk-mem 0)
+(define sk-self 1)
+(define sk-int 2)
+(define sk-nil 3)
+(define sk-true 4)
+(define sk-false 5)
+(define sk-lit 6)
+(define sk-temp 7)
+(define sk-ivar 8)
+(define sk-global 9)
+(define stjit-kind 0)
+(define stjit-arg 0)
+
+(define (sj-kind i) (load u8 (+ stjit-kind i)))
+(define (sj-set! i k x) (aset! u8 stjit-kind i k) (aset! stjit-arg i x))
+
+; adresse de la case de pile de profondeur i
+(define (sj-stk! i) (sj! "(+ c ") (sjn! (* 8 (+ 3 stjit-base i))) (sj! ")"))
+(define (sj-temp! x) (sj! "(+ c ") (sjn! (* 8 (+ 3 c-fixed x))) (sj! ")"))
+(define (sj-lit! x) (sj! "(load (+ l ") (sjn! (* 8 (+ x 3))) (sj! "))"))
+; valeur de la case i
+(define (sj-val! i)
+  (let ((k (sj-kind i)) (x (aref stjit-arg i)))
+    (cond ((= k sk-mem) (sj! "(load ") (sj-stk! i) (sj! ")"))
+          ((= k sk-self) (sj! "s"))
+          ((= k sk-int) (sjn! x))
+          ((= k sk-nil) (sj! "st-nil"))
+          ((= k sk-true) (sj! "st-true"))
+          ((= k sk-false) (sj! "st-false"))
+          ((= k sk-lit) (sj-lit! x))
+          ((= k sk-temp) (sj! "(load ") (sj-temp! x) (sj! ")"))
+          ((= k sk-ivar) (sj! "(load (+ s ") (sjn! (* 8 (+ x 3))) (sj! "))"))
+          (else (sj! "(load (+ ") (sj-lit! x) (sj! " 32))")))))
+; écrit la case i dans le contexte
+(define (sj-flush1! i)
+  (if (!= (sj-kind i) sk-mem)
+      (begin (sj! " (store ") (sj-stk! i) (sj! " ") (sj-val! i) (sj! ")") (sj-set! i sk-mem 0))))
+; écrit les cases [0, n)
+(define (sj-flush! n)
+  (let ((i 0))
+    (while (< i n) (sj-flush1! i) (set! i (+ i 1)))))
+(define (sj-refresh!) (sj! " (set! c ip-ctx) (set! l ip-lits) (set! s (load (+ c 56)))"))
+(define (sj-sync! pc d) (sj! " (set! ip-pc ") (sjn! pc) (sj! ") (set! ip-sp ") (sjn! (+ stjit-base d)) (sj! ")"))
+(define (sj-outer! n)
+  (if (= n 0)
+      (sj! "c")
+      (begin (sj! "(load (+ ") (sj-outer! (- n 1)) (sj! " 64))"))))
+(define (sj-send! x argc super next d)
+  (sj! " (if (stjit-send! ") (sjn! x) (sj! " ") (sjn! argc) (sj! (if super " 1 " " 0 ")) (sjn! next) (sj! " ")
+  (sjn! (+ stjit-base d)) (sj! ") (return 1))")
+  (sj-refresh!))
+
+(define (sj-byte pc) (load u8 (+ stjit-code pc)))
+(define (sj-addr pc) (load u16 (+ stjit-code pc)))
+
+; profondeur de pile avant chaque bytecode (-1 : inatteignable), débuts de blocs (bit 1) et points
+; de reprise (bit 2) ; 0 si la méthode ne se compile pas
+(define (sj-depth-at pc) (aref stjit-depth pc))
+(define (sj-set-depth! pc d)
+  (let ((old (aref stjit-depth pc)))
+    (cond ((< old 0) (aset! stjit-depth pc d) 1)
+          ((= old d) 1)
+          (else 0))))
+(define (sj-lead! pc bit) (aset! u8 stjit-lead pc (| (load u8 (+ stjit-lead pc)) bit)))
+(define (sj-lead pc) (load u8 (+ stjit-lead pc)))
+
+(define (sj-analyze! len)
+  (let ((pc 0) (d 0) (ok 1) (op 0) (n 0))
+    (sj-lead! 0 1)
+    (while (and ok (< pc len))
+      (set! op (sj-byte pc))
+      (if (or (>= op op-count) (= op op-irq-return) (= op op-discard-return))
+          (set! ok 0)
+          (begin
+            (set! n (+ pc (op-length op)))
+            (if (> n len) (set! ok 0))
+            ; profondeur : celle venue d'un saut, sinon la suite
+            (if (and ok (>= d 0)) (set! ok (sj-set-depth! pc d)))
+            (set! d (sj-depth-at pc))
+            (if (and ok (>= d 0))
+                (let ((y (if (= (op-kind op) k-pair) (sj-byte (+ pc 2)) 0)))
+                  (set! d (+ d (op-delta op y)))
+                  (if (or (< d 0) (> d 250)) (set! ok 0))
+                  (cond ((or (= op op-jump) (= op op-jump-false) (= op op-jump-true))
+                         (let ((t (sj-addr (+ pc 1))))
+                           (if (>= t len) (set! ok 0)
+                               (begin
+                                 (if (not (sj-set-depth! t d)) (set! ok 0))
+                                 (sj-lead! t 1)
+                                 (if (< n len) (sj-lead! n 1))
+                                 (if (= op op-jump) (set! d -1))))))
+                        ((or (= op op-return-top) (= op op-return-self) (= op op-block-return))
+                         (if (< n len) (sj-lead! n 1))
+                         (set! d -1))
+                        ((or (= op op-send) (= op op-super-send) (= op op-send-arith))
+                         (if (< n len) (sj-lead! n 2))))))
+            (set! pc n))))
+    ok))
+
+; chemin rapide de SEND_ARITH k (a, b : SmallIntegers tagués), valeur taguée ou 0 ; comparaisons
+; données à part (sj-cond!)
+(define (sj-arith! k)
+  (cond ((= k 0) (sj! "(+? a (- b 1) 0)"))
+        ((= k 1) (sj! "(-? a (- b 1) 0)"))
+        ((= k 8) (sj! "(let ((t (*? (>> a 1) (- b 1) 1))) (if (= t 1) 0 (| t 1)))"))
+        (else (sj! "(if ") (sj-cond! k) (sj! " st-true st-false)"))))
+(define (sj-cond! k)
+  (cond ((= k 2) (sj! "(< a b)"))
+        ((= k 3) (sj! "(> a b)"))
+        ((= k 4) (sj! "(<= a b)"))
+        ((= k 5) (sj! "(>= a b)"))
+        ((or (= k 6) (= k 9)) (sj! "(= a b)"))
+        (else (sj! "(!= a b)"))))
+(define (sj-compare? k) (and (>= k 2) (<= k 9) (!= k 8)))
+; test « deux SmallIntegers » (une constante entière n'est pas testée) ; == n'en a pas besoin
+(define (sj-ints! k d)
+  (cond ((= k 9) (sj! "1"))
+        ((= (sj-kind (- d 1)) sk-int) (sj! "(& a 1)"))
+        ((= (sj-kind (- d 2)) sk-int) (sj! "(& b 1)"))
+        (else (sj! "(& (& a b) 1)"))))
+; opérandes du chemin lent : écrits dans le contexte s'ils n'y sont pas
+(define (sj-spill-ab! d)
+  (if (!= (sj-kind (- d 2)) sk-mem) (begin (sj! " (store ") (sj-stk! (- d 2)) (sj! " a)")))
+  (if (!= (sj-kind (- d 1)) sk-mem) (begin (sj! " (store ") (sj-stk! (- d 1)) (sj! " b)"))))
+
+; code d'un bytecode (profondeur d avant lui, `next` = pc suivant) ; 1 s'il termine le bloc par un
+; saut ou un retour, 2 s'il a aussi fait le saut conditionnel qui le suit (fusion)
+(define (sj-op! pc op d next e)
+  (let ((x (if (>= (op-kind op) k-byte) (sj-byte (+ pc 1)) 0))
+        (y (if (= (op-kind op) k-pair) (sj-byte (+ pc 2)) 0)))
+    (cond ((= op op-push-self) (sj-set! d sk-self 0) 0)
+          ((= op op-push-nil) (sj-set! d sk-nil 0) 0)
+          ((= op op-push-true) (sj-set! d sk-true 0) 0)
+          ((= op op-push-false) (sj-set! d sk-false 0) 0)
+          ((= op op-push-lit)
+           (let ((v (oop-at stjit-lits x)))
+             (if (int? v) (sj-set! d sk-int v) (sj-set! d sk-lit x)))
+           0)
+          ((= op op-push-temp) (sj-set! d sk-temp x) 0)
+          ((= op op-push-ivar) (sj-set! d sk-ivar x) 0)
+          ((= op op-push-global) (sj-set! d sk-global x) 0)
+          ((= op op-push-outer)
+           (sj! " (store ") (sj-stk! d) (sj! " (load (+ ") (sj-outer! x) (sj! " ") (sjn! (* 8 (+ 3 c-fixed y))) (sj! ")))")
+           (sj-set! d sk-mem 0)
+           0)
+          ((= op op-store-temp)
+           (sj-flush! (- d 1))
+           (sj! " (store ") (sj-temp! x) (sj! " ") (sj-val! (- d 1)) (sj! ")")
+           0)
+          ((= op op-store-ivar)
+           (sj-flush! (- d 1))
+           (sj! " (if (& (load (+ s 16)) ") (sjn! meta-watched) (sj! ") (barrier-hit! s)) (store (+ s ")
+           (sjn! (* 8 (+ x 3))) (sj! ") ") (sj-val! (- d 1)) (sj! ")")
+           0)
+          ((= op op-store-global)
+           (sj-flush! (- d 1))
+           (sj! " (store (+ ") (sj-lit! x) (sj! " 32) ") (sj-val! (- d 1)) (sj! ")")
+           0)
+          ((= op op-store-outer)
+           (sj-flush! (- d 1))
+           (sj! " (store (+ ") (sj-outer! x) (sj! " ") (sjn! (* 8 (+ 3 c-fixed y))) (sj! ") ") (sj-val! (- d 1)) (sj! ")")
+           0)
+          ((= op op-pop) 0)
+          ((= op op-dup)
+           (if (= (sj-kind (- d 1)) sk-mem)
+               (begin (sj! " (store ") (sj-stk! d) (sj! " ") (sj-val! (- d 1)) (sj! ")") (sj-set! d sk-mem 0))
+               (sj-set! d (sj-kind (- d 1)) (aref stjit-arg (- d 1))))
+           0)
+          ((or (= op op-send) (= op op-super-send))
+           (sj-flush! d)
+           (sj-send! x y (= op op-super-send) next d)
+           0)
+          ((= op op-send-arith)
+           (let ((jop (if (< next e) (sj-byte next) 0)))
+             (sj-flush! (- d 2))
+             (sj! " (let ((a ") (sj-val! (- d 2)) (sj! ") (b ") (sj-val! (- d 1)) (sj! "))")
+             (if (and (sj-compare? y) (or (= jop op-jump-false) (= jop op-jump-true)))
+                 ; comparaison suivie d'un saut conditionnel : le saut est fait directement
+                 (let ((t (sj-addr (+ next 1))) (f (+ next 3)))
+                   (sj! " (if ") (sj-ints! y d) (sj! " (begin (if ") (sj-cond! y) (sj! " (set! ip-pc ")
+                   (sjn! (if (= jop op-jump-true) t f)) (sj! ") (set! ip-pc ") (sjn! (if (= jop op-jump-true) f t))
+                   (sj! ")) (set! ip-sp ") (sjn! (+ stjit-base (- d 2))) (sj! ")) (begin")
+                   (sj-spill-ab! d)
+                   (sj-send! x 1 0 next d)
+                   (sj! ")))")
+                   (sj-set! (- d 2) sk-mem 0)
+                   0)
+                 (begin
+                   (sj! " (let ((r 0)) (if ") (sj-ints! y d) (sj! " (set! r ") (sj-arith! y) (sj! "))")
+                   (sj! " (if r (begin (store ") (sj-stk! (- d 2)) (sj! " r) (set! ip-pc ") (sjn! next) (sj! ")) (begin")
+                   (sj-spill-ab! d)
+                   (sj-send! x 1 0 next d)
+                   (sj! "))))")
+                   (sj-set! (- d 2) sk-mem 0)
+                   0))))
+          ((or (= op op-return-top) (= op op-block-return))
+           (sj! " (let ((v ") (sj-val! (- d 1)) (sj! "))") (sj-sync! next (- d 1)) (sj! " (finish-return! v) (return 1))") 1)
+          ((= op op-return-self)
+           (sj-sync! next d) (sj! " (finish-return! s) (return 1)") 1)
+          ((= op op-jump)
+           (sj-flush! d)
+           (sj-sync! (sj-addr (+ pc 1)) d) 1)
+          ((or (= op op-jump-false) (= op op-jump-true))
+           (sj-flush! (- d 1))
+           (sj! " (let ((v ") (sj-val! (- d 1)) (sj! ")) (cond ((= v ")
+           (sj! (if (= op op-jump-false) "st-false" "st-true")) (sj! ") (set! ip-pc ") (sjn! (sj-addr (+ pc 1)))
+           (sj! ")) ((= v ") (sj! (if (= op op-jump-false) "st-true" "st-false")) (sj! ") (set! ip-pc ") (sjn! next)
+           (sj! ")) (else (stjit-nonbool! ") (sjn! next) (sj! " ") (sjn! (+ stjit-base (- d 1)))
+           (sj! ") (return 1))) (set! ip-sp ") (sjn! (+ stjit-base (- d 1))) (sj! "))")
+           1)
+          ((= op op-push-block)
+           (sj-flush! d)
+           (sj-sync! next d)
+           (sj! " (gc-check!)") (sj-refresh!)
+           (sj! " (let ((k (oop-alloc cls-block ") (sjn! fmt-ptr)
+           (sj! " 4))) (store (+ k 24) c) (store (+ k 32) ") (sj-lit! x)
+           (sj! ") (store (+ k 40) s) (store ") (sj-stk! d) (sj! " k))")
+           (sj-set! d sk-mem 0)
+           0)
+          (else (sj! " (return 1)") 1))))
+
+; clause du bloc [s, e) : entrées = s et les points de reprise du bloc
+(define (sj-block! s e)
+  (let ((pc s) (ended 0) (op 0) (n 0))
+    (sj! "((or (= ip-pc ") (sjn! s) (sj! ")")
+    (set! pc (+ s 1))
+    (while (< pc e)
+      (if (= (sj-lead pc) 2) (begin (sj! " (= ip-pc ") (sjn! pc) (sj! ")")))
+      (set! pc (+ pc 1)))
+    (sj! ") (set! p 1)")
+    (sj! " (if (= ip-pc ") (sjn! s) (sj! ") (begin")
+    (sj-reset-stack! (sj-depth-at s))
+    (set! pc s)
+    (while (< pc e)
+      (set! op (sj-byte pc))
+      (set! n (+ pc (op-length op)))
+      (if (and (> pc s) (= (sj-lead pc) 2))
+          (begin
+            (sj! ")) (if (= ip-pc ") (sjn! pc) (sj! ") (begin")
+            (sj-reset-stack! (sj-depth-at pc))))
+      (set! ended (sj-op! pc op (sj-depth-at pc) n e))
+      (set! pc n))
+    ; fin sans saut ni retour : bloc suivant (après un envoi, ip-pc y est déjà)
+    (if (not ended)
+        (begin (sj-flush! (sj-depth-at e)) (sj-sync! e (sj-depth-at e))))
+    (sj! ")))\n")))
+
+; début d'un segment : toute la pile est dans le contexte
+(define (sj-reset-stack! d)
+  (let ((i 0))
+    (while (< i (+ d 1)) (sj-set! i sk-mem 0) (set! i (+ i 1)))))
+
+(define (stjit-buffers! len)
+  (if (= stjit-buf 0)
+      (begin (set! stjit-buf (sb-new)) (set! stjit-args (sb-new)) (set! stjit-strs (xmalloc 64))))
+  (if (> (+ len 1) stjit-cap)
+      (begin
+        (set! stjit-cap (* 2 (+ len 1)))
+        (set! stjit-depth (xmalloc (* 8 stjit-cap)))
+        (set! stjit-lead (xmalloc stjit-cap))))
+  (if (= stjit-kind 0)
+      (begin (set! stjit-kind (xmalloc 256)) (set! stjit-arg (xmalloc (* 8 256)))))
+  (let ((i 0))
+    (while (<= i len)
+      (aset! stjit-depth i -1)
+      (aset! u8 stjit-lead i 0)
+      (set! i (+ i 1)))))
+
+; compile `m` : entrée (jitState posé), ou 0 (méthode marquée non compilable)
+(define (stjit-compile! m)
+  (let ((code (oop-at m m-code)) (len 0) (e 0) (pc 0) (s 0))
+    (set! len (oop-size code))
+    (set! stjit-code (+ code 24))
+    (if (or (= len 0) (> len stjit-max-bytes)) (return (stjit-fail! m)))
+    (stjit-buffers! len)
+    (if (not (sj-analyze! len)) (return (stjit-fail! m)))
+    (set! stjit-base (+ c-fixed (+ (meth-nargs m) (meth-ntemps m))))
+    (set! stjit-lits (oop-at m m-lits))
+    (sb-reset! stjit-buf)
+    (sj! "(define (stjit-f") (sjn! stjit-compiled)
+    (sj! ")\n  (let ((c0 ip-ctx) (p 0) (c 0) (l 0) (s 0))\n    (while 1\n     ") (sj-refresh!) (sj! "\n      (cond\n")
+    ; blocs atteignables
+    (while (< pc len)
+      (set! s pc)
+      (set! pc (+ pc (op-length (sj-byte pc))))
+      (while (and (< pc len) (!= (load u8 (+ stjit-lead pc)) 1) (!= (load u8 (+ stjit-lead pc)) 3))
+        (set! pc (+ pc (op-length (sj-byte pc)))))
+      (if (>= (sj-depth-at s) 0) (sj-block! s pc)))
+    (sj! "        (else (return p)))\n      (sti) (cli)\n      (if (!= ip-ctx c0) (return 1)))\n    0))\nstjit-f")
+    (sjn! stjit-compiled)
+    (sj! "\n")
+    (if stjit-dump (sys 13 stjit-dump (strlen stjit-dump) (sb-str stjit-buf) (sb-len stjit-buf)))
+    (set! e (stjit-unit! (sb-str stjit-buf) (sb-len stjit-buf)))
+    (if (< e 0)
+        (begin
+          ; mise au point : message du service après le texte refusé
+          (if stjit-dump
+              (let ((len (sys 20 0 0 0 0)) (msg 0))
+                (set! msg (xmalloc (+ len 1)))
+                (sys 21 msg len 0 0)
+                (sys 13 stjit-dump (strlen stjit-dump) msg len)))
+          (return (stjit-fail! m))))
+    (set! e (call e))
+    (set! stjit-compiled (+ stjit-compiled 1))
+    ; code natif demandé tout de suite (sans attendre le seuil du JIT des instructions)
+    (sys 71 e 0 0 0)
+    (oop-at-put! m m-jit (st-int (- -2 e)))
+    e))
+
+(define (stjit-fail! m)
+  (set! stjit-failures (+ stjit-failures 1))
+  (oop-at-put! m m-jit (st-int 0))
+  0)
+
+; LISP_COMPILE de l'unité (sans chaîne : tampon de 64 octets) ; ligne 0 = code seulement, rien
+; dans les métadonnées de débogage (les outils du Lisp ne voient pas les méthodes traduites, qui ne
+; changent donc pas sous leurs yeux) ; entrée de l'initialisation ou -1
+(define (stjit-unit! src n)
+  (sb-reset! stjit-args)
+  (sb-int! stjit-args stjit-strs)
+  (sb-puts! stjit-args " 64 0 (stjit)")
+  (let ((r (sys 66 src n (sb-str stjit-args) (sb-len stjit-args))))
+    (if (< r 0) -1 r)))

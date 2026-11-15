@@ -59,13 +59,15 @@ pub enum Step {
     Gui,
 }
 
-/// Pilote fixe (le même code pour tous les tests). Élément 0 : « nk compilateur n » ; 1 .. 2nk : nom
+/// Pilote fixe (le même code pour tous les tests). Élément 0 : « nk compilateur n seuil » (seuil du
+/// JIT des méthodes Smalltalk + 1, 0 = défaut : `ST_JIT_THRESHOLD`) ; 1 .. 2nk : nom
 /// puis source des fichiers du noyau (seulement pour construire l'image) ; puis n étapes, chacune
 /// préfixée par une lettre : L texte, R, G.
 const DRIVER: &str = "
 (define (stt-main!)
   (let ((cfg (boot-item 0)))
-    (let ((nk (boot-int cfg 0)) (after (boot-int cfg 1)) (n (boot-int cfg 2)))
+    (let ((nk (boot-int cfg 0)) (after (boot-int cfg 1)) (n (boot-int cfg 2)) (stjit (boot-int cfg 3)))
+      (stjit-configure! stjit)
       (if (= (boot-image-load!) 0)
           (begin
             (om-init! 16777216)
@@ -75,6 +77,8 @@ const DRIVER: &str = "
                 (set! i (+ i 1))))
             (boot-image-save!)))
       (set! st-compiler after)
+      ; l'image garde le seuil du chargement du noyau : réglage du test
+      (stjit-configure! stjit)
       (let ((i 0))
         (while (< i n)
           (let ((s (boot-item (+ 1 (* 2 nk) i))))
@@ -100,6 +104,15 @@ fn compiler_after() -> u8 {
     } else {
         0
     }
+}
+
+/// ST_JIT_THRESHOLD=n : seuil du JIT des méthodes Smalltalk (st/31-stjit.lisp ; 0 = coupé, 1 = toute
+/// méthode compilée à sa première entrée) ; codé n + 1, 0 = défaut.
+fn st_jit() -> u64 {
+    std::env::var("ST_JIT_THRESHOLD")
+        .ok()
+        .and_then(|s| s.parse::<u64>().ok())
+        .map_or(0, |t| t + 1)
 }
 
 static IMAGE: OnceLock<StImage> = OnceLock::new();
@@ -142,7 +155,7 @@ pub fn st_image(heap_cells: u64, boot_fs: impl FnOnce() -> Option<Box<dyn vm::fs
             image,
             fingerprint,
         };
-        let mut items = vec![format!("{} {} 0", kernel.len(), compiler_after()).into_bytes()];
+        let mut items = vec![format!("{} {} 0 {}", kernel.len(), compiler_after(), st_jit()).into_bytes()];
         for (n, k) in kernel {
             items.push(n.into_bytes());
             items.push(k);
@@ -182,7 +195,7 @@ impl StImage {
     /// VM qui repart de l'image du noyau puis fait ces étapes (sans système de fichiers ni horloge
     /// virtuelle : à poser par l'appelant).
     pub fn vm(&self, steps: &[Step]) -> vm::Vm {
-        let mut items = vec![format!("0 {} {}", compiler_after(), steps.len()).into_bytes()];
+        let mut items = vec![format!("0 {} {} {}", compiler_after(), steps.len(), st_jit()).into_bytes()];
         for s in steps {
             items.push(match s {
                 Step::Load(t) => [b"L", t.as_bytes()].concat(),

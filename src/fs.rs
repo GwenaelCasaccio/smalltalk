@@ -167,7 +167,8 @@ pub const CODE_PATCH: u64 = 65;
 /// Compilation à l'exécution (traitée par la VM, `vm::CodeService` ; sans service : `-ENOSYS`) :
 /// `p1` = source Lisp de l'unité, `p2` = `tampon capacité ligne nom` (tampon de la mémoire du
 /// programme où écrire les chaînes de l'unité ; ligne de la source où commence le texte, 1 en
-/// général ; nom de la source de l'unité dans les métadonnées) →
+/// général, 0 = code seulement, rien dans les métadonnées (méthodes Smalltalk traduites,
+/// st/31-stjit.lisp) ; nom de la source de l'unité dans les métadonnées) →
 /// adresse de la fonction d'initialisation de l'unité (à appeler, sans argument : elle exécute
 /// les formes du niveau principal de l'unité et rend la valeur de la dernière), résultat = les
 /// métadonnées ajoutées (format LDBG1) ; ou `-EINVAL`, résultat = le message d'erreur
@@ -187,6 +188,11 @@ pub const DBG_CLOSE: u64 = 69;
 /// invalides : rien n'est changé) ; le service de compilation en fait son état (fonctions,
 /// entrées successives, prochaine cellule, globales plus pliées).
 pub const DEBUG_APPEND: u64 = 70;
+/// Code de la VM qu'on sait déjà chaud (méthode Smalltalk traduite, st/31-stjit.lisp) : `p1` =
+/// adresse (le nombre lui-même, pas une chaîne) → 1 si le JIT a son code natif (ou s'il n'y a pas de
+/// JIT : rien à attendre), sinon 0 et la compilation de la région est demandée sans attendre le
+/// seuil. Traitée par la VM.
+pub const JIT_HINT: u64 = 71;
 /// Heure de `MemFs` par défaut : 2026-11-11 08:00:00 UTC.
 pub const MEMFS_TIME: i64 = 1_794_384_000;
 /// Vecteur d'interruption levé par les événements des jobs (pas de signal POSIX : SIGSTOP).

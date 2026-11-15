@@ -6,7 +6,8 @@
 ;   0 : « tas modèle mode nk nl après amorce » (entiers : taille d'un demi-espace, 1 = modèle des
 ;       conteneurs, mode 0 fichiers / 1 REPL / 2 bureau, nk fichiers du noyau, nl textes chargés
 ;       ensuite, compilateur après le démarrage 1 Smalltalk / 0 runtime, amorce 1 : méthodes du
-;       noyau recompilées par le compilateur Smalltalk avant l'image)
+;       noyau recompilées par le compilateur Smalltalk avant l'image), seuil du JIT des méthodes
+;       Smalltalk + 1 (0 = défaut)
 ;   1 .. 2nk : nom puis source de chaque fichier du noyau
 ;   2nk+1 .. : textes chargés après le noyau (globales du système, extensions, fichiers)
 ; Image (Sys IMAGE_LOAD) : si une image valide de ce programme existe, la mémoire et l'état de la
@@ -68,7 +69,9 @@
 (define (st-cli-main!)
   (let ((cfg (boot-item 0)))
     (let ((heap (boot-int cfg 0)) (tmpl (boot-int cfg 1)) (mode (boot-int cfg 2))
-          (nk (boot-int cfg 3)) (nl (boot-int cfg 4)) (after (boot-int cfg 5)) (amorce (boot-int cfg 6)))
+          (nk (boot-int cfg 3)) (nl (boot-int cfg 4)) (after (boot-int cfg 5)) (amorce (boot-int cfg 6))
+          (stjit (boot-int cfg 7)))
+      (stjit-configure! stjit)
       (if (= (boot-image-load!) 0)
           (begin
             (om-init! heap)
@@ -79,6 +82,8 @@
                 (set! i (+ i 1))))
             (if (= amorce 1) (st-send0 (oop-at (global-find "StCompiler") 1) (st-symbol "recompileKernel")))
             (boot-image-save!)))
+      ; seuil du JIT des méthodes Smalltalk (31-stjit) : n + 1, 0 = défaut
+      (stjit-configure! stjit)
       ; compilateur des sources après le démarrage (Compiler useSmalltalk:)
       (set! st-compiler (if (= after 1) 1 0))
       (profile-start!)

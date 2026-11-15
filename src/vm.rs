@@ -112,8 +112,8 @@ pub struct Vm {
 
 /// Service de compilation à l'exécution (`fs::LISP_COMPILE`, mis en place par `Compiled::vm`,
 /// voir `lang::incremental`) : compile une unité contre le programme en cours. `compile` ne
-/// change pas son état : la VM applique le changement (validé en entier d'abord) puis appelle
-/// `accept`. Son état (métadonnées, globales allouées…) est gardé par l'image.
+/// change pas son état visible : la VM applique le changement (validé en entier d'abord) puis
+/// appelle `accept`, ou `reject` s'il est refusé. Son état (métadonnées, globales allouées…) est gardé par l'image.
 /// Taille maximale (cellules) du tas et de la pile d'un programme débogué dans une VM imbriquée.
 pub const DEBUGGEE_MAX_CELLS: u64 = 1 << 23;
 
@@ -121,6 +121,9 @@ pub trait CodeService {
     /// `args` : texte des arguments de l'op (voir `fs::LISP_COMPILE`), `code` : code actuel.
     fn compile(&mut self, src: &str, args: &str, code: &[Instr]) -> Result<CodeChange, String>;
     fn accept(&mut self);
+    /// Le changement rendu par la dernière `compile` n'est pas appliqué : le service revient à son
+    /// état d'avant.
+    fn reject(&mut self) {}
     /// Métadonnées de débogage à jour (`fs::DEBUG_INFO`).
     fn debug_info(&self) -> Vec<u8>;
     fn save(&self) -> Vec<u8>;
@@ -1046,13 +1049,18 @@ impl Vm {
                     || !writes_ok
                     || ch.entry >= len
                 {
+                    service.reject();
                     Err("internal error: invalid code change".to_string())
                 } else {
                     for (a, b) in &ch.writes {
                         self.mem.write_bytes(*a, b).expect("adresse vérifiée");
                     }
                     self.code.extend(ch.appended);
-                    self.jit_flush();
+                    if ch.patches.is_empty() {
+                        self.jit_appended();
+                    } else {
+                        self.jit_flush();
+                    }
                     for (a, i) in ch.patches {
                         self.code[a as usize] = i;
                         if a < self.code_base {
@@ -1133,7 +1141,7 @@ impl Vm {
             return -fs::EINVAL;
         }
         self.code.extend(instrs);
-        self.jit_flush();
+        self.jit_appended();
         base as i64
     }
 
@@ -1326,6 +1334,7 @@ impl Vm {
                     .unwrap_or(0);
                 Ok(if self.debuggees.remove(&id).is_some() { 0 } else { -fs::ENOENT })
             }
+            fs::JIT_HINT => Ok(self.jit_hint(p1) as i64),
             fs::DEBUG_APPEND => {
                 let delta = self.mem.read_bytes(p1, l1)?;
                 let written: Vec<u64> = String::from_utf8_lossy(&self.mem.read_bytes(p2, l2)?)

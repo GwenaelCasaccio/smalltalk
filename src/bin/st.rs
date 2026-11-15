@@ -20,6 +20,8 @@ Charge le noyau Smalltalk (st/kernel/*.st) puis les FILE dans l'ordre, et exécu
   --no-kitty     n'active pas le protocole clavier kitty (⌘ non détecté)
   --no-jit       sans JIT (interpréteur seul ; aussi VM_JIT=0) : le JIT compile en code natif les
                  fonctions chaudes du runtime, dans un fil à part ; mêmes résultats
+  --st-jit N     seuil du JIT des méthodes Smalltalk (entrées d'une méthode avant sa traduction en
+                 code de la VM ; défaut 10000, 0 = coupé)
   --profile      compte les instructions de la VM par fonction Lisp à partir de la fin du
                  chargement du noyau (rapport sur stderr)
   --kernel DIR   charge le noyau Smalltalk depuis DIR/*.st au lieu du noyau embarqué dans le
@@ -137,6 +139,7 @@ fn run() -> Result<ExitCode, String> {
     let mut bootstrap_smalltalk = false;
     let mut lisp_compiler = false;
     let mut no_jit = false;
+    let mut st_jit: Option<u64> = None;
     let mut args = std::env::args().skip(1);
     while let Some(a) = args.next() {
         match a.as_str() {
@@ -151,6 +154,13 @@ fn run() -> Result<ExitCode, String> {
             }
             "--no-kitty" => kitty = false,
             "--no-jit" => no_jit = true,
+            "--st-jit" => {
+                st_jit = Some(
+                    args.next()
+                        .and_then(|s| s.parse().ok())
+                        .ok_or("--st-jit expects an integer (0 = off)")?,
+                )
+            }
             "--no-extensions" => extensions = false,
             "--no-world-template" => world_template = false,
             "--no-image" | "--from-sources" => image = false,
@@ -272,11 +282,12 @@ fn run() -> Result<ExitCode, String> {
     };
     let mut boot: Vec<Vec<u8>> = vec![
         format!(
-            "{heap} {} {mode} {} {late} {} {}",
+            "{heap} {} {mode} {} {late} {} {} {}",
             world_template as u8,
             kernel.len(),
             after_smalltalk as u8,
-            bootstrap_smalltalk as u8
+            bootstrap_smalltalk as u8,
+            st_jit.map_or(0, |t| t + 1)
         )
         .into_bytes(),
     ];

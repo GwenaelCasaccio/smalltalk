@@ -18,14 +18,17 @@
 (define ip-pc 0)
 (define ip-sp 0)
 ; registres déduits du contexte actif (recalculés par ctx-cache! : changement de contexte, GC) :
-; adresse (en octets) du premier octet du code de la méthode, et son tableau de littéraux
+; adresse (en octets) du premier octet du code de la méthode (ou stjit-trap si elle est compilée :
+; 31-stjit), et son tableau de littéraux
 (define ip-code 0)
 (define ip-lits 0)
 
 (define (ctx-cache!)
   (let ((m (oop-at ip-ctx c-method)))
     (set! ip-code (+ (oop-at m m-code) 24))
-    (set! ip-lits (oop-at m m-lits))))
+    (set! ip-lits (oop-at m m-lits))
+    ; méthode compilée (31-stjit, jitState < -1) : voir stjit-enter! (petite fonction : inlinée)
+    (if (< (oop-at m m-jit) -1) (stjit-enter! m))))
 
 (define (ctx-save!)
   (oop-at-put! ip-ctx c-pc (st-int ip-pc))
@@ -118,6 +121,13 @@
   (let ((rcv (oop-at ip-ctx (- ip-sp (+ argc 1)))) (base (- ip-sp argc)))
     (set! ip-sp (- base 1))
     (ctx-save!)
+    ; activations comptées pour le JIT des méthodes (31-stjit) : compte à rebours tagué, décrémenté
+    ; en ligne ; le reste (première activation, fin du compte, méthode compilée ou non compilable)
+    ; par stjit-count!
+    (let ((j (oop-at m m-jit)))
+      (if (and (& j 1) (> j 3))
+          (oop-at-put! m m-jit (- j 2))
+          (stjit-count! m j)))
     (let ((c (new-context m (if (= closure st-nil) rcv (oop-at closure 2)) ip-ctx (if (= closure st-nil) st-nil (oop-at closure 0)))) (i 0))
       (while (< i argc)
         (oop-at-put! c (+ c-fixed i) (oop-at ip-ctx (+ base i)))
@@ -259,7 +269,11 @@
     (send! sel (fetch!) 1)))
 (define (op-h-return-top) (finish-return! (pop!)))
 (define (op-h-return-self) (finish-return! (cur-rcv)))
-(define (op-h-jump) (set! ip-pc (fetch16!)))
+(define (op-h-jump)
+  (let ((t (fetch16!)))
+    ; saut arrière : compte pour la compilation de la méthode (31-stjit)
+    (if (< t ip-pc) (stjit-loop!))
+    (set! ip-pc t)))
 (define (op-h-jump-false)
   (let ((target (fetch16!)) (v (pop!)))
     (cond ((= v st-false) (set! ip-pc target))

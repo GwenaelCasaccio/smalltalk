@@ -224,8 +224,7 @@ enum Req {
     /// `probe` : seulement si la région est déjà dans le cache (sinon rien, réponse vide).
     Compile {
         gen_id: u64,
-        hash: u64,
-        code: Arc<Vec<Instr>>,
+        code: CodeView,
         root: u64,
         limit: usize,
         probe: bool,
@@ -268,14 +267,13 @@ fn service() -> Option<&'static Mutex<mpsc::Sender<Req>>> {
                         match r {
                             Ok(Req::Compile {
                                 gen_id,
-                                hash,
                                 code,
                                 root,
                                 limit,
                                 probe,
                                 reply,
                             }) => {
-                                let _ = reply.send(compile_region(&mut fctx, gen_id, hash, code, root, limit, probe));
+                                let _ = reply.send(compile_region(&mut fctx, gen_id, code, root, limit, probe));
                             }
                             Ok(Req::Release(ids)) => release(&ids),
                             Err(_) => break,
@@ -296,33 +294,79 @@ fn send(r: Req) -> bool {
     service().is_some_and(|m| m.lock().map(|tx| tx.send(r).is_ok()).unwrap_or(false))
 }
 
-/// Instantané partagé du code : un seul `Arc` par contenu dans le processus (les VM d'un même
-/// programme partagent le leur ; le cache compare les adresses).
-fn intern(code: &[Instr]) -> (Arc<Vec<Instr>>, u64) {
-    /// hachage du code → instantanés vivants de ce contenu
-    type Interned = Mutex<HashMap<u64, Vec<std::sync::Weak<Vec<Instr>>>>>;
+/// Taille des morceaux de `CodeView`.
+const CHUNK: usize = 4096;
+
+/// Instantané du code vu par les fils de compilation : morceaux partagés (`Arc`) entre les VM d'un
+/// même programme et entre deux versions du code d'une VM qui n'a fait qu'ajouter du code (seul le
+/// dernier morceau et le nouveau code sont copiés : un instantané complet coûtait O(code) à chaque
+/// méthode Smalltalk compilée).
+#[derive(Clone)]
+pub struct CodeView {
+    chunks: Vec<Arc<[Instr]>>,
+    len: usize,
+}
+
+impl CodeView {
+    /// `prev` : instantané d'une version dont le code actuel ne diffère que par un ajout.
+    fn build(code: &[Instr], prev: Option<&CodeView>) -> CodeView {
+        let keep = prev.map_or(0, |p| (p.len / CHUNK).min(code.len() / CHUNK));
+        let mut chunks: Vec<Arc<[Instr]>> = prev.map_or(Vec::new(), |p| p.chunks[..keep].to_vec());
+        for c in code[keep * CHUNK..].chunks(CHUNK) {
+            chunks.push(if c.len() == CHUNK { intern_chunk(c) } else { Arc::from(c) });
+        }
+        CodeView { chunks, len: code.len() }
+    }
+    pub fn len(&self) -> usize {
+        self.len
+    }
+    pub fn is_empty(&self) -> bool {
+        self.len == 0
+    }
+}
+
+impl std::ops::Index<usize> for CodeView {
+    type Output = Instr;
+    #[inline]
+    fn index(&self, i: usize) -> &Instr {
+        &self.chunks[i / CHUNK][i % CHUNK]
+    }
+}
+
+/// Un seul `Arc` par contenu de morceau dans le processus (les VM d'un même programme partagent
+/// leur code).
+fn intern_chunk(c: &[Instr]) -> Arc<[Instr]> {
+    /// hachage d'un morceau → morceaux vivants de ce contenu
+    type Interned = Mutex<HashMap<u64, Vec<std::sync::Weak<[Instr]>>>>;
     static T: OnceLock<Interned> = OnceLock::new();
-    let h = code_hash(code);
+    let h = {
+        use std::hash::{Hash, Hasher};
+        let mut h = std::collections::hash_map::DefaultHasher::new();
+        for i in c {
+            i.encode().hash(&mut h);
+        }
+        h.finish()
+    };
     let t = T.get_or_init(|| Mutex::new(HashMap::new()));
     let mut t = t.lock().unwrap_or_else(|e| e.into_inner());
     let v = t.entry(h).or_default();
     v.retain(|w| w.strong_count() > 0);
     for w in v.iter() {
         if let Some(a) = w.upgrade()
-            && a.as_slice() == code
+            && &*a == c
         {
-            return (a, h);
+            return a;
         }
     }
-    let a = Arc::new(code.to_vec());
+    let a: Arc<[Instr]> = Arc::from(c);
     v.push(Arc::downgrade(&a));
-    (a, h)
+    a
 }
 
 /// Ce dont dépend le code natif d'une région : ses blocs (début, taille, suite), leurs instructions
 /// (encodées) et, pour chaque cible statique, si elle tombe dans le code (le reste du code n'y
 /// entre pas : deux programmes qui ne diffèrent qu'ailleurs partagent la région).
-fn region_sig(code: &[Instr], region: &Region) -> Vec<u64> {
+fn region_sig(code: &CodeView, region: &Region) -> Vec<u64> {
     let n = code.len() as u64;
     let mut v = Vec::new();
     for b in &region.blocks {
@@ -354,15 +398,7 @@ fn sig_hash(sig: &[u64]) -> u64 {
     h.finish()
 }
 
-fn compile_region(
-    fctx: &mut FunctionBuilderContext,
-    gen_id: u64,
-    _hash: u64,
-    code: Arc<Vec<Instr>>,
-    root: u64,
-    limit: usize,
-    probe: bool,
-) -> Done {
+fn compile_region(fctx: &mut FunctionBuilderContext, gen_id: u64, code: CodeView, root: u64, limit: usize, probe: bool) -> Done {
     let t0 = std::time::Instant::now();
     let mut done = Done {
         gen_id,
@@ -463,7 +499,7 @@ fn release(ids: &[u64]) {
     }
 }
 
-fn emit(module: &mut JITModule, fctx: &mut FunctionBuilderContext, code: &[Instr], region: &Region) -> Option<usize> {
+fn emit(module: &mut JITModule, fctx: &mut FunctionBuilderContext, code: &CodeView, region: &Region) -> Option<usize> {
     let ptr = module.target_config().pointer_type();
     let mut ctx = module.make_context();
     ctx.func.signature.params.push(AbiParam::new(ptr));
@@ -494,17 +530,6 @@ fn emit(module: &mut JITModule, fctx: &mut FunctionBuilderContext, code: &[Instr
     Some(module.get_finalized_function(id) as usize)
 }
 
-/// Hachage du code (clé du cache ; une correspondance est vérifiée sur le code entier).
-fn code_hash(code: &[Instr]) -> u64 {
-    use std::hash::{Hash, Hasher};
-    let mut h = std::collections::hash_map::DefaultHasher::new();
-    code.len().hash(&mut h);
-    for i in code {
-        i.encode().hash(&mut h);
-    }
-    h.finish()
-}
-
 pub struct Jit {
     /// Compilation dans le fil du service sans attendre (la VM interprète en attendant), ou en
     /// attendant le résultat (tests : le code natif sert dès le seuil).
@@ -514,7 +539,9 @@ pub struct Jit {
     /// Génération du code (changée à chaque changement du code de la VM), son instantané et son
     /// hachage ; modules de la génération à rendre au service.
     gen_id: u64,
-    snapshot: Option<(Arc<Vec<Instr>>, u64)>,
+    snapshot: Option<CodeView>,
+    /// L'instantané est celui d'une version plus courte (code ajouté depuis) : à compléter.
+    stale: bool,
     held: Vec<u64>,
     /// Entrée native de chaque début de bloc compilé : (fonction, numéro de bloc).
     entries: Vec<Option<(u32, u32)>>,
@@ -544,6 +571,7 @@ impl Jit {
             rx,
             gen_id: 0,
             snapshot: None,
+            stale: false,
             held: Vec::new(),
             entries: Vec::new(),
             table: Vec::new(),
@@ -566,6 +594,7 @@ impl Jit {
         self.hot.clear();
         self.tried.clear();
         self.snapshot = None;
+        self.stale = false;
         self.pending = 0;
         self.stats.flushes += 1;
         self.gen_id += 1;
@@ -573,6 +602,13 @@ impl Jit {
         if !held.is_empty() {
             send(Req::Release(held));
         }
+    }
+
+    /// Du code a été ajouté à la fin, sans rien changer à l'existant : le code natif reste valable
+    /// (une cible hors du code d'alors y sort vers l'interpréteur ; la borne de `CallIndirect` est
+    /// lue dans `JitCtx::code_len`). L'instantané du code sera complété à la prochaine demande.
+    pub fn appended(&mut self) {
+        self.stale = true;
     }
 
     #[inline]
@@ -629,10 +665,14 @@ impl Jit {
         {
             return;
         }
-        let (snap, hash) = self.snapshot.get_or_insert_with(|| intern(code)).clone();
+        if self.stale || self.snapshot.is_none() {
+            // code seulement ajouté depuis l'instantané (sinon flush l'a oublié) : complété
+            self.snapshot = Some(CodeView::build(code, self.snapshot.as_ref()));
+            self.stale = false;
+        }
+        let snap = self.snapshot.clone().unwrap();
         let req = Req::Compile {
             gen_id: self.gen_id,
-            hash,
             code: snap,
             root,
             limit: self.region_limit,
@@ -787,6 +827,18 @@ fn new_module() -> Option<JITModule> {
     flags
         .set("opt_level", std::env::var("VM_JIT_OPT").as_deref().unwrap_or("speed"))
         .ok()?;
+    // le vérificateur de l'IR (actif par défaut) prend près d'un tiers du temps de compilation ;
+    // VM_JIT_VERIFY=1 le remet (mise au point)
+    flags
+        .set(
+            "enable_verifier",
+            if std::env::var_os("VM_JIT_VERIFY").is_some() {
+                "true"
+            } else {
+                "false"
+            },
+        )
+        .ok()?;
     let isa = cranelift_native::builder().ok()?.finish(settings::Flags::new(flags)).ok()?;
     Some(JITModule::new(JITBuilder::with_isa(isa, default_libcall_names())))
 }
@@ -864,7 +916,7 @@ struct Region {
 impl Region {
     /// Débuts de blocs atteints depuis `root` : cibles de sauts, suites des branches, retours
     /// d'appel, instruction qui suit une instruction rendue à l'interpréteur.
-    fn discover(code: &[Instr], root: u64, limit: usize) -> Option<Region> {
+    fn discover(code: &CodeView, root: u64, limit: usize) -> Option<Region> {
         let n = code.len() as u64;
         if root >= n {
             return None;
@@ -963,7 +1015,7 @@ impl Region {
 struct Gen<'a, 'b> {
     b: &'a mut FunctionBuilder<'b>,
     ptr: Type,
-    code: &'a [Instr],
+    code: &'a CodeView,
     region: &'a Region,
     ctxp: Value,
     mem: Value,
@@ -993,7 +1045,7 @@ struct Gen<'a, 'b> {
 }
 
 impl<'a, 'b> Gen<'a, 'b> {
-    fn new(b: &'a mut FunctionBuilder<'b>, ptr: Type, code: &'a [Instr], region: &'a Region) -> Self {
+    fn new(b: &'a mut FunctionBuilder<'b>, ptr: Type, code: &'a CodeView, region: &'a Region) -> Self {
         let sp = b.declare_var(types::I64);
         let fp = b.declare_var(types::I64);
         let countdown = b.declare_var(types::I64);
@@ -1245,7 +1297,8 @@ impl<'a, 'b> Gen<'a, 'b> {
         // au début du bloc et s'arrête à la bonne instruction)
         self.prechecked = false;
         self.block_end = bl.start + bl.len;
-        let (need, peak, neg) = stack_needs(&self.code[bl.start as usize..(bl.start + bl.len) as usize]);
+        let instrs: Vec<Instr> = (bl.start..bl.start + bl.len).map(|ip| self.code[ip as usize]).collect();
+        let (need, peak, neg) = stack_needs(&instrs);
         self.need(need, bl.start);
         self.room(peak, bl.start);
         if neg > 0 {
@@ -1872,6 +1925,25 @@ impl Vm {
         if let Some(j) = &mut self.jit {
             j.flush();
         }
+    }
+    /// Du code a été ajouté à la fin (rien de changé) : le code natif est gardé.
+    pub(crate) fn jit_appended(&mut self) {
+        if let Some(j) = &mut self.jit {
+            j.appended();
+        }
+    }
+    /// `fs::JIT_HINT` : vrai si `addr` a son code natif ou s'il n'y a pas de JIT ; sinon la
+    /// compilation de la région qui part de `addr` est demandée (une fois).
+    pub(crate) fn jit_hint(&mut self, addr: u64) -> bool {
+        let Some(j) = &mut self.jit else { return true };
+        if addr >= self.code.len() as u64 {
+            return true;
+        }
+        if j.entry(addr).is_some() {
+            return true;
+        }
+        j.compile(&self.code, addr);
+        j.entry(addr).is_some()
     }
 
     /// Boucle du JIT : code natif aux entrées compilées, interpréteur ailleurs.

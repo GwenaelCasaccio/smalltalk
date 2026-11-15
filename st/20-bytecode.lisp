@@ -132,7 +132,8 @@
 (define m-source 8)
 (define m-lines 9)
 (define m-names 10)
-(define m-size 11)
+; jitState (31-stjit) : nil, entrées comptées, -1 non compilable, ou -(entrée + 1)
+(define m-size 12)
 
 (define (meth-nargs m) (int-val (oop-at m m-nargs)))
 (define (meth-ntemps m) (int-val (oop-at m m-ntemps)))

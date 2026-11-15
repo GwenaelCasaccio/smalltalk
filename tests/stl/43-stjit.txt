@@ -1,0 +1,50 @@
+500500
+500500
+610
+610
+14
+-9
+14
+-9
+'arithmetic overflow'
+'arithmetic overflow'
+(true true false false false true false )
+(true true false false false true false )
+(false true false true true false true )
+(true false )
+(true true false false false true false )
+(true true false false false true false )
+(false true false true true false true )
+(true false )
+193
+193
+(1 3 5 7 9 )
+(1 3 5 7 9 )
+20
+20
+15
+15
+OrderedCollection (1 2 )
+OrderedCollection (1 2 )
+#zero
+2
+#zero
+2
+1
+1
+(#body #ensure #body #ensure )
+42
+1014
+42
+1014
+OrderedCollection ('JitCell>>fail::2' 'JitCell>>fail::3' 'JitCell>>fail::3' 'JitCell>>fail::3' )
+OrderedCollection ('JitCell>>fail::2' 'JitCell>>fail::3' 'JitCell>>fail::3' 'JitCell>>fail::3' )
+200000
+200000
+true
+1
+1
+2
+2
+true
+0

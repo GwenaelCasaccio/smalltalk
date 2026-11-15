@@ -1,7 +1,7 @@
 "terminate par déroulement : ensure:/ifCurtailed: exécutés, critical: libéré, Delay retiré"
 
 Eval [
-  | log s m p q |
+  | log s m p q started |
   "ordre exact des changements de processus (yield, signal, terminate) : sans tranches de temps"
   Processor timeSlice: 0.
   log := OrderedCollection new.
@@ -21,8 +21,11 @@ Eval [
   log asArray printNl.
 
   "processus moins prioritaire en pleine boucle (préempté par le réveil du principal)"
-  p := [[[true] whileTrue: []] ifCurtailed: [log add: #curtailed]] forkAt: 3.
-  (Delay forMilliseconds: 1) wait.
+  started := false.
+  p := [[started := true. [true] whileTrue: []] ifCurtailed: [log add: #curtailed]] forkAt: 3.
+  "attendre qu'il soit dans sa boucle (sa mise en route, avec la traduction de méthodes chaudes,
+   peut prendre plus d'une milliseconde de temps virtuel)"
+  [started] whileFalse: [(Delay forMilliseconds: 1) wait].
   p terminate.
   log last printNl.
 

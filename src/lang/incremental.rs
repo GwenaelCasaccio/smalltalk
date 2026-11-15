@@ -36,9 +36,26 @@ struct State {
     entries: HashMap<String, Vec<u64>>,
 }
 
+/// Ce qu'il faut défaire pour revenir à l'état d'avant une compilation (l'état est changé sur
+/// place : le cloner coûtait O(programme) par unité).
+#[derive(Clone)]
+struct Undo {
+    files: usize,
+    functions: usize,
+    lines: usize,
+    globals: usize,
+    structs: usize,
+    next_cell: u64,
+    /// fonctions dont une entrée a été ajoutée (dans l'ordre)
+    entries: Vec<String>,
+    /// globales qui n'étaient plus pliées
+    unfolded: Vec<usize>,
+}
+
 pub struct Service {
     st: State,
-    pending: Option<State>,
+    /// Dernière compilation, pas encore acceptée (refusée par la VM si une autre arrive avant).
+    pending: Option<Undo>,
     spare_base: u64,
     globals_end: u64,
     heap_base: u64,
@@ -120,6 +137,39 @@ fn scan_unit(forms: &[Sexp]) -> (Vec<(String, usize)>, HashSet<String>) {
 }
 
 impl State {
+    fn mark(&self) -> Undo {
+        Undo {
+            files: self.info.files.len(),
+            functions: self.info.functions.len(),
+            lines: self.info.lines.len(),
+            globals: self.info.globals.len(),
+            structs: self.info.structs.len(),
+            next_cell: self.next_cell,
+            entries: Vec::new(),
+            unfolded: Vec::new(),
+        }
+    }
+
+    fn rollback(&mut self, u: Undo) {
+        self.info.files.truncate(u.files);
+        self.info.functions.truncate(u.functions);
+        self.info.lines.truncate(u.lines);
+        self.info.globals.truncate(u.globals);
+        self.info.structs.truncate(u.structs);
+        self.next_cell = u.next_cell;
+        for n in u.entries.iter().rev() {
+            if let Some(h) = self.entries.get_mut(n) {
+                h.pop();
+                if h.is_empty() {
+                    self.entries.remove(n);
+                }
+            }
+        }
+        for c in u.unfolded {
+            self.info.globals[c].folded = true;
+        }
+    }
+
     /// Message d'une erreur : `source:ligne:colonne: message`, ou `unité: message` sans position.
     fn message(&self, e: &LangError) -> String {
         match e.span {
@@ -143,6 +193,8 @@ impl State {
         buf: u64,
         cap: u64,
         code: &[Instr],
+        undo: &mut Undo,
+        keep: bool,
     ) -> Result<CodeChange, String> {
         let file = self.info.files.len() as u32;
         // texte gardé précédé de lignes vides : les lignes des fonctions sont celles de la source
@@ -172,18 +224,22 @@ impl State {
         let written_cells: HashSet<u64> = written.iter().filter_map(|n| cells.get(n.as_str()).copied()).collect();
         // entrées des fonctions dont l'arité change : leurs appelants sont recompilés
         let changed_entries: HashSet<u64> = arity_changed.iter().flat_map(|n| self.entries[*n].iter().copied()).collect();
+        // (rien à chercher si l'unité ne redéfinit rien et n'écrit aucune globale existante)
+        let none = redefined.is_empty() && written_cells.is_empty();
         let mut dependents: Vec<usize> = now
             .iter()
+            .filter(|_| !none)
             .filter(|(name, _)| !redefined.contains(name.as_str()))
             .filter(|&(_, &i)| {
                 let f = &self.info.functions[i];
                 f.inlined.iter().any(|&j| redefined.contains(self.info.functions[j].name.as_str()))
                     || f.folded.iter().any(|c| written_cells.contains(c))
-                    || code
-                        .get(f.entry as usize..f.end as usize)
-                        .unwrap_or(&[])
-                        .iter()
-                        .any(|ins| matches!(ins, Instr::Call { addr, .. } if changed_entries.contains(addr)))
+                    || (!changed_entries.is_empty()
+                        && code
+                            .get(f.entry as usize..f.end as usize)
+                            .unwrap_or(&[])
+                            .iter()
+                            .any(|ins| matches!(ins, Instr::Call { addr, .. } if changed_entries.contains(addr))))
             })
             .map(|(_, &i)| i)
             .collect();
@@ -308,18 +364,34 @@ impl State {
         for (k, &i) in unit_fns.iter().enumerate() {
             let name = &program.functions[i].name;
             let entry = g.symbols[k + 1].1;
+            if !keep {
+                continue;
+            }
             let hist = self.entries.entry(name.clone()).or_default();
             for &old in hist.iter() {
                 patches.push((old, Instr::Jump(entry)));
             }
             hist.push(entry);
+            undo.entries.push(name.clone());
         }
         // les globales écrites ne sont plus des constantes
         for &c in &written_cells {
+            if self.info.globals[c as usize].folded {
+                undo.unfolded.push(c as usize);
+            }
             self.info.globals[c as usize].folded = false;
         }
         self.next_cell = program.globals;
         self.info.files.pop();
+        if !keep {
+            return Ok(CodeChange {
+                appended: g.code,
+                patches,
+                writes,
+                entry: g.symbols[0].1,
+                result: DebugInfo::default().encode(),
+            });
+        }
         self.info.files.extend(delta.files.iter().cloned());
         self.info.functions.extend(delta.functions.iter().cloned());
         self.info.lines.extend(delta.lines.iter().copied());
@@ -335,6 +407,38 @@ impl State {
     }
 }
 
+impl Service {
+    /// État sans la compilation qui attend son `accept` (clone seulement dans ce cas).
+    fn settled(&self) -> std::borrow::Cow<'_, State> {
+        match &self.pending {
+            None => std::borrow::Cow::Borrowed(&self.st),
+            Some(u) => {
+                let mut st = self.st.clone();
+                st.rollback(u.clone());
+                std::borrow::Cow::Owned(st)
+            }
+        }
+    }
+
+    /// Une compilation non acceptée (refusée par la VM) est défaite.
+    fn settle(&mut self) {
+        if let Some(u) = self.pending.take() {
+            self.st.rollback(u);
+        }
+    }
+}
+
+impl State {
+    fn empty() -> State {
+        State {
+            info: DebugInfo::default(),
+            next_cell: 0,
+            cell_limit: 0,
+            entries: HashMap::new(),
+        }
+    }
+}
+
 impl CodeService for Service {
     /// `args` = `tampon capacité ligne nom`.
     fn compile(&mut self, src: &str, args: &str, code: &[Instr]) -> Result<CodeChange, String> {
@@ -344,35 +448,53 @@ impl CodeService for Service {
             return Err("bad arguments (expected `buffer capacity line name`)".into());
         };
         let unit = it.next().unwrap_or("unit").to_string();
-        let mut st = self.st.clone();
-        let ch = st.compile(self, &unit, line.max(1) as usize, src, buf, cap, code)?;
-        self.pending = Some(st);
-        Ok(ch)
-    }
-
-    fn accept(&mut self) {
-        if let Some(st) = self.pending.take() {
-            self.st = st;
+        self.settle();
+        let mut undo = self.st.mark();
+        let mut st = std::mem::replace(&mut self.st, State::empty());
+        // ligne 0 : unité produite par un programme (méthode Smalltalk traduite, st/31-stjit.lisp) :
+        // seulement du code, rien dans les métadonnées (ni source, ni fonctions, ni lignes)
+        let keep = line > 0;
+        let r = st.compile(self, &unit, line.max(1) as usize, src, buf, cap, code, &mut undo, keep);
+        self.st = st;
+        match r {
+            Ok(ch) => {
+                self.pending = Some(undo);
+                Ok(ch)
+            }
+            Err(e) => {
+                self.st.rollback(undo);
+                Err(e)
+            }
         }
     }
 
+    fn accept(&mut self) {
+        self.pending = None;
+    }
+
+    fn reject(&mut self) {
+        self.settle();
+    }
+
     fn debug_info(&self) -> Vec<u8> {
-        self.st.info.encode()
+        self.settled().info.encode()
     }
 
     fn save(&self) -> Vec<u8> {
+        let settled = self.settled();
+        let st = &*settled;
         let mut w = Writer(b"LSVC1\n".to_vec());
-        w.uint(self.st.next_cell);
-        w.uint(self.st.cell_limit);
-        let info = self.st.info.encode();
+        w.uint(st.next_cell);
+        w.uint(st.cell_limit);
+        let info = st.info.encode();
         w.uint(info.len() as u64);
         w.0.extend_from_slice(&info);
-        let mut names: Vec<&String> = self.st.entries.keys().collect();
+        let mut names: Vec<&String> = st.entries.keys().collect();
         names.sort();
         w.uint(names.len() as u64);
         for n in names {
             w.str(n);
-            let e = &self.st.entries[n];
+            let e = &st.entries[n];
             w.uint(e.len() as u64);
             e.iter().for_each(|&a| w.uint(a));
         }
@@ -380,6 +502,7 @@ impl CodeService for Service {
     }
 
     fn merge(&mut self, delta: &[u8], written: &[u64]) -> Result<(), String> {
+        self.settle();
         let d = DebugInfo::decode(delta)?;
         let st = &mut self.st;
         if written.iter().any(|&c| c as usize >= st.info.globals.len()) {
