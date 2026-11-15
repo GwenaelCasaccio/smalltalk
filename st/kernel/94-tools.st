@@ -128,9 +128,14 @@ Object subclass: ToolJob [
 "--- Workspace : éditeur de code + sortie. Ctrl-D do it, Ctrl-P print it, Ctrl-O / Alt-I inspect it ;
  l'évaluation tourne dans un processus à part (ToolJob) : Ctrl-C l'interrompt."
 Object subclass: Workspace [
-  | desktop window editor output job keep |
+  | desktop window editor output job keep vars |
   "carte des types du texte (bulles : 94-typestools.st) ; nil ici"
   typeMapFor: aString [ ^nil ]
+  "vérification des types avant l'évaluation, liste des variables (94-typestools.st) ; rien ici"
+  checkBeforeEvaluating: aString from: row [ ]
+  showVariables [ ]
+  "variables de la session affectées dans ce Workspace (noms)"
+  variables [ ^vars ifNil: [vars := OrderedCollection new] ]
   Workspace class >> openIn: aDesktop [ ^self openIn: aDesktop text: '' ]
   Workspace class >> openIn: aDesktop text: aString [ ^aDesktop sync: [self new openIn: aDesktop text: aString] ]
   openIn: aDesktop text: aString [
@@ -148,11 +153,12 @@ Object subclass: Workspace [
     window := desktop open: split title: 'Workspace'.
     window onKey: [:ev | self handleKey: ev].
     window onClose: [:w | job isNil ifFalse: [job abort]].
-    window menuBlock: [Array
-      with: 'Do it (Ctrl-D)' -> [self doIt]
-      with: 'Print it (Ctrl-P)' -> [self printIt]
-      with: 'Inspect it (Ctrl-O)' -> [self inspectIt]
-      with: 'Effacer la sortie' -> [output text: '']].
+    window menuBlock: [{
+      'Do it (Ctrl-D)' -> [self doIt].
+      'Print it (Ctrl-P)' -> [self printIt].
+      'Inspect it (Ctrl-O)' -> [self inspectIt].
+      'Variables (types)' -> [self showVariables].
+      'Effacer la sortie' -> [output text: '']}].
     window focusView: editor.
     ^self
   ]
@@ -178,6 +184,7 @@ Object subclass: Workspace [
     | src |
     self isRunning ifTrue: [^desktop message: 'Évaluation en cours (Ctrl-C pour l''interrompre)'].
     src := editor selectionOrLine.
+    self checkBeforeEvaluating: src from: (editor hasSelection ifTrue: [editor selectionRange at: 1] ifFalse: [editor row]).
     window title: 'Workspace *'.
     job := ToolJob run: [ToolEval evaluate: src for: nil tee: true] in: desktop keeping: keep then: [:r |
       job := nil.

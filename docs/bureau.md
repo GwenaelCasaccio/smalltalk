@@ -89,6 +89,8 @@ La sortie (`Transcript`, `printNl`) apparaît dans la zone du bas et sur le Tran
 
 **Limites** : l'éditeur est l'éditeur de texte du bureau (voir [Éditeur de texte](#éditeur-de-texte)) ; il n'y a pas de complétion du code.
 
+**Types** : avant chaque évaluation, le texte évalué est vérifié, sans jamais bloquer l'évaluation. Les variables de la session ont le type de leur valeur, et une variable affectée sans déclaration est suivie. Chaque problème est marqué ⚠ sur sa ligne et recopié dans la sortie. Alt-T, ou le pointeur posé sur un nom, donne le type. Le menu « Variables (types) » liste les variables affectées dans ce Workspace, avec le type et la valeur de chacune.
+
 ## Inspecteur
 
 **Présentation** : montre un objet champ par champ : `self`, les variables d'instance, puis les éléments indexés (500 au plus).

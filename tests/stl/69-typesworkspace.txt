@@ -1,0 +1,14 @@
+
+0
+⚠ ligne 3 : Integer ne comprend pas #foo:
+Erreur : doesNotUnderstand: foo:
+Erreur : doesNotUnderstand: foo:
+(2 )
+⚠ ligne 1 : Integer ne comprend pas #,
+⚠ ligne 3 : Integer ne comprend pas #foo:
+Erreur : doesNotUnderstand: ,
+(0 2 )
+wsB : String — valeur de la session
+wsA : Integer = 3
+wsB : Array = (1 2 )
+Erreur : doesNotUnderstand: ,

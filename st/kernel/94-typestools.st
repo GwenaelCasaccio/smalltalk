@@ -472,6 +472,37 @@ MethodList extend [
 ]
 Workspace extend [
   typeMapFor: aString [ ^TypeChecker typeMapOfDoIt: aString receiver: nil values: nil ]
+  "le texte évalué (qui commence à la ligne row, à partir de 0) est vérifié, sans empêcher
+   l'évaluation : problèmes marqués ⚠ et recopiés dans la sortie ; variables affectées retenues"
+  checkBeforeEvaluating: aString from: row [
+    | map ps |
+    self noteVariablesOf: aString.
+    TypeChecker enabled ifFalse: [^self].
+    map := [TypeChecker typeMapOfDoIt: aString receiver: nil values: nil] on: Error do: [:e | nil].
+    map isNil ifTrue: [^self].
+    ps := map problems reject: [:p | p message startsWith: 'syntaxe'].
+    editor showProblems: (ps collect: [:p | TypeProblem line: p line + row message: p message]).
+    ps isEmpty ifTrue: [^self].
+    ps do: [:p | output appendLine: '⚠ ligne ' , (p line + row) printString , ' : ' , p message].
+    desktop message: 'Types' , ((TypeChecker summaryOf: ps) copyFrom: 3 to: (TypeChecker summaryOf: ps) size)
+  ]
+  noteVariablesOf: aString [
+    | tree temps |
+    tree := [StParser new parseDoIt: aString] on: StParseError do: [:e | nil].
+    tree isNil ifTrue: [^self].
+    temps := tree body temporaries collect: [:v | v name asString].
+    tree allNodes do: [:n | | name |
+      (n isAssignment and: [(name := n variable name asString) first isLowercase and: [(temps includes: name) not]]) ifTrue: [
+        (self variables includes: name) ifFalse: [self variables add: name]]]
+  ]
+  "variables affectées dans ce Workspace : nom, type de la valeur, valeur (dans la sortie)"
+  showVariables [
+    self variables isEmpty ifTrue: [^output appendLine: '(aucune variable)'].
+    self variables do: [:n | | v |
+      v := Smalltalk at: n asSymbol ifAbsent: [nil].
+      output appendLine: n , ' : ' , (TyType ofValue: v) printString , ' = ' , (ToolEval print: v max: 60)].
+    output keepLast: 500
+  ]
 ]
 MethodList extend [
   typeText: aMethodMirror [
