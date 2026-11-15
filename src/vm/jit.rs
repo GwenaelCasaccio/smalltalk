@@ -61,12 +61,14 @@ pub struct JitCtx {
     pub code_len: u64,
 }
 
-/// Entrée native d'une adresse : fonction (0 = aucune) et numéro de bloc.
+/// Entrée native d'une adresse : fonction (0 = aucune), numéro de bloc, et base de son unité de
+/// code ajouté (régions relogeables : voir `Jit::units`).
 #[repr(C)]
 #[derive(Clone, Copy, Default)]
 pub struct NativeEntry {
     pub f: usize,
     pub block: u64,
+    pub base: u64,
 }
 
 /// Appels natifs imbriqués au plus (la pile Rust) ; au-delà, l'appel passe par le trampoline.
@@ -100,7 +102,7 @@ const _: () = {
     assert!(offset_of!(JitCtx, vm) == 80);
     assert!(offset_of!(JitCtx, step_fn) == OFF_STEP as usize);
     assert!(offset_of!(JitCtx, code_len) == OFF_CODE_LEN as usize);
-    assert!(std::mem::size_of::<NativeEntry>() == 16);
+    assert!(std::mem::size_of::<NativeEntry>() == 24);
 };
 
 /// Le code natif rend la main : l'interpréteur exécute l'instruction à `ip`.
@@ -152,7 +154,8 @@ fn by_helper(i: &Instr) -> bool {
     !matches!(i, Instr::Sys)
 }
 
-type NativeFn = unsafe extern "C" fn(*mut JitCtx, u64) -> u64;
+/// (contexte, numéro du bloc d'entrée, base de l'unité de code ajouté de la région, 0 sinon).
+type NativeFn = unsafe extern "C" fn(*mut JitCtx, u64, u64) -> u64;
 
 /// Statistiques (tests, `--jit-stats`).
 #[derive(Debug, Default, Clone)]
@@ -172,6 +175,8 @@ pub struct JitStats {
     pub helper_steps: u64,
     /// Régions reprises du cache du processus (même code, déjà compilé pour une autre VM).
     pub cached: u64,
+    /// Dont régions d'une unité de code ajouté (relogeables : compilées pour une autre adresse).
+    pub relocated: u64,
     pub exits: std::collections::BTreeMap<String, u64>,
 }
 
@@ -211,6 +216,8 @@ const MAX_WORKERS: usize = 8;
 struct Done {
     gen_id: u64,
     root: u64,
+    /// base de la région (début de son unité de code ajouté, 0 : adresses absolues)
+    base: u64,
     id: Option<u64>,
     f: Option<usize>,
     blocks: Vec<(u64, u32, u64)>,
@@ -226,6 +233,8 @@ enum Req {
         gen_id: u64,
         code: CodeView,
         root: u64,
+        /// unité de code ajouté qui contient `root` ([début, fin)), (0, 0) sinon
+        unit: (u64, u64),
         limit: usize,
         probe: bool,
         reply: mpsc::Sender<Done>,
@@ -269,11 +278,12 @@ fn service() -> Option<&'static Mutex<mpsc::Sender<Req>>> {
                                 gen_id,
                                 code,
                                 root,
+                                unit,
                                 limit,
                                 probe,
                                 reply,
                             }) => {
-                                let _ = reply.send(compile_region(&mut fctx, gen_id, code, root, limit, probe));
+                                let _ = reply.send(compile_region(&mut fctx, gen_id, code, root, unit, limit, probe));
                             }
                             Ok(Req::Release(ids)) => release(&ids),
                             Err(_) => break,
@@ -366,22 +376,33 @@ fn intern_chunk(c: &[Instr]) -> Arc<[Instr]> {
 /// Ce dont dépend le code natif d'une région : ses blocs (début, taille, suite), leurs instructions
 /// (encodées) et, pour chaque cible statique, si elle tombe dans le code (le reste du code n'y
 /// entre pas : deux programmes qui ne diffèrent qu'ailleurs partagent la région).
-fn region_sig(code: &CodeView, region: &Region) -> Vec<u64> {
+/// Adresses d'une unité de code ajouté : relatives à son début (marquées), les autres telles quelles.
+const REL: u64 = 1 << 62;
+fn canon(unit: (u64, u64), x: u64) -> u64 {
+    if x >= unit.0 && x < unit.1 { (x - unit.0) | REL } else { x }
+}
+
+fn region_sig(code: &CodeView, region: &Region, unit: (u64, u64)) -> Vec<u64> {
     let n = code.len() as u64;
+    let c = |x: u64| canon(unit, x);
     let mut v = Vec::new();
     for b in &region.blocks {
-        v.push(b.start);
+        v.push(c(b.start));
         v.push(b.len);
-        v.push(b.fallthrough.map_or(u64::MAX, |f| f));
+        v.push(b.fallthrough.map_or(u64::MAX, c));
         let end = (b.start + b.len + 1).min(n);
         for ip in b.start..end {
             let i = code[ip as usize];
-            v.extend_from_slice(&i.encode());
             let t = match i {
                 Instr::Jump(t) | Instr::JmpIfTrue(t) | Instr::JmpIfFalse(t) => Some(t),
                 Instr::Call { addr, .. } => Some(addr),
                 _ => None,
             };
+            let mut e = i.encode();
+            if t.is_some() {
+                e[1] = c(e[1]);
+            }
+            v.extend_from_slice(&e);
             if let Some(t) = t {
                 v.push(u64::from(t < n));
             }
@@ -398,11 +419,20 @@ fn sig_hash(sig: &[u64]) -> u64 {
     h.finish()
 }
 
-fn compile_region(fctx: &mut FunctionBuilderContext, gen_id: u64, code: CodeView, root: u64, limit: usize, probe: bool) -> Done {
+fn compile_region(
+    fctx: &mut FunctionBuilderContext,
+    gen_id: u64,
+    code: CodeView,
+    root: u64,
+    unit: (u64, u64),
+    limit: usize,
+    probe: bool,
+) -> Done {
     let t0 = std::time::Instant::now();
     let mut done = Done {
         gen_id,
         root,
+        base: unit.0,
         id: None,
         f: None,
         blocks: Vec::new(),
@@ -418,8 +448,8 @@ fn compile_region(fctx: &mut FunctionBuilderContext, gen_id: u64, code: CodeView
     }
     let blocks: Vec<_> = region.blocks.iter().enumerate().map(|(i, b)| (b.start, i as u32, b.len)).collect();
     done.blocks = blocks;
-    let sig = region_sig(&code, &region);
-    let key = (sig_hash(&sig), root);
+    let sig = region_sig(&code, &region, unit);
+    let key = (sig_hash(&sig), canon(unit, root));
     let nocache = std::env::var_os("VM_JIT_NOCACHE").is_some();
     {
         let mut st = shared().lock().unwrap_or_else(|e| e.into_inner());
@@ -450,7 +480,7 @@ fn compile_region(fctx: &mut FunctionBuilderContext, gen_id: u64, code: CodeView
         }
     }
     if let Some(mut module) = new_module() {
-        if let Some(f) = emit(&mut module, fctx, &code, &region) {
+        if let Some(f) = emit(&mut module, fctx, &code, &region, unit) {
             let mut st = shared().lock().unwrap_or_else(|e| e.into_inner());
             st.next_id += 1;
             let id = st.next_id;
@@ -499,10 +529,11 @@ fn release(ids: &[u64]) {
     }
 }
 
-fn emit(module: &mut JITModule, fctx: &mut FunctionBuilderContext, code: &CodeView, region: &Region) -> Option<usize> {
+fn emit(module: &mut JITModule, fctx: &mut FunctionBuilderContext, code: &CodeView, region: &Region, unit: (u64, u64)) -> Option<usize> {
     let ptr = module.target_config().pointer_type();
     let mut ctx = module.make_context();
     ctx.func.signature.params.push(AbiParam::new(ptr));
+    ctx.func.signature.params.push(AbiParam::new(types::I64));
     ctx.func.signature.params.push(AbiParam::new(types::I64));
     ctx.func.signature.returns.push(AbiParam::new(types::I64));
     let id = module
@@ -510,7 +541,7 @@ fn emit(module: &mut JITModule, fctx: &mut FunctionBuilderContext, code: &CodeVi
         .ok()?;
     {
         let mut b = FunctionBuilder::new(&mut ctx.func, fctx);
-        let mut g = Gen::new(&mut b, ptr, code, region);
+        let mut g = Gen::new(&mut b, ptr, code, region, unit);
         g.generate();
         b.seal_all_blocks();
         b.finalize();
@@ -552,6 +583,10 @@ pub struct Jit {
     tried: BTreeSet<u64>,
     /// Compilations demandées dont le résultat n'est pas encore installé.
     pending: u64,
+    /// Unités de code ajouté ([début, fin), croissantes) : leurs régions sont compilées
+    /// relogeables (adresses relatives à l'unité) et partagées entre VM qui ont le même code à des
+    /// adresses différentes (méthodes Smalltalk traduites).
+    units: Vec<(u64, u64)>,
     pub threshold: u32,
     /// Taille des régions (instructions parcourues ; `VM_JIT_REGION`, `Vm::set_jit_region_limit`).
     pub region_limit: usize,
@@ -579,6 +614,7 @@ impl Jit {
             hot: Vec::new(),
             tried: BTreeSet::new(),
             pending: 0,
+            units: Vec::new(),
             threshold,
             region_limit: max_region(),
             stats: JitStats::default(),
@@ -607,8 +643,20 @@ impl Jit {
     /// Du code a été ajouté à la fin, sans rien changer à l'existant : le code natif reste valable
     /// (une cible hors du code d'alors y sort vers l'interpréteur ; la borne de `CallIndirect` est
     /// lue dans `JitCtx::code_len`). L'instantané du code sera complété à la prochaine demande.
-    pub fn appended(&mut self) {
+    pub fn appended(&mut self, start: u64, end: u64) {
         self.stale = true;
+        if end > start {
+            self.units.push((start, end));
+        }
+    }
+
+    /// Unité de code ajouté qui contient `ip`, ou (0, 0).
+    fn unit_of(&self, ip: u64) -> (u64, u64) {
+        let k = self.units.partition_point(|u| u.0 <= ip);
+        match k.checked_sub(1).map(|k| self.units[k]) {
+            Some(u) if ip < u.1 => u,
+            _ => (0, 0),
+        }
     }
 
     #[inline]
@@ -620,6 +668,9 @@ impl Jit {
         // SAFETY: adresse rendue par `get_finalized_function` d'une fonction de signature
         // `NativeFn` (pointeur, i64) -> i64, d'un module que cette VM garde (`held`).
         unsafe { std::mem::transmute::<usize, NativeFn>(self.funcs[f as usize]) }
+    }
+    pub fn table_base(&self, ip: u64) -> u64 {
+        self.table.get(ip as usize).map_or(0, |e| e.base)
     }
     pub fn table(&self) -> (*const NativeEntry, u64) {
         (self.table.as_ptr(), self.table.len() as u64)
@@ -671,10 +722,12 @@ impl Jit {
             self.stale = false;
         }
         let snap = self.snapshot.clone().unwrap();
+        let unit = self.unit_of(root);
         let req = Req::Compile {
             gen_id: self.gen_id,
             code: snap,
             root,
+            unit,
             limit: self.region_limit,
             probe,
             reply: self.reply_tx.clone(),
@@ -726,6 +779,9 @@ impl Jit {
         self.held.push(id);
         if d.cached {
             self.stats.cached += 1;
+            if d.base != 0 {
+                self.stats.relocated += 1;
+            }
         }
         self.funcs.push(fptr);
         let f = self.funcs.len() as u32 - 1;
@@ -739,7 +795,11 @@ impl Jit {
             // un bloc vide (instruction rendue à l'interpréteur) n'a pas d'entrée native
             if len > 0 && (start as usize) < code_len && self.entries[start as usize].is_none() {
                 self.entries[start as usize] = Some((f, i));
-                self.table[start as usize] = NativeEntry { f: fptr, block: i as u64 };
+                self.table[start as usize] = NativeEntry {
+                    f: fptr,
+                    block: i as u64,
+                    base: d.base,
+                };
             }
         }
         self.stats.regions += 1;
@@ -1017,6 +1077,10 @@ struct Gen<'a, 'b> {
     ptr: Type,
     code: &'a CodeView,
     region: &'a Region,
+    /// unité de code ajouté de la région ([début, fin) dans le code compilé, (0, 0) : aucune) et
+    /// base réelle (paramètre) : une adresse de l'unité vaut `base + (adresse - début)`
+    unit: (u64, u64),
+    basev: Value,
     ctxp: Value,
     mem: Value,
     mem_len: Value,
@@ -1045,7 +1109,7 @@ struct Gen<'a, 'b> {
 }
 
 impl<'a, 'b> Gen<'a, 'b> {
-    fn new(b: &'a mut FunctionBuilder<'b>, ptr: Type, code: &'a CodeView, region: &'a Region) -> Self {
+    fn new(b: &'a mut FunctionBuilder<'b>, ptr: Type, code: &'a CodeView, region: &'a Region, unit: (u64, u64)) -> Self {
         let sp = b.declare_var(types::I64);
         let fp = b.declare_var(types::I64);
         let countdown = b.declare_var(types::I64);
@@ -1055,6 +1119,8 @@ impl<'a, 'b> Gen<'a, 'b> {
             ptr,
             code,
             region,
+            unit,
+            basev: dummy,
             ctxp: dummy,
             mem: dummy,
             mem_len: dummy,
@@ -1087,6 +1153,7 @@ impl<'a, 'b> Gen<'a, 'b> {
         let params = self.b.block_params(entry).to_vec();
         self.ctxp = params[0];
         let which = params[1];
+        self.basev = params[2];
         let f = self.flags;
         self.mem = self.b.ins().load(self.ptr, f, self.ctxp, OFF_MEM);
         self.mem_len = self.b.ins().load(types::I64, f, self.ctxp, OFF_LEN);
@@ -1191,6 +1258,15 @@ impl<'a, 'b> Gen<'a, 'b> {
         self.b.use_var(self.fp)
     }
 
+    /// Adresse de code `ip` (relogée si elle est dans l'unité de la région).
+    fn ipv(&mut self, ip: u64) -> Value {
+        if ip >= self.unit.0 && ip < self.unit.1 {
+            self.b.ins().iadd_imm(self.basev, (ip - self.unit.0) as i64)
+        } else {
+            self.b.ins().iconst(types::I64, ip as i64)
+        }
+    }
+
     /// Rend la main à l'interpréteur avant l'instruction `ip` (état d'avant l'instruction) si
     /// `cond` est vrai.
     fn guard_exit(&mut self, cond: Value, ip: u64) {
@@ -1199,7 +1275,7 @@ impl<'a, 'b> Gen<'a, 'b> {
         let undone = (self.block_end - ip) as i64;
         let cd = self.b.use_var(self.countdown);
         let cd = self.b.ins().iadd_imm(cd, undone);
-        let ipv = self.b.ins().iconst(types::I64, ip as i64);
+        let ipv = self.ipv(ip);
         let r = self.b.ins().iconst(types::I64, EXIT_INTERP as i64);
         let exit = self.exit;
         self.sync();
@@ -1209,7 +1285,7 @@ impl<'a, 'b> Gen<'a, 'b> {
 
     /// Écrit l'état et rend `code`.
     fn leave(&mut self, ip: u64, countdown: Value, code: u64) {
-        let ipv = self.b.ins().iconst(types::I64, ip as i64);
+        let ipv = self.ipv(ip);
         self.leave_to(ipv, countdown, code);
     }
     fn leave_to(&mut self, ip: Value, countdown: Value, code: u64) {
@@ -1351,7 +1427,7 @@ impl<'a, 'b> Gen<'a, 'b> {
         self.b.ins().store(f, sp, self.ctxp, OFF_SP);
         self.b.ins().store(f, fp, self.ctxp, OFF_FP);
         self.b.ins().store(f, cd, self.ctxp, OFF_COUNTDOWN);
-        let ipv = self.b.ins().iconst(types::I64, ip as i64);
+        let ipv = self.ipv(ip);
         self.b.ins().store(f, ipv, self.ctxp, OFF_IP);
         let fptr = self.b.ins().load(self.ptr, f, self.ctxp, OFF_STEP);
         let mut sig = cranelift_codegen::ir::Signature::new(self.b.func.signature.call_conv);
@@ -1361,7 +1437,8 @@ impl<'a, 'b> Gen<'a, 'b> {
         let inst = self.b.ins().call_indirect(sigref, fptr, &[self.ctxp]);
         let code = self.b.inst_results(inst)[0];
         let ipnow = self.b.ins().load(types::I64, f, self.ctxp, OFF_IP);
-        let here = self.b.ins().icmp_imm(IntCC::Equal, ipnow, (ip + 1) as i64);
+        let after = self.ipv(ip + 1);
+        let here = self.b.ins().icmp(IntCC::Equal, ipnow, after);
         let disp = self.b.ins().icmp_imm(IntCC::Equal, code, EXIT_DISPATCH as i64);
         let ok = self.b.ins().band(here, disp);
         let cont = self.b.create_block();
@@ -1689,7 +1766,7 @@ impl<'a, 'b> Gen<'a, 'b> {
                 self.need(nargs, ip);
                 self.room(3, ip);
                 self.push_frame(ip, nargs);
-                let target = self.b.ins().iconst(types::I64, addr as i64);
+                let target = self.ipv(addr);
                 self.native_call(target, ip);
                 return true;
             }
@@ -1717,7 +1794,7 @@ impl<'a, 'b> Gen<'a, 'b> {
 
     /// Cadre d'appel : `[ret_ip][old_fp][nargs]`, fp = sp.
     fn push_frame(&mut self, ip: u64, nargs: u64) {
-        let ret = self.b.ins().iconst(types::I64, (ip + 1) as i64);
+        let ret = self.ipv(ip + 1);
         let fp = self.fp();
         let nv = self.b.ins().iconst(types::I64, nargs as i64);
         self.push(ret);
@@ -1749,7 +1826,7 @@ impl<'a, 'b> Gen<'a, 'b> {
         self.leave_to(target, cdt, EXIT_DISPATCH);
         self.b.switch_to_block(lookup);
         let table = self.b.ins().load(self.ptr, f, self.ctxp, OFF_TABLE);
-        let off = self.b.ins().ishl_imm(target, 4);
+        let off = self.b.ins().imul_imm(target, std::mem::size_of::<NativeEntry>() as i64);
         let off = if self.ptr == types::I64 {
             off
         } else {
@@ -1773,16 +1850,19 @@ impl<'a, 'b> Gen<'a, 'b> {
         let d1 = self.b.ins().iadd_imm(depth, 1);
         self.b.ins().store(f, d1, self.ctxp, OFF_DEPTH);
         let blk = self.b.ins().load(types::I64, f, ent, 8);
+        let base = self.b.ins().load(types::I64, f, ent, 16);
         let mut sig = cranelift_codegen::ir::Signature::new(self.b.func.signature.call_conv);
         sig.params.push(AbiParam::new(self.ptr));
         sig.params.push(AbiParam::new(types::I64));
+        sig.params.push(AbiParam::new(types::I64));
         sig.returns.push(AbiParam::new(types::I64));
         let sigref = self.b.import_signature(sig);
-        let inst = self.b.ins().call_indirect(sigref, fptr, &[self.ctxp, blk]);
+        let inst = self.b.ins().call_indirect(sigref, fptr, &[self.ctxp, blk, base]);
         let code = self.b.inst_results(inst)[0];
         self.b.ins().store(f, depth, self.ctxp, OFF_DEPTH);
         let ipnow = self.b.ins().load(types::I64, f, self.ctxp, OFF_IP);
-        let back = self.b.ins().icmp_imm(IntCC::Equal, ipnow, (ip + 1) as i64);
+        let after = self.ipv(ip + 1);
+        let back = self.b.ins().icmp(IntCC::Equal, ipnow, after);
         let disp = self.b.ins().icmp_imm(IntCC::Equal, code, EXIT_DISPATCH as i64);
         let ok = self.b.ins().band(back, disp);
         let cont = self.b.create_block();
@@ -1926,10 +2006,12 @@ impl Vm {
             j.flush();
         }
     }
-    /// Du code a été ajouté à la fin (rien de changé) : le code natif est gardé.
-    pub(crate) fn jit_appended(&mut self) {
+    /// Du code a été ajouté à la fin (`[start, fin du code)`, rien de changé) : le code natif est
+    /// gardé ; le nouveau code forme une unité (relogeable).
+    pub(crate) fn jit_appended(&mut self, start: u64) {
+        let end = self.code.len() as u64;
         if let Some(j) = &mut self.jit {
-            j.appended();
+            j.appended(start, end);
         }
     }
     /// `fs::JIT_HINT` : vrai si `addr` a son code natif ou s'il n'y a pas de JIT ; sinon la
@@ -1987,7 +2069,8 @@ impl Vm {
                 ctx.code_len = self.code.len() as u64;
                 // SAFETY: code produit par `Jit::emit` pour ce code et cette mémoire ; il ne lit et
                 // n'écrit qu'après les vérifications de bornes de la VM (mmap stable).
-                let code = unsafe { native(&mut ctx, block as u64) };
+                let base = self.jit.as_ref().unwrap().table_base(self.ip);
+                let code = unsafe { native(&mut ctx, block as u64, base) };
                 self.sp = ctx.sp;
                 self.fp = ctx.fp;
                 self.ip = ctx.ip;

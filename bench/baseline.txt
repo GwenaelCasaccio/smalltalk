@@ -1,13 +1,13 @@
 # instructions de la VM par unité (./bench/check.sh --update)
 accessors 3036
 blocks 3566
-collection 8737
-compile 3070184
-dbcodec 77876
-dbtree 70523
-dictionary 59244
+collection 8736
+compile 2701425
+dbcodec 77883
+dbtree 70859
+dictionary 58743
 fib 2957
-identity 42950
-loop 1334
-stcompile 12620205
+identity 42557
+loop 779
+stcompile 12442803
 strings 11052

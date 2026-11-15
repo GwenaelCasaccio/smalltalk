@@ -21,7 +21,7 @@ Charge le noyau Smalltalk (st/kernel/*.st) puis les FILE dans l'ordre, et exécu
   --no-jit       sans JIT (interpréteur seul ; aussi VM_JIT=0) : le JIT compile en code natif les
                  fonctions chaudes du runtime, dans un fil à part ; mêmes résultats
   --st-jit N     seuil du JIT des méthodes Smalltalk (entrées d'une méthode avant sa traduction en
-                 code de la VM ; défaut 50000, 0 = coupé)
+                 code de la VM ; défaut 10000, 0 = coupé)
   --profile      compte les instructions de la VM par fonction Lisp à partir de la fin du
                  chargement du noyau (rapport sur stderr)
   --kernel DIR   charge le noyau Smalltalk depuis DIR/*.st au lieu du noyau embarqué dans le
@@ -306,7 +306,10 @@ fn run() -> Result<ExitCode, String> {
     // compilateur Lisp écrit en Lisp (Lisp useLispCompiler:)
     srcs.extend(vm::lang::LISP_COMPILER);
     srcs.push(("(pilote)", &driver));
-    let cells = (heap + (1 << 20)).max(1 << 23);
+    // mémoire Lisp (cellules) : `heap` (les deux demi-espaces du tas Smalltalk, en octets, tiennent
+    // dans `heap` cellules) plus une marge de 16 Mo (runtime, conteneurs, zone des caches en ligne
+    // du JIT des méthodes) ; allouée paresseusement
+    let cells = (heap + (1 << 21)).max(1 << 23);
     let opts = CompileOptions {
         heap_cells: cells,
         prelude: true,

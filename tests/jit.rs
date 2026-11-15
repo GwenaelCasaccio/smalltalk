@@ -190,3 +190,39 @@ fn the_jit_is_on_by_default_for_compiled_programs() {
     // VM_JIT=0 dans l'environnement le coupe (les tests sans JIT)
     assert_eq!(m.jit_enabled(), std::env::var("VM_JIT").map_or(true, |v| v != "0"));
 }
+
+#[test]
+fn appended_code_is_shared_between_vms_at_different_addresses() {
+    // même unité ajoutée à deux adresses (la seconde VM ajoute d'abord une autre unité) : ses
+    // régions sont compilées relogeables, la seconde VM les reprend du cache ; résultats identiques
+    // à l'interpréteur (journal, instructions)
+    let unit =
+        "(define (sq x) (* x x)) (define (run n) (let ((s 0) (i 0)) (while (< i n) (set! s (+ s (sq i))) (set! i (+ i 1))) s)) (run 20000)";
+    let prog = |pad: bool| {
+        format!(
+            "{}(print (dbg-eval \"u\" \"{}\"))",
+            if pad {
+                "(print (dbg-eval \"pad\" \"(define (pad x) (+ x 1)) (pad 41)\"))\n"
+            } else {
+                ""
+            },
+            unit
+        )
+    };
+    let run = |src: &str, jit: bool| {
+        let c = compile_named(&[("reloc", src)], &CompileOptions::default()).unwrap();
+        let mut m = c.vm(1 << 16).unwrap();
+        m.set_jit_options(jit, 1, false);
+        let r = m.run().map_err(|e| format!("{e:?}"));
+        (m.log().to_vec(), r, m.instructions(), m.jit_stats())
+    };
+    // une région de l'unité nouvelle pour le cache (le cache est commun au processus de test)
+    let (l1, r1, n1, _) = run(&prog(false), false);
+    let (l2, r2, n2, s2) = run(&prog(false), true);
+    assert_eq!((l1, r1, n1), (l2, r2, n2));
+    assert!(s2.unwrap().regions > 0);
+    let (l3, r3, n3, _) = run(&prog(true), false);
+    let (l4, r4, n4, s4) = run(&prog(true), true);
+    assert_eq!((l3, r3, n3), (l4, r4, n4));
+    assert!(s4.unwrap().relocated > 0, "aucune région de l'unité reprise du cache");
+}

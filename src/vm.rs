@@ -1055,12 +1055,13 @@ impl Vm {
                     for (a, b) in &ch.writes {
                         self.mem.write_bytes(*a, b).expect("adresse vérifiée");
                     }
+                    let start = self.code.len() as u64;
                     self.code.extend(ch.appended);
-                    if ch.patches.is_empty() {
-                        self.jit_appended();
-                    } else {
+                    // le code ajouté forme une unité (relogeable) ; un remplacement jette le natif
+                    if !ch.patches.is_empty() {
                         self.jit_flush();
                     }
+                    self.jit_appended(start);
                     for (a, i) in ch.patches {
                         self.code[a as usize] = i;
                         if a < self.code_base {
@@ -1141,7 +1142,7 @@ impl Vm {
             return -fs::EINVAL;
         }
         self.code.extend(instrs);
-        self.jit_appended();
+        self.jit_appended(base);
         base as i64
     }
 
@@ -1171,8 +1172,10 @@ impl Vm {
         {
             s.load(&state.service)?;
         }
+        let start = self.code.len() as u64;
         self.code.extend(appended);
         self.jit_flush();
+        self.jit_appended(start);
         for (a, i) in patches {
             self.code[a as usize] = i;
             self.patched.insert(a);

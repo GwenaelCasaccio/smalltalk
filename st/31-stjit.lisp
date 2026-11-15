@@ -17,7 +17,7 @@
 
 (define m-jit 11)
 ; entrées (activations, retours, sauts arrière) avant compilation ; 0 = JIT des méthodes coupé
-(define stjit-default-threshold 50000)
+(define stjit-default-threshold 10000)
 (define stjit-threshold stjit-default-threshold)
 ; seuil demandé par le pilote (n + 1, 0 = défaut) : posé avant le chargement du noyau et de nouveau
 ; après une image (qui garde le seuil du lancement qui l'a écrite)
@@ -28,7 +28,17 @@
 ; d'une méthode compilée (ctx-cache!)
 (define stjit-op 255)
 (define stjit-trap 0)
+; caches en ligne : zone de 1 Mo (+ la place de 256 cellules ; prise sur la mémoire Lisp) ; la zone d'une fonction compilée
+; d'entrée e est à 4 (e - stjit-orig) modulo 1 Mo (stjit-orig : longueur du code d'origine). Le code
+; produit ne contient donc aucune adresse propre à la VM : deux VM d'un même programme qui traduisent
+; la même méthode produisent le même code, à l'adresse près (le JIT des instructions le partage)
+(define stjit-arena 0)
+(define stjit-orig 0)
+(define stjit-arena-mask 1048575)
+(define stjit-sites 0)
 (define (stjit-trap-init!)
+  (set! stjit-arena (xmalloc (+ stjit-arena-mask 1 8192)))
+  (set! stjit-orig (sys 63 0 0 0 0))
   (set! stjit-trap (xmalloc 65536))
   ; mots dont chaque octet vaut 255 (stjit-op)
   (mem-fill! stjit-trap 8192 -1))
@@ -124,13 +134,15 @@
     (if ic
         (let ((rcv (oop-at ip-ctx (- ip-sp (+ argc 1)))) (m 0))
           (let ((cls (oop-class rcv)))
-            ; cache en ligne ic = [classe][méthode][mc-epoch] (le cache global est vidé par toute
-            ; modification de méthode et par la collecte : mc-epoch)
-            (if (and (= (load ic) cls) (= (load (+ ic 16)) mc-epoch))
-                (set! m (load (+ ic 8)))
+            ; cache en ligne ic = [classe][sélecteur][méthode][mc-epoch] (le cache global est vidé
+            ; par toute modification de méthode et par la collecte : mc-epoch ; le sélecteur : la
+            ; zone est partagée par adresse, deux sites peuvent tomber sur la même cellule)
+            (if (and (= (load ic) cls) (= (load (+ ic 8)) sel) (= (load (+ ic 24)) mc-epoch))
+                (set! m (load (+ ic 16)))
                 (begin
                   (set! m (lookup cls sel))
-                  (if m (begin (store ic cls) (store (+ ic 8) m) (store (+ ic 16) mc-epoch))))))
+                  (if m
+                      (begin (store ic cls) (store (+ ic 8) sel) (store (+ ic 16) m) (store (+ ic 24) mc-epoch))))))
           ; comme send!
           (if (= m 0)
               (send-dnu! sel argc rcv)
@@ -248,8 +260,11 @@
 (define (sj-send! x argc super next d)
   (sj! " (if (stjit-send! ") (sjn! x) (sj! " ") (sjn! argc) (sj! (if super " 1 " " 0 ")) (sjn! next) (sj! " ")
   (sjn! (+ stjit-base d)) (sj! " ")
-  ; cache en ligne du site : 3 mots de la mémoire Lisp (jamais rendus), à zéro = vide
-  (if super (sj! "0") (let ((ic (xmalloc 24))) (mem-fill! ic 3 0) (sjn! ic)))
+  ; cache en ligne du site n : cellule de 32 octets à ib + 32 n (ib : zone de la fonction, voir
+  ; stjit-arena) ; au-delà de 255 sites, pas de cache
+  (cond (super (sj! "0"))
+        ((> stjit-sites 255) (sj! "0"))
+        (else (sj! "(+ ib ") (sjn! (* 32 stjit-sites)) (sj! ")") (set! stjit-sites (+ stjit-sites 1))))
   (sj! ") (return 1))")
   (sj-refresh!))
 
@@ -481,7 +496,9 @@
     (set! stjit-lits (oop-at m m-lits))
     (sb-reset! stjit-buf)
     (sj! "(define (stjit-f") (sjn! stjit-compiled)
-    (sj! ")\n  (let ((c0 ip-ctx) (p 0) (c 0) (l 0) (s 0))\n    (while 1\n     ") (sj-refresh!) (sj! "\n      (cond\n")
+    (set! stjit-sites 0)
+    (sj! ")\n  (let ((c0 ip-ctx) (p 0) (c 0) (l 0) (s 0)\n        (ib (+ stjit-arena (& (* 4 (- ip-jit stjit-orig)) (- stjit-arena-mask 31)))))\n    (while 1\n     ")
+    (sj-refresh!) (sj! "\n      (cond\n")
     ; blocs atteignables
     (while (< pc len)
       (set! s pc)
