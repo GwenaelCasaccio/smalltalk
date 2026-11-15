@@ -114,6 +114,8 @@ Object subclass: MouseEvent [
   isPress [ ^action = 0 and: [button < 3] ]
   isRelease [ ^action = 1 ]
   isDrag [ ^action = 2 ]
+  "mouvement sans bouton (survol, mode 1003)"
+  isMove [ ^action = 2 and: [button = 3] ]
   isLeft [ ^button = 0 ]
   isMiddle [ ^button = 1 ]
   isRight [ ^button = 2 ]
@@ -184,9 +186,9 @@ Object subclass: Ansi [
   Ansi class >> moveTo: row column: col [ ^self csi: row printString, ';', col printString, 'H' ]
   Ansi class >> altScreenOn [ ^self csi: '?1049h' ]
   Ansi class >> altScreenOff [ ^self csi: '?1049l' ]
-  "clic, glisser (1002) et coordonnées SGR (1006)"
-  Ansi class >> mouseOn [ ^(self csi: '?1000h'), (self csi: '?1002h'), (self csi: '?1006h') ]
-  Ansi class >> mouseOff [ ^(self csi: '?1006l'), (self csi: '?1002l'), (self csi: '?1000l') ]
+  "clic, glisser (1002), tout mouvement (1003 : survol) et coordonnées SGR (1006)"
+  Ansi class >> mouseOn [ ^(self csi: '?1000h'), (self csi: '?1002h'), (self csi: '?1003h'), (self csi: '?1006h') ]
+  Ansi class >> mouseOff [ ^(self csi: '?1006l'), (self csi: '?1003l'), (self csi: '?1002l'), (self csi: '?1000l') ]
   Ansi class >> showCursor [ ^self csi: '?25h' ]
   Ansi class >> wrap: aString with: code [ ^(self csi: code, 'm'), aString, self reset ]
   Ansi class >> black: s [ ^self wrap: s with: '30' ]

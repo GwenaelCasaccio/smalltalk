@@ -133,6 +133,11 @@ Object subclass: View [
   ]
   handleKey: ev [ ^false ]
   handleMouse: m [ ^false ]
+  "survol de la souris (point local) ; vrai si l'affichage change"
+  hoverX: x y: y [ ^false ]
+  hideTip [ ^false ]
+  wantsHover [ ^false ]
+  tip [ ^nil ]
   "dessine la vue seule sur un écran (tests)"
   drawOnScreen: aScreen [ self drawOn: ((Canvas on: aScreen) sub: bounds) ]
 ]
@@ -290,7 +295,7 @@ Object subclass: TextUndo [
 ]
 
 View subclass: TextView [
-  | lines row col goal top left anchorRow anchorCol readOnly onChange version undoStack redoStack typingOpen recording highlight hlCache carets rect altPress |
+  | lines row col goal top left anchorRow anchorCol readOnly onChange version undoStack redoStack typingOpen recording highlight hlCache carets rect altPress tip typeSource typeCache |
   Clipboard := ''.
   Versions := 0.
   TextView class >> clipboard [ ^Clipboard ]
@@ -793,6 +798,9 @@ View subclass: TextView [
   handleKey: ev [
     | c ctrl alt shift |
     c := Key code: ev. ctrl := Key ctrl: ev. alt := Key alt: ev. shift := Key shift: ev.
+    "bulle : Alt-T montre le type sous le curseur ; toute autre touche la ferme"
+    (alt and: [c = 116 and: [ctrl not and: [typeSource notNil]]]) ifTrue: [self toggleTypeTip. ^true].
+    self hideTip.
     "toute touche autre que la frappe d'un caractère ferme le mot en cours (annulation)"
     ((c >= 32 and: [(Key isSpecial: c) not and: [(ctrl or: [alt or: [Key super: ev]]) not]]) or: [c = Key backspace])
       ifFalse: [typingOpen := false].
@@ -836,6 +844,7 @@ View subclass: TextView [
     goal := nil
   ]
   handleMouse: m [
+    self hideTip.
     m isWheelUp ifTrue: [self scrollBy: -3. ^true].
     m isWheelDown ifTrue: [self scrollBy: 3. ^true].
     (m isPress and: [m isLeft and: [m alt and: [self multiCaretsAllowed]]]) ifTrue: [
@@ -1185,7 +1194,79 @@ View subclass: TextView [
     self highlight ifTrue: [self drawHighlightOn: c].
     sel isNil ifFalse: [self drawSelection: sel on: c].
     self hasCarets ifTrue: [self drawCaretsOn: c].
-    focused ifTrue: [c cursorX: self cursorColumn - left y: row - top]
+    focused ifTrue: [c cursorX: self cursorColumn - left y: row - top].
+    tip isNil ifFalse: [self drawTipOn: c]
+  ]
+
+  "--- bulle et types (outils : typeSource: [:vue | une TypeMap du texte, ou nil])"
+  typeSource: aBlock [ typeSource := aBlock. typeCache := nil ]
+  hasTypes [ ^typeSource notNil ]
+  wantsHover [ ^typeSource notNil ]
+  "carte des types du texte, gardée tant que le texte ne change pas ; nil sans source ou en erreur"
+  typeMap [
+    | v m |
+    typeSource isNil ifTrue: [^nil].
+    v := self version.
+    (typeCache notNil and: [(typeCache at: 1) = v]) ifTrue: [^typeCache at: 2].
+    m := [typeSource value: self] on: Error do: [:e | nil].
+    typeCache := {v. m}.
+    ^m
+  ]
+  "lignes de la bulle pour (ligne, octet) : type de la plage, puis problèmes de la ligne"
+  tipLinesAtRow: r byte: b [
+    | m d out |
+    m := self typeMap.
+    m isNil ifTrue: [^nil].
+    out := OrderedCollection new.
+    d := m describeAtLine: r + 1 byte: b.
+    d isNil ifFalse: [out add: d].
+    (m problemsOnLine: r + 1) do: [:p | out add: '⚠ ' , p message].
+    ^out isEmpty ifTrue: [nil] ifFalse: [out asArray]
+  ]
+  "bulle : #(lignes ligne colonne) ; showTip:… et hideTip rendent vrai si l'affichage change"
+  tip [ ^tip ]
+  tipText [ ^tip isNil ifTrue: [nil] ifFalse: [(tip at: 1) inject: '' into: [:a :l | a isEmpty ifTrue: [l] ifFalse: [a , (String with: (Character value: 10)) , l]]] ]
+  showTip: someLines row: r column: x [
+    (tip notNil and: [(tip at: 1) = someLines and: [(tip at: 2) = r]]) ifTrue: [^false].
+    tip := {someLines. r. x}.
+    ^true
+  ]
+  hideTip [ tip isNil ifTrue: [^false]. tip := nil. ^true ]
+  toggleTypeTip [
+    | ls |
+    tip notNil ifTrue: [^self hideTip].
+    ls := self tipLinesAtRow: row byte: col.
+    ls isNil ifTrue: [ls := #('(pas de type ici)')].
+    ^self showTip: ls row: row column: self cursorColumn
+  ]
+  "survol au point local (x, y) : bulle du type sous le pointeur"
+  hoverX: x y: y [
+    | p r line b ls |
+    typeSource isNil ifTrue: [^false].
+    (y < 0 or: [y >= self height or: [x < 0 or: [x >= self width]]]) ifTrue: [^self hideTip].
+    (top + y) >= lines size ifTrue: [^self hideTip].
+    p := self pointAtX: x y: y.
+    r := p at: 1.
+    line := lines at: r + 1.
+    (p at: 2) >= (Utf8 columnsOf: line) ifTrue: [^self hideTip].
+    b := Utf8 byteIndexOf: line column: (p at: 2).
+    ls := self tipLinesAtRow: r byte: b.
+    ls isNil ifTrue: [^self hideTip].
+    ^self showTip: ls row: r column: (p at: 2)
+  ]
+  drawTipOn: c [
+    | ls w h x y |
+    ls := tip at: 1.
+    w := (ls inject: 0 into: [:a :l | a max: (Utf8 columnsOf: l)]) + 2 min: c width.
+    h := ls size + 2 min: c height.
+    y := (tip at: 2) - top + 1.
+    y + h > c height ifTrue: [y := (tip at: 2) - top - h].
+    y := y max: 0.
+    x := ((tip at: 3) - left) min: c width - w.
+    x := x max: 0.
+    c fill: (Rect x: x y: y width: w height: h) attr: self theme menu.
+    c box: (Rect x: x y: y width: w height: h) style: #rounded attr: self theme menu.
+    1 to: (ls size min: h - 2) do: [:i | c text: (ls at: i) x: x + 1 y: y + i width: w - 2 attr: self theme menu]
   ]
 ]
 

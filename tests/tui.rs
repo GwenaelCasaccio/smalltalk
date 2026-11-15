@@ -754,6 +754,30 @@ fn browser_navigates_like_a_web_browser() {
 }
 
 #[test]
+fn hovering_a_variable_shows_its_type() {
+    // navigateur sur Set>>add: ; le pointeur posé sur « dict » (mode 1003, sans bouton) : après le
+    // délai, une bulle donne son type
+    let nav = vec![tool('N'), vec![ctrl('l')], typed("Set>>add:\n")];
+    let (screen, raw) = desktop(nav.clone(), 110, 26);
+    assert!(raw.contains("\x1b[?1003h") && raw.contains("\x1b[?1003l"), "mode 1003 absent");
+    let row = screen
+        .iter()
+        .position(|l| l.contains("add: x [ dict at:"))
+        .unwrap_or_else(|| panic!("{}", show(&screen)));
+    let col = screen[row]
+        .chars()
+        .collect::<Vec<_>>()
+        .windows(4)
+        .position(|w| w.iter().collect::<String>() == "dict")
+        .unwrap();
+    let mut keys = nav;
+    keys.push(vec![mouse_event(MOUSE_NONE, MOUSE_DRAG, col as u64 + 1, row as u64, 0)]);
+    let (screen, _) = desktop(keys, 110, 26);
+    let s = show(&screen);
+    assert!(s.contains("dict : any — variable d'instance non typée"), "{s}");
+}
+
+#[test]
 fn search_bars_are_at_the_top_of_their_window() {
     // éditeur : Ctrl-F ouvre la barre en haut de la fenêtre (pas l'invite du bas)
     let (screen, _) = desktop(vec![tool('E'), typed("un chat\nle chat"), vec![ctrl('f')], typed("chat")], 90, 20);

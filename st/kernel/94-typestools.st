@@ -131,6 +131,11 @@ Eval [ Smalltalk at: 'typecheck' put: TypecheckCommand new ]
 
 "--- Browser"
 Browser extend [
+  "carte des types du source affiché : méthode choisie d'une classe du système vivant"
+  typeMapFor: aString [
+    (env isLive and: [self target notNil and: [selList selectedItem notNil]]) ifFalse: [^nil].
+    ^TypeChecker typeMapOf: aString in: self target reflectee
+  ]
   "texte ajouté au message « Compilé : … » : problèmes de types de la méthode (système vivant)"
   typeText: aMethodMirror [
     | ps t |
@@ -168,4 +173,19 @@ Browser extend [
     MethodList openIn: desktop title: aString , ' (' , ps size printString , ')' methods: ms notes: notes.
     desktop message: ps size printString , ' problème(s) de types dans ' , ms size printString , ' méthode(s)'
   ]
+]
+
+"--- bulles de types : MethodList (méthode choisie, système vivant), Workspace (do-it)"
+MethodList extend [
+  typeMapFor: aString [
+    | m c |
+    m := list selectedItem.
+    m isNil ifTrue: [^nil].
+    c := [m methodClass reflectee] on: Error do: [:e | nil].
+    (c isKindOf: Behavior) ifFalse: [^nil].
+    ^TypeChecker typeMapOf: aString in: c
+  ]
+]
+Workspace extend [
+  typeMapFor: aString [ ^TypeChecker typeMapOfDoIt: aString receiver: nil values: nil ]
 ]

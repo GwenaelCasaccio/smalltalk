@@ -162,6 +162,7 @@ Toutes les sous-classes de `TypeDeclarations` sont appliquées à `TypeEnvironme
 - **Dans le Browser** : à chaque Ctrl-S, la méthode compilée est vérifiée. Le premier problème s'affiche dans la barre d'état, par exemple « Compilé : Foo>>bar — types : ligne 2 : Integer ne comprend pas #, (+1) ». La compilation n'est jamais refusée.
   - Le menu propose « Vérifier les types de la classe », et « Vérifier les types du modèle » sur un modèle ou un conteneur. Le résultat est une liste des méthodes, avec leurs problèmes en notes.
   - `typecheck off` coupe la vérification au Ctrl-S, `typecheck on` la rétablit.
+- **Type sous le curseur** (bureau) : Alt-T, ou le pointeur posé sur un nom, ouvre une bulle dans le source du navigateur, d'une liste de méthodes et du Workspace. Elle montre le type, son origine et les problèmes de la ligne. Dans le Workspace, les variables de la session ont le type de leur valeur.
 - **Dans un shell** (REPL ou bureau) :
 
   ```smalltalk

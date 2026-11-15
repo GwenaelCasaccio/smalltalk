@@ -1,0 +1,25 @@
+sum [
+  | t |
+  t := x + 1.
+  ^t , 'a'
+]
+t : Integer — valeur affectée
+true
+(pas de bulle)
+t : Integer — inféré : fixé par la première affectation (ligne 3)
+⚠ Integer ne comprend pas #,
+(pas de bulle)
+x : Integer — variable d'instance déclarée
+true
+#, → any — résultat
+⚠ Integer ne comprend pas #,
+(pas de bulle)
+nil
+#none
+(pas de bulle)
+(pas de bulle)
+(pas de type ici)
+t : Integer — valeur affectée
+w : Integer — inféré : fixé par la première affectation (ligne 1)
+⚠ Integer ne comprend pas #,
+false

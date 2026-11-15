@@ -129,6 +129,8 @@ Object subclass: ToolJob [
  l'évaluation tourne dans un processus à part (ToolJob) : Ctrl-C l'interrompt."
 Object subclass: Workspace [
   | desktop window editor output job keep |
+  "carte des types du texte (bulles : 94-typestools.st) ; nil ici"
+  typeMapFor: aString [ ^nil ]
   Workspace class >> openIn: aDesktop [ ^self openIn: aDesktop text: '' ]
   Workspace class >> openIn: aDesktop text: aString [ ^aDesktop sync: [self new openIn: aDesktop text: aString] ]
   openIn: aDesktop text: aString [
@@ -137,6 +139,7 @@ Object subclass: Workspace [
     keep := ToolJob newState.
     editor := TextView new.
     editor highlight: true.
+    editor typeSource: [:v | self typeMapFor: v text].
     editor text: aString.
     output := TextView new.
     output readOnly: true.
@@ -322,6 +325,7 @@ Object subclass: Inspector [
 "--- liste de méthodes (senders, implementors) avec leur source éditable"
 Object subclass: MethodList [
   | desktop window list source notes |
+  typeMapFor: aString [ ^nil ]
   MethodList class >> openIn: aDesktop title: aString methods: aCollection [
     ^self openIn: aDesktop title: aString methods: aCollection notes: nil
   ]
@@ -350,6 +354,7 @@ Object subclass: MethodList [
     list onSelect: [:m | source text: (m isNil ifTrue: [''] ifFalse: [m sourceString])].
     source := TextView new.
     source highlight: true.
+    source typeSource: [:v | self typeMapFor: v text].
     split := SplitView vertical: (Array with: list with: source).
     split weights: #(1 2).
     window := desktop open: split title: aString.

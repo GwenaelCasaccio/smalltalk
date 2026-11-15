@@ -117,6 +117,14 @@ View subclass: Window [
     ^target handleMouse: (m translatedX: bounds x - target absoluteX y: bounds y - target absoluteY)
   ]
   releaseCapture [ capture := nil ]
+  "vue sous le point (coordonnées de la fenêtre) et point local : #(vue x y), ou nil hors du contenu"
+  viewAtWindowX: lx y: ly [
+    | v |
+    ((lx between: 1 and: bounds width - 2) and: [ly between: 1 and: bounds height - 2]) ifFalse: [^nil].
+    v := content viewAtX: lx - 1 y: ly - 1.
+    v isNil ifTrue: [^nil].
+    ^{v. lx + bounds x - v absoluteX. ly + bounds y - v absoluteY}
+  ]
   "entrées du menu contextuel"
   menuEntries [
     | r |
@@ -329,8 +337,12 @@ Object subclass: DeferredStream [
  attendre) ou `sync:` (attend le résultat). Les do-it des outils tournent dans des processus de
  calcul (ToolJob, priorité 4, tranches de temps actives pendant le bureau)."
 View subclass: Desktop [
-  | screen windows opened tiles mode zoomed overlay quit drag message transcript damage seen deferred uiProcess |
+  | screen windows opened tiles mode zoomed overlay quit drag message transcript damage seen deferred uiProcess tipView hoverPending hoverArmed hoverSem hoverProc |
   Current := nil.
+  "survol : délai (ms) avant la bulle ; 0 = tout de suite"
+  HoverDelay := 300.
+  Desktop class >> hoverDelay [ ^HoverDelay ]
+  Desktop class >> hoverDelay: ms [ HoverDelay := ms ]
   Tools := nil.
   Desktop class >> current [ ^Current ]
   "bureau des commandes du shell (edit, outline…) : celui du ShellTool qui les exécute (variable
@@ -707,6 +719,8 @@ Alt-R : tourner la découpe (pavage)   clic droit : menu contextuel'
   drawDamaged [
     | w |
     transcript size = seen ifFalse: [seen := transcript size. damage := #all].
+    "survol sans changement : rien à redessiner"
+    damage == #none ifTrue: [damage := nil. ^self].
     w := self active.
     (damage == #active and: [w notNil and: [overlay isNil]])
       ifTrue: [screen hideCursor. w drawOn: ((Canvas on: screen) sub: w bounds)]
@@ -721,6 +735,7 @@ Alt-R : tourner la découpe (pavage)   clic droit : menu contextuel'
   ]
   handleKey: ev [
     | c alt ctrl shift |
+    self hideHoverTip.
     message isEmpty ifFalse: [message := ''. damage := #all].
     overlay notNil ifTrue: [damage := #all. ^overlay handleKey: ev].
     c := Key code: ev. alt := Key alt: ev. ctrl := Key ctrl: ev. shift := Key shift: ev.
@@ -755,6 +770,8 @@ Alt-R : tourner la découpe (pavage)   clic droit : menu contextuel'
   ]
   handleMouse: m [
     | w lx ly b |
+    (m isMove and: [drag isNil]) ifTrue: [^self hoverMouse: m].
+    self hideHoverTip.
     drag notNil ifTrue: [damage := #all. ^self dragMouse: m].
     overlay notNil ifTrue: [
       damage := #all.
@@ -783,6 +800,50 @@ Alt-R : tourner la découpe (pavage)   clic droit : menu contextuel'
         b := self tileBoundaryAtX: m x y: m y.
         b isNil ifFalse: [drag := Array with: #tile with: (b at: 1) with: (b at: 2) with: 0. ^true]]].
     ^w handleMouse: (m translatedX: w bounds x negated y: w bounds y negated)
+  ]
+  "--- survol : la vue sous le pointeur (wantsHover) reçoit hoverX:y: une fois le pointeur posé
+   (HoverDelay) ; la bulle disparaît dès qu'il quitte la vue, à une touche ou un clic"
+  hoverMouse: m [
+    | w r |
+    damage := #none.
+    overlay notNil ifTrue: [^true].
+    w := self windowAtX: m x y: m y.
+    r := w isNil ifTrue: [nil] ifFalse: [w viewAtWindowX: m x - w bounds x y: m y - w bounds y].
+    (r notNil and: [(r at: 1) wantsHover not]) ifTrue: [r := nil].
+    (tipView notNil and: [r isNil or: [(r at: 1) ~~ tipView]]) ifTrue: [self hideHoverTip].
+    r isNil ifTrue: [hoverPending := nil. ^true].
+    self scheduleHover: {w. r at: 1. r at: 2. r at: 3}.
+    ^true
+  ]
+  hideHoverTip [
+    tipView isNil ifTrue: [^self].
+    tipView hideTip ifTrue: [damage := #all].
+    tipView := nil
+  ]
+  tipView [ ^tipView ]
+  scheduleHover: h [
+    (uiProcess isNil or: [HoverDelay = 0]) ifTrue: [^self applyHover: h].
+    hoverPending := h.
+    hoverProc isNil ifTrue: [
+      hoverSem := Semaphore new.
+      hoverProc := [self hoverLoop] forkAt: uiProcess priority].
+    hoverArmed == true ifFalse: [hoverArmed := true. hoverSem signal]
+  ]
+  "attend que le pointeur reste posé HoverDelay ms, puis l'interface montre la bulle"
+  hoverLoop [
+    [quit] whileFalse: [| h |
+      hoverSem wait.
+      [h := hoverPending. (Delay forMilliseconds: HoverDelay) wait. hoverPending == h] whileFalse.
+      hoverArmed := false.
+      (quit or: [h isNil]) ifFalse: [self defer: [hoverPending == h ifTrue: [self applyHover: h]]]]
+  ]
+  applyHover: h [
+    | v |
+    (windows includes: (h at: 1)) ifFalse: [^self].
+    v := h at: 2.
+    (tipView notNil and: [tipView ~~ v]) ifTrue: [self hideHoverTip].
+    (v hoverX: (h at: 3) y: (h at: 4)) ifTrue: [damage := #all].
+    tipView := v tip isNil ifTrue: [nil] ifFalse: [v]
   ]
   "frontière du pavage sous le point (bord vertical puis horizontal) : #(tile index)"
   tileBoundaryAtX: x y: y [
@@ -898,6 +959,7 @@ Alt-R : tourner la découpe (pavage)   clic droit : menu contextuel'
        ev = Key signal ifFalse: [
          ev < 0 ifTrue: [quit := true] ifFalse: [self dispatch: ev]]]]
       ensure: [
+        hoverProc isNil ifFalse: [hoverProc terminate. hoverProc := nil].
         Terminal write: Ansi mouseOff, Ansi showCursor, Ansi altScreenOff.
         Terminal flush.
         Smalltalk interruptKey: key]

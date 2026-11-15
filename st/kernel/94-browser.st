@@ -312,6 +312,7 @@ Object subclass: Browser [
     selList onSelect: [:sel | self selectorSelected: sel].
     source := TextView new.
     source highlight: true.
+    source typeSource: [:v | self typeMapFor: v text].
     top := SplitView horizontal: (Array with: classList with: sideList with: selList).
     top weights: #(3 -9 3).
     split := SplitView vertical: (Array with: top with: source).
@@ -879,6 +880,8 @@ Object subclass: Browser [
   ]
   "problèmes de types ajoutés au message de compilation (redéfini par 94-typestools.st)"
   typeText: aMethodMirror [ ^'' ]
+  "carte des types du source affiché (bulles : 94-typestools.st) ; nil ici"
+  typeMapFor: aString [ ^nil ]
   menuEntries [
     | r |
     r := OrderedCollection new.
