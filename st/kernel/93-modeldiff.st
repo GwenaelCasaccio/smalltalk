@@ -295,10 +295,12 @@ Object subclass: ChangesTool [
     ^self
   ]
   showAll [ list selection: 0. text text: changes gnuText ]
+  "problèmes de types des méthodes du changeset (94-typestools.st) : texte ajouté à la confirmation"
+  typeNote [ ^'' ]
   "applique le changeset au système vivant après confirmation (Deployer, étape 6)"
   confirmApply [
     (changes isCommandList or: [changes from isLive]) ifFalse: [^desktop message: 'Le changeset ne part pas du système vivant'].
-    desktop confirm: 'Appliquer ' , changes size printString , ' changement(s) au système vivant ?' then: [:ok |
+    desktop confirm: 'Appliquer ' , changes size printString , ' changement(s) au système vivant' , self typeNote , ' ?' then: [:ok |
       ok ifTrue: [self applyToLive]]
   ]
   "applique ; le journal (ou les raisons du refus) s'affiche dans le panneau ; vrai si appliqué"

@@ -81,6 +81,28 @@ TypeChecker class extend [
   ]
   "problèmes d'une méthode compilée dans le système vivant (ses annotations relues d'abord) ; #()
    si la vérification est coupée ou échoue"
+  "texte ajouté à un message : « — types : ligne 2 : … (+2, ⚠ dans le source, Alt-T) »"
+  summaryOf: problems [
+    | t |
+    problems isEmpty ifTrue: [^''].
+    t := ' — types : ligne ' , problems first line printString , ' : ' , problems first message.
+    problems size > 1 ifTrue: [t := t , ' (+' , (problems size - 1) printString , ')'].
+    ^t , ' ⚠ Alt-T'
+  ]
+  "problèmes des méthodes d'un changeset (ajoutées ou modifiées, classes déjà présentes du système
+   vivant), chacun avec sa méthode"
+  problemsOfChanges: aChangeList [
+    | r |
+    self enabled ifFalse: [^#()].
+    r := OrderedCollection new.
+    aChangeList changes do: [:ch | | cls src |
+      cls := ch liveOwnerOrNil.
+      src := ch methodSource.
+      (cls notNil and: [src notNil]) ifTrue: [
+        ([self checkMethod: src in: cls] on: Error do: [:e | #()]) do: [:p |
+          p method: ch ownerName , '>>' , (ch selector ifNil: ['?']) asString. r add: p]]].
+    ^r asArray
+  ]
   problemsAfterCompiling: aSource in: aBehavior [
     self enabled ifFalse: [^#()].
     ^[TypeEnvironment standard forgetAnnotationsOf: aBehavior instanceClass.
@@ -141,10 +163,8 @@ Browser extend [
     | ps t |
     (env isLive and: [self target notNil]) ifFalse: [^''].
     ps := TypeChecker problemsAfterCompiling: aMethodMirror source in: self target reflectee.
-    ps isEmpty ifTrue: [^''].
-    t := ' — types : ligne ' , ps first line printString , ' : ' , ps first message.
-    ps size > 1 ifTrue: [t := t , ' (+' , (ps size - 1) printString , ')'].
-    ^t
+    source showProblems: ps.
+    ^TypeChecker summaryOf: ps
   ]
   "problèmes de types de la classe choisie, ou de tout le modèle (calcul par ToolJob)"
   typeCheckClass [
@@ -188,4 +208,47 @@ MethodList extend [
 ]
 Workspace extend [
   typeMapFor: aString [ ^TypeChecker typeMapOfDoIt: aString receiver: nil values: nil ]
+]
+MethodList extend [
+  typeText: aMethodMirror [
+    | c ps |
+    c := [aMethodMirror methodClass reflectee] on: Error do: [:e | nil].
+    (c isKindOf: Behavior) ifFalse: [^''].
+    ps := TypeChecker problemsAfterCompiling: aMethodMirror source in: c.
+    source showProblems: ps.
+    ^TypeChecker summaryOf: ps
+  ]
+]
+"--- changesets : méthodes vérifiées avant l'application"
+Change extend [
+  "source d'une méthode ajoutée ou modifiée (nil sinon)"
+  methodSource [
+    (kind == #addMethod or: [kind == #changeMethod]) ifTrue: [^newText].
+    kind == #compile ifTrue: [^commandArray at: 2].
+    ^nil
+  ]
+  "classe (ou métaclasse) vivante qui recevra la méthode, ou nil"
+  liveOwnerOrNil [
+    | name side c |
+    kind == #compile
+      ifTrue: [name := commandArray at: 3. side := name endsWith: ' class'. side ifTrue: [name := name copyFrom: 1 to: name size - 6]]
+      ifFalse: [name := className. side := self isClassSide].
+    name isNil ifTrue: [^nil].
+    c := Smalltalk at: name asSymbol ifAbsent: [nil].
+    (c isKindOf: Behavior) ifFalse: [^nil].
+    ^side ifTrue: [c class] ifFalse: [c]
+  ]
+]
+ChangesTool extend [
+  typeNote [
+    | ps t |
+    ps := TypeChecker problemsOfChanges: changes.
+    ps isEmpty ifTrue: [^''].
+    t := WriteStream on: String new.
+    t nextPutAll: 'Problèmes de types avant l''application :'; nl.
+    ps do: [:p | t nextPutAll: p printString; nl].
+    list selection: 0.
+    text text: t contents.
+    ^' (types : ' , ps size printString , ' problème(s), voir le texte)'
+  ]
 ]

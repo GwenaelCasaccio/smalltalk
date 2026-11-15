@@ -295,7 +295,7 @@ Object subclass: TextUndo [
 ]
 
 View subclass: TextView [
-  | lines row col goal top left anchorRow anchorCol readOnly onChange version undoStack redoStack typingOpen recording highlight hlCache carets rect altPress tip typeSource typeCache |
+  | lines row col goal top left anchorRow anchorCol readOnly onChange version undoStack redoStack typingOpen recording highlight hlCache carets rect altPress tip typeSource typeCache problemMarks |
   Clipboard := ''.
   Versions := 0.
   TextView class >> clipboard [ ^Clipboard ]
@@ -799,7 +799,7 @@ View subclass: TextView [
     | c ctrl alt shift |
     c := Key code: ev. ctrl := Key ctrl: ev. alt := Key alt: ev. shift := Key shift: ev.
     "bulle : Alt-T montre le type sous le curseur ; toute autre touche la ferme"
-    (alt and: [c = 116 and: [ctrl not and: [typeSource notNil]]]) ifTrue: [self toggleTypeTip. ^true].
+    (alt and: [c = 116 and: [ctrl not and: [self wantsHover]]]) ifTrue: [self toggleTypeTip. ^true].
     self hideTip.
     "toute touche autre que la frappe d'un caractère ferme le mot en cours (annulation)"
     ((c >= 32 and: [(Key isSpecial: c) not and: [(ctrl or: [alt or: [Key super: ev]]) not]]) or: [c = Key backspace])
@@ -1195,13 +1195,27 @@ View subclass: TextView [
     sel isNil ifFalse: [self drawSelection: sel on: c].
     self hasCarets ifTrue: [self drawCaretsOn: c].
     focused ifTrue: [c cursorX: self cursorColumn - left y: row - top].
+    problemMarks isNil ifFalse: [self drawProblemMarksOn: c].
     tip isNil ifFalse: [self drawTipOn: c]
+  ]
+  "⚠ au bord droit des lignes qui ont un problème"
+  drawProblemMarksOn: c [
+    self problemRows do: [:r |
+      (r between: top and: top + c height - 1) ifTrue: [c text: '⚠' x: c width - 1 y: r - top attr: self theme error]]
   ]
 
   "--- bulle et types (outils : typeSource: [:vue | une TypeMap du texte, ou nil])"
   typeSource: aBlock [ typeSource := aBlock. typeCache := nil ]
   hasTypes [ ^typeSource notNil ]
-  wantsHover [ ^typeSource notNil ]
+  wantsHover [ ^typeSource notNil or: [self problems notEmpty] ]
+  "problèmes marqués (vérification à la sauvegarde : objets qui répondent à line et message, lignes à
+   partir de 1) ; valables tant que le texte n'a pas changé depuis"
+  showProblems: aCollection [ problemMarks := {self version. aCollection asArray} ]
+  "problèmes d'une vérification du texte de cette version (calcul en arrière-plan)"
+  showProblems: aCollection version: v [ problemMarks := {v. aCollection asArray} ]
+  clearProblems [ problemMarks := nil ]
+  problems [ ^(problemMarks notNil and: [(problemMarks at: 1) = self version]) ifTrue: [problemMarks at: 2] ifFalse: [#()] ]
+  problemRows [ ^(self problems collect: [:p | p line - 1]) asSet ]
   "carte des types du texte, gardée tant que le texte ne change pas ; nil sans source ou en erreur"
   typeMap [
     | v m |
@@ -1216,11 +1230,13 @@ View subclass: TextView [
   tipLinesAtRow: r byte: b [
     | m d out |
     m := self typeMap.
-    m isNil ifTrue: [^nil].
     out := OrderedCollection new.
-    d := m describeAtLine: r + 1 byte: b.
-    d isNil ifFalse: [out add: d].
-    (m problemsOnLine: r + 1) do: [:p | out add: '⚠ ' , p message].
+    m isNil
+      ifTrue: [(self problems select: [:p | p line = (r + 1)]) do: [:p | out add: '⚠ ' , p message]]
+      ifFalse: [
+        d := m describeAtLine: r + 1 byte: b.
+        d isNil ifFalse: [out add: d].
+        (m problemsOnLine: r + 1) do: [:p | out add: '⚠ ' , p message]].
     ^out isEmpty ifTrue: [nil] ifFalse: [out asArray]
   ]
   "bulle : #(lignes ligne colonne) ; showTip:… et hideTip rendent vrai si l'affichage change"
@@ -1242,13 +1258,13 @@ View subclass: TextView [
   "survol au point local (x, y) : bulle du type sous le pointeur"
   hoverX: x y: y [
     | p r line b ls |
-    typeSource isNil ifTrue: [^false].
+    self wantsHover ifFalse: [^false].
     (y < 0 or: [y >= self height or: [x < 0 or: [x >= self width]]]) ifTrue: [^self hideTip].
     (top + y) >= lines size ifTrue: [^self hideTip].
     p := self pointAtX: x y: y.
     r := p at: 1.
     line := lines at: r + 1.
-    (p at: 2) >= (Utf8 columnsOf: line) ifTrue: [^self hideTip].
+    ((p at: 2) >= (Utf8 columnsOf: line) and: [typeSource notNil]) ifTrue: [^self hideTip].
     b := Utf8 byteIndexOf: line column: (p at: 2).
     ls := self tipLinesAtRow: r byte: b.
     ls isNil ifTrue: [^self hideTip].

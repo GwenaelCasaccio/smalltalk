@@ -326,6 +326,8 @@ Object subclass: Inspector [
 Object subclass: MethodList [
   | desktop window list source notes |
   typeMapFor: aString [ ^nil ]
+  "problèmes de types ajoutés au message de compilation (94-typestools.st)"
+  typeText: aMethodMirror [ ^'' ]
   MethodList class >> openIn: aDesktop title: aString methods: aCollection [
     ^self openIn: aDesktop title: aString methods: aCollection notes: nil
   ]
@@ -372,7 +374,7 @@ Object subclass: MethodList [
     err := nil.
     new := m methodClass compile: source text ifFail: [:e | err := e. nil].
     err isNil ifFalse: [desktop message: 'Erreur : ', err messageText. ^nil].
-    desktop message: 'Compilé : ', new printString.
+    desktop message: 'Compilé : ', new printString , (self typeText: new).
     ^new
   ]
 ]

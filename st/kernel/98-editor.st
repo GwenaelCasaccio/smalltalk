@@ -179,7 +179,20 @@ Object subclass: TextEditor [
     savedVersion := view version.
     self updateTitle.
     desktop message: 'Enregistré : ' , p.
+    self checkTypesOf: p.
     ^true
+  ]
+  "un fichier Smalltalk enregistré est vérifié (sans être chargé) en arrière-plan : problèmes marqués
+   dans le texte (⚠, Alt-T) s'il n'a pas changé entre-temps ; pas pour un plan"
+  checkTypesOf: p [
+    | src v |
+    ((p endsWith: '.st') and: [TypeChecker enabled]) ifFalse: [^view clearProblems].
+    src := view text.
+    (src startsWith: 'Outline title:') ifTrue: [^view clearProblems].
+    v := view version.
+    ToolJob run: [[TypeChecker checkSource: src] on: Error do: [:e | #()]] in: desktop then: [:ps |
+      view showProblems: ps version: v.
+      ps isEmpty ifFalse: [desktop message: 'Enregistré : ' , p , (TypeChecker summaryOf: ps)]]
   ]
   save [ self saveThen: [] ]
   "enregistre (en demandant le nom s'il n'y en a pas encore), puis aBlock si réussi"

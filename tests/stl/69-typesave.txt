@@ -1,0 +1,25 @@
+Compilé : TsP>>sum — types : ligne 3 : Integer ne comprend pas #, ⚠ Alt-T
+(2 )
+1
+true
+t : any — valeur affectée
+⚠ Integer ne comprend pas #,
+true
+Compilé : TsP>>sum
+true
+Compilé : TsP>>sum — types : ligne 1 : nil ne comprend pas #foo ⚠ Alt-T
+(0 )
+Compilé : TsP>>sum
+Enregistré : tsq.st — types : ligne 3 : Integer ne comprend pas #, (+1) ⚠ Alt-T
+TsQ>>b ligne 3 : Integer ne comprend pas #,
+Eval ligne 5 : Integer ne comprend pas #foo
+(2 4 )
+⚠ Integer ne comprend pas #,
+false
+0
+TsP>>bad ligne 1 : Integer ne comprend pas #,
+ (types : 1 problème(s), voir le texte)
+Problèmes de types avant l'application :
+TsP>>bad ligne 1 : Integer ne comprend pas #,
+
+0

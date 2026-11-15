@@ -18,7 +18,7 @@ TtShop>>total: : 1 problème(s) de types
 TtShop>>total: : aucun problème de types
 size -> Integer
 TtShop>>twice
-'Compilé : TtShop>>twice — types : ligne 1 : Integer ne comprend pas #,'
+'Compilé : TtShop>>twice — types : ligne 1 : Integer ne comprend pas #, ⚠ Alt-T'
 TtShop>>thrice
 'Compilé : TtShop>>thrice'
 30

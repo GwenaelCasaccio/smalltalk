@@ -133,7 +133,7 @@ La sortie (`Transcript`, `printNl`) apparaît dans la zone du bas et sur le Tran
   - Ctrl-F : recherche. On peut taper un texte, des jokers `* ?`, `#sel` (implementors), `Foo>>motif`, ou `/texte` (cherche dans les sources).
   - Alt-, et Alt-. : précédent et suivant.
 - **Modifier** :
-  - Ctrl-S compile le source affiché, puis vérifie les types de la méthode : le premier problème s'ajoute au message de la barre d'état, sans jamais empêcher la compilation (voir [docs/types.md](types.md) ; `typecheck off` dans un shell pour couper).
+  - Ctrl-S compile le source affiché, puis vérifie les types de la méthode, sans jamais empêcher la compilation (voir [docs/types.md](types.md) ; `typecheck off` dans un shell pour couper). Le premier problème s'ajoute au message de la barre d'état. Chaque ligne qui a un problème est marquée d'un ⚠ au bord droit, et Alt-T ou le survol en donnent le détail. Les marques disparaissent dès que le texte change. La liste de méthodes (senders, implementors…) fait de même.
   - Une définition `Super subclass: Nom [ | a b | ]`, sans méthodes, crée ou modifie la classe.
   - Les entrées « Nouvelle méthode » et « Nouvelle classe » du menu donnent un modèle à compléter.
 - **Volets** :
@@ -192,6 +192,8 @@ La sortie (`Transcript`, `printNl`) apparaît dans la zone du bas et sur le Tran
 | Touche | Action |
 |---|---|
 | Ctrl-N, Ctrl-O, Ctrl-S, F12 | nouveau, ouvrir, enregistrer, enregistrer sous |
+
+À l'enregistrement d'un fichier `.st` (sauf un plan), ses types sont vérifiés en arrière-plan, sans le charger. Les lignes en cause sont marquées ⚠, et Alt-T ou le survol donnent le message.
 | Ctrl-Z, Ctrl-Y | annuler, rétablir (la frappe est regroupée par mot) |
 | Ctrl-F | barre de recherche en haut : chaque frappe cherche ; Entrée ou Ctrl-G passe à la suivante ; Alt-Entrée met un curseur sur chaque occurrence |
 | Ctrl-R | remplacer : o remplacer, n passer, t toutes les suivantes, Échap arrêter |
