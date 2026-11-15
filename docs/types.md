@@ -173,6 +173,11 @@ Toutes les sous-classes de `TypeDeclarations` sont appliquées à `TypeEnvironme
   ```
 
 - **Par le code** : `TypeChecker checkClass: Account`, `checkMethod: source in: Account`, `checkSource: texte` et `checkClasses: miroirs in: environnement` rendent des `TypeProblem` (`line`, `message`, `method`).
+- **Carte des types** : `TypeChecker typeMapOf: source in: Account` rend une `TypeMap`, base des outils du bureau. Elle contient les plages du source (`TypeSpan` : début, fin, nom, genre, type, origine) et les problèmes.
+  - `describeAt: position` rend par exemple « t : Integer — inféré : fixé par la première affectation (ligne 1) ». La position est celle d'un octet à partir de 0 ; un curseur juste après un nom compte aussi.
+  - `typeAt:` rend le type seul, `declarations` les arguments et temporaires.
+  - `typeMapOfDoIt: texte receiver: objet values: dictionnaire` traite un do-it : les variables de la session ont le type de leur valeur, et une variable affectée sans déclaration est suivie comme un temporaire.
+  - `TyType ofValue: v` donne le type d'une valeur.
 
 ## Limites
 

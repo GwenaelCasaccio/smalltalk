@@ -314,7 +314,7 @@ TyClassInfo extend [
 ]
 
 Object subclass: TypeChecker [
-  | env ctx selfType className meta returnType problems bindings facts assigned methodName returns received |
+  | env ctx selfType className meta returnType problems bindings facts assigned methodName returns received spans decls liveValues liveGlobals |
   "vérification au Ctrl-S du Browser (TypeChecker enabled:, 94-typestools.st)"
   Enabled := true.
   "--- entrées"
@@ -494,6 +494,7 @@ Object subclass: TypeChecker [
     sig isNil ifFalse: [(sig args , {sig result}) do: [:t | (env unknownNamesIn: t in: ctx) do: [:n | self problem: 'type inconnu : ' , n at: m]]].
     m argumentNames doWithIndex: [:a :i |
       bindings at: a asString put: (TyBinding name: a asString type: (sig isNil ifTrue: [TyType any] ifFalse: [sig args at: i]) kind: #arg)].
+    self noteDeclarations: m arguments kind: #arg.
     returnType := (sig isNil or: [sig result isAny]) ifTrue: [nil] ifFalse: [sig result].
     self noteReceived: m.
     self declareTemps: m temporaries pragmas: m pragmas.
@@ -530,7 +531,8 @@ Object subclass: TypeChecker [
           ifTrue: [self problem: 'pas de temporaire ' , (d at: 'var:') asString at: p]
           ifFalse: [
             bindings at: b name put: (TyBinding name: b name type: (self parseType: (d at: 'type:') at: p) kind: #temp).
-            facts removeKey: b name ifAbsent: [nil]]]]
+            facts removeKey: b name ifAbsent: [nil]]]].
+    self noteDeclarations: temps kind: #temp
   ]
 
   "--- assignable dans le contexte"
@@ -580,7 +582,14 @@ Object subclass: TypeChecker [
   ]
 
   "--- expressions"
+  "type d'un nœud ; relevé dans la carte des types si elle est demandée (typeMapOf:in:)"
   typeOf: node [
+    | t |
+    t := self typeOfNode: node.
+    spans isNil ifFalse: [self note: node type: t].
+    ^t
+  ]
+  typeOfNode: node [
     node isReturn ifTrue: [^self typeOfReturn: node].
     node isAssignment ifTrue: [^self typeOfAssignment: node].
     node isVariable ifTrue: [^self typeOfVariable: node].
@@ -619,6 +628,9 @@ Object subclass: TypeChecker [
     b := bindings at: n asString ifAbsent: [nil].
     b isNil ifFalse: [^(b kind == #inferred and: [b declared isNil]) ifTrue: [TyType any] ifFalse: [b type]].
     n == #Transcript ifTrue: [^TyType named: 'TextCollector'].
+    "do-it du Workspace : variables de la session, type de leur valeur"
+    (liveValues notNil and: [liveValues includesKey: n asString]) ifTrue: [^TyType ofValue: (liveValues at: n asString)].
+    (liveGlobals == true and: [n first isLowercase and: [Smalltalk includesKey: n asSymbol]]) ifTrue: [^TyType ofValue: (Smalltalk at: n asSymbol)].
     "une classe connue de l'environnement (vivante, ou déclarée par le texte vérifié)"
     (n first isUppercase and: [(env classInfo: n asString) notNil]) ifTrue: [^TyMeta of: (TyRef name: n asString args: #())].
     ^TyType any
@@ -638,6 +650,7 @@ Object subclass: TypeChecker [
     b := bindings at: name ifAbsent: [nil].
     t := (b notNil and: [b declared notNil]) ifTrue: [self typeOf: node value expected: b declared] ifFalse: [self typeOf: node value].
     assigned add: name.
+    spans isNil ifFalse: [self note: node variable type: t].
     "variable sans type connu (variable d'instance non annotée) : l'affectation efface son rétrécissement"
     b isNil ifTrue: [facts removeKey: name ifAbsent: [nil]. ^t].
     b kind == #inferred
@@ -703,6 +716,7 @@ Object subclass: TypeChecker [
             argTypes at: i put: t]].
       (d includesKey: 'returns:') ifTrue: [declaredResult := self parseType: (d at: 'returns:') at: p]].
     node argumentNames doWithIndex: [:a :i | bindings at: a asString put: (TyBinding name: a asString type: (argTypes at: i) kind: #arg). facts removeKey: a asString ifAbsent: [nil]].
+    self noteDeclarations: node arguments kind: #blockArg.
     self declareTemps: node temporaries pragmas: node body pragmas.
     r := self typeOfStatements: node statements.
     declaredResult isNil ifFalse: [
@@ -1038,6 +1052,192 @@ Object subclass: TypeChecker [
     (facts includesKey: aString) ifTrue: [^facts at: aString].
     b := bindings at: aString ifAbsent: [nil].
     ^b isNil ifTrue: [TyType any] ifFalse: [b type]
+  ]
+]
+
+"--- carte des types (outils du bureau : type sous le curseur, volet des types, Workspace)"
+"une plage du source [start, stop) (octets à partir de 0) : nom, genre (#variable #arg #temp
+ #blockArg #assign #send #expr), type, origine (texte : déclaré, inféré, rétréci…)"
+Object subclass: TypeSpan [
+  | start stop name kind type origin line |
+  TypeSpan class >> start: a stop: b name: n kind: k type: t origin: o line: l [ ^self new setStart: a stop: b name: n kind: k type: t origin: o line: l ]
+  setStart: a stop: b name: n kind: k type: t origin: o line: l [ start := a. stop := b. name := n. kind := k. type := t. origin := o. line := l ]
+  start [ ^start ]
+  stop [ ^stop ]
+  name [ ^name ]
+  kind [ ^kind ]
+  type [ ^type ]
+  origin [ ^origin ]
+  line [ ^line ]
+  size [ ^stop - start ]
+  includes: pos [ ^pos >= start and: [pos < stop] ]
+  isDeclaration [ ^kind == #arg or: [kind == #temp or: [kind == #blockArg]] ]
+  isVariable [ ^kind ~~ #send and: [kind ~~ #expr] ]
+  "texte affiché : « x : Integer — inféré … », « #at:put: → String »"
+  describe [
+    | head |
+    head := kind == #send ifTrue: ['#' , name , ' → '] ifFalse: [kind == #expr ifTrue: [''] ifFalse: [name , ' : ']].
+    ^head , type printString , ((origin isNil or: [origin isEmpty]) ifTrue: [''] ifFalse: [' — ' , origin])
+  ]
+  printOn: aStream [ aStream print: start; nextPut: $-; print: stop; space; nextPutAll: self describe ]
+]
+
+"carte d'une méthode ou d'un do-it : plages, problèmes ; spanAt: = plage la plus étroite qui contient
+ la position (une variable l'emporte sur un envoi de même taille)"
+Object subclass: TypeMap [
+  | source spans problems |
+  TypeMap class >> source: aString spans: aCollection problems: anArray [ ^self new setSource: aString spans: aCollection problems: anArray ]
+  setSource: aString spans: aCollection problems: anArray [
+    source := aString. problems := anArray.
+    spans := aCollection asArray sortedCopyBy: [:a :b | a start < b start or: [a start = b start and: [a size >= b size]]]
+  ]
+  source [ ^source ]
+  spans [ ^spans ]
+  problems [ ^problems ]
+  declarations [ ^spans select: [:sp | sp isDeclaration] ]
+  spanAt: pos [
+    | best |
+    best := nil.
+    spans do: [:sp |
+      (sp includes: pos) ifTrue: [
+        (best isNil or: [sp size < best size or: [sp size = best size and: [sp isVariable and: [best isVariable not]]]]) ifTrue: [best := sp]]].
+    ^best
+  ]
+  "plage d'une variable (ou d'un envoi) contenant pos ; sinon la plus proche à gauche sur la même
+   ligne (curseur juste après un nom)"
+  spanNear: pos [
+    | sp |
+    sp := self spanAt: pos.
+    (sp isNil and: [pos > 0]) ifTrue: [sp := self spanAt: pos - 1].
+    ^sp
+  ]
+  typeAt: pos [ | sp | sp := self spanNear: pos. ^sp isNil ifTrue: [nil] ifFalse: [sp type] ]
+  describeAt: pos [ | sp | sp := self spanNear: pos. ^sp isNil ifTrue: [nil] ifFalse: [sp describe] ]
+  "position (octet à partir de 0) d'une ligne (à partir de 1) et d'un octet de la ligne (à partir de 0)"
+  positionOfLine: row byte: col [
+    | pos r |
+    pos := 0. r := 1.
+    [r < row and: [pos < source size]] whileTrue: [
+      (source at: pos + 1) = (Character value: 10) ifTrue: [r := r + 1].
+      pos := pos + 1].
+    ^pos + col
+  ]
+  describeAtLine: row byte: col [ ^self describeAt: (self positionOfLine: row byte: col) ]
+  problemsOnLine: n [ ^problems select: [:p | p line = n] ]
+]
+
+TypeChecker extend [
+  "carte des types d'une méthode (source) de aClass (ou de sa métaclasse)"
+  TypeChecker class >> typeMapOf: aString in: aClass [ ^self typeMapOf: aString in: aClass env: TypeEnvironment standard ]
+  TypeChecker class >> typeMapOf: aString in: aClass env: anEnv [
+    | m err c |
+    anEnv loadAnnotationsOf: aClass instanceClass.
+    err := nil.
+    m := [StParser new parseMethod: aString] on: StParseError do: [:e | err := TypeProblem line: e line message: 'syntaxe : ' , e messageText. nil].
+    err isNil ifFalse: [^TypeMap source: aString spans: #() problems: {err}].
+    c := self new setEnv: anEnv; startMap.
+    c checkMethodNode: m className: aClass instanceClass name asString meta: aClass isMeta.
+    ^c mapFor: aString
+  ]
+  "do-it (Workspace) : self = anObject, les variables de values (nom → valeur) et les globales en
+   minuscules de la session ont le type de leur valeur"
+  TypeChecker class >> typeMapOfDoIt: aString receiver: anObject values: aDictionary [
+    | tree err c cls |
+    err := nil.
+    tree := [StParser new parseDoIt: aString] on: StParseError do: [:e | err := TypeProblem line: e line message: 'syntaxe : ' , e messageText. nil].
+    err isNil ifFalse: [^TypeMap source: aString spans: #() problems: {err}].
+    cls := anObject class.
+    TypeEnvironment standard loadAnnotationsOf: cls instanceClass.
+    c := self new setEnv: TypeEnvironment standard; startMap; liveValues: aDictionary.
+    c checkSequence: tree body className: cls instanceClass name asString meta: cls isMeta.
+    ^c mapFor: aString
+  ]
+  startMap [ spans := IdentityDictionary new. decls := OrderedCollection new ]
+  liveValues: aDictionary [ liveValues := aDictionary. liveGlobals := true ]
+  checkSequence: aSequence className: aName meta: aBoolean [
+    | declared |
+    self setClass: aName meta: aBoolean.
+    self declareTemps: aSequence temporaries pragmas: aSequence pragmas.
+    "do-it : une variable affectée sans déclaration (variable de la session) est suivie comme un
+     temporaire sans type ; sa valeur actuelle vaut jusqu'à la première affectation"
+    liveGlobals == true ifTrue: [
+      declared := aSequence temporaries collect: [:v | v name asString].
+      aSequence allNodes do: [:a | | n |
+        (a isAssignment and: [(n := a variable name asString) first isLowercase and: [(declared includes: n) not and: [(bindings includesKey: n) not]]]) ifTrue: [
+          bindings at: n put: (TyBinding name: n type: nil kind: #inferred).
+          (liveValues notNil and: [liveValues includesKey: n])
+            ifTrue: [facts at: n put: (TyType ofValue: (liveValues at: n))]
+            ifFalse: [(Smalltalk includesKey: n asSymbol) ifTrue: [facts at: n put: (TyType ofValue: (Smalltalk at: n asSymbol))]]]]].
+    self typeOfStatements: aSequence statements.
+    ^self problems
+  ]
+  note: node type: t [
+    (node start isNil or: [node stop isNil]) ifTrue: [^self].
+    (node isAssignment or: [node isReturn]) ifTrue: [^self].
+    spans at: node put: {t isSelfType ifTrue: [selfType] ifFalse: [t]. self originOf: node}
+  ]
+  noteDeclarations: nodes kind: aSymbol [
+    decls isNil ifTrue: [^self].
+    nodes do: [:v | | b | b := bindings at: v name asString ifAbsent: [nil]. b isNil ifFalse: [decls add: {v. b. aSymbol}]]
+  ]
+  originOf: node [
+    | n b |
+    node isMessage ifTrue: [^'résultat'].
+    node isAssignment ifTrue: [^'affectation'].
+    node isVariable ifFalse: [^''].
+    n := node name.
+    (#(#self #super #nil #true #false #thisContext) includes: n) ifTrue: [^''].
+    (node parent notNil and: [node parent isAssignment and: [node parent variable == node]]) ifTrue: [^'valeur affectée'].
+    b := bindings at: n asString ifAbsent: [nil].
+    (b notNil and: [b kind == #inferred]) ifTrue: [^self originOfBinding: b].
+    (facts includesKey: n asString) ifTrue: [^'rétréci ici'].
+    b isNil ifFalse: [^self originOfBinding: b].
+    (liveValues notNil and: [liveValues includesKey: n asString]) ifTrue: [^'valeur de la session'].
+    (liveGlobals == true and: [n first isLowercase and: [Smalltalk includesKey: n asSymbol]]) ifTrue: [^'valeur de la session'].
+    (n first isUppercase and: [(env classInfo: n asString) notNil]) ifTrue: [^'classe'].
+    (self instVarNames includes: n asString) ifTrue: [^'variable d''instance non typée'].
+    ^'non typé'
+  ]
+  instVarNames [
+    | c |
+    (className isNil or: [meta == true]) ifTrue: [^#()].
+    c := Smalltalk at: className asSymbol ifAbsent: [nil].
+    ^(c isKindOf: Behavior) ifTrue: [c allInstVarNames collect: [:x | x asString]] ifFalse: [#()]
+  ]
+  originOfBinding: b [
+    b kind == #arg ifTrue: [^b type isAny ifTrue: ['argument non typé'] ifFalse: ['argument']].
+    b kind == #temp ifTrue: [^'déclaré (<var:>)'].
+    b kind == #ivar ifTrue: [^'variable d''instance déclarée'].
+    b declared isNil ifTrue: [^(facts includesKey: b name) ifTrue: ['valeur de la session'] ifFalse: ['jamais affecté']].
+    b fixed notNil ifTrue: [^'inféré : fixé par la première affectation (ligne ' , b fixedLine printString , ')'].
+    ^'inféré : union des affectations'
+  ]
+  mapFor: aString [
+    | r |
+    r := OrderedCollection new.
+    spans keysAndValuesDo: [:node :tv | | k nm |
+      k := node isMessage ifTrue: [#send] ifFalse: [node isVariable ifTrue: [#variable] ifFalse: [node isAssignment ifTrue: [#assign] ifFalse: [#expr]]].
+      nm := node isMessage ifTrue: [node selector asString] ifFalse: [node isVariable ifTrue: [node name asString] ifFalse: [node isAssignment ifTrue: [node variable name asString] ifFalse: ['']]].
+      (node isVariable and: [node parent notNil and: [node parent isAssignment and: [node parent variable == node]]]) ifTrue: [k := #assign].
+      r add: (TypeSpan start: node start stop: node stop name: nm kind: k type: (tv at: 1) origin: (tv at: 2) line: node line)].
+    decls do: [:d | | v b |
+      v := d at: 1. b := d at: 2.
+      (v start notNil and: [v stop notNil]) ifTrue: [
+        r add: (TypeSpan start: v start stop: v stop name: v name asString kind: (d at: 3) type: b type origin: (self originOfBinding: b) line: v line)]].
+    ^TypeMap source: aString spans: r problems: self problems
+  ]
+]
+
+TyType class extend [
+  "type d'une valeur vivante (sans arguments de type : any)"
+  ofValue: v [
+    v isNil ifTrue: [^TyType nilType].
+    (v == true or: [v == false]) ifTrue: [^TyType named: 'Boolean'].
+    v isInteger ifTrue: [^TyType named: 'Integer'].
+    v isSymbol ifTrue: [^TyType named: 'Symbol'].
+    v isString ifTrue: [^TyType named: 'String'].
+    ((v isKindOf: Behavior) and: [v isMeta not]) ifTrue: [^TyMeta of: (TyRef name: v name asString args: #())].
+    ^TyType named: v class name asString
   ]
 ]
 
