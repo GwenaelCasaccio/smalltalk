@@ -90,6 +90,8 @@
       (begin
         (ctx-save!)
         (oop-at-put! ip-proc 0 ip-ctx)
+        ; contextes d'un processus suspendu : lisibles (frameContext), jamais recyclés
+        (ctx-escape-chain! ip-ctx)
         (oop-at-put! ip-proc 7 (st-int st-irq-mask))
         (set! ip-proc p)
         (ctx-load! (oop-at p 0))
@@ -321,6 +323,7 @@
             (begin
               (ctx-save!)
               (oop-at-put! ip-proc 0 ip-ctx)
+              (ctx-escape-chain! ip-ctx)
               (oop-at-put! ip-proc 7 (st-int st-irq-mask))
               (proc-ready! ip-proc)
               (oop-at-put! m 5 st-nil)
@@ -516,7 +519,8 @@
              (if (do-return! v) (st-abort! 2))
              1)
            0))
-      ((= n 125) (prim-return! argc ip-ctx))
+      ; thisContext : toute la chaîne des appelants devient visible (jamais recyclée)
+      ((= n 125) (ctx-escape-chain! ip-ctx) (prim-return! argc ip-ctx))
       ((= n 133)
        (gc-ensure! (* glob-count 16))
        (let ((arr (array-new glob-count)) (i 0))

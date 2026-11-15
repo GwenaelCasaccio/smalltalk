@@ -106,7 +106,8 @@ Eval [
   (until value: [m notEmpty]) printNl.
   m first printNl.
   a disconnect. b disconnect.
-  (until value: [(srv online includes: 'alice') not]) printNl.
+  "les deux déconnexions sont traitées par le serveur dans l'ordre où elles arrivent : attendre les deux"
+  (until value: [(srv online includes: 'alice') not and: [(srv online includes: 'bob') not]]) printNl.
   srv online printNl.
   a state printNl.
   srv stop

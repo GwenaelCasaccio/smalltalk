@@ -96,6 +96,8 @@
 (define (gc!)
   ; un monde invité mort ne collecte plus (son autre demi-espace sert d'objets de secours)
   (if world-dead (return gc-count))
+  ; contextes libres (30-interp) : abandonnés (des objets morts)
+  (if ctx-free (ctx-free-clear!))
   (set! gc-free om-other)
   (set! gc-scan om-other)
   (gc-forward-roots!)

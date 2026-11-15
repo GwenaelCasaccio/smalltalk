@@ -1,0 +1,13 @@
+(#deep: #deep: #deep: #deep: #deep: #deep: nil #timesRepeat: )
+(#here: true 21 )
+(1 2 3 105 )
+(-3 -7 )
+(#in #caught #out )
+('[] dans UndefinedObject>>doit' )
+(#deep: #deep: #deep: #deep: #deep: #deep: nil #timesRepeat: )
+(#here: true 21 )
+(1 2 3 105 )
+(-3 -7 )
+(#in #caught #out )
+('[] dans UndefinedObject>>doit' )
+0

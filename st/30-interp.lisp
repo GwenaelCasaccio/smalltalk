@@ -106,7 +106,7 @@
 ; contexte pour `m` : arguments copiés depuis la pile de l'appelant (ip-sp - argc ..)
 (define (new-context m rcv sender outer)
   (let ((nt (+ (meth-nargs m) (meth-ntemps m))))
-    (let ((c (oop-alloc cls-context fmt-ptr (+ c-fixed nt (meth-stack m)))))
+    (let ((c (ctx-alloc (+ c-fixed nt (meth-stack m)) nt)))
       (oop-at-put! c c-sender sender)
       (oop-at-put! c c-pc (st-int 0))
       (oop-at-put! c c-sp (st-int (+ c-fixed nt)))
@@ -114,6 +114,44 @@
       (oop-at-put! c c-rcv rcv)
       (oop-at-put! c c-outer outer)
       c)))
+
+; --- recyclage des contextes : un contexte qui revient (do-return!) sans s'être échappé est mis
+; dans une liste libre par taille (ctx-free, chaînée par c-sender, fin = nil) ; le suivant de même
+; taille le reprend (temporaires remis à nil ; la pile au-dessus de sp n'est jamais lue). Échappé
+; (bit meta-escaped de la méta) : capturé par une closure (PUSH_BLOCK : outer), ou visible par
+; Smalltalk (primContext : toute la chaîne des appelants ; contexte d'un processus suspendu, lisible
+; par frameContext : chaîne marquée au changement de processus). Listes vidées à chaque collecte
+; (gc!) ; pas de recyclage dans un monde (mémoire Lisp partagée avec l'hôte).
+(define meta-escaped 128)
+(define ctx-free-max 64)
+(define ctx-free (xmalloc (* 8 ctx-free-max)))
+(mem-fill! ctx-free ctx-free-max 0)
+(define (ctx-escape! c) (store (+ c 16) (| (load (+ c 16)) meta-escaped)))
+(define (ctx-escape-chain! c)
+  (while (and c (!= c st-nil))
+    (ctx-escape! c)
+    (set! c (oop-at c c-sender))))
+; contexte de n champs (nt temporaires et arguments à nil ; les champs fixes sont posés par
+; l'appelant)
+(define (ctx-alloc n nt)
+  (let ((c (if (and (< n ctx-free-max) (not world-cur)) (aref ctx-free n) 0)))
+    (if c
+        (begin
+          (let ((next (oop-at c c-sender)))
+            (aset! ctx-free n (if (= next st-nil) 0 next)))
+          (store (+ c 16) (<< n 8))
+          (fill-words! (+ c (* 8 (+ 3 c-fixed))) (+ c (* 8 (+ 3 (+ c-fixed nt)))) st-nil)
+          c)
+        (oop-alloc cls-context fmt-ptr n))))
+(define (ctx-recycle! c)
+  (let ((meta (load (+ c 16))))
+    (if (and (= (& meta meta-escaped) 0) (not world-cur) (= (load c) cls-context))
+        (let ((n (>> meta 8)))
+          (if (< n ctx-free-max)
+              (let ((h (aref ctx-free n)))
+                (oop-at-put! c c-sender (if h h st-nil))
+                (aset! ctx-free n c)))))))
+(define (ctx-free-clear!) (mem-fill! ctx-free ctx-free-max 0))
 
 ; active `m` avec `argc` arguments et le receveur au sommet de la pile courante ;
 ; `closure` est le BlockClosure activé (nil pour une méthode)
@@ -136,9 +174,9 @@
 
 ; retour : rend `v` à l'appelant ; renvoie 1 si le contexte de base vient de finir
 (define (do-return! v)
-  (let ((sender (oop-at ip-ctx c-sender)))
+  (let ((sender (oop-at ip-ctx c-sender)) (old ip-ctx))
     (oop-at-put! ip-ctx c-sender st-nil)
-    (cond ((!= sender st-nil) (ctx-load! sender) (push! v) 0)
+    (cond ((!= sender st-nil) (ctx-load! sender) (push! v) (ctx-recycle! old) 0)
           ((proc-main?) 1)
           (else (proc-finish-current!) 0))))
 
@@ -284,6 +322,8 @@
           ((!= v st-false) (st-fail! "non-boolean receiver")))))
 (define (op-h-push-block)
   (gc-check!)
+  ; le contexte est capturé (outer de la closure) : jamais recyclé
+  (ctx-escape! ip-ctx)
   (let ((c (oop-alloc cls-block fmt-ptr 4)))
     (oop-at-put! c 0 ip-ctx)
     (oop-at-put! c 1 (cur-lit (fetch!)))

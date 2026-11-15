@@ -160,23 +160,15 @@
           (set! stjit-nest (- stjit-nest 1))))
     (or run-done (!= ip-ctx c) (!= ip-pc pc))))
 
-;  activate! (méthode, pas un bloc) en une fois pour les envois du code compilé : contexte alloué
-; en ligne (comme oop-alloc dans l'hôte : jamais dans un monde, où le code compilé ne sert pas),
-; arguments copiés d'un bloc, compte du JIT, contexte chargé ; mêmes effets qu'activate!
+;  activate! (méthode, pas un bloc) en une fois pour les envois du code compilé : contexte pris
+; par ctx-alloc (recyclé ou alloué), arguments copiés d'un bloc, compte du JIT, contexte chargé ;
+; mêmes effets qu'activate!
 (define (stjit-activate! m argc)
   (let ((base (- ip-sp argc))
         (nt (+ (int-val (oop-at m m-nargs)) (int-val (oop-at m m-ntemps)))))
     (let ((n (+ c-fixed (+ nt (int-val (oop-at m m-stack)))))
-          (rcv (oop-at ip-ctx (- base 1)))
-          (o om-free))
-      (let ((total (+ 24 (* 8 n))))
-        (if (> (+ o total) om-limit) (trap 2))
-        (set! om-free (+ o total))
-        (store o cls-context)
-        (store (+ o 8) next-oid)
-        (set! next-oid (+ next-oid 1))
-        (store (+ o 16) (| (<< n 8) fmt-ptr))
-        (fill-words! (+ o 24) (+ o total) st-nil)
+          (rcv (oop-at ip-ctx (- base 1))))
+      (let ((o (ctx-alloc n nt)))
         (set! ip-sp (- base 1))
         (ctx-save!)
         (oop-at-put! o c-sender ip-ctx)
@@ -184,6 +176,7 @@
         (oop-at-put! o c-sp (st-int (+ c-fixed nt)))
         (oop-at-put! o c-method m)
         (oop-at-put! o c-rcv rcv)
+        (oop-at-put! o c-outer st-nil)
         (mem-copy! (+ o (* 8 (+ 3 c-fixed))) (+ ip-ctx (* 8 (+ 3 base))) (* 8 argc))
         (let ((j (oop-at m m-jit)))
           (if (and (& j 1) (> j 3))
@@ -430,6 +423,8 @@
            (sj-flush! d)
            (sj-sync! next d)
            (sj! " (gc-check!)") (sj-refresh!)
+           ; contexte capturé par la closure : jamais recyclé (ctx-escape!)
+           (sj! " (store (+ c 16) (| (load (+ c 16)) ") (sjn! meta-escaped) (sj! "))")
            (sj! " (let ((k (oop-alloc cls-block ") (sjn! fmt-ptr)
            (sj! " 4))) (store (+ k 24) c) (store (+ k 32) ") (sj-lit! x)
            (sj! ") (store (+ k 40) s) (store ") (sj-stk! d) (sj! " k))")
