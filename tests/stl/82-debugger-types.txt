@@ -1,0 +1,14 @@
+Types : prévu par le vérificateur — Integer ne comprend pas #foo
+self = a DtP
+t = 3  : Integer
+t : Integer — inféré : fixé par la première affectation (ligne 1)
+⚠ Integer ne comprend pas #foo
+Types : non prévu — receveur x : any — argument non typé
+Types : prévu par le vérificateur — Integer ne comprend pas #zork
+self = a DtP
+x = 'pas un entier'  : Integer ⚠ valeur String
+Types : rien de signalé à cette ligne
+Types : prévu par le vérificateur — Integer ne comprend pas #frob
+self = a DtP
+e = 1  : Integer
+Types : prévu par le vérificateur — Integer ne comprend pas #blah

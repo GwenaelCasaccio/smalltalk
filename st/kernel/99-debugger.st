@@ -85,7 +85,7 @@ Exception extend [
 ]
 
 Object subclass: Debugger [
-  | desktop window exception frames stackList sourceView varList action done |
+  | desktop window exception frames stackList sourceView varList action done analysis maps frameTypes |
   Enabled := true.
   Debugger class >> enabled [ ^Enabled ]
   Debugger class >> enabled: aBoolean [ Enabled := aBoolean ]
@@ -110,6 +110,68 @@ Object subclass: Debugger [
   sourceView [ ^sourceView ]
   varList [ ^varList ]
   selectedFrame [ ^stackList selectedItem ]
+  analysis [ ^analysis ]
+
+  "--- types : carte du source d'un cadre (méthode englobante ; do-it), gardée par méthode"
+  typeMapFor: aContext [
+    | home m src map |
+    aContext isNil ifTrue: [^nil].
+    home := aContext homeContext.
+    m := home method.
+    maps isNil ifTrue: [maps := IdentityDictionary new].
+    ^maps at: m ifAbsent: [
+      src := m sourceString.
+      map := (src isNil or: [m methodClass isNil]) ifTrue: [nil] ifFalse: [
+        [| t |
+         t := TypeChecker typeMapOf: src in: m methodClass.
+         (t spans isEmpty and: [t problems notEmpty and: [(t problems first message startsWith: 'syntaxe')]]) ifTrue: [
+           t := TypeChecker typeMapOfDoIt: src receiver: home receiver values: nil].
+         t] on: Error do: [:e | nil]].
+      maps at: m put: map.
+      map]
+  ]
+  "ce que le vérificateur disait de l'erreur, à la ligne du premier cadre"
+  typeAnalysis [
+    | f map line sel p sp recv ps |
+    frames isEmpty ifTrue: [^''].
+    f := frames first.
+    map := self typeMapFor: f.
+    map isNil ifTrue: [^'Types : pas de source'].
+    line := f currentLine.
+    (exception isKindOf: MessageNotUnderstood) ifTrue: [
+      sel := exception message selector asString.
+      p := map problems detect: [:x | x line = line and: [(x message indexOfSubstring: '#' , sel) > 0]] ifNone: [nil].
+      p notNil ifTrue: [^'Types : prévu par le vérificateur — ' , p message].
+      sp := map spans detect: [:x | x kind == #send and: [x name = sel and: [x line = line]]] ifNone: [nil].
+      sp isNil ifFalse: [
+        recv := nil.
+        map spans do: [:x | (x start = sp start and: [x size < sp size and: [recv isNil or: [x size > recv size]]]) ifTrue: [recv := x]]].
+      ^'Types : non prévu' , (recv isNil ifTrue: [''] ifFalse: [' — receveur ' , recv describe])].
+    ps := map problems select: [:x | x line = line].
+    ps isEmpty ifTrue: [^'Types : rien de signalé à cette ligne'].
+    ^'Types : ligne ' , line printString , ' : ' , ps first message
+  ]
+  "variable du cadre : valeur, type statique (déclaré ou inféré) et ⚠ si la valeur ne le respecte pas"
+  variableLabel: anAssociation [
+    | s t v cls ok |
+    v := anAssociation value.
+    s := anAssociation key , ' = ' , (ToolEval print: v max: 60).
+    t := frameTypes isNil ifTrue: [nil] ifFalse: [frameTypes at: anAssociation key ifAbsent: [nil]].
+    (t isNil or: [t isAny]) ifTrue: [^s].
+    cls := frameTypes at: #class ifAbsent: [nil].
+    ok := [TypeEnvironment standard isAssignable: (TyType ofValue: v) to: t
+            in: (TyContext selfType: (TyRef name: (cls isNil ifTrue: ['Object'] ifFalse: [cls instanceClass name asString]) args: #()) params: #())]
+          on: Error do: [:e | true].
+    ^s , '  : ' , t printString , (ok ifTrue: [''] ifFalse: [' ⚠ valeur ' , (TyType ofValue: v) printString])
+  ]
+  noteFrameTypes: aContext [
+    | map |
+    frameTypes := Dictionary new.
+    map := self typeMapFor: aContext.
+    frameTypes at: #class put: aContext homeContext method methodClass.
+    map isNil ifTrue: [^self].
+    map declarations do: [:sp | frameTypes at: sp name put: sp type]
+  ]
 
   run [
     desktop sync: [self open].
@@ -143,12 +205,15 @@ Object subclass: Debugger [
     sourceView readOnly: true.
     sourceView highlight: true.
     varList := ListView new.
-    varList displayBlock: [:a | a key , ' = ' , (ToolEval print: a value max: 60)].
+    varList displayBlock: [:a | self variableLabel: a].
+    sourceView typeSource: [:v | self typeMapFor: self selectedFrame].
+    analysis := Label text: ''.
+    analysis attr: Theme current accent.
     varList onOpen: [:a | Inspector inspect: a value in: desktop].
     bottom := SplitView horizontal: (Array with: sourceView with: varList).
     bottom weights: #(3 2).
-    split := SplitView vertical: (Array with: stackList with: bottom).
-    split weights: #(1 2).
+    split := SplitView vertical: (Array with: analysis with: stackList with: bottom).
+    split weights: #(-1 1 2).
     window := desktop open: split title: 'Débogueur : ' , exception messageText.
     window onKey: [:ev | self handleKey: ev].
     window onClose: [:w | self finish: #abandon].
@@ -158,6 +223,7 @@ Object subclass: Debugger [
       'Abandonner (Échap)' -> [self abandon].
       'Inspecter l''exception' -> [Inspector inspect: exception in: desktop]}].
     stackList items: frames.
+    analysis text: ([self typeAnalysis] on: Error do: [:e | '']).
     frames isEmpty ifFalse: [stackList selection: 1].
     window focusView: stackList
   ]
@@ -170,6 +236,7 @@ Object subclass: Debugger [
       sourceView row: line - 1 col: 0.
       sourceView startSelection.
       sourceView row: line - 1 col: (sourceView lines at: line) size].
+    self noteFrameTypes: aContext.
     varList items: aContext variables
   ]
   handleKey: ev [

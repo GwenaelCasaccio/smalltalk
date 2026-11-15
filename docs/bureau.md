@@ -124,6 +124,8 @@ La sortie (`Transcript`, `printNl`) apparaît dans la zone du bas et sur le Tran
 - Pas de retour non local en Smalltalk dans ce système (`^` seulement au niveau de la méthode ou d'un bloc inliné).
 - Désactivable par `Debugger enabled: false`.
 
+**Types** : une ligne en haut de la fenêtre rappelle ce que le vérificateur disait de l'erreur. Pour un message non compris, elle indique s'il l'avait prévu (« prévu par le vérificateur — Integer ne comprend pas #foo »), sinon le type statique du receveur (« non prévu — receveur x : any — argument non typé »). Pour une autre erreur, elle donne les problèmes de la ligne. Chaque variable affiche son type statique, déclaré ou inféré, avec ⚠ quand sa valeur ne le respecte pas. Dans le source, Alt-T et le survol donnent les types.
+
 ## Navigateur de classes
 
 **Présentation** : le Browser, organisé comme un navigateur internet. On y trouve la hiérarchie des classes, les côtés instance et classe, les sélecteurs et le source. Le champ du haut sert à la fois d'adresse et de recherche. Il garde un historique et des volets.
