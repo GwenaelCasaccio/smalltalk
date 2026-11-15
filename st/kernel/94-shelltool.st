@@ -410,7 +410,7 @@ View subclass: ShellBlocksView [
     (m isWheelUp or: [m isWheelDown]) ifTrue: [
       h := self hitAt: m y.
       b := h isNil ifTrue: [nil] ifFalse: [h at: 1].
-      (b notNil and: [b isExpanded and: [(h at: 2) == #line and: [b bodyLines size > self maxExpanded]]])
+      (h notNil and: [b notNil and: [b isExpanded and: [(h at: 2) == #line and: [b bodyLines size > self maxExpanded]]]])
         ifTrue: [b scroll: (b scroll + (m isWheelUp ifTrue: [-3] ifFalse: [3]) min: b bodyLines size - self maxExpanded)]
         ifFalse: [self scrollBy: (m isWheelUp ifTrue: [-3] ifFalse: [3])].
       ^true].

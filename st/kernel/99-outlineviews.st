@@ -188,12 +188,11 @@ Object subclass: Agenda [
   tagged: aSymbol [ ^self sorted: (self select: (OutlineQuery tagged: aSymbol)) ]
   "Array d'Associations jour -> entrées (triées par jour), pour les entrées données"
   byDate: aCollection [
-    | days r |
+    | days sorted |
     days := OrderedCollection new.
     aCollection do: [:e | (e due isKindOf: Date) ifTrue: [(days includes: e due) ifFalse: [days add: e due]]].
-    days := days sortedCopyBy: [:a :b | a <= b].
-    r := days collect: [:day | day -> (self sorted: (aCollection select: [:e | e due = day]))].
-    ^r
+    sorted := days sortedCopyBy: [:a :b | a <= b].
+    ^sorted collect: [:day | day -> (self sorted: (aCollection select: [:e | e due = day]))]
   ]
   "étiquettes de toutes les tâches, triées"
   tags [

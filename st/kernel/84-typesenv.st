@@ -81,7 +81,7 @@ Object subclass: TyContext [
 ]
 
 Object subclass: TypeEnvironment [
-  | classes protocols live assuming annotated annotationSigs |
+  | classes protocols live assuming annotated annotationSigs inferred inferring inferOff implementors selectorIndex |
   Standard := nil.
   TypeEnvironment class >> new [ ^super new init ]
   "environnement sur le système qui tourne (hiérarchie, messages compris) ; sans déclarations"
@@ -275,7 +275,22 @@ Object subclass: TypeEnvironment [
       s := info declaredSigFor: aSymbol meta: meta.
       s isNil ifFalse: [^self substSig: s with: b selfType: selfRef].
       cur := info superRef isNil ifTrue: [nil] ifFalse: [self subst: info superRef with: b]].
-    ^(self understands: aSymbol class: ref subclasses: allowSubclasses) ifTrue: [self anySigFor: aSymbol] ifFalse: [nil]
+    (self understands: aSymbol class: ref subclasses: allowSubclasses) ifFalse: [^nil].
+    ^self inferredSigFor: aSymbol onClass: ref subclasses: allowSubclasses selfAs: selfRef
+  ]
+  "message compris mais non déclaré : arguments any, résultat inféré du code (84-typesverify :
+   union des implémentations possibles), sinon any"
+  inferredSigFor: aSymbol onClass: ref subclasses: allowSubclasses selfAs: selfRef [
+    | info c r |
+    (live and: [self inferEnabled]) ifFalse: [^self anySigFor: aSymbol].
+    info := self classInfo: (ref isMeta ifTrue: [ref instanceType name] ifFalse: [ref name]).
+    (info isNil or: [info liveClass isNil]) ifTrue: [^self anySigFor: aSymbol].
+    c := info liveClass.
+    ref isMeta ifTrue: [c := c class].
+    r := self inferredResultOf: aSymbol class: c subclasses: allowSubclasses.
+    (r isNil or: [r isAny]) ifTrue: [^self anySigFor: aSymbol].
+    ^self substSig: (TySig selector: aSymbol args: ((1 to: aSymbol numArgs) collect: [:i | TyType any]) result: r)
+      with: Dictionary new selfType: selfRef
   ]
   "le message est-il compris ? (classes vivantes ; sans elles, on ne sait pas : vrai)"
   understands: aSymbol class: ref [ ^self understands: aSymbol class: ref subclasses: false ]

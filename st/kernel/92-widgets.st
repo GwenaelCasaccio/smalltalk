@@ -1138,7 +1138,7 @@ View subclass: TextView [
     hit := all detect: [:x | (x at: 1) = r and: [(x at: 2) = b]] ifNone: [nil].
     hit notNil ifTrue: [
       all size = 1 ifTrue: [^self].
-      all := all reject: [:x | x == hit].
+      all := (all reject: [:x | x == hit]) asArray.
       ^self setCarets: all primary: all first].
     c := {r. b. nil. nil. nil}.
     self setCarets: all , (Array with: c) primary: c

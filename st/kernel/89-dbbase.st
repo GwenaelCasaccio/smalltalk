@@ -897,7 +897,7 @@ Object subclass: DbSession [
     work := OrderedCollection new addAll: self candidates; yourself.
     conflicts := work select: [:oid | | r | r := db latestRecord: oid. r notNil and: [r commit > snapshot and: [r commit ~= (versionOf at: oid ifAbsent: [0])]]].
     "sérialisable : aussi les objets chargés (ils contiennent les objets lus) modifiés depuis l'instantané"
-    serializable == true ifTrue: [conflicts := (Set new addAll: conflicts; addAll: self readConflicts; yourself) asArray].
+    serializable == true ifTrue: [conflicts := (Set new addAll: conflicts; addAll: self readConflicts; yourself) asOrderedCollection].
     conflicts isEmpty ifFalse: [
       ^(CommitConflict new oids: conflicts asArray) signal: 'db: commit conflict on ' , conflicts size printString , ' object(s)'].
     assigned := OrderedCollection new.

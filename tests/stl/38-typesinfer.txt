@@ -1,0 +1,20 @@
+count -> Integer
+label -> String
+maybe -> String | nil
+loop -> Integer
+me -> self
+viaSend -> Integer
+Integer | String
+String
+any
+Integer
+ligne 1 : String ne comprend pas #+
+ligne 1 : String ne comprend pas #+
+ligne 1 : #size envoyé à une valeur peut-être nil (String | nil)
+(aucun)
+(aucun)
+ligne 1 : String ne comprend pas #+
+ligne 1 : Integer ne comprend pas #,
+(aucun)
+(aucun)
+ligne 1 : String ne comprend pas #+

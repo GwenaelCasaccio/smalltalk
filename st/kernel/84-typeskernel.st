@@ -134,7 +134,7 @@ TypeDeclarations subclass: KernelTypes [
       'endsWith: String -> Boolean' 'indexOfSubstring: String -> Integer' 'indexOfSubstring: String startingAt: Integer -> Integer'
       'occurrencesOfString: String -> Integer' 'asSymbol -> Symbol' 'asString -> String' 'asNumber -> Integer | nil'
       'asInteger -> Integer | nil' 'asUppercase -> String' 'asLowercase -> String' 'trimSeparators -> String'
-      'splitOn: Character -> OrderedCollection<String>' 'splitLines -> Array<String>' 'substrings -> Array<String>'
+      'splitOn: Character -> OrderedCollection<String>' 'splitLines -> OrderedCollection<String>' 'substrings -> Array<String>'
       'padLeft: Integer -> String' 'padRight: Integer -> String' 'quotedLiteral -> String' 'withoutAnsi -> String'
       'copyFrom: Integer to: Integer -> String' 'reversed -> String' 'displayString -> String' 'printString -> String').
     env classSide: 'String' sigs: #('new: Integer withAll: Character -> instance').
@@ -142,7 +142,7 @@ TypeDeclarations subclass: KernelTypes [
   ]
   collections: env [
     env class: 'Collection<T>' super: 'Object' sigs: #('size -> Integer' 'isEmpty -> Boolean' 'notEmpty -> Boolean'
-      'do: [:T | any] -> self' 'select: [:T | Boolean] -> Collection<T>' 'reject: [:T | Boolean] -> Collection<T>'
+      'do: [:T | any] -> self' 'select: [:T | Boolean] -> OrderedCollection<T>' 'reject: [:T | Boolean] -> OrderedCollection<T>'
       '<R> collect: [:T | R] -> Collection<R>' 'detect: [:T | Boolean] -> T' '<R> detect: [:T | Boolean] ifNone: [R] -> T | R'
       'includes: any -> Boolean' '<A> inject: A into: [:A :T | A] -> A' 'allSatisfy: [:T | Boolean] -> Boolean'
       'anySatisfy: [:T | Boolean] -> Boolean' 'count: [:T | Boolean] -> Integer' 'anyOne -> T'
@@ -154,14 +154,17 @@ TypeDeclarations subclass: KernelTypes [
       'doWithIndex: [:T :Integer | any] -> self' 'keysAndValuesDo: [:Integer :T | any] -> self' 'reverseDo: [:T | any] -> self'
       '<E> with: SequenceableCollection<E> do: [:T :E | any] -> self' 'sort -> self' 'sort: [:T :T | Boolean] -> self'
       'findFirstIndex: [:T | Boolean] -> Integer' '<R> collect: [:T | R] -> Array<R>').
-    env class: 'ArrayedCollection<T>' super: 'SequenceableCollection<T>' sigs: #('size -> Integer' 'at: Integer -> T' 'at: Integer put: T -> T').
+    env class: 'ArrayedCollection<T>' super: 'SequenceableCollection<T>' sigs: #('size -> Integer' 'at: Integer -> T' 'at: Integer put: T -> T'
+      ', SequenceableCollection<T> -> self' 'copyFrom: Integer to: Integer -> self' 'reversed -> self' 'reverse -> self').
     env classSide: 'ArrayedCollection' sigs: #('new: Integer -> instance' 'with: any -> instance' 'with: any with: any -> instance'
       'with: any with: any with: any -> instance' 'new: Integer withAll: any -> instance').
     env class: 'Array<T>' super: 'ArrayedCollection<T>' sigs: #('<R> at: Integer ifAbsent: [R] -> T | R' 'atAllPut: T -> self').
     env class: 'OrderedCollection<T>' super: 'SequenceableCollection<T>' sigs: #('add: T -> T' 'addFirst: T -> T' 'addLast: T -> T'
       'addAll: Collection<T> -> Collection<T>' 'add: T beforeIndex: Integer -> T' 'at: Integer -> T' 'at: Integer put: T -> T'
       'remove: any -> T' '<R> remove: any ifAbsent: [R] -> T | R' 'removeFirst -> T' 'removeLast -> T' 'removeIndex: Integer -> T'
-      'removeAll -> self' 'size -> Integer' '<R> collect: [:T | R] -> OrderedCollection<R>').
+      'removeAll -> self' 'size -> Integer' '<R> collect: [:T | R] -> OrderedCollection<R>'
+      ', Collection<T> -> OrderedCollection<T>' 'copyFrom: Integer to: Integer -> OrderedCollection<T>'
+      'reverse -> OrderedCollection<T>').
     env class: 'Interval' super: 'SequenceableCollection<Integer>' sigs: #('at: Integer -> Integer' 'size -> Integer').
     env classSide: 'Interval' sigs: #('from: Integer to: Integer by: Integer -> Interval').
     env class: 'Dictionary<K, V>' super: 'Collection<V>' sigs: #('at: K -> V' 'at: K put: V -> V' '<R> at: K ifAbsent: [R] -> V | R'

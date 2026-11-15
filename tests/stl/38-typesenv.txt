@@ -86,7 +86,7 @@ nope -> any
 nil
 speak -> String
 value -> Integer
-isNil -> any
+isNil -> Boolean
 value: any -> any
 speak -> String
 ('Zork' 'Quux' )
