@@ -22,7 +22,7 @@ Eval [
   n := 0.
   #(#Object #UndefinedObject #Boolean #Magnitude #Number #Integer #SmallInteger #Character #String #Symbol #Collection
     #SequenceableCollection #ArrayedCollection #Array #OrderedCollection #Interval #Dictionary #Set #Association #BlockClosure
-    #Stream #WriteStream #ReadStream #TextCollector #Exception #Date) do: [:cn | | info cls |
+    #Stream #WriteStream #ReadStream #TextCollector #Exception) do: [:cn | | info cls |
     info := env classInfo: cn.
     cls := Smalltalk at: cn.
     #(false true) do: [:meta |

@@ -75,8 +75,7 @@ TypeDeclarations subclass: KernelTypes [
     self collections: env.
     self blocks: env.
     self streams: env.
-    self exceptions: env.
-    self dates: env
+    self exceptions: env
   ]
   objects: env [
     env class: 'Object' sigs: #(
@@ -195,14 +194,5 @@ TypeDeclarations subclass: KernelTypes [
       'signal: String -> any' 'return: any -> any' 'retry -> any' 'resume: any -> any' 'pass -> any' 'isResumable -> Boolean').
     env classSide: 'Exception' sigs: #('signal -> any' 'signal: String -> any' 'new -> instance')
   ]
-  dates: env [
-    env class: 'Date' sigs: #('year -> Integer' 'month -> Integer' 'day -> Integer' 'dayOfWeek -> Integer' 'dayOfYear -> Integer'
-      'days -> Integer' 'dayName -> String' 'monthName -> String' 'isoString -> String' 'longString -> String'
-      'isLeapYear -> Boolean' 'isWeekend -> Boolean' 'isToday -> Boolean' 'daysInMonth -> Integer'
-      '+ Integer -> Date' 'addDays: Integer -> Date' 'addWeeks: Integer -> Date' 'addMonths: Integer -> Date'
-      'addYears: Integer -> Date' 'daysUntil: Date -> Integer' 'firstOfMonth -> Date' 'lastOfMonth -> Date'
-      'startOfWeek -> Date' '< Date -> Boolean').
-    env classSide: 'Date' sigs: #('today -> Date' 'year: Integer month: Integer day: Integer -> Date' 'fromDays: Integer -> Date'
-      'fromString: String -> Date | nil' 'isLeapYear: Integer -> Boolean' 'daysInMonth: Integer year: Integer -> Integer')
-  ]
+
 ]

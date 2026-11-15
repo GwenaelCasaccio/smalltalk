@@ -128,7 +128,7 @@ Un bureau plein écran dans le terminal, au clavier et à la souris, avec des fe
 | Outil (initiale) | Rôle | Depuis un shell du bureau |
 |---|---|---|
 | **Workspace** (W) | éditeur de code : Ctrl-D do it, Ctrl-P print it, Ctrl-O inspect it ; Ctrl-C interrompt | — |
-| **Navigateur de classes** (N) | Browser façon navigateur internet : adresse `Foo>>bar` (Ctrl-L), historique (Alt-, / Alt-.), recherche (Ctrl-F), volets des modifications et des résultats, Ctrl-S compile | — |
+| **Navigateur de classes** (N) | Browser façon navigateur internet : adresse `Foo>>bar` (Ctrl-L), historique (Alt-, / Alt-.), recherche (Ctrl-F), volets des modifications et des résultats, Ctrl-S compile (et vérifie les types) | `typecheck class: Foo` |
 | **Transcript** (T) | sortie des programmes | — |
 | **Shell** (S) | commandes en arrière-plan, résultats en blocs cliquables (`_n`, `out show: n`) | — |
 | **Editeur de texte** (E) | coloration, annulation, recherche et remplacement, curseurs multiples, sélection verticale ; menu « Déboguer ce fichier Lisp » | `edit file: 'notes.txt'` |
@@ -152,6 +152,17 @@ Plusieurs approches, de la plus directe à la plus prudente :
 3. **Dans un conteneur** : voir [Conteneurs](#conteneurs) ; on y essaie du code sur une copie du système, sans risque pour la session.
 
 Les changesets sont des fichiers de commandes `Changes …` relus sans rien exécuter (`ChangesTool`, « Ouvrir un changeset… »).
+
+## Typer du Smalltalk
+
+Un typage **structurel et graduel** à la TypeScript, vérifié par un outil et **sans effet à l'exécution**. Les types s'écrivent dans des pragmas ; le code non annoté vaut `any`.
+
+```smalltalk
+deposit: n [ <args: #('Integer') returns: 'Integer'> balance := balance + n. ^balance ]
+ownerSize [ <returns: 'Integer'> owner isNil ifTrue: [^0]. ^owner size ]   "owner : String | nil"
+```
+
+Le système a des unions, `nil` strict (`String | nil`), des protocoles structurels, des génériques (`Array<T>`, `<R> collect: [:T | R] -> Array<R>`, inférence à l'appel), et un rétrécissement par `isNil`, `isKindOf:`… Le noyau est typé par des déclarations à part (`st/kernel/84-typeskernel.st`). La vérification se fait dans le Browser à chaque Ctrl-S, ou par `typecheck class: Foo` / `typecheck file: 'x.st'` dans un shell. Guide complet : [`docs/types.md`](docs/types.md).
 
 ## Conteneurs
 
@@ -321,7 +332,7 @@ build.rs        embarque st/*.lisp et st/kernel/*.st dans le binaire st
 
 ## Documentation
 
-[`docs/bureau.md`](docs/bureau.md) est le guide du bureau et de ses outils. [`AGENTS.md`](AGENTS.md) est la référence détaillée. Elle couvre :
+[`docs/bureau.md`](docs/bureau.md) est le guide du bureau et de ses outils, [`docs/types.md`](docs/types.md) celui du typage. [`AGENTS.md`](AGENTS.md) est la référence détaillée. Elle couvre :
 - le jeu d'instructions et la convention d'appel ;
 - le Lisp ;
 - les conventions du runtime (GC, valeurs taguées, primitives) ;
@@ -332,4 +343,5 @@ Limites principales :
 - pas de retour non local (`^` seulement dans une méthode ou un bloc inliné) ;
 - pas de grands entiers ni de flottants ;
 - pas d'image sur disque pour les conteneurs ;
-- pas de pas à pas pour le Smalltalk (le débogueur reprend et redémarre des cadres), ni dans un conteneur.
+- pas de pas à pas pour le Smalltalk (le débogueur reprend et redémarre des cadres), ni dans un conteneur ;
+- typage graduel et non sûr (comme TypeScript) : il signale, il n'empêche rien.

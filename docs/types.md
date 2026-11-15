@@ -1,0 +1,181 @@
+# Typer du Smalltalk
+
+Le système a un typage **structurel et graduel**, dans l'esprit de TypeScript. On écrit des types dans des pragmas, et un vérificateur les contrôle. Les types n'ont **aucun effet à l'exécution** :
+- une méthode mal typée compile et s'exécute comme avant ;
+- le vérificateur signale seulement des problèmes ;
+- le code non annoté reste valide, car il est implicitement `any`.
+
+Sommaire :
+
+- [Écrire des types](#écrire-des-types)
+- [Les types](#les-types)
+- [Ce que le vérificateur contrôle](#ce-que-le-vérificateur-contrôle)
+- [Génériques](#génériques)
+- [Déclarations à part](#déclarations-à-part)
+- [Vérifier](#vérifier)
+- [Limites](#limites)
+
+## Écrire des types
+
+Les types s'écrivent dans des **chaînes**, à l'intérieur de **pragmas** :
+
+```smalltalk
+Object subclass: Account [
+  | owner balance |
+  "types des variables d'instance : dans la méthode de classe classTypes"
+  Account class >> classTypes [ <ivar: #owner type: 'String | nil'> <ivar: #balance type: 'Integer'> ]
+
+  Account class >> owner: s [ <args: #('String') returns: 'Account'> ^self new setOwner: s ]
+  setOwner: s [ <args: #('String') returns: 'self'> owner := s. balance := 0 ]
+  deposit: n [ <arg: #n type: 'Integer'> <returns: 'Integer'> balance := balance + n. ^balance ]
+  ownerSize [
+    <returns: 'Integer'>
+    owner isNil ifTrue: [^0].
+    ^owner size
+  ]
+  report [
+    | lines |
+    <var: #lines type: 'OrderedCollection<String>'>
+    lines := OrderedCollection new.
+    lines add: owner printString.
+    ^lines
+  ]
+]
+```
+
+| Pragma | Où | Sens |
+|---|---|---|
+| `<args: #('T1' 'T2') returns: 'R'>` | méthode | types des arguments (dans l'ordre) et du résultat |
+| `<return: 'R' args: #(…)>` | méthode | même chose, autre ordre |
+| `<arg: #x type: 'T'>` | méthode, bloc | type d'un argument, par son nom |
+| `<returns: 'R'>` | méthode, bloc | type du résultat |
+| `<var: #t type: 'T'>` | méthode, bloc, `Eval` | type d'un temporaire |
+| `<typeParams: 'T, U: Magnitude'>` | méthode, `classTypes` | paramètres de type (génériques), avec une borne éventuelle |
+| `<ivar: #a type: 'T'>` | `classTypes`, corps de la classe | type d'une variable d'instance |
+
+Les pragmas sont acceptés partout où il y a des temporaires : méthodes, blocs (`[:x | <arg: #x type: 'Integer'> x + 1]`), `Eval`, do-its. On peut aussi les écrire dans le corps d'une classe, mais le chargeur ne les garde pas. Pour une classe chargée, les types des variables d'instance se mettent donc dans la méthode de classe `classTypes`, qui n'a besoin que de ses pragmas.
+
+## Les types
+
+| Écriture | Sens |
+|---|---|
+| `Integer`, `Account` | une instance de la classe, ou d'une sous-classe |
+| `Array<Integer>`, `Dictionary<Symbol, String>` | classe générique avec ses arguments (un argument manquant vaut `any`) |
+| `Integer class` | la classe elle-même |
+| `String \| nil` | union |
+| `[:Integer :String \| Boolean]`, `[Integer]` | bloc : types des arguments, type du résultat |
+| `{ size -> Integer; at: Integer -> T }` | protocole anonyme (signatures de messages) |
+| `Comparable<T>` | protocole nommé |
+| `any` | n'importe quoi, sans vérification (le défaut) |
+| `unknown` | n'importe quoi, mais il faut rétrécir avant d'envoyer un message |
+| `never` | ne rend pas la main (`error:`) |
+| `nil` | la valeur nil |
+| `self` | le receveur |
+| `instance` | une instance de la classe du receveur (méthodes de classe : `new -> instance`) |
+
+Une signature de message s'écrit `size -> Integer`, `+ Number -> Number` ou `at: Integer put: T -> T`. Une méthode générique s'écrit `<R> collect: [:T | R] -> Array<R>`.
+
+**Structurel** : un protocole est satisfait par toute classe dont les instances comprennent ses messages avec des signatures compatibles, sans qu'elle ait rien à déclarer. Une classe sert aussi de type : `Integer` accepte un `SmallInteger` (héritage). Elle accepte aussi toute autre classe qui fournit les signatures qu'elle déclare.
+
+**`nil` strict** : `String` n'accepte pas `nil`, il faut écrire `String | nil`. Sur une valeur peut-être nil, seuls les messages déclarés pour nil passent (`isNil`, `ifNil:`, `printString`…). Les autres sont signalés : « #size envoyé à une valeur peut-être nil (String | nil) ».
+
+## Ce que le vérificateur contrôle
+
+- **Messages** : chaque type possible du receveur doit comprendre le message. Une erreur est signalée par exemple ainsi : « Integer ne comprend pas #, ».
+- **Arguments** : leur type doit être assignable au type attendu.
+- **Résultats** : les `^` sont comparés au type du résultat ; une fin de méthode sans `^` rend `self`.
+- **Affectations** : à une variable typée, la valeur doit être assignable à son type.
+- **Blocs** : le nombre d'arguments est vérifié. Un bloc littéral passé là où un type de bloc est attendu prend les types de ses arguments, et son résultat est vérifié. `value:` est vérifié sur un type de bloc.
+- **Formes inlinées** :
+  - `ifTrue:` & co : la condition doit être un `Boolean` ; le résultat est l'union des branches, plus `nil` s'il n'y a qu'une branche ;
+  - `and:`/`or:`, `whileTrue:` ;
+  - `to:do:` : la variable de boucle est un `Integer` ;
+  - `ifNil:`/`ifNotNil:` : l'argument du bloc n'est plus nil.
+- **Rétrécissement**, comme en TypeScript : `isNil`, `notNil`, `== nil`, `~~ nil`, `isKindOf: Classe`, `isString`… Il vaut dans les branches, à travers `and:`/`or:`/`not`, et pour la suite de la méthode après une branche qui sort toujours :
+
+  ```smalltalk
+  owner isNil ifTrue: [^0].
+  ^owner size          "owner : String ici"
+  ```
+
+  Dans la branche fausse de `isKindOf:`, la classe est retirée de l'union : avec `x : Date | Integer`, `(x isKindOf: Date) ifFalse: [x + 1]` voit `x : Integer`.
+- **Code non annoté** : un temporaire sans type suit ses affectations. Il prend la valeur de la dernière affectation, et l'union après une branche. Un argument non typé est `any`. Du vieux code ne donne ainsi que les erreurs sûres, comme un message non compris par un littéral ou par un `self` connu.
+- **Noms de types** : un nom inconnu ou une syntaxe invalide dans un pragma est signalé.
+
+## Génériques
+
+```smalltalk
+Object subclass: Stack [
+  | items |
+  Stack class >> classTypes [ <typeParams: 'T'> <ivar: #items type: 'OrderedCollection<T>'> ]
+  Stack class >> new [ <returns: 'instance'> ^super new init ]
+  init [ items := OrderedCollection new ]
+  push: x [ <args: #('T') returns: 'T'> ^items add: x ]
+  pop [ <returns: 'T'> ^items removeLast ]
+  map: aBlock [ <typeParams: 'R'> <args: #('[:T | R]') returns: 'Array<R>'> ^items asArray collect: aBlock ]
+]
+
+use [
+  | s |
+  <var: #s type: 'Stack<Integer>'>
+  s := Stack new.
+  s push: 'x'.                                 "argument 1 de #push: : String au lieu de Integer"
+  ^(s map: [:e | e printString]) first + 1     "String ne comprend pas #+"
+]
+```
+
+- **Paramètres de classe** : `<typeParams: 'T'>`. Dans la classe, `self` a le type `Stack<T>`.
+- **Paramètres de méthode** : `<typeParams: 'R'>`. Dans le corps de la méthode, ses paramètres sont **opaques** : seuls les messages d'`Object` passent, et un paramètre n'est assignable qu'à lui-même.
+- **Bornes** : `<typeParams: 'T: Magnitude'>`. Le paramètre comprend alors les messages de sa borne (`a < b`).
+- **Inférence à l'appel** : les paramètres d'une méthode générique sont liés d'après les arguments. Les arguments qui ne sont pas des blocs passent d'abord, puis les blocs littéraux, dont le résultat lie le reste. Un paramètre qui reste libre vaut `any`.
+
+  ```smalltalk
+  #(1 2) collect: [:e | e printString]        "Array<String>"
+  #(1 2) detect: [:e | e > 1] ifNone: [nil]    "Integer | nil"
+  #(1 2) inject: 0 into: [:acc :e | acc + e]   "Integer"
+  ```
+
+- **Variance** : les arguments des génériques sont **covariants**, comme en TypeScript (`Array<SmallInteger>` est un `Array<Integer>`). C'est simple, mais ce n'est pas sûr à l'écriture.
+
+## Déclarations à part
+
+Le noyau n'est pas annoté dans son code, à part quelques classes (`Date`, `AtomicValue<T>`, `String>>splitOn:`). Ses types sont **déclarés à part**, comme les fichiers `.d.ts`, dans `st/kernel/84-typeskernel.st`. Une déclaration est une sous-classe de `TypeDeclarations` :
+
+```smalltalk
+TypeDeclarations subclass: MyTypes [
+  declareIn: env [
+    env class: 'Point' sigs: #('x -> Integer' 'y -> Integer' '+ Point -> Point').
+    env class: 'Box<T>' super: 'Object' sigs: #('value -> T' 'value: T -> self').
+    env classSide: 'Box' sigs: #('new -> instance').
+    env protocol: 'Shape' sigs: #('area -> Integer')
+  ]
+]
+```
+
+Toutes les sous-classes de `TypeDeclarations` sont appliquées à `TypeEnvironment standard`, qui est gardé en mémoire ; `TypeEnvironment resetStandard` le recalcule. Les pragmas du code l'emportent sur les déclarations à part. Ils sont lus à la première rencontre d'une classe, et servent ainsi à tous ses appelants.
+
+## Vérifier
+
+- **Dans le Browser** : à chaque Ctrl-S, la méthode compilée est vérifiée. Le premier problème s'affiche dans la barre d'état, par exemple « Compilé : Foo>>bar — types : ligne 2 : Integer ne comprend pas #, (+1) ». La compilation n'est jamais refusée.
+  - Le menu propose « Vérifier les types de la classe », et « Vérifier les types du modèle » sur un modèle ou un conteneur. Le résultat est une liste des méthodes, avec leurs problèmes en notes.
+  - `typecheck off` coupe la vérification au Ctrl-S, `typecheck on` la rétablit.
+- **Dans un shell** (REPL ou bureau) :
+
+  ```smalltalk
+  typecheck class: Account
+  typecheck method: 'Account>>deposit:'
+  typecheck file: 'account.st'          "vérifié sans être chargé"
+  typecheck source: 'Object subclass: Q [ f [ ^3 foo ] ]'
+  typecheck                             "aide"
+  ```
+
+- **Par le code** : `TypeChecker checkClass: Account`, `checkMethod: source in: Account`, `checkSource: texte` et `checkClasses: miroirs in: environnement` rendent des `TypeProblem` (`line`, `message`, `method`).
+
+## Limites
+
+- Le typage n'est **pas sûr**, comme celui de TypeScript : `any`, la covariance des génériques, la bivariance des arguments de messages, le rétrécissement des variables d'instance et l'absence de contrôle d'« utilisation avant affectation » laissent passer des erreurs. Le but est d'attraper les erreurs courantes, pas de prouver un programme.
+- Il n'y a pas de surcharge : une signature par sélecteur et par classe.
+- Il n'y a pas non plus de types littéraux (`#foo`), ni d'intersections, ni d'alias de types.
+- Un pragma `<ivar:…>` écrit dans le corps d'une classe n'est vu que quand on vérifie le texte source (`typecheck file:`). Pour une classe chargée, il faut passer par `classTypes`.
+- La vérification passe par le parser écrit en Smalltalk : compter environ 0,8 s par classe du noyau. Elle reste rapide pour une méthode au Ctrl-S.
+- Les pragmas de typage sont ignorés par les deux compilateurs : le code produit est identique, octet pour octet.

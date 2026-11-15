@@ -231,6 +231,10 @@ Object subclass: TypeChecker [
     info := anEnv ensureClass: aClassNode name asString.
     (aClassNode isDefinition and: [aClassNode superclassName notNil]) ifTrue: [info superRef: (TyRef name: aClassNode superclassName asString args: #())].
     self declareClassPragmas: aClassNode pragmas in: aClassNode name asString env: anEnv.
+    "méthode de classe classTypes : ses pragmas sont ceux de la classe"
+    aClassNode methods do: [:m |
+      (m selector == #classTypes and: [aClassNode kind == #classExtend or: [m classSide]]) ifTrue: [
+        self declareClassPragmas: m pragmas in: aClassNode name asString env: anEnv]].
     aClassNode methods do: [:m | | side |
       side := aClassNode kind == #classExtend or: [m classSide].
       "une méthode sans types du texte est comprise (signature any)"
@@ -754,7 +758,12 @@ Object subclass: TypeChecker [
       ^{Dictionary new at: v put: t withoutNil; yourself. Dictionary new at: v put: TyType nilType; yourself}].
     (sel == #isKindOf: and: [node arguments first isVariable]) ifTrue: [| g |
       g := Smalltalk at: node arguments first name ifAbsent: [nil].
-      (g notNil and: [g isKindOf: Behavior]) ifTrue: [^{Dictionary new at: v put: (TyRef name: g name asString args: #()); yourself. Dictionary new}]].
+      (g notNil and: [g isKindOf: Behavior]) ifTrue: [| c rest |
+        "faux : les membres de l'union qui ne sont pas de cette classe (exclusion)"
+        c := TyRef name: g name asString args: #().
+        rest := t members reject: [:m | (m isAny or: [m isUnknown]) not and: [self assignable: m to: c]].
+        ^{Dictionary new at: v put: c; yourself.
+          (t isUnion and: [rest size < t members size]) ifTrue: [Dictionary new at: v put: (TyType union: rest); yourself] ifFalse: [Dictionary new]}]].
     (#(#isString #isSymbol #isInteger #isNumber #isCharacter #isArray) includes: sel) ifTrue: [| n |
       n := (Dictionary new at: #isString put: 'String'; at: #isSymbol put: 'Symbol'; at: #isInteger put: 'Integer';
         at: #isNumber put: 'Number'; at: #isCharacter put: 'Character'; at: #isArray put: 'Array'; yourself) at: sel.

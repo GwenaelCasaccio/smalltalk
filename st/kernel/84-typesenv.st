@@ -102,7 +102,17 @@ Object subclass: TypeEnvironment [
   declareClass: aName params: names [ (self ensureClass: aName) params: names. ^self classInfo: aName ]
   "signature écrite d'un message du côté instance (meta : côté classe)"
   declare: sigString in: aName [ ^self declare: sigString in: aName meta: false ]
-  declare: sigString in: aName meta: meta [ | s | s := TypeParser parseSignature: sigString. ^self declareSig: s in: aName meta: meta ]
+  "déclaration à part : un pragma du code (annotation) l'emporte"
+  declare: sigString in: aName meta: meta [
+    | s |
+    s := TypeParser parseSignature: sigString.
+    (self isAnnotated: s selector in: aName meta: meta) ifTrue: [^s].
+    ^self declareSig: s in: aName meta: meta
+  ]
+  isAnnotated: aSymbol in: aName meta: meta [
+    annotationSigs isNil ifTrue: [^false].
+    ^(annotationSigs at: aName asString ifAbsent: [#()]) anySatisfy: [:p | (p at: 1) = meta and: [(p at: 2) == aSymbol]]
+  ]
   declareSig: aSig in: aName meta: meta [ ((self ensureClass: aName) sigs: meta) at: aSig selector put: aSig. ^aSig ]
   declareIvar: ivarName type: typeString in: aName [ ^(self ensureClass: aName) ivars at: ivarName asString put: (TypeParser parse: typeString) ]
   "protocole nommé : `{ … }` écrit, paramètres"
@@ -115,7 +125,12 @@ Object subclass: TypeEnvironment [
   ensureClass: aName [
     | n |
     n := aName asString.
-    ^classes at: n ifAbsent: [| info | info := self newInfoFor: n. classes at: n put: info. info]
+    ^classes at: n ifAbsent: [| info |
+      info := self newInfoFor: n.
+      classes at: n put: info.
+      "les pragmas de typage d'une classe vivante servent à tous ses appelants"
+      (info liveClass notNil and: [self respondsTo: #loadAnnotationsOf:]) ifTrue: [self loadAnnotationsOf: info liveClass].
+      info]
   ]
   newInfoFor: aName [
     | info c |
@@ -283,12 +298,14 @@ Object subclass: TypeEnvironment [
     ^true
   ]
   "toutes les signatures déclarées d'une classe et de ses superclasses (sauf Object), arguments substitués"
-  declaredProtocolOf: ref [
+  declaredProtocolOf: ref [ ^self declaredProtocolOf: ref excluding: #() ]
+  "sans les classes nommées dans stops (ancêtres communs : leurs signatures sont déjà héritées)"
+  declaredProtocolOf: ref excluding: stops [
     | d cur seen |
     d := Dictionary new.
     cur := ref isMeta ifTrue: [ref instanceType] ifFalse: [ref].
     seen := Set new.
-    [cur notNil and: [cur name ~= 'Object' and: [(seen includes: cur name) not]]] whileTrue: [| info b |
+    [cur notNil and: [cur name ~= 'Object' and: [(seen includes: cur name) not and: [(stops includes: cur name) not]]]] whileTrue: [| info b |
       seen add: cur name.
       info := self classInfo: cur name.
       info isNil
@@ -397,9 +414,21 @@ Object subclass: TypeEnvironment [
   structural: a to: b in: ctx [
     | req |
     (b isRef and: [(self classInfo: b name) notNil]) ifFalse: [^false].
-    req := self declaredProtocolOf: b.
+    req := self declaredProtocolOf: b excluding: (self ancestorNamesOf: a).
     req isEmpty ifTrue: [^false].
     ^self provides: a protocol: (TyProtocol sigs: req values) in: ctx
+  ]
+  "noms de la classe d'un type et de ses superclasses"
+  ancestorNamesOf: t [
+    | r cur |
+    r := Set new.
+    t isRef ifFalse: [^r].
+    cur := t name.
+    [cur notNil and: [(r includes: cur) not]] whileTrue: [| info |
+      r add: cur.
+      info := self classInfo: cur.
+      cur := (info isNil or: [info superRef isNil]) ifTrue: [nil] ifFalse: [info superRef name]].
+    ^r
   ]
   "a fournit chaque signature du protocole"
   provides: a protocol: p in: ctx [

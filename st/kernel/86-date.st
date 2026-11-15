@@ -2,11 +2,12 @@
  depuis le 1970-01-01 (immuable ; Magnitude). Heure murale par l'op système TIME (43) :
  Fs wallClock → Array (secondes UTC depuis 1970, microsecondes, décalage local en secondes) ;
  MemFs : heure fixe (2026-11-11 08:00 UTC, décalage 1 h). Conversions par les algorithmes
- « days from civil » / « civil from days » (H. Hinnant), divisions entières par défaut (//)."
+ « days from civil » / « civil from days » (H. Hinnant), divisions entières par défaut (//).
+ Typé (pragmas <args:returns:>, classTypes) : TypeChecker checkClass: Date ne signale rien."
 
 String extend [
   "morceaux entre les occurrences de aCharacter (morceaux vides compris)"
-  splitOn: aCharacter [
+  splitOn: aCharacter [ <args: #('Character') returns: 'OrderedCollection<String>'>
     | parts start |
     parts := OrderedCollection new.
     start := 1.
@@ -16,7 +17,7 @@ String extend [
     ^parts
   ]
   "entier éventuellement précédé de -, nil sinon"
-  asSignedInteger [
+  asSignedInteger [ <returns: 'Integer | nil'>
     | n |
     self isEmpty ifTrue: [^nil].
     (self at: 1) = $- ifFalse: [^self asInteger].
@@ -27,22 +28,24 @@ String extend [
 
 Magnitude subclass: Date [
   | days |
+  "types (vérificateur : 84-typesverify.st) ; les méthodes portent les leurs dans des pragmas"
+  Date class >> classTypes [ <ivar: #days type: 'Integer'> ]
   DayNames := #('lundi' 'mardi' 'mercredi' 'jeudi' 'vendredi' 'samedi' 'dimanche').
   MonthNames := #('janvier' 'février' 'mars' 'avril' 'mai' 'juin' 'juillet' 'août' 'septembre'
     'octobre' 'novembre' 'décembre').
 
   "--- création"
-  Date class >> fromDays: n [ ^self basicNew setDays: n ]
-  Date class >> year: y month: m day: d [
+  Date class >> fromDays: n [ <args: #('Integer') returns: 'Date'> ^self basicNew setDays: n ]
+  Date class >> year: y month: m day: d [ <args: #('Integer' 'Integer' 'Integer') returns: 'Date'>
     (m isInteger and: [m between: 1 and: 12]) ifFalse: [^self error: 'bad month ' , m printString].
     (d isInteger and: [d between: 1 and: (self daysInMonth: m year: y)])
       ifFalse: [^self error: 'bad day ' , d printString , ' for ' , y printString , '-' , m printString].
     ^self fromDays: (self daysFromYear: y month: m day: d)
   ]
   "aujourd'hui, en heure locale"
-  Date class >> today [ ^self fromDays: Fs localSeconds // 86400 ]
+  Date class >> today [ <returns: 'Date'> ^self fromDays: Fs localSeconds // 86400 ]
   "AAAA-MM-JJ (année éventuellement négative) ; nil si le texte n'est pas une date valide"
-  Date class >> fromString: aString [
+  Date class >> fromString: aString [ <args: #('String') returns: 'Date | nil'>
     | s neg parts y m d |
     s := aString trimSeparators.
     neg := s notEmpty and: [(s at: 1) = $-].
@@ -57,17 +60,17 @@ Magnitude subclass: Date [
     (d between: 1 and: (self daysInMonth: m year: y)) ifFalse: [^nil].
     ^self year: y month: m day: d
   ]
-  Date class >> isLeapYear: y [ ^(y \\ 4 = 0 and: [y \\ 100 ~= 0]) or: [y \\ 400 = 0] ]
-  Date class >> daysInMonth: m year: y [
+  Date class >> isLeapYear: y [ <args: #('Integer') returns: 'Boolean'> ^(y \\ 4 = 0 and: [y \\ 100 ~= 0]) or: [y \\ 400 = 0] ]
+  Date class >> daysInMonth: m year: y [ <args: #('Integer' 'Integer') returns: 'Integer'>
     m = 2 ifTrue: [^(self isLeapYear: y) ifTrue: [29] ifFalse: [28]].
     ^#(31 28 31 30 31 30 31 31 30 31 30 31) at: m
   ]
-  Date class >> dayNames [ ^DayNames ]
-  Date class >> dayNames: anArray [ DayNames := anArray ]
-  Date class >> monthNames [ ^MonthNames ]
-  Date class >> monthNames: anArray [ MonthNames := anArray ]
+  Date class >> dayNames [ <returns: 'Array<String>'> ^DayNames ]
+  Date class >> dayNames: anArray [ <args: #('Array<String>')> DayNames := anArray ]
+  Date class >> monthNames [ <returns: 'Array<String>'> ^MonthNames ]
+  Date class >> monthNames: anArray [ <args: #('Array<String>')> MonthNames := anArray ]
   "jours depuis 1970-01-01"
-  Date class >> daysFromYear: y0 month: m day: d [
+  Date class >> daysFromYear: y0 month: m day: d [ <args: #('Integer' 'Integer' 'Integer') returns: 'Integer'>
     | y era yoe doy doe |
     y := m <= 2 ifTrue: [y0 - 1] ifFalse: [y0].
     era := y // 400.
@@ -77,11 +80,11 @@ Magnitude subclass: Date [
     ^era * 146097 + doe - 719468
   ]
 
-  setDays: n [ days := n ]
-  days [ ^days ]
+  setDays: n [ <args: #('Integer') returns: 'self'> days := n ]
+  days [ <returns: 'Integer'> ^days ]
 
   "--- calendrier : #(année mois jour)"
-  civil [
+  civil [ <returns: 'Array<Integer>'>
     | z era doe yoe y doy mp d m |
     z := days + 719468.
     era := z // 146097.
@@ -94,27 +97,27 @@ Magnitude subclass: Date [
     m := mp < 10 ifTrue: [mp + 3] ifFalse: [mp - 9].
     ^Array with: (m <= 2 ifTrue: [y + 1] ifFalse: [y]) with: m with: d
   ]
-  year [ ^self civil at: 1 ]
-  month [ ^self civil at: 2 ]
-  day [ ^self civil at: 3 ]
+  year [ <returns: 'Integer'> ^self civil at: 1 ]
+  month [ <returns: 'Integer'> ^self civil at: 2 ]
+  day [ <returns: 'Integer'> ^self civil at: 3 ]
   "1 = lundi … 7 = dimanche (le 1970-01-01 était un jeudi)"
-  dayOfWeek [ ^(days + 3) \\ 7 + 1 ]
-  dayName [ ^DayNames at: self dayOfWeek ]
-  monthName [ ^MonthNames at: self month ]
-  dayOfYear [ ^days - (Date daysFromYear: self year month: 1 day: 1) + 1 ]
-  isLeapYear [ ^Date isLeapYear: self year ]
-  daysInMonth [ | c | c := self civil. ^Date daysInMonth: (c at: 2) year: (c at: 1) ]
-  isWeekend [ ^self dayOfWeek >= 6 ]
-  isToday [ ^self = Date today ]
+  dayOfWeek [ <returns: 'Integer'> ^(days + 3) \\ 7 + 1 ]
+  dayName [ <returns: 'String'> ^DayNames at: self dayOfWeek ]
+  monthName [ <returns: 'String'> ^MonthNames at: self month ]
+  dayOfYear [ <returns: 'Integer'> ^days - (Date daysFromYear: self year month: 1 day: 1) + 1 ]
+  isLeapYear [ <returns: 'Boolean'> ^Date isLeapYear: self year ]
+  daysInMonth [ <returns: 'Integer'> | c | c := self civil. ^Date daysInMonth: (c at: 2) year: (c at: 1) ]
+  isWeekend [ <returns: 'Boolean'> ^self dayOfWeek >= 6 ]
+  isToday [ <returns: 'Boolean'> ^self = Date today ]
 
   "--- arithmétique"
-  addDays: n [ ^Date fromDays: days + n ]
-  + n [ ^self addDays: n ]
+  addDays: n [ <args: #('Integer') returns: 'Date'> ^Date fromDays: days + n ]
+  + n [ <args: #('Integer') returns: 'Date'> ^self addDays: n ]
   "date moins un nombre de jours, ou nombre de jours entre deux dates"
-  - other [ ^(other isKindOf: Date) ifTrue: [days - other days] ifFalse: [self addDays: other negated] ]
-  addWeeks: n [ ^self addDays: n * 7 ]
+  - other [ <args: #('Date | Integer') returns: 'Integer | Date'> ^(other isKindOf: Date) ifTrue: [days - other days] ifFalse: [self addDays: other negated] ]
+  addWeeks: n [ <args: #('Integer') returns: 'Date'> ^self addDays: n * 7 ]
   "mois et années : le jour est ramené au dernier jour du mois si besoin (31 janv. + 1 mois = 28/29 févr.)"
-  addMonths: n [
+  addMonths: n [ <args: #('Integer') returns: 'Date'>
     | c total y m |
     c := self civil.
     total := (c at: 1) * 12 + (c at: 2) - 1 + n.
@@ -122,20 +125,20 @@ Magnitude subclass: Date [
     m := total \\ 12 + 1.
     ^Date year: y month: m day: ((c at: 3) min: (Date daysInMonth: m year: y))
   ]
-  addYears: n [ ^self addMonths: n * 12 ]
-  daysUntil: aDate [ ^aDate days - days ]
-  firstOfMonth [ | c | c := self civil. ^Date year: (c at: 1) month: (c at: 2) day: 1 ]
-  lastOfMonth [ ^self firstOfMonth addDays: self daysInMonth - 1 ]
+  addYears: n [ <args: #('Integer') returns: 'Date'> ^self addMonths: n * 12 ]
+  daysUntil: aDate [ <args: #('Date') returns: 'Integer'> ^aDate days - days ]
+  firstOfMonth [ <returns: 'Date'> | c | c := self civil. ^Date year: (c at: 1) month: (c at: 2) day: 1 ]
+  lastOfMonth [ <returns: 'Date'> ^self firstOfMonth addDays: self daysInMonth - 1 ]
   "lundi de la semaine"
-  startOfWeek [ ^self addDays: 1 - self dayOfWeek ]
+  startOfWeek [ <returns: 'Date'> ^self addDays: 1 - self dayOfWeek ]
 
   "--- comparaison"
-  < other [ ^days < other days ]
-  = other [ ^(other isKindOf: Date) and: [days = other days] ]
-  hash [ ^days hash ]
+  < other [ <args: #('Date') returns: 'Boolean'> ^days < other days ]
+  = other [ <args: #('any') returns: 'Boolean'> ^(other isKindOf: Date) and: [days = other days] ]
+  hash [ <returns: 'Integer'> ^days hash ]
 
   "--- affichage : AAAA-MM-JJ"
-  isoString [
+  isoString [ <returns: 'String'>
     | c s |
     c := self civil.
     s := WriteStream on: (String new: 12).
@@ -145,13 +148,13 @@ Magnitude subclass: Date [
       nextPutAll: (self pad: (c at: 3) to: 2).
     ^s contents
   ]
-  pad: n to: width [
+  pad: n to: width [ <args: #('Integer' 'Integer') returns: 'String'>
     | t |
     t := n printString.
     ^t size >= width ifTrue: [t] ifFalse: [(String new: width - t size withAll: $0) , t]
   ]
   "« mercredi 11 novembre 2026 »"
-  longString [ ^self dayName , ' ' , self day printString , ' ' , self monthName , ' ' , self year printString ]
-  printOn: aStream [ aStream nextPutAll: self isoString ]
-  displayString [ ^self isoString ]
+  longString [ <returns: 'String'> ^self dayName , ' ' , self day printString , ' ' , self monthName , ' ' , self year printString ]
+  printOn: aStream [ <args: #('Stream')> aStream nextPutAll: self isoString ]
+  displayString [ <returns: 'String'> ^self isoString ]
 ]

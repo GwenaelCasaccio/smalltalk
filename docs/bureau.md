@@ -131,14 +131,14 @@ La sortie (`Transcript`, `printNl`) apparaît dans la zone du bas et sur le Tran
   - Ctrl-F : recherche. On peut taper un texte, des jokers `* ?`, `#sel` (implementors), `Foo>>motif`, ou `/texte` (cherche dans les sources).
   - Alt-, et Alt-. : précédent et suivant.
 - **Modifier** :
-  - Ctrl-S compile le source affiché.
+  - Ctrl-S compile le source affiché, puis vérifie les types de la méthode : le premier problème s'ajoute au message de la barre d'état, sans jamais empêcher la compilation (voir [docs/types.md](types.md) ; `typecheck off` dans un shell pour couper).
   - Une définition `Super subclass: Nom [ | a b | ]`, sans méthodes, crée ou modifie la classe.
   - Les entrées « Nouvelle méthode » et « Nouvelle classe » du menu donnent un modèle à compléter.
 - **Volets** :
   - Alt-H : historique.
   - Alt-C : modifications du code de la session. `d` y montre la différence ; le menu Modifications l'enregistre en changeset.
   - Alt-F : résultats de recherche.
-- **Menu** : Senders, Implementors, supprimer la méthode ou la classe, fileOut, « Copie du système (modèle) », « Ouvrir un changeset… ».
+- **Menu** : Senders, Implementors, supprimer la méthode ou la classe, fileOut, « Vérifier les types de la classe » (liste des méthodes avec leurs problèmes de types), « Copie du système (modèle) », « Ouvrir un changeset… ».
 - **Sur un modèle** (« Copie du système ») : rien ne touche le système qui tourne. Le menu propose aussi « Vérifier le modèle », « Différences avec le système vivant » (changeset applicable) et « Bootstrap » (écrit le noyau modifié et démarre un autre `st` dessus).
 - **Sur un conteneur** (depuis l'outil [Conteneurs](#conteneurs)) : Ctrl-S compile dans le conteneur.
 
@@ -169,7 +169,7 @@ La sortie (`Transcript`, `printNl`) apparaît dans la zone du bas et sur le Tran
   - Espace plie ou déplie un bloc ;
   - Ctrl-C interrompt le bloc choisi, ou le dernier en cours.
 - Pipes : `cat file: 'app.log' ==> grep: 'error' ==> count`.
-- Commandes qui ouvrent des outils : `edit file:`, `outline file:`, `agenda`, `chat`, `odb browse:`, `open file:`.
+- Commandes qui ouvrent des outils : `edit file:`, `outline file:`, `agenda`, `chat`, `odb browse:`, `open file:` ; `typecheck class: Foo` / `typecheck file: 'x.st'` vérifie les types (voir [docs/types.md](types.md)).
 - `:clear` efface les blocs finis non épinglés, `:help` donne l'aide, `ls help` l'aide d'une commande.
 
 **Limites** :
