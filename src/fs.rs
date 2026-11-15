@@ -193,6 +193,163 @@ pub const DEBUG_APPEND: u64 = 70;
 /// JIT : rien à attendre), sinon 0 et la compilation de la région est demandée sans attendre le
 /// seuil. Traitée par la VM.
 pub const JIT_HINT: u64 = 71;
+/// Attributs d'une entrée en un appel (sans suivre un lien pour sa nature, en le suivant pour le
+/// reste) : `p1` = chemin → champs terminés chacun par un octet nul : nature sans suivre les liens
+/// (0 fichier, 1 répertoire, 2 lien), 1 si la cible existe (sinon les champs suivants valent 0 et
+/// `? ?`), répertoire (0/1), taille, date de modification (s), droits, `propriétaire groupe`, cible
+/// du lien (vide sinon) ; statut = celui de `LSTAT_KIND` en cas d'erreur.
+pub const STAT_ALL: u64 = 72;
+/// Entrées d'un répertoire avec leurs attributs (`find`, `ls` : un appel par répertoire au lieu
+/// d'une dizaine par entrée) : pour chaque nom (triés), le nom puis les champs de `STAT_ALL`, tous
+/// terminés par un octet nul ; une entrée disparue entre-temps est sautée.
+pub const READDIR_STAT: u64 = 73;
+/// Champs de `STAT_ALL` pour `path`, ajoutés à `out` ; statut négatif si `path` n'existe pas.
+fn stat_fields<F: Fs + ?Sized>(fs: &mut F, path: &str, out: &mut Vec<u8>) -> i64 {
+    let p = path.as_bytes();
+    let (k, _) = fs.call(LSTAT_KIND, p, b"");
+    if k < 0 {
+        return k;
+    }
+    let link = if k == 2 {
+        let (r, d) = fs.call(READLINK, p, b"");
+        if r >= 0 { d } else { Vec::new() }
+    } else {
+        Vec::new()
+    };
+    let mut field = |v: &[u8]| {
+        out.extend_from_slice(v);
+        out.push(0);
+    };
+    field(k.to_string().as_bytes());
+    let (kind, _) = fs.call(STAT_KIND, p, b"");
+    if kind < 0 {
+        for v in [&b"0"[..], b"0", b"0", b"0", b"511", b"? ?"] {
+            field(v);
+        }
+    } else {
+        let (size, _) = fs.call(STAT_SIZE, p, b"");
+        let (mtime, _) = fs.call(STAT_MTIME, p, b"");
+        let (mode, _) = fs.call(STAT_MODE, p, b"");
+        let (r, owner) = fs.call(STAT_OWNER, p, b"");
+        field(b"1");
+        field(i64::from(kind == 1).to_string().as_bytes());
+        field(size.max(0).to_string().as_bytes());
+        field(mtime.max(0).to_string().as_bytes());
+        field(mode.max(0).to_string().as_bytes());
+        field(if r >= 0 { &owner } else { b"? ?" });
+    }
+    field(&link);
+    0
+}
+
+/// Champs de `STAT_ALL` pour `RealFs` : un `lstat` (et un `stat` pour un lien) au lieu d'un appel
+/// par attribut.
+fn real_stat_fields(path: &str, out: &mut Vec<u8>) -> i64 {
+    let lm = match std::fs::symlink_metadata(path) {
+        Ok(m) => m,
+        Err(e) => return io_err(&e).0,
+    };
+    let k: i64 = if lm.is_symlink() { 2 } else { i64::from(lm.is_dir()) };
+    let mut field = |v: &[u8]| {
+        out.extend_from_slice(v);
+        out.push(0);
+    };
+    field(k.to_string().as_bytes());
+    let target = if k == 2 { std::fs::metadata(path).ok() } else { Some(lm.clone()) };
+    match target {
+        None => {
+            for v in [&b"0"[..], b"0", b"0", b"0", b"511", b"? ?"] {
+                field(v);
+            }
+        }
+        Some(m) => {
+            let mtime = m
+                .modified()
+                .ok()
+                .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+                .map_or(0, |d| d.as_secs());
+            field(b"1");
+            field(if m.is_dir() { b"1" } else { b"0" });
+            field(m.len().to_string().as_bytes());
+            field(mtime.to_string().as_bytes());
+            field(real_mode(&m).to_string().as_bytes());
+            field(real_owner(&m).as_bytes());
+        }
+    }
+    let link = if k == 2 {
+        std::fs::read_link(path)
+            .map(|t| t.to_string_lossy().into_owned())
+            .unwrap_or_default()
+    } else {
+        String::new()
+    };
+    field(link.as_bytes());
+    0
+}
+
+fn real_stat_all(path: &str) -> (i64, Vec<u8>) {
+    let mut out = Vec::new();
+    let r = real_stat_fields(path, &mut out);
+    if r < 0 { (r, Vec::new()) } else { (out.len() as i64, out) }
+}
+
+fn real_readdir_stat(dir: &str) -> (i64, Vec<u8>) {
+    let rd = match std::fs::read_dir(dir) {
+        Ok(rd) => rd,
+        Err(e) => return io_err(&e),
+    };
+    let mut names: Vec<String> = rd
+        .filter_map(|e| e.ok())
+        .map(|e| e.file_name().to_string_lossy().into_owned())
+        .collect();
+    names.sort();
+    let mut out = Vec::new();
+    for name in names {
+        let path = if dir.ends_with('/') {
+            format!("{dir}{name}")
+        } else {
+            format!("{dir}/{name}")
+        };
+        let mark = out.len();
+        out.extend_from_slice(name.as_bytes());
+        out.push(0);
+        if real_stat_fields(&path, &mut out) < 0 {
+            out.truncate(mark);
+        }
+    }
+    (out.len() as i64, out)
+}
+
+/// `STAT_ALL`.
+fn stat_all<F: Fs + ?Sized>(fs: &mut F, path: &str) -> (i64, Vec<u8>) {
+    let mut out = Vec::new();
+    let r = stat_fields(fs, path, &mut out);
+    if r < 0 { (r, Vec::new()) } else { (out.len() as i64, out) }
+}
+
+/// `READDIR_STAT`.
+fn readdir_stat<F: Fs + ?Sized>(fs: &mut F, dir: &str) -> (i64, Vec<u8>) {
+    let (r, names) = fs.call(READDIR, dir.as_bytes(), b"");
+    if r < 0 {
+        return (r, Vec::new());
+    }
+    let mut out = Vec::new();
+    for name in names.split(|&c| c == 0).filter(|n| !n.is_empty()) {
+        let Ok(name) = std::str::from_utf8(name) else { continue };
+        let path = if dir.ends_with('/') {
+            format!("{dir}{name}")
+        } else {
+            format!("{dir}/{name}")
+        };
+        let mark = out.len();
+        out.extend_from_slice(name.as_bytes());
+        out.push(0);
+        if stat_fields(fs, &path, &mut out) < 0 {
+            out.truncate(mark);
+        }
+    }
+    (out.len() as i64, out)
+}
 /// Heure de `MemFs` par défaut : 2026-11-11 08:00:00 UTC.
 pub const MEMFS_TIME: i64 = 1_794_384_000;
 /// Vecteur d'interruption levé par les événements des jobs (pas de signal POSIX : SIGSTOP).
@@ -572,6 +729,23 @@ fn real_mode(_: &std::fs::Metadata) -> i64 {
 
 #[cfg(unix)]
 fn real_owner(m: &std::fs::Metadata) -> String {
+    use std::os::unix::fs::MetadataExt;
+    // noms retenus : getpwuid_r / getgrgid_r relisent /etc/passwd et /etc/group (ou interrogent un
+    // annuaire) à chaque appel, et find / ls en font un par entrée
+    type Names = std::sync::Mutex<std::collections::HashMap<(u32, u32), String>>;
+    static NAMES: std::sync::OnceLock<Names> = std::sync::OnceLock::new();
+    let key = (m.uid(), m.gid());
+    let names = NAMES.get_or_init(|| std::sync::Mutex::new(std::collections::HashMap::new()));
+    if let Some(n) = names.lock().unwrap_or_else(|e| e.into_inner()).get(&key) {
+        return n.clone();
+    }
+    let n = real_owner_lookup(m);
+    names.lock().unwrap_or_else(|e| e.into_inner()).insert(key, n.clone());
+    n
+}
+
+#[cfg(unix)]
+fn real_owner_lookup(m: &std::fs::Metadata) -> String {
     use std::ffi::CStr;
     use std::os::unix::fs::MetadataExt;
     let mut buf = vec![0 as libc::c_char; 4096];
@@ -985,6 +1159,8 @@ impl Fs for RealFs {
             return r;
         }
         match op {
+            STAT_ALL => real_stat_all(pa),
+            READDIR_STAT => real_readdir_stat(pa),
             CRYPTO => crate::net::crypto(pa, b, &mut crate::net::system_random),
             TLS_CERT => real_cert(pa, b),
             CWD => match std::env::current_dir() {
@@ -1613,6 +1789,12 @@ impl Fs for MemFs {
         if let Some(r) = net_call(&mut self.net, op, pa, b) {
             return r;
         }
+        if op == STAT_ALL {
+            return stat_all(self, pa);
+        }
+        if op == READDIR_STAT {
+            return readdir_stat(self, pa);
+        }
         if op == CRYPTO {
             let net = &mut self.net;
             return crate::net::crypto(pa, b, &mut |out| net.random(out));
@@ -1930,6 +2112,63 @@ impl Fs for MemFs {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Champs (séparés par 0) d'un résultat de `STAT_ALL` / `READDIR_STAT`.
+    fn fields(d: &[u8]) -> Vec<String> {
+        let mut v: Vec<String> = d.split(|&c| c == 0).map(|f| String::from_utf8_lossy(f).into_owned()).collect();
+        v.pop();
+        v
+    }
+
+    /// `READDIR_STAT` = `READDIR` puis `STAT_ALL` de chaque entrée ; `STAT_ALL` = les ops
+    /// d'attributs une à une ; pour `MemFs` et `RealFs` (fichier, répertoire, lien, lien cassé)
+    #[test]
+    fn stat_all_and_readdir_stat_match_the_single_ops() {
+        let dir = std::env::temp_dir().join(format!("vm-statall-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join("sub")).unwrap();
+        std::fs::write(dir.join("f.txt"), b"abc").unwrap();
+        let d = dir.to_string_lossy().into_owned();
+        let mut mem = MemFs::new();
+        mem.call(MKDIR, b"/t", b"");
+        mem.call(MKDIR, b"/t/sub", b"");
+        mem.call(WRITE_FILE, b"/t/f.txt", b"abc");
+        let mut real = RealFs::default();
+        let cases: Vec<(&mut dyn Fs, String)> = vec![(&mut mem, "/t".to_string()), (&mut real, d.clone())];
+        for (fs, root) in cases {
+            fs.call(SYMLINK, format!("{root}/f.txt").as_bytes(), format!("{root}/ln").as_bytes());
+            fs.call(SYMLINK, format!("{root}/absent").as_bytes(), format!("{root}/cassé").as_bytes());
+            let (r, all) = fs.call(READDIR_STAT, root.as_bytes(), b"");
+            assert!(r >= 0);
+            let all = fields(&all);
+            let names: Vec<&str> = all.chunks(9).map(|c| c[0].as_str()).collect();
+            assert_eq!(names, ["cassé", "f.txt", "ln", "sub"], "{root}");
+            for c in all.chunks(9) {
+                let p = format!("{root}/{}", c[0]);
+                let (r, one) = fs.call(STAT_ALL, p.as_bytes(), b"");
+                assert!(r >= 0);
+                assert_eq!(fields(&one), c[1..].to_vec(), "{p}");
+                let pb = p.as_bytes();
+                assert_eq!(c[1], fs.call(LSTAT_KIND, pb, b"").0.to_string(), "{p}");
+                let kind = fs.call(STAT_KIND, pb, b"").0;
+                assert_eq!(c[2], if kind < 0 { "0" } else { "1" }, "{p}");
+                if kind >= 0 {
+                    assert_eq!(c[3], i64::from(kind == 1).to_string());
+                    assert_eq!(c[5], fs.call(STAT_MTIME, pb, b"").0.to_string());
+                    assert_eq!(c[6], fs.call(STAT_MODE, pb, b"").0.to_string());
+                    assert_eq!(c[7].as_bytes(), fs.call(STAT_OWNER, pb, b"").1);
+                }
+            }
+            let f: Vec<&[String]> = all.chunks(9).collect();
+            assert_eq!(&f[1][1..5], ["0", "1", "0", "3"]);
+            assert_eq!(f[2][1], "2");
+            assert!(f[2][8].ends_with("f.txt"));
+            assert_eq!(&f[0][1..3], ["2", "0"]);
+            assert_eq!(f[3][3], "1");
+            assert!(fs.call(STAT_ALL, format!("{root}/rien").as_bytes(), b"").0 < 0);
+        }
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 
     fn s(r: (i64, Vec<u8>)) -> (i64, String) {
         (r.0, String::from_utf8_lossy(&r.1).into_owned())

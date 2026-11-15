@@ -114,6 +114,10 @@
   ; conteneur : si la collecte ne libère pas assez de place (données vivantes au-delà de la marge),
   ; le quota mémoire est atteint : le monde meurt au lieu de collecter à chaque envoi
   (if (and world-cur (> om-free om-mark)) (st-fatal! 2))
+  ; hôte : les données vivantes entament déjà la réserve ; collecter à chaque point sûr recopierait
+  ; tout le tas à chaque envoi (programme figé, jamais en erreur) : la collecte suivante attend que
+  ; la moitié de la place restante soit prise (au bout, l'allocation échoue : tas plein)
+  (if (> om-free om-mark) (set! om-mark (+ om-free (/ (- om-limit om-free) 2))))
   ; registres de l'interpréteur (code et littéraux de la méthode active ont bougé) : après le
   ; balayage, quand le contexte copié pointe vers la méthode copiée
   (if ip-ctx (ctx-cache!))

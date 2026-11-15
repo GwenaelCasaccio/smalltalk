@@ -87,7 +87,7 @@ Object subclass: Fs [
    au cwd du processus, ~ = $HOME, `.`/`..` résolus logiquement comme cd en bash) avant d'aller à
    la VM ; les programmes lancés reçoivent le cwd du processus (EXEC_DIR)."
   "opérations dont le 1er argument est un chemin : 3-13, 16, 23-25, 27-29 (pas la cible de 26), 44, 54-57"
-  Fs class >> isPathOp: op [ ^op <= 13 ifTrue: [op >= 3] ifFalse: [op = 16 or: [op = 44 or: [op = 54 or: [op = 55 or: [op = 56 or: [op = 57 or: [op >= 23 and: [op <= 29 and: [op ~= 26]]]]]]]]] ]
+  Fs class >> isPathOp: op [ ^op <= 13 ifTrue: [op >= 3] ifFalse: [op = 16 or: [op = 44 or: [op = 54 or: [op = 55 or: [op = 56 or: [op = 57 or: [op = 72 or: [op = 73 or: [op >= 23 and: [op <= 29 and: [op ~= 26]]]]]]]]]]] ]
   "opérations qui lancent un programme : RUN, EXEC, EXEC_TTY, SPAWN, JOB_START"
   Fs class >> isExecOp: op [ ^op = 14 or: [op = 22 or: [op = 30 or: [op = 31 or: [op = 37]]]] ]
   Fs class >> sys: op a: a b: b [
@@ -152,11 +152,37 @@ Object subclass: Fs [
   Fs class >> names: p [ ^self splitNul: (self data: 6 a: p b: nil) ]
   "parties d'un texte dont chaque élément est terminé par un octet nul"
   Fs class >> splitNul: raw [
-    | r start |
+    | r start i nul a |
+    a := raw primSplitNul.
+    a isNil ifFalse: [^a].
     r := OrderedCollection new. start := 1.
-    1 to: raw size do: [:i |
-      (raw at: i) value = 0 ifTrue: [r add: (raw copyFrom: start to: i - 1). start := i + 1]].
+    nul := String with: (Character value: 0).
+    "recherche d'octets par la primitive (prim 178) : pas un envoi par octet"
+    [(i := raw indexOfSubstring: nul startingAt: start) > 0] whileTrue: [
+      r add: (raw copyFrom: start to: i - 1). start := i + 1].
     ^r
+  ]
+  "attributs d'une entrée en un appel (op STAT_ALL, voir src/fs.rs) : {nil. nature. cible existe.
+   répertoire. taille. date. droits. propriétaire. lien ou nil. suivant}"
+  Fs class >> statAll: p [ ^self statFieldsIn: (self data: 72 a: p b: nil) at: 1 named: false ]
+  "entrées d'un répertoire avec leurs attributs en un appel (op READDIR_STAT) : texte brut, lu
+   entrée par entrée par statFieldsIn:at:named: (un gros répertoire n'est pas découpé d'un coup)"
+  Fs class >> namesAndStats: p [ ^self data: 73 a: p b: nil ]
+  "entrée à l'octet i (champs terminés par un octet nul ; le nom d'abord si named), comme
+   statAll: ; nil s'il n'y en a plus. Primitive 251, sinon le même calcul en Smalltalk"
+  Fs class >> statFieldsIn: raw at: i named: named [
+    | r f j k nul |
+    r := raw primStatFieldsAt: i named: named.
+    r isNil ifFalse: [^r].
+    nul := String with: (Character value: 0).
+    f := OrderedCollection new. j := i.
+    1 to: (named ifTrue: [9] ifFalse: [8]) do: [:x |
+      k := raw indexOfSubstring: nul startingAt: j.
+      k = 0 ifTrue: [^nil].
+      f add: (raw copyFrom: j to: k - 1). j := k + 1].
+    named ifFalse: [f addFirst: nil].
+    ^{f at: 1} , ((f copyFrom: 2 to: 7) collect: [:x | Integer readFrom: x radix: 10]) asArray ,
+      {f at: 8. (f at: 9) isEmpty ifTrue: [nil] ifFalse: [f at: 9]. j}
   ]
   "droits (entier, ex. 493 = 8r755) en suivant les liens"
   Fs class >> mode: p [ ^self call: 23 a: p b: nil ]
@@ -352,28 +378,35 @@ Object subclass: FileEntry [
   | path label isDir size modified mode owner link |
   FileEntry class >> path: p [ ^self path: p label: (Fs basename: p) ]
   FileEntry class >> path: p label: l [ ^self basicNew setPath: p label: l ]
-  "entrées d'un répertoire (cachées incluses si hidden)"
+  "entrées d'un répertoire (cachées incluses si hidden), attributs lus en un appel"
   FileEntry class >> entriesIn: dir hidden: hidden [
-    | r |
+    ^self entriesIn: dir hidden: hidden fullLabels: false
+  ]
+  "même chose ; fullLabels : libellé = chemin complet (find), sinon le nom"
+  FileEntry class >> entriesIn: dir hidden: hidden fullLabels: full [
+    | r raw f i n p own |
     r := OrderedCollection new.
-    (Fs names: dir) do: [:n |
-      (hidden or: [(n at: 1) ~= $.]) ifTrue: [r add: (self path: (Fs join: dir with: n) label: n)]].
+    raw := Fs namesAndStats: dir.
+    i := 1.
+    [(f := Fs statFieldsIn: raw at: i named: true) notNil] whileTrue: [
+      n := f at: 1.
+      (hidden or: [(n at: 1) ~= $.]) ifTrue: [
+        p := Fs join: dir with: n.
+        "une seule chaîne par propriétaire consécutif (gros répertoires : mémoire)"
+        (own notNil and: [own = (f at: 8)]) ifTrue: [f at: 8 put: own] ifFalse: [own := f at: 8].
+        r add: (self basicNew setPath: p label: (full ifTrue: [p] ifFalse: [n]) fields: f)].
+      i := f at: 10].
     ^r
   ]
-  setPath: p label: l [
-    | k |
+  setPath: p label: l [ ^self setPath: p label: l fields: (Fs statAll: p) ]
+  "f = {nom. nature (lien non suivi). cible existe. répertoire. taille. date. droits. propriétaire
+   et groupe. cible du lien ou nil. suivant} (Fs statFieldsIn:at:named:)"
+  setPath: p label: l fields: f [
     path := p. label := l.
-    k := Fs sys: 16 a: p b: nil.
-    k < 0 ifTrue: [^FileError code: 0 - k path: p].
-    link := k = 2 ifTrue: [Fs readlink: p] ifFalse: [nil].
-    (Fs sys: 3 a: p b: nil) < 0
-      ifTrue: [isDir := false. size := 0. modified := 0. mode := 511. owner := '? ?']
-      ifFalse: [
-        isDir := (Fs kind: p) = 1.
-        size := Fs size: p.
-        modified := Fs mtime: p.
-        mode := Fs mode: p.
-        owner := Fs owner: p]
+    link := (f at: 2) = 2 ifTrue: [(f at: 9) ifNil: ['']] ifFalse: [nil].
+    (f at: 3) = 1
+      ifTrue: [isDir := (f at: 4) = 1. size := f at: 5. modified := f at: 6. mode := f at: 7. owner := f at: 8]
+      ifFalse: [isDir := false. size := 0. modified := 0. mode := 511. owner := '? ?']
   ]
   path [ ^path ]
   name [ ^Fs basename: path ]
@@ -590,9 +623,16 @@ Command subclass: Find [
     ^r
   ]
   collect: path depth: n into: r [
-    r add: (FileEntry path: path label: path).
-    (n > 0 and: [(Fs lkind: path) = 1]) ifTrue: [
-      (Fs names: path) do: [:nm | self collect: (Fs join: path with: nm) depth: n - 1 into: r]]
+    | e |
+    e := FileEntry path: path label: path.
+    r add: e.
+    (n > 0 and: [e isDirectory and: [e isLink not]]) ifTrue: [self collectIn: path depth: n - 1 into: r]
+  ]
+  "contenu de dir (répertoire, pas un lien), attributs lus en un appel par répertoire"
+  collectIn: dir depth: n into: r [
+    (FileEntry entriesIn: dir hidden: true fullLabels: true) do: [:e |
+      r add: e.
+      (n > 0 and: [e isDirectory and: [e isLink not]]) ifTrue: [self collectIn: e path depth: n - 1 into: r]]
   ]
   from: path where: aBlock [ ^(self from: path) select: aBlock ]
   name: glob [ ^self from: '.' name: glob ]
@@ -658,10 +698,10 @@ Command subclass: Env [
     ^out
   ]
   shellString [
-    | out nl |
-    out := ''. nl := String new: 1 withAll: (Character value: 10).
-    self value do: [:kv | out := out , kv key , '=' , kv value , nl].
-    ^out
+    | s |
+    s := WriteStream on: (String new: 1024).
+    self value do: [:kv | s nextPutAll: kv key; nextPut: $=; nextPutAll: kv value; nextPut: (Character value: 10)].
+    ^s contents
   ]
 ]
 

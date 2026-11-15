@@ -18,10 +18,10 @@ String extend [
     ^false
   ]
   joinLines: aCollection [
-    | out |
-    out := ''.
-    aCollection do: [:e | out := out , e displayString , (String new: 1 withAll: (Character value: 10))].
-    ^out
+    | s |
+    s := WriteStream on: (String new: aCollection size * 32).
+    aCollection do: [:e | s nextPutAll: e displayString; nextPut: (Character value: 10)].
+    ^s contents
   ]
 ]
 

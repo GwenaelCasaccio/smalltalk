@@ -29,8 +29,18 @@ Integer extend [
     ^(t // 10) printString , '.' , (t \\ 10) printString , (units at: i)
   ]
   two [ ^self < 10 ifTrue: ['0' , self printString] ifFalse: [self printString] ]
-  "secondes epoch -> 'AAAA-MM-JJ HH:MM' (UTC)"
+  "secondes epoch -> 'AAAA-MM-JJ HH:MM' (UTC) ; la dernière minute formatée est gardée (les entrées
+   d'un même répertoire en partagent souvent une : tableaux de ls / find)"
   epochString [
+    | minute r c |
+    minute := self // 60.
+    c := Smalltalk at: #EpochStringCache ifAbsent: [nil].
+    (c notNil and: [(c at: 1) = minute]) ifTrue: [^c at: 2].
+    r := self epochStringUncached.
+    Smalltalk at: #EpochStringCache put: {minute. r}.
+    ^r
+  ]
+  epochStringUncached [
     | days rem z era doe yoe y doy mp d m |
     days := self // 86400. rem := self \\ 86400.
     z := days + 719468.
@@ -50,10 +60,18 @@ Integer extend [
 FileEntry extend [
   "ligne du tableau : type, taille, date, nom (répertoires en bleu gras)"
   shellRow: sizeWidth [
-    ^(link notNil ifTrue: ['l'] ifFalse: [isDir ifTrue: ['d'] ifFalse: ['-']]) , ' ' , (size printString padLeft: sizeWidth) , ' ' , modified epochString , ' ' ,
-      (link notNil
-        ifTrue: [(Ansi csi: '36m') , (self hyperlinked: label) , Ansi reset , ' -> ' , link]
-        ifFalse: [isDir ifTrue: [(Ansi csi: '1;34m') , (self hyperlinked: label) , Ansi reset] ifFalse: [self hyperlinked: label]])
+    | s |
+    s := WriteStream on: (String new: 96).
+    s nextPutAll: (link notNil ifTrue: ['l '] ifFalse: [isDir ifTrue: ['d '] ifFalse: ['- ']]);
+      nextPutAll: (size printString padLeft: sizeWidth); nextPut: $ ;
+      nextPutAll: modified epochString; nextPut: $ .
+    link notNil
+      ifTrue: [s nextPutAll: (Ansi csi: '36m'); nextPutAll: (self hyperlinked: label); nextPutAll: Ansi reset; nextPutAll: ' -> '; nextPutAll: link]
+      ifFalse: [
+        isDir
+          ifTrue: [s nextPutAll: (Ansi csi: '1;34m'); nextPutAll: (self hyperlinked: label); nextPutAll: Ansi reset]
+          ifFalse: [s nextPutAll: (self hyperlinked: label)]].
+    ^s contents
   ]
   "détails (commande stat)"
   shellString [
@@ -68,27 +86,41 @@ FileEntry extend [
   ]
 ]
 
+Object extend [
+  "affiché une ligne par élément (shellString de Collection) ?"
+  isShellRows [ ^false ]
+]
+
 Collection extend [
+  isShellRows [
+    | e |
+    self isEmpty ifTrue: [^false].
+    e := self anyOne.
+    (e isFileEntry or: [e isGrepMatch or: [e isShellBlock or: [e isJob]]]) ifFalse: [^false].
+    ^(self allSatisfy: [:x | x isFileEntry]) or: [(self allSatisfy: [:x | x isGrepMatch]) or: [
+      (self allSatisfy: [:x | x isShellBlock]) or: [self allSatisfy: [:x | x isJob]]]]
+  ]
   "tableau si ce sont des fichiers, sinon affichage habituel"
   shellString [
-    | w out nl |
-    (self notEmpty and: [self allSatisfy: [:e | e isGrepMatch]]) ifTrue: [
-      out := ''. nl := String new: 1 withAll: (Character value: 10).
-      self asArray doWithIndex: [:e :i | i > 1 ifTrue: [out := out , nl]. out := out , e shellRow].
-      ^out].
-    (self notEmpty and: [self allSatisfy: [:e | e isShellBlock]]) ifTrue: [
-      out := ''. nl := String new: 1 withAll: (Character value: 10).
-      self asArray doWithIndex: [:e :i | i > 1 ifTrue: [out := out , nl]. out := out , e shellRow].
-      ^out].
-    (self notEmpty and: [self allSatisfy: [:e | e isJob]]) ifTrue: [
-      out := ''. nl := String new: 1 withAll: (Character value: 10).
-      self asArray doWithIndex: [:e :i | i > 1 ifTrue: [out := out , nl]. out := out , e shellRow].
-      ^out].
+    | w |
+    (self notEmpty and: [self allSatisfy: [:e | e isGrepMatch]]) ifTrue: [^self shellRows: [:e | e shellRow]].
+    (self notEmpty and: [self allSatisfy: [:e | e isShellBlock]]) ifTrue: [^self shellRows: [:e | e shellRow]].
+    (self notEmpty and: [self allSatisfy: [:e | e isJob]]) ifTrue: [^self shellRows: [:e | e shellRow]].
     (self notEmpty and: [self allSatisfy: [:e | e isFileEntry]]) ifFalse: [^Highlighter highlight: self printString].
     w := 1.
     self do: [:e | w := w max: e size printString size].
-    out := ''. nl := String new: 1 withAll: (Character value: 10).
-    self asArray doWithIndex: [:e :i | i > 1 ifTrue: [out := out , nl]. out := out , (e shellRow: w)].
-    ^out
+    ^self shellRows: [:e | e shellRow: w]
+  ]
+  "une ligne par élément (aBlock), séparées par des sauts de ligne ; par un flux (des
+   concaténations successives recopiaient tout le texte à chaque ligne : temps quadratique)"
+  shellRows: aBlock [
+    | s first |
+    s := WriteStream on: (String new: self size * 64).
+    first := true.
+    self do: [:e |
+      first ifFalse: [s nextPut: (Character value: 10)].
+      first := false.
+      s nextPutAll: (aBlock value: e)].
+    ^s contents
   ]
 ]

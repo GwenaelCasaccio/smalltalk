@@ -426,10 +426,10 @@ Object subclass: Shell [
       Fs sys: 12 a: path b: (self historyText: lines from: first)]
   ]
   Shell class >> historyText: lines from: first [
-    | out nl |
-    out := ''. nl := String new: 1 withAll: (Character value: 10).
-    first to: lines size do: [:i | out := out , (lines at: i) , nl].
-    ^out
+    | s |
+    s := WriteStream on: (String new: 4096).
+    first to: lines size do: [:i | s nextPutAll: (lines at: i); nextPut: (Character value: 10)].
+    ^s contents
   ]
   Shell class >> startup [
     | rc |
@@ -509,8 +509,27 @@ Object subclass: Shell [
     b := self recordResult: v.
     v isSilentResult ifTrue: [Terminal flush. ^self].
     Transcript show: (Ansi gray: '[' , b number printString , '] => ');
-      show: (self truncated: (FileEntry hyperlinks: self hyperlinks during: [v shellString]) block: b); nl.
+      show: (self previewOf: v block: b); nl.
     Terminal flush
+  ]
+  "texte du résultat, au plus PreviewLines lignes : une collection affichée une ligne par élément
+   (fichiers, grep, jobs, blocs) n'est formatée que pour ses PreviewLines premiers éléments
+   (find sur un gros arbre : des dizaines de milliers d'entrées) ; le reste est coupé après coup"
+  Shell class >> previewOf: v block: b [
+    | n text head |
+    n := PreviewLines.
+    ((v isKindOf: Collection) and: [v size > n and: [v isString not]]) ifTrue: [
+      "seuls les éléments affichés sont examinés (pas les 40 000 d'un gros find)"
+      "(first: passerait par l'étape de pipe, qui recopie toute la collection)"
+      head := (v isKindOf: SequenceableCollection) ifTrue: [v copyFrom: 1 to: n] ifFalse: [v asArray copyFrom: 1 to: n]].
+    (head notNil and: [head isShellRows]) ifTrue: [
+      text := FileEntry hyperlinks: self hyperlinks during: [head shellString].
+      ^text , (String with: (Character value: 10)) , (self moreNote: v size - n block: b)].
+    ^self truncated: (FileEntry hyperlinks: self hyperlinks during: [v shellString]) block: b
+  ]
+  Shell class >> moreNote: k block: b [
+    ^Ansi gray: '… ' , k printString , ' lignes de plus : out show: ' , b number printString ,
+      ' (tout), ' , b variableName , ' (l''objet)'
   ]
   "au plus PreviewLines lignes, puis une note"
   Shell class >> truncated: aString block: b [
@@ -521,9 +540,7 @@ Object subclass: Shell [
       n := n + 1.
       n = PreviewLines ifTrue: [cut := i]].
     cut = 0 ifTrue: [^aString].
-    ^(aString copyFrom: 1 to: cut - 1) , nl ,
-      (Ansi gray: '… ' , (n + 1 - PreviewLines) printString , ' lignes de plus : out show: ' , b number printString ,
-        ' (tout), ' , b variableName , ' (l''objet)')
+    ^(aString copyFrom: 1 to: cut - 1) , nl , (self moreNote: n + 1 - PreviewLines block: b)
   ]
   "ligne finie par & : évaluée dans un processus à part ; le prompt revient tout de suite"
   Shell class >> runInBackground: aLine [
@@ -549,7 +566,7 @@ Object subclass: Shell [
       (b live notEmpty and: [b live last value ~= 10]) ifTrue: [Transcript nl].
       b succeeded
         ifTrue: [b value isSilentResult ifFalse: [
-          Transcript show: (Ansi gray: '=> '); show: (self truncated: (FileEntry hyperlinks: self hyperlinks during: [b value shellString]) block: b); nl]]
+          Transcript show: (Ansi gray: '=> '); show: (self previewOf: b value block: b); nl]]
         ifFalse: [Transcript show: (Ansi red: (b resultLines first text)); nl]].
     Terminal flush
   ]

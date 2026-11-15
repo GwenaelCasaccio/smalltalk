@@ -600,6 +600,26 @@ fn repl_long_results_are_truncated() {
 }
 
 #[test]
+fn repl_large_file_lists_are_previewed_without_formatting_everything() {
+    use vm::fs::Fs;
+    // 250 fichiers (et le répertoire) : 100 lignes du tableau, puis la note avec le reste (compté
+    // sur la collection : seuls les éléments affichés sont formatés)
+    let mut files: Vec<(String, String)> = Vec::new();
+    for i in 0..250 {
+        files.push((format!("/home/me/big/f{i:03}.txt"), "x".to_string()));
+    }
+    let refs: Vec<(&str, &str)> = files.iter().map(|(a, b)| (a.as_str(), b.as_str())).collect();
+    let mut fs = home_fs(&[]);
+    fs.call(vm::fs::MKDIR, b"/home/me/big", b"");
+    for (p, c) in &refs {
+        fs.call(vm::fs::WRITE_FILE, p.as_bytes(), c.as_bytes());
+    }
+    let out = strip_ansi_only(&home_session(fs, typed("find from: '/home/me/big'\n")));
+    let note = out.find("… 151 lignes de plus : out show: 1 (tout), _1 (l'objet)").expect(&out);
+    assert!(out[..note].contains("f098.txt") && !out[..note].contains("f099.txt"), "{out:?}");
+}
+
+#[test]
 fn repl_lines_ending_with_ampersand_run_in_the_background() {
     // le prompt revient tout de suite ; le résultat est annoncé avant le prompt suivant
     let now = typed("(Delay forMilliseconds: 500) wait. 42 &\n");

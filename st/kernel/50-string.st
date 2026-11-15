@@ -1,6 +1,10 @@
 "Noyau : String, Symbol"
 
 String extend [
+  "parties terminées chacune par un octet nul (Array de String), ou nil si la primitive échoue"
+  primSplitNul [ <primitive: 250> ^nil ]
+  "une entrée d'un résultat de Fs statAll: / namesAndStats: à l'octet i (voir FileEntry), ou nil"
+  primStatFieldsAt: i named: b [ <primitive: 251> ^nil ]
   isString [ ^true ]
   "position (1-based) de aString à partir de i, 0 si absente (primitive)"
   indexOfSubstring: aString startingAt: i [

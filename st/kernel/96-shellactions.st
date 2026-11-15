@@ -257,7 +257,16 @@ FileEntry class extend [
   ]
   "file:///chemin, octets hors [A-Za-z0-9-._~/] en %XX"
   fileUri: aPath [
-    | s hex |
+    | s hex safe |
+    "cas courant : aucun octet à encoder (vérifié d'un coup par la primitive 233)"
+    safe := Smalltalk at: #UriSafeBytes ifAbsent: [nil].
+    safe isNil ifTrue: [
+      safe := ByteArray new: 256.
+      0 to: 255 do: [:v |
+        ((v between: 48 and: 57) or: [(v between: 65 and: 90) or: [(v between: 97 and: 122) or: ['-._~/' includes: (Character value: v)]]])
+          ifTrue: [safe at: v + 1 put: 1]].
+      Smalltalk at: #UriSafeBytes put: safe].
+    (aPath isEmpty not and: [(aPath primSpan: safe mask: 1 from: 1 to: aPath size) > aPath size]) ifTrue: [^'file://' , aPath].
     hex := '0123456789ABCDEF'.
     s := WriteStream on: (String new: aPath size + 8).
     s nextPutAll: 'file://'.
