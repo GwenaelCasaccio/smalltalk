@@ -25,6 +25,7 @@ use cranelift_frontend::{FunctionBuilder, FunctionBuilderContext, Variable};
 use cranelift_jit::{JITBuilder, JITModule};
 use cranelift_module::{Linkage, Module, default_libcall_names};
 use std::collections::{BTreeMap, BTreeSet};
+use std::sync::{Arc, mpsc};
 
 /// Taille d'une région (instructions parcourues) : au-delà, les cibles non encore vues sont des
 /// sorties vers le trampoline (la suite sera compilée à part si elle devient chaude).
@@ -45,7 +46,27 @@ pub struct JitCtx {
     /// `fp` du cadre d'interruption en cours (`u64::MAX` si aucun) : son `Ret` passe par
     /// l'interpréteur (IF rétabli, valeurs jetées).
     pub irq_fp: u64,
+    /// Table des entrées natives (une par instruction : `NativeEntry`), sa taille, et la
+    /// profondeur des appels natifs en cours (au-delà de `MAX_DEPTH` : trampoline).
+    pub table: *const NativeEntry,
+    pub table_len: u64,
+    pub depth: u64,
+    /// La VM (pour `jit_step` : une instruction non compilée exécutée par l'interpréteur sans
+    /// quitter le code natif).
+    pub vm: *mut Vm,
+    pub step_fn: usize,
 }
+
+/// Entrée native d'une adresse : fonction (0 = aucune) et numéro de bloc.
+#[repr(C)]
+#[derive(Clone, Copy, Default)]
+pub struct NativeEntry {
+    pub f: usize,
+    pub block: u64,
+}
+
+/// Appels natifs imbriqués au plus (la pile Rust) ; au-delà, l'appel passe par le trampoline.
+const MAX_DEPTH: i64 = 200;
 
 const OFF_MEM: i32 = 0;
 const OFF_LEN: i32 = 8;
@@ -54,11 +75,76 @@ const OFF_FP: i32 = 24;
 const OFF_IP: i32 = 32;
 const OFF_COUNTDOWN: i32 = 40;
 const OFF_IRQ: i32 = 48;
+const OFF_TABLE: i32 = 56;
+const OFF_TABLE_LEN: i32 = 64;
+const OFF_DEPTH: i32 = 72;
+const OFF_STEP: i32 = 88;
+// disposition de `JitCtx` vue par le code produit
+const _: () = {
+    use std::mem::offset_of;
+    assert!(offset_of!(JitCtx, mem) == OFF_MEM as usize);
+    assert!(offset_of!(JitCtx, mem_len) == OFF_LEN as usize);
+    assert!(offset_of!(JitCtx, sp) == OFF_SP as usize);
+    assert!(offset_of!(JitCtx, fp) == OFF_FP as usize);
+    assert!(offset_of!(JitCtx, ip) == OFF_IP as usize);
+    assert!(offset_of!(JitCtx, countdown) == OFF_COUNTDOWN as usize);
+    assert!(offset_of!(JitCtx, irq_fp) == OFF_IRQ as usize);
+    assert!(offset_of!(JitCtx, table) == OFF_TABLE as usize);
+    assert!(offset_of!(JitCtx, table_len) == OFF_TABLE_LEN as usize);
+    assert!(offset_of!(JitCtx, depth) == OFF_DEPTH as usize);
+    assert!(offset_of!(JitCtx, vm) == 80);
+    assert!(offset_of!(JitCtx, step_fn) == OFF_STEP as usize);
+    assert!(std::mem::size_of::<NativeEntry>() == 16);
+};
 
 /// Le code natif rend la main : l'interpréteur exécute l'instruction à `ip`.
 pub const EXIT_INTERP: u64 = 0;
 /// Le code natif rend la main : continuer à `ip` (entrée native ou interpréteur).
 pub const EXIT_DISPATCH: u64 = 1;
+/// L'instruction exécutée par `jit_step` a arrêté la VM (`Halt` ou erreur : `Vm::jit_stop`).
+pub const EXIT_STOP: u64 = 2;
+
+/// Exécute l'instruction à `ctx.ip` par l'interpréteur (`Vm::step`) : compte, livraison des
+/// interruptions, erreurs exactement les siens. Rend `EXIT_DISPATCH` (continuer à `ctx.ip`) ou
+/// `EXIT_STOP` (résultat dans `Vm::jit_stop`).
+///
+/// # Safety
+/// `ctx.vm` désigne la VM qui exécute ce code natif (`run_jit` ne s'en sert pas pendant l'appel).
+unsafe extern "C" fn jit_step(ctx: *mut JitCtx) -> u64 {
+    // SAFETY: voir ci-dessus ; `ctx` vient de `run_jit`.
+    let ctx = unsafe { &mut *ctx };
+    let vm = unsafe { &mut *ctx.vm };
+    vm.sp = ctx.sp;
+    vm.fp = ctx.fp;
+    vm.ip = ctx.ip;
+    vm.countdown = ctx.countdown;
+    let r = vm.step();
+    ctx.sp = vm.sp;
+    ctx.fp = vm.fp;
+    ctx.ip = vm.ip;
+    ctx.countdown = vm.countdown;
+    ctx.irq_fp = vm.irq_fps.last().copied().unwrap_or(u64::MAX);
+    if let Some(j) = &mut vm.jit {
+        j.stats.helper_steps += 1;
+    }
+    match r {
+        Ok(super::Status::Running) => EXIT_DISPATCH,
+        Ok(super::Status::Halted) => {
+            vm.jit_stop = Some(Ok(()));
+            EXIT_STOP
+        }
+        Err(e) => {
+            vm.jit_stop = Some(Err(e));
+            EXIT_STOP
+        }
+    }
+}
+
+/// Instructions non compilées exécutées sans quitter le code natif (`jit_step`) : toutes sauf
+/// `Sys`, qui peut changer le code (le code natif ne doit pas être libéré pendant qu'il tourne).
+fn by_helper(i: &Instr) -> bool {
+    !matches!(i, Instr::Sys)
+}
 
 type NativeFn = unsafe extern "C" fn(*mut JitCtx, u64) -> u64;
 
@@ -73,109 +159,80 @@ pub struct JitStats {
     /// Temps passé à compiler (µs), plus grande région (instructions).
     pub compile_us: u64,
     pub largest: u64,
+    /// Instructions exécutées par l'interpréteur dans la boucle du JIT, et pourquoi (par
+    /// instruction rendue : son mnémonique).
+    pub interp_steps: u64,
+    /// Instructions non compilées exécutées par l'interpréteur depuis le code natif.
+    pub helper_steps: u64,
+    pub exits: std::collections::BTreeMap<String, u64>,
 }
 
-pub struct Jit {
-    module: Option<JITModule>,
+/// Compilateur : un module Cranelift par génération de code (le code de la VM change : nouvelle
+/// génération, l'ancien module est libéré quand plus rien ne s'en sert).
+struct Compiler {
+    modules: BTreeMap<u64, JITModule>,
     fctx: FunctionBuilderContext,
-    /// Entrée native de chaque début de bloc compilé : (fonction, numéro de bloc).
-    entries: Vec<Option<(u32, u32)>>,
-    funcs: Vec<NativeFn>,
-    hot: Vec<u32>,
-    tried: BTreeSet<u64>,
-    pub threshold: u32,
-    pub stats: JitStats,
     next_name: u64,
 }
 
-impl Jit {
-    pub fn new(threshold: u32) -> Option<Jit> {
-        Some(Jit {
-            module: Some(new_module()?),
+/// Région compilée : génération, racine, fonction native, débuts de blocs (adresse, numéro, taille).
+struct Done {
+    gen_id: u64,
+    root: u64,
+    f: Option<usize>,
+    blocks: Vec<(u64, u32, u64)>,
+    compile_us: u64,
+}
+
+enum Req {
+    Compile { gen_id: u64, code: Arc<Vec<Instr>>, root: u64 },
+    Free(u64),
+}
+
+impl Compiler {
+    fn new() -> Compiler {
+        Compiler {
+            modules: BTreeMap::new(),
             fctx: FunctionBuilderContext::new(),
-            entries: Vec::new(),
-            funcs: Vec::new(),
-            hot: Vec::new(),
-            tried: BTreeSet::new(),
-            threshold,
-            stats: JitStats::default(),
             next_name: 0,
-        })
-    }
-
-    /// Jette tout le code natif (le code de la VM a changé).
-    pub fn flush(&mut self) {
-        self.entries.clear();
-        self.funcs.clear();
-        self.hot.clear();
-        self.tried.clear();
-        self.stats.flushes += 1;
-        // les fonctions déjà émises restent dans l'ancien module, libéré ici (plus aucune entrée)
-        if let Some(m) = self.module.take() {
-            // SAFETY: plus aucune entrée ne désigne ce code (tables vidées ci-dessus), et aucun
-            // code natif ne tourne pendant un changement de code (il passe par l'interpréteur).
-            unsafe { m.free_memory() };
         }
-        self.module = new_module();
     }
 
-    #[inline]
-    pub fn entry(&self, ip: u64) -> Option<(u32, u32)> {
-        self.entries.get(ip as usize).copied().flatten()
-    }
-
-    pub fn native(&self, f: u32) -> NativeFn {
-        self.funcs[f as usize]
-    }
-
-    /// Une entrée de plus pour `addr` ; vrai s'il faut compiler la région qui part de là.
-    #[inline]
-    pub fn note_entry(&mut self, addr: u64, code_len: usize) -> bool {
-        if self.hot.len() < code_len {
-            self.hot.resize(code_len, 0);
-        }
-        let Some(h) = self.hot.get_mut(addr as usize) else { return false };
-        *h = h.saturating_add(1);
-        *h == self.threshold
-    }
-
-    /// Compile la région qui part de `root` (une seule tentative par entrée).
-    pub fn compile(&mut self, code: &[Instr], root: u64) {
-        if !self.tried.insert(root) || self.entry(root).is_some() {
-            return;
-        }
-        let Some(region) = Region::discover(code, root) else {
-            self.stats.failed += 1;
-            return;
-        };
-        if region.blocks.is_empty() {
-            return;
-        }
-        let t0 = std::time::Instant::now();
-        let size: u64 = region.blocks.iter().map(|b| b.len).sum();
-        let r = self.emit(code, &region);
-        self.stats.compile_us += t0.elapsed().as_micros() as u64;
-        self.stats.largest = self.stats.largest.max(size);
-        match r {
-            Some(f) => {
-                if self.entries.len() < code.len() {
-                    self.entries.resize(code.len(), None);
-                }
-                for (i, b) in region.blocks.iter().enumerate() {
-                    // un bloc vide (instruction rendue à l'interpréteur) n'a pas d'entrée native
-                    if b.len > 0 && self.entries[b.start as usize].is_none() {
-                        self.entries[b.start as usize] = Some((f, i as u32));
-                    }
-                }
-                self.stats.regions += 1;
-                self.stats.compiled_instructions += region.blocks.iter().map(|b| b.len).sum::<u64>();
+    fn free(&mut self, gen_id: u64) {
+        let old: Vec<u64> = self.modules.keys().copied().filter(|&g| g <= gen_id).collect();
+        for g in old {
+            if let Some(m) = self.modules.remove(&g) {
+                // SAFETY: génération abandonnée : plus aucune entrée ne désigne ce code et aucun
+                // code natif ne tourne pendant un changement de code (il passe par l'interpréteur).
+                unsafe { m.free_memory() };
             }
-            None => self.stats.failed += 1,
         }
     }
 
-    fn emit(&mut self, code: &[Instr], region: &Region) -> Option<u32> {
-        let module = self.module.as_mut()?;
+    fn compile(&mut self, gen_id: u64, code: &[Instr], root: u64) -> Done {
+        let t0 = std::time::Instant::now();
+        let mut done = Done {
+            gen_id,
+            root,
+            f: None,
+            blocks: Vec::new(),
+            compile_us: 0,
+        };
+        if let Some(region) = Region::discover(code, root)
+            && !region.blocks.is_empty()
+        {
+            done.f = self.emit(gen_id, code, &region);
+            done.blocks = region.blocks.iter().enumerate().map(|(i, b)| (b.start, i as u32, b.len)).collect();
+        }
+        done.compile_us = t0.elapsed().as_micros() as u64;
+        done
+    }
+
+    fn emit(&mut self, gen_id: u64, code: &[Instr], region: &Region) -> Option<usize> {
+        let module = match self.modules.entry(gen_id) {
+            std::collections::btree_map::Entry::Occupied(e) => e.into_mut(),
+            std::collections::btree_map::Entry::Vacant(e) => e.insert(new_module()?),
+        };
         let ptr = module.target_config().pointer_type();
         let mut ctx = module.make_context();
         ctx.func.signature.params.push(AbiParam::new(ptr));
@@ -195,17 +252,227 @@ impl Jit {
         if std::env::var_os("VM_JIT_DUMP").is_some() {
             eprintln!("{}", ctx.func.display());
         }
-        if module.define_function(id, &mut ctx).is_err() {
+        if let Err(e) = module.define_function(id, &mut ctx) {
+            if std::env::var_os("VM_JIT_DUMP").is_some() {
+                eprintln!("jit: échec de compilation : {e:?}");
+            }
             module.clear_context(&mut ctx);
             return None;
         }
         module.clear_context(&mut ctx);
         module.finalize_definitions().ok()?;
-        let p = module.get_finalized_function(id);
-        // SAFETY: fonction générée ci-dessus avec la signature `NativeFn` (pointeur, i64) -> i64.
-        let f: NativeFn = unsafe { std::mem::transmute::<*const u8, NativeFn>(p) };
-        self.funcs.push(f);
-        Some(self.funcs.len() as u32 - 1)
+        Some(module.get_finalized_function(id) as usize)
+    }
+}
+
+/// Où compiler : dans le fil de la VM (tests : le code natif est là tout de suite), ou dans un fil
+/// à part (la VM continue d'interpréter en attendant).
+enum Backend {
+    Sync(Box<Compiler>),
+    Async {
+        tx: mpsc::Sender<Req>,
+        rx: mpsc::Receiver<Done>,
+        handle: Option<std::thread::JoinHandle<()>>,
+    },
+}
+
+pub struct Jit {
+    backend: Backend,
+    /// Génération du code (changée à chaque changement du code de la VM) et son instantané.
+    gen_id: u64,
+    snapshot: Option<Arc<Vec<Instr>>>,
+    /// Entrée native de chaque début de bloc compilé : (fonction, numéro de bloc).
+    entries: Vec<Option<(u32, u32)>>,
+    /// Même chose pour le code natif (appels directs).
+    table: Vec<NativeEntry>,
+    funcs: Vec<usize>,
+    hot: Vec<u32>,
+    tried: BTreeSet<u64>,
+    /// Compilations demandées au fil dont le résultat n'est pas encore installé.
+    pending: u64,
+    pub threshold: u32,
+    pub stats: JitStats,
+    /// `VM_JIT_STATS` : sorties détaillées par instruction (lu une fois).
+    detailed: bool,
+}
+
+impl Jit {
+    /// `background` : compilation dans un fil à part.
+    pub fn new(threshold: u32, background: bool) -> Option<Jit> {
+        // le JIT doit marcher ici (sinon : pas de JIT)
+        new_module()?;
+        let backend = if background {
+            Self::spawn().unwrap_or_else(|| Backend::Sync(Box::new(Compiler::new())))
+        } else {
+            Backend::Sync(Box::new(Compiler::new()))
+        };
+        Some(Jit {
+            backend,
+            gen_id: 0,
+            snapshot: None,
+            entries: Vec::new(),
+            table: Vec::new(),
+            funcs: Vec::new(),
+            hot: Vec::new(),
+            tried: BTreeSet::new(),
+            pending: 0,
+            threshold,
+            stats: JitStats::default(),
+            detailed: std::env::var_os("VM_JIT_STATS").is_some(),
+        })
+    }
+
+    fn spawn() -> Option<Backend> {
+        let (tx, req_rx) = mpsc::channel::<Req>();
+        let (done_tx, rx) = mpsc::channel::<Done>();
+        let handle = std::thread::Builder::new()
+            .name("vm-jit".into())
+            .spawn(move || {
+                let mut c = Compiler::new();
+                while let Ok(r) = req_rx.recv() {
+                    match r {
+                        Req::Compile { gen_id, code, root } => {
+                            if done_tx.send(c.compile(gen_id, &code, root)).is_err() {
+                                break;
+                            }
+                        }
+                        Req::Free(g) => c.free(g),
+                    }
+                }
+                c.free(u64::MAX);
+            })
+            .ok()?;
+        Some(Backend::Async {
+            tx,
+            rx,
+            handle: Some(handle),
+        })
+    }
+
+    /// Jette tout le code natif (le code de la VM a changé).
+    pub fn flush(&mut self) {
+        self.entries.clear();
+        self.table.clear();
+        self.funcs.clear();
+        self.hot.clear();
+        self.tried.clear();
+        self.snapshot = None;
+        self.pending = 0;
+        self.stats.flushes += 1;
+        let old = self.gen_id;
+        self.gen_id += 1;
+        match &mut self.backend {
+            Backend::Sync(c) => c.free(old),
+            Backend::Async { tx, .. } => {
+                let _ = tx.send(Req::Free(old));
+            }
+        }
+    }
+
+    #[inline]
+    pub fn entry(&self, ip: u64) -> Option<(u32, u32)> {
+        self.entries.get(ip as usize).copied().flatten()
+    }
+
+    pub fn native(&self, f: u32) -> NativeFn {
+        // SAFETY: adresse rendue par `get_finalized_function` d'une fonction de signature
+        // `NativeFn` (pointeur, i64) -> i64, de la génération en cours.
+        unsafe { std::mem::transmute::<usize, NativeFn>(self.funcs[f as usize]) }
+    }
+    pub fn table(&self) -> (*const NativeEntry, u64) {
+        (self.table.as_ptr(), self.table.len() as u64)
+    }
+
+    /// Une entrée de plus pour `addr` ; vrai s'il faut compiler la région qui part de là.
+    #[inline]
+    pub fn note_entry(&mut self, addr: u64, code_len: usize) -> bool {
+        if self.hot.len() < code_len {
+            self.hot.resize(code_len, 0);
+        }
+        let Some(h) = self.hot.get_mut(addr as usize) else { return false };
+        *h = h.saturating_add(1);
+        *h == self.threshold
+    }
+
+    /// Demande la compilation de la région qui part de `root` (une seule fois par entrée).
+    pub fn compile(&mut self, code: &[Instr], root: u64) {
+        if !self.tried.insert(root) || self.entry(root).is_some() {
+            return;
+        }
+        let snap = self.snapshot.get_or_insert_with(|| Arc::new(code.to_vec())).clone();
+        let gen_id = self.gen_id;
+        match &mut self.backend {
+            Backend::Sync(c) => {
+                let d = c.compile(gen_id, &snap, root);
+                self.install(d, code.len());
+            }
+            Backend::Async { tx, .. } => {
+                if tx.send(Req::Compile { gen_id, code: snap, root }).is_ok() {
+                    self.pending += 1;
+                }
+            }
+        }
+    }
+
+    /// Installe les compilations terminées (fil à part).
+    #[inline]
+    pub fn poll(&mut self, code_len: usize) {
+        if self.pending == 0 {
+            return;
+        }
+        let mut done = Vec::new();
+        if let Backend::Async { rx, .. } = &self.backend {
+            while let Ok(d) = rx.try_recv() {
+                done.push(d);
+            }
+        }
+        for d in done {
+            self.pending = self.pending.saturating_sub(1);
+            self.install(d, code_len);
+        }
+    }
+
+    fn install(&mut self, d: Done, code_len: usize) {
+        self.stats.compile_us += d.compile_us;
+        if d.gen_id != self.gen_id {
+            return;
+        }
+        let Some(fptr) = d.f else {
+            self.stats.failed += 1;
+            return;
+        };
+        let _ = d.root;
+        self.funcs.push(fptr);
+        let f = self.funcs.len() as u32 - 1;
+        if self.entries.len() < code_len {
+            self.entries.resize(code_len, None);
+            self.table.resize(code_len, NativeEntry::default());
+        }
+        let mut size = 0;
+        for (start, i, len) in d.blocks {
+            size += len;
+            // un bloc vide (instruction rendue à l'interpréteur) n'a pas d'entrée native
+            if len > 0 && (start as usize) < code_len && self.entries[start as usize].is_none() {
+                self.entries[start as usize] = Some((f, i));
+                self.table[start as usize] = NativeEntry { f: fptr, block: i as u64 };
+            }
+        }
+        self.stats.regions += 1;
+        self.stats.compiled_instructions += size;
+        self.stats.largest = self.stats.largest.max(size);
+    }
+}
+
+impl Drop for Jit {
+    fn drop(&mut self) {
+        if let Backend::Async { tx, handle, .. } = &mut self.backend {
+            // fin du fil : il libère ses modules (plus aucun code natif ne tourne)
+            let (dead_tx, _) = mpsc::channel();
+            drop(std::mem::replace(tx, dead_tx));
+            if let Some(h) = handle.take() {
+                let _ = h.join();
+            }
+        }
     }
 }
 
@@ -225,6 +492,7 @@ fn effect(i: &Instr) -> (i64, i64, i64) {
         Alloc(k) => (0, k as i64, k as i64),
         Free(k) => (k as i64, -(k as i64), 0),
         Call { nargs, .. } => (nargs as i64, 3, 3),
+        CallIndirect { nargs } => (nargs as i64 + 1, 2, 2),
         Ret(k) => (k as i64, 0, 0),
         _ => (0, 0, 0),
     }
@@ -232,18 +500,39 @@ fn effect(i: &Instr) -> (i64, i64, i64) {
 
 /// Pour un bloc : profondeur de pile nécessaire à l'entrée (`sp - fp`) et place nécessaire
 /// (`sp + place <= taille`), pour que chaque instruction ait ce qu'il lui faut.
-fn stack_needs(block: &[Instr]) -> (u64, u64) {
-    let (mut d, mut need, mut peak) = (0i64, 0i64, 0i64);
+/// Aussi : les variables locales lues ou écrites (`fp + k < sp`) et le plus grand rang d'argument
+/// lu (`LoadLocal`/`StoreLocal` négatifs : il faut un cadre et assez d'arguments).
+fn stack_needs(block: &[Instr]) -> (u64, u64, u64) {
+    let (mut d, mut need, mut peak, mut neg) = (0i64, 0i64, 0i64, 0u64);
     for i in block {
         if matches!(i, Instr::Alloc(k) | Instr::Free(k) if *k > (1 << 40)) {
-            return (u64::MAX / 4, u64::MAX / 4);
+            return (u64::MAX / 4, u64::MAX / 4, 0);
+        }
+        match *i {
+            Instr::LoadLocal(k) if k >= 0 => need = need.max(k + 1 - d),
+            Instr::StoreLocal(k) if k >= 0 => need = need.max(k + 2 - d),
+            Instr::LoadLocal(k) | Instr::StoreLocal(k) => neg = neg.max(k.unsigned_abs()),
+            _ => {}
         }
         let (n, delta, p) = effect(i);
         need = need.max(n - d);
         peak = peak.max(d + p);
         d += delta;
     }
-    (need.max(0) as u64, peak.max(0) as u64)
+    (need.max(0) as u64, peak.max(0) as u64, neg)
+}
+
+/// Cellule (relative à fp) de `LoadLocal(k)` / `StoreLocal(k)` : k >= 0 : fp + k ; k < 0 : argument
+/// `fp - 3 - |k|`.
+fn local_offset(k: i64) -> i64 {
+    if k >= 0 { k } else { -3 - k.unsigned_abs() as i64 }
+}
+
+fn max_region() -> usize {
+    std::env::var("VM_JIT_REGION")
+        .ok()
+        .and_then(|v| v.parse().ok())
+        .unwrap_or(MAX_REGION)
 }
 
 fn new_module() -> Option<JITModule> {
@@ -307,6 +596,7 @@ fn compiled(i: &Instr) -> bool {
             | Store16
             | Store32
             | Call { .. }
+            | CallIndirect { .. }
             | Ret(_)
     )
 }
@@ -341,7 +631,7 @@ impl Region {
             if s >= n || starts.contains(&s) {
                 continue;
             }
-            if seen > MAX_REGION {
+            if seen > max_region() {
                 continue;
             }
             starts.insert(s);
@@ -359,7 +649,7 @@ impl Region {
                         work.push(ip + 1);
                         break;
                     }
-                    Instr::Call { .. } => {
+                    Instr::Call { .. } | Instr::CallIndirect { .. } => {
                         work.push(ip + 1);
                         break;
                     }
@@ -397,7 +687,12 @@ impl Region {
                 ip += 1;
                 if matches!(
                     i,
-                    Instr::Jump(_) | Instr::JmpIfTrue(_) | Instr::JmpIfFalse(_) | Instr::Call { .. } | Instr::Ret(_)
+                    Instr::Jump(_)
+                        | Instr::JmpIfTrue(_)
+                        | Instr::JmpIfFalse(_)
+                        | Instr::Call { .. }
+                        | Instr::CallIndirect { .. }
+                        | Instr::Ret(_)
                 ) {
                     if matches!(i, Instr::JmpIfTrue(_) | Instr::JmpIfFalse(_)) && ip < n {
                         fallthrough = Some(ip);
@@ -436,6 +731,13 @@ struct Gen<'a, 'b> {
     exit: Block,
     /// Bloc en cours vérifié d'un coup (profondeur et place de pile) : pas de garde par instruction.
     prechecked: bool,
+    /// Pile du bloc en cours : `sp` = `sp0 + d` (d connu à la compilation) ; bases d'adresses de
+    /// `sp0` et de `fp` (constants dans un bloc) ; `sp0 * 8`.
+    sp0: Value,
+    d: i64,
+    spbase: Value,
+    fpbase: Value,
+    sp0x8: Value,
     /// Accès aux octets (adresses quelconques, sans alignement).
     byte_flags: MemFlags,
     /// Valeurs connues au sommet de la pile dans le bloc en cours (aussi écrites en mémoire).
@@ -465,6 +767,11 @@ impl<'a, 'b> Gen<'a, 'b> {
             blocks: BTreeMap::new(),
             exit: Block::from_u32(0),
             prechecked: false,
+            sp0: dummy,
+            d: 0,
+            spbase: dummy,
+            fpbase: dummy,
+            sp0x8: dummy,
             cache: Vec::new(),
             block_end: 0,
             flags: MemFlags::trusted(),
@@ -521,7 +828,7 @@ impl<'a, 'b> Gen<'a, 'b> {
         self.b.switch_to_block(self.exit);
         let ps = self.b.block_params(self.exit).to_vec();
         let f = self.flags;
-        let sp = self.sp();
+        let sp = self.b.use_var(self.sp);
         let fp = self.fp();
         self.b.ins().store(f, sp, self.ctxp, OFF_SP);
         self.b.ins().store(f, fp, self.ctxp, OFF_FP);
@@ -540,16 +847,48 @@ impl<'a, 'b> Gen<'a, 'b> {
         };
         self.b.ins().iadd(self.mem, off)
     }
-    fn read_cell(&mut self, cell: Value) -> Value {
-        let a = self.cell_addr(cell);
-        self.b.ins().load(types::I64, self.flags, a, 0)
-    }
     fn write_cell(&mut self, cell: Value, v: Value) {
         let a = self.cell_addr(cell);
         self.b.ins().store(self.flags, v, a, 0);
     }
+    /// `sp` courant (valeur).
     fn sp(&mut self) -> Value {
-        self.b.use_var(self.sp)
+        if self.d == 0 {
+            self.sp0
+        } else {
+            self.b.ins().iadd_imm(self.sp0, self.d)
+        }
+    }
+    /// La variable `sp` reçoit le `sp` courant (avant une sortie ou un saut).
+    fn sync(&mut self) {
+        let v = self.sp();
+        self.b.def_var(self.sp, v);
+    }
+    /// Début d'un bloc : `sp`, `fp` et leurs bases relus.
+    fn start_state(&mut self) {
+        self.sp0 = self.b.use_var(self.sp);
+        self.d = 0;
+        self.sp0x8 = self.b.ins().ishl_imm(self.sp0, 3);
+        let o = self.offset_ptr(self.sp0x8);
+        self.spbase = self.b.ins().iadd(self.mem, o);
+        let fp = self.b.use_var(self.fp);
+        let f8 = self.b.ins().ishl_imm(fp, 3);
+        let o = self.offset_ptr(f8);
+        self.fpbase = self.b.ins().iadd(self.mem, o);
+    }
+    fn offset_ptr(&mut self, v: Value) -> Value {
+        if self.ptr == types::I64 {
+            v
+        } else {
+            self.b.ins().ireduce(self.ptr, v)
+        }
+    }
+    /// Cellule de pile `sp0 + d + off` (offset immédiat).
+    fn stack_load(&mut self, off: i64) -> Value {
+        self.b.ins().load(types::I64, self.flags, self.spbase, ((self.d + off) * 8) as i32)
+    }
+    fn stack_store(&mut self, off: i64, v: Value) {
+        self.b.ins().store(self.flags, v, self.spbase, ((self.d + off) * 8) as i32);
     }
     fn fp(&mut self) -> Value {
         self.b.use_var(self.fp)
@@ -566,6 +905,7 @@ impl<'a, 'b> Gen<'a, 'b> {
         let ipv = self.b.ins().iconst(types::I64, ip as i64);
         let r = self.b.ins().iconst(types::I64, EXIT_INTERP as i64);
         let exit = self.exit;
+        self.sync();
         self.b.ins().brif(cond, exit, &[ipv.into(), cd.into(), r.into()], cont, &[]);
         self.b.switch_to_block(cont);
     }
@@ -576,6 +916,7 @@ impl<'a, 'b> Gen<'a, 'b> {
         self.leave_to(ipv, countdown, code);
     }
     fn leave_to(&mut self, ip: Value, countdown: Value, code: u64) {
+        self.sync();
         let r = self.b.ins().iconst(types::I64, code as i64);
         let exit = self.exit;
         self.b.ins().jump(exit, &[ip.into(), countdown.into(), r.into()]);
@@ -611,20 +952,16 @@ impl<'a, 'b> Gen<'a, 'b> {
 
     /// Dépile (après `need`).
     fn pop(&mut self) -> Value {
-        let sp = self.sp();
-        let nsp = self.b.ins().iadd_imm(sp, -1);
-        self.b.def_var(self.sp, nsp);
+        self.d -= 1;
         match self.cache.pop() {
             Some(v) => v,
-            None => self.read_cell(nsp),
+            None => self.stack_load(0),
         }
     }
     /// Empile (après `room`).
     fn push(&mut self, v: Value) {
-        let sp = self.sp();
-        self.write_cell(sp, v);
-        let nsp = self.b.ins().iadd_imm(sp, 1);
-        self.b.def_var(self.sp, nsp);
+        self.stack_store(0, v);
+        self.d += 1;
         self.cache.push(v);
     }
     /// Valeur à `depth` sous le sommet (0 = sommet), sans dépiler (après `need`).
@@ -632,20 +969,18 @@ impl<'a, 'b> Gen<'a, 'b> {
         if depth < self.cache.len() {
             return self.cache[self.cache.len() - 1 - depth];
         }
-        let sp = self.sp();
-        let c = self.b.ins().iadd_imm(sp, -(depth as i64) - 1);
-        self.read_cell(c)
+        self.stack_load(-(depth as i64) - 1)
     }
 
     fn gen_block(&mut self, bl: &BlockInfo) {
         let blk = self.blocks[&bl.start];
         self.b.switch_to_block(blk);
         self.cache.clear();
+        self.start_state();
         self.block_end = bl.start + bl.len;
         if bl.len == 0 {
-            // bloc vide : l'instruction du début est rendue à l'interpréteur
-            let cd = self.b.use_var(self.countdown);
-            self.leave(bl.start, cd, EXIT_INTERP);
+            // bloc vide : l'instruction du début n'est pas compilée
+            self.gen_helper(bl.start);
             return;
         }
         // compte exact : le bloc entier ou l'interpréteur
@@ -665,9 +1000,18 @@ impl<'a, 'b> Gen<'a, 'b> {
         // au début du bloc et s'arrête à la bonne instruction)
         self.prechecked = false;
         self.block_end = bl.start + bl.len;
-        let (need, peak) = stack_needs(&self.code[bl.start as usize..(bl.start + bl.len) as usize]);
+        let (need, peak, neg) = stack_needs(&self.code[bl.start as usize..(bl.start + bl.len) as usize]);
         self.need(need, bl.start);
         self.room(peak, bl.start);
+        if neg > 0 {
+            // arguments lus (LoadLocal/StoreLocal négatifs) : un cadre (fp >= 3) qui en a assez
+            let fp = self.fp();
+            let z = self.b.ins().icmp_imm(IntCC::UnsignedLessThan, fp, 3);
+            self.guard_exit(z, bl.start);
+            let nargs = self.b.ins().load(types::I64, self.flags, self.fpbase, -8);
+            let bad = self.b.ins().icmp_imm(IntCC::UnsignedLessThan, nargs, neg as i64);
+            self.guard_exit(bad, bl.start);
+        }
         self.prechecked = true;
 
         let mut ip = bl.start;
@@ -683,14 +1027,60 @@ impl<'a, 'b> Gen<'a, 'b> {
         match bl.fallthrough {
             Some(next) => {
                 let t = self.target_block(next);
+                self.sync();
                 self.b.ins().jump(t, &[]);
             }
             None => {
-                // le bloc s'arrête avant une instruction non compilée : l'interpréteur la fait
-                let cd = self.b.use_var(self.countdown);
-                self.leave(end, cd, EXIT_INTERP);
+                // le bloc s'arrête avant une instruction non compilée
+                self.gen_helper(end);
             }
         }
+    }
+
+    /// Instruction non compilée à `ip` : par `jit_step` (sans quitter le code natif) si possible,
+    /// sinon sortie vers l'interpréteur. Après `jit_step`, on continue au bloc suivant si
+    /// l'exécution y est (pas de livraison d'interruption, pas de saut).
+    fn gen_helper(&mut self, ip: u64) {
+        let cd = self.b.use_var(self.countdown);
+        if (ip as usize) >= self.code.len() || !by_helper(&self.code[ip as usize]) {
+            self.leave(ip, cd, EXIT_INTERP);
+            return;
+        }
+        let f = self.flags;
+        self.sync();
+        let sp = self.sp();
+        let fp = self.fp();
+        self.b.ins().store(f, sp, self.ctxp, OFF_SP);
+        self.b.ins().store(f, fp, self.ctxp, OFF_FP);
+        self.b.ins().store(f, cd, self.ctxp, OFF_COUNTDOWN);
+        let ipv = self.b.ins().iconst(types::I64, ip as i64);
+        self.b.ins().store(f, ipv, self.ctxp, OFF_IP);
+        let fptr = self.b.ins().load(self.ptr, f, self.ctxp, OFF_STEP);
+        let mut sig = cranelift_codegen::ir::Signature::new(self.b.func.signature.call_conv);
+        sig.params.push(AbiParam::new(self.ptr));
+        sig.returns.push(AbiParam::new(types::I64));
+        let sigref = self.b.import_signature(sig);
+        let inst = self.b.ins().call_indirect(sigref, fptr, &[self.ctxp]);
+        let code = self.b.inst_results(inst)[0];
+        let ipnow = self.b.ins().load(types::I64, f, self.ctxp, OFF_IP);
+        let here = self.b.ins().icmp_imm(IntCC::Equal, ipnow, (ip + 1) as i64);
+        let disp = self.b.ins().icmp_imm(IntCC::Equal, code, EXIT_DISPATCH as i64);
+        let ok = self.b.ins().band(here, disp);
+        let cont = self.b.create_block();
+        let up = self.b.create_block();
+        self.b.ins().brif(ok, cont, &[], up, &[]);
+        self.b.switch_to_block(up);
+        self.b.ins().return_(&[code]);
+        self.b.switch_to_block(cont);
+        let nsp = self.b.ins().load(types::I64, f, self.ctxp, OFF_SP);
+        let nfp = self.b.ins().load(types::I64, f, self.ctxp, OFF_FP);
+        let ncd = self.b.ins().load(types::I64, f, self.ctxp, OFF_COUNTDOWN);
+        self.b.def_var(self.sp, nsp);
+        self.b.def_var(self.fp, nfp);
+        self.b.def_var(self.countdown, ncd);
+        self.cache.clear();
+        let next = self.target_block(ip + 1);
+        self.b.ins().jump(next, &[]);
     }
 
     fn target_block(&mut self, ip: u64) -> Block {
@@ -776,11 +1166,11 @@ impl<'a, 'b> Gen<'a, 'b> {
                 let bv = self.peek(0);
                 let av = self.peek(1);
                 let zero = self.b.ins().icmp_imm(IntCC::Equal, bv, 0);
-                self.guard_exit(zero, ip);
                 let m1 = self.b.ins().icmp_imm(IntCC::Equal, bv, -1);
                 let min = self.b.ins().icmp_imm(IntCC::Equal, av, i64::MIN);
                 let of = self.b.ins().band(m1, min);
-                self.guard_exit(of, ip);
+                let bad = self.b.ins().bor(zero, of);
+                self.guard_exit(bad, ip);
                 let r = if i == Div {
                     self.b.ins().sdiv(av, bv)
                 } else {
@@ -852,6 +1242,7 @@ impl<'a, 'b> Gen<'a, 'b> {
                     return true;
                 }
                 let tb = self.target_block(t);
+                self.sync();
                 self.b.ins().jump(tb, &[]);
                 return true;
             }
@@ -866,6 +1257,7 @@ impl<'a, 'b> Gen<'a, 'b> {
                 let c = self.pop();
                 let tb = self.target_block(t);
                 let fb = self.target_block(ip + 1);
+                self.sync();
                 if matches!(i, JmpIfTrue(_)) {
                     self.b.ins().brif(c, tb, &[], fb, &[]);
                 } else {
@@ -883,10 +1275,9 @@ impl<'a, 'b> Gen<'a, 'b> {
                 }
                 self.room(k, ip);
                 let sp = self.sp();
+                let z = self.b.ins().iconst(types::I64, 0);
                 for j in 0..k.min(16) {
-                    let c = self.b.ins().iadd_imm(sp, j as i64);
-                    let z = self.b.ins().iconst(types::I64, 0);
-                    self.write_cell(c, z);
+                    self.stack_store(j as i64, z);
                 }
                 if k > 16 {
                     // boucle de mise à zéro
@@ -907,31 +1298,23 @@ impl<'a, 'b> Gen<'a, 'b> {
                     self.b.ins().jump(head, &[nx.into()]);
                     self.b.switch_to_block(done);
                 }
-                let nsp = self.b.ins().iadd_imm(sp, k as i64);
-                self.b.def_var(self.sp, nsp);
+                self.d += k as i64;
                 self.cache.clear();
             }
             Free(k) => {
                 self.need(k, ip);
-                let sp = self.sp();
-                let nsp = self.b.ins().iadd_imm(sp, -(k as i64));
-                self.b.def_var(self.sp, nsp);
+                self.d -= k as i64;
                 let keep = self.cache.len().saturating_sub(k as usize);
                 self.cache.truncate(keep);
             }
             LoadLocal(k) => {
-                self.room(1, ip);
-                let a = self.local_addr(k, ip);
-                let v = self.read_cell(a);
+                // bornes vérifiées pour tout le bloc (`stack_needs`) : cellule fp + k (ou argument)
+                let v = self.b.ins().load(types::I64, self.flags, self.fpbase, (local_offset(k) * 8) as i32);
                 self.push(v);
             }
             StoreLocal(k) => {
-                self.need(1, ip);
-                // l'adresse est validée avant de toucher à la pile (l'interpréteur dépile d'abord,
-                // mais une erreur arrête tout : l'état d'avant suffit)
-                let a = self.local_addr_after_pop(k, ip);
                 let v = self.pop();
-                self.write_cell(a, v);
+                self.b.ins().store(self.flags, v, self.fpbase, (local_offset(k) * 8) as i32);
                 // une valeur du cache peut désigner cette cellule : on l'oublie
                 self.cache.clear();
             }
@@ -1004,16 +1387,22 @@ impl<'a, 'b> Gen<'a, 'b> {
                 }
                 self.need(nargs, ip);
                 self.room(3, ip);
-                let ret = self.b.ins().iconst(types::I64, (ip + 1) as i64);
-                let fp = self.fp();
-                let nv = self.b.ins().iconst(types::I64, nargs as i64);
-                self.push(ret);
-                self.push(fp);
-                self.push(nv);
-                let sp = self.sp();
-                self.b.def_var(self.fp, sp);
-                let cd = self.b.use_var(self.countdown);
-                self.leave(addr, cd, EXIT_DISPATCH);
+                self.push_frame(ip, nargs);
+                let target = self.b.ins().iconst(types::I64, addr as i64);
+                self.native_call(target, ip);
+                return true;
+            }
+            CallIndirect { nargs } => {
+                self.need(nargs + 1, ip);
+                // cible dans le code (sinon BadJump : interpréteur), après le dépilement
+                let target = self.peek(0);
+                let len = self.b.ins().iconst(types::I64, n as i64);
+                let bad = self.b.ins().icmp(IntCC::UnsignedGreaterThanOrEqual, target, len);
+                self.guard_exit(bad, ip);
+                self.pop();
+                self.room(3, ip);
+                self.push_frame(ip, nargs);
+                self.native_call(target, ip);
                 return true;
             }
             Ret(k) => {
@@ -1025,88 +1414,130 @@ impl<'a, 'b> Gen<'a, 'b> {
         false
     }
 
+    /// Cadre d'appel : `[ret_ip][old_fp][nargs]`, fp = sp.
+    fn push_frame(&mut self, ip: u64, nargs: u64) {
+        let ret = self.b.ins().iconst(types::I64, (ip + 1) as i64);
+        let fp = self.fp();
+        let nv = self.b.ins().iconst(types::I64, nargs as i64);
+        self.push(ret);
+        self.push(fp);
+        self.push(nv);
+        let sp = self.sp();
+        self.b.def_var(self.fp, sp);
+    }
+
+    /// Appel de la cible (cadre déjà construit) : directement si elle a une entrée native et que
+    /// la profondeur le permet, sinon par le trampoline. Au retour : si l'appelé est revenu juste
+    /// après l'appel, on continue ici ; sinon sa sortie remonte telle quelle (état dans ctx).
+    fn native_call(&mut self, target: Value, ip: u64) {
+        let f = self.flags;
+        let cd = self.b.use_var(self.countdown);
+        let tlen = self.b.ins().load(types::I64, f, self.ctxp, OFF_TABLE_LEN);
+        let inside = self.b.ins().icmp(IntCC::UnsignedLessThan, target, tlen);
+        let lookup = self.b.create_block();
+        let tramp = self.b.create_block();
+        self.b.ins().brif(inside, lookup, &[], tramp, &[]);
+        // pas d'entrée native connue : trampoline
+        self.b.switch_to_block(tramp);
+        let cdt = self.b.use_var(self.countdown);
+        self.leave_to(target, cdt, EXIT_DISPATCH);
+        self.b.switch_to_block(lookup);
+        let table = self.b.ins().load(self.ptr, f, self.ctxp, OFF_TABLE);
+        let off = self.b.ins().ishl_imm(target, 4);
+        let off = if self.ptr == types::I64 {
+            off
+        } else {
+            self.b.ins().ireduce(self.ptr, off)
+        };
+        let ent = self.b.ins().iadd(table, off);
+        let fptr = self.b.ins().load(self.ptr, f, ent, 0);
+        let none = self.b.ins().icmp_imm(IntCC::Equal, fptr, 0);
+        let depth = self.b.ins().load(types::I64, f, self.ctxp, OFF_DEPTH);
+        let deep = self.b.ins().icmp_imm(IntCC::SignedGreaterThanOrEqual, depth, MAX_DEPTH);
+        let no = self.b.ins().bor(none, deep);
+        let call = self.b.create_block();
+        self.b.ins().brif(no, tramp, &[], call, &[]);
+        self.b.switch_to_block(call);
+        let sp = self.sp();
+        let fp = self.fp();
+        self.b.ins().store(f, sp, self.ctxp, OFF_SP);
+        self.b.ins().store(f, fp, self.ctxp, OFF_FP);
+        self.b.ins().store(f, cd, self.ctxp, OFF_COUNTDOWN);
+        self.b.ins().store(f, target, self.ctxp, OFF_IP);
+        let d1 = self.b.ins().iadd_imm(depth, 1);
+        self.b.ins().store(f, d1, self.ctxp, OFF_DEPTH);
+        let blk = self.b.ins().load(types::I64, f, ent, 8);
+        let mut sig = cranelift_codegen::ir::Signature::new(self.b.func.signature.call_conv);
+        sig.params.push(AbiParam::new(self.ptr));
+        sig.params.push(AbiParam::new(types::I64));
+        sig.returns.push(AbiParam::new(types::I64));
+        let sigref = self.b.import_signature(sig);
+        let inst = self.b.ins().call_indirect(sigref, fptr, &[self.ctxp, blk]);
+        let code = self.b.inst_results(inst)[0];
+        self.b.ins().store(f, depth, self.ctxp, OFF_DEPTH);
+        let ipnow = self.b.ins().load(types::I64, f, self.ctxp, OFF_IP);
+        let back = self.b.ins().icmp_imm(IntCC::Equal, ipnow, (ip + 1) as i64);
+        let disp = self.b.ins().icmp_imm(IntCC::Equal, code, EXIT_DISPATCH as i64);
+        let ok = self.b.ins().band(back, disp);
+        let cont = self.b.create_block();
+        let up = self.b.create_block();
+        self.b.ins().brif(ok, cont, &[], up, &[]);
+        // l'appelé est sorti ailleurs : sa sortie remonte (état déjà dans ctx)
+        self.b.switch_to_block(up);
+        self.b.ins().return_(&[code]);
+        // retour ici : état relu, suite au bloc d'après l'appel
+        self.b.switch_to_block(cont);
+        let nsp = self.b.ins().load(types::I64, f, self.ctxp, OFF_SP);
+        let nfp = self.b.ins().load(types::I64, f, self.ctxp, OFF_FP);
+        let ncd = self.b.ins().load(types::I64, f, self.ctxp, OFF_COUNTDOWN);
+        self.b.def_var(self.sp, nsp);
+        self.b.def_var(self.fp, nfp);
+        self.b.def_var(self.countdown, ncd);
+        self.cache.clear();
+        let next = self.target_block(ip + 1);
+        self.b.ins().jump(next, &[]);
+    }
+
     fn gen_ret(&mut self, k: u64, ip: u64) {
         let fp = self.fp();
         // fp == 0 (NoFrame), cadre d'interruption, fp < 3 : interpréteur
         let z = self.b.ins().icmp_imm(IntCC::UnsignedLessThan, fp, 3);
-        self.guard_exit(z, ip);
-        let fp = self.fp();
         let irq = self.b.ins().load(types::I64, self.flags, self.ctxp, OFF_IRQ);
         let is_irq = self.b.ins().icmp(IntCC::Equal, fp, irq);
-        self.guard_exit(is_irq, ip);
-        self.need(k, ip);
-        let fp = self.fp();
-        let c1 = self.b.ins().iadd_imm(fp, -1);
-        let nargs = self.read_cell(c1);
-        let c2 = self.b.ins().iadd_imm(fp, -2);
-        let old_fp = self.read_cell(c2);
-        let c3 = self.b.ins().iadd_imm(fp, -3);
-        let ret_ip = self.read_cell(c3);
+        let bad0 = self.b.ins().bor(z, is_irq);
+        self.guard_exit(bad0, ip);
+        let f = self.flags;
+        let nargs = self.b.ins().load(types::I64, f, self.fpbase, -8);
+        let old_fp = self.b.ins().load(types::I64, f, self.fpbase, -16);
+        let ret_ip = self.b.ins().load(types::I64, f, self.fpbase, -24);
         // nargs <= fp - 3 (sinon cadre abîmé : interpréteur)
         let lim = self.b.ins().iadd_imm(fp, -3);
         let bad = self.b.ins().icmp(IntCC::UnsignedGreaterThan, nargs, lim);
         self.guard_exit(bad, ip);
-        let fp = self.fp();
-        let base = self.b.ins().iadd_imm(fp, -3);
-        let new_sp = self.b.ins().isub(base, nargs);
+        let new_sp = self.b.ins().isub(lim, nargs);
         // valeurs rendues : de sp-k..sp vers new_sp.. (vers le bas : copie croissante)
-        let sp = self.sp();
         let mut vals = Vec::new();
         for j in 0..k {
             let off = k - j;
             let v = if (off as usize) <= self.cache.len() {
                 self.cache[self.cache.len() - off as usize]
             } else {
-                let c = self.b.ins().iadd_imm(sp, -(off as i64));
-                self.read_cell(c)
+                self.stack_load(-(off as i64))
             };
             vals.push(v);
         }
+        let n8 = self.b.ins().ishl_imm(new_sp, 3);
+        let o = self.offset_ptr(n8);
+        let base = self.b.ins().iadd(self.mem, o);
         for (j, v) in vals.iter().enumerate() {
-            let c = self.b.ins().iadd_imm(new_sp, j as i64);
-            self.write_cell(c, *v);
+            self.b.ins().store(f, *v, base, (j * 8) as i32);
         }
         let fsp = self.b.ins().iadd_imm(new_sp, k as i64);
-        self.b.def_var(self.sp, fsp);
+        self.sp0 = fsp;
+        self.d = 0;
         self.b.def_var(self.fp, old_fp);
         self.cache.clear();
         self.leave_dyn(ret_ip, EXIT_DISPATCH);
-    }
-
-    /// Cellule de `LoadLocal(k)` (validée : k >= 0 : fp + k < sp ; k < 0 : fp != 0, |k| <= nargs).
-    fn local_addr(&mut self, k: i64, ip: u64) -> Value {
-        let fp = self.fp();
-        if k >= 0 {
-            let a = self.b.ins().iadd_imm(fp, k);
-            let sp = self.sp();
-            let bad = self.b.ins().icmp(IntCC::UnsignedGreaterThanOrEqual, a, sp);
-            self.guard_exit(bad, ip);
-            a
-        } else {
-            let z = self.b.ins().icmp_imm(IntCC::UnsignedLessThan, fp, 3);
-            self.guard_exit(z, ip);
-            let fp = self.fp();
-            let c1 = self.b.ins().iadd_imm(fp, -1);
-            let nargs = self.read_cell(c1);
-            let bad = self.b.ins().icmp_imm(IntCC::UnsignedLessThan, nargs, k.unsigned_abs() as i64);
-            self.guard_exit(bad, ip);
-            let fp = self.fp();
-            self.b.ins().iadd_imm(fp, -3 - k.unsigned_abs() as i64)
-        }
-    }
-    /// Même chose pour `StoreLocal` : l'interpréteur valide après avoir dépilé la valeur (sp - 1).
-    fn local_addr_after_pop(&mut self, k: i64, ip: u64) -> Value {
-        if k >= 0 {
-            let fp = self.fp();
-            let a = self.b.ins().iadd_imm(fp, k);
-            let sp = self.sp();
-            let sp1 = self.b.ins().iadd_imm(sp, -1);
-            let bad = self.b.ins().icmp(IntCC::UnsignedGreaterThanOrEqual, a, sp1);
-            self.guard_exit(bad, ip);
-            a
-        } else {
-            self.local_addr(k, ip)
-        }
     }
 
     /// `addr + w <= sp * 8` (sp d'avant l'instruction, moins `pops` valeurs dépilées d'abord).
@@ -1114,13 +1545,11 @@ impl<'a, 'b> Gen<'a, 'b> {
         self.check_below_sp_minus(a, w, 1, ip)
     }
     fn check_below_sp_minus(&mut self, a: Value, w: u64, pops: i64, ip: u64) {
-        let sp = self.sp();
-        let spp = self.b.ins().iadd_imm(sp, -pops);
-        let limit = self.b.ins().ishl_imm(spp, 3);
+        let limit = self.b.ins().iadd_imm(self.sp0x8, (self.d - pops) * 8);
         let wv = self.b_iconst(w as i64);
         let (end, of) = self.b.ins().uadd_overflow(a, wv);
-        self.guard_exit(of, ip);
-        let bad = self.b.ins().icmp(IntCC::UnsignedGreaterThan, end, limit);
+        let above = self.b.ins().icmp(IntCC::UnsignedGreaterThan, end, limit);
+        let bad = self.b.ins().bor(of, above);
         self.guard_exit(bad, ip);
     }
     fn b_iconst(&mut self, v: i64) -> Value {
@@ -1143,11 +1572,16 @@ impl Vm {
         self.set_jit_threshold(on, DEFAULT_THRESHOLD)
     }
     pub fn set_jit_threshold(&mut self, on: bool, threshold: u32) -> bool {
+        self.set_jit_options(on, threshold, true)
+    }
+    /// `background` : compilation dans un fil à part (la VM interprète en attendant) ; sinon dans
+    /// ce fil, au moment où l'entrée devient chaude (tests : le code natif sert tout de suite).
+    pub fn set_jit_options(&mut self, on: bool, threshold: u32, background: bool) -> bool {
         if !on {
             self.jit = None;
             return true;
         }
-        self.jit = Jit::new(threshold.max(1)).map(Box::new);
+        self.jit = Jit::new(threshold.max(1), background).map(Box::new);
         self.jit.is_some()
     }
     /// Réglage par l'environnement : `VM_JIT=1` active le JIT (`0` : le coupe), `VM_JIT_THRESHOLD`
@@ -1158,7 +1592,8 @@ impl Vm {
                 .ok()
                 .and_then(|t| t.parse().ok())
                 .unwrap_or(DEFAULT_THRESHOLD);
-            self.set_jit_threshold(v != "0", t);
+            let background = std::env::var("VM_JIT_SYNC").is_err();
+            self.set_jit_options(v != "0", t, background);
         }
     }
     pub fn jit_enabled(&self) -> bool {
@@ -1184,10 +1619,18 @@ impl Vm {
             ip: 0,
             countdown: 0,
             irq_fp: u64::MAX,
+            table: std::ptr::null(),
+            table_len: 0,
+            depth: 0,
+            vm: std::ptr::null_mut(),
+            step_fn: jit_step as *const () as usize,
         };
         loop {
-            let entry = match &self.jit {
-                Some(j) => j.entry(self.ip),
+            let entry = match &mut self.jit {
+                Some(j) => {
+                    j.poll(self.code.len());
+                    j.entry(self.ip)
+                }
                 None => return self.run_interp(),
             };
             if let Some((f, block)) = entry {
@@ -1198,6 +1641,11 @@ impl Vm {
                 ctx.ip = self.ip;
                 ctx.countdown = self.countdown;
                 ctx.irq_fp = self.irq_fps.last().copied().unwrap_or(u64::MAX);
+                let (t, tl) = self.jit.as_ref().unwrap().table();
+                ctx.table = t;
+                ctx.table_len = tl;
+                ctx.depth = 0;
+                ctx.vm = self as *mut Vm;
                 // SAFETY: code produit par `Jit::emit` pour ce code et cette mémoire ; il ne lit et
                 // n'écrit qu'après les vérifications de bornes de la VM (mmap stable).
                 let code = unsafe { native(&mut ctx, block as u64) };
@@ -1208,6 +1656,9 @@ impl Vm {
                 if let Some(j) = &mut self.jit {
                     j.stats.native_calls += 1;
                 }
+                if code == EXIT_STOP {
+                    return self.jit_stop.take().unwrap_or(Ok(()));
+                }
                 if code == EXIT_DISPATCH {
                     self.jit_note(self.ip);
                     continue;
@@ -1217,8 +1668,17 @@ impl Vm {
             // entrées chaudes : cibles d'appels, points de retour, cibles des sauts arrière
             let before = self.ip;
             let instr = self.code.get(before as usize).copied();
+            if let Some(j) = &mut self.jit {
+                j.stats.interp_steps += 1;
+                if j.detailed {
+                    let k = instr
+                        .map(|i| format!("{i:?}").split(['(', ' ', '{']).next().unwrap_or("").to_string())
+                        .unwrap_or_default();
+                    *j.stats.exits.entry(k).or_default() += 1;
+                }
+            }
             if self.step()? == super::Status::Halted {
-                if std::env::var_os("VM_JIT_STATS").is_some() {
+                if self.jit.as_ref().is_some_and(|j| j.detailed) {
                     eprintln!("jit: {:?}", self.jit.as_ref().map(|j| &j.stats));
                 }
                 return Ok(());

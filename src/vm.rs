@@ -106,6 +106,8 @@ pub struct Vm {
     image_notes: Vec<String>,
     /// JIT des instructions (`jit`, `set_jit`) : utilisé par `run` seulement.
     jit: Option<Box<jit::Jit>>,
+    /// Arrêt (`Halt` ou erreur) d'une instruction exécutée depuis le code natif (`jit::jit_step`).
+    jit_stop: Option<Result<(), VmError>>,
 }
 
 /// Service de compilation à l'exécution (`fs::LISP_COMPILE`, mis en place par `Compiled::vm`,
@@ -210,6 +212,7 @@ impl Vm {
             image: None,
             image_notes: Vec::new(),
             jit: None,
+            jit_stop: None,
         })
     }
 

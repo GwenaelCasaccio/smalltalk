@@ -21,7 +21,8 @@ fn run(name: &str, src: &str, jit: Option<u32>) -> (Run, Option<vm::vm::jit::Jit
     let compiled = compile_named(&[(name, src)], &opts).unwrap_or_else(|e| panic!("{name}: {e}"));
     let mut m = compiled.vm(1 << 16).unwrap();
     if let Some(t) = jit {
-        assert!(m.set_jit_threshold(true, t), "JIT indisponible");
+        // compilation dans ce fil : le code natif sert dès le seuil (couverture déterministe)
+        assert!(m.set_jit_options(true, t, false), "JIT indisponible");
     }
     let result = m.run().map_err(|e| format!("{e:?} at {}", m.ip()));
     let stats = m.jit_stats();
