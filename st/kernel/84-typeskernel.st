@@ -13,6 +13,17 @@
 
 Object subclass: TypeDeclarations [
   declareIn: anEnvironment [ ^self subclassResponsibility ]
+  "rétablit les signatures déclarées pour une classe (après l'oubli de ses annotations) : les
+   déclarations sont rejouées dans un environnement neuf, celles de cette classe recopiées"
+  redeclare: aName in: anEnvironment [
+    | fresh info |
+    fresh := TypeEnvironment new.
+    self declareIn: fresh.
+    info := fresh classInfo: aName.
+    info isNil ifTrue: [^self].
+    #(false true) do: [:m | (info sigs: m) keysAndValuesDo: [:k :sig |
+      ((anEnvironment ensureClass: aName) declaredSigFor: k meta: m) isNil ifTrue: [anEnvironment declareSig: sig in: aName meta: m]]]
+  ]
   "toutes les déclarations du système, dans l'ordre de leur nom"
   TypeDeclarations class >> all [
     ^(self allSubclasses asArray sort: [:a :b | a name <= b name]; yourself) collect: [:c | c new]

@@ -785,7 +785,7 @@ Object subclass: Browser [
     err isNil ifFalse: [desktop message: 'Erreur : ', err messageText. ^nil].
     self refreshSelectors.
     selList selectItem: m selector.
-    desktop message: 'Compilé : ', m printString , (self warningText: m warnings).
+    desktop message: 'Compilé : ', m printString , (self warningText: m warnings) , (self typeText: m).
     ^m
   ]
   warningText: names [
@@ -877,6 +877,8 @@ Object subclass: Browser [
     sel := selList selectedItem.
     sel isNil ifFalse: [MethodList openIn: desktop title: 'Implementors de ', sel methods: (env implementorsOf: sel)]
   ]
+  "problèmes de types ajoutés au message de compilation (redéfini par 94-typestools.st)"
+  typeText: aMethodMirror [ ^'' ]
   menuEntries [
     | r |
     r := OrderedCollection new.
@@ -887,6 +889,8 @@ Object subclass: Browser [
       r add: 'Vérifier le modèle' -> [self verifyModel];
         add: 'Différences avec le système vivant' -> [self showDifferences];
         add: 'Bootstrap (écrire et essayer)…' -> [self bootstrap]].
+    r add: 'Vérifier les types de la classe' -> [self typeCheckClass].
+    env isLive ifFalse: [r add: 'Vérifier les types du modèle' -> [self typeCheckModel]].
     r add: 'Supprimer la méthode' -> [self removeSelected];
       add: 'Supprimer la classe…' -> [self removeClassSelected];
       add: 'Précédent (Alt-,)' -> [self back];
@@ -906,6 +910,8 @@ Object subclass: Browser [
         add: 'Ouvrir un changeset…' -> [self openChangeset]].
     ^r asArray
   ]
+  "problèmes de types ajoutés au message de compilation (94-typestools.st)"
+  typeText: aMethodMirror [ ^'' ]
   "modèle de méthode dans le panneau (Ctrl-S l'ajoute à la classe choisie)"
   newMethod [
     current isNil ifTrue: [^desktop message: 'Choisir une classe'].

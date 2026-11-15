@@ -23,7 +23,13 @@
  compris par un littéral, un self connu…)."
 
 Object subclass: TypeProblem [
-  | line message method |
+  | line message method methodClass selector |
+  "classe (ou métaclasse) et sélecteur de la méthode vérifiée (checkClass:)"
+  methodClass [ ^methodClass ]
+  selector [ ^selector ]
+  methodClass: aBehavior selector: aSymbol [ methodClass := aBehavior. selector := aSymbol ]
+  shellString [ ^self printString ]
+  displayString [ ^self printString ]
   TypeProblem class >> line: n message: aString [ ^self new setLine: n message: aString ]
   setLine: n message: aString [ line := n. message := aString ]
   line [ ^line ]
@@ -71,14 +77,28 @@ TypeEnvironment extend [
       side selectorsAndMethodsDo: [:sel :m | | src |
         src := m source.
         (src notNil and: [TypeChecker mayHaveTypes: src]) ifTrue: [
-          [TypeChecker declareFrom: (StParser new parseMethod: src) in: aClass name meta: side isMeta env: self]
+          [| s |
+            s := TypeChecker sigOf: (StParser new parseMethod: src).
+            s isNil ifFalse: [
+              self declareSig: s in: aClass name meta: side isMeta.
+              (self annotationSigs at: aClass name asString ifAbsentPut: [OrderedCollection new]) add: {side isMeta. s selector}]]
             on: Error do: [:e | nil]]]].
     (aClass class includesSelector: #classTypes) ifTrue: [
       [TypeChecker declareClassPragmas: (StParser new parseMethod: (aClass class sourceCodeAt: #classTypes)) pragmas in: aClass name env: self]
         on: Error do: [:e | nil]]
   ]
-  forgetAnnotationsOf: aClass [ self annotated remove: aClass name ifAbsent: [nil] ]
+  "oublie ce qui a été lu des pragmas de la classe (relu au prochain loadAnnotationsOf:) : les
+   signatures relevées sont retirées (une déclaration à part reste)"
+  forgetAnnotationsOf: aClass [
+    | info |
+    self annotated remove: aClass name ifAbsent: [nil].
+    info := classes at: aClass name asString ifAbsent: [nil].
+    (self annotationSigs removeKey: aClass name asString ifAbsent: [#()]) do: [:p |
+      info isNil ifFalse: [(info sigs: (p at: 1)) removeKey: (p at: 2) ifAbsent: [nil]]].
+    Standard == self ifTrue: [TypeDeclarations all do: [:d | d redeclare: aClass name asString in: self]]
+  ]
   annotated [ ^annotated ifNil: [annotated := Set new] ]
+  annotationSigs [ ^annotationSigs ifNil: [annotationSigs := Dictionary new] ]
 ]
 
 TypeEnvironment extend [
@@ -112,6 +132,8 @@ TyClassInfo extend [
 
 Object subclass: TypeChecker [
   | env ctx selfType className meta returnType problems bindings facts assigned methodName |
+  "vérification au Ctrl-S du Browser (TypeChecker enabled:, 94-typestools.st)"
+  Enabled := true.
   "--- entrées"
   "problèmes d'une méthode (source) de la classe (ou métaclasse) aClass"
   TypeChecker class >> checkMethod: aString in: aClass [ ^self checkMethod: aString in: aClass env: TypeEnvironment standard ]
@@ -133,7 +155,7 @@ Object subclass: TypeChecker [
       (side selectors asArray sort; yourself) do: [:sel | | src |
         src := side sourceCodeAt: sel.
         src isNil ifFalse: [
-          (self checkMethod: src in: side env: anEnv) do: [:p | p method: side name , '>>' , sel. r add: p]]]].
+          (self checkMethod: src in: side env: anEnv) do: [:p | p method: side name , '>>' , sel; methodClass: side selector: sel. r add: p]]]].
     ^r asArray
   ]
   "problèmes d'un texte source (classes GNU, Eval) vérifié sans être chargé : ses classes et leurs

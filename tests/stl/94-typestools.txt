@@ -1,0 +1,34 @@
+TtShop : 1 problème(s) de types
+TtShop : 1 problème(s) de types
+  TtShop>>bad ligne 1 : Integer ne comprend pas #,
+1
+TtShop>>total: : aucun problème de types
+TtShop>>bad : 1 problème(s) de types
+  ligne 1 : Integer ne comprend pas #,
+source : 1 problème(s) de types
+  Q>>f ligne 1 : Integer ne comprend pas #foo
+q.st : 1 problème(s) de types
+  Q2>>g: ligne 1 : String ne comprend pas #+
+false
+'typecheck: no class 'Zork''
+'typecheck: Class>>selector expected'
+true
+TtShop>>total: : 1 problème(s) de types
+  ligne 1 : String ne comprend pas #*
+TtShop>>total: : aucun problème de types
+size -> Integer
+TtShop>>twice
+'Compilé : TtShop>>twice — types : ligne 1 : Integer ne comprend pas #,'
+TtShop>>thrice
+'Compilé : TtShop>>thrice'
+30
+'Compilé : TtShop>>quad'
+true
+false
+'3 problème(s) de types dans 3 méthode(s)'
+'Types : TtShop (3)'
+('Mx>>a ligne 1 : résultat String : Integer attendu' 'Mx>>c ligne 1 : Integer ne comprend pas #,' )
+Mx>>a
+false
+true
+'2 problème(s) de types dans 2 méthode(s)'
