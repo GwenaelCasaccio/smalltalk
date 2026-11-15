@@ -52,3 +52,13 @@ Eval [
   #(1 - 2) printNl.
   #(a -5 #(-6 7)) printNl
 ]
+Eval [
+  "un intervalle est immuable : at:put: et ce qui en dépend refusent clairement"
+  ([(1 to: 3) at: 1 put: 5] on: Error do: [:e | e messageText]) printNl.
+  ([(3 to: 1 by: -1) sort] on: Error do: [:e | e messageText]) printNl.
+  ([(1 to: 3) atAllPut: 0] on: Error do: [:e | e messageText]) printNl.
+  ((3 to: 1 by: -1) asArray sort; yourself) printNl.
+  ((Array new: 3) atAllPut: 7; yourself) printNl.
+  ([#(1 2) copy add: 3] on: Error do: [:e | e messageText]) printNl.
+  (Object new respondsTo: #shouldNotImplement) printNl
+]

@@ -84,7 +84,7 @@ TypeDeclarations subclass: KernelTypes [
       'respondsTo: Symbol -> Boolean' 'isString -> Boolean' 'isSymbol -> Boolean' 'isNumber -> Boolean' 'isInteger -> Boolean'
       'isCharacter -> Boolean' 'isArray -> Boolean' 'isClass -> Boolean'
       'printString -> String' 'displayString -> String' 'printOn: Stream -> self' 'printNl -> self' 'displayNl -> self'
-      'copy -> self' 'shallowCopy -> self' 'yourself -> self' 'error: String -> never' 'subclassResponsibility -> never'
+      'copy -> self' 'shallowCopy -> self' 'yourself -> self' 'error: String -> never' 'subclassResponsibility -> never' 'shouldNotImplement -> never'
       'halt -> self' 'perform: Symbol -> any' 'perform: Symbol with: any -> any' 'instVarAt: Integer -> any'
       'instVarAt: Integer put: any -> any' 'basicSize -> Integer' 'basicAt: Integer -> any' 'basicAt: Integer put: any -> any'
       'ifNil: [any] -> any' 'ifNotNil: [:self | any] -> any' 'ifNil: [any] ifNotNil: [:self | any] -> any' 'assert: Boolean -> self').
@@ -149,7 +149,7 @@ TypeDeclarations subclass: KernelTypes [
       'asArray -> Array<T>' 'asOrderedCollection -> OrderedCollection<T>' 'do: [:T | any] separatedBy: [any] -> self'
       'max -> T' 'min -> T').
     env class: 'SequenceableCollection<T>' super: 'Collection<T>' sigs: #('first -> T' 'last -> T' ', SequenceableCollection<T> -> SequenceableCollection<T>'
-      'at: Integer -> T' 'indexOf: any -> Integer' 'copyFrom: Integer to: Integer -> SequenceableCollection<T>'
+      'at: Integer -> T' 'at: Integer put: T -> T' 'indexOf: any -> Integer' 'copyFrom: Integer to: Integer -> SequenceableCollection<T>'
       'reversed -> SequenceableCollection<T>' 'reverse -> SequenceableCollection<T>'
       'doWithIndex: [:T :Integer | any] -> self' 'keysAndValuesDo: [:Integer :T | any] -> self' 'reverseDo: [:T | any] -> self'
       '<E> with: SequenceableCollection<E> do: [:T :E | any] -> self' 'sort -> self' 'sort: [:T :T | Boolean] -> self'

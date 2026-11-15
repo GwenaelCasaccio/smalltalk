@@ -169,7 +169,6 @@ ArrayedCollection extend [
   at: i [ ^self basicAt: i ]
   at: i put: v [ ^self basicAt: i put: v ]
   add: x [ ^self shouldNotImplement ]
-  shouldNotImplement [ ^self error: 'This method should not be called for instances of this class' ]
 ]
 
 ArrayedCollection class extend [
@@ -200,6 +199,8 @@ Array extend [
 ]
 
 Interval extend [
+  "un intervalle est immuable : at:put: (donc atAllPut:, sort:, primReplaceFrom:…) refusé"
+  at: i put: v [ ^self shouldNotImplement ]
   collect: aBlock [
     | r |
     r := OrderedCollection new.

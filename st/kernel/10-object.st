@@ -125,6 +125,8 @@ Object extend [
   error: aString [ ^self primError: aString ]
   halt [ ^self error: 'halt called' ]
   subclassResponsibility [ ^self error: 'This method is a subclass responsibility' ]
+  "message que la classe refuse (collection immuable…)"
+  shouldNotImplement [ ^self error: 'This method should not be called for instances of this class' ]
   doesNotUnderstand: aMessage [ ^self primDnu: aMessage ]
   assert: aBoolean [ aBoolean ifFalse: [^self error: 'Assertion failed'] ]
 ]

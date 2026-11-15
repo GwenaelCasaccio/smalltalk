@@ -33,3 +33,10 @@ OrderedCollection (1 4 7 10 )
 (1 -1 2 )
 (1 #- 2 )
 (#a -5 (-6 7 ) )
+'This method should not be called for instances of this class'
+'This method should not be called for instances of this class'
+'This method should not be called for instances of this class'
+(1 2 3 )
+(7 7 7 )
+'This method should not be called for instances of this class'
+true

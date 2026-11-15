@@ -31,7 +31,7 @@ ligne 1 : argument 1 de #deposit: : String au lieu de Integer
 ligne 1 : syntaxe : expression expected
 (aucun)
 5
-ligne 1 : self (Interval) ne comprend pas #at:put:
+(aucun)
 ligne 1 : self (Collection) ne comprend pas #nope
 (aucun)
 (aucun)
@@ -41,4 +41,4 @@ ligne 1 : la méthode rend self (TcAccount) au lieu de Integer
 (aucun)
 ligne 1 : résultat self : TcAccount attendu
 ligne 1 : ShellLine class ne comprend pas #text:object:from:to:max:
-(#Behavior->0 #Collection->0 #SequenceableCollection->3 #OrderedCollection->0 #Dictionary->0 #Association->0 #Date->0 #Interval->0 #Boolean->0 #True->0 )
+(#Behavior->0 #Collection->0 #SequenceableCollection->0 #OrderedCollection->0 #Dictionary->0 #Association->0 #Date->0 #Interval->0 #Boolean->0 #True->0 )

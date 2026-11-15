@@ -31,4 +31,4 @@ Util>>use ligne 24 : argument 1 de #push: : String au lieu de Integer
 Util>>use ligne 26 : #+ envoyé à une valeur peut-être nil (Integer | nil)
 Util>>use ligne 28 : String ne comprend pas #+
 Util>>use ligne 30 : String ne comprend pas #+
-(#Collection->0 #SequenceableCollection->3 #OrderedCollection->0 #Dictionary->0 #Association->0 #Set->0 )
+(#Collection->0 #SequenceableCollection->0 #OrderedCollection->0 #Dictionary->0 #Association->0 #Set->0 )

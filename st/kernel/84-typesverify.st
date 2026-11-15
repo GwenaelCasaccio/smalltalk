@@ -371,7 +371,7 @@ Object subclass: TypeChecker [
   statementExits: s [
     s isReturn ifTrue: [^true].
     s isMessage ifFalse: [^false].
-    (#(#error: #subclassResponsibility #signal #signal:) includes: s selector) ifTrue: [^true].
+    (#(#error: #subclassResponsibility #shouldNotImplement #signal #signal:) includes: s selector) ifTrue: [^true].
     (#(#ifTrue:ifFalse: #ifFalse:ifTrue: #ifNil:ifNotNil: #ifNotNil:ifNil:) includes: s selector) ifTrue: [
       ^s arguments allSatisfy: [:a | a isBlock and: [self alwaysExits: a]]].
     ^false
