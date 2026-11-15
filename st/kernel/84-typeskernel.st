@@ -147,7 +147,8 @@ TypeDeclarations subclass: KernelTypes [
       'includes: any -> Boolean' '<A> inject: A into: [:A :T | A] -> A' 'allSatisfy: [:T | Boolean] -> Boolean'
       'anySatisfy: [:T | Boolean] -> Boolean' 'count: [:T | Boolean] -> Integer' 'anyOne -> T'
       'asArray -> Array<T>' 'asOrderedCollection -> OrderedCollection<T>' 'do: [:T | any] separatedBy: [any] -> self'
-      'max -> T' 'min -> T').
+      'max -> T' 'min -> T' 'asSet -> Set<T>' 'asSortedCollection -> SortedCollection<T>'
+      'asSortedCollection: [:T :T | Boolean] -> SortedCollection<T>').
     env class: 'SequenceableCollection<T>' super: 'Collection<T>' sigs: #('first -> T' 'last -> T' ', SequenceableCollection<T> -> SequenceableCollection<T>'
       'at: Integer -> T' 'at: Integer put: T -> T' 'indexOf: any -> Integer' 'copyFrom: Integer to: Integer -> SequenceableCollection<T>'
       'reversed -> SequenceableCollection<T>' 'reverse -> SequenceableCollection<T>'
@@ -165,6 +166,9 @@ TypeDeclarations subclass: KernelTypes [
       'removeAll -> self' 'size -> Integer' '<R> collect: [:T | R] -> OrderedCollection<R>'
       ', Collection<T> -> OrderedCollection<T>' 'copyFrom: Integer to: Integer -> OrderedCollection<T>'
       'reverse -> OrderedCollection<T>').
+    env class: 'SortedCollection<T>' super: 'OrderedCollection<T>' sigs: #('sortBlock -> [:T :T | Boolean]'
+      'sortBlock: [:T :T | Boolean] -> self' 'median -> T' 'copy -> self').
+    env classSide: 'SortedCollection' sigs: #('sortBlock: [:any :any | Boolean] -> instance').
     env class: 'Interval' super: 'SequenceableCollection<Integer>' sigs: #('at: Integer -> Integer' 'size -> Integer').
     env classSide: 'Interval' sigs: #('from: Integer to: Integer by: Integer -> Interval').
     env class: 'Dictionary<K, V>' super: 'Collection<V>' sigs: #('at: K -> V' 'at: K put: V -> V' '<R> at: K ifAbsent: [R] -> V | R'

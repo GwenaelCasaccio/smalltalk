@@ -41,6 +41,10 @@ Collection extend [
     ^r
   ]
   asArray [ ^self asOrderedCollection asArray ]
+  asSet [ ^Set new addAll: self; yourself ]
+  asSortedCollection [ ^SortedCollection new addAll: self; yourself ]
+  "aBlock value: a value: b = a peut venir avant b"
+  asSortedCollection: aBlock [ ^(SortedCollection sortBlock: aBlock) addAll: self; yourself ]
   asOrderedCollection [
     | r |
     r := OrderedCollection new.
@@ -303,10 +307,7 @@ Collection subclass: OrderedCollection [
   ]
   remove: x ifAbsent: aBlock [
     1 to: self size do: [:i |
-      (self at: i) = x ifTrue: [
-        i to: self size - 1 do: [:j | self at: j put: (self at: j + 1)].
-        self removeLast.
-        ^x]].
+      (self at: i) = x ifTrue: [self removeIndex: i. ^x]].
     ^aBlock value
   ]
   remove: x [ ^self remove: x ifAbsent: [self error: 'Object not found'] ]
@@ -356,6 +357,56 @@ Collection subclass: OrderedCollection [
   keysAndValuesDo: aBlock [ 1 to: self size do: [:i | aBlock value: i value: (self at: i)] ]
   with: other do: aBlock [ 1 to: self size do: [:i | aBlock value: (self at: i) value: (other at: i)] ]
   isEmpty [ ^lastIndex < firstIndex ]
+]
+
+"collection gardée triée par sortBlock (bloc à deux arguments : vrai si le premier peut venir avant
+ le second ; défaut [:a :b | a <= b]) ; add: insère par dichotomie après les éléments égaux (ordre
+ d'insertion gardé) ; addFirst: addLast: add:beforeIndex: at:put: refusés"
+OrderedCollection subclass: SortedCollection [
+  | sortBlock |
+  SortedCollection class >> sortBlock: aBlock [ ^self new setSortBlock: aBlock ]
+  init: n [ super init: n. sortBlock isNil ifTrue: [sortBlock := [:a :b | a <= b]] ]
+  setSortBlock: aBlock [ sortBlock := aBlock ]
+  sortBlock [ ^sortBlock ]
+  "nouveau critère : la collection est triée à nouveau"
+  sortBlock: aBlock [ sortBlock := aBlock. self reSort ]
+  "rang (1..size+1) où insérer x : après tout élément e tel que sortBlock(e, x)"
+  indexForInserting: x [
+    | lo hi mid |
+    lo := 1. hi := self size + 1.
+    [lo < hi] whileTrue: [
+      mid := (lo + hi) // 2.
+      (sortBlock value: (items at: firstIndex + mid - 1) value: x) ifTrue: [lo := mid + 1] ifFalse: [hi := mid]].
+    ^lo
+  ]
+  add: x [ ^super add: x beforeIndex: (self indexForInserting: x) ]
+  "beaucoup d'éléments : ajoutés à la fin puis un seul tri (stable)"
+  addAll: aCollection [
+    aCollection size < 8 ifTrue: [aCollection do: [:e | self add: e]. ^aCollection].
+    aCollection do: [:e | self appendUnsorted: e].
+    self reSort.
+    ^aCollection
+  ]
+  appendUnsorted: x [
+    lastIndex = items size ifTrue: [self grow].
+    lastIndex := lastIndex + 1.
+    items at: lastIndex put: x
+  ]
+  reSort [
+    | a |
+    a := self asArray.
+    a sort: sortBlock.
+    1 to: a size do: [:i | items at: firstIndex + i - 1 put: (a at: i)]
+  ]
+  sort: aBlock [ self sortBlock: aBlock ]
+  sort [ self reSort ]
+  addFirst: x [ ^self shouldNotImplement ]
+  addLast: x [ ^self shouldNotImplement ]
+  add: x beforeIndex: i [ ^self shouldNotImplement ]
+  at: i put: x [ ^self shouldNotImplement ]
+  copyEmpty: n [ ^self class sortBlock: sortBlock ]
+  copy [ | r | r := self copyEmpty: self size. self do: [:e | r appendUnsorted: e]. ^r ]
+  median [ ^self at: self size + 1 // 2 ]
 ]
 
 "Table à adressage ouvert linéaire. Une case vide contient la sentinelle Empty (un objet unique) :
