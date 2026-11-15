@@ -37,18 +37,18 @@ OutlineNode extend [
   "panneau du détail dans l'outil : #(vue à placer, vue à focaliser) ; par défaut la description en
    lecture seule, ou un éditeur pour un nœud textuel"
   detailPaneIn: aTool [
-    | v |
+    | editor fields view |
     self isTextual ifTrue: [
-      v := EditorView new.
-      v text: self detailText.
-      v onChange: [:x | self detailText: x text. aTool markDirty. aTool tree refreshNode: self].
-      ^Array with: v with: v].
+      editor := EditorView new.
+      editor text: self detailText.
+      editor onChange: [:x | self detailText: x text. aTool markDirty. aTool tree refreshNode: self].
+      ^Array with: editor with: editor].
     self detailFields isNil ifFalse: [
-      v := FieldView new tool: aTool fields: self detailFields.
-      ^Array with: v with: v].
-    v := TextView new readOnly: true; yourself.
-    v text: self outlineDetail.
-    ^Array with: v with: v
+      fields := FieldView new tool: aTool fields: self detailFields.
+      ^Array with: fields with: fields].
+    view := TextView new readOnly: true; yourself.
+    view text: self outlineDetail.
+    ^Array with: view with: view
   ]
   progressField [ | p | p := self progress. ^(p at: 2) = 0 ifTrue: [#()] ifFalse: [Array with: (Array with: 'Progression' with: (p at: 1) printString , ' / ' , (p at: 2) printString with: nil)] ]
   progressSuffix [ | p | p := self progress. ^(p at: 2) = 0 ifTrue: [''] ifFalse: [' ' , self progressString] ]

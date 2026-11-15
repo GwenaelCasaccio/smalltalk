@@ -44,7 +44,7 @@ Object subclass: TypeProblem [
 
 "variable visible : nom, type déclaré (nil : à inférer), genre (#arg #temp #ivar)"
 Object subclass: TyBinding [
-  | name declared kind |
+  | name declared kind fixed fixedLine |
   TyBinding class >> name: aString type: aType kind: aSymbol [ ^self new setName: aString type: aType kind: aSymbol ]
   setName: aString type: aType kind: aSymbol [ name := aString. declared := aType. kind := aSymbol ]
   name [ ^name ]
@@ -52,6 +52,10 @@ Object subclass: TyBinding [
   declared: aType [ declared := aType ]
   kind [ ^kind ]
   type [ ^declared ifNil: [TyType any] ]
+  "temporaire sans type écrit : type fixé par sa première affectation non nil, et sa ligne"
+  fixed [ ^fixed ]
+  fixed: aType line: n [ fixed := aType. fixedLine := n ]
+  fixedLine [ ^fixedLine ]
 ]
 
 TypeEnvironment extend [
@@ -437,8 +441,11 @@ Object subclass: TypeChecker [
     b isNil ifTrue: [^t].
     b kind == #inferred
       ifTrue: [
-        "temporaire sans type écrit : union de ses affectations ; la dernière vaut jusqu'à la suivante"
+        "temporaire sans type écrit : la première affectation non nil fixe son type (élargi) ; une
+         affectation d'un autre type est signalée ; nil reste permis (le type admet alors nil) ; la
+         dernière affectation vaut jusqu'à la suivante"
         t isNever ifFalse: [
+          self checkFixed: b with: t at: node.
           b declared: (b declared isNil ifTrue: [self widen: t] ifFalse: [TyType union: {b declared. self widen: t}]).
           facts at: name put: (self widen: t)]]
       ifFalse: [
@@ -448,6 +455,17 @@ Object subclass: TypeChecker [
             self problem: name , ' := ' , t printString , ' : ' , b declared printString , ' attendu' at: node.
             facts removeKey: name ifAbsent: [nil]]].
     ^t
+  ]
+  checkFixed: b with: t at: node [
+    | w nonNil |
+    (t isAny or: [t isUnknown]) ifTrue: [^self].
+    w := self widen: t.
+    nonNil := w withoutNil.
+    nonNil isNever ifTrue: [^self].
+    b fixed isNil ifTrue: [^b fixed: nonNil line: node line].
+    (self assignable: nonNil to: b fixed) ifFalse: [
+      self problem: b name , ' := ' , w printString , ' : ' , b fixed printString ,
+        ' attendu (type fixé par la première affectation, ligne ' , b fixedLine printString , ')' at: node]
   ]
   "type d'une variable écrite après l'affectation d'une valeur de type t : une union écrite se réduit
    aux membres qui acceptent la valeur ; sinon le type écrit (garde ses arguments génériques)"

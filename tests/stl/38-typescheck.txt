@@ -5,7 +5,9 @@ Pt>>badMessage ligne 14 : Integer ne comprend pas #foo
 Pt>>badAssign ligne 15 : x := String : Integer attendu
 Pt>>nilArg ligne 16 : argument 1 de #x:y: : nil au lieu de Integer
 Pt>>label: ligne 17 : #size envoyé à une valeur peut-être nil (String | nil)
+Pt>>infer ligne 24 : a := String : Integer attendu (type fixé par la première affectation, ligne 24)
 Pt>>infer ligne 24 : String ne comprend pas #+
+Pt>>inferNil ligne 25 : a := String : Integer attendu (type fixé par la première affectation, ligne 25)
 Pt>>declaredNil ligne 27 : #+ envoyé à une valeur peut-être nil (Integer | nil)
 Pt>>blockTyped ligne 29 : argument 1 du bloc : String au lieu de Integer
 Pt>>blockArity ligne 30 : bloc [:any :any | any] appelé avec 1 argument(s)

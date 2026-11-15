@@ -281,12 +281,12 @@ StBytecodes subclass: StCompiler [
 
   "--- littéraux (un objet neuf à chaque fois, comme literal-of du runtime)"
   literalOf: aNode [
-    | v a |
+    | v bytes a |
     aNode isLiteralArray ifTrue: [
       aNode isByteArray ifTrue: [
-        a := ByteArray new: aNode contents size.
-        aNode contents doWithIndex: [:n :i | a at: i put: n value].
-        ^a].
+        bytes := ByteArray new: aNode contents size.
+        aNode contents doWithIndex: [:n :i | bytes at: i put: n value].
+        ^bytes].
       a := Array new: aNode contents size.
       aNode contents doWithIndex: [:n :i | a at: i put: (self literalOf: n)].
       ^a].

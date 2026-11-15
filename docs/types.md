@@ -99,7 +99,7 @@ Une signature de message s'écrit `size -> Integer`, `+ Number -> Number` ou `at
   ```
 
   Dans la branche fausse de `isKindOf:`, la classe est retirée de l'union : avec `x : Date | Integer`, `(x isKindOf: Date) ifFalse: [x + 1]` voit `x : Integer`.
-- **Code non annoté** : un temporaire sans type suit ses affectations. Il prend la valeur de la dernière affectation, et l'union après une branche. Un argument non typé est `any`. Du vieux code ne donne ainsi que les erreurs sûres, comme un message non compris par un littéral ou par un `self` connu.
+- **Code non annoté** : un temporaire sans type prend le type de sa **première affectation non nil**, élargi (`SmallInteger` → `Integer`, `True`/`False` → `Boolean`), comme une déclaration TypeScript avec valeur initiale. Une affectation suivante d'un autre type est signalée : « t := String : Integer attendu (type fixé par la première affectation, ligne N) ». Affecter `nil` reste permis (remise à zéro) : la valeur suivante est alors peut-être nil. Une valeur `any` (envoi non déclaré, argument non typé) ne fixe ni ne contredit rien. Entre deux affectations, le temporaire vaut la dernière, et l'union après une branche. Un argument non typé est `any`. Du vieux code ne donne ainsi que les erreurs sûres, comme un message non compris par un littéral ou par un `self` connu. Pour un temporaire qui doit vraiment changer de type, `<var: #t type: 'Integer | String'>`.
 - **Noms de types** : un nom inconnu ou une syntaxe invalide dans un pragma est signalé.
 
 ## Génériques
