@@ -1,66 +1,23 @@
 //! Tests du bureau Smalltalk plein écran (`Desktop open`) : des événements clavier/souris sont
 //! injectés, la sortie ANSI est rejouée par un mini-émulateur de terminal et on examine l'écran
 //! affiché juste avant la sortie de l'écran alternatif.
-use std::fs;
-use std::path::{Path, PathBuf};
+mod common;
 
-use vm::lang::{CompileOptions, compile_named};
+use common::Step;
 use vm::term::*;
 
-fn files(dir: &str, ext: &str) -> Vec<PathBuf> {
-    let mut v: Vec<_> = fs::read_dir(Path::new(env!("CARGO_MANIFEST_DIR")).join(dir))
-        .unwrap()
-        .map(|e| e.unwrap().path())
-        .filter(|p| p.extension().is_some_and(|e| e == ext))
-        .collect();
-    v.sort();
-    v
-}
-
-fn lisp_string(s: &str) -> String {
-    format!("\"{}\"", s.replace('\\', "\\\\").replace('"', "\\\"").replace('\n', "\\n"))
-}
-
-/// Lance `entry` (forme Lisp, ex. `(st-gui!)`) avec ces événements sur un terminal cols x rows ;
-/// renvoie les octets écrits.
-fn run_with(entry: &str, keys: Vec<u64>, cols: u16, rows: u16) -> Vec<u8> {
+/// Fait ces étapes (après le noyau) avec ces événements sur un terminal cols x rows ; renvoie les
+/// octets écrits.
+fn run_with(entry: &[Step], keys: Vec<u64>, cols: u16, rows: u16) -> Vec<u8> {
     let mut vm = make_vm(entry, keys, cols, rows);
     vm.run().unwrap_or_else(|e| panic!("{e}: {}", String::from_utf8_lossy(&vm.text())));
     vm.text()
 }
 
-fn make_vm(entry: &str, keys: Vec<u64>, cols: u16, rows: u16) -> vm::Vm {
-    let mut srcs: Vec<String> = files("st", "lisp").iter().map(|p| fs::read_to_string(p).unwrap()).collect();
-    let mut driver = String::from("(om-init! 16777216)\n");
-    for p in files("st/kernel", "st") {
-        let name = p.file_name().unwrap().to_string_lossy().into_owned();
-        driver.push_str(&format!(
-            "(if (= (st-load-kernel! {} {}) 0) (trap 9))\n",
-            lisp_string(&name),
-            lisp_string(&fs::read_to_string(&p).unwrap())
-        ));
-    }
-    // STL_COMPILER=smalltalk : compilateur écrit en Smalltalk après le noyau
-    if std::env::var("STL_COMPILER").is_ok_and(|c| c == "smalltalk") {
-        driver.push_str("(set! st-compiler 1)\n");
-    }
-    driver.push_str(entry);
-    driver.push('\n');
-    srcs.push(driver);
-    let refs: Vec<&str> = srcs.iter().map(String::as_str).collect();
-    // 128 Mo : tas Smalltalk, modèle des conteneurs et conteneur du bac à sable des plans
-    let compiled = compile_runtime(
-        &refs,
-        "(pilote)",
-        &CompileOptions {
-            heap_cells: 1 << 24,
-            prelude: true,
-            // réserve de globales du runtime (code ajouté à l'exécution), comme la CLI st
-            spare_globals: 1024,
-        },
-    )
-    .unwrap();
-    let mut vm = compiled.vm(1 << 16).unwrap();
+fn make_vm(entry: &[Step], keys: Vec<u64>, cols: u16, rows: u16) -> vm::Vm {
+    // runtime et image du noyau partagés par tous les tests (tests/common) ; 128 Mo : tas
+    // Smalltalk, modèle des conteneurs et conteneur du bac à sable des plans
+    let mut vm = common::st_image(1 << 24, || Some(Box::new(vm::fs::MemFs::new().with_env("HOME", "/home")))).vm(entry);
     vm.set_fs(Box::new(vm::fs::MemFs::new().with_env("HOME", "/home")));
     vm.set_term_size(cols, rows);
     // horloge virtuelle : délai de grâce des do-it, Delay et touches programmées déterministes
@@ -191,7 +148,7 @@ fn click(x: u64, y: u64) -> Vec<u64> {
 /// arrière-plan, ont fini) ; renvoie (dernier écran du bureau, sortie brute).
 fn desktop(parts: Vec<Vec<u64>>, cols: u16, rows: u16) -> (Vec<String>, String) {
     let keys: Vec<u64> = parts.into_iter().flatten().collect();
-    let mut vm = make_vm("(st-gui!)", keys, cols, rows);
+    let mut vm = make_vm(&[Step::Gui], keys, cols, rows);
     vm.feed_keys_at(30_000_000, [ctrl('q')]);
     vm.run().unwrap();
     let out = vm.text();
@@ -247,7 +204,7 @@ fn opens_full_screen_and_restores_the_terminal() {
 
 #[test]
 fn end_of_input_also_quits() {
-    let out = run_with("(st-gui!)", vec![], 40, 10);
+    let out = run_with(&[Step::Gui], vec![], 40, 10);
     let mut t = Term::new(40, 10);
     t.feed(&out);
     assert!(t.last_alt.is_some());
@@ -294,7 +251,7 @@ fn quit_from_the_menu_and_escape() {
     let (screen, _) = desktop(vec![vec![f(10), KEY_ESC, f(1)]], 80, 14);
     assert!(screen[0].contains("1:Aide"), "{}", show(&screen));
     // « Quitter » : dernière entrée du menu
-    let out = run_with("(st-gui!)", vec![f(10), KEY_END, KEY_ENTER], 80, 14);
+    let out = run_with(&[Step::Gui], vec![f(10), KEY_END, KEY_ENTER], 80, 14);
     let mut t = Term::new(80, 14);
     t.feed(&out);
     assert!(t.last_alt.is_some());
@@ -306,7 +263,7 @@ fn gui_command_in_the_repl_returns_to_the_prompt() {
     keys.extend([f(1), ctrl('q')]);
     keys.extend(typed("1 + 1\n"));
     keys.push(ctrl('d'));
-    let out = String::from_utf8_lossy(&run_with("(st-repl!)", keys, 80, 20)).into_owned();
+    let out = String::from_utf8_lossy(&run_with(&[Step::Repl], keys, 80, 20)).into_owned();
     assert!(out.contains("\x1b[?1049h") && out.contains("\x1b[?1049l"), "{out:?}");
     let after = strip_ansi(&out[out.rfind("\x1b[?1049l").unwrap()..]);
     assert!(after.contains("=> 2"), "{after:?}");
@@ -318,7 +275,7 @@ fn ctrl_c_does_not_interrupt_the_desktop() {
     let mut keys = typed(":gui\n");
     keys.extend([f(1), ctrl('c'), f(2), ctrl('q')]);
     keys.push(ctrl('d'));
-    let out = run_with("(st-repl!)", keys, 80, 14);
+    let out = run_with(&[Step::Repl], keys, 80, 14);
     let mut t = Term::new(80, 14);
     t.feed(&out);
     let screen = t.last_alt.unwrap();
@@ -377,7 +334,7 @@ fn errors_are_shown_without_leaving_the_desktop() {
     let mut now = tool('W');
     now.extend(typed("nil foo"));
     now.push(ctrl('d'));
-    let mut vm = make_vm("(st-gui!)", now, 80, 20);
+    let mut vm = make_vm(&[Step::Gui], now, 80, 20);
     vm.feed_keys_at(30_000_000, [KEY_ESC]);
     vm.feed_keys_at(40_000_000, [ctrl('q')]);
     vm.run().unwrap();
@@ -476,7 +433,7 @@ fn ctrl_c_interrupts_a_workspace_do_it() {
     let mut later = vec![KEY_END, KEY_ENTER];
     later.extend(typed("6 * 7"));
     later.extend([ctrl('p'), ctrl('q')]);
-    let mut vm = make_vm("(st-gui!)", now, 80, 20);
+    let mut vm = make_vm(&[Step::Gui], now, 80, 20);
     vm.feed_keys_at(30_000_000, later);
     vm.run().unwrap();
     let mut t = Term::new(80, 20);
@@ -490,7 +447,7 @@ fn ctrl_c_interrupts_a_workspace_do_it() {
 #[test]
 fn sigwinch_redraws_the_desktop_at_the_new_size() {
     // le bureau tourne en 60x12 ; le terminal passe en 80x16 puis SIGWINCH est levé
-    let mut vm = make_vm("(st-gui!)", vec![f(2), ctrl('q')], 60, 12);
+    let mut vm = make_vm(&[Step::Gui], vec![f(2), ctrl('q')], 60, 12);
     while !String::from_utf8_lossy(&vm.text()).contains("\x1b[?1049h") {
         for _ in 0..100_000 {
             vm.step().unwrap();
@@ -511,7 +468,7 @@ fn sigwinch_redraws_the_desktop_at_the_new_size() {
 #[test]
 fn sigint_outside_an_evaluation_only_shows_a_message() {
     // kill -INT pendant que le bureau attend : message en barre d'état, le bureau continue (F2)
-    let mut vm = make_vm("(st-gui!)", vec![f(2), ctrl('q')], 80, 14);
+    let mut vm = make_vm(&[Step::Gui], vec![f(2), ctrl('q')], 80, 14);
     while !String::from_utf8_lossy(&vm.text()).contains("\x1b[?1049h") {
         for _ in 0..100_000 {
             vm.step().unwrap();
@@ -538,7 +495,7 @@ fn the_desktop_stays_responsive_during_a_long_computation() {
     let mut later = vec![f(10), 'W' as u64];
     later.extend(typed("X > 0"));
     later.push(ctrl('p'));
-    let mut vm = make_vm("(st-gui!)", now, 100, 24);
+    let mut vm = make_vm(&[Step::Gui], now, 100, 24);
     vm.feed_keys_at(5_000_000, later);
     vm.feed_keys_at(8_000_000, [ctrl('q')]);
     vm.run().unwrap();
@@ -555,7 +512,7 @@ fn shell_output_appears_while_the_command_runs() {
     // la commande affiche une ligne puis reste bloquée : la ligne est visible pendant qu'elle tourne
     let mut now = tool('S');
     now.extend(typed("Transcript showCr: 'premiere'. Semaphore new wait\n"));
-    let mut vm = make_vm("(st-gui!)", now, 80, 16);
+    let mut vm = make_vm(&[Step::Gui], now, 80, 16);
     vm.feed_keys_at(60_000_000, [ctrl('q')]);
     vm.run().unwrap();
     let mut t = Term::new(80, 16);
@@ -575,7 +532,7 @@ fn an_error_in_a_do_it_opens_the_debugger() {
     let mut now = tool('W');
     now.extend(typed("3 zork"));
     now.push(ctrl('d'));
-    let mut vm = make_vm("(st-gui!)", now, 100, 24);
+    let mut vm = make_vm(&[Step::Gui], now, 100, 24);
     vm.feed_keys_at(30_000_000, [ctrl('q')]);
     vm.run().unwrap();
     let mut t = Term::new(100, 24);
@@ -587,7 +544,7 @@ fn an_error_in_a_do_it_opens_the_debugger() {
     let mut now = tool('W');
     now.extend(typed("3 zork"));
     now.push(ctrl('d'));
-    let mut vm = make_vm("(st-gui!)", now, 100, 24);
+    let mut vm = make_vm(&[Step::Gui], now, 100, 24);
     vm.feed_keys_at(30_000_000, [KEY_ESC]);
     vm.feed_keys_at(40_000_000, [ctrl('q')]);
     vm.run().unwrap();
@@ -606,7 +563,7 @@ fn the_debugger_restarts_a_frame() {
     now.extend([ctrl('d'), KEY_END, KEY_ENTER]);
     now.extend(typed("N := N + 1. N < 2 ifTrue: [self error: 'pas encore']. N * 10"));
     now.push(ctrl('p'));
-    let mut vm = make_vm("(st-gui!)", now, 100, 24);
+    let mut vm = make_vm(&[Step::Gui], now, 100, 24);
     vm.feed_keys_at(30_000_000, [ctrl('r')]);
     vm.feed_keys_at(40_000_000, [ctrl('q')]);
     vm.run().unwrap();
@@ -623,7 +580,7 @@ fn the_text_editor_from_a_shell() {
     // Ctrl-Q demande confirmation, o quitte
     let mut now = tool('S');
     now.extend(typed("edit file: 'notes.txt'\n"));
-    let mut vm = make_vm("(st-gui!)", now, 90, 20);
+    let mut vm = make_vm(&[Step::Gui], now, 90, 20);
     let mut later = typed("bonjour");
     later.push(ctrl('s'));
     vm.feed_keys_at(30_000_000, later);
@@ -647,7 +604,7 @@ fn the_text_editor_indents_finds_and_replaces() {
     // éditeur du menu : Entrée garde l'indentation, Ctrl-R remplace tout (t), Ctrl-Z annule le
     // remplacement d'un coup, Ctrl-L aller à la ligne ; Ctrl-Q puis o quitte malgré les modifications
     let now = tool('E');
-    let mut vm = make_vm("(st-gui!)", now, 90, 20);
+    let mut vm = make_vm(&[Step::Gui], now, 90, 20);
     vm.feed_keys_at(20_000_000, typed("  un chat\nchat"));
     let mut replace = vec![ctrl('r')];
     replace.extend(typed("chat\n"));
@@ -669,9 +626,9 @@ fn the_text_editor_indents_finds_and_replaces() {
     assert!(s.contains("!  un CHIEN") && s.contains("  CHIEN"), "{s}");
 }
 
-/// Programme Smalltalk (`Eval [ … ]`) exécuté par le chargeur : forme Lisp pour `make_vm`.
-fn st_eval(src: &str) -> String {
-    format!("(if (= (st-load! {}) 0) (trap 9))", lisp_string(src))
+/// Programme Smalltalk (`Eval [ … ]`) exécuté par le chargeur : étape pour `make_vm`.
+fn st_eval(src: &str) -> Step {
+    Step::Load(src.to_string())
 }
 
 #[test]
@@ -704,7 +661,7 @@ fn a_hostile_outline_cannot_reach_the_terminal_or_the_session() {
     );
     let mut now = tool('S');
     now.extend(typed("outline file: '/piege.st'\n"));
-    let mut vm = make_vm(&format!("{setup}\n(st-gui!)\n{check}"), now, 100, 24);
+    let mut vm = make_vm(&[setup, Step::Gui, check], now, 100, 24);
     // le plan est ouvert, l'arbre a le focus sur le premier nœud (le code Smalltalk) : Ctrl-D
     vm.feed_keys_at(30_000_000, [ctrl('d')]);
     // bloc sh : Ctrl-D demande confirmation, n refuse
@@ -752,7 +709,7 @@ fn outlines_that_used_to_crash_the_session_are_refused() {
     );
     let mut now = tool('S');
     now.extend(typed("outline file: '/profond.st'. outline file: '/tas.st'\n"));
-    let mut vm = make_vm(&format!("{setup}\n(st-gui!)\n{check}"), now, 100, 24);
+    let mut vm = make_vm(&[setup, Step::Gui, check], now, 100, 24);
     vm.feed_keys_at(60_000_000, [ctrl('q')]);
     vm.run().unwrap_or_else(|e| panic!("{e}: {}", String::from_utf8_lossy(&vm.text())));
     let out = String::from_utf8_lossy(&vm.text()).into_owned();
@@ -814,7 +771,7 @@ fn search_bars_are_at_the_top_of_their_window() {
 fn shell_with_listing(extra: Vec<(u64, Vec<u64>)>) -> Vec<String> {
     let mut now = tool('S');
     now.extend(typed("Fs mkdir: '/t'. Fs write: '/t/n.txt' with: 'hi'. 1\n"));
-    let mut vm = make_vm("(st-gui!)", now, 90, 20);
+    let mut vm = make_vm(&[Step::Gui], now, 90, 20);
     vm.feed_keys_at(20_000_000, typed("ls of: '/t'\n"));
     for (t, k) in extra {
         vm.feed_keys_at(t, k);
@@ -885,7 +842,7 @@ fn chat_from_a_desktop_shell() {
     now.extend(typed(&format!(
         "(ChatServer new directory: '/srv'; port: 7800; iterations: 2; yourself) addAccount: 'alice' password: 'secret1'; startInBackground. KnownServers remember: '{fp}' for: 'localhost:7800'\n"
     )));
-    let mut vm = make_vm("(st-gui!)", now, 100, 24);
+    let mut vm = make_vm(&[Step::Gui], now, 100, 24);
     vm.feed_keys_at(10_000_000, typed("chat\n"));
     // serveur (proposé : localhost), port, pseudo, mot de passe
     vm.feed_keys_at(20_000_000, typed("\n7800\nalice\nsecret1\n"));
@@ -902,43 +859,13 @@ fn chat_from_a_desktop_shell() {
     assert!(s.contains("alice") && s.contains("bonjour le monde"), "{s}");
 }
 
-/// Noms des sources pour les métadonnées de débogage : `st/NOM.lisp` pour les fichiers du
-/// runtime (en tête, triés), puis `last` pour les suivantes.
-fn source_names(n: usize, last: &str) -> Vec<String> {
-    let mut v: Vec<String> = fs::read_dir(Path::new(env!("CARGO_MANIFEST_DIR")).join("st"))
-        .unwrap()
-        .map(|e| e.unwrap().path())
-        .filter(|p| p.extension().is_some_and(|e| e == "lisp"))
-        .map(|p| format!("st/{}", p.file_name().unwrap().to_string_lossy()))
-        .collect();
-    v.sort();
-    v.resize(n.max(v.len()), last.to_string());
-    v.truncate(n);
-    v
-}
-
-/// Runtime (fichiers de st/, en tête de `srcs`), compilateur Lisp écrit en Lisp, puis le reste,
-/// comme la CLI `st`.
-fn compile_runtime(srcs: &[&str], last: &str, opts: &CompileOptions) -> Result<vm::lang::Compiled, vm::lang::LangError> {
-    let nst = fs::read_dir(Path::new(env!("CARGO_MANIFEST_DIR")).join("st"))
-        .unwrap()
-        .filter(|e| e.as_ref().unwrap().path().extension().is_some_and(|x| x == "lisp"))
-        .count()
-        .min(srcs.len());
-    let names = source_names(srcs.len(), last);
-    let mut named: Vec<(&str, &str)> = names.iter().map(String::as_str).zip(srcs.iter().copied()).take(nst).collect();
-    named.extend(vm::lang::LISP_COMPILER);
-    named.extend(names.iter().map(String::as_str).zip(srcs.iter().copied()).skip(nst));
-    compile_named(&named, opts)
-}
-
 #[test]
 fn containers_from_the_main_menu() {
     // outil « Conteneurs » (C) : nouveau conteneur avec les réglages proposés, évaluation par la
     // ligne du bas (dans un processus à part), erreur signalée en barre d'état
     let mut now = tool('C');
     now.extend(typed("n\n\n\n"));
-    let mut vm = make_vm("(st-gui!)", now, 120, 30);
+    let mut vm = make_vm(&[Step::Gui], now, 120, 30);
     vm.feed_keys_at(10_000_000, typed("\n6 * 7\n"));
     vm.feed_keys_at(20_000_000, typed("nil foo\n"));
     vm.feed_keys_at(30_000_000, [ctrl('q')]);

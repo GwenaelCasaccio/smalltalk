@@ -21,12 +21,12 @@ Un système complet construit couche par couche, en partant d'une simple machine
 └──────────────────────────────────────────────────────────────────────┘
 ```
 
-La VM ne connaît ni objets ni Smalltalk : tout ce qui est au-dessus du Lisp (interpréteur, GC, compilateur, bureau) est écrit dans les langages du projet lui-même. Le Smalltalk est donc **doublement interprété**.
+La VM ne connaît ni objets ni Smalltalk : tout ce qui est au-dessus du Lisp (interpréteur, GC, compilateur, bureau) est écrit dans les langages du projet lui-même. Le Smalltalk serait donc **doublement interprété** ; un **JIT** (Cranelift, actif par défaut) compile en code natif les fonctions chaudes de la VM, donc le Lisp et l'interpréteur Smalltalk lui-même, dans un fil à part, avec exactement les mêmes résultats que l'interpréteur (`--no-jit` ou `VM_JIT=0` pour s'en passer).
 
 ## Prérequis et compilation
 
 - Rust stable récent (edition 2024), Linux ou macOS.
-- Dépendances : `memmap2`, `libc`, et pour le réseau `rustls`, `ring`, `rcgen`.
+- Dépendances : `memmap2`, `libc`, pour le réseau `rustls`, `ring`, `rcgen`, et pour le JIT `cranelift-*`.
 
 ```sh
 cargo build --release
@@ -58,7 +58,7 @@ cargo run --release --bin lisp -- fact.lisp     # 2432902008176640000
 cargo run --release --bin lisp -- --disasm fact.lisp   # code de la VM généré
 ```
 
-Options : `--heap N`, `--stack N`, `--spare N`, `--no-prelude`, `--disasm`, `--trace`, `--profile`, `--lisp-compiler`, `--debug`, `--debug-server` (voir [Inspecter, modifier et déboguer le Lisp](#inspecter-modifier-et-déboguer-le-lisp)).
+Options : `--heap N`, `--stack N`, `--spare N`, `--no-prelude`, `--no-jit`, `--disasm`, `--trace`, `--profile`, `--lisp-compiler`, `--debug`, `--debug-server` (voir [Inspecter, modifier et déboguer le Lisp](#inspecter-modifier-et-déboguer-le-lisp)).
 
 ### Le Smalltalk
 
@@ -287,7 +287,9 @@ Les tests Smalltalk utilisent un système de fichiers simulé (`MemFs`). Un seul
 
 ## Performances
 
-Les bancs (`bench/*.st`) comptent les **instructions de la VM** par unité de travail. La mesure est déterministe ; la VM exécute environ 100 millions d'instructions par seconde.
+Les bancs (`bench/*.st`) comptent les **instructions de la VM** par unité de travail. La mesure est déterministe (elle passe par l'interpréteur pas à pas, JIT ou non) ; l'interpréteur exécute environ 100 millions d'instructions par seconde, le JIT deux à trois fois plus sur les calculs longs (`compile` : 2,3 → 0,8 s).
+
+Le JIT (`src/vm/jit.rs`) compile les fonctions chaudes (1 000 entrées) dans un fil à part, et partage le code compilé entre les VM d'un même processus. Réglages : `VM_JIT=0` (sans JIT), `VM_JIT_THRESHOLD=n`, `VM_JIT_SYNC=1` (compilation sans fil à part), `VM_JIT_STATS=1` (statistiques sur stderr).
 
 ```sh
 ./bench/run.sh [nom...]       # mesure

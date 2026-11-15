@@ -87,6 +87,9 @@ jobs:
         run: cargo test --release --no-run
       - name: tests
         run: cargo test --release --no-fail-fast
+      # le JIT est actif par défaut : l'interpréteur seul est vérifié aussi (Lisp et VM)
+      - name: tests sans JIT
+        run: VM_JIT=0 cargo test --release --no-fail-fast --lib --test golden --test lang --test jit --test programs
 
   bench:
     name: Bancs d'essai (régressions)

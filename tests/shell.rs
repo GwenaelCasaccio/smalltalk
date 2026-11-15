@@ -1,33 +1,18 @@
 //! Tests du shell Smalltalk : des événements clavier sont injectés (`feed_keys`) et le texte ANSI
 //! produit est analysé après suppression des séquences d'échappement.
-use std::fs;
-use std::path::{Path, PathBuf};
+mod common;
 
-use vm::lang::{CompileOptions, compile_named};
 use vm::term::*;
 
-fn files(dir: &str, ext: &str) -> Vec<PathBuf> {
-    let mut v: Vec<_> = fs::read_dir(Path::new(env!("CARGO_MANIFEST_DIR")).join(dir))
-        .unwrap()
-        .map(|e| e.unwrap().path())
-        .filter(|p| p.extension().is_some_and(|e| e == ext))
-        .collect();
-    v.sort();
-    v
+/// Runtime et image du noyau partagés par tous les tests du binaire (tests/common) ; 64 Mo de
+/// mémoire Lisp.
+fn image() -> &'static common::StImage {
+    common::st_image(1 << 23, || None)
 }
 
-fn lisp_string(s: &str) -> String {
-    format!("\"{}\"", s.replace('\\', "\\\\").replace('"', "\\\"").replace('\n', "\\n"))
-}
-
-/// Exécute le shell avec ces événements ; renvoie le texte brut produit.
-/// STL_COMPILER=smalltalk : les lignes tapées sont compilées par le compilateur écrit en Smalltalk
-fn compiler_choice() -> &'static str {
-    if std::env::var("STL_COMPILER").is_ok_and(|c| c == "smalltalk") {
-        "(set! st-compiler 1)\n"
-    } else {
-        ""
-    }
+/// VM du REPL, repartie de l'image du noyau.
+fn repl_vm() -> vm::Vm {
+    image().vm(&[common::Step::Repl])
 }
 
 fn shell_raw(keys: Vec<u64>) -> String {
@@ -38,32 +23,7 @@ fn shell_raw(keys: Vec<u64>) -> String {
 /// chargement du noyau consomme lui-même du temps virtuel) : `now` est tapé tout de suite, chaque
 /// `(µs, touches)` arrive à cet instant ; `at_prompt` est appelé à ce moment-là.
 fn shell_timed(now: Vec<u64>, later: Vec<(u64, Vec<u64>)>, at_prompt: impl FnOnce(&mut vm::Vm)) -> String {
-    let mut srcs: Vec<String> = files("st", "lisp").iter().map(|p| fs::read_to_string(p).unwrap()).collect();
-    let mut driver = String::from("(om-init! 16777216)\n");
-    for p in files("st/kernel", "st") {
-        let name = p.file_name().unwrap().to_string_lossy().into_owned();
-        driver.push_str(&format!(
-            "(if (= (st-load-kernel! {} {}) 0) (trap 9))\n",
-            lisp_string(&name),
-            lisp_string(&fs::read_to_string(&p).unwrap())
-        ));
-    }
-    driver.push_str(compiler_choice());
-    driver.push_str("(st-repl!)\n");
-    srcs.push(driver);
-    let refs: Vec<&str> = srcs.iter().map(String::as_str).collect();
-    let compiled = compile_runtime(
-        &refs,
-        "(pilote)",
-        &CompileOptions {
-            heap_cells: 1 << 23,
-            prelude: true,
-            // réserve de globales du runtime (code ajouté à l'exécution), comme la CLI st
-            spare_globals: 1024,
-        },
-    )
-    .unwrap();
-    let mut vm = compiled.vm(1 << 16).unwrap();
+    let mut vm = repl_vm();
     vm.set_fs(Box::new(home_fs(&[])));
     vm.set_virtual_clock();
     // jusqu'au premier prompt, avant que le REPL n'attende (une touche programmée très tard
@@ -92,32 +52,7 @@ fn shell_timed(now: Vec<u64>, later: Vec<(u64, Vec<u64>)>, at_prompt: impl FnOnc
 }
 
 fn shell_with(keys: Vec<u64>, fs: Option<vm::fs::MemFs>) -> String {
-    let mut srcs: Vec<String> = files("st", "lisp").iter().map(|p| fs::read_to_string(p).unwrap()).collect();
-    let mut driver = String::from("(om-init! 16777216)\n");
-    for p in files("st/kernel", "st") {
-        let name = p.file_name().unwrap().to_string_lossy().into_owned();
-        driver.push_str(&format!(
-            "(if (= (st-load-kernel! {} {}) 0) (trap 9))\n",
-            lisp_string(&name),
-            lisp_string(&fs::read_to_string(&p).unwrap())
-        ));
-    }
-    driver.push_str(compiler_choice());
-    driver.push_str("(st-repl!)\n");
-    srcs.push(driver);
-    let refs: Vec<&str> = srcs.iter().map(String::as_str).collect();
-    let compiled = compile_runtime(
-        &refs,
-        "(pilote)",
-        &CompileOptions {
-            heap_cells: 1 << 23,
-            prelude: true,
-            // réserve de globales du runtime (code ajouté à l'exécution), comme la CLI st
-            spare_globals: 1024,
-        },
-    )
-    .unwrap();
-    let mut vm = compiled.vm(1 << 16).unwrap();
+    let mut vm = repl_vm();
     if let Some(fs) = fs {
         vm.set_fs(Box::new(fs));
     }
@@ -682,34 +617,4 @@ fn repl_lines_ending_with_ampersand_run_in_the_background() {
     later.push(ctrl('d'));
     let out = shell_timed(now, vec![(3_000_000, later)], |_| {});
     assert!(out.contains("[1] ■") && out.contains("Interrompu"), "{out:?}");
-}
-
-/// Noms des sources pour les métadonnées de débogage : `st/NOM.lisp` pour les fichiers du
-/// runtime (en tête, triés), puis `last` pour les suivantes.
-fn source_names(n: usize, last: &str) -> Vec<String> {
-    let mut v: Vec<String> = fs::read_dir(Path::new(env!("CARGO_MANIFEST_DIR")).join("st"))
-        .unwrap()
-        .map(|e| e.unwrap().path())
-        .filter(|p| p.extension().is_some_and(|e| e == "lisp"))
-        .map(|p| format!("st/{}", p.file_name().unwrap().to_string_lossy()))
-        .collect();
-    v.sort();
-    v.resize(n.max(v.len()), last.to_string());
-    v.truncate(n);
-    v
-}
-
-/// Runtime (fichiers de st/, en tête de `srcs`), compilateur Lisp écrit en Lisp, puis le reste,
-/// comme la CLI `st`.
-fn compile_runtime(srcs: &[&str], last: &str, opts: &CompileOptions) -> Result<vm::lang::Compiled, vm::lang::LangError> {
-    let nst = fs::read_dir(Path::new(env!("CARGO_MANIFEST_DIR")).join("st"))
-        .unwrap()
-        .filter(|e| e.as_ref().unwrap().path().extension().is_some_and(|x| x == "lisp"))
-        .count()
-        .min(srcs.len());
-    let names = source_names(srcs.len(), last);
-    let mut named: Vec<(&str, &str)> = names.iter().map(String::as_str).zip(srcs.iter().copied()).take(nst).collect();
-    named.extend(vm::lang::LISP_COMPILER);
-    named.extend(names.iter().map(String::as_str).zip(srcs.iter().copied()).skip(nst));
-    compile_named(&named, opts)
 }

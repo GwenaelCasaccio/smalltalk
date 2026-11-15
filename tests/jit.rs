@@ -17,12 +17,19 @@ struct Run {
 }
 
 fn run(name: &str, src: &str, jit: Option<u32>) -> (Run, Option<vm::vm::jit::JitStats>) {
+    run_limit(name, src, jit, 2000)
+}
+
+/// `limit` : taille des régions (petite : beaucoup de sorties de région, juste après une
+/// instruction faite par l'interpréteur, un appel, un saut…).
+fn run_limit(name: &str, src: &str, jit: Option<u32>, limit: usize) -> (Run, Option<vm::vm::jit::JitStats>) {
     let opts = CompileOptions::default();
     let compiled = compile_named(&[(name, src)], &opts).unwrap_or_else(|e| panic!("{name}: {e}"));
     let mut m = compiled.vm(1 << 16).unwrap();
     if let Some(t) = jit {
         // compilation dans ce fil : le code natif sert dès le seuil (couverture déterministe)
         assert!(m.set_jit_options(true, t, false), "JIT indisponible");
+        m.set_jit_region_limit(limit);
     }
     let result = m.run().map_err(|e| format!("{e:?} at {}", m.ip()));
     let stats = m.jit_stats();
@@ -71,6 +78,12 @@ fn the_jit_runs_every_lisp_program_exactly_like_the_interpreter() {
             assert_eq!(interp, native, "{name} (seuil {t})");
             compiled += stats.unwrap().regions;
         }
+        // petites régions : sorties partout (après une instruction faite par l'interpréteur,
+        // un appel natif, un saut hors de la région)
+        for limit in [1, 2, 5, 13] {
+            let (native, _) = run_limit(&name, &src, Some(1), limit);
+            assert_eq!(interp, native, "{name} (régions de {limit})");
+        }
         checked += 1;
     }
     assert!(checked >= 20, "{checked} programmes");
@@ -109,6 +122,11 @@ fn the_jit_keeps_errors_and_instruction_counts_exact() {
             "ovf",
             "(define (f a b) (+? a b -1)) (print (f 9223372036854775807 1)) (print (f 1 2))",
         ),
+        // plus de 16 locaux : mise à zéro par une boucle (Alloc > 16)
+        (
+            "locals",
+            "(define (f n) (let ((a 1) (b 2) (c 3) (d 4) (e 5) (g 6) (h 7) (i 8) (j 9) (k 10) (l 11) (m 12) (o 13) (p 14) (q 15) (r 16) (s 17) (t 18) (u 19) (v n)) (+ a (+ t (+ u v))))) (define x 0) (define i 0) (while (< i 50) (set! x (+ x (f i))) (set! i (+ i 1))) (print x)",
+        ),
     ];
     for (name, src) in cases {
         let (interp, _) = run(name, src, None);
@@ -134,4 +152,41 @@ fn the_jit_respects_time_slices_and_interrupts() {
     let (native, stats) = run("ticks", src, Some(1));
     assert_eq!(interp, native);
     assert!(stats.unwrap().regions > 0);
+}
+
+#[test]
+fn hot_code_redefined_at_run_time_is_recompiled() {
+    // `sq` est chaude (compilée, peut-être inlinée dans `total`), puis redéfinie à chaud
+    // (CODE_APPEND, CODE_PATCH : le code natif est jeté) : mêmes résultats que l'interpréteur
+    let src = "(define (sq x) (* x x))
+(define (total n) (let ((s 0) (i 0)) (while (< i n) (set! s (+ s (sq i))) (set! i (+ i 1))) s))
+(print (total 3000))
+(print (dbg-eval \"u1\" \"(define (sq x) (+ x 1)) 0\"))
+(print (total 3000))
+(print (dbg-eval \"u2\" \"(define (sq x) (- x)) (total 10)\"))";
+    let opts = CompileOptions {
+        spare_globals: 64,
+        ..CompileOptions::default()
+    };
+    let run = |jit: bool| {
+        let c = compile_named(&[("redef", src)], &opts).unwrap();
+        let mut m = c.vm(1 << 16).unwrap();
+        m.set_jit_options(jit, 1, false);
+        let r = m.run().map_err(|e| format!("{e:?}"));
+        (m.output().to_vec(), r, m.instructions(), m.jit_stats())
+    };
+    let (out_i, r_i, n_i, _) = run(false);
+    let (out_j, r_j, n_j, stats) = run(true);
+    assert_eq!((out_i.clone(), r_i, n_i), (out_j, r_j, n_j));
+    assert_eq!(out_i, vec![8995500500, 0, 4501500, -45]);
+    let stats = stats.unwrap();
+    assert!(stats.flushes >= 2 && stats.regions > 0, "{stats:?}");
+}
+
+#[test]
+fn the_jit_is_on_by_default_for_compiled_programs() {
+    let c = compile_named(&[("p", "(print 1)")], &CompileOptions::default()).unwrap();
+    let m = c.vm(1 << 10).unwrap();
+    // VM_JIT=0 dans l'environnement le coupe (les tests sans JIT)
+    assert_eq!(m.jit_enabled(), std::env::var("VM_JIT").map_or(true, |v| v != "0"));
 }

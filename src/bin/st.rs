@@ -18,6 +18,8 @@ Charge le noyau Smalltalk (st/kernel/*.st) puis les FILE dans l'ordre, et exécu
   -i             shell interactif (touches spéciales, couleurs) après le chargement des FILE
   --gui          bureau plein écran (fenêtres, souris) après le chargement des FILE
   --no-kitty     n'active pas le protocole clavier kitty (⌘ non détecté)
+  --no-jit       sans JIT (interpréteur seul ; aussi VM_JIT=0) : le JIT compile en code natif les
+                 fonctions chaudes du runtime, dans un fil à part ; mêmes résultats
   --profile      compte les instructions de la VM par fonction Lisp à partir de la fin du
                  chargement du noyau (rapport sur stderr)
   --kernel DIR   charge le noyau Smalltalk depuis DIR/*.st au lieu du noyau embarqué dans le
@@ -134,6 +136,7 @@ fn run() -> Result<ExitCode, String> {
     let mut after_smalltalk = true;
     let mut bootstrap_smalltalk = false;
     let mut lisp_compiler = false;
+    let mut no_jit = false;
     let mut args = std::env::args().skip(1);
     while let Some(a) = args.next() {
         match a.as_str() {
@@ -147,6 +150,7 @@ fn run() -> Result<ExitCode, String> {
                 gui = true;
             }
             "--no-kitty" => kitty = false,
+            "--no-jit" => no_jit = true,
             "--no-extensions" => extensions = false,
             "--no-world-template" => world_template = false,
             "--no-image" | "--from-sources" => image = false,
@@ -303,6 +307,9 @@ fn run() -> Result<ExitCode, String> {
         None => e.to_string(),
     })?;
     let mut vm = compiled.vm(1 << 16).map_err(|e| e.to_string())?;
+    if no_jit {
+        vm.set_jit(false);
+    }
     vm.set_boot_items(boot);
     // image : seulement pour le noyau embarqué (un noyau --kernel sert aux essais de bootstrap)
     let image_path = if image && kernel_dir_given.is_none() {

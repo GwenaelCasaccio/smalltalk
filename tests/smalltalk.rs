@@ -2,16 +2,15 @@
 //! fichiers de `st/` (par ordre alphabétique) puis exécuté ; la sortie doit égaler `.out`.
 //! Si un `.txt` existe, le texte écrit par `putchar` doit lui être égal.
 //! Si un `.err` existe, l'exécution doit échouer et son texte contenir le contenu du `.err`.
+mod common;
+
 use std::fs;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
-use vm::lang::{CompileOptions, compile_named};
+use common::{Step, compile_runtime, root};
+use vm::lang::CompileOptions;
 
-fn root() -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR")).to_path_buf()
-}
-
-fn sorted(dir: &Path) -> Vec<PathBuf> {
+fn sorted(dir: &Path) -> Vec<std::path::PathBuf> {
     let mut v: Vec<_> = fs::read_dir(dir)
         .unwrap()
         .map(|e| e.unwrap().path())
@@ -95,48 +94,10 @@ fn run_runtime_test(t: &Path, runtime: &[String]) -> Result<(), String> {
     Ok(())
 }
 
-/// Échappe un texte pour un littéral de chaîne Lisp.
-fn lisp_string(s: &str) -> String {
-    let mut out = String::from("\"");
-    for c in s.chars() {
-        match c {
-            '"' => out.push_str("\\\""),
-            '\\' => out.push_str("\\\\"),
-            '\n' => out.push_str("\\n"),
-            '\t' => out.push_str("\\t"),
-            c => out.push(c),
-        }
-    }
-    out.push('"');
-    out
-}
-
 /// Chaque `tests/stl/*.st` est chargé par le chargeur Smalltalk après le noyau (`st/kernel/*.st`).
 /// `.txt` = texte écrit exactement ; `.err` = l'exécution doit échouer et son texte contenir ce contenu.
 #[test]
 fn smalltalk_programs() {
-    let runtime: Vec<String> = sorted(&root().join("st")).iter().map(|p| fs::read_to_string(p).unwrap()).collect();
-    // (nom, texte) : le noyau est chargé par st-load-kernel!, qui garde les sources (mondes démarrés
-    // depuis les fichiers du noyau)
-    let kernel: Vec<(String, String)> = {
-        let dir = root().join("st/kernel");
-        let mut v: Vec<_> = fs::read_dir(&dir)
-            .map(|d| {
-                d.map(|e| e.unwrap().path())
-                    .filter(|p| p.extension().is_some_and(|e| e == "st"))
-                    .collect()
-            })
-            .unwrap_or_default();
-        v.sort();
-        v.iter()
-            .map(|p| {
-                (
-                    p.file_name().unwrap().to_string_lossy().into_owned(),
-                    fs::read_to_string(p).unwrap(),
-                )
-            })
-            .collect()
-    };
     let mut tests: Vec<_> = fs::read_dir(root().join("tests/stl"))
         .unwrap()
         .map(|e| e.unwrap().path())
@@ -148,7 +109,25 @@ fn smalltalk_programs() {
     if let Ok(only) = std::env::var("STL_ONLY") {
         tests.retain(|t| t.to_string_lossy().contains(&only));
     }
-    // chaque programme recharge tout le noyau (~1 s) : les programmes tournent en parallèle
+    // noyau chargé une seule fois (image, voir tests/common) ; 256 Mo de mémoire Lisp (allouée
+    // paresseusement) : tas Smalltalk de 2 × 16 Mo, noyau, et quelques conteneurs (tests des mondes ;
+    // la mémoire Lisp n'est jamais rendue)
+    let img = common::st_image(1 << 25, || Some(Box::new(stl_fs())));
+    // les plus longs d'abord (durées du lancement précédent, un nouveau programme en tête) : la fin
+    // de la suite n'attend pas un long programme parti en dernier
+    let times_file = Path::new(env!("CARGO_TARGET_TMPDIR")).join("stl-times.txt");
+    let previous: std::collections::HashMap<String, f64> = fs::read_to_string(&times_file)
+        .unwrap_or_default()
+        .lines()
+        .filter_map(|l| l.split_once(' ').and_then(|(t, n)| Some((n.to_string(), t.parse().ok()?))))
+        .collect();
+    let name_of = |t: &Path| t.file_name().unwrap().to_string_lossy().into_owned();
+    tests.sort_by(|a, b| {
+        let ta = previous.get(&name_of(a)).copied().unwrap_or(f64::MAX);
+        let tb = previous.get(&name_of(b)).copied().unwrap_or(f64::MAX);
+        tb.total_cmp(&ta)
+    });
+    let times = std::sync::Mutex::new(Vec::new());
     let next = std::sync::atomic::AtomicUsize::new(0);
     let failures = std::sync::Mutex::new(Vec::new());
     let workers = std::thread::available_parallelism().map_or(4, |n| n.get()).min(tests.len());
@@ -158,53 +137,46 @@ fn smalltalk_programs() {
                 loop {
                     let i = next.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
                     let Some(t) = tests.get(i) else { break };
-                    if let Err(msg) = run_stl(t, &runtime, &kernel) {
+                    let mut vm = img.vm(&[Step::Load(fs::read_to_string(t).unwrap())]);
+                    vm.set_fs(Box::new(stl_fs()));
+                    // Delay : horloge virtuelle déterministe (pas d'attente réelle)
+                    vm.set_virtual_clock();
+                    let start = std::time::Instant::now();
+                    if let Err(msg) = run_stl(t, vm, &img.compiled) {
                         failures.lock().unwrap().push(msg);
                     }
+                    let secs = start.elapsed().as_secs_f64();
+                    // STL_TIMES=1 : durée de chaque programme (sur stderr)
+                    if std::env::var_os("STL_TIMES").is_some() {
+                        eprintln!("{secs:8.2} s  {}", name_of(t));
+                    }
+                    times.lock().unwrap().push((name_of(t), secs));
                 }
             });
         }
     });
+    // durées gardées pour le prochain lancement (seulement si toute la suite a tourné)
+    if std::env::var_os("STL_ONLY").is_none() {
+        let mut merged = previous;
+        merged.extend(times.into_inner().unwrap());
+        let text: String = merged.iter().map(|(n, t)| format!("{t:.2} {n}\n")).collect();
+        let _ = fs::write(&times_file, text);
+    }
     let failures = failures.into_inner().unwrap();
     assert!(failures.is_empty(), "{}", failures.join("\n\n"));
 }
 
-/// Charge le noyau puis le programme `t` ; compare le texte produit au `.txt` / `.err`.
-fn run_stl(t: &Path, runtime: &[String], kernel: &[(String, String)]) -> Result<(), String> {
+fn stl_fs() -> vm::fs::MemFs {
+    vm::fs::MemFs::new().with_env("HOME", "/home")
+}
+
+/// Exécute le programme `t` (noyau relu depuis l'image) ; compare le texte produit au `.txt` / `.err`.
+fn run_stl(t: &Path, mut vm: vm::vm::Vm, compiled: &vm::lang::Compiled) -> Result<(), String> {
     let name = t.file_name().unwrap().to_string_lossy().into_owned();
-    let mut driver = String::from("(om-init! 16777216)\n");
-    for (name, k) in kernel {
-        driver.push_str(&format!(
-            "(if (= (st-load-kernel! {} {}) 0) (trap 9))\n",
-            lisp_string(name),
-            lisp_string(k)
-        ));
-    }
-    let program = fs::read_to_string(t).unwrap();
-    // STL_COMPILER=smalltalk : le programme est chargé et compilé par le compilateur écrit en
-    // Smalltalk (st/kernel/84-st*.st) au lieu de celui du runtime (même résultat attendu)
-    if std::env::var("STL_COMPILER").is_ok_and(|c| c == "smalltalk") {
-        driver.push_str("(set! st-compiler 1)\n");
-    }
-    driver.push_str(&format!("(if (= (st-load! {}) 0) (trap 9))\n", lisp_string(&program)));
-    let mut srcs: Vec<&str> = runtime.iter().map(String::as_str).collect();
-    srcs.push(&driver);
-    // 256 Mo de mémoire Lisp (allouée paresseusement) : tas Smalltalk de 2 × 16 Mo, noyau, et
-    // quelques conteneurs (tests des mondes)
-    // (256 Mo : quelques tests de conteneurs étaient à la limite des 128 Mo ; la mémoire Lisp
-    // n'est jamais rendue, et l'arbre du parser du runtime y reste)
-    let opts = CompileOptions {
-        heap_cells: 1 << 25,
-        prelude: true,
-        // réserve de globales du runtime (code ajouté à l'exécution), comme la CLI st
-        spare_globals: 1024,
-    };
-    let compiled = compile_runtime(&srcs, "(pilote)", &opts).map_err(|e| format!("{name}: {e}"))?;
-    let mut vm = compiled.vm(1 << 16).unwrap();
-    vm.set_fs(Box::new(vm::fs::MemFs::new().with_env("HOME", "/home")));
-    // Delay : horloge virtuelle déterministe (pas d'attente réelle)
-    vm.set_virtual_clock();
     let result = vm.run();
+    if !common::from_image(&vm) {
+        return Err(format!("{name}: image du noyau non relue : {:?}", vm.image_notes()));
+    }
     let text = String::from_utf8_lossy(&vm.text()).into_owned();
     let failure = t.with_extension("err");
     if failure.exists() {
@@ -229,34 +201,4 @@ fn run_stl(t: &Path, runtime: &[String], kernel: &[(String, String)]) -> Result<
         return Err(format!("{name}: texte\n--- obtenu\n{text}\n--- attendu\n{expected}"));
     }
     Ok(())
-}
-
-/// Noms des sources pour les métadonnées de débogage : `st/NOM.lisp` pour les fichiers du
-/// runtime (en tête, triés), puis `last` pour les suivantes.
-fn source_names(n: usize, last: &str) -> Vec<String> {
-    let mut v: Vec<String> = fs::read_dir(Path::new(env!("CARGO_MANIFEST_DIR")).join("st"))
-        .unwrap()
-        .map(|e| e.unwrap().path())
-        .filter(|p| p.extension().is_some_and(|e| e == "lisp"))
-        .map(|p| format!("st/{}", p.file_name().unwrap().to_string_lossy()))
-        .collect();
-    v.sort();
-    v.resize(n.max(v.len()), last.to_string());
-    v.truncate(n);
-    v
-}
-
-/// Runtime (fichiers de st/, en tête de `srcs`), compilateur Lisp écrit en Lisp, puis le reste,
-/// comme la CLI `st`.
-fn compile_runtime(srcs: &[&str], last: &str, opts: &CompileOptions) -> Result<vm::lang::Compiled, vm::lang::LangError> {
-    let nst = fs::read_dir(Path::new(env!("CARGO_MANIFEST_DIR")).join("st"))
-        .unwrap()
-        .filter(|e| e.as_ref().unwrap().path().extension().is_some_and(|x| x == "lisp"))
-        .count()
-        .min(srcs.len());
-    let names = source_names(srcs.len(), last);
-    let mut named: Vec<(&str, &str)> = names.iter().map(String::as_str).zip(srcs.iter().copied()).take(nst).collect();
-    named.extend(vm::lang::LISP_COMPILER);
-    named.extend(names.iter().map(String::as_str).zip(srcs.iter().copied()).skip(nst));
-    compile_named(&named, opts)
 }

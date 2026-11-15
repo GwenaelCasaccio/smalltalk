@@ -16,6 +16,7 @@ Compile les FILE comme un seul programme (dans l'ordre) et l'exécute ; chaque `
                  compilateur Lisp écrit en Lisp (src/lang/lc, ajouté au programme) au lieu du
                  service de la VM (en Rust, ≈ 5 fois plus rapide) ; même code, octet pour octet.
                  Tas d'au moins 4194304 cellules (le compilateur y garde ses tables)
+  --no-jit       sans JIT (interpréteur seul ; aussi VM_JIT=0)
   --no-prelude   ne pas charger la bibliothèque standard
   --disasm       affiche le code généré (avec noms de fonctions) sans l'exécuter
   --trace        écrit sur stderr chaque instruction exécutée (ip, instruction, haut de pile)
@@ -60,6 +61,7 @@ fn main() -> ExitCode {
     // 0 : exécution ; 1 : débogueur (invite) ; 2 : serveur de débogage
     let mut debug = 0u8;
     let mut lisp_compiler = false;
+    let mut no_jit = false;
     let mut files: Vec<String> = Vec::new();
     let mut args = std::env::args().skip(1);
     while let Some(a) = args.next() {
@@ -82,6 +84,10 @@ fn main() -> ExitCode {
             }
             "--profile" => {
                 profile = true;
+                Ok(())
+            }
+            "--no-jit" => {
+                no_jit = true;
                 Ok(())
             }
             "--lisp-compiler" => {
@@ -165,6 +171,9 @@ fn main() -> ExitCode {
             return ExitCode::from(1);
         }
     };
+    if no_jit {
+        machine.set_jit(false);
+    }
     if debug > 0 {
         // sans inlining : chaque fonction a son code, ses points d'arrêt et ses cadres
         let c = match vm::lang::compile_for_debug(&named, &opts) {

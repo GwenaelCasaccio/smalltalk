@@ -25,13 +25,14 @@ use cranelift_frontend::{FunctionBuilder, FunctionBuilderContext, Variable};
 use cranelift_jit::{JITBuilder, JITModule};
 use cranelift_module::{Linkage, Module, default_libcall_names};
 use std::collections::{BTreeMap, BTreeSet};
-use std::sync::{Arc, mpsc};
+use std::collections::{HashMap, VecDeque};
+use std::sync::{Arc, Mutex, OnceLock, mpsc};
 
 /// Taille d'une région (instructions parcourues) : au-delà, les cibles non encore vues sont des
 /// sorties vers le trampoline (la suite sera compilée à part si elle devient chaude).
 const MAX_REGION: usize = 2_000;
 /// Entrées (appels, sauts arrière) interprétées avant la compilation d'une région.
-pub const DEFAULT_THRESHOLD: u32 = 500;
+pub const DEFAULT_THRESHOLD: u32 = 1000;
 
 /// État partagé avec le code natif.
 #[repr(C)]
@@ -55,6 +56,9 @@ pub struct JitCtx {
     /// quitter le code natif).
     pub vm: *mut Vm,
     pub step_fn: usize,
+    /// Taille du code (borne de `CallIndirect` : le code natif ne dépend pas de la taille du code,
+    /// une région se partage entre programmes qui ne diffèrent qu'ailleurs).
+    pub code_len: u64,
 }
 
 /// Entrée native d'une adresse : fonction (0 = aucune) et numéro de bloc.
@@ -79,6 +83,7 @@ const OFF_TABLE: i32 = 56;
 const OFF_TABLE_LEN: i32 = 64;
 const OFF_DEPTH: i32 = 72;
 const OFF_STEP: i32 = 88;
+const OFF_CODE_LEN: i32 = 96;
 // disposition de `JitCtx` vue par le code produit
 const _: () = {
     use std::mem::offset_of;
@@ -94,6 +99,7 @@ const _: () = {
     assert!(offset_of!(JitCtx, depth) == OFF_DEPTH as usize);
     assert!(offset_of!(JitCtx, vm) == 80);
     assert!(offset_of!(JitCtx, step_fn) == OFF_STEP as usize);
+    assert!(offset_of!(JitCtx, code_len) == OFF_CODE_LEN as usize);
     assert!(std::mem::size_of::<NativeEntry>() == 16);
 };
 
@@ -164,123 +170,352 @@ pub struct JitStats {
     pub interp_steps: u64,
     /// Instructions non compilées exécutées par l'interpréteur depuis le code natif.
     pub helper_steps: u64,
+    /// Régions reprises du cache du processus (même code, déjà compilé pour une autre VM).
+    pub cached: u64,
     pub exits: std::collections::BTreeMap<String, u64>,
 }
 
-/// Compilateur : un module Cranelift par génération de code (le code de la VM change : nouvelle
-/// génération, l'ancien module est libéré quand plus rien ne s'en sert).
-struct Compiler {
-    modules: BTreeMap<u64, JITModule>,
-    fctx: FunctionBuilderContext,
-    next_name: u64,
+/// Service de compilation du processus : quelques fils (`vm-jit-N`, au plus `MAX_WORKERS`) pour
+/// toutes les VM, et un cache des régions compilées partagé entre les VM qui exécutent le même code
+/// (le code natif ne dépend que des instructions ; instantanés internés : `intern`). Un module
+/// Cranelift par région, compté : libéré quand plus aucune VM ne s'en sert et qu'il est sorti des
+/// `KEEP_IDLE` derniers modules inutilisés.
+struct Shared {
+    modules: HashMap<u64, Compiled>,
+    /// (hachage du code, racine) -> régions déjà compilées (instantané comparé par adresse).
+    cache: HashMap<(u64, u64), Vec<u64>>,
+    /// Modules sans utilisateur, du plus ancien au plus récent.
+    idle: VecDeque<u64>,
+    next_id: u64,
 }
 
-/// Région compilée : génération, racine, fonction native, débuts de blocs (adresse, numéro, taille).
+struct Compiled {
+    module: JITModule,
+    /// Signature de la région (`region_sig`) : vérifiée en entier quand la clé correspond.
+    sig: Arc<Vec<u64>>,
+    key: (u64, u64),
+    f: usize,
+    refs: u64,
+}
+
+/// Modules inutilisés gardés pour les VM suivantes.
+const KEEP_IDLE: usize = 500;
+/// Entrées après lesquelles le cache est sondé (une région déjà compilée par une autre VM sert
+/// tout de suite ; la compilation elle-même attend le seuil).
+const PROBE_AT: u32 = 2;
+/// Fils de compilation au plus.
+const MAX_WORKERS: usize = 8;
+
+/// Région compilée rendue à une VM : sa génération, racine, module (`id`, à rendre), fonction,
+/// débuts de blocs (adresse, numéro, taille).
 struct Done {
     gen_id: u64,
     root: u64,
+    id: Option<u64>,
     f: Option<usize>,
     blocks: Vec<(u64, u32, u64)>,
     compile_us: u64,
+    cached: bool,
+    /// Sonde sans région en cache (pas un échec).
+    probe_miss: bool,
 }
 
 enum Req {
-    Compile { gen_id: u64, code: Arc<Vec<Instr>>, root: u64 },
-    Free(u64),
+    /// `probe` : seulement si la région est déjà dans le cache (sinon rien, réponse vide).
+    Compile {
+        gen_id: u64,
+        hash: u64,
+        code: Arc<Vec<Instr>>,
+        root: u64,
+        limit: usize,
+        probe: bool,
+        reply: mpsc::Sender<Done>,
+    },
+    Release(Vec<u64>),
 }
 
-impl Compiler {
-    fn new() -> Compiler {
-        Compiler {
-            modules: BTreeMap::new(),
-            fctx: FunctionBuilderContext::new(),
-            next_name: 0,
+fn shared() -> &'static Mutex<Shared> {
+    static S: OnceLock<Mutex<Shared>> = OnceLock::new();
+    S.get_or_init(|| {
+        Mutex::new(Shared {
+            modules: HashMap::new(),
+            cache: HashMap::new(),
+            idle: VecDeque::new(),
+            next_id: 0,
+        })
+    })
+}
+
+fn service() -> Option<&'static Mutex<mpsc::Sender<Req>>> {
+    static SVC: OnceLock<Option<Mutex<mpsc::Sender<Req>>>> = OnceLock::new();
+    SVC.get_or_init(|| {
+        new_module()?;
+        let (tx, rx) = mpsc::channel::<Req>();
+        let rx = Arc::new(Mutex::new(rx));
+        let n = std::thread::available_parallelism().map_or(1, |n| n.get()).clamp(1, MAX_WORKERS);
+        let mut started = 0;
+        for k in 0..n {
+            let rx = rx.clone();
+            let ok = std::thread::Builder::new()
+                .name(format!("vm-jit-{k}"))
+                .spawn(move || {
+                    let mut fctx = FunctionBuilderContext::new();
+                    loop {
+                        let r = match rx.lock() {
+                            Ok(q) => q.recv(),
+                            Err(_) => break,
+                        };
+                        match r {
+                            Ok(Req::Compile {
+                                gen_id,
+                                hash,
+                                code,
+                                root,
+                                limit,
+                                probe,
+                                reply,
+                            }) => {
+                                let _ = reply.send(compile_region(&mut fctx, gen_id, hash, code, root, limit, probe));
+                            }
+                            Ok(Req::Release(ids)) => release(&ids),
+                            Err(_) => break,
+                        }
+                    }
+                })
+                .is_ok();
+            if ok {
+                started += 1;
+            }
+        }
+        (started > 0).then(|| Mutex::new(tx))
+    })
+    .as_ref()
+}
+
+fn send(r: Req) -> bool {
+    service().is_some_and(|m| m.lock().map(|tx| tx.send(r).is_ok()).unwrap_or(false))
+}
+
+/// Instantané partagé du code : un seul `Arc` par contenu dans le processus (les VM d'un même
+/// programme partagent le leur ; le cache compare les adresses).
+fn intern(code: &[Instr]) -> (Arc<Vec<Instr>>, u64) {
+    /// hachage du code → instantanés vivants de ce contenu
+    type Interned = Mutex<HashMap<u64, Vec<std::sync::Weak<Vec<Instr>>>>>;
+    static T: OnceLock<Interned> = OnceLock::new();
+    let h = code_hash(code);
+    let t = T.get_or_init(|| Mutex::new(HashMap::new()));
+    let mut t = t.lock().unwrap_or_else(|e| e.into_inner());
+    let v = t.entry(h).or_default();
+    v.retain(|w| w.strong_count() > 0);
+    for w in v.iter() {
+        if let Some(a) = w.upgrade()
+            && a.as_slice() == code
+        {
+            return (a, h);
         }
     }
+    let a = Arc::new(code.to_vec());
+    v.push(Arc::downgrade(&a));
+    (a, h)
+}
 
-    fn free(&mut self, gen_id: u64) {
-        let old: Vec<u64> = self.modules.keys().copied().filter(|&g| g <= gen_id).collect();
-        for g in old {
-            if let Some(m) = self.modules.remove(&g) {
-                // SAFETY: génération abandonnée : plus aucune entrée ne désigne ce code et aucun
-                // code natif ne tourne pendant un changement de code (il passe par l'interpréteur).
-                unsafe { m.free_memory() };
+/// Ce dont dépend le code natif d'une région : ses blocs (début, taille, suite), leurs instructions
+/// (encodées) et, pour chaque cible statique, si elle tombe dans le code (le reste du code n'y
+/// entre pas : deux programmes qui ne diffèrent qu'ailleurs partagent la région).
+fn region_sig(code: &[Instr], region: &Region) -> Vec<u64> {
+    let n = code.len() as u64;
+    let mut v = Vec::new();
+    for b in &region.blocks {
+        v.push(b.start);
+        v.push(b.len);
+        v.push(b.fallthrough.map_or(u64::MAX, |f| f));
+        let end = (b.start + b.len + 1).min(n);
+        for ip in b.start..end {
+            let i = code[ip as usize];
+            v.extend_from_slice(&i.encode());
+            let t = match i {
+                Instr::Jump(t) | Instr::JmpIfTrue(t) | Instr::JmpIfFalse(t) => Some(t),
+                Instr::Call { addr, .. } => Some(addr),
+                _ => None,
+            };
+            if let Some(t) = t {
+                v.push(u64::from(t < n));
+            }
+            v.push(u64::from(ip + 1 < n));
+        }
+    }
+    v
+}
+
+fn sig_hash(sig: &[u64]) -> u64 {
+    use std::hash::{Hash, Hasher};
+    let mut h = std::collections::hash_map::DefaultHasher::new();
+    sig.hash(&mut h);
+    h.finish()
+}
+
+fn compile_region(
+    fctx: &mut FunctionBuilderContext,
+    gen_id: u64,
+    _hash: u64,
+    code: Arc<Vec<Instr>>,
+    root: u64,
+    limit: usize,
+    probe: bool,
+) -> Done {
+    let t0 = std::time::Instant::now();
+    let mut done = Done {
+        gen_id,
+        root,
+        id: None,
+        f: None,
+        blocks: Vec::new(),
+        compile_us: 0,
+        cached: false,
+        probe_miss: false,
+    };
+    let Some(region) = Region::discover(&code, root, limit) else {
+        return done;
+    };
+    if region.blocks.is_empty() {
+        return done;
+    }
+    let blocks: Vec<_> = region.blocks.iter().enumerate().map(|(i, b)| (b.start, i as u32, b.len)).collect();
+    done.blocks = blocks;
+    let sig = region_sig(&code, &region);
+    let key = (sig_hash(&sig), root);
+    let nocache = std::env::var_os("VM_JIT_NOCACHE").is_some();
+    {
+        let mut st = shared().lock().unwrap_or_else(|e| e.into_inner());
+        let hit = st
+            .cache
+            .get(&key)
+            .filter(|_| !nocache)
+            .and_then(|ids| ids.iter().copied().find(|id| st.modules.get(id).is_some_and(|m| *m.sig == sig)));
+        if let Some(id) = hit {
+            let m = st.modules.get_mut(&id).unwrap();
+            m.refs += 1;
+            done.id = Some(id);
+            done.f = Some(m.f);
+            done.cached = true;
+            if m.refs == 1 {
+                st.idle.retain(|&x| x != id);
+            }
+            return done;
+        }
+    }
+    if probe {
+        done.probe_miss = true;
+        return done;
+    }
+    if std::env::var_os("VM_JIT_SHOWREGION").is_some() {
+        for b in &region.blocks {
+            eprintln!("bloc {} len {} suite {:?}", b.start, b.len, b.fallthrough);
+        }
+    }
+    if let Some(mut module) = new_module() {
+        if let Some(f) = emit(&mut module, fctx, &code, &region) {
+            let mut st = shared().lock().unwrap_or_else(|e| e.into_inner());
+            st.next_id += 1;
+            let id = st.next_id;
+            st.modules.insert(
+                id,
+                Compiled {
+                    module,
+                    sig: Arc::new(sig),
+                    key,
+                    f,
+                    refs: 1,
+                },
+            );
+            st.cache.entry(key).or_default().push(id);
+            done.id = Some(id);
+            done.f = Some(f);
+        } else {
+            // SAFETY: module neuf, aucune fonction exécutée
+            unsafe { module.free_memory() };
+        }
+    }
+    done.compile_us = t0.elapsed().as_micros() as u64;
+    done
+}
+
+fn release(ids: &[u64]) {
+    let mut st = shared().lock().unwrap_or_else(|e| e.into_inner());
+    for &id in ids {
+        if let Some(m) = st.modules.get_mut(&id) {
+            m.refs = m.refs.saturating_sub(1);
+            if m.refs == 0 {
+                st.idle.push_back(id);
             }
         }
     }
-
-    fn compile(&mut self, gen_id: u64, code: &[Instr], root: u64) -> Done {
-        let t0 = std::time::Instant::now();
-        let mut done = Done {
-            gen_id,
-            root,
-            f: None,
-            blocks: Vec::new(),
-            compile_us: 0,
-        };
-        if let Some(region) = Region::discover(code, root)
-            && !region.blocks.is_empty()
-        {
-            done.f = self.emit(gen_id, code, &region);
-            done.blocks = region.blocks.iter().enumerate().map(|(i, b)| (b.start, i as u32, b.len)).collect();
+    let keep = std::env::var("VM_JIT_KEEP").ok().and_then(|v| v.parse().ok()).unwrap_or(KEEP_IDLE);
+    while st.idle.len() > keep {
+        let id = st.idle.pop_front().unwrap();
+        if let Some(m) = st.modules.remove(&id) {
+            if let Some(v) = st.cache.get_mut(&m.key) {
+                v.retain(|&x| x != id);
+            }
+            // SAFETY: plus aucune VM ne s'en sert (compte nul) : aucune entrée ne désigne ce code
+            unsafe { m.module.free_memory() };
         }
-        done.compile_us = t0.elapsed().as_micros() as u64;
-        done
     }
+}
 
-    fn emit(&mut self, gen_id: u64, code: &[Instr], region: &Region) -> Option<usize> {
-        let module = match self.modules.entry(gen_id) {
-            std::collections::btree_map::Entry::Occupied(e) => e.into_mut(),
-            std::collections::btree_map::Entry::Vacant(e) => e.insert(new_module()?),
-        };
-        let ptr = module.target_config().pointer_type();
-        let mut ctx = module.make_context();
-        ctx.func.signature.params.push(AbiParam::new(ptr));
-        ctx.func.signature.params.push(AbiParam::new(types::I64));
-        ctx.func.signature.returns.push(AbiParam::new(types::I64));
-        self.next_name += 1;
-        let id = module
-            .declare_function(&format!("r{}_{}", region.root, self.next_name), Linkage::Local, &ctx.func.signature)
-            .ok()?;
-        {
-            let mut b = FunctionBuilder::new(&mut ctx.func, &mut self.fctx);
-            let mut g = Gen::new(&mut b, ptr, code, region);
-            g.generate();
-            b.seal_all_blocks();
-            b.finalize();
-        }
+fn emit(module: &mut JITModule, fctx: &mut FunctionBuilderContext, code: &[Instr], region: &Region) -> Option<usize> {
+    let ptr = module.target_config().pointer_type();
+    let mut ctx = module.make_context();
+    ctx.func.signature.params.push(AbiParam::new(ptr));
+    ctx.func.signature.params.push(AbiParam::new(types::I64));
+    ctx.func.signature.returns.push(AbiParam::new(types::I64));
+    let id = module
+        .declare_function(&format!("r{}", region.root), Linkage::Local, &ctx.func.signature)
+        .ok()?;
+    {
+        let mut b = FunctionBuilder::new(&mut ctx.func, fctx);
+        let mut g = Gen::new(&mut b, ptr, code, region);
+        g.generate();
+        b.seal_all_blocks();
+        b.finalize();
+    }
+    if std::env::var_os("VM_JIT_DUMP").is_some() {
+        eprintln!("{}", ctx.func.display());
+    }
+    if let Err(e) = module.define_function(id, &mut ctx) {
         if std::env::var_os("VM_JIT_DUMP").is_some() {
-            eprintln!("{}", ctx.func.display());
-        }
-        if let Err(e) = module.define_function(id, &mut ctx) {
-            if std::env::var_os("VM_JIT_DUMP").is_some() {
-                eprintln!("jit: échec de compilation : {e:?}");
-            }
-            module.clear_context(&mut ctx);
-            return None;
+            eprintln!("jit: échec de compilation : {e:?}");
         }
         module.clear_context(&mut ctx);
-        module.finalize_definitions().ok()?;
-        Some(module.get_finalized_function(id) as usize)
+        return None;
     }
+    module.clear_context(&mut ctx);
+    module.finalize_definitions().ok()?;
+    Some(module.get_finalized_function(id) as usize)
 }
 
-/// Où compiler : dans le fil de la VM (tests : le code natif est là tout de suite), ou dans un fil
-/// à part (la VM continue d'interpréter en attendant).
-enum Backend {
-    Sync(Box<Compiler>),
-    Async {
-        tx: mpsc::Sender<Req>,
-        rx: mpsc::Receiver<Done>,
-        handle: Option<std::thread::JoinHandle<()>>,
-    },
+/// Hachage du code (clé du cache ; une correspondance est vérifiée sur le code entier).
+fn code_hash(code: &[Instr]) -> u64 {
+    use std::hash::{Hash, Hasher};
+    let mut h = std::collections::hash_map::DefaultHasher::new();
+    code.len().hash(&mut h);
+    for i in code {
+        i.encode().hash(&mut h);
+    }
+    h.finish()
 }
 
 pub struct Jit {
-    backend: Backend,
-    /// Génération du code (changée à chaque changement du code de la VM) et son instantané.
+    /// Compilation dans le fil du service sans attendre (la VM interprète en attendant), ou en
+    /// attendant le résultat (tests : le code natif sert dès le seuil).
+    background: bool,
+    reply_tx: mpsc::Sender<Done>,
+    rx: mpsc::Receiver<Done>,
+    /// Génération du code (changée à chaque changement du code de la VM), son instantané et son
+    /// hachage ; modules de la génération à rendre au service.
     gen_id: u64,
-    snapshot: Option<Arc<Vec<Instr>>>,
+    snapshot: Option<(Arc<Vec<Instr>>, u64)>,
+    held: Vec<u64>,
     /// Entrée native de chaque début de bloc compilé : (fonction, numéro de bloc).
     entries: Vec<Option<(u32, u32)>>,
     /// Même chose pour le code natif (appels directs).
@@ -288,28 +523,28 @@ pub struct Jit {
     funcs: Vec<usize>,
     hot: Vec<u32>,
     tried: BTreeSet<u64>,
-    /// Compilations demandées au fil dont le résultat n'est pas encore installé.
+    /// Compilations demandées dont le résultat n'est pas encore installé.
     pending: u64,
     pub threshold: u32,
+    /// Taille des régions (instructions parcourues ; `VM_JIT_REGION`, `Vm::set_jit_region_limit`).
+    pub region_limit: usize,
     pub stats: JitStats,
-    /// `VM_JIT_STATS` : sorties détaillées par instruction (lu une fois).
+    /// `VM_JIT_STATS` : statistiques détaillées (lu une fois).
     detailed: bool,
 }
 
 impl Jit {
-    /// `background` : compilation dans un fil à part.
+    /// `background` : sans attendre la compilation.
     pub fn new(threshold: u32, background: bool) -> Option<Jit> {
-        // le JIT doit marcher ici (sinon : pas de JIT)
-        new_module()?;
-        let backend = if background {
-            Self::spawn().unwrap_or_else(|| Backend::Sync(Box::new(Compiler::new())))
-        } else {
-            Backend::Sync(Box::new(Compiler::new()))
-        };
+        service()?;
+        let (reply_tx, rx) = mpsc::channel();
         Some(Jit {
-            backend,
+            background,
+            reply_tx,
+            rx,
             gen_id: 0,
             snapshot: None,
+            held: Vec::new(),
             entries: Vec::new(),
             table: Vec::new(),
             funcs: Vec::new(),
@@ -317,35 +552,9 @@ impl Jit {
             tried: BTreeSet::new(),
             pending: 0,
             threshold,
+            region_limit: max_region(),
             stats: JitStats::default(),
             detailed: std::env::var_os("VM_JIT_STATS").is_some(),
-        })
-    }
-
-    fn spawn() -> Option<Backend> {
-        let (tx, req_rx) = mpsc::channel::<Req>();
-        let (done_tx, rx) = mpsc::channel::<Done>();
-        let handle = std::thread::Builder::new()
-            .name("vm-jit".into())
-            .spawn(move || {
-                let mut c = Compiler::new();
-                while let Ok(r) = req_rx.recv() {
-                    match r {
-                        Req::Compile { gen_id, code, root } => {
-                            if done_tx.send(c.compile(gen_id, &code, root)).is_err() {
-                                break;
-                            }
-                        }
-                        Req::Free(g) => c.free(g),
-                    }
-                }
-                c.free(u64::MAX);
-            })
-            .ok()?;
-        Some(Backend::Async {
-            tx,
-            rx,
-            handle: Some(handle),
         })
     }
 
@@ -359,13 +568,10 @@ impl Jit {
         self.snapshot = None;
         self.pending = 0;
         self.stats.flushes += 1;
-        let old = self.gen_id;
         self.gen_id += 1;
-        match &mut self.backend {
-            Backend::Sync(c) => c.free(old),
-            Backend::Async { tx, .. } => {
-                let _ = tx.send(Req::Free(old));
-            }
+        let held = std::mem::take(&mut self.held);
+        if !held.is_empty() {
+            send(Req::Release(held));
         }
     }
 
@@ -376,7 +582,7 @@ impl Jit {
 
     pub fn native(&self, f: u32) -> NativeFn {
         // SAFETY: adresse rendue par `get_finalized_function` d'une fonction de signature
-        // `NativeFn` (pointeur, i64) -> i64, de la génération en cours.
+        // `NativeFn` (pointeur, i64) -> i64, d'un module que cette VM garde (`held`).
         unsafe { std::mem::transmute::<usize, NativeFn>(self.funcs[f as usize]) }
     }
     pub fn table(&self) -> (*const NativeEntry, u64) {
@@ -393,40 +599,64 @@ impl Jit {
         *h = h.saturating_add(1);
         *h == self.threshold
     }
+    /// L'entrée vient de devenir tiède : le cache peut déjà avoir sa région (autre VM).
+    #[inline]
+    pub fn probe_due(&self, addr: u64) -> bool {
+        self.background
+            && self
+                .hot
+                .get(addr as usize)
+                .is_some_and(|&h| h == PROBE_AT && self.threshold > PROBE_AT)
+    }
 
     /// Demande la compilation de la région qui part de `root` (une seule fois par entrée).
     pub fn compile(&mut self, code: &[Instr], root: u64) {
-        if !self.tried.insert(root) || self.entry(root).is_some() {
+        self.request(code, root, false);
+    }
+    /// Sonde du cache pour `root` (sans compiler).
+    pub fn probe(&mut self, code: &[Instr], root: u64) {
+        self.request(code, root, true);
+    }
+    fn request(&mut self, code: &[Instr], root: u64, probe: bool) {
+        if self.entry(root).is_some() || (!probe && !self.tried.insert(root)) {
             return;
         }
-        let snap = self.snapshot.get_or_insert_with(|| Arc::new(code.to_vec())).clone();
-        let gen_id = self.gen_id;
-        match &mut self.backend {
-            Backend::Sync(c) => {
-                let d = c.compile(gen_id, &snap, root);
-                self.install(d, code.len());
-            }
-            Backend::Async { tx, .. } => {
-                if tx.send(Req::Compile { gen_id, code: snap, root }).is_ok() {
-                    self.pending += 1;
-                }
-            }
+        // mise au point : seulement les racines de l'intervalle `VM_JIT_ROOTS=lo-hi`
+        if let Ok(r) = std::env::var("VM_JIT_ROOTS")
+            && let Some((lo, hi)) = r.split_once('-')
+            && let (Ok(lo), Ok(hi)) = (lo.parse::<u64>(), hi.parse::<u64>())
+            && (root < lo || root >= hi)
+        {
+            return;
+        }
+        let (snap, hash) = self.snapshot.get_or_insert_with(|| intern(code)).clone();
+        let req = Req::Compile {
+            gen_id: self.gen_id,
+            hash,
+            code: snap,
+            root,
+            limit: self.region_limit,
+            probe,
+            reply: self.reply_tx.clone(),
+        };
+        if !send(req) {
+            return;
+        }
+        if self.background {
+            self.pending += 1;
+        } else if let Ok(d) = self.rx.recv() {
+            self.install(d, code.len());
         }
     }
 
-    /// Installe les compilations terminées (fil à part).
+    /// Installe les compilations terminées.
     #[inline]
     pub fn poll(&mut self, code_len: usize) {
         if self.pending == 0 {
             return;
         }
-        let mut done = Vec::new();
-        if let Backend::Async { rx, .. } = &self.backend {
-            while let Ok(d) = rx.try_recv() {
-                done.push(d);
-            }
-        }
-        for d in done {
+
+        while let Ok(d) = self.rx.try_recv() {
             self.pending = self.pending.saturating_sub(1);
             self.install(d, code_len);
         }
@@ -435,13 +665,28 @@ impl Jit {
     fn install(&mut self, d: Done, code_len: usize) {
         self.stats.compile_us += d.compile_us;
         if d.gen_id != self.gen_id {
+            // génération abandonnée : le module est rendu tout de suite
+            if let Some(id) = d.id {
+                send(Req::Release(vec![id]));
+            }
             return;
         }
-        let Some(fptr) = d.f else {
-            self.stats.failed += 1;
+        let (Some(fptr), Some(id)) = (d.f, d.id) else {
+            if !d.probe_miss {
+                self.stats.failed += 1;
+            }
             return;
         };
+        if self.entries.get(d.root as usize).copied().flatten().is_some() {
+            // déjà installée (sonde puis compilation) : le module est rendu
+            send(Req::Release(vec![id]));
+            return;
+        }
         let _ = d.root;
+        self.held.push(id);
+        if d.cached {
+            self.stats.cached += 1;
+        }
         self.funcs.push(fptr);
         let f = self.funcs.len() as u32 - 1;
         if self.entries.len() < code_len {
@@ -465,13 +710,13 @@ impl Jit {
 
 impl Drop for Jit {
     fn drop(&mut self) {
-        if let Backend::Async { tx, handle, .. } = &mut self.backend {
-            // fin du fil : il libère ses modules (plus aucun code natif ne tourne)
-            let (dead_tx, _) = mpsc::channel();
-            drop(std::mem::replace(tx, dead_tx));
-            if let Some(h) = handle.take() {
-                let _ = h.join();
-            }
+        if self.detailed {
+            eprintln!("jit: {:?}", self.stats);
+        }
+        // modules rendus au service (la VM ne s'en sert plus)
+        let held = std::mem::take(&mut self.held);
+        if !held.is_empty() {
+            send(Req::Release(held));
         }
     }
 }
@@ -619,7 +864,7 @@ struct Region {
 impl Region {
     /// Débuts de blocs atteints depuis `root` : cibles de sauts, suites des branches, retours
     /// d'appel, instruction qui suit une instruction rendue à l'interpréteur.
-    fn discover(code: &[Instr], root: u64) -> Option<Region> {
+    fn discover(code: &[Instr], root: u64, limit: usize) -> Option<Region> {
         let n = code.len() as u64;
         if root >= n {
             return None;
@@ -631,7 +876,7 @@ impl Region {
             if s >= n || starts.contains(&s) {
                 continue;
             }
-            if seen > max_region() {
+            if seen > limit {
                 continue;
             }
             starts.insert(s);
@@ -1042,7 +1287,7 @@ impl<'a, 'b> Gen<'a, 'b> {
     /// l'exécution y est (pas de livraison d'interruption, pas de saut).
     fn gen_helper(&mut self, ip: u64) {
         let cd = self.b.use_var(self.countdown);
-        if (ip as usize) >= self.code.len() || !by_helper(&self.code[ip as usize]) {
+        if (ip as usize) >= self.code.len() || !by_helper(&self.code[ip as usize]) || std::env::var_os("VM_JIT_NOHELPER").is_some() {
             self.leave(ip, cd, EXIT_INTERP);
             return;
         }
@@ -1078,6 +1323,9 @@ impl<'a, 'b> Gen<'a, 'b> {
         self.b.def_var(self.sp, nsp);
         self.b.def_var(self.fp, nfp);
         self.b.def_var(self.countdown, ncd);
+        // état statique du bloc : celui relu (sinon une sortie créée ici réécrirait l'ancien sp)
+        self.sp0 = nsp;
+        self.d = 0;
         self.cache.clear();
         let next = self.target_block(ip + 1);
         self.b.ins().jump(next, &[]);
@@ -1396,7 +1644,7 @@ impl<'a, 'b> Gen<'a, 'b> {
                 self.need(nargs + 1, ip);
                 // cible dans le code (sinon BadJump : interpréteur), après le dépilement
                 let target = self.peek(0);
-                let len = self.b.ins().iconst(types::I64, n as i64);
+                let len = self.b.ins().load(types::I64, self.flags, self.ctxp, OFF_CODE_LEN);
                 let bad = self.b.ins().icmp(IntCC::UnsignedGreaterThanOrEqual, target, len);
                 self.guard_exit(bad, ip);
                 self.pop();
@@ -1430,6 +1678,11 @@ impl<'a, 'b> Gen<'a, 'b> {
     /// la profondeur le permet, sinon par le trampoline. Au retour : si l'appelé est revenu juste
     /// après l'appel, on continue ici ; sinon sa sortie remonte telle quelle (état dans ctx).
     fn native_call(&mut self, target: Value, ip: u64) {
+        if std::env::var_os("VM_JIT_NOCALL").is_some() {
+            let cd = self.b.use_var(self.countdown);
+            self.leave_to(target, cd, EXIT_DISPATCH);
+            return;
+        }
         let f = self.flags;
         let cd = self.b.use_var(self.countdown);
         let tlen = self.b.ins().load(types::I64, f, self.ctxp, OFF_TABLE_LEN);
@@ -1493,6 +1746,9 @@ impl<'a, 'b> Gen<'a, 'b> {
         self.b.def_var(self.sp, nsp);
         self.b.def_var(self.fp, nfp);
         self.b.def_var(self.countdown, ncd);
+        // état statique du bloc : celui relu (sinon une sortie créée ici réécrirait l'ancien sp)
+        self.sp0 = nsp;
+        self.d = 0;
         self.cache.clear();
         let next = self.target_block(ip + 1);
         self.b.ins().jump(next, &[]);
@@ -1584,16 +1840,25 @@ impl Vm {
         self.jit = Jit::new(threshold.max(1), background).map(Box::new);
         self.jit.is_some()
     }
-    /// Réglage par l'environnement : `VM_JIT=1` active le JIT (`0` : le coupe), `VM_JIT_THRESHOLD`
-    /// = seuil de compilation. Sans `VM_JIT`, rien ne change.
+    /// JIT par défaut des programmes compilés (`Compiled::vm`) : actif, compilation en arrière-plan
+    /// au seuil `DEFAULT_THRESHOLD` ; `VM_JIT=0` le coupe, `VM_JIT_THRESHOLD` = seuil,
+    /// `VM_JIT_SYNC=1` = compilation dans le fil de la VM.
     pub fn apply_jit_env(&mut self) {
-        if let Ok(v) = std::env::var("VM_JIT") {
+        let v = std::env::var("VM_JIT").unwrap_or_else(|_| "1".into());
+        {
             let t = std::env::var("VM_JIT_THRESHOLD")
                 .ok()
                 .and_then(|t| t.parse().ok())
                 .unwrap_or(DEFAULT_THRESHOLD);
             let background = std::env::var("VM_JIT_SYNC").is_err();
             self.set_jit_options(v != "0", t, background);
+        }
+    }
+    /// Taille des régions compilées (instructions parcourues depuis la racine ; 2 000 par défaut) :
+    /// petite, elle multiplie les sorties de région (tests).
+    pub fn set_jit_region_limit(&mut self, n: usize) {
+        if let Some(j) = &mut self.jit {
+            j.region_limit = n.max(1);
         }
     }
     pub fn jit_enabled(&self) -> bool {
@@ -1624,6 +1889,7 @@ impl Vm {
             depth: 0,
             vm: std::ptr::null_mut(),
             step_fn: jit_step as *const () as usize,
+            code_len: 0,
         };
         loop {
             let entry = match &mut self.jit {
@@ -1646,6 +1912,7 @@ impl Vm {
                 ctx.table_len = tl;
                 ctx.depth = 0;
                 ctx.vm = self as *mut Vm;
+                ctx.code_len = self.code.len() as u64;
                 // SAFETY: code produit par `Jit::emit` pour ce code et cette mémoire ; il ne lit et
                 // n'écrit qu'après les vérifications de bornes de la VM (mmap stable).
                 let code = unsafe { native(&mut ctx, block as u64) };
@@ -1678,9 +1945,6 @@ impl Vm {
                 }
             }
             if self.step()? == super::Status::Halted {
-                if self.jit.as_ref().is_some_and(|j| j.detailed) {
-                    eprintln!("jit: {:?}", self.jit.as_ref().map(|j| &j.stats));
-                }
                 return Ok(());
             }
             match instr {
@@ -1699,6 +1963,8 @@ impl Vm {
         }
         if j.note_entry(ip, self.code.len()) {
             j.compile(&self.code, ip);
+        } else if j.probe_due(ip) {
+            j.probe(&self.code, ip);
         }
     }
 }

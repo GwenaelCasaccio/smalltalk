@@ -1,0 +1,200 @@
+//! Partagé par les harnais Smalltalk (`smalltalk.rs`, `shell.rs`, `tui.rs`) : le runtime est compilé
+//! **une fois** par binaire de test avec un pilote fixe, le noyau chargé une fois puis gardé dans une
+//! image (même mécanisme que la CLI `st` : `st/90-boot.lisp`, `src/image.rs`) ; chaque test repart de
+//! cette image et reçoit ses étapes (textes à charger, REPL, bureau) par les éléments de démarrage.
+//! Le code étant le même pour tous les tests, le cache des régions du JIT sert à tous.
+#![allow(dead_code)]
+
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::sync::OnceLock;
+
+use vm::lang::{CompileOptions, Compiled, compile_named};
+
+pub fn root() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR")).to_path_buf()
+}
+
+/// Fichiers `dir/*.ext`, triés.
+pub fn files(dir: &str, ext: &str) -> Vec<PathBuf> {
+    let mut v: Vec<_> = fs::read_dir(root().join(dir))
+        .unwrap()
+        .map(|e| e.unwrap().path())
+        .filter(|p| p.extension().is_some_and(|e| e == ext))
+        .collect();
+    v.sort();
+    v
+}
+
+/// Noms des sources pour les métadonnées de débogage : `st/NOM.lisp` pour les fichiers du
+/// runtime (en tête, triés), puis `last` pour les suivantes.
+fn source_names(n: usize, last: &str) -> Vec<String> {
+    let mut v: Vec<String> = files("st", "lisp")
+        .iter()
+        .map(|p| format!("st/{}", p.file_name().unwrap().to_string_lossy()))
+        .collect();
+    v.resize(n.max(v.len()), last.to_string());
+    v.truncate(n);
+    v
+}
+
+/// Runtime (fichiers de st/, en tête de `srcs`), compilateur Lisp écrit en Lisp, puis le reste,
+/// comme la CLI `st`.
+pub fn compile_runtime(srcs: &[&str], last: &str, opts: &CompileOptions) -> Result<Compiled, vm::lang::LangError> {
+    let nst = files("st", "lisp").len().min(srcs.len());
+    let names = source_names(srcs.len(), last);
+    let mut named: Vec<(&str, &str)> = names.iter().map(String::as_str).zip(srcs.iter().copied()).take(nst).collect();
+    named.extend(vm::lang::LISP_COMPILER);
+    named.extend(names.iter().map(String::as_str).zip(srcs.iter().copied()).skip(nst));
+    compile_named(&named, opts)
+}
+
+/// Ce que fait un test après le noyau, dans l'ordre.
+pub enum Step {
+    /// texte chargé par `st-load!` (classes GNU, `Eval [ ]`) ; un échec arrête le programme (trap 9)
+    Load(String),
+    /// `(st-repl!)`
+    Repl,
+    /// `(st-gui!)`
+    Gui,
+}
+
+/// Pilote fixe (le même code pour tous les tests). Élément 0 : « nk compilateur n » ; 1 .. 2nk : nom
+/// puis source des fichiers du noyau (seulement pour construire l'image) ; puis n étapes, chacune
+/// préfixée par une lettre : L texte, R, G.
+const DRIVER: &str = "
+(define (stt-main!)
+  (let ((cfg (boot-item 0)))
+    (let ((nk (boot-int cfg 0)) (after (boot-int cfg 1)) (n (boot-int cfg 2)))
+      (if (= (boot-image-load!) 0)
+          (begin
+            (om-init! 16777216)
+            (let ((i 0))
+              (while (< i nk)
+                (if (= (st-load-kernel! (boot-item (+ 1 (* 2 i))) (boot-item (+ 2 (* 2 i)))) 0) (trap 9))
+                (set! i (+ i 1))))
+            (boot-image-save!)))
+      (set! st-compiler after)
+      (let ((i 0))
+        (while (< i n)
+          (let ((s (boot-item (+ 1 (* 2 nk) i))))
+            (cond ((= (load u8 s) 76) (if (= (st-load! (+ s 1)) 0) (trap 9)))
+                  ((= (load u8 s) 82) (st-repl!))
+                  ((= (load u8 s) 71) (st-gui!))))
+          (set! i (+ i 1)))))))
+(stt-main!)
+";
+
+pub struct StImage {
+    heap_cells: u64,
+    pub compiled: Compiled,
+    image: PathBuf,
+    fingerprint: [u8; 32],
+}
+
+/// STL_COMPILER=smalltalk : les textes chargés après le noyau (programmes, lignes tapées) sont
+/// compilés par le compilateur écrit en Smalltalk (st/kernel/84-st*.st) au lieu de celui du runtime.
+fn compiler_after() -> u8 {
+    if std::env::var("STL_COMPILER").is_ok_and(|c| c == "smalltalk") {
+        1
+    } else {
+        0
+    }
+}
+
+static IMAGE: OnceLock<StImage> = OnceLock::new();
+
+/// Runtime compilé et image du noyau, construits au premier appel (`heap_cells` : mémoire Lisp, la
+/// même pour tous les tests du binaire ; `boot_fs` : système de fichiers pendant le chargement du
+/// noyau).
+pub fn st_image(heap_cells: u64, boot_fs: impl FnOnce() -> Option<Box<dyn vm::fs::Fs>>) -> &'static StImage {
+    let img = IMAGE.get_or_init(|| {
+        let runtime: Vec<String> = files("st", "lisp").iter().map(|p| fs::read_to_string(p).unwrap()).collect();
+        let mut srcs: Vec<&str> = runtime.iter().map(String::as_str).collect();
+        srcs.push(DRIVER);
+        let opts = CompileOptions {
+            heap_cells,
+            prelude: true,
+            // réserve de globales du runtime (code ajouté à l'exécution), comme la CLI st
+            spare_globals: 1024,
+        };
+        let compiled = compile_runtime(&srcs, "(pilote)", &opts).unwrap_or_else(|e| panic!("runtime : {e}"));
+        let kernel: Vec<(String, Vec<u8>)> = files("st/kernel", "st")
+            .iter()
+            .map(|p| (p.file_name().unwrap().to_string_lossy().into_owned(), fs::read(p).unwrap()))
+            .collect();
+        // empreinte : code compilé et noyau (une image d'autres sources est refusée)
+        let mut parts: Vec<Vec<u8>> = vec![compiled.code.iter().flat_map(|i| i.encode()).flat_map(u64::to_le_bytes).collect()];
+        parts.push(heap_cells.to_le_bytes().to_vec());
+        for (n, k) in &kernel {
+            parts.push(n.clone().into_bytes());
+            parts.push(k.clone());
+        }
+        let refs: Vec<&[u8]> = parts.iter().map(Vec::as_slice).collect();
+        let fingerprint = vm::image::fingerprint(&refs);
+        let name = std::env::current_exe().unwrap().file_stem().unwrap().to_string_lossy().into_owned();
+        // nom fixe par binaire : réécrit à chaque lancement (deux lancements simultanés du même
+        // binaire écrivent la même image ; écriture par renommage)
+        let image = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("{name}.img"));
+        let img = StImage {
+            heap_cells,
+            compiled,
+            image,
+            fingerprint,
+        };
+        let mut items = vec![format!("{} {} 0", kernel.len(), compiler_after()).into_bytes()];
+        for (n, k) in kernel {
+            items.push(n.into_bytes());
+            items.push(k);
+        }
+        let mut vm = img.raw_vm(items, true);
+        if let Some(fs) = boot_fs() {
+            vm.set_fs(fs);
+        }
+        vm.set_virtual_clock();
+        if let Err(e) = vm.run() {
+            panic!("noyau : {e}\ntext {}", String::from_utf8_lossy(&vm.text()));
+        }
+        assert!(
+            vm.image_notes().iter().any(|n| n.starts_with("image written")),
+            "{:?}",
+            vm.image_notes()
+        );
+        img
+    });
+    assert_eq!(img.heap_cells, heap_cells, "une seule taille de mémoire par binaire");
+    img
+}
+
+impl StImage {
+    fn raw_vm(&self, items: Vec<Vec<u8>>, save: bool) -> vm::Vm {
+        let mut vm = self.compiled.vm(1 << 16).unwrap();
+        vm.set_boot_items(items);
+        vm.set_image(vm::vm::ImageConfig {
+            path: self.image.clone(),
+            fingerprint: self.fingerprint,
+            load: !save,
+            save,
+        });
+        vm
+    }
+
+    /// VM qui repart de l'image du noyau puis fait ces étapes (sans système de fichiers ni horloge
+    /// virtuelle : à poser par l'appelant).
+    pub fn vm(&self, steps: &[Step]) -> vm::Vm {
+        let mut items = vec![format!("0 {} {}", compiler_after(), steps.len()).into_bytes()];
+        for s in steps {
+            items.push(match s {
+                Step::Load(t) => [b"L", t.as_bytes()].concat(),
+                Step::Repl => b"R".to_vec(),
+                Step::Gui => b"G".to_vec(),
+            });
+        }
+        self.raw_vm(items, false)
+    }
+}
+
+/// Vrai si la VM est bien repartie de l'image (sinon le noyau manque : le test échouerait mal).
+pub fn from_image(vm: &vm::Vm) -> bool {
+    vm.image_notes().iter().any(|n| n.starts_with("image loaded"))
+}

@@ -79,7 +79,9 @@ impl Session {
 
     /// Session sur un programme déjà compilé (de préférence par `compile_for_debug`).
     pub fn new(c: Compiled, stack_cells: usize) -> Result<Session, String> {
-        let vm = c.vm(stack_cells).map_err(|e| e.to_string())?;
+        let mut vm = c.vm(stack_cells).map_err(|e| e.to_string())?;
+        // pas à pas : l'interpréteur seul (pas de JIT)
+        vm.set_jit(false);
         let mut s = Session::with_vm(vm, c.debug.clone());
         s.compiled = Some((c, stack_cells));
         s.skip_prelude();
@@ -153,7 +155,8 @@ impl Session {
             "state" => self.status_lines("state"),
             "restart" => match &self.compiled {
                 Some((c, cells)) => match c.vm(*cells) {
-                    Ok(vm) => {
+                    Ok(mut vm) => {
+                        vm.set_jit(false);
                         self.vm = vm;
                         self.state = State::Ready;
                         self.shown = 0;
