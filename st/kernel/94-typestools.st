@@ -151,18 +151,282 @@ classTypes [ <ivar: #a type: ''Integer''> ] ; untyped code is any (see docs/type
 
 Eval [ Smalltalk at: 'typecheck' put: TypecheckCommand new ]
 
+"--- pragmas de typage d'une méthode, à part de son texte (Browser : pragmas cachés)"
+Object subclass: TypeAnnotations [
+  | argNames args result temps tempNames typeParams |
+  "pragmas de typage (signature, arguments, résultat, temporaires, paramètres) ; les autres restent"
+  TypeAnnotations class >> isTypePragma: p [
+    | k |
+    k := (TySig selector: p selector args: #() result: nil) keywords.
+    ^k anySatisfy: [:x | #('args:' 'returns:' 'return:' 'arg:' 'var:' 'typeParams:') includes: x]
+  ]
+  "#(annotations texte sans les pragmas de typage de la méthode), ou nil si le texte ne s'analyse pas"
+  TypeAnnotations class >> strip: aString [
+    | m ps a text |
+    m := [StParser new parseMethod: aString] on: StParseError do: [:e | nil].
+    m isNil ifTrue: [^nil].
+    a := self new setArgs: (m argumentNames collect: [:n | n asString]) temps: (m temporaries collect: [:v | v name asString]).
+    ps := m pragmas select: [:p | self isTypePragma: p].
+    ps do: [:p | a readPragma: p].
+    text := aString.
+    (ps asSortedCollection: [:x :y | x start >= y start]) do: [:p | text := self remove: p start to: p stop from: text].
+    ^{a. text}
+  ]
+  "retire [s, e) (octets à partir de 0) : toute la ligne si elle ne contient que ce pragma, sinon le
+   pragma et un blanc qui le suit"
+  TypeAnnotations class >> remove: s to: e from: t [
+    | lf ls le blank e2 |
+    lf := Character value: 10.
+    blank := [:x | x allSatisfy: [:c | c = $  or: [c = (Character value: 9)]]].
+    ls := s. [ls > 0 and: [(t at: ls) ~= lf]] whileTrue: [ls := ls - 1].
+    le := e. [le < t size and: [(t at: le + 1) ~= lf]] whileTrue: [le := le + 1].
+    ((blank value: (t copyFrom: ls + 1 to: s)) and: [(blank value: (t copyFrom: e + 1 to: le)) and: [le < t size]])
+      ifTrue: [^(t copyFrom: 1 to: ls) , (t copyFrom: le + 2 to: t size)].
+    e2 := (e < t size and: [(t at: e + 1) = $ ]) ifTrue: [e + 1] ifFalse: [e].
+    ^(t copyFrom: 1 to: s) , (t copyFrom: e2 + 1 to: t size)
+  ]
+  setArgs: names temps: tnames [ argNames := names asArray. tempNames := tnames asArray. args := Dictionary new. temps := Dictionary new ]
+  readPragma: p [
+    | d |
+    d := TypeChecker partsOf: p.
+    (d includesKey: 'typeParams:') ifTrue: [typeParams := d at: 'typeParams:'].
+    (d includesKey: 'args:') ifTrue: [(d at: 'args:') doWithIndex: [:t :i | (i <= argNames size and: [t ~= 'any']) ifTrue: [args at: (argNames at: i) put: t]]].
+    (d includesKey: 'returns:') ifTrue: [result := d at: 'returns:'].
+    (d includesKey: 'return:') ifTrue: [result := d at: 'return:'].
+    ((d includesKey: 'arg:') and: [d includesKey: 'type:']) ifTrue: [args at: (d at: 'arg:') asString put: (d at: 'type:')].
+    ((d includesKey: 'var:') and: [d includesKey: 'type:']) ifTrue: [temps at: (d at: 'var:') asString put: (d at: 'type:')]
+  ]
+  argNames [ ^argNames ]
+  tempNames [ ^tempNames ]
+  result [ ^result ]
+  result: aString [ result := aString ]
+  typeParams [ ^typeParams ]
+  typeOfArg: n [ ^args at: n ifAbsent: [nil] ]
+  typeOfTemp: n [ ^temps at: n ifAbsent: [nil] ]
+  isEmpty [ ^self pragmaLines isEmpty ]
+  "kind #result #arg #temp ; nil retire"
+  set: kind name: n type: aString [
+    kind == #result ifTrue: [^result := aString].
+    kind == #arg ifTrue: [^aString isNil ifTrue: [args removeKey: n ifAbsent: [nil]] ifFalse: [args at: n put: aString]].
+    ^aString isNil ifTrue: [temps removeKey: n ifAbsent: [nil]] ifFalse: [temps at: n put: aString]
+  ]
+  "copie limitée aux arguments et temporaires de la méthode (analysée) aMethodNode"
+  restrictedTo: aMethodNode [
+    | a |
+    a := TypeAnnotations new setArgs: (aMethodNode argumentNames collect: [:n | n asString]) temps: (aMethodNode temporaries collect: [:v | v name asString]).
+    a result: result.
+    a setTypeParams: typeParams.
+    a argNames do: [:n | (args includesKey: n) ifTrue: [a set: #arg name: n type: (args at: n)]].
+    a tempNames do: [:n | (temps includesKey: n) ifTrue: [a set: #temp name: n type: (temps at: n)]].
+    ^a
+  ]
+  setTypeParams: aString [ typeParams := aString ]
+  "pragmas canoniques, un par ligne"
+  pragmaLines [
+    | r |
+    r := OrderedCollection new.
+    typeParams isNil ifFalse: [r add: '<typeParams: ' , typeParams quotedLiteral , '>'].
+    argNames do: [:n | (args includesKey: n) ifTrue: [r add: '<arg: #' , n , ' type: ' , (args at: n) quotedLiteral , '>']].
+    result isNil ifFalse: [r add: '<returns: ' , result quotedLiteral , '>'].
+    tempNames do: [:n | (temps includesKey: n) ifTrue: [r add: '<var: #' , n , ' type: ' , (temps at: n) quotedLiteral , '>']].
+    ^r asArray
+  ]
+  "#(texte avec les pragmas, TypeTextShift)"
+  insertInto: text [
+    | pl lf i line1 idx block indent l2 rest |
+    pl := self pragmaLines.
+    pl isEmpty ifTrue: [^{text. TypeTextShift none}].
+    lf := String with: (Character value: 10).
+    i := text indexOf: (Character value: 10).
+    line1 := i = 0 ifTrue: [text] ifFalse: [text copyFrom: 1 to: i - 1].
+    idx := line1 indexOf: $[.
+    (idx > 0 and: [(line1 copyFrom: idx + 1 to: line1 size) trimSeparators notEmpty]) ifTrue: [
+      block := pl inject: '' into: [:a :p | a , ' ' , p].
+      ^{(text copyFrom: 1 to: idx) , block , (text copyFrom: idx + 1 to: text size). TypeTextShift inlineAtLine: 1 byte: idx size: block size}].
+    i = 0 ifTrue: [^{text. TypeTextShift none}].
+    rest := text copyFrom: i + 1 to: text size.
+    l2 := (rest indexOf: (Character value: 10)) = 0 ifTrue: [rest] ifFalse: [rest copyFrom: 1 to: (rest indexOf: (Character value: 10)) - 1].
+    indent := l2 trimSeparators isEmpty
+      ifTrue: ['  ']
+      ifFalse: [l2 copyFrom: 1 to: ((1 to: l2 size) detect: [:k | ((l2 at: k) = $  or: [(l2 at: k) = (Character value: 9)]) not] ifNone: [1]) - 1].
+    indent isEmpty ifTrue: [indent := '  '].
+    block := pl inject: '' into: [:a :p | a , indent , p , lf].
+    ^{(text copyFrom: 1 to: i) , block , rest. TypeTextShift linesAfter: 1 count: pl size}
+  ]
+]
+
+"correspondance entre le texte affiché et le texte compilé (pragmas insérés) : #none, #lines (k lignes
+ après la ligne h), #inline (size octets à l'octet col de la ligne h) ; lignes à partir de 1"
+Object subclass: TypeTextShift [
+  | mode line col size |
+  TypeTextShift class >> none [ ^self new setMode: #none line: 0 col: 0 size: 0 ]
+  TypeTextShift class >> linesAfter: h count: k [ ^self new setMode: #lines line: h col: 0 size: k ]
+  TypeTextShift class >> inlineAtLine: h byte: c size: n [ ^self new setMode: #inline line: h col: c size: n ]
+  setMode: m line: h col: c size: n [ mode := m. line := h. col := c. size := n ]
+  isNone [ ^mode == #none ]
+  fullLine: r [ ^(mode == #lines and: [r > line]) ifTrue: [r + size] ifFalse: [r] ]
+  fullByte: b line: r [ ^(mode == #inline and: [r = line and: [b >= col]]) ifTrue: [b + size] ifFalse: [b] ]
+  displayLine: l [
+    mode == #lines ifTrue: [l > (line + size) ifTrue: [^l - size]. l > line ifTrue: [^line]].
+    ^l
+  ]
+]
+
+"carte des types du texte compilé, vue depuis le texte affiché (TextView : bulles)"
+Object subclass: ShiftedTypeMap [
+  | map shift |
+  ShiftedTypeMap class >> map: aTypeMap shift: aShift [ ^self new setMap: aTypeMap shift: aShift ]
+  setMap: aTypeMap shift: aShift [ map := aTypeMap. shift := aShift ]
+  map [ ^map ]
+  declarations [ ^map declarations ]
+  describeAtLine: r byte: b [ ^map describeAtLine: (shift fullLine: r) byte: (shift fullByte: b line: r) ]
+  problems [ ^map problems collect: [:p | TypeProblem line: (shift displayLine: p line) message: p message] ]
+  problemsOnLine: r [ ^self problems select: [:p | p line = r] ]
+]
+
+"méthode affichée par le Browser : ses annotations et son texte affiché"
+Object subclass: BrowserTypeEdit [
+  | selector annotations display counter shownCounter |
+  BrowserTypeEdit class >> selector: aSymbol annotations: a display: aString [ ^self new setSelector: aSymbol annotations: a display: aString ]
+  setSelector: aSymbol annotations: a display: aString [ selector := aSymbol. annotations := a. display := aString. counter := 0 ]
+  selector [ ^selector ]
+  annotations [ ^annotations ]
+  display [ ^display ]
+  display: aString [ display := aString ]
+  changed [ counter := counter + 1 ]
+  isShown [ ^shownCounter = counter ]
+  shown [ shownCounter := counter ]
+]
+
+"ligne du volet Types"
+Object subclass: BrowserTypeRow [
+  | kind name declared inferred |
+  BrowserTypeRow class >> kind: k name: n declared: d inferred: t [ ^self new setKind: k name: n declared: d inferred: t ]
+  setKind: k name: n declared: d inferred: t [ kind := k. name := n. declared := d. inferred := t ]
+  kind [ ^kind ]
+  name [ ^name ]
+  declared [ ^declared ]
+  inferred [ ^inferred ]
+  "type inféré proposé (texte), vide s'il n'apporte rien"
+  proposal [
+    (inferred isNil or: [inferred isAny or: [inferred isNever]]) ifTrue: [^''].
+    inferred isSelfType ifTrue: [^'self'].
+    ^inferred printString
+  ]
+  label [
+    | head |
+    head := kind == #result ifTrue: ['↩ résultat'] ifFalse: [kind == #arg ifTrue: ['  ' , name] ifFalse: ['  | ' , name]].
+    declared notNil ifTrue: [^head , ' : ' , declared].
+    ^self proposal isEmpty ifTrue: [head , ' : —'] ifFalse: [head , ' : —   (inféré : ' , self proposal , ')']
+  ]
+  printOn: aStream [ aStream nextPutAll: self label ]
+]
+
 "--- Browser"
 Browser extend [
-  "carte des types du source affiché : méthode choisie d'une classe du système vivant"
+  "carte des types du source affiché : méthode choisie d'une classe du système vivant ; vérifiée
+   avec ses pragmas de typage (cachés de l'affichage), positions ramenées au texte affiché"
   typeMapFor: aString [
+    | fs m |
     (env isLive and: [self target notNil and: [selList selectedItem notNil]]) ifFalse: [^nil].
-    ^TypeChecker typeMapOf: aString in: self target reflectee
+    fs := self fullSourceOf: aString.
+    m := TypeChecker typeMapOf: (fs at: 1) in: self target reflectee.
+    ^(fs at: 2) isNone ifTrue: [m] ifFalse: [ShiftedTypeMap map: m shift: (fs at: 2)]
+  ]
+  "--- pragmas de typage cachés : le source affiché n'en a pas, ils sont gardés (typeEdit) et réécrits
+   à la compilation (après la ligne d'en-tête, ou juste après le [ d'une méthode sur une ligne)"
+  displayedSource: aString selector: aSymbol [
+    | r |
+    typeEdit := nil.
+    (Browser showTypePragmas or: [env isLive not or: [aSymbol isNil]]) ifTrue: [^aString].
+    r := TypeAnnotations strip: aString.
+    r isNil ifTrue: [^aString].
+    typeEdit := BrowserTypeEdit selector: aSymbol annotations: (r at: 1) display: (r at: 2).
+    ^r at: 2
+  ]
+  "texte compilé et correspondance des positions : #(texte TypeTextShift) ; les annotations ne valent
+   que pour la même méthode (même sélecteur), et seulement pour les arguments et temporaires présents"
+  fullSourceOf: aString [
+    | m |
+    typeEdit isNil ifTrue: [^{aString. TypeTextShift none}].
+    m := [StParser new parseMethod: aString] on: StParseError do: [:e | nil].
+    (m isNil or: [m selector ~= typeEdit selector]) ifTrue: [^{aString. TypeTextShift none}].
+    ^(typeEdit annotations restrictedTo: m) insertInto: aString
+  ]
+  sourceToCompile: aString [ ^(self fullSourceOf: aString) at: 1 ]
+  "le texte compilé devient le texte de référence (« non modifié »)"
+  noteCompiled [ typeEdit isNil ifFalse: [typeEdit display: source text. typeEdit changed] ]
+  "volet Types : résultat, arguments, temporaires ; déclaré, sinon type inféré proposé"
+  checkTypesPane [
+    | p |
+    p := self pane: #types.
+    typeEdit isNil
+      ifTrue: [(p list items isEmpty or: [p list items first isString not]) ifTrue: [self refreshTypes]]
+      ifFalse: [typeEdit isShown ifFalse: [self refreshTypes]]
+  ]
+  refreshTypes [
+    | p |
+    p := self pane: #types.
+    p list displayBlock: [:r | r isString ifTrue: [r] ifFalse: [r label]].
+    typeEdit isNil ifTrue: [p title: 'Types'. ^p list items: #('(choisir une méthode)')].
+    p title: 'Types : ' , typeEdit selector.
+    p list items: self typeRows.
+    typeEdit shown
+  ]
+  typeRows [
+    | ann map inferredOf rows res |
+    ann := typeEdit annotations.
+    map := [self typeMapFor: source text] on: Error do: [:e | nil].
+    inferredOf := Dictionary new.
+    map isNil ifFalse: [map declarations do: [:sp | inferredOf at: sp name put: sp type]].
+    rows := OrderedCollection new.
+    res := [TypeEnvironment standard inferredResultOf: typeEdit selector in: self target reflectee] on: Error do: [:e | nil].
+    rows add: (BrowserTypeRow kind: #result name: 'résultat' declared: ann result inferred: res).
+    ann argNames do: [:n | rows add: (BrowserTypeRow kind: #arg name: n declared: (ann typeOfArg: n) inferred: (inferredOf at: n ifAbsent: [nil]))].
+    ann tempNames do: [:n | rows add: (BrowserTypeRow kind: #temp name: n declared: (ann typeOfTemp: n) inferred: (inferredOf at: n ifAbsent: [nil]))].
+    rows add: '(Entrée : typer ; vide = retirer)'.
+    ^rows asArray
+  ]
+  typeRowOpened: aRow [
+    aRow isString ifTrue: [^self].
+    typeEdit isNil ifTrue: [^self].
+    desktop prompt: 'Type de ' , aRow name , ' :' initial: (aRow declared ifNil: [aRow proposal]) then: [:s | self setType: s for: aRow]
+  ]
+  "type écrit pour une ligne du volet (vide : retiré) ; compilé tout de suite si le texte n'a pas été
+   modifié, sinon au prochain Ctrl-S"
+  setType: aString for: aRow [
+    | t |
+    t := aString trimSeparators.
+    (t notEmpty and: [(TypeParser parseOrNil: t) isNil]) ifTrue: [^desktop message: 'Type invalide : ' , t].
+    typeEdit annotations set: aRow kind name: aRow name type: (t isEmpty ifTrue: [nil] ifFalse: [t]).
+    typeEdit changed.
+    ^self applyTypeEdit
+  ]
+  applyTypeEdit [
+    source text = typeEdit display ifFalse: [^desktop message: 'Types notés : Ctrl-S pour compiler'].
+    ^self accept
+  ]
+  "pose les types inférés (résultat, temporaires) qui ne sont pas encore écrits"
+  acceptInferredTypes [
+    | n |
+    typeEdit isNil ifTrue: [^desktop message: 'Choisir une méthode'].
+    n := 0.
+    self typeRows do: [:r |
+      (r isString not and: [r kind ~~ #arg and: [r declared isNil and: [r proposal notEmpty]]]) ifTrue: [
+        typeEdit annotations set: r kind name: r name type: r proposal.
+        n := n + 1]].
+    n = 0 ifTrue: [^desktop message: 'Aucun type inféré à ajouter'].
+    typeEdit changed.
+    ^self applyTypeEdit
   ]
   "texte ajouté au message « Compilé : … » : problèmes de types de la méthode (système vivant)"
   typeText: aMethodMirror [
-    | ps t |
+    | ps fs |
     (env isLive and: [self target notNil]) ifFalse: [^''].
-    ps := TypeChecker problemsAfterCompiling: aMethodMirror source in: self target reflectee.
+    "vérifié avec ses pragmas (cachés) ; lignes ramenées au texte affiché"
+    fs := self fullSourceOf: source text.
+    ps := TypeChecker problemsAfterCompiling: (fs at: 1) in: self target reflectee.
+    ps := ps collect: [:p | TypeProblem line: ((fs at: 2) displayLine: p line) message: p message].
     source showProblems: ps.
     ^TypeChecker summaryOf: ps
   ]

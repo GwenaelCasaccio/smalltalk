@@ -231,7 +231,7 @@ View subclass: BrowserBar [
   input [ ^input ]
   children [ ^Array with: input ]
   "boutons des volets : (nom libellé)"
-  buttons [ ^#(#(#history 'Historique') #(#changes 'Modifications') #(#results 'Résultats')) ]
+  buttons [ ^#(#(#history 'Historique') #(#changes 'Modifications') #(#results 'Résultats') #(#types 'Types')) ]
   "zones cliquables (début fin action) et place du champ, d'après la largeur"
   layout [
     | right w |
@@ -279,11 +279,15 @@ View subclass: BrowserBar [
  openIn:on: pour un autre (titre « Navigateur : nom »). current = miroir de la classe choisie."
 Object subclass: Browser [
   | desktop window classList sideList selList source current isMeta env problemList changesTool lastBootstrap
-    history navigating frame bar main panes shown lastSearch changesVersion address addressMode |
+    history navigating frame bar main panes shown lastSearch changesVersion address addressMode typeEdit |
   "volets affichés à l'ouverture (#history #changes #results)"
   DefaultPanes := #().
   Browser class >> defaultPanes [ ^DefaultPanes ]
   Browser class >> defaultPanes: anArray [ DefaultPanes := anArray asArray ]
+  "pragmas de typage montrés dans le source (sinon cachés, volet Types : 94-typestools.st)"
+  ShowTypePragmas := false.
+  Browser class >> showTypePragmas [ ^ShowTypePragmas == true ]
+  Browser class >> showTypePragmas: aBoolean [ ShowTypePragmas := aBoolean ]
   Browser class >> openIn: aDesktop [ ^self openIn: aDesktop on: LiveEnvironment default ]
   Browser class >> openIn: aDesktop on: anEnvironment [ ^aDesktop sync: [self new openIn: aDesktop on: anEnvironment] ]
   environment [ ^env ]
@@ -457,7 +461,7 @@ Object subclass: Browser [
 
   "--- volets (à droite, empilés ; le panneau disparaît s'ils sont tous cachés)"
   makePanes [
-    | h c r |
+    | h c r t |
     shown := OrderedCollection new.
     panes := Dictionary new.
     h := BrowserPane named: #history title: 'Historique'.
@@ -467,10 +471,13 @@ Object subclass: Browser [
     c refresher: [self checkChanges].
     r := BrowserPane named: #results title: 'Résultats'.
     r list onOpen: [:l | (l isKindOf: BrowserLocation) ifTrue: [self navigateTo: l]].
-    panes at: #history put: h; at: #changes put: c; at: #results put: r
+    t := BrowserPane named: #types title: 'Types'.
+    t list onOpen: [:row | self typeRowOpened: row].
+    t refresher: [self checkTypesPane].
+    panes at: #history put: h; at: #changes put: c; at: #results put: r; at: #types put: t
   ]
   pane: aSymbol [ ^panes at: aSymbol ]
-  paneNames [ ^#(#history #changes #results) ]
+  paneNames [ ^#(#history #changes #results #types) ]
   isPaneShown: aSymbol [ ^shown notNil and: [shown includes: aSymbol] ]
   shownPanes [ ^shown asArray ]
   togglePane: aSymbol [ (self isPaneShown: aSymbol) ifTrue: [self hidePane: aSymbol] ifFalse: [self showPane: aSymbol] ]
@@ -511,7 +518,21 @@ Object subclass: Browser [
   refreshPane: aSymbol [
     aSymbol == #history ifTrue: [^self refreshHistory].
     aSymbol == #changes ifTrue: [^self refreshChanges].
-    aSymbol == #results ifTrue: [^self refreshResults]
+    aSymbol == #results ifTrue: [^self refreshResults].
+    aSymbol == #types ifTrue: [^self refreshTypes]
+  ]
+  "--- types de la méthode affichée (94-typestools.st : pragmas cachés, volet Types) ; ici sans effet"
+  displayedSource: aString selector: aSymbol [ typeEdit := nil. ^aString ]
+  sourceToCompile: aString [ ^aString ]
+  noteCompiled [ ]
+  refreshTypes [ (self pane: #types) list items: #() ]
+  checkTypesPane [ ]
+  typeRowOpened: aRow [ ]
+  typeEdit [ ^typeEdit ]
+  acceptInferredTypes [ desktop message: 'Pas de types ici' ]
+  toggleTypePragmas [
+    Browser showTypePragmas: Browser showTypePragmas not.
+    selList selectedItem isNil ifFalse: [self selectorSelected: selList selectedItem]
   ]
   "visites, la plus récente d'abord ; ▸ = endroit courant"
   refreshHistory [
@@ -693,8 +714,8 @@ Object subclass: Browser [
   ]
   selectorSelected: aSymbol [
     aSymbol isNil
-      ifTrue: [source text: self definition]
-      ifFalse: [source text: (self target sourceAt: aSymbol)].
+      ifTrue: [typeEdit := nil. source text: self definition]
+      ifFalse: [source text: (self displayedSource: (self target sourceAt: aSymbol) selector: aSymbol)].
     self noteLocation
   ]
   "le texte est-il une définition de classe (Super subclass: Nom [ … ]) ? l'élément analysé
@@ -782,8 +803,9 @@ Object subclass: Browser [
     t := self target.
     t isNil ifTrue: [desktop message: 'Choisir une classe'. ^nil].
     err := nil.
-    m := t compile: source text ifFail: [:e | err := e. nil].
+    m := t compile: (self sourceToCompile: source text) ifFail: [:e | err := e. nil].
     err isNil ifFalse: [desktop message: 'Erreur : ', err messageText. ^nil].
+    self noteCompiled.
     self refreshSelectors.
     selList selectItem: m selector.
     desktop message: 'Compilé : ', m printString , (self warningText: m warnings) , (self typeText: m).
@@ -893,6 +915,8 @@ Object subclass: Browser [
         add: 'Différences avec le système vivant' -> [self showDifferences];
         add: 'Bootstrap (écrire et essayer)…' -> [self bootstrap]].
     r add: 'Vérifier les types de la classe' -> [self typeCheckClass].
+    r add: 'Accepter les types inférés' -> [self acceptInferredTypes];
+      add: ((Browser showTypePragmas ifTrue: ['✓ '] ifFalse: ['  ']) , 'Montrer les pragmas de types') -> [self toggleTypePragmas].
     env isLive ifFalse: [r add: 'Vérifier les types du modèle' -> [self typeCheckModel]].
     r add: 'Supprimer la méthode' -> [self removeSelected];
       add: 'Supprimer la classe…' -> [self removeClassSelected];
@@ -959,6 +983,9 @@ Volets à droite (clic sur leur nom dans la barre, ou menu Affichage)
   Alt-C            modifications du code (journal de la session, ou du modèle)
                    d : différence ; menu Modifications : changeset, vider
   Alt-F            résultats de recherche
+  Alt-Y            types de la méthode : signature, arguments, temporaires, avec le type
+                   déclaré ou l''inférence ; Entrée : typer (les pragmas sont cachés du source
+                   et réécrits à la compilation) ; menu Types : accepter les types inférés
   Une touche de volet l''affiche et lui donne le focus ; de nouveau : le cache.
   Entrée ou clic sur un élément : y aller.
 
@@ -987,6 +1014,7 @@ Recherche (Ctrl-F : le champ du haut, en mode recherche ⌕)
     ^{(mark value: #history value: 'Historique (Alt-H)') -> [self togglePane: #history].
       (mark value: #changes value: 'Modifications (Alt-C)') -> [self togglePane: #changes].
       (mark value: #results value: 'Résultats (Alt-F)') -> [self togglePane: #results].
+      (mark value: #types value: 'Types (Alt-Y)') -> [self togglePane: #types].
       'Tout masquer' -> [self paneNames do: [:n | self hidePane: n]]}
   ]
   changesEntries [
@@ -1012,7 +1040,8 @@ Recherche (Ctrl-F : le champ du haut, en mode recherche ⌕)
       c = 46 ifTrue: [self forward. ^true].
       c = 104 ifTrue: [self paneKey: #history. ^true].
       c = 99 ifTrue: [self paneKey: #changes. ^true].
-      c = 102 ifTrue: [self paneKey: #results. ^true]].
+      c = 102 ifTrue: [self paneKey: #results. ^true].
+      c = 121 ifTrue: [self paneKey: #types. ^true]].
     "d dans le volet des modifications : différence"
     ((Key isPlain: ev) and: [c = 100 and: [(self isPaneShown: #changes) and: [window focusView == (self pane: #changes) list]]])
       ifTrue: [self showChangeDiff. ^true].

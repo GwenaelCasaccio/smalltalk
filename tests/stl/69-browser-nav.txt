@@ -25,11 +25,11 @@ false
 'Pt>>sum'
 'Pt>>x'
 4
-'║ ◀ ▶  Pt>>x            Historique Modifications Résultats ║'
+'║ ◀ ▶  Pt>>x                 Modifications Résultats Types ║'
 true
 true
 'Pt>>x'
-'║ ◀ ▶  Pt class         Historique Modifications Résultats ║'
+'║ ◀ ▶  Pt class              Modifications Résultats Types ║'
 'Pt class'
 2
 false
@@ -87,7 +87,7 @@ true
   ]
 '
 true
-('  Historique (Alt-H)' '✓ Modifications (Alt-C)' '  Résultats (Alt-F)' 'Tout masquer' )
+('  Historique (Alt-H)' '✓ Modifications (Alt-C)' '  Résultats (Alt-F)' '  Types (Alt-Y)' 'Tout masquer' )
 ('Aller à la modification' 'Différence (d)' 'Enregistrer en changeset…' 'Vider le journal…' )
 true
 ('Pt' 'Pt3' )

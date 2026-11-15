@@ -1,0 +1,95 @@
+total: items [
+  | sum |
+  sum := 0.
+  items do: [:e | sum := sum + e].
+  ^sum
+]
+('<arg: #items type: 'Array<Integer>'>' '<returns: 'Integer'>' )
+total: items [
+  <arg: #items type: 'Array<Integer>'>
+  <returns: 'Integer'>
+  | sum |
+  sum := 0.
+  items do: [:e | sum := sum + e].
+  ^sum
+]
+Types : total:
+↩ résultat : Integer
+  items : Array<Integer>
+  | sum : —   (inféré : Integer)
+(Entrée : typer ; vide = retirer)
+sum : Integer — valeur affectée
+Compilé : TbP>>total:
+total: items [
+  <arg: #items type: 'Array<Integer>'>
+  <returns: 'Integer'>
+  <var: #sum type: 'Integer'>
+  | sum |
+  sum := 0.
+  items do: [:e | sum := sum + e].
+  ^sum
+]
+total: items [
+  | sum |
+  sum := 0.
+  items do: [:e | sum := sum + e].
+  ^sum
+]
+↩ résultat : Integer
+  items : Array<Integer>
+  | sum : Integer
+(Entrée : typer ; vide = retirer)
+Type invalide : Array<
+↩ résultat : —   (inféré : String)
+  | t : —   (inféré : Integer)
+(Entrée : typer ; vide = retirer)
+Compilé : TbP>>plain
+plain [
+  <returns: 'String'>
+  <var: #t type: 'Integer'>
+  | t |
+  t := 3.
+  ^t printString
+]
+plain [
+  | t |
+  t := 3.
+  ^t printString
+]
+one [ ^1 ]
+one [ <returns: 'Integer'> ^1 + 1 ]
+one [ ^1 + 1 ]
+Compilé : TbP>>total: — types : ligne 5 : résultat String : Integer attendu ⚠ Alt-T
+(4 )
+  ^sum printString
+total: items [
+  <arg: #items type: 'Array<Integer>'>
+  <returns: 'Integer'>
+  <var: #sum type: 'Integer'>
+  | sum |
+  sum := 0.
+  items do: [:e | sum := sum + e].
+  ^sum printString
+]
+Types notés : Ctrl-S pour compiler
+total: items [
+  <arg: #items type: 'Array<Integer>'>
+  <returns: 'Integer | nil'>
+  <var: #sum type: 'Integer'>
+  | sum |
+  sum := 0.
+  items do: [:e | sum := sum + e].
+  ^sum
+]
+other [ <primitive: 60> ^nil ]
+total: items [
+  <arg: #items type: 'Array<Integer>'>
+  <returns: 'Integer | nil'>
+  <var: #sum type: 'Integer'>
+  | sum |
+  sum := 0.
+  items do: [:e | sum := sum + e].
+  ^sum
+]
+nil
+false

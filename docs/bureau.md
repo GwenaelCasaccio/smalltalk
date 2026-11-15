@@ -134,6 +134,11 @@ La sortie (`Transcript`, `printNl`) apparaît dans la zone du bas et sur le Tran
   - Alt-, et Alt-. : précédent et suivant.
 - **Modifier** :
   - Ctrl-S compile le source affiché, puis vérifie les types de la méthode, sans jamais empêcher la compilation (voir [docs/types.md](types.md) ; `typecheck off` dans un shell pour couper). Le premier problème s'ajoute au message de la barre d'état. Chaque ligne qui a un problème est marquée d'un ⚠ au bord droit, et Alt-T ou le survol en donnent le détail. Les marques disparaissent dès que le texte change. La liste de méthodes (senders, implementors…) fait de même.
+- **Types** (système vivant) :
+  - Les pragmas de typage (`<arg:…>`, `<returns:…>`, `<var:…>`, `<args:…>`, `<typeParams:…>`) sont cachés du source d'une méthode. Le volet **Types** (Alt-Y, ou le bouton « Types » de la barre) montre le résultat, les arguments et les temporaires, avec le type écrit ou, à défaut, le type inféré en proposition.
+  - Entrée sur une ligne du volet demande son type, prérempli avec l'inférence ; un texte vide retire le type. Si le source n'a pas été modifié, la méthode est compilée tout de suite ; sinon, au prochain Ctrl-S.
+  - Le menu « Accepter les types inférés » pose d'un coup ceux du résultat et des temporaires.
+  - À la compilation, les pragmas sont réécrits sous une forme canonique, juste après la ligne d'en-tête (ou après le `[` d'une méthode écrite sur une ligne). Le menu « Montrer les pragmas de types » les rend visibles dans le texte.
   - Une définition `Super subclass: Nom [ | a b | ]`, sans méthodes, crée ou modifie la classe.
   - Les entrées « Nouvelle méthode » et « Nouvelle classe » du menu donnent un modèle à compléter.
 - **Volets** :
