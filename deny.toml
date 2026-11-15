@@ -15,6 +15,8 @@ allow = [
   "Apache-2.0 WITH LLVM-exception",
   "ISC",
   "BSD-3-Clause",
+  # foldhash (hashbrown, dépendance de Cranelift) : licence permissive
+  "Zlib",
 ]
 confidence-threshold = 0.9
 

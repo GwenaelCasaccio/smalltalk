@@ -27,6 +27,13 @@ impl Memory {
         self.cells
     }
 
+    /// Adresse du début de la mémoire, pour le code natif du JIT (`vm::jit`), qui ne lit et
+    /// n'écrit qu'après avoir vérifié les mêmes bornes que les accès de la VM. Stable tant que la
+    /// mémoire vit (mmap jamais déplacé).
+    pub(crate) fn base_ptr(&mut self) -> *mut u8 {
+        self.map.as_mut_ptr()
+    }
+
     pub fn is_empty(&self) -> bool {
         self.cells == 0
     }

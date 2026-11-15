@@ -107,6 +107,7 @@ impl Compiled {
         let mut vm = Vm::with_memory(self.code.clone(), self.memory_cells as usize + stack_cells)?;
         vm.set_debug_info(self.debug.encode());
         vm.set_code_service(Box::new(incremental::Service::new(self)));
+        vm.apply_jit_env();
         Ok(vm)
     }
 

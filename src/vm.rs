@@ -8,6 +8,7 @@ use crate::memory::{DEFAULT_CELLS, Memory};
 use crate::signal;
 use crate::term::{self, Io};
 
+pub mod jit;
 #[cfg(test)]
 mod tests;
 
@@ -103,6 +104,8 @@ pub struct Vm {
     patched: BTreeSet<u64>,
     image: Option<ImageConfig>,
     image_notes: Vec<String>,
+    /// JIT des instructions (`jit`, `set_jit`) : utilisé par `run` seulement.
+    jit: Option<Box<jit::Jit>>,
 }
 
 /// Service de compilation à l'exécution (`fs::LISP_COMPILE`, mis en place par `Compiled::vm`,
@@ -206,6 +209,7 @@ impl Vm {
             debug_info: Vec::new(),
             image: None,
             image_notes: Vec::new(),
+            jit: None,
         })
     }
 
@@ -384,7 +388,16 @@ impl Vm {
         (0..self.sp).map(|a| self.mem.read(a).unwrap()).collect()
     }
 
+    /// Exécute jusqu'à `Halt` ou une erreur : avec le JIT s'il est actif (`set_jit`), sinon
+    /// l'interpréteur ; mêmes effets, mêmes erreurs, même compte d'instructions.
     pub fn run(&mut self) -> Result<(), VmError> {
+        if self.jit.is_some() {
+            return self.run_jit();
+        }
+        self.run_interp()
+    }
+
+    pub(crate) fn run_interp(&mut self) -> Result<(), VmError> {
         while self.step()? == Status::Running {}
         Ok(())
     }
@@ -1036,6 +1049,7 @@ impl Vm {
                         self.mem.write_bytes(*a, b).expect("adresse vérifiée");
                     }
                     self.code.extend(ch.appended);
+                    self.jit_flush();
                     for (a, i) in ch.patches {
                         self.code[a as usize] = i;
                         if a < self.code_base {
@@ -1116,6 +1130,7 @@ impl Vm {
             return -fs::EINVAL;
         }
         self.code.extend(instrs);
+        self.jit_flush();
         base as i64
     }
 
@@ -1129,6 +1144,7 @@ impl Vm {
             return -fs::EINVAL;
         }
         self.code[a as usize] = instrs[0];
+        self.jit_flush();
         if a < self.code_base {
             self.patched.insert(a);
         }
@@ -1145,6 +1161,7 @@ impl Vm {
             s.load(&state.service)?;
         }
         self.code.extend(appended);
+        self.jit_flush();
         for (a, i) in patches {
             self.code[a as usize] = i;
             self.patched.insert(a);

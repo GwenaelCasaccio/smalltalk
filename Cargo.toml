@@ -12,6 +12,12 @@ libc = "0.2"
 rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
 ring = "0.17"
 rcgen = { version = "0.13", default-features = false, features = ["ring", "pem", "crypto"] }
+# JIT des instructions de la VM (src/vm/jit.rs) : 0.131 = dernière version pour Rust 1.92
+cranelift-codegen = "0.131.0"
+cranelift-frontend = "0.131.0"
+cranelift-jit = "0.131.0"
+cranelift-module = "0.131.0"
+cranelift-native = "0.131.0"
 
 # les tests Smalltalk exécutent beaucoup de code dans la VM : sans optimisation ils sont ~20x plus lents
 [profile.test]
