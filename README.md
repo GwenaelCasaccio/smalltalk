@@ -291,7 +291,7 @@ Les bancs (`bench/*.st`) comptent les **instructions de la VM** par unité de tr
 
 Le JIT (`src/vm/jit.rs`) compile les fonctions chaudes (1 000 entrées) dans un fil à part, et partage le code compilé entre les VM d'un même processus. Réglages : `VM_JIT=0` (sans JIT), `VM_JIT_THRESHOLD=n`, `VM_JIT_SYNC=1` (compilation sans fil à part), `VM_JIT_STATS=1` (statistiques sur stderr).
 
-Au-dessus, le **JIT des méthodes Smalltalk** (`st/31-stjit.lisp`) traduit une méthode très utilisée (10 000 activations ou sauts arrière) en une fonction Lisp, compilée à chaud puis en code natif : plus de décodage ni d'aiguillage par bytecode, pile à des places connues, arithmétique sur les SmallIntegers et comparaisons en ligne. Les contextes restent ceux de l'interpréteur (débogueur, exceptions, processus inchangés). Gain ≈ 1,5 à 2 fois sur les calculs longs ; `st --st-jit N` règle le seuil (0 = coupé).
+Au-dessus, le **JIT des méthodes Smalltalk** (`st/31-stjit.lisp`) traduit une méthode très utilisée (50 000 activations ou sauts arrière) en une fonction Lisp, compilée à chaud puis en code natif : plus de décodage ni d'aiguillage par bytecode, pile à des places connues, arithmétique sur les SmallIntegers et comparaisons en ligne. Les envois du code compilé passent par un cache en ligne, activent le contexte en une fois et appellent directement le code compilé de l'appelé. Les contextes restent ceux de l'interpréteur (débogueur, exceptions, processus inchangés). Gain ≈ 1,4 à 1,7 fois sur les calculs longs ; `st --st-jit N` règle le seuil (0 = coupé).
 
 ```sh
 ./bench/run.sh [nom...]       # mesure

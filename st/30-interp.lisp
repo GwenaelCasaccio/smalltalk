@@ -127,7 +127,7 @@
     (let ((j (oop-at m m-jit)))
       (if (and (& j 1) (> j 3))
           (oop-at-put! m m-jit (- j 2))
-          (stjit-count! m j)))
+          (if (> j -1) (stjit-count! m j))))
     (let ((c (new-context m (if (= closure st-nil) rcv (oop-at closure 2)) ip-ctx (if (= closure st-nil) st-nil (oop-at closure 0)))) (i 0))
       (while (< i argc)
         (oop-at-put! c (+ c-fixed i) (oop-at ip-ctx (+ base i)))

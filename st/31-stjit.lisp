@@ -17,7 +17,7 @@
 
 (define m-jit 11)
 ; entrées (activations, retours, sauts arrière) avant compilation ; 0 = JIT des méthodes coupé
-(define stjit-default-threshold 10000)
+(define stjit-default-threshold 50000)
 (define stjit-threshold stjit-default-threshold)
 ; seuil demandé par le pilote (n + 1, 0 = défaut) : posé avant le chargement du noyau et de nouveau
 ; après une image (qui garde le seuil du lancement qui l'a écrite)
@@ -104,16 +104,88 @@
           (let ((e (stjit-count! m j)))
             (if e (begin (set! ip-jit e) (set! ip-code stjit-trap))))))))
 
-; envoi depuis le code compilé (littéral n° lit) : ip-pc / ip-sp exacts, point sûr, envoi ; vrai
-; s'il faut rendre la main à run! (contexte changé, arrêt, ou ip-pc ailleurs qu'au point de reprise)
-(define (stjit-send! lit argc super pc sp)
+; envoi depuis le code compilé (littéral n° lit ; ic : cache en ligne du site, 0 pour super) :
+; ip-pc / ip-sp exacts, point sûr, envoi ; vrai s'il faut rendre la main à run! (contexte changé,
+; arrêt, ou ip-pc ailleurs qu'au point de reprise). Appel direct : si l'envoi a activé une méthode
+; ou un bloc compilés (nouveau contexte dont nous sommes l'appelant), leur code est appelé tout de
+; suite, sans repasser par run! ; s'il revient dans notre contexte au point de reprise, on
+; continue ici (profondeur bornée par stjit-max-nest ; au-delà, run! reprend la main)
+(define stjit-nest 0)
+; demander tout de suite le code natif d'une méthode traduite (JIT_HINT) ; sinon le JIT des
+; instructions la compile à son propre seuil
+(define stjit-hint 1)
+(define stjit-max-nest 100)
+(define (stjit-send! lit argc super pc sp ic)
   (set! ip-pc pc)
   (set! ip-sp sp)
   ; le sélecteur est lu après le point sûr (une collecte le déplace)
   (gc-check!)
-  (let ((c ip-ctx))
-    (send! (oop-at ip-lits lit) argc super)
+  (let ((c ip-ctx) (sel (oop-at ip-lits lit)))
+    (if ic
+        (let ((rcv (oop-at ip-ctx (- ip-sp (+ argc 1)))) (m 0))
+          (let ((cls (oop-class rcv)))
+            ; cache en ligne ic = [classe][méthode][mc-epoch] (le cache global est vidé par toute
+            ; modification de méthode et par la collecte : mc-epoch)
+            (if (and (= (load ic) cls) (= (load (+ ic 16)) mc-epoch))
+                (set! m (load (+ ic 8)))
+                (begin
+                  (set! m (lookup cls sel))
+                  (if m (begin (store ic cls) (store (+ ic 8) m) (store (+ ic 16) mc-epoch))))))
+          ; comme send!
+          (if (= m 0)
+              (send-dnu! sel argc rcv)
+              (let ((p (meth-prim m)))
+                (cond ((= p 0) (stjit-activate! m argc))
+                      ((< p 0) (quick! p argc rcv))
+                      ((do-prim! p argc) 0)
+                      (else (activate! m argc st-nil))))))
+        (send! sel argc super))
+    (if (and (!= ip-ctx c) (= ip-code stjit-trap) (not run-done) (< stjit-nest stjit-max-nest)
+             (= (oop-at ip-ctx c-sender) c))
+        (begin
+          (set! stjit-nest (+ stjit-nest 1))
+          (call ip-jit)
+          (set! stjit-nest (- stjit-nest 1))))
     (or run-done (!= ip-ctx c) (!= ip-pc pc))))
+
+;  activate! (méthode, pas un bloc) en une fois pour les envois du code compilé : contexte alloué
+; en ligne (comme oop-alloc dans l'hôte : jamais dans un monde, où le code compilé ne sert pas),
+; arguments copiés d'un bloc, compte du JIT, contexte chargé ; mêmes effets qu'activate!
+(define (stjit-activate! m argc)
+  (let ((base (- ip-sp argc))
+        (nt (+ (int-val (oop-at m m-nargs)) (int-val (oop-at m m-ntemps)))))
+    (let ((n (+ c-fixed (+ nt (int-val (oop-at m m-stack)))))
+          (rcv (oop-at ip-ctx (- base 1)))
+          (o om-free))
+      (let ((total (+ 24 (* 8 n))))
+        (if (> (+ o total) om-limit) (trap 2))
+        (set! om-free (+ o total))
+        (store o cls-context)
+        (store (+ o 8) next-oid)
+        (set! next-oid (+ next-oid 1))
+        (store (+ o 16) (| (<< n 8) fmt-ptr))
+        (fill-words! (+ o 24) (+ o total) st-nil)
+        (set! ip-sp (- base 1))
+        (ctx-save!)
+        (oop-at-put! o c-sender ip-ctx)
+        (oop-at-put! o c-pc 1)
+        (oop-at-put! o c-sp (st-int (+ c-fixed nt)))
+        (oop-at-put! o c-method m)
+        (oop-at-put! o c-rcv rcv)
+        (mem-copy! (+ o (* 8 (+ 3 c-fixed))) (+ ip-ctx (* 8 (+ 3 base))) (* 8 argc))
+        (let ((j (oop-at m m-jit)))
+          (if (and (& j 1) (> j 3))
+              (oop-at-put! m m-jit (- j 2))
+              (if (> j -1) (stjit-count! m j))))
+        (set! ip-ctx o)
+        (set! ip-pc 0)
+        (set! ip-sp (+ c-fixed nt))
+        ; ctx-cache! pour m (hôte : pas de monde)
+        (set! ip-lits (oop-at m m-lits))
+        (let ((j (oop-at m m-jit)))
+          (if (< j -1)
+              (begin (set! ip-jit (- -2 (int-val j))) (set! ip-code stjit-trap))
+              (set! ip-code (+ (oop-at m m-code) 24))))))))
 
 (define (stjit-nonbool! pc sp)
   (set! ip-pc pc)
@@ -175,7 +247,10 @@
       (begin (sj! "(load (+ ") (sj-outer! (- n 1)) (sj! " 64))"))))
 (define (sj-send! x argc super next d)
   (sj! " (if (stjit-send! ") (sjn! x) (sj! " ") (sjn! argc) (sj! (if super " 1 " " 0 ")) (sjn! next) (sj! " ")
-  (sjn! (+ stjit-base d)) (sj! ") (return 1))")
+  (sjn! (+ stjit-base d)) (sj! " ")
+  ; cache en ligne du site : 3 mots de la mémoire Lisp (jamais rendus), à zéro = vide
+  (if super (sj! "0") (let ((ic (xmalloc 24))) (mem-fill! ic 3 0) (sjn! ic)))
+  (sj! ") (return 1))")
   (sj-refresh!))
 
 (define (sj-byte pc) (load u8 (+ stjit-code pc)))
@@ -431,7 +506,7 @@
     (set! e (call e))
     (set! stjit-compiled (+ stjit-compiled 1))
     ; code natif demandé tout de suite (sans attendre le seuil du JIT des instructions)
-    (sys 71 e 0 0 0)
+    (if stjit-hint (sys 71 e 0 0 0))
     (oop-at-put! m m-jit (st-int (- -2 e)))
     e))
 
