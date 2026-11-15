@@ -64,8 +64,14 @@ Object subclass: TyBinding [
  piles réunies aux sauts, types des retours relevés ; any dès qu'on ne sait pas. Opcodes de
  st/20-bytecode.lisp (StBytecodes)."
 Object subclass: TyBytecodeInferrer [
-  | env ctx selfType code lits stack temps states returns |
+  | env ctx selfType code lits stack temps states returns ivarWrites |
   TyBytecodeInferrer class >> resultOf: aMethod in: aClass env: anEnv [ ^self new setEnv: anEnv class: aClass; infer: aMethod ]
+  "écritures des variables d'instance par la méthode et ses blocs : rang (à partir de 0) → union des
+   types écrits, ajoutés à aDictionary"
+  TyBytecodeInferrer class >> ivarWritesOf: aMethod in: aClass env: anEnv into: aDictionary [
+    ^self new setEnv: anEnv class: aClass; ivarWrites: aDictionary; infer: aMethod
+  ]
+  ivarWrites: aDictionary [ ivarWrites := aDictionary ]
   setEnv: anEnv class: aClass [
     env := anEnv.
     selfType := TyRef name: aClass instanceClass name asString args: #().
@@ -140,6 +146,13 @@ Object subclass: TyBytecodeInferrer [
         op = 9 ifTrue: [| old |
           old := temps at: x ifAbsent: [nil].
           temps at: x put: (old isNil ifTrue: [self top] ifFalse: [TyType union: {old. self top}])].
+        (op = 10 and: [ivarWrites notNil]) ifTrue: [| old |
+          old := ivarWrites at: x ifAbsent: [nil].
+          ivarWrites at: x put: (old isNil ifTrue: [self top] ifFalse: [TyType union: {old. self top}])].
+        (op = 23 and: [ivarWrites notNil]) ifTrue: [| b |
+          b := lits at: x + 1.
+          (b isKindOf: CompiledMethod) ifTrue: [
+            TyBytecodeInferrer new setEnv: env class: (TypeEnvironment classNamed: selfType); ivarWrites: ivarWrites; infer: b]].
         op = 13 ifTrue: [self pop].
         op = 14 ifTrue: [self push: self top].
         op = 15 ifTrue: [self push: (self send: (lits at: x + 1) argc: y)].
@@ -282,6 +295,46 @@ TypeEnvironment extend [
     ^r
   ]
   annotationSigs [ ^annotationSigs ifNil: [annotationSigs := Dictionary new] ]
+  "classe vivante d'un type self (TyRef ou TyMeta)"
+  TypeEnvironment class >> classNamed: aSelfType [
+    | ref c |
+    ref := (aSelfType isKindOf: TyMeta) ifTrue: [aSelfType instanceType] ifFalse: [aSelfType].
+    c := Smalltalk at: ref name asSymbol ifAbsent: [Object].
+    ^(aSelfType isKindOf: TyMeta) ifTrue: [c class] ifFalse: [c]
+  ]
+  "type écrit d'une variable d'instance (classTypes, pragmas du corps), en remontant les superclasses ;
+   nil sans déclaration"
+  declaredIvarType: aName in: aClass [
+    | info cur seen |
+    self loadAnnotationsOf: aClass instanceClass.
+    cur := aClass instanceClass name asString.
+    seen := Set new.
+    [cur notNil and: [(seen includes: cur) not]] whileTrue: [
+      seen add: cur.
+      info := self classInfo: cur.
+      info isNil ifTrue: [^nil].
+      (info ivars includesKey: aName) ifTrue: [^info ivars at: aName].
+      cur := info superRef isNil ifTrue: [nil] ifFalse: [info superRef name]].
+    ^nil
+  ]
+  "types écrits dans chaque variable d'instance d'une instance de aClass : union des affectations par
+   les méthodes de aClass et de ses superclasses (blocs compris), élargie ; nom → TyType (absente :
+   jamais affectée)"
+  inferredIvarTypesOf: aClass [
+    | writes names r c w |
+    writes := Dictionary new.
+    c := aClass.
+    [c notNil] whileTrue: [
+      c selectors do: [:sel | | m |
+        m := c compiledMethodAt: sel.
+        [TyBytecodeInferrer ivarWritesOf: m in: c env: self into: writes] on: Error do: [:e | nil]].
+      c := c superclass].
+    names := aClass allInstVarNames.
+    r := Dictionary new.
+    w := TypeChecker new setEnv: self.
+    writes keysAndValuesDo: [:i :t | (i + 1 between: 1 and: names size) ifTrue: [r at: (names at: i + 1) asString put: (w widen: t)]].
+    ^r
+  ]
 ]
 
 TypeEnvironment extend [

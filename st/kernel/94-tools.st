@@ -248,7 +248,11 @@ Object subclass: TranscriptTool [
 "--- Inspector : champs à gauche, valeur à droite, évaluation (self = l'objet) en bas.
  Entrée / clic sur le champ sélectionné = l'inspecter ; ← ou Backspace dans la liste = revenir."
 Object subclass: Inspector [
-  | desktop window object stack fields valueView input job |
+  | desktop window object stack fields valueView input job inferredIvars |
+  "libellé d'un champ, texte de sa valeur, types inférés (94-typestools.st : types des variables)"
+  fieldLabel: anAssociation [ ^anAssociation key ]
+  fieldText: anAssociation [ ^ToolEval print: anAssociation value ]
+  toggleInferredTypes [ ]
   Inspector class >> inspect: anObject in: aDesktop [ ^aDesktop sync: [self new setDesktop: aDesktop; open: anObject] ]
   setDesktop: aDesktop [ desktop := aDesktop. stack := OrderedCollection new ]
   object [ ^object ]
@@ -260,7 +264,7 @@ Object subclass: Inspector [
   open: anObject [
     | top split |
     fields := ListView new.
-    fields displayBlock: [:a | a key].
+    fields displayBlock: [:a | self fieldLabel: a].
     fields onSelect: [:a | self showField: a].
     fields onOpen: [:a | self dive: a value].
     valueView := TextView new.
@@ -273,10 +277,11 @@ Object subclass: Inspector [
     split weights: #(1 -1).
     window := desktop open: split title: 'Inspecteur'.
     window onKey: [:ev | self handleKey: ev].
-    window menuBlock: [Array
-      with: 'Inspecter le champ' -> [fields open]
-      with: 'Revenir' -> [self back]
-      with: 'Navigateur sur la classe' -> [(Browser openIn: desktop) selectClass: object class]].
+    window menuBlock: [{
+      'Inspecter le champ' -> [fields open].
+      'Revenir' -> [self back].
+      'Types inférés des variables (t)' -> [self toggleInferredTypes].
+      'Navigateur sur la classe' -> [(Browser openIn: desktop) selectClass: object class]}].
     self show: anObject.
     window focusView: fields.
     ^self
@@ -296,13 +301,14 @@ Object subclass: Inspector [
   ]
   show: anObject [
     object := anObject.
+    inferredIvars := nil.
     fields items: (self fieldsOf: object).
     fields selection: 1.
     self showField: fields selectedItem.
     window title: 'Inspecteur : ', (ToolEval print: object class max: 40).
     desktop invalidate
   ]
-  showField: a [ a isNil ifFalse: [valueView text: (ToolEval print: a value)] ]
+  showField: a [ a isNil ifFalse: [valueView text: (self fieldText: a)] ]
   dive: anObject [ stack add: object. self show: anObject ]
   back [ stack isEmpty ifFalse: [self show: stack removeLast] ]
   refresh [
@@ -325,6 +331,7 @@ Object subclass: Inspector [
     | c |
     c := Key code: ev.
     (window focusView == fields and: [c = Key left or: [c = Key backspace]]) ifTrue: [self back. ^true].
+    (window focusView == fields and: [c = 116 and: [Key isPlain: ev]]) ifTrue: [self toggleInferredTypes. ^true].
     ^false
   ]
 ]

@@ -1,0 +1,29 @@
+self
+count : Integer
+label
+items
+extra
+never
+count : Integer ⚠
+valeur : String — déclaré : Integer ⚠ la valeur ne respecte pas le type
+'pas un entier'
+self
+count : Integer ⚠
+label  (inféré : String | Symbol)
+items  (inféré : OrderedCollection)
+extra  (inféré : any)
+never  (inféré : jamais affectée)
+valeur : OrderedCollection — écritures : OrderedCollection
+OrderedCollection ()
+self
+count : Integer ⚠
+label
+items
+extra
+never
+count : Integer
+extra : any
+items : OrderedCollection
+label : String | Symbol
+Integer
+nil

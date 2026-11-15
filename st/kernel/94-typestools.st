@@ -547,3 +547,55 @@ ChangesTool extend [
     ^' (types : ' , ps size printString , ' problème(s), voir le texte)'
   ]
 ]
+
+"--- inspecteur : type déclaré de chaque variable d'instance, conformité de la valeur ; à la demande
+ (t) type inféré des variables (union des écritures par la classe et ses superclasses)"
+Inspector extend [
+  fieldType: anAssociation [
+    | n |
+    n := anAssociation key.
+    (n = 'self' or: [n first isDigit]) ifTrue: [^nil].
+    ^[TypeEnvironment standard declaredIvarType: n in: object class] on: Error do: [:e | nil]
+  ]
+  inferredType: anAssociation [
+    inferredIvars isNil ifTrue: [^nil].
+    ^inferredIvars at: anAssociation key ifAbsent: [nil]
+  ]
+  conforms: v to: t [
+    ^[TypeEnvironment standard isAssignable: (TyType ofValue: v) to: t
+        in: (TyContext selfType: (TyRef name: object class instanceClass name asString args: #()) params: #())] on: Error do: [:e | true]
+  ]
+  fieldLabel: anAssociation [
+    | t i s |
+    s := anAssociation key.
+    t := self fieldType: anAssociation.
+    (t notNil and: [t isAny not]) ifTrue: [
+      s := s , ' : ' , t printString.
+      (self conforms: anAssociation value to: t) ifFalse: [s := s , ' ⚠']].
+    i := self inferredType: anAssociation.
+    (inferredIvars notNil and: [(anAssociation key = 'self' or: [anAssociation key first isDigit]) not and: [t isNil or: [t isAny]]]) ifTrue: [
+      s := s , '  (inféré : ' , (i isNil ifTrue: ['jamais affectée'] ifFalse: [i printString]) , ')'].
+    ^s
+  ]
+  fieldText: anAssociation [
+    | t i head |
+    head := WriteStream on: String new.
+    t := self fieldType: anAssociation.
+    (anAssociation key = 'self' or: [anAssociation key first isDigit]) ifFalse: [
+      head nextPutAll: 'valeur : '; nextPutAll: (TyType ofValue: anAssociation value) printString.
+      (t notNil and: [t isAny not]) ifTrue: [
+        head nextPutAll: ' — déclaré : '; nextPutAll: t printString.
+        (self conforms: anAssociation value to: t) ifFalse: [head nextPutAll: ' ⚠ la valeur ne respecte pas le type']].
+      i := self inferredType: anAssociation.
+      i isNil ifFalse: [head nextPutAll: ' — écritures : '; nextPutAll: i printString].
+      head nl].
+    ^head contents , (ToolEval print: anAssociation value)
+  ]
+  toggleInferredTypes [
+    inferredIvars := inferredIvars isNil
+      ifTrue: [[TypeEnvironment standard inferredIvarTypesOf: object class] on: Error do: [:e | Dictionary new]]
+      ifFalse: [nil].
+    self refresh.
+    desktop invalidate
+  ]
+]

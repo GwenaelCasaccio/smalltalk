@@ -10,7 +10,8 @@
 true
 'Inspecteur : Pt'
 ('self' 'x' 'y' )
-'3'
+'valeur : Integer
+3'
 ('self' '1' '2' )
 'Inspecteur : Array'
 'Inspecteur : Pt'

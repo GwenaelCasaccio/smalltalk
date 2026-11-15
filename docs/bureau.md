@@ -105,6 +105,8 @@ La sortie (`Transcript`, `printNl`) apparaît dans la zone du bas et sur le Tran
 
 **Limites** : la vue n'est pas mise à jour automatiquement si l'objet change ailleurs (elle l'est après une évaluation de la ligne du bas).
 
+**Types** : une variable d'instance déclarée (`classTypes`, ou pragma du corps de la classe) affiche son type, avec ⚠ quand la valeur ne le respecte pas. Le détail se trouve en tête de la vue de la valeur : type de la valeur, type déclaré, écritures. La touche **t** (ou le menu « Types inférés des variables ») ajoute à chaque variable non annotée le type de ses écritures. C'est l'union des affectations faites par les méthodes de la classe et de ses superclasses, blocs compris, ou « jamais affectée ».
+
 ## Débogueur Smalltalk
 
 **Présentation** : s'ouvre tout seul quand une évaluation lancée depuis un outil (Workspace, inspecteur, shell) rencontre une erreur non traitée. Il montre la pile des appels (sans la mécanique interne des exceptions), le source de la méthode choisie avec la ligne courante, et ses variables.
