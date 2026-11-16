@@ -255,8 +255,17 @@ Object subclass: ChangeList [
 
 "--- fenêtre du bureau : liste des changements, texte du changement choisi ; menu : tout le
  changeset, enregistrer le changeset dans un fichier"
-Object subclass: ChangesTool [
-  | desktop window list text changes |
+Application subclass: ChangesTool [
+  | window list text changes |
+  ChangesTool class >> appName [ ^'Changements' ]
+  ChangesTool class >> appDescription [ ^'changeset : liste des changements, différences, application au système vivant' ]
+  ChangesTool class >> appCategory [ ^'Développement' ]
+  ChangesTool class >> defineActions: a [
+    super defineActions: a.
+    (a name: #showAll label: 'Tout le changeset' do: [:t | t showAll]) category: 'Changeset'.
+    (a name: #saveAs label: 'Enregistrer le changeset…' do: [:t | t saveAs]) category: 'Changeset'.
+    (a name: #apply label: 'Appliquer au système vivant…' do: [:t | t confirmApply]) category: 'Changeset'
+  ]
   ChangesTool class >> openIn: aDesktop changes: aChangeList title: aString [
     ^aDesktop sync: [self new openIn: aDesktop changes: aChangeList title: aString]
   ]
@@ -275,7 +284,7 @@ Object subclass: ChangesTool [
   changes [ ^changes ]
   openIn: aDesktop changes: aChangeList title: aString [
     | split |
-    desktop := aDesktop.
+    self attachTo: aDesktop.
     changes := aChangeList.
     list := ListView new.
     list displayBlock: [:c | c label].
@@ -284,11 +293,8 @@ Object subclass: ChangesTool [
     text readOnly: true.
     split := SplitView vertical: (Array with: list with: text).
     split weights: #(1 2).
-    window := desktop open: split title: aString.
-    window menuBlock: [{
-      'Tout le changeset' -> [self showAll].
-      'Enregistrer le changeset…' -> [self saveAs].
-      'Appliquer au système vivant…' -> [self confirmApply]}].
+    window := self open: split title: aString.
+    window menuBlock: [self contextMenuEntries].
     list items: changes changes asArray.
     changes isEmpty ifFalse: [list selection: 1].
     window focusView: list.

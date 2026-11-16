@@ -105,7 +105,8 @@ Object subclass: Application [
   attachTo: aDesktop [
     (desktop == aDesktop and: [windows notNil]) ifTrue: [^self].
     self setDesktop: aDesktop.
-    aDesktop addApplication: self
+    "sans bureau (tests de modèle) : rien à inscrire"
+    aDesktop isNil ifFalse: [aDesktop addApplication: self]
   ]
   desktop [ ^desktop ]
   windows [ ^windows ]
@@ -233,6 +234,15 @@ Application extend [
       ifFalse: [s := s , ' (' , seqs first printString , ')']
       ifTrue: [anAction shortcutText isNil ifFalse: [s := s , ' (' , anAction shortcutText , ')']].
     ^s
+  ]
+  "une touche (événement) traitée par la keymap de l'application (un seul accord) : vrai si une action
+   active l'a exécutée"
+  handleKey: ev [
+    | v a |
+    v := self keymap lookup: (KeyChord fromEvent: ev).
+    (v isNil or: [v isKindOf: Keymap]) ifTrue: [^false].
+    a := (v isKindOf: Action) ifTrue: [v] ifFalse: [(self actions includes: v) ifTrue: [self actionNamed: v] ifFalse: [nil]].
+    ^a notNil and: [a runFor: self]
   ]
   "menu contextuel (clic droit) : les menus de l'application à la suite, séparés par leurs noms"
   contextMenuEntries [

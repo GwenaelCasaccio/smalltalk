@@ -433,12 +433,22 @@ MethodMirror subclass: WorldMethodMirror [
 ]
 
 "--- inspecteur d'un objet du monde : chemin d'expressions (racine = valeur gardée, puis champs)"
-Object subclass: WorldInspector [
-  | desktop session window fields valueView input path stack description |
-  WorldInspector class >> inspect: anExpression in: aSession on: aDesktop [
-    ^aDesktop sync: [self new setDesktop: aDesktop session: aSession; open: anExpression]
+Application subclass: WorldInspector [
+  | session window fields valueView input path stack description |
+  WorldInspector class >> appName [ ^'Inspecteur de conteneur' ]
+  WorldInspector class >> appDescription [ ^'objets d''un conteneur, lus par requêtes' ]
+  WorldInspector class >> appCategory [ ^'Conteneurs' ]
+  WorldInspector class >> defineActions: a [
+    super defineActions: a.
+    (a name: #diveField label: 'Inspecter le champ' do: [:i | i fields open]) category: 'Objet'.
+    ((a name: #back label: 'Revenir' do: [:i | i back]) category: 'Objet'; yourself) enabled: [:i | i window focusView == i fields].
+    (a name: #reread label: 'Relire' do: [:i | i show: i path]) category: 'Objet'
   ]
-  setDesktop: aDesktop session: aSession [ desktop := aDesktop. session := aSession. stack := OrderedCollection new ]
+  WorldInspector class >> defineKeys: k [ super defineKeys: k. k bind: 'Left' to: #back. k bind: 'Backspace' to: #back ]
+  WorldInspector class >> inspect: anExpression in: aSession on: aDesktop [
+    ^aDesktop sync: [self new attachTo: aDesktop session: aSession; open: anExpression]
+  ]
+  attachTo: aDesktop session: aSession [ self attachTo: aDesktop. session := aSession. stack := OrderedCollection new ]
   window [ ^window ]
   fields [ ^fields ]
   valueView [ ^valueView ]
@@ -457,9 +467,8 @@ Object subclass: WorldInspector [
     input := LineInput new.
     input onAccept: [:src | self evaluate: src].
     top := (SplitView horizontal: {fields. valueView}) weights: #(1 2); yourself.
-    window := desktop open: ((SplitView vertical: {top. input}) weights: #(1 -1); yourself) title: 'Inspecteur (' , session name , ')'.
-    window onKey: [:ev | self handleKey: ev].
-    window menuBlock: [{'Inspecter le champ' -> [fields open]. 'Revenir' -> [self back]. 'Relire' -> [self show: path]}].
+    window := self open: ((SplitView vertical: {top. input}) weights: #(1 -1); yourself) title: 'Inspecteur (' , session name , ')'.
+    window menuBlock: [self contextMenuEntries].
     self show: anExpression.
     window focusView: fields.
     ^self
@@ -513,12 +522,6 @@ Object subclass: WorldInspector [
     r isOk ifTrue: [| i | i := fields selection. fields items: (self rowsFor: path). self show: path. fields selection: i].
     desktop invalidate
   ]
-  handleKey: ev [
-    | c |
-    c := Key code: ev.
-    (window focusView == fields and: [c = Key left or: [c = Key backspace]]) ifTrue: [self back. ^true].
-    ^false
-  ]
 ]
 
 "--- outil « Conteneurs »"
@@ -534,12 +537,41 @@ View subclass: WorldToolStatus [
   ]
 ]
 
-Object subclass: WorldTool [
-  | desktop window list info logView input status job |
+Application subclass: WorldTool [
+  | window list info logView input status job |
+  WorldTool class >> appName [ ^'Conteneurs' ]
+  WorldTool class >> appDescription [ ^'mondes Smalltalk isolés : évaluer, inspecter, limites, navigateur' ]
+  WorldTool class >> appCategory [ ^'Conteneurs' ]
+  WorldTool class >> defineActions: a [
+    | act onList |
+    super defineActions: a.
+    onList := [:t | t window focusView == t list].
+    act := [:n :l :blk | ((a name: n label: l do: blk) category: 'Conteneur'; yourself) enabled: onList; yourself].
+    act value: #create value: 'Nouveau conteneur…' value: [:t | t create].
+    ((a name: #evaluate label: 'Évaluer' do: [:t | t window focusView: t input]) category: 'Conteneur'; yourself) shortcutText: 'Entrée'.
+    act value: #resume value: 'Continuer' value: [:t | t resume].
+    ((a name: #interrupt label: 'Interrompre' do: [:t | t interrupt]) category: 'Conteneur'; yourself) enabled: [:t | t isRunning].
+    act value: #inspectLast value: 'Inspecter la valeur' value: [:t | t inspectLast].
+    act value: #inspectExpression value: 'Inspecter une expression…' value: [:t | t inspectExpression].
+    act value: #showError value: 'Détails de l''erreur' value: [:t | t showError].
+    act value: #browse value: 'Navigateur' value: [:t | t browse].
+    act value: #editLimits value: 'Limites…' value: [:t | t editLimits].
+    act value: #loadFile value: 'Charger un fichier…' value: [:t | t loadFile].
+    act value: #reset value: 'Remettre à zéro…' value: [:t | t reset].
+    act value: #forget value: 'Oublier…' value: [:t | t forget].
+    ((a name: #help label: 'Aide' do: [:t | t showHelp]) category: 'Aide'; yourself) enabled: onList
+  ]
+  WorldTool class >> defineKeys: k [
+    super defineKeys: k.
+    #(#('n' #create) #('c' #resume) #('Ctrl-C' #interrupt) #('i' #inspectLast) #('g' #inspectExpression) #('e' #showError)
+      #('b' #browse) #('l' #editLimits) #('f' #loadFile) #('r' #reset) #('d' #forget) #('?' #help))
+      do: [:p | k bind: (p at: 1) to: (p at: 2)]
+  ]
   WorldTool class >> openIn: aDesktop [ ^aDesktop sync: [self new openIn: aDesktop] ]
+  start [ self openIn: desktop ]
   openIn: aDesktop [
     | right |
-    desktop := aDesktop.
+    self attachTo: aDesktop.
     list := ListView new.
     list displayBlock: [:s | s label].
     list onSelect: [:s | self showSession].
@@ -552,10 +584,9 @@ Object subclass: WorldTool [
     input onAccept: [:src | self evaluate: src].
     status := WorldToolStatus new tool: self.
     right := (SplitView vertical: {info. logView. input}) weights: #(-3 1 -1); yourself.
-    window := desktop
+    window := self
       open: ((SplitView vertical: {(SplitView horizontal: {list. right}) weights: #(1 3); yourself. status}) weights: #(1 -1); yourself)
       title: 'Conteneurs'.
-    window onKey: [:ev | self handleKey: ev].
     window menuBlock: [self menuEntries].
     window onClose: [:win | job isNil ifFalse: [job abort. job := nil]].
     window focusView: list.
@@ -729,42 +760,9 @@ r remettre à zéro depuis sa base · d oublier le conteneur
 Une nouvelle évaluation (ou le navigateur, l''inspecteur) abandonne l''évaluation suspendue.'
   ]
   showHelp [ ResultViewer open: self helpText title: 'Aide des conteneurs' in: desktop ]
-  handleKey: ev [
-    | c |
-    c := Key code: ev.
-    ((Key ctrl: ev) and: [c = 99 and: [self isRunning]]) ifTrue: [self interrupt. ^true].
-    window focusView == list ifFalse: [^false].
-    (Key isPlain: ev) ifFalse: [^false].
-    c = $n value ifTrue: [self create. ^true].
-    c = $c value ifTrue: [self resume. ^true].
-    c = $i value ifTrue: [self inspectLast. ^true].
-    c = $g value ifTrue: [self inspectExpression. ^true].
-    c = $e value ifTrue: [self showError. ^true].
-    c = $b value ifTrue: [self browse. ^true].
-    c = $l value ifTrue: [self editLimits. ^true].
-    c = $f value ifTrue: [self loadFile. ^true].
-    c = $r value ifTrue: [self reset. ^true].
-    c = $d value ifTrue: [self forget. ^true].
-    c = $? value ifTrue: [self showHelp. ^true].
-    ^false
-  ]
-  menuEntries [
-    ^{'Nouveau conteneur… (n)' -> [self create].
-      'Évaluer (Entrée)' -> [window focusView: input].
-      'Continuer (c)' -> [self resume].
-      'Interrompre (Ctrl-C)' -> [self interrupt].
-      'Inspecter la valeur (i)' -> [self inspectLast].
-      'Inspecter une expression… (g)' -> [self inspectExpression].
-      'Détails de l''erreur (e)' -> [self showError].
-      'Navigateur (b)' -> [self browse].
-      'Limites… (l)' -> [self editLimits].
-      'Charger un fichier… (f)' -> [self loadFile].
-      'Remettre à zéro… (r)' -> [self reset].
-      'Oublier… (d)' -> [self forget].
-      'Aide (?)' -> [self showHelp]}
-  ]
+  menuEntries [ ^self contextMenuEntries ]
 ]
 
 Eval [
-  Desktop registerTool: 'Conteneurs' action: [:d | WorldTool openIn: d]
+  Application register: WorldTool
 ]

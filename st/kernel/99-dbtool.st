@@ -20,18 +20,39 @@ View subclass: DbToolStatus [
   ]
 ]
 
-Object subclass: DbTool [
-  | desktop dir db list status window keys |
+Application subclass: DbTool [
+  | dir db list status window keys |
+  DbTool class >> appName [ ^'Objets (base)' ]
+  DbTool class >> appDescription [ ^'base objet : clés de la racine, vérification, compactage, copie' ]
+  DbTool class >> appCategory [ ^'Données' ]
+  DbTool class >> defineActions: a [
+    | act |
+    super defineActions: a.
+    act := [:n :l :blk | (a name: n label: l do: blk) category: 'Base'; yourself].
+    act value: #reload value: 'Recharger' value: [:t | t reload].
+    act value: #verify value: 'Vérifier' value: [:t | t verify].
+    act value: #stats value: 'Statistiques' value: [:t | t stats].
+    act value: #compact value: 'Compacter…' value: [:t | t compact].
+    act value: #backup value: 'Sauvegarder…' value: [:t | t backup].
+    act value: #inspectRoot value: 'Inspecter la racine' value: [:t | t inspectRoot]
+  ]
+  DbTool class >> defineKeys: k [
+    super defineKeys: k.
+    #(#('r' #reload) #('v' #verify) #('i' #inspectRoot)) do: [:p | k bind: (p at: 1) to: (p at: 2)]
+  ]
+  "lancement (menu, lanceur) : le répertoire de la base est demandé d'abord"
+  DbTool class >> launchIn: aDesktop [
+    aDesktop chooseDirectory: 'Base objet (répertoire)' initial: Fs cwd then: [:p | self openIn: aDesktop dir: p]
+  ]
   DbTool class >> openIn: aDesktop dir: aPath [ ^aDesktop sync: [self new openIn: aDesktop dir: (Fs absolute: aPath)] ]
   openIn: aDesktop dir: aPath [
-    desktop := aDesktop.
+    self attachTo: aDesktop.
     dir := aPath.
     list := ListView new.
     list displayBlock: [:k | self labelOf: k].
     list onOpen: [:k | self inspectKey: k].
     status := DbToolStatus new tool: self.
-    window := desktop open: ((SplitView vertical: (Array with: list with: status)) weights: #(1 -1); yourself) title: 'Base : ' , dir.
-    window onKey: [:ev | self handleKey: ev].
+    window := self open: ((SplitView vertical: (Array with: list with: status)) weights: #(1 -1); yourself) title: 'Base : ' , dir.
     window menuBlock: [self menuEntries].
     window onClose: [:win | self closeDb].
     window focusView: list.
@@ -76,24 +97,9 @@ Object subclass: DbTool [
       self show: ([ObjectDB backup: dir to: d] on: DbError do: [:e | (DbReport title: 'copie') problem: e messageText; yourself])]
   ]
   inspectRoot [ Inspector inspect: db root in: desktop ]
-  handleKey: ev [
-    (Key isPlain: ev) ifFalse: [^false].
-    ev = $r value ifTrue: [self reload. ^true].
-    ev = $v value ifTrue: [self verify. ^true].
-    ev = $i value ifTrue: [self inspectRoot. ^true].
-    ^false
-  ]
-  menuEntries [
-    ^{'Recharger (r)' -> [self reload].
-      'Vérifier (v)' -> [self verify].
-      'Statistiques' -> [self stats].
-      'Compacter…' -> [self compact].
-      'Sauvegarder…' -> [self backup].
-      'Inspecter la racine (i)' -> [self inspectRoot]}
-  ]
+  menuEntries [ ^self contextMenuEntries ]
 ]
 
 Eval [
-  Desktop registerTool: 'Objets (base)' action: [:d |
-    d chooseDirectory: 'Base objet (répertoire)' initial: Fs cwd then: [:p | DbTool openIn: d dir: p]]
+  Application register: DbTool
 ]

@@ -297,13 +297,42 @@ View subclass: LispBrowserStatus [
   ]
 ]
 
-Object subclass: LispBrowser [
-  | desktop env window files list text status title current disasm back |
+Application subclass: LispBrowser [
+  | env window files list text status title current disasm back |
   Globals := '(globales)'.
   Structs := '(structures)'.
+  LispBrowser class >> appName [ ^'Lisp (runtime)' ]
+  LispBrowser class >> appDescription [ ^'fonctions, globales et structures du runtime Lisp ; édition à chaud, traces' ]
+  LispBrowser class >> appCategory [ ^'Développement' ]
+  LispBrowser class >> defineActions: a [
+    | act browsing |
+    super defineActions: a.
+    browsing := [:b | b isEditing not].
+    act := [:n :l :cat :blk | ((a name: n label: l do: blk) category: cat; yourself) enabled: browsing; yourself].
+    act value: #toggleDisassembly value: 'Source / désassemblage' value: 'Fonction' value: [:b | b toggleDisassembly].
+    (a name: #accept label: 'Compiler la source' do: [:b | b accept]) category: 'Fonction'.
+    act value: #toggleTrace value: 'Tracer / ne plus tracer' value: 'Fonction' value: [:b | b toggleTrace].
+    act value: #callers value: 'Appelants' value: 'Relations' value: [:b | b relatives: #callers label: 'appelants de'].
+    act value: #callees value: 'Appelés' value: 'Relations' value: [:b | b relatives: #callees label: 'appelés par'].
+    act value: #referencers value: 'Références' value: 'Relations' value: [:b | b relatives: #referencers label: 'références à'].
+    act value: #inlinedInto value: 'Inlinée dans' value: 'Relations' value: [:b | b relatives: #inlinedInto label: 'inlinée dans'].
+    act value: #goToFunction value: 'Aller à une fonction…' value: 'Navigation' value: [:b | b promptGoTo].
+    act value: #backtrace value: 'Pile Lisp' value: 'Navigation' value: [:b | b showBacktrace].
+    act value: #goBack value: 'Retour' value: 'Navigation' value: [:b | b goBack].
+    act value: #help value: 'Aide' value: 'Aide' value: [:b | b showHelp]
+  ]
+  LispBrowser class >> defineKeys: k [
+    super defineKeys: k.
+    #(#('Ctrl-S' #accept) #('d' #toggleDisassembly) #('t' #toggleTrace) #('c' #callers) #('e' #callees) #('r' #referencers)
+      #('i' #inlinedInto) #('/' #goToFunction) #('p' #backtrace) #('Backspace' #goBack) #('?' #help))
+      do: [:p | k bind: (p at: 1) to: (p at: 2)]
+  ]
   LispBrowser class >> openIn: aDesktop [ ^aDesktop sync: [self new openIn: aDesktop] ]
+  start [ self openIn: desktop ]
+  promptGoTo [ desktop prompt: 'Fonction :' initial: '' then: [:s | self goTo: s] ]
+  showHelp [ ResultViewer open: self helpText title: 'Aide' in: desktop ]
   openIn: aDesktop [
-    desktop := aDesktop.
+    self attachTo: aDesktop.
     env := LispEnvironment runtime.
     disasm := false.
     title := ''.
@@ -318,10 +347,9 @@ Object subclass: LispBrowser [
     text := TextView new.
     text readOnly: true.
     status := LispBrowserStatus new tool: self.
-    window := desktop
+    window := self
       open: ((SplitView vertical: {(SplitView horizontal: {files. list. text}) weights: #(2 2 5); yourself. status}) weights: #(1 -1); yourself)
       title: 'Lisp (runtime)'.
-    window onKey: [:ev | self handleKey: ev].
     window menuBlock: [self menuEntries].
     window focusView: files.
     ^self
@@ -442,36 +470,7 @@ Entrée : inspecter (une globale : l''objet qu''elle désigne)
 Source d''une fonction : modifiable ; Ctrl-S la compile et l''installe (ses dépendants
 sont recompilés ; noté dans le journal en session interactive)'
   ]
-  handleKey: ev [
-    ev = (Key withCtrl: $s value) ifTrue: [self accept. ^true].
-    "édition du texte : les lettres vont au texte"
-    self isEditing ifTrue: [^false].
-    (Key isPlain: ev) ifFalse: [^false].
-    ev = $t value ifTrue: [self toggleTrace. ^true].
-    ev = $d value ifTrue: [self toggleDisassembly. ^true].
-    ev = $c value ifTrue: [self relatives: #callers label: 'appelants de'. ^true].
-    ev = $e value ifTrue: [self relatives: #callees label: 'appelés par'. ^true].
-    ev = $r value ifTrue: [self relatives: #referencers label: 'références à'. ^true].
-    ev = $i value ifTrue: [self relatives: #inlinedInto label: 'inlinée dans'. ^true].
-    ev = $p value ifTrue: [self showBacktrace. ^true].
-    ev = $? value ifTrue: [ResultViewer open: self helpText title: 'Aide' in: desktop. ^true].
-    ev = $/ value ifTrue: [desktop prompt: 'Fonction :' initial: '' then: [:s | self goTo: s]. ^true].
-    ev = Key backspace ifTrue: [self goBack. ^true].
-    ^false
-  ]
-  menuEntries [
-    ^{'Source / désassemblage (d)' -> [self toggleDisassembly].
-      'Compiler la source (Ctrl-S)' -> [self accept].
-      'Tracer / ne plus tracer (t)' -> [self toggleTrace].
-      'Appelants (c)' -> [self relatives: #callers label: 'appelants de'].
-      'Appelés (e)' -> [self relatives: #callees label: 'appelés par'].
-      'Références (r)' -> [self relatives: #referencers label: 'références à'].
-      'Inlinée dans (i)' -> [self relatives: #inlinedInto label: 'inlinée dans'].
-      'Aller à une fonction… (/)' -> [desktop prompt: 'Fonction :' initial: '' then: [:s | self goTo: s]].
-      'Pile Lisp (p)' -> [self showBacktrace].
-      'Retour (⌫)' -> [self goBack].
-      'Aide (?)' -> [ResultViewer open: self helpText title: 'Aide' in: desktop]}
-  ]
+  menuEntries [ ^self contextMenuEntries ]
 ]
 
-Eval [ Desktop registerTool: 'Lisp (runtime)' action: [:d | LispBrowser openIn: d] ]
+Eval [ Application register: LispBrowser ]

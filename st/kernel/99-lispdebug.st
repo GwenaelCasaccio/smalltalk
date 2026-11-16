@@ -178,17 +178,38 @@ View subclass: LispDebuggerStatus [
   ]
 ]
 
-Object subclass: LispDebugger [
-  | desktop debuggee window source frames vars output status rows session |
+Application subclass: LispDebugger [
+  | debuggee window source frames vars output status rows session |
   LispDebugger class >> openIn: aDesktop on: aDebuggee title: aString [ ^aDesktop sync: [self new openIn: aDesktop on: aDebuggee title: aString] ]
   "fenêtre d'une session gardée (LispSession) : la fermer ne ferme pas la session"
   LispDebugger class >> openIn: aDesktop session: aSession [
     ^aDesktop sync: [self new setSession: aSession; openIn: aDesktop on: aSession debuggee title: 'Débogueur Lisp : ' , aSession name]
   ]
   setSession: aSession [ session := aSession ]
+  LispDebugger class >> appName [ ^'Débogueur Lisp' ]
+  LispDebugger class >> appDescription [ ^'programme Lisp pas à pas : points d''arrêt, pile, variables' ]
+  LispDebugger class >> appCategory [ ^'Développement' ]
+  LispDebugger class >> defineActions: a [
+    | act |
+    super defineActions: a.
+    act := [:n :l :cat :blk | (a name: n label: l do: blk) category: cat; yourself].
+    #(#(#step 'Step') #(#next 'Next') #(#finish 'Finish') #(#continue 'Continue') #(#stepi 'Stepi')) do: [:p |
+      act value: (p at: 1) value: (p at: 2) value: 'Exécution' value: [:t | t do: (p at: 1) asString]].
+    act value: #restart value: 'Redémarrer' value: 'Exécution' value: [:t | t restartProgram].
+    act value: #toggleBreak value: 'Point d''arrêt sur la ligne' value: 'Points d''arrêt' value: [:t | t toggleBreak].
+    act value: #breakAtFunction value: 'Point d''arrêt sur une fonction…' value: 'Points d''arrêt' value: [:t | t breakAtFunction].
+    act value: #help value: 'Aide' value: 'Aide' value: [:t | t showHelp]
+  ]
+  LispDebugger class >> defineKeys: k [
+    super defineKeys: k.
+    #(#('s' #step) #('n' #next) #('f' #finish) #('c' #continue) #('i' #stepi) #('r' #restart) #('b' #toggleBreak)
+      #('a' #breakAtFunction) #('?' #help)) do: [:p | k bind: (p at: 1) to: (p at: 2)]
+  ]
+  restartProgram [ debuggee restart. self refresh. desktop message: 'Redémarré' ]
+  showHelp [ ResultViewer open: self helpText title: 'Aide' in: desktop ]
   session [ ^session ]
   openIn: aDesktop on: aDebuggee title: aString [
-    desktop := aDesktop.
+    self attachTo: aDesktop.
     debuggee := aDebuggee.
     rows := #().
     source := TextView new.
@@ -201,13 +222,12 @@ Object subclass: LispDebugger [
     output := TextView new.
     output readOnly: true.
     status := LispDebuggerStatus new tool: self.
-    window := desktop
+    window := self
       open: ((SplitView vertical: {
           (SplitView horizontal: {source. (SplitView vertical: {frames. vars}) weights: #(1 1); yourself}) weights: #(3 2); yourself.
           output.
           status}) weights: #(4 1 -1); yourself)
       title: aString.
-    window onKey: [:ev | self handleKey: ev].
     window menuBlock: [self menuEntries].
     window onClose: [:win | session isNil ifTrue: [debuggee close] ifFalse: [session windowClosed: self]].
     window focusView: source.
@@ -285,30 +305,7 @@ i stepi : une instruction de la VM    r restart : depuis le début (points d''ar
 b point d''arrêt sur la ligne du curseur (source)    a point d''arrêt sur une fonction
 Pile : choisir un cadre montre ses variables. Fermer la fenêtre arrête le programme.'
   ]
-  handleKey: ev [
-    (Key isPlain: ev) ifFalse: [^false].
-    ev = $s value ifTrue: [self do: 'step'. ^true].
-    ev = $n value ifTrue: [self do: 'next'. ^true].
-    ev = $f value ifTrue: [self do: 'finish'. ^true].
-    ev = $c value ifTrue: [self do: 'continue'. ^true].
-    ev = $i value ifTrue: [self do: 'stepi'. ^true].
-    ev = $r value ifTrue: [debuggee restart. self refresh. desktop message: 'Redémarré'. ^true].
-    ev = $b value ifTrue: [self toggleBreak. ^true].
-    ev = $a value ifTrue: [self breakAtFunction. ^true].
-    ev = $? value ifTrue: [ResultViewer open: self helpText title: 'Aide' in: desktop. ^true].
-    ^false
-  ]
-  menuEntries [
-    ^{'Step (s)' -> [self do: 'step'].
-      'Next (n)' -> [self do: 'next'].
-      'Finish (f)' -> [self do: 'finish'].
-      'Continue (c)' -> [self do: 'continue'].
-      'Stepi (i)' -> [self do: 'stepi'].
-      'Redémarrer (r)' -> [debuggee restart. self refresh].
-      'Point d''arrêt sur la ligne (b)' -> [self toggleBreak].
-      'Point d''arrêt sur une fonction… (a)' -> [self breakAtFunction].
-      'Aide (?)' -> [ResultViewer open: self helpText title: 'Aide' in: desktop]}
-  ]
+  menuEntries [ ^self contextMenuEntries ]
 ]
 
 LispEnvironment extend [

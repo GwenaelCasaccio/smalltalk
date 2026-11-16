@@ -65,12 +65,30 @@ Eval [ Smalltalk at: 'profile' put: ProfileCommand new ]
  à droite la source de la fonction choisie annotée ligne par ligne (coût propre + coût des appels de
  la ligne) et ses appelés (Entrée : aller à l'appelé). Touches : t arbre/fonctions, s tri (propre /
  cumulé), w écrire en callgrind, k KCachegrind, ? aide."
-Object subclass: ProfileViewer [
-  | desktop window result data list source callees mode sortBy shown |
+Application subclass: ProfileViewer [
+  | window result data list source callees mode sortBy shown |
+  ProfileViewer class >> appName [ ^'Profil' ]
+  ProfileViewer class >> appDescription [ ^'profil d''un calcul : fonctions, arbre d''appels, sources annotées' ]
+  ProfileViewer class >> appCategory [ ^'Développement' ]
+  ProfileViewer class >> defineActions: a [
+    | act |
+    super defineActions: a.
+    act := [:n :l :blk | (a name: n label: l do: blk) category: 'Profil'; yourself].
+    act value: #toggleMode value: 'Arbre / fonctions' value: [:v | v toggleMode].
+    act value: #toggleSort value: 'Trier par coût propre / cumulé' value: [:v | v toggleSort].
+    act value: #promptWrite value: 'Écrire en callgrind…' value: [:v | v promptWrite].
+    act value: #openViewer value: 'Ouvrir dans KCachegrind' value: [:v | v openViewer].
+    (a name: #help label: 'Aide' do: [:v | v showHelp]) category: 'Aide'
+  ]
+  ProfileViewer class >> defineKeys: k [
+    super defineKeys: k.
+    #(#('t' #toggleMode) #('s' #toggleSort) #('w' #promptWrite) #('k' #openViewer) #('?' #help))
+      do: [:p | k bind: (p at: 1) to: (p at: 2)]
+  ]
   ProfileViewer class >> openIn: aDesktop on: aResult [ ^aDesktop sync: [self new openIn: aDesktop on: aResult] ]
   openIn: aDesktop on: aResult [
     | right split |
-    desktop := aDesktop. result := aResult. data := aResult data.
+    self attachTo: aDesktop. result := aResult. data := aResult data.
     mode := #functions. sortBy := #self.
     list := ListView new.
     list onSelect: [:item | self show: (self functionOfItem: item)].
@@ -83,14 +101,8 @@ Object subclass: ProfileViewer [
     right weights: #(3 1).
     split := SplitView horizontal: (Array with: list with: right).
     split weights: #(2 3).
-    window := desktop open: split title: self title.
-    window onKey: [:ev | self handleKey: ev].
-    window menuBlock: [{
-      'Arbre / fonctions (t)' -> [self toggleMode].
-      'Trier par coût propre / cumulé (s)' -> [self toggleSort].
-      'Écrire en callgrind… (w)' -> [self promptWrite].
-      'Ouvrir dans KCachegrind (k)' -> [self openViewer].
-      'Aide (?)' -> [self showHelp]}].
+    window := self open: split title: self title.
+    window menuBlock: [self contextMenuEntries].
     self refresh.
     window focusView: list.
     ^self
@@ -199,17 +211,6 @@ Object subclass: ProfileViewer [
   ]
   showHelp [
     desktop message: 't arbre/fonctions · s tri propre/cumulé · Entrée source / appelé · w callgrind · k KCachegrind'
-  ]
-  handleKey: ev [
-    | c |
-    (Key isPlain: ev) ifFalse: [^false].
-    c := Key code: ev.
-    c = 116 ifTrue: [self toggleMode. ^true].
-    c = 115 ifTrue: [self toggleSort. ^true].
-    c = 119 ifTrue: [self promptWrite. ^true].
-    c = 107 ifTrue: [self openViewer. ^true].
-    c = 63 ifTrue: [self showHelp. ^true].
-    ^false
   ]
 ]
 

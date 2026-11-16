@@ -103,7 +103,7 @@ WtHost new foo: a'.
   (d size = env classes size) printNl.
   ((d at: c) = (env classNamed: 'Object')) printNl.
   "--- requêtes de l'inspecteur"
-  ins := WorldInspector new setDesktop: nil session: s.
+  ins := WorldInspector new attachTo: nil session: s.
   r := s run: 'Association key: #k value: {1. ''deux''}'.
   rows := s query: (ins describeQuery: (s valueExpression: r index)).
   (rows at: 1) printNl.

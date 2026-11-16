@@ -79,7 +79,7 @@ Eval [
   (((s text splitLines detect: [:l | (l indexOfSubstring: '#b') > 0] ifNone: ['']) indexOfSubstring: 'texte') > 0) printNl.
   ((s text indexOfSubstring: 'commits') > 0) printNl.
   ((odb open: '/tools') transaction: [(odb open: '/tools') at: #c put: 3]) printNl.
-  tool handleKey: $r value.
+  d handleEvent: $r value.
   tool keys printNl.
   (tool menuEntries collect: [:a | a key]) asArray printNl.
   (d windows collect: [:w | w title]) asArray printNl.

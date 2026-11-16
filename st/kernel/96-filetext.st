@@ -197,12 +197,22 @@ View subclass: FilePagerView [
 
 "fenêtre de lecture d'un FileText : pager, ligne d'état (chemin, taille, position), barre de
  recherche (Ctrl-F, Entrée ou Ctrl-G : suivante, reprise au début)"
-Object subclass: FileTextViewer [
-  | desktop window pager status findBar frame lastSearch |
+Application subclass: FileTextViewer [
+  | window pager status findBar frame lastSearch |
+  FileTextViewer class >> appName [ ^'Lecteur de fichier' ]
+  FileTextViewer class >> appDescription [ ^'gros fichier lu à la demande, recherche' ]
+  FileTextViewer class >> appCategory [ ^'Édition' ]
+  FileTextViewer class >> defineActions: a [
+    super defineActions: a.
+    (a name: #find label: 'Rechercher…' do: [:v | v find]) category: 'Édition'.
+    (a name: #findNext label: 'Suivant' do: [:v | v findNext]) category: 'Édition'
+  ]
+  FileTextViewer class >> defineKeys: k [ super defineKeys: k. k bind: 'Ctrl-F' to: #find. k bind: 'Ctrl-G' to: #findNext ]
+  find [ frame showBar: true. findBar activate: lastSearch. desktop invalidate ]
   FileTextViewer class >> openIn: aDesktop on: aFileText [ ^aDesktop sync: [self new openIn: aDesktop on: aFileText] ]
   openIn: aDesktop on: aFileText [
     | split |
-    desktop := aDesktop.
+    self attachTo: aDesktop.
     lastSearch := ''.
     pager := FilePagerView new text: aFileText.
     status := StatusBar new.
@@ -214,7 +224,8 @@ Object subclass: FileTextViewer [
     frame bar: findBar; body: pager; showBar: false.
     split := SplitView vertical: (Array with: frame with: status).
     split weights: #(1 -1).
-    window := desktop open: split title: (Fs basename: aFileText path) , ' (' , aFileText size humanSize , ')'.
+    window := self open: split title: (Fs basename: aFileText path) , ' (' , aFileText size humanSize , ')'.
+    window menuBlock: [self contextMenuEntries].
     window onKey: [:ev | self handleKey: ev].
     window focusView: pager.
     self updateStatus.
@@ -224,12 +235,8 @@ Object subclass: FileTextViewer [
   pager [ ^pager ]
   findBar [ ^findBar ]
   updateStatus [ status left: pager text path , ' · ' , pager text size humanSize , ' · ' , pager percent printString , ' %' ]
+  "touches du pager (pas des raccourcis) : la ligne d'état suit la position"
   handleKey: ev [
-    | c |
-    c := Key code: ev.
-    (Key ctrl: ev) ifTrue: [
-      c = 102 ifTrue: [frame showBar: true. findBar activate: lastSearch. desktop invalidate. ^true].
-      c = 103 ifTrue: [self findNext. ^true]].
     "le pager a traité la touche : mettre à jour la ligne d'état"
     ((window focusView == pager) and: [pager handleKey: ev]) ifTrue: [self updateStatus. ^true].
     ^false

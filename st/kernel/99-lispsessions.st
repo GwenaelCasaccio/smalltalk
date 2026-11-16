@@ -85,9 +85,32 @@ View subclass: LispSessionsStatus [
   ]
 ]
 
-Object subclass: LispSessionsTool [
-  | desktop window list info status |
+Application subclass: LispSessionsTool [
+  | window list info status |
+  LispSessionsTool class >> appName [ ^'Mise au point Lisp' ]
+  LispSessionsTool class >> appDescription [ ^'sessions de débogage Lisp : VM imbriquée ou autre processus' ]
+  LispSessionsTool class >> appCategory [ ^'Développement' ]
+  LispSessionsTool class >> defineActions: a [
+    | act onList |
+    super defineActions: a.
+    onList := [:t | t window focusView == t list].
+    act := [:n :l :blk | ((a name: n label: l do: blk) category: 'Sessions'; yourself) enabled: onList; yourself].
+    act value: #newLocal value: 'Nouvelle session (VM imbriquée)…' value: [:t | t newLocal].
+    act value: #newRemote value: 'Nouvelle session (processus)…' value: [:t | t newRemote].
+    ((a name: #openDebugger label: 'Débogueur' do: [:t | t openDebugger]) category: 'Sessions'; yourself) shortcutText: 'Entrée'.
+    act value: #restart value: 'Redémarrer' value: [:t | t restart].
+    act value: #closeSession value: 'Fermer la session' value: [:t | t closeSession].
+    act value: #forget value: 'Oublier la session' value: [:t | t forget].
+    act value: #refresh value: 'Relire' value: [:t | t refresh].
+    ((a name: #help label: 'Aide' do: [:t | t showHelp]) category: 'Aide'; yourself) enabled: onList
+  ]
+  LispSessionsTool class >> defineKeys: k [
+    super defineKeys: k.
+    #(#('n' #newLocal) #('p' #newRemote) #('r' #restart) #('d' #closeSession) #('x' #forget) #('g' #refresh) #('?' #help))
+      do: [:p | k bind: (p at: 1) to: (p at: 2)]
+  ]
   LispSessionsTool class >> openIn: aDesktop [ ^aDesktop sync: [self new openIn: aDesktop] ]
+  start [ self openIn: desktop ]
   "nouvelle session sur un texte, fenêtre du débogueur ouverte (éditeur de texte)"
   LispSessionsTool class >> debugSource: aSource named: aName in: aDesktop [
     ^self openDebuggerOn: (LispSession source: aSource named: aName) in: aDesktop
@@ -103,7 +126,7 @@ Object subclass: LispSessionsTool [
     ^d
   ]
   openIn: aDesktop [
-    desktop := aDesktop.
+    self attachTo: aDesktop.
     list := ListView new.
     list displayBlock: [:s | s label].
     list onSelect: [:s | self showSession].
@@ -111,10 +134,9 @@ Object subclass: LispSessionsTool [
     info := TextView new.
     info readOnly: true.
     status := LispSessionsStatus new tool: self.
-    window := desktop
+    window := self
       open: ((SplitView vertical: {(SplitView horizontal: {list. info}) weights: #(1 1); yourself. status}) weights: #(1 -1); yourself)
       title: 'Mise au point Lisp'.
-    window onKey: [:ev | self handleKey: ev].
     window menuBlock: [self menuEntries].
     window focusView: list.
     self refresh.
@@ -179,30 +201,7 @@ d fermer la session · x l''oublier · g relire l''état
 Depuis l''éditeur de texte : menu « Déboguer ce fichier Lisp » (texte de l''éditeur, VM imbriquée).'
   ]
   showHelp [ ResultViewer open: self helpText title: 'Aide : mise au point Lisp' in: desktop ]
-  handleKey: ev [
-    | c |
-    window focusView == list ifFalse: [^false].
-    (Key isPlain: ev) ifFalse: [^false].
-    c := Key code: ev.
-    c = $n value ifTrue: [self newLocal. ^true].
-    c = $p value ifTrue: [self newRemote. ^true].
-    c = $r value ifTrue: [self restart. ^true].
-    c = $d value ifTrue: [self closeSession. ^true].
-    c = $x value ifTrue: [self forget. ^true].
-    c = $g value ifTrue: [self refresh. ^true].
-    c = $? value ifTrue: [self showHelp. ^true].
-    ^false
-  ]
-  menuEntries [
-    ^{'Nouvelle session (VM imbriquée)… (n)' -> [self newLocal].
-      'Nouvelle session (processus)… (p)' -> [self newRemote].
-      'Débogueur (Entrée)' -> [self openDebugger].
-      'Redémarrer (r)' -> [self restart].
-      'Fermer la session (d)' -> [self closeSession].
-      'Oublier la session (x)' -> [self forget].
-      'Relire (g)' -> [self refresh].
-      'Aide (?)' -> [self showHelp]}
-  ]
+  menuEntries [ ^self contextMenuEntries ]
 ]
 
 TextEditor extend [
@@ -216,5 +215,5 @@ TextEditor extend [
 ]
 
 Eval [
-  Desktop registerTool: 'Mise au point Lisp' action: [:d | LispSessionsTool openIn: d]
+  Application register: LispSessionsTool
 ]

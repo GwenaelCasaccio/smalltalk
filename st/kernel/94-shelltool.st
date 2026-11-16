@@ -447,17 +447,21 @@ Object subclass: ResultViewer [
 ]
 
 "liste des éléments d'une collection (libellés tronqués) ; Entrée ou clic : inspecter l'élément"
-Object subclass: CollectionViewer [
-  | desktop window list collection |
+Application subclass: CollectionViewer [
+  | window list collection |
+  CollectionViewer class >> appName [ ^'Collection' ]
+  CollectionViewer class >> appDescription [ ^'éléments d''une collection ; Entrée : inspecter' ]
+  CollectionViewer class >> appCategory [ ^'Développement' ]
   CollectionViewer class >> openIn: aDesktop on: aCollection title: aString [ ^aDesktop sync: [self new openIn: aDesktop on: aCollection title: aString] ]
   openIn: aDesktop on: aCollection title: aString [
-    desktop := aDesktop.
+    self attachTo: aDesktop.
     collection := aCollection.
     list := NavList new.
     list displayBlock: [:e | ToolEval print: e max: 300].
     list items: aCollection asArray.
     list onOpen: [:e | self openElement: e].
-    window := desktop open: list title: aString , ' (' , aCollection size printString , ')'.
+    window := self open: list title: aString , ' (' , aCollection size printString , ')'.
+    window menuBlock: [self contextMenuEntries].
     window focusView: list.
     ^self
   ]

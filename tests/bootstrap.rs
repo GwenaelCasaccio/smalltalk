@@ -90,7 +90,7 @@ fn a_broken_kernel_is_reported_without_touching_the_running_system() {
         format!(
             "Eval [ | env b |
   env := ModelEnvironment kernel.
-  (env classNamed: 'Desktop') classSide compile: 'registerTool: n action: b [ ^self error: ''cassé'' ]' ifFail: [:e | e messageText displayNl].
+  (env classNamed: 'Application') classSide compile: 'register: a [ ^self error: ''cassé'' ]' ifFail: [:e | e messageText displayNl].
   b := (Bootstrap on: env) directory: '{new}'; yourself.
   b run.
   b report displayNl.
