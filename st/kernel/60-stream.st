@@ -92,17 +92,21 @@ Object subclass: SystemDictionary [
   at: key ifAbsent: aBlock [ ^(self includesKey: key) ifTrue: [self at: key] ifFalse: [aBlock value] ]
   includesKey: key [ <primitive: 82> ^false ]
   gc [ <primitive: 93> ^self ]
+  "collecte complète puis compactage de l'ancien tas (place libre d'un seul tenant)"
+  compact [ <primitive: 266> ^self ]
   primGcStats [ <primitive: 265> ^nil ]
   "statistiques du ramasse-miettes : nombre de collectes (toutes), durées (µs : total, plus longue,
    dernière), octets copiés ou marqués au total, octets vivants (ou recopiés) à la dernière, taille et
    place libre du tas ; collectes mineures (nombre, durée totale, plus longue), octets promus dans
-   l'ancien tas, taille de l'eden ; cycles incrémentaux de l'ancien tas finis, plus longue remarque"
+   l'ancien tas, taille de l'eden ; cycles incrémentaux de l'ancien tas finis, plus longue remarque ;
+   compactages, plus grand bloc libre d'un seul tenant"
   gcStats [
     | a d |
     a := self primGcStats.
     d := Dictionary new.
     #(#collections #totalMicroseconds #maxMicroseconds #lastMicroseconds #copiedBytes #liveBytes #heapBytes #freeBytes
-      #minorCollections #minorMicroseconds #minorMaxMicroseconds #promotedBytes #edenBytes #cycles #remarkMaxMicroseconds)
+      #minorCollections #minorMicroseconds #minorMaxMicroseconds #promotedBytes #edenBytes #cycles #remarkMaxMicroseconds
+      #compactions #largestFreeBytes)
       doWithIndex: [:k :i | d at: k put: (a at: i)].
     ^d
   ]

@@ -85,10 +85,14 @@
 (define (oop-at o i) (aref o (+ i 3)))
 ; barrière d'écriture (15-gc) : un objet ancien qui reçoit un pointeur jeune est mémorisé
 ; pendant le marquage incrémental, la valeur écrite (ancienne) est grisée
+; wb! : mot de classe (ou petit objet) ; wb-at! : case p de o (gros objets : sa carte est marquée)
 (define (wb! o v)
-  (if (>= v nur-lo) (if (< v nur-hi) (if (< o sth-end) (if (>= o sth-base) (remember! o)))))
+  (if (>= v nur-lo) (if (< v nur-hi) (if (< o sth-end) (if (>= o sth-base) (rs-add! o)))))
   (if gc-marking (gc-shade! v)))
-(define (oop-at-put! o i v) (aset! o (+ i 3) v) (wb! o v))
+(define (wb-at! o p v)
+  (if (>= v nur-lo) (if (< v nur-hi) (if (< o sth-end) (if (>= o sth-base) (remember-at! o p)))))
+  (if gc-marking (gc-shade! v)))
+(define (oop-at-put! o i v) (let ((p (+ o 24 (* 8 i)))) (store p v) (wb-at! o p v)))
 ; écriture sans barrière : seulement dans un contexte (un contexte ancien reste mémorisé), dans un
 ; objet qu'on vient d'allouer (dans l'eden, ou mémorisé s'il est dans l'ancien tas), ou d'un entier
 (define (ctx-at-put! o i v) (aset! o (+ i 3) v))
@@ -142,8 +146,13 @@
       (set! next-oid (+ next-oid 1))
       (store (+ o 16) (| (<< n 8) fmt))
       (fill-words! (+ o 24) (+ o total) (if (= fmt fmt-ptr) st-nil 0))
-      ; alloué dans l'ancien tas pendant un cycle incrémental : gris ou noir
-      (if (< o nur-lo) (gc-color-new! o))
+      ; alloué dans l'ancien tas : mémorisé (son initialisation peut se passer de la barrière), sauf
+      ; un gros objet, toujours rempli par la barrière, qui ne désigne encore aucun jeune (ni sa
+      ; classe, ni nil : jeune tout au début) ; pendant un cycle incrémental, gris ou noir
+      (if (< o nur-lo)
+          (begin
+            (if (or (not (ct-big? o)) (young? class) (young? st-nil)) (remember! o))
+            (gc-color-new! o)))
       o)))
 
 ; remplit les mots de [p, end) avec v (chemin chaud de toute allocation)
@@ -396,6 +405,7 @@
         0)))
 
 (define (mc-store! class sel method)
+  (if (or (young? class) (young? sel) (young? method)) (set! mc-young 1))
   (let ((base (+ mc-data (<< (& (>> (^ class sel) 4) (- mc-size 1)) 5))))
     (store base class)
     (store (+ base 8) sel)

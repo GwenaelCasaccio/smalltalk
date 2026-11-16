@@ -37,7 +37,7 @@
           (begin
             (mem-copy! (+ dst 24 (* 8 d0)) (+ src 24 (* 8 s0)) (* 8 n))
             ; barrière : un ancien objet à pointeurs qui reçoit une copie peut désigner des jeunes
-            (if (and (= (oop-fmt dst) fmt-ptr) (< dst nur-lo)) (begin (remember! dst) (gc-regray! dst)))))))
+            (if (and (= (oop-fmt dst) fmt-ptr) (< dst nur-lo)) (begin (remember-range! dst (+ dst 24 (* 8 d0)) (* 8 n)) (gc-regray! dst)))))))
 
 ; vecteur des mots séparés par des blancs
 (define (split-words s)
@@ -172,12 +172,16 @@
            (prim-return! argc (st-int (int-val rcv)))
            (prim-return! argc (st-int (oop-oid rcv)))))
       ((= n 93) (gc-full!) (prim-return! argc (arg! argc 0)))
+      ; Smalltalk compact : collecte complète et compactage de l'ancien tas (les objets anciens bougent)
+      ((= n 266) (gc-compact-old!) (prim-return! argc (arg! argc 0)))
       ((= n 265)
        ; Smalltalk primGcStats : #(collectes µs-total µs-max µs-dernière octets-copiés vivant taille-du-tas
        ; place-libre collectes-mineures µs-mineures µs-mineure-max octets-promus taille-de-l'eden
-       ; cycles-incrémentaux µs-remarque-max)
-       (gc-ensure! 220)
-       (let ((a (array-new 15)))
+       ; cycles-incrémentaux µs-remarque-max compactages plus-grand-bloc-libre)
+       (gc-ensure! 240)
+       (let ((a (array-new 17)))
+         (oop-at-put! a 15 (st-int gc-compactions))
+         (oop-at-put! a 16 (st-int (max (fl-largest) (- om-limit om-free))))
          (oop-at-put! a 13 (st-int gc-cycles))
          (oop-at-put! a 14 (st-int gc-remark-max))
          (oop-at-put! a 8 (st-int gc-minor-count))

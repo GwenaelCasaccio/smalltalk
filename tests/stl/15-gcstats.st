@@ -16,5 +16,10 @@ Eval [ | s0 s1 keys |
   s0 := Smalltalk gcStats.
   ((s0 at: #minorCollections) > (s1 at: #minorCollections)) printNl.
   ((s0 at: #edenBytes) > 0) printNl.
-  ((s0 at: #minorMaxMicroseconds) >= 0) printNl
+  ((s0 at: #minorMaxMicroseconds) >= 0) printNl.
+  "compactage à la demande : la place libre de l'ancien tas d'un seul tenant"
+  Smalltalk compact.
+  s1 := Smalltalk gcStats.
+  ((s1 at: #compactions) = ((s0 at: #compactions) + 1)) printNl.
+  ((s1 at: #largestFreeBytes) > ((s1 at: #heapBytes) // 4)) printNl
 ]

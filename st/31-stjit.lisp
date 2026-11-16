@@ -142,7 +142,8 @@
                 (begin
                   (set! m (lookup cls sel))
                   (if m
-                      (begin (store ic cls) (store (+ ic 8) sel) (store (+ ic 16) m) (store (+ ic 24) mc-epoch))))))
+                      (begin (if (or (young? cls) (young? sel) (young? m)) (set! mc-young 1))
+                             (store ic cls) (store (+ ic 8) sel) (store (+ ic 16) m) (store (+ ic 24) mc-epoch))))))
           ; comme send!
           (if (= m 0)
               (send-dnu! sel argc rcv)
@@ -363,7 +364,7 @@
           ((= op op-store-ivar)
            (sj-flush! (- d 1))
            (sj! " (if (& (load (+ s 16)) ") (sjn! meta-watched) (sj! ") (barrier-hit! s)) (let ((v ")
-           (sj-val! (- d 1)) (sj! ")) (store (+ s ") (sjn! (* 8 (+ x 3))) (sj! ") v) (wb! s v))")
+           (sj-val! (- d 1)) (sj! ")) (store (+ s ") (sjn! (* 8 (+ x 3))) (sj! ") v) (wb-at! s (+ s ") (sjn! (* 8 (+ x 3))) (sj! ") v))")
            0)
           ((= op op-store-global)
            (sj-flush! (- d 1))

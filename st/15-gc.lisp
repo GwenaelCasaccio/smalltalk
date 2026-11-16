@@ -73,6 +73,12 @@
 (define rs-cap 0)
 (define rs-len 0)
 (define rs-overflow 0)
+; cartes des gros objets : un octet par 512 octets de l'ancien tas (ct-base), non nul = une case de
+; cette carte a peut-être reçu un pointeur jeune ; un gros objet à pointeurs (ct-min champs ou plus,
+; pas un contexte) mémorisé n'est relu, à la collecte mineure, que dans ses cartes marquées
+(define ct-base 0)
+(define ct-len 0)
+(define ct-min 256)
 ; cycle incrémental de l'ancien tas : 0 au repos, 1 marquage, 2 balayage (sw-pos = curseur,
 ; sw-run = début de la zone libre en cours) ; un cycle part quand la place libre passe sous gc-trigger
 (define gc-phase 0)
@@ -92,6 +98,10 @@
 (define gc-minor-total 0)
 (define gc-minor-max 0)
 (define gc-promoted-total 0)
+(define gc-compactions 0)
+; une entrée du cache de méthodes (global ou en ligne) désigne un jeune : la collecte mineure suivante
+; doit vider le cache (sinon il reste valide : rien d'ancien ne bouge)
+(define mc-young 0)
 
 ; --- listes libres de l'ancien tas
 (define (fl-bin w)
@@ -140,6 +150,18 @@
               (begin (set! prev b) (set! b (load b))))))
       (set! k (+ k 1)))
     (if r (set! fl-total (- fl-total (* 8 (+ 3 (oop-size r))))))
+    r))
+
+; plus grand bloc libre d'un seul tenant (listes ou zone d'allocation) : il est dans la plus haute
+; classe de taille non vide
+(define (fl-largest)
+  (let ((k (- fl-nbins 1)) (r (- ol-limit ol-free)))
+    (while (and (>= k 0) (= (fl-head k) 0)) (set! k (- k 1)))
+    (if (>= k 0)
+        (let ((b (fl-head k)))
+          (while b
+            (set! r (max r (* 8 (+ 3 (oop-size b)))))
+            (set! b (load b)))))
     r))
 
 ; --- allocation dans l'ancien tas
@@ -193,15 +215,30 @@
 (define (gc-regray! o)
   (if (and gc-marking (>= o sth-base) (< o sth-end))
       (begin (store (+ o 16) (| (load (+ o 16)) meta-mark)) (vec-push! gc-stack o))))
-; allocation directe par le programme (gros objet, eden plein) : l'objet est mémorisé (son
-; initialisation ne passe pas par la barrière)
-(define (old-alloc n)
-  (let ((o (old-alloc-raw n)))
-    (if o (remember! o))
-    o))
+; allocation directe par le programme (gros objet, eden plein) : oop-alloc mémorise l'objet une fois
+; son en-tête écrit, toutes ses cartes marquées (son initialisation ne passe pas par la barrière)
+(define (old-alloc n) (old-alloc-raw n))
 
 ; --- barrière et ensemble mémorisé
+; o mémorisé, et toutes ses cartes marquées si c'est un gros objet (allocation, promotion, copie)
 (define (remember! o)
+  (rs-add! o)
+  (if (ct-big? o) (ct-mark-range! (+ o 24) (* 8 (oop-size o)))))
+; barrière d'une case p de o (wb-at!) : sa carte seulement
+(define (remember-at! o p)
+  (store u8 (+ ct-base (>> (- p sth-base) 9)) 1)
+  (rs-add! o))
+(define (ct-big? o)
+  (and (= (oop-fmt o) fmt-ptr) (>= (oop-size o) ct-min) (not (gc-ctx? o))))
+(define (ct-mark-range! p n)
+  (if (> n 0)
+      (let ((c (>> (- p sth-base) 9)) (ce (>> (- (+ p n -1) sth-base) 9)))
+        (while (<= c ce) (store u8 (+ ct-base c) 1) (set! c (+ c 1))))))
+; n octets à partir de p copiés dans o (prim 96, copy-elements!)
+(define (remember-range! o p n)
+  (ct-mark-range! p n)
+  (rs-add! o))
+(define (rs-add! o)
   (let ((k (>> (- o sth-base) 3)))
     (let ((p (+ rs-bits (>> k 3))) (m (<< 1 (& k 7))))
       (if (= (& (load u8 p) m) 0)
@@ -218,7 +255,9 @@
     (let ((p (+ rs-bits (>> k 3))))
       (store u8 p (& (load u8 p) (^ 255 (<< 1 (& k 7))))))))
 (define (rs-at i) (load (+ rs-data (* 8 i))))
-(define (rs-clear-bits!) (mem-fill! rs-bits (>> (+ (>> (- sth-end sth-base) 6) 7) 3) 0))
+(define (rs-clear-bits!)
+  (mem-fill! rs-bits (>> (+ (>> (- sth-end sth-base) 6) 7) 3) 0)
+  (mem-fill! ct-base (>> ct-len 3) 0))
 (define (young? v) (and (>= v nur-lo) (< v nur-hi) (not (int? v))))
 (define (gc-ctx? o) (= (load o) cls-context))
 
@@ -242,6 +281,9 @@
     (set! rs-data p)
     (set! rs-cap (max 1024 (>> size 9)))
     (set! p (+ p (* 8 rs-cap)))
+    (set! ct-base p)
+    (set! ct-len (* 8 (>> (+ (>> size 9) 8) 3)))
+    (set! p (+ p ct-len))
     (set! rs-len 0)
     (set! rs-overflow 0)
     (rs-clear-bits!)
@@ -353,11 +395,15 @@
              (begin (set! new mn-to-free) (set! mn-to-free (+ mn-to-free size)))
              (begin
                (set! new (old-alloc-raw size))
-               (if (= new 0) (gc-heap-full!))
-               (if new
+               (if (and (= new 0) (not mn-tenure) (<= (+ mn-to-free size) mn-to-end))
+                   ; ancien tas sans bloc assez grand : un survivant reste jeune s'il tient encore
+                   (begin (set! new mn-to-free) (set! mn-to-free (+ mn-to-free size)))
                    (begin
-                     (vec-push! mn-promoted new)
-                     (set! gc-promoted-total (+ gc-promoted-total size))))))
+                     (if (= new 0) (gc-heap-full!))
+                     (if new
+                         (begin
+                           (vec-push! mn-promoted new)
+                           (set! gc-promoted-total (+ gc-promoted-total size))))))))
          ; plus de place (monde mort) : l'objet reste où il est, la collecte n'ira pas plus loin
          (if (= new 0) (return o))
          (mem-copy! new o size)
@@ -388,6 +434,62 @@
                   (if (!= v2 v) (aset! o (+ i 3) v2))
                   (if (and (>= v2 nur-lo) (< v2 nur-hi)) (set! mn-young 1)))))
           (set! i (+ i 1))))))
+
+; gros objet mémorisé : classe et cases des cartes marquées ; une carte entière de l'objet sans
+; jeune après la collecte est effacée (celles des bords, partagées avec un voisin, restent)
+(define (mn-scan-cards! o)
+  (set! mn-young 0)
+  (let ((c (load o)))
+    (let ((c2 (mn-fwd c)))
+      (if (!= c2 c) (store o c2))
+      (if (young? c2) (set! mn-young 1))))
+  (let ((lo (+ o 24)) (hi (+ o 24 (* 8 (oop-size o)))))
+    (let ((c (>> (- lo sth-base) 9)) (ce (>> (- (- hi 1) sth-base) 9)))
+      (while (<= c ce)
+        (if (and (= (& c 7) 0) (<= (+ c 8) ce) (= (load (+ ct-base c)) 0))
+            (set! c (+ c 8))
+            (begin
+              (if (load u8 (+ ct-base c))
+                  (let ((cs (+ sth-base (<< c 9))) (y 0))
+                    (let ((a (max lo cs)) (b (min hi (+ cs 512))))
+                      (while (< a b)
+                        (let ((v (load a)))
+                          (if (not (int? v))
+                              (let ((v2 (mn-fwd v)))
+                                (if (!= v2 v) (store a v2))
+                                (if (and (>= v2 nur-lo) (< v2 nur-hi)) (set! y 1)))))
+                        (set! a (+ a 8))))
+                    (if y
+                        (set! mn-young 1)
+                        (if (and (>= cs lo) (<= (+ cs 512) hi)) (store u8 (+ ct-base c) 0)))))
+              (set! c (+ c 1))))))))
+
+; o (ancien) désigne-t-il un jeune ? (un gros objet : dans ses cartes marquées seulement)
+(define (gc-has-young-any? o)
+  (if (ct-big? o)
+      (let ((r (young? (load o))) (lo (+ o 24)) (hi (+ o 24 (* 8 (oop-size o)))))
+        (let ((c (>> (- lo sth-base) 9)) (ce (>> (- (- hi 1) sth-base) 9)))
+          (while (and (not r) (<= c ce))
+            (if (load u8 (+ ct-base c))
+                (let ((cs (+ sth-base (<< c 9))))
+                  (let ((a (max lo cs)) (b (min hi (+ cs 512))))
+                    (while (and (not r) (< a b))
+                      (if (young? (load a)) (set! r 1))
+                      (set! a (+ a 8))))))
+            (set! c (+ c 1))))
+        r)
+      (gc-has-young? o)))
+
+; gros objet : une case qui désigne un jeune dont la carte n'est pas marquée (vérifications)
+(define (ct-missing? o)
+  (let ((r 0))
+    (if (ct-big? o)
+        (let ((i 0) (n (oop-size o)))
+          (while (< i n)
+            (if (and (young? (oop-at o i)) (= (load u8 (+ ct-base (>> (- (+ o 24 (* 8 i)) sth-base) 9))) 0))
+                (set! r 1))
+            (set! i (+ i 1)))))
+    r))
 
 ; o (ancien) désigne-t-il un jeune ?
 (define (gc-has-young? o)
@@ -424,9 +526,13 @@
             (mn-scan! o)
             (if (or mn-young (gc-ctx? o)) (remember! o))
             (set! o (old-skip (heap-next o)))))
+        ; chaque entrée : gardée si elle désigne encore un jeune ou si c'est un contexte, sinon oubliée
         (let ((i 0))
           (while (< i n0)
-            (mn-scan! (rs-at i))
+            (let ((e (rs-at i)))
+              (if (ct-big? e) (mn-scan-cards! e) (mn-scan! e))
+              (if (not (or mn-young (gc-ctx? e)))
+                  (begin (forget! e) (store (+ rs-data (* 8 i)) 0))))
             (set! i (+ i 1)))))
     ; survivants recopiés (Cheney) et promus, jusqu'à ce que tout soit parcouru
     (let ((scan mn-to))
@@ -438,20 +544,18 @@
           (let ((p (vec-pop! mn-promoted)))
             (mn-scan! p)
             (if (or mn-young (gc-ctx? p)) (remember! p))))))
-    ; anciennes entrées : gardées si elles désignent encore un jeune, ou si ce sont des contextes
+    ; entrées oubliées retirées
     (let ((i 0) (j 0) (n rs-len))
       (while (< i n)
         (let ((e (rs-at i)))
-          (if (or (>= i n0) (gc-ctx? e) (gc-has-young? e))
-              (begin (store (+ rs-data (* 8 j)) e) (set! j (+ j 1)))
-              (forget! e)))
+          (if e (begin (store (+ rs-data (* 8 j)) e) (set! j (+ j 1)))))
         (set! i (+ i 1)))
       (set! rs-len j)))
   (set! surv-from mn-to)
   (set! surv-free mn-to-free)
   (set! om-free eden-base)
   (set! om-limit eden-end)
-  (mc-flush!)
+  (if mc-young (begin (set! mc-young 0) (mc-flush!)))
   (if ip-ctx (ctx-cache!)))
 
 (define (gc-minor!)
@@ -489,7 +593,7 @@
         (while (< i n)
           (let ((v (oop-at o i)))
             (if (not (int? v))
-                (let ((v2 (gc-mark-val v))) (if (!= v2 v) (begin (aset! o (+ i 3) v2) (wb! o v2))))))
+                (let ((v2 (gc-mark-val v))) (if (!= v2 v) (begin (aset! o (+ i 3) v2) (wb-at! o (+ o 24 (* 8 i)) v2))))))
           (set! i (+ i 1))))))
 
 ; racines, puis survivants de la nursery (supposés vivants, non marqués : leurs champs le sont)
@@ -510,7 +614,7 @@
   (let ((i 0) (j 0))
     (while (< i rs-len)
       (let ((e (rs-at i)))
-        (if (and (& (load (+ e 16)) meta-mark) (or (gc-ctx? e) (gc-has-young? e)))
+        (if (and (& (load (+ e 16)) meta-mark) (or (gc-ctx? e) (gc-has-young-any? e)))
             (begin (store (+ rs-data (* 8 j)) e) (set! j (+ j 1)))
             (forget! e)))
       (set! i (+ i 1)))
@@ -557,11 +661,14 @@
   (let ((t (clock)))
     (gc-minor-inner! 0)
     (gc-map-roots! gc-mark-val)
-    ; objets mémorisés déjà marqués (noirs) reparcourus : un contexte mort de l'ensemble ne doit rien
-    ; retenir ; un vivant pas encore marqué sera parcouru avec son contenu actuel
+    ; objets mémorisés déjà marqués (noirs) reparcourus : contextes (empilements sans barrière ; un
+    ; contexte mort de l'ensemble ne doit rien retenir), objets initialisés sans barrière ; un vivant
+    ; pas encore marqué sera parcouru avec son contenu actuel ; un gros objet (cartes) ne reçoit que
+    ; des écritures par la barrière, qui grise la valeur : il n'est pas relu
     (let ((i 0))
       (while (< i rs-len)
-        (if (& (load (+ (rs-at i) 16)) meta-mark) (gc-mark-fields! (rs-at i)))
+        (let ((e (rs-at i)))
+          (if (and (& (load (+ e 16)) meta-mark) (not (ct-big? e))) (gc-mark-fields! e)))
         (set! i (+ i 1))))
     (if rs-overflow
         (let ((o (old-skip sth-base)))
@@ -575,6 +682,9 @@
     (while (> (vec-len gc-stack) 0)
       (gc-mark-fields! (vec-pop! gc-stack)))
     (rs-keep-marked!)
+    ; les morts vont être libérés et leur place réutilisée : plus aucune entrée du cache ne doit en
+    ; désigner un (une classe, une méthode)
+    (mc-flush!)
     (set! gc-marking 0)
     (set! gc-phase 2)
     (fl-clear!)
@@ -646,11 +756,24 @@
             (if (<= (vec-get cg-gaps (* 2 mid)) p) (set! lo (+ mid 1)) (set! hi mid))))
         (if (= lo 0) p (- p (vec-get cg-gaps (- (* 2 lo) 1)))))))
 
-(define (gc-compact!)
+; compactage : nursery vidée d'abord (tout est promu : clonage d'un monde, image) ; gc-compact-old! :
+; la nursery garde ses survivants (dont les références sont relogées aussi), seul l'ancien tas est
+; compacté (place morcelée, gros objet)
+(define (gc-compact!) (gc-compact-inner! 1))
+(define (gc-compact-old!) (gc-compact-inner! 0))
+(define (cg-reloc-fields! o)
+  (store o (cg-new (load o)))
+  (if (= (oop-fmt o) fmt-ptr)
+      (let ((i 0) (n (oop-size o)))
+        (while (< i n)
+          (let ((v (oop-at o i)))
+            (if (not (int? v)) (aset! o (+ i 3) (cg-new v))))
+          (set! i (+ i 1))))))
+(define (gc-compact-inner! tenure)
   (if (and world-cur world-dead) (return gc-count))
   (set! gc-t0 (clock))
   (gc-finish-cycle!)
-  (gc-minor-inner! 1)
+  (gc-minor-inner! tenure)
   (if (and world-cur world-dead) (return gc-count))
   (gc-mark-all!)
   (rs-keep-marked!)
@@ -671,21 +794,18 @@
               (set! live (+ live (- nx o))))
             (if (= run 0) (set! run o)))
         (set! o nx)))
-    ; références relogées : racines, ensemble mémorisé, puis classe et champs des objets vivants
+    ; références relogées : racines, ensemble mémorisé, survivants, puis classe et champs des objets
+    ; vivants
     (gc-map-roots! cg-new)
+    (let ((y (surv-first)))
+      (while y
+        (cg-reloc-fields! y)
+        (set! y (let ((n (heap-next y))) (if (< n surv-free) n 0)))))
     (let ((i 0)) (while (< i rs-len) (store (+ rs-data (* 8 i)) (cg-new (rs-at i))) (set! i (+ i 1))))
     (set! o sth-base)
     (while (< o sth-end)
       (let ((k (hp-kind o rs re)) (nx hp-next))
-        (if (= k 1)
-            (begin
-              (store o (cg-new (load o)))
-              (if (= (oop-fmt o) fmt-ptr)
-                  (let ((i 0) (n (oop-size o)))
-                    (while (< i n)
-                      (let ((v (oop-at o i)))
-                        (if (not (int? v)) (aset! o (+ i 3) (cg-new v))))
-                      (set! i (+ i 1)))))))
+        (if (= k 1) (cg-reloc-fields! o))
         (set! o nx)))
     ; glissement (vers les adresses basses : la suite du parcours n'est jamais écrasée)
     (set! o sth-base)
@@ -702,12 +822,14 @@
     ; bits de l'ensemble mémorisé refaits aux nouvelles adresses
     (rs-clear-bits!)
     (if rs-overflow
-        ; débordé : les contextes (seuls objets à mémoriser, la nursery étant vide) retrouvés
-        (begin (set! rs-len 0) (set! rs-overflow 0) (rs-remember-contexts!))
+        ; débordé : nursery vide, les contextes (seuls objets à mémoriser) retrouvés ; sinon le
+        ; débordement reste (la collecte mineure suivante parcourt tout l'ancien tas)
+        (if tenure (begin (set! rs-len 0) (set! rs-overflow 0) (rs-remember-contexts!)))
         (let ((i 0) (n rs-len))
           (set! rs-len 0)
           (while (< i n) (remember! (rs-at i)) (set! i (+ i 1)))))
     (set! gc-count (+ gc-count 1))
+    (set! gc-compactions (+ gc-compactions 1))
     (gc-note-time! live)
     (gc-after!)
     gc-count))
@@ -813,14 +935,23 @@
 (define (gc-check!)
   (if (> om-free om-mark) (gc-check-slow!)))
 (define (gc-check-slow!)
-  (if (< (old-free-bytes) (+ gc-want (- nur-hi nur-lo)))
-      ; plus assez de place : cycle en cours fini, collecte complète si cela ne suffit pas
+  (if (or (< (old-free-bytes) (+ gc-want (- nur-hi nur-lo))) (gc-fragmented?))
+      ; plus assez de place : cycle en cours fini, collecte complète si cela ne suffit pas ; ancien tas
+      ; trop morcelé pour recevoir un objet promu : compactage
       (begin
-        (gc-finish-cycle!)
-        (if (< (old-free-bytes) (+ gc-want (- nur-hi nur-lo))) (gc!) (gc-minor!)))
+        (if (< (old-free-bytes) (+ gc-want (- nur-hi nur-lo)))
+            (begin (gc-finish-cycle!) (if (< (old-free-bytes) (+ gc-want (- nur-hi nur-lo))) (gc!) (gc-minor!))))
+        (if (gc-fragmented?) (gc-compact-old!)))
       (begin
         (gc-minor!)
         (if (not (and world-cur world-dead)) (gc-incremental-work!)))))
+
+; la promotion a besoin de blocs d'un seul tenant de la taille d'un objet jeune (young-max au plus) :
+; assez de place au total, mais plus aucun bloc aussi grand (seulement pendant le repos : un balayage
+; en cours rend sa place derrière son curseur)
+(define (gc-fragmented?)
+  (and (= gc-phase 0) (< (- ol-limit ol-free) (+ young-max 24))
+       (>= (old-free-bytes) (+ gc-want (- nur-hi nur-lo))) (< (fl-largest) (+ young-max 24))))
 
 ; garantit `bytes` octets allouables sans collecte (dans l'eden, ou d'un seul tenant dans l'ancien
 ; tas) ; les valeurs locales sont à relire ensuite
@@ -833,7 +964,7 @@
           (begin
             (gc!)
             (if (= (old-refill! bytes) 0)
-                (begin (gc-compact!) (if (< (- ol-limit ol-free) bytes) (old-refill! bytes))))))))
+                (begin (gc-compact-old!) (if (< (- ol-limit ol-free) bytes) (old-refill! bytes))))))))
 ;  --- vérifications (débogage, tests)
 ; tout l'ancien tas parcouru jusqu'à sa fin exacte, la nursery aussi ; chaque classe et chaque champ
 ; pointeur vise un début d'objet ; aucun objet marqué ; listes = fl-total ; tout ancien objet qui
@@ -862,7 +993,9 @@
                 (begin (print o) (print i) (print v) (set! bad (+ bad 1)))))
           (set! i (+ i 1)))
         (if (and (< o nur-lo) (not rs-overflow) (or (gc-has-young? o) (gc-ctx? o)) (not (remembered? o)))
-            (begin (print -6) (print o) (set! bad (+ bad 1)))))
+            (begin (print -6) (print o) (set! bad (+ bad 1))))
+        (if (and (< o nur-lo) (not rs-overflow) (ct-missing? o))
+            (begin (print -7) (print o) (set! bad (+ bad 1)))))
       (set! o (heap-after o)))
     (while (< k fl-nbins)
       (let ((b (fl-head k)))
@@ -880,20 +1013,26 @@
   (if (not rs-overflow)
       (let ((o (old-skip sth-base)) (bad 0))
         (while o
-          (if (and (gc-has-young? o) (not (remembered? o)) (not (gc-ctx? o)))
+          ; un mort pas encore balayé (devant le curseur, non marqué) n'est pas contrôlé
+          (if (not (and (= gc-phase 2) (>= o sw-pos) (not (& (load (+ o 16)) meta-mark))))
               (begin
-                (set! bad (+ bad 1))
-                (st-puts "GC : barrière manquante, objet de classe ")
-                (gc-verify-name! (load o))
-                (st-puts " ; champs jeunes :")
-                (let ((i 0) (n (if (= (oop-fmt o) fmt-ptr) (oop-size o) 0)))
-                  (if (young? (load o)) (st-puts " classe"))
-                  (while (< i n)
-                    (if (young? (oop-at o i)) (begin (st-putc 32) (gc-put-int! i)))
-                    (set! i (+ i 1))))
-                (st-putc 10)))
-          (if (and (gc-ctx? o) (not (remembered? o)))
-              (begin (set! bad (+ bad 1)) (st-puts "GC : contexte ancien non mémorisé") (st-putc 10)))
+                (if (and (gc-has-young? o) (not (remembered? o)) (not (gc-ctx? o)))
+                    (begin
+                      (set! bad (+ bad 1))
+                      (st-puts "GC : barrière manquante, objet de classe ")
+                      (gc-verify-name! (load o))
+                      (st-puts " ; champs jeunes :")
+                      (let ((i 0) (n (if (= (oop-fmt o) fmt-ptr) (oop-size o) 0)))
+                        (if (young? (load o)) (st-puts " classe"))
+                        (while (< i n)
+                          (if (young? (oop-at o i)) (begin (st-putc 32) (gc-put-int! i)))
+                          (set! i (+ i 1))))
+                      (st-putc 10)))
+                (if (ct-missing? o)
+                    (begin (set! bad (+ bad 1)) (st-puts "GC : carte non marquée, objet de classe ")
+                           (gc-verify-name! (load o)) (st-putc 10)))
+                (if (and (gc-ctx? o) (not (remembered? o)))
+                    (begin (set! bad (+ bad 1)) (st-puts "GC : contexte ancien non mémorisé") (st-putc 10)))))
           (set! o (old-skip (heap-next o))))
         (if (> bad 0) (trap 9)))))
 (define (gc-verify-name! c)
