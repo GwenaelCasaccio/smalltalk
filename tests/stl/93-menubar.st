@@ -72,7 +72,7 @@ Eval [ | s d app line key menu names pal launcher |
   launcher := d openLauncher.
   d active title printNl.
   (launcher list items collect: [:x | x name]) printNl.
-  'not' do: [:c | d handleEvent: c value].
+  'prise' do: [:c | d handleEvent: c value].
   (launcher list items collect: [:x | x name]) printNl.
   launcher list labels first printNl.
   launcher info text printNl.

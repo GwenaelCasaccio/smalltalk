@@ -102,9 +102,36 @@ View subclass: ChatMessagesView [
   ]
 ]
 
-Object subclass: ChatTool [
-  | desktop window client sidebar messages input topicLabel status current replyTo offset openFlag |
+Application subclass: ChatTool [
+  | window client sidebar messages input topicLabel status current replyTo offset openFlag |
   Tools := nil.
+  ChatTool class >> appName [ ^'Discussion' ]
+  ChatTool class >> appDescription [ ^'discussion façon Slack : canaux, messages directs, fils (TLS)' ]
+  ChatTool class >> appCategory [ ^'Réseau' ]
+  ChatTool class >> defineActions: a [
+    | act |
+    super defineActions: a.
+    act := [:n :l :cat :blk | (a name: n label: l do: blk) category: cat; yourself].
+    act value: #join value: 'Rejoindre un canal…' value: 'Canaux' value: [:t | t promptJoin].
+    act value: #direct value: 'Message direct…' value: 'Canaux' value: [:t | t promptDirect].
+    act value: #listChannels value: 'Liste des canaux' value: 'Canaux' value: [:t | t listChannels].
+    act value: #leave value: 'Quitter le canal' value: 'Canaux' value: [:t | t leaveCurrent].
+    act value: #topic value: 'Sujet du canal…' value: 'Canaux' value: [:t | t promptTopic].
+    act value: #previousConversation value: 'Conversation précédente' value: 'Canaux' value: [:t | t cycleConversation: -1].
+    act value: #nextConversation value: 'Conversation suivante' value: 'Canaux' value: [:t | t cycleConversation: 1].
+    act value: #pageUp value: 'Messages plus anciens' value: 'Affichage' value: [:t | t scrollPage: -1].
+    act value: #pageDown value: 'Messages plus récents' value: 'Affichage' value: [:t | t scrollPage: 1].
+    act value: #reconnect value: 'Se reconnecter' value: 'Connexion' value: [:t | t reconnect].
+    act value: #disconnect value: 'Se déconnecter' value: 'Connexion' value: [:t | t disconnect].
+    (act value: #help value: 'Aide' value: 'Aide' value: [:t | t showHelp]) shortcutText: '/help'
+  ]
+  ChatTool class >> defineKeys: k [
+    super defineKeys: k.
+    #(#('Ctrl-Up' #previousConversation) #('Ctrl-Down' #nextConversation) #('PageUp' #pageUp) #('PageDown' #pageDown))
+      do: [:p | k bind: (p at: 1) to: (p at: 2)]
+  ]
+  "lancement (menu, lanceur) : serveur, port, pseudo et mot de passe demandés d'abord"
+  ChatTool class >> launchIn: aDesktop [ ^self openIn: aDesktop ]
   ChatTool class >> tools [ ^Tools ifNil: [Tools := OrderedCollection new] ]
   "dernier serveur et pseudo (fichier ~/.st/chat/client : trame Wire #(hôte port pseudo))"
   ChatTool class >> settingsPath [ ^Fs expand: '~/.st/chat/client' ]
@@ -131,7 +158,7 @@ Object subclass: ChatTool [
   ChatTool class >> openIn: aDesktop client: aChatClient [ ^aDesktop sync: [self new openIn: aDesktop client: aChatClient] ]
   openIn: aDesktop client: aChatClient [
     | right main root |
-    desktop := aDesktop.
+    self attachTo: aDesktop.
     client := aChatClient.
     offset := [Fs wallClock at: 3] on: Error do: [:e | 0].
     sidebar := NavList new.
@@ -148,8 +175,7 @@ Object subclass: ChatTool [
     main weights: #(-22 1).
     root := SplitView vertical: {main. status}.
     root weights: #(1 -1).
-    window := desktop open: root title: 'Discussion'.
-    window onKey: [:ev | self handleKey: ev].
+    window := self open: root title: 'Discussion'.
     window menuBlock: [self menuEntries].
     window onClose: [:w | client disconnect. self class tools remove: self ifAbsent: [nil]].
     window focusView: input.
@@ -409,30 +435,22 @@ Clic sur un message : répondre, réagir, voir le fil, copier, message direct ;
     ^answer
   ]
   "--- clavier et menu"
-  handleKey: ev [
-    | c items i |
-    c := Key code: ev.
-    c = Key pageUp ifTrue: [messages scrollBy: (messages height - 1) negated. ^true].
-    c = Key pageDown ifTrue: [messages scrollBy: messages height - 1. ^true].
-    ((Key ctrl: ev) and: [c = Key up or: [c = Key down]]) ifTrue: [
-      items := self sidebarItems select: [:e | (e at: 1) == #conv].
-      items isEmpty ifTrue: [^true].
-      i := items findFirstIndex: [:e | (e at: 2) = current].
-      i := i = 0 ifTrue: [1] ifFalse: [((i - 1 + (c = Key up ifTrue: [-1] ifFalse: [1])) \\ items size) + 1].
-      self select: ((items at: i) at: 2).
-      ^true].
-    ^false
+  scrollPage: dir [ messages scrollBy: (messages height - 1) * dir ]
+  "Ctrl-↑ / Ctrl-↓ : conversation précédente / suivante de la barre latérale"
+  cycleConversation: dir [
+    | items i |
+    items := self sidebarItems select: [:e | (e at: 1) == #conv].
+    items isEmpty ifTrue: [^self].
+    i := items findFirstIndex: [:e | (e at: 2) = current].
+    i := i = 0 ifTrue: [1] ifFalse: [((i - 1 + dir) \\ items size) + 1].
+    self select: ((items at: i) at: 2)
   ]
-  menuEntries [
-    ^{'Rejoindre un canal…' -> [self promptJoin].
-      'Message direct…' -> [self promptDirect].
-      'Liste des canaux' -> [[client listChannels] on: Error do: [:e | desktop message: e messageText]].
-      'Quitter le canal' -> [current notNil ifTrue: [[client leave: current] on: Error do: [:e | nil]]].
-      'Sujet du canal…' -> [desktop prompt: 'Sujet :' initial: '' then: [:t | client topic: t in: current]].
-      'Se reconnecter' -> [client disconnect. client connect].
-      'Se déconnecter' -> [client disconnect. self refresh].
-      'Aide (/help)' -> [self showHelp]}
-  ]
+  listChannels [ [client listChannels] on: Error do: [:e | desktop message: e messageText] ]
+  leaveCurrent [ current notNil ifTrue: [[client leave: current] on: Error do: [:e | nil]] ]
+  promptTopic [ desktop prompt: 'Sujet :' initial: '' then: [:t | client topic: t in: current] ]
+  reconnect [ client disconnect. client connect ]
+  disconnect [ client disconnect. self refresh ]
+  menuEntries [ ^self contextMenuEntries ]
 ]
 
 SequenceableCollection extend [
@@ -460,5 +478,5 @@ Command subclass: Chat [
 
 Eval [
   Smalltalk at: 'chat' put: Chat new.
-  Desktop registerTool: 'Discussion' action: [:d | ChatTool openIn: d]
+  Application register: ChatTool
 ]

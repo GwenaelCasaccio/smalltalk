@@ -467,8 +467,36 @@ Object subclass: CollectionViewer [
 ]
 
 "--- shell : blocs + ligne de commande ; chaque shell garde son répertoire et ses variables"
-Object subclass: ShellTool [
-  | desktop window view input cwd number keep blocks queue |
+Application subclass: ShellTool [
+  | window view input cwd number keep blocks queue |
+  ShellTool class >> appName [ ^'Shell' ]
+  ShellTool class >> appDescription [ ^'commandes en blocs, en arrière-plan, résultats cliquables' ]
+  ShellTool class >> appCategory [ ^'Système' ]
+  ShellTool class >> defineActions: a [
+    super defineActions: a.
+    ((a name: #interrupt label: 'Interrompre' do: [:t | t interruptTarget interrupt]) category: 'Commandes'; yourself)
+      enabled: [:t | t interruptTarget notNil].
+    (a name: #interruptAll label: 'Interrompre tout' do: [:t | t blocks do: [:b | b interrupt]]) category: 'Commandes'.
+    (a name: #selectLast label: 'Choisir un bloc' do: [:t | t selectLast]) category: 'Blocs'.
+    (a name: #clearBlocks label: 'Effacer (les blocs terminés)' do: [:t | t clearBlocks]) category: 'Blocs'.
+    (a name: #foldAll label: 'Tout replier' do: [:t | t foldAll: true]) category: 'Blocs'.
+    (a name: #unfoldAll label: 'Tout déplier' do: [:t | t foldAll: false]) category: 'Blocs'
+  ]
+  ShellTool class >> defineKeys: k [
+    super defineKeys: k.
+    k bind: 'Ctrl-C' to: #interrupt.
+    k bind: 'Ctrl-Up' to: #selectLast
+  ]
+  start [ self openIn: desktop ]
+  foldAll: aBoolean [ blocks do: [:b | b folded: aBoolean]. self changed ]
+  "bloc qu'interrompt Ctrl-C : celui choisi s'il tourne, sinon le dernier lancé qui tourne (nil : aucun,
+   Ctrl-C copie)"
+  interruptTarget [
+    | b |
+    b := view selection isNil ifTrue: [nil] ifFalse: [(view selection at: 1) isRunning ifTrue: [view selection at: 1] ifFalse: [nil]].
+    b isNil ifTrue: [b := blocks reverse detect: [:x | x isRunning] ifNone: [nil]].
+    ^b
+  ]
   Count := 0.
   MaxRunning := 8.
   MaxBlocks := 200.
@@ -477,7 +505,6 @@ Object subclass: ShellTool [
   ShellTool class >> maxRunning: n [ MaxRunning := n ]
   ShellTool class >> maxBlocks [ ^MaxBlocks ]
   ShellTool class >> maxBlocks: n [ MaxBlocks := n ]
-  desktop [ ^desktop ]
   window [ ^window ]
   view [ ^view ]
   "compatibilité : la vue des résultats"
@@ -487,7 +514,7 @@ Object subclass: ShellTool [
   blocks [ ^blocks ]
   openIn: aDesktop [
     | split |
-    desktop := aDesktop.
+    self attachTo: aDesktop.
     Count := Count + 1.
     number := Count.
     cwd := Fs cwdOrNil.
@@ -500,38 +527,21 @@ Object subclass: ShellTool [
     input onAccept: [:line | self run: line].
     split := SplitView vertical: (Array with: view with: input).
     split weights: #(1 -1).
-    window := desktop open: split title: self titleString.
+    window := self open: split title: self titleString.
     window menuBlock: [self menuEntries].
-    window onKey: [:ev | self handleKey: ev].
+    "rangée choisie (Ctrl-↑) : ↑↓, Entrée, Espace, m, Échap (mode de sélection, pas des raccourcis)"
+    window onKey: [:ev | view selection notNil and: [self selectionKey: ev]].
     window onClose: [:w | blocks do: [:b | b abort]].
     window focusView: input.
     ^self
   ]
-  menuEntries [
-    ^{'Effacer (les blocs terminés)' -> [self clearBlocks].
-      'Tout replier' -> [blocks do: [:b | b folded: true]. self changed].
-      'Tout déplier' -> [blocks do: [:b | b folded: false]. self changed].
-      'Interrompre tout' -> [blocks do: [:b | b interrupt]]}
-  ]
+  menuEntries [ ^self contextMenuEntries ]
   "une commande tourne-t-elle encore ?"
   isRunning [ ^blocks anySatisfy: [:b | b isRunning] ]
   runningCount [ ^(blocks select: [:b | b state == #running]) size ]
   changed [ desktop invalidate ]
   "Ctrl-C : interrompt le bloc choisi (sinon le dernier lancé qui tourne) ; Ctrl-↑ : choisir un bloc
    ou une ligne liée (↑↓, Entrée = ouvrir / plier, Espace = plier, m ou Maj-F10 = menu, Échap)"
-  handleKey: ev [
-    | c b |
-    c := Key code: ev.
-    ((Key ctrl: ev) and: [c = 99]) ifTrue: [
-      b := view selection isNil ifTrue: [nil] ifFalse: [(view selection at: 1) isRunning ifTrue: [view selection at: 1] ifFalse: [nil]].
-      b isNil ifTrue: [b := blocks reverse detect: [:x | x isRunning] ifNone: [nil]].
-      b isNil ifTrue: [^false].
-      b interrupt.
-      ^true].
-    view selection notNil ifTrue: [^self selectionKey: ev].
-    ((Key ctrl: ev) and: [c = Key up]) ifTrue: [self selectLast. ^true].
-    ^false
-  ]
   selectLast [
     | s |
     s := view selectables.

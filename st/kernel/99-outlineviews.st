@@ -284,8 +284,32 @@ View subclass: AgendaStatus [
   ]
 ]
 
-Object subclass: AgendaTool [
-  | desktop window list status agenda source viewIndex |
+Application subclass: AgendaTool [
+  | window list status agenda source viewIndex |
+  AgendaTool class >> appName [ ^'Agenda' ]
+  AgendaTool class >> appDescription [ ^'tâches des plans du répertoire : semaine, à faire, fait, étiquettes' ]
+  AgendaTool class >> appCategory [ ^'Organisation' ]
+  AgendaTool class >> defineActions: a [
+    super defineActions: a.
+    "(1 to: 9) do: et non to:do: (inliné : sa variable serait partagée par les blocs)"
+    (1 to: 9) do: [:i |
+      ((a name: ('view' , i printString) asSymbol label: 'Vue ' , i printString do: [:t | t showView: i])
+        category: 'Vues'; yourself) visible: [:t | i <= t class views size]].
+    (a name: #reload label: 'Recharger' do: [:t | t reload]) category: 'Tâches'.
+    (a name: #advance label: 'État suivant' do: [:t | t advance]) category: 'Tâches'.
+    (a name: #openEntry label: 'Ouvrir la tâche' do: [:t | t openEntry: t selectedEntry]) category: 'Tâches'; shortcutText: 'Entrée'
+  ]
+  AgendaTool class >> defineKeys: k [
+    super defineKeys: k.
+    1 to: 9 do: [:i | k bind: i printString to: ('view' , i printString) asSymbol].
+    k bind: 'r' to: #reload.
+    k bind: 'Space' to: #advance
+  ]
+  start [
+    | d |
+    d := Fs absolute: Fs cwd.
+    self openIn: desktop source: [Agenda directory: d] title: 'Agenda : ' , d
+  ]
   Views := nil.
   AgendaTool class >> views [ ^Views ifNil: [Views := OrderedCollection new add: AgendaWeekView new; add: AgendaTodoView new; add: AgendaDoneView new; add: AgendaTagView new; yourself] ]
   AgendaTool class >> addView: anAgendaView [ self views add: anAgendaView ]
@@ -300,15 +324,14 @@ Object subclass: AgendaTool [
     ^self openIn: aDesktop source: [Agenda on: anOutline] title: 'Agenda : ' , anOutline title
   ]
   openIn: aDesktop source: aBlock title: aString [
-    desktop := aDesktop.
+    self attachTo: aDesktop.
     source := aBlock.
     viewIndex := 1.
     list := ListView new.
     list displayBlock: [:row | row isString ifTrue: [row] ifFalse: [self labelOf: row]].
     list onOpen: [:row | self openEntry: row].
     status := AgendaStatus new tool: self.
-    window := desktop open: ((SplitView vertical: (Array with: list with: status)) weights: #(1 -1); yourself) title: aString.
-    window onKey: [:ev | self handleKey: ev].
+    window := self open: ((SplitView vertical: (Array with: list with: status)) weights: #(1 -1); yourself) title: aString.
     window menuBlock: [self menuEntries].
     window focusView: list.
     self reload.
@@ -362,15 +385,6 @@ Object subclass: AgendaTool [
     r add: 'Ouvrir la tâche (Entrée)' -> [self openEntry: self selectedEntry].
     r add: 'Fermer (F4)' -> [desktop close: window].
     ^r asArray
-  ]
-  handleKey: ev [
-    | c |
-    c := Key code: ev.
-    (Key isPlain: ev) ifFalse: [^false].
-    (c between: 49 and: 57) ifTrue: [self showView: c - 48. ^true].
-    c = $r value ifTrue: [self reload. ^true].
-    c = 32 ifTrue: [self advance. ^true].
-    ^false
   ]
   "outil qui a ce plan ouvert (nil sinon)"
   toolFor: anEntry [
@@ -428,5 +442,5 @@ OutlineTool extend [
 
 Eval [
   Smalltalk at: 'agenda' put: AgendaCommand new.
-  Desktop registerTool: 'Agenda' action: [:d | AgendaTool openIn: d directory: Fs cwd]
+  Application register: AgendaTool
 ]

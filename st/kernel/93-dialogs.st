@@ -94,9 +94,9 @@ View subclass: Dialog [
   "depuis un processus de calcul (pas l'interface) : attend le résultat"
   wait [
     | s |
+    "sémaphore créé avant de tester done : une réponse qui arrive entre les deux le signale"
+    s := (self propertyAt: #sem) ifNil: [self propertyAt: #sem put: Semaphore new].
     done ifTrue: [^answer].
-    s := Semaphore new.
-    self propertyAt: #sem put: s.
     s wait.
     ^answer
   ]

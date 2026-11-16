@@ -442,5 +442,5 @@ Eval [
   Application register: Workspace.
   Application register: Browser.
   Application register: TranscriptTool.
-  Desktop registerTool: 'Shell' action: [:d | ShellTool openIn: d]
+  Application register: ShellTool
 ]

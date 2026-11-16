@@ -337,10 +337,8 @@ View subclass: OutlineStatus [
   ]
 ]
 
-Object subclass: OutlineTool [
-  | desktop window tree detail pane detailNode split body status outline path history savedVersion textDirty |
-  "touches de l'arbre (focalisé) → sélecteur unaire de l'outil ; extensible : bind:to:"
-  Keymap := nil.
+Application subclass: OutlineTool [
+  | window tree detail pane detailNode split body status outline path history savedVersion textDirty |
   "sélecteur → description (aide)"
   Labels := nil.
   "outils ouverts (retirés à la fermeture de leur fenêtre)"
@@ -349,27 +347,53 @@ Object subclass: OutlineTool [
   "genres de nœuds insérables : caractère → Association (libellé -> bloc qui crée le nœud) ; la
    majuscule insère comme dernier enfant"
   NodeKinds := nil.
-  OutlineTool class >> keymap [ ^Keymap ifNil: [Keymap := self defaultKeymap] ]
-  OutlineTool class >> bind: anEvent to: aSelector [ self keymap at: anEvent put: aSelector ]
-  OutlineTool class >> unbind: anEvent [ self keymap removeKey: anEvent ifAbsent: [nil] ]
-  OutlineTool class >> defaultKeymap [
-    | k |
-    k := Dictionary new.
-    k at: 32 put: #cycle.
-    k at: $p value put: #cyclePriority.
-    k at: $e value put: #editDue.
-    k at: $: value put: #editTags.
-    k at: $d value put: #removeNode.
-    k at: Key delete put: #removeNode.
-    k at: (Key withShift: Key up) put: #moveUp.
-    k at: (Key withShift: Key down) put: #moveDown.
-    k at: (Key withShift: Key right) put: #demote.
-    k at: (Key withShift: Key left) put: #promote.
-    k at: (Key withCtrl: $z value) put: #undo.
-    k at: (Key withCtrl: $y value) put: #redo.
-    k at: $? value put: #showHelp.
-    ^k
+  OutlineTool class >> appName [ ^'Plans' ]
+  OutlineTool class >> appDescription [ ^'plans en arbre : tâches, notes, listes, tableaux, code' ]
+  OutlineTool class >> appCategory [ ^'Organisation' ]
+  "commandes de l'arbre (et du formulaire du détail) : actions dont le nom est le sélecteur de l'outil"
+  OutlineTool class >> treeCommands [ ^#(#cycle #cyclePriority #editDue #editTags #removeNode #moveUp #moveDown #demote #promote #showHelp) ]
+  OutlineTool class >> defineActions: a [
+    | tree act |
+    super defineActions: a.
+    tree := [:t | t treeFocused].
+    act := [:n :l :cat :blk | (a name: n label: l do: blk) category: cat; yourself].
+    act value: #newWindow value: 'Nouveau' value: 'Fichier' value: [:t | t newWindow].
+    act value: #open value: 'Ouvrir…' value: 'Fichier' value: [:t | t open].
+    act value: #save value: 'Enregistrer' value: 'Fichier' value: [:t | t save].
+    act value: #saveAs value: 'Enregistrer sous…' value: 'Fichier' value: [:t | t saveAs].
+    (act value: #undo value: 'Annuler' value: 'Édition' value: [:t | t undo]) enabled: [:t | t textFocused not].
+    (act value: #redo value: 'Rétablir' value: 'Édition' value: [:t | t redo]) enabled: [:t | t textFocused not].
+    act value: #rename value: 'Renommer le nœud' value: 'Édition' value: [:t | t rename].
+    act value: #evaluateCode value: 'Évaluer le bloc de code' value: 'Édition' value: [:t | t evaluateCode].
+    self treeCommands do: [:sel |
+      (act value: sel value: (self commandLabels at: sel ifAbsent: [sel]) value: 'Nœud' value: [:t | t perform: sel])
+        enabled: (sel == #showHelp ifTrue: [nil] ifFalse: [tree])].
+    (act value: #toggleAll value: 'Tout plier / déplier' value: 'Affichage' value: [:t | t tree toggleAll]) enabled: tree.
+    act value: #agenda value: 'Agenda du plan' value: 'Affichage' value: [:t | t agenda].
+    act value: #showSource value: 'Voir le source' value: 'Affichage' value: [:t | t showSource].
+    act value: #renameOutline value: 'Titre du plan…' value: 'Plan' value: [:t | t renameOutline].
+    act value: #evaluateAll value: 'Évaluer tout le code du plan' value: 'Plan' value: [:t | t evaluateAll]
   ]
+  OutlineTool class >> defineKeys: k [
+    super defineKeys: k.
+    #(#('Ctrl-N' #newWindow) #('Ctrl-O' #open) #('Ctrl-S' #save) #('F12' #saveAs) #('Ctrl-Z' #undo) #('Ctrl-Y' #redo)
+      #('Ctrl-R' #rename) #('Ctrl-D' #evaluateCode) #('Space' #cycle) #('p' #cyclePriority) #('e' #editDue)
+      #(':' #editTags) #('d' #removeNode) #('Delete' #removeNode) #('Shift-Up' #moveUp) #('Shift-Down' #moveDown)
+      #('Shift-Right' #demote) #('Shift-Left' #promote) #('?' #showHelp) #('Shift-Tab' #toggleAll))
+      do: [:p | k bind: (p at: 1) to: (p at: 2)]
+  ]
+  "liaisons ajoutées par l'utilisateur : événement (Key) → sélecteur d'une commande"
+  OutlineTool class >> bind: anEvent to: aSelector [
+    (self actions includes: aSelector) ifFalse: [
+      ((self actions add: (Action name: aSelector label: (self commandLabels at: aSelector ifAbsent: [aSelector asString])
+        do: [:t | t perform: aSelector])) category: 'Nœud'; yourself) enabled: [:t | t treeFocused]].
+    self keymap bind: (KeyChord fromEvent: anEvent) to: aSelector
+  ]
+  OutlineTool class >> unbind: anEvent [ self keymap unbind: (KeyChord fromEvent: anEvent) ]
+  start [ self openIn: desktop outline: (Outline title: 'Sans titre') ]
+  tree [ ^tree ]
+  treeFocused [ ^window focusView == tree or: [window focusView isKindOf: FieldView] ]
+  textFocused [ ^window focusView isKindOf: TextView ]
   OutlineTool class >> nodeKinds [ ^NodeKinds ifNil: [NodeKinds := self defaultNodeKinds] ]
   OutlineTool class >> addNodeKind: aCharacter label: aString maker: aBlock [
     self nodeKinds at: aCharacter put: aString -> aBlock
@@ -395,7 +419,7 @@ Object subclass: OutlineTool [
     ^aDesktop sync: [(self new openIn: aDesktop outline: (Outline title: 'Sans titre')) loadFile: p; yourself]
   ]
   openIn: aDesktop outline: anOutline [
-    desktop := aDesktop.
+    self attachTo: aDesktop.
     outline := anOutline.
     history := OutlineHistory new.
     savedVersion := 0.
@@ -408,7 +432,7 @@ Object subclass: OutlineTool [
     status := OutlineStatus new tool: self.
     body := SplitView vertical: (Array with: split with: status).
     body weights: #(1 -1).
-    window := desktop open: body title: 'Plan'.
+    window := self open: body title: 'Plan'.
     window onKey: [:ev | self handleKey: ev].
     window menuBlock: [self menuEntries].
     window closeGuard: [:close | self confirmDiscardThen: close].
@@ -688,10 +712,13 @@ Object subclass: OutlineTool [
     line value: 'Entrée' value: 'éditer le détail, ou renommer'.
     line value: 'Tab / Maj-Tab' value: 'plier / tout plier ou déplier'.
     line value: '→ / ←' value: 'déplier, premier enfant / replier, parent'.
-    keys := self class keymap keys asArray sortedCopyBy: [:a :b | (OutlineTool keyName: a) <= (OutlineTool keyName: b)].
-    keys do: [:k | | sel |
-      sel := self class keymap at: k.
-      line value: (OutlineTool keyName: k) value: (self class commandLabels at: sel ifAbsent: [sel])].
+    keys := OrderedCollection new.
+    self keymap bindingsDo: [:seq :v | | sel |
+      sel := (v isKindOf: Action) ifTrue: [v name] ifFalse: [v].
+      (seq size = 1 and: [(self class commandLabels includesKey: sel) or: [self class treeCommands includes: sel]])
+        ifTrue: [keys add: (OutlineTool keyName: seq chords first asEvent) -> sel]].
+    (keys asArray sortedCopyBy: [:a :b | a key <= b key]) do: [:k |
+      line value: k key value: (self class commandLabels at: k value ifAbsent: [k value])].
     s nextPutAll: nl; nextPutAll: 'Ajouter (après la sélection ; majuscule : comme dernier enfant)'; nextPutAll: nl.
     (self class nodeKinds keys sortedCopyBy: [:a :b | a value <= b value]) do: [:ch | line value: (String with: ch) value: (self class nodeKinds at: ch) key].
     s nextPutAll: nl; nextPutAll: 'Partout'; nextPutAll: nl.
@@ -717,22 +744,12 @@ Object subclass: OutlineTool [
     w focusView: v.
     ^w
   ]
+  "les raccourcis sont des actions (defineKeys:) ; reste ici l'insertion par la lettre d'un genre de
+   nœud (genres extensibles : addNodeKind:label:maker:), arbre ou formulaire focalisé"
   handleKey: ev [
     | c |
     c := Key code: ev.
-    (Key ctrl: ev) ifTrue: [
-      c = 100 ifTrue: [self evaluateCode. ^true].
-      "annuler / rétablir du plan, sauf dans un éditeur de texte (il a les siens)"
-      ((c = 122 or: [c = 121]) and: [(window focusView isKindOf: TextView) not]) ifTrue: [
-        c = 122 ifTrue: [self undo] ifFalse: [self redo]. ^true].
-      c = 110 ifTrue: [self newWindow. ^true].
-      c = 111 ifTrue: [self open. ^true].
-      c = 115 ifTrue: [self save. ^true].
-      c = 114 ifTrue: [self rename. ^true]].
-    c = (Key function: 12) ifTrue: [self saveAs. ^true].
-    (window focusView == tree or: [window focusView isKindOf: FieldView]) ifFalse: [^false].
-    (c = Key tab and: [Key shift: ev]) ifTrue: [tree toggleAll. ^true].
-    (self class keymap includesKey: ev) ifTrue: [self perform: (self class keymap at: ev). ^true].
+    self treeFocused ifFalse: [^false].
     ((Key isPlain: ev) and: [c < 128 and: [self class nodeKinds includesKey: (Character value: c) asLowercase]])
       ifTrue: [self insertKind: (Character value: c). ^true].
     ^false
@@ -808,5 +825,5 @@ Command subclass: OutlineCommand [
 
 Eval [
   Smalltalk at: 'outline' put: OutlineCommand new.
-  Desktop registerTool: 'Plans' action: [:d | OutlineTool openIn: d]
+  Application register: OutlineTool
 ]
