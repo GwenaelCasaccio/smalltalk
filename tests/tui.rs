@@ -214,7 +214,7 @@ fn end_of_input_also_quits() {
 fn help_window_and_layout_toggle() {
     let (screen, _) = desktop(vec![vec![f(1)]], 90, 16);
     let s = show(&screen);
-    assert!(s.contains("Aide") && s.contains("F2 flottant/pavage"), "{s}");
+    assert!(s.contains("Aide") && s.contains("Flottant / pavage"), "{s}");
     assert!(screen[0].contains("1:Aide"), "{s}");
     let (screen, _) = desktop(vec![vec![f(1), f(2)]], 90, 16);
     assert!(screen[0].contains("pavage"), "{}", show(&screen));
@@ -283,9 +283,9 @@ fn ctrl_c_does_not_interrupt_the_desktop() {
     assert!(!String::from_utf8_lossy(&out).contains("Interrupted"));
 }
 
-/// Menu principal puis outil choisi par son initiale (W, N, T, S).
+/// Menu principal (≡), sous-menu « Applications », puis outil choisi par son initiale (W, N, T, S).
 fn tool(initial: char) -> Vec<u64> {
-    vec![f(10), initial as u64]
+    vec![f(10), 'A' as u64, initial as u64]
 }
 
 #[test]
@@ -385,11 +385,15 @@ fn browser_shows_classes_and_source() {
 
 #[test]
 fn two_shells_with_the_mouse_in_tiling_mode() {
-    // menu ≡ au clic, « Shell » choisi au clic ; deux fois ; puis pavage
+    // menu ≡ au clic, sous-menu « Applications » au clic, « Shell » choisi au clic ; deux fois ;
+    // puis pavage
     let (screen, _) = desktop(vec![click(1, 0)], 80, 20);
-    let row = screen.iter().position(|l| l.contains("│ Shell")).unwrap() as u64;
+    let apps = screen.iter().position(|l| l.contains("│ Applications")).unwrap() as u64;
+    let (screen, _) = desktop(vec![click(1, 0), click(3, apps)], 80, 20);
+    let shell = screen.iter().position(|l| l.contains("│ Shell")).unwrap() as u64;
+    let open_shell = || vec![click(1, 0), click(3, apps), click(3, shell)].concat();
     let (screen, _) = desktop(
-        vec![click(1, 0), click(3, row), click(1, 0), click(3, row), vec![f(2)], typed("6 * 7\n")],
+        vec![open_shell(), open_shell(), vec![f(2)], typed("6 * 7\n")],
         80,
         20,
     );
@@ -402,10 +406,8 @@ fn two_shells_with_the_mouse_in_tiling_mode() {
     // un clic dans le premier shell lui donne le focus : la saisie y va
     let (screen, _) = desktop(
         vec![
-            click(1, 0),
-            click(3, row),
-            click(1, 0),
-            click(3, row),
+            open_shell(),
+            open_shell(),
             vec![f(2)],
             click(5, 10),
             typed("1 + 1\n"),
@@ -427,7 +429,7 @@ fn ctrl_c_interrupts_a_workspace_do_it() {
     // boucle infinie dans un do-it (processus de calcul) : après le délai de grâce l'interface
     // reprend la main, Ctrl-C interrompt le calcul ; la suite est tapée plus tard (t = 30 s
     // virtuelles), le bureau répond toujours (print it)
-    let mut now = vec![f(10), 'W' as u64];
+    let mut now = tool('W');
     now.extend(typed("[true] whileTrue: []"));
     now.extend([ctrl('d'), ctrl('c')]);
     let mut later = vec![KEY_END, KEY_ENTER];
@@ -489,10 +491,10 @@ fn sigint_outside_an_evaluation_only_shows_a_message() {
 fn the_desktop_stays_responsive_during_a_long_computation() {
     // un calcul long dans un premier Workspace ; pendant qu'il tourne, un second Workspace est ouvert
     // et un print it y aboutit (tranches de temps entre les deux calculs)
-    let mut now = vec![f(10), 'W' as u64];
+    let mut now = tool('W');
     now.extend(typed("X := 0. 1 to: 1000000000 do: [:i | X := i]"));
     now.push(ctrl('d'));
-    let mut later = vec![f(10), 'W' as u64];
+    let mut later = tool('W');
     later.extend(typed("X > 0"));
     later.push(ctrl('p'));
     let mut vm = make_vm(&[Step::Gui], now, 100, 24);

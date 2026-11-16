@@ -180,3 +180,326 @@ Desktop extend [
     ^d launchIn: self
   ]
 ]
+
+"--- menus des applications (étape 3) : un menu par catégorie d'action (Fichier par défaut),
+ dans l'ordre des actions ; libellé + raccourci, inactive grisée, cochée ✓"
+Action extend [
+  "action absente des menus et de la palette (interne)"
+  hidden [ ^category = #hidden ]
+  menuName [ ^category ifNil: ['Fichier'] ]
+]
+
+Application class extend [
+  menuBar [
+    | names |
+    names := OrderedCollection new.
+    self actions do: [:a | (a hidden or: [names includes: a menuName]) ifFalse: [names add: a menuName]].
+    ^names asArray
+  ]
+]
+
+Application extend [
+  "entrées du menu aName (Associations libellé -> bloc, ou #disabled)"
+  menuEntriesFor: aName [
+    | as last |
+    as := self actions asArray select: [:a | a hidden not and: [a menuName = aName]].
+    "les actions communes (fermer la fenêtre, quitter) en fin de menu"
+    last := as select: [:a | #(#closeWindow #quitApplication) includes: a name].
+    as := (as reject: [:a | last includes: a]) , last.
+    ^as collect: [:a | (self menuLabelOf: a) -> ((a isEnabledFor: self) ifTrue: [[a runFor: self]] ifFalse: [#disabled])]
+  ]
+  menuLabelOf: anAction [
+    | s seqs |
+    s := (anAction isCheckable ifTrue: [(anAction isCheckedFor: self) ifTrue: ['✓ '] ifFalse: ['  ']] ifFalse: ['']) , anAction label.
+    seqs := self keymap sequencesFor: anAction name.
+    seqs isEmpty ifFalse: [s := s , ' (' , seqs first printString , ')'].
+    ^s
+  ]
+  "actions montrées dans le pied de page : celles qui ont un raccourci, jusqu'à n"
+  footerActions: n [
+    | r |
+    r := OrderedCollection new.
+    self actions do: [:a |
+      (r size < n and: [a hidden not and: [(self keymap sequencesFor: a name) notEmpty]]) ifTrue: [r add: a]].
+    ^r
+  ]
+]
+
+Desktop extend [
+  "segments de la barre du haut : #(x largeur genre objet texte) — ≡, nom de l'application active,
+   ses menus, puis les fenêtres (n:titre)"
+  topBarSegments [
+    | r x app add |
+    r := OrderedCollection new.
+    x := 0.
+    add := [:text :kind :obj | | w |
+      w := Utf8 columnsOf: text.
+      r add: {x. w. kind. obj. text}.
+      x := x + w].
+    add value: ' ≡ ' value: #main value: nil.
+    app := self activeApplication.
+    app isNil ifFalse: [
+      add value: ' ' , app name , ' ' value: #appName value: app.
+      app class menuBar do: [:m | add value: ' ' , m , ' ' value: #menu value: m].
+      add value: '│' value: #sep value: nil].
+    opened doWithIndex: [:w :i | add value: ' ' , i printString , ':' , w title , ' ' value: #window value: w].
+    ^r
+  ]
+  drawTopBarOn: c [
+    | t |
+    t := self theme.
+    c fill: (Rect x: 0 y: 0 width: screen width height: 1) attr: t status.
+    self topBarSegments do: [:s | | a |
+      a := t status.
+      (s at: 3) == #appName ifTrue: [a := t status + Attr bold].
+      ((s at: 3) == #window and: [(s at: 4) isActive]) ifTrue: [a := t menuSelected].
+      (s at: 1) < (screen width - 10) ifTrue: [c text: (s at: 5) x: (s at: 1) y: 0 width: (screen width - 10 - (s at: 1) max: 0) attr: a]].
+    c text: (mode == #floating ifTrue: [' flottant '] ifFalse: [' pavage ']) x: screen width - 10 y: 0 attr: t status
+  ]
+  "pied de page : raccourcis de l'application active (et quelques-uns du bureau)"
+  footerText [
+    | s app |
+    s := WriteStream on: String new.
+    app := self activeApplication.
+    app isNil ifFalse: [
+      (app footerActions: 4) do: [:a |
+        s nextPutAll: ' '; nextPutAll: (app keymap sequencesFor: a name) first printString; space; nextPutAll: a label; nextPutAll: ' ']].
+    s nextPutAll: ' F1 aide  F9 menus  F10 ≡  Alt-L lanceur  Ctrl-Q quitter'.
+    ^s contents
+  ]
+  "--- menus de l'application active : F9 ouvre le premier, ← / → passent au voisin"
+  openMenuBar [
+    | app |
+    app := self activeApplication.
+    (app isNil or: [app class menuBar isEmpty]) ifTrue: [^self openMainMenu].
+    self openAppMenu: app class menuBar first
+  ]
+  openAppMenu: aName [
+    | app seg names i |
+    app := self activeApplication.
+    app isNil ifTrue: [^self].
+    seg := self topBarSegments detect: [:s | (s at: 3) == #menu and: [(s at: 4) = aName]] ifNone: [nil].
+    self openMenu: (app menuEntriesFor: aName) atX: (seg isNil ifTrue: [0] ifFalse: [seg at: 1]) y: 1.
+    names := app class menuBar.
+    i := names indexOf: aName.
+    overlay onSide: [:dir | self openAppMenu: (names at: (i - 1 + dir) \\ names size + 1)]
+  ]
+  "--- aide générée depuis les keymaps (bureau, application active)"
+  helpText [
+    | s app |
+    s := WriteStream on: (String new: 1024).
+    s nextPutAll: 'Tab / Maj-Tab, F6 / Maj-F6 : vue suivante   clic droit : menu contextuel'; nl; nl.
+    app := self activeApplication.
+    app isNil ifFalse: [
+      s nextPutAll: app name; nextPutAll: ' :'; nl.
+      self helpLinesOf: app keymap owner: app on: s.
+      s nl].
+    s nextPutAll: 'Bureau :'; nl.
+    self helpLinesOf: self keymap owner: self on: s.
+    ^s contents
+  ]
+  "une ligne par action liée (dans l'ordre des actions) : ses raccourcis, son libellé"
+  helpLinesOf: aKeymap owner: anOwner on: s [
+    | acts |
+    acts := (anOwner isKindOf: Desktop) ifTrue: [Desktop actions] ifFalse: [anOwner actions].
+    acts do: [:a | | seqs keys |
+      seqs := aKeymap sequencesFor: a name.
+      seqs isEmpty ifFalse: [
+        keys := (seqs collect: [:q | q printString]) inject: '' into: [:acc :k | acc isEmpty ifTrue: [k] ifFalse: [acc , ', ' , k]].
+        s nextPutAll: '  '; nextPutAll: (keys , '                ' copyFrom: 1 to: (16 max: keys size));
+          nextPutAll: '  '; nextPutAll: a label; nl]]
+  ]
+  "--- lanceur et palette"
+  openLauncher [ ^LauncherApp launchIn: self ]
+  openPalette [
+    self isUIProcess ifFalse: [^self defer: [self openPalette]].
+    damage := #all.
+    overlay := CommandPalette on: self.
+    overlay bounds: (Rect x: screen width // 6 y: 2 width: (screen width * 2 // 3 max: 30) height: (screen height * 2 // 3 max: 8)).
+    overlay onClose: [:a | overlay := nil. damage := #all]
+  ]
+  "actions proposées par la palette : application active, fenêtre active, bureau — #(action cible)"
+  paletteActions [
+    | r w app |
+    r := OrderedCollection new.
+    w := self active.
+    app := self activeApplication.
+    app isNil ifFalse: [app actions do: [:a | a hidden ifFalse: [r add: (Array with: a with: app)]]].
+    (w notNil and: [w hasActions]) ifTrue: [w actions do: [:a | r add: (Array with: a with: w)]].
+    self class actions do: [:a | a hidden ifFalse: [r add: (Array with: a with: self)]].
+    ^r
+  ]
+  "raccourci affiché pour une action (première séquence liée chez sa cible)"
+  shortcutFor: anAction target: aTarget [
+    | seqs |
+    seqs := aTarget keymap isNil ifTrue: [#()] ifFalse: [aTarget keymap sequencesFor: anAction name].
+    ^seqs isEmpty ifTrue: [''] ifFalse: [seqs first printString]
+  ]
+]
+
+"Palette de commandes (Alt-X) : overlay, saisie qui filtre (tous les mots tapés, dans le libellé ou
+ le nom de l'action), liste avec les raccourcis ; Entrée exécute, Échap ferme"
+View subclass: CommandPalette [
+  | desktop input list all onClose |
+  CommandPalette class >> on: aDesktop [ ^self new setDesktop: aDesktop ]
+  setDesktop: aDesktop [
+    desktop := aDesktop.
+    all := aDesktop paletteActions.
+    input := LineInput new.
+    input bounds: (Rect x: 0 y: 0 width: 60 height: 1).
+    input focused: true.
+    list := ListView new.
+    list displayBlock: [:e | self labelOf: e].
+    self filter
+  ]
+  input [ ^input ]
+  list [ ^list ]
+  onClose: aBlock [ onClose := aBlock ]
+  canFocus [ ^true ]
+  labelOf: e [
+    | k |
+    k := desktop shortcutFor: (e at: 1) target: (e at: 2).
+    ^(e at: 1) label , (((e at: 1) isEnabledFor: (e at: 2)) ifTrue: [''] ifFalse: [' (inactive)']) ,
+      (k isEmpty ifTrue: [''] ifFalse: ['   ' , k])
+  ]
+  matches: e [
+    | text words |
+    text := ((e at: 1) label , ' ' , (e at: 1) name) asLowercase.
+    words := input text asLowercase substrings.
+    ^words allSatisfy: [:w | (text indexOfSubstring: w) > 0]
+  ]
+  filter [
+    list items: (all select: [:e | self matches: e]).
+    list items isEmpty ifFalse: [list selection: 1]
+  ]
+  close: e [ onClose isNil ifFalse: [onClose value: e] ]
+  run [
+    | e |
+    e := list selectedItem.
+    e isNil ifTrue: [^self].
+    self close: e.
+    ((e at: 1) runFor: (e at: 2)) ifFalse: [desktop message: (e at: 1) label , ' : commande inactive']
+  ]
+  handleKey: ev [
+    | c before |
+    c := Key code: ev.
+    c = Key escape ifTrue: [self close: nil. ^true].
+    c = Key enter ifTrue: [self run. ^true].
+    (c = Key up or: [c = Key down or: [c = Key pageUp or: [c = Key pageDown]]]) ifTrue: [list handleKey: ev. ^true].
+    before := input text.
+    input handleKey: ev.
+    input text = before ifFalse: [self filter].
+    ^true
+  ]
+  handleMouse: m [
+    (m y >= 3 and: [m y < (bounds height - 1)]) ifTrue: [
+      list handleMouse: (m translatedX: -1 y: -3).
+      m isRelease ifFalse: [^true]].
+    ^true
+  ]
+  drawOn: c [
+    | t |
+    t := self theme.
+    c fill: c bounds attr: t menu.
+    c box: c bounds style: #single title: 'Commandes' attr: t menu.
+    c text: ' > ' x: 1 y: 1 attr: t menu.
+    input bounds: (Rect x: 4 y: 1 width: (c width - 5 max: 1) height: 1).
+    c fill: (Rect x: 1 y: 2 width: c width - 2 height: 1) code: 9472 attr: t menu.
+    list bounds: (Rect x: 1 y: 3 width: c width - 2 height: (c height - 4 max: 1)).
+    list drawOn: (c sub: list bounds).
+    input scrollToCursor.
+    input drawOn: (c sub: input bounds)
+  ]
+]
+
+"Lanceur (Alt-L, ≡) : les applications du registre (● = en cours) filtrées par la saisie, et les
+ applications ouvertes ; Entrée lance (ou ramène au premier plan), Ctrl-Suppr quitte
+ l'application choisie si elle tourne"
+Application subclass: LauncherApp [
+  | input list info |
+  LauncherApp class >> appName [ ^'Lanceur' ]
+  LauncherApp class >> appDescription [ ^'lancer les applications, voir celles qui sont ouvertes' ]
+  LauncherApp class >> appCategory [ ^'Bureau' ]
+  LauncherApp class >> isSingleInstance [ ^true ]
+  LauncherApp class >> defineActions: a [
+    super defineActions: a.
+    (a name: #launchSelected label: 'Lancer' do: [:app | app launchSelected]) category: 'Application'.
+    ((a name: #quitSelected label: 'Quitter l''application choisie' do: [:app | app quitSelected])
+      category: 'Application'; yourself) enabled: [:app | app selectedRunning notNil]
+  ]
+  LauncherApp class >> defineKeys: k [
+    super defineKeys: k.
+    k bind: 'Ctrl-Delete' to: #quitSelected
+  ]
+  start [
+    | split |
+    super start.
+    input := LineInput new.
+    input onAccept: [:t | self launchSelected].
+    list := ListView new.
+    list displayBlock: [:d | self labelOf: d].
+    list onOpen: [:d | self launchSelected].
+    list onSelect: [:d | self showInfo].
+    info := Label text: ''.
+    split := SplitView vertical: (Array with: input with: list with: info).
+    split weights: #(-1 1 -1).
+    self open: split title: 'Lanceur'.
+    self mainWindow onKey: [:ev | self handleKey: ev].
+    self refresh.
+    self mainWindow focusView: input
+  ]
+  input [ ^input ]
+  list [ ^list ]
+  info [ ^info ]
+  activated [ list isNil ifFalse: [self refresh] ]
+  descriptors [
+    | words |
+    words := input text asLowercase substrings.
+    ^(Application registry reject: [:d | d name = self name]) select: [:d | | t |
+      t := (d name , ' ' , d category , ' ' , d description) asLowercase.
+      words allSatisfy: [:w | (t indexOfSubstring: w) > 0]]
+  ]
+  runningFor: aDescriptor [
+    ^desktop applications detect: [:a | a class == aDescriptor appClass and: [a ~~ self]] ifNone: [nil]
+  ]
+  labelOf: d [
+    | n |
+    n := d appClass isNil ifTrue: [0] ifFalse: [(desktop applications select: [:a | a class == d appClass]) size].
+    ^(n > 0 ifTrue: ['● '] ifFalse: ['  ']) , d name , (n > 1 ifTrue: [' (' , n printString , ')'] ifFalse: ['']) ,
+      '   — ' , d category
+  ]
+  refresh [
+    | sel |
+    sel := list selectedItem.
+    list items: self descriptors.
+    (sel notNil and: [list items includes: sel]) ifTrue: [list selectItem: sel] ifFalse: [list items isEmpty ifFalse: [list selection: 1]].
+    self showInfo
+  ]
+  showInfo [
+    | d |
+    d := list selectedItem.
+    info text: (d isNil ifTrue: ['(aucune application)'] ifFalse: [' ' , d description])
+  ]
+  selectedRunning [ | d | d := list selectedItem. ^d isNil ifTrue: [nil] ifFalse: [self runningFor: d] ]
+  launchSelected [
+    | d r |
+    d := list selectedItem.
+    d isNil ifTrue: [^self].
+    r := self runningFor: d.
+    (r notNil and: [r class isSingleInstance]) ifTrue: [^r bringToFront].
+    d launchIn: desktop
+  ]
+  quitSelected [ | r | r := self selectedRunning. r isNil ifFalse: [r requestQuit. self refresh] ]
+  handleKey: ev [
+    | c before |
+    c := Key code: ev.
+    (c = Key up or: [c = Key down or: [c = Key pageUp or: [c = Key pageDown]]]) ifTrue: [list handleKey: ev. self showInfo. ^true].
+    c = Key enter ifTrue: [self launchSelected. ^true].
+    self mainWindow focusView == input ifFalse: [^false].
+    before := input text.
+    input handleKey: ev.
+    input text = before ifFalse: [self refresh].
+    ^true
+  ]
+]
+

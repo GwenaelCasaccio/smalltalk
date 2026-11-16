@@ -118,6 +118,7 @@ Eval [
   d handleEvent: (Key function: 10).
   d overlay isNil not printNl.
   show value.
+  d handleEvent: $A value.
   d handleEvent: $B value.
   d overlay isNil printNl.
   d active title printNl.

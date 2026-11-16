@@ -38,6 +38,7 @@ View subclass: Window [
    la fenêtre)"
   keymap [ ^keymap ifNil: [keymap := Keymap new] ]
   hasKeymap [ ^keymap notNil ]
+  hasActions [ ^actions notNil and: [actions isEmpty not] ]
   "vue focalisée connue, sans la revalider (parcours de toutes les vues) : pour les keymaps"
   knownFocusView [ ^focusView ]
   keymap: aKeymap [ keymap := aKeymap ]
@@ -390,6 +391,9 @@ View subclass: Desktop [
     a name: #previousWindow label: 'Fenêtre précédente' do: [:d | d cycleWindows: -1].
     a name: #mainMenu label: 'Menu principal' do: [:d | d openMainMenu].
     a name: #rotateSplit label: 'Tourner la découpe' do: [:d | d rotateSplit].
+    a name: #menuBar label: 'Menus de l''application' do: [:d | d openMenuBar].
+    a name: #launcher label: 'Lanceur' do: [:d | d openLauncher].
+    a name: #palette label: 'Commandes' do: [:d | d openPalette].
     #(#('Left' -1 0) #('Right' 1 0) #('Up' 0 -1) #('Down' 0 1)) do: [:t | | dir dx dy |
       dir := t at: 1. dx := t at: 2. dy := t at: 3.
       a name: ('focus' , dir) asSymbol label: 'Fenêtre voisine (' , dir , ')' do: [:d | d focusDirection: dx y: dy].
@@ -403,7 +407,8 @@ View subclass: Desktop [
     | k |
     k := Keymap shared: #desktop.
     #(#('Ctrl-Q' #quit) #('F1' #help) #('F2' #toggleMode) #('F3' #toggleZoom) #('F4' #closeWindow)
-      #('F8' #nextWindow) #('Shift-F8' #previousWindow) #('F10' #mainMenu) #('Alt-M' #mainMenu) #('Alt-R' #rotateSplit))
+      #('F8' #nextWindow) #('Shift-F8' #previousWindow) #('F10' #mainMenu) #('Alt-M' #mainMenu) #('Alt-R' #rotateSplit)
+      #('F9' #menuBar) #('Alt-L' #launcher) #('Alt-X' #palette))
       do: [:p | k bind: (p at: 1) to: (p at: 2)].
     #('Left' 'Right' 'Up' 'Down') do: [:dir |
       k bind: 'Alt-' , dir to: ('focus' , dir) asSymbol.
@@ -747,14 +752,22 @@ View subclass: Desktop [
     overlay fitAtX: x y: y in: screen bounds.
     overlay onClose: [:e | overlay := nil. damage := #all]
   ]
+  "menu ≡ (allégé) : lanceur, applications (sous-menu : une initiale choisit), fenêtres ouvertes,
+   disposition, zoom, aide, quitter"
   mainMenuEntries [
-    | r |
+    | r apps wins |
     r := OrderedCollection new.
-    Desktop tools do: [:a | r add: a key -> [a value value: self]].
+    r add: 'Lanceur… (Alt-L)' -> [self openLauncher].
+    apps := Desktop tools collect: [:a | a key -> [a value value: self]].
+    r add: 'Applications' -> apps asArray.
+    wins := OrderedCollection new.
+    opened doWithIndex: [:w :i | wins add: i printString , ': ' , w title -> [self activate: w]].
+    wins isEmpty ifFalse: [r add: 'Fenêtres' -> wins asArray].
     r add: (mode == #floating ifTrue: ['Pavage (F2)'] ifFalse: ['Fenêtres flottantes (F2)']) -> [self toggleMode].
     self active isNil ifFalse: [
       r add: 'Zoom (F3)' -> [self toggleZoom].
       r add: 'Fermer la fenêtre (F4)' -> [self close: self active]].
+    r add: 'Commandes… (Alt-X)' -> [self openPalette].
     r add: 'Aide (F1)' -> [self showHelp].
     r add: 'Quitter (Ctrl-Q)' -> [self quit].
     ^r
@@ -782,17 +795,10 @@ Alt-R : tourner la découpe (pavage)   clic droit : menu contextuel'
     "fond : inutile si les fenêtres couvrent toute la zone"
     ((mode == #tiling and: [windows notEmpty]) or: [zoomed and: [windows notEmpty]])
       ifFalse: [c fill: screen bounds code: 32 attr: (Attr fg: 8)].
-    c fill: (Rect x: 0 y: 0 width: screen width height: 1) attr: t status.
-    c text: ' ≡ ' x: 0 y: 0 attr: t status.
-    x := 4.
-    opened doWithIndex: [:w :i |
-      (x < screen width) ifTrue: [
-        x := c text: ' ', i printString, ':', w title, ' ' x: x y: 0
-          attr: (w isActive ifTrue: [t menuSelected] ifFalse: [t status])]].
-    c text: (mode == #floating ifTrue: [' flottant '] ifFalse: [' pavage ']) x: (screen width - 10 max: x) y: 0 attr: t status.
+    self drawTopBarOn: c.
     self drawWindowsOn: c.
     c fill: (Rect x: 0 y: screen height - 1 width: screen width height: 1) attr: t status.
-    c text: (message isEmpty ifTrue: [' F1 aide  F10 menu  Ctrl-Q quitter'] ifFalse: [' ', message])
+    c text: (message isEmpty ifTrue: [self footerText] ifFalse: [' ', message])
       x: 0 y: screen height - 1 width: screen width attr: t status.
     overlay isNil ifFalse: [overlay drawOn: (c sub: overlay bounds)]
   ]
@@ -977,14 +983,13 @@ Alt-R : tourner la découpe (pavage)   clic droit : menu contextuel'
     ^true
   ]
   topBarMouse: m [
-    | x |
     m isPress ifFalse: [^true].
-    m x < 4 ifTrue: [self openMainMenu. ^true].
-    x := 4.
-    opened asArray doWithIndex: [:w :i | | n |
-      n := (Utf8 columnsOf: w title) + i printString size + 3.
-      (m x >= x and: [m x < (x + n)]) ifTrue: [self activate: w].
-      x := x + n].
+    self topBarSegments do: [:s |
+      (m x >= (s at: 1) and: [m x < ((s at: 1) + (s at: 2))]) ifTrue: [
+        (s at: 3) == #main ifTrue: [self openMainMenu].
+        (s at: 3) == #menu ifTrue: [self openAppMenu: (s at: 4)].
+        (s at: 3) == #window ifTrue: [self activate: (s at: 4)].
+        ^true]].
     ^true
   ]
   "suit la taille du terminal"

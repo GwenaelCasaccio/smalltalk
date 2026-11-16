@@ -5,7 +5,7 @@ Rect(5,3 24x6)
 true
 true
 false
- ≡   1:Un  2:Deux              flottant
+ ≡  1:Un  2:Deux               flottant
 
   ┌─ Un ───────────────×─┐
   │bo╔═ Deux ═════════════×═╗
@@ -16,7 +16,7 @@ false
      ╚══════════════════════╝
 
 
- F1 aide  F10 menu  Ctrl-Q quitter
+ F1 aide  F9 menus  F10 ≡  Alt-L lanceu…
 ----
 true
 true
@@ -33,7 +33,7 @@ Rect(16,2 24x7)
 Rect(0,2 24x6)
 Rect(0,2 31x8)
 'c'
- ≡   1:Un  2:Deux              flottant
+ ≡  1:Un  2:Deux               flottant
 
 ╔═ Deux ════════════════════×═╗──────×─┐
 ║a             │info          ║        │
@@ -44,7 +44,7 @@ Rect(0,2 31x8)
 ║              │              ║────────┘
 ╚═════════════════════════════╝
 
- F1 aide  F10 menu  Ctrl-Q quitter
+ F1 aide  F9 menus  F10 ≡  Alt-L lanceu…
 ----
 true
 Rect(0,1 40x10)
@@ -52,7 +52,7 @@ Rect(0,2 31x8)
 #tiling
 H[Un Deux Trois]
 OrderedCollection (Rect(0,1 13x10) Rect(13,1 13x10) Rect(26,1 14x10) )
- ≡   1:Un  2:Deux  3:Trois     pavage
+ ≡  1:Un  2:Deux  3:Trois      pavage
 ┌─ Un ────×─┐┌─ Deux ──×─┐╔═ Trois ══×═╗
 │!bonjour   ││a    │info │║trois       ║
 │           ││b    │     │║            ║
@@ -63,7 +63,7 @@ OrderedCollection (Rect(0,1 13x10) Rect(13,1 13x10) Rect(26,1 14x10) )
 │           ││     │     │║            ║
 │           ││     │     │║            ║
 └───────────┘└───────────┘╚════════════╝
- F1 aide  F10 menu  Ctrl-Q quitter
+ F1 aide  F9 menus  F10 ≡  Alt-L lanceu…
 ----
 'Trois'
 'Deux'
@@ -82,18 +82,18 @@ Trois
 0
 nil
 true
-┌───────────────────────┐      flottant
-│ Workspace             │
-│ Navigateur de classes │
-│ Transcript            │
-│ Shell                 │
-│ Editeur de texte      │
-│ Discussion            │
-│ Objets (base)         │
-│ Lisp (runtime)        │
-│ Mise au point Lisp    │
-│ Plans                 │
-└──────────────────────▾┘Q quitter
+ ≡                             flottant
+┌────────────────────┐
+│ Lanceur… (Alt-L)   │
+│ Applications ▸     │
+│ Pavage (F2)        │
+│ Commandes… (Alt-X) │
+│ Aide (F1)          │
+│ Quitter (Ctrl-Q)   │
+└────────────────────┘
+
+
+ F1 aide  F9 menus  F10 ≡  Alt-L lanceu…
 ----
 true
 'Notes'

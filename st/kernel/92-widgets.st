@@ -1783,14 +1783,18 @@ View subclass: SplitView [
  sous-menu (« ▸ » ; il remplace le menu, « ‹ Retour » revient) ; défile s'il est plus haut que la
  zone où il est placé"
 View subclass: PopupMenu [
-  | entries selection onClose top stack area origin |
+  | entries selection onClose top stack area origin onSide |
   PopupMenu class >> entries: aCollection [ ^self new setEntries: aCollection ]
   setEntries: aCollection [ entries := aCollection asArray. selection := 1. top := 0. self fitAtX: 0 y: 0 ]
   entries [ ^entries ]
   selection [ ^selection ]
   canFocus [ ^true ]
   onClose: aBlock [ onClose := aBlock ]
+  "menu d'une barre de menus : ← / → au premier niveau appellent aBlock avec -1 / 1"
+  onSide: aBlock [ onSide := aBlock ]
   isSubmenu: entry [ ^entry value isArray ]
+  "entrée inactive (valeur #disabled) : grisée, sans effet"
+  isDisabled: entry [ ^entry value == #disabled ]
   labelOf: entry [ ^(self isSubmenu: entry) ifTrue: [entry key , ' ▸'] ifFalse: [entry key] ]
   preferredWidth [ | w | w := 4. entries do: [:e | w := w max: (Utf8 columnsOf: (self labelOf: e)) + 4]. ^w ]
   preferredHeight [ ^entries size + 2 ]
@@ -1820,6 +1824,7 @@ View subclass: PopupMenu [
     n := self visibleRows.
     1 to: (n min: entries size - top) do: [:k |
       a := k + top = selection ifTrue: [t menuSelected] ifFalse: [t menu].
+      ((self isDisabled: (entries at: k + top)) and: [k + top ~= selection]) ifTrue: [a := (Attr fg: 8 bg: 7)].
       c text: ' ', (self labelOf: (entries at: k + top)) x: 1 y: k width: c width - 2 attr: a].
     top > 0 ifTrue: [c text: '▴' x: c width - 2 y: 0 attr: t menu].
     top + n < entries size ifTrue: [c text: '▾' x: c width - 2 y: c height - 1 attr: t menu]
@@ -1840,6 +1845,7 @@ View subclass: PopupMenu [
   ]
   close: entry [
     (entry notNil and: [entry value == #back]) ifTrue: [^self back].
+    (entry notNil and: [self isDisabled: entry]) ifTrue: [^self].
     (entry notNil and: [self isSubmenu: entry]) ifTrue: [^self enter: entry value].
     onClose isNil ifFalse: [onClose value: entry].
     entry isNil ifFalse: [entry value value]
@@ -1854,7 +1860,12 @@ View subclass: PopupMenu [
     c = Key pageUp ifTrue: [self select: selection - self visibleRows. ^true].
     c = Key pageDown ifTrue: [self select: selection + self visibleRows. ^true].
     c = Key enter ifTrue: [self close: (entries isEmpty ifTrue: [nil] ifFalse: [entries at: selection]). ^true].
-    c = Key right ifTrue: [(entries notEmpty and: [self isSubmenu: (entries at: selection)]) ifTrue: [self enter: (entries at: selection) value]. ^true].
+    c = Key right ifTrue: [
+      (entries notEmpty and: [self isSubmenu: (entries at: selection)])
+        ifTrue: [self enter: (entries at: selection) value]
+        ifFalse: [onSide isNil ifFalse: [onSide value: 1]].
+      ^true].
+    (c = Key left and: [onSide notNil and: [stack isNil or: [stack isEmpty]]]) ifTrue: [onSide value: -1. ^true].
     (c = Key left or: [c = Key backspace]) ifTrue: [self back. ^true].
     c = Key escape ifTrue: [self close: nil. ^true].
     ((Key isPlain: ev) and: [c > 32 and: [c < 127]]) ifTrue: [
