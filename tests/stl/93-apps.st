@@ -80,7 +80,7 @@ Eval [ | d app app2 other solo n |
   d active title printNl.
   "fermer la dernière fenêtre termine l'application"
   d close: app mainWindow.
-  app isRunning printNl.
+  app isAppRunning printNl.
   app log last printNl.
   (d applications includes: app) printNl.
   "quitter l'application ferme toutes ses fenêtres"
@@ -88,7 +88,7 @@ Eval [ | d app app2 other solo n |
   n := d windows size.
   app2 requestQuit.
   (d windows size = (n - 2)) printNl.
-  app2 isRunning printNl.
+  app2 isAppRunning printNl.
   "application inconnue"
   d launch: 'Nulle'.
   d message printNl.

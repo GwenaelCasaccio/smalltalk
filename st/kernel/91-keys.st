@@ -111,7 +111,7 @@ Object subclass: KeySequence [
 "Commande nommée. Le bloc reçoit la cible de la couche qui l'exécute (bureau, application,
  fenêtre…) ; enabled / checked : blocs [:cible | booléen] (nil : toujours active, jamais cochée)"
 Object subclass: Action [
-  | name label help block enabled checked category |
+  | name label help block enabled checked category shortcut |
   Action class >> name: aSymbol label: aString do: aBlock [ ^self new setName: aSymbol label: aString do: aBlock ]
   Action class >> name: aSymbol label: aString help: helpString do: aBlock [
     ^(self name: aSymbol label: aString do: aBlock) help: helpString; yourself
@@ -160,7 +160,7 @@ Object subclass: ActionSet [
 
 "accord -> nom d'action (Symbol), Action, ou Keymap (préfixe d'une séquence)"
 Object subclass: Keymap [
-  | name bindings printable |
+  | name bindings printable order |
   Registry := nil.
   Keymap class >> new [ ^self basicNew setName: nil ]
   Keymap class >> named: aName [ ^self basicNew setName: aName ]
@@ -180,7 +180,7 @@ Object subclass: Keymap [
     (Fs exists: aPath) ifFalse: [^nil].
     ^[Compiler evaluate: (Fs read: aPath). nil] on: Error do: [:e | aPath , ' : ' , e messageText]
   ]
-  setName: aName [ name := aName. bindings := Dictionary new. printable := 0 ]
+  setName: aName [ name := aName. bindings := Dictionary new. printable := 0. order := OrderedCollection new ]
   "lie-t-elle un caractère tapé sans modificateur ? (sinon le dispatcher n'a pas à voir la frappe)"
   bindsPrintable [ ^printable > 0 ]
   name [ ^name ]
@@ -213,11 +213,14 @@ Object subclass: Keymap [
     ^s
   ]
   basicBind: aChord to: v [
-    ((bindings includesKey: aChord) not and: [self isPrintable: aChord]) ifTrue: [printable := printable + 1].
+    (bindings includesKey: aChord) ifFalse: [
+      order add: aChord.
+      (self isPrintable: aChord) ifTrue: [printable := printable + 1]].
     bindings at: aChord put: v
   ]
   basicUnbind: aChord [
     ((bindings includesKey: aChord) and: [self isPrintable: aChord]) ifTrue: [printable := printable - 1].
+    order remove: aChord ifAbsent: [nil].
     ^bindings removeKey: aChord ifAbsent: [nil]
   ]
   isPrintable: aChord [ ^(aChord mods bitAnd: 14) = 0 and: [Key isPrintable: aChord code] ]
@@ -233,12 +236,20 @@ Object subclass: Keymap [
         ifTrue: [v bindingsDo: aBlock prefix: seq]
         ifFalse: [aBlock value: (KeySequence chords: seq) value: v]]
   ]
-  "séquences liées à l'action de ce nom"
+  "séquences liées à l'action de ce nom, dans l'ordre des liaisons (la première est celle des menus)"
   sequencesFor: aName [
     | r |
     r := OrderedCollection new.
-    self bindingsDo: [:seq :v | ((v isKindOf: Action) ifTrue: [v name] ifFalse: [v]) = aName asSymbol ifTrue: [r add: seq]].
+    self orderedBindingsDo: [:seq :v | ((v isKindOf: Action) ifTrue: [v name] ifFalse: [v]) = aName asSymbol ifTrue: [r add: seq]] prefix: #().
     ^r
+  ]
+  orderedBindingsDo: aBlock prefix: chords [
+    order do: [:c | | v seq |
+      v := bindings at: c.
+      seq := chords , (Array with: c).
+      (v isKindOf: Keymap)
+        ifTrue: [v orderedBindingsDo: aBlock prefix: seq]
+        ifFalse: [aBlock value: (KeySequence chords: seq) value: v]]
   ]
   printOn: aStream [ aStream nextPutAll: 'Keymap'. name isNil ifFalse: [aStream space; print: name] ]
 ]

@@ -68,10 +68,42 @@ View subclass: EditorStatus [
   ]
 ]
 
-Object subclass: TextEditor [
-  | desktop window view status path savedVersion lastSearch lastReplace split gutter body frame findBar barMode findOrigin textName diskStamp |
+Application subclass: TextEditor [
+  | window view status path savedVersion lastSearch lastReplace split gutter body frame findBar barMode findOrigin textName diskStamp |
   BigFile := 1048576.
   TextEditor class >> openIn: aDesktop [ ^aDesktop sync: [self new openIn: aDesktop] ]
+  TextEditor class >> appName [ ^'Editeur de texte' ]
+  TextEditor class >> appDescription [ ^'éditer des fichiers texte (gros fichiers lus à la demande)' ]
+  TextEditor class >> appCategory [ ^'Édition' ]
+  TextEditor class >> defineActions: a [
+    super defineActions: a.
+    (a name: #newDocument label: 'Nouveau' do: [:e | e newWindow]) category: 'Fichier'.
+    (a name: #openFile label: 'Ouvrir…' do: [:e | e open]) category: 'Fichier'.
+    (a name: #save label: 'Enregistrer' do: [:e | e save]) category: 'Fichier'.
+    (a name: #saveAs label: 'Enregistrer sous…' do: [:e | e saveAs]) category: 'Fichier'.
+    (a name: #debugLisp label: 'Déboguer ce fichier Lisp' do: [:e | e debugLisp]) category: 'Fichier'.
+    (a name: #undo label: 'Annuler' do: [:e | e view undo]) category: 'Édition'; shortcutText: 'Ctrl-Z'.
+    (a name: #redo label: 'Rétablir' do: [:e | e view redo]) category: 'Édition'; shortcutText: 'Ctrl-Y'.
+    (a name: #find label: 'Rechercher…' do: [:e | e find]) category: 'Édition'.
+    (a name: #findAgain label: 'Suivant' do: [:e | e findAgain]) category: 'Édition'.
+    (a name: #replace label: 'Remplacer…' do: [:e | e replace]) category: 'Édition'.
+    (a name: #goToLine label: 'Aller à la ligne…' do: [:e | e goToLine]) category: 'Édition'.
+    ((a name: #nextOccurrence label: 'Occurrence suivante' do: [:e | e view selectNextOccurrence])
+      category: 'Édition'; yourself) enabled: [:e | e window focusView == e view].
+    ((a name: #selectAllFound label: 'Un curseur par occurrence' do: [:e | e selectAllFound])
+      category: 'Édition'; yourself) enabled: [:e | e barMode == #find].
+    (a name: #browseClass label: 'Navigateur de la classe' do: [:e | e view codeNavigation: 98]) category: 'Code'; shortcutText: 'Ctrl-B'.
+    (a name: #implementors label: 'Implementors' do: [:e | e view codeNavigation: 109]) category: 'Code'; shortcutText: 'Ctrl-M'.
+    (a name: #senders label: 'Senders' do: [:e | e view codeNavigation: 110]) category: 'Code'; shortcutText: 'Ctrl-N'.
+    ((a name: #lineNumbers label: 'Numéros de ligne' do: [:e | e toggleLineNumbers])
+      category: 'Affichage'; yourself) checked: [:e | e showsLineNumbers]
+  ]
+  TextEditor class >> defineKeys: k [
+    super defineKeys: k.
+    #(#('Alt-N' #newDocument) #('Ctrl-O' #openFile) #('Ctrl-S' #save) #('F12' #saveAs) #('Ctrl-F' #find)
+      #('Ctrl-G' #findAgain) #('Ctrl-R' #replace) #('Ctrl-L' #goToLine) #('Ctrl-D' #nextOccurrence)
+      #('Alt-Enter' #selectAllFound)) do: [:p | k bind: (p at: 1) to: (p at: 2)]
+  ]
   "au-delà de cette taille (octets), un fichier est ouvert dans une PieceTable : lu à la demande,
    enregistré par morceaux"
   TextEditor class >> bigFileThreshold [ ^BigFile ]
@@ -82,8 +114,10 @@ Object subclass: TextEditor [
     p := Fs absolute: aPath.
     ^aDesktop sync: [(self new openIn: aDesktop) loadFile: p; yourself]
   ]
+  start [ self openIn: desktop ]
+  barMode [ ^barMode ]
   openIn: aDesktop [
-    desktop := aDesktop.
+    self attachTo: aDesktop.
     view := EditorView new.
     view onChange: [:v | self updateTitle. self updateGutter].
     status := EditorStatus new editor: self.
@@ -92,8 +126,7 @@ Object subclass: TextEditor [
     frame bar: findBar; body: view; showBar: false.
     split := SplitView vertical: (Array with: frame with: status).
     split weights: #(1 -1).
-    window := desktop open: split title: 'Sans titre'.
-    window onKey: [:ev | self handleKey: ev].
+    window := self open: split title: 'Sans titre'.
     window menuBlock: [self menuEntries].
     window closeGuard: [:close | self confirmDiscardThen: close].
     window dirtyBlock: [self isModified].
@@ -124,43 +157,8 @@ Object subclass: TextEditor [
   ]
   pathString [ ^path isNil ifTrue: ['Sans titre'] ifFalse: [path] ]
   updateTitle [ window title: self name , (self isModified ifTrue: [' *'] ifFalse: ['']) ]
-  menuEntries [
-    ^{'Nouveau (Alt-N)' -> [self newWindow].
-      'Ouvrir… (Ctrl-O)' -> [self open].
-      'Enregistrer (Ctrl-S)' -> [self save].
-      'Enregistrer sous… (F12)' -> [self saveAs].
-      'Annuler (Ctrl-Z)' -> [view undo].
-      'Rétablir (Ctrl-Y)' -> [view redo].
-      'Rechercher… (Ctrl-F)' -> [self find].
-      'Suivant (Ctrl-G)' -> [self findAgain].
-      'Remplacer… (Ctrl-R)' -> [self replace].
-      'Aller à la ligne… (Ctrl-L)' -> [self goToLine].
-      'Navigateur de la classe (Ctrl-B)' -> [view codeNavigation: 98].
-      'Implementors (Ctrl-M)' -> [view codeNavigation: 109].
-      'Senders (Ctrl-N)' -> [view codeNavigation: 110].
-      (self showsLineNumbers ifTrue: ['Masquer les numéros de ligne'] ifFalse: ['Numéros de ligne']) -> [self toggleLineNumbers].
-      'Déboguer ce fichier Lisp' -> [self debugLisp].
-      'Fermer (F4)' -> [desktop close: window]}
-  ]
-  handleKey: ev [
-    | c |
-    c := Key code: ev.
-    "Alt-Entrée dans la barre de recherche : un curseur sur chaque occurrence"
-    ((Key alt: ev) and: [c = Key enter and: [barMode == #find]]) ifTrue: [self selectAllFound. ^true].
-    (Key ctrl: ev) ifTrue: [
-      "Ctrl-D : occurrence suivante (comme Alt-J)"
-      (c = 100 and: [window focusView == view]) ifTrue: [view selectNextOccurrence. ^true].
-      "Ctrl-N : senders (navigation dans le code, 95-codenav.st) ; nouveau document : Alt-N"
-      c = 111 ifTrue: [self open. ^true].
-      c = 115 ifTrue: [self save. ^true].
-      c = 102 ifTrue: [self find. ^true].
-      c = 103 ifTrue: [self findAgain. ^true].
-      c = 114 ifTrue: [self replace. ^true].
-      c = 108 ifTrue: [self goToLine. ^true]].
-    c = (Key function: 12) ifTrue: [self saveAs. ^true].
-    ((Key alt: ev) and: [c = 110]) ifTrue: [self newWindow. ^true].
-    ^false
-  ]
+  "menu contextuel : les actions de l'application (menus Fichier, Édition, Code, Affichage)"
+  menuEntries [ ^self contextMenuEntries ]
 
   "--- fichiers"
   "charge le fichier p (absolu) ; un fichier absent donne un document vide qui sera créé ; un gros
@@ -402,5 +400,5 @@ Command subclass: Edit [
 
 Eval [
   Smalltalk at: 'edit' put: Edit new.
-  Desktop registerTool: 'Editeur de texte' action: [:d | TextEditor openIn: d]
+  Application register: TextEditor
 ]

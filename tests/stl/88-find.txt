@@ -86,7 +86,7 @@ nil
 (0 2 'ab' )
 'c c'
 'Remplacements : 2'
-('Nouveau (Alt-N)' 'Ouvrir… (Ctrl-O)' 'Enregistrer (Ctrl-S)' 'Enregistrer sous… (F12)' 'Annuler (Ctrl-Z)' 'Rétablir (Ctrl-Y)' 'Rechercher… (Ctrl-F)' 'Suivant (Ctrl-G)' 'Remplacer… (Ctrl-R)' 'Aller à la ligne… (Ctrl-L)' 'Navigateur de la classe (Ctrl-B)' 'Implementors (Ctrl-M)' 'Senders (Ctrl-N)' 'Numéros de ligne' 'Déboguer ce fichier Lisp' 'Fermer (F4)' )
+('Nouveau (Alt-N)' 'Ouvrir… (Ctrl-O)' 'Enregistrer (Ctrl-S)' 'Enregistrer sous… (F12)' 'Déboguer ce fichier Lisp' 'Annuler (Ctrl-Z)' 'Rétablir (Ctrl-Y)' 'Rechercher… (Ctrl-F)' 'Suivant (Ctrl-G)' 'Remplacer… (Ctrl-R)' 'Aller à la ligne… (Ctrl-L)' 'Occurrence suivante (Ctrl-D)' 'Un curseur par occurrence (Alt-Enter)' 'Navigateur de la classe (Ctrl-B)' 'Implementors (Ctrl-M)' 'Senders (Ctrl-N)' '  Numéros de ligne' 'Quitter l'application' 'Fermer la fenêtre' )
 'Choix (a/b) '
 false
 $b

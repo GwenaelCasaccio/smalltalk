@@ -52,5 +52,5 @@ false
 #mine
 'A'
 nil
-OrderedCollection ('Alt-N' 'F8' )
+OrderedCollection ('F8' 'Alt-N' )
 true

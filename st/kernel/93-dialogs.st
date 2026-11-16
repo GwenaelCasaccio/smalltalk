@@ -327,7 +327,7 @@ Window extend [
 Application extend [
   "fenêtre qui porte les dialogues de l'application : l'active si elle est à elle, sinon la principale"
   dialogWindow [ | w | w := desktop active. ^(w notNil and: [w application == self]) ifTrue: [w] ifFalse: [self mainWindow] ]
-  alert: aString [ ^self dialogWindow alert: aString ]
-  confirm: aString then: aBlock [ ^self dialogWindow confirm: aString then: aBlock ]
-  ask: aLabel initial: aString then: aBlock [ ^self dialogWindow ask: aLabel initial: aString then: aBlock ]
+  alertDialog: aString [ ^self dialogWindow alert: aString ]
+  confirmDialog: aString then: aBlock [ ^self dialogWindow confirm: aString then: aBlock ]
+  askDialog: aLabel initial: aString then: aBlock [ ^self dialogWindow ask: aLabel initial: aString then: aBlock ]
 ]

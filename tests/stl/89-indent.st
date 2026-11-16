@@ -43,11 +43,11 @@ Eval [
 
   "numéros de ligne : entrée du menu, marge à gauche, ligne du curseur, défilement"
   v text: 'un', nl, 'deux', nl, 'trois'.
-  ((ed menuEntries collect: [:e | e key]) includes: 'Numéros de ligne') printNl.
+  ((ed menuEntries collect: [:e | e key]) includes: '  Numéros de ligne') printNl.
   show value.
   ed toggleLineNumbers.
   ed showsLineNumbers printNl.
-  ((ed menuEntries collect: [:e | e key]) includes: 'Masquer les numéros de ligne') printNl.
+  ((ed menuEntries collect: [:e | e key]) includes: '✓ Numéros de ligne') printNl.
   show value.
   (ed window focusView == v) printNl.
   "la frappe va toujours dans la zone d'édition"

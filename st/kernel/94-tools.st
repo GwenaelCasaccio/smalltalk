@@ -127,8 +127,30 @@ Object subclass: ToolJob [
 
 "--- Workspace : éditeur de code + sortie. Ctrl-D do it, Ctrl-P print it, Ctrl-O / Alt-I inspect it ;
  l'évaluation tourne dans un processus à part (ToolJob) : Ctrl-C l'interrompt."
-Object subclass: Workspace [
-  | desktop window editor output job keep vars |
+Application subclass: Workspace [
+  | window editor output job keep vars |
+  Workspace class >> appDescription [ ^'évaluer du code Smalltalk (do it, print it, inspect it, profile it)' ]
+  Workspace class >> appCategory [ ^'Développement' ]
+  Workspace class >> defineActions: a [
+    super defineActions: a.
+    (a name: #doIt label: 'Do it' do: [:w | w doIt]) category: 'Exécution'.
+    (a name: #printIt label: 'Print it' do: [:w | w printIt]) category: 'Exécution'.
+    (a name: #inspectIt label: 'Inspect it' do: [:w | w inspectIt]) category: 'Exécution'.
+    (a name: #profileIt label: 'Profile it' do: [:w | w profileIt]) category: 'Exécution'.
+    ((a name: #interrupt label: 'Interrompre' do: [:w | w interrupt]) category: 'Exécution'; yourself) enabled: [:w | w isRunning].
+    (a name: #browseClass label: 'Navigateur de la classe' do: [:w | w editor codeNavigation: 98]) category: 'Code'; shortcutText: 'Ctrl-B'.
+    (a name: #implementors label: 'Implementors' do: [:w | w editor codeNavigation: 109]) category: 'Code'; shortcutText: 'Ctrl-M'.
+    (a name: #senders label: 'Senders' do: [:w | w editor codeNavigation: 110]) category: 'Code'; shortcutText: 'Ctrl-N'.
+    (a name: #showVariables label: 'Variables (types)' do: [:w | w showVariables]) category: 'Affichage'.
+    (a name: #clearOutput label: 'Effacer la sortie' do: [:w | w output text: '']) category: 'Affichage'
+  ]
+  Workspace class >> defineKeys: k [
+    super defineKeys: k.
+    #(#('Ctrl-D' #doIt) #('Ctrl-P' #printIt) #('Ctrl-O' #inspectIt) #('Alt-I' #inspectIt) #('Alt-P' #profileIt)
+      #('Ctrl-C' #interrupt)) do: [:p | k bind: (p at: 1) to: (p at: 2)]
+  ]
+  start [ self openIn: desktop text: '' ]
+  interrupt [ self isRunning ifTrue: [job interrupt] ]
   "carte des types du texte (bulles : 94-typestools.st) ; nil ici"
   typeMapFor: aString [ ^nil ]
   "vérification des types avant l'évaluation, liste des variables (94-typestools.st) ; rien ici"
@@ -140,7 +162,7 @@ Object subclass: Workspace [
   Workspace class >> openIn: aDesktop text: aString [ ^aDesktop sync: [self new openIn: aDesktop text: aString] ]
   openIn: aDesktop text: aString [
     | split |
-    desktop := aDesktop.
+    self attachTo: aDesktop.
     keep := ToolJob newState.
     editor := TextView new.
     editor highlight: true.
@@ -150,19 +172,9 @@ Object subclass: Workspace [
     output readOnly: true.
     split := SplitView vertical: (Array with: editor with: output).
     split weights: #(3 1).
-    window := desktop open: split title: 'Workspace'.
-    window onKey: [:ev | self handleKey: ev].
+    window := self open: split title: 'Workspace'.
     window onClose: [:w | job isNil ifFalse: [job abort]].
-    window menuBlock: [{
-      'Do it (Ctrl-D)' -> [self doIt].
-      'Print it (Ctrl-P)' -> [self printIt].
-      'Inspect it (Ctrl-O)' -> [self inspectIt].
-      'Profile it (Alt-P)' -> [self profileIt].
-      'Navigateur de la classe (Ctrl-B)' -> [editor codeNavigation: 98].
-      'Implementors (Ctrl-M)' -> [editor codeNavigation: 109].
-      'Senders (Ctrl-N)' -> [editor codeNavigation: 110].
-      'Variables (types)' -> [self showVariables].
-      'Effacer la sortie' -> [output text: '']}].
+    window menuBlock: [self contextMenuEntries].
     window focusView: editor.
     ^self
   ]
@@ -170,19 +182,6 @@ Object subclass: Workspace [
   editor [ ^editor ]
   output [ ^output ]
   isRunning [ ^job notNil and: [job isRunning] ]
-  handleKey: ev [
-    | c |
-    c := Key code: ev.
-    (Key ctrl: ev) ifTrue: [
-      "Ctrl-C pendant un calcul : l'interrompre (sinon, copier)"
-      (c = 99 and: [self isRunning]) ifTrue: [job interrupt. ^true].
-      c = 100 ifTrue: [self doIt. ^true].
-      c = 112 ifTrue: [self printIt. ^true].
-      c = 111 ifTrue: [self inspectIt. ^true]].
-    ((Key alt: ev) and: [c = 105]) ifTrue: [self inspectIt. ^true].
-    ((Key alt: ev) and: [c = 112]) ifTrue: [self profileIt. ^true].
-    ^false
-  ]
   "évalue la sélection (ou la ligne) dans un processus à part ; la sortie va dans le panneau du bas ;
    aBlock reçoit #(ok valeur sortie) dans l'interface"
   evaluate: aBlock [ ^self evaluate: aBlock transform: [:s | s] ]
@@ -252,18 +251,24 @@ TextView subclass: TranscriptView [
   drawOn: c [ self sync. super drawOn: c ]
 ]
 
-Object subclass: TranscriptTool [
-  TranscriptTool class >> openIn: aDesktop [
-    | v w |
-    aDesktop isUIProcess ifFalse: [^aDesktop sync: [self openIn: aDesktop]].
-    w := aDesktop windowTitled: 'Transcript'.
-    w isNil ifFalse: [aDesktop activate: w. ^w].
-    v := TranscriptView new.
-    v desktop: aDesktop.
-    w := aDesktop open: v title: 'Transcript'.
-    w menuBlock: [Array with: 'Effacer' -> [aDesktop transcript reset. v sync]].
-    ^w
+Application subclass: TranscriptTool [
+  | view |
+  TranscriptTool class >> appName [ ^'Transcript' ]
+  TranscriptTool class >> appDescription [ ^'sortie du Transcript pendant le bureau' ]
+  TranscriptTool class >> appCategory [ ^'Développement' ]
+  TranscriptTool class >> isSingleInstance [ ^true ]
+  TranscriptTool class >> defineActions: a [
+    super defineActions: a.
+    (a name: #clear label: 'Effacer' do: [:t | t clear]) category: 'Édition'
   ]
+  "la fenêtre du Transcript (instance unique : ramenée au premier plan si elle est ouverte)"
+  TranscriptTool class >> openIn: aDesktop [ ^(self launchIn: aDesktop) mainWindow ]
+  start [
+    view := TranscriptView new.
+    view desktop: desktop.
+    (self open: view title: 'Transcript') menuBlock: [self contextMenuEntries]
+  ]
+  clear [ desktop transcript reset. view sync ]
 ]
 
 "--- Inspector : champs à gauche, valeur à droite, évaluation (self = l'objet) en bas.
@@ -415,8 +420,8 @@ Object subclass: MethodList [
 ]
 
 Eval [
-  Desktop registerTool: 'Workspace' action: [:d | Workspace openIn: d].
+  Application register: Workspace.
   Desktop registerTool: 'Navigateur de classes' action: [:d | Browser openIn: d].
-  Desktop registerTool: 'Transcript' action: [:d | TranscriptTool openIn: d].
+  Application register: TranscriptTool.
   Desktop registerTool: 'Shell' action: [:d | ShellTool openIn: d]
 ]

@@ -590,7 +590,7 @@ View subclass: Desktop [
     self tileRemove: w.
     w active: false.
     w closed.
-    w application isNil ifFalse: [w application windowClosed: w].
+    w application isNil ifFalse: [w application appWindowClosed: w].
     windows isEmpty ifTrue: [zoomed := false].
     self activate: self active.
     self relayout.

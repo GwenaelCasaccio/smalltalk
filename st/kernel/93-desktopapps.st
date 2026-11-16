@@ -92,18 +92,25 @@ Object subclass: Application [
     ^aDesktop sync: [| app |
       app := self isSingleInstance ifTrue: [aDesktop applicationOfClass: self] ifFalse: [nil].
       app isNil
-        ifTrue: [app := self new setDesktop: aDesktop. aDesktop addApplication: app. app start]
+        ifTrue: [app := self new. app attachTo: aDesktop. app start]
         ifFalse: [app bringToFront].
       app]
   ]
   "--- instance"
   setDesktop: aDesktop [ desktop := aDesktop. windows := OrderedCollection new. state := #starting ]
+  "rattache l'application à aDesktop (une fois) : les outils ouverts par leurs propres méthodes
+   (openIn:…) l'appellent d'abord"
+  attachTo: aDesktop [
+    (desktop == aDesktop and: [windows notNil]) ifTrue: [^self].
+    self setDesktop: aDesktop.
+    aDesktop addApplication: self
+  ]
   desktop [ ^desktop ]
   windows [ ^windows ]
   mainWindow [ ^windows isEmpty ifTrue: [nil] ifFalse: [windows first] ]
-  name [ ^self class appName ]
-  state [ ^state ]
-  isRunning [ ^state ~~ #quit ]
+  appName [ ^self class appName ]
+  appState [ ^state ]
+  isAppRunning [ ^state ~~ #quit ]
   "à redéfinir : ouvre les fenêtres de l'application"
   start [ state := #running ]
   "l'application passe au premier plan / le quitte"
@@ -126,23 +133,23 @@ Object subclass: Application [
     ^aWindow
   ]
   "appelé par le bureau quand une de ses fenêtres est fermée : la dernière termine l'application"
-  windowClosed: aWindow [
+  appWindowClosed: aWindow [
     windows remove: aWindow ifAbsent: [nil].
-    (windows isEmpty and: [state ~~ #quit]) ifTrue: [self finish]
+    (windows isEmpty and: [state ~~ #quit]) ifTrue: [self finishApplication]
   ]
-  finish [ state := #quit. self stopped. desktop removeApplication: self ]
+  finishApplication [ state := #quit. self stopped. desktop removeApplication: self ]
   "à redéfinir : nettoyage à la fin (processus, sessions…)"
   stopped [ ]
   bringToFront [ windows isEmpty ifFalse: [desktop activate: windows last] ]
   closeActiveWindow [ | w | w := desktop active. (w notNil and: [w application == self]) ifTrue: [desktop close: w] ]
   "quitter : fermeture de toutes les fenêtres (chacune avec sa garde)"
   requestQuit [ windows copy do: [:w | desktop close: w] ]
-  quit [ windows copy do: [:w | desktop forceClose: w]. state ~~ #quit ifTrue: [self finish] ]
+  quit [ windows copy do: [:w | desktop forceClose: w]. state ~~ #quit ifTrue: [self finishApplication] ]
   "--- actions et raccourcis (couche application du dispatcher)"
   actions [ ^self class actions ]
   actionNamed: aSymbol [ ^self actions at: aSymbol ]
   keymap [ ^self class keymap ]
-  printOn: aStream [ aStream nextPutAll: self name ]
+  printOn: aStream [ aStream nextPutAll: self appName ]
 ]
 
 
@@ -169,7 +176,7 @@ Desktop extend [
     new := self activeApplication.
     old == new ifTrue: [^self].
     foreground := new.
-    (old notNil and: [old isRunning]) ifTrue: [old deactivated].
+    (old notNil and: [old isAppRunning]) ifTrue: [old deactivated].
     new isNil ifFalse: [new activated]
   ]
   launch: anAppNameOrClass [
@@ -184,6 +191,10 @@ Desktop extend [
 "--- menus des applications (étape 3) : un menu par catégorie d'action (Fichier par défaut),
  dans l'ordre des actions ; libellé + raccourci, inactive grisée, cochée ✓"
 Action extend [
+  "raccourci affiché dans les menus quand la touche est traitée par une vue (Ctrl-Z d'un texte) et
+   pas par une keymap"
+  shortcutText [ ^shortcut ]
+  shortcutText: aString [ shortcut := aString ]
   "action absente des menus et de la palette (interne)"
   hidden [ ^category = #hidden ]
   menuName [ ^category ifNil: ['Fichier'] ]
@@ -212,8 +223,19 @@ Application extend [
     | s seqs |
     s := (anAction isCheckable ifTrue: [(anAction isCheckedFor: self) ifTrue: ['✓ '] ifFalse: ['  ']] ifFalse: ['']) , anAction label.
     seqs := self keymap sequencesFor: anAction name.
-    seqs isEmpty ifFalse: [s := s , ' (' , seqs first printString , ')'].
+    seqs isEmpty
+      ifFalse: [s := s , ' (' , seqs first printString , ')']
+      ifTrue: [anAction shortcutText isNil ifFalse: [s := s , ' (' , anAction shortcutText , ')']].
     ^s
+  ]
+  "menu contextuel (clic droit) : les menus de l'application à la suite, séparés par leurs noms"
+  contextMenuEntries [
+    | r common |
+    r := OrderedCollection new. common := OrderedCollection new.
+    self class menuBar do: [:m | (self menuEntriesFor: m) do: [:e |
+      ((e key startsWith: 'Quitter l''application') or: [e key startsWith: 'Fermer la fenêtre'])
+        ifTrue: [common add: e] ifFalse: [r add: e]]].
+    ^(r , common) asArray
   ]
   "actions montrées dans le pied de page : celles qui ont un raccourci, jusqu'à n"
   footerActions: n [
@@ -239,7 +261,7 @@ Desktop extend [
     add value: ' ≡ ' value: #main value: nil.
     app := self activeApplication.
     app isNil ifFalse: [
-      add value: ' ' , app name , ' ' value: #appName value: app.
+      add value: ' ' , app appName , ' ' value: #appName value: app.
       app class menuBar do: [:m | add value: ' ' , m , ' ' value: #menu value: m].
       add value: '│' value: #sep value: nil].
     opened doWithIndex: [:w :i | add value: ' ' , i printString , ':' , w title , ' ' value: #window value: w].
@@ -291,7 +313,7 @@ Desktop extend [
     s nextPutAll: 'Tab / Maj-Tab, F6 / Maj-F6 : vue suivante   clic droit : menu contextuel'; nl; nl.
     app := self activeApplication.
     app isNil ifFalse: [
-      s nextPutAll: app name; nextPutAll: ' :'; nl.
+      s nextPutAll: app appName; nextPutAll: ' :'; nl.
       self helpLinesOf: app keymap owner: app on: s.
       s nl].
     s nextPutAll: 'Bureau :'; nl.
@@ -455,7 +477,7 @@ Application subclass: LauncherApp [
   descriptors [
     | words |
     words := input text asLowercase substrings.
-    ^(Application registry reject: [:d | d name = self name]) select: [:d | | t |
+    ^(Application registry reject: [:d | d name = self appName]) select: [:d | | t |
       t := (d name , ' ' , d category , ' ' , d description) asLowercase.
       words allSatisfy: [:w | (t indexOfSubstring: w) > 0]]
   ]
