@@ -233,6 +233,8 @@
 (define (st-retune!)
   (let ((p (cond ((and (or st-next-deadline st-input-sem) (or (= st-quantum 0) (> st-quantum timer-period))) timer-period)
                  (else st-quantum))))
+    ; profileur actif (57-profile) : un tick au moins toutes les prof-period instructions
+    (if (and prof-on (or (= p 0) (> p prof-period))) (set! p prof-period))
     (if (!= p st-tick-period)
         (begin
           (set! st-tick-period p)
@@ -258,6 +260,7 @@
 
 ; handler du vecteur TICK (fenêtre de `run!`) ; la préemption est différée si le processus est masqué
 (define (st-on-tick n)
+  (if (and prof-on (not world-cur)) (prof-sample!))
   (st-check-deadline!)
   (if (and st-input-sem (input-ready))
       (begin (st-input-wake!) (if (not st-irq-mask) (sched-preempt!))))

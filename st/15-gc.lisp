@@ -870,7 +870,8 @@
   (if st-inject-method (set! st-inject-method (call f st-inject-method)))
   (if st-input-sem (set! st-input-sem (call f st-input-sem)))
   (if st-sys-early (set! st-sys-early (call f st-sys-early)))
-  (if st-dirty (set! st-dirty (call f st-dirty))))
+  (if st-dirty (set! st-dirty (call f st-dirty)))
+  (if prof-objs (set! prof-objs (call f prof-objs))))
 
 ; f appliquée à toutes les racines : globales Lisp (roots-map!), st-roots, symboles
 (define (gc-map-roots! f)

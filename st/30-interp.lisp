@@ -439,6 +439,7 @@
 (op-table-init!)
 
 (define (run!)
+  (set! run-level (+ run-level 1))
   (let ((saved-done run-done) (saved-result run-result) (result 0))
     (set! run-done (!= st-abort 0))
     (set! run-result 0)
@@ -462,6 +463,7 @@
     (set! run-done (or saved-done (!= st-abort 0)))
     (set! run-result saved-result)
     (if (= st-abort 2) (begin (set! st-abort 0) (set! result st-nil)))
+    (set! run-level (- run-level 1))
     result))
 
 ; --- appel depuis Lisp : envoie `sel` à `rcv` avec `argc` (0 à 3) arguments
@@ -472,6 +474,7 @@
     (asm-op! asm op-return-top 0 0)
     (let ((m (asm-finish! asm st-nil cls-object)))
       (let ((ctx (new-context m st-nil st-nil st-nil)))
+        (run-outer-push!)
         (set! ip-ctx ctx)
         (ctx-cache!)
         (set! ip-pc 0)
@@ -480,7 +483,9 @@
         (if (> argc 0) (push! a))
         (if (> argc 1) (push! b))
         (if (> argc 2) (push! c))
-        (run!)))))
+        (let ((r (run!)))
+          (run-outer-pop!)
+          r)))))
 
 (define (st-send0 rcv sel) (st-send rcv sel 0 0 0 0))
 (define (st-send1 rcv sel a) (st-send rcv sel 1 a 0 0))

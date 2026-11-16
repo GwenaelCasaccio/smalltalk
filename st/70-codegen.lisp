@@ -577,5 +577,10 @@
 
 ; exécute une CompiledMethod sans argument avec `rcv` ; renvoie sa valeur
 (define (st-run-method m rcv)
-  (ctx-load! (new-context m rcv st-nil st-nil))
-  (run!))
+  (let ((c (new-context m rcv st-nil st-nil)))
+    ; appelant noté (run! imbriqué : profileur) avant de quitter son contexte
+    (run-outer-push!)
+    (ctx-load! c)
+    (let ((r (run!)))
+      (run-outer-pop!)
+      r)))
