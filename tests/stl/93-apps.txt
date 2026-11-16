@@ -1,0 +1,27 @@
+'compte les appuis'
+'Démo'
+$c
+true
+true
+'Compteur'
+true
+true
+OrderedCollection (#activated )
+2
+0
+'Ctrl-X R : commande inactive'
+nil
+OrderedCollection (#activated #deactivated )
+'Compteur'
+true
+OrderedCollection (#activated #deactivated #activated )
+false
+2
+true
+'Solo'
+false
+#stopped
+false
+true
+false
+'Application inconnue : Nulle'

@@ -10,7 +10,7 @@ Terminal class extend [
 ]
 
 View subclass: Window [
-  | title content floatBounds focusView capture onKey onClose active desktop menuBlock closeGuard dirtyBlock keymap actions |
+  | title content floatBounds focusView capture onKey onClose active desktop menuBlock closeGuard dirtyBlock keymap actions application |
   Window class >> on: aView title: aString [ ^self new setContent: aView title: aString ]
   setContent: aView title: aString [
     content := aView.
@@ -27,6 +27,9 @@ View subclass: Window [
   contentY [ ^1 ]
   desktop [ ^desktop ]
   desktop: aDesktop [ desktop := aDesktop ]
+  "application de la fenêtre (93-desktopapps.st), nil pour une fenêtre sans application"
+  application [ ^application ]
+  application: anApp [ application := anApp ]
   floatBounds [ ^floatBounds ]
   floatBounds: aRect [ floatBounds := aRect ]
   "raccourcis propres à la fenêtre : [:ev | true si traité], essayés avant la vue focalisée"
@@ -351,7 +354,7 @@ Object subclass: DeferredStream [
  attendre) ou `sync:` (attend le résultat). Les do-it des outils tournent dans des processus de
  calcul (ToolJob, priorité 4, tranches de temps actives pendant le bureau)."
 View subclass: Desktop [
-  | screen windows opened tiles mode zoomed overlay quit drag message transcript damage seen deferred uiProcess tipView hoverPending hoverArmed hoverSem hoverProc keys |
+  | screen windows opened tiles mode zoomed overlay quit drag message transcript damage seen deferred uiProcess tipView hoverPending hoverArmed hoverSem hoverProc keys applications foreground |
   Current := nil.
   "survol : délai (ms) avant la bulle ; 0 = tout de suite"
   HoverDelay := 300.
@@ -424,10 +427,13 @@ View subclass: Desktop [
     damage := #all.
     seen := 0.
     keys := KeyDispatcher new.
+    applications := OrderedCollection new.
     bounds := aScreen bounds
   ]
   "--- raccourcis : couches du dispatcher (vue focalisée, fenêtre active, bureau)"
   keymap [ ^self class keymap ]
+  "applications en cours (93-desktopapps.st)"
+  applications [ ^applications ]
   actionNamed: aSymbol [ ^self class actions at: aSymbol ]
   keyDispatcher [ ^keys ]
   "une frappe de caractère (sans Ctrl, Alt ni Super) ne passe par les keymaps que si l'une des
@@ -440,6 +446,7 @@ View subclass: Desktop [
     w := self active.
     w isNil ifTrue: [^false].
     (w hasKeymap and: [w keymap bindsPrintable]) ifTrue: [^true].
+    (w application notNil and: [w application keymap bindsPrintable]) ifTrue: [^true].
     v := w knownFocusView.
     ^v notNil and: [v keymap notNil and: [v keymap bindsPrintable]]
   ]
@@ -450,7 +457,8 @@ View subclass: Desktop [
     w notNil ifTrue: [
       v := w knownFocusView.
       (v notNil and: [v keymap notNil]) ifTrue: [r add: (KeyLayer keymap: v keymap owner: v)].
-      w hasKeymap ifTrue: [r add: (KeyLayer keymap: w keymap owner: w)]].
+      w hasKeymap ifTrue: [r add: (KeyLayer keymap: w keymap owner: w)].
+      w application isNil ifFalse: [r add: (KeyLayer keymap: w application keymap owner: w application)]].
     r add: (KeyLayer keymap: self keymap owner: self).
     ^r
   ]
@@ -498,7 +506,7 @@ View subclass: Desktop [
   isZoomed [ ^zoomed ]
   "quitter ; demande confirmation si une fenêtre a des modifications non enregistrées"
   quit [
-    (windows anySatisfy: [:w | w isDirty]) ifFalse: [^quit := true].
+    ((windows anySatisfy: [:w | w isDirty]) or: [applications anySatisfy: [:a | a canQuit not]]) ifFalse: [^quit := true].
     self confirm: 'Des fichiers ne sont pas enregistrés. Quitter quand même ?' then: [:ok | ok ifTrue: [quit := true]]
   ]
   isQuitting [ ^quit ]
@@ -542,9 +550,11 @@ View subclass: Desktop [
     self tileRemove: w.
     w active: false.
     w closed.
+    w application isNil ifFalse: [w application windowClosed: w].
     windows isEmpty ifTrue: [zoomed := false].
     self activate: self active.
-    self relayout
+    self relayout.
+    self noteForeground
   ]
   closeAll [ windows asArray do: [:w | self close: w] ]
   "met w au premier plan et lui donne le focus"
@@ -555,7 +565,8 @@ View subclass: Desktop [
     windows remove: w.
     windows add: w.
     w active: true.
-    self relayout
+    self relayout.
+    self noteForeground
   ]
   windowTitled: aString [
     | r |
