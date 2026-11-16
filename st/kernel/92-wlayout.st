@@ -1,0 +1,408 @@
+"Mise en page et styles (plan des applications, étape 5).
+ - Constraint (à la ratatui) : taille d'un enfant le long d'un conteneur : fixed: n, percent: p,
+   fr: f (part du reste), avec min: / max: ; résolue par Constraint class>>split:among:gap:.
+ - Conteneurs : Vertical, Horizontal (enfants empilés avec un écart), Grid (colonnes et rangées
+   à contraintes), Stack (couches superposées), ScrollView (un enfant plus grand que la vue,
+   défilement vertical et horizontal), Block (cadre, titre, marges autour d'un enfant).
+ - Styles en objets : Style (couleurs, gras, italique, souligné, inverse, atténué, cadre, marges) ;
+   le thème donne le style d'un genre de composant dans un état (#normal #focus #disabled #hover
+   #selected), un état non défini retombe sur #normal."
+
+Object subclass: Constraint [
+  | kind value min max |
+  Constraint class >> kind: k value: v [ ^self new setKind: k value: v ]
+  Constraint class >> fixed: n [ ^self kind: #fixed value: n ]
+  Constraint class >> percent: p [ ^self kind: #percent value: p ]
+  Constraint class >> fr: f [ ^self kind: #fr value: f ]
+  "taille préférée de la vue (preferredSize: …), sinon une part du reste"
+  Constraint class >> auto [ ^self kind: #auto value: 1 ]
+  setKind: k value: v [ kind := k. value := v ]
+  kind [ ^kind ]
+  value [ ^value ]
+  min: n [ min := n ]
+  max: n [ max := n ]
+  minimum [ ^min ifNil: [0] ]
+  maximum [ ^max ]
+  clamp: n [ | r | r := n max: self minimum. max isNil ifFalse: [r := r min: max]. ^r ]
+  isFlexible [ ^kind == #fr ]
+  printOn: aStream [ aStream nextPutAll: kind; space; print: value ]
+  "tailles (entiers) de contraintes le long de total cellules, gap entre deux : fixes et
+   pourcentages d'abord (bornés), puis le reste partagé selon les parts (fr), bornées à leur tour
+   (ce qu'une borne retire ou ajoute est repris par les parts suivantes) ; la somme ne dépasse pas
+   total"
+  Constraint class >> split: total among: constraints gap: gap [
+    | n sizes avail free frs rest weight |
+    n := constraints size.
+    n = 0 ifTrue: [^#()].
+    avail := (total - (gap * (n - 1))) max: 0.
+    sizes := Array new: n withAll: 0.
+    free := avail.
+    constraints doWithIndex: [:c :i |
+      c kind == #fixed ifTrue: [sizes at: i put: (c clamp: c value)].
+      c kind == #percent ifTrue: [sizes at: i put: (c clamp: avail * c value // 100)].
+      c isFlexible ifFalse: [free := free - (sizes at: i)]].
+    frs := (1 to: n) select: [:i | (constraints at: i) isFlexible].
+    "parts : un tour par borne atteinte"
+    [rest := free max: 0.
+     weight := frs inject: 0 into: [:a :i | a + (constraints at: i) value].
+     frs isEmpty or: [weight = 0]] whileFalse: [| clamped |
+      clamped := frs detect: [:i | | c share | c := constraints at: i. share := rest * c value // weight. (c clamp: share) ~= share] ifNone: [nil].
+      clamped isNil
+        ifTrue: [| used last |
+          used := 0. last := frs last.
+          frs do: [:i | | s |
+            s := i = last ifTrue: [rest - used] ifFalse: [rest * (constraints at: i) value // weight].
+            sizes at: i put: s. used := used + s].
+          frs := #()]
+        ifFalse: [| c s |
+          c := constraints at: clamped.
+          s := c clamp: rest * c value // weight.
+          sizes at: clamped put: s.
+          free := free - s.
+          frs := frs reject: [:i | i = clamped]]].
+    "trop grand : les dernières tailles cèdent"
+    [(sizes inject: 0 into: [:a :b | a + b]) > avail] whileTrue: [| k over |
+      over := (sizes inject: 0 into: [:a :b | a + b]) - avail.
+      k := n. [k > 1 and: [(sizes at: k) = 0]] whileTrue: [k := k - 1].
+      sizes at: k put: ((sizes at: k) - over max: 0)].
+    ^sizes
+  ]
+]
+
+"marges : haut, droite, bas, gauche"
+Object subclass: Insets [
+  | top right bottom left |
+  Insets class >> all: n [ ^self top: n right: n bottom: n left: n ]
+  Insets class >> vertical: v horizontal: h [ ^self top: v right: h bottom: v left: h ]
+  Insets class >> top: t right: r bottom: b left: l [ ^self new setTop: t right: r bottom: b left: l ]
+  Insets class >> none [ ^self all: 0 ]
+  setTop: t right: r bottom: b left: l [ top := t. right := r. bottom := b. left := l ]
+  top [ ^top ]
+  right [ ^right ]
+  bottom [ ^bottom ]
+  left [ ^left ]
+  horizontal [ ^left + right ]
+  vertical [ ^top + bottom ]
+  "rectangle intérieur d'un rectangle"
+  inside: r [ ^Rect x: r x + left y: r y + top width: r width - left - right height: r height - top - bottom ]
+]
+
+"Style d'un composant : couleurs (0-255, nil = celle du terminal), styles de texte, cadre
+ (#none #single #double #rounded #heavy), marges"
+Object subclass: Style [
+  | fg bg bold dim italic underline inverse border padding |
+  Style class >> new [ ^self basicNew setUp ]
+  Style class >> fg: f [ ^self new fg: f; yourself ]
+  Style class >> fg: f bg: b [ ^self new fg: f; bg: b; yourself ]
+  setUp [ bold := false. dim := false. italic := false. underline := false. inverse := false. border := #none ]
+  fg [ ^fg ]
+  fg: n [ fg := n ]
+  bg [ ^bg ]
+  bg: n [ bg := n ]
+  bold [ ^bold ]
+  bold: b [ bold := b ]
+  dim [ ^dim ]
+  dim: b [ dim := b ]
+  italic: b [ italic := b ]
+  underline: b [ underline := b ]
+  inverse [ ^inverse ]
+  inverse: b [ inverse := b ]
+  border [ ^border ]
+  border: aSymbol [ border := aSymbol ]
+  padding [ ^padding ifNil: [Insets none] ]
+  padding: anInsets [ padding := anInsets ]
+  "attribut de l'écran (Attr)"
+  attr [
+    | a |
+    a := (fg isNil and: [bg isNil]) ifTrue: [Attr plain] ifFalse: [
+      fg isNil ifTrue: [Attr fg: 7 bg: bg] ifFalse: [bg isNil ifTrue: [Attr fg: fg] ifFalse: [Attr fg: fg bg: bg]]].
+    bold ifTrue: [a := a + Attr bold].
+    dim ifTrue: [a := a + Attr dim].
+    italic ifTrue: [a := a + Attr italic].
+    underline ifTrue: [a := a + Attr underline].
+    inverse ifTrue: [a := a + Attr inverse].
+    ^a
+  ]
+  "copie avec les réglages de aStyle par-dessus (couleurs et cadre seulement s'ils y sont donnés)"
+  over: aStyle [
+    | s |
+    s := self copy.
+    aStyle isNil ifTrue: [^s].
+    aStyle fg isNil ifFalse: [s fg: aStyle fg].
+    aStyle bg isNil ifFalse: [s bg: aStyle bg].
+    aStyle bold ifTrue: [s bold: true].
+    aStyle dim ifTrue: [s dim: true].
+    aStyle inverse ifTrue: [s inverse: true].
+    aStyle border == #none ifFalse: [s border: aStyle border].
+    ^s
+  ]
+]
+
+Theme extend [
+  "styles par (genre, état) : Dictionary genre -> Dictionary état -> Style"
+  styles [
+    | d |
+    d := Theme stylesOf: self.
+    d isNil ifTrue: [d := self defaultStyles. Theme styles: d of: self].
+    ^d
+  ]
+  defaultStyles [
+    | d put |
+    d := Dictionary new.
+    put := [:kind :state :style | (d at: kind ifAbsent: [d at: kind put: Dictionary new]) at: state put: style].
+    put value: #view value: #normal value: Style new.
+    put value: #view value: #disabled value: (Style new dim: true; yourself).
+    put value: #view value: #focus value: Style new.
+    put value: #block value: #normal value: ((Style fg: 8) border: #rounded; yourself).
+    put value: #block value: #focus value: ((Style fg: 14) border: #rounded; bold: true; yourself).
+    put value: #button value: #normal value: ((Style fg: 0 bg: 7) yourself).
+    put value: #button value: #focus value: ((Style fg: 15 bg: 4) bold: true; yourself).
+    put value: #button value: #hover value: ((Style fg: 0 bg: 15) yourself).
+    put value: #button value: #disabled value: ((Style fg: 8 bg: 7) yourself).
+    put value: #input value: #normal value: ((Style fg: 15 bg: 236) yourself).
+    put value: #input value: #focus value: ((Style fg: 15 bg: 238) yourself).
+    put value: #accent value: #normal value: (Style fg: 11).
+    put value: #success value: #normal value: (Style fg: 10).
+    put value: #warning value: #normal value: (Style fg: 11).
+    put value: #error value: #normal value: ((Style fg: 9) bold: true; yourself).
+    put value: #muted value: #normal value: (Style fg: 8).
+    put value: #selected value: #normal value: (Style new inverse: true; yourself).
+    put value: #selected value: #focus value: ((Style fg: 15 bg: 4) bold: true; yourself).
+    ^d
+  ]
+  "style d'un genre dans un état (repli : #normal du genre, puis #view)"
+  styleFor: kind state: state [
+    | k |
+    k := self styles at: kind ifAbsent: [self styles at: #view].
+    ^k at: state ifAbsent: [k at: #normal ifAbsent: [(self styles at: #view) at: #normal]]
+  ]
+  style: kind state: state put: aStyle [
+    (self styles at: kind ifAbsent: [self styles at: kind put: Dictionary new]) at: state put: aStyle.
+    ^aStyle
+  ]
+]
+
+Theme class extend [
+  "styles par thème (le thème est créé sans eux par setDefault : table à part)"
+  stylesOf: aTheme [ ^(self styleTable) at: aTheme ifAbsent: [nil] ]
+  styles: d of: aTheme [ self styleTable at: aTheme put: d ]
+  styleTable [ ^Smalltalk at: #ThemeStyleTable ifAbsent: [Smalltalk at: #ThemeStyleTable put: IdentityDictionary new] ]
+]
+
+View extend [
+  "genre de style du composant (#view par défaut) et état courant"
+  styleKind [ ^#view ]
+  styleState [ ^focused == true ifTrue: [#focus] ifFalse: [#normal] ]
+  style [ ^self theme styleFor: self styleKind state: self styleState ]
+  "taille voulue (nil = pas de préférence) : sert aux contraintes #auto"
+  preferredWidth [ ^nil ]
+  preferredHeight [ ^nil ]
+  "contrainte de la vue dans son conteneur (layoutSize: ; #auto par défaut)"
+  layoutSize [ ^(self propertyAt: #layoutSize) ifNil: [Constraint auto] ]
+  layoutSize: aConstraint [ self propertyAt: #layoutSize put: aConstraint ]
+]
+
+"Conteneur : des enfants placés par layout ; ajouter / retirer"
+View subclass: Container [
+  | kids gap |
+  initView [ super initView. kids := OrderedCollection new. gap := 0 ]
+  children [ ^kids ]
+  gap [ ^gap ]
+  gap: n [ gap := n. self layout ]
+  add: aView [ kids add: aView. aView parent: self. self layout. ^aView ]
+  add: aView size: aConstraint [ aView layoutSize: aConstraint. ^self add: aView ]
+  remove: aView [ kids remove: aView ifAbsent: [nil]. aView parent: nil. self layout. ^aView ]
+  removeAll [ kids do: [:k | k parent: nil]. kids := OrderedCollection new. self layout ]
+  drawOn: c [ c fill: c bounds attr: self style attr. self drawChildrenOn: c ]
+  "contraintes effectives : #auto devient la taille préférée (fixe) ou une part"
+  constraintsAlong: axis [
+    ^kids collect: [:k | | c p |
+      c := k layoutSize.
+      c kind == #auto
+        ifTrue: [
+          p := axis == #vertical ifTrue: [k preferredHeight] ifFalse: [k preferredWidth].
+          p isNil ifTrue: [Constraint fr: 1] ifFalse: [Constraint fixed: p]]
+        ifFalse: [c]]
+  ]
+]
+
+"enfants empilés de haut en bas"
+Container subclass: Vertical [
+  layout [
+    | sizes y |
+    kids isEmpty ifTrue: [^self].
+    sizes := Constraint split: bounds height among: (self constraintsAlong: #vertical) gap: gap.
+    y := 0.
+    kids doWithIndex: [:k :i |
+      k bounds: (Rect x: 0 y: y width: bounds width height: (sizes at: i)).
+      y := y + (sizes at: i) + gap]
+  ]
+  preferredHeight [
+    | ps |
+    ps := kids collect: [:k | k layoutSize kind == #fixed ifTrue: [k layoutSize value] ifFalse: [k preferredHeight]].
+    (ps anySatisfy: [:p | p isNil]) ifTrue: [^nil].
+    ^(ps inject: 0 into: [:a :b | a + b]) + (gap * (kids size - 1 max: 0))
+  ]
+]
+
+"enfants côte à côte de gauche à droite"
+Container subclass: Horizontal [
+  layout [
+    | sizes x |
+    kids isEmpty ifTrue: [^self].
+    sizes := Constraint split: bounds width among: (self constraintsAlong: #horizontal) gap: gap.
+    x := 0.
+    kids doWithIndex: [:k :i |
+      k bounds: (Rect x: x y: 0 width: (sizes at: i) height: bounds height).
+      x := x + (sizes at: i) + gap]
+  ]
+  preferredHeight [
+    | ps |
+    ps := kids collect: [:k | k preferredHeight].
+    (ps anySatisfy: [:p | p isNil]) ifTrue: [^nil].
+    ^ps inject: 0 into: [:a :b | a max: b]
+  ]
+]
+
+"grille : contraintes des colonnes et des rangées ; les enfants remplissent les cases dans l'ordre
+ (de gauche à droite puis de haut en bas), un enfant peut couvrir plusieurs cases (span:)"
+Container subclass: Grid [
+  | columns rows |
+  columns: constraints [ columns := constraints asArray. self layout ]
+  rows: constraints [ rows := constraints asArray. self layout ]
+  columnCount [ ^columns isNil ifTrue: [1] ifFalse: [columns size] ]
+  layout [
+    | cw rh rowCons col row xs ys |
+    kids isEmpty ifTrue: [^self].
+    cw := Constraint split: bounds width among: (columns ifNil: [Array with: (Constraint fr: 1)]) gap: gap.
+    rowCons := rows ifNil: [Array new: (kids size + self columnCount - 1) // self columnCount withAll: (Constraint fr: 1)].
+    rh := Constraint split: bounds height among: rowCons gap: 0.
+    xs := Array new: cw size. ys := Array new: rh size.
+    xs at: 1 put: 0. 2 to: cw size do: [:i | xs at: i put: (xs at: i - 1) + (cw at: i - 1) + gap].
+    ys at: 1 put: 0. 2 to: rh size do: [:i | ys at: i put: (ys at: i - 1) + (rh at: i - 1)].
+    col := 1. row := 1.
+    kids do: [:k | | span w |
+      span := ((k propertyAt: #span) ifNil: [1]) min: cw size - col + 1.
+      row <= rh size
+        ifTrue: [
+          w := (col to: col + span - 1) inject: 0 into: [:a :i | a + (cw at: i)].
+          w := w + (gap * (span - 1)).
+          k bounds: (Rect x: (xs at: col) y: (ys at: row) width: w height: (rh at: row))]
+        ifFalse: [k bounds: (Rect x: 0 y: 0 width: 0 height: 0)].
+      col := col + span.
+      col > cw size ifTrue: [col := 1. row := row + 1]]
+  ]
+]
+
+View extend [
+  "nombre de cases couvertes dans une grille"
+  span: n [ self propertyAt: #span put: n ]
+]
+
+"couches superposées : tous les enfants ont les bornes du conteneur, le dernier dessiné au-dessus
+ (et le premier à recevoir la souris)"
+Container subclass: Stack [
+  layout [ kids do: [:k | k bounds: (Rect x: 0 y: 0 width: bounds width height: bounds height)] ]
+]
+
+"un enfant plus grand que la vue : défilement (molette, flèches et pages quand elle a le focus) ;
+ taille de l'enfant = sa taille préférée (au moins celle de la vue)"
+View subclass: ScrollView [
+  | child offsetX offsetY |
+  ScrollView class >> on: aView [ ^self new child: aView; yourself ]
+  initView [ super initView. offsetX := 0. offsetY := 0 ]
+  child [ ^child ]
+  child: aView [ child := aView. aView parent: self. self layout ]
+  children [ ^child isNil ifTrue: [#()] ifFalse: [Array with: child] ]
+  canFocus [ ^true ]
+  offsetY [ ^offsetY ]
+  offsetX [ ^offsetX ]
+  contentHeight [ ^child isNil ifTrue: [0] ifFalse: [(child preferredHeight ifNil: [bounds height]) max: bounds height] ]
+  contentWidth [ ^child isNil ifTrue: [0] ifFalse: [(child preferredWidth ifNil: [bounds width - 1]) max: bounds width - 1] ]
+  maxOffsetY [ ^(self contentHeight - bounds height) max: 0 ]
+  maxOffsetX [ ^(self contentWidth - (bounds width - 1)) max: 0 ]
+  scrollTo: y [ offsetY := (y max: 0) min: self maxOffsetY. self layout. self invalidate ]
+  scrollToX: x [ offsetX := (x max: 0) min: self maxOffsetX. self layout. self invalidate ]
+  scrollBy: n [ self scrollTo: offsetY + n ]
+  "fait voir la rangée y (de l'enfant)"
+  reveal: y [ y < offsetY ifTrue: [^self scrollTo: y]. y >= (offsetY + bounds height) ifTrue: [self scrollTo: y - bounds height + 1] ]
+  layout [
+    child isNil ifTrue: [^self].
+    child bounds: (Rect x: offsetX negated y: offsetY negated width: self contentWidth height: self contentHeight)
+  ]
+  drawOn: c [
+    | h total pos |
+    c fill: c bounds attr: self style attr.
+    child isNil ifFalse: [child drawOn: (c sub: (Rect x: child bounds x y: child bounds y width: child bounds width height: child bounds height))].
+    "barre de défilement à droite"
+    total := self contentHeight.
+    h := bounds height.
+    total > h ifTrue: [| size |
+      size := (h * h // total) max: 1.
+      pos := (h - size) * offsetY // (self maxOffsetY max: 1).
+      0 to: h - 1 do: [:i | c text: ((i >= pos and: [i < (pos + size)]) ifTrue: ['█'] ifFalse: ['│']) x: c width - 1 y: i attr: (Attr fg: 8)]]
+  ]
+  handleKey: ev [
+    | k |
+    k := Key code: ev.
+    k = Key up ifTrue: [self scrollBy: -1. ^true].
+    k = Key down ifTrue: [self scrollBy: 1. ^true].
+    k = Key pageUp ifTrue: [self scrollBy: bounds height negated. ^true].
+    k = Key pageDown ifTrue: [self scrollBy: bounds height. ^true].
+    k = Key home ifTrue: [self scrollTo: 0. ^true].
+    k = Key end ifTrue: [self scrollTo: self maxOffsetY. ^true].
+    k = Key left ifTrue: [self scrollToX: offsetX - 2. ^true].
+    k = Key right ifTrue: [self scrollToX: offsetX + 2. ^true].
+    ^false
+  ]
+  handleMouse: m [
+    m isWheelUp ifTrue: [self scrollBy: -3. ^true].
+    m isWheelDown ifTrue: [self scrollBy: 3. ^true].
+    ^false
+  ]
+  "la vue sous le point est cherchée dans l'enfant décalé"
+  viewAtX: x y: y [
+    child isNil ifTrue: [^self].
+    (child bounds containsX: x y: y) ifTrue: [^child viewAtX: x - child bounds x y: y - child bounds y].
+    ^self
+  ]
+]
+
+"cadre (style #block : bordure, titre) et marges autour d'un enfant"
+View subclass: Block [
+  | child title padding kind |
+  Block class >> on: aView [ ^self new child: aView; yourself ]
+  Block class >> on: aView title: aString [ ^(self on: aView) title: aString; yourself ]
+  initView [ super initView. title := ''. padding := Insets none. kind := #block ]
+  child [ ^child ]
+  child: aView [ child := aView. aView parent: self. self layout ]
+  title [ ^title ]
+  title: aString [ title := aString ]
+  padding: anInsets [ padding := anInsets. self layout ]
+  styleKind [ ^kind ]
+  styleKind: aSymbol [ kind := aSymbol ]
+  children [ ^child isNil ifTrue: [#()] ifFalse: [Array with: child] ]
+  "le cadre prend une cellule de chaque côté (sauf #none)"
+  frame [ ^self style border == #none ifTrue: [0] ifFalse: [1] ]
+  "l'état #focus quand l'enfant (ou un de ses descendants) a le focus"
+  styleState [ ^(self focusableViews anySatisfy: [:v | v hasFocus]) ifTrue: [#focus] ifFalse: [#normal] ]
+  layout [
+    | f |
+    child isNil ifTrue: [^self].
+    f := self frame.
+    child bounds: (padding inside: (Rect x: f y: f width: bounds width - (2 * f) height: bounds height - (2 * f)))
+  ]
+  preferredHeight [ | p | child isNil ifTrue: [^2]. p := child preferredHeight. ^p isNil ifTrue: [nil] ifFalse: [p + (2 * self frame) + padding vertical] ]
+  preferredWidth [ | p | child isNil ifTrue: [^2]. p := child preferredWidth. ^p isNil ifTrue: [nil] ifFalse: [p + (2 * self frame) + padding horizontal] ]
+  drawOn: c [
+    | s a |
+    s := self style.
+    a := s attr.
+    c fill: c bounds attr: a.
+    s border == #none ifFalse: [
+      title isEmpty
+        ifTrue: [c box: c bounds style: s border attr: a]
+        ifFalse: [c box: c bounds style: s border title: title attr: a]].
+    child isNil ifFalse: [child drawOn: (c sub: child bounds)]
+  ]
+]

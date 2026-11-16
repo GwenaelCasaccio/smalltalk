@@ -1,0 +1,30 @@
+(3 8 9 )
+(3 5 10 )
+(25 75 )
+(4 16 )
+(15 5 )
+(8 2 )
+(2 2 3 )
+(0 )
+OrderedCollection (Rect(0,0 30x1) Rect(0,1 30x7) Rect(0,8 30x2) )
+nil
+OrderedCollection (Rect(0,0 20x10) Rect(21,0 20x10) )
+Rect(0,0 20x1)
+OrderedCollection (Rect(0,0 4x2) Rect(5,0 7x2) Rect(13,0 7x2) Rect(0,2 12x2) Rect(13,2 7x2) )
+true
+15
+'ligne 1    █'
+5
+'ligne 6    │'
+'ligne 20   █'
+15
+3
+Rect(2,1 10x1)
+('╭── Cadre ───╮' '│ dedans     │' '╰────────────╯' )
+#normal
+(15 4 true )
+true
+true
+true
+2
+true
