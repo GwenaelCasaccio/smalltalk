@@ -17,9 +17,11 @@
 (define (int-val o) (>> o 1))
 
 ; --- tas
-; Deux demi-espaces de `om-size` octets : on alloue dans [om-base, om-limit) et le ramasse-miettes
-; copie les objets vivants dans l'autre moitié (`om-other`). Le GC ne se déclenche qu'aux points
-; sûrs de l'interpréteur (`gc-check!`) : `om-mark` laisse une réserve pour l'allocation entre deux.
+; Tas de `om-size` octets en `om-base` (15-gc.lisp : marquage et balayage, objets non déplacés) ; on
+; alloue par incrément dans la zone [om-free, om-limit), reprise dans les listes libres quand elle
+; est épuisée ; second bloc `om-other` : têtes des listes libres, réserve d'un monde mort. Le GC ne se
+; déclenche qu'aux points sûrs de l'interpréteur (`gc-check!`) : `om-mark` garde une réserve pour
+; l'allocation entre deux.
 (define om-base 0)
 (define om-free 0)
 (define om-limit 0)
@@ -121,7 +123,11 @@
   (let ((words (data-words fmt n)))
     (let ((total (+ 24 (* 8 words))) (o om-free))
       (if (> (+ o total) om-limit)
-          (if world-cur (return (alloc-overflow! class fmt n)) (trap 2)))
+          ; zone d'allocation épuisée : une autre est prise dans les listes libres (15-gc), sinon le
+          ; tas est plein (pas de collecte ici : seulement aux points sûrs)
+          (if (region-refill! total)
+              (set! o om-free)
+              (if world-cur (return (alloc-overflow! class fmt n)) (trap 2))))
       (set! om-free (+ o total))
       (store o class)
       (store (+ o 8) next-oid)
@@ -405,9 +411,7 @@
   ; tas déjà fournis (redémarrage d'un monde dans ses blocs : om-preset-base/other), sinon alloués
   (set! om-base (if om-preset-base om-preset-base (malloc bytes)))
   (set! om-other (if om-preset-base om-preset-other (malloc bytes)))
-  (set! om-free om-base)
-  (set! om-limit (+ om-base bytes))
-  (set! om-mark (- om-limit (max 8192 (/ bytes 8))))
+  (heap-setup! om-base bytes om-base)
   (set! gc-count 0)
   (set! next-oid 1)
   (set! st-roots (vec-new))

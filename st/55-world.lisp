@@ -113,13 +113,12 @@
             ((= code 3) (trap 3))
             (else (trap 9)))))
 
-; tas plein dans un invité : il meurt ; l'objet rendu est pris dans l'autre demi-espace (libre entre
-; deux collectes, et plus aucune collecte n'a lieu dans un monde mort), taille bornée par ce
-; demi-espace
+; tas plein dans un invité : il meurt ; l'objet rendu est pris dans le second bloc après les têtes des
+; listes libres (plus aucune collecte n'a lieu dans un monde mort), taille bornée par ce bloc
 (define (alloc-overflow! class fmt n)
   (st-fatal! 2)
-  (let ((cap (- (/ om-size 8) 3)))
-    (let ((k (if (= fmt fmt-bytes) (min n (* 8 cap)) (min n cap))) (o om-other))
+  (let ((cap (- (/ om-size 8) 3 fl-nbins)))
+    (let ((k (if (= fmt fmt-bytes) (min n (* 8 cap)) (min n cap))) (o (+ om-other (* 8 fl-nbins))))
       (store o class)
       (store (+ o 8) 0)
       (store (+ o 16) (| (<< k 8) fmt))
@@ -215,7 +214,7 @@
   (let ((src 0) (srcend 0) (roots 0) (syms 0) (gidx 0) (oroots 0) (osyms 0) (ogidx 0))
     ; source : tas compacté, structures Lisp qui contiennent des objets
     (if srcw (world-enter! srcw))
-    (gc-full!)
+    (gc-compact!)
     (set! src (heap-lo))
     (set! srcend (heap-hi))
     (set! roots st-roots)
@@ -287,10 +286,8 @@
                   (roots-map! reloc-root)
                   (set! om-size size)
                   (set! om-base a)
-                  (set! om-free end)
-                  (set! om-limit (+ a size))
                   (set! om-other b)
-                  (set! om-mark (- om-limit (max 8192 (/ size 8))))
+                  (heap-setup! a size end)
                   (set! gc-count 0)
                   (set! mc-data (world-mcdata nw))
                   (fill-words! mc-data (+ mc-data (* mc-size 32)) 0)

@@ -59,7 +59,7 @@
     (sys boot-op-load (sb-str b) (sb-len b) 0 0)))
 
 (define (boot-image-save!)
-  (gc-full!)
+  (gc-compact!)
   (let ((b (sb-new)))
     (sb-int! b heap-ptr)
     (gc-image-skips! b)
