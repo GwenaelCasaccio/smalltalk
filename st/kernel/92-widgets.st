@@ -329,8 +329,13 @@ View subclass: TextView [
   Clipboard := ''.
   Versions := 0.
   DoubleClick := 400.
-  TextView class >> clipboard [ ^Clipboard ]
-  TextView class >> clipboard: aString [ Clipboard := aString ]
+  "texte à coller : le presse-papiers du système s'il y en a un (copié par une autre application),
+   sinon le dernier texte copié dans le bureau (88-clipboard.st)"
+  TextView class >> clipboard [ ^SystemClipboard paste ifNil: [Clipboard] ]
+  "copie : gardée ici et envoyée au presse-papiers du système"
+  TextView class >> clipboard: aString [ Clipboard := aString. SystemClipboard copy: aString ]
+  "le dernier texte copié dans le bureau (sans lire le système)"
+  TextView class >> internalClipboard [ ^Clipboard ]
   initView [
     super initView.
     buffer := LineBuffer on: ''.
@@ -756,16 +761,16 @@ View subclass: TextView [
     line := self currentLine.
     col < line size ifFalse: [^self deleteForward].
     self record: row to: row typing: false during: [
-      Clipboard := line copyFrom: col + 1 to: line size.
+      self class clipboard: (line copyFrom: col + 1 to: line size).
       self setLine: row to: (line copyFrom: 1 to: col).
       self changed]
   ]
   "plusieurs curseurs : une ligne par sélection"
   copySelection [
     | ts |
-    self hasCarets ifFalse: [^self hasSelection ifTrue: [Clipboard := self selectedText]].
+    self hasCarets ifFalse: [^self hasSelection ifTrue: [self class clipboard: self selectedText]].
     ts := self caretTexts.
-    ts isEmpty ifFalse: [Clipboard := ts inject: '' into: [:a :t | a isEmpty ifTrue: [t] ifFalse: [a , (String with: (Character value: 10)) , t]]]
+    ts isEmpty ifFalse: [self class clipboard: (ts inject: '' into: [:a :t | a isEmpty ifTrue: [t] ifFalse: [a , (String with: (Character value: 10)) , t]])]
   ]
   cutSelection [
     | rows |
@@ -777,13 +782,14 @@ View subclass: TextView [
   ]
   "plusieurs curseurs et autant de lignes que de curseurs : une ligne par curseur"
   paste [
-    | ls |
-    self hasCarets ifFalse: [^self insert: Clipboard].
+    | ls t |
     readOnly ifTrue: [^self].
-    ls := Clipboard linesWithFinal asArray.
+    t := self class clipboard.
+    self hasCarets ifFalse: [^self insert: t].
+    ls := t linesWithFinal asArray.
     (ls size = self caretCount and: [ls size > 1])
       ifTrue: [self multiEdit: #insert texts: ls]
-      ifFalse: [self multiEdit: #insert text: Clipboard]
+      ifFalse: [self multiEdit: #insert text: t]
   ]
 
   "--- déplacements (octets, en respectant UTF-8)"

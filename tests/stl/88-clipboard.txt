@@ -1,0 +1,21 @@
+#none
+'interne'
+'alpha'
+SystemClipboardBackend(wayland)
+'wayland (wl-copy)'
+'alpha'
+'beta'
+'venu d'ailleurs'
+'venu d'ailleurs'
+'venu d'ailleurs'
+nil
+'venu d'ailleurs'
+#none
+'x11 (xclip)'
+('xclip' '-selection' 'clipboard' '-o' )
+#osc52
+false
+#none
+#none
+('' 'Zg==' 'Zm8=' 'Zm9v' 'Zm9vYg==' 'Zm9vYmE=' 'Zm9vYmFy' )
+'w6k='

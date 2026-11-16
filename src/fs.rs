@@ -75,7 +75,9 @@ pub const KILL: u64 = 34;
 /// Oublie le job terminé `p1` (libère ses ressources) ; sans effet s'il tourne encore.
 pub const FORGET: u64 = 35;
 /// Lance un programme dont on pilote les entrées-sorties sans bloquer la VM : `p1` = arguments comme
-/// `EXEC`, `p2` = options (`merge` : stderr fusionné dans stdout). L'entrée reste ouverte. Statut =
+/// `EXEC`, `p2` = options (`merge` : stderr fusionné dans stdout ; `quiet` : sorties vers /dev/null,
+/// rien à lire, pour un programme qui se détache en gardant ses sorties, comme `wl-copy`). L'entrée
+/// reste ouverte. Statut =
 /// numéro de job. Chaque événement (données reçues, fin d'un flux, fin du programme) lève le vecteur
 /// `JOBS` de la VM (voir `Notifier`). `POLL`, `KILL`, `FORGET` s'appliquent aussi à ces jobs.
 pub const JOB_START: u64 = 37;
@@ -955,10 +957,14 @@ impl RealFs {
         use std::io::Write;
         use std::process::Stdio;
         let merge = opts.split(' ').any(|o| o == "merge");
+        let quiet = opts.split(' ').any(|o| o == "quiet");
         let mut cmd = self.command(argv);
         cmd.stdin(Stdio::piped());
         let mut merged_reader = None;
-        if merge {
+        if quiet {
+            // un descendant détaché qui garderait nos tubes empêcherait de voir la fin des flux
+            cmd.stdout(Stdio::null()).stderr(Stdio::null());
+        } else if merge {
             let Ok((reader, writer)) = std::io::pipe() else { return err(EIO) };
             let Ok(w2) = writer.try_clone() else { return err(EIO) };
             cmd.stdout(writer).stderr(w2);
@@ -976,6 +982,7 @@ impl RealFs {
         let mut err_buf = None;
         match merged_reader {
             Some(r) => pump_reader(r, Arc::clone(&out), n.clone()),
+            None if quiet => out.buf.lock().unwrap().eof = true,
             None => {
                 if let Some(o) = child.stdout.take() {
                     pump_reader(o, Arc::clone(&out), n.clone());
@@ -1327,6 +1334,8 @@ pub struct MemFs {
     time: (i64, i64),
     /// Chemins reçus par les ouvreurs simulés `xdg-open` et `open` (listés par `memfs-opened`).
     opened: Vec<String>,
+    /// Presse-papiers simulé (`wl-copy` / `wl-paste`), `None` = vide.
+    clipboard: Option<Vec<u8>>,
     /// Réseau simulé (déterministe).
     net: crate::net::MemNet,
     /// Durabilité (`FSYNC`, `crash`) : chaque fichier a un inode ; `dnames` = noms sur disque (fixés
@@ -1347,6 +1356,8 @@ pub struct MemFs {
 /// autres programmes simulés (`echo`…) finissent tout de suite.
 struct MemIoJob {
     cat: bool,
+    /// `wl-copy` simulé : l'entrée devient le presse-papiers à sa fermeture.
+    clip: Option<Vec<u8>>,
     out: StreamBuf,
     /// `None` : stderr fusionné dans `out`.
     err: Option<StreamBuf>,
@@ -1388,6 +1399,7 @@ impl Default for MemFs {
             notifier: Notifier::default(),
             time: (MEMFS_TIME, 3600),
             opened: Vec::new(),
+            clipboard: None,
             net: crate::net::MemNet::default(),
             ino: BTreeMap::new(),
             next_ino: 0,
@@ -1692,6 +1704,7 @@ impl MemFs {
     fn mem_job_start(&mut self, argv: &[&str], merge: bool) -> (i64, Vec<u8>) {
         let mut job = MemIoJob {
             cat: false,
+            clip: None,
             out: StreamBuf::default(),
             err: (!merge).then(StreamBuf::default),
             status: None,
@@ -1699,6 +1712,22 @@ impl MemFs {
         match argv[0] {
             "cat" => job.cat = true,
             "sleep" => {}
+            // presse-papiers simulé (Wayland) : wl-copy range son entrée, wl-paste la rend
+            "wl-copy" => job.clip = Some(Vec::new()),
+            "wl-paste" => match &self.clipboard {
+                Some(c) => {
+                    job.out.data = c.clone();
+                    job.finish(0);
+                }
+                None => {
+                    let msg = b"Nothing is copied\n".to_vec();
+                    match &mut job.err {
+                        Some(e) => e.data = msg,
+                        None => job.out.data = msg,
+                    }
+                    job.finish(1);
+                }
+            },
             // ouvreurs natifs simulés : le chemin est noté, rien n'est lancé
             "xdg-open" | "open" => {
                 self.opened.extend(argv[1..].iter().map(|a| a.to_string()));
@@ -1743,10 +1772,17 @@ impl MemFs {
                 if job.cat {
                     job.out.data.extend_from_slice(b);
                 }
+                if let Some(c) = &mut job.clip {
+                    c.extend_from_slice(b);
+                }
                 ok()
             }
             JOB_CLOSE => {
                 if job.cat {
+                    job.finish(0);
+                }
+                if let Some(c) = job.clip.take() {
+                    self.clipboard = Some(c);
                     job.finish(0);
                 }
                 ok()
@@ -2256,6 +2292,15 @@ mod tests {
         assert_eq!(r.call(JOB_READ, &id, b"1").1, b"b\n");
         assert_eq!(r.call(POLL, &id, b"").0, 4);
 
+        // quiet : un descendant détaché (comme wl-copy) ne garde pas de tube, la fin se voit
+        let (id, _) = r.call(JOB_START, b"sh\0-c\0cat >/dev/null; sleep 3 & echo x\0", b"quiet");
+        let id = id.to_string().into_bytes();
+        r.call(JOB_WRITE, &id, b"donnees");
+        r.call(JOB_CLOSE, &id, b"");
+        wait_state(&mut r, &id, |s| s & JOB_RUNNING == 0);
+        assert_eq!(r.call(JOB_STATE, &id, b"").0, JOB_OUT_EOF | JOB_ERR_EOF);
+        assert_eq!(r.call(POLL, &id, b"").0, 0);
+
         // fusion, arrêt d'un programme long
         let (id, _) = r.call(JOB_START, b"sh\0-c\0echo x >&2; sleep 30\0", b"merge");
         let id = id.to_string().into_bytes();
@@ -2566,6 +2611,24 @@ mod tests {
         assert_eq!(m.call(POLL, id.to_string().as_bytes(), b"").0, 0);
         m.call(JOB_START, b"open\0/d\0", b"merge");
         assert_eq!(s(m.call(EXEC, b"memfs-opened\0", b"")).1, "/a b.pdf\n/d\n");
+    }
+
+    #[test]
+    fn memfs_clipboard_programs_copy_and_paste() {
+        let mut m = MemFs::new();
+        let paste = |m: &mut MemFs| {
+            let id = m.call(JOB_START, b"wl-paste\0--no-newline\0", b"").0.to_string().into_bytes();
+            (m.call(POLL, &id, b"").0, m.call(JOB_READ, &id, b"1").1)
+        };
+        // vide : statut 1, comme le vrai wl-paste
+        assert_eq!(paste(&mut m).0, 1);
+        let id = m.call(JOB_START, b"wl-copy\0", b"merge").0.to_string().into_bytes();
+        m.call(JOB_WRITE, &id, "un é".as_bytes());
+        m.call(JOB_WRITE, &id, b" deux");
+        assert_eq!(m.call(POLL, &id, b"").0, -EAGAIN, "wl-copy lit son entrée jusqu'à la fermeture");
+        m.call(JOB_CLOSE, &id, b"");
+        assert_eq!(m.call(POLL, &id, b"").0, 0);
+        assert_eq!(paste(&mut m), (0, "un é deux".as_bytes().to_vec()));
     }
 
     #[test]

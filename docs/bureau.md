@@ -91,6 +91,19 @@ Le nom d'une keymap est celui de la classe de l'application (`#TextEditor`, `#Wo
 
 - Le bureau tourne dans un processus Smalltalk à lui. Les calculs lancés depuis un outil (do it, commandes du shell, évaluations) tournent dans un processus à part : l'interface reste libre, et **Ctrl-C interrompt le calcul en cours** de l'outil actif. Hors calcul, Ctrl-C est une touche ordinaire (copier).
 - Une erreur dans un outil s'affiche dans la barre d'état ; le bureau continue.
+
+### Presse-papiers
+
+Copier et couper (Ctrl-C, Ctrl-X, entrées « Copier » des menus) vont au presse-papiers de la session graphique, et Ctrl-V colle ce qu'une autre application y a mis. Le programme est choisi d'après la session :
+
+| Session | Programmes |
+|---|---|
+| Wayland (`WAYLAND_DISPLAY`) | `wl-copy` / `wl-paste` (paquet wl-clipboard) |
+| X11 (`DISPLAY`) | `xclip`, sinon `xsel` |
+| macOS | `pbcopy` / `pbpaste` |
+| SSH (`SSH_TTY`, `SSH_CONNECTION`) | séquence OSC 52 vers le terminal local (copie seulement ; pour coller, Ctrl-Maj-V du terminal) |
+
+Sans aucun de ces moyens, le presse-papiers reste interne au bureau, comme avant. `ST_CLIPBOARD=none` le force interne, `ST_CLIPBOARD=osc52` force OSC 52 ; en Smalltalk : `SystemClipboard description`, `SystemClipboard backend: #none`, `SystemClipboard redetect` (après avoir installé un programme). Un collage attend le programme au plus une seconde (`SystemClipboard pasteTimeout: ms`) ; un contenu qui n'est pas du texte (une image) est ignoré, et c'est alors le dernier texte copié dans le bureau qui est collé. Le collage par le terminal (Ctrl-Maj-V, clic du milieu) marche toujours.
 - Dans la plupart des outils, `?` ou l'entrée « Aide » du menu de la fenêtre affiche les commandes de l'outil.
 
 ## Naviguer dans le code depuis un texte
@@ -301,7 +314,7 @@ Entrée reprend l'indentation de la ligne précédente (Maj-Entrée ne le fait p
 
 - La recherche est sensible à la casse, sur une seule ligne et sans expressions régulières.
 - Sur un gros fichier, la vérification des types à l'enregistrement est désactivée. Une modification du fichier qui garde la même taille dans la même seconde ne se voit pas.
-- Le presse-papiers est interne au bureau : ce n'est pas celui du système.
+- Le presse-papiers est celui du système quand il y en a un (voir [Presse-papiers](#presse-papiers)).
 
 ## Plans et agenda
 
