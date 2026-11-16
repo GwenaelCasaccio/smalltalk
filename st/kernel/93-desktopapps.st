@@ -37,9 +37,10 @@ Object subclass: AppDescriptor [
 ]
 
 Object subclass: Application [
-  | desktop windows state |
+  | desktop windows state cachedKeymap cachedActions |
   Registry := nil.
   ClassActions := nil.
+  MenuBars := nil.
   "--- côté classe : description, registre"
   Application class >> appName [ ^self name asString ]
   Application class >> appDescription [ ^'' ]
@@ -84,6 +85,7 @@ Object subclass: Application [
   "oublie actions et keymap calculées (après une modification de la classe)"
   Application class >> resetActions [
     ClassActions isNil ifFalse: [ClassActions removeKey: self ifAbsent: [nil]].
+    MenuBars := nil.
     Keymap registry removeKey: self name ifAbsent: [nil]
   ]
   "lance l'application sur aDesktop (ou ramène l'instance existante d'une application à instance
@@ -146,9 +148,10 @@ Object subclass: Application [
   requestQuit [ windows copy do: [:w | desktop close: w] ]
   quit [ windows copy do: [:w | desktop forceClose: w]. state ~~ #quit ifTrue: [self finishApplication] ]
   "--- actions et raccourcis (couche application du dispatcher)"
-  actions [ ^self class actions ]
+  "en cache dans l'instance : consultés à chaque touche (resetActions de la classe : nouvelle instance)"
+  actions [ ^cachedActions ifNil: [cachedActions := self class actions] ]
   actionNamed: aSymbol [ ^self actions at: aSymbol ]
-  keymap [ ^self class keymap ]
+  keymap [ ^cachedKeymap ifNil: [cachedKeymap := self class keymap] ]
   printOn: aStream [ aStream nextPutAll: self appName ]
 ]
 
@@ -201,11 +204,14 @@ Action extend [
 ]
 
 Application class extend [
+  "noms des menus (gardés par classe jusqu'au prochain resetActions)"
   menuBar [
     | names |
-    names := OrderedCollection new.
-    self actions do: [:a | (a hidden or: [names includes: a menuName]) ifFalse: [names add: a menuName]].
-    ^names asArray
+    MenuBars isNil ifTrue: [MenuBars := IdentityDictionary new].
+    ^MenuBars at: self ifAbsent: [
+      names := OrderedCollection new.
+      self actions do: [:a | (a hidden or: [names includes: a menuName]) ifFalse: [names add: a menuName]].
+      MenuBars at: self put: names asArray]
   ]
 ]
 
@@ -280,13 +286,19 @@ Desktop extend [
   ]
   "pied de page : raccourcis de l'application active (et quelques-uns du bureau)"
   footerText [
-    | s app |
-    s := WriteStream on: String new.
+    | s app key cache |
     app := self activeApplication.
+    "gardé tant que l'application active et les keymaps ne changent pas"
+    key := Array with: app with: (app isNil ifTrue: [0] ifFalse: [app keymap version]) with: self keymap version.
+    (self propertyAt: #footer) isNil ifTrue: [self propertyAt: #footer put: IdentityDictionary new].
+    cache := (self propertyAt: #footer) at: app ifAbsent: [nil].
+    (cache notNil and: [(cache at: 1) = key]) ifTrue: [^cache at: 2].
+    s := WriteStream on: String new.
     app isNil ifFalse: [
       (app footerActions: 4) do: [:a |
         s nextPutAll: ' '; nextPutAll: (app keymap sequencesFor: a name) first printString; space; nextPutAll: a label; nextPutAll: ' ']].
     s nextPutAll: ' F1 aide  F9 menus  F10 ≡  Alt-L lanceur  Ctrl-Q quitter'.
+    (self propertyAt: #footer) at: app put: (Array with: key with: s contents).
     ^s contents
   ]
   "--- menus de l'application active : F9 ouvre le premier, ← / → passent au voisin"

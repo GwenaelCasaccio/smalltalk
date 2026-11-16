@@ -10,6 +10,7 @@ Object subclass: KeyChord [
   | code mods |
   "modificateurs : bits 1 Shift, 2 Alt, 4 Ctrl, 8 Super (comme les événements : bits 24..)"
   Names := nil.
+  CodeNames := nil.
   KeyChord class >> code: c mods: m [ ^self new setCode: c mods: m ]
   KeyChord class >> names [
     Names isNil ifTrue: [
@@ -68,9 +69,14 @@ Object subclass: KeyChord [
   "l'accord n'est distinct d'une autre touche qu'avec le protocole clavier kitty (Ctrl-M = Entrée,
    Ctrl-I = Tab, Ctrl-[ = Échap, ⌘)"
   needsKitty [ ^self isSuper or: [self isCtrl and: [#(109 105 91) includes: code]] ]
+  KeyChord class >> codeNames [
+    CodeNames isNil ifTrue: [
+      CodeNames := Dictionary new.
+      self names keysAndValuesDo: [:k :v | (#('Return' 'Esc' 'Del') includes: k) ifFalse: [CodeNames at: v put: k]]].
+    ^CodeNames
+  ]
   keyName [
-    self class names keysAndValuesDo: [:k :v |
-      (v = code and: [(#('Return' 'Esc' 'Del') includes: k) not]) ifTrue: [^k]].
+    (self class codeNames at: code ifAbsent: [nil]) ifNotNil: [:k | ^k].
     (code between: 97 and: 122) ifTrue: [^String with: (Character value: code - 32)].
     ^String fromCodePoints: (Array with: code)
   ]
@@ -160,7 +166,7 @@ Object subclass: ActionSet [
 
 "accord -> nom d'action (Symbol), Action, ou Keymap (préfixe d'une séquence)"
 Object subclass: Keymap [
-  | name bindings printable order |
+  | name bindings printable order version seqCache |
   Registry := nil.
   Keymap class >> new [ ^self basicNew setName: nil ]
   Keymap class >> named: aName [ ^self basicNew setName: aName ]
@@ -180,7 +186,10 @@ Object subclass: Keymap [
     (Fs exists: aPath) ifFalse: [^nil].
     ^[Compiler evaluate: (Fs read: aPath). nil] on: Error do: [:e | aPath , ' : ' , e messageText]
   ]
-  setName: aName [ name := aName. bindings := Dictionary new. printable := 0. order := OrderedCollection new ]
+  setName: aName [ name := aName. bindings := Dictionary new. printable := 0. order := OrderedCollection new. version := 0 ]
+  "change à chaque liaison ou retrait (caches : séquences par action, pied de page)"
+  version [ ^version ]
+  changed [ version := version + 1. seqCache := nil ]
   "lie-t-elle un caractère tapé sans modificateur ? (sinon le dispatcher n'a pas à voir la frappe)"
   bindsPrintable [ ^printable > 0 ]
   name [ ^name ]
@@ -195,6 +204,7 @@ Object subclass: Keymap [
       (sub isKindOf: Keymap) ifFalse: [sub := Keymap new. map basicBind: c to: sub].
       map := sub].
     map basicBind: seq chords last to: anAction.
+    self changed.
     ^anAction
   ]
   unbind: aSequence [
@@ -202,6 +212,7 @@ Object subclass: Keymap [
     seq := self sequenceOf: aSequence.
     map := self.
     1 to: seq size - 1 do: [:i | map := map lookup: (seq chords at: i). (map isKindOf: Keymap) ifFalse: [^nil]].
+    self changed.
     ^map basicUnbind: seq chords last
   ]
   sequenceOf: x [
@@ -238,10 +249,12 @@ Object subclass: Keymap [
   ]
   "séquences liées à l'action de ce nom, dans l'ordre des liaisons (la première est celle des menus)"
   sequencesFor: aName [
-    | r |
-    r := OrderedCollection new.
-    self orderedBindingsDo: [:seq :v | ((v isKindOf: Action) ifTrue: [v name] ifFalse: [v]) = aName asSymbol ifTrue: [r add: seq]] prefix: #().
-    ^r
+    seqCache isNil ifTrue: [
+      seqCache := IdentityDictionary new.
+      self orderedBindingsDo: [:seq :v | | n |
+        n := (v isKindOf: Action) ifTrue: [v name] ifFalse: [v].
+        (seqCache at: n ifAbsent: [seqCache at: n put: OrderedCollection new]) add: seq] prefix: #()].
+    ^seqCache at: aName asSymbol ifAbsent: [#()]
   ]
   orderedBindingsDo: aBlock prefix: chords [
     order do: [:c | | v seq |
