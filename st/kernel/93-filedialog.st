@@ -276,3 +276,10 @@ Desktop extend [
     self openFileDialog: dlg then: aBlock
   ]
 ]
+
+"dans une fenêtre (Window>>chooseFile:… de 93-dialogs.st) : 4/5 de la fenêtre"
+FileDialog extend [
+  preferredWidth [ ^nil ]
+  preferredHeight [ ^nil ]
+  dialogOpened: aWindow [ ]
+]

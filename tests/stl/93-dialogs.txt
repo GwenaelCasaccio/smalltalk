@@ -1,0 +1,20 @@
+MessageBox
+true
+true
+0
+'Autre'
+(true nil )
+1
+false
+(#rien nil )
+false
+#no
+false
+'abcd'
+true
+('x' true 'L' )
+(42 nil )
+true
+'Autre'
+('/dlg/a.txt' nil )
+#yes

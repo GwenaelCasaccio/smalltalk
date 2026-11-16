@@ -204,6 +204,7 @@ LineInput subclass: Input [
   filter: aBlock [ filter := aBlock ]
   maxLength: n [ maxLength := n ]
   styleKind [ ^#input ]
+  preferredHeight [ ^1 ]
   "message de la validation (nil : valide)"
   error [ ^validator isNil ifTrue: [nil] ifFalse: [validator value: self text] ]
   isValid [ ^self error isNil ]

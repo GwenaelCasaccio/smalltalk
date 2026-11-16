@@ -102,7 +102,8 @@ View subclass: Window [
     title isEmpty ifFalse: [
       c text: ' ', title, ' ' x: 2 y: 0 width: ((Utf8 columnsOf: title) + 2 min: c width - 6) attr: titleAttr].
     c width >= 8 ifTrue: [c text: '×' x: c width - 3 y: 0 attr: frame].
-    self drawChildrenOn: c
+    self drawChildrenOn: c.
+    self dialog isNil ifFalse: [self drawDialogOn: c]
   ]
   isCloseX: x y: y [ ^y = 0 and: [x = (bounds width - 3)] ]
   isTitleX: x y: y [ ^y = 0 and: [(self isCloseX: x y: y) not] ]
@@ -113,6 +114,8 @@ View subclass: Window [
   handleKey: ev [
     | c v |
     c := Key code: ev.
+    "dialogue de la fenêtre : il reçoit toutes les touches"
+    self dialog isNil ifFalse: [^self dialog handleKey: ev].
     (onKey notNil and: [onKey value: ev]) ifTrue: [^true].
     c = (Key function: 6) ifTrue: [self cycleFocus: ((Key shift: ev) ifTrue: [-1] ifFalse: [1]). ^true].
     v := self focusView.
@@ -148,6 +151,7 @@ View subclass: Window [
   "m en coordonnées de la fenêtre"
   handleMouse: m [
     | target |
+    self dialog isNil ifFalse: [^self dialogMouse: m].
     target := capture.
     target isNil ifTrue: [
       ((m x between: 1 and: bounds width - 2) and: [m y between: 1 and: bounds height - 2]) ifFalse: [^false].
@@ -474,6 +478,7 @@ View subclass: Desktop [
     self keymap bindsPrintable ifTrue: [^true].
     w := self active.
     w isNil ifTrue: [^false].
+    w dialog isNil ifFalse: [^false].
     (w hasKeymap and: [w keymap bindsPrintable]) ifTrue: [^true].
     (w application notNil and: [w application keymap bindsPrintable]) ifTrue: [^true].
     v := w knownFocusView.
@@ -483,6 +488,12 @@ View subclass: Desktop [
     | r w v |
     r := OrderedCollection new.
     w := self active.
+    "un dialogue bloque sa fenêtre et son application : seules ses touches et celles du bureau"
+    (w notNil and: [w dialog notNil]) ifTrue: [
+      v := w dialog.
+      v keymap isNil ifFalse: [r add: (KeyLayer keymap: v keymap owner: v)].
+      r add: (KeyLayer keymap: self keymap owner: self).
+      ^r].
     w notNil ifTrue: [
       v := w knownFocusView.
       (v notNil and: [v keymap notNil]) ifTrue: [r add: (KeyLayer keymap: v keymap owner: v)].
