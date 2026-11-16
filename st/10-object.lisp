@@ -27,6 +27,13 @@
 (define om-size 0)
 (define om-mark 0)
 (define gc-count 0)
+; statistiques (Smalltalk gcStats, prim 265) : durées en µs de (clock), octets copiés au total,
+; octets vivants après la dernière collecte
+(define gc-time-total 0)
+(define gc-time-max 0)
+(define gc-time-last 0)
+(define gc-bytes-total 0)
+(define gc-live-last 0)
 (define gc-free 0)
 (define gc-scan 0)
 ; racines supplémentaires (tests, outils) : vecteur d'objets mis à jour par le GC

@@ -92,12 +92,22 @@
               (aset! (htab-vals sym-table) i (gc-forward (aref (htab-vals sym-table) i))))
           (set! i (+ i 1))))))
 
+(define gc-t0 0)
+(define (gc-note-time! live)
+  (let ((d (- (clock) gc-t0)))
+    (set! gc-time-last d)
+    (set! gc-time-total (+ gc-time-total d))
+    (if (> d gc-time-max) (set! gc-time-max d))
+    (set! gc-bytes-total (+ gc-bytes-total live))
+    (set! gc-live-last live)))
+
 ; collecte : à n'appeler qu'à un point sûr (toute valeur vivante accessible depuis les racines)
 (define (gc!)
   ; un monde invité mort ne collecte plus (son autre demi-espace sert d'objets de secours)
   (if world-dead (return gc-count))
   ; contextes libres (30-interp) : abandonnés (des objets morts)
   (if ctx-free (ctx-free-clear!))
+  (set! gc-t0 (clock))
   (set! gc-free om-other)
   (set! gc-scan om-other)
   (gc-forward-roots!)
@@ -110,6 +120,7 @@
   (set! om-limit (+ om-base om-size))
   (set! om-mark (- om-limit (max 8192 (/ om-size 8))))
   (set! gc-count (+ gc-count 1))
+  (gc-note-time! (- om-free om-base))
   (mc-flush!)
   ; conteneur : si la collecte ne libère pas assez de place (données vivantes au-delà de la marge),
   ; le quota mémoire est atteint : le monde meurt au lieu de collecter à chaque envoi

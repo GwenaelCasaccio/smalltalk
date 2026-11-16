@@ -92,6 +92,17 @@ Object subclass: SystemDictionary [
   at: key ifAbsent: aBlock [ ^(self includesKey: key) ifTrue: [self at: key] ifFalse: [aBlock value] ]
   includesKey: key [ <primitive: 82> ^false ]
   gc [ <primitive: 93> ^self ]
+  primGcStats [ <primitive: 265> ^nil ]
+  "statistiques du ramasse-miettes : nombre de collectes, durées (µs : total, plus longue,
+   dernière), octets copiés au total, octets vivants après la dernière, taille et place libre du tas"
+  gcStats [
+    | a d |
+    a := self primGcStats.
+    d := Dictionary new.
+    #(#collections #totalMicroseconds #maxMicroseconds #lastMicroseconds #copiedBytes #liveBytes #heapBytes #freeBytes)
+      doWithIndex: [:k :i | d at: k put: (a at: i)].
+    ^d
+  ]
   printOn: aStream [ aStream nextPutAll: 'Smalltalk' ]
 ]
 
