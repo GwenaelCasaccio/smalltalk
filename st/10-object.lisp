@@ -17,11 +17,10 @@
 (define (int-val o) (>> o 1))
 
 ; --- tas
-; Tas de `om-size` octets en `om-base` (15-gc.lisp : marquage et balayage, objets non déplacés) ; on
-; alloue par incrément dans la zone [om-free, om-limit), reprise dans les listes libres quand elle
-; est épuisée ; second bloc `om-other` : têtes des listes libres, réserve d'un monde mort. Le GC ne se
-; déclenche qu'aux points sûrs de l'interpréteur (`gc-check!`) : `om-mark` garde une réserve pour
-; l'allocation entre deux.
+; Ancien tas de `om-size` octets en `om-base`, jeune génération dans le second bloc `om-other`
+; (15-gc.lisp) : on alloue par incrément dans l'eden [om-free, om-limit) ; épuisé entre deux points
+; sûrs, l'allocation passe dans l'ancien tas. Le GC ne se déclenche qu'aux points sûrs de
+; l'interpréteur (`gc-check!`) : collecte mineure quand l'eden dépasse `om-mark`.
 (define om-base 0)
 (define om-free 0)
 (define om-limit 0)
@@ -79,12 +78,17 @@
 (define ip-proc 0)
 
 (define (oop-class o) (if (int? o) cls-smallint (load o)))
-(define (set-oop-class! o c) (store o c))
+(define (set-oop-class! o c) (store o c) (wb! o c))
 (define (oop-oid o) (load (+ o 8)))
 (define (oop-size o) (>> (load (+ o 16)) 8))
 (define (oop-fmt o) (& (load (+ o 16)) 15))
 (define (oop-at o i) (aref o (+ i 3)))
-(define (oop-at-put! o i v) (aset! o (+ i 3) v))
+; barrière d'écriture (15-gc) : un objet ancien qui reçoit un pointeur jeune est mémorisé
+(define (wb! o v) (if (>= v nur-lo) (if (< v nur-hi) (if (< o sth-end) (if (>= o sth-base) (remember! o))))))
+(define (oop-at-put! o i v) (aset! o (+ i 3) v) (wb! o v))
+; écriture sans barrière : seulement dans un contexte (un contexte ancien reste mémorisé), dans un
+; objet qu'on vient d'allouer (dans l'eden, ou mémorisé s'il est dans l'ancien tas), ou d'un entier
+(define (ctx-at-put! o i v) (aset! o (+ i 3) v))
 (define (oop-byte-at o i) (aref u8 (+ o 24) i))
 (define (oop-byte-at-put! o i v) (aset! u8 (+ o 24) i v))
 
@@ -122,13 +126,14 @@
 (define (oop-alloc class fmt n)
   (let ((words (data-words fmt n)))
     (let ((total (+ 24 (* 8 words))) (o om-free))
-      (if (> (+ o total) om-limit)
-          ; zone d'allocation épuisée : une autre est prise dans les listes libres (15-gc), sinon le
-          ; tas est plein (pas de collecte ici : seulement aux points sûrs)
-          (if (region-refill! total)
-              (set! o om-free)
-              (if world-cur (return (alloc-overflow! class fmt n)) (trap 2))))
-      (set! om-free (+ o total))
+      (if (or (> (+ o total) om-limit) (> total young-max))
+          ; eden épuisé, ou gros objet (plus d'un huitième de l'eden : il ne serait que recopié) :
+          ; ancien tas, objet mémorisé ; sinon
+          ; le tas est plein (pas de collecte ici : seulement aux points sûrs)
+          (begin
+            (set! o (old-alloc total))
+            (if (= o 0) (if world-cur (return (alloc-overflow! class fmt n)) (trap 2))))
+          (set! om-free (+ o total)))
       (store o class)
       (store (+ o 8) next-oid)
       (set! next-oid (+ next-oid 1))

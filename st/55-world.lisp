@@ -113,12 +113,12 @@
             ((= code 3) (trap 3))
             (else (trap 9)))))
 
-; tas plein dans un invité : il meurt ; l'objet rendu est pris dans le second bloc après les têtes des
-; listes libres (plus aucune collecte n'a lieu dans un monde mort), taille bornée par ce bloc
+; tas plein dans un invité : il meurt ; l'objet rendu est pris à la fin du second bloc, après la
+; nursery (plus aucune collecte n'a lieu dans un monde mort), taille bornée par cette place
 (define (alloc-overflow! class fmt n)
   (st-fatal! 2)
-  (let ((cap (- (/ om-size 8) 3 fl-nbins)))
-    (let ((k (if (= fmt fmt-bytes) (min n (* 8 cap)) (min n cap))) (o (+ om-other (* 8 fl-nbins))))
+  (let ((cap (- (/ (- (+ om-other om-size) nur-hi) 8) 3)))
+    (let ((k (if (= fmt fmt-bytes) (min n (* 8 cap)) (min n cap))) (o nur-hi))
       (store o class)
       (store (+ o 8) 0)
       (store (+ o 16) (| (<< k 8) fmt))
@@ -288,6 +288,7 @@
                   (set! om-base a)
                   (set! om-other b)
                   (heap-setup! a size end)
+                  (rs-remember-contexts!)
                   (set! gc-count 0)
                   (set! mc-data (world-mcdata nw))
                   (fill-words! mc-data (+ mc-data (* mc-size 32)) 0)

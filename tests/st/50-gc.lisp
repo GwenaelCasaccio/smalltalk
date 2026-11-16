@@ -24,8 +24,9 @@
 (check-eq gc-count 1)
 (check-eq (> (gc-free-bytes) before) 1)
 (define arr2 (root-get arr-root))
-; marquage et balayage : les objets ne bougent pas
-(check-eq arr2 old-addr)
+; l'objet était jeune : recopié dans un espace survivant (il sera promu à la collecte suivante)
+(check-eq (!= arr2 old-addr) 1)
+(check-eq (>= arr2 nur-lo) 1)
 (check-eq (oop-at arr2 0) (oop-at arr2 1))
 (check-eq (st-str= (oop-at arr2 0) "shared") 1)
 (check-eq (oop-class (oop-at arr2 0)) cls-string)
@@ -41,9 +42,14 @@
 (check-eq (oop-class st-nil) cls-undefined)
 (check-eq (st-send1 (st-int 3) (st-symbol "+") (st-int 4)) (st-int 7))
 
-; --- deux collectes de suite : tout reste valide
+; --- deux collectes de suite : tout reste valide, l'objet ancien ne bouge pas
 (gc!)
 (gc!)
+; promu dans l'ancien tas, il n'y bouge plus
+(check-eq (< (root-get arr-root) nur-lo) 1)
+(define arr3 (root-get arr-root))
+(gc!)
+(check-eq (root-get arr-root) arr3)
 (check-eq (oop-at (root-get arr-root) 3) (root-get arr-root))
 (check-eq (st-str= (oop-at (root-get arr-root) 1) "shared") 1)
 
@@ -118,8 +124,6 @@
 (define garbage (array-new 50))
 (define keep (root-add! (st-string "après les déchets")))
 (define keep-addr (root-get keep))
-; la classe A (globale du test) bouge : gardée par une racine, relue ensuite
-(define a-root (root-add! A))
 (gc!)
 (check-eq (heap-verify) 0)
 (gc-compact!)
@@ -129,16 +133,17 @@
 (check-eq (oop-at (root-get arr-root) 3) (root-get arr-root))
 (check-eq (st-str= (oop-at (root-get arr-root) 0) "shared") 1)
 ; après le compactage, tout est dans [heap-lo, heap-hi) et la place libre suit d'un seul tenant
-(check-eq (gc-free-bytes) (- om-limit om-free))
-(check-eq (heap-hi) om-free)
-(set! A (root-get a-root))
+(check-eq (old-free-bytes) (- ol-limit ol-free))
+(check-eq (heap-hi) ol-free)
+; la classe A (globale du test) a bougé : relue par son nom
+(set! A (find-class "A"))
 (check-eq (st-send1 (st-int 3) (st-symbol "+") (st-int 4)) (st-int 7))
 (check-eq (st-send1 (new-instance A) (st-symbol "id:") (st-int 5)) (st-int 5))
 
 ; --- blocs libres réutilisés : après une collecte, l'allocation reprend la place des morts
 (define i2 0)
 (while (< i2 5)
-  (st-send1 (new-instance A) (st-symbol "churn:") (st-int 500))
+  (st-send1 (new-instance (find-class "A")) (st-symbol "churn:") (st-int 500))
   (set! i2 (+ i2 1)))
 (check-eq (heap-verify) 0)
 (print 1)

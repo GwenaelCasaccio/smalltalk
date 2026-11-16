@@ -79,6 +79,7 @@ const DRIVER: &str = "
       (set! st-compiler after)
       ; l'image garde le seuil du chargement du noyau : réglage du test
       (stjit-configure! stjit)
+      (gc-configure! (boot-int cfg 4) (boot-int cfg 5))
       (let ((i 0))
         (while (< i n)
           (let ((s (boot-item (+ 1 (* 2 nk) i))))
@@ -113,6 +114,14 @@ fn st_jit() -> u64 {
         .ok()
         .and_then(|s| s.parse::<u64>().ok())
         .map_or(0, |t| t + 1)
+}
+
+/// ST_GC_VERIFY=1 : avant chaque collecte mineure, tout ancien objet qui désigne un jeune doit être
+/// mémorisé (barrière d'écriture, st/15-gc.lisp) ; ST_GC_YOUNG=octets : taille de l'eden (0 = défaut).
+fn st_gc() -> String {
+    let verify = u8::from(std::env::var("ST_GC_VERIFY").is_ok_and(|v| v == "1"));
+    let young = std::env::var("ST_GC_YOUNG").ok().and_then(|s| s.parse::<u64>().ok()).unwrap_or(0);
+    format!("{verify} {young}")
 }
 
 static IMAGE: OnceLock<StImage> = OnceLock::new();
@@ -155,7 +164,7 @@ pub fn st_image(heap_cells: u64, boot_fs: impl FnOnce() -> Option<Box<dyn vm::fs
             image,
             fingerprint,
         };
-        let mut items = vec![format!("{} {} 0 {}", kernel.len(), compiler_after(), st_jit()).into_bytes()];
+        let mut items = vec![format!("{} {} 0 {} {}", kernel.len(), compiler_after(), st_jit(), st_gc()).into_bytes()];
         for (n, k) in kernel {
             items.push(n.into_bytes());
             items.push(k);
@@ -195,7 +204,7 @@ impl StImage {
     /// VM qui repart de l'image du noyau puis fait ces étapes (sans système de fichiers ni horloge
     /// virtuelle : à poser par l'appelant).
     pub fn vm(&self, steps: &[Step]) -> vm::Vm {
-        let mut items = vec![format!("0 {} {} {}", compiler_after(), steps.len(), st_jit()).into_bytes()];
+        let mut items = vec![format!("0 {} {} {} {}", compiler_after(), steps.len(), st_jit(), st_gc()).into_bytes()];
         for s in steps {
             items.push(match s {
                 Step::Load(t) => [b"L", t.as_bytes()].concat(),

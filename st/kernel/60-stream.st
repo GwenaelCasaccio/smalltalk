@@ -93,13 +93,16 @@ Object subclass: SystemDictionary [
   includesKey: key [ <primitive: 82> ^false ]
   gc [ <primitive: 93> ^self ]
   primGcStats [ <primitive: 265> ^nil ]
-  "statistiques du ramasse-miettes : nombre de collectes, durées (µs : total, plus longue,
-   dernière), octets copiés au total, octets vivants après la dernière, taille et place libre du tas"
+  "statistiques du ramasse-miettes : nombre de collectes (toutes), durées (µs : total, plus longue,
+   dernière), octets copiés ou marqués au total, octets vivants (ou recopiés) à la dernière, taille et
+   place libre du tas ; collectes mineures (nombre, durée totale, plus longue), octets promus dans
+   l'ancien tas, taille de l'eden"
   gcStats [
     | a d |
     a := self primGcStats.
     d := Dictionary new.
-    #(#collections #totalMicroseconds #maxMicroseconds #lastMicroseconds #copiedBytes #liveBytes #heapBytes #freeBytes)
+    #(#collections #totalMicroseconds #maxMicroseconds #lastMicroseconds #copiedBytes #liveBytes #heapBytes #freeBytes
+      #minorCollections #minorMicroseconds #minorMaxMicroseconds #promotedBytes #edenBytes)
       doWithIndex: [:k :i | d at: k put: (a at: i)].
     ^d
   ]

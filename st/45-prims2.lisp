@@ -34,7 +34,10 @@
   (if (> n 0)
       (if (= (oop-fmt dst) fmt-bytes)
           (mem-copy! (+ dst 24 d0) (+ src 24 s0) n)
-          (mem-copy! (+ dst 24 (* 8 d0)) (+ src 24 (* 8 s0)) (* 8 n)))))
+          (begin
+            (mem-copy! (+ dst 24 (* 8 d0)) (+ src 24 (* 8 s0)) (* 8 n))
+            ; barrière : un ancien objet à pointeurs qui reçoit une copie peut désigner des jeunes
+            (if (and (= (oop-fmt dst) fmt-ptr) (< dst nur-lo)) (remember! dst))))))
 
 ; vecteur des mots séparés par des blancs
 (define (split-words s)
@@ -171,9 +174,14 @@
       ((= n 93) (gc-full!) (prim-return! argc (arg! argc 0)))
       ((= n 265)
        ; Smalltalk primGcStats : #(collectes µs-total µs-max µs-dernière octets-copiés vivant taille-du-tas
-       ; place-libre)
-       (gc-ensure! 160)
-       (let ((a (array-new 8)))
+       ; place-libre collectes-mineures µs-mineures µs-mineure-max octets-promus taille-de-l'eden)
+       (gc-ensure! 200)
+       (let ((a (array-new 13)))
+         (oop-at-put! a 8 (st-int gc-minor-count))
+         (oop-at-put! a 9 (st-int gc-minor-total))
+         (oop-at-put! a 10 (st-int gc-minor-max))
+         (oop-at-put! a 11 (st-int gc-promoted-total))
+         (oop-at-put! a 12 (st-int (- eden-end eden-base)))
          (oop-at-put! a 0 (st-int gc-count))
          (oop-at-put! a 1 (st-int gc-time-total))
          (oop-at-put! a 2 (st-int gc-time-max))
