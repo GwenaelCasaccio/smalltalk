@@ -1,0 +1,15 @@
+OrderedCollection (#a->1 #box->1 )
+OrderedCollection (#b )
+#other
+OrderedCollection (#focus #blur )
+OrderedCollection (#c #a #b )
+OrderedCollection (#enter )
+(1 1 1 )
+(2 2 2 )
+(2 3 2 )
+(3 4 3 )
+1
+3
+false
+0
+false

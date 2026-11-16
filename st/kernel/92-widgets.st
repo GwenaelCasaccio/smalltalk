@@ -74,7 +74,7 @@ Object subclass: Theme [
 ]
 
 Object subclass: View [
-  | bounds parent focused |
+  | bounds parent focused props |
   View class >> new [ ^self basicNew initView ]
   initView [ bounds := Rect x: 0 y: 0 width: 0 height: 0. focused := false ]
   bounds [ ^bounds ]
@@ -92,13 +92,28 @@ Object subclass: View [
   "--- focus"
   canFocus [ ^false ]
   hasFocus [ ^focused ]
-  focused: aBoolean [ focused := aBoolean ]
+  focused: aBoolean [
+    | was |
+    was := focused.
+    focused := aBoolean.
+    (was ~~ aBoolean and: [props notNil]) ifTrue: [self emit: (aBoolean ifTrue: [#focus] ifFalse: [#blur])]
+  ]
   "vues focalisables, dans l'ordre (feuilles d'abord en profondeur)"
   focusableViewsInto: aCollection [
     self canFocus ifTrue: [aCollection add: self].
     self children do: [:c | c focusableViewsInto: aCollection]
   ]
-  focusableViews [ | r | r := OrderedCollection new. self focusableViewsInto: r. ^r ]
+  "vues focalisables : celles qui ont un tabIndex d'abord (croissant), puis les autres dans l'ordre"
+  focusableViews [
+    | r numbered |
+    r := OrderedCollection new.
+    self focusableViewsInto: r.
+    "sans tabIndex (cas courant) : l'ordre de l'arbre, sans autre collection"
+    (r anySatisfy: [:v | v hasProps and: [v tabIndex notNil]]) ifFalse: [^r].
+    numbered := r select: [:v | v tabIndex notNil].
+    ^(numbered asArray sort: [:a :b | a tabIndex <= b tabIndex]; yourself) asOrderedCollection , (r reject: [:v | v tabIndex notNil])
+  ]
+  hasProps [ ^props notNil ]
   "la vue veut-elle recevoir Tab (sinon Tab change de focus)"
   wantsTab [ ^false ]
   "raccourcis propres à la vue (couche « widget » du dispatcher) : nil = aucun"

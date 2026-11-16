@@ -503,3 +503,41 @@ Application subclass: LauncherApp [
   ]
 ]
 
+
+"Minuterie de l'interface (étape 4) : le bloc est exécuté par l'interface (defer:) après ms, une
+ fois (after:do:) ou toutes les ms (every:do:) jusqu'à cancel ; arrêtée aussi quand le bureau
+ s'arrête ou quand sa fenêtre (owner:) est fermée"
+Object subclass: DesktopTimer [
+  | desktop ms block repeat process cancelled owner count |
+  DesktopTimer class >> on: aDesktop ms: n repeat: aBoolean do: aBlock [ ^self new setDesktop: aDesktop ms: n repeat: aBoolean do: aBlock ]
+  setDesktop: aDesktop ms: n repeat: aBoolean do: aBlock [
+    desktop := aDesktop. ms := n max: 1. repeat := aBoolean. block := aBlock. cancelled := false. count := 0
+  ]
+  "la minuterie s'arrête quand cette fenêtre n'est plus sur le bureau"
+  owner: aWindow [ owner := aWindow ]
+  count [ ^count ]
+  isActive [ ^cancelled not ]
+  start [
+    process := [self loop] forkAt: Processor userSchedulingPriority + 1.
+    ^self
+  ]
+  loop [
+    [(Delay forMilliseconds: ms) wait.
+     self isDue ifTrue: [desktop defer: [self fire]].
+     repeat and: [self isDue]] whileTrue.
+    repeat ifFalse: [cancelled := true]
+  ]
+  isDue [
+    cancelled ifTrue: [^false].
+    (desktop isQuitting) ifTrue: [^false].
+    (owner notNil and: [(desktop windows includes: owner) not]) ifTrue: [cancelled := true. ^false].
+    ^true
+  ]
+  fire [ self isDue ifTrue: [count := count + 1. block numArgs = 0 ifTrue: [block value] ifFalse: [block value: self]] ]
+  cancel [ cancelled := true ]
+]
+
+Desktop extend [
+  after: ms do: aBlock [ ^(DesktopTimer on: self ms: ms repeat: false do: aBlock) start ]
+  every: ms do: aBlock [ ^(DesktopTimer on: self ms: ms repeat: true do: aBlock) start ]
+]

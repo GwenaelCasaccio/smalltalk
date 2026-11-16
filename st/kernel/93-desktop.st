@@ -119,7 +119,31 @@ View subclass: Window [
     (c = Key tab and: [Key shift: ev]) ifTrue: [self cycleFocus: -1. ^true].
     (c = Key tab and: [v isNil or: [v wantsTab not]]) ifTrue: [self cycleFocus: 1. ^true].
     v isNil ifTrue: [^false].
-    ^v handleKey: ev
+    (v handleKey: ev) ifTrue: [^true].
+    "touche non traitée : elle remonte aux parents de la vue (bubbleKey:)"
+    v := v parent.
+    [v notNil and: [v ~~ self]] whileTrue: [(v bubbleKey: ev) ifTrue: [^true]. v := v parent].
+    ^false
+  ]
+  "--- dessin partiel : la fenêtre ne redessine que ses vues marquées (invalidate)"
+  partialRedraw [ ^(self propertyAt: #partial) == true ]
+  partialRedraw: aBoolean [ self propertyAt: #partial put: aBoolean ]
+  noteDirty: aView [
+    | d |
+    d := self propertyAt: #dirty.
+    d isNil ifTrue: [d := self propertyAt: #dirty put: IdentitySet new].
+    d add: aView
+  ]
+  takeDirty [ | d | self hasProps ifFalse: [^nil]. d := self propertyAt: #dirty. d isNil ifFalse: [self propertyAt: #dirty put: nil]. ^d ]
+  "redessine les vues marquées (ou toute la fenêtre si l'une n'est plus dans l'arbre) ; vrai si
+   un dessin partiel a suffi"
+  drawDirtyOn: aCanvas [
+    | d |
+    d := self takeDirty.
+    (d isNil or: [d isEmpty]) ifTrue: [^false].
+    d do: [:v | (v enclosingWindow == self) ifFalse: [^false]].
+    d do: [:v | v drawOn: ((Canvas on: aCanvas screen) sub: (Rect x: v absoluteX y: v absoluteY width: v width height: v height))].
+    ^true
   ]
   "m en coordonnées de la fenêtre"
   handleMouse: m [
@@ -820,8 +844,10 @@ Alt-R : tourner la découpe (pavage)   clic droit : menu contextuel'
     damage == #none ifTrue: [damage := nil. ^self].
     w := self active.
     (damage == #active and: [w notNil and: [overlay isNil]])
-      ifTrue: [screen hideCursor. w drawOn: ((Canvas on: screen) sub: w bounds)]
-      ifFalse: [self draw].
+      ifTrue: [
+        screen hideCursor.
+        (w partialRedraw and: [w drawDirtyOn: (Canvas on: screen)]) ifFalse: [w drawOn: ((Canvas on: screen) sub: w bounds)]]
+      ifFalse: [self draw. w isNil ifFalse: [w takeDirty]].
     damage := nil
   ]
 

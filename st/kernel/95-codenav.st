@@ -3,13 +3,6 @@
  Ctrl-B navigateur de la classe (Foo, Foo class), Ctrl-M implementors du sélecteur,
  Ctrl-N senders. Ctrl-M n'est distinct d'Entrée qu'avec le protocole clavier kitty."
 TextView extend [
-  "fenêtre et bureau de la vue (nil si elle n'est pas dans une fenêtre)"
-  enclosingWindow [
-    | v |
-    v := self.
-    [v notNil and: [(v isKindOf: Window) not]] whileTrue: [v := v parent].
-    ^v
-  ]
   codeDesktop [ | w | w := self enclosingWindow. ^w isNil ifTrue: [nil] ifFalse: [w desktop] ]
   codeNavigation: c [
     | d t |
