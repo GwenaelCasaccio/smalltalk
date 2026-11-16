@@ -273,14 +273,33 @@ Application subclass: TranscriptTool [
 
 "--- Inspector : champs à gauche, valeur à droite, évaluation (self = l'objet) en bas.
  Entrée / clic sur le champ sélectionné = l'inspecter ; ← ou Backspace dans la liste = revenir."
-Object subclass: Inspector [
-  | desktop window object stack fields valueView input job inferredIvars |
+Application subclass: Inspector [
+  | window object stack fields valueView input job inferredIvars |
+  Inspector class >> appName [ ^'Inspecteur' ]
+  Inspector class >> appDescription [ ^'champs d''un objet, évaluation avec self = l''objet' ]
+  Inspector class >> appCategory [ ^'Développement' ]
+  Inspector class >> defineActions: a [
+    super defineActions: a.
+    (a name: #diveField label: 'Inspecter le champ' do: [:i | i fields open]) category: 'Objet'.
+    ((a name: #back label: 'Revenir' do: [:i | i back]) category: 'Objet'; yourself)
+      enabled: [:i | i window focusView == i fields].
+    ((a name: #inferredTypes label: 'Types inférés des variables' do: [:i | i toggleInferredTypes]) category: 'Objet'; yourself)
+      enabled: [:i | i window focusView == i fields].
+    (a name: #browseClass label: 'Navigateur sur la classe' do: [:i | i browseClass]) category: 'Objet'
+  ]
+  Inspector class >> defineKeys: k [
+    super defineKeys: k.
+    #(#('Left' #back) #('Backspace' #back) #('t' #inferredTypes)) do: [:p | k bind: (p at: 1) to: (p at: 2)]
+  ]
+  "sans objet à inspecter : nil"
+  start [ self setStack. self open: nil ]
+  browseClass [ (Browser openIn: desktop) selectClass: object class ]
   "libellé d'un champ, texte de sa valeur, types inférés (94-typestools.st : types des variables)"
   fieldLabel: anAssociation [ ^anAssociation key ]
   fieldText: anAssociation [ ^ToolEval print: anAssociation value ]
   toggleInferredTypes [ ]
-  Inspector class >> inspect: anObject in: aDesktop [ ^aDesktop sync: [self new setDesktop: aDesktop; open: anObject] ]
-  setDesktop: aDesktop [ desktop := aDesktop. stack := OrderedCollection new ]
+  Inspector class >> inspect: anObject in: aDesktop [ ^aDesktop sync: [self new attachTo: aDesktop; setStack; open: anObject] ]
+  setStack [ stack := OrderedCollection new ]
   object [ ^object ]
   window [ ^window ]
   fields [ ^fields ]
@@ -301,13 +320,8 @@ Object subclass: Inspector [
     top weights: #(1 2).
     split := SplitView vertical: (Array with: top with: input).
     split weights: #(1 -1).
-    window := desktop open: split title: 'Inspecteur'.
-    window onKey: [:ev | self handleKey: ev].
-    window menuBlock: [{
-      'Inspecter le champ' -> [fields open].
-      'Revenir' -> [self back].
-      'Types inférés des variables (t)' -> [self toggleInferredTypes].
-      'Navigateur sur la classe' -> [(Browser openIn: desktop) selectClass: object class]}].
+    window := self open: split title: 'Inspecteur'.
+    window menuBlock: [self contextMenuEntries].
     self show: anObject.
     window focusView: fields.
     ^self
@@ -353,18 +367,23 @@ Object subclass: Inspector [
         ifFalse: ['Erreur : ', (r at: 2)])).
       (r at: 1) ifTrue: [| i | i := fields selection. fields items: (self fieldsOf: object). fields selection: i]]
   ]
-  handleKey: ev [
-    | c |
-    c := Key code: ev.
-    (window focusView == fields and: [c = Key left or: [c = Key backspace]]) ifTrue: [self back. ^true].
-    (window focusView == fields and: [c = 116 and: [Key isPlain: ev]]) ifTrue: [self toggleInferredTypes. ^true].
-    ^false
-  ]
 ]
 
 "--- liste de méthodes (senders, implementors) avec leur source éditable"
-Object subclass: MethodList [
-  | desktop window list source notes |
+Application subclass: MethodList [
+  | window list source notes |
+  MethodList class >> appName [ ^'Liste de méthodes' ]
+  MethodList class >> appDescription [ ^'senders, implementors, résultats : méthodes et leur source éditable' ]
+  MethodList class >> appCategory [ ^'Développement' ]
+  MethodList class >> defineActions: a [
+    super defineActions: a.
+    (a name: #accept label: 'Compiler' do: [:m | m accept]) category: 'Méthode'.
+    (a name: #browseClass label: 'Navigateur de la classe' do: [:m | m source codeNavigation: 98]) category: 'Code'; shortcutText: 'Ctrl-B'.
+    (a name: #implementors label: 'Implementors' do: [:m | m source codeNavigation: 109]) category: 'Code'; shortcutText: 'Ctrl-M'.
+    (a name: #senders label: 'Senders' do: [:m | m source codeNavigation: 110]) category: 'Code'; shortcutText: 'Ctrl-N'
+  ]
+  MethodList class >> defineKeys: k [ super defineKeys: k. k bind: 'Ctrl-S' to: #accept ]
+  start [ self openIn: desktop title: 'Méthodes' methods: #() ]
   typeMapFor: aString [ ^nil ]
   "problèmes de types ajoutés au message de compilation (94-typestools.st)"
   typeText: aMethodMirror [ ^'' ]
@@ -390,7 +409,7 @@ Object subclass: MethodList [
   source [ ^source ]
   openIn: aDesktop title: aString methods: aCollection [
     | split |
-    desktop := aDesktop.
+    self attachTo: aDesktop.
     list := ListView new.
     list displayBlock: [:m | m printString , (self noteFor: m)].
     list onSelect: [:m | source text: (m isNil ifTrue: [''] ifFalse: [m sourceString])].
@@ -399,8 +418,8 @@ Object subclass: MethodList [
     source typeSource: [:v | self typeMapFor: v text].
     split := SplitView vertical: (Array with: list with: source).
     split weights: #(1 2).
-    window := desktop open: split title: aString.
-    window onKey: [:ev | ((Key ctrl: ev) and: [(Key code: ev) = 115]) ifTrue: [self accept. true] ifFalse: [false]].
+    window := self open: split title: aString.
+    window menuBlock: [self contextMenuEntries].
     "miroirs de méthodes (une CompiledMethod donne son miroir dans le système vivant)"
     list items: ((aCollection asArray collect: [:m | m asMethodMirror]) sort: [:a :b | a printString <= b printString]; yourself).
     list selection: 1.
@@ -421,7 +440,7 @@ Object subclass: MethodList [
 
 Eval [
   Application register: Workspace.
-  Desktop registerTool: 'Navigateur de classes' action: [:d | Browser openIn: d].
+  Application register: Browser.
   Application register: TranscriptTool.
   Desktop registerTool: 'Shell' action: [:d | ShellTool openIn: d]
 ]

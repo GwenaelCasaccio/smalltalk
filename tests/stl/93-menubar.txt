@@ -13,19 +13,23 @@ false
 true
 OrderedCollection ('Lanceur… (Alt-L)' 'Applications' 'Fenêtres' 'Pavage (F2)' 'Zoom (F3)' 'Fermer la fenêtre (F4)' 'Commandes… (Alt-X)' 'Aide (F1)' 'Quitter (Ctrl-Q)' )
 true
-1
+2
 'Navigateur'
 'Lanceur'
 ('Workspace' 'Navigateur de classes' 'Transcript' 'Shell' 'Editeur de texte' 'Discussion' 'Objets (base)' 'Lisp (runtime)' 'Mise au point Lisp' 'Plans' 'Agenda' 'Conteneurs' 'Notes' )
 ('Notes' )
 '● Notes   — Outils'
 ' prise de notes'
-3
+4
 true
-2
+3
 true
 ('Enregistrer   Ctrl-S' )
 true
 1
 true
 true
+(' … ' )
+' 1:Navigateur '
+true
+OrderedCollection ('Quitter l'application' 'Fermer la fenêtre' )

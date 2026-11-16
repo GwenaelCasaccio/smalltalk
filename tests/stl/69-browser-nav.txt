@@ -87,8 +87,8 @@ true
   ]
 '
 true
-('  Historique (Alt-H)' '✓ Modifications (Alt-C)' '  Résultats (Alt-F)' '  Types (Alt-Y)' 'Tout masquer' )
-('Aller à la modification' 'Différence (d)' 'Enregistrer en changeset…' 'Vider le journal…' )
+OrderedCollection ('  Historique (Alt-H)' '✓ Modifications (Alt-C)' '  Résultats (Alt-F)' '  Types (Alt-Y)' 'Tout masquer' )
+OrderedCollection ('Aller à la modification' 'Différence (d)' 'Enregistrer en changeset…' 'Vider le journal…' )
 true
 ('Pt' 'Pt3' )
 ('Pt>>half' 'Pt>>sum' 'Pt>>x' 'Pt>>x:y:' )

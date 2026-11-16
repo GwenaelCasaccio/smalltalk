@@ -219,7 +219,7 @@ Application extend [
   "entrées du menu aName (Associations libellé -> bloc, ou #disabled)"
   menuEntriesFor: aName [
     | as last |
-    as := self actions asArray select: [:a | a hidden not and: [a menuName = aName]].
+    as := self actions asArray select: [:a | a hidden not and: [a menuName = aName and: [a isVisibleFor: self]]].
     "les actions communes (fermer la fenêtre, quitter) en fin de menu"
     last := as select: [:a | #(#closeWindow #quitApplication) includes: a name].
     as := (as reject: [:a | last includes: a]) , last.
@@ -256,21 +256,37 @@ Application extend [
 Desktop extend [
   "segments de la barre du haut : #(x largeur genre objet texte) — ≡, nom de l'application active,
    ses menus, puis les fenêtres (n:titre)"
+  "segments de la barre du haut ; si la place manque (les fenêtres comprises), les derniers menus
+   sont remplacés par « … » (clic : le premier menu caché ; F9 et ← → les parcourent tous)"
   topBarSegments [
-    | r x app add |
+    | r x app add menus wins fixed avail shown |
     r := OrderedCollection new.
     x := 0.
     add := [:text :kind :obj | | w |
       w := Utf8 columnsOf: text.
       r add: {x. w. kind. obj. text}.
       x := x + w].
-    add value: ' ≡ ' value: #main value: nil.
     app := self activeApplication.
+    menus := app isNil ifTrue: [#()] ifFalse: [app class menuBar].
+    wins := OrderedCollection new.
+    opened doWithIndex: [:w :i | wins add: ' ' , i printString , ':' , w title , ' '].
+    fixed := 3 + (app isNil ifTrue: [0] ifFalse: [(Utf8 columnsOf: app appName) + 3]).
+    wins do: [:t | fixed := fixed + (Utf8 columnsOf: t)].
+    avail := (screen isNil ifTrue: [1000] ifFalse: [screen width - 10]) - fixed.
+    shown := menus size.
+    (menus inject: 0 into: [:n :m | n + (Utf8 columnsOf: m) + 2]) > avail ifTrue: [| used |
+      used := 3.
+      shown := 0.
+      [shown < menus size and: [used + (Utf8 columnsOf: (menus at: shown + 1)) + 2 <= avail]] whileTrue: [
+        used := used + (Utf8 columnsOf: (menus at: shown + 1)) + 2.
+        shown := shown + 1]].
+    add value: ' ≡ ' value: #main value: nil.
     app isNil ifFalse: [
       add value: ' ' , app appName , ' ' value: #appName value: app.
-      app class menuBar do: [:m | add value: ' ' , m , ' ' value: #menu value: m].
+      1 to: shown do: [:i | add value: ' ' , (menus at: i) , ' ' value: #menu value: (menus at: i)].
+      shown < menus size ifTrue: [add value: ' … ' value: #menu value: (menus at: shown + 1)].
       add value: '│' value: #sep value: nil].
-    opened doWithIndex: [:w :i | add value: ' ' , i printString , ':' , w title , ' ' value: #window value: w].
+    opened doWithIndex: [:w :i | add value: (wins at: i) value: #window value: w].
     ^r
   ]
   drawTopBarOn: c [
@@ -358,7 +374,7 @@ Desktop extend [
     r := OrderedCollection new.
     w := self active.
     app := self activeApplication.
-    app isNil ifFalse: [app actions do: [:a | a hidden ifFalse: [r add: (Array with: a with: app)]]].
+    app isNil ifFalse: [app actions do: [:a | (a hidden or: [(a isVisibleFor: app) not]) ifFalse: [r add: (Array with: a with: app)]]].
     (w notNil and: [w hasActions]) ifTrue: [w actions do: [:a | r add: (Array with: a with: w)]].
     self class actions do: [:a | a hidden ifFalse: [r add: (Array with: a with: self)]].
     ^r

@@ -84,11 +84,26 @@ Exception extend [
   ]
 ]
 
-Object subclass: Debugger [
-  | desktop window exception frames stackList sourceView varList action done analysis maps frameTypes |
+Application subclass: Debugger [
+  | window exception frames stackList sourceView varList action done analysis maps frameTypes |
   Enabled := true.
   Debugger class >> enabled [ ^Enabled ]
   Debugger class >> enabled: aBoolean [ Enabled := aBoolean ]
+  Debugger class >> appName [ ^'Débogueur' ]
+  Debugger class >> appDescription [ ^'pile, source et variables d''une erreur d''un calcul' ]
+  Debugger class >> appCategory [ ^'Développement' ]
+  Debugger class >> defineActions: a [
+    super defineActions: a.
+    (a name: #proceed label: 'Reprendre' do: [:d | d proceed]) category: 'Exécution'.
+    (a name: #restart label: 'Redémarrer le cadre' do: [:d | d restart]) category: 'Exécution'.
+    (a name: #abandon label: 'Abandonner' do: [:d | d abandon]) category: 'Exécution'.
+    (a name: #inspectException label: 'Inspecter l''exception' do: [:d | Inspector inspect: d exception in: d desktop])
+      category: 'Exécution'
+  ]
+  Debugger class >> defineKeys: k [
+    super defineKeys: k.
+    #(#('Ctrl-G' #proceed) #('Ctrl-R' #restart) #('Escape' #abandon)) do: [:p | k bind: (p at: 1) to: (p at: 2)]
+  ]
   "appelé par le handler d'erreur d'un outil, dans le processus de calcul : ouvre le débogueur si le
    bureau tourne, attend le choix ; ne revient que pour abandonner (#abandon)"
   Debugger class >> handle: anException [
@@ -99,6 +114,7 @@ Object subclass: Debugger [
   ]
   setException: anException desktop: aDesktop [
     exception := anException.
+    "rattaché au bureau à l'ouverture de la fenêtre (processus de l'interface)"
     desktop := aDesktop.
     frames := anException debugFrames.
     done := Semaphore new
@@ -198,6 +214,7 @@ Object subclass: Debugger [
   "--- fenêtre"
   open [
     | bottom split |
+    self attachTo: desktop.
     stackList := ListView new.
     stackList displayBlock: [:c | c label].
     stackList onSelect: [:c | self showFrame: c].
@@ -214,14 +231,9 @@ Object subclass: Debugger [
     bottom weights: #(3 2).
     split := SplitView vertical: (Array with: analysis with: stackList with: bottom).
     split weights: #(-1 1 2).
-    window := desktop open: split title: 'Débogueur : ' , exception messageText.
-    window onKey: [:ev | self handleKey: ev].
+    window := self open: split title: 'Débogueur : ' , exception messageText.
     window onClose: [:w | self finish: #abandon].
-    window menuBlock: [{
-      'Reprendre (Ctrl-G)' -> [self proceed].
-      'Redémarrer le cadre (Ctrl-R)' -> [self restart].
-      'Abandonner (Échap)' -> [self abandon].
-      'Inspecter l''exception' -> [Inspector inspect: exception in: desktop]}].
+    window menuBlock: [self contextMenuEntries].
     stackList items: frames.
     analysis text: ([self typeAnalysis] on: Error do: [:e | '']).
     frames isEmpty ifFalse: [stackList selection: 1].
@@ -238,14 +250,5 @@ Object subclass: Debugger [
       sourceView row: line - 1 col: (sourceView lines at: line) size].
     self noteFrameTypes: aContext.
     varList items: aContext variables
-  ]
-  handleKey: ev [
-    | c |
-    c := Key code: ev.
-    (Key ctrl: ev) ifTrue: [
-      c = 103 ifTrue: [self proceed. ^true].
-      c = 114 ifTrue: [self restart. ^true]].
-    c = Key escape ifTrue: [self abandon. ^true].
-    ^false
   ]
 ]

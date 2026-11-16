@@ -277,8 +277,8 @@ View subclass: BrowserBar [
  aller à une adresse ; Ctrl-F rechercher ; menu : supprimer, senders, implementors…
  Il travaille sur un environnement de miroirs (93-mirror.st) : le système vivant par défaut,
  openIn:on: pour un autre (titre « Navigateur : nom »). current = miroir de la classe choisie."
-Object subclass: Browser [
-  | desktop window classList sideList selList source current isMeta env problemList changesTool lastBootstrap
+Application subclass: Browser [
+  | window classList sideList selList source current isMeta env problemList changesTool lastBootstrap
     history navigating frame bar main panes shown lastSearch changesVersion address addressMode typeEdit |
   "volets affichés à l'ouverture (#history #changes #results)"
   DefaultPanes := #().
@@ -288,6 +288,60 @@ Object subclass: Browser [
   ShowTypePragmas := false.
   Browser class >> showTypePragmas [ ^ShowTypePragmas == true ]
   Browser class >> showTypePragmas: aBoolean [ ShowTypePragmas := aBoolean ]
+  Browser class >> appName [ ^'Navigateur de classes' ]
+  Browser class >> appDescription [ ^'classes, méthodes, historique, recherche, modifications du code' ]
+  Browser class >> appCategory [ ^'Développement' ]
+  Browser class >> defineActions: a [
+    | model live act |
+    super defineActions: a.
+    model := [:b | b environment isLive not and: [b environment respondsTo: #verify]].
+    live := [:b | b environment isLive].
+    act := [:n :l :cat :blk | (a name: n label: l do: blk) category: cat; yourself].
+    act value: #accept value: 'Accepter' value: 'Code' value: [:b | b accept].
+    act value: #newMethod value: 'Nouvelle méthode' value: 'Code' value: [:b | b newMethod].
+    act value: #newClass value: 'Nouvelle classe' value: 'Code' value: [:b | b newClass].
+    act value: #removeMethod value: 'Supprimer la méthode' value: 'Code' value: [:b | b removeSelected].
+    act value: #removeClass value: 'Supprimer la classe…' value: 'Code' value: [:b | b removeClassSelected].
+    act value: #fileOut value: 'Enregistrer la classe (fileOut)' value: 'Code' value: [:b | b fileOutCurrent].
+    act value: #senders value: 'Senders' value: 'Code' value: [:b | b searchSenders].
+    act value: #implementors value: 'Implementors' value: 'Code' value: [:b | b searchImplementors].
+    act value: #sendersWindow value: 'Senders (fenêtre)' value: 'Code' value: [:b | b sendersOfSelected].
+    act value: #implementorsWindow value: 'Implementors (fenêtre)' value: 'Code' value: [:b | b implementorsOfSelected].
+    (act value: #verifyModel value: 'Vérifier le modèle' value: 'Modèle' value: [:b | b verifyModel]) visible: model.
+    (act value: #differences value: 'Différences avec le système vivant' value: 'Modèle' value: [:b | b showDifferences]) visible: model.
+    (act value: #bootstrap value: 'Bootstrap (écrire et essayer)…' value: 'Modèle' value: [:b | b bootstrap]) visible: model.
+    (act value: #modelCopy value: 'Copie du système (modèle)' value: 'Modèle' value: [:b | b openModelCopy]) visible: live.
+    (act value: #openChangeset value: 'Ouvrir un changeset…' value: 'Modèle' value: [:b | b openChangeset]) visible: live.
+    act value: #typeCheckClass value: 'Vérifier les types de la classe' value: 'Types' value: [:b | b typeCheckClass].
+    (act value: #typeCheckModel value: 'Vérifier les types du modèle' value: 'Types' value: [:b | b typeCheckModel])
+      visible: [:b | b environment isLive not].
+    act value: #acceptInferredTypes value: 'Accepter les types inférés' value: 'Types' value: [:b | b acceptInferredTypes].
+    (act value: #typePragmas value: 'Montrer les pragmas de types' value: 'Types' value: [:b | b toggleTypePragmas])
+      checked: [:b | Browser showTypePragmas].
+    act value: #back value: 'Précédent' value: 'Navigation' value: [:b | b back].
+    act value: #forward value: 'Suivant' value: 'Navigation' value: [:b | b forward].
+    act value: #goTo value: 'Aller à…' value: 'Navigation' value: [:b | b promptAddress].
+    act value: #search value: 'Rechercher…' value: 'Navigation' value: [:b | b promptSearch].
+    #(#(#history 'Historique') #(#changes 'Modifications') #(#results 'Résultats') #(#types 'Types')) do: [:p |
+      (act value: (#pane , (p at: 1)) asSymbol value: (p at: 2) value: 'Affichage' value: [:b | b paneKey: (p at: 1)])
+        checked: [:b | b isPaneShown: (p at: 1)]].
+    act value: #hidePanes value: 'Tout masquer' value: 'Affichage' value: [:b | b paneNames do: [:n | b hidePane: n]].
+    act value: #openChange value: 'Aller à la modification' value: 'Modifications'
+      value: [:b | b selectedChange ifNotNil: [:e | b openChange: e]].
+    (act value: #changeDiff value: 'Différence' value: 'Modifications' value: [:b | b showChangeDiff])
+      enabled: [:b | b changesPaneFocused].
+    act value: #exportChanges value: 'Enregistrer en changeset…' value: 'Modifications' value: [:b | b exportChanges].
+    act value: #clearChanges value: 'Vider le journal…' value: 'Modifications' value: [:b | b clearChanges].
+    act value: #help value: 'Aide du navigateur' value: 'Aide' value: [:b | b showHelp]
+  ]
+  Browser class >> defineKeys: k [
+    super defineKeys: k.
+    #(#('Ctrl-S' #accept) #('Ctrl-L' #goTo) #('Ctrl-F' #search) #('Alt-,' #back) #('Alt-.' #forward)
+      #('Alt-H' #panehistory) #('Alt-C' #panechanges) #('Alt-F' #paneresults) #('Alt-Y' #panetypes)
+      #('d' #changeDiff)) do: [:p | k bind: (p at: 1) to: (p at: 2)]
+  ]
+  start [ self openIn: desktop on: LiveEnvironment default ]
+  changesPaneFocused [ ^(self isPaneShown: #changes) and: [window focusView == (self pane: #changes) list] ]
   Browser class >> openIn: aDesktop [ ^self openIn: aDesktop on: LiveEnvironment default ]
   Browser class >> openIn: aDesktop on: anEnvironment [ ^aDesktop sync: [self new openIn: aDesktop on: anEnvironment] ]
   environment [ ^env ]
@@ -303,7 +357,7 @@ Object subclass: Browser [
   target [ current isNil ifTrue: [^nil]. ^isMeta ifTrue: [current classSide] ifFalse: [current] ]
   openIn: aDesktop on: anEnvironment [
     | top split |
-    desktop := aDesktop.
+    self attachTo: aDesktop.
     env := anEnvironment.
     isMeta := false.
     classList := ListView new.
@@ -337,8 +391,7 @@ Object subclass: Browser [
     frame := BarFrame new.
     frame bar: bar.
     frame body: main.
-    window := desktop open: frame title: (env isLive ifTrue: ['Navigateur'] ifFalse: ['Navigateur : ' , env name]).
-    window onKey: [:ev | self handleKey: ev].
+    window := self open: frame title: (env isLive ifTrue: ['Navigateur'] ifFalse: ['Navigateur : ' , env name]).
     window menuBlock: [self menuEntries].
     classList items: self hierarchy.
     sideList selection: 1.
@@ -904,39 +957,8 @@ Object subclass: Browser [
   typeText: aMethodMirror [ ^'' ]
   "carte des types du source affiché (bulles : 94-typestools.st) ; nil ici"
   typeMapFor: aString [ ^nil ]
-  menuEntries [
-    | r |
-    r := OrderedCollection new.
-    r add: 'Accepter (Ctrl-S)' -> [self accept];
-      add: 'Nouvelle méthode' -> [self newMethod].
-    r add: 'Nouvelle classe' -> [self newClass].
-    (env isLive not and: [env respondsTo: #verify]) ifTrue: [
-      r add: 'Vérifier le modèle' -> [self verifyModel];
-        add: 'Différences avec le système vivant' -> [self showDifferences];
-        add: 'Bootstrap (écrire et essayer)…' -> [self bootstrap]].
-    r add: 'Vérifier les types de la classe' -> [self typeCheckClass].
-    r add: 'Accepter les types inférés' -> [self acceptInferredTypes];
-      add: ((Browser showTypePragmas ifTrue: ['✓ '] ifFalse: ['  ']) , 'Montrer les pragmas de types') -> [self toggleTypePragmas].
-    env isLive ifFalse: [r add: 'Vérifier les types du modèle' -> [self typeCheckModel]].
-    r add: 'Supprimer la méthode' -> [self removeSelected];
-      add: 'Supprimer la classe…' -> [self removeClassSelected];
-      add: 'Précédent (Alt-,)' -> [self back];
-      add: 'Suivant (Alt-.)' -> [self forward];
-      add: 'Aller à… (Ctrl-L)' -> [self promptAddress];
-      add: 'Rechercher… (Ctrl-F)' -> [self promptSearch];
-      add: 'Senders' -> [self searchSenders];
-      add: 'Implementors' -> [self searchImplementors];
-      add: 'Senders (fenêtre)' -> [self sendersOfSelected];
-      add: 'Implementors (fenêtre)' -> [self implementorsOfSelected];
-      add: 'Affichage ▸' -> self viewEntries;
-      add: 'Modifications ▸' -> self changesEntries;
-      add: 'Enregistrer la classe (fileOut)' -> [self fileOutCurrent];
-      add: 'Aide du navigateur' -> [self showHelp].
-    env isLive ifTrue: [
-      r add: 'Copie du système (modèle)' -> [self openModelCopy];
-        add: 'Ouvrir un changeset…' -> [self openChangeset]].
-    ^r asArray
-  ]
+  "menu contextuel : les actions de l'application"
+  menuEntries [ ^self contextMenuEntries ]
   "problèmes de types ajoutés au message de compilation (94-typestools.st)"
   typeText: aMethodMirror [ ^'' ]
   "modèle de méthode dans le panneau (Ctrl-S l'ajoute à la classe choisie)"
@@ -1007,45 +1029,11 @@ Recherche (Ctrl-F : le champ du haut, en mode recherche ⌕)
     t readOnly: true.
     ^desktop open: t title: 'Aide du navigateur'
   ]
-  "sous-menu des volets (✓ = affiché)"
-  viewEntries [
-    | mark |
-    mark := [:n :l | ((self isPaneShown: n) ifTrue: ['✓ '] ifFalse: ['  ']) , l].
-    ^{(mark value: #history value: 'Historique (Alt-H)') -> [self togglePane: #history].
-      (mark value: #changes value: 'Modifications (Alt-C)') -> [self togglePane: #changes].
-      (mark value: #results value: 'Résultats (Alt-F)') -> [self togglePane: #results].
-      (mark value: #types value: 'Types (Alt-Y)') -> [self togglePane: #types].
-      'Tout masquer' -> [self paneNames do: [:n | self hidePane: n]]}
-  ]
-  changesEntries [
-    ^{'Aller à la modification' -> [self selectedChange ifNotNil: [:e | self openChange: e]].
-      'Différence (d)' -> [self showChangeDiff].
-      'Enregistrer en changeset…' -> [self exportChanges].
-      'Vider le journal…' -> [self clearChanges]}
-  ]
   "Alt-H / Alt-C / Alt-F : affiche le volet et le focalise, ou le cache s'il a déjà le focus"
   paneKey: aSymbol [
     ((self isPaneShown: aSymbol) and: [window focusView == (self pane: aSymbol) list])
       ifTrue: [self hidePane: aSymbol]
       ifFalse: [self focusPane: aSymbol]
   ]
-  handleKey: ev [
-    | c alt ctrl |
-    c := Key code: ev. alt := Key alt: ev. ctrl := Key ctrl: ev.
-    (ctrl and: [c = 115]) ifTrue: [self accept. ^true].
-    (ctrl and: [c = 108]) ifTrue: [self promptAddress. ^true].
-    (ctrl and: [c = 102]) ifTrue: [self promptSearch. ^true].
-    alt ifTrue: [
-      c = 44 ifTrue: [self back. ^true].
-      c = 46 ifTrue: [self forward. ^true].
-      c = 104 ifTrue: [self paneKey: #history. ^true].
-      c = 99 ifTrue: [self paneKey: #changes. ^true].
-      c = 102 ifTrue: [self paneKey: #results. ^true].
-      c = 121 ifTrue: [self paneKey: #types. ^true]].
-    "d dans le volet des modifications : différence"
-    ((Key isPlain: ev) and: [c = 100 and: [(self isPaneShown: #changes) and: [window focusView == (self pane: #changes) list]]])
-      ifTrue: [self showChangeDiff. ^true].
-    ^false
-  ]
-]
 
+]

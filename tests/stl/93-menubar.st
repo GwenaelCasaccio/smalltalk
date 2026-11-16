@@ -97,3 +97,14 @@ Eval [ | s d app line key menu names pal launcher |
   ((d helpText indexOfSubstring: 'Ctrl-S            Enregistrer') > 0) printNl.
   ((d helpText indexOfSubstring: 'Alt-L             Lanceur') > 0) printNl.
   Application unregister: 'Notes' ]
+
+"barre du haut trop étroite : derniers menus remplacés par « … », les fenêtres restent"
+Eval [ | d b segs |
+  d := Desktop on: (Screen width: 60 height: 20).
+  b := Browser openIn: d.
+  segs := d topBarSegments.
+  ((segs select: [:x | (x at: 3) == #menu]) collect: [:x | x at: 5]) asArray printNl.
+  ((segs detect: [:x | (x at: 3) == #window]) at: 5) printNl.
+  ((segs inject: 0 into: [:n :x | n + (x at: 2)]) <= 50) printNl.
+  d handleEvent: (MouseEvent encode: 0 action: 0 x: ((segs detect: [:x | (x at: 5) = ' … ']) at: 1) y: 0 mods: 0).
+  ((d overlay entries collect: [:e | e key]) first: 2) printNl ]

@@ -25,7 +25,7 @@ Ctrl-X Ctrl-S
 nil
 true
 OrderedCollection (Ctrl-X Ctrl-S )
-OrderedCollection ('Ctrl-S #save' 'Ctrl-X Ctrl-S #saveAll' 'Ctrl-X K #never' )
+OrderedCollection ('Ctrl-S #save' 'Ctrl-X Ctrl-S #saveAll' 'Ctrl-X k #never' )
 true
 #handled
 #save
@@ -36,12 +36,12 @@ true
 false
 #pending
 #cancelled
-'Ctrl-X Z : pas de commande'
+'Ctrl-X z : pas de commande'
 #pending
 #cancelled
 #pending
 #handled
-'Ctrl-X K : commande inactive'
+'Ctrl-X k : commande inactive'
 #unbound
 OrderedCollection ('F8' )
 false

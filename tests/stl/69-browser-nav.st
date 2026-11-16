@@ -206,9 +206,9 @@ Eval [
   ((j entries last: 3) collect: [:e | e change label]) asArray printNl.
   (j entries at: j size - 1) change displayText printNl.
   "menus"
-  ((br menuEntries collect: [:a | a key]) includes: 'Affichage ▸') printNl.
-  ((br menuEntries detect: [:a | a key = 'Affichage ▸']) value collect: [:a | a key]) printNl.
-  ((br menuEntries detect: [:a | a key = 'Modifications ▸']) value collect: [:a | a key]) printNl.
+  (br class menuBar includes: 'Affichage') printNl.
+  ((br menuEntriesFor: 'Affichage') collect: [:a | a key]) printNl.
+  ((br menuEntriesFor: 'Modifications') collect: [:a | a key]) printNl.
   br clearChanges.
   typeIn value: 'o'.
   j isEmpty printNl.

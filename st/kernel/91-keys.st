@@ -77,7 +77,8 @@ Object subclass: KeyChord [
   ]
   keyName [
     (self class codeNames at: code ifAbsent: [nil]) ifNotNil: [:k | ^k].
-    (code between: 97 and: 122) ifTrue: [^String with: (Character value: code - 32)].
+    "une lettre seule s'écrit telle quelle (d) ; avec un modificateur, en majuscule (Ctrl-D)"
+    (code between: 97 and: 122) ifTrue: [^String with: (Character value: (mods = 0 ifTrue: [code] ifFalse: [code - 32]))].
     ^String fromCodePoints: (Array with: code)
   ]
   printOn: aStream [
@@ -117,7 +118,7 @@ Object subclass: KeySequence [
 "Commande nommée. Le bloc reçoit la cible de la couche qui l'exécute (bureau, application,
  fenêtre…) ; enabled / checked : blocs [:cible | booléen] (nil : toujours active, jamais cochée)"
 Object subclass: Action [
-  | name label help block enabled checked category shortcut |
+  | name label help block enabled checked category shortcut visible |
   Action class >> name: aSymbol label: aString do: aBlock [ ^self new setName: aSymbol label: aString do: aBlock ]
   Action class >> name: aSymbol label: aString help: helpString do: aBlock [
     ^(self name: aSymbol label: aString do: aBlock) help: helpString; yourself
@@ -133,7 +134,11 @@ Object subclass: Action [
   block [ ^block ]
   enabled: aBlock [ enabled := aBlock ]
   checked: aBlock [ checked := aBlock ]
-  isEnabledFor: aTarget [ ^enabled isNil or: [(enabled value: aTarget) == true] ]
+  "visible : bloc [:cible | booléen] ; une action invisible n'est ni dans les menus, ni dans la palette,
+   ni exécutée par une touche (nil : toujours visible)"
+  visible: aBlock [ visible := aBlock ]
+  isVisibleFor: aTarget [ ^visible isNil or: [(visible value: aTarget) == true] ]
+  isEnabledFor: aTarget [ ^(self isVisibleFor: aTarget) and: [enabled isNil or: [(enabled value: aTarget) == true]] ]
   isCheckedFor: aTarget [ ^checked notNil and: [(checked value: aTarget) == true] ]
   isCheckable [ ^checked notNil ]
   "exécute l'action pour aTarget ; rend vrai si elle a été exécutée (active)"

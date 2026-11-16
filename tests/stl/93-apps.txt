@@ -9,7 +9,7 @@ true
 OrderedCollection (#activated )
 2
 0
-'Ctrl-X R : commande inactive'
+'Ctrl-X r : commande inactive'
 nil
 OrderedCollection (#activated #deactivated )
 'Compteur'
