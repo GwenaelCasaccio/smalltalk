@@ -168,7 +168,7 @@
        (if (int? rcv)
            (prim-return! argc (st-int (int-val rcv)))
            (prim-return! argc (st-int (oop-oid rcv)))))
-      ((= n 93) (gc!) (prim-return! argc (arg! argc 0)))
+      ((= n 93) (gc-full!) (prim-return! argc (arg! argc 0)))
       ((= n 265)
        ; Smalltalk primGcStats : #(collectes µs-total µs-max µs-dernière octets-copiés vivant taille-du-tas
        ; place-libre)

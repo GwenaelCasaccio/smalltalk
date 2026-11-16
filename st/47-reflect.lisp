@@ -118,7 +118,6 @@
     e))
 
 ;  --- déploiement à chaud (prims 185-190)
-(define (heap-next o) (+ o (* 8 (+ 3 (data-words (oop-fmt o) (oop-size o))))))
 
 ; spécification de changement de forme : #(classe noms carte superclasse-ou-nil) ; noms = Array de
 ; Symbol (toutes les variables, héritées comprises), carte = pour chaque nouvelle variable l'indice
@@ -180,26 +179,34 @@
 (define (reshape! specs-in)
   (let ((ri (vec-len st-roots)))
     (root-add! specs-in)
-    (gc!)
+    (gc-full!)
     (let ((r (reshape-collected! (root-get ri))))
       (set-vec-len! st-roots ri)
       r)))
 
+; objets à migrer, relevés avant toute allocation (les nouveaux objets, de la même classe, ne doivent
+; pas être migrés à leur tour) ; vecteur Lisp réutilisé (pas de collecte pendant la migration)
+(define reshape-found 0)
 (define (reshape-collected! specs)
-  (let ((need 0) (o om-base))
-    (while (< o om-free)
+  (let ((need 0) (o (heap-first)))
+    (if (= reshape-found 0) (set! reshape-found (vec-new)))
+    (set-vec-len! reshape-found 0)
+    (while o
       (let ((k (reshape-index specs (load o))))
-        (if (>= k 0) (set! need (+ need (reshape-bytes o (oop-at specs k))))))
-      (set! o (heap-next o)))
-    (if (> (+ om-free need 8192) om-limit)
+        (if (>= k 0)
+            (begin
+              (vec-push! reshape-found o)
+              (set! need (+ need (reshape-bytes o (oop-at specs k)))))))
+      (set! o (heap-after o)))
+    (if (< (gc-free-bytes) (+ need 8192))
         -1
-        (let ((end om-free) (count 0) (i 0))
-          (set! o om-base)
-          (while (< o end)
-            (let ((next (heap-next o)) (k (reshape-index specs (load o))))
-              (if (>= k 0)
-                  (begin (reshape-one! o (oop-at specs k)) (set! count (+ count 1))))
-              (set! o next)))
+        (let ((count 0) (i 0) (j 0))
+          (while (< j (vec-len reshape-found))
+            (let ((x (vec-get reshape-found j)))
+              (reshape-one! x (oop-at specs (reshape-index specs (load x))))
+              (set! count (+ count 1)))
+            (set! j (+ j 1)))
+          (set-vec-len! reshape-found 0)
           (while (< i (oop-size specs))
             (let ((sp (oop-at specs i)))
               (let ((c (oop-at sp 0)))
@@ -210,7 +217,7 @@
                       (oop-at-put! c cls-super (oop-at sp 3))
                       (oop-at-put! (oop-class c) cls-super (oop-class (oop-at sp 3)))))))
             (set! i (+ i 1)))
-          (gc!)
+          (gc-full!)
           (mc-flush!)
           count))))
 
@@ -225,7 +232,7 @@
             (store (+ (oop-at news i) 8) (load (+ (oop-at olds i) 8)))
             (mark-replaced! (oop-at olds i) (oop-at news i))))
       (set! i (+ i 1)))
-    (gc!)
+    (gc-full!)
     (mc-flush!)))
 
 ; objet remplaçable par becomeForward: (pas un SmallInteger, nil, true, false ni une classe)
@@ -823,18 +830,19 @@
        ; Behavior>>primAllInstances : instances (directes) du receveur, après une collecte
        (if (class-obj? rcv)
            (begin
-             (gc!)
-             (let ((k 0) (o om-base))
-               (while (< o om-free)
+             (gc-full!)
+             (let ((k 0) (o (heap-first)))
+               (while o
                  (if (= (load o) (arg! argc 0)) (set! k (+ k 1)))
-                 (set! o (heap-next o)))
+                 (set! o (heap-after o)))
                (gc-ensure! (+ 64 (* 8 k)))
-               (let ((c (arg! argc 0)) (end om-free))
+               ; le tableau rendu peut être alloué n'importe où : il n'est pas compté
+               (let ((c (arg! argc 0)))
                  (let ((r (array-new k)) (j 0))
-                   (set! o om-base)
-                   (while (and (< o end) (< j k))
-                     (if (= (load o) c) (begin (oop-at-put! r j o) (set! j (+ j 1))))
-                     (set! o (heap-next o)))
+                   (set! o (heap-first))
+                   (while (and o (< j k))
+                     (if (and (= (load o) c) (!= o r)) (begin (oop-at-put! r j o) (set! j (+ j 1))))
+                     (set! o (heap-after o)))
                    (prim-return! argc r)))))
            0))
       ((= n 190)

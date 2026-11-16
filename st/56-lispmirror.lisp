@@ -287,11 +287,11 @@
 
 ; --- mémoire : objet Smalltalk qui commence à l'adresse `p` (parcours du tas), ou nil
 (define (lm-object-at p)
-  (let ((o om-base) (r st-nil))
-    (if (and (= (& p 7) 0) (>= p om-base) (< p om-free))
-        (while (<= o p)
+  (let ((o (heap-first)) (r st-nil))
+    (if (and (= (& p 7) 0) (heap-contains? p))
+        (while (and o (= r st-nil))
           (if (= o p) (set! r o))
-          (set! o (+ o (* 8 (+ 3 (data-words (oop-fmt o) (oop-size o))))))))
+          (set! o (heap-after o))))
     r))
 
 ; zone lisible depuis le Smalltalk : globales, chaînes et tas Lisp [0, heap-end)

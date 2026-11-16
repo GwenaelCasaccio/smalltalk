@@ -2,6 +2,23 @@
 ; alors l'adresse de la copie).
 
 (define (root-add! o) (vec-push! st-roots o))
+
+; --- parcours du tas, indépendant de son organisation (le code hors du GC ne lit jamais om-base,
+; om-free…) : (heap-first) = premier objet ou 0, (heap-after o) = objet suivant ou 0 ; un objet alloué
+; pendant un parcours peut être vu ou non (relever d'abord ce qu'on veut modifier) ; (heap-contains? p)
+; = p est dans une zone d'objets ; (gc-full!) = collecte complète ; ensuite tous les objets sont dans
+; [heap-lo, heap-hi) (contigu : clonage d'un monde) ; (gc-image-skips! b) = zones à ne pas écrire dans
+; une image (paires « début fin » ajoutées au tampon)
+(define (heap-next o) (+ o (* 8 (+ 3 (data-words (oop-fmt o) (oop-size o))))))
+(define (heap-first) (if (< om-base om-free) om-base 0))
+(define (heap-after o) (let ((n (heap-next o))) (if (< n om-free) n 0)))
+(define (heap-contains? p) (and (>= p om-base) (< p om-free)))
+(define (gc-full!) (gc!))
+(define (heap-lo) om-base)
+(define (heap-hi) om-free)
+(define (gc-image-skips! b)
+  (sb-putc! b 32) (sb-int! b om-other) (sb-putc! b 32) (sb-int! b (+ om-other om-size))
+  (sb-putc! b 32) (sb-int! b om-free) (sb-putc! b 32) (sb-int! b om-limit))
 (define (root-get i) (vec-get st-roots i))
 
 (define (copy-words dst src n)
@@ -146,21 +163,22 @@
 
 ; --- vérification du tas (débogage) : renvoie le nombre de pointeurs invalides
 (define (heap-verify)
-  (let ((starts (hash-new 0)) (o om-base) (bad 0))
-    (while (< o om-free)
-      (hash-put! starts (- o om-base -8) 1)
-      (set! o (+ o (* 8 (+ 3 (data-words (oop-fmt o) (oop-size o)))))))
-    ; le dernier objet finit exactement à om-free
-    (if (!= o om-free) (begin (print -2) (print (- o om-free)) (set! bad (+ bad 1))))
-    (set! o om-base)
-    (while (< o om-free)
+  (let ((starts (hash-new 0)) (o (heap-first)) (bad 0) (last 0))
+    (while o
+      (hash-put! starts o 1)
+      (set! last o)
+      (set! o (heap-after o)))
+    ; le dernier objet finit exactement à la fin de sa zone
+    (if (and last (!= (heap-next last) om-free)) (begin (print -2) (print (- (heap-next last) om-free)) (set! bad (+ bad 1))))
+    (set! o (heap-first))
+    (while o
       (let ((i 0) (n (if (= (oop-fmt o) fmt-ptr) (oop-size o) 0)))
-        (if (not (hash-has starts (+ (- (load o) om-base) 8)))
-            (begin (print -1) (print (- o om-base)) (print (load o)) (set! bad (+ bad 1))))
+        (if (not (hash-has starts (load o)))
+            (begin (print -1) (print o) (print (load o)) (set! bad (+ bad 1))))
         (while (< i n)
           (let ((v (oop-at o i)))
-            (if (and (not (int? v)) (not (hash-has starts (+ (- v om-base) 8))))
-                (begin (print (- o om-base)) (print i) (print (- v om-base)) (set! bad (+ bad 1)))))
+            (if (and (not (int? v)) (not (hash-has starts v)))
+                (begin (print o) (print i) (print v) (set! bad (+ bad 1)))))
           (set! i (+ i 1))))
-      (set! o (+ o (* 8 (+ 3 (data-words (oop-fmt o) (oop-size o)))))))
+      (set! o (heap-after o)))
     bad))

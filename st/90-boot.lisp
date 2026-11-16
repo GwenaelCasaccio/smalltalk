@@ -59,11 +59,10 @@
     (sys boot-op-load (sb-str b) (sb-len b) 0 0)))
 
 (define (boot-image-save!)
-  (gc!)
+  (gc-full!)
   (let ((b (sb-new)))
     (sb-int! b heap-ptr)
-    (sb-putc! b 32) (sb-int! b om-other) (sb-putc! b 32) (sb-int! b (+ om-other om-size))
-    (sb-putc! b 32) (sb-int! b om-free) (sb-putc! b 32) (sb-int! b om-limit)
+    (gc-image-skips! b)
     (sys boot-op-save (sb-str b) (sb-len b) 0 0)))
 
 (define (st-cli-main!)

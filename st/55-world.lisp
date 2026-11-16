@@ -215,9 +215,9 @@
   (let ((src 0) (srcend 0) (roots 0) (syms 0) (gidx 0) (oroots 0) (osyms 0) (ogidx 0))
     ; source : tas compacté, structures Lisp qui contiennent des objets
     (if srcw (world-enter! srcw))
-    (gc!)
-    (set! src om-base)
-    (set! srcend om-free)
+    (gc-full!)
+    (set! src (heap-lo))
+    (set! srcend (heap-hi))
     (set! roots st-roots)
     (set! syms sym-table)
     (set! gidx glob-index)
