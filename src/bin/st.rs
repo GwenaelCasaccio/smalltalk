@@ -336,9 +336,10 @@ fn run() -> Result<ExitCode, String> {
     srcs.extend(vm::lang::LISP_COMPILER);
     srcs.push(("(pilote)", &driver));
     // mémoire Lisp (cellules) : `heap` (les deux demi-espaces du tas Smalltalk, en octets, tiennent
-    // dans `heap` cellules) plus une marge de 16 Mo (runtime, conteneurs, zone des caches en ligne
-    // du JIT des méthodes) ; allouée paresseusement
-    let cells = (heap + (1 << 21)).max(1 << 23);
+    // dans `heap` cellules) plus une marge de 24 Mo (runtime, conteneurs, zone des caches en ligne
+    // du JIT des méthodes ; 16 Mo ne suffisaient plus pour World fromTemplate: 8388608 sous
+    // --heap 8388608 une fois le noyau grossi) ; allouée paresseusement
+    let cells = (heap + (3 << 20)).max(1 << 23);
     let opts = CompileOptions {
         heap_cells: cells,
         prelude: true,

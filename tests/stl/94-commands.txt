@@ -63,5 +63,5 @@ Eval [ Changes defineClass: 'CmdLog' superclass: 'Object' instVarNames: #('q' ) 
 nil
 'Changeset illisible : ligne 1 : not a Changes command (Eval [ Changes ... ] with literal arguments)'
 true
-'Changeset à ouvrir : '
+'Ouvrir un changeset'
 'Changeset : /cs.st'

@@ -458,11 +458,10 @@ OutlineTool extend [
     base := path isNil
       ifTrue: [outline title , '.' , ext]
       ifFalse: [((path endsWith: '.st') ifTrue: [path copyFrom: 1 to: path size - 3] ifFalse: [path]) , '.' , ext].
-    desktop prompt: 'Exporter vers :' initial: base then: [:p | | failed |
+    desktop chooseNewFile: 'Exporter (' , (OutlineExporter for: aFormat) label , ')' initial: base then: [:p | | failed |
       failed := false.
-      p isEmpty ifFalse: [
-        [outline exportAs: aFormat to: (Fs absolute: p)] on: Error do: [:e | desktop message: 'Erreur : ' , e messageText. failed := true].
-        failed ifFalse: [desktop message: 'Exporté : ' , (Fs absolute: p)]]]
+      [outline exportAs: aFormat to: p] on: Error do: [:e | desktop message: 'Erreur : ' , e messageText. failed := true].
+      failed ifFalse: [desktop message: 'Exporté : ' , p]]
   ]
 ]
 

@@ -229,12 +229,12 @@ Object subclass: TextEditor [
   ]
   saveAs [ self saveAsThen: [] ]
   saveAsThen: aBlock [
-    desktop prompt: 'Enregistrer sous :' initial: (path ifNil: ['']) then: [:p |
-      (p notEmpty and: [self writeTo: (Fs absolute: p)]) ifTrue: [aBlock value]]
+    desktop chooseNewFile: 'Enregistrer sous' initial: path then: [:p |
+      (self writeTo: p) ifTrue: [aBlock value]]
   ]
   open [
     self confirmDiscardThen: [
-      desktop prompt: 'Ouvrir :' initial: '' then: [:p | p isEmpty ifFalse: [self loadFile: (Fs absolute: p)]]]
+      desktop chooseFile: 'Ouvrir' in: (path ifNotNil: [:p | Fs dirname: p]) filter: nil then: [:p | self loadFile: p]]
   ]
   newWindow [ TextEditor openIn: desktop ]
 

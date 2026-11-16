@@ -74,6 +74,24 @@ Il faut un terminal d'au moins 80 colonnes environ. Avec le protocole clavier ki
 - Une erreur dans un outil s'affiche dans la barre d'état ; le bureau continue.
 - Dans la plupart des outils, `?` ou l'entrée « Aide » du menu de la fenêtre affiche les commandes de l'outil.
 
+## Ouvrir et enregistrer des fichiers
+
+Les outils qui ouvrent ou écrivent un fichier (éditeur de texte, plans, changesets du navigateur, export d'un plan, conteneurs, sessions Lisp, profil, base objet) passent tous par la même **boîte de dialogue**, au centre de l'écran : le dossier courant, la liste de ses entrées (`../`, les répertoires, puis les fichiers avec leur taille ; un filtre comme `*.st` selon l'outil), et un champ **Nom**.
+
+| Touche | Action |
+|---|---|
+| (frappe) | écrit dans le champ Nom ; un nom, un chemin relatif au dossier, un chemin absolu ou `~/…` |
+| Entrée (champ) | ouvre / enregistre ; un répertoire y entre ; un motif (`*.txt`) devient le filtre |
+| Tab (champ) | complète le nom ; sans complétion possible, passe à la liste |
+| ↑ ↓ | passent à la liste |
+| Entrée (liste) | entre dans un répertoire, ou choisit le fichier |
+| Retour arrière, ← (liste) | dossier parent |
+| → (liste) | entre dans le répertoire choisi |
+| Ctrl-H | montre ou cache les fichiers cachés |
+| Échap | annule |
+
+À la souris : un clic choisit une entrée (son nom passe dans le champ), un second clic l'ouvre ; la molette fait défiler. Ouvrir un fichier absent, ou enregistrer dans un répertoire absent, est refusé avec un message sur l'avant-dernière ligne ; enregistrer sur un fichier existant demande confirmation (o/n). Pour un répertoire (base objet, nouveau noyau du bootstrap, copie d'une base), Entrée sur un nom vide choisit le dossier affiché.
+
 ## Workspace
 
 **Présentation** : un éditeur de code Smalltalk pour essayer des expressions, avec une zone de sortie.

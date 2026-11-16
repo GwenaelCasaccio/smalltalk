@@ -325,7 +325,7 @@ Object subclass: ChangesTool [
         ^false]
   ]
   saveAs [
-    desktop prompt: 'Enregistrer le changeset sous :' initial: 'changes.st' then: [:p | p isEmpty ifFalse: [self saveTo: p]]
+    desktop chooseNewFile: 'Enregistrer le changeset' initial: 'changes.st' then: [:p | self saveTo: p]
   ]
   saveTo: aPath [
     | p failed |

@@ -708,7 +708,7 @@ Object subclass: WorldTool [
   ]
   forgetNow [ self session forget. self refresh ]
   "charge un fichier source dans le conteneur"
-  loadFile [ self needSession ifTrue: [desktop prompt: 'Charger le fichier :' initial: '' then: [:p | self loadFile: p]] ]
+  loadFile [ self needSession ifTrue: [desktop chooseFile: 'Charger dans le conteneur' in: nil filter: '*.st' then: [:p | self loadFile: p]] ]
   loadFile: aPath [
     | src err |
     err := nil.

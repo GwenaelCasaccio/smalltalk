@@ -189,7 +189,7 @@ Object subclass: ProfileViewer [
   toggleMode [ mode := mode = #tree ifTrue: [#functions] ifFalse: [#tree]. self refresh ]
   toggleSort [ sortBy := sortBy = #self ifTrue: [#inclusive] ifFalse: [#self]. mode := #functions. self refresh ]
   promptWrite [
-    desktop prompt: 'Écrire le profil (callgrind) : ' initial: 'profil.callgrind' then: [:path |
+    desktop chooseNewFile: 'Écrire le profil (callgrind)' initial: 'profil.callgrind' then: [:path |
       [result writeCallgrind: path. data := result data. desktop message: 'Profil écrit : ' , (Fs absolute: path)]
         on: Error do: [:e | desktop message: 'Erreur : ' , e messageText]]
   ]

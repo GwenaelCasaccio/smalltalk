@@ -781,12 +781,12 @@ Object subclass: OutlineTool [
   ]
   saveAs [ self saveAsThen: [] ]
   saveAsThen: aBlock [
-    desktop prompt: 'Enregistrer sous :' initial: (path ifNil: ['']) then: [:p |
-      (p notEmpty and: [self writeTo: (Fs absolute: p)]) ifTrue: [aBlock value]]
+    desktop chooseNewFile: 'Enregistrer le plan sous' initial: path then: [:p |
+      (self writeTo: p) ifTrue: [aBlock value]]
   ]
   open [
     self confirmDiscardThen: [
-      desktop prompt: 'Ouvrir :' initial: '' then: [:p | p isEmpty ifFalse: [self loadFile: (Fs absolute: p)]]]
+      desktop chooseFile: 'Ouvrir un plan' in: (path ifNotNil: [:p | Fs dirname: p]) filter: '*.st' then: [:p | self loadFile: p]]
   ]
   newWindow [ OutlineTool openIn: desktop ]
   confirmDiscardThen: aBlock [

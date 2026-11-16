@@ -126,11 +126,12 @@ Eval [
   ((lt info text indexOfSubstring: 'VM imbriquée') > 0) printNl.
   d handleEvent: $x value.
   (LispSession all includes: sess) printNl.
-  "fichier absent : message"
+  "fichier absent : refusé par la boîte de dialogue, qui reste ouverte"
   d handleEvent: $n value.
   type value: 'absent.lisp'.
   d handleEvent: Key enter.
-  (d message startsWith: 'Erreur') printNl.
+  (d overlay message startsWith: 'Fichier absent') printNl.
+  d handleEvent: Key escape.
   "--- depuis l'éditeur de texte"
   ed := TextEditor openIn: d.
   ed view text: '(print (+ 1 2))'.

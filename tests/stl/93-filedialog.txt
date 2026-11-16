@@ -1,0 +1,34 @@
+'Ouvrir'
+'/fd'
+('../' 'src/' 'a.st                                    1 o' 'b.txt                                   2 o' )
+true
+true
+'/fd/src'
+'/fd'
+'src'
+false
+'Fichier absent : /fd/zz.st'
+true
+'b.txt'
+'/fd/b.txt'
+true
+('../' 'src/' 'a.st                                    1 o' )
+'*.txt'
+'b.txt                                   2 o'
+'/fd/src/c.st'
+(nil nil )
+'/fd'
+'a.st'
+'/fd/nouveau.st'
+'Remplacer a.st ? (o/n)'
+false
+'/fd/a.st'
+'Répertoire absent : /fd/nulle'
+('../' 'src/' )
+'/fd/src'
+'/fd/src'
+true
+true
+'b.txt'
+'b.txt'
+'/fd/b.txt'

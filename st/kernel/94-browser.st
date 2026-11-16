@@ -603,8 +603,8 @@ Object subclass: Browser [
   "écrit les modifications en changeset (commandes Changes, relues par « Ouvrir un changeset… »)"
   exportChanges [
     env journal isEmpty ifTrue: [^desktop message: 'Aucune modification'].
-    desktop prompt: 'Enregistrer les modifications sous :' initial: 'changes.st' then: [:p |
-      p isEmpty ifFalse: [self exportChangesTo: p]]
+    desktop chooseNewFile: 'Enregistrer les modifications (changeset)' initial: 'changes.st' then: [:p |
+      self exportChangesTo: p]
   ]
   exportChangesTo: aPath [
     | err |
@@ -837,8 +837,8 @@ Object subclass: Browser [
    calcul par ToolJob) ; le compte rendu s'ouvre dans une fenêtre"
   bootstrap [
     (env isLive or: [(env respondsTo: #writeTo:) not]) ifTrue: [^desktop message: 'Pas de modèle à écrire'].
-    desktop prompt: 'Répertoire du nouveau noyau :' initial: 'bootstrap' then: [:p |
-      p isEmpty ifFalse: [self bootstrapIn: p]]
+    desktop chooseNewDirectory: 'Répertoire du nouveau noyau' in: nil name: 'bootstrap' then: [:p |
+      self bootstrapIn: p]
   ]
   bootstrapIn: aPath [
     | b |
@@ -957,8 +957,8 @@ Object subclass: Browser [
   ]
   "ouvre un changeset enregistré (commandes Changes) dans un ChangesTool"
   openChangeset [
-    desktop prompt: 'Changeset à ouvrir :' initial: 'changes.st' then: [:p |
-      p isEmpty ifFalse: [ChangesTool openIn: desktop file: p]]
+    desktop chooseFile: 'Ouvrir un changeset' in: nil filter: '*.st' then: [:p |
+      ChangesTool openIn: desktop file: p]
   ]
   "Browser sur une copie du système vivant (les modifications restent dans la copie)"
   openModelCopy [ ^Browser openIn: desktop on: ModelEnvironment fromLive ]

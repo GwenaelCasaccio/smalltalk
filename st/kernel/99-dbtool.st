@@ -72,7 +72,7 @@ Object subclass: DbTool [
         self reload]]
   ]
   backup [
-    desktop prompt: 'Copie vers :' initial: dir , '.copie' then: [:d |
+    desktop chooseNewDirectory: 'Copie de la base vers' in: (Fs dirname: dir) name: (Fs basename: dir) , '.copie' then: [:d |
       self show: ([ObjectDB backup: dir to: d] on: DbError do: [:e | (DbReport title: 'copie') problem: e messageText; yourself])]
   ]
   inspectRoot [ Inspector inspect: db root in: desktop ]
@@ -95,5 +95,5 @@ Object subclass: DbTool [
 
 Eval [
   Desktop registerTool: 'Objets (base)' action: [:d |
-    d prompt: 'Base objet (répertoire) :' initial: Fs cwd then: [:p | DbTool openIn: d dir: p]]
+    d chooseDirectory: 'Base objet (répertoire)' initial: Fs cwd then: [:p | DbTool openIn: d dir: p]]
 ]

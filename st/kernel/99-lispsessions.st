@@ -144,8 +144,8 @@ Object subclass: LispSessionsTool [
     self session isNil ifTrue: [desktop message: 'Choisir une session'. ^false].
     ^true
   ]
-  newLocal [ desktop prompt: 'Fichier Lisp (VM imbriquée) :' initial: '' then: [:p | self open: p remote: false] ]
-  newRemote [ desktop prompt: 'Fichier Lisp (autre processus) :' initial: '' then: [:p | self open: p remote: true] ]
+  newLocal [ desktop chooseFile: 'Fichier Lisp (VM imbriquée)' in: nil filter: '*.lisp' then: [:p | self open: p remote: false] ]
+  newRemote [ desktop chooseFile: 'Fichier Lisp (autre processus)' in: nil filter: '*.lisp' then: [:p | self open: p remote: true] ]
   "nouvelle session sur un fichier ; nil si elle n'a pas pu s'ouvrir (message)"
   open: aPath remote: aBoolean [
     | s err |
