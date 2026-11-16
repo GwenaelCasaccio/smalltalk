@@ -307,9 +307,10 @@ TextUndo subclass: TextUndoBatch [
 ]
 
 View subclass: TextView [
-  | buffer row col goal top left anchorRow anchorCol readOnly onChange version undoStack redoStack typingOpen recording highlight hlOut hlValid hlDirty carets rect altPress tip typeSource typeCache problemMarks |
+  | buffer row col goal top left anchorRow anchorCol readOnly onChange version undoStack redoStack typingOpen recording highlight hlOut hlValid hlDirty carets rect altPress tip typeSource typeCache problemMarks lastClick |
   Clipboard := ''.
   Versions := 0.
+  DoubleClick := 400.
   TextView class >> clipboard [ ^Clipboard ]
   TextView class >> clipboard: aString [ Clipboard := aString ]
   initView [
@@ -855,6 +856,7 @@ View subclass: TextView [
     (ctrl and: [c = 120]) ifTrue: [self cutSelection. ^true].
     (ctrl and: [c = 118]) ifTrue: [self paste. ^true].
     (ctrl and: [c = 107]) ifTrue: [self killLine. ^true].
+    (ctrl and: [(c = 98 or: [c = 109 or: [c = 110]]) and: [(self codeNavigation: c)]]) ifTrue: [^true].
     (alt and: [c = 97]) ifTrue: [self selectAll. ^true].
     readOnly ifTrue: [^false].
     (ctrl and: [c = 122]) ifTrue: [self undo. ^true].
@@ -891,10 +893,18 @@ View subclass: TextView [
       rect isNil ifTrue: [self toggleCaretAt: altPress].
       altPress := nil.
       ^true].
-    (m isPress and: [m isLeft]) ifTrue: [
+    (m isPress and: [m isLeft]) ifTrue: [| now n |
       typingOpen := false.
       self clearCarets.
       self placeCursorX: m x y: m y.
+      "double-clic : le mot ; triple-clic : la ligne (au même endroit, à moins de 400 ms)"
+      now := Delay millisecondClock.
+      n := (lastClick notNil and: [now - (lastClick at: 1) <= TextView doubleClickMs
+              and: [(lastClick at: 2) = row and: [(lastClick at: 3) = col]]])
+        ifTrue: [(lastClick at: 4) + 1] ifFalse: [1].
+      lastClick := Array with: now with: row with: col with: n.
+      n = 2 ifTrue: [self selectWordAtCursor. ^true].
+      n >= 3 ifTrue: [self selectCurrentLine. ^true].
       anchorRow := row. anchorCol := col.
       ^true].
     (m isDrag and: [m isLeft]) ifTrue: [
@@ -1137,6 +1147,37 @@ View subclass: TextView [
   ]
   "Alt-J : sans sélection, le mot sous le curseur ; sinon un curseur de plus sur l'occurrence
    suivante du texte sélectionné (après le dernier curseur, reprise au début)"
+  "bornes (octets) du mot qui contient le curseur ; un caractère seul hors d'un mot"
+  wordBoundsAtCursor [
+    | line a b |
+    line := self currentLine. a := col. b := col.
+    [a > 0 and: [self isWordByte: (line at: a) value]] whileTrue: [a := a - 1].
+    [b < line size and: [self isWordByte: (line at: b + 1) value]] whileTrue: [b := b + 1].
+    (a = b and: [b < line size]) ifTrue: [b := b + 1].
+    ^Array with: a with: b
+  ]
+  selectWordAtCursor [
+    | w |
+    w := self wordBoundsAtCursor.
+    (w at: 1) = (w at: 2) ifTrue: [anchorRow := row. anchorCol := col. ^self].
+    anchorRow := row. anchorCol := w at: 1. col := w at: 2. goal := nil
+  ]
+  TextView class >> doubleClickMs [ ^DoubleClick ]
+  TextView class >> doubleClickMs: n [ DoubleClick := n ]
+  selectCurrentLine [ anchorRow := row. anchorCol := 0. col := self currentLine size. goal := nil ]
+  "texte visé par une commande sur le code (Ctrl-B, Ctrl-M, Ctrl-N) : la sélection, sinon le mot
+   sous le curseur, avec les deux-points d'un mot-clé qui le suivent (at:)"
+  wordOrSelection [
+    | w line b |
+    self hasSelection ifTrue: [^self selectedText trimSeparators].
+    w := self wordBoundsAtCursor.
+    line := self currentLine.
+    b := w at: 2.
+    (b < line size and: [(line at: b + 1) = $:]) ifTrue: [b := b + 1].
+    ^(line copyFrom: (w at: 1) + 1 to: b) trimSeparators
+  ]
+  "Ctrl-B (98), Ctrl-M (109), Ctrl-N (110) : naviguer dans le code (95-codenav.st) ; rien ici"
+  codeNavigation: c [ ^false ]
   selectNextOccurrence [
     | s line a b all last p c |
     self hasSelection ifFalse: [

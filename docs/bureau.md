@@ -74,6 +74,22 @@ Il faut un terminal d'au moins 80 colonnes environ. Avec le protocole clavier ki
 - Une erreur dans un outil s'affiche dans la barre d'état ; le bureau continue.
 - Dans la plupart des outils, `?` ou l'entrée « Aide » du menu de la fenêtre affiche les commandes de l'outil.
 
+## Naviguer dans le code depuis un texte
+
+Dans tous les textes du bureau (éditeur de texte, Workspace, navigateur, débogueur, champs de saisie des outils), sur la sélection, ou à défaut sur le mot sous le curseur (avec les deux-points qui le suivent : `at:`) :
+
+| Touche | Action |
+|---|---|
+| Ctrl-B | ouvre le navigateur sur la classe (`Foo` ; `Foo class` : côté classe) |
+| Ctrl-M | implementors du sélecteur (`frobnicate:`, `#at:put:`, `+`, ou une expression sélectionnée : `a at: 1 put: 100` → `at:put:`) |
+| Ctrl-N | senders du sélecteur (même règle) |
+
+Pour une expression sélectionnée, le sélecteur est celui du message le plus externe de la première instruction : `a at: (b foo: 1) put: 2` → `at:put:`, `x := d at: 3` → `at:`, `a foo bar` → `bar`, `3 + 4 * 5` → `*` ; le receveur peut manquer (`at: 1 put: 100`).
+
+Un double-clic sélectionne un mot, un triple-clic la ligne. Les mêmes commandes sont dans le menu de l'éditeur et du Workspace. Dans l'éditeur de texte, « Nouveau » est passé à Alt-N (Ctrl-N y donne les senders).
+
+**Limite** : sans le protocole clavier kitty (kitty, WezTerm, Ghostty, iTerm2), un terminal envoie le même code pour Ctrl-M et pour Entrée : Ctrl-M y fait un retour à la ligne ; utiliser alors le menu.
+
 ## Ouvrir et enregistrer des fichiers
 
 Les outils qui ouvrent ou écrivent un fichier (éditeur de texte, plans, changesets du navigateur, export d'un plan, conteneurs, sessions Lisp, profil, base objet) passent tous par la même **boîte de dialogue**, au centre de l'écran : le dossier courant, la liste de ses entrées (`../`, les répertoires, puis les fichiers avec leur taille ; un filtre comme `*.st` selon l'outil), et un champ **Nom**.
@@ -239,7 +255,7 @@ La sortie (`Transcript`, `printNl`) apparaît dans la zone du bas et sur le Tran
 
 | Touche | Action |
 |---|---|
-| Ctrl-N, Ctrl-O, Ctrl-S, F12 | nouveau, ouvrir, enregistrer, enregistrer sous |
+| Alt-N, Ctrl-O, Ctrl-S, F12 | nouveau, ouvrir, enregistrer, enregistrer sous |
 | Ctrl-Z, Ctrl-Y | annuler, rétablir (la frappe est regroupée par mot) |
 | Ctrl-F | barre de recherche en haut : chaque frappe cherche ; Entrée ou Ctrl-G passe à la suivante ; Alt-Entrée met un curseur sur chaque occurrence |
 | Ctrl-R | remplacer : o remplacer, n passer, t toutes les suivantes, Échap arrêter |
@@ -251,6 +267,8 @@ La sortie (`Transcript`, `printNl`) apparaît dans la zone du bas et sur le Tran
 | Échap | revenir à un seul curseur |
 | Maj-flèches, Alt-A | sélectionner, tout sélectionner |
 | Ctrl-C, Ctrl-X, Ctrl-V | copier, couper, coller (une ligne par curseur) |
+| double-clic, triple-clic | sélectionner le mot, la ligne |
+| Ctrl-B, Ctrl-M, Ctrl-N | navigateur de la classe, implementors, senders (voir ci-dessous) |
 
 À l'enregistrement d'un fichier `.st` (sauf un plan), ses types sont vérifiés en arrière-plan, sans le charger. Les lignes en cause sont marquées ⚠, et Alt-T ou le survol donnent le message.
 

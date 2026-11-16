@@ -1,0 +1,30 @@
+false
+'hello'
+'Transcript show: hello world'
+false
+false
+'Navigateur'
+NavDemo
+NavDemo class
+'Implementors de #frobnicate: (1)'
+'Senders de #frobnicate: (1)'
+'Pas une classe : zorglub'
+'Aucun sender de #zorglub'
+true
+a at: 1 put: 100 → #at:put:
+at: 1 put: 100 → #at:put:
+a at: (b foo: 1) put: (c bar: 2) → #at:put:
+x := d at: 3 put: 4 → #at:put:
+^self frobnicate: 2 → #frobnicate:
+a foo; bar: 1 → #foo
+a foo bar → #bar
+3 + 4 * 5 → #*
+#at:put: → #at:put:
+at:put: → #at:put:
+frobnicate: → #frobnicate:
+size → #size
+-> → #->
+a at: 1 put: ( → #at:put:
+Transcript show: 'x: y'; cr → #show:
+'Senders de #frobnicate: (1)'
+'Implementors de #useIt (1)'

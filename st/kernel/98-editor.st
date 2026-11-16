@@ -1,4 +1,4 @@
-"Éditeur de texte du bureau (TextEditor). Raccourcis classiques : Ctrl-N nouveau, Ctrl-O ouvrir,
+"Éditeur de texte du bureau (TextEditor). Raccourcis classiques : Alt-N nouveau, Ctrl-O ouvrir,
  Ctrl-S enregistrer, F12 enregistrer sous, Ctrl-A tout sélectionner (Origine = début de ligne),
  Ctrl-C/X/V presse-papiers, Ctrl-Z/Ctrl-Y annuler/rétablir (par mot), Ctrl-F rechercher (barre en
  haut de la fenêtre, InputBar : recherche à chaque frappe, Entrée ou Ctrl-G suivant, Échap ferme),
@@ -125,7 +125,7 @@ Object subclass: TextEditor [
   pathString [ ^path isNil ifTrue: ['Sans titre'] ifFalse: [path] ]
   updateTitle [ window title: self name , (self isModified ifTrue: [' *'] ifFalse: ['']) ]
   menuEntries [
-    ^{'Nouveau (Ctrl-N)' -> [self newWindow].
+    ^{'Nouveau (Alt-N)' -> [self newWindow].
       'Ouvrir… (Ctrl-O)' -> [self open].
       'Enregistrer (Ctrl-S)' -> [self save].
       'Enregistrer sous… (F12)' -> [self saveAs].
@@ -135,6 +135,9 @@ Object subclass: TextEditor [
       'Suivant (Ctrl-G)' -> [self findAgain].
       'Remplacer… (Ctrl-R)' -> [self replace].
       'Aller à la ligne… (Ctrl-L)' -> [self goToLine].
+      'Navigateur de la classe (Ctrl-B)' -> [view codeNavigation: 98].
+      'Implementors (Ctrl-M)' -> [view codeNavigation: 109].
+      'Senders (Ctrl-N)' -> [view codeNavigation: 110].
       (self showsLineNumbers ifTrue: ['Masquer les numéros de ligne'] ifFalse: ['Numéros de ligne']) -> [self toggleLineNumbers].
       'Déboguer ce fichier Lisp' -> [self debugLisp].
       'Fermer (F4)' -> [desktop close: window]}
@@ -147,7 +150,7 @@ Object subclass: TextEditor [
     (Key ctrl: ev) ifTrue: [
       "Ctrl-D : occurrence suivante (comme Alt-J)"
       (c = 100 and: [window focusView == view]) ifTrue: [view selectNextOccurrence. ^true].
-      c = 110 ifTrue: [self newWindow. ^true].
+      "Ctrl-N : senders (navigation dans le code, 95-codenav.st) ; nouveau document : Alt-N"
       c = 111 ifTrue: [self open. ^true].
       c = 115 ifTrue: [self save. ^true].
       c = 102 ifTrue: [self find. ^true].
@@ -155,6 +158,7 @@ Object subclass: TextEditor [
       c = 114 ifTrue: [self replace. ^true].
       c = 108 ifTrue: [self goToLine. ^true]].
     c = (Key function: 12) ifTrue: [self saveAs. ^true].
+    ((Key alt: ev) and: [c = 110]) ifTrue: [self newWindow. ^true].
     ^false
   ]
 

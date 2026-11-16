@@ -158,6 +158,9 @@ Object subclass: Workspace [
       'Print it (Ctrl-P)' -> [self printIt].
       'Inspect it (Ctrl-O)' -> [self inspectIt].
       'Profile it (Alt-P)' -> [self profileIt].
+      'Navigateur de la classe (Ctrl-B)' -> [editor codeNavigation: 98].
+      'Implementors (Ctrl-M)' -> [editor codeNavigation: 109].
+      'Senders (Ctrl-N)' -> [editor codeNavigation: 110].
       'Variables (types)' -> [self showVariables].
       'Effacer la sortie' -> [output text: '']}].
     window focusView: editor.
