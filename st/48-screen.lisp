@@ -8,7 +8,8 @@
 ; 156 String>>primByteIndexOfColumn: (octet de début de la colonne c),
 ; 179 Highlighter class>>primScan:state: (segments de coloration d'une ligne),
 ; 180 Screen>>primRecolor:line:attrs:x:y:skip:width:clip: (attributs des cellules d'une ligne),
-; 252-261 Unicode des String et des Character (voir 47-unicode.lisp).
+; 252-261 Unicode des String et des Character (voir 47-unicode.lisp), 262-264 tampons de texte
+; (préfixe et suffixe communs, positions des sauts de ligne : 96-piecetable.st).
 
 (define scr-width 0)
 (define scr-height 1)
@@ -530,6 +531,37 @@
              (prim-return! argc (if (or (= o rcv) (and (not (int? o)) (= (oop-class o) cls-character)
                                                        (= (oop-at o 0) (oop-at rcv 0))))
                                     st-true st-false))
+             0)))
+      ((or (= n 262) (= n 263))
+       ; String>>primCommonPrefix: s / primCommonSuffix: s : nombre d'octets égaux en tête / en queue
+       (let ((o (arg! argc 1)))
+         (if (and (bytes-obj? rcv) (bytes-obj? o))
+             (let ((a (oop-size rcv)) (b (oop-size o)) (k 0))
+               (let ((m (min a b)))
+                 (if (= n 262)
+                     (while (and (< k m) (= (oop-byte-at rcv k) (oop-byte-at o k))) (set! k (+ k 1)))
+                     (while (and (< k m) (= (oop-byte-at rcv (- a k 1)) (oop-byte-at o (- b k 1)))) (set! k (+ k 1))))
+                 (prim-return! argc (st-int k))))
+             0)))
+      ((= n 264)
+       ; String>>primNewlinesFrom: i to: j : Array des positions (0..) des sauts de ligne des octets i..j
+       (let ((i (arg! argc 1)) (j (arg! argc 2)))
+         (if (and (bytes-obj? rcv) (int? i) (int? j) (>= (int-val i) 1) (<= (int-val j) (oop-size rcv)))
+             (let ((a (- (int-val i) 1)) (e (int-val j)))
+               (let ((cnt (if (< a e) (let ((c 0) (p a))
+                                        (while (< p e)
+                                          (let ((k (mem-find (+ rcv 24 p) (- e p) "\n" 1)))
+                                            (if (< k 0) (set! p e) (begin (set! c (+ c 1)) (set! p (+ p k 1))))))
+                                        c)
+                              0)))
+                 (gc-ensure! (+ 64 (* 8 cnt)))
+                 (let ((s (arg! argc 0)) (arr (array-new cnt)) (p a) (w 0))
+                   (while (< w cnt)
+                     (let ((k (mem-find (+ s 24 p) (- e p) "\n" 1)))
+                       (oop-at-put! arr w (st-int (+ p k)))
+                       (set! p (+ p k 1))
+                       (set! w (+ w 1))))
+                   (prim-return! argc arr))))
              0)))
       ((= n 259)
        ; String>>primCodePointAt: i (octet 1..size) → point de code * 8 + longueur de la séquence

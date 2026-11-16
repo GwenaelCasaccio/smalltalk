@@ -65,7 +65,8 @@ TextBuffer subclass: LineBuffer [
   removeLineAt: r [ lines removeIndex: r + 1 ]
   replaceLinesAt: r count: n with: anArray [
     n timesRepeat: [lines removeIndex: r + 1].
-    anArray reverseDo: [:l | lines add: l beforeIndex: r + 1]
+    anArray reverseDo: [:l | lines add: l beforeIndex: r + 1].
+    lines isEmpty ifTrue: [lines add: '']
   ]
   linesFrom: r count: n [
     | a b |
