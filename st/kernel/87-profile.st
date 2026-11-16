@@ -215,7 +215,7 @@ Object subclass: ProfileNode [
 "Résultat d'un profil : arbre (une racine par processus ; celle du processus profilé ramenée au
  bloc profilé), noms des fonctions, rapport texte, ProfileData (callgrind) et sources."
 Object subclass: ProfileResult [
-  | events objs roots samples total period value names homes sources cmd edges overhead data |
+  | events objs roots samples total period value names homes sources cmd edges overhead data keys |
   ProfileResult class >> events [ ^#('Instr' 'Alloc') ]
   "données brutes de la prim 269 ; aBlock : bloc profilé (nil : tout garder) dans aProcess"
   ProfileResult class >> fromRaw: data block: aBlock process: aProcess [
@@ -376,8 +376,12 @@ Object subclass: ProfileResult [
           caller subtractSelf: cost line: l]]]
   ]
   functionKey: key in: d sources: aSources [ ^self functionFor: (ProfileNode key: key line: 0) in: d sources: aSources ]
+  "clé d'une fonction des données (par son nom)"
+  keyOfName: aName [ self data. ^keys at: aName ifAbsent: [nil] ]
   functionFor: node in: d sources: aSources [
     | m file start |
+    keys isNil ifTrue: [keys := Dictionary new].
+    keys at: (self nameOf: node key) put: node key.
     m := self sourceMethodOf: node key.
     m isNil
       ifTrue: [file := '<runtime>'. start := 0]

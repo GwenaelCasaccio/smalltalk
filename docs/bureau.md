@@ -85,6 +85,7 @@ Il faut un terminal d'au moins 80 colonnes environ. Avec le protocole clavier ki
 | Ctrl-D | do it : exécute la sélection, ou la ligne courante |
 | Ctrl-P | print it : insère le résultat après le code, sélectionné |
 | Ctrl-O ou Alt-I | inspect it : ouvre un inspecteur sur le résultat |
+| Alt-P | profile it : exécute sous le profileur, rapport dans la sortie, fenêtre « Profil » |
 | Ctrl-C | interrompt l'évaluation en cours |
 
 La sortie (`Transcript`, `printNl`) apparaît dans la zone du bas et sur le Transcript du bureau. Chaque Workspace garde ses propres variables d'environnement. Pendant un calcul, le titre devient `Workspace *`. Une erreur ouvre le [débogueur](#débogueur-smalltalk).
@@ -92,6 +93,23 @@ La sortie (`Transcript`, `printNl`) apparaît dans la zone du bas et sur le Tran
 **Limites** : l'éditeur est l'éditeur de texte du bureau (voir [Éditeur de texte](#éditeur-de-texte)) ; il n'y a pas de complétion du code.
 
 **Types** : avant chaque évaluation, le texte évalué est vérifié, sans jamais bloquer l'évaluation. Les variables de la session ont le type de leur valeur, et une variable affectée sans déclaration est suivie. Chaque problème est marqué ⚠ sur sa ligne et recopié dans la sortie. Alt-T, ou le pointeur posé sur un nom, donne le type. Le menu « Variables (types) » liste les variables affectées dans ce Workspace, avec le type et la valeur de chacune.
+
+## Profil
+
+**Présentation** : la fenêtre d'un profil du code Smalltalk (ouverte par « Profile it » du Workspace, ou par `profile show` dans un shell après `profile run: [ … ]`). À gauche les fonctions (méthodes, blocs, primitives, `<GC mineure>`…) avec leur coût propre, leur coût cumulé et leur nombre exact d'appels ; à droite la source de la fonction choisie, chaque ligne précédée de son coût (propre + appels de la ligne), et en bas ses appelés.
+
+**Utilisation** :
+
+| Touche | Action |
+|---|---|
+| t | arbre d'appels / liste des fonctions |
+| s | tri par coût propre / cumulé |
+| Entrée (appelés) | aller à la fonction appelée |
+| w | écrire le profil au format callgrind (avec les sources) |
+| k | ouvrir le profil dans KCachegrind (`kcachegrind`, `qcachegrind` ou `ST_KCACHEGRIND`) |
+| ? | aide |
+
+**Limites** : les coûts viennent d'un échantillonnage (toutes les 10 000 instructions de la VM) ; les nombres d'appels et les coûts des primitives et des collectes sont exacts. Le profil n'est pas mis à jour : il faut en refaire un.
 
 ## Inspecteur
 
