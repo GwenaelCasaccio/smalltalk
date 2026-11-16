@@ -32,6 +32,63 @@
 
 (define (instr-count) (sys 74 0 0 0 0))
 
+;  Comptes exacts (prof-counting) : chaque activation (activate!, stjit-activate!), méthode rapide
+; et primitive réussie compte un arc (méthode appelante, ligne de l'envoi, méthode appelée) dans
+; une table plate ; une primitive y ajoute son coût exact (instructions pendant la primitive, moins
+; celles des échantillons pris dedans (run! imbriqué) et du profileur). Le coût des crochets est
+; retiré de l'échantillon suivant (prof-excl) ; prof-ovh = instructions du profileur au total.
+(define prof-counting 0)
+(define prof-edges 0)
+(define prof-ev 0)
+(define prof-nedges 0)
+(define prof-excl 0)
+(define prof-ovh 0)
+
+(define (pe-get e k) (vec-get prof-ev (+ (* 6 e) k)))
+(define (pe-add! e k v) (vec-set! prof-ev (+ (* 6 e) k) (+ (pe-get e k) v)))
+; arc (appelant, ligne, appelé), créé au premier besoin (clés de moins de 2^19)
+(define (prof-edge! ck line mk)
+  (let ((h (+ (* (+ (* (+ ck 524288) 1048576) (& line 1048575)) 1048576) (+ mk 524288))))
+    (let ((i (hash-get prof-edges h)))
+      (if i
+          (- i 1)
+          (let ((e prof-nedges))
+            (vec-push! prof-ev ck) (vec-push! prof-ev line) (vec-push! prof-ev mk)
+            (vec-push! prof-ev 0) (vec-push! prof-ev 0) (vec-push! prof-ev 0)
+            (set! prof-nedges (+ e 1))
+            (hash-put! prof-edges h (+ e 1))
+            e)))))
+(define (prof-hook-end! t0)
+  (let ((d (- (instr-count) t0)))
+    (set! prof-excl (+ prof-excl d))
+    (set! prof-ovh (+ prof-ovh d))))
+; arc du contexte actif (ip-pc juste après l'envoi) vers m
+(define (prof-edge-to! m)
+  (let ((c (oop-at ip-ctx c-method)))
+    (prof-edge! (prof-key c) (prof-line c (- ip-pc 1)) (prof-key m))))
+; activation de m (méthode, bloc, méthode rapide) depuis le contexte actif
+(define (prof-call! m)
+  (if (not world-cur)
+      (let ((t0 (instr-count)))
+        (pe-add! (prof-edge-to! m) 3 1)
+        (prof-hook-end! t0))))
+; primitive p de la méthode m : exécutée (rend le résultat de do-prim!), comptée si elle réussit
+(define (prof-prim! m p argc)
+  (if (or world-cur (and (>= p prim-block-value) (<= p (+ prim-block-value 4))))
+      (do-prim! p argc)
+      (let ((t0 (instr-count)))
+        (let ((e (prof-edge-to! m)))
+          (prof-hook-end! t0)
+          (let ((s0 prof-total) (o0 prof-ovh) (t1 (instr-count)))
+            (let ((r (do-prim! p argc)))
+              (let ((t2 (instr-count)))
+                (if r
+                    (begin
+                      (pe-add! e 3 1)
+                      (pe-add! e 4 (max 0 (- (- (- t2 t1) (- prof-total s0)) (- prof-ovh o0))))))
+                (prof-hook-end! t2)
+                r)))))))
+
 ; --- run! imbriqués (st-send, st-run-method) : quand le profileur tourne, l'appelant est noté
 ; (rang dans st-roots de son contexte, pc, rang de son processus) pour relier les piles ; sinon un
 ; seul mot -1
@@ -124,7 +181,8 @@
     ; tick déjà en attente au retour du relevé précédent (relevé plus long que la période) : ignoré,
     ; ses instructions iront à l'échantillon suivant
     (if (< (- t0 prof-last) (/ prof-period 2)) (return 0))
-    (let ((w (- t0 prof-last)))
+    (let ((w (max 0 (- (- t0 prof-last) prof-excl))))
+      (set! prof-excl 0)
       (set! prof-samples (+ prof-samples 1))
       (set! prof-total (+ prof-total w))
       (set-vec-len! prof-frames 0)
@@ -148,11 +206,18 @@
           (pn-set! s 5 (+ (pn-get s 5) w))))
       ; tranche réarmée après l'échantillon (le tick suivant compte depuis la fin du relevé)
       (set-quantum st-tick-period)
-      (set! prof-last (instr-count)))))
+      (set! prof-last (instr-count))
+      (set! prof-ovh (+ prof-ovh (- prof-last t0))))))
 
 ; --- marche, arrêt (prims 267, 268)
-(define (prof-start! period)
+(define (prof-start! period counts)
   (set! prof-period (max 100 period))
+  (if (= prof-ev 0) (set! prof-ev (vec-new)))
+  (set-vec-len! prof-ev 0)
+  (set! prof-nedges 0)
+  (set! prof-edges (hash-new 0))
+  (set! prof-excl 0)
+  (set! prof-ovh 0)
   (if (= prof-nodes 0) (set! prof-nodes (vec-new)))
   (if (= prof-frames 0) (set! prof-frames (vec-new)))
   (set-vec-len! prof-nodes 0)
@@ -164,17 +229,25 @@
   (set! prof-samples 0)
   (set! prof-total 0)
   (set! prof-on 1)
+  (set! prof-counting counts)
   (st-retune!)
   (set! prof-last (instr-count)))
 (define (prof-stop!)
   (set! prof-on 0)
+  (set! prof-counting 0)
   (st-retune!))
 
-; prim 269 : #(objets nœuds échantillons total période), nœuds = 6 entiers par nœud
-; [clé ligne parent instructions octets 0]
+; prim 269 : #(objets nœuds échantillons total période arcs instructions-du-profileur), nœuds =
+; 6 entiers par nœud [clé ligne parent instructions octets 0], arcs = 6 entiers par arc [appelant
+; ligne appelé nombre instructions octets]
 (define (prof-data-array)
-  (gc-ensure! (+ 256 (* 8 (+ prof-nobjs (* 6 prof-nnodes)))))
-  (let ((r (array-new 5)) (objs (array-new prof-nobjs)) (nodes (array-new (* 6 prof-nnodes))) (i 0))
+  (gc-ensure! (+ 512 (* 8 (+ prof-nobjs (* 6 prof-nnodes) (* 6 prof-nedges)))))
+  (let ((r (array-new 7)) (objs (array-new prof-nobjs)) (nodes (array-new (* 6 prof-nnodes)))
+        (edges (array-new (* 6 prof-nedges))) (i 0))
+    (while (< i (* 6 prof-nedges))
+      (ctx-at-put! edges i (st-int (vec-get prof-ev i)))
+      (set! i (+ i 1)))
+    (set! i 0)
     (copy-elements! objs 0 prof-objs 0 prof-nobjs)
     (while (< i prof-nnodes)
       (let ((b (* 6 i)))
@@ -190,16 +263,19 @@
     (oop-at-put! r 2 (st-int prof-samples))
     (oop-at-put! r 3 (st-int prof-total))
     (oop-at-put! r 4 (st-int prof-period))
+    (oop-at-put! r 5 edges)
+    (oop-at-put! r 6 (st-int prof-ovh))
     r))
 
 (define (run-prim9! n argc)
   (cond
     ((= n 267)
-     ; Profiler class>>primStart: période (instructions de la VM) ; refusé dans un monde
-     (let ((p (arg! argc 1)))
-       (if (or world-cur (not (int? p)) (< (int-val p) 1))
+     ; Profiler class>>primStart: période (instructions de la VM) counts: comptes exacts ;
+     ; refusé dans un monde
+     (let ((p (arg! argc 1)) (c (arg! argc 2)))
+       (if (or world-cur (not (int? p)) (< (int-val p) 1) (and (!= c st-true) (!= c st-false)))
            0
-           (begin (prof-start! (int-val p)) (prim-return! argc (arg! argc 0))))))
+           (begin (prof-start! (int-val p) (= c st-true)) (prim-return! argc (arg! argc 0))))))
     ((= n 268) (if world-cur 0 (begin (prof-stop!) (prim-return! argc (arg! argc 0)))))
     ((= n 269)
      (if (or world-cur (= prof-nodes 0))

@@ -13,6 +13,7 @@ Object subclass: ProfileCall [
   count [ ^count ]
   costs [ ^costs ]
   addCount: n [ count := count + n ]
+  setCount: n [ count := n ]
   addCosts: anArray [ 1 to: costs size do: [:i | costs at: i put: (costs at: i) + (anArray at: i)] ]
   printOn: aStream [ aStream nextPutAll: 'call '; print: callee name; nextPutAll: ' x'; print: count ]
 ]
@@ -35,6 +36,12 @@ Object subclass: ProfileFunction [
     | c |
     c := selfCosts at: l ifAbsent: [selfCosts at: l put: (Array new: nevents withAll: 0)].
     1 to: nevents do: [:i | c at: i put: (c at: i) + (anArray at: i)]
+  ]
+  "coût propre de la ligne l diminué (sans descendre sous 0)"
+  subtractSelf: anArray line: l [
+    | c |
+    c := selfCosts at: l ifAbsent: [^self].
+    1 to: nevents do: [:i | c at: i put: ((c at: i) - (anArray at: i) max: 0)]
   ]
   "appel depuis la ligne l vers aFunction (créé au premier besoin)"
   callTo: aFunction line: l [
@@ -208,7 +215,7 @@ Object subclass: ProfileNode [
 "Résultat d'un profil : arbre (une racine par processus ; celle du processus profilé ramenée au
  bloc profilé), noms des fonctions, rapport texte, ProfileData (callgrind) et sources."
 Object subclass: ProfileResult [
-  | events objs roots samples total period value names homes sources cmd |
+  | events objs roots samples total period value names homes sources cmd edges overhead data |
   ProfileResult class >> events [ ^#('Instr' 'Alloc') ]
   "données brutes de la prim 269 ; aBlock : bloc profilé (nil : tout garder) dans aProcess"
   ProfileResult class >> fromRaw: data block: aBlock process: aProcess [
@@ -218,6 +225,7 @@ Object subclass: ProfileResult [
     | nodes n flat |
     events := self class events.
     objs := data at: 1. samples := data at: 3. total := data at: 4. period := data at: 5.
+    edges := data at: 6. overhead := data at: 7.
     names := Dictionary new. homes := IdentityDictionary new. cmd := 'st'.
     n := events size.
     nodes := data at: 2.
@@ -267,6 +275,19 @@ Object subclass: ProfileResult [
   ]
   events [ ^events ]
   roots [ ^roots ]
+  "arcs exacts : Array plat de 6 entiers [appelant ligne appelé nombre instructions octets]
+   (vide sans comptes exacts)"
+  edges [ ^edges ]
+  "instructions du profileur lui-même (relevés, comptes), non comptées dans le total"
+  overhead [ ^overhead ]
+  "nombre exact d'activations de la fonction de ce nom (comptes exacts), ou nil"
+  callsTo: aName [
+    | n |
+    edges isEmpty ifTrue: [^nil].
+    n := 0.
+    1 to: edges size by: 6 do: [:i | (self nameOf: (edges at: i + 2)) = aName ifTrue: [n := n + (edges at: i + 3)]].
+    ^n
+  ]
   samples [ ^samples ]
   period [ ^period ]
   "instructions de la VM attribuées (premier événement)"
@@ -321,15 +342,37 @@ Object subclass: ProfileResult [
   ]
 
   "--- données (callgrind) : sources = ProfileSources ou nil (lignes relatives aux méthodes)"
-  data [ ^self dataWithSources: sources ]
+  data [ ^data ifNil: [data := self dataWithSources: sources] ]
   dataWithSources: aSources [
     | d n |
     d := ProfileData events: events.
     d cmd: cmd.
     n := events size.
     roots do: [:r | self addNode: r to: d sources: aSources n: n].
+    self applyEdgesTo: d sources: aSources.
     ^d
   ]
+  "comptes exacts : le nombre de chaque appel remplacé par le compte exact ; une primitive (coût
+   exact) devient le coût propre de sa méthode, retiré de la ligne qui l'appelle (où les
+   échantillons l'avaient rangé)"
+  applyEdgesTo: d sources: aSources [
+    | seen |
+    seen := IdentitySet new.
+    1 to: edges size by: 6 do: [:i | | caller callee call l cost |
+      caller := d functionNamed: (self nameOf: (edges at: i)).
+      caller isNil ifFalse: [
+        callee := self functionKey: (edges at: i + 2) in: d sources: aSources.
+        l := self fileLine: (edges at: i + 1) of: caller base: (self lineBaseOf: (self sourceMethodOf: (edges at: i))).
+        call := caller callTo: callee line: l.
+        (seen includes: call) ifFalse: [seen add: call. call setCount: 0].
+        call addCount: (edges at: i + 3).
+        cost := {edges at: i + 4. edges at: i + 5}.
+        (cost anySatisfy: [:v | v > 0]) ifTrue: [
+          call addCosts: cost.
+          callee addSelf: cost line: callee line.
+          caller subtractSelf: cost line: l]]]
+  ]
+  functionKey: key in: d sources: aSources [ ^self functionFor: (ProfileNode key: key line: 0) in: d sources: aSources ]
   functionFor: node in: d sources: aSources [
     | m file start |
     m := self sourceMethodOf: node key.
@@ -380,6 +423,7 @@ Object subclass: ProfileResult [
     | path |
     path := Fs absolute: aPath.
     sources := ProfileSources for: self in: path , '.sources'.
+    data := nil.
     sources write.
     Fs write: path with: (self dataWithSources: sources) callgrindText.
     ^path
@@ -394,15 +438,10 @@ Object subclass: ProfileResult [
   ]
   pad: s to: n [ ^s size >= n ifTrue: [s] ifFalse: [(String new: n - s size withAll: $ ) , s] ]
   "fonctions par coût propre décroissant : Associations nom -> coût"
+  "fonctions par coût propre décroissant (primitives comprises) : Associations nom -> coût"
   selfCosts [
-    | d r |
-    d := Dictionary new.
-    roots do: [:r | r do: [:node | | k |
-      k := self nameOf: node key.
-      d at: k put: (d at: k ifAbsent: [0]) + ((node selfTotal: events size) at: 1)]].
-    r := OrderedCollection new.
-    d keysAndValuesDo: [:k :v | r add: k -> v].
-    ^r asArray sort: [:a :b | a value >= b value]; yourself
+    ^(self data functions asArray collect: [:f | f name -> (f selfTotal at: 1)])
+      sort: [:a :b | a value >= b value]; yourself
   ]
   reportString [ ^self reportTop: 20 threshold: 10 ]
   "top : nombre de fonctions ; threshold : pour mille du total en dessous duquel un nœud de l'arbre
@@ -414,9 +453,11 @@ Object subclass: ProfileResult [
       nextPutAll: ' instructions (période '; print: period; nextPutAll: ')'; nl.
     s nextPutAll: 'Coût propre :'; nl.
     (self selfCosts copyFrom: 1 to: (top min: self selfCosts size)) do: [:a |
-      a value > 0 ifTrue: [
-        s nextPutAll: (self pad: (self percent: a value) to: 9); nextPutAll: (self pad: a value printString to: 12);
-          nextPutAll: '  '; nextPutAll: a key; nl]].
+      a value > 0 ifTrue: [| c |
+        s nextPutAll: (self pad: (self percent: a value) to: 9); nextPutAll: (self pad: a value printString to: 12).
+        c := self callsTo: a key.
+        s nextPutAll: (self pad: (c isNil ifTrue: [''] ifFalse: [c printString , ' x']) to: 11).
+        s nextPutAll: '  '; nextPutAll: a key; nl]].
     s nextPutAll: 'Arbre :'; nl.
     roots do: [:r | self printNode: r on: s depth: 0 threshold: threshold].
     ^s contents
@@ -485,17 +526,20 @@ CompiledMethod extend [ profileLines [ ^lines ] ]
 
 "Profileur par échantillonnage : Profiler spyOn: [ … ] → ProfileResult"
 Object subclass: Profiler [
-  Profiler class >> primStart: n [ <primitive: 267> ^self error: 'profiler unavailable here' ]
+  Profiler class >> primStart: n counts: aBoolean [ <primitive: 267> ^self error: 'profiler unavailable here' ]
   Profiler class >> primStop [ <primitive: 268> ^self ]
   Profiler class >> primData [ <primitive: 269> ^nil ]
   Profiler class >> isRunning [ <primitive: 270> ^false ]
   "période d'échantillonnage en instructions de la VM (≈ 100 µs)"
   Profiler class >> defaultPeriod [ ^10000 ]
   Profiler class >> spyOn: aBlock [ ^self spyOn: aBlock period: self defaultPeriod ]
-  Profiler class >> spyOn: aBlock period: n [
+  Profiler class >> spyOn: aBlock period: n [ ^self spyOn: aBlock period: n counts: true ]
+  "counts : nombre exact des appels et coût exact des primitives (le programme va plus lentement ;
+   leur coût n'est pas compté)"
+  Profiler class >> spyOn: aBlock period: n counts: aBoolean [
     | v r |
     self isRunning ifTrue: [^self error: 'profiler already running'].
-    self primStart: n.
+    self primStart: n counts: aBoolean.
     [v := aBlock value] ensure: [self primStop].
     r := ProfileResult fromRaw: self primData block: aBlock process: Processor activeProcess.
     r value: v.

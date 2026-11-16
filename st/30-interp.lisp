@@ -158,6 +158,7 @@
 ; active `m` avec `argc` arguments et le receveur au sommet de la pile courante ;
 ; `closure` est le BlockClosure activé (nil pour une méthode)
 (define (activate! m argc closure)
+  (if prof-counting (prof-call! m))
   (let ((rcv (oop-at ip-ctx (- ip-sp (+ argc 1)))) (base (- ip-sp argc)))
     (set! ip-sp (- base 1))
     (ctx-save!)
@@ -240,8 +241,8 @@
           (send-dnu! sel argc rcv)
           (let ((p (meth-prim m)))
             (cond ((= p 0) (activate! m argc st-nil))
-                  ((< p 0) (quick! p argc rcv))
-                  ((do-prim! p argc) 0)
+                  ((< p 0) (if prof-counting (prof-call! m)) (quick! p argc rcv))
+                  ((if prof-counting (prof-prim! m p argc) (do-prim! p argc)) 0)
                   (else (activate! m argc st-nil))))))))
 
 ; contexte dont `d` niveaux englobent le contexte actif

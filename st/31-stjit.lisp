@@ -149,8 +149,8 @@
               (send-dnu! sel argc rcv)
               (let ((p (meth-prim m)))
                 (cond ((= p 0) (stjit-activate! m argc))
-                      ((< p 0) (quick! p argc rcv))
-                      ((do-prim! p argc) 0)
+                      ((< p 0) (if prof-counting (prof-call! m)) (quick! p argc rcv))
+                      ((if prof-counting (prof-prim! m p argc) (do-prim! p argc)) 0)
                       (else (activate! m argc st-nil))))))
         (send! sel argc super))
     (if (and (!= ip-ctx c) (= ip-code stjit-trap) (not run-done) (< stjit-nest stjit-max-nest)
@@ -165,6 +165,7 @@
 ; par ctx-alloc (recyclé ou alloué), arguments copiés d'un bloc, compte du JIT, contexte chargé ;
 ; mêmes effets qu'activate!
 (define (stjit-activate! m argc)
+  (if prof-counting (prof-call! m))
   (let ((base (- ip-sp argc))
         (nt (+ (int-val (oop-at m m-nargs)) (int-val (oop-at m m-ntemps)))))
     (let ((n (+ c-fixed (+ nt (int-val (oop-at m m-stack)))))

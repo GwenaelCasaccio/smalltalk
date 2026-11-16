@@ -13,7 +13,7 @@ Object subclass: PFib [
   both [ ^(self fib: 18) + ((1 to: 3) inject: 0 into: [:a :i | a + (self loop: 2000)]) ]
 ]
 PFib class extend [ make [ ^self new ] ]
-Eval [ | r names sc text d fib loop data src lines |
+Eval [ | r names sc text d fib loop data src lines c |
   r := Profiler spyOn: [PFib make both] period: 2000.
   r value printNl.
   (r samples > 50) printNl.
@@ -56,5 +56,22 @@ Eval [ | r names sc text d fib loop data src lines |
   ((lines at: (r data functionNamed: 'PFib class>>make') line) startsWith: 'PFib class >> make') printNl.
   "chaque ligne coûteuse de fib: est dans son corps"
   ((r data functionNamed: 'PFib>>fib:') selfCosts keys allSatisfy: [:l | (lines at: l) notEmpty]) printNl.
+  "comptes exacts : appels de chaque méthode, primitives avec leur coût"
+  (r callsTo: 'PFib>>fib:') printNl.
+  (r callsTo: 'PFib>>loop:') printNl.
+  (r callsTo: 'PFib>>both') printNl.
+  (r callsTo: '[] in PFib>>both') printNl.
+  d := r data.
+  fib := d functionNamed: 'PFib>>fib:'.
+  ((fib calls detect: [:c | c callee == fib]) count = 8360) printNl.
+  loop := d functionNamed: 'PFib>>loop:'.
+  c := loop calls detect: [:x | x callee name = 'SmallInteger>>\\'] ifNone: [nil].
+  c isNil ifTrue: [c := loop calls detect: [:x | x callee name endsWith: '>>\\']].
+  c count printNl.
+  ((c costs at: 1) > 0) printNl.
+  ((c callee selfTotal at: 1) = (c costs at: 1)) printNl.
+  "le total ne change pas : le coût de la primitive est retiré de la ligne qui l'appelle"
+  ((d totals at: 1) <= r total) printNl.
+  ((r reportString indexOfSubstring: '8361 x') > 0) printNl.
   "un do-it chargé d'un fichier n'a pas de source : pas de fichier écrit"
   (Fs exists: '/prof/out.cg.sources/doits.st') printNl ]

@@ -4,7 +4,8 @@ Object subclass: PFib [
   loop: k [ | s | s := 0. 1 to: k do: [:i | s := s + (i \\ 7)]. ^s ]
 ]
 Object subclass: ProfRaw [
-  ProfRaw class >> primStart: p [ <primitive: 267> ^self error: 'start' ]
+  ProfRaw class >> primStart: p [ ^self primStart: p counts: false ]
+  ProfRaw class >> primStart: p counts: c [ <primitive: 267> ^self error: 'start' ]
   ProfRaw class >> primStop [ <primitive: 268> ^self error: 'stop' ]
   ProfRaw class >> primData [ <primitive: 269> ^nil ]
   ProfRaw class >> primIsOn [ <primitive: 270> ^false ]
