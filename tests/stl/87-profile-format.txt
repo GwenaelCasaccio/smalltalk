@@ -1,0 +1,40 @@
+(555 24 )
+(500 24 )
+(1245 24 )
+17
+9
+('F>>fib:' '<prim 1 +>' 'UndefinedObject>>doit' )
+# callgrind format
+version: 1
+creator: st-profiler
+cmd: fib.st
+positions: line
+events: Instr Alloc
+summary: 555 24
+
+fl=(1) doit.st
+fn=(1) UndefinedObject>>doit
+1 10
+cfl=(2) F.st
+cfn=(2) F>>fib:
+calls=1 3
+2 900 24
+
+fl=(2)
+fn=(2)
+3 200
+4 300 24
+cfl=(2)
+cfn=(2)
+calls=8 3
+4 700
+cfl=(3) <runtime>
+cfn=(3) <prim 1 +>
+calls=9 0
+4 45
+
+fl=(3)
+fn=(3)
+0 45
+
+totals: 555 24

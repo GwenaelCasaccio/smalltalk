@@ -1361,6 +1361,7 @@ impl Vm {
                 Ok(self.lisp_compile(&src, &args))
             }
             fs::CODE_SIZE => Ok(self.code.len() as i64),
+            fs::INSTR_COUNT => Ok(self.instructions() as i64),
             fs::CODE_APPEND => {
                 let b = self.mem.read_bytes(p1, l1)?;
                 Ok(self.code_append(&b))

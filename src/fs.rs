@@ -203,6 +203,9 @@ pub const STAT_ALL: u64 = 72;
 /// d'une dizaine par entrée) : pour chaque nom (triés), le nom puis les champs de `STAT_ALL`, tous
 /// terminés par un octet nul ; une entrée disparue entre-temps est sautée.
 pub const READDIR_STAT: u64 = 73;
+/// Instructions de la VM exécutées depuis sa création (`Vm::instructions`, exact sous le JIT) :
+/// le statut lui-même (profileur Smalltalk, st/57-profile.lisp). Traitée par la VM.
+pub const INSTR_COUNT: u64 = 74;
 /// Champs de `STAT_ALL` pour `path`, ajoutés à `out` ; statut négatif si `path` n'existe pas.
 fn stat_fields<F: Fs + ?Sized>(fs: &mut F, path: &str, out: &mut Vec<u8>) -> i64 {
     let p = path.as_bytes();

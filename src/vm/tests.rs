@@ -1550,6 +1550,22 @@ fn code_read_returns_encoded_instructions_within_bounds() {
 }
 
 #[test]
+fn instr_count_returns_the_instructions_executed_so_far() {
+    // sys = 6 instructions (5 empilements + Sys, compté) : la première lecture vaut 6 ; entre deux
+    // lectures, 2 Nop + les 6 de la seconde
+    let code = [
+        sys(fs::INSTR_COUNT, 0, 0, 0, 0),
+        vec![Nop, Nop],
+        sys(fs::INSTR_COUNT, 0, 0, 0, 0),
+        vec![Halt],
+    ]
+    .concat();
+    let mut v = vm(code);
+    v.run().unwrap();
+    assert_eq!(v.stack(), [6, 14]);
+}
+
+#[test]
 fn debug_info_is_absent_unless_set() {
     let code = [sys(fs::DEBUG_INFO, 0, 0, 0, 0), sys(fs::FETCH, 300, 8, 0, 0), vec![Halt]].concat();
     let mut v = vm(code.clone());
