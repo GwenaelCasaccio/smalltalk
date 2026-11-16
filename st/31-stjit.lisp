@@ -280,7 +280,7 @@
     (sj-lead! 0 1)
     (while (and ok (< pc len))
       (set! op (sj-byte pc))
-      (if (or (>= op op-count) (= op op-irq-return) (= op op-discard-return) (= op op-return-home))
+      (if (or (>= op op-count) (= op op-irq-return) (= op op-discard-return))
           (set! ok 0)
           (begin
             (set! n (+ pc (op-length op)))
@@ -303,7 +303,9 @@
                         ((or (= op op-return-top) (= op op-return-self) (= op op-block-return))
                          (if (< n len) (sj-lead! n 1))
                          (set! d -1))
-                        ((or (= op op-send) (= op op-super-send) (= op op-send-arith))
+                        ; retour non local : maison morte = envoi de cannotReturn:, dont la
+                        ; valeur revient au BLOCK_RETURN qui suit (point de reprise)
+                        ((or (= op op-send) (= op op-super-send) (= op op-send-arith) (= op op-return-home))
                          (if (< n len) (sj-lead! n 2))))))
             (set! pc n))))
     ok))
@@ -408,6 +410,12 @@
            (sj! " (let ((v ") (sj-val! (- d 1)) (sj! "))") (sj-sync! next (- d 1)) (sj! " (finish-return! v) (return 1))") 1)
           ((= op op-return-self)
            (sj-sync! next d) (sj! " (finish-return! s) (return 1)") 1)
+          ; retour non local : par l'interpréteur (pile écrite, ip-pc sur le BLOCK_RETURN qui suit) ;
+          ; le contexte actif change toujours (maison, nonLocalReturn: ou cannotReturn:)
+          ((= op op-return-home)
+           (sj-flush! d)
+           (sj-sync! next d)
+           (sj! " (op-h-return-home) (return 1)") 1)
           ((= op op-jump)
            (sj-flush! d)
            (sj-sync! (sj-addr (+ pc 1)) d) 1)

@@ -1,7 +1,8 @@
 "JIT des méthodes Smalltalk (st/31-stjit.lisp) : seuil 1, chaque méthode est traduite en code de la
  VM dès sa deuxième activation ; mêmes résultats que l'interpréteur : arithmétique (chemin rapide,
  débordement, repli par envoi), comparaisons fusionnées avec les sauts, blocs et variables
- englobantes, variables d'instance et globales, super, cascades, exceptions et ensure:, pile
+ englobantes, variables d'instance et globales, super, cascades, exceptions et ensure:, retours
+ non locaux, pile
  d'appels et lignes du débogueur, processus préemptés dans une boucle compilée, collectes pendant
  le code compilé, méthode redéfinie"
 Object subclass: JitCell [
@@ -25,6 +26,9 @@ Object subclass: JitCell [
   ]
   alloc: n [ | t | t := 0. 1 to: n do: [:i | t := t + (Array new: 10) size]. ^t ]
   answer [ ^1 ]
+  find: x in: coll [ coll do: [:e | e = x ifTrue: [^e * 2]]. ^nil ]
+  nlrEnsure: log [ [#(1 2) do: [:e | ^e]] ensure: [log add: #nlr]. ^0 ]
+  escaper [ ^[:v | ^v] ]
 ]
 Object subclass: JitNum [
   + y [ ^100 ]
@@ -56,6 +60,11 @@ Eval [
   2 timesRepeat: [(c ens: log) printNl].
   log asArray printNl.
   2 timesRepeat: [JitSub new answer printNl. (JitSub new mix: 7) printNl].
+  "retours non locaux depuis le code compilé : direct, à travers ensure:, maison morte reprise"
+  log := OrderedCollection new.
+  3 timesRepeat: [{c find: 3 in: #(1 2 3 4). c find: 9 in: #(1 2). c nlrEnsure: log.
+    [c escaper value: 5] on: BlockCannotReturn do: [:x | x resume: #repris]} printNl].
+  log asArray printNl.
   "pile d'appels : lignes exactes depuis le code compilé"
   2 timesRepeat: [
     frames := [c fail: 3. nil] on: Error do: [:x | x debugFrames].

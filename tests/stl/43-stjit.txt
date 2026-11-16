@@ -37,6 +37,10 @@ OrderedCollection (1 2 )
 1014
 42
 1014
+(6 nil 1 #repris )
+(6 nil 1 #repris )
+(6 nil 1 #repris )
+(#nlr #nlr #nlr )
 OrderedCollection ('JitCell>>fail::2' 'JitCell>>fail::3' 'JitCell>>fail::3' 'JitCell>>fail::3' )
 OrderedCollection ('JitCell>>fail::2' 'JitCell>>fail::3' 'JitCell>>fail::3' 'JitCell>>fail::3' )
 200000
