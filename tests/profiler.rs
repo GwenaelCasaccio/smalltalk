@@ -70,3 +70,34 @@ fn a_handmade_profile_is_read_by_callgrind_annotate() {
     }
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+const FIB: &str = "Object subclass: PFib [
+  fib: n [
+    n < 2 ifTrue: [^n].
+    ^(self fib: n - 1) + (self fib: n - 2)
+  ]
+]
+Eval [ | r |
+  r := Profiler spyOn: [PFib new fib: 20] period: 5000.
+  r value printNl.
+  r writeCallgrind: (Fs getenv: 'PROFILE_OUT') ]
+";
+
+#[test]
+fn a_real_profile_and_its_sources_are_annotated() {
+    let dir = temp_dir("fib");
+    let out = run_st(&dir, &["--no-image"], FIB);
+    assert_eq!(out, "6765\n");
+    let file = dir.join("out.callgrind");
+    let text = std::fs::read_to_string(&file).unwrap();
+    assert!(text.contains(") PFib>>fib:\n"), "{text}");
+    let src = std::fs::read_to_string(dir.join("out.callgrind.sources/PFib.st")).unwrap();
+    assert!(src.contains("fib: n ["), "{src}");
+    if let Some(a) = annotate(&file) {
+        assert!(a.contains("PFib>>fib:"), "{a}");
+        // sources trouvées par leur chemin absolu : le corps de fib: annoté
+        assert!(a.contains("Auto-annotated source"), "{a}");
+        assert!(a.contains("^(self fib: n - 1) + (self fib: n - 2)"), "{a}");
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}

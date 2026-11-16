@@ -155,3 +155,350 @@ Object subclass: CallgrindWriter [
       out nl]
   ]
 ]
+
+"Arbre d'appels d'un profil : un nœud par chemin (clé de la fonction, ligne de l'appel dans le
+ parent), coûts propres par ligne de la fonction, fils"
+Object subclass: ProfileNode [
+  | key line parent children selfLines count |
+  ProfileNode class >> key: k line: l [ ^self new setKey: k line: l ]
+  setKey: k line: l [ key := k. line := l. children := OrderedCollection new. selfLines := Dictionary new. count := 0 ]
+  key [ ^key ]
+  line [ ^line ]
+  parent [ ^parent ]
+  parent: p [ parent := p ]
+  children [ ^children ]
+  "ligne (relative à la méthode) -> coûts propres"
+  selfLines [ ^selfLines ]
+  "appels exacts reçus par ce chemin (0 : inconnu)"
+  count [ ^count ]
+  count: n [ count := n ]
+  childKey: k line: l [
+    ^children detect: [:c | c key = k and: [c line = l]] ifNone: [| c |
+      c := ProfileNode key: k line: l.
+      c parent: self.
+      children add: c.
+      c]
+  ]
+  addSelf: costs line: l [
+    | a |
+    a := selfLines at: l ifAbsent: [selfLines at: l put: (Array new: costs size withAll: 0)].
+    1 to: costs size do: [:i | a at: i put: (a at: i) + (costs at: i)]
+  ]
+  selfTotal: n [
+    | t |
+    t := Array new: n withAll: 0.
+    selfLines do: [:a | 1 to: n do: [:i | t at: i put: (t at: i) + (a at: i)]].
+    ^t
+  ]
+  total: n [
+    | t |
+    t := self selfTotal: n.
+    children do: [:c | | s | s := c total: n. 1 to: n do: [:i | t at: i put: (t at: i) + (s at: i)]].
+    ^t
+  ]
+  "ajoute une copie de l'arbre aNode (mêmes clés) sous ce nœud"
+  merge: aNode [
+    aNode selfLines keysAndValuesDo: [:l :a | self addSelf: a line: l].
+    count := count + aNode count.
+    aNode children do: [:c | (self childKey: c key line: c line) merge: c]
+  ]
+  do: aBlock [ aBlock value: self. children do: [:c | c do: aBlock] ]
+]
+
+"Résultat d'un profil : arbre (une racine par processus ; celle du processus profilé ramenée au
+ bloc profilé), noms des fonctions, rapport texte, ProfileData (callgrind) et sources."
+Object subclass: ProfileResult [
+  | events objs roots samples total period value names homes sources cmd |
+  ProfileResult class >> events [ ^#('Instr' 'Alloc') ]
+  "données brutes de la prim 269 ; aBlock : bloc profilé (nil : tout garder) dans aProcess"
+  ProfileResult class >> fromRaw: data block: aBlock process: aProcess [
+    ^self new setRaw: data block: aBlock process: aProcess
+  ]
+  setRaw: data block: aBlock process: aProcess [
+    | nodes n flat |
+    events := self class events.
+    objs := data at: 1. samples := data at: 3. total := data at: 4. period := data at: 5.
+    names := Dictionary new. homes := IdentityDictionary new. cmd := 'st'.
+    n := events size.
+    nodes := data at: 2.
+    flat := Array new: nodes size // 6.
+    flat at: 1 put: (ProfileNode key: (nodes at: 1) line: 0).
+    2 to: flat size do: [:i | | b k p |
+      b := (i - 1) * 6.
+      k := nodes at: b + 1.
+      p := flat at: (nodes at: b + 3) + 1.
+      k = 0
+        ifTrue: [p addSelf: {nodes at: b + 4. nodes at: b + 5} line: (nodes at: b + 2)]
+        ifFalse: [| c |
+          c := ProfileNode key: k line: (nodes at: b + 2).
+          c parent: p.
+          p children add: c.
+          flat at: i put: c]].
+    roots := OrderedCollection new.
+    (flat at: 1) children do: [:proc |
+      (aBlock notNil and: [proc key = -6 or: [(self objectAt: proc key) == aProcess]])
+        ifTrue: [self addBlockRoot: aBlock under: proc]
+        ifFalse: [roots add: proc]].
+    total := (roots inject: 0 into: [:a :r | a + ((r total: n) at: 1)])
+  ]
+  "les chemins du processus profilé qui passent par le bloc, réunis sous une seule racine"
+  addBlockRoot: aBlock under: proc [
+    | key root |
+    key := objs indexOf: aBlock method.
+    key = 0 ifTrue: [^self].
+    root := ProfileNode key: key line: 0.
+    proc do: [:node |
+      (node key = key and: [((self ancestorsOf: node) anySatisfy: [:a | a key = key]) not])
+        ifTrue: [root merge: node]].
+    roots addFirst: root
+  ]
+  node: aNode hasAncestorKey: k [
+    | p |
+    p := aNode parent.
+    [p notNil] whileTrue: [p key = k ifTrue: [^true]. p := p parent].
+    ^false
+  ]
+  ancestorsOf: node [
+    | r p |
+    r := OrderedCollection new.
+    p := node parent.
+    [p notNil] whileTrue: [r add: p. p := p parent].
+    ^r
+  ]
+  events [ ^events ]
+  roots [ ^roots ]
+  samples [ ^samples ]
+  period [ ^period ]
+  "instructions de la VM attribuées (premier événement)"
+  total [ ^total ]
+  value [ ^value ]
+  value: v [ value := v ]
+  cmd: aString [ cmd := aString ]
+  objectAt: key [ ^(key > 0 and: [key <= objs size]) ifTrue: [objs at: key] ifFalse: [nil] ]
+
+  "--- noms"
+  nameOf: key [ ^names at: key ifAbsent: [names at: key put: (self computeNameOf: key)] ]
+  computeNameOf: key [
+    | o |
+    key = -6 ifTrue: [^'<processus principal>'].
+    key < 0 ifTrue: [^'<runtime ' , key printString , '>'].
+    o := self objectAt: key.
+    (o isKindOf: Process) ifTrue: [^'<processus ' , (o name isNil ifTrue: [key printString] ifFalse: [o name asString]) , '>'].
+    (o isKindOf: CompiledMethod) ifFalse: [^'<?>'].
+    o selector isNil ifTrue: [| h | h := self homeOf: o. ^'[] in ' , (h isNil ifTrue: ['?'] ifFalse: [self methodLabel: h key: (objs indexOf: h)])].
+    ^self methodLabel: o key: key
+  ]
+  methodLabel: m key: key [
+    | owner |
+    owner := m methodClass.
+    (m selector = #doit and: [owner == UndefinedObject or: [m source notNil and: [m selector = #doit]]])
+      ifTrue: [^'doit ' , key printString].
+    ^(owner isNil ifTrue: ['?'] ifFalse: [owner printString]) , '>>' , m selector
+  ]
+  "méthode qui contient le bloc aMethod (parmi les fonctions du profil, puis dans sa classe)"
+  homeOf: aMethod [
+    ^homes at: aMethod ifAbsent: [homes at: aMethod put: (self findHomeOf: aMethod)]
+  ]
+  findHomeOf: aMethod [
+    | found c |
+    found := objs detect: [:o | (o isKindOf: CompiledMethod) and: [o selector notNil and: [self method: o contains: aMethod]]] ifNone: [nil].
+    found isNil ifFalse: [^found].
+    c := aMethod methodClass.
+    c isNil ifTrue: [^nil].
+    c selectorsAndMethodsDo: [:s :m | (self method: m contains: aMethod) ifTrue: [^m]].
+    ^nil
+  ]
+  method: m contains: aBlockMethod [
+    m allLiteralsDo: [:l | l == aBlockMethod ifTrue: [^true]].
+    ^false
+  ]
+  "méthode dont la source porte la fonction (elle-même, ou la méthode englobante d'un bloc)"
+  sourceMethodOf: key [
+    | o |
+    o := self objectAt: key.
+    (o isKindOf: CompiledMethod) ifFalse: [^nil].
+    ^o selector isNil ifTrue: [self homeOf: o] ifFalse: [o]
+  ]
+
+  "--- données (callgrind) : sources = ProfileSources ou nil (lignes relatives aux méthodes)"
+  data [ ^self dataWithSources: sources ]
+  dataWithSources: aSources [
+    | d n |
+    d := ProfileData events: events.
+    d cmd: cmd.
+    n := events size.
+    roots do: [:r | self addNode: r to: d sources: aSources n: n].
+    ^d
+  ]
+  functionFor: node in: d sources: aSources [
+    | m file start |
+    m := self sourceMethodOf: node key.
+    m isNil
+      ifTrue: [file := '<runtime>'. start := 0]
+      ifFalse: [
+        aSources isNil
+          ifTrue: [file := self fileNameOf: m. start := 1]
+          ifFalse: [file := aSources fileOf: m. start := aSources lineOf: m]].
+    ^d function: (self nameOf: node key) file: file line: start
+  ]
+  fileNameOf: aMethod [
+    | c |
+    c := aMethod methodClass.
+    (c isNil or: [aMethod selector = #doit]) ifTrue: [^'doits.st'].
+    ^(c isMeta ifTrue: [c instanceClass name] ifFalse: [c name]) asString , '.st'
+  ]
+  "première ligne relative d'une méthode : 1 (en-tête), sauf un do-it chargé d'un fichier, dont
+   les lignes sont celles du fichier"
+  lineBaseOf: m [
+    | ls b |
+    (m isNil or: [m selector ~= #doit]) ifTrue: [^1].
+    ls := m profileLines.
+    ls isNil ifTrue: [^1].
+    b := nil.
+    2 to: ls size by: 2 do: [:i | b := b isNil ifTrue: [ls at: i] ifFalse: [b min: (ls at: i)]].
+    ^b isNil ifTrue: [1] ifFalse: [b max: 1]
+  ]
+  fileLine: rel of: f base: b [ ^f line = 0 ifTrue: [0] ifFalse: [f line + ((rel - b) max: 0)] ]
+  addNode: node to: d sources: aSources n: n [
+    | f b |
+    f := self functionFor: node in: d sources: aSources.
+    b := self lineBaseOf: (self sourceMethodOf: node key).
+    node selfLines keysAndValuesDo: [:l :c | f addSelf: c line: (self fileLine: l of: f base: b)].
+    node children do: [:c | | g call |
+      g := self functionFor: c in: d sources: aSources.
+      call := f callTo: g line: (self fileLine: c line of: f base: b).
+      call addCount: (c count max: 1).
+      "un appel récursif (la fonction est déjà sur le chemin) : son coût est déjà compté par l'appel
+       le plus externe"
+      (self node: c hasAncestorKey: c key) ifFalse: [call addCosts: (c total: n)].
+      self addNode: c to: d sources: aSources n: n]
+  ]
+  callgrindText [ ^self data callgrindText ]
+  "écrit le profil au format callgrind dans aPath et les sources des méthodes profilées dans
+   aPath , '.sources' (chemins absolus dans le fichier : KCachegrind les affiche annotées)"
+  writeCallgrind: aPath [
+    | path |
+    path := Fs absolute: aPath.
+    sources := ProfileSources for: self in: path , '.sources'.
+    sources write.
+    Fs write: path with: (self dataWithSources: sources) callgrindText.
+    ^path
+  ]
+
+  "--- rapport"
+  percent: v [
+    | p |
+    total = 0 ifTrue: [^'  0.0 %'].
+    p := v * 1000 // total.
+    ^((p // 10) printString: 10) , '.' , (p \\ 10) printString , ' %'
+  ]
+  pad: s to: n [ ^s size >= n ifTrue: [s] ifFalse: [(String new: n - s size withAll: $ ) , s] ]
+  "fonctions par coût propre décroissant : Associations nom -> coût"
+  selfCosts [
+    | d r |
+    d := Dictionary new.
+    roots do: [:r | r do: [:node | | k |
+      k := self nameOf: node key.
+      d at: k put: (d at: k ifAbsent: [0]) + ((node selfTotal: events size) at: 1)]].
+    r := OrderedCollection new.
+    d keysAndValuesDo: [:k :v | r add: k -> v].
+    ^r asArray sort: [:a :b | a value >= b value]; yourself
+  ]
+  reportString [ ^self reportTop: 20 threshold: 10 ]
+  "top : nombre de fonctions ; threshold : pour mille du total en dessous duquel un nœud de l'arbre
+   n'est pas montré"
+  reportTop: top threshold: threshold [
+    | s |
+    s := WriteStream on: (String new: 1024).
+    s nextPutAll: 'Profil : '; print: samples; nextPutAll: ' échantillons, '; print: total;
+      nextPutAll: ' instructions (période '; print: period; nextPutAll: ')'; nl.
+    s nextPutAll: 'Coût propre :'; nl.
+    (self selfCosts copyFrom: 1 to: (top min: self selfCosts size)) do: [:a |
+      a value > 0 ifTrue: [
+        s nextPutAll: (self pad: (self percent: a value) to: 9); nextPutAll: (self pad: a value printString to: 12);
+          nextPutAll: '  '; nextPutAll: a key; nl]].
+    s nextPutAll: 'Arbre :'; nl.
+    roots do: [:r | self printNode: r on: s depth: 0 threshold: threshold].
+    ^s contents
+  ]
+  printNode: node on: s depth: d threshold: threshold [
+    | t |
+    t := (node total: events size) at: 1.
+    (total > 0 and: [t * 1000 // total < threshold]) ifTrue: [^self].
+    s nextPutAll: (self pad: (self percent: t) to: 9); nextPutAll: '  '.
+    d timesRepeat: [s nextPutAll: '  '].
+    s nextPutAll: (self nameOf: node key).
+    (node line > 0 and: [d > 0]) ifTrue: [s nextPutAll: ' (ligne '; print: node line; nextPutAll: ')'].
+    s nl.
+    (node children asArray sort: [:a :b | ((a total: 1) at: 1) >= ((b total: 1) at: 1)]; yourself)
+      do: [:c | self printNode: c on: s depth: d + 1 threshold: threshold]
+  ]
+  printOn: aStream [ aStream nextPutAll: 'a ProfileResult ('; print: samples; nextPutAll: ' échantillons)' ]
+]
+
+"Sources des méthodes profilées, un fichier par classe (doits.st pour les do-its), pour que
+ KCachegrind montre le code annoté : chaque méthode commence à une ligne connue"
+Object subclass: ProfileSources [
+  | result dir files starts texts |
+  ProfileSources class >> for: aResult in: aDir [ ^self new setResult: aResult dir: aDir ]
+  setResult: aResult dir: aDir [
+    result := aResult. dir := aDir.
+    files := IdentityDictionary new. starts := IdentityDictionary new. texts := Dictionary new.
+    aResult roots do: [:r | r do: [:node | | m | m := aResult sourceMethodOf: node key. m isNil ifFalse: [self add: m]]]
+  ]
+  add: m [
+    | name s |
+    (starts includesKey: m) ifTrue: [^self].
+    "sans source (do-it chargé d'un fichier, méthode d'amorçage) : pas de fichier"
+    m source isNil ifTrue: [^self].
+    name := result fileNameOf: m.
+    s := texts at: name ifAbsent: [texts at: name put: (OrderedCollection with: '"' , name , ' : sources des méthodes profilées"')].
+    s add: ''.
+    starts at: m put: s size + 1.
+    files at: m put: dir , '/' , name.
+    (self headerOf: m) linesWithFinal do: [:l | s add: l]
+  ]
+  headerOf: m [
+    | c |
+    c := m methodClass.
+    (c notNil and: [c isMeta]) ifTrue: [^c instanceClass name asString , ' class >> ' , m sourceString].
+    ^m sourceString
+  ]
+  fileOf: m [ ^files at: m ifAbsent: [result fileNameOf: m] ]
+  lineOf: m [ ^starts at: m ifAbsent: [1] ]
+  dir [ ^dir ]
+  fileNames [ ^texts keys asArray sort; yourself ]
+  textOf: aName [
+    | s |
+    s := WriteStream on: (String new: 1024).
+    (texts at: aName) do: [:l | s nextPutAll: l; nl].
+    ^s contents
+  ]
+  write [
+    (Fs exists: dir) ifFalse: [Fs mkdir: dir].
+    texts keysDo: [:name | Fs write: dir , '/' , name with: (self textOf: name)]
+  ]
+]
+
+BlockClosure extend [ method [ ^method ] ]
+CompiledMethod extend [ profileLines [ ^lines ] ]
+
+"Profileur par échantillonnage : Profiler spyOn: [ … ] → ProfileResult"
+Object subclass: Profiler [
+  Profiler class >> primStart: n [ <primitive: 267> ^self error: 'profiler unavailable here' ]
+  Profiler class >> primStop [ <primitive: 268> ^self ]
+  Profiler class >> primData [ <primitive: 269> ^nil ]
+  Profiler class >> isRunning [ <primitive: 270> ^false ]
+  "période d'échantillonnage en instructions de la VM (≈ 100 µs)"
+  Profiler class >> defaultPeriod [ ^10000 ]
+  Profiler class >> spyOn: aBlock [ ^self spyOn: aBlock period: self defaultPeriod ]
+  Profiler class >> spyOn: aBlock period: n [
+    | v r |
+    self isRunning ifTrue: [^self error: 'profiler already running'].
+    self primStart: n.
+    [v := aBlock value] ensure: [self primStop].
+    r := ProfileResult fromRaw: self primData block: aBlock process: Processor activeProcess.
+    r value: v.
+    ^r
+  ]
+]
