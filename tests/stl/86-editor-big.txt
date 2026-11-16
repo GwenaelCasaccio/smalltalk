@@ -27,3 +27,16 @@ false
 'remplacé'
 true
 (34 0 )
+40
+0
+'ligne 6 E'
+true
+true
+'ligne 6 E'
+11
+11
+'# é'
+true
+($> $> $> $> $l )
+3
+true

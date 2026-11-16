@@ -291,6 +291,19 @@ Object subclass: TextUndo [
   versionAfter [ ^versionAfter ]
   "frappe ajoutée au même groupe"
   extendTo: lines after: a version: v [ newLines := lines. after := a. versionAfter := v ]
+  isBatch [ ^false ]
+]
+
+"plusieurs modifications de lignes éparses annulées ensemble (remplacer partout) ; jamais étendue
+ par la frappe"
+TextUndo subclass: TextUndoBatch [
+  | parts |
+  TextUndoBatch class >> parts: anArray before: b after: a versions: v0 and: v1 [
+    ^(self row: -1 old: #() new: #() before: b after: a versions: v0 and: v1) setParts: anArray
+  ]
+  setParts: anArray [ parts := anArray ]
+  parts [ ^parts ]
+  isBatch [ ^true ]
 ]
 
 View subclass: TextView [
@@ -481,38 +494,45 @@ View subclass: TextView [
    octet) dans le texte actuel) pour lesquelles aBlock value: ligne value: octet est vrai ; le
    curseur va après le dernier remplacement ; renvoie le nombre de remplacements"
   replaceAll: s with: t where: aBlock [
-    | first last count endCol |
+    | hits p rows parts last endCol before v0 count |
     (readOnly or: [s isEmpty]) ifTrue: [^0].
-    first := nil.
-    0 to: buffer lineCount - 1 do: [:k | | line from j |
-      line := buffer lineAt: k.
-      from := 1.
-      [(j := line indexOfSubstring: s startingAt: from) > 0] whileTrue: [
-        (aBlock value: k value: j - 1) ifTrue: [first isNil ifTrue: [first := k]. last := k].
-        from := j + s size]].
-    first isNil ifTrue: [^0].
-    count := 0.
+    "occurrences par la recherche du tampon (fenêtres pour une PieceTable), pas ligne par ligne"
+    hits := OrderedCollection new.
+    p := Array with: 0 with: 0.
+    [(p := self find: s fromRow: (p at: 1) col: (p at: 2) wrap: false) notNil] whileTrue: [
+      (aBlock value: (p at: 1) value: (p at: 2)) ifTrue: [hits add: p].
+      p := Array with: (p at: 1) with: (p at: 2) + s size].
+    hits isEmpty ifTrue: [^0].
+    count := hits size.
     typingOpen := false.
     anchorRow := nil.
-    self record: first to: last typing: false during: [
-      first to: last do: [:k | | line from out j |
-        line := buffer lineAt: k.
-        from := 1.
-        out := WriteStream on: (String new: line size + 16).
-        [(j := line indexOfSubstring: s startingAt: from) > 0] whileTrue: [
-          out nextPutAll: (line copyFrom: from to: j - 1).
-          (aBlock value: k value: j - 1)
-            ifTrue: [
-              out nextPutAll: t.
-              count := count + 1.
-              k = last ifTrue: [endCol := out contents size]]
-            ifFalse: [out nextPutAll: s].
-          from := j + s size].
-        out nextPutAll: (line copyFrom: from to: line size).
-        self setLine: k to: out contents].
-      row := last. col := endCol. goal := nil.
-      self scrollToCursor.
-      self changed].
+    before := Array with: row with: col.
+    v0 := self version.
+    "une ligne réécrite par ligne touchée ; l'annulation ne garde que celles-là (TextUndoBatch)"
+    rows := OrderedCollection new.
+    hits do: [:h | (rows isEmpty or: [rows last first ~= (h at: 1)]) ifTrue: [rows add: (OrderedCollection with: (h at: 1))]. rows last add: (h at: 2)].
+    parts := OrderedCollection new.
+    rows do: [:e | | k line out from |
+      k := e first.
+      line := buffer lineAt: k.
+      out := WriteStream on: (String new: line size + 16).
+      from := 1.
+      (e copyFrom: 2 to: e size) do: [:c |
+        out nextPutAll: (line copyFrom: from to: c).
+        out nextPutAll: t.
+        from := c + s size + 1].
+      endCol := out contents size.
+      out nextPutAll: (line copyFrom: from to: line size).
+      parts add: (TextUndo row: k old: (Array with: line) new: (Array with: out contents) before: nil after: nil versions: nil and: nil).
+      self setLine: k to: out contents].
+    last := rows last first.
+    row := last. col := endCol. goal := nil.
+    self scrollToCursor.
+    self changed.
+    recording == false ifFalse: [
+      self undoStack add: (TextUndoBatch parts: parts asArray before: before after: (Array with: row with: col) versions: v0 and: self version).
+      undoStack size > 500 ifTrue: [undoStack removeFirst].
+      self redoStack removeAll].
     ^count
   ]
   "début de la sélection, ou le curseur : #(ligne octet)"
@@ -574,7 +594,7 @@ View subclass: TextView [
     (readOnly or: [self canUndo not]) ifTrue: [^false].
     u := undoStack removeLast.
     self clearCarets.
-    self replaceLinesAt: u row count: u newLines size with: u oldLines.
+    self applyUndo: u.
     anchorRow := nil.
     self row: (u before at: 1) col: (u before at: 2).
     version := u versionBefore.
@@ -588,7 +608,7 @@ View subclass: TextView [
     (readOnly or: [self canRedo not]) ifTrue: [^false].
     u := redoStack removeLast.
     self clearCarets.
-    self replaceLinesAt: u row count: u oldLines size with: u newLines.
+    self applyRedo: u.
     anchorRow := nil.
     self row: (u after at: 1) col: (u after at: 2).
     version := u versionAfter.
@@ -596,6 +616,16 @@ View subclass: TextView [
     typingOpen := false.
     self notifyChange.
     ^true
+  ]
+  applyUndo: u [
+    u isBatch
+      ifTrue: [u parts reverseDo: [:p | self applyUndo: p]]
+      ifFalse: [self replaceLinesAt: u row count: u newLines size with: u oldLines]
+  ]
+  applyRedo: u [
+    u isBatch
+      ifTrue: [u parts do: [:p | self applyRedo: p]]
+      ifFalse: [self replaceLinesAt: u row count: u oldLines size with: u newLines]
   ]
   "lignes (première, dernière) touchées par la sélection, ou la ligne du curseur"
   editRows [
@@ -1128,15 +1158,13 @@ View subclass: TextView [
   ]
   "un curseur (avec sa sélection) sur chaque occurrence de s ; rend leur nombre"
   selectAllOccurrences: s [
-    | all k i |
+    | all p |
     (s isEmpty or: [s includes: (Character value: 10)]) ifTrue: [^0].
     all := OrderedCollection new.
-    0 to: buffer lineCount - 1 do: [:r | | line |
-      i := 1.
-      line := buffer lineAt: r.
-      [(k := line indexOfSubstring: s startingAt: i) > 0] whileTrue: [
-        all add: {r. k - 1 + s size. r. k - 1. nil}.
-        i := k + s size]].
+    p := Array with: 0 with: 0.
+    [(p := self find: s fromRow: (p at: 1) col: (p at: 2) wrap: false) notNil] whileTrue: [
+      all add: {p at: 1. (p at: 2) + s size. p at: 1. p at: 2. nil}.
+      p := Array with: (p at: 1) with: (p at: 2) + s size].
     all isEmpty ifTrue: [^0].
     rect := nil.
     self setCarets: all asArray primary: all first.

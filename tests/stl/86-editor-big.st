@@ -2,7 +2,7 @@
  lignes, tout supprimer et annuler, enregistrement par morceaux (droits gardés, fichier temporaire
  renommé, relu ensuite), enregistrer sous, fichier changé sur le disque. Seuils réduits."
 Eval [
-  | s d ed nl type ctrl text pt |
+  | s d ed nl type ctrl text pt t0 |
   nl := String with: (Character value: 10).
   s := Screen width: 70 height: 16.
   d := Desktop on: s.
@@ -85,6 +85,37 @@ Eval [
   "recherche dans le gros fichier"
   ed := TextEditor openIn: d file: 'gros.txt'.
   (ed view find: 'ligne 33 ' fromRow: 0 col: 0 wrap: false) printNl.
+  d forceClose: ed window.
+
+  "remplacer partout (annulation : seules les lignes touchées), une sélection par occurrence,
+   sélection verticale, numéros de ligne"
+  ed := TextEditor openIn: d file: 'gros.txt'.
+  t0 := ed view text.
+  (ed view replaceAll: 'é' with: 'E' fromRow: 0 col: 0) printNl.
+  (ed view text occurrencesOfString: 'é') printNl.
+  (ed view lineAt: 5) printNl.
+  ed view undoStack last isBatch printNl.
+  ctrl value: $z.
+  (ed view text = t0) printNl.
+  ctrl value: $y.
+  (ed view lineAt: 5) printNl.
+  ctrl value: $z.
+  (ed view selectAllOccurrences: 'ligne 3') printNl.
+  type value: '#'.
+  (ed view text occurrencesOfString: '#') printNl.
+  (ed view lineAt: 2) printNl.
+  d handleEvent: Key escape.
+  ctrl value: $z.
+  (ed view text = t0) printNl.
+  ed view goToLine: 10.
+  d handleEvent: (Key withAlt: 98).
+  3 timesRepeat: [d handleEvent: (Key withShift: Key down)].
+  type value: '>'.
+  ((ed view linesFrom: 9 to: 13) collect: [:l | l first]) printNl.
+  ed toggleLineNumbers.
+  ed gutter preferredWidth printNl.
+  d draw.
+  (s lines detect: [:l | l includesSubstring: '10 │>ligne 10'] ifNone: [nil]) notNil printNl.
   d forceClose: ed window.
   TextEditor bigFileThreshold: 1048576.
   PieceTable chunk: 65536

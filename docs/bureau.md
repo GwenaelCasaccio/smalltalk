@@ -195,7 +195,7 @@ La sortie (`Transcript`, `printNl`) apparaît dans la zone du bas et sur le Tran
 
 ## Éditeur de texte
 
-**Présentation** : un éditeur de fichiers texte avec coloration Smalltalk, annulation, recherche et remplacement, curseurs multiples et sélection verticale.
+**Présentation** : un éditeur de fichiers texte (UTF-8) avec annulation, recherche et remplacement, curseurs multiples et sélection verticale. Il ouvre aussi les gros fichiers sans les charger.
 
 **Ouvrir** : menu principal (E), `edit` ou `edit file: 'notes.txt'` dans un shell (un fichier absent est créé à l'enregistrement).
 
@@ -204,8 +204,6 @@ La sortie (`Transcript`, `printNl`) apparaît dans la zone du bas et sur le Tran
 | Touche | Action |
 |---|---|
 | Ctrl-N, Ctrl-O, Ctrl-S, F12 | nouveau, ouvrir, enregistrer, enregistrer sous |
-
-À l'enregistrement d'un fichier `.st` (sauf un plan), ses types sont vérifiés en arrière-plan, sans le charger. Les lignes en cause sont marquées ⚠, et Alt-T ou le survol donnent le message.
 | Ctrl-Z, Ctrl-Y | annuler, rétablir (la frappe est regroupée par mot) |
 | Ctrl-F | barre de recherche en haut : chaque frappe cherche ; Entrée ou Ctrl-G passe à la suivante ; Alt-Entrée met un curseur sur chaque occurrence |
 | Ctrl-R | remplacer : o remplacer, n passer, t toutes les suivantes, Échap arrêter |
@@ -218,12 +216,18 @@ La sortie (`Transcript`, `printNl`) apparaît dans la zone du bas et sur le Tran
 | Maj-flèches, Alt-A | sélectionner, tout sélectionner |
 | Ctrl-C, Ctrl-X, Ctrl-V | copier, couper, coller (une ligne par curseur) |
 
+À l'enregistrement d'un fichier `.st` (sauf un plan), ses types sont vérifiés en arrière-plan, sans le charger. Les lignes en cause sont marquées ⚠, et Alt-T ou le survol donnent le message.
+
 Entrée reprend l'indentation de la ligne précédente (Maj-Entrée ne le fait pas). Le menu de la fenêtre donne les numéros de ligne et l'entrée « Déboguer ce fichier Lisp » (voir [Mise au point Lisp](#mise-au-point-lisp)). Le titre porte `*` si le document est modifié ; la fermeture demande alors confirmation.
+
+**Caractères** : le texte est en UTF-8. Les flèches et le retour arrière passent un caractère entier, accents combinants compris. Les caractères larges (chinois, japonais, coréen, emoji) occupent deux colonnes. Les accents combinants ne sont pas dessinés à part : `e` suivi de U+0301 s'affiche `e`.
+
+**Gros fichiers** : au-delà de 1 Mo (`TextEditor bigFileThreshold:`), le fichier reste sur le disque et l'éditeur n'en lit que ce qu'il affiche. La ligne d'état indique « lu à la demande ». Sur un fichier de 10 Mo, l'ouverture prend environ 0,6 s et une frappe quelques millisecondes. L'enregistrement écrit un fichier temporaire (`nom.st-save`, mêmes droits), puis le renomme. Si un autre programme modifie le fichier pendant qu'il est ouvert, l'enregistrement est refusé : une partie du texte n'est plus lisible.
 
 **Limites** :
 
-- Une colonne vaut un point de code : les caractères larges (CJK, emoji) décalent l'affichage.
 - La recherche est sensible à la casse, sur une seule ligne et sans expressions régulières.
+- Sur un gros fichier, la vérification des types à l'enregistrement est désactivée. Une modification du fichier qui garde la même taille dans la même seconde ne se voit pas.
 - Le presse-papiers est interne au bureau : ce n'est pas celui du système.
 
 ## Plans et agenda

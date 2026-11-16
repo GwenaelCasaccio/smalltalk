@@ -91,6 +91,8 @@ st hello.st
 
 (`st` = `cargo run --release --bin st --`.) Codes de sortie : 0 succès, 1 erreur d'usage ou de compilation, 2 erreur d'exécution (message et pile d'appels sur la sortie).
 
+Les chaînes sont des octets UTF-8 : `size` et `at:` comptent des octets. Les messages par caractère sont `utf8Size`, `characters`, `utf8At:` et `utf8CopyFrom:to:`. `reverse`, `asUppercase` et `asLowercase` travaillent par caractère, et `$é` ou `$€` sont des caractères comme les autres. Les expressions régulières comptent aussi par caractère.
+
 Le premier lancement charge le noyau depuis ses sources (≈ 2 s) et le garde dans une **image** (`~/.st/images`, ≈ 30 Mo) : les lancements suivants démarrent en ≈ 0,1 s. Après le démarrage, les sources sont compilées par le **compilateur écrit en Smalltalk** (`st/kernel/84-st*.st`), qui produit exactement les mêmes méthodes que celui du runtime en Lisp ; les fichiers chargés sont gardés compilés dans `~/.st/cache`. Options : `--compiler lisp` (compilateur du runtime, ≈ 100 fois plus rapide), `--no-image`, `--rebuild-image`, `--bootstrap smalltalk` (noyau recompilé par le compilateur Smalltalk). `st --help` les détaille.
 
 ### Le shell interactif
@@ -131,7 +133,7 @@ Un bureau plein écran dans le terminal, au clavier et à la souris, avec des fe
 | **Navigateur de classes** (N) | Browser façon navigateur internet : adresse `Foo>>bar` (Ctrl-L), historique (Alt-, / Alt-.), recherche (Ctrl-F), volets des modifications et des résultats, Ctrl-S compile (et vérifie les types) | `typecheck class: Foo` |
 | **Transcript** (T) | sortie des programmes | — |
 | **Shell** (S) | commandes en arrière-plan, résultats en blocs cliquables (`_n`, `out show: n`) | — |
-| **Editeur de texte** (E) | coloration, annulation, recherche et remplacement, curseurs multiples, sélection verticale ; menu « Déboguer ce fichier Lisp » | `edit file: 'notes.txt'` |
+| **Editeur de texte** (E) | UTF-8 (caractères larges), annulation, recherche et remplacement, curseurs multiples, sélection verticale ; gros fichiers lus à la demande ; menu « Déboguer ce fichier Lisp » | `edit file: 'notes.txt'` |
 | **Plans** (P) et **Agenda** (A) | outlines à la org-mode en objets, tâches, tableaux, code, exports Markdown / HTML / Org | `outline file: 'plan.st'`, `agenda` |
 | **Discussion** (D) | client du serveur de chat (voir plus bas) | `chat` |
 | **Objets (base)** (O) | une base objet : clés de la racine, vérifier, compacter, sauvegarder | `odb browse: 'base'` |
