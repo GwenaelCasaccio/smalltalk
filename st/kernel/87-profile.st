@@ -302,6 +302,7 @@ Object subclass: ProfileResult [
   computeNameOf: key [
     | o |
     key = -6 ifTrue: [^'<processus principal>'].
+    key = -7 ifTrue: [^'<idle>'].
     key = -1 ifTrue: [^'<GC mineure>'].
     key = -2 ifTrue: [^'<GC complète>'].
     key < 0 ifTrue: [^'<runtime ' , key printString , '>'].

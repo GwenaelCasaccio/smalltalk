@@ -173,7 +173,11 @@
                 (set! i n)))))
     best))
 
-(define (prof-proc-key) (if ip-proc (prof-key ip-proc) prof-key-main))
+(define prof-key-idle -7)
+(define (prof-proc-key)
+  (cond ((= ip-proc 0) prof-key-main)
+        ((= ip-proc st-idle-proc) prof-key-idle)
+        (else (prof-key ip-proc))))
 
 ; cadres de c (pc du cadre actif) jusqu'au contexte de base, ajoutés à prof-frames (clé, ligne)
 (define prof-max-depth 5000)
