@@ -5,7 +5,7 @@ Collection extend [
   isEmpty [ ^self size = 0 ]
   notEmpty [ ^self size > 0 ]
   size [ | n | n := 0. self do: [:e | n := n + 1]. ^n ]
-  includes: x [ | r | r := false. self do: [:e | e = x ifTrue: [r := true]]. ^r ]
+  includes: x [ self do: [:e | e = x ifTrue: [^true]]. ^false ]
   inject: acc into: aBlock [
     | r |
     r := acc.
@@ -13,14 +13,12 @@ Collection extend [
     ^r
   ]
   detect: aBlock ifNone: noneBlock [
-    | found r |
-    found := false.
-    self do: [:e | (found not and: [aBlock value: e]) ifTrue: [found := true. r := e]].
-    ^found ifTrue: [r] ifFalse: [noneBlock value]
+    self do: [:e | (aBlock value: e) ifTrue: [^e]].
+    ^noneBlock value
   ]
   detect: aBlock [ ^self detect: aBlock ifNone: [self error: 'Element not found'] ]
-  anySatisfy: aBlock [ | r | r := false. self do: [:e | (aBlock value: e) ifTrue: [r := true]]. ^r ]
-  allSatisfy: aBlock [ | r | r := true. self do: [:e | (aBlock value: e) ifFalse: [r := false]]. ^r ]
+  anySatisfy: aBlock [ self do: [:e | (aBlock value: e) ifTrue: [^true]]. ^false ]
+  allSatisfy: aBlock [ self do: [:e | (aBlock value: e) ifFalse: [^false]]. ^true ]
   count: aBlock [ ^self inject: 0 into: [:n :e | (aBlock value: e) ifTrue: [n + 1] ifFalse: [n]] ]
   do: aBlock separatedBy: sepBlock [
     | first |
@@ -54,10 +52,8 @@ Collection extend [
   max [ ^self inject: self anyOne into: [:a :b | a max: b] ]
   min [ ^self inject: self anyOne into: [:a :b | a min: b] ]
   anyOne [
-    | found r |
-    found := false.
-    self do: [:e | found ifFalse: [found := true. r := e]].
-    ^found ifTrue: [r] ifFalse: [self error: 'collection is empty']
+    self do: [:e | ^e].
+    ^self error: 'collection is empty'
   ]
   printOn: aStream [
     aStream nextPutAll: self class name; nextPutAll: ' ('.

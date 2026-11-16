@@ -21,4 +21,13 @@ OrderedCollection (#cut )
 #dead
 #otherProcess
 200
+true
+2
+false
+2
+2
+2
+true
+7
+true
 'fin'

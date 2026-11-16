@@ -76,5 +76,12 @@ Eval [
   r printNl.
   "dans un do-it : le ^ d'un bloc termine le do-it"
   (Compiler evaluate: '#(1 2 3) do: [:e | e = 2 ifTrue: [^e * 100]]. 0') printNl.
+  "le noyau s'en sert : arrêt au premier élément trouvé"
+  r := 0. (#(1 2 3 4) anySatisfy: [:e | r := r + 1. e = 2]) printNl. r printNl.
+  r := 0. (#(1 2 3 4) allSatisfy: [:e | r := r + 1. e < 2]) printNl. r printNl.
+  r := 0. (#(1 2 3 4) asOrderedCollection detect: [:e | r := r + 1. e > 1] ifNone: [nil]) printNl. r printNl.
+  (#(5 6) asOrderedCollection includes: 6) printNl.
+  (#(7 8) asOrderedCollection anyOne) printNl.
+  ((Nlr includesSelector: #deep) & (Nlr includesSelector: #zork) not) printNl.
   'fin' printNl
 ]

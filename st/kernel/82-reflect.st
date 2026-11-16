@@ -30,10 +30,8 @@ Behavior extend [
     ^r asArray sort; yourself
   ]
   includesSelector: aSymbol [
-    | found |
-    found := false.
-    self selectorsAndMethodsDo: [:s :m | s == aSymbol ifTrue: [found := true]].
-    ^found
+    self selectorsAndMethodsDo: [:s :m | s == aSymbol ifTrue: [^true]].
+    ^false
   ]
   compiledMethodAt: aSymbol ifAbsent: aBlock [
     | found |
@@ -143,10 +141,8 @@ CompiledMethod extend [
   ]
   "la méthode envoie-t-elle aSymbol ? (approximation par les littéraux)"
   sendsSelector: aSymbol [
-    | found |
-    found := false.
-    self allLiteralsDo: [:l | l == aSymbol ifTrue: [found := true]].
-    ^found
+    self allLiteralsDo: [:l | l == aSymbol ifTrue: [^true]].
+    ^false
   ]
   valueWithReceiver: anObject [ <primitive: 141> ^self error: 'cannot run this method' ]
   printOn: aStream [
