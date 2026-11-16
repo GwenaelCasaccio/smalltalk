@@ -5,7 +5,7 @@ Object subclass: Host1 [
 ]
 Eval [
   | w w2 r |
-  w := World new: 8388608.
+  w := World new: 16777216.
   w printNl.
   w state printNl.
   "--- évaluation et isolation"
@@ -21,7 +21,7 @@ Eval [
   (w evaluate: 'Gv + 1') printNl.
   w state printNl.
   "deux mondes indépendants"
-  w2 := World new: 8388608.
+  w2 := World new: 16777216.
   (w2 evaluate: 'Smalltalk includesKey: #Gv') printNl.
   (w2 evaluate: 'Host1 new value') printNl.
   "--- valeurs : données copiées, autres objets par leur printString"

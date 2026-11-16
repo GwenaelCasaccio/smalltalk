@@ -90,7 +90,7 @@ Object subclass: World [
     h isNil ifTrue: [^WorldError signal: 'conteneur impossible : tas trop petit, mémoire insuffisante, ou déjà dans un conteneur'].
     ^self basicNew setHandle: h
   ]
-  World class >> new [ ^self new: 8388608 ]
+  World class >> new [ ^self new: 16777216 ]
   setHandle: h [ handle := h ]
   handle [ ^handle ]
   isTemplate [ ^self == Template ]
@@ -276,7 +276,7 @@ Object subclass: WorldSpec [
   setBase: aSymbol files: anArray [
     base := aSymbol. files := anArray. extensions := OrderedCollection new.
     "un clone porte le noyau complet : 4 Mo le laissaient presque plein (collectes incessantes)"
-    size := aSymbol == #clone ifTrue: [8388608] ifFalse: [4194304].
+    size := aSymbol == #clone ifTrue: [16777216] ifFalse: [4194304].
     loadInHost := true. hostLoaded := Set new
   ]
   base [ ^base ]
@@ -339,5 +339,5 @@ Object subclass: WorldSpec [
  donnée de la session ; la plus petite taille qui contient le noyau"
 Eval [
   World bootTemplateWanted ifTrue: [
-    #(3145728 4194304 6291456 8388608) do: [:n | World template isNil ifTrue: [World makeTemplate: n]]]
+    #(3145728 4194304 6291456 8388608 12582912 16777216) do: [:n | World template isNil ifTrue: [World makeTemplate: n]]]
 ]

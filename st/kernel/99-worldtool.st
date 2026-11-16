@@ -70,7 +70,7 @@ Object subclass: WorldSession [
   WorldSession class >> sliceBudget: n [ SliceBudget := n ]
   WorldSession class >> maxMs [ ^MaxMs ]
   WorldSession class >> maxMs: n [ MaxMs := n ]
-  WorldSession class >> defaultSize [ ^8388608 ]
+  WorldSession class >> defaultSize [ ^16777216 ]
   WorldSession class >> defaultLimits [ ^'lisp=16777216 temps=0 sortie=1048576 réponse=0 source=0 scellé=non' ]
   "bases : clone (copie de la session), modele (modèle propre fait à la fin du noyau), bac (noyau
    réduit du bac à sable des plans, démarré à vide, plus la réflexion pour le navigateur)"

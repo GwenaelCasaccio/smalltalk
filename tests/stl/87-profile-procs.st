@@ -20,6 +20,6 @@ Eval [ | r done p names w |
   ((((r roots detect: [:n | (r nameOf: n key) = '<processus travail>']) total: 2) first)
     > (((r roots first) total: 2) first // 4)) printNl.
   "dans un monde : refusé (le monde n'a pas de tick ni d'accès au profileur)"
-  w := World new: 8388608.
+  w := World new: 16777216.
   (w evaluate: '[Profiler spyOn: [3 + 4]. #ok] on: Error do: [:e | #refused]') printNl.
   Profiler isRunning printNl ]

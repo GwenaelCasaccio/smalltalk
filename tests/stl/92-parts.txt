@@ -1,0 +1,52 @@
+OrderedCollection (#ok #pressedMsg #ok #pressedMsg )
+OrderedCollection ()
+false
+#disabled
+'    OK'
+6
+OrderedCollection (true false true )
+'[x] Actif'
+'━━● Wi-Fi'
+'●━━ Wi-Fi'
+'bleu'
+OrderedCollection ('bleu' 'rouge' )
+3
+('(•) rouge' '( ) vert' '( ) bleu' )
+' taille   ▼'
+'petit'
+'moyen'
+('petit' 'moyen' 'grand' )
+2
+'grand'
+'âge'
+'123'
+OrderedCollection ('1' '12' '123' #submitted->'123' )
+false
+'trop grand'
+OrderedCollection ()
+'notes…'
+'du gras et rouge'
+'du gras et rouge'
+true
+OrderedCollection ('a ' 'b' ' [c' )
+'─────'
+'25 %'
+'██░░░░░░░░ 25 %'
+'100 %'
+'░░███░'
+'⠋ calcul'
+'⠙ calcul'
+nil
+nil
+1
+0
+OrderedCollection (true )
+'       Mon appli  12:00'
+OrderedCollection ('Ctrl-S Enregistrer' 'F5 Lancer' )
+'ouvre l'aide'
+true
+nil
+1
+2
+0
+0

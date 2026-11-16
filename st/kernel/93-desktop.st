@@ -821,6 +821,8 @@ Alt-R : tourner la découpe (pavage)   clic droit : menu contextuel'
       ifFalse: [c fill: screen bounds code: 32 attr: (Attr fg: 8)].
     self drawTopBarOn: c.
     self drawWindowsOn: c.
+    self drawTooltipOn: c.
+    self drawToastsOn: c.
     c fill: (Rect x: 0 y: screen height - 1 width: screen width height: 1) attr: t status.
     c text: (message isEmpty ifTrue: [self footerText] ifFalse: [' ', message])
       x: 0 y: screen height - 1 width: screen width attr: t status.

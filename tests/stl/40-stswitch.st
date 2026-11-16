@@ -43,7 +43,7 @@ Eval [ Smalltalk at: #SwResult put: (SwLoaded new x: SwLoaded k; double) ]'.
   (both value: [Changes primParseCommands: 'Eval [ Changes removeClass: Foo ]']) printNl.
   "--- conteneurs : chaque monde compile avec le runtime"
   Compiler useSmalltalk: true.
-  w := World new: 8388608.
+  w := World new: 16777216.
   (w evaluate: 'Compiler usesSmalltalk') printNl.
   (w evaluate: 'Compiler useSmalltalk: true. Compiler usesSmalltalk') printNl.
   (w evaluate: 'Compiler evaluate: ''3 + 4''') printNl.

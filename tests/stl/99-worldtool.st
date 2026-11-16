@@ -7,7 +7,7 @@ Object subclass: WtHost [
 ]
 Eval [
   | s r env m c ins rows s2 d |
-  s := WorldSession create: 'clone' size: 8388608.
+  s := WorldSession create: 'clone' size: 16777216.
   s name printNl.
   s state printNl.
   (WorldSession all includes: s) printNl.

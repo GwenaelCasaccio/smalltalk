@@ -541,3 +541,51 @@ Desktop extend [
   after: ms do: aBlock [ ^(DesktopTimer on: self ms: ms repeat: false do: aBlock) start ]
   every: ms do: aBlock [ ^(DesktopTimer on: self ms: ms repeat: true do: aBlock) start ]
 ]
+
+"--- bulles d'aide des composants (tooltip:) et notifications (étape 6)"
+Desktop extend [
+  "bulle d'une vue survolée dont tip est un texte (les TextView dessinent les leurs)"
+  drawTooltipOn: c [
+    | t x y w |
+    tipView isNil ifTrue: [^self].
+    t := tipView tip.
+    t isString ifFalse: [^self].
+    w := (Utf8 columnsOf: t) + 2.
+    x := (tipView absoluteX min: screen width - w) max: 0.
+    y := tipView absoluteY + tipView height.
+    y >= (screen height - 1) ifTrue: [y := tipView absoluteY - 1].
+    c fill: (Rect x: x y: y width: w height: 1) attr: self theme menu.
+    c text: ' ' , t x: x y: y attr: self theme menu
+  ]
+  "notification en bas à droite, effacée après ms (#info #success #warning #error)"
+  notify: aString [ ^self notify: aString severity: #info ms: 3000 ]
+  notify: aString severity: aSymbol [ ^self notify: aString severity: aSymbol ms: 3000 ]
+  notify: aString severity: aSymbol ms: ms [
+    | entry |
+    self isUIProcess ifFalse: [^self defer: [self notify: aString severity: aSymbol ms: ms]].
+    entry := Array with: aString with: aSymbol.
+    self toasts add: entry.
+    damage := #all.
+    ms > 0 ifTrue: [self after: ms do: [self toasts remove: entry ifAbsent: [nil]. damage := #all]].
+    ^entry
+  ]
+  toasts [ ^(self propertyAt: #toasts) ifNil: [self propertyAt: #toasts put: OrderedCollection new] ]
+  dismissToasts [ self toasts removeAll. damage := #all ]
+  drawToastsOn: c [
+    | ts y |
+    self hasProps ifFalse: [^self].
+    ts := self propertyAt: #toasts.
+    (ts isNil or: [ts isEmpty]) ifTrue: [^self].
+    y := screen height - 2.
+    ts reverseDo: [:e | | text w x kind a |
+      text := e at: 1. kind := e at: 2.
+      w := ((Utf8 columnsOf: text) + 4) min: (screen width // 2 max: 20).
+      x := screen width - w - 1 max: 0.
+      a := (Theme current styleFor: (kind == #info ifTrue: [#accent] ifFalse: [kind]) state: #normal) attr.
+      y >= 2 ifTrue: [
+        c fill: (Rect x: x y: y - 2 width: w height: 3) attr: self theme menu.
+        c box: (Rect x: x y: y - 2 width: w height: 3) style: #rounded attr: a.
+        c text: ' ' , text x: x + 1 y: y - 1 width: w - 2 attr: self theme menu].
+      y := y - 3]
+  ]
+]

@@ -92,7 +92,7 @@ Eval [
   reg register: Person fields: {#name -> DataType string. #age -> (DataType optional: DataType integer).
     #friends -> (DataType optional: (DataType orderedOf: (DataType object: Person))).
     #born -> (DataType optional: DataType string). #pet -> (DataType optional: DataType string)}.
-  w := World cloneOf: nil size: 8388608.
+  w := World cloneOf: nil size: 16777216.
   p := w evaluate: '| a | a := Person new name: ''Zed''; age: 3; yourself. a friends add: a. a' as: #person in: #people.
   p printNl.
   (p friends first == p) printNl.

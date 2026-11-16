@@ -76,6 +76,6 @@ Eval [
   d close: w window.
   w debuggee isClosed printNl.
   "--- conteneur : refusé"
-  ws := World new: 8388608.
+  ws := World new: 16777216.
   ([ws evaluate: 'Lisp debug: ''(print 1)'' named: ''x'''] on: WorldError do: [:e | (e messageText indexOfSubstring: 'Lisp debugger unavailable') > 0]) printNl.
 ]

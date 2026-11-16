@@ -45,7 +45,7 @@ Eval [
   (c2 - c1) printNl.
   ((Lisp functionNamed: 'floor-div') source = old) printNl.
   "--- conteneur : refusé"
-  w := World new: 8388608.
+  w := World new: 16777216.
   ([w evaluate: 'Lisp evaluate: ''1'''] on: WorldError do: [:e | (e messageText indexOfSubstring: 'unavailable') > 0]) printNl.
   ([w evaluate: 'LispEnvironment primCompile: ''1'' name: ''x'' line: 1'] on: WorldError do: [:e | (e messageText indexOfSubstring: 'Lisp compilation unavailable') > 0]) printNl.
 ]
