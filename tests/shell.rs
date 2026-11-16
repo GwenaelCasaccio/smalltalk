@@ -586,6 +586,17 @@ fn repl_results_are_numbered_blocks() {
 }
 
 #[test]
+fn repl_non_local_returns_end_the_line_with_their_value() {
+    // le ^ d'un bloc termine l'instruction avec sa valeur (comme un ^ du niveau principal), aussi à
+    // travers ensure: (le contexte de base rend la valeur)
+    let mut keys = typed("#(1 2 3) do: [:e | e = 2 ifTrue: [^e * 10]]\n[[^5] value] ensure: [Transcript showCr: 'ens']\n");
+    keys.push(ctrl('d'));
+    let out = strip_ansi_only(&shell_raw(keys));
+    assert!(out.contains("[1] => 20\n"), "{out:?}");
+    assert!(out.contains("\nens\n[2] => 5\n"), "{out:?}");
+}
+
+#[test]
 fn repl_long_results_are_truncated() {
     // au plus 100 lignes, puis une note ; out show: n affiche tout
     let mut keys =

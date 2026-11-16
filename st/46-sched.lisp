@@ -11,6 +11,7 @@
 ; Primitives : 110 newProcess 111 resume 112 suspend 113 terminate 115 priority: 116 yield
 ;   117 activeProcess 118 Semaphore>>signal 119 Semaphore>>wait
 ;   122 Context>>primUnwindValue: 125 Object>>primContext (exceptions, étape 12)
+;   126 Context>>primReturnValue: (retour non local)
 
 (define proc-seq 0)
 (define proc-front 0)
@@ -517,6 +518,17 @@
              (ctx-cache!)
              ; déroulement jusqu'au contexte de base (SystemExit) : `run!` s'arrête
              (if (do-return! v) (st-abort! 2))
+             1)
+           0))
+      ((= n 126)
+       ; Context>>primReturnValue: : fin d'un retour non local (blocs de déroulement déjà exécutés) :
+       ; le contexte receveur rend la valeur comme par ^ (contexte de base : résultat de run!)
+       (if (and (not (int? rcv)) (= (oop-class rcv) cls-context))
+           (let ((v (arg! argc 1)))
+             (st-irq-unwinding! ip-ctx rcv)
+             (set! ip-ctx rcv)
+             (ctx-cache!)
+             (finish-return! v)
              1)
            0))
       ; thisContext : toute la chaîne des appelants devient visible (jamais recyclée)

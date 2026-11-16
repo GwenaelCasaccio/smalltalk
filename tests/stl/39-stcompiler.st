@@ -67,6 +67,8 @@ Eval [
     'foo [ ^X + 1 ]'. 'foo [ X := X + 1. ^Smalltalk ]'. 'foo [ ^Transcript ==> showCr: ''x'' ]'.
     'foo [ <primitive: 60> ^nil ]'. 'foo [ ^x ifTrue: [] ]'. 'foo [ ^1 to: 3 do: [:i | i] ]'. 'foo [ ^1 to: 5 by: 0 do: [:i | i] ]'.
     'foo: x [ ^x to: 3 do: 7 ]'. 'foo [ | a | ^[:a | a] value: 1 ]'.
+    'foo: c [ c do: [:e | e > 2 ifTrue: [^e]]. ^nil ]'. 'foo [ ^[:x | [:y | x > y ifTrue: [^x]. y]] ]'.
+    'foo [ #(1) do: [:e | ^e] ]'.
     'foo', nl, '  ^1 +', nl, '    2;', nl, '    + 3', nl}.
   ok := srcs allSatisfy: [:s | (CgCheck same: s in: CgSub) ifFalse: [Transcript showCr: 'DIFFÉRENCE : ' , s]. true].
   (srcs allSatisfy: [:s | CgCheck same: s in: CgSub]) printNl.

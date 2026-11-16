@@ -76,10 +76,12 @@
 (check-ev "Eval [ Object == Object ifTrue: [1] ifFalse: [0] ]" 1)
 (check-ev "Eval [ 3 class == SmallInteger ifTrue: [1] ifFalse: [0] ]" 1)
 (check-ev "Eval [ undeclared := 6. undeclared + 1 ]" 7)
+; retour non local : le ^ d'un vrai bloc termine le do-it
+(check-ev "Eval [ [ ^ 8 ] value. 0 ]" 8)
+(check-ev "Eval [ 1 < 2 ifTrue: [ [:x | ^ x + 1 ] value: 4 ]. 0 ]" 5)
 
 ; erreurs de compilation
-(check-eq (strcmp (cg-error-of "Eval [ [ ^ 1 ] value ]") "^ is not allowed inside a block (no non-local return)") 0)
-(check-eq (strcmp (cg-error-of "Eval [ 1 < 2 ifTrue: [ [ ^ 1 ] value ] ]") "^ is not allowed inside a block (no non-local return)") 0)
+(check-eq (strcmp (cg-error-of "Eval [ [ ^ 1 ] value ]") "none") 0)
 (check-eq (strcmp (cg-error-of "Eval [ self := 1 ]") "cannot assign to a pseudo-variable") 0)
 (check-eq (strcmp (cg-error-of "Eval [ super ]") "super must be a message receiver") 0)
 (check-eq (strcmp (cg-error-of "Eval [ 1 ]") "none") 0)

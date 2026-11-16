@@ -1,0 +1,8 @@
+firstString -> String | nil
+nested -> Integer | Symbol
+plain -> nil
+true
+ligne 1 : résultat String : Integer attendu
+(aucun)
+ligne 1 : String ne comprend pas #+
+ligne 1 : #+ envoyé à une valeur peut-être nil (String | nil)

@@ -10,7 +10,7 @@ Chk>>probe
 (#ok #m 'm [ Transcript show: 'x'. ^Smalltalk ]' () )
 (#ok #m 'm [ ^Inconnue new , Autre , Inconnue ]' ('Inconnue' 'Autre' ) )
 false
-(#error 1 '^ is not allowed inside a block (no non-local return)' )
+(#ok #m 'm [ ^[:x | ^x] ]' () )
 (#error 1 'cannot assign to a pseudo-variable' )
 (#error 1 'undefined variable inconnu' )
 (#ok #m 'm [ | t | t := 1. ^[:x | t + x + b] ]' () )

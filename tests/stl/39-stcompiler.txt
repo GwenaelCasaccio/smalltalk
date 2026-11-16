@@ -4,7 +4,7 @@ true
 (1 'undefined variable zork' )
 (1 'cannot assign to a pseudo-variable' )
 (1 'super must be a message receiver' )
-(1 '^ is not allowed inside a block (no non-local return)' )
+#foo
 (1 'cannot assign to a pseudo-variable' )
 (4 'undefined variable qux' )
 (1 'too many literals' )

@@ -64,7 +64,7 @@ Object subclass: TyBinding [
  piles réunies aux sauts, types des retours relevés ; any dès qu'on ne sait pas. Opcodes de
  st/20-bytecode.lisp (StBytecodes)."
 Object subclass: TyBytecodeInferrer [
-  | env ctx selfType code lits stack temps states returns ivarWrites |
+  | env ctx selfType code lits stack temps states returns ivarWrites homeReturns |
   TyBytecodeInferrer class >> resultOf: aMethod in: aClass env: anEnv [ ^self new setEnv: anEnv class: aClass; infer: aMethod ]
   "écritures des variables d'instance par la méthode et ses blocs : rang (à partir de 0) → union des
    types écrits, ajoutés à aDictionary"
@@ -72,6 +72,15 @@ Object subclass: TyBytecodeInferrer [
     ^self new setEnv: anEnv class: aClass; ivarWrites: aDictionary; infer: aMethod
   ]
   ivarWrites: aDictionary [ ivarWrites := aDictionary ]
+  "valeurs des retours non locaux (RETURN_HOME) des blocs de la méthode, partagées avec l'analyse
+   des blocs"
+  homeReturns: aCollection [ homeReturns := aCollection ]
+  "vrai si le bloc (ou un bloc qu'il crée) peut contenir un retour non local (opcode 27 parmi ses
+   octets : un opérande égal compte aussi)"
+  TyBytecodeInferrer class >> mayReturnHome: aBlock [
+    ((aBlock instVarAt: 5) includes: 27) ifTrue: [^true].
+    ^aBlock literals anySatisfy: [:l | (l isKindOf: CompiledMethod) and: [self mayReturnHome: l]]
+  ]
   setEnv: anEnv class: aClass [
     env := anEnv.
     selfType := TyRef name: aClass instanceClass name asString args: #().
@@ -116,12 +125,15 @@ Object subclass: TyBytecodeInferrer [
   ]
   "longueur d'un bytecode (opcode et opérandes : aucun, un octet, deux octets)"
   lengthOf: op [
-    (op <= 3 or: [op = 13 or: [op = 14 or: [(op between: 17 and: 19) or: [op = 24 or: [op = 25]]]]]) ifTrue: [^1].
+    (op <= 3 or: [op = 13 or: [op = 14 or: [(op between: 17 and: 19) or: [(op between: 24 and: 25) or: [op = 27]]]]]) ifTrue: [^1].
     (op = 8 or: [op = 12 or: [op = 15 or: [op = 16 or: [(op between: 20 and: 22) or: [op = 26]]]]]) ifTrue: [^3].
     ^2
   ]
   infer: m [
-    | pc op x y n live t |
+    | pc op x y n live t home |
+    "méthode (pas un bloc analysé pour elle) : ses retours comprennent ceux des blocs"
+    home := homeReturns isNil.
+    home ifTrue: [homeReturns := OrderedCollection new].
     code := m instVarAt: 5. lits := m literals.
     stack := OrderedCollection new. states := Dictionary new. returns := OrderedCollection new.
     temps := Dictionary new.
@@ -149,10 +161,12 @@ Object subclass: TyBytecodeInferrer [
         (op = 10 and: [ivarWrites notNil]) ifTrue: [| old |
           old := ivarWrites at: x ifAbsent: [nil].
           ivarWrites at: x put: (old isNil ifTrue: [self top] ifFalse: [TyType union: {old. self top}])].
-        (op = 23 and: [ivarWrites notNil]) ifTrue: [| b |
+        op = 23 ifTrue: [| b |
           b := lits at: x + 1.
-          (b isKindOf: CompiledMethod) ifTrue: [
-            TyBytecodeInferrer new setEnv: env class: (TypeEnvironment classNamed: selfType); ivarWrites: ivarWrites; infer: b]].
+          ((b isKindOf: CompiledMethod) and: [ivarWrites notNil or: [TyBytecodeInferrer mayReturnHome: b]]) ifTrue: [
+            TyBytecodeInferrer new setEnv: env class: (TypeEnvironment classNamed: selfType);
+              ivarWrites: ivarWrites; homeReturns: homeReturns; infer: b]].
+        op = 27 ifTrue: [homeReturns add: self top].
         op = 13 ifTrue: [self pop].
         op = 14 ifTrue: [self push: self top].
         op = 15 ifTrue: [self push: (self send: (lits at: x + 1) argc: y)].
@@ -166,6 +180,7 @@ Object subclass: TyBytecodeInferrer [
         op = 26 ifTrue: [self push: (self send: (lits at: x + 1) argc: 1)]].
       pc := pc + (self lengthOf: op)].
     live ifTrue: [returns add: TyType selfType].
+    home ifTrue: [returns addAll: homeReturns].
     returns isEmpty ifTrue: [^TyType never].
     t := TyType union: returns asArray.
     ^TypeChecker new setEnv: env; widen: t

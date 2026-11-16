@@ -1,4 +1,4 @@
-"Noyau : exceptions. Pas de retour non local : `on:do:` est un cadre repéré par la primitive 120,
+"Noyau : exceptions. `on:do:` est un cadre repéré par la primitive 120,
  `ensure:`/`ifCurtailed:` par 123/124 ; le déroulement (return:, retry, resume:) est fait par
  `unwindTo:value:` qui exécute les blocs ensure: puis rend la valeur au cadre cible (primitive 122)."
 
@@ -20,6 +20,16 @@ Context extend [
   method [ ^method ]
   receiver [ ^receiver ]
   primUnwindValue: v [ <primitive: 122> ^self error: 'cannot unwind' ]
+  "retour non local (opcode RETURN_HOME) quand des blocs ensure:/ifCurtailed: séparent le bloc de
+   sa méthode (self) : ils sont exécutés, puis self rend aValue"
+  nonLocalReturn: aValue [
+    self primContext sender runUnwindBlocksTo: self.
+    self primReturnValue: aValue
+  ]
+  primReturnValue: v [ <primitive: 126> ^self error: 'cannot return' ]
+  "retour non local d'un bloc (self) dont la méthode a déjà rendu sa valeur (ou tourne dans un autre
+   processus) : erreur ; reprise, sa valeur est rendue par le bloc"
+  cannotReturn: aValue [ ^BlockCannotReturn new result: aValue; context: self; signal ]
 ]
 
 CompiledMethod extend [
@@ -113,6 +123,15 @@ Exception subclass: Warning [
 Error subclass: ArithmeticError [ description [ ^'Arithmetic error' ] ]
 ArithmeticError subclass: ZeroDivide [ description [ ^'division by zero' ] ]
 Error subclass: IndexOutOfRange [ description [ ^'Index out of range' ] ]
+Error subclass: BlockCannotReturn [
+  | result context |
+  result [ ^result ]
+  result: anObject [ result := anObject ]
+  context [ ^context ]
+  context: aContext [ context := aContext ]
+  description [ ^'non-local return from a dead method context' ]
+  isResumable [ ^true ]
+]
 Error subclass: NotFound [ description [ ^'Object not found' ] ]
 
 Error subclass: MessageNotUnderstood [

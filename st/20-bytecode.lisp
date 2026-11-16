@@ -45,6 +45,9 @@
 (def-op! "DISCARD_RETURN" 0)
 ; envoi binaire à chemin rapide (littéral du sélecteur, n° de l'opération : voir arith-ops)
 (def-op! "SEND_ARITH" 2)
+; retour non local (`^` dans un vrai bloc) : la valeur au sommet est rendue par la méthode englobante
+; (voir op-h-return-home) ; toujours suivi de BLOCK_RETURN (maison morte : valeur de cannotReturn:)
+(def-op! "RETURN_HOME" 0)
 
 (define op-push-self 0)
 (define op-push-nil 1)
@@ -75,7 +78,8 @@
 ; retour d'un contexte injecté dans un processus (Process>>signal:) : sans valeur, masque inchangé
 (define op-discard-return 25)
 (define op-send-arith 26)
-(define op-count 27)
+(define op-return-home 27)
+(define op-count 28)
 
 ;
 ; opérations de SEND_ARITH (chemin rapide si les deux opérandes sont des SmallIntegers, sauf == :

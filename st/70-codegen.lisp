@@ -4,7 +4,7 @@
 ; propres cases de temporaires. Les blocs inlinés (`ifTrue:`, `whileTrue:`, `to:do:`...) n'ont pas
 ; de frame : leurs paramètres et temporaires prennent de nouvelles cases du frame englobant.
 ; `cg-binds` est la pile des liaisons visibles (nom -> frame, case) ; elle est tronquée en sortie
-; de portée. Le `^` n'est permis que dans un frame de méthode (pas de retour non local).
+; de portée. Un `^` dans un vrai bloc est un retour non local (RETURN_HOME puis BLOCK_RETURN).
 ;
 ; Erreurs : `cg-failed`/`cg-msg`/`cg-line` (première erreur) ; la génération continue pour rester
 ; simple, mais le résultat est alors à ignorer.
@@ -309,10 +309,11 @@
 
 (define (gen-return! s)
   (set! cg-line (node-line s))
-  (if (= (frame-isblock cg-frame) 1)
-      (cg-fail! "^ is not allowed inside a block (no non-local return)"))
   (gen-expr! (node-a s))
-  (emit! op-return-top 0 0))
+  ; dans un vrai bloc : retour non local (la méthode englobante rend la valeur)
+  (if (= (frame-isblock cg-frame) 1)
+      (begin (emit! op-return-home 0 0) (emit! op-block-return 0 0))
+      (emit! op-return-top 0 0)))
 
 ; instructions dont la dernière laisse sa valeur (nil si vide ou si c'est un `^`)
 (define (gen-body-value! stmts)

@@ -1,0 +1,24 @@
+#found
+#absent
+6
+(2 20 )
+42
+#early
+OrderedCollection (1 2 #inner #outer )
+#curtailed
+OrderedCollection (#cut )
+#handled
+#protected
+5
+3
+5
+#fromSortBlock
+#performed
+6
+'non-local return from a dead method context'
+7
+#resumed
+#dead
+#otherProcess
+200
+'fin'

@@ -1,8 +1,7 @@
 "Noyau : widgets de l'interface texte. Une View a des bornes relatives à son parent, se dessine
  sur un Canvas déjà réduit à ses bornes (`drawOn:`) et traite les événements :
  `handleKey: ev` (entier brut, voir Key) et `handleMouse: aMouseEvent` (coordonnées locales) rendent
- true si l'événement est consommé. Le focus est attribué par la fenêtre (`focused:`).
- Pas de retour non local : jamais de `^` dans un bloc non inliné (do:, collect:…)."
+ true si l'événement est consommé. Le focus est attribué par la fenêtre (`focused:`)."
 
 Key class extend [
   withShift: code [ ^code bitOr: 16777216 ]

@@ -4,7 +4,7 @@
 ; Context : [sender][pc][sp][méthode][receveur][outer][temporaires...][pile...]
 ; BlockClosure : [outer][bloc (CompiledMethod)][receveur][sélecteur (nil, ou message auquel la closure
 ; répond : withSelector:)]
-; Pas de retour non local : tout retour rend la valeur à l'appelant (sender).
+; Retour non local (`^` dans un vrai bloc) : RETURN_HOME, voir op-h-return-home.
 
 (define c-sender 0)
 (define c-pc 1)
@@ -336,6 +336,39 @@
     (ctx-load! sender)))
 (define (op-h-bad) (st-fail! "bad bytecode"))
 
+; RETURN_HOME (retour non local) : la valeur au sommet est rendue par la « maison » du bloc actif
+; (contexte de méthode au bout de la chaîne des outer) si elle est encore sur la chaîne des appelants
+; du contexte actif (même processus, même run!). Sans ensure:/ifCurtailed: ni trampoline
+; d'interruption entre les deux : retour direct (les contextes abandonnés ne sont pas recyclés) ;
+; sinon `maison nonLocalReturn: v` (Smalltalk : blocs de déroulement, puis prim 122). Maison morte
+; (déjà revenue, autre processus) : `contexte cannotReturn: v` ; sa valeur est rendue par le bloc
+; (le générateur fait toujours suivre BLOCK_RETURN). La place de pile suffit : m-stack a 2 cases de
+; marge.
+(define (unwind-frame? c)
+  (let ((m (oop-at c c-method)))
+    (or (= m st-irq-method)
+        (let ((p (oop-at m m-prim))) (or (= p (st-int 123)) (= p (st-int 124)))))))
+(define (op-h-return-home)
+  (gc-check!)
+  (let ((home ip-ctx) (c ip-ctx) (slow 0))
+    (while (!= (oop-at home c-outer) st-nil) (set! home (oop-at home c-outer)))
+    (while (and (!= c home) (!= c st-nil))
+      (if (unwind-frame? c) (set! slow 1))
+      (set! c (oop-at c c-sender)))
+    (cond ((= c st-nil) (return-home-send! ip-ctx "cannotReturn:"))
+          (slow (return-home-send! home "nonLocalReturn:"))
+          (else
+            (let ((v (pop!)))
+              (set! ip-ctx home)
+              (ctx-cache!)
+              (finish-return! v))))))
+(define (return-home-send! rcv name)
+  (ctx-escape-chain! ip-ctx)
+  (let ((v (pop!)))
+    (push! rcv)
+    (push! v)
+    (send! (st-symbol name) 1 0)))
+
 ; SEND_ARITH lit k : chemin rapide (deux SmallIntegers, mêmes conditions que les primitives
 ; 1-11 ; == : identité), sinon envoi normal du sélecteur (littéral lit)
 (define (arith-fast k a b)
@@ -398,7 +431,8 @@
   (aset! op-table op-push-block op-h-push-block)
   (aset! op-table op-irq-return op-h-irq-return)
   (aset! op-table op-discard-return op-h-discard-return)
-  (aset! op-table op-send-arith op-h-send-arith))
+  (aset! op-table op-send-arith op-h-send-arith)
+  (aset! op-table op-return-home op-h-return-home))
 
 (op-table-init!)
 

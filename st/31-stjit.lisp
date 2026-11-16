@@ -280,7 +280,7 @@
     (sj-lead! 0 1)
     (while (and ok (< pc len))
       (set! op (sj-byte pc))
-      (if (or (>= op op-count) (= op op-irq-return) (= op op-discard-return))
+      (if (or (>= op op-count) (= op op-irq-return) (= op op-discard-return) (= op op-return-home))
           (set! ok 0)
           (begin
             (set! n (+ pc (op-length op)))

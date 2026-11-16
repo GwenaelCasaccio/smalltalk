@@ -344,7 +344,6 @@ build.rs        embarque st/*.lisp et st/kernel/*.st dans le binaire st
 - les choix de conception et les limites connues.
 
 Limites principales :
-- pas de retour non local (`^` seulement dans une méthode ou un bloc inliné) ;
 - pas de grands entiers ni de flottants ;
 - pas d'image sur disque pour les conteneurs ;
 - pas de pas à pas pour le Smalltalk (le débogueur reprend et redémarre des cadres), ni dans un conteneur ;

@@ -125,7 +125,6 @@ La sortie (`Transcript`, `printNl`) apparaît dans la zone du bas et sur le Tran
 **Limites** :
 
 - Pas de pas à pas.
-- Pas de retour non local en Smalltalk dans ce système (`^` seulement au niveau de la méthode ou d'un bloc inliné).
 - Désactivable par `Debugger enabled: false`.
 
 **Types** : une ligne en haut de la fenêtre rappelle ce que le vérificateur disait de l'erreur. Pour un message non compris, elle indique s'il l'avait prévu (« prévu par le vérificateur — Integer ne comprend pas #foo »), sinon le type statique du receveur (« non prévu — receveur x : any — argument non typé »). Pour une autre erreur, elle donne les problèmes de la ligne. Chaque variable affiche son type statique, déclaré ou inféré, avec ⚠ quand sa valeur ne le respecte pas. Dans le source, Alt-T et le survol donnent les types.
@@ -422,6 +421,6 @@ Fermer la fenêtre garde la session : on la rouvre depuis la liste.
 ## Limites générales
 
 - Le Smalltalk est interprété deux fois (un interpréteur de bytecodes écrit en Lisp, lui-même compilé pour la VM) : compter environ 30 µs par envoi de message. Une touche dans la fenêtre active coûte environ 20 ms, un redessin complet environ 60 ms.
-- Pas de flottants, pas de grands entiers (`21 factorial` déborde) et pas de retour non local.
+- Pas de flottants, pas de grands entiers (`21 factorial` déborde).
 - Le texte affiché dans le bureau est filtré : aucune séquence d'échappement ne peut atteindre le terminal. La sortie du REPL, elle, ne l'est pas, car elle porte les couleurs du shell.
 - Les tests du bureau (`tests/tui.rs`, `tests/stl/*.st`) donnent des exemples d'utilisation pilotés au clavier.

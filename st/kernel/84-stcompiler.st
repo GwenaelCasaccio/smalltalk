@@ -5,7 +5,8 @@
  mêmes noms de cases, mêmes méthodes rapides ; les globales inconnues sont créées au même moment.
  Portées : un StFrame par vrai contexte (méthode ou bloc non inliné) ; les blocs inlinés
  (ifTrue:, and:, whileTrue:, to:do: …) prennent des cases du frame englobant ; binds = pile des
- liaisons visibles (nom, frame, case), tronquée en sortie de portée. Pas de retour non local.
+ liaisons visibles (nom, frame, case), tronquée en sortie de portée. Un ^ dans un vrai bloc est
+ un retour non local (RETURN_HOME puis BLOCK_RETURN).
  Erreurs : la première est gardée (errorMessage, errorLine) et la génération continue, comme
  dans le runtime ; le résultat est alors nil.
  Mode vérification (checkMethod:ivars:classVars:globals:) : les noms sont résolus par des
@@ -18,9 +19,9 @@ Object subclass: StBytecodes [
   PushIvar := 6. PushGlobal := 7. PushOuter := 8. StoreTemp := 9. StoreIvar := 10.
   StoreGlobal := 11. StoreOuter := 12. Pop := 13. Dup := 14. Send := 15. SuperSend := 16.
   ReturnTop := 17. ReturnSelf := 18. BlockReturn := 19. Jump := 20. JumpFalse := 21.
-  JumpTrue := 22. PushBlock := 23. SendArith := 26.
+  JumpTrue := 22. PushBlock := 23. SendArith := 26. ReturnHome := 27.
   "genre des opérandes de chaque opcode : 0 aucun, 1 un octet, 2 deux octets, 3 adresse sur 16 bits"
-  Kinds := #(0 0 0 0 1 1 1 1 2 1 1 1 2 0 0 2 2 0 0 0 3 3 3 1 0 0 2).
+  Kinds := #(0 0 0 0 1 1 1 1 2 1 1 1 2 0 0 2 2 0 0 0 3 3 3 1 0 0 2 0).
   "opérations de SEND_ARITH (chemin rapide)"
   ArithOps := #(#+ #- #< #> #<= #>= #= #~= #* #==).
 ]
@@ -370,8 +371,9 @@ StBytecodes subclass: StCompiler [
   ]
   genReturn: aNode [
     line := aNode line.
-    frame isBlock ifTrue: [self fail: '^ is not allowed inside a block (no non-local return)'].
     self genExpression: aNode value.
+    "dans un vrai bloc : retour non local (la méthode englobante rend la valeur)"
+    frame isBlock ifTrue: [^self emit: ReturnHome; emit: BlockReturn].
     self emit: ReturnTop
   ]
   "instructions dont la dernière laisse sa valeur (nil si vide ou si c'est un ^)"
