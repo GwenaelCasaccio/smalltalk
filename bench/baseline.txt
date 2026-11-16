@@ -6,6 +6,7 @@ compile 2379586
 dbcodec 69887
 dbtree 64611
 dictionary 53308
+editor 214001
 fib 3046
 identity 33664
 loop 779
