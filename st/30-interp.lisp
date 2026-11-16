@@ -145,7 +145,9 @@
         (oop-alloc cls-context fmt-ptr n))))
 (define (ctx-recycle! c)
   (let ((meta (load (+ c 16))))
-    (if (and (= (& meta meta-escaped) 0) (not world-cur) (= (load c) cls-context))
+    ; seulement un contexte jeune : un contexte de l'ancien tas (eden débordé) a sa marque du GC
+    ; incrémental et reste mémorisé ; ctx-alloc réécrit la méta
+    (if (and (= (& meta meta-escaped) 0) (not world-cur) (= (load c) cls-context) (>= c nur-lo) (< c nur-hi))
         (let ((n (>> meta 8)))
           (if (< n ctx-free-max)
               (let ((h (aref ctx-free n)))

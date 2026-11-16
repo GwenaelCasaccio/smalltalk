@@ -96,13 +96,13 @@ Object subclass: SystemDictionary [
   "statistiques du ramasse-miettes : nombre de collectes (toutes), durées (µs : total, plus longue,
    dernière), octets copiés ou marqués au total, octets vivants (ou recopiés) à la dernière, taille et
    place libre du tas ; collectes mineures (nombre, durée totale, plus longue), octets promus dans
-   l'ancien tas, taille de l'eden"
+   l'ancien tas, taille de l'eden ; cycles incrémentaux de l'ancien tas finis, plus longue remarque"
   gcStats [
     | a d |
     a := self primGcStats.
     d := Dictionary new.
     #(#collections #totalMicroseconds #maxMicroseconds #lastMicroseconds #copiedBytes #liveBytes #heapBytes #freeBytes
-      #minorCollections #minorMicroseconds #minorMaxMicroseconds #promotedBytes #edenBytes)
+      #minorCollections #minorMicroseconds #minorMaxMicroseconds #promotedBytes #edenBytes #cycles #remarkMaxMicroseconds)
       doWithIndex: [:k :i | d at: k put: (a at: i)].
     ^d
   ]

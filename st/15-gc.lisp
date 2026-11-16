@@ -73,6 +73,20 @@
 (define rs-cap 0)
 (define rs-len 0)
 (define rs-overflow 0)
+; cycle incrémental de l'ancien tas : 0 au repos, 1 marquage, 2 balayage (sw-pos = curseur,
+; sw-run = début de la zone libre en cours) ; un cycle part quand la place libre passe sous gc-trigger
+(define gc-phase 0)
+(define gc-marking 0)
+(define sw-pos 0)
+(define sw-run 0)
+(define gc-trigger 0)
+; travail par collecte mineure : objets parcourus (marquage), octets du tas (balayage)
+(define gc-mark-budget 20000)
+(define gc-sweep-budget 4194304)
+(define gc-cycles 0)
+; tests (ST_GC_STEP) : un nouveau cycle dès que le précédent est fini
+(define gc-eager 0)
+(define gc-remark-max 0)
 ; statistiques des collectes mineures
 (define gc-minor-count 0)
 (define gc-minor-total 0)
@@ -103,6 +117,16 @@
       (if (> n 0)
           (begin (store p 1) (if (= n 16) (store (+ p 8) 1))))))
 
+; [p, p + n) libre sans entrer dans les listes
+(define (fl-format! p n)
+  (if (>= n 24)
+      (begin
+        (store p 0)
+        (store (+ p 8) 0)
+        (store (+ p 16) (| (<< (- (/ n 8) 3) 8) fmt-free)))
+      (if (> n 0)
+          (begin (store p 1) (if (= n 16) (store (+ p 8) 1))))))
+
 ; bloc libre d'au moins n octets retiré des listes, ou 0
 (define (fl-take! n)
   (let ((k (fl-bin (/ n 8))) (r 0))
@@ -122,7 +146,10 @@
 (define (old-free-bytes) (+ fl-total (- ol-limit ol-free)))
 (define (gc-free-bytes) (+ (old-free-bytes) (- om-limit om-free)))
 (define (old-retire!)
-  (fl-free! ol-free (- ol-limit ol-free))
+  (if (and (= gc-phase 2) (>= ol-free sw-pos))
+      ; devant le curseur du balayage : bloc libre hors des listes (le balayage le reprendra)
+      (fl-format! ol-free (- ol-limit ol-free))
+      (fl-free! ol-free (- ol-limit ol-free)))
   (set! ol-free 0)
   (set! ol-limit 0))
 ; nouvelle zone d'au moins n octets prise dans les listes ; 1 si réussi
@@ -136,13 +163,36 @@
           (set! ol-free b)
           (set! ol-limit (+ b (* 8 (+ 3 (oop-size b)))))
           1))))
-; n octets dans l'ancien tas (pas d'en-tête écrit), ou 0
+; n octets dans l'ancien tas (pas d'en-tête écrit), ou 0 ; pendant un balayage, les listes ne
+; contiennent que ce qui est déjà balayé : faute de place, le balayage est fini d'abord (il ne
+; déplace rien : possible hors d'un point sûr)
 (define (old-alloc-raw n)
-  (if (and (> (+ ol-free n) ol-limit) (= (old-refill! n) 0))
+  (if (and (> (+ ol-free n) ol-limit) (= (old-refill! n) 0)
+           (or (!= gc-phase 2) (begin (gc-sweep-step! sth-end) (= (old-refill! n) 0))))
       0
       (let ((o ol-free))
         (set! ol-free (+ o n))
         o)))
+
+; objet o (en-tête écrit) arrivé dans l'ancien tas pendant un cycle : gris pendant le marquage (il
+; sera parcouru), noir devant le curseur du balayage (il ne doit pas être libéré)
+(define (gc-color-new! o)
+  (if gc-phase
+      (if (= gc-phase 1)
+          (if (not (& (load (+ o 16)) meta-mark))
+              (begin (store (+ o 16) (| (load (+ o 16)) meta-mark)) (vec-push! gc-stack o)))
+          (if (>= o sw-pos) (store (+ o 16) (| (load (+ o 16)) meta-mark))))))
+
+; barrière du marquage (wb!) : une valeur ancienne écrite pendant le marquage est grisée
+(define (gc-shade! v)
+  (if (and (not (int? v)) (>= v sth-base) (< v sth-end))
+      (let ((m (load (+ v 16))))
+        (if (not (& m meta-mark))
+            (begin (store (+ v 16) (| m meta-mark)) (vec-push! gc-stack v))))))
+; objet dont des champs ont été recopiés en bloc (prim 96) : reparcouru
+(define (gc-regray! o)
+  (if (and gc-marking (>= o sth-base) (< o sth-end))
+      (begin (store (+ o 16) (| (load (+ o 16)) meta-mark)) (vec-push! gc-stack o))))
 ; allocation directe par le programme (gros objet, eden plein) : l'objet est mémorisé (son
 ; initialisation ne passe pas par la barrière)
 (define (old-alloc n)
@@ -182,6 +232,10 @@
   (set! ol-limit sth-end)
   (set! gc-reserve (max 8192 (/ size 8)))
   (set! gc-want gc-reserve)
+  ; premier cycle incrémental quand la moitié du tas est prise
+  (set! gc-trigger (/ size 2))
+  (set! gc-phase 0)
+  (set! gc-marking 0)
   (let ((p (+ om-other (* 8 fl-nbins))) (bits (* 8 (>> (+ (>> size 6) 7) 3))))
     (set! rs-bits p)
     (set! p (+ p bits))
@@ -218,9 +272,17 @@
 (define (gc-set-mark!) (set! om-mark (- eden-end (/ (- eden-end eden-base) 16))))
 
 ; réglages (pilotes, tests) : vérification de l'ensemble mémorisé à chaque collecte mineure, taille de
-; l'eden (0 = défaut) ; la nursery est refaite (vidée d'abord par une collecte complète)
-(define (gc-configure! verify young)
+; l'eden (0 = défaut ; la nursery est refaite, vidée d'abord par une collecte complète), tranches du
+; cycle incrémental (step objets marqués, 64 × step octets balayés ; 0 = défaut) : avec step, les cycles
+; s'enchaînent sans attendre
+(define (gc-configure! verify young step)
   (set! gc-verify verify)
+  (if (> step 0)
+      (begin
+        (set! gc-mark-budget step)
+        (set! gc-sweep-budget (* 64 step))
+        (set! gc-eager 1)
+        (set! gc-trigger sth-end)))
   (if (and (> young 0) (!= young gc-young-size))
       (begin
         (gc!)
@@ -301,6 +363,7 @@
          (mem-copy! new o size)
          (store (+ o 16) (| meta meta-mark))
          (store o new)
+         (if (< new nur-lo) (gc-color-new! new))
          (set! mn-moved (+ mn-moved size))
          new)))))
 
@@ -392,7 +455,7 @@
   (if ip-ctx (ctx-cache!)))
 
 (define (gc-minor!)
-  (if world-dead (return gc-count))
+  (if (and world-cur world-dead) (return gc-count))
   (set! gc-t0 (clock))
   (gc-minor-inner! 0)
   (set! gc-count (+ gc-count 1))
@@ -454,16 +517,6 @@
     ; débordé : des objets manquent à l'ensemble, la collecte mineure suivante parcourt tout
     (set! rs-len j)))
 
-; --- balayage : listes refaites, objets non marqués et place libre fusionnés ; la plus grande zone
-; libre devient la zone d'allocation ; rend les octets vivants
-(define sw-big 0)
-(define sw-bigsize 0)
-(define (sweep-run! a b)
-  (let ((n (- b a)))
-    (if (> n sw-bigsize)
-        (begin (if sw-big (fl-free! sw-big sw-bigsize)) (set! sw-big a) (set! sw-bigsize n))
-        (fl-free! a n))))
-
 ; élément de l'ancien tas en o : 0 libre (bouche-trous, bloc libre, zone d'allocation), 1 vivant
 ; (marqué), 2 mort ; hp-next = élément suivant
 (define hp-next 0)
@@ -477,25 +530,108 @@
                  ((& m meta-mark) 1)
                  (else 2))))))
 
-(define (gc-sweep!)
-  (let ((o sth-base) (run 0) (live 0) (rs ol-free) (re ol-limit))
+;  --- cycle incrémental de l'ancien tas
+(define (gc-start-cycle!)
+  (if (= gc-stack 0) (set! gc-stack (vec-new)))
+  (set-vec-len! gc-stack 0)
+  (set! gc-phase 1)
+  (set! gc-marking 1)
+  (gc-map-roots! gc-mark-val)
+  (let ((o (surv-first)))
+    (while o
+      (gc-mark-fields! o)
+      (set! o (let ((n (heap-next o))) (if (< n surv-free) n 0))))))
+
+; tranche de marquage : au plus budget objets gris parcourus ; plus rien de gris : remarque
+(define (gc-mark-step! budget)
+  (let ((k 0))
+    (while (and (< k budget) (> (vec-len gc-stack) 0))
+      (gc-mark-fields! (vec-pop! gc-stack))
+      (set! k (+ k 1))))
+  (if (= (vec-len gc-stack) 0) (gc-remark!)))
+
+; fin du marquage, à l'arrêt : nursery vidée dans les survivants, puis ce qui ne passe pas par la
+; barrière (racines, contextes et autres objets mémorisés, survivants) reparcouru, jusqu'à ce que
+; plus rien ne soit gris ; ensemble mémorisé filtré ; le balayage commence
+(define (gc-remark!)
+  (let ((t (clock)))
+    (gc-minor-inner! 0)
+    (gc-map-roots! gc-mark-val)
+    ; objets mémorisés déjà marqués (noirs) reparcourus : un contexte mort de l'ensemble ne doit rien
+    ; retenir ; un vivant pas encore marqué sera parcouru avec son contenu actuel
+    (let ((i 0))
+      (while (< i rs-len)
+        (if (& (load (+ (rs-at i) 16)) meta-mark) (gc-mark-fields! (rs-at i)))
+        (set! i (+ i 1))))
+    (if rs-overflow
+        (let ((o (old-skip sth-base)))
+          (while o
+            (if (and (gc-ctx? o) (& (load (+ o 16)) meta-mark)) (gc-mark-fields! o))
+            (set! o (old-skip (heap-next o))))))
+    (let ((o (surv-first)))
+      (while o
+        (gc-mark-fields! o)
+        (set! o (let ((n (heap-next o))) (if (< n surv-free) n 0)))))
+    (while (> (vec-len gc-stack) 0)
+      (gc-mark-fields! (vec-pop! gc-stack)))
+    (rs-keep-marked!)
+    (set! gc-marking 0)
+    (set! gc-phase 2)
     (fl-clear!)
-    (set! ol-free 0)
-    (set! ol-limit 0)
-    (set! sw-big 0)
-    (set! sw-bigsize 0)
-    (while (< o sth-end)
-      (let ((k (hp-kind o rs re)) (nx hp-next))
-        (if (= k 1)
-            (begin
-              (store (+ o 16) (^ (load (+ o 16)) meta-mark))
-              (if run (begin (sweep-run! run o) (set! run 0)))
-              (set! live (+ live (- nx o))))
-            (if (= run 0) (set! run o)))
-        (set! o nx)))
-    (if run (sweep-run! run sth-end))
-    (if sw-big (begin (set! ol-free sw-big) (set! ol-limit (+ sw-big sw-bigsize))))
-    live))
+    (set! sw-pos sth-base)
+    (set! sw-run 0)
+    (let ((d (- (clock) t))) (if (> d gc-remark-max) (set! gc-remark-max d)))))
+
+(define (sweep-flush! p)
+  (if sw-run (begin (fl-free! sw-run (- p sw-run)) (set! sw-run 0))))
+
+; tranche de balayage : jusqu'à budget octets du tas ; au bout, le cycle est fini
+(define (gc-sweep-step! budget)
+  (let ((o sw-pos) (end (min sth-end (+ sw-pos budget))))
+    (while (< o end)
+      (if (and (= o ol-free) (< ol-free ol-limit))
+          (begin (sweep-flush! o) (set! o ol-limit))
+          (let ((k (hp-kind o 0 0)) (nx hp-next))
+            (if (= k 1)
+                (begin
+                  (store (+ o 16) (^ (load (+ o 16)) meta-mark))
+                  (sweep-flush! o))
+                (if (= sw-run 0) (set! sw-run o)))
+            (set! o nx))))
+    (set! sw-pos o)
+    (if (>= o sth-end) (gc-sweep-done!))))
+
+(define (gc-sweep-done!)
+  (sweep-flush! sth-end)
+  (set! gc-phase 0)
+  (set! sw-pos 0)
+  (set! gc-cycles (+ gc-cycles 1))
+  ; cycle suivant quand la moitié de la place libre est prise (assez tôt pour finir avant la réserve)
+  (set! gc-trigger (if gc-eager sth-end (max (+ gc-want (* 2 (- nur-hi nur-lo))) (/ (old-free-bytes) 2)))))
+
+; cycle en cours terminé d'un coup (collecte complète, compactage, vérification)
+(define (gc-finish-cycle!)
+  (if (= gc-phase 1)
+      (begin
+        (while (> (vec-len gc-stack) 0) (gc-mark-fields! (vec-pop! gc-stack)))
+        (gc-remark!)))
+  (if (= gc-phase 2) (gc-sweep-step! sth-end)))
+
+; travail incrémental après une collecte mineure (et dans le processus idle)
+(define (gc-incremental-work!)
+  (cond ((= gc-phase 0) (if (< (old-free-bytes) gc-trigger) (gc-start-cycle!)))
+        ((= gc-phase 1) (gc-mark-step! gc-mark-budget))
+        (else (gc-sweep-step! gc-sweep-budget))))
+
+; tranche faite par le processus idle : le marquage (rien ne bouge) ou le balayage ; la remarque
+; (collecte mineure : les objets jeunes bougent) attend un point sûr
+(define (gc-idle-work!)
+  (cond ((= gc-phase 1)
+         (let ((k 0))
+           (while (and (< k gc-mark-budget) (> (vec-len gc-stack) 0))
+             (gc-mark-fields! (vec-pop! gc-stack))
+             (set! k (+ k 1)))))
+        ((= gc-phase 2) (gc-sweep-step! gc-sweep-budget))))
 
 ; --- compactage par glissement : chaque objet vivant recule de la place libre qui le précède ;
 ; cg-gaps = paires (fin d'une zone libre, place libre cumulée jusque-là), croissantes
@@ -511,10 +647,11 @@
         (if (= lo 0) p (- p (vec-get cg-gaps (- (* 2 lo) 1)))))))
 
 (define (gc-compact!)
-  (if world-dead (return gc-count))
+  (if (and world-cur world-dead) (return gc-count))
   (set! gc-t0 (clock))
+  (gc-finish-cycle!)
   (gc-minor-inner! 1)
-  (if world-dead (return gc-count))
+  (if (and world-cur world-dead) (return gc-count))
   (gc-mark-all!)
   (rs-keep-marked!)
   (if (= cg-gaps 0) (set! cg-gaps (vec-new)))
@@ -641,16 +778,21 @@
 ; objets ne bougent pas)
 (define (gc!)
   ; un monde invité mort ne collecte plus (son second bloc sert d'objets de secours)
-  (if world-dead (return gc-count))
+  (if (and world-cur world-dead) (return gc-count))
   (set! gc-t0 (clock))
+  ; cycle en cours fini, puis un cycle complet d'un coup (marquage, remarque, balayage)
+  (gc-finish-cycle!)
+  (if (and world-cur world-dead) (return gc-count))
+  ; survivants frais (le marquage part d'eux : des survivants d'avant, morts depuis, retiendraient
+  ; leurs références)
   (gc-minor-inner! 0)
-  (if world-dead (return gc-count))
-  (gc-mark-all!)
-  (rs-keep-marked!)
-  (let ((live (gc-sweep!)))
-    (set! gc-count (+ gc-count 1))
-    (gc-note-time! live))
+  (if (and world-cur world-dead) (return gc-count))
+  (gc-start-cycle!)
+  (gc-finish-cycle!)
+  (set! gc-count (+ gc-count 1))
+  (gc-note-time! (- (- sth-end sth-base) (old-free-bytes)))
   (gc-after!)
+  (set! gc-trigger (if gc-eager sth-end (max (+ gc-want (* 2 (- nur-hi nur-lo))) (/ (old-free-bytes) 2))))
   gc-count)
 
 ; après une collecte complète : caches, place visée, registres de l'interpréteur
@@ -671,7 +813,14 @@
 (define (gc-check!)
   (if (> om-free om-mark) (gc-check-slow!)))
 (define (gc-check-slow!)
-  (if (< (old-free-bytes) (+ gc-want (- nur-hi nur-lo))) (gc!) (gc-minor!)))
+  (if (< (old-free-bytes) (+ gc-want (- nur-hi nur-lo)))
+      ; plus assez de place : cycle en cours fini, collecte complète si cela ne suffit pas
+      (begin
+        (gc-finish-cycle!)
+        (if (< (old-free-bytes) (+ gc-want (- nur-hi nur-lo))) (gc!) (gc-minor!)))
+      (begin
+        (gc-minor!)
+        (if (not (and world-cur world-dead)) (gc-incremental-work!)))))
 
 ; garantit `bytes` octets allouables sans collecte (dans l'eden, ou d'un seul tenant dans l'ancien
 ; tas) ; les valeurs locales sont à relire ensuite
@@ -690,6 +839,7 @@
 ; pointeur vise un début d'objet ; aucun objet marqué ; listes = fl-total ; tout ancien objet qui
 ; désigne un jeune est mémorisé (barrière), les contextes anciens aussi
 (define (heap-verify)
+  (gc-finish-cycle!)
   (let ((starts (hash-new 0)) (o sth-base) (bad 0) (free 0) (k 0))
     (while (< o sth-end)
       (let ((kind (hp-kind o ol-free ol-limit)))

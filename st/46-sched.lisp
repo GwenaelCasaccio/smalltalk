@@ -472,7 +472,9 @@
              0)))
       ((= n 165)
        ; ProcessScheduler>>primIdle (processus idle) : attend un signal, l'échéance, ou l'entrée si un
-       ; processus l'attend (`st-input-sem`) ; rien ne peut arriver = deadlock
+       ; processus l'attend (`st-input-sem`) ; rien ne peut arriver = deadlock. Avant d'attendre : une
+       ; tranche du cycle incrémental du GC en cours (rien ne bouge : pas besoin d'un point sûr)
+       (if (and gc-phase (not world-cur)) (gc-idle-work!))
        (let ((t (if st-next-deadline (max 0 (- st-next-deadline (clock))) -1)))
          (let ((r (if st-input-sem (idle t) (idle-quiet t))))
            (st-check-deadline!)

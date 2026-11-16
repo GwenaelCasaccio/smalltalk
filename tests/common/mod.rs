@@ -79,7 +79,7 @@ const DRIVER: &str = "
       (set! st-compiler after)
       ; l'image garde le seuil du chargement du noyau : réglage du test
       (stjit-configure! stjit)
-      (gc-configure! (boot-int cfg 4) (boot-int cfg 5))
+      (gc-configure! (boot-int cfg 4) (boot-int cfg 5) (boot-int cfg 6))
       (let ((i 0))
         (while (< i n)
           (let ((s (boot-item (+ 1 (* 2 nk) i))))
@@ -117,11 +117,13 @@ fn st_jit() -> u64 {
 }
 
 /// ST_GC_VERIFY=1 : avant chaque collecte mineure, tout ancien objet qui désigne un jeune doit être
-/// mémorisé (barrière d'écriture, st/15-gc.lisp) ; ST_GC_YOUNG=octets : taille de l'eden (0 = défaut).
+/// mémorisé (barrière d'écriture, st/15-gc.lisp) ; ST_GC_YOUNG=octets : taille de l'eden (0 = défaut) ;
+/// ST_GC_STEP=n : petites tranches du cycle incrémental (n objets marqués), cycles enchaînés.
 fn st_gc() -> String {
     let verify = u8::from(std::env::var("ST_GC_VERIFY").is_ok_and(|v| v == "1"));
     let young = std::env::var("ST_GC_YOUNG").ok().and_then(|s| s.parse::<u64>().ok()).unwrap_or(0);
-    format!("{verify} {young}")
+    let step = std::env::var("ST_GC_STEP").ok().and_then(|s| s.parse::<u64>().ok()).unwrap_or(0);
+    format!("{verify} {young} {step}")
 }
 
 static IMAGE: OnceLock<StImage> = OnceLock::new();

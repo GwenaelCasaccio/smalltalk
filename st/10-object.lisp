@@ -84,7 +84,10 @@
 (define (oop-fmt o) (& (load (+ o 16)) 15))
 (define (oop-at o i) (aref o (+ i 3)))
 ; barrière d'écriture (15-gc) : un objet ancien qui reçoit un pointeur jeune est mémorisé
-(define (wb! o v) (if (>= v nur-lo) (if (< v nur-hi) (if (< o sth-end) (if (>= o sth-base) (remember! o))))))
+; pendant le marquage incrémental, la valeur écrite (ancienne) est grisée
+(define (wb! o v)
+  (if (>= v nur-lo) (if (< v nur-hi) (if (< o sth-end) (if (>= o sth-base) (remember! o)))))
+  (if gc-marking (gc-shade! v)))
 (define (oop-at-put! o i v) (aset! o (+ i 3) v) (wb! o v))
 ; écriture sans barrière : seulement dans un contexte (un contexte ancien reste mémorisé), dans un
 ; objet qu'on vient d'allouer (dans l'eden, ou mémorisé s'il est dans l'ancien tas), ou d'un entier
@@ -139,6 +142,8 @@
       (set! next-oid (+ next-oid 1))
       (store (+ o 16) (| (<< n 8) fmt))
       (fill-words! (+ o 24) (+ o total) (if (= fmt fmt-ptr) st-nil 0))
+      ; alloué dans l'ancien tas pendant un cycle incrémental : gris ou noir
+      (if (< o nur-lo) (gc-color-new! o))
       o)))
 
 ; remplit les mots de [p, end) avec v (chemin chaud de toute allocation)

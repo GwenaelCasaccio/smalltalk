@@ -211,7 +211,7 @@
 ; (srcw = 0) ou du monde srcw, dans un tas de `size` octets par demi-espace ; renvoie le monde, ou 0
 ; si impossible (tas trop petit, mémoire insuffisante, taille différente)
 (define (world-clone! w size srcw)
-  (let ((src 0) (srcend 0) (roots 0) (syms 0) (gidx 0) (oroots 0) (osyms 0) (ogidx 0))
+  (let ((src 0) (srcend 0) (roots 0) (syms 0) (gidx 0) (oroots 0) (osyms 0) (ogidx 0) (ogcs 0))
     ; source : tas compacté, structures Lisp qui contiennent des objets
     (if srcw (world-enter! srcw))
     (gc-compact!)
@@ -228,6 +228,7 @@
           (set! oroots st-roots)
           (set! osyms sym-table)
           (set! ogidx glob-index)
+          (set! ogcs gc-stack)
           (world-leave! w)))
     (let ((live (- srcend src)))
       (if (or (> (+ live (max 65536 (/ size 8))) size) (and w (!= (world-size w) size))
@@ -289,6 +290,9 @@
                   (set! om-other b)
                   (heap-setup! a size end)
                   (rs-remember-contexts!)
+                  ; pile de marquage propre au monde (celle de l'hôte peut contenir un marquage
+                  ; incrémental en cours) : reprise à la remise à zéro, sinon créée au premier besoin
+                  (set! gc-stack (if ogcs ogcs (world-gc-stack)))
                   (set! gc-count 0)
                   (set! mc-data (world-mcdata nw))
                   (fill-words! mc-data (+ mc-data (* mc-size 32)) 0)
@@ -325,6 +329,14 @@
                   nw)))))))
 
 (define (world-new! size) (world-clone! 0 size 0))
+
+; pile de marquage d'un nouveau monde, avec de la place d'avance (une remise à zéro ne doit pas
+; consommer de mémoire Lisp)
+(define (world-gc-stack)
+  (let ((v (vec-new)) (i 0))
+    (while (< i 8192) (vec-push! v 0) (set! i (+ i 1)))
+    (set-vec-len! v 0)
+    v))
 
 ; --- mondes démarrés à vide (base des modèles construits depuis des fichiers)
 ; instantané des globales Lisp au premier om-init! : l'état du runtime avant tout objet Smalltalk
