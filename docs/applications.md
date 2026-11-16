@@ -1,0 +1,224 @@
+# Écrire une application du bureau
+
+Une application du bureau est une sous-classe d'`Application` (`st/kernel/93-desktopapps.st`). Elle déclare ses **commandes** (des actions), ses **raccourcis** (une keymap) et ouvre sa **fenêtre principale** ; le bureau en tire tout le reste : menus de la barre du haut, menu contextuel, palette de commandes (Alt-X), aide (F1), pied de page, lanceur (Alt-L), premier plan.
+
+Tous les outils du bureau sont écrits ainsi ; la [galerie des composants](../st/kernel/99-zgallery.st) (initiale G dans « Applications ») sert d'exemple complet.
+
+Sommaire :
+
+- [Une application en vingt lignes](#une-application-en-vingt-lignes)
+- [Cycle de vie](#cycle-de-vie)
+- [Actions](#actions)
+- [Raccourcis](#raccourcis)
+- [Menus](#menus)
+- [Mise en page](#mise-en-page)
+- [Composants](#composants)
+- [Messages entre vues](#messages-entre-vues)
+- [Dialogues](#dialogues)
+- [Minuteries et notifications](#minuteries-et-notifications)
+- [Styles](#styles)
+- [Calculs longs](#calculs-longs)
+- [Tester une application](#tester-une-application)
+- [Pièges](#pièges)
+
+## Une application en vingt lignes
+
+```smalltalk
+Application subclass: Notes [
+  | text |
+  Notes class >> appName [ ^'Notes' ]
+  Notes class >> appDescription [ ^'prise de notes' ]
+  Notes class >> appCategory [ ^'Outils' ]
+  Notes class >> defineActions: a [
+    super defineActions: a.
+    (a name: #clear label: 'Effacer' do: [:app | app clear]) category: 'Édition'.
+    ((a name: #wrap label: 'Retour à la ligne' do: [:app | app toggleWrap])
+      category: 'Affichage'; yourself) checked: [:app | app wraps]
+  ]
+  Notes class >> defineKeys: k [
+    super defineKeys: k.
+    k bind: 'Ctrl-L' to: #clear.
+    k bind: 'Ctrl-X w' to: #wrap
+  ]
+  start [
+    text := TextView new.
+    (self open: text title: 'Notes') menuBlock: [self contextMenuEntries]
+  ]
+  clear [ text text: '' ]
+  wraps [ ^false ]
+  toggleWrap [ ]
+]
+
+Eval [ Application register: Notes ]
+```
+
+`Application register:` l'inscrit dans le lanceur et dans le menu « Applications » (initiale : `appInitial`, sinon la première lettre de `appName` ; deux applications ne doivent pas avoir la même, la première inscrite l'emporte). Pour la lancer depuis du code : `desktop launch: Notes` (ou `Notes launchIn: desktop`), qui rend l'instance.
+
+Une application peut se charger après le démarrage, par exemple depuis une extension (`~/.st/extensions/*.st`).
+
+## Cycle de vie
+
+| Méthode | Quand |
+|---|---|
+| `start` | au lancement : ouvrir la fenêtre principale par `self open: vue title: '…'` (une fenêtre ouverte ainsi appartient à l'application) |
+| `activated` / `deactivated` | elle passe au premier plan (sa fenêtre devient active) / le quitte |
+| `canQuit` | avant de quitter le bureau ; faux par défaut si une de ses fenêtres est modifiée (`Window dirtyBlock:`) |
+| `stopped` | à la fin, quand sa dernière fenêtre est fermée ou par `quit` |
+
+Côté classe : `appName`, `appDescription`, `appCategory`, `appInitial`, `isSingleInstance` (vrai : le lanceur ramène l'instance existante au lieu d'en créer une autre). `launchIn: bureau` peut être redéfinie pour demander quelque chose avant d'ouvrir (la discussion demande serveur et pseudo, la base objet un répertoire).
+
+Une application qui s'ouvre par ses propres méthodes (`MonOutil openIn: bureau sur: objet`) appelle d'abord `self attachTo: bureau`.
+
+Instance : `desktop`, `windows`, `mainWindow`, `appState`, `isAppRunning`, `bringToFront`, `requestQuit` (avec les gardes de fermeture), `quit`.
+
+## Actions
+
+Une action est une commande nommée (`Action`, `st/kernel/91-keys.st`) : nom (symbole), libellé, catégorie (le menu où elle apparaît), bloc qui reçoit l'application.
+
+```smalltalk
+((a name: #save label: 'Enregistrer' do: [:app | app save])
+  category: 'Fichier'; yourself)
+    enabled: [:app | app isModified]
+```
+
+- `enabled: [:app | …]` : inactive, elle est grisée dans les menus et sa touche passe à la couche suivante (la vue, le bureau) ;
+- `checked: [:app | …]` : une case ✓ dans les menus ;
+- `visible: [:app | …]` : invisible, elle n'est ni dans les menus, ni dans la palette, ni exécutée par sa touche (le navigateur cache les commandes propres aux modèles sur le système vivant) ;
+- `shortcutText: 'Ctrl-Z'` : raccourci affiché quand la touche est traitée par une vue et pas par la keymap ;
+- catégorie `#hidden` : action interne, ni menu ni palette.
+
+`defineActions:` commence par `super defineActions: a`, qui ajoute « Fermer la fenêtre » et « Quitter l'application », placées en fin du menu Fichier. Les actions sont créées une fois par classe ; `MaClasse resetActions` les refait (après avoir modifié `defineActions:` à chaud).
+
+## Raccourcis
+
+`defineKeys: k` lie des accords ou des séquences à des noms d'actions :
+
+```smalltalk
+k bind: 'Ctrl-S' to: #save.
+k bind: 'Ctrl-X Ctrl-S' to: #saveAll.
+k bind: 'Alt-Enter' to: #openSelected.
+k bind: 'd' to: #diff.
+```
+
+Écriture : modificateurs `Ctrl- Alt- Shift- Super-` (`Cmd-`/`⌘-` = Super, `Meta-`/`Option-` = Alt), puis une touche : lettre, chiffre, ponctuation, ou `Enter Tab Escape Backspace Delete Insert Up Down Left Right Home End PageUp PageDown Space F1`…`F12`. Une lettre écrite en majuscule est la même touche (`Ctrl-Q` = Ctrl+q) ; `Shift-` seulement s'il est écrit. Les raccourcis s'affichent pareil (`Ctrl-D`, et une lettre seule telle quelle : `d`).
+
+La keymap d'une application est partagée par son nom de classe : `Keymap shared: #Notes`. L'utilisateur la change dans `~/.st/keys.st`, évalué au lancement du bureau. Une keymap garde l'ordre des liaisons : la première d'une action est celle des menus.
+
+**Ordre des couches** pour une touche : vue focalisée (`View>>keymap`, rarement), fenêtre (`Window>>bind:name:label:do:`), application, bureau. La première couche qui lie la touche à une action **active** l'exécute ; sinon la touche va à la vue focalisée (texte, liste…), puis remonte à ses parents (`bubbleKey:`). Une lettre liée seulement quand une liste a le focus se règle par `enabled:` :
+
+```smalltalk
+((a name: #reload label: 'Recharger' do: [:app | app reload]) category: 'Base'; yourself)
+  enabled: [:app | app window focusView == app list]
+```
+
+Pour ce qui n'est pas une commande (le mode de sélection d'une rangée, une lettre qui insère un genre de nœud), `Window onKey: [:ev | …]` reste disponible : il est essayé après les keymaps, avant la vue.
+
+## Menus
+
+Les menus de la barre du haut sont les catégories des actions, dans l'ordre où elles apparaissent (`MaClasse menuBar`). Le menu contextuel (clic droit) les met à la suite : `window menuBlock: [self contextMenuEntries]`. Un outil dont le menu contextuel dépend de l'objet visé (le nœud d'un plan) garde son propre `menuEntries`.
+
+## Mise en page
+
+Les conteneurs (`st/kernel/92-wlayout.st`) placent leurs enfants selon des contraintes, comme ratatui :
+
+```smalltalk
+v := Vertical new.
+v add: header size: (Constraint fixed: 1).
+v add: body size: (Constraint fr: 1).
+v add: footer.                          "taille préférée de la vue"
+h := Horizontal new gap: 1; yourself.
+h add: list size: (Constraint percent: 30).
+h add: (Block on: detail title: 'Détail') size: ((Constraint fr: 2) min: 20; yourself).
+```
+
+`Constraint fixed: n`, `percent: p`, `fr: f` (une part du reste), `auto` (taille préférée), bornes `min:` / `max:`. Conteneurs : `Vertical`, `Horizontal`, `Grid` (`columns:`, `rows:`, `span:`), `Stack` (couches), `ScrollView on:` (défilement), `Block on:title:` (cadre, titre, `padding:`). `SplitView` (frontière déplaçable à la souris) reste disponible.
+
+## Composants
+
+`st/kernel/92-wparts.st` et `92-wxdata.st` :
+
+| Composant | Usage |
+|---|---|
+| `Button label:do:` | Entrée, Espace, clic ; `variant: #warning`, `disabled: true`, `tooltip:` |
+| `Checkbox label:`, `Switch label:` | `value`, message `#changed` |
+| `RadioSet options:`, `Select options:` | `selected`, `selectedOption`, `#changed` |
+| `Input` | `placeholder:`, `filter: [:c | …]`, `maxLength:`, `validator: [:t | nil ou message]`, `#changed`, `#submitted` |
+| `TextArea`, `TextView` | texte multiligne |
+| `RichLabel markup:`, `RichText parse:` | `[b]gras[/b]`, `[i]`, `[u]`, genres de style `[error]…[/error]` |
+| `ProgressBar`, `Gauge`, `Spinner` | `total:`, `value:`, `advance:` ; `Spinner start` l'anime |
+| `Collapsible title:child:`, `Header`, `Footer`, `Rule` | structure |
+| `DataTable columns:` | `rows:` ou paresseux `rowCount:rowAt:`, tri, largeurs, `#selected` |
+| `Tree roots:children:` | enfants calculés au premier dépliement, `labelBlock:`, `leafBlock:` |
+| `Tabs titles:`, `TabbedContent` | `add:title:`, Ctrl-PageUp / PageDown |
+| `RichLog`, `MarkdownViewer` | journal, texte Markdown |
+| `Sparkline`, `BarChart`, `Calendar` | graphiques, dates |
+
+## Messages entre vues
+
+Une vue émet un message nommé qui remonte ses parents jusqu'à ce qu'un gestionnaire l'arrête :
+
+```smalltalk
+button on: #pressed do: [:m | self save].
+self on: #changed do: [:m | m stop. self refresh: m data].
+```
+
+`emit: #nom with: donnée` (`ViewMessage` : `name sender data stop`). `#focus` et `#blur` sont émis à chaque changement de focus. `tabIndex:` règle l'ordre de tabulation. `invalidate` marque une vue à redessiner ; une fenêtre en `partialRedraw: true` ne redessine que ses vues marquées.
+
+## Dialogues
+
+Un dialogue s'ouvre dans une fenêtre et ne bloque qu'elle (et son application) :
+
+```smalltalk
+window alert: 'Fichier [b]enregistré[/b].'.
+window confirm: 'Supprimer ?' then: [:oui | oui ifTrue: [self remove]].
+window ask: 'Nom :' initial: 'sans titre' then: [:s | self rename: s].
+window chooseFile: 'Ouvrir' in: nil filter: '*.st' then: [:chemin | self load: chemin].
+f := FormDialog title: 'Préférences'.
+f add: #nom label: 'Nom' field: (Input new validator: [:t | t isEmpty ifTrue: ['obligatoire']]; yourself).
+f add: #taille label: 'Taille' field: (Select options: #('petit' 'grand')).
+window openDialog: f then: [:valeurs | (valeurs at: #nom) displayNl].
+window progress: 'Calcul' do: [:pd | pd total: 100. 1 to: 100 do: [:i | pd value: i]. 42] then: [:r | …].
+```
+
+Le bloc `then:` ne reçoit rien si le dialogue est annulé (Échap). Depuis un processus de calcul, `dialogue wait` attend la réponse. Toute vue peut servir de dialogue (`openDialog:then:`) : `Dialog title:body:` avec `addButton:value:` pour composer le sien.
+
+## Minuteries et notifications
+
+```smalltalk
+t := desktop every: 1000 do: [:timer | self tick].
+t owner: window.                      "arrêtée à la fermeture de la fenêtre"
+desktop after: 500 do: [self refresh].
+desktop notify: 'Copie terminée' severity: #success ms: 3000.
+```
+
+Le bloc d'une minuterie s'exécute dans le processus de l'interface.
+
+## Styles
+
+Les attributs viennent du thème, par genre de vue et par état : `Theme current styleFor: #button state: #focus` (`Style` : `fg bg bold dim italic underline inverse border padding`). Une vue choisit son genre par `styleKind` et son état par `styleState` (`#normal`, `#focus`, `#hover`, `#disabled`).
+
+## Calculs longs
+
+Seul le processus de l'interface touche aux vues. Un calcul long passe par `ToolJob run: [ … ] in: desktop then: [:résultat | … ]` : il tourne à part, l'interface reste libre, Ctrl-C l'interrompt, et le bloc `then:` revient dans l'interface. Depuis un autre processus, `desktop defer: [ … ]` (sans attendre) ou `desktop sync: [ … ]` (en attendant la valeur).
+
+## Tester une application
+
+Un bureau sans terminal se crée sur un écran en mémoire, puis on lui envoie des événements :
+
+```smalltalk
+s := Screen width: 100 height: 30.
+d := Desktop on: s.
+app := d launch: Notes.
+d handleEvent: (Key withCtrl: $l value).
+d handleEvent: (Key function: 9).         "F9 : premier menu"
+d draw.
+(s lines anySatisfy: [:l | (l indexOfSubstring: 'Effacer') > 0]) printNl.
+```
+
+Les tests `tests/stl/93-apps.st`, `93-menubar.st`, `93-dialogs.st` et `99-zgallery.st` en sont des exemples (harnais : `STL_ONLY=nom cargo test --test smalltalk smalltalk_programs`).
+
+## Pièges
+
+- Un bloc créé dans un `1 to: n do: [:i | …]` (boucle inlinée) partage la variable `i` avec les autres tours : pour des actions numérotées, écrire `(1 to: n) do: [:i | …]`.
+- Dans une cascade, `(act value: …) shortcutText: '…'` : sans parenthèses, le message va au receveur de la cascade.
+- Les sélecteurs d'instance d'`Application` (`appName`, `appState`, `isAppRunning`, `desktop`, `windows`, `actions`, `keymap`, `quit`, `start`…) ne doivent pas être redéfinis avec un autre sens.

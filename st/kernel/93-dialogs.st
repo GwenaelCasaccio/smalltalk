@@ -58,7 +58,9 @@ View subclass: Dialog [
     title := aString.
     body := aView. aView parent: self.
     buttons := OrderedCollection new.
-    done := false
+    done := false.
+    "Entrée dans un champ (Input, qui la garde pour lui) : le bouton par défaut"
+    self on: #submitted do: [:m | m stop. defaultButton isNil ifFalse: [defaultButton press]]
   ]
   title [ ^title ]
   body [ ^body ]

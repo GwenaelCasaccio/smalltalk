@@ -18,6 +18,7 @@ Sommaire :
 - [Lisp (runtime)](#lisp-runtime)
 - [Mise au point Lisp](#mise-au-point-lisp)
 - [Conteneurs](#conteneurs)
+- [Galerie des composants](#galerie-des-composants)
 - [Limites générales](#limites-générales)
 
 ## Démarrer et se déplacer
@@ -33,7 +34,22 @@ Il faut un terminal d'au moins 80 colonnes environ. Avec le protocole clavier ki
 
 **Types sous le curseur** : dans le source d'une méthode (navigateur, liste de méthodes) et dans le Workspace, **Alt-T** ouvre une bulle. Elle donne le type de ce qui est sous le curseur et son origine (« t : Integer — inféré : fixé par la première affectation (ligne 3) »), puis les problèmes de types de la ligne. Une autre touche la referme. À la souris, il suffit de **poser le pointeur** sur un nom : la bulle apparaît après 300 ms (`Desktop hoverDelay: ms`) et disparaît quand le pointeur quitte la vue, à une touche ou à un clic. Le bureau active pour cela le suivi de tous les mouvements de la souris (mode 1003 du terminal). Un mouvement qui ne change rien ne redessine pas l'écran. Voir [docs/types.md](types.md).
 
-**Menu principal** : F10 ou Alt-M, ou le ≡ de la barre du haut. Une entrée se choisit aussi par son initiale :
+**Applications** : chaque outil est une *application* (une sous-classe d'`Application`, voir [docs/applications.md](applications.md)). L'application de la fenêtre active est au premier plan : son nom est en gras dans la barre du haut, suivi de **ses menus** (Fichier, Édition…, construits depuis ses commandes, avec leurs raccourcis). **F9** ouvre le premier menu, ← et → passent au menu voisin ; un clic sur un nom de menu l'ouvre. Quand la barre est trop étroite, les derniers menus sont remplacés par « … ». Le **pied de page** rappelle quelques raccourcis de l'application active. Le clic droit dans une fenêtre ouvre les mêmes commandes (menu contextuel).
+
+**Lanceur** (Alt-L, ou « Lanceur… » du menu ≡) : les applications inscrites, filtrées par la saisie (nom, catégorie, description), avec ● pour celles qui tournent ; Entrée lance (ou ramène une application à instance unique), Ctrl-Suppr quitte l'instance choisie. **Palette de commandes** (Alt-X) : toutes les commandes de l'application active, de la fenêtre et du bureau, filtrées par mots ; Entrée exécute.
+
+**Raccourcis** : touches simples (`Ctrl-S`) ou séquences à la Emacs (`Ctrl-X Ctrl-S` : après Ctrl-X, la barre d'état affiche « Ctrl-X - » ; Échap annule). Ils se changent dans `~/.st/keys.st`, évalué au lancement du bureau ; par exemple :
+
+```smalltalk
+(Keymap shared: #TextEditor) bind: 'Ctrl-X Ctrl-S' to: #save.
+(Keymap shared: #desktop) bind: 'Ctrl-Alt-L' to: #launcher.
+```
+
+Le nom d'une keymap est celui de la classe de l'application (`#TextEditor`, `#Workspace`, `#Browser`…) ; `#desktop` pour le bureau. F1 liste les commandes de l'application active et du bureau avec leurs raccourcis.
+
+**Dialogues** : une question ou un formulaire d'une application s'ouvre *dans sa fenêtre* et ne bloque qu'elle ; les autres fenêtres, F8, les menus et le lanceur restent utilisables. Tab passe d'un champ à l'autre, Entrée valide, Échap annule.
+
+**Menu principal** (≡) : F10 ou Alt-M, ou le ≡ de la barre du haut : Lanceur, **Applications ▸**, Fenêtres ▸, pavage, zoom, fermer, Commandes, Aide, Quitter. Dans « Applications », une entrée se choisit aussi par son initiale :
 
 | Initiale | Outil |
 |---|---|
@@ -48,12 +64,15 @@ Il faut un terminal d'au moins 80 colonnes environ. Avec le protocole clavier ki
 | L | Lisp (runtime) |
 | M | Mise au point Lisp |
 | C | Conteneurs |
+| G | Galerie des composants (exemples de tous les composants) |
 
 **Fenêtres** :
 
 | Touche | Action |
 |---|---|
-| F1 | aide du bureau |
+| F1 | aide : commandes de l'application active et du bureau |
+| F9 | menus de l'application active |
+| Alt-L / Alt-X | lanceur / palette de commandes |
 | F2 | fenêtres flottantes ou en pavage |
 | F3 | agrandir / rétablir la fenêtre active |
 | F4 | fermer la fenêtre |
@@ -475,6 +494,18 @@ Fermer la fenêtre garde la session : on la rouvre depuis la liste.
 - La mémoire d'un conteneur n'est pas rendue quand on l'oublie.
 - Les conteneurs ne sont pas gardés dans l'image : ils disparaissent à la fin de la session.
 - Le navigateur ne peut ni définir ni supprimer de classe ; pour cela, utiliser `f` (charger un source) ou l'évaluation.
+
+## Galerie des composants
+
+Une application exemple (initiale G) qui montre les composants du bureau, un onglet par famille (Alt-1 à Alt-5) :
+
+- **Contrôles** : boutons (dont un inactif, et une bulle d'aide au survol), case à cocher, interrupteur, choix exclusif, liste déroulante, champ de saisie filtré et validé, barre de progression, indicateur d'activité ;
+- **Données** : un `DataTable` de toutes les classes, aux rangées lues à la demande (s trie la colonne, + et - changent sa largeur), et un `Tree` de la hiérarchie, dont les nœuds sont calculés au premier dépliement ;
+- **Texte** : un `MarkdownViewer` ;
+- **Graphiques** : `Sparkline`, `BarChart`, `Gauge`, `Calendar` ;
+- **Dialogues** : message, confirmation, question, formulaire, progression (annulable) et notification.
+
+Chaque événement s'inscrit dans le journal du bas (`RichLog`). Le menu Démo et les séquences Ctrl-X m / f / p / n ouvrent les dialogues au clavier. Son source (`st/kernel/99-zgallery.st`) sert de modèle pour [écrire une application](applications.md).
 
 ## Limites générales
 

@@ -397,13 +397,16 @@ View subclass: Header [
   subtitle: aString [ subtitle := aString ]
   preferredHeight [ ^1 ]
   drawOn: c [
-    | a t x |
+    | a t x sx |
     a := self theme status.
     c fill: c bounds attr: a.
     t := title ifNil: [''].
+    "sous-titre à droite ; titre centré, ou à gauche (tronqué) s'il le chevaucherait"
+    sx := subtitle isNil ifTrue: [c width] ifFalse: [c width - (Utf8 columnsOf: subtitle) - 1 max: 0].
     x := (c width - (Utf8 columnsOf: t)) // 2 max: 0.
-    c text: t x: x y: 0 width: c width - x attr: a + Attr bold.
-    subtitle isNil ifFalse: [c text: subtitle x: (c width - (Utf8 columnsOf: subtitle) - 1 max: 0) y: 0 attr: a]
+    x + (Utf8 columnsOf: t) >= sx ifTrue: [x := 1].
+    c text: t x: x y: 0 width: (sx - x - 1 max: 0) attr: a + Attr bold.
+    subtitle isNil ifFalse: [c text: subtitle x: sx y: 0 attr: a]
   ]
 ]
 

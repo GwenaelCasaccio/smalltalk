@@ -391,12 +391,8 @@ fn two_shells_with_the_mouse_in_tiling_mode() {
     let apps = screen.iter().position(|l| l.contains("│ Applications")).unwrap() as u64;
     let (screen, _) = desktop(vec![click(1, 0), click(3, apps)], 80, 20);
     let shell = screen.iter().position(|l| l.contains("│ Shell")).unwrap() as u64;
-    let open_shell = || vec![click(1, 0), click(3, apps), click(3, shell)].concat();
-    let (screen, _) = desktop(
-        vec![open_shell(), open_shell(), vec![f(2)], typed("6 * 7\n")],
-        80,
-        20,
-    );
+    let open_shell = || [click(1, 0), click(3, apps), click(3, shell)].concat();
+    let (screen, _) = desktop(vec![open_shell(), open_shell(), vec![f(2)], typed("6 * 7\n")], 80, 20);
     let s = show(&screen);
     assert!(
         screen[0].contains("1:Shell 1") && screen[0].contains("2:Shell 2") && screen[0].contains("pavage"),
@@ -404,17 +400,7 @@ fn two_shells_with_the_mouse_in_tiling_mode() {
     );
     assert!(s.contains("=> 42"), "{s}");
     // un clic dans le premier shell lui donne le focus : la saisie y va
-    let (screen, _) = desktop(
-        vec![
-            open_shell(),
-            open_shell(),
-            vec![f(2)],
-            click(5, 10),
-            typed("1 + 1\n"),
-        ],
-        80,
-        20,
-    );
+    let (screen, _) = desktop(vec![open_shell(), open_shell(), vec![f(2)], click(5, 10), typed("1 + 1\n")], 80, 20);
     let s = show(&screen);
     let left: String = screen
         .iter()

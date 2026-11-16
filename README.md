@@ -141,7 +141,7 @@ Un bureau plein écran dans le terminal, au clavier et à la souris, avec des fe
 | **Mise au point Lisp** (M) | sessions de débogage de programmes Lisp (VM imbriquée ou autre processus) | — |
 | **Conteneurs** (C) | mondes Smalltalk isolés : création, évaluation, inspection, erreurs, navigateur | — |
 
-Le guide [`docs/bureau.md`](docs/bureau.md) présente chaque outil en détail : utilisation, raccourcis, limites.
+Le guide [`docs/bureau.md`](docs/bureau.md) présente chaque outil en détail : utilisation, raccourcis, limites. Chaque outil est une application (menus, raccourcis et dialogues construits depuis ses actions) ; [`docs/applications.md`](docs/applications.md) explique comment en écrire une, et la galerie des composants (initiale G) en est un exemple.
 
 L'**inspecteur** s'ouvre depuis un Workspace (Ctrl-O), un shell ou un résultat. Le **débogueur** Smalltalk s'ouvre tout seul quand une évaluation lancée depuis un outil échoue : pile, source avec la ligne courante, variables ; Ctrl-G reprendre, Ctrl-R redémarrer le cadre choisi, Échap abandonner.
 
@@ -360,7 +360,7 @@ build.rs        embarque st/*.lisp et st/kernel/*.st dans le binaire st
 
 ## Documentation
 
-[`docs/bureau.md`](docs/bureau.md) est le guide du bureau et de ses outils, [`docs/types.md`](docs/types.md) celui du typage. [`AGENTS.md`](AGENTS.md) est la référence détaillée. Elle couvre :
+[`docs/bureau.md`](docs/bureau.md) est le guide du bureau et de ses outils, [`docs/applications.md`](docs/applications.md) celui de l'écriture d'une application du bureau, [`docs/types.md`](docs/types.md) celui du typage. [`AGENTS.md`](AGENTS.md) est la référence détaillée. Elle couvre :
 - le jeu d'instructions et la convention d'appel ;
 - le Lisp ;
 - les conventions du runtime (GC, valeurs taguées, primitives) ;

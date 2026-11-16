@@ -1,0 +1,27 @@
+true
+WidgetGallery
+1
+'Galerie'
+true
+true
+true
+1
+2
+true
+true
+true
+OrderedCollection ('  Contrôles (Alt-1)' '✓ Données (Alt-2)' '  Texte (Alt-3)' '  Graphiques (Alt-4)' '  Dialogues (Alt-5)' )
+0
+2
+'3 Bouton : 20 %'
+MessageBox
+true
+nil
+'4 Message fermé'
+'5 Bonjour Bob'
+true
+nil
+'6 Formulaire : Zoe, nil'
+1
+false
+false
