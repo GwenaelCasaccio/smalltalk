@@ -222,7 +222,12 @@
        (lx-advance!)
        (if (= (lx-char) 0)
            (lx-error! "character expected after $")
-           (begin (set! tok-val (lx-char)) (lx-advance!) (lx-token! t-char 0))))
+           ; un caractère UTF-8 entier (`$é` = 233) ; un octet invalide vaut lui-même
+           (begin
+             (set! tok-val (u8-decode-raw lx-src lx-end lx-pos))
+             (if (= (lx-char) 10) (set! lx-line (+ lx-line 1)))
+             (set! lx-pos u8-next)
+             (lx-token! t-char 0))))
       ((= c 35) (lx-hash!))
       ((= c 58)
        (lx-advance!)

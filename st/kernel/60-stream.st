@@ -3,6 +3,8 @@
 Object subclass: Stream [
   nextPut: c [ ^self subclassResponsibility ]
   nextPutAll: aCollection [ aCollection do: [:c | self nextPut: c]. ^aCollection ]
+  "un caractère quelconque, en UTF-8 (nextPut: écrit un octet)"
+  nextPutCharacter: aCharacter [ self nextPutAll: aCharacter asUtf8String. ^aCharacter ]
   print: x [ x printOn: self ]
   display: x [ self nextPutAll: x displayString ]
   << x [ self nextPutAll: x displayString ]

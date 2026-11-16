@@ -38,8 +38,9 @@ fn corpus() -> Vec<(String, String)> {
 fn program(driver: &str) -> Compiled {
     let mut srcs: Vec<(&str, &str)> = LISP_COMPILER.to_vec();
     srcs.push(("driver.lisp", driver));
+    // 128 Mo : le runtime Smalltalk entier, compilé dans un seul tampon de sortie
     let opts = CompileOptions {
-        heap_cells: 1 << 23,
+        heap_cells: 1 << 24,
         prelude: true,
         spare_globals: 0,
     };
@@ -583,8 +584,9 @@ fn the_lisp_compiler_applies_units_and_keeps_the_vm_in_sync() {
 "#;
     let mut srcs: Vec<(&str, &str)> = LISP_COMPILER.to_vec();
     srcs.push(("driver.lisp", driver));
+    // 128 Mo : le runtime Smalltalk entier, compilé dans un seul tampon de sortie
     let opts = CompileOptions {
-        heap_cells: 1 << 23,
+        heap_cells: 1 << 24,
         prelude: true,
         spare_globals: 16,
     };

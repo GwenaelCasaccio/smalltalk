@@ -165,9 +165,15 @@ Object subclass: StScanner [
   scanBinary [ ^self token: #binary text: (self symbolTo: (self span: 2)) ]
   scanBad [ self advance. ^self fail: 'unexpected character' ]
   scanCharacter [
+    | piece |
     pos := pos + 1.
     self char = 0 ifTrue: [^self fail: 'character expected after $'].
-    value := self char. self advance.
+    value := self char.
+    value < 128 ifTrue: [self advance. ^self operand: #char text: nil].
+    "un caractère UTF-8 entier ($é = 233) ; un octet invalide vaut lui-même"
+    piece := source copyFrom: pos + 1 to: (pos + 4 min: end).
+    value := piece codePoints first.
+    pos := pos + (piece byteIndexOfCodePoint: 1).
     ^self operand: #char text: nil
   ]
   scanColon [

@@ -662,10 +662,13 @@
                (if ok (prim-return! argc (st-int lo)) 0))
              0)))
       ((= n 212)
-       ; String>>indexOfSubstringIgnoringCase: sub → position (1-based) de sub, casse ASCII ignorée, ou 0
+       ; String>>indexOfSubstringIgnoringCase: sub → position (1-based) de sub, casse ignorée (ASCII,
+       ; ou casse simple des points de code si l'une des deux chaînes n'est pas en ASCII), ou 0
        (let ((sub (arg! argc 1)))
          (if (and (bytes-obj? rcv) (bytes-obj? sub) (> (oop-size sub) 0))
-             (prim-return! argc (st-int (ci-find (+ rcv 24) (oop-size rcv) (+ sub 24) (oop-size sub))))
+             (prim-return! argc (st-int (if (and (u8-ascii? rcv) (u8-ascii? sub))
+                                            (ci-find (+ rcv 24) (oop-size rcv) (+ sub 24) (oop-size sub))
+                                            (ci-find-u rcv sub))))
              0)))
       ((= n 176)
        ; Context>>primRestart : le contexte reprend au début (temporaires remis à nil, arguments

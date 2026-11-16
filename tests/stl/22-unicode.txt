@@ -1,0 +1,57 @@
+18
+10
+(233 116 233 32 8364 32 28450 23383 32 97 )
+$é
+$€
+$字
+'€ 漢字'
+'hors bornes'
+($é $t $é $  $€ $  $漢 $字 $  $a )
+'é.t.é. .€. .漢.字. .a.'
+'a 字漢 € été'
+true
+'ÉTÉ € 漢字 A'
+'àéîõü ÿ αβγ άέόώ абв ёж āĺž İ'
+'ÀÉÎÕÜ Ÿ ΑΒΓ Σ ΆΈΌΏ АБВ ЁЖ ĀĹŽ ß ı ſ'
+true
+'ÉTÉ'
+true
+true
+false
+false
+8364
+'$€'
+'€'
+3
+$€
+($é $€ $漢 $a )
+(233 8364 28450 97 )
+(false true true true true false )
+($É $ω $Ж $A $1 )
+(false true false true false )
+true
+'hé€😀'
+10
+'aé€'
+'demi-codet refusé'
+'hors Unicode refusé'
+(true false true false )
+1
+(233 97 )
+(97 226 130 98 )
+(192 128 )
+1
+4
+3
+0
+3
+(4 12 )
+true
+true
+(5 7 )
+(4 6 )
+true
+OrderedCollection ((1 6 ) (7 10 ) (11 16 ) )
+(3 4 )
+'b'
+(3 5 )

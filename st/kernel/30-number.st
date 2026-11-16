@@ -213,8 +213,22 @@ Character extend [
   "valeur d'un chiffre (0-9, A-Z, a-z), nil sinon"
   radixDigitValue [ self isDigit ifTrue: [^value - 48]. self isUppercase ifTrue: [^value - 55]. self isLowercase ifTrue: [^value - 87]. ^nil ]
   digitValue [ self isDigit ifTrue: [^value - 48]. self isLowercase ifTrue: [^value - 87]. ^value - 55 ]
-  printOn: aStream [ aStream nextPutAll: '$'; nextPut: self ]
-  displayString [ ^String with: self ]
+  "un Character est un point de code ; ceux de 0 à 255 sont uniques, les autres sont comparés par
+   leur valeur. Les tests isLetter, isUppercase, asUppercase… restent en ASCII (ils servent aussi
+   aux octets rendus par String>>at:) ; les variantes isUnicode… / asUnicode… suivent la casse
+   simple d'Unicode (latin, grec, cyrillique) et ses lettres (approximation par blocs)."
+  = other [ <primitive: 260> ^self == other or: [other isCharacter and: [value = other value]]]
+  isAscii [ ^value < 128 ]
+  primUnicode: k [ <primitive: 256> ^nil ]
+  isUnicodeLetter [ ^(self primUnicode: 3) ifNil: [self isLetter] ]
+  isUnicodeUppercase [ ^(self primUnicode: 4) ifNil: [self isUppercase] ]
+  isUnicodeLowercase [ ^(self primUnicode: 5) ifNil: [self isLowercase] ]
+  asUnicodeUppercase [ ^(self primUnicode: 1) ifNil: [self asUppercase] ]
+  asUnicodeLowercase [ ^(self primUnicode: 2) ifNil: [self asLowercase] ]
+  "le caractère en UTF-8"
+  asUtf8String [ ^String fromCodePoints: (Array with: value) ]
+  printOn: aStream [ aStream nextPutAll: '$'; nextPutAll: self asUtf8String ]
+  displayString [ ^self asUtf8String ]
   isNumber [ ^false ]
 ]
 

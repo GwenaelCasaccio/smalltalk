@@ -71,8 +71,9 @@ String extend [
     1 to: self size do: [:i | (self at: i) = c ifTrue: [^true]].
     ^false
   ]
-  asUppercase [ | r | r := self copyEmpty: self size. 1 to: self size do: [:i | r at: i put: (self at: i) asUppercase]. ^r ]
-  asLowercase [ | r | r := self copyEmpty: self size. 1 to: self size do: [:i | r at: i put: (self at: i) asLowercase]. ^r ]
+  "casse simple d'Unicode (même longueur en octets : chaque caractère garde sa position)"
+  asUppercase [ ^(self primUtf8Case: 1) ifNil: [| r | r := self copyEmpty: self size. 1 to: self size do: [:i | r at: i put: (self at: i) asUppercase]. r] ]
+  asLowercase [ ^(self primUtf8Case: 2) ifNil: [| r | r := self copyEmpty: self size. 1 to: self size do: [:i | r at: i put: (self at: i) asLowercase]. r] ]
   startsWith: p [
     p size > self size ifTrue: [^false].
     1 to: p size do: [:i | (self at: i) = (p at: i) ifFalse: [^false]].
@@ -111,11 +112,49 @@ String extend [
     ^r
   ]
   lines [ ^self substrings ]
+
+  "--- UTF-8 : une String est une suite d'octets (at:, size, do: : octets) ; les messages suivants
+   travaillent sur ses points de code (un octet invalide compte pour un point de code, sa valeur)"
+  primUtf8Info: k [ <primitive: 252> ^nil ]
+  primCodePoints [ <primitive: 253> ^nil ]
+  primUtf8Case: k [ <primitive: 255> ^nil ]
+  primUtf8Reverse [ <primitive: 257> ^nil ]
+  primByteIndexOfCodePoint: k [ <primitive: 258> ^nil ]
+  "point de code qui commence à l'octet i (1..size) * 8 + nombre de ses octets"
+  primCodePointAt: i [ <primitive: 259> ^nil ]
+  "nombre de points de code"
+  utf8Size [ ^self primUtf8Info: 1 ]
+  isValidUtf8 [ ^self primUtf8Info: 2 ]
+  isAscii [ ^self primUtf8Info: 3 ]
+  "points de code (Array d'entiers), caractères (Array de Character)"
+  codePoints [ ^self primCodePoints ]
+  characters [ ^self codePoints collect: [:c | Character value: c] ]
+  codePointsDo: aBlock [ self codePoints do: aBlock ]
+  charactersDo: aBlock [ self codePoints do: [:c | aBlock value: (Character value: c)] ]
+  "octet (0..size) où commence le point de code d'indice k (0..)"
+  byteIndexOfCodePoint: k [ ^self primByteIndexOfCodePoint: k ]
+  "le n-ième caractère (1..utf8Size)"
+  utf8At: n [
+    | cs |
+    cs := (self copyFrom: (self byteIndexOfCodePoint: n - 1) + 1 to: (self byteIndexOfCodePoint: n)) codePoints.
+    cs size = 1 ifFalse: [^self error: 'index out of bounds: ' , n printString].
+    ^Character value: cs first
+  ]
+  "caractères a..b (indices de points de code)"
+  utf8CopyFrom: a to: b [ ^self copyFrom: (self byteIndexOfCodePoint: a - 1) + 1 to: (self byteIndexOfCodePoint: b) ]
+  "points de code en ordre inverse"
+  reverse [ ^self primUtf8Reverse ifNil: [String fromCodePoints: self codePoints reverse] ]
 ]
 
 String class extend [
   new [ ^self new: 0 ]
   new: n withAll: c [ | s | s := self new: n. 1 to: n do: [:i | s at: i put: c]. ^s ]
+  primFromCodePoints: anArray [ <primitive: 254> ^nil ]
+  "chaîne UTF-8 des points de code (entiers) ou des caractères"
+  fromCodePoints: aCollection [
+    ^(self primFromCodePoints: aCollection asArray) ifNil: [self error: 'invalid code point']
+  ]
+  fromCharacters: aCollection [ ^self fromCodePoints: (aCollection asArray collect: [:c | c value]) ]
 ]
 
 Symbol extend [
