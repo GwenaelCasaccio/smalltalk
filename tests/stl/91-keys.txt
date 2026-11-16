@@ -1,0 +1,56 @@
+Ctrl-S → Ctrl-S
+ctrl-s → Ctrl-S
+Alt-Shift-F → Alt-Shift-F
+Ctrl-Alt-Left → Ctrl-Alt-Left
+F8 → F8
+Shift-F8 → Shift-F8
+Enter → Enter
+Super-K → Super-K
+Cmd-k → Super-K
+Meta-x → Alt-X
+Ctrl-- → Ctrl--
+PageDown → PageDown
+é → é
+Ctrl-M → Ctrl-M
+nil
+true
+Ctrl-S
+Alt-Shift-F
+Shift-F8
+true
+false
+true
+Ctrl-X Ctrl-S
+2
+nil
+true
+OrderedCollection (Ctrl-X Ctrl-S )
+OrderedCollection ('Ctrl-S #save' 'Ctrl-X Ctrl-S #saveAll' 'Ctrl-X K #never' )
+true
+#handled
+#save
+#pending
+'Ctrl-X -'
+#handled
+#saveAll
+false
+#pending
+#cancelled
+'Ctrl-X Z : pas de commande'
+#pending
+#cancelled
+#pending
+#handled
+'Ctrl-X K : commande inactive'
+#unbound
+OrderedCollection ('F8' )
+false
+'B'
+'A'
+'Ctrl-X -'
+#other->'A'
+#mine
+'A'
+nil
+OrderedCollection ('Alt-N' 'F8' )
+true

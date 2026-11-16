@@ -10,7 +10,7 @@ Terminal class extend [
 ]
 
 View subclass: Window [
-  | title content floatBounds focusView capture onKey onClose active desktop menuBlock closeGuard dirtyBlock |
+  | title content floatBounds focusView capture onKey onClose active desktop menuBlock closeGuard dirtyBlock keymap actions |
   Window class >> on: aView title: aString [ ^self new setContent: aView title: aString ]
   setContent: aView title: aString [
     content := aView.
@@ -31,6 +31,20 @@ View subclass: Window [
   floatBounds: aRect [ floatBounds := aRect ]
   "raccourcis propres à la fenêtre : [:ev | true si traité], essayés avant la vue focalisée"
   onKey: aBlock [ onKey := aBlock ]
+  "raccourcis et actions de la fenêtre (couche « fenêtre » du dispatcher : la cible des actions est
+   la fenêtre)"
+  keymap [ ^keymap ifNil: [keymap := Keymap new] ]
+  hasKeymap [ ^keymap notNil ]
+  "vue focalisée connue, sans la revalider (parcours de toutes les vues) : pour les keymaps"
+  knownFocusView [ ^focusView ]
+  keymap: aKeymap [ keymap := aKeymap ]
+  actions [ ^actions ifNil: [actions := ActionSet new] ]
+  actionNamed: aSymbol [ ^actions isNil ifTrue: [nil] ifFalse: [actions at: aSymbol] ]
+  "lie une séquence à une action de la fenêtre (créée) : window bind: 'Ctrl-S' name: #save label: 'Enregistrer' do: [:w | ]"
+  bind: aSequence name: aSymbol label: aString do: aBlock [
+    self actions name: aSymbol label: aString do: aBlock.
+    ^self keymap bind: aSequence to: aSymbol
+  ]
   onClose: aBlock [ onClose := aBlock ]
   "garde de fermeture : [:fermer | ... fermer value] (ex. confirmer l'abandon de modifications)"
   closeGuard: aBlock [ closeGuard := aBlock ]
@@ -337,7 +351,7 @@ Object subclass: DeferredStream [
  attendre) ou `sync:` (attend le résultat). Les do-it des outils tournent dans des processus de
  calcul (ToolJob, priorité 4, tranches de temps actives pendant le bureau)."
 View subclass: Desktop [
-  | screen windows opened tiles mode zoomed overlay quit drag message transcript damage seen deferred uiProcess tipView hoverPending hoverArmed hoverSem hoverProc |
+  | screen windows opened tiles mode zoomed overlay quit drag message transcript damage seen deferred uiProcess tipView hoverPending hoverArmed hoverSem hoverProc keys |
   Current := nil.
   "survol : délai (ms) avant la bulle ; 0 = tout de suite"
   HoverDelay := 300.
@@ -357,6 +371,43 @@ View subclass: Desktop [
     old isNil ifTrue: [self tools add: aString -> aBlock] ifFalse: [old value: aBlock]
   ]
   Desktop class >> on: aScreen [ ^self new setScreen: aScreen ]
+  "actions du bureau (cible : le bureau) et keymap partagée #desktop (~/.st/keys.st peut la
+   changer : (Keymap shared: #desktop) bind: 'Alt-Q' to: #quit)"
+  Actions := nil.
+  Desktop class >> actions [ Actions isNil ifTrue: [Actions := self defaultActions]. ^Actions ]
+  Desktop class >> defaultActions [
+    | a |
+    a := ActionSet new.
+    a name: #quit label: 'Quitter' do: [:d | d quit].
+    a name: #help label: 'Aide' do: [:d | d showHelp].
+    a name: #toggleMode label: 'Flottant / pavage' do: [:d | d toggleMode].
+    a name: #toggleZoom label: 'Zoom' do: [:d | d toggleZoom].
+    (a name: #closeWindow label: 'Fermer la fenêtre' do: [:d | d close: d active]) enabled: [:d | d active notNil].
+    a name: #nextWindow label: 'Fenêtre suivante' do: [:d | d cycleWindows: 1].
+    a name: #previousWindow label: 'Fenêtre précédente' do: [:d | d cycleWindows: -1].
+    a name: #mainMenu label: 'Menu principal' do: [:d | d openMainMenu].
+    a name: #rotateSplit label: 'Tourner la découpe' do: [:d | d rotateSplit].
+    #(#('Left' -1 0) #('Right' 1 0) #('Up' 0 -1) #('Down' 0 1)) do: [:t | | dir dx dy |
+      dir := t at: 1. dx := t at: 2. dy := t at: 3.
+      a name: ('focus' , dir) asSymbol label: 'Fenêtre voisine (' , dir , ')' do: [:d | d focusDirection: dx y: dy].
+      a name: ('move' , dir) asSymbol label: 'Déplacer la fenêtre (' , dir , ')' do: [:d | d moveActive: dx * 2 y: dy].
+      a name: ('resize' , dir) asSymbol label: 'Redimensionner (' , dir , ')' do: [:d |
+        dx ~= 0 ifTrue: [d resizeActive: dx * 2 axis: #horizontal] ifFalse: [d resizeActive: dy axis: #vertical]]].
+    ^a
+  ]
+  Desktop class >> keymap [ ^Keymap shared: #desktop ifAbsent: [self resetKeymap] ]
+  Desktop class >> resetKeymap [
+    | k |
+    k := Keymap shared: #desktop.
+    #(#('Ctrl-Q' #quit) #('F1' #help) #('F2' #toggleMode) #('F3' #toggleZoom) #('F4' #closeWindow)
+      #('F8' #nextWindow) #('Shift-F8' #previousWindow) #('F10' #mainMenu) #('Alt-M' #mainMenu) #('Alt-R' #rotateSplit))
+      do: [:p | k bind: (p at: 1) to: (p at: 2)].
+    #('Left' 'Right' 'Up' 'Down') do: [:dir |
+      k bind: 'Alt-' , dir to: ('focus' , dir) asSymbol.
+      k bind: 'Alt-Shift-' , dir to: ('move' , dir) asSymbol.
+      k bind: 'Ctrl-Alt-' , dir to: ('resize' , dir) asSymbol].
+    ^k
+  ]
   "plein écran sur le terminal jusqu'à Ctrl-Q"
   Desktop class >> open [ ^(self on: Screen forTerminal) run ]
   setScreen: aScreen [
@@ -372,7 +423,36 @@ View subclass: Desktop [
     deferred := SharedQueue new.
     damage := #all.
     seen := 0.
+    keys := KeyDispatcher new.
     bounds := aScreen bounds
+  ]
+  "--- raccourcis : couches du dispatcher (vue focalisée, fenêtre active, bureau)"
+  keymap [ ^self class keymap ]
+  actionNamed: aSymbol [ ^self class actions at: aSymbol ]
+  keyDispatcher [ ^keys ]
+  "une frappe de caractère (sans Ctrl, Alt ni Super) ne passe par les keymaps que si l'une des
+   couches lie des caractères : la frappe ordinaire reste aussi rapide qu'avant"
+  needsDispatch: ev [
+    | w v |
+    ((Key isPrintable: (Key code: ev)) and: [(ev // 33554432) = 0]) ifFalse: [^true].
+    keys isPending ifTrue: [^true].
+    self keymap bindsPrintable ifTrue: [^true].
+    w := self active.
+    w isNil ifTrue: [^false].
+    (w hasKeymap and: [w keymap bindsPrintable]) ifTrue: [^true].
+    v := w knownFocusView.
+    ^v notNil and: [v keymap notNil and: [v keymap bindsPrintable]]
+  ]
+  keyLayers [
+    | r w v |
+    r := OrderedCollection new.
+    w := self active.
+    w notNil ifTrue: [
+      v := w knownFocusView.
+      (v notNil and: [v keymap notNil]) ifTrue: [r add: (KeyLayer keymap: v keymap owner: v)].
+      w hasKeymap ifTrue: [r add: (KeyLayer keymap: w keymap owner: w)]].
+    r add: (KeyLayer keymap: self keymap owner: self).
+    ^r
   ]
   "tout redessiner au prochain rafraîchissement (sinon seule la fenêtre active l'est)"
   invalidate [ damage := #all ]
@@ -738,23 +818,14 @@ Alt-R : tourner la découpe (pavage)   clic droit : menu contextuel'
     self hideHoverTip.
     message isEmpty ifFalse: [message := ''. damage := #all].
     overlay notNil ifTrue: [damage := #all. ^overlay handleKey: ev].
-    c := Key code: ev. alt := Key alt: ev. ctrl := Key ctrl: ev. shift := Key shift: ev.
-    (ctrl and: [c = 113]) ifTrue: [self quit. ^true].
-    c = (Key function: 1) ifTrue: [self showHelp. ^true].
-    c = (Key function: 2) ifTrue: [self toggleMode. ^true].
-    c = (Key function: 3) ifTrue: [self toggleZoom. ^true].
-    c = (Key function: 4) ifTrue: [self active isNil ifFalse: [self close: self active]. ^true].
-    c = (Key function: 8) ifTrue: [self cycleWindows: (shift ifTrue: [-1] ifFalse: [1]). ^true].
-    (c = (Key function: 10) or: [alt and: [c = 109]]) ifTrue: [self openMainMenu. ^true].
-    (alt and: [c = 114]) ifTrue: [self rotateSplit. ^true].
-    alt ifTrue: [
-      ((self arrowDx: c) ~= 0 or: [(self arrowDy: c) ~= 0]) ifTrue: [
-        ctrl ifTrue: [
-          (self arrowDx: c) ~= 0 ifTrue: [self resizeActive: (self arrowDx: c) * 2 axis: #horizontal].
-          (self arrowDy: c) ~= 0 ifTrue: [self resizeActive: (self arrowDy: c) axis: #vertical].
-          ^true].
-        shift ifTrue: [self moveActive: (self arrowDx: c) * 2 y: (self arrowDy: c). ^true].
-        self focusDirection: (self arrowDx: c) y: (self arrowDy: c).
+    ((Key isMouse: ev) or: [(self needsDispatch: ev) not]) ifFalse: [| r |
+      r := keys handle: ev layers: self keyLayers.
+      r == #pending ifTrue: [message := keys pendingText. damage := #all. ^true].
+      r == #cancelled ifTrue: [message := keys lastMessage ifNil: ['']. damage := #all. ^true].
+      r == #handled ifTrue: [
+        "une action du bureau peut tout changer ; celle d'une fenêtre ou d'une vue, la fenêtre"
+        damage := (keys lastOwner == self or: [damage == #all]) ifTrue: [#all] ifFalse: [#active].
+        keys lastMessage isNil ifFalse: [message := keys lastMessage].
         ^true]].
     self active isNil ifTrue: [^false].
     damage isNil ifTrue: [damage := #active].
@@ -935,6 +1006,8 @@ Alt-R : tourner la découpe (pavage)   clic droit : menu contextuel'
     slice := Processor timeSlice: Processor defaultTimeSlice.
     "SIGINT hors d'une évaluation (kill -INT) : message, puis le bureau continue là où il était"
     fallback := UserInterrupt fallback: [:e | self message: 'Interrupted'. nil].
+    "raccourcis de l'utilisateur (~/.st/keys.st), une fois par lancement du bureau"
+    (Keymap loadUserBindings) ifNotNil: [:err | message := 'keys.st : ' , err].
     ^[Transcript redirectTo: transcript during: [self loop]]
       ensure: [
         Current := old.

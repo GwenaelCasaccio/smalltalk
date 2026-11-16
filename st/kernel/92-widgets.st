@@ -101,6 +101,9 @@ Object subclass: View [
   focusableViews [ | r | r := OrderedCollection new. self focusableViewsInto: r. ^r ]
   "la vue veut-elle recevoir Tab (sinon Tab change de focus)"
   wantsTab [ ^false ]
+  "raccourcis propres à la vue (couche « widget » du dispatcher) : nil = aucun"
+  keymap [ ^nil ]
+  actionNamed: aSymbol [ ^nil ]
 
   "--- coordonnées"
   "position absolue (écran) de l'origine de la vue"
