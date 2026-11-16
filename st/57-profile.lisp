@@ -43,6 +43,13 @@
 (define prof-nedges 0)
 (define prof-excl 0)
 (define prof-ovh 0)
+; octets alloués : à la fin du dernier échantillon, et attribués aux échantillons au total
+(define prof-last-alloc 0)
+(define prof-total-alloc 0)
+; instructions des collectes mesurées (arcs vers <GC mineure> -1, <GC complète> -2)
+(define prof-gc-total 0)
+(define prof-key-gc-minor -1)
+(define prof-key-gc-full -2)
 
 (define (pe-get e k) (vec-get prof-ev (+ (* 6 e) k)))
 (define (pe-add! e k v) (vec-set! prof-ev (+ (* 6 e) k) (+ (pe-get e k) v)))
@@ -79,13 +86,16 @@
       (let ((t0 (instr-count)))
         (let ((e (prof-edge-to! m)))
           (prof-hook-end! t0)
-          (let ((s0 prof-total) (o0 prof-ovh) (t1 (instr-count)))
+          (let ((s0 prof-total) (o0 prof-ovh) (g0 prof-gc-total) (sa0 prof-total-alloc) (a1 (alloc-total))
+                (t1 (instr-count)))
             (let ((r (do-prim! p argc)))
               (let ((t2 (instr-count)))
                 (if r
                     (begin
                       (pe-add! e 3 1)
-                      (pe-add! e 4 (max 0 (- (- (- t2 t1) (- prof-total s0)) (- prof-ovh o0))))))
+                      ; sans les échantillons pris dedans (run! imbriqué), le profileur, les collectes
+                      (pe-add! e 4 (max 0 (- (- (- (- t2 t1) (- prof-total s0)) (- prof-ovh o0)) (- prof-gc-total g0))))
+                      (pe-add! e 5 (max 0 (- (- (alloc-total) a1) (- prof-total-alloc sa0))))))
                 (prof-hook-end! t2)
                 r)))))))
 
@@ -176,13 +186,38 @@
     (if (and (!= c st-nil) (not (int? c))) (set! pc (int-val (oop-at c c-pc))))))
 
 ; échantillon : pile relevée, chemin descendu depuis la racine du processus, poids sur la feuille
+; collecte à un point sûr (gc-check-slow!, gc-ensure-slow! : 15-gc), mesurée et attribuée à la
+; ligne du contexte actif ; complète si une collecte complète (ou un compactage) a eu lieu
+(define (prof-gc-check!)
+  (let ((t0 (instr-count)) (n0 gc-count) (m0 gc-minor-count) (o0 prof-ovh))
+    (gc-check-slow-run!)
+    (prof-gc-note! t0 n0 m0 o0)))
+(define (prof-gc-ensure! bytes)
+  (let ((t0 (instr-count)) (n0 gc-count) (m0 gc-minor-count) (o0 prof-ovh))
+    (gc-ensure-slow-run! bytes)
+    (prof-gc-note! t0 n0 m0 o0)))
+(define (prof-gc-note! t0 n0 m0 o0)
+  (let ((t1 (instr-count)))
+    (let ((cost (- (- t1 t0) (- prof-ovh o0))) (full (> (- gc-count n0) (- gc-minor-count m0))))
+      ; rien n'a été collecté (zone prise dans les listes) : pas d'arc
+      (if (> gc-count n0)
+          (if (and ip-ctx (not (int? ip-ctx)))
+              (let ((c (oop-at ip-ctx c-method)))
+                (set! prof-gc-total (+ prof-gc-total cost))
+                (let ((e (prof-edge! (prof-key c) (prof-line c (- ip-pc 1))
+                                     (if full prof-key-gc-full prof-key-gc-minor))))
+                  (pe-add! e 3 1)
+                  (pe-add! e 4 cost))))))
+    (prof-hook-end! t1)))
+
 (define (prof-sample!)
   (let ((t0 (instr-count)))
     ; tick déjà en attente au retour du relevé précédent (relevé plus long que la période) : ignoré,
     ; ses instructions iront à l'échantillon suivant
     (if (< (- t0 prof-last) (/ prof-period 2)) (return 0))
-    (let ((w (max 0 (- (- t0 prof-last) prof-excl))))
+    (let ((w (max 0 (- (- t0 prof-last) prof-excl))) (wa (max 0 (- (alloc-total) prof-last-alloc))))
       (set! prof-excl 0)
+      (set! prof-total-alloc (+ prof-total-alloc wa))
       (set! prof-samples (+ prof-samples 1))
       (set! prof-total (+ prof-total w))
       (set-vec-len! prof-frames 0)
@@ -203,10 +238,12 @@
           (set! line (vec-get prof-frames (+ i 1)))
           (set! i (- i 2)))
         (let ((s (pn-child! n 0 line)))
-          (pn-set! s 5 (+ (pn-get s 5) w))))
+          (pn-set! s 5 (+ (pn-get s 5) w))
+          (pn-set! s 6 (+ (pn-get s 6) wa))))
       ; tranche réarmée après l'échantillon (le tick suivant compte depuis la fin du relevé)
       (set-quantum st-tick-period)
       (set! prof-last (instr-count))
+      (set! prof-last-alloc (alloc-total))
       (set! prof-ovh (+ prof-ovh (- prof-last t0))))))
 
 ; --- marche, arrêt (prims 267, 268)
@@ -218,6 +255,8 @@
   (set! prof-edges (hash-new 0))
   (set! prof-excl 0)
   (set! prof-ovh 0)
+  (set! prof-total-alloc 0)
+  (set! prof-gc-total 0)
   (if (= prof-nodes 0) (set! prof-nodes (vec-new)))
   (if (= prof-frames 0) (set! prof-frames (vec-new)))
   (set-vec-len! prof-nodes 0)
@@ -231,6 +270,7 @@
   (set! prof-on 1)
   (set! prof-counting counts)
   (st-retune!)
+  (set! prof-last-alloc (alloc-total))
   (set! prof-last (instr-count)))
 (define (prof-stop!)
   (set! prof-on 0)

@@ -99,6 +99,9 @@
 (define gc-minor-max 0)
 (define gc-promoted-total 0)
 (define gc-compactions 0)
+; octets alloués avant le début de l'eden courant (eden vidés, ancien tas direct) : alloc-total
+(define gc-alloc-acc 0)
+(define (alloc-total) (+ gc-alloc-acc (- om-free eden-base)))
 ; une entrée du cache de méthodes (global ou en ligne) désigne un jeune : la collecte mineure suivante
 ; doit vider le cache (sinon il reste valide : rien d'ancien ne bouge)
 (define mc-young 0)
@@ -553,6 +556,8 @@
       (set! rs-len j)))
   (set! surv-from mn-to)
   (set! surv-free mn-to-free)
+  ; octets alloués dans l'eden depuis la collecte précédente (profileur : alloc-total)
+  (set! gc-alloc-acc (+ gc-alloc-acc (- om-free eden-base)))
   (set! om-free eden-base)
   (set! om-limit eden-end)
   (if mc-young (begin (set! mc-young 0) (mc-flush!)))
@@ -936,6 +941,10 @@
 (define (gc-check!)
   (if (> om-free om-mark) (gc-check-slow!)))
 (define (gc-check-slow!)
+  (if (and prof-on (not world-cur)) (prof-gc-check!) (gc-check-slow-run!)))
+(define (gc-ensure-slow! bytes)
+  (if (and prof-on (not world-cur)) (prof-gc-ensure! bytes) (gc-ensure-slow-run! bytes)))
+(define (gc-check-slow-run!)
   (if (or (< (old-free-bytes) (+ gc-want (- nur-hi nur-lo))) (gc-fragmented?))
       ; plus assez de place : cycle en cours fini, collecte complète si cela ne suffit pas ; ancien tas
       ; trop morcelé pour recevoir un objet promu : compactage
@@ -958,7 +967,7 @@
 ; tas) ; les valeurs locales sont à relire ensuite
 (define (gc-ensure! bytes)
   (if (> (+ om-free bytes) om-limit) (gc-ensure-slow! bytes)))
-(define (gc-ensure-slow! bytes)
+(define (gc-ensure-slow-run! bytes)
   (if (<= bytes (- eden-end eden-base))
       (gc-check-slow!)
       (if (and (< (- ol-limit ol-free) bytes) (= (old-refill! bytes) 0))

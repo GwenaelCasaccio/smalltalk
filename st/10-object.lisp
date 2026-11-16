@@ -139,7 +139,8 @@
           ; le tas est plein (pas de collecte ici : seulement aux points sûrs)
           (begin
             (set! o (old-alloc total))
-            (if (= o 0) (if world-cur (return (alloc-overflow! class fmt n)) (trap 2))))
+            (if (= o 0) (if world-cur (return (alloc-overflow! class fmt n)) (trap 2)))
+            (set! gc-alloc-acc (+ gc-alloc-acc total)))
           (set! om-free (+ o total)))
       (store o class)
       (store (+ o 8) next-oid)
