@@ -345,6 +345,24 @@ TextBuffer subclass: PieceTable [
     ^((self readFrom: (self offsetOfLine: a) size: e - (self offsetOfLine: a)) linesWithFinal) asArray
   ]
   text [ ^self readFrom: 0 size: size ]
+  "écrit le texte dans aPath sans le charger en entier : par morceaux dans un fichier temporaire
+   (même répertoire, mêmes droits que le fichier remplacé), synchronisé, puis renommé ; le fichier
+   source n'est jamais écrit pendant qu'on le lit. Ensuite, la PieceTable doit être refaite sur le
+   nouveau fichier (le texte qu'elle lisait a été remplacé) : TextEditor le fait."
+  writeTo: aPath [
+    | p tmp pos n |
+    p := Fs absolute: aPath.
+    tmp := p , '.st-save'.
+    pos := Chunk min: size.
+    Fs write: tmp with: (self readFrom: 0 size: pos).
+    [pos < size] whileTrue: [
+      n := Chunk min: size - pos.
+      Fs append: tmp with: (self readFrom: pos size: n).
+      pos := pos + n].
+    (Fs exists: p) ifTrue: [Fs chmod: tmp to: (Fs mode: p)].
+    Fs fsync: tmp.
+    Fs rename: tmp to: p
+  ]
   "première occurrence de s (sans saut de ligne) à partir de l'octet a et avant e, nil sinon : par
    fenêtres de Chunk octets qui se chevauchent"
   findBytes: s from: a to: e [

@@ -6,7 +6,8 @@
  ligne ; numéros de ligne (marge à gauche) par le menu de la fenêtre. Titre = nom du fichier (* si modifié), ligne d'état en bas de la
  fenêtre ; fermer une fenêtre modifiée ou quitter le bureau demande confirmation. Depuis un shell du
  bureau : `edit` (document vide) ou `edit file: 'notes.txt'` (créé à l'enregistrement s'il n'existe
- pas)."
+ pas). Un fichier de plus de bigFileThreshold octets (1 Mo) reste sur le disque (PieceTable : lu à
+ la demande, enregistré par morceaux puis renommé ; refusé s'il a changé sur le disque)."
 
 "zone d'édition : TextView avec Ctrl-A = tout sélectionner, Entrée = indentation automatique"
 TextView subclass: EditorView [
@@ -60,15 +61,21 @@ View subclass: EditorStatus [
     c fill: c bounds attr: t status.
     right := (v caretCount > 1 ifTrue: [v caretCount printString , ' curseurs · '] ifFalse: ['']) ,
       'ligne ' , (v row + 1) printString , ', col ' , (v cursorColumn + 1) printString ,
-      ' · ' , v lineCount printString , ' lignes' , (editor isModified ifTrue: [' · modifié'] ifFalse: ['']).
+      ' · ' , v lineCount printString , ' lignes' , (editor isBigFile ifTrue: [' · lu à la demande'] ifFalse: ['']) ,
+      (editor isModified ifTrue: [' · modifié'] ifFalse: ['']).
     c text: ' ' , editor pathString x: 0 y: 0 width: (c width - (Utf8 columnsOf: right) - 1 max: 0) attr: t status.
     c text: right x: (c width - (Utf8 columnsOf: right) max: 0) y: 0 attr: t status
   ]
 ]
 
 Object subclass: TextEditor [
-  | desktop window view status path savedVersion lastSearch lastReplace split gutter body frame findBar barMode findOrigin textName |
+  | desktop window view status path savedVersion lastSearch lastReplace split gutter body frame findBar barMode findOrigin textName diskStamp |
+  BigFile := 1048576.
   TextEditor class >> openIn: aDesktop [ ^aDesktop sync: [self new openIn: aDesktop] ]
+  "au-delà de cette taille (octets), un fichier est ouvert dans une PieceTable : lu à la demande,
+   enregistré par morceaux"
+  TextEditor class >> bigFileThreshold [ ^BigFile ]
+  TextEditor class >> bigFileThreshold: n [ BigFile := n ]
   "chemin relatif au répertoire courant du processus appelant (un shell)"
   TextEditor class >> openIn: aDesktop file: aPath [
     | p |
@@ -152,27 +159,47 @@ Object subclass: TextEditor [
   ]
 
   "--- fichiers"
-  "charge le fichier p (absolu) ; un fichier absent donne un document vide qui sera créé"
+  "charge le fichier p (absolu) ; un fichier absent donne un document vide qui sera créé ; un gros
+   fichier (plus de bigFileThreshold octets) reste sur le disque, lu à la demande (PieceTable)"
   loadFile: p [
-    | text failed |
-    failed := false.
+    | text failed big |
+    failed := false. big := false.
     (Fs exists: p)
       ifTrue: [
-        text := [Fs read: p] on: FileError do: [:e | desktop message: 'Erreur : ' , e messageText. failed := true. nil].
+        big := (Fs size: p) > BigFile.
+        text := [big ifTrue: [PieceTable onFile: p] ifFalse: [Fs read: p]]
+          on: Error do: [:e | desktop message: 'Erreur : ' , e messageText. failed := true. nil].
         failed ifTrue: [^self].
-        view text: text]
+        big ifTrue: [view buffer: text] ifFalse: [view text: text]]
       ifFalse: [view text: ''. desktop message: 'Nouveau fichier : ' , p].
+    big ifTrue: [desktop message: 'Gros fichier, lu à la demande : ' , p].
+    diskStamp := self stampOf: p.
     path := p.
     savedVersion := view version.
     self updateTitle.
     self updateGutter
   ]
-  "enregistre dans p ; vrai si réussi"
+  "le texte est-il lu à la demande dans son fichier (PieceTable) ?"
+  isBigFile [ ^view buffer isKindOf: PieceTable ]
+  "taille et date du fichier (nil s'il n'existe pas) : un changement par un autre programme se voit"
+  stampOf: p [ ^(Fs exists: p) ifTrue: [Array with: (Fs size: p) with: (Fs mtime: p)] ifFalse: [nil] ]
+  "le fichier lu à la demande a-t-il changé sur le disque depuis son ouverture ?"
+  changedOnDisk [ ^self isBigFile and: [view buffer path notNil and: [(self stampOf: view buffer path) ~= diskStamp]]] 
+  "enregistre dans p ; vrai si réussi. Gros fichier : écrit par morceaux dans un fichier temporaire
+   renommé ensuite, puis relu depuis le nouveau fichier (curseur et annulation gardés) ; refusé si
+   le fichier d'où il est lu a changé (le texte non modifié n'est plus là)"
   writeTo: p [
     | failed |
     failed := false.
-    [Fs write: p with: view text] on: FileError do: [:e | desktop message: 'Erreur : ' , e messageText. failed := true].
+    self changedOnDisk ifTrue: [
+      desktop message: 'Le fichier a changé sur le disque depuis son ouverture : enregistrement refusé (' , view buffer path , ')'.
+      ^false].
+    [self isBigFile
+      ifTrue: [view buffer writeTo: p. view rebase: (PieceTable onFile: p)]
+      ifFalse: [Fs write: p with: view text]]
+        on: Error do: [:e | desktop message: 'Erreur : ' , e messageText. failed := true].
     failed ifTrue: [^false].
+    diskStamp := self stampOf: p.
     "le mot en cours est fermé : annuler la frappe qui suit ramène exactement à l'état enregistré"
     view closeUndoGroup.
     path := p.
@@ -186,7 +213,7 @@ Object subclass: TextEditor [
    dans le texte (⚠, Alt-T) s'il n'a pas changé entre-temps ; pas pour un plan"
   checkTypesOf: p [
     | src v |
-    ((p endsWith: '.st') and: [TypeChecker enabled]) ifFalse: [^view clearProblems].
+    ((p endsWith: '.st') and: [TypeChecker enabled and: [self isBigFile not]]) ifFalse: [^view clearProblems].
     src := view text.
     (src startsWith: 'Outline title:') ifTrue: [^view clearProblems].
     v := view version.

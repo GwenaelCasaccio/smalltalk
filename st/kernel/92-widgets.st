@@ -323,6 +323,8 @@ View subclass: TextView [
   text [ ^buffer text ]
   text: aString [ self buffer: (LineBuffer on: aString) ]
   "nouveau contenu : un tampon de texte (TextBuffer), curseur au début, historique vidé"
+  "même contenu dans un autre tampon (après un enregistrement) : curseur et historique gardés"
+  rebase: aTextBuffer [ buffer := aTextBuffer. self resetHighlight ]
   buffer: aTextBuffer [
     buffer := aTextBuffer.
     self resetHighlight.
@@ -434,8 +436,7 @@ View subclass: TextView [
     r := self selectionRange.
     head := (buffer lineAt: (r at: 1)) copyFrom: 1 to: (r at: 2).
     tail := (buffer lineAt: (r at: 3)) copyFrom: (r at: 4) + 1 to: (buffer lineAt: (r at: 3)) size.
-    (r at: 3) to: (r at: 1) + 1 by: -1 do: [:i | self removeLineAt: i].
-    self setLine: (r at: 1) to: head, tail.
+    self replaceLinesAt: (r at: 1) count: (r at: 3) - (r at: 1) + 1 with: (Array with: head , tail).
     anchorRow := nil.
     self row: (r at: 1) col: (r at: 2)
   ]
@@ -621,24 +622,24 @@ View subclass: TextView [
     "une espace, une ponctuation ou un saut de ligne ferme le mot en cours"
     (self isWordChar: aString) ifFalse: [typingOpen := false]
   ]
+  "insère aString au curseur (une seule opération du tampon, même pour un long texte)"
   basicInsert: aString [
-    | line head tail start |
+    | line head tail parts new |
     readOnly ifTrue: [^self].
     self deleteSelection.
     line := self currentLine.
     head := line copyFrom: 1 to: col.
     tail := line copyFrom: col + 1 to: line size.
-    start := 1.
-    1 to: aString size do: [:i |
-      (aString at: i) value = 10 ifTrue: [
-        self setLine: row to: head, (aString copyFrom: start to: i - 1).
-        row := row + 1.
-        self insertLine: '' at: row.
-        head := ''.
-        start := i + 1]].
-    head := head, (aString copyFrom: start to: aString size).
-    self setLine: row to: head, tail.
-    col := head size.
+    parts := aString linesWithFinal asArray.
+    parts size = 1
+      ifTrue: [self setLine: row to: head , parts first , tail. col := head size + parts first size]
+      ifFalse: [
+        new := parts copy.
+        new at: 1 put: head , parts first.
+        new at: new size put: parts last , tail.
+        self replaceLinesAt: row count: 1 with: new.
+        row := row + parts size - 1.
+        col := parts last size].
     goal := nil.
     self scrollToCursor.
     self changed
@@ -1015,19 +1016,19 @@ View subclass: TextView [
   ]
   "remplace le texte de a à b (#(ligne octet)) par t ; rend la fin du texte inséré"
   replaceFrom: a to: b with: t [
-    | head tail parts r |
+    | head tail parts r new |
     head := (buffer lineAt: (a at: 1)) copyFrom: 1 to: (a at: 2).
     tail := (buffer lineAt: (b at: 1)) copyFrom: (b at: 2) + 1 to: (buffer lineAt: (b at: 1)) size.
-    (b at: 1) to: (a at: 1) + 1 by: -1 do: [:i | self removeLineAt: i].
     parts := t isEmpty ifTrue: [#('')] ifFalse: [t linesWithFinal asArray].
     r := a at: 1.
-    parts size = 1 ifTrue: [
+    (parts size = 1 and: [(b at: 1) = r]) ifTrue: [
       self setLine: r to: head , parts first , tail.
       ^Array with: r with: head size + parts first size].
-    self setLine: r to: head , parts first.
-    2 to: parts size - 1 do: [:i | self insertLine: (parts at: i) at: r + i - 1].
-    self insertLine: parts last , tail at: r + parts size - 1.
-    ^Array with: r + parts size - 1 with: parts last size
+    new := parts copy.
+    new at: 1 put: head , parts first.
+    new at: new size put: (new at: new size) , tail.
+    self replaceLinesAt: r count: (b at: 1) - r + 1 with: new.
+    ^Array with: r + parts size - 1 with: (parts size = 1 ifTrue: [head size + parts first size] ifFalse: [parts last size])
   ]
   "position p (après b) décalée par un remplacement qui finissait en b et finit maintenant en e"
   shift: p from: b to: e [

@@ -1,0 +1,29 @@
+false
+(true 41 true false )
+'Gros fichier, lu à la demande : /b/gros.txt'
+true
+true
+(21 2 43 )
+'Xp1'
+'p3ligne 20 é'
+true
+'Enregistré : /b/gros.txt'
+false
+true
+42
+416
+false
+('/b/gros.txt' true 21 2 )
+'ligne 20 é'
+true
+false
+(1 '' )
+true
+'/b/copie.txt'
+true
+false
+'/b/copie.txt'
+'Le fichier a changé sur le disque depuis son ouverture : enregistrement refusé (/b/copie.txt)'
+'remplacé'
+true
+(34 0 )
