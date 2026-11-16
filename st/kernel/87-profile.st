@@ -536,6 +536,17 @@ Object subclass: Profiler [
   "période d'échantillonnage en instructions de la VM (≈ 100 µs)"
   Profiler class >> defaultPeriod [ ^10000 ]
   Profiler class >> spyOn: aBlock [ ^self spyOn: aBlock period: self defaultPeriod ]
+  "profil de tout ce qui s'exécute entre start et stop (tous les processus, une racine chacun)"
+  Profiler class >> start [ ^self start: self defaultPeriod counts: true ]
+  Profiler class >> start: n counts: aBoolean [
+    self isRunning ifTrue: [^self error: 'profiler already running'].
+    ^self primStart: n counts: aBoolean
+  ]
+  Profiler class >> stop [
+    self isRunning ifFalse: [^self error: 'profiler not running'].
+    self primStop.
+    ^ProfileResult fromRaw: self primData block: nil process: nil
+  ]
   Profiler class >> spyOn: aBlock period: n [ ^self spyOn: aBlock period: n counts: true ]
   "counts : nombre exact des appels et coût exact des primitives (le programme va plus lentement ;
    leur coût n'est pas compté)"

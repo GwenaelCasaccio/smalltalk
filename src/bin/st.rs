@@ -25,6 +25,12 @@ Charge le noyau Smalltalk (st/kernel/*.st) puis les FILE dans l'ordre, et exécu
                  code de la VM ; défaut 10000, 0 = coupé)
   --profile      compte les instructions de la VM par fonction Lisp à partir de la fin du
                  chargement du noyau (rapport sur stderr)
+  --profile-callgrind FICHIER
+                 même profil (fonctions Lisp du runtime, lignes de st/*.lisp) au format callgrind
+  --st-profile FICHIER
+                 profil du code Smalltalk (Profiler) pendant le chargement des FILE, écrit au
+                 format callgrind (KCachegrind, callgrind_annotate) avec les sources des méthodes
+                 dans FICHIER.sources/ ; ST_PROFILE_PERIOD = période (instructions, 10000)
   --kernel DIR   charge le noyau Smalltalk depuis DIR/*.st au lieu du noyau embarqué dans le
                  programme (bootstrap d'un noyau écrit par un modèle : ModelEnvironment writeTo:,
                  Bootstrap)
@@ -131,6 +137,8 @@ fn run() -> Result<ExitCode, String> {
     let mut gui = false;
     let mut kitty = true;
     let mut profile = false;
+    let mut callgrind: Option<String> = None;
+    let mut st_profile: Option<String> = None;
     let mut kernel_dir: Option<PathBuf> = None;
     let mut extensions = true;
     let mut world_template = true;
@@ -188,6 +196,8 @@ fn run() -> Result<ExitCode, String> {
             }
             "--rebuild-image" => rebuild_image = true,
             "--profile" => profile = true,
+            "--profile-callgrind" => callgrind = Some(args.next().ok_or("--profile-callgrind expects a file")?),
+            "--st-profile" => st_profile = Some(args.next().ok_or("--st-profile expects a file")?),
             "--kernel" => kernel_dir = Some(PathBuf::from(args.next().ok_or("--kernel expects a directory")?)),
             "--heap" => {
                 heap = args
@@ -273,7 +283,25 @@ fn run() -> Result<ExitCode, String> {
         names(&lisp_ext_files)
     ));
     // pilote toujours identique (image) : réglages et textes par les éléments de démarrage
-    let late = sources.len() - kernel.len() + files.len();
+    // profil Smalltalk : démarré juste avant les fichiers, arrêté et écrit juste après
+    let mut file_texts: Vec<String> = Vec::new();
+    for f in &files {
+        file_texts.push(read(Path::new(f))?);
+    }
+    if let Some(out) = &st_profile {
+        let period: u64 = std::env::var("ST_PROFILE_PERIOD")
+            .ok()
+            .and_then(|v| v.parse().ok())
+            .unwrap_or(10000);
+        let path = std::path::absolute(out).map_or_else(|_| out.clone(), |p| p.display().to_string());
+        sources.push(format!("Eval [ Profiler start: {period} counts: true ]\n"));
+        file_texts.push(format!(
+            "Eval [ Profiler isRunning ifTrue: [Profiler stop cmd: {}; writeCallgrind: {}] ]\n",
+            st_string(&format!("st {}", files.join(" "))),
+            st_string(&path)
+        ));
+    }
+    let late = sources.len() - kernel.len() + file_texts.len();
     let mode = if gui {
         2
     } else if interactive {
@@ -299,8 +327,8 @@ fn run() -> Result<ExitCode, String> {
     for s in &sources[kernel.len()..] {
         boot.push(s.clone().into_bytes());
     }
-    for f in &files {
-        boot.push(read(Path::new(f))?.into_bytes());
+    for t in &file_texts {
+        boot.push(t.clone().into_bytes());
     }
     let driver = String::from("(st-cli-main!)\n");
     let mut srcs: Vec<(&str, &str)> = runtime.iter().map(|(n, s)| (n.as_str(), s.as_str())).collect();
@@ -349,7 +377,14 @@ fn run() -> Result<ExitCode, String> {
         }
         vm.set_io(Box::new(io));
     }
-    let result = if profile {
+    let result = if let Some(path) = &callgrind {
+        let start = compiled.symbols.iter().find(|s| s.0 == "profile-start!").map(|s| s.1);
+        let (r, text) = vm::profile::run_callgrind(&mut vm, &compiled.debug, start, "st");
+        if let Err(e) = fs::write(path, text) {
+            eprintln!("st: {path}: {e}");
+        }
+        r
+    } else if profile {
         let (r, p) = vm::profile::run_profiled(&mut vm, &compiled.symbols, Some("profile-start!"));
         eprint!("{p}");
         r

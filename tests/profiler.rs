@@ -101,3 +101,47 @@ fn a_real_profile_and_its_sources_are_annotated() {
     }
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+const LOOP: &str = "Object subclass: PLoop [
+  run: n [ | s |
+    s := 0.
+    1 to: n do: [:i | s := s + (i \\\\ 7)].
+    ^s
+  ]
+]
+Eval [ (PLoop new run: 30000) printNl ]
+";
+
+#[test]
+fn st_profile_writes_the_profile_of_the_loaded_files() {
+    let dir = temp_dir("cli");
+    let out = run_st(&dir, &["--no-image", "--st-profile", dir.join("p.cg").to_str().unwrap()], LOOP);
+    assert_eq!(out, "90000\n");
+    let text = std::fs::read_to_string(dir.join("p.cg")).unwrap();
+    assert!(text.contains(") PLoop>>run:\n"), "{text}");
+    assert!(text.contains(") SmallInteger>>\\\\\n"), "{text}");
+    assert!(text.contains("calls=30000 "), "{text}");
+    assert!(dir.join("p.cg.sources/PLoop.st").is_file());
+    if let Some(a) = annotate(&dir.join("p.cg")) {
+        assert!(a.contains("1 to: n do: [:i | s := s + (i \\\\ 7)]."), "{a}");
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn profile_callgrind_profiles_the_lisp_runtime() {
+    let dir = temp_dir("lisp");
+    let file = dir.join("rt.cg");
+    run_st(&dir, &["--no-image", "--profile-callgrind", file.to_str().unwrap()], LOOP);
+    let text = std::fs::read_to_string(&file).unwrap();
+    assert!(
+        text.contains("fl=(1) st/") || text.contains(") st/30-interp.lisp\n"),
+        "{}",
+        &text[..text.len().min(2000)]
+    );
+    assert!(text.contains(") run!\n"), "{}", &text[..text.len().min(2000)]);
+    if let Some(a) = annotate(&file) {
+        assert!(a.contains("st/30-interp.lisp:run!"), "{}", &a[..a.len().min(3000)]);
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}

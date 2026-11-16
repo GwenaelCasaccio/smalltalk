@@ -303,6 +303,28 @@ st --profile prog.st          # instructions par fonction du runtime (stderr)
 lisp --profile prog.lisp
 ```
 
+### Profiler du code Smalltalk (KCachegrind)
+
+Le profileur échantillonne la pile Smalltalk toutes les 10 000 instructions de la VM, compte exactement les appels, mesure exactement les primitives et les collectes, et écrit le résultat au **format callgrind**, avec les sources des méthodes profilées : KCachegrind (ou qcachegrind, ou `callgrind_annotate`) montre l'arbre d'appels, les coûts par fonction et le code annoté ligne par ligne. Événements : `Instr` (instructions de la VM) et `Alloc` (octets alloués).
+
+```smalltalk
+r := Profiler spyOn: [MonCalcul new run].   "ProfileResult"
+r reportString.                             "coût propre, appels, arbre"
+r writeCallgrind: 'calcul.callgrind'.       "+ calcul.callgrind.sources/"
+profile run: [MonCalcul new run]            "commande des shells : rapport"
+profile run: [MonCalcul new run] to: 'calcul.callgrind'
+profile view                                "dernier profil dans KCachegrind"
+```
+
+```sh
+st --st-profile calcul.callgrind prog.st     # profil du chargement de prog.st
+kcachegrind calcul.callgrind
+st --profile-callgrind rt.callgrind prog.st  # profil du runtime Lisp (st/*.lisp)
+lisp --profile-callgrind p.callgrind prog.lisp
+```
+
+Dans le bureau : « Profile it » (Alt-P) du Workspace, et la fenêtre « Profil » (arbre et liste des fonctions, sources annotées) pour ceux qui n'ont pas KCachegrind.
+
 ## Intégration continue
 
 `.github/workflows/` contient trois workflows.

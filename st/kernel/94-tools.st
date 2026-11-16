@@ -157,6 +157,7 @@ Object subclass: Workspace [
       'Do it (Ctrl-D)' -> [self doIt].
       'Print it (Ctrl-P)' -> [self printIt].
       'Inspect it (Ctrl-O)' -> [self inspectIt].
+      'Profile it (Alt-P)' -> [self profileIt].
       'Variables (types)' -> [self showVariables].
       'Effacer la sortie' -> [output text: '']}].
     window focusView: editor.
@@ -176,15 +177,19 @@ Object subclass: Workspace [
       c = 112 ifTrue: [self printIt. ^true].
       c = 111 ifTrue: [self inspectIt. ^true]].
     ((Key alt: ev) and: [c = 105]) ifTrue: [self inspectIt. ^true].
+    ((Key alt: ev) and: [c = 112]) ifTrue: [self profileIt. ^true].
     ^false
   ]
   "évalue la sélection (ou la ligne) dans un processus à part ; la sortie va dans le panneau du bas ;
    aBlock reçoit #(ok valeur sortie) dans l'interface"
-  evaluate: aBlock [
+  evaluate: aBlock [ ^self evaluate: aBlock transform: [:s | s] ]
+  "aTransform : texte réellement évalué (Profile it : le texte dans un bloc profilé)"
+  evaluate: aBlock transform: aTransform [
     | src |
     self isRunning ifTrue: [^desktop message: 'Évaluation en cours (Ctrl-C pour l''interrompre)'].
     src := editor selectionOrLine.
     self checkBeforeEvaluating: src from: (editor hasSelection ifTrue: [editor selectionRange at: 1] ifFalse: [editor row]).
+    src := aTransform value: src.
     window title: 'Workspace *'.
     job := ToolJob run: [ToolEval evaluate: src for: nil tee: true] in: desktop keeping: keep then: [:r |
       job := nil.
@@ -213,6 +218,19 @@ Object subclass: Workspace [
     editor startSelection
   ]
   inspectIt [ self evaluate: [:r | (r at: 1) ifTrue: [Inspector inspect: (r at: 2) in: desktop]] ]
+  "évalue la sélection (ou la ligne) sous le profileur : rapport dans la sortie, profil ouvert dans
+   la visionneuse du bureau (ProfileViewer, 95-profiletool.st) s'il y en a une"
+  profileIt [
+    self
+      evaluate: [:r | (r at: 1) ifTrue: [self showProfile: (r at: 2)]]
+      transform: [:s | 'Profiler spyOn: [' , s , ']']
+  ]
+  showProfile: aResult [
+    output appendText: (aResult reportTop: 10 threshold: 20).
+    output keepLast: 500.
+    desktop message: 'Profil : ' , aResult samples printString , ' échantillons, ' , aResult total printString , ' instructions'.
+    (Smalltalk at: #ProfileViewer ifAbsent: [nil]) ifNotNil: [:v | v openIn: desktop on: aResult]
+  ]
 ]
 
 "--- Transcript : affiche la sortie captée par le bureau"

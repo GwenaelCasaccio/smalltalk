@@ -111,6 +111,148 @@ pub fn run_profiled(vm: &mut Vm, symbols: &[(String, u64)], start: Option<&str>)
     )
 }
 
+/// Profil d'un programme Lisp au format callgrind (KCachegrind, `callgrind_annotate`) : fonctions
+/// et lignes des sources d'après les métadonnées de débogage, coût propre par ligne, appels (nombre,
+/// coût cumulé ; un appel récursif n'ajoute son coût qu'à l'appel le plus externe). Exécution pas à
+/// pas comme `run_profiled`, comptage à partir du premier passage en `start` s'il est donné.
+pub fn run_callgrind(vm: &mut Vm, debug: &crate::lang::debug::DebugInfo, start: Option<u64>, cmd: &str) -> (Result<(), VmError>, String) {
+    use std::collections::HashMap;
+    let n = vm.code().len();
+    let nf = debug.functions.len();
+    // fonction (nf = code sans métadonnées) et ligne de chaque adresse
+    let owner: Vec<usize> = (0..n as u64).map(|ip| debug.function_at(ip).unwrap_or(nf)).collect();
+    let line: Vec<u32> = (0..n as u64).map(|ip| debug.loc_at(ip).map_or(0, |l| l.line)).collect();
+    let mut counting = start.is_none();
+    let mut own: HashMap<(usize, u32), u64> = HashMap::new();
+    // (appelant, ligne, appelé) -> (nombre, coût cumulé)
+    let mut calls: HashMap<(usize, u32, usize), (u64, u64)> = HashMap::new();
+    let mut order: Vec<usize> = Vec::new();
+    let mut seen = vec![false; nf + 1];
+    // cadres suivis : (appelé, appelant, ligne de l'appel, fp de l'appelé, total à l'entrée)
+    let mut stack: Vec<(usize, usize, u32, u64, u64)> = Vec::new();
+    let mut active = vec![0u32; nf + 1];
+    let mut total = 0u64;
+    let fn_of = |ip: u64| if (ip as usize) < n { owner[ip as usize] } else { nf };
+    let result = loop {
+        let ip = vm.ip();
+        if !counting && Some(ip) == start {
+            counting = true;
+        }
+        let (f, l) = (fn_of(ip), if (ip as usize) < n { line[ip as usize] } else { 0 });
+        let is_call = matches!(vm.code().get(ip as usize), Some(Instr::Call { .. } | Instr::CallIndirect { .. }));
+        let fp0 = vm.fp();
+        if counting {
+            total += 1;
+            *own.entry((f, l)).or_insert(0) += 1;
+            if !seen[f] {
+                seen[f] = true;
+                order.push(f);
+            }
+        }
+        let r = vm.step();
+        if counting {
+            let fp = vm.fp();
+            if is_call && fp > fp0 {
+                let g = fn_of(vm.ip());
+                if !seen[g] {
+                    seen[g] = true;
+                    order.push(g);
+                }
+                active[g] += 1;
+                stack.push((g, f, l, fp, total));
+            }
+            while stack.last().is_some_and(|t| t.3 > fp) {
+                let (g, c, cl, _, t0) = stack.pop().unwrap();
+                active[g] -= 1;
+                let e = calls.entry((c, cl, g)).or_insert((0, 0));
+                e.0 += 1;
+                if active[g] == 0 {
+                    e.1 += total - t0;
+                }
+            }
+        }
+        match r {
+            Ok(Status::Halted) => break Ok(()),
+            Ok(Status::Running) => {}
+            Err(e) => break Err(e),
+        }
+    };
+    while let Some((g, c, cl, _, t0)) = stack.pop() {
+        active[g] -= 1;
+        let e = calls.entry((c, cl, g)).or_insert((0, 0));
+        e.0 += 1;
+        if active[g] == 0 {
+            e.1 += total - t0;
+        }
+    }
+    // écriture
+    let name = |f: usize| debug.functions.get(f).map_or("(code ajouté)".to_string(), |x| x.name.clone());
+    let file = |f: usize| {
+        debug
+            .functions
+            .get(f)
+            .and_then(|x| debug.files.get(x.loc.file as usize))
+            .map_or("???".to_string(), |x| x.name.clone())
+    };
+    let first = |f: usize| debug.functions.get(f).map_or(0, |x| x.loc.line);
+    let mut fl_ids: HashMap<String, usize> = HashMap::new();
+    let mut fn_ids: HashMap<usize, usize> = HashMap::new();
+    let mut out = String::new();
+    let mut fl = |s: &str, out: &mut String| {
+        let k = fl_ids.len() + 1;
+        match fl_ids.get(s) {
+            Some(i) => out.push_str(&format!("({i})")),
+            None => {
+                fl_ids.insert(s.to_string(), k);
+                out.push_str(&format!("({k}) {s}"));
+            }
+        }
+    };
+    out.push_str(&format!(
+        "# callgrind format\nversion: 1\ncreator: lisp-profiler\ncmd: {cmd}\npositions: line\nevents: Instr\nsummary: {total}\n"
+    ));
+    // appelant -> ((ligne, appelé), (nombre, coût cumulé))
+    type Calls = Vec<((u32, usize), (u64, u64))>;
+    let mut by_caller: HashMap<usize, Calls> = HashMap::new();
+    for (&(c, l, g), &v) in &calls {
+        by_caller.entry(c).or_default().push(((l, g), v));
+    }
+    for &f in &order {
+        out.push_str("\nfl=");
+        fl(&file(f), &mut out);
+        let k = fn_ids.len() + 1;
+        match fn_ids.get(&f) {
+            Some(i) => out.push_str(&format!("\nfn=({i})\n")),
+            None => {
+                fn_ids.insert(f, k);
+                out.push_str(&format!("\nfn=({k}) {}\n", name(f)));
+            }
+        }
+        let mut lines: Vec<(u32, u64)> = own.iter().filter(|(k, _)| k.0 == f).map(|(k, v)| (k.1, *v)).collect();
+        lines.sort();
+        for (l, v) in lines {
+            out.push_str(&format!("{l} {v}\n"));
+        }
+        let mut cs = by_caller.remove(&f).unwrap_or_default();
+        cs.sort();
+        for ((l, g), (count, cost)) in cs {
+            out.push_str("cfl=");
+            fl(&file(g), &mut out);
+            let k = fn_ids.len() + 1;
+            match fn_ids.get(&g) {
+                Some(i) => out.push_str(&format!("\ncfn=({i})\n")),
+                None => {
+                    fn_ids.insert(g, k);
+                    out.push_str(&format!("\ncfn=({k}) {}\n", name(g)));
+                }
+            }
+            out.push_str(&format!("calls={count} {}\n{l} {cost}\n", first(g)));
+        }
+    }
+    out.push_str(&format!("\ntotals: {total}\n"));
+    (result, out)
+}
+
 impl fmt::Display for Profile {
     /// Rapport : total, 30 premières fonctions, 12 premières instructions.
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -171,5 +313,43 @@ mod tests {
         let (_, all) = run_profiled(&mut vm, &c.symbols, None);
         assert!(all.total > p.total);
         assert_eq!(all.functions.iter().find(|x| x.0 == "f").unwrap().2, 3);
+    }
+
+    #[test]
+    fn callgrind_output_has_lines_calls_and_inclusive_costs() {
+        let src = "(define (leaf x) (* x 2))
+(define (g x)
+  (+ (leaf x) (leaf (+ x 1))))
+(define (rec n) (if (> n 0) (+ 1 (rec (- n 1))) 0))
+(define (profile-start!) (return 0))
+(profile-start!)
+(print (g 1))
+(print (rec 5))";
+        let c = crate::lang::compile_named(
+            &[("p.lisp", src)],
+            &CompileOptions {
+                heap_cells: 64,
+                prelude: false,
+                spare_globals: 0,
+            },
+        )
+        .unwrap();
+        let start = c.symbols.iter().find(|s| s.0 == "profile-start!").map(|s| s.1);
+        let mut vm = c.vm(256).unwrap();
+        let (r, text) = run_callgrind(&mut vm, &c.debug, start, "p.lisp");
+        r.unwrap();
+        assert!(text.starts_with("# callgrind format\n"), "{text}");
+        assert!(text.contains("events: Instr\n"), "{text}");
+        // g n'est pas inlinée seulement si elle est appelée : rec est récursive, donc appelée
+        assert!(text.contains(") rec\n"), "{text}");
+        assert!(text.contains("calls=5 4\n"), "{text}");
+        let summary: u64 = text.lines().find_map(|l| l.strip_prefix("summary: ")).unwrap().parse().unwrap();
+        let own: u64 = text
+            .lines()
+            .filter(|l| l.split(' ').count() == 2 && l.chars().next().is_some_and(|c| c.is_ascii_digit()))
+            .map(|l| l.split(' ').nth(1).unwrap().parse::<u64>().unwrap())
+            .sum::<u64>();
+        // coûts propres + coûts cumulés des appels : les propres seuls font le total
+        assert!(own >= summary, "{text}");
     }
 }

@@ -22,6 +22,9 @@ Compile les FILE comme un seul programme (dans l'ordre) et l'exécute ; chaque `
   --trace        écrit sur stderr chaque instruction exécutée (ip, instruction, haut de pile)
   --profile      compte les instructions par fonction (rapport sur stderr) ; si le programme
                  définit `profile-start!`, le comptage commence à son premier appel
+  --profile-callgrind FICHIER
+                 même profil au format callgrind (KCachegrind, callgrind_annotate) : fonctions,
+                 lignes des sources, appels et coûts cumulés
   --debug        débogueur : le programme est arrêté au début ; commandes sur l'entrée (step,
                  next, finish, continue, stepi, break source:ligne|fonction, clear, breaks, bt,
                  locals [n], print nom, list [n], state, budget n, quit)
@@ -62,6 +65,7 @@ fn main() -> ExitCode {
     let mut debug = 0u8;
     let mut lisp_compiler = false;
     let mut no_jit = false;
+    let mut callgrind: Option<String> = None;
     let mut files: Vec<String> = Vec::new();
     let mut args = std::env::args().skip(1);
     while let Some(a) = args.next() {
@@ -86,6 +90,13 @@ fn main() -> ExitCode {
                 profile = true;
                 Ok(())
             }
+            "--profile-callgrind" => match args.next() {
+                Some(f) => {
+                    callgrind = Some(f);
+                    Ok(())
+                }
+                None => Err("--profile-callgrind expects a file".to_string()),
+            },
             "--no-jit" => {
                 no_jit = true;
                 Ok(())
@@ -188,6 +199,13 @@ fn main() -> ExitCode {
     machine.attach_signals();
     let result = if trace {
         run_traced(&mut machine, &compiled)
+    } else if let Some(path) = &callgrind {
+        let start = compiled.symbols.iter().find(|s| s.0 == "profile-start!").map(|s| s.1);
+        let (r, text) = vm::profile::run_callgrind(&mut machine, &compiled.debug, start, &files.join(" "));
+        if let Err(e) = std::fs::write(path, text) {
+            eprintln!("lisp: {path}: {e}");
+        }
+        r
     } else if profile {
         let (r, p) = vm::profile::run_profiled(&mut machine, &compiled.symbols, Some("profile-start!"));
         eprint!("{p}");
