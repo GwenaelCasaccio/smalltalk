@@ -1,0 +1,28 @@
+3
+'b'
+('x' 'a' 'B' 'c' 'z' )
+('x' 'a' 'c' 'z' )
+('a' 'c' 'z' )
+()
+('x' 'p' 'q' 'r' 'z' )
+'x
+p
+q
+r
+z'
+('z' )
+1
+('un' '' )
+(1 6 )
+(0 0 )
+'commentaire ouvert'->true
+'fermé plus bas'->true
+'lignes insérées'->true
+'lignes retirées'->true
+'annulé'->true
+'rétabli'->true
+'tout remplacé'->true
+'keepLast'->true
+(#comment )
+(#comment )
+('"ouvert' 'toujours' 'fin" x' )

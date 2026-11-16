@@ -22,7 +22,7 @@ TextView subclass: EditorView [
     self hasSelection
       ifTrue: [r := self selectionRange. c := r at: 2. r := r at: 1]
       ifFalse: [r := row. c := col].
-    line := lines at: r + 1.
+    line := self lineAt: r.
     i := 0.
     [i < c and: [(line at: i + 1) value = 32 or: [(line at: i + 1) value = 9]]] whileTrue: [i := i + 1].
     self insert: (String with: (Character value: 10)) , (line copyFrom: 1 to: i)

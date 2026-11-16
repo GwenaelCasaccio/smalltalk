@@ -294,14 +294,14 @@ Object subclass: TextUndo [
 ]
 
 View subclass: TextView [
-  | lines row col goal top left anchorRow anchorCol readOnly onChange version undoStack redoStack typingOpen recording highlight hlCache carets rect altPress tip typeSource typeCache problemMarks |
+  | buffer row col goal top left anchorRow anchorCol readOnly onChange version undoStack redoStack typingOpen recording highlight hlOut hlValid hlDirty carets rect altPress tip typeSource typeCache problemMarks |
   Clipboard := ''.
   Versions := 0.
   TextView class >> clipboard [ ^Clipboard ]
   TextView class >> clipboard: aString [ Clipboard := aString ]
   initView [
     super initView.
-    lines := OrderedCollection new. lines add: ''.
+    buffer := LineBuffer on: ''.
     row := 0. col := 0. goal := nil. top := 0. left := 0. readOnly := false
   ]
   canFocus [ ^true ]
@@ -320,36 +320,40 @@ View subclass: TextView [
   version [ ^version ifNil: [0] ]
 
   "--- contenu"
-  text [
-    | s |
-    s := WriteStream on: (String new: 64).
-    1 to: lines size do: [:i | s nextPutAll: (lines at: i). i < lines size ifTrue: [s nl]].
-    ^s contents
-  ]
-  text: aString [
-    lines := aString linesWithFinal.
+  text [ ^buffer text ]
+  text: aString [ self buffer: (LineBuffer on: aString) ]
+  "nouveau contenu : un tampon de texte (TextBuffer), curseur au début, historique vidé"
+  buffer: aTextBuffer [
+    buffer := aTextBuffer.
+    self resetHighlight.
     row := 0. col := 0. top := 0. left := 0. goal := nil. anchorRow := nil.
     self clearCarets.
     undoStack := nil. redoStack := nil. typingOpen := false.
     Versions := (Versions ifNil: [0]) + 1.
     version := Versions
   ]
-  lines [ ^lines ]
-  lineCount [ ^lines size ]
-  lineAt: r [ ^lines at: r + 1 ]
-  currentLine [ ^lines at: row + 1 ]
+  buffer [ ^buffer ]
+  "toutes les lignes (Array) ; le dessin ne lit que les lignes visibles"
+  lines [ ^buffer allLines ]
+  lineCount [ ^buffer lineCount ]
+  lineAt: r [ ^buffer lineAt: r ]
+  currentLine [ ^buffer lineAt: row ]
+  "--- modifications des lignes (toutes passent par ici : la coloration suit)"
+  setLine: r to: aString [ buffer lineAt: r put: aString. self hlChanged: r ]
+  insertLine: aString at: r [ buffer insertLine: aString at: r. self hlInserted: r ]
+  removeLineAt: r [ buffer removeLineAt: r. self hlRemoved: r ]
   row [ ^row ]
   col [ ^col ]
   top [ ^top ]
   "curseur en (ligne, octet), borné"
   row: r col: c [
     self clearCarets.
-    row := (r max: 0) min: lines size - 1.
+    row := (r max: 0) min: buffer lineCount - 1.
     col := (c max: 0) min: self currentLine size.
     goal := nil.
     self scrollToCursor
   ]
-  moveToEnd [ self row: lines size - 1 col: (lines at: lines size) size ]
+  moveToEnd [ self row: buffer lineCount - 1 col: (buffer lineAt: buffer lineCount - 1) size ]
   "ajoute du texte à la fin (même en lecture seule) et y place le curseur"
   appendText: aString [
     | ro |
@@ -364,14 +368,19 @@ View subclass: TextView [
   ]
   "ajoute une ligne (saut de ligne avant si la dernière n'est pas vide)"
   appendLine: aString [
-    (lines size = 1 and: [(lines at: 1) isEmpty])
+    (buffer lineCount = 1 and: [(buffer lineAt: 0) isEmpty])
       ifTrue: [self appendText: aString]
       ifFalse: [self appendText: (String new: 1 withAll: (Character value: 10)), aString]
   ]
   "garde au plus n lignes (les plus récentes)"
   keepLast: n [
-    [lines size > n] whileTrue: [lines removeFirst. row := row - 1 max: 0].
-    top := top min: (lines size - 1 max: 0)
+    | k |
+    k := buffer lineCount - n.
+    k > 0 ifTrue: [
+      buffer removeFirstLines: k.
+      row := row - k max: 0.
+      self resetHighlight].
+    top := top min: (buffer lineCount - 1 max: 0)
   ]
   "colonne d'affichage du curseur"
   cursorColumn [ ^Utf8 widthOf: self currentLine upTo: col ]
@@ -384,7 +393,7 @@ View subclass: TextView [
     cc < left ifTrue: [left := cc].
     cc >= (left + (bounds width max: 1)) ifTrue: [left := cc - (bounds width max: 1) + 1]
   ]
-  scrollBy: n [ top := ((top + n) min: (lines size - 1 max: 0)) max: 0 ]
+  scrollBy: n [ top := ((top + n) min: (buffer lineCount - 1 max: 0)) max: 0 ]
 
   "--- sélection"
   hasSelection [ ^anchorRow notNil and: [anchorRow ~= row or: [anchorCol ~= col]] ]
@@ -393,7 +402,7 @@ View subclass: TextView [
   selectAll [
     self clearCarets.
     anchorRow := 0. anchorCol := 0.
-    row := lines size - 1. col := (lines at: lines size) size. goal := nil.
+    row := buffer lineCount - 1. col := (buffer lineAt: row) size. goal := nil.
     self scrollToCursor
   ]
   "début et fin de la sélection : #(ligne octet ligne octet)"
@@ -404,11 +413,11 @@ View subclass: TextView [
   ]
   textFrom: r1 col: c1 to: r2 col: c2 [
     | s |
-    r1 = r2 ifTrue: [^(lines at: r1 + 1) copyFrom: c1 + 1 to: c2].
+    r1 = r2 ifTrue: [^(buffer lineAt: r1) copyFrom: c1 + 1 to: c2].
     s := WriteStream on: (String new: 64).
-    s nextPutAll: ((lines at: r1 + 1) copyFrom: c1 + 1 to: (lines at: r1 + 1) size); nl.
-    r1 + 1 to: r2 - 1 do: [:r | s nextPutAll: (lines at: r + 1); nl].
-    s nextPutAll: ((lines at: r2 + 1) copyFrom: 1 to: c2).
+    s nextPutAll: ((buffer lineAt: r1) copyFrom: c1 + 1 to: (buffer lineAt: r1) size); nl.
+    r1 + 1 to: r2 - 1 do: [:r | s nextPutAll: (buffer lineAt: r); nl].
+    s nextPutAll: ((buffer lineAt: r2) copyFrom: 1 to: c2).
     ^s contents
   ]
   selectedText [
@@ -423,10 +432,10 @@ View subclass: TextView [
     | r head tail |
     self hasSelection ifFalse: [^self].
     r := self selectionRange.
-    head := (lines at: (r at: 1) + 1) copyFrom: 1 to: (r at: 2).
-    tail := (lines at: (r at: 3) + 1) copyFrom: (r at: 4) + 1 to: (lines at: (r at: 3) + 1) size.
-    (r at: 3) to: (r at: 1) + 1 by: -1 do: [:i | lines removeIndex: i + 1].
-    lines at: (r at: 1) + 1 put: head, tail.
+    head := (buffer lineAt: (r at: 1)) copyFrom: 1 to: (r at: 2).
+    tail := (buffer lineAt: (r at: 3)) copyFrom: (r at: 4) + 1 to: (buffer lineAt: (r at: 3)) size.
+    (r at: 3) to: (r at: 1) + 1 by: -1 do: [:i | self removeLineAt: i].
+    self setLine: (r at: 1) to: head, tail.
     anchorRow := nil.
     self row: (r at: 1) col: (r at: 2)
   ]
@@ -440,20 +449,7 @@ View subclass: TextView [
   ]
   "position #(ligne octet) de la prochaine occurrence de s à partir de (r, c), nil sinon ; wrap :
    reprend au début du texte"
-  find: s fromRow: r col: c wrap: wrap [
-    | i |
-    s isEmpty ifTrue: [^nil].
-    i := (lines at: r + 1) indexOfSubstring: s startingAt: c + 1.
-    i > 0 ifTrue: [^Array with: r with: i - 1].
-    r + 1 to: lines size - 1 do: [:k |
-      i := (lines at: k + 1) indexOfSubstring: s.
-      i > 0 ifTrue: [^Array with: k with: i - 1]].
-    wrap ifTrue: [
-      0 to: r do: [:k |
-        i := (lines at: k + 1) indexOfSubstring: s.
-        i > 0 ifTrue: [^Array with: k with: i - 1]]].
-    ^nil
-  ]
+  find: s fromRow: r col: c wrap: wrap [ ^buffer find: s fromRow: r col: c wrap: wrap ]
   "fin de la sélection, ou le curseur : #(ligne octet)"
   searchStart [
     | r |
@@ -487,8 +483,8 @@ View subclass: TextView [
     | first last count endCol |
     (readOnly or: [s isEmpty]) ifTrue: [^0].
     first := nil.
-    0 to: lines size - 1 do: [:k | | line from j |
-      line := lines at: k + 1.
+    0 to: buffer lineCount - 1 do: [:k | | line from j |
+      line := buffer lineAt: k.
       from := 1.
       [(j := line indexOfSubstring: s startingAt: from) > 0] whileTrue: [
         (aBlock value: k value: j - 1) ifTrue: [first isNil ifTrue: [first := k]. last := k].
@@ -499,7 +495,7 @@ View subclass: TextView [
     anchorRow := nil.
     self record: first to: last typing: false during: [
       first to: last do: [:k | | line from out j |
-        line := lines at: k + 1.
+        line := buffer lineAt: k.
         from := 1.
         out := WriteStream on: (String new: line size + 16).
         [(j := line indexOfSubstring: s startingAt: from) > 0] whileTrue: [
@@ -512,7 +508,7 @@ View subclass: TextView [
             ifFalse: [out nextPutAll: s].
           from := j + s size].
         out nextPutAll: (line copyFrom: from to: line size).
-        lines at: k + 1 put: out contents].
+        self setLine: k to: out contents].
       row := last. col := endCol. goal := nil.
       self scrollToCursor.
       self changed].
@@ -545,7 +541,7 @@ View subclass: TextView [
   linesFrom: a to: b [
     | r |
     r := Array new: (b - a + 1 max: 0).
-    a to: b do: [:i | r at: i - a + 1 put: (lines at: i + 1)].
+    a to: b do: [:i | r at: i - a + 1 put: (buffer lineAt: i)].
     ^r
   ]
   "exécute aBlock (modification des lignes r1..r2) et l'enregistre ; typing : frappe d'un caractère"
@@ -553,11 +549,11 @@ View subclass: TextView [
     | old size0 before v0 n last |
     (readOnly or: [recording == false]) ifTrue: [^aBlock value].
     old := self linesFrom: r1 to: r2.
-    size0 := lines size.
+    size0 := buffer lineCount.
     before := Array with: row with: col.
     v0 := self version.
     aBlock value.
-    n := (r2 - r1 + 1) + (lines size - size0).
+    n := (r2 - r1 + 1) + (buffer lineCount - size0).
     last := self canUndo ifTrue: [undoStack last] ifFalse: [nil].
     (typing and: [typingOpen == true and: [last notNil and: [last row = r1 and: [n = (r2 - r1 + 1) and: [last newLines size = n]]]]])
       ifTrue: [last extendTo: (self linesFrom: r1 to: r2) after: (Array with: row with: col) version: self version]
@@ -569,8 +565,8 @@ View subclass: TextView [
     self redoStack removeAll
   ]
   replaceLinesAt: r count: n with: anArray [
-    n timesRepeat: [lines removeIndex: r + 1].
-    anArray reverseDo: [:l | lines add: l beforeIndex: r + 1]
+    buffer replaceLinesAt: r count: n with: anArray.
+    self hlReplaced: r count: n with: anArray size
   ]
   undo [
     | u |
@@ -635,13 +631,13 @@ View subclass: TextView [
     start := 1.
     1 to: aString size do: [:i |
       (aString at: i) value = 10 ifTrue: [
-        lines at: row + 1 put: head, (aString copyFrom: start to: i - 1).
+        self setLine: row to: head, (aString copyFrom: start to: i - 1).
         row := row + 1.
-        lines add: '' beforeIndex: row + 1.
+        self insertLine: '' at: row.
         head := ''.
         start := i + 1]].
     head := head, (aString copyFrom: start to: aString size).
-    lines at: row + 1 put: head, tail.
+    self setLine: row to: head, tail.
     col := head size.
     goal := nil.
     self scrollToCursor.
@@ -665,13 +661,13 @@ View subclass: TextView [
     col > 0 ifTrue: [
       line := self currentLine.
       p := self leftOf: col in: line.
-      lines at: row + 1 put: (line copyFrom: 1 to: p), (line copyFrom: col + 1 to: line size).
+      self setLine: row to: (line copyFrom: 1 to: p), (line copyFrom: col + 1 to: line size).
       col := p]
     ifFalse: [
       row > 0 ifTrue: [
-        prev := lines at: row.
-        lines at: row put: prev, self currentLine.
-        lines removeIndex: row + 1.
+        prev := buffer lineAt: row - 1.
+        self setLine: row - 1 to: prev, self currentLine.
+        self removeLineAt: row.
         row := row - 1.
         col := prev size]].
     goal := nil.
@@ -684,7 +680,7 @@ View subclass: TextView [
     self hasCarets ifTrue: [^self multiEdit: #delete text: ''].
     rows := self editRows.
     (self hasSelection not and: [col >= self currentLine size]) ifTrue: [
-      row >= (lines size - 1) ifTrue: [^self].
+      row >= (buffer lineCount - 1) ifTrue: [^self].
       rows := Array with: row with: row + 1].
     self record: (rows at: 1) to: (rows at: 2) typing: false during: [self basicDeleteForward]
   ]
@@ -696,11 +692,11 @@ View subclass: TextView [
     col < line size
       ifTrue: [
         p := self rightOf: col in: line.
-        lines at: row + 1 put: (line copyFrom: 1 to: col), (line copyFrom: p + 1 to: line size)]
+        self setLine: row to: (line copyFrom: 1 to: col), (line copyFrom: p + 1 to: line size)]
       ifFalse: [
-        row < (lines size - 1) ifTrue: [
-          lines at: row + 1 put: line, (lines at: row + 2).
-          lines removeIndex: row + 2]].
+        row < (buffer lineCount - 1) ifTrue: [
+          self setLine: row to: line, (buffer lineAt: row + 1).
+          self removeLineAt: row + 1]].
     self changed
   ]
   killLine [
@@ -711,7 +707,7 @@ View subclass: TextView [
     col < line size ifFalse: [^self deleteForward].
     self record: row to: row typing: false during: [
       Clipboard := line copyFrom: col + 1 to: line size.
-      lines at: row + 1 put: (line copyFrom: 1 to: col).
+      self setLine: row to: (line copyFrom: 1 to: col).
       self changed]
   ]
   "plusieurs curseurs : une ligne par sélection"
@@ -780,13 +776,13 @@ View subclass: TextView [
   ]
   moveRight [
     col < self currentLine size ifTrue: [col := self rightOf: col in: self currentLine]
-      ifFalse: [row < (lines size - 1) ifTrue: [row := row + 1. col := 0]].
+      ifFalse: [row < (buffer lineCount - 1) ifTrue: [row := row + 1. col := 0]].
     goal := nil
   ]
   moveVertically: n [
     | g |
     g := goal isNil ifTrue: [self cursorColumn] ifFalse: [goal].
-    row := ((row + n) max: 0) min: lines size - 1.
+    row := ((row + n) max: 0) min: buffer lineCount - 1.
     col := Utf8 byteIndexOf: self currentLine column: g.
     goal := g
   ]
@@ -823,7 +819,7 @@ View subclass: TextView [
     c = Key pageUp ifTrue: [self move: [self moveVertically: self visibleRows negated] extend: shift. ^true].
     c = Key pageDown ifTrue: [self move: [self moveVertically: self visibleRows] extend: shift. ^true].
     (c = Key home or: [ctrl and: [c = 97]]) ifTrue: [self move: [(ctrl and: [c = Key home]) ifTrue: [row := 0]. col := 0. goal := nil] extend: shift. ^true].
-    (c = Key end or: [ctrl and: [c = 101]]) ifTrue: [self move: [(ctrl and: [c = Key end]) ifTrue: [row := lines size - 1]. col := self currentLine size. goal := nil] extend: shift. ^true].
+    (c = Key end or: [ctrl and: [c = 101]]) ifTrue: [self move: [(ctrl and: [c = Key end]) ifTrue: [row := buffer lineCount - 1]. col := self currentLine size. goal := nil] extend: shift. ^true].
     (ctrl and: [c = 99]) ifTrue: [self copySelection. ^true].
     (ctrl and: [c = 120]) ifTrue: [self cutSelection. ^true].
     (ctrl and: [c = 118]) ifTrue: [self paste. ^true].
@@ -845,7 +841,7 @@ View subclass: TextView [
   ]
   "position (ligne, octet) sous le point local"
   placeCursorX: x y: y [
-    row := ((top + y) max: 0) min: lines size - 1.
+    row := ((top + y) max: 0) min: buffer lineCount - 1.
     col := Utf8 byteIndexOf: self currentLine column: (left + x max: 0).
     goal := nil
   ]
@@ -877,42 +873,75 @@ View subclass: TextView [
     ^m isRelease
   ]
 
-  "--- coloration syntaxique (Smalltalk) : highlight: true. Cache par ligne : Array (chaîne, état
-   d'entrée, segments = Highlighter primScan:state:, état de sortie), valide tant que la ligne est la
-   même chaîne (jamais modifiée sur place) avec le même état d'entrée : une frappe ne rebalaye que
-   sa ligne (et les suivantes si l'état de fin change)."
+  "--- coloration syntaxique (Smalltalk) : highlight: true. hlOut = état de fin de chaque ligne
+   (0 aucun, 1 commentaire ouvert, 2 chaîne ouverte : il passe à la ligne suivante) ; les lignes
+   0..hlValid-1 sont à jour ; une modification de la ligne r ramène hlValid à r et étend hlDirty
+   (dernière ligne touchée) ; le recalcul s'arrête dès qu'une ligne à partir de hlDirty retrouve
+   son ancien état de fin (la suite, inchangée, avait été calculée depuis lui). Les segments ne sont calculés que pour les lignes
+   dessinées (Highlighter primScan:state:)."
   highlight [ ^highlight == true ]
-  highlight: aBoolean [ highlight := aBoolean. hlCache := nil ]
-  "cache à jour pour les lignes 0..last"
+  highlight: aBoolean [ highlight := aBoolean. self resetHighlight ]
+  resetHighlight [ hlOut := nil. hlValid := 0. hlDirty := -1 ]
+  hlChanged: r [ hlOut isNil ifFalse: [hlValid := hlValid min: r. hlDirty := hlDirty max: r] ]
+  hlInserted: r [
+    hlOut isNil ifTrue: [^self].
+    r < hlOut size ifTrue: [hlOut add: 0 beforeIndex: r + 1].
+    hlDirty >= r ifTrue: [hlDirty := hlDirty + 1].
+    self hlChanged: r
+  ]
+  hlRemoved: r [
+    hlOut isNil ifTrue: [^self].
+    r < hlOut size ifTrue: [hlOut removeIndex: r + 1].
+    hlDirty > r ifTrue: [hlDirty := hlDirty - 1].
+    self hlChanged: (r min: buffer lineCount - 1)
+  ]
+  hlReplaced: r count: n with: m [
+    hlOut isNil ifTrue: [^self].
+    n timesRepeat: [self hlRemoved: r].
+    m timesRepeat: [self hlInserted: r].
+    self hlChanged: r
+  ]
+  "état d'entrée de la ligne r (lignes 0..r-1 à jour)"
+  hlStateAt: r [ ^r = 0 ifTrue: [0] ifFalse: [hlOut at: r] ]
+  "états à jour pour les lignes 0..last"
   highlightTo: last [
-    | in e line spans |
-    hlCache isNil ifTrue: [hlCache := OrderedCollection new].
-    [hlCache size > lines size] whileTrue: [hlCache removeLast].
-    in := 0.
-    0 to: (last min: lines size - 1) do: [:r |
-      line := lines at: r + 1.
-      e := r < hlCache size ifTrue: [hlCache at: r + 1] ifFalse: [nil].
-      (e notNil and: [(e at: 1) == line and: [(e at: 2) = in]]) ifFalse: [
-        spans := (Highlighter primScan: line state: in) ifNil: [#(0)].
-        e := Array with: line with: in with: spans with: (spans at: 1).
-        r < hlCache size ifTrue: [hlCache at: r + 1 put: e] ifFalse: [hlCache add: e]].
-      in := e at: 4].
-    ^hlCache
+    | k stop out n |
+    hlOut isNil ifTrue: [hlOut := OrderedCollection new. hlValid := 0. hlDirty := -1].
+    n := buffer lineCount.
+    [hlOut size > n] whileTrue: [hlOut removeLast].
+    last := last min: n - 1.
+    k := hlValid. stop := false.
+    [stop not and: [k <= last]] whileTrue: [
+      out := ((Highlighter primScan: (buffer lineAt: k) state: (self hlStateAt: k)) ifNil: [#(0)]) at: 1.
+      (k >= hlDirty and: [k < hlOut size and: [(hlOut at: k + 1) = out]])
+        ifTrue: [stop := true. hlValid := hlOut size. hlDirty := -1]
+        ifFalse: [
+          k < hlOut size ifTrue: [hlOut at: k + 1 put: out] ifFalse: [hlOut add: out].
+          k := k + 1]].
+    stop ifFalse: [hlValid := k].
+    ^hlOut
+  ]
+  "segments de la ligne r (Highlighter primScan:state:, en octets)"
+  hlSpansAt: r [
+    self highlightTo: r.
+    ^(Highlighter primScan: (buffer lineAt: r) state: (self hlStateAt: r)) ifNil: [#(0)]
   ]
   "segments de la ligne r : Array (début fin genre…) en octets, genres de Highlighter kinds"
   highlightAt: r [
     | sp k |
-    sp := ((self highlightTo: r) at: r + 1) at: 3.
+    sp := self hlSpansAt: r.
     k := Highlighter kinds.
     ^(2 to: sp size by: 3) asArray collect: [:i | Array with: (sp at: i) with: (sp at: i + 1) with: (k at: (sp at: i + 2))]
   ]
   drawHighlightOn: c [
-    | cache attrs e |
-    cache := self highlightTo: top + c height - 1.
+    | attrs n line |
+    n := (c height min: buffer lineCount - top) - 1.
+    n < 0 ifTrue: [^self].
+    self highlightTo: top + n.
     attrs := self theme syntaxAttrs.
-    0 to: (c height min: lines size - top) - 1 do: [:y |
-      e := cache at: top + y + 1.
-      c recolor: (e at: 3) line: (e at: 1) attrs: attrs x: 0 y: y skip: left width: c width]
+    0 to: n do: [:y |
+      line := buffer lineAt: top + y.
+      c recolor: ((Highlighter primScan: line state: (self hlStateAt: top + y)) ifNil: [#(0)]) line: line attrs: attrs x: 0 y: y skip: left width: c width]
   ]
 
   "--- curseurs multiples : le curseur principal (row col anchorRow anchorCol goal) et les autres
@@ -987,17 +1016,17 @@ View subclass: TextView [
   "remplace le texte de a à b (#(ligne octet)) par t ; rend la fin du texte inséré"
   replaceFrom: a to: b with: t [
     | head tail parts r |
-    head := (lines at: (a at: 1) + 1) copyFrom: 1 to: (a at: 2).
-    tail := (lines at: (b at: 1) + 1) copyFrom: (b at: 2) + 1 to: (lines at: (b at: 1) + 1) size.
-    (b at: 1) to: (a at: 1) + 1 by: -1 do: [:i | lines removeIndex: i + 1].
+    head := (buffer lineAt: (a at: 1)) copyFrom: 1 to: (a at: 2).
+    tail := (buffer lineAt: (b at: 1)) copyFrom: (b at: 2) + 1 to: (buffer lineAt: (b at: 1)) size.
+    (b at: 1) to: (a at: 1) + 1 by: -1 do: [:i | self removeLineAt: i].
     parts := t isEmpty ifTrue: [#('')] ifFalse: [t linesWithFinal asArray].
     r := a at: 1.
     parts size = 1 ifTrue: [
-      lines at: r + 1 put: head , parts first , tail.
+      self setLine: r to: head , parts first , tail.
       ^Array with: r with: head size + parts first size].
-    lines at: r + 1 put: head , parts first.
-    2 to: parts size - 1 do: [:i | lines add: (parts at: i) beforeIndex: r + i].
-    lines add: parts last , tail beforeIndex: r + parts size.
+    self setLine: r to: head , parts first.
+    2 to: parts size - 1 do: [:i | self insertLine: (parts at: i) at: r + i - 1].
+    self insertLine: parts last , tail at: r + parts size - 1.
     ^Array with: r + parts size - 1 with: parts last size
   ]
   "position p (après b) décalée par un remplacement qui finissait en b et finit maintenant en e"
@@ -1013,13 +1042,13 @@ View subclass: TextView [
     kind == #cut ifTrue: [^nil].
     p := self posOf: c.
     kind == #insert ifTrue: [^Array with: p with: p].
-    line := lines at: (p at: 1) + 1.
+    line := buffer lineAt: (p at: 1).
     kind == #backspace ifTrue: [
       (p at: 2) > 0 ifTrue: [^Array with: (Array with: (p at: 1) with: (self leftOf: (p at: 2) in: line)) with: p].
       (p at: 1) = 0 ifTrue: [^nil].
-      ^Array with: (Array with: (p at: 1) - 1 with: (lines at: (p at: 1)) size) with: p].
+      ^Array with: (Array with: (p at: 1) - 1 with: (buffer lineAt: (p at: 1) - 1) size) with: p].
     (p at: 2) < line size ifTrue: [^Array with: p with: (Array with: (p at: 1) with: (self rightOf: (p at: 2) in: line))].
-    (p at: 1) >= (lines size - 1) ifTrue: [^nil].
+    (p at: 1) >= (buffer lineCount - 1) ifTrue: [^nil].
     ^Array with: p with: (Array with: (p at: 1) + 1 with: 0)
   ]
   "modification à tous les curseurs ; texts : un texte par curseur (ordre du document) ou nil"
@@ -1069,9 +1098,9 @@ View subclass: TextView [
     ref := all first.
     all do: [:x | (n < 0 ifTrue: [(x at: 1) < (ref at: 1)] ifFalse: [(x at: 1) > (ref at: 1)]) ifTrue: [ref := x]].
     r := (ref at: 1) + n.
-    (r between: 0 and: lines size - 1) ifFalse: [^self].
-    g := (ref at: 5) ifNil: [Utf8 widthOf: (lines at: (ref at: 1) + 1) upTo: (ref at: 2)].
-    c := {r. Utf8 byteIndexOf: (lines at: r + 1) column: g. nil. nil. g}.
+    (r between: 0 and: buffer lineCount - 1) ifFalse: [^self].
+    g := (ref at: 5) ifNil: [Utf8 widthOf: (buffer lineAt: (ref at: 1)) upTo: (ref at: 2)].
+    c := {r. Utf8 byteIndexOf: (buffer lineAt: r) column: g. nil. nil. g}.
     self setCarets: all , (Array with: c) primary: c.
     self scrollToCursor
   ]
@@ -1101,9 +1130,10 @@ View subclass: TextView [
     | all k i |
     (s isEmpty or: [s includes: (Character value: 10)]) ifTrue: [^0].
     all := OrderedCollection new.
-    0 to: lines size - 1 do: [:r |
+    0 to: buffer lineCount - 1 do: [:r | | line |
       i := 1.
-      [(k := (lines at: r + 1) indexOfSubstring: s startingAt: i) > 0] whileTrue: [
+      line := buffer lineAt: r.
+      [(k := line indexOfSubstring: s startingAt: i) > 0] whileTrue: [
         all add: {r. k - 1 + s size. r. k - 1. nil}.
         i := k + s size]].
     all isEmpty ifTrue: [^0].
@@ -1124,7 +1154,7 @@ View subclass: TextView [
     r0 := rect at: 1. x0 := rect at: 2. r1 := rect at: 3. x1 := rect at: 4.
     all := OrderedCollection new.
     (r0 min: r1) to: (r0 max: r1) do: [:r | | line c |
-      line := lines at: r + 1.
+      line := buffer lineAt: r.
       c := {r. Utf8 byteIndexOf: line column: x1. r. Utf8 byteIndexOf: line column: x0. x1}.
       all add: c.
       r = r1 ifTrue: [p := c]].
@@ -1138,7 +1168,7 @@ View subclass: TextView [
     | r x |
     r := rect at: 3. x := rect at: 4.
     key = Key up ifTrue: [r := r - 1 max: 0].
-    key = Key down ifTrue: [r := r + 1 min: lines size - 1].
+    key = Key down ifTrue: [r := r + 1 min: buffer lineCount - 1].
     key = Key left ifTrue: [x := x - 1 max: 0].
     key = Key right ifTrue: [x := x + 1].
     rect at: 3 put: r; at: 4 put: x.
@@ -1148,7 +1178,7 @@ View subclass: TextView [
   toggleCaretAt: point [
     | r b all hit c |
     r := point at: 1.
-    b := Utf8 byteIndexOf: (lines at: r + 1) column: (point at: 2).
+    b := Utf8 byteIndexOf: (buffer lineAt: r) column: (point at: 2).
     all := self allCarets.
     hit := all detect: [:x | (x at: 1) = r and: [(x at: 2) = b]] ifNone: [nil].
     hit notNil ifTrue: [
@@ -1158,7 +1188,7 @@ View subclass: TextView [
     c := {r. b. nil. nil. nil}.
     self setCarets: all , (Array with: c) primary: c
   ]
-  pointAtX: x y: y [ ^Array with: (((top + y) max: 0) min: lines size - 1) with: (left + x max: 0) ]
+  pointAtX: x y: y [ ^Array with: (((top + y) max: 0) min: buffer lineCount - 1) with: (left + x max: 0) ]
   "sélections et cases des curseurs secondaires"
   drawCaretsOn: c [
     | t |
@@ -1166,7 +1196,7 @@ View subclass: TextView [
     self carets do: [:k |
       (self caretHasSelection: k) ifTrue: [self drawSelection: (Array with: ((self startOf: k) at: 1) with: ((self startOf: k) at: 2) with: ((self endOf: k) at: 1) with: ((self endOf: k) at: 2)) on: c].
       (((k at: 1) between: top and: top + c height - 1)) ifTrue: [ | line x ch |
-        line := lines at: (k at: 1) + 1.
+        line := buffer lineAt: (k at: 1).
         x := (Utf8 widthOf: line upTo: (k at: 2)) - left.
         ch := (k at: 2) < line size
           ifTrue: [line copyFrom: (k at: 2) + 1 to: (self rightOf: (k at: 2) in: line)]
@@ -1178,9 +1208,9 @@ View subclass: TextView [
     t := self theme.
     0 to: c height - 1 do: [:y |
       r := top + y.
-      r < lines size ifTrue: [
+      r < buffer lineCount ifTrue: [
         (r >= (sel at: 1) and: [r <= (sel at: 3)]) ifTrue: [
-          line := lines at: r + 1.
+          line := buffer lineAt: r.
           s1 := r = (sel at: 1) ifTrue: [Utf8 widthOf: line upTo: (sel at: 2)] ifFalse: [0].
           s2 := r = (sel at: 3) ifTrue: [Utf8 widthOf: line upTo: (sel at: 4)] ifFalse: [(Utf8 columnsOf: line) + 1].
           a := s1 - left max: 0. b := (s2 - left) min: c width.
@@ -1195,7 +1225,7 @@ View subclass: TextView [
     t := self theme.
     c fill: c bounds attr: t normal.
     sel := self hasSelection ifTrue: [self selectionRange] ifFalse: [nil].
-    c lines: lines asArray from: top + 1 x: 0 y: 0 width: c width height: c height attr: t normal
+    c lines: (buffer linesFrom: top count: c height) from: 1 x: 0 y: 0 width: c width height: c height attr: t normal
       mark: 0 markAttr: 0 skip: left ellipsis: false.
     self highlight ifTrue: [self drawHighlightOn: c].
     sel isNil ifFalse: [self drawSelection: sel on: c].
@@ -1300,10 +1330,10 @@ View subclass: TextView [
     | p r line b ls |
     self wantsHover ifFalse: [^false].
     (y < 0 or: [y >= self height or: [x < 0 or: [x >= self width]]]) ifTrue: [^self hideTip].
-    (top + y) >= lines size ifTrue: [^self hideTip].
+    (top + y) >= buffer lineCount ifTrue: [^self hideTip].
     p := self pointAtX: x y: y.
     r := p at: 1.
-    line := lines at: r + 1.
+    line := buffer lineAt: r.
     ((p at: 2) >= (Utf8 columnsOf: line) and: [typeSource notNil]) ifTrue: [^self hideTip].
     b := Utf8 byteIndexOf: line column: (p at: 2).
     ls := self tipLinesAtRow: r byte: b.
