@@ -46,11 +46,11 @@ true
 'bc
 h
 jk
-日本'
+日'
 (4 'a-def
 g-
 i-lmn
-é-x' )
+é-本x' )
 false
 false
 2

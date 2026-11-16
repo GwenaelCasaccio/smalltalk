@@ -58,9 +58,14 @@ String extend [
   > other [ ^other < self ]
   >= other [ ^(self < other) not ]
   asSymbol [ <primitive: 34> ^self error: 'cannot convert to symbol' ]
-  "UTF-8 : points de code dans les n premiers octets ; octet de début de la colonne c (0..)"
+  "UTF-8 : largeur d'affichage des n premiers octets ; octet de début du caractère affiché en colonne c (0..)"
   primColumnsUpTo: n [ <primitive: 155> ^self error: 'bad argument' ]
   primByteIndexOfColumn: c [ <primitive: 156> ^self error: 'bad argument' ]
+  "position (octet 0..size) du caractère suivant (d = 1 : après le caractère en i et ses marques
+   combinantes) ou précédent (d = -1)"
+  primCharStep: i by: d [ <primitive: 261> ^nil ]
+  "colonnes occupées à l'écran (caractères larges : 2, marques combinantes : 0)"
+  displayWidth [ ^self primColumnsUpTo: self size ]
   asString [ ^self ]
   displayString [ ^self ]
   printOn: aStream [ aStream nextPut: $'; nextPutAll: self; nextPut: $' ]

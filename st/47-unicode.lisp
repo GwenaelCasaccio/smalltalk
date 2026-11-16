@@ -2,7 +2,9 @@
 ; casse simple, lettres. Primitives (groupe de 48-screen.lisp) : 252 String>>primUtf8Info:,
 ; 253 primCodePoints, 254 String class>>primFromCodePoints:, 255 String>>primUtf8Case:,
 ; 256 Character>>primUnicode:, 257 String>>primUtf8Reverse, 258 String>>primByteIndexOfCodePoint:,
-; 259 String>>primCodePointAt:, 260 Character>>= (par valeur).
+; 259 String>>primCodePointAt:, 260 Character>>= (par valeur), 261 String>>primCharStep:by:
+; (curseur : caractère suivant ou précédent, marques de largeur nulle comprises) ; largeur
+; d'affichage : 155 et 156 (colonnes), 256 (k = 6).
 ; La casse ne change jamais la longueur UTF-8 d'un caractère (seules les paires de même longueur
 ; sont prises : ASCII, Latin-1, Latin étendu A, grec, cyrillique ; pas ı İ ſ) : une chaîne passée en
 ; minuscules garde la position de chaque caractère.
@@ -206,3 +208,124 @@
       (u8-decode a i)
       (set! i u8-next))
     found))
+
+; --- largeur d'affichage (colonnes d'un terminal, d'après EastAsianWidth et les marques
+; combinantes ; approximation par blocs) : 0 marque combinante ou caractère de largeur nulle
+; (ZWJ, sélecteurs de variante, BOM), 2 idéogrammes, kana, hangûl, pleine chasse, emoji, 1 sinon
+(define (cp-in? c lo hi) (and (>= c lo) (<= c hi)))
+(define (cp-width c)
+  (cond ((< c 768) 1)
+        ((< c 4352)
+         (if (or (cp-in? c 768 879) (cp-in? c 1155 1161) (cp-in? c 1425 1469) (= c 1471) (cp-in? c 1473 1474)
+                 (cp-in? c 1476 1477) (= c 1479) (cp-in? c 1552 1562) (cp-in? c 1611 1631) (= c 1648)
+                 (cp-in? c 1750 1756) (cp-in? c 1759 1764) (cp-in? c 1767 1768) (cp-in? c 1770 1773)
+                 (= c 3633) (cp-in? c 3636 3642) (cp-in? c 3655 3662))
+             0 1))
+        ((< c 4448) 2)
+        ((< c 4608) 0)
+        ((< c 8203) (if (or (cp-in? c 6832 6911) (cp-in? c 7616 7679)) 0 1))
+        ((< c 8208) 0)
+        ((< c 8986)
+         (if (or (cp-in? c 8234 8238) (cp-in? c 8288 8292) (cp-in? c 8400 8447)) 0 1))
+        ((< c 11904)
+         (if (or (cp-in? c 8986 8987) (cp-in? c 9001 9002) (cp-in? c 9193 9196) (= c 9200) (= c 9203)
+                 (cp-in? c 9725 9726) (cp-in? c 9748 9749) (cp-in? c 9800 9811) (= c 9855) (= c 9875)
+                 (= c 9889) (cp-in? c 9898 9899) (cp-in? c 9917 9918) (cp-in? c 9924 9925) (= c 9934)
+                 (= c 9940) (= c 9962) (cp-in? c 9970 9971) (= c 9973) (= c 9978) (= c 9981) (= c 9989)
+                 (cp-in? c 9994 9995) (= c 10024) (= c 10060) (= c 10062) (cp-in? c 10067 10069) (= c 10071)
+                 (cp-in? c 10133 10135) (= c 10160) (= c 10175) (cp-in? c 11035 11036) (= c 11088) (= c 11093))
+             2 1))
+        ((< c 12351) 2)
+        ((= c 12351) 1)
+        ((< c 42192) 2)
+        ((< c 44032) (if (cp-in? c 43360 43391) 2 1))
+        ((< c 55204) 2)
+        ((< c 63744) 1)
+        ((< c 64256) 2)
+        ((< c 65024) 1)
+        ((< c 65040) 0)
+        ((< c 65050) 2)
+        ((< c 65056) 1)
+        ((< c 65072) 0)
+        ((< c 65136) 2)
+        ((= c 65279) 0)
+        ((< c 65281) 1)
+        ((< c 65377) 2)
+        ((< c 65504) 1)
+        ((< c 65511) 2)
+        ((< c 94176) 1)
+        ((< c 101632) (if (or (cp-in? c 94176 94180) (>= c 94208)) 2 1))
+        ((< c 110592) 1)
+        ((< c 111360) 2)
+        ((< c 126980) 1)
+        ((< c 131072)
+         (if (or (= c 126980) (= c 127183) (= c 127374) (cp-in? c 127377 127386) (cp-in? c 127488 127490)
+                 (cp-in? c 127504 127547) (cp-in? c 127552 127560) (cp-in? c 127568 127569) (cp-in? c 127584 127589)
+                 (cp-in? c 127744 128591) (cp-in? c 128640 128767) (cp-in? c 128992 129003)
+                 (cp-in? c 129280 129535) (cp-in? c 129648 129791))
+             2 1))
+        ((< c 262142) 2)
+        ((< c 917504) 1)
+        ((< c 917632) 0)
+        ((< c 917760) 1)
+        ((< c 918000) 0)
+        (else 1)))
+
+; largeur (colonnes) des n premiers octets de s
+(define (u8-width-upto s n)
+  (let ((i 0) (lim (min n (oop-size s))) (w 0))
+    (while (< i lim)
+      (let ((b (oop-byte-at s i)))
+        (if (< b 128)
+            (begin (set! w (+ w 1)) (set! i (+ i 1)))
+            (begin (set! w (+ w (cp-width (u8-decode s i)))) (set! i u8-next)))))
+    w))
+
+; octet (0..) où commence le caractère affiché à la colonne col (0..) : un caractère large
+; occupe deux colonnes (la seconde rend son début) ; les marques de largeur nulle restent avec
+; le caractère qui les précède
+(define (u8-byte-at-column s col)
+  (let ((i 0) (n (oop-size s)) (c 0) (stop 0))
+    (while (and (not stop) (< i n))
+      (let ((b (oop-byte-at s i)))
+        (let ((cp (if (< b 128) b (u8-decode s i))) (e (if (< b 128) (+ i 1) u8-next)))
+          (let ((w (if (< b 128) 1 (cp-width cp))))
+            (cond ((= w 0) (set! i e))
+                  ((>= c col) (set! stop 1))
+                  ((> (+ c w) col) (set! stop 1))
+                  (else (set! c (+ c w)) (set! i e)))))))
+    i))
+
+; début du caractère précédent la position i (octets), en reculant aussi sur les marques de
+; largeur nulle ; 0 au plus
+(define (u8-prev-start s i)
+  (let ((j (- i 1)))
+    (if (< j 0)
+        0
+        (begin
+          ; un point de code : jusqu'à 3 octets de continuation en arrière, vérifié en relisant
+          (let ((k j) (back 0))
+            (while (and (> k 0) (< back 3) (let ((b (oop-byte-at s k))) (and (>= b 128) (< b 192))))
+              (set! k (- k 1))
+              (set! back (+ back 1)))
+            (u8-decode s k)
+            (if (= u8-next i) (set! j k)))
+          j))))
+
+(define (u8-prev-char s i)
+  (let ((p (u8-prev-start s i)))
+    (while (and (> p 0) (= (cp-width (u8-decode s p)) 0))
+      (set! p (u8-prev-start s p)))
+    p))
+
+; fin du caractère qui commence en i et des marques de largeur nulle qui le suivent
+(define (u8-next-char s i)
+  (let ((n (oop-size s)))
+    (if (>= i n)
+        n
+        (begin
+          (u8-decode s i)
+          (let ((p u8-next) (go 1))
+            (while (and go (< p n))
+              (if (= (cp-width (u8-decode s p)) 0) (set! p u8-next) (set! go 0)))
+            p)))))

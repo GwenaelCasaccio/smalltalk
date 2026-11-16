@@ -157,7 +157,7 @@ Object subclass: Utf8 [
   ]
   "octet de continuation (10xxxxxx) ?"
   Utf8 class >> isContinuation: b [ ^b >= 128 and: [b < 192] ]
-  "nombre de caractères (et non d'octets) de aString entre les indices 1 et n"
+  "colonnes d'affichage (et non octets) des octets 1 à n de aString"
   Utf8 class >> widthOf: aString upTo: n [ ^aString primColumnsUpTo: n ]
 ]
 

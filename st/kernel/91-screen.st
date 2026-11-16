@@ -1,6 +1,7 @@
 "Noyau : écran texte en double tampon (Screen), rectangles (Rect), attributs (Attr), dessin
  clippé (Canvas). Coordonnées à partir de 0 (colonne x, ligne y). Une cellule = un point de code
- (largeur 1) + un attribut ; `render` n'émet que les cellules modifiées depuis la trame précédente."
+ + un attribut ; un caractère large (idéogramme, emoji) occupe deux cellules, la seconde de code 0
+ (continuation) ; `render` n'émet que les cellules modifiées depuis la trame précédente."
 
 String extend [
   endsWith: p [ ^p size <= self size and: [(self copyFrom: self size - p size + 1 to: self size) = p] ]
@@ -187,7 +188,8 @@ Object subclass: Screen [
     s := WriteStream on: (String new: width).
     n := width.
     [n > 0 and: [(self charAtX: n - 1 y: y) = 32]] whileTrue: [n := n - 1].
-    0 to: n - 1 do: [:x | self put: (self charAtX: x y: y) on: s].
+    "la seconde cellule d'un caractère large (code 0) n'ajoute rien"
+    0 to: n - 1 do: [:x | (self charAtX: x y: y) = 0 ifFalse: [self put: (self charAtX: x y: y) on: s]].
     ^s contents
   ]
   lines [ ^(0 to: height - 1) collect: [:y | self lineAt: y] ]

@@ -219,6 +219,8 @@ Character extend [
    simple d'Unicode (latin, grec, cyrillique) et ses lettres (approximation par blocs)."
   = other [ <primitive: 260> ^self == other or: [other isCharacter and: [value = other value]]]
   isAscii [ ^value < 128 ]
+  "colonnes occupées à l'écran : 0 (marque combinante, largeur nulle), 1, ou 2 (caractère large)"
+  displayWidth [ ^(self primUnicode: 6) ifNil: [1] ]
   primUnicode: k [ <primitive: 256> ^nil ]
   isUnicodeLetter [ ^(self primUnicode: 3) ifNil: [self isLetter] ]
   isUnicodeUppercase [ ^(self primUnicode: 4) ifNil: [self isUppercase] ]

@@ -16,7 +16,7 @@ Key class extend [
 Utf8 class extend [
   "indice d'octet (0..size) du début de la colonne col (0..) de aString"
   byteIndexOf: aString column: col [ ^aString primByteIndexOfColumn: col ]
-  "nombre de colonnes de aString (points de code)"
+  "nombre de colonnes de aString (largeur d'affichage : caractères larges 2, marques combinantes 0)"
   columnsOf: aString [ ^self widthOf: aString upTo: aString size ]
 ]
 
@@ -741,14 +741,19 @@ View subclass: TextView [
   ]
 
   "--- déplacements (octets, en respectant UTF-8)"
+  "caractère précédent / suivant : un caractère et ses marques combinantes (primitive)"
   leftOf: p in: line [
     | q |
+    q := line primCharStep: p by: -1.
+    q isNil ifFalse: [^q].
     q := p - 1.
     [q > 0 and: [Utf8 isContinuation: (line at: q + 1) value]] whileTrue: [q := q - 1].
     ^q max: 0
   ]
   rightOf: p in: line [
     | q |
+    q := line primCharStep: p by: 1.
+    q isNil ifFalse: [^q].
     q := p + 1.
     [q < line size and: [Utf8 isContinuation: (line at: q + 1) value]] whileTrue: [q := q + 1].
     ^q min: line size
