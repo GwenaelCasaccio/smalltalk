@@ -147,8 +147,8 @@ h add: (Block on: detail title: 'Détail') size: ((Constraint fr: 2) min: 20; yo
 | `RichLabel markup:`, `RichText parse:` | `[b]gras[/b]`, `[i]`, `[u]`, genres de style `[error]…[/error]` |
 | `ProgressBar`, `Gauge`, `Spinner` | `total:`, `value:`, `advance:` ; `Spinner start` l'anime |
 | `Collapsible title:child:`, `Header`, `Footer`, `Rule` | structure |
-| `DataTable columns:` | `rows:` ou paresseux `rowCount:rowAt:`, tri, largeurs, `#selected` |
-| `Tree roots:children:` | enfants calculés au premier dépliement, `labelBlock:`, `leafBlock:` |
+| `DataTable columns:` | `rows:` ou paresseux `rowCount:rowAt:` (chaque rangée lue une fois, largeurs calculées une fois : `reload` si les données changent), tri, largeurs, `#selected` |
+| `Tree roots:children:` | enfants calculés au premier dépliement, `labelBlock:`, `leafBlock:` (une fois par nœud), `reload` |
 | `Tabs titles:`, `TabbedContent` | `add:title:`, Ctrl-PageUp / PageDown |
 | `RichLog`, `MarkdownViewer` | journal, texte Markdown |
 | `Sparkline`, `BarChart`, `Calendar` | graphiques, dates |

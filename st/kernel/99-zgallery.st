@@ -127,13 +127,14 @@ Application subclass: WidgetGallery [
   ]
   dataPage [
     | h classes |
-    classes := (Smalltalk allClasses reject: [:c | c isMeta]) asArray sort: [:a :b | a name <= b name]; yourself.
+    "allClasses et subclasses sont déjà triées par nom ; compter les méthodes sans trier les sélecteurs"
+    classes := Smalltalk allClasses.
     table := DataTable columns: #('Classe' 'Méthodes' 'Variables').
     (table columns at: 2) align: #right.
     (table columns at: 3) align: #right.
-    table rowCount: [classes size] rowAt: [:i | | c | c := classes at: i. {c name. c selectors size. c instVarNames size}].
+    table rowCount: [classes size] rowAt: [:i | | c n | c := classes at: i. n := 0. c selectorsAndMethodsDo: [:s :m | n := n + 1]. {c name. n. c instVarNames size}].
     table on: #selected do: [:m | self note: 'Tableau : ' , (m data at: 1)].
-    tree := Tree roots: {Object} children: [:c | (c subclasses asArray sort: [:a :b | a name <= b name]; yourself)].
+    tree := Tree roots: {Object} children: [:c | c subclasses].
     tree labelBlock: [:c | c name].
     tree leafBlock: [:c | c subclasses isEmpty].
     tree on: #selected do: [:m | self note: 'Arbre : ' , m data name].

@@ -97,3 +97,37 @@ x := 3 + 4.
   cal bounds: (Rect x: 0 y: 0 width: 22 height: 8).
   (cal dayAtX: 0 y: 2) printNl.
   (cal dayAtX: 3 y: 2) isoString printNl ]
+
+"caches : une source paresseuse est lue une fois par rangée (dessins, flèches, largeurs), une
+ feuille demandée une fois par nœud ; reload relit tout et garde le tri"
+Eval [ | s t calls data tree leafCalls |
+  s := Screen width: 40 height: 12.
+  data := (1 to: 50) asArray.
+  calls := 0.
+  t := DataTable columns: #('n' 'carré').
+  t rowCount: [data size] rowAt: [:i | calls := calls + 1. {data at: i. (data at: i) * (data at: i)}].
+  t bounds: (Rect x: 0 y: 0 width: 40 height: 12).
+  t drawOnScreen: s.
+  1 to: 15 do: [:i | t handleKey: Key down. t drawOnScreen: s].
+  t drawOnScreen: s.
+  calls printNl.
+  t sortBy: 1. t sortBy: 1.
+  (t rowAt: 1) printNl.
+  calls printNl.
+  data := (1 to: 50) collect: [:i | i + 100].
+  t reload.
+  t sortColumn printNl.
+  (t rowAt: 1) printNl.
+  (t widths at: 1) printNl.
+  leafCalls := 0.
+  tree := Tree roots: #(1 2 3) children: [:x | x < 10 ifTrue: [{x * 10. x * 10 + 1}] ifFalse: [#()]].
+  tree leafBlock: [:x | leafCalls := leafCalls + 1. x >= 10].
+  tree bounds: (Rect x: 0 y: 0 width: 30 height: 8).
+  1 to: 10 do: [:i | tree drawOnScreen: s].
+  tree expand: 1.
+  1 to: 10 do: [:i | tree handleKey: Key down. tree drawOnScreen: s].
+  leafCalls printNl.
+  tree reload. tree drawOnScreen: s.
+  leafCalls printNl.
+  "sous-classes directes triées par nom"
+  (Magnitude subclasses collect: [:c | c name]) printNl ]

@@ -85,10 +85,11 @@ Behavior extend [
     ^a isNil ifTrue: [#()] ifFalse: [a collect: [:assoc | assoc key asString]]
   ]
   isMeta [ ^false ]
-  "sous-classes directes (balayage des globales)"
+  "sous-classes directes (balayage des globales ; seul le résultat est trié : trier toutes les
+   classes à chaque appel coûtait ≈ 450 log 450 comparaisons de noms)"
   subclasses [
     | r |
-    r := (Smalltalk allClasses select: [:c | c superclass == self]) asArray.
+    r := (Smalltalk primAllClasses select: [:c | c superclass == self]) asArray.
     ^r sort: [:a :b | a name <= b name]; yourself
   ]
   allSubclasses [

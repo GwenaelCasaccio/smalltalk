@@ -36,3 +36,12 @@ OrderedCollection ('novembre 2026' 'lu ma me je ve sa di' '                   1'
 OrderedCollection ('2026-12-24' )
 nil
 '2026-12-01'
+50
+(50 2500 )
+50
+1
+(150 22500 )
+3
+5
+10
+(#Character #Date #Number )

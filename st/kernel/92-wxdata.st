@@ -19,18 +19,33 @@ Object subclass: DataColumn [
 
 "table de données : rangées (Array, ou source paresseuse rowCount: / rowAt:), en-tête, curseur de
  rangée (ou de case : cellMode: true), tri par colonne (s ou clic sur l'en-tête : croissant puis
- décroissant), largeurs (+ / - sur la colonne du curseur) ; Entrée → #selected (la rangée)"
+ décroissant), largeurs (+ / - sur la colonne du curseur) ; Entrée → #selected (la rangée).
+ Une source paresseuse est appelée au plus une fois par rangée : rangées lues et largeurs calculées
+ sont gardées jusqu'à `reload` (données changées) ou un nouveau contenu"
 Widget subclass: DataTable [
-  | columns rows countBlock rowBlock order sortColumn sortDescending cursor col top left cellMode |
+  | columns rows countBlock rowBlock order sortColumn sortDescending cursor col top left cellMode rowCache autoWidths |
   DataTable class >> columns: titles [ ^self new columns: (titles collect: [:t | DataColumn title: t]) ]
   columns: anArray [ columns := anArray asArray. cursor := 1. col := 1. top := 0. left := 0. cellMode := false ]
   columns [ ^columns ]
-  rows: aCollection [ rows := aCollection asArray. countBlock := nil. order := nil. self clampCursor. self invalidate ]
+  rows: aCollection [ rows := aCollection asArray. countBlock := nil. order := nil. self forgetCaches. self clampCursor. self invalidate ]
   "source paresseuse : nombre de rangées et rangée n (1..)"
-  rowCount: countBlk rowAt: rowBlk [ countBlock := countBlk. rowBlock := rowBlk. rows := nil. order := nil. self clampCursor ]
+  rowCount: countBlk rowAt: rowBlk [ countBlock := countBlk. rowBlock := rowBlk. rows := nil. order := nil. self forgetCaches. self clampCursor ]
+  "données de la source changées : rangées et largeurs relues, tri refait"
+  reload [
+    self forgetCaches.
+    order := nil.
+    sortColumn isNil ifFalse: [self applySort].
+    self clampCursor. self invalidate
+  ]
+  forgetCaches [ rowCache := nil. autoWidths := nil ]
   cellMode: aBoolean [ cellMode := aBoolean ]
   rowCount [ ^countBlock isNil ifTrue: [rows isNil ifTrue: [0] ifFalse: [rows size]] ifFalse: [countBlock value] ]
-  rawRowAt: i [ ^countBlock isNil ifTrue: [rows at: i] ifFalse: [rowBlock value: i] ]
+  rawRowAt: i [
+    countBlock isNil ifTrue: [^rows at: i].
+    rowCache isNil ifTrue: [rowCache := Dictionary new].
+    rowCache size >= 10000 ifTrue: [rowCache := Dictionary new].
+    ^rowCache at: i ifAbsent: [rowCache at: i put: (rowBlock value: i)]
+  ]
   "rangée affichée en position i (après tri)"
   rowAt: i [ ^self rawRowAt: (order isNil ifTrue: [i] ifFalse: [order at: i]) ]
   cursor [ ^cursor ]
@@ -39,14 +54,19 @@ Widget subclass: DataTable [
   cellText: row column: i [ | v | v := (columns at: i) valueIn: row at: i. ^v isNil ifTrue: [''] ifFalse: [v displayString] ]
   "--- tri"
   sortBy: i [
-    | n keys |
     sortColumn = i ifTrue: [sortDescending := sortDescending not] ifFalse: [sortColumn := i. sortDescending := false].
+    self applySort.
+    self invalidate
+  ]
+  "ordre des rangées d'après la colonne et le sens du tri"
+  applySort [
+    | n keys i |
+    i := sortColumn.
     n := self rowCount.
     keys := (1 to: n) collect: [:k | (columns at: i) valueIn: (self rawRowAt: k) at: i].
     order := ((1 to: n) asArray) sort: [:a :b | | x y |
       x := keys at: a. y := keys at: b.
-      sortDescending ifTrue: [self value: y lessOrEqual: x] ifFalse: [self value: x lessOrEqual: y]]; yourself.
-    self invalidate
+      sortDescending ifTrue: [self value: y lessOrEqual: x] ifFalse: [self value: x lessOrEqual: y]]; yourself
   ]
   value: a lessOrEqual: b [
     a isNil ifTrue: [^true]. b isNil ifTrue: [^false].
@@ -57,14 +77,18 @@ Widget subclass: DataTable [
   sortColumn [ ^sortColumn ]
   "--- largeurs : fixées, sinon d'après le titre et les 200 premières rangées"
   widths [
-    ^(1 to: columns size) collect: [:i | | c w |
-      c := columns at: i.
-      c width isNil
-        ifTrue: [
-          w := (Utf8 columnsOf: c title) + 2.
-          1 to: (self rowCount min: 200) do: [:k | w := w max: (Utf8 columnsOf: (self cellText: (self rowAt: k) column: i))].
-          w min: 40]
-        ifFalse: [c width]]
+    ^(1 to: columns size) collect: [:i | (columns at: i) width ifNil: [self autoWidthOf: i]]
+  ]
+  "largeur d'une colonne sans largeur fixée, calculée une fois (titre et 200 premières rangées)"
+  autoWidthOf: i [
+    (autoWidths isNil or: [autoWidths size ~= columns size]) ifTrue: [autoWidths := Array new: columns size].
+    ^(autoWidths at: i) ifNil: [autoWidths at: i put: (self computeWidthOf: i)]
+  ]
+  computeWidthOf: i [
+    | w |
+    w := (Utf8 columnsOf: (columns at: i) title) + 2.
+    1 to: (self rowCount min: 200) do: [:k | w := w max: (Utf8 columnsOf: (self cellText: (self rowAt: k) column: i))].
+    ^w min: 40
   ]
   resizeColumn: i by: n [ | w | w := self widths at: i. (columns at: i) width: (w + n max: 1). self invalidate ]
   "--- curseur"
@@ -147,20 +171,25 @@ Widget subclass: DataTable [
 
 "arbre aux nœuds paresseux : racines, enfants (childrenBlock: [:n | collection]) demandés au
  dépliement, libellé (labelBlock:) ; → déplie (ou va au premier enfant), ← replie (ou va au
- parent), Espace bascule, Entrée → #selected ; molette, clic (▸ / ▾ bascule)"
+ parent), Espace bascule, Entrée → #selected ; molette, clic (▸ / ▾ bascule). Enfants et
+ feuilles sont demandés une fois par nœud et gardés jusqu'à `reload`"
 Widget subclass: Tree [
-  | roots childrenBlock labelBlock leafBlock expanded cache rows cursor top |
+  | roots childrenBlock labelBlock leafBlock expanded cache leaves rows cursor top |
   Tree class >> roots: aCollection children: aBlock [ ^self new setRoots: aCollection children: aBlock ]
   setRoots: aCollection children: aBlock [
     roots := aCollection asArray. childrenBlock := aBlock. labelBlock := [:n | n displayString].
-    expanded := IdentitySet new. cache := IdentityDictionary new. cursor := 1. top := 0.
+    expanded := IdentitySet new. cursor := 1. top := 0. self forgetCaches.
     self refresh
   ]
   labelBlock: aBlock [ labelBlock := aBlock. self refresh ]
   "nœud sans enfants sans les demander (évite de les calculer pour l'affichage)"
-  leafBlock: aBlock [ leafBlock := aBlock ]
+  leafBlock: aBlock [ leafBlock := aBlock. leaves := IdentityDictionary new ]
+  forgetCaches [ cache := IdentityDictionary new. leaves := IdentityDictionary new ]
   childrenOf: n [ ^cache at: n ifAbsent: [cache at: n put: (childrenBlock value: n) asArray] ]
-  isLeaf: n [ ^leafBlock isNil ifTrue: [(self childrenOf: n) isEmpty] ifFalse: [leafBlock value: n] ]
+  isLeaf: n [
+    ^leaves at: n ifAbsent: [
+      leaves at: n put: (leafBlock isNil ifTrue: [(self childrenOf: n) isEmpty] ifFalse: [(leafBlock value: n) == true])]
+  ]
   isExpanded: n [ ^expanded includes: n ]
   "rangées visibles : #(nœud profondeur parent)"
   refresh [
@@ -179,7 +208,7 @@ Widget subclass: Tree [
   collapse: n [ expanded remove: n ifAbsent: [nil]. self refresh ]
   toggle: n [ (self isExpanded: n) ifTrue: [self collapse: n] ifFalse: [self expand: n] ]
   "oublie les enfants calculés (données changées)"
-  reload [ cache := IdentityDictionary new. self refresh ]
+  reload [ self forgetCaches. self refresh ]
   visibleRows [ ^bounds height max: 1 ]
   moveTo: i [
     cursor := (i max: 1) min: (rows size max: 1).
