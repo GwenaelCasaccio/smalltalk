@@ -192,6 +192,36 @@ Arguments attendus : une valeur (comparée par `=`, un mock par identité), `Any
 Un mock répond seul aux messages de base qu'on ne lui a pas préparés (`=`, `hash`, `isNil`,
 `notNil`, `yourself`, `printString`) : il peut aller dans un `Set` ou être affiché.
 
+## Remplacer une méthode le temps d'un test
+
+```smalltalk
+self stubToday: (Date year: 2030 month: 1 day: 2).
+self stub: Fs class selector: #read: answer: 'contenu'.
+self stub: Repository selector: #find: do: [:id | Dictionary new].
+self stub: aConnection selector: #send: raise: SocketError.      "seulement cet objet"
+spy := self spy: Mailer selector: #deliver:.                      "l'original répond"
+… code testé …
+(self expect: spy callCount) to equal: 1.
+(self expect: spy lastArguments) to equal: {message}.
+self replaceGlobal: #Config with: testConfig.
+```
+
+La cible est une classe (toutes ses instances ; `Date class` pour une méthode de classe) ou un
+objet (lui seul). Le bloc de `stub:selector:do:` reçoit rien, les arguments du message, ou le
+receveur puis les arguments. Tout est rétabli après le test, même après un échec ou un délai
+dépassé. Rien n'est compilé ni noté dans le journal des modifications.
+
+Limites : les messages compilés en ligne (`ifTrue:`, `whileTrue:`, `and:`, `==`…) et les
+opérations arithmétiques entre petits entiers (`+ - * < > <= >= = ~=`) ne passent pas par les
+méthodes ; ne remplacez pas ce dont le framework a besoin (`perform:withArguments:`,
+`Transcript`…).
+
+## Nettoyages et processus
+
+`self addCleanup: [ … ]` : exécuté après `tearDown` (le dernier ajouté d'abord), même après un
+échec. Les processus créés par un test et encore vivants à sa fin sont terminés (signalé dans la
+sortie du test) ; `checksProcesses` (côté classe) → `true` en fait un échec.
+
 ## Isolation
 
 Un test marqué isolé tourne dans un conteneur remis à zéro depuis le système courant : rien de ce

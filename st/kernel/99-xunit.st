@@ -141,7 +141,7 @@ Object subclass: TestResult [
 
 "un test : une instance par méthode test* (et par donnée pour un test paramétré)"
 Object subclass: TestCase [
-  | testSelector testArgument testArgumentText |
+  | testSelector testArgument testArgumentText cleanups |
   Pragmas := nil.
   IsolationWorld := nil.
   "--- côté classe : choix des tests"
@@ -162,6 +162,8 @@ Object subclass: TestCase [
   TestCase class >> isolationHeapBytes [ ^16777216 ]
   "tags de tous les tests de la classe (en plus des <tag: #x> de chaque méthode)"
   TestCase class >> tags [ ^#() ]
+  "un processus créé par le test et encore vivant après lui est terminé ; vrai : c'est aussi un échec"
+  TestCase class >> checksProcesses [ ^false ]
   "tests qui doivent échouer (sélecteurs)"
   TestCase class >> expectedFailures [ ^#() ]
   "sélecteurs des tests : test* sans argument, ou à un argument avec <data: #sélecteur>,
@@ -279,7 +281,38 @@ Object subclass: TestCase [
 
   "--- exécution"
   performTest [ ^testArgument isNil ifTrue: [self perform: testSelector] ifFalse: [self perform: testSelector with: testArgument] ]
-  runCase [ [self setUp. self performTest] ensure: [self tearDown] ]
+  "setUp, test, tearDown puis les nettoyages (addCleanup:, dans l'ordre inverse), même après un
+   échec ; les processus créés par le test et encore vivants sont terminés"
+  runCase [
+    | before leaked |
+    before := Process allProcesses.
+    [[self setUp. self performTest] ensure: [[self tearDown] ensure: [self runCleanups]]]
+      ensure: [leaked := self stopProcessesCreatedSince: before].
+    (leaked notEmpty and: [self class checksProcesses]) ifTrue: [
+      self fail: 'processus laissés par le test : ' , (self namesOf: leaked)]
+  ]
+  "à faire après le test (rétablir un stub, fermer une ressource) ; le dernier ajouté d'abord"
+  addCleanup: aBlock [ cleanups isNil ifTrue: [cleanups := OrderedCollection new]. cleanups addFirst: aBlock ]
+  runCleanups [
+    | c |
+    [cleanups notNil and: [cleanups notEmpty]] whileTrue: [
+      c := cleanups removeFirst.
+      [c value] ensure: [self runCleanups]]
+  ]
+  namesOf: processes [
+    | w |
+    w := WriteStream on: (String new: 64).
+    processes do: [:p | w nextPutAll: (p name ifNil: ['?'])] separatedBy: [w nextPutAll: ', '].
+    ^w contents
+  ]
+  stopProcessesCreatedSince: before [
+    | leaked me |
+    me := Processor activeProcess.
+    leaked := Process allProcesses reject: [:p | p == me or: [p isTerminated or: [before includes: p]]].
+    leaked do: [:p | p terminate].
+    leaked notEmpty ifTrue: [Transcript showCr: 'processus terminés après le test : ' , leaked size printString].
+    ^leaked
+  ]
   "exécute le test et rend son issue (dans un processus à part, ou dans un conteneur)"
   run [ ^self isIsolated ifTrue: [self runIsolated] ifFalse: [self runInProcess] ]
   "le test dans son processus ; délai dépassé : processus terminé (ses ensure: s'exécutent)"

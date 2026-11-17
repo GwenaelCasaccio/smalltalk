@@ -1,0 +1,19 @@
+✗ XsTest>>testTooManyArguments : échec (XsTest>>testTooManyArguments ligne 1)
+    le bloc de stub: doit avoir 0, 1 ou 2 arguments
+13 tests, 12 réussis, 1 échec, 0 erreur, 0 ignoré
+'processus terminés après le test : 1
+'
+'BONJOUR Z'
+'monde'
+'bien le bonjour p et q'
+OrderedCollection ()
+true
+(#greeting )
+2026-11-11
+false
+TextCollector
+(2 1 )
+false
+✗ XsStrictProcessTest>>testLeaves : échec
+    processus laissés par le test : dormeur
+1 test, 0 réussi, 1 échec, 0 erreur, 0 ignoré
