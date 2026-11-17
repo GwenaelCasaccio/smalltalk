@@ -1,0 +1,26 @@
+✗ XmTest>>testBadActionBlock : échec (XmTest>>testBadActionBlock ligne 1)
+    le bloc de when:do: doit avoir 0 ou 2 arguments
+✗ XmTest>>testCalledWhenItShouldNot : échec (XmTest>>testCalledWhenItShouldNot ligne 1)
+    attendu : log warn: <n'importe quoi> jamais
+    obtenu : une fois ; reçus par log : log warn: 'x'
+✗ XmTest>>testNeverCalled : échec (XmTest>>testNeverCalled ligne 1)
+    attendu : repo save: <n'importe quoi> au moins une fois
+    obtenu : 0 fois ; reçus par repo : repo find: 1
+✗ XmTest>>testNoMockInBlock : échec (XmTest>>testNoMockInBlock ligne 1)
+    aucun message à un mock dans le bloc
+✗ XmTest>>testNoMore : échec (XmTest>>testNoMore ligne 1)
+    messages non vérifiés : repo save: 2
+✗ XmTest>>testOfClass : échec (XmTest>>testOfClass ligne 1)
+    typed (XmRepository) ne comprend pas #fly
+✗ XmTest>>testOfClassInWhen : échec ([] dans XmTest>>testOfClassInWhen ligne 1)
+    typed (XmRepository) ne comprend pas #fly
+✗ XmTest>>testStrict : échec (XmTest>>testStrict ligne 1)
+    message inattendu : strict foo: 1 bar: 2
+✗ XmTest>>testWrongCount : échec (XmTest>>testWrongCount ligne 1)
+    attendu : repo save: <n'importe quoi> 2 fois
+    obtenu : une fois ; reçus par repo : repo save: 1
+✗ XmTest>>testWrongOrder : échec (XmTest>>testWrongOrder ligne 1)
+    attendu dans l'ordre : repo save: 2, repo find: 1
+    obtenu : repo find: 1, repo save: 2 (manque à partir de : repo find: 1)
+17 tests, 7 réussis, 10 échecs, 0 erreur, 0 ignoré
+(#testActions #testBasicMessages #testLenientAnswersNil #testMatchersAndCapture #testMockArgumentsAreComparedByIdentity #testMostRecentStubWins #testStubAndVerify )

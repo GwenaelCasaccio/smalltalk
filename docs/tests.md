@@ -144,6 +144,54 @@ testSquare: pair [ <data: #squares> self assert: pair first squared equals: pair
 `expectedFailures` (côté classe) liste les sélecteurs de tests qui doivent échouer ; s'ils
 réussissent, c'est un échec.
 
+## Mocks
+
+Un mock remplace un collaborateur : il note les messages reçus et répond ce qu'on lui a préparé.
+Les blocs de `when:` et `verify:` contiennent un envoi ordinaire au mock (il y est seulement noté) :
+
+```smalltalk
+testRename [
+  | repo log user |
+  repo := self mock: 'repo'.
+  log := self mock: 'log'.
+  user := Dictionary new.
+  self when: [repo find: 3] answer: user.
+  (UserService on: repo log: log) rename: 3 to: 'Bob'.
+  self verify: [repo save: user] times: 1.
+  self verify: [log info: Any].
+  self verifyNever: [log warn: Any].
+  self verifyInOrder: [repo find: 3. repo save: user]
+]
+```
+
+| Créer | |
+|---|---|
+| `self mock: 'nom'` | répond nil à un message non préparé |
+| `self strictMock: 'nom'` | un message non préparé fait échouer le test |
+| `self mock: 'nom' of: UneClasse` | refuse les messages que la classe ne comprend pas |
+
+| Préparer (la réponse la plus récente qui correspond l'emporte) | |
+|---|---|
+| `self when: [m find: 3] answer: x` | rend `x` |
+| `self when: [m at: Any put: Any] do: [:k :v \| …]` | exécute le bloc (0 argument ou ceux du message) |
+| `self when: [m delete: Any] raise: ZeroDivide` | signale l'exception |
+| `self when: [m next] answerInSequence: #(1 2 3)` | 1, 2, 3, 3… |
+
+| Vérifier | |
+|---|---|
+| `self verify: [m save: x]` | reçu au moins une fois |
+| `self verify: […] times: 2`, `atLeast: 2`, `atMost: 2` | nombre de fois |
+| `self verifyNever: [m delete: Any]` | jamais reçu |
+| `self verifyInOrder: [a open. b write: Any. a close]` | dans cet ordre (d'autres messages peuvent s'intercaler) |
+| `self verifyNoMoreInteractions: m` | tout ce que `m` a reçu a été vérifié |
+
+Arguments attendus : une valeur (comparée par `=`, un mock par identité), `Any`, un critère
+(`Is greaterThan: 3`, `Arg kindOf: String`, `Arg that: [:x | x even]`), ou une capture
+(`c := Arg capture` puis `c value`, `c values`).
+
+Un mock répond seul aux messages de base qu'on ne lui a pas préparés (`=`, `hash`, `isNil`,
+`notNil`, `yourself`, `printString`) : il peut aller dans un `Set` ou être affiché.
+
 ## Isolation
 
 Un test marqué isolé tourne dans un conteneur remis à zéro depuis le système courant : rien de ce
