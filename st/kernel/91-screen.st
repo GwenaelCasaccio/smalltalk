@@ -174,6 +174,19 @@ Object subclass: Screen [
   clear [ self primFill: self bounds value: 32 ]
   fill: r code: code attr: a [ self primFill: r value: code + (a bitShift: 24) ]
 
+  "--- composition (bureau) : cellules d'un autre écran (le tampon d'une fenêtre) recopiées en (x, y),
+   seulement dans le rectangle clip ; une rangée = une copie de blocs"
+  cells [ ^cells ]
+  blit: aScreen x: x y: y clip: aRect [ <primitive: 271> ^self blitSlow: aScreen x: x y: y clip: aRect ]
+  blitSlow: aScreen x: x y: y clip: aRect [
+    | r src sw n |
+    r := ((Rect x: x y: y width: aScreen width height: aScreen height) intersect: aRect) intersect: self bounds.
+    r isEmpty ifTrue: [^self].
+    src := aScreen cells. sw := aScreen width. n := r width.
+    r y to: r bottom - 1 do: [:row | | d |
+      d := row * width + r x + 1.
+      cells primReplaceFrom: d to: d + n - 1 with: src startingAt: (row - y) * sw + (r x - x) + 1]
+  ]
   "--- curseur matériel (affiché seulement si showCursor)"
   cursorX [ ^cursorX ]
   cursorY [ ^cursorY ]

@@ -10,7 +10,7 @@ Terminal class extend [
 ]
 
 View subclass: Window [
-  | title content floatBounds focusView capture onKey onClose active desktop menuBlock closeGuard dirtyBlock keymap actions application |
+  | title content floatBounds focusView capture onKey onClose active desktop menuBlock closeGuard dirtyBlock keymap actions application buffer bufferCanvas |
   Window class >> on: aView title: aString [ ^self new setContent: aView title: aString ]
   setContent: aView title: aString [
     content := aView.
@@ -105,6 +105,35 @@ View subclass: Window [
     self drawChildrenOn: c.
     self dialog isNil ifFalse: [self drawDialogOn: c]
   ]
+  "--- tampon : la fenêtre (cadre et contenu) est dessinée dans son propre écran, que le bureau
+   recopie à sa place (composition) ; canevas aux coordonnées de l'écran (absolues) qui écrit dans
+   le tampon"
+  buffer [ ^buffer ]
+  "gardé tant que la fenêtre ne bouge pas et que le tampon est le même"
+  bufferCanvas [
+    (bufferCanvas notNil and: [bufferCanvas screen == buffer and: [bufferCanvas originX = bounds x negated and: [bufferCanvas originY = bounds y negated]]])
+      ifFalse: [bufferCanvas := Canvas basicNew setScreen: buffer x: bounds x negated y: bounds y negated clip: buffer bounds].
+    ^bufferCanvas
+  ]
+  hasBufferOfSize [ ^buffer notNil and: [buffer width = bounds width and: [buffer height = bounds height]] ]
+  "redessine toute la fenêtre dans son tampon (refait à la taille de la fenêtre si besoin)"
+  renderBuffer [
+    self hasBufferOfSize ifFalse: [buffer := Screen width: (bounds width max: 1) height: (bounds height max: 1)].
+    buffer hideCursor.
+    self drawOn: (self bufferCanvas sub: bounds)
+  ]
+  "ne redessine que les vues marquées si possible (partialRedraw), sinon toute la fenêtre"
+  renderDirty [
+    (self partialRedraw and: [self hasBufferOfSize and: [self drawDirtyOn: self bufferCanvas]]) ifFalse: [self renderBuffer]
+  ]
+  "recopie le tampon sur l'écran, dans clip ; curseur de la fenêtre active"
+  compositeOn: aScreen clip: aRect [
+    buffer isNil ifTrue: [^self].
+    aScreen blit: buffer x: bounds x y: bounds y clip: aRect.
+    (active and: [buffer isCursorShown]) ifTrue: [
+      (aRect containsX: buffer cursorX + bounds x y: buffer cursorY + bounds y) ifTrue: [
+        aScreen cursorX: buffer cursorX + bounds x y: buffer cursorY + bounds y; showCursor]]
+  ]
   isCloseX: x y: y [ ^y = 0 and: [x = (bounds width - 3)] ]
   isTitleX: x y: y [ ^y = 0 and: [(self isCloseX: x y: y) not] ]
   isCornerX: x y: y [ ^x >= (bounds width - 2) and: [y = (bounds height - 1)] ]
@@ -139,13 +168,13 @@ View subclass: Window [
   ]
   takeDirty [ | d | self hasProps ifFalse: [^nil]. d := self propertyAt: #dirty. d isNil ifFalse: [self propertyAt: #dirty put: nil]. ^d ]
   "redessine les vues marquées (ou toute la fenêtre si l'une n'est plus dans l'arbre) ; vrai si
-   un dessin partiel a suffi"
+   un dessin partiel a suffi ; aCanvas : coordonnées absolues (l'écran, ou bufferCanvas)"
   drawDirtyOn: aCanvas [
     | d |
     d := self takeDirty.
     (d isNil or: [d isEmpty]) ifTrue: [^false].
     d do: [:v | (v enclosingWindow == self) ifFalse: [^false]].
-    d do: [:v | v drawOn: ((Canvas on: aCanvas screen) sub: (Rect x: v absoluteX y: v absoluteY width: v width height: v height))].
+    d do: [:v | v drawOn: (aCanvas sub: (Rect x: v absoluteX y: v absoluteY width: v width height: v height))].
     ^true
   ]
   "m en coordonnées de la fenêtre"
@@ -870,9 +899,17 @@ Alt-R : tourner la découpe (pavage)   clic droit : menu contextuel'
       x: 0 y: screen height - 1 width: screen width attr: t status.
     overlay isNil ifFalse: [overlay drawOn: (c sub: overlay bounds)]
   ]
+  "composition : chaque fenêtre (re)dessinée dans son tampon, puis recopiée, de l'arrière vers
+   l'avant, dans la zone des fenêtres"
   drawWindowsOn: c [
-    (zoomed and: [self active notNil]) ifTrue: [^self active drawOn: (c sub: self active bounds)].
-    windows do: [:w | w drawOn: (c sub: w bounds)]
+    | a |
+    a := self area.
+    (zoomed and: [self active notNil]) ifTrue: [^self composite: self active in: a].
+    windows do: [:w | self composite: w in: a]
+  ]
+  composite: w in: anArea [
+    w renderBuffer.
+    w compositeOn: screen clip: anArea
   ]
   "dessine et envoie au terminal"
   refresh [
@@ -890,7 +927,8 @@ Alt-R : tourner la découpe (pavage)   clic droit : menu contextuel'
     (damage == #active and: [w notNil and: [overlay isNil]])
       ifTrue: [
         screen hideCursor.
-        (w partialRedraw and: [w drawDirtyOn: (Canvas on: screen)]) ifFalse: [w drawOn: ((Canvas on: screen) sub: w bounds)]]
+        w renderDirty.
+        w compositeOn: screen clip: self area]
       ifFalse: [self draw. w isNil ifFalse: [w takeDirty]].
     damage := nil
   ]
