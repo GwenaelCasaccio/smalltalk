@@ -1566,6 +1566,21 @@ fn instr_count_returns_the_instructions_executed_so_far() {
 }
 
 #[test]
+fn exit_status_is_kept_for_the_cli() {
+    let mut v = vm(vec![Halt]);
+    v.run().unwrap();
+    assert_eq!(v.exit_status(), None);
+    // "3" puis "x" (refusé)
+    let code = [sys(fs::EXIT_STATUS, 400, 1, 0, 0), sys(fs::EXIT_STATUS, 410, 1, 0, 0), vec![Halt]].concat();
+    let mut v = vm(code);
+    v.mem.write_bytes(400, b"3").unwrap();
+    v.mem.write_bytes(410, b"x").unwrap();
+    v.run().unwrap();
+    assert_eq!(v.stack(), [0, (-fs::EINVAL) as u64]);
+    assert_eq!(v.exit_status(), Some(3));
+}
+
+#[test]
 fn debug_info_is_absent_unless_set() {
     let code = [sys(fs::DEBUG_INFO, 0, 0, 0, 0), sys(fs::FETCH, 300, 8, 0, 0), vec![Halt]].concat();
     let mut v = vm(code.clone());

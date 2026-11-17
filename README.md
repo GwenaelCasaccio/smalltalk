@@ -281,11 +281,31 @@ cargo fmt --all --check
 |---|---|
 | `src/**/tests`, `tests/programs.rs` | VM, assembleur |
 | `tests/lang.rs`, `tests/golden.rs` | Lisp (`tests/lang/NAME.lisp` + `.out` / `.err`) |
-| `tests/smalltalk.rs` | runtime (`tests/st/*.lisp`) et programmes Smalltalk (`tests/stl/*.st` + `.out`/`.txt`/`.err`) |
+| `tests/smalltalk.rs` | runtime (`tests/st/*.lisp`), programmes Smalltalk (`tests/stl/*.st` + `.out`/`.txt`/`.err`) et tests écrits avec le framework (`tests/sunit/*.st`) |
 | `tests/shell.rs`, `tests/tui.rs` | REPL et bureau, touches injectées, horloge virtuelle |
 | `tests/bootstrap.rs`, `tests/extensions.rs`, `tests/chat.rs`, `tests/signals.rs`, `tests/image.rs` | vrai binaire `st` : bootstrap du noyau, extensions, chat TLS entre processus, signaux POSIX, image sur disque |
 
 Les tests Smalltalk utilisent un système de fichiers simulé (`MemFs`). Un seul programme : `STL_ONLY=nom cargo test --release --test smalltalk smalltalk_programs` ; `STL_BLESS=1` enregistre la sortie obtenue. `STL_COMPILER=smalltalk` fait passer les programmes, le REPL et le bureau des tests par le compilateur écrit en Smalltalk (mêmes résultats attendus).
+
+### Écrire des tests Smalltalk
+
+Le noyau a un framework de tests (guide : [`docs/tests.md`](docs/tests.md)) : sous-classes de `TestCase`, vérifications fluentes, tests paramétrés, isolation en conteneur.
+
+```smalltalk
+TestCase subclass: StackTest [
+  testPush [ | s | s := OrderedCollection new. s addLast: 3. (self expect: s) to haveSize: 1 ]
+  testPop [ (self expect: [OrderedCollection new removeLast]) to raise: Error ]
+]
+```
+
+```sh
+st --test stack-test.st                       # rapport, code de sortie 0 si tout passe, 1 sinon
+st --test --test-filter '*>>testPush' stack-test.st
+st --test --junit rapport.xml stack-test.st   # JUnit XML pour la CI
+st --test                                     # tous les tests du système
+```
+
+Dans un shell : `test class: StackTest`, `test all`, `test failed`. Les tests du dépôt écrits ainsi sont dans `tests/sunit/*.st` (`SUNIT_ONLY=nom`, `SUNIT_VERBOSE=1`).
 
 ## Performances
 
@@ -360,7 +380,7 @@ build.rs        embarque st/*.lisp et st/kernel/*.st dans le binaire st
 
 ## Documentation
 
-[`docs/bureau.md`](docs/bureau.md) est le guide du bureau et de ses outils, [`docs/applications.md`](docs/applications.md) celui de l'écriture d'une application du bureau, [`docs/types.md`](docs/types.md) celui du typage. [`AGENTS.md`](AGENTS.md) est la référence détaillée. Elle couvre :
+[`docs/bureau.md`](docs/bureau.md) est le guide du bureau et de ses outils, [`docs/applications.md`](docs/applications.md) celui de l'écriture d'une application du bureau, [`docs/types.md`](docs/types.md) celui du typage, [`docs/tests.md`](docs/tests.md) celui des tests Smalltalk. [`AGENTS.md`](AGENTS.md) est la référence détaillée. Elle couvre :
 - le jeu d'instructions et la convention d'appel ;
 - le Lisp ;
 - les conventions du runtime (GC, valeurs taguées, primitives) ;

@@ -14,6 +14,30 @@ TestCase subclass: StackTest [
 Eval [ StackTest run report displayNl ]
 ```
 
+## Lancer les tests
+
+```sh
+st --test stack-test.st                        # rapport ; code de sortie 0 si tout passe, 1 sinon
+st --test --test-filter 'Stack*>>testPush*' stack-test.st
+st --test --junit rapport.xml stack-test.st    # JUnit XML (CI)
+st --test                                      # tous les tests du système
+```
+
+`--test` lance les classes de test définies par les fichiers donnés. Depuis un shell (REPL ou
+bureau) :
+
+| Commande | Effet |
+|---|---|
+| `test class: StackTest` | les tests d'une classe (ou de son nom) |
+| `test all` | tous les tests du système |
+| `test matching: 'Stack*>>testP*'` | tests dont `Classe>>sélecteur` correspond au motif |
+| `test tagged: #slow` | tests portant ce tag |
+| `test failed` | relance ce qui n'est pas passé la dernière fois |
+| `test last` | le dernier résultat |
+
+Dans le dépôt, les fichiers `tests/sunit/*.st` sont lancés par `cargo test --test smalltalk
+smalltalk_suites` (`SUNIT_ONLY=nom` : quelques fichiers ; `SUNIT_VERBOSE=1` : rapport de chacun).
+
 ## Cycle d'un test
 
 - Chaque test a sa propre instance : `setUp`, la méthode, puis `tearDown` (toujours, même après un

@@ -208,6 +208,9 @@ pub const READDIR_STAT: u64 = 73;
 /// Instructions de la VM exécutées depuis sa création (`Vm::instructions`, exact sous le JIT) :
 /// le statut lui-même (profileur Smalltalk, st/57-profile.lisp). Traitée par la VM.
 pub const INSTR_COUNT: u64 = 74;
+/// Code de sortie du programme (`p1` = nombre 0-255 en texte ; `-EINVAL` sinon), rendu par la CLI à
+/// la fin d'une exécution sans erreur (`Vm::exit_status` ; `st --test`). Traitée par la VM.
+pub const EXIT_STATUS: u64 = 75;
 /// Champs de `STAT_ALL` pour `path`, ajoutés à `out` ; statut négatif si `path` n'existe pas.
 fn stat_fields<F: Fs + ?Sized>(fs: &mut F, path: &str, out: &mut Vec<u8>) -> i64 {
     let p = path.as_bytes();

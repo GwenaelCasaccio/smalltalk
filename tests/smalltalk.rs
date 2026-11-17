@@ -2,6 +2,8 @@
 //! fichiers de `st/` (par ordre alphabétique) puis exécuté ; la sortie doit égaler `.out`.
 //! Si un `.txt` existe, le texte écrit par `putchar` doit lui être égal.
 //! Si un `.err` existe, l'exécution doit échouer et son texte contenir le contenu du `.err`.
+//! `smalltalk_suites` : chaque `tests/sunit/*.st` définit des tests du framework de tests
+//! (sous-classes de `TestCase`) ; ils doivent tous passer.
 mod common;
 
 use std::fs;
@@ -162,6 +164,62 @@ fn smalltalk_programs() {
         let text: String = merged.iter().map(|(n, t)| format!("{t:.2} {n}\n")).collect();
         let _ = fs::write(&times_file, text);
     }
+    let failures = failures.into_inner().unwrap();
+    assert!(failures.is_empty(), "{}", failures.join("\n\n"));
+}
+
+/// Tests écrits avec le framework de tests (`tests/sunit/*.st`) : chaque fichier est chargé après
+/// le noyau, puis ses tests sont lancés (`TestRunner harnessRun`) ; un test qui ne passe pas fait
+/// échouer le fichier avec le rapport du framework. `SUNIT_ONLY=nom` : seulement ces fichiers ;
+/// `SUNIT_VERBOSE=1` : rapport de chaque fichier.
+#[test]
+fn smalltalk_suites() {
+    let mut files: Vec<_> = fs::read_dir(root().join("tests/sunit"))
+        .unwrap()
+        .map(|e| e.unwrap().path())
+        .filter(|p| p.extension().is_some_and(|e| e == "st"))
+        .collect();
+    files.sort();
+    assert!(!files.is_empty());
+    if let Ok(only) = std::env::var("SUNIT_ONLY") {
+        files.retain(|t| t.to_string_lossy().contains(&only));
+    }
+    let img = common::st_image(1 << 25, || Some(Box::new(stl_fs())));
+    let next = std::sync::atomic::AtomicUsize::new(0);
+    let failures = std::sync::Mutex::new(Vec::new());
+    let workers = std::thread::available_parallelism().map_or(4, |n| n.get()).min(files.len());
+    std::thread::scope(|scope| {
+        for _ in 0..workers {
+            scope.spawn(|| {
+                loop {
+                    let i = next.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                    let Some(t) = files.get(i) else { break };
+                    let name = t.file_name().unwrap().to_string_lossy().into_owned();
+                    let mut vm = img.vm(&[
+                        Step::Load("Eval [ TestRunner noteExisting ]".into()),
+                        Step::Load(fs::read_to_string(t).unwrap()),
+                        Step::Load("Eval [ TestRunner harnessRun ]".into()),
+                    ]);
+                    vm.set_fs(Box::new(stl_fs()));
+                    vm.set_virtual_clock();
+                    let result = vm.run();
+                    let text = String::from_utf8_lossy(&vm.text()).into_owned();
+                    let problem = match result {
+                        Err(e) => Some(format!("{e}\n{text}\n{}", img.compiled.backtrace(&vm).join("\n"))),
+                        Ok(_) if vm.exit_status() != Some(0) || !text.contains("SUNIT ") => Some(text.clone()),
+                        Ok(_) => None,
+                    };
+                    // SUNIT_VERBOSE=1 : rapport de chaque fichier (sur stderr)
+                    if std::env::var_os("SUNIT_VERBOSE").is_some() {
+                        eprintln!("{name}: {}", text.trim_end());
+                    }
+                    if let Some(p) = problem {
+                        failures.lock().unwrap().push(format!("{name}:\n{p}"));
+                    }
+                }
+            });
+        }
+    });
     let failures = failures.into_inner().unwrap();
     assert!(failures.is_empty(), "{}", failures.join("\n\n"));
 }

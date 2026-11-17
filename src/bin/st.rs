@@ -31,6 +31,11 @@ Charge le noyau Smalltalk (st/kernel/*.st) puis les FILE dans l'ordre, et exécu
                  profil du code Smalltalk (Profiler) pendant le chargement des FILE, écrit au
                  format callgrind (KCachegrind, callgrind_annotate) avec les sources des méthodes
                  dans FICHIER.sources/ ; ST_PROFILE_PERIOD = période (instructions, 10000)
+  --test         après les FILE, lance les tests (sous-classes de TestCase) qu'ils définissent
+                 (sans FILE : tous les tests du système) ; rapport sur la sortie, code de sortie 0
+                 si tout passe, 1 sinon
+  --test-filter MOTIF    seulement les tests dont Classe>>sélecteur correspond au motif (* ?)
+  --junit FICHIER        rapport des tests au format JUnit XML (CI)
   --kernel DIR   charge le noyau Smalltalk depuis DIR/*.st au lieu du noyau embarqué dans le
                  programme (bootstrap d'un noyau écrit par un modèle : ModelEnvironment writeTo:,
                  Bootstrap)
@@ -63,7 +68,8 @@ confiance, chargé aussi dans le modèle des conteneurs du bac à sable des plan
 avec elles : code Lisp compilé dans le runtime, `Lisp load:named:`) et les globales
 ExtensionFiles et LispExtensionFiles (leurs chemins).
 
-Codes de sortie : 0 succès, 1 erreur d'usage/lecture/compilation, 2 erreur d'exécution.";
+Codes de sortie : 0 succès, 1 erreur d'usage/lecture/compilation (ou un test qui ne passe pas avec
+--test), 2 erreur d'exécution.";
 
 fn files_in(dir: &Path, ext: &str) -> Vec<PathBuf> {
     let mut v: Vec<_> = fs::read_dir(dir)
@@ -118,7 +124,7 @@ fn image_file(compiled: &vm::lang::Compiled, heap: u64, template: bool, bootstra
                     .collect()
             })
             .unwrap_or_default();
-        old.sort_by(|a, b| b.0.cmp(&a.0));
+        old.sort_by_key(|a| std::cmp::Reverse(a.0));
         for (_, p) in old.iter().skip(3) {
             let _ = fs::remove_file(p);
         }
@@ -149,6 +155,9 @@ fn run() -> Result<ExitCode, String> {
     let mut lisp_compiler = false;
     let mut no_jit = false;
     let mut st_jit: Option<u64> = None;
+    let mut test = false;
+    let mut test_filter: Option<String> = None;
+    let mut junit: Option<String> = None;
     let mut args = std::env::args().skip(1);
     while let Some(a) = args.next() {
         match a.as_str() {
@@ -195,6 +204,9 @@ fn run() -> Result<ExitCode, String> {
                 }
             }
             "--rebuild-image" => rebuild_image = true,
+            "--test" => test = true,
+            "--test-filter" => test_filter = Some(args.next().ok_or("--test-filter expects a pattern")?),
+            "--junit" => junit = Some(args.next().ok_or("--junit expects a file")?),
             "--profile" => profile = true,
             "--profile-callgrind" => callgrind = Some(args.next().ok_or("--profile-callgrind expects a file")?),
             "--st-profile" => st_profile = Some(args.next().ok_or("--st-profile expects a file")?),
@@ -209,7 +221,7 @@ fn run() -> Result<ExitCode, String> {
             f => files.push(f.to_string()),
         }
     }
-    if files.is_empty() && !interactive {
+    if files.is_empty() && !interactive && !test {
         return Err(USAGE.to_string());
     }
     let runtime: Vec<(String, String)> = RUNTIME.iter().map(|(n, s)| (format!("st/{n}"), s.to_string())).collect();
@@ -299,6 +311,22 @@ fn run() -> Result<ExitCode, String> {
             "Eval [ Profiler isRunning ifTrue: [Profiler stop cmd: {}; writeCallgrind: {}] ]\n",
             st_string(&format!("st {}", files.join(" "))),
             st_string(&path)
+        ));
+    }
+    // tests : repère avant les fichiers (leurs classes de test), lancement après eux
+    if test {
+        if !files.is_empty() {
+            sources.push("Eval [ TestRunner noteExisting ]\n".to_string());
+        }
+        let opt = |v: &Option<String>, abs: bool| match v {
+            None => "nil".to_string(),
+            Some(v) if abs => st_string(&std::path::absolute(v).map_or_else(|_| v.clone(), |p| p.display().to_string())),
+            Some(v) => st_string(v),
+        };
+        file_texts.push(format!(
+            "Eval [ TestRunner cliRun: {} junit: {} ]\n",
+            opt(&test_filter, false),
+            opt(&junit, true)
         ));
     }
     let late = sources.len() - kernel.len() + file_texts.len();
@@ -406,9 +434,10 @@ fn run() -> Result<ExitCode, String> {
     } else {
         Vec::new()
     };
+    let status = vm.exit_status();
     drop(vm);
     match result {
-        Ok(_) => Ok(ExitCode::SUCCESS),
+        Ok(_) => Ok(status.map_or(ExitCode::SUCCESS, ExitCode::from)),
         Err(e) => {
             eprintln!("runtime error: {e}");
             for (depth, frame) in trace.iter().take(40).enumerate() {

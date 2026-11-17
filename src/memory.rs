@@ -102,7 +102,7 @@ impl Memory {
             .ok_or(VmError::BadAddress(addr))?;
         let start = self.byte_range(addr, n)?;
         let pattern = value.to_le_bytes();
-        for chunk in self.map[start..start + n].chunks_exact_mut(8) {
+        for chunk in self.map[start..start + n].as_chunks_mut::<8>().0 {
             chunk.copy_from_slice(&pattern);
         }
         Ok(())

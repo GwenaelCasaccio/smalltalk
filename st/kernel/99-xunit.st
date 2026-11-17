@@ -5,6 +5,11 @@
  remis à zéro depuis le système courant (rien de ce qu'il fait ne reste). Chargé après les
  conteneurs : leur modèle propre ne le contient pas (un clone du système courant, si)."
 
+Behavior extend [
+  "classe du framework de tests : ses cadres ne sont pas montrés dans la pile d'un échec"
+  isTestFramework [ ^false ]
+]
+
 "échec d'une vérification (pas une Error : le code testé qui rattrape Error ne l'avale pas)"
 Exception subclass: TestFailure [
   isResumable [ ^false ]
@@ -117,7 +122,7 @@ Object subclass: TestResult [
     | s |
     s := WriteStream on: (String new: 80).
     s print: self runCount; nextPutAll: (self runCount = 1 ifTrue: [' test, '] ifFalse: [' tests, ']);
-      print: self passed size; nextPutAll: ' réussis, ';
+      print: self passed size; nextPutAll: (self passed size > 1 ifTrue: [' réussis, '] ifFalse: [' réussi, ']);
       print: self failures size; nextPutAll: (self failures size > 1 ifTrue: [' échecs, '] ifFalse: [' échec, ']);
       print: self errors size; nextPutAll: (self errors size > 1 ifTrue: [' erreurs, '] ifFalse: [' erreur, ']);
       print: self skipped size; nextPutAll: (self skipped size > 1 ifTrue: [' ignorés'] ifFalse: [' ignoré']).
@@ -335,7 +340,9 @@ Object subclass: TestCase [
     [c notNil and: [c receiver == anException]] whileTrue: [c := c sender].
     [c notNil and: [c method selector ~~ #performTest or: [c receiver ~~ self]]] whileTrue: [
       "les méthodes du framework (vérifications) ne sont pas montrées"
-      (c receiver == self and: [c homeContext method methodClass == TestCase]) ifFalse: [r add: c].
+      ((c receiver == self and: [c homeContext method methodClass == TestCase])
+        or: [c homeContext method methodClass notNil and: [c homeContext method methodClass isTestFramework]])
+          ifFalse: [r add: c].
       r size >= 40 ifTrue: [^r].
       c := c sender].
     ^r

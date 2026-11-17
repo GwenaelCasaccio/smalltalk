@@ -59,6 +59,8 @@ pub struct Vm {
     debuggees: std::collections::BTreeMap<u64, Box<dyn Debuggee>>,
     next_debuggee: u64,
     sys_result: Vec<u8>,
+    /// code de sortie demandé par le programme (op `EXIT_STATUS`), lu par les CLI
+    exit_status: Option<u8>,
     poll_count: u32,
     /// Drapeau IF : les interruptions ne sont livrées que s'il est vrai.
     if_flag: bool,
@@ -190,6 +192,7 @@ impl Vm {
             debuggees: std::collections::BTreeMap::new(),
             next_debuggee: 1,
             sys_result: Vec::new(),
+            exit_status: None,
             poll_count: 0,
             if_flag: false,
             watch: false,
@@ -292,6 +295,11 @@ impl Vm {
     }
 
     /// Instructions exécutées depuis la création de la VM.
+    /// Code de sortie demandé par le programme (op `EXIT_STATUS`, 0-255), ou `None`.
+    pub fn exit_status(&self) -> Option<u8> {
+        self.exit_status
+    }
+
     pub fn instructions(&self) -> u64 {
         self.retired + (self.armed - self.countdown)
     }
@@ -1362,6 +1370,16 @@ impl Vm {
             }
             fs::CODE_SIZE => Ok(self.code.len() as i64),
             fs::INSTR_COUNT => Ok(self.instructions() as i64),
+            fs::EXIT_STATUS => {
+                let t = String::from_utf8_lossy(&self.mem.read_bytes(p1, l1)?).into_owned();
+                Ok(match t.trim().parse::<u8>() {
+                    Ok(n) => {
+                        self.exit_status = Some(n);
+                        0
+                    }
+                    Err(_) => -fs::EINVAL,
+                })
+            }
             fs::CODE_APPEND => {
                 let b = self.mem.read_bytes(p1, l1)?;
                 Ok(self.code_append(&b))

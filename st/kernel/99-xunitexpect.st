@@ -263,6 +263,9 @@ Object subclass: Expectation [
   change: aBlock from: a to: b [ ^self match: ((ChangeMatcher probe: aBlock) from: a to: b; yourself) ]
 ]
 
+Matcher class extend [ isTestFramework [ ^true ] ]
+Expectation class extend [ isTestFramework [ ^true ] ]
+
 TestCase extend [
   "vérification fluente : (self expect: x) to equal: 3"
   expect: aValue [ ^Expectation on: aValue for: self ]
