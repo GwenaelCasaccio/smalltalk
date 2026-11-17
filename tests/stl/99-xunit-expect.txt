@@ -1,0 +1,118 @@
+41 tests, 9 réussis, 31 échecs, 1 erreur, 0 ignoré
+✗ XeTest>>testAll : échec (XeTest>>testAll ligne 1)
+    attendu : chaque élément vérifiant le critère
+    obtenu : (2 4 5 6 ) (pas vérifiant le critère : 5)
+✗ XeTest>>testAllMatcher : échec (XeTest>>testAllMatcher ligne 1)
+    attendu : chaque élément plus grand que 2
+    obtenu : (2 4 6 ) (pas plus grand que 2 : 2)
+✗ XeTest>>testAnyOf : échec (XeTest>>testAnyOf ligne 1)
+    attendu : nil ou une instance de Integer (ou d'une sous-classe)
+    obtenu : 'x'
+✗ XeTest>>testAssertMatches : échec (XeTest>>testAssertMatches ligne 1)
+    attendu : nil
+    obtenu : 3
+✗ XeTest>>testBetween : échec (XeTest>>testBetween ligne 1)
+    attendu : entre 1 et 5
+    obtenu : 9
+✗ XeTest>>testChange : échec (XeTest>>testChange ligne 1)
+    attendu : changer la valeur de 1
+    obtenu : avant 0, après 2
+✗ XeTest>>testCollectionDiff : échec (XeTest>>testCollectionDiff ligne 1)
+    attendu : égal à (1 3 4 5 )
+    obtenu : (1 2 3 4 )
+    différence (- attendu, + obtenu) :
+      1
+    + 2
+      3
+      4
+    - 5
+✗ XeTest>>testCombined : échec (XeTest>>testCombined ligne 1)
+    attendu : plus grand que 3 et plus petit que 10
+    obtenu : 12
+✗ XeTest>>testCompare : échec (XeTest>>testCompare ligne 1)
+    attendu : plus grand que 5
+    obtenu : 3
+✗ XeTest>>testEmpty : échec (XeTest>>testEmpty ligne 1)
+    attendu : vide
+    obtenu : 'x'
+✗ XeTest>>testEqual : échec (XeTest>>testEqual ligne 1)
+    attendu : égal à 8
+    obtenu : 7
+✗ XeTest>>testIdentical : échec (XeTest>>testIdentical ligne 1)
+    attendu : identique à 'ab'
+    obtenu : 'ab'
+✗ XeTest>>testInclude : échec (XeTest>>testInclude ligne 1)
+    attendu : contenant 4
+    obtenu : (1 2 3 )
+✗ XeTest>>testIncludeAll : échec (XeTest>>testIncludeAll ligne 1)
+    attendu : contenant tous les éléments de (2 5 6 )
+    obtenu : (1 2 3 ) (il manque (5 6 ))
+✗ XeTest>>testKind : échec (XeTest>>testKind ligne 1)
+    attendu : une instance de String (ou d'une sous-classe)
+    obtenu : 3 (SmallInteger)
+✗ XeTest>>testNil : échec (XeTest>>testNil ligne 1)
+    attendu : nil
+    obtenu : 3
+✗ XeTest>>testNoChange : échec (XeTest>>testNoChange ligne 1)
+    attendu : changer la valeur
+    obtenu : avant 5, après 5
+✗ XeTest>>testNotEmpty : échec (XeTest>>testNotEmpty ligne 1)
+    attendu : pas vide
+    obtenu : ''
+✗ XeTest>>testNotEqual : échec (XeTest>>testNotEqual ligne 1)
+    attendu : pas égal à 7
+    obtenu : 7
+✗ XeTest>>testNotMatcher : échec (XeTest>>testNotMatcher ligne 1)
+    attendu : pas égal à 4
+    obtenu : 4
+✗ XeTest>>testNotNil : échec (XeTest>>testNotNil ligne 1)
+    attendu : pas nil
+    obtenu : nil
+✗ XeTest>>testNotRaise : échec (XeTest>>testNotRaise ligne 1)
+    attendu : pas ZeroDivide signalée
+    obtenu : ZeroDivide signalée : 'division by zero'
+⚠ XeTest>>testOtherErrorPropagates : erreur ([] dans XeTest>>testOtherErrorPropagates ligne 1)
+    doesNotUnderstand: foo
+✗ XeTest>>testRaiseMessage : échec (XeTest>>testRaiseMessage ligne 1)
+    attendu : Error signalée avec le message 'boum'
+    obtenu : Error signalée : 'bof'
+✗ XeTest>>testRaiseNothing : échec (XeTest>>testRaiseNothing ligne 1)
+    attendu : ZeroDivide signalée
+    obtenu : rien n'a été signalé
+✗ XeTest>>testRaiseSatisfying : échec (XeTest>>testRaiseSatisfying ligne 1)
+    attendu : Error signalée (vérifiant le critère)
+    obtenu : IndexOutOfRange signalée : 'Index value 1 out of range: only 0 elements' (critère non vérifié)
+✗ XeTest>>testRegex : échec (XeTest>>testRegex ligne 1)
+    attendu : correspondant à /\d+/
+    obtenu : 'abc'
+✗ XeTest>>testRespond : échec (XeTest>>testRespond ligne 1)
+    attendu : comprenant #fooBar
+    obtenu : 3
+✗ XeTest>>testSatisfy : échec (XeTest>>testSatisfy ligne 1)
+    attendu : pair
+    obtenu : 3
+✗ XeTest>>testSize : échec (XeTest>>testSize ligne 1)
+    attendu : de taille 3
+    obtenu : de taille 2 : (1 2 )
+✗ XeTest>>testStart : échec (XeTest>>testStart ligne 1)
+    attendu : commençant par 'jour'
+    obtenu : 'bonjour'
+✗ XeTest>>testTextDiff : échec (XeTest>>testTextDiff ligne 3)
+    attendu : égal à 'un
+    2
+    trois'
+    obtenu : 'un
+    deux
+    trois'
+    différence (- attendu, + obtenu) :
+      un
+    - 2
+    + deux
+      trois
+41 tests, 9 réussis, 31 échecs, 1 erreur, 0 ignoré
+(#testBetweenOk #testChangeOk #testCombinedOk #testEqualOk #testMember #testNotRaiseOk #testRaiseOk #testStrings #testValueReturned )
+attendu : égal à 4
+obtenu : 3
+a Matcher(plus grand que 3 et plus petit que 10)
+'pas égal à 4'
+'égal à 4'

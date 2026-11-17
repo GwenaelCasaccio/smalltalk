@@ -23,10 +23,56 @@ Eval [ StackTest run report displayNl ]
   statut « délai dépassé ».
 - La sortie du Transcript est capturée par test (`outcome output`) : elle n'encombre pas le rapport.
 
-## Vérifications
+## Vérifications fluentes
 
-`assert:`, `assert:description:`, `deny:`, `assert:equals:` (« attendu 43, obtenu 42 »),
-`should:raise:`, `shouldnt:raise:`, `fail:`, `skip:` (test ignoré).
+```smalltalk
+(self expect: total) to equal: 42.
+(self expect: name) not to beNil.
+(self expect: list) to include: 3; haveSize: 4.
+(self expect: 'bonjour') to startWith: 'bon'; matchRegex: 'j.*r$'.
+(self expect: [1 / 0]) to raise: ZeroDivide withMessage: 'division by zero'.
+(self expect: [stack push: 1]) to change: [stack size] by: 1.
+(self expect: x) to match: (Is greaterThan: 3) & (Is lessThan: 10).
+```
+
+`to` et `be` ne font que lier la phrase ; `not` inverse la vérification. Une cascade porte sur la
+vérification : `(self expect: x) to beAtLeast: 1; beAtMost: 5` (pas `; to beAtMost: 5`, qui n'est
+pas une cascade valide).
+
+Critères : `equal:`, `beIdenticalTo:`, `beNil`, `beTrue`, `beFalse`, `beKindOf:`, `beMemberOf:`,
+`respondTo:`, `beGreaterThan:`, `beLessThan:`, `beAtLeast:`, `beAtMost:`, `beBetween:and:`,
+`include:`, `includeAll:`, `haveSize:`, `beEmpty`, `startWith:`, `endWith:`, `containText:`,
+`matchRegex:`, `allSatisfy:`, `satisfy:` (`satisfy:description:`), `match:`. Pour un bloc :
+`raise:`, `raise:withMessage:`, `raise:satisfying:`, `change:`, `change:by:`, `change:from:to:`.
+
+Un échec dit ce qui était attendu et ce qui a été obtenu :
+
+```
+attendu : égal à (1 3 4 5 )
+obtenu : (1 2 3 4 )
+différence (- attendu, + obtenu) :
+  1
++ 2
+  3
+  4
+- 5
+```
+
+Les textes de plusieurs lignes et les collections sont comparés ligne à ligne.
+
+### Critères composables
+
+`Is` fabrique les critères (`Matcher`) : `Is equalTo:`, `identicalTo:`, `anything`, `nilValue`,
+`notNil`, `kindOf:`, `greaterThan:`, `between:and:`, `including:`, `withSize:`, `empty`,
+`startingWith:`, `containingText:`, `matchingRegex:`, `everyElement:`, `satisfying:description:`,
+`allOf:`, `anyOf:`, `not:` ; ils se combinent par `&`, `|` et `not`. Un critère à soi : une
+sous-classe de `Matcher` (`matches:`, `description`, au besoin `mismatchOf:`) ou
+`Is satisfying: [:v | …] description: 'pair'`.
+
+### Vérifications simples
+
+`assert:`, `assert:description:`, `deny:`, `assert:equals:`, `assert:matches:`, `should:raise:`,
+`shouldnt:raise:`, `fail:`, `skip:` (test ignoré).
 
 ## Issues
 
