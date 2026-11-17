@@ -40,7 +40,7 @@
 
 (define (cg-fail! msg)
   (if (not cg-failed)
-      (begin (set! cg-failed 1) (set! cg-msg msg) (set! cg-err-line cg-line)))
+      (begin (set! cg-failed 1) (set! cg-msg msg) (set! cg-err-line (max 1 cg-line))))
   0)
 
 (define (cg-asm) (frame-asm cg-frame))
@@ -56,7 +56,7 @@
 (define (emit-lit! o) (emit! op-push-lit (lit! o) 0))
 
 (define (frame-new a parent nargs isblock)
-  (let ((f (malloc (sizeof frame))))
+  (let ((f (xmalloc (sizeof frame))))
     (set-frame-asm! f a)
     (set-frame-parent! f parent)
     (set-frame-nslots! f nargs)
@@ -72,7 +72,7 @@
 
 (define (bind-push! name frame idx)
   (asm-name! (frame-asm frame) idx name)
-  (let ((b (malloc (sizeof bind))))
+  (let ((b (xmalloc (sizeof bind))))
     (set-bind-name! b name)
     (set-bind-frame! b frame)
     (set-bind-idx! b idx)
@@ -229,9 +229,9 @@
 ; --- expressions
 (define (gen-expr! n)
   (set! cg-depth (+ cg-depth 1))
-  (if (> cg-depth cg-max-depth)
-      (cg-fail! "expression too deep")
-      (gen-expr-1! n))
+  (cond ((> cg-depth cg-max-depth) (cg-fail! "expression too deep"))
+        ((lisp-memory-low?) (cg-fail! "Lisp memory exhausted"))
+        (else (gen-expr-1! n)))
   (set! cg-depth (- cg-depth 1)))
 
 (define (gen-expr-1! n)

@@ -153,7 +153,7 @@
 (struct asm nargs ntemps code lits depth maxd lines names)
 
 (define (asm-new nargs ntemps)
-  (let ((a (malloc (sizeof asm))))
+  (let ((a (xmalloc (sizeof asm))))
     (set-asm-nargs! a nargs)
     (set-asm-ntemps! a ntemps)
     (set-asm-code! a (sb-new))

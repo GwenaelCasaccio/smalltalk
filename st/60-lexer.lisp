@@ -59,7 +59,7 @@
 (define lx-class 0)
 
 (define (lx-class-init!)
-  (set! lx-class (malloc 256))
+  (set! lx-class (xmalloc 256))
   (let ((c 0))
     (while (< c 256)
       (aset! u8 lx-class c (| (if (alnum? c) 1 0) (if (binary-char? c) 2 0) (if (space? c) 4 0)))

@@ -10,7 +10,7 @@ true
 'conteneur mort : temps dépassé'
 true
 false
-'conteneur mort : mémoire Lisp épuisée (quota)'
+'conteneur mort : erreur fatale (Error: line 1: Lisp memory exhausted)'
 'source trop grande'
 #refuse
 7

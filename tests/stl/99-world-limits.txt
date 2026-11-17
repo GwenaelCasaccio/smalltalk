@@ -1,9 +1,9 @@
 300000
 7
 true
-'conteneur mort : mémoire Lisp épuisée (quota)'
-true
-'mémoire Lisp épuisée (quota)'
+'line 1: Lisp memory exhausted'
+false
+nil
 7
 #ready
 0

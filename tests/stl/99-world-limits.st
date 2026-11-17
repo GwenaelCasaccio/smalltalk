@@ -4,7 +4,8 @@ Object subclass: HostOnly [ ]
 Eval [
   | w t r big |
   w := World new: 16777216.
-  "--- mémoire Lisp : compilations et symboles consomment le malloc partagé"
+  "--- mémoire Lisp : compilations et symboles consomment le malloc partagé ; une compilation qui
+   dépasserait le quota échoue proprement (Lisp memory exhausted), le conteneur reste vivant"
   w lispQuota: 300000.
   w lispQuota printNl.
   (w evaluate: '3 + 4') printNl.
@@ -89,7 +90,7 @@ Eval [
   (big evaluate: 'Smalltalk includesKey: #Trace') printNl.
   "un monde tué se remet à zéro"
   big lispQuota: 100000.
-  [big evaluate: '1 to: 100000 do: [:i | Compiler evaluate: ''1'']'] on: WorldError do: [:e | nil].
+  [big evaluate: '1 to: 100000 do: [:i | (''k'' , i printString) asSymbol]'] on: WorldError do: [:e | nil].
   big isDead printNl.
   big resetFromTemplate.
   big isDead printNl.
