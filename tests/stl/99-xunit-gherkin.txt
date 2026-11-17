@@ -1,0 +1,53 @@
+'Shopping cart'
+'As a customer
+I want a cart'
+('@shop' '@web' )
+'en'
+OrderedCollection (Given an empty cart )
+('Scenario'->'Add one item' 'Scenario Outline'->'Add several items' 'Rule'->'Discounts' )
+(#action #outcome )
+'cheap'
+('@prices' )
+('n' 'fruit' 'total' )
+(('2' 'apple' '4' ) ('3' 'banana' '3' ) )
+Dictionary ('fruit'->'apple' 'n'->'2' 'total'->'4' )
+(('fruit' 'price' ) ('apple' '2' ) ('pipe | a \ b' '1' ) )
+Dictionary ('fruit'->'price' 'apple'->'2' 'pipe | a \ b'->'1' )
+Total: 1.80
+  (with """discount""")
+'text'
+Add one item ('@shop' '@web' ) cart.feature:10
+  Given an empty cart
+  When I add "apple" to the cart
+  Then the cart has 1 item
+Add several items ('@shop' '@web' '@slow' '@prices' ) cart.feature:23
+  Given an empty cart
+  When I add 2 "apple"
+  Then the cart has 2 items
+  And the total is 4
+Add several items ('@shop' '@web' '@slow' '@prices' ) cart.feature:24
+  Given an empty cart
+  When I add 3 "banana"
+  Then the cart has 3 items
+  And the total is 3
+Discount applies ('@shop' '@web' ) cart.feature:30
+  Given an empty cart
+  Given a discount of 10
+  Given the following prices:
+  When I check out
+  Then I get the receipt:
+  * nothing else
+  But no error
+nil
+(('fruit' 'price' ) ('apple' '2' ) ('pipe | a \ b' '1' ) )
+ligne 1 : Feature: attendu
+ligne 4 : Examples: seulement dans un Scenario Outline
+ligne 2 : Scenario Outline sans Examples
+ligne 5 : nombre de cellules différent (1 au lieu de 2)
+ligne 4 : doc string non fermée
+ligne 2 : une seule Feature par fichier
+ligne 1 : langue non prise en charge : fr (seulement en)
+ligne 4 : Background doit précéder les scénarios
+accepté
+ligne 4 : mot-clé attendu (Scenario, Background, Rule…) : Given x
+()
