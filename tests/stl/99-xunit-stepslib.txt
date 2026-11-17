@@ -1,0 +1,36 @@
+✗ Failures>>Screen : échec (failures.feature:5)
+    l'écran ne montre pas 'absent' :
+    | ≡  Workspace  … │ 1:Workspac… flottant
+    | ╔═ Workspace ════════×═╗
+    | ║──────────────────────║
+    | ║                      ║
+    | ╚══════════════════════╝
+    | Ctrl-D Do it  Ctrl-P Print it  Ctrl-O …
+    ✓ Given a desktop of 40x6
+    ✓ When I open the application "Workspace"
+    ✗ Then the screen shows "absent"
+✗ Failures>>File : échec (failures.feature:9)
+    attendu : contenant le texte 'y'
+    obtenu : 'x'
+    ✓ Given a file "a.txt" containing "x"
+    ✗ Then the file "a.txt" contains "y"
+✗ Failures>>Evaluation : échec (failures.feature:13)
+    attendu : égal à '8'
+    obtenu : '7'
+    ✓ When I evaluate "3 + 4"
+    ✗ Then the result is "8"
+✗ Failures>>Unexpected error : échec (failures.feature:17)
+    erreur inattendue : doesNotUnderstand: foo
+    ✓ When I evaluate "nil foo"
+    ✗ Then the result is "nil"
+✗ Failures>>Missing error : échec (failures.feature:21)
+    aucune erreur ; résultat : 3
+    ✓ When I evaluate "3"
+    ✗ Then an error "boom" is signaled
+✗ Failures>>Window : échec (failures.feature:25)
+    attendu : de taille 1
+    obtenu : de taille 0 : OrderedCollection ()
+    ✓ Given a desktop
+    ✗ Then there is 1 window
+6 tests, 0 réussi, 6 échecs, 0 erreur, 0 ignoré
+OrderedCollection ()

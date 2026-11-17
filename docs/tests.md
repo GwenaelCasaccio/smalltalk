@@ -281,6 +281,40 @@ En Smalltalk : `FeatureRunner new runFile: 'cart.feature'`, `runDirectory: 'feat
 Chaque scénario est un test : même rapport, même JUnit. Dans le dépôt : `tests/features/*.feature`
 avec les étapes de `tests/features/*.st` (`cargo test --test smalltalk smalltalk_features`).
 
+## Étapes prêtes à l'emploi
+
+Ces phrases marchent dans tout scénario, sans définition à écrire :
+
+| Bureau (écran en mémoire) | |
+|---|---|
+| `Given a desktop` / `Given a desktop of 110x34` | un bureau neuf |
+| `When I open the application "Workspace"` | par son nom dans le lanceur |
+| `When I type "3 + 4"` | caractères tapés |
+| `When I press "Ctrl-P"` / `"Enter"` / `"Ctrl-X Ctrl-S"` | touches nommées comme dans les menus |
+| `When I press "Down" 3 times`, `When I click at 10,5`, `When I wait 500 ms` | |
+| `Then the screen shows "3 + 4 7"` / `does not show "…"` | à l'échec : l'écran entier |
+| `Then the active window is "…"`, `title contains "…"`, `there are 2 windows` | |
+
+| Fichiers (répertoire temporaire du scénario, retiré à la fin) | |
+|---|---|
+| `Given a file "a.txt" containing:` + doc string, ou `containing "x"` | |
+| `Given an empty file "a.txt"`, `Given a directory "src"` | |
+| `Then the file "a.txt" exists` / `does not exist` / `contains "x"` / `contains exactly:` | |
+
+| Code et commandes | |
+|---|---|
+| `When I evaluate:` + doc string, `When I evaluate "3 + 4"` | code Smalltalk |
+| `When I run the command "ls"` | commande des shells |
+| `Then the result is "7"`, `the result prints as:`, `the result displays as "…"` | |
+| `Then an error "division by zero" is signaled` | |
+| `Then the output contains "…"`, `the output is:` | Transcript et texte de la commande |
+
+| Conteneurs | |
+|---|---|
+| `Given a container` | conteneur remis à zéro depuis le système courant |
+| `When I evaluate in the container "…"` | |
+| `Then the container answers "4"`, `reports "division by zero"`, `the host has no global "X"` | |
+
 ## Isolation
 
 Un test marqué isolé tourne dans un conteneur remis à zéro depuis le système courant : rien de ce
