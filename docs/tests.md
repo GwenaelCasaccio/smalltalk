@@ -63,7 +63,7 @@ Les textes de plusieurs lignes et les collections sont comparés ligne à ligne.
 ### Critères composables
 
 `Is` fabrique les critères (`Matcher`) : `Is equalTo:`, `identicalTo:`, `anything`, `nilValue`,
-`notNil`, `kindOf:`, `greaterThan:`, `between:and:`, `including:`, `withSize:`, `empty`,
+`notNilValue`, `kindOf:`, `greaterThan:`, `between:and:`, `including:`, `withSize:`, `empty`,
 `startingWith:`, `containingText:`, `matchingRegex:`, `everyElement:`, `satisfying:description:`,
 `allOf:`, `anyOf:`, `not:` ; ils se combinent par `&`, `|` et `not`. Un critère à soi : une
 sous-classe de `Matcher` (`matches:`, `description`, au besoin `mismatchOf:`) ou

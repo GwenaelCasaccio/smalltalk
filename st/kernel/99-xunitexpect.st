@@ -145,7 +145,7 @@ Object subclass: Is [
   Is class >> identicalTo: x [ ^BlockMatcher description: 'identique à ' , (Matcher print: x) block: [:v | v == x] ]
   Is class >> anything [ ^BlockMatcher description: 'n''importe quoi' block: [:v | true] ]
   Is class >> nilValue [ ^BlockMatcher description: 'nil' block: [:v | v isNil] ]
-  Is class >> notNil [ ^BlockMatcher description: 'pas nil' block: [:v | v notNil] ]
+  Is class >> notNilValue [ ^BlockMatcher description: 'pas nil' block: [:v | v notNil] ]
   Is class >> trueValue [ ^BlockMatcher description: 'vrai' block: [:v | v == true] ]
   Is class >> falseValue [ ^BlockMatcher description: 'faux' block: [:v | v == false] ]
   Is class >> kindOf: aClass [
