@@ -222,10 +222,69 @@ méthodes ; ne remplacez pas ce dont le framework a besoin (`perform:withArgumen
 échec. Les processus créés par un test et encore vivants à sa fin sont terminés (signalé dans la
 sortie du test) ; `checksProcesses` (côté classe) → `true` en fait un échec.
 
+## Scénarios Gherkin
+
+Un fichier `.feature` décrit le comportement attendu en phrases (mots-clés anglais) :
+
+```gherkin
+Feature: Shopping cart
+  Background:
+    Given an empty cart
+
+  Scenario: Add items
+    When I add 2 "apple"
+    Then the cart has 2 items
+
+  Scenario Outline: Several fruits
+    When I add <n> "<fruit>"
+    Then the cart has <n> items
+    Examples:
+      | n | fruit  |
+      | 1 | apple  |
+      | 3 | banana |
+```
+
+Les phrases sont reliées à du code par des **définitions d'étapes** : des méthodes d'une sous-classe
+de `StepDefinitions`, marquées par un pragma qui donne l'expression :
+
+```smalltalk
+StepDefinitions subclass: CartSteps [
+  | cart |
+  emptyCart [ <given: 'an empty cart'> cart := OrderedCollection new ]
+  add: n of: fruit [ <when: 'I add {int} {string}'> n timesRepeat: [cart add: fruit] ]
+  check: n [ <then: 'the cart has {int} item(s)'> (self expect: cart) to haveSize: n ]
+]
+```
+
+```sh
+st --test cart-steps.st cart.feature
+```
+
+Expressions : `{int}`, `{string}` (entre guillemets, rendue sans eux), `{word}` (sans blanc), `{}`
+(n'importe quoi), `(s)` (texte optionnel), `a/an` (alternatives), `\{` (accolade littérale). Un type
+à soi : `StepParameterType register: (StepParameterType name: 'color' regex: 'red|green'
+transformer: [:s | s asSymbol])` puis `{color}`.
+
+- Une table ou une doc string qui suit une étape arrive en dernier argument (table :
+  `GhDataTable`, avec `hashes`, `rows`, `rowsHash` ; doc string : son texte).
+- Une instance de chaque classe d'étapes par scénario : ses variables d'instance durent le temps du
+  scénario. Entre classes : `self context at: #cart put: …`, ou `self stepsOf: AutreSteps`.
+- `setUp`/`tearDown`, `beforeScenario: aPickle` / `afterScenario: aPickle` (nom, tags), et tout ce
+  qu'a un `TestCase` : `expect:`, mocks, stubs, `addCleanup:`.
+- Une étape non définie fait échouer le scénario avec un squelette de méthode à compléter ; une étape
+  qui correspond à deux définitions est ambiguë ; `self pending` marque une étape à écrire.
+- `@isolated` sur un scénario : il tourne dans un conteneur.
+- Sans méthode : `CartSteps given: 'a cart with {int} apples' do: [:steps :n | …]`.
+
+En Smalltalk : `FeatureRunner new runFile: 'cart.feature'`, `runDirectory: 'features'`,
+`(FeatureRunner new tags: '@smoke and not @slow'; yourself) runSource: texte uri: 'x.feature'`.
+Chaque scénario est un test : même rapport, même JUnit. Dans le dépôt : `tests/features/*.feature`
+avec les étapes de `tests/features/*.st` (`cargo test --test smalltalk smalltalk_features`).
+
 ## Isolation
 
 Un test marqué isolé tourne dans un conteneur remis à zéro depuis le système courant : rien de ce
 qu'il fait (globales, classes, méthodes, objets) ne reste après lui. Toute une classe :
-`isolated` côté classe → `true` ; une méthode : `<tag: #isolated>`. Coût : environ 0,1 s par test.
+`isolated` côté classe → `true` ; une méthode : `<tag: #isolated>` ; un scénario : `@isolated`. Coût : environ 0,1 s par test.
 Dans un conteneur, pas de `Delay` ni de tranches de temps : le délai est la limite de temps du
 conteneur.

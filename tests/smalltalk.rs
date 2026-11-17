@@ -224,6 +224,68 @@ fn smalltalk_suites() {
     assert!(failures.is_empty(), "{}", failures.join("\n\n"));
 }
 
+/// Scénarios Gherkin (`tests/features/*.feature`) : tous les `tests/features/*.st` (définitions
+/// d'étapes) sont chargés, puis chaque fonctionnalité est lancée (`TestRunner harnessRunFeatures:`) ;
+/// un scénario qui ne passe pas fait échouer le fichier. `FEATURE_ONLY=nom`, `SUNIT_VERBOSE=1`.
+#[test]
+fn smalltalk_features() {
+    let dir = root().join("tests/features");
+    let mut features: Vec<_> = fs::read_dir(&dir)
+        .unwrap()
+        .map(|e| e.unwrap().path())
+        .filter(|p| p.extension().is_some_and(|e| e == "feature"))
+        .collect();
+    features.sort();
+    assert!(!features.is_empty());
+    if let Ok(only) = std::env::var("FEATURE_ONLY") {
+        features.retain(|t| t.to_string_lossy().contains(&only));
+    }
+    let steps: Vec<String> = common::files("tests/features", "st")
+        .iter()
+        .map(|p| fs::read_to_string(p).unwrap())
+        .collect();
+    let quote = |s: &str| format!("'{}'", s.replace('\'', "''"));
+    let img = common::st_image(1 << 25, || Some(Box::new(stl_fs())));
+    let next = std::sync::atomic::AtomicUsize::new(0);
+    let failures = std::sync::Mutex::new(Vec::new());
+    let workers = std::thread::available_parallelism().map_or(4, |n| n.get()).min(features.len());
+    std::thread::scope(|scope| {
+        for _ in 0..workers {
+            scope.spawn(|| {
+                loop {
+                    let i = next.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                    let Some(t) = features.get(i) else { break };
+                    let name = t.file_name().unwrap().to_string_lossy().into_owned();
+                    let mut items: Vec<Step> = steps.iter().map(|s| Step::Load(s.clone())).collect();
+                    items.push(Step::Load(format!(
+                        "Eval [ TestRunner harnessRunFeatures: {{{{{}. {}}}}} ]",
+                        quote(&name),
+                        quote(&fs::read_to_string(t).unwrap())
+                    )));
+                    let mut vm = img.vm(&items);
+                    vm.set_fs(Box::new(stl_fs()));
+                    vm.set_virtual_clock();
+                    let result = vm.run();
+                    let text = String::from_utf8_lossy(&vm.text()).into_owned();
+                    if std::env::var_os("SUNIT_VERBOSE").is_some() {
+                        eprintln!("{name}: {}", text.trim_end());
+                    }
+                    let problem = match result {
+                        Err(e) => Some(format!("{e}\n{text}\n{}", img.compiled.backtrace(&vm).join("\n"))),
+                        Ok(_) if vm.exit_status() != Some(0) || !text.contains("SUNIT ") => Some(text.clone()),
+                        Ok(_) => None,
+                    };
+                    if let Some(p) = problem {
+                        failures.lock().unwrap().push(format!("{name}:\n{p}"));
+                    }
+                }
+            });
+        }
+    });
+    let failures = failures.into_inner().unwrap();
+    assert!(failures.is_empty(), "{}", failures.join("\n\n"));
+}
+
 fn stl_fs() -> vm::fs::MemFs {
     vm::fs::MemFs::new().with_env("HOME", "/home")
 }

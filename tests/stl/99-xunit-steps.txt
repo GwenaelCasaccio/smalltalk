@@ -1,0 +1,45 @@
+(3 'belly' 'lunch' )
+(1 'bag' 'tea' )
+(-2 'belly' 'x' )
+nil
+()
+nil
+('hello world' )
+()
+(#green )
+nil
+type de paramètre inconnu : {nope}
+✗ Cart>>Wrong total : échec (cart.feature:35)
+    attendu : égal à 7
+    obtenu : 1
+    ✓ Given an empty cart
+    ✓ When I add 1 "banana"
+    ✗ Then the total is 7
+    - And the cart has 1 item
+⚠ Cart>>Missing step : erreur (cart.feature:39)
+    étape non définie : When I buy 3 "pears" for the party (cart.feature:39)
+    à définir, par exemple :
+      iBuyForThe: int1 with: string2 [ <when: 'I buy {int} {string} for the party'> self pending ]
+    ✓ Given an empty cart
+    ? When I buy 3 "pears" for the party
+    - Then the cart has 3 items
+⚠ Cart>>Ambiguous : erreur (cart.feature:47)
+    étape ambiguë : twice (cart.feature:47) : XgCartSteps>>twice 'twice', XgPriceSteps>>twiceToo 'twice'
+    ✓ Given an empty cart
+    ⚠ Given twice
+⚠ Cart>>Error : erreur (cart.feature:50)
+    division by zero
+    ✓ Given an empty cart
+    ✗ When it explodes
+11 tests, 6 réussis, 1 échec, 3 erreurs, 1 ignoré
+('Cart>>Add items'->#passed 'Cart>>Several (ligne 16)'->#passed 'Cart>>Several (ligne 17)'->#passed 'Cart>>Table and doc string'->#passed 'Cart>>Block step'->#passed 'Cart>>Wrong total'->#failed 'Cart>>Missing step'->#error 'Cart>>Pending'->#skipped 'Cart>>Ambiguous'->#error 'Cart>>Error'->#error 'Cart>>Isolated'->#passed )
+('✓ Given an empty cart' '✓ When I add 1 "apple"' '✓ Then the cart has 1 item' )
+false
+(#Pending #Isolated )
+9
+true
+false
+expression de tags incomplète
+1
+false
+true

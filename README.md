@@ -305,7 +305,9 @@ st --test --junit rapport.xml stack-test.st   # JUnit XML pour la CI
 st --test                                     # tous les tests du système
 ```
 
-Dans un shell : `test class: StackTest`, `test all`, `test failed`. Les tests du dépôt écrits ainsi sont dans `tests/sunit/*.st` (`SUNIT_ONLY=nom`, `SUNIT_VERBOSE=1`).
+Des scénarios Gherkin (`.feature`, mots-clés anglais) se lancent de la même façon, avec leurs définitions d'étapes : `st --test cart-steps.st cart.feature`.
+
+Dans un shell : `test class: StackTest`, `test all`, `test failed`. Les tests du dépôt écrits ainsi sont dans `tests/sunit/*.st` (`SUNIT_ONLY=nom`, `SUNIT_VERBOSE=1`) et `tests/features/*.feature` (`FEATURE_ONLY=nom`).
 
 ## Performances
 

@@ -32,8 +32,9 @@ Charge le noyau Smalltalk (st/kernel/*.st) puis les FILE dans l'ordre, et exécu
                  format callgrind (KCachegrind, callgrind_annotate) avec les sources des méthodes
                  dans FICHIER.sources/ ; ST_PROFILE_PERIOD = période (instructions, 10000)
   --test         après les FILE, lance les tests (sous-classes de TestCase) qu'ils définissent
-                 (sans FILE : tous les tests du système) ; rapport sur la sortie, code de sortie 0
-                 si tout passe, 1 sinon
+                 et les scénarios des FILE .feature (Gherkin, étapes définies par les FILE .st :
+                 sous-classes de StepDefinitions) ; sans FILE : tous les tests du système ;
+                 rapport sur la sortie, code de sortie 0 si tout passe, 1 sinon
   --test-filter MOTIF    seulement les tests dont Classe>>sélecteur correspond au motif (* ?)
   --junit FICHIER        rapport des tests au format JUnit XML (CI)
   --kernel DIR   charge le noyau Smalltalk depuis DIR/*.st au lieu du noyau embarqué dans le
@@ -297,8 +298,17 @@ fn run() -> Result<ExitCode, String> {
     // pilote toujours identique (image) : réglages et textes par les éléments de démarrage
     // profil Smalltalk : démarré juste avant les fichiers, arrêté et écrit juste après
     let mut file_texts: Vec<String> = Vec::new();
+    // scénarios Gherkin : pas chargés comme du Smalltalk, passés au lanceur des tests
+    let mut features: Vec<(String, String)> = Vec::new();
     for f in &files {
-        file_texts.push(read(Path::new(f))?);
+        if f.ends_with(".feature") {
+            if !test {
+                return Err(format!("{f}: un fichier .feature se lance avec --test"));
+            }
+            features.push((f.clone(), read(Path::new(f))?));
+        } else {
+            file_texts.push(read(Path::new(f))?);
+        }
     }
     if let Some(out) = &st_profile {
         let period: u64 = std::env::var("ST_PROFILE_PERIOD")
@@ -323,10 +333,15 @@ fn run() -> Result<ExitCode, String> {
             Some(v) if abs => st_string(&std::path::absolute(v).map_or_else(|_| v.clone(), |p| p.display().to_string())),
             Some(v) => st_string(v),
         };
+        let features: Vec<String> = features
+            .iter()
+            .map(|(p, t)| format!("{{{}. {}}}", st_string(p), st_string(t)))
+            .collect();
         file_texts.push(format!(
-            "Eval [ TestRunner cliRun: {} junit: {} ]\n",
+            "Eval [ TestRunner cliRun: {} junit: {} features: {{{}}} ]\n",
             opt(&test_filter, false),
-            opt(&junit, true)
+            opt(&junit, true),
+            features.join(". ")
         ));
     }
     let late = sources.len() - kernel.len() + file_texts.len();

@@ -25,7 +25,7 @@ Exception subclass: TestSkipped [
 "issue d'un test : statut #passed #failed #error #skipped #expectedFailure #unexpectedPass #timeout,
  message, classe de l'exception, endroit (Classe>>sél ligne N), pile, durée, sortie du Transcript"
 Object subclass: TestOutcome [
-  | className selector argument status message exceptionClass location frames durationMs output |
+  | className selector argument status message exceptionClass location frames durationMs output details |
   TestOutcome class >> fromData: anArray [ ^self new setData: anArray ]
   className [ ^className ]
   className: aString [ className := aString ]
@@ -78,15 +78,19 @@ Object subclass: TestOutcome [
     message isNil ifFalse: [
       s nl.
       message splitLines do: [:l | s nextPutAll: '    '; nextPutAll: l] separatedBy: [s nl]].
+    self details do: [:l | s nl; nextPutAll: '    '; nextPutAll: l].
     ^s contents
   ]
   printOn: aStream [ aStream nextPutAll: self statusMark; nextPutAll: ' '; nextPutAll: self testName ]
   "données simples (copiées depuis un conteneur)"
-  asData [ ^{className. selector. argument. status. message. exceptionClass. location. frames. durationMs. output} ]
+  "lignes de détail (étapes d'un scénario, avec leur état)"
+  details [ ^details ifNil: [#()] ]
+  details: anArray [ details := anArray ]
+  asData [ ^{className. selector. argument. status. message. exceptionClass. location. frames. durationMs. output. details} ]
   setData: a [
     className := a at: 1. selector := (a at: 2) asSymbol. argument := a at: 3. status := (a at: 4) asSymbol.
     message := a at: 5. exceptionClass := a at: 6. location := a at: 7. frames := a at: 8.
-    durationMs := a at: 9. output := a at: 10
+    durationMs := a at: 9. output := a at: 10. details := a size >= 11 ifTrue: [a at: 11] ifFalse: [nil]
   ]
 ]
 
@@ -238,6 +242,8 @@ Object subclass: TestCase [
   argumentText [ ^testArgumentText ]
   testName [ ^self class name , '>>' , testSelector , (testArgumentText isNil ifTrue: [''] ifFalse: [' (' , testArgumentText , ')']) ]
   printOn: aStream [ aStream nextPutAll: self testName ]
+  "nom comparé aux motifs de TestSuite>>matching: (Classe>>sélecteur)"
+  matchName [ ^self class name , '>>' , testSelector ]
   = other [ ^(other isKindOf: TestCase) and: [self testName = other testName] ]
   hash [ ^self testName hash ]
   tags [
@@ -441,7 +447,7 @@ Object subclass: TestSuite [
   "sous-suite des tests qui vérifient aBlock"
   select: aBlock [ ^(TestSuite named: name) addAll: (tests select: aBlock); yourself ]
   "motif Glob (* ?) sur le nom Classe>>sélecteur"
-  matching: aPattern [ ^self select: [:t | Glob match: aPattern name: t class name , '>>' , t selector] ]
+  matching: aPattern [ ^self select: [:t | Glob match: aPattern name: t matchName] ]
   tagged: aSymbol [ ^self select: [:t | t hasTag: aSymbol] ]
   withoutTag: aSymbol [ ^self select: [:t | (t hasTag: aSymbol) not] ]
   run [ ^self run: TestResult new ]

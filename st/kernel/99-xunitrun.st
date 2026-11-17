@@ -107,6 +107,26 @@ Object subclass: TestRunner [
     self exitStatus: (r isSuccess ifTrue: [0] ifFalse: [1]).
     ^r
   ]
+  "CLI avec des fonctionnalités : features = {{chemin. texte}…} (lues par la CLI)"
+  TestRunner class >> cliRun: aPattern junit: aPath features: features [
+    | s r |
+    s := self newSuiteMatching: aPattern.
+    features do: [:f | | fs |
+      fs := [FeatureRunner new suiteForSource: (f at: 2) uri: (f at: 1)] on: GherkinError do: [:e |
+        Transcript showCr: (f at: 1) , ' : ' , e messageText. self exitStatus: 1. ^nil].
+      s addAll: (aPattern isNil ifTrue: [fs tests] ifFalse: [(fs matching: aPattern) tests])].
+    s isEmpty ifTrue: [Transcript showCr: 'aucun test'. self exitStatus: 1. ^nil].
+    r := self run: s.
+    Transcript showCr: r report.
+    aPath isNil ifFalse: [[Fs write: aPath with: r junitXml] on: Error do: [:e | Transcript showCr: aPath , ' : ' , e messageText]].
+    self exitStatus: (r isSuccess ifTrue: [0] ifFalse: [1]).
+    ^r
+  ]
+  TestRunner class >> harnessRunFeatures: features [
+    | r |
+    r := self cliRun: nil junit: nil features: features.
+    r isNil ifFalse: [Transcript showCr: 'SUNIT ' , r runCount printString , ' ' , r problems size printString]
+  ]
   "harnais Rust (tests/smalltalk.rs) : rapport, ligne finale, code de sortie"
   TestRunner class >> harnessRun [
     | r |
