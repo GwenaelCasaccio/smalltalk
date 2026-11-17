@@ -1,0 +1,56 @@
+(#testDnu #testErrors #testExpected #testExpectedPasses #testFails #testLoops #testPasses #testPrints #testRaise #testRaiseMissing #testSkips #testTagged )
+(#slow #db )
+200
+12 tests, 5 réussis, 3 échecs, 3 erreurs, 1 ignoré
+⚠ XuBasicTest>>testDnu : erreur (XuBasicTest>>testDnu ligne 1)
+    doesNotUnderstand: fooBar
+⚠ XuBasicTest>>testErrors : erreur (XuBasicTest>>testErrors ligne 1)
+    division by zero
+✗ XuBasicTest>>testExpectedPasses : réussi alors qu'il devait échouer
+    le test devait échouer
+✗ XuBasicTest>>testFails : échec (XuBasicTest>>testFails ligne 3)
+    attendu 43, obtenu 42
+⚠ XuBasicTest>>testLoops : délai dépassé
+    délai de 200 ms dépassé
+✗ XuBasicTest>>testRaiseMissing : échec (XuBasicTest>>testRaiseMissing ligne 1)
+    ZeroDivide attendue, rien n'a été signalé
+12 tests, 5 réussis, 3 échecs, 3 erreurs, 1 ignoré
+12
+false
+(#testDnu->#error #testErrors->#error #testExpected->#expectedFailure #testExpectedPasses->#unexpectedPass #testFails->#failed #testLoops->#timeout #testPasses->#passed #testPrints->#passed #testRaise->#passed #testRaiseMissing->#failed #testSkips->#skipped #testTagged->#passed )
+('setUp testFails' 'tearDown testFails' 'setUp testLoops' 'tearDown testLoops' )
+'XuBasicTest>>testFails ligne 3'
+'attendu 43, obtenu 42'
+'TestFailure'
+('XuBasicTest>>testFails ligne 3' )
+'ZeroDivide'
+'XuBasicTest>>testErrors ligne 1'
+'doesNotUnderstand: fooBar'
+'bonjour'
+'délai de 200 ms dépassé'
+(#testDnu #testErrors #testExpectedPasses #testFails #testLoops #testRaiseMissing )
+(#testRaise #testRaiseMissing )
+(#testTagged )
+11
+0
+1 test, 1 réussis, 0 échec, 0 erreur, 0 ignoré
+✗ XuStringTest>>testNotEmpty : échec (XuAbstractTest>>testNotEmpty ligne 1)
+    denial failed
+1 test, 0 réussis, 1 échec, 0 erreur, 0 ignoré
+✗ XuDataTest>>testSquare: ((4 15 )) : échec (XuDataTest>>testSquare: ligne 1)
+    attendu 15, obtenu 16
+3 tests, 2 réussis, 1 échec, 0 erreur, 0 ignoré
+XuDataTest>>testSquare: ((3 9 ))
+4
+✗ XuIsolatedTest>>testFailsInside : échec (XuIsolatedTest>>testFailsInside ligne 1)
+    attendu 2, obtenu 1
+⚠ XuIsolatedTest>>testLoopsInside : délai dépassé
+    délai de 100 ms dépassé (conteneur)
+4 tests, 2 réussis, 1 échec, 1 erreur, 0 ignoré
+'dans le conteneur'
+false
+false
+'XuIsolatedTest>>testFailsInside ligne 1'
+(#started: #finished: )
+true
+false
