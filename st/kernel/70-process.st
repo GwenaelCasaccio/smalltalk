@@ -33,7 +33,20 @@ Object subclass: Process [
 ]
 
 BlockClosure extend [
-  newProcess [ ^self primNewProcess inheritEnvironmentFrom: Processor activeProcess; yourself ]
+  "le nouveau processus hérite de l'environnement et de la priorité de son créateur ; créé par un
+   processus de l'interface du bureau (variable #interface), il naît à userSchedulingPriority :
+   un calcul lancé par [ … ] fork ne prend pas le processeur à l'interface (forkAt: pour
+   demander une priorité)"
+  newProcess [
+    | me p |
+    me := Processor activeProcess.
+    p := self primNewProcess.
+    p inheritEnvironmentFrom: me.
+    (p environment at: #interface ifAbsent: [nil]) == true ifTrue: [
+      p environment removeKey: #interface.
+      p priority: Processor userSchedulingPriority].
+    ^p
+  ]
   primNewProcess [ <primitive: 110> ^self error: 'a process block takes no argument' ]
   fork [ ^self newProcess resume; yourself ]
   forkAt: aPriority [ | p | p := self newProcess. p priority: aPriority. p resume. ^p ]

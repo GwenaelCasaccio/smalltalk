@@ -404,9 +404,14 @@ Object subclass: DesktopStats [
 ]
 
 View subclass: Desktop [
-  | screen windows opened tiles mode zoomed overlay quit drag message transcript damage seen deferred uiProcess tipView hoverPending hoverArmed hoverSem hoverProc keys applications foreground stats |
+  | screen windows opened tiles mode zoomed overlay quit drag message transcript damage seen deferred uiProcess tipView hoverPending hoverArmed hoverSem hoverProc keys applications foreground stats pendingEvent |
   Current := nil.
   LastStats := nil.
+  "durée maximale (µs) d'une suite d'événements traités sans redessiner"
+  MaxBatchMicros := 500000.
+  Desktop class >> maxBatchMicros [ ^MaxBatchMicros ]
+  "0 : une image après chaque événement (comme avant le regroupement)"
+  Desktop class >> maxBatchMicros: us [ MaxBatchMicros := us ]
   "mesures du dernier bureau qui a tourné"
   Desktop class >> lastStats [ ^LastStats ]
   "survol : délai (ms) avant la bulle ; 0 = tout de suite"
@@ -1077,6 +1082,33 @@ Alt-R : tourner la découpe (pavage)   clic droit : menu contextuel'
       message := 'Erreur : ', e messageText.
       e return: false]
   ]
+  "traite ev puis, avant de redessiner, les répétitions déjà arrivées du même événement (touche
+   maintenue : une rafale = une image ; mouvements de souris : seul le dernier compte) ; au plus
+   MaxBatchMicros de traitement d'affilée, pour que l'écran suive quand même. Un autre événement lu
+   d'avance attend l'image suivante (pendingEvent) : une suite de touches différentes garde une
+   image par touche. Rien n'est lu d'avance après un événement qui fait quitter le bureau (les
+   touches suivantes vont au REPL)."
+  dispatchPending: first [
+    | ev start t next |
+    ev := first.
+    start := Delay clock.
+    [(self isPlainMove: ev) and: [Terminal primInputReady]] whileTrue: [
+      next := Terminal primReadEvent.
+      (next >= 0 and: [next ~= Key signal and: [self isPlainMove: next]]) ifFalse: [pendingEvent := next. ^self dispatchOne: ev].
+      ev := next].
+    [self dispatchOne: ev.
+     (quit or: [(Delay clock - start) >= MaxBatchMicros or: [Terminal primInputReady not]]) ifTrue: [^self].
+     next := Terminal primReadEvent.
+     next = ev] whileTrue.
+    pendingEvent := next
+  ]
+  dispatchOne: ev [
+    | t |
+    t := Delay clock.
+    self dispatch: ev.
+    stats noteEvent: Delay clock - t
+  ]
+  isPlainMove: ev [ ^(Key isMouse: ev) and: [(MouseEvent from: ev) isMove] ]
   run [
     | old ev fallback prio slice |
     old := Current.
@@ -1084,6 +1116,7 @@ Alt-R : tourner la découpe (pavage)   clic droit : menu contextuel'
     uiProcess := Processor activeProcess.
     prio := uiProcess priority.
     uiProcess priority: Processor userInterruptPriority.
+    uiProcess environment at: #interface put: true.
     slice := Processor timeSlice: Processor defaultTimeSlice.
     "SIGINT hors d'une évaluation (kill -INT) : message, puis le bureau continue là où il était"
     fallback := UserInterrupt fallback: [:e | self message: 'Interrupted'. nil].
@@ -1095,6 +1128,7 @@ Alt-R : tourner la découpe (pavage)   clic droit : menu contextuel'
         Current := old.
         UserInterrupt fallback: fallback.
         Processor timeSlice: slice.
+        uiProcess environment removeKey: #interface ifAbsent: [nil].
         uiProcess priority: prio.
         uiProcess := nil]
   ]
@@ -1112,12 +1146,11 @@ Alt-R : tourner la découpe (pavage)   clic droit : menu contextuel'
        self refresh.
        stats noteFrame: Delay clock - t.
        "un signal (SIGWINCH…) réveille l'attente : on refait un tour (taille relue, redessin)"
-       ev := Terminal readEventOrSignal.
+       pendingEvent isNil
+         ifTrue: [ev := Terminal readEventOrSignal]
+         ifFalse: [ev := pendingEvent. pendingEvent := nil].
        ev = Key signal ifFalse: [
-         ev < 0 ifTrue: [quit := true] ifFalse: [
-           t := Delay clock.
-           self dispatch: ev.
-           stats noteEvent: Delay clock - t]]]]
+         ev < 0 ifTrue: [quit := true] ifFalse: [self dispatchPending: ev]]]]
       ensure: [
         hoverProc isNil ifFalse: [hoverProc terminate. hoverProc := nil].
         Terminal write: Ansi mouseOff, Ansi showCursor, Ansi altScreenOff.

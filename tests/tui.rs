@@ -941,9 +941,37 @@ fn a_burst_of_keys_on_a_slow_view_is_measured() {
     t.feed(&vm.text());
     let s = show(&t.last_alt.unwrap());
     assert!(s.contains("touches : 20"), "{s}");
-    // une image par événement (avant le regroupement des événements)
+    // répétitions d une même touche regroupées avant le dessin (avant : une image par événement, 24 pour 24)
     let num = |key: &str| -> u64 {
         stats.split(key).nth(1).and_then(|r| r.trim().split(' ').next()).and_then(|n| n.parse().ok()).unwrap_or(0)
     };
-    assert!(num("frames") >= num("events "), "{stats}");
+    assert!(num("frames") * 2 <= num("events "), "{stats}");
+}
+
+#[test]
+fn a_process_forked_by_the_interface_does_not_compete_with_it() {
+    // une action de l'interface lance une boucle sans fin par fork : elle naît à la priorité 4
+    // (sous l'interface), la frappe reste servie
+    let setup = Step::Load(
+        "Eval [ Desktop registerTool: 'Ybusy' action: [:d |
+           Smalltalk at: #BusyProc put: [[true] whileTrue] fork.
+           Smalltalk at: #BusyHover put: ([nil] forkAt: Processor userInterruptPriority) priority.
+           d open: TextView new title: 'Busy'] ]"
+            .into(),
+    );
+    let check = Step::Load(
+        "Eval [ (Smalltalk at: #BusyProc) priority printNl. (Smalltalk at: #BusyHover) printNl. (Smalltalk at: #BusyProc) terminate ]".into(),
+    );
+    let mut now = tool('Y');
+    now.extend(typed("bonjour"));
+    let mut vm = make_vm(&[setup, Step::Gui, check], now, 100, 30);
+    vm.feed_keys_at(20_000_000, [ctrl('q')]);
+    vm.run().unwrap();
+    let text = String::from_utf8_lossy(&vm.text()).into_owned();
+    let mut t = Term::new(100, 30);
+    t.feed(&vm.text());
+    let s = show(&t.last_alt.unwrap());
+    assert!(s.contains("bonjour"), "{s}");
+    let tail: Vec<&str> = text.rsplit("[?1049l").next().unwrap_or("").lines().collect();
+    assert_eq!(tail, ["4", "5"], "{text}");
 }
