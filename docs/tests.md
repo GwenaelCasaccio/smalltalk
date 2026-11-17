@@ -329,3 +329,33 @@ qu'il fait (globales, classes, méthodes, objets) ne reste après lui. Toute une
 `isolated` côté classe → `true` ; une méthode : `<tag: #isolated>` ; un scénario : `@isolated`. Coût : environ 0,1 s par test.
 Dans un conteneur, pas de `Delay` ni de tranches de temps : le délai est la limite de temps du
 conteneur.
+
+## Tests golden ou framework ?
+
+Les programmes `tests/stl/*.st` comparent leur sortie à un `.txt` : ils restent la bonne forme pour
+vérifier le framework lui-même, ou une sortie exacte (affichage, rapport). Pour le reste, préférer
+le framework : un échec dit quel test, à quelle ligne, et ce qui était attendu.
+
+Migrer un programme golden (`47-date` → `tests/sunit/date.st`, `22-sorted` → `tests/sunit/sorted.st`) :
+1. une classe de test, une méthode par groupe de vérifications du programme ;
+2. chaque `x printNl` dont la ligne attendue est `v` devient `(self expect: x) to equal: v`
+   (`printString` pour comparer un affichage) ;
+3. les boucles qui calculaient un drapeau `ok` vérifient chaque élément (l'échec dit lequel) ;
+4. les listes de cas deviennent des tests paramétrés (`<data: #cas>`) ;
+5. retirer le `.st` et le `.txt` de `tests/stl`.
+
+## Pièges
+
+- Une cascade porte sur le receveur du dernier message : `(self expect: x) to beAtLeast: 1;
+  beAtMost: 5` (pas `; to beAtMost: 5`).
+- Les pragmas sans argument (`<isolated>`) sont refusés par le parseur : `<tag: #isolated>`.
+- `nil`, `true` et `false` sont des mots réservés : `Is nilValue`, `Is trueValue`, `Is falseValue`.
+- Un guillemet double dans un commentaire Smalltalk le ferme (commentaires des étapes Gherkin).
+- Un test qui lance une suite contenant sa propre classe se relance sans fin (délai dépassé).
+- Les durées (et ce qui en dépend : un affichage avec des millisecondes) varient : ne pas les
+  comparer.
+- La CLI compile les fichiers par le compilateur écrit en Smalltalk (≈ 100 fois plus lent que celui
+  du runtime) : `st --compiler lisp --test …` pour de gros fichiers de tests.
+- Dans un bloc capturé par une boucle `1 to: n do:`, la variable est partagée entre les tours :
+  `(1 to: n) do:` pour des tests ou des étapes générés.
+

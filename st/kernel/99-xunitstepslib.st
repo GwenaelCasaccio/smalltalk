@@ -30,7 +30,8 @@ StepDefinitions subclass: DesktopSteps [
   type: aString [
     <when: 'I type {string}'>
     self ensureDesktop.
-    aString do: [:c | desktop handleEvent: c value].
+    "un événement par caractère (point de code), pas par octet UTF-8"
+    aString codePointsDo: [:cp | desktop handleEvent: cp].
     self redraw
   ]
   "touches par leur nom : Enter, Ctrl-S, Alt-X, F9, ou une séquence Ctrl-X Ctrl-S"
