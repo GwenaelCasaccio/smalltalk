@@ -382,9 +382,33 @@ Object subclass: DeferredStream [
  calculs) ; lui seul touche aux vues. Les autres processus passent par la file : `defer:` (sans
  attendre) ou `sync:` (attend le résultat). Les do-it des outils tournent dans des processus de
  calcul (ToolJob, priorité 4, tranches de temps actives pendant le bureau)."
+"mesures du bureau qui tourne : événements traités et images envoyées au terminal (nombre, durée
+ totale et maximale en µs de Delay clock, virtuelle sous les harnais)"
+Object subclass: DesktopStats [
+  | events eventTotal eventMax frames frameTotal frameMax |
+  DesktopStats class >> new [ ^self basicNew reset ]
+  reset [ events := 0. eventTotal := 0. eventMax := 0. frames := 0. frameTotal := 0. frameMax := 0 ]
+  events [ ^events ]
+  eventMicros [ ^eventTotal ]
+  eventMaxMicros [ ^eventMax ]
+  frames [ ^frames ]
+  frameMicros [ ^frameTotal ]
+  frameMaxMicros [ ^frameMax ]
+  noteEvent: us [ events := events + 1. eventTotal := eventTotal + us. eventMax := eventMax max: us ]
+  noteFrame: us [ frames := frames + 1. frameTotal := frameTotal + us. frameMax := frameMax max: us ]
+  printOn: aStream [
+    aStream nextPutAll: 'events '; print: events; nextPutAll: ' ('; print: eventTotal // 1000; nextPutAll: ' ms, max ';
+      print: eventMax // 1000; nextPutAll: ' ms) frames '; print: frames; nextPutAll: ' ('; print: frameTotal // 1000;
+      nextPutAll: ' ms, max '; print: frameMax // 1000; nextPutAll: ' ms)'
+  ]
+]
+
 View subclass: Desktop [
-  | screen windows opened tiles mode zoomed overlay quit drag message transcript damage seen deferred uiProcess tipView hoverPending hoverArmed hoverSem hoverProc keys applications foreground |
+  | screen windows opened tiles mode zoomed overlay quit drag message transcript damage seen deferred uiProcess tipView hoverPending hoverArmed hoverSem hoverProc keys applications foreground stats |
   Current := nil.
+  LastStats := nil.
+  "mesures du dernier bureau qui a tourné"
+  Desktop class >> lastStats [ ^LastStats ]
   "survol : délai (ms) avant la bulle ; 0 = tout de suite"
   HoverDelay := 300.
   Desktop class >> hoverDelay [ ^HoverDelay ]
@@ -461,8 +485,10 @@ View subclass: Desktop [
     seen := 0.
     keys := KeyDispatcher new.
     applications := OrderedCollection new.
+    stats := DesktopStats new.
     bounds := aScreen bounds
   ]
+  stats [ ^stats ]
   "--- raccourcis : couches du dispatcher (vue focalisée, fenêtre active, bureau)"
   keymap [ ^self class keymap ]
   "applications en cours (93-desktopapps.st)"
@@ -1065,6 +1091,7 @@ Alt-R : tourner la découpe (pavage)   clic droit : menu contextuel'
     (Keymap loadUserBindings) ifNotNil: [:err | message := 'keys.st : ' , err].
     ^[Transcript redirectTo: transcript during: [self loop]]
       ensure: [
+        LastStats := stats.
         Current := old.
         UserInterrupt fallback: fallback.
         Processor timeSlice: slice.
@@ -1078,14 +1105,19 @@ Alt-R : tourner la découpe (pavage)   clic droit : menu contextuel'
     Terminal write: Ansi altScreenOn, Ansi mouseOn, Ansi clearScreen.
     [screen invalidate.
      damage := #all.
-     [quit] whileFalse: [| ev |
+     [quit] whileFalse: [| ev t |
        self runDeferred.
        self checkResize.
+       t := Delay clock.
        self refresh.
+       stats noteFrame: Delay clock - t.
        "un signal (SIGWINCH…) réveille l'attente : on refait un tour (taille relue, redessin)"
        ev := Terminal readEventOrSignal.
        ev = Key signal ifFalse: [
-         ev < 0 ifTrue: [quit := true] ifFalse: [self dispatch: ev]]]]
+         ev < 0 ifTrue: [quit := true] ifFalse: [
+           t := Delay clock.
+           self dispatch: ev.
+           stats noteEvent: Delay clock - t]]]]
       ensure: [
         hoverProc isNil ifFalse: [hoverProc terminate. hoverProc := nil].
         Terminal write: Ansi mouseOff, Ansi showCursor, Ansi altScreenOff.

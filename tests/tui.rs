@@ -910,3 +910,40 @@ fn the_tests_application_runs_tests_in_the_background() {
     assert!(s.contains("✓ TuiGoodTest") && s.contains("✗ TuiBadTest"), "{s}");
     assert!(s.contains("2 tests, 1 réussi, 1 échec"), "{s}");
 }
+
+/// Vue lente (≈ 30 ms de calcul par touche et par dessin) : ouverte par l'outil « Zlente ».
+fn slow_view_setup() -> Step {
+    Step::Load(
+        "View subclass: SlowView [
+           | n | n [ ^n ifNil: [0] ]
+           work [ | x | x := 0. 1 to: 30000 do: [:i | x := x + (i \\\\ 7)]. ^x ]
+           canFocus [ ^true ]
+           handleKey: ev [ self work. n := self n + 1. ^true ]
+           drawOn: c [ self work. c text: 'touches : ' , self n printString x: 0 y: 0 ]
+         ]
+         Eval [ Desktop registerTool: 'Zlente' action: [:d | d open: SlowView new title: 'Lente'] ]"
+            .into(),
+    )
+}
+
+#[test]
+fn a_burst_of_keys_on_a_slow_view_is_measured() {
+    // 20 flèches arrivées d'un coup sur une vue lente : nombre d'images dessinées, durées
+    let mut now = tool('Z');
+    now.extend(std::iter::repeat_n(vm::term::KEY_DOWN, 20));
+    let mut vm = make_vm(&[slow_view_setup(), Step::Gui, Step::Load("Eval [ Desktop lastStats printNl ]".into())], now, 100, 30);
+    vm.feed_keys_at(60_000_000, [ctrl('q')]);
+    vm.run().unwrap();
+    let text = String::from_utf8_lossy(&vm.text()).into_owned();
+    let stats = text.rfind("events ").map(|i| text[i..].lines().next().unwrap_or("").to_string()).unwrap_or_default();
+    eprintln!("rafale sur une vue lente : {stats}");
+    let mut t = Term::new(100, 30);
+    t.feed(&vm.text());
+    let s = show(&t.last_alt.unwrap());
+    assert!(s.contains("touches : 20"), "{s}");
+    // une image par événement (avant le regroupement des événements)
+    let num = |key: &str| -> u64 {
+        stats.split(key).nth(1).and_then(|r| r.trim().split(' ').next()).and_then(|n| n.parse().ok()).unwrap_or(0)
+    };
+    assert!(num("frames") >= num("events "), "{stats}");
+}
