@@ -304,6 +304,8 @@ Application subclass: Browser [
     act value: #removeClass value: 'Supprimer la classe…' value: 'Code' value: [:b | b removeClassSelected].
     act value: #fileOut value: 'Enregistrer la classe (fileOut)' value: 'Code' value: [:b | b fileOutCurrent].
     act value: #senders value: 'Senders' value: 'Code' value: [:b | b searchSenders].
+    (act value: #runTests value: 'Lancer les tests de la classe' value: 'Code' value: [:b | b runTestsOfClass])
+      visible: [:b | b canRunTests].
     act value: #implementors value: 'Implementors' value: 'Code' value: [:b | b searchImplementors].
     act value: #sendersWindow value: 'Senders (fenêtre)' value: 'Code' value: [:b | b sendersOfSelected].
     act value: #implementorsWindow value: 'Implementors (fenêtre)' value: 'Code' value: [:b | b implementorsOfSelected].
@@ -367,6 +369,7 @@ Application subclass: Browser [
     sideList items: #('instance' 'classe').
     sideList onSelect: [:s | isMeta := s = 'classe'. self refreshSelectors. self noteLocation].
     selList := ListView new.
+    selList displayBlock: [:sel | self selectorLabel: sel].
     selList onSelect: [:sel | self selectorSelected: sel].
     source := TextView new.
     source highlight: true.
@@ -758,6 +761,11 @@ Application subclass: Browser [
     s nextPut: $].
     ^s contents
   ]
+  "libellé d'un sélecteur dans la liste (redéfini par l'outil des tests : état du dernier lancement)"
+  selectorLabel: aSymbol [ ^aSymbol displayString ]
+  "tests de la classe affichée (l'outil des tests les lance ; sans lui : rien)"
+  canRunTests [ ^false ]
+  runTestsOfClass [ ]
   refreshSelectors [
     | t sel |
     t := self target.

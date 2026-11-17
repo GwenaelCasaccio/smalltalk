@@ -508,6 +508,31 @@ Fermer la fenêtre garde la session : on la rouvre depuis la liste.
 - Les conteneurs ne sont pas gardés dans l'image : ils disparaissent à la fin de la session.
 - Le navigateur ne peut ni définir ni supprimer de classe ; pour cela, utiliser `f` (charger un source) ou l'évaluation.
 
+## Recette (tests)
+
+Application « Recette (tests) » (F10, Applications, `R`) : les tests du système (sous-classes de
+`TestCase`) et les scénarios Gherkin ajoutés (Ctrl-O : un fichier `.feature`), dans un arbre ; à
+droite, l'issue de l'élément choisi (message, différence attendu/obtenu, pile, étapes d'un scénario,
+sortie). Guide : [`tests.md`](tests.md).
+
+| Touche | Action |
+|---|---|
+| `r`, Entrée | lancer la sélection (un test, une classe, une fonctionnalité) |
+| Ctrl-R | tout lancer |
+| `f` | relancer ce qui n'est pas passé |
+| Ctrl-C | interrompre |
+| `d` | relancer le test choisi sous le débogueur |
+| `b` | aller au code (Browser ; éditeur pour un scénario) |
+| `w` | surveiller : relancer quand le code change |
+| Ctrl-F | filtrer (texte dans `Classe>>sélecteur`, ou `@tag`) ; Entrée revient à l'arbre |
+| `*` | tout déplier |
+| Ctrl-O, menu Fichiers | ajouter une fonctionnalité, exporter en JUnit |
+
+Les tests tournent en arrière-plan : l'interface reste libre, l'arbre se marque au fil de l'eau
+(✓ réussi, ✗ échec, ⚠ erreur, ⊘ ignoré ; une classe prend la pire marque de ses tests). Dans le
+Browser, une classe de test montre l'état du dernier lancement à côté de ses méthodes, et le menu
+Code offre « Lancer les tests de la classe ».
+
 ## Galerie des composants
 
 Une application exemple (initiale G) qui montre les composants du bureau, un onglet par famille (Alt-1 à Alt-5) :

@@ -38,6 +38,13 @@ bureau) :
 Dans le dépôt, les fichiers `tests/sunit/*.st` sont lancés par `cargo test --test smalltalk
 smalltalk_suites` (`SUNIT_ONLY=nom` : quelques fichiers ; `SUNIT_VERBOSE=1` : rapport de chacun).
 
+### Dans le bureau
+
+L'application « Recette (tests) » (F10, Applications, `R`) montre les tests dans un arbre, les lance
+en arrière-plan (`r` la sélection, Ctrl-R tout, `f` les échecs), affiche l'issue de chacun, va au
+code (`b`), relance un test sous le débogueur (`d`) et peut surveiller le code (`w` : tout
+changement relance). Voir [`bureau.md`](bureau.md#recette-tests).
+
 ## Cycle d'un test
 
 - Chaque test a sa propre instance : `setUp`, la méthode, puis `tearDown` (toujours, même après un

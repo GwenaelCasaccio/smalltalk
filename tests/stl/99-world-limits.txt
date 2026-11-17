@@ -48,7 +48,7 @@ true
 false
 4
 2
-8388608
+16777216
 #refuse
 'motdepasse'
 #HostOnly

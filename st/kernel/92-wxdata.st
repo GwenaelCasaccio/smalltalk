@@ -171,7 +171,7 @@ Widget subclass: DataTable [
 
 "arbre aux nœuds paresseux : racines, enfants (childrenBlock: [:n | collection]) demandés au
  dépliement, libellé (labelBlock:) ; → déplie (ou va au premier enfant), ← replie (ou va au
- parent), Espace bascule, Entrée → #selected ; molette, clic (▸ / ▾ bascule). Enfants et
+ parent), Espace bascule, Entrée → #selected, curseur déplacé → #highlighted ; molette, clic (▸ / ▾ bascule). Enfants et
  feuilles sont demandés une fois par nœud et gardés jusqu'à `reload`"
 Widget subclass: Tree [
   | roots childrenBlock labelBlock leafBlock expanded cache leaves rows cursor top |
@@ -214,7 +214,8 @@ Widget subclass: Tree [
     cursor := (i max: 1) min: (rows size max: 1).
     cursor - 1 < top ifTrue: [top := cursor - 1].
     cursor - 1 >= (top + self visibleRows) ifTrue: [top := cursor - self visibleRows].
-    self invalidate
+    self invalidate.
+    self emit: #highlighted with: self selectedNode
   ]
   handleKey: ev [
     | c n r |

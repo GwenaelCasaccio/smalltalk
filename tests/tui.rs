@@ -889,3 +889,24 @@ fn containers_from_the_main_menu() {
     assert!(s.contains("=> 42") && s.contains("» nil foo"), "{s}");
     assert!(s.contains("doesNotUnderstand: foo"), "{s}");
 }
+
+#[test]
+fn the_tests_application_runs_tests_in_the_background() {
+    // application « Recette (tests) » (F10, Applications, R) : Ctrl-R lance tout en arrière-plan ; l'arbre
+    // marque les classes, la ligne d'état résume
+    let load = Step::Load(
+        "TestCase subclass: TuiGoodTest [ testOk [ (self expect: 6 * 7) to equal: 42 ] ]
+         TestCase subclass: TuiBadTest [ testKo [ (self expect: 'a') to equal: 'b' ] ]"
+            .into(),
+    );
+    let now = tool('R');
+    let mut vm = make_vm(&[load, Step::Gui], now, 120, 30);
+    vm.feed_keys_at(5_000_000, [ctrl('r')]);
+    vm.feed_keys_at(40_000_000, [ctrl('q')]);
+    vm.run().unwrap();
+    let mut t = Term::new(120, 30);
+    t.feed(&vm.text());
+    let s = show(&t.last_alt.unwrap());
+    assert!(s.contains("✓ TuiGoodTest") && s.contains("✗ TuiBadTest"), "{s}");
+    assert!(s.contains("2 tests, 1 réussi, 1 échec"), "{s}");
+}

@@ -1,0 +1,22 @@
+true
+TestRunnerTool
+true
+(#XtBadTest 'testBroken' 'testFine' #XtGoodTest 'testOne' 'testTwo' )
+'✗ XtBadTest'
+'✗ testBroken'
+'✓ testFine'
+'2 tests, 1 réussi, 1 échec, 0 erreur, 0 ignoré'
+OrderedCollection ('✗ XtBadTest>>testBroken : échec (XtBadTest>>testBroken ligne 1)' '    attendu : égal à 'abd'' )
+true
+4
+'✓ XtGoodTest'
+('XtBadTest>>testBroken' )
+(#XtGoodTest 'testTwo' )
+true
+'✓ Mini  (/w/x.feature)'
+true
+true
+false
+('✗ testBroken' '✓ testFine' )
+true
+false

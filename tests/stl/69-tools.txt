@@ -78,5 +78,5 @@ sortie
 => a TextCollector'
 ''
 ('cd to: '/w/b'' '6 * 7' 'nil foo' 'env at: 'A'' 'Transcript showCr: 'sortie'' ':clear' )
-('Workspace' 'Navigateur de classes' 'Transcript' 'Shell' 'Editeur de texte' 'Discussion' 'Objets (base)' 'Lisp (runtime)' 'Mise au point Lisp' 'Plans' 'Agenda' 'Conteneurs' 'Galerie des composants' )
+('Workspace' 'Navigateur de classes' 'Transcript' 'Shell' 'Editeur de texte' 'Discussion' 'Objets (base)' 'Lisp (runtime)' 'Mise au point Lisp' 'Plans' 'Agenda' 'Conteneurs' 'Recette (tests)' 'Galerie des composants' )
 0
