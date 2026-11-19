@@ -508,6 +508,23 @@ Fermer la fenêtre garde la session : on la rouvre depuis la liste.
 - Les conteneurs ne sont pas gardés dans l'image : ils disparaissent à la fin de la session.
 - Le navigateur ne peut ni définir ni supprimer de classe ; pour cela, utiliser `f` (charger un source) ou l'évaluation.
 
+## Une application qui ne répond pas
+
+Chaque application tourne dans son propre processus : une application occupée ou bloquée ne fige
+qu'elle-même, le bureau et les autres applications restent utilisables. Au bout de 3 secondes sans
+réponse :
+
+- son titre devient « … (ne répond pas) » et la barre d'état le rappelle quand elle est au premier
+  plan ;
+- **Ctrl-C** interrompt ce qu'elle fait (elle répond de nouveau) ;
+- un **clic droit** sur sa fenêtre propose Interrompre, Fermer de force ou Attendre ;
+- les raccourcis du bureau (F8, F10, Alt-L, Ctrl-Q…) et la souris sur les autres fenêtres passent
+  devant elle ; elle partage le processeur au lieu de le prendre.
+
+Les touches tapées pendant qu'une application travaille ne sont pas perdues : elles lui sont
+données dans l'ordre quand elle a fini (ou à la fenêtre qu'elle vient d'ouvrir). Une touche
+maintenue sur une vue lente est traitée par lots, avec une image à la fin de chaque lot.
+
 ## Recette (tests)
 
 Application « Recette (tests) » (F10, Applications, `R`) : les tests du système (sous-classes de

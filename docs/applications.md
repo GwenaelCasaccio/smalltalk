@@ -191,15 +191,43 @@ desktop after: 500 do: [self refresh].
 desktop notify: 'Copie terminée' severity: #success ms: 3000.
 ```
 
-Le bloc d'une minuterie s'exécute dans le processus de l'interface.
+Le bloc d'une minuterie s'exécute dans le processus de l'application de sa fenêtre (`owner:`), sinon
+de l'application qui l'a créée.
 
 ## Styles
 
 Les attributs viennent du thème, par genre de vue et par état : `Theme current styleFor: #button state: #focus` (`Style` : `fg bg bold dim italic underline inverse border padding`). Une vue choisit son genre par `styleKind` et son état par `styleState` (`#normal`, `#focus`, `#hover`, `#disabled`).
 
-## Calculs longs
+## Processus : une application, un processus
 
-Seul le processus de l'interface touche aux vues. Un calcul long passe par `ToolJob run: [ … ] in: desktop then: [:résultat | … ]` : il tourne à part, l'interface reste libre, Ctrl-C l'interrompt, et le bloc `then:` revient dans l'interface. Depuis un autre processus, `desktop defer: [ … ]` (sans attendre) ou `desktop sync: [ … ]` (en attendant la valeur).
+Quand le bureau tourne, **chaque application a son propre processus** (priorité 5) : ses touches,
+ses actions, ses clics, ses dialogues et ses minuteries y sont exécutés, l'un après l'autre, et ses
+fenêtres y sont dessinées (chacune dans son tampon). Le **bureau** (le compositeur, priorité 6) ne
+fait que lire les événements, gérer les fenêtres, les menus du bureau et la barre d'état, et
+composer l'écran : une application lente ou bloquée ne fige qu'elle-même. Au-delà de 3 s sans
+répondre, son titre l'indique, Ctrl-C l'interrompt et son clic droit propose de la fermer de force.
+
+Règles :
+
+- **Seule l'application touche à ses vues.** Depuis un autre processus (calcul, client réseau…),
+  passer par elle : `self post: [ … ]` (sans attendre) ou `self sync: [ … ]` (en attendant la
+  valeur). `desktop defer:` / `desktop sync:` font de même pour l'application du processus appelant
+  (un calcul lancé par une application lui appartient).
+- **Un calcul long** passe par `ToolJob run: [ … ] in: desktop then: [:résultat | … ]` (priorité
+  4) : l'application reste libre, Ctrl-C l'interrompt, et le bloc `then:` revient dans
+  l'application.
+- **Ouvrir un outil depuis du code** : `MonOutil runNew: [:app | app openIn: desktop …] in: desktop`
+  crée l'outil, le rattache au bureau et exécute le bloc dans **son** processus (ce qu'il charge et
+  les calculs qu'il lance lui appartiennent).
+- `desktop isUIProcess` : vrai dans le compositeur et dans le processus d'une application ;
+  `Application current` : l'application du processus courant.
+- Sans bureau qui tourne (tests sur `Desktop on: aScreen`), il n'y a pas de processus : tout est
+  exécuté tout de suite, dans l'ordre.
+
+Les touches tapées d'avance restent dans l'ordre : tant que l'application occupée n'a pas fini (une
+fenêtre qu'elle ouvre comprise), les suivantes l'attendent, puis vont à la fenêtre alors active.
+Seuls les gestes du bureau (ses raccourcis, la barre du haut, les cadres, une autre fenêtre)
+passent devant une application qui ne répond plus.
 
 ## Tester une application
 
@@ -221,4 +249,6 @@ Les tests `tests/stl/93-apps.st`, `93-menubar.st`, `93-dialogs.st` et `99-zgalle
 
 - Un bloc créé dans un `1 to: n do: [:i | …]` (boucle inlinée) partage la variable `i` avec les autres tours : pour des actions numérotées, écrire `(1 to: n) do: [:i | …]`.
 - Dans une cascade, `(act value: …) shortcutText: '…'` : sans parenthèses, le message va au receveur de la cascade.
-- Les sélecteurs d'instance d'`Application` (`appName`, `appState`, `isAppRunning`, `desktop`, `windows`, `actions`, `keymap`, `quit`, `start`…) ne doivent pas être redéfinis avec un autre sens.
+- Les sélecteurs d'instance d'`Application` (`appName`, `appState`, `isAppRunning`, `desktop`, `windows`, `actions`, `keymap`, `quit`, `start`, `post:`, `sync:`, `process`, `interrupt`…) ne doivent pas être redéfinis avec un autre sens.
+- Ne pas modifier les vues d'une autre application directement : son processus ne saura pas qu'il
+  faut redessiner (passer par son `sync:`).

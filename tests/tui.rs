@@ -155,14 +155,21 @@ fn desktop(parts: Vec<Vec<u64>>, cols: u16, rows: u16) -> (Vec<String>, String) 
     let keys: Vec<u64> = parts.into_iter().flatten().collect();
     let pre = Step::Load("Eval [ Desktop inputLog: OrderedCollection new ]".into());
     let post = Step::Load("Eval [ Desktop inputLog do: [:e | e printNl]. Desktop lastStats printNl. Delay clock printNl ]".into());
-    let steps: Vec<Step> = if std::env::var_os("TUI_DEBUG").is_some() { vec![pre, Step::Gui, post] } else { vec![Step::Gui] };
+    let steps: Vec<Step> = if std::env::var_os("TUI_DEBUG").is_some() {
+        vec![pre, Step::Gui, post]
+    } else {
+        vec![Step::Gui]
+    };
     let mut vm = make_vm(&steps, keys, cols, rows);
     vm.feed_keys_at(30_000_000, [ctrl('q')]);
     let r = vm.run();
     let out = vm.text();
     if std::env::var_os("TUI_DEBUG").is_some() {
         let t = String::from_utf8_lossy(&out);
-        eprintln!("{r:?}\n{}", strip_ansi(&t.chars().rev().take(1500).collect::<String>().chars().rev().collect::<String>()));
+        eprintln!(
+            "{r:?}\n{}",
+            strip_ansi(&t.chars().rev().take(1500).collect::<String>().chars().rev().collect::<String>())
+        );
     }
     r.unwrap();
     let mut t = Term::new(cols as usize, rows as usize);
@@ -619,7 +626,10 @@ fn the_text_editor_indents_finds_and_replaces() {
     vm.run().unwrap();
     // rendu différentiel : seuls les caractères qui changent sont émis (ce qui est déjà à l'écran,
     // ex. le « t » de « (o/n/t) », ne l'est pas) : on cherche dans le texte sans séquences ni blancs
-    let out: String = strip_ansi(&String::from_utf8_lossy(&vm.text())).chars().filter(|c| *c != ' ').collect();
+    let out: String = strip_ansi(&String::from_utf8_lossy(&vm.text()))
+        .chars()
+        .filter(|c| *c != ' ')
+        .collect();
     assert!(out.contains("Remplacer?(o/n/"), "{out:?}");
     assert!(out.contains("Remplacements:2"), "{out:?}");
     assert!(out.contains("Alleràlaligne"), "{out:?}");
@@ -877,7 +887,10 @@ fn chat_from_a_desktop_shell() {
     vm.feed_keys_at(60_000_000, [ctrl('q')]);
     vm.run().unwrap();
     // invite du mot de passe, saisie masquée (rendu différentiel : texte sans séquences ni blancs)
-    let out: String = strip_ansi(&String::from_utf8_lossy(&vm.text())).chars().filter(|c| *c != ' ').collect();
+    let out: String = strip_ansi(&String::from_utf8_lossy(&vm.text()))
+        .chars()
+        .filter(|c| *c != ' ')
+        .collect();
     assert!(out.contains("pass") && out.contains("•••••••"), "{out:?}");
     let mut t = Term::new(100, 24);
     t.feed(&vm.text());
@@ -946,11 +959,23 @@ fn a_burst_of_keys_on_a_slow_view_is_measured() {
     // 20 flèches arrivées d'un coup sur une vue lente : nombre d'images dessinées, durées
     let mut now = tool('Z');
     now.extend(std::iter::repeat_n(vm::term::KEY_DOWN, 20));
-    let mut vm = make_vm(&[slow_view_setup(), Step::Gui, Step::Load("Eval [ Desktop lastStats printNl ]".into())], now, 100, 30);
+    let mut vm = make_vm(
+        &[
+            slow_view_setup(),
+            Step::Gui,
+            Step::Load("Eval [ Desktop lastStats printNl ]".into()),
+        ],
+        now,
+        100,
+        30,
+    );
     vm.feed_keys_at(60_000_000, [ctrl('q')]);
     vm.run().unwrap();
     let text = String::from_utf8_lossy(&vm.text()).into_owned();
-    let stats = text.rfind("events ").map(|i| text[i..].lines().next().unwrap_or("").to_string()).unwrap_or_default();
+    let stats = text
+        .rfind("events ")
+        .map(|i| text[i..].lines().next().unwrap_or("").to_string())
+        .unwrap_or_default();
     eprintln!("rafale sur une vue lente : {stats}");
     let mut t = Term::new(100, 30);
     t.feed(&vm.text());
@@ -958,7 +983,12 @@ fn a_burst_of_keys_on_a_slow_view_is_measured() {
     assert!(s.contains("touches : 20"), "{s}");
     // répétitions d une même touche regroupées avant le dessin (avant : une image par événement, 24 pour 24)
     let num = |key: &str| -> u64 {
-        stats.split(key).nth(1).and_then(|r| r.trim().split(' ').next()).and_then(|n| n.parse().ok()).unwrap_or(0)
+        stats
+            .split(key)
+            .nth(1)
+            .and_then(|r| r.trim().split(' ').next())
+            .and_then(|n| n.parse().ok())
+            .unwrap_or(0)
     };
     assert!(num("frames") * 2 <= num("events "), "{stats}");
 }
@@ -975,7 +1005,8 @@ fn a_process_forked_by_the_interface_does_not_compete_with_it() {
             .into(),
     );
     let check = Step::Load(
-        "Eval [ (Smalltalk at: #BusyProc) priority printNl. (Smalltalk at: #BusyHover) printNl. (Smalltalk at: #BusyProc) terminate ]".into(),
+        "Eval [ (Smalltalk at: #BusyProc) priority printNl. (Smalltalk at: #BusyHover) printNl. (Smalltalk at: #BusyProc) terminate ]"
+            .into(),
     );
     let mut now = tool('Y');
     now.extend(typed("bonjour"));
@@ -990,7 +1021,6 @@ fn a_process_forked_by_the_interface_does_not_compete_with_it() {
     let tail: Vec<&str> = text.rsplit("[?1049l").next().unwrap_or("").lines().collect();
     assert_eq!(tail, ["4", "5"], "{text}");
 }
-
 
 /// Application « Kboucle » : la touche L boucle sans fin ; « ne répond pas » au bout d'une seconde.
 fn loop_app_setup() -> Step {
@@ -1024,7 +1054,11 @@ fn an_unresponsive_application_is_shown_interrupted_or_closed() {
     let s = loop_app_screen(vec![(15_000_000, vec![ctrl('q')])]);
     assert!(s.contains("Boucle (ne répond pas)") && s.contains("Kboucle ne répond pas"), "{s}");
     // Ctrl-C de secours : le bloc est abandonné, l'application répond de nouveau
-    let s = loop_app_screen(vec![(15_000_000, vec![ctrl('c')]), (20_000_000, typed("x")), (30_000_000, vec![ctrl('q')])]);
+    let s = loop_app_screen(vec![
+        (15_000_000, vec![ctrl('c')]),
+        (20_000_000, typed("x")),
+        (30_000_000, vec![ctrl('q')]),
+    ]);
     assert!(s.contains("xboucle") && !s.contains("ne répond pas"), "{s}");
     // clic droit : menu du bureau, « Fermer … de force » (F)
     let mut close = click(10, 5);
@@ -1044,5 +1078,29 @@ fn a_busy_application_does_not_freeze_the_desktop() {
     later.push(ctrl('p'));
     let s = loop_app_screen(vec![(10_000_000, later), (40_000_000, vec![ctrl('q')])]);
     assert!(s.contains("3 + 4 7"), "{s}");
-    assert!(s.contains("1:Boucle") && s.contains("2:Workspace") && s.contains("Boucle (ne répond pas)"), "{s}");
+    assert!(
+        s.contains("1:Boucle") && s.contains("2:Workspace") && s.contains("Boucle (ne répond pas)"),
+        "{s}"
+    );
+}
+
+#[test]
+fn every_application_opens_in_its_own_process() {
+    // chaque application ouverte depuis le menu (chacune a son processus quand le bureau tourne) :
+    // aucune erreur, une fenêtre de plus à chaque fois, puis on tape dans la dernière
+    let initials = ['N', 'E', 'P', 'G', 'R', 'L', 'M', 'C', 'T', 'W', 'S'];
+    let mut now = Vec::new();
+    for c in initials {
+        now.extend(tool(c));
+    }
+    now.extend(typed("6 * 7\n"));
+    let (screen, raw) = desktop(vec![now], 160, 40);
+    let s = show(&screen);
+    assert!(
+        screen[0].contains("1:Navigateur") && screen[0].contains("8:Conteneurs") && s.contains("Shell 1 /"),
+        "{s}"
+    );
+    assert!(s.contains("=> 42"), "{s}");
+    let all: String = strip_ansi(&raw);
+    assert!(!all.contains("Erreur") && !all.contains("doesNotUnderstand"), "{all}");
 }

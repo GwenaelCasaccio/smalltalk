@@ -127,6 +127,8 @@ Un bureau plein écran dans le terminal, au clavier et à la souris, avec des fe
 
 ## Les outils du bureau
 
+Chaque application du bureau a son propre processus : une application occupée ne fige qu'elle-même (son titre indique « ne répond pas », Ctrl-C l'interrompt, un clic droit la ferme de force) ; le bureau et les autres applications restent utilisables.
+
 | Outil (initiale) | Rôle | Depuis un shell du bureau |
 |---|---|---|
 | **Workspace** (W) | éditeur de code : Ctrl-D do it, Ctrl-P print it, Ctrl-O inspect it ; Ctrl-C interrompt | — |
