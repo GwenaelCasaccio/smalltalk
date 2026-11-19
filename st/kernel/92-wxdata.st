@@ -51,6 +51,16 @@ Widget subclass: DataTable [
   cursor [ ^cursor ]
   cursorColumn [ ^col ]
   selectedRow [ ^self rowCount = 0 ifTrue: [nil] ifFalse: [self rowAt: cursor] ]
+  "copie : la case choisie (mode case), sinon les cases de la rangée séparées par des tabulations"
+  clipboardText [
+    | row s |
+    row := self selectedRow.
+    row isNil ifTrue: [^nil].
+    cellMode ifTrue: [^self cellText: row column: col].
+    s := WriteStream on: String new.
+    1 to: columns size do: [:i | i > 1 ifTrue: [s tab]. s nextPutAll: (self cellText: row column: i)].
+    ^s contents
+  ]
   cellText: row column: i [ | v | v := (columns at: i) valueIn: row at: i. ^v isNil ifTrue: [''] ifFalse: [v displayString] ]
   "--- tri"
   sortBy: i [
@@ -204,6 +214,8 @@ Widget subclass: Tree [
   ]
   rows [ ^rows ]
   selectedNode [ ^rows isEmpty ifTrue: [nil] ifFalse: [(rows at: cursor) at: 1] ]
+  "copie : le libellé du nœud choisi"
+  clipboardText [ | n | n := self selectedNode. ^n isNil ifTrue: [nil] ifFalse: [(labelBlock value: n) displayString] ]
   expand: n [ (self isLeaf: n) ifFalse: [expanded add: n. self refresh. self emit: #expanded with: n] ]
   collapse: n [ expanded remove: n ifAbsent: [nil]. self refresh ]
   toggle: n [ (self isExpanded: n) ifTrue: [self collapse: n] ifFalse: [self expand: n] ]

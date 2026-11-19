@@ -103,6 +103,12 @@ Copier et couper (Ctrl-C, Ctrl-X, entrées « Copier » des menus) vont au press
 | macOS | `pbcopy` / `pbpaste` |
 | SSH (`SSH_TTY`, `SSH_CONNECTION`) | séquence OSC 52 vers le terminal local (copie seulement ; pour coller, Ctrl-Maj-V du terminal) |
 
+Partout dans le bureau :
+
+- **Menu Édition** de chaque application (barre du haut, F9, palette Alt-X) : Couper (Ctrl-X), Copier (Ctrl-C), Coller (Ctrl-V), Tout sélectionner (Alt-A), après Annuler / Rétablir quand l'application en a ; ils agissent sur la vue qui a le focus dans la fenêtre active, et sont grisés quand il n'y a rien à copier ou à coller.
+- **Clic droit** : la vue cliquée prend le focus ; dans un texte (éditeur, Workspace, Browser, champs de saisie…), le menu commence par Couper, Copier, Coller, Tout sélectionner ; dans une liste, un tableau ou un arbre, « Copier » (après les actions de l'élément) copie l'élément choisi.
+- **Ctrl-C dans une liste, un tableau ou un arbre** copie l'élément choisi (libellé ; pour un tableau, la case en mode case, sinon la rangée, cases séparées par des tabulations). Une saisie masquée (mot de passe) ne se copie jamais.
+
 Sans aucun de ces moyens, le presse-papiers reste interne au bureau, comme avant. `ST_CLIPBOARD=none` le force interne, `ST_CLIPBOARD=osc52` force OSC 52 ; en Smalltalk : `SystemClipboard description`, `SystemClipboard backend: #none`, `SystemClipboard redetect` (après avoir installé un programme). Un collage attend le programme au plus une seconde (`SystemClipboard pasteTimeout: ms`) ; un contenu qui n'est pas du texte (une image) est ignoré, et c'est alors le dernier texte copié dans le bureau qui est collé. Le collage par le terminal (Ctrl-Maj-V, clic du milieu) marche toujours.
 - Dans la plupart des outils, `?` ou l'entrée « Aide » du menu de la fenêtre affiche les commandes de l'outil.
 

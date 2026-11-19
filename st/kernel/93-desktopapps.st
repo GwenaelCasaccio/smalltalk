@@ -77,8 +77,20 @@ Object subclass: Application [
   "à redéfinir : ajoute les actions (super defineActions: a d'abord)"
   Application class >> defineActions: a [
     a name: #quitApplication label: 'Quitter l''application' do: [:app | app requestQuit].
-    a name: #closeWindow label: 'Fermer la fenêtre' do: [:app | app closeActiveWindow]
+    a name: #closeWindow label: 'Fermer la fenêtre' do: [:app | app closeActiveWindow].
+    "presse-papiers (celui du système : 88-clipboard.st) : vue qui a le focus dans la fenêtre active ;
+     les touches sont traitées par les vues elles-mêmes"
+    ((a name: #cut label: 'Couper' do: [:app | app editWindowDo: [:w | w cutFocused]])
+      category: 'Édition'; shortcutText: 'Ctrl-X'; yourself) enabled: [:app | app editViewCan: #canCutText].
+    ((a name: #copy label: 'Copier' do: [:app | app editWindowDo: [:w | w copyFocused]])
+      category: 'Édition'; shortcutText: 'Ctrl-C'; yourself) enabled: [:app | app editViewCan: #hasClipboardText].
+    ((a name: #paste label: 'Coller' do: [:app | app editWindowDo: [:w | w pasteFocused]])
+      category: 'Édition'; shortcutText: 'Ctrl-V'; yourself) enabled: [:app | app editViewCan: #canPasteText].
+    ((a name: #selectAll label: 'Tout sélectionner' do: [:app | app editWindowDo: [:w | w selectAllFocused]])
+      category: 'Édition'; shortcutText: 'Alt-A'; yourself) enabled: [:app | app editViewCan: #canSelectAll]
   ]
+  "actions du presse-papiers communes à toutes les applications"
+  Application class >> clipboardActionNames [ ^#(#cut #copy #paste #selectAll) ]
   Application class >> keymap [ ^Keymap shared: self name ifAbsent: [| k | k := Keymap shared: self name. self defineKeys: k. k] ]
   "à redéfinir : raccourcis par défaut (super defineKeys: k d'abord)"
   Application class >> defineKeys: k [ ]
@@ -250,6 +262,21 @@ Object subclass: Application [
   stopped [ ]
   bringToFront [ windows isEmpty ifFalse: [desktop activate: windows last] ]
   closeActiveWindow [ | w | w := desktop active. (w notNil and: [w application == self]) ifTrue: [desktop close: w] ]
+  "fenêtre des actions du presse-papiers : la fenêtre active si elle est à nous, sinon la principale"
+  editWindow [
+    | w |
+    desktop isNil ifTrue: [^self mainWindow].
+    w := desktop active.
+    ^(w notNil and: [w application == self]) ifTrue: [w] ifFalse: [self mainWindow]
+  ]
+  editWindowDo: aBlock [ | w | w := self editWindow. w isNil ifFalse: [aBlock value: w] ]
+  editViewCan: aSelector [
+    | w v |
+    w := self editWindow.
+    w isNil ifTrue: [^false].
+    v := w editView.
+    ^v notNil and: [(v perform: aSelector) == true]
+  ]
   "quitter : fermeture de toutes les fenêtres (chacune avec sa garde)"
   requestQuit [ windows copy do: [:w | desktop close: w] ]
   quit [ windows copy do: [:w | desktop forceClose: w]. state ~~ #quit ifTrue: [self finishApplication] ]
@@ -328,13 +355,27 @@ Application class extend [
 
 Application extend [
   "entrées du menu aName (Associations libellé -> bloc, ou #disabled)"
-  menuEntriesFor: aName [
+  menuEntriesFor: aName [ ^self menuEntriesFor: aName except: #() ]
+  menuEntriesFor: aName except: names [
     | as last |
-    as := self actions asArray select: [:a | a hidden not and: [a menuName = aName and: [a isVisibleFor: self]]].
+    as := self actions asArray select: [:a | a hidden not and: [a menuName = aName and: [(names includes: a name) not and: [a isVisibleFor: self]]]].
     "les actions communes (fermer la fenêtre, quitter) en fin de menu"
     last := as select: [:a | #(#closeWindow #quitApplication) includes: a name].
     as := (as reject: [:a | last includes: a]) , last.
+    as := self placeClipboardActions: as.
     ^as collect: [:a | (self menuLabelOf: a) -> ((a isEnabledFor: self) ifTrue: [[a runFor: self]] ifFalse: [#disabled])]
+  ]
+  "Couper, Copier, Coller, Tout sélectionner : après Annuler / Rétablir s'il y en a, sinon en tête"
+  placeClipboardActions: actions [
+    | names clip rest i |
+    names := self class clipboardActionNames.
+    clip := actions select: [:a | names includes: a name].
+    clip isEmpty ifTrue: [^actions].
+    rest := (actions reject: [:a | names includes: a name]) asOrderedCollection.
+    i := 0.
+    rest doWithIndex: [:a :k | (#(#undo #redo) includes: a name) ifTrue: [i := k]].
+    clip reverseDo: [:a | rest add: a beforeIndex: i + 1].
+    ^rest asArray
   ]
   menuLabelOf: anAction [
     | s seqs |
@@ -358,7 +399,8 @@ Application extend [
   contextMenuEntries [
     | r common |
     r := OrderedCollection new. common := OrderedCollection new.
-    self class menuBar do: [:m | (self menuEntriesFor: m) do: [:e |
+    "le presse-papiers est déjà en tête du menu de la fenêtre (Window>>editEntries)"
+    self class menuBar do: [:m | (self menuEntriesFor: m except: self class clipboardActionNames) do: [:e |
       ((e key startsWith: 'Quitter l''application') or: [e key startsWith: 'Fermer la fenêtre'])
         ifTrue: [common add: e] ifFalse: [r add: e]]].
     ^(r , common) asArray

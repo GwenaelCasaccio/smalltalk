@@ -125,8 +125,9 @@ Eval [
   "menu contextuel au clic droit, choix à la souris"
   d handleEvent: (MouseEvent encode: 2 action: 0 x: 5 y: 4 mods: 0).
   (d overlay entries collect: [:e | e key]) printNl.
-  d handleEvent: (MouseEvent encode: 0 action: 0 x: 7 y: 5 mods: 0).
-  d handleEvent: (MouseEvent encode: 0 action: 1 x: 7 y: 5 mods: 0).
+  "Zoom : après Couper, Copier, Coller, Tout sélectionner (vue de texte)"
+  d handleEvent: (MouseEvent encode: 0 action: 0 x: 7 y: 9 mods: 0).
+  d handleEvent: (MouseEvent encode: 0 action: 1 x: 7 y: 9 mods: 0).
   d isZoomed printNl.
   d handleEvent: (Key function: 3).
   "Échap ferme le menu"

@@ -1,15 +1,15 @@
 ' ≡                                                                                         flottant'
-' ≡  Notes  Fichier  Affichage  Édition │ 1:Notes                                           flottant'
-('Fichier' 'Affichage' 'Édition' )
+' ≡  Notes  Fichier  Édition  Affichage │ 1:Notes                                           flottant'
+('Fichier' 'Édition' 'Affichage' )
 OrderedCollection ('Enregistrer (Ctrl-S)' 'Quitter l'application' 'Fermer la fenêtre' )
-OrderedCollection (#disabled )
+(#disabled #disabled #disabled #disabled #disabled )
 OrderedCollection ('  Retour à la ligne' )
 ('Enregistrer (Ctrl-S)' 'Quitter l'application' 'Fermer la fenêtre' )
+('Couper (Ctrl-X)' 'Copier (Ctrl-C)' 'Coller (Ctrl-V)' 'Tout sélectionner (Alt-A)' 'Effacer' )
 ('  Retour à la ligne' )
-('Effacer' )
 1
 false
-('Effacer' )
+('Couper (Ctrl-X)' 'Copier (Ctrl-C)' 'Coller (Ctrl-V)' 'Tout sélectionner (Alt-A)' 'Effacer' )
 true
 OrderedCollection ('Lanceur… (Alt-L)' 'Applications' 'Fenêtres' 'Pavage (F2)' 'Zoom (F3)' 'Fermer la fenêtre (F4)' 'Commandes… (Alt-X)' 'Aide (F1)' 'Quitter (Ctrl-Q)' )
 true

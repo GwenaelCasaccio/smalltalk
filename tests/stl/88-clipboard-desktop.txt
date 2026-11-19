@@ -1,0 +1,16 @@
+('Couper (Ctrl-X)' 'Copier (Ctrl-C)' 'Coller (Ctrl-V)' 'Tout sélectionner (Alt-A)' )
+(true true false false )
+(false false false false )
+'alpha'
+'ailleurs alpha beta'
+''
+'ailleurs alpha beta'
+true
+OrderedCollection ('Copier (Ctrl-C)' 'Zoom' )
+false
+'deux'
+OrderedCollection ('Couper (Ctrl-X)' 'Copier (Ctrl-C)' 'Coller (Ctrl-V)' 'Tout sélectionner (Alt-A)' )
+1
+'trois'
+nil
+'1	2'

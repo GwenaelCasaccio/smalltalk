@@ -87,7 +87,7 @@ Une action est une commande nommée (`Action`, `st/kernel/91-keys.st`) : nom (sy
 - `shortcutText: 'Ctrl-Z'` : raccourci affiché quand la touche est traitée par une vue et pas par la keymap ;
 - catégorie `#hidden` : action interne, ni menu ni palette.
 
-`defineActions:` commence par `super defineActions: a`, qui ajoute « Fermer la fenêtre » et « Quitter l'application », placées en fin du menu Fichier. Les actions sont créées une fois par classe ; `MaClasse resetActions` les refait (après avoir modifié `defineActions:` à chaud).
+`defineActions:` commence par `super defineActions: a`, qui ajoute « Fermer la fenêtre » et « Quitter l'application », placées en fin du menu Fichier, et le menu **Édition** du presse-papiers : `#cut` `#copy` `#paste` `#selectAll` (Couper, Copier, Coller, Tout sélectionner, placées après `#undo` / `#redo` si l'application en a), qui agissent sur la vue focalisée de la fenêtre active. Une vue y participe par `clipboardText` (texte à copier, ou nil : sélection d'un texte, élément choisi d'une `ListView`, rangée d'une `DataTable`, nœud d'un `Tree`), et une vue de texte par `canCutText`, `canPasteText`, `canSelectAll`, `cutToClipboard`, `pasteFromClipboard`, `selectAllContent` ; les mêmes entrées viennent au menu du clic droit (`Window>>editEntries`) et Ctrl-C copie hors d'un texte (fenêtre, si la vue ne traite pas la touche). Les actions sont créées une fois par classe ; `MaClasse resetActions` les refait (après avoir modifié `defineActions:` à chaud).
 
 ## Raccourcis
 

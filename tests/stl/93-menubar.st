@@ -48,13 +48,13 @@ Eval [ | s d app line key menu names pal launcher |
   d handleEvent: Key enter.
   app saved printNl.
   "entrée inactive : sans effet, le menu reste"
-  d handleEvent: (Key function: 9). d handleEvent: Key right. d handleEvent: Key right.
+  d handleEvent: (Key function: 9). d handleEvent: Key right.
   d handleEvent: Key enter.
   d overlay isNil printNl.
   d handleEvent: Key escape.
   "clic sur le nom d'un menu dans la barre"
   names := d topBarSegments select: [:x | (x at: 3) == #menu].
-  d handleEvent: (MouseEvent encode: 0 action: 0 x: ((names at: 3) at: 1) + 1 y: 0 mods: 0).
+  d handleEvent: (MouseEvent encode: 0 action: 0 x: ((names at: 2) at: 1) + 1 y: 0 mods: 0).
   (d overlay entries collect: [:e | e key]) printNl.
   d handleEvent: Key escape.
   "pied de page : raccourcis de l'application"

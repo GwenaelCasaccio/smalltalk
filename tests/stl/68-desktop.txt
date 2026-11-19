@@ -97,7 +97,7 @@ true
 ----
 true
 'Notes'
-('Zoom' 'Fermer' )
+('Couper (Ctrl-X)' 'Copier (Ctrl-C)' 'Coller (Ctrl-V)' 'Tout sélectionner (Alt-A)' 'Zoom' 'Fermer' )
 true
 true
 'Notes'

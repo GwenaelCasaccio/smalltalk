@@ -37,7 +37,7 @@ a * 7'.
   d handleEvent: (ctrl value: $p).
   ws editor lines last printNl.
   "menu contextuel du workspace"
-  ((ws window menuEntries collect: [:e | e key]) asArray copyFrom: 1 to: 3) printNl.
+  (((ws window menuEntries collect: [:e | e key]) asArray copyFrom: 1 to: 7) reject: [:k | #('Couper (Ctrl-X)' 'Copier (Ctrl-C)' 'Coller (Ctrl-V)' 'Tout sélectionner (Alt-A)') includes: k]) asArray printNl.
   d draw.
   ((s text) includesSubstring: '║a * 7 42') printNl.
 

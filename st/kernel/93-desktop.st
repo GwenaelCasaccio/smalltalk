@@ -171,7 +171,36 @@ View subclass: Window [
     "touche non traitée : elle remonte aux parents de la vue (bubbleKey:)"
     v := v parent.
     [v notNil and: [v ~~ self]] whileTrue: [(v bubbleKey: ev) ifTrue: [^true]. v := v parent].
+    "Ctrl-C hors d'un texte : copie l'élément choisi (liste, tableau, arbre)"
+    ((Key ctrl: ev) and: [c = 99 and: [(Key alt: ev) not]]) ifTrue: [^self copyFocused].
     ^false
+  ]
+  "--- presse-papiers : vue qui a le focus (Couper, Copier, Coller des menus et du clic droit)"
+  editView [ | d | d := self dialog. d isNil ifTrue: [^self focusView]. ^(d respondsTo: #focusView) ifTrue: [d focusView] ifFalse: [nil] ]
+  copyFocused [
+    | v |
+    v := self editView.
+    (v notNil and: [v copyToClipboard]) ifFalse: [^false].
+    desktop isNil ifFalse: [desktop message: 'Copié'].
+    ^true
+  ]
+  cutFocused [ | v | v := self editView. ^v notNil and: [v cutToClipboard] ]
+  pasteFocused [ | v | v := self editView. ^v notNil and: [v pasteFromClipboard] ]
+  selectAllFocused [ | v | v := self editView. ^v notNil and: [v selectAllContent] ]
+  "entrées Couper, Copier, Coller, Tout sélectionner pour la vue qui a le focus (vide si elle n'a
+   rien à copier ni à coller)"
+  editEntries [
+    | v r |
+    v := self editView.
+    v isNil ifTrue: [^#()].
+    r := OrderedCollection new.
+    v canPasteText ifTrue: [
+      r add: 'Couper (Ctrl-X)' -> (v canCutText ifTrue: [[self cutFocused]] ifFalse: [#disabled])].
+    (v canPasteText or: [v clipboardText notNil]) ifTrue: [
+      r add: 'Copier (Ctrl-C)' -> (v clipboardText notNil ifTrue: [[self copyFocused]] ifFalse: [#disabled])].
+    v canPasteText ifTrue: [r add: 'Coller (Ctrl-V)' -> [self pasteFocused]].
+    v canSelectAll ifTrue: [r add: 'Tout sélectionner (Alt-A)' -> [self selectAllFocused]].
+    ^r asArray
   ]
   "--- dessin partiel : la fenêtre ne redessine que ses vues marquées (invalidate)"
   partialRedraw [ ^(self propertyAt: #partial) == true ]
@@ -203,7 +232,8 @@ View subclass: Window [
       target := content viewAtX: m x - 1 y: m y - 1].
     m isPress ifTrue: [
       capture := target.
-      (target canFocus and: [m isLeft]) ifTrue: [self focusView: target]].
+      "clic droit aussi : le menu contextuel (Couper, Copier, Coller…) vise la vue cliquée"
+      (target canFocus and: [m isLeft or: [m isRight]]) ifTrue: [self focusView: target]].
     m isRelease ifTrue: [capture := nil].
     ^target handleMouse: (m translatedX: bounds x - target absoluteX y: bounds y - target absoluteY)
   ]
@@ -218,9 +248,14 @@ View subclass: Window [
   ]
   "entrées du menu contextuel"
   menuEntries [
-    | r |
+    | r edit v |
     r := OrderedCollection new.
+    "texte : Couper, Copier, Coller… en tête ; liste, tableau, arbre : Copier après les actions"
+    edit := self editEntries.
+    v := self editView.
+    (v notNil and: [v canSelectAll]) ifTrue: [r addAll: edit. edit := #()].
     menuBlock isNil ifFalse: [r addAll: menuBlock value].
+    r addAll: edit.
     r add: 'Zoom' -> [desktop toggleZoom].
     r add: 'Fermer' -> [desktop close: self].
     ^r

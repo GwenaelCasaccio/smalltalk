@@ -150,6 +150,17 @@ Object subclass: View [
   ]
   handleKey: ev [ ^false ]
   handleMouse: m [ ^false ]
+  "--- presse-papiers (menus Édition, clic droit, Ctrl-C hors d'un texte) : texte que la vue copie
+   (sélection, élément choisi) ou nil ; une vue de texte modifiable sait aussi couper et coller"
+  clipboardText [ ^nil ]
+  hasClipboardText [ ^self clipboardText notNil ]
+  canCutText [ ^false ]
+  canPasteText [ ^false ]
+  canSelectAll [ ^false ]
+  copyToClipboard [ | t | t := self clipboardText. t isNil ifTrue: [^false]. TextView clipboard: t. ^true ]
+  cutToClipboard [ ^false ]
+  pasteFromClipboard [ ^false ]
+  selectAllContent [ ^false ]
   "survol de la souris (point local) ; vrai si l'affichage change"
   hoverX: x y: y [ ^false ]
   hideTip [ ^false ]
@@ -217,6 +228,8 @@ View subclass: ListView [
   onOpen: aBlock [ onOpen := aBlock ]
   selection [ ^selection ]
   selectedItem [ ^selection = 0 ifTrue: [nil] ifFalse: [items at: selection] ]
+  "copie : le libellé de l'élément choisi (sans les blancs de tête)"
+  clipboardText [ ^selection = 0 ifTrue: [nil] ifFalse: [(labels at: selection) trimSeparators] ]
   top [ ^top ]
   "sélectionne l'indice i (0 = aucun) et prévient onSelect si elle change"
   selection: i [
@@ -767,11 +780,24 @@ View subclass: TextView [
   ]
   "plusieurs curseurs : une ligne par sélection"
   copySelection [
-    | ts |
-    self hasCarets ifFalse: [^self hasSelection ifTrue: [self class clipboard: self selectedText]].
-    ts := self caretTexts.
-    ts isEmpty ifFalse: [self class clipboard: (ts inject: '' into: [:a :t | a isEmpty ifTrue: [t] ifFalse: [a , (String with: (Character value: 10)) , t]])]
+    | t |
+    t := self clipboardText.
+    t isNil ifFalse: [self class clipboard: t]
   ]
+  "texte copié : la sélection (une ligne par sélection avec plusieurs curseurs), ou nil"
+  clipboardText [
+    | ts |
+    self hasCarets ifFalse: [^self hasSelection ifTrue: [self selectedText] ifFalse: [nil]].
+    ts := self caretTexts.
+    ts isEmpty ifTrue: [^nil].
+    ^ts inject: '' into: [:a :t | a isEmpty ifTrue: [t] ifFalse: [a , (String with: (Character value: 10)) , t]]
+  ]
+  canCutText [ ^readOnly not and: [self clipboardText notNil] ]
+  canPasteText [ ^readOnly not ]
+  canSelectAll [ ^true ]
+  cutToClipboard [ self canCutText ifFalse: [^false]. self cutSelection. ^true ]
+  pasteFromClipboard [ readOnly ifTrue: [^false]. self paste. ^true ]
+  selectAllContent [ self selectAll. self changed. ^true ]
   cutSelection [
     | rows |
     self hasCarets ifTrue: [readOnly ifTrue: [^self]. self copySelection. ^self multiEdit: #cut text: ''].
@@ -1460,6 +1486,7 @@ TextView subclass: LineInput [
   isMasked [ ^masked == true ]
   copySelection [ self isMasked ifFalse: [super copySelection] ]
   cutSelection [ self isMasked ifFalse: [super cutSelection] ]
+  clipboardText [ ^self isMasked ifTrue: [nil] ifFalse: [super clipboardText] ]
   drawOn: c [
     | s n |
     self isMasked ifFalse: [^super drawOn: c].
