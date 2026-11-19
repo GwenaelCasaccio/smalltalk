@@ -988,7 +988,8 @@ Alt-R : tourner la découpe (pavage)   clic droit : menu contextuel'
     self drawTooltipOn: c.
     self drawToastsOn: c.
     c fill: (Rect x: 0 y: screen height - 1 width: screen width height: 1) attr: t status.
-    c text: (message isEmpty ifTrue: [self footerText] ifFalse: [' ', message])
+    c text: (message isEmpty ifTrue: [self unresponsiveActive isNil ifTrue: [self footerText] ifFalse: [
+        ' ' , self unresponsiveActive appName , ' ne répond pas — Ctrl-C : l''interrompre, clic droit : la fermer de force']] ifFalse: [' ', message])
       x: 0 y: screen height - 1 width: screen width attr: t status.
     overlay isNil ifFalse: [overlay drawOn: (c sub: overlay bounds)]
   ]
@@ -1000,13 +1001,23 @@ Alt-R : tourner la découpe (pavage)   clic droit : menu contextuel'
     (zoomed and: [self active notNil]) ifTrue: [^self composite: self active in: a].
     windows do: [:w | self composite: w in: a]
   ]
+  "une application qui ne répond pas : son titre le dit (dessiné par le compositeur sur son dernier
+   tampon)"
+  decorateUnresponsive: w in: anArea [
+    | c t |
+    (w application notNil and: [w application isUnresponsive]) ifFalse: [^self].
+    c := (Canvas on: screen) sub: (w bounds intersect: anArea).
+    t := ' ' , w title , ' (ne répond pas) '.
+    c text: t x: 2 y: 0 width: ((Utf8 columnsOf: t) min: w bounds width - 6) attr: (self theme styleFor: #warning state: #normal) attr + Attr bold
+  ]
   composite: w in: anArea [
     "une fenêtre d'une application qui a son processus : son dernier tampon (elle le redessine
      elle-même) ; la toute première fois, elle est priée de le dessiner"
     w isAsync
       ifTrue: [w buffer isNil ifTrue: [w application post: [w renderDirty. self noteRendered]]]
       ifFalse: [w renderBuffer].
-    w compositeOn: screen clip: anArea
+    w compositeOn: screen clip: anArea.
+    self decorateUnresponsive: w in: anArea
   ]
   "dessine et envoie au terminal"
   refresh [
@@ -1036,8 +1047,28 @@ Alt-R : tourner la découpe (pavage)   clic droit : menu contextuel'
     (Key isMouse: ev) ifTrue: [^self handleMouse: (MouseEvent from: ev)].
     ^self handleKey: ev
   ]
+  "application de la fenêtre active qui ne répond pas, ou nil"
+  unresponsiveActive [ | a | a := self activeApplication. ^(a notNil and: [a isUnresponsive]) ifTrue: [a] ifFalse: [nil] ]
+  isEmergencyKey: ev [ ^(Key code: ev) = $c value and: [(Key ctrl: ev) and: [self unresponsiveActive notNil]] ]
+  interruptApplication: anApp [
+    anApp interrupt.
+    message := anApp appName , ' : interruption demandée'.
+    damage := #all
+  ]
+  forceQuitApplication: anApp [
+    anApp forceQuit.
+    message := anApp appName , ' : fermée de force'.
+    damage := #all
+  ]
+  "menu d'une fenêtre dont l'application ne répond pas (construit par le compositeur)"
+  unresponsiveMenuFor: anApp [
+    ^{('Interrompre ' , anApp appName , ' (Ctrl-C)') -> [self interruptApplication: anApp].
+      ('Fermer ' , anApp appName , ' de force') -> [self forceQuitApplication: anApp].
+      'Attendre' -> [nil]}
+  ]
   handleKey: ev [
     | c alt ctrl shift |
+    (overlay isNil and: [self isEmergencyKey: ev]) ifTrue: [^self interruptApplication: self unresponsiveActive].
     self hideHoverTip.
     message isEmpty ifFalse: [message := ''. damage := #all].
     overlay notNil ifTrue: [damage := #all. ^overlay handleKey: ev].
@@ -1083,6 +1114,8 @@ Alt-R : tourner la découpe (pavage)   clic droit : menu contextuel'
       w == self active ifFalse: [self activate: w].
       "clic droit : la vue le reçoit d'abord (ex. sélection de l'élément visé), puis le menu"
       m isRight ifTrue: [
+        (w application notNil and: [w application isUnresponsive]) ifTrue: [
+          self openMenu: (self unresponsiveMenuFor: w application) atX: m x y: m y. ^true].
         w isAsync ifTrue: [| app |
           app := w application.
           app post: [| e |
@@ -1334,13 +1367,15 @@ Alt-R : tourner la découpe (pavage)   clic droit : menu contextuel'
   ]
   isCompositorEvent: ev [
     | m w lx ly |
-    "un menu, une invite ou le lanceur du bureau ouverts : tout leur revient"
+    "un menu, une invite ou le lanceur du bureau ouverts : tout leur revient ; Ctrl-C de secours"
     overlay notNil ifTrue: [^true].
+    (self isEmergencyKey: ev) ifTrue: [^true].
     (Key isMouse: ev) ifFalse: [^(self keymap lookup: (KeyChord fromEvent: ev)) notNil].
     m := MouseEvent from: ev.
     (drag notNil or: [m y = 0]) ifTrue: [^true].
     w := self windowAtX: m x y: m y.
     (w isNil or: [w ~~ self active]) ifTrue: [^true].
+    (m isPress and: [m isRight and: [w application notNil and: [w application isUnresponsive]]]) ifTrue: [^true].
     lx := m x - w bounds x. ly := m y - w bounds y.
     ^m isPress and: [(w isCloseX: lx y: ly) or: [(w isTitleX: lx y: ly) or: [(w isCornerX: lx y: ly) or: [w isFrameX: lx y: ly]]]]
   ]
@@ -1354,12 +1389,21 @@ Alt-R : tourner la découpe (pavage)   clic droit : menu contextuel'
   ]
   "garde : réveille le compositeur toutes les 250 ms tant que des événements attendent (une
    application peut cesser de répondre sans que rien d'autre ne le réveille)"
+  "titres et barre d'état suivent les applications qui ne répondent plus (ou de nouveau)"
+  noteUnresponsiveChange [
+    | now |
+    now := (applications select: [:a | a isUnresponsive]) asArray.
+    now = ((self propertyAt: #unresponsive) ifNil: [#()]) ifTrue: [^self].
+    self propertyAt: #unresponsive put: now.
+    self deferUI: [damage := #all]
+  ]
   watchdogLoop [
     [quit] whileFalse: [
       (Delay forMilliseconds: 250) wait.
       "une application qui ne répond plus passe à la priorité des calculs : elle partage le
        processeur avec eux au lieu de le prendre"
       applications do: [:a | (a isBusy and: [a busyMicros >= UnresponsiveMicros]) ifTrue: [a demote]].
+      self noteUnresponsiveChange.
       held isEmpty ifFalse: [Terminal wakeUp]]
   ]
   isPlainMove: ev [ ^(Key isMouse: ev) and: [(MouseEvent from: ev) isMove] ]

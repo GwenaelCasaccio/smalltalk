@@ -992,11 +992,9 @@ fn a_process_forked_by_the_interface_does_not_compete_with_it() {
 }
 
 
-#[test]
-fn a_busy_application_does_not_freeze_the_desktop() {
-    // une application dont une touche boucle sans fin : au bout d'une seconde sans réponse, le
-    // menu du bureau passe devant elle ; un Workspace s'ouvre et répond, l'autre tourne toujours
-    let setup = Step::Load(
+/// Application « Kboucle » : la touche L boucle sans fin ; « ne répond pas » au bout d'une seconde.
+fn loop_app_setup() -> Step {
+    Step::Load(
         "Application subclass: LoopApp [
            LoopApp class >> appName [ ^'Kboucle' ]
            start [ | v | v := TextView new. v text: 'boucle'. self open: v title: 'Boucle'.
@@ -1004,25 +1002,47 @@ fn a_busy_application_does_not_freeze_the_desktop() {
          ]
          Eval [ Application register: LoopApp. Desktop unresponsiveMicros: 1000000 ]"
             .into(),
-    );
-    let check = Step::Load("Eval [ Desktop inputLog isNil ifFalse: [Desktop inputLog do: [:e | e printNl]]. Desktop lastStats printNl ]".into());
-    let dbg = Step::Load(if std::env::var_os("TUI_DEBUG").is_some() { "Eval [ Desktop inputLog: OrderedCollection new ]" } else { "Eval [ ]" }.into());
+    )
+}
+
+fn loop_app_screen(later: Vec<(u64, Vec<u64>)>) -> String {
     let mut now = tool('K');
     now.push('L' as u64);
-    let mut vm = make_vm(&[setup, dbg, Step::Gui, check], now, 90, 24);
+    let mut vm = make_vm(&[loop_app_setup(), Step::Gui], now, 90, 24);
+    for (t, keys) in later {
+        vm.feed_keys_at(t, keys);
+    }
+    vm.run().unwrap();
+    let mut t = Term::new(90, 24);
+    t.feed(&vm.text());
+    show(&t.last_alt.unwrap())
+}
+
+#[test]
+fn an_unresponsive_application_is_shown_interrupted_or_closed() {
+    // le titre et la barre d'état le disent (Ctrl-Q passe devant)
+    let s = loop_app_screen(vec![(15_000_000, vec![ctrl('q')])]);
+    assert!(s.contains("Boucle (ne répond pas)") && s.contains("Kboucle ne répond pas"), "{s}");
+    // Ctrl-C de secours : le bloc est abandonné, l'application répond de nouveau
+    let s = loop_app_screen(vec![(15_000_000, vec![ctrl('c')]), (20_000_000, typed("x")), (30_000_000, vec![ctrl('q')])]);
+    assert!(s.contains("xboucle") && !s.contains("ne répond pas"), "{s}");
+    // clic droit : menu du bureau, « Fermer … de force » (F)
+    let mut close = click(10, 5);
+    close[0] = mouse_event(MOUSE_RIGHT, MOUSE_PRESS, 10, 5, 0);
+    close.truncate(1);
+    let s = loop_app_screen(vec![(15_000_000, close), (16_000_000, typed("F")), (30_000_000, vec![ctrl('q')])]);
+    assert!(!s.contains("1:Boucle") && s.contains("fermée de force"), "{s}");
+}
+
+#[test]
+fn a_busy_application_does_not_freeze_the_desktop() {
+    // une application boucle sans fin : au bout d'une seconde sans réponse, le menu du bureau passe
+    // devant elle ; un Workspace s'ouvre et calcule (l'application qui boucle est rétrogradée à la
+    // priorité des calculs), l'autre tourne toujours
     let mut later = tool('W');
     later.extend(typed("3 + 4"));
     later.push(ctrl('p'));
-    vm.feed_keys_at(10_000_000, later);
-    vm.feed_keys_at(40_000_000, [ctrl('q')]);
-    let r = vm.run();
-    if std::env::var_os("TUI_DEBUG").is_some() {
-        eprintln!("{r:?} {}", String::from_utf8_lossy(&vm.text()).rsplit("[?1049l").next().unwrap_or(""));
-    }
-    r.unwrap();
-    let mut t = Term::new(90, 24);
-    t.feed(&vm.text());
-    let s = show(&t.last_alt.unwrap());
+    let s = loop_app_screen(vec![(10_000_000, later), (40_000_000, vec![ctrl('q')])]);
     assert!(s.contains("3 + 4 7"), "{s}");
-    assert!(s.contains("1:Boucle") && s.contains("2:Workspace"), "{s}");
+    assert!(s.contains("1:Boucle") && s.contains("2:Workspace") && s.contains("Boucle (ne répond pas)"), "{s}");
 }

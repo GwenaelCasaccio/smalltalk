@@ -37,7 +37,7 @@ Object subclass: AppDescriptor [
 ]
 
 Object subclass: Application [
-  | desktop windows state cachedKeymap cachedActions process inbox busySince renderPending |
+  | desktop windows state cachedKeymap cachedActions process inbox busySince renderPending queued |
   Registry := nil.
   ClassActions := nil.
   MenuBars := nil.
@@ -121,20 +121,30 @@ Object subclass: Application [
   "début (µs, Delay clock) du bloc en cours, nil au repos"
   busySince [ ^busySince ]
   "occupée : un bloc en cours ou en attente"
-  isBusy [ ^process notNil and: [busySince notNil or: [renderPending == true or: [inbox isEmpty not]]] ]
-  busyState [ ^{self appName. busySince. renderPending. inbox isNil ifTrue: [nil] ifFalse: [inbox size]} ]
+  "(sans attente : le compositeur et la garde la consultent ; queued = blocs en file, tenu sans
+   interruption, jamais par le sémaphore de la file, que l'application peut tenir)"
+  isBusy [ ^process notNil and: [busySince notNil or: [renderPending == true or: [(queued ifNil: [0]) > 0]]] ]
+  busyState [ ^{self appName. busySince. renderPending. queued} ]
   "depuis combien de temps (µs) le bloc en cours tourne (0 au repos ou en attente)"
   busyMicros [ ^busySince isNil ifTrue: [0] ifFalse: [Delay clock - busySince] ]
   startProcess [
     (process notNil or: [desktop isNil or: [desktop isRunning not]]) ifTrue: [^self].
     Desktop inputLog isNil ifFalse: [Desktop inputLog add: {#start. self appName. Delay clock}].
     inbox := SharedQueue new.
+    queued := 0.
     process := [self appLoop] newProcess.
     process priority: Processor userInterruptPriority.
     process environment at: #interface put: true; at: #application put: self.
     process name: self appName.
     process resume
   ]
+  "ne répond pas : occupée depuis Desktop unresponsiveMicros"
+  isUnresponsive [ ^self isBusy and: [self busyMicros >= Desktop unresponsiveMicros] ]
+  "interrompt le bloc en cours (UserInterrupt dans son processus : le bloc est abandonné)"
+  interrupt [ process isNil ifFalse: [process signal: UserInterrupt new] ]
+  "arrête son processus et ferme ses fenêtres sans lui demander (gardes et rappels exécutés par le
+   compositeur : il ne répond plus)"
+  forceQuit [ self stopProcess. self quit ]
   "rétrogradée par la garde du bureau (ne répond plus) : priorité des calculs jusqu'au bloc suivant"
   demote [
     | p |
@@ -157,17 +167,21 @@ Object subclass: Application [
   "un bloc ; s'il n'y a rien derrière, ses fenêtres seront redessinées : elle reste occupée jusque-là
    (la saisie gardée attend leur image)"
   runPosted: aBlock [
-    busySince := Delay clock.
+    Smalltalk withoutInterrupts: [busySince := Delay clock. queued := queued - 1].
     process priority = Processor userInterruptPriority ifFalse: [process priority: Processor userInterruptPriority].
     Desktop inputLog isNil ifFalse: [Desktop inputLog add: {#run. self appName. busySince. aBlock printString}].
-    [aBlock value] on: Error do: [:e | desktop message: 'Erreur : ' , e messageText. e return: nil].
-    inbox isEmpty ifTrue: [renderPending := true].
+    "erreur : barre d'état ; interruption (Ctrl-C de secours, menu Interrompre) : le bloc est abandonné"
+    [aBlock value] on: Error, UserInterrupt do: [:e |
+      desktop message: ((e isKindOf: UserInterrupt) ifTrue: [self appName , ' : interrompu'] ifFalse: ['Erreur : ' , e messageText]).
+      e return: nil].
+    queued = 0 ifTrue: [renderPending := true].
     busySince := nil
   ]
   "aBlock sera exécuté par le processus de l'application, après ce qui est déjà en file (sans
    processus : tout de suite)"
   post: aBlock [
     process isNil ifTrue: [^aBlock value].
+    Smalltalk withoutInterrupts: [queued := queued + 1].
     inbox nextPut: aBlock.
     ^nil
   ]
@@ -176,6 +190,7 @@ Object subclass: Application [
     | done r |
     (process isNil or: [process == Processor activeProcess]) ifTrue: [^aBlock value].
     done := Semaphore new.
+    Smalltalk withoutInterrupts: [queued := queued + 1].
     inbox nextPut: [[r := aBlock value] ensure: [done signal]].
     done wait.
     ^r
