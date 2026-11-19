@@ -235,8 +235,8 @@ View subclass: FileDialog [
 Desktop extend [
   "--- boîtes de dialogue des fichiers : aBlock reçoit le chemin absolu choisi (rien si annulée)"
   openFileDialog: aDialog then: aBlock [
-    | w h |
-    self isUIProcess ifFalse: [^self defer: [self openFileDialog: aDialog then: aBlock]].
+    | w h b |
+    self isCompositor ifFalse: [b := self appBlock: aBlock. ^self deferUI: [self openFileDialog: aDialog then: b]].
     damage := #all.
     w := (screen width * 4 // 5 max: 40) min: screen width.
     h := (screen height * 4 // 5 max: 12) min: screen height.

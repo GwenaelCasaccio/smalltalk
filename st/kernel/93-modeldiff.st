@@ -267,7 +267,7 @@ Application subclass: ChangesTool [
     (a name: #apply label: 'Appliquer au système vivant…' do: [:t | t confirmApply]) category: 'Changeset'
   ]
   ChangesTool class >> openIn: aDesktop changes: aChangeList title: aString [
-    ^aDesktop sync: [self new openIn: aDesktop changes: aChangeList title: aString]
+    ^self runNew: [:app | app openIn: aDesktop changes: aChangeList title: aString] in: aDesktop
   ]
   "ouvre un changeset enregistré (commandes Changes) ; nil et message si illisible"
   ChangesTool class >> openIn: aDesktop file: aPath [

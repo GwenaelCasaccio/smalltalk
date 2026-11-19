@@ -71,7 +71,7 @@ View subclass: EditorStatus [
 Application subclass: TextEditor [
   | window view status path savedVersion lastSearch lastReplace split gutter body frame findBar barMode findOrigin textName diskStamp |
   BigFile := 1048576.
-  TextEditor class >> openIn: aDesktop [ ^aDesktop sync: [self new openIn: aDesktop] ]
+  TextEditor class >> openIn: aDesktop [ ^self runNew: [:app | app openIn: aDesktop] in: aDesktop ]
   TextEditor class >> appName [ ^'Editeur de texte' ]
   TextEditor class >> appDescription [ ^'éditer des fichiers texte (gros fichiers lus à la demande)' ]
   TextEditor class >> appCategory [ ^'Édition' ]
@@ -112,7 +112,7 @@ Application subclass: TextEditor [
   TextEditor class >> openIn: aDesktop file: aPath [
     | p |
     p := Fs absolute: aPath.
-    ^aDesktop sync: [(self new openIn: aDesktop) loadFile: p; yourself]
+    ^self runNew: [:app | (app openIn: aDesktop) loadFile: p; yourself] in: aDesktop
   ]
   start [ self openIn: desktop ]
   barMode [ ^barMode ]
@@ -392,7 +392,7 @@ Command subclass: Edit [
   file: aPath line: n [
     | e |
     e := self file: aPath.
-    self desktop sync: [e view goToLine: n].
+    e sync: [e view goToLine: n].
     ^e
   ]
   printOn: aStream [ aStream nextPutAll: 'edit' ]

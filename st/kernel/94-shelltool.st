@@ -79,7 +79,7 @@ Object subclass: ShellOutput [
     "sans outil (REPL, arrière-plan) : directement dans le bloc"
     tool isNil
       ifTrue: [block appendLive: aString]
-      ifFalse: [tool desktop defer: [block appendLive: aString. tool changed]].
+      ifFalse: [tool post: [block appendLive: aString. tool changed]].
     ^aString
   ]
   nextPut: c [ ^self nextPutAll: (String with: c) ]
@@ -441,7 +441,7 @@ Object subclass: ResultViewer [
   ResultViewer class >> openText: aString title: t in: aDesktop [
     | e |
     e := TextEditor openIn: aDesktop.
-    aDesktop sync: [e setText: aString name: t. e view readOnly: true].
+    e sync: [e setText: aString name: t. e view readOnly: true].
     ^e
   ]
 ]
@@ -452,7 +452,7 @@ Application subclass: CollectionViewer [
   CollectionViewer class >> appName [ ^'Collection' ]
   CollectionViewer class >> appDescription [ ^'éléments d''une collection ; Entrée : inspecter' ]
   CollectionViewer class >> appCategory [ ^'Développement' ]
-  CollectionViewer class >> openIn: aDesktop on: aCollection title: aString [ ^aDesktop sync: [self new openIn: aDesktop on: aCollection title: aString] ]
+  CollectionViewer class >> openIn: aDesktop on: aCollection title: aString [ ^self runNew: [:app | app openIn: aDesktop on: aCollection title: aString] in: aDesktop ]
   openIn: aDesktop on: aCollection title: aString [
     self attachTo: aDesktop.
     collection := aCollection.
@@ -504,7 +504,7 @@ Application subclass: ShellTool [
   Count := 0.
   MaxRunning := 8.
   MaxBlocks := 200.
-  ShellTool class >> openIn: aDesktop [ ^aDesktop sync: [self new openIn: aDesktop] ]
+  ShellTool class >> openIn: aDesktop [ ^self runNew: [:app | app openIn: aDesktop] in: aDesktop ]
   ShellTool class >> maxRunning [ ^MaxRunning ]
   ShellTool class >> maxRunning: n [ MaxRunning := n ]
   ShellTool class >> maxBlocks [ ^MaxBlocks ]
@@ -690,7 +690,7 @@ Application subclass: ShellTool [
   openText: aString title: aTitle [
     | e |
     e := TextEditor openIn: desktop.
-    desktop sync: [e setText: aString name: aTitle].
+    e sync: [e setText: aString name: aTitle].
     ^e
   ]
   titleString [ ^'Shell ', number printString, (cwd isNil ifTrue: [''] ifFalse: [' ', cwd]) ]

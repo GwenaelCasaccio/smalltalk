@@ -155,7 +155,7 @@ Application subclass: ChatTool [
             self saveSettings: {h. p asInteger ifNil: [7443]. n}.
             self openIn: aDesktop client: (ChatClient host: h port: (p asInteger ifNil: [7443]) nick: n password: pw)]]]]
   ]
-  ChatTool class >> openIn: aDesktop client: aChatClient [ ^aDesktop sync: [self new openIn: aDesktop client: aChatClient] ]
+  ChatTool class >> openIn: aDesktop client: aChatClient [ ^self runNew: [:app | app openIn: aDesktop client: aChatClient] in: aDesktop ]
   openIn: aDesktop client: aChatClient [
     | right main root |
     self attachTo: aDesktop.
@@ -180,7 +180,7 @@ Application subclass: ChatTool [
     window onClose: [:w | client disconnect. self class tools remove: self ifAbsent: [nil]].
     window focusView: input.
     self class tools add: self.
-    client onEvent: [:e :d | desktop defer: [self event: e data: d]].
+    client onEvent: [:e :d | self post: [self event: e data: d]].
     client trust: [:fp | self askTrust: fp].
     self refresh.
     client connect.
@@ -429,7 +429,7 @@ Clic sur un message : répondre, réagir, voir le fil, copier, message direct ;
     | sem answer |
     sem := Semaphore new.
     answer := false.
-    desktop defer: [desktop confirm: 'Serveur ' , client address , ' inconnu, empreinte ' , (fingerprint copyFrom: 1 to: 16) , '… accepter ?'
+    self post: [desktop confirm: 'Serveur ' , client address , ' inconnu, empreinte ' , (fingerprint copyFrom: 1 to: 16) , '… accepter ?'
       then: [:ok | answer := ok. sem signal]].
     sem waitTimeoutMs: 300000.
     ^answer

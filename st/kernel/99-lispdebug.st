@@ -180,10 +180,10 @@ View subclass: LispDebuggerStatus [
 
 Application subclass: LispDebugger [
   | debuggee window source frames vars output status rows session |
-  LispDebugger class >> openIn: aDesktop on: aDebuggee title: aString [ ^aDesktop sync: [self new openIn: aDesktop on: aDebuggee title: aString] ]
+  LispDebugger class >> openIn: aDesktop on: aDebuggee title: aString [ ^self runNew: [:app | app openIn: aDesktop on: aDebuggee title: aString] in: aDesktop ]
   "fenêtre d'une session gardée (LispSession) : la fermer ne ferme pas la session"
   LispDebugger class >> openIn: aDesktop session: aSession [
-    ^aDesktop sync: [self new setSession: aSession; openIn: aDesktop on: aSession debuggee title: 'Débogueur Lisp : ' , aSession name]
+    ^self runNew: [:app | app setSession: aSession; openIn: aDesktop on: aSession debuggee title: 'Débogueur Lisp : ' , aSession name] in: aDesktop
   ]
   setSession: aSession [ session := aSession ]
   LispDebugger class >> appName [ ^'Débogueur Lisp' ]

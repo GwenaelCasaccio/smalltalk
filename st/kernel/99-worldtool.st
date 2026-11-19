@@ -446,7 +446,7 @@ Application subclass: WorldInspector [
   ]
   WorldInspector class >> defineKeys: k [ super defineKeys: k. k bind: 'Left' to: #back. k bind: 'Backspace' to: #back ]
   WorldInspector class >> inspect: anExpression in: aSession on: aDesktop [
-    ^aDesktop sync: [self new attachTo: aDesktop session: aSession; open: anExpression]
+    ^self runNew: [:app | app attachTo: aDesktop session: aSession; open: anExpression] in: aDesktop
   ]
   attachTo: aDesktop session: aSession [ self attachTo: aDesktop. session := aSession. stack := OrderedCollection new ]
   window [ ^window ]
@@ -567,7 +567,7 @@ Application subclass: WorldTool [
       #('b' #browse) #('l' #editLimits) #('f' #loadFile) #('r' #reset) #('d' #forget) #('?' #help))
       do: [:p | k bind: (p at: 1) to: (p at: 2)]
   ]
-  WorldTool class >> openIn: aDesktop [ ^aDesktop sync: [self new openIn: aDesktop] ]
+  WorldTool class >> openIn: aDesktop [ ^self runNew: [:app | app openIn: aDesktop] in: aDesktop ]
   start [ self openIn: desktop ]
   openIn: aDesktop [
     | right |

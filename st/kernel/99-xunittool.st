@@ -264,7 +264,7 @@ Application subclass: TestRunnerTool [
     TestRunner last: nil.
     r := TestResult new.
     progress total: aSuite size; value: 0.
-    r onEvent: [:ev :x | ev == #finished: ifTrue: [desktop defer: [self noteOutcome: x]]].
+    r onEvent: [:ev :x | ev == #finished: ifTrue: [self post: [self noteOutcome: x]]].
     self updateStatus.
     desktop invalidate.
     job := ToolJob run: [[aSuite run: r] on: UserInterrupt do: [:e | r stopped. e return: r]] in: desktop grace: 0 then: [:res |

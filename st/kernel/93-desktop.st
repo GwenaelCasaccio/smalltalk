@@ -10,7 +10,7 @@ Terminal class extend [
 ]
 
 View subclass: Window [
-  | title content floatBounds focusView capture onKey onClose active desktop menuBlock closeGuard dirtyBlock keymap actions application buffer bufferCanvas |
+  | title content floatBounds focusView capture onKey onClose active desktop menuBlock closeGuard dirtyBlock keymap actions application buffer bufferCanvas needsFull |
   Window class >> on: aView title: aString [ ^self new setContent: aView title: aString ]
   setContent: aView title: aString [
     content := aView.
@@ -62,11 +62,22 @@ View subclass: Window [
   minWidth [ ^12 ]
   minHeight [ ^4 ]
   layout [ content bounds: (Rect x: 0 y: 0 width: (bounds width - 2 max: 0) height: (bounds height - 2 max: 0)) ]
+  "--- processus de l'application : le code des vues y est exécuté (mise en page, focus,
+   événements) ; sans processus (ou si on y est déjà) : tout de suite"
+  isAsync [ ^application notNil and: [application isAsync and: [application process ~~ Processor activeProcess]] ]
+  inApp: aBlock [ ^self isAsync ifTrue: [application post: aBlock] ifFalse: [aBlock value] ]
+  "le bureau fixe les bornes ; la mise en page des vues est faite par l'application"
+  bounds: aRect [
+    bounds := aRect.
+    self isAsync ifTrue: [^application post: [self layout. needsFull := true]].
+    self layout
+  ]
 
   "--- focus"
   isActive [ ^active ]
   active: aBoolean [
     active := aBoolean.
+    self isAsync ifTrue: [^application post: [self focusView isNil ifFalse: [focusView focused: aBoolean]. needsFull := true]].
     self focusView isNil ifFalse: [focusView focused: aBoolean]
   ]
   focusables [ ^content focusableViews ]
@@ -120,14 +131,19 @@ View subclass: Window [
   renderBuffer [
     self hasBufferOfSize ifFalse: [buffer := Screen width: (bounds width max: 1) height: (bounds height max: 1)].
     buffer hideCursor.
+    needsFull := false.
     self drawOn: (self bufferCanvas sub: bounds)
   ]
   "ne redessine que les vues marquées si possible (partialRedraw), sinon toute la fenêtre"
   renderDirty [
-    (self partialRedraw and: [self hasBufferOfSize and: [self drawDirtyOn: self bufferCanvas]]) ifFalse: [self renderBuffer]
+    (needsFull ~~ true and: [self partialRedraw and: [self hasBufferOfSize and: [self drawDirtyOn: self bufferCanvas]]])
+      ifFalse: [self renderBuffer].
+    needsFull := false
   ]
   "recopie le tampon sur l'écran, dans clip ; curseur de la fenêtre active"
   compositeOn: aScreen clip: aRect [
+    "tampon pas encore à la taille de la fenêtre (application occupée) : le reste en blanc"
+    self hasBufferOfSize ifFalse: [aScreen fill: (bounds intersect: aRect) code: 32 attr: 0].
     buffer isNil ifTrue: [^self].
     aScreen blit: buffer x: bounds x y: bounds y clip: aRect.
     (active and: [buffer isCursorShown]) ifTrue: [
@@ -386,13 +402,13 @@ Object subclass: DeferredStream [
   DeferredStream class >> on: aStream desktop: aDesktop [ ^self basicNew setStream: aStream desktop: aDesktop ]
   setStream: aStream desktop: aDesktop [ stream := aStream. desktop := aDesktop ]
   nextPutAll: aString [
-    desktop isUIProcess ifTrue: [^stream nextPutAll: aString].
-    desktop defer: [stream nextPutAll: aString].
+    desktop isCompositor ifTrue: [^stream nextPutAll: aString].
+    desktop deferUI: [stream nextPutAll: aString].
     ^aString
   ]
   nextPut: c [
-    desktop isUIProcess ifTrue: [^stream nextPut: c].
-    desktop defer: [stream nextPut: c].
+    desktop isCompositor ifTrue: [^stream nextPut: c].
+    desktop deferUI: [stream nextPut: c].
     ^c
   ]
   size [ ^stream size ]
@@ -401,8 +417,8 @@ Object subclass: DeferredStream [
   reset [ stream reset ]
   "les autres messages (nl, tab, print:…) sont transmis au flux, par la file hors de l'interface"
   doesNotUnderstand: aMessage [
-    desktop isUIProcess ifTrue: [^stream perform: aMessage selector withArguments: aMessage arguments].
-    desktop defer: [stream perform: aMessage selector withArguments: aMessage arguments].
+    desktop isCompositor ifTrue: [^stream perform: aMessage selector withArguments: aMessage arguments].
+    desktop deferUI: [stream perform: aMessage selector withArguments: aMessage arguments].
     ^nil
   ]
 ]
@@ -414,9 +430,12 @@ Object subclass: DeferredStream [
 "mesures du bureau qui tourne : événements traités et images envoyées au terminal (nombre, durée
  totale et maximale en µs de Delay clock, virtuelle sous les harnais)"
 Object subclass: DesktopStats [
-  | events eventTotal eventMax frames frameTotal frameMax |
+  | events eventTotal eventMax frames frameTotal frameMax loops |
   DesktopStats class >> new [ ^self basicNew reset ]
-  reset [ events := 0. eventTotal := 0. eventMax := 0. frames := 0. frameTotal := 0. frameMax := 0 ]
+  reset [ events := 0. eventTotal := 0. eventMax := 0. frames := 0. frameTotal := 0. frameMax := 0. loops := 0 ]
+  "tours de la boucle du bureau"
+  loops [ ^loops ]
+  noteLoop [ loops := loops + 1 ]
   events [ ^events ]
   eventMicros [ ^eventTotal ]
   eventMaxMicros [ ^eventMax ]
@@ -428,16 +447,24 @@ Object subclass: DesktopStats [
   printOn: aStream [
     aStream nextPutAll: 'events '; print: events; nextPutAll: ' ('; print: eventTotal // 1000; nextPutAll: ' ms, max ';
       print: eventMax // 1000; nextPutAll: ' ms) frames '; print: frames; nextPutAll: ' ('; print: frameTotal // 1000;
-      nextPutAll: ' ms, max '; print: frameMax // 1000; nextPutAll: ' ms)'
+      nextPutAll: ' ms, max '; print: frameMax // 1000; nextPutAll: ' ms) loops '; print: loops
   ]
 ]
 
 View subclass: Desktop [
-  | screen windows opened tiles mode zoomed overlay quit drag message transcript damage seen deferred uiProcess tipView hoverPending hoverArmed hoverSem hoverProc keys applications foreground stats pendingEvent |
+  | screen windows opened tiles mode zoomed overlay quit drag message transcript damage seen deferred uiProcess tipView hoverPending hoverArmed hoverSem hoverProc keys applications foreground stats pendingEvent held lastTarget inputEnded watchdog |
   Current := nil.
   LastStats := nil.
   "durée maximale (µs) d'une suite d'événements traités sans redessiner"
   MaxBatchMicros := 500000.
+  "au-delà (µs), une application occupée ne répond pas : la saisie ne l'attend plus"
+  UnresponsiveMicros := 3000000.
+  "journal des événements (mise au point) : nil, ou une collection où noter #(genre événement fenêtre)"
+  InputLog := nil.
+  Desktop class >> inputLog: aCollection [ InputLog := aCollection ]
+  Desktop class >> inputLog [ ^InputLog ]
+  Desktop class >> unresponsiveMicros [ ^UnresponsiveMicros ]
+  Desktop class >> unresponsiveMicros: us [ UnresponsiveMicros := us ]
   Desktop class >> maxBatchMicros [ ^MaxBatchMicros ]
   "0 : une image après chaque événement (comme avant le regroupement)"
   Desktop class >> maxBatchMicros: us [ MaxBatchMicros := us ]
@@ -449,6 +476,8 @@ View subclass: Desktop [
   Desktop class >> hoverDelay: ms [ HoverDelay := ms ]
   Tools := nil.
   Desktop class >> current [ ^Current ]
+  "priorité du compositeur (au-dessus des applications, userInterruptPriority, et de leurs calculs)"
+  Desktop class >> compositorPriority [ ^6 ]
   "bureau des commandes du shell (edit, outline…) : celui du ShellTool qui les exécute (variable
    #desktop du processus), sinon le bureau qui tourne"
   Desktop class >> forCommands [ ^(Processor activeProcess environment at: #desktop ifAbsent: [nil]) ifNil: [Current] ]
@@ -520,6 +549,7 @@ View subclass: Desktop [
     keys := KeyDispatcher new.
     applications := OrderedCollection new.
     stats := DesktopStats new.
+    held := OrderedCollection new.
     bounds := aScreen bounds
   ]
   stats [ ^stats ]
@@ -558,7 +588,9 @@ View subclass: Desktop [
       v := w knownFocusView.
       (v notNil and: [v keymap notNil]) ifTrue: [r add: (KeyLayer keymap: v keymap owner: v)].
       w hasKeymap ifTrue: [r add: (KeyLayer keymap: w keymap owner: w)].
-      w application isNil ifFalse: [r add: (KeyLayer keymap: w application keymap owner: w application)]].
+      w application isNil ifFalse: [r add: (KeyLayer keymap: w application keymap owner: w application)].
+      "les actions de la vue, de la fenêtre et de l'application sont exécutées par l'application"
+      w isAsync ifTrue: [r do: [:l | l application: w application]]].
     r add: (KeyLayer keymap: self keymap owner: self).
     ^r
   ]
@@ -572,29 +604,82 @@ View subclass: Desktop [
   overlay [ ^overlay ]
   message [ ^message ]
   message: aString [
-    self isUIProcess ifFalse: [^self defer: [self message: aString]].
+    self isCompositor ifFalse: [^self deferUI: [self message: aString]].
     message := aString. damage := #all
   ]
 
-  "--- processus"
+  "--- processus : le compositeur (processus du bureau, priorité 6) tient les fenêtres, les menus,
+   les invites, la barre d'état et compose l'écran ; chaque application a son processus
+   (priorité 5) pour son propre code. Le compositeur n'attend jamais une application : il lui poste
+   du travail (Application>>post:) ; une application peut attendre le compositeur (syncUI:)."
   uiProcess [ ^uiProcess ]
-  "vrai dans le processus de l'interface (ou si le bureau ne tourne pas : tests)"
-  isUIProcess [ ^uiProcess isNil or: [uiProcess == Processor activeProcess] ]
-  "aBlock sera exécuté par l'interface, au prochain tour de sa boucle (tout de suite si le bureau
+  isRunning [ ^uiProcess notNil ]
+  "vrai dans le compositeur (ou si le bureau ne tourne pas : tests)"
+  isCompositor [ ^uiProcess isNil or: [uiProcess == Processor activeProcess] ]
+  "vrai dans un processus d'interface : le compositeur, ou le processus d'une application"
+  isUIProcess [
+    | app |
+    self isCompositor ifTrue: [^true].
+    app := Application current.
+    ^app notNil and: [app process == Processor activeProcess]
+  ]
+  "aBlock sera exécuté par le compositeur, au prochain tour de sa boucle (tout de suite si le bureau
    ne tourne pas : tests)"
-  defer: aBlock [
+  deferUI: aBlock [
     uiProcess isNil ifTrue: [^aBlock value].
     deferred nextPut: aBlock.
     Terminal wakeUp
   ]
-  "exécute aBlock dans l'interface et renvoie sa valeur (directement si on y est déjà)"
-  sync: aBlock [
+  "exécute aBlock dans le compositeur et renvoie sa valeur (directement si on y est déjà)"
+  syncUI: aBlock [
     | done r |
-    self isUIProcess ifTrue: [^aBlock value].
+    self isCompositor ifTrue: [^aBlock value].
     done := Semaphore new.
-    self defer: [[r := aBlock value] ensure: [done signal]].
+    self deferUI: [[r := aBlock value] ensure: [done signal]].
     done wait.
     ^r
+  ]
+  "aBlock exécuté « par l'interface » : par l'application de l'appelant (son processus, ou un calcul
+   qu'elle a lancé : ToolJob, minuterie, client réseau…) si elle a un processus, sinon par le
+   compositeur"
+  defer: aBlock [
+    | app |
+    app := Application current.
+    (app notNil and: [app isAsync]) ifTrue: [^app post: aBlock].
+    ^self deferUI: aBlock
+  ]
+  sync: aBlock [
+    | app |
+    app := Application current.
+    (app notNil and: [app isAsync]) ifTrue: [^app sync: aBlock].
+    ^self syncUI: aBlock
+  ]
+  "une application a redessiné ses fenêtres : recomposer l'écran"
+  noteRendered [
+    InputLog isNil ifFalse: [InputLog add: {#rendered. Delay clock. damage}].
+    damage isNil ifTrue: [damage := #composite]. Terminal wakeUp ]
+  "exécute une action pour sa cible (dans le processus de l'application cible s'il y en a un) ;
+   vrai si elle est active"
+  run: anAction for: aTarget [
+    ((aTarget isKindOf: Application) and: [aTarget isAsync]) ifFalse: [^anAction runFor: aTarget].
+    (anAction isEnabledFor: aTarget) ifFalse: [^false].
+    aTarget post: [anAction runFor: aTarget].
+    ^true
+  ]
+  "entrées de menu (libellé -> bloc, sous-menus) dont les blocs sont exécutés par l'application"
+  entries: aCollection forApp: anApp [
+    (anApp isNil or: [anApp isAsync not]) ifTrue: [^aCollection].
+    ^aCollection collect: [:e |
+      (e value isArray)
+        ifTrue: [e key -> (self entries: e value forApp: anApp) asArray]
+        ifFalse: [(e value isKindOf: BlockClosure) ifTrue: [e key -> [anApp post: e value]] ifFalse: [e]]]
+  ]
+  "bloc d'une invite / d'un dialogue de l'appelant : exécuté par son application"
+  appBlock: aBlock [
+    | app |
+    app := Application current.
+    (app isNil or: [app isAsync not]) ifTrue: [^aBlock].
+    ^[:x | app post: [aBlock value: x]]
   ]
   "exécute les blocs en attente ; une erreur est affichée dans la barre d'état"
   runDeferred [
@@ -619,7 +704,7 @@ View subclass: Desktop [
   opened [ ^opened ]
 
   "--- fenêtres"
-  open: aView title: aString [ ^self sync: [self addWindow: (Window on: aView title: aString)] ]
+  open: aView title: aString [ ^self syncUI: [self addWindow: (Window on: aView title: aString)] ]
   addWindow: w [
     | a n fb prev |
     prev := self active.
@@ -637,20 +722,22 @@ View subclass: Desktop [
   ]
   "ferme w, après sa garde éventuelle (confirmation)"
   close: w [
-    self isUIProcess ifFalse: [^self sync: [self close: w]].
+    self isCompositor ifFalse: [^self syncUI: [self close: w]].
     (windows includes: w) ifFalse: [^self].
     w closeGuard isNil ifTrue: [^self forceClose: w].
-    w closeGuard value: [self forceClose: w]
+    "la garde est du code de l'application (confirmation…)"
+    w inApp: [w closeGuard value: [self forceClose: w]]
   ]
   forceClose: w [
-    self isUIProcess ifFalse: [^self sync: [self forceClose: w]].
+    | app |
+    self isCompositor ifFalse: [^self syncUI: [self forceClose: w]].
     (windows includes: w) ifFalse: [^self].
     windows remove: w.
     opened remove: w.
     self tileRemove: w.
     w active: false.
-    w closed.
-    w application isNil ifFalse: [w application appWindowClosed: w].
+    app := w application.
+    w inApp: [w closed. app isNil ifFalse: [app appWindowClosed: w]].
     windows isEmpty ifTrue: [zoomed := false].
     self activate: self active.
     self relayout.
@@ -659,6 +746,7 @@ View subclass: Desktop [
   closeAll [ windows asArray do: [:w | self close: w] ]
   "met w au premier plan et lui donne le focus"
   activate: w [
+    self isCompositor ifFalse: [^self syncUI: [self activate: w]].
     damage := #all.
     windows do: [:x | x active: false].
     w isNil ifTrue: [^self].
@@ -695,6 +783,7 @@ View subclass: Desktop [
   "--- disposition"
   relayout [
     | a |
+    self isCompositor ifFalse: [^self syncUI: [self relayout]].
     damage := #all.
     a := self area.
     (zoomed and: [self active notNil]) ifTrue: [^self active bounds: a].
@@ -702,9 +791,9 @@ View subclass: Desktop [
       ifTrue: [tiles isNil ifFalse: [tiles layoutIn: a]]
       ifFalse: [windows do: [:w | w floatBounds: (self clampFloat: w floatBounds). w bounds: w floatBounds]]
   ]
-  mode: aSymbol [ mode := aSymbol. zoomed := false. self relayout ]
+  mode: aSymbol [ self isCompositor ifFalse: [^self syncUI: [self mode: aSymbol]]. mode := aSymbol. zoomed := false. self relayout ]
   toggleMode [ self mode: (mode == #floating ifTrue: [#tiling] ifFalse: [#floating]) ]
-  toggleZoom [ zoomed := zoomed not. self relayout ]
+  toggleZoom [ self isCompositor ifFalse: [^self syncUI: [self toggleZoom]]. zoomed := zoomed not. self relayout ]
   "insère w dans l'arbre à côté de la fenêtre prev (découpe selon sa plus grande dimension)"
   tileInsert: w after: prev [
     | leaf old o split p i |
@@ -832,7 +921,8 @@ View subclass: Desktop [
   "choix d'une touche parmi keys (String) : aBlock reçoit la lettre (minuscule)"
   choose: aLabel keys: keys then: aBlock [ self openPrompt: (PromptBox choose: aLabel keys: keys) then: aBlock ]
   openPrompt: aPromptBox then: aBlock [
-    self isUIProcess ifFalse: [^self defer: [self openPrompt: aPromptBox then: aBlock]].
+    | b |
+    self isCompositor ifFalse: [b := self appBlock: aBlock. ^self deferUI: [self openPrompt: aPromptBox then: b]].
     damage := #all.
     overlay := aPromptBox.
     overlay bounds: (Rect x: 0 y: (screen height - 1 max: 0) width: screen width height: 1).
@@ -842,6 +932,9 @@ View subclass: Desktop [
       answer isNil ifFalse: [aBlock value: answer]]
   ]
   openMenu: entries atX: x y: y [
+    | app |
+    app := Application current.
+    self isCompositor ifFalse: [^self deferUI: [self openMenu: (self entries: entries forApp: app) atX: x y: y]].
     damage := #all.
     overlay := PopupMenu entries: entries.
     overlay fitAtX: x y: y in: screen bounds.
@@ -908,7 +1001,11 @@ Alt-R : tourner la découpe (pavage)   clic droit : menu contextuel'
     windows do: [:w | self composite: w in: a]
   ]
   composite: w in: anArea [
-    w renderBuffer.
+    "une fenêtre d'une application qui a son processus : son dernier tampon (elle le redessine
+     elle-même) ; la toute première fois, elle est priée de le dessiner"
+    w isAsync
+      ifTrue: [w buffer isNil ifTrue: [w application post: [w renderDirty. self noteRendered]]]
+      ifFalse: [w renderBuffer].
     w compositeOn: screen clip: anArea
   ]
   "dessine et envoie au terminal"
@@ -921,10 +1018,11 @@ Alt-R : tourner la découpe (pavage)   clic droit : menu contextuel'
   drawDamaged [
     | w |
     transcript size = seen ifFalse: [seen := transcript size. damage := #all].
-    "survol sans changement : rien à redessiner"
+    "survol sans changement, ou réveil sans rien de neuf : rien à redessiner"
     damage == #none ifTrue: [damage := nil. ^self].
+    damage isNil ifTrue: [^self].
     w := self active.
-    (damage == #active and: [w notNil and: [overlay isNil]])
+    (damage == #active and: [w notNil and: [overlay isNil and: [w isAsync not]]])
       ifTrue: [
         screen hideCursor.
         w renderDirty.
@@ -953,6 +1051,7 @@ Alt-R : tourner la découpe (pavage)   clic droit : menu contextuel'
         keys lastMessage isNil ifFalse: [message := keys lastMessage].
         ^true]].
     self active isNil ifTrue: [^false].
+    self active isAsync ifTrue: [| w | w := self active. w application post: [w handleKey: ev]. ^true].
     damage isNil ifTrue: [damage := #active].
     ^self active handleKey: ev
   ]
@@ -978,12 +1077,20 @@ Alt-R : tourner la découpe (pavage)   clic droit : menu contextuel'
     w isNil ifTrue: [^false].
     w == self active ifFalse: [damage := #all].
     (damage isNil and: [w == self active]) ifTrue: [damage := #active].
-    m isWheel ifTrue: [^w handleMouse: (m translatedX: w bounds x negated y: w bounds y negated)].
+    m isWheel ifTrue: [^self deliverMouse: m to: w].
     lx := m x - w bounds x. ly := m y - w bounds y.
     m isPress ifTrue: [
       w == self active ifFalse: [self activate: w].
       "clic droit : la vue le reçoit d'abord (ex. sélection de l'élément visé), puis le menu"
       m isRight ifTrue: [
+        w isAsync ifTrue: [| app |
+          app := w application.
+          app post: [| e |
+            w handleMouse: (m translatedX: w bounds x negated y: w bounds y negated).
+            w releaseCapture.
+            e := self entries: w menuEntries forApp: app.
+            self deferUI: [self openMenu: e atX: m x y: m y]].
+          ^true].
         w handleMouse: (m translatedX: w bounds x negated y: w bounds y negated).
         w releaseCapture.
         self openMenu: w menuEntries atX: m x y: m y. ^true].
@@ -995,7 +1102,14 @@ Alt-R : tourner la découpe (pavage)   clic droit : menu contextuel'
       (m isLeft and: [mode == #tiling and: [zoomed not and: [w isFrameX: lx y: ly]]]) ifTrue: [
         b := self tileBoundaryAtX: m x y: m y.
         b isNil ifFalse: [drag := Array with: #tile with: (b at: 1) with: (b at: 2) with: 0. ^true]]].
-    ^w handleMouse: (m translatedX: w bounds x negated y: w bounds y negated)
+    ^self deliverMouse: m to: w
+  ]
+  "un événement de souris pour le contenu de w (dans le processus de son application)"
+  deliverMouse: m to: w [
+    | lm |
+    lm := m translatedX: w bounds x negated y: w bounds y negated.
+    w isAsync ifTrue: [w application post: [w handleMouse: lm]. ^true].
+    ^w handleMouse: lm
   ]
   "--- survol : la vue sous le pointeur (wantsHover) reçoit hoverX:y: une fois le pointeur posé
    (HoverDelay) ; la bulle disparaît dès qu'il quitte la vue, à une touche ou un clic"
@@ -1012,9 +1126,13 @@ Alt-R : tourner la découpe (pavage)   clic droit : menu contextuel'
     ^true
   ]
   hideHoverTip [
+    | v w |
     tipView isNil ifTrue: [^self].
-    tipView hideTip ifTrue: [damage := #all].
-    tipView := nil
+    v := tipView.
+    tipView := nil.
+    w := v enclosingWindow.
+    (w notNil and: [w isAsync]) ifTrue: [^w application post: [v hideTip]].
+    v hideTip ifTrue: [damage := #all]
   ]
   tipView [ ^tipView ]
   scheduleHover: h [
@@ -1031,13 +1149,18 @@ Alt-R : tourner la découpe (pavage)   clic droit : menu contextuel'
       hoverSem wait.
       [h := hoverPending. (Delay forMilliseconds: HoverDelay) wait. hoverPending == h] whileFalse.
       hoverArmed := false.
-      (quit or: [h isNil]) ifFalse: [self defer: [hoverPending == h ifTrue: [self applyHover: h]]]]
+      (quit or: [h isNil]) ifFalse: [self deferUI: [hoverPending == h ifTrue: [self applyHover: h]]]]
   ]
   applyHover: h [
-    | v |
-    (windows includes: (h at: 1)) ifFalse: [^self].
+    | v w |
+    w := h at: 1.
+    (windows includes: w) ifFalse: [^self].
     v := h at: 2.
     (tipView notNil and: [tipView ~~ v]) ifTrue: [self hideHoverTip].
+    w isAsync ifTrue: [
+      ^w application post: [
+        v hoverX: (h at: 3) y: (h at: 4).
+        self deferUI: [tipView := v tip isNil ifTrue: [nil] ifFalse: [v]]]].
     (v hoverX: (h at: 3) y: (h at: 4)) ifTrue: [damage := #all].
     tipView := v tip isNil ifTrue: [nil] ifFalse: [v]
   ]
@@ -1128,6 +1251,7 @@ Alt-R : tourner la découpe (pavage)   clic droit : menu contextuel'
    touches suivantes vont au REPL)."
   dispatchPending: first [
     | ev start t next |
+    first < 0 ifTrue: [^self endOfInput: first].
     ev := first.
     start := Delay clock.
     [(self isPlainMove: ev) and: [Terminal primInputReady]] whileTrue: [
@@ -1138,13 +1262,105 @@ Alt-R : tourner la découpe (pavage)   clic droit : menu contextuel'
      (quit or: [(Delay clock - start) >= MaxBatchMicros or: [Terminal primInputReady not]]) ifTrue: [^self].
      next := Terminal primReadEvent.
      next = ev] whileTrue.
+    next < 0 ifTrue: [^self endOfInput: next].
     pendingEvent := next
   ]
+  log: aSymbol event: ev [
+    InputLog isNil ifFalse: [InputLog add: {aSymbol. Delay clock. ev \\ 16777216. self active isNil ifTrue: [nil] ifFalse: [self active title].
+      (lastTarget isNil ifTrue: [nil] ifFalse: [lastTarget busyState]). self inputBlocked.
+      (self activeApplication isNil ifTrue: [nil] ifFalse: [self activeApplication busyState])}]
+  ]
+  "fin de l'entrée : quitter, après ce qui est gardé pour une application occupée"
+  endOfInput: ev [
+    inputEnded := true.
+    (held isEmpty and: [self inputBlocked not]) ifTrue: [^quit := true].
+    held add: ev
+  ]
   dispatchOne: ev [
-    | t |
+    self log: #in event: ev.
+    (self shouldHold: ev) ifTrue: [^held add: ev].
+    "un événement du bureau qui passe devant ce qui est gardé (application qui ne répond pas)"
+    self deliver: ev overtaking: held notEmpty
+  ]
+  deliver: ev [ ^self deliver: ev overtaking: false ]
+  deliver: ev overtaking: overtaking [
+    | t app comp |
+    self log: #deliver event: ev.
+    ev < 0 ifTrue: [^quit := true].
     t := Delay clock.
+    app := self activeApplication.
+    comp := self isCompositorEvent: ev.
     self dispatch: ev.
+    comp
+      ifTrue: [
+        "l'utilisateur est passé à une autre application (clic, F8…) : on ne l'attend plus, et ce
+         qui était gardé pour elle est abandonné"
+        self activeApplication ~~ app ifTrue: [
+          (overtaking and: [held notEmpty]) ifTrue: [
+            message := held size printString , ' événement(s) abandonné(s) : ' , (lastTarget isNil ifTrue: ['?'] ifFalse: [lastTarget appName]) , ' était occupée'.
+            damage := #all.
+            held := OrderedCollection new].
+          lastTarget := nil]]
+      ifFalse: [
+        "l'application qui a reçu l'événement (elle peut ouvrir une fenêtre, changer le focus…)"
+        (app notNil and: [app isAsync]) ifTrue: [lastTarget := app]].
     stats noteEvent: Delay clock - t
+  ]
+  "--- saisie d'avance : tant que l'application de la fenêtre active est occupée, les événements qui
+   lui reviennent sont gardés, puis distribués dans l'ordre quand elle est libre, à la fenêtre alors
+   active (comme une interface qui traite les touches une à une : une touche tapée pendant
+   l'ouverture d'une fenêtre va à cette fenêtre) ; ceux du bureau (ses raccourcis, la barre du
+   haut, les cadres, une autre fenêtre) passent tout de suite : le bureau reste utilisable"
+  held [ ^held ]
+  activeAppBusy [ | w | w := self active. ^w notNil and: [w isAsync and: [w application isBusy]] ]
+  "la dernière application servie travaille encore"
+  lastTargetBusy [ ^lastTarget notNil and: [lastTarget isAsync and: [lastTarget isBusy]] ]
+  inputBlocked [ ^self activeAppBusy or: [self lastTargetBusy] ]
+  "depuis combien de temps (µs) l'application qui bloque la saisie travaille sur son bloc en cours"
+  blockedMicros [
+    | w a b |
+    a := 0. b := 0.
+    w := self active.
+    (w notNil and: [w isAsync and: [w application isBusy]]) ifTrue: [a := w application busyMicros].
+    self lastTargetBusy ifTrue: [b := lastTarget busyMicros].
+    ^a max: b
+  ]
+  "tout reste dans l'ordre ; seuls les événements du bureau passent devant une application qui ne
+   répond pas (occupée depuis UnresponsiveMicros)"
+  shouldHold: ev [
+    (held isEmpty and: [self inputBlocked not]) ifTrue: [^false].
+    self inputBlocked ifFalse: [^true].
+    ^(self blockedMicros >= UnresponsiveMicros and: [self isCompositorEvent: ev]) not
+  ]
+  isCompositorEvent: ev [
+    | m w lx ly |
+    "un menu, une invite ou le lanceur du bureau ouverts : tout leur revient"
+    overlay notNil ifTrue: [^true].
+    (Key isMouse: ev) ifFalse: [^(self keymap lookup: (KeyChord fromEvent: ev)) notNil].
+    m := MouseEvent from: ev.
+    (drag notNil or: [m y = 0]) ifTrue: [^true].
+    w := self windowAtX: m x y: m y.
+    (w isNil or: [w ~~ self active]) ifTrue: [^true].
+    lx := m x - w bounds x. ly := m y - w bounds y.
+    ^m isPress and: [(w isCloseX: lx y: ly) or: [(w isTitleX: lx y: ly) or: [(w isCornerX: lx y: ly) or: [w isFrameX: lx y: ly]]]]
+  ]
+  "un événement gardé par tour de boucle (une image par événement, comme sans file) ; devant une
+   application qui ne répond plus, ceux du bureau en tête de file passent"
+  drainHeld [ self canDrain ifTrue: [self deliver: held removeFirst] ]
+  canDrain [
+    held isEmpty ifTrue: [^false].
+    self inputBlocked ifFalse: [^true].
+    ^self blockedMicros >= UnresponsiveMicros and: [self isCompositorEvent: held first]
+  ]
+  "garde : réveille le compositeur toutes les 250 ms tant que des événements attendent (une
+   application peut cesser de répondre sans que rien d'autre ne le réveille)"
+  watchdogLoop [
+    [quit] whileFalse: [
+      (Delay forMilliseconds: 250) wait.
+      "une application qui ne répond plus passe à la priorité des calculs : elle partage le
+       processeur avec eux au lieu de le prendre"
+      applications do: [:a | (a isBusy and: [a busyMicros >= UnresponsiveMicros]) ifTrue: [a demote]].
+      held isEmpty ifFalse: [Terminal wakeUp]]
   ]
   isPlainMove: ev [ ^(Key isMouse: ev) and: [(MouseEvent from: ev) isMove] ]
   run [
@@ -1153,15 +1369,26 @@ Alt-R : tourner la découpe (pavage)   clic droit : menu contextuel'
     Current := self.
     uiProcess := Processor activeProcess.
     prio := uiProcess priority.
-    uiProcess priority: Processor userInterruptPriority.
+    uiProcess priority: Desktop compositorPriority.
     uiProcess environment at: #interface put: true.
     slice := Processor timeSlice: Processor defaultTimeSlice.
     "SIGINT hors d'une évaluation (kill -INT) : message, puis le bureau continue là où il était"
     fallback := UserInterrupt fallback: [:e | self message: 'Interrupted'. nil].
     "raccourcis de l'utilisateur (~/.st/keys.st), une fois par lancement du bureau"
     (Keymap loadUserBindings) ifNotNil: [:err | message := 'keys.st : ' , err].
+    "les applications déjà là prennent leur processus"
+    applications do: [:a | a startProcess].
+    watchdog := [self watchdogLoop] forkAt: Desktop compositorPriority + 1.
+    watchdog name: 'garde du bureau'.
     ^[Transcript redirectTo: transcript during: [self loop]]
       ensure: [
+        watchdog isNil ifFalse: [watchdog terminate. watchdog := nil].
+        InputLog isNil ifFalse: [
+          Process allProcesses do: [:p | | c n |
+            InputLog add: {#process. p name. p priority}.
+            c := p == Processor activeProcess ifTrue: [nil] ifFalse: [p frameContext]. n := 0.
+            [c notNil and: [n < 25]] whileTrue: [InputLog add: {#frame. c label}. c := c sender. n := n + 1]]].
+        applications do: [:a | a stopProcess].
         LastStats := stats.
         Current := old.
         UserInterrupt fallback: fallback.
@@ -1178,17 +1405,24 @@ Alt-R : tourner la découpe (pavage)   clic droit : menu contextuel'
     [screen invalidate.
      damage := #all.
      [quit] whileFalse: [| ev t |
+       stats noteLoop.
+       InputLog isNil ifFalse: [InputLog add: {#loop. Delay clock. held size}].
        self runDeferred.
+       self drainHeld.
        self checkResize.
        t := Delay clock.
        self refresh.
        stats noteFrame: Delay clock - t.
-       "un signal (SIGWINCH…) réveille l'attente : on refait un tour (taille relue, redessin)"
-       pendingEvent isNil
-         ifTrue: [ev := Terminal readEventOrSignal]
-         ifFalse: [ev := pendingEvent. pendingEvent := nil].
-       ev = Key signal ifFalse: [
-         ev < 0 ifTrue: [quit := true] ifFalse: [self dispatchPending: ev]]]]
+       "un signal (SIGWINCH…) réveille l'attente : on refait un tour (taille relue, redessin) ; fin de
+        l'entrée gardée derrière une application occupée : on la laisse finir"
+       self canDrain ifFalse: [
+       inputEnded == true
+         ifTrue: [quit ifFalse: [(Delay forMilliseconds: 10) wait]]
+         ifFalse: [
+           pendingEvent isNil
+             ifTrue: [ev := Terminal readEventOrSignal]
+             ifFalse: [ev := pendingEvent. pendingEvent := nil].
+           ev = Key signal ifFalse: [self dispatchPending: ev]]]]]
       ensure: [
         hoverProc isNil ifFalse: [hoverProc terminate. hoverProc := nil].
         Terminal write: Ansi mouseOff, Ansi showCursor, Ansi altScreenOff.

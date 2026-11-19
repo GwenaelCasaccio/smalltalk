@@ -314,7 +314,7 @@ Application subclass: AgendaTool [
   AgendaTool class >> views [ ^Views ifNil: [Views := OrderedCollection new add: AgendaWeekView new; add: AgendaTodoView new; add: AgendaDoneView new; add: AgendaTagView new; yourself] ]
   AgendaTool class >> addView: anAgendaView [ self views add: anAgendaView ]
   "source : bloc qui (re)construit l'agenda"
-  AgendaTool class >> openIn: aDesktop source: aBlock title: aString [ ^aDesktop sync: [self new openIn: aDesktop source: aBlock title: aString] ]
+  AgendaTool class >> openIn: aDesktop source: aBlock title: aString [ ^self runNew: [:app | app openIn: aDesktop source: aBlock title: aString] in: aDesktop ]
   AgendaTool class >> openIn: aDesktop directory: aDir [
     | d |
     d := Fs absolute: aDir.

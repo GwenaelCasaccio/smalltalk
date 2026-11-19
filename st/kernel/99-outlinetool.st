@@ -411,12 +411,12 @@ Application subclass: OutlineTool [
     ^k
   ]
   OutlineTool class >> openIn: aDesktop [ ^self openIn: aDesktop outline: (Outline title: 'Sans titre') ]
-  OutlineTool class >> openIn: aDesktop outline: anOutline [ ^aDesktop sync: [self new openIn: aDesktop outline: anOutline] ]
+  OutlineTool class >> openIn: aDesktop outline: anOutline [ ^self runNew: [:app | app openIn: aDesktop outline: anOutline] in: aDesktop ]
   "chemin relatif au répertoire courant du processus appelant ; un fichier absent donne un plan vide"
   OutlineTool class >> openIn: aDesktop file: aPath [
     | p |
     p := Fs absolute: aPath.
-    ^aDesktop sync: [(self new openIn: aDesktop outline: (Outline title: 'Sans titre')) loadFile: p; yourself]
+    ^self runNew: [:app | (app openIn: aDesktop outline: (Outline title: 'Sans titre')) loadFile: p; yourself] in: aDesktop
   ]
   openIn: aDesktop outline: anOutline [
     self attachTo: aDesktop.

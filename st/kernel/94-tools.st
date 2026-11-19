@@ -159,7 +159,7 @@ Application subclass: Workspace [
   "variables de la session affectées dans ce Workspace (noms)"
   variables [ ^vars ifNil: [vars := OrderedCollection new] ]
   Workspace class >> openIn: aDesktop [ ^self openIn: aDesktop text: '' ]
-  Workspace class >> openIn: aDesktop text: aString [ ^aDesktop sync: [self new openIn: aDesktop text: aString] ]
+  Workspace class >> openIn: aDesktop text: aString [ ^self runNew: [:app | app openIn: aDesktop text: aString] in: aDesktop ]
   openIn: aDesktop text: aString [
     | split |
     self attachTo: aDesktop.
@@ -298,7 +298,7 @@ Application subclass: Inspector [
   fieldLabel: anAssociation [ ^anAssociation key ]
   fieldText: anAssociation [ ^ToolEval print: anAssociation value ]
   toggleInferredTypes [ ]
-  Inspector class >> inspect: anObject in: aDesktop [ ^aDesktop sync: [self new attachTo: aDesktop; setStack; open: anObject] ]
+  Inspector class >> inspect: anObject in: aDesktop [ ^self runNew: [:app | app attachTo: aDesktop; setStack; open: anObject] in: aDesktop ]
   setStack [ stack := OrderedCollection new ]
   object [ ^object ]
   window [ ^window ]
@@ -392,7 +392,7 @@ Application subclass: MethodList [
   ]
   "notes : Dictionary miroir de méthode -> textes, affichés après la méthode (problèmes d'un modèle)"
   MethodList class >> openIn: aDesktop title: aString methods: aCollection notes: aDictionary [
-    ^aDesktop sync: [(self new setNotes: aDictionary) openIn: aDesktop title: aString methods: aCollection]
+    ^self runNew: [:app | (app setNotes: aDictionary) openIn: aDesktop title: aString methods: aCollection] in: aDesktop
   ]
   setNotes: aDictionary [ notes := aDictionary ]
   noteFor: m [

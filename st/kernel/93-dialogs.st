@@ -280,7 +280,11 @@ Dialog subclass: ProgressDialog [
   value: n [ self ui: [bar value: n] ]
   total: n [ self ui: [bar total: n] ]
   label: aString [ self ui: [status text: aString] ]
-  ui: aBlock [ (window isNil or: [window desktop isNil]) ifTrue: [aBlock value] ifFalse: [window desktop defer: aBlock] ]
+  ui: aBlock [
+    (window isNil or: [window desktop isNil]) ifTrue: [^aBlock value].
+    window application isNil ifTrue: [^window desktop deferUI: aBlock].
+    window application post: aBlock
+  ]
   "lance aBlock (reçoit le dialogue) dans un processus de calcul"
   run: aBlock [
     process := [| r |

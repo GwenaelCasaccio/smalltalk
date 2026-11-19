@@ -44,7 +44,7 @@ Application subclass: DbTool [
   DbTool class >> launchIn: aDesktop [
     aDesktop chooseDirectory: 'Base objet (répertoire)' initial: Fs cwd then: [:p | self openIn: aDesktop dir: p]
   ]
-  DbTool class >> openIn: aDesktop dir: aPath [ ^aDesktop sync: [self new openIn: aDesktop dir: (Fs absolute: aPath)] ]
+  DbTool class >> openIn: aDesktop dir: aPath [ ^self runNew: [:app | app openIn: aDesktop dir: (Fs absolute: aPath)] in: aDesktop ]
   openIn: aDesktop dir: aPath [
     self attachTo: aDesktop.
     dir := aPath.

@@ -84,7 +84,7 @@ Object subclass: CodeNavigation [
     c := self classNamed: aString.
     c isNil ifTrue: [^aDesktop message: 'Pas une classe : ' , aString].
     b := Browser openIn: aDesktop.
-    aDesktop sync: [b selectClass: c].
+    b sync: [b selectClass: c].
     ^b
   ]
   CodeNavigation class >> implementorsOf: aString in: aDesktop [

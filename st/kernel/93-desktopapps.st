@@ -37,7 +37,7 @@ Object subclass: AppDescriptor [
 ]
 
 Object subclass: Application [
-  | desktop windows state cachedKeymap cachedActions |
+  | desktop windows state cachedKeymap cachedActions process inbox busySince renderPending |
   Registry := nil.
   ClassActions := nil.
   MenuBars := nil.
@@ -91,13 +91,103 @@ Object subclass: Application [
   "lance l'application sur aDesktop (ou ramène l'instance existante d'une application à instance
    unique) ; rend l'application"
   Application class >> launchIn: aDesktop [
-    ^aDesktop sync: [| app |
+    ^aDesktop syncUI: [| app |
       app := self isSingleInstance ifTrue: [aDesktop applicationOfClass: self] ifFalse: [nil].
       app isNil
         ifTrue: [app := self new. app attachTo: aDesktop. app start]
         ifFalse: [app bringToFront].
       app]
   ]
+  "crée une application, la rattache au bureau (son processus démarre s'il tourne), puis exécute
+   aBlock (reçoit l'application) dans son processus et rend sa valeur : l'ouverture d'un outil, le
+   chargement de son fichier, les calculs qu'elle lance appartiennent ainsi à l'outil, même quand
+   l'ouverture est demandée par une autre application (commande d'un shell, Inspect it…)"
+  Application class >> runNew: aBlock in: aDesktop [
+    | app |
+    app := self new.
+    app attachTo: aDesktop.
+    ^app sync: [aBlock value: app]
+  ]
+  "application du processus courant (son processus, ou un calcul qu'elle a lancé), nil sinon"
+  Application class >> current [ ^Processor activeProcess environment at: #application ifAbsent: [nil] ]
+
+  "--- processus de l'application (bureau qui tourne : Desktop>>run) : une file de blocs (post:),
+   exécutés un à un ; après chaque série, ses fenêtres sont redessinées dans leurs tampons et le
+   bureau recompose l'écran. Le bureau (compositeur) ne fait que poster : une application occupée
+   ne bloque qu'elle-même. Sans bureau qui tourne (tests : Desktop on:), pas de processus : tout
+   est exécuté tout de suite, comme avant."
+  isAsync [ ^process notNil ]
+  process [ ^process ]
+  "début (µs, Delay clock) du bloc en cours, nil au repos"
+  busySince [ ^busySince ]
+  "occupée : un bloc en cours ou en attente"
+  isBusy [ ^process notNil and: [busySince notNil or: [renderPending == true or: [inbox isEmpty not]]] ]
+  busyState [ ^{self appName. busySince. renderPending. inbox isNil ifTrue: [nil] ifFalse: [inbox size]} ]
+  "depuis combien de temps (µs) le bloc en cours tourne (0 au repos ou en attente)"
+  busyMicros [ ^busySince isNil ifTrue: [0] ifFalse: [Delay clock - busySince] ]
+  startProcess [
+    (process notNil or: [desktop isNil or: [desktop isRunning not]]) ifTrue: [^self].
+    Desktop inputLog isNil ifFalse: [Desktop inputLog add: {#start. self appName. Delay clock}].
+    inbox := SharedQueue new.
+    process := [self appLoop] newProcess.
+    process priority: Processor userInterruptPriority.
+    process environment at: #interface put: true; at: #application put: self.
+    process name: self appName.
+    process resume
+  ]
+  "rétrogradée par la garde du bureau (ne répond plus) : priorité des calculs jusqu'au bloc suivant"
+  demote [
+    | p |
+    p := process.
+    (p notNil and: [p priority > Processor userSchedulingPriority]) ifTrue: [p priority: Processor userSchedulingPriority]
+  ]
+  stopProcess [
+    | p |
+    p := process.
+    process := nil.
+    (p notNil and: [p ~~ Processor activeProcess]) ifTrue: [p terminate]
+  ]
+  appLoop [
+    | me |
+    me := Processor activeProcess.
+    [process == me] whileTrue: [
+      self runPosted: inbox next.
+      (process == me and: [renderPending == true]) ifTrue: [self renderWindows]]
+  ]
+  "un bloc ; s'il n'y a rien derrière, ses fenêtres seront redessinées : elle reste occupée jusque-là
+   (la saisie gardée attend leur image)"
+  runPosted: aBlock [
+    busySince := Delay clock.
+    process priority = Processor userInterruptPriority ifFalse: [process priority: Processor userInterruptPriority].
+    Desktop inputLog isNil ifFalse: [Desktop inputLog add: {#run. self appName. busySince. aBlock printString}].
+    [aBlock value] on: Error do: [:e | desktop message: 'Erreur : ' , e messageText. e return: nil].
+    inbox isEmpty ifTrue: [renderPending := true].
+    busySince := nil
+  ]
+  "aBlock sera exécuté par le processus de l'application, après ce qui est déjà en file (sans
+   processus : tout de suite)"
+  post: aBlock [
+    process isNil ifTrue: [^aBlock value].
+    inbox nextPut: aBlock.
+    ^nil
+  ]
+  "exécute aBlock dans le processus de l'application et rend sa valeur (directement si on y est)"
+  sync: aBlock [
+    | done r |
+    (process isNil or: [process == Processor activeProcess]) ifTrue: [^aBlock value].
+    done := Semaphore new.
+    inbox nextPut: [[r := aBlock value] ensure: [done signal]].
+    done wait.
+    ^r
+  ]
+  "fenêtres redessinées dans leurs tampons, puis le bureau recompose"
+  renderWindows [
+    windows do: [:w | w renderDirty].
+    "libre avant de prévenir : le bureau, plus prioritaire, passe devant aussitôt"
+    renderPending := false.
+    desktop noteRendered
+  ]
+
   "--- instance"
   setDesktop: aDesktop [ desktop := aDesktop. windows := OrderedCollection new. state := #starting ]
   "rattache l'application à aDesktop (une fois) : les outils ouverts par leurs propres méthodes
@@ -140,7 +230,7 @@ Object subclass: Application [
     windows remove: aWindow ifAbsent: [nil].
     (windows isEmpty and: [state ~~ #quit]) ifTrue: [self finishApplication]
   ]
-  finishApplication [ state := #quit. self stopped. desktop removeApplication: self ]
+  finishApplication [ state := #quit. self stopped. desktop removeApplication: self. self stopProcess ]
   "à redéfinir : nettoyage à la fin (processus, sessions…)"
   stopped [ ]
   bringToFront [ windows isEmpty ifFalse: [desktop activate: windows last] ]
@@ -165,8 +255,12 @@ Desktop class extend [
 ]
 
 Desktop extend [
-  addApplication: anApp [ (applications includes: anApp) ifFalse: [applications add: anApp] ]
+  addApplication: anApp [
+    self isCompositor ifFalse: [^self syncUI: [self addApplication: anApp]].
+    (applications includes: anApp) ifFalse: [applications add: anApp. anApp startProcess]
+  ]
   removeApplication: anApp [
+    self isCompositor ifFalse: [^self deferUI: [self removeApplication: anApp]].
     applications remove: anApp ifAbsent: [nil].
     foreground == anApp ifTrue: [foreground := nil]
   ]
@@ -176,12 +270,13 @@ Desktop extend [
   "prévient les applications quand le premier plan change (après chaque activation)"
   noteForeground [
     | old new |
+    self isCompositor ifFalse: [^self deferUI: [self noteForeground]].
     old := foreground.
     new := self activeApplication.
     old == new ifTrue: [^self].
     foreground := new.
-    (old notNil and: [old isAppRunning]) ifTrue: [old deactivated].
-    new isNil ifFalse: [new activated]
+    (old notNil and: [old isAppRunning]) ifTrue: [old post: [old deactivated]].
+    new isNil ifFalse: [new post: [new activated]]
   ]
   launch: anAppNameOrClass [
     | d |
@@ -372,7 +467,7 @@ Desktop extend [
   "--- lanceur et palette"
   openLauncher [ ^LauncherApp launchIn: self ]
   openPalette [
-    self isUIProcess ifFalse: [^self defer: [self openPalette]].
+    self isCompositor ifFalse: [^self deferUI: [self openPalette]].
     damage := #all.
     overlay := CommandPalette on: self.
     overlay bounds: (Rect x: screen width // 6 y: 2 width: (screen width * 2 // 3 max: 30) height: (screen height * 2 // 3 max: 8)).
@@ -438,7 +533,7 @@ View subclass: CommandPalette [
     e := list selectedItem.
     e isNil ifTrue: [^self].
     self close: e.
-    ((e at: 1) runFor: (e at: 2)) ifFalse: [desktop message: (e at: 1) label , ' : commande inactive']
+    (desktop run: (e at: 1) for: (e at: 2)) ifFalse: [desktop message: (e at: 1) label , ' : commande inactive']
   ]
   handleKey: ev [
     | c before |
@@ -568,7 +663,7 @@ Application subclass: LauncherApp [
  fois (after:do:) ou toutes les ms (every:do:) jusqu'à cancel ; arrêtée aussi quand le bureau
  s'arrête ou quand sa fenêtre (owner:) est fermée"
 Object subclass: DesktopTimer [
-  | desktop ms block repeat process cancelled owner count |
+  | desktop ms block repeat process cancelled owner count app |
   DesktopTimer class >> on: aDesktop ms: n repeat: aBoolean do: aBlock [ ^self new setDesktop: aDesktop ms: n repeat: aBoolean do: aBlock ]
   setDesktop: aDesktop ms: n repeat: aBoolean do: aBlock [
     desktop := aDesktop. ms := n max: 1. repeat := aBoolean. block := aBlock. cancelled := false. count := 0
@@ -578,12 +673,13 @@ Object subclass: DesktopTimer [
   count [ ^count ]
   isActive [ ^cancelled not ]
   start [
+    app := Application current.
     process := [self loop] forkAt: Processor userSchedulingPriority + 1.
     ^self
   ]
   loop [
     [(Delay forMilliseconds: ms) wait.
-     self isDue ifTrue: [desktop defer: [self fire]].
+     self isDue ifTrue: [self deliverFire].
      repeat and: [self isDue]] whileTrue.
     repeat ifFalse: [cancelled := true]
   ]
@@ -592,6 +688,14 @@ Object subclass: DesktopTimer [
     (desktop isQuitting) ifTrue: [^false].
     (owner notNil and: [(desktop windows includes: owner) not]) ifTrue: [cancelled := true. ^false].
     ^true
+  ]
+  "le bloc est exécuté par l'application de la fenêtre propriétaire, sinon celle qui a créé la
+   minuterie, sinon le compositeur"
+  deliverFire [
+    | a |
+    a := (owner notNil and: [owner application notNil]) ifTrue: [owner application] ifFalse: [app].
+    (a notNil and: [a isAsync]) ifTrue: [^a post: [self fire]].
+    desktop deferUI: [self fire]
   ]
   fire [ self isDue ifTrue: [count := count + 1. block numArgs = 0 ifTrue: [block value] ifFalse: [block value: self]] ]
   cancel [ cancelled := true ]
@@ -622,7 +726,7 @@ Desktop extend [
   notify: aString severity: aSymbol [ ^self notify: aString severity: aSymbol ms: 3000 ]
   notify: aString severity: aSymbol ms: ms [
     | entry |
-    self isUIProcess ifFalse: [^self defer: [self notify: aString severity: aSymbol ms: ms]].
+    self isCompositor ifFalse: [^self deferUI: [self notify: aString severity: aSymbol ms: ms]].
     entry := Array with: aString with: aSymbol.
     self toasts add: entry.
     damage := #all.

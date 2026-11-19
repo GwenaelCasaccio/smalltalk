@@ -345,7 +345,7 @@ Application subclass: Browser [
   start [ self openIn: desktop on: LiveEnvironment default ]
   changesPaneFocused [ ^(self isPaneShown: #changes) and: [window focusView == (self pane: #changes) list] ]
   Browser class >> openIn: aDesktop [ ^self openIn: aDesktop on: LiveEnvironment default ]
-  Browser class >> openIn: aDesktop on: anEnvironment [ ^aDesktop sync: [self new openIn: aDesktop on: anEnvironment] ]
+  Browser class >> openIn: aDesktop on: anEnvironment [ ^self runNew: [:app | app openIn: aDesktop on: anEnvironment] in: aDesktop ]
   environment [ ^env ]
   "dernière liste de problèmes ouverte par verifyModel (MethodList), nil si aucune"
   problemList [ ^problemList ]

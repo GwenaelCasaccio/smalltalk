@@ -50,6 +50,7 @@ pub fn compile_runtime(srcs: &[&str], last: &str, opts: &CompileOptions) -> Resu
 }
 
 /// Ce que fait un test après le noyau, dans l'ordre.
+#[derive(Clone)]
 pub enum Step {
     /// texte chargé par `st-load!` (classes GNU, `Eval [ ]`) ; un échec arrête le programme (trap 9)
     Load(String),

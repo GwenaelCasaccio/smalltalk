@@ -85,7 +85,7 @@ Application subclass: ProfileViewer [
     #(#('t' #toggleMode) #('s' #toggleSort) #('w' #promptWrite) #('k' #openViewer) #('?' #help))
       do: [:p | k bind: (p at: 1) to: (p at: 2)]
   ]
-  ProfileViewer class >> openIn: aDesktop on: aResult [ ^aDesktop sync: [self new openIn: aDesktop on: aResult] ]
+  ProfileViewer class >> openIn: aDesktop on: aResult [ ^self runNew: [:app | app openIn: aDesktop on: aResult] in: aDesktop ]
   openIn: aDesktop on: aResult [
     | right split |
     self attachTo: aDesktop. result := aResult. data := aResult data.

@@ -327,7 +327,7 @@ Application subclass: LispBrowser [
       #('i' #inlinedInto) #('/' #goToFunction) #('p' #backtrace) #('Backspace' #goBack) #('?' #help))
       do: [:p | k bind: (p at: 1) to: (p at: 2)]
   ]
-  LispBrowser class >> openIn: aDesktop [ ^aDesktop sync: [self new openIn: aDesktop] ]
+  LispBrowser class >> openIn: aDesktop [ ^self runNew: [:app | app openIn: aDesktop] in: aDesktop ]
   start [ self openIn: desktop ]
   promptGoTo [ desktop prompt: 'Fonction :' initial: '' then: [:s | self goTo: s] ]
   showHelp [ ResultViewer open: self helpText title: 'Aide' in: desktop ]

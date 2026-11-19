@@ -109,7 +109,7 @@ Application subclass: LispSessionsTool [
     #(#('n' #newLocal) #('p' #newRemote) #('r' #restart) #('d' #closeSession) #('x' #forget) #('g' #refresh) #('?' #help))
       do: [:p | k bind: (p at: 1) to: (p at: 2)]
   ]
-  LispSessionsTool class >> openIn: aDesktop [ ^aDesktop sync: [self new openIn: aDesktop] ]
+  LispSessionsTool class >> openIn: aDesktop [ ^self runNew: [:app | app openIn: aDesktop] in: aDesktop ]
   start [ self openIn: desktop ]
   "nouvelle session sur un texte, fenêtre du débogueur ouverte (éditeur de texte)"
   LispSessionsTool class >> debugSource: aSource named: aName in: aDesktop [

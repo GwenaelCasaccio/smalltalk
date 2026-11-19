@@ -190,9 +190,10 @@ Application subclass: Debugger [
   ]
 
   run [
-    desktop sync: [self open].
+    self attachTo: desktop.
+    self sync: [self open].
     [done wait] ifCurtailed: [desktop defer: [desktop close: window]].
-    desktop sync: [desktop close: window].
+    desktop syncUI: [desktop close: window].
     action == #proceed ifTrue: [^exception resume: nil].
     (action isKindOf: Context) ifTrue: [^exception restartFrom: action].
     ^#abandon

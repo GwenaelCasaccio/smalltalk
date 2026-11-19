@@ -275,9 +275,18 @@ Object subclass: Keymap [
 "Couche du dispatcher : une keymap, la source de ses actions par nom (actionNamed:) et la cible
  qui les reçoit"
 Object subclass: KeyLayer [
-  | keymap owner |
+  | keymap owner application |
   KeyLayer class >> keymap: aKeymap owner: anObject [ ^self new setKeymap: aKeymap owner: anObject ]
   setKeymap: aKeymap owner: anObject [ keymap := aKeymap. owner := anObject ]
+  "application qui a un processus (bureau qui tourne) : ses actions y sont exécutées"
+  application: anApp [ application := anApp ]
+  "exécute l'action (vrai si elle est active) ; dans le processus de l'application s'il y en a un"
+  run: anAction [
+    (application isNil or: [application isAsync not]) ifTrue: [^anAction runFor: owner].
+    (anAction isEnabledFor: owner) ifFalse: [^false].
+    application post: [anAction runFor: owner].
+    ^true
+  ]
   keymap [ ^keymap ]
   owner [ ^owner ]
   "Action d'une valeur de keymap (nom cherché chez le propriétaire)"
@@ -333,6 +342,6 @@ Object subclass: KeyDispatcher [
     a isNil ifTrue: [^false].
     lastAction := a.
     lastOwner := aLayer owner.
-    ^a runFor: aLayer owner
+    ^aLayer run: a
   ]
 ]

@@ -209,7 +209,7 @@ Application subclass: FileTextViewer [
   ]
   FileTextViewer class >> defineKeys: k [ super defineKeys: k. k bind: 'Ctrl-F' to: #find. k bind: 'Ctrl-G' to: #findNext ]
   find [ frame showBar: true. findBar activate: lastSearch. desktop invalidate ]
-  FileTextViewer class >> openIn: aDesktop on: aFileText [ ^aDesktop sync: [self new openIn: aDesktop on: aFileText] ]
+  FileTextViewer class >> openIn: aDesktop on: aFileText [ ^self runNew: [:app | app openIn: aDesktop on: aFileText] in: aDesktop ]
   openIn: aDesktop on: aFileText [
     | split |
     self attachTo: aDesktop.
