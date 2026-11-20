@@ -16,14 +16,36 @@ true
 true
 0
 'Discussion'
-('Répondre' 'Réagir ▸' 'Voir le fil' 'Copier le texte' 'Message direct à bob' )
+('Répondre' 'Réagir ▸' 'Ouvrir le fil' 'Fil dans une fenêtre' 'Copier le texte' 'Message direct à bob' )
+ChatThread(#general 1)
+true
+true
+true
+OrderedCollection ('  ↳ 1 réponse (ouvrir le fil)' '  👍 1' )
+'#general › bob 09:00 « bonjour à tous, voici un message assez … » · 1 réponse'
+OrderedCollection ('bob' 'alice' )
+true
+OrderedCollection ('bob' 'alice' 'bob' )
+'#general'
+true
+('Répondre' 'Réagir ▸' 'Fil dans une fenêtre' 'Copier le texte' 'Modifier…' 'Supprimer…' )
+'ma réponse'
+true
+true
+(true true true )
+'#general'
+nil
 true
 true
 nil
+1
+'Fil — #general — bob'
 true
-OrderedCollection ('  ↳ 1 réponse' '  👍 1' )
 true
-('Répondre' 'Réagir ▸' 'Voir le fil' 'Copier le texte' 'Message direct à alice' 'Modifier…' 'Supprimer…' )
+1
+0
+true
+('Répondre' 'Réagir ▸' 'Ouvrir le fil' 'Fil dans une fenêtre' 'Copier le texte' 'Modifier…' 'Supprimer…' )
 'à moi'
 true
 '09:00  alice  (modifié)'
@@ -31,8 +53,8 @@ true
 'à moi (corrigé)'
 true
 OrderedCollection ('  (message supprimé)' )
-('Répondre' 'Voir le fil' )
-2
+('Répondre' 'Ouvrir le fil' 'Fil dans une fenêtre' )
+5
 true
 true
 '@bob'

@@ -59,16 +59,66 @@ Eval [
   "--- répondre et réagir par le menu d'un message"
   w := (ca conversation: '#general') messages first.
   ((ta messageActions: w) collect: [:a | a key]) printNl.
+  "Répondre : le fil s'ouvre dans le volet de droite, sa saisie a le focus"
   ((ta messageActions: w) first) value value.
-  (ta replyTo text size > 0) printNl.
+  ta pane printNl.
+  (ta window focusView == ta pane input) printNl.
   typeIn value: 'ma réponse'.
   d handleEvent: Key enter.
   (until value: [((ca conversation: '#general') replyCount: w id) = 1]) printNl.
-  ta replyTo printNl.
   (((ta messageActions: w) detect: [:a | a key = 'Réagir ▸']) value first) value value.
   (until value: [((ca conversation: '#general') messageId: w id) reactions notEmpty]) printNl.
   d draw.
-  ((ta messages rows select: [:r | (r at: 1) == #meta]) collect: [:r | r at: 2]) printNl.
+  ((ta messages rows select: [:r | (r at: 1) == #meta or: [(r at: 1) == #replies]]) collect: [:r | r at: 2]) printNl.
+  "le volet : fil d'Ariane, racine et réponse ; mis à jour en direct (réponse de bob)"
+  ta pane crumbText printNl.
+  ((ta pane messages rows select: [:r | (r at: 1) == #head]) collect: [:r | (r at: 3) author]) printNl.
+  cb post: 'réponse de bob' to: '#general' replyTo: w id.
+  (until value: [((ca conversation: '#general') replyCount: w id) = 2]) printNl.
+  d draw.
+  ((ta pane messages rows select: [:r | (r at: 1) == #head]) collect: [:r | (r at: 3) author]) printNl.
+  "actions dans le fil : elles visent la conversation du fil, même après un changement de canal"
+  ta select: '#dev'.
+  ta pane target printNl.
+  (((ta messageActions: (ta pane replies last) in: ta pane messages) detect: [:a | a key = 'Réagir ▸']) value first) value value.
+  (until value: [(ta pane replies last) reactions notEmpty]) printNl.
+  ((ta messageActions: (ta pane replies first) in: ta pane messages) collect: [:a | a key]) printNl.
+  "↑ dans la saisie vide du fil : sa dernière réponse"
+  ta window focusView: ta pane input.
+  d handleEvent: Key up.
+  d overlay input text printNl.
+  d handleEvent: Key escape.
+  "une réponse à une réponse reste dans le même fil (plat)"
+  ((ta messageActions: (ta pane replies last) in: ta pane messages) first) value value.
+  (ta window focusView == ta pane input) printNl.
+  typeIn value: 'dans le fil'.
+  d handleEvent: Key enter.
+  (until value: [((ca conversation: '#general') threadCount: w id) = 3]) printNl.
+  (((ca conversation: '#general') threadOf: w id) collect: [:x | x replyTo = w id]) asArray printNl.
+  "fil d'Ariane : retour à la conversation du fil ; Échap dans la saisie du fil le ferme"
+  ta pane crumb handleMouse: (MouseEvent button: 0 action: 1 x: 0 y: 0).
+  ta current printNl.
+  ta window focusView: ta pane input.
+  d handleEvent: Key escape.
+  ta pane printNl.
+  (ta window focusView == ta input) printNl.
+  "« ↳ n réponses » : clic = fil dans le volet"
+  d draw.
+  ta messages handleMouse: (MouseEvent button: 0 action: 1 x: 2 y: ((ta messages rows findFirstIndex: [:r | (r at: 1) == #replies]) - 1 - ta messages topRow)).
+  ta pane notNil printNl.
+  "le volet passe dans une fenêtre ; rouvrir le même fil ramène la fenêtre"
+  ta paneToWindow.
+  ta pane printNl.
+  ta threads size printNl.
+  d active title printNl.
+  (d active focusView == ta threads first input) printNl.
+  typeIn value: 'depuis la fenêtre'.
+  d handleEvent: Key enter.
+  (until value: [((ca conversation: '#general') threadCount: w id) = 4]) printNl.
+  ta showThread: w.
+  ta threads size printNl.
+  d close: ta threads first window.
+  ta threads size printNl.
   "--- ses propres messages : modifier, supprimer (menu) ; ↑ dans une saisie vide"
   ca post: 'à moi' to: '#general'.
   (until value: [((ca conversation: '#general') roots anySatisfy: [:x | x author = 'alice'])]) printNl.
@@ -96,7 +146,7 @@ Eval [
   "le fil dans une fenêtre"
   ta showThread: w.
   d draw.
-  (d active content rows select: [:r | (r at: 1) == #head]) size printNl.
+  (ta threads first messages rows select: [:r | (r at: 1) == #head]) size printNl.
   d close: d active.
   "--- commandes"
   ta window focusView: ta input.

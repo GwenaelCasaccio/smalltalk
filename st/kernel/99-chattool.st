@@ -118,18 +118,23 @@ Object subclass: ChatEmoji [
 
 "messages d'une conversation (ou d'un fil : threadRoot)"
 View subclass: ChatMessagesView [
-  | tool conv threadRoot top follow rows |
+  | tool conv threadRoot top follow rows thread |
+  "le fil (ChatThread) que montre la vue, nil pour la conversation de la fenêtre principale"
+  thread [ ^thread ]
+  thread: aChatThread [ thread := aChatThread ]
   tool: aChatTool [ tool := aChatTool. top := 0. follow := true. rows := #() ]
   conversation: aConversation [ conv == aConversation ifFalse: [top := 0. follow := true]. conv := aConversation ]
   conversation [ ^conv ]
   threadRoot: aMessage [ threadRoot := aMessage ]
   canFocus [ ^false ]
   rows [ ^rows ]
+  "première rangée montrée (à partir de 0)"
+  topRow [ ^top ]
   "messages montrés : fil principal, ou le message et ses réponses"
   shown [
     conv isNil ifTrue: [^#()].
     threadRoot isNil ifTrue: [^conv roots].
-    ^(OrderedCollection with: ((conv messageId: threadRoot id) ifNil: [threadRoot])) addAll: (conv repliesTo: threadRoot id); yourself
+    ^(OrderedCollection with: ((conv messageId: threadRoot id) ifNil: [threadRoot])) addAll: (conv threadOf: threadRoot id); yourself
   ]
   "rangées : #(genre texte message) ; genres #more #day #head #text #meta"
   buildRows: width [
@@ -145,8 +150,8 @@ View subclass: ChatMessagesView [
       m deleted
         ifTrue: [r add: {#gone. '  (message supprimé)'. m}]
         ifFalse: [(tool wrap: m text width: (width - 2 max: 10)) do: [:l | r add: {#text. '  ' , l. m}]].
-      n := conv replyCount: m id.
-      (threadRoot isNil and: [n > 0]) ifTrue: [r add: {#meta. '  ↳ ' , n printString , (n = 1 ifTrue: [' réponse'] ifFalse: [' réponses']). m}].
+      n := threadRoot isNil ifTrue: [conv threadCount: m id] ifFalse: [0].
+      n > 0 ifTrue: [r add: {#replies. '  ↳ ' , n printString , (n = 1 ifTrue: [' réponse'] ifFalse: [' réponses']) , ' (ouvrir le fil)'. m}].
       m reactions isEmpty ifFalse: [r add: {#meta. '  ' , (tool reactionsText: m reactions). m}]].
     ^r asArray
   ]
@@ -172,6 +177,7 @@ View subclass: ChatMessagesView [
       k == #gone ifTrue: [a := (Attr fg: 8) + Attr italic].
       k == #more ifTrue: [a := (Attr fg: 8) + Attr italic].
       k == #meta ifTrue: [a := Attr fg: 6].
+      k == #replies ifTrue: [a := (Attr fg: 6) + Attr underline].
       k == #head ifTrue: [a := (((r at: 3) author = tool nick) ifTrue: [Attr fg: 4] ifFalse: [Attr fg: 3]) + Attr bold].
       (k == #text and: [tool mentionsMe: (r at: 3)]) ifTrue: [a := (Attr fg: 11) + Attr bold].
       c text: (r at: 2) x: 0 y: y width: c width attr: a]
@@ -184,13 +190,80 @@ View subclass: ChatMessagesView [
       r := self rowAt: m y.
       r isNil ifFalse: [
         (r at: 1) == #more ifTrue: [tool loadOlder].
-        (r at: 3) isNil ifFalse: [tool messageClicked: (r at: 3) atX: self absoluteX + m x y: self absoluteY + m y]]].
+        ((r at: 1) == #replies and: [conv notNil]) ifTrue: [^tool openThread: (r at: 3) in: conv target; yourself].
+        (r at: 3) isNil ifFalse: [tool messageClicked: (r at: 3) in: self atX: self absoluteX + m x y: self absoluteY + m y]]].
+    ^true
+  ]
+]
+
+"un fil : le message racine et ses réponses, avec un fil d'Ariane (conversation › auteur, heure,
+ début du message, nombre de réponses, ✕ pour fermer) et sa propre saisie (Entrée répond au message
+ racine, ↑ dans une saisie vide modifie sa dernière réponse, Échap ferme le fil) ; montré dans le
+ volet à droite de la fenêtre principale ou dans une fenêtre à part (window). Le fil garde sa
+ conversation (target) : ses actions la visent, quelle que soit celle de la fenêtre principale."
+Object subclass: ChatThread [
+  | tool target rootId root crumb messages input view window |
+  ChatThread class >> tool: aChatTool target: aTarget root: aMessage [ ^self new setTool: aChatTool target: aTarget root: aMessage ]
+  setTool: aChatTool target: aTarget root: aMessage [
+    tool := aChatTool. target := aTarget. root := aMessage. rootId := aMessage id.
+    crumb := ChatCrumb new thread: self.
+    messages := ChatMessagesView new tool: aChatTool.
+    messages thread: self.
+    input := ChatInput new.
+    input onSend: [:t | tool send: t inThread: self]; onCancel: [tool closeThread: self]; onEditLast: [tool editLastIn: self].
+    view := SplitView vertical: {crumb. messages. input}.
+    view weights: #(-1 1 -3).
+    self refresh
+  ]
+  tool [ ^tool ]
+  target [ ^target ]
+  rootId [ ^rootId ]
+  crumb [ ^crumb ]
+  messages [ ^messages ]
+  input [ ^input ]
+  view [ ^view ]
+  window [ ^window ]
+  window: aWindow [ window := aWindow ]
+  isWindow [ ^window notNil ]
+  conversation [ ^tool client conversation: target ]
+  "le message racine (sa dernière version connue)"
+  rootMessage [ ^(self conversation messageId: rootId) ifNil: [root] ]
+  replies [ ^self conversation threadOf: rootId ]
+  matches: aTarget id: n [ ^target = aTarget and: [rootId = n] ]
+  refresh [ messages conversation: self conversation; threadRoot: self rootMessage ]
+  "texte du fil d'Ariane"
+  crumbText [
+    | m n txt |
+    m := self rootMessage.
+    n := self replies size.
+    txt := m deleted ifTrue: ['(message supprimé)'] ifFalse: [m text splitLines isEmpty ifTrue: [''] ifFalse: [m text splitLines first]].
+    (Utf8 columnsOf: txt) > 40 ifTrue: [txt := (txt copyFrom: 1 to: (Utf8 byteIndexOf: txt column: 39)) , '…'].
+    ^target , ' › ' , m author , ' ' , (tool clock: m time) , ' « ' , txt , ' » · ' , n printString , (n = 1 ifTrue: [' réponse'] ifFalse: [' réponses'])
+  ]
+  title [ ^'Fil — ' , target , ' — ' , self rootMessage author ]
+  printOn: aStream [ aStream nextPutAll: 'ChatThread('; nextPutAll: target; space; print: rootId; nextPut: $) ]
+]
+
+"fil d'Ariane d'un fil : clic sur le texte = aller à la conversation dans la fenêtre principale,
+ clic sur ✕ = fermer le fil"
+View subclass: ChatCrumb [
+  | thread |
+  thread: aChatThread [ thread := aChatThread ]
+  canFocus [ ^false ]
+  drawOn: c [
+    c fill: c bounds attr: (Attr fg: 6) + Attr bold.
+    c text: thread crumbText x: 0 y: 0 width: (c width - 3 max: 0) attr: (Attr fg: 6) + Attr bold.
+    c width >= 3 ifTrue: [c text: ' ✕' x: c width - 2 y: 0 width: 2 attr: Attr bold]
+  ]
+  handleMouse: m [
+    (m isLeft and: [m isRelease]) ifFalse: [^true].
+    m x >= (bounds width - 3) ifTrue: [thread tool closeThread: thread] ifFalse: [thread tool goToSourceOf: thread].
     ^true
   ]
 ]
 
 Application subclass: ChatTool [
-  | window client sidebar messages input topicLabel status current replyTo offset openFlag |
+  | window client sidebar messages input topicLabel status current offset openFlag frame right pane threads |
   Tools := nil.
   ChatTool class >> appName [ ^'Discussion' ]
   ChatTool class >> appDescription [ ^'discussion façon Slack : canaux, messages directs, fils (TLS)' ]
@@ -206,6 +279,11 @@ Application subclass: ChatTool [
     act value: #topic value: 'Sujet du canal…' value: 'Canaux' value: [:t | t promptTopic].
     act value: #previousConversation value: 'Conversation précédente' value: 'Canaux' value: [:t | t cycleConversation: -1].
     act value: #nextConversation value: 'Conversation suivante' value: 'Canaux' value: [:t | t cycleConversation: 1].
+    act value: #threadLast value: 'Fil du dernier message' value: 'Fil' value: [:t | t openLastThread].
+    (act value: #closeThread value: 'Fermer le fil' value: 'Fil' value: [:t | t closeThread: t pane])
+      enabled: [:t | t pane notNil]; shortcutText: 'Échap'.
+    (act value: #threadInWindow value: 'Fil dans une fenêtre' value: 'Fil' value: [:t | t paneToWindow])
+      enabled: [:t | t pane notNil].
     act value: #pageUp value: 'Messages plus anciens' value: 'Affichage' value: [:t | t scrollPage: -1].
     act value: #pageDown value: 'Messages plus récents' value: 'Affichage' value: [:t | t scrollPage: 1].
     act value: #reconnect value: 'Se reconnecter' value: 'Connexion' value: [:t | t reconnect].
@@ -214,7 +292,7 @@ Application subclass: ChatTool [
   ]
   ChatTool class >> defineKeys: k [
     super defineKeys: k.
-    #(#('Ctrl-Up' #previousConversation) #('Ctrl-Down' #nextConversation) #('PageUp' #pageUp) #('PageDown' #pageDown))
+    #(#('Ctrl-T' #threadLast) #('Ctrl-Up' #previousConversation) #('Ctrl-Down' #nextConversation) #('PageUp' #pageUp) #('PageDown' #pageDown))
       do: [:p | k bind: (p at: 1) to: (p at: 2)]
   ]
   "lancement (menu, lanceur) : serveur, port, pseudo et mot de passe demandés d'abord"
@@ -249,7 +327,7 @@ Application subclass: ChatTool [
   ]
   ChatTool class >> openIn: aDesktop client: aChatClient [ ^self runNew: [:app | app openIn: aDesktop client: aChatClient] in: aDesktop ]
   openIn: aDesktop client: aChatClient [
-    | right main root |
+    | root |
     self attachTo: aDesktop.
     client := aChatClient.
     offset := [Fs wallClock at: 3] on: Error do: [:e | 0].
@@ -259,17 +337,21 @@ Application subclass: ChatTool [
     topicLabel := Label new.
     topicLabel attr: Attr bold.
     input := ChatInput new.
-    input onSend: [:t | self send: t]; onCancel: [self cancelReply]; onEditLast: [self editLast].
+    input onSend: [:t | self send: t]; onCancel: [pane isNil ifFalse: [self closeThread: pane]]; onEditLast: [self editLast].
     status := StatusBar new.
     right := SplitView vertical: {topicLabel. messages. input}.
     right weights: #(-1 1 -3).
-    main := SplitView horizontal: {sidebar. right}.
-    main weights: #(-22 1).
-    root := SplitView vertical: {main. status}.
+    threads := OrderedCollection new.
+    frame := BarFrame new.
+    self layoutPane.
+    root := SplitView vertical: {frame. status}.
     root weights: #(1 -1).
     window := self open: root title: 'Discussion'.
     window menuBlock: [self menuEntries].
-    window onClose: [:w | client disconnect. self class tools remove: self ifAbsent: [nil]].
+    window onClose: [:w |
+      client disconnect.
+      self class tools remove: self ifAbsent: [nil].
+      threads copy do: [:t | desktop forceClose: t window]].
     window focusView: input.
     self class tools add: self.
     client onEvent: [:e :d | self post: [self event: e data: d]].
@@ -284,7 +366,9 @@ Application subclass: ChatTool [
   messages [ ^messages ]
   sidebar [ ^sidebar ]
   current [ ^current ]
-  replyTo [ ^replyTo ]
+  "fil du volet de droite (nil : volet fermé) ; fils ouverts dans leur fenêtre"
+  pane [ ^pane ]
+  threads [ ^threads ]
   nick [ ^client nick ]
   mentionsMe: aMessage [ ^aMessage author ~= client nick and: [client mentionsMe: aMessage text] ]
   "--- temps (heure locale) et texte"
@@ -362,7 +446,6 @@ Application subclass: ChatTool [
   select: target [
     current := target.
     client active: target.
-    replyTo := nil.
     (client conversation: target) loaded ifFalse: [[client history: target] on: Error do: [:e | nil]].
     window focusView: input.
     self refresh
@@ -376,9 +459,9 @@ Application subclass: ChatTool [
       ifTrue: ['']
       ifFalse: [current , (c topic isEmpty ifTrue: [''] ifFalse: [' — ' , c topic]) ,
         (c isChannel ifTrue: ['  (' , c members size printString , (c members size = 1 ifTrue: [' membre)'] ifFalse: [' membres)'])] ifFalse: [''])]).
-    status left: (replyTo notNil
-      ifTrue: ['↳ réponse à ' , replyTo author , ' : ' , (replyTo text copyFrom: 1 to: (replyTo text size min: 40)) , '  (Échap : annuler)']
-      ifFalse: [self stateText]).
+    status left: self stateText.
+    pane isNil ifFalse: [pane refresh].
+    threads do: [:t | t refresh].
     status right: client nick , '@' , client address.
     total := client conversations inject: 0 into: [:a :x | a + x unread].
     window title: (total > 0 ifTrue: ['Discussion (' , total printString , ')'] ifFalse: ['Discussion']).
@@ -399,7 +482,9 @@ Application subclass: ChatTool [
     e == #mention ifTrue: [desktop active == window ifFalse: [desktop message: 'Mention de ' , d author , ' dans ' , d target , ' : ' , d text]].
     e == #error ifTrue: [desktop message: 'Discussion : ' , d printString].
     e == #ok ifTrue: [desktop message: 'Discussion : ' , d].
-    e == #left ifTrue: [d = current ifTrue: [current := nil]].
+    e == #left ifTrue: [
+      d = current ifTrue: [current := nil].
+      (pane notNil and: [pane target = d]) ifTrue: [self closeThread: pane]].
     e == #channels ifTrue: [^self showChannels: d].
     self refresh
   ]
@@ -416,9 +501,18 @@ Application subclass: ChatTool [
     t isEmpty ifTrue: [^self].
     (t at: 1) = $/ ifTrue: [^self command: t].
     current isNil ifTrue: [^desktop message: 'Choisir un canal'].
-    [client post: (ChatEmoji replaceIn: text) to: current replyTo: (replyTo isNil ifTrue: [nil] ifFalse: [replyTo id])]
+    [client post: (ChatEmoji replaceIn: text) to: current replyTo: nil]
       on: Error do: [:e | desktop message: 'Non envoyé : ' , e messageText].
-    replyTo := nil.
+    self refresh
+  ]
+  "saisie d'un fil : réponse au message racine (les commandes / restent celles de la discussion)"
+  send: text inThread: aThread [
+    | t |
+    t := text trimSeparators.
+    t isEmpty ifTrue: [^self].
+    (t at: 1) = $/ ifTrue: [^self command: t].
+    [client post: (ChatEmoji replaceIn: text) to: aThread target replyTo: aThread rootId]
+      on: Error do: [:e | desktop message: 'Non envoyé : ' , e messageText].
     self refresh
   ]
   command: line [ [self runCommand: line] on: Error do: [:e | desktop message: 'Discussion : ' , e messageText] ]
@@ -449,12 +543,17 @@ Application subclass: ChatTool [
   ]
   helpText [ ^'Discussion
 
-Entrée : envoyer · Alt-Entrée, Ctrl-Entrée ou Maj-Entrée : nouvelle ligne · Échap : annuler la réponse
+Entrée : envoyer · Alt-Entrée, Ctrl-Entrée ou Maj-Entrée : nouvelle ligne
+:) ;-) :D <3 :+1:… deviennent des emoji
 ↑ dans une saisie vide : modifier son dernier message
 Page↑ / Page↓ : faire défiler (en haut : messages plus anciens)
 Ctrl-↑ / Ctrl-↓ : conversation précédente / suivante
-Clic sur un message : répondre, réagir, voir le fil, copier, message direct ;
-  les siens : modifier, supprimer
+Ctrl-T : fil du dernier message (volet de droite)
+Clic sur un message : répondre (dans le fil), réagir, ouvrir le fil (volet à droite ou
+  fenêtre), copier, message direct ; les siens : modifier, supprimer
+Clic sur « ↳ n réponses » : ouvrir le fil dans le volet de droite
+Fil : sa saisie répond au message ; Échap le ferme ; fil d''Ariane : clic = aller à la
+  conversation, ✕ = fermer
 
 /join #canal          rejoindre (ou créer) un canal
 /leave [#canal]       quitter le canal
@@ -472,24 +571,41 @@ Clic sur un message : répondre, réagir, voir le fil, copier, message direct ;
   ]
   "--- messages"
   loadOlder [ current isNil ifFalse: [[client olderIn: current] on: Error do: [:e | nil]] ]
-  messageClicked: m atX: x y: y [ desktop openMenu: (self messageActions: m) atX: x - 1 y: y - 1 ]
-  messageActions: m [
-    | r |
-    m deleted ifTrue: [^{'Répondre' -> [self replyTo: m]. 'Voir le fil' -> [self showThread: m]}].
-    r := self commonActions: m.
-    m author = client nick ifTrue: [
-      r := r , {'Modifier…' -> [self editMessage: m]. 'Supprimer…' -> [self deleteMessage: m]}].
-    ^r
+  messageClicked: m atX: x y: y [ ^self messageClicked: m in: messages atX: x y: y ]
+  messageClicked: m in: aView atX: x y: y [ desktop openMenu: (self messageActions: m in: aView) atX: x - 1 y: y - 1 ]
+  messageActions: m [ ^self messageActions: m in: messages ]
+  "actions sur m montré par aView (fenêtre principale, ou un fil : aView thread) ; elles visent la
+   conversation de la vue"
+  messageActions: m in: aView [
+    | th tg r |
+    th := aView thread.
+    tg := th isNil ifTrue: [current] ifFalse: [th target].
+    r := OrderedCollection new.
+    r add: 'Répondre' -> [th isNil ifTrue: [self openThread: m in: tg] ifFalse: [self focusThread: th]].
+    m deleted ifFalse: [
+      r add: 'Réagir ▸' -> (#(':+1:' ':tada:' ':heart:' ':eyes:' ':joy:' ':thinking:') collect: [:e | ((ChatEmoji forWord: e) , '  ' , e) -> [self react: e to: m in: tg]]) asArray].
+    th isNil ifTrue: [r add: 'Ouvrir le fil' -> [self openThread: m in: tg]].
+    (th isNil or: [th == pane]) ifTrue: [r add: 'Fil dans une fenêtre' -> [self openThreadWindow: (th isNil ifTrue: [m] ifFalse: [th rootMessage]) in: tg]].
+    m deleted ifFalse: [
+      r add: 'Copier le texte' -> [TextView clipboard: m text. desktop message: 'Copié'].
+      m author = client nick ifFalse: [
+        r add: ('Message direct à ' , m author) -> [self select: (client direct: m author). window isNil ifFalse: [desktop activate: window]]].
+      m author = client nick ifTrue: [
+        r add: 'Modifier…' -> [self editMessage: m in: tg].
+        r add: 'Supprimer…' -> [self deleteMessage: m in: tg]]].
+    ^r asArray
   ]
   "modifier : invite avec le texte actuel"
-  editMessage: m [
+  editMessage: m [ ^self editMessage: m in: current ]
+  editMessage: m in: target [
     desktop prompt: 'Modifier :' initial: m text then: [:t |
       (t trimSeparators isEmpty or: [t = m text]) ifFalse: [
-        [client edit: m id in: current text: (ChatEmoji replaceIn: t)] on: Error do: [:e | desktop message: e messageText]]]
+        [client edit: m id in: target text: (ChatEmoji replaceIn: t)] on: Error do: [:e | desktop message: e messageText]]]
   ]
-  deleteMessage: m [
+  deleteMessage: m [ ^self deleteMessage: m in: current ]
+  deleteMessage: m in: target [
     desktop confirm: 'Supprimer ce message ?' then: [:ok |
-      ok ifTrue: [[client delete: m id in: current] on: Error do: [:e | desktop message: e messageText]]]
+      ok ifTrue: [[client delete: m id in: target] on: Error do: [:e | desktop message: e messageText]]]
   ]
   "↑ dans une saisie vide : modifier son dernier message"
   editLast [
@@ -499,22 +615,99 @@ Clic sur un message : répondre, réagir, voir le fil, copier, message direct ;
     m isNil ifTrue: [^desktop message: 'Aucun message à modifier'].
     self editMessage: m
   ]
-  commonActions: m [
-    ^{'Répondre' -> [self replyTo: m].
-      'Réagir ▸' -> (#(':+1:' ':tada:' ':heart:' ':eyes:' ':joy:' ':thinking:') collect: [:e | ((ChatEmoji forWord: e) , '  ' , e) -> [self react: e to: m]]) asArray.
-      'Voir le fil' -> [self showThread: m].
-      'Copier le texte' -> [TextView clipboard: m text. desktop message: 'Copié'].
-      ('Message direct à ' , m author) -> [self select: (client direct: m author)]}
+  "↑ dans la saisie vide d'un fil : sa dernière réponse dans ce fil"
+  editLastIn: aThread [
+    | m |
+    m := aThread replies reverse detect: [:x | x author = client nick and: [x deleted not]] ifNone: [nil].
+    m isNil ifTrue: [^desktop message: 'Aucune réponse à modifier dans ce fil'].
+    self editMessage: m in: aThread target
   ]
-  replyTo: m [ replyTo := m. window focusView: input. self refresh ]
-  cancelReply [ replyTo := nil. self refresh ]
-  react: emoji to: m [ [client react: emoji to: m id in: current] on: Error do: [:e | desktop message: e messageText] ]
-  showThread: m [
-    | v root |
-    v := ChatMessagesView new tool: self.
-    v conversation: (client conversation: current).
-    v threadRoot: (m replyTo isNil ifTrue: [m] ifFalse: [((client conversation: current) messageId: m replyTo) ifNil: [m]]).
-    ^desktop open: v title: 'Fil : ' , m author , ' — ' , (m text copyFrom: 1 to: (m text size min: 30))
+  react: emoji to: m [ ^self react: emoji to: m in: current ]
+  react: emoji to: m in: target [ [client react: emoji to: m id in: target] on: Error do: [:e | desktop message: e messageText] ]
+  "--- fils (plats : le fil d'une réponse est celui de son message racine)"
+  threadRootOf: m in: target [
+    | c x n |
+    c := client conversation: target.
+    x := m.
+    n := 0.
+    [x replyTo notNil and: [n < 1000]] whileTrue: [
+      x := (c messageId: x replyTo) ifNil: [^x].
+      n := n + 1].
+    ^x
+  ]
+  "volet de droite de la fenêtre principale : le fil, ou rien"
+  layoutPane [
+    | body |
+    body := pane isNil
+      ifTrue: [(SplitView horizontal: {sidebar. right}) weights: #(-22 1); yourself]
+      ifFalse: [(SplitView horizontal: {sidebar. right. pane view}) weights: #(-22 3 2); yourself].
+    frame body: body.
+    desktop isNil ifFalse: [desktop invalidate]
+  ]
+  "ouvre le fil de m dans le volet de droite (ou y revient) ; la saisie du fil a le focus"
+  openThread: m in: target [
+    | r |
+    target isNil ifTrue: [^self].
+    r := self threadRootOf: m in: target.
+    (pane notNil and: [pane matches: target id: r id]) ifFalse: [
+      pane := ChatThread tool: self target: target root: r.
+      self layoutPane].
+    window isNil ifFalse: [desktop activate: window. window focusView: pane input].
+    self refresh.
+    ^pane
+  ]
+  "le fil de m dans une fenêtre à part (une seule par fil : ramenée si elle existe)"
+  openThreadWindow: m in: target [
+    | r t w |
+    target isNil ifTrue: [^nil].
+    r := self threadRootOf: m in: target.
+    t := threads detect: [:x | x matches: target id: r id] ifNone: [nil].
+    t isNil ifFalse: [desktop activate: t window. ^t].
+    t := ChatThread tool: self target: target root: r.
+    w := self open: t view title: t title.
+    t window: w.
+    threads add: t.
+    w menuBlock: [self menuEntries].
+    w onClose: [:x | threads remove: t ifAbsent: [nil]].
+    w focusView: t input.
+    self refresh.
+    ^t
+  ]
+  showThread: m [ ^self openThreadWindow: m in: current ]
+  "Ctrl-T : le fil du dernier message de la conversation affichée (dans le volet)"
+  openLastThread [
+    | rs |
+    current isNil ifTrue: [^self].
+    rs := (client conversation: current) roots.
+    rs isEmpty ifTrue: [^desktop message: 'Aucun message'].
+    ^self openThread: rs last in: current
+  ]
+  "le fil du volet passe dans une fenêtre"
+  paneToWindow [
+    | t |
+    pane isNil ifTrue: [^self].
+    t := pane.
+    self closeThread: t.
+    ^self openThreadWindow: t rootMessage in: t target
+  ]
+  focusThread: aThread [
+    aThread isWindow
+      ifTrue: [desktop activate: aThread window. aThread window focusView: aThread input]
+      ifFalse: [window focusView: aThread input]
+  ]
+  closeThread: aThread [
+    aThread isNil ifTrue: [^self].
+    aThread == pane ifTrue: [
+      pane := nil.
+      self layoutPane.
+      window focusView: input.
+      ^self refresh].
+    aThread isWindow ifTrue: [desktop close: aThread window]
+  ]
+  "fil d'Ariane : la conversation du fil dans la fenêtre principale"
+  goToSourceOf: aThread [
+    current = aThread target ifFalse: [self select: aThread target].
+    desktop activate: window
   ]
   "--- confiance dans un serveur inconnu (appelé par le processus du client) : question à l'interface"
   askTrust: fingerprint [

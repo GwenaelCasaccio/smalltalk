@@ -51,6 +51,17 @@ Object subclass: ChatConversation [
   roots [ ^messages reject: [:m | m replyTo notNil] ]
   repliesTo: id [ ^messages select: [:m | m replyTo = id] ]
   replyCount: id [ ^(messages select: [:m | m replyTo = id]) size ]
+  "le fil du message id (plat, comme Slack) : toutes ses réponses, réponses aux réponses
+   comprises, dans l'ordre des numéros"
+  threadOf: id [
+    | ids r |
+    ids := Set new.
+    ids add: id.
+    r := OrderedCollection new.
+    messages do: [:m | (m replyTo notNil and: [ids includes: m replyTo]) ifTrue: [ids add: m id. r add: m]].
+    ^r
+  ]
+  threadCount: id [ ^(self threadOf: id) size ]
   messageId: id [ ^messages detect: [:m | m id = id] ifNone: [nil] ]
   unread [ ^unread ]
   mentions [ ^mentions ]

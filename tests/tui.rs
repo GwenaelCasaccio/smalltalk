@@ -961,6 +961,9 @@ fn chat_from_a_desktop_shell() {
     two.push(alt('\r'));
     two.extend(typed("ligne deux :)\n"));
     vm.feed_keys_at(50_000_000, two);
+    // Ctrl-T : le fil du dernier message dans le volet de droite ; sa saisie répond
+    vm.feed_keys_at(55_000_000, [ctrl('t')]);
+    vm.feed_keys_at(57_000_000, typed("dans le fil\n"));
     vm.feed_keys_at(60_000_000, [ctrl('q')]);
     vm.run().unwrap();
     // invite du mot de passe, saisie masquée (rendu différentiel : texte sans séquences ni blancs)
@@ -977,6 +980,9 @@ fn chat_from_a_desktop_shell() {
     assert!(out.contains("bonjourlemonde"), "{out:?}");
     // le message de deux lignes : un seul message
     assert!(s.contains("alice") && s.contains("  ligne un") && s.contains("  ligne deux 🙂"), "{s}");
+    // le volet du fil : fil d'Ariane, réponse, et « ↳ 1 réponse » dans la conversation
+    assert!(s.contains("#general ›") && s.contains("↳ 1 réponse") && s.contains("✕"), "{s}");
+    assert!(s.contains("  dans le fil"), "{s}");
 }
 
 #[test]
