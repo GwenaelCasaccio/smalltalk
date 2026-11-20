@@ -418,7 +418,20 @@
 
 ; plus de place pour promouvoir : tas plein (un monde meurt ; l'hôte s'arrête, comme une allocation
 ; impossible)
+; diagnostic avant le trap : état de l'ancien tas (sur la sortie d'erreur du runtime)
 (define (gc-heap-full!)
+  (st-puts "GC : tas plein (phase ")
+  (put-int gc-phase)
+  (st-puts ", listes ")
+  (put-int fl-total)
+  (st-puts ", plus grand bloc ")
+  (put-int (fl-largest))
+  (st-puts ", zone ")
+  (put-int (- ol-limit ol-free))
+  (st-puts ", tas ")
+  (put-int (- sth-end sth-base))
+  (st-puts ")")
+  (putchar 10)
   (trap 2))
 
 ; classe et champs de o après la collecte ; mn-young = o désigne encore un jeune

@@ -168,39 +168,44 @@ Object subclass: CallgrindWriter [
 Object subclass: ProfileNode [
   | key line parent children selfLines count |
   ProfileNode class >> key: k line: l [ ^self new setKey: k line: l ]
-  setKey: k line: l [ key := k. line := l. children := OrderedCollection new. selfLines := Dictionary new. count := 0 ]
+  "enfants et coûts propres créés au premier besoin : un profil peut avoir 200 000 nœuds, la
+   plupart sans enfant ou sans coût propre (avant : une collection et un dictionnaire par nœud,
+   plusieurs centaines d'octets chacun : le tas débordait à l'arrêt du profileur)"
+  setKey: k line: l [ key := k. line := l. count := 0 ]
   key [ ^key ]
   line [ ^line ]
   parent [ ^parent ]
   parent: p [ parent := p ]
-  children [ ^children ]
+  children [ ^children ifNil: [#()] ]
+  addChild: aNode [ (children ifNil: [children := OrderedCollection new: 4]) add: aNode ]
   "ligne (relative à la méthode) -> coûts propres"
-  selfLines [ ^selfLines ]
+  selfLines [ ^selfLines ifNil: [Dictionary new] ]
   "appels exacts reçus par ce chemin (0 : inconnu)"
   count [ ^count ]
   count: n [ count := n ]
   childKey: k line: l [
-    ^children detect: [:c | c key = k and: [c line = l]] ifNone: [| c |
+    ^self children detect: [:c | c key = k and: [c line = l]] ifNone: [| c |
       c := ProfileNode key: k line: l.
       c parent: self.
-      children add: c.
+      self addChild: c.
       c]
   ]
   addSelf: costs line: l [
     | a |
+    selfLines isNil ifTrue: [selfLines := Dictionary new: 4].
     a := selfLines at: l ifAbsent: [selfLines at: l put: (Array new: costs size withAll: 0)].
     1 to: costs size do: [:i | a at: i put: (a at: i) + (costs at: i)]
   ]
   selfTotal: n [
     | t |
     t := Array new: n withAll: 0.
-    selfLines do: [:a | 1 to: n do: [:i | t at: i put: (t at: i) + (a at: i)]].
+    selfLines isNil ifFalse: [selfLines do: [:a | 1 to: n do: [:i | t at: i put: (t at: i) + (a at: i)]]].
     ^t
   ]
   total: n [
     | t |
     t := self selfTotal: n.
-    children do: [:c | | s | s := c total: n. 1 to: n do: [:i | t at: i put: (t at: i) + (s at: i)]].
+    self children do: [:c | | s | s := c total: n. 1 to: n do: [:i | t at: i put: (t at: i) + (s at: i)]].
     ^t
   ]
   "ajoute une copie de l'arbre aNode (mêmes clés) sous ce nœud"
@@ -209,7 +214,7 @@ Object subclass: ProfileNode [
     count := count + aNode count.
     aNode children do: [:c | (self childKey: c key line: c line) merge: c]
   ]
-  do: aBlock [ aBlock value: self. children do: [:c | c do: aBlock] ]
+  do: aBlock [ aBlock value: self. self children do: [:c | c do: aBlock] ]
 ]
 
 "Résultat d'un profil : arbre (une racine par processus ; celle du processus profilé ramenée au
@@ -240,11 +245,11 @@ Object subclass: ProfileResult [
         ifFalse: [| c |
           c := ProfileNode key: k line: (nodes at: b + 2).
           c parent: p.
-          p children add: c.
+          p addChild: c.
           flat at: i put: c]].
     roots := OrderedCollection new.
     (flat at: 1) children do: [:proc |
-      (aBlock notNil and: [proc key = -6 or: [(self objectAt: proc key) == aProcess]])
+      (aBlock notNil and: [proc key = -6 or: [self isKey: proc key process: aProcess]])
         ifTrue: [self addBlockRoot: aBlock under: proc]
         ifFalse: [roots add: proc]].
     total := (roots inject: 0 into: [:a :r | a + ((r total: n) at: 1)])
@@ -296,6 +301,14 @@ Object subclass: ProfileResult [
   value: v [ value := v ]
   cmd: aString [ cmd := aString ]
   objectAt: key [ ^(key > 0 and: [key <= objs size]) ifTrue: [objs at: key] ifFalse: [nil] ]
+  "un processus n'est pas gardé par le profileur (il pourrait vivre trop longtemps) : sa clé
+   désigne une étiquette #(#process nom identityHash)"
+  isProcessTag: o [ ^o class == Array and: [o size = 3 and: [(o at: 1) == #process]] ]
+  isKey: key process: aProcess [
+    | o |
+    o := self objectAt: key.
+    ^(self isProcessTag: o) and: [(o at: 3) = aProcess identityHash]
+  ]
 
   "--- noms"
   nameOf: key [ ^names at: key ifAbsent: [names at: key put: (self computeNameOf: key)] ]
@@ -307,7 +320,7 @@ Object subclass: ProfileResult [
     key = -2 ifTrue: [^'<GC complète>'].
     key < 0 ifTrue: [^'<runtime ' , key printString , '>'].
     o := self objectAt: key.
-    (o isKindOf: Process) ifTrue: [^'<processus ' , (o name isNil ifTrue: [key printString] ifFalse: [o name asString]) , '>'].
+    (self isProcessTag: o) ifTrue: [^'<processus ' , ((o at: 2) isNil ifTrue: [key printString] ifFalse: [(o at: 2) asString]) , '>'].
     (o isKindOf: CompiledMethod) ifFalse: [^'<?>'].
     o selector isNil ifTrue: [| h | h := self homeOf: o. ^'[] in ' , (h isNil ifTrue: ['?'] ifFalse: [self methodLabel: h key: (objs indexOf: h)])].
     ^self methodLabel: o key: key

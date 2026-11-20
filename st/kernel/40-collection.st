@@ -376,6 +376,18 @@ OrderedCollection subclass: SortedCollection [
     ^lo
   ]
   add: x [ ^super add: x beforeIndex: (self indexForInserting: x) ]
+  "par dichotomie : x est, s'il y est, parmi les éléments qui le précèdent à égalité de tri
+   (juste avant son point d'insertion, qui suit les éléments égaux)"
+  includes: x [
+    | i e |
+    i := (self indexForInserting: x) - 1.
+    [i >= 1] whileTrue: [
+      e := self at: i.
+      e = x ifTrue: [^true].
+      (sortBlock value: x value: e) ifFalse: [^false].
+      i := i - 1].
+    ^false
+  ]
   "beaucoup d'éléments : ajoutés à la fin puis un seul tri (stable)"
   addAll: aCollection [
     aCollection size < 8 ifTrue: [aCollection do: [:e | self add: e]. ^aCollection].

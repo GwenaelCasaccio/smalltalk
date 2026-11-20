@@ -10,10 +10,14 @@ Error subclass: NetError [ ]
 Object subclass: Socket [
   | id sem buf pos closed |
   "connexion (asynchrone : waitConnected) ; options : 'tls', 'tls pin=EMPREINTE'"
+  "opérations des sockets (46-52) : directement la primitive (pas de traitement des chemins de
+   Fs class>>sys:a:b:, qui comptait pour une bonne part d'une diffusion à des centaines de
+   connexions)"
+  Socket class >> sys: op a: a b: b [ ^Fs primSys: op a: a b: b ]
   Socket class >> connectTo: host port: port [ ^self connectTo: host port: port options: '' ]
   Socket class >> connectTo: host port: port options: opts [
     | st |
-    st := Fs sys: 47 a: host , ':' , port printString b: opts.
+    st := Socket sys: 47 a: host , ':' , port printString b: opts.
     st < 0 ifTrue: [^NetError signal: 'connect: ' , (self errorText: st)].
     ^self basicNew setId: st
   ]
@@ -33,7 +37,7 @@ Object subclass: Socket [
   waitKey [ ^'s' , id printString ]
   wake [ sem signal ]
   "--- état"
-  state [ closed ifTrue: [^0]. ^(Fs sys: 50 a: id printString b: nil) max: 0 ]
+  state [ closed ifTrue: [^0]. ^(Socket sys: 50 a: id printString b: nil) max: 0 ]
   isConnected [ ^self state \\ 2 = 1 ]
   isConnecting [ ^self state // 16 \\ 2 = 1 ]
   hasError [ ^self state // 8 \\ 2 = 1 ]
@@ -45,7 +49,7 @@ Object subclass: Socket [
   info: key [
     | st |
     closed ifTrue: [^nil].
-    st := Fs sys: 52 a: id printString b: key.
+    st := Socket sys: 52 a: id printString b: key.
     st < 0 ifTrue: [^nil].
     ^Fs primFetch
   ]
@@ -80,7 +84,7 @@ Object subclass: Socket [
   pull [
     | st |
     closed ifTrue: [^self].
-    [(st := Fs sys: 49 a: id printString b: '65536') > 0] whileTrue: [
+    [(st := Socket sys: 49 a: id printString b: '65536') > 0] whileTrue: [
       pos > (buf size // 2) ifTrue: [buf := buf copyFrom: pos to: buf size. pos := 1].
       buf := buf , Fs primFetch]
   ]
@@ -118,13 +122,13 @@ Object subclass: Socket [
   send: aString [
     | st |
     closed ifTrue: [^NetError signal: 'send: socket closed'].
-    st := Fs sys: 48 a: id printString b: aString.
+    st := Socket sys: 48 a: id printString b: aString.
     st < 0 ifTrue: [^NetError signal: 'send: socket closed'].
     ^aString
   ]
   sendLine: aString [ ^self send: aString , (String with: (Character value: 10)) ]
   close [
-    closed ifFalse: [Fs sys: 51 a: id printString b: nil. closed := true].
+    closed ifFalse: [Socket sys: 51 a: id printString b: nil. closed := true].
     sem signal
   ]
   printOn: aStream [ aStream nextPutAll: 'Socket('; print: id; nextPutAll: (closed ifTrue: [' closed'] ifFalse: [' ' , (self peer ifNil: ['?'])]); nextPut: $) ]
@@ -149,12 +153,12 @@ Object subclass: ServerSocket [
   "clé des attentes ciblées (réveil seulement par un événement de cette socket : op 85)"
   waitKey [ ^'s' , id printString ]
   wake [ sem signal ]
-  state [ closed ifTrue: [^0]. ^(Fs sys: 50 a: id printString b: nil) max: 0 ]
+  state [ closed ifTrue: [^0]. ^(Socket sys: 50 a: id printString b: nil) max: 0 ]
   hasPending [ ^self state // 32 \\ 2 = 1 ]
   info: key [
     | st |
     closed ifTrue: [^nil].
-    st := Fs sys: 52 a: id printString b: key.
+    st := Socket sys: 52 a: id printString b: key.
     st < 0 ifTrue: [^nil].
     ^Fs primFetch
   ]
@@ -172,7 +176,7 @@ Object subclass: ServerSocket [
   acceptNow [
     | st |
     closed ifTrue: [^nil].
-    st := Fs sys: 46 a: id printString b: nil.
+    st := Socket sys: 46 a: id printString b: nil.
     st < 0 ifTrue: [^nil].
     ^Socket basicNew setId: st
   ]
@@ -184,7 +188,7 @@ Object subclass: ServerSocket [
     ^s
   ]
   close [
-    closed ifFalse: [Fs sys: 51 a: id printString b: nil. closed := true].
+    closed ifFalse: [Socket sys: 51 a: id printString b: nil. closed := true].
     sem signal
   ]
   isClosed [ ^closed ]

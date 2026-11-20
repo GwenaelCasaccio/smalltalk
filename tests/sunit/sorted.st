@@ -85,4 +85,26 @@ TestCase subclass: SortedCollectionTest [
     r remove: 4. r remove: 1.
     (self expect: r asArray) to equal: #(3 2)
   ]
+  "includes: par dichotomie : doublons, absents aux bords, ordre décroissant, éléments égaux pour
+   le tri mais différents"
+  testIncludesByBisection [
+    | r w |
+    (self expect: (s includes: 3)) to beTrue.
+    (self expect: (s includes: 9)) to beTrue.
+    (self expect: (s includes: 1)) to beTrue.
+    (self expect: (s includes: 0)) to beFalse.
+    (self expect: (s includes: 4)) to beFalse.
+    (self expect: (s includes: 10)) to beFalse.
+    (self expect: (SortedCollection new includes: 1)) to beFalse.
+    r := SortedCollection sortBlock: [:a :b | a >= b].
+    r addAll: #(5 1 9 3).
+    (self expect: (r includes: 9)) to beTrue.
+    (self expect: (r includes: 4)) to beFalse.
+    w := SortedCollection sortBlock: [:a :b | a size <= b size].
+    w addAll: #('bb' 'aa' 'c' 'dd').
+    (self expect: (w includes: 'aa')) to beTrue.
+    (self expect: (w includes: 'dd')) to beTrue.
+    (self expect: (w includes: 'zz')) to beFalse.
+    (self expect: (w includes: 'c')) to beTrue
+  ]
 ]

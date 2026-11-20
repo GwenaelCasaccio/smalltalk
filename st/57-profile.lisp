@@ -146,20 +146,31 @@
              (pn-set! p 3 n)
              n)))))
 
-; clé d'un objet (méthode, processus) : ajouté à prof-objs à sa première rencontre
+; clé d'un objet (méthode, bloc) : ajouté à prof-objs à sa première rencontre
 (define (prof-key o)
   (let ((k (hash-get prof-index (oop-oid o))))
+    (if k k (prof-key-add! (oop-oid o) o))))
+(define (prof-key-add! oid o)
+  (if (>= prof-nobjs (oop-size prof-objs))
+      (let ((a (array-new (* 2 (oop-size prof-objs)))))
+        (copy-elements! a 0 prof-objs 0 prof-nobjs)
+        (set! prof-objs a)))
+  (oop-at-put! prof-objs prof-nobjs o)
+  (set! prof-nobjs (+ prof-nobjs 1))
+  (hash-put! prof-index oid prof-nobjs)
+  prof-nobjs)
+; clé d'un processus : prof-objs ne garde pas le processus lui-même (racine du GC : un processus
+; fini resterait en vie jusqu'à la fin du profil, avec tout ce que sa pile atteint — un serveur
+; à un processus par connexion remplissait le tas), mais une étiquette #(#process nom oid)
+(define (prof-proc-key-of p)
+  (let ((k (hash-get prof-index (oop-oid p))))
     (if k
         k
-        (begin
-          (if (>= prof-nobjs (oop-size prof-objs))
-              (let ((a (array-new (* 2 (oop-size prof-objs)))))
-                (copy-elements! a 0 prof-objs 0 prof-nobjs)
-                (set! prof-objs a)))
-          (oop-at-put! prof-objs prof-nobjs o)
-          (set! prof-nobjs (+ prof-nobjs 1))
-          (hash-put! prof-index (oop-oid o) prof-nobjs)
-          prof-nobjs))))
+        (let ((a (array-new 3)))
+          (oop-at-put! a 0 (st-symbol "process"))
+          (oop-at-put! a 1 (oop-at p 3))
+          (oop-at-put! a 2 (st-int (oop-oid p)))
+          (prof-key-add! (oop-oid p) a)))))
 
 ; ligne (relative à l'en-tête de la méthode englobante) du bytecode en pos
 (define (prof-line m pos)
@@ -176,7 +187,7 @@
 (define (prof-proc-key)
   (cond ((= ip-proc 0) prof-key-main)
         ((= ip-proc st-idle-proc) prof-key-idle)
-        (else (prof-key ip-proc))))
+        (else (prof-proc-key-of ip-proc))))
 
 ; cadres de c (pc du cadre actif) jusqu'au contexte de base, ajoutés à prof-frames (clé, ligne)
 (define prof-max-depth 5000)

@@ -259,8 +259,21 @@ Object subclass: ChatServer [
   removeAccount: nick [ lock critical: [accounts removeKey: nick ifAbsent: [nil]. self saveAccount: nick] ]
   "(sous verrou)"
   saveAccount: nick [
-    self openStore isNil ifTrue: [^self saveAccounts].
+    | a |
+    self openStore isNil ifTrue: [
+      "un compte créé ou changé : une ligne ajoutée (la dernière d'un pseudo l'emporte à la
+       relecture) ; avant, tout le fichier était réécrit à chaque compte (quadratique) ; un compte
+       retiré : fichier réécrit"
+      a := accounts at: nick ifAbsent: [nil].
+      a isNil ifTrue: [^self saveAccounts].
+      ^Fs append: (self path: 'accounts') with: (self accountLine: nick account: a)].
     store account: nick put: (accounts at: nick ifAbsent: [nil])
+  ]
+  accountLine: k account: a [
+    | s |
+    s := WriteStream on: String new.
+    s nextPutAll: k; space; print: (a at: 1); space; nextPutAll: (a at: 2); space; nextPutAll: (a at: 3); nl.
+    ^s contents
   ]
   accountNames [ ^lock critical: [accounts keys asArray sort] ]
   checkPassword: password for: nick [
@@ -272,7 +285,7 @@ Object subclass: ChatServer [
   saveAccounts [
     | s |
     s := WriteStream on: String new.
-    accounts keysAndValuesDo: [:k :a | s nextPutAll: k; space; print: (a at: 1); space; nextPutAll: (a at: 2); space; nextPutAll: (a at: 3); nl].
+    accounts keysAndValuesDo: [:k :a | s nextPutAll: (self accountLine: k account: a)].
     Fs write: (self path: 'accounts') with: s contents
   ]
   loadAccounts [
