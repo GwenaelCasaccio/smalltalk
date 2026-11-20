@@ -414,7 +414,7 @@ Object subclass: StParser [
   ]
 
   "--- méthodes (syntaxe de classes GNU)"
-  "<primitive: N> ou autre pragma ; rend le StPragmaNode"
+  "<primitive: N> ou autre pragma (à mots-clés ou unaire <nom>) ; rend le StPragmaNode"
   parsePragma [
     | start |
     start := scanner start.
@@ -446,7 +446,11 @@ Object subclass: StParser [
                 ifFalse: [self advance]].
             sel := b contents asSymbol.
             args := vals asArray]]
-      ifFalse: [self fail: 'pragma keyword expected'].
+      ifFalse: [
+        "pragma unaire <nom>"
+        tok == #ident
+          ifTrue: [sel := self text asSymbol. self advance]
+          ifFalse: [self fail: 'pragma keyword expected']].
     (self isBinary: #>) ifTrue: [self advance] ifFalse: [self fail: '''>'' expected'].
     ^(StPragmaNode selector: sel arguments: args) line: prevLine; start: start stop: prevEnd; yourself
   ]
@@ -556,7 +560,13 @@ Object subclass: StParser [
                 ifFalse: [| params |
                   params := OrderedCollection new.
                   self parseParameterInto: params.
-                  items add: (self parseMethodRest: #< arguments: params classSide: false)]]
+                  "<nom> : pragma unaire ; < x [ … ] : méthode binaire <"
+                  (self isBinary: #>)
+                    ifTrue: [
+                      self advance.
+                      classPragmas add: ((StPragmaNode selector: params first name asSymbol arguments: #())
+                        line: prevLine; start: methStart stop: prevEnd; yourself)]
+                    ifFalse: [items add: (self parseMethodRest: #< arguments: params classSide: false)]]]
             ifFalse: [
               tok == #ident
                 ifTrue: [

@@ -326,7 +326,7 @@ Ces phrases marchent dans tout scénario, sans définition à écrire :
 
 Un test marqué isolé tourne dans un conteneur remis à zéro depuis le système courant : rien de ce
 qu'il fait (globales, classes, méthodes, objets) ne reste après lui. Toute une classe :
-`isolated` côté classe → `true` ; une méthode : `<tag: #isolated>` ; un scénario : `@isolated`. Coût : environ 0,1 s par test.
+`isolated` côté classe → `true` ; une méthode : `<isolated>` (ou `<tag: #isolated>`) ; un scénario : `@isolated`. Coût : environ 0,1 s par test.
 Dans un conteneur, pas de `Delay` ni de tranches de temps : le délai est la limite de temps du
 conteneur.
 
@@ -348,7 +348,7 @@ Migrer un programme golden (`47-date` → `tests/sunit/date.st`, `22-sorted` →
 
 - Une cascade porte sur le receveur du dernier message : `(self expect: x) to beAtLeast: 1;
   beAtMost: 5` (pas `; to beAtMost: 5`).
-- Les pragmas sans argument (`<isolated>`) sont refusés par le parseur : `<tag: #isolated>`.
+- Un pragma unaire (`<isolated>`, `<lent>`) vaut l'étiquette de ce nom, comme `<tag: #isolated>`.
 - `nil`, `true` et `false` sont des mots réservés : `Is nilValue`, `Is trueValue`, `Is falseValue`.
 - Un guillemet double dans un commentaire Smalltalk le ferme (commentaires des étapes Gherkin).
 - Un test qui lance une suite contenant sa propre classe se relance sans fin (délai dépassé).

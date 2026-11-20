@@ -22,7 +22,7 @@ TestCase subclass: XuBasicTest [
   testExpected [ self fail: 'connu' ]
   testExpectedPasses [ self assert: true ]
   testLoops [ <timeout: 200> [true] whileTrue ]
-  testTagged [ <tag: #slow> <tag: #db> self assert: true ]
+  testTagged [ <tag: #slow> <tag: #db> <fast> self assert: true ]
   helper [ ^'pas un test' ]
   test [ ^'trop court pour un test' ]
 ]
@@ -45,7 +45,7 @@ TestCase subclass: XuDataTest [
 "isolation : ce que fait le test ne reste pas"
 TestCase subclass: XuIsolatedTest [
   testChangesTheSystem [
-    <tag: #isolated>
+    <isolated>
     Smalltalk at: #XuLeak put: 42.
     Object compile: 'xuLeak [ ^42 ]'.
     Transcript show: 'dans le conteneur'.

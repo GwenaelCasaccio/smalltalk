@@ -360,7 +360,7 @@
     stmts))
 
 ; --- méthodes (syntaxe de classes GNU)
-; `<primitive: N>` ou autre pragma ignoré ; renvoie le numéro de primitive (0 sinon)
+; `<primitive: N>` ou autre pragma (à mots-clés ou unaire) ignoré ; renvoie le numéro de primitive (0 sinon)
 (define pr-was-primitive 0)
 (define (parse-pragma)
   (let ((prim 0))
@@ -375,7 +375,8 @@
                 (if (= tok-kind t-int) (begin (set! prim tok-val) (adv!)) (perr! "primitive number expected")))
               (while (and (!= tok-kind t-eof) (not (is-binary? s-gt)))
                 (adv!))))
-        (perr! "pragma keyword expected"))
+        ; pragma unaire `<nom>`
+        (if (= tok-kind t-ident) (adv!) (perr! "pragma keyword expected")))
     (if (is-binary? s-gt) (adv!) (perr! "'>' expected"))
     prim))
 
@@ -481,7 +482,10 @@
              (begin
                (let ((params (vec-new)))
                  (parse-param-name params)
-                 (vec-push! items (parse-method-rest s-lt params 0))))))
+                 ; `<nom>` : pragma unaire (sauté) ; `< x [ … ]` : méthode binaire `<`
+                 (if (is-binary? s-gt)
+                     (adv!)
+                     (vec-push! items (parse-method-rest s-lt params 0)))))))
         ((= tok-kind t-ident)
          (let ((name tok-text))
            (adv!)

@@ -13,6 +13,11 @@ true
 (#z )
 true
 (#var:type: )
+(#isolated->() #tag:->(#lent ) )
+(#pure )
+true
+((#abstract ) 2 #< )
+'ERROR 1: '>' expected'
 foo: x [
   <args: #('Integer' #('T' 3)) returns: 'Integer'>
   ^[:y | | z | <arg: #y type: 'T'> <var: #z type: 'Integer'> z := y] value: x

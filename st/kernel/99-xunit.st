@@ -1,7 +1,7 @@
 "Framework de tests (plan des tests, étape 1) : TestCase (méthodes test*, setUp / tearDown),
  TestOutcome (issue d'un test), TestResult (issues, comptes, rapport), TestSuite (choix des tests :
  classes, motifs, tags). Chaque test tourne dans son propre processus, avec un délai ; un test
- marqué isolé (classe : isolated → true, méthode : <tag: #isolated>) tourne dans un conteneur
+ marqué isolé (classe : isolated → true, méthode : <isolated> ou <tag: #isolated>) tourne dans un conteneur
  remis à zéro depuis le système courant (rien de ce qu'il fait ne reste). Chargé après les
  conteneurs : leur modèle propre ne le contient pas (un clone du système courant, si)."
 
@@ -211,7 +211,7 @@ Object subclass: TestCase [
   ]
 
   "--- pragmas des méthodes de test (lus dans le source, gardés par méthode compilée) :
-   <tag: #x> <timeout: ms> <data: #sélecteur>"
+   <tag: #x> (ou <x>) <timeout: ms> <data: #sélecteur>"
   TestCase class >> pragmasOf: aSymbol [
     | m src |
     m := self lookupSelector: aSymbol.
@@ -249,7 +249,10 @@ Object subclass: TestCase [
   tags [
     | r |
     r := OrderedCollection new. r addAll: self class tags.
-    (self class pragmasOf: testSelector) do: [:a | a key == #tag: ifTrue: [r addAll: a value]].
+    (self class pragmasOf: testSelector) do: [:a |
+      a key == #tag: ifTrue: [r addAll: a value].
+      "pragma unaire <isolated> = étiquette #isolated"
+      (a key includes: $:) ifFalse: [r add: a key]].
     ^r asArray
   ]
   hasTag: aSymbol [ ^self tags includes: aSymbol ]

@@ -1,5 +1,5 @@
 (#testDnu #testErrors #testExpected #testExpectedPasses #testFails #testLoops #testPasses #testPrints #testRaise #testRaiseMissing #testSkips #testTagged )
-(#slow #db )
+(#slow #db #fast )
 200
 12 tests, 5 réussis, 3 échecs, 3 erreurs, 1 ignoré
 ⚠ XuBasicTest>>testDnu : erreur (XuBasicTest>>testDnu ligne 1)
