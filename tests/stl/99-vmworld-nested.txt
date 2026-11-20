@@ -1,6 +1,8 @@
 'green>green>green>green>green>feuille'
 'native>native>native>native>native>feuille'
 'green>native>green>native>green>feuille'
+'pool>pool>pool>pool>pool>feuille'
+'pool>green>native>pool>green>feuille'
 8
 8
 43
@@ -12,4 +14,7 @@ true
 7
 'a VmWorld 1 (green, waiting)'
 (500500 2001000 4501500 8002000 12502500 18003000 24503500 32004000 40504500 50005000 60505500 72006000 )
+(#gone )
+47298250
+(#pool )
 (#gone )

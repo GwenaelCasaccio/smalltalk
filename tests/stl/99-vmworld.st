@@ -3,8 +3,8 @@
  parent non bloqué, délai, destruction"
 Eval [
   | w n r k |
-  #(#green #native) do: [:p |
-    w := p = #green ifTrue: [VmWorld new] ifFalse: [VmWorld native].
+  #(#green #native #pool) do: [:p |
+    w := p = #green ifTrue: [VmWorld new] ifFalse: [p = #native ifTrue: [VmWorld native] ifFalse: [VmWorld pooled]].
     Transcript showCr: '--- ' , p , ' ' , w placement printString.
     (w evaluate: '3 + 4') printNl.
     (w evaluate: '#(1 $a ''b'' #c) , #(nil true)') printNl.
@@ -24,6 +24,7 @@ Eval [
     "imbrication : l'enfant crée son propre conteneur"
     (w evaluate: '(VmWorld new) evaluate: ''6 * 7''') printNl.
     (w evaluate: '(VmWorld native) evaluate: ''6 * 8''') printNl.
+    (w evaluate: '(VmWorld pooled) evaluate: ''6 * 9''') printNl.
     "le parent n'est pas bloqué pendant que l'enfant calcule"
     r := w evaluateLater: '| s | s := 0. 1 to: 200000 do: [:i | s := s + i]. s'.
     n := 0.
@@ -46,6 +47,7 @@ Eval [
   w kill.
   w := VmWorld spawn: 'nonative'.
   ([w evaluate: 'VmWorld native'] on: WorldError do: [:e | e messageText]) printNl.
+  ([w evaluate: 'VmWorld pooled'] on: WorldError do: [:e | e messageText]) printNl.
   (w evaluate: '(VmWorld new) evaluate: ''[VmWorld native] on: WorldError do: [:e | #refuse]''') printNl.
   w kill.
   "options fausses"

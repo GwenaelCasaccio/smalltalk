@@ -212,7 +212,7 @@ pub const INSTR_COUNT: u64 = 74;
 /// la fin d'une exécution sans erreur (`Vm::exit_status` ; `st --test`). Traitée par la VM.
 pub const EXIT_STATUS: u64 = 75;
 /// VM enfants (plan des conteneurs en VM, étape 2 ; traitées par la VM, `vm::children`) :
-/// `VM_SPAWN` (`p1` = `[native] [limit=N] [nospawn] [nonative] fin début-de-pile [début fin]…`,
+/// `VM_SPAWN` (`p1` = `[native|pool] [limit=N] [nospawn] [nonative] fin début-de-pile [début fin]…`,
 /// ou `fresh [native] …` : VM neuve (même code, mémoire vide, au début du programme : rien n'est
 /// hérité), ses éléments de démarrage = `p2` coupé aux octets nuls ;
 /// ou `from=ID [native] …` : copie de l'enfant green ID, qui doit attendre (garé ou en pause) ; la
@@ -221,9 +221,11 @@ pub const EXIT_STATUS: u64 = 75;
 /// code, interruptions, horloge) qui revient du même `Sys` avec 0 ; le parent reçoit son numéro
 /// (≥ 1), `-EINVAL` si les zones sont fausses. L'enfant n'a ni terminal, ni système de fichiers,
 /// ni signaux ; ses VM tournent par tranches dans `run`/`run_slice` de leur parent (imbriquées :
-/// un enfant peut en créer d'autres), ou seules dans leur fil (`native`). `limit=N` : l'enfant
-/// meurt au-delà de N instructions (vérifié à chaque tranche) ; `nospawn` / `nonative` : il ne
-/// peut pas créer d'enfant / d'enfant natif (`-EPERM`), ni ses descendants.
+/// un enfant peut en créer d'autres), seules dans leur fil (`native`), ou dans le groupe de fils
+/// du processus (`pool`, `vm::pool` : quelques fils pour toutes, une VM qui attend n'en occupe
+/// aucun ; `native` et `pool` ensemble : `-EINVAL`). `limit=N` : l'enfant meurt au-delà de N
+/// instructions (vérifié à chaque tranche) ; `nospawn` / `nonative` : il ne peut pas créer
+/// d'enfant / d'enfant natif ou du groupe (`-EPERM`), ni ses descendants.
 pub const VM_SPAWN: u64 = 76;
 /// `p1` = numéro de l'enfant (0 = le parent), `p2` = message (octets) : mis dans sa boîte, vecteur
 /// `JOBS_VECTOR` levé chez le destinataire (enfant tout de suite ; parent à la fin de la tranche
@@ -454,6 +456,9 @@ pub struct Notifier {
 struct Waker {
     woken: Mutex<bool>,
     cv: Condvar,
+    /// VM du groupe de fils (`vm::pool`) : le réveil la remet dans la file au lieu de réveiller
+    /// un fil qui l'attendrait.
+    hook: std::sync::OnceLock<Box<dyn Fn() + Send + Sync>>,
 }
 
 impl Notifier {
@@ -466,9 +471,12 @@ impl Notifier {
     }
     pub fn notify(&self, vector: u64) {
         self.bits.fetch_or(1 << vector, Ordering::SeqCst);
-        *self.waker.woken.lock().unwrap_or_else(|e| e.into_inner()) = true;
-        self.waker.cv.notify_all();
+        self.wake();
         crate::signal::wake();
+    }
+    /// Réveil confié à `f` (VM du groupe de fils), aussi pour les VM qui partagent ce réveil.
+    pub(crate) fn set_hook(&self, f: Box<dyn Fn() + Send + Sync>) {
+        let _ = self.waker.hook.set(f);
     }
     /// Vecteurs levés depuis le dernier appel.
     pub(crate) fn take(&self) -> u64 {
@@ -485,6 +493,9 @@ impl Notifier {
     pub(crate) fn wake(&self) {
         *self.waker.woken.lock().unwrap_or_else(|e| e.into_inner()) = true;
         self.waker.cv.notify_all();
+        if let Some(h) = self.waker.hook.get() {
+            h();
+        }
     }
     /// Attend (au plus `timeout`) un réveil du fil (tout de suite s'il y en a eu un depuis la
     /// dernière attente) : vrai si réveillé.

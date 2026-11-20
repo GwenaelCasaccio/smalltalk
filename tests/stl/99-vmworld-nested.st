@@ -1,14 +1,20 @@
 "Conteneurs en VM imbriqués (plan des conteneurs en VM, étape 5) : chaînes profondes aux placements
  mêlés, arbre où chaque nœud crée plusieurs enfants, relais à travers les niveaux, délais imbriqués,
- destruction d'un nœud intermédiaire, World dans un VmWorld, beaucoup d'enfants à la fois"
+ destruction d'un nœud intermédiaire, World dans un VmWorld, beaucoup d'enfants à la fois (aussi
+ dans le groupe de fils)"
 Object subclass: VmwNest [
   "chaîne : chaque niveau crée le suivant (placements pris dans l'ordre) et ajoute son niveau"
   VmwNest class >> chain: places [
     | w rest |
     places isEmpty ifTrue: [^'feuille'].
-    w := places first = #native ifTrue: [VmWorld native] ifFalse: [VmWorld new].
+    w := self place: places first.
     rest := places copyFrom: 2 to: places size.
     ^places first , '>' , (w evaluate: 'VmwNest chain: ' , (self literal: rest))
+  ]
+  VmwNest class >> place: p [
+    p = #native ifTrue: [^VmWorld native].
+    p = #pool ifTrue: [^VmWorld pooled].
+    ^VmWorld new
   ]
   VmwNest class >> literal: symbols [
     | s |
@@ -35,6 +41,8 @@ Eval [
   (VmwNest chain: #(#green #green #green #green #green)) printNl.
   (VmwNest chain: #(#native #native #native #native #native)) printNl.
   (VmwNest chain: #(#green #native #green #native #green)) printNl.
+  (VmwNest chain: #(#pool #pool #pool #pool #pool)) printNl.
+  (VmwNest chain: #(#pool #green #native #pool #green)) printNl.
   "arbres : 2 enfants par nœud sur 3 niveaux (8 feuilles), dont un natif par nœud"
   (VmwNest tree: 3 fan: 2 native: false) printNl.
   (VmwNest tree: 3 fan: 2 native: true) printNl.
@@ -59,6 +67,13 @@ Eval [
   ws := (1 to: 12) collect: [:i | i odd ifTrue: [VmWorld new] ifFalse: [VmWorld native]].
   r := (1 to: 12) collect: [:i | (ws at: i) evaluateLater: '| s | s := 0. 1 to: ' , (i * 1000) printString , ' do: [:j | s := s + j]. s'].
   (r collect: [:x | x value]) printNl.
+  ws do: [:x | x kill].
+  (ws collect: [:x | x state]) asSet asArray printNl.
+  "trente conteneurs du groupe de fils à la fois (quelques fils pour tous), chacun calcule"
+  ws := (1 to: 30) collect: [:i | VmWorld pooled].
+  r := (1 to: 30) collect: [:i | (ws at: i) evaluateLater: '| s | s := 0. 1 to: ' , (i * 100) printString , ' do: [:j | s := s + j]. s'].
+  ((r collect: [:x | x value]) inject: 0 into: [:a :b | a + b]) printNl.
+  (ws collect: [:x | x placement]) asSet asArray printNl.
   ws do: [:x | x kill].
   (ws collect: [:x | x state]) asSet asArray printNl
 ]

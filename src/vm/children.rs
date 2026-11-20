@@ -55,6 +55,31 @@ impl Link {
 pub(crate) enum Place {
     Green(Box<Vm>),
     Native(Option<JoinHandle<()>>),
+    /// Dans le groupe de fils (`vm::pool`).
+    Pool(Arc<super::pool::Task>),
+}
+
+/// Placement demandé (`VM_SPAWN`).
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Kind {
+    Green,
+    Native,
+    Pool,
+}
+
+/// Placement des mots de `VM_SPAWN` (`native` et `pool` ensemble : `-EINVAL`) ; `nonative`
+/// refuse les deux placements à fils système (`-EPERM`).
+fn placement(vm: &Vm, words: &[&str]) -> Result<Kind, i64> {
+    let kind = match (words.contains(&"native"), words.contains(&"pool")) {
+        (true, true) => return Err(-fs::EINVAL),
+        (true, false) => Kind::Native,
+        (false, true) => Kind::Pool,
+        (false, false) => Kind::Green,
+    };
+    if vm.deny_spawn || (kind != Kind::Green && vm.deny_native) {
+        return Err(-fs::EPERM);
+    }
+    Ok(kind)
 }
 
 pub(crate) struct Child {
@@ -79,12 +104,19 @@ impl Drop for Child {
     /// Enfant détruit (`VM_KILL`, ou fin du parent) : un enfant natif s'arrête à la fin de sa
     /// tranche (ou de son attente) et son fil est attendu.
     fn drop(&mut self) {
-        if let Place::Native(h) = &mut self.place {
-            self.link.lock().kill = true;
-            self.link.to_child.notify(fs::JOBS_VECTOR);
-            if let Some(h) = h.take() {
-                let _ = h.join();
+        match &mut self.place {
+            Place::Native(h) => {
+                self.link.lock().kill = true;
+                self.link.to_child.notify(fs::JOBS_VECTOR);
+                if let Some(h) = h.take() {
+                    let _ = h.join();
+                }
             }
+            Place::Pool(t) => {
+                self.link.lock().kill = true;
+                super::pool::kill(t);
+            }
+            Place::Green(_) => {}
         }
     }
 }
@@ -144,7 +176,7 @@ fn native_loop(mut vm: Box<Vm>, link: Arc<Link>, limit: Option<u64>) {
 }
 
 /// Budget de l'enfant diminué de `n` : vrai s'il vient de s'épuiser (pause).
-fn consume(link: &Link, n: u64) -> bool {
+pub(crate) fn consume(link: &Link, n: u64) -> bool {
     let mut mb = link.lock();
     match mb.allow {
         Some(a) if a > 0 => {
@@ -220,9 +252,10 @@ impl Vm {
         self.link.is_some() || self.children.values().any(|c| c.active())
     }
 
-    /// A un enfant natif vivant : son temps est réel, l'arbre ne fait pas sauter le sien.
+    /// A un enfant natif (ou du groupe de fils) vivant : son temps est réel, l'arbre ne fait pas
+    /// sauter le sien.
     fn has_native_child(&self) -> bool {
-        self.children.values().any(|c| matches!(c.place, Place::Native(_)) && c.active())
+        self.children.values().any(|c| !matches!(c.place, Place::Green(_)) && c.active())
     }
 
     /// Lève le vecteur `n` (VM arrêtée entre deux tranches : compte à rebours réarmé).
@@ -240,10 +273,10 @@ impl Vm {
                 Err(_) => -fs::EINVAL,
             };
         }
-        let native = words.contains(&"native");
-        if self.deny_spawn || (native && self.deny_native) {
-            return -fs::EPERM;
-        }
+        let kind = match placement(self, &words) {
+            Ok(k) => k,
+            Err(e) => return e,
+        };
         let budget = words.iter().find_map(|w| w.strip_prefix("limit=")).map(|n| n.parse::<u64>());
         let budget = match budget {
             Some(Ok(n)) => Some(n),
@@ -263,15 +296,15 @@ impl Vm {
         let Some(child) = self.copy_for_child(end, stack_start, &skips) else {
             return -fs::EINVAL;
         };
-        self.adopt(child, &words, native, budget)
+        self.adopt(child, &words, kind, budget)
     }
 
     /// `VM_SPAWN from=ID` : copie de l'enfant green ID qui attend (garé ou en pause).
     fn spawn_from(&mut self, src: u64, words: &[&str]) -> i64 {
-        let native = words.contains(&"native");
-        if self.deny_spawn || (native && self.deny_native) {
-            return -fs::EPERM;
-        }
+        let kind = match placement(self, words) {
+            Ok(k) => k,
+            Err(e) => return e,
+        };
         let child = match self.children.get(&src) {
             Some(Child {
                 place: Place::Green(vm),
@@ -290,17 +323,17 @@ impl Vm {
             }
             _ => return -fs::ESRCH,
         };
-        self.adopt(child, words, native, None)
+        self.adopt(child, words, kind, None)
     }
 
     /// `VM_SPAWN fresh` : VM neuve, même code (ajouts et remplacements compris), mémoire vide,
     /// au début du programme ; éléments de démarrage = `items` coupé aux octets nuls.
     fn spawn_fresh(&mut self, args: &str, items: &[u8]) -> i64 {
         let words: Vec<&str> = args.split_whitespace().collect();
-        let native = words.contains(&"native");
-        if self.deny_spawn || (native && self.deny_native) {
-            return -fs::EPERM;
-        }
+        let kind = match placement(self, &words) {
+            Ok(k) => k,
+            Err(e) => return e,
+        };
         let Ok(mut child) = Vm::with_memory(self.code.clone(), self.mem.len()) else {
             return -fs::EINVAL;
         };
@@ -322,13 +355,14 @@ impl Vm {
             child
         });
         child.set_if(false);
-        self.adopt(child, &words, native, None)
+        self.adopt(child, &words, kind, None)
     }
 
     /// Nouvel enfant : lien, capacités, placement.
-    fn adopt(&mut self, mut child: Box<Vm>, words: &[&str], native: bool, budget: Option<u64>) -> i64 {
-        // enfant green : même fil, même réveil que le parent ; natif : réveil de son fil
-        if !native {
+    fn adopt(&mut self, mut child: Box<Vm>, words: &[&str], kind: Kind, budget: Option<u64>) -> i64 {
+        // enfant green : même fil, même réveil que le parent ; natif : réveil de son fil ; groupe :
+        // son réveil le remet dans la file
+        if kind == Kind::Green {
             child.notifier = Notifier::sharing(&self.notifier);
         }
         let link = Arc::new(Link {
@@ -348,17 +382,19 @@ impl Vm {
         child.deny_native = self.deny_native || words.contains(&"nonative");
         let limit = budget.map(|b| child.instructions().saturating_add(b));
         let id = self.next_child;
-        let place = if native {
-            let l = link.clone();
-            match std::thread::Builder::new()
-                .name(format!("vm-child-{id}"))
-                .spawn(move || native_loop(child, l, limit))
-            {
-                Ok(h) => Place::Native(Some(h)),
-                Err(_) => return -fs::EINVAL,
+        let place = match kind {
+            Kind::Native => {
+                let l = link.clone();
+                match std::thread::Builder::new()
+                    .name(format!("vm-child-{id}"))
+                    .spawn(move || native_loop(child, l, limit))
+                {
+                    Ok(h) => Place::Native(Some(h)),
+                    Err(_) => return -fs::EINVAL,
+                }
             }
-        } else {
-            Place::Green(child)
+            Kind::Pool => Place::Pool(super::pool::submit(child, link.clone(), limit)),
+            Kind::Green => Place::Green(child),
         };
         self.next_child += 1;
         self.children.insert(id, Child { link, place, limit });
@@ -624,7 +660,7 @@ impl Vm {
             && !self.has_native_child()
             && self.children.values().all(|c| match &c.place {
                 Place::Green(vm) => !c.active() || vm.tree_virtually_parked(),
-                Place::Native(_) => true,
+                Place::Native(_) | Place::Pool(_) => true,
             })
     }
 
@@ -661,7 +697,7 @@ impl Vm {
     fn green_children(&self) -> impl Iterator<Item = &Vm> {
         self.children.values().filter(|c| c.active()).filter_map(|c| match &c.place {
             Place::Green(vm) => Some(vm.as_ref()),
-            Place::Native(_) => None,
+            Place::Native(_) | Place::Pool(_) => None,
         })
     }
 

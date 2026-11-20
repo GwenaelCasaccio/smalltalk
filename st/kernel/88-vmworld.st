@@ -23,8 +23,9 @@
 
  Dans l'enfant, seul le processus qui l'a créé continue (les autres sont oubliés) : il sert les
  demandes du parent (VmWorld class>>serveParent) jusqu'à sa destruction. Options de création :
- native, limit=N (instructions au plus ; au-delà l'enfant meurt), nospawn, nonative (capacités
- retirées à l'enfant et à ses descendants). Imbrication : un VmWorld peut créer ses VmWorld.
+ native, pool (groupe de fils partagé : VmWorld pooled), limit=N (instructions au plus ; au-delà
+ l'enfant meurt), nospawn, nonative (capacités retirées à l'enfant et à ses descendants ; nonative
+ refuse native et pool). Imbrication : un VmWorld peut créer ses VmWorld.
  Modèle : VmWorld makeTemplate (enfant green en pause, avant toute donnée de la session), puis
  VmWorld fromTemplate : copie du modèle (VM_SPAWN from=), sans repasser par l'hôte."
 
@@ -40,6 +41,9 @@ Object subclass: VmWorld [
 
   VmWorld class >> new [ ^self spawn: '' ]
   VmWorld class >> native [ ^self spawn: 'native' ]
+  "dans le groupe de fils de la VM (quelques fils système pour tous ces conteneurs ; un conteneur
+   qui attend n'occupe aucun fil)"
+  VmWorld class >> pooled [ ^self spawn: 'pool' ]
   VmWorld class >> spawn: options [
     | r w |
     w := self basicNew.
@@ -181,7 +185,9 @@ Object subclass: VmWorld [
   "--- côté parent"
   setId: n options: o source: src [
     id := n. options := o. source := src.
-    placement := (o indexOfSubstring: 'native') > 0 ifTrue: [#native] ifFalse: [#green].
+    placement := (o substrings includes: 'native')
+      ifTrue: [#native]
+      ifFalse: [(o substrings includes: 'pool') ifTrue: [#pool] ifFalse: [#green]].
     lock := Semaphore forMutualExclusion. lastOutput := ''. pending := ''.
     suspended := false. reason := #budget. truncated := false. sealed := false.
     timeLimit := 0. outputLimit := 0. resultLimit := 0. sourceLimit := 0. lispQuota := 0

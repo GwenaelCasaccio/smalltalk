@@ -10,6 +10,7 @@ use crate::term::{self, Io};
 
 mod children;
 pub mod jit;
+pub mod pool;
 #[cfg(test)]
 mod tests;
 
@@ -591,34 +592,43 @@ impl Vm {
     /// signal, événement d'un job (tube de réveil). Sert à l'exécuteur quand toutes ses VM
     /// attendent ; il relance ensuite `run_slice` (qui revérifie tout).
     pub fn wait_parked(&mut self, timeout: Option<Duration>) {
-        if self.deliverable() {
+        let Some((timeout, vremaining)) = self.wait_plan(timeout) else {
             return;
-        }
-        if self.tree_virtually_parked() {
-            // horloge virtuelle, rien de réel : le temps de tout l'arbre saute à la première échéance
-            match self.tree_virtual_remaining() {
-                Some(us) => {
-                    self.advance_virtual(us);
-                    return;
-                }
-                None if self.tree_can_be_stuck() => {
-                    self.tree_stuck = true;
-                    return;
-                }
-                // un parent peut encore envoyer un message : attente réelle
-                None => {}
-            }
-        }
-        // échéance virtuelle avec un enfant natif (temps réel) : attendue en temps réel, et le
-        // temps virtuel de l'arbre avance ensuite du temps réel attendu
-        let vremaining = if self.virtual_clock { self.tree_virtual_remaining() } else { None };
-        let timeout = timeout.or_else(|| vremaining.map(Duration::from_micros));
+        };
         let started = Instant::now();
         self.wait_real(timeout);
         if let Some(r) = vremaining {
             let waited = started.elapsed().as_micros() as u64;
             self.advance_virtual(waited.min(r));
         }
+    }
+
+    /// Ce qu'attend cette VM garée, sans attendre : `None` = elle peut repartir tout de suite
+    /// (interruption livrable, temps virtuel avancé jusqu'à l'échéance, ou plus rien ne peut
+    /// arriver) ; sinon attente réelle d'au plus le délai rendu, et échéance virtuelle restante
+    /// (µs) : le temps virtuel de l'arbre avancera ensuite du temps réel attendu (au plus elle).
+    pub(crate) fn wait_plan(&mut self, timeout: Option<Duration>) -> Option<(Option<Duration>, Option<u64>)> {
+        if self.deliverable() {
+            return None;
+        }
+        if self.tree_virtually_parked() {
+            // horloge virtuelle, rien de réel : le temps de tout l'arbre saute à la première échéance
+            match self.tree_virtual_remaining() {
+                Some(us) => {
+                    self.advance_virtual(us);
+                    return None;
+                }
+                None if self.tree_can_be_stuck() => {
+                    self.tree_stuck = true;
+                    return None;
+                }
+                // un parent peut encore envoyer un message : attente réelle
+                None => {}
+            }
+        }
+        // échéance virtuelle avec un enfant natif (temps réel) : attendue en temps réel
+        let vremaining = if self.virtual_clock { self.tree_virtual_remaining() } else { None };
+        Some((timeout.or_else(|| vremaining.map(Duration::from_micros)), vremaining))
     }
 
     fn wait_real(&mut self, timeout: Option<Duration>) {
@@ -1638,7 +1648,7 @@ impl Vm {
             fs::DBG_OPEN => {
                 let src = String::from_utf8_lossy(&self.mem.read_bytes(p1, l1)?).into_owned();
                 let args = String::from_utf8_lossy(&self.mem.read_bytes(p2, l2)?).into_owned();
-                Ok(self.debug_open(&src, &args))
+                Ok(pool::blocking(|| self.debug_open(&src, &args)))
             }
             fs::DBG_COMMAND => {
                 let id = String::from_utf8_lossy(&self.mem.read_bytes(p1, l1)?)
@@ -1648,7 +1658,7 @@ impl Vm {
                 let cmd = String::from_utf8_lossy(&self.mem.read_bytes(p2, l2)?).into_owned();
                 Ok(match self.debuggees.get_mut(&id) {
                     Some(d) => {
-                        let mut text = d.command(&cmd).join("\n");
+                        let mut text = pool::blocking(|| d.command(&cmd)).join("\n");
                         text.push('\n');
                         self.sys_result = text.into_bytes();
                         self.sys_result.len() as i64
@@ -1684,7 +1694,7 @@ impl Vm {
             fs::LISP_COMPILE => {
                 let src = String::from_utf8_lossy(&self.mem.read_bytes(p1, l1)?).into_owned();
                 let args = String::from_utf8_lossy(&self.mem.read_bytes(p2, l2)?).into_owned();
-                Ok(self.lisp_compile(&src, &args))
+                Ok(pool::blocking(|| self.lisp_compile(&src, &args)))
             }
             fs::CODE_SIZE => Ok(self.code.len() as i64),
             fs::INSTR_COUNT => Ok(self.instructions() as i64),
@@ -1738,7 +1748,7 @@ impl Vm {
                     io.suspend();
                 }
                 let (status, out) = match &mut self.fs {
-                    Some(f) => f.call(op, &a, &b),
+                    Some(f) => pool::blocking(|| f.call(op, &a, &b)),
                     None => (-fs::ENOSYS, Vec::new()),
                 };
                 if tty {
