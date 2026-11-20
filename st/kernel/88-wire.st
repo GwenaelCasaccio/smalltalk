@@ -13,11 +13,26 @@ Object subclass: Wire [
   MaxDepth := 64.
   MaxElements := 100000.
   "--- encodage"
+  "prim 284 (58-vmworld.lisp) : mêmes octets ; elle échoue dans tout cas inhabituel (classe
+   dérivée, valeur non copiable, trop profond), traité ici"
   Wire class >> encode: anObject [
+    <primitive: 284>
     | s |
     s := WriteStream on: (String new: 64).
     self put: anObject on: s depth: 0.
     ^s contents
+  ]
+  "code Smalltalk seul (référence des primitives, tests)"
+  Wire class >> slowEncode: anObject [
+    | s |
+    s := WriteStream on: (String new: 64).
+    self put: anObject on: s depth: 0.
+    ^s contents
+  ]
+  Wire class >> slowDecode: aString [
+    | r |
+    r := WireReader on: aString.
+    ^r finish: (r next: 0)
   ]
   Wire class >> byte: n on: s [ s nextPut: (Character value: n) ]
   Wire class >> varint: n on: s [
@@ -56,7 +71,10 @@ Object subclass: Wire [
     ^WireError signal: 'wire: cannot encode ' , v class name
   ]
   "--- décodage (borné)"
+  "prim 285 : mêmes valeurs ; elle échoue sur un texte invalide (ou une chaîne d'une autre classe,
+   un symbole avec un octet nul), l'erreur vient d'ici"
   Wire class >> decode: aString [
+    <primitive: 285>
     | r |
     r := WireReader on: aString.
     ^r finish: (r next: 0)

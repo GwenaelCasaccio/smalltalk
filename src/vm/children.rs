@@ -170,21 +170,38 @@ fn native_loop(mut vm: Box<Vm>, link: Arc<Link>, limit: Option<u64>) {
         }
     };
     if let Some(state) = end {
-        link.lock().state = state;
+        set_state(&link, state);
         link.to_parent.notify(fs::JOBS_VECTOR);
     }
 }
 
-/// Budget de l'enfant diminué de `n` : vrai s'il vient de s'épuiser (pause).
+/// Budget de l'enfant diminué de `n` : vrai s'il vient de s'épuiser (pause ; le vecteur est
+/// alors déjà levé chez le parent, réveil à faire par `notify`).
+///
+/// Un changement qui rend l'enfant inactif (pause, fin) lève le vecteur chez le parent **sous le
+/// verrou du lien** : le parent qui voit l'enfant inactif (`can_receive`, sous ce verrou) voit
+/// aussi le vecteur (`deliverable`, lu après) ; sinon il pouvait conclure « rien ne peut arriver »
+/// entre les deux et rendre 3 (interblocage annoncé à tort).
 pub(crate) fn consume(link: &Link, n: u64) -> bool {
     let mut mb = link.lock();
     match mb.allow {
         Some(a) if a > 0 => {
             mb.allow = Some(a.saturating_sub(n));
-            mb.allow == Some(0)
+            let paused = mb.allow == Some(0);
+            if paused {
+                link.to_parent.raise(fs::JOBS_VECTOR);
+            }
+            paused
         }
         _ => false,
     }
+}
+
+/// Fin d'un enfant natif ou du groupe : état et vecteur du parent ensemble (voir `consume`).
+pub(crate) fn set_state(link: &Link, state: ChildState) {
+    let mut mb = link.lock();
+    mb.state = state;
+    link.to_parent.raise(fs::JOBS_VECTOR);
 }
 
 /// Copie de `src` dans une nouvelle VM : zones de mémoire, registres, interruptions, horloge,

@@ -474,6 +474,11 @@ impl Notifier {
         self.wake();
         crate::signal::wake();
     }
+    /// Lève `vector` sans réveiller (à faire ensuite par `notify`) : sous le verrou d'un lien, en
+    /// même temps qu'un changement d'état que le destinataire lit sous ce verrou.
+    pub(crate) fn raise(&self, vector: u64) {
+        self.bits.fetch_or(1 << vector, Ordering::SeqCst);
+    }
     /// Réveil confié à `f` (VM du groupe de fils), aussi pour les VM qui partagent ce réveil.
     pub(crate) fn set_hook(&self, f: Box<dyn Fn() + Send + Sync>) {
         let _ = self.waker.hook.set(f);

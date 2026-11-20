@@ -262,8 +262,150 @@
           (vmw-send-error! (sb-str m)))))
   (vmw-serve-raw!))
 
+
+; --- Wire en primitives (prims 284-285) : mêmes octets et mêmes valeurs que Wire et WireReader
+; (88-wire.st, référence et repli) ; tout cas inhabituel (classe dérivée, erreur, symbole avec un
+; octet nul, entier hors des SmallIntegers) fait échouer la primitive : le code Smalltalk s'en charge
+(define wire-buf 0)
+(define wire-sym-b 0)
+; décodage : position, fin, valeurs lues, place à réserver dans le tas (première passe)
+(define wd-base 0)
+(define wd-pos 0)
+(define wd-end 0)
+(define wd-count 0)
+(define wd-bytes 0)
+(define (wd-byte)
+  (if (>= wd-pos wd-end)
+      -1
+      (let ((b (load u8 (+ wd-base wd-pos)))) (set! wd-pos (+ wd-pos 1)) b)))
+; entier variable (5 octets au plus), -1 si invalide
+(define (wd-varint)
+  (let ((n 0) (m 1) (k 0) (b 128) (bad 0))
+    (while (and (not bad) (>= b 128))
+      (set! b (wd-byte))
+      (set! k (+ k 1))
+      (if (or (< b 0) (> k 5))
+          (set! bad 1)
+          (begin (set! n (+ n (* (mod b 128) m))) (set! m (* m 128)))))
+    (if bad -1 n)))
+; entier en zigzag (9 octets au plus) ; wd-ok à 0 si invalide ou hors des SmallIntegers
+(define wd-ok 1)
+(define (wd-zigzag)
+  (let ((f (wd-byte)) (u 0) (n 0) (m 1) (k 0) (b 128) (r 0))
+    (if (< f 0)
+        (begin (set! wd-ok 0) 0)
+        (begin
+          (set! u (/ (mod f 128) 2))
+          (if (>= f 128)
+              (begin
+                (while (and wd-ok (>= b 128))
+                  (set! b (wd-byte))
+                  (set! k (+ k 1))
+                  (if (or (< b 0) (> k 8))
+                      (set! wd-ok 0)
+                      (begin
+                        (set! n (+? n (*? (mod b 128) m 0) 0))
+                        (if (>= b 128) (set! m (*? m 128 0))))))
+                (set! u (+? u (*? n 64 -1) -1))
+                (if (< u 0) (set! wd-ok 0))))
+          (set! r (if (= (mod f 2) 1) (- (- u) 1) u))
+          (if (or (> r 4611686018427387903) (< r -4611686018427387904)) (set! wd-ok 0))
+          r))))
+; première passe : la valeur est valide et le reste du texte aussi ; compte la place à réserver
+(define (wd-scan d)
+  (set! wd-count (+ wd-count 1))
+  (if (or (> d 64) (> wd-count 100000))
+      0
+      (let ((t (wd-byte)) (n 0) (i 0) (ok 1))
+        (cond
+          ((< t 0) 0)
+          ((<= t 2) 1)
+          ((= t 3) (wd-zigzag) wd-ok)
+          ((or (= t 4) (= t 5) (= t 8))
+           (set! n (wd-varint))
+           (cond
+             ((or (< n 0) (> n (- wd-end wd-pos))) 0)
+             (else
+              (if (= t 5)
+                  (while (< i n) (if (= (load u8 (+ wd-base wd-pos i)) 0) (set! ok 0)) (set! i (+ i 1))))
+              (set! wd-pos (+ wd-pos n))
+              (set! wd-bytes (+ wd-bytes 32 n))
+              ok)))
+          ((= t 7)
+           (set! n (wd-varint))
+           (if (or (< n 0) (> n 1114111)) 0 (begin (set! wd-bytes (+ wd-bytes 32)) 1)))
+          ((= t 6)
+           (set! n (wd-varint))
+           (if (or (< n 0) (> n (- wd-end wd-pos)))
+               0
+               (begin
+                 (set! wd-bytes (+ wd-bytes 32 (* 8 n)))
+                 (while (and ok (< i n)) (set! ok (wd-scan (+ d 1))) (set! i (+ i 1)))
+                 ok)))
+          (else 0)))))
+; seconde passe : les objets (le texte est valide)
+(define (wd-bytes-obj cls n)
+  (let ((o (oop-alloc cls fmt-bytes n)))
+    (memcpy (+ o 24) (+ wd-base wd-pos) n)
+    (set! wd-pos (+ wd-pos n))
+    o))
+(define (wd-build)
+  (let ((t (wd-byte)) (n 0) (i 0))
+    (cond
+      ((= t 0) st-nil)
+      ((= t 1) st-true)
+      ((= t 2) st-false)
+      ((= t 3) (st-int (wd-zigzag)))
+      ((= t 4) (wd-bytes-obj cls-string (wd-varint)))
+      ((= t 8) (wd-bytes-obj cls-bytearray (wd-varint)))
+      ((= t 5)
+       (set! n (wd-varint))
+       (if (= wire-sym-b 0) (set! wire-sym-b (sb-new)))
+       (set-sbuf-len! wire-sym-b 0)
+       (sb-putn! wire-sym-b (+ wd-base wd-pos) n)
+       (sb-putc! wire-sym-b 0)
+       (set! wd-pos (+ wd-pos n))
+       (st-symbol (sb-str wire-sym-b)))
+      ((= t 7) (st-char (wd-varint)))
+      (else
+       (set! n (wd-varint))
+       (let ((a (oop-alloc cls-array fmt-ptr n)))
+         (while (< i n) (oop-at-put! a i (wd-build)) (set! i (+ i 1)))
+         a)))))
+(define (wire-prim! n argc)
+  (cond
+    ((= n 284)
+     ; Wire class>>encode: (vmw-wire! : classes exactes seulement)
+     (if (= wire-buf 0) (set! wire-buf (sb-new)))
+     (set-sbuf-len! wire-buf 0)
+     (if (= (vmw-wire! wire-buf (arg! argc 1) 0) 0)
+         0
+         (let ((k (sb-len wire-buf)))
+           (gc-ensure! (+ k 64))
+           (let ((s (oop-alloc cls-string fmt-bytes k)))
+             (memcpy (+ s 24) (sb-str wire-buf) k)
+             (prim-return! argc s)))))
+    ((= n 285)
+     ; Wire class>>decode: aString
+     (let ((s (arg! argc 1)))
+       (if (or (int? s) (!= (oop-class s) cls-string))
+           0
+           (begin
+             (set! wd-base (+ s 24)) (set! wd-pos 0) (set! wd-end (oop-size s))
+             (set! wd-count 0) (set! wd-bytes 0) (set! wd-ok 1)
+             (if (or (= (wd-scan 0) 0) (< wd-pos wd-end))
+                 0
+                 (begin
+                   (gc-ensure! (+ wd-bytes 64))
+                   ; une collecte a pu déplacer le texte
+                   (set! s (arg! argc 1))
+                   (set! wd-base (+ s 24)) (set! wd-pos 0) (set! wd-ok 1)
+                   (prim-return! argc (wd-build))))))))
+    (else prim-unknown)))
+
 (define (run-prim10! n argc)
   (cond
+    ((or (= n 284) (= n 285)) (wire-prim! n argc))
     ((= n 272)
      (let ((o (arg! argc 1)))
        (if (or (not (vmw-str? o)))

@@ -14,7 +14,7 @@
 //! cours, en cours et réveillée (elle repart au lieu de se garer), morte. Invariant : garée ou en
 //! file ⇒ la VM est dans `Task::vm`.
 
-use super::children::{ChildState, LIMIT_MESSAGE, Link, consume};
+use super::children::{ChildState, LIMIT_MESSAGE, Link, consume, set_state};
 use super::{DEFAULT_SLICE, Status, Vm};
 use crate::fs;
 use std::cell::RefCell;
@@ -394,7 +394,7 @@ fn run(p: &'static Pool, t: &Arc<Task>) {
     match after {
         After::End(state) => {
             if let Some(s) = state {
-                t.link.lock().state = s;
+                set_state(&t.link, s);
                 t.link.to_parent.notify(fs::JOBS_VECTOR);
             }
             drop(vm);
