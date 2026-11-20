@@ -124,6 +124,9 @@ Object subclass: VmWorld [
   VmWorld class >> primCompileRequest: aString [ <primitive: 280> ^#(0 'compilation impossible') ]
   VmWorld class >> primLispUsed [ <primitive: 281> ^0 ]
   VmWorld class >> primDie: code [ <primitive: 282> ^nil ]
+  "lien direct entre deux enfants (vats, étape 9) : 'pa pb' (numéro du canal vers l'autre dans
+   chacun), ou nil"
+  VmWorld class >> primLink: a with: b [ <primitive: 291> ^nil ]
 
   "--- côté enfant : boucle de service (ne rend jamais la main)"
   VmWorld class >> serveParent [
@@ -132,6 +135,7 @@ Object subclass: VmWorld [
     Vat resetAfterCopy.
     VmChannel resetAfterCopy.
     WeakRegistry resetAfterCopy.
+    VatConnection resetAfterCopy.
     ParentLink := VmChannel id: 0.
     [true] whileTrue: [
       req := [Wire decode: ParentLink receive] on: Error do: [:e | nil].
@@ -230,10 +234,21 @@ Object subclass: VmWorld [
   isDead [ ^self isAlive not ]
   isSuspended [ ^suspended and: [self isAlive] ]
   suspendReason [ ^reason ]
+  "texte que l'enfant a écrit avant de mourir d'une erreur (message et pile du runtime), ou nil"
+  deathDetail [
+    | f i |
+    f := VmWorld primFailure: id.
+    f isNil ifTrue: [^nil].
+    i := f indexOf: (Character value: 10).
+    ^i = 0 ifTrue: [nil] ifFalse: [f copyFrom: i + 1 to: f size]
+  ]
   deathReason [
-    | f |
+    | f i |
     f := VmWorld primFailure: id.
     f isNil ifTrue: [^(VmWorld primState: id) < 0 ifTrue: ['détruit'] ifFalse: [nil]].
+    "première ligne : l'erreur de la VM (la suite : deathDetail)"
+    i := f indexOf: (Character value: 10).
+    i > 0 ifTrue: [f := f copyFrom: 1 to: i - 1].
     f = 'trap 2' ifTrue: [^'tas plein'].
     f = 'trap 3' ifTrue: [^'message non compris (erreur du runtime)'].
     f = 'trap 4' ifTrue: [^'mémoire Lisp épuisée (quota)'].

@@ -69,7 +69,27 @@ Vat extend [
 ]
 
 Object subclass: VatConnection [
-  | channel exports exportIds nextExport imports questions nextQuestion lock bootstrap gone pump pumpSem answers pipeLock promiseImports pipelined exportCounts importCounts breakBlocks |
+  "liens directs entre enfants (étape 9) : clé {a. b} (a < b) → {canal chez a. canal chez b}"
+  PeerIds := nil.
+  Handoffs := true.
+  NextNonce := 0.
+  "passage d'une référence à un frère par un lien direct (sinon : relais seulement)"
+  VatConnection class >> handoffs: aBoolean [ Handoffs := aBoolean ]
+  VatConnection class >> handoffs [ ^Handoffs ]
+  VatConnection class >> resetAfterCopy [ PeerIds := nil ]
+  VatConnection class >> nextNonce [ ^Smalltalk withoutInterrupts: [NextNonce := NextNonce + 1] ]
+  "canaux directs entre les enfants a et b (créés au premier besoin) : {chez a. chez b}, ou nil"
+  VatConnection class >> peerIds: a with: b [
+    | key r ids |
+    PeerIds isNil ifTrue: [PeerIds := Dictionary new].
+    key := a < b ifTrue: [{a. b}] ifFalse: [{b. a}].
+    ids := PeerIds at: key ifAbsent: [
+      r := VmWorld primLink: (key at: 1) with: (key at: 2).
+      r isNil ifTrue: [^nil].
+      PeerIds at: key put: (r substrings collect: [:x | x asNumber]) asArray].
+    ^a < b ifTrue: [ids] ifFalse: [{ids at: 2. ids at: 1}]
+  ]
+  | channel exports exportIds nextExport imports questions nextQuestion lock bootstrap gone pump pumpSem answers pipeLock promiseImports pipelined exportCounts importCounts breakBlocks gifts pickers relayed lastError |
   VatConnection class >> on: aChannel [ ^self new setChannel: aChannel ]
   setChannel: aChannel [
     channel := aChannel.
@@ -83,6 +103,7 @@ Object subclass: VatConnection [
     pipelined := 0.
     exportCounts := Dictionary new. importCounts := Dictionary new.
     breakBlocks := OrderedCollection new.
+    gifts := Dictionary new. pickers := Dictionary new. relayed := 0.
     gone := false.
     "côté enfant : l'amorce du vat ; côté parent : rien tant qu'on ne l'a pas offert"
     bootstrap := channel id = 0 ifTrue: [Vat local root] ifFalse: [nil]
@@ -96,6 +117,8 @@ Object subclass: VatConnection [
   "réponses gardées pour les messages en vol (oubliées par {#f n}), messages envoyés à une réponse
    pas encore arrivée"
   answerCount [ ^answers size ]
+  "messages reçus pour une FarRef d'un autre lien (relais)"
+  relayedCount [ ^relayed ]
   pipelinedCount [ ^pipelined ]
   "la pompe lit le lien quand personne d'autre ne le lit (hors d'un tour)"
   startPump [
@@ -183,7 +206,8 @@ Object subclass: VatConnection [
     cls == FarRef ifTrue: [
       v isReleased ifTrue: [^VatError signal: 'released reference'].
       v farConnection == self ifTrue: [^{#i. v farId}].
-      ^self exportRef: v].
+      (v farRoute notNil and: [v farRoute farConnection == self]) ifTrue: [^{#i. v farRoute farId}].
+      ^self encodeRelayed: v].
     cls == Promise ifTrue: [^self encodePromise: v].
     (cls == UndefinedObject or: [cls == True or: [cls == False or: [cls == SmallInteger]]]) ifTrue: [^v].
     (cls == Symbol or: [cls == String or: [cls == ByteArray or: [cls == Character]]]) ifTrue: [^v].
@@ -210,6 +234,55 @@ Object subclass: VatConnection [
   ]
   "chaque envoi d'un numéro est compté : l'objet n'est oublié que quand l'autre a rendu autant de
    réceptions (release), un envoi encore en vol le garde"
+  "une FarRef d'un autre lien : exportée (relais) ; entre deux enfants de cette VM, aussi un
+   cadeau déposé chez l'exportateur pour le destinataire, qui le prendra par un lien direct"
+  encodeRelayed: v [
+    | e ids nonce other |
+    e := self exportRef: v.
+    other := v farConnection.
+    (Handoffs and: [self isChildLink and: [other isChildLink and: [other ~~ self and: [other isGone not]]]])
+      ifFalse: [^e].
+    ids := VatConnection peerIds: channel id with: other channel id.
+    ids isNil ifTrue: [^e].
+    nonce := VatConnection nextNonce.
+    [other send: {#give. ids at: 2. nonce. v farId}] on: VatGone do: [:x | ^e].
+    ^{#h. ids at: 1. nonce. e at: 2}
+  ]
+  "lien avec un enfant de cette VM (pas le parent, pas un frère)"
+  isChildLink [ ^channel id > 0 and: [channel id < 1099511627776] ]
+  "cadeau du parent pour le frère du canal peer : l'objet exporté n"
+  handleGive: m [
+    | obj peer |
+    obj := [self exportAt: (m at: 4)] on: Error do: [:e | ^self].
+    peer := (VmChannel id: (m at: 2)) vatConnection.
+    peer addGift: obj nonce: (m at: 3)
+  ]
+  addGift: obj nonce: n [
+    | waiting |
+    waiting := lock critical: [
+      (pickers includesKey: n)
+        ifTrue: [pickers removeKey: n]
+        ifFalse: [gifts at: n put: obj. nil]].
+    waiting isNil ifFalse: [waiting do: [:q | self answer: q with: (Promise fulfilled: obj)]]
+  ]
+  "un frère prend son cadeau (s'il n'est pas encore arrivé, à son arrivée)"
+  handlePick: m [
+    | q n obj found |
+    q := m at: 2. n := m at: 3.
+    found := false.
+    lock critical: [
+      (gifts includesKey: n)
+        ifTrue: [obj := gifts removeKey: n. found := true]
+        ifFalse: [(pickers at: n ifAbsent: [pickers at: n put: OrderedCollection new]) add: q]].
+    found ifTrue: [self answer: q with: (Promise fulfilled: obj)]
+  ]
+  pickup: nonce [
+    | r |
+    r := PromiseResolver new.
+    gone ifTrue: [r break: VatGone new. ^r promise].
+    self ask: {#pick. 0. nonce} resolver: r.
+    ^r promise
+  ]
   exportRef: v [
     ^{#e. lock critical: [| n |
       n := exportIds at: v ifAbsent: [
@@ -225,6 +298,7 @@ Object subclass: VatConnection [
     t := x first.
     t == #a ifTrue: [^(x copyFrom: 2 to: x size) collect: [:e | self decode: e]].
     t == #e ifTrue: [^self importRef: (x at: 2)].
+    t == #h ifTrue: [^self importHandoff: x].
     t == #i ifTrue: [^self exportAt: (x at: 2)].
     t == #q ifTrue: [^self exportAt: x].
     t == #p ifTrue: [| r |
@@ -256,6 +330,17 @@ Object subclass: VatConnection [
         imports at: n put: w.
         WeakRegistry default add: ref action: (self finalizerFor: n weak: w)].
       ref]
+  ]
+  "référence passée par le parent avec un cadeau : la FarRef du relais (identité), qui prend sa
+   route directe une fois le cadeau reçu"
+  importHandoff: x [
+    | ref peer |
+    ref := self importRef: (x at: 4).
+    "le cadeau est toujours pris (sinon il resterait chez l'exportateur) ; la route ne sert qu'une fois"
+    ref farNeedsRoute ifTrue: [ref farRouting].
+    peer := (VmChannel id: (x at: 2)) vatConnection.
+    (peer pickup: (x at: 3)) then: [:direct | ref farRoute isNil ifTrue: [ref farSetRoute: direct]. nil] catch: [:e | nil].
+    ^ref
   ]
   "action de finalisation (un bloc créé ici ne tient pas la FarRef : le contexte qui l'a sur sa
    pile n'est pas celui-ci)"
@@ -326,7 +411,12 @@ Object subclass: VatConnection [
   ]
 
   "--- réception (n'importe quel lecteur du lien)"
+  "erreur rencontrée en traitant un message reçu (le message est ignoré, le lien continue)"
+  lastError [ ^lastError ]
   handleRaw: aString [
+    ^[self handleRawInner: aString] on: Error do: [:e | lastError := e class name , ': ' , e messageText asString. nil]
+  ]
+  handleRawInner: aString [
     | m |
     m := [Wire decode: (aString copyFrom: 2 to: aString size)] on: Error do: [:e | ^self].
     ((m isKindOf: Array) and: [m notEmpty]) ifFalse: [^self].
@@ -334,7 +424,9 @@ Object subclass: VatConnection [
     m first == #r ifTrue: [^self handleResolve: m].
     m first == #f ifTrue: [^lock critical: [answers removeKey: (m at: 2) ifAbsent: [nil]]].
     m first == #u ifTrue: [^self handleUpdate: m].
-    m first == #rel ifTrue: [^self handleRelease: m]
+    m first == #rel ifTrue: [^self handleRelease: m].
+    m first == #give ifTrue: [^self handleGive: m].
+    m first == #pick ifTrue: [^self handlePick: m]
   ]
   handleDeliver: m [
     | q target sel args r |
@@ -347,7 +439,7 @@ Object subclass: VatConnection [
     q = 0 ifFalse: [lock critical: [answers at: q put: r promise]].
     "une promesse ou une référence d'un autre lien : le message la suit (pas de perform:)"
     (r isDone not and: [(Promise isPromise: target) or: [FarRef isFarRef: target]])
-      ifTrue: [r resolve: (Vat local send: sel arguments: args to: target)]
+      ifTrue: [(FarRef isFarRef: target) ifTrue: [relayed := relayed + 1]. r resolve: (Vat local send: sel arguments: args to: target)]
       ifFalse: [r isDone ifFalse: [
       Vat local enqueue: [| v |
         "la pile se relève dans le gestionnaire : ses contextes seront recyclés ensuite"
@@ -388,6 +480,10 @@ Object subclass: VatConnection [
   ]
 ]
 
+VmChannel class extend [
+  "mise au point : dernière erreur de chaque connexion"
+  allLastErrors [ ^Channels isNil ifTrue: [#()] ifFalse: [(Channels values collect: [:c | c connectionOrNil isNil ifTrue: [nil] ifFalse: [c connectionOrNil lastError]]) asArray] ]
+]
 VmChannel extend [
   "la connexion des vats de ce lien (créée au premier besoin, avec sa pompe)"
   vatConnection [
@@ -416,7 +512,7 @@ VmWorld extend [
 
 "référence lointaine (sans superclasse : voir le commentaire du fichier)"
 Object subclass: FarRef [
-  | farConnection farId farReleased |
+  | farConnection farId farReleased farRoute farInflight farRouting |
   FarRef class >> connection: c id: n [ ^self basicNew setConnection: c id: n ]
   FarRef class >> isFarRef: x [ ^x class == FarRef ]
   setConnection: c id: n [ farConnection := c. farId := n ]
@@ -431,9 +527,41 @@ Object subclass: FarRef [
   notNil [ ^true ]
   yourself [ ^self ]
   eventual [ ^self ]
+  "prédicats de type : une promesse (une référence) n'est ni un nombre ni une chaîne (réponse
+   locale : sinon le repli de 3 + p recevrait une promesse au lieu d'un booléen)"
+  isNumber [ ^false ]
+  isInteger [ ^false ]
+  isString [ ^false ]
+  isSymbol [ ^false ]
+  isCharacter [ ^false ]
+  isArray [ ^false ]
+  isFloat [ ^false ]
+  isClass [ ^false ]
+  isBlock [ ^false ]
+  isKindOf: aClass [ ^self class == aClass ]
+  isMemberOf: aClass [ ^self class == aClass ]
+  respondsTo: aSymbol [ ^self class canUnderstand: aSymbol ]
   isBroken [ ^farConnection isGone ]
   isReleased [ ^farReleased == true ]
   farSetReleased [ farReleased := true ]
+  "route directe (étape 9) : une FarRef par un lien direct vers le même objet ; prise seulement
+   quand aucun message relayé n'attend sa réponse (l'ordre des messages est gardé)"
+  farRoute [ ^farRoute ]
+  farSetRoute: aFarRef [ farRoute := aFarRef ]
+  farNeedsRoute [ ^farRoute isNil and: [farRouting ~~ true] ]
+  farRouting [ farRouting := true ]
+  "envoi : par la route directe si elle est prête, sinon par ce lien (compté jusqu'à la réponse)"
+  farDeliver: selector arguments: args [
+    | p |
+    farReleased == true ifTrue: [^Promise broken: (VatError new messageText: 'released reference')].
+    (farRoute notNil and: [(farInflight ifNil: [0]) = 0 and: [farRoute isBroken not]])
+      ifTrue: [^farRoute farDeliver: selector arguments: args].
+    farRouting == true ifFalse: [^farConnection deliver: selector arguments: args to: farId].
+    Smalltalk withoutInterrupts: [farInflight := (farInflight ifNil: [0]) + 1].
+    p := farConnection deliver: selector arguments: args to: farId.
+    p promiseState whenDone: [:st | Smalltalk withoutInterrupts: [farInflight := farInflight - 1]].
+    ^p
+  ]
   "plus besoin de l'objet lointain : l'autre vat pourra l'oublier"
   release [ farConnection release: self ]
   whenBroken: aBlock [ farConnection whenBroken: self do: aBlock ]
@@ -446,9 +574,6 @@ Object subclass: FarRef [
   displayString [ ^self printString ]
   printNl [ Transcript showCr: self printString ]
   displayNl [ Transcript showCr: self printString ]
-  doesNotUnderstand: aMessage [
-    farReleased == true ifTrue: [^Promise broken: (VatError new messageText: 'released reference')].
-    ^farConnection deliver: aMessage selector arguments: aMessage arguments to: farId
-  ]
+  doesNotUnderstand: aMessage [ ^self farDeliver: aMessage selector arguments: aMessage arguments ]
 ]
 Eval [ FarRef instVarAt: 1 put: nil. Vat remoteRefClass: FarRef ]

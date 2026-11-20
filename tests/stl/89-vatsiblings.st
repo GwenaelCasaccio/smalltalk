@@ -17,7 +17,8 @@ Eval [
   "rappels : w2 appelle un bloc de w1 (deux relais)"
   (w1 root evaluate: '((Vat named: #coll) collect: [:x | x * 10]) asArray') wait printNl.
   "pipelining à travers le relais"
-  (w1 root evaluate: '((Vat named: #coll) collect: [:x | x + 1]) inject: 0 into: [:a :b | a + b]') wait printNl.
+  "les résultats des rappels sont des promesses : calcul à la façon de E"
+  (w1 root evaluate: '((Vat named: #coll) collect: [:x | x + 1]) asArray then: [:a | (Promise all: a) then: [:v | v inject: 0 into: [:s :x | s + x]]]') wait printNl.
   "identité : la référence revient à l'hôte telle qu'il l'a, et chez w2 c'est l'objet lui-même"
   ((w1 root evaluate: 'Vat named: #coll') wait == c2) printNl.
   (w2 root evaluate: '[:x | x == SibColl]' with: (w1 root evaluate: 'Vat named: #coll') wait) wait printNl.

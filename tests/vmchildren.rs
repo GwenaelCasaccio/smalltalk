@@ -534,3 +534,40 @@ fn a_waiting_child_can_be_copied() {
     let out = check_outputs(src);
     assert_eq!(out, vec![1001, 1002, -3]);
 }
+
+#[test]
+fn siblings_linked_by_their_parent_talk_directly() {
+    // le parent crée a et b, les relie (VM_LINK 84 : chacun reçoit le numéro du canal vers
+    // l'autre), leur donne ce numéro ; a envoie 20 à b par le lien direct, b répond 22 ; puis a
+    // finit et b le voit (état de l'autre côté)
+    let src = "(define (link a b) (let ((s (sb-new))) (sb-uint! s a) (sb-putc! s 32) (sb-uint! s b) (sys 84 (sb-str s) (sb-len s) 0 0)))
+(define a (vm-spawn))
+(if (= a 0)
+    (let ((p (recv-int 0)))
+      (send-int p 20)
+      (send-int 0 (recv-int p)))
+    (let ((b (vm-spawn)))
+      (if (= b 0)
+          (let ((p (recv-int 0)))
+            (send-int p (+ 2 (recv-int p)))
+            (while (= (& (vm-state p) 1) 1) (idle 1000))
+            (send-int 0 (vm-state p)))
+          (begin
+            (print (link a b))
+            (let ((pa 0) (pb 0) (n (sys 20 0 0 0 0)) (i 0))
+              (sys 21 vm-buf n 0 0)
+              (while (!= (load u8 (+ vm-buf i)) 32) (set! pa (+ (* pa 10) (- (load u8 (+ vm-buf i)) 48))) (set! i (+ i 1)))
+              (set! i (+ i 1))
+              (while (< i n) (set! pb (+ (* pb 10) (- (load u8 (+ vm-buf i)) 48))) (set! i (+ i 1)))
+              (print (>= pa 1099511627776))
+              (send-int a pa)
+              (send-int b pb)
+              (print (recv-int a))
+              (print (recv-int b))
+              (print (link a a)))))))";
+    for place in ["(vm-spawn)", "(vm-spawn-pool)"] {
+        let out = check_outputs(&src.replace("(vm-spawn)", place));
+        // lien posé, numéros de canal ≥ PEER_BASE, réponse de b par le lien direct, b voit a fini (4)
+        assert_eq!(out, vec![0, 1, 22, 4, -22], "{place}");
+    }
+}

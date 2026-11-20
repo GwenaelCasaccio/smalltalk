@@ -28,6 +28,8 @@ pub const NO_HANDLER: u64 = u64::MAX;
 /// Tranche par défaut (instructions de la VM ; ≈ 1 ms interprété, bien moins sous le JIT) :
 /// exécuteurs et VM enfants.
 pub const DEFAULT_SLICE: u64 = 100_000;
+/// Premier numéro de canal d'un lien direct entre frères (`fs::VM_LINK`).
+pub const PEER_BASE: u64 = 1 << 40;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Status {
@@ -162,6 +164,8 @@ pub struct Vm {
     watch_inbox: bool,
     /// VM enfant neuve (`VM_SPAWN fresh`, `fs::VM_FRESH`).
     fresh: bool,
+    /// Liens directs vers des frères (`fs::VM_LINK`) : numéro du canal → lien et côté.
+    peers: std::collections::BTreeMap<u64, (std::sync::Arc<children::Peer>, usize)>,
 }
 
 /// Service de compilation à l'exécution (`fs::LISP_COMPILE`, mis en place par `Compiled::vm`,
@@ -292,6 +296,7 @@ impl Vm {
             foreign: 0,
             watch_inbox: false,
             fresh: false,
+            peers: std::collections::BTreeMap::new(),
         })
     }
 

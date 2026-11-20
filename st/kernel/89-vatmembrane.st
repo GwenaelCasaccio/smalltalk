@@ -91,6 +91,20 @@ Object subclass: MembraneRef [
   printNl [ Transcript showCr: self printString ]
   displayNl [ Transcript showCr: self printString ]
   eventual [ ^EventualRef on: self ]
+  "prédicats de type : une promesse (une référence) n'est ni un nombre ni une chaîne (réponse
+   locale : sinon le repli de 3 + p recevrait une promesse au lieu d'un booléen)"
+  isNumber [ ^false ]
+  isInteger [ ^false ]
+  isString [ ^false ]
+  isSymbol [ ^false ]
+  isCharacter [ ^false ]
+  isArray [ ^false ]
+  isFloat [ ^false ]
+  isClass [ ^false ]
+  isBlock [ ^false ]
+  isKindOf: aClass [ ^self class == aClass ]
+  isMemberOf: aClass [ ^self class == aClass ]
+  respondsTo: aSymbol [ ^self class canUnderstand: aSymbol ]
   "perform: (envoi différé, vats) : le vrai sélecteur passe par la membrane"
   perform: sel [ ^membraneOf forward: sel arguments: #() target: membraneTarget side: membraneSide ]
   perform: sel with: a [ ^membraneOf forward: sel arguments: {a} target: membraneTarget side: membraneSide ]

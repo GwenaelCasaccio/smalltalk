@@ -1,0 +1,32 @@
+--- green
+#coll
+0
+true
+20
+true
+true
+420
+'argument is not a number'
+2
+0
+true
+true
+'VatGone'
+--- pool
+#coll
+0
+true
+20
+true
+true
+420
+'argument is not a number'
+2
+0
+true
+true
+'VatGone'
+#coll
+2
+true
+true

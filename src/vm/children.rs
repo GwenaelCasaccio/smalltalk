@@ -34,6 +34,35 @@ pub(crate) struct Mailbox {
     pub(crate) kill: bool,
     /// Instructions encore permises (`VM_BUDGET`) ; `Some(0)` = en pause ; `None` = sans limite.
     pub(crate) allow: Option<u64>,
+    /// Liens directs posés par le parent (`VM_LINK`), pas encore pris par l'enfant ; prochain
+    /// numéro de canal ; réveils des frères liés (leur VM voit la fin de celle-ci).
+    pub(crate) new_peers: Vec<(u64, Arc<Peer>, usize)>,
+    pub(crate) next_peer: u64,
+    pub(crate) watchers: Vec<Notifier>,
+}
+
+/// Lien direct entre deux enfants d'une même VM : une boîte par côté (messages pour lui) et le
+/// lien de chacun avec le parent (son état ; son réveil).
+pub(crate) struct Peer {
+    boxes: Mutex<[VecDeque<Vec<u8>>; 2]>,
+    sides: [Arc<Link>; 2],
+}
+
+impl Peer {
+    fn other_alive(&self, side: usize) -> bool {
+        let mb = self.sides[1 - side].lock();
+        mb.state == ChildState::Alive && !mb.kill
+    }
+}
+
+impl Mailbox {
+    /// Fin, pause ou destruction : les frères liés sont réveillés (le vecteur levé sous le verrou).
+    fn wake_watchers(&self) {
+        for w in &self.watchers {
+            w.raise(fs::JOBS_VECTOR);
+            w.wake();
+        }
+    }
 }
 
 pub(crate) struct Link {
@@ -98,6 +127,10 @@ impl Child {
         let mb = self.link.lock();
         mb.state == ChildState::Alive && mb.allow != Some(0)
     }
+    fn active_or_paused(&self) -> bool {
+        let mb = self.link.lock();
+        mb.state == ChildState::Alive && !mb.kill
+    }
 }
 
 impl Drop for Child {
@@ -106,17 +139,29 @@ impl Drop for Child {
     fn drop(&mut self) {
         match &mut self.place {
             Place::Native(h) => {
-                self.link.lock().kill = true;
+                {
+                    let mut mb = self.link.lock();
+                    mb.kill = true;
+                    mb.wake_watchers();
+                }
                 self.link.to_child.notify(fs::JOBS_VECTOR);
                 if let Some(h) = h.take() {
                     let _ = h.join();
                 }
             }
             Place::Pool(t) => {
-                self.link.lock().kill = true;
+                {
+                    let mut mb = self.link.lock();
+                    mb.kill = true;
+                    mb.wake_watchers();
+                }
                 super::pool::kill(t);
             }
-            Place::Green(_) => {}
+            Place::Green(_) => {
+                let mut mb = self.link.lock();
+                mb.kill = true;
+                mb.wake_watchers();
+            }
         }
     }
 }
@@ -159,7 +204,7 @@ fn native_loop(mut vm: Box<Vm>, link: Arc<Link>, limit: Option<u64>) {
         }
         match r {
             Ok(Status::Halted) => break Some(ChildState::Halted),
-            Err(e) => break Some(ChildState::Failed(e.to_string())),
+            Err(e) => break Some(ChildState::Failed(failure_message(&vm, &e))),
             Ok(Status::Parked) => {
                 link.lock().parked = true;
                 let t = vm.park_timeout();
@@ -173,6 +218,17 @@ fn native_loop(mut vm: Box<Vm>, link: Arc<Link>, limit: Option<u64>) {
         set_state(&link, state);
         link.to_parent.notify(fs::JOBS_VECTOR);
     }
+}
+
+/// Message de mort d'un enfant : l'erreur de la VM, puis la fin de son texte (sans terminal, ce
+/// qu'il a écrit est gardé : le runtime y met le message et la pile d'une erreur fatale), lisible
+/// par le parent (`VM_STATE` puis `FETCH`).
+pub(crate) fn failure_message(vm: &Vm, e: &crate::error::VmError) -> String {
+    let text = vm.text();
+    let tail = &text[text.len().saturating_sub(2000)..];
+    let tail = String::from_utf8_lossy(tail);
+    let tail = tail.trim();
+    if tail.is_empty() { e.to_string() } else { format!("{e}\n{tail}") }
 }
 
 /// Budget de l'enfant diminué de `n` : vrai s'il vient de s'épuiser (pause ; le vecteur est
@@ -202,6 +258,7 @@ pub(crate) fn set_state(link: &Link, state: ChildState) {
     let mut mb = link.lock();
     mb.state = state;
     link.to_parent.raise(fs::JOBS_VECTOR);
+    mb.wake_watchers();
 }
 
 /// Copie de `src` dans une nouvelle VM : zones de mémoire, registres, interruptions, horloge,
@@ -390,6 +447,9 @@ impl Vm {
                 parked: false,
                 kill: false,
                 allow: None,
+                new_peers: Vec::new(),
+                next_peer: crate::vm::PEER_BASE,
+                watchers: Vec::new(),
             }),
             to_child: child.notifier.clone(),
             to_parent: self.notifier.clone(),
@@ -466,14 +526,21 @@ impl Vm {
             })(),
             fs::VM_RECV => self.child_id(p1, l1).map(|id| self.recv(id)),
             fs::VM_STATE => self.child_id(p1, l1).map(|id| self.child_state(id)),
-            fs::VM_KILL => self
-                .child_id(p1, l1)
-                .map(|id| if self.children.remove(&id).is_some() { 0 } else { -fs::ESRCH }),
+            fs::VM_KILL => self.child_id(p1, l1).map(|id| {
+                if id >= crate::vm::PEER_BASE {
+                    return self.peer_op(fs::VM_KILL, id, Vec::new());
+                }
+                if self.children.remove(&id).is_some() { 0 } else { -fs::ESRCH }
+            }),
             fs::VM_WATCH => {
                 self.watch_inbox = true;
                 Ok(0)
             }
             fs::VM_BUDGET => self.mem.read_bytes(p1, l1).map(|a| self.set_budget(&String::from_utf8_lossy(&a))),
+            fs::VM_LINK => self
+                .mem
+                .read_bytes(p1, l1)
+                .map(|a| self.link_children(&String::from_utf8_lossy(&a))),
             _ => return None,
         };
         Some(r)
@@ -503,7 +570,88 @@ impl Vm {
         }
     }
 
+    /// `VM_LINK a b` : lien direct entre deux enfants vivants.
+    fn link_children(&mut self, args: &str) -> i64 {
+        let ids: Vec<u64> = args.split_whitespace().filter_map(|w| w.parse().ok()).collect();
+        let [a, b] = ids[..] else { return -fs::EINVAL };
+        if a == b {
+            return -fs::EINVAL;
+        }
+        let (Some(ca), Some(cb)) = (self.children.get(&a), self.children.get(&b)) else {
+            return -fs::ESRCH;
+        };
+        if !ca.active_or_paused() || !cb.active_or_paused() {
+            return -fs::ESRCH;
+        }
+        let (la, lb) = (ca.link.clone(), cb.link.clone());
+        let peer = Arc::new(Peer {
+            boxes: Mutex::new([VecDeque::new(), VecDeque::new()]),
+            sides: [la.clone(), lb.clone()],
+        });
+        let mut ids = [0u64; 2];
+        for (side, (me, other)) in [(&la, &lb), (&lb, &la)].into_iter().enumerate() {
+            let mut mb = me.lock();
+            ids[side] = mb.next_peer;
+            mb.next_peer += 1;
+            mb.new_peers.push((ids[side], peer.clone(), side));
+            mb.watchers.push(other.to_child.clone());
+        }
+        la.to_child.wake();
+        lb.to_child.wake();
+        self.sys_result = format!("{} {}", ids[0], ids[1]).into_bytes();
+        0
+    }
+
+    /// Liens directs posés par le parent depuis la dernière fois.
+    fn adopt_peers(&mut self) {
+        let Some(l) = &self.link else { return };
+        let new = std::mem::take(&mut l.lock().new_peers);
+        for (id, p, side) in new {
+            self.peers.insert(id, (p, side));
+        }
+    }
+
+    fn peer_op(&mut self, op: u64, id: u64, msg: Vec<u8>) -> i64 {
+        self.adopt_peers();
+        let Some((p, side)) = self.peers.get(&id).cloned() else {
+            return -fs::ESRCH;
+        };
+        match op {
+            fs::VM_SEND => {
+                if !p.other_alive(side) {
+                    return -fs::ESRCH;
+                }
+                p.boxes.lock().unwrap_or_else(|e| e.into_inner())[1 - side].push_back(msg);
+                p.sides[1 - side].to_child.notify(fs::JOBS_VECTOR);
+                0
+            }
+            fs::VM_RECV => match p.boxes.lock().unwrap_or_else(|e| e.into_inner())[side].pop_front() {
+                Some(m) => {
+                    let n = m.len() as i64;
+                    self.sys_result = m;
+                    n
+                }
+                None => -fs::EAGAIN,
+            },
+            fs::VM_STATE => {
+                let mut bits = if p.other_alive(side) { fs::VMS_ALIVE } else { fs::VMS_HALTED };
+                if !p.boxes.lock().unwrap_or_else(|e| e.into_inner())[side].is_empty() {
+                    bits |= fs::VMS_MESSAGES;
+                }
+                self.sys_result = Vec::new();
+                bits
+            }
+            _ => {
+                self.peers.remove(&id);
+                0
+            }
+        }
+    }
+
     fn send(&mut self, id: u64, msg: Vec<u8>) -> i64 {
+        if id >= crate::vm::PEER_BASE {
+            return self.peer_op(fs::VM_SEND, id, msg);
+        }
         let link = if id == 0 {
             match &self.link {
                 Some(l) => {
@@ -530,6 +678,9 @@ impl Vm {
     }
 
     fn recv(&mut self, id: u64) -> i64 {
+        if id >= crate::vm::PEER_BASE {
+            return self.peer_op(fs::VM_RECV, id, Vec::new());
+        }
         let msg = if id == 0 {
             match &self.link {
                 Some(l) => l.lock().inbox.pop_front(),
@@ -552,6 +703,9 @@ impl Vm {
     }
 
     fn child_state(&mut self, id: u64) -> i64 {
+        if id >= crate::vm::PEER_BASE {
+            return self.peer_op(fs::VM_STATE, id, Vec::new());
+        }
         let Some(c) = self.children.get(&id) else { return -fs::ESRCH };
         let green_parked = matches!(&c.place, Place::Green(vm) if vm.park.is_some());
         let mb = c.link.lock();
@@ -627,7 +781,7 @@ impl Vm {
                         None
                     }
                 }
-                Err(e) => Some(ChildState::Failed(e.to_string())),
+                Err(e) => Some(ChildState::Failed(failure_message(vm, &e))),
             };
             let mut mb = c.link.lock();
             active |= mb.outbox.len() > sent;

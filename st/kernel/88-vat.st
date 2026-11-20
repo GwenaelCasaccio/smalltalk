@@ -85,8 +85,7 @@ Object subclass: Vat [
     | r |
     "référence lointaine (89-vatlink.st) : envoi par sa connexion"
     (RemoteRefClass notNil and: [target class == RemoteRefClass]) ifTrue: [
-      target isReleased ifTrue: [^Promise broken: (VatError new messageText: 'released reference')].
-      ^target farConnection deliver: selector arguments: args to: target farId].
+      ^target farDeliver: selector arguments: args].
     r := PromiseResolver new.
     (Promise isPromise: target) ifTrue: [
       target promiseState pipe: selector arguments: args resolver: r.
@@ -183,6 +182,20 @@ Object subclass: Promise [
   notNil [ ^true ]
   yourself [ ^self ]
   eventual [ ^self ]
+  "prédicats de type : une promesse (une référence) n'est ni un nombre ni une chaîne (réponse
+   locale : sinon le repli de 3 + p recevrait une promesse au lieu d'un booléen)"
+  isNumber [ ^false ]
+  isInteger [ ^false ]
+  isString [ ^false ]
+  isSymbol [ ^false ]
+  isCharacter [ ^false ]
+  isArray [ ^false ]
+  isFloat [ ^false ]
+  isClass [ ^false ]
+  isBlock [ ^false ]
+  isKindOf: aClass [ ^self class == aClass ]
+  isMemberOf: aClass [ ^self class == aClass ]
+  respondsTo: aSymbol [ ^self class canUnderstand: aSymbol ]
   isPending [ ^promiseState isPending ]
   isResolved [ ^promiseState isPending not ]
   isFulfilled [ ^promiseState state == #fulfilled ]
@@ -275,6 +288,9 @@ Object subclass: EventualRef [
   setTarget: anObject [ target := anObject ]
   class [ <primitive: 21> ]
   identityHash [ <primitive: 97> ]
+  isKindOf: aClass [ ^self class == aClass ]
+  isNumber [ ^false ]
+  isString [ ^false ]
   printOn: aStream [ aStream nextPutAll: 'eventual '. target printOn: aStream ]
   printString [ | s | s := WriteStream on: (String new: 32). self printOn: s. ^s contents ]
   doesNotUnderstand: aMessage [ ^Vat current send: aMessage selector arguments: aMessage arguments to: target ]

@@ -257,6 +257,11 @@ pub const VM_WATCH: u64 = 82;
 /// 1 dans une VM enfant neuve (`VM_SPAWN fresh`), sinon 0 : son pilote prend alors le chemin des
 /// conteneurs (éléments de démarrage donnés par le parent).
 pub const VM_FRESH: u64 = 83;
+/// Lien direct entre deux enfants de cette VM (plan des vats, étape 9) : `p1` = `a b` (numéros de
+/// deux enfants vivants, différents) → 0 et (`FETCH`) `pa pb` : le numéro du canal vers l'autre
+/// dans chacun (au moins `vm::PEER_BASE`) ; `VM_SEND`/`VM_RECV`/`VM_STATE` marchent sur ces
+/// numéros (l'état est celui de l'autre côté ; sa fin le réveille) ; `-ESRCH` / `-EINVAL`.
+pub const VM_LINK: u64 = 84;
 /// Champs de `STAT_ALL` pour `path`, ajoutés à `out` ; statut négatif si `path` n'existe pas.
 fn stat_fields<F: Fs + ?Sized>(fs: &mut F, path: &str, out: &mut Vec<u8>) -> i64 {
     let p = path.as_bytes();

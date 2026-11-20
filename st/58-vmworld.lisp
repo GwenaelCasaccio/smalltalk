@@ -426,6 +426,20 @@
 (define (run-prim10! n argc)
   (cond
     ((and (>= n 286) (<= n 290)) (weak-prim! n argc))
+    ((= n 291)
+     ; VmWorld class>>primLink: a with: b : lien direct entre deux enfants (VM_LINK) → 'pa pb', ou nil
+     (let ((a (arg! argc 1)) (b (arg! argc 2)))
+       (if (or (not (int? a)) (not (int? b)))
+           0
+           (let ((s (sb-new)))
+             (sb-uint! s (int-val a)) (sb-putc! s 32) (sb-uint! s (int-val b))
+             (if (< (sys 84 (sb-str s) (sb-len s) 0 0) 0)
+                 (prim-return! argc st-nil)
+                 (let ((k (sys 20 0 0 0 0)))
+                   (gc-ensure! (+ k 64))
+                   (let ((r (oop-alloc cls-string fmt-bytes k)))
+                     (sys 21 (+ r 24) k 0 0)
+                     (prim-return! argc r))))))))
     ((or (= n 284) (= n 285)) (wire-prim! n argc))
     ((= n 272)
      (let ((o (arg! argc 1)))

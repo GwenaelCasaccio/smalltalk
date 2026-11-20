@@ -371,7 +371,7 @@ fn run(p: &'static Pool, t: &Arc<Task>) {
         }
         match r {
             Ok(Status::Halted) => After::End(Some(ChildState::Halted)),
-            Err(e) => After::End(Some(ChildState::Failed(e.to_string()))),
+            Err(e) => After::End(Some(ChildState::Failed(super::children::failure_message(&vm, &e)))),
             Ok(Status::Parked) => {
                 let timeout = vm.park_timeout();
                 match vm.wait_plan(timeout) {
