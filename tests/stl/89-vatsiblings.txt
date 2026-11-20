@@ -1,0 +1,17 @@
+#coll
+5
+2
+(5 6 )
+(50 60 )
+13
+true
+true
+0
+#w1
+#parW2
+(#w1 #parW2 )
+#coll
+3
+'VatGone'
+'VatGone'
+2

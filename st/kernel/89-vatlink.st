@@ -46,6 +46,8 @@ Object subclass: VatBootstrap [
   evaluate: aString with: x with: y [ ^(self evaluate: aString) value: x value: y ]
   at: aName [ ^Smalltalk at: aName asSymbol ifAbsent: [nil] ]
   ping [ ^#pong ]
+  "présentation par le parent (VmWorld>>introduce:as:) : Vat named: aName la rend"
+  introduce: aRef as: aName [ Vat local introductions at: aName asSymbol put: aRef. ^aName asSymbol ]
 ]
 
 Vat extend [
@@ -59,6 +61,11 @@ Vat extend [
 Vat class extend [
   "dans un conteneur : l'objet que le parent lui a offert (w offer:)"
   parent [ ^(VmChannel id: 0) vatConnection importAt: 0 ]
+  "une référence présentée par le parent (nil sinon)"
+  named: aName [ ^self local introductions at: aName asSymbol ifAbsent: [nil] ]
+]
+Vat extend [
+  introductions [ ^(self propertyAt: #introductions) ifNil: [self propertyAt: #introductions put: IdentityDictionary new] ]
 ]
 
 Object subclass: VatConnection [
@@ -401,6 +408,10 @@ VmWorld extend [
   "l'objet que l'enfant obtient par Vat parent"
   offer: anObject [ self channel vatConnection bootstrap: anObject ]
   vatConnection [ ^self channel vatConnection ]
+  "donne à l'enfant une référence (vers un frère, par exemple : w2 root, ou un objet de w2) sous un
+   nom (Vat named: dans l'enfant) ; ses messages passent par ce vat (relais), réponses comprises ;
+   promesse de la présentation faite"
+  introduce: aRef as: aName [ ^self root introduce: aRef as: aName ]
 ]
 
 "référence lointaine (sans superclasse : voir le commentaire du fichier)"
