@@ -404,3 +404,47 @@ fn check_outputs(src: &str) -> Vec<i64> {
     assert_eq!(a.out, b.out);
     a.out
 }
+
+#[test]
+fn killing_a_middle_node_destroys_its_whole_subtree() {
+    // A (natif) crée B (natif) qui boucle sans fin ; A prévient le parent puis attend ; le parent
+    // tue A : le fil de A, puis celui de B, s'arrêtent (sinon le test ne finit pas)
+    for (a, b) in [
+        ("(vm-spawn-native)", "(vm-spawn-native)"),
+        ("(vm-spawn)", "(vm-spawn-native)"),
+        ("(vm-spawn-native)", "(vm-spawn)"),
+    ] {
+        let r = ran(
+            &format!(
+                "(define id {a})
+(if (= id 0)
+    (let ((g {b}))
+      (if (= g 0) (while 1 0) (begin (send-int 0 g) (while 1 (idle -1) (sti) (cli)))))
+    (begin (print (recv-int id)) (print (vm-kill id)) (print (vm-state id))))"
+            ),
+            true,
+            false,
+        );
+        assert_eq!(r.result, Ok(()), "{a} {b}");
+        assert_eq!(r.out, vec![1, 0, -3], "{a} {b}");
+    }
+}
+
+#[test]
+fn twenty_levels_of_nesting() {
+    // chaque niveau crée le suivant (placements alternés) et ajoute 1 à ce qu'il reçoit
+    let src = "(define (level n)
+  (if (= n 0)
+      0
+      (let ((id (if (= (mod n 2) 0) (vm-spawn) (vm-spawn-native))))
+        (if (= id 0)
+            (begin (send-int 0 (level (- n 1))) 0)
+            (+ 1 (recv-int id))))))
+(define r (level 20))
+(if (not (= r 0)) (print r))";
+    for jit in [false, true] {
+        let r = ran(src, jit, false);
+        assert_eq!(r.result, Ok(()));
+        assert_eq!(r.out, vec![20]);
+    }
+}
