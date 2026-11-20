@@ -160,6 +160,13 @@ String class extend [
     ^(self primFromCodePoints: aCollection asArray) ifNil: [self error: 'invalid code point']
   ]
   fromCharacters: aCollection [ ^self fromCodePoints: (aCollection asArray collect: [:c | c value]) ]
+  "chaînes d'un caractère de contrôle (et crlf)"
+  cr [ ^self with: Character cr ]
+  lf [ ^self with: Character lf ]
+  newline [ ^self with: Character lf ]
+  crlf [ ^self with: Character cr with: Character lf ]
+  tab [ ^self with: Character tab ]
+  space [ ^self with: Character space ]
 ]
 
 Symbol extend [
