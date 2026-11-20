@@ -22,6 +22,7 @@ true
 ' prise de notes'
 4
 true
+false
 3
 true
 ('Enregistrer   Ctrl-S' )

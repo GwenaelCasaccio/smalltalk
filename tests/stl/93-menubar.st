@@ -79,6 +79,11 @@ Eval [ | s d app line key menu names pal launcher |
   d handleEvent: Key enter.
   d applications size printNl.
   (d openLauncher == launcher) printNl.
+  "Échap ferme le lanceur"
+  d handleEvent: Key escape.
+  (d applications includes: launcher) printNl.
+  launcher := d openLauncher.
+  'prise' do: [:c | d handleEvent: c value].
   "Ctrl-Suppr : quitter l'application choisie (les deux instances : la première trouvée)"
   d handleEvent: (Key withCtrl: Key delete).
   d applications size printNl.

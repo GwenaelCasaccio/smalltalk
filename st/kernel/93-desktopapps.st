@@ -641,7 +641,9 @@ Application subclass: LauncherApp [
   ]
   LauncherApp class >> defineKeys: k [
     super defineKeys: k.
-    k bind: 'Ctrl-Delete' to: #quitSelected
+    k bind: 'Ctrl-Delete' to: #quitSelected.
+    "Échap ferme le lanceur"
+    k bind: 'Escape' to: #quitApplication
   ]
   start [
     | split |
