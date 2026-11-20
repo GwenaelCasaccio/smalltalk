@@ -58,14 +58,12 @@
 ; mémoire Lisp : sous cette marge, l'analyse et la génération s'arrêtent sur une erreur claire
 ; (« Lisp memory exhausted ») au lieu d'aller au bout : malloc rendrait 0 (le nœud serait écrit sur
 ; les globales, à l'adresse 0, et pris pour une erreur de syntaxe) et xmalloc arrêterait tout le
-; programme. Dans un conteneur, la limite est son quota : le dépasser le tuerait, sans danger pour
-; l'hôte ; une petite marge suffit (les quotas des tests vont jusqu'à 20 Ko).
+; programme (dans un conteneur, VM à part, il le tuerait sans danger pour l'hôte).
 (define lisp-low-margin 524288)
-(define lisp-low-margin-world 8192)
 (define (lisp-memory-left)
-  (if world-cur (- world-lisp-limit heap-ptr) (- (heap-end) heap-ptr)))
+  (- (heap-end) heap-ptr))
 (define (lisp-memory-low?)
-  (< (lisp-memory-left) (if world-cur lisp-low-margin-world lisp-low-margin)))
+  (< (lisp-memory-left) lisp-low-margin))
 
 (define (mk kind a b c)
   (if (and (not pe-failed) (lisp-memory-low?)) (perr! "Lisp memory exhausted"))
@@ -89,7 +87,7 @@
 ; copie de lx-src[from, to) ; les lignes suivantes perdent jusqu'à `col` blancs de tête,
 ; `col` = colonne de `from` (la méthode est ramenée à la marge)
 (define (source-slice from to)
-  (if (and (not pe-failed) (< (lisp-memory-left) (+ (if world-cur lisp-low-margin-world lisp-low-margin) (- to from))))
+  (if (and (not pe-failed) (< (lisp-memory-left) (+ lisp-low-margin (- to from))))
       (perr! "Lisp memory exhausted"))
   (let ((out (xmalloc (+ (- to from) 1))) (col 0) (k from) (i from) (j 0))
     (while (and (> k 0) (!= (aref u8 lx-src (- k 1)) 10))

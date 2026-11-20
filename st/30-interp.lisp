@@ -134,7 +134,7 @@
 ; contexte de n champs (nt temporaires et arguments à nil ; les champs fixes sont posés par
 ; l'appelant)
 (define (ctx-alloc n nt)
-  (let ((c (if (and (< n ctx-free-max) (not world-cur)) (aref ctx-free n) 0)))
+  (let ((c (if (< n ctx-free-max) (aref ctx-free n) 0)))
     (if c
         (begin
           (let ((next (oop-at c c-sender)))
@@ -147,7 +147,7 @@
   (let ((meta (load (+ c 16))))
     ; seulement un contexte jeune : un contexte de l'ancien tas (eden débordé) a sa marque du GC
     ; incrémental et reste mémorisé ; ctx-alloc réécrit la méta
-    (if (and (= (& meta meta-escaped) 0) (not world-cur) (= (load c) cls-context) (>= c nur-lo) (< c nur-hi))
+    (if (and (= (& meta meta-escaped) 0) (= (load c) cls-context) (>= c nur-lo) (< c nur-hi))
         (let ((n (>> meta 8)))
           (if (< n ctx-free-max)
               (let ((h (aref ctx-free n)))
@@ -444,21 +444,11 @@
   (let ((saved-done run-done) (saved-result run-result) (result 0))
     (set! run-done (!= st-abort 0))
     (set! run-result 0)
-    (if world-cur
-        ; dans un monde (chargement, appel depuis une primitive) : pas de fenêtre d'interruption
-        ; (celles de l'hôte ne doivent pas être livrées à l'invité) ; quota de mémoire Lisp et
-        ; échéance comme run-budget! (dépassées : le monde meurt, codes 4 et 5)
-        (let ((k 0))
-          (while (not run-done)
-            (call (aref op-table (fetch!)))
-            (if (> heap-ptr world-lisp-limit) (st-fatal! 4))
-            (set! k (+ k 1))
-            (if (and (= (& k 63) 0) (> world-deadline 0) (> (clock) world-deadline)) (st-fatal! 5))))
-        (while (not run-done)
-          ; fenêtre d'interruption : seul endroit où la VM livre une interruption (voir 49-irq)
-          (sti)
-          (cli)
-          (call (aref op-table (fetch!)))))
+    (while (not run-done)
+      ; fenêtre d'interruption : seul endroit où la VM livre une interruption (voir 49-irq)
+      (sti)
+      (cli)
+      (call (aref op-table (fetch!))))
     (set! result run-result)
     ; un abandon arrête aussi un run! englobant
     (set! run-done (or saved-done (!= st-abort 0)))

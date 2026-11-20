@@ -155,7 +155,6 @@
   (let ((g (if (and (> n 0) (< n prim-max)) (aref u8 prim-group n) 0)))
     (cond
      ; conteneur : primitives refusées (terminal, interruptions, fichiers…) : la primitive échoue
-     ((and world-cur (world-denied? n argc)) 0)
      ; VmWorld scellé (st/58-vmworld.lisp) : mêmes refus qu'un monde scellé
      ((and vmw-sealed (vmw-sealed-denied? n)) 0)
      ((> g 0) (call (aref prim-groups g) n argc))

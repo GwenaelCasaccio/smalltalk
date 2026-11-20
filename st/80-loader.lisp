@@ -162,7 +162,7 @@
 ; charge un texte source ; renvoie 1 si tout s'est bien passé ; avec le compilateur Smalltalk
 ; (st-compiler, hors d'un monde), par StLoader class>>load:
 (define (st-load! src)
-  (if (and (= st-compiler 1) (= world-cur 0))
+  (if (= st-compiler 1)
       (st-load-by-smalltalk! src)
       (st-load-lisp! src)))
 

@@ -260,7 +260,7 @@
 
 ; handler du vecteur TICK (fenêtre de `run!`) ; la préemption est différée si le processus est masqué
 (define (st-on-tick n)
-  (if (and prof-on (not world-cur)) (prof-sample!))
+  (if prof-on (prof-sample!))
   (st-check-deadline!)
   (if (and st-input-sem (input-ready))
       (begin (st-input-wake!) (if (not st-irq-mask) (sched-preempt!))))
@@ -477,7 +477,7 @@
        ; ProcessScheduler>>primIdle (processus idle) : attend un signal, l'échéance, ou l'entrée si un
        ; processus l'attend (`st-input-sem`) ; rien ne peut arriver = deadlock. Avant d'attendre : une
        ; tranche du cycle incrémental du GC en cours (rien ne bouge : pas besoin d'un point sûr)
-       (if (and gc-phase (not world-cur)) (gc-idle-work!))
+       (if gc-phase (gc-idle-work!))
        (let ((t (if st-next-deadline (max 0 (- st-next-deadline (clock))) -1)))
          (let ((r (if st-input-sem (idle t) (idle-quiet t))))
            (st-check-deadline!)

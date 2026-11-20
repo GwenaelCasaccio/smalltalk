@@ -48,10 +48,8 @@
 ; dont le gestionnaire appelle le code compilé (aucun test par bytecode) ; pas dans un monde (le
 ; code compilé n'y sert pas : run! sans fenêtre d'interruption)
 (define (stjit-enter! m)
-  (if (not world-cur)
-      (begin
-        (set! ip-jit (- -2 (int-val (oop-at m m-jit))))
-        (set! ip-code stjit-trap))))
+  (set! ip-jit (- -2 (int-val (oop-at m m-jit))))
+  (set! ip-code stjit-trap))
 
 ; gestionnaire de stjit-op : le code compilé à ip-pc ; hors d'une de ses entrées (contexte arrêté
 ; entre deux bytecodes avant la compilation), un bytecode interprété depuis le vrai code
@@ -92,14 +90,14 @@
 ; compte de départ : le seuil ; coupé (ou dans un monde, où le code compilé ne sert pas) : un compte
 ; qui n'arrive jamais à zéro
 (define (stjit-start)
-  (if (or world-cur (= stjit-threshold 0)) (<< 1 60) stjit-threshold))
+  (if (= stjit-threshold 0) (<< 1 60) stjit-threshold))
 
 ; le compte en ligne ne s'applique pas (j : nil, 1, 0 ou < 0) : premier compte, ou compilation
 ; quand le compte est fini ; entrée du code compilé, ou 0
 (define (stjit-count! m j)
   (cond ((not (int? j)) (oop-at-put! m m-jit (st-int (stjit-start))) 0)
         ((= j 3)
-         (if (or world-cur (= stjit-threshold 0))
+         (if (= stjit-threshold 0)
              (begin (oop-at-put! m m-jit (st-int (stjit-start))) 0)
              (stjit-compile! m)))
         (else 0)))

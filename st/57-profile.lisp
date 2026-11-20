@@ -75,13 +75,12 @@
     (prof-edge! (prof-key c) (prof-line c (- ip-pc 1)) (prof-key m))))
 ; activation de m (méthode, bloc, méthode rapide) depuis le contexte actif
 (define (prof-call! m)
-  (if (not world-cur)
-      (let ((t0 (instr-count)))
-        (pe-add! (prof-edge-to! m) 3 1)
-        (prof-hook-end! t0))))
+  (let ((t0 (instr-count)))
+    (pe-add! (prof-edge-to! m) 3 1)
+    (prof-hook-end! t0)))
 ; primitive p de la méthode m : exécutée (rend le résultat de do-prim!), comptée si elle réussit
 (define (prof-prim! m p argc)
-  (if (or world-cur (and (>= p prim-block-value) (<= p (+ prim-block-value 4))))
+  (if (or (and (>= p prim-block-value) (<= p (+ prim-block-value 4))))
       (do-prim! p argc)
       (let ((t0 (instr-count)))
         (let ((e (prof-edge-to! m)))
@@ -317,12 +316,12 @@
      ; Profiler class>>primStart: période (instructions de la VM) counts: comptes exacts ;
      ; refusé dans un monde
      (let ((p (arg! argc 1)) (c (arg! argc 2)))
-       (if (or world-cur (not (int? p)) (< (int-val p) 1) (and (!= c st-true) (!= c st-false)))
+       (if (or (not (int? p)) (< (int-val p) 1) (and (!= c st-true) (!= c st-false)))
            0
            (begin (prof-start! (int-val p) (= c st-true)) (prim-return! argc (arg! argc 0))))))
-    ((= n 268) (if world-cur 0 (begin (prof-stop!) (prim-return! argc (arg! argc 0)))))
+    ((= n 268) (prof-stop!) (prim-return! argc (arg! argc 0)))
     ((= n 269)
-     (if (or world-cur (= prof-nodes 0))
+     (if (= prof-nodes 0)
          0
          (prim-return! argc (prof-data-array))))
     ((= n 270) (prim-return! argc (st-bool prof-on)))

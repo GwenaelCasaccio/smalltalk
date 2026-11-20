@@ -587,9 +587,9 @@
                        (prim-return! argc (if (= m 0) (compile-error-array cg-err-line cg-msg) m)))))))
            0))
       ((= n 244)
-       ; Compiler class>>primSourceLimit → taille maximale d'un source à analyser dans le monde
-       ; courant (la limite du monde, plus la marge des primitives ; 0 : aucune)
-       (prim-return! argc (st-int (if (> world-src-max 0) world-src-max 0))))
+       ; Compiler class>>primSourceLimit → taille maximale d'un source à analyser (0 : aucune ; la
+       ; limite d'un conteneur est vérifiée par son parent, avant l'envoi de la demande)
+       (prim-return! argc (st-int 0)))
       ((= n 243)
        ; StLoader class>>primQuitting → vrai après SystemExit (le chargement s'arrête)
        (prim-return! argc (st-bool st-quit)))

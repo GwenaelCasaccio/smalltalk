@@ -1,7 +1,7 @@
 ; Miroirs du Lisp pour Smalltalk (plan du Lisp vivant, étape 3) : prim 245
 ; `LispEnvironment class>>primQuery: k with: x` sur les métadonnées de débogage du programme
 ; (debug.lisp, dbg-…) et sur sa mémoire. Huitième groupe de primitives (run-prim8!). Refusée
-; dans un monde (world-denied?) : la pile Lisp y contient celle de l'hôte.
+; dans un conteneur scellé (vmw-sealed-denied?, 58-vmworld.lisp).
 ;
 ;  k  x            résultat
 ;  0  -            nombre de fonctions (0 = main)

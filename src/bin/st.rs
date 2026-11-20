@@ -41,8 +41,8 @@ Charge le noyau Smalltalk (st/kernel/*.st) puis les FILE dans l'ordre, et exécu
                  programme (bootstrap d'un noyau écrit par un modèle : ModelEnvironment writeTo:,
                  Bootstrap)
   --no-extensions        ne charge pas les extensions de $HOME/.st/extensions/*.st
-  --no-world-template    ne crée pas le modèle cloné des conteneurs à la fin du noyau (World
-                         template, WorldSpec clone) ; le bac à sable des plans n'en a pas besoin
+  --no-world-template    pas de modèle des conteneurs (World template, démarré au premier besoin
+                         depuis les sources du noyau) ; le bac à sable des plans n'en a pas besoin
   --compiler C           compilateur des sources après le démarrage (fichiers, REPL, Browser,
                          modèles) : smalltalk (défaut, st/kernel/84-st*.st) ou lisp (celui du
                          runtime, ≈ 100 fois plus rapide)

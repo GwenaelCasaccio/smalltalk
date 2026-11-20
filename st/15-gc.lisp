@@ -419,7 +419,7 @@
 ; plus de place pour promouvoir : tas plein (un monde meurt ; l'hôte s'arrête, comme une allocation
 ; impossible)
 (define (gc-heap-full!)
-  (if world-cur (st-fatal! 2) (trap 2)))
+  (trap 2))
 
 ; classe et champs de o après la collecte ; mn-young = o désigne encore un jeune
 (define (mn-scan! o)
@@ -564,7 +564,6 @@
   (if ip-ctx (ctx-cache!)))
 
 (define (gc-minor!)
-  (if (and world-cur world-dead) (return gc-count))
   (set! gc-t0 (clock))
   (gc-minor-inner! 0)
   (set! gc-count (+ gc-count 1))
@@ -775,11 +774,9 @@
             (if (not (int? v)) (aset! o (+ i 3) (cg-new v))))
           (set! i (+ i 1))))))
 (define (gc-compact-inner! tenure)
-  (if (and world-cur world-dead) (return gc-count))
   (set! gc-t0 (clock))
   (gc-finish-cycle!)
   (gc-minor-inner! tenure)
-  (if (and world-cur world-dead) (return gc-count))
   (gc-mark-all!)
   (rs-keep-marked!)
   (if (= cg-gaps 0) (set! cg-gaps (vec-new)))
@@ -906,15 +903,12 @@
 ; objets ne bougent pas)
 (define (gc!)
   ; un monde invité mort ne collecte plus (son second bloc sert d'objets de secours)
-  (if (and world-cur world-dead) (return gc-count))
   (set! gc-t0 (clock))
   ; cycle en cours fini, puis un cycle complet d'un coup (marquage, remarque, balayage)
   (gc-finish-cycle!)
-  (if (and world-cur world-dead) (return gc-count))
   ; survivants frais (le marquage part d'eux : des survivants d'avant, morts depuis, retiendraient
   ; leurs références)
   (gc-minor-inner! 0)
-  (if (and world-cur world-dead) (return gc-count))
   (gc-start-cycle!)
   (gc-finish-cycle!)
   (set! gc-count (+ gc-count 1))
@@ -927,9 +921,6 @@
 (define (gc-after!)
   (mc-flush!)
   (set! gc-want gc-reserve)
-  ; conteneur : si la collecte ne libère pas assez de place (données vivantes au-delà de la marge),
-  ; le quota mémoire est atteint : le monde meurt au lieu de collecter sans cesse
-  (if (and world-cur (< (old-free-bytes) gc-reserve)) (st-fatal! 2))
   ; hôte : les données vivantes entament déjà la réserve ; la collecte complète suivante attend que
   ; la moitié de la place restante soit prise (au bout, l'allocation échoue : tas plein)
   (if (< (old-free-bytes) gc-reserve) (set! gc-want (/ (old-free-bytes) 2)))
@@ -941,9 +932,9 @@
 (define (gc-check!)
   (if (> om-free om-mark) (gc-check-slow!)))
 (define (gc-check-slow!)
-  (if (and prof-on (not world-cur)) (prof-gc-check!) (gc-check-slow-run!)))
+  (if prof-on (prof-gc-check!) (gc-check-slow-run!)))
 (define (gc-ensure-slow! bytes)
-  (if (and prof-on (not world-cur)) (prof-gc-ensure! bytes) (gc-ensure-slow-run! bytes)))
+  (if prof-on (prof-gc-ensure! bytes) (gc-ensure-slow-run! bytes)))
 (define (gc-check-slow-run!)
   (if (or (< (old-free-bytes) (+ gc-want (- nur-hi nur-lo))) (gc-fragmented?))
       ; plus assez de place : cycle en cours fini, collecte complète si cela ne suffit pas ; ancien tas
@@ -954,7 +945,7 @@
         (if (gc-fragmented?) (gc-compact-old!)))
       (begin
         (gc-minor!)
-        (if (not (and world-cur world-dead)) (gc-incremental-work!)))))
+        (gc-incremental-work!))))
 
 ; la promotion a besoin de blocs d'un seul tenant de la taille d'un objet jeune (young-max au plus) :
 ; assez de place au total, mais plus aucun bloc aussi grand (seulement pendant le repos : un balayage

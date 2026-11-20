@@ -139,7 +139,7 @@
           ; le tas est plein (pas de collecte ici : seulement aux points sûrs)
           (begin
             (set! o (old-alloc total))
-            (if (= o 0) (if world-cur (return (alloc-overflow! class fmt n)) (trap 2)))
+            (if (= o 0) (trap 2))
             (set! gc-alloc-acc (+ gc-alloc-acc total)))
           (set! om-free (+ o total)))
       (store o class)
@@ -426,8 +426,6 @@
 (define om-preset-other 0)
 (define om-preset-mc 0)
 (define (om-init! bytes)
-  ; état de départ du runtime (avant tout objet) : base des mondes démarrés à vide (world-boot!)
-  (world-boot-snapshot!)
   (set! om-size bytes)
   ; tas déjà fournis (redémarrage d'un monde dans ses blocs : om-preset-base/other), sinon alloués
   (set! om-base (if om-preset-base om-preset-base (malloc bytes)))
