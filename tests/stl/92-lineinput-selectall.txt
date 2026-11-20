@@ -1,0 +1,7 @@
+true
+'bonjour monde'
+'x'
+(false 0 )
+(false 3 )
+'filtre'
+'Foo>>bar'

@@ -1521,9 +1521,11 @@ TextView subclass: LineInput [
     self text: (histPos > history size ifTrue: [''] ifFalse: [history at: histPos]).
     self moveToEnd
   ]
+  "Ctrl-A : toute l'entrée sélectionnée (Origine : début de ligne, Ctrl-E : fin)"
   handleKey: ev [
     | c |
     c := Key code: ev.
+    ((Key ctrl: ev) and: [c = 97]) ifTrue: [self selectAll. self changed. ^true].
     c = Key enter ifTrue: [self accept. ^true].
     c = Key up ifTrue: [self historyStep: -1. ^true].
     c = Key down ifTrue: [self historyStep: 1. ^true].
