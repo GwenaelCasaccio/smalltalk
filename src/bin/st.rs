@@ -433,7 +433,8 @@ fn run() -> Result<ExitCode, String> {
         eprint!("{p}");
         r
     } else {
-        vm.run()
+        // exécuteur green du fil principal (une seule VM pour l'instant : comme `run`)
+        vm::executor::run_green(&mut [&mut vm], vm::executor::DEFAULT_SLICE).remove(0)
     };
     if std::env::var("ST_IMAGE_VERBOSE").is_ok_and(|v| v == "1") {
         for note in vm.image_notes() {

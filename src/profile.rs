@@ -85,7 +85,7 @@ pub fn run_profiled(vm: &mut Vm, symbols: &[(String, u64)], start: Option<&str>)
         }
         match vm.step() {
             Ok(Status::Halted) => break Ok(()),
-            Ok(Status::Running) => {}
+            Ok(Status::Running | Status::Yielded | Status::Parked) => {}
             Err(e) => break Err(e),
         }
     };
@@ -173,7 +173,7 @@ pub fn run_callgrind(vm: &mut Vm, debug: &crate::lang::debug::DebugInfo, start: 
         }
         match r {
             Ok(Status::Halted) => break Ok(()),
-            Ok(Status::Running) => {}
+            Ok(Status::Running | Status::Yielded | Status::Parked) => {}
             Err(e) => break Err(e),
         }
     };

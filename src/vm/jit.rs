@@ -111,6 +111,9 @@ pub const EXIT_INTERP: u64 = 0;
 pub const EXIT_DISPATCH: u64 = 1;
 /// L'instruction exécutée par `jit_step` a arrêté la VM (`Halt` ou erreur : `Vm::jit_stop`).
 pub const EXIT_STOP: u64 = 2;
+/// L'instruction exécutée par `jit_step` a fini la tranche ou garé la VM (`Vm::run_slice`) :
+/// remonte jusqu'à `run_jit`, état exact.
+pub const EXIT_YIELD: u64 = 3;
 
 /// Exécute l'instruction à `ctx.ip` par l'interpréteur (`Vm::step`) : compte, livraison des
 /// interruptions, erreurs exactement les siens. Rend `EXIT_DISPATCH` (continuer à `ctx.ip`) ou
@@ -137,6 +140,7 @@ unsafe extern "C" fn jit_step(ctx: *mut JitCtx) -> u64 {
     }
     match r {
         Ok(super::Status::Running) => EXIT_DISPATCH,
+        Ok(super::Status::Yielded | super::Status::Parked) => EXIT_YIELD,
         Ok(super::Status::Halted) => {
             vm.jit_stop = Some(Ok(()));
             EXIT_STOP
@@ -2029,7 +2033,7 @@ impl Vm {
     }
 
     /// Boucle du JIT : code natif aux entrées compilées, interpréteur ailleurs.
-    pub(crate) fn run_jit(&mut self) -> Result<(), VmError> {
+    pub(crate) fn run_jit(&mut self) -> Result<super::Status, VmError> {
         let mut ctx = JitCtx {
             mem: self.mem.base_ptr(),
             mem_len: self.mem.len() as u64,
@@ -2079,7 +2083,14 @@ impl Vm {
                     j.stats.native_calls += 1;
                 }
                 if code == EXIT_STOP {
-                    return self.jit_stop.take().unwrap_or(Ok(()));
+                    return self.jit_stop.take().unwrap_or(Ok(())).map(|_| super::Status::Halted);
+                }
+                if code == EXIT_YIELD {
+                    return Ok(if self.park.is_some() {
+                        super::Status::Parked
+                    } else {
+                        super::Status::Yielded
+                    });
                 }
                 if code == EXIT_DISPATCH {
                     self.jit_note(self.ip);
@@ -2099,8 +2110,9 @@ impl Vm {
                     *j.stats.exits.entry(k).or_default() += 1;
                 }
             }
-            if self.step()? == super::Status::Halted {
-                return Ok(());
+            match self.step()? {
+                super::Status::Running => {}
+                s => return Ok(s),
             }
             match instr {
                 Some(Instr::Call { .. } | Instr::CallIndirect { .. } | Instr::Ret(_)) => self.jit_note(self.ip),

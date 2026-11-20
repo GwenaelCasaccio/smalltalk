@@ -1,6 +1,7 @@
 pub mod asm;
 pub mod disasm;
 pub mod error;
+pub mod executor;
 pub mod fs;
 pub mod image;
 pub mod instr;

@@ -28,6 +28,22 @@ pub const NO_HANDLER: u64 = u64::MAX;
 pub enum Status {
     Running,
     Halted,
+    /// Tranche finie (`run_slice`) : l'instruction suivante n'est pas encore faite.
+    Yielded,
+    /// La VM attend (`Idle`, `ReadKey` en mode non bloquant, `run_slice`) : l'instruction est
+    /// commencée, elle finira à une tranche suivante (`park_timeout`, `wait_parked`).
+    Parked,
+}
+
+/// Attente en cours d'une VM garée : instruction commencée, résultat pas encore empilé.
+#[derive(Debug, Clone, Copy)]
+enum Park {
+    /// `Idle` / `IdleQuiet` : échéance (µs de `Clock`), entrée surveillée.
+    Idle {
+        deadline: Option<u64>,
+        watch_input: bool,
+    },
+    ReadKey,
 }
 
 /// Une sortie de la VM.
@@ -110,6 +126,16 @@ pub struct Vm {
     jit: Option<Box<jit::Jit>>,
     /// Arrêt (`Halt` ou erreur) d'une instruction exécutée depuis le code natif (`jit::jit_step`).
     jit_stop: Option<Result<(), VmError>>,
+    /// Fin de la tranche en cours (`run_slice`) : nombre d'instructions après lequel `step` rend
+    /// `Yielded` (testé seulement dans le chemin lent : le compte à rebours y est borné).
+    slice_limit: u64,
+    /// Mode non bloquant (`run_slice`) : une attente gare la VM au lieu de bloquer le fil.
+    nonblocking: bool,
+    park: Option<Park>,
+    /// Garée depuis cet instant, et réveil réel prévu (`park_timeout`) ; horloge virtuelle
+    /// pendant l'exécution d'un vrai programme : le temps virtuel avance du temps réel attendu.
+    park_since: Option<Instant>,
+    park_until: Option<Instant>,
 }
 
 /// Service de compilation à l'exécution (`fs::LISP_COMPILE`, mis en place par `Compiled::vm`,
@@ -219,6 +245,11 @@ impl Vm {
             image_notes: Vec::new(),
             jit: None,
             jit_stop: None,
+            slice_limit: u64::MAX,
+            nonblocking: false,
+            park: None,
+            park_since: None,
+            park_until: None,
         })
     }
 
@@ -405,20 +436,118 @@ impl Vm {
     /// Exécute jusqu'à `Halt` ou une erreur : avec le JIT s'il est actif (`set_jit`), sinon
     /// l'interpréteur ; mêmes effets, mêmes erreurs, même compte d'instructions.
     pub fn run(&mut self) -> Result<(), VmError> {
+        self.nonblocking = false;
+        self.slice_limit = u64::MAX;
+        self.resync();
+        // attente commencée par une tranche non bloquante : finie ici en bloquant
+        self.unpark()?;
+        self.run_any().map(|_| ())
+    }
+
+    /// Exécute au plus `budget` instructions sans jamais bloquer le fil : `Halted`, `Yielded`
+    /// (tranche finie) ou `Parked` (la VM attend une échéance, une entrée ou un événement ;
+    /// rappeler `run_slice` plus tard, `wait_parked` attend pour elle). Mêmes effets et même
+    /// compte d'instructions que `run` : une tranche ne change rien à l'exécution.
+    pub fn run_slice(&mut self, budget: u64) -> Result<Status, VmError> {
+        self.nonblocking = true;
+        let r = self.run_slice_inner(budget);
+        self.nonblocking = false;
+        self.slice_limit = u64::MAX;
+        self.resync();
+        r
+    }
+
+    fn run_slice_inner(&mut self, budget: u64) -> Result<Status, VmError> {
+        if !self.unpark()? {
+            return Ok(Status::Parked);
+        }
+        self.slice_limit = self.instructions().saturating_add(budget.max(1));
+        self.resync();
+        self.run_any()
+    }
+
+    /// Interpréteur ou JIT jusqu'à une raison d'arrêt (`Halted`, ou en tranche `Yielded`/`Parked`).
+    fn run_any(&mut self) -> Result<Status, VmError> {
         if self.jit.is_some() {
             return self.run_jit();
         }
         self.run_interp()
     }
 
-    pub(crate) fn run_interp(&mut self) -> Result<(), VmError> {
-        while self.step()? == Status::Running {}
-        Ok(())
+    pub(crate) fn run_interp(&mut self) -> Result<Status, VmError> {
+        loop {
+            match self.step()? {
+                Status::Running => {}
+                s => return Ok(s),
+            }
+        }
+    }
+
+    /// Finit l'attente commencée (résultat empilé) : vrai si elle est finie (ou s'il n'y en avait
+    /// pas), faux si la VM attend toujours (seulement en mode non bloquant).
+    fn unpark(&mut self) -> Result<bool, VmError> {
+        let Some(p) = self.park else { return Ok(true) };
+        let block = !self.nonblocking;
+        let r = match p {
+            Park::Idle { deadline, watch_input } => self.idle_at(deadline, watch_input, block),
+            Park::ReadKey => self.read_key_at(block).map(|k| k.unwrap_or(u64::MAX)),
+        };
+        match r {
+            Some(v) => {
+                self.park = None;
+                self.park_since = None;
+                self.park_until = None;
+                self.push(v)?;
+                Ok(true)
+            }
+            None => Ok(false),
+        }
+    }
+
+    /// VM garée : attente au plus jusqu'à son réveil prévu (`None` : pas d'échéance).
+    pub fn park_timeout(&self) -> Option<Duration> {
+        self.park_until.map(|u| u.saturating_duration_since(Instant::now()))
+    }
+
+    /// Garée en attendant le terminal (entrée) ?
+    pub fn parked_on_input(&self) -> bool {
+        self.io.is_some() && matches!(self.park, Some(Park::ReadKey | Park::Idle { watch_input: true, .. }))
+    }
+
+    pub fn is_parked(&self) -> bool {
+        self.park.is_some()
+    }
+
+    /// Attend (au plus `timeout`) un réveil possible de cette VM garée : entrée du terminal,
+    /// signal, événement d'un job (tube de réveil). Sert à l'exécuteur quand toutes ses VM
+    /// attendent ; il relance ensuite `run_slice` (qui revérifie tout).
+    pub fn wait_parked(&mut self, timeout: Option<Duration>) {
+        if self.deliverable() {
+            return;
+        }
+        let watch = self.parked_on_input();
+        match &mut self.io {
+            Some(io) if watch => {
+                if io.wait_event(timeout) == term::Wake::Signal {
+                    signal::drain();
+                }
+            }
+            _ => {
+                if signal::wait(timeout) {
+                    signal::drain();
+                }
+            }
+        }
     }
 
     pub fn step(&mut self) -> Result<Status, VmError> {
         self.countdown -= 1;
         if self.countdown == 0 {
+            if self.retired + self.armed > self.slice_limit {
+                // fin de tranche : l'instruction n'est pas faite (le compte à rebours la recompte)
+                self.countdown = 1;
+                return Ok(Status::Yielded);
+            }
             self.slow_path()?;
         }
         let instr = *usize::try_from(self.ip)
@@ -462,8 +591,15 @@ impl Vm {
             Instr::Clock => self.push(self.clock_us())?,
             Instr::Idle | Instr::IdleQuiet => {
                 let us = self.pop()?;
-                let r = self.idle(us, instr == Instr::Idle);
-                self.push(r)?;
+                let watch_input = instr == Instr::Idle;
+                let deadline = (us != u64::MAX).then(|| self.clock_us().saturating_add(us));
+                match self.idle_at(deadline, watch_input, !self.nonblocking) {
+                    Some(r) => self.push(r)?,
+                    None => {
+                        self.park = Some(Park::Idle { deadline, watch_input });
+                        return Ok(Status::Parked);
+                    }
+                }
             }
             Instr::InputReady => {
                 let r = self.input_ready();
@@ -507,10 +643,13 @@ impl Vm {
                 let status = self.sys(op, p1, l1, p2, l2)?;
                 self.push(status as u64)?;
             }
-            Instr::ReadKey => {
-                let k = self.read_key();
-                self.push(k.unwrap_or(u64::MAX))?;
-            }
+            Instr::ReadKey => match self.read_key_at(!self.nonblocking) {
+                Some(k) => self.push(k.unwrap_or(u64::MAX))?,
+                None => {
+                    self.park = Some(Park::ReadKey);
+                    return Ok(Status::Parked);
+                }
+            },
             Instr::Flush => {
                 if let Some(io) = &mut self.io {
                     io.flush();
@@ -778,6 +917,8 @@ impl Vm {
                 n.min(SIGNAL_POLL)
             };
         }
+        // fin de tranche : le chemin lent tourne juste après la dernière instruction de la tranche
+        n = n.min(self.slice_limit.saturating_sub(self.retired).saturating_add(1));
         self.armed = n;
         self.countdown = n;
     }
@@ -810,18 +951,18 @@ impl Vm {
         }
     }
 
-    /// `Idle` (`watch_input`) / `IdleQuiet` : 0 délai écoulé, 1 entrée, 2 interruption livrable,
-    /// 3 rien ne peut arriver.
-    fn idle(&mut self, us: u64, watch_input: bool) -> u64 {
-        let deadline = (us != u64::MAX).then(|| self.clock_us().saturating_add(us));
+    /// `Idle` (`watch_input`) / `IdleQuiet` jusqu'à `deadline` (µs de `Clock`) : 0 délai écoulé,
+    /// 1 entrée, 2 interruption livrable, 3 rien ne peut arriver ; sans `block`, `None` au lieu
+    /// d'attendre (VM garée : `park_until` = réveil prévu).
+    fn idle_at(&mut self, deadline: Option<u64>, watch_input: bool, block: bool) -> Option<u64> {
         loop {
             if self.deliverable() {
-                return 2;
+                return Some(2);
             }
             if watch_input && self.io.is_none() {
                 self.admit_keys();
                 if !self.input.is_empty() {
-                    return 1;
+                    return Some(1);
                 }
             }
             let now = self.clock_us();
@@ -840,21 +981,51 @@ impl Vm {
                 if arrival.is_some_and(|a| a <= now) {
                     continue;
                 }
-                return 0;
+                return Some(0);
             }
             let fs_busy = self.fs.as_ref().is_some_and(|f| f.busy());
             if self.virtual_clock && self.io.is_none() && !fs_busy {
                 // rien d'autre ne peut arriver : le temps saute au prochain événement
                 match remaining {
                     Some(r) => self.vclock += r,
-                    None => return 3,
+                    None => return Some(3),
                 }
                 continue;
             }
             let timeout = remaining.map(Duration::from_micros);
+            if !block {
+                // pas d'attente ici : l'exécuteur attend pour toutes ses VM
+                match &mut self.io {
+                    Some(io) if watch_input => match io.wait_event(Some(Duration::ZERO)) {
+                        term::Wake::Input => return Some(1),
+                        term::Wake::Signal => {
+                            signal::drain();
+                            continue;
+                        }
+                        term::Wake::Timeout => {}
+                    },
+                    _ => {
+                        if timeout.is_none() && !self.signals && !fs_busy {
+                            return Some(3);
+                        }
+                    }
+                }
+                let since = *self.park_since.get_or_insert_with(Instant::now);
+                if self.virtual_clock
+                    && let Some(r) = remaining
+                    && since.elapsed() >= Duration::from_micros(r)
+                {
+                    // attente réelle écoulée : le temps virtuel avance d'autant (comme en bloquant)
+                    self.vclock += r;
+                    self.park_since = None;
+                    continue;
+                }
+                self.park_until = timeout.map(|t| if self.virtual_clock { since + t } else { Instant::now() + t });
+                return None;
+            }
             match &mut self.io {
                 Some(io) if watch_input => match io.wait_event(timeout) {
-                    term::Wake::Input => return 1,
+                    term::Wake::Input => return Some(1),
                     term::Wake::Signal => signal::drain(),
                     term::Wake::Timeout => {
                         if self.virtual_clock {
@@ -864,7 +1035,7 @@ impl Vm {
                 },
                 _ => {
                     if timeout.is_none() && !self.signals && !fs_busy {
-                        return 3;
+                        return Some(3);
                     }
                     if signal::wait(timeout) {
                         signal::drain();
@@ -891,14 +1062,30 @@ impl Vm {
         self.pending & self.handled != 0
     }
 
-    /// Prochaine touche ; `KEY_SIGNAL` sans attendre si une interruption livrable est en attente.
-    fn read_key(&mut self) -> Option<u64> {
+    /// Prochaine touche (`None` intérieur = fin de l'entrée) ; `KEY_SIGNAL` sans attendre si une
+    /// interruption livrable est en attente ; sans `block`, `None` au lieu d'attendre (VM garée).
+    fn read_key_at(&mut self, block: bool) -> Option<Option<u64>> {
         loop {
             if self.deliverable() {
-                return Some(term::KEY_SIGNAL);
+                return Some(Some(term::KEY_SIGNAL));
             }
             let k = match &mut self.io {
-                Some(io) => io.read_key(),
+                Some(io) => {
+                    if !block {
+                        match io.wait_event(Some(Duration::ZERO)) {
+                            term::Wake::Input => {}
+                            term::Wake::Signal => {
+                                signal::drain();
+                                continue;
+                            }
+                            term::Wake::Timeout => {
+                                self.park_until = None;
+                                return None;
+                            }
+                        }
+                    }
+                    io.read_key()
+                }
                 None => {
                     self.admit_keys();
                     if self.input.is_empty()
@@ -906,10 +1093,14 @@ impl Vm {
                     {
                         // touche programmée : attendre son arrivée (saut de l'horloge virtuelle)
                         let now = self.clock_us();
+                        let wait = t.saturating_sub(now);
                         if self.virtual_clock {
-                            self.vclock += t.saturating_sub(now);
+                            self.vclock += wait;
+                        } else if !block {
+                            self.park_until = Some(Instant::now() + Duration::from_micros(wait));
+                            return None;
                         } else {
-                            std::thread::sleep(Duration::from_micros(t.saturating_sub(now)));
+                            std::thread::sleep(Duration::from_micros(wait));
                         }
                         self.admit_keys();
                     }
@@ -917,7 +1108,7 @@ impl Vm {
                 }
             };
             if k != Some(term::KEY_SIGNAL) {
-                return k;
+                return Some(k);
             }
             // réveil par le tube : vidé ici pour ne pas boucler si le bit a déjà été récupéré
             signal::drain();

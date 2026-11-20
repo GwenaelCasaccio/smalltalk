@@ -111,7 +111,7 @@ impl Session {
             match self.vm.step() {
                 Ok(Status::Halted) => self.state = State::Halted,
                 Err(e) => self.state = State::Failed(e.to_string()),
-                Ok(Status::Running) => {}
+                Ok(Status::Running | Status::Yielded | Status::Parked) => {}
             }
             n += 1;
         }
@@ -264,7 +264,7 @@ impl Session {
                     self.state = State::Failed(e.to_string());
                     break Stop::Error(e.to_string());
                 }
-                Ok(Status::Running) => {}
+                Ok(Status::Running | Status::Yielded | Status::Parked) => {}
             }
             n += 1;
             let ip = self.vm.ip();

@@ -211,7 +211,8 @@ fn main() -> ExitCode {
         eprint!("{p}");
         r
     } else {
-        machine.run()
+        // exécuteur green du fil principal (une seule VM pour l'instant : comme `run`)
+        vm::executor::run_green(&mut [&mut machine], vm::executor::DEFAULT_SLICE).remove(0)
     };
     let mut stdout = std::io::stdout().lock();
     for o in machine.log() {
