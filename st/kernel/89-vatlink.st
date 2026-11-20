@@ -34,10 +34,16 @@ Error subclass: VatGone [ description [ ^'vat gone (link closed)' ] ]
 "objet d'amorce d'un enfant (Vat local root) : le parent, qui contrôle déjà l'enfant, peut y
  évaluer du code"
 Object subclass: VatBootstrap [
-  evaluate: aString [ ^Compiler evaluate: aString ]
+  "compilé comme les demandes evaluate: du parent (prim 280 : permise dans un conteneur scellé)"
+  evaluate: aString [
+    | m |
+    m := VmWorld primCompileRequest: aString.
+    (m isKindOf: Array) ifTrue: [^CompileError new messageText: 'erreur de compilation : ' , (m at: 2); signal].
+    ^m valueWithReceiver: nil
+  ]
   "un bloc (source) appliqué à un argument : les FarRef arrivent ainsi dans le code de l'enfant"
-  evaluate: aString with: x [ ^(Compiler evaluate: aString) value: x ]
-  evaluate: aString with: x with: y [ ^(Compiler evaluate: aString) value: x value: y ]
+  evaluate: aString with: x [ ^(self evaluate: aString) value: x ]
+  evaluate: aString with: x with: y [ ^(self evaluate: aString) value: x value: y ]
   at: aName [ ^Smalltalk at: aName asSymbol ifAbsent: [nil] ]
   ping [ ^#pong ]
 ]

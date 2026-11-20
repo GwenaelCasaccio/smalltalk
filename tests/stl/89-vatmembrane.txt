@@ -1,0 +1,26 @@
+true
+false
+3
+true
+true
+1
+false
+false
+true
+true
+true
+2
+2
+'secret interne'
+'boîte'
+2
+'not allowed: #add:'
+'not allowed: #add:'
+'révoqué'
+'révoqué'
+'a MembraneRef (revoked)'
+'contenu A'
+('a.txt' )
+'MembraneError'
+'NotAllowed'
+'RevokedReference'

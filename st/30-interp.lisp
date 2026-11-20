@@ -117,7 +117,7 @@
 
 ; --- recyclage des contextes : un contexte qui revient (do-return!) sans s'être échappé est mis
 ; dans une liste libre par taille (ctx-free, chaînée par c-sender, fin = nil) ; le suivant de même
-; taille le reprend (temporaires remis à nil ; la pile au-dessus de sp n'est jamais lue). Échappé
+; taille le reprend (temporaires et pile remis à nil : le GC parcourt toute la pile). Échappé
 ; (bit meta-escaped de la méta) : capturé par une closure (PUSH_BLOCK : outer), ou visible par
 ; Smalltalk (primContext : toute la chaîne des appelants ; contexte d'un processus suspendu, lisible
 ; par frameContext : chaîne marquée au changement de processus). Listes vidées à chaque collecte
@@ -140,7 +140,10 @@
           (let ((next (oop-at c c-sender)))
             (aset! ctx-free n (if (= next st-nil) 0 next)))
           (store (+ c 16) (<< n 8))
-          (fill-words! (+ c (* 8 (+ 3 c-fixed))) (+ c (* 8 (+ 3 (+ c-fixed nt)))) st-nil)
+          ; temporaires et pile remis à nil : une ancienne valeur au-dessus de sp n'est jamais lue,
+          ; mais le GC parcourt le contexte en entier (elle retiendrait un objet mort, tant que vit le
+          ; contexte : celui d'un processus qui attend longtemps, par exemple) ; une seule instruction
+          (fill-words! (+ c (* 8 (+ 3 c-fixed))) (+ c (* 8 (+ 3 n))) st-nil)
           c)
         (oop-alloc cls-context fmt-ptr n))))
 (define (ctx-recycle! c)

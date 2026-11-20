@@ -79,11 +79,19 @@ Eval [
   reg finalize.
   log asArray printNl.
   reg size printNl.
-  "registre par défaut : son processus exécute les actions après la collecte"
-  log := OrderedCollection new.
-  WkHelper registerGarbageIn: WeakRegistry default action: [log add: #mort].
-  Smalltalk gc.
-  (Delay forMilliseconds: 5) wait.
-  log asArray printNl.
   (WeakRef clearedCount > 500) printNl
+]
+"registre par défaut : son processus exécute les actions après la collecte (enregistrement dans
+ un Eval à part : sa pile est finie quand on vérifie ; une pile encore en usage peut garder une
+ ancienne valeur au-dessus de sp, que le GC parcourt)"
+Eval [
+  Smalltalk at: #WkLog put: OrderedCollection new.
+  WkHelper registerGarbageIn: WeakRegistry default action: [WkLog add: #mort].
+  nil
+]
+Eval [
+  | n |
+  n := 0.
+  [WkLog isEmpty and: [n < 20]] whileTrue: [Smalltalk gc. (Delay forMilliseconds: 5) wait. n := n + 1].
+  WkLog asArray printNl
 ]
