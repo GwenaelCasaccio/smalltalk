@@ -956,6 +956,11 @@ fn chat_from_a_desktop_shell() {
     // serveur (proposé : localhost), port, pseudo, mot de passe
     vm.feed_keys_at(20_000_000, typed("\n7800\nalice\nsecret1\n"));
     vm.feed_keys_at(40_000_000, typed("bonjour le monde\n"));
+    // un message de deux lignes : Alt-Entrée passe à la ligne, Entrée envoie
+    let mut two = typed("ligne un");
+    two.push(alt('\r'));
+    two.extend(typed("ligne deux\n"));
+    vm.feed_keys_at(50_000_000, two);
     vm.feed_keys_at(60_000_000, [ctrl('q')]);
     vm.run().unwrap();
     // invite du mot de passe, saisie masquée (rendu différentiel : texte sans séquences ni blancs)
@@ -968,7 +973,10 @@ fn chat_from_a_desktop_shell() {
     t.feed(&vm.text());
     let s = show(&t.last_alt.unwrap());
     assert!(s.contains("Discussion") && s.contains("▸ #general"), "{s}");
-    assert!(s.contains("alice") && s.contains("bonjour le monde"), "{s}");
+    // le premier message (sorti de la petite fenêtre depuis) a été affiché
+    assert!(out.contains("bonjourlemonde"), "{out:?}");
+    // le message de deux lignes : un seul message
+    assert!(s.contains("alice") && s.contains("  ligne un") && s.contains("  ligne deux"), "{s}");
 }
 
 #[test]

@@ -1,13 +1,13 @@
 "Outil « Discussion » du bureau (façon Slack) sur ChatClient : à gauche les canaux et messages
  directs (non-lus, mentions @, présence ●/○), à droite le sujet, les messages (jour, heure locale,
  auteur, texte replié à la largeur, réponses ↳, réactions, mentions en évidence ; Page↑ en haut :
- messages plus anciens) et la saisie (Entrée envoie, Maj-Entrée nouvelle ligne, Échap annule une
+ messages plus anciens) et la saisie (Entrée envoie, Maj-Entrée, Alt-Entrée ou Ctrl-Entrée (Ctrl-J) nouvelle ligne, Échap annule une
  réponse). Clic sur un message : répondre (fil), réagir, voir le fil, copier, message direct.
  Commandes : /join #canal, /leave, /topic texte, /msg pseudo texte, /list, /password ancien
  nouveau, /help. Une mention hors de la fenêtre active s'affiche dans la barre d'état. Les
  événements du client (processus lecteur) passent par la file du bureau."
 
-"saisie : Entrée envoie (onSend:), Maj-Entrée nouvelle ligne, Échap → onCancel:, ↑ dans une saisie
+"saisie : Entrée envoie (onSend:), Maj-Entrée / Alt-Entrée / Ctrl-Entrée / Ctrl-J nouvelle ligne, Échap → onCancel:, ↑ dans une saisie
  vide → onEditLast: (modifier son dernier message)"
 TextView subclass: ChatInput [
   | onSend onCancel onEditLast |
@@ -15,10 +15,14 @@ TextView subclass: ChatInput [
   onCancel: aBlock [ onCancel := aBlock ]
   onEditLast: aBlock [ onEditLast := aBlock ]
   wantsTab [ ^false ]
+  "saut de ligne : Maj-Entrée, Alt-Entrée, Ctrl-Entrée (distinguée d'Entrée avec le protocole
+   kitty), Ctrl-J (ce que beaucoup de terminaux envoient pour Ctrl-Entrée) ; Entrée envoie"
   handleKey: ev [
     | c |
     c := Key code: ev.
-    (c = Key enter and: [(Key shift: ev) not]) ifTrue: [ | t |
+    ((c = Key enter and: [(Key shift: ev) or: [(Key alt: ev) or: [Key ctrl: ev]]]) or: [c = 106 and: [Key ctrl: ev]])
+      ifTrue: [self newline. ^true].
+    c = Key enter ifTrue: [ | t |
       t := self text.
       self text: ''.
       onSend isNil ifFalse: [onSend value: t].
@@ -362,7 +366,7 @@ Application subclass: ChatTool [
   ]
   helpText [ ^'Discussion
 
-Entrée : envoyer · Maj-Entrée : nouvelle ligne · Échap : annuler la réponse
+Entrée : envoyer · Alt-Entrée, Ctrl-Entrée ou Maj-Entrée : nouvelle ligne · Échap : annuler la réponse
 ↑ dans une saisie vide : modifier son dernier message
 Page↑ / Page↓ : faire défiler (en haut : messages plus anciens)
 Ctrl-↑ / Ctrl-↓ : conversation précédente / suivante
