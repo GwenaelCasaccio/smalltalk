@@ -77,16 +77,16 @@ run() { # scénario clé=valeur…
 
 if [ $# -gt 0 ]; then run "$@"; exit; fi
 
-# échelle courte (quelques minutes) : la connexion est quadratique (présence diffusée à tous,
-# encodée pour chacun) ; 500 utilisateurs = 6 min de montée
-for n in 10 50 100 200; do run connect N=$n; done
+# échelle par défaut (≈ 10 min)
+for n in 100 500 1000; do run connect N=$n; done
 run connect N=10 ITER=100000
-for n in 10 50 100; do run fanout N=$n S=1 M=200; done
-run fanout N=50 S=10 M=20
-run fanout N=50 S=1 M=200 TLS=1
-run channels N=100 C=10 M=20
-run channels N=100 C=50 M=4
-run dms N=50 D=10
-for r in 100 1000; do run threads R=$r; done
+for n in 100 500; do run fanout N=$n S=1 M=200; done
+run fanout N=100 S=10 M=50
+run fanout N=100 S=1 M=200 TLS=1
+run channels N=200 C=20 M=20
+run channels N=200 C=100 M=5
+run dms N=100 D=10
+run threads R=100
+run threads R=1000
 run startup M=10000
 run startup M=10000 DB=1

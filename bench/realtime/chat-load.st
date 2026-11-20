@@ -30,10 +30,11 @@ Object subclass: BenchUser [
     (m isKindOf: SWelcome) ifFalse: [^self error: 'refusé : ' , nick].
     ^m
   ]
-  "message suivant d'une classe donnée (les autres sont ignorés)"
+  "message suivant d'une classe donnée (les autres sont ignorés) ; une erreur du serveur (SError)
+   est rendue aussi : l'appelant ne l'attend pas indéfiniment"
   next: aClass [
     | m |
-    [m := channel receive. m isNil or: [m isKindOf: aClass]] whileFalse.
+    [m := channel receive. m isNil or: [(m isKindOf: aClass) or: [m isKindOf: SError]]] whileFalse.
     ^m
   ]
   send: aMsg [ channel send: aMsg ]
@@ -53,7 +54,13 @@ Object subclass: ChatBench [
     ^self new perform: (sc , 'Scenario') asSymbol
   ]
   now [ ^Delay millisecondClock ]
-  out: k value: v [ Transcript showCr: k , ' ' , v printString ]
+  out: k value: v [ Transcript showCr: k , ' ' , v printString. self trace: k , ' ' , v printString ]
+  "BENCH_TRACE=fichier : chaque étape notée tout de suite (la sortie de st n'arrive qu'à la fin)"
+  trace: aString [
+    | f |
+    f := Fs getenv: 'BENCH_TRACE'.
+    (f isNil or: [f isEmpty]) ifFalse: [Fs append: f with: aString , (String with: Character nl)]
+  ]
   "médiane, 95e centile, max d'une liste de nombres"
   stats: aList named: k [
     | a |
@@ -153,13 +160,16 @@ Object subclass: ChatBench [
     n := self class env: 'BENCH_N' default: 100.
     c := self class env: 'BENCH_C' default: 10.
     m := self class env: 'BENCH_M' default: 20.
+    n < (2 * c) ifTrue: [^self error: 'channels : il faut BENCH_N >= 2 BENCH_C'].
     self connect: n.
     joins := OrderedCollection new.
     self startDraining: users first.
     t0 := self now.
+    self trace: 'joins'.
     2 to: users size do: [:i | (users at: i) send: (CJoin new channel: '#c' , (i \\ c) printString; yourself)].
     0 to: c - 1 do: [:k | users first send: (CJoin new channel: '#c' , k printString; yourself)].
-    0 to: c - 1 do: [:k | users first next: SChannel].
+    self trace: 'attente SChannel'.
+    0 to: c - 1 do: [:k | users first next: SChannel. self trace: 'SChannel ' , k printString].
     self out: 'channels' value: c.
     self out: 'join_all_ms' value: self now - t0.
     t0 := self now.
@@ -167,8 +177,8 @@ Object subclass: ChatBench [
     per := users first next: SChannels.
     self out: 'list_ms' value: self now - t0.
     self out: 'listed' value: per channels size.
-    "un émetteur par canal (le premier membre de chaque canal)"
-    senders := (0 to: c - 1) collect: [:k | users at: (k = 0 ifTrue: [c] ifFalse: [k]) + 1].
+    "un émetteur par canal : l'utilisateur i est dans #c(i \\ c), donc k + c pour #ck"
+    senders := (0 to: c - 1) collect: [:k | users at: k + c].
     self observe: users first expecting: c * m.
     t0 := self now.
     senders doWithIndex: [:u :k | [1 to: m do: [:i | u post: (self stamp: i) to: '#c' , (k - 1) printString]] fork].
@@ -227,14 +237,15 @@ Object subclass: ChatBench [
     t0 := self now.
     1 to: r do: [:i | u post: 'réponse ' , i printString to: '#general' replyTo: root].
     c := ChatConversation target: '#general'.
-    1 to: r do: [:i | c add: (u next: SMessage)].
+    1 to: r do: [:i | | x | x := u next: SMessage. (x isKindOf: SMessage) ifTrue: [c add: x]].
     self out: 'replies' value: r.
     self out: 'post_replies_ms' value: self now - t0.
     times := OrderedCollection new.
-    1 to: 20 do: [:i |
+    1 to: 20 do: [:i | | a |
       t0 := self now.
       u send: (CReact new target: '#general'; id: root; emoji: ':+1:'; yourself).
-      u next: SReactions.
+      a := u next: SReactions.
+      (a isKindOf: SError) ifTrue: [self out: 'react_refused' value: a text].
       times add: self now - t0].
     self stats: times named: 'react_oldest_ms'.
     t0 := self now.
