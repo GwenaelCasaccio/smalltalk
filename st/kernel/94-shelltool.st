@@ -386,11 +386,14 @@ View subclass: ShellBlocksView [
           l := e at: 4.
           a := (b isErrorLine: l) ifTrue: [t error] ifFalse: [t normal].
           c text: (e at: 3) x: 2 y: y width: (c width - 3 max: 0) attr: a.
-          (l isLink and: [l from > 0]) ifTrue: [ | x2 la |
+          (l isLink and: [l from > 0]) ifTrue: [ | x2 la seg |
             x2 := 2 + (Utf8 columnsOf: ((e at: 3) copyFrom: 1 to: l from - 1)).
             la := l object shellLinkAttr ifNil: [t normal + Attr underline].
             sel ifTrue: [la := t selectedFocus].
-            c text: ((e at: 3) copyFrom: l from to: (l to min: (e at: 3) size)) x: x2 y: y width: (c width - x2 - 1 max: 0) attr: la].
+            "largeur de la partie liée seulement (text:x:y:width:attr: complète avec l'attribut jusqu'à
+             la largeur donnée : le soulignement irait jusqu'au bord)"
+            seg := (e at: 3) copyFrom: l from to: (l to min: (e at: 3) size).
+            c text: seg x: x2 y: y width: ((Utf8 columnsOf: seg) min: (c width - x2 - 1 max: 0)) attr: la].
           (sel and: [l from = 0]) ifTrue: [c text: (e at: 3) x: 2 y: y width: (c width - 3 max: 0) attr: t selectedFocus].
           overflow ifTrue: [self drawScrollbarFor: b row: (e at: 2) - b scroll at: y on: c]].
         kind == #more ifTrue: [
