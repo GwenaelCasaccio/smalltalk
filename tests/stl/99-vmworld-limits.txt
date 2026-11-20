@@ -1,0 +1,28 @@
+(nil true #budget #suspended )
+'une évaluation est suspendue (resume:)'
+(45000150000 false #paused )
+4
+(nil true #time )
+nil
+'un deux'
+''
+('0123456789' true )
+'réponse trop grande'
+'source trop grand'
+(1 2 3 )
+nil
+5
+false
+'conteneur mort : mémoire Lisp épuisée (quota)'
+'mémoire Lisp épuisée (quota)'
+12
+'refusé'
+'refusé'
+'refusé'
+'conteneur scellé : chargement refusé'
+'un conteneur scellé le reste'
+false
+false
+false
+#paused
+42

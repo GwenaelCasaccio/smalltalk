@@ -448,3 +448,46 @@ fn twenty_levels_of_nesting() {
         assert_eq!(r.out, vec![20]);
     }
 }
+
+#[test]
+fn a_budget_pauses_a_child_exactly_and_it_resumes() {
+    // l'enfant compte ; le parent lui donne des budgets : en pause entre deux, il reprend, et le
+    // résultat est le même que sans pause
+    let src =
+        "(define (budget id n) (let ((b (sb-new))) (sb-uint! b id) (sb-putc! b 32) (sb-puts! b n) (sys 81 (sb-str b) (sb-len b) 0 0)))
+(define id (vm-spawn))
+(if (= id 0)
+    (let ((s 0) (i 0)) (while (< i 100000) (set! s (+ s i)) (set! i (+ i 1))) (send-int 0 s))
+    (begin
+      (print (budget id \"5000\"))
+      (while (= (& (vm-state id) 32) 0) (idle 1000))
+      (print (& (vm-state id) 33))
+      (print (vm-recv id))
+      (budget id \"-\")
+      (print (recv-int id))))";
+    for place in ["(vm-spawn)", "(vm-spawn-native)"] {
+        let out = check_outputs(&src.replace("(vm-spawn)", place));
+        // budget accepté, en pause (32) et vivant (1), rien reçu (-11), puis la somme
+        assert_eq!(out, vec![0, 33, -11, 4999950000], "{place}");
+    }
+}
+
+#[test]
+fn a_waiting_child_can_be_copied() {
+    // un modèle : l'enfant prépare une valeur puis attend une demande ; deux copies reçoivent
+    // chacune une demande différente et répondent depuis le même état
+    let src = "(define base 0)
+(define id (vm-spawn))
+(define (spawn-from n) (let ((b (sb-new))) (sb-puts! b \"from=\") (sb-uint! b n) (sys 76 (sb-str b) (sb-len b) 0 0)))
+(if (= id 0)
+    (begin (set! base 1000) (send-int 0 1) (send-int 0 (+ base (recv-int 0))))
+    (begin
+      (recv-int id)
+      (while (= (& (vm-state id) 2) 0) (idle 1000))
+      (let ((a (spawn-from id)) (b (spawn-from id)))
+        (send-int a 1) (send-int b 2)
+        (print (recv-int a)) (print (recv-int b))
+        (print (spawn-from 99)))))";
+    let out = check_outputs(src);
+    assert_eq!(out, vec![1001, 1002, -3]);
+}

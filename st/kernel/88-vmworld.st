@@ -1,27 +1,42 @@
-"Conteneurs en VM (plan des conteneurs en VM, étape 4) : un VmWorld est une VM enfant, copie exacte
- du système au moment de sa création (fork de la VM, st/58-vmworld.lisp, prims 272-277), qui tourne
- à part : par tranches dans cette VM (placement green, déterministe) ou seule dans son fil système
- (placement natif, en parallèle). Rien n'est partagé : ils échangent des messages (Wire). Le
- parent ne bloque jamais sur lui : seul le processus qui attend une réponse attend.
+"Conteneurs en VM (plan des conteneurs en VM, étapes 4 et 6) : un VmWorld est une VM enfant, copie
+ exacte du système au moment de sa création (fork de la VM, st/58-vmworld.lisp, prims 272-282), qui
+ tourne à part : par tranches dans cette VM (placement green, déterministe) ou seule dans son fil
+ système (placement natif, en parallèle). Rien n'est partagé : ils échangent des messages (Wire).
+ Le parent ne bloque jamais sur lui : seul le processus qui attend une réponse attend.
 
    w := VmWorld new.                        (ou VmWorld native, VmWorld spawn: 'native limit=…')
    w evaluate: '3 + 4'.                     → 7 (valeur copiée, ou son printString)
+   w evaluate: '…' budget: n.               → nil si les n instructions ne suffisent pas :
+                                              isSuspended, resume: n (reprend là où il en était)
    w evaluate: '…' timeoutMs: 500.          → WorldError si la réponse n'est pas arrivée (tué)
    r := w evaluateLater: '…'.  r value      (VmReply : isReady, value)
-   w output                                 (sortie du Transcript de la dernière évaluation)
+   w output                                 (sortie du Transcript depuis le dernier appel)
+   w load: 'Object subclass: …'             (classes, extend, Eval : comme un fichier)
+   w at: 'Nom'   w at: 'Nom' put: valeur    (globales de l'enfant, copiées)
    w kill.  w isAlive.  w state
+
+ Limites : timeLimit: ms (par évaluation : dépassé, l'enfant est mis en pause, raison #time),
+ outputLimit:, resultLimit:, sourceLimit: (octets), lispQuota: (mémoire Lisp prise par
+ l'enfant : vérifiée après chaque demande, dépassée il meurt), sealed: true (pour toujours :
+ classes, méthodes et globales non modifiables dans l'enfant). Une évaluation par budget laisse
+ l'enfant en pause ensuite (rien n'y tourne entre deux demandes, comme un ancien monde).
 
  Dans l'enfant, seul le processus qui l'a créé continue (les autres sont oubliés) : il sert les
  demandes du parent (VmWorld class>>serveParent) jusqu'à sa destruction. Options de création :
  native, limit=N (instructions au plus ; au-delà l'enfant meurt), nospawn, nonative (capacités
- retirées à l'enfant et à ses descendants). Imbrication : un VmWorld peut créer ses VmWorld."
+ retirées à l'enfant et à ses descendants). Imbrication : un VmWorld peut créer ses VmWorld.
+ Modèle : VmWorld makeTemplate (enfant green en pause, avant toute donnée de la session), puis
+ VmWorld fromTemplate : copie du modèle (VM_SPAWN from=), sans repasser par l'hôte."
 
 Error subclass: WorldError [ ]
 
 Object subclass: VmWorld [
-  | id sem lock lastOutput placement |
-  "dans un enfant : le lien vers le parent (objet qui attend ses messages)"
+  | id sem lock lastOutput placement pending suspended reason timeLimit outputLimit resultLimit sourceLimit lispQuota sealed truncated options source |
+  "dans un enfant : le lien vers le parent, la marque de mémoire Lisp et le quota"
   ParentLink := nil.
+  LispMark := 0.
+  LispQuotaInChild := 0.
+  Template := nil.
 
   VmWorld class >> new [ ^self spawn: '' ]
   VmWorld class >> native [ ^self spawn: 'native' ]
@@ -31,7 +46,29 @@ Object subclass: VmWorld [
     r := self primSpawn: options.
     r isNil ifTrue: [^WorldError signal: 'conteneur impossible (options, capacité retirée, ou depuis un monde)'].
     r = 0 ifTrue: [self serveParent].
-    ^w setId: r placement: ((options indexOfSubstring: 'native') > 0 ifTrue: [#native] ifFalse: [#green])
+    ^w setId: r options: options source: nil
+  ]
+  "copie d'un VmWorld green qui attend (modèle) : il reprend son attente"
+  VmWorld class >> cloneOf: aVmWorld [
+    | r |
+    r := self primSpawn: 'from=' , aVmWorld id printString.
+    r isNil ifTrue: [^WorldError signal: 'copie impossible : conteneur absent, natif, ou occupé'].
+    ^self basicNew setId: r options: '' source: aVmWorld
+  ]
+  "modèle : clone du système fait maintenant (fin du noyau : avant toute donnée de la session),
+   gardé en pause"
+  VmWorld class >> makeTemplate [
+    | t |
+    t := self new.
+    t evaluate: 'nil'.
+    t pause.
+    Template := t.
+    ^t
+  ]
+  VmWorld class >> template [ ^Template ]
+  VmWorld class >> fromTemplate [
+    Template isNil ifTrue: [^WorldError signal: 'pas de modèle de conteneur (VmWorld makeTemplate)'].
+    ^self cloneOf: Template
   ]
   VmWorld class >> isChild [ ^ParentLink notNil ]
 
@@ -42,6 +79,11 @@ Object subclass: VmWorld [
   VmWorld class >> primState: n [ <primitive: 275> ^-3 ]
   VmWorld class >> primKill: n [ <primitive: 276> ^-3 ]
   VmWorld class >> primFailure: n [ <primitive: 277> ^nil ]
+  VmWorld class >> primBudget: n n: k [ <primitive: 278> ^-22 ]
+  VmWorld class >> primSeal [ <primitive: 279> ^false ]
+  VmWorld class >> primCompileRequest: aString [ <primitive: 280> ^#(0 'compilation impossible') ]
+  VmWorld class >> primLispUsed [ <primitive: 281> ^0 ]
+  VmWorld class >> primDie: code [ <primitive: 282> ^nil ]
 
   "--- côté enfant : boucle de service (ne rend jamais la main)"
   VmWorld class >> serveParent [
@@ -51,14 +93,29 @@ Object subclass: VmWorld [
     [true] whileTrue: [
       req := [Wire decode: ParentLink receive] on: Error do: [:e | nil].
       reply := self handle: req.
+      (LispQuotaInChild > 0 and: [self primLispUsed - LispMark > LispQuotaInChild]) ifTrue: [self primDie: 4].
       ParentLink send: (self encodeReply: reply)]
   ]
   VmWorld class >> handle: req [
-    | out value err |
-    ((req isKindOf: Array) and: [req size = 2 and: [req first = #eval]]) ifFalse: [^{#error. 'demande invalide'. ''}].
+    | out value err kind m |
+    ((req isKindOf: Array) and: [req notEmpty]) ifFalse: [^{#error. 'demande invalide'. ''}].
+    kind := req first.
+    kind = #seal ifTrue: [self primSeal. ^{#ok. true. 'true'. ''}].
+    kind = #quota ifTrue: [LispMark := self primLispUsed. LispQuotaInChild := req at: 2. ^{#ok. true. 'true'. ''}].
+    kind = #at ifTrue: [value := Smalltalk at: (req at: 2) asSymbol ifAbsent: [nil].
+      ^{#ok. value. ([value printString] on: Error do: [:e | 'an object']). ''}].
+    kind = #atPut ifTrue: [
+      ^[Smalltalk at: (req at: 2) asSymbol put: (req at: 3). {#ok. true. 'true'. ''}]
+        on: Error do: [:e | {#error. 'globales non modifiables (scellé)'. ''}]].
     err := nil.
     out := Transcript capture: [
-      value := [Compiler evaluate: (req at: 2)] on: Error do: [:e | err := e messageText. nil]].
+      kind = #load
+        ifTrue: [err := [Smalltalk loadSource: (req at: 2)] on: Error do: [:e | e messageText]]
+        ifFalse: [
+          m := self primCompileRequest: (req at: 2).
+          (m isKindOf: Array)
+            ifTrue: [err := 'erreur de compilation ligne ' , (m at: 1) printString , ' : ' , (m at: 2)]
+            ifFalse: [value := [m valueWithReceiver: nil] on: Error do: [:e | err := e messageText. nil]]]].
     err notNil ifTrue: [^{#error. err. out}].
     ^{#ok. value. ([value printString] on: Error do: [:e | 'an object']). out}
   ]
@@ -69,7 +126,13 @@ Object subclass: VmWorld [
   ]
 
   "--- côté parent"
-  setId: n placement: p [ id := n. placement := p. lock := Semaphore forMutualExclusion. lastOutput := '' ]
+  setId: n options: o source: src [
+    id := n. options := o. source := src.
+    placement := (o indexOfSubstring: 'native') > 0 ifTrue: [#native] ifFalse: [#green].
+    lock := Semaphore forMutualExclusion. lastOutput := ''. pending := ''.
+    suspended := false. reason := #budget. truncated := false. sealed := false.
+    timeLimit := 0. outputLimit := 0. resultLimit := 0. sourceLimit := 0. lispQuota := 0
+  ]
   id [ ^id ]
   placement [ ^placement ]
   channel [ ^VmChannel id: id ]
@@ -79,33 +142,150 @@ Object subclass: VmWorld [
     b < 0 ifTrue: [^#gone].
     (b bitAnd: 8) ~= 0 ifTrue: [^#dead].
     (b bitAnd: 4) ~= 0 ifTrue: [^#done].
+    suspended ifTrue: [^#suspended].
+    (b bitAnd: 32) ~= 0 ifTrue: [^#paused].
     (b bitAnd: 2) ~= 0 ifTrue: [^#waiting].
     ^#running
   ]
   isAlive [ ^((VmWorld primState: id) bitAnd: 1) ~= 0 ]
-  deathReason [ ^VmWorld primFailure: id ]
+  isDead [ ^self isAlive not ]
+  isSuspended [ ^suspended and: [self isAlive] ]
+  suspendReason [ ^reason ]
+  deathReason [
+    | f |
+    f := VmWorld primFailure: id.
+    f isNil ifTrue: [^(VmWorld primState: id) < 0 ifTrue: ['détruit'] ifFalse: [nil]].
+    f = 'trap 2' ifTrue: [^'tas plein'].
+    f = 'trap 3' ifTrue: [^'message non compris (erreur du runtime)'].
+    f = 'trap 4' ifTrue: [^'mémoire Lisp épuisée (quota)'].
+    f = 'trap 5' ifTrue: [^'temps dépassé'].
+    ^f
+  ]
   kill [ VmWorld primKill: id ]
-  output [ ^lastOutput ]
+  pause [ VmWorld primBudget: id n: 0 ]
+  unpause [ VmWorld primBudget: id n: nil ]
+  "sortie de la dernière évaluation (output : depuis le dernier appel)"
+  lastOutput [ ^lastOutput ]
+  output [ | o | o := pending. pending := ''. ^o ]
+  outputTruncated [ ^truncated ]
   printOn: aStream [ aStream nextPutAll: 'a VmWorld '; print: id; nextPutAll: ' ('; nextPutAll: placement; nextPutAll: ', '; nextPutAll: self state; nextPutAll: ')' ]
 
-  "évaluation : une à la fois par conteneur (les autres processus attendent leur tour)"
+  "--- limites (0 = aucune)"
+  timeLimit: ms [ timeLimit := ms ]
+  timeLimit [ ^timeLimit ]
+  outputLimit: bytes [ outputLimit := bytes ]
+  outputLimit [ ^outputLimit ]
+  resultLimit: bytes [ resultLimit := bytes ]
+  resultLimit [ ^resultLimit ]
+  sourceLimit: bytes [ sourceLimit := bytes ]
+  sourceLimit [ ^sourceLimit ]
+  lispQuota: bytes [ lispQuota := bytes. self request: {#quota. bytes} budget: nil ]
+  lispQuota [ ^lispQuota ]
+  "scellé pour toujours (on ne descelle pas un enfant)"
+  sealed: aBoolean [
+    aBoolean ifTrue: [self request: #(#seal) budget: nil. sealed := true]
+      ifFalse: [sealed ifTrue: [^WorldError signal: 'un conteneur scellé le reste']]
+  ]
+  isSealed [ ^sealed ]
+  "même conteneur, remis à neuf depuis sa source (l'hôte, ou le modèle dont il est copié) ; ses
+   limites et son scellé sont repris"
+  reset [
+    | old |
+    old := id.
+    VmWorld primKill: old.
+    id := source isNil
+      ifTrue: [VmWorld primSpawn: options]
+      ifFalse: [VmWorld primSpawn: 'from=' , source id printString].
+    (id isNil or: [id = 0]) ifTrue: [id = 0 ifTrue: [VmWorld serveParent]. ^WorldError signal: 'remise à zéro impossible'].
+    suspended := false. pending := ''. truncated := false.
+    lispQuota > 0 ifTrue: [self lispQuota: lispQuota].
+    sealed ifTrue: [self request: #(#seal) budget: nil].
+    ^self
+  ]
+
+  "--- évaluation : une à la fois par conteneur (les autres processus attendent leur tour)"
   evaluate: aString [ ^self evaluate: aString timeoutMs: nil ]
   evaluate: aString timeoutMs: ms [
     | r |
+    self checkSource: aString.
     r := lock critical: [
+      suspended ifTrue: [^WorldError signal: 'une évaluation est suspendue (resume:)'].
+      self unpause.
       self channel send: (Wire encode: {#eval. aString}).
       self channel receiveTimeoutMs: ms].
     r isNil ifTrue: [
       ms notNil ifTrue: [self kill. ^WorldError signal: 'temps dépassé (' , ms printString , ' ms) : conteneur détruit'].
       ^WorldError signal: 'conteneur mort : ' , (self deathReason ifNil: ['détruit'])].
-    ^self finish: (Wire decode: r)
+    ^self finish: r
   ]
-  finish: reply [
-    reply first = #error ifTrue: [lastOutput := reply at: 3. ^WorldError signal: (reply at: 2)].
-    lastOutput := reply at: 4.
+  "au plus n instructions de la VM (nil : sans limite) : nil si elles ne suffisent pas ou si le
+   temps est dépassé (isSuspended, suspendReason, resume:) ; l'enfant est en pause ensuite"
+  evaluate: aString budget: n [
+    self checkSource: aString.
+    ^self request: {#eval. aString} budget: n
+  ]
+  resume: n [
+    suspended ifFalse: [^WorldError signal: 'aucune évaluation suspendue'].
+    ^lock critical: [self await: n]
+  ]
+  load: aString [
+    | r |
+    sealed ifTrue: [^WorldError signal: 'conteneur scellé : chargement refusé'].
+    self checkSource: aString.
+    r := self request: {#load. aString} budget: nil.
+    ^self
+  ]
+  at: aName [ ^self request: {#at. aName asString} budget: nil ]
+  at: aName put: aValue [ self request: {#atPut. aName asString. aValue} budget: nil. ^aValue ]
+  checkSource: aString [
+    self isAlive ifFalse: [^WorldError signal: 'conteneur mort : ' , (self deathReason ifNil: ['détruit'])].
+    (sourceLimit > 0 and: [aString size > sourceLimit]) ifTrue: [^WorldError signal: 'source trop grande (' , aString size printString , ' octets)']
+  ]
+  request: anArray budget: n [
+    ^lock critical: [
+      suspended ifTrue: [^WorldError signal: 'une évaluation est suspendue (resume:)'].
+      self channel send: (Wire encode: anArray).
+      self await: n]
+  ]
+  "budget accordé, puis attente : réponse, pause (budget épuisé), temps dépassé, ou mort"
+  await: n [
+    | ch m b end |
+    VmWorld primBudget: id n: n.
+    ch := self channel.
+    end := timeLimit > 0 ifTrue: [Delay millisecondClock + timeLimit] ifFalse: [nil].
+    [Job addWaiter: ch.
+     (m := ch tryReceive) notNil
+       or: [(b := VmWorld primState: id) < 0
+       or: [(b bitAnd: 1) = 0
+       or: [(n notNil and: [(b bitAnd: 32) ~= 0])
+       or: [end notNil and: [Delay millisecondClock >= end]]]]]]
+      whileFalse: [ch waitMs: (end isNil ifTrue: [nil] ifFalse: [end - Delay millisecondClock max: 1])].
+    Job removeWaiter: ch.
+    m notNil ifTrue: [
+      suspended := false.
+      n notNil ifTrue: [self pause].
+      (resultLimit > 0 and: [m size > resultLimit]) ifTrue: [^WorldError signal: 'réponse trop grande'].
+      ^self finish: m].
+    self isAlive ifFalse: [suspended := false. ^WorldError signal: 'conteneur mort : ' , (self deathReason ifNil: ['détruit'])].
+    "en pause (budget épuisé) ou temps dépassé : l'évaluation reprendra par resume:"
+    self pause.
+    suspended := true.
+    reason := (end notNil and: [Delay millisecondClock >= end]) ifTrue: [#time] ifFalse: [#budget].
+    ^nil
+  ]
+  finish: aString [
+    | reply |
+    reply := Wire decode: aString.
+    reply first = #error ifTrue: [self noteOutput: (reply at: 3). ^WorldError signal: (reply at: 2)].
+    self noteOutput: (reply at: 4).
     "valeur non copiable (nil) : son printString"
     ((reply at: 2) isNil and: [(reply at: 3) ~= 'nil']) ifTrue: [^reply at: 3].
     ^reply at: 2
+  ]
+  noteOutput: aString [
+    lastOutput := aString.
+    pending := pending , aString.
+    (outputLimit > 0 and: [pending size > outputLimit]) ifTrue: [pending := pending copyFrom: 1 to: outputLimit. truncated := true]
   ]
   "évaluation dans un processus à part : la réponse arrive dans un VmReply"
   evaluateLater: aString [
@@ -143,10 +323,11 @@ Object subclass: VmChannel [
      (m := self tryReceive) notNil
        or: [(id > 0 and: [((VmWorld primState: id) bitAnd: 1) = 0])
        or: [end notNil and: [Delay millisecondClock >= end]]]]
-      whileFalse: [end isNil ifTrue: [sem wait] ifFalse: [sem waitTimeoutMs: (end - Delay millisecondClock max: 1)]].
+      whileFalse: [self waitMs: (end isNil ifTrue: [nil] ifFalse: [end - Delay millisecondClock max: 1])].
     Job removeWaiter: self.
     ^m
   ]
+  waitMs: ms [ ms isNil ifTrue: [sem wait] ifFalse: [sem waitTimeoutMs: ms] ]
   wake [ sem signal ]
 ]
 

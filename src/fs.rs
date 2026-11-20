@@ -212,8 +212,9 @@ pub const INSTR_COUNT: u64 = 74;
 /// la fin d'une exécution sans erreur (`Vm::exit_status` ; `st --test`). Traitée par la VM.
 pub const EXIT_STATUS: u64 = 75;
 /// VM enfants (plan des conteneurs en VM, étape 2 ; traitées par la VM, `vm::children`) :
-/// `VM_SPAWN` (`p1` = `[native] [limit=N] [nospawn] [nonative] fin début-de-pile [début fin]…`)
-/// = fork de la VM : l'enfant est une copie
+/// `VM_SPAWN` (`p1` = `[native] [limit=N] [nospawn] [nonative] fin début-de-pile [début fin]…`,
+/// ou `from=ID [native] …` : copie de l'enfant green ID, qui doit attendre (garé ou en pause) ; la
+/// copie reprend son attente) = fork de la VM : l'enfant est une copie
 /// exacte (mémoire `[0, fin)` sauf les zones sautées, pile `[début-de-pile, 8 sp)`, registres,
 /// code, interruptions, horloge) qui revient du même `Sys` avec 0 ; le parent reçoit son numéro
 /// (≥ 1), `-EINVAL` si les zones sont fausses. L'enfant n'a ni terminal, ni système de fichiers,
@@ -240,6 +241,12 @@ pub const VMS_PARKED: i64 = 2;
 pub const VMS_HALTED: i64 = 4;
 pub const VMS_FAILED: i64 = 8;
 pub const VMS_MESSAGES: i64 = 16;
+/// En pause : son budget d'instructions (`VM_BUDGET`) est épuisé.
+pub const VMS_PAUSED: i64 = 32;
+/// `p1` = `numéro N` : l'enfant peut faire encore N instructions puis se met en pause (exactement
+/// après la N-ième ; 0 = pause tout de suite), `numéro -` : sans limite ; levée du vecteur 19 chez
+/// le parent quand le budget est épuisé → 0 ou `-ESRCH`.
+pub const VM_BUDGET: u64 = 81;
 /// Champs de `STAT_ALL` pour `path`, ajoutés à `out` ; statut négatif si `path` n'existe pas.
 fn stat_fields<F: Fs + ?Sized>(fs: &mut F, path: &str, out: &mut Vec<u8>) -> i64 {
     let p = path.as_bytes();
@@ -465,6 +472,11 @@ impl Notifier {
     }
     pub(crate) fn any(&self) -> bool {
         self.bits.load(Ordering::Relaxed) != 0
+    }
+    /// Réveille le fil sans lever de vecteur.
+    pub(crate) fn wake(&self) {
+        *self.waker.woken.lock().unwrap_or_else(|e| e.into_inner()) = true;
+        self.waker.cv.notify_all();
     }
     /// Attend (au plus `timeout`) un réveil du fil (tout de suite s'il y en a eu un depuis la
     /// dernière attente) : vrai si réveillé.

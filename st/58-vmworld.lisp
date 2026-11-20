@@ -10,6 +10,16 @@
 ;       16 messages), ou -3
 ;   276 primKill: id                       → 0 ou -3
 ;   277 primFailure: id                    → message de mort d'un enfant, ou nil
+;   278 primBudget: id n: n                → l'enfant peut faire n instructions puis se met en
+;       pause (nil : sans limite) ; statut
+;   279 primSeal                           → dans un enfant : scellé, pour toujours (pas de
+;       modification des classes, méthodes, globales : mêmes primitives refusées que dans un monde
+;       scellé de 55-world, world-sealed-denied?)
+;   280 primCompileRequest: source         → CompiledMethod du do-it (compilateur du runtime,
+;       permis sous scellé : c'est ainsi que l'enfant scellé évalue les demandes), ou
+;       #(ligne message)
+;   281 primLispUsed                       → heap-ptr (mémoire Lisp utilisée, octets)
+;   282 primDie: code                      → l'enfant meurt (trap : 4 mémoire Lisp, 5 temps)
 ; Dans l'enfant, juste après la copie : seul le processus qui a fait la copie reste (il devient
 ; le principal) ; les autres (bureau, shells, calculs…), le processus idle, l'attente de
 ; l'entrée et la touche d'interruption sont oubliés (l'enfant n'a ni terminal ni fichiers).
@@ -21,6 +31,8 @@
 (define vmw-op-kill 80)
 (define vmw-op-len 20)
 (define vmw-op-fetch 21)
+(define vmw-op-budget 81)
+(define vmw-sealed 0)
 
 ; texte du numéro (tampon réutilisé)
 (define vmw-num 0)
@@ -114,4 +126,32 @@
                    (let ((s (oop-alloc cls-string fmt-bytes k)))
                      (sys vmw-op-fetch (+ s 24) k 0 0)
                      (prim-return! argc s))))))))
+    ((= n 278)
+     (let ((id (arg! argc 1)) (k (arg! argc 2)))
+       (if (or world-cur (not (int? id)) (and (!= k st-nil) (not (and (int? k) (>= (int-val k) 0)))))
+           0
+           (let ((b (sb-new)))
+             (sb-int! b (int-val id)) (sb-putc! b 32)
+             (if (= k st-nil) (sb-putc! b 45) (sb-int! b (int-val k)))
+             (prim-return! argc (st-int (sys vmw-op-budget (sb-str b) (sb-len b) 0 0)))))))
+    ((= n 279) (set! vmw-sealed 1) (prim-return! argc st-true))
+    ((= n 280)
+     (if (vmw-str? (arg! argc 1))
+         (begin
+           (gc-ensure! (+ 65536 (* 64 (oop-size (arg! argc 1)))))
+           (let ((e (parse-doit-source (oop-cstr (arg! argc 1)))))
+             (if (= e 0)
+                 (prim-return! argc (compile-error-array pe-line pe-msg))
+                 (let ((m (compile-doit-for! cls-undefined (node-a e) (node-b e))))
+                   (if (= m 0)
+                       (prim-return! argc (compile-error-array cg-err-line cg-msg))
+                       (begin
+                         (oop-at-put! m m-source (arg! argc 1))
+                         (prim-return! argc m)))))))
+         0))
+    ((= n 281) (prim-return! argc (st-int heap-ptr)))
+    ((= n 282)
+     (let ((c (arg! argc 1)))
+       (cond ((= c (st-int 5)) (trap 5))
+             (else (trap 4)))))
     (else prim-unknown)))

@@ -32,6 +32,8 @@ pub(crate) struct Mailbox {
     /// Enfant natif garé (`VM_STATE`), et demande d'arrêt.
     pub(crate) parked: bool,
     pub(crate) kill: bool,
+    /// Instructions encore permises (`VM_BUDGET`) ; `Some(0)` = en pause ; `None` = sans limite.
+    pub(crate) allow: Option<u64>,
 }
 
 pub(crate) struct Link {
@@ -63,8 +65,10 @@ pub(crate) struct Child {
 pub(crate) const LIMIT_MESSAGE: &str = "instruction limit exceeded";
 
 impl Child {
-    fn alive(&self) -> bool {
-        self.link.lock().state == ChildState::Alive
+    /// Vivant et pas en pause : peut avancer, envoyer un message.
+    fn active(&self) -> bool {
+        let mb = self.link.lock();
+        mb.state == ChildState::Alive && mb.allow != Some(0)
     }
 }
 
@@ -98,13 +102,27 @@ const COPY_CHUNK: usize = 1 << 16;
 /// son propre `Notifier` (messages du parent ou de ses enfants, arrêt) ou sa première échéance.
 fn native_loop(mut vm: Box<Vm>, link: Arc<Link>, limit: Option<u64>) {
     let end = loop {
-        if link.lock().kill {
-            break None;
+        let allow = {
+            let mb = link.lock();
+            if mb.kill {
+                break None;
+            }
+            mb.allow
+        };
+        if allow == Some(0) {
+            // en pause : attend un nouveau budget ou l'arrêt
+            vm.notifier.wait(None);
+            continue;
         }
         if limit.is_some_and(|l| vm.instructions() > l) {
             break Some(ChildState::Failed(LIMIT_MESSAGE.into()));
         }
-        match vm.run_slice(DEFAULT_SLICE) {
+        let before = vm.instructions();
+        let r = vm.run_slice(allow.map_or(DEFAULT_SLICE, |a| a.min(DEFAULT_SLICE)));
+        if consume(&link, vm.instructions() - before) {
+            link.to_parent.notify(fs::JOBS_VECTOR);
+        }
+        match r {
             Ok(Status::Halted) => break Some(ChildState::Halted),
             Err(e) => break Some(ChildState::Failed(e.to_string())),
             Ok(Status::Parked) => {
@@ -122,16 +140,86 @@ fn native_loop(mut vm: Box<Vm>, link: Arc<Link>, limit: Option<u64>) {
     }
 }
 
+/// Budget de l'enfant diminué de `n` : vrai s'il vient de s'épuiser (pause).
+fn consume(link: &Link, n: u64) -> bool {
+    let mut mb = link.lock();
+    match mb.allow {
+        Some(a) if a > 0 => {
+            mb.allow = Some(a.saturating_sub(n));
+            mb.allow == Some(0)
+        }
+        _ => false,
+    }
+}
+
+/// Copie de `src` dans une nouvelle VM : zones de mémoire, registres, interruptions, horloge,
+/// code ; `at_sys` : la copie revient du `Sys` en cours avec 0 (fork), sinon elle reprend
+/// exactement là où `src` attend (copie d'un enfant garé).
+fn clone_vm(src: &Vm, zones: &[(u64, u64)], at_sys: bool) -> Option<Box<Vm>> {
+    let mut child = Box::new(Vm::with_memory(src.code.clone(), src.mem.len()).ok()?);
+    for &(s, e) in zones {
+        let mut p = s;
+        while p < e {
+            let n = (e - p).min(COPY_CHUNK as u64);
+            let bytes = src.mem.bytes(p, n).ok()?;
+            if bytes.iter().any(|&b| b != 0) {
+                child.mem.write_bytes(p, bytes).ok()?;
+            }
+            p += n;
+        }
+    }
+    child.sp = src.sp;
+    child.fp = src.fp;
+    child.ip = src.ip;
+    child.handled = src.handled;
+    child.handlers = src.handlers;
+    child.irq_fps = src.irq_fps.clone();
+    child.pending = src.pending;
+    child.quantum = src.quantum;
+    child.quantum_left = src.quantum_left - (src.armed - src.countdown);
+    child.retired = src.instructions();
+    child.armed = 0;
+    child.countdown = 0;
+    // horloge : celle de la source continue
+    child.start = src.start;
+    child.virtual_clock = src.virtual_clock;
+    child.vclock = src.vclock;
+    child.vbase = src.vbase;
+    child.foreign = src.foreign;
+    child.term_size = src.term_size;
+    // code : celui de la source (code ajouté et remplacements compris), même service de
+    // compilation, même JIT (cache partagé : même code, mêmes régions)
+    child.code_base = src.code_base;
+    child.patched = src.patched.clone();
+    child.debug_info = src.debug_info.clone();
+    child.code_service = src.code_service.as_ref().and_then(|s| s.fork());
+    child.jit = src.jit.as_ref().and_then(|j| j.fork());
+    child.deny_spawn = src.deny_spawn;
+    child.deny_native = src.deny_native;
+    if !at_sys {
+        // attente en cours (son argument déjà dépilé) : reprise telle quelle
+        child.park = src.park;
+        child.park_until = src.park_until;
+        child.park_virtual = src.park_virtual;
+        child.park_vremaining = src.park_vremaining;
+    }
+    child.set_if(src.if_flag);
+    if at_sys {
+        child.push(0).ok()?;
+    }
+    Some(child)
+}
+
 impl Vm {
     /// Peut recevoir un message (d'un parent ou d'un enfant) : une attente sans échéance n'est
     /// alors pas « rien ne peut arriver ».
     pub(crate) fn can_receive(&self) -> bool {
-        self.link.is_some() || self.children.values().any(|c| c.alive())
+        self.link.is_some() || self.children.values().any(|c| c.active())
     }
 
     /// A un enfant natif vivant : son temps est réel, l'arbre ne fait pas sauter le sien.
     fn has_native_child(&self) -> bool {
-        self.children.values().any(|c| matches!(c.place, Place::Native(_)) && c.alive())
+        self.children.values().any(|c| matches!(c.place, Place::Native(_)) && c.active())
     }
 
     /// Lève le vecteur `n` (VM arrêtée entre deux tranches : compte à rebours réarmé).
@@ -143,6 +231,12 @@ impl Vm {
     /// `VM_SPAWN` : copie de cette VM (`args` = `[native] fin début-de-pile [début fin]…`, octets).
     pub(crate) fn spawn(&mut self, args: &str) -> i64 {
         let words: Vec<&str> = args.split_whitespace().collect();
+        if let Some(src) = words.iter().find_map(|w| w.strip_prefix("from=")) {
+            return match src.parse::<u64>() {
+                Ok(id) => self.spawn_from(id, &words),
+                Err(_) => -fs::EINVAL,
+            };
+        }
         let native = words.contains(&"native");
         if self.deny_spawn || (native && self.deny_native) {
             return -fs::EPERM;
@@ -163,9 +257,41 @@ impl Vm {
         if end > size || stack_start > top || end > stack_start || skips.iter().any(|&(a, b)| a > b || b > end) {
             return -fs::EINVAL;
         }
-        let Some(mut child) = self.copy_for_child(end, stack_start, &skips) else {
+        let Some(child) = self.copy_for_child(end, stack_start, &skips) else {
             return -fs::EINVAL;
         };
+        self.adopt(child, &words, native, budget)
+    }
+
+    /// `VM_SPAWN from=ID` : copie de l'enfant green ID qui attend (garé ou en pause).
+    fn spawn_from(&mut self, src: u64, words: &[&str]) -> i64 {
+        let native = words.contains(&"native");
+        if self.deny_spawn || (native && self.deny_native) {
+            return -fs::EPERM;
+        }
+        let child = match self.children.get(&src) {
+            Some(Child {
+                place: Place::Green(vm),
+                link,
+                ..
+            }) if link.lock().state == ChildState::Alive => {
+                let waiting = vm.park.is_some() || link.lock().allow == Some(0);
+                if !waiting {
+                    return -fs::EINVAL;
+                }
+                // toute la mémoire écrite jusqu'au sommet de sa pile (pages nulles sautées)
+                match clone_vm(vm, &[(0, vm.sp * 8)], false) {
+                    Some(c) => c,
+                    None => return -fs::EINVAL,
+                }
+            }
+            _ => return -fs::ESRCH,
+        };
+        self.adopt(child, words, native, None)
+    }
+
+    /// Nouvel enfant : lien, capacités, placement.
+    fn adopt(&mut self, mut child: Box<Vm>, words: &[&str], native: bool, budget: Option<u64>) -> i64 {
         // enfant green : même fil, même réveil que le parent ; natif : réveil de son fil
         if !native {
             child.notifier = Notifier::sharing(&self.notifier);
@@ -177,6 +303,7 @@ impl Vm {
                 state: ChildState::Alive,
                 parked: false,
                 kill: false,
+                allow: None,
             }),
             to_child: child.notifier.clone(),
             to_parent: self.notifier.clone(),
@@ -209,7 +336,6 @@ impl Vm {
     /// Copie de cette VM (mémoire `[0, end)` sans `skips`, pile depuis `stack_start`) qui revient
     /// du `Sys` en cours avec 0.
     fn copy_for_child(&self, end: u64, stack_start: u64, skips: &[(u64, u64)]) -> Option<Box<Vm>> {
-        let mut child = Box::new(Vm::with_memory(self.code.clone(), self.mem.len()).ok()?);
         let mut zones = Vec::new();
         let mut a = 0;
         let mut sorted = skips.to_vec();
@@ -224,47 +350,7 @@ impl Vm {
             zones.push((a, end));
         }
         zones.push((stack_start, self.sp * 8));
-        for (s, e) in zones {
-            let mut p = s;
-            while p < e {
-                let n = (e - p).min(COPY_CHUNK as u64);
-                let bytes = self.mem.bytes(p, n).ok()?;
-                if bytes.iter().any(|&b| b != 0) {
-                    child.mem.write_bytes(p, bytes).ok()?;
-                }
-                p += n;
-            }
-        }
-        // registres (les arguments de `Sys` sont déjà dépilés, ip est après lui), interruptions
-        child.sp = self.sp;
-        child.fp = self.fp;
-        child.ip = self.ip;
-        child.handled = self.handled;
-        child.handlers = self.handlers;
-        child.irq_fps = self.irq_fps.clone();
-        child.pending = self.pending;
-        child.quantum = self.quantum;
-        child.quantum_left = self.quantum_left - (self.armed - self.countdown);
-        child.retired = self.instructions();
-        child.armed = 0;
-        child.countdown = 0;
-        // horloge : celle du parent continue
-        child.start = self.start;
-        child.virtual_clock = self.virtual_clock;
-        child.vclock = self.vclock;
-        child.vbase = self.vbase;
-        child.foreign = self.foreign;
-        child.term_size = self.term_size;
-        // code : celui du parent (code ajouté et remplacements compris), même service de
-        // compilation, même JIT (cache partagé : même code, mêmes régions)
-        child.code_base = self.code_base;
-        child.patched = self.patched.clone();
-        child.debug_info = self.debug_info.clone();
-        child.code_service = self.code_service.as_ref().and_then(|s| s.fork());
-        child.jit = self.jit.as_ref().and_then(|j| j.fork());
-        child.set_if(self.if_flag);
-        child.push(0).ok()?;
-        Some(child)
+        clone_vm(self, &zones, true)
     }
 
     fn child_id(&mut self, p1: u64, l1: u64) -> Result<u64, VmError> {
@@ -286,9 +372,34 @@ impl Vm {
             fs::VM_KILL => self
                 .child_id(p1, l1)
                 .map(|id| if self.children.remove(&id).is_some() { 0 } else { -fs::ESRCH }),
+            fs::VM_BUDGET => self.mem.read_bytes(p1, l1).map(|a| self.set_budget(&String::from_utf8_lossy(&a))),
             _ => return None,
         };
         Some(r)
+    }
+
+    /// `VM_BUDGET` : `numéro N` ou `numéro -`.
+    fn set_budget(&mut self, args: &str) -> i64 {
+        let mut w = args.split_whitespace();
+        let (Some(Ok(id)), Some(n)) = (w.next().map(|x| x.parse::<u64>()), w.next()) else {
+            return -fs::EINVAL;
+        };
+        let allow = if n == "-" {
+            None
+        } else {
+            match n.parse::<u64>() {
+                Ok(v) => Some(v),
+                Err(_) => return -fs::EINVAL,
+            }
+        };
+        match self.children.get(&id) {
+            Some(c) => {
+                c.link.lock().allow = allow;
+                c.link.to_child.wake();
+                0
+            }
+            None => -fs::ESRCH,
+        }
     }
 
     fn send(&mut self, id: u64, msg: Vec<u8>) -> i64 {
@@ -361,6 +472,9 @@ impl Vm {
         if !mb.outbox.is_empty() {
             bits |= fs::VMS_MESSAGES;
         }
+        if mb.allow == Some(0) {
+            bits |= fs::VMS_PAUSED;
+        }
         drop(mb);
         self.sys_result = err;
         bits
@@ -387,11 +501,20 @@ impl Vm {
         let mut subtrees: Vec<(u64, u64)> = Vec::new();
         for (&id, c) in self.children.iter_mut() {
             let Place::Green(vm) = &mut c.place else { continue };
-            if c.link.lock().state != ChildState::Alive {
-                continue;
-            }
+            let allow = {
+                let mb = c.link.lock();
+                if mb.state != ChildState::Alive || mb.allow == Some(0) {
+                    continue;
+                }
+                mb.allow
+            };
             let sent = c.link.lock().outbox.len();
-            let end = match vm.tick(budget) {
+            let before = vm.instructions();
+            let r = vm.tick(allow.map_or(budget, |a| a.min(budget)));
+            if consume(&c.link, vm.instructions() - before) {
+                notify = true;
+            }
+            let end = match r {
                 Ok(t) => {
                     active |= t.active;
                     subtrees.push((id, t.executed));
@@ -452,7 +575,7 @@ impl Vm {
             && self.park_virtual
             && !self.has_native_child()
             && self.children.values().all(|c| match &c.place {
-                Place::Green(vm) => !c.alive() || vm.tree_virtually_parked(),
+                Place::Green(vm) => !c.active() || vm.tree_virtually_parked(),
                 Place::Native(_) => true,
             })
     }
@@ -488,7 +611,7 @@ impl Vm {
     }
 
     fn green_children(&self) -> impl Iterator<Item = &Vm> {
-        self.children.values().filter(|c| c.alive()).filter_map(|c| match &c.place {
+        self.children.values().filter(|c| c.active()).filter_map(|c| match &c.place {
             Place::Green(vm) => Some(vm.as_ref()),
             Place::Native(_) => None,
         })
