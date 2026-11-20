@@ -41,7 +41,7 @@ Object subclass: KnownServers [
 
 "une conversation : canal (#nom) ou message direct (@pseudo)"
 Object subclass: ChatConversation [
-  | target messages unread mentions more topic members loaded |
+  | target messages unread mentions more topic members loaded activity |
   ChatConversation class >> target: t [ ^self new setTarget: t ]
   setTarget: t [ target := t. messages := OrderedCollection new. unread := 0. mentions := 0. more := false. topic := ''. members := #(). loaded := false ]
   target [ ^target ]
@@ -64,6 +64,13 @@ Object subclass: ChatConversation [
   members [ ^members ]
   members: m [ members := m ]
   oldestId [ ^messages isEmpty ifTrue: [nil] ifFalse: [messages first id] ]
+  "dernière activité connue : numéro du dernier message (ou celui annoncé par le serveur avant
+   l'historique) ; nil = conversation ouverte ici, sans message"
+  activity: n [ (activity isNil or: [n > activity]) ifTrue: [activity := n] ]
+  lastActivity [
+    messages isEmpty ifTrue: [^activity].
+    ^activity isNil ifTrue: [messages last id] ifFalse: [activity max: messages last id]
+  ]
   "ajoute (sans doublon, dans l'ordre des numéros) ; rend vrai si le message est nouveau"
   add: aMessage [
     | i |
@@ -113,8 +120,17 @@ Object subclass: ChatClient [
   channels [ ^joined ]
   conversations [ ^conversations ]
   conversation: target [ ^conversations at: target ifAbsent: [conversations at: target put: (ChatConversation target: target)] ]
-  "messages directs ouverts"
-  directs [ ^(conversations keys select: [:k | (k at: 1) = $@]) asArray sort ]
+  "messages directs (ceux annoncés à la connexion et ceux ouverts ici), le plus récemment actif
+   d'abord ; une conversation ouverte ici sans message encore en tête"
+  directs [
+    | big |
+    big := SmallInteger maxVal.
+    ^(conversations values select: [:c | (c target at: 1) = $@]) asArray
+      sort: [:a :b | | x y |
+        x := a lastActivity ifNil: [big]. y := b lastActivity ifNil: [big].
+        x = y ifTrue: [a target <= b target] ifFalse: [x > y]];
+      collect: [:c | c target]
+  ]
   "la conversation affichée : ses nouveaux messages ne comptent pas comme non lus"
   active: target [ active := target. target isNil ifFalse: [(self conversation: target) markRead] ]
   active [ ^active ]
@@ -180,8 +196,10 @@ Object subclass: ChatClient [
     (m isKindOf: SWelcome) ifTrue: [
       serverName := m server. joined := m channels.
       joined do: [:t | self conversation: t].
+      m directs do: [:d | (self conversation: (d at: 1)) activity: (d at: 2)].
       self setState: #connected.
       joined do: [:t | self history: t].
+      m directs do: [:d | self history: (d at: 1)].
       ^self].
     (m isKindOf: SRefused) ifTrue: [lastError := m reason. state := #refused. self notify: #error with: m reason. ^channel close].
     (m isKindOf: SMessage) ifTrue: [

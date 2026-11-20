@@ -38,6 +38,16 @@ true
 'secret'
 ('@alice' )
 true
+true
+true
+('@carol' '@alice' )
+'secret'
+('@bob' )
+true
+('@alice' '@carol' )
+('@zoe' '@alice' '@carol' )
+true
+true
 'cannot post to '#inconnu''
 true
 ()

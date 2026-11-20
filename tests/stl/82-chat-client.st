@@ -3,11 +3,12 @@
  historique, messages, non-lus, mentions, conversation active, fils, réactions, sujet, membres,
  canaux, messages directs, présence, reconnexion automatique"
 Eval [
-  | srv until mk a b events c m |
+  | srv until mk a b events c m k b2 |
   KnownServers path: '/chat-client/known'.
   srv := ChatServer new directory: '/srv'; port: 7500; iterations: 2; yourself.
   srv addAccount: 'alice' password: 'secret1'.
   srv addAccount: 'bob' password: 'secret2'.
+  srv addAccount: 'carol' password: 'secret3'.
   srv startInBackground.
   until := [:cond | | n | n := 0. [cond value or: [n > 500]] whileFalse: [(Delay forMilliseconds: 10) wait. n := n + 1]. cond value].
   mk := [:nick :pw | (ChatClient host: 'localhost' port: 7500 nick: nick password: pw) reconnect: false; yourself].
@@ -99,6 +100,27 @@ Eval [
   (until value: [(b conversation: '@alice') messages notEmpty]) printNl.
   ((b conversation: '@alice') messages first text) printNl.
   b directs printNl.
+  "--- messages directs annoncés à la connexion, le plus récent d'abord, avec leur historique"
+  k := mk value: 'carol' value: 'secret3'.
+  k connect.
+  (until value: [k isConnected]) printNl.
+  k direct: 'bob'.
+  k post: 'coucou bob' to: '@bob'.
+  (until value: [(b conversation: '@carol') messages notEmpty]) printNl.
+  b2 := mk value: 'bob' value: 'secret2'.
+  b2 connect.
+  (until value: [b2 isConnected and: [(b2 conversation: '@alice') messages notEmpty and: [(b2 conversation: '@carol') messages notEmpty]]]) printNl.
+  b2 directs printNl.
+  ((b2 conversation: '@alice') messages first text) printNl.
+  k directs printNl.
+  "un nouveau message réordonne ; une conversation ouverte ici, encore vide, est en tête"
+  a post: 'encore' to: '@bob'.
+  (until value: [(b2 conversation: '@alice') messages size = 2]) printNl.
+  b2 directs printNl.
+  b2 direct: 'zoe'.
+  b2 directs printNl.
+  b2 disconnect. k disconnect.
+  (until value: [(srv online includes: 'carol') not]) printNl.
   "--- erreur rapportée"
   m := OrderedCollection new.
   a onEvent: [:e :d | e == #error ifTrue: [m add: d]].

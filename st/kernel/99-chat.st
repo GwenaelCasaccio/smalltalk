@@ -71,7 +71,9 @@ ChatMsg subclass: CPassword [
 ]
 "serveur → client"
 ChatMsg subclass: SWelcome [
-  | nick channels server |
+  | nick channels server directs |
+  "messages directs de l'utilisateur, le plus récent d'abord : #('@pseudo' n° du dernier message)…"
+  directs [ ^directs ifNil: [#()] ] directs: x [ directs := x ]
   nick [ ^nick ] nick: x [ nick := x ]
   channels [ ^channels ] channels: x [ channels := x ]
   server [ ^server ] server: x [ server := x ]
@@ -163,7 +165,8 @@ Object subclass: ChatProtocol [
     r register: CList fields: #().
     r register: CPing fields: #().
     r register: CPassword fields: {#old -> s. #new -> s}.
-    r register: SWelcome fields: {#nick -> nick. #channels -> (DataType arrayOf: target). #server -> s}.
+    r register: SWelcome fields: {#nick -> nick. #channels -> (DataType arrayOf: target). #server -> s.
+      #directs -> (DataType optional: ((DataType arrayOf: (DataType arrayOf: (DataType union: {target. id}))) max: 200))}.
     r register: SRefused fields: {#reason -> s}.
     r register: SError fields: {#text -> s}.
     msg := DataType object: SMessage.
@@ -316,6 +319,17 @@ Object subclass: ChatServer [
     i := key indexOf: $|.
     ^Array with: (key copyFrom: 2 to: i - 1) with: (key copyFrom: i + 1 to: key size)
   ]
+  "messages directs de nick (sous verrou) : #('@autre' n° du dernier message), le plus récent
+   d'abord, 200 au plus"
+  directsOf: nick [
+    | r |
+    r := OrderedCollection new.
+    convs keysAndValuesDo: [:k :c |
+      ((k at: 1) = $@ and: [c notEmpty and: [(self viewers: k) includes: nick]]) ifTrue: [
+        r add: {self target: k for: nick. c last id}]].
+    r := r asArray sort: [:a :b | (a at: 2) >= (b at: 2)].
+    ^r size > 200 ifTrue: [r copyFrom: 1 to: 200] ifFalse: [r]
+  ]
   find: id in: key [ ^(self conv: key) detect: [:m | m id = id] ifNone: [nil] ]
   remember: aMessage in: key [
     | c |
@@ -420,7 +434,8 @@ Object subclass: ChatServer [
       (sessions at: nick ifAbsentPut: [OrderedCollection new]) add: (ChatSession new nick: nick channel: ch).
       channels keysAndValuesDo: [:k :c | (k = 'general' and: [((c at: 2) includes: nick) not]) ifTrue: [(c at: 2) add: nick. self saveChannels]]].
     self send: (SWelcome new nick: nick; server: name;
-      channels: (lock critical: [((channels keys select: [:k | ((channels at: k) at: 2) includes: nick]) collect: [:k | '#' , k]) asArray sort]); yourself) to: ch.
+      channels: (lock critical: [((channels keys select: [:k | ((channels at: k) at: 2) includes: nick]) collect: [:k | '#' , k]) asArray sort]);
+      directs: (lock critical: [self directsOf: nick]); yourself) to: ch.
     (lock critical: [channels keys select: [:k | ((channels at: k) at: 2) includes: nick]]) do: [:k | self send: (self channelInfo: k) to: ch].
     self broadcastPresence: nick.
     ^nick
