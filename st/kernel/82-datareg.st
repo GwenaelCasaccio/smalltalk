@@ -35,11 +35,16 @@ Object subclass: DataType [
   decode: d with: codec [ ^self subclassResponsibility ]
   name [ ^self class name asString ]
 ]
+Array extend [
+  "vrai si chaque élément est une String (classe exacte) d'au plus n octets (prim 297)"
+  primAllStringsMax: n [ <primitive: 297> ^self allSatisfy: [:e | e class == String and: [e size <= n]] ]
+]
 DataType subclass: DataString [
   | max |
   max: n [ max := n ]
   "même vérification qu'au décodage : une union passe à l'alternative suivante"
   encode: v with: codec [ ^self decode: v with: codec ]
+  maxOrNil [ ^max ]
   decode: d with: codec [
     (d isString and: [d isSymbol not]) ifFalse: [^codec fail: 'string expected'].
     d size > (max ifNil: [codec maxString]) ifTrue: [^codec fail: 'string too long'].
@@ -86,9 +91,21 @@ DataType subclass: DataArray [
   setType: t collection: c [ type := t. collection := c ]
   max: n [ max := n ]
   type [ ^type ]
+  "tableau de chaînes (Array de String, toutes assez courtes) : vérifié d'un coup par une
+   primitive et recopié en bloc (la liste des pseudos d'un serveur : un envoi par élément sinon)"
+  fastStrings: v with: codec [
+    | r |
+    (type class == DataString and: [v class == Array]) ifFalse: [^nil].
+    (v primAllStringsMax: (type maxOrNil ifNil: [codec maxString])) == true ifFalse: [^nil].
+    r := Array new: v size + 1.
+    r at: 1 put: #arr.
+    r primReplaceFrom: 2 to: v size + 1 with: v startingAt: 1.
+    ^r
+  ]
   encode: v with: codec [
     | r k |
     ((v isKindOf: Collection) and: [v isString not]) ifFalse: [^codec fail: 'collection expected'].
+    (r := self fastStrings: v with: codec) isNil ifFalse: [^r].
     r := Array new: v size + 1.
     r at: 1 put: #arr.
     k := 1.
@@ -100,6 +117,8 @@ DataType subclass: DataArray [
     ((d isKindOf: Array) and: [d notEmpty and: [(d at: 1) == #arr]]) ifFalse: [^codec fail: 'array expected'].
     d size - 1 > (max ifNil: [codec maxArray]) ifTrue: [^codec fail: 'array too long'].
     codec countValues: d size - 1.
+    (type class == DataString and: [collection == Array and: [(d primAllStringsMax: (type maxOrNil ifNil: [codec maxString])) == true]])
+      ifTrue: [^d copyFrom: 2 to: d size].
     r := OrderedCollection new.
     2 to: d size do: [:i | r add: (type decode: (d at: i) with: codec)].
     ^collection == Array ifTrue: [r asArray] ifFalse: [r]

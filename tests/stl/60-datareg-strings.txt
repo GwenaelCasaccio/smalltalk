@@ -1,0 +1,9 @@
+('ab' 'cde' '' )
+()
+'cannot encode: string expected'
+'cannot encode: string too long'
+'cannot encode: string expected'
+('x' 'y' )
+'invalid data: string too long'
+(true false false )
+(true false )

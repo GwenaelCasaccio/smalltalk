@@ -131,12 +131,17 @@ ChatMsg subclass: SChannel [
 ]
 ChatMsg subclass: SLeft [ | channel | channel [ ^channel ] channel: x [ channel := x ] ]
 "présence : à la connexion, online = Array des pseudos connectés (liste complète) ; ensuite,
- seulement les changements : online nil, nick arrivé (here vrai) ou parti (here faux)"
+ seulement les changements, regroupés par le serveur (arrived, departed : Arrays de pseudos) ;
+ nick + here = un seul changement (forme d'avant, encore comprise par le client)"
 ChatMsg subclass: SPresence [
-  | nick online here |
+  | nick online here arrived departed |
   nick [ ^nick ] nick: x [ nick := x ]
   online [ ^online ] online: x [ online := x ]
   here [ ^here == true ] here: x [ here := x ]
+  arrived [ ^arrived ifNil: [(nick notNil and: [here == true]) ifTrue: [{nick}] ifFalse: [#()]] ]
+  arrived: x [ arrived := x ]
+  departed [ ^departed ifNil: [(nick notNil and: [here == false]) ifTrue: [{nick}] ifFalse: [#()]] ]
+  departed: x [ departed := x ]
   isFull [ ^online notNil ]
 ]
 ChatMsg subclass: SPong [ ]
@@ -183,7 +188,8 @@ Object subclass: ChatProtocol [
     r register: SChannels fields: {#channels -> (DataType arrayOf: (DataType arrayOf: (DataType union: {s. DataType integer})))}.
     r register: SChannel fields: {#name -> target. #topic -> s. #members -> (DataType arrayOf: nick)}.
     r register: SLeft fields: {#channel -> target}.
-    r register: SPresence fields: {#nick -> nick. #online -> (DataType optional: (DataType arrayOf: nick)). #here -> (DataType optional: DataType boolean)}.
+    r register: SPresence fields: {#nick -> (DataType optional: nick). #online -> (DataType optional: (DataType arrayOf: nick)). #here -> (DataType optional: DataType boolean).
+      #arrived -> (DataType optional: (DataType arrayOf: nick)). #departed -> (DataType optional: (DataType arrayOf: nick))}.
     r register: SPong fields: #().
     r register: SOk fields: {#text -> s}.
     r root: #msg put: (DataType kindOf: ChatMsg).
@@ -203,7 +209,7 @@ Object subclass: ChatProtocol [
  '#canal' ou '@a|b' (pseudos triés) ; les messages directs sont livrés à chacun avec l'autre pour
  cible."
 Object subclass: ChatServer [
-  | dir port host tls name openRegistration iterations server lock accounts channels convs sessions nextId keep log running database store rateLimit onlineNicks |
+  | dir port host tls name openRegistration iterations server lock accounts channels convs sessions nextId keep log running database store rateLimit onlineNicks arrived departed presenceDue presenceDelay |
   ChatServer class >> new [ ^self basicNew init ]
   init [
     port := 7443. host := '0.0.0.0'. tls := true. name := 'st-chat'.
@@ -211,6 +217,7 @@ Object subclass: ChatServer [
     lock := Semaphore forMutualExclusion.
     accounts := Dictionary new. channels := Dictionary new. convs := Dictionary new. sessions := Dictionary new.
     onlineNicks := SortedCollection new.
+    arrived := OrderedCollection new. departed := OrderedCollection new. presenceDue := false. presenceDelay := 100.
     nextId := 1. running := false
   ]
   "--- réglages"
@@ -224,6 +231,10 @@ Object subclass: ChatServer [
   "inscription libre (CLogin create: true) ; sinon comptes créés par addAccount:password:"
   openRegistration: aBoolean [ openRegistration := aBoolean ]
   iterations: n [ iterations := n ]
+  "changements de présence regroupés pendant ms millisecondes avant d'être diffusés (100 ; 0 :
+   tout de suite) : une vague de départs ou d'arrivées (coupure réseau) ne coûte qu'une trame par
+   client au lieu d'une par changement"
+  presenceDelay: ms [ presenceDelay := ms ]
   "requêtes permises par connexion et par 10 s (30 ; nil ou 0 : sans limite, pour les bancs)"
   rateLimit: n [ rateLimit := (n isNil or: [n = 0]) ifTrue: [nil] ifFalse: [n] ]
   "messages gardés en mémoire par conversation"
@@ -462,7 +473,7 @@ Object subclass: ChatServer [
     (lock critical: [channels keys select: [:k | ((channels at: k) at: 2) includes: nick]]) do: [:k | self send: (self channelInfo: k) to: ch].
     "la liste complète pour la nouvelle connexion ; les autres n'apprennent qu'une arrivée"
     self send: (SPresence new nick: nick; online: self online; yourself) to: ch.
-    first ifTrue: [self broadcastPresence: nick here: true except: ch].
+    first ifTrue: [self notePresence: nick here: true].
     ^nick
   ]
   logout: nick channel: ch [
@@ -474,16 +485,38 @@ Object subclass: ChatServer [
         ifFalse: [sessions at: nick put: l asOrderedCollection].
       l isEmpty].
     "parti seulement quand sa dernière connexion se ferme"
-    gone ifTrue: [self broadcastPresence: nick here: false except: nil]
+    gone ifTrue: [self notePresence: nick here: false]
   ]
   "pseudos connectés, triés (tenus à jour à chaque arrivée et départ)"
   online [ ^lock critical: [onlineNicks asArray] ]
-  "arrivée ou départ de nick, à toutes les connexions (sauf except) : encodé une fois"
-  broadcastPresence: nick here: aBoolean except: ch [
-    | f |
-    f := self frameOf: (SPresence new nick: nick; here: aBoolean; yourself).
-    (lock critical: [sessions values inject: OrderedCollection new into: [:a :l | a addAll: l; yourself]])
-      do: [:s | s channel == ch ifFalse: [self sendFrame: f to: s channel]]
+  "arrivée ou départ de nick : noté, diffusé avec les autres changements après presenceDelay ms
+   (la nouvelle connexion a déjà la liste complète : une arrivée en double ne change rien)"
+  notePresence: nick here: aBoolean [
+    | start |
+    start := lock critical: [ | was |
+      aBoolean
+        ifTrue: [departed remove: nick ifAbsent: [nil]. (arrived includes: nick) ifFalse: [arrived add: nick]]
+        ifFalse: [arrived remove: nick ifAbsent: [nil]. (departed includes: nick) ifFalse: [departed add: nick]].
+      was := presenceDue.
+      presenceDue := true.
+      was not].
+    start ifTrue: [
+      presenceDelay = 0
+        ifTrue: [self flushPresence]
+        ifFalse: [[(Delay forMilliseconds: presenceDelay) wait. self flushPresence] fork]]
+  ]
+  "les changements notés, en une trame (encodée une fois) pour toutes les connexions"
+  flushPresence [
+    | a d f all |
+    lock critical: [
+      a := arrived asArray. d := departed asArray.
+      arrived := OrderedCollection new. departed := OrderedCollection new.
+      presenceDue := false.
+      all := OrderedCollection new.
+      sessions do: [:l | l do: [:x | all add: x channel]]].
+    (a isEmpty and: [d isEmpty]) ifTrue: [^self].
+    f := self frameOf: (SPresence new arrived: a; departed: d; yourself).
+    all do: [:c | self sendFrame: f to: c]
   ]
   "trame prête à envoyer (mêmes octets pour tous les destinataires)"
   frameOf: aChatMsg [ ^Framing frame: (Wire encode: (ChatProtocol registry encode: aChatMsg root: #msg)) ]

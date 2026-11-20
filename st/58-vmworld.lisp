@@ -540,4 +540,16 @@
                  0
                  (let ((r (sys vmw-op-spawn (sb-str args) (sb-len args) (sb-str items) (sb-len items))))
                    (prim-return! argc (if (< r 0) st-nil (st-int r)))))))))
+    ((= n 297)
+     ; Array>>primAllStringsMax: n : vrai si chaque élément est une String (classe exacte) d'au plus
+     ; n octets (registre de données : tableau de chaînes vérifié d'un coup)
+     (let ((rcv (arg! argc 0)) (m (arg! argc 1)))
+       (if (or (int? rcv) (!= (oop-class rcv) cls-array) (not (int? m)))
+           0
+           (let ((i 0) (k (oop-size rcv)) (ok 1) (mx (int-val m)))
+             (while (and ok (< i k))
+               (let ((e (oop-at rcv i)))
+                 (if (or (int? e) (!= (oop-class e) cls-string) (> (oop-size e) mx)) (set! ok 0)))
+               (set! i (+ i 1)))
+             (prim-return! argc (if ok st-true st-false))))))
     (else prim-unknown)))

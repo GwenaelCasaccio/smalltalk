@@ -256,9 +256,9 @@ Object subclass: ChatClient [
       "liste tenue triée : une arrivée ou un départ ne retrie pas tout"
       m isFull
         ifTrue: [online := m online asSortedCollection]
-        ifFalse: [m here
-          ifTrue: [(online includes: m nick) ifFalse: [online add: m nick]]
-          ifFalse: [online remove: m nick ifAbsent: [nil]]].
+        ifFalse: [
+          m departed do: [:x | online remove: x ifAbsent: [nil]].
+          m arrived do: [:x | (online includes: x) ifFalse: [online add: x]]].
       ^self notify: #presence with: self online].
     (m isKindOf: SChannels) ifTrue: [^self notify: #channels with: m channels].
     (m isKindOf: SError) ifTrue: [^self notify: #error with: m text].

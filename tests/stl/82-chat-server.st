@@ -30,7 +30,7 @@ Eval [
   "présence : liste complète pour bob, seulement son arrivée pour alice"
   (upTo value: b value: SPresence) online printNl.
   [(pr := upTo value: a value: SPresence) isFull] whileTrue.
-  {pr nick. pr here. pr online} printNl.
+  {pr arrived. pr departed. pr online} printNl.
   "--- canal : les deux reçoivent, numéro et auteur"
   a send: (CPost new target: '#general'; text: 'bonjour à tous'; yourself).
   m := upTo value: b value: SMessage.

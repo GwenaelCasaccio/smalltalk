@@ -7,7 +7,7 @@ true
 ('alice' )
 ('#general' )
 ('alice' 'bob' )
-('bob' true nil )
+(('alice' 'bob' ) () nil )
 (1 '#general' 'alice' 'bonjour à tous' )
 1
 1
