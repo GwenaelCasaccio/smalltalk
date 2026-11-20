@@ -75,7 +75,8 @@ Eval [
   w debuggee breakpoints printNl.
   d close: w window.
   w debuggee isClosed printNl.
-  "--- conteneur : refusé"
+  "--- conteneur scellé : refusé (non scellé, c'est une VM à part : son Lisp est à lui)"
   ws := World new: 16777216.
+  ws sealed: true.
   ([ws evaluate: 'Lisp debug: ''(print 1)'' named: ''x'''] on: WorldError do: [:e | (e messageText indexOfSubstring: 'Lisp debugger unavailable') > 0]) printNl.
 ]

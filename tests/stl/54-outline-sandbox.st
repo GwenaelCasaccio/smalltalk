@@ -20,7 +20,8 @@ Eval [
   "--- temps : boucle infinie, calcul interminable"
   (load value: '[true] whileTrue. Outline title: ''x''') printNl.
   (load value: 'Outline title: ''x'' do: [:n | [true] whileTrue]') printNl.
-  "--- mémoire : Lisp (symboles, compilations), tas du conteneur"
+  "--- mémoire : Lisp (symboles, compilations ; le quota est vérifié à la fin d'une demande : une
+   demande sans fin est arrêtée par le temps), tas du conteneur"
   OutlineSandbox lispQuota: 20000; totalMs: 3000.
   (load value: '1 to: 1000000 do: [:i | (''s'' , i printString) asSymbol]. Outline title: ''x''') printNl.
   OutlineSandbox lispQuota: 8388608; totalMs: 300.

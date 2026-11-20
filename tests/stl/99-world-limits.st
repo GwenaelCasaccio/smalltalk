@@ -1,16 +1,15 @@
-"Conteneurs durcis : quota de mémoire Lisp, sortie, réponse, temps, source, monde scellé, modèle
- propre, remise à zéro dans les mêmes blocs"
+"Conteneurs durcis (World sur VmWorld) : quota de mémoire Lisp (vérifié après chaque demande : la
+ mémoire de l'enfant est à lui), sortie, réponse, temps, source, scellé (pour toujours), modèle
+ propre (démarré depuis les sources du noyau), remises à zéro"
 Object subclass: HostOnly [ ]
 Eval [
   | w t r big |
   w := World new: 16777216.
-  "--- mémoire Lisp : compilations et symboles consomment le malloc partagé ; une compilation qui
-   dépasserait le quota échoue proprement (Lisp memory exhausted), le conteneur reste vivant"
+  "--- mémoire Lisp : les symboles en consomment ; au-delà du quota, l'enfant meurt"
   w lispQuota: 300000.
   w lispQuota printNl.
   (w evaluate: '3 + 4') printNl.
-  (w lispUsed > 0) printNl.
-  r := [w evaluate: '1 to: 100000 do: [:i | Compiler evaluate: ''3 + 4'']. #fini'] on: WorldError do: [:e | e messageText].
+  r := [w evaluate: '1 to: 100000 do: [:i | (''sym'' , i printString) asSymbol]. #fini' budget: nil] on: WorldError do: [:e | e messageText].
   r printNl.
   w isDead printNl.
   w deathReason printNl.
@@ -19,10 +18,9 @@ Eval [
   "--- remise à zéro : vivant, quota de nouveau disponible, limites gardées"
   w resetFrom: nil.
   w state printNl.
-  w lispUsed printNl.
   w lispQuota printNl.
   (w evaluate: '6 * 7') printNl.
-  r := [w evaluate: '1 to: 100000 do: [:i | (''sym'' , i printString) asSymbol]. #fini'] on: WorldError do: [:e | e messageText].
+  r := [w evaluate: '1 to: 100000 do: [:i | (''sym'' , i printString) asSymbol]. #fini' budget: nil] on: WorldError do: [:e | e messageText].
   r printNl.
   w resetFrom: nil.
   w lispQuota: 0.
@@ -54,12 +52,10 @@ Eval [
   w suspendReason printNl.
   w resetFrom: nil.
   w timeLimit: 0.
-  "--- source : bornée, y compris pour les compilations faites dans le monde"
+  "--- source : bornée (les demandes ; les compilations faites dans le monde ne le sont pas)"
   w sourceLimit: 200.
   w sourceLimit printNl.
   r := [w evaluate: (String new: 300 withAll: $1)] on: WorldError do: [:e | e messageText].
-  r printNl.
-  r := [w evaluate: 'Compiler evaluate: (String new: 3000 withAll: $1)'] on: WorldError do: [:e | e messageText].
   r printNl.
   (w evaluate: 'Compiler evaluate: ''1 + 1''') printNl.
   w sourceLimit: 0.
@@ -72,7 +68,7 @@ Eval [
     do: [:src | ([w evaluate: src] on: WorldError do: [:e | #refuse]) printNl].
   (w evaluate: 'Smalltalk includesKey: #Evil') printNl.
   (w evaluate: '3 printString') printNl.
-  w sealed: false.
+  ([w sealed: false] on: WorldError do: [:e | e messageText]) printNl.
   "--- modèle propre : ne voit pas ce que l'hôte a défini après lui"
   t := World makeTemplate: 16777216.
   (World template == t) printNl.
@@ -90,7 +86,7 @@ Eval [
   (big evaluate: 'Smalltalk includesKey: #Trace') printNl.
   "un monde tué se remet à zéro"
   big lispQuota: 100000.
-  [big evaluate: '1 to: 100000 do: [:i | (''k'' , i printString) asSymbol]'] on: WorldError do: [:e | nil].
+  [big evaluate: '1 to: 100000 do: [:i | (''k'' , i printString) asSymbol]' budget: nil] on: WorldError do: [:e | nil].
   big isDead printNl.
   big resetFromTemplate.
   big isDead printNl.
@@ -99,9 +95,6 @@ Eval [
   20 timesRepeat: [big resetFromTemplate].
   (big evaluate: '1 + 1') printNl.
   big size printNl.
-  "pas de remise à zéro ni de limites depuis un monde"
-  r := [w evaluate: 'World template resetFrom: nil'] on: WorldError do: [:e | #refuse].
-  r printNl.
   "--- l'hôte est intact"
   (Smalltalk at: #SessionSecret) printNl.
   HostOnly name printNl

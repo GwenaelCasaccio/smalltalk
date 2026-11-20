@@ -63,8 +63,9 @@ Eval [
   bt last function isMain printNl.
   ((bt detect: [:fr | fr function notNil and: [fr function name = 'run-prim-dispatch!']]) valueOf: 'n') printNl.
   ((bt detect: [:fr | fr function notNil and: [fr function name = 'run-prim-dispatch!']]) printString startsWith: 'run-prim-dispatch!+') printNl.
-  "--- conteneur : refusé (la pile et la mémoire de l'hôte)"
+  "--- conteneur scellé : refusé (non scellé, c'est une VM à part : sa pile et sa mémoire sont à lui)"
   w := World new: 16777216.
+  w sealed: true.
   ([w evaluate: 'Lisp functionCount'] on: WorldError do: [:e | (e messageText indexOfSubstring: 'Lisp metadata unavailable') > 0]) printNl.
   "--- outil du bureau"
   scr := Screen width: 100 height: 30.

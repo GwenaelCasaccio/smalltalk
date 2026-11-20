@@ -46,7 +46,7 @@ a Host1
 nil
 '/x: Not supported'
 5242904
-'conteneur impossible : tas trop petit, mémoire insuffisante, ou déjà dans un conteneur'
+42
 'conteneur mort : tas plein'
 #dead
 true
@@ -56,4 +56,3 @@ true
 4
 7
 #hote
-'conteneur impossible : tas trop petit, mémoire insuffisante, ou déjà dans un conteneur'

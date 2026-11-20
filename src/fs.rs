@@ -213,6 +213,8 @@ pub const INSTR_COUNT: u64 = 74;
 pub const EXIT_STATUS: u64 = 75;
 /// VM enfants (plan des conteneurs en VM, étape 2 ; traitées par la VM, `vm::children`) :
 /// `VM_SPAWN` (`p1` = `[native] [limit=N] [nospawn] [nonative] fin début-de-pile [début fin]…`,
+/// ou `fresh [native] …` : VM neuve (même code, mémoire vide, au début du programme : rien n'est
+/// hérité), ses éléments de démarrage = `p2` coupé aux octets nuls ;
 /// ou `from=ID [native] …` : copie de l'enfant green ID, qui doit attendre (garé ou en pause) ; la
 /// copie reprend son attente) = fork de la VM : l'enfant est une copie
 /// exacte (mémoire `[0, fin)` sauf les zones sautées, pile `[début-de-pile, 8 sp)`, registres,
@@ -250,6 +252,9 @@ pub const VM_BUDGET: u64 = 81;
 /// Dans un enfant : `Idle` / `IdleQuiet` rendent 4 dès qu'un message du parent attend (boucle de
 /// service écrite en Lisp, sans gestionnaire d'interruption) → 0.
 pub const VM_WATCH: u64 = 82;
+/// 1 dans une VM enfant neuve (`VM_SPAWN fresh`), sinon 0 : son pilote prend alors le chemin des
+/// conteneurs (éléments de démarrage donnés par le parent).
+pub const VM_FRESH: u64 = 83;
 /// Champs de `STAT_ALL` pour `path`, ajoutés à `out` ; statut négatif si `path` n'existe pas.
 fn stat_fields<F: Fs + ?Sized>(fs: &mut F, path: &str, out: &mut Vec<u8>) -> i64 {
     let p = path.as_bytes();

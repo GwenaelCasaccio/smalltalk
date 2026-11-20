@@ -165,7 +165,11 @@ Object subclass: WorldSession [
       p key = 3 ifTrue: [world resultLimit: p value].
       p key = 4 ifTrue: [world timeLimit: p value].
       p key = 5 ifTrue: [world sourceLimit: p value].
-      p key = 6 ifTrue: [world sealed: p value]].
+      "un conteneur scellé le reste : le desceller = le remettre à neuf sans scellé (état perdu)"
+      p key = 6 ifTrue: [
+        (p value not and: [world isSealed])
+          ifTrue: [world resetUnsealed. self note: 'descellé : remis à neuf']
+          ifFalse: [world sealed: p value]]].
     ^nil
   ]
 
@@ -246,12 +250,14 @@ Object subclass: WorldSession [
       ifFalse: [res error: (r at: 2) class: (r at: 3) frames: (self userFrames: (r at: 4))].
     ^res
   ]
-  "pile de l'erreur dans le code de l'utilisateur : les HarnessFrames cadres les plus externes sont
-   ceux de guestFor: et de World>>wrap: ; les lignes du code évalué sont comptées depuis sa première
-   ligne (5 lignes ajoutées avant lui), « code » à la place de UndefinedObject>>doit"
+  "pile de l'erreur dans le code de l'utilisateur : les cadres les plus externes sont ceux de
+   guestFor: (4) et de l'enveloppe du monde (envelopeFrames) ; les lignes du code évalué sont
+   comptées depuis sa première ligne (3 lignes de guestFor: et envelopeLines avant lui), « code » à
+   la place de UndefinedObject>>doit"
   userFrames: anArray [
-    | fs |
-    fs := anArray size > 8 ifTrue: [anArray copyFrom: 1 to: anArray size - 8] ifFalse: [anArray].
+    | fs k |
+    k := 4 + world envelopeFrames.
+    fs := anArray size > k ifTrue: [anArray copyFrom: 1 to: anArray size - k] ifFalse: [anArray].
     ^fs collect: [:f | self userLine: f]
   ]
   userLine: aFrame [
@@ -261,7 +267,7 @@ Object subclass: WorldSession [
     i = 0 ifTrue: [^aFrame].
     n := (aFrame copyFrom: i + key size to: aFrame size) asNumber.
     n isNil ifTrue: [^aFrame].
-    ^(aFrame copyFrom: 1 to: i - 1) , 'code ligne ' , (n - 5 max: 1) printString
+    ^(aFrame copyFrom: 1 to: i - 1) , 'code ligne ' , (n - 3 - world envelopeLines max: 1) printString
   ]
   "évalue code dans le monde (WorldResult, aussi noté dans le journal)"
   run: code [

@@ -41,13 +41,13 @@ Eval [ Smalltalk at: #SwResult put: (SwLoaded new x: SwLoaded k; double) ]'.
   (both value: [ModelClassMirror primCheck: 'foo [ ^a + Zork ]' ivars: #('a') classVars: #() globals: #()]) printNl.
   (both value: [Changes primParseCommands: 'Eval [ Changes defineClass: ''Foo'' superclass: ''Object'' instVarNames: #(''a'') classVars: {''N'' -> ''0''} ] Eval [ Changes removeClass: ''Foo'' ]']) printNl.
   (both value: [Changes primParseCommands: 'Eval [ Changes removeClass: Foo ]']) printNl.
-  "--- conteneurs : chaque monde compile avec le runtime"
+  "--- conteneurs : un monde est une copie de l'hôte (VM à part) : il garde son choix de compilateur"
   Compiler useSmalltalk: true.
   w := World new: 16777216.
   (w evaluate: 'Compiler usesSmalltalk') printNl.
   (w evaluate: 'Compiler useSmalltalk: true. Compiler usesSmalltalk') printNl.
   (w evaluate: 'Compiler evaluate: ''3 + 4''') printNl.
-  "limite des sources respectée par le repli Smalltalk"
+  "la limite des sources porte sur les demandes, pas sur les compilations faites dans le monde"
   w sourceLimit: 200.
   r := [w evaluate: 'Compiler evaluate: (String new: 3000 withAll: $1)'] on: WorldError do: [:e | e messageText].
   r printNl.

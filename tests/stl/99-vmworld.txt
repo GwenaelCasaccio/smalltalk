@@ -1,6 +1,6 @@
 --- green #green
 7
-'(1 $a 'b' #c nil true )'
+(1 $a 'b' #c nil true )
 42
 false
 43
@@ -19,7 +19,7 @@ true
 'mort'
 --- native #native
 7
-'(1 $a 'b' #c nil true )'
+(1 $a 'b' #c nil true )
 42
 false
 43

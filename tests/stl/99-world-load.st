@@ -24,7 +24,7 @@ Eval [ Smalltalk at: #LoadedOnce put: 21 double ]'.
   pasok [ ^ ]
 ]'. #charge] on: WorldError do: [:e | e messageText].
   r printNl.
-  "une erreur à l'exécution d'un Eval chargé est fatale au monde (message de l'erreur repris)"
+  "une erreur à l'exécution d'un Eval chargé est fatale au monde"
   r := [w load: 'Eval [ 1/0 ]'. #charge] on: WorldError do: [:e | e messageText].
   r printNl.
   w isDead printNl.
@@ -33,7 +33,8 @@ Eval [ Smalltalk at: #LoadedOnce put: 21 double ]'.
   w sealed: true.
   r := [w load: 'Object subclass: Evil [ ]'. #charge] on: WorldError do: [:e | e messageText].
   r printNl.
-  w sealed: false.
+  "un monde scellé le reste : un autre monde pour la suite"
+  w := World fromTemplate: 16777216.
   "temps et mémoire bornés pendant le chargement : le monde meurt, l'hôte continue"
   w timeLimit: 5.
   r := [w load: 'Eval [ [true] whileTrue ]'. #charge] on: WorldError do: [:e | e messageText].
@@ -52,8 +53,5 @@ Eval [ Smalltalk at: #LoadedOnce put: 21 double ]'.
   r := [w load: (String new: 2000 withAll: $ )] on: WorldError do: [:e | e messageText].
   r printNl.
   w sourceLimit: 0.
-  "le chargement est refusé depuis un monde"
-  r := [w evaluate: 'World template load: ''Eval [ 1 ]'''] on: WorldError do: [:e | #refuse].
-  r printNl.
   (3 + 4) printNl
 ]

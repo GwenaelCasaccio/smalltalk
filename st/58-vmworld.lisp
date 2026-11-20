@@ -33,6 +33,11 @@
 (define vmw-op-fetch 21)
 (define vmw-op-budget 81)
 (define vmw-sealed 0)
+; refusées dans un VmWorld scellé : celles d'un monde scellé (classes, méthodes, globales), le Lisp
+; du runtime (miroirs, compilation, débogueur : ils contourneraient le scellé en écrivant dans la
+; mémoire) et le profileur
+(define (vmw-sealed-denied? n)
+  (or (world-sealed-denied? n) (= n 245) (= n 246) (and (>= n 247) (<= n 249)) (and (>= n 267) (<= n 270))))
 
 ; texte du numéro (tampon réutilisé)
 (define vmw-num 0)
@@ -85,11 +90,13 @@
 ; Job) : demande = un octet (e évaluer, l charger, s sceller, q quota) puis le texte ; réponse en
 ; Wire, comme VmWorld class>>serveParent ; premier message envoyé : le résultat du démarrage.
 (define vmw-out 0)
+(define vmw-booted 0)
 (define vmw-op-watch 82)
 (define vmw-lisp-mark 0)
 (define vmw-lisp-quota 0)
 
 ; Wire (88-wire.st) : 0 nil 1 true 2 false 3 entier (zigzag) 4 chaîne 5 symbole 6 tableau
+; 7 caractère 8 ByteArray
 (define (vmw-varint! b n)
   (while (>= n 128)
     (sb-putc! b (+ (mod n 128) 128))
@@ -116,6 +123,8 @@
     ((int? v) (sb-putc! b 3) (vmw-zigzag! b (int-val v)) 1)
     ((= (oop-class v) cls-symbol) (vmw-wire-bytes! b 5 (+ v 24) (oop-size v)) 1)
     ((= (oop-class v) cls-string) (vmw-wire-bytes! b 4 (+ v 24) (oop-size v)) 1)
+    ((= (oop-class v) cls-bytearray) (vmw-wire-bytes! b 8 (+ v 24) (oop-size v)) 1)
+    ((= (oop-class v) cls-character) (sb-putc! b 7) (vmw-varint! b (int-val (oop-at v 0))) 1)
     ((= (oop-class v) cls-array)
      (sb-putc! b 6)
      (vmw-varint! b (oop-size v))
@@ -153,6 +162,12 @@
   (vmw-wire-bytes! vmw-reply 4 (sb-str vmw-out) (sb-len vmw-out))
   (vmw-reply-send!))
 
+(define (vmw-send-compile-error! msg)
+  (let ((b (sb-new)))
+    (sb-puts! b "erreur de compilation : ")
+    (sb-puts! b msg)
+    (vmw-send-error! (sb-str b))))
+
 ; évaluation d'un texte : enveloppé comme World>>wrap: (une erreur ordinaire est rattrapée)
 (define (vmw-eval! src)
   (let ((b (sb-new)))
@@ -169,10 +184,10 @@
     (gc-ensure! (+ 65536 (* 64 (sb-len b))))
     (let ((node (parse-doit-source (sb-str b))))
       (if (= node 0)
-          (vmw-send-error! (if pe-msg pe-msg "syntax error"))
+          (vmw-send-compile-error! (if pe-msg pe-msg "syntax error"))
           (let ((m (compile-doit-for! cls-undefined (node-a node) (node-b node))))
             (if (= m 0)
-                (vmw-send-error! (if cg-msg cg-msg "compile error"))
+                (vmw-send-compile-error! (if cg-msg cg-msg "compile error"))
                 (let ((r (st-run-method m st-nil)))
                   (cond
                     ((or (int? r) (!= (oop-class r) cls-array) (< (oop-size r) 3))
@@ -222,27 +237,29 @@
       (set! i (+ i 1)))
     v))
 
-; l'enfant : système Smalltalk refait à vide, sources chargées (vecteur de chaînes C), service
-(define (vmw-boot-child! srcs size)
-  (let ((hp heap-ptr) (st symtab) (ks kernel-sources) (bs boot-snapshot))
-    (mem-copy! 0 boot-snapshot (globals-end))
-    (set! heap-ptr hp)
-    (set! symtab st)
-    (set! kernel-sources ks)
-    (set! boot-snapshot bs))
-  (set-quantum 0)
+; enfant neuf (VM_SPAWN fresh : mémoire vide, programme repris au début ; rien n'est hérité du
+; parent) : appelé par boot-item (90-boot.lisp) avant le pilote ; éléments de démarrage = taille du
+; tas puis les sources ; ne revient pas
+(define vmw-op-fresh 83)
+(define (vmw-fresh-main!)
+  (set! vmw-booted 1)
   (set! vmw-out (sb-new))
-  (om-init! size)
-  (let ((i 0) (ok 1) (errs (sb-new)))
+  (om-init! (boot-int (boot-item 0) 0))
+  ; erreur : « @rang message » (rang de la source, à partir de 1), le parent y met le nom du fichier
+  (let ((n 1) (ok 1) (errs (sb-new)) (src (boot-item 1)))
     (set! load-capture errs)
-    (while (and ok (< i (vec-len srcs)))
+    (while (and ok (= (sb-len errs) 0) src)
       (set! st-abort 0)
-      (set! ok (st-load! (vec-get srcs i)))
-      (set! i (+ i 1)))
+      (set! ok (st-load! src))
+      (set! n (+ n 1))
+      (set! src (boot-item n)))
     (set! load-capture 0)
     (if (and ok (= (sb-len errs) 0))
         (vmw-send-ok! st-nil st-nil)
-        (begin (sb-putc! errs 0) (vmw-send-error! (sb-str errs)))))
+        (let ((m (sb-new)))
+          (sb-putc! m 64) (sb-int! m (- n 1)) (sb-putc! m 32)
+          (sb-putn! m (sb-str errs) (sb-len errs))
+          (vmw-send-error! (sb-str m)))))
   (vmw-serve-raw!))
 
 (define (run-prim10! n argc)
@@ -316,23 +333,33 @@
                          (prim-return! argc m)))))))
          0))
     ((= n 281) (prim-return! argc (st-int heap-ptr)))
-    ((= n 283)
-     ; VmWorld class>>primBoot: options sources: anArray size: octets : sources copiées (chaînes C)
-     ; avant la copie de la VM ; l'enfant démarre à vide (vmw-boot-child!, ne revient pas)
-     (let ((o (arg! argc 1)) (a (arg! argc 2)) (z (arg! argc 3)))
-       (if (or world-cur (not (vmw-str? o)) (int? a) (!= (oop-class a) cls-array) (not (int? z)) (= boot-snapshot 0))
-           0
-           (let ((srcs (vec-new)) (i 0) (bad 0))
-             (while (< i (oop-size a))
-               (if (vmw-str? (oop-at a i)) (vec-push! srcs (strdup (oop-cstr (oop-at a i)))) (set! bad 1))
-               (set! i (+ i 1)))
-             (if bad
-                 0
-                 (let ((r (vmw-spawn! (arg! argc 1))))
-                   (if (= r 0) (vmw-boot-child! srcs (int-val z)))
-                   (prim-return! argc (if (< r 0) st-nil (st-int r)))))))))
     ((= n 282)
      (let ((c (arg! argc 1)))
        (cond ((= c (st-int 5)) (trap 5))
              (else (trap 4)))))
+    ((= n 283)
+     ; VmWorld class>>primBoot: options sources: anArray size: octets : VM enfant neuve
+     ; (vmw-fresh-main! : tas, sources, service) ; numéro, ou nil
+     (let ((o (arg! argc 1)) (a (arg! argc 2)) (z (arg! argc 3)))
+       (if (or world-cur (not (vmw-str? o)) (int? a) (!= (oop-class a) cls-array) (not (int? z)))
+           0
+           (let ((items (sb-new)) (args (sb-new)) (i 0) (bad 0))
+             (sb-int! items (int-val z))
+             ; un symbole = un fichier du noyau, pris dans les sources gardées au démarrage (sans
+             ; passer par le tas Smalltalk de l'hôte) ; une chaîne = le texte d'une source
+             (while (< i (oop-size a))
+               (let ((x (oop-at a i)))
+                 (cond
+                   ((and (vmw-str? x) (= (oop-class x) cls-symbol))
+                    (let ((src (kernel-source (oop-cstr x))))
+                      (if src (begin (sb-putc! items 0) (sb-puts! items src)) (set! bad 1))))
+                   ((vmw-str? x) (sb-putc! items 0) (sb-putn! items (+ x 24) (oop-size x)))
+                   (else (set! bad 1))))
+               (set! i (+ i 1)))
+             (sb-puts! args "fresh ")
+             (sb-putn! args (+ o 24) (oop-size o))
+             (if bad
+                 0
+                 (let ((r (sys vmw-op-spawn (sb-str args) (sb-len args) (sb-str items) (sb-len items))))
+                   (prim-return! argc (if (< r 0) st-nil (st-int r)))))))))
     (else prim-unknown)))

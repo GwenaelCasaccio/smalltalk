@@ -1,5 +1,5 @@
-"Conteneurs : mondes isolés dans la même VM (clone du système, tas propre, budget de bytecodes),
- erreurs, quotas, sorties capturées, refus, échanges par copie"
+"Conteneurs (World, façade sur VmWorld : une VM enfant par monde) : copie du système, budget
+ d'instructions, erreurs, sorties capturées, refus, échanges par copie, mort du tas plein"
 Object subclass: Host1 [
   value [ ^#hote ]
 ]
@@ -61,12 +61,13 @@ Eval [
   (w at: #Absente) printNl.
   (w at: #Data put: Host1 new) printNl.
   (w evaluate: 'Data') printNl.
-  "--- refus : fichiers, terminal, pas de monde dans un monde"
+  "--- refus : fichiers (l'enfant n'a pas de système de fichiers) ; terminal : la taille copiée ;
+   un monde dans un monde : permis (VM imbriquées)"
   ([w evaluate: 'Fs read: ''/x'''] on: WorldError do: [:e | e messageText]) printNl.
   ([w evaluate: 'Terminal sizeCode'] on: WorldError do: [:e | e messageText]) printNl.
-  ([w evaluate: 'World new: 4194304'] on: WorldError do: [:e | e messageText]) printNl.
-  "--- quota mémoire : le monde meurt, l'hôte continue"
-  r := [w evaluate: '| a | a := OrderedCollection new. [true] whileTrue: [a add: (Array new: 1000)]'] on: WorldError do: [:e | e messageText].
+  (w evaluate: '(World new: 4194304) evaluate: ''6 * 7''') printNl.
+  "--- tas plein (sans budget) : le monde meurt, l'hôte continue"
+  r := [w evaluate: '| a | a := OrderedCollection new. [true] whileTrue: [a add: (Array new: 1000)]' budget: nil] on: WorldError do: [:e | e messageText].
   r printNl.
   w state printNl.
   w isDead printNl.
@@ -75,7 +76,5 @@ Eval [
   ([w at: #Data put: 1] on: WorldError do: [:e | e messageText]) printNl.
   (w2 evaluate: '2 + 2') printNl.
   (3 + 4) printNl.
-  Host1 new value printNl.
-  "--- tas trop petit"
-  ([World new: 100000] on: WorldError do: [:e | e messageText]) printNl
+  Host1 new value printNl
 ]

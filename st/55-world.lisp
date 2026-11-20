@@ -674,7 +674,9 @@
        (prim-return! argc (st-bool st-boot-template)))
       ((= n 209)
        ; SystemDictionary>>isInContainer
-       (prim-return! argc (st-bool world-cur)))
+       ; (aussi dans un VmWorld démarré depuis des fichiers : sa boucle de service n'est pas un
+       ; processus Smalltalk, pas de tranches de temps)
+       (prim-return! argc (st-bool (or world-cur vmw-booted))))
       ((= n 206)
        ; World class>>primBoot: octets into: poignée-ou-nil : monde démarré à vide (nouveau, ou dans
        ; les blocs du monde donné) ; poignée ou nil

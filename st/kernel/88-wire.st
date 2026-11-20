@@ -46,6 +46,10 @@ Object subclass: Wire [
     v isInteger ifTrue: [self byte: 3 on: s. ^self zigzag: v on: s].
     v isSymbol ifTrue: [self byte: 5 on: s. self varint: v size on: s. ^s nextPutAll: v].
     v isString ifTrue: [self byte: 4 on: s. self varint: v size on: s. ^s nextPutAll: v].
+    v isCharacter ifTrue: [self byte: 7 on: s. ^self varint: v value on: s].
+    v class == ByteArray ifTrue: [
+      self byte: 8 on: s. self varint: v size on: s.
+      ^v do: [:b | self byte: b on: s]].
     (v isKindOf: Array) ifTrue: [
       self byte: 6 on: s. self varint: v size on: s.
       ^v do: [:x | self put: x on: s depth: d + 1]].
@@ -109,6 +113,13 @@ Object subclass: WireReader [
     t = 3 ifTrue: [^self zigzag].
     t = 4 ifTrue: [^self bytes: self varint].
     t = 5 ifTrue: [^(self bytes: self varint) asSymbol].
+    t = 7 ifTrue: [^Character value: self varint].
+    t = 8 ifTrue: [
+      n := self varint.
+      n > (data size - pos + 1) ifTrue: [^self fail: 'truncated'].
+      a := ByteArray new: n.
+      1 to: n do: [:i | a at: i put: self byte].
+      ^a].
     t = 6 ifTrue: [
       n := self varint.
       n > (data size - pos + 1) ifTrue: [^self fail: 'array too long'].

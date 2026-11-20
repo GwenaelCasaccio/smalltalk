@@ -1,6 +1,6 @@
-"Mémoire Lisp épuisée pendant l'analyse ou la génération : erreur claire (« Lisp memory
- exhausted »), pas une fausse erreur de syntaxe ni la mort du conteneur (ni d'écriture sur les
- globales Lisp) ; le conteneur reste utilisable"
+"Mémoire Lisp d'un conteneur (VM à part) : un très gros source prend la mémoire Lisp de l'enfant ;
+ au-delà du quota, l'enfant meurt (quota vérifié après la demande), jamais l'hôte ; remis à zéro, il
+ repart"
 Eval [ | w big r |
   w := World fromTemplate: 16777216.
   w lispQuota: 2097152.
@@ -10,14 +10,16 @@ Eval [ | w big r |
   30000 timesRepeat: [big nextPutAll: 'x := 3 + 4. '].
   big nextPutAll: ' ]'.
   r := [w load: big contents. 'chargé'] on: WorldError do: [:e | e messageText].
-  ((r indexOfSubstring: 'Lisp memory exhausted') > 0) printNl.
-  ((r indexOfSubstring: 'expected') > 0) printNl.
+  r printNl.
   w isDead printNl.
-  "le conteneur continue (la mémoire déjà prise ne revient pas : remis à zéro, il repart)"
+  w deathReason printNl.
+  "le conteneur repart (remis à zéro depuis le modèle, quota gardé)"
   w resetFromTemplate.
   (w evaluate: '3 + 4') printNl.
-  "même chose pour une évaluation (do-it compilé dans le conteneur)"
-  r := [w evaluate: (big contents copyFrom: 8 to: big contents size - 2)] on: WorldError do: [:e | e messageText].
-  ((r indexOfSubstring: 'Lisp memory exhausted') > 0) printNl.
-  w isDead printNl
+  "même chose pour une évaluation"
+  r := [w evaluate: (big contents copyFrom: 8 to: big contents size - 2) budget: nil] on: WorldError do: [:e | e messageText].
+  r printNl.
+  w isDead printNl.
+  "l'hôte est intact"
+  (3 + 4) printNl
 ]

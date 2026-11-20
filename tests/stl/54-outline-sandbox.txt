@@ -2,7 +2,7 @@ true
 3
 'outline not loaded: too long (more than 300 ms)'
 'outline not loaded: too long (more than 300 ms)'
-'outline not loaded: conteneur mort : mémoire Lisp épuisée (quota)'
+'outline not loaded: too long (more than 3000 ms)'
 'outline not loaded: conteneur mort : tas plein'
 'outline not loaded: cannot create subclass'
 'outline not loaded: doesNotUnderstand: compile:'

@@ -157,7 +157,7 @@
      ; conteneur : primitives refusées (terminal, interruptions, fichiers…) : la primitive échoue
      ((and world-cur (world-denied? n argc)) 0)
      ; VmWorld scellé (st/58-vmworld.lisp) : mêmes refus qu'un monde scellé
-     ((and vmw-sealed (world-sealed-denied? n)) 0)
+     ((and vmw-sealed (vmw-sealed-denied? n)) 0)
      ((> g 0) (call (aref prim-groups g) n argc))
      (else
       (let ((r prim-unknown) (k 1))

@@ -1,12 +1,10 @@
 300000
 7
+'conteneur mort : mémoire Lisp épuisée (quota)'
 true
-'line 1: Lisp memory exhausted'
-false
-nil
+'mémoire Lisp épuisée (quota)'
 7
 #ready
-0
 300000
 42
 'conteneur mort : mémoire Lisp épuisée (quota)'
@@ -17,7 +15,7 @@ true
 'réponse trop grande'
 'réponse trop grande'
 1
-'valeur trop grande ou monde invalide'
+'réponse trop grande'
 5
 nil
 true
@@ -26,7 +24,6 @@ nil
 #budget
 200
 'source trop grande (300 octets)'
-'cannot compile'
 2
 true
 12
@@ -38,6 +35,7 @@ true
 #refuse
 false
 '3'
+'un conteneur scellé le reste'
 true
 true
 false
@@ -49,6 +47,5 @@ false
 4
 2
 16777216
-#refuse
 'motdepasse'
 #HostOnly

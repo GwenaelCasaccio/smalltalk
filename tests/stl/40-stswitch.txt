@@ -19,10 +19,10 @@ nil
 (#ok #foo 'foo [ ^a + Zork ]' ('Zork' ) )
 ((#defineClass:superclass:instVarNames:classVars: 'Foo' 'Object' ('a' ) ('N'->'0' ) ) (#removeClass: 'Foo' ) )
 (#error 1 'not a Changes command (Eval [ Changes ... ] with literal arguments)' )
-false
+true
 true
 7
-'cannot compile'
+'line 1: number too large'
 false
 #refuse
 'fin'

@@ -7,10 +7,15 @@ Eval [
   "budget : suspendu puis repris là où il en était"
   r := w evaluate: '| s | s := 0. 1 to: 300000 do: [:i | s := s + i]. s' budget: 200000.
   {r. w isSuspended. w suspendReason. w state} printNl.
-  ([w evaluate: '1'] on: WorldError do: [:e | e messageText]) printNl.
   [r isNil] whileTrue: [r := w resume: 200000].
   {r. w isSuspended. w state} printNl.
   (w evaluate: '2 + 2' budget: 100000000) printNl.
+  "une nouvelle demande abandonne l'évaluation suspendue (son processus est terminé dans l'enfant,
+   ses ensure: s'exécutent) ; l'état du monde est gardé"
+  w evaluate: 'Smalltalk at: #VmwKeep put: 5'.
+  r := w evaluate: '[[true] whileTrue] ensure: [Smalltalk at: #VmwEnsured put: true]' budget: 5000000.
+  {r. w isSuspended} printNl.
+  {w evaluate: 'VmwKeep'. w isSuspended. w evaluate: 'Smalltalk at: #VmwEnsured ifAbsent: [false]'} printNl.
   "temps : l'évaluation est mise en pause (raison #time), on peut la reprendre ou détruire"
   w timeLimit: 200.
   r := w evaluate: '[true] whileTrue' budget: nil.

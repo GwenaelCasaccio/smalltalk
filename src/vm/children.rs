@@ -293,6 +293,38 @@ impl Vm {
         self.adopt(child, words, native, None)
     }
 
+    /// `VM_SPAWN fresh` : VM neuve, même code (ajouts et remplacements compris), mémoire vide,
+    /// au début du programme ; éléments de démarrage = `items` coupé aux octets nuls.
+    fn spawn_fresh(&mut self, args: &str, items: &[u8]) -> i64 {
+        let words: Vec<&str> = args.split_whitespace().collect();
+        let native = words.contains(&"native");
+        if self.deny_spawn || (native && self.deny_native) {
+            return -fs::EPERM;
+        }
+        let Ok(mut child) = Vm::with_memory(self.code.clone(), self.mem.len()) else {
+            return -fs::EINVAL;
+        };
+        let mut child = Box::new({
+            child.fresh = true;
+            child.boot = items.split(|&b| b == 0).map(|x| x.to_vec()).collect();
+            child.start = self.start;
+            child.virtual_clock = self.virtual_clock;
+            child.vclock = self.clock_us();
+            child.vbase = 0;
+            child.term_size = self.term_size;
+            child.code_base = self.code_base;
+            child.patched = self.patched.clone();
+            child.debug_info = self.debug_info.clone();
+            child.code_service = self.code_service.as_ref().and_then(|s| s.fork());
+            child.jit = self.jit.as_ref().and_then(|j| j.fork());
+            child.deny_spawn = self.deny_spawn;
+            child.deny_native = self.deny_native;
+            child
+        });
+        child.set_if(false);
+        self.adopt(child, &words, native, None)
+    }
+
     /// Nouvel enfant : lien, capacités, placement.
     fn adopt(&mut self, mut child: Box<Vm>, words: &[&str], native: bool, budget: Option<u64>) -> i64 {
         // enfant green : même fil, même réveil que le parent ; natif : réveil de son fil
@@ -364,7 +396,16 @@ impl Vm {
     /// Opérations des VM enfants (`fs::VM_SPAWN`…), ou `None` si `op` n'en est pas une.
     pub(crate) fn children_sys(&mut self, op: u64, p1: u64, l1: u64, p2: u64, l2: u64) -> Option<Result<i64, VmError>> {
         let r = match op {
-            fs::VM_SPAWN => self.mem.read_bytes(p1, l1).map(|a| self.spawn(&String::from_utf8_lossy(&a))),
+            fs::VM_SPAWN => (|| {
+                let a = self.mem.read_bytes(p1, l1)?;
+                let a = String::from_utf8_lossy(&a).into_owned();
+                if a.split_whitespace().any(|w| w == "fresh") {
+                    let items = self.mem.read_bytes(p2, l2)?;
+                    return Ok(self.spawn_fresh(&a, &items));
+                }
+                Ok(self.spawn(&a))
+            })(),
+            fs::VM_FRESH => Ok(i64::from(self.fresh)),
             fs::VM_SEND => (|| {
                 let id = self.child_id(p1, l1)?;
                 let msg = self.mem.read_bytes(p2, l2)?;

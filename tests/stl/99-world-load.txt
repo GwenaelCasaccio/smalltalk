@@ -4,13 +4,12 @@
 false
 false
 'chargement en erreur : error line 3: expression expected'
-'conteneur mort : erreur fatale (Error: division by zero)'
+'conteneur mort : erreur fatale'
 true
 'conteneur scellé : chargement refusé'
 'conteneur mort : temps dépassé'
 true
 false
-'conteneur mort : erreur fatale (Error: line 1: Lisp memory exhausted)'
-'source trop grande'
-#refuse
+'conteneur mort : mémoire Lisp épuisée (quota)'
+'source trop grande (2000 octets)'
 7

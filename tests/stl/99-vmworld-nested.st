@@ -1,6 +1,6 @@
 "Conteneurs en VM imbriqués (plan des conteneurs en VM, étape 5) : chaînes profondes aux placements
  mêlés, arbre où chaque nœud crée plusieurs enfants, relais à travers les niveaux, délais imbriqués,
- destruction d'un nœud intermédiaire, anciens mondes dans un VmWorld, beaucoup d'enfants à la fois"
+ destruction d'un nœud intermédiaire, World dans un VmWorld, beaucoup d'enfants à la fois"
 Object subclass: VmwNest [
   "chaîne : chaque niveau crée le suivant (placements pris dans l'ordre) et ajoute son niveau"
   VmwNest class >> chain: places [
@@ -52,8 +52,8 @@ Eval [
   "anciens mondes (55-world) dans un VmWorld : l'enfant est un système complet"
   w := VmWorld native.
   (w evaluate: '(World new: 16777216) evaluate: ''3 + 4''') printNl.
-  "et un VmWorld depuis un ancien monde : refusé"
-  ([(World new: 16777216) evaluate: 'VmWorld new'] on: WorldError do: [:e | 'refusé']) printNl.
+  "un World est maintenant lui-même un VmWorld : on peut y créer des VmWorld"
+  ((World new: 16777216) evaluate: 'VmWorld new') printNl.
   w kill.
   "beaucoup d'enfants à la fois, green et natifs mêlés, chacun calcule"
   ws := (1 to: 12) collect: [:i | i odd ifTrue: [VmWorld new] ifFalse: [VmWorld native]].

@@ -25,7 +25,14 @@
 (define boot-op-fetch 21)
 
 ; élément de démarrage n (chaîne C allouée), ou 0
+; VM enfant neuve (VmWorld bootFrom:, st/58-vmworld.lisp) : le pilote, quel qu'il soit, prend le
+; chemin des conteneurs à sa première lecture d'un élément de démarrage
+(define vmw-fresh-checked 0)
 (define (boot-item n)
+  (if (= vmw-fresh-checked 0)
+      (begin
+        (set! vmw-fresh-checked 1)
+        (if (= (sys vmw-op-fresh 0 0 0 0) 1) (vmw-fresh-main!))))
   (let ((b (sb-new)))
     (sb-int! b n)
     (let ((len (sys boot-op-item (sb-str b) (sb-len b) 0 0)))

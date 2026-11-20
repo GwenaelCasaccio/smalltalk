@@ -159,6 +159,8 @@ pub struct Vm {
     foreign: u64,
     /// `fs::VM_WATCH` : un message du parent en attente termine `Idle` (raison 4).
     watch_inbox: bool,
+    /// VM enfant neuve (`VM_SPAWN fresh`, `fs::VM_FRESH`).
+    fresh: bool,
 }
 
 /// Service de compilation à l'exécution (`fs::LISP_COMPILE`, mis en place par `Compiled::vm`,
@@ -288,6 +290,7 @@ impl Vm {
             deny_native: false,
             foreign: 0,
             watch_inbox: false,
+            fresh: false,
         })
     }
 

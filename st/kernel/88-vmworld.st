@@ -51,6 +51,8 @@ Object subclass: VmWorld [
   "copie d'un VmWorld green qui attend (modèle) : il reprend son attente"
   VmWorld class >> cloneOf: aVmWorld [
     | r |
+    "une source en pause se copie toujours (sa demande suivante lui rend un budget)"
+    aVmWorld pause.
     r := self primSpawn: 'from=' , aVmWorld id printString.
     r isNil ifTrue: [^WorldError signal: 'copie impossible : conteneur absent, natif, ou occupé'].
     ^(self basicNew setId: r options: '' source: aVmWorld) inheritKindFrom: aVmWorld
@@ -78,16 +80,30 @@ Object subclass: VmWorld [
   VmWorld class >> bootFrom: fileNames size: heapBytes [ ^self bootFrom: fileNames size: heapBytes options: '' ]
   VmWorld class >> bootFrom: fileNames size: heapBytes options: options [
     | srcs |
+    "fichier du noyau : son nom en symbole (source prise par le runtime, sans copie dans le tas)"
     srcs := fileNames asArray collect: [:f |
-      (World kernelSource: f) ifNil: [[Fs read: (Fs absolute: f)] on: FileError do: [:e | ^WorldError signal: f , ' : ' , e messageText]]].
-    ^self bootFromSources: srcs size: heapBytes options: options
+      (World kernelFileNames includes: f)
+        ifTrue: [f asSymbol]
+        ifFalse: [[Fs read: (Fs absolute: f)] on: FileError do: [:e | ^WorldError signal: f , ' : ' , e messageText]]].
+    ^self bootFromSources: srcs size: heapBytes options: options names: fileNames asArray
   ]
   VmWorld class >> bootFromSources: sources size: heapBytes options: options [
+    ^self bootFromSources: sources size: heapBytes options: options names: nil
+  ]
+  "names : nom de chaque source (message d'erreur « fichier : chargement en erreur : … »)"
+  VmWorld class >> bootFromSources: sources size: heapBytes options: options names: names [
     | r w |
     r := self primBoot: options sources: sources asArray size: heapBytes.
     r isNil ifTrue: [^WorldError signal: 'démarrage impossible (options, sources, ou depuis un monde)'].
     w := self basicNew setId: r options: options source: nil.
-    w setBoot: sources asArray size: heapBytes.
+    [w setBoot: sources asArray size: heapBytes] on: WorldError do: [:e | | t i k |
+      t := e messageText.
+      (t notEmpty and: [t first = $@]) ifFalse: [e pass].
+      i := t indexOf: $ .
+      k := (t copyFrom: 2 to: i - 1) asNumber.
+      ^WorldError signal: ((names notNil and: [k notNil and: [k between: 1 and: names size]])
+          ifTrue: [(names at: k) , ' : ']
+          ifFalse: ['']) , 'chargement en erreur : ' , (t copyFrom: i + 1 to: t size) trimSeparators].
     ^w
   ]
   VmWorld class >> primBoot: options sources: anArray size: n [ <primitive: 283> ^nil ]
@@ -107,14 +123,31 @@ Object subclass: VmWorld [
 
   "--- côté enfant : boucle de service (ne rend jamais la main)"
   VmWorld class >> serveParent [
-    | req reply |
+    | req |
     ParentLink := VmChannel id: 0.
     Delay resetAfterCopy.
     [true] whileTrue: [
       req := [Wire decode: ParentLink receive] on: Error do: [:e | nil].
-      reply := self handle: req.
-      (LispQuotaInChild > 0 and: [self primLispUsed - LispMark > LispQuotaInChild]) ifTrue: [self primDie: 4].
-      ParentLink send: (self encodeReply: reply)]
+      ((req isKindOf: Array) and: [req notEmpty and: [req first = #eval]])
+        ifTrue: [self serveEval: req]
+        ifFalse: [self reply: (self handle: req)]]
+  ]
+  VmWorld class >> reply: anArray [
+    (LispQuotaInChild > 0 and: [self primLispUsed - LispMark > LispQuotaInChild]) ifTrue: [self primDie: 4].
+    ParentLink send: (self encodeReply: anArray)
+  ]
+  "évaluation dans un processus à part : un message du parent pendant qu'elle tourne (#abort) la
+   termine (ses ensure: s'exécutent) ; le monde garde son état"
+  VmWorld class >> serveEval: req [
+    | result finished proc next |
+    finished := false.
+    proc := [result := self handle: req. finished := true. ParentLink wake] fork.
+    [Job addWaiter: ParentLink. finished or: [(next := ParentLink tryReceive) notNil]]
+      whileFalse: [ParentLink waitMs: nil].
+    Job removeWaiter: ParentLink.
+    finished ifTrue: [^self reply: result].
+    proc terminate.
+    self reply: {#error. 'évaluation abandonnée'. ''}
   ]
   VmWorld class >> handle: req [
     | out value err kind m |
@@ -134,7 +167,7 @@ Object subclass: VmWorld [
         ifFalse: [
           m := self primCompileRequest: (req at: 2).
           (m isKindOf: Array)
-            ifTrue: [err := 'erreur de compilation ligne ' , (m at: 1) printString , ' : ' , (m at: 2)]
+            ifTrue: [err := 'erreur de compilation : ' , (m at: 2)]
             ifFalse: [value := [m valueWithReceiver: nil] on: Error do: [:e | err := e messageText. nil]]]].
     err notNil ifTrue: [^{#error. err. out}].
     ^{#ok. value. ([value printString] on: Error do: [:e | 'an object']). out}
@@ -159,6 +192,10 @@ Object subclass: VmWorld [
     ^lock critical: [self await: nil]
   ]
   isRaw [ ^raw == true ]
+  "cadres et lignes que l'enfant ajoute autour du code évalué (pile d'une erreur) : un enfant
+   démarré depuis des fichiers l'enveloppe comme World>>wrap: (2 lignes, un bloc dans on:do:)"
+  envelopeFrames [ ^self isRaw ifTrue: [4] ifFalse: [0] ]
+  envelopeLines [ ^self isRaw ifTrue: [2] ifFalse: [0] ]
   bootSourcesOrNil [ ^bootSources ]
   heapSizeOrNil [ ^heapSize ]
   "copie d'un monde : même genre (démarré depuis des sources ou copie du système)"
@@ -180,7 +217,7 @@ Object subclass: VmWorld [
     (b bitAnd: 2) ~= 0 ifTrue: [^#waiting].
     ^#running
   ]
-  isAlive [ ^((VmWorld primState: id) bitAnd: 1) ~= 0 ]
+  isAlive [ | b | b := VmWorld primState: id. ^b >= 0 and: [(b bitAnd: 1) ~= 0] ]
   isDead [ ^self isAlive not ]
   isSuspended [ ^suspended and: [self isAlive] ]
   suspendReason [ ^reason ]
@@ -192,6 +229,7 @@ Object subclass: VmWorld [
     f = 'trap 3' ifTrue: [^'message non compris (erreur du runtime)'].
     f = 'trap 4' ifTrue: [^'mémoire Lisp épuisée (quota)'].
     f = 'trap 5' ifTrue: [^'temps dépassé'].
+    f = 'trap 9' ifTrue: [^'erreur fatale'].
     ^f
   ]
   kill [ VmWorld primKill: id ]
@@ -220,28 +258,34 @@ Object subclass: VmWorld [
       ifFalse: [sealed ifTrue: [^WorldError signal: 'un conteneur scellé le reste']]
   ]
   isSealed [ ^sealed ]
+  "remis à neuf depuis sa source, sans scellé (le seul moyen de desceller : l'état est perdu)"
+  resetUnsealed [ sealed := false. ^self reset ]
   "même conteneur, remis à neuf depuis sa source (l'hôte, ou le modèle dont il est copié) ; ses
    limites et son scellé sont repris"
-  reset [
-    | old |
-    old := id.
-    VmWorld primKill: old.
-    raw == true ifTrue: [
-      id := VmWorld primBoot: options sources: bootSources size: heapSize.
-      id isNil ifTrue: [^WorldError signal: 'remise à zéro impossible'].
-      suspended := false. pending := ''. truncated := false.
-      lock critical: [self await: nil].
-      lispQuota > 0 ifTrue: [self lispQuota: lispQuota].
-      sealed ifTrue: [self request: #(#seal) budget: nil].
-      ^self].
-    id := source isNil
-      ifTrue: [VmWorld primSpawn: options]
-      ifFalse: [VmWorld primSpawn: 'from=' , source id printString].
-    (id isNil or: [id = 0]) ifTrue: [id = 0 ifTrue: [VmWorld serveParent]. ^WorldError signal: 'remise à zéro impossible'].
-    suspended := false. pending := ''. truncated := false.
-    lispQuota > 0 ifTrue: [self lispQuota: lispQuota].
-    sealed ifTrue: [self request: #(#seal) budget: nil].
+  reset [ ^lock critical: [self rebuild] ]
+  "remise à neuf, le verrou déjà pris (aussi par abandon, depuis une demande)"
+  rebuild [
+    VmWorld primKill: id.
+    raw == true
+      ifTrue: [
+        id := VmWorld primBoot: options sources: bootSources size: heapSize.
+        id isNil ifTrue: [^WorldError signal: 'remise à zéro impossible'].
+        suspended := false. pending := ''. truncated := false.
+        self await: nil]
+      ifFalse: [
+        id := source isNil
+          ifTrue: [VmWorld primSpawn: options]
+          ifFalse: [source pause. VmWorld primSpawn: 'from=' , source id printString].
+        (id isNil or: [id = 0]) ifTrue: [id = 0 ifTrue: [VmWorld serveParent]. ^WorldError signal: 'remise à zéro impossible'].
+        suspended := false. pending := ''. truncated := false].
+    lispQuota > 0 ifTrue: [self direct: {#quota. lispQuota}].
+    sealed ifTrue: [self direct: #(#seal)].
     ^self
+  ]
+  "demande, le verrou déjà pris"
+  direct: anArray [
+    self channel send: (self encodeRequest: anArray).
+    ^self await: nil
   ]
 
   "--- évaluation : une à la fois par conteneur (les autres processus attendent leur tour)"
@@ -250,7 +294,7 @@ Object subclass: VmWorld [
     | r |
     self checkSource: aString.
     r := lock critical: [
-      suspended ifTrue: [^WorldError signal: 'une évaluation est suspendue (resume:)'].
+      suspended ifTrue: [self abandon].
       self unpause.
       self channel send: (self encodeRequest: {#eval. aString}).
       self channel receiveTimeoutMs: ms].
@@ -273,20 +317,43 @@ Object subclass: VmWorld [
     | r |
     sealed ifTrue: [^WorldError signal: 'conteneur scellé : chargement refusé'].
     self checkSource: aString.
-    r := self request: {#load. aString} budget: nil.
+    [self request: {#load. aString} budget: nil]
+      on: WorldError do: [:e |
+        self isAlive ifFalse: [^WorldError signal: e messageText].
+        ^WorldError signal: 'chargement en erreur : ' , e messageText trimSeparators].
+    "temps dépassé pendant un chargement : il ne se reprend pas, le monde est détruit"
+    suspended ifTrue: [suspended := false. self kill. ^WorldError signal: 'conteneur mort : temps dépassé'].
     ^self
   ]
-  at: aName [ ^self request: {#at. aName asString} budget: nil ]
-  at: aName put: aValue [ self request: {#atPut. aName asString. aValue} budget: nil. ^aValue ]
+  at: aName [
+    self isAlive ifFalse: [^WorldError signal: 'conteneur mort'].
+    ^self request: {#at. aName asString} budget: nil
+  ]
+  "valeur copiée (un objet que Wire ne sait pas copier devient nil)"
+  at: aName put: aValue [
+    | v |
+    self isAlive ifFalse: [^WorldError signal: 'conteneur mort'].
+    v := [Wire encode: aValue. aValue] on: Error do: [:e | nil].
+    self request: {#atPut. aName asString. v} budget: nil.
+    ^aValue
+  ]
   checkSource: aString [
     self isAlive ifFalse: [^WorldError signal: 'conteneur mort : ' , (self deathReason ifNil: ['détruit'])].
     (sourceLimit > 0 and: [aString size > sourceLimit]) ifTrue: [^WorldError signal: 'source trop grande (' , aString size printString , ' octets)']
   ]
   request: anArray budget: n [
     ^lock critical: [
-      suspended ifTrue: [^WorldError signal: 'une évaluation est suspendue (resume:)'].
+      suspended ifTrue: [self abandon].
       self channel send: (self encodeRequest: anArray).
       self await: n]
+  ]
+  "une nouvelle demande abandonne l'évaluation suspendue : son processus est terminé dans l'enfant
+   (l'état du monde est gardé) ; un enfant démarré depuis des fichiers est remis à neuf"
+  abandon [
+    raw == true ifTrue: [suspended := false. ^self rebuild].
+    self channel send: (Wire encode: #(#abort)).
+    suspended := false.
+    [self await: nil] on: WorldError do: [:e | nil]
   ]
   "demande : Wire, ou pour un enfant démarré depuis des sources, un octet (e l s q) et le texte"
   encodeRequest: anArray [
@@ -373,7 +440,7 @@ Object subclass: VmChannel [
     end := ms isNil ifTrue: [nil] ifFalse: [Delay millisecondClock + ms].
     [Job addWaiter: self.
      (m := self tryReceive) notNil
-       or: [(id > 0 and: [((VmWorld primState: id) bitAnd: 1) = 0])
+       or: [(id > 0 and: [| b | b := VmWorld primState: id. b < 0 or: [(b bitAnd: 1) = 0]])
        or: [end notNil and: [Delay millisecondClock >= end]]]]
       whileFalse: [self waitMs: (end isNil ifTrue: [nil] ifFalse: [end - Delay millisecondClock max: 1])].
     Job removeWaiter: self.
