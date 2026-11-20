@@ -308,6 +308,7 @@ La sortie (`Transcript`, `printNl`) apparaît dans la zone du bas et sur le Tran
 |---|---|
 | Alt-N, Ctrl-O, Ctrl-S, F12 | nouveau, ouvrir, enregistrer, enregistrer sous |
 | Ctrl-Z, Ctrl-Y | annuler, rétablir (la frappe est regroupée par mot) |
+| Ctrl-Retour arrière, Ctrl-Suppr | effacer le mot avant, après le curseur (aussi Alt-Retour arrière, Alt-Suppr ; une étape d'annulation) — dans tous les textes et champs de saisie |
 | Ctrl-F | barre de recherche en haut : chaque frappe cherche ; Entrée ou Ctrl-G passe à la suivante ; Alt-Entrée met un curseur sur chaque occurrence |
 | Ctrl-R | remplacer : o remplacer, n passer, t toutes les suivantes, Échap arrêter |
 | Ctrl-L | aller à une ligne |

@@ -767,6 +767,34 @@ View subclass: TextView [
           self removeLineAt: row + 1]].
     self changed
   ]
+  "efface le mot avant le curseur (les blancs qui le suivent compris) ; une étape d'annulation ; en
+   début de ligne, avec une sélection ou plusieurs curseurs : comme Retour arrière"
+  deleteWordLeft [
+    | line p |
+    readOnly ifTrue: [^self].
+    (self hasCarets or: [self hasSelection or: [col = 0]]) ifTrue: [^self backspace].
+    line := self currentLine.
+    p := self wordLeft.
+    self record: row to: row typing: false during: [
+      self setLine: row to: (line copyFrom: 1 to: p) , (line copyFrom: col + 1 to: line size).
+      col := p.
+      goal := nil.
+      self scrollToCursor.
+      self changed]
+  ]
+  "efface le mot après le curseur ; en fin de ligne, avec une sélection ou plusieurs curseurs :
+   comme Suppr"
+  deleteWordRight [
+    | line p |
+    readOnly ifTrue: [^self].
+    (self hasCarets or: [self hasSelection or: [col >= self currentLine size]]) ifTrue: [^self deleteForward].
+    line := self currentLine.
+    p := self wordRight.
+    self record: row to: row typing: false during: [
+      self setLine: row to: (line copyFrom: 1 to: col) , (line copyFrom: p + 1 to: line size).
+      goal := nil.
+      self changed]
+  ]
   killLine [
     | line |
     readOnly ifTrue: [^self].
@@ -912,6 +940,9 @@ View subclass: TextView [
     (ctrl and: [c = 122]) ifTrue: [self undo. ^true].
     (ctrl and: [c = 121]) ifTrue: [self redo. ^true].
     c = Key enter ifTrue: [self newline. ^true].
+    "un mot : Ctrl-Retour arrière (le terminal envoie souvent ^H), Alt-Retour arrière ; Ctrl/Alt-Suppr"
+    ((c = Key backspace and: [ctrl or: [alt]]) or: [ctrl and: [c = 104]]) ifTrue: [self deleteWordLeft. ^true].
+    (c = Key delete and: [ctrl or: [alt]]) ifTrue: [self deleteWordRight. ^true].
     c = Key backspace ifTrue: [self backspace. ^true].
     c = Key delete ifTrue: [self deleteForward. ^true].
     (c = Key tab and: [(Key isPlain: ev)]) ifTrue: [
