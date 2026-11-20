@@ -180,7 +180,12 @@ View subclass: ChatMessagesView [
       k == #replies ifTrue: [a := (Attr fg: 6) + Attr underline].
       k == #head ifTrue: [a := (((r at: 3) author = tool nick) ifTrue: [Attr fg: 4] ifFalse: [Attr fg: 3]) + Attr bold].
       (k == #text and: [tool mentionsMe: (r at: 3)]) ifTrue: [a := (Attr fg: 11) + Attr bold].
-      c text: (r at: 2) x: 0 y: y width: c width attr: a]
+      k == #replies
+        ifTrue: [ | txt |
+          "seul le texte est souligné (pas l'indentation ni le reste de la ligne)"
+          txt := (r at: 2) trimSeparators.
+          c text: txt x: 2 y: y width: ((Utf8 columnsOf: txt) min: (c width - 2 max: 0)) attr: a]
+        ifFalse: [c text: (r at: 2) x: 0 y: y width: c width attr: a]]
   ]
   handleMouse: m [
     | r |
