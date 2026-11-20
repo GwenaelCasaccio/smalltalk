@@ -1,0 +1,41 @@
+--- green
+true
+7
+(1 #a 'b' nil true )
+'sortie'
+false
+true
+'division by zero'
+'compilation'
+'an Object'
+42
+'chargement en erreur'
+'pas de at:'
+(nil true )
+45000150000
+'conteneur scellé : chargement refusé'
+'refusé'
+false
+'conteneur scellé : chargement refusé'
+'conteneur mort : mémoire Lisp épuisée (quota)'
+--- native
+true
+7
+(1 #a 'b' nil true )
+'sortie'
+false
+true
+'division by zero'
+'compilation'
+'an Object'
+42
+'chargement en erreur'
+'pas de at:'
+(nil true )
+45000150000
+'conteneur scellé : chargement refusé'
+'refusé'
+false
+'conteneur scellé : chargement refusé'
+'conteneur mort : mémoire Lisp épuisée (quota)'
+'absent'

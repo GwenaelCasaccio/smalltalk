@@ -157,6 +157,8 @@ pub struct Vm {
     /// Instructions des autres VM du même arbre green (horloge virtuelle : le temps d'un arbre
     /// est celui de toutes ses instructions, comme sur un seul processeur).
     foreign: u64,
+    /// `fs::VM_WATCH` : un message du parent en attente termine `Idle` (raison 4).
+    watch_inbox: bool,
 }
 
 /// Service de compilation à l'exécution (`fs::LISP_COMPILE`, mis en place par `Compiled::vm`,
@@ -285,6 +287,7 @@ impl Vm {
             deny_spawn: false,
             deny_native: false,
             foreign: 0,
+            watch_inbox: false,
         })
     }
 
@@ -1059,6 +1062,9 @@ impl Vm {
         loop {
             if self.deliverable() {
                 return Some(2);
+            }
+            if self.watch_inbox && self.link.as_ref().is_some_and(|l| l.has_inbox()) {
+                return Some(4);
             }
             if watch_input && self.io.is_none() {
                 self.admit_keys();

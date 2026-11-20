@@ -31,7 +31,7 @@
 Error subclass: WorldError [ ]
 
 Object subclass: VmWorld [
-  | id sem lock lastOutput placement pending suspended reason timeLimit outputLimit resultLimit sourceLimit lispQuota sealed truncated options source |
+  | id sem lock lastOutput placement pending suspended reason timeLimit outputLimit resultLimit sourceLimit lispQuota sealed truncated options source raw bootSources heapSize |
   "dans un enfant : le lien vers le parent, la marque de mémoire Lisp et le quota"
   ParentLink := nil.
   LispMark := 0.
@@ -71,6 +71,26 @@ Object subclass: VmWorld [
     ^self cloneOf: Template
   ]
   VmWorld class >> isChild [ ^ParentLink notNil ]
+  "système refait à vide dans l'enfant (tas de heapBytes octets), puis chaque fichier chargé dans
+   l'ordre : un nom de fichier du noyau prend la source gardée au démarrage, sinon le chemin est lu
+   (Fs) ; l'enfant sert ensuite les demandes par une boucle écrite en Lisp (noyau réduit : ni Wire
+   ni Job) ; WorldError si un fichier manque ou échoue"
+  VmWorld class >> bootFrom: fileNames size: heapBytes [ ^self bootFrom: fileNames size: heapBytes options: '' ]
+  VmWorld class >> bootFrom: fileNames size: heapBytes options: options [
+    | srcs |
+    srcs := fileNames asArray collect: [:f |
+      (World kernelSource: f) ifNil: [[Fs read: (Fs absolute: f)] on: FileError do: [:e | ^WorldError signal: f , ' : ' , e messageText]]].
+    ^self bootFromSources: srcs size: heapBytes options: options
+  ]
+  VmWorld class >> bootFromSources: sources size: heapBytes options: options [
+    | r w |
+    r := self primBoot: options sources: sources asArray size: heapBytes.
+    r isNil ifTrue: [^WorldError signal: 'démarrage impossible (options, sources, ou depuis un monde)'].
+    w := self basicNew setId: r options: options source: nil.
+    w setBoot: sources asArray size: heapBytes.
+    ^w
+  ]
+  VmWorld class >> primBoot: options sources: anArray size: n [ <primitive: 283> ^nil ]
 
   "--- primitives (st/58-vmworld.lisp)"
   VmWorld class >> primSpawn: options [ <primitive: 272> ^nil ]
@@ -133,6 +153,12 @@ Object subclass: VmWorld [
     suspended := false. reason := #budget. truncated := false. sealed := false.
     timeLimit := 0. outputLimit := 0. resultLimit := 0. sourceLimit := 0. lispQuota := 0
   ]
+  "enfant démarré depuis des sources : premier message = le résultat du démarrage"
+  setBoot: sources size: n [
+    raw := true. bootSources := sources. heapSize := n.
+    ^lock critical: [self await: nil]
+  ]
+  isRaw [ ^raw == true ]
   id [ ^id ]
   placement [ ^placement ]
   channel [ ^VmChannel id: id ]
@@ -193,6 +219,14 @@ Object subclass: VmWorld [
     | old |
     old := id.
     VmWorld primKill: old.
+    raw == true ifTrue: [
+      id := VmWorld primBoot: options sources: bootSources size: heapSize.
+      id isNil ifTrue: [^WorldError signal: 'remise à zéro impossible'].
+      suspended := false. pending := ''. truncated := false.
+      lock critical: [self await: nil].
+      lispQuota > 0 ifTrue: [self lispQuota: lispQuota].
+      sealed ifTrue: [self request: #(#seal) budget: nil].
+      ^self].
     id := source isNil
       ifTrue: [VmWorld primSpawn: options]
       ifFalse: [VmWorld primSpawn: 'from=' , source id printString].
@@ -211,7 +245,7 @@ Object subclass: VmWorld [
     r := lock critical: [
       suspended ifTrue: [^WorldError signal: 'une évaluation est suspendue (resume:)'].
       self unpause.
-      self channel send: (Wire encode: {#eval. aString}).
+      self channel send: (self encodeRequest: {#eval. aString}).
       self channel receiveTimeoutMs: ms].
     r isNil ifTrue: [
       ms notNil ifTrue: [self kill. ^WorldError signal: 'temps dépassé (' , ms printString , ' ms) : conteneur détruit'].
@@ -244,8 +278,19 @@ Object subclass: VmWorld [
   request: anArray budget: n [
     ^lock critical: [
       suspended ifTrue: [^WorldError signal: 'une évaluation est suspendue (resume:)'].
-      self channel send: (Wire encode: anArray).
+      self channel send: (self encodeRequest: anArray).
       self await: n]
+  ]
+  "demande : Wire, ou pour un enfant démarré depuis des sources, un octet (e l s q) et le texte"
+  encodeRequest: anArray [
+    | k |
+    raw == true ifFalse: [^Wire encode: anArray].
+    k := anArray first.
+    k = #eval ifTrue: [^'e' , (anArray at: 2)].
+    k = #load ifTrue: [^'l' , (anArray at: 2)].
+    k = #seal ifTrue: [^'s'].
+    k = #quota ifTrue: [^'q' , (anArray at: 2) printString].
+    ^WorldError signal: 'demande non comprise par un conteneur démarré depuis des sources : ' , k
   ]
   "budget accordé, puis attente : réponse, pause (budget épuisé), temps dépassé, ou mort"
   await: n [

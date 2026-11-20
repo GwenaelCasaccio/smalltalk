@@ -247,6 +247,9 @@ pub const VMS_PAUSED: i64 = 32;
 /// après la N-ième ; 0 = pause tout de suite), `numéro -` : sans limite ; levée du vecteur 19 chez
 /// le parent quand le budget est épuisé → 0 ou `-ESRCH`.
 pub const VM_BUDGET: u64 = 81;
+/// Dans un enfant : `Idle` / `IdleQuiet` rendent 4 dès qu'un message du parent attend (boucle de
+/// service écrite en Lisp, sans gestionnaire d'interruption) → 0.
+pub const VM_WATCH: u64 = 82;
 /// Champs de `STAT_ALL` pour `path`, ajoutés à `out` ; statut négatif si `path` n'existe pas.
 fn stat_fields<F: Fs + ?Sized>(fs: &mut F, path: &str, out: &mut Vec<u8>) -> i64 {
     let p = path.as_bytes();

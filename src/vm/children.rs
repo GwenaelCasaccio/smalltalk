@@ -47,6 +47,9 @@ impl Link {
     pub(crate) fn lock(&self) -> MutexGuard<'_, Mailbox> {
         self.mb.lock().unwrap_or_else(|e| e.into_inner())
     }
+    pub(crate) fn has_inbox(&self) -> bool {
+        !self.lock().inbox.is_empty()
+    }
 }
 
 pub(crate) enum Place {
@@ -372,6 +375,10 @@ impl Vm {
             fs::VM_KILL => self
                 .child_id(p1, l1)
                 .map(|id| if self.children.remove(&id).is_some() { 0 } else { -fs::ESRCH }),
+            fs::VM_WATCH => {
+                self.watch_inbox = true;
+                Ok(0)
+            }
             fs::VM_BUDGET => self.mem.read_bytes(p1, l1).map(|a| self.set_budget(&String::from_utf8_lossy(&a))),
             _ => return None,
         };

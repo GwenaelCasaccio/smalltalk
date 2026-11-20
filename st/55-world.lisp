@@ -90,11 +90,14 @@
 
 ; --- sorties : capturées dans un monde invité
 (define (st-putc c)
-  (if world-cur
-      (if (or (= world-out-max 0) (< (sbuf-len wout) world-out-max))
-          (sb-putc! wout c)
-          (set-world-outcut! world-cur 1))
-      (putchar c)))
+  (cond
+    (world-cur
+     (if (or (= world-out-max 0) (< (sbuf-len wout) world-out-max))
+         (sb-putc! wout c)
+         (set-world-outcut! world-cur 1)))
+    ; VmWorld démarré depuis des fichiers (58-vmworld.lisp) : sortie gardée pour la réponse
+    (vmw-out (sb-putc! vmw-out c))
+    (else (putchar c))))
 (define (st-puts s)
   (let ((i 0))
     (while (aref u8 s i)
