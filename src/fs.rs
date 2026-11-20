@@ -262,6 +262,10 @@ pub const VM_FRESH: u64 = 83;
 /// dans chacun (au moins `vm::PEER_BASE`) ; `VM_SEND`/`VM_RECV`/`VM_STATE` marchent sur ces
 /// numéros (l'état est celui de l'autre côté ; sa fin le réveille) ; `-ESRCH` / `-EINVAL`.
 pub const VM_LINK: u64 = 84;
+/// Événements ciblés du vecteur des jobs (bureau, serveurs) : → longueur, et (`FETCH`) ce qui est
+/// prêt depuis le dernier appel : `s<n>` par socket ou serveur, `*` si tout peut avoir changé
+/// (programmes, VM enfants, ou trop d'événements). Traitée par la VM (`Notifier::take_ready`).
+pub const NET_EVENTS: u64 = 85;
 /// Champs de `STAT_ALL` pour `path`, ajoutés à `out` ; statut négatif si `path` n'existe pas.
 fn stat_fields<F: Fs + ?Sized>(fs: &mut F, path: &str, out: &mut Vec<u8>) -> i64 {
     let p = path.as_bytes();
@@ -451,10 +455,35 @@ pub trait Fs: Send {
 /// tourner : partagé par toutes les VM d'un même fil (une VM et ses enfants green), propre au fil
 /// d'un enfant natif. Le réveil garde un drapeau : un réveil arrivé avant l'attente n'est pas
 /// perdu (contrairement au tube de réveil commun, qu'un autre fil peut vider).
+///
+/// Événements ciblés : un notificateur peut être marqué (`tagged`) du numéro de ce qui le lève
+/// (une socket : `sock_tag`) ; chaque `notify` du vecteur des jobs note alors ce numéro dans la
+/// liste des prêts, partagée par les clones (`take_ready`, op `NET_EVENTS`) : le gestionnaire ne
+/// réveille que les processus qui attendent ces sockets. Un `notify` non marqué (programmes, VM
+/// enfants, liens) ou une liste pleine (`READY_MAX`) dit « n'importe quoi » : tout réveiller.
 #[derive(Clone, Default)]
 pub struct Notifier {
     bits: Arc<AtomicU64>,
     waker: Arc<Waker>,
+    ready: Arc<Mutex<Ready>>,
+    tag: u64,
+}
+
+/// Numéros prêts depuis le dernier `take_ready`, sans doublon ; `any` : un événement non marqué
+/// (ou trop d'événements) est arrivé.
+#[derive(Default)]
+struct Ready {
+    ids: Vec<u64>,
+    seen: std::collections::HashSet<u64>,
+    any: bool,
+}
+
+/// Au-delà, la liste n'est plus tenue : « tout réveiller ».
+const READY_MAX: usize = 4096;
+
+/// Marque d'une socket ou d'un serveur du réseau (numéro de `NET_*`).
+pub fn sock_tag(id: u64) -> u64 {
+    (id << 2) | 1
 }
 
 #[derive(Default)]
@@ -472,16 +501,78 @@ impl Notifier {
         Notifier {
             bits: Arc::new(AtomicU64::new(0)),
             waker: other.waker.clone(),
+            ready: Arc::new(Mutex::new(Ready::default())),
+            tag: 0,
+        }
+    }
+    /// Même notificateur, ses événements marqués `tag` (0 : non marqués).
+    pub fn tagged(&self, tag: u64) -> Notifier {
+        Notifier { tag, ..self.clone() }
+    }
+    /// Événement non ciblé levé par la VM elle-même (fin de tranche d'un enfant green).
+    pub(crate) fn mark_untargeted(&self) {
+        self.mark(0);
+    }
+    fn mark(&self, tag: u64) {
+        let mut r = self.ready.lock().unwrap_or_else(|e| e.into_inner());
+        if tag == 0 || r.any {
+            r.any = true;
+        } else if r.seen.len() >= READY_MAX {
+            r.any = true;
+            r.ids.clear();
+            r.seen.clear();
+        } else if r.seen.insert(tag) {
+            r.ids.push(tag);
         }
     }
     pub fn notify(&self, vector: u64) {
+        if vector == JOBS_VECTOR {
+            self.mark(self.tag);
+        }
         self.bits.fetch_or(1 << vector, Ordering::SeqCst);
         self.wake();
         crate::signal::wake();
     }
+    /// Comme `notify(JOBS_VECTOR)`, pour plusieurs marques (réseau simulé : les deux bouts).
+    pub fn notify_tags(&self, tags: &[u64]) {
+        for t in tags {
+            self.mark(*t);
+        }
+        self.notify_raw(JOBS_VECTOR);
+    }
+    fn notify_raw(&self, vector: u64) {
+        self.bits.fetch_or(1 << vector, Ordering::SeqCst);
+        self.wake();
+        crate::signal::wake();
+    }
+    /// Ce qui est prêt depuis le dernier appel, en texte : `s<n>` par socket ou serveur (numéro de
+    /// `NET_*`), `*` si n'importe quoi a pu arriver (tout réveiller).
+    pub(crate) fn take_ready(&self) -> Vec<u8> {
+        let mut r = self.ready.lock().unwrap_or_else(|e| e.into_inner());
+        let mut out = String::new();
+        if r.any {
+            out.push('*');
+        }
+        for t in &r.ids {
+            if !out.is_empty() {
+                out.push(' ');
+            }
+            if t & 3 == 1 {
+                out.push('s');
+            }
+            out.push_str(&(t >> 2).to_string());
+        }
+        r.ids.clear();
+        r.seen.clear();
+        r.any = false;
+        out.into_bytes()
+    }
     /// Lève `vector` sans réveiller (à faire ensuite par `notify`) : sous le verrou d'un lien, en
     /// même temps qu'un changement d'état que le destinataire lit sous ce verrou.
     pub(crate) fn raise(&self, vector: u64) {
+        if vector == JOBS_VECTOR {
+            self.mark(self.tag);
+        }
         self.bits.fetch_or(1 << vector, Ordering::SeqCst);
     }
     /// Réveil confié à `f` (VM du groupe de fils), aussi pour les VM qui partagent ce réveil.

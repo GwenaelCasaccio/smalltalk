@@ -31,14 +31,16 @@ start_server() { # dir
   sleep 0.3
   RSS0=$(awk '/VmRSS/ {print $2}' /proc/$SERVER/status)
   CPU0=$(awk '{print $14 + $15}' /proc/$SERVER/stat)
+  SYS0=$(awk '{print $15}' /proc/$SERVER/stat)
   PIN=$([ "${TLS:-0}" = 1 ] && echo "$FP" || echo "")
 }
 server_stats() {
   local hwm cpu
   hwm=$(awk '/VmHWM/ {print $2}' /proc/$SERVER/status)
   cpu=$(awk '{print $14 + $15}' /proc/$SERVER/stat)
+  sys=$(awk '{print $15}' /proc/$SERVER/stat)
   echo "server_rss_idle_mb $((RSS0 / 1024))  server_rss_max_mb $((hwm / 1024))"
-  echo "server_cpu_ms $(((cpu - CPU0) * 1000 / $(getconf CLK_TCK)))  (hors démarrage)"
+  echo "server_cpu_ms $(((cpu - CPU0) * 1000 / $(getconf CLK_TCK)))  dont système $(((sys - SYS0) * 1000 / $(getconf CLK_TCK)))  (hors démarrage)"
 }
 stop_server() { kill $SERVER 2>/dev/null || true; wait $SERVER 2>/dev/null || true; }
 

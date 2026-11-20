@@ -334,6 +334,10 @@ impl Vm {
 
     /// Lève le vecteur `n` (VM arrêtée entre deux tranches : compte à rebours réarmé).
     pub(crate) fn raise_internal(&mut self, n: u64) {
+        if n == fs::JOBS_VECTOR {
+            // un enfant a avancé : événement non ciblé (tout réveiller)
+            self.notifier.mark_untargeted();
+        }
         self.pending |= 1 << n;
         self.resync();
     }
@@ -519,6 +523,10 @@ impl Vm {
                 Ok(self.spawn(&a))
             })(),
             fs::VM_FRESH => Ok(i64::from(self.fresh)),
+            fs::NET_EVENTS => {
+                self.sys_result = self.notifier.take_ready();
+                Ok(self.sys_result.len() as i64)
+            }
             fs::VM_SEND => (|| {
                 let id = self.child_id(p1, l1)?;
                 let msg = self.mem.read_bytes(p2, l2)?;

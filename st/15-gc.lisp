@@ -943,6 +943,7 @@
   (if ip-ctx (set! ip-ctx (call f ip-ctx)))
   (if st-result (set! st-result (call f st-result)))
   (if st-procs (set! st-procs (call f st-procs)))
+  (if st-ready (set! st-ready (call f st-ready)))
   (if weak-sem (set! weak-sem (call f weak-sem)))
   ; pas à pas du débogueur (59-step)
   (if step-proc (set! step-proc (call f step-proc)))

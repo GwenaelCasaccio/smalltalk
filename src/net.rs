@@ -119,6 +119,10 @@ impl Drop for Wake {
 
 /// Attend que `fd` soit prêt (`events`) ou que le tube de réveil sonne ; rend (revents de fd, réveil).
 fn wait(fd: i32, events: i16, wake: &Wake) -> (i16, bool) {
+    // rien à attendre sur la socket (pair fini, tampon plein, rien à écrire) : seulement le réveil ;
+    // sinon poll signale POLLHUP sur elle à chaque tour et le fil tourne en boucle jusqu'à sa
+    // fermeture (des centaines de fils sous charge)
+    let fd = if events == 0 { -1 } else { fd };
     let mut fds = [
         libc::pollfd { fd, events, revents: 0 },
         libc::pollfd {
@@ -470,7 +474,8 @@ impl Net {
         self.listeners.insert(id, l.clone());
         let socks = self.socks.clone();
         let next = self.next.clone();
-        let n = self.notifier.clone();
+        // événements du serveur marqués de son numéro, ceux d'une connexion acceptée du sien
+        let n = self.notifier.tagged(crate::fs::sock_tag(id));
         std::thread::spawn(move || {
             let fd = listener.as_raw_fd();
             loop {
@@ -494,17 +499,17 @@ impl Net {
                                 st.fingerprint = tls.as_ref().map(|(_, fp)| fp.clone());
                             }
                             socks.lock().unwrap().insert(sid, sock.clone());
+                            let n2 = n.tagged(crate::fs::sock_tag(sid));
                             let conn = match &tls {
                                 Some((cfg, _)) => match rustls::ServerConnection::new(cfg.clone()) {
                                     Ok(c) => Some(rustls::Connection::Server(c)),
                                     Err(e) => {
-                                        sock.set_error(e.to_string(), &n);
+                                        sock.set_error(e.to_string(), &n2);
                                         continue;
                                     }
                                 },
                                 None => None,
                             };
-                            let n2 = n.clone();
                             std::thread::spawn(move || run(sock, tcp, conn, None, n2));
                             l.st.lock().unwrap().pending.push_back(sid);
                             n.notify(JOBS_VECTOR);
@@ -541,7 +546,7 @@ impl Net {
         self.socks.lock().unwrap().insert(id, sock.clone());
         let tls = option(opts, "tls").is_some();
         let pin = option(opts, "pin").map(|p| p.to_string());
-        let n = self.notifier.clone();
+        let n = self.notifier.tagged(crate::fs::sock_tag(id));
         std::thread::spawn(move || {
             let addrs: Vec<_> = match (host.as_str(), port).to_socket_addrs() {
                 Ok(a) => a.collect(),
@@ -852,7 +857,9 @@ impl MemNet {
             }
         }
         self.socks.insert(c, sock);
-        self.notifier.notify(JOBS_VECTOR);
+        let mut tags = vec![crate::fs::sock_tag(c)];
+        tags.extend(lid.map(crate::fs::sock_tag));
+        self.notifier.notify_tags(&tags);
         (c as i64, Vec::new())
     }
     pub fn write(&mut self, id: u64, b: &[u8]) -> R {
@@ -865,7 +872,7 @@ impl MemNet {
             Some(peer) => peer.inbound.extend_from_slice(b),
             None => return err(EPIPE),
         }
-        self.notifier.notify(JOBS_VECTOR);
+        self.notifier.notify_tags(&[crate::fs::sock_tag(p)]);
         (b.len() as i64, Vec::new())
     }
     pub fn read(&mut self, id: u64, max: usize) -> R {
@@ -904,7 +911,8 @@ impl MemNet {
             peer.peer_eof = true;
             peer.peer = None;
         }
-        self.notifier.notify(JOBS_VECTOR);
+        let tags: Vec<u64> = s.peer.map(crate::fs::sock_tag).into_iter().collect();
+        self.notifier.notify_tags(&tags);
         (0, Vec::new())
     }
     pub fn info(&self, id: u64, key: &str) -> R {

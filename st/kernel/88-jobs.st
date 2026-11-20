@@ -14,6 +14,9 @@ Object subclass: Job [
   "Table est partagée par tous les processus : toujours manipulée sous Lock (non réentrant)"
   Lock := Semaphore forMutualExclusion.
   Waiters := OrderedCollection new.
+  "attentes ciblées (sockets) : clé ('s12') -> objets qui attendent ; réveillés seulement quand
+   la VM dit que cette socket a eu un événement (op 85), ou quand tout peut avoir changé"
+  Keyed := Dictionary new.
 
   "lance argv ; options : 'merge' (stderr fusionné dans stdout) ou '' ; l'entrée reste ouverte"
   Job class >> launch: argv options: opts [
@@ -39,12 +42,44 @@ Object subclass: Job [
   "tout objet qui répond à wake (job, socket) peut attendre un événement du vecteur 19"
   Job class >> addWaiter: anObject [ Smalltalk withoutInterrupts: [Waiters add: anObject] ]
   Job class >> removeWaiter: anObject [ Smalltalk withoutInterrupts: [Waiters remove: anObject ifAbsent: [nil]] ]
-  "handler du vecteur 19 (interruptions masquées) : réveille les processus qui attendent un job"
+  "attente ciblée : seuls les événements de la clé (ou « tout ») réveillent anObject"
+  Job class >> addWaiter: anObject key: aKey [
+    Smalltalk withoutInterrupts: [(Keyed at: aKey ifAbsentPut: [OrderedCollection new]) add: anObject]
+  ]
+  Job class >> removeWaiter: anObject key: aKey [
+    Smalltalk withoutInterrupts: [ | l |
+      l := Keyed at: aKey ifAbsent: [nil].
+      l isNil ifFalse: [
+        l remove: anObject ifAbsent: [nil].
+        l isEmpty ifTrue: [Keyed removeKey: aKey]]]
+  ]
+  "ce qui est prêt depuis le dernier appel (op 85) : #('s12' …), avec '*' si tout peut avoir
+   changé. Le gestionnaire tourne dans le processus interrompu : son résultat système en attente
+   (entre primSys et primFetch) est sauvé et rétabli"
+  Job class >> readyEvents [
+    | p saved n t |
+    p := Processor activeProcess.
+    saved := p instVarAt: 10.
+    n := Fs primSys: 85 a: nil b: nil.
+    t := n > 0 ifTrue: [Fs primFetch] ifFalse: [n < 0 ifTrue: ['*'] ifFalse: ['']].
+    p instVarAt: 10 put: saved.
+    ^t substrings
+  ]
+  "handler du vecteur 19 (interruptions masquées) : réveille les processus concernés — les
+   attentes ciblées des sockets prêtes ; les autres (programmes, VM enfants : événements non
+   ciblés) et toutes les attentes ciblées si tout peut avoir changé"
   Job class >> handleEvents [
-    | w |
-    w := Waiters.
-    Waiters := OrderedCollection new.
-    w do: [:j | j wake]
+    | w r all |
+    r := self readyEvents.
+    all := r includes: '*'.
+    all ifTrue: [
+      w := Waiters.
+      Waiters := OrderedCollection new.
+      w do: [:j | j wake].
+      w := Keyed.
+      Keyed := Dictionary new.
+      ^w do: [:l | l do: [:j | j wake]]].
+    r do: [:k | (Keyed removeKey: k ifAbsent: [nil]) ifNotNil: [:l | l do: [:j | j wake]]]
   ]
   "le job numéro n, ou RunError"
   Job class >> at: n [

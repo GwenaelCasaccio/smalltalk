@@ -29,6 +29,8 @@ Object subclass: Socket [
   ]
   setId: n [ id := n. sem := Semaphore new. buf := ''. pos := 1. closed := false ]
   id [ ^id ]
+  "clé des attentes ciblées (réveil seulement par un événement de cette socket : op 85)"
+  waitKey [ ^'s' , id printString ]
   wake [ sem signal ]
   "--- état"
   state [ closed ifTrue: [^0]. ^(Fs sys: 50 a: id printString b: nil) max: 0 ]
@@ -54,16 +56,16 @@ Object subclass: Socket [
   fingerprint [ ^self info: 'fingerprint' ]
   "--- attente : seul le processus appelant attend ; la condition commence par interroger le système"
   waitUntil: aBlock [
-    [Job addWaiter: self. aBlock value] whileFalse: [sem wait].
-    Job removeWaiter: self
+    [Job addWaiter: self key: self waitKey. aBlock value] whileFalse: [sem wait].
+    Job removeWaiter: self key: self waitKey
   ]
   "attend au plus ms millisecondes ; rend la valeur de la condition"
   waitUntil: aBlock timeoutMs: ms [
     | end ok |
     end := Delay millisecondClock + ms.
-    [Job addWaiter: self. (ok := aBlock value) or: [Delay millisecondClock >= end]]
+    [Job addWaiter: self key: self waitKey. (ok := aBlock value) or: [Delay millisecondClock >= end]]
       whileFalse: [sem waitTimeoutMs: (end - Delay millisecondClock max: 1)].
-    Job removeWaiter: self.
+    Job removeWaiter: self key: self waitKey.
     ^ok
   ]
   waitConnected [ ^self waitConnectedMs: 30000 ]
@@ -144,6 +146,8 @@ Object subclass: ServerSocket [
   ]
   setId: n [ id := n. sem := Semaphore new. closed := false ]
   id [ ^id ]
+  "clé des attentes ciblées (réveil seulement par un événement de cette socket : op 85)"
+  waitKey [ ^'s' , id printString ]
   wake [ sem signal ]
   state [ closed ifTrue: [^0]. ^(Fs sys: 50 a: id printString b: nil) max: 0 ]
   hasPending [ ^self state // 32 \\ 2 = 1 ]
@@ -175,8 +179,8 @@ Object subclass: ServerSocket [
   "attend une connexion entrante (nil si le serveur est fermé)"
   accept [
     | s |
-    [Job addWaiter: self. closed or: [(s := self acceptNow) notNil]] whileFalse: [sem wait].
-    Job removeWaiter: self.
+    [Job addWaiter: self key: self waitKey. closed or: [(s := self acceptNow) notNil]] whileFalse: [sem wait].
+    Job removeWaiter: self key: self waitKey.
     ^s
   ]
   close [
