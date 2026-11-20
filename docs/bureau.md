@@ -158,6 +158,7 @@ Les outils qui ouvrent ou écrivent un fichier (éditeur de texte, plans, change
 | Ctrl-P | print it : insère le résultat après le code, sélectionné |
 | Ctrl-O ou Alt-I | inspect it : ouvre un inspecteur sur le résultat |
 | Alt-P | profile it : exécute sous le profileur, rapport dans la sortie, fenêtre « Profil » |
+| Alt-D | déboguer : exécute pas à pas, arrêté à la première ligne dans le [débogueur](#débogueur-smalltalk) |
 | Ctrl-C | interrompt l'évaluation en cours |
 
 La sortie (`Transcript`, `printNl`) apparaît dans la zone du bas et sur le Transcript du bureau. Chaque Workspace garde ses propres variables d'environnement. Pendant un calcul, le titre devient `Workspace *`. Une erreur ouvre le [débogueur](#débogueur-smalltalk).
@@ -201,20 +202,32 @@ La sortie (`Transcript`, `printNl`) apparaît dans la zone du bas et sur le Tran
 
 ## Débogueur Smalltalk
 
-**Présentation** : s'ouvre tout seul quand une évaluation lancée depuis un outil (Workspace, inspecteur, shell) rencontre une erreur non traitée. Il montre la pile des appels (sans la mécanique interne des exceptions), le source de la méthode choisie avec la ligne courante, et ses variables.
+**Présentation** : s'ouvre tout seul quand une évaluation lancée depuis un outil (Workspace, inspecteur, shell) rencontre une erreur non traitée ou un `halt`, ou par « Déboguer » du Workspace (Alt-D : le code démarre arrêté à sa première ligne). Il montre la pile des appels (sans la mécanique interne des exceptions ni celle du débogueur), le source de la méthode choisie avec la ligne courante, ses variables, et en bas une ligne d'évaluation.
 
-**Utilisation** :
+**Utilisation** : le pas à pas avance d'une ligne de source à la fois. Les lettres agissent quand la ligne d'évaluation n'a pas le focus.
 
 | Touche | Action |
 |---|---|
+| s ou F7 | entrer : s'arrête à la ligne suivante, ou dans la méthode (le bloc) appelée |
+| n | passer : ligne suivante de la méthode (ou d'un de ses blocs), sans s'arrêter dans ce qu'elle appelle |
+| f | sortir : jusqu'au retour du cadre choisi |
+| t | jusqu'au curseur : jusqu'à la ligne du curseur, dans le source du cadre choisi |
+| c, F5 ou Ctrl-G | continuer sans pas à pas (la fenêtre se ferme) |
+| r ou Ctrl-R | redémarrer le cadre choisi (ses `ensure:` sont exécutés d'abord) et s'arrêter à sa première ligne |
+| Échap ou fermer la fenêtre | abandonner ; le calcul s'arrête et l'outil affiche l'erreur |
 | Entrée (variables) | inspecter la valeur |
-| Ctrl-G | reprendre (exception reprenable seulement) |
-| Ctrl-R | redémarrer le cadre choisi (ses `ensure:` sont exécutés d'abord) |
-| Échap ou fermer la fenêtre | abandonner ; l'outil affiche l'erreur |
+| Entrée (ligne du bas) | évaluer dans le cadre choisi |
+| Alt-I | inspecter le dernier résultat |
+
+**Évaluer dans un cadre** : `self` est le receveur du cadre ; ses arguments et temporaires sont accessibles par leur nom, comme ceux des méthodes englobantes pour un bloc. Une affectation (`x := 41`) change la variable dans le cadre : le calcul repris l'utilise.
+
+**Depuis une erreur** : entrer, passer et sortir reprennent une exception reprenable et le pas à pas continue juste après elle. Pour une erreur qui ne se reprend pas, le cadre choisi est redémarré.
 
 **Limites** :
 
-- Pas de pas à pas.
+- Un seul calcul suivi pas à pas à la fois.
+- La granularité est la ligne de source : plusieurs instructions sur une même ligne passent d'un coup. Une ligne compte pour la dernière partie de l'instruction lue (un `do: [ … ]` sur plusieurs lignes compte pour la ligne de son `]`).
+- Pendant le pas à pas, le code n'est pas compilé par le JIT des méthodes, et chaque bytecode passe par le piège du pas à pas : « passer » sur un long calcul est lent.
 - Désactivable par `Debugger enabled: false`.
 
 **Types** : une ligne en haut de la fenêtre rappelle ce que le vérificateur disait de l'erreur. Pour un message non compris, elle indique s'il l'avait prévu (« prévu par le vérificateur — Integer ne comprend pas #foo »), sinon le type statique du receveur (« non prévu — receveur x : any — argument non typé »). Pour une autre erreur, elle donne les problèmes de la ligne. Chaque variable affiche son type statique, déclaré ou inféré, avec ⚠ quand sa valeur ne le respecte pas. Dans le source, Alt-T et le survol donnent les types.

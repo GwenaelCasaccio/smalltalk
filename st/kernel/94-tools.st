@@ -137,6 +137,7 @@ Application subclass: Workspace [
     (a name: #printIt label: 'Print it' do: [:w | w printIt]) category: 'Exécution'.
     (a name: #inspectIt label: 'Inspect it' do: [:w | w inspectIt]) category: 'Exécution'.
     (a name: #profileIt label: 'Profile it' do: [:w | w profileIt]) category: 'Exécution'.
+    (a name: #debugIt label: 'Déboguer' do: [:w | w debugIt]) category: 'Exécution'.
     ((a name: #interrupt label: 'Interrompre' do: [:w | w interrupt]) category: 'Exécution'; yourself) enabled: [:w | w isRunning].
     (a name: #browseClass label: 'Navigateur de la classe' do: [:w | w editor codeNavigation: 98]) category: 'Code'; shortcutText: 'Ctrl-B'.
     (a name: #implementors label: 'Implementors' do: [:w | w editor codeNavigation: 109]) category: 'Code'; shortcutText: 'Ctrl-M'.
@@ -146,7 +147,7 @@ Application subclass: Workspace [
   ]
   Workspace class >> defineKeys: k [
     super defineKeys: k.
-    #(#('Ctrl-D' #doIt) #('Ctrl-P' #printIt) #('Ctrl-O' #inspectIt) #('Alt-I' #inspectIt) #('Alt-P' #profileIt)
+    #(#('Ctrl-D' #doIt) #('Ctrl-P' #printIt) #('Ctrl-O' #inspectIt) #('Alt-I' #inspectIt) #('Alt-P' #profileIt) #('Alt-D' #debugIt)
       #('Ctrl-C' #interrupt)) do: [:p | k bind: (p at: 1) to: (p at: 2)]
   ]
   start [ self openIn: desktop text: '' ]
@@ -222,6 +223,12 @@ Application subclass: Workspace [
   inspectIt [ self evaluate: [:r | (r at: 1) ifTrue: [Inspector inspect: (r at: 2) in: desktop]] ]
   "évalue la sélection (ou la ligne) sous le profileur : rapport dans la sortie, profil ouvert dans
    la visionneuse du bureau (ProfileViewer, 95-profiletool.st) s'il y en a une"
+  "Déboguer : le texte démarre arrêté à sa première ligne dans le débogueur (99-debugger.st)"
+  debugIt [
+    self
+      evaluate: [:r | ]
+      transform: [:s | '(Smalltalk at: #Debugger) debug: [' , s , (String with: (Character value: 10)) , ']']
+  ]
   profileIt [
     self
       evaluate: [:r | (r at: 1) ifTrue: [self showProfile: (r at: 2)]]

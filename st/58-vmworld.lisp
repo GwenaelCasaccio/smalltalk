@@ -426,6 +426,7 @@
 (define (run-prim10! n argc)
   (cond
     ((and (>= n 286) (<= n 290)) (weak-prim! n argc))
+    ((and (>= n 292) (<= n 296)) (step-prim! n argc))
     ((= n 291)
      ; VmWorld class>>primLink: a with: b : lien direct entre deux enfants (VM_LINK) → 'pa pb', ou nil
      (let ((a (arg! argc 1)) (b (arg! argc 2)))

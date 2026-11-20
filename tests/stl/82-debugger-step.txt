@@ -1,0 +1,13 @@
+13
+('DsProbe>>run 3' 'DsProbe>>run 4' 'DsProbe>>double: 3' 'DsProbe>>double: 4' 'DsProbe>>run 4' 'DsProbe>>run 5' 'DsProbe>>run 6' )
+13
+('DsProbe>>run 3' 'DsProbe>>run 4' 'DsProbe>>run 5' 'DsProbe>>run 6' )
+13
+('DsProbe>>run 3' 'DsProbe>>run 4' 'DsProbe>>double: 3' 'DsProbe>>run 4' 'DsProbe>>run 5' 'DsProbe>>run 6' )
+3
+('DsProbe>>loop 3' 'DsProbe>>loop 4' 'DsProbe>>loop 6' '[] dans DsProbe>>loop 5' '[] dans DsProbe>>loop 6' '[] dans DsProbe>>loop 5' '[] dans DsProbe>>loop 6' 'DsProbe>>loop 7' )
+13
+('DsProbe>>run 3' 'DsProbe>>run 6' )
+13
+1000
+4

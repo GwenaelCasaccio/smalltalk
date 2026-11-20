@@ -572,7 +572,9 @@ fn the_debugger_restarts_a_frame() {
     now.extend(typed("N := N + 1. N < 2 ifTrue: [self error: 'pas encore']. N * 10"));
     now.push(ctrl('p'));
     let mut vm = make_vm(&[Step::Gui], now, 100, 24);
+    // Ctrl-R redémarre le cadre et s'arrête à sa première ligne ; c continue
     vm.feed_keys_at(30_000_000, [ctrl('r')]);
+    vm.feed_keys_at(35_000_000, typed("c"));
     vm.feed_keys_at(40_000_000, [ctrl('q')]);
     vm.run().unwrap();
     let mut t = Term::new(100, 24);
@@ -580,6 +582,76 @@ fn the_debugger_restarts_a_frame() {
     let s = show(&t.last_alt.unwrap());
     assert!(!s.contains("Débogueur"), "{s}");
     assert!(s.contains("N * 10 20"), "{s}");
+}
+
+#[test]
+fn the_debugger_steps_through_a_do_it_and_evaluates_in_its_frame() {
+    // Déboguer (Alt-D) : le do-it démarre arrêté à sa première ligne ; n passe une ligne ; la
+    // ligne d'évaluation lit les temporaires du cadre ; c continue (la fenêtre se ferme)
+    let mut now = tool('W');
+    now.extend(typed("| a b |"));
+    now.push(KEY_ENTER);
+    now.extend(typed("a := 3."));
+    now.push(KEY_ENTER);
+    now.extend(typed("b := a * 2."));
+    now.push(KEY_ENTER);
+    now.extend(typed("DbgStepResult := a + b"));
+    now.push(alt('a'));
+    now.push(alt('d'));
+    let shot = |vm: &mut vm::Vm, cols, rows| {
+        let mut t = Term::new(cols, rows);
+        t.feed(&vm.text());
+        show(&t.last_alt.unwrap())
+    };
+    let mut vm = make_vm(&[Step::Gui], now.clone(), 110, 32);
+    vm.feed_keys_at(30_000_000, [ctrl('q')]);
+    vm.run().unwrap();
+    let s = shot(&mut vm, 110, 32);
+    assert!(s.contains("Débogueur (pas à pas)"), "{s}");
+    assert!(s.contains("Arrêté :") && s.contains("ligne 2"), "{s}");
+    // deux lignes plus loin, puis une évaluation dans le cadre, puis continuer
+    let mut vm = make_vm(&[Step::Gui], now, 110, 32);
+    vm.feed_keys_at(30_000_000, typed("n"));
+    vm.feed_keys_at(35_000_000, typed("n"));
+    let mut ev = vec![alt('x')];
+    ev.extend(typed("Évaluer"));
+    ev.push(KEY_ENTER);
+    vm.feed_keys_at(40_000_000, ev);
+    vm.feed_keys_at(45_000_000, typed("a * 100 + b"));
+    vm.feed_keys_at(46_000_000, [KEY_ENTER]);
+    vm.feed_keys_at(50_000_000, [ctrl('q')]);
+    vm.run().unwrap();
+    let s = shot(&mut vm, 110, 32);
+    assert!(s.contains("ligne 4"), "{s}");
+    assert!(s.contains("> a * 100 + b") && s.contains("306"), "{s}");
+    assert!(!s.contains("Debugger class>>debug:") && !s.contains("ensure:"), "{s}");
+}
+
+#[test]
+fn halt_opens_the_debugger_and_an_assignment_changes_the_frame() {
+    // un halt dans un do-it : le débogueur s'ouvre ; x := 41 dans la ligne d'évaluation change le
+    // cadre ; c continue : le calcul reprend après le halt avec la nouvelle valeur
+    let mut now = tool('W');
+    now.extend(typed("| x | x := 1. self halt. DbgHaltResult := x + 1"));
+    now.push(ctrl('d'));
+    let mut vm = make_vm(
+        &[Step::Gui, Step::Load("Eval [ (Smalltalk at: #DbgHaltResult) printNl ]".into())],
+        now,
+        110,
+        32,
+    );
+    let mut ev = vec![alt('x')];
+    ev.extend(typed("Évaluer"));
+    ev.push(KEY_ENTER);
+    vm.feed_keys_at(30_000_000, ev);
+    vm.feed_keys_at(35_000_000, typed("x := 41"));
+    vm.feed_keys_at(36_000_000, [KEY_ENTER]);
+    vm.feed_keys_at(40_000_000, [KEY_TAB]);
+    vm.feed_keys_at(41_000_000, [ctrl('g')]);
+    vm.feed_keys_at(50_000_000, [ctrl('q')]);
+    vm.run().unwrap();
+    let out = String::from_utf8_lossy(&vm.text()).into_owned();
+    assert!(out.trim_end().ends_with("42"), "{}", &out[out.len().saturating_sub(300)..]);
 }
 
 #[test]

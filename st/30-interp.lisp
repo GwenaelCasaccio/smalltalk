@@ -28,7 +28,9 @@
     (set! ip-code (+ (oop-at m m-code) 24))
     (set! ip-lits (oop-at m m-lits))
     ; méthode compilée (31-stjit, jitState < -1) : voir stjit-enter! (petite fonction : inlinée)
-    (if (< (oop-at m m-jit) -1) (stjit-enter! m))))
+    (if (< (oop-at m m-jit) -1) (stjit-enter! m))
+    ; processus suivi par le débogueur (59-step) : chaque bytecode passe par le piège du pas à pas
+    (if (and step-proc (= ip-proc step-proc)) (set! ip-code step-trap))))
 
 (define (ctx-save!)
   (ctx-at-put! ip-ctx c-pc (st-int ip-pc))
@@ -150,7 +152,8 @@
   (let ((meta (load (+ c 16))))
     ; seulement un contexte jeune : un contexte de l'ancien tas (eden débordé) a sa marque du GC
     ; incrémental et reste mémorisé ; ctx-alloc réécrit la méta
-    (if (and (= (& meta meta-escaped) 0) (= (load c) cls-context) (>= c nur-lo) (< c nur-hi))
+    ; pas pendant le pas à pas (59-step : il compare des contextes)
+    (if (and (= (& meta meta-escaped) 0) (= step-proc 0) (= (load c) cls-context) (>= c nur-lo) (< c nur-hi))
         (let ((n (>> meta 8)))
           (if (< n ctx-free-max)
               (let ((h (aref ctx-free n)))

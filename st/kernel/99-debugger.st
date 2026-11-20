@@ -1,9 +1,15 @@
 "Débogueur du bureau. Une erreur non traitée dans un calcul d'outil (do-it du Workspace, ligne de
- l'Inspector, commande du Shell : ToolEval) ouvre une fenêtre sur la pile du processus de calcul,
- qui reste suspendu dans le handler (ses cadres restent vivants) : pile, source du cadre choisi avec
- la ligne courante sélectionnée, variables (receveur, arguments, temporaires ; Entrée = inspecter).
- Actions : Ctrl-G reprendre (exception reprenable), Ctrl-R redémarrer le cadre choisi, Échap ou
- fermeture de la fenêtre = abandonner (l'outil affiche l'erreur comme avant)."
+ l'Inspector, commande du Shell : ToolEval), un halt, ou « Déboguer » du Workspace (Alt-D : le do-it
+ démarre arrêté à sa première ligne) ouvrent une fenêtre sur la pile du processus de calcul, qui
+ reste arrêté (ses cadres restent vivants) : pile, source du cadre choisi avec sa ligne,
+ variables (Entrée = inspecter), ligne d'évaluation dans le cadre choisi (self, arguments et
+ temporaires, du cadre et des cadres englobants d'un bloc ; une affectation change le cadre).
+ Pas à pas (une ligne de source à la fois ; touches actives hors de la ligne d'évaluation) :
+ s / F7 entrer, n passer, f sortir du cadre choisi, t jusqu'à la ligne du curseur (dans la source
+ du cadre choisi), c / F5 / Ctrl-G continuer, r / Ctrl-R redémarrer le cadre choisi (arrêt à sa
+ première ligne), Échap abandonner (le calcul s'arrête : DebugAbandon). Depuis une erreur : une
+ exception reprenable est reprise et le pas à pas continue après elle ; sinon le cadre est
+ redémarré. Mécanique : 59-step.lisp (un processus suivi à la fois), DebugSession."
 
 CompiledMethod extend [
   lines [ ^lines ]
@@ -22,6 +28,7 @@ Context extend [
   pc [ ^pc ]
   outer [ ^outer ]
   tempAt: i [ ^self basicAt: i ]
+  tempAt: i put: v [ ^self basicAt: i put: v ]
   isBlockContext [ ^method selector isNil ]
   "le contexte de la méthode qui contient ce bloc (lui-même pour une méthode)"
   homeContext [
@@ -68,7 +75,7 @@ Exception extend [
     r := OrderedCollection new.
     c := signalCtx.
     [c notNil and: [c receiver == self]] whileTrue: [c := c sender].
-    (c notNil and: [(#(#error: #doesNotUnderstand:) includes: c method selector) and: [c method methodClass == Object]])
+    (c notNil and: [(#(#error: #doesNotUnderstand: #halt) includes: c method selector) and: [c method methodClass == Object]])
       ifTrue: [c := c sender].
     [c notNil] whileTrue: [
       r add: c.
@@ -84,40 +91,166 @@ Exception extend [
   ]
 ]
 
+Error subclass: DebugAbandon [ description [ ^'débogage abandonné' ] ]
+
+"halt : arrêt dans le débogueur (reprenable : le pas à pas continue après lui) ; sans débogueur
+ (pas de bureau, ou dans le processus de l'interface) : l'erreur d'avant"
+Exception subclass: Halt [
+  description [ ^'halt' ]
+  isResumable [ ^true ]
+  defaultAction [
+    Debugger canDebug ifFalse: [^self error: 'halt called'].
+    (Debugger handle: self) == #abandon ifTrue: [^DebugAbandon new signal].
+    ^nil
+  ]
+]
+Object extend [ halt [ ^Halt new signal ] ]
+
+"pas à pas : primitives de 59-step.lisp ; évaluation dans un cadre"
+Object subclass: DebugSession [
+  DebugSession class >> primStopBlock: aBlock [ <primitive: 292> ^nil ]
+  DebugSession class >> primStep: mode context: ctx floor: floorCtx flags: f [ <primitive: 293> ^false ]
+  DebugSession class >> primRunTo: line method: aMethod floor: floorCtx [ <primitive: 294> ^false ]
+  DebugSession class >> primStopContext [ <primitive: 295> ^nil ]
+  DebugSession class >> primStepOff [ <primitive: 296> ^0 ]
+  "bloc injecté dans le processus arrêté (son débogueur attend la commande suivante)"
+  DebugSession class >> install [ self primStopBlock: [DebugSession stopped] ]
+  DebugSession class >> stopped [
+    | d |
+    d := Processor activeProcess environment at: #debugger ifAbsent: [nil].
+    d isNil ifTrue: [^nil].
+    ^d stoppedAt: self primStopContext
+  ]
+  "variables visibles depuis un cadre : {nom. contexte. rang} (le cadre, puis les cadres
+   englobants d'un bloc ; un nom déjà vu masque le suivant)"
+  DebugSession class >> bindingsOf: aContext [
+    | r seen c names n |
+    r := OrderedCollection new.
+    seen := Set new.
+    c := aContext.
+    [c notNil] whileTrue: [
+      names := c method tempNames.
+      n := c method numArgs + c method numTemps.
+      1 to: n do: [:i | | nm |
+        nm := (names notNil and: [i <= names size]) ifTrue: [names at: i] ifFalse: ['t' , i printString].
+        (seen includes: nm) ifFalse: [seen add: nm. r add: {nm. c. i}]].
+      c := c isBlockContext ifTrue: [c outer] ifFalse: [nil]].
+    ^r
+  ]
+  "évalue aString dans aContext : self = son receveur, ses variables lisibles et modifiables
+   (une affectation change le cadre) ; rend #(réussi valeur sortie), comme ToolEval"
+  DebugSession class >> evaluate: aString in: aContext [
+    | binds vals code r ok out |
+    binds := self bindingsOf: aContext.
+    vals := (binds collect: [:b | (b at: 2) tempAt: (b at: 3)]) asArray.
+    code := WriteStream on: (String new: aString size + 200).
+    code nextPutAll: '| zzDebugVals zzDebugResult'.
+    binds do: [:b | code space; nextPutAll: (b at: 1)].
+    code nextPutAll: ' | zzDebugVals := Processor activeProcess environment at: #debugValues. '.
+    binds doWithIndex: [:b :i | code nextPutAll: (b at: 1); nextPutAll: ' := zzDebugVals at: '; print: i; nextPutAll: '. '].
+    code nextPutAll: 'zzDebugResult := ['; nextPutAll: aString; nextPutAll: (String with: (Character value: 10)); nextPutAll: '] value. '.
+    binds doWithIndex: [:b :i | code nextPutAll: 'zzDebugVals at: '; print: i; nextPutAll: ' put: '; nextPutAll: (b at: 1); nextPutAll: '. '].
+    code nextPutAll: 'zzDebugResult'.
+    Processor activeProcess environment at: #debugValues put: vals copy.
+    ok := true.
+    out := Transcript capture: [
+      r := [Compiler evaluate: code contents for: aContext receiver] on: Error do: [:e | ok := false. e messageText]].
+    ok ifTrue: [| now |
+      now := Processor activeProcess environment at: #debugValues.
+      binds doWithIndex: [:b :i | (now at: i) == (vals at: i) ifFalse: [(b at: 2) tempAt: (b at: 3) put: (now at: i)]]].
+    ^Array with: ok with: r with: out withoutAnsi
+  ]
+]
+Eval [ DebugSession install ]
+
 Application subclass: Debugger [
-  | window exception frames stackList sourceView varList action done analysis maps frameTypes |
+  | window exception frames stackList sourceView varList action done analysis maps frameTypes
+    debugged floor waiting stopped closed input results lastValue timer |
   Enabled := true.
   Debugger class >> enabled [ ^Enabled ]
   Debugger class >> enabled: aBoolean [ Enabled := aBoolean ]
   Debugger class >> appName [ ^'Débogueur' ]
-  Debugger class >> appDescription [ ^'pile, source et variables d''une erreur d''un calcul' ]
+  Debugger class >> appDescription [ ^'pile, source et variables d''un calcul arrêté ; pas à pas, évaluation' ]
   Debugger class >> appCategory [ ^'Développement' ]
   Debugger class >> defineActions: a [
+    | when |
     super defineActions: a.
-    (a name: #proceed label: 'Reprendre' do: [:d | d proceed]) category: 'Exécution'.
-    (a name: #restart label: 'Redémarrer le cadre' do: [:d | d restart]) category: 'Exécution'.
+    when := [:d | d isWaiting].
+    #(#(#stepInto 'Entrer (pas à pas)') #(#stepOver 'Passer') #(#stepOut 'Sortir du cadre')
+      #(#runToCursor 'Jusqu''au curseur') #(#proceed 'Continuer') #(#restart 'Redémarrer le cadre'))
+      do: [:p | ((a name: (p at: 1) label: (p at: 2) do: [:d | d perform: (p at: 1)]) category: 'Exécution'; yourself) enabled: when].
     (a name: #abandon label: 'Abandonner' do: [:d | d abandon]) category: 'Exécution'.
-    (a name: #inspectException label: 'Inspecter l''exception' do: [:d | Inspector inspect: d exception in: d desktop])
-      category: 'Exécution'
+    (a name: #evaluateFocus label: 'Évaluer dans le cadre…' do: [:d | d window focusView: d input]) category: 'Exécution'.
+    ((a name: #inspectResult label: 'Inspecter le résultat' do: [:d | d inspectResult]) category: 'Exécution'; yourself)
+      enabled: [:d | d lastValue notNil].
+    ((a name: #inspectException label: 'Inspecter l''exception' do: [:d | Inspector inspect: d exception in: d desktop])
+      category: 'Exécution'; yourself) enabled: [:d | d exception notNil].
+    "lettres : seulement hors de la ligne d'évaluation"
+    #(#(#keyInto #stepInto) #(#keyOver #stepOver) #(#keyOut #stepOut) #(#keyCursor #runToCursor) #(#keyProceed #proceed) #(#keyRestart #restart))
+      do: [:p | ((a name: (p at: 1) label: '' do: [:d | d perform: (p at: 2)]) category: #hidden; yourself)
+        enabled: [:d | d isWaiting and: [d window focusView ~~ d input]]]
   ]
   Debugger class >> defineKeys: k [
     super defineKeys: k.
-    #(#('Ctrl-G' #proceed) #('Ctrl-R' #restart) #('Escape' #abandon)) do: [:p | k bind: (p at: 1) to: (p at: 2)]
+    #(#('Ctrl-G' #proceed) #('Ctrl-R' #restart) #('Escape' #abandon) #('F5' #proceed) #('F7' #stepInto)
+      #('s' #keyInto) #('n' #keyOver) #('f' #keyOut) #('t' #keyCursor) #('c' #keyProceed) #('r' #keyRestart)
+      #('Alt-I' #inspectResult))
+      do: [:p | k bind: (p at: 1) to: (p at: 2)]
   ]
-  "appelé par le handler d'erreur d'un outil, dans le processus de calcul : ouvre le débogueur si le
-   bureau tourne, attend le choix ; ne revient que pour abandonner (#abandon)"
+  "un débogueur est possible : le bureau tourne et l'on n'est pas dans son interface"
+  Debugger class >> canDebug [ ^Enabled and: [Desktop current notNil and: [Desktop current isUIProcess not]] ]
+  "débogueur du processus actif (le même pour tout un calcul : un pas à pas, puis une erreur…)"
+  Debugger class >> forActiveProcess [
+    | d env |
+    env := Processor activeProcess environment.
+    d := env at: #debugger ifAbsent: [nil].
+    (d isNil or: [d isClosed]) ifTrue: [
+      d := self new setDesktop: Desktop current process: Processor activeProcess.
+      env at: #debugger put: d].
+    ^d
+  ]
+  "appelé par le handler d'erreur d'un outil (ou par Halt), dans le processus de calcul : ouvre le
+   débogueur si le bureau tourne, attend le choix ; ne revient que pour abandonner (#abandon)"
   Debugger class >> handle: anException [
     | d |
-    (Enabled and: [Desktop current notNil and: [Desktop current isUIProcess not]]) ifFalse: [^#abandon].
-    d := self new setException: anException desktop: Desktop current.
+    (anException isKindOf: DebugAbandon) ifTrue: [^#abandon].
+    self canDebug ifFalse: [^#abandon].
+    d := self forActiveProcess.
+    d setException: anException.
     ^d run
   ]
-  setException: anException desktop: aDesktop [
-    exception := anException.
+  "Déboguer : aBlock démarre arrêté à sa première ligne ; rend sa valeur"
+  Debugger class >> debug: aBlock [
+    | d home r |
+    self canDebug ifFalse: [^aBlock value].
+    d := self forActiveProcess.
+    d setFloor: self primContext.
+    home := (aBlock instVarAt: 1) homeContext method.
+    DebugSession primRunTo: (aBlock method lineAt: 0) method: home floor: self primContext.
+    "appel direct (ce cadre est le plancher : la pile montrée s'arrête au bloc) ; abandon : la
+     fenêtre est fermée avant DebugAbandon ; erreur : par le débogueur de l'erreur"
+    r := aBlock value.
+    d sessionEnded.
+    ^r
+  ]
+  setDesktop: aDesktop process: aProcess [
     "rattaché au bureau à l'ouverture de la fenêtre (processus de l'interface)"
     desktop := aDesktop.
+    debugged := aProcess.
+    done := Semaphore new.
+    waiting := false. closed := false. stopped := false
+  ]
+  setFloor: aContext [ floor := aContext ]
+  "ancienne forme (tests)"
+  setException: anException desktop: aDesktop [
+    self setDesktop: aDesktop process: Processor activeProcess.
+    ^self setException: anException
+  ]
+  setException: anException [
+    exception := anException.
     frames := anException debugFrames.
-    done := Semaphore new
+    stopped := false.
+    floor := frames isEmpty ifTrue: [nil] ifFalse: [frames last sender ifNil: [frames last]]
   ]
   exception [ ^exception ]
   frames [ ^frames ]
@@ -125,8 +258,14 @@ Application subclass: Debugger [
   stackList [ ^stackList ]
   sourceView [ ^sourceView ]
   varList [ ^varList ]
-  selectedFrame [ ^stackList selectedItem ]
+  input [ ^input ]
+  results [ ^results ]
+  lastValue [ ^lastValue ]
+  selectedFrame [ ^stackList isNil ifTrue: [nil] ifFalse: [stackList selectedItem] ]
   analysis [ ^analysis ]
+  isWaiting [ ^waiting == true ]
+  isClosed [ ^closed == true ]
+  isStopped [ ^stopped == true ]
 
   "--- types : carte du source d'un cadre (méthode englobante ; do-it), gardée par méthode"
   typeMapFor: aContext [
@@ -189,35 +328,134 @@ Application subclass: Debugger [
     map declarations do: [:sp | frameTypes at: sp name put: sp type]
   ]
 
+  "--- dans le processus débogué"
+  "erreur (ou halt)"
   run [
+    | a |
     self attachTo: desktop.
-    self sync: [self open].
-    [done wait] ifCurtailed: [desktop defer: [desktop close: window]].
-    desktop syncUI: [desktop close: window].
-    action == #proceed ifTrue: [^exception resume: nil].
-    (action isKindOf: Context) ifTrue: [^exception restartFrom: action].
+    self sync: [window isNil ifTrue: [self open] ifFalse: [self refresh]].
+    a := self waitAction.
+    a == #proceed ifTrue: [self close. ^self resumeException].
+    (a isKindOf: Array) ifTrue: [^self resumeStepping: a].
+    self close.
     ^#abandon
   ]
+  "pas à pas depuis l'erreur : reprise si elle est reprenable, sinon le cadre est redémarré"
+  resumeStepping: a [
+    | frame |
+    frame := (a at: 3) ifNil: [frames isEmpty ifTrue: [nil] ifFalse: [frames first]].
+    frame isNil ifTrue: [self close. ^#abandon].
+    self running.
+    ((a at: 1) == #restart or: [exception isResumable not]) ifTrue: [
+      DebugSession primStep: 1 context: frame floor: floor flags: 3.
+      ^exception restartFrom: frame].
+    (a at: 1) == #runTo
+      ifTrue: [DebugSession primRunTo: (a at: 4) method: (a at: 2) floor: floor]
+      ifFalse: [DebugSession primStep: (a at: 2) context: frame floor: floor flags: 1].
+    ^self resumeException
+  ]
+  "reprise : par le gestionnaire (on:do: d'un outil) ; sans gestionnaire (Halt : defaultAction),
+   en rendant la main à defaultAction"
+  resumeException [
+    exception handlerContext isNil ifTrue: [^#proceed].
+    ^exception resume: nil
+  ]
+  "arrêt du pas à pas (bloc injecté au-dessus de aContext)"
+  stoppedAt: aContext [
+    | a frame |
+    self isClosed ifTrue: [^nil].
+    exception := nil.
+    stopped := true.
+    frames := self framesFrom: aContext.
+    self attachTo: desktop.
+    self sync: [window isNil ifTrue: [self open] ifFalse: [self refresh]].
+    a := self waitAction.
+    stopped := false.
+    a == #proceed ifTrue: [self close. ^nil].
+    a == #abandon ifTrue: [self close. ^DebugAbandon new signal].
+    frame := a at: 3.
+    self running.
+    (a at: 1) == #restart ifTrue: [
+      DebugSession primStep: 1 context: frame floor: floor flags: 3.
+      self primContext runUnwindBlocksTo: frame.
+      ^frame primRestart].
+    (a at: 1) == #runTo ifTrue: [^DebugSession primRunTo: (a at: 4) method: (a at: 2) floor: floor].
+    ^DebugSession primStep: (a at: 2) context: frame floor: floor flags: 1
+  ]
+  "le calcul de Déboguer est fini"
+  sessionEnded [ DebugSession primStepOff. self close ]
+  framesFrom: aContext [
+    | r c |
+    r := OrderedCollection new.
+    c := aContext.
+    [c notNil and: [c ~~ floor]] whileTrue: [r add: c. c := c sender].
+    ^r
+  ]
+  waitAction [
+    action := nil.
+    waiting := true.
+    done wait.
+    waiting := false.
+    ^action
+  ]
+  running [ self post: [self showRunning] ]
+  close [
+    closed := true.
+    window isNil ifFalse: [| w | w := window. desktop syncUI: [desktop close: w]].
+    Processor activeProcess environment removeKey: #debugger ifAbsent: [nil]
+  ]
+
   "--- choix (dans l'interface)"
-  finish: anAction [ action isNil ifTrue: [action := anAction. done signal] ]
+  finish: anAction [ (waiting and: [action isNil]) ifTrue: [action := anAction. done signal] ]
   proceed [
-    exception isResumable ifFalse: [^desktop message: 'Cette exception ne peut pas être reprise'].
+    (exception notNil and: [exception isResumable not]) ifTrue: [^desktop message: 'Cette exception ne peut pas être reprise'].
     self finish: #proceed
+  ]
+  step: mode [ self finish: {#step. mode. self selectedFrame} ]
+  stepInto [ self step: 1 ]
+  stepOver [ self step: 2 ]
+  stepOut [ self step: 3 ]
+  runToCursor [
+    | f |
+    f := self selectedFrame.
+    f isNil ifTrue: [^self].
+    self finish: {#runTo. f homeContext method. f. sourceView row + 1}
   ]
   restart [
     | f |
     f := self selectedFrame.
     f isNil ifTrue: [^self].
-    self finish: f
+    self finish: {#restart. 1. f}
   ]
-  abandon [ self finish: #abandon ]
+  abandon [
+    waiting ifTrue: [^self finish: #abandon].
+    "rien n'attend (calcul en cours) : la fenêtre se ferme, le calcul continue sans débogueur"
+    closed := true.
+    DebugSession primStepOff.
+    window isNil ifFalse: [desktop close: window]
+  ]
+  "évaluation dans le cadre choisi (calcul à part : le processus débogué reste arrêté)"
+  evaluate: aString [
+    | f |
+    f := self selectedFrame.
+    f isNil ifTrue: [^desktop message: 'Pas de cadre'].
+    ToolJob run: [DebugSession evaluate: aString in: f] in: desktop then: [:r |
+      results appendLine: '> ' , aString.
+      (r at: 3) isEmpty ifFalse: [results appendLine: (r at: 3)].
+      (r at: 1)
+        ifTrue: [lastValue := r at: 2. results appendLine: (ToolEval print: (r at: 2) max: 2000)]
+        ifFalse: [results appendLine: 'Erreur : ' , (r at: 2)].
+      results keepLast: 300.
+      self showFrame: f]
+  ]
+  inspectResult [ lastValue isNil ifFalse: [Inspector inspect: lastValue in: desktop] ]
 
   "--- fenêtre"
   open [
     | bottom split |
     self attachTo: desktop.
     stackList := ListView new.
-    stackList displayBlock: [:c | c label].
+    stackList displayBlock: [:c | c label , ' ligne ' , (self lineOf: c) printString].
     stackList onSelect: [:c | self showFrame: c].
     sourceView := TextView new.
     sourceView readOnly: true.
@@ -228,23 +466,49 @@ Application subclass: Debugger [
     analysis := Label text: ''.
     analysis attr: Theme current accent.
     varList onOpen: [:a | Inspector inspect: a value in: desktop].
+    results := TextView new.
+    results readOnly: true.
+    input := LineInput new.
+    input onAccept: [:src | self evaluate: src].
     bottom := SplitView horizontal: (Array with: sourceView with: varList).
     bottom weights: #(3 2).
-    split := SplitView vertical: (Array with: analysis with: stackList with: bottom).
-    split weights: #(-1 1 2).
-    window := self open: split title: 'Débogueur : ' , exception messageText.
-    window onClose: [:w | self finish: #abandon].
+    split := SplitView vertical: {analysis. stackList. bottom. results. input}.
+    split weights: #(-1 2 3 -2 -1).
+    window := self open: split title: 'Débogueur'.
+    window onClose: [:w | closed := true. self finish: #abandon. waiting ifFalse: [DebugSession primStepOff]].
     window menuBlock: [self contextMenuEntries].
-    stackList items: frames.
-    analysis text: ([self typeAnalysis] on: Error do: [:e | '']).
-    frames isEmpty ifFalse: [stackList selection: 1].
+    "calcul fini sans nouvel arrêt (pas à pas sorti du calcul, ou continué) : la fenêtre se ferme"
+    (desktop isRunning and: [debugged notNil]) ifTrue: [
+      timer := desktop every: 300 do: [:t | (window notNil and: [debugged isTerminated]) ifTrue: [closed := true. desktop close: window]].
+      timer owner: window].
+    self refresh.
     window focusView: stackList
+  ]
+  refresh [
+    window title: (exception isNil
+      ifTrue: ['Débogueur (pas à pas)']
+      ifFalse: ['Débogueur : ' , exception messageText]).
+    stackList items: frames.
+    analysis text: (exception isNil
+      ifTrue: [frames isEmpty ifTrue: [''] ifFalse: ['Arrêté : ' , frames first label , ' ligne ' , (self lineOf: frames first) printString ,
+        ' — s entrer · n passer · f sortir · t curseur · c continuer · r redémarrer']]
+      ifFalse: [[self typeAnalysis] on: Error do: [:e | '']]).
+    frames isEmpty ifFalse: [stackList selection: 1]
+  ]
+  showRunning [
+    window isNil ifTrue: [^self].
+    analysis text: 'En cours…'
+  ]
+  "ligne du cadre : pour le cadre arrêté du pas à pas, celle du prochain bytecode"
+  lineOf: aContext [
+    (stopped and: [frames notEmpty and: [aContext == frames first]]) ifTrue: [^aContext method lineAt: aContext pc].
+    ^aContext currentLine
   ]
   showFrame: aContext [
     | line |
     aContext isNil ifTrue: [^self].
     sourceView text: aContext sourceString.
-    line := aContext currentLine.
+    line := self lineOf: aContext.
     (line between: 1 and: sourceView lineCount) ifTrue: [
       sourceView row: line - 1 col: 0.
       sourceView startSelection.
