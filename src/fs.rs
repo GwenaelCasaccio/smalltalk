@@ -212,12 +212,15 @@ pub const INSTR_COUNT: u64 = 74;
 /// la fin d'une exécution sans erreur (`Vm::exit_status` ; `st --test`). Traitée par la VM.
 pub const EXIT_STATUS: u64 = 75;
 /// VM enfants (plan des conteneurs en VM, étape 2 ; traitées par la VM, `vm::children`) :
-/// `VM_SPAWN` (`p1` = `fin début-de-pile [début fin]…`) = fork de la VM : l'enfant est une copie
+/// `VM_SPAWN` (`p1` = `[native] [limit=N] [nospawn] [nonative] fin début-de-pile [début fin]…`)
+/// = fork de la VM : l'enfant est une copie
 /// exacte (mémoire `[0, fin)` sauf les zones sautées, pile `[début-de-pile, 8 sp)`, registres,
 /// code, interruptions, horloge) qui revient du même `Sys` avec 0 ; le parent reçoit son numéro
 /// (≥ 1), `-EINVAL` si les zones sont fausses. L'enfant n'a ni terminal, ni système de fichiers,
 /// ni signaux ; ses VM tournent par tranches dans `run`/`run_slice` de leur parent (imbriquées :
-/// un enfant peut en créer d'autres).
+/// un enfant peut en créer d'autres), ou seules dans leur fil (`native`). `limit=N` : l'enfant
+/// meurt au-delà de N instructions (vérifié à chaque tranche) ; `nospawn` / `nonative` : il ne
+/// peut pas créer d'enfant / d'enfant natif (`-EPERM`), ni ses descendants.
 pub const VM_SPAWN: u64 = 76;
 /// `p1` = numéro de l'enfant (0 = le parent), `p2` = message (octets) : mis dans sa boîte, vecteur
 /// `JOBS_VECTOR` levé chez le destinataire (enfant tout de suite ; parent à la fin de la tranche
@@ -394,6 +397,7 @@ pub const JOBS_VECTOR: u64 = 19;
 /// propre à chaque processus Smalltalk) ; le répertoire n'est pas vérifié ici.
 pub const EXEC_DIR: u64 = 36;
 
+pub const EPERM: i64 = 1;
 pub const ENOENT: i64 = 2;
 pub const ESRCH: i64 = 3;
 pub const EIO: i64 = 5;

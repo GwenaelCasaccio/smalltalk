@@ -355,3 +355,52 @@ fn a_native_child_runs_without_its_parent() {
     // fini (4) avec des messages (16), puis la somme
     assert_eq!(m.output(), &[20, 19_999_900_000]);
 }
+
+#[test]
+fn spawn_options_limit_and_withhold_capabilities() {
+    let spawn_with = |opts: &str| {
+        format!(
+            "(define (spawn-opts o) (let ((b (sb-new))) (sb-puts! b o) (sb-putc! b 32) (sb-uint! b (heap-end)) (sb-putc! b 32) (sb-uint! b (heap-end)) (sys 76 (sb-str b) (sb-len b) 0 0)))
+(define id (spawn-opts \"{opts}\"))"
+        )
+    };
+    // budget d'instructions : l'enfant qui boucle meurt
+    for place in ["", "native "] {
+        let out = check_outputs(&format!(
+            "{}
+(if (= id 0) (while 1 0) (begin (while (= (& (vm-state id) 1) 1) (idle 1000)) (print (vm-state id))))",
+            spawn_with(&format!("{place}limit=100000"))
+        ));
+        assert_eq!(out, vec![8], "{place}");
+    }
+    // nospawn : ni l'enfant ni ses descendants ne créent d'enfant ; nonative : pas d'enfant natif
+    let out = check_outputs(&format!(
+        "{}
+(if (= id 0) (send-int 0 (vm-spawn)) (print (recv-int id)))",
+        spawn_with("nospawn")
+    ));
+    assert_eq!(out, vec![-1]);
+    let out = check_outputs(&format!(
+        "{}
+(if (= id 0)
+    (let ((g (vm-spawn)))
+      (if (= g 0) (send-int 0 (vm-spawn-native)) (send-int 0 (recv-int g))))
+    (print (recv-int id)))",
+        spawn_with("nonative")
+    ));
+    assert_eq!(out, vec![-1]);
+    assert_eq!(
+        check_outputs("(print (let ((b (sb-new))) (sb-puts! b \"limit=x 0 0\") (sys 76 (sb-str b) (sb-len b) 0 0)))"),
+        vec![-22]
+    );
+}
+
+/// Sorties seulement (interprété et JIT), sans exiger les mêmes comptes d'instructions.
+fn check_outputs(src: &str) -> Vec<i64> {
+    let a = ran(src, false, false);
+    let b = ran(src, true, false);
+    assert_eq!(a.result, Ok(()));
+    assert_eq!(b.result, Ok(()));
+    assert_eq!(a.out, b.out);
+    a.out
+}

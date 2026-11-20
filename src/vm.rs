@@ -151,6 +151,12 @@ pub struct Vm {
     children: std::collections::BTreeMap<u64, children::Child>,
     next_child: u64,
     link: Option<std::sync::Arc<children::Link>>,
+    /// Capacités retirées par un parent (`nospawn`, `nonative`), héritées par les descendants.
+    deny_spawn: bool,
+    deny_native: bool,
+    /// Instructions des autres VM du même arbre green (horloge virtuelle : le temps d'un arbre
+    /// est celui de toutes ses instructions, comme sur un seul processeur).
+    foreign: u64,
 }
 
 /// Service de compilation à l'exécution (`fs::LISP_COMPILE`, mis en place par `Compiled::vm`,
@@ -276,6 +282,9 @@ impl Vm {
             children: std::collections::BTreeMap::new(),
             next_child: 1,
             link: None,
+            deny_spawn: false,
+            deny_native: false,
+            foreign: 0,
         })
     }
 
@@ -364,7 +373,7 @@ impl Vm {
     /// Valeur de `Clock` (µs).
     pub fn clock_us(&self) -> u64 {
         if self.virtual_clock {
-            self.vclock + (self.instructions() - self.vbase) / VIRTUAL_IPS
+            self.vclock + (self.instructions() + self.foreign - self.vbase) / VIRTUAL_IPS
         } else {
             self.start.elapsed().as_micros() as u64
         }
@@ -594,8 +603,19 @@ impl Vm {
                 None => {}
             }
         }
-        // échéance virtuelle avec un enfant natif (temps réel) : attendue en temps réel
-        let timeout = timeout.or_else(|| self.tree_virtual_remaining().map(Duration::from_micros));
+        // échéance virtuelle avec un enfant natif (temps réel) : attendue en temps réel, et le
+        // temps virtuel de l'arbre avance ensuite du temps réel attendu
+        let vremaining = if self.virtual_clock { self.tree_virtual_remaining() } else { None };
+        let timeout = timeout.or_else(|| vremaining.map(Duration::from_micros));
+        let started = Instant::now();
+        self.wait_real(timeout);
+        if let Some(r) = vremaining {
+            let waited = started.elapsed().as_micros() as u64;
+            self.advance_virtual(waited.min(r));
+        }
+    }
+
+    fn wait_real(&mut self, timeout: Option<Duration>) {
         let watch = self.parked_on_input();
         match &mut self.io {
             Some(io) if watch => {

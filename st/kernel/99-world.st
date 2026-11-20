@@ -10,7 +10,7 @@
  printString) : evaluate:, at:, at:put: (globales du monde). Pas de monde dans un monde. La mémoire
  d'un monde (tas, structures) n'est pas rendue."
 
-Error subclass: WorldError [ ]
+"WorldError : défini dans 88-vmworld.st"
 
 Object subclass: World [
   | handle |

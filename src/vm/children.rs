@@ -55,7 +55,12 @@ pub(crate) enum Place {
 pub(crate) struct Child {
     pub(crate) link: Arc<Link>,
     pub(crate) place: Place,
+    /// Dernière instruction permise (`limit=N`), green ; un enfant natif vérifie la sienne.
+    pub(crate) limit: Option<u64>,
 }
+
+/// Message de mort d'un enfant qui a dépassé son budget d'instructions.
+pub(crate) const LIMIT_MESSAGE: &str = "instruction limit exceeded";
 
 impl Child {
     fn alive(&self) -> bool {
@@ -82,6 +87,8 @@ impl Drop for Child {
 pub(crate) struct Tick {
     pub(crate) status: Status,
     pub(crate) active: bool,
+    /// Instructions faites par la VM et ses enfants green pendant la tranche.
+    pub(crate) executed: u64,
 }
 
 /// Morceaux recopiés d'un coup ; un morceau tout à zéro n'est pas écrit (pages jamais touchées).
@@ -89,10 +96,13 @@ const COPY_CHUNK: usize = 1 << 16;
 
 /// Fil d'un enfant natif : tranches jusqu'à sa fin ou à la demande d'arrêt ; garé, il attend sur
 /// son propre `Notifier` (messages du parent ou de ses enfants, arrêt) ou sa première échéance.
-fn native_loop(mut vm: Box<Vm>, link: Arc<Link>) {
+fn native_loop(mut vm: Box<Vm>, link: Arc<Link>, limit: Option<u64>) {
     let end = loop {
         if link.lock().kill {
             break None;
+        }
+        if limit.is_some_and(|l| vm.instructions() > l) {
+            break Some(ChildState::Failed(LIMIT_MESSAGE.into()));
         }
         match vm.run_slice(DEFAULT_SLICE) {
             Ok(Status::Halted) => break Some(ChildState::Halted),
@@ -132,7 +142,17 @@ impl Vm {
 
     /// `VM_SPAWN` : copie de cette VM (`args` = `[native] fin début-de-pile [début fin]…`, octets).
     pub(crate) fn spawn(&mut self, args: &str) -> i64 {
-        let native = args.split_whitespace().any(|w| w == "native");
+        let words: Vec<&str> = args.split_whitespace().collect();
+        let native = words.contains(&"native");
+        if self.deny_spawn || (native && self.deny_native) {
+            return -fs::EPERM;
+        }
+        let budget = words.iter().find_map(|w| w.strip_prefix("limit=")).map(|n| n.parse::<u64>());
+        let budget = match budget {
+            Some(Ok(n)) => Some(n),
+            Some(Err(_)) => return -fs::EINVAL,
+            None => None,
+        };
         let nums: Vec<u64> = args.split_whitespace().filter_map(|w| w.parse().ok()).collect();
         let (Some(&end), Some(&stack_start)) = (nums.first(), nums.get(1)) else {
             return -fs::EINVAL;
@@ -162,12 +182,15 @@ impl Vm {
             to_parent: self.notifier.clone(),
         });
         child.link = Some(link.clone());
+        child.deny_spawn = self.deny_spawn || words.contains(&"nospawn");
+        child.deny_native = self.deny_native || words.contains(&"nonative");
+        let limit = budget.map(|b| child.instructions().saturating_add(b));
         let id = self.next_child;
         let place = if native {
             let l = link.clone();
             match std::thread::Builder::new()
                 .name(format!("vm-child-{id}"))
-                .spawn(move || native_loop(child, l))
+                .spawn(move || native_loop(child, l, limit))
             {
                 Ok(h) => Place::Native(Some(h)),
                 Err(_) => return -fs::EINVAL,
@@ -176,7 +199,7 @@ impl Vm {
             Place::Green(child)
         };
         self.next_child += 1;
-        self.children.insert(id, Child { link, place });
+        self.children.insert(id, Child { link, place, limit });
         // fin de la tranche tout de suite : l'enfant doit tourner (`run` passe aux tranches)
         self.slice_limit = self.instructions();
         self.resync();
@@ -230,6 +253,7 @@ impl Vm {
         child.virtual_clock = self.virtual_clock;
         child.vclock = self.vclock;
         child.vbase = self.vbase;
+        child.foreign = self.foreign;
         child.term_size = self.term_size;
         // code : celui du parent (code ajouté et remplacements compris), même service de
         // compilation, même JIT (cache partagé : même code, mêmes régions)
@@ -346,14 +370,22 @@ impl Vm {
     /// suite) ; le vecteur `JOBS_VECTOR` est levé chez le parent quand un enfant s'est arrêté (ses
     /// messages le lèvent eux-mêmes). Les enfants natifs tournent dans leur fil.
     pub(crate) fn tick(&mut self, budget: u64) -> Result<Tick, VmError> {
+        let before = self.instructions();
         let status = self.own_slice(budget)?;
+        let own = self.instructions() - before;
         // garée en fin de tranche : elle attend, quoi qu'elle ait fait avant
         let mut active = status != Status::Parked;
         if status == Status::Halted || self.children.is_empty() {
-            return Ok(Tick { status, active });
+            return Ok(Tick {
+                status,
+                active,
+                executed: own,
+            });
         }
         let mut notify = false;
-        for c in self.children.values_mut() {
+        // instructions de chaque sous-arbre green : le temps virtuel de chacun compte celles des autres
+        let mut subtrees: Vec<(u64, u64)> = Vec::new();
+        for (&id, c) in self.children.iter_mut() {
             let Place::Green(vm) = &mut c.place else { continue };
             if c.link.lock().state != ChildState::Alive {
                 continue;
@@ -362,7 +394,14 @@ impl Vm {
             let end = match vm.tick(budget) {
                 Ok(t) => {
                     active |= t.active;
-                    (t.status == Status::Halted).then_some(ChildState::Halted)
+                    subtrees.push((id, t.executed));
+                    if t.status == Status::Halted {
+                        Some(ChildState::Halted)
+                    } else if c.limit.is_some_and(|l| vm.instructions() > l) {
+                        Some(ChildState::Failed(LIMIT_MESSAGE.into()))
+                    } else {
+                        None
+                    }
                 }
                 Err(e) => Some(ChildState::Failed(e.to_string())),
             };
@@ -373,11 +412,37 @@ impl Vm {
                 notify = true;
             }
         }
+        let total = own + subtrees.iter().map(|s| s.1).sum::<u64>();
+        if self.virtual_clock && total > own {
+            self.foreign += total - own;
+            for (id, n) in subtrees {
+                if let Some(Child {
+                    place: Place::Green(vm), ..
+                }) = self.children.get_mut(&id)
+                {
+                    vm.add_foreign(total - n);
+                }
+            }
+        }
         if notify {
             self.raise_internal(fs::JOBS_VECTOR);
             active = true;
         }
-        Ok(Tick { status, active })
+        Ok(Tick {
+            status,
+            active,
+            executed: total,
+        })
+    }
+
+    /// Instructions faites ailleurs dans l'arbre : le temps virtuel de ce sous-arbre avance d'autant.
+    fn add_foreign(&mut self, n: u64) {
+        self.foreign += n;
+        for c in self.children.values_mut() {
+            if let Place::Green(vm) = &mut c.place {
+                vm.add_foreign(n);
+            }
+        }
     }
 
     /// Toutes les VM vivantes de l'arbre green (celle-ci comprise) sont garées en horloge

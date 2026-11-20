@@ -1,0 +1,48 @@
+--- green #green
+7
+'(1 $a 'b' #c nil true )'
+42
+false
+43
+5
+'dans l'enfant'
+'division by zero'
+'compilation'
+true
+'an Object'
+42
+48
+20000100000
+true
+'temps dépassé (300 ms) : conteneur détruit'
+#gone
+'mort'
+--- native #native
+7
+'(1 $a 'b' #c nil true )'
+42
+false
+43
+5
+'dans l'enfant'
+'division by zero'
+'compilation'
+true
+'an Object'
+42
+48
+20000100000
+true
+'temps dépassé (300 ms) : conteneur détruit'
+#gone
+'mort'
+2
+'conteneur mort : instruction limit exceeded'
+#dead
+'instruction limit exceeded'
+'conteneur impossible (options, capacité retirée, ou depuis un monde)'
+'conteneur impossible (options, capacité retirée, ou depuis un monde)'
+#refuse
+'refusé'
+(60 70 80 90 )
+(#gone #gone #gone #gone )
