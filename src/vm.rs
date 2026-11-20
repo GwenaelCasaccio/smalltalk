@@ -8,6 +8,7 @@ use crate::memory::{DEFAULT_CELLS, Memory};
 use crate::signal;
 use crate::term::{self, Io};
 
+mod children;
 pub mod jit;
 #[cfg(test)]
 mod tests;
@@ -23,6 +24,9 @@ pub const VIRTUAL_IPS: u64 = 100;
 pub const TICK: u64 = 30;
 /// `SetHandler` avec cette adresse retire le handler.
 pub const NO_HANDLER: u64 = u64::MAX;
+/// Tranche par défaut (instructions de la VM ; ≈ 1 ms interprété, bien moins sous le JIT) :
+/// exécuteurs et VM enfants.
+pub const DEFAULT_SLICE: u64 = 100_000;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Status {
@@ -136,6 +140,19 @@ pub struct Vm {
     /// pendant l'exécution d'un vrai programme : le temps virtuel avance du temps réel attendu.
     park_since: Option<Instant>,
     park_until: Option<Instant>,
+    /// Garée en horloge virtuelle sans rien de réel à attendre : l'arbre des VM avance son temps
+    /// virtuel quand toutes attendent (`wait_parked`) ; échéance virtuelle restante (µs).
+    park_virtual: bool,
+    park_vremaining: Option<u64>,
+    /// Toutes les VM de l'arbre attendaient sans échéance ni source réelle : l'attente de la
+    /// racine rend 3 (rien ne peut arriver).
+    tree_stuck: bool,
+    /// VM enfants (`fs::VM_SPAWN`, `children`), boîtes de messages avec le parent.
+    children: std::collections::BTreeMap<u64, children::Child>,
+    next_child: u64,
+    is_child: bool,
+    inbox: VecDeque<Vec<u8>>,
+    outbox: VecDeque<Vec<u8>>,
 }
 
 /// Service de compilation à l'exécution (`fs::LISP_COMPILE`, mis en place par `Compiled::vm`,
@@ -163,6 +180,11 @@ pub trait CodeService {
     /// Programme débogué dans une VM imbriquée (`fs::DBG_OPEN`) : `src` compilé seul, mémoire et
     /// code à lui (rien de partagé avec cette VM).
     fn open_debuggee(&self, name: &str, src: &str, heap_cells: u64, stack_cells: usize) -> Result<Box<dyn Debuggee>, String>;
+    /// Copie indépendante de l'état (VM enfant, `fs::VM_SPAWN`) ; `None` : l'enfant n'a pas de
+    /// service de compilation.
+    fn fork(&self) -> Option<Box<dyn CodeService>> {
+        None
+    }
 }
 
 /// Session de débogage (`lang::debugger::Session`) : une commande texte → les lignes de la
@@ -250,6 +272,14 @@ impl Vm {
             park: None,
             park_since: None,
             park_until: None,
+            park_virtual: false,
+            park_vremaining: None,
+            tree_stuck: false,
+            children: std::collections::BTreeMap::new(),
+            next_child: 1,
+            is_child: false,
+            inbox: VecDeque::new(),
+            outbox: VecDeque::new(),
         })
     }
 
@@ -436,12 +466,26 @@ impl Vm {
     /// Exécute jusqu'à `Halt` ou une erreur : avec le JIT s'il est actif (`set_jit`), sinon
     /// l'interpréteur ; mêmes effets, mêmes erreurs, même compte d'instructions.
     pub fn run(&mut self) -> Result<(), VmError> {
-        self.nonblocking = false;
-        self.slice_limit = u64::MAX;
-        self.resync();
-        // attente commencée par une tranche non bloquante : finie ici en bloquant
-        self.unpark()?;
-        self.run_any().map(|_| ())
+        loop {
+            if self.children.is_empty() {
+                self.nonblocking = false;
+                self.slice_limit = u64::MAX;
+                self.resync();
+                // attente commencée par une tranche non bloquante : finie ici en bloquant
+                self.unpark()?;
+                // `Yielded` : un enfant vient d'être créé (`fs::VM_SPAWN`) → tranches
+                if self.run_any()? == Status::Halted {
+                    return Ok(());
+                }
+            } else {
+                // VM enfants : elles tournent par tranches avec celle-ci, sans jamais la bloquer
+                match self.run_slice(DEFAULT_SLICE)? {
+                    Status::Halted => return Ok(()),
+                    Status::Parked => self.wait_parked(self.park_timeout()),
+                    _ => {}
+                }
+            }
+        }
     }
 
     /// Exécute au plus `budget` instructions sans jamais bloquer le fil : `Halted`, `Yielded`
@@ -449,6 +493,17 @@ impl Vm {
     /// rappeler `run_slice` plus tard, `wait_parked` attend pour elle). Mêmes effets et même
     /// compte d'instructions que `run` : une tranche ne change rien à l'exécution.
     pub fn run_slice(&mut self, budget: u64) -> Result<Status, VmError> {
+        let t = self.tick(budget)?;
+        // garée, mais un enfant a avancé : pas d'attente
+        Ok(if t.status == Status::Parked && t.active {
+            Status::Yielded
+        } else {
+            t.status
+        })
+    }
+
+    /// Une tranche de cette VM seule (ses enfants : `tick`).
+    pub(crate) fn own_slice(&mut self, budget: u64) -> Result<Status, VmError> {
         self.nonblocking = true;
         let r = self.run_slice_inner(budget);
         self.nonblocking = false;
@@ -497,6 +552,8 @@ impl Vm {
                 self.park = None;
                 self.park_since = None;
                 self.park_until = None;
+                self.park_virtual = false;
+                self.park_vremaining = None;
                 self.push(v)?;
                 Ok(true)
             }
@@ -504,9 +561,10 @@ impl Vm {
         }
     }
 
-    /// VM garée : attente au plus jusqu'à son réveil prévu (`None` : pas d'échéance).
+    /// VM garée (et ses enfants) : attente au plus jusqu'au premier réveil prévu (`None` : pas
+    /// d'échéance).
     pub fn park_timeout(&self) -> Option<Duration> {
-        self.park_until.map(|u| u.saturating_duration_since(Instant::now()))
+        self.tree_timeout().map(|u| u.saturating_duration_since(Instant::now()))
     }
 
     /// Garée en attendant le terminal (entrée) ?
@@ -523,6 +581,14 @@ impl Vm {
     /// attendent ; il relance ensuite `run_slice` (qui revérifie tout).
     pub fn wait_parked(&mut self, timeout: Option<Duration>) {
         if self.deliverable() {
+            return;
+        }
+        if self.tree_virtually_parked() {
+            // horloge virtuelle, rien de réel : le temps de tout l'arbre saute à la première échéance
+            match self.tree_virtual_remaining() {
+                Some(us) => self.advance_virtual(us),
+                None => self.tree_stuck = true,
+            }
             return;
         }
         let watch = self.parked_on_input();
@@ -955,6 +1021,11 @@ impl Vm {
     /// 1 entrée, 2 interruption livrable, 3 rien ne peut arriver ; sans `block`, `None` au lieu
     /// d'attendre (VM garée : `park_until` = réveil prévu).
     fn idle_at(&mut self, deadline: Option<u64>, watch_input: bool, block: bool) -> Option<u64> {
+        if std::mem::take(&mut self.tree_stuck) {
+            return Some(3);
+        }
+        // un message d'un parent ou d'un enfant peut arriver
+        let can_receive = self.can_receive();
         loop {
             if self.deliverable() {
                 return Some(2);
@@ -984,7 +1055,7 @@ impl Vm {
                 return Some(0);
             }
             let fs_busy = self.fs.as_ref().is_some_and(|f| f.busy());
-            if self.virtual_clock && self.io.is_none() && !fs_busy {
+            if self.virtual_clock && self.io.is_none() && !fs_busy && !can_receive {
                 // rien d'autre ne peut arriver : le temps saute au prochain événement
                 match remaining {
                     Some(r) => self.vclock += r,
@@ -1005,10 +1076,17 @@ impl Vm {
                         term::Wake::Timeout => {}
                     },
                     _ => {
-                        if timeout.is_none() && !self.signals && !fs_busy {
+                        if timeout.is_none() && !self.signals && !fs_busy && !can_receive {
                             return Some(3);
                         }
                     }
+                }
+                if self.virtual_clock && self.io.is_none() && !fs_busy {
+                    // temps virtuel commun à l'arbre des VM : avancé quand toutes attendent
+                    self.park_virtual = true;
+                    self.park_vremaining = remaining;
+                    self.park_until = None;
+                    return None;
                 }
                 let since = *self.park_since.get_or_insert_with(Instant::now);
                 if self.virtual_clock
@@ -1034,7 +1112,7 @@ impl Vm {
                     }
                 },
                 _ => {
-                    if timeout.is_none() && !self.signals && !fs_busy {
+                    if timeout.is_none() && !self.signals && !fs_busy && !can_receive {
                         return Some(3);
                     }
                     if signal::wait(timeout) {
@@ -1481,6 +1559,9 @@ impl Vm {
     }
 
     fn sys(&mut self, op: u64, p1: u64, l1: u64, p2: u64, l2: u64) -> Result<i64, VmError> {
+        if let Some(r) = self.children_sys(op, p1, l1, p2, l2) {
+            return r;
+        }
         match op {
             fs::IMAGE_LOAD | fs::IMAGE_SAVE => {
                 let a = String::from_utf8_lossy(&self.mem.read_bytes(p1, l1)?).into_owned();

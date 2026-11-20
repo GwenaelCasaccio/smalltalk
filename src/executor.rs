@@ -12,8 +12,7 @@ use crate::error::VmError;
 use crate::vm::{Status, Vm};
 use std::time::Duration;
 
-/// Tranche par défaut (instructions de la VM ; ≈ 1 ms interprété, bien moins sous le JIT).
-pub const DEFAULT_SLICE: u64 = 100_000;
+pub use crate::vm::DEFAULT_SLICE;
 
 /// Exécute toutes les VM jusqu'à leur fin (`Halt` ou erreur), par tranches de `slice`
 /// instructions, sur le fil appelant ; rend le résultat de chacune, dans l'ordre. Une VM seule

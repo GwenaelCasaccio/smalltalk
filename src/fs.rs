@@ -211,6 +211,32 @@ pub const INSTR_COUNT: u64 = 74;
 /// Code de sortie du programme (`p1` = nombre 0-255 en texte ; `-EINVAL` sinon), rendu par la CLI à
 /// la fin d'une exécution sans erreur (`Vm::exit_status` ; `st --test`). Traitée par la VM.
 pub const EXIT_STATUS: u64 = 75;
+/// VM enfants (plan des conteneurs en VM, étape 2 ; traitées par la VM, `vm::children`) :
+/// `VM_SPAWN` (`p1` = `fin début-de-pile [début fin]…`) = fork de la VM : l'enfant est une copie
+/// exacte (mémoire `[0, fin)` sauf les zones sautées, pile `[début-de-pile, 8 sp)`, registres,
+/// code, interruptions, horloge) qui revient du même `Sys` avec 0 ; le parent reçoit son numéro
+/// (≥ 1), `-EINVAL` si les zones sont fausses. L'enfant n'a ni terminal, ni système de fichiers,
+/// ni signaux ; ses VM tournent par tranches dans `run`/`run_slice` de leur parent (imbriquées :
+/// un enfant peut en créer d'autres).
+pub const VM_SPAWN: u64 = 76;
+/// `p1` = numéro de l'enfant (0 = le parent), `p2` = message (octets) : mis dans sa boîte, vecteur
+/// `JOBS_VECTOR` levé chez le destinataire (enfant tout de suite ; parent à la fin de la tranche
+/// de l'enfant) ; 0, ou `-ESRCH` (enfant inconnu ou fini ; pas de parent).
+pub const VM_SEND: u64 = 77;
+/// `p1` = numéro (0 = messages du parent) : premier message reçu (à lire par `FETCH`) → sa
+/// longueur ; `-EAGAIN` si la boîte est vide, `-ESRCH` si l'enfant est inconnu.
+pub const VM_RECV: u64 = 78;
+/// `p1` = numéro : bits `VMS_ALIVE 1`, `VMS_PARKED 2`, `VMS_HALTED 4`, `VMS_FAILED 8`,
+/// `VMS_MESSAGES 16` (des messages attendent) ; résultat (`FETCH`) = l'erreur d'un enfant mort ;
+/// `-ESRCH` si inconnu.
+pub const VM_STATE: u64 = 79;
+/// `p1` = numéro : l'enfant et ses propres enfants sont détruits → 0 ou `-ESRCH`.
+pub const VM_KILL: u64 = 80;
+pub const VMS_ALIVE: i64 = 1;
+pub const VMS_PARKED: i64 = 2;
+pub const VMS_HALTED: i64 = 4;
+pub const VMS_FAILED: i64 = 8;
+pub const VMS_MESSAGES: i64 = 16;
 /// Champs de `STAT_ALL` pour `path`, ajoutés à `out` ; statut négatif si `path` n'existe pas.
 fn stat_fields<F: Fs + ?Sized>(fs: &mut F, path: &str, out: &mut Vec<u8>) -> i64 {
     let p = path.as_bytes();
@@ -369,6 +395,7 @@ pub const JOBS_VECTOR: u64 = 19;
 pub const EXEC_DIR: u64 = 36;
 
 pub const ENOENT: i64 = 2;
+pub const ESRCH: i64 = 3;
 pub const EIO: i64 = 5;
 pub const EEXIST: i64 = 17;
 pub const ENOTDIR: i64 = 20;

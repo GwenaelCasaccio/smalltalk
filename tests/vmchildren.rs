@@ -1,0 +1,247 @@
+//! VM enfants (plan des conteneurs en VM, étape 2) : `fs::VM_SPAWN` copie la VM (comme `fork`),
+//! l'enfant tourne par tranches avec son parent sans le bloquer, ils s'envoient des messages
+//! (`VM_SEND` / `VM_RECV`, vecteur 19 levé chez le destinataire), l'enfant peut avoir ses propres
+//! enfants ; état (`VM_STATE`) et destruction (`VM_KILL`). L'interpréteur reste l'oracle du JIT.
+
+use vm::Vm;
+use vm::lang::{CompileOptions, compile_named};
+
+/// Outils Lisp : opérations des VM enfants.
+const LIB: &str = r#"
+; tampons réutilisés : les boucles d'attente n'allouent rien
+(define num-b (sb-new))
+(define (num-str n) (set-sbuf-len! num-b 0) (sb-uint! num-b n) num-b)
+(define int-b (sb-new))
+; fork : copie de [0, heap-end) (zones nulles sautées) et de la pile
+(define (vm-spawn)
+  (let ((b (sb-new)))
+    (sb-uint! b (heap-end)) (sb-putc! b 32) (sb-uint! b (heap-end))
+    (sys 76 (sb-str b) (sb-len b) 0 0)))
+(define (vm-send id s n) (let ((b (num-str id))) (sys 77 (sb-str b) (sb-len b) s n)))
+(define vm-buf (malloc 4096))
+; message reçu dans vm-buf, sa longueur, ou < 0
+(define (vm-recv id)
+  (let ((b (num-str id)) (n 0))
+    (set! n (sys 78 (sb-str b) (sb-len b) 0 0))
+    (if (>= n 0) (sys 21 vm-buf 4096 0 0))
+    n))
+(define (vm-state id) (let ((b (num-str id))) (sys 79 (sb-str b) (sb-len b) 0 0)))
+(define (vm-kill id) (let ((b (num-str id))) (sys 80 (sb-str b) (sb-len b) 0 0)))
+; un message levé sur le vecteur 19 réveille l'attente
+(define (on-msg n) 0)
+(set-handler 19 on-msg)
+; attend un message de id (sans échéance : la VM est garée)
+(define (vm-wait id)
+  (let ((n (vm-recv id)))
+    (while (< n 0)
+      (idle -1) (sti) (cli)
+      (set! n (vm-recv id)))
+    n))
+; envoi d'un entier en texte, réception d'un entier
+(define (send-int id v) (set-sbuf-len! int-b 0) (sb-int! int-b v) (vm-send id (sb-str int-b) (sb-len int-b)))
+(define (recv-int id)
+  (let ((n (vm-wait id)) (i 0) (v 0) (neg 0))
+    (if (= (load u8 vm-buf) 45) (begin (set! neg 1) (set! i 1)))
+    (while (< i n) (set! v (+ (* v 10) (- (load u8 (+ vm-buf i)) 48))) (set! i (+ i 1)))
+    (if neg (- v) v)))
+"#;
+
+struct Ran {
+    out: Vec<i64>,
+    result: Result<(), String>,
+    instructions: u64,
+}
+
+fn machine(src: &str, jit: bool, virtual_clock: bool) -> Vm {
+    let full = format!("{LIB}\n{src}");
+    let compiled = compile_named(&[("prog", &full)], &CompileOptions::default()).unwrap_or_else(|e| panic!("{e}"));
+    let mut m = compiled.vm(1 << 16).unwrap();
+    m.set_jit_options(jit, 1, false);
+    if virtual_clock {
+        m.set_virtual_clock();
+    }
+    m
+}
+
+fn ran(src: &str, jit: bool, virtual_clock: bool) -> Ran {
+    let mut m = machine(src, jit, virtual_clock);
+    let r = m.run();
+    Ran {
+        out: m.output().to_vec(),
+        result: r.map_err(|e| e.to_string()),
+        instructions: m.instructions(),
+    }
+}
+
+/// Même programme interprété et sous le JIT : mêmes sorties et même compte d'instructions.
+fn check(src: &str, virtual_clock: bool) -> Vec<i64> {
+    let a = ran(src, false, virtual_clock);
+    let b = ran(src, true, virtual_clock);
+    assert_eq!(a.result, Ok(()), "interprété");
+    assert_eq!(b.result, Ok(()), "JIT");
+    assert_eq!(a.out, b.out, "sorties : interprété / JIT");
+    assert_eq!(a.instructions, b.instructions, "instructions : interprété / JIT");
+    a.out
+}
+
+#[test]
+fn a_child_is_a_copy_with_its_own_memory() {
+    // x vaut 1 avant le fork ; l'enfant le change et l'envoie ; celui du parent ne change pas
+    let out = check(
+        "(define x 1)
+(define id (vm-spawn))
+(if (= id 0)
+    (begin (set! x (+ x 41)) (send-int 0 x))
+    (begin
+      (print id)
+      (print (recv-int id))
+      (print x)
+      (idle -1) (sti) (cli)
+      (print (vm-state id))))",
+        false,
+    );
+    // numéro 1, message 42, x du parent 1, enfant fini (VMS_HALTED)
+    assert_eq!(out, vec![1, 42, 1, 4]);
+}
+
+#[test]
+fn parent_and_child_exchange_messages_both_ways() {
+    let out = check(
+        "(define id (vm-spawn))
+(if (= id 0)
+    (let ((v 0))
+      (set! v (recv-int 0))
+      (while (>= v 0) (send-int 0 (* 2 v)) (set! v (recv-int 0))))
+    (let ((i 0) (s 0))
+      (while (< i 100) (send-int id i) (set! s (+ s (recv-int id))) (set! i (+ i 1)))
+      (send-int id -1)
+      (print s)))",
+        false,
+    );
+    assert_eq!(out, vec![9900]);
+}
+
+#[test]
+fn a_child_can_have_its_own_children() {
+    // parent → enfant → petit-enfant : le petit-enfant calcule, l'enfant ajoute 1 et transmet
+    let out = check(
+        "(define id (vm-spawn))
+(if (= id 0)
+    (let ((g (vm-spawn)))
+      (if (= g 0)
+          (send-int 0 (* 6 7))
+          (begin (print g) (send-int 0 (+ 1 (recv-int g))))))
+    (print (recv-int id)))",
+        false,
+    );
+    // (le print de l'enfant reste dans sa VM)
+    assert_eq!(out, vec![43]);
+}
+
+#[test]
+fn the_parent_keeps_running_while_its_child_computes() {
+    // l'enfant calcule longtemps ; le parent ne l'attend pas : il compte ses propres tours
+    let out = check(
+        "(define id (vm-spawn))
+(if (= id 0)
+    (let ((s 0) (i 0))
+      (while (< i 300000) (set! s (+ s i)) (set! i (+ i 1)))
+      (send-int 0 s))
+    (let ((n 0))
+      (while (< (vm-recv id) 0) (set! n (+ n 1)))
+      (print (load u8 vm-buf))
+      (print (> n 1000))))",
+        false,
+    );
+    assert_eq!(out, vec![b'4' as i64, 1]);
+}
+
+#[test]
+fn a_child_can_be_killed_and_its_errors_are_seen() {
+    let out = check(
+        "(define a (vm-spawn))
+(if (= a 0)
+    (while 1 0)
+    (let ((b (vm-spawn)))
+      (if (= b 0)
+          (print (/ 1 0))
+          (begin
+            (idle 1000)
+            (print (vm-state a))
+            (print (vm-kill a))
+            (print (vm-state a))
+            (while (= (& (vm-state b) 1) 1) (idle 1000))
+            (print (vm-state b))
+            (print (vm-send b 0 0))))))",
+        false,
+    );
+    // a vivant (1), tué (0), inconnu (-ESRCH = -3) ; b mort en erreur (8), envoi refusé (-3)
+    assert_eq!(out, vec![1, 0, -3, 8, -3]);
+}
+
+#[test]
+fn the_error_of_a_dead_child_can_be_read() {
+    let mut m = machine(
+        "(define b (vm-spawn))
+(if (= b 0) (print (/ 1 0)) (begin (while (= (& (vm-state b) 1) 1) (idle 1000)) (print (vm-state b)) (sys 21 vm-buf 4096 0 0)))",
+        false,
+        false,
+    );
+    assert_eq!(m.run(), Ok(()));
+    assert_eq!(m.output(), &[8]);
+    assert_eq!(m.child_count(), 1);
+}
+
+#[test]
+fn virtual_time_is_shared_by_the_tree_of_vms() {
+    // horloge virtuelle : l'enfant attend 50 ms ; tout l'arbre attend, le temps saute (déterministe)
+    for _ in 0..2 {
+        let out = check(
+            "(define id (vm-spawn))
+(if (= id 0)
+    (begin (idle 50000) (send-int 0 (clock)))
+    (let ((t (recv-int id)))
+      (print (>= t 50000))
+      (print (< (- (clock) t) 1000))))",
+            true,
+        );
+        assert_eq!(out, vec![1, 1]);
+    }
+    let a = ran(
+        "(define id (vm-spawn)) (if (= id 0) (begin (idle 50000) (send-int 0 (clock))) (print (recv-int id)))",
+        false,
+        true,
+    );
+    let b = ran(
+        "(define id (vm-spawn)) (if (= id 0) (begin (idle 50000) (send-int 0 (clock))) (print (recv-int id)))",
+        false,
+        true,
+    );
+    assert_eq!(a.out, b.out, "horloge virtuelle : même temps à chaque fois");
+}
+
+#[test]
+fn a_parent_alone_after_its_children_does_not_wait_forever() {
+    // enfant fini sans rien envoyer ; le parent attend sans échéance : 2 (vecteur 19, fin de
+    // l'enfant), puis 3 (rien ne peut plus arriver)
+    let out = check(
+        "(define id (vm-spawn))
+(if (= id 0)
+    0
+    (begin (print (idle -1)) (sti) (cli) (print (idle -1))))",
+        false,
+    );
+    assert_eq!(out, vec![2, 3]);
+}
+
+#[test]
+fn spawn_refuses_bad_zones() {
+    let out = check(
+        "(define (spawn-with s) (sys 76 s (str-len s) 0 0))
+(print (spawn-with \"\"))
+(print (spawn-with \"10\"))
+(print (spawn-with \"999999999999 0\"))",
+        false,
+    );
+    assert_eq!(out, vec![-22, -22, -22]);
+}

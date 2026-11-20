@@ -535,6 +535,17 @@ impl CodeService for Service {
         Ok(())
     }
 
+    fn fork(&self) -> Option<Box<dyn CodeService>> {
+        Some(Box::new(Service {
+            st: self.st.clone(),
+            pending: None,
+            spare_base: self.spare_base,
+            globals_end: self.globals_end,
+            heap_base: self.heap_base,
+            heap_end: self.heap_end,
+        }))
+    }
+
     fn open_debuggee(&self, name: &str, src: &str, heap_cells: u64, stack_cells: usize) -> Result<Box<dyn Debuggee>, String> {
         let s = super::debugger::Session::open(&[(name, src)], heap_cells, stack_cells)?;
         Ok(Box::new(s))

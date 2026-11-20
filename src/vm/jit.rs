@@ -626,6 +626,15 @@ impl Jit {
         })
     }
 
+    /// JIT d'une VM enfant (`fs::VM_SPAWN`) : mêmes réglages, mêmes unités de code ajouté (code
+    /// identique : les régions sont reprises du cache partagé), rien de compilé encore.
+    pub fn fork(&self) -> Option<Box<Jit>> {
+        let mut j = Jit::new(self.threshold, self.background)?;
+        j.region_limit = self.region_limit;
+        j.units = self.units.clone();
+        Some(Box::new(j))
+    }
+
     /// Jette tout le code natif (le code de la VM a changé).
     pub fn flush(&mut self) {
         self.entries.clear();
