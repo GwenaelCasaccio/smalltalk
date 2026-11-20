@@ -972,6 +972,28 @@ fn chat_from_a_desktop_shell() {
 }
 
 #[test]
+fn chat_without_a_server_does_not_freeze_the_desktop() {
+    // la discussion lancée depuis le menu ≡ (rappels des invites dans le compositeur) ou depuis le
+    // lanceur (qui se ferme aussitôt) : après le mot de passe la fenêtre s'ouvre, la connexion est
+    // refusée (pas de serveur) et le bureau répond (avant : le compositeur attendait l'application,
+    // qui attendait le compositeur pour ouvrir sa fenêtre)
+    let mut launcher = vec![alt('l')];
+    launcher.extend(typed("discu\n"));
+    for start in [tool('D'), launcher] {
+        let mut vm = make_vm(&[Step::Gui], start, 100, 24);
+        vm.feed_keys_at(20_000_000, typed("\n7801\nalice\nsecret1\n"));
+        vm.feed_keys_at(40_000_000, typed("x"));
+        vm.feed_keys_at(50_000_000, [ctrl('q')]);
+        vm.run().unwrap();
+        let mut t = Term::new(100, 24);
+        t.feed(&vm.text());
+        let s = show(&t.last_alt.unwrap());
+        assert!(s.contains("╔═ Discussion") && s.contains("reconnexion bientôt"), "{s}");
+        assert!(s.contains("│x "), "{s}");
+    }
+}
+
+#[test]
 fn containers_from_the_main_menu() {
     // outil « Conteneurs » (C) : nouveau conteneur avec les réglages proposés, évaluation par la
     // ligne du bas (dans un processus à part), erreur signalée en barre d'état

@@ -710,11 +710,15 @@ View subclass: Desktop [
         ifFalse: [(e value isKindOf: BlockClosure) ifTrue: [e key -> [anApp post: e value]] ifFalse: [e]]]
   ]
   "bloc d'une invite / d'un dialogue de l'appelant : exécuté par son application"
+  "rappel d'un menu ou d'une invite : exécuté par l'application qui l'a ouvert ; si elle s'est
+   terminée entre-temps (le lanceur se ferme après avoir lancé une application qui pose des
+   questions), par le compositeur (sinon le rappel serait perdu)"
   appBlock: aBlock [
     | app |
     app := Application current.
     (app isNil or: [app isAsync not]) ifTrue: [^aBlock].
-    ^[:x | app post: [aBlock value: x]]
+    aBlock numArgs = 0 ifTrue: [^[app appState == #quit ifTrue: [aBlock value] ifFalse: [app post: [aBlock value]]]].
+    ^[:x | app appState == #quit ifTrue: [aBlock value: x] ifFalse: [app post: [aBlock value: x]]]
   ]
   "exécute les blocs en attente ; une erreur est affichée dans la barre d'état"
   runDeferred [
@@ -944,27 +948,39 @@ View subclass: Desktop [
   prompt: aLabel initial: aString then: aBlock [
     self openPrompt: (PromptBox label: aLabel initial: aString) then: aBlock
   ]
+  "aCancelBlock (sans argument) si l'invite est annulée"
+  prompt: aLabel initial: aString then: aBlock else: aCancelBlock [
+    self openPrompt: (PromptBox label: aLabel initial: aString) then: aBlock else: aCancelBlock
+  ]
   "invite masquée (mot de passe)"
-  promptSecret: aLabel then: aBlock [
+  promptSecret: aLabel then: aBlock [ ^self promptSecret: aLabel then: aBlock else: nil ]
+  promptSecret: aLabel then: aBlock else: aCancelBlock [
     | p |
     p := PromptBox label: aLabel initial: ''.
     p input masked: true.
-    self openPrompt: p then: aBlock
+    self openPrompt: p then: aBlock else: aCancelBlock
   ]
   "question oui/non : aBlock reçoit true ou false (rien si annulée)"
   confirm: aLabel then: aBlock [ self openPrompt: (PromptBox confirm: aLabel) then: aBlock ]
   "choix d'une touche parmi keys (String) : aBlock reçoit la lettre (minuscule)"
   choose: aLabel keys: keys then: aBlock [ self openPrompt: (PromptBox choose: aLabel keys: keys) then: aBlock ]
-  openPrompt: aPromptBox then: aBlock [
-    | b |
-    self isCompositor ifFalse: [b := self appBlock: aBlock. ^self deferUI: [self openPrompt: aPromptBox then: b]].
+  openPrompt: aPromptBox then: aBlock [ ^self openPrompt: aPromptBox then: aBlock else: nil ]
+  "les deux blocs sont exécutés par l'application qui a ouvert l'invite (appBlock:)"
+  openPrompt: aPromptBox then: aBlock else: aCancelBlock [
+    | b c |
+    self isCompositor ifFalse: [
+      b := self appBlock: aBlock.
+      c := aCancelBlock isNil ifTrue: [nil] ifFalse: [self appBlock: aCancelBlock].
+      ^self deferUI: [self openPrompt: aPromptBox then: b else: c]].
     damage := #all.
     overlay := aPromptBox.
     overlay bounds: (Rect x: 0 y: (screen height - 1 max: 0) width: screen width height: 1).
     overlay onClose: [:answer |
       overlay := nil.
       damage := #all.
-      answer isNil ifFalse: [aBlock value: answer]]
+      answer isNil
+        ifTrue: [aCancelBlock isNil ifFalse: [aCancelBlock numArgs = 0 ifTrue: [aCancelBlock value] ifFalse: [aCancelBlock value: nil]]]
+        ifFalse: [aBlock value: answer]]
   ]
   openMenu: entries atX: x y: y [
     | app |

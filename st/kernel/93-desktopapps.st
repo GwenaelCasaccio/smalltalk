@@ -118,6 +118,11 @@ Object subclass: Application [
     | app |
     app := self new.
     app attachTo: aDesktop.
+    "depuis le compositeur (menu ≡, rappel d'une invite du bureau…) : jamais d'attente sur une
+     application (elle lui demanderait d'ouvrir sa fenêtre : interblocage) ; le bloc lui est
+     confié et l'application est rendue"
+    (aDesktop notNil and: [aDesktop isRunning and: [aDesktop isCompositor and: [app isAsync]]])
+      ifTrue: [app post: [aBlock value: app]. ^app].
     ^app sync: [aBlock value: app]
   ]
   "application du processus courant (son processus, ou un calcul qu'elle a lancé), nil sinon"

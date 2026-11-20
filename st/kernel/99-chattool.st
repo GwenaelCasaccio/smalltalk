@@ -144,16 +144,21 @@ Application subclass: ChatTool [
      (Fs exists: dir) ifFalse: [Mkdir new parents: dir].
      Fs write: self settingsPath with: (Wire encode: anArray)] on: Error do: [:e | nil]
   ]
-  "demande serveur, port, pseudo, mot de passe, puis ouvre"
+  "demande serveur, port, pseudo, mot de passe, puis ouvre (les invites s'enchaînent tout de
+   suite : la saisie d'avance est gardée ; l'application n'existe qu'une fois tout saisi)"
   ChatTool class >> openIn: aDesktop [
     | last |
     last := self lastSettings ifNil: [#('localhost' 7443 '')].
     aDesktop prompt: 'Serveur :' initial: (last at: 1) then: [:h |
       aDesktop prompt: 'Port :' initial: (last at: 2) printString then: [:p |
         aDesktop prompt: 'Pseudo :' initial: (last at: 3) then: [:n |
-          aDesktop promptSecret: 'Mot de passe :' then: [:pw |
-            self saveSettings: {h. p asInteger ifNil: [7443]. n}.
-            self openIn: aDesktop client: (ChatClient host: h port: (p asInteger ifNil: [7443]) nick: n password: pw)]]]]
+          self saveSettings: {h. p asInteger ifNil: [7443]. n}.
+          self openIn: aDesktop host: h port: (p asInteger ifNil: [7443]) nick: n]]]
+  ]
+  "seulement le mot de passe (commande chat host:port:nick:)"
+  ChatTool class >> openIn: aDesktop host: h port: p nick: n [
+    aDesktop promptSecret: 'Mot de passe :' then: [:pw |
+      self openIn: aDesktop client: (ChatClient host: h port: p nick: n password: pw)]
   ]
   ChatTool class >> openIn: aDesktop client: aChatClient [ ^self runNew: [:app | app openIn: aDesktop client: aChatClient] in: aDesktop ]
   openIn: aDesktop client: aChatClient [
@@ -470,7 +475,7 @@ Command subclass: Chat [
   host: h port: p nick: n [
     | d |
     d := self desktop.
-    d promptSecret: 'Mot de passe :' then: [:pw | ChatTool openIn: d client: (ChatClient host: h port: p nick: n password: pw)].
+    ChatTool openIn: d host: h port: p nick: n.
     ^ShellSilent new
   ]
   printOn: aStream [ aStream nextPutAll: 'chat' ]
