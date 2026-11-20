@@ -20,7 +20,9 @@ true
 ('Notes' )
 '● Notes   — Outils'
 ' prise de notes'
-4
+3
+false
+'Notes'
 true
 false
 3

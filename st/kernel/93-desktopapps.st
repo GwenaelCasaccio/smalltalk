@@ -700,8 +700,10 @@ Application subclass: LauncherApp [
     d := list selectedItem.
     d isNil ifTrue: [^self].
     r := self runningFor: d.
-    (r notNil and: [r class isSingleInstance]) ifTrue: [^r bringToFront].
-    d launchIn: desktop
+    "l'application lancée (ou ramenée) prend la place : le lanceur se ferme"
+    (r notNil and: [r class isSingleInstance]) ifTrue: [r bringToFront. ^self requestQuit].
+    d launchIn: desktop.
+    self requestQuit
   ]
   quitSelected [ | r | r := self selectedRunning. r isNil ifFalse: [r requestQuit. self refresh] ]
   handleKey: ev [

@@ -77,7 +77,11 @@ Eval [ | s d app line key menu names pal launcher |
   launcher list labels first printNl.
   launcher info text printNl.
   d handleEvent: Key enter.
+  "l'application lancée : le lanceur se ferme"
   d applications size printNl.
+  (d applications includes: launcher) printNl.
+  d active title printNl.
+  launcher := d openLauncher.
   (d openLauncher == launcher) printNl.
   "Échap ferme le lanceur"
   d handleEvent: Key escape.
