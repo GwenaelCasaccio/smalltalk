@@ -939,12 +939,13 @@ fn the_tests_application_runs_tests_in_the_background() {
     assert!(s.contains("2 tests, 1 réussi, 1 échec"), "{s}");
 }
 
-/// Vue lente (≈ 30 ms de calcul par touche et par dessin) : ouverte par l'outil « Zlente ».
+/// Vue lente (≈ 100 ms de calcul par touche et par dessin, en temps virtuel : plusieurs touches par
+/// lot de 500 ms, avec de la marge) : ouverte par l'outil « Zlente ».
 fn slow_view_setup() -> Step {
     Step::Load(
         "View subclass: SlowView [
            | n | n [ ^n ifNil: [0] ]
-           work [ | x | x := 0. 1 to: 30000 do: [:i | x := x + (i \\\\ 7)]. ^x ]
+           work [ | x | x := 0. 1 to: 20000 do: [:i | x := x + (i \\\\ 7)]. ^x ]
            canFocus [ ^true ]
            handleKey: ev [ self work. n := self n + 1. ^true ]
            drawOn: c [ self work. c text: 'touches : ' , self n printString x: 0 y: 0 ]

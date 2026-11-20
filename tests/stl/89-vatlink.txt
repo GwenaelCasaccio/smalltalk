@@ -1,0 +1,61 @@
+--- green
+true
+'a FarRef 0 (vat 1)'
+#pong
+7
+(1 $a 'b' #c nil true ByteArray (1 2 ) (2 (3 ) ) )
+true
+5
+(10 20 30 40 50 )
+true
+42
+(42 )
+43
+true
+true
+true
+(#RemoteError 'ZeroDivide' 'division by zero' )
+('MessageNotUnderstood' 'doesNotUnderstand: frobnicate' )
+#rattrape
+'no object offered to this vat'
+7
+8
+(42 7 8 )
+'no such export: 9999'
+42
+#VatGone
+#VatGone
+true
+--- pool
+true
+'a FarRef 0 (vat 2)'
+#pong
+7
+(1 $a 'b' #c nil true ByteArray (1 2 ) (2 (3 ) ) )
+true
+5
+(10 20 30 40 50 )
+true
+42
+(42 )
+43
+true
+true
+true
+(#RemoteError 'ZeroDivide' 'division by zero' )
+('MessageNotUnderstood' 'doesNotUnderstand: frobnicate' )
+#rattrape
+'no object offered to this vat'
+7
+8
+(42 7 8 )
+'no such export: 9999'
+42
+#VatGone
+#VatGone
+true
+(#VlPoint 1 2 )
+105
+5
+#RemoteError
+true

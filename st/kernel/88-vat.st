@@ -34,13 +34,15 @@ Error subclass: BrokenPromise [
 Error subclass: PromiseTimeout [ ]
 
 Object subclass: Vat [
-  | queue process turns running errorHandler |
+  | queue process turns running errorHandler props |
   Local := nil.
   "le vat de cette VM"
   Vat class >> local [ Local isNil ifTrue: [Local := self new]. ^Local ]
   Vat class >> current [ ^self local ]
-  "après la copie de la VM (VmWorld) : le processus des tours n'existe plus dans la copie"
-  Vat class >> resetAfterCopy [ Local := nil ]
+  "après la copie de la VM (VmWorld) : le processus des tours n'existe plus dans la copie (file
+   vidée ; les réglages — racine, registre de copie — sont gardés)"
+  Vat class >> resetAfterCopy [ Local isNil ifFalse: [Local resetProcess] ]
+  resetProcess [ queue := SharedQueue new. process := nil. running := false. turns := 0 ]
   Vat class >> new [ ^self basicNew initVat ]
   initVat [ queue := SharedQueue new. turns := 0. running := false ]
   "un tour à faire (aBlock sans argument), à la fin de la file"
@@ -86,6 +88,8 @@ Object subclass: Vat [
     self enqueue: [r resolveBy: [target perform: selector withArguments: args]].
     ^r promise
   ]
+  propertyAt: k [ ^props isNil ifTrue: [nil] ifFalse: [props at: k ifAbsent: [nil]] ]
+  propertyAt: k put: v [ props isNil ifTrue: [props := IdentityDictionary new]. ^props at: k put: v ]
   printOn: aStream [ aStream nextPutAll: 'a Vat ('; print: turns; nextPutAll: ' tours)' ]
 ]
 

@@ -128,9 +128,10 @@ Object subclass: VmWorld [
   "--- côté enfant : boucle de service (ne rend jamais la main)"
   VmWorld class >> serveParent [
     | req |
-    ParentLink := VmChannel id: 0.
     Delay resetAfterCopy.
     Vat resetAfterCopy.
+    VmChannel resetAfterCopy.
+    ParentLink := VmChannel id: 0.
     [true] whileTrue: [
       req := [Wire decode: ParentLink receive] on: Error do: [:e | nil].
       ((req isKindOf: Array) and: [req notEmpty and: [req first = #eval]])
@@ -239,7 +240,12 @@ Object subclass: VmWorld [
     f = 'trap 9' ifTrue: [^'erreur fatale'].
     ^f
   ]
-  kill [ VmWorld primKill: id ]
+  kill [
+    | c |
+    VmWorld primKill: id.
+    c := self channel connectionOrNil.
+    c isNil ifFalse: [c breakAll]
+  ]
   pause [ VmWorld primBudget: id n: 0 ]
   unpause [ VmWorld primBudget: id n: nil ]
   "sortie de la dernière évaluation (output : depuis le dernier appel)"
@@ -423,23 +429,49 @@ Object subclass: VmWorld [
 ]
 
 "un sens de communication avec une VM enfant (id ≥ 1) ou avec le parent (id = 0) : le
- processus qui attend est réveillé par le vecteur 19 (Job handleEvents → wake)"
+ processus qui attend est réveillé par le vecteur 19 (Job handleEvents → wake). Un seul canal par
+ lien (VmChannel id:). Les messages des vats (premier octet $V, 89-vatlink.st) passent sur le même
+ lien : tryReceive les remet à la connexion des vats (vatMessage:) et ne rend que les autres ; un
+ autre lecteur (la pompe des vats) range ceux-ci dans inbox."
 Object subclass: VmChannel [
-  | id sem |
-  VmChannel class >> id: n [ ^self new setId: n ]
-  setId: n [ id := n. sem := Semaphore new ]
+  | id sem inbox connection |
+  Channels := nil.
+  VmChannel class >> id: n [
+    Channels isNil ifTrue: [Channels := Dictionary new].
+    ^Channels at: n ifAbsent: [Channels at: n put: (self new setId: n)]
+  ]
+  "copie de la VM : les canaux de l'hôte ne sont pas ceux de la copie"
+  VmChannel class >> resetAfterCopy [ Channels := nil ]
+  VmChannel class >> forget: n [ Channels isNil ifFalse: [Channels removeKey: n ifAbsent: [nil]] ]
+  setId: n [ id := n. sem := Semaphore new. inbox := OrderedCollection new ]
+  id [ ^id ]
   send: aString [
     | r |
     r := VmWorld primSend: id bytes: aString.
     r < 0 ifTrue: [^WorldError signal: 'envoi impossible : conteneur fini ou inconnu'].
     ^aString
   ]
-  "message reçu, ou nil s'il n'y en a pas (ou plus : conteneur fini)"
+  "message reçu (hors vats), ou nil s'il n'y en a pas (ou plus : conteneur fini)"
   tryReceive [
     | r |
-    r := VmWorld primReceive: id.
-    ^r isString ifTrue: [r] ifFalse: [nil]
+    r := Smalltalk withoutInterrupts: [inbox isEmpty ifTrue: [nil] ifFalse: [inbox removeFirst]].
+    r isNil ifFalse: [^r].
+    [r := VmWorld primReceive: id. r isString] whileTrue: [
+      (r notEmpty and: [(r at: 1) == $V]) ifFalse: [^r].
+      self vatMessage: r].
+    ^nil
   ]
+  "lit tout ce qui est arrivé : messages des vats remis, les autres gardés (et le lecteur réveillé)"
+  drain [
+    | r |
+    [r := VmWorld primReceive: id. r isString] whileTrue: [
+      (r notEmpty and: [(r at: 1) == $V])
+        ifTrue: [self vatMessage: r]
+        ifFalse: [Smalltalk withoutInterrupts: [inbox add: r]. self wake]]
+  ]
+  "message des vats (89-vatlink.st le remet à sa connexion)"
+  vatMessage: aString [ ]
+  connectionOrNil [ ^connection ]
   receive [ ^self receiveTimeoutMs: nil ]
   "nil si le temps est dépassé ou si le conteneur n'est plus vivant (sans message en attente)"
   receiveTimeoutMs: ms [
