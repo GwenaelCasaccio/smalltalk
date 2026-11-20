@@ -959,7 +959,7 @@ fn chat_from_a_desktop_shell() {
     // un message de deux lignes : Alt-Entrée passe à la ligne, Entrée envoie
     let mut two = typed("ligne un");
     two.push(alt('\r'));
-    two.extend(typed("ligne deux\n"));
+    two.extend(typed("ligne deux :)\n"));
     vm.feed_keys_at(50_000_000, two);
     vm.feed_keys_at(60_000_000, [ctrl('q')]);
     vm.run().unwrap();
@@ -976,7 +976,7 @@ fn chat_from_a_desktop_shell() {
     // le premier message (sorti de la petite fenêtre depuis) a été affiché
     assert!(out.contains("bonjourlemonde"), "{out:?}");
     // le message de deux lignes : un seul message
-    assert!(s.contains("alice") && s.contains("  ligne un") && s.contains("  ligne deux"), "{s}");
+    assert!(s.contains("alice") && s.contains("  ligne un") && s.contains("  ligne deux 🙂"), "{s}");
 }
 
 #[test]

@@ -972,24 +972,27 @@ View subclass: Desktop [
       b := self appBlock: aBlock.
       c := aCancelBlock isNil ifTrue: [nil] ifFalse: [self appBlock: aCancelBlock].
       ^self deferUI: [self openPrompt: aPromptBox then: b else: c]].
-    damage := #all.
-    overlay := aPromptBox.
-    overlay bounds: (Rect x: 0 y: (screen height - 1 max: 0) width: screen width height: 1).
-    overlay onClose: [:answer |
-      overlay := nil.
+    aPromptBox bounds: (Rect x: 0 y: (screen height - 1 max: 0) width: screen width height: 1).
+    aPromptBox onClose: [:answer |
+      overlay == aPromptBox ifTrue: [overlay := nil].
       damage := #all.
       answer isNil
         ifTrue: [aCancelBlock isNil ifFalse: [aCancelBlock numArgs = 0 ifTrue: [aCancelBlock value] ifFalse: [aCancelBlock value: nil]]]
-        ifFalse: [aBlock value: answer]]
+        ifFalse: [aBlock value: answer]].
+    "invite prête avant d'être montrée (comme openMenu:)"
+    damage := #all.
+    overlay := aPromptBox
   ]
   openMenu: entries atX: x y: y [
-    | app |
+    | app m |
     app := Application current.
     self isCompositor ifFalse: [^self deferUI: [self openMenu: (self entries: entries forApp: app) atX: x y: y]].
+    "menu complet avant d'être montré : une touche traitée entre-temps (autre processus) le trouve prêt"
+    m := PopupMenu entries: entries.
+    m fitAtX: x y: y in: screen bounds.
+    m onClose: [:e | overlay == m ifTrue: [overlay := nil]. damage := #all].
     damage := #all.
-    overlay := PopupMenu entries: entries.
-    overlay fitAtX: x y: y in: screen bounds.
-    overlay onClose: [:e | overlay := nil. damage := #all]
+    overlay := m
   ]
   "menu ≡ (allégé) : lanceur, applications (sous-menu : une initiale choisit), fenêtres ouvertes,
    disposition, zoom, aide, quitter"

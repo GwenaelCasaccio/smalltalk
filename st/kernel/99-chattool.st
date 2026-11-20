@@ -33,6 +33,89 @@ TextView subclass: ChatInput [
   ]
 ]
 
+"émoticônes : :) ;-) :D <3 :+1:… remplacés par leur emoji (UTF-8) à l'envoi et à la modification
+ d'un message ; seulement un mot entier (entouré de blancs) : une adresse ou du code comme f(x:)
+ n'est pas touché ; entre accents graves (`…`), rien n'est remplacé. ChatEmoji enabled: false coupe ;
+ ChatEmoji at: ':-]' put: '…' ajoute."
+Object subclass: ChatEmoji [
+  Table := nil.
+  Enabled := true.
+  ChatEmoji class >> table [
+    Table isNil ifTrue: [Table := self defaultTable].
+    ^Table
+  ]
+  ChatEmoji class >> reset [ Table := nil ]
+  ChatEmoji class >> at: aString put: anEmoji [ self table at: aString put: anEmoji ]
+  ChatEmoji class >> enabled [ ^Enabled ~~ false ]
+  ChatEmoji class >> enabled: aBoolean [ Enabled := aBoolean ]
+  ChatEmoji class >> e: codePoint [ ^String fromCodePoints: {codePoint} ]
+  ChatEmoji class >> defaultTable [
+    | d smile wink grin tongue sad cry wow neutral confused kiss heart broken cool devil angel laugh |
+    d := Dictionary new.
+    smile := self e: 16r1F642. wink := self e: 16r1F609. grin := self e: 16r1F600.
+    tongue := self e: 16r1F61B. sad := self e: 16r1F641. cry := self e: 16r1F622.
+    wow := self e: 16r1F62E. neutral := self e: 16r1F610. confused := self e: 16r1F615.
+    kiss := self e: 16r1F618. heart := self e: 16r2764. broken := self e: 16r1F494.
+    cool := self e: 16r1F60E. devil := self e: 16r1F608. angel := self e: 16r1F607.
+    laugh := self e: 16r1F606.
+    #(':)' ':-)' '(:' '=)' ':]') do: [:k | d at: k put: smile].
+    #(';)' ';-)') do: [:k | d at: k put: wink].
+    #(':D' ':-D' '=D') do: [:k | d at: k put: grin].
+    #('xD' 'XD') do: [:k | d at: k put: laugh].
+    #(':P' ':-P' ':p' ':-p') do: [:k | d at: k put: tongue].
+    #(':(' ':-(') do: [:k | d at: k put: sad].
+    #(':''(' ':''-(') do: [:k | d at: k put: cry].
+    #(':O' ':-O' ':o' ':-o') do: [:k | d at: k put: wow].
+    #(':|' ':-|') do: [:k | d at: k put: neutral].
+    #(':/' ':-/') do: [:k | d at: k put: confused].
+    #(':*' ':-*') do: [:k | d at: k put: kiss].
+    #('B)' 'B-)' '8)' '8-)') do: [:k | d at: k put: cool].
+    #('>:)' '>:-)') do: [:k | d at: k put: devil].
+    #('O:)' 'O:-)' '0:)') do: [:k | d at: k put: angel].
+    d at: '<3' put: heart.
+    d at: '</3' put: broken.
+    "codes à la Slack (aussi ceux des réactions)"
+    d at: ':+1:' put: (self e: 16r1F44D).
+    d at: ':-1:' put: (self e: 16r1F44E).
+    d at: ':tada:' put: (self e: 16r1F389).
+    d at: ':heart:' put: heart.
+    d at: ':eyes:' put: (self e: 16r1F440).
+    d at: ':joy:' put: (self e: 16r1F602).
+    d at: ':thinking:' put: (self e: 16r1F914).
+    d at: ':smile:' put: (self e: 16r1F604).
+    d at: ':wink:' put: wink.
+    d at: ':cry:' put: cry.
+    d at: ':fire:' put: (self e: 16r1F525).
+    d at: ':rocket:' put: (self e: 16r1F680).
+    d at: ':ok:' put: (self e: 16r1F44C).
+    d at: ':pray:' put: (self e: 16r1F64F).
+    ^d
+  ]
+  "un mot seul (sans blanc) : son emoji, ou le mot"
+  ChatEmoji class >> forWord: aString [ ^self table at: aString ifAbsent: [aString] ]
+  "le texte, chaque mot entier qui est une émoticône remplacé ; rien entre accents graves"
+  ChatEmoji class >> replaceIn: aString [
+    | out word code flush |
+    self enabled ifFalse: [^aString].
+    (aString includes: $:) | (aString includes: $;) | (aString includes: $<) | (aString includes: $)) | (aString includes: $()
+      ifFalse: [^aString].
+    out := WriteStream on: (String new: aString size).
+    word := WriteStream on: (String new: 16).
+    code := false.
+    flush := [ | w |
+      w := word contents.
+      out nextPutAll: (code ifTrue: [w] ifFalse: [self forWord: w]).
+      word := WriteStream on: (String new: 16)].
+    aString do: [:c |
+      c = $` ifTrue: [flush value. out nextPut: c. code := code not] ifFalse: [
+        (c = Character space or: [c = Character tab or: [c = Character nl or: [c = Character cr]]])
+          ifTrue: [flush value. out nextPut: c]
+          ifFalse: [word nextPut: c]]].
+    flush value.
+    ^out contents
+  ]
+]
+
 "messages d'une conversation (ou d'un fil : threadRoot)"
 View subclass: ChatMessagesView [
   | tool conv threadRoot top follow rows |
@@ -235,7 +318,7 @@ Application subclass: ChatTool [
   reactionsText: reactions [
     | s |
     s := WriteStream on: String new.
-    reactions do: [:r | s nextPutAll: (r at: 1); space; print: r size - 1; nextPutAll: '  '].
+    reactions do: [:r | s nextPutAll: (ChatEmoji forWord: (r at: 1)); space; print: r size - 1; nextPutAll: '  '].
     ^s contents trimSeparators
   ]
   "--- barre latérale : #(genre cible)"
@@ -333,7 +416,7 @@ Application subclass: ChatTool [
     t isEmpty ifTrue: [^self].
     (t at: 1) = $/ ifTrue: [^self command: t].
     current isNil ifTrue: [^desktop message: 'Choisir un canal'].
-    [client post: text to: current replyTo: (replyTo isNil ifTrue: [nil] ifFalse: [replyTo id])]
+    [client post: (ChatEmoji replaceIn: text) to: current replyTo: (replyTo isNil ifTrue: [nil] ifFalse: [replyTo id])]
       on: Error do: [:e | desktop message: 'Non envoyé : ' , e messageText].
     replyTo := nil.
     self refresh
@@ -402,7 +485,7 @@ Clic sur un message : répondre, réagir, voir le fil, copier, message direct ;
   editMessage: m [
     desktop prompt: 'Modifier :' initial: m text then: [:t |
       (t trimSeparators isEmpty or: [t = m text]) ifFalse: [
-        [client edit: m id in: current text: t] on: Error do: [:e | desktop message: e messageText]]]
+        [client edit: m id in: current text: (ChatEmoji replaceIn: t)] on: Error do: [:e | desktop message: e messageText]]]
   ]
   deleteMessage: m [
     desktop confirm: 'Supprimer ce message ?' then: [:ok |
@@ -418,7 +501,7 @@ Clic sur un message : répondre, réagir, voir le fil, copier, message direct ;
   ]
   commonActions: m [
     ^{'Répondre' -> [self replyTo: m].
-      'Réagir ▸' -> (#(':+1:' ':tada:' ':heart:' ':eyes:' ':joy:' ':thinking:') collect: [:e | e -> [self react: e to: m]]) asArray.
+      'Réagir ▸' -> (#(':+1:' ':tada:' ':heart:' ':eyes:' ':joy:' ':thinking:') collect: [:e | ((ChatEmoji forWord: e) , '  ' , e) -> [self react: e to: m]]) asArray.
       'Voir le fil' -> [self showThread: m].
       'Copier le texte' -> [TextView clipboard: m text. desktop message: 'Copié'].
       ('Message direct à ' , m author) -> [self select: (client direct: m author)]}

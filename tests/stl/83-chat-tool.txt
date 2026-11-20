@@ -21,7 +21,7 @@ true
 true
 nil
 true
-OrderedCollection ('  ↳ 1 réponse' '  :+1: 1' )
+OrderedCollection ('  ↳ 1 réponse' '  👍 1' )
 true
 ('Répondre' 'Réagir ▸' 'Voir le fil' 'Copier le texte' 'Message direct à alice' 'Modifier…' 'Supprimer…' )
 'à moi'

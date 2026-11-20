@@ -378,6 +378,7 @@ Entrée reprend l'indentation de la ligne précédente (Maj-Entrée ne le fait p
 
 - Barre latérale : canaux (non-lus, `@` si on est mentionné), messages directs (● en ligne), + rejoindre.
 - Entrée envoie ; Alt-Entrée, Ctrl-Entrée (ou Ctrl-J, ce que beaucoup de terminaux envoient pour Ctrl-Entrée) et Maj-Entrée (si le terminal la distingue) passent à la ligne ; ↑ dans une saisie vide modifie son dernier message.
+- Émoticônes : à l'envoi (et à la modification), un mot entier comme `:)` `;-)` `:D` `:P` `:(` `<3` ou un code `:+1:` `:tada:` `:fire:` devient son emoji (🙂 😉 😀 😛 🙁 ❤ 👍 🎉 🔥) ; rien n'est touché dans un mot plus long (`f(x:)`, une adresse) ni entre accents graves. `ChatEmoji enabled: false` coupe, `ChatEmoji at: ':-]' put: '…'` en ajoute. Les réactions s'affichent en emoji.
 - Ctrl-↑ / Ctrl-↓ : conversation précédente / suivante ; Page↑ en haut de la liste charge les messages plus anciens.
 - Un clic sur un message ouvre son menu : répondre, réagir, voir le fil, copier, et pour ses propres messages modifier ou supprimer.
 - Commandes : `/join`, `/leave`, `/topic`, `/msg`, `/list`, `/password`, `/help`.
