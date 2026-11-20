@@ -6,7 +6,8 @@ true
 ('alice' ('#general' ) 'st-chat' )
 ('alice' )
 ('#general' )
-('alice' )
+('alice' 'bob' )
+('bob' true nil )
 (1 '#general' 'alice' 'bonjour à tous' )
 1
 1

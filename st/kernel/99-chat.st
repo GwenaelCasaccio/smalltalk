@@ -130,11 +130,14 @@ ChatMsg subclass: SChannel [
   members [ ^members ] members: x [ members := x ]
 ]
 ChatMsg subclass: SLeft [ | channel | channel [ ^channel ] channel: x [ channel := x ] ]
-"online : Array des pseudos connectés"
+"présence : à la connexion, online = Array des pseudos connectés (liste complète) ; ensuite,
+ seulement les changements : online nil, nick arrivé (here vrai) ou parti (here faux)"
 ChatMsg subclass: SPresence [
-  | nick online |
+  | nick online here |
   nick [ ^nick ] nick: x [ nick := x ]
   online [ ^online ] online: x [ online := x ]
+  here [ ^here == true ] here: x [ here := x ]
+  isFull [ ^online notNil ]
 ]
 ChatMsg subclass: SPong [ ]
 ChatMsg subclass: SOk [ | text | text [ ^text ] text: x [ text := x ] ]
@@ -180,7 +183,7 @@ Object subclass: ChatProtocol [
     r register: SChannels fields: {#channels -> (DataType arrayOf: (DataType arrayOf: (DataType union: {s. DataType integer})))}.
     r register: SChannel fields: {#name -> target. #topic -> s. #members -> (DataType arrayOf: nick)}.
     r register: SLeft fields: {#channel -> target}.
-    r register: SPresence fields: {#nick -> nick. #online -> (DataType arrayOf: nick)}.
+    r register: SPresence fields: {#nick -> nick. #online -> (DataType optional: (DataType arrayOf: nick)). #here -> (DataType optional: DataType boolean)}.
     r register: SPong fields: #().
     r register: SOk fields: {#text -> s}.
     r root: #msg put: (DataType kindOf: ChatMsg).
@@ -200,13 +203,14 @@ Object subclass: ChatProtocol [
  '#canal' ou '@a|b' (pseudos triés) ; les messages directs sont livrés à chacun avec l'autre pour
  cible."
 Object subclass: ChatServer [
-  | dir port host tls name openRegistration iterations server lock accounts channels convs sessions nextId keep log running database store |
+  | dir port host tls name openRegistration iterations server lock accounts channels convs sessions nextId keep log running database store rateLimit onlineNicks |
   ChatServer class >> new [ ^self basicNew init ]
   init [
     port := 7443. host := '0.0.0.0'. tls := true. name := 'st-chat'.
-    openRegistration := false. iterations := 100000. keep := 1000.
+    openRegistration := false. iterations := 100000. keep := 1000. rateLimit := 30.
     lock := Semaphore forMutualExclusion.
     accounts := Dictionary new. channels := Dictionary new. convs := Dictionary new. sessions := Dictionary new.
+    onlineNicks := SortedCollection new.
     nextId := 1. running := false
   ]
   "--- réglages"
@@ -220,6 +224,8 @@ Object subclass: ChatServer [
   "inscription libre (CLogin create: true) ; sinon comptes créés par addAccount:password:"
   openRegistration: aBoolean [ openRegistration := aBoolean ]
   iterations: n [ iterations := n ]
+  "requêtes permises par connexion et par 10 s (30 ; nil ou 0 : sans limite, pour les bancs)"
+  rateLimit: n [ rateLimit := (n isNil or: [n = 0]) ifTrue: [nil] ifFalse: [n] ]
   "messages gardés en mémoire par conversation"
   keep: n [ keep := n ]
   "données dans une base objet (répertoire db du serveur) au lieu des fichiers accounts, channels, log"
@@ -276,9 +282,10 @@ Object subclass: ChatServer [
       w := l substrings.
       w size = 4 ifTrue: [accounts at: (w at: 1) put: (Array with: (w at: 2) asInteger with: (w at: 3) with: (w at: 4))]]
   ]
-  "--- canaux : nom -> #(sujet membres(OrderedCollection))"
+  "--- canaux : nom -> #(sujet membres) ; membres toujours triés (SortedCollection : pas de tri
+   de toute la liste à chaque connexion)"
   channel: n [ ^channels at: n ifAbsent: [nil] ]
-  ensureChannel: n [ ^channels at: n ifAbsent: [channels at: n put: (Array with: '' with: OrderedCollection new)] ]
+  ensureChannel: n [ ^channels at: n ifAbsent: [channels at: n put: (Array with: '' with: SortedCollection new)] ]
   saveChannels [
     self openStore isNil ifFalse: [^store channels: (channels keys asArray collect: [:k | | c |
       c := channels at: k. {k. c at: 1. (c at: 2) asArray}])].
@@ -287,10 +294,10 @@ Object subclass: ChatServer [
   ]
   loadChannels [
     self openStore isNil ifFalse: [^store channels do: [:c |
-      channels at: (c at: 1) put: (Array with: (c at: 2) with: (c at: 3) asOrderedCollection)]].
+      channels at: (c at: 1) put: (Array with: (c at: 2) with: (c at: 3) asSortedCollection)]].
     (Fs exists: (self path: 'channels')) ifFalse: [^self].
     ([Wire decode: (Fs read: (self path: 'channels'))] on: WireError do: [:e | #()]) do: [:c |
-      channels at: (c at: 1) put: (Array with: (c at: 2) with: (c at: 3) asOrderedCollection)]
+      channels at: (c at: 1) put: (Array with: (c at: 2) with: (c at: 3) asSortedCollection)]
   ]
   "--- conversations"
   conv: key [ ^convs at: key ifAbsent: [convs at: key put: OrderedCollection new] ]
@@ -421,7 +428,7 @@ Object subclass: ChatServer [
   ]
   send: aChatMsg to: ch [ [ch send: aChatMsg] on: Error do: [:e | nil] ]
   login: msg on: ch [
-    | nick |
+    | nick first |
     (msg isKindOf: CLogin) ifFalse: [self send: (SRefused new reason: 'login expected') to: ch. ^nil].
     nick := msg nick.
     lock critical: [
@@ -430,43 +437,62 @@ Object subclass: ChatServer [
           self setPassword: msg password for: nick]]].
     (lock critical: [self checkPassword: msg password for: nick]) ifFalse: [
       self send: (SRefused new reason: 'bad nick or password') to: ch. ^nil].
-    lock critical: [
-      (sessions at: nick ifAbsentPut: [OrderedCollection new]) add: (ChatSession new nick: nick channel: ch).
-      channels keysAndValuesDo: [:k :c | (k = 'general' and: [((c at: 2) includes: nick) not]) ifTrue: [(c at: 2) add: nick. self saveChannels]]].
+    first := lock critical: [
+      first := (sessions includesKey: nick) not.
+      first ifTrue: [onlineNicks add: nick].
+      (sessions at: nick ifAbsentPut: [OrderedCollection new]) add: ((ChatSession new nick: nick channel: ch) limit: rateLimit; yourself).
+      channels keysAndValuesDo: [:k :c | (k = 'general' and: [((c at: 2) includes: nick) not]) ifTrue: [(c at: 2) add: nick. self saveChannels]].
+      first].
     self send: (SWelcome new nick: nick; server: name;
       channels: (lock critical: [((channels keys select: [:k | ((channels at: k) at: 2) includes: nick]) collect: [:k | '#' , k]) asArray sort]);
       directs: (lock critical: [self directsOf: nick]); yourself) to: ch.
     (lock critical: [channels keys select: [:k | ((channels at: k) at: 2) includes: nick]]) do: [:k | self send: (self channelInfo: k) to: ch].
-    self broadcastPresence: nick.
+    "la liste complète pour la nouvelle connexion ; les autres n'apprennent qu'une arrivée"
+    self send: (SPresence new nick: nick; online: self online; yourself) to: ch.
+    first ifTrue: [self broadcastPresence: nick here: true except: ch].
     ^nick
   ]
   logout: nick channel: ch [
-    lock critical: [ | l |
+    | gone |
+    gone := lock critical: [ | l |
       l := (sessions at: nick ifAbsent: [OrderedCollection new]) reject: [:s | s channel == ch].
       l isEmpty
-        ifTrue: [sessions removeKey: nick ifAbsent: [nil]]
-        ifFalse: [sessions at: nick put: l asOrderedCollection]].
-    self broadcastPresence: nick
+        ifTrue: [sessions removeKey: nick ifAbsent: [nil]. onlineNicks remove: nick ifAbsent: [nil]]
+        ifFalse: [sessions at: nick put: l asOrderedCollection].
+      l isEmpty].
+    "parti seulement quand sa dernière connexion se ferme"
+    gone ifTrue: [self broadcastPresence: nick here: false except: nil]
   ]
-  online [ ^lock critical: [sessions keys asArray sort] ]
-  broadcastPresence: nick [
-    | m |
-    m := SPresence new nick: nick; online: self online; yourself.
-    (lock critical: [sessions values inject: OrderedCollection new into: [:a :l | a addAll: l; yourself]]) do: [:s | self send: m to: s channel]
+  "pseudos connectés, triés (tenus à jour à chaque arrivée et départ)"
+  online [ ^lock critical: [onlineNicks asArray] ]
+  "arrivée ou départ de nick, à toutes les connexions (sauf except) : encodé une fois"
+  broadcastPresence: nick here: aBoolean except: ch [
+    | f |
+    f := self frameOf: (SPresence new nick: nick; here: aBoolean; yourself).
+    (lock critical: [sessions values inject: OrderedCollection new into: [:a :l | a addAll: l; yourself]])
+      do: [:s | s channel == ch ifFalse: [self sendFrame: f to: s channel]]
   ]
-  "envoie aMsg (ou, pour un SMessage, sa copie vue par chacun) aux sessions des pseudos de key"
+  "trame prête à envoyer (mêmes octets pour tous les destinataires)"
+  frameOf: aChatMsg [ ^Framing frame: (Wire encode: (ChatProtocol registry encode: aChatMsg root: #msg)) ]
+  sendFrame: bytes to: ch [ [ch socket send: bytes] on: Error do: [:e | nil] ]
+  "envoie aMsg (ou, pour un SMessage, sa copie vue par chacun) aux sessions des pseudos de key ;
+   encodé une fois par cible vue (un canal : une fois ; un message direct : une par côté)"
   deliver: aMsg in: key [
-    | targets |
+    | targets frames retarget |
     targets := lock critical: [(self viewers: key) inject: OrderedCollection new into: [:a :n |
       (sessions at: n ifAbsent: [#()]) do: [:s | a add: n -> s]. a]].
-    targets do: [:a | | m |
-      m := (aMsg respondsTo: #target:) ifTrue: [aMsg copy target: (self target: key for: a key); yourself] ifFalse: [aMsg].
-      self send: m to: a value channel]
+    retarget := aMsg respondsTo: #target:.
+    frames := Dictionary new.
+    targets do: [:a | | t f |
+      t := retarget ifTrue: [self target: key for: a key] ifFalse: [nil].
+      f := frames at: t ifAbsent: [
+        frames at: t put: (self frameOf: (retarget ifTrue: [aMsg copy target: t; yourself] ifFalse: [aMsg]))].
+      self sendFrame: f to: a value channel]
   ]
   channelInfo: k [
     | c |
     c := self channel: k.
-    ^SChannel new name: '#' , k; topic: (c at: 1); members: (c at: 2) asArray sort; yourself
+    ^SChannel new name: '#' , k; topic: (c at: 1); members: (c at: 2) asArray; yourself
   ]
   "--- requêtes"
   handle: msg from: nick on: ch [
@@ -714,16 +740,19 @@ Object subclass: ChatStore [
 
 "une session : un client connecté (pseudo, canal d'objets) ; limite de débit (30 requêtes / 10 s)"
 Object subclass: ChatSession [
-  | nick channel stamps |
-  nick: n channel: c [ nick := n. channel := c. stamps := OrderedCollection new ]
+  | nick channel stamps limit |
+  nick: n channel: c [ nick := n. channel := c. stamps := OrderedCollection new. limit := 30 ]
+  "requêtes permises par 10 s (nil : sans limite)"
+  limit: n [ limit := n ]
   nick [ ^nick ]
   channel [ ^channel ]
   close [ channel close ]
   allow [
     | now |
+    limit isNil ifTrue: [^true].
     now := Delay millisecondClock.
     [stamps notEmpty and: [now - stamps first > 10000]] whileTrue: [stamps removeFirst].
-    stamps size >= 30 ifTrue: [^false].
+    stamps size >= limit ifTrue: [^false].
     stamps add: now.
     ^true
   ]

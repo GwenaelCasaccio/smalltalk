@@ -1,7 +1,7 @@
 "Serveur de discussion (réseau simulé, TLS simulé) : comptes, refus, canaux, messages directs,
  historique, fils, réactions, sujet, liste, débit, données forgées, persistance après redémarrage"
 Eval [
-  | srv login upTo a b m h fp s2 s ch r |
+  | pr srv login upTo a b m h fp s2 s ch r |
   srv := ChatServer new directory: '/chat'; port: 7443; iterations: 2; yourself.
   srv addAccount: 'alice' password: 'secret1'.
   srv addAccount: 'bob' password: 'secret2'.
@@ -27,7 +27,10 @@ Eval [
   (upTo value: a value: SChannel) members printNl.
   b := login value: 'bob' value: 'secret2' value: false.
   (upTo value: b value: SWelcome) channels printNl.
-  (upTo value: a value: SPresence) online printNl.
+  "présence : liste complète pour bob, seulement son arrivée pour alice"
+  (upTo value: b value: SPresence) online printNl.
+  [(pr := upTo value: a value: SPresence) isFull] whileTrue.
+  {pr nick. pr here. pr online} printNl.
   "--- canal : les deux reçoivent, numéro et auteur"
   a send: (CPost new target: '#general'; text: 'bonjour à tous'; yourself).
   m := upTo value: b value: SMessage.

@@ -102,7 +102,7 @@ Object subclass: ChatClient [
   ChatClient class >> host: h port: p nick: n password: pw [ ^self new setHost: h port: p nick: n password: pw ]
   setHost: h port: p nick: n password: pw [
     host := h. port := p. nick := n. password := pw. tls := true. create := false.
-    state := #disconnected. conversations := Dictionary new. joined := #(). online := #().
+    state := #disconnected. conversations := Dictionary new. joined := #(). online := SortedCollection new.
     listeners := OrderedCollection new. reconnect := true. stopping := false.
     delays := #(1000 2000 4000 8000 15000 30000 60000).
     "empreinte inconnue : par défaut refusée (l'outil du bureau demande confirmation)"
@@ -125,7 +125,7 @@ Object subclass: ChatClient [
   lastError [ ^lastError ]
   serverName [ ^serverName ]
   fingerprint [ ^fingerprint ]
-  online [ ^online ]
+  online [ ^online asArray ]
   isOnline: aNick [ ^online includes: aNick ]
   "canaux rejoints ('#nom'), triés"
   channels [ ^joined ]
@@ -252,7 +252,14 @@ Object subclass: ChatClient [
         c loaded ifFalse: [self history: m name]].
       ^self notify: #channel with: c].
     (m isKindOf: SLeft) ifTrue: [joined := (joined reject: [:t | t = m channel]) asArray. ^self notify: #left with: m channel].
-    (m isKindOf: SPresence) ifTrue: [online := m online. ^self notify: #presence with: online].
+    (m isKindOf: SPresence) ifTrue: [
+      "liste tenue triée : une arrivée ou un départ ne retrie pas tout"
+      m isFull
+        ifTrue: [online := m online asSortedCollection]
+        ifFalse: [m here
+          ifTrue: [(online includes: m nick) ifFalse: [online add: m nick]]
+          ifFalse: [online remove: m nick ifAbsent: [nil]]].
+      ^self notify: #presence with: self online].
     (m isKindOf: SChannels) ifTrue: [^self notify: #channels with: m channels].
     (m isKindOf: SError) ifTrue: [^self notify: #error with: m text].
     (m isKindOf: SOk) ifTrue: [^self notify: #ok with: m text].
