@@ -56,7 +56,7 @@ Vat class extend [
 ]
 
 Object subclass: VatConnection [
-  | channel exports exportIds nextExport imports questions nextQuestion lock bootstrap gone pump pumpSem |
+  | channel exports exportIds nextExport imports questions nextQuestion lock bootstrap gone pump pumpSem answers pipeLock promiseImports pipelined |
   VatConnection class >> on: aChannel [ ^self new setChannel: aChannel ]
   setChannel: aChannel [
     channel := aChannel.
@@ -64,6 +64,10 @@ Object subclass: VatConnection [
     imports := Dictionary new.
     questions := Dictionary new. nextQuestion := 1.
     lock := Semaphore forMutualExclusion.
+    pipeLock := Semaphore forMutualExclusion.
+    answers := Dictionary new.
+    promiseImports := Dictionary new.
+    pipelined := 0.
     gone := false.
     "côté enfant : l'amorce du vat ; côté parent : rien tant qu'on ne l'a pas offert"
     bootstrap := channel id = 0 ifTrue: [Vat local root] ifFalse: [nil]
@@ -74,6 +78,10 @@ Object subclass: VatConnection [
   exportCount [ ^exports size ]
   importCount [ ^imports size ]
   pendingQuestions [ ^questions size ]
+  "réponses gardées pour les messages en vol (oubliées par {#f n}), messages envoyés à une réponse
+   pas encore arrivée"
+  answerCount [ ^answers size ]
+  pipelinedCount [ ^pipelined ]
   "la pompe lit le lien quand personne d'autre ne le lit (hors d'un tour)"
   startPump [
     pumpSem := Semaphore new.
@@ -104,6 +112,8 @@ Object subclass: VatConnection [
     qs := lock critical: [gone := true. questions].
     lock critical: [questions := Dictionary new].
     qs do: [:r | r break: VatGone new].
+    lock critical: [qs := promiseImports. promiseImports := Dictionary new].
+    qs do: [:r | r break: VatGone new].
     pumpSem isNil ifFalse: [pumpSem signal]
   ]
 
@@ -112,17 +122,39 @@ Object subclass: VatConnection [
     gone ifTrue: [^VatGone signal].
     ^[channel send: 'V' , (Wire encode: anArray)] on: WorldError do: [:e | self breakAll. VatGone signal]
   ]
-  "envoi d'un message à l'objet lointain n (FarRef) : promesse de la réponse"
+  "envoi d'un message à l'objet lointain n (FarRef), ou à la réponse {#q n} d'une question :
+   promesse de la réponse (elle-même pipelinable)"
   deliver: selector arguments: args to: n [
-    | r q msg |
+    | r msg |
     r := PromiseResolver new.
     gone ifTrue: [r break: VatGone new. ^r promise].
     msg := [{#d. 0. n. selector. (args collect: [:a | self encode: a depth: 0]) asArray}]
       on: Error do: [:e | r break: e. ^r promise].
+    self ask: msg resolver: r.
+    ^r promise
+  ]
+  ask: msg resolver: r [
+    | q |
     q := lock critical: [nextQuestion := nextQuestion + 1. questions at: nextQuestion put: r. nextQuestion].
     msg at: 2 put: q.
-    [self send: msg] on: VatGone do: [:e | r break: e].
-    ^r promise
+    r promise promiseState remote: {self. q}.
+    [self send: msg] on: VatGone do: [:e | r break: e]
+  ]
+  "message à une réponse qui n'est pas encore arrivée (PromiseState>>pipe:…) : envoyé à la réponse
+   lointaine ; si elle vient d'arriver (sous pipeLock : la résolution et l'oubli {#f} se font sous
+   lui), il attend la résolution comme pour une promesse locale"
+  pipelineFrom: aState selector: selector arguments: args resolver: r [
+    | msg rr |
+    msg := [{#d. 0. {#q. aState remote at: 2}. selector. (args collect: [:a | self encode: a depth: 0]) asArray}]
+      on: Error do: [:e | ^r break: e].
+    pipeLock critical: [
+      (aState isPending and: [aState remote notNil and: [gone not]]) ifTrue: [
+        msg at: 3 put: {#q. aState remote at: 2}.
+        rr := PromiseResolver new.
+        pipelined := pipelined + 1.
+        self ask: msg resolver: rr]].
+    rr isNil ifTrue: [^aState queue: selector arguments: args resolver: r].
+    r resolve: rr promise
   ]
 
   "--- valeurs → descripteurs"
@@ -134,13 +166,29 @@ Object subclass: VatConnection [
     cls == FarRef ifTrue: [
       v farConnection == self ifTrue: [^{#i. v farId}].
       ^self exportRef: v].
-    cls == Promise ifTrue: [^self exportRef: v].
+    cls == Promise ifTrue: [^self encodePromise: v].
     (cls == UndefinedObject or: [cls == True or: [cls == False or: [cls == SmallInteger]]]) ifTrue: [^v].
     (cls == Symbol or: [cls == String or: [cls == ByteArray or: [cls == Character]]]) ifTrue: [^v].
     (cls == Array and: [d < 50]) ifTrue: [^({#a} , (v collect: [:x | self encode: x depth: d + 1])) asArray].
     reg := Vat local copyRegistry.
     (reg notNil and: [reg includes: cls]) ifTrue: [^{#g. cls name asString. reg encode: v as: (DataType object: cls)}].
     ^self exportRef: v
+  ]
+  "promesse en argument : une réponse de ce lien qui attend → {#q n} (chez l'autre, sa réponse) ;
+   tenue → sa valeur ; sinon {#p n} : l'autre a une promesse, résolue par {#u n …} quand la nôtre
+   l'est"
+  encodePromise: p [
+    | st n |
+    st := p promiseState.
+    (st isPending and: [st remote notNil and: [(st remote at: 1) == self]]) ifTrue: [^{#q. st remote at: 2}].
+    st state == #fulfilled ifTrue: [^self encode: st value depth: 0].
+    n := lock critical: [| k | k := nextExport. nextExport := nextExport + 1. k].
+    p whenResolved: [:x |
+      [self send: (x isFulfilled
+          ifTrue: [[{#u. n. true. self encode: x value depth: 0}] on: Error do: [:e | {#u. n. false. self encodeReason: e}]]
+          ifFalse: [{#u. n. false. self encodeReason: x reason}])]
+        on: VatGone do: [:e | nil]].
+    ^{#p. n}
   ]
   exportRef: v [
     ^{#e. lock critical: [exportIds at: v ifAbsent: [
@@ -155,6 +203,11 @@ Object subclass: VatConnection [
     t == #a ifTrue: [^(x copyFrom: 2 to: x size) collect: [:e | self decode: e]].
     t == #e ifTrue: [^self importAt: (x at: 2)].
     t == #i ifTrue: [^self exportAt: (x at: 2)].
+    t == #q ifTrue: [^self exportAt: x].
+    t == #p ifTrue: [| r |
+      r := PromiseResolver new.
+      lock critical: [promiseImports at: (x at: 2) put: r].
+      ^r promise].
     t == #g ifTrue: [| e |
       reg := Vat local copyRegistry.
       e := reg isNil ifTrue: [nil] ifFalse: [reg entryNamed: (x at: 2)].
@@ -167,6 +220,8 @@ Object subclass: VatConnection [
     ^lock critical: [imports at: n ifAbsent: [imports at: n put: (FarRef connection: self id: n)]]
   ]
   exportAt: n [
+    (n isKindOf: Array) ifTrue: [
+      ^lock critical: [answers at: (n at: 2) ifAbsent: [VatError new messageText: 'no such answer: ' , (n at: 2) printString; signal]]].
     n = 0 ifTrue: [^bootstrap].
     ^lock critical: [exports at: n ifAbsent: [VatError new messageText: 'no such export: ' , n printString; signal]]
   ]
@@ -193,7 +248,9 @@ Object subclass: VatConnection [
     m := [Wire decode: (aString copyFrom: 2 to: aString size)] on: Error do: [:e | ^self].
     ((m isKindOf: Array) and: [m notEmpty]) ifFalse: [^self].
     m first == #d ifTrue: [^self handleDeliver: m].
-    m first == #r ifTrue: [^self handleResolve: m]
+    m first == #r ifTrue: [^self handleResolve: m].
+    m first == #f ifTrue: [^lock critical: [answers removeKey: (m at: 2) ifAbsent: [nil]]].
+    m first == #u ifTrue: [^self handleUpdate: m]
   ]
   handleDeliver: m [
     | q target sel args r |
@@ -203,14 +260,18 @@ Object subclass: VatConnection [
      ((m at: 3) = 0 and: [target isNil]) ifTrue: [VatError new messageText: 'no object offered to this vat'; signal].
      args := (m at: 5) collect: [:a | self decode: a]]
       on: Error do: [:e | r break: e].
-    r isDone ifFalse: [
+    q = 0 ifFalse: [lock critical: [answers at: q put: r promise]].
+    "une promesse ou une référence d'un autre lien : le message la suit (pas de perform:)"
+    (r isDone not and: [(Promise isPromise: target) or: [FarRef isFarRef: target]])
+      ifTrue: [r resolve: (Vat local send: sel arguments: args to: target)]
+      ifFalse: [r isDone ifFalse: [
       Vat local enqueue: [| v |
         "la pile se relève dans le gestionnaire : ses contextes seront recyclés ensuite"
         v := [target perform: sel withArguments: args] on: Error do: [:e |
           r break: (RemoteError new setClass: ((e isKindOf: RemoteError) ifTrue: [e remoteClass] ifFalse: [e class name asString])
             text: e messageText asString frames: (self framesTextOf: e)).
           nil].
-        r isDone ifFalse: [r resolve: v]]].
+        r isDone ifFalse: [r resolve: v]]]].
     q = 0 ifTrue: [^self].
     "une réponse promesse : on répond à sa résolution"
     r promise whenResolved: [:p | self answer: q with: p]
@@ -222,9 +283,21 @@ Object subclass: VatConnection [
       ifFalse: [{#r. q. false. self encodeReason: aPromise reason}].
     [self send: msg] on: VatGone do: [:e | nil]
   ]
+  "réponse : la promesse est résolue, puis l'autre côté peut oublier la réponse (les messages qui
+   lui ont été envoyés avant sont passés : le lien garde l'ordre)"
   handleResolve: m [
-    | r v |
+    | r v ok |
     r := lock critical: [questions removeKey: (m at: 2) ifAbsent: [nil]].
+    r isNil ifTrue: [^self].
+    ok := true.
+    v := [self decode: (m at: 4)] on: Error do: [:e | ok := false. e].
+    pipeLock critical: [
+      (ok and: [m at: 3]) ifTrue: [r resolve: v] ifFalse: [r break: v].
+      [self send: {#f. m at: 2}] on: VatGone do: [:e | nil]]
+  ]
+  handleUpdate: m [
+    | r v |
+    r := lock critical: [promiseImports removeKey: (m at: 2) ifAbsent: [nil]].
     r isNil ifTrue: [^self].
     v := [self decode: (m at: 4)] on: Error do: [:e | ^r break: e].
     (m at: 3) ifTrue: [r resolve: v] ifFalse: [r break: v]
@@ -281,4 +354,4 @@ Object subclass: FarRef [
   displayNl [ Transcript showCr: self printString ]
   doesNotUnderstand: aMessage [ ^farConnection deliver: aMessage selector arguments: aMessage arguments to: farId ]
 ]
-Eval [ FarRef instVarAt: 1 put: nil ]
+Eval [ FarRef instVarAt: 1 put: nil. Vat remoteRefClass: FarRef ]

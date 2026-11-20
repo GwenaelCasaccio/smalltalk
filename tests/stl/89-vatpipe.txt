@@ -1,0 +1,30 @@
+--- green
+a Promise (pending)
+(7 (70 80 ) )
+true
+(7 8 )
+9
+3
+6
+true
+42
+#rompue
+33
+'ZeroDivide'
+0
+0
+--- pool
+a Promise (pending)
+(7 (70 80 ) )
+true
+(7 8 )
+9
+3
+6
+true
+42
+#rompue
+33
+'ZeroDivide'
+0
+0

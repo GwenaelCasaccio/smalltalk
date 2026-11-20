@@ -36,6 +36,8 @@ Error subclass: PromiseTimeout [ ]
 Object subclass: Vat [
   | queue process turns running errorHandler props |
   Local := nil.
+  RemoteRefClass := nil.
+  Vat class >> remoteRefClass: aClass [ RemoteRefClass := aClass ]
   "le vat de cette VM"
   Vat class >> local [ Local isNil ifTrue: [Local := self new]. ^Local ]
   Vat class >> current [ ^self local ]
@@ -81,9 +83,12 @@ Object subclass: Vat [
   "envoi différé : le message est remis à target dans un tour ; promesse du résultat"
   send: selector arguments: args to: target [
     | r |
+    "référence lointaine (89-vatlink.st) : envoi par sa connexion"
+    (RemoteRefClass notNil and: [target class == RemoteRefClass]) ifTrue: [
+      ^target farConnection deliver: selector arguments: args to: target farId].
     r := PromiseResolver new.
     (Promise isPromise: target) ifTrue: [
-      target promiseState queue: selector arguments: args resolver: r.
+      target promiseState pipe: selector arguments: args resolver: r.
       ^r promise].
     self enqueue: [r resolveBy: [target perform: selector withArguments: args]].
     ^r promise
@@ -96,7 +101,7 @@ Object subclass: Vat [
 "état d'une promesse : #pending, #fulfilled (value), #broken (reason) ; en attente : rappels et
  messages à remettre (dans l'ordre)"
 Object subclass: PromiseState [
-  | state value waiting promise waiters |
+  | state value waiting promise waiters remote |
   PromiseState class >> for: aPromise [ ^self new setPromise: aPromise ]
   setPromise: p [ promise := p. state := #pending. waiting := OrderedCollection new ]
   state [ ^state ]
@@ -106,6 +111,15 @@ Object subclass: PromiseState [
   whenDone: aBlock [
     (Smalltalk withoutInterrupts: [state == #pending ifTrue: [waiting add: aBlock]. state == #pending])
       ifFalse: [Vat current enqueue: [aBlock value: self]]
+  ]
+  "réponse d'une question lointaine (89-vatlink.st) : {connexion. numéro} tant qu'elle attend"
+  remote [ ^remote ]
+  remote: anArray [ remote := anArray ]
+  "message à la promesse : vers la réponse lointaine si elle attend encore (pipelining), sinon à la
+   résolution"
+  pipe: selector arguments: args resolver: r [
+    remote notNil ifTrue: [^(remote at: 1) pipelineFrom: self selector: selector arguments: args resolver: r].
+    self queue: selector arguments: args resolver: r
   ]
   queue: selector arguments: args resolver: r [
     self whenDone: [:st |
@@ -117,7 +131,7 @@ Object subclass: PromiseState [
     | w ws |
     w := Smalltalk withoutInterrupts: [
       state == #pending
-        ifTrue: [state := s. value := v. ws := waiters. waiters := nil. w := waiting. waiting := nil. w]
+        ifTrue: [state := s. value := v. remote := nil. ws := waiters. waiters := nil. w := waiting. waiting := nil. w]
         ifFalse: [nil]].
     w isNil ifTrue: [^false].
     w do: [:b | Vat current enqueue: [b value: self]].
