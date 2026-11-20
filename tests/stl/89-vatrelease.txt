@@ -1,0 +1,16 @@
+#pong
+true
+1
+true
+'released reference'
+'a FarRef 1 (vat 0) released'
+0
+'false false'
+1
+true
+'released reference'
+true
+'released reference'
+(true )
+true
+(#deja )

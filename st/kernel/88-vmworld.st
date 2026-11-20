@@ -131,6 +131,7 @@ Object subclass: VmWorld [
     Delay resetAfterCopy.
     Vat resetAfterCopy.
     VmChannel resetAfterCopy.
+    WeakRegistry resetAfterCopy.
     ParentLink := VmChannel id: 0.
     [true] whileTrue: [
       req := [Wire decode: ParentLink receive] on: Error do: [:e | nil].

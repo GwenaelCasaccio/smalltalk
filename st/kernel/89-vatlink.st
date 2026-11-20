@@ -56,7 +56,7 @@ Vat class extend [
 ]
 
 Object subclass: VatConnection [
-  | channel exports exportIds nextExport imports questions nextQuestion lock bootstrap gone pump pumpSem answers pipeLock promiseImports pipelined |
+  | channel exports exportIds nextExport imports questions nextQuestion lock bootstrap gone pump pumpSem answers pipeLock promiseImports pipelined exportCounts importCounts breakBlocks |
   VatConnection class >> on: aChannel [ ^self new setChannel: aChannel ]
   setChannel: aChannel [
     channel := aChannel.
@@ -68,6 +68,8 @@ Object subclass: VatConnection [
     answers := Dictionary new.
     promiseImports := Dictionary new.
     pipelined := 0.
+    exportCounts := Dictionary new. importCounts := Dictionary new.
+    breakBlocks := OrderedCollection new.
     gone := false.
     "côté enfant : l'amorce du vat ; côté parent : rien tant qu'on ne l'a pas offert"
     bootstrap := channel id = 0 ifTrue: [Vat local root] ifFalse: [nil]
@@ -114,6 +116,8 @@ Object subclass: VatConnection [
     qs do: [:r | r break: VatGone new].
     lock critical: [qs := promiseImports. promiseImports := Dictionary new].
     qs do: [:r | r break: VatGone new].
+    lock critical: [qs := breakBlocks. breakBlocks := OrderedCollection new].
+    qs do: [:a | Vat local enqueue: [a value value: a key]].
     pumpSem isNil ifFalse: [pumpSem signal]
   ]
 
@@ -164,6 +168,7 @@ Object subclass: VatConnection [
     | cls reg |
     cls := v class.
     cls == FarRef ifTrue: [
+      v isReleased ifTrue: [^VatError signal: 'released reference'].
       v farConnection == self ifTrue: [^{#i. v farId}].
       ^self exportRef: v].
     cls == Promise ifTrue: [^self encodePromise: v].
@@ -190,10 +195,15 @@ Object subclass: VatConnection [
         on: VatGone do: [:e | nil]].
     ^{#p. n}
   ]
+  "chaque envoi d'un numéro est compté : l'objet n'est oublié que quand l'autre a rendu autant de
+   réceptions (release), un envoi encore en vol le garde"
   exportRef: v [
-    ^{#e. lock critical: [exportIds at: v ifAbsent: [
-        | n | n := nextExport. nextExport := nextExport + 1.
-        exports at: n put: v. exportIds at: v put: n. n]]}
+    ^{#e. lock critical: [| n |
+      n := exportIds at: v ifAbsent: [
+        n := nextExport. nextExport := nextExport + 1.
+        exports at: n put: v. exportIds at: v put: n. n].
+      exportCounts at: n put: (exportCounts at: n ifAbsent: [0]) + 1.
+      n]}
   ]
   "descripteur → valeur (une FarRef par numéro importé)"
   decode: x [
@@ -201,7 +211,7 @@ Object subclass: VatConnection [
     (x isKindOf: Array) ifFalse: [^x].
     t := x first.
     t == #a ifTrue: [^(x copyFrom: 2 to: x size) collect: [:e | self decode: e]].
-    t == #e ifTrue: [^self importAt: (x at: 2)].
+    t == #e ifTrue: [^self importRef: (x at: 2)].
     t == #i ifTrue: [^self exportAt: (x at: 2)].
     t == #q ifTrue: [^self exportAt: x].
     t == #p ifTrue: [| r |
@@ -216,8 +226,68 @@ Object subclass: VatConnection [
     t == #x ifTrue: [^RemoteError new setClass: (x at: 2) text: (x at: 3) frames: (x at: 4)].
     ^VatError signal: 'bad value from a vat: ' , t printString
   ]
-  importAt: n [
-    ^lock critical: [imports at: n ifAbsent: [imports at: n put: (FarRef connection: self id: n)]]
+  "imports faibles : la table ne retient pas la FarRef ; morte (plus personne ne la tient), sa
+   finalisation rend le compte à l'exportateur ({#rel}) comme release"
+  importAt: n [ ^self import: n counted: false ]
+  "numéro reçu dans un message : compté (release ou la finalisation rendront le compte)"
+  importRef: n [ ^self import: n counted: true ]
+  import: n counted: aBoolean [
+    | ref w |
+    ^lock critical: [
+      aBoolean ifTrue: [importCounts at: n put: (importCounts at: n ifAbsent: [0]) + 1].
+      w := imports at: n ifAbsent: [nil].
+      ref := w isNil ifTrue: [nil] ifFalse: [w value].
+      ref isNil ifTrue: [
+        ref := FarRef connection: self id: n.
+        w := WeakRef on: ref.
+        imports at: n put: w.
+        WeakRegistry default add: ref action: (self finalizerFor: n weak: w)].
+      ref]
+  ]
+  "action de finalisation (un bloc créé ici ne tient pas la FarRef : le contexte qui l'a sur sa
+   pile n'est pas celui-ci)"
+  finalizerFor: n weak: w [ ^[self importDied: n weak: w] ]
+  importDied: n weak: w [
+    | k |
+    k := lock critical: [
+      (imports at: n ifAbsent: [nil]) == w
+        ifTrue: [imports removeKey: n. importCounts removeKey: n ifAbsent: [0]]
+        ifFalse: [nil]].
+    w release.
+    (k isNil or: [n = 0 or: [gone]]) ifTrue: [^self].
+    [self send: {#rel. n. k}] on: VatGone do: [:e | nil]
+  ]
+  "libération explicite d'une référence importée : l'autre oublie l'objet quand il a reçu autant
+   de libérations que d'envois ; la FarRef ne sert plus (messages rompus)"
+  release: aFarRef [
+    | n k |
+    n := aFarRef farId.
+    aFarRef farConnection == self ifFalse: [^self].
+    k := lock critical: [| w |
+      w := imports at: n ifAbsent: [nil].
+      (w notNil and: [w value == aFarRef])
+        ifTrue: [imports removeKey: n. w release. importCounts removeKey: n ifAbsent: [0]]
+        ifFalse: [nil]].
+    aFarRef farSetReleased.
+    (k isNil or: [n = 0 or: [gone]]) ifTrue: [^self].
+    [self send: {#rel. n. k}] on: VatGone do: [:e | nil]
+  ]
+  handleRelease: m [
+    | n k |
+    n := m at: 2. k := m at: 3.
+    lock critical: [| left |
+      left := (exportCounts at: n ifAbsent: [0]) - k.
+      left > 0
+        ifTrue: [exportCounts at: n put: left]
+        ifFalse: [| o |
+          exportCounts removeKey: n ifAbsent: [nil].
+          o := exports removeKey: n ifAbsent: [nil].
+          o isNil ifFalse: [exportIds removeKey: o ifAbsent: [nil]]]]
+  ]
+  "aBlock value: aFarRef quand le lien meurt (dans un tour) ; tout de suite s'il est déjà mort"
+  whenBroken: aFarRef do: aBlock [
+    gone ifTrue: [^Vat local enqueue: [aBlock value: aFarRef]].
+    lock critical: [breakBlocks add: (Association key: aFarRef value: aBlock)]
   ]
   exportAt: n [
     (n isKindOf: Array) ifTrue: [
@@ -250,7 +320,8 @@ Object subclass: VatConnection [
     m first == #d ifTrue: [^self handleDeliver: m].
     m first == #r ifTrue: [^self handleResolve: m].
     m first == #f ifTrue: [^lock critical: [answers removeKey: (m at: 2) ifAbsent: [nil]]].
-    m first == #u ifTrue: [^self handleUpdate: m]
+    m first == #u ifTrue: [^self handleUpdate: m].
+    m first == #rel ifTrue: [^self handleRelease: m]
   ]
   handleDeliver: m [
     | q target sel args r |
@@ -328,7 +399,7 @@ VmWorld extend [
 
 "référence lointaine (sans superclasse : voir le commentaire du fichier)"
 Object subclass: FarRef [
-  | farConnection farId |
+  | farConnection farId farReleased |
   FarRef class >> connection: c id: n [ ^self basicNew setConnection: c id: n ]
   FarRef class >> isFarRef: x [ ^x class == FarRef ]
   setConnection: c id: n [ farConnection := c. farId := n ]
@@ -344,14 +415,23 @@ Object subclass: FarRef [
   yourself [ ^self ]
   eventual [ ^self ]
   isBroken [ ^farConnection isGone ]
+  isReleased [ ^farReleased == true ]
+  farSetReleased [ farReleased := true ]
+  "plus besoin de l'objet lointain : l'autre vat pourra l'oublier"
+  release [ farConnection release: self ]
+  whenBroken: aBlock [ farConnection whenBroken: self do: aBlock ]
   printOn: aStream [
     aStream nextPutAll: 'a FarRef '; print: farId; nextPutAll: ' (vat '; print: farConnection channel id; nextPut: $).
-    farConnection isGone ifTrue: [aStream nextPutAll: ' broken']
+    farConnection isGone ifTrue: [aStream nextPutAll: ' broken'].
+    farReleased == true ifTrue: [aStream nextPutAll: ' released']
   ]
   printString [ | s | s := WriteStream on: (String new: 32). self printOn: s. ^s contents ]
   displayString [ ^self printString ]
   printNl [ Transcript showCr: self printString ]
   displayNl [ Transcript showCr: self printString ]
-  doesNotUnderstand: aMessage [ ^farConnection deliver: aMessage selector arguments: aMessage arguments to: farId ]
+  doesNotUnderstand: aMessage [
+    farReleased == true ifTrue: [^Promise broken: (VatError new messageText: 'released reference')].
+    ^farConnection deliver: aMessage selector arguments: aMessage arguments to: farId
+  ]
 ]
 Eval [ FarRef instVarAt: 1 put: nil. Vat remoteRefClass: FarRef ]

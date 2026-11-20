@@ -1,0 +1,19 @@
+true
+nil
+false
+true
+nil
+true
+true
+true
+(1 2 3 )
+(#nouveau )
+(#nouveau )
+42
+nil
+500
+2
+(#mort )
+1
+(#mort )
+true

@@ -1,0 +1,66 @@
+"Références faibles (plan des vats, étape 6) : WeakRef on: objet ne retient pas l'objet ; après
+ la collecte qui l'a trouvé mort, value rend nil. Les cellules sont dans la mémoire Lisp, hors du
+ tas (15-gc.lisp : mises à jour quand l'objet bouge, vidées quand il meurt ; prims 286-290).
+ Une WeakRef dont on n'a plus besoin se libère par release (sa cellule est réutilisée) ; sinon
+ elle garde sa cellule (un mot de mémoire Lisp).
+
+ WeakRegistry default add: objet action: [ … ] : le bloc est exécuté (par le processus de
+ finalisation, priorité des calculs) après la collecte qui a trouvé l'objet mort ; l'action ne
+ doit pas tenir l'objet (sinon il ne meurt jamais). Les collectes sont aux points sûrs : Smalltalk
+ gc en force une complète."
+
+Object subclass: WeakRef [
+  | cell |
+  WeakRef class >> on: anObject [ ^self basicNew setCell: (self primNew: anObject) ]
+  WeakRef class >> primNew: anObject [ <primitive: 286> ^self error: 'weak cell' ]
+  WeakRef class >> primGet: i [ <primitive: 287> ^nil ]
+  WeakRef class >> primFree: i [ <primitive: 288> ^nil ]
+  WeakRef class >> primFinalizer: aSemaphore [ <primitive: 289> ^nil ]
+  "cellules vidées depuis le démarrage"
+  WeakRef class >> clearedCount [ <primitive: 290> ^0 ]
+  setCell: i [ cell := i ]
+  "l'objet, ou nil s'il est mort (ou après release)"
+  value [ ^cell isNil ifTrue: [nil] ifFalse: [WeakRef primGet: cell] ]
+  isAlive [ ^self value notNil ]
+  release [ cell isNil ifFalse: [WeakRef primFree: cell. cell := nil] ]
+  printOn: aStream [ aStream nextPutAll: 'a WeakRef('; print: self value; nextPut: $) ]
+]
+
+Object subclass: WeakRegistry [
+  | entries lock |
+  Default := nil.
+  FinalProc := nil.
+  FinalSem := nil.
+  WeakRegistry class >> default [ Default isNil ifTrue: [Default := self new]. ^Default ]
+  WeakRegistry class >> new [ ^self basicNew init ]
+  "copie de la VM (VmWorld) ou nouveau démarrage : le processus de finalisation est refait"
+  WeakRegistry class >> resetAfterCopy [
+    FinalProc := nil. FinalSem := nil. WeakRef primFinalizer: nil.
+    (Default notNil and: [Default size > 0]) ifTrue: [self ensureProcess]
+  ]
+  WeakRegistry class >> ensureProcess [
+    FinalProc isNil ifFalse: [^self].
+    FinalSem := Semaphore new.
+    WeakRef primFinalizer: FinalSem.
+    FinalProc := [[true] whileTrue: [FinalSem wait. self default finalize]] newProcess.
+    FinalProc name: 'finalisation'.
+    FinalProc priority: Processor userSchedulingPriority.
+    FinalProc resume
+  ]
+  init [ entries := OrderedCollection new. lock := Semaphore forMutualExclusion ]
+  add: anObject action: aBlock [
+    WeakRegistry ensureProcess.
+    lock critical: [entries add: (Array with: (WeakRef on: anObject) with: aBlock)].
+    ^anObject
+  ]
+  size [ ^lock critical: [entries size] ]
+  "actions des objets morts (chacune une fois ; une erreur ne bloque pas les suivantes)"
+  finalize [
+    | dead |
+    dead := lock critical: [
+      | d | d := entries select: [:e | (e at: 1) value isNil].
+      entries := entries reject: [:e | (e at: 1) value isNil].
+      d].
+    dead do: [:e | (e at: 1) release. [(e at: 2) value] on: Error do: [:x | nil]]
+  ]
+]

@@ -403,8 +403,29 @@
                    (prim-return! argc (wd-build))))))))
     (else prim-unknown)))
 
+; --- cellules faibles (15-gc.lisp) : prims 286-290 de WeakRef (81-weak.st)
+(define (weak-prim! n argc)
+  (cond
+    ((= n 286) (prim-return! argc (st-int (weak-new! (arg! argc 1)))))
+    ((= n 287)
+     (let ((i (arg! argc 1)))
+       (if (and (int? i) (weak-valid? (int-val i))) (prim-return! argc (weak-get (int-val i))) 0)))
+    ((= n 288)
+     (let ((i (arg! argc 1)))
+       (if (and (int? i) (weak-valid? (int-val i))) (begin (weak-free! (int-val i)) (prim-return! argc st-nil)) 0)))
+    ((= n 289)
+     (let ((s (arg! argc 1)) (old weak-sem))
+       (if (int? s)
+           0
+           (begin
+             (set! weak-sem (if (= s st-nil) 0 s))
+             (prim-return! argc (if old old st-nil))))))
+    ((= n 290) (prim-return! argc (st-int weak-cleared)))
+    (else prim-unknown)))
+
 (define (run-prim10! n argc)
   (cond
+    ((and (>= n 286) (<= n 290)) (weak-prim! n argc))
     ((or (= n 284) (= n 285)) (wire-prim! n argc))
     ((= n 272)
      (let ((o (arg! argc 1)))

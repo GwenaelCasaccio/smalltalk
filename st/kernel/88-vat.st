@@ -85,6 +85,7 @@ Object subclass: Vat [
     | r |
     "référence lointaine (89-vatlink.st) : envoi par sa connexion"
     (RemoteRefClass notNil and: [target class == RemoteRefClass]) ifTrue: [
+      target isReleased ifTrue: [^Promise broken: (VatError new messageText: 'released reference')].
       ^target farConnection deliver: selector arguments: args to: target farId].
     r := PromiseResolver new.
     (Promise isPromise: target) ifTrue: [

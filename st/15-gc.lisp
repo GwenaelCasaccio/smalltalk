@@ -554,6 +554,7 @@
           (if e (begin (store (+ rs-data (* 8 j)) e) (set! j (+ j 1)))))
         (set! i (+ i 1)))
       (set! rs-len j)))
+  (weak-minor!)
   (set! surv-from mn-to)
   (set! surv-free mn-to-free)
   ; octets alloués dans l'eden depuis la collecte précédente (profileur : alloc-total)
@@ -685,6 +686,7 @@
         (set! o (let ((n (heap-next o))) (if (< n surv-free) n 0)))))
     (while (> (vec-len gc-stack) 0)
       (gc-mark-fields! (vec-pop! gc-stack)))
+    (weak-old!)
     (rs-keep-marked!)
     ; les morts vont être libérés et leur place réutilisée : plus aucune entrée du cache ne doit en
     ; désigner un (une classe, une méthode)
@@ -747,6 +749,80 @@
              (set! k (+ k 1)))))
         ((= gc-phase 2) (gc-sweep-step! gc-sweep-budget))))
 
+
+; --- cellules faibles (vats, étape 6 ; WeakRef de 81-weak.st) : une table de mots dans la mémoire
+; Lisp, hors du tas et hors des racines : le GC ne retient pas ce qu'elles désignent ; il les met à
+; jour (jeune recopié ou promu, objet remplacé, compactage) ou les vide (st-nil) quand l'objet meurt.
+; Cellule libre : 0 (dans weak-free). weak-cleared = cellules vidées depuis le démarrage ; weak-sem
+; (Semaphore, racine) signalé après une collecte qui en a vidé.
+(define weak-cells 0)
+(define weak-free 0)
+(define weak-cleared 0)
+(define weak-signal 0)
+(define weak-sem 0)
+(define (weak-new! v)
+  (if (= weak-cells 0) (begin (set! weak-cells (vec-new)) (set! weak-free (vec-new))))
+  (if (> (vec-len weak-free) 0)
+      (let ((i (vec-pop! weak-free))) (vec-set! weak-cells i v) i)
+      (begin (vec-push! weak-cells v) (- (vec-len weak-cells) 1))))
+(define (weak-valid? i) (and weak-cells (>= i 0) (< i (vec-len weak-cells)) (!= (vec-get weak-cells i) 0)))
+(define (weak-get i)
+  (let ((v (vec-get weak-cells i)))
+    ; lue pendant le marquage : grisée (sinon elle pourrait finir dans un contexte, sans barrière,
+    ; et l'objet être libéré)
+    (if gc-marking (gc-shade! v))
+    v))
+(define (weak-free! i) (vec-set! weak-cells i 0) (vec-push! weak-free i))
+(define (weak-dead! i)
+  (vec-set! weak-cells i st-nil)
+  (set! weak-cleared (+ weak-cleared 1))
+  (set! weak-signal 1))
+; fin de collecte mineure : un jeune recopié (ou promu) est suivi, un jeune mort vide la cellule
+(define (weak-minor!)
+  (if weak-cells
+      (let ((i 0) (n (vec-len weak-cells)))
+        (while (< i n)
+          (let ((v (vec-get weak-cells i)))
+            (if (and (!= v 0) (not (int? v))
+                     (or (and (>= v eden-base) (< v eden-end)) (and (>= v surv-from) (< v mn-from-end))))
+                (let ((x v) (done 0))
+                  (while (not done)
+                    (let ((m (load (+ x 16))))
+                      (cond
+                        ((& m meta-mark) (set! x (load x)) (set! done 1))
+                        ((& m meta-replaced) (set! x (load x))
+                         (if (not (or (and (>= x eden-base) (< x eden-end)) (and (>= x surv-from) (< x mn-from-end))))
+                             (set! done 1)))
+                        (else (set! x 0) (set! done 1)))))
+                  (if (= x 0) (weak-dead! i) (vec-set! weak-cells i x)))))
+          (set! i (+ i 1))))))
+; marquage de l'ancien tas fini : un ancien non marqué est mort (un remplacé : son remplaçant) ; les
+; jeunes (survivants) sont vivants
+(define (weak-old!)
+  (if weak-cells
+      (let ((i 0) (n (vec-len weak-cells)))
+        (while (< i n)
+          (let ((v (vec-get weak-cells i)))
+            (if (and (!= v 0) (not (int? v)) (>= v sth-base) (< v sth-end))
+                (let ((x v))
+                  (while (and (>= x sth-base) (< x sth-end) (& (load (+ x 16)) meta-replaced)) (set! x (load x)))
+                  (cond
+                    ((and (>= x nur-lo) (< x nur-hi)) (vec-set! weak-cells i x))
+                    ((& (load (+ x 16)) meta-mark) (vec-set! weak-cells i x))
+                    (else (weak-dead! i))))))
+          (set! i (+ i 1))))))
+(define (weak-reloc!)
+  (if weak-cells
+      (let ((i 0) (n (vec-len weak-cells)))
+        (while (< i n)
+          (let ((v (vec-get weak-cells i)))
+            (if (and (!= v 0) (not (int? v))) (vec-set! weak-cells i (cg-new v))))
+          (set! i (+ i 1))))))
+; après une collecte : le processus de finalisation est réveillé (sans préemption)
+(define (weak-notify!)
+  (if (and weak-signal weak-sem)
+      (begin (set! weak-signal 0) (sem-signal! weak-sem))))
+
 ; --- compactage par glissement : chaque objet vivant recule de la place libre qui le précède ;
 ; cg-gaps = paires (fin d'une zone libre, place libre cumulée jusque-là), croissantes
 (define cg-gaps 0)
@@ -778,6 +854,7 @@
   (gc-finish-cycle!)
   (gc-minor-inner! tenure)
   (gc-mark-all!)
+  (weak-old!)
   (rs-keep-marked!)
   (if (= cg-gaps 0) (set! cg-gaps (vec-new)))
   (set-vec-len! cg-gaps 0)
@@ -799,6 +876,7 @@
     ; références relogées : racines, ensemble mémorisé, survivants, puis classe et champs des objets
     ; vivants
     (gc-map-roots! cg-new)
+    (weak-reloc!)
     (let ((y (surv-first)))
       (while y
         (cg-reloc-fields! y)
@@ -865,6 +943,7 @@
   (if ip-ctx (set! ip-ctx (call f ip-ctx)))
   (if st-result (set! st-result (call f st-result)))
   (if st-procs (set! st-procs (call f st-procs)))
+  (if weak-sem (set! weak-sem (call f weak-sem)))
   (if ip-proc (set! ip-proc (call f ip-proc)))
   (if st-irq-rcv (set! st-irq-rcv (call f st-irq-rcv)))
   (if st-irq-method (set! st-irq-method (call f st-irq-method)))
@@ -896,7 +975,9 @@
     (set! gc-time-total (+ gc-time-total d))
     (if (> d gc-time-max) (set! gc-time-max d))
     (set! gc-bytes-total (+ gc-bytes-total live))
-    (set! gc-live-last live)))
+    (set! gc-live-last live))
+  ; cellules faibles vidées par cette collecte (ou par une remarque d'avant) : finalisation
+  (weak-notify!))
 
 ; collecte complète : à n'appeler qu'à un point sûr (toute valeur vivante accessible depuis les
 ; racines) ; collecte mineure, puis l'ancien tas est marqué (racines et survivants) et balayé (ses
