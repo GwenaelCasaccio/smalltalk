@@ -74,6 +74,11 @@ Object subclass: MembraneRef [
   MembraneRef class >> membrane: m target: t side: s [ ^self basicNew setMembrane: m target: t side: s ]
   MembraneRef class >> isMembraneRef: x [ ^x class == MembraneRef ]
   setMembrane: m target: t side: s [ membraneOf := m. membraneTarget := t. membraneSide := s ]
+  "champs pour l'inspecteur (l'objet enveloppé n'est pas montré : il est de l'autre côté)"
+  inspectorFields [
+    ^{Association key: 'côté' value: membraneSide.
+      Association key: 'révoquée' value: membraneOf isRevoked}
+  ]
   membraneOf [ ^membraneOf ]
   membraneTarget [ ^membraneTarget ]
   membraneSide [ ^membraneSide ]

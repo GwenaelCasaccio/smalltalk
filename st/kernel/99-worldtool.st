@@ -185,6 +185,15 @@ Object subclass: WorldSession [
     world isSuspended ifTrue: [s nextPutAll: ' · suspendu ('; print: world suspendReason; nextPutAll: ')'].
     world outputTruncated ifTrue: [s nextPutAll: ' · sortie tronquée'].
     world isDead ifTrue: [s nextPutAll: ' · mort : '; nextPutAll: (world deathReason ifNil: ['?'])].
+    (world isDead and: [world deathDetail notNil]) ifTrue: [s nextPutAll: nl; nextPutAll: world deathDetail].
+    "vats : ce que le lien porte (seulement s'il sert)"
+    world channel connectionOrNil isNil ifFalse: [| c |
+      c := world channel connectionOrNil.
+      s nextPutAll: nl; nextPutAll: 'vats : '; print: c exportCount; nextPutAll: ' exporté(s) · ';
+        print: c importCount; nextPutAll: ' importé(s) · '; print: c pendingQuestions; nextPutAll: ' question(s) en attente · ';
+        print: c answerCount; nextPutAll: ' réponse(s) gardée(s) · '; print: c relayedCount; nextPutAll: ' relayé(s)'.
+      c isGone ifTrue: [s nextPutAll: ' · lien mort'].
+      c lastError isNil ifFalse: [s nextPutAll: ' · erreur : '; nextPutAll: c lastError]].
     ^s contents
   ]
   logText [

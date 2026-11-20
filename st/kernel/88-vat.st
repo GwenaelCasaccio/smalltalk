@@ -196,6 +196,12 @@ Object subclass: Promise [
   isKindOf: aClass [ ^self class == aClass ]
   isMemberOf: aClass [ ^self class == aClass ]
   respondsTo: aSymbol [ ^self class canUnderstand: aSymbol ]
+  "champs pour l'inspecteur (sans rien transmettre)"
+  inspectorFields [
+    ^{Association key: 'état' value: promiseState state.
+      Association key: (promiseState state == #broken ifTrue: ['raison'] ifFalse: ['valeur']) value: promiseState value.
+      Association key: 'question lointaine' value: (promiseState remote isNil ifTrue: [nil] ifFalse: [promiseState remote at: 2])}
+  ]
   isPending [ ^promiseState isPending ]
   isResolved [ ^promiseState isPending not ]
   isFulfilled [ ^promiseState state == #fulfilled ]

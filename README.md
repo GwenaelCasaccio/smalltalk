@@ -197,6 +197,21 @@ w output displayNl                       "sortie capturée"
 
 Pas de pas à pas dans un conteneur : une erreur donne son message et sa pile.
 
+### Vats : objets qui se parlent entre conteneurs
+
+Un `VmWorld` est une VM à part (green, native, ou dans le groupe de fils : `VmWorld pooled`) ; ses objets se parlent avec ceux de l'hôte par **envois différés** (à la E) : un envoi à une référence lointaine rend tout de suite une **promesse**, le message est traité dans un tour de l'autre vat.
+
+```smalltalk
+| w r c |
+w := VmWorld new.
+r := w root.                                       "référence vers l'objet d'amorce de l'enfant"
+(r evaluate: '3 + 4') wait printNl.                "7 ; wait est interdit pendant un tour"
+c := (r evaluate: 'OrderedCollection new') wait.   "l'objet reste dans l'enfant : une FarRef"
+(c add: 5; yourself) size then: [:n | n printNl]   "pipelining, rappel dans un tour"
+```
+
+Valeurs simples copiées, objets passés par référence (une `FarRef` qui revient redevient l'objet), erreurs lointaines en `RemoteError`, pipelining, libération explicite ou par le GC (références faibles), membranes révocables pour donner une capacité réduite à un conteneur scellé, frères qui se parlent par le parent puis par un lien direct. Guide : [`docs/vats.md`](docs/vats.md).
+
 ## Inspecter, modifier et déboguer le Lisp
 
 Le Lisp est vivant lui aussi : chaque programme garde ses métadonnées de débogage (fonctions, lignes, variables, structures), on peut y ajouter et redéfinir du code pendant qu'il tourne, et le déboguer pas à pas. Plusieurs approches :
@@ -384,7 +399,7 @@ build.rs        embarque st/*.lisp et st/kernel/*.st dans le binaire st
 
 ## Documentation
 
-[`docs/bureau.md`](docs/bureau.md) est le guide du bureau et de ses outils, [`docs/applications.md`](docs/applications.md) celui de l'écriture d'une application du bureau, [`docs/types.md`](docs/types.md) celui du typage, [`docs/tests.md`](docs/tests.md) celui des tests Smalltalk. [`AGENTS.md`](AGENTS.md) est la référence détaillée. Elle couvre :
+[`docs/bureau.md`](docs/bureau.md) est le guide du bureau et de ses outils, [`docs/applications.md`](docs/applications.md) celui de l'écriture d'une application du bureau, [`docs/types.md`](docs/types.md) celui du typage, [`docs/tests.md`](docs/tests.md) celui des tests Smalltalk, [`docs/vats.md`](docs/vats.md) celui des vats (objets qui se parlent entre conteneurs). [`AGENTS.md`](AGENTS.md) est la référence détaillée. Elle couvre :
 - le jeu d'instructions et la convention d'appel ;
 - le Lisp ;
 - les conventions du runtime (GC, valeurs taguées, primitives) ;

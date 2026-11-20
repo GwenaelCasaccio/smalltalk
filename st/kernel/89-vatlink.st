@@ -542,6 +542,15 @@ Object subclass: FarRef [
   isMemberOf: aClass [ ^self class == aClass ]
   respondsTo: aSymbol [ ^self class canUnderstand: aSymbol ]
   isBroken [ ^farConnection isGone ]
+  "champs pour l'inspecteur (sans rien envoyer à l'objet lointain)"
+  inspectorFields [
+    ^{Association key: 'canal' value: farConnection channel id.
+      Association key: 'numéro' value: farId.
+      Association key: 'route directe' value: farRoute.
+      Association key: 'messages relayés en attente' value: (farInflight ifNil: [0]).
+      Association key: 'libérée' value: farReleased == true.
+      Association key: 'rompue' value: farConnection isGone}
+  ]
   isReleased [ ^farReleased == true ]
   farSetReleased [ farReleased := true ]
   "route directe (étape 9) : une FarRef par un lien direct vers le même objet ; prise seulement
