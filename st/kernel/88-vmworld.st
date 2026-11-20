@@ -53,7 +53,7 @@ Object subclass: VmWorld [
     | r |
     r := self primSpawn: 'from=' , aVmWorld id printString.
     r isNil ifTrue: [^WorldError signal: 'copie impossible : conteneur absent, natif, ou occupé'].
-    ^self basicNew setId: r options: '' source: aVmWorld
+    ^(self basicNew setId: r options: '' source: aVmWorld) inheritKindFrom: aVmWorld
   ]
   "modèle : clone du système fait maintenant (fin du noyau : avant toute donnée de la session),
    gardé en pause"
@@ -159,6 +159,13 @@ Object subclass: VmWorld [
     ^lock critical: [self await: nil]
   ]
   isRaw [ ^raw == true ]
+  bootSourcesOrNil [ ^bootSources ]
+  heapSizeOrNil [ ^heapSize ]
+  "copie d'un monde : même genre (démarré depuis des sources ou copie du système)"
+  inheritKindFrom: aVmWorld [
+    raw := aVmWorld isRaw. bootSources := aVmWorld bootSourcesOrNil. heapSize := aVmWorld heapSizeOrNil.
+    source := aVmWorld
+  ]
   id [ ^id ]
   placement [ ^placement ]
   channel [ ^VmChannel id: id ]

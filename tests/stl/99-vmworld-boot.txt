@@ -38,4 +38,5 @@ true
 false
 'conteneur scellé : chargement refusé'
 'conteneur mort : mémoire Lisp épuisée (quota)'
+(true 42 )
 'absent'

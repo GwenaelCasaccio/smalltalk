@@ -35,6 +35,13 @@ Eval [ | w r |
     w lispQuota: 20000.
     ([w evaluate: '1 to: 3000 do: [:i | (''vmwsym'' , i printString) asSymbol]. 1'] on: WorldError do: [:e | e messageText]) printNl.
     w kill].
+  "copie d'un modèle démarré depuis des fichiers : elle est du même genre"
+  w := VmWorld bootFrom: OutlineSandbox kernelFiles size: 8388608.
+  w evaluate: 'Smalltalk at: #VmwTpl put: 7'.
+  w pause.
+  r := VmWorld cloneOf: w.
+  {r isRaw. r evaluate: 'VmwTpl * 6'} printNl.
+  r kill. w kill.
   "fichier absent"
   ([VmWorld bootFrom: #('99-absent.st') size: 8388608] on: WorldError do: [:e | 'absent']) printNl
 ]
