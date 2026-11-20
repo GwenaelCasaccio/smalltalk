@@ -1,0 +1,39 @@
+true
+true
+1
+(1 )
+'a Promise (fulfilled: 1)'
+(#avant 10 20 30 40 50 )
+107
+true
+true
+3
+11
+'échec voulu'
+true
+'rattrapé : échec voulu'
+'échec voulu'
+true
+'VatError : wait inside a turn (use then:)'
+#VatError
+false
+'promise not resolved after 20 ms'
+true
+false
+1
+'promise resolved with itself'
+'a Promise (broken: 'raison')'
+(2 7 4 )
+'rompue'
+()
+8
+3
+'abcdef'
+false
+true
+true
+(10 20 30 )
+true
+70
+2
+(1 2 3 )

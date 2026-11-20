@@ -130,6 +130,7 @@ Object subclass: VmWorld [
     | req |
     ParentLink := VmChannel id: 0.
     Delay resetAfterCopy.
+    Vat resetAfterCopy.
     [true] whileTrue: [
       req := [Wire decode: ParentLink receive] on: Error do: [:e | nil].
       ((req isKindOf: Array) and: [req notEmpty and: [req first = #eval]])
