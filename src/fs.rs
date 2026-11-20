@@ -408,7 +408,7 @@ pub const ENOTEMPTY: i64 = 39;
 
 /// Système d'exploitation vu par la VM. Renvoie `(statut, données)` : pour les opérations qui produisent
 /// des octets, le statut est leur nombre.
-pub trait Fs {
+pub trait Fs: Send {
     fn call(&mut self, op: u64, a: &[u8], b: &[u8]) -> (i64, Vec<u8>);
     /// Canal par lequel les jobs signalent leurs événements à la VM (`JOBS_VECTOR`).
     fn set_notifier(&mut self, _n: Notifier) {}
@@ -421,24 +421,58 @@ pub trait Fs {
 
 /// Interruptions levées hors de la VM par ses jobs (threads de lecture, d'attente) : propre à une VM
 /// (les tests font tourner plusieurs VM dans un même processus) ; réveille aussi la VM qui attend.
+/// Vecteurs levés par les jobs et les messages, propres à une VM, et réveil du fil qui la fait
+/// tourner : partagé par toutes les VM d'un même fil (une VM et ses enfants green), propre au fil
+/// d'un enfant natif. Le réveil garde un drapeau : un réveil arrivé avant l'attente n'est pas
+/// perdu (contrairement au tube de réveil commun, qu'un autre fil peut vider).
 #[derive(Clone, Default)]
-pub struct Notifier(Arc<AtomicU64>);
+pub struct Notifier {
+    bits: Arc<AtomicU64>,
+    waker: Arc<Waker>,
+}
+
+#[derive(Default)]
+struct Waker {
+    woken: Mutex<bool>,
+    cv: Condvar,
+}
 
 impl Notifier {
+    /// Vecteurs à part, même réveil que `other` (VM enfant green : même fil).
+    pub(crate) fn sharing(other: &Notifier) -> Notifier {
+        Notifier {
+            bits: Arc::new(AtomicU64::new(0)),
+            waker: other.waker.clone(),
+        }
+    }
     pub fn notify(&self, vector: u64) {
-        self.0.fetch_or(1 << vector, Ordering::SeqCst);
+        self.bits.fetch_or(1 << vector, Ordering::SeqCst);
+        *self.waker.woken.lock().unwrap_or_else(|e| e.into_inner()) = true;
+        self.waker.cv.notify_all();
         crate::signal::wake();
     }
     /// Vecteurs levés depuis le dernier appel.
     pub(crate) fn take(&self) -> u64 {
-        if self.0.load(Ordering::Relaxed) == 0 {
+        if self.bits.load(Ordering::Relaxed) == 0 {
             0
         } else {
-            self.0.swap(0, Ordering::SeqCst)
+            self.bits.swap(0, Ordering::SeqCst)
         }
     }
     pub(crate) fn any(&self) -> bool {
-        self.0.load(Ordering::Relaxed) != 0
+        self.bits.load(Ordering::Relaxed) != 0
+    }
+    /// Attend (au plus `timeout`) un réveil du fil (tout de suite s'il y en a eu un depuis la
+    /// dernière attente) : vrai si réveillé.
+    pub(crate) fn wait(&self, timeout: Option<Duration>) -> bool {
+        let mut g = self.waker.woken.lock().unwrap_or_else(|e| e.into_inner());
+        if !*g {
+            g = match timeout {
+                Some(t) => self.waker.cv.wait_timeout(g, t).map(|r| r.0).unwrap_or_else(|e| e.into_inner().0),
+                None => self.waker.cv.wait(g).unwrap_or_else(|e| e.into_inner()),
+            };
+        }
+        std::mem::take(&mut *g)
     }
 }
 

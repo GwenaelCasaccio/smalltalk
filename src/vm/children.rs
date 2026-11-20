@@ -1,13 +1,19 @@
-//! VM enfants (plan des conteneurs en VM, étape 2) : une VM se copie (`fs::VM_SPAWN`, comme
-//! `fork`) ; l'enfant, une VM complète à part (mémoire, pile, registres, code, processus du
-//! programme), tourne par tranches dans `run` / `run_slice` de son parent, qui ne bloque jamais
-//! sur lui ; ils échangent des messages (octets) par deux boîtes, et chaque message lève le
-//! vecteur `fs::JOBS_VECTOR` chez son destinataire. Un enfant peut avoir ses propres enfants.
+//! VM enfants (plan des conteneurs en VM, étapes 2-3) : une VM se copie (`fs::VM_SPAWN`, comme
+//! `fork`) ; l'enfant est une VM complète à part (mémoire, pile, registres, code, processus du
+//! programme). Placement **green** : il tourne par tranches dans `run` / `run_slice` de son
+//! parent, sur le même fil ; placement **natif** (`native` dans les arguments) : il tourne seul
+//! dans son propre fil système. Dans les deux cas le parent ne bloque jamais sur lui. Ils
+//! échangent des messages (octets) par un lien partagé (`Link` : deux boîtes et l'état), et chaque
+//! message lève le vecteur `fs::JOBS_VECTOR` chez son destinataire. Un enfant peut avoir ses
+//! propres enfants, dans l'un ou l'autre placement.
 
-use super::{Status, Vm};
+use super::{DEFAULT_SLICE, Status, Vm};
 use crate::error::VmError;
-use crate::fs;
+use crate::fs::{self, Notifier};
 use std::collections::VecDeque;
+use std::sync::{Arc, Mutex, MutexGuard};
+use std::thread::JoinHandle;
+use std::time::Instant;
 
 /// État d'un enfant vu par son parent.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -17,13 +23,62 @@ pub(crate) enum ChildState {
     Failed(String),
 }
 
-pub(crate) struct Child {
-    pub(crate) vm: Box<Vm>,
+/// Ce que parent et enfant partagent.
+pub(crate) struct Mailbox {
+    /// Du parent vers l'enfant, et de l'enfant vers le parent.
+    pub(crate) inbox: VecDeque<Vec<u8>>,
+    pub(crate) outbox: VecDeque<Vec<u8>>,
     pub(crate) state: ChildState,
+    /// Enfant natif garé (`VM_STATE`), et demande d'arrêt.
+    pub(crate) parked: bool,
+    pub(crate) kill: bool,
 }
 
-/// Une tranche d'une VM et de ses enfants : état de la VM elle-même, et « quelque chose a
-/// avancé » (une instruction faite quelque part, un enfant fini, un message arrivé).
+pub(crate) struct Link {
+    mb: Mutex<Mailbox>,
+    /// Réveil de l'enfant et du parent (leurs `Notifier`).
+    pub(crate) to_child: Notifier,
+    pub(crate) to_parent: Notifier,
+}
+
+impl Link {
+    pub(crate) fn lock(&self) -> MutexGuard<'_, Mailbox> {
+        self.mb.lock().unwrap_or_else(|e| e.into_inner())
+    }
+}
+
+pub(crate) enum Place {
+    Green(Box<Vm>),
+    Native(Option<JoinHandle<()>>),
+}
+
+pub(crate) struct Child {
+    pub(crate) link: Arc<Link>,
+    pub(crate) place: Place,
+}
+
+impl Child {
+    fn alive(&self) -> bool {
+        self.link.lock().state == ChildState::Alive
+    }
+}
+
+impl Drop for Child {
+    /// Enfant détruit (`VM_KILL`, ou fin du parent) : un enfant natif s'arrête à la fin de sa
+    /// tranche (ou de son attente) et son fil est attendu.
+    fn drop(&mut self) {
+        if let Place::Native(h) = &mut self.place {
+            self.link.lock().kill = true;
+            self.link.to_child.notify(fs::JOBS_VECTOR);
+            if let Some(h) = h.take() {
+                let _ = h.join();
+            }
+        }
+    }
+}
+
+/// Une tranche d'une VM et de ses enfants green : état de la VM elle-même, et « quelque chose a
+/// avancé » (un enfant a travaillé, s'est arrêté, a envoyé un message).
 pub(crate) struct Tick {
     pub(crate) status: Status,
     pub(crate) active: bool,
@@ -32,11 +87,41 @@ pub(crate) struct Tick {
 /// Morceaux recopiés d'un coup ; un morceau tout à zéro n'est pas écrit (pages jamais touchées).
 const COPY_CHUNK: usize = 1 << 16;
 
+/// Fil d'un enfant natif : tranches jusqu'à sa fin ou à la demande d'arrêt ; garé, il attend sur
+/// son propre `Notifier` (messages du parent ou de ses enfants, arrêt) ou sa première échéance.
+fn native_loop(mut vm: Box<Vm>, link: Arc<Link>) {
+    let end = loop {
+        if link.lock().kill {
+            break None;
+        }
+        match vm.run_slice(DEFAULT_SLICE) {
+            Ok(Status::Halted) => break Some(ChildState::Halted),
+            Err(e) => break Some(ChildState::Failed(e.to_string())),
+            Ok(Status::Parked) => {
+                link.lock().parked = true;
+                let t = vm.park_timeout();
+                vm.wait_parked(t);
+                link.lock().parked = false;
+            }
+            Ok(_) => {}
+        }
+    };
+    if let Some(state) = end {
+        link.lock().state = state;
+        link.to_parent.notify(fs::JOBS_VECTOR);
+    }
+}
+
 impl Vm {
     /// Peut recevoir un message (d'un parent ou d'un enfant) : une attente sans échéance n'est
     /// alors pas « rien ne peut arriver ».
     pub(crate) fn can_receive(&self) -> bool {
-        self.is_child || self.children.values().any(|c| c.state == ChildState::Alive)
+        self.link.is_some() || self.children.values().any(|c| c.alive())
+    }
+
+    /// A un enfant natif vivant : son temps est réel, l'arbre ne fait pas sauter le sien.
+    fn has_native_child(&self) -> bool {
+        self.children.values().any(|c| matches!(c.place, Place::Native(_)) && c.alive())
     }
 
     /// Lève le vecteur `n` (VM arrêtée entre deux tranches : compte à rebours réarmé).
@@ -45,8 +130,9 @@ impl Vm {
         self.resync();
     }
 
-    /// `VM_SPAWN` : copie de cette VM (`args` = `fin début-de-pile [début fin]…`, octets).
+    /// `VM_SPAWN` : copie de cette VM (`args` = `[native] fin début-de-pile [début fin]…`, octets).
     pub(crate) fn spawn(&mut self, args: &str) -> i64 {
+        let native = args.split_whitespace().any(|w| w == "native");
         let nums: Vec<u64> = args.split_whitespace().filter_map(|w| w.parse().ok()).collect();
         let (Some(&end), Some(&stack_start)) = (nums.first(), nums.get(1)) else {
             return -fs::EINVAL;
@@ -57,13 +143,53 @@ impl Vm {
         if end > size || stack_start > top || end > stack_start || skips.iter().any(|&(a, b)| a > b || b > end) {
             return -fs::EINVAL;
         }
-        let Ok(mut child) = Vm::with_memory(self.code.clone(), self.mem.len()) else {
+        let Some(mut child) = self.copy_for_child(end, stack_start, &skips) else {
             return -fs::EINVAL;
         };
-        // mémoire : [0, fin) sans les zones sautées, puis la pile
+        // enfant green : même fil, même réveil que le parent ; natif : réveil de son fil
+        if !native {
+            child.notifier = Notifier::sharing(&self.notifier);
+        }
+        let link = Arc::new(Link {
+            mb: Mutex::new(Mailbox {
+                inbox: VecDeque::new(),
+                outbox: VecDeque::new(),
+                state: ChildState::Alive,
+                parked: false,
+                kill: false,
+            }),
+            to_child: child.notifier.clone(),
+            to_parent: self.notifier.clone(),
+        });
+        child.link = Some(link.clone());
+        let id = self.next_child;
+        let place = if native {
+            let l = link.clone();
+            match std::thread::Builder::new()
+                .name(format!("vm-child-{id}"))
+                .spawn(move || native_loop(child, l))
+            {
+                Ok(h) => Place::Native(Some(h)),
+                Err(_) => return -fs::EINVAL,
+            }
+        } else {
+            Place::Green(child)
+        };
+        self.next_child += 1;
+        self.children.insert(id, Child { link, place });
+        // fin de la tranche tout de suite : l'enfant doit tourner (`run` passe aux tranches)
+        self.slice_limit = self.instructions();
+        self.resync();
+        id as i64
+    }
+
+    /// Copie de cette VM (mémoire `[0, end)` sans `skips`, pile depuis `stack_start`) qui revient
+    /// du `Sys` en cours avec 0.
+    fn copy_for_child(&self, end: u64, stack_start: u64, skips: &[(u64, u64)]) -> Option<Box<Vm>> {
+        let mut child = Box::new(Vm::with_memory(self.code.clone(), self.mem.len()).ok()?);
         let mut zones = Vec::new();
         let mut a = 0;
-        let mut sorted = skips.clone();
+        let mut sorted = skips.to_vec();
         sorted.sort_unstable();
         for (s, e) in sorted {
             if s > a {
@@ -74,14 +200,14 @@ impl Vm {
         if end > a {
             zones.push((a, end));
         }
-        zones.push((stack_start, top));
+        zones.push((stack_start, self.sp * 8));
         for (s, e) in zones {
             let mut p = s;
             while p < e {
                 let n = (e - p).min(COPY_CHUNK as u64);
-                let Ok(bytes) = self.mem.bytes(p, n) else { return -fs::EINVAL };
-                if bytes.iter().any(|&b| b != 0) && child.mem.write_bytes(p, bytes).is_err() {
-                    return -fs::EINVAL;
+                let bytes = self.mem.bytes(p, n).ok()?;
+                if bytes.iter().any(|&b| b != 0) {
+                    child.mem.write_bytes(p, bytes).ok()?;
                 }
                 p += n;
             }
@@ -112,24 +238,9 @@ impl Vm {
         child.debug_info = self.debug_info.clone();
         child.code_service = self.code_service.as_ref().and_then(|s| s.fork());
         child.jit = self.jit.as_ref().and_then(|j| j.fork());
-        child.is_child = true;
         child.set_if(self.if_flag);
-        if child.push(0).is_err() {
-            return -fs::EINVAL;
-        }
-        let id = self.next_child;
-        self.next_child += 1;
-        self.children.insert(
-            id,
-            Child {
-                vm: Box::new(child),
-                state: ChildState::Alive,
-            },
-        );
-        // fin de la tranche tout de suite : l'enfant doit tourner (`run` passe aux tranches)
-        self.slice_limit = self.instructions();
-        self.resync();
-        id as i64
+        child.push(0).ok()?;
+        Some(child)
     }
 
     fn child_id(&mut self, p1: u64, l1: u64) -> Result<u64, VmError> {
@@ -157,37 +268,44 @@ impl Vm {
     }
 
     fn send(&mut self, id: u64, msg: Vec<u8>) -> i64 {
-        if id == 0 {
-            if !self.is_child {
-                return -fs::ESRCH;
+        let link = if id == 0 {
+            match &self.link {
+                Some(l) => {
+                    l.lock().outbox.push_back(msg);
+                    l.to_parent.notify(fs::JOBS_VECTOR);
+                    return 0;
+                }
+                None => return -fs::ESRCH,
             }
-            // le parent le verra (et son vecteur sera levé) à la fin de la tranche
-            self.outbox.push_back(msg);
-            return 0;
-        }
-        match self.children.get_mut(&id) {
-            Some(c) if c.state == ChildState::Alive => {
-                c.vm.inbox.push_back(msg);
-                c.vm.raise_internal(fs::JOBS_VECTOR);
-                0
-            }
-            _ => -fs::ESRCH,
-        }
-    }
-
-    fn recv(&mut self, id: u64) -> i64 {
-        let q: &mut VecDeque<Vec<u8>> = if id == 0 {
-            if !self.is_child {
-                return -fs::ESRCH;
-            }
-            &mut self.inbox
         } else {
-            match self.children.get_mut(&id) {
-                Some(c) => &mut c.vm.outbox,
+            match self.children.get(&id) {
+                Some(c) => c.link.clone(),
                 None => return -fs::ESRCH,
             }
         };
-        match q.pop_front() {
+        let mut mb = link.lock();
+        if mb.state != ChildState::Alive {
+            return -fs::ESRCH;
+        }
+        mb.inbox.push_back(msg);
+        drop(mb);
+        link.to_child.notify(fs::JOBS_VECTOR);
+        0
+    }
+
+    fn recv(&mut self, id: u64) -> i64 {
+        let msg = if id == 0 {
+            match &self.link {
+                Some(l) => l.lock().inbox.pop_front(),
+                None => return -fs::ESRCH,
+            }
+        } else {
+            match self.children.get(&id) {
+                Some(c) => c.link.lock().outbox.pop_front(),
+                None => return -fs::ESRCH,
+            }
+        };
+        match msg {
             Some(m) => {
                 let n = m.len() as i64;
                 self.sys_result = m;
@@ -199,33 +317,34 @@ impl Vm {
 
     fn child_state(&mut self, id: u64) -> i64 {
         let Some(c) = self.children.get(&id) else { return -fs::ESRCH };
+        let green_parked = matches!(&c.place, Place::Green(vm) if vm.park.is_some());
+        let mb = c.link.lock();
         let mut bits = 0;
-        match &c.state {
+        let mut err = Vec::new();
+        match &mb.state {
             ChildState::Alive => {
                 bits |= fs::VMS_ALIVE;
-                if c.vm.park.is_some() {
+                if green_parked || mb.parked {
                     bits |= fs::VMS_PARKED;
                 }
-                self.sys_result.clear();
             }
-            ChildState::Halted => {
-                bits |= fs::VMS_HALTED;
-                self.sys_result.clear();
-            }
+            ChildState::Halted => bits |= fs::VMS_HALTED,
             ChildState::Failed(e) => {
                 bits |= fs::VMS_FAILED;
-                self.sys_result = e.clone().into_bytes();
+                err = e.clone().into_bytes();
             }
         }
-        if !c.vm.outbox.is_empty() {
+        if !mb.outbox.is_empty() {
             bits |= fs::VMS_MESSAGES;
         }
+        drop(mb);
+        self.sys_result = err;
         bits
     }
 
-    /// Une tranche de cette VM puis une de chacun de ses enfants vivants (et ainsi de suite) ;
-    /// le vecteur `JOBS_VECTOR` est levé chez le parent quand un enfant a envoyé un message ou
-    /// s'est arrêté.
+    /// Une tranche de cette VM puis une de chacun de ses enfants green vivants (et ainsi de
+    /// suite) ; le vecteur `JOBS_VECTOR` est levé chez le parent quand un enfant s'est arrêté (ses
+    /// messages le lèvent eux-mêmes). Les enfants natifs tournent dans leur fil.
     pub(crate) fn tick(&mut self, budget: u64) -> Result<Tick, VmError> {
         let status = self.own_slice(budget)?;
         // garée en fin de tranche : elle attend, quoi qu'elle ait fait avant
@@ -235,24 +354,24 @@ impl Vm {
         }
         let mut notify = false;
         for c in self.children.values_mut() {
-            if c.state != ChildState::Alive {
+            let Place::Green(vm) = &mut c.place else { continue };
+            if c.link.lock().state != ChildState::Alive {
                 continue;
             }
-            let sent = c.vm.outbox.len();
-            match c.vm.tick(budget) {
+            let sent = c.link.lock().outbox.len();
+            let end = match vm.tick(budget) {
                 Ok(t) => {
                     active |= t.active;
-                    if t.status == Status::Halted {
-                        c.state = ChildState::Halted;
-                        notify = true;
-                    }
+                    (t.status == Status::Halted).then_some(ChildState::Halted)
                 }
-                Err(e) => {
-                    c.state = ChildState::Failed(e.to_string());
-                    notify = true;
-                }
+                Err(e) => Some(ChildState::Failed(e.to_string())),
+            };
+            let mut mb = c.link.lock();
+            active |= mb.outbox.len() > sent;
+            if let Some(s) = end {
+                mb.state = s;
+                notify = true;
             }
-            notify |= c.vm.outbox.len() > sent;
         }
         if notify {
             self.raise_internal(fs::JOBS_VECTOR);
@@ -261,51 +380,64 @@ impl Vm {
         Ok(Tick { status, active })
     }
 
-    /// Toutes les VM vivantes de l'arbre (celle-ci comprise) sont garées en horloge virtuelle,
-    /// sans rien de réel à attendre (pas de terminal, de job, de signal).
+    /// Toutes les VM vivantes de l'arbre green (celle-ci comprise) sont garées en horloge
+    /// virtuelle, sans rien de réel à attendre (pas de terminal, de job, de signal, d'enfant natif).
     pub(crate) fn tree_virtually_parked(&self) -> bool {
         self.park.is_some()
             && self.park_virtual
-            && self
-                .children
-                .values()
-                .all(|c| c.state != ChildState::Alive || c.vm.tree_virtually_parked())
+            && !self.has_native_child()
+            && self.children.values().all(|c| match &c.place {
+                Place::Green(vm) => !c.alive() || vm.tree_virtually_parked(),
+                Place::Native(_) => true,
+            })
     }
 
-    /// Plus petite échéance virtuelle (µs) des VM garées de l'arbre.
+    /// Plus petite échéance virtuelle (µs) des VM garées de l'arbre green.
     pub(crate) fn tree_virtual_remaining(&self) -> Option<u64> {
         let own = if self.park.is_some() { self.park_vremaining } else { None };
-        self.children
-            .values()
-            .filter(|c| c.state == ChildState::Alive)
-            .filter_map(|c| c.vm.tree_virtual_remaining())
-            .chain(own)
-            .min()
+        self.green_children().filter_map(|vm| vm.tree_virtual_remaining()).chain(own).min()
     }
 
-    /// Le temps virtuel de toutes les VM de l'arbre avance de `us`.
+    /// Le temps virtuel de toutes les VM de l'arbre green avance de `us`.
     pub(crate) fn advance_virtual(&mut self, us: u64) {
         self.vclock += us;
         for c in self.children.values_mut() {
-            if c.state == ChildState::Alive {
-                c.vm.advance_virtual(us);
+            if let Place::Green(vm) = &mut c.place
+                && c.link.lock().state == ChildState::Alive
+            {
+                vm.advance_virtual(us);
             }
         }
     }
 
-    /// Plus proche réveil réel prévu dans l'arbre.
-    pub(crate) fn tree_timeout(&self) -> Option<std::time::Instant> {
+    /// Plus proche réveil réel prévu dans l'arbre green.
+    pub(crate) fn tree_timeout(&self) -> Option<Instant> {
         let own = if self.park.is_some() { self.park_until } else { None };
-        self.children
-            .values()
-            .filter(|c| c.state == ChildState::Alive)
-            .filter_map(|c| c.vm.tree_timeout())
-            .chain(own)
-            .min()
+        self.green_children().filter_map(|vm| vm.tree_timeout()).chain(own).min()
+    }
+
+    /// L'arbre attend sans échéance ni source réelle : plus rien ne peut arriver (pas de parent
+    /// non plus : un parent peut toujours envoyer un message).
+    pub(crate) fn tree_can_be_stuck(&self) -> bool {
+        self.link.is_none() && !self.has_native_child()
+    }
+
+    fn green_children(&self) -> impl Iterator<Item = &Vm> {
+        self.children.values().filter(|c| c.alive()).filter_map(|c| match &c.place {
+            Place::Green(vm) => Some(vm.as_ref()),
+            Place::Native(_) => None,
+        })
     }
 
     /// Nombre d'enfants (vivants ou non) de cette VM.
     pub fn child_count(&self) -> usize {
         self.children.len()
     }
+}
+
+/// Une VM doit pouvoir passer dans un autre fil (placement natif).
+#[allow(dead_code)]
+fn assert_send() {
+    fn f<T: Send>() {}
+    f::<Vm>();
 }

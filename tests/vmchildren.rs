@@ -17,6 +17,10 @@ const LIB: &str = r#"
   (let ((b (sb-new)))
     (sb-uint! b (heap-end)) (sb-putc! b 32) (sb-uint! b (heap-end))
     (sys 76 (sb-str b) (sb-len b) 0 0)))
+(define (vm-spawn-native)
+  (let ((b (sb-new)))
+    (sb-puts! b "native ") (sb-uint! b (heap-end)) (sb-putc! b 32) (sb-uint! b (heap-end))
+    (sys 76 (sb-str b) (sb-len b) 0 0)))
 (define (vm-send id s n) (let ((b (num-str id))) (sys 77 (sb-str b) (sb-len b) s n)))
 (define vm-buf (malloc 4096))
 ; message reçu dans vm-buf, sa longueur, ou < 0
@@ -244,4 +248,110 @@ fn spawn_refuses_bad_zones() {
         false,
     );
     assert_eq!(out, vec![-22, -22, -22]);
+}
+
+/// Placement natif : l'enfant tourne dans son fil. Les sorties sont celles du placement green ;
+/// les comptes d'instructions dépendent du temps réel (attentes), ils ne sont pas comparés.
+fn check_native(src: &str) -> Vec<i64> {
+    let green = check(src, false);
+    let native_src = src.replace("(vm-spawn)", "(vm-spawn-native)");
+    for jit in [false, true] {
+        let r = ran(&native_src, jit, false);
+        assert_eq!(r.result, Ok(()), "natif (JIT {jit})");
+        assert_eq!(r.out, green, "natif (JIT {jit}) / green");
+    }
+    green
+}
+
+#[test]
+fn native_children_behave_like_green_ones() {
+    assert_eq!(
+        check_native(
+            "(define x 1)
+(define id (vm-spawn))
+(if (= id 0)
+    (begin (set! x (+ x 41)) (send-int 0 x))
+    (begin (print (recv-int id)) (print x) (idle -1) (sti) (cli) (print (vm-state id))))"
+        ),
+        vec![42, 1, 4]
+    );
+    assert_eq!(
+        check_native(
+            "(define id (vm-spawn))
+(if (= id 0)
+    (let ((v 0))
+      (set! v (recv-int 0))
+      (while (>= v 0) (send-int 0 (* 2 v)) (set! v (recv-int 0))))
+    (let ((i 0) (s 0))
+      (while (< i 100) (send-int id i) (set! s (+ s (recv-int id))) (set! i (+ i 1)))
+      (send-int id -1)
+      (print s)))"
+        ),
+        vec![9900]
+    );
+}
+
+#[test]
+fn placements_can_be_mixed_in_a_tree() {
+    // natif → green → natif, et green → natif → green : le petit-petit-enfant calcule, chacun
+    // ajoute 1 en transmettant
+    for (a, b, c) in [
+        ("(vm-spawn-native)", "(vm-spawn)", "(vm-spawn-native)"),
+        ("(vm-spawn)", "(vm-spawn-native)", "(vm-spawn)"),
+    ] {
+        let src = format!(
+            "(define id {a})
+(if (= id 0)
+    (let ((g {b}))
+      (if (= g 0)
+          (let ((h {c}))
+            (if (= h 0) (send-int 0 40) (send-int 0 (+ 1 (recv-int h)))))
+          (send-int 0 (+ 1 (recv-int g)))))
+    (print (recv-int id)))"
+        );
+        for jit in [false, true] {
+            let r = ran(&src, jit, false);
+            assert_eq!(r.result, Ok(()), "{a} {b} {c}");
+            assert_eq!(r.out, vec![42], "{a} {b} {c}");
+        }
+    }
+}
+
+#[test]
+fn a_native_child_that_loops_forever_can_be_killed() {
+    let out = ran(
+        "(define a (vm-spawn-native))
+(if (= a 0)
+    (while 1 0)
+    (begin
+      (idle 20000)
+      (print (& (vm-state a) 1))
+      (print (vm-kill a))
+      (print (vm-state a))))",
+        true,
+        false,
+    );
+    assert_eq!(out.result, Ok(()));
+    assert_eq!(out.out, vec![1, 0, -3]);
+}
+
+#[test]
+fn a_native_child_runs_without_its_parent() {
+    // le parent crée l'enfant puis ne tourne plus (la tranche s'arrête au fork) ; pendant ce
+    // temps l'enfant natif calcule et finit : le parent le trouve fini, son message en attente
+    let mut m = machine(
+        "(define id (vm-spawn-native))
+(if (= id 0)
+    (let ((s 0) (i 0)) (while (< i 200000) (set! s (+ s i)) (set! i (+ i 1))) (send-int 0 s))
+    (begin (print (vm-state id)) (print (recv-int id))))",
+        true,
+        false,
+    );
+    assert_eq!(m.run_slice(1_000_000), Ok(vm::Status::Yielded));
+    assert_eq!(m.child_count(), 1);
+    // le parent ne tourne pas pendant ce temps
+    std::thread::sleep(std::time::Duration::from_millis(300));
+    assert_eq!(m.run(), Ok(()));
+    // fini (4) avec des messages (16), puis la somme
+    assert_eq!(m.output(), &[20, 19_999_900_000]);
 }

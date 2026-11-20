@@ -110,7 +110,7 @@ pub enum Wake {
 }
 
 /// Terminal vu par la VM.
-pub trait Io {
+pub trait Io: Send {
     /// Attend le prochain événement ; `None` = fin de l'entrée.
     fn read_key(&mut self) -> Option<u64>;
     fn put(&mut self, byte: u8);

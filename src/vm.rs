@@ -147,12 +147,10 @@ pub struct Vm {
     /// Toutes les VM de l'arbre attendaient sans échéance ni source réelle : l'attente de la
     /// racine rend 3 (rien ne peut arriver).
     tree_stuck: bool,
-    /// VM enfants (`fs::VM_SPAWN`, `children`), boîtes de messages avec le parent.
+    /// VM enfants (`fs::VM_SPAWN`, `children`), lien avec le parent (boîtes de messages, état).
     children: std::collections::BTreeMap<u64, children::Child>,
     next_child: u64,
-    is_child: bool,
-    inbox: VecDeque<Vec<u8>>,
-    outbox: VecDeque<Vec<u8>>,
+    link: Option<std::sync::Arc<children::Link>>,
 }
 
 /// Service de compilation à l'exécution (`fs::LISP_COMPILE`, mis en place par `Compiled::vm`,
@@ -162,7 +160,7 @@ pub struct Vm {
 /// Taille maximale (cellules) du tas et de la pile d'un programme débogué dans une VM imbriquée.
 pub const DEBUGGEE_MAX_CELLS: u64 = 1 << 23;
 
-pub trait CodeService {
+pub trait CodeService: Send {
     /// `args` : texte des arguments de l'op (voir `fs::LISP_COMPILE`), `code` : code actuel.
     fn compile(&mut self, src: &str, args: &str, code: &[Instr]) -> Result<CodeChange, String>;
     fn accept(&mut self);
@@ -189,7 +187,7 @@ pub trait CodeService {
 
 /// Session de débogage (`lang::debugger::Session`) : une commande texte → les lignes de la
 /// réponse.
-pub trait Debuggee {
+pub trait Debuggee: Send {
     fn command(&mut self, line: &str) -> Vec<String>;
 }
 
@@ -277,9 +275,7 @@ impl Vm {
             tree_stuck: false,
             children: std::collections::BTreeMap::new(),
             next_child: 1,
-            is_child: false,
-            inbox: VecDeque::new(),
-            outbox: VecDeque::new(),
+            link: None,
         })
     }
 
@@ -586,11 +582,20 @@ impl Vm {
         if self.tree_virtually_parked() {
             // horloge virtuelle, rien de réel : le temps de tout l'arbre saute à la première échéance
             match self.tree_virtual_remaining() {
-                Some(us) => self.advance_virtual(us),
-                None => self.tree_stuck = true,
+                Some(us) => {
+                    self.advance_virtual(us);
+                    return;
+                }
+                None if self.tree_can_be_stuck() => {
+                    self.tree_stuck = true;
+                    return;
+                }
+                // un parent peut encore envoyer un message : attente réelle
+                None => {}
             }
-            return;
         }
+        // échéance virtuelle avec un enfant natif (temps réel) : attendue en temps réel
+        let timeout = timeout.or_else(|| self.tree_virtual_remaining().map(Duration::from_micros));
         let watch = self.parked_on_input();
         match &mut self.io {
             Some(io) if watch => {
@@ -598,10 +603,15 @@ impl Vm {
                     signal::drain();
                 }
             }
-            _ => {
+            // signaux POSIX (une seule VM du processus) : le tube de réveil commun
+            _ if self.signals => {
                 if signal::wait(timeout) {
                     signal::drain();
                 }
+            }
+            // sinon son propre réveil (jobs, messages) : pas de réveil perdu entre fils
+            _ => {
+                self.notifier.wait(timeout);
             }
         }
     }
@@ -1115,9 +1125,16 @@ impl Vm {
                     if timeout.is_none() && !self.signals && !fs_busy && !can_receive {
                         return Some(3);
                     }
-                    if signal::wait(timeout) {
-                        signal::drain();
-                    } else if self.virtual_clock {
+                    let woken = if self.signals {
+                        let w = signal::wait(timeout);
+                        if w {
+                            signal::drain();
+                        }
+                        w
+                    } else {
+                        self.notifier.wait(timeout)
+                    };
+                    if !woken && self.virtual_clock {
                         // attente réelle (un vrai programme tourne) : le temps virtuel avance d'autant
                         self.vclock += remaining.unwrap_or(0);
                     }

@@ -451,25 +451,25 @@ fn termsize_and_flush() {
     assert_eq!(v.stack(), [100 * 65536 + 30]);
 }
 
-struct Capture(std::rc::Rc<std::cell::RefCell<Vec<u8>>>);
+struct Capture(std::sync::Arc<std::sync::Mutex<Vec<u8>>>);
 impl crate::term::Io for Capture {
     fn read_key(&mut self) -> Option<u64> {
         Some(7)
     }
     fn put(&mut self, b: u8) {
-        self.0.borrow_mut().push(b);
+        self.0.lock().unwrap().push(b);
     }
     fn flush(&mut self) {
-        self.0.borrow_mut().push(b'!');
+        self.0.lock().unwrap().push(b'!');
     }
     fn size(&self) -> (u16, u16) {
         (1, 2)
     }
     fn suspend(&mut self) {
-        self.0.borrow_mut().push(b'<');
+        self.0.lock().unwrap().push(b'<');
     }
     fn resume(&mut self) {
-        self.0.borrow_mut().push(b'>');
+        self.0.lock().unwrap().push(b'>');
     }
 }
 
@@ -482,9 +482,9 @@ fn exec_tty_releases_the_terminal_and_prints_the_result_afterwards() {
     let mut v = vm(code);
     v.mem.write_bytes(400, b"echo\0").unwrap();
     v.set_fs(Box::new(fs::MemFs::new()));
-    v.set_io(Box::new(Capture(std::rc::Rc::clone(&buf))));
+    v.set_io(Box::new(Capture(std::sync::Arc::clone(&buf))));
     v.run().unwrap();
-    assert_eq!(*buf.borrow(), b"<>\n");
+    assert_eq!(*buf.lock().unwrap(), b"<>\n");
     assert_eq!(v.stack(), [0, 0]);
 }
 
@@ -492,9 +492,9 @@ fn exec_tty_releases_the_terminal_and_prints_the_result_afterwards() {
 fn io_receives_output_instead_of_the_log() {
     let buf = Default::default();
     let mut v = vm(vec![Push(65), PutChar, Flush, ReadKey, TermSize, Halt]);
-    v.set_io(Box::new(Capture(std::rc::Rc::clone(&buf))));
+    v.set_io(Box::new(Capture(std::sync::Arc::clone(&buf))));
     v.run().unwrap();
-    assert_eq!(*buf.borrow(), b"A!");
+    assert_eq!(*buf.lock().unwrap(), b"A!");
     assert!(v.text().is_empty());
     assert_eq!(v.stack(), [7, 65538]);
 }
