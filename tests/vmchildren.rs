@@ -554,6 +554,18 @@ fn a_waiting_child_can_be_copied() {
         (print (spawn-from 99)))))";
     let out = check_outputs(src);
     assert_eq!(out, vec![1001, 1002, -3]);
+    // source dans une file (groupe de fils, file déterministe) : copiée pendant qu'elle attend,
+    // copies dans la même file ou ailleurs
+    for (place, copies) in [
+        ("(vm-spawn-det)", "from="),
+        ("(vm-spawn-pool)", "from="),
+        ("(vm-spawn-det)", "det from="),
+        ("(vm-spawn-pool)", "pool from="),
+        ("(vm-spawn)", "det from="),
+    ] {
+        let other = src.replace("(vm-spawn)", place).replace("\"from=\"", &format!("\"{copies}\""));
+        assert_eq!(check_outputs(&other), vec![1001, 1002, -3], "{place} {copies}");
+    }
 }
 
 #[test]

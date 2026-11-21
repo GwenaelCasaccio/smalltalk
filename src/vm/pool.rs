@@ -70,6 +70,10 @@ pub(crate) struct Task {
 }
 
 impl Task {
+    /// `f` sur sa VM si elle n'est pas en pleine tranche (garée ou en file), sinon `None`.
+    pub(crate) fn with_vm<R>(&self, f: impl FnOnce(&Vm) -> R) -> Option<R> {
+        self.vm.lock().unwrap_or_else(|e| e.into_inner()).as_ref().map(|vm| f(vm))
+    }
     fn pool(&self) -> &Pool {
         match &self.det {
             Some(p) => p,

@@ -477,26 +477,30 @@ impl Vm {
             Ok(p) => p,
             Err(e) => return e,
         };
-        let priority;
-        let child = match self.children.get(&src) {
-            Some(Child {
-                place: Place::Green(vm),
-                link,
-                ..
-            }) if link.lock().state == ChildState::Alive => {
-                let waiting = vm.park.is_some() || link.lock().allow == Some(0);
-                if !waiting {
-                    return -fs::EINVAL;
-                }
-                // une copie garde la priorité de sa source, sauf `priority=N`
-                priority = asked.unwrap_or(link.lock().priority);
-                // toute la mémoire écrite jusqu'au sommet de sa pile (pages nulles sautées)
-                match clone_vm(vm, &[(0, vm.sp * 8)], false) {
-                    Some(c) => c,
-                    None => return -fs::EINVAL,
-                }
+        // une copie garde la priorité de sa source, sauf `priority=N` ; toute la mémoire écrite
+        // jusqu'au sommet de sa pile (pages nulles sautées) ; la source doit attendre (garée, ou
+        // en pause) : sa copie reprend là où elle attend
+        let copy = |vm: &Vm, link: &Link| -> Result<(Box<Vm>, u8), i64> {
+            let waiting = vm.park.is_some() || link.lock().allow == Some(0);
+            if !waiting {
+                return Err(-fs::EINVAL);
             }
-            _ => return -fs::ESRCH,
+            let priority = asked.unwrap_or(link.lock().priority);
+            clone_vm(vm, &[(0, vm.sp * 8)], false).map(|c| (c, priority)).ok_or(-fs::EINVAL)
+        };
+        let r = match self.children.get(&src) {
+            Some(Child { place, link, .. }) if link.lock().state == ChildState::Alive => match place {
+                Place::Green(vm) => copy(vm, link),
+                // tâche d'une file (groupe de fils ou file déterministe) : sa VM, si elle n'est
+                // pas en pleine tranche
+                Place::Pool(t) => t.with_vm(|vm| copy(vm, link)).unwrap_or(Err(-fs::EINVAL)),
+                Place::Native(_) => Err(-fs::EINVAL),
+            },
+            _ => Err(-fs::ESRCH),
+        };
+        let (child, priority) = match r {
+            Ok(x) => x,
+            Err(e) => return e,
         };
         self.adopt(child, words, kind, None, priority)
     }
