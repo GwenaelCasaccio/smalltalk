@@ -175,12 +175,18 @@
         (mark-replaced! o nw)))))
 
 ; changement de forme de plusieurs classes : migration des instances puis nouvelles formes ;
-; renvoie le nombre d'instances migrées, ou -1 si la mémoire ne suffit pas (rien n'est changé)
+; renvoie le nombre d'instances migrées, ou -1 si la mémoire ne suffit pas (rien n'est changé).
+; Sans collecte complète : le balayage en cours est fini (ensuite, tout objet du tas, mort ou vivant,
+; ne désigne que des objets alloués : on peut migrer aussi les morts sans risque), les instances
+; sont relevées et migrées, puis transférées paresseusement (become-forward!) ; s'il manque de la
+; place, collecte complète et nouvel essai
 (define (reshape! specs-in)
   (let ((ri (vec-len st-roots)))
     (root-add! specs-in)
-    (gc-full!)
+    (if (= gc-phase 2) (gc-sweep-step! sth-end))
     (let ((r (reshape-collected! (root-get ri))))
+      (if (< r 0)
+          (begin (gc-full!) (set! r (reshape-collected! (root-get ri)))))
       (set-vec-len! st-roots ri)
       r)))
 
@@ -217,9 +223,17 @@
                       (oop-at-put! c cls-super (oop-at sp 3))
                       (oop-at-put! (oop-class c) cls-super (oop-class (oop-at sp 3)))))))
             (set! i (+ i 1)))
-          (gc-full!)
+          ; références vers les anciennes instances : transfert paresseux (classes du runtime :
+          ; collecte complète)
+          (if (reshape-lazy-ok? specs) (fwd-forward-lazily!) (gc-full!))
           (mc-flush!)
           count))))
+(define (reshape-lazy-ok? specs)
+  (let ((i 0) (ok 1) (pc (find-class "Process")) (sc (find-class "Semaphore")))
+    (while (< i (oop-size specs))
+      (if (not (fwd-class-ok? (oop-at (oop-at specs i) 0) pc sc)) (set! ok 0))
+      (set! i (+ i 1)))
+    ok))
 
 ; chaque objet du tableau olds est remplacé partout par l'objet de même rang de news.
 ; Tous jeunes : une collecte mineure suffit (toute référence vers un jeune est dans une racine, un
@@ -240,14 +254,22 @@
             (mark-replaced! (oop-at olds i) (oop-at news i))))
       (set! i (+ i 1)))
     (cond (all-young (gc-minor!))
-          (lazy
-           (set! fwd-live 1)
-           (set! fwd-count (+ fwd-count 1))
-           (set! mn-fix 1)
-           (gc-minor!)
-           (set! mn-fix 0))
+          (lazy (fwd-forward-lazily!))
           (else (gc-full!)))
     (mc-flush!)))
+
+; objets marqués remplacés : collecte mineure qui réécrit aussi les références vers les transférés
+; anciens (racines, objets mémorisés, nursery) ; le reste est suivi par l'exécution (fwd-live)
+(define (fwd-forward-lazily!)
+  (set! fwd-live 1)
+  (set! fwd-count (+ fwd-count 1))
+  (set! mn-fix 1)
+  (gc-minor!)
+  (set! mn-fix 0))
+; instances de c transférables paresseusement : c n'est pas lue à même la mémoire par le runtime
+(define (fwd-class-ok? c pc sc)
+  (not (or (= c cls-context) (= c cls-method) (= c cls-block) (= c cls-symbol) (= c cls-assoc)
+           (= c cls-character) (= c pc) (= c sc))))
 
 ;  --- become: dans les deux sens (prim 298) : chaque objet de as échange son identité avec celui de
 ; même rang de bs (toute référence vers l'un désigne ensuite l'autre).
@@ -261,9 +283,7 @@
 (define (become-swappable? o)
   (and (not (int? o)) (!= o st-nil) (!= o st-true) (!= o st-false) (not (class-obj? o))
        (not (fwd-replaced? o))
-       (let ((c (load o)))
-         (not (or (= c cls-context) (= c cls-method) (= c cls-block) (= c cls-symbol) (= c cls-assoc)
-                  (= c cls-character) (= c bec-proc) (= c bec-sem))))))
+       (fwd-class-ok? (load o) bec-proc bec-sem)))
 (define (become-same-shape? a b)
   (and (= (oop-fmt a) (oop-fmt b)) (= (oop-size a) (oop-size b))))
 ; contenus de a et b échangés (même taille, même format) ; barrières : écritures notées par la base
@@ -368,8 +388,7 @@
     (while (and ok (< i (oop-size olds)))
       (let ((o (oop-at olds i)) (n (oop-at news i)))
         (let ((c (load o)))
-          (if (or (= c cls-context) (= c cls-method) (= c cls-block) (= c cls-symbol) (= c cls-assoc)
-                  (= c cls-character) (= c pc) (= c sc) (class-obj? o)
+          (if (or (not (fwd-class-ok? c pc sc)) (class-obj? o)
                   (int? n) (= n st-nil) (= n st-true) (= n st-false) (class-obj? n)
                   (= (oop-class n) cls-character))
               (set! ok 0))))
