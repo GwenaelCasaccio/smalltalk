@@ -88,4 +88,7 @@ false
 'false'
 Object
 'MessageNotUnderstood'
+true
+false
+false
 'base inconnue : autre (clone, modele, bac)'

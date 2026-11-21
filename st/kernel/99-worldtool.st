@@ -110,7 +110,12 @@ Object subclass: WorldSession [
   state [ ^world state ]
   isDead [ ^world isDead ]
   isSealed [ ^world isSealed ]
-  forget [ WorldSession all remove: self ifAbsent: [nil] ]
+  "retiré du registre et détruit : sa VM s'arrête et sa mémoire est rendue (une évaluation en cours
+   finit par « conteneur mort »)"
+  forget [
+    WorldSession all remove: self ifAbsent: [nil].
+    world isAlive ifTrue: [world kill]
+  ]
   baseLabel [
     base = 'clone' ifTrue: [^'copie de la session'].
     base = 'modele' ifTrue: [^'modèle propre'].
@@ -583,7 +588,7 @@ Application subclass: WorldTool [
     act value: #editLimits value: 'Limites…' value: [:t | t editLimits].
     act value: #loadFile value: 'Charger un fichier…' value: [:t | t loadFile].
     act value: #reset value: 'Remettre à zéro…' value: [:t | t reset].
-    act value: #forget value: 'Oublier…' value: [:t | t forget].
+    act value: #forget value: 'Détruire…' value: [:t | t forget].
     ((a name: #help label: 'Aide' do: [:t | t showHelp]) category: 'Aide'; yourself) enabled: onList
   ]
   WorldTool class >> defineKeys: k [
@@ -760,7 +765,7 @@ Application subclass: WorldTool [
   ]
   forget [
     self needSession ifFalse: [^nil].
-    desktop confirm: 'Oublier ' , self session name , ' ? (sa mémoire n''est pas rendue)' then: [:ok | ok ifTrue: [self forgetNow]]
+    desktop confirm: 'Détruire ' , self session name , ' ? (son état est perdu)' then: [:ok | ok ifTrue: [self forgetNow]]
   ]
   forgetNow [ self session forget. self refresh ]
   "charge un fichier source dans le conteneur"
@@ -774,14 +779,14 @@ Application subclass: WorldTool [
     desktop message: (err isNil ifTrue: ['Chargé : ' , aPath] ifFalse: ['Erreur : ' , err])
   ]
   helpText [
-    ^'Conteneurs : mondes Smalltalk isolés dans la même VM (copies de données seulement)
+    ^'Conteneurs : mondes Smalltalk isolés, chacun dans sa propre VM (copies de données seulement)
 n nouveau conteneur (base clone / modele / bac, taille, limites)
 Entrée (liste) ou clic dans la ligne du bas : évaluer du code dans le conteneur choisi
 c continuer une évaluation suspendue · Ctrl-C interrompre l''évaluation en cours
 i inspecter la dernière valeur · g inspecter une expression · e détails de la dernière erreur (pile)
 b navigateur de classes du conteneur (Ctrl-S compile dans le conteneur, sauf s''il est scellé)
 l limites (lisp temps sortie réponse source scellé ; 0 = aucune) · f charger un fichier source
-r remettre à zéro depuis sa base · d oublier le conteneur
+r remettre à zéro depuis sa base · d détruire le conteneur (sa mémoire est rendue)
 Une nouvelle évaluation (ou le navigateur, l''inspecteur) abandonne l''évaluation suspendue.'
   ]
   showHelp [ ResultViewer open: self helpText title: 'Aide des conteneurs' in: desktop ]

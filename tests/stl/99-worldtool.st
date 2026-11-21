@@ -143,7 +143,10 @@ WtHost new foo: a'.
   ((WorldEnvironment on: s2) classNamed: 'Object') printNl.
   r := s2 run: 'nil foo'.
   r className printNl.
+  s2 world isAlive printNl.
   s2 forget.
+  s2 world isAlive printNl.
+  (WorldSession all includes: s2) printNl.
   "base inconnue"
   ([WorldSession create: 'autre' size: 4194304] on: WorldError do: [:e | e messageText]) printNl
 ]

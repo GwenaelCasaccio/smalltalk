@@ -527,7 +527,7 @@ Fermer la fenêtre garde la session : on la rouvre depuis la liste.
 | l | limites |
 | f | charger un fichier source (classes GNU, `Eval`) |
 | r | remettre à zéro depuis sa base |
-| d | oublier le conteneur |
+| d | détruire le conteneur (sa VM s'arrête, sa mémoire est rendue) |
 
 - **Bases** :
   - `clone` : copie de la session au moment de la création ;
