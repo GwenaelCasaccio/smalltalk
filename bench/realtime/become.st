@@ -7,8 +7,12 @@ Object subclass: BecomeBench [
   | a b |
   a [ ^a ] a: x [ a := x ]
 ]
+Object subclass: ReshapeBench [
+  | a |
+  a [ ^a ] a: x [ a := x ]
+]
 Eval [
-  | us measure keep run gcs |
+  | us measure keep run gcs reshape |
   us := [:blk | | t0 | t0 := Delay clock. blk value. Delay clock - t0].
   "n objets anciens (vieillis par des collectes) ou jeunes, remplacés ; un tableau tient les anciens"
   measure := [:n :old | | olds news holder t |
@@ -27,11 +31,22 @@ Eval [
       Transcript showCr: label , ' n=' , n printString , ' : jeunes ' , (ty // 5) printString , ' µs, anciens ' ,
         (to // 5) printString , ' µs']].
   Transcript showCr: 'objets vivants : ' , (Smalltalk gcStats at: #liveBytes) printString , ' octets'.
+  "changement de forme d'une classe (Deployer) : n instances migrées ; une variable de plus à chaque fois"
+  reshape := [:label :n | | insts t names |
+    insts := (1 to: n) collect: [:i | ReshapeBench new a: i; yourself].
+    names := ReshapeBench instVarNames asArray , {'v' , ReshapeBench instVarNames size printString}.
+    t := us value: [Deployer new defineClass: 'ReshapeBench' superclass: 'Object' instVarNames: names classVars: #()].
+    (insts last a = n) ifFalse: [self error: 'reshape faux'].
+    Transcript showCr: label , ' changement de forme, ' , n printString , ' instances : ' , t printString , ' µs'].
   run value: 'noyau'.
+  reshape value: 'noyau' value: 10.
+  reshape value: 'noyau' value: 10000.
   keep := (1 to: 300000) collect: [:i | Array with: i with: i printString].
   Smalltalk gc.
   Transcript showCr: 'objets vivants : ' , (Smalltalk gcStats at: #liveBytes) printString , ' octets'.
   run value: '+300 000'.
+  reshape value: '+300 000' value: 10.
+  reshape value: '+300 000' value: 10000.
   keep size printNl.
   "become: (échange) : même forme (sur place) et formes différentes (copies + transfert croisé)"
   "(chaque mesure deux fois : la première compte la compilation du code neuf par le JIT)"
