@@ -1002,17 +1002,12 @@ Object subclass: ChatStore [
   "les n derniers messages de chaque conversation, dans l'ordre : aBlock value: clé value: octets"
   lastMessages: n do: aBlock [
     | all |
-    "lots de chargement plus gros le temps de la relecture : chaque lot coûte une collecte complète
-     (becomeForward:), et les messages (une chaîne chacun) sont dispersés dans l'arbre"
-    all := self do: [| r ms old | r := OrderedCollection new.
-      old := ObjectDB faultBatch.
-      ObjectDB faultBatch: (old max: 1024).
-      [ms := db at: #messages.
+    all := self do: [| r ms | r := OrderedCollection new.
+      ms := db at: #messages.
       (db at: #convs) keysAndValuesDo: [:k :l |
         (l size - n + 1 max: 1) to: l size do: [:i | | b |
           b := ms at: (l at: i) ifAbsent: [nil].
-          b isNil ifFalse: [r add: {k copy. b copy}]]]]
-        ensure: [ObjectDB faultBatch: old].
+          b isNil ifFalse: [r add: {k copy. b copy}]]].
       r].
     all do: [:e | aBlock value: (e at: 1) value: (e at: 2)]
   ]
