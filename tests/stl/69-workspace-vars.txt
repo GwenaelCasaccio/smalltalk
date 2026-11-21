@@ -1,0 +1,19 @@
+true
+()
+('wvA' 'wvB' )
+wvA : Integer = 3
+wvB : String = 'x'
+wvA : Integer = 4
+wvB : String = 'x'
+wvC : Array = (1 2 )
+ ≡  Workspace  Fichier  Édition  Exécution  Code  Affichage │ 1:Workspace                  flottant
+
+  ╔═ Workspace ════════════════════════════════════════════×═╗
+  ║wvA := wvA + 1. wvC := #(1 2)             │Variables (3)  ║
+  ║                                          │wvA : Integer …║
+  ║                                          │wvB : String =…║
+  ║                                          │wvC : Array = …║
+  ║                                          │               ║
+true
+false
+true

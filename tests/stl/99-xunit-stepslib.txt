@@ -2,8 +2,8 @@
     l'écran ne montre pas 'absent' :
     | ≡  Workspace  … │ 1:Workspac… flottant
     | ╔═ Workspace ════════×═╗
-    | ║──────────────────────║
-    | ║                      ║
+    | ║───────────────│Varia…║
+    | ║               │      ║
     | ╚══════════════════════╝
     | Ctrl-D Do it  Ctrl-P Print it  Ctrl-O …
     ✓ Given a desktop of 40x6

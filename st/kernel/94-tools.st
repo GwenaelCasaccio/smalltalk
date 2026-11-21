@@ -147,10 +147,37 @@ Object subclass: ToolJob [
   abort [ | p | p := process. process := nil. p isNil ifFalse: [p terminate] ]
 ]
 
+"--- volet des variables du Workspace : titre + liste des variables de la session affectées dans le
+ Workspace (libellé : Workspace>>variableLabel:) ; Entrée ou clic = inspecter la valeur"
+View subclass: WorkspaceVariablesPane [
+  | list |
+  initView [ super initView. list := NavList new. list parent: self ]
+  list [ ^list ]
+  children [ ^Array with: list ]
+  layout [ list bounds: (Rect x: 0 y: 1 width: bounds width height: (bounds height - 1 max: 0)) ]
+  drawOn: c [
+    | a |
+    a := list hasFocus ifTrue: [self theme titleFocus] ifFalse: [self theme title].
+    c fill: (Rect x: 0 y: 0 width: c width height: 1) attr: a.
+    c text: 'Variables (' , list items size printString , ')' x: 0 y: 0 width: c width attr: a.
+    self drawChildrenOn: c
+  ]
+]
+
+"--- cadre à une vue remplaçable (corps du Workspace : avec ou sans le volet des variables)"
+View subclass: WorkspaceFrame [
+  | body |
+  body [ ^body ]
+  body: aView [ body := aView. aView parent: self. bounds isNil ifFalse: [self layout] ]
+  children [ ^Array with: body ]
+  layout [ body isNil ifFalse: [body bounds: (Rect x: 0 y: 0 width: bounds width height: bounds height)] ]
+  drawOn: c [ self drawChildrenOn: c ]
+]
+
 "--- Workspace : éditeur de code + sortie. Ctrl-D do it, Ctrl-P print it, Ctrl-O / Alt-I inspect it ;
  l'évaluation tourne dans un processus à part (ToolJob) : Ctrl-C l'interrompt."
 Application subclass: Workspace [
-  | window editor output job keep vars |
+  | window editor output job keep vars frame main side varPane |
   Workspace class >> appDescription [ ^'évaluer du code Smalltalk (do it, print it, inspect it, profile it)' ]
   Workspace class >> appCategory [ ^'Développement' ]
   Workspace class >> defineActions: a [
@@ -165,12 +192,14 @@ Application subclass: Workspace [
     (a name: #implementors label: 'Implementors' do: [:w | w editor codeNavigation: 109]) category: 'Code'; shortcutText: 'Ctrl-M'.
     (a name: #senders label: 'Senders' do: [:w | w editor codeNavigation: 110]) category: 'Code'; shortcutText: 'Ctrl-N'.
     (a name: #showVariables label: 'Variables (types)' do: [:w | w showVariables]) category: 'Affichage'.
+    ((a name: #variablesPane label: 'Volet des variables' do: [:w | w toggleVariablesPane])
+      category: 'Affichage'; yourself) checked: [:w | w showsVariablesPane].
     (a name: #clearOutput label: 'Effacer la sortie' do: [:w | w output text: '']) category: 'Affichage'
   ]
   Workspace class >> defineKeys: k [
     super defineKeys: k.
     #(#('Ctrl-D' #doIt) #('Ctrl-P' #printIt) #('Ctrl-O' #inspectIt) #('Alt-I' #inspectIt) #('Alt-P' #profileIt) #('Alt-D' #debugIt)
-      #('Ctrl-C' #interrupt)) do: [:p | k bind: (p at: 1) to: (p at: 2)]
+      #('Ctrl-C' #interrupt) #('Alt-V' #variablesPane)) do: [:p | k bind: (p at: 1) to: (p at: 2)]
   ]
   start [ self openIn: desktop text: '' ]
   interrupt [ self isRunning ifTrue: [job interrupt] ]
@@ -181,6 +210,35 @@ Application subclass: Workspace [
   showVariables [ ]
   "variables de la session affectées dans ce Workspace (noms)"
   variables [ ^vars ifNil: [vars := OrderedCollection new] ]
+  "retient les variables affectées sans déclaration par le texte évalué (globales de la session)"
+  noteVariablesOf: aString [
+    | tree temps |
+    tree := [StParser new parseDoIt: aString] on: Error do: [:e | nil].
+    tree isNil ifTrue: [^self].
+    temps := tree body temporaries collect: [:v | v name asString].
+    tree allNodes do: [:n | | name |
+      (n isAssignment and: [(name := n variable name asString) first isLowercase and: [(temps includes: name) not]]) ifTrue: [
+        (self variables includes: name) ifFalse: [self variables add: name]]]
+  ]
+  "valeur actuelle d'une variable de la session"
+  valueOfVariable: aName [ ^Smalltalk at: aName asSymbol ifAbsent: [nil] ]
+  "libellé d'une variable dans le volet (94-typestools.st y ajoute le type)"
+  variableLabel: aName [ ^aName , ' = ' , (ToolEval print: (self valueOfVariable: aName) max: 60) ]
+  varPane [ ^varPane ]
+  showsVariablesPane [ ^frame notNil and: [frame body == side] ]
+  "volet des variables relu (valeurs et libellés)"
+  refreshVariables [
+    varPane isNil ifTrue: [^self].
+    varPane list displayBlock: [:n | self variableLabel: n].
+    varPane list items: self variables asArray.
+    varPane invalidate
+  ]
+  toggleVariablesPane [
+    self showsVariablesPane
+      ifTrue: [frame body: main. window focusView: editor]
+      ifFalse: [self refreshVariables. frame body: side].
+    desktop invalidate
+  ]
   Workspace class >> openIn: aDesktop [ ^self openIn: aDesktop text: '' ]
   Workspace class >> openIn: aDesktop text: aString [ ^self runNew: [:app | app openIn: aDesktop text: aString] in: aDesktop ]
   openIn: aDesktop text: aString [
@@ -195,7 +253,15 @@ Application subclass: Workspace [
     output readOnly: true.
     split := SplitView vertical: (Array with: editor with: output).
     split weights: #(3 1).
-    window := self open: split title: 'Workspace'.
+    main := split.
+    varPane := WorkspaceVariablesPane new.
+    varPane list onOpen: [:n | Inspector inspect: (self valueOfVariable: n) in: desktop].
+    self refreshVariables.
+    side := SplitView horizontal: (Array with: main with: varPane).
+    side weights: #(3 1).
+    frame := WorkspaceFrame new.
+    frame body: side.
+    window := self open: frame title: 'Workspace'.
     window onClose: [:w | job isNil ifFalse: [job abort]].
     window menuBlock: [self contextMenuEntries].
     window focusView: editor.
@@ -213,6 +279,7 @@ Application subclass: Workspace [
     | src |
     self isRunning ifTrue: [^desktop message: 'Évaluation en cours (Ctrl-C pour l''interrompre)'].
     src := editor selectionOrLine.
+    self noteVariablesOf: src.
     self checkBeforeEvaluating: src from: (editor hasSelection ifTrue: [editor selectionRange at: 1] ifFalse: [editor row]).
     src := aTransform value: src.
     window title: 'Workspace *'.
@@ -220,6 +287,7 @@ Application subclass: Workspace [
       job := nil.
       window title: 'Workspace'.
       self show: r.
+      self refreshVariables.
       aBlock value: r]
   ]
   show: r [

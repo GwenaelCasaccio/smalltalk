@@ -160,8 +160,11 @@ Les outils qui ouvrent ou écrivent un fichier (éditeur de texte, plans, change
 | Alt-P | profile it : exécute sous le profileur, rapport dans la sortie, fenêtre « Profil » |
 | Alt-D | déboguer : exécute pas à pas, arrêté à la première ligne dans le [débogueur](#débogueur-smalltalk) |
 | Ctrl-C | interrompt l'évaluation en cours |
+| Alt-V | affiche ou masque le volet des variables |
 
 La sortie (`Transcript`, `printNl`) apparaît dans la zone du bas et sur le Transcript du bureau. Chaque Workspace garde ses propres variables d'environnement. Pendant un calcul, le titre devient `Workspace *`. Une erreur ouvre le [débogueur](#débogueur-smalltalk).
+
+Le volet de droite, « Variables (n) », liste les variables de la session affectées dans ce Workspace sans être déclarées (`x := 3` ; pas les temporaires `| t |`), avec leur type et leur valeur. Il est relu après chaque évaluation. Entrée, ou un clic sur une variable, ouvre l'inspecteur sur sa valeur. Alt-V, ou le menu Affichage, le masque.
 
 **Limites** : l'éditeur est l'éditeur de texte du bureau (voir [Éditeur de texte](#éditeur-de-texte)) ; il n'y a pas de complétion du code.
 

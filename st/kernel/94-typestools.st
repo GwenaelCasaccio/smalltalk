@@ -480,7 +480,6 @@ Workspace extend [
    l'évaluation : problèmes marqués ⚠ et recopiés dans la sortie ; variables affectées retenues"
   checkBeforeEvaluating: aString from: row [
     | map ps |
-    self noteVariablesOf: aString.
     TypeChecker enabled ifFalse: [^self].
     map := [TypeChecker typeMapOfDoIt: aString receiver: nil values: nil] on: Error do: [:e | nil].
     map isNil ifTrue: [^self].
@@ -490,21 +489,17 @@ Workspace extend [
     ps do: [:p | output appendLine: '⚠ ligne ' , (p line + row) printString , ' : ' , p message].
     desktop message: 'Types' , ((TypeChecker summaryOf: ps) copyFrom: 3 to: (TypeChecker summaryOf: ps) size)
   ]
-  noteVariablesOf: aString [
-    | tree temps |
-    tree := [StParser new parseDoIt: aString] on: StParseError do: [:e | nil].
-    tree isNil ifTrue: [^self].
-    temps := tree body temporaries collect: [:v | v name asString].
-    tree allNodes do: [:n | | name |
-      (n isAssignment and: [(name := n variable name asString) first isLowercase and: [(temps includes: name) not]]) ifTrue: [
-        (self variables includes: name) ifFalse: [self variables add: name]]]
+  "volet des variables : nom, type de la valeur, valeur"
+  variableLabel: aName [
+    | v |
+    v := self valueOfVariable: aName.
+    ^aName , ' : ' , (TyType ofValue: v) printString , ' = ' , (ToolEval print: v max: 60)
   ]
   "variables affectées dans ce Workspace : nom, type de la valeur, valeur (dans la sortie)"
   showVariables [
     self variables isEmpty ifTrue: [^output appendLine: '(aucune variable)'].
-    self variables do: [:n | | v |
-      v := Smalltalk at: n asSymbol ifAbsent: [nil].
-      output appendLine: n , ' : ' , (TyType ofValue: v) printString , ' = ' , (ToolEval print: v max: 60)].
+    self variables do: [:n |
+      output appendLine: (self variableLabel: n)].
     output keepLast: 500
   ]
 ]
