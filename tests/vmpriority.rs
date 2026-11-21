@@ -1,0 +1,92 @@
+//! Priorités des VM enfants (plan des priorités des conteneurs) : deux enfants qui comptent
+//! pendant que leur parent attend ; la part de chacun = son compte / la somme. Binaire à part : la
+//! taille du groupe de fils est celle du processus.
+
+use vm::lang::{CompileOptions, compile_named};
+use vm::vm::pool;
+
+const LIB: &str = r#"
+(define num-b (sb-new))
+(define (num-str n) (set-sbuf-len! num-b 0) (sb-uint! num-b n) num-b)
+(define int-b (sb-new))
+; fork avec des options (« native », « pool », …) devant les zones copiées
+(define (vm-spawn-with opts)
+  (let ((b (sb-new)))
+    (sb-puts! b opts) (sb-putc! b 32) (sb-uint! b (heap-end)) (sb-putc! b 32) (sb-uint! b (heap-end))
+    (sys 76 (sb-str b) (sb-len b) 0 0)))
+(define (vm-send id s n) (let ((b (num-str id))) (sys 77 (sb-str b) (sb-len b) s n)))
+(define vm-buf (malloc 4096))
+(define (vm-recv id)
+  (let ((b (num-str id)) (n 0))
+    (set! n (sys 78 (sb-str b) (sb-len b) 0 0))
+    (if (>= n 0) (sys 21 vm-buf 4096 0 0))
+    n))
+(define (on-msg n) 0)
+(set-handler 19 on-msg)
+(define (parse-int n)
+  (let ((i 0) (v 0) (neg 0))
+    (if (= (load u8 vm-buf) 45) (begin (set! neg 1) (set! i 1)))
+    (while (< i n) (set! v (+ (* v 10) (- (load u8 (+ vm-buf i)) 48))) (set! i (+ i 1)))
+    (if neg (- v) v)))
+(define (send-int id v) (set-sbuf-len! int-b 0) (sb-int! int-b v) (vm-send id (sb-str int-b) (sb-len int-b)))
+(define (recv-int id)
+  (let ((n (vm-recv id)))
+    (while (< n 0) (idle -1) (sti) (cli) (set! n (vm-recv id)))
+    (parse-int n)))
+; enfant : compte jusqu'au premier message du parent, puis rend son compte
+(define (count-until-asked)
+  (let ((c 0))
+    (while (< (vm-recv 0) 0) (set! c (+ c 1)))
+    (send-int 0 c)))
+"#;
+
+/// Comptes de deux enfants créés avec les options `a` et `b`, après `wait_us` d'attente du
+/// parent (temps virtuel si `virtual_clock`).
+fn counts(a: &str, b: &str, wait_us: u64, virtual_clock: bool, jit: bool) -> (i64, i64) {
+    let src = format!(
+        "{LIB}
+(define a (vm-spawn-with \"{a}\"))
+(if (= a 0)
+    (count-until-asked)
+    (let ((b (vm-spawn-with \"{b}\")))
+      (if (= b 0)
+          (count-until-asked)
+          (begin
+            (idle {wait_us})
+            (send-int a 0) (send-int b 0)
+            (print (recv-int a)) (print (recv-int b))))))"
+    );
+    let compiled = compile_named(&[("prog", &src)], &CompileOptions::default()).unwrap_or_else(|e| panic!("{e}"));
+    let mut m = compiled.vm(1 << 16).unwrap();
+    m.set_jit_options(jit, 1, false);
+    if virtual_clock {
+        m.set_virtual_clock();
+    }
+    assert_eq!(m.run(), Ok(()));
+    let out = m.output().to_vec();
+    (out[0], out[1])
+}
+
+fn share(c: (i64, i64)) -> f64 {
+    c.0 as f64 / (c.0 + c.1) as f64
+}
+
+#[test]
+fn children_share_the_processor() {
+    // green : déterministe (horloge virtuelle), interprété = JIT
+    let g = counts("", "", 20_000, true, false);
+    assert_eq!(g, counts("", "", 20_000, true, true), "green : interprété / JIT");
+    eprintln!("green : {g:?} part de A {:.3}", share(g));
+    assert!((share(g) - 0.5).abs() < 0.02, "green : {g:?}");
+
+    // groupe de fils, un seul fil : les deux se partagent le fil
+    pool::set_threads(1);
+    let p = counts("pool", "pool", 200_000, false, true);
+    eprintln!("groupe (1 fil) : {p:?} part de A {:.3}", share(p));
+    assert!(p.0 > 0 && p.1 > 0, "groupe : {p:?}");
+
+    // natif : un fil système chacun
+    let n = counts("native", "native", 200_000, false, true);
+    eprintln!("natif : {n:?} part de A {:.3}", share(n));
+    assert!(n.0 > 0 && n.1 > 0, "natif : {n:?}");
+}
