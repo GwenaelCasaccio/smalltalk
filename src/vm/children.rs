@@ -133,12 +133,21 @@ fn priority_word(words: &[&str]) -> Result<Option<u8>, i64> {
 /// Placement des mots de `VM_SPAWN` (`native` et `pool` ensemble : `-EINVAL`) ; `nonative`
 /// refuse les deux placements à fils système (`-EPERM`).
 fn placement(vm: &Vm, words: &[&str]) -> Result<Kind, i64> {
-    let picked = [words.contains(&"native"), words.contains(&"pool"), words.contains(&"det")];
+    let picked = [
+        words.contains(&"native"),
+        words.contains(&"pool"),
+        words.contains(&"det"),
+        words.contains(&"green"),
+    ];
     let kind = match picked {
-        [false, false, false] => Kind::Green,
-        [true, false, false] => Kind::Native,
-        [false, true, false] => Kind::Pool,
-        [false, false, true] => Kind::Det,
+        // sans placement demandé : la file déterministe de l'arbre si l'horloge est virtuelle
+        // (harnais, rejeu), sinon green
+        [false, false, false, false] if vm.virtual_clock => Kind::Det,
+        [false, false, false, false] => Kind::Green,
+        [true, false, false, false] => Kind::Native,
+        [false, true, false, false] => Kind::Pool,
+        [false, false, true, false] => Kind::Det,
+        [false, false, false, true] => Kind::Green,
         _ => return Err(-fs::EINVAL),
     };
     if vm.deny_spawn || (matches!(kind, Kind::Native | Kind::Pool) && vm.deny_native) {
@@ -652,7 +661,15 @@ impl Vm {
                 Ok(self.send(id, msg))
             })(),
             fs::VM_RECV => self.child_id(p1, l1).map(|id| self.recv(id)),
-            fs::VM_STATE => self.child_id(p1, l1).map(|id| self.child_state(id)),
+            fs::VM_STATE => self.child_id(p1, l1).map(|id| {
+                let bits = self.child_state(id);
+                // `p2`/`l2` non vide : aussi le placement (`VMS_DET`)
+                if bits >= 0 && l2 > 0 && self.child_is_det(id) {
+                    bits | fs::VMS_DET
+                } else {
+                    bits
+                }
+            }),
             fs::VM_KILL => self.child_id(p1, l1).map(|id| {
                 if id >= crate::vm::PEER_BASE {
                     return self.peer_op(fs::VM_KILL, id, Vec::new());
@@ -897,6 +914,10 @@ impl Vm {
         }
     }
 
+    fn child_is_det(&self, id: u64) -> bool {
+        matches!(self.children.get(&id), Some(Child { place: Place::Pool(t), .. }) if t.is_det())
+    }
+
     fn child_state(&mut self, id: u64) -> i64 {
         if id >= crate::vm::PEER_BASE {
             return self.peer_op(fs::VM_STATE, id, Vec::new());
@@ -925,6 +946,7 @@ impl Vm {
         if mb.allow == Some(0) {
             bits |= fs::VMS_PAUSED;
         }
+
         drop(mb);
         self.sys_result = err;
         bits

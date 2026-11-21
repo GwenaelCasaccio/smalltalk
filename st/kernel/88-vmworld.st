@@ -120,6 +120,8 @@ Object subclass: VmWorld [
   VmWorld class >> primSend: n bytes: aString [ <primitive: 273> ^-22 ]
   VmWorld class >> primReceive: n [ <primitive: 274> ^-22 ]
   VmWorld class >> primState: n [ <primitive: 275> ^-3 ]
+  "aussi le placement : bit 64 = file déterministe de l'arbre"
+  VmWorld class >> primState: n detail: aBoolean [ <primitive: 275> ^-3 ]
   VmWorld class >> primKill: n [ <primitive: 276> ^-3 ]
   VmWorld class >> primFailure: n [ <primitive: 277> ^nil ]
   VmWorld class >> primBudget: n n: k [ <primitive: 278> ^-22 ]
@@ -226,7 +228,13 @@ Object subclass: VmWorld [
     source := aVmWorld
   ]
   id [ ^id ]
-  placement [ ^placement ]
+  "#green, #native, #pool, #det (file déterministe de l'arbre : placement par défaut sous horloge
+   virtuelle)"
+  placement [
+    | b |
+    b := VmWorld primState: id detail: true.
+    ^(b >= 0 and: [(b bitAnd: 64) ~= 0]) ifTrue: [#det] ifFalse: [placement]
+  ]
   channel [ ^VmChannel id: id ]
   state [
     | b |

@@ -247,6 +247,9 @@ pub const VMS_FAILED: i64 = 8;
 pub const VMS_MESSAGES: i64 = 16;
 /// En pause : son budget d'instructions (`VM_BUDGET`) est épuisé.
 pub const VMS_PAUSED: i64 = 32;
+/// Dans la file déterministe de l'arbre (placement `det`, ou par défaut sous horloge virtuelle) ;
+/// seulement si `VM_STATE` reçoit un `p2`/`l2` non vide (les états bruts ne changent pas).
+pub const VMS_DET: i64 = 64;
 /// `p1` = `numéro N` : l'enfant peut faire encore N instructions puis se met en pause (exactement
 /// après la N-ième ; 0 = pause tout de suite), `numéro -` : sans limite ; levée du vecteur 19 chez
 /// le parent quand le budget est épuisé → 0 ou `-ESRCH`.

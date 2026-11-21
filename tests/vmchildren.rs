@@ -15,7 +15,7 @@ const LIB: &str = r#"
 ; fork : copie de [0, heap-end) (zones nulles sautées) et de la pile
 (define (vm-spawn)
   (let ((b (sb-new)))
-    (sb-uint! b (heap-end)) (sb-putc! b 32) (sb-uint! b (heap-end))
+    (sb-puts! b "green ") (sb-uint! b (heap-end)) (sb-putc! b 32) (sb-uint! b (heap-end))
     (sys 76 (sb-str b) (sb-len b) 0 0)))
 (define (vm-spawn-native)
   (let ((b (sb-new)))

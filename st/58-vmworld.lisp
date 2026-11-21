@@ -476,10 +476,11 @@
                      (sys vmw-op-fetch (+ s 24) k 0 0)
                      (prim-return! argc s))))))))
     ((= n 275)
-     (let ((id (arg! argc 1)))
+     ; primState: id (bits VMS_*), ou primState: id detail: true (aussi le placement, bit 64)
+     (let ((id (arg! argc 1)) (detail (if (= argc 2) (= (arg! argc 2) st-true) 0)))
        (if (or (not (int? id)))
            0
-           (prim-return! argc (st-int (vmw-sys-id vmw-op-state (int-val id) 0 0))))))
+           (prim-return! argc (st-int (vmw-sys-id vmw-op-state (int-val id) (if detail "1" 0) (if detail 1 0)))))))
     ((= n 276)
      (let ((id (arg! argc 1)))
        (if (or (not (int? id)))
