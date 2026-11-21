@@ -35,7 +35,7 @@
 Error subclass: WorldError [ ]
 
 Object subclass: VmWorld [
-  | id sem lock lastOutput placement pending suspended reason timeLimit outputLimit resultLimit sourceLimit lispQuota sealed truncated options source raw bootSources heapSize priority |
+  | id sem lock lastOutput placement pending suspended reason timeLimit outputLimit resultLimit sourceLimit lispQuota sealed truncated options source raw bootSources heapSize priority maxVms |
   "dans un enfant : le lien vers le parent, la marque de mémoire Lisp et le quota"
   ParentLink := nil.
   LispMark := 0.
@@ -51,7 +51,7 @@ Object subclass: VmWorld [
     | r w |
     w := self basicNew.
     r := self primSpawn: options.
-    r isNil ifTrue: [^WorldError signal: 'conteneur impossible (options, capacité retirée, ou depuis un monde)'].
+    r isNil ifTrue: [^WorldError signal: 'conteneur impossible (options, capacité retirée, ou quota de VM atteint)'].
     r = 0 ifTrue: [self serveParent].
     ^w setId: r options: options source: nil
   ]
@@ -132,9 +132,20 @@ Object subclass: VmWorld [
   "lien direct entre deux enfants (vats, étape 9) : 'pa pb' (numéro du canal vers l'autre dans
    chacun), ou nil"
   VmWorld class >> primLink: a with: b [ <primitive: 291> ^nil ]
+  "op des VM enfants à argument texte (86 VM_PRIORITY, 87 VM_MAXVMS) : son statut"
+  VmWorld class >> primVmOp: op args: aString [ <primitive: 300> ^-22 ]
   "priorité d'un enfant (VM_PRIORITY) : p nil = lecture, sinon l'ancienne et p posée ; statut
    négatif (-22 hors de 1-9, -3 inconnu, -1 pour soi-même)"
-  VmWorld class >> primPriority: n set: p [ <primitive: 300> ^-22 ]
+  VmWorld class >> primPriority: n set: p [
+    ((n isKindOf: Integer) and: [p isNil or: [p isKindOf: Integer]]) ifFalse: [^-22].
+    ^self primVmOp: 86 args: n printString , (p isNil ifTrue: [''] ifFalse: [' ' , p printString])
+  ]
+  "quota de VM d'un enfant (VM_MAXVMS) : k nil = ses descendants vivants, sinon sa nouvelle
+   limite (-1 = aucune) → l'ancienne (-1 = aucune)"
+  VmWorld class >> primMaxVms: n set: k [
+    ((n isKindOf: Integer) and: [k isNil or: [k isKindOf: Integer]]) ifFalse: [^-22].
+    ^self primVmOp: 87 args: n printString , (k isNil ifTrue: [''] ifFalse: [' ' , (k < 0 ifTrue: ['-'] ifFalse: [k printString])])
+  ]
   "priorité de ce conteneur, vue de l'intérieur (5 pour l'hôte)"
   VmWorld class >> ownPriority [ ^self primPriority: 0 set: nil ]
 
@@ -294,8 +305,23 @@ Object subclass: VmWorld [
   ]
   "poids de la priorité : 16 à 5 (part relative du processeur, ×2 par cran)"
   weight [ ^1 bitShift: self priority - 1 ]
-  "après une remise à neuf (nouvel enfant) : la priorité choisie est reposée"
-  restorePriority [ priority isNil ifFalse: [VmWorld primPriority: id set: priority] ]
+  "--- quota de VM : au plus n VM dans la descendance de ce conteneur (nil = aucune limite) ; au-delà
+   une création y échoue (VmWorld spawn: → WorldError)"
+  maxVms [ ^maxVms ]
+  maxVms: n [
+    | r |
+    (n isNil or: [(n isKindOf: Integer) and: [n >= 0]]) ifFalse: [^WorldError signal: 'nombre de VM attendu'].
+    r := VmWorld primMaxVms: id set: (n ifNil: [-1]).
+    r < -1 ifTrue: [^WorldError signal: 'conteneur mort'].
+    maxVms := n
+  ]
+  "VM vivantes dans la descendance de ce conteneur"
+  vmCount [ | r | r := VmWorld primMaxVms: id set: nil. ^r max: 0 ]
+  "après une remise à neuf (nouvel enfant) : la priorité et le quota choisis sont reposés"
+  restorePriority [
+    priority isNil ifFalse: [VmWorld primPriority: id set: priority].
+    maxVms isNil ifFalse: [VmWorld primMaxVms: id set: maxVms]
+  ]
   pause [ VmWorld primBudget: id n: 0 ]
   unpause [ VmWorld primBudget: id n: nil ]
   "sortie de la dernière évaluation (output : depuis le dernier appel)"

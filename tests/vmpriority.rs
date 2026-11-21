@@ -35,6 +35,7 @@ const LIB: &str = r#"
     (parse-int n)))
 (define (vm-priority id) (let ((b (num-str id))) (sys 86 (sb-str b) (sb-len b) 0 0)))
 (define (vm-op-text op s) (sys op s (str-len s) 0 0))
+(define (num-str-text n) (let ((b (num-str n))) (sb-putc! b 0) (sb-str b)))
 ; enfant : compte jusqu'au premier message du parent, puis rend son compte
 (define (count-until-asked)
   (let ((c 0))
@@ -349,4 +350,59 @@ fn the_deterministic_queue_shares_like_green() {
     let r = h.0 as f64 / h.1.max(1) as f64;
     eprintln!("det sous-arbre de 21 VM / 1 : {h:?} rapport {r:.2}");
     assert!((r - 1.0).abs() < 0.15, "det, sous-arbre : {h:?}");
+}
+
+/// Quota de VM d'un sous-arbre (plan des conteneurs unifiés, étape 5) : `maxvms=N` à la création,
+/// `VM_MAXVMS` (87) pour lire et changer ; toute la descendance compte ; une place est rendue à la
+/// destruction d'une VM ; EAGAIN 11, EPERM 1.
+#[test]
+fn a_subtree_has_a_vm_quota() {
+    let out = output(
+        "(define a (vm-spawn-with \"maxvms=3\"))
+(if (= a 0)
+    (let ((i 0) (r 0) (ok 0) (fail 0))
+      (while (< i 5)
+        (set! r (vm-spawn-with \"det\"))
+        (if (= r 0)
+            (begin (recv-int 0) (set! i 99))
+            (begin (if (> r 0) (set! ok (+ ok 1)) (set! fail r)) (set! i (+ i 1)))))
+      (if (< i 99)
+          (begin
+            (send-int 0 ok) (send-int 0 fail)
+            (send-int 0 (vm-op-text 87 \"0\")) (send-int 0 (vm-op-text 87 \"0 9\"))
+            (recv-int 0))))
+    (begin
+      (print (recv-int a)) (print (recv-int a)) (print (recv-int a)) (print (recv-int a))
+      (print (vm-op-text 87 \"1\"))
+      (print (vm-op-text 87 \"1 5\")) (print (vm-op-text 87 \"1 -\")) (print (vm-op-text 87 \"1 4\"))
+      (print (vm-op-text 87 \"9\")) (print (vm-op-text 87 \"1 x\"))
+      (print (vm-op-text 87 \"0\"))
+      (print (vm-spawn-with \"maxvms=x\"))))",
+    );
+    // 3 créés puis EAGAIN ; vus de l'enfant : 3 descendants, pas le droit de changer sa limite ;
+    // le parent lit 3, change la limite (anciennes : 3, 5, aucune), erreurs ; la racine a 4
+    // descendants (A et ses 3 enfants)
+    assert_eq!(out, vec![3, -11, 3, -1, 3, 3, 5, -1, -3, -22, 4, -22]);
+
+    // petits-enfants comptés ; une place rendue quand une VM est détruite
+    let out = output(
+        "(define b (vm-spawn-with \"maxvms=2\"))
+(if (= b 0)
+    (let ((g (vm-spawn-with \"det\")))
+      (if (= g 0)
+          (let ((h (vm-spawn-with \"det\")))
+            (if (= h 0) (recv-int 0)
+                (begin (send-int 0 (vm-spawn-with \"det\")) (recv-int 0))))
+          (begin
+            (send-int 0 (recv-int g))
+            (send-int 0 (vm-spawn-with \"det\"))
+            (vm-op-text 80 (num-str-text g))
+            (send-int 0 (vm-op-text 87 \"0\"))
+            (let ((k (vm-spawn-with \"det\")))
+              (if (= k 0) 0 (begin (send-int 0 (> k 0)) (recv-int 0)))))))
+    (begin (print (recv-int b)) (print (recv-int b)) (print (recv-int b)) (print (recv-int b))))",
+    );
+    // le petit-enfant ne peut pas créer une troisième VM ; B non plus ; g détruit (avec h) : 0
+    // descendant, B recrée
+    assert_eq!(out, vec![-11, -11, 0, 1]);
 }

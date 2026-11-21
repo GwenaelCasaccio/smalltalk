@@ -274,6 +274,12 @@ pub const NET_EVENTS: u64 = 85;
 /// la nouvelle est posée (`-EPERM` pour `0` : un enfant ne se donne pas sa priorité) ; `-EINVAL`
 /// (priorité hors de 1-9, canal d'un frère), `-ESRCH`. Partage pondéré : poids 2^(p-1).
 pub const VM_PRIORITY: u64 = 86;
+/// Quota de VM d'un enfant (plan des conteneurs unifiés, étape 5) : `p1` = `numéro` → ses
+/// descendants vivants (`0` : les siens) ; `numéro N` → au plus N descendants (toute sa
+/// descendance), l'ancienne limite rendue (-1 = aucune) ; `numéro -` : sans limite ; `-EPERM` pour
+/// `0` avec une limite (une VM ne se la donne pas). Aussi `maxvms=N` à la création. Une création
+/// au-delà d'une limite d'un ancêtre : `-EAGAIN`.
+pub const VM_MAXVMS: u64 = 87;
 /// Champs de `STAT_ALL` pour `path`, ajoutés à `out` ; statut négatif si `path` n'existe pas.
 fn stat_fields<F: Fs + ?Sized>(fs: &mut F, path: &str, out: &mut Vec<u8>) -> i64 {
     let p = path.as_bytes();

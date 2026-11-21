@@ -168,6 +168,9 @@ pub struct Vm {
     pub(crate) det_group: Option<std::sync::Arc<pool::Group>>,
     pub(crate) det_root: bool,
     pub(crate) det_seen: u64,
+    /// Quota de VM de son sous-arbre (`children::QuotaNode`) : créé au premier besoin pour une
+    /// racine, posé par le parent pour un enfant ; sa destruction rend la place.
+    pub(crate) quota: Option<children::QuotaGuard>,
     link: Option<std::sync::Arc<children::Link>>,
     /// Capacités retirées par un parent (`nospawn`, `nonative`), héritées par les descendants.
     deny_spawn: bool,
@@ -312,6 +315,7 @@ impl Vm {
             det_group: None,
             det_root: false,
             det_seen: 0,
+            quota: None,
             link: None,
             deny_spawn: false,
             deny_native: false,

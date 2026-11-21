@@ -541,7 +541,8 @@ Fermer la fenêtre garde la session : on la rouvre depuis la liste.
   - `réponse=` octets copiés vers la session ;
   - `source=` taille du code ;
   - `scellé=oui|non` : plus de modification de classes, de méthodes ni de globales ;
-  - `priorité=` de 1 à 9 (5 par défaut), aussi par `p`.
+  - `priorité=` de 1 à 9 (5 par défaut), aussi par `p` ;
+  - `vms=` nombre de VM que le conteneur peut avoir dans toute sa descendance (`-` : pas de limite ; 32 par défaut à la création depuis l'outil) : au-delà, `VmWorld new` y échoue.
 - **Priorité** : la part du processeur d'un conteneur parmi les autres, comme le *nice* de Linux. Elle double à chaque cran : un conteneur à 9 reçoit environ 16 fois plus de temps qu'un conteneur à 5, et 256 fois plus qu'un conteneur à 1. Ce n'est pas une priorité stricte : un conteneur qui boucle à 9 laisse toujours avancer les autres, et un conteneur seul à tourner va à pleine vitesse, quelle que soit sa priorité. Elle est affichée dans la liste quand elle n'est pas 5.
 - **Évaluation** : elle tourne par tranches en tâche de fond. Au-delà de 30 s, elle est suspendue, et `c` la reprend pour 30 s de plus ; seule la limite `temps=` borne la durée totale.
 - **Inspecteur d'un conteneur** : Entrée descend dans un champ, ← remonte. Dans sa ligne du bas, `it` désigne l'objet inspecté.

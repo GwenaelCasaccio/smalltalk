@@ -21,7 +21,7 @@ WtUiHost>>value
 '#modifie'
 #hote
 false
-'Limites : lisp=16777216 temps=2000 sortie=1048576 réponse=0 source=0 scellé=non priorité=5'
+'Limites : lisp=16777216 temps=2000 sortie=1048576 réponse=0 source=0 scellé=non priorité=5 vms=32'
 'Priorité de conteneur 1 : 7'
 (7 'conteneur 1  done · priorité 7' )
 'Erreur : valeur invalide : priorité=12'

@@ -73,7 +73,7 @@ Object subclass: WorldSession [
   WorldSession class >> maxMs [ ^MaxMs ]
   WorldSession class >> maxMs: n [ MaxMs := n ]
   WorldSession class >> defaultSize [ ^16777216 ]
-  WorldSession class >> defaultLimits [ ^'lisp=16777216 temps=0 sortie=1048576 réponse=0 source=0 scellé=non' ]
+  WorldSession class >> defaultLimits [ ^'lisp=16777216 temps=0 sortie=1048576 réponse=0 source=0 scellé=non vms=32' ]
   "bases : clone (copie de la session), modele (modèle propre fait à la fin du noyau), bac (noyau
    réduit du bac à sable des plans, démarré à vide, plus la réflexion pour le navigateur)"
   WorldSession class >> baseNames [ ^#('clone' 'modele' 'bac') ]
@@ -152,12 +152,14 @@ Object subclass: WorldSession [
   printOn: aStream [ aStream nextPutAll: 'WorldSession('; nextPutAll: name; nextPutAll: ')' ]
 
   "--- limites : texte `clé=valeur …` (lisp temps sortie réponse source scellé ; 0 = aucune ;
-   temps = toute une évaluation, reprises comprises) et priorité (1 à 9)"
+   temps = toute une évaluation, reprises comprises), priorité (1 à 9) et vms (VM dans sa
+   descendance ; - = pas de limite)"
   limitsString [
     ^'lisp=' , world lispQuota printString , ' temps=' , world timeLimit printString ,
       ' sortie=' , world outputLimit printString , ' réponse=' , world resultLimit printString ,
       ' source=' , world sourceLimit printString , ' scellé=' , (world isSealed ifTrue: ['oui'] ifFalse: ['non']) ,
-      ' priorité=' , self priority printString
+      ' priorité=' , self priority printString ,
+      ' vms=' , (world maxVms isNil ifTrue: ['-'] ifFalse: [world maxVms printString])
   ]
   limitKey: k [
     (k = 'lisp' or: [k = 'memoire' or: [k = 'mémoire']]) ifTrue: [^1].
@@ -167,6 +169,7 @@ Object subclass: WorldSession [
     k = 'source' ifTrue: [^5].
     (k = 'scellé' or: [k = 'scelle']) ifTrue: [^6].
     (k = 'priorité' or: [k = 'priorite']) ifTrue: [^7].
+    k = 'vms' ifTrue: [^8].
     ^nil
   ]
   "applique les limites ; nil si tout va bien, sinon le message (rien n'est changé)"
@@ -189,9 +192,11 @@ Object subclass: WorldSession [
                 ifTrue: [v := (v = 'oui' or: [v = 'true' or: [v = '1']]) ifTrue: [true] ifFalse: [
                   (v = 'non' or: [v = 'false' or: [v = '0']]) ifTrue: [false] ifFalse: [nil]]]
                 ifFalse: [
-                  v := v asNumber.
-                  (v notNil and: [v < 0]) ifTrue: [v := nil].
-                  (key = 7 and: [v notNil and: [(v between: 1 and: 9) not]]) ifTrue: [v := nil]].
+                  "vms=- : pas de limite (vms=0 : aucune VM dans le conteneur)"
+                  (key = 8 and: [v = '-']) ifTrue: [v := #none] ifFalse: [v := v asNumber].
+                  (v notNil and: [v ~~ #none and: [v < 0]]) ifTrue: [v := nil].
+                  (key = 7 and: [v notNil and: [v ~~ #none and: [(v between: 1 and: 9) not]]]) ifTrue: [v := nil].
+                  (key ~= 8 and: [v == #none]) ifTrue: [v := nil]].
               v isNil
                 ifTrue: [err isNil ifTrue: [err := 'valeur invalide : ' , w]]
                 ifFalse: [pairs add: key -> v]]]].
@@ -203,6 +208,7 @@ Object subclass: WorldSession [
       p key = 4 ifTrue: [world timeLimit: p value].
       p key = 5 ifTrue: [world sourceLimit: p value].
       p key = 7 ifTrue: [world priority: p value].
+      p key = 8 ifTrue: [world maxVms: (p value == #none ifTrue: [nil] ifFalse: [p value])].
       "un conteneur scellé le reste : le desceller = le remettre à neuf sans scellé (état perdu)"
       p key = 6 ifTrue: [
         (p value not and: [world isSealed])
@@ -839,8 +845,8 @@ Entrée (liste) ou clic dans la ligne du bas : évaluer du code dans le conteneu
 c continuer une évaluation suspendue · Ctrl-C interrompre l''évaluation en cours
 i inspecter la dernière valeur · g inspecter une expression · e détails de la dernière erreur (pile)
 b navigateur de classes du conteneur (Ctrl-S compile dans le conteneur, sauf s''il est scellé)
-l limites (lisp temps sortie réponse source scellé priorité ; 0 = aucune ; temps = toute une
-  évaluation, reprises comprises) · f charger un fichier source
+l limites (lisp temps sortie réponse source scellé priorité vms ; 0 = aucune ; temps = toute une
+  évaluation, reprises comprises ; vms = VM dans sa descendance, - = pas de limite) · f charger un fichier source
 p priorité (1 à 9, 5 par défaut) : part du processeur, ×2 par cran, sans famine
 r remettre à zéro depuis sa base · d détruire le conteneur (sa mémoire est rendue)
 Une nouvelle évaluation (ou le navigateur, l''inspecteur) abandonne l''évaluation suspendue.'

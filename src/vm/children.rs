@@ -100,6 +100,76 @@ enum Kind {
     Det,
 }
 
+/// Quota de VM d'un sous-arbre (`maxvms=N`, `fs::VM_MAXVMS`) : chaque VM a son nœud, chaîné à
+/// celui de son parent ; `used` = ses descendants vivants (toute la descendance, pas seulement
+/// ses enfants), `limit` = au plus combien (`u64::MAX` : pas de limite). Une création est
+/// refusée si un ancêtre (ou la VM elle-même) a atteint sa limite ; le compte est rendu à la
+/// destruction de la VM (`QuotaGuard`). Opérations rares : un seul verrou pour tout le processus.
+pub(crate) struct QuotaNode {
+    parent: Option<Arc<QuotaNode>>,
+    limit: std::sync::atomic::AtomicU64,
+    used: std::sync::atomic::AtomicU64,
+}
+
+static QUOTA_LOCK: Mutex<()> = Mutex::new(());
+
+impl QuotaNode {
+    pub(crate) fn new(parent: Option<Arc<QuotaNode>>, limit: Option<u64>) -> Arc<QuotaNode> {
+        Arc::new(QuotaNode {
+            parent,
+            limit: std::sync::atomic::AtomicU64::new(limit.unwrap_or(u64::MAX)),
+            used: std::sync::atomic::AtomicU64::new(0),
+        })
+    }
+    fn ancestors_and_self(self: &Arc<Self>) -> Vec<Arc<QuotaNode>> {
+        let mut v = vec![self.clone()];
+        while let Some(p) = v.last().and_then(|n| n.parent.clone()) {
+            v.push(p);
+        }
+        v
+    }
+    /// Une VM de plus sous ce nœud (et ses ancêtres), si aucun n'est à sa limite.
+    fn reserve(self: &Arc<Self>) -> bool {
+        use std::sync::atomic::Ordering::SeqCst;
+        let _g = QUOTA_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let chain = self.ancestors_and_self();
+        if chain.iter().any(|n| n.used.load(SeqCst) >= n.limit.load(SeqCst)) {
+            return false;
+        }
+        for n in &chain {
+            n.used.fetch_add(1, SeqCst);
+        }
+        true
+    }
+    fn release(self: &Arc<Self>) {
+        use std::sync::atomic::Ordering::SeqCst;
+        let _g = QUOTA_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        for n in self.ancestors_and_self() {
+            let u = n.used.load(SeqCst);
+            n.used.store(u.saturating_sub(1), SeqCst);
+        }
+    }
+}
+
+/// Tenu par une VM enfant : sa destruction rend une place à ses ancêtres.
+pub(crate) struct QuotaGuard(pub(crate) Arc<QuotaNode>);
+
+impl Drop for QuotaGuard {
+    fn drop(&mut self) {
+        if let Some(p) = &self.0.parent {
+            p.release();
+        }
+    }
+}
+
+/// `maxvms=N` parmi les mots de `VM_SPAWN`.
+fn maxvms_word(words: &[&str]) -> Result<Option<u64>, i64> {
+    match words.iter().find_map(|w| w.strip_prefix("maxvms=")) {
+        None => Ok(None),
+        Some(w) => w.parse::<u64>().map(Some).map_err(|_| -fs::EINVAL),
+    }
+}
+
 /// Priorité d'un enfant qui n'en demande pas, et bornes (`priority=N`, `fs::VM_PRIORITY`).
 pub(crate) const DEFAULT_PRIORITY: u8 = 5;
 pub(crate) const MIN_PRIORITY: u8 = 1;
@@ -164,6 +234,8 @@ pub(crate) struct Child {
     /// Enfant green : temps virtuel pondéré (instructions de son sous-arbre × `WEIGHT_UNIT` /
     /// poids), voir `tick`.
     pub(crate) vrt: u64,
+    /// Nœud de quota de l'enfant (`VM_MAXVMS`, quel que soit son placement).
+    pub(crate) quota: Option<Arc<QuotaNode>>,
 }
 
 /// Message de mort d'un enfant qui a dépassé son budget d'instructions.
@@ -552,6 +624,18 @@ impl Vm {
 
     /// Nouvel enfant : lien, capacités, placement.
     fn adopt(&mut self, mut child: Box<Vm>, words: &[&str], kind: Kind, budget: Option<u64>, priority: u8) -> i64 {
+        // quota de VM : une place de plus sous nous et nos ancêtres ; le nœud de l'enfant porte sa
+        // propre limite éventuelle
+        let maxvms = match maxvms_word(words) {
+            Ok(m) => m,
+            Err(e) => return e,
+        };
+        let mine = self.own_quota();
+        if !mine.reserve() {
+            return -fs::EAGAIN;
+        }
+        let child_quota = QuotaNode::new(Some(mine), maxvms);
+        child.quota = Some(QuotaGuard(child_quota.clone()));
         // enfant green : même fil, même réveil que le parent ; natif : réveil de son fil ; groupe :
         // son réveil le remet dans la file
         if kind == Kind::Green {
@@ -606,7 +690,16 @@ impl Vm {
         };
         self.next_child += 1;
         let vrt = self.child_vmin;
-        self.children.insert(id, Child { link, place, limit, vrt });
+        self.children.insert(
+            id,
+            Child {
+                link,
+                place,
+                limit,
+                vrt,
+                quota: Some(child_quota),
+            },
+        );
         // fin de la tranche tout de suite : l'enfant doit tourner (`run` passe aux tranches)
         self.slice_limit = self.instructions();
         self.resync();
@@ -686,6 +779,7 @@ impl Vm {
                 .read_bytes(p1, l1)
                 .map(|a| self.link_children(&String::from_utf8_lossy(&a))),
             fs::VM_PRIORITY => self.mem.read_bytes(p1, l1).map(|a| self.priority_op(&String::from_utf8_lossy(&a))),
+            fs::VM_MAXVMS => self.mem.read_bytes(p1, l1).map(|a| self.maxvms_op(&String::from_utf8_lossy(&a))),
             _ => return None,
         };
         Some(r)
@@ -721,6 +815,54 @@ impl Vm {
             self.pool_group = Some(super::pool::Group::new(self.pool_parent.clone(), DEFAULT_PRIORITY));
         }
         self.pool_group.clone().expect("groupe posé")
+    }
+
+    /// Nœud de quota de cette VM (créé au premier besoin pour une racine).
+    fn own_quota(&mut self) -> Arc<QuotaNode> {
+        if self.quota.is_none() {
+            self.quota = Some(QuotaGuard(QuotaNode::new(None, None)));
+        }
+        self.quota.as_ref().expect("quota posé").0.clone()
+    }
+
+    /// `VM_MAXVMS numéro [N|-]` : descendants vivants de l'enfant ; avec `N`, sa nouvelle limite
+    /// (`-` : aucune) → l'ancienne (-1 = aucune).
+    fn maxvms_op(&mut self, args: &str) -> i64 {
+        use std::sync::atomic::Ordering::SeqCst;
+        let mut w = args.split_whitespace();
+        let Some(Ok(id)) = w.next().map(|x| x.parse::<u64>()) else {
+            return -fs::EINVAL;
+        };
+        let new = match w.next() {
+            None => None,
+            Some("-") => Some(u64::MAX),
+            Some(x) => match x.parse::<u64>() {
+                Ok(n) => Some(n),
+                Err(_) => return -fs::EINVAL,
+            },
+        };
+        if w.next().is_some() || id >= crate::vm::PEER_BASE {
+            return -fs::EINVAL;
+        }
+        let node = if id == 0 {
+            if new.is_some() {
+                // une VM ne change pas sa propre limite : c'est son parent qui la donne
+                return -fs::EPERM;
+            }
+            self.own_quota()
+        } else {
+            match self.children.get(&id).and_then(|c| c.quota.clone()) {
+                Some(n) => n,
+                None => return -fs::ESRCH,
+            }
+        };
+        match new {
+            None => node.used.load(SeqCst) as i64,
+            Some(n) => {
+                let old = node.limit.swap(n, SeqCst);
+                if old == u64::MAX { -1 } else { old as i64 }
+            }
+        }
     }
 
     /// File déterministe de notre arbre (créée au premier besoin : nous la servons alors) et groupe

@@ -62,9 +62,9 @@ true
 'conteneur mort : instruction limit exceeded'
 #dead
 'instruction limit exceeded'
-'conteneur impossible (options, capacité retirée, ou depuis un monde)'
-'conteneur impossible (options, capacité retirée, ou depuis un monde)'
-'conteneur impossible (options, capacité retirée, ou depuis un monde)'
+'conteneur impossible (options, capacité retirée, ou quota de VM atteint)'
+'conteneur impossible (options, capacité retirée, ou quota de VM atteint)'
+'conteneur impossible (options, capacité retirée, ou quota de VM atteint)'
 #refuse
 'refusé'
 (70 80 90 100 )

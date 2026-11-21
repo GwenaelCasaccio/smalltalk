@@ -1,0 +1,22 @@
+(nil 0 )
+2
+#deux
+2
+'conteneur impossible (options, capacité retirée, ou quota de VM atteint)'
+#refus
+#encore
+2
+'nombre de VM attendu'
+-1
+(2 0 )
+#refus
+#libre
+true
+nil
+(3 true )
+'valeur invalide : vms=x'
+'valeur invalide : priorité=-'
+nil
+nil
+true
+0

@@ -45,7 +45,7 @@ Object subclass: OutlineSandbox [
   OutlineSandbox class >> configureBox [
     Box isNil ifTrue: [^self].
     Box lispQuota: LispQuota; outputLimit: OutputLimit; resultLimit: ResultLimit;
-      timeLimit: SliceMs; sourceLimit: SourceLimit + 64; sealed: true
+      timeLimit: SliceMs; sourceLimit: SourceLimit + 64; maxVms: 0; sealed: true
   ]
   OutlineSandbox class >> totalMs: n [ TotalMs := n ]
   OutlineSandbox class >> maxNodes: n [ MaxNodes := n ]
