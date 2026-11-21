@@ -21,6 +21,8 @@ Object subclass: OutlineEdit [
   focus [ ^nil ]
   undoFocus [ ^self focus ]
   label [ ^self class name ]
+  "nœuds que la modification change (index des tâches d'une base : leurs sous-arbres)"
+  touchedNodes [ | f | f := self focus. ^f isNil ifTrue: [#()] ifFalse: [Array with: f] ]
 ]
 
 OutlineEdit subclass: OutlineInsert [
@@ -28,6 +30,7 @@ OutlineEdit subclass: OutlineInsert [
   parent: p index: i node: n [ parent := p. index := i. node := n ]
   do [ parent insert: node at: index ]
   undo [ node remove ]
+  touchedNodes [ ^Array with: node ]
   focus [ ^node ]
   "après l'annulation : le frère qui le précédait, sinon le parent"
   undoFocus [ ^index > 1 ifTrue: [parent children at: index - 1] ifFalse: [parent isOutline ifTrue: [parent children isEmpty ifTrue: [nil] ifFalse: [parent children first]] ifFalse: [parent]] ]
@@ -38,6 +41,7 @@ OutlineEdit subclass: OutlineRemove [
   | parent index node |
   node: n [ node := n ]
   do [ parent := node parent. index := node index. node remove ]
+  touchedNodes [ ^Array with: node ]
   undo [ parent insert: node at: index ]
   "après la suppression : le suivant, sinon le précédent, sinon le parent"
   focus [
@@ -54,6 +58,7 @@ OutlineEdit subclass: OutlineMove [
   node: n to: p index: i [ node := n. newParent := p. newIndex := i ]
   do [ oldParent := node parent. oldIndex := node index. node remove. newParent insert: node at: newIndex ]
   undo [ node remove. oldParent insert: node at: oldIndex ]
+  touchedNodes [ ^Array with: node ]
   focus [ ^node ]
   label [ ^'déplacement' ]
 ]
@@ -63,6 +68,7 @@ OutlineEdit subclass: OutlineSet [
   node: n get: g set: s value: v [ node := n. getter := g. setter := s. new := v ]
   do [ old := node perform: getter. node perform: setter with: new ]
   undo [ node perform: setter with: old ]
+  touchedNodes [ ^Array with: node ]
   focus [ ^node ]
   label [ ^setter ]
 ]
@@ -104,6 +110,9 @@ Object subclass: OutlineHistory [
   "oublie anEdit s'il est la dernière modification retenue (elle a été défaite autrement :
    transaction annulée)"
   forgetLast: anEdit [ (self canUndo and: [self undoStack last == anEdit]) ifTrue: [self undoStack removeLast] ]
+  "prochaine modification à annuler / à rétablir (nil s'il n'y en a pas)"
+  nextUndo [ ^self canUndo ifTrue: [self undoStack last] ifFalse: [nil] ]
+  nextRedo [ ^self canRedo ifTrue: [self redoStack last] ifFalse: [nil] ]
   "identifiant de l'état : la dernière modification faite (0 : aucune)"
   version [ ^self canUndo ifTrue: [self undoStack last id] ifFalse: [0] ]
   clear [ undoStack := nil. redoStack := nil ]

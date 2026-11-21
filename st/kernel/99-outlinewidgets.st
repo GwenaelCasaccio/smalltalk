@@ -19,6 +19,7 @@ OutlineEdit subclass: OutlineGroup [
   do [ edits do: [:e | e do] ]
   undo [ edits reverseDo: [:e | e undo] ]
   focus [ ^edits isEmpty ifTrue: [nil] ifFalse: [edits first focus] ]
+  touchedNodes [ ^edits inject: #() into: [:r :e | r , e touchedNodes] ]
   label [ ^'groupe' ]
 ]
 

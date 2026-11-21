@@ -1,11 +1,11 @@
-"Plans et agenda : mesures en temps réel (plan « plans dans la base objet », étape 0 : référence
- avant la base). Lancer : ./target/release/st --compiler lisp bench/realtime/outlines.st
+"Plans et agenda : mesures en temps réel (plan « plans dans la base objet » : fichiers, référence
+ de l'étape 0, puis bases de plans). Lancer : ./target/release/st --compiler lisp bench/realtime/outlines.st
  Écrit dans $ST_BENCH_DIR (par défaut /tmp/st-bench-outlines, retiré à la fin).
  Mesures : écrire un plan (DSL), le relire par le bac à sable (chargement ordinaire) et en
  confiance, agenda d'un répertoire de plans, état suivant d'une tâche depuis l'agenda (plan
  fermé : relu, modifié, réécrit)."
 Eval [
-  | us dir make plan t paths ag e n |
+  | us dir make plan t paths ag e n b k o task |
   us := [:blk | | t0 | t0 := Delay clock. blk value. (Delay clock - t0) // 1000].
   dir := (Fs getenv: 'ST_BENCH_DIR') ifNil: ['/tmp/st-bench-outlines'].
   (Fs exists: dir) ifTrue: [rm tree: dir].
@@ -48,5 +48,29 @@ Eval [
     task advance.
     o saveTo: e path].
   Transcript showCr: 'état suivant (plan fermé, relu et réécrit) : ' , t printString , ' ms'.
+  "--- bases de plans"
+  PlanBases path: dir , '/bases'.
+  b := PlanBases current create: 'banc' in: dir , '/base'.
+  plan := make value: 0 value: 10 value: 20.
+  t := us value: [k := b add: plan].
+  Transcript showCr: 'base : ranger un plan de 220 nœuds ' , t printString , ' ms'.
+  b close.
+  t := us value: [b := PlanBases named: 'banc'. o := b loadedOutlineAt: k. o allNodes size].
+  Transcript showCr: '  rouvrir la base et relire le plan ' , t printString , ' ms'.
+  task := o tasks first.
+  t := us value: [b update: o do: [task advance]].
+  Transcript showCr: '  une modification (transaction, index) ' , t printString , ' ms'.
+  1 to: 10 do: [:i | b add: (make value: i value: 5 value: 20)].
+  b close.
+  t := us value: [ag := Agenda bases: #('banc')].
+  Transcript showCr: '  agenda de la base rouverte (' , ag size printString , ' tâches, 11 plans) : ' , t printString , ' ms'.
+  t := us value: [(ag upcoming: 7) size].
+  Transcript showCr: '  semaine : ' , t printString , ' ms'.
+  b := PlanBases named: 'banc'.
+  e := ag entries detect: [:x | x task number > k].
+  t := us value: [| p x | p := b loadedOutlineAt: e task number. x := p nodeWithId: e task id. b update: p touching: {x} do: [x advance]].
+  Transcript showCr: '  état suivant d''une tâche d''un plan fermé : ' , t printString , ' ms'.
+  PlanBases current closeAll.
+  PlanBases path: nil.
   rm tree: dir
 ]

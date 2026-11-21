@@ -38,12 +38,15 @@ Eval [
   ((Outline fromString: 'Outline title: (Smalltalk at: #SessionSecret ifAbsent: [''absent''])') title) printNl.
   "le presse-papiers du bureau : la classe TextView n'existe même pas dans le noyau réduit"
   ((Outline fromString: 'Outline title: ((Smalltalk at: #TextView ifAbsent: [nil]) ifNil: [''absente''] ifNotNil: [:c | c clipboard ifNil: [''vide'']])') title) printNl.
-  "--- sortie inondée : sans effet sur l'hôte"
+  "--- sortie inondée : sans effet sur l'hôte (3 s : ce cas ne teste pas le temps, et les
+   collectes de l'hôte comptent dans le temps virtuel du conteneur)"
+  OutlineSandbox totalMs: 3000.
   OutlineSandbox outputLimit: 500.
   ((Outline fromString: '1 to: 20 do: [:i | Transcript show: (String new: 100 withAll: $a)]. Outline title: ''x''') title) printNl.
   OutlineSandbox world outputTruncated printNl.
   OutlineSandbox world output size printNl.
   OutlineSandbox outputLimit: 65536.
+  OutlineSandbox totalMs: 300.
   "--- données forgées : refusées par la reconstruction"
   (load value: 'Outline title: ''x'' do: [:n | (n task: ''t'') tags: #(1 2)]') printNl.
   (load value: 'Outline title: ''x'' do: [:n | (n task: ''t'') rawState: #pirate]') printNl.

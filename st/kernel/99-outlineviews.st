@@ -641,9 +641,9 @@ Application subclass: AgendaTool [
     t := OutlineTool toolFor: b number: k in: desktop.
     t isNil
       ifTrue: [
-        o := b outlineAt: k.
+        o := b loadedOutlineAt: k.
         task := o isNil ifTrue: [nil] ifFalse: [o nodeWithId: id].
-        (task notNil and: [task isTask]) ifTrue: [PlanBase origin: self do: [b update: o do: [task advance]]]]
+        (task notNil and: [task isTask]) ifTrue: [PlanBase origin: self do: [b update: o touching: (Array with: task) do: [task advance]]]]
       ifFalse: [
         t sync: [| node |
           node := t outline nodeWithId: id.

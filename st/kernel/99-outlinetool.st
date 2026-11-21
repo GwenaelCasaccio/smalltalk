@@ -400,7 +400,35 @@ Application subclass: OutlineTool [
     self keymap bind: (KeyChord fromEvent: anEvent) to: aSelector
   ]
   OutlineTool class >> unbind: anEvent [ self keymap unbind: (KeyChord fromEvent: anEvent) ]
-  start [ self openIn: desktop outline: (Outline title: 'Sans titre') ]
+  "plan vide ; sans base de plans dans le registre et avec des plans dans le répertoire courant :
+   propose de les importer dans une nouvelle base « plans » (~/.st/plans/plans)"
+  start [
+    | files |
+    self openIn: desktop outline: (Outline title: 'Sans titre').
+    PlanBases current names isEmpty ifFalse: [^desktop message: 'Ctrl-O : plans des bases'].
+    files := [OutlineTool outlineFilesIn: Fs cwd] on: Error do: [:e | #()].
+    files isEmpty ifTrue: [^self].
+    desktop confirm: 'Importer les ' , files size printString , ' plan(s) du répertoire dans une base « plans » ?' then: [:ok |
+      ok ifTrue: [self importFirstBase]]
+  ]
+  "fichiers de plans (*.st qui commencent par « Outline title: ») d'un répertoire"
+  OutlineTool class >> outlineFilesIn: aDir [
+    | d |
+    d := Fs absolute: aDir.
+    ^((Fs names: d) select: [:n | n endsWith: '.st'])
+      inject: OrderedCollection new into: [:r :n | | p |
+        p := d = '/' ifTrue: ['/' , n] ifFalse: [d , '/' , n].
+        (Agenda isOutlineFile: p) ifTrue: [r add: p].
+        r]
+  ]
+  importFirstBase [
+    | b r |
+    b := [PlanBases current create: 'plans' in: (Fs expand: '~/.st/plans/plans')] on: PlanBaseError do: [:e | ^desktop message: e messageText].
+    r := b importDirectory: Fs cwd.
+    desktop message: (r at: 1) size printString , ' plan(s) importé(s) dans la base plans' ,
+      ((r at: 2) isEmpty ifTrue: [''] ifFalse: [', ' , (r at: 2) size printString , ' refusé(s)']).
+    (r at: 1) isEmpty ifFalse: [self openPlan: (b numberOf: (r at: 1) first) in: b]
+  ]
   tree [ ^tree ]
   treeFocused [ ^window focusView == tree or: [window focusView isKindOf: FieldView] ]
   textFocused [ ^window focusView isKindOf: TextView ]
@@ -445,7 +473,7 @@ Application subclass: OutlineTool [
   ]
   openIn: aDesktop base: aPlanBase number: aNumber [
     | o |
-    o := aPlanBase outlineAt: aNumber.
+    o := aPlanBase loadedOutlineAt: aNumber.
     o isNil ifTrue: [^PlanBaseError signal: 'plan absent de la base ' , aPlanBase name , ' : n° ' , aNumber printString].
     base := aPlanBase.
     self openIn: aDesktop outline: o.
@@ -516,12 +544,12 @@ Application subclass: OutlineTool [
   "confiance du plan (session seulement : un fichier relu n'est jamais fiable)"
   trustEntry [
     ^outline isTrusted
-      ifTrue: ['Retirer la confiance au plan' -> [self changing: [outline trusted: false]. self updateTitle. desktop invalidate]]
+      ifTrue: ['Retirer la confiance au plan' -> [self changing: [outline trusted: false] touching: #(). self updateTitle. desktop invalidate]]
       ifFalse: ['Faire confiance au plan…' -> [self trustOutline]]
   ]
   trustOutline [
     desktop confirm: 'Faire confiance à ce plan ? Son code s''exécutera dans la session' then: [:ok |
-      ok ifTrue: [self changing: [outline trusted: true]. self updateTitle.
+      ok ifTrue: [self changing: [outline trusted: true] touching: #(). self updateTitle.
         desktop message: (base isNil ifTrue: ['Plan fiable (pour cette session)'] ifFalse: ['Plan fiable']). desktop invalidate]]
   ]
   "modification hors historique (texte d'une note ou d'un code : annulé par son éditeur)"
@@ -536,14 +564,16 @@ Application subclass: OutlineTool [
   OutlineTool class >> textCommitMs [ ^TextCommitMs ]
   OutlineTool class >> textCommitMs: n [ TextCommitMs := n ]
   db [ ^base isNil ifTrue: [nil] ifFalse: [base db] ]
-  "aBlock modifie le plan : dans une transaction pour un plan de base (le texte en cours d'abord)"
-  changing: aBlock [
+  "aBlock modifie le plan : dans une transaction pour un plan de base (le texte en cours d'abord) ;
+   nodes : les nœuds changés (index des tâches), nil = tout le plan"
+  changing: aBlock [ ^self changing: aBlock touching: nil ]
+  changing: aBlock touching: nodes [
     | r |
     base isNil ifTrue: [^aBlock value].
     self flushText.
     r := nil.
     "le gestionnaire rend d'abord la main (le commit tient encore son verrou), puis le plan est relu"
-    ([r := PlanBase origin: self do: [base update: outline do: aBlock]. true] on: CommitConflict do: [:e | e return: false])
+    ([r := PlanBase origin: self do: [base update: outline touching: nodes do: aBlock]. true] on: CommitConflict do: [:e | e return: false])
       ifFalse: [
         desktop message: 'Conflit : le plan a changé ailleurs, modification annulée'.
         self reloadFromBase.
@@ -647,7 +677,7 @@ Application subclass: OutlineTool [
   run: anEdit [
     anEdit isNil ifTrue: [^desktop message: 'Impossible ici'].
     base isNil ifTrue: [history run: anEdit. ^self afterEdit: anEdit focus].
-    (self changing: [history run: anEdit]) isNil ifTrue: [history forgetLast: anEdit. ^self].
+    (self changing: [history run: anEdit] touching: anEdit touchedNodes) isNil ifTrue: [history forgetLast: anEdit. ^self].
     self afterEdit: anEdit focus
   ]
   afterEdit: aNode [
@@ -660,14 +690,14 @@ Application subclass: OutlineTool [
   undo [
     | e |
     history canUndo ifFalse: [^desktop message: 'Rien à annuler'].
-    e := self changing: [history undo].
+    e := self changing: [history undo] touching: history nextUndo touchedNodes.
     e isNil ifTrue: [^self].
     self afterEdit: e undoFocus
   ]
   redo [
     | e |
     history canRedo ifFalse: [^desktop message: 'Rien à rétablir'].
-    e := self changing: [history redo].
+    e := self changing: [history redo] touching: history nextRedo touchedNodes.
     e isNil ifTrue: [^self].
     self afterEdit: e focus
   ]
@@ -1014,7 +1044,11 @@ Application subclass: OutlineTool [
     self confirmDiscardThen: [
       desktop chooseFile: 'Ouvrir un plan' in: (path ifNotNil: [:p | Fs dirname: p]) filter: '*.st' then: [:p | self loadFile: p]]
   ]
-  newWindow [ OutlineTool openIn: desktop ]
+  "Ctrl-N : nouveau plan dans la même base (plan d'une base), sinon un plan vide"
+  newWindow [
+    base isNil ifFalse: [^self newPlanIn: base].
+    OutlineTool openIn: desktop
+  ]
   confirmDiscardThen: aBlock [
     self isModified ifFalse: [^aBlock value].
     desktop confirm: 'Enregistrer les modifications de ' , outline title , ' ?' then: [:ok |
@@ -1023,6 +1057,37 @@ Application subclass: OutlineTool [
 ]
 
 "commande des shells du bureau"
+Command subclass: PlansCommand [
+  helpText [ ^'plans                      outline databases: name, directory, outlines, tasks
+  plans create: name in: dir         create a database (the first one becomes the default)
+  plans register: dir                add an existing database (its own name)
+  plans import: dir into: name       import the outline files (*.st) of a directory
+  plans importFile: path into: name  import one outline file
+  plans default: name     plans rename: old to: new     plans forget: name
+  plans verify: name      plans reindex: name           (task index)' ]
+  value [
+    | reg |
+    reg := PlanBases current.
+    ^reg names collect: [:n | | b |
+      b := [reg named: n] on: PlanBaseError do: [:e | nil].
+      b isNil
+        ifTrue: [n , '  ' , (reg directoryOf: n) , '  (indisponible : ' , (reg problemOf: n) , ')']
+        ifFalse: [n , (n = reg defaultName ifTrue: [' *'] ifFalse: ['']) , '  ' , b directory , '  ' ,
+          b size printString , ' plan(s), ' , b taskEntries size printString , ' tâche(s)']]
+  ]
+  create: aName in: aDir [ ^PlanBases current create: aName in: aDir ]
+  register: aDir [ ^PlanBases current register: aDir ]
+  "rend #(plans importés  Associations chemin -> raison des refus)"
+  import: aDir into: aName [ | r | r := (PlanBases named: aName) importDirectory: aDir. ^{(r at: 1) collect: [:o | o title]. r at: 2} ]
+  importFile: aPath into: aName [ ^((PlanBases named: aName) import: aPath) title ]
+  default: aName [ PlanBases current default: aName. ^aName ]
+  rename: old to: new [ ^(PlanBases current rename: old to: new) name ]
+  forget: aName [ ^PlanBases current forget: aName ]
+  verify: aName [ ^(PlanBases named: aName) verifyIndex ]
+  reindex: aName [ ^(PlanBases named: aName) reindex ]
+  printOn: aStream [ aStream nextPutAll: 'plans' ]
+]
+
 Command subclass: OutlineCommand [
   helpText [ ^'outline              open an empty outline (desktop)
   outline file: path  open an outline file (created when saved if it does not exist)
@@ -1048,5 +1113,6 @@ Command subclass: OutlineCommand [
 
 Eval [
   Smalltalk at: 'outline' put: OutlineCommand new.
+  Smalltalk at: 'plans' put: PlansCommand new.
   Application register: OutlineTool
 ]

@@ -136,7 +136,7 @@ Chaque application du bureau a son propre processus : une application occupée n
 | **Transcript** (T) | sortie des programmes | — |
 | **Shell** (S) | commandes en arrière-plan, résultats en blocs cliquables (`_n`, `out show: n`) | — |
 | **Editeur de texte** (E) | UTF-8 (caractères larges), annulation, recherche et remplacement, curseurs multiples, sélection verticale ; gros fichiers lus à la demande ; menu « Déboguer ce fichier Lisp » | `edit file: 'notes.txt'` |
-| **Plans** (P) et **Agenda** (A) | outlines à la org-mode en objets, tâches, tableaux, code, exports Markdown / HTML / Org | `outline file: 'plan.st'`, `agenda` |
+| **Plans** (P) et **Agenda** (A) | outlines à la org-mode en objets, tâches, tableaux, code, exports Markdown / HTML / Org ; rangés dans des bases de plans nommées (base objet), agenda filtré par base et mis à jour en direct | `plans`, `outline plan: 'Projet' in: 'travail'`, `agenda base: 'perso'` |
 | **Discussion** (D) | client du serveur de chat (voir plus bas) | `chat` |
 | **Objets (base)** (O) | une base objet : clés de la racine, vérifier, compacter, sauvegarder | `odb browse: 'base'` |
 | **Lisp (runtime)** (L) | le Lisp du runtime : fonctions, globales, structures, sources, désassemblage, appelants, pile ; modifier et tracer à chaud | — |

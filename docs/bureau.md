@@ -345,9 +345,19 @@ Entrée reprend l'indentation de la ligne précédente (Maj-Entrée ne le fait p
 
 ## Plans et agenda
 
-**Présentation** : des plans à la org-mode (sections, tâches, notes, listes de cases, tableaux, blocs de code, liens), mais en objets Smalltalk. Un plan s'enregistre dans un fichier `.st` lisible, et l'agenda rassemble les tâches de plusieurs plans.
+**Présentation** : des plans à la org-mode (sections, tâches, notes, listes de cases, tableaux, blocs de code, liens), mais en objets Smalltalk. Les plans sont rangés dans des **bases de plans nommées** (« travail », « perso »…), chacune une base objet. L'agenda rassemble les tâches de ces bases et se filtre par nom de base. Il est mis à jour en direct : une tâche ajoutée, datée ou cochée dans un plan apparaît aussitôt dans l'agenda, et l'inverse.
 
-**Ouvrir** : menu (P, A), `outline file: 'plan.st'` ou `agenda` dans un shell.
+**Ouvrir** : menu (P, A) ; dans un shell, `outline plan: 'Projet' in: 'travail'` (créé s'il n'existe pas), `outline plans: 'travail'`, `agenda`. Dans l'outil Plans, Ctrl-O ouvre le menu des bases et de leurs plans (avec « + Nouveau plan… »).
+
+**Bases de plans** (commande `plans` des shells) :
+
+- `plans` : les bases (nom, répertoire, nombre de plans et de tâches ; `*` = base par défaut) ;
+- `plans create: 'travail' in: '~/plans/travail'` : une base (la première devient la base par défaut) ;
+- `plans import: '~/notes' into: 'travail'` : importe les fichiers de plans d'un répertoire (relus par le bac à sable : non fiables) ; `plans importFile: 'x.st' into: 'travail'` ;
+- `plans register: répertoire` (base déplacée ou d'ailleurs), `plans default:`, `plans rename: 'a' to: 'b'`, `plans forget:` (les fichiers restent) ;
+- `plans verify: 'travail'` / `plans reindex: 'travail'` : l'index des tâches.
+
+Au premier lancement de l'outil, sans aucune base et avec des plans dans le répertoire courant, l'outil propose de les importer dans une base « plans ». Le registre est `~/.st/plans/bases`.
 
 **Utilisation des plans** :
 
@@ -359,21 +369,28 @@ Entrée reprend l'indentation de la ligne précédente (Maj-Entrée ne le fait p
   - `d` : supprimer ;
   - Maj-↑↓ : déplacer ; Maj-→ / Maj-← : descendre / remonter d'un niveau ;
   - Ctrl-Z / Ctrl-Y : annuler / rétablir.
+- **Enregistrement** : un plan d'une base s'enregistre à chaque modification (il n'est jamais « modifié ») ; la frappe dans une note ou un code est validée en une fois, quand on passe à autre chose ou après une seconde sans frappe. Ctrl-S valide la frappe en cours, F12 exporte le plan dans un fichier `.st`, Ctrl-N crée un plan dans la même base. Menu Plan ▸ Bases : ranger le plan dans une autre base, importer un fichier.
 - **Détail** : Entrée y donne le focus. Une note ou un code s'y édite ; un tableau s'y modifie au clavier (Entrée édite la cellule, `o` ajoute une ligne, `a` une colonne, `d` / `x` les suppriment).
+- **Liens entre plans** : un lien `plan://base/numéro#nœud` vise un nœud d'un plan d'une base (`Link toNode:inBase:label:`) ; Entrée sur le lien ouvre ce plan sur ce nœud.
 - **Code** : Ctrl-D évalue un bloc de code. Le menu propose aussi « Évaluer tout le code du plan ».
 - **Exports** : menu Plan ▸ Exporter (texte, Markdown, HTML, Org).
 - Clic droit : toutes les actions du nœud ; `?` : l'aide générée.
 
 **Utilisation de l'agenda** :
 
-- Vues 1 à 9 : Semaine (en retard + 7 jours), À faire, Fait, Étiquettes.
-- Entrée ouvre le plan sur la tâche, Espace passe la tâche à l'état suivant, `r` recharge.
+- Vues 1 à 9 : Semaine (en retard + 7 jours), À faire, Fait, Étiquettes. Chaque tâche est précédée du nom de sa base : `[travail] [todo] écrire <2026-11-20> — Projet`.
+- **Bases montrées** : menu Bases (une entrée cochée par base, « Toutes »), ou `b` (une case par base). Le choix est gardé d'une ouverture à l'autre (`~/.st/plans/agenda`). Une base indisponible (répertoire absent, déjà ouverte par un autre `st`) est signalée dans la ligne d'état ; les autres sont montrées.
+- Entrée ouvre le plan sur la tâche ; Espace passe la tâche à l'état suivant (par l'outil du plan s'il est ouvert : annulable avec Ctrl-Z) ; `r` recharge (rarement utile : l'agenda suit les modifications).
+- Dans un shell : `agenda` (toutes les bases), `agenda base: 'perso'`, `agenda bases`, et les pipes `agenda ==> where: [:e | e baseName = 'perso']`.
+- Sans base de plans, l'agenda montre les plans `.st` du répertoire courant, comme avant.
 
 **Limites** :
 
-- **Un plan lu depuis un fichier n'est pas fiable** : il est évalué dans un conteneur scellé, et son code Smalltalk s'exécute dans ce conteneur, sans voir la session. Le code `sh` demande confirmation. « Faire confiance au plan… » lève ces protections pour la session.
-- Un genre de nœud défini après le démarrage exige le chargement de confiance.
-- Le chargement prend environ 0,1 s et bloque l'interface.
+- **Un seul processus `st` par base** : une base est verrouillée tant qu'elle est ouverte ; un second `st` reçoit « base de plans déjà ouverte par un autre processus ».
+- **Un plan importé d'un fichier n'est pas fiable** : son code Smalltalk s'exécute dans un conteneur scellé, sans voir la session ; le code `sh` demande confirmation. « Faire confiance au plan… » lève ces protections ; la confiance est gardée par la base.
+- Ouvrir un gros plan pour la première fois dans la session prend un peu de temps (≈ 0,5 s pour 220 nœuds : lecture de la base objet) ; l'agenda, lui, ne lit pas les plans.
+- Un genre de nœud défini après le démarrage exige le chargement de confiance (fichier) et n'est pas copiable entre bases.
+- Un plan de fichier (`outline file:`) garde l'ancien fonctionnement (enregistrement par Ctrl-S) et n'apparaît que dans l'agenda d'un répertoire.
 
 ## Discussion
 

@@ -1,0 +1,24 @@
+('plans' )
+'/home/.st/plans/plans'
+('Courses' 'Voyage' )
+true
+'Courses'
+('Courses' 'Voyage' 'X' )
+nil
+('plans *  /home/.st/plans/plans  3 plan(s), 3 tâche(s)' )
+'travail'
+(('Courses' 'Voyage' ) () )
+'Voyage'
+('plans *  /home/.st/plans/plans  3 plan(s), 3 tâche(s)' 'travail  /plans/travail  3 plan(s), 5 tâche(s)' )
+OrderedCollection ()
+5
+'travail'
+'boulot'
+('plans' 'boulot' )
+'/plans/travail'
+('plans' )
+'boulot'
+'base de plans inconnue : absente'
+OrderedCollection ('plans                      outline databases: name, directory, outlines, tasks' '  plans create: name in: dir         create a database (the first one becomes the default)' )
+('plans:pain' 'plans:billets' 'plans:valise' 'boulot:pain' 'boulot:billets' 'boulot:valise' 'boulot:billets' 'boulot:valise' )
+'fin'
