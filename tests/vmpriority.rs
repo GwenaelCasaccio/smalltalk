@@ -257,3 +257,25 @@ fn nice_of(stat: &str) -> Option<i32> {
     let rest = &stat[stat.rfind(')')? + 1..];
     rest.split_whitespace().nth(16)?.parse().ok()
 }
+
+/// Mesure (sans seuil) : 2 000 allers-retours de messages entre un parent et son enfant, selon le
+/// placement de l'enfant (plan des conteneurs unifiés, étape 0).
+#[test]
+fn message_round_trips_by_placement() {
+    for opts in ["", "native", "pool"] {
+        let src = format!(
+            "(define a (vm-spawn-with \"{opts}\"))
+(if (= a 0)
+    (let ((v 0)) (set! v (recv-int 0)) (while (>= v 0) (send-int 0 (+ v 1)) (set! v (recv-int 0))))
+    (let ((i 0) (s 0))
+      (while (< i 2000) (send-int a i) (set! s (+ s (recv-int a))) (set! i (+ i 1)))
+      (send-int a -1)
+      (print s)))"
+        );
+        let t = std::time::Instant::now();
+        let out = output(&src);
+        let us = t.elapsed().as_micros() as f64 / 2000.0;
+        assert_eq!(out, vec![2001000]);
+        eprintln!("[{opts}] aller-retour : {us:.1} µs");
+    }
+}
