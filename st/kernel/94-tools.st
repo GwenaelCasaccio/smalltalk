@@ -40,15 +40,37 @@ Desktop extend [
 Object subclass: ToolEval [
   ToolEval class >> evaluate: aString for: anObject [ ^self evaluate: aString for: anObject tee: false ]
   "tee : la sortie captée est aussi recopiée sur le Transcript englobant (fenêtre Transcript du bureau)"
-  "la sortie va directement dans aStream pendant l'évaluation (au fil de l'eau) ; rend #(ok valeur '')"
+  "la sortie va directement dans aStream pendant l'évaluation (au fil de l'eau) ; rend #(ok valeur ''
+   pile). Shells : une erreur n'ouvre pas le débogueur (une commande qui échoue, cd vers un chemin
+   absent… : message dans le bloc) ; le texte de la pile est relevé tout de suite (ses contextes
+   seraient recyclés ensuite). Variable #debugErrors du processus : débogueur comme ailleurs"
   ToolEval class >> evaluate: aString for: anObject live: aStream [
-    | ok r |
-    ok := true.
+    | ok r frames debug |
+    ok := true. frames := nil.
+    debug := Processor activeProcess environment at: #debugErrors ifAbsent: [false].
     Transcript redirectTo: aStream during: [
       r := [[Compiler evaluate: aString for: anObject]
-              on: Error do: [:e | self debug: e. ok := false. e messageText]]
+              on: Error do: [:e |
+                ok := false.
+                debug == true
+                  ifTrue: [self debug: e. e messageText]
+                  ifFalse: [frames := self framesTextOf: e. self describe: e]]]
              on: UserInterrupt do: [:e | ok := false. e messageText]].
-    ^Array with: ok with: r with: ''
+    ^Array with: ok with: r with: '' with: frames
+  ]
+  "message d'une erreur pour l'utilisateur (le nom de sa classe s'il n'en a pas)"
+  ToolEval class >> describe: anError [
+    | m |
+    m := [anError messageText] on: Error do: [:x | nil].
+    ^(m isNil or: [m isEmpty]) ifTrue: [anError class name asString] ifFalse: [m]
+  ]
+  "pile de l'erreur en texte (une ligne par cadre : Classe>>sélecteur ligne N), nil si indisponible"
+  ToolEval class >> framesTextOf: anError [
+    ^[ | w |
+      w := WriteStream on: String new.
+      ((anError respondsTo: #debugFrames) ifTrue: [anError debugFrames] ifFalse: [#()]) do: [:f |
+        w nextPutAll: f label; nextPutAll: ' ligne '; print: f currentLine; nl].
+      w contents] on: Error do: [:x | nil]
   ]
   ToolEval class >> evaluate: aString for: anObject tee: aBoolean [
     | ok r out |

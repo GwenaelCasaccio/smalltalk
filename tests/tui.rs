@@ -927,6 +927,21 @@ fn shell_commands_run_in_the_background() {
 }
 
 #[test]
+fn a_failing_shell_command_shows_its_error_without_the_debugger() {
+    // cd vers un chemin absent, message incompris : l'erreur dans le bloc (✗), pas de débogueur
+    let mut now = tool('S');
+    now.extend(typed("cd to: '/nulle/part'\n3 zork\n6 * 7\n"));
+    let (screen, _) = desktop(vec![now], 90, 18);
+    let s = show(&screen);
+    assert!(!s.contains("Débogueur"), "{s}");
+    assert!(s.contains("Erreur : /nulle/part: No such file or directory"), "{s}");
+    assert!(s.contains("Erreur : doesNotUnderstand: zork"), "{s}");
+    let zork = screen.iter().find(|l| l.contains("[2] st:/> 3 zork")).expect(&s);
+    assert!(zork.contains("✗"), "{s}");
+    assert!(s.contains("=> 42"), "{s}");
+}
+
+#[test]
 fn the_text_editor_has_multiple_cursors() {
     // éditeur : trois lignes, Ctrl-Maj-↑ deux fois (même colonne, bornée), frappe sur les trois
     // lignes ; la ligne d'état compte les curseurs
@@ -979,7 +994,10 @@ fn chat_from_a_desktop_shell() {
     // le premier message (sorti de la petite fenêtre depuis) a été affiché
     assert!(out.contains("bonjourlemonde"), "{out:?}");
     // le message de deux lignes : un seul message
-    assert!(s.contains("alice") && s.contains("  ligne un") && s.contains("  ligne deux 🙂"), "{s}");
+    assert!(
+        s.contains("alice") && s.contains("  ligne un") && s.contains("  ligne deux 🙂"),
+        "{s}"
+    );
     // le volet du fil : fil d'Ariane, réponse, et « ↳ 1 réponse » dans la conversation
     assert!(s.contains("#general ›") && s.contains("↳ 1 réponse") && s.contains("✕"), "{s}");
     assert!(s.contains("  dans le fil"), "{s}");

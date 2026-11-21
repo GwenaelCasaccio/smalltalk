@@ -96,7 +96,7 @@ Object subclass: ShellOutput [
 
 "--- un bloc : une commande et son résultat (un objet)"
 Object subclass: ShellBlock [
-  | number line cwd prompt state value error live liveLines lines total start stop job pinned folded expanded scroll interrupted envAtLaunch |
+  | number line cwd prompt state value error live liveLines lines total start stop job pinned folded expanded scroll interrupted envAtLaunch frames debugErrors |
   Counter := AtomicValue value: 0.
   All := nil.
   PreviewLines := 20.
@@ -128,6 +128,11 @@ Object subclass: ShellBlock [
   state [ ^state ]
   value [ ^value ]
   error [ ^error ]
+  "pile de l'erreur en texte (nil : pas d'erreur, ou débogueur)"
+  frames [ ^frames ]
+  "vrai : une erreur de la commande ouvre le débogueur (Relancer dans le débogueur)"
+  debugErrors [ ^debugErrors == true ]
+  debugErrors: aBoolean [ debugErrors := aBoolean ]
   job [ ^job ]
   envAtLaunch [ ^envAtLaunch ]
   envAtLaunch: aDictionary [ envAtLaunch := aDictionary ]
@@ -159,7 +164,7 @@ Object subclass: ShellBlock [
     p := [| r |
       r := ToolEval evaluate: line for: nil live: (ShellOutput on: nil block: self).
       ((r at: 1) and: [(r at: 2) isKindOf: Command]) ifTrue: [
-        r := [Array with: true with: (r at: 2) value with: (r at: 3)] on: Error do: [:e | Array with: false with: e messageText with: (r at: 3)]].
+        r := [Array with: true with: (r at: 2) value with: (r at: 3)] on: Error do: [:e | Array with: false with: (ToolEval describe: e) with: (r at: 3) with: (ToolEval framesTextOf: e)]].
       self finish: r preview: (ShellTool previewOf: r)] newProcess.
     p priority: Processor userSchedulingPriority.
     p name: 'bloc ' , number printString.
@@ -200,7 +205,8 @@ Object subclass: ShellBlock [
       ifTrue: [state := #done. value := r at: 2.
         Smalltalk at: self variableName put: value.
         Smalltalk at: '_' put: value]
-      ifFalse: [state := interrupted ifTrue: [#interrupted] ifFalse: [#failed]. error := r at: 2].
+      ifFalse: [state := interrupted ifTrue: [#interrupted] ifFalse: [#failed]. error := r at: 2.
+        frames := r size >= 4 ifTrue: [r at: 4] ifFalse: [nil]].
     p isNil ifFalse: [lines := p at: 1. total := p at: 2]
   ]
   "le bloc est oublié (plus de variable _n)"
@@ -625,7 +631,10 @@ Application subclass: ShellTool [
           add: 'Insérer ' , b variableName -> [self insertText: b variableName]].
       (b value isKindOf: (Smalltalk at: #FileText)) ifFalse: [r add: 'Ouvrir dans l''éditeur' -> [self openText: b fullText title: b line]].
       r
-        add: 'Copier le résultat' -> [self copyText: b fullText]].
+        add: 'Copier le résultat' -> [self copyText: b fullText].
+      b state == #failed ifTrue: [
+        b frames isNil ifFalse: [r add: 'Voir la pile' -> [self openText: b frames title: 'Pile : ' , b line]].
+        r add: 'Relancer dans le débogueur' -> [self runDebugging: b line]]].
     r add: 'Copier la commande' -> [self copyText: b line];
       add: 'Relancer' -> [self runCommand: b line];
       add: 'Modifier' -> [self editCommand: b line];
@@ -673,6 +682,18 @@ Application subclass: ShellTool [
     h := input history.
     (h isEmpty or: [h last ~= aString]) ifTrue: [h add: aString].
     ^self run: aString
+  ]
+  "la commande relancée ; une erreur ouvre alors le débogueur"
+  runDebugging: aString [
+    | b |
+    b := ShellBlock line: aString cwd: cwd prompt: self prompt.
+    b debugErrors: true.
+    blocks add: b.
+    self trimBlocks.
+    view follow: true.
+    self start: b.
+    self changed.
+    ^b
   ]
   insertText: aString [ input insert: aString. window focusView: input ]
   copyText: aString [ TextView clipboard: aString. desktop message: 'Copié : ' , (aString size > 60 ifTrue: [(aString copyFrom: 1 to: 60) , '…'] ifFalse: [aString]) ]
@@ -729,10 +750,11 @@ Application subclass: ShellTool [
         "sortie au fil de l'eau : Transcript et programmes lancés par run (Fs echoing)"
         env at: #liveOutput put: true.
         env at: #desktop put: desktop.
+        env at: #debugErrors put: b debugErrors.
         r := ToolEval evaluate: b line for: nil live: (ShellOutput on: self block: b).
         "une commande seule (pwd, ls…) s'évalue ici, dans le répertoire et avec les variables du bloc"
         ((r at: 1) and: [(r at: 2) isKindOf: Command]) ifTrue: [
-          r := [Array with: true with: (r at: 2) value with: (r at: 3)] on: Error do: [:e | Array with: false with: e messageText with: (r at: 3)]].
+          r := [Array with: true with: (r at: 2) value with: (r at: 3)] on: Error do: [:e | Array with: false with: (ToolEval describe: e) with: (r at: 3) with: (ToolEval framesTextOf: e)]].
         "aperçu, répertoire et variables : calculés dans le processus de la commande"
         Array with: r with: Fs cwdOrNil with: (self previewOf: r)
           with: (env0 keys asArray collect: [:k | k -> (env at: k ifAbsent: [nil])])]

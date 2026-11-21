@@ -202,7 +202,7 @@ La sortie (`Transcript`, `printNl`) apparaît dans la zone du bas et sur le Tran
 
 ## Débogueur Smalltalk
 
-**Présentation** : s'ouvre tout seul quand une évaluation lancée depuis un outil (Workspace, inspecteur, shell) rencontre une erreur non traitée ou un `halt`, ou par « Déboguer » du Workspace (Alt-D : le code démarre arrêté à sa première ligne). Il montre la pile des appels (sans la mécanique interne des exceptions ni celle du débogueur), le source de la méthode choisie avec la ligne courante, ses variables, et en bas une ligne d'évaluation.
+**Présentation** : s'ouvre tout seul quand une évaluation lancée depuis un outil (Workspace, inspecteur) rencontre une erreur non traitée ou un `halt` (dans un shell : seulement par « Relancer dans le débogueur » du menu du bloc), ou par « Déboguer » du Workspace (Alt-D : le code démarre arrêté à sa première ligne). Il montre la pile des appels (sans la mécanique interne des exceptions ni celle du débogueur), le source de la méthode choisie avec la ligne courante, ses variables, et en bas une ligne d'évaluation.
 
 **Utilisation** : le pas à pas avance d'une ligne de source à la fois. Les lettres agissent quand la ligne d'évaluation n'a pas le focus.
 
@@ -285,6 +285,7 @@ La sortie (`Transcript`, `printNl`) apparaît dans la zone du bas et sur le Tran
   - Entrée exécute l'action par défaut, `m` ouvre le menu, Échap revient à la saisie ;
   - Espace plie ou déplie un bloc ;
   - Ctrl-C interrompt le bloc choisi, ou le dernier en cours.
+- Une commande qui échoue (`cd to:` vers un chemin absent, fichier introuvable, message incompris…) affiche son erreur dans son bloc (✗) sans ouvrir le débogueur. Le menu du bloc propose alors « Voir la pile » et « Relancer dans le débogueur ».
 - Pipes : `cat file: 'app.log' ==> grep: 'error' ==> count`.
 - Commandes qui ouvrent des outils : `edit file:`, `outline file:`, `agenda`, `chat`, `odb browse:`, `open file:` ; `typecheck class: Foo` / `typecheck file: 'x.st'` vérifie les types (voir [docs/types.md](types.md)).
 - `:clear` efface les blocs finis non épinglés, `:help` donne l'aide, `ls help` l'aide d'une commande.

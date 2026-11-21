@@ -1,0 +1,9 @@
+(#failed 'Erreur : /nulle/part: No such file or directory' '/se' nil )
+(#failed 'Erreur : doesNotUnderstand: zork' nil )
+true
+(#failed 'Erreur : absent.txt: No such file or directory' )
+(true true )
+(7 false false )
+(#failed '/nulle/part: No such file or directory' )
+false
+'division by zero'
