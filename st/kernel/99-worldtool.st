@@ -328,7 +328,7 @@ Object subclass: WorldSession [
 
 "--- miroirs d'un conteneur (Browser openIn:on:) : chaque information est demandée au monde"
 Environment subclass: WorldEnvironment [
-  | session order supers infos |
+  | session order supers infos cats |
   WorldEnvironment class >> on: aSession [ ^self new setSession: aSession ]
   setSession: aSession [ session := aSession. infos := Dictionary new ]
   session [ ^session ]
@@ -336,7 +336,16 @@ Environment subclass: WorldEnvironment [
   isLive [ ^false ]
   query: code [ ^session query: code ]
   "oublie ce qui a été lu (classes, informations par classe)"
-  refresh [ order := nil. supers := nil. infos := Dictionary new ]
+  refresh [ order := nil. supers := nil. infos := Dictionary new. cats := nil ]
+  "catégories du monde, lues en une requête (lecture seule ; aucune si le monde n'en a pas)"
+  organization [
+    | o |
+    cats isNil ifTrue: [
+      cats := self query: '(Smalltalk includesKey: #SystemOrganization) ifFalse: [#()] ifTrue: [SystemOrganization categories asArray collect: [:c | {c name. c classNames asArray}]]'].
+    o := SystemOrganizer new environment: self; yourself.
+    cats do: [:r | o addCategory: (r at: 1). (r at: 2) do: [:n | o classify: n under: (r at: 1)]].
+    ^o
+  ]
   loadClasses [
     | rows |
     rows := self query: '(Smalltalk respondsTo: #allClasses) ifFalse: [nil] ifTrue: [Smalltalk allClasses asArray collect: [:c | {c name asString. c superclass isNil ifTrue: [nil] ifFalse: [c superclass name asString]}]]'.
@@ -389,6 +398,7 @@ ClassMirror subclass: WorldClassMirror [
   instVarNames [ ^self info at: (meta ifTrue: [5] ifFalse: [1]) ]
   allInstVarNames [ ^self info at: (meta ifTrue: [6] ifFalse: [2]) ]
   classVarNames [ ^self info at: 3 ]
+  category [ ^(environment organization categoryOfClassNamed: className) ifNotNil: [:k | k name] ]
   selectors [ ^(self info at: (meta ifTrue: [7] ifFalse: [4])) asArray sort; yourself ]
   includesSelector: aSymbol [ ^(self info at: (meta ifTrue: [7] ifFalse: [4])) includes: aSymbol asSymbol ]
   "expression qui désigne la classe dans le monde"

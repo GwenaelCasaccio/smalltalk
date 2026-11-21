@@ -3,7 +3,8 @@
    `:load Foo.st`) ; `Foo fileOut` l'écrit dans Foo.st (répertoire courant du processus).
  - Journal des changements ($HOME/.st_changes, ChangeLog) : en session interactive (REPL, bureau),
    chaque compilation (compile:, Browser), suppression de méthode, création de classe (subclass:,
-   instanceVariableNames:, classe tapée au REPL) y est ajoutée sous forme de commande
+   instanceVariableNames:, classe tapée au REPL), changement de catégorie (category:, Browser) y est
+   ajoutée sous forme de commande
    `Eval [ Changes … ]` (93-modeltext.st) ; le journal est rejoué au démarrage suivant (un ancien
    journal en code GNU direct reste lisible). Les valeurs des variables de classe ne sont pas
    conservées."
@@ -42,6 +43,18 @@ Object subclass: ChangeLog [
   ]
   ChangeLog class >> logRemove: aSymbol in: aBehavior [
     self append: (Changes removeSelectorCommand: aSymbol from: aBehavior changeName)
+  ]
+  "catégorie d'une classe changée (Behavior>>category:) ; old = ancienne catégorie (nom ou nil)"
+  ChangeLog class >> logCategoryOf: aClass old: oldName [
+    | cmd |
+    cmd := Changes classifyCommand: aClass instanceClass name asString under: aClass category.
+    self append: cmd.
+    CodeChanges guard: [CodeChanges live noteClassify: aClass instanceClass name asString old: oldName new: aClass category command: cmd]
+  ]
+  "opérations sur les catégories elles-mêmes (création, renommage, retrait) : commande et libellé"
+  ChangeLog class >> logCategoryCommand: cmd label: aString category: aName [
+    self append: cmd.
+    CodeChanges guard: [CodeChanges live noteCategory: aName label: aString command: cmd]
   ]
   ChangeLog class >> logDefinition: aClass [ self logDefinition: aClass old: #unknown ]
   "old : définition d'avant (nil : nouvelle classe ; #unknown : on ne sait pas)"
@@ -111,6 +124,21 @@ Object subclass: CodeChanges [
     c command: aString.
     ^self add: c
   ]
+  "catégorie d'une classe : ancienne et nouvelle (noms ou nil)"
+  noteClassify: className old: oldName new: newName command: aString [
+    | c |
+    c := Change kind: #classify class: className side: false selector: nil old: oldName new: newName.
+    c command: aString.
+    ^self add: c
+  ]
+  "catégorie créée, renommée ou retirée (libellé : « + catégorie X »…)"
+  noteCategory: aName label: aString command: cmd [
+    | c |
+    c := Change kind: #category class: nil side: false selector: nil old: nil new: aString.
+    c categoryName: aName.
+    c command: cmd.
+    ^self add: c
+  ]
   noteRemoveClass: className old: oldDefinition [
     | c |
     c := Change kind: #removeClass class: className side: false selector: nil old: oldDefinition new: nil.
@@ -166,6 +194,7 @@ Behavior extend [
     s := WriteStream on: (String new: 128).
     s nextPutAll: (c superclass isNil ifTrue: ['nil'] ifFalse: [c superclass name asString]);
       nextPutAll: ' subclass: '; nextPutAll: c name asString; nextPutAll: ' ['; nl.
+    c category isNil ifFalse: [s nextPutAll: '  <category: '; nextPutAll: c category quotedLiteral; nextPutAll: '>'; nl].
     c instVarNames isEmpty ifFalse: [
       s nextPutAll: '  |'.
       c instVarNames do: [:n | s space; nextPutAll: n].
@@ -181,6 +210,7 @@ Behavior extend [
     s := WriteStream on: (String new: 1024).
     s nextPutAll: (c superclass isNil ifTrue: ['nil'] ifFalse: [c superclass name asString]);
       nextPutAll: ' subclass: '; nextPutAll: c name asString; nextPutAll: ' ['; nl.
+    c category isNil ifFalse: [s nextPutAll: '  <category: '; nextPutAll: c category quotedLiteral; nextPutAll: '>'; nl].
     c instVarNames isEmpty ifFalse: [
       s nextPutAll: '  |'.
       c instVarNames do: [:n | s space; nextPutAll: n].
@@ -200,6 +230,15 @@ Behavior extend [
   fileOut [ ^self instanceClass fileOutOn: self instanceClass name asString , '.st' ]
 
   "--- journalisation (session interactive)"
+  "range la classe dans la catégorie (créée si besoin, 82-categories.st) ; journalisé"
+  category: aString [
+    | old |
+    old := self category.
+    old = aString asString ifTrue: [^self classCategory].
+    self basicCategory: aString.
+    ChangeLog logCategoryOf: self old: old.
+    ^self classCategory
+  ]
   compile: aString [
     | r prev |
     prev := self journalPrevious: aString.

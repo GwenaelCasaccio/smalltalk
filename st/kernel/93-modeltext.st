@@ -4,6 +4,8 @@
    Changes compile: 'm [ ^1 ]' in: 'Foo'          (côté classe : in: 'Foo class')
    Changes removeSelector: #m from: 'Foo'
    Changes removeClass: 'Foo'
+   Changes classify: 'Foo' under: 'Catégorie'   (catégorie de la classe, créée si besoin)
+   Changes addCategory: 'C'   Changes removeCategory: 'C'   Changes renameCategory: 'C' to: 'D'
  Les classes sont nommées par des chaînes, résolues à l'application. Sur le système vivant, chaque
  commande passe par le Deployer (vérifications, changement de forme, suppression de classes) ; avec
  Changes target: unModèle (ou on:do:), elle s'applique à un modèle. ChangeList fromCommands: texte
@@ -86,6 +88,22 @@ Object subclass: Changes [
     ^Target removeClassNamed: aName
   ]
 
+  "--- catégories (82-categories.st)"
+  Changes class >> classify: aName under: aCategory [
+    | c |
+    self isLive ifTrue: [
+      c := Smalltalk at: aName ifAbsent: [nil].
+      (c isKindOf: Behavior) ifFalse: [^self fail: 'classe inconnue : ' , aName].
+      ^c category: aCategory].
+    (Target classNamed: aName) isNil ifTrue: [^self fail: 'classe inconnue : ' , aName].
+    ^Target classify: aName under: aCategory
+  ]
+  Changes class >> categoryEnvironment [ ^Target ifNil: [LiveEnvironment default] ]
+  Changes class >> addCategory: aName [ ^self category: [self categoryEnvironment addCategory: aName] ]
+  Changes class >> removeCategory: aName [ ^self category: [self categoryEnvironment removeCategory: aName] ]
+  Changes class >> renameCategory: oldName to: newName [ ^self category: [self categoryEnvironment renameCategory: oldName to: newName] ]
+  Changes class >> category: aBlock [ ^aBlock on: CategoryError do: [:e | self fail: e messageText] ]
+
   "--- texte des commandes (littéraux : apostrophes doublées)"
   "littéraux : voir String>>quotedLiteral et Symbol>>symbolLiteral (50-string.st)"
   Changes class >> literal: aString [ ^aString quotedLiteral ]
@@ -122,12 +140,25 @@ Object subclass: Changes [
   Changes class >> removeClassCommand: aName [
     ^'Eval [ Changes removeClass: ' , (self literal: aName asString) , ' ]' , self nl
   ]
-  "définition d'une classe vivante (variables de classe sans valeur initiale)"
+  Changes class >> classifyCommand: aName under: aCategory [
+    ^'Eval [ Changes classify: ' , (self literal: aName asString) , ' under: ' , (self literal: aCategory asString) , ' ]' , self nl
+  ]
+  Changes class >> addCategoryCommand: aName [
+    ^'Eval [ Changes addCategory: ' , (self literal: aName asString) , ' ]' , self nl
+  ]
+  Changes class >> removeCategoryCommand: aName [
+    ^'Eval [ Changes removeCategory: ' , (self literal: aName asString) , ' ]' , self nl
+  ]
+  Changes class >> renameCategoryCommand: oldName to: newName [
+    ^'Eval [ Changes renameCategory: ' , (self literal: oldName asString) , ' to: ' , (self literal: newName asString) , ' ]' , self nl
+  ]
+  "définition d'une classe vivante (variables de classe sans valeur initiale), puis sa catégorie"
   Changes class >> defineCommandFor: aClass [
     | c |
     c := aClass instanceClass.
-    ^self defineCommand: c name asString superclass: (c superclass isNil ifTrue: ['nil'] ifFalse: [c superclass name asString])
-      instVarNames: c instVarNames classVars: (c classVarNames collect: [:n | n -> nil])
+    ^(self defineCommand: c name asString superclass: (c superclass isNil ifTrue: ['nil'] ifFalse: [c superclass name asString])
+      instVarNames: c instVarNames classVars: (c classVarNames collect: [:n | n -> nil])) ,
+      (c category isNil ifTrue: [''] ifFalse: [self classifyCommand: c name asString under: c category])
   ]
 ]
 
@@ -185,6 +216,17 @@ Change class extend [
         selector: (cmd at: 2) old: nil new: nil].
     sel == #removeClass: ifTrue: [
       ch := self kind: #removeClass class: (cmd at: 2) side: false selector: nil old: nil new: nil].
+    sel == #classify:under: ifTrue: [
+      ch := self kind: #classify class: (cmd at: 2) side: false selector: nil old: nil new: (cmd at: 3)].
+    sel == #addCategory: ifTrue: [
+      ch := (self kind: #category class: nil side: false selector: nil old: nil new: '+ catégorie ' , (cmd at: 2))
+        categoryName: (cmd at: 2); yourself].
+    sel == #removeCategory: ifTrue: [
+      ch := (self kind: #category class: nil side: false selector: nil old: nil new: '- catégorie ' , (cmd at: 2))
+        categoryName: (cmd at: 2); yourself].
+    sel == #renameCategory:to: ifTrue: [
+      ch := (self kind: #category class: nil side: false selector: nil old: nil new: '~ catégorie ' , (cmd at: 2) , ' → ' , (cmd at: 3))
+        categoryName: (cmd at: 3); yourself].
     ch isNil ifTrue: [^DeployError signal: 'commande inconnue : ' , sel].
     ^ch commandArray: cmd; yourself
   ]

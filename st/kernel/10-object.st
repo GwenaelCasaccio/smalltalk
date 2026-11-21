@@ -146,7 +146,12 @@ Class extend [
     ^(self subclass: aSymbol) instanceVariableNames: iv
   ]
   subclass: aSymbol instanceVariableNames: iv classVariableNames: cv poolDictionaries: pd category: c [
-    ^(self subclass: aSymbol) instanceVariableNames: iv
+    | k |
+    k := self subclass: aSymbol.
+    k instanceVariableNames: iv.
+    "catégorie (82-categories.st, 83-changes.st) si elle est connue"
+    ((c notNil and: [c isEmpty not]) and: [k respondsTo: #category:]) ifTrue: [k category: c].
+    ^k
   ]
   instanceVariableNames: aString [ <primitive: 77> ^self error: 'bad instance variable names' ]
   canUnderstand: aSymbol [ <primitive: 75> ^false ]

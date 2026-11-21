@@ -86,6 +86,7 @@
               (while (< i nk)
                 (if (= (st-load-kernel! (boot-item (+ 1 (* 2 i))) (boot-item (+ 2 (* 2 i)))) 0) (trap 9))
                 (set! i (+ i 1))))
+            (st-kernel-loaded!)
             (if (= amorce 1) (st-send0 (oop-at (global-find "StCompiler") 1) (st-symbol "recompileKernel")))
             (boot-image-save!)))
       ; seuil du JIT des méthodes Smalltalk (31-stjit) : n + 1, 0 = défaut

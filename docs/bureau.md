@@ -234,7 +234,7 @@ La sortie (`Transcript`, `printNl`) apparaît dans la zone du bas et sur le Tran
 
 ## Navigateur de classes
 
-**Présentation** : le Browser, organisé comme un navigateur internet. On y trouve la hiérarchie des classes, les côtés instance et classe, les sélecteurs et le source. Le champ du haut sert à la fois d'adresse et de recherche. Il garde un historique et des volets.
+**Présentation** : le Browser, organisé comme un navigateur internet. On y trouve les catégories, la hiérarchie des classes, les côtés instance et classe, les sélecteurs et le source. Le champ du haut sert à la fois d'adresse et de recherche. Il garde un historique et des volets.
 
 **Utilisation** :
 
@@ -242,6 +242,12 @@ La sortie (`Transcript`, `printNl`) apparaît dans la zone du bas et sur le Tran
   - Ctrl-L : champ d'adresse. On y tape `Foo`, `Foo class`, `Foo>>bar` ou `Foo class>>bar` ; Tab complète.
   - Ctrl-F : recherche. On peut taper un texte, des jokers `* ?`, `#sel` (implementors), `Foo>>motif`, ou `/texte` (cherche dans les sources).
   - Alt-, et Alt-. : précédent et suivant.
+- **Catégories** (volet de gauche) :
+  - « — toutes — » montre toute la hiérarchie ; une catégorie, ses classes (en hiérarchie entre elles) ; « — non classées — », les classes rangées nulle part. Le nombre de classes suit chaque nom.
+  - Aller à une classe d'une autre catégorie (adresse, historique, résultat) choisit sa catégorie.
+  - Menu Catégories : nouvelle catégorie, renommer, supprimer (seulement vide), changer la catégorie de la classe, toutes les classes. Chaque opération est journalisée comme les autres modifications (volet Modifications, changesets).
+  - La définition d'une classe montre `<category: 'Nom'>` ; changer ce pragma puis Ctrl-S range la classe ailleurs. « Nouvelle classe » propose la catégorie choisie.
+  - Les classes du noyau sont rangées d'après leur fichier (`40-collection.st` → « Noyau-Collections ») ; une classe définie ailleurs n'a de catégorie que par son pragma ou le menu.
 - **Modifier** :
   - Ctrl-S compile le source affiché, puis vérifie les types de la méthode, sans jamais empêcher la compilation (voir [docs/types.md](types.md) ; `typecheck off` dans un shell pour couper). Le premier problème s'ajoute au message de la barre d'état. Chaque ligne qui a un problème est marquée d'un ⚠ au bord droit, et Alt-T ou le survol en donnent le détail. Les marques disparaissent dès que le texte change. La liste de méthodes (senders, implementors…) fait de même.
 - **Types** (système vivant) :

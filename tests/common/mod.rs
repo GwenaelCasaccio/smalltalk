@@ -76,6 +76,7 @@ const DRIVER: &str = "
               (while (< i nk)
                 (if (= (st-load-kernel! (boot-item (+ 1 (* 2 i))) (boot-item (+ 2 (* 2 i)))) 0) (trap 9))
                 (set! i (+ i 1))))
+            (st-kernel-loaded!)
             (boot-image-save!)))
       (set! st-compiler after)
       ; l'image garde le seuil du chargement du noyau : réglage du test

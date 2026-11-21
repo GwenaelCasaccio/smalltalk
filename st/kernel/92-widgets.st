@@ -241,6 +241,11 @@ View subclass: ListView [
     self scrollToSelection.
     onSelect isNil ifFalse: [onSelect value: self selectedItem]
   ]
+  "sélectionne l'indice i (0 = aucun) sans prévenir onSelect (liste relue par son propriétaire)"
+  selectSilently: i [
+    selection := items isEmpty ifTrue: [0] ifFalse: [(i max: 0) min: items size].
+    self scrollToSelection
+  ]
   selectItem: anObject [
     1 to: items size do: [:i | (items at: i) = anObject ifTrue: [^self selection: i]].
     ^self selection: 0

@@ -330,6 +330,14 @@ StNode subclass: StClassNode [
   "pragmas du corps de la classe (`<ivar: #a type: 'Integer'>`…), à part des éléments"
   pragmas [ ^pragmas ]
   pragmas: aCollection [ pragmas := self adoptAll: aCollection asArray ]
+  "catégorie de <category: 'Nom'> dans le corps (comme le runtime : première chaîne), nil sinon"
+  categoryPragma [
+    pragmas do: [:p | | a |
+      (p selector == #category: and: [p arguments size = 1]) ifTrue: [
+        a := p arguments first.
+        (a isString and: [a isSymbol not]) ifTrue: [^a]]].
+    ^nil
+  ]
   name [ ^name ]
   superclassName [ ^superclassName ]
   kind [ ^kind ]

@@ -10,7 +10,7 @@ nil
 24
 'error line 1: expression expected
 '
-((#class 0 'Object' 'Q' ('a' ) (('V' '1' ) ) ((false #foo 'foo [ ^a ]' ) (true #bar 'bar [ ]' ) ) ) (#class 1 nil 'Q' () () ((false #baz: 'baz: x [ ^x ]' ) ) ) (#eval 'Eval [ 1 ]' ) (#doit '3 + 4' ) )
+((#class 0 'Object' 'Q' ('a' ) (('V' '1' ) ) ((false #foo 'foo [ ^a ]' ) (true #bar 'bar [ ]' ) ) nil ) (#class 1 nil 'Q' () () ((false #baz: 'baz: x [ ^x ]' ) ) nil ) (#eval 'Eval [ 1 ]' ) (#doit '3 + 4' ) )
 ((#doit 'Object subclass: [ ]' ) )
 (#foo: 'foo: a [
   ^a + 1

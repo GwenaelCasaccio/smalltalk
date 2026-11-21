@@ -1,7 +1,8 @@
 "Différences entre deux environnements (étape 4 du plan miroirs / modèle) : ChangeList from:
  ancien to: nouveau (le plus souvent le système vivant et un modèle) compare par le protocole des
  miroirs et donne des changements (Change) : classe ajoutée / supprimée, définition modifiée
- (superclasse, variables d'instance, variables de classe), méthode ajoutée / modifiée / supprimée.
+ (superclasse, variables d'instance, variables de classe), catégorie changée, méthode ajoutée /
+ modifiée / supprimée.
  Les retraits ne sont signalés que si le nouvel environnement est complet (isComplete : copie du
  système) ; un modèle partiel (fichiers) ne donne que des ajouts et des modifications, et les
  définitions de ses classes importées ne comptent pas. gnuText = le changeset, fait uniquement de
@@ -48,16 +49,22 @@ Object subclass: LineDiff [
 
 "--- un changement"
 Object subclass: Change [
-  | kind className classSide selector oldText newText command commandArray |
+  | kind className classSide selector oldText newText command commandArray categoryName |
   Change class >> kind: k class: aName side: aBoolean selector: aSymbol old: o new: n [
     ^self new setKind: k class: aName side: aBoolean selector: aSymbol old: o new: n
   ]
   setKind: k class: aName side: aBoolean selector: aSymbol old: o new: n [
     kind := k. className := aName. classSide := aBoolean. selector := aSymbol. oldText := o. newText := n
   ]
-  "#addClass #removeClass #changeDefinition #addMethod #changeMethod #removeMethod ; relus d'un
-   changeset (ChangeList fromCommands:) : #defineClass #compile #removeMethod #removeClass"
+  "#addClass #removeClass #changeDefinition #addMethod #changeMethod #removeMethod, #classify
+   (catégorie d'une classe : oldText / newText = noms des catégories), #category (catégorie créée,
+   renommée ou retirée : newText = libellé, categoryName) ; relus d'un changeset (ChangeList
+   fromCommands:) : #defineClass #compile #removeMethod #removeClass #classify #category"
   kind [ ^kind ]
+  "catégorie visée par un changement #category"
+  categoryName [ ^categoryName ]
+  categoryName: aString [ categoryName := aString ]
+  isCategoryChange [ ^kind == #classify or: [kind == #category] ]
   "texte de la commande Changes (changeset)"
   command [ ^command ]
   command: aString [ command := aString ]
@@ -73,6 +80,10 @@ Object subclass: Change [
     sel == #compile:in: ifTrue: [^Changes compile: (c at: 2) in: (c at: 3)].
     sel == #removeSelector:from: ifTrue: [^Changes removeSelector: (c at: 2) from: (c at: 3)].
     sel == #removeClass: ifTrue: [^Changes removeClass: (c at: 2)].
+    sel == #classify:under: ifTrue: [^Changes classify: (c at: 2) under: (c at: 3)].
+    sel == #addCategory: ifTrue: [^Changes addCategory: (c at: 2)].
+    sel == #removeCategory: ifTrue: [^Changes removeCategory: (c at: 2)].
+    sel == #renameCategory:to: ifTrue: [^Changes renameCategory: (c at: 2) to: (c at: 3)].
     ^DeployError signal: 'commande inconnue : ' , sel
   ]
   className [ ^className ]
@@ -86,6 +97,8 @@ Object subclass: Change [
     kind == #addClass ifTrue: [^'+ classe ' , className].
     kind == #removeClass ifTrue: [^'- classe ' , className].
     (kind == #changeDefinition or: [kind == #defineClass]) ifTrue: [^'~ définition ' , className].
+    kind == #classify ifTrue: [^'~ catégorie de ' , className , ' : ' , (newText ifNil: ['?'])].
+    kind == #category ifTrue: [^newText].
     ^(kind == #addMethod ifTrue: ['+ '] ifFalse: [(kind == #changeMethod or: [kind == #compile]) ifTrue: ['~ '] ifFalse: ['- ']]) ,
       self ownerName , '>>' , selector
   ]
@@ -101,10 +114,13 @@ Object subclass: Change [
     (kind == #addMethod or: [kind == #changeMethod]) ifTrue: [
       ^self ownerName , ' extend [' , nl , ((self methodText: newText) indentedBy: '  ') , nl , ']' , nl].
     kind == #removeMethod ifTrue: [^'Eval [ ' , self ownerName , ' removeSelector: #' , selector , ' ]' , nl].
+    self isCategoryChange ifTrue: [^command ifNil: ['']].
     ^'"classe supprimée : ' , className , ' (le chargeur ne sait pas supprimer une classe)"' , nl
   ]
   "texte affiché : différence ligne à ligne pour une modification, sinon le texte ajouté ou retiré"
   displayText [
+    kind == #classify ifTrue: [^className , ' : ' , (oldText ifNil: ['(aucune)']) , ' → ' , (newText ifNil: ['(aucune)'])].
+    kind == #category ifTrue: [^newText , LineDiff nl , (command ifNil: [''])].
     (kind == #changeMethod or: [kind == #changeDefinition]) ifTrue: [^LineDiff old: oldText new: newText].
     (kind == #removeMethod or: [kind == #removeClass]) ifTrue: [^oldText ifNil: [command ifNil: ['']]].
     ^(kind == #addMethod or: [kind == #compile]) ifTrue: [self methodText: newText] ifFalse: [newText]
@@ -138,6 +154,7 @@ Object subclass: ChangeList [
     s := WriteStream on: (String new: 128).
     s nextPutAll: (aMirror superclass isNil ifTrue: ['nil'] ifFalse: [aMirror superclass name]);
       nextPutAll: ' subclass: '; nextPutAll: aMirror name; nextPutAll: ' ['; nl.
+    aMirror category isNil ifFalse: [s nextPutAll: '  <category: '; nextPutAll: aMirror category quotedLiteral; nextPutAll: '>'; nl].
     aMirror instVarNames isEmpty ifFalse: [
       s nextPutAll: '  |'.
       aMirror instVarNames do: [:n | s space; nextPutAll: n].
@@ -219,6 +236,7 @@ Object subclass: ChangeList [
     | s |
     s := WriteStream on: (String new: 1024).
     s nextPutAll: (self defineCommandOf: aMirror).
+    aMirror category isNil ifFalse: [s nextPutAll: (Changes classifyCommand: aMirror name under: aMirror category)].
     #(true false) do: [:side | | m sels |
       m := side ifTrue: [aMirror classSide] ifFalse: [aMirror].
       sels := m selectors.
@@ -241,6 +259,11 @@ Object subclass: ChangeList [
             defs add: ((Change kind: #changeDefinition class: nc name side: false selector: nil
               old: (ChangeList definitionOf: oc) new: (ChangeList definitionOf: nc))
               command: (self defineCommandOf: nc); yourself)].
+          "catégorie : seulement si le nouvel environnement en donne une (un modèle de fichiers
+           sans pragma garde celle de la base)"
+          ((self isImported: nc) not and: [nc category notNil and: [nc category ~= oc category]]) ifTrue: [
+            defs add: ((Change kind: #classify class: nc name side: false selector: nil old: oc category new: nc category)
+              command: (Changes classifyCommand: nc name under: nc category); yourself)].
           self compareMethodsOf: nc with: oc side: false into: adds removing: removes complete: complete.
           self compareMethodsOf: nc classSide with: oc classSide side: true into: adds removing: removes complete: complete]].
     complete ifTrue: [

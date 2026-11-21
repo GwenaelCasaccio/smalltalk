@@ -81,7 +81,7 @@ Object subclass: StLoader [
     "enregistrement (cache) : un élément par élément du texte"
     record isNil ifFalse: [
       item := (it isKindOf: StClassNode)
-        ifTrue: [{#class. it kind. it name. it superclassName. it line. OrderedCollection new. OrderedCollection new}]
+        ifTrue: [{#class. it kind. it name. it superclassName. it line. OrderedCollection new. OrderedCollection new. it categoryPragma}]
         ifFalse: [{#doit. nil}].
       record add: item].
     (it isKindOf: StDoItNode) ifTrue: [^self runTemporaries: #() statements: {it expression}].
@@ -127,6 +127,7 @@ Object subclass: StLoader [
       ifFalse: [
         c := self findClass: name.
         c isNil ifTrue: [^self error: n line message: 'unknown class']].
+    n kind == #define ifTrue: [self classify: name under: n categoryPragma].
     "variables d'instance d'abord, puis le reste dans l'ordre"
     n items do: [:it |
       (it isKindOf: StInstanceVariablesNode) ifTrue: [
@@ -177,6 +178,7 @@ Object subclass: StLoader [
       ifFalse: [
         c := self findClass: name.
         c isNil ifTrue: [^self error: (rec at: 5) message: 'unknown class']].
+    (kind == #define and: [rec size >= 8]) ifTrue: [self classify: name under: (rec at: 8)].
     (rec at: 6) do: [:iv |
       kind == #classExtend
         ifTrue: [self error: (iv at: 2) message: 'class-side instance variables are not supported']
@@ -198,6 +200,14 @@ Object subclass: StLoader [
             ifTrue: [self runTemporaries: #() statements: {(self fallbackEntry: j of: i) value}]
             ifFalse: [self run: m].
           (self classVariable: (e at: 2) of: (self findClass: name)) value: result]]
+  ]
+  "catégorie d'une classe définie avec <category: '…'> (82-categories.st ; sans pragma : rien)"
+  classify: aName under: aString [
+    | org |
+    aString isNil ifTrue: [^self].
+    org := StCompiler primGlobalAt: #SystemOrganization create: false.
+    (org isNil or: [org value isNil]) ifTrue: [^self].
+    org value classify: aName asString under: aString
   ]
   namesString: names [ | s | s := WriteStream on: (String new: 32). names do: [:x | s nextPutAll: x; space]. ^s contents ]
   loadMethod: m in: className classSide: classSide [
@@ -255,7 +265,7 @@ Object subclass: StLoader [
 Object subclass: StSourceItems [
   StSourceItems class >> errorLine: line message: aString [ ^{#error. line. aString isNil ifTrue: ['syntax error'] ifFalse: [aString]} ]
   "ModelEnvironment class>>primParse: (prim 181) : #(#eval texte), #(#doit texte),
-   #(#class genre superclasse nom ivars cvars méthodes), ou #(#error ligne message)"
+   #(#class genre superclasse nom ivars cvars méthodes catégorie), ou #(#error ligne message)"
   StSourceItems class >> modelItemsOf: aString [
     | tree err |
     tree := [(StParser new keepSource: true) parseProgram: aString] on: StParseError do: [:e | err := self errorLine: e line message: e messageText. nil].
@@ -271,7 +281,8 @@ Object subclass: StSourceItems [
     ^{#class. kind. n superclassName isNil ifTrue: [nil] ifFalse: [n superclassName asString]. n name asString.
       (n instanceVariableNames collect: [:x | x asString]) asArray.
       (n classVariables collect: [:c | {c name asString. c source}]) asArray.
-      (n methods collect: [:m | {kind = 2 or: [m classSide]. m selector. m source}]) asArray}
+      (n methods collect: [:m | {kind = 2 or: [m classSide]. m selector. m source}]) asArray.
+      n categoryPragma}
   ]
   "ModelEnvironment class>>primParseMethod: (prim 182) : #(sélecteur source) ou #(#error ligne message)"
   StSourceItems class >> methodOf: aString [

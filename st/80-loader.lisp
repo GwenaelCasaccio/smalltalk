@@ -119,6 +119,19 @@
       (let ((c2 (find-class cname)))
         (oop-at-put! (class-cvar-own c2 (node-a item)) 1 st-result)))))
 
+; --- catégories (82-categories.st) : chaque classe définie ou étendue par le chargeur est notée
+; (nom, catégorie du pragma `<category: '…'>` d'une définition ou 0, unité = fichier du noyau en
+; cours de chargement ou 0) ; SystemOrganizer les reprend (prim 299, 47-reflect.lisp)
+(define cat-loaded 0)
+(define load-unit 0)
+(define (cat-note! name cat unit)
+  (if (or cat unit)
+      (begin
+        (if (= cat-loaded 0) (set! cat-loaded (vec-new)))
+        (vec-push! cat-loaded name)
+        (vec-push! cat-loaded cat)
+        (vec-push! cat-loaded unit))))
+
 (define (load-class! n)
   (let ((name (node-b n)) (kind (node-d n)) (c 0))
     (if (= kind 0)
@@ -132,6 +145,7 @@
         (begin
           (set! c (find-class name))
           (if (= c 0) (load-error! (node-line n) "unknown class"))))
+    (if (!= c 0) (cat-note! name (if (= kind 0) (node-e n) 0) load-unit))
     (if (!= c 0)
         (let ((items (node-c n)) (i 0))
           ; variables d'instance d'abord, puis le reste dans l'ordre

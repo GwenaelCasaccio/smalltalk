@@ -271,15 +271,16 @@ View subclass: BrowserBar [
   ]
 ]
 
-"--- Browser : barre de navigation ; classes (hiérarchie) | côté instance/classe | sélecteurs, source
- en dessous ; volets repliables à droite (historique Alt-H, modifications Alt-C, résultats Alt-F).
+"--- Browser : barre de navigation ; catégories | classes (hiérarchie, celles de la catégorie
+ choisie) | côté instance/classe | sélecteurs, source en dessous ; volets repliables à droite (historique Alt-H, modifications Alt-C, résultats Alt-F).
  Ctrl-S compile le texte dans la classe (côté) choisie ; Alt-, / Alt-. précédent / suivant ; Ctrl-L
  aller à une adresse ; Ctrl-F rechercher ; menu : supprimer, senders, implementors…
  Il travaille sur un environnement de miroirs (93-mirror.st) : le système vivant par défaut,
  openIn:on: pour un autre (titre « Navigateur : nom »). current = miroir de la classe choisie."
 Application subclass: Browser [
   | window classList sideList selList source current isMeta env problemList changesTool lastBootstrap
-    history navigating frame bar main panes shown lastSearch changesVersion address addressMode typeEdit |
+    history navigating frame bar main panes shown lastSearch changesVersion address addressMode typeEdit
+    catList categoryFilter |
   "volets affichés à l'ouverture (#history #changes #results)"
   DefaultPanes := #().
   Browser class >> defaultPanes [ ^DefaultPanes ]
@@ -320,6 +321,15 @@ Application subclass: Browser [
     act value: #acceptInferredTypes value: 'Accepter les types inférés' value: 'Types' value: [:b | b acceptInferredTypes].
     (act value: #typePragmas value: 'Montrer les pragmas de types' value: 'Types' value: [:b | b toggleTypePragmas])
       checked: [:b | Browser showTypePragmas].
+    (act value: #newCategory value: 'Nouvelle catégorie…' value: 'Catégories' value: [:b | b newCategory])
+      visible: [:b | b environment canOrganize].
+    ((act value: #renameCategory value: 'Renommer la catégorie…' value: 'Catégories' value: [:b | b renameCategory])
+      visible: [:b | b environment canOrganize]) enabled: [:b | b selectedCategory notNil].
+    ((act value: #removeCategory value: 'Supprimer la catégorie (vide)…' value: 'Catégories' value: [:b | b removeCategory])
+      visible: [:b | b environment canOrganize]) enabled: [:b | b selectedCategory notNil].
+    ((act value: #classifyClass value: 'Changer la catégorie de la classe…' value: 'Catégories' value: [:b | b classifyClass])
+      visible: [:b | b environment canOrganize]) enabled: [:b | b current notNil].
+    act value: #allCategories value: 'Toutes les classes' value: 'Catégories' value: [:b | b showAllClasses].
     act value: #back value: 'Précédent' value: 'Navigation' value: [:b | b back].
     act value: #forward value: 'Suivant' value: 'Navigation' value: [:b | b forward].
     act value: #goTo value: 'Aller à…' value: 'Navigation' value: [:b | b promptAddress].
@@ -350,6 +360,7 @@ Application subclass: Browser [
   "dernière liste de problèmes ouverte par verifyModel (MethodList), nil si aucune"
   problemList [ ^problemList ]
   window [ ^window ]
+  catList [ ^catList ]
   classList [ ^classList ]
   sideList [ ^sideList ]
   selList [ ^selList ]
@@ -362,6 +373,9 @@ Application subclass: Browser [
     self attachTo: aDesktop.
     env := anEnvironment.
     isMeta := false.
+    catList := ListView new.
+    catList displayBlock: [:e | self categoryLabel: e].
+    catList onSelect: [:e | self categorySelected: e].
     classList := ListView new.
     classList displayBlock: [:a | (String new: a value * 2 withAll: (Character value: 32)), a key name].
     classList onSelect: [:a | self classSelected: (a isNil ifTrue: [nil] ifFalse: [a key])].
@@ -374,8 +388,8 @@ Application subclass: Browser [
     source := TextView new.
     source highlight: true.
     source typeSource: [:v | self typeMapFor: v text].
-    top := SplitView horizontal: (Array with: classList with: sideList with: selList).
-    top weights: #(3 -9 3).
+    top := SplitView horizontal: (Array with: catList with: classList with: sideList with: selList).
+    top weights: #(2 3 -9 3).
     split := SplitView vertical: (Array with: top with: source).
     split weights: #(2 3).
     main := split.
@@ -396,7 +410,8 @@ Application subclass: Browser [
     frame body: main.
     window := self open: frame title: (env isLive ifTrue: ['Navigateur'] ifFalse: ['Navigateur : ' , env name]).
     window menuBlock: [self menuEntries].
-    classList items: self hierarchy.
+    catList items: self categoryEntries.
+    catList selection: 1.
     sideList selection: 1.
     DefaultPanes do: [:n | self showPane: n].
     window focusView: classList.
@@ -433,7 +448,7 @@ Application subclass: Browser [
     | m |
     m := aLocation classMirror instanceSide.
     "classe créée depuis : la hiérarchie est relue"
-    (classList items anySatisfy: [:a | a key = m]) ifFalse: [classList items: self hierarchy].
+    (classList items anySatisfy: [:a | a key = m]) ifFalse: [self refreshClasses].
     self selectClass: m.
     sideList selection: (aLocation isMeta ifTrue: [2] ifFalse: [1]).
     self refreshSelectors.
@@ -634,6 +649,7 @@ Application subclass: Browser [
   openChange: aCodeChange [
     | c l |
     c := aCodeChange change.
+    c kind == #category ifTrue: [^self selectCategoryNamed: c categoryName].
     l := BrowserLocation env: env className: c className meta: c isClassSide
       selector: (c isMethodChange ifTrue: [c selector] ifFalse: [nil]).
     l isValid ifFalse: [l := l classLocation].
@@ -707,10 +723,136 @@ Application subclass: Browser [
     ^self showResults: (BrowserSearch in: env methods: (env implementorsOf: sel) title: 'Implementors de ' , sel)
   ]
   titleString [ ^env isLive ifTrue: ['Navigateur'] ifFalse: ['Navigateur : ' , env name] ]
+  "--- catégories (82-categories.st) : #all (toutes les classes), les ClassCategory de
+   l'environnement, #none (classes rangées nulle part, s'il y en a)"
+  categoryEntries [
+    | r |
+    r := OrderedCollection new.
+    r add: #all.
+    r addAll: env categories.
+    env uncategorizedClasses isEmpty ifFalse: [r add: #none].
+    ^r asArray
+  ]
+  categoryLabel: e [
+    e == #all ifTrue: [^'— toutes —'].
+    e == #none ifTrue: [^'— non classées —'].
+    ^e name , ' (' , e size printString , ')'
+  ]
+  "catégorie choisie dans le volet (nil : toutes les classes ou les non classées)"
+  selectedCategory [ ^(categoryFilter isKindOf: ClassCategory) ifTrue: [categoryFilter] ifFalse: [nil] ]
+  categoryFilter [ ^categoryFilter ]
+  categorySelected: e [
+    categoryFilter := (e isNil or: [e == #all]) ifTrue: [nil] ifFalse: [e].
+    self setClassItems.
+    (current notNil and: [(self rowOfClass: current) = 0]) ifTrue: [classList selection: 0]
+  ]
+  "classes de la liste : toutes, celles de la catégorie choisie, ou les non classées"
+  filteredClasses [
+    categoryFilter isNil ifTrue: [^env classes].
+    categoryFilter == #none ifTrue: [^env uncategorizedClasses].
+    ^env classesInCategory: categoryFilter name
+  ]
+  rowOfClass: aMirror [
+    | items m |
+    m := aMirror instanceSide.
+    items := classList items.
+    1 to: items size do: [:i | (items at: i) key = m ifTrue: [^i]].
+    ^0
+  ]
+  "liste des classes relue (la classe choisie le reste si elle y est)"
+  setClassItems [
+    classList items: self hierarchy.
+    classList selectSilently: (current isNil ifTrue: [0] ifFalse: [self rowOfClass: current])
+  ]
+  "rang d'une entrée du volet des catégories (par nom : un environnement peut refaire ses objets)"
+  rowOfCategory: e [
+    | items |
+    items := catList items.
+    1 to: items size do: [:i | | x |
+      x := items at: i.
+      (x == e or: [(x isKindOf: ClassCategory) and: [(e isKindOf: ClassCategory) and: [x name = e name]]]) ifTrue: [^i]].
+    ^0
+  ]
+  "catégories et classes relues (création, suppression, changement de catégorie)"
+  refreshClasses [
+    | i |
+    catList items: self categoryEntries.
+    i := categoryFilter isNil ifTrue: [1] ifFalse: [self rowOfCategory: categoryFilter].
+    i = 0 ifTrue: [categoryFilter := nil. i := 1].
+    (categoryFilter isKindOf: ClassCategory) ifTrue: [categoryFilter := catList items at: i].
+    catList selectSilently: i.
+    self setClassItems
+  ]
+  "montre la catégorie de la classe (ou les non classées) si la liste ne la contient pas"
+  showCategoryOf: aMirror [
+    | k i |
+    (self rowOfClass: aMirror) = 0 ifFalse: [^self].
+    k := aMirror instanceSide category.
+    catList items: self categoryEntries.
+    i := k isNil ifTrue: [self rowOfCategory: #none] ifFalse: [
+      (1 to: catList items size) detect: [:j | | x | x := catList items at: j. (x isKindOf: ClassCategory) and: [x name = k]] ifNone: [0]].
+    i = 0 ifTrue: [i := 1].
+    categoryFilter := (catList items at: i) == #all ifTrue: [nil] ifFalse: [catList items at: i].
+    catList selectSilently: i.
+    self setClassItems
+  ]
+  showAllClasses [ catList selection: 1. window focusView: classList ]
+  selectCategoryNamed: aString [
+    | i |
+    catList items: self categoryEntries.
+    i := (1 to: catList items size) detect: [:j | | x | x := catList items at: j. (x isKindOf: ClassCategory) and: [x name = aString]] ifNone: [0].
+    i = 0 ifTrue: [^desktop message: 'Catégorie inconnue : ' , aString].
+    catList selectSilently: 0.
+    catList selection: i
+  ]
+  "actions (catégories de l'environnement ; journal du système vivant ou du modèle)"
+  organize: aBlock done: aString [
+    | failed |
+    failed := nil.
+    [aBlock value] on: Error do: [:e | failed := e messageText].
+    failed isNil ifFalse: [^desktop message: 'Refusé : ' , failed].
+    self refreshClasses.
+    desktop invalidate.
+    desktop message: aString
+  ]
+  newCategory [
+    desktop prompt: 'Nouvelle catégorie :' initial: '' then: [:n |
+      self organize: [env addCategory: n] done: 'Catégorie créée : ' , n trimSeparators.
+      self selectCategoryNamed: n trimSeparators]
+  ]
+  renameCategory [
+    | c |
+    c := self selectedCategory.
+    c isNil ifTrue: [^desktop message: 'Choisir une catégorie'].
+    desktop prompt: 'Renommer la catégorie ' , c name , ' :' initial: c name then: [:n |
+      self organize: [env renameCategory: c name to: n] done: 'Catégorie renommée : ' , n trimSeparators.
+      self selectCategoryNamed: n trimSeparators]
+  ]
+  removeCategory [
+    | c |
+    c := self selectedCategory.
+    c isNil ifTrue: [^desktop message: 'Choisir une catégorie'].
+    c notEmpty ifTrue: [^desktop message: 'La catégorie ' , c name , ' contient des classes'].
+    desktop confirm: 'Supprimer la catégorie ' , c name , ' ?' then: [:ok |
+      ok ifTrue: [
+        categoryFilter := nil.
+        self organize: [env removeCategory: c name] done: 'Catégorie supprimée : ' , c name]]
+  ]
+  "range la classe choisie dans une catégorie (proposée : celle de la catégorie choisie, ou la sienne)"
+  classifyClass [
+    | n init |
+    current isNil ifTrue: [^desktop message: 'Choisir une classe'].
+    n := current instanceSide name.
+    init := current instanceSide category ifNil: [self selectedCategory isNil ifTrue: [''] ifFalse: [self selectedCategory name]].
+    desktop prompt: 'Catégorie de ' , n , ' :' initial: init then: [:cat |
+      self organize: [env classify: n asString under: cat] done: n , ' → ' , cat trimSeparators.
+      self showCategoryOf: (env classNamed: n)]
+  ]
+
   "classes en ordre hiérarchique : Associations miroir de classe -> profondeur"
   hierarchy [
     | all kids roots r |
-    all := env classes.
+    all := self filteredClasses.
     kids := Dictionary new.
     roots := OrderedCollection new.
     all do: [:c | kids at: c put: OrderedCollection new].
@@ -736,6 +878,7 @@ Application subclass: Browser [
       ifFalse: [env classNamed: aClassOrMirror instanceClass name asString].
     m isNil ifTrue: [^self].
     (aClassOrMirror isClassMirror not and: [aClassOrMirror isMeta]) ifTrue: [m := m classSide].
+    self showCategoryOf: m.
     items := classList items.
     1 to: items size do: [:i | (items at: i) key = m instanceSide ifTrue: [classList selection: i]].
     m isMeta ifTrue: [sideList selection: 2]
@@ -753,6 +896,7 @@ Application subclass: Browser [
     s := WriteStream on: (String new: 64).
     s nextPutAll: (current superclass isNil ifTrue: ['nil'] ifFalse: [current superclass name]);
       nextPutAll: ' subclass: '; nextPutAll: current name; nextPutAll: ' ['; nl.
+    current category isNil ifFalse: [s nextPutAll: '  <category: '; nextPutAll: current category quotedLiteral; nextPutAll: '>'; nl].
     current instVarNames isEmpty ifFalse: [
       s nextPutAll: '  |'.
       current instVarNames do: [:n | s space; nextPutAll: n].
@@ -800,7 +944,10 @@ Application subclass: Browser [
       ifTrue: [self defineLive: item]
       ifFalse: [self defineInModel: item].
     failed isNil ifFalse: [desktop message: failed. ^nil].
-    classList items: self hierarchy.
+    "catégorie du pragma <category: '…'> (sans pragma : inchangée)"
+    (item size >= 8 and: [(item at: 8) notNil and: [env canOrganize]]) ifTrue: [
+      [env classify: name under: (item at: 8)] on: Error do: [:e | desktop message: 'Catégorie refusée : ' , e messageText]].
+    self refreshClasses.
     self selectClass: (env classNamed: name).
     selList selection: 0.
     desktop message: (existed ifTrue: ['Classe modifiée : '] ifFalse: ['Classe créée : ']) , name.
@@ -851,7 +998,7 @@ Application subclass: Browser [
           ifFalse: [failed := 'cet environnement ne sait pas supprimer de classes']].
     failed isNil ifFalse: [^desktop message: 'Refusé : ' , failed].
     current := nil.
-    classList items: self hierarchy.
+    self refreshClasses.
     source text: ''.
     desktop message: 'Classe supprimée : ' , n
   ]
@@ -982,7 +1129,8 @@ Application subclass: Browser [
   newClass [
     selList selection: 0.
     source text: (current isNil ifTrue: ['Object'] ifFalse: [current instanceSide name]) , ' subclass: NouvelleClasse [
-]'.
+' , (self selectedCategory isNil ifTrue: [''] ifFalse: ['  <category: ' , self selectedCategory name quotedLiteral , '>
+']) , ']'.
     window focusView: source
   ]
   "ouvre un changeset enregistré (commandes Changes) dans un ChangesTool"
@@ -1007,6 +1155,11 @@ Navigation (comme un navigateur internet)
   Ctrl-L           champ du haut (aussi : clic sur l''adresse) : une adresse (Foo, Foo class,
                    Foo>>sel, Foo class>>sel) y mène, tout autre texte est cherché ;
                    Tab complète (classes, puis sélecteurs après >>), Échap annule
+
+Catégories (volet de gauche)
+  — toutes —       toutes les classes ; une catégorie : ses classes ; — non classées —
+  menu Catégories  nouvelle, renommer, supprimer (vide), changer la catégorie de la classe
+  <category: ''Nom''> dans la définition (Ctrl-S) range aussi la classe
 
 Volets à droite (clic sur leur nom dans la barre, ou menu Affichage)
   Alt-H            historique des visites (▸ = endroit courant)

@@ -289,6 +289,7 @@ Object subclass: Deployer [
     Smalltalk primRemoveKey: aClass name asString.
     ChangeLog append: (Changes removeClassCommand: aClass name asString).
     CodeChanges guard: [CodeChanges live noteRemoveClass: aClass name asString old: aClass definitionString].
+    SystemOrganizer live forgetClassNamed: aClass name asString.
     log add: 'classe supprimée : ' , aClass name.
     ^aClass
   ]
@@ -360,6 +361,11 @@ Object subclass: Deployer [
         ms := side ifTrue: [mirror classSide] ifFalse: [mirror].
         target := side ifTrue: [cls class] ifFalse: [cls].
         ms methodSourcesDo: [:sel :src | src isNil ifFalse: [self compile: src in: target]]].
+      mirror category isNil ifFalse: [cls category: mirror category].
+      ^self].
+    k == #classify ifTrue: [
+      (self behaviorFor: c) category: c newText.
+      log add: c label.
       ^self].
     k == #changeDefinition ifTrue: [| mirror |
       mirror := aChangeList to classNamed: c className.

@@ -132,7 +132,7 @@ Chaque application du bureau a son propre processus : une application occupée n
 | Outil (initiale) | Rôle | Depuis un shell du bureau |
 |---|---|---|
 | **Workspace** (W) | éditeur de code : Ctrl-D do it, Ctrl-P print it, Ctrl-O inspect it ; Ctrl-C interrompt | — |
-| **Navigateur de classes** (N) | Browser façon navigateur internet : adresse `Foo>>bar` (Ctrl-L), historique (Alt-, / Alt-.), recherche (Ctrl-F), volets des modifications et des résultats, Ctrl-S compile (et vérifie les types) | `typecheck class: Foo` |
+| **Navigateur de classes** (N) | Browser façon navigateur internet : catégories de classes (volet à gauche, `<category: …>`), adresse `Foo>>bar` (Ctrl-L), historique (Alt-, / Alt-.), recherche (Ctrl-F), volets des modifications et des résultats, Ctrl-S compile (et vérifie les types) | `typecheck class: Foo` |
 | **Transcript** (T) | sortie des programmes | — |
 | **Shell** (S) | commandes en arrière-plan, résultats en blocs cliquables (`_n`, `out show: n`) | — |
 | **Editeur de texte** (E) | UTF-8 (caractères larges), annulation, recherche et remplacement, curseurs multiples, sélection verticale ; gros fichiers lus à la demande ; menu « Déboguer ce fichier Lisp » | `edit file: 'notes.txt'` |

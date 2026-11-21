@@ -21,7 +21,7 @@
 (define n-method 14)  ; a = sélecteur, b = paramètres, c = temporaires, d = instructions, e = primitive, f = 1 si côté classe, g = source (chaîne C)
 (define n-ivars 15)   ; a = vecteur de noms
 (define n-cvar 16)    ; a = nom, b = expression initiale
-(define n-class 17)   ; a = nom de la superclasse (ou 0), b = nom, c = éléments, d = 0 définition / 1 extend / 2 class extend
+(define n-class 17)   ; a = nom de la superclasse (ou 0), b = nom, c = éléments, d = 0 définition / 1 extend / 2 class extend, e = catégorie (<category: '…'> du corps, chaîne C) ou 0
 (define n-eval 18)    ; a = temporaires, b = instructions
 (define n-doit 19)    ; a = expression
 
@@ -52,6 +52,7 @@
 (define s-bar (intern "|"))
 (define s-minus (intern "-"))
 (define s-primitive (intern "primitive:"))
+(define s-category (intern "category:"))
 ; opérateur de pipe : `a ==> message` envoie message à la valeur de a (priorité la plus faible)
 (define s-pipe-op (intern "==>"))
 
@@ -446,6 +447,8 @@
          (parse-method-rest (intern (sb-str b)) params class-side)))
       (else (perr! "method definition expected")))))
 
+; catégorie lue dans le corps de la classe en cours (`<category: '…'>`), 0 sinon
+(define pc-category 0)
 ; corps d'une classe après `[` ; `cname` = nom de la classe (pour `Foo class >> sel`)
 (define (parse-class-body cname)
   (let ((items (vec-new)))
@@ -474,6 +477,11 @@
          (adv!)
          (if (= tok-kind t-keyword)
              (begin
+               ; `<category: 'Nom'>` : catégorie de la classe (82-categories.st) ; les autres sautés
+               (if (= tok-text s-category)
+                   (begin
+                     (adv!)
+                     (if (and (= tok-kind t-string) (= pc-category 0)) (set! pc-category tok-text))))
                (while (and (!= tok-kind t-eof) (not (is-binary? s-gt)))
                  (adv!))
                (if (is-binary? s-gt) (adv!) (perr! "'>' expected")))
@@ -533,20 +541,26 @@
        (adv!)
        (let ((cn (head-name (vec-get (node-c e) 0))))
          (let ((c (mk n-class (head-name (node-a e)) cn 0)))
+           (set! pc-category 0)
            (set-node-c! c (parse-class-body cn))
+           (set-node-e! c pc-category)
            c)))
       ((and (= k n-send) (= (node-b e) s-extend) (!= (head-name (node-a e)) 0))
        (adv!)
        (let ((c (mk n-class 0 (head-name (node-a e)) 0)))
          (set-node-d! c 1)
+         (set! pc-category 0)
          (set-node-c! c (parse-class-body (head-name (node-a e))))
+         (set-node-e! c pc-category)
          c))
       ((and (= k n-send) (= (node-b e) s-extend) (= (node-kind (node-a e)) n-send)
             (= (node-b (node-a e)) s-class) (!= (head-name (node-a (node-a e))) 0))
        (adv!)
        (let ((c (mk n-class 0 (head-name (node-a (node-a e))) 0)))
          (set-node-d! c 2)
+         (set! pc-category 0)
          (set-node-c! c (parse-class-body (head-name (node-a (node-a e)))))
+         (set-node-e! c pc-category)
          c))
       (else (perr! "bad declaration")))))
 

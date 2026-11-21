@@ -58,6 +58,10 @@ ModelEnvironment extend [
     s := WriteStream on: (String new: 1024).
     s nextPutAll: (c superclassName isNil ifTrue: ['nil'] ifFalse: [c superclassName]);
       nextPutAll: ' subclass: '; nextPutAll: c name; nextPutAll: ' ['; nl.
+    "catégorie : écrite si le chargement du fichier ne la donnerait pas d'office"
+    (self categoryOfModelClass: c) ifNotNil: [:k |
+      k = (self defaultCategoryForUnit: c unit) ifFalse: [
+        s nextPutAll: '  <category: '; nextPutAll: k quotedLiteral; nextPutAll: '>'; nl]].
     c instVarNames isEmpty ifFalse: [
       s nextPutAll: '  |'.
       c instVarNames do: [:n | s space; nextPutAll: n].

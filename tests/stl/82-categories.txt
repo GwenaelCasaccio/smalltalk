@@ -1,0 +1,143 @@
+'Noyau-Objets'
+'Noyau-Collections'
+'Outils-Navigateur'
+'Compilateur'
+'Essai-Cat'
+'Essai-Cat'
+'Essai-Cat'
+nil
+true
+('CatA' 'CatB' )
+(CatA CatB )
+true
+nil
+'Noyau-Collections'
+'Mes-outils'
+true
+false
+OrderedCollection (#CatSans )
+true
+('Deux' 'Un' )
+('Abricot' 'Pomme' )
+Deux
+('Abricot' 'Poire' 'Pomme' )
+true
+'la catégorie Un contient des classes'
+'Deux'
+false
+true
+'Premier'
+'Premier'
+'la catégorie Autre existe déjà'
+'nom de catégorie vide'
+'apostrophe dans un nom de catégorie : a'b'
+'Premier'
+('Abricot' 'Poire' )
+nil
+()
+'Essai-Autre'
+'Essai-Autre'
+('~ catégorie de CatSans : Essai-Autre' )
+'CatSans : (aucune) → Essai-Autre'
+'Eval [ Changes classify: 'CatSans' under: 'Essai-Autre' ]
+'
+'Essai-Q'
+'Eval [ Changes defineClass: 'CatQ' superclass: 'Object' instVarNames: #('x' ) classVars: {} ]
+Eval [ Changes classify: 'CatQ' under: 'Essai-Q' ]
+'
+'Object subclass: CatA [
+  <category: 'Essai-Cat'>
+  | a |
+]
+'
+'Object subclass: CatSans [
+  <category: 'Essai-Autre'>
+
+  c [ ^3 ]
+]
+'
+('~ catégorie de CatSans : Essai-Cmd' '+ catégorie Essai-Vide' '~ catégorie Essai-Vide → Essai-Vide2' '- catégorie Essai-Vide2' )
+(#classify #category #category #category )
+OrderedCollection ('~ catégorie de CatSans : Essai-Cmd' '+ catégorie Essai-Vide' '~ catégorie Essai-Vide → Essai-Vide2' '- catégorie Essai-Vide2' )
+'Essai-Cmd'
+false
+'échec à - catégorie Essai-Cmd : la catégorie Essai-Cmd contient des classes (0 commande(s) appliquée(s) avant)'
+true
+'Essai-Cat'
+'Essai-Cat'
+(CatA CatB )
+true
+OrderedCollection ()
+(CatA CatB CatSans )
+'Essai-Cat'
+'Noyau-Objets'
+true
+'Essai-Modèle'
+'Essai-Cat'
+('~ catégorie de CatB : Essai-Modèle' )
+OrderedCollection (CatB )
+true
+('~ catégorie de CatB : Essai-Modèle' )
+'Eval [ Changes classify: 'CatB' under: 'Essai-Modèle' ]
+
+'
+'Essai-M2'
+'Essai-M2'
+OrderedCollection ('~ catégorie de CatB : Essai-M2' )
+'Essai-M2'
+'Eval [ Changes defineClass: 'CatNeuve' superclass: 'Object' instVarNames: #() classVars: {} ]
+Eval [ Changes classify: 'CatNeuve' under: 'Essai-Neuve' ]
+
+'
+'Fichier-Un'
+nil
+'Essai-Cat'
+'Essai-Cmd'
+('Essai-Cat' 'Essai-Cmd' 'Fichier-Un' 'Noyau-Objets' )
+OrderedCollection ('F2' )
+'Object subclass: F1 [
+  <category: 'Fichier-Un'>
+
+  x [ ^1 ]
+]
+'
+'Noyau-Collections'
+()
+#all
+true
+false
+true
+('CatA' '  CatB' )
+'Essai-Cat'
+'Essai-Cmd'
+'CatSans'
+('CatSans' )
+'Essai-Cat'
+true
+nil
+'CatA'
+true
+'CatA'
+'CatA'
+'Essai-Navigateur'
+'Essai-Navigateur'
+('CatA' )
+'Essai-Vide'
+()
+true
+true
+'Essai-Vide'
+'Essai-Vide'
+('CatDuNavigateur' )
+'CatDuNavigateur'
+'Essai-Cat'
+'Essai-Cat'
+'Essai-Renommée'
+'Essai-Renommée'
+false
+nil
+'+ catégorie Essai-Vide'
+true
+('CatSans' )
+'Essai-Cmd'
+'fin'

@@ -144,14 +144,14 @@ fn image_options() {
     let (out, err) = run(&dir, &["--rebuild-image"]);
     assert_eq!(out, EXPECTED);
     assert!(err.contains("image written") && !err.contains("image loaded"), "{err}");
-    // une image par réglage
-    let (_, err) = run(&dir, &["--heap", "8388608"]);
+    // une image par réglage (16 Mo : le noyau vivant remplit presque un tas de 8 Mo)
+    let (_, err) = run(&dir, &["--heap", "16777216"]);
     assert!(err.contains("image written"), "{err}");
     let (out, err) = run_program(&dir, &["--no-world-template"], "Eval [ World template isNil printNl ]");
     assert_eq!(out, "true\n");
     assert!(err.contains("image written"), "{err}");
     assert_eq!(images(&dir).len(), 3);
     assert!(images(&dir).contains(&img));
-    let (_, err) = run(&dir, &["--heap", "8388608"]);
+    let (_, err) = run(&dir, &["--heap", "16777216"]);
     assert!(err.contains("image loaded"), "{err}");
 }

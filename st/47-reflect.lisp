@@ -62,9 +62,10 @@
 
 ;  --- modèles (prims 181, 182) : résultat du parser en objets Smalltalk, sans rien exécuter.
 ; Élément de premier niveau : #(#eval texte) (Eval [ … ]), #(#doit texte) (instruction isolée),
-; #(#class genre superclasse nom ivars cvars méthodes) avec genre 0 définition / 1 extend /
+; #(#class genre superclasse nom ivars cvars méthodes catégorie) avec genre 0 définition / 1 extend /
 ; 2 class extend, superclasse = String ou nil, ivars = Array de String, cvars = Array de
-; #(nom texteInitial), méthodes = Array de #(côtéClasse sélecteur source). Erreur : #(#error ligne message).
+; #(nom texteInitial), méthodes = Array de #(côtéClasse sélecteur source), catégorie = String
+; (`<category: '…'>`) ou nil. Erreur : #(#error ligne message).
 (define (st-names-array v)
   (let ((a (array-new (vec-len v))) (i 0))
     (while (< i (vec-len v))
@@ -86,7 +87,7 @@
               ((= (node-kind it) n-cvar) (vec-push! cvars it))
               ((= (node-kind it) n-method) (vec-push! meths it))))
       (set! i (+ i 1)))
-    (let ((r (array-new 7)) (ca (array-new (vec-len cvars))) (ma (array-new (vec-len meths))) (j 0))
+    (let ((r (array-new 8)) (ca (array-new (vec-len cvars))) (ma (array-new (vec-len meths))) (j 0))
       (oop-at-put! r 0 (st-symbol "class"))
       (oop-at-put! r 1 (st-int (node-d n)))
       (oop-at-put! r 2 (st-string-or-nil (node-a n)))
@@ -108,6 +109,7 @@
         (set! j (+ j 1)))
       (oop-at-put! r 5 ca)
       (oop-at-put! r 6 ma)
+      (oop-at-put! r 7 (st-string-or-nil (node-e n)))
       r)))
 
 (define (model-error-array line msg)
@@ -1097,6 +1099,25 @@
                (if (global-class? v) (begin (oop-at-put! arr j v) (set! j (+ j 1)))))
              (set! i (+ i 1)))
            (prim-return! argc arr))))
+      ((= n 299)
+       ; SystemOrganizer class>>primTakeLoaded : classes chargées depuis le dernier appel (80-loader :
+       ; cat-loaded), Array de (nom catégorie-ou-nil unité-ou-nil) à plat ; liste vidée
+       (let ((v cat-loaded) (need 64) (i 0))
+         (if (= v 0)
+             (prim-return! argc (array-new 0))
+             (begin
+               (while (< i (vec-len v))
+                 (let ((x (vec-get v i))) (if x (set! need (+ need 40 (str-len x)))))
+                 (set! need (+ need 8))
+                 (set! i (+ i 1)))
+               (gc-ensure! need)
+               (let ((arr (array-new (vec-len v))))
+                 (set! i 0)
+                 (while (< i (vec-len v))
+                   (oop-at-put! arr i (st-string-or-nil (vec-get v i)))
+                   (set! i (+ i 1)))
+                 (set! cat-loaded 0)
+                 (prim-return! argc arr))))))
       ((= n 157)
        ; String>>primCompare: : -1, 0 ou 1 (ordre des octets)
        (let ((o (arg! argc 1)))

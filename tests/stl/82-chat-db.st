@@ -3,8 +3,10 @@
  Serveur de discussion (réseau simulé, TLS simulé) : comptes, refus, canaux, messages directs,
  historique, fils, réactions, sujet, liste, débit, données forgées, persistance après redémarrage"
 Eval [
+  "présence regroupée sur 1 s (au lieu de 100 ms) : la base rend les connexions plus lentes, et
+   l'arrivée de bob doit tomber dans la même fenêtre que celle d'alice quel que soit le rythme"
   | pr srv login upTo a b m h fp s2 s ch r |
-  srv := ChatServer new directory: '/chat'; port: 7443; iterations: 2; database: true; yourself.
+  srv := ChatServer new directory: '/chat'; port: 7443; iterations: 2; database: true; presenceDelay: 1000; yourself.
   srv addAccount: 'alice' password: 'secret1'.
   srv addAccount: 'bob' password: 'secret2'.
   ([srv addAccount: 'alice' password: 'xxxx'] on: ChatError do: [:e | e messageText]) printNl.

@@ -107,7 +107,7 @@ Object subclass: ModelClass [
 ]
 
 Environment subclass: ModelEnvironment [
-  | name classes units unitIndex base baseGlobals complete unitTexts dirtyUnits loading counter |
+  | name classes units unitIndex base baseGlobals complete unitTexts dirtyUnits loading counter organization |
   ModelEnvironment class >> named: aString [ ^self new setName: aString ]
   "copie du système vivant"
   ModelEnvironment class >> fromLive [
@@ -158,7 +158,70 @@ Environment subclass: ModelEnvironment [
     units := OrderedCollection new.
     unitIndex := Dictionary new.
     unitTexts := Dictionary new.
-    dirtyUnits := Set new
+    dirtyUnits := Set new.
+    organization := SystemOrganizer new environment: self; yourself
+  ]
+  "--- catégories : organisateur propre au modèle (journal du modèle ; l'unité de la classe est à
+   réécrire)"
+  organization [ ^organization ]
+  canOrganize [ ^true ]
+  classify: aName under: aCategoryName [
+    | c old cat |
+    c := self modelClassNamed: aName.
+    c isNil ifTrue: [^CategoryError signal: 'classe inconnue : ' , aName asString].
+    old := (organization categoryOfClassNamed: c name) ifNotNil: [:k | k name].
+    cat := organization classify: c name under: aCategoryName.
+    old = cat name ifTrue: [^cat].
+    self touchUnit: c unit.
+    self isLoading ifFalse: [
+      self journal noteClassify: c name old: old new: cat name command: (Changes classifyCommand: c name under: cat name)].
+    ^cat
+  ]
+  addCategory: aName [
+    | c |
+    (organization includesCategory: aName) ifTrue: [^organization categoryNamed: aName].
+    c := organization addCategory: aName.
+    self journal noteCategory: c name label: '+ catégorie ' , c name command: (Changes addCategoryCommand: c name).
+    ^c
+  ]
+  removeCategory: aName [
+    | c |
+    c := organization removeCategory: aName.
+    self journal noteCategory: c name label: '- catégorie ' , c name command: (Changes removeCategoryCommand: c name).
+    ^c
+  ]
+  renameCategory: oldName to: newName [
+    | old c |
+    old := oldName asString.
+    c := organization renameCategory: oldName to: newName.
+    old = c name ifFalse: [
+      (organization classNamesIn: c) do: [:n | (self modelClassNamed: n) ifNotNil: [:mc | self touchUnit: mc unit]].
+      self journal noteCategory: c name label: '~ catégorie ' , old , ' → ' , c name
+        command: (Changes renameCategoryCommand: old to: c name)].
+    ^c
+  ]
+  "nom de la catégorie d'une classe du modèle, nil si elle n'est pas rangée"
+  categoryOfModelClass: aModelClass [ ^(organization categoryOfClassNamed: aModelClass name) ifNotNil: [:k | k name] ]
+  "catégorie que le chargement donne d'office aux classes de l'unité (fichier du noyau), ou nil"
+  defaultCategoryForUnit: aName [
+    aName isNil ifTrue: [^nil].
+    ^(SystemOrganizer isKernelUnit: aName) ifTrue: [SystemOrganizer categoryForUnit: aName] ifFalse: [nil]
+  ]
+  "catégorie qu'a la classe dans la base (nil s'il n'y en a pas)"
+  baseCategoryOf: aName [
+    | m |
+    base isNil ifTrue: [^nil].
+    m := base classNamed: aName.
+    ^m isNil ifTrue: [nil] ifFalse: [m category]
+  ]
+  "pendant le chargement : pragma, sinon catégorie de la base, sinon celle du fichier du noyau"
+  noteCategoryOf: aModelClass pragma: aString unit: aName [
+    | cat |
+    cat := aString.
+    (cat isNil and: [(organization categoryOfClassNamed: aModelClass name) notNil]) ifTrue: [^self].
+    cat isNil ifTrue: [cat := self baseCategoryOf: aModelClass name].
+    cat isNil ifTrue: [cat := self defaultCategoryForUnit: aName].
+    cat isNil ifFalse: [organization classify: aModelClass name under: cat]
   ]
   name [ ^name ]
   name: aString [ name := aString ]
@@ -209,6 +272,7 @@ Environment subclass: ModelEnvironment [
     m classVarNames do: [:n | c addClassVar: n init: nil].
     c imported: true.
     classes at: aString put: c.
+    m category isNil ifFalse: [organization classify: aString under: m category].
     ^c
   ]
   "définit (ou redéfinit) une classe ; renvoie la ModelClass ; ModelError si la superclasse est
@@ -241,6 +305,7 @@ Environment subclass: ModelEnvironment [
     c := classes at: aString ifAbsent: [nil].
     self unitsMentioning: aString do: [:u | self touchUnit: u].
     classes removeKey: aString.
+    organization forgetClassNamed: aString.
     (c notNil and: [self isLoading not]) ifTrue: [self journal noteRemoveClass: aString old: (self definitionTextOf: c)]
   ]
   isLoading [ ^loading == true ]
@@ -250,6 +315,8 @@ Environment subclass: ModelEnvironment [
     s := WriteStream on: (String new: 128).
     s nextPutAll: (aModelClass superclassName ifNil: ['nil']);
       nextPutAll: ' subclass: '; nextPutAll: aModelClass name; nextPutAll: ' ['; nl.
+    (self categoryOfModelClass: aModelClass) ifNotNil: [:k |
+      s nextPutAll: '  <category: '; nextPutAll: k quotedLiteral; nextPutAll: '>'; nl].
     aModelClass instVarNames isEmpty ifFalse: [
       s nextPutAll: '  |'.
       aModelClass instVarNames do: [:n | s space; nextPutAll: n].
@@ -300,9 +367,11 @@ Environment subclass: ModelEnvironment [
         (c isNil or: [c isImported])
           ifTrue: [c := self defineClass: (it at: 4) superclass: (it at: 3) instVarNames: #() classVarNames: #() unit: aName]
           ifFalse: [c superclassName: (it at: 3)].
+        self noteCategoryOf: c pragma: (it size >= 8 ifTrue: [it at: 8] ifFalse: [nil]) unit: aName.
         u add: (Array with: #define with: c name)]
       ifFalse: [
         c := self ensureClass: (it at: 4).
+        self noteCategoryOf: c pragma: nil unit: aName.
         u add: (Array with: #extend with: c name with: kind = 2)].
     (kind = 2 and: [(it at: 5) notEmpty]) ifTrue: [^ModelError signal: 'class-side instance variables are not supported'].
     (it at: 5) do: [:n | c addInstVarName: n].
@@ -319,6 +388,7 @@ Environment subclass: ModelEnvironment [
     c instVarNames: aClass instVarNames.
     aClass classVarNames do: [:n | c addClassVar: n init: nil].
     c unit: c name , '.st'.
+    aClass category isNil ifFalse: [organization classify: c name under: aClass category].
     c pendingTables: (aClass methodTable ifNotNil: [:t | t shallowCopy]) class: (aClass class methodTable ifNotNil: [:t | t shallowCopy]).
     classes at: c name put: c.
     (self unitNamed: c unit) add: (Array with: #define with: c name).
@@ -395,6 +465,7 @@ ClassMirror subclass: ModelClassMirror [
       collect: [:c | environment mirrorOnModel: c meta: meta]
   ]
   instVarNames [ ^meta ifTrue: [#()] ifFalse: [model instVarNames] ]
+  category [ ^environment categoryOfModelClass: model ]
   allInstVarNames [
     | s |
     meta ifTrue: [^#()].
@@ -478,6 +549,7 @@ ClassMirror subclass: ModelClassMirror [
     s := WriteStream on: (String new: 1024).
     s nextPutAll: (c superclassName isNil ifTrue: ['nil'] ifFalse: [c superclassName]);
       nextPutAll: ' subclass: '; nextPutAll: c name; nextPutAll: ' ['; nl.
+    self category isNil ifFalse: [s nextPutAll: '  <category: '; nextPutAll: self category quotedLiteral; nextPutAll: '>'; nl].
     c instVarNames isEmpty ifFalse: [
       s nextPutAll: '  |'.
       c instVarNames do: [:n | s space; nextPutAll: n].

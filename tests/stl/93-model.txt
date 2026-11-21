@@ -1,6 +1,6 @@
 7
 (#class #class #class #class #class #eval #doit )
-(#class 0 'Object' 'Animal' ('name' ) (('Count' '0' ) ) ((false #name 'name [ ^name ]' ) (false #name: 'name: aString [ name := aString ]' ) (true #named: 'named: s [ ^self new name: s ]' ) ) )
+(#class 0 'Object' 'Animal' ('name' ) (('Count' '0' ) ) ((false #name 'name [ ^name ]' ) (false #name: 'name: aString [ name := aString ]' ) (true #named: 'named: s [ ^self new name: s ]' ) ) nil )
 (#eval 'Eval [ Transcript showCr: 'chargé' ]' )
 (#doit 'Smalltalk at: #Zoo put: 3' )
 false

@@ -28,6 +28,37 @@ Object subclass: Environment [
   implementorsOf: aSymbol [ ^self subclassResponsibility ]
   sendersOf: aSymbol [ ^self subclassResponsibility ]
   printOn: aStream [ aStream nextPutAll: 'Environment('; nextPutAll: self name; nextPutAll: ')' ]
+
+  "--- catégories (82-categories.st)"
+  "organisateur des classes (SystemOrganizer) ; par défaut refait d'après la catégorie de chaque
+   miroir (rien ne peut être changé : classify:under: & co refusés)"
+  organization [
+    | o |
+    o := SystemOrganizer new environment: self; yourself.
+    self classes do: [:c | c category ifNotNil: [:n | o classify: c name under: n]].
+    ^o
+  ]
+  "catégories (ClassCategory) triées par nom"
+  categories [ ^self organization categories ]
+  categoryNamed: aString [ ^self organization categoryNamed: aString ]
+  "miroirs des classes d'une catégorie (objet ou nom)"
+  classesInCategory: aCategoryOrName [
+    ^((self organization classNamesIn: aCategoryOrName) collect: [:n | self classNamed: n]) select: [:m | m notNil]
+  ]
+  "miroirs des classes qui ne sont dans aucune catégorie"
+  uncategorizedClasses [
+    | o |
+    o := self organization.
+    ^self classes select: [:c | (o categoryOfClassNamed: c name) isNil]
+  ]
+  canOrganize [ ^false ]
+  noOrganization [ ^CategoryError signal: 'les catégories de ' , self name , ' ne se modifient pas' ]
+  "range la classe nommée aName dans la catégorie (créée si besoin)"
+  classify: aName under: aCategoryName [ ^self noOrganization ]
+  addCategory: aName [ ^self noOrganization ]
+  "retire une catégorie vide"
+  removeCategory: aName [ ^self noOrganization ]
+  renameCategory: oldName to: newName [ ^self noOrganization ]
 ]
 
 Object subclass: ClassMirror [
@@ -68,6 +99,12 @@ Object subclass: ClassMirror [
    failBlock (reçoit la CompileError) si le texte est incorrect"
   compile: aString ifFail: failBlock [ ^self subclassResponsibility ]
   removeSelector: aSymbol [ ^self subclassResponsibility ]
+  "nom de la catégorie de la classe (côté classe : celle de sa classe), nil si elle n'est pas rangée"
+  category [ ^nil ]
+  "la catégorie (ClassCategory), nil si elle n'est pas rangée"
+  classCategory [ ^environment organization categoryOf: self instanceSide name ]
+  "range la classe dans la catégorie aString (créée si besoin)"
+  category: aString [ ^environment classify: self instanceSide name under: aString ]
   "texte complet de la classe en syntaxe GNU"
   fileOutString [ ^self subclassResponsibility ]
   "écrit la classe dans Nom.st (répertoire courant du processus) ; renvoie le chemin"
@@ -118,6 +155,40 @@ Environment subclass: LiveEnvironment [
     ^(Smalltalk globalNames select: [:n | ((Smalltalk at: n) isKindOf: Behavior) not]) collect: [:n | n asString]
   ]
   sendersOf: aSymbol [ ^(Smalltalk sendersOf: aSymbol) collect: [:m | self mirrorOnMethod: m] ]
+  "catégories : celles du système (SystemOrganization) ; chaque modification est journalisée"
+  organization [ ^SystemOrganizer live ]
+  classesInCategory: aCategoryOrName [ ^(SystemOrganizer live classesIn: aCategoryOrName) collect: [:c | self mirrorOn: c] ]
+  uncategorizedClasses [ ^(Smalltalk allClasses select: [:c | c category isNil]) collect: [:c | self mirrorOn: c] ]
+  canOrganize [ ^true ]
+  classify: aName under: aCategoryName [
+    | c |
+    c := Smalltalk at: aName asString ifAbsent: [nil].
+    (c isKindOf: Behavior) ifFalse: [^CategoryError signal: 'classe inconnue : ' , aName asString].
+    ^c category: aCategoryName
+  ]
+  addCategory: aName [
+    | org c |
+    org := SystemOrganizer live.
+    (org includesCategory: aName) ifTrue: [^org categoryNamed: aName].
+    c := org addCategory: aName.
+    ChangeLog logCategoryCommand: (Changes addCategoryCommand: c name) label: '+ catégorie ' , c name category: c name.
+    ^c
+  ]
+  removeCategory: aName [
+    | c |
+    c := SystemOrganizer live removeCategory: aName.
+    ChangeLog logCategoryCommand: (Changes removeCategoryCommand: c name) label: '- catégorie ' , c name category: c name.
+    ^c
+  ]
+  renameCategory: oldName to: newName [
+    | old c |
+    old := oldName asString.
+    c := SystemOrganizer live renameCategory: oldName to: newName.
+    old = c name ifFalse: [
+      ChangeLog logCategoryCommand: (Changes renameCategoryCommand: old to: c name)
+        label: '~ catégorie ' , old , ' → ' , c name category: c name].
+    ^c
+  ]
   "miroirs d'une classe (ou métaclasse) et d'une CompiledMethod de ce système"
   mirrorOn: aBehavior [ ^LiveClassMirror on: aBehavior in: self ]
   mirrorOnMethod: aCompiledMethod [ ^LiveMethodMirror on: aCompiledMethod in: self ]
@@ -138,6 +209,7 @@ ClassMirror subclass: LiveClassMirror [
   subclasses [ ^reflectee subclasses collect: [:c | self mirror: c] ]
   instVarNames [ ^reflectee instVarNames ]
   allInstVarNames [ ^reflectee allInstVarNames ]
+  category [ ^reflectee instanceClass category ]
   "nouvelle instance (sans initialisation), par son miroir d'objet"
   instantiate [ ^ObjectMirror newInstanceOf: reflectee ]
   instantiate: n [ ^ObjectMirror newInstanceOf: reflectee size: n ]
