@@ -192,4 +192,61 @@ fn children_share_the_processor() {
     let n = counts("native", "native", 200_000, false, true);
     eprintln!("natif : {n:?} part de A {:.3}", share(n));
     assert!(n.0 > 0 && n.1 > 0, "natif : {n:?}");
+
+    // natif, priorité 1 : nice du fil = celui du processus + 12 (vu dans /proc)
+    #[cfg(target_os = "linux")]
+    {
+        let done = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let d = done.clone();
+        let watcher = std::thread::spawn(move || {
+            let mut seen = Vec::new();
+            while !d.load(std::sync::atomic::Ordering::SeqCst) {
+                seen.extend(child_nices());
+                std::thread::sleep(std::time::Duration::from_millis(5));
+            }
+            seen
+        });
+        let c = counts("native priority=1", "native", 200_000, false, true);
+        done.store(true, std::sync::atomic::Ordering::SeqCst);
+        let seen = watcher.join().unwrap();
+        let base = own_nice();
+        eprintln!("natif 1/5 : {c:?} nices vus {:?} (processus {base})", {
+            let mut v = seen.clone();
+            v.sort();
+            v.dedup();
+            v
+        });
+        assert!(seen.contains(&(base + 12).min(19)), "nice 1 : {seen:?}");
+        assert!(seen.contains(&base), "nice 5 : {seen:?}");
+    }
+}
+
+/// Nice des fils `vm-child-*` de ce processus.
+#[cfg(target_os = "linux")]
+fn child_nices() -> Vec<i32> {
+    let mut v = Vec::new();
+    let Ok(dir) = std::fs::read_dir("/proc/self/task") else { return v };
+    for e in dir.flatten() {
+        let p = e.path();
+        let comm = std::fs::read_to_string(p.join("comm")).unwrap_or_default();
+        if !comm.starts_with("vm-child-") {
+            continue;
+        }
+        if let Some(n) = std::fs::read_to_string(p.join("stat")).ok().and_then(|st| nice_of(&st)) {
+            v.push(n);
+        }
+    }
+    v
+}
+
+#[cfg(target_os = "linux")]
+fn own_nice() -> i32 {
+    std::fs::read_to_string("/proc/self/stat").ok().and_then(|st| nice_of(&st)).unwrap()
+}
+
+/// 19e champ de `stat` (le nom entre parenthèses peut contenir des blancs).
+#[cfg(target_os = "linux")]
+fn nice_of(stat: &str) -> Option<i32> {
+    let rest = &stat[stat.rfind(')')? + 1..];
+    rest.split_whitespace().nth(16)?.parse().ok()
 }

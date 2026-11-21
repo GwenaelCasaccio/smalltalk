@@ -215,15 +215,58 @@ const COPY_CHUNK: usize = 1 << 16;
 
 /// Fil d'un enfant natif : tranches jusqu'à sa fin ou à la demande d'arrêt ; garé, il attend sur
 /// son propre `Notifier` (messages du parent ou de ses enfants, arrêt) ou sa première échéance.
+/// Priorité d'un enfant natif = nice de son fil (Linux : `setpriority` sur le tid ne touche que
+/// ce fil) : 3 crans de nice par cran de priorité (le poids de Linux est ×1,25 par cran de nice,
+/// ×1,95 pour trois, comme le ×2 des enfants green), depuis le nice du processus au départ du
+/// fil, borné à 19. Sans privilège, Linux ne permet que de baisser : une priorité au-dessus de 5,
+/// ou un retour vers 5 après une baisse, échoue en silence.
+struct NativeNice {
+    #[cfg(target_os = "linux")]
+    base: i32,
+    applied: u8,
+}
+
+impl NativeNice {
+    fn new() -> NativeNice {
+        NativeNice {
+            #[cfg(target_os = "linux")]
+            base: {
+                // SAFETY: lecture du nice du processus, sans effet de bord (errno ignoré : -1 est
+                // aussi un nice valide)
+                unsafe { libc::getpriority(libc::PRIO_PROCESS as _, 0) }
+            },
+            applied: DEFAULT_PRIORITY,
+        }
+    }
+
+    fn apply(&mut self, priority: u8) {
+        if priority == self.applied {
+            return;
+        }
+        self.applied = priority;
+        #[cfg(target_os = "linux")]
+        {
+            let nice = (self.base + 3 * (i32::from(DEFAULT_PRIORITY) - i32::from(priority))).clamp(-20, 19);
+            // SAFETY: change le nice du seul fil appelant (son tid) ; un refus (EACCES) est ignoré
+            unsafe {
+                let tid = libc::gettid();
+                libc::setpriority(libc::PRIO_PROCESS as _, tid as libc::id_t, nice);
+            }
+        }
+    }
+}
+
 fn native_loop(mut vm: Box<Vm>, link: Arc<Link>, limit: Option<u64>) {
+    let mut nice = NativeNice::new();
     let end = loop {
-        let allow = {
+        let (allow, priority) = {
             let mb = link.lock();
             if mb.kill {
                 break None;
             }
-            mb.allow
+            (mb.allow, mb.priority)
         };
+        nice.apply(priority);
         if allow == Some(0) {
             // en pause : attend un nouveau budget ou l'arrêt
             vm.notifier.wait(None);
