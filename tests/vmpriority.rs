@@ -297,3 +297,56 @@ fn message_round_trips_by_placement() {
         eprintln!("[{opts}] aller-retour : {us:.1} µs");
     }
 }
+
+/// File déterministe (plan des conteneurs unifiés, étape 2) : mêmes parts que les enfants green,
+/// déterministe (interprété = JIT), horloge virtuelle de l'arbre.
+#[test]
+fn the_deterministic_queue_shares_like_green() {
+    let g = counts("det", "det", 20_000, true, false);
+    assert_eq!(g, counts("det", "det", 20_000, true, true), "det : interprété / JIT");
+    eprintln!("det : {g:?} part de A {:.3}", share(g));
+    assert!((share(g) - 0.5).abs() < 0.02, "det : {g:?}");
+    for (pa, pb, ratio) in [(9, 5, 16.0), (6, 5, 2.0), (5, 1, 16.0), (5, 5, 1.0)] {
+        let (a, b) = (format!("det priority={pa}"), format!("det priority={pb}"));
+        let c = counts(&a, &b, 400_000, true, false);
+        assert_eq!(c, counts(&a, &b, 400_000, true, true), "det {pa}/{pb} : interprété / JIT");
+        let r = c.0 as f64 / c.1.max(1) as f64;
+        eprintln!("det {pa}/{pb} : {c:?} rapport {r:.2} (attendu {ratio})");
+        assert!((r / ratio - 1.0).abs() < 0.1, "det {pa}/{pb} : {c:?} rapport {r:.2}");
+    }
+    let timed = "(let ((c 0) (end (+ (clock) 100000))) (while (< (clock) end) (set! c (+ c 1))) (recv-int 0) (send-int 0 c))";
+    let t = counts_both("det priority=9", timed, "det", timed, 300_000, true, false);
+    let r = t.0 as f64 / t.1.max(1) as f64;
+    eprintln!("det 9/5 jusqu'à une échéance : {t:?} rapport {r:.2}");
+    assert!((r / 16.0 - 1.0).abs() < 0.25, "det, échéance : {t:?}");
+    let sleeper = "(begin (recv-int 0) (send-int 0 0))";
+    let lo = counts_with("det priority=1", "det priority=9", sleeper, 100_000, true, false);
+    let hi = counts_with("det priority=9", "det priority=1", sleeper, 100_000, true, false);
+    eprintln!("det seul prêt : priorité 1 {lo:?}, priorité 9 {hi:?}");
+    assert_eq!(lo.0, hi.0, "det, seul prêt");
+    let late = counts_with("det", "det", "(begin (idle 200000) (count-until-asked))", 400_000, true, false);
+    let r = late.0 as f64 / late.1 as f64;
+    eprintln!("det dormeur : {late:?} rapport {r:.2}");
+    assert!((r / 3.0 - 1.0).abs() < 0.1, "det, dormeur : {late:?}");
+    // sous-arbre : 20 petits-enfants dans la même file que leur grand-parent
+    let family = "(let ((ids (malloc 160)) (i 0) (child 0))
+  (while (< i 20)
+    (let ((k (vm-spawn-with \"det\")))
+      (if (= k 0) (begin (set! child 1) (set! i 20)) (begin (store (+ ids (* 8 i)) k) (set! i (+ i 1))))))
+  (if child (count-until-asked)
+      (let ((c 0) (j 0) (t 0))
+        (while (< (vm-recv 0) 0) (set! c (+ c 1)))
+        (while (< j 20) (send-int (load (+ ids (* 8 j))) 0) (set! j (+ j 1)))
+        (set! j 0)
+        (while (< j 20) (set! t (+ t (recv-int (load (+ ids (* 8 j)))))) (set! j (+ j 1)))
+        (send-int 0 (+ c t)))))";
+    let h = counts_both("det", family, "det", "(count-until-asked)", 400_000, true, false);
+    assert_eq!(
+        h,
+        counts_both("det", family, "det", "(count-until-asked)", 400_000, true, true),
+        "det sous-arbre : interprété / JIT"
+    );
+    let r = h.0 as f64 / h.1.max(1) as f64;
+    eprintln!("det sous-arbre de 21 VM / 1 : {h:?} rapport {r:.2}");
+    assert!((r - 1.0).abs() < 0.15, "det, sous-arbre : {h:?}");
+}

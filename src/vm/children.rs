@@ -96,6 +96,8 @@ enum Kind {
     Green,
     Native,
     Pool,
+    /// Tâche de la file déterministe de l'arbre, servie par la racine.
+    Det,
 }
 
 /// Priorité d'un enfant qui n'en demande pas, et bornes (`priority=N`, `fs::VM_PRIORITY`).
@@ -131,13 +133,15 @@ fn priority_word(words: &[&str]) -> Result<Option<u8>, i64> {
 /// Placement des mots de `VM_SPAWN` (`native` et `pool` ensemble : `-EINVAL`) ; `nonative`
 /// refuse les deux placements à fils système (`-EPERM`).
 fn placement(vm: &Vm, words: &[&str]) -> Result<Kind, i64> {
-    let kind = match (words.contains(&"native"), words.contains(&"pool")) {
-        (true, true) => return Err(-fs::EINVAL),
-        (true, false) => Kind::Native,
-        (false, true) => Kind::Pool,
-        (false, false) => Kind::Green,
+    let picked = [words.contains(&"native"), words.contains(&"pool"), words.contains(&"det")];
+    let kind = match picked {
+        [false, false, false] => Kind::Green,
+        [true, false, false] => Kind::Native,
+        [false, true, false] => Kind::Pool,
+        [false, false, true] => Kind::Det,
+        _ => return Err(-fs::EINVAL),
     };
-    if vm.deny_spawn || (kind != Kind::Green && vm.deny_native) {
+    if vm.deny_spawn || (matches!(kind, Kind::Native | Kind::Pool) && vm.deny_native) {
         return Err(-fs::EPERM);
     }
     Ok(kind)
@@ -407,7 +411,11 @@ impl Vm {
     /// A un enfant natif (ou du groupe de fils) vivant : son temps est réel, l'arbre ne fait pas
     /// sauter le sien.
     fn has_native_child(&self) -> bool {
-        self.children.values().any(|c| !matches!(c.place, Place::Green(_)) && c.active())
+        self.children.values().any(|c| match &c.place {
+            Place::Green(_) => false,
+            Place::Pool(t) if t.is_det() => false,
+            _ => c.active(),
+        })
     }
 
     /// Lève le vecteur `n` (VM arrêtée entre deux tranches : compte à rebours réarmé).
@@ -535,8 +543,11 @@ impl Vm {
         // son réveil le remet dans la file
         if kind == Kind::Green {
             child.notifier = Notifier::sharing(&self.notifier);
-            // ses enfants du groupe de fils sont comptés avec les nôtres
+            // ses enfants du groupe de fils sont comptés avec les nôtres ; ceux de la file
+            // déterministe vont dans celle de notre arbre
             child.pool_parent = Some(self.own_pool_group());
+            child.det_pool = self.det_pool.clone();
+            child.det_group = None;
         }
         let link = Arc::new(Link {
             mb: Mutex::new(Mailbox {
@@ -572,7 +583,11 @@ impl Vm {
             }
             Kind::Pool => {
                 let parent = self.own_pool_group();
-                Place::Pool(super::pool::submit(child, link.clone(), limit, parent, priority))
+                Place::Pool(super::pool::submit(child, link.clone(), limit, parent, priority, None))
+            }
+            Kind::Det => {
+                let (dp, parent) = self.own_det_group();
+                Place::Pool(super::pool::submit(child, link.clone(), limit, parent, priority, Some(dp)))
             }
             Kind::Green => Place::Green(child),
         };
@@ -685,6 +700,22 @@ impl Vm {
             self.pool_group = Some(super::pool::Group::new(self.pool_parent.clone(), DEFAULT_PRIORITY));
         }
         self.pool_group.clone().expect("groupe posé")
+    }
+
+    /// File déterministe de notre arbre (créée au premier besoin : nous la servons alors) et groupe
+    /// de nos enfants dans cette file.
+    fn own_det_group(&mut self) -> (Arc<super::pool::Pool>, Arc<super::pool::Group>) {
+        if self.det_pool.is_none() {
+            self.det_pool = Some(super::pool::new_det(self.notifier.clone()));
+            self.det_root = true;
+        }
+        if self.det_group.is_none() {
+            self.det_group = Some(super::pool::Group::new(None, DEFAULT_PRIORITY));
+        }
+        (
+            self.det_pool.clone().expect("file posée"),
+            self.det_group.clone().expect("groupe posé"),
+        )
     }
 
     /// `VM_PRIORITY numéro [p]` : priorité de l'enfant (0 = la sienne, en lecture seulement) ;
@@ -987,7 +1018,16 @@ impl Vm {
                 notify = true;
             }
         }
-        let total = own + subtrees.iter().map(|s| s.1).sum::<u64>();
+        let mut total = own + subtrees.iter().map(|s| s.1).sum::<u64>();
+        // file déterministe de l'arbre : servie ici, après la racine et ses enfants green
+        if self.det_root
+            && let Some(dp) = self.det_pool.clone()
+        {
+            super::pool::det_add(&dp, total);
+            let (n, a) = super::pool::det_round(&dp, budget);
+            active |= a;
+            total += n;
+        }
         if self.virtual_clock && total > own {
             self.foreign += total - own;
             for (id, n) in subtrees {
@@ -1011,6 +1051,10 @@ impl Vm {
     }
 
     /// Instructions faites ailleurs dans l'arbre : le temps virtuel de ce sous-arbre avance d'autant.
+    pub(crate) fn add_foreign_tree(&mut self, n: u64) {
+        self.add_foreign(n);
+    }
+
     fn add_foreign(&mut self, n: u64) {
         self.foreign += n;
         for c in self.children.values_mut() {
@@ -1030,15 +1074,37 @@ impl Vm {
                 Place::Green(vm) => !c.active() || vm.tree_virtually_parked(),
                 Place::Native(_) | Place::Pool(_) => true,
             })
+            && self.det_all(|vm, counts, parked| !counts || (parked && vm.tree_virtually_parked()))
     }
 
-    /// Plus petite échéance virtuelle (µs) des VM garées de l'arbre green.
+    /// Racine d'une file déterministe : `f` vrai pour chaque tâche (VM, compte pour l'attente,
+    /// garée) ; vrai sinon.
+    fn det_all(&self, mut f: impl FnMut(&mut Vm, bool, bool) -> bool) -> bool {
+        let Some(dp) = self.det_pool.as_ref().filter(|_| self.det_root) else {
+            return true;
+        };
+        let mut all = true;
+        super::pool::det_each(dp, |vm, counts, parked| all &= f(vm, counts, parked));
+        all
+    }
+
+    /// Plus petite échéance virtuelle (µs) des VM garées de l'arbre (green et file déterministe).
     pub(crate) fn tree_virtual_remaining(&self) -> Option<u64> {
         let own = if self.park.is_some() { self.park_vremaining } else { None };
-        self.green_children().filter_map(|vm| vm.tree_virtual_remaining()).chain(own).min()
+        let mut m = self.green_children().filter_map(|vm| vm.tree_virtual_remaining()).chain(own).min();
+        self.det_all(|vm, counts, parked| {
+            if counts
+                && parked
+                && let Some(r) = vm.tree_virtual_remaining()
+            {
+                m = Some(m.map_or(r, |x| x.min(r)));
+            }
+            true
+        });
+        m
     }
 
-    /// Le temps virtuel de toutes les VM de l'arbre green avance de `us`.
+    /// Le temps virtuel de toutes les VM de l'arbre avance de `us`.
     pub(crate) fn advance_virtual(&mut self, us: u64) {
         self.vclock += us;
         for c in self.children.values_mut() {
@@ -1048,12 +1114,26 @@ impl Vm {
                 vm.advance_virtual(us);
             }
         }
+        self.det_all(|vm, _, _| {
+            vm.advance_virtual(us);
+            true
+        });
     }
 
-    /// Plus proche réveil réel prévu dans l'arbre green.
+    /// Plus proche réveil réel prévu dans l'arbre.
     pub(crate) fn tree_timeout(&self) -> Option<Instant> {
         let own = if self.park.is_some() { self.park_until } else { None };
-        self.green_children().filter_map(|vm| vm.tree_timeout()).chain(own).min()
+        let mut m = self.green_children().filter_map(|vm| vm.tree_timeout()).chain(own).min();
+        self.det_all(|vm, counts, parked| {
+            if counts
+                && parked
+                && let Some(r) = vm.tree_timeout()
+            {
+                m = Some(m.map_or(r, |x| x.min(r)));
+            }
+            true
+        });
+        m
     }
 
     /// L'arbre attend sans échéance ni source réelle : plus rien ne peut arriver (pas de parent

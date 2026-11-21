@@ -18,6 +18,12 @@
 //! de chaque niveau ; une tranche est comptée à la tâche et à chacun de ses groupes ancêtres (×16 /
 //! poids). Un conteneur qui crée 100 enfants partage sa part avec eux : il n'en obtient pas 100.
 //!
+//! **File déterministe** (`new_det`, placement `det` de `fs::VM_SPAWN`) : même tâches, mêmes groupes,
+//! mais une file par arbre, sans fil : la VM racine la sert elle-même à chacun de ses tours
+//! (`det_round`) — ordre fixe, temps virtuel de l'arbre (`det_seen` : chaque VM reçoit avant sa
+//! tranche les instructions faites ailleurs dans l'arbre). Les attentes ne décident rien seules :
+//! c'est la racine qui fait sauter le temps de tout l'arbre quand tout attend.
+//!
 //! États d'une tâche (sous le verrou du groupe) : garée (ni en file ni en cours), en file, en
 //! cours, en cours et réveillée (elle repart au lieu de se garer), morte. Invariant : garée ou en
 //! file ⇒ la VM est dans `Task::vm`.
@@ -59,6 +65,20 @@ pub(crate) struct Task {
     vwait: Mutex<Option<(Instant, u64)>>,
     /// Son groupe : sa propre part et celles de ses enfants du groupe de fils.
     group: Arc<Group>,
+    /// File déterministe de son arbre (`None` : le groupe de fils du processus).
+    det: Option<Arc<Pool>>,
+}
+
+impl Task {
+    fn pool(&self) -> &Pool {
+        match &self.det {
+            Some(p) => p,
+            None => pool(),
+        }
+    }
+    pub(crate) fn is_det(&self) -> bool {
+        self.det.is_some()
+    }
 }
 
 /// Une entrée d'une file : une tâche (la part « soi » de son groupe) ou le groupe d'une VM.
@@ -147,6 +167,11 @@ struct Inner {
     top: GroupState,
     /// Tâches en file.
     queued: usize,
+    /// File déterministe (aucun fil) : ses tâches dans l'ordre de création, et les instructions
+    /// faites par tout l'arbre.
+    det: bool,
+    list: Vec<Arc<Task>>,
+    total: u64,
     timers: BinaryHeap<Reverse<Timer>>,
     seq: u64,
     slots: Vec<Arc<Slot>>,
@@ -163,8 +188,11 @@ struct Inner {
     relief: u64,
 }
 
-struct Pool {
+pub(crate) struct Pool {
     inner: Mutex<Inner>,
+    /// File déterministe : réveil de la VM racine qui la sert (une tâche réveillée par un autre
+    /// fil, par exemple un enfant natif, doit tirer la racine de son attente).
+    driver: Option<fs::Notifier>,
     /// Travail dans la file (fils), moniteur.
     work: Condvar,
     mon: Condvar,
@@ -206,6 +234,9 @@ fn pool() -> &'static Pool {
             inner: Mutex::new(Inner {
                 top: GroupState::default(),
                 queued: 0,
+                det: false,
+                list: Vec::new(),
+                total: 0,
                 timers: BinaryHeap::new(),
                 seq: 0,
                 slots: Vec::new(),
@@ -218,12 +249,41 @@ fn pool() -> &'static Pool {
                 spawned: 0,
                 relief: 0,
             }),
+            driver: None,
             work: Condvar::new(),
             mon: Condvar::new(),
             t0: Instant::now(),
         };
         let _ = std::thread::Builder::new().name("vm-pool-mon".into()).spawn(monitor);
         p
+    })
+}
+
+/// File déterministe d'un arbre de VM (servie par sa racine, `det_round`).
+pub(crate) fn new_det(driver: fs::Notifier) -> Arc<Pool> {
+    Arc::new(Pool {
+        inner: Mutex::new(Inner {
+            top: GroupState::default(),
+            queued: 0,
+            det: true,
+            list: Vec::new(),
+            total: 0,
+            timers: BinaryHeap::new(),
+            seq: 0,
+            slots: Vec::new(),
+            target: 0,
+            workers: 0,
+            idle: 0,
+            stuck: 0,
+            running: 0,
+            tasks: 0,
+            spawned: 0,
+            relief: 0,
+        }),
+        driver: Some(driver),
+        work: Condvar::new(),
+        mon: Condvar::new(),
+        t0: Instant::now(),
     })
 }
 
@@ -275,7 +335,11 @@ pub(crate) fn blocking<R>(f: impl FnOnce() -> R) -> R {
 }
 
 /// Fils manquants (des VM attendent, aucun fil libre, moins de fils utiles que la taille voulue).
-fn grow(p: &'static Pool, g: &mut Inner) {
+fn grow(_p: &Pool, g: &mut Inner) {
+    if g.det {
+        return;
+    }
+    let p = pool();
     while g.queued > 0 && g.idle == 0 && g.workers - g.stuck < g.target && g.workers < g.target + MAX_RELIEF {
         let slot = Arc::new(Slot {
             since: AtomicU64::new(0),
@@ -306,7 +370,7 @@ fn grow(p: &'static Pool, g: &mut Inner) {
 /// groupe et ses ancêtres dans celles de leurs parents s'ils n'y étaient plus. Une entrée qui
 /// revient (réveil, nouvelle) est remontée au plus vieux temps virtuel servi de sa file moins une
 /// tranche : un dormeur n'accumule pas d'avance.
-fn enqueue(p: &'static Pool, g: &mut Inner, t: Arc<Task>) {
+fn enqueue(p: &Pool, g: &mut Inner, t: Arc<Task>) {
     t.state.store(QUEUED, Ordering::SeqCst);
     g.queued += 1;
     let group = t.group.clone();
@@ -478,20 +542,36 @@ fn charge(g: &mut Inner, t: &Arc<Task>, n: u64) {
 
 /// Réveil d'une tâche : garée → en file ; en cours → elle repartira au lieu de se garer.
 fn wake(t: &Arc<Task>) {
-    let p = pool();
+    let p = t.pool();
     let mut g = p.lock();
     match t.state.load(Ordering::SeqCst) {
         PARKED => enqueue(p, &mut g, t.clone()),
         RUNNING => t.state.store(NOTIFIED, Ordering::SeqCst),
         _ => {}
     }
+    drop(g);
+    if let Some(d) = &p.driver {
+        d.wake();
+    }
 }
 
 /// Nouvelle VM du groupe (elle part tout de suite).
-pub(crate) fn submit(mut vm: Box<Vm>, link: Arc<Link>, limit: Option<u64>, parent: Arc<Group>, priority: u8) -> Arc<Task> {
+pub(crate) fn submit(
+    mut vm: Box<Vm>,
+    link: Arc<Link>,
+    limit: Option<u64>,
+    parent: Arc<Group>,
+    priority: u8,
+    det: Option<Arc<Pool>>,
+) -> Arc<Task> {
     let group = Group::new(Some(parent), priority);
-    // ses propres enfants du groupe de fils partagent sa part
-    vm.pool_group = Some(group.clone());
+    // ses propres enfants (de la même file) partagent sa part
+    if det.is_some() {
+        vm.det_group = Some(group.clone());
+        vm.det_pool = det.clone();
+    } else {
+        vm.pool_group = Some(group.clone());
+    }
     let task = Arc::new_cyclic(|w: &Weak<Task>| {
         let w = w.clone();
         vm.notifier.set_hook(Box::new(move || {
@@ -507,10 +587,18 @@ pub(crate) fn submit(mut vm: Box<Vm>, link: Arc<Link>, limit: Option<u64>, paren
             epoch: AtomicU64::new(0),
             vwait: Mutex::new(None),
             group,
+            det: det.clone(),
         }
     });
-    let p = pool();
+    let p = task.pool();
     let mut g = p.lock();
+    if g.det {
+        g.list.push(task.clone());
+        let total = g.total;
+        if let Some(vm) = task.vm.lock().unwrap_or_else(|e| e.into_inner()).as_mut() {
+            vm.det_seen = total;
+        }
+    }
     // une nouvelle VM part du temps virtuel déjà servi dans la file de son parent
     {
         let base = match &task.group.parent {
@@ -522,6 +610,7 @@ pub(crate) fn submit(mut vm: Box<Vm>, link: Arc<Link>, limit: Option<u64>, paren
     }
     g.tasks += 1;
     enqueue(p, &mut g, task.clone());
+    drop(g);
     task
 }
 
@@ -529,13 +618,14 @@ pub(crate) fn submit(mut vm: Box<Vm>, link: Arc<Link>, limit: Option<u64>, paren
 /// détruite ici ; une tâche en cours l'est par son fil à la fin de sa tranche (sans l'attendre : la
 /// tranche d'un enfant coincé dans un appel bloquant peut être longue, le parent ne l'est pas).
 pub(crate) fn kill(t: &Arc<Task>) {
-    let p = pool();
+    let p = t.pool();
     let mut g = p.lock();
     if matches!(t.state.load(Ordering::SeqCst), PARKED | QUEUED) {
         if t.state.load(Ordering::SeqCst) == QUEUED {
             dequeue(&mut g, t);
         }
         t.state.store(DEAD, Ordering::SeqCst);
+        g.list.retain(|x| !Arc::ptr_eq(x, t));
         drop(g);
         // hors du verrou : la VM détruit ses propres enfants
         let vm = t.vm.lock().unwrap_or_else(|e| e.into_inner()).take();
@@ -723,4 +813,156 @@ impl Task {
     pub(crate) fn set_priority(&self, p: u8) {
         self.group.set_priority(p);
     }
+}
+
+/// Un tour de la file déterministe (fil de la racine) : chaque tâche garée vérifie si elle peut
+/// repartir (sa tranche la réveille, gratuite sinon), puis autant de tranches que de tâches prêtes
+/// au début du tour, chacune à la tâche choisie par le partage pondéré. Rend les instructions
+/// faites et si quelque chose a avancé.
+pub(crate) fn det_round(p: &Pool, budget: u64) -> (u64, bool) {
+    let parked: Vec<Arc<Task>> = {
+        let mut g = p.lock();
+        g.list.retain(|t| t.state.load(Ordering::SeqCst) != DEAD);
+        g.list
+            .iter()
+            .filter(|t| t.state.load(Ordering::SeqCst) == PARKED)
+            .cloned()
+            .collect()
+    };
+    let mut executed = 0;
+    let mut active = false;
+    for t in parked {
+        {
+            // sous le verrou : un réveil venu d'un autre fil la mettrait sinon aussi dans la file
+            let _g = p.lock();
+            if t.state.load(Ordering::SeqCst) != PARKED {
+                continue;
+            }
+            t.state.store(RUNNING, Ordering::SeqCst);
+        }
+        let (n, a) = run_det(p, &t, budget);
+        executed += n;
+        active |= a;
+    }
+    let k = p.lock().queued;
+    for _ in 0..k {
+        let t = {
+            let mut g = p.lock();
+            let Some(t) = pick(&mut g) else { break };
+            t.state.store(RUNNING, Ordering::SeqCst);
+            t
+        };
+        let (n, a) = run_det(p, &t, budget);
+        executed += n;
+        active |= a;
+    }
+    (executed, active)
+}
+
+/// Instructions faites par l'arbre hors de la file (la racine et ses enfants green).
+pub(crate) fn det_add(p: &Pool, n: u64) {
+    p.lock().total += n;
+}
+
+/// Pour chaque tâche vivante de la file déterministe qui n'est pas en cours : sa VM, et si elle
+/// compte pour l'attente de l'arbre (vivante, pas en pause), garée ou non.
+pub(crate) fn det_each(p: &Pool, mut f: impl FnMut(&mut Vm, bool, bool)) {
+    let list: Vec<Arc<Task>> = p.lock().list.clone();
+    for t in list {
+        let state = t.state.load(Ordering::SeqCst);
+        if state == DEAD || state == RUNNING || state == NOTIFIED {
+            continue;
+        }
+        let counts = {
+            let mb = t.link.lock();
+            mb.state == ChildState::Alive && !mb.kill && mb.allow != Some(0)
+        };
+        let mut guard = t.vm.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(vm) = guard.as_mut() {
+            f(vm, counts, state == PARKED);
+        }
+    }
+}
+
+/// Une tranche d'une tâche de la file déterministe (état `RUNNING`).
+fn run_det(p: &Pool, t: &Arc<Task>, budget: u64) -> (u64, bool) {
+    let mut vm =
+        t.vm.lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .take()
+            .expect("VM de la file absente");
+    // temps virtuel : les instructions faites ailleurs dans l'arbre depuis sa dernière tranche
+    let total = p.lock().total;
+    vm.add_foreign_tree(total - vm.det_seen);
+    let (kill, allow) = {
+        let mut mb = t.link.lock();
+        mb.parked = false;
+        (mb.kill, mb.allow)
+    };
+    let mut executed = 0;
+    let mut after = if kill {
+        After::End(None)
+    } else if allow == Some(0) {
+        After::Park(None)
+    } else if t.limit.is_some_and(|l| vm.instructions() > l) {
+        After::End(Some(ChildState::Failed(LIMIT_MESSAGE.into())))
+    } else {
+        let before = vm.instructions();
+        let sent = t.link.lock().outbox.len();
+        let r = vm.run_slice_counted(allow.map_or(budget, |a| a.min(budget)));
+        if consume(&t.link, vm.instructions() - before) {
+            t.link.to_parent.notify(fs::JOBS_VECTOR);
+        }
+        executed = r.as_ref().map_or(vm.instructions() - before, |x| x.1);
+        {
+            let mut g = p.lock();
+            charge(&mut g, t, executed);
+            g.total += executed;
+            vm.det_seen = g.total;
+        }
+        let progressed = t.link.lock().outbox.len() > sent;
+        match r.map(|x| x.0) {
+            Ok(Status::Halted) => After::End(Some(ChildState::Halted)),
+            Err(e) => After::End(Some(ChildState::Failed(super::children::failure_message(&vm, &e)))),
+            Ok(Status::Parked) if !progressed => After::Park(None),
+            Ok(_) => After::Requeue,
+        }
+    };
+    if !matches!(after, After::End(_)) && t.link.lock().kill {
+        after = After::End(None);
+    }
+    let active = !matches!(after, After::Park(_));
+    if !matches!(after, After::End(_)) {
+        vm.det_seen = p.lock().total;
+    }
+    match after {
+        After::End(state) => {
+            if let Some(s) = state {
+                set_state(&t.link, s);
+                t.link.to_parent.notify(fs::JOBS_VECTOR);
+            }
+            t.state.store(DEAD, Ordering::SeqCst);
+            p.lock().list.retain(|x| !Arc::ptr_eq(x, t));
+            // hors du verrou : la VM détruit ses propres enfants
+            drop(vm);
+        }
+        After::Requeue => {
+            *t.vm.lock().unwrap_or_else(|e| e.into_inner()) = Some(vm);
+            let mut g = p.lock();
+            enqueue(p, &mut g, t.clone());
+        }
+        After::Park(_) => {
+            *t.vm.lock().unwrap_or_else(|e| e.into_inner()) = Some(vm);
+            t.link.lock().parked = true;
+            let mut g = p.lock();
+            if t.state.load(Ordering::SeqCst) == NOTIFIED {
+                enqueue(p, &mut g, t.clone());
+                drop(g);
+                t.link.lock().parked = false;
+            } else {
+                t.state.store(PARKED, Ordering::SeqCst);
+            }
+        }
+    }
+    (executed, active)
 }

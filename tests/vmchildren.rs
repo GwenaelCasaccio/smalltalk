@@ -21,6 +21,10 @@ const LIB: &str = r#"
   (let ((b (sb-new)))
     (sb-puts! b "native ") (sb-uint! b (heap-end)) (sb-putc! b 32) (sb-uint! b (heap-end))
     (sys 76 (sb-str b) (sb-len b) 0 0)))
+(define (vm-spawn-det)
+  (let ((b (sb-new)))
+    (sb-puts! b "det ") (sb-uint! b (heap-end)) (sb-putc! b 32) (sb-uint! b (heap-end))
+    (sys 76 (sb-str b) (sb-len b) 0 0)))
 (define (vm-spawn-pool)
   (let ((b (sb-new)))
     (sb-puts! b "pool ") (sb-uint! b (heap-end)) (sb-putc! b 32) (sb-uint! b (heap-end))
@@ -81,7 +85,9 @@ fn ran(src: &str, jit: bool, virtual_clock: bool) -> Ran {
     }
 }
 
-/// Même programme interprété et sous le JIT : mêmes sorties et même compte d'instructions.
+/// Même programme interprété et sous le JIT : mêmes sorties et même compte d'instructions ; puis
+/// les enfants dans la file déterministe de l'arbre (`det`) : mêmes sorties qu'en green, et
+/// interprété = JIT.
 fn check(src: &str, virtual_clock: bool) -> Vec<i64> {
     let a = ran(src, false, virtual_clock);
     let b = ran(src, true, virtual_clock);
@@ -89,6 +95,14 @@ fn check(src: &str, virtual_clock: bool) -> Vec<i64> {
     assert_eq!(b.result, Ok(()), "JIT");
     assert_eq!(a.out, b.out, "sorties : interprété / JIT");
     assert_eq!(a.instructions, b.instructions, "instructions : interprété / JIT");
+    let det = src.replace("(vm-spawn)", "(vm-spawn-det)");
+    let c = ran(&det, false, virtual_clock);
+    let d = ran(&det, true, virtual_clock);
+    assert_eq!(c.result, Ok(()), "det, interprété");
+    assert_eq!(d.result, Ok(()), "det, JIT");
+    assert_eq!(c.out, a.out, "sorties : det / green");
+    assert_eq!(c.out, d.out, "sorties det : interprété / JIT");
+    assert_eq!(c.instructions, d.instructions, "instructions det : interprété / JIT");
     a.out
 }
 
@@ -259,7 +273,7 @@ fn spawn_refuses_bad_zones() {
 /// pas comparés.
 fn check_native(src: &str) -> Vec<i64> {
     let green = check(src, false);
-    for place in ["(vm-spawn-native)", "(vm-spawn-pool)"] {
+    for place in ["(vm-spawn-native)", "(vm-spawn-pool)", "(vm-spawn-det)"] {
         let other = src.replace("(vm-spawn)", place);
         for jit in [false, true] {
             let r = ran(&other, jit, false);
@@ -309,6 +323,10 @@ fn placements_can_be_mixed_in_a_tree() {
         ("(vm-spawn)", "(vm-spawn-pool)", "(vm-spawn-native)"),
         ("(vm-spawn-pool)", "(vm-spawn-pool)", "(vm-spawn-pool)"),
         ("(vm-spawn-native)", "(vm-spawn-pool)", "(vm-spawn)"),
+        ("(vm-spawn-det)", "(vm-spawn-det)", "(vm-spawn-det)"),
+        ("(vm-spawn-det)", "(vm-spawn)", "(vm-spawn-det)"),
+        ("(vm-spawn-det)", "(vm-spawn-native)", "(vm-spawn-det)"),
+        ("(vm-spawn-pool)", "(vm-spawn-det)", "(vm-spawn)"),
     ] {
         let src = format!(
             "(define id {a})
@@ -330,7 +348,7 @@ fn placements_can_be_mixed_in_a_tree() {
 
 #[test]
 fn a_native_child_that_loops_forever_can_be_killed() {
-    for place in ["(vm-spawn-native)", "(vm-spawn-pool)"] {
+    for place in ["(vm-spawn-native)", "(vm-spawn-pool)", "(vm-spawn-det)"] {
         a_child_that_loops_forever_can_be_killed(place);
     }
 }
@@ -392,7 +410,7 @@ fn spawn_options_limit_and_withhold_capabilities() {
         )
     };
     // budget d'instructions : l'enfant qui boucle meurt
-    for place in ["", "native ", "pool "] {
+    for place in ["", "native ", "pool ", "det "] {
         let out = check_outputs(&format!(
             "{}
 (if (= id 0) (while 1 0) (begin (while (= (& (vm-state id) 1) 1) (idle 1000)) (print (vm-state id))))",
@@ -456,6 +474,9 @@ fn killing_a_middle_node_destroys_its_whole_subtree() {
         ("(vm-spawn-pool)", "(vm-spawn-native)"),
         ("(vm-spawn-native)", "(vm-spawn-pool)"),
         ("(vm-spawn)", "(vm-spawn-pool)"),
+        ("(vm-spawn-det)", "(vm-spawn-det)"),
+        ("(vm-spawn-det)", "(vm-spawn-native)"),
+        ("(vm-spawn-pool)", "(vm-spawn-det)"),
     ] {
         let r = ran(
             &format!(
@@ -479,7 +500,7 @@ fn twenty_levels_of_nesting() {
     let src = "(define (level n)
   (if (= n 0)
       0
-      (let ((id (cond ((= (mod n 3) 0) (vm-spawn)) ((= (mod n 3) 1) (vm-spawn-native)) (1 (vm-spawn-pool)))))
+      (let ((id (cond ((= (mod n 4) 0) (vm-spawn)) ((= (mod n 4) 1) (vm-spawn-native)) ((= (mod n 4) 2) (vm-spawn-det)) (1 (vm-spawn-pool)))))
         (if (= id 0)
             (begin (send-int 0 (level (- n 1))) 0)
             (+ 1 (recv-int id))))))
@@ -508,7 +529,7 @@ fn a_budget_pauses_a_child_exactly_and_it_resumes() {
       (print (vm-recv id))
       (budget id \"-\")
       (print (recv-int id))))";
-    for place in ["(vm-spawn)", "(vm-spawn-native)", "(vm-spawn-pool)"] {
+    for place in ["(vm-spawn)", "(vm-spawn-native)", "(vm-spawn-pool)", "(vm-spawn-det)"] {
         let out = check_outputs(&src.replace("(vm-spawn)", place));
         // budget accepté, en pause (32) et vivant (1), rien reçu (-11), puis la somme
         assert_eq!(out, vec![0, 33, -11, 4999950000], "{place}");

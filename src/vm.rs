@@ -161,6 +161,13 @@ pub struct Vm {
     /// racine : au sommet ; enfant green : sous le groupe de son parent).
     pub(crate) pool_group: Option<std::sync::Arc<pool::Group>>,
     pub(crate) pool_parent: Option<std::sync::Arc<pool::Group>>,
+    /// File déterministe de l'arbre (`pool::new_det`, placement `det`) : celle que sert cette VM
+    /// (`det_root`) ou celle de son arbre ; groupe de ses enfants dans cette file ; instructions de
+    /// l'arbre déjà reçues dans son horloge virtuelle (`pool::run_det`).
+    pub(crate) det_pool: Option<std::sync::Arc<pool::Pool>>,
+    pub(crate) det_group: Option<std::sync::Arc<pool::Group>>,
+    pub(crate) det_root: bool,
+    pub(crate) det_seen: u64,
     link: Option<std::sync::Arc<children::Link>>,
     /// Capacités retirées par un parent (`nospawn`, `nonative`), héritées par les descendants.
     deny_spawn: bool,
@@ -301,6 +308,10 @@ impl Vm {
             child_vmin: 0,
             pool_group: None,
             pool_parent: None,
+            det_pool: None,
+            det_group: None,
+            det_root: false,
+            det_seen: 0,
             link: None,
             deny_spawn: false,
             deny_native: false,

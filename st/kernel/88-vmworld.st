@@ -202,7 +202,8 @@ Object subclass: VmWorld [
     id := n. options := o. source := src.
     placement := (o substrings includes: 'native')
       ifTrue: [#native]
-      ifFalse: [(o substrings includes: 'pool') ifTrue: [#pool] ifFalse: [#green]].
+      ifFalse: [(o substrings includes: 'pool') ifTrue: [#pool] ifFalse: [
+        (o substrings includes: 'det') ifTrue: [#det] ifFalse: [#green]]].
     lock := Semaphore forMutualExclusion. lastOutput := ''. pending := ''.
     suspended := false. reason := #budget. truncated := false. sealed := false.
     timeLimit := 0. outputLimit := 0. resultLimit := 0. sourceLimit := 0. lispQuota := 0

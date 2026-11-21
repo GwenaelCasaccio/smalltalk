@@ -51,15 +51,15 @@ Eval [
   w priority: 1. s sliceBudget printNl.
   w priority: 5. s sliceBudget printNl.
   "limite de temps de 300 ms pour toute l'évaluation : chaque lancement ou reprise rend la main
-   après 100 ms (maxMs) ; la troisième atteint la limite, la quatrième est refusée"
+   après 100 ms (maxMs) ; les reprises finissent par atteindre la limite (le temps des autres
+   processus de l'hôte entre deux tranches ne compte pas), la suivante est refusée"
   WorldSession maxMs: 100.
   w timeLimit: 300.
   r := s run: '[true] whileTrue'.
   {r isSuspended. w suspendReason} printNl.
-  r := s resume.
-  {r isSuspended. w suspendReason. s isOutOfTime} printNl.
-  r := s resume.
-  {r isSuspended. w suspendReason. s isOutOfTime. s elapsed between: 300 and: 360} printNl.
+  c := 0.
+  [r isSuspended and: [w suspendReason == #budget and: [c < 20]]] whileTrue: [r := s resume. c := c + 1].
+  {r isSuspended. w suspendReason. s isOutOfTime. s elapsed between: 300 and: 360. c between: 2 and: 6} printNl.
   r := s resume.
   {r isError. r text} printNl.
   "une nouvelle évaluation repart avec toute la limite"

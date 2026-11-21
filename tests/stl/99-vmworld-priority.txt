@@ -15,8 +15,7 @@
 18750
 300000
 (true #budget )
-(true #budget false )
-(true #time true true )
+(true #time true true true )
 (true 'temps dépassé : limite de 300 ms pour l'évaluation (reprises comprises)' )
 '7'
 true
