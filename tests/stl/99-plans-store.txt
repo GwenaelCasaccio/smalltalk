@@ -1,0 +1,47 @@
+0
+1
+true
+1
+1
+false
+true
+'Projet'
+true
+(#todo #doing )
+(#todo #doing #done #cancelled )
+true
+nil
+1
+'db: write outside a transaction'
+'écrire le plan'
+'écrire le plan (v2)'
+1
+false
+true
+true
+0
+2
+true
+'Importé'
+false
+false
+('Importé' )
+('/fichiers/b.st' )
+2
+true
+'plan://travail/1#3'
+true
+false
+false
+('travail' 1 3 )
+true
+true
+nil
+nil
+nil
+true
+'nœud hors des plans de la base travail'
+nil
+'plan absent de la base travail : z'
+'pas un plan : 3'
+'fin'

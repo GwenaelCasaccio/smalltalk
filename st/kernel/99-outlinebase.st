@@ -103,6 +103,99 @@ Object subclass: PlanBase [
     db transaction: [(db at: #meta) at: #name put: n].
     ^n
   ]
+
+  "--- plans (étape 2). Toute modification d'un plan rangé passe par une transaction de la session
+   du processus (db transaction: [ … ]) ; les identifiants de tous ses nœuds sont attribués à
+   l'ajout (OutlineNode>>id en attribue un au premier besoin : une écriture hors transaction serait
+   refusée)"
+  outlineTable [ self checkOpen. ^db at: #outlines ]
+  "plans rangés, par numéro croissant"
+  outlines [ | t | t := self outlineTable. ^(t keys asArray sort; yourself) collect: [:k | t at: k] ]
+  numbers [ ^self outlineTable keys asArray sort; yourself ]
+  size [ ^self outlineTable size ]
+  outlineAt: aNumber [ ^self outlineTable at: aNumber ifAbsent: [nil] ]
+  "premier plan de ce titre (nil s'il n'y en a pas)"
+  outlineNamed: aString [ ^self outlines detect: [:o | o title = aString] ifNone: [nil] ]
+  "numéro d'un plan de la base (nil s'il n'y est pas)"
+  numberOf: anOutline [
+    self outlineTable keysAndValuesDo: [:k :v | v == anOutline ifTrue: [^k]].
+    ^nil
+  ]
+  includes: anOutline [ ^(self numberOf: anOutline) notNil ]
+  "range un plan (nouveau : il ne doit être dans aucune base) ; rend son numéro"
+  add: anOutline [
+    | k |
+    (anOutline isKindOf: Outline) ifFalse: [^PlanBaseError signal: 'pas un plan : ' , anOutline printString].
+    (self includes: anOutline) ifTrue: [^self numberOf: anOutline].
+    db transaction: [
+      anOutline allDo: [:n | n id].
+      k := db at: #nextOutline.
+      db at: #nextOutline put: k + 1.
+      self outlineTable at: k put: anOutline].
+    ^k
+  ]
+  "retire un plan de la base (ses objets restent dans le journal jusqu'au compactage)"
+  remove: anOutline [
+    | k |
+    k := self numberOf: anOutline.
+    k isNil ifTrue: [^PlanBaseError signal: 'plan absent de la base ' , self name , ' : ' , anOutline title].
+    db transaction: [self outlineTable removeKey: k].
+    ^anOutline
+  ]
+  "copie profonde par le registre de données (rien n'est évalué) ; la confiance est gardée"
+  PlanBase class >> copyOf: anOutline [
+    | c |
+    c := OutlineSandbox build: (OutlineSandbox encodeOutline: anOutline).
+    c trusted: anOutline isTrusted.
+    ^c
+  ]
+  "copie du plan dans une autre base ; rend la copie (rangée)"
+  copy: anOutline to: aPlanBase [
+    | c |
+    (self includes: anOutline) ifFalse: [^PlanBaseError signal: 'plan absent de la base ' , self name , ' : ' , anOutline title].
+    c := PlanBase copyOf: anOutline.
+    aPlanBase add: c.
+    ^c
+  ]
+  "déplacement = copie puis retrait"
+  move: anOutline to: aPlanBase [
+    | c |
+    aPlanBase == self ifTrue: [^anOutline].
+    c := self copy: anOutline to: aPlanBase.
+    self remove: anOutline.
+    ^c
+  ]
+  "importe un fichier de plan (DSL) : lu par le bac à sable (rien du fichier ne s'exécute dans la
+   session), non fiable ; rend le plan rangé"
+  import: aPath [
+    | o |
+    o := Outline load: aPath.
+    o trusted: false.
+    self add: o.
+    ^o
+  ]
+  "importe les plans d'un répertoire (fichiers *.st qui commencent par « Outline title: », triés) ;
+   rend #(plans erreurs) — erreurs : Associations chemin -> message"
+  importDirectory: aDir [
+    | d ok bad |
+    d := Fs absolute: aDir.
+    ok := OrderedCollection new. bad := OrderedCollection new.
+    (((Fs names: d) select: [:n | n endsWith: '.st']) sortedCopyBy: [:a :b | a <= b]) do: [:n | | p |
+      p := d = '/' ifTrue: ['/' , n] ifFalse: [d , '/' , n].
+      (Agenda isOutlineFile: p) ifTrue: [
+        [ok add: (self import: p)] on: Error do: [:e | bad add: p -> e messageText]]].
+    ^Array with: ok asArray with: bad asArray
+  ]
+  "écrit le plan en DSL (export ; relisible par import:)"
+  export: anOutline to: aPath [ anOutline saveTo: aPath. ^aPath ]
+  "adresse d'un nœud pour un lien entre plans : plan://base/numéro#identifiant"
+  addressOf: aNode [
+    | o k |
+    o := aNode outline.
+    k := o isNil ifTrue: [nil] ifFalse: [self numberOf: o].
+    k isNil ifTrue: [^PlanBaseError signal: 'nœud hors des plans de la base ' , self name].
+    ^'plan://' , self name , '/' , k printString , '#' , aNode rawId printString
+  ]
   printOn: aStream [ aStream nextPutAll: 'PlanBase('; nextPutAll: (self isOpen ifTrue: [self name ifNil: ['?']] ifFalse: ['fermée']); nextPutAll: ', '; nextPutAll: directory; nextPut: $) ]
 ]
 
@@ -241,4 +334,39 @@ Object subclass: PlanBases [
   "ferme toutes les bases ouvertes (fin de session, tests)"
   closeAll [ PlanBase openBases values do: [:b | b close] ]
   printOn: aStream [ aStream nextPutAll: 'PlanBases('; print: entries size; nextPutAll: ' bases)' ]
+]
+
+"--- liens entre plans (étape 2) : cible « plan://base/numéro#identifiant » (String ; la base est
+ cherchée par son nom dans le registre) ; un lien de fichier reste un chemin"
+Link class extend [
+  "lien vers un nœud d'un plan rangé dans une base"
+  toNode: aNode inBase: aPlanBase label: aString [ ^self label: aString target: (aPlanBase addressOf: aNode) ]
+  "#(base numéro identifiant) d'une adresse plan://…, ou nil"
+  parsePlanAddress: aString [
+    | rest i j base num id |
+    (aString isString and: [aString startsWith: 'plan://']) ifFalse: [^nil].
+    rest := aString copyFrom: 8 to: aString size.
+    i := rest indexOf: $/.
+    j := rest indexOf: $#.
+    (i > 1 and: [j > (i + 1)]) ifFalse: [^nil].
+    base := rest copyFrom: 1 to: i - 1.
+    num := Integer readFrom: (rest copyFrom: i + 1 to: j - 1) radix: 10.
+    id := Integer readFrom: (rest copyFrom: j + 1 to: rest size) radix: 10.
+    (num isNil or: [id isNil]) ifTrue: [^nil].
+    ^Array with: base with: num with: id
+  ]
+]
+Link extend [
+  isPlanLink [ ^(Link parsePlanAddress: target) notNil ]
+  planAddress [ ^Link parsePlanAddress: target ]
+  "nœud visé par un lien entre plans (nil : base inconnue ou indisponible, plan ou nœud absent)"
+  resolvePlan [
+    | a b o |
+    a := self planAddress.
+    a isNil ifTrue: [^nil].
+    b := [PlanBases named: (a at: 1)] on: PlanBaseError do: [:e | nil].
+    b isNil ifTrue: [^nil].
+    o := b outlineAt: (a at: 2).
+    ^o isNil ifTrue: [nil] ifFalse: [o nodeWithId: (a at: 3)]
+  ]
 ]

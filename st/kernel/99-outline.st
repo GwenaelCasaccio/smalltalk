@@ -345,7 +345,7 @@ OutlineNode subclass: Link [
   target [ ^target ]
   title [ ^self label ]
   isInternal [ ^target isInteger ]
-  isFile [ ^target isString ]
+  isFile [ ^target isString and: [(target startsWith: 'plan://') not] ]
   "nœud visé (nil si absent ou si le lien vise un fichier)"
   resolve [ | o | o := self outline. ^(self isInternal and: [o notNil]) ifTrue: [o nodeWithId: target] ifFalse: [nil] ]
   isLink [ ^true ]
