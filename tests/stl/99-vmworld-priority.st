@@ -44,7 +44,7 @@ Eval [
   {'6/5 ×10'. r between: 17 and: 23} printNl.
   a kill. b kill.
 
-  "WorldSession : tranche = 300 000 instructions × poids / 16"
+  "WorldSession : tranche = 10 millions d'instructions × poids / 16"
   w := VmWorld new.
   s := WorldSession adopt: w named: 'prio' base: 'clone'.
   w priority: 9. s sliceBudget printNl.

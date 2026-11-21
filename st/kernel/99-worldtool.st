@@ -4,7 +4,7 @@
  (inspection d'un objet du monde par un chemin d'expressions), WorldTool (outil « Conteneurs » du
  bureau : création, état, limites, évaluation, valeurs, erreurs avec leur pile, navigateur, remise à
  zéro). Tout passe par des copies de données : aucun objet du monde n'arrive dans l'hôte. Une
- évaluation tourne par tranches (SliceBudget instructions de la VM à la priorité 5, proportionnel au
+ évaluation tourne par tranches (SliceBudget instructions de la VM à la priorité 5, ≈ 100 ms, proportionnel au
  poids de la priorité du conteneur ; Processor yield entre deux, au plus MaxMs ms par lancement ou
  reprise, puis suspendue : reprendre) ; la limite de temps du conteneur porte sur toute
  l'évaluation, reprises comprises (atteinte : l'évaluation ne se reprend plus) ; une nouvelle évaluation (ou une requête des outils) abandonne
@@ -61,7 +61,11 @@ Object subclass: WorldSession [
   | name world base lock log lastResult evaluations elapsed |
   Sessions := nil.
   Counter := 0.
-  SliceBudget := 300000.
+  "instructions de la VM par tranche à la priorité 5 (≈ 100 ms) : le conteneur tourne dans un
+   autre fil ; entre deux tranches l'hôte reprend la main (temps maximal, limite de temps,
+   interruption) ; des tranches plus petites (300 000 avant) coûtaient à l'hôte autant
+   d'instructions qu'au conteneur"
+  SliceBudget := 10000000.
   MaxMs := 30000.
   LogLimit := 200.
   WorldSession class >> all [ ^Sessions ifNil: [Sessions := OrderedCollection new] ]

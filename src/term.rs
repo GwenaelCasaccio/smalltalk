@@ -131,6 +131,39 @@ pub trait Io: Send {
     fn resume(&mut self) {}
 }
 
+/// Attend (au plus `timeout`) que `input` soit lisible ou que le tube de réveil `wake` (-1 : aucun)
+/// soit écrit. Une entrée prête passe avant le tube de réveil : il est écrit à chaque événement
+/// d'un job ou d'une VM enfant (des centaines de fois par seconde pendant un calcul dans un
+/// conteneur) ; répondre `Signal` faisait dire à `InputReady` qu'aucune touche n'attendait, et le
+/// bureau ne lisait plus rien. Le tube reste plein : l'attente suivante le videra.
+fn poll_input(input: i32, wake: i32, timeout: Option<Duration>) -> Wake {
+    let mut fds = [
+        libc::pollfd {
+            fd: input,
+            events: libc::POLLIN,
+            revents: 0,
+        },
+        libc::pollfd {
+            fd: wake,
+            events: libc::POLLIN,
+            revents: 0,
+        },
+    ];
+    let n = if wake >= 0 { 2 } else { 1 };
+    let ms = timeout.map_or(-1, |t| t.as_micros().div_ceil(1000).min(i32::MAX as u128) as i32);
+    // SAFETY: `n` pollfd valides.
+    let r = unsafe { libc::poll(fds.as_mut_ptr(), n, ms) };
+    if r == 0 {
+        Wake::Timeout
+    } else if r > 0 && fds[0].revents & (libc::POLLIN | libc::POLLHUP) != 0 {
+        Wake::Input
+    } else if r < 0 || (n == 2 && fds[1].revents & libc::POLLIN != 0) {
+        Wake::Signal
+    } else {
+        Wake::Input
+    }
+}
+
 enum Parsed {
     Key(u64, usize),
     /// séquence reconnue mais sans événement (focus, octet invalide…)
@@ -539,30 +572,7 @@ impl Io for StdIo {
         if !self.queue.is_empty() || self.eof || self.decoder.pending() {
             return Wake::Input;
         }
-        let wake = crate::signal::wake_fd();
-        let mut fds = [
-            libc::pollfd {
-                fd: 0,
-                events: libc::POLLIN,
-                revents: 0,
-            },
-            libc::pollfd {
-                fd: wake,
-                events: libc::POLLIN,
-                revents: 0,
-            },
-        ];
-        let n = if wake >= 0 { 2 } else { 1 };
-        let ms = timeout.map_or(-1, |t| t.as_micros().div_ceil(1000).min(i32::MAX as u128) as i32);
-        // SAFETY: `n` pollfd valides.
-        let r = unsafe { libc::poll(fds.as_mut_ptr(), n, ms) };
-        if r == 0 {
-            Wake::Timeout
-        } else if r < 0 || (n == 2 && fds[1].revents & libc::POLLIN != 0) {
-            Wake::Signal
-        } else {
-            Wake::Input
-        }
+        poll_input(0, crate::signal::wake_fd(), timeout)
     }
 
     fn take_key(&mut self, key: u64) -> bool {
@@ -601,6 +611,37 @@ impl Io for StdIo {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn pipe() -> (i32, i32) {
+        let mut fds = [0i32; 2];
+        // SAFETY: tableau de deux descripteurs, rempli par pipe(2).
+        assert_eq!(unsafe { libc::pipe(fds.as_mut_ptr()) }, 0);
+        (fds[0], fds[1])
+    }
+
+    fn put(fd: i32) {
+        // SAFETY: un octet depuis une variable locale vers un descripteur ouvert.
+        assert_eq!(unsafe { libc::write(fd, b"x".as_ptr().cast(), 1) }, 1);
+    }
+
+    #[test]
+    fn ready_input_wins_over_the_wake_pipe() {
+        // une touche et le tube de réveil prêts ensemble : l'entrée d'abord (sinon `InputReady`
+        // dit faux tant que les conteneurs écrivent dans le tube, et le bureau ne lit plus rien)
+        let (inp, inw) = pipe();
+        let (wkp, wkw) = pipe();
+        let zero = Some(Duration::ZERO);
+        assert_eq!(poll_input(inp, wkp, zero), Wake::Timeout);
+        put(wkw);
+        assert_eq!(poll_input(inp, wkp, zero), Wake::Signal);
+        put(inw);
+        assert_eq!(poll_input(inp, wkp, zero), Wake::Input);
+        assert_eq!(poll_input(inp, -1, zero), Wake::Input);
+        for fd in [inp, inw, wkp, wkw] {
+            // SAFETY: descripteurs ouverts par ce test.
+            unsafe { libc::close(fd) };
+        }
+    }
 
     fn k(c: char) -> u64 {
         c as u64

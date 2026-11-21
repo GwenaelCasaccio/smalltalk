@@ -45,7 +45,7 @@ nil
 'valeur invalide : priorite=10'
 (8 0 )
 true
-2400000
+80000000
 nil
 false
 'conteneur 1'

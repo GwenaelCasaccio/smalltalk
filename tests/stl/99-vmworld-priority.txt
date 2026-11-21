@@ -11,9 +11,9 @@
 ('5/5 ×10' true true )
 ('9/5' true )
 ('6/5 ×10' true )
-4800000
-18750
-300000
+160000000
+625000
+10000000
 (true #budget )
 (true #time true true true )
 (true 'temps dépassé : limite de 300 ms pour l'évaluation (reprises comprises)' )
