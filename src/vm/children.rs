@@ -39,6 +39,8 @@ pub(crate) struct Mailbox {
     pub(crate) new_peers: Vec<(u64, Arc<Peer>, usize)>,
     pub(crate) next_peer: u64,
     pub(crate) watchers: Vec<Notifier>,
+    /// Priorité parmi ses frères (`priority=N`, `VM_PRIORITY`) : 1 à 9, `DEFAULT_PRIORITY` par défaut.
+    pub(crate) priority: u8,
 }
 
 /// Lien direct entre deux enfants d'une même VM : une boîte par côté (messages pour lui) et le
@@ -94,6 +96,23 @@ enum Kind {
     Green,
     Native,
     Pool,
+}
+
+/// Priorité d'un enfant qui n'en demande pas, et bornes (`priority=N`, `fs::VM_PRIORITY`).
+pub(crate) const DEFAULT_PRIORITY: u8 = 5;
+pub(crate) const MIN_PRIORITY: u8 = 1;
+pub(crate) const MAX_PRIORITY: u8 = 9;
+
+fn parse_priority(w: &str) -> Option<u8> {
+    w.parse::<u8>().ok().filter(|p| (MIN_PRIORITY..=MAX_PRIORITY).contains(p))
+}
+
+/// `priority=N` parmi les mots de `VM_SPAWN` : `Ok(None)` s'il n'y en a pas, `-EINVAL` hors de 1-9.
+fn priority_word(words: &[&str]) -> Result<Option<u8>, i64> {
+    match words.iter().find_map(|w| w.strip_prefix("priority=")) {
+        None => Ok(None),
+        Some(w) => parse_priority(w).map(Some).ok_or(-fs::EINVAL),
+    }
 }
 
 /// Placement des mots de `VM_SPAWN` (`native` et `pool` ensemble : `-EINVAL`) ; `nonative`
@@ -361,6 +380,10 @@ impl Vm {
             Some(Err(_)) => return -fs::EINVAL,
             None => None,
         };
+        let priority = match priority_word(&words) {
+            Ok(p) => p.unwrap_or(DEFAULT_PRIORITY),
+            Err(e) => return e,
+        };
         let nums: Vec<u64> = args.split_whitespace().filter_map(|w| w.parse().ok()).collect();
         let (Some(&end), Some(&stack_start)) = (nums.first(), nums.get(1)) else {
             return -fs::EINVAL;
@@ -374,7 +397,7 @@ impl Vm {
         let Some(child) = self.copy_for_child(end, stack_start, &skips) else {
             return -fs::EINVAL;
         };
-        self.adopt(child, &words, kind, budget)
+        self.adopt(child, &words, kind, budget, priority)
     }
 
     /// `VM_SPAWN from=ID` : copie de l'enfant green ID qui attend (garé ou en pause).
@@ -383,6 +406,11 @@ impl Vm {
             Ok(k) => k,
             Err(e) => return e,
         };
+        let asked = match priority_word(words) {
+            Ok(p) => p,
+            Err(e) => return e,
+        };
+        let priority;
         let child = match self.children.get(&src) {
             Some(Child {
                 place: Place::Green(vm),
@@ -393,6 +421,8 @@ impl Vm {
                 if !waiting {
                     return -fs::EINVAL;
                 }
+                // une copie garde la priorité de sa source, sauf `priority=N`
+                priority = asked.unwrap_or(link.lock().priority);
                 // toute la mémoire écrite jusqu'au sommet de sa pile (pages nulles sautées)
                 match clone_vm(vm, &[(0, vm.sp * 8)], false) {
                     Some(c) => c,
@@ -401,7 +431,7 @@ impl Vm {
             }
             _ => return -fs::ESRCH,
         };
-        self.adopt(child, words, kind, None)
+        self.adopt(child, words, kind, None, priority)
     }
 
     /// `VM_SPAWN fresh` : VM neuve, même code (ajouts et remplacements compris), mémoire vide,
@@ -410,6 +440,10 @@ impl Vm {
         let words: Vec<&str> = args.split_whitespace().collect();
         let kind = match placement(self, &words) {
             Ok(k) => k,
+            Err(e) => return e,
+        };
+        let priority = match priority_word(&words) {
+            Ok(p) => p.unwrap_or(DEFAULT_PRIORITY),
             Err(e) => return e,
         };
         let Ok(mut child) = Vm::with_memory(self.code.clone(), self.mem.len()) else {
@@ -433,11 +467,11 @@ impl Vm {
             child
         });
         child.set_if(false);
-        self.adopt(child, &words, kind, None)
+        self.adopt(child, &words, kind, None, priority)
     }
 
     /// Nouvel enfant : lien, capacités, placement.
-    fn adopt(&mut self, mut child: Box<Vm>, words: &[&str], kind: Kind, budget: Option<u64>) -> i64 {
+    fn adopt(&mut self, mut child: Box<Vm>, words: &[&str], kind: Kind, budget: Option<u64>, priority: u8) -> i64 {
         // enfant green : même fil, même réveil que le parent ; natif : réveil de son fil ; groupe :
         // son réveil le remet dans la file
         if kind == Kind::Green {
@@ -454,6 +488,7 @@ impl Vm {
                 new_peers: Vec::new(),
                 next_peer: crate::vm::PEER_BASE,
                 watchers: Vec::new(),
+                priority,
             }),
             to_child: child.notifier.clone(),
             to_parent: self.notifier.clone(),
@@ -549,6 +584,7 @@ impl Vm {
                 .mem
                 .read_bytes(p1, l1)
                 .map(|a| self.link_children(&String::from_utf8_lossy(&a))),
+            fs::VM_PRIORITY => self.mem.read_bytes(p1, l1).map(|a| self.priority_op(&String::from_utf8_lossy(&a))),
             _ => return None,
         };
         Some(r)
@@ -576,6 +612,46 @@ impl Vm {
             }
             None => -fs::ESRCH,
         }
+    }
+
+    /// `VM_PRIORITY numéro [p]` : priorité de l'enfant (0 = la sienne, en lecture seulement) ;
+    /// avec `p`, la nouvelle priorité (1 à 9) → l'ancienne.
+    fn priority_op(&mut self, args: &str) -> i64 {
+        let mut w = args.split_whitespace();
+        let Some(Ok(id)) = w.next().map(|x| x.parse::<u64>()) else {
+            return -fs::EINVAL;
+        };
+        let new = match w.next() {
+            None => None,
+            Some(x) => match parse_priority(x) {
+                Some(p) => Some(p),
+                None => return -fs::EINVAL,
+            },
+        };
+        if w.next().is_some() || id >= crate::vm::PEER_BASE {
+            return -fs::EINVAL;
+        }
+        let link = if id == 0 {
+            if new.is_some() {
+                // un enfant ne change pas sa propre priorité : c'est son parent qui la donne
+                return -fs::EPERM;
+            }
+            match &self.link {
+                Some(l) => l.clone(),
+                None => return i64::from(DEFAULT_PRIORITY),
+            }
+        } else {
+            match self.children.get(&id) {
+                Some(c) => c.link.clone(),
+                None => return -fs::ESRCH,
+            }
+        };
+        let mut mb = link.lock();
+        let old = mb.priority;
+        if let Some(p) = new {
+            mb.priority = p;
+        }
+        i64::from(old)
     }
 
     /// `VM_LINK a b` : lien direct entre deux enfants vivants.

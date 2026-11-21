@@ -33,12 +33,61 @@ const LIB: &str = r#"
   (let ((n (vm-recv id)))
     (while (< n 0) (idle -1) (sti) (cli) (set! n (vm-recv id)))
     (parse-int n)))
+(define (vm-priority id) (let ((b (num-str id))) (sys 86 (sb-str b) (sb-len b) 0 0)))
+(define (vm-op-text op s) (sys op s (str-len s) 0 0))
 ; enfant : compte jusqu'au premier message du parent, puis rend son compte
 (define (count-until-asked)
   (let ((c 0))
     (while (< (vm-recv 0) 0) (set! c (+ c 1)))
     (send-int 0 c)))
 "#;
+
+fn output(src: &str) -> Vec<i64> {
+    let src = format!("{LIB}\n{src}");
+    let compiled = compile_named(&[("prog", &src)], &CompileOptions::default()).unwrap_or_else(|e| panic!("{e}"));
+    let mut m = compiled.vm(1 << 16).unwrap();
+    assert_eq!(m.run(), Ok(()));
+    m.output().to_vec()
+}
+
+#[test]
+fn a_priority_is_given_at_spawn_and_changed_by_the_parent_only() {
+    // EINVAL 22, ESRCH 3, EPERM 1
+    let out = output(
+        "(define a (vm-spawn-with \"priority=7\"))
+(if (= a 0)
+    (begin (send-int 0 (vm-priority 0)) (send-int 0 (vm-op-text 86 \"0 3\")))
+    (begin
+      (print (recv-int a)) (print (recv-int a))
+      (print (vm-priority a))
+      (print (vm-op-text 86 \"1 2\"))
+      (print (vm-priority a))
+      (print (vm-op-text 86 \"1 0\")) (print (vm-op-text 86 \"1 10\")) (print (vm-op-text 86 \"1 x\"))
+      (print (vm-op-text 86 \"9 5\")) (print (vm-op-text 86 \"1099511627776\"))
+      (print (vm-priority 0))
+      (print (vm-spawn-with \"priority=0\")) (print (vm-spawn-with \"priority=12\"))
+      (let ((d (vm-spawn-with \"\")))
+        (if (= d 0) (send-int 0 0) (begin (print (vm-priority d)) (recv-int d))))))",
+    );
+    // l'enfant lit 7 et ne peut pas changer la sienne ; le parent passe de 7 à 2 ; erreurs ;
+    // la racine a 5 ; enfant sans option : 5
+    assert_eq!(out, vec![7, -1, 7, 7, 2, -22, -22, -22, -3, -22, 5, -22, -22, 5]);
+}
+
+#[test]
+fn a_copy_keeps_the_priority_of_its_source() {
+    let out = output(
+        "(define a (vm-spawn-with \"priority=7\"))
+(if (= a 0)
+    (recv-int 0)
+    (begin
+      (while (= (& (vm-op-text 79 \"1\") 2) 0) (idle 1000))
+      (let ((c (vm-spawn-with \"from=1\")) (d (vm-spawn-with \"from=1 priority=3\")))
+        (print (vm-priority c)) (print (vm-priority d)) (print (vm-spawn-with \"from=1 priority=10\"))
+        (vm-op-text 80 \"1\") (vm-op-text 80 \"2\") (vm-op-text 80 \"3\"))))",
+    );
+    assert_eq!(out, vec![7, 3, -22]);
+}
 
 /// Comptes de deux enfants créés avec les options `a` et `b`, après `wait_us` d'attente du
 /// parent (temps virtuel si `virtual_clock`).

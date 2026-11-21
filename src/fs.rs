@@ -266,6 +266,11 @@ pub const VM_LINK: u64 = 84;
 /// prêt depuis le dernier appel : `s<n>` par socket ou serveur, `*` si tout peut avoir changé
 /// (programmes, VM enfants, ou trop d'événements). Traitée par la VM (`Notifier::take_ready`).
 pub const NET_EVENTS: u64 = 85;
+/// Priorité d'un enfant parmi ses frères (plan des priorités des conteneurs) : `p1` = `numéro`
+/// → sa priorité (1 à 9 ; `0` = celle de cette VM, 5 pour la racine), `numéro p` → l'ancienne et
+/// la nouvelle est posée (`-EPERM` pour `0` : un enfant ne se donne pas sa priorité) ; `-EINVAL`
+/// (priorité hors de 1-9, canal d'un frère), `-ESRCH`. Partage pondéré : poids 2^(p-1).
+pub const VM_PRIORITY: u64 = 86;
 /// Champs de `STAT_ALL` pour `path`, ajoutés à `out` ; statut négatif si `path` n'existe pas.
 fn stat_fields<F: Fs + ?Sized>(fs: &mut F, path: &str, out: &mut Vec<u8>) -> i64 {
     let p = path.as_bytes();
