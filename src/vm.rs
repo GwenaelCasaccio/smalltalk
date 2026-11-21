@@ -153,6 +153,9 @@ pub struct Vm {
     /// VM enfants (`fs::VM_SPAWN`, `children`), lien avec le parent (boîtes de messages, état).
     children: std::collections::BTreeMap<u64, children::Child>,
     next_child: u64,
+    /// Plus petit temps virtuel pondéré des enfants green prêts au dernier tour (`tick`) : un
+    /// nouvel enfant part de là.
+    child_vmin: u64,
     link: Option<std::sync::Arc<children::Link>>,
     /// Capacités retirées par un parent (`nospawn`, `nonative`), héritées par les descendants.
     deny_spawn: bool,
@@ -290,6 +293,7 @@ impl Vm {
             tree_stuck: false,
             children: std::collections::BTreeMap::new(),
             next_child: 1,
+            child_vmin: 0,
             link: None,
             deny_spawn: false,
             deny_native: false,

@@ -103,6 +103,19 @@ pub(crate) const DEFAULT_PRIORITY: u8 = 5;
 pub(crate) const MIN_PRIORITY: u8 = 1;
 pub(crate) const MAX_PRIORITY: u8 = 9;
 
+/// Poids d'une priorité : 2^(p-1) (×2 par cran ; 5 → 16 = `WEIGHT_UNIT`, 9 → 256, 1 → 1).
+pub(crate) fn weight(priority: u8) -> u64 {
+    1 << (priority.clamp(MIN_PRIORITY, MAX_PRIORITY) - 1)
+}
+
+/// Poids de la priorité par défaut : `n` instructions faites à cette priorité comptent pour `n`.
+pub(crate) const WEIGHT_UNIT: u64 = 16;
+
+/// Temps virtuel pondéré de `n` instructions faites à la priorité `p`.
+pub(crate) fn weighted(n: u64, priority: u8) -> u64 {
+    (u128::from(n) * u128::from(WEIGHT_UNIT) / u128::from(weight(priority))) as u64
+}
+
 fn parse_priority(w: &str) -> Option<u8> {
     w.parse::<u8>().ok().filter(|p| (MIN_PRIORITY..=MAX_PRIORITY).contains(p))
 }
@@ -135,6 +148,9 @@ pub(crate) struct Child {
     pub(crate) place: Place,
     /// Dernière instruction permise (`limit=N`), green ; un enfant natif vérifie la sienne.
     pub(crate) limit: Option<u64>,
+    /// Enfant green : temps virtuel pondéré (instructions de son sous-arbre × `WEIGHT_UNIT` /
+    /// poids), voir `tick`.
+    pub(crate) vrt: u64,
 }
 
 /// Message de mort d'un enfant qui a dépassé son budget d'instructions.
@@ -513,7 +529,8 @@ impl Vm {
             Kind::Green => Place::Green(child),
         };
         self.next_child += 1;
-        self.children.insert(id, Child { link, place, limit });
+        let vrt = self.child_vmin;
+        self.children.insert(id, Child { link, place, limit, vrt });
         // fin de la tranche tout de suite : l'enfant doit tourner (`run` passe aux tranches)
         self.slice_limit = self.instructions();
         self.resync();
@@ -819,9 +836,18 @@ impl Vm {
         bits
     }
 
-    /// Une tranche de cette VM puis une de chacun de ses enfants green vivants (et ainsi de
-    /// suite) ; le vecteur `JOBS_VECTOR` est levé chez le parent quand un enfant s'est arrêté (ses
-    /// messages le lèvent eux-mêmes). Les enfants natifs tournent dans leur fil.
+    /// Une tranche de cette VM puis une de ses enfants green (et ainsi de suite) ; le vecteur
+    /// `JOBS_VECTOR` est levé chez le parent quand un enfant s'est arrêté (ses messages le lèvent
+    /// eux-mêmes). Les enfants natifs tournent dans leur fil.
+    ///
+    /// **Partage pondéré** entre frères (comme l'ordonnanceur équitable de Linux) : chaque enfant
+    /// cumule un temps virtuel = instructions de son sous-arbre × 16 / poids de sa priorité ; seul
+    /// tourne à ce tour un enfant prêt (ni garé, ni en pause) dont le temps virtuel ne dépasse pas
+    /// d'une tranche le plus petit `m` des prêts : à la longue, chacun avance au même rythme en
+    /// temps virtuel, donc reçoit une part proportionnelle à son poids ; un enfant seul prêt
+    /// tourne à chaque tour. Un enfant garé ou en pause tourne quand même (sa tranche le réveille
+    /// s'il y a lieu, sans rien coûter), et son temps virtuel est remonté à `m - tranche` : un
+    /// dormeur n'accumule pas d'avance.
     pub(crate) fn tick(&mut self, budget: u64) -> Result<Tick, VmError> {
         let before = self.instructions();
         let status = self.own_slice(budget)?;
@@ -835,22 +861,48 @@ impl Vm {
                 executed: own,
             });
         }
+        // enfants green prêts et plus petit temps virtuel
+        let ready = |c: &Child| match &c.place {
+            Place::Green(vm) => vm.park.is_none() && c.active(),
+            _ => false,
+        };
+        let vmin = self.children.values().filter(|c| ready(c)).map(|c| c.vrt).min();
+        if let Some(m) = vmin {
+            self.child_vmin = self.child_vmin.max(m);
+            let floor = m.saturating_sub(budget);
+            for c in self.children.values_mut() {
+                if matches!(c.place, Place::Green(_)) && !ready(c) {
+                    c.vrt = c.vrt.max(floor);
+                }
+            }
+        }
         let mut notify = false;
         // instructions de chaque sous-arbre green : le temps virtuel de chacun compte celles des autres
         let mut subtrees: Vec<(u64, u64)> = Vec::new();
         for (&id, c) in self.children.iter_mut() {
+            if let Some(m) = vmin
+                && c.vrt > m.saturating_add(budget)
+                && matches!(&c.place, Place::Green(vm) if vm.park.is_none())
+            {
+                // en avance : il laisse passer les autres
+                continue;
+            }
             let Place::Green(vm) = &mut c.place else { continue };
-            let allow = {
+            let (allow, priority) = {
                 let mb = c.link.lock();
                 if mb.state != ChildState::Alive || mb.allow == Some(0) {
                     continue;
                 }
-                mb.allow
+                (mb.allow, mb.priority)
             };
             let sent = c.link.lock().outbox.len();
             let before = vm.instructions();
             let r = vm.tick(allow.map_or(budget, |a| a.min(budget)));
-            if consume(&c.link, vm.instructions() - before) {
+            let done = vm.instructions() - before;
+            // son sous-arbre compte pour lui (comme un groupe de processus)
+            let subtree = r.as_ref().map_or(done, |t| t.executed);
+            c.vrt = c.vrt.saturating_add(weighted(subtree, priority));
+            if consume(&c.link, done) {
                 notify = true;
             }
             let end = match r {
