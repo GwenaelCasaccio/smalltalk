@@ -18,7 +18,7 @@ true
 'temps dépassé (300 ms) : conteneur détruit'
 #gone
 'mort'
---- native #native
+--- native #pool
 7
 (1 $a 'b' #c nil true )
 42

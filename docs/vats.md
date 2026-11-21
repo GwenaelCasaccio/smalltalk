@@ -32,7 +32,7 @@ envoyés par une même référence arrivent dans l'ordre d'envoi.
 ## Parler à un conteneur
 
 ```smalltalk
-w := VmWorld new.                "ou VmWorld pooled (groupe de fils), VmWorld native"
+w := VmWorld new.                "tâche du groupe de fils (file déterministe sous horloge virtuelle)"
 r := w root.                     "référence lointaine vers l'objet d'amorce de l'enfant"
 (r evaluate: '3 + 4') wait.      "→ 7"
 c := (r evaluate: 'OrderedCollection new') wait.   "une FarRef : l'objet reste dans l'enfant"

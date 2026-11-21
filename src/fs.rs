@@ -510,22 +510,9 @@ struct Waker {
 }
 
 impl Notifier {
-    /// Vecteurs à part, même réveil que `other` (VM enfant green : même fil).
-    pub(crate) fn sharing(other: &Notifier) -> Notifier {
-        Notifier {
-            bits: Arc::new(AtomicU64::new(0)),
-            waker: other.waker.clone(),
-            ready: Arc::new(Mutex::new(Ready::default())),
-            tag: 0,
-        }
-    }
     /// Même notificateur, ses événements marqués `tag` (0 : non marqués).
     pub fn tagged(&self, tag: u64) -> Notifier {
         Notifier { tag, ..self.clone() }
-    }
-    /// Événement non ciblé levé par la VM elle-même (fin de tranche d'un enfant green).
-    pub(crate) fn mark_untargeted(&self) {
-        self.mark(0);
     }
     fn mark(&self, tag: u64) {
         let mut r = self.ready.lock().unwrap_or_else(|e| e.into_inner());

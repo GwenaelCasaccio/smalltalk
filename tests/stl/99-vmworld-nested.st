@@ -62,7 +62,7 @@ Eval [
   (w evaluate: '(World new: 16777216) evaluate: ''3 + 4''') printNl.
   "un World est maintenant lui-même un VmWorld : on peut y créer des VmWorld"
   "(son printString ; l'état, running ou waiting, dépend du rythme)"
-  (((World new: 16777216) evaluate: 'VmWorld new') startsWith: 'a VmWorld 1 (green, ') printNl.
+  (((World new: 16777216) evaluate: 'VmWorld new') startsWith: 'a VmWorld 1 (det, ') printNl.
   w kill.
   "beaucoup d'enfants à la fois, green et natifs mêlés, chacun calcule"
   ws := (1 to: 12) collect: [:i | i odd ifTrue: [VmWorld new] ifFalse: [VmWorld native]].

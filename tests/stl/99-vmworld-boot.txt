@@ -18,7 +18,7 @@ true
 false
 'conteneur scellé : chargement refusé'
 'conteneur mort : mémoire Lisp épuisée (quota)'
---- native
+--- pool
 true
 7
 (1 #a 'b' nil true )

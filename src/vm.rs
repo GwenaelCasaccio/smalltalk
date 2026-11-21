@@ -153,14 +153,9 @@ pub struct Vm {
     /// VM enfants (`fs::VM_SPAWN`, `children`), lien avec le parent (boîtes de messages, état).
     children: std::collections::BTreeMap<u64, children::Child>,
     next_child: u64,
-    /// Plus petit temps virtuel pondéré des enfants green prêts au dernier tour (`tick`) : un
-    /// nouvel enfant part de là.
-    child_vmin: u64,
     /// Groupe d'ordonnancement de ses enfants du groupe de fils (`pool::Group`) : le sien (VM du
-    /// groupe : posé par `pool::submit`), sinon créé au premier besoin sous `pool_parent` (VM
-    /// racine : au sommet ; enfant green : sous le groupe de son parent).
+    /// groupe : posé par `pool::submit`), sinon créé au premier besoin au sommet.
     pub(crate) pool_group: Option<std::sync::Arc<pool::Group>>,
-    pub(crate) pool_parent: Option<std::sync::Arc<pool::Group>>,
     /// File déterministe de l'arbre (`pool::new_det`, placement `det`) : celle que sert cette VM
     /// (`det_root`) ou celle de son arbre ; groupe de ses enfants dans cette file ; instructions de
     /// l'arbre déjà reçues dans son horloge virtuelle (`pool::run_det`).
@@ -308,9 +303,7 @@ impl Vm {
             tree_stuck: false,
             children: std::collections::BTreeMap::new(),
             next_child: 1,
-            child_vmin: 0,
             pool_group: None,
-            pool_parent: None,
             det_pool: None,
             det_group: None,
             det_root: false,

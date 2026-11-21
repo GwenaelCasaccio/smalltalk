@@ -1,10 +1,12 @@
 "Conteneurs en VM (plan des conteneurs en VM, étapes 4 et 6) : un VmWorld est une VM enfant, copie
  exacte du système au moment de sa création (fork de la VM, st/58-vmworld.lisp, prims 272-282), qui
- tourne à part : par tranches dans cette VM (placement green, déterministe) ou seule dans son fil
- système (placement natif, en parallèle). Rien n'est partagé : ils échangent des messages (Wire).
+ tourne à part, par tranches : dans le groupe de fils du processus (temps réel, en parallèle,
+ quelques fils système pour tous les conteneurs), ou sous horloge virtuelle (harnais) dans la file
+ déterministe de l'arbre, servie par la VM racine. Rien n'est partagé : ils échangent des messages
+ (Wire).
  Le parent ne bloque jamais sur lui : seul le processus qui attend une réponse attend.
 
-   w := VmWorld new.                        (ou VmWorld native, VmWorld spawn: 'native limit=…')
+   w := VmWorld new.                        (ou VmWorld spawn: 'limit=… priority=… maxvms=…')
    w evaluate: '3 + 4'.                     → 7 (valeur copiée, ou son printString)
    w evaluate: '…' budget: n.               → nil si les n instructions ne suffisent pas :
                                               isSuspended, resume: n (reprend là où il en était)
@@ -23,13 +25,15 @@
 
  Dans l'enfant, seul le processus qui l'a créé continue (les autres sont oubliés) : il sert les
  demandes du parent (VmWorld class>>serveParent) jusqu'à sa destruction. Options de création :
- native, pool (groupe de fils partagé : VmWorld pooled), limit=N (instructions au plus ; au-delà
- l'enfant meurt), nospawn, nonative (capacités retirées à l'enfant et à ses descendants ; nonative
- refuse native et pool), priority=N. Imbrication : un VmWorld peut créer ses VmWorld.
+ pool (groupe de fils ; anciens noms native, VmWorld native / pooled), det (file déterministe ;
+ ancien nom green), limit=N (instructions au plus ; au-delà l'enfant meurt), nospawn, nonative
+ (capacités retirées à l'enfant et à ses descendants ; nonative : pas de groupe de fils, ses
+ enfants vont dans la file déterministe), priority=N, maxvms=N. Imbrication : un VmWorld peut
+ créer ses VmWorld.
  Priorité (1 à 9, 5 par défaut) : partage pondéré du processeur entre conteneurs frères (poids
  2^(p-1) : 9 ≈ 16 fois plus que 5), jamais de famine ; priority / priority: (WorldError hors de
  1-9), gardée par reset et les copies ; un conteneur ne change pas la sienne.
- Modèle : VmWorld makeTemplate (enfant green en pause, avant toute donnée de la session), puis
+ Modèle : VmWorld makeTemplate (enfant en pause, avant toute donnée de la session), puis
  VmWorld fromTemplate : copie du modèle (VM_SPAWN from=), sans repasser par l'hôte."
 
 Error subclass: WorldError [ ]
@@ -55,7 +59,7 @@ Object subclass: VmWorld [
     r = 0 ifTrue: [self serveParent].
     ^w setId: r options: options source: nil
   ]
-  "copie d'un VmWorld green qui attend (modèle) : il reprend son attente"
+  "copie d'un VmWorld qui attend (modèle) : il reprend son attente"
   VmWorld class >> cloneOf: aVmWorld [
     | r |
     "une source en pause se copie toujours (sa demande suivante lui rend un budget)"
@@ -213,10 +217,7 @@ Object subclass: VmWorld [
   "--- côté parent"
   setId: n options: o source: src [
     id := n. options := o. source := src.
-    placement := (o substrings includes: 'native')
-      ifTrue: [#native]
-      ifFalse: [(o substrings includes: 'pool') ifTrue: [#pool] ifFalse: [
-        (o substrings includes: 'det') ifTrue: [#det] ifFalse: [#green]]].
+    placement := ((o substrings includes: 'det') or: [o substrings includes: 'green']) ifTrue: [#det] ifFalse: [#pool].
     lock := Semaphore forMutualExclusion. lastOutput := ''. pending := ''.
     suspended := false. reason := #budget. truncated := false. sealed := false.
     timeLimit := 0. outputLimit := 0. resultLimit := 0. sourceLimit := 0. lispQuota := 0
@@ -239,8 +240,8 @@ Object subclass: VmWorld [
     source := aVmWorld
   ]
   id [ ^id ]
-  "#green, #native, #pool, #det (file déterministe de l'arbre : placement par défaut sous horloge
-   virtuelle)"
+  "#pool (groupe de fils du processus, temps réel) ou #det (file déterministe de l'arbre, servie
+   par la VM racine : placement par défaut sous horloge virtuelle)"
   placement [
     | b |
     b := VmWorld primState: id detail: true.
@@ -328,7 +329,7 @@ Object subclass: VmWorld [
   lastOutput [ ^lastOutput ]
   output [ | o | o := pending. pending := ''. ^o ]
   outputTruncated [ ^truncated ]
-  printOn: aStream [ aStream nextPutAll: 'a VmWorld '; print: id; nextPutAll: ' ('; nextPutAll: placement; nextPutAll: ', '; nextPutAll: self state; nextPutAll: ')' ]
+  printOn: aStream [ aStream nextPutAll: 'a VmWorld '; print: id; nextPutAll: ' ('; nextPutAll: self placement; nextPutAll: ', '; nextPutAll: self state; nextPutAll: ')' ]
 
   "--- limites (0 = aucune)"
   timeLimit: ms [ timeLimit := ms ]

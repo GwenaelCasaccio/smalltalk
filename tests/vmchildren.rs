@@ -445,9 +445,9 @@ fn spawn_options_limit_and_withhold_capabilities() {
         check_outputs("(print (let ((b (sb-new))) (sb-puts! b \"limit=x 0 0\") (sys 76 (sb-str b) (sb-len b) 0 0)))"),
         vec![-22]
     );
-    // native et pool à la fois : refusé
+    // deux placements à la fois (groupe de fils et file déterministe) : refusé
     assert_eq!(
-        check_outputs("(print (let ((b (sb-new))) (sb-puts! b \"native pool 0 0\") (sys 76 (sb-str b) (sb-len b) 0 0)))"),
+        check_outputs("(print (let ((b (sb-new))) (sb-puts! b \"pool det 0 0\") (sys 76 (sb-str b) (sb-len b) 0 0)))"),
         vec![-22]
     );
 }

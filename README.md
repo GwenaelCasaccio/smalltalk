@@ -200,7 +200,7 @@ Pas de pas à pas dans un conteneur : une erreur donne son message et sa pile.
 
 ### Vats : objets qui se parlent entre conteneurs
 
-Un `VmWorld` est une VM à part (green, native, ou dans le groupe de fils : `VmWorld pooled`) ; ses objets se parlent avec ceux de l'hôte par **envois différés** (à la E) : un envoi à une référence lointaine rend tout de suite une **promesse**, le message est traité dans un tour de l'autre vat.
+Un `VmWorld` est une VM à part, une tâche du groupe de fils du processus (quelques fils système pour tous les conteneurs, partage pondéré par la priorité de chacun ; sous horloge virtuelle, la file déterministe de l'arbre) ; ses objets se parlent avec ceux de l'hôte par **envois différés** (à la E) : un envoi à une référence lointaine rend tout de suite une **promesse**, le message est traité dans un tour de l'autre vat.
 
 ```smalltalk
 | w r c |
