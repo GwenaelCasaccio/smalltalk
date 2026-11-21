@@ -55,6 +55,8 @@ Object subclass: OutlineQuery [
   OutlineQuery class >> tagged: aSymbol [ ^self named: 'tagged ' , aSymbol block: [:t :d | t hasTag: aSymbol] ]
   OutlineQuery class >> state: aSymbol [ ^self named: 'state ' , aSymbol block: [:t :d | t state == aSymbol] ]
   OutlineQuery class >> priorityAtMost: n [ ^self named: 'priority <= ' , n printString block: [:t :d | t priority notNil and: [t priority <= n]] ]
+  "tâches d'une base de plans nommée (agenda des bases)"
+  OutlineQuery class >> base: aName [ ^self named: 'base ' , aName block: [:t :d | (t respondsTo: #baseName) and: [t baseName = aName]] ]
   OutlineQuery class >> titleIncludes: aString [ ^self named: 'title ' , aString block: [:t :d | t title includesSubstring: aString] ]
   setName: aString block: aBlock [ name := aString. block := aBlock ]
   name [ ^name ]
@@ -75,12 +77,26 @@ Object subclass: OutlineQuery [
 
 "--- agenda"
 Object subclass: AgendaEntry [
-  | task outline path |
+  | task outline path base |
   AgendaEntry class >> task: aTask outline: anOutline path: aPath [ ^self basicNew setTask: aTask outline: anOutline path: aPath ]
+  "tâche d'une base de plans (PlanAgendaTask : lue dans l'index, le plan n'est pas chargé)"
+  AgendaEntry class >> task: aPlanAgendaTask base: aPlanBase [ ^(self basicNew setTask: aPlanAgendaTask outline: nil path: nil) setBase: aPlanBase; yourself ]
   setTask: aTask outline: anOutline path: aPath [ task := aTask. outline := anOutline. path := aPath ]
+  setBase: aPlanBase [ base := aPlanBase ]
   task [ ^task ]
-  outline [ ^outline ]
+  "plan de la tâche (celui d'une base est chargé à la demande)"
+  outline [ (outline isNil and: [base notNil]) ifTrue: [^base outlineAt: task number]. ^outline ]
   path [ ^path ]
+  base [ ^base ]
+  isBaseEntry [ ^base notNil ]
+  baseName [ ^base isNil ifTrue: [nil] ifFalse: [task baseName] ]
+  "deux entrées d'une base sont égales si elles désignent la même tâche (sélection gardée en
+   relisant l'agenda)"
+  = other [
+    base isNil ifTrue: [^self == other].
+    ^(other isKindOf: AgendaEntry) and: [other isBaseEntry and: [task = other task]]
+  ]
+  hash [ ^base isNil ifTrue: [self identityHash] ifFalse: [task hash] ]
   title [ ^task title ]
   due [ ^task due ]
   state [ ^task state ]
@@ -95,6 +111,7 @@ Object subclass: AgendaEntry [
   "nom du plan : fichier sans répertoire, sinon titre"
   source [
     | i |
+    base isNil ifFalse: [^task planTitle].
     path isNil ifTrue: [^outline title].
     i := path size.
     [i > 0 and: [(path at: i) ~= $/]] whileTrue: [i := i - 1].
@@ -108,11 +125,59 @@ Object subclass: AgendaEntry [
     [n parent notNil] whileTrue: [r addFirst: n index. n := n parent].
     ^r asArray
   ]
-  printOn: aStream [ aStream nextPutAll: task outlineLabel; nextPutAll: ' — '; nextPutAll: self source ]
+  printOn: aStream [
+    base isNil ifFalse: [aStream nextPut: $[; nextPutAll: self baseName; nextPutAll: '] '].
+    aStream nextPutAll: task outlineLabel; nextPutAll: ' — '; nextPutAll: self source
+  ]
+]
+
+"--- tâche d'une base dans l'agenda : une entrée de l'index (PlanTaskEntry, 99-outlinebase.st)
+ et sa base ; comprend ce que les requêtes et les vues demandent à une tâche (le plan n'est
+ chargé que par task)"
+Object subclass: PlanAgendaTask [
+  | entry base baseName |
+  PlanAgendaTask class >> entry: aPlanTaskEntry base: aPlanBase [ ^self new setEntry: aPlanTaskEntry base: aPlanBase ]
+  setEntry: e base: b [ entry := e. base := b. baseName := b name ]
+  entry [ ^entry ]
+  base [ ^base ]
+  baseName [ ^baseName ]
+  number [ ^entry number ]
+  id [ ^entry id ]
+  title [ ^entry title ]
+  state [ ^entry state ]
+  due [ ^entry due ]
+  priority [ ^entry priority ]
+  tags [ ^entry tags ]
+  hasTag: aSymbol [ ^entry hasTag: aSymbol ]
+  isComplete [ ^entry isComplete ]
+  isOpen [ ^entry isOpen ]
+  planTitle [ ^entry planTitle ]
+  daysLeftFrom: aDate [ ^(self due isKindOf: Date) ifTrue: [self due - aDate] ifFalse: [nil] ]
+  isOverdueOn: aDate [ | d | d := self daysLeftFrom: aDate. ^d notNil and: [d < 0 and: [self isOpen]] ]
+  isOverdue [ ^self isOverdueOn: Date today ]
+  isDueOn: aDate [ ^(self daysLeftFrom: aDate) = 0 ]
+  isDueWithin: n from: aDate [ | d | d := self daysLeftFrom: aDate. ^d notNil and: [d >= 0 and: [d <= n]] ]
+  dueKey [ ^(self due isKindOf: Date) ifTrue: [self due days] ifFalse: [1000000000] ]
+  priorityKey [ ^self priority ifNil: [1000000000] ]
+  outlineLabel [
+    | s |
+    s := WriteStream on: (String new: 40).
+    s nextPut: $[; nextPutAll: self state; nextPutAll: '] '.
+    self priority isNil ifFalse: [s nextPut: $#; print: self priority; space].
+    s nextPutAll: self title.
+    self due isNil ifFalse: [s nextPutAll: ' <'; nextPutAll: self due displayString; nextPut: $>].
+    self tags isEmpty ifFalse: [s nextPutAll: ' :'. self tags do: [:t | s nextPutAll: t; nextPut: $:]].
+    ^s contents
+  ]
+  "la tâche elle-même (son plan est chargé par la session du processus)"
+  task [ ^base taskOf: entry ]
+  = other [ ^(other isKindOf: PlanAgendaTask) and: [baseName = other baseName and: [self number = other number and: [self id = other id]]] ]
+  hash [ ^entry key hash ]
+  printOn: aStream [ aStream nextPut: $[; nextPutAll: baseName; nextPutAll: '] '; nextPutAll: self outlineLabel ]
 ]
 
 Object subclass: Agenda [
-  | entries today |
+  | entries today bases problems |
   Agenda class >> new [ ^self basicNew setEntries: OrderedCollection new ]
   "tâches d'un plan (path : son fichier, ou nil)"
   Agenda class >> on: anOutline [ ^self new add: anOutline path: nil; yourself ]
@@ -140,6 +205,30 @@ Object subclass: Agenda [
     ^(t trimSeparators indexOfSubstring: 'Outline title:') = 1
   ]
   setEntries: c [ entries := c ]
+  "tâches des bases de plans nommées (nil : toutes celles du registre) ; une base indisponible
+   est notée (problems : Associations nom -> raison), les autres sont lues"
+  Agenda class >> bases: names [
+    | a reg |
+    a := self new.
+    reg := PlanBases current.
+    (names isNil ifTrue: [reg names] ifFalse: [names]) do: [:n | | b |
+      b := [reg named: n] on: PlanBaseError do: [:e | a noteProblem: n reason: e messageText. nil].
+      b isNil ifFalse: [a addBase: b]].
+    ^a
+  ]
+  addBase: aPlanBase [
+    bases isNil ifTrue: [bases := OrderedCollection new].
+    bases add: aPlanBase.
+    aPlanBase taskEntries do: [:e | entries add: (AgendaEntry task: (PlanAgendaTask entry: e base: aPlanBase) base: aPlanBase)]
+  ]
+  noteProblem: aName reason: aString [
+    problems isNil ifTrue: [problems := OrderedCollection new].
+    problems add: aName -> aString
+  ]
+  "bases lues (PlanBase), noms, bases indisponibles (Associations nom -> raison)"
+  bases [ ^bases ifNil: [#()] ]
+  baseNames [ ^self bases collect: [:b | b name] ]
+  problems [ ^problems ifNil: [#()] ]
   add: anOutline path: aPath [
     anOutline tasks do: [:t | entries add: (AgendaEntry task: t outline: anOutline path: aPath)]
   ]
@@ -207,14 +296,19 @@ Object subclass: Agenda [
 
 "--- commande des shells : agenda (tâches ouvertes des plans du répertoire courant, triées)"
 Command subclass: AgendaCommand [
-  helpText [ ^'agenda               open tasks of the outlines (*.st) of the current directory
+  helpText [ ^'agenda               open tasks of the outline databases (PlanBases), or else of the
+                       outlines (*.st) of the current directory
+  agenda base: name    open tasks of one outline database      agenda bases   their names
   agenda in: dir       open tasks of the outlines of dir
   agenda file: path    open tasks of one outline
   agenda overdue       overdue tasks       agenda today    due today
   agenda week          overdue or due within 7 days
   agenda tagged: #x    tasks tagged x      agenda all      every task (an Agenda)
   agenda ==> where: [:e | e priority = 1] ==> sortBy: [:e | e dueKey]' ]
-  all [ ^Agenda directory: '.' ]
+  "toutes les bases de plans du registre (PlanBases), sinon les plans du répertoire courant"
+  all [ ^PlanBases current names isEmpty ifTrue: [Agenda directory: '.'] ifFalse: [Agenda bases: nil] ]
+  base: aName [ ^(Agenda bases: (Array with: aName)) open ]
+  bases [ ^PlanBases names ]
   value [ ^self all open ]
   in: aDir [ ^(Agenda directory: aDir) open ]
   file: aPath [ ^(Agenda files: (Array with: aPath)) open ]
@@ -278,14 +372,38 @@ View subclass: AgendaStatus [
     | t right |
     t := self theme.
     c fill: c bounds attr: t status.
-    right := tool entryCount printString , ' tâches · ' , tool agenda today isoString.
+    right := tool entryCount printString , ' tâches' , tool basesText , ' · ' , tool agenda today isoString.
     c text: ' ' , tool viewLabels x: 0 y: 0 width: (c width - (Utf8 columnsOf: right) - 1 max: 0) attr: t status.
     c text: right x: (c width - (Utf8 columnsOf: right) max: 0) y: 0 attr: t status
   ]
 ]
 
 Application subclass: AgendaTool [
-  | window list status agenda source viewIndex |
+  | window list status agenda source viewIndex baseFilter basesMode |
+  "bases montrées (nil : toutes), gardées d'une ouverture à l'autre"
+  FilterPath := nil.
+  AgendaTool class >> filterPath [ ^FilterPath ifNil: [Fs expand: '~/.st/plans/agenda'] ]
+  AgendaTool class >> filterPath: aPath [ FilterPath := aPath ]
+  "filtre enregistré : nil (toutes) ou Array de noms"
+  AgendaTool class >> savedFilter [
+    | p t ls |
+    p := self filterPath.
+    t := [(Fs exists: p) ifTrue: [Fs read: p] ifFalse: [nil]] on: Error do: [:e | nil].
+    t isNil ifTrue: [^nil].
+    ls := t splitLines reject: [:l | l isEmpty].
+    (ls isEmpty or: [ls first = '*']) ifTrue: [^nil].
+    ^ls asArray
+  ]
+  AgendaTool class >> saveFilter: anArrayOrNil [
+    | s nl p |
+    nl := String with: (Character value: 10).
+    s := WriteStream on: (String new: 64).
+    anArrayOrNil isNil
+      ifTrue: [s nextPutAll: '*'; nextPutAll: nl]
+      ifFalse: [anArrayOrNil do: [:n | s nextPutAll: n; nextPutAll: nl]].
+    p := self filterPath.
+    [PlanBase ensureDirectory: (Fs dirname: p). Fs write: p with: s contents] on: Error do: [:e | nil]
+  ]
   AgendaTool class >> appName [ ^'Agenda' ]
   AgendaTool class >> appDescription [ ^'tâches des plans du répertoire : semaine, à faire, fait, étiquettes' ]
   AgendaTool class >> appCategory [ ^'Organisation' ]
@@ -297,18 +415,77 @@ Application subclass: AgendaTool [
         category: 'Vues'; yourself) visible: [:t | i <= t class views size]].
     (a name: #reload label: 'Recharger' do: [:t | t reload]) category: 'Tâches'.
     (a name: #advance label: 'État suivant' do: [:t | t advance]) category: 'Tâches'.
-    (a name: #openEntry label: 'Ouvrir la tâche' do: [:t | t openEntry: t selectedEntry]) category: 'Tâches'; shortcutText: 'Entrée'
+    (a name: #openEntry label: 'Ouvrir la tâche' do: [:t | t openEntry: t selectedEntry]) category: 'Tâches'; shortcutText: 'Entrée'.
+    ((a name: #chooseBases label: 'Bases montrées…' do: [:t | t chooseBases]) category: 'Bases'; yourself)
+      visible: [:t | t isBasesMode].
+    ((a name: #allBases label: 'Toutes les bases' do: [:t | t showBases: nil]) category: 'Bases'; yourself)
+      visible: [:t | t isBasesMode]
   ]
   AgendaTool class >> defineKeys: k [
     super defineKeys: k.
     1 to: 9 do: [:i | k bind: i printString to: ('view' , i printString) asSymbol].
     k bind: 'r' to: #reload.
+    k bind: 'b' to: #chooseBases.
     k bind: 'Space' to: #advance
   ]
+  "bases de plans s'il y en a (filtre enregistré), sinon les plans du répertoire courant"
   start [
     | d |
+    PlanBases current names isEmpty ifFalse: [^self openBasesIn: desktop filter: AgendaTool savedFilter].
     d := Fs absolute: Fs cwd.
     self openIn: desktop source: [Agenda directory: d] title: 'Agenda : ' , d
+  ]
+  "agenda des bases de plans (filtre : nil = toutes, ou Array de noms)"
+  AgendaTool class >> openIn: aDesktop bases: anArrayOrNil [
+    ^self runNew: [:app | app openBasesIn: aDesktop filter: anArrayOrNil] in: aDesktop
+  ]
+  openBasesIn: aDesktop filter: anArrayOrNil [
+    basesMode := true.
+    baseFilter := anArrayOrNil.
+    ^self openIn: aDesktop source: [Agenda bases: self visibleBaseNames] title: 'Agenda des plans'
+  ]
+  isBasesMode [ ^basesMode == true ]
+  baseFilter [ ^baseFilter ]
+  "bases montrées : le filtre, restreint aux bases du registre (toutes s'il n'y en a pas)"
+  visibleBaseNames [
+    | all |
+    all := PlanBases current names.
+    baseFilter isNil ifTrue: [^all].
+    ^all select: [:n | baseFilter includes: n]
+  ]
+  "montre ces bases (nil ou toutes : nil) ; filtre enregistré"
+  showBases: anArrayOrNil [
+    baseFilter := (anArrayOrNil isNil or: [(PlanBases current names reject: [:n | anArrayOrNil includes: n]) isEmpty])
+      ifTrue: [nil] ifFalse: [anArrayOrNil asArray].
+    AgendaTool saveFilter: baseFilter.
+    self reload
+  ]
+  toggleBase: aName [
+    | names |
+    names := self visibleBaseNames asOrderedCollection.
+    (names includes: aName) ifTrue: [names remove: aName] ifFalse: [names add: aName].
+    self showBases: (PlanBases current names select: [:n | names includes: n])
+  ]
+  "dialogue : une case par base"
+  chooseBases [
+    | f all |
+    self isBasesMode ifFalse: [^desktop message: 'Agenda d''un répertoire : pas de bases'].
+    all := PlanBases current names.
+    f := FormDialog title: 'Bases montrées dans l''agenda'.
+    all do: [:n | f add: n label: n field: (Checkbox label: '' value: (self visibleBaseNames includes: n))].
+    window openDialog: f then: [:r | self showBases: (all select: [:n | (r at: n) == true])]
+  ]
+  "texte de la ligne d'état sur les bases"
+  basesText [
+    | s |
+    self isBasesMode ifFalse: [^''].
+    s := WriteStream on: (String new: 64).
+    s nextPutAll: ' · bases : '.
+    baseFilter isNil
+      ifTrue: [s nextPutAll: 'toutes']
+      ifFalse: [self visibleBaseNames do: [:n | s nextPutAll: n] separatedBy: [s nextPutAll: ', ']].
+    agenda isNil ifFalse: [agenda problems do: [:a | s nextPutAll: ' · '; nextPutAll: a key; nextPutAll: ' indisponible']].
+    ^s contents
   ]
   Views := nil.
   AgendaTool class >> views [ ^Views ifNil: [Views := OrderedCollection new add: AgendaWeekView new; add: AgendaTodoView new; add: AgendaDoneView new; add: AgendaTagView new; yourself] ]
@@ -352,7 +529,9 @@ Application subclass: AgendaTool [
     ^s contents
   ]
   entryCount [ ^(list items reject: [:r | r isString]) size ]
-  labelOf: anEntry [ ^'  ' , anEntry task outlineLabel , ' — ' , anEntry source ]
+  labelOf: anEntry [
+    ^'  ' , (anEntry isBaseEntry ifTrue: ['[' , anEntry baseName , '] '] ifFalse: ['']) , anEntry task outlineLabel , ' — ' , anEntry source
+  ]
   reload [
     agenda := source value.
     self refresh
@@ -382,6 +561,9 @@ Application subclass: AgendaTool [
     r := OrderedCollection new.
     self class views doWithIndex: [:v :i | r add: (i printString , ' ' , v name) -> [self showView: i]].
     r add: 'Recharger (r)' -> [self reload].
+    self isBasesMode ifTrue: [
+      r add: 'Bases' -> (({'Toutes' -> [self showBases: nil]. 'Choisir… (b)' -> [self chooseBases]} ,
+        (PlanBases current names collect: [:n | ((self visibleBaseNames includes: n) ifTrue: ['✓ '] ifFalse: ['  ']) , n -> [self toggleBase: n]])) asArray)].
     r add: 'Ouvrir la tâche (Entrée)' -> [self openEntry: self selectedEntry].
     r add: 'Fermer (F4)' -> [desktop close: window].
     ^r asArray
@@ -396,6 +578,7 @@ Application subclass: AgendaTool [
   openEntry: anEntry [
     | w tool node |
     (anEntry isNil or: [anEntry isString]) ifTrue: [^self].
+    anEntry isBaseEntry ifTrue: [^self openBaseEntry: anEntry].
     tool := self toolFor: anEntry.
     tool isNil
       ifTrue: [
@@ -410,10 +593,43 @@ Application subclass: AgendaTool [
   ]
   "état suivant : dans l'outil qui a le plan ouvert (historique, annulable), sinon dans le
    fichier (enregistré) ; puis l'agenda est relu"
+  "tâche d'une base : outil du plan ouvert (ou activé), la tâche choisie (par son processus)"
+  openBaseEntry: anEntry [
+    | t b k id |
+    b := anEntry base. k := anEntry task number. id := anEntry task id.
+    (b outlineAt: k) isNil ifTrue: [^desktop message: 'Plan absent de la base ' , b name].
+    t := OutlineTool toolFor: b number: k in: desktop.
+    t isNil
+      ifTrue: [t := OutlineTool openIn: desktop base: b number: k]
+      ifFalse: [desktop activate: t window].
+    t isNil ifTrue: [^nil].
+    t post: [| node |
+      node := t outline nodeWithId: id.
+      node isNil ifFalse: [t tree selectNode: node. t showDetail: node]].
+    ^t
+  ]
+  "état suivant d'une tâche d'une base : par l'outil qui a le plan ouvert (son historique, sa
+   session), sinon par une transaction de l'agenda ; puis l'agenda est relu"
+  advanceBaseEntry: anEntry [
+    | b k id t o task |
+    b := anEntry base. k := anEntry task number. id := anEntry task id.
+    t := OutlineTool toolFor: b number: k in: desktop.
+    t isNil
+      ifTrue: [
+        o := b outlineAt: k.
+        task := o isNil ifTrue: [nil] ifFalse: [o nodeWithId: id].
+        (task notNil and: [task isTask]) ifTrue: [b update: o do: [task advance]]]
+      ifFalse: [
+        t sync: [| node |
+          node := t outline nodeWithId: id.
+          (node notNil and: [node isTask]) ifTrue: [t run: node editAdvance]]].
+    self reload
+  ]
   advance [
     | e tool node |
     e := self selectedEntry.
     e isNil ifTrue: [^self].
+    e isBaseEntry ifTrue: [^self advanceBaseEntry: e].
     tool := self toolFor: e.
     tool isNil
       ifTrue: [

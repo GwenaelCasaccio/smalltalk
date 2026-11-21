@@ -45,7 +45,9 @@ OrderedCollection ('Corriger le bug' 'Idées' )
 6
 6
 ('maison.st' )
-  agenda               open tasks of the outlines (*.st) of the current directory
+  agenda               open tasks of the outline databases (PlanBases), or else of the
+                       outlines (*.st) of the current directory
+  agenda base: name    open tasks of one outline database      agenda bases   their names
   agenda in: dir       open tasks of the outlines of dir
   agenda file: path    open tasks of one outline
   agenda overdue       overdue tasks       agenda today    due today

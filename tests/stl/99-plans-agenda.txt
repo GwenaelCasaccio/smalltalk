@@ -1,0 +1,42 @@
+6
+OrderedCollection ('travail' 'perso' 'loisirs' )
+()
+('[perso] [todo] courses <2026-11-10> — Maison' '[travail] [todo] #1 écrire <2026-11-11> — Projet' '[loisirs] [todo] cinéma <2026-11-12> — Sorties' '[travail] [todo] relire <2026-11-13> :revue: — Projet' '[perso] [todo] jardin <2026-11-14> — Maison' )
+('courses' 'jardin' )
+('courses' )
+('écrire' )
+('cinéma' )
+'Projet'
+true
+('travail' 'perso' 'loisirs' )
+('courses' 'jardin' )
+6
+true
+('  [perso] [todo] courses <2026-11-10> — Maison' '  [travail] [todo] #1 écrire <2026-11-11> — Projet' '  [loisirs] [todo] cinéma <2026-11-12> — Sorties' '  [travail] [todo] relire <2026-11-13> :revue: — Projet' '  [perso] [todo] jardin <2026-11-14> — Maison' )
+' · bases : toutes'
+('travail' 'loisirs' )
+('  [travail] [todo] #1 écrire <2026-11-11> — Projet' '  [loisirs] [todo] cinéma <2026-11-12> — Sorties' '  [travail] [todo] relire <2026-11-13> :revue: — Projet' )
+' · bases : travail, loisirs'
+'travail
+loisirs
+'
+('travail' 'loisirs' )
+('Toutes' 'Choisir… (b)' '✓ travail' '  perso' '✓ loisirs' )
+('travail' )
+('  [travail] [todo] #1 écrire <2026-11-11> — Projet' '  [travail] [todo] relire <2026-11-13> :revue: — Projet' )
+nil
+nil
+('perso' )
+('  [perso] [todo] courses <2026-11-10> — Maison' '  [travail] [todo] #1 écrire <2026-11-11> — Projet' '  [travail] [todo] relire <2026-11-13> :revue: — Projet' '  [perso] [todo] jardin <2026-11-14> — Maison' )
+' · bases : toutes · loisirs indisponible'
+'travail'
+'relire'
+#doing
+1
+#todo
+#doing
+#doing
+OrderedCollection ()
+Agenda
+false
+'fin'
