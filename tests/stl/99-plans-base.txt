@@ -1,0 +1,48 @@
+()
+nil
+'travail'
+true
+1
+0
+('travail' 'perso' )
+'travail'
+true
+'#default	travail
+travail	/plans/travail
+perso	/plans/perso
+'
+true
+true
+'une base s'appelle déjà travail'
+'il y a déjà une base de plans dans /plans/travail'
+'répertoire non vide : /plans/plein'
+'caractère interdit dans un nom de base : a:b'
+'nom de base vide'
+'base de plans inconnue : absente'
+'pas une base de plans : /plans/plein'
+'base de plans déjà ouverte par un autre processus : /plans/travail'
+nil
+false
+('travail' 'perso' )
+'travail'
+true
+'boulot'
+('boulot' 'perso' )
+'boulot'
+'une base s'appelle déjà perso'
+'perso'
+'base de plans inconnue : inconnue'
+false
+true
+1
+'boulot'
+'/plans/deplacee'
+nil
+true
+'/plans/deplacee'
+('perso' )
+true
+'boulot'
+('perso' 'boulot' )
+0
+'fin'
