@@ -1,0 +1,23 @@
+(5 16 )
+(7 64 7 )
+'priorité de 1 à 9 attendue'
+'priorité de 1 à 9 attendue'
+'priorité de 1 à 9 attendue'
+-1
+7
+7
+3
+'refusé'
+('5/5 ×10' true true )
+('9/5' true )
+('6/5 ×10' true )
+4800000
+18750
+300000
+(true #budget )
+(true #budget false )
+(true #time true true )
+(true 'temps dépassé : limite de 300 ms pour l'évaluation (reprises comprises)' )
+'7'
+true
+300

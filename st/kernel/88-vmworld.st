@@ -25,14 +25,17 @@
  demandes du parent (VmWorld class>>serveParent) jusqu'à sa destruction. Options de création :
  native, pool (groupe de fils partagé : VmWorld pooled), limit=N (instructions au plus ; au-delà
  l'enfant meurt), nospawn, nonative (capacités retirées à l'enfant et à ses descendants ; nonative
- refuse native et pool). Imbrication : un VmWorld peut créer ses VmWorld.
+ refuse native et pool), priority=N. Imbrication : un VmWorld peut créer ses VmWorld.
+ Priorité (1 à 9, 5 par défaut) : partage pondéré du processeur entre conteneurs frères (poids
+ 2^(p-1) : 9 ≈ 16 fois plus que 5), jamais de famine ; priority / priority: (WorldError hors de
+ 1-9), gardée par reset et les copies ; un conteneur ne change pas la sienne.
  Modèle : VmWorld makeTemplate (enfant green en pause, avant toute donnée de la session), puis
  VmWorld fromTemplate : copie du modèle (VM_SPAWN from=), sans repasser par l'hôte."
 
 Error subclass: WorldError [ ]
 
 Object subclass: VmWorld [
-  | id sem lock lastOutput placement pending suspended reason timeLimit outputLimit resultLimit sourceLimit lispQuota sealed truncated options source raw bootSources heapSize |
+  | id sem lock lastOutput placement pending suspended reason timeLimit outputLimit resultLimit sourceLimit lispQuota sealed truncated options source raw bootSources heapSize priority |
   "dans un enfant : le lien vers le parent, la marque de mémoire Lisp et le quota"
   ParentLink := nil.
   LispMark := 0.
@@ -127,6 +130,11 @@ Object subclass: VmWorld [
   "lien direct entre deux enfants (vats, étape 9) : 'pa pb' (numéro du canal vers l'autre dans
    chacun), ou nil"
   VmWorld class >> primLink: a with: b [ <primitive: 291> ^nil ]
+  "priorité d'un enfant (VM_PRIORITY) : p nil = lecture, sinon l'ancienne et p posée ; statut
+   négatif (-22 hors de 1-9, -3 inconnu, -1 pour soi-même)"
+  VmWorld class >> primPriority: n set: p [ <primitive: 300> ^-22 ]
+  "priorité de ce conteneur, vue de l'intérieur (5 pour l'hôte)"
+  VmWorld class >> ownPriority [ ^self primPriority: 0 set: nil ]
 
   "--- côté enfant : boucle de service (ne rend jamais la main)"
   VmWorld class >> serveParent [
@@ -262,6 +270,23 @@ Object subclass: VmWorld [
     c := self channel connectionOrNil.
     c isNil ifFalse: [c breakAll]
   ]
+  "--- priorité (1 à 9) : part du processeur parmi les conteneurs frères"
+  priority [
+    | p |
+    p := VmWorld primPriority: id set: nil.
+    ^p > 0 ifTrue: [p] ifFalse: [priority ifNil: [5]]
+  ]
+  priority: p [
+    | r |
+    ((p isKindOf: Integer) and: [p between: 1 and: 9]) ifFalse: [^WorldError signal: 'priorité de 1 à 9 attendue'].
+    r := VmWorld primPriority: id set: p.
+    r < 0 ifTrue: [^WorldError signal: 'conteneur mort'].
+    priority := p
+  ]
+  "poids de la priorité : 16 à 5 (part relative du processeur, ×2 par cran)"
+  weight [ ^1 bitShift: self priority - 1 ]
+  "après une remise à neuf (nouvel enfant) : la priorité choisie est reposée"
+  restorePriority [ priority isNil ifFalse: [VmWorld primPriority: id set: priority] ]
   pause [ VmWorld primBudget: id n: 0 ]
   unpause [ VmWorld primBudget: id n: nil ]
   "sortie de la dernière évaluation (output : depuis le dernier appel)"
@@ -307,6 +332,7 @@ Object subclass: VmWorld [
           ifFalse: [source pause. VmWorld primSpawn: 'from=' , source id printString].
         (id isNil or: [id = 0]) ifTrue: [id = 0 ifTrue: [VmWorld serveParent]. ^WorldError signal: 'remise à zéro impossible'].
         suspended := false. pending := ''. truncated := false].
+    self restorePriority.
     lispQuota > 0 ifTrue: [self direct: {#quota. lispQuota}].
     sealed ifTrue: [self direct: #(#seal)].
     ^self

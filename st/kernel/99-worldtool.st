@@ -4,8 +4,10 @@
  (inspection d'un objet du monde par un chemin d'expressions), WorldTool (outil « Conteneurs » du
  bureau : création, état, limites, évaluation, valeurs, erreurs avec leur pile, navigateur, remise à
  zéro). Tout passe par des copies de données : aucun objet du monde n'arrive dans l'hôte. Une
- évaluation tourne par tranches (SliceBudget bytecodes, Processor yield entre deux, au plus MaxMs
- ms, puis suspendue : reprendre) ; une nouvelle évaluation (ou une requête des outils) abandonne
+ évaluation tourne par tranches (SliceBudget instructions de la VM à la priorité 5, proportionnel au
+ poids de la priorité du conteneur ; Processor yield entre deux, au plus MaxMs ms par lancement ou
+ reprise, puis suspendue : reprendre) ; la limite de temps du conteneur porte sur toute
+ l'évaluation, reprises comprises (atteinte : l'évaluation ne se reprend plus) ; une nouvelle évaluation (ou une requête des outils) abandonne
  l'évaluation suspendue. Pas de pas à pas dans un monde (la pile d'une erreur est relevée dans le
  monde par Exception>>debugFrames, quand le noyau du monde l'a)."
 
@@ -56,7 +58,7 @@ Object subclass: WorldResult [
 
 "--- un conteneur de la session"
 Object subclass: WorldSession [
-  | name world base lock log lastResult evaluations |
+  | name world base lock log lastResult evaluations elapsed |
   Sessions := nil.
   Counter := 0.
   SliceBudget := 300000.
@@ -99,7 +101,26 @@ Object subclass: WorldSession [
     world := aWorld. name := aName. base := aString.
     lock := Semaphore forMutualExclusion.
     log := OrderedCollection new.
-    evaluations := 0
+    evaluations := 0.
+    elapsed := 0
+  ]
+  "instructions par tranche : SliceBudget à la priorité 5, proportionnel au poids (le conteneur
+   est en pause entre deux tranches : sans cela, deux conteneurs repris au même rythme auraient la
+   même part quelles que soient leurs priorités)"
+  sliceBudget [ ^SliceBudget * world weight // 16 max: 1000 ]
+  "temps passé (ms) dans l'évaluation en cours, reprises comprises"
+  elapsed [ ^elapsed ]
+  "limite de temps de l'évaluation atteinte (elle ne se reprend plus)"
+  isOutOfTime [ ^world timeLimit > 0 and: [elapsed >= world timeLimit] ]
+  "une tranche : la limite de temps du conteneur ramenée à ce qui reste à l'évaluation"
+  timed: aBlock [
+    | limit t0 |
+    limit := world timeLimit.
+    limit > 0 ifTrue: [world timeLimit: (limit - elapsed max: 1)].
+    t0 := Delay millisecondClock.
+    ^[aBlock value: self sliceBudget] ensure: [
+      elapsed := elapsed + (Delay millisecondClock - t0).
+      world timeLimit: limit]
   ]
   name [ ^name ]
   world [ ^world ]
@@ -239,16 +260,17 @@ Object subclass: WorldSession [
   ]
   "expression qui désigne la valeur gardée de rang n"
   valueExpression: n [ ^'((Smalltalk at: #WorldToolValues) at: ' , n printString , ')' ]
-  "première tranche par firstBlock, puis reprises (Processor yield entre deux) tant que le monde est
+  "première tranche par firstBlock (bloc qui reçoit le budget de la tranche), puis reprises
+   (Processor yield entre deux) tant que le monde est
    suspendu par le budget, au plus MaxMs ms ; #(valeur échec suspendu)"
   slices: firstBlock [
     | r failure start |
     failure := nil.
     start := Delay millisecondClock.
-    r := [firstBlock value] on: WorldError do: [:e | failure := e messageText. nil].
+    r := [self timed: firstBlock] on: WorldError do: [:e | failure := e messageText. nil].
     [failure isNil and: [world isSuspended and: [world suspendReason == #budget and: [Delay millisecondClock - start <= MaxMs]]]] whileTrue: [
       Processor yield.
-      r := [world resume: SliceBudget] on: WorldError do: [:e | failure := e messageText. nil]].
+      r := [self timed: [:b | world resume: b]] on: WorldError do: [:e | failure := e messageText. nil]].
     ^{r. failure. failure isNil and: [world isSuspended]}
   ]
   resultFrom: triple code: code [
@@ -291,7 +313,8 @@ Object subclass: WorldSession [
         ifTrue: [(WorldResult code: code) error: 'conteneur mort : ' , (world deathReason ifNil: ['?']) class: nil frames: #(); yourself]
         ifFalse: [
           evaluations := evaluations + 1.
-          self resultFrom: (self slices: [world evaluate: (self guestFor: code) budget: SliceBudget]) code: code]].
+          elapsed := 0.
+          self resultFrom: (self slices: [:b | world evaluate: (self guestFor: code) budget: b]) code: code]].
     self noteResult: r.
     ^r
   ]
@@ -299,14 +322,18 @@ Object subclass: WorldSession [
   resume [
     | r |
     world isSuspended ifFalse: [^WorldError signal: 'aucune évaluation suspendue'].
-    r := lock critical: [self resultFrom: (self slices: [world resume: SliceBudget]) code: (lastResult isNil ifTrue: [''] ifFalse: [lastResult code])].
+    r := lock critical: [| code |
+      code := lastResult isNil ifTrue: [''] ifFalse: [lastResult code].
+      self isOutOfTime
+        ifTrue: [(WorldResult code: code) error: 'temps dépassé : limite de ' , world timeLimit printString , ' ms pour l''évaluation (reprises comprises)' class: nil frames: #(); yourself]
+        ifFalse: [self resultFrom: (self slices: [:b | world resume: b]) code: code]].
     self noteResult: r.
     ^r
   ]
   "requête des outils (navigateur, inspecteur) : valeur copiée, ou WorldError"
   query: code [
     | t |
-    t := lock critical: [self slices: [world evaluate: code budget: SliceBudget]].
+    t := lock critical: [elapsed := 0. self slices: [:b | world evaluate: code budget: b]].
     (t at: 2) isNil ifFalse: [^WorldError signal: (t at: 2)].
     (t at: 3) ifTrue: [^WorldError signal: 'requête trop longue (conteneur suspendu)'].
     ^t at: 1

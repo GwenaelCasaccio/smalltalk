@@ -149,6 +149,13 @@ fn children_share_the_processor() {
         let tol = if ratio > 100.0 { 0.3 } else { 0.1 };
         assert!((r / ratio - 1.0).abs() < tol, "green {pa}/{pb} : {c:?} rapport {r:.2}");
     }
+    // compter jusqu'à une échéance de sa propre horloge : l'horloge virtuelle d'un enfant qui
+    // laisse passer son tour avance aussi (sinon les deux comptent autant)
+    let timed = "(let ((c 0) (end (+ (clock) 100000))) (while (< (clock) end) (set! c (+ c 1))) (recv-int 0) (send-int 0 c))";
+    let t = counts_both("priority=9", timed, "", timed, 300_000, true, false);
+    let r = t.0 as f64 / t.1.max(1) as f64;
+    eprintln!("green 9/5 jusqu'à une échéance : {t:?} rapport {r:.2}");
+    assert!((r / 16.0 - 1.0).abs() < 0.25, "échéance : {t:?}");
     // travail conservé : seul prêt, un enfant de priorité 1 va aussi vite qu'un de priorité 9
     let sleeper = "(begin (recv-int 0) (send-int 0 0))";
     let lo = counts_with("priority=1", "priority=9", sleeper, 100_000, true, false);

@@ -1,0 +1,71 @@
+"Priorités des conteneurs (plan des priorités, étape 5) : priority / priority:, option de
+ création, vue de l'intérieur, gardée par les copies et la remise à zéro ; parts du processeur de
+ deux conteneurs qui comptent en même temps ; WorldSession : tranches proportionnelles au poids,
+ limite de temps sur toute l'évaluation (reprises comprises)"
+Eval [
+  | w c r a b ra rb s q |
+  w := VmWorld new.
+  {w priority. w weight} printNl.
+  w priority: 7.
+  {w priority. w weight. w evaluate: 'VmWorld ownPriority'} printNl.
+  ([w priority: 0] on: WorldError do: [:e | e messageText]) printNl.
+  ([w priority: 10] on: WorldError do: [:e | e messageText]) printNl.
+  ([w priority: 'x'] on: WorldError do: [:e | e messageText]) printNl.
+  "un conteneur ne change pas la sienne"
+  (w evaluate: 'VmWorld primPriority: 0 set: 9') printNl.
+  "remise à zéro : priorité reposée ; copie : celle de sa source"
+  w reset.
+  w priority printNl.
+  w evaluate: 'nil'. w pause.
+  c := VmWorld cloneOf: w.
+  c priority printNl.
+  c kill. w kill.
+  c := VmWorld spawn: 'priority=3'.
+  c priority printNl.
+  c kill.
+  ([VmWorld spawn: 'priority=12'] on: WorldError do: [:e | 'refusé']) printNl.
+
+  "parts : deux conteneurs green tournent jusqu'à une même échéance (horloge commune de l'arbre,
+   fixée par l'hôte : la compilation de la demande d'un conteneur peu prioritaire est lente aussi),
+   après une première évaluation (mise en route) ; part = instructions de la VM faites (op
+   INSTR_COUNT 74 : un tour de boucle Smalltalk n'a pas le même coût dans les deux)"
+  a := VmWorld new. b := VmWorld new.
+  q := [:ms | '| i0 | i0 := Fs primSys: 74 a: '''' b: ''''. [Delay millisecondClock < ' , (Delay millisecondClock + ms) printString , '] whileTrue: []. (Fs primSys: 74 a: '''' b: '''') - i0'].
+  ra := a evaluateLater: (q value: 300). rb := b evaluateLater: (q value: 300).
+  r := ra value * 10 // (rb value max: 1).
+  {'5/5 ×10'. r between: 9 and: 11. ra value > 1000000} printNl.
+  a priority: 9.
+  ra := a evaluateLater: (q value: 500). rb := b evaluateLater: (q value: 500).
+  r := ra value // (rb value max: 1).
+  {'9/5'. r between: 13 and: 20} printNl.
+  a priority: 5. b priority: 6.
+  ra := a evaluateLater: (q value: 300). rb := b evaluateLater: (q value: 300).
+  r := rb value * 10 // (ra value max: 1).
+  {'6/5 ×10'. r between: 17 and: 23} printNl.
+  a kill. b kill.
+
+  "WorldSession : tranche = 300 000 instructions × poids / 16"
+  w := VmWorld new.
+  s := WorldSession adopt: w named: 'prio' base: 'clone'.
+  w priority: 9. s sliceBudget printNl.
+  w priority: 1. s sliceBudget printNl.
+  w priority: 5. s sliceBudget printNl.
+  "limite de temps de 300 ms pour toute l'évaluation : chaque lancement ou reprise rend la main
+   après 100 ms (maxMs) ; la troisième atteint la limite, la quatrième est refusée"
+  WorldSession maxMs: 100.
+  w timeLimit: 300.
+  r := s run: '[true] whileTrue'.
+  {r isSuspended. w suspendReason} printNl.
+  r := s resume.
+  {r isSuspended. w suspendReason. s isOutOfTime} printNl.
+  r := s resume.
+  {r isSuspended. w suspendReason. s isOutOfTime. s elapsed between: 300 and: 360} printNl.
+  r := s resume.
+  {r isError. r text} printNl.
+  "une nouvelle évaluation repart avec toute la limite"
+  (s run: '3 + 4') text printNl.
+  (s elapsed < 300) printNl.
+  w timeLimit printNl.
+  WorldSession maxMs: 30000.
+  s forget
+]

@@ -72,6 +72,7 @@ VmWorld subclass: World [
         self inheritKindFrom: aWorld].
     id isNil ifTrue: [^WorldError signal: 'remise à zéro impossible'].
     suspended := false. pending := ''. truncated := false. done := false.
+    self restorePriority.
     lispQuota > 0 ifTrue: [self lispQuota: lispQuota].
     sealed ifTrue: [self request: #(#seal) budget: nil].
     ^self
@@ -92,6 +93,7 @@ VmWorld subclass: World [
     id isNil ifTrue: [^WorldError signal: 'redémarrage impossible'].
     suspended := false. pending := ''. truncated := false. done := false.
     self setBoot: srcs size: size.
+    self restorePriority.
     lispQuota > 0 ifTrue: [self lispQuota: lispQuota].
     sealed ifTrue: [self request: #(#seal) budget: nil].
     ^self

@@ -927,7 +927,9 @@ impl Vm {
                 && c.vrt > m.saturating_add(budget)
                 && matches!(&c.place, Place::Green(vm) if vm.park.is_none())
             {
-                // en avance : il laisse passer les autres
+                // en avance : il laisse passer les autres (son horloge virtuelle avance quand même
+                // de ce qu'ils font)
+                subtrees.push((id, 0));
                 continue;
             }
             let Place::Green(vm) = &mut c.place else { continue };
