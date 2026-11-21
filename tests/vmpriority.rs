@@ -170,11 +170,23 @@ fn children_share_the_processor() {
     eprintln!("sous-arbre : {h:?} rapport {r:.2}");
     assert!((r - 1.0).abs() < 0.1, "sous-arbre : {h:?}");
 
-    // groupe de fils, un seul fil : les deux se partagent le fil
+    // groupe de fils, un seul fil : les deux se partagent le fil selon leurs poids (temps réel :
+    // à 25 % près)
     pool::set_threads(1);
     let p = counts("pool", "pool", 200_000, false, true);
     eprintln!("groupe (1 fil) : {p:?} part de A {:.3}", share(p));
-    assert!(p.0 > 0 && p.1 > 0, "groupe : {p:?}");
+    assert!((share(p) - 0.5).abs() < 0.05, "groupe : {p:?}");
+    for (pa, pb, ratio) in [(9, 5, 16.0), (6, 5, 2.0), (5, 1, 16.0)] {
+        let c = counts(&format!("pool priority={pa}"), &format!("pool priority={pb}"), 300_000, false, true);
+        let r = c.0 as f64 / c.1.max(1) as f64;
+        eprintln!("groupe (1 fil) {pa}/{pb} : {c:?} rapport {r:.2} (attendu {ratio})");
+        assert!((r / ratio - 1.0).abs() < 0.25, "groupe {pa}/{pb} : {c:?} rapport {r:.2}");
+    }
+    // deux fils pour deux VM : chacune a le sien, la priorité ne retire rien à la plus basse
+    pool::set_threads(2);
+    let solo = counts("pool priority=9", "pool priority=1", 200_000, false, true);
+    eprintln!("groupe (2 fils) 9/1 : {solo:?} part de A {:.3}", share(solo));
+    assert!(share(solo) < 0.75, "groupe (2 fils) : {solo:?}");
 
     // natif : un fil système chacun
     let n = counts("native", "native", 200_000, false, true);

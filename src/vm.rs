@@ -514,13 +514,19 @@ impl Vm {
     /// rappeler `run_slice` plus tard, `wait_parked` attend pour elle). Mêmes effets et même
     /// compte d'instructions que `run` : une tranche ne change rien à l'exécution.
     pub fn run_slice(&mut self, budget: u64) -> Result<Status, VmError> {
+        self.run_slice_counted(budget).map(|r| r.0)
+    }
+
+    /// `run_slice`, et les instructions faites par la VM et ses enfants green pendant la tranche.
+    pub(crate) fn run_slice_counted(&mut self, budget: u64) -> Result<(Status, u64), VmError> {
         let t = self.tick(budget)?;
         // garée, mais un enfant a avancé : pas d'attente
-        Ok(if t.status == Status::Parked && t.active {
+        let s = if t.status == Status::Parked && t.active {
             Status::Yielded
         } else {
             t.status
-        })
+        };
+        Ok((s, t.executed))
     }
 
     /// Une tranche de cette VM seule (ses enfants : `tick`).

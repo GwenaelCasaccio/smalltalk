@@ -19,7 +19,7 @@ use super::{DEFAULT_SLICE, Status, Vm};
 use crate::fs;
 use std::cell::RefCell;
 use std::cmp::Reverse;
-use std::collections::{BinaryHeap, VecDeque};
+use std::collections::{BTreeMap, BinaryHeap};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, OnceLock, Weak};
 use std::time::{Duration, Instant};
@@ -49,6 +49,8 @@ pub(crate) struct Task {
     epoch: AtomicU64,
     /// Attente réelle d'une échéance virtuelle : début et échéance restante (µs).
     vwait: Mutex<Option<(Instant, u64)>>,
+    /// Temps virtuel pondéré (instructions × 16 / 2^(priorité-1), voir `enqueue`).
+    vrt: AtomicU64,
 }
 
 /// Un fil du groupe, vu par le moniteur.
@@ -86,7 +88,10 @@ impl Ord for Timer {
 }
 
 struct Inner {
-    queue: VecDeque<Arc<Task>>,
+    /// VM prêtes, par temps virtuel pondéré puis ordre d'arrivée : la plus en retard d'abord.
+    queue: BTreeMap<(u64, u64), Arc<Task>>,
+    /// Plus grand temps virtuel déjà servi (plancher des VM qui reviennent dans la file).
+    vmin: u64,
     timers: BinaryHeap<Reverse<Timer>>,
     seq: u64,
     slots: Vec<Arc<Slot>>,
@@ -144,7 +149,8 @@ fn pool() -> &'static Pool {
     POOL.get_or_init(|| {
         let p = Pool {
             inner: Mutex::new(Inner {
-                queue: VecDeque::new(),
+                queue: BTreeMap::new(),
+                vmin: 0,
                 timers: BinaryHeap::new(),
                 seq: 0,
                 slots: Vec::new(),
@@ -241,10 +247,17 @@ fn grow(p: &'static Pool, g: &mut Inner) {
     }
 }
 
-/// Met la tâche dans la file (verrou tenu).
+/// Met la tâche dans la file (verrou tenu). **Partage pondéré** (comme l'ordonnanceur équitable
+/// de Linux) : un fil prend la VM prête de plus petit temps virtuel ; chaque tranche lui ajoute
+/// ses instructions × 16 / poids de sa priorité (`children::weighted`) ; une VM qui revient d'une
+/// attente est remontée à `vmin` − une tranche : un dormeur n'accumule pas d'avance.
 fn enqueue(p: &'static Pool, g: &mut Inner, t: Arc<Task>) {
     t.state.store(QUEUED, Ordering::SeqCst);
-    g.queue.push_back(t);
+    let vrt = t.vrt.load(Ordering::SeqCst).max(g.vmin.saturating_sub(DEFAULT_SLICE));
+    t.vrt.store(vrt, Ordering::SeqCst);
+    g.seq += 1;
+    let seq = g.seq;
+    g.queue.insert((vrt, seq), t);
     grow(p, g);
     p.work.notify_one();
 }
@@ -276,10 +289,13 @@ pub(crate) fn submit(vm: Box<Vm>, link: Arc<Link>, limit: Option<u64>) -> Arc<Ta
             limit,
             epoch: AtomicU64::new(0),
             vwait: Mutex::new(None),
+            vrt: AtomicU64::new(0),
         }
     });
     let p = pool();
     let mut g = p.lock();
+    // une nouvelle VM part du temps virtuel déjà servi
+    task.vrt.store(g.vmin, Ordering::SeqCst);
     g.tasks += 1;
     enqueue(p, &mut g, task.clone());
     task
@@ -292,7 +308,7 @@ pub(crate) fn kill(t: &Arc<Task>) {
     let p = pool();
     let mut g = p.lock();
     if matches!(t.state.load(Ordering::SeqCst), PARKED | QUEUED) {
-        g.queue.retain(|q| !Arc::ptr_eq(q, t));
+        g.queue.retain(|_, q| !Arc::ptr_eq(q, t));
         t.state.store(DEAD, Ordering::SeqCst);
         drop(g);
         // hors du verrou : la VM détruit ses propres enfants
@@ -312,12 +328,13 @@ fn worker(p: &'static Pool, slot: Arc<Slot>) {
             g.slots.retain(|s| !Arc::ptr_eq(s, &slot));
             return;
         }
-        let Some(t) = g.queue.pop_front() else {
+        let Some(((vrt, _), t)) = g.queue.pop_first() else {
             g.idle += 1;
             g = p.work.wait_timeout(g, IDLE_CHECK).unwrap_or_else(|e| e.into_inner()).0;
             g.idle -= 1;
             continue;
         };
+        g.vmin = g.vmin.max(vrt);
         t.state.store(RUNNING, Ordering::SeqCst);
         g.running += 1;
         if g.running == 1 {
@@ -365,11 +382,15 @@ fn run(p: &'static Pool, t: &Arc<Task>) {
         After::End(Some(ChildState::Failed(LIMIT_MESSAGE.into())))
     } else {
         let before = vm.instructions();
-        let r = vm.run_slice(allow.map_or(DEFAULT_SLICE, |a| a.min(DEFAULT_SLICE)));
+        let r = vm.run_slice_counted(allow.map_or(DEFAULT_SLICE, |a| a.min(DEFAULT_SLICE)));
         if consume(&t.link, vm.instructions() - before) {
             t.link.to_parent.notify(fs::JOBS_VECTOR);
         }
-        match r {
+        // ses enfants green comptent pour elle
+        let executed = r.as_ref().map_or(vm.instructions() - before, |x| x.1);
+        let priority = t.link.lock().priority;
+        t.vrt.fetch_add(super::children::weighted(executed, priority), Ordering::SeqCst);
+        match r.map(|x| x.0) {
             Ok(Status::Halted) => After::End(Some(ChildState::Halted)),
             Err(e) => After::End(Some(ChildState::Failed(super::children::failure_message(&vm, &e)))),
             Ok(Status::Parked) => {
