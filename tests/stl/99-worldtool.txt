@@ -31,13 +31,22 @@ true
 true
 true
 nil
-'lisp=33554432 temps=5000 sortie=4096 réponse=0 source=0 scellé=non'
+'lisp=33554432 temps=5000 sortie=4096 réponse=0 source=0 scellé=non priorité=5'
 'valeur invalide : temps=x'
 'limite inconnue : vitesse'
 'clé=valeur attendu : temps'
-'lisp=33554432 temps=5000 sortie=4096 réponse=0 source=0 scellé=non'
+'lisp=33554432 temps=5000 sortie=4096 réponse=0 source=0 scellé=non priorité=5'
 nil
 true
+(5 'conteneur 1  done' )
+nil
+(8 8 'conteneur 1  done · priorité 8' )
+'valeur invalide : priorité=0'
+'valeur invalide : priorite=10'
+(8 0 )
+true
+2400000
+nil
 false
 'conteneur 1'
 WtHost

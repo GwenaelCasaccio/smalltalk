@@ -189,7 +189,8 @@ w output displayNl                       "sortie capturée"
 
 **Depuis le bureau** : l'outil **Conteneurs** (C).
 
-- `n` crée un conteneur : base `clone` (copie de la session), `modele` (modèle propre, sans les données de la session) ou `bac` (noyau réduit), taille du tas, puis limites sous la forme `lisp=16777216 temps=0 sortie=1048576 réponse=0 source=0 scellé=non` (`l` pour les changer ensuite ; 0 = aucune).
+- `n` crée un conteneur : base `clone` (copie de la session), `modele` (modèle propre, sans les données de la session) ou `bac` (noyau réduit), taille du tas, puis limites sous la forme `lisp=16777216 temps=0 sortie=1048576 réponse=0 source=0 scellé=non priorité=5` (`l` pour les changer ensuite ; 0 = aucune ; `temps` vaut pour toute l'évaluation, reprises comprises).
+- `p` change la **priorité** (1 à 9, 5 par défaut) : la part du processeur parmi les conteneurs, doublée à chaque cran, sans famine (partage pondéré, comme le *nice* de Linux). Depuis le code : `w priority: 7`, ou `VmWorld spawn: 'priority=7'`.
 - Entrée, puis du code dans la ligne du bas : l'évaluation tourne en tâche de fond (Ctrl-C l'interrompt) ; au-delà de 30 s elle est suspendue, `c` la reprend.
 - `e` montre la dernière erreur avec sa pile, relevée dans le conteneur ; `i` inspecte la dernière valeur, `g` une expression (dans l'inspecteur, Entrée descend dans un champ, ← remonte).
 - `b` ouvre le Browser **sur le conteneur** : Ctrl-S y compile la méthode, pas dans la session.

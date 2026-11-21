@@ -67,6 +67,16 @@ WtHost new foo: a'.
   s limitsString printNl.
   (s applyLimits: 'temps=0 sortie=0') printNl.
   ((s infoText indexOfSubstring: 'copie de la session') > 0) printNl.
+  "--- priorité (part du processeur parmi les conteneurs)"
+  {s priority. s label} printNl.
+  (s applyLimits: 'priorité=8') printNl.
+  {s priority. s world priority. s label} printNl.
+  (s applyLimits: 'priorité=0') printNl.
+  (s applyLimits: 'priorite=10 temps=1') printNl.
+  {s priority. s world timeLimit} printNl.
+  ((s infoText indexOfSubstring: 'priorité 8 (part ×128/16') > 0) printNl.
+  s sliceBudget printNl.
+  (s applyLimits: 'priorité=5') printNl.
   "--- miroirs du monde"
   env := WorldEnvironment on: s.
   env isLive printNl.

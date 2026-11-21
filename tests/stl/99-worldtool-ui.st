@@ -75,6 +75,16 @@ Eval [
   type value: ' temps=2000'.
   d handleEvent: Key enter.
   d message printNl.
+  "priorité : p, texte proposé remplacé"
+  d handleEvent: $p value.
+  type value: '7'.
+  d handleEvent: Key enter.
+  d message printNl.
+  {s priority. t list items first label} printNl.
+  d handleEvent: $p value.
+  type value: '12'.
+  d handleEvent: Key enter.
+  d message printNl.
   d handleEvent: $r value.
   d handleEvent: $o value.
   d message printNl.

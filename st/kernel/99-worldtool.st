@@ -143,14 +143,21 @@ Object subclass: WorldSession [
     base = 'bac' ifTrue: [^'noyau réduit'].
     ^base
   ]
-  label [ ^name , '  ' , self state , (self isSealed ifTrue: [' · scellé'] ifFalse: ['']) ]
+  label [
+    ^name , '  ' , self state , (self isSealed ifTrue: [' · scellé'] ifFalse: ['']) ,
+      (self priority = 5 ifTrue: [''] ifFalse: [' · priorité ' , self priority printString])
+  ]
+  "part du processeur parmi les conteneurs (1 à 9, 5 par défaut ; poids 2^(p-1))"
+  priority [ ^world isAlive ifTrue: [world priority] ifFalse: [5] ]
   printOn: aStream [ aStream nextPutAll: 'WorldSession('; nextPutAll: name; nextPutAll: ')' ]
 
-  "--- limites : texte `clé=valeur …` (lisp temps sortie réponse source scellé ; 0 = aucune)"
+  "--- limites : texte `clé=valeur …` (lisp temps sortie réponse source scellé ; 0 = aucune ;
+   temps = toute une évaluation, reprises comprises) et priorité (1 à 9)"
   limitsString [
     ^'lisp=' , world lispQuota printString , ' temps=' , world timeLimit printString ,
       ' sortie=' , world outputLimit printString , ' réponse=' , world resultLimit printString ,
-      ' source=' , world sourceLimit printString , ' scellé=' , (world isSealed ifTrue: ['oui'] ifFalse: ['non'])
+      ' source=' , world sourceLimit printString , ' scellé=' , (world isSealed ifTrue: ['oui'] ifFalse: ['non']) ,
+      ' priorité=' , self priority printString
   ]
   limitKey: k [
     (k = 'lisp' or: [k = 'memoire' or: [k = 'mémoire']]) ifTrue: [^1].
@@ -159,6 +166,7 @@ Object subclass: WorldSession [
     k = 'temps' ifTrue: [^4].
     k = 'source' ifTrue: [^5].
     (k = 'scellé' or: [k = 'scelle']) ifTrue: [^6].
+    (k = 'priorité' or: [k = 'priorite']) ifTrue: [^7].
     ^nil
   ]
   "applique les limites ; nil si tout va bien, sinon le message (rien n'est changé)"
@@ -180,7 +188,10 @@ Object subclass: WorldSession [
               key = 6
                 ifTrue: [v := (v = 'oui' or: [v = 'true' or: [v = '1']]) ifTrue: [true] ifFalse: [
                   (v = 'non' or: [v = 'false' or: [v = '0']]) ifTrue: [false] ifFalse: [nil]]]
-                ifFalse: [v := v asNumber. (v notNil and: [v < 0]) ifTrue: [v := nil]].
+                ifFalse: [
+                  v := v asNumber.
+                  (v notNil and: [v < 0]) ifTrue: [v := nil].
+                  (key = 7 and: [v notNil and: [(v between: 1 and: 9) not]]) ifTrue: [v := nil]].
               v isNil
                 ifTrue: [err isNil ifTrue: [err := 'valeur invalide : ' , w]]
                 ifFalse: [pairs add: key -> v]]]].
@@ -191,6 +202,7 @@ Object subclass: WorldSession [
       p key = 3 ifTrue: [world resultLimit: p value].
       p key = 4 ifTrue: [world timeLimit: p value].
       p key = 5 ifTrue: [world sourceLimit: p value].
+      p key = 7 ifTrue: [world priority: p value].
       "un conteneur scellé le reste : le desceller = le remettre à neuf sans scellé (état perdu)"
       p key = 6 ifTrue: [
         (p value not and: [world isSealed])
@@ -207,8 +219,11 @@ Object subclass: WorldSession [
     s nextPutAll: name; nextPutAll: ' · '; nextPutAll: self baseLabel; nextPutAll: ' · '; nextPutAll: self state.
     s nextPutAll: ' · tas '; print: world size // 1024; nextPutAll: ' Ko ×2 · mémoire Lisp '; print: world lispUsed // 1024; nextPutAll: ' Ko'.
     s nextPutAll: nl; nextPutAll: 'limites : '; nextPutAll: self limitsString.
+    s nextPutAll: nl; nextPutAll: 'priorité '; print: self priority; nextPutAll: ' (part ×'; print: world weight; nextPutAll: '/16 de la priorité 5)'.
     s nextPutAll: nl; print: evaluations; nextPutAll: ' évaluation(s)'.
     world isSuspended ifTrue: [s nextPutAll: ' · suspendu ('; print: world suspendReason; nextPutAll: ')'].
+    (world isSuspended and: [world timeLimit > 0]) ifTrue: [
+      s nextPutAll: ' · '; print: elapsed; nextPutAll: ' ms sur '; print: world timeLimit].
     world outputTruncated ifTrue: [s nextPutAll: ' · sortie tronquée'].
     world isDead ifTrue: [s nextPutAll: ' · mort : '; nextPutAll: (world deathReason ifNil: ['?'])].
     (world isDead and: [world deathDetail notNil]) ifTrue: [s nextPutAll: nl; nextPutAll: world deathDetail].
@@ -613,6 +628,7 @@ Application subclass: WorldTool [
     act value: #showError value: 'Détails de l''erreur' value: [:t | t showError].
     act value: #browse value: 'Navigateur' value: [:t | t browse].
     act value: #editLimits value: 'Limites…' value: [:t | t editLimits].
+    act value: #editPriority value: 'Priorité…' value: [:t | t editPriority].
     act value: #loadFile value: 'Charger un fichier…' value: [:t | t loadFile].
     act value: #reset value: 'Remettre à zéro…' value: [:t | t reset].
     act value: #forget value: 'Détruire…' value: [:t | t forget].
@@ -621,7 +637,7 @@ Application subclass: WorldTool [
   WorldTool class >> defineKeys: k [
     super defineKeys: k.
     #(#('n' #create) #('c' #resume) #('Ctrl-C' #interrupt) #('i' #inspectLast) #('g' #inspectExpression) #('e' #showError)
-      #('b' #browse) #('l' #editLimits) #('f' #loadFile) #('r' #reset) #('d' #forget) #('?' #help))
+      #('b' #browse) #('l' #editLimits) #('p' #editPriority) #('f' #loadFile) #('r' #reset) #('d' #forget) #('?' #help))
       do: [:p | k bind: (p at: 1) to: (p at: 2)]
   ]
   WorldTool class >> openIn: aDesktop [ ^self runNew: [:app | app openIn: aDesktop] in: aDesktop ]
@@ -773,6 +789,17 @@ Application subclass: WorldTool [
     s := self session.
     desktop prompt: 'Limites :' initial: s limitsString then: [:l | self setLimits: l]
   ]
+  editPriority [
+    self needSession ifFalse: [^nil].
+    desktop prompt: 'Priorité de ' , self session name , ' (1 à 9, 5 par défaut) :' initial: self session priority printString
+      then: [:t | self setPriority: t]
+  ]
+  setPriority: aString [
+    | err |
+    err := self session applyLimits: 'priorité=' , aString trimSeparators.
+    self refresh.
+    desktop message: (err isNil ifTrue: ['Priorité de ' , self session name , ' : ' , self session priority printString] ifFalse: ['Erreur : ' , err])
+  ]
   setLimits: aString [
     | err |
     err := self session applyLimits: aString.
@@ -812,7 +839,9 @@ Entrée (liste) ou clic dans la ligne du bas : évaluer du code dans le conteneu
 c continuer une évaluation suspendue · Ctrl-C interrompre l''évaluation en cours
 i inspecter la dernière valeur · g inspecter une expression · e détails de la dernière erreur (pile)
 b navigateur de classes du conteneur (Ctrl-S compile dans le conteneur, sauf s''il est scellé)
-l limites (lisp temps sortie réponse source scellé ; 0 = aucune) · f charger un fichier source
+l limites (lisp temps sortie réponse source scellé priorité ; 0 = aucune ; temps = toute une
+  évaluation, reprises comprises) · f charger un fichier source
+p priorité (1 à 9, 5 par défaut) : part du processeur, ×2 par cran, sans famine
 r remettre à zéro depuis sa base · d détruire le conteneur (sa mémoire est rendue)
 Une nouvelle évaluation (ou le navigateur, l''inspecteur) abandonne l''évaluation suspendue.'
   ]

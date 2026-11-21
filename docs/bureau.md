@@ -525,6 +525,7 @@ Fermer la fenêtre garde la session : on la rouvre depuis la liste.
 | g | inspecter la valeur d'une expression |
 | b | navigateur de classes du conteneur |
 | l | limites |
+| p | priorité (1 à 9) |
 | f | charger un fichier source (classes GNU, `Eval`) |
 | r | remettre à zéro depuis sa base |
 | d | détruire le conteneur (sa VM s'arrête, sa mémoire est rendue) |
@@ -535,12 +536,14 @@ Fermer la fenêtre garde la session : on la rouvre depuis la liste.
   - `bac` : noyau réduit, démarré à vide, plus la réflexion ; ni fichiers, ni terminal, ni bureau.
 - **Limites**, en une ligne `clé=valeur` (0 = aucune) :
   - `lisp=` mémoire Lisp en octets ; au-delà, le conteneur meurt ;
-  - `temps=` ms par évaluation ; au-delà, elle est suspendue ;
+  - `temps=` ms pour toute une évaluation, reprises par `c` comprises ; une fois atteinte, l'évaluation ne se reprend plus ;
   - `sortie=` octets ; au-delà, la sortie est tronquée ;
   - `réponse=` octets copiés vers la session ;
   - `source=` taille du code ;
-  - `scellé=oui|non` : plus de modification de classes, de méthodes ni de globales.
-- **Évaluation** : elle tourne par tranches en tâche de fond. Au-delà de 30 s, elle est suspendue, et `c` la reprend.
+  - `scellé=oui|non` : plus de modification de classes, de méthodes ni de globales ;
+  - `priorité=` de 1 à 9 (5 par défaut), aussi par `p`.
+- **Priorité** : la part du processeur d'un conteneur parmi les autres, comme le *nice* de Linux. Elle double à chaque cran : un conteneur à 9 reçoit environ 16 fois plus de temps qu'un conteneur à 5, et 256 fois plus qu'un conteneur à 1. Ce n'est pas une priorité stricte : un conteneur qui boucle à 9 laisse toujours avancer les autres, et un conteneur seul à tourner va à pleine vitesse, quelle que soit sa priorité. Elle est affichée dans la liste quand elle n'est pas 5.
+- **Évaluation** : elle tourne par tranches en tâche de fond. Au-delà de 30 s, elle est suspendue, et `c` la reprend pour 30 s de plus ; seule la limite `temps=` borne la durée totale.
 - **Inspecteur d'un conteneur** : Entrée descend dans un champ, ← remonte. Dans sa ligne du bas, `it` désigne l'objet inspecté.
 - **Navigateur d'un conteneur** : c'est le navigateur habituel, mais Ctrl-S compile dans le conteneur ; c'est refusé s'il est scellé.
 
