@@ -231,7 +231,7 @@ CodeBlock extend [
     | ed res sp |
     ed := EditorView new.
     ed text: self source.
-    ed onChange: [:x | self source: x text. aTool markDirty. aTool tree refreshNode: self].
+    ed onChange: [:x | aTool changeText: [self source: x text]. aTool tree refreshNode: self].
     res := TextView new readOnly: true; yourself.
     res text: (result isNil ifTrue: ['(pas encore évalué : Ctrl-D)'] ifFalse: ['→ ' , result]).
     sp := SplitView vertical: (Array with: ed with: res).

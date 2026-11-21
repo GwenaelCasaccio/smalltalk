@@ -1,0 +1,46 @@
+'travail'
+1
+'base travail · plan n° 1'
+'Plan : Projet'
+true
+#doing
+1
+3
+('écrire' 'nouvelle' 'livrer' )
+true
+false
+false
+2
+3
+5
+true
+' modifiétexte'
+0
+false
+1
+false
+2
+('écrire'->#doing 'nouvelle'->#todo 'livrer'->#todo )
+2026-12-01
+'! modifiétexte'
+'écrire'
+'changé ailleurs'
+#done
+true
+false
+'texte d'ailleurs'
+'texte d'ailleurs'
+'après le conflit'
+('travail' 'perso' )
+('Projet  n° 1' '+ Nouveau plan…' )
+'perso'
+0
+1
+'base perso · plan n° 1'
+('après le conflit' 'nouvelle' 'livrer' )
+(#todo #todo #todo )
+'Lien vers [todo] livrer — perso : Projet'
+true
+'livrer'
+2
+'fin'

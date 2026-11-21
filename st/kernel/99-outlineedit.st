@@ -101,6 +101,9 @@ Object subclass: OutlineHistory [
     self undoStack addLast: e.
     ^e
   ]
+  "oublie anEdit s'il est la dernière modification retenue (elle a été défaite autrement :
+   transaction annulée)"
+  forgetLast: anEdit [ (self canUndo and: [self undoStack last == anEdit]) ifTrue: [self undoStack removeLast] ]
   "identifiant de l'état : la dernière modification faite (0 : aucune)"
   version [ ^self canUndo ifTrue: [self undoStack last id] ifFalse: [0] ]
   clear [ undoStack := nil. redoStack := nil ]

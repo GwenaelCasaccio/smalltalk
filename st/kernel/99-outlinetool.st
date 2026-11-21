@@ -41,7 +41,7 @@ OutlineNode extend [
     self isTextual ifTrue: [
       editor := EditorView new.
       editor text: self detailText.
-      editor onChange: [:x | self detailText: x text. aTool markDirty. aTool tree refreshNode: self].
+      editor onChange: [:x | aTool changeText: [self detailText: x text]. aTool tree refreshNode: self].
       ^Array with: editor with: editor].
     self detailFields isNil ifFalse: [
       fields := FieldView new tool: aTool fields: self detailFields.
@@ -163,18 +163,27 @@ Link extend [
     ^{{'Lien'. self label. #rename}.
       {'Cible'. self isInternal
         ifTrue: [n isNil ifTrue: ['nœud absent (' , target printString , ')'] ifFalse: [n outlineLabel]]
-        ifFalse: [target displayString]. #followLink}}
+        ifFalse: [self isPlanLink ifTrue: [self planTargetLabel] ifFalse: [target displayString]]. #followLink}}
   ]
   menuEntriesIn: aTool [ ^{'Aller à la cible' -> [aTool followLink]} ]
   outlineLabel [ ^'→ ' , self label ]
   outlineDetail [
     | n |
+    self isPlanLink ifTrue: [^'Lien vers ' , self planTargetLabel].
     self isInternal ifFalse: [^'Lien vers le fichier ' , target displayString].
     n := self resolve.
     ^'Lien vers ' , (n isNil ifTrue: ['un nœud absent (' , target printString , ')'] ifFalse: [n outlineLabel])
   ]
   rename: aString [ label := aString ]
   canRename [ ^true ]
+  "cible d'un lien entre plans : le nœud et son plan, ou ce qui manque"
+  planTargetLabel [
+    | n |
+    n := self resolvePlan.
+    ^n isNil
+      ifTrue: [target , ' (absent ou base indisponible)']
+      ifFalse: [n outlineLabel , ' — ' , (self planAddress at: 1) , ' : ' , n outline title]
+  ]
 ]
 Collection extend [
   ifEmpty: emptyBlock ifNotEmpty: aBlock [ ^self isEmpty ifTrue: [emptyBlock value] ifFalse: [aBlock value: self] ]
@@ -338,7 +347,8 @@ View subclass: OutlineStatus [
 ]
 
 Application subclass: OutlineTool [
-  | window tree detail pane detailNode split body status outline path history savedVersion textDirty |
+  | window tree detail pane detailNode split body status outline path history savedVersion textDirty
+    base textProcess textTimer |
   "sélecteur → description (aide)"
   Labels := nil.
   "outils ouverts (retirés à la fermeture de leur fenêtre)"
@@ -418,6 +428,30 @@ Application subclass: OutlineTool [
     p := Fs absolute: aPath.
     ^self runNew: [:app | (app openIn: aDesktop outline: (Outline title: 'Sans titre')) loadFile: p; yourself] in: aDesktop
   ]
+  "plan n° aNumber d'une base (chargé par le processus de l'outil : la session de la base est
+   celle de ce processus)"
+  OutlineTool class >> openIn: aDesktop base: aPlanBase number: aNumber [
+    ^self runNew: [:app | app openIn: aDesktop base: aPlanBase number: aNumber] in: aDesktop
+  ]
+  "nouveau plan rangé dans la base"
+  OutlineTool class >> openIn: aDesktop base: aPlanBase title: aString [
+    ^self runNew: [:app | | o |
+      o := Outline title: aString.
+      app openIn: aDesktop base: aPlanBase number: (aPlanBase add: o)] in: aDesktop
+  ]
+  "outil déjà ouvert sur ce plan de cette base (nil sinon)"
+  OutlineTool class >> toolFor: aPlanBase number: aNumber in: aDesktop [
+    ^self openTools detect: [:t | t desktop == aDesktop and: [t base == aPlanBase and: [t number = aNumber]]] ifNone: [nil]
+  ]
+  openIn: aDesktop base: aPlanBase number: aNumber [
+    | o |
+    o := aPlanBase outlineAt: aNumber.
+    o isNil ifTrue: [^PlanBaseError signal: 'plan absent de la base ' , aPlanBase name , ' : n° ' , aNumber printString].
+    base := aPlanBase.
+    self openIn: aDesktop outline: o.
+    self updateTitle.
+    ^self
+  ]
   openIn: aDesktop outline: anOutline [
     self attachTo: aDesktop.
     outline := anOutline.
@@ -435,7 +469,7 @@ Application subclass: OutlineTool [
     window := self open: body title: 'Plan'.
     window onKey: [:ev | self handleKey: ev].
     window menuBlock: [self menuEntries].
-    window closeGuard: [:close | self confirmDiscardThen: close].
+    window closeGuard: [:close | self flushText. self confirmDiscardThen: close].
     window dirtyBlock: [self isModified].
     window onClose: [:w | self class openTools remove: self ifAbsent: [nil]].
     self class openTools add: self.
@@ -451,9 +485,16 @@ Application subclass: OutlineTool [
   path [ ^path ]
   selectedNode [ ^tree selectedItem ]
   history [ ^history ]
-  isModified [ ^textDirty or: [history version ~= savedVersion] ]
+  "plan d'une base : enregistré au fil des modifications (jamais « modifié »)"
+  isModified [ base isNil ifFalse: [^false]. ^textDirty or: [history version ~= savedVersion] ]
+  base [ ^base ]
+  "numéro du plan dans sa base (nil : plan de fichier)"
+  number [ ^base isNil ifTrue: [nil] ifFalse: [base numberOf: outline] ]
   isSilentResult [ ^true ]
-  pathString [ ^path isNil ifTrue: ['Sans titre'] ifFalse: [path] ]
+  pathString [
+    base isNil ifFalse: [^'base ' , base name , ' · plan n° ' , self number printString].
+    ^path isNil ifTrue: ['Sans titre'] ifFalse: [path]
+  ]
   updateTitle [
     window title: 'Plan : ' , outline title , (outline isTrusted ifTrue: [''] ifFalse: [' (non fiable)']) ,
       (self isModified ifTrue: [' *'] ifFalse: [''])
@@ -461,15 +502,83 @@ Application subclass: OutlineTool [
   "confiance du plan (session seulement : un fichier relu n'est jamais fiable)"
   trustEntry [
     ^outline isTrusted
-      ifTrue: ['Retirer la confiance au plan' -> [outline trusted: false. self updateTitle. desktop invalidate]]
+      ifTrue: ['Retirer la confiance au plan' -> [self changing: [outline trusted: false]. self updateTitle. desktop invalidate]]
       ifFalse: ['Faire confiance au plan…' -> [self trustOutline]]
   ]
   trustOutline [
     desktop confirm: 'Faire confiance à ce plan ? Son code s''exécutera dans la session' then: [:ok |
-      ok ifTrue: [outline trusted: true. self updateTitle. desktop message: 'Plan fiable (pour cette session)'. desktop invalidate]]
+      ok ifTrue: [self changing: [outline trusted: true]. self updateTitle.
+        desktop message: (base isNil ifTrue: ['Plan fiable (pour cette session)'] ifFalse: ['Plan fiable']). desktop invalidate]]
   ]
   "modification hors historique (texte d'une note ou d'un code : annulé par son éditeur)"
   markDirty [ textDirty := true. self updateTitle ]
+
+  "--- plan d'une base (99-outlinebase.st) : toute modification est une transaction de la session
+   du processus de l'outil. La frappe dans une note ou un code ouvre une transaction gardée
+   ouverte (une seule pour une suite de frappes) : elle est validée par la modification suivante,
+   un changement de sélection, l'enregistrement, la fermeture, ou après TextCommitMs sans frappe
+   (minuterie, quand l'outil a son processus)"
+  TextCommitMs := 1000.
+  OutlineTool class >> textCommitMs [ ^TextCommitMs ]
+  OutlineTool class >> textCommitMs: n [ TextCommitMs := n ]
+  db [ ^base isNil ifTrue: [nil] ifFalse: [base db] ]
+  "aBlock modifie le plan : dans une transaction pour un plan de base (le texte en cours d'abord)"
+  changing: aBlock [
+    | r |
+    base isNil ifTrue: [^aBlock value].
+    self flushText.
+    r := nil.
+    "le gestionnaire rend d'abord la main (le commit tient encore son verrou), puis le plan est relu"
+    ([r := self db transaction: [r := aBlock value. self assignIds. r]. true] on: CommitConflict do: [:e | e return: false])
+      ifFalse: [
+        desktop message: 'Conflit : le plan a changé ailleurs, modification annulée'.
+        self reloadFromBase.
+        ^nil].
+    ^r
+  ]
+  "identifiants des nœuds ajoutés (attribués dans la transaction)"
+  assignIds [ outline allDo: [:n | n rawId isNil ifTrue: [n id]] ]
+  "frappe dans un texte du détail : transaction gardée ouverte"
+  changeText: aBlock [
+    base isNil ifTrue: [aBlock value. ^self markDirty].
+    textProcess isNil ifTrue: [
+      self db inTransaction ifFalse: [self db begin].
+      textProcess := Processor activeProcess].
+    aBlock value.
+    self scheduleTextCommit
+  ]
+  isTextPending [ ^textProcess notNil ]
+  scheduleTextCommit [
+    (self isAsync and: [TextCommitMs notNil]) ifFalse: [^self].
+    textTimer isNil ifFalse: [textTimer cancel].
+    textTimer := desktop after: TextCommitMs do: [textTimer := nil. self flushText]
+  ]
+  "valide la frappe en cours (rien si elle a été ouverte par un autre processus)"
+  flushText [
+    textProcess isNil ifTrue: [^self].
+    textProcess == Processor activeProcess ifFalse: [^self].
+    textProcess := nil.
+    textTimer isNil ifFalse: [textTimer cancel. textTimer := nil].
+    self db inTransaction ifTrue: [
+      ([self db commit. true] on: CommitConflict do: [:e | e return: false]) ifFalse: [
+        self db inTransaction ifTrue: [self db abort].
+        desktop message: 'Conflit : le texte a changé ailleurs, frappe annulée'.
+        self reloadFromBase]]
+  ]
+  "plan relu depuis la base (après un conflit, ou s'il a été changé ailleurs)"
+  reloadFromBase [
+    | n sel |
+    base isNil ifTrue: [^self].
+    n := self number.
+    sel := self selectedNode.
+    self db inTransaction ifFalse: [self db refresh].
+    (n notNil and: [(base outlineAt: n) notNil]) ifFalse: [^desktop message: 'Plan retiré de la base'].
+    tree refresh.
+    tree refreshLabels.
+    (sel notNil and: [sel outline == outline]) ifTrue: [tree selectNode: sel].
+    self showDetail: tree selectedItem.
+    self updateTitle
+  ]
   markSaved [ textDirty := false. savedVersion := history version. self updateTitle ]
   setOutline: anOutline [
     outline := anOutline.
@@ -489,6 +598,7 @@ Application subclass: OutlineTool [
     | r old same hadFocus |
     old := detail.
     same := aNode notNil and: [aNode == detailNode].
+    same ifFalse: [self flushText].
     hadFocus := old notNil and: [window focusView == old].
     r := aNode isNil
       ifTrue: [| v | v := TextView new readOnly: true; yourself. v text: '(plan vide)'. Array with: v with: v]
@@ -522,7 +632,8 @@ Application subclass: OutlineTool [
   "--- modifications annulables : exécutées par l'historique, puis arbre, sélection et détail à jour"
   run: anEdit [
     anEdit isNil ifTrue: [^desktop message: 'Impossible ici'].
-    history run: anEdit.
+    base isNil ifTrue: [history run: anEdit. ^self afterEdit: anEdit focus].
+    (self changing: [history run: anEdit]) isNil ifTrue: [history forgetLast: anEdit. ^self].
     self afterEdit: anEdit focus
   ]
   afterEdit: aNode [
@@ -534,14 +645,16 @@ Application subclass: OutlineTool [
   ]
   undo [
     | e |
-    e := history undo.
-    e isNil ifTrue: [^desktop message: 'Rien à annuler'].
+    history canUndo ifFalse: [^desktop message: 'Rien à annuler'].
+    e := self changing: [history undo].
+    e isNil ifTrue: [^self].
     self afterEdit: e undoFocus
   ]
   redo [
     | e |
-    e := history redo.
-    e isNil ifTrue: [^desktop message: 'Rien à rétablir'].
+    history canRedo ifFalse: [^desktop message: 'Rien à rétablir'].
+    e := self changing: [history redo].
+    e isNil ifTrue: [^self].
     self afterEdit: e focus
   ]
   "nouveau nœud du genre aCharacter (majuscule : dernier enfant de la sélection) ; une case
@@ -628,6 +741,7 @@ Application subclass: OutlineTool [
     r add: 'Plan' -> {'Nouveau (Ctrl-N)' -> [self newWindow]. 'Ouvrir… (Ctrl-O)' -> [self open].
       'Enregistrer (Ctrl-S)' -> [self save]. 'Enregistrer sous… (F12)' -> [self saveAs].
       'Titre du plan…' -> [self renameOutline]. 'Évaluer tout le code du plan' -> [self evaluateAll].
+      'Bases' -> (self openEntries , {'Ranger dans la base' -> self moveEntries. 'Importer un fichier' -> self importEntries}).
       'Exporter' -> self exportEntries.
       self trustEntry}.
     r add: 'Aide des touches (?)' -> [self showHelp].
@@ -657,6 +771,7 @@ Application subclass: OutlineTool [
     | n t p |
     n := self selectedNode.
     (n notNil and: [n isLink]) ifFalse: [^desktop message: 'Pas un lien'].
+    n isPlanLink ifTrue: [^self followPlanLink: n].
     n isInternal ifTrue: [
       t := n resolve.
       t isNil ifTrue: [^desktop message: 'Cible absente'].
@@ -667,6 +782,25 @@ Application subclass: OutlineTool [
     ((p endsWith: '.st') and: [Agenda isOutlineFile: p])
       ifTrue: [OutlineTool openIn: desktop file: p]
       ifFalse: [TextEditor openIn: desktop file: p]
+  ]
+
+  "lien vers un nœud d'un plan rangé : outil ouvert (ou activé) sur son plan, nœud choisi"
+  followPlanLink: aLink [
+    | a b k tool node |
+    a := aLink planAddress.
+    b := [PlanBases named: (a at: 1)] on: PlanBaseError do: [:e | ^desktop message: e messageText].
+    k := a at: 2.
+    (b outlineAt: k) isNil ifTrue: [^desktop message: 'Plan absent : ' , aLink target].
+    tool := OutlineTool toolFor: b number: k in: desktop.
+    tool isNil
+      ifTrue: [tool := OutlineTool openIn: desktop base: b number: k]
+      ifFalse: [desktop activate: tool window].
+    tool isNil ifTrue: [^self].
+    tool post: [
+      node := tool outline nodeWithId: (a at: 3).
+      node isNil
+        ifTrue: [desktop message: 'Nœud absent : ' , aLink target]
+        ifFalse: [tool tree selectNode: node. tool showDetail: node]]
   ]
 
   "--- aide : touches générées depuis la keymap, les genres de nœuds et les touches fixes"
@@ -791,17 +925,76 @@ Application subclass: OutlineTool [
     desktop message: 'Enregistré : ' , p.
     ^true
   ]
-  save [ self saveThen: [] ]
+  "plan d'une base : la frappe en cours est validée (le reste l'est déjà) ; fichier : enregistré"
+  save [
+    base isNil ifTrue: [^self saveThen: []].
+    self flushText.
+    desktop message: 'Enregistré dans la base ' , base name
+  ]
   saveThen: aBlock [
     path isNil ifTrue: [^self saveAsThen: aBlock].
     (self writeTo: path) ifTrue: [aBlock value]
   ]
   saveAs [ self saveAsThen: [] ]
   saveAsThen: aBlock [
+    base isNil ifFalse: [^self exportFile].
     desktop chooseNewFile: 'Enregistrer le plan sous' initial: path then: [:p |
       (self writeTo: p) ifTrue: [aBlock value]]
   ]
-  open [
+  "plan d'une base : écrit en DSL dans un fichier (relisible par import:)"
+  exportFile [
+    self flushText.
+    desktop chooseNewFile: 'Exporter le plan (DSL)' initial: outline title , '.st' then: [:p |
+      [base export: outline to: p. desktop message: 'Exporté : ' , p] on: Error do: [:e | desktop message: 'Erreur : ' , e messageText]]
+  ]
+  "--- bases de plans : ouvrir, créer, déplacer, importer"
+  "sous-menus : une entrée par base disponible, chacune avec ses plans"
+  openEntries [
+    ^(PlanBases current available collect: [:b |
+      b name -> ((b numbers collect: [:k | | o |
+        o := b outlineAt: k.
+        (o title isEmpty ifTrue: ['(sans titre)'] ifFalse: [o title]) , '  n° ' , k printString -> [self openPlan: k in: b]]) asArray
+        , {'+ Nouveau plan…' -> [self newPlanIn: b]})]) asArray
+  ]
+  openPlan: k in: aPlanBase [
+    | t |
+    t := OutlineTool toolFor: aPlanBase number: k in: desktop.
+    t isNil ifFalse: [^desktop activate: t window].
+    OutlineTool openIn: desktop base: aPlanBase number: k
+  ]
+  newPlanIn: aPlanBase [
+    desktop prompt: 'Titre du nouveau plan (' , aPlanBase name , ') :' initial: '' then: [:s |
+      OutlineTool openIn: desktop base: aPlanBase title: s]
+  ]
+  "Ctrl-O : menu des bases et de leurs plans (et des fichiers)"
+  openBasesMenu [
+    | entries |
+    entries := self openEntries , {'Fichier…' -> [self openFileDialog]. 'Importer un fichier dans une base…' -> self importEntries}.
+    desktop openMenu: entries atX: window bounds x + 2 y: window bounds y + 1
+  ]
+  importEntries [ ^(PlanBases current available collect: [:b | b name -> [self importInto: b]]) asArray ]
+  importInto: aPlanBase [
+    desktop chooseFile: 'Importer un plan dans ' , aPlanBase name in: nil filter: '*.st' then: [:p |
+      [| o | o := aPlanBase import: p. self openPlan: (aPlanBase numberOf: o) in: aPlanBase]
+        on: Error do: [:e | desktop message: 'Import refusé : ' , e messageText]]
+  ]
+  "déplace le plan vers une autre base (ou y range un plan de fichier) ; l'outil suit la copie"
+  moveEntries [
+    ^((PlanBases current available reject: [:b | b == base]) collect: [:b | b name -> [self moveTo: b]]) asArray
+  ]
+  moveTo: aPlanBase [
+    | c |
+    self flushText.
+    [base isNil
+      ifTrue: [c := outline. aPlanBase add: c]
+      ifFalse: [c := base move: outline to: aPlanBase]] on: Error do: [:e | ^desktop message: 'Refusé : ' , e messageText].
+    base := aPlanBase.
+    path := nil.
+    self setOutline: (aPlanBase outlineAt: (aPlanBase numberOf: c)).
+    desktop message: 'Plan rangé dans la base ' , aPlanBase name
+  ]
+  open [ self openBasesMenu ]
+  openFileDialog [
     self confirmDiscardThen: [
       desktop chooseFile: 'Ouvrir un plan' in: (path ifNotNil: [:p | Fs dirname: p]) filter: '*.st' then: [:p | self loadFile: p]]
   ]
@@ -816,10 +1009,24 @@ Application subclass: OutlineTool [
 "commande des shells du bureau"
 Command subclass: OutlineCommand [
   helpText [ ^'outline              open an empty outline (desktop)
-  outline file: path  open an outline file (created when saved if it does not exist)' ]
+  outline file: path  open an outline file (created when saved if it does not exist)
+  outline bases        names of the outline databases (PlanBases)
+  outline plans: base  titles of the outlines of a database
+  outline plan: title in: base   open an outline of a database (created if absent)' ]
   desktop [ ^Desktop forCommands ifNil: [RunError signal: 'outline: no desktop (st -i --gui)'] ]
   value [ ^OutlineTool openIn: self desktop ]
   file: aPath [ ^OutlineTool openIn: self desktop file: aPath ]
+  bases [ ^PlanBases names ]
+  plans: aBaseName [ ^(PlanBases named: aBaseName) outlines collect: [:o | o title] ]
+  plan: aTitle in: aBaseName [
+    | b o t |
+    b := PlanBases named: aBaseName.
+    o := b outlineNamed: aTitle.
+    o isNil ifTrue: [^OutlineTool openIn: self desktop base: b title: aTitle].
+    t := OutlineTool toolFor: b number: (b numberOf: o) in: self desktop.
+    t isNil ifFalse: [self desktop activate: t window. ^t].
+    ^OutlineTool openIn: self desktop base: b number: (b numberOf: o)
+  ]
   printOn: aStream [ aStream nextPutAll: 'outline' ]
 ]
 

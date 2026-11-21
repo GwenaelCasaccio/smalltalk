@@ -42,8 +42,9 @@ Eval [
   r := [w at: #Big] on: WorldError do: [:e | e messageText].
   r printNl.
   w resultLimit: 0.
-  "--- temps : une boucle infinie est suspendue à l'échéance (raison #time), le budget reste"
-  w timeLimit: 5.
+  "--- temps : une boucle infinie est suspendue à l'échéance (raison #time), le budget reste
+   (50 ms : une collecte mineure de l'hôte, ≈ 6,6 ms virtuelles, ne doit pas épuiser la reprise)"
+  w timeLimit: 50.
   w timeLimit printNl.
   (w evaluate: '[true] whileTrue' budget: 1000000000) printNl.
   w isSuspended printNl.
