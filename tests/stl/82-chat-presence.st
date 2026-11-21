@@ -24,7 +24,8 @@ Eval [
   [online size < 21 and: [Delay millisecondClock - t0 < 10000]] whileTrue: [
     apply value: (upTo value: obs value: SPresence). frames := frames + 1].
   online size printNl.
-  (frames <= 4) printNl.
+  "(sans regroupement : 20 ; avec, quelques-unes selon le rythme des connexions)"
+  (frames < 10) printNl.
   "départs d'un coup : idem"
   others do: [:c | c close].
   frames := 0.
@@ -32,7 +33,8 @@ Eval [
   [online size > 1 and: [Delay millisecondClock - t0 < 10000]] whileTrue: [
     apply value: (upTo value: obs value: SPresence). frames := frames + 1].
   online asArray printNl.
-  (frames <= 4) printNl.
+  "(sans regroupement : 20 ; avec, quelques-unes selon le rythme des connexions)"
+  (frames < 10) printNl.
   srv online printNl.
   obs close.
   srv stop

@@ -221,12 +221,15 @@
           (mc-flush!)
           count))))
 
-; chaque objet du tableau olds est remplacé partout par l'objet de même rang de news ; tous jeunes :
-; une collecte mineure suffit (toute référence vers un jeune est dans une racine, un objet mémorisé
-; — dont tous les contextes anciens — ou la nursery, et mn-copy suit un jeune remplacé) ; sinon une
-; collecte complète
+; chaque objet du tableau olds est remplacé partout par l'objet de même rang de news.
+; Tous jeunes : une collecte mineure suffit (toute référence vers un jeune est dans une racine, un
+; objet mémorisé — dont tous les contextes anciens — ou la nursery, et mn-copy suit un jeune
+; remplacé). Sinon, transfert paresseux (fwd-lazy-ok?) : les anciens restent des transférés, une
+; collecte mineure (mn-fix) réécrit les références des racines, des contextes, des objets mémorisés
+; et de la nursery, le reste est suivi par l'exécution tant que fwd-live (15-gc) et réécrit par le
+; marquage suivant. Sinon (objets que le runtime lit à même la mémoire), une collecte complète.
 (define (become-forward! olds news)
-  (let ((i 0) (all-young 1))
+  (let ((i 0) (all-young 1) (lazy (fwd-lazy-ok? olds news)))
     (while (< i (oop-size olds))
       (if (not (& (load (+ (oop-at olds i) 16)) meta-replaced))
           (begin
@@ -236,8 +239,32 @@
             (store (+ (oop-at news i) 8) (load (+ (oop-at olds i) 8)))
             (mark-replaced! (oop-at olds i) (oop-at news i))))
       (set! i (+ i 1)))
-    (if all-young (gc-minor!) (gc-full!))
+    (cond (all-young (gc-minor!))
+          (lazy
+           (set! fwd-live 1)
+           (set! fwd-count (+ fwd-count 1))
+           (set! mn-fix 1)
+           (gc-minor!)
+           (set! mn-fix 0))
+          (else (gc-full!)))
     (mc-flush!)))
+
+; transfert paresseux possible : aucun ancien n'est lu à même la mémoire par le runtime (contexte,
+; méthode, bloc, symbole, association des globales, caractère, processus, sémaphore, classe) ;
+; aucun remplaçant n'est un entier, nil, un booléen, un caractère ou une classe (comparés ou testés
+; sans suivre les transférés : sauts conditionnels, ifNil: en ligne, recherche de méthode)
+(define (fwd-lazy-ok? olds news)
+  (let ((i 0) (ok 1) (pc (find-class "Process")) (sc (find-class "Semaphore")))
+    (while (and ok (< i (oop-size olds)))
+      (let ((o (oop-at olds i)) (n (oop-at news i)))
+        (let ((c (load o)))
+          (if (or (= c cls-context) (= c cls-method) (= c cls-block) (= c cls-symbol) (= c cls-assoc)
+                  (= c cls-character) (= c pc) (= c sc) (class-obj? o)
+                  (int? n) (= n st-nil) (= n st-true) (= n st-false) (class-obj? n)
+                  (= (oop-class n) cls-character))
+              (set! ok 0))))
+      (set! i (+ i 1)))
+    ok))
 
 ; objet remplaçable par becomeForward: (pas un SmallInteger, nil, true, false ni une classe)
 (define (replaceable? o)

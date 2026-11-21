@@ -175,7 +175,7 @@
       (if (and (& j 1) (> j 3))
           (ctx-at-put! m m-jit (- j 2))
           (if (> j -1) (stjit-count! m j))))
-    (let ((c (new-context m (if (= closure st-nil) rcv (oop-at closure 2)) ip-ctx (if (= closure st-nil) st-nil (oop-at closure 0)))) (i 0))
+    (let ((c (new-context m (if (= closure st-nil) rcv (fwd (oop-at closure 2))) ip-ctx (if (= closure st-nil) st-nil (oop-at closure 0)))) (i 0))
       (while (< i argc)
         (ctx-at-put! c (+ c-fixed i) (oop-at ip-ctx (+ base i)))
         (set! i (+ i 1)))
@@ -243,13 +243,24 @@
 (define (send! sel argc super)
   (let ((rcv (oop-at ip-ctx (- ip-sp (+ argc 1)))))
     (let ((m (lookup (if super (class-super (meth-owner (cur-method))) (oop-class rcv)) sel)))
-      (if (= m 0)
-          (send-dnu! sel argc rcv)
+      (cond
+        ((= m 0) (send-dnu! sel argc rcv))
+        ; receveur transféré : pile suivie, envoi refait
+        ((= m -1) (fwd-fix-stack! (+ argc 1)) (send! sel argc super))
+        (else
           (let ((p (meth-prim m)))
             (cond ((= p 0) (activate! m argc st-nil))
                   ((< p 0) (if prof-counting (prof-call! m)) (quick! p argc rcv))
                   ((if prof-counting (prof-prim! m p argc) (do-prim! p argc)) 0)
-                  (else (activate! m argc st-nil))))))))
+                  (else (activate! m argc st-nil)))))))))
+
+; les n valeurs du sommet de la pile (receveur et arguments) : transférés remplacés par leur remplaçant
+(define (fwd-fix-stack! n)
+  (let ((k 1))
+    (while (<= k n)
+      (let ((v (oop-at ip-ctx (- ip-sp k))))
+        (if (fwd-replaced? v) (ctx-at-put! ip-ctx (- ip-sp k) (fwd-chase v))))
+      (set! k (+ k 1)))))
 
 ; contexte dont `d` niveaux englobent le contexte actif
 (define (outer-ctx d)
@@ -395,7 +406,7 @@
 (define (op-h-send-arith)
   (let ((lit (fetch!)) (k (fetch!)))
     (let ((a (oop-at ip-ctx (- ip-sp 2))) (b (oop-at ip-ctx (- ip-sp 1))))
-      (let ((r (cond ((= k 9) (st-bool (= a b)))
+      (let ((r (cond ((= k 9) (st-bool (or (= a b) (and fwd-live (fwd-same? a b)))))
                      ((and (int? a) (int? b)) (arith-fast k (int-val a) (int-val b)))
                      (else 0))))
         (if r

@@ -34,6 +34,32 @@
 (define meta-mark 16)
 (define fmt-free 3)
 
+;  --- objets transférés (becomeForward: paresseux, 47-reflect) : un objet remplacé (bit
+; meta-replaced, remplaçant dans le mot de classe) peut rester désigné après le remplacement ; tant
+; que fwd-live vaut 1, l'exécution suit les transférés là où elle pourrait en rencontrer un
+; (recherche de méthode, arguments des primitives, ==, receveur d'un bloc) ; fwd-live revient à 0 à
+; la fin d'un marquage commencé après le dernier remplacement (toute référence vivante réécrite).
+; fwd-count : remplacements paresseux faits ; fwd-cycle-base : leur nombre au début du cycle
+(define fwd-live 0)
+(define fwd-count 0)
+(define fwd-cycle-base 0)
+; collecte mineure qui réécrit aussi les références vers les transférés anciens (racines, objets
+; mémorisés — dont tous les contextes anciens —, nursery)
+(define mn-fix 0)
+(define (fwd-replaced? v) (and (not (int? v)) (& (load (+ v 16)) meta-replaced)))
+(define (fwd-chase v)
+  (while (fwd-replaced? v) (set! v (load v)))
+  v)
+(define (fwd v) (if fwd-live (fwd-chase v) v))
+; a == b, transférés suivis
+(define (fwd-same? a b) (= (fwd-chase a) (fwd-chase b)))
+; barrière du marquage d'une case : un transféré écrit est remplacé par son remplaçant (sinon une
+; référence vers lui resterait dans un objet déjà parcouru), puis la valeur grisée
+(define (gc-shade-at! o p v)
+  (if (and fwd-live (not (int? v)) (>= v sth-base) (< v sth-end) (& (load (+ v 16)) meta-replaced))
+      (let ((x (fwd-chase v))) (store p x) (wb-at! o p x))
+      (gc-shade! v)))
+
 (define (mark-replaced! old new)
   (store (+ old 16) (| (load (+ old 16)) meta-replaced))
   (store old new)
@@ -385,7 +411,9 @@
 (define (mn-fwd v)
   (if (and (not (int? v)) (or (and (>= v eden-base) (< v eden-end)) (and (>= v surv-from) (< v mn-from-end))))
       (mn-copy v)
-      v))
+      (if (and mn-fix (not (int? v)) (>= v sth-base) (< v sth-end) (& (load (+ v 16)) meta-replaced))
+          (mn-fwd (load v))
+          v)))
 
 (define (mn-copy o)
   (let ((meta (load (+ o 16))))
@@ -658,6 +686,7 @@
   (set-vec-len! gc-stack 0)
   (set! gc-phase 1)
   (set! gc-marking 1)
+  (set! fwd-cycle-base fwd-count)
   (gc-map-roots! gc-mark-val)
   (let ((o (surv-first)))
     (while o
@@ -704,6 +733,8 @@
     ; les morts vont être libérés et leur place réutilisée : plus aucune entrée du cache ne doit en
     ; désigner un (une classe, une méthode)
     (mc-flush!)
+    ; marquage fini sans remplacement paresseux depuis son début : plus aucun transféré désigné
+    (if (= fwd-count fwd-cycle-base) (set! fwd-live 0))
     (set! gc-marking 0)
     (set! gc-phase 2)
     (fl-clear!)

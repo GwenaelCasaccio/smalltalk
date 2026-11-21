@@ -152,6 +152,8 @@
 
 ; exécute la primitive n : 1 si réussie, 0 si elle échoue ou n'existe pas
 (define (run-prim-dispatch! n argc)
+  ; transférés (becomeForward: paresseux) : receveur et arguments suivis avant la primitive
+  (if fwd-live (fwd-fix-stack! (+ argc 1)))
   (let ((g (if (and (> n 0) (< n prim-max)) (aref u8 prim-group n) 0)))
     (cond
      ; conteneur : primitives refusées (terminal, interruptions, fichiers…) : la primitive échoue

@@ -34,7 +34,7 @@ Eval [
   run value: '+300 000'.
   keep size printNl.
   "collectes complètes faites pendant un becomeForward: (la cause du coût)"
-  gcs := Smalltalk gcStats at: #collections.
+  gcs := (Smalltalk gcStats at: #collections) - (Smalltalk gcStats at: #minorCollections).
   (Array with: Object new) primBecomeForward: (Array with: Object new).
-  Transcript showCr: 'collectes pour un becomeForward: : ' , ((Smalltalk gcStats at: #collections) - gcs) printString
+  Transcript showCr: 'collectes complètes pour un becomeForward: : ' , ((Smalltalk gcStats at: #collections) - (Smalltalk gcStats at: #minorCollections) - gcs) printString
 ]

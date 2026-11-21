@@ -91,7 +91,7 @@
   (if gc-marking (gc-shade! v)))
 (define (wb-at! o p v)
   (if (>= v nur-lo) (if (< v nur-hi) (if (< o sth-end) (if (>= o sth-base) (remember-at! o p)))))
-  (if gc-marking (gc-shade! v)))
+  (if gc-marking (gc-shade-at! o p v)))
 (define (oop-at-put! o i v) (let ((p (+ o 24 (* 8 i)))) (store p v) (wb-at! o p v)))
 ; écriture sans barrière : seulement dans un contexte (un contexte ancien reste mémorisé), dans un
 ; objet qu'on vient d'allouer (dans l'eden, ou mémorisé s'il est dans l'ancien tas), ou d'un entier
@@ -379,16 +379,20 @@
     found))
 
 ; recherche dans la chaîne des superclasses ; 0 si absente
+; -1 : c n'est pas une classe mais le remplaçant d'un receveur transféré (47-reflect : l'appelant
+; suit les transférés de la pile et recommence)
 (define (lookup c sel)
   (let ((found (mc-probe c sel)))
     (if (!= found 0)
         found
+        (if (and fwd-live (not (class-obj? c)))
+        -1
         (let ((start c))
           (while (and (not found) (!= c st-nil))
             (set! found (class-own-method c sel))
             (set! c (class-super c)))
           (if found (mc-store! start sel found))
-          found))))
+          found)))))
 
 ; --- cache global de méthodes : direct-mapped, (classe, sélecteur) → méthode. Entrée de 32
 ; octets [classe][sélecteur][méthode][génération] ; une entrée n'est valide que si sa génération est

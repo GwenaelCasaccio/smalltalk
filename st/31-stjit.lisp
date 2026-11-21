@@ -139,17 +139,19 @@
                 (set! m (load (+ ic 16)))
                 (begin
                   (set! m (lookup cls sel))
-                  (if m
+                  (if (> m 0)
                       (begin (if (or (young? cls) (young? sel) (young? m)) (set! mc-young 1))
                              (store ic cls) (store (+ ic 8) sel) (store (+ ic 16) m) (store (+ ic 24) mc-epoch))))))
           ; comme send!
-          (if (= m 0)
-              (send-dnu! sel argc rcv)
+          (cond
+            ((= m 0) (send-dnu! sel argc rcv))
+            ((= m -1) (fwd-fix-stack! (+ argc 1)) (send! sel argc 0))
+            (else
               (let ((p (meth-prim m)))
                 (cond ((= p 0) (stjit-activate! m argc))
                       ((< p 0) (if prof-counting (prof-call! m)) (quick! p argc rcv))
                       ((if prof-counting (prof-prim! m p argc) (do-prim! p argc)) 0)
-                      (else (activate! m argc st-nil))))))
+                      (else (activate! m argc st-nil)))))))
         (send! sel argc super))
     (if (and (!= ip-ctx c) (= ip-code stjit-trap) (not run-done) (< stjit-nest stjit-max-nest)
              (= (oop-at ip-ctx c-sender) c))
@@ -322,7 +324,9 @@
         ((= k 3) (sj! "(> a b)"))
         ((= k 4) (sj! "(<= a b)"))
         ((= k 5) (sj! "(>= a b)"))
-        ((or (= k 6) (= k 9)) (sj! "(= a b)"))
+        ((= k 6) (sj! "(= a b)"))
+        ; == : transférés suivis (becomeForward: paresseux)
+        ((= k 9) (sj! "(or (= a b) (and fwd-live (fwd-same? a b)))"))
         (else (sj! "(!= a b)"))))
 (define (sj-compare? k) (and (>= k 2) (<= k 9) (!= k 8)))
 ; test « deux SmallIntegers » (une constante entière n'est pas testée) ; == n'en a pas besoin
@@ -367,7 +371,7 @@
            0)
           ((= op op-store-global)
            (sj-flush! (- d 1))
-           (sj! " (let ((v ") (sj-val! (- d 1)) (sj! ") (a ") (sj-lit! x) (sj! ")) (store (+ a 32) v) (wb! a v))")
+           (sj! " (let ((v ") (sj-val! (- d 1)) (sj! ") (a ") (sj-lit! x) (sj! ")) (store (+ a 32) v) (wb-at! a (+ a 32) v))")
            0)
           ((= op op-store-outer)
            (sj-flush! (- d 1))

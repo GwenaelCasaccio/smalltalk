@@ -31,7 +31,12 @@ Object subclass: WeakRegistry [
   Default := nil.
   FinalProc := nil.
   FinalSem := nil.
-  WeakRegistry class >> default [ Default isNil ifTrue: [Default := self new]. ^Default ]
+  "créé une seule fois : le processus de finalisation le demande aussi (sans masquer, deux registres
+   pouvaient naître en même temps, et une inscription allait dans celui qui était perdu)"
+  WeakRegistry class >> default [
+    Default isNil ifTrue: [Smalltalk withoutInterrupts: [Default isNil ifTrue: [Default := self new]]].
+    ^Default
+  ]
   WeakRegistry class >> new [ ^self basicNew init ]
   "copie de la VM (VmWorld) ou nouveau démarrage : le processus de finalisation est refait"
   WeakRegistry class >> resetAfterCopy [
@@ -57,9 +62,12 @@ Object subclass: WeakRegistry [
   "actions des objets morts (chacune une fois ; une erreur ne bloque pas les suivantes)"
   finalize [
     | dead |
+    "un seul passage (une valeur lue une fois) : avec select: puis reject:, un objet mort entre les
+     deux (collecte au milieu) était retiré sans que son action soit exécutée"
     dead := lock critical: [
-      | d | d := entries select: [:e | (e at: 1) value isNil].
-      entries := entries reject: [:e | (e at: 1) value isNil].
+      | d keep | d := OrderedCollection new. keep := OrderedCollection new.
+      entries do: [:e | (e at: 1) value isNil ifTrue: [d add: e] ifFalse: [keep add: e]].
+      entries := keep.
       d].
     dead do: [:e | (e at: 1) release. [(e at: 2) value] on: Error do: [:x | nil]]
   ]

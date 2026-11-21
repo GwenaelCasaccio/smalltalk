@@ -7,6 +7,7 @@ Object subclass: BecomeT [
   a [ ^a ] a: x [ a := x ]
   getter [ ^[a] ]
   waitOn: sem then: out [ sem wait. out add: a. out add: self a ]
+  same: other [ ^self == other ]
 ]
 Eval [
   | run |
@@ -31,7 +32,45 @@ Eval [
     {(holder at: 1) == y. x == y. x a. blk value. out asArray. d at: y ifAbsent: [nil]. w value == y.
      (holder at: 2) size. ((Array new: 3) primReplaceFrom: 1 to: 3 with: (holder at: 2) startingAt: 1; yourself).
      (OrderedCollection with: (holder at: 1)) includes: y. (holder at: 1) a} printNl.
-    ('collectes complètes : ' , full printString) displayNl].
+    ('collectes complètes : ' , full printString) displayNl.
+    "une référence restée vers l'ancien (tableau ancien que rien n'a réécrit) : chaque usage suit"
+    ref := holder at: 1.
+    {ref class name. ref isNil. (ref perform: #a). y same: ref. ref same: y. (ref instVarAt: 1).
+     ref == y. y == ref. (Array with: ref) first == y. ref respondsTo: #same:} printNl.
+    old ifTrue: [
+      {(Lisp globalNamed: 'fwd-live') value. Smalltalk gc. (Lisp globalNamed: 'fwd-live') value. (holder at: 1) == y} printNl]].
   run value: false.
   run value: true
+]
+"épreuve : 60 tours de remplacements paresseux d'objets anciens, pendant que des références sont
+ recopiées entre deux tableaux anciens et que des allocations déclenchent collectes mineures et
+ cycles de marquage ; chaque référence désigne la dernière génération de son objet, le tas reste
+ cohérent (heap-verify)"
+Eval [
+  | n objs aa bb gen seed rnd ok |
+  n := 300.
+  objs := (1 to: n) collect: [:i | BecomeT new a: i * 10000; yourself].
+  aa := objs copy. bb := objs reverse.
+  gen := Array new: n withAll: 0.
+  Smalltalk gc. Smalltalk gc.
+  seed := 12345.
+  rnd := [:m | seed := seed * 1103515245 + 12345 \\ 2147483648. seed \\ m + 1].
+  1 to: 60 do: [:round | | olds news |
+    olds := OrderedCollection new. news := OrderedCollection new.
+    1 to: 5 do: [:k | | i |
+      i := rnd value: n.
+      (olds anySatisfy: [:o | o a // 10000 = i]) ifFalse: [
+        gen at: i put: (gen at: i) + 1.
+        olds add: (aa at: i).
+        news add: (BecomeT new a: i * 10000 + (gen at: i); yourself)]].
+    olds asArray primBecomeForward: news asArray.
+    1 to: 20 do: [:k | | i j | i := rnd value: n. j := rnd value: n. bb at: j put: (aa at: i)].
+    1 to: 300 do: [:k | Array new: 20]].
+  ok := true.
+  aa doWithIndex: [:x :i | (x a // 10000 = i and: [x a \\ 10000 = (gen at: i)]) ifFalse: [ok := false]].
+  bb do: [:x | | i | i := x a // 10000. (x a \\ 10000 = (gen at: i) and: [(aa at: i) == x]) ifFalse: [ok := false]].
+  ok printNl.
+  Smalltalk gc.
+  (Lisp evaluate: '(heap-verify)') printNl.
+  (Lisp globalNamed: 'fwd-live') value printNl
 ]
