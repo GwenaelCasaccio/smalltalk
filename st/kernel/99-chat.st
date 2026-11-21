@@ -209,7 +209,7 @@ Object subclass: ChatProtocol [
  '#canal' ou '@a|b' (pseudos triés) ; les messages directs sont livrés à chacun avec l'autre pour
  cible."
 Object subclass: ChatServer [
-  | dir port host tls name openRegistration iterations server lock accounts channels convs sessions nextId keep log running database store rateLimit onlineNicks arrived departed presenceDue presenceDelay logSize logIndex logDeltas convIds |
+  | dir port host tls name openRegistration iterations server lock accounts channels convs sessions nextId keep log running database store rateLimit onlineNicks arrived departed presenceDue presenceDelay logSize logIndex logDeltas convIds lastFrameRef framesSinceSnap snapshotEvery loaded dmIndex loadInfo |
   ChatServer class >> new [ ^self basicNew init ]
   init [
     port := 7443. host := '0.0.0.0'. tls := true. name := 'st-chat'.
@@ -219,7 +219,12 @@ Object subclass: ChatServer [
     onlineNicks := SortedCollection new.
     arrived := OrderedCollection new. departed := OrderedCollection new. presenceDue := false. presenceDelay := 100.
     nextId := 1. running := false.
-    logSize := 0. logIndex := Dictionary new. logDeltas := Dictionary new. convIds := Dictionary new
+    snapshotEvery := 2000. loaded := false. dmIndex := Dictionary new.
+    self resetLogState
+  ]
+  resetLogState [
+    logSize := 0. logIndex := Dictionary new. logDeltas := Dictionary new. convIds := Dictionary new.
+    lastFrameRef := 0. framesSinceSnap := 0
   ]
   "--- réglages"
   directory: aPath [ dir := Fs absolute: aPath ]
@@ -241,10 +246,15 @@ Object subclass: ChatServer [
   "messages gardés en mémoire par conversation ; les plus anciens restent accessibles (réactions,
    modification, suppression, réponses, historique) : relus dans le journal ou dans la base"
   keep: n [ keep := n ]
+  "fichiers : point de reprise (fichier snapshot) écrit tous les n messages et changements ajoutés
+   au journal, et à l'arrêt ; au démarrage, seul le journal écrit après lui est relu (nil : jamais)"
+  snapshotEvery: n [ snapshotEvery := n ]
   "données dans une base objet (répertoire db du serveur) au lieu des fichiers accounts, channels, log"
   database: aBoolean [ database := aBoolean ]
   usesDatabase [ ^database == true ]
   store [ ^store ]
+  "dernier démarrage (fichiers) : #(point-de-reprise-repris trames-relues-dans-le-journal)"
+  loadInfo [ ^loadInfo ]
   isRunning [ ^running ]
   fingerprint [ ^server isNil ifTrue: [nil] ifFalse: [server fingerprint] ]
   path: f [
@@ -326,7 +336,8 @@ Object subclass: ChatServer [
       channels at: (c at: 1) put: (Array with: (c at: 2) with: (c at: 3) asSortedCollection)]
   ]
   "--- conversations"
-  conv: key [ ^convs at: key ifAbsent: [convs at: key put: OrderedCollection new] ]
+  "messages en mémoire de la conversation (rien n'est créé : remember:in: s'en charge)"
+  conv: key [ ^convs at: key ifAbsent: [#()] ]
   dmKey: a with: b [ ^a < b ifTrue: ['@' , a , '|' , b] ifFalse: ['@' , b , '|' , a] ]
   "cible vue par nick pour une conversation"
   target: key for: nick [
@@ -357,9 +368,10 @@ Object subclass: ChatServer [
   directsOf: nick [
     | r |
     r := OrderedCollection new.
-    convs keysAndValuesDo: [:k :c |
-      ((k at: 1) = $@ and: [c notEmpty and: [(self viewers: k) includes: nick]]) ifTrue: [
-        r add: {self target: k for: nick. c last id}]].
+    "dmIndex : pseudo -> clés de ses conversations directes (tenu par remember:in:)"
+    (dmIndex at: nick ifAbsent: [#()]) do: [:k | | c |
+      c := convs at: k ifAbsent: [nil].
+      (c notNil and: [c notEmpty]) ifTrue: [r add: {self target: k for: nick. c last id}]].
     r := r asArray sort: [:a :b | (a at: 2) >= (b at: 2)].
     ^r size > 200 ifTrue: [r copyFrom: 1 to: 200] ifFalse: [r]
   ]
@@ -398,6 +410,8 @@ Object subclass: ChatServer [
   noteLog: m at: pos size: n [
     | ref |
     ref := (pos bitShift: 20) + n.
+    lastFrameRef := ref.
+    framesSinceSnap := framesSinceSnap + 1.
     (m isKindOf: SMessage) ifTrue: [
       logIndex at: m id put: ref.
       (convIds at: m target ifAbsentPut: [OrderedCollection new]) add: m id.
@@ -432,7 +446,10 @@ Object subclass: ChatServer [
   ]
   remember: aMessage in: key [
     | c |
-    c := self conv: key.
+    c := convs at: key ifAbsent: [nil].
+    c isNil ifTrue: [
+      c := convs at: key put: OrderedCollection new.
+      (key at: 1) = $@ ifTrue: [(self viewers: key) do: [:n | (dmIndex at: n ifAbsentPut: [Set new]) add: key]]].
     c addLast: aMessage.
     c size > keep ifTrue: [c removeFirst]
   ]
@@ -447,7 +464,8 @@ Object subclass: ChatServer [
     f := Framing frame: (Wire encode: (ChatProtocol registry encode: aChatMsg root: #msg)).
     Fs append: (self path: 'log') with: f.
     self noteLog: aChatMsg at: logSize + 4 size: f size - 4.
-    logSize := logSize + f size
+    logSize := logSize + f size.
+    (snapshotEvery notNil and: [framesSinceSnap >= snapshotEvery]) ifTrue: [self writeSnapshot]
   ]
   loadLog [
     | data p n m |
@@ -457,25 +475,131 @@ Object subclass: ChatServer [
         m := [ChatProtocol registry decode: (Wire decode: bytes) root: #msg] on: Error do: [:e | nil].
         (m isKindOf: SMessage) ifTrue: [self remember: m in: key]].
       ^self].
-    (Fs exists: (self path: 'log')) ifFalse: [^self].
-    data := Fs read: (self path: 'log').
-    p := 1.
-    [p + 3 <= data size] whileTrue: [
-      n := 0.
-      p to: p + 3 do: [:i | n := n * 256 + (data at: i) value].
-      m := [ChatProtocol registry decode: (Wire decode: (data copyFrom: p + 4 to: p + 3 + n)) root: #msg]
-        on: Error do: [:e | nil].
-      (m isKindOf: SMessage) ifTrue: [self remember: m in: m target. nextId := nextId max: m id + 1].
-      (m isKindOf: SMessage) ifFalse: [m isNil ifFalse: [(self findLoaded: m id in: m target) ifNotNil: [:x | self apply: m to: x]]].
-      m isNil ifFalse: [self noteLog: m at: p + 3 size: n].
-      p := p + 4 + n].
-    logSize := data size
+    loadInfo := {self loadSnapshot. nil}.
+    (loadInfo at: 1) ifFalse: [
+      convs := Dictionary new. dmIndex := Dictionary new.
+      self resetLogState. self replayLogFrom: 0].
+    loadInfo at: 2 put: framesSinceSnap.
+    (snapshotEvery notNil and: [framesSinceSnap >= snapshotEvery]) ifTrue: [self writeSnapshot]
+  ]
+  "relit le journal à partir de la position start (début d'une trame, à partir de 0), par morceaux ;
+   une fin déchirée (écriture interrompue) est coupée"
+  replayLogFrom: start [
+    | path size pos chunk bp n |
+    path := self path: 'log'.
+    logSize := start.
+    (Fs exists: path) ifFalse: [^self].
+    size := Fs size: path.
+    pos := start.
+    [pos + 4 <= size and: [
+      chunk := Fs read: path at: pos size: (8388608 min: size - pos).
+      bp := 1.
+      [bp + 3 <= chunk size and: [n := self lengthIn: chunk at: bp. bp + 3 + n <= chunk size]] whileTrue: [
+        self noteFrame: (self decode: (chunk copyFrom: bp + 4 to: bp + 3 + n)) at: pos + bp + 3 size: n.
+        bp := bp + 4 + n].
+      pos := pos + bp - 1.
+      bp > 1]] whileTrue.
+    pos < size ifTrue: [Fs truncate: path to: pos].
+    logSize := pos
+  ]
+  lengthIn: aString at: i [
+    ^((((aString at: i) value bitShift: 24) + ((aString at: i + 1) value bitShift: 16)) + ((aString at: i + 2) value bitShift: 8)) + (aString at: i + 3) value
+  ]
+  lengthBytes: n [ ^String with: (Character value: (n bitShift: -24)) with: (Character value: ((n bitShift: -16) bitAnd: 255)) with: (Character value: ((n bitShift: -8) bitAnd: 255)) with: (Character value: (n bitAnd: 255)) ]
+  "une trame relue (nil si illisible : seulement repérée)"
+  noteFrame: m at: pos size: n [
+    (m isKindOf: SMessage) ifTrue: [self remember: m in: m target. nextId := nextId max: m id + 1].
+    ((m isKindOf: SReactions) or: [(m isKindOf: SEdited) or: [m isKindOf: SDeleted]]) ifTrue: [
+      (self findLoaded: m id in: m target) ifNotNil: [:x | self apply: m to: x]].
+    m isNil
+      ifTrue: [lastFrameRef := (pos bitShift: 20) + n. framesSinceSnap := framesSinceSnap + 1]
+      ifFalse: [self noteLog: m at: pos size: n]
+  ]
+  "--- point de reprise (fichiers) : suite de trames Wire (longueur sur 4 octets) — en-tête
+   {#chatsnap 1 taille-du-journal nextId dernière-trame SHA-256-de-ses-octets}, messages en mémoire
+   {#m clé données…}, repères {#i n° trame…} {#d n° trames…} {#c clé n°…}, puis {#end}. Valable si
+   le journal a au moins cette taille et que sa dernière trame est la même ; sinon tout est relu."
+  snapshotPath [ ^self path: 'snapshot' ]
+  frameSha: ref [
+    ref = 0 ifTrue: [^''].
+    ^Crypto sha256: (Fs read: (self path: 'log') at: (ref bitShift: -20) size: (ref bitAnd: 1048575))
+  ]
+  dataOf: m [ ^{m id. m target. m author. m time. m text. m replyTo. m reactions. m edited. m deleted} ]
+  messageFrom: d [
+    ^SMessage new id: (d at: 1); target: (d at: 2); author: (d at: 3); time: (d at: 4); text: (d at: 5);
+      replyTo: (d at: 6); reactions: (d at: 7); edited: (d at: 8); deleted: (d at: 9); yourself
+  ]
+  "(sous verrou)"
+  writeSnapshot [
+    | s put items flush count tmp |
+    s := WriteStream on: String new.
+    put := [:x | | b | b := Wire encode: x. s nextPutAll: (self lengthBytes: b size); nextPutAll: b].
+    put value: {#chatsnap. 1. logSize. nextId. lastFrameRef. self frameSha: lastFrameRef}.
+    "morceaux de 20 000 valeurs au plus (Wire en relit 100 000 par trame)"
+    flush := [:head | items isEmpty ifFalse: [put value: head , items asArray]. items := OrderedCollection new. count := 0].
+    items := OrderedCollection new. count := 0.
+    convs keysAndValuesDo: [:k :c |
+      c do: [:m | items add: (self dataOf: m). count := count + 12 + (m reactions size * 4).
+        count > 20000 ifTrue: [flush value: {#m. k}]].
+      flush value: {#m. k}].
+    logIndex keysAndValuesDo: [:id :ref | items add: id; add: ref. count := count + 2.
+      count > 20000 ifTrue: [flush value: #(#i)]].
+    flush value: #(#i).
+    logDeltas keysAndValuesDo: [:id :refs | items add: id; add: refs asArray. count := count + 2 + refs size.
+      count > 20000 ifTrue: [flush value: #(#d)]].
+    flush value: #(#d).
+    convIds keysAndValuesDo: [:k :ids |
+      ids do: [:id | items add: id. count := count + 1. count > 20000 ifTrue: [flush value: {#c. k}]].
+      flush value: {#c. k}].
+    put value: #(#end).
+    tmp := self snapshotPath , '.tmp'.
+    Fs write: tmp with: s contents.
+    Fs rename: tmp to: self snapshotPath.
+    framesSinceSnap := 0
+  ]
+  "vrai si le point de reprise a été repris (puis la fin du journal relue)"
+  loadSnapshot [
+    | data |
+    (Fs exists: self snapshotPath) ifFalse: [^false].
+    data := Fs read: self snapshotPath.
+    ^[self readSnapshot: data] on: Error do: [:e | false]
+  ]
+  readSnapshot: data [
+    | p n x head msgs idx dlt cids ended |
+    p := 1. msgs := OrderedCollection new. idx := Dictionary new. dlt := Dictionary new. cids := Dictionary new.
+    ended := false.
+    [ended not and: [p + 3 <= data size]] whileTrue: [
+      n := self lengthIn: data at: p.
+      p + 3 + n > data size ifTrue: [^false].
+      x := Wire decode: (data copyFrom: p + 4 to: p + 3 + n).
+      p := p + 4 + n.
+      head isNil
+        ifTrue: [
+          ((x at: 1) == #chatsnap and: [(x at: 2) = 1]) ifFalse: [^false].
+          ((Fs exists: (self path: 'log')) ifTrue: [Fs size: (self path: 'log')] ifFalse: [0]) >= (x at: 3) ifFalse: [^false].
+          (self frameSha: (x at: 5)) = (x at: 6) ifFalse: [^false].
+          head := x]
+        ifFalse: [ | tag |
+          tag := x at: 1.
+          tag == #end ifTrue: [ended := true].
+          tag == #m ifTrue: [3 to: x size do: [:i | msgs add: (x at: 2) -> (x at: i)]].
+          tag == #i ifTrue: [2 to: x size by: 2 do: [:i | idx at: (x at: i) put: (x at: i + 1)]].
+          tag == #d ifTrue: [2 to: x size by: 2 do: [:i | dlt at: (x at: i) put: (x at: i + 1) asOrderedCollection]].
+          tag == #c ifTrue: [(cids at: (x at: 2) ifAbsentPut: [OrderedCollection new]) addAll: (x copyFrom: 3 to: x size)]]].
+    ended ifFalse: [^false].
+    msgs do: [:a | self remember: (self messageFrom: a value) in: a key].
+    logIndex := idx. logDeltas := dlt. convIds := cids.
+    nextId := nextId max: (head at: 4).
+    lastFrameRef := head at: 5. framesSinceSnap := 0.
+    self replayLogFrom: (head at: 3).
+    ^true
   ]
   "--- démarrage : charge l'état, crée le certificat au besoin, écoute ; run = boucle d'acceptation"
   start [
     | cert |
     self path: 'log'.
     lock critical: [self loadAccounts. self loadChannels. self loadLog].
+    loaded := true.
     (self channel: 'general') isNil ifTrue: [self ensureChannel: 'general'. self saveChannels].
     tls ifTrue: [
       cert := self path: 'cert.pem'.
@@ -504,6 +628,7 @@ Object subclass: ChatServer [
   ]
   stop [
     running := false.
+    (loaded and: [self usesDatabase not]) ifTrue: [lock critical: [self writeSnapshot]].
     store isNil ifFalse: [store close. store := nil].
     server isNil ifFalse: [server close].
     lock critical: [sessions do: [:l | l do: [:ses | ses close]]]
@@ -759,11 +884,12 @@ Object subclass: ChatServer [
  des n°, dans l'ordre), #nextId. Au démarrage, seuls les keep derniers messages de chaque conversation
  sont relus."
 Object subclass: ChatStore [
-  | dir db queue process |
+  | dir db queue process commits writes failures lastError done |
   ChatStore class >> on: aPath [ ^self new setDir: aPath ]
   setDir: aPath [
     dir := aPath.
     queue := SharedQueue new.
+    commits := 0. writes := 0. failures := 0. done := Semaphore new.
     process := [self loop] newProcess.
     process name: 'chat-store'.
     process resume.
@@ -771,27 +897,58 @@ Object subclass: ChatStore [
   ]
   directory [ ^dir ]
   db [ ^db ]
+  "travaux : {#do bloc sémaphore résultat}, {#write bloc} (sans attente), {#close}. Les écritures qui
+   se suivent dans la file sont faites dans une seule transaction (un commit, donc un fsync, pour
+   toutes) : celles qui arrivent pendant un commit partent ensemble au suivant"
   loop [
-    | job r |
-    [job := queue next. job notNil] whileTrue: [
-      r := [{#ok. (job at: 1) value}] on: Error do: [:e | {#error. e messageText}].
-      job at: 3 put: r.
-      (job at: 2) signal].
-    db isNil ifFalse: [db closeSession]
+    | job next batch |
+    job := queue next.
+    [(job at: 1) == #close] whileFalse: [
+      next := nil.
+      (job at: 1) == #write
+        ifTrue: [
+          batch := OrderedCollection with: (job at: 2).
+          [batch size < 1000 and: [(next := queue tryNext) notNil and: [(next at: 1) == #write]]]
+            whileTrue: [batch add: (next at: 2). next := nil].
+          self commitWrites: batch]
+        ifFalse: [
+          job at: 4 put: ([{#ok. (job at: 2) value}] on: Error do: [:e | {#error. e messageText}]).
+          (job at: 3) signal].
+      job := next ifNil: [queue next]].
+    db isNil ifFalse: [db closeSession].
+    done signal
   ]
-  "exécute aBlock dans le magasin et rend sa valeur (ChatError si le bloc échoue)"
+  commitWrites: aCollection [
+    [db transaction: [aCollection do: [:b |
+      [b value] on: Error do: [:e | failures := failures + 1. lastError := e messageText]]]]
+      on: Error do: [:e | failures := failures + aCollection size. lastError := e messageText].
+    commits := commits + 1.
+    writes := writes + aCollection size
+  ]
+  "exécute aBlock dans le magasin et rend sa valeur (ChatError si le bloc échoue) ; les écritures
+   confiées avant sont faites d'abord"
   do: aBlock [
     | job r |
     process isNil ifTrue: [^ChatError signal: 'chat store closed'].
-    job := Array with: aBlock with: Semaphore new with: nil.
+    job := Array with: #do with: aBlock with: Semaphore new with: nil.
     queue nextPut: job.
-    (job at: 2) wait.
-    r := job at: 3.
+    (job at: 3) wait.
+    r := job at: 4.
     (r at: 1) == #ok ifFalse: [^ChatError signal: 'chat store: ' , (r at: 2)].
     ^r at: 2
   ]
+  "aBlock exécuté plus tard dans une transaction partagée avec les écritures voisines (sans attendre)"
+  write: aBlock [
+    process isNil ifTrue: [^ChatError signal: 'chat store closed'].
+    queue nextPut: (Array with: #write with: aBlock)
+  ]
+  "toutes les écritures confiées jusqu'ici sont faites"
+  sync [ self do: [nil] ]
+  "#(commits écritures échecs dernière-erreur)"
+  stats [ ^{commits. writes. failures. lastError} ]
   transaction: aBlock [ ^self do: [db transactionRetrying: aBlock] ]
-  close [ process isNil ifFalse: [queue nextPut: nil. process := nil] ]
+  "les écritures en attente faites, la session fermée"
+  close [ process isNil ifFalse: [queue nextPut: (Array with: #close). process := nil. done wait] ]
   ensureRoot [
     db transaction: [
       #(#accounts #channels #messages #convs) do: [:k |
@@ -835,7 +992,7 @@ Object subclass: ChatStore [
   message: id in: key bytes: aString isNew: aBoolean [
     | k b |
     k := key copy. b := aString copy.
-    self transaction: [
+    self write: [
       (db at: #messages) at: id put: b.
       aBoolean ifTrue: [
         ((db at: #convs) at: k ifAbsentPut: [PersistentList new]) add: id.
@@ -845,11 +1002,17 @@ Object subclass: ChatStore [
   "les n derniers messages de chaque conversation, dans l'ordre : aBlock value: clé value: octets"
   lastMessages: n do: aBlock [
     | all |
-    all := self do: [| r | r := OrderedCollection new.
+    "lots de chargement plus gros le temps de la relecture : chaque lot coûte une collecte complète
+     (becomeForward:), et les messages (une chaîne chacun) sont dispersés dans l'arbre"
+    all := self do: [| r ms old | r := OrderedCollection new.
+      old := ObjectDB faultBatch.
+      ObjectDB faultBatch: (old max: 1024).
+      [ms := db at: #messages.
       (db at: #convs) keysAndValuesDo: [:k :l |
         (l size - n + 1 max: 1) to: l size do: [:i | | b |
-          b := (db at: #messages) at: (l at: i) ifAbsent: [nil].
-          b isNil ifFalse: [r add: {k copy. b copy}]]].
+          b := ms at: (l at: i) ifAbsent: [nil].
+          b isNil ifFalse: [r add: {k copy. b copy}]]]]
+        ensure: [ObjectDB faultBatch: old].
       r].
     all do: [:e | aBlock value: (e at: 1) value: (e at: 2)]
   ]

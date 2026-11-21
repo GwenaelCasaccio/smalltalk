@@ -1,0 +1,16 @@
+(false 0 )
+true
+(true 0 )
+(('@carol' 7 ) ('@bob' 6 ) )
+((1 'g1' 1 false ) (2 'g2' 0 false ) (3 'g3' 0 false ) (4 'g4' 0 false ) (5 'g5 corrigé' 0 true ) )
+8
+(true 3 )
+('g5 corrigé' 'g8' 'g10' )
+(((':tada:' 'alice' ) ) )
+(false 1 )
+84
+(false 1 )
+84
+2
+(false 2 )
+('g1' 'après' )

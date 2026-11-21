@@ -160,5 +160,10 @@ Eval [
   srv := ChatServer new directory: '/chat'; port: 7446; iterations: 2; database: true; yourself.
   srv start.
   srv accountNames printNl.
+  "écritures regroupées : confiées sans attendre, faites en un seul commit"
+  1 to: 10 do: [:i | srv store message: 1000 + i in: '#bulk' bytes: 'x' isNew: true].
+  srv store sync.
+  srv store stats printNl.
+  (srv store idsIn: '#bulk' before: 1008 count: 3) printNl.
   srv stop
 ]
