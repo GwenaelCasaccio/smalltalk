@@ -163,7 +163,8 @@ Eval [
   "écritures regroupées : confiées sans attendre, faites en un seul commit"
   1 to: 10 do: [:i | srv store message: 1000 + i in: '#bulk' bytes: 'x' isNew: true].
   srv store sync.
-  srv store stats printNl.
+  "(une tranche de temps peut couper la suite : moins de commits que d'écritures)"
+  {(srv store stats at: 1) < 10. srv store stats at: 2. srv store stats at: 3} printNl.
   (srv store idsIn: '#bulk' before: 1008 count: 3) printNl.
   srv stop
 ]

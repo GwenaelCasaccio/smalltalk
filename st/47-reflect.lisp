@@ -221,18 +221,22 @@
           (mc-flush!)
           count))))
 
-; chaque objet du tableau olds est remplacé partout par l'objet de même rang de news (une collecte)
+; chaque objet du tableau olds est remplacé partout par l'objet de même rang de news ; tous jeunes :
+; une collecte mineure suffit (toute référence vers un jeune est dans une racine, un objet mémorisé
+; — dont tous les contextes anciens — ou la nursery, et mn-copy suit un jeune remplacé) ; sinon une
+; collecte complète
 (define (become-forward! olds news)
-  (let ((i 0))
+  (let ((i 0) (all-young 1))
     (while (< i (oop-size olds))
       (if (not (& (load (+ (oop-at olds i) 16)) meta-replaced))
           (begin
+            (if (not (young? (oop-at olds i))) (set! all-young 0))
             ; le remplaçant prend l'identité de hachage (oid) de l'objet remplacé : les tables
             ; par identité qui le contenaient restent valides (comme becomeForward: copyHash: true)
             (store (+ (oop-at news i) 8) (load (+ (oop-at olds i) 8)))
             (mark-replaced! (oop-at olds i) (oop-at news i))))
       (set! i (+ i 1)))
-    (gc-full!)
+    (if all-young (gc-minor!) (gc-full!))
     (mc-flush!)))
 
 ; objet remplaçable par becomeForward: (pas un SmallInteger, nil, true, false ni une classe)

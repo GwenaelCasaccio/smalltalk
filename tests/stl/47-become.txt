@@ -1,0 +1,4 @@
+(true true 2 2 (2 2 ) #cle true 3 (30 40 50 ) true 2 )
+collectes complètes : 0
+(true true 2 2 (2 2 ) #cle true 3 (30 40 50 ) true 2 )
+collectes complètes : 1
