@@ -33,6 +33,18 @@ Eval [
   Transcript showCr: 'objets vivants : ' , (Smalltalk gcStats at: #liveBytes) printString , ' octets'.
   run value: '+300 000'.
   keep size printNl.
+  "become: (échange) : même forme (sur place) et formes différentes (copies + transfert croisé)"
+  "(chaque mesure deux fois : la première compte la compilation du code neuf par le JIT)"
+  #(1 64 1000 1000) do: [:n | | xs ys t1 t2 |
+    xs := (1 to: n) collect: [:i | BecomeBench new a: i; yourself].
+    ys := (1 to: n) collect: [:i | BecomeBench new a: 0 - i; yourself].
+    Smalltalk gc.
+    t1 := us value: [xs elementsExchangeIdentityWith: ys].
+    xs := (1 to: n) collect: [:i | Array new: 3].
+    ys := (1 to: n) collect: [:i | Array new: 5].
+    Smalltalk gc.
+    t2 := us value: [xs elementsExchangeIdentityWith: ys].
+    Transcript showCr: 'become: n=' , n printString , ' : même forme ' , t1 printString , ' µs, formes différentes ' , t2 printString , ' µs'].
   "collectes complètes faites pendant un becomeForward: (la cause du coût)"
   gcs := (Smalltalk gcStats at: #collections) - (Smalltalk gcStats at: #minorCollections).
   (Array with: Object new) primBecomeForward: (Array with: Object new).

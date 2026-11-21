@@ -249,6 +249,116 @@
           (else (gc-full!)))
     (mc-flush!)))
 
+;  --- become: dans les deux sens (prim 298) : chaque objet de as échange son identité avec celui de
+; même rang de bs (toute référence vers l'un désigne ensuite l'autre).
+; Même taille et même format : les contenus (mot de classe et champs) sont échangés sur place, sans
+; collecte ; le hachage d'identité et les bits du GC (méta) restent à l'adresse, donc à la référence
+; (comme Squeak : une table par identité reste juste). Sinon : deux copies, puis becomeForward:
+; croisé (a → copie de b, b → copie de a ; chaque copie reprend le hachage de l'objet remplacé).
+; échangeable : pas un entier, nil, un booléen, ni un objet lu à même la mémoire par le runtime
+(define bec-proc 0)
+(define bec-sem 0)
+(define (become-swappable? o)
+  (and (not (int? o)) (!= o st-nil) (!= o st-true) (!= o st-false) (not (class-obj? o))
+       (not (fwd-replaced? o))
+       (let ((c (load o)))
+         (not (or (= c cls-context) (= c cls-method) (= c cls-block) (= c cls-symbol) (= c cls-assoc)
+                  (= c cls-character) (= c bec-proc) (= c bec-sem))))))
+(define (become-same-shape? a b)
+  (and (= (oop-fmt a) (oop-fmt b)) (= (oop-size a) (oop-size b))))
+; contenus de a et b échangés (même taille, même format) ; barrières : écritures notées par la base
+; objet, objet ancien qui reçoit des pointeurs mémorisé (toutes ses cartes), regrisé pendant le
+; marquage
+(define (become-swap! a b)
+  (barrier! a)
+  (barrier! b)
+  (let ((ca (load a)) (n (data-words (oop-fmt a) (oop-size a))) (i 0))
+    (store a (load b))
+    (store b ca)
+    (while (< i n)
+      (let ((pa (+ a 24 (* 8 i))) (pb (+ b 24 (* 8 i))))
+        (let ((v (load pa)))
+          (store pa (load pb))
+          (store pb v)))
+      (set! i (+ i 1)))
+    (if (= (oop-fmt a) fmt-ptr)
+        (begin
+          (become-note-old! a)
+          (become-note-old! b)))
+    (if gc-marking (begin (gc-shade! (load a)) (gc-shade! (load b))))))
+; objet ancien dont les champs viennent d'être échangés : mémorisé s'il désigne un jeune (un gros
+; objet : toutes ses cartes), regrisé pendant le marquage
+(define (become-note-old! o)
+  (if (and (>= o sth-base) (< o sth-end))
+      (begin
+        (if (ct-big? o) (remember! o) (if (gc-has-young? o) (rs-add! o)))
+        (gc-regray! o))))
+(define (become-copy o)
+  (let ((c (oop-alloc (oop-class o) (oop-fmt o) (oop-size o))))
+    (copy-elements! c 0 o 0 (oop-size o))
+    c))
+; tableaux valides : même taille, éléments échangeables, aucun objet deux fois (marque provisoire :
+; bit meta-escaped, qui ne sert qu'aux contextes, exclus ici) ; rend le nombre de paires de formes
+; différentes, -1 si refusé
+(define (become-check as bs)
+  (set! bec-proc (find-class "Process"))
+  (set! bec-sem (find-class "Semaphore"))
+  (let ((i 0) (n (oop-size as)) (k 0) (ok 1))
+    (while (and ok (< i n))
+      (let ((a (oop-at as i)) (b (oop-at bs i)))
+        (if (and (become-swappable? a) (become-swappable? b) (!= a b)
+                 (not (& (load (+ a 16)) meta-escaped)) (not (& (load (+ b 16)) meta-escaped)))
+            (begin
+              (store (+ a 16) (| (load (+ a 16)) meta-escaped))
+              (store (+ b 16) (| (load (+ b 16)) meta-escaped))
+              (if (not (become-same-shape? a b)) (set! k (+ k 1))))
+            (set! ok 0)))
+      (set! i (+ i 1)))
+    ; marques retirées (jusqu'à l'élément refusé compris)
+    (let ((j 0))
+      (while (< j i)
+        (let ((a (oop-at as j)) (b (oop-at bs j)))
+          (if (not (int? a)) (store (+ a 16) (& (load (+ a 16)) (^ -1 meta-escaped))))
+          (if (not (int? b)) (store (+ b 16) (& (load (+ b 16)) (^ -1 meta-escaped)))))
+        (set! j (+ j 1))))
+    (if ok k -1)))
+; as et bs : arguments 0 et 1 de la primitive (relus après l'allocation : une collecte les déplace)
+(define (become-both! argc k)
+  (let ((need 0) (i 0))
+    (if (> k 0)
+        (let ((as (arg! argc 0)) (bs (arg! argc 1)))
+          (while (< i (oop-size as))
+            (let ((a (oop-at as i)) (b (oop-at bs i)))
+              (if (not (become-same-shape? a b))
+                  (set! need (+ need 48 (* 8 (+ (data-words (oop-fmt a) (oop-size a)) (data-words (oop-fmt b) (oop-size b))))))))
+            (set! i (+ i 1)))
+          (gc-ensure! (+ need (* 2 (+ 24 (* 16 k)))))))
+    (let ((as (arg! argc 0)) (bs (arg! argc 1)) (olds (if (> k 0) (array-new (* 2 k)) 0)) (news 0) (j 0))
+      (if (> k 0) (set! news (array-new (* 2 k))))
+      (set! i 0)
+      (while (< i (oop-size as))
+        (let ((a (oop-at as i)) (b (oop-at bs i)))
+          (if (become-same-shape? a b)
+              (become-swap! a b)
+              (begin
+                (ctx-at-put! olds j a)
+                (ctx-at-put! news j (become-copy b))
+                (ctx-at-put! olds (+ j 1) a)
+                (set! j (+ j 2)))))
+        (set! i (+ i 1)))
+      ; copies de a faites après toutes celles de b (un a et un b de la même paire ne se croisent pas)
+      (set! i 0) (set! j 0)
+      (while (< i (oop-size as))
+        (let ((a (oop-at as i)) (b (oop-at bs i)))
+          (if (not (become-same-shape? a b))
+              (begin
+                (ctx-at-put! olds (+ j 1) b)
+                (ctx-at-put! news (+ j 1) (become-copy a))
+                (set! j (+ j 2)))))
+        (set! i (+ i 1)))
+      (if (> k 0) (become-forward! olds news))
+      (mc-flush!))))
+
 ; transfert paresseux possible : aucun ancien n'est lu à même la mémoire par le runtime (contexte,
 ; méthode, bloc, symbole, association des globales, caractère, processus, sémaphore, classe) ;
 ; aucun remplaçant n'est un entier, nil, un booléen, un caractère ou une classe (comparés ou testés
@@ -851,6 +961,16 @@
              (begin
                (become-forward! rcv a)
                (prim-return! argc (arg! argc 0)))
+             0)))
+      ((= n 298)
+       ; Array>>primBecome: : chaque objet du receveur échange son identité avec celui de même rang de
+       ; l'argument (voir become-both!)
+       (let ((a (arg! argc 1)))
+         (if (and (ptr-array? rcv) (ptr-array? a) (= (oop-size rcv) (oop-size a)))
+             (let ((k (become-check rcv a)))
+               (if (>= k 0)
+                   (begin (become-both! argc k) (prim-return! argc (arg! argc 0)))
+                   0))
              0)))
       ((= n 188)
        ; SystemDictionary>>primRemoveKey: : retire une globale ; vrai si elle existait

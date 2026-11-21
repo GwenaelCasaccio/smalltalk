@@ -27,10 +27,18 @@ Array extend [
   "chaque élément est remplacé partout (références, piles, globales) par l'élément de même rang de
    anArray ; ni SmallInteger, ni nil/true/false, ni classe"
   becomeForward: anArray [ ^self primBecomeForward: anArray asArray ]
+  primBecome: anArray [ <primitive: 298> ^self error: 'cannot become' ]
+  "chaque élément échange son identité avec l'élément de même rang de anArray : toute référence
+   vers l'un désigne ensuite l'autre (le hachage d'identité reste à la référence) ; ni SmallInteger,
+   ni nil/true/false, ni classe, ni objet du runtime (contexte, méthode, bloc, symbole, processus…),
+   aucun objet deux fois"
+  elementsExchangeIdentityWith: anArray [ ^self primBecome: anArray asArray ]
 ]
 
 Object extend [
   becomeForward: anObject [ (Array with: self) becomeForward: (Array with: anObject) ]
+  "échange d'identité avec anObject (voir Array>>elementsExchangeIdentityWith:)"
+  become: anObject [ (Array with: self) elementsExchangeIdentityWith: (Array with: anObject) ]
 ]
 
 SystemDictionary extend [

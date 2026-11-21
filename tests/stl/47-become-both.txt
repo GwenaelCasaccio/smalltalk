@@ -1,0 +1,8 @@
+(2 1 2 1 true 2 #cleX #cleY #y 0 (2 ) )
+('beaucoup plus long' 'court' (3 4 5 ) (1 2 ) 'beaucoup plus long' 'court' (3 4 5 ) (1 2 ) true 0 )
+(2 1 2 1 true 2 #cleX #cleY #y 0 (2 ) )
+('beaucoup plus long' 'court' (3 4 5 ) (1 2 ) 'beaucoup plus long' 'court' (3 4 5 ) (1 2 ) true 0 )
+(#BecU 7 #Array 1 )
+('cannot become' 'cannot become' 'cannot become' 'cannot become' 'cannot become' 'cannot become' )
+true
+0
