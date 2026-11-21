@@ -535,6 +535,8 @@ impl Vm {
         // son réveil le remet dans la file
         if kind == Kind::Green {
             child.notifier = Notifier::sharing(&self.notifier);
+            // ses enfants du groupe de fils sont comptés avec les nôtres
+            child.pool_parent = Some(self.own_pool_group());
         }
         let link = Arc::new(Link {
             mb: Mutex::new(Mailbox {
@@ -568,7 +570,10 @@ impl Vm {
                     Err(_) => return -fs::EINVAL,
                 }
             }
-            Kind::Pool => Place::Pool(super::pool::submit(child, link.clone(), limit)),
+            Kind::Pool => {
+                let parent = self.own_pool_group();
+                Place::Pool(super::pool::submit(child, link.clone(), limit, parent, priority))
+            }
             Kind::Green => Place::Green(child),
         };
         self.next_child += 1;
@@ -674,6 +679,14 @@ impl Vm {
         }
     }
 
+    /// Groupe d'ordonnancement de nos enfants du groupe de fils (créé au premier besoin).
+    fn own_pool_group(&mut self) -> Arc<super::pool::Group> {
+        if self.pool_group.is_none() {
+            self.pool_group = Some(super::pool::Group::new(self.pool_parent.clone(), DEFAULT_PRIORITY));
+        }
+        self.pool_group.clone().expect("groupe posé")
+    }
+
     /// `VM_PRIORITY numéro [p]` : priorité de l'enfant (0 = la sienne, en lecture seulement) ;
     /// avec `p`, la nouvelle priorité (1 à 9) → l'ancienne.
     fn priority_op(&mut self, args: &str) -> i64 {
@@ -690,6 +703,9 @@ impl Vm {
         };
         if w.next().is_some() || id >= crate::vm::PEER_BASE {
             return -fs::EINVAL;
+        }
+        if let (Some(p), Some(Child { place: Place::Pool(t), .. })) = (new, self.children.get(&id)) {
+            t.set_priority(p);
         }
         let link = if id == 0 {
             if new.is_some() {

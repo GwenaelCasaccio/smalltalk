@@ -10,6 +10,14 @@
 //! relève est créé si des VM attendent leur tour (au plus `MAX_RELIEF` en plus). Revenu, le fil
 //! repris compte de nouveau ; un fil en trop s'en va.
 //!
+//! **Partage pondéré hiérarchique** (comme les groupes de l'ordonnanceur équitable de Linux) : la
+//! file est un arbre de groupes. Chaque VM du groupe a son groupe (`Group`) : sa propre part (« soi »,
+//! poids de la priorité 5) et celles des groupes de ses enfants du groupe de fils (poids de leur
+//! priorité) ; le groupe d'une VM racine (hors du groupe de fils) est au sommet, poids de la
+//! priorité 5. Un fil prend, en descendant depuis le sommet, l'entrée de plus petit temps virtuel
+//! de chaque niveau ; une tranche est comptée à la tâche et à chacun de ses groupes ancêtres (×16 /
+//! poids). Un conteneur qui crée 100 enfants partage sa part avec eux : il n'en obtient pas 100.
+//!
 //! États d'une tâche (sous le verrou du groupe) : garée (ni en file ni en cours), en file, en
 //! cours, en cours et réveillée (elle repart au lieu de se garer), morte. Invariant : garée ou en
 //! file ⇒ la VM est dans `Task::vm`.
@@ -20,7 +28,7 @@ use crate::fs;
 use std::cell::RefCell;
 use std::cmp::Reverse;
 use std::collections::{BTreeMap, BinaryHeap};
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU8, AtomicU64, Ordering};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, OnceLock, Weak};
 use std::time::{Duration, Instant};
 
@@ -49,8 +57,55 @@ pub(crate) struct Task {
     epoch: AtomicU64,
     /// Attente réelle d'une échéance virtuelle : début et échéance restante (µs).
     vwait: Mutex<Option<(Instant, u64)>>,
-    /// Temps virtuel pondéré (instructions × 16 / 2^(priorité-1), voir `enqueue`).
-    vrt: AtomicU64,
+    /// Son groupe : sa propre part et celles de ses enfants du groupe de fils.
+    group: Arc<Group>,
+}
+
+/// Une entrée d'une file : une tâche (la part « soi » de son groupe) ou le groupe d'une VM.
+#[derive(Clone)]
+enum Entry {
+    Task(Arc<Task>),
+    Group(Arc<Group>),
+}
+
+/// Groupe d'ordonnancement d'une VM (voir l'en-tête). Ses champs ne changent que sous le verrou du
+/// groupe de fils (`Pool::inner`) : leur `Mutex` n'est jamais disputé, et jamais deux à la fois.
+pub(crate) struct Group {
+    parent: Option<Arc<Group>>,
+    /// Priorité de la VM (poids de ce groupe dans la file de son parent).
+    priority: AtomicU8,
+    st: Mutex<GroupState>,
+}
+
+#[derive(Default)]
+struct GroupState {
+    /// Entrées prêtes : (temps virtuel, ordre d'arrivée) → entrée.
+    rq: BTreeMap<(u64, u64), Entry>,
+    /// Plus grand temps virtuel déjà servi dans cette file (plancher des entrées qui y reviennent).
+    vmin: u64,
+    /// Temps virtuel de ce groupe dans la file de son parent, et sa place si elle y est.
+    vrt: u64,
+    key: Option<(u64, u64)>,
+    /// Temps virtuel de la part « soi » (la tâche de la VM), et sa place.
+    self_vrt: u64,
+    self_key: Option<(u64, u64)>,
+}
+
+impl Group {
+    /// Groupe d'une VM : sous `parent` (`None` : au sommet), de priorité `priority`.
+    pub(crate) fn new(parent: Option<Arc<Group>>, priority: u8) -> Arc<Group> {
+        Arc::new(Group {
+            parent,
+            priority: AtomicU8::new(priority),
+            st: Mutex::new(GroupState::default()),
+        })
+    }
+    pub(crate) fn set_priority(&self, p: u8) {
+        self.priority.store(p, Ordering::SeqCst);
+    }
+    fn lock(&self) -> MutexGuard<'_, GroupState> {
+        self.st.lock().unwrap_or_else(|e| e.into_inner())
+    }
 }
 
 /// Un fil du groupe, vu par le moniteur.
@@ -88,10 +143,10 @@ impl Ord for Timer {
 }
 
 struct Inner {
-    /// VM prêtes, par temps virtuel pondéré puis ordre d'arrivée : la plus en retard d'abord.
-    queue: BTreeMap<(u64, u64), Arc<Task>>,
-    /// Plus grand temps virtuel déjà servi (plancher des VM qui reviennent dans la file).
-    vmin: u64,
+    /// Sommet de l'arbre des files : les groupes des VM racines qui ont des enfants prêts.
+    top: GroupState,
+    /// Tâches en file.
+    queued: usize,
     timers: BinaryHeap<Reverse<Timer>>,
     seq: u64,
     slots: Vec<Arc<Slot>>,
@@ -149,8 +204,8 @@ fn pool() -> &'static Pool {
     POOL.get_or_init(|| {
         let p = Pool {
             inner: Mutex::new(Inner {
-                queue: BTreeMap::new(),
-                vmin: 0,
+                top: GroupState::default(),
+                queued: 0,
                 timers: BinaryHeap::new(),
                 seq: 0,
                 slots: Vec::new(),
@@ -198,7 +253,7 @@ pub fn stats() -> PoolStats {
         target: g.target,
         threads: g.workers,
         stuck: g.stuck,
-        queued: g.queue.len() + g.running,
+        queued: g.queued + g.running,
         tasks: g.tasks,
         spawned: g.spawned,
         relief: g.relief,
@@ -221,7 +276,7 @@ pub(crate) fn blocking<R>(f: impl FnOnce() -> R) -> R {
 
 /// Fils manquants (des VM attendent, aucun fil libre, moins de fils utiles que la taille voulue).
 fn grow(p: &'static Pool, g: &mut Inner) {
-    while !g.queue.is_empty() && g.idle == 0 && g.workers - g.stuck < g.target && g.workers < g.target + MAX_RELIEF {
+    while g.queued > 0 && g.idle == 0 && g.workers - g.stuck < g.target && g.workers < g.target + MAX_RELIEF {
         let slot = Arc::new(Slot {
             since: AtomicU64::new(0),
             blocking: AtomicBool::new(false),
@@ -247,19 +302,178 @@ fn grow(p: &'static Pool, g: &mut Inner) {
     }
 }
 
-/// Met la tâche dans la file (verrou tenu). **Partage pondéré** (comme l'ordonnanceur équitable
-/// de Linux) : un fil prend la VM prête de plus petit temps virtuel ; chaque tranche lui ajoute
-/// ses instructions × 16 / poids de sa priorité (`children::weighted`) ; une VM qui revient d'une
-/// attente est remontée à `vmin` − une tranche : un dormeur n'accumule pas d'avance.
+/// Met la tâche dans la file (verrou tenu) : sa part « soi » dans la file de son groupe, puis son
+/// groupe et ses ancêtres dans celles de leurs parents s'ils n'y étaient plus. Une entrée qui
+/// revient (réveil, nouvelle) est remontée au plus vieux temps virtuel servi de sa file moins une
+/// tranche : un dormeur n'accumule pas d'avance.
 fn enqueue(p: &'static Pool, g: &mut Inner, t: Arc<Task>) {
     t.state.store(QUEUED, Ordering::SeqCst);
-    let vrt = t.vrt.load(Ordering::SeqCst).max(g.vmin.saturating_sub(DEFAULT_SLICE));
-    t.vrt.store(vrt, Ordering::SeqCst);
+    g.queued += 1;
+    let group = t.group.clone();
     g.seq += 1;
     let seq = g.seq;
-    g.queue.insert((vrt, seq), t);
+    let first = {
+        let mut st = group.lock();
+        st.self_vrt = st.self_vrt.max(st.vmin.saturating_sub(DEFAULT_SLICE));
+        let key = (st.self_vrt, seq);
+        st.self_key = Some(key);
+        st.rq.insert(key, Entry::Task(t));
+        st.rq.len() == 1
+    };
+    if first {
+        activate(g, group);
+    }
     grow(p, g);
     p.work.notify_one();
+}
+
+/// Le groupe vient d'avoir une entrée prête : il entre dans la file de son parent (et ainsi de
+/// suite tant que le parent était vide).
+fn activate(g: &mut Inner, group: Arc<Group>) {
+    let mut cur = group;
+    loop {
+        g.seq += 1;
+        let seq = g.seq;
+        let parent = cur.parent.clone();
+        let floor = match &parent {
+            Some(pg) => pg.lock().vmin,
+            None => g.top.vmin,
+        }
+        .saturating_sub(DEFAULT_SLICE);
+        let key = {
+            let mut st = cur.lock();
+            if st.key.is_some() {
+                return;
+            }
+            st.vrt = st.vrt.max(floor);
+            let key = (st.vrt, seq);
+            st.key = Some(key);
+            key
+        };
+        let first = match &parent {
+            Some(pg) => {
+                let mut ps = pg.lock();
+                ps.rq.insert(key, Entry::Group(cur.clone()));
+                ps.rq.len() == 1
+            }
+            None => {
+                g.top.rq.insert(key, Entry::Group(cur.clone()));
+                false
+            }
+        };
+        match parent {
+            Some(pg) if first => cur = pg,
+            _ => return,
+        }
+    }
+}
+
+/// Le groupe n'a plus d'entrée prête : il sort de la file de son parent (et ainsi de suite).
+fn deactivate(g: &mut Inner, group: Arc<Group>) {
+    let mut cur = group;
+    loop {
+        let Some(key) = cur.lock().key.take() else { return };
+        let empty = match &cur.parent {
+            Some(pg) => {
+                let mut ps = pg.lock();
+                ps.rq.remove(&key);
+                ps.vmin = ps.vmin.max(key.0);
+                ps.rq.is_empty()
+            }
+            None => {
+                g.top.rq.remove(&key);
+                g.top.vmin = g.top.vmin.max(key.0);
+                false
+            }
+        };
+        match cur.parent.clone() {
+            Some(pg) if empty => cur = pg,
+            _ => return,
+        }
+    }
+}
+
+/// Tâche prête de plus petit temps virtuel, en descendant depuis le sommet ; retirée de la file.
+fn pick(g: &mut Inner) -> Option<Arc<Task>> {
+    let mut entry = g.top.rq.first_key_value().map(|(_, e)| e.clone())?;
+    loop {
+        match entry {
+            Entry::Group(grp) => {
+                let next = grp.lock().rq.first_key_value().map(|(_, e)| e.clone());
+                match next {
+                    Some(e) => entry = e,
+                    // ne devrait pas arriver (un groupe vide sort de la file)
+                    None => {
+                        deactivate(g, grp);
+                        entry = g.top.rq.first_key_value().map(|(_, e)| e.clone())?;
+                    }
+                }
+            }
+            Entry::Task(t) => {
+                dequeue(g, &t);
+                return Some(t);
+            }
+        }
+    }
+}
+
+/// Retire la tâche de la file de son groupe (verrou tenu ; elle y est).
+fn dequeue(g: &mut Inner, t: &Arc<Task>) {
+    let empty = {
+        let mut st = t.group.lock();
+        let Some(key) = st.self_key.take() else { return };
+        st.rq.remove(&key);
+        st.vmin = st.vmin.max(key.0);
+        st.rq.is_empty()
+    };
+    g.queued -= 1;
+    if empty {
+        deactivate(g, t.group.clone());
+    }
+}
+
+/// Compte `n` instructions faites par la tâche : à sa part « soi » (poids de la priorité 5), puis
+/// à son groupe et à chacun de ses ancêtres (poids de leur priorité) ; une entrée en file change de
+/// place.
+fn charge(g: &mut Inner, t: &Arc<Task>, n: u64) {
+    use super::children::{DEFAULT_PRIORITY, weighted};
+    {
+        let mut st = t.group.lock();
+        st.self_vrt = st.self_vrt.saturating_add(weighted(n, DEFAULT_PRIORITY));
+        if let Some(k) = st.self_key {
+            let e = st.rq.remove(&k).expect("part « soi » en file");
+            let nk = (st.self_vrt, k.1);
+            st.rq.insert(nk, e);
+            st.self_key = Some(nk);
+        }
+    }
+    let mut cur = Some(t.group.clone());
+    while let Some(grp) = cur {
+        let (old, new) = {
+            let mut st = grp.lock();
+            st.vrt = st.vrt.saturating_add(weighted(n, grp.priority.load(Ordering::SeqCst)));
+            let old = st.key;
+            let new = old.map(|k| (st.vrt, k.1));
+            st.key = new;
+            (old, new)
+        };
+        if let (Some(o), Some(nk)) = (old, new) {
+            match &grp.parent {
+                Some(pg) => {
+                    let mut ps = pg.lock();
+                    if let Some(e) = ps.rq.remove(&o) {
+                        ps.rq.insert(nk, e);
+                    }
+                }
+                None => {
+                    if let Some(e) = g.top.rq.remove(&o) {
+                        g.top.rq.insert(nk, e);
+                    }
+                }
+            }
+        }
+        cur = grp.parent.clone();
+    }
 }
 
 /// Réveil d'une tâche : garée → en file ; en cours → elle repartira au lieu de se garer.
@@ -274,7 +488,10 @@ fn wake(t: &Arc<Task>) {
 }
 
 /// Nouvelle VM du groupe (elle part tout de suite).
-pub(crate) fn submit(vm: Box<Vm>, link: Arc<Link>, limit: Option<u64>) -> Arc<Task> {
+pub(crate) fn submit(mut vm: Box<Vm>, link: Arc<Link>, limit: Option<u64>, parent: Arc<Group>, priority: u8) -> Arc<Task> {
+    let group = Group::new(Some(parent), priority);
+    // ses propres enfants du groupe de fils partagent sa part
+    vm.pool_group = Some(group.clone());
     let task = Arc::new_cyclic(|w: &Weak<Task>| {
         let w = w.clone();
         vm.notifier.set_hook(Box::new(move || {
@@ -289,13 +506,20 @@ pub(crate) fn submit(vm: Box<Vm>, link: Arc<Link>, limit: Option<u64>) -> Arc<Ta
             limit,
             epoch: AtomicU64::new(0),
             vwait: Mutex::new(None),
-            vrt: AtomicU64::new(0),
+            group,
         }
     });
     let p = pool();
     let mut g = p.lock();
-    // une nouvelle VM part du temps virtuel déjà servi
-    task.vrt.store(g.vmin, Ordering::SeqCst);
+    // une nouvelle VM part du temps virtuel déjà servi dans la file de son parent
+    {
+        let base = match &task.group.parent {
+            Some(pg) => pg.lock().vmin,
+            None => g.top.vmin,
+        };
+        let mut st = task.group.lock();
+        st.vrt = base;
+    }
     g.tasks += 1;
     enqueue(p, &mut g, task.clone());
     task
@@ -308,7 +532,9 @@ pub(crate) fn kill(t: &Arc<Task>) {
     let p = pool();
     let mut g = p.lock();
     if matches!(t.state.load(Ordering::SeqCst), PARKED | QUEUED) {
-        g.queue.retain(|_, q| !Arc::ptr_eq(q, t));
+        if t.state.load(Ordering::SeqCst) == QUEUED {
+            dequeue(&mut g, t);
+        }
         t.state.store(DEAD, Ordering::SeqCst);
         drop(g);
         // hors du verrou : la VM détruit ses propres enfants
@@ -328,13 +554,12 @@ fn worker(p: &'static Pool, slot: Arc<Slot>) {
             g.slots.retain(|s| !Arc::ptr_eq(s, &slot));
             return;
         }
-        let Some(((vrt, _), t)) = g.queue.pop_first() else {
+        let Some(t) = pick(&mut g) else {
             g.idle += 1;
             g = p.work.wait_timeout(g, IDLE_CHECK).unwrap_or_else(|e| e.into_inner()).0;
             g.idle -= 1;
             continue;
         };
-        g.vmin = g.vmin.max(vrt);
         t.state.store(RUNNING, Ordering::SeqCst);
         g.running += 1;
         if g.running == 1 {
@@ -388,8 +613,7 @@ fn run(p: &'static Pool, t: &Arc<Task>) {
         }
         // ses enfants green comptent pour elle
         let executed = r.as_ref().map_or(vm.instructions() - before, |x| x.1);
-        let priority = t.link.lock().priority;
-        t.vrt.fetch_add(super::children::weighted(executed, priority), Ordering::SeqCst);
+        charge(&mut p.lock(), t, executed);
         match r.map(|x| x.0) {
             Ok(Status::Halted) => After::End(Some(ChildState::Halted)),
             Err(e) => After::End(Some(ChildState::Failed(super::children::failure_message(&vm, &e)))),
@@ -491,5 +715,12 @@ fn monitor() {
             Some(w) => p.mon.wait_timeout(g, w).unwrap_or_else(|e| e.into_inner()).0,
             None => p.mon.wait(g).unwrap_or_else(|e| e.into_inner()),
         };
+    }
+}
+
+impl Task {
+    /// Nouvelle priorité (`VM_PRIORITY`) : poids de son groupe.
+    pub(crate) fn set_priority(&self, p: u8) {
+        self.group.set_priority(p);
     }
 }

@@ -156,6 +156,11 @@ pub struct Vm {
     /// Plus petit temps virtuel pondéré des enfants green prêts au dernier tour (`tick`) : un
     /// nouvel enfant part de là.
     child_vmin: u64,
+    /// Groupe d'ordonnancement de ses enfants du groupe de fils (`pool::Group`) : le sien (VM du
+    /// groupe : posé par `pool::submit`), sinon créé au premier besoin sous `pool_parent` (VM
+    /// racine : au sommet ; enfant green : sous le groupe de son parent).
+    pub(crate) pool_group: Option<std::sync::Arc<pool::Group>>,
+    pub(crate) pool_parent: Option<std::sync::Arc<pool::Group>>,
     link: Option<std::sync::Arc<children::Link>>,
     /// Capacités retirées par un parent (`nospawn`, `nonative`), héritées par les descendants.
     deny_spawn: bool,
@@ -294,6 +299,8 @@ impl Vm {
             children: std::collections::BTreeMap::new(),
             next_child: 1,
             child_vmin: 0,
+            pool_group: None,
+            pool_parent: None,
             link: None,
             deny_spawn: false,
             deny_native: false,

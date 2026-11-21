@@ -189,6 +189,24 @@ fn children_share_the_processor() {
         eprintln!("groupe (1 fil) {pa}/{pb} : {c:?} rapport {r:.2} (attendu {ratio})");
         assert!((r / ratio - 1.0).abs() < 0.25, "groupe {pa}/{pb} : {c:?} rapport {r:.2}");
     }
+    // hiérarchique : A et ses 20 enfants du groupe se partagent la part de A (A + enfants ≈ B ;
+    // une file plate donnerait 21 parts à A)
+    let family = "(let ((ids (malloc 160)) (i 0) (child 0))
+  (while (< i 20)
+    (let ((k (vm-spawn-with \"pool\")))
+      (if (= k 0) (begin (set! child 1) (set! i 20)) (begin (store (+ ids (* 8 i)) k) (set! i (+ i 1))))))
+  (if child (count-until-asked)
+      (let ((c 0) (j 0) (t 0))
+        (while (< (vm-recv 0) 0) (set! c (+ c 1)))
+        (while (< j 20) (send-int (load (+ ids (* 8 j))) 0) (set! j (+ j 1)))
+        (set! j 0)
+        (while (< j 20) (set! t (+ t (recv-int (load (+ ids (* 8 j)))))) (set! j (+ j 1)))
+        (send-int 0 (+ c t)))))";
+    let h = counts_both("pool", family, "pool", "(count-until-asked)", 400_000, false, true);
+    let r = h.0 as f64 / h.1.max(1) as f64;
+    eprintln!("groupe (1 fil) sous-arbre de 21 VM / 1 : {h:?} rapport {r:.2}");
+    assert!((r - 1.0).abs() < 0.25, "groupe, sous-arbre : {h:?}");
+
     // deux fils pour deux VM : chacune a le sien, la priorité ne retire rien à la plus basse
     pool::set_threads(2);
     let solo = counts("pool priority=9", "pool priority=1", 200_000, false, true);
