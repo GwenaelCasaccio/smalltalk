@@ -1,0 +1,22 @@
+('écrire todo 2026-11-20 (#bureau ) Projet' 'relire todo () Projet' 'livrer todo () Projet' )
+OrderedCollection ()
+('écrire done fini 2026-11-20 (#bureau ) Projet' 'relire todo () Projet' 'livrer vite todo (#urgent ) Projet' )
+('livrer vite todo (#urgent ) Projet' )
+('écrire done fini 2026-11-20 (#bureau ) Projet' 'relire todo () Projet' 'livrer vite todo (#urgent ) Projet' )
+('écrire done fini 2026-11-20 (#bureau ) Projet 2' 'relire todo () Projet 2' 'livrer vite todo (#urgent ) Projet 2' 'nouvelle todo () Projet 2' )
+OrderedCollection ()
+true
+OrderedCollection ()
+true
+OrderedCollection ()
+true
+true
+true
+OrderedCollection ()
+true
+true
+('x todo () Second' 'y todo () Second' )
+0
+OrderedCollection ()
+OrderedCollection ()
+'fin'

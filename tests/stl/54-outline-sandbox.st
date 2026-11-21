@@ -49,7 +49,7 @@ Eval [
   (load value: 'Outline title: ''x'' do: [:n | (n task: ''t'') rawState: #pirate]') printNl.
   (load value: 'Outline title: ''x'' do: [:n | (n section: ''s'') title: 42]') printNl.
   (load value: 'Outline title: ''x'' do: [:n | (n task: ''a'') setId: 5. (n task: ''b'') setId: 5]') printNl.
-  (load value: 'Outline title: ''x'' do: [:n | n children add: 3]') printNl.
+  (load value: 'Outline title: ''x'' do: [:n | n task: ''a''. n children add: 3]') printNl.
   (load value: 'Outline title: ''x'' do: [:n | (n task: ''t'') due: Object new]') printNl.
   (load value: 'Outline title: ''x'' do: [:n | n link: ''l'' to: #symbole]') printNl.
   (load value: '#(1 2 3)') printNl.

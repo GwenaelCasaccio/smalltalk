@@ -529,7 +529,7 @@ Application subclass: OutlineTool [
     self flushText.
     r := nil.
     "le gestionnaire rend d'abord la main (le commit tient encore son verrou), puis le plan est relu"
-    ([r := self db transaction: [r := aBlock value. self assignIds. r]. true] on: CommitConflict do: [:e | e return: false])
+    ([r := base update: outline do: aBlock. true] on: CommitConflict do: [:e | e return: false])
       ifFalse: [
         desktop message: 'Conflit : le plan a changé ailleurs, modification annulée'.
         self reloadFromBase.

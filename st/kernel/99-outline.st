@@ -41,7 +41,10 @@ Object subclass: OutlineNode [
   | parent children id |
   parent [ ^parent ]
   setParent: aNode [ parent := aNode ]
-  children [ ^children ifNil: [children := OrderedCollection new] ]
+  "enfants (lecture : jamais d'écriture, un plan d'une base se lit hors transaction)"
+  children [ ^children ifNil: [#()] ]
+  "collection des enfants, créée au premier ajout"
+  childList [ ^children ifNil: [children := OrderedCollection new] ]
   hasChildren [ ^children notNil and: [children notEmpty] ]
   "racine (l'Outline, ou le nœud le plus haut s'il est détaché)"
   root [ ^parent isNil ifTrue: [self] ifFalse: [parent root] ]
@@ -75,7 +78,7 @@ Object subclass: OutlineNode [
     (index < 1 or: [index > (self children size + 1)]) ifTrue: [^self error: 'bad child index ' , index printString].
     (aNode == self or: [self isDescendantOf: aNode]) ifTrue: [^self error: 'a node cannot contain itself'].
     aNode parent isNil ifFalse: [aNode parent removeChild: aNode].
-    self children add: aNode beforeIndex: (index min: self children size + 1).
+    self childList add: aNode beforeIndex: (index min: self children size + 1).
     aNode setParent: self.
     aNode adoptedBy: self outline.
     ^aNode
@@ -85,7 +88,7 @@ Object subclass: OutlineNode [
   removeChild: aNode [
     | i |
     i := self indexOfChild: aNode.
-    self children removeIndex: i.
+    self childList removeIndex: i.
     aNode setParent: nil.
     ^aNode
   ]
@@ -287,7 +290,9 @@ OutlineNode subclass: OutlineTable [
   OutlineTable class >> rows: aCollection [ ^self new rows: aCollection ]
   title [ ^title ifNil: [''] ]
   title: aString [ title := aString ]
-  rows [ ^rows ifNil: [rows := OrderedCollection new] ]
+  "lignes (lecture sans écriture : voir OutlineNode>>children) ; rowList : créée au premier ajout"
+  rows [ ^rows ifNil: [#()] ]
+  rowList [ ^rows ifNil: [rows := OrderedCollection new] ]
   rows: aCollection [
     rows := OrderedCollection new.
     aCollection do: [:r | rows add: r asArray].
@@ -303,9 +308,9 @@ OutlineNode subclass: OutlineTable [
   height [ ^self rows size ]
   at: row at: col [ ^(self rows at: row) at: col ]
   at: row at: col put: aValue [ ^(self rows at: row) at: col put: aValue ]
-  addRow: anArray [ self rows add: anArray asArray. self normalize ]
-  insertRow: anArray at: index [ self rows add: anArray asArray beforeIndex: index. self normalize ]
-  removeRow: index [ self rows removeIndex: index ]
+  addRow: anArray [ self rowList add: anArray asArray. self normalize ]
+  insertRow: anArray at: index [ self rowList add: anArray asArray beforeIndex: index. self normalize ]
+  removeRow: index [ self rowList removeIndex: index ]
   addColumn [ rows := self rows collect: [:r | r , (Array new: 1)] ]
   removeColumn: col [
     rows := self rows collect: [:r |

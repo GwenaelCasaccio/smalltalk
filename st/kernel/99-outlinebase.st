@@ -58,6 +58,7 @@ Object subclass: PlanBase [
     b db transaction: [
       b db at: #meta put: (Dictionary new at: #name put: n; at: #format put: Format; yourself).
       b db at: #outlines put: PersistentDictionary new.
+      b db at: #tasks put: PersistentDictionary new.
       b db at: #nextOutline put: 1].
     ^b
   ]
@@ -131,7 +132,8 @@ Object subclass: PlanBase [
       anOutline allDo: [:n | n id].
       k := db at: #nextOutline.
       db at: #nextOutline put: k + 1.
-      self outlineTable at: k put: anOutline].
+      self outlineTable at: k put: anOutline.
+      self reindex: anOutline number: k].
     ^k
   ]
   "retire un plan de la base (ses objets restent dans le journal jusqu'au compactage)"
@@ -139,7 +141,9 @@ Object subclass: PlanBase [
     | k |
     k := self numberOf: anOutline.
     k isNil ifTrue: [^PlanBaseError signal: 'plan absent de la base ' , self name , ' : ' , anOutline title].
-    db transaction: [self outlineTable removeKey: k].
+    db transaction: [
+      self outlineTable removeKey: k.
+      self removeIndexOf: k].
     ^anOutline
   ]
   "copie profonde par le registre de données (rien n'est évalué) ; la confiance est gardée"
@@ -188,6 +192,87 @@ Object subclass: PlanBase [
   ]
   "écrit le plan en DSL (export ; relisible par import:)"
   export: anOutline to: aPath [ anOutline saveTo: aPath. ^aPath ]
+  "--- modifier un plan rangé : aBlock dans une transaction, puis identifiants des nœuds ajoutés et
+   index des tâches mis à jour dans la même transaction ; rend la valeur de aBlock"
+  update: anOutline do: aBlock [
+    | k |
+    k := self numberOf: anOutline.
+    k isNil ifTrue: [^PlanBaseError signal: 'plan absent de la base ' , self name , ' : ' , anOutline title].
+    ^db transaction: [| r |
+      r := aBlock value.
+      anOutline allDo: [:n | n rawId isNil ifTrue: [n id]].
+      self reindex: anOutline number: k.
+      r]
+  ]
+
+  "--- index des tâches (étape 4) : #tasks = PersistentDictionary clé -> PlanTaskEntry, clé = n° du
+   plan * 2^32 + identifiant de la tâche ; tenu dans la transaction de chaque modification
+   (update:do:, add:, remove:) : seules les entrées changées sont réécrites. L'agenda le lit sans
+   charger les plans"
+  TaskKeyShift := 4294967296.
+  taskIndex [
+    (db includesKey: #tasks) ifFalse: [
+      db inTransaction
+        ifTrue: [db at: #tasks put: PersistentDictionary new]
+        ifFalse: [db transaction: [db at: #tasks put: PersistentDictionary new]]].
+    ^db at: #tasks
+  ]
+  PlanBase class >> keyFor: aNumber id: anId [ ^aNumber * TaskKeyShift + anId ]
+  "entrées de l'index d'un plan (Associations clé -> entrée)"
+  indexEntriesOf: aNumber [
+    | r |
+    r := OrderedCollection new.
+    self taskIndex from: (PlanBase keyFor: aNumber id: 0) to: (PlanBase keyFor: aNumber id: TaskKeyShift - 1)
+      keysAndValuesDo: [:key :e | r add: key -> e].
+    ^r
+  ]
+  "met l'index d'un plan à jour (dans une transaction)"
+  reindex: anOutline number: aNumber [
+    | idx seen |
+    idx := self taskIndex.
+    seen := Set new.
+    anOutline tasks do: [:t | | key e old |
+      key := PlanBase keyFor: aNumber id: t id.
+      seen add: key.
+      e := PlanTaskEntry task: t number: aNumber outline: anOutline.
+      old := idx at: key ifAbsent: [nil].
+      (old notNil and: [old sameAs: e]) ifFalse: [idx at: key put: e]].
+    (self indexEntriesOf: aNumber) do: [:a | (seen includes: a key) ifFalse: [idx removeKey: a key]]
+  ]
+  removeIndexOf: aNumber [ (self indexEntriesOf: aNumber) do: [:a | self taskIndex removeKey: a key] ]
+  "refait tout l'index (une transaction)"
+  reindex [
+    db transaction: [
+      db at: #tasks put: PersistentDictionary new.
+      self outlineTable keysAndValuesDo: [:k :o | self reindex: o number: k]].
+    ^self taskIndex size
+  ]
+  "écarts entre l'index et les plans (vide : à jour)"
+  verifyIndex [
+    | r expected idx |
+    r := OrderedCollection new.
+    expected := Dictionary new.
+    idx := self taskIndex.
+    self outlineTable keysAndValuesDo: [:k :o |
+      o tasks do: [:t | expected at: (PlanBase keyFor: k id: t rawId) put: (PlanTaskEntry task: t number: k outline: o)]].
+    expected keysAndValuesDo: [:key :e | | x |
+      x := idx at: key ifAbsent: [nil].
+      x isNil
+        ifTrue: [r add: 'absente de l''index : ' , e title]
+        ifFalse: [(x sameAs: e) ifFalse: [r add: 'périmée : ' , e title]]].
+    idx keysAndValuesDo: [:key :e | (expected includesKey: key) ifFalse: [r add: 'en trop : ' , e title]].
+    ^r
+  ]
+  "entrées de l'index (toutes, ou d'un plan)"
+  taskEntries [ ^self taskIndex values ]
+  taskEntriesOf: aNumber [ ^(self indexEntriesOf: aNumber) collect: [:a | a value] ]
+  "tâche (nœud) d'une entrée de l'index (nil si elle n'existe plus)"
+  taskOf: anEntry [
+    | o |
+    o := self outlineAt: anEntry number.
+    ^o isNil ifTrue: [nil] ifFalse: [o nodeWithId: anEntry id]
+  ]
+
   "adresse d'un nœud pour un lien entre plans : plan://base/numéro#identifiant"
   addressOf: aNode [
     | o k |
@@ -369,4 +454,37 @@ Link extend [
     o := b outlineAt: (a at: 2).
     ^o isNil ifTrue: [nil] ifFalse: [o nodeWithId: (a at: 3)]
   ]
+]
+
+"--- entrée de l'index des tâches d'une base (étape 4) : ce que l'agenda montre et trie, sans
+ charger le plan ; état : symbole, fini : booléen (le workflow du plan l'a dit à l'indexation)"
+Object subclass: PlanTaskEntry [
+  | number id title state done due priority tags planTitle |
+  PlanTaskEntry class >> task: aTask number: aNumber outline: anOutline [
+    ^self new setTask: aTask number: aNumber outline: anOutline
+  ]
+  setTask: aTask number: aNumber outline: anOutline [
+    number := aNumber. id := aTask rawId. title := aTask title. state := aTask state.
+    done := aTask isComplete. due := aTask due. priority := aTask priority.
+    tags := aTask tags asArray. planTitle := anOutline title
+  ]
+  number [ ^number ]
+  id [ ^id ]
+  title [ ^title ]
+  state [ ^state ]
+  isComplete [ ^done == true ]
+  isOpen [ ^self isComplete not ]
+  due [ ^due ]
+  priority [ ^priority ]
+  tags [ ^tags ifNil: [#()] ]
+  hasTag: aSymbol [ ^self tags includes: aSymbol ]
+  planTitle [ ^planTitle ]
+  key [ ^PlanBase keyFor: number id: id ]
+  "mêmes champs (l'entrée n'a pas à être réécrite)"
+  sameAs: other [
+    ^number = other number and: [id = other id and: [title = other title and: [state == other state
+      and: [done == other isComplete and: [due = other due and: [priority = other priority
+      and: [self tags = other tags and: [planTitle = other planTitle]]]]]]]]
+  ]
+  printOn: aStream [ aStream nextPutAll: 'PlanTaskEntry('; print: number; nextPut: $#; print: id; space; nextPutAll: title; nextPut: $) ]
 ]
