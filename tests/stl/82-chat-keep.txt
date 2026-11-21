@@ -1,0 +1,28 @@
+fichiers
+((':+1:' 'alice' ) )
+'m2 corrigé'
+1
+3
+'no message 7'
+'no message 99'
+((1 'm1' 1 false false ) (2 'm2 corrigé' 0 true false ) (3 '' 0 false true ) (4 'm4' 0 false false ) (5 'm5' 0 false false ) (6 'm6' 0 false false ) (8 'réponse' 0 false false ) false )
+((5 6 8 ) true )
+((2 3 4 ) true )
+((1 ) false )
+((1 'm1' 1 false false ) (2 'm2 corrigé' 0 true false ) (3 '' 0 false true ) (4 'm4' 0 false false ) (5 'm5' 0 false false ) (6 'm6' 0 false false ) (8 'réponse' 0 false false ) )
+((':+1:' 'alice' 'bob' ) )
+('direct' )
+base
+((':+1:' 'alice' ) )
+'m2 corrigé'
+1
+3
+'no message 7'
+'no message 99'
+((1 'm1' 1 false false ) (2 'm2 corrigé' 0 true false ) (3 '' 0 false true ) (4 'm4' 0 false false ) (5 'm5' 0 false false ) (6 'm6' 0 false false ) (8 'réponse' 0 false false ) false )
+((5 6 8 ) true )
+((2 3 4 ) true )
+((1 ) false )
+((1 'm1' 1 false false ) (2 'm2 corrigé' 0 true false ) (3 '' 0 false true ) (4 'm4' 0 false false ) (5 'm5' 0 false false ) (6 'm6' 0 false false ) (8 'réponse' 0 false false ) )
+((':+1:' 'alice' 'bob' ) )
+('direct' )

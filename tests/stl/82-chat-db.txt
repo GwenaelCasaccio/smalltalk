@@ -52,7 +52,7 @@ true
 (false false false true )
 4
 ('alice' 'bob' )
-(2->'' 4->'après' )
+(1->'bonjour (corrigé)' 2->'' 4->'après' )
 ('psst' )
 true
 ('alice' )

@@ -209,7 +209,7 @@ Object subclass: ChatProtocol [
  '#canal' ou '@a|b' (pseudos triés) ; les messages directs sont livrés à chacun avec l'autre pour
  cible."
 Object subclass: ChatServer [
-  | dir port host tls name openRegistration iterations server lock accounts channels convs sessions nextId keep log running database store rateLimit onlineNicks arrived departed presenceDue presenceDelay |
+  | dir port host tls name openRegistration iterations server lock accounts channels convs sessions nextId keep log running database store rateLimit onlineNicks arrived departed presenceDue presenceDelay logSize logIndex logDeltas convIds |
   ChatServer class >> new [ ^self basicNew init ]
   init [
     port := 7443. host := '0.0.0.0'. tls := true. name := 'st-chat'.
@@ -218,7 +218,8 @@ Object subclass: ChatServer [
     accounts := Dictionary new. channels := Dictionary new. convs := Dictionary new. sessions := Dictionary new.
     onlineNicks := SortedCollection new.
     arrived := OrderedCollection new. departed := OrderedCollection new. presenceDue := false. presenceDelay := 100.
-    nextId := 1. running := false
+    nextId := 1. running := false.
+    logSize := 0. logIndex := Dictionary new. logDeltas := Dictionary new. convIds := Dictionary new
   ]
   "--- réglages"
   directory: aPath [ dir := Fs absolute: aPath ]
@@ -237,7 +238,8 @@ Object subclass: ChatServer [
   presenceDelay: ms [ presenceDelay := ms ]
   "requêtes permises par connexion et par 10 s (30 ; nil ou 0 : sans limite, pour les bancs)"
   rateLimit: n [ rateLimit := (n isNil or: [n = 0]) ifTrue: [nil] ifFalse: [n] ]
-  "messages gardés en mémoire par conversation"
+  "messages gardés en mémoire par conversation ; les plus anciens restent accessibles (réactions,
+   modification, suppression, réponses, historique) : relus dans le journal ou dans la base"
   keep: n [ keep := n ]
   "données dans une base objet (répertoire db du serveur) au lieu des fichiers accounts, channels, log"
   database: aBoolean [ database := aBoolean ]
@@ -361,7 +363,73 @@ Object subclass: ChatServer [
     r := r asArray sort: [:a :b | (a at: 2) >= (b at: 2)].
     ^r size > 200 ifTrue: [r copyFrom: 1 to: 200] ifFalse: [r]
   ]
-  find: id in: key [ ^(self conv: key) detect: [:m | m id = id] ifNone: [nil] ]
+  "message id de la conversation key : en mémoire, sinon relu (nil s'il n'existe pas)"
+  find: id in: key [ ^(self conv: key) detect: [:m | m id = id] ifNone: [self archived: id in: key] ]
+  findLoaded: id in: key [ ^(self conv: key) detect: [:m | m id = id] ifNone: [nil] ]
+  "--- messages sortis de la mémoire (sous verrou). Fichiers : chaque trame du journal est repérée
+   (position du contenu << 20 + taille) : logIndex n° -> trame du SMessage, logDeltas n° -> trames
+   des SReactions / SEdited / SDeleted, convIds clé -> n° dans l'ordre ; un message est relu puis ses
+   changements rejoués. Base : octets du message (toujours à jour), liste des n° de la conversation."
+  archived: id in: key [
+    | m ref |
+    (id isKindOf: SmallInteger) ifFalse: [^nil].
+    self openStore isNil
+      ifFalse: [m := self decode: (store messageBytes: id)]
+      ifTrue: [
+        ref := logIndex at: id ifAbsent: [^nil].
+        m := self logMessageAt: ref.
+        (m isKindOf: SMessage) ifTrue: [
+          (logDeltas at: id ifAbsent: [#()]) do: [:r | (self logMessageAt: r) ifNotNil: [:d | self apply: d to: m]]]].
+    ^((m isKindOf: SMessage) and: [m target = key]) ifTrue: [m] ifFalse: [nil]
+  ]
+  decode: bytes [
+    bytes isNil ifTrue: [^nil].
+    ^[ChatProtocol registry decode: (Wire decode: bytes) root: #msg] on: Error do: [:e | nil]
+  ]
+  logMessageAt: ref [
+    ^self decode: ([Fs read: (self path: 'log') at: (ref bitShift: -20) size: (ref bitAnd: 1048575)] on: Error do: [:e | nil])
+  ]
+  apply: d to: x [
+    (d isKindOf: SReactions) ifTrue: [x reactions: d reactions].
+    (d isKindOf: SEdited) ifTrue: [x text: d text; edited: true].
+    (d isKindOf: SDeleted) ifTrue: [x text: ''; deleted: true; reactions: #()]
+  ]
+  "trame du journal : contenu à la position pos (à partir de 0), n octets"
+  noteLog: m at: pos size: n [
+    | ref |
+    ref := (pos bitShift: 20) + n.
+    (m isKindOf: SMessage) ifTrue: [
+      logIndex at: m id put: ref.
+      (convIds at: m target ifAbsentPut: [OrderedCollection new]) add: m id.
+      ^self].
+    ((m isKindOf: SReactions) or: [(m isKindOf: SEdited) or: [m isKindOf: SDeleted]]) ifTrue: [
+      (logDeltas at: m id ifAbsentPut: [OrderedCollection new]) add: ref]
+  ]
+  "les n derniers n° de la conversation key avant limit (nil : les derniers), dans l'ordre"
+  archivedIdsIn: key before: limit count: n [
+    | ids lo hi mid |
+    n <= 0 ifTrue: [^#()].
+    self openStore isNil ifFalse: [^store idsIn: key before: limit count: n].
+    ids := convIds at: key ifAbsent: [^#()].
+    lo := 1. hi := ids size + 1.
+    limit isNil ifFalse: [
+      [lo < hi] whileTrue: [
+        mid := lo + hi // 2.
+        (ids at: mid) < limit ifTrue: [lo := mid + 1] ifFalse: [hi := mid]]].
+    ^((hi - n max: 1) to: hi - 1) asArray collect: [:i | ids at: i]
+  ]
+  "les n derniers messages de key avant le n° before (nil : les derniers), dans l'ordre : ceux en
+   mémoire, complétés au besoin par les plus anciens"
+  messagesIn: key before: before count: n [
+    | sel ids old |
+    sel := (self conv: key) asArray.
+    before isNil ifFalse: [sel := sel select: [:m | m id < before]].
+    sel size >= n ifTrue: [^sel copyFrom: sel size - n + 1 to: sel size].
+    ids := self archivedIdsIn: key before: (sel isEmpty ifTrue: [before] ifFalse: [sel first id]) count: n - sel size.
+    old := OrderedCollection new.
+    ids do: [:i | (self archived: i in: key) ifNotNil: [:m | old add: m]].
+    ^old asArray , sel
+  ]
   remember: aMessage in: key [
     | c |
     c := self conv: key.
@@ -369,14 +437,17 @@ Object subclass: ChatServer [
     c size > keep ifTrue: [c removeFirst]
   ]
   "journal : trames Wire des SMessage (cible = clé) et SReactions"
-  appendLog: aChatMsg [
-    | m |
+  appendLog: aChatMsg [ ^self appendLog: aChatMsg message: aChatMsg ]
+  "aChatMsg : le message ou son changement ; m : le message, à jour (sous verrou)"
+  appendLog: aChatMsg message: m [
+    | f |
     self openStore isNil ifFalse: [
       "base : chaque message est enregistré en entier (réactions, modification, suppression comprises)"
-      m := (aChatMsg isKindOf: SMessage) ifTrue: [aChatMsg] ifFalse: [self find: aChatMsg id in: aChatMsg target].
-      m isNil ifFalse: [store message: m id in: m target bytes: (Wire encode: (ChatProtocol registry encode: m root: #msg)) isNew: m == aChatMsg].
-      ^self].
-    Fs append: (self path: 'log') with: (Framing frame: (Wire encode: (ChatProtocol registry encode: aChatMsg root: #msg)))
+      ^store message: m id in: m target bytes: (Wire encode: (ChatProtocol registry encode: m root: #msg)) isNew: m == aChatMsg].
+    f := Framing frame: (Wire encode: (ChatProtocol registry encode: aChatMsg root: #msg)).
+    Fs append: (self path: 'log') with: f.
+    self noteLog: aChatMsg at: logSize + 4 size: f size - 4.
+    logSize := logSize + f size
   ]
   loadLog [
     | data p n m |
@@ -395,10 +466,10 @@ Object subclass: ChatServer [
       m := [ChatProtocol registry decode: (Wire decode: (data copyFrom: p + 4 to: p + 3 + n)) root: #msg]
         on: Error do: [:e | nil].
       (m isKindOf: SMessage) ifTrue: [self remember: m in: m target. nextId := nextId max: m id + 1].
-      (m isKindOf: SReactions) ifTrue: [(self find: m id in: m target) ifNotNil: [:x | x reactions: m reactions]].
-      (m isKindOf: SEdited) ifTrue: [(self find: m id in: m target) ifNotNil: [:x | x text: m text; edited: true]].
-      (m isKindOf: SDeleted) ifTrue: [(self find: m id in: m target) ifNotNil: [:x | x text: ''; deleted: true; reactions: #()]].
-      p := p + 4 + n]
+      (m isKindOf: SMessage) ifFalse: [m isNil ifFalse: [(self findLoaded: m id in: m target) ifNotNil: [:x | self apply: m to: x]]].
+      m isNil ifFalse: [self noteLog: m at: p + 3 size: n].
+      p := p + 4 + n].
+    logSize := data size
   ]
   "--- démarrage : charge l'état, crée le certificat au besoin, écoute ; run = boucle d'acceptation"
   start [
@@ -618,7 +689,7 @@ Object subclass: ChatServer [
           (e includes: nick) ifTrue: [e remove: nick] ifFalse: [e add: nick].
           e size = 1 ifTrue: [rs remove: e]].
         m reactions: (rs collect: [:x | x asArray]) asArray.
-        self appendLog: (SReactions new target: key; id: m id; reactions: m reactions; yourself).
+        self appendLog: (SReactions new target: key; id: m id; reactions: m reactions; yourself) message: m.
         SReactions new target: key; id: m id; reactions: m reactions; yourself]].
     r isNil ifTrue: [^self send: (SError new text: 'no message ' , msg id printString; yourself) to: ch].
     self deliver: r in: key
@@ -642,7 +713,7 @@ Object subclass: ChatServer [
       m isString ifTrue: [m] ifFalse: [
         m text: msg text; edited: true.
         r := SEdited new target: m target; id: m id; text: m text; yourself.
-        self appendLog: r.
+        self appendLog: r message: m.
         r]].
     r isString ifTrue: [^self send: (SError new text: r; yourself) to: ch].
     self deliver: r in: r target
@@ -654,7 +725,7 @@ Object subclass: ChatServer [
       m isString ifTrue: [m] ifFalse: [
         m text: ''; deleted: true; reactions: #().
         r := SDeleted new target: m target; id: m id; yourself.
-        self appendLog: r.
+        self appendLog: r message: m.
         r]].
     r isString ifTrue: [^self send: (SError new text: r; yourself) to: ch].
     self deliver: r in: r target
@@ -663,11 +734,12 @@ Object subclass: ChatServer [
     | key ms sel |
     key := lock critical: [self keyOf: msg target for: nick].
     key isNil ifTrue: [^self send: (SError new text: 'cannot read ' , msg target printString; yourself) to: ch].
-    ms := lock critical: [(self conv: key) asArray].
-    sel := msg before isNil ifTrue: [ms] ifFalse: [ms select: [:m | m id < msg before]].
+    "un de plus que demandé : y en a-t-il d'autres avant ?"
+    ms := lock critical: [self messagesIn: key before: msg before count: msg count + 1].
+    sel := ms size > msg count ifTrue: [ms copyFrom: 2 to: ms size] ifFalse: [ms].
     self send: (SHistory new target: msg target;
-      messages: ((sel copyFrom: (sel size - msg count + 1 max: 1) to: sel size) collect: [:m | m copyWithTarget: msg target]);
-      more: sel size > msg count; yourself) to: ch
+      messages: (sel collect: [:m | m copyWithTarget: msg target]);
+      more: ms size > msg count; yourself) to: ch
   ]
   password: msg for: nick on: ch [
     | ok |
@@ -782,6 +854,22 @@ Object subclass: ChatStore [
     all do: [:e | aBlock value: (e at: 1) value: (e at: 2)]
   ]
   messageCount [ ^self do: [(db at: #messages) size] ]
+  "octets du message id (nil s'il n'existe pas)"
+  messageBytes: id [ ^self do: [((db at: #messages) at: id ifAbsent: [nil]) ifNotNil: [:b | b copy]] ]
+  "les n derniers n° de la conversation key avant limit (nil : les derniers), dans l'ordre"
+  idsIn: key before: limit count: n [
+    | k |
+    k := key copy.
+    ^self do: [| l lo hi mid |
+      l := (db at: #convs) at: k ifAbsent: [nil].
+      l isNil ifTrue: [#()] ifFalse: [
+        lo := 1. hi := l size + 1.
+        limit isNil ifFalse: [
+          [lo < hi] whileTrue: [
+            mid := lo + hi // 2.
+            (l at: mid) < limit ifTrue: [lo := mid + 1] ifFalse: [hi := mid]]].
+        ((hi - n max: 1) to: hi - 1) asArray collect: [:i | l at: i]]]
+  ]
 ]
 
 "une session : un client connecté (pseudo, canal d'objets) ; limite de débit (30 requêtes / 10 s)"

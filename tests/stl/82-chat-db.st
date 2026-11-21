@@ -149,7 +149,7 @@ Eval [
   a := (ChatProtocol channel: ((Socket tlsTo: 'localhost' port: 7445 pin: srv fingerprint) waitConnected; yourself)).
   a send: (CLogin new nick: 'alice'; password: 'nouveau1'; yourself).
   upTo value: a value: SWelcome.
-  "(keep: 2 : seuls les 2 derniers messages de #general sont relus)"
+  "(keep: 2 : seuls les 2 derniers messages de #general sont en mémoire, les autres sont relus dans la base)"
   a send: (CHistory new target: '#general'; count: 10; yourself).
   ((upTo value: a value: SHistory) messages collect: [:x | x id -> x text]) printNl.
   a send: (CHistory new target: '@bob'; count: 10; yourself).
