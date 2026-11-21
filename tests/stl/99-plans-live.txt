@@ -1,0 +1,20 @@
+(1->true 2->true )
+2
+(#autre )
+(#autre #moi #autre )
+('  [travail] [todo] existante <2026-11-11> — Projet' )
+('  [travail] [todo] existante <2026-11-11> — Projet' '  [travail] [todo] nouvelle <2026-11-12> — Projet' )
+('  [travail] [doing] existante <2026-11-11> — Projet' '  [travail] [todo] nouvelle <2026-11-12> — Projet' )
+#doing
+4
+('  [travail] [doing] existante <2026-11-11> — Projet' '  [travail] [doing] nouvelle <2026-11-12> — Projet' )
+'renommée ailleurs'
+true
+('  [travail] [doing] renommée ailleurs <2026-11-11> — Projet' '  [travail] [doing] nouvelle <2026-11-12> — Projet' )
+true
+false
+'nouvelle'
+true
+'autre processus'
+1
+'fin'

@@ -1231,3 +1231,51 @@ fn every_application_opens_in_its_own_process() {
     let all: String = strip_ansi(&raw);
     assert!(!all.contains("Erreur") && !all.contains("doesNotUnderstand"), "{all}");
 }
+
+#[test]
+fn a_task_added_in_an_outline_appears_in_the_agenda_live() {
+    // plan d'une base et agenda des bases ouverts ensemble (chacun son processus, sa session de
+    // la base) : une tâche ajoutée et datée dans le plan apparaît dans l'agenda sans le relire ;
+    // Espace dans l'agenda change la tâche dans l'outil du plan
+    let setup = st_eval(
+        "Eval [
+  | b |
+  PlanBases path: '/reg/bases'.
+  AgendaTool filterPath: '/reg/agenda'.
+  b := PlanBases current create: 'travail' in: '/plans/travail'.
+  b add: (Outline title: 'Projet' do: [:p | p task: 'existante' do: [:x | x due: Date today]])
+]",
+    );
+    let check = st_eval(
+        "Eval [
+  ('AGENDA ' , ((AgendaTool allInstances detect: [:x | x isBasesMode]) list labels reject: [:l | l startsWith: '──']) asArray printString) displayNl.
+  (PlanBases named: 'travail') db refresh.
+  ('BASE ' , (((PlanBases named: 'travail') outlineAt: 1) tasks collect: [:x | x title , '=' , x state]) asArray printString) displayNl
+]",
+    );
+    let mut now = tool('S');
+    now.extend(typed("AgendaTool openIn: Desktop forCommands bases: nil\n"));
+    let mut vm = make_vm(&[setup, Step::Gui, check], now, 120, 30);
+    // l'agenda a le focus sur « existante » : Entrée ouvre le plan sur la tâche
+    vm.feed_keys_at(20_000_000, [KEY_ENTER]);
+    // dans le plan : une tâche (t, titre), son échéance (e)
+    vm.feed_keys_at(30_000_000, typed("tnouvelle\n"));
+    vm.feed_keys_at(40_000_000, typed("e2026-11-12\n"));
+    // retour à l'agenda (fenêtre précédente) : Espace = état suivant de « existante »
+    vm.feed_keys_at(50_000_000, [f(8) | SHIFT]);
+    vm.feed_keys_at(55_000_000, [' ' as u64]);
+    vm.feed_keys_at(70_000_000, [ctrl('q')]);
+    vm.run().unwrap_or_else(|e| panic!("{e}: {}", String::from_utf8_lossy(&vm.text())));
+    let out = String::from_utf8_lossy(&vm.text()).into_owned();
+    // (la première ligne affichée après le bureau suit les séquences de sortie de l'écran)
+    let line = |p: &str| {
+        out.lines()
+            .find_map(|l| l.find(p).map(|i| l[i..].to_string()))
+            .unwrap_or_else(|| panic!("{p} : {out:?}"))
+    };
+    assert_eq!(
+        line("AGENDA "),
+        "AGENDA ('  [travail] [doing] existante <2026-11-11> — Projet' '  [travail] [todo] nouvelle <2026-11-12> — Projet' )"
+    );
+    assert_eq!(line("BASE "), "BASE ('existante=doing' 'nouvelle=todo' )");
+}

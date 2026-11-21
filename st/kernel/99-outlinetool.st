@@ -348,7 +348,7 @@ View subclass: OutlineStatus [
 
 Application subclass: OutlineTool [
   | window tree detail pane detailNode split body status outline path history savedVersion textDirty
-    base textProcess textTimer |
+    base textProcess textTimer subscription |
   "sélecteur → description (aide)"
   Labels := nil.
   "outils ouverts (retirés à la fermeture de leur fenêtre)"
@@ -449,8 +449,22 @@ Application subclass: OutlineTool [
     o isNil ifTrue: [^PlanBaseError signal: 'plan absent de la base ' , aPlanBase name , ' : n° ' , aNumber printString].
     base := aPlanBase.
     self openIn: aDesktop outline: o.
+    self subscribe.
+    window onClose: [:w | self class openTools remove: self ifAbsent: [nil]. self unsubscribe].
     self updateTitle.
     ^self
+  ]
+  "avis des modifications faites ailleurs (agenda, autre outil, code) : plan relu"
+  subscribe [
+    self unsubscribe.
+    base isNil ifFalse: [subscription := base subscribe: self do: [:n | self baseChanged]]
+  ]
+  unsubscribe [ (subscription notNil and: [base notNil]) ifTrue: [base unsubscribe: subscription]. subscription := nil ]
+  "(pendant une frappe ou une transaction de l'outil : relu plus tard, par la validation)"
+  baseChanged [
+    (base isNil or: [base isOpen not]) ifTrue: [^self].
+    (textProcess notNil or: [self db inTransaction]) ifTrue: [^self].
+    self reloadFromBase
   ]
   openIn: aDesktop outline: anOutline [
     self attachTo: aDesktop.
@@ -529,7 +543,7 @@ Application subclass: OutlineTool [
     self flushText.
     r := nil.
     "le gestionnaire rend d'abord la main (le commit tient encore son verrou), puis le plan est relu"
-    ([r := base update: outline do: aBlock. true] on: CommitConflict do: [:e | e return: false])
+    ([r := PlanBase origin: self do: [base update: outline do: aBlock]. true] on: CommitConflict do: [:e | e return: false])
       ifFalse: [
         desktop message: 'Conflit : le plan a changé ailleurs, modification annulée'.
         self reloadFromBase.
@@ -560,7 +574,7 @@ Application subclass: OutlineTool [
     textProcess := nil.
     textTimer isNil ifFalse: [textTimer cancel. textTimer := nil].
     self db inTransaction ifTrue: [
-      ([self db commit. true] on: CommitConflict do: [:e | e return: false]) ifFalse: [
+      ([PlanBase origin: self do: [self db commit]. true] on: CommitConflict do: [:e | e return: false]) ifFalse: [
         self db inTransaction ifTrue: [self db abort].
         desktop message: 'Conflit : le texte a changé ailleurs, frappe annulée'.
         self reloadFromBase]]
@@ -988,8 +1002,10 @@ Application subclass: OutlineTool [
     [base isNil
       ifTrue: [c := outline. aPlanBase add: c]
       ifFalse: [c := base move: outline to: aPlanBase]] on: Error do: [:e | ^desktop message: 'Refusé : ' , e messageText].
+    self unsubscribe.
     base := aPlanBase.
     path := nil.
+    self subscribe.
     self setOutline: (aPlanBase outlineAt: (aPlanBase numberOf: c)).
     desktop message: 'Plan rangé dans la base ' , aPlanBase name
   ]

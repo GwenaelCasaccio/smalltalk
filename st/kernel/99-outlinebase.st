@@ -15,7 +15,7 @@
 Error subclass: PlanBaseError [ ]
 
 Object subclass: PlanBase [
-  | directory db lock |
+  | directory db lock subscribers listener |
   Format := 1.
   "bases ouvertes dans ce processus Unix (répertoire -> PlanBase)"
   Open := nil.
@@ -87,6 +87,8 @@ Object subclass: PlanBase [
     PlanBase openBases at: directory put: self
   ]
   close [
+    (db notNil and: [listener notNil]) ifTrue: [db removeCommitListener: listener].
+    listener := nil.
     db isNil ifFalse: [db close].
     lock isNil ifFalse: [lock release].
     db := nil. lock := nil.
@@ -272,6 +274,36 @@ Object subclass: PlanBase [
     o := self outlineAt: anEntry number.
     ^o isNil ifTrue: [nil] ifFalse: [o nodeWithId: anEntry id]
   ]
+
+  "--- avis des modifications (étape 6) : chaque commit de la base (outil, agenda, code
+   quelconque) est annoncé aux abonnés, sauf à celui qui l'a fait (origine : PlanBase origin:do:) ;
+   un abonné qui est une application qui tourne reçoit l'avis par sa file (post:), dans son
+   processus ; sinon tout de suite"
+  subscribers [ ^subscribers ifNil: [subscribers := OrderedCollection new] ]
+  "abonne anOwner (l'outil, ou nil) : aBlock value: n° du commit ; rend l'abonnement"
+  subscribe: anOwner do: aBlock [
+    | s |
+    self checkOpen.
+    listener isNil ifTrue: [listener := db onCommit: [:n :session | self committed: n]].
+    s := PlanSubscription owner: anOwner block: aBlock.
+    self subscribers add: s.
+    ^s
+  ]
+  unsubscribe: aSubscription [ subscribers isNil ifFalse: [subscribers remove: aSubscription ifAbsent: [nil]] ]
+  committed: n [
+    | origin |
+    origin := PlanBase origin.
+    self subscribers copy do: [:s | s owner == origin ifFalse: [s deliver: n]]
+  ]
+  "origine des modifications faites par aBlock dans ce processus (elle ne reçoit pas leurs avis)"
+  PlanBase class >> origin: anObject do: aBlock [
+    | env old |
+    env := Processor activeProcess environment.
+    old := env at: #planOrigin ifAbsent: [nil].
+    env at: #planOrigin put: anObject.
+    ^aBlock ensure: [env at: #planOrigin put: old]
+  ]
+  PlanBase class >> origin [ ^Processor activeProcess environment at: #planOrigin ifAbsent: [nil] ]
 
   "adresse d'un nœud pour un lien entre plans : plan://base/numéro#identifiant"
   addressOf: aNode [
@@ -487,4 +519,24 @@ Object subclass: PlanTaskEntry [
       and: [self tags = other tags and: [planTitle = other planTitle]]]]]]]]
   ]
   printOn: aStream [ aStream nextPutAll: 'PlanTaskEntry('; print: number; nextPut: $#; print: id; space; nextPutAll: title; nextPut: $) ]
+]
+
+"--- abonnement aux modifications d'une base de plans (étape 6)"
+Object subclass: PlanSubscription [
+  | owner block process pending |
+  PlanSubscription class >> owner: anObject block: aBlock [ ^self new setOwner: anObject block: aBlock ]
+  setOwner: anObject block: aBlock [ owner := anObject. block := aBlock. process := Processor activeProcess. pending := false ]
+  owner [ ^owner ]
+  "un avis venu d'un autre processus pour un abonné sans processus à lui (bureau qui ne tourne
+   pas) : noté, rien n'est exécuté (ses objets sont ceux de la session de son processus)"
+  isPending [ ^pending ]
+  takePending [ | p | p := pending. pending := false. ^p ]
+  "une application terminée ne reçoit plus rien ; qui tourne : par sa file, dans son processus ;
+   sinon dans le processus de l'abonnement s'il est le processus actif"
+  deliver: n [
+    (owner notNil and: [(owner respondsTo: #isAppRunning) and: [owner isAppRunning not]]) ifTrue: [^self].
+    (owner notNil and: [(owner respondsTo: #isAsync) and: [owner isAsync]]) ifTrue: [^owner post: [block value: n]].
+    process == Processor activeProcess ifTrue: [^block value: n].
+    pending := true
+  ]
 ]

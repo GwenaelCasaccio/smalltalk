@@ -86,7 +86,7 @@ DbError subclass: CommitConflict [
 ]
 
 Object subclass: ObjectDB [
-  | dir log schema versions commitOids nextOid lock sessions readOnly closed users gen lastCheckpoint skipCheckpoint |
+  | dir log schema versions commitOids nextOid lock sessions readOnly closed users gen lastCheckpoint skipCheckpoint listeners |
   Open := nil.
   Registry := nil.
   Capacity := 65536.
@@ -402,6 +402,15 @@ Object subclass: ObjectDB [
   "point de reprise automatique (sous le verrou d'écriture, après un commit)"
   afterCommit [
     (CheckpointEvery notNil and: [log lastCommit - lastCheckpoint >= CheckpointEvery]) ifTrue: [self writeCheckpoint]
+  ]
+  "--- avis de commit (dans ce processus Unix) : aBlock value: n° du commit value: session qui l'a
+   fait, après chaque commit, dans le processus qui a validé, hors des verrous de la base ; une
+   erreur d'un écouteur est ignorée ; rend aBlock (pour removeCommitListener:)"
+  onCommit: aBlock [ listeners isNil ifTrue: [listeners := OrderedCollection new]. listeners add: aBlock. ^aBlock ]
+  removeCommitListener: aBlock [ listeners isNil ifFalse: [listeners remove: aBlock ifAbsent: [nil]] ]
+  noteCommitted: n by: aSession [
+    listeners isNil ifTrue: [^self].
+    listeners copy do: [:b | [b value: n value: aSession] on: Error do: [:e | nil]]
   ]
   "exclusion des commits (et de l'attribution des oids)"
   critical: aBlock [ ^lock critical: aBlock ]
@@ -886,11 +895,15 @@ Object subclass: DbSession [
     ^anObject
   ]
   commit [
+    | n |
     db checkOpen.
     inTx ifFalse: [^DbError signal: 'db: no transaction'].
     ObjectDB distributeDirty.
     "verrou de la session Smalltalk, puis du fichier (autres processus st) : journal rattrapé"
-    ^db critical: [db log writeLocked: [self commitLocked]]
+    n := db critical: [db log writeLocked: [self commitLocked]].
+    "avis de commit : après les verrous (un écouteur peut relire la base)"
+    n isNil ifFalse: [db noteCommitted: n by: self].
+    ^n
   ]
   commitLocked [
     | work assigned frame encoded i first before conflicts |

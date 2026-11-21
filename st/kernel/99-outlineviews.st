@@ -217,6 +217,8 @@ Object subclass: Agenda [
     ^a
   ]
   addBase: aPlanBase [
+    "instantané de la session du processus avancé au dernier commit"
+    aPlanBase db inTransaction ifFalse: [aPlanBase db refresh].
     bases isNil ifTrue: [bases := OrderedCollection new].
     bases add: aPlanBase.
     aPlanBase taskEntries do: [:e | entries add: (AgendaEntry task: (PlanAgendaTask entry: e base: aPlanBase) base: aPlanBase)]
@@ -372,14 +374,16 @@ View subclass: AgendaStatus [
     | t right |
     t := self theme.
     c fill: c bounds attr: t status.
-    right := tool entryCount printString , ' tâches' , tool basesText , ' · ' , tool agenda today isoString.
+    "(l'agenda n'est pas encore lu au premier dessin d'un agenda ouvert depuis un autre processus)"
+    right := tool entryCount printString , ' tâches' , tool basesText , ' · ' ,
+      (tool agenda isNil ifTrue: [Date today] ifFalse: [tool agenda today]) isoString.
     c text: ' ' , tool viewLabels x: 0 y: 0 width: (c width - (Utf8 columnsOf: right) - 1 max: 0) attr: t status.
     c text: right x: (c width - (Utf8 columnsOf: right) max: 0) y: 0 attr: t status
   ]
 ]
 
 Application subclass: AgendaTool [
-  | window list status agenda source viewIndex baseFilter basesMode |
+  | window list status agenda source viewIndex baseFilter basesMode subscriptions reloadPending |
   "bases montrées (nil : toutes), gardées d'une ouverture à l'autre"
   FilterPath := nil.
   AgendaTool class >> filterPath [ ^FilterPath ifNil: [Fs expand: '~/.st/plans/agenda'] ]
@@ -442,7 +446,28 @@ Application subclass: AgendaTool [
   openBasesIn: aDesktop filter: anArrayOrNil [
     basesMode := true.
     baseFilter := anArrayOrNil.
-    ^self openIn: aDesktop source: [Agenda bases: self visibleBaseNames] title: 'Agenda des plans'
+    self openIn: aDesktop source: [Agenda bases: self visibleBaseNames] title: 'Agenda des plans'.
+    self subscribeBases.
+    window onClose: [:w | self unsubscribeBases].
+    ^self
+  ]
+  "avis des modifications de chaque base du registre (étape 6) : l'agenda se relit (une fois
+   pour une rafale d'avis) si la base est montrée"
+  subscribeBases [
+    self unsubscribeBases.
+    subscriptions := OrderedCollection new.
+    PlanBases current available do: [:b |
+      subscriptions add: b -> (b subscribe: self do: [:n | self baseChanged: b])]
+  ]
+  unsubscribeBases [
+    subscriptions isNil ifFalse: [subscriptions do: [:a | a key unsubscribe: a value]].
+    subscriptions := nil
+  ]
+  baseChanged: aPlanBase [
+    (self visibleBaseNames includes: aPlanBase name) ifFalse: [^self].
+    reloadPending == true ifTrue: [^self].
+    reloadPending := true.
+    self post: [reloadPending := false. self reload]
   ]
   isBasesMode [ ^basesMode == true ]
   baseFilter [ ^baseFilter ]
@@ -618,7 +643,7 @@ Application subclass: AgendaTool [
       ifTrue: [
         o := b outlineAt: k.
         task := o isNil ifTrue: [nil] ifFalse: [o nodeWithId: id].
-        (task notNil and: [task isTask]) ifTrue: [b update: o do: [task advance]]]
+        (task notNil and: [task isTask]) ifTrue: [PlanBase origin: self do: [b update: o do: [task advance]]]]
       ifFalse: [
         t sync: [| node |
           node := t outline nodeWithId: id.
