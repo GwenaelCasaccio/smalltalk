@@ -339,3 +339,10 @@ ProcessResult extend [
     ^r asArray
   ]
 ]
+
+FileList extend [
+  "liste de fichiers vide (ls d'un répertoire vide, motif sans correspondance)"
+  emptyShellText [ ^'(aucun fichier)' ]
+  shellString [ ^self isEmpty ifTrue: [self emptyShellText] ifFalse: [super shellString] ]
+  shellLines [ ^self isEmpty ifTrue: [Array with: (ShellLine text: self emptyShellText)] ifFalse: [super shellLines] ]
+]

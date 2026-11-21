@@ -318,6 +318,13 @@ fn ls_prints_a_table() {
 }
 
 #[test]
+fn ls_of_an_empty_directory_says_so() {
+    let out = fs_session("mkdir parents: '/e'\ncd to: '/e'\nls\nls matching: '*.txt'\nls select: [:f | f isDirectory]\n");
+    assert_eq!(out.matches("=> (aucun fichier)").count(), 3, "{out}");
+    assert!(!out.contains("OrderedCollection ()"), "{out}");
+}
+
+#[test]
 fn file_errors_are_reported_and_recoverable() {
     let out = fs_session("cat file: '/nope'\n1 + 2\n");
     assert!(out.contains("Error: /nope: No such file or directory"), "{out}");

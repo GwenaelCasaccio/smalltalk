@@ -11,13 +11,13 @@ true
 '1000B'
 '1.5K'
 '5.0M'
-OrderedCollection (File(src/a.st) File(src/b.st) )
-OrderedCollection (File(top.st) )
-OrderedCollection (File(.dot) )
+FileList (File(src/a.st) File(src/b.st) )
+FileList (File(top.st) )
+FileList (File(.dot) )
 OrderedCollection ('/w/src/a.st' '/w/src/b.st' '/w/src/c.txt' )
 OrderedCollection (File(dst/a.st) File(dst/b.st) )
 OrderedCollection (File(/b.st) )
-OrderedCollection (File(dst/a.st) )
+FileList (File(dst/a.st) )
 OrderedCollection ('src/c.txt' )
 top.st: Not a directory
 13
@@ -28,7 +28,7 @@ free  953.6M
 Link(lnk)
 'top.st'
 true
-OrderedCollection (Link(./dangling) Directory(./dst) Link(./lnk) Directory(./src) File(./top.st) )
+FileList (Link(./dangling) Directory(./dst) Link(./lnk) Directory(./src) File(./top.st) )
 'top'
 420
 'rwxr-xr-x'

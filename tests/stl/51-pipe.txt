@@ -1,6 +1,6 @@
 4
-OrderedCollection (File(./a.txt) File(./c.txt) )
-OrderedCollection (Directory(./dir) )
+FileList (File(./a.txt) File(./c.txt) )
+FileList (Directory(./dir) )
 OrderedCollection ('b.log' 'a.txt' )
 OrderedCollection (1 0 )
 4

@@ -385,7 +385,7 @@ Object subclass: FileEntry [
   "même chose ; fullLabels : libellé = chemin complet (find), sinon le nom"
   FileEntry class >> entriesIn: dir hidden: hidden fullLabels: full [
     | r raw f i n p own |
-    r := OrderedCollection new.
+    r := FileList new.
     raw := Fs namesAndStats: dir.
     i := 1.
     [(f := Fs statFieldsIn: raw at: i named: true) notNil] whileTrue: [
@@ -466,6 +466,14 @@ Object subclass: Command [
   doesNotUnderstand: aMessage [ ^self value perform: aMessage selector withArguments: aMessage arguments ]
 ]
 
+"résultat de ls (et de ls matching:) : une OrderedCollection qui s'affiche au shell
+ « (aucun fichier) » quand elle est vide, au lieu de « OrderedCollection () »"
+OrderedCollection subclass: FileList [
+  "un filtre de fichiers reste une liste de fichiers (ls select: [...])"
+  select: aBlock [ | r | r := FileList new. self do: [:e | (aBlock value: e) ifTrue: [r add: e]]. ^r ]
+  reject: aBlock [ ^self select: [:e | (aBlock value: e) not] ]
+]
+
 Command subclass: Ls [
   helpText [ ^'ls                  entries of the current directory (hidden files excluded)
   ls all              include hidden files
@@ -478,7 +486,7 @@ Command subclass: Ls [
   allOf: path [ ^self entries: path hidden: true ]
   entries: path hidden: hidden [
     (Fs isDirectory: path) ifTrue: [^FileEntry entriesIn: path hidden: hidden].
-    ^OrderedCollection new add: (FileEntry path: path); yourself
+    ^FileList new add: (FileEntry path: path); yourself
   ]
 ]
 

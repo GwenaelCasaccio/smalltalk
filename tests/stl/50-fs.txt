@@ -1,12 +1,12 @@
 /
 File(e)
-OrderedCollection (File(./a) File(./e) Directory(./x) )
+FileList (File(./a) File(./e) Directory(./x) )
 3
 OrderedCollection ('hello' 'world' )
 File(x/a)
 File(x/y/a)
 OrderedCollection (Directory(.) File(./a) File(./e) Directory(./x) Directory(./x/y) File(./x/y/a) Directory(./z) Directory(./z/y) File(./z/y/a) )
-OrderedCollection (Directory(./x) Directory(./z) )
+FileList (Directory(./x) Directory(./z) )
 'z'
 'e'
 false

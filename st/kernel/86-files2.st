@@ -51,7 +51,7 @@ Object subclass: Glob [
 Ls extend [
   matching: glob [
     | r |
-    r := OrderedCollection new.
+    r := FileList new.
     (Glob expand: glob) do: [:p | r add: (FileEntry path: p label: (Fs basename: p))].
     ^r
   ]
