@@ -2,6 +2,8 @@ false
 'hello'
 'Transcript show: hello world'
 false
+'abxyz'
+'ab'
 false
 'Navigateur'
 NavDemo

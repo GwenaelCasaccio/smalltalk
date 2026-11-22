@@ -27,6 +27,17 @@ NavDemo new useIt'.
   click value: 2 value: 0.
   click value: 24 value: 0.
   v hasSelection printNl.
+  "un clic puis la frappe : chaque caractère s'ajoute (l'ancre du clic ne devient pas une sélection
+   que la touche suivante remplacerait), de même pour Retour arrière"
+  v text: 'ab'.
+  click value: 9 value: 0.
+  #($x $y $z) do: [:ch | d handleEvent: ch value].
+  v text printNl.
+  click value: 9 value: 0.
+  3 timesRepeat: [d handleEvent: Key backspace].
+  v text printNl.
+  v text: 'Transcript show: hello world
+NavDemo new useIt'.
   "trop lents : pas de double-clic"
   TextView doubleClickMs: 0.
   click value: 24 value: 0.

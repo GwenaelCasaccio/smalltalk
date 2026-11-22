@@ -997,6 +997,8 @@ View subclass: TextView [
       self placeCursorX: m x y: m y.
       self scrollToCursor.
       ^true].
+    "relâché sans avoir glissé : pas de sélection, l'ancre posée à l'appui est oubliée"
+    (m isRelease and: [self hasSelection not]) ifTrue: [anchorRow := nil].
     ^m isRelease
   ]
 
