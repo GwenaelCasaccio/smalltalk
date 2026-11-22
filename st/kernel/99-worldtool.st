@@ -697,6 +697,7 @@ Application subclass: WorldTool [
   session [ ^list selectedItem ]
   refresh [
     | s |
+    self closeToolsOfDead.
     s := self session.
     list items: WorldSession all asArray.
     (s notNil and: [WorldSession all includes: s])
@@ -773,6 +774,7 @@ Application subclass: WorldTool [
   finished: r in: aSession [
     | who |
     who := aSession == self session ifTrue: [''] ifFalse: [aSession name , ' : '].
+    self closeToolsOfDead.
     r isNil ifTrue: [aSession note: '— interrompu —'. desktop message: who , 'Interrompu'].
     self showSession.
     r isNil ifFalse: [
@@ -844,6 +846,7 @@ Application subclass: WorldTool [
     | err |
     err := nil.
     [self session reset] on: WorldError do: [:e | err := e messageText].
+    err isNil ifTrue: [self resetToolsOf: self session].
     self showSession.
     desktop message: (err isNil ifTrue: ['Remis à zéro'] ifFalse: ['Erreur : ' , err])
   ]
@@ -851,7 +854,40 @@ Application subclass: WorldTool [
     self needSession ifFalse: [^nil].
     desktop confirm: 'Détruire ' , self session name , ' ? (son état est perdu)' then: [:ok | ok ifTrue: [self forgetNow]]
   ]
-  forgetNow [ self session forget. self refresh ]
+  forgetNow [
+    | s n |
+    s := self session.
+    n := self closeToolsOf: s.
+    s forget.
+    self refresh.
+    desktop message: 'Détruit : ' , s name , (n = 0 ifTrue: [''] ifFalse: [' (' , n printString , ' fenêtre(s) fermée(s))'])
+  ]
+  "ferme les fenêtres des outils qui travaillent sur ce conteneur (navigateur, inspecteur, listes de
+   méthodes) : une fois détruit, chacune de leurs requêtes échouerait (« conteneur mort ») ; rend
+   leur nombre"
+  closeToolsOf: aSession [
+    | ws |
+    ws := OrderedCollection new.
+    (self toolsOf: aSession) do: [:a | ws addAll: a windows].
+    ws do: [:w | desktop forceClose: w].
+    ^ws size
+  ]
+  toolsOf: aSession [ ^desktop applications select: [:a | a ~~ self and: [a usesWorldSession: aSession]] ]
+  "conteneurs morts d'eux-mêmes (quota, tas plein, erreur fatale) : leurs outils sont fermés"
+  closeToolsOfDead [
+    | n |
+    n := 0.
+    WorldSession all do: [:s | s isDead ifTrue: [n := n + (self closeToolsOf: s)]].
+    n > 0 ifTrue: [desktop message: 'Conteneur mort : ' , n printString , ' fenêtre(s) fermée(s)']
+  ]
+  "après une remise à zéro : les navigateurs relisent les classes (dans leur processus), les
+   inspecteurs et listes de méthodes, dont les objets n'existent plus, sont fermés"
+  resetToolsOf: aSession [
+    (self toolsOf: aSession) do: [:a |
+      a refreshesAfterWorldReset
+        ifTrue: [a post: [a worldSessionReset]]
+        ifFalse: [a windows copy do: [:w | desktop forceClose: w]]]
+  ]
   "charge un fichier source dans le conteneur"
   loadFile [ self needIdle ifTrue: [desktop chooseFile: 'Charger dans le conteneur' in: nil filter: '*.st' then: [:p | self loadFile: p]] ]
   loadFile: aPath [
@@ -881,4 +917,33 @@ Une nouvelle évaluation (ou le navigateur, l''inspecteur) abandonne l''évaluat
 
 Eval [
   Application register: WorldTool
+]
+
+"--- outils liés à un conteneur (fermés quand il est détruit : WorldTool>>closeToolsOf:)"
+Application extend [
+  usesWorldSession: aSession [ ^false ]
+  "vrai : l'outil se met à jour après une remise à zéro du conteneur (worldSessionReset) ; sinon il est fermé"
+  refreshesAfterWorldReset [ ^false ]
+]
+Browser extend [
+  usesWorldSession: aSession [ ^(self environment isKindOf: WorldEnvironment) and: [self environment session == aSession] ]
+  refreshesAfterWorldReset [ ^true ]
+  worldSessionReset [
+    | n m |
+    self environment refresh.
+    n := current isNil ifTrue: [nil] ifFalse: [current instanceSide name].
+    m := n isNil ifTrue: [nil] ifFalse: [self environment classNamed: n].
+    "classe disparue avec la remise à zéro : plus de classe choisie (comme après une suppression)"
+    m isNil ifTrue: [current := nil. source text: ''].
+    self refreshClasses.
+    m isNil ifFalse: [self selectClass: m].
+    desktop isNil ifFalse: [desktop invalidate]
+  ]
+]
+WorldInspector extend [ usesWorldSession: aSession [ ^session == aSession ] ]
+MethodList extend [
+  usesWorldSession: aSession [
+    list isNil ifTrue: [^false].
+    ^list items anySatisfy: [:m | (m isKindOf: WorldMethodMirror) and: [m environment session == aSession]]
+  ]
 ]

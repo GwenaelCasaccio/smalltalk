@@ -530,8 +530,8 @@ Fermer la fenêtre garde la session : on la rouvre depuis la liste.
 | l | limites |
 | p | priorité (1 à 9) |
 | f | charger un fichier source (classes GNU, `Eval`) |
-| r | remettre à zéro depuis sa base |
-| d | détruire le conteneur (sa VM s'arrête, sa mémoire est rendue) |
+| r | remettre à zéro depuis sa base (ses navigateurs relisent leurs classes, ses inspecteurs et listes de méthodes se ferment) |
+| d | détruire le conteneur (sa VM s'arrête, sa mémoire est rendue ; ses navigateurs, inspecteurs et listes de méthodes se ferment, comme s'il meurt de lui-même) |
 
 - **Évaluations en parallèle** : chaque conteneur a son évaluation, ils calculent en même temps (chacun dans sa VM) ; ⟳ devant un conteneur de la liste = évaluation en cours. Ctrl-C, l'inspecteur, le navigateur, le chargement et la remise à zéro portent sur le conteneur choisi, refusés tant qu'il calcule.
 

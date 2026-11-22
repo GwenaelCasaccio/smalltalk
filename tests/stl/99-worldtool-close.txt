@@ -1,0 +1,19 @@
+false
+('Conteneurs' 'Navigateur : conteneur 1' 'senders' 'Inspecteur (conteneur 1) : Association' 'Navigateur' )
+'Détruit : conteneur 1 (3 fenêtre(s) fermée(s))'
+('Navigateur' 'Conteneurs' )
+0
+WorldResult(=> 1)
+true
+('Conteneurs' 'Navigateur : conteneur 2' 'Inspecteur (conteneur 2) : Association' )
+'Remis à zéro'
+('Navigateur : conteneur 2' 'Conteneurs' )
+false
+false
+nil
+''
+Object
+('Navigateur : conteneur 2' 'Conteneurs' )
+true
+'Erreur : conteneur mort : mémoire Lisp épuisée (quota) (e : détails)'
+('Conteneurs' )
