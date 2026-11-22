@@ -1045,6 +1045,32 @@ fn containers_from_the_main_menu() {
 }
 
 #[test]
+fn two_containers_evaluate_at_the_same_time() {
+    // une boucle sans fin dans un conteneur, puis un second conteneur créé et évaluant la même
+    // boucle pendant que le premier calcule : chacun son évaluation, toutes deux suspendues
+    // (avant : une seule évaluation pour l'outil, celle du second était refusée et son code perdu)
+    let load = Step::Load("Eval [ WorldSession maxMs: 3000 ]".into());
+    let mut now = tool('C');
+    now.extend(typed("n\n\n\n"));
+    let mut vm = make_vm(&[load, Step::Gui], now, 120, 30);
+    vm.feed_keys_at(10_000_000, typed("\n[ true ] whileTrue\n"));
+    vm.feed_keys_at(11_000_000, [KEY_TAB]);
+    vm.feed_keys_at(11_500_000, typed("n\n\n\n"));
+    vm.feed_keys_at(20_000_000, typed("\n[ true ] whileTrue\n"));
+    // ligne du conteneur 2 : son état ; puis le conteneur 1 choisi (clic dans la liste)
+    vm.feed_keys_at(40_000_000, click(5, 3));
+    vm.feed_keys_at(45_000_000, [ctrl('q')]);
+    vm.run().unwrap();
+    let mut t = Term::new(120, 30);
+    t.feed(&vm.text());
+    let s = show(&t.last_alt.unwrap());
+    assert!(s.contains("conteneur 1 · copie de la session · suspended"), "{s}");
+    // libellés de la liste relus (avant : « ready » et ⟳ restaient affichés)
+    assert!(s.contains("conteneur 1  sus") && s.contains("conteneur 2  sus") && !s.contains('⟳'), "{s}");
+    assert!(s.contains("» [ true ] whileTrue") && s.contains("suspendu (budget)"), "{s}");
+}
+
+#[test]
 fn the_tests_application_runs_tests_in_the_background() {
     // application « Recette (tests) » (F10, Applications, R) : Ctrl-R lance tout en arrière-plan ; l'arbre
     // marque les classes, la ligne d'état résume

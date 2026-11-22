@@ -620,7 +620,7 @@ View subclass: WorldToolStatus [
 ]
 
 Application subclass: WorldTool [
-  | window list info logView input status job |
+  | window list info logView input status jobs |
   WorldTool class >> appName [ ^'Conteneurs' ]
   WorldTool class >> appDescription [ ^'mondes Smalltalk isolés : évaluer, inspecter, limites, navigateur' ]
   WorldTool class >> appCategory [ ^'Conteneurs' ]
@@ -656,7 +656,7 @@ Application subclass: WorldTool [
     | right |
     self attachTo: aDesktop.
     list := ListView new.
-    list displayBlock: [:s | s label].
+    list displayBlock: [:s | ((self isRunning: s) ifTrue: ['⟳ '] ifFalse: ['']) , s label].
     list onSelect: [:s | self showSession].
     list onOpen: [:s | window focusView: input].
     info := TextView new.
@@ -671,7 +671,7 @@ Application subclass: WorldTool [
       open: ((SplitView vertical: {(SplitView horizontal: {list. right}) weights: #(1 3); yourself. status}) weights: #(1 -1); yourself)
       title: 'Conteneurs'.
     window menuBlock: [self menuEntries].
-    window onClose: [:win | job isNil ifFalse: [job abort. job := nil]].
+    window onClose: [:win | self jobs do: [:j | j abort]. jobs := nil].
     window focusView: list.
     self refresh.
     ^self
@@ -681,8 +681,19 @@ Application subclass: WorldTool [
   info [ ^info ]
   logView [ ^logView ]
   input [ ^input ]
-  job [ ^job ]
-  isRunning [ ^job notNil and: [job isRunning] ]
+  "une évaluation en cours par conteneur (ils calculent en même temps, chacun dans sa VM)"
+  jobs [ ^jobs ifNil: [jobs := IdentityDictionary new] ]
+  job [ ^self session isNil ifTrue: [nil] ifFalse: [self jobs at: self session ifAbsent: [nil]] ]
+  isRunning: aSession [ | j | j := self jobs at: aSession ifAbsent: [nil]. ^j notNil and: [j isRunning] ]
+  "évaluation en cours dans le conteneur choisi"
+  isRunning [ ^self session notNil and: [self isRunning: self session] ]
+  anyRunning [ ^self jobs anySatisfy: [:j | j isRunning] ]
+  "le conteneur choisi, s'il n'évalue rien (ses requêtes attendraient la fin de l'évaluation)"
+  needIdle [
+    self needSession ifFalse: [^false].
+    self isRunning ifTrue: [desktop message: 'Évaluation en cours dans ' , self session name , ' (Ctrl-C l''interrompt)'. ^false].
+    ^true
+  ]
   session [ ^list selectedItem ]
   refresh [
     | s |
@@ -695,6 +706,8 @@ Application subclass: WorldTool [
   ]
   showSession [
     | s |
+    "libellés de la liste relus : état et évaluation en cours de chaque conteneur"
+    list computeLabels.
     s := self session.
     info text: (s isNil ifTrue: ['Aucun conteneur : n pour en créer un'] ifFalse: [s infoText]).
     logView text: (s isNil ifTrue: [''] ifFalse: [s logText]).
@@ -702,7 +715,8 @@ Application subclass: WorldTool [
     desktop invalidate
   ]
   statusText [
-    ^(self isRunning ifTrue: ['⟳ évaluation (Ctrl-C) · '] ifFalse: ['']) , WorldSession all size printString ,
+    ^(self isRunning ifTrue: ['⟳ évaluation (Ctrl-C) · '] ifFalse: [
+        self anyRunning ifTrue: ['⟳ évaluation dans un autre conteneur · '] ifFalse: ['']]) , WorldSession all size printString ,
       ' conteneur(s) · n nouveau · Entrée évaluer · b navigateur · i inspecter · e erreur · ? aide'
   ]
   needSession [
@@ -734,39 +748,45 @@ Application subclass: WorldTool [
   "--- évaluation (processus à part : l'interface reste libre, Ctrl-C interrompt)"
   evaluate: src [
     | s |
-    self needSession ifFalse: [^nil].
-    self isRunning ifTrue: [^desktop message: 'Évaluation en cours (Ctrl-C l''interrompt)'].
+    self needIdle ifFalse: [^nil].
     s := self session.
     self runJob: [s run: src] for: s
   ]
   resume [
     | s |
-    self needSession ifFalse: [^nil].
+    self needIdle ifFalse: [^nil].
     s := self session.
     s world isSuspended ifFalse: [^desktop message: 'Aucune évaluation suspendue'].
-    self isRunning ifTrue: [^desktop message: 'Évaluation en cours'].
     self runJob: [s resume] for: s
   ]
   runJob: aBlock for: aSession [
-    job := ToolJob run: [[aBlock value] on: UserInterrupt do: [:e | nil]] in: desktop then: [:r |
-      job := nil.
+    | j |
+    j := ToolJob run: [[aBlock value] on: UserInterrupt do: [:e | nil]] in: desktop then: [:r |
+      (j notNil and: [(self jobs at: aSession ifAbsent: [nil]) == j]) ifTrue: [self jobs removeKey: aSession].
       self finished: r in: aSession].
+    "un calcul court a pu finir pendant la grâce, avant d'être noté"
+    j isRunning ifTrue: [self jobs at: aSession put: j].
+    list computeLabels.
     desktop invalidate
   ]
+  "fin d'une évaluation (pas forcément celle du conteneur choisi : message préfixé de son nom)"
   finished: r in: aSession [
-    r isNil ifTrue: [aSession note: '— interrompu —'. desktop message: 'Interrompu'].
+    | who |
+    who := aSession == self session ifTrue: [''] ifFalse: [aSession name , ' : '].
+    r isNil ifTrue: [aSession note: '— interrompu —'. desktop message: who , 'Interrompu'].
     self showSession.
     r isNil ifFalse: [
-      r isSuspended ifTrue: [desktop message: 'Suspendu : c pour continuer'].
-      r isError ifTrue: [desktop message: 'Erreur : ' , r text , ' (e : détails)']]
+      r isSuspended ifTrue: [desktop message: who , 'Suspendu : c pour continuer'].
+      r isError ifTrue: [desktop message: who , 'Erreur : ' , r text , ' (e : détails)'].
+      (r isOk and: [who notEmpty]) ifTrue: [desktop message: who , r summary]]
   ]
-  interrupt [ job isNil ifFalse: [job interrupt] ]
+  interrupt [ self job isNil ifFalse: [self job interrupt] ]
 
   "--- autres actions"
-  browse [ self needSession ifTrue: [^Browser openIn: desktop on: (WorldEnvironment on: self session)] ]
+  browse [ self needIdle ifTrue: [^Browser openIn: desktop on: (WorldEnvironment on: self session)] ]
   inspectLast [
     | s r |
-    self needSession ifFalse: [^nil].
+    self needIdle ifFalse: [^nil].
     s := self session.
     r := s lastResult.
     (r isNil or: [r isOk not]) ifTrue: [^desktop message: 'Pas de valeur à inspecter'].
@@ -775,7 +795,7 @@ Application subclass: WorldTool [
   ]
   "inspecte la valeur d'une expression (évaluée, puis gardée)"
   inspectExpression [
-    self needSession ifTrue: [desktop prompt: 'Inspecter :' initial: 'Smalltalk' then: [:src | self inspectExpression: src]]
+    self needIdle ifTrue: [desktop prompt: 'Inspecter :' initial: 'Smalltalk' then: [:src | self inspectExpression: src]]
   ]
   inspectExpression: src [
     | s r |
@@ -817,7 +837,7 @@ Application subclass: WorldTool [
     desktop message: (err isNil ifTrue: ['Limites : ' , self session limitsString] ifFalse: ['Erreur : ' , err])
   ]
   reset [
-    self needSession ifFalse: [^nil].
+    self needIdle ifFalse: [^nil].
     desktop confirm: 'Remettre à zéro ' , self session name , ' ?' then: [:ok | ok ifTrue: [self resetNow]]
   ]
   resetNow [
@@ -833,7 +853,7 @@ Application subclass: WorldTool [
   ]
   forgetNow [ self session forget. self refresh ]
   "charge un fichier source dans le conteneur"
-  loadFile [ self needSession ifTrue: [desktop chooseFile: 'Charger dans le conteneur' in: nil filter: '*.st' then: [:p | self loadFile: p]] ]
+  loadFile [ self needIdle ifTrue: [desktop chooseFile: 'Charger dans le conteneur' in: nil filter: '*.st' then: [:p | self loadFile: p]] ]
   loadFile: aPath [
     | src err |
     err := nil.

@@ -533,6 +533,8 @@ Fermer la fenêtre garde la session : on la rouvre depuis la liste.
 | r | remettre à zéro depuis sa base |
 | d | détruire le conteneur (sa VM s'arrête, sa mémoire est rendue) |
 
+- **Évaluations en parallèle** : chaque conteneur a son évaluation, ils calculent en même temps (chacun dans sa VM) ; ⟳ devant un conteneur de la liste = évaluation en cours. Ctrl-C, l'inspecteur, le navigateur, le chargement et la remise à zéro portent sur le conteneur choisi, refusés tant qu'il calcule.
+
 - **Bases** :
   - `clone` : copie de la session au moment de la création ;
   - `modele` : modèle propre fait au démarrage, sans les données de la session ;
