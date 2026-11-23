@@ -6,6 +6,7 @@ Sommaire :
 
 - [Démarrer et se déplacer](#démarrer-et-se-déplacer)
 - [Workspace](#workspace)
+- [Historique des évaluations](#historique-des-évaluations)
 - [Inspecteur](#inspecteur)
 - [Débogueur Smalltalk](#débogueur-smalltalk)
 - [Navigateur de classes](#navigateur-de-classes)
@@ -57,6 +58,7 @@ Le nom d'une keymap est celui de la classe de l'application (`#TextEditor`, `#Wo
 | N | Navigateur de classes |
 | T | Transcript |
 | S | Shell |
+| H | Historique des évaluations |
 | E | Editeur de texte |
 | P / A | Plans / Agenda |
 | D | Discussion |
@@ -161,14 +163,56 @@ Les outils qui ouvrent ou écrivent un fichier (éditeur de texte, plans, change
 | Alt-D | déboguer : exécute pas à pas, arrêté à la première ligne dans le [débogueur](#débogueur-smalltalk) |
 | Ctrl-C | interrompt l'évaluation en cours |
 | Alt-V | affiche ou masque le volet des variables |
+| Alt-H | affiche ou masque le volet de l'historique |
 
 La sortie (`Transcript`, `printNl`) apparaît dans la zone du bas et sur le Transcript du bureau. Chaque Workspace garde ses propres variables d'environnement. Pendant un calcul, le titre devient `Workspace *`. Une erreur ouvre le [débogueur](#débogueur-smalltalk).
 
 Le volet de droite, « Variables (n) », liste les variables de la session affectées dans ce Workspace sans être déclarées (`x := 3` ; pas les temporaires `| t |`), avec leur type et leur valeur. Il est relu après chaque évaluation. Entrée, ou un clic sur une variable, ouvre l'inspecteur sur sa valeur. Alt-V, ou le menu Affichage, le masque.
 
+**Historique** : chaque fenêtre Workspace a sa *session* dans l'historique des évaluations, créée à la première évaluation. Chaque Do it, Print it, Inspect it, Profile it ou Déboguer y est noté : le texte évalué, l'issue, le résultat (son `printString`) et sa classe, la sortie et la durée. Le texte de l'éditeur y est aussi gardé comme *brouillon*, après chaque évaluation et à la fermeture. Rien d'autre n'est gardé : les valeurs elles-mêmes ne le sont pas, et rouvrir une session ne recrée pas ses variables. L'historique est rangé dans une base objet, `~/.st/workspace`, partagée par tous les processus `st` ; il n'est actif qu'en session interactive (REPL, bureau).
+
+Le volet « Historique » (Alt-H, ou le menu Affichage) se place à droite, sous celui des variables s'il est ouvert. Il montre les évaluations de la session, la plus récente d'abord, marquées ✓ (réussie), ✗ (erreur) ou ■ (interrompue). Ctrl-T, ou « Historique de toutes les sessions », montre plutôt les textes évalués dans toutes les sessions, chacun une fois, avec le nombre de fois (×n). Le champ du haut filtre la liste ; la casse est ignorée si le filtre est en minuscules.
+
+| Touche (volet) | Action |
+|---|---|
+| Entrée | insère le texte dans l'éditeur, sur une ligne à lui |
+| Alt-Entrée | réévalue le texte tel quel, sans toucher à l'éditeur (résultat `=> …` dans la sortie) |
+| Ctrl-T | session / toutes les sessions |
+
+Pour qu'une fenêtre ne laisse rien dans l'historique (un mot de passe, par exemple), cocher « Ne rien garder de cette fenêtre » dans le menu Affichage. « Garder l'historique » coupe l'historique pour tout le système. Ce qui avait déjà été gardé reste ; on l'efface dans l'application [Historique des évaluations](#historique-des-évaluations).
+
 **Limites** : l'éditeur est l'éditeur de texte du bureau (voir [Éditeur de texte](#éditeur-de-texte)) ; il n'y a pas de complétion du code.
 
 **Types** : avant chaque évaluation, le texte évalué est vérifié, sans jamais bloquer l'évaluation. Les variables de la session ont le type de leur valeur, et une variable affectée sans déclaration est suivie. Chaque problème est marqué ⚠ sur sa ligne et recopié dans la sortie. Alt-T, ou le pointeur posé sur un nom, donne le type. Le menu « Variables (types) » liste les variables affectées dans ce Workspace, avec le type et la valeur de chacune.
+
+## Historique des évaluations
+
+**Présentation** : tout l'historique des évaluations des Workspace (voir [Workspace](#workspace)) dans un tableau, avec le détail de la ligne choisie en dessous. Initiale H dans « Applications ».
+
+**Vues** (menu Affichage) :
+
+| Touche | Vue |
+|---|---|
+| Alt-1 | Évaluations : les 1 000 dernières (date, session, issue, texte, résultat) |
+| Alt-2 | Textes évalués : un par texte, avec la dernière fois et le nombre de fois |
+| Alt-3 | Sessions : date de dernière utilisation, nom, nombre d'évaluations, brouillon (● : épinglée) |
+
+Un clic sur l'en-tête d'une colonne, ou `s` sur la colonne du curseur, trie par cette colonne : date, contenu ou nombre ; un second tri inverse l'ordre. Le champ du haut filtre par le texte évalué (et, pour les sessions, par le nom ou le brouillon).
+
+**Utilisation** (tableau focalisé) :
+
+| Touche | Action |
+|---|---|
+| Entrée | ouvre dans un nouveau Workspace : le texte, ou pour une session son brouillon (les évaluations suivantes vont dans cette session) |
+| i ou Alt-I | insère le texte (ou le brouillon) dans le dernier Workspace ouvert |
+| r | renomme la session choisie |
+| p | épingle ou détache la session choisie (une session épinglée n'est jamais purgée) |
+| d ou Suppr | efface, après confirmation, l'évaluation, toutes les évaluations du texte, ou la session et ses évaluations, selon la vue |
+| Ctrl-R | relit l'historique (il est aussi relu quand la fenêtre redevient active) |
+
+Le menu Nettoyage propose aussi « Purger les sessions anciennes… » (sessions non épinglées inutilisées depuis un nombre de jours, 90 par défaut, et évaluations sans session plus anciennes), « Compacter la base » (rend la place des objets effacés) et « Tout effacer… ».
+
+**Limites** : la vue des évaluations s'arrête aux 1 000 dernières. Le compactage est refusé si un autre processus `st` a l'historique ouvert. La durée notée est celle de l'évaluation vue du Workspace, compilation du texte comprise. Une session n'est pas rejouée : ses variables ne sont pas recréées.
 
 ## Profil
 

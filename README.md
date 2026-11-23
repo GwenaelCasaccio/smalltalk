@@ -131,10 +131,11 @@ Chaque application du bureau a son propre processus : une application occupée n
 
 | Outil (initiale) | Rôle | Depuis un shell du bureau |
 |---|---|---|
-| **Workspace** (W) | éditeur de code : Ctrl-D do it, Ctrl-P print it, Ctrl-O inspect it ; Ctrl-C interrompt | — |
+| **Workspace** (W) | éditeur de code : Ctrl-D do it, Ctrl-P print it, Ctrl-O inspect it ; Ctrl-C interrompt ; volet de l'historique (Alt-H) | — |
 | **Navigateur de classes** (N) | Browser façon navigateur internet : catégories de classes (volet à gauche, `<category: …>`), adresse `Foo>>bar` (Ctrl-L), historique (Alt-, / Alt-.), recherche (Ctrl-F), volets des modifications et des résultats, Ctrl-S compile (et vérifie les types) | `typecheck class: Foo` |
 | **Transcript** (T) | sortie des programmes | — |
 | **Shell** (S) | commandes en arrière-plan, résultats en blocs cliquables (`_n`, `out show: n`) | — |
+| **Historique des évaluations** (H) | toutes les évaluations des Workspace (base objet `~/.st/workspace`) : par date, contenu ou nombre ; sessions à rouvrir avec leur brouillon ; effacer, purger, fenêtres privées | — |
 | **Editeur de texte** (E) | UTF-8 (caractères larges), annulation, recherche et remplacement, curseurs multiples, sélection verticale ; gros fichiers lus à la demande ; menu « Déboguer ce fichier Lisp » | `edit file: 'notes.txt'` |
 | **Plans** (P) et **Agenda** (A) | outlines à la org-mode en objets, tâches, tableaux, code, exports Markdown / HTML / Org ; rangés dans des bases de plans nommées (base objet), agenda filtré par base et mis à jour en direct | `plans`, `outline plan: 'Projet' in: 'travail'`, `agenda base: 'perso'` |
 | **Discussion** (D) | client du serveur de chat (voir plus bas) | `chat` |
