@@ -1,0 +1,44 @@
+true
+(1 2 )
+'2026-11-15 09:01'
+'essais'
+nil
+5
+(eval 1 '3 + 4' eval 2 'Transcript showCr: 'x'' )
+(eval 3 '1/0' eval 4 '3 + 4' )
+('3 + 4' '7' 'SmallInteger' #printIt 12 true 1 '2026-11-15 09:03' )
+'x
+'
+#error
+nil
+(eval 5 'Date today' eval 4 '3 + 4' )
+5
+((2 'essais' 2 ) (1 '2026-11-15 09:01' 2 ) )
+('1/0' x1 '3 + 4' x2 'Date today' x1 'Transcript showCr: 'x'' x1 )
+('3 + 4' x2 'Date today' x1 '1/0' x1 'Transcript showCr: 'x'' x1 )
+('Date today' '3 + 4' '1/0' 'Transcript showCr: 'x'' )
+4
+nil
+'unknown order: #taille'
+('Date today' )
+('Date today' )
+()
+'a := 1.
+b := a + 1'
+'divisions'
+'é'
+'abc'
+(6 4096 10000 )
+0
+false
+nil
+'eval history closed'
+6
+('3 + 4' 'Transcript showCr: 'x'' )
+'a := 1.
+b := a + 1'
+(12 12 16 16 )
+true
+'/hist/b'
+1
+nil

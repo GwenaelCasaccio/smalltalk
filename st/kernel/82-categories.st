@@ -67,6 +67,7 @@ Object subclass: SystemOrganizer [
       #('87-alias' 'Shell') #('87-profile' 'Outils-Profileur') #('88-clipboard' 'Bureau-Presse-papiers')
       #('88-jobs' 'Système-Programmes') #('88-open' 'Système-Programmes') #('88-net' 'Réseau')
       #('88-vmworld' 'Conteneurs') #('88-vat' 'Vats') #('88-wire' 'Données-Wire') #('89-db' 'Base objet')
+      #('89-evalhistory' 'Outils-Workspace')
       #('89-grep' 'Shell') #('89-vat' 'Vats') #('90-terminal' 'Terminal') #('91-keys' 'Bureau-Actions')
       #('91-screen' 'Bureau-Écran') #('91-textbuffer' 'Texte-Tampons') #('92-' 'Bureau-Composants')
       #('93-dialogs' 'Bureau-Dialogues') #('93-filedialog' 'Bureau-Dialogues') #('93-desktop' 'Bureau')
