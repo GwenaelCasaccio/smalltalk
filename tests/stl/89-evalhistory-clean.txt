@@ -1,0 +1,36 @@
+((3 6 4 ) (('a' 3 ) ('b' 1 ) ('c' 1 ) ('z' 1 ) ) )
+1
+0
+('a' )
+1
+((3 5 3 ) (('a' 3 ) ('c' 1 ) ('z' 1 ) ) )
+3
+((3 2 2 ) (('c' 1 ) ('z' 1 ) ) )
+(('trois' 0 ) ('deux' 1 ) ('un' 0 ) )
+1
+nil
+((2 1 1 ) (('z' 1 ) ) )
+(true false )
+(1 2 )
+('récente' 'un' )
+((2 3 3 ) (('neuf' 1 ) ('neuf seul' 1 ) ('vieux' 1 ) ) )
+(1 1 )
+('récente' )
+3
+((1 2 2 ) (('neuf' 1 ) ('neuf seul' 1 ) ) )
+('neuf' 'après compactage' )
+3
+((0 0 0 ) () )
+()
+true
+((0 0 0 ) nil )
+'Historique (fenêtre privée)'
+('6 * 7' '7 * 8' )
+true
+Session épinglée (jamais purgée) : 2027-02-23 09:00
+2
+1
+1 évaluation(s) effacée(s)
+('6 * 7' )
+0
+1 évaluation(s) effacée(s)

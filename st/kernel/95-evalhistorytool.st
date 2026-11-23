@@ -23,6 +23,13 @@ Application subclass: EvalHistoryTool [
     (a name: #insertRow label: 'Insérer dans le dernier Workspace' do: [:t | t insertSelected]) category: 'Historique'.
     ((a name: #renameSession label: 'Renommer la session…' do: [:t | t renameSelected]) category: 'Historique'; yourself)
       enabled: [:t | t selectedSession notNil].
+    ((a name: #pinSession label: 'Épingler la session' do: [:t | t pinSelected]) category: 'Historique'; yourself)
+      enabled: [:t | t selectedSession notNil];
+      checked: [:t | t selectedSession notNil and: [t selectedSession isPinned]].
+    (a name: #deleteRow label: 'Effacer…' do: [:t | t deleteSelected]) category: 'Nettoyage'.
+    (a name: #purge label: 'Purger les sessions anciennes…' do: [:t | t purge]) category: 'Nettoyage'.
+    (a name: #compact label: 'Compacter la base' do: [:t | t compact]) category: 'Nettoyage'.
+    (a name: #clearAll label: 'Tout effacer…' do: [:t | t clearAll]) category: 'Nettoyage'.
     ((a name: #toggleHistory label: 'Garder l''historique' do: [:t | t toggleHistory]) category: 'Historique'; yourself)
       checked: [:t | EvalHistory enabled]
   ]
@@ -32,7 +39,8 @@ Application subclass: EvalHistoryTool [
     k bind: 'Alt-2' to: #texts.
     k bind: 'Alt-3' to: #sessions.
     k bind: 'Ctrl-R' to: #reload.
-    k bind: 'Alt-I' to: #insertRow
+    k bind: 'Alt-I' to: #insertRow.
+    k bind: 'Delete' to: #deleteRow
   ]
   EvalHistoryTool class >> openIn: aDesktop [ ^self launchIn: aDesktop ]
   start [
@@ -67,13 +75,65 @@ Application subclass: EvalHistoryTool [
   rows [ ^rows ]
   history [ ^EvalHistory default ]
   activated [ super activated. table isNil ifFalse: [self refresh] ]
-  "lettres actives quand le tableau a le focus : i insérer, r renommer"
+  "lettres actives quand le tableau a le focus : i insérer, r renommer, p épingler, d effacer"
   handleToolKey: ev [
     window focusView == table ifFalse: [^false].
     (Key isPlain: ev) ifFalse: [^false].
     (Key code: ev) = $i value ifTrue: [self insertSelected. ^true].
     (Key code: ev) = $r value ifTrue: [self renameSelected. ^true].
+    (Key code: ev) = $p value ifTrue: [self pinSelected. ^true].
+    (Key code: ev) = $d value ifTrue: [self deleteSelected. ^true].
     ^false
+  ]
+  "--- nettoyage (étape 5)"
+  "valeur de aBlock appliqué à l'historique, puis relu ; erreur dans la ligne d'état"
+  change: aBlock [
+    | h r |
+    (h := self history) isNil ifTrue: [^self message: 'Historique coupé'].
+    r := [aBlock value: h] on: Error do: [:e | self refresh. ^self message: 'Erreur : ' , e messageText].
+    self refresh.
+    ^r
+  ]
+  pinSelected [
+    | s |
+    (s := self selectedSession) isNil ifTrue: [^self message: 'Choisir une session (Alt-3)'].
+    self change: [:h | s isPinned ifTrue: [h unpin: s id] ifFalse: [h pin: s id]].
+    self message: (s isPinned ifTrue: ['Session détachée : '] ifFalse: ['Session épinglée (jamais purgée) : ']) , s name
+  ]
+  "efface la ligne choisie : une évaluation, toutes celles d'un texte, ou une session et les siennes"
+  deleteSelected [
+    | r q |
+    (r := self selected) isNil ifTrue: [^self].
+    q := (r isKindOf: EvalSession)
+      ifTrue: ['Effacer la session « ' , r name , ' » et ses ' , r count printString , ' évaluations ?']
+      ifFalse: [(r isKindOf: EvalText)
+        ifTrue: ['Effacer les ' , r count printString , ' évaluations de ce texte ?']
+        ifFalse: ['Effacer cette évaluation ?']].
+    desktop confirm: q then: [:ok | ok ifTrue: [| n |
+      n := self change: [:h |
+        (r isKindOf: EvalSession)
+          ifTrue: [h removeSession: r id]
+          ifFalse: [(r isKindOf: EvalText) ifTrue: [h removeText: r text] ifFalse: [h removeEval: r id]]].
+      n isNil ifFalse: [self message: n printString , ' évaluation(s) effacée(s)']]]
+  ]
+  purge [
+    desktop prompt: 'Purger les sessions non épinglées inutilisées depuis (jours) : ' initial: '90' then: [:t | | n r |
+      n := t trimSeparators asNumber.
+      (n isNil or: [n < 0])
+        ifTrue: [self message: 'Nombre de jours invalide']
+        ifFalse: [
+          r := self change: [:h | h purgeOlderThanDays: n].
+          r isNil ifFalse: [self message: (r at: 1) printString , ' session(s), ' , (r at: 2) printString , ' évaluation(s) purgée(s)']]]
+  ]
+  compact [
+    | r |
+    r := self change: [:h | h compact].
+    r isNil ifFalse: [self message: 'Base compactée : ' , (r at: 2) printString , ' → ' , (r at: 3) printString , ' octets']
+  ]
+  clearAll [
+    desktop confirm: 'Effacer tout l''historique des évaluations ?' then: [:ok | ok ifTrue: [| n |
+      n := self change: [:h | h clear].
+      n isNil ifFalse: [self message: n printString , ' évaluation(s) effacée(s)']]]
   ]
   showView: aSymbol [ view := aSymbol. self refresh ]
   reload [ self refresh. self message: 'Historique relu' ]
@@ -97,6 +157,7 @@ Application subclass: EvalHistoryTool [
       (DataColumn title: 'Texte') key: [:t | self oneLine: t text]; yourself}].
     ^{
       (DataColumn title: 'Utilisée') key: [:s | EvalHistory timeString: s used]; width: 16; yourself.
+      (DataColumn title: '') key: [:s | s isPinned ifTrue: ['●'] ifFalse: ['']]; width: 1; yourself.
       (DataColumn title: 'Session') key: [:s | s name]; width: 24; yourself.
       (DataColumn title: 'Évaluations') key: [:s | s count]; align: #right; width: 11; yourself.
       (DataColumn title: 'Brouillon') key: [:s | self oneLine: s draft]; yourself}

@@ -222,7 +222,7 @@ View subclass: WorkspaceFrame [
  l'évaluation tourne dans un processus à part (ToolJob) : Ctrl-C l'interrompt."
 Application subclass: Workspace [
   | window editor output job keep vars frame main side varPane session history evalKind draftVersion
-    histPane showVars showHist histAll forced |
+    histPane showVars showHist histAll forced private |
   Workspace class >> appDescription [ ^'évaluer du code Smalltalk (do it, print it, inspect it, profile it)' ]
   Workspace class >> appCategory [ ^'Développement' ]
   Workspace class >> defineActions: a [
@@ -241,6 +241,8 @@ Application subclass: Workspace [
       category: 'Affichage'; yourself) checked: [:w | w showsVariablesPane].
     ((a name: #keepHistory label: 'Garder l''historique' do: [:w | w toggleHistory])
       category: 'Affichage'; yourself) checked: [:w | EvalHistory enabled].
+    ((a name: #privateWindow label: 'Ne rien garder de cette fenêtre' do: [:w | w togglePrivate])
+      category: 'Affichage'; yourself) checked: [:w | w isPrivate].
     ((a name: #historyPane label: 'Volet de l''historique' do: [:w | w toggleHistoryPane])
       category: 'Affichage'; yourself) checked: [:w | w showsHistoryPane].
     ((a name: #historyScope label: 'Historique de toutes les sessions' do: [:w | w toggleHistoryScope])
@@ -255,7 +257,17 @@ Application subclass: Workspace [
   start [ self openIn: desktop text: '' ]
   "--- historique des évaluations (89-evalhistory.st) : une session par fenêtre, créée à la première
    évaluation (ou au premier brouillon non vide) ; nil si l'historique est coupé ou inutilisable"
-  history [ ^history ifNil: [EvalHistory default] ]
+  history [ private == true ifTrue: [^nil]. ^history ifNil: [EvalHistory default] ]
+  "fenêtre privée : ni ses évaluations ni son brouillon ne sont gardés (mots de passe…) ; ce qui
+   l'était déjà le reste (à effacer dans l'application Historique)"
+  isPrivate [ ^private == true ]
+  togglePrivate [
+    private := self isPrivate not.
+    desktop message: (private
+      ifTrue: ['Fenêtre privée : rien n''est plus gardé dans l''historique']
+      ifFalse: ['Fenêtre gardée dans l''historique']).
+    self refreshHistory
+  ]
   "un autre historique pour cette fenêtre (tests)"
   history: anEvalHistory [ history := anEvalHistory ]
   session [ ^session ]
@@ -403,7 +415,7 @@ Application subclass: Workspace [
     histPane list displayBlock: [:x | self historyLabel: x].
     histPane list items: items.
     histPane title: (self history isNil
-      ifTrue: ['Historique (coupé)']
+      ifTrue: [self isPrivate ifTrue: ['Historique (fenêtre privée)'] ifFalse: ['Historique (coupé)']]
       ifFalse: [(self showsAllHistory ifTrue: ['Historique : tout ('] ifFalse: ['Historique : session (']) , items size printString , ')'])
   ]
   "Entrée : le texte inséré dans l'éditeur, sur une ligne à lui"
