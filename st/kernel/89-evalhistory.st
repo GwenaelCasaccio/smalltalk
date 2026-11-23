@@ -17,7 +17,8 @@
 Object subclass: EvalHistory [
   | dir db queue process commits writes failures lastError done clock shared |
   Default := nil.
-  Enabled := true.
+  "coupé hors session interactive (REPL, bureau : st-replay-changes! l'active), comme ChangeLog"
+  Enabled := false.
   Problem := nil.
   "historique de l'utilisateur (~/.st/workspace), ouvert au premier besoin ; nil s'il est coupé ou
    inutilisable (raison : lastProblem)"

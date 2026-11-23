@@ -177,7 +177,7 @@ View subclass: WorkspaceFrame [
 "--- Workspace : éditeur de code + sortie. Ctrl-D do it, Ctrl-P print it, Ctrl-O / Alt-I inspect it ;
  l'évaluation tourne dans un processus à part (ToolJob) : Ctrl-C l'interrompt."
 Application subclass: Workspace [
-  | window editor output job keep vars frame main side varPane |
+  | window editor output job keep vars frame main side varPane session history evalKind draftVersion |
   Workspace class >> appDescription [ ^'évaluer du code Smalltalk (do it, print it, inspect it, profile it)' ]
   Workspace class >> appCategory [ ^'Développement' ]
   Workspace class >> defineActions: a [
@@ -194,6 +194,8 @@ Application subclass: Workspace [
     (a name: #showVariables label: 'Variables (types)' do: [:w | w showVariables]) category: 'Affichage'.
     ((a name: #variablesPane label: 'Volet des variables' do: [:w | w toggleVariablesPane])
       category: 'Affichage'; yourself) checked: [:w | w showsVariablesPane].
+    ((a name: #keepHistory label: 'Garder l''historique' do: [:w | w toggleHistory])
+      category: 'Affichage'; yourself) checked: [:w | EvalHistory enabled].
     (a name: #clearOutput label: 'Effacer la sortie' do: [:w | w output text: '']) category: 'Affichage'
   ]
   Workspace class >> defineKeys: k [
@@ -202,6 +204,57 @@ Application subclass: Workspace [
       #('Ctrl-C' #interrupt) #('Alt-V' #variablesPane)) do: [:p | k bind: (p at: 1) to: (p at: 2)]
   ]
   start [ self openIn: desktop text: '' ]
+  "--- historique des évaluations (89-evalhistory.st) : une session par fenêtre, créée à la première
+   évaluation (ou au premier brouillon non vide) ; nil si l'historique est coupé ou inutilisable"
+  history [ ^history ifNil: [EvalHistory default] ]
+  "un autre historique pour cette fenêtre (tests)"
+  history: anEvalHistory [ history := anEvalHistory ]
+  session [ ^session ]
+  "reprend la session n° (rouverte depuis l'historique) : ses évaluations suivantes y vont"
+  session: anId [ session := anId. draftVersion := editor version ]
+  ensureSession [
+    | h |
+    session isNil ifFalse: [^session].
+    (h := self history) isNil ifTrue: [^nil].
+    ^session := h newSession
+  ]
+  "r = #(ok valeur-ou-message sortie) de ToolEval"
+  recordEvaluation: aString result: r micros: n [
+    | h e v |
+    (h := self history) isNil ifTrue: [^self].
+    self ensureSession isNil ifTrue: [^self].
+    e := EvalEntry text: aString.
+    e session: session; kind: (evalKind ifNil: [#doIt]); micros: n; output: (r at: 3).
+    (r at: 1)
+      ifTrue: [
+        v := r at: 2.
+        e result: (ToolEval print: v max: EvalHistory maxResult).
+        e resultClass: (ToolEval print: v class max: 200)]
+      ifFalse: [
+        e status: ((r at: 2) = 'Interrupted' ifTrue: [#interrupted] ifFalse: [#error]).
+        e result: (r at: 2)].
+    h record: e.
+    self saveDraft
+  ]
+  "texte de l'éditeur gardé comme brouillon de la session (s'il a changé ; une session est créée
+   pour un texte non vide)"
+  saveDraft [
+    | h t |
+    editor isNil ifTrue: [^self].
+    draftVersion = editor version ifTrue: [^self].
+    (h := self history) isNil ifTrue: [^self].
+    t := editor text.
+    (session isNil and: [t trimSeparators isEmpty]) ifTrue: [^self].
+    self ensureSession isNil ifTrue: [^self].
+    h draft: t of: session.
+    draftVersion := editor version
+  ]
+  toggleHistory [
+    EvalHistory enabled: EvalHistory enabled not.
+    desktop message: (EvalHistory enabled
+      ifTrue: ['Historique des évaluations gardé']
+      ifFalse: ['Historique des évaluations coupé (rien n''est plus gardé)'])
+  ]
   interrupt [ self isRunning ifTrue: [job interrupt] ]
   "carte des types du texte (bulles : 94-typestools.st) ; nil ici"
   typeMapFor: aString [ ^nil ]
@@ -262,7 +315,8 @@ Application subclass: Workspace [
     frame := WorkspaceFrame new.
     frame body: side.
     window := self open: frame title: 'Workspace'.
-    window onClose: [:w | job isNil ifFalse: [job abort]].
+    window onClose: [:w | job isNil ifFalse: [job abort]. self saveDraft].
+    draftVersion := editor version.
     window menuBlock: [self contextMenuEntries].
     window focusView: editor.
     ^self
@@ -276,16 +330,23 @@ Application subclass: Workspace [
   evaluate: aBlock [ ^self evaluate: aBlock transform: [:s | s] ]
   "aTransform : texte réellement évalué (Profile it : le texte dans un bloc profilé)"
   evaluate: aBlock transform: aTransform [
-    | src |
+    | src text kind start |
     self isRunning ifTrue: [^desktop message: 'Évaluation en cours (Ctrl-C pour l''interrompre)'].
     src := editor selectionOrLine.
+    text := src.
+    kind := evalKind.
+    evalKind := nil.
     self noteVariablesOf: src.
     self checkBeforeEvaluating: src from: (editor hasSelection ifTrue: [editor selectionRange at: 1] ifFalse: [editor row]).
     src := aTransform value: src.
     window title: 'Workspace *'.
+    start := Delay clock.
     job := ToolJob run: [ToolEval evaluate: src for: nil tee: true] in: desktop keeping: keep then: [:r |
       job := nil.
       window title: 'Workspace'.
+      evalKind := kind.
+      self recordEvaluation: text result: r micros: Delay clock - start.
+      evalKind := nil.
       self show: r.
       self refreshVariables.
       aBlock value: r]
@@ -297,8 +358,8 @@ Application subclass: Workspace [
       desktop message: 'Erreur : ', (r at: 2)].
     output keepLast: 500
   ]
-  doIt [ self evaluate: [:r | ] ]
-  printIt [ self evaluate: [:r | self printResult: r] ]
+  doIt [ evalKind := #doIt. self evaluate: [:r | ] ]
+  printIt [ evalKind := #printIt. self evaluate: [:r | self printResult: r] ]
   printResult: r [
     | s |
     (r at: 1) ifFalse: [^self].
@@ -310,16 +371,18 @@ Application subclass: Workspace [
     editor insert: s.
     editor startSelection
   ]
-  inspectIt [ self evaluate: [:r | (r at: 1) ifTrue: [Inspector inspect: (r at: 2) in: desktop]] ]
+  inspectIt [ evalKind := #inspectIt. self evaluate: [:r | (r at: 1) ifTrue: [Inspector inspect: (r at: 2) in: desktop]] ]
   "évalue la sélection (ou la ligne) sous le profileur : rapport dans la sortie, profil ouvert dans
    la visionneuse du bureau (ProfileViewer, 95-profiletool.st) s'il y en a une"
   "Déboguer : le texte démarre arrêté à sa première ligne dans le débogueur (99-debugger.st)"
   debugIt [
+    evalKind := #debugIt.
     self
       evaluate: [:r | ]
       transform: [:s | '(Smalltalk at: #Debugger) debug: [' , s , (String with: (Character value: 10)) , ']']
   ]
   profileIt [
+    evalKind := #profileIt.
     self
       evaluate: [:r | (r at: 1) ifTrue: [self showProfile: (r at: 2)]]
       transform: [:s | 'Profiler spyOn: [' , s , ']']

@@ -59,7 +59,7 @@
               (st-puts "(journal des changements : erreur au rechargement)")
               (st-putc 10)))))
   (set! st-abort 0)
-  (st-eval! "ChangeLog enabled: true"))
+  (st-eval! "ChangeLog enabled: true. EvalHistory enabled: true"))
 
 ;  ligne qui finit par & (blancs ignorés) : à évaluer en arrière-plan
 (define (bg-line? s)

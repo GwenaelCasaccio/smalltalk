@@ -90,5 +90,5 @@ b := a + 1' of: s1.
   EvalHistory default close.
   EvalHistory enabled: false.
   EvalHistory default printNl.
-  EvalHistory enabled: true
+  EvalHistory enabled: false
 ]
