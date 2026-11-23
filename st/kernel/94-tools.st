@@ -164,6 +164,50 @@ View subclass: WorkspaceVariablesPane [
   ]
 ]
 
+"--- volet de l'historique du Workspace : titre, filtre, liste des évaluations de la session (ou des
+ textes évalués dans toutes les sessions) ; Entrée insère le texte dans l'éditeur, Alt-Entrée le
+ réévalue, Ctrl-T passe de la session à toutes les sessions"
+NavList subclass: WorkspaceHistoryList [
+  | onEvaluate onToggle |
+  onEvaluate: aBlock [ onEvaluate := aBlock ]
+  onToggle: aBlock [ onToggle := aBlock ]
+  handleKey: ev [
+    (ev = (Key withAlt: Key enter) and: [onEvaluate notNil]) ifTrue: [
+      self selectedItem isNil ifFalse: [onEvaluate value: self selectedItem]. ^true].
+    (ev = (Key withCtrl: $t value) and: [onToggle notNil]) ifTrue: [onToggle value. ^true].
+    ^super handleKey: ev
+  ]
+]
+
+View subclass: WorkspaceHistoryPane [
+  | filter list title |
+  initView [
+    super initView.
+    title := 'Historique'.
+    filter := Input new.
+    filter placeholder: 'filtrer…'.
+    filter parent: self.
+    list := WorkspaceHistoryList new.
+    list parent: self
+  ]
+  filter [ ^filter ]
+  list [ ^list ]
+  title [ ^title ]
+  title: aString [ title := aString. self invalidate ]
+  children [ ^Array with: filter with: list ]
+  layout [
+    filter bounds: (Rect x: 0 y: 1 width: bounds width height: 1).
+    list bounds: (Rect x: 0 y: 2 width: bounds width height: (bounds height - 2 max: 0))
+  ]
+  drawOn: c [
+    | a |
+    a := (list hasFocus or: [filter hasFocus]) ifTrue: [self theme titleFocus] ifFalse: [self theme title].
+    c fill: (Rect x: 0 y: 0 width: c width height: 1) attr: a.
+    c text: title x: 0 y: 0 width: c width attr: a.
+    self drawChildrenOn: c
+  ]
+]
+
 "--- cadre à une vue remplaçable (corps du Workspace : avec ou sans le volet des variables)"
 View subclass: WorkspaceFrame [
   | body |
@@ -177,7 +221,8 @@ View subclass: WorkspaceFrame [
 "--- Workspace : éditeur de code + sortie. Ctrl-D do it, Ctrl-P print it, Ctrl-O / Alt-I inspect it ;
  l'évaluation tourne dans un processus à part (ToolJob) : Ctrl-C l'interrompt."
 Application subclass: Workspace [
-  | window editor output job keep vars frame main side varPane session history evalKind draftVersion |
+  | window editor output job keep vars frame main side varPane session history evalKind draftVersion
+    histPane showVars showHist histAll forced |
   Workspace class >> appDescription [ ^'évaluer du code Smalltalk (do it, print it, inspect it, profile it)' ]
   Workspace class >> appCategory [ ^'Développement' ]
   Workspace class >> defineActions: a [
@@ -196,12 +241,16 @@ Application subclass: Workspace [
       category: 'Affichage'; yourself) checked: [:w | w showsVariablesPane].
     ((a name: #keepHistory label: 'Garder l''historique' do: [:w | w toggleHistory])
       category: 'Affichage'; yourself) checked: [:w | EvalHistory enabled].
+    ((a name: #historyPane label: 'Volet de l''historique' do: [:w | w toggleHistoryPane])
+      category: 'Affichage'; yourself) checked: [:w | w showsHistoryPane].
+    ((a name: #historyScope label: 'Historique de toutes les sessions' do: [:w | w toggleHistoryScope])
+      category: 'Affichage'; yourself) checked: [:w | w showsAllHistory].
     (a name: #clearOutput label: 'Effacer la sortie' do: [:w | w output text: '']) category: 'Affichage'
   ]
   Workspace class >> defineKeys: k [
     super defineKeys: k.
     #(#('Ctrl-D' #doIt) #('Ctrl-P' #printIt) #('Ctrl-O' #inspectIt) #('Alt-I' #inspectIt) #('Alt-P' #profileIt) #('Alt-D' #debugIt)
-      #('Ctrl-C' #interrupt) #('Alt-V' #variablesPane)) do: [:p | k bind: (p at: 1) to: (p at: 2)]
+      #('Ctrl-C' #interrupt) #('Alt-V' #variablesPane) #('Alt-H' #historyPane)) do: [:p | k bind: (p at: 1) to: (p at: 2)]
   ]
   start [ self openIn: desktop text: '' ]
   "--- historique des évaluations (89-evalhistory.st) : une session par fenêtre, créée à la première
@@ -278,7 +327,7 @@ Application subclass: Workspace [
   "libellé d'une variable dans le volet (94-typestools.st y ajoute le type)"
   variableLabel: aName [ ^aName , ' = ' , (ToolEval print: (self valueOfVariable: aName) max: 60) ]
   varPane [ ^varPane ]
-  showsVariablesPane [ ^frame notNil and: [frame body == side] ]
+  showsVariablesPane [ ^showVars == true ]
   "volet des variables relu (valeurs et libellés)"
   refreshVariables [
     varPane isNil ifTrue: [^self].
@@ -287,10 +336,93 @@ Application subclass: Workspace [
     varPane invalidate
   ]
   toggleVariablesPane [
-    self showsVariablesPane
-      ifTrue: [frame body: main. window focusView: editor]
-      ifFalse: [self refreshVariables. frame body: side].
+    showVars := self showsVariablesPane not.
+    showVars ifTrue: [self refreshVariables].
+    self rebuildBody.
+    showVars ifFalse: [window focusView: editor]
+  ]
+  "corps de la fenêtre : éditeur et sortie, avec à droite les volets montrés (variables, historique)"
+  rebuildBody [
+    | panes right |
+    panes := OrderedCollection new.
+    self showsVariablesPane ifTrue: [panes add: varPane].
+    self showsHistoryPane ifTrue: [panes add: histPane].
+    panes isEmpty
+      ifTrue: [frame body: main]
+      ifFalse: [
+        right := panes size = 1 ifTrue: [panes first] ifFalse: [SplitView vertical: panes asArray].
+        side := SplitView horizontal: (Array with: main with: right).
+        side weights: #(3 1).
+        frame body: side].
     desktop invalidate
+  ]
+  "--- volet de l'historique"
+  historyPane [ ^histPane ]
+  showsHistoryPane [ ^showHist == true ]
+  showsAllHistory [ ^histAll == true ]
+  toggleHistoryPane [
+    showHist := self showsHistoryPane not.
+    self rebuildBody.
+    showHist
+      ifTrue: [self refreshHistory. window focusView: histPane list]
+      ifFalse: [window focusView: editor]
+  ]
+  toggleHistoryScope [ histAll := self showsAllHistory not. self refreshHistory ]
+  "éléments du volet : EvalEntry de la session (la plus récente d'abord) ou EvalText de toutes les
+   sessions (le plus récent d'abord), filtrés par le texte du filtre ; 200 au plus"
+  historyItems [
+    | h q r low |
+    (h := self history) isNil ifTrue: [^#()].
+    q := histPane filter text trimSeparators.
+    self showsAllHistory ifTrue: [
+      r := q isEmpty ifTrue: [h textsBy: #recent] ifFalse: [h search: q].
+      ^r size > 200 ifTrue: [r copyFrom: 1 to: 200] ifFalse: [r]].
+    session isNil ifTrue: [^#()].
+    r := (h evalsOf: session) reverse.
+    q isEmpty ifFalse: [
+      low := q = q asLowercase.
+      r := r select: [:e | (low ifTrue: [e text indexOfSubstringIgnoringCase: q] ifFalse: [e text indexOfSubstring: q]) > 0]].
+    ^r size > 200 ifTrue: [r copyFrom: 1 to: 200] ifFalse: [r]
+  ]
+  "libellé : ✓ / ✗ / ■ (issue) et première ligne pour une évaluation, ×n pour un texte évalué
+   plusieurs fois ; … si le texte a plusieurs lignes"
+  historyLabel: anItem [
+    | l s |
+    l := anItem text splitLines.
+    s := l isEmpty ifTrue: [''] ifFalse: [l first].
+    l size > 1 ifTrue: [s := s , ' …'].
+    (anItem isKindOf: EvalText) ifTrue: [
+      ^anItem count > 1 ifTrue: [s , '  ×' , anItem count printString] ifFalse: [s]].
+    ^(anItem status == #ok ifTrue: ['✓ '] ifFalse: [anItem status == #error ifTrue: ['✗ '] ifFalse: ['■ ']]) , s
+  ]
+  refreshHistory [
+    | items |
+    histPane isNil ifTrue: [^self].
+    self showsHistoryPane ifFalse: [^self].
+    items := [self historyItems] on: Error do: [:e | #()].
+    histPane list displayBlock: [:x | self historyLabel: x].
+    histPane list items: items.
+    histPane title: (self history isNil
+      ifTrue: ['Historique (coupé)']
+      ifFalse: [(self showsAllHistory ifTrue: ['Historique : tout ('] ifFalse: ['Historique : session (']) , items size printString , ')'])
+  ]
+  "Entrée : le texte inséré dans l'éditeur, sur une ligne à lui, puis sélectionné"
+  insertHistory: anItem [
+    | t |
+    t := anItem text.
+    editor currentLine trimSeparators isEmpty
+      ifTrue: [editor row: editor row col: 0]
+      ifFalse: [editor row: editor row col: editor currentLine size. t := (String with: (Character value: 10)) , t].
+    editor insert: t.
+    window focusView: editor
+  ]
+  "Alt-Entrée : le texte réévalué tel quel (l'éditeur n'est pas changé) ; résultat dans la sortie"
+  evaluateHistory: anItem [
+    forced := anItem text.
+    evalKind := #printIt.
+    self evaluate: [:r | (r at: 1) ifTrue: [
+      output appendLine: '=> ' , (ToolEval print: (r at: 2) max: 2000).
+      output keepLast: 500]]
   ]
   Workspace class >> openIn: aDesktop [ ^self openIn: aDesktop text: '' ]
   Workspace class >> openIn: aDesktop text: aString [ ^self runNew: [:app | app openIn: aDesktop text: aString] in: aDesktop ]
@@ -310,10 +442,14 @@ Application subclass: Workspace [
     varPane := WorkspaceVariablesPane new.
     varPane list onOpen: [:n | Inspector inspect: (self valueOfVariable: n) in: desktop].
     self refreshVariables.
-    side := SplitView horizontal: (Array with: main with: varPane).
-    side weights: #(3 1).
+    histPane := WorkspaceHistoryPane new.
+    histPane list onOpen: [:x | self insertHistory: x].
+    histPane list onEvaluate: [:x | self evaluateHistory: x].
+    histPane list onToggle: [self toggleHistoryScope].
+    histPane filter on: #changed do: [:m | self refreshHistory].
+    showVars := true.
     frame := WorkspaceFrame new.
-    frame body: side.
+    self rebuildBody.
     window := self open: frame title: 'Workspace'.
     window onClose: [:w | job isNil ifFalse: [job abort]. self saveDraft].
     draftVersion := editor version.
@@ -332,12 +468,14 @@ Application subclass: Workspace [
   evaluate: aBlock transform: aTransform [
     | src text kind start |
     self isRunning ifTrue: [^desktop message: 'Évaluation en cours (Ctrl-C pour l''interrompre)'].
-    src := editor selectionOrLine.
+    src := forced ifNil: [editor selectionOrLine].
     text := src.
     kind := evalKind.
     evalKind := nil.
     self noteVariablesOf: src.
-    self checkBeforeEvaluating: src from: (editor hasSelection ifTrue: [editor selectionRange at: 1] ifFalse: [editor row]).
+    forced isNil ifTrue: [
+      self checkBeforeEvaluating: src from: (editor hasSelection ifTrue: [editor selectionRange at: 1] ifFalse: [editor row])].
+    forced := nil.
     src := aTransform value: src.
     window title: 'Workspace *'.
     start := Delay clock.
@@ -347,6 +485,7 @@ Application subclass: Workspace [
       evalKind := kind.
       self recordEvaluation: text result: r micros: Delay clock - start.
       evalKind := nil.
+      self refreshHistory.
       self show: r.
       self refreshVariables.
       aBlock value: r]

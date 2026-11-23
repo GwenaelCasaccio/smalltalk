@@ -14,7 +14,7 @@ true
 en cours'
 4
 (2 1 )
-'#(1 2) size' x1
+'10 factorial' x1
 false
 1
 ('3 + 4' 'Transcript show: 'bonjour'. 6 * 7' '1/0' '#(1 2) size' '2 + 3' )

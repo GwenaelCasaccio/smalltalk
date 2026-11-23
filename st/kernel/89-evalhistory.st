@@ -270,8 +270,8 @@ Object subclass: EvalHistory [
       (db at: #texts) keysAndValuesDo: [:k :a | r add: (EvalText text: k copy data: (self copyOut: a))].
       r asArray].
     aSymbol == #text ifTrue: [^all].
-    aSymbol == #count ifTrue: [^(all asSortedCollection: [:a :b | a count > b count or: [a count = b count and: [a last >= b last]]]) asArray].
-    aSymbol == #recent ifTrue: [^(all asSortedCollection: [:a :b | a last >= b last]) asArray].
+    aSymbol == #count ifTrue: [^(all asSortedCollection: [:a :b | a count > b count or: [a count = b count and: [a isMoreRecentThan: b]]]) asArray].
+    aSymbol == #recent ifTrue: [^(all asSortedCollection: [:a :b | a isMoreRecentThan: b]) asArray].
     ^EvalHistoryError signal: 'unknown order: ' , aSymbol printString
   ]
   texts [ ^self textsBy: #text ]
@@ -355,5 +355,7 @@ Object subclass: EvalText [
   first [ ^first ]
   last [ ^last ]
   lastId [ ^lastId ]
+  "évalué plus récemment (heure, puis n° : deux heures égales)"
+  isMoreRecentThan: other [ ^last > other last or: [last = other last and: [lastId > other lastId]] ]
   printOn: aStream [ aStream print: text; nextPutAll: ' x'; print: count ]
 ]

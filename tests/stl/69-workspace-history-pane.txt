@@ -1,0 +1,47 @@
+(true false )
+(true true )
+true
+'Historique : session (0)'
+'Historique : session (4)'
+✓ Transcript show: 'x'
+✓ wpA := 10
+✗ 1/0
+✓ 3 + 4
+('✓ wpA := 10' )
+'x := 1
+wpA := 10'
+true
+'x := 1
+wpA := 10'
+'10'
+✓ wpA := 10
+5
+true
+'Historique : tout (5)'
+wpA := 10  ×2
+Transcript show: 'x'
+1/0
+3 + 4  ×2
+100 factorial printString size
+ ≡  Workspace  Fichier  Édition  Exécution  Code  Affichage │ 1:Workspace                            flottant
+
+  ╔═ Workspace ══════════════════════════════════════════════════×═╗
+  ║x := 1                                         │Variables (1)   ║
+  ║wpA := 10                                      │wpA : Integer =…║
+  ║                                               │                ║
+  ║                                               │                ║
+  ║                                               │                ║
+  ║                                               │────────────────║
+  ║                                               │Historique : to…║
+  ║                                               │filtrer…        ║
+  ║───────────────────────────────────────────────│wpA := 10  ×2   ║
+  ║Erreur : division by zero                      │Transcript show…║
+  ║x                                              │1/0             ║
+true
+true
+(false true )
+true
+true
+(false false )
+true
+'Historique (coupé)'
