@@ -6,3 +6,7 @@
 'cd up: expects a positive integer'
 '/'
 true
+'/u/a'
+'/u'
+true
+'/u'

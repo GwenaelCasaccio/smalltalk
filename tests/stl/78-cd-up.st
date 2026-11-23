@@ -10,5 +10,12 @@ Eval [
   ([cd up: 0] on: Error do: [:e | e messageText]) printNl.
   ([cd up: 'x'] on: Error do: [:e | e messageText]) printNl.
   Fs cwd printNl.
-  (cd help includesSubstring: 'cd up: n') printNl
+  (cd help includesSubstring: 'cd up: n') printNl.
+  cd to: '/u/a/b/c'.
+  cd up up printNl.
+  cd to: '/u/a/b/c'.
+  (cd up up: 2) printNl.
+  cd to: '/u/a/b'.
+  (cd up = '/u/a') printNl.
+  cd up displayString printNl
 ]

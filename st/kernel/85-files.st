@@ -516,9 +516,22 @@ Command subclass: Cd [
     (n isInteger and: [n >= 1]) ifFalse: [^self error: 'cd up: expects a positive integer'].
     p := WriteStream on: (String new: 3 * n).
     1 to: n do: [:i | i > 1 ifTrue: [p nextPut: $/]. p nextPutAll: '..'].
-    ^self to: p contents
+    ^CdResult path: (self to: p contents)
   ]
   printOn: aStream [ aStream nextPutAll: 'cd' ]
+]
+
+"résultat de cd up / cd up: n : le nouveau répertoire (affiché comme lui, les autres messages lui
+ sont transmis), qui comprend encore up et up: pour enchaîner : cd up up"
+Command subclass: CdResult [
+  | path |
+  CdResult class >> path: aString [ ^self new setPath: aString ]
+  setPath: aString [ path := aString ]
+  value [ ^path ]
+  up [ ^Cd new up ]
+  up: n [ ^Cd new up: n ]
+  = other [ ^path = ((other isKindOf: CdResult) ifTrue: [other value] ifFalse: [other]) ]
+  hash [ ^path hash ]
 ]
 
 Command subclass: Cat [
