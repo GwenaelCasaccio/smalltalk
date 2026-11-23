@@ -73,7 +73,7 @@ Object subclass: SystemOrganizer [
       #('93-dialogs' 'Bureau-Dialogues') #('93-filedialog' 'Bureau-Dialogues') #('93-desktop' 'Bureau')
       #('93-mirror' 'Code-Miroirs') #('93-model' 'Code-Modèles') #('94-browser' 'Outils-Navigateur')
       #('94-shelltool' 'Outils-Shell') #('94-typestools' 'Types-Outils') #('94-tools' 'Outils')
-      #('95-codenav' 'Outils-Navigateur') #('95-profiletool' 'Outils-Profileur') #('95-shell' 'Shell')
+      #('95-codenav' 'Outils-Navigateur') #('95-evalhistory' 'Outils-Workspace') #('95-profiletool' 'Outils-Profileur') #('95-shell' 'Shell')
       #('96-filetext' 'Texte-Tampons') #('96-piecetable' 'Texte-Tampons') #('96-' 'Shell') #('97-pipe' 'Shell')
       #('98-editor' 'Outils-Éditeur') #('99-chat' 'Discussion') #('99-db' 'Base objet')
       #('99-debugger' 'Outils-Débogueur') #('99-lisp' 'Lisp') #('99-outline' 'Plans') #('99-world' 'Conteneurs')

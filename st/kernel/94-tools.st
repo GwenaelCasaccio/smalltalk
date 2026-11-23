@@ -406,10 +406,11 @@ Application subclass: Workspace [
       ifTrue: ['Historique (coupé)']
       ifFalse: [(self showsAllHistory ifTrue: ['Historique : tout ('] ifFalse: ['Historique : session (']) , items size printString , ')'])
   ]
-  "Entrée : le texte inséré dans l'éditeur, sur une ligne à lui, puis sélectionné"
-  insertHistory: anItem [
+  "Entrée : le texte inséré dans l'éditeur, sur une ligne à lui"
+  insertHistory: anItem [ self insertText: anItem text ]
+  insertText: aString [
     | t |
-    t := anItem text.
+    t := aString.
     editor currentLine trimSeparators isEmpty
       ifTrue: [editor row: editor row col: 0]
       ifFalse: [editor row: editor row col: editor currentLine size. t := (String with: (Character value: 10)) , t].
@@ -426,6 +427,10 @@ Application subclass: Workspace [
   ]
   Workspace class >> openIn: aDesktop [ ^self openIn: aDesktop text: '' ]
   Workspace class >> openIn: aDesktop text: aString [ ^self runNew: [:app | app openIn: aDesktop text: aString] in: aDesktop ]
+  "une session de l'historique rouverte : son brouillon, et ses évaluations suivantes y vont"
+  Workspace class >> openIn: aDesktop session: anEvalSession [
+    ^self runNew: [:app | app openIn: aDesktop text: anEvalSession draft. app session: anEvalSession id] in: aDesktop
+  ]
   openIn: aDesktop text: aString [
     | split |
     self attachTo: aDesktop.

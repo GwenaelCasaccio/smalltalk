@@ -1045,6 +1045,35 @@ fn containers_from_the_main_menu() {
 }
 
 #[test]
+fn the_workspace_history_reopens_a_session() {
+    // Workspace (W) : deux évaluations notées dans l'historique (session interactive) ; application
+    // « Historique des évaluations » (H) : la liste les montre, la vue des sessions (Alt-3) aussi,
+    // Entrée rouvre la session dans un Workspace avec son brouillon
+    let mut now = tool('W');
+    now.extend(typed("6 * 7"));
+    now.push(ctrl('p'));
+    let mut vm = make_vm(&[Step::Gui], now, 120, 30);
+    vm.feed_keys_at(5_000_000, [KEY_END, KEY_ENTER]);
+    vm.feed_keys_at(5_100_000, typed("20 factorial printString size"));
+    vm.feed_keys_at(5_500_000, [ctrl('d')]);
+    vm.feed_keys_at(10_000_000, tool('H'));
+    vm.feed_keys_at(15_000_000, [alt('3')]);
+    vm.feed_keys_at(16_000_000, [KEY_ENTER]);
+    vm.feed_keys_at(25_000_000, [ctrl('q')]);
+    vm.feed_keys_at(26_000_000, typed("n"));
+    vm.run().unwrap();
+    let mut t = Term::new(120, 30);
+    t.feed(&vm.text());
+    let raw = String::from_utf8_lossy(&vm.text()).to_string();
+    let s = show(&t.last_alt.unwrap());
+    assert!(raw.contains("Historique des"), "{s}");
+    assert!(raw.contains("20 factorial printString size"), "{s}");
+    assert!(raw.contains("Sessions : 1"), "{s}");
+    // le Workspace rouvert a le brouillon de la session (les deux lignes)
+    assert!(s.contains("6 * 7 42") && s.contains("20 factorial printString size"), "{s}");
+}
+
+#[test]
 fn two_containers_evaluate_at_the_same_time() {
     // une boucle sans fin dans un conteneur, puis un second conteneur créé et évaluant la même
     // boucle pendant que le premier calcule : chacun son évaluation, toutes deux suspendues
@@ -1066,7 +1095,10 @@ fn two_containers_evaluate_at_the_same_time() {
     let s = show(&t.last_alt.unwrap());
     assert!(s.contains("conteneur 1 · copie de la session · suspended"), "{s}");
     // libellés de la liste relus (avant : « ready » et ⟳ restaient affichés)
-    assert!(s.contains("conteneur 1  sus") && s.contains("conteneur 2  sus") && !s.contains('⟳'), "{s}");
+    assert!(
+        s.contains("conteneur 1  sus") && s.contains("conteneur 2  sus") && !s.contains('⟳'),
+        "{s}"
+    );
     assert!(s.contains("» [ true ] whileTrue") && s.contains("suspendu (budget)"), "{s}");
 }
 
