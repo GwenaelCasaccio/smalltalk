@@ -17,5 +17,8 @@ Eval [
   (cd up up: 2) printNl.
   cd to: '/u/a/b'.
   (cd up = '/u/a') printNl.
-  cd up displayString printNl
+  cd up displayString printNl.
+  ((cd to: '/u/a/b') up) printNl.
+  ((cd to: '/u') to: 'a') printNl.
+  ((cd to: '/u/a') = '/u/a') printNl
 ]

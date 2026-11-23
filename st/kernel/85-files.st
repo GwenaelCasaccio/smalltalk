@@ -507,7 +507,7 @@ Command subclass: Cd [
     home isNil ifTrue: [^self error: 'cd: HOME is not set'].
     ^self to: home
   ]
-  to: path [ Fs chdir: path. ^Fs cwd ]
+  to: path [ Fs chdir: path. ^CdResult path: Fs cwd ]
   "répertoire parent"
   up [ ^self up: 1 ]
   "remonte de n niveaux (logiquement, comme cd .. en bash ; on s'arrête à /)"
@@ -516,18 +516,19 @@ Command subclass: Cd [
     (n isInteger and: [n >= 1]) ifFalse: [^self error: 'cd up: expects a positive integer'].
     p := WriteStream on: (String new: 3 * n).
     1 to: n do: [:i | i > 1 ifTrue: [p nextPut: $/]. p nextPutAll: '..'].
-    ^CdResult path: (self to: p contents)
+    ^self to: p contents
   ]
   printOn: aStream [ aStream nextPutAll: 'cd' ]
 ]
 
-"résultat de cd up / cd up: n : le nouveau répertoire (affiché comme lui, les autres messages lui
- sont transmis), qui comprend encore up et up: pour enchaîner : cd up up"
+"résultat de cd, cd to:, cd up, cd up: n : le nouveau répertoire (affiché comme lui, les autres messages lui
+ sont transmis), qui comprend encore to:, up et up: pour enchaîner : cd up up, cd to: 'src' up"
 Command subclass: CdResult [
   | path |
   CdResult class >> path: aString [ ^self new setPath: aString ]
   setPath: aString [ path := aString ]
   value [ ^path ]
+  to: p [ ^Cd new to: p ]
   up [ ^Cd new up ]
   up: n [ ^Cd new up: n ]
   = other [ ^path = ((other isKindOf: CdResult) ifTrue: [other value] ifFalse: [other]) ]

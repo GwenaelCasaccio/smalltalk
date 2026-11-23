@@ -10,3 +10,6 @@ true
 '/u'
 true
 '/u'
+'/u/a'
+'/u/a'
+true
