@@ -118,14 +118,14 @@ Object subclass: ChatEmoji [
 
 "messages d'une conversation (ou d'un fil : threadRoot)"
 View subclass: ChatMessagesView [
-  | tool conv threadRoot top follow rows thread |
+  | tool conv threadRoot top follow rows thread rowsKey msgRows |
   "le fil (ChatThread) que montre la vue, nil pour la conversation de la fenêtre principale"
   thread [ ^thread ]
   thread: aChatThread [ thread := aChatThread ]
   tool: aChatTool [ tool := aChatTool. top := 0. follow := true. rows := #() ]
-  conversation: aConversation [ conv == aConversation ifFalse: [top := 0. follow := true]. conv := aConversation ]
+  conversation: aConversation [ conv == aConversation ifFalse: [top := 0. follow := true. rowsKey := nil]. conv := aConversation ]
   conversation [ ^conv ]
-  threadRoot: aMessage [ threadRoot := aMessage ]
+  threadRoot: aMessage [ threadRoot == aMessage ifFalse: [rowsKey := nil]. threadRoot := aMessage ]
   canFocus [ ^false ]
   rows [ ^rows ]
   "première rangée montrée (à partir de 0)"
@@ -138,22 +138,69 @@ View subclass: ChatMessagesView [
   ]
   "rangées : #(genre texte message) ; genres #more #day #head #text #meta"
   buildRows: width [
-    | r lastDay |
+    | r lastDay old |
     r := OrderedCollection new.
     conv isNil ifTrue: [^r].
     (threadRoot isNil and: [conv more]) ifTrue: [r add: {#more. '… messages plus anciens (Page↑)'. nil}].
     lastDay := nil.
-    self shown do: [:m | | day n |
+    old := msgRows ifNil: [IdentityDictionary new].
+    msgRows := IdentityDictionary new.
+    self shown do: [:m | | day n key e |
       day := tool dayOf: m time.
       day = lastDay ifFalse: [r add: {#day. '── ' , (tool dayLabel: day) , ' ──'. nil}. lastDay := day].
-      r add: {#head. (tool clock: m time) , '  ' , m author , (m edited ifTrue: ['  (modifié)'] ifFalse: ['']). m}.
-      m deleted
-        ifTrue: [r add: {#gone. '  (message supprimé)'. m}]
-        ifFalse: [(tool wrap: m text width: (width - 2 max: 10)) do: [:l | r add: {#text. '  ' , l. m}]].
       n := threadRoot isNil ifTrue: [conv threadCount: m id] ifFalse: [0].
-      n > 0 ifTrue: [r add: {#replies. '  ↳ ' , n printString , (n = 1 ifTrue: [' réponse'] ifFalse: [' réponses']) , ' (ouvrir le fil)'. m}].
-      m reactions isEmpty ifFalse: [r add: {#meta. '  ' , (tool reactionsText: m reactions). m}]].
+      "rangées du message gardées tant que lui ne change pas (texte, réactions, modifié, supprimé :
+       remplacés par le client, comparés par identité), ni son nombre de réponses ou la largeur :
+       un nouveau message ne refait que les siennes"
+      key := {m text. m reactions. m edited. m deleted. n. width}.
+      e := old at: m ifAbsent: [nil].
+      (e isNil or: [(self sameKey: (e at: 1) as: key) not])
+        ifTrue: [e := {key. self rowsOf: m replies: n width: width}].
+      msgRows at: m put: e.
+      r addAll: (e at: 2)].
     ^r asArray
+  ]
+  "textes et réactions par identité (le client les remplace), le reste par égalité"
+  sameKey: a as: b [
+    1 to: a size do: [:i | | x y |
+      x := a at: i. y := b at: i.
+      (x == y or: [(x isString or: [x isKindOf: Array]) not and: [x = y]]) ifFalse: [^false]].
+    ^true
+  ]
+  rowsOf: m replies: n width: width [
+    | r |
+    r := OrderedCollection new.
+    r add: {#head. (tool clock: m time) , '  ' , m author , (m edited ifTrue: ['  (modifié)'] ifFalse: ['']). m}.
+    m deleted
+      ifTrue: [r add: {#gone. '  (message supprimé)'. m}]
+      ifFalse: [(tool wrap: m text width: (width - 2 max: 10)) do: [:l | r add: {#text. '  ' , l. m}]].
+    n > 0 ifTrue: [r add: {#replies. '  ↳ ' , n printString , (n = 1 ifTrue: [' réponse'] ifFalse: [' réponses']) , ' (ouvrir le fil)'. m}].
+    m reactions isEmpty ifFalse: [r add: {#meta. '  ' , (tool reactionsText: m reactions). m}].
+    ^r
+  ]
+  "rangées refaites seulement si la conversation (sa version), le fil ou la largeur ont changé
+   (avant : à chaque dessin, donc à chaque cran de molette, avec le compte des réponses de chaque
+   message : un parcours de toute la conversation par message) ; la rangée du haut reste la même
+   quand des messages plus anciens arrivent au-dessus"
+  ensureRows: width [
+    | key anchor delta i |
+    key := {conv. conv isNil ifTrue: [0] ifFalse: [conv version]. threadRoot. width}.
+    (rowsKey notNil and: [rowsKey = key]) ifTrue: [^rows].
+    anchor := nil.
+    follow ifFalse: [
+      i := top + 1.
+      [i <= rows size and: [((rows at: i) at: 3) isNil]] whileTrue: [i := i + 1].
+      i <= rows size ifTrue: [
+        anchor := (rows at: i) at: 3.
+        "décalage du haut de la vue dans les rangées du message"
+        [i > 1 and: [((rows at: i - 1) at: 3) == anchor]] whileTrue: [i := i - 1].
+        delta := top - (i - 1)]].
+    rows := self buildRows: width.
+    rowsKey := key.
+    anchor isNil ifFalse: [
+      i := rows findFirstIndex: [:r | (r at: 3) == anchor].
+      i > 0 ifTrue: [top := i - 1 + delta max: 0]].
+    ^rows
   ]
   maxTop [ ^rows size - bounds height max: 0 ]
   scrollBy: n [
@@ -165,7 +212,7 @@ View subclass: ChatMessagesView [
   drawOn: c [
     | t |
     t := self theme.
-    rows := self buildRows: c width.
+    self ensureRows: c width.
     (follow or: [top > self maxTop]) ifTrue: [top := self maxTop].
     c fill: c bounds attr: t normal.
     conv isNil ifTrue: [^c text: 'Choisir un canal à gauche.' x: 1 y: 0 width: c width - 1 attr: (Attr fg: 8)].

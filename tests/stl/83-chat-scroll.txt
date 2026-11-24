@@ -1,0 +1,19 @@
+true
+true
+true
+(50 true 2 )
+true
+'message 71'
+true
+true
+(100 true 3 false )
+'message 71'
+true
+true
+true
+true
+false
+OrderedCollection (#head #text #meta )
+(2001 10 true )
+(2001 2001 4001 false 4001 )
+(3->3 1->1 1->1 2->2 )

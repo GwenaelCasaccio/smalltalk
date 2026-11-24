@@ -41,9 +41,20 @@ Object subclass: KnownServers [
 
 "une conversation : canal (#nom) ou message direct (@pseudo)"
 Object subclass: ChatConversation [
-  | target messages unread mentions more topic members loaded activity |
+  | target messages unread mentions more topic members loaded activity byId version counts countsVersion pendingOlder |
   ChatConversation class >> target: t [ ^self new setTarget: t ]
-  setTarget: t [ target := t. messages := OrderedCollection new. unread := 0. mentions := 0. more := false. topic := ''. members := #(). loaded := false ]
+  setTarget: t [
+    target := t. messages := OrderedCollection new. unread := 0. mentions := 0. more := false. topic := ''. members := #(). loaded := false.
+    byId := Dictionary new. version := 0. pendingOlder := false
+  ]
+  "numéro de version : change à chaque message ajouté, retiré ou modifié (texte, réactions,
+   suppression : changed) et quand more change ; les vues gardent leurs rangées tant qu'il est le même"
+  version [ ^version ]
+  changed [ version := version + 1 ]
+  "une demande des messages plus anciens est en cours (une seule à la fois : la molette en haut de
+   la liste en enverrait une par cran)"
+  pendingOlder [ ^pendingOlder ]
+  pendingOlder: aBoolean [ pendingOlder := aBoolean ]
   target [ ^target ]
   isChannel [ ^(target at: 1) = $# ]
   messages [ ^messages ]
@@ -61,13 +72,36 @@ Object subclass: ChatConversation [
     messages do: [:m | (m replyTo notNil and: [ids includes: m replyTo]) ifTrue: [ids add: m id. r add: m]].
     ^r
   ]
-  threadCount: id [ ^(self threadOf: id) size ]
-  messageId: id [ ^messages detect: [:m | m id = id] ifNone: [nil] ]
+  "taille du fil du message id ; pour une racine chargée, par la table gardée (threadCounts)"
+  threadCount: id [
+    | m |
+    m := byId at: id ifAbsent: [nil].
+    (m notNil and: [m replyTo isNil]) ifTrue: [^self threadCounts at: id ifAbsent: [0]].
+    ^(self threadOf: id) size
+  ]
+  "message racine -> taille de son fil (comme threadOf: pour chacun), en un seul parcours, gardé
+   tant que la conversation ne change pas (avant : un parcours de tous les messages par racine, à
+   chaque dessin)"
+  threadCounts [
+    | root |
+    (counts notNil and: [countsVersion = version]) ifTrue: [^counts].
+    counts := Dictionary new.
+    root := Dictionary new.
+    messages do: [:m |
+      m replyTo isNil
+        ifTrue: [root at: m id put: m id]
+        ifFalse: [(root at: m replyTo ifAbsent: [nil]) ifNotNil: [:r |
+          root at: m id put: r.
+          counts at: r put: (counts at: r ifAbsent: [0]) + 1]]].
+    countsVersion := version.
+    ^counts
+  ]
+  messageId: id [ ^byId at: id ifAbsent: [nil] ]
   unread [ ^unread ]
   mentions [ ^mentions ]
   markRead [ unread := 0. mentions := 0 ]
   more [ ^more ]
-  more: aBoolean [ more := aBoolean ]
+  more: aBoolean [ more = aBoolean ifFalse: [more := aBoolean. self changed] ]
   loaded [ ^loaded ]
   loaded: aBoolean [ loaded := aBoolean ]
   topic [ ^topic ]
@@ -82,18 +116,22 @@ Object subclass: ChatConversation [
     messages isEmpty ifTrue: [^activity].
     ^activity isNil ifTrue: [messages last id] ifFalse: [activity max: messages last id]
   ]
-  "ajoute (sans doublon, dans l'ordre des numéros) ; rend vrai si le message est nouveau"
+  "ajoute (sans doublon, dans l'ordre des numéros) ; rend vrai si le message est nouveau. Au-delà
+   de 2000 messages, un message ajouté à la fin fait oublier le plus ancien ; pas un message plus
+   ancien (chargé en remontant : avant, il était oublié aussitôt, et la remontée recommençait)"
   add: aMessage [
     | i |
-    (messages anySatisfy: [:m | m id = aMessage id]) ifTrue: [^false].
+    (byId includesKey: aMessage id) ifTrue: [^false].
     i := messages size.
     [i > 0 and: [(messages at: i) id > aMessage id]] whileTrue: [i := i - 1].
     messages add: aMessage beforeIndex: i + 1.
-    messages size > 2000 ifTrue: [messages removeFirst].
+    byId at: aMessage id put: aMessage.
+    (messages size > 2000 and: [i = (messages size - 1)]) ifTrue: [byId removeKey: messages removeFirst id].
+    self changed.
     ^true
   ]
   countUnread: isMention [ unread := unread + 1. isMention ifTrue: [mentions := mentions + 1] ]
-  hasId: n [ ^messages anySatisfy: [:m | m id = n] ]
+  hasId: n [ ^byId includesKey: n ]
   printOn: aStream [ aStream nextPutAll: 'ChatConversation('; nextPutAll: target; nextPut: $) ]
 ]
 
@@ -146,7 +184,12 @@ Object subclass: ChatClient [
   active: target [ active := target. target isNil ifFalse: [(self conversation: target) markRead] ]
   active [ ^active ]
   notify: event with: data [ listeners do: [:b | [b value: event value: data] on: Error do: [:e | nil]] ]
-  setState: s [ state := s. self notify: #state with: s ]
+  setState: s [
+    "connexion perdue : les demandes en cours n'auront pas de réponse"
+    s == #connected ifFalse: [conversations do: [:c | c pendingOlder: false]].
+    state := s.
+    self notify: #state with: s
+  ]
 
   "--- connexion : dans un processus à part ; rend tout de suite"
   connect [
@@ -223,13 +266,16 @@ Object subclass: ChatClient [
       (new and: [m author ~= nick and: [self mentionsMe: m text]]) ifTrue: [self notify: #mention with: m].
       ^self notify: #message with: m].
     (m isKindOf: SReactions) ifTrue: [
-      ((self conversation: m target) messageId: m id) ifNotNil: [:x | x reactions: m reactions].
+      c := self conversation: m target.
+      (c messageId: m id) ifNotNil: [:x | x reactions: m reactions. c changed].
       ^self notify: #reactions with: m].
     (m isKindOf: SEdited) ifTrue: [
-      ((self conversation: m target) messageId: m id) ifNotNil: [:x | x text: m text; edited: true].
+      c := self conversation: m target.
+      (c messageId: m id) ifNotNil: [:x | x text: m text; edited: true. c changed].
       ^self notify: #edited with: m].
     (m isKindOf: SDeleted) ifTrue: [
-      ((self conversation: m target) messageId: m id) ifNotNil: [:x | x text: ''; deleted: true; reactions: #()].
+      c := self conversation: m target.
+      (c messageId: m id) ifNotNil: [:x | x text: ''; deleted: true; reactions: #(). c changed].
       ^self notify: #deleted with: m].
     (m isKindOf: SHistory) ifTrue: [| newest catchUp |
       c := self conversation: m target.
@@ -242,7 +288,7 @@ Object subclass: ChatClient [
           active ~= m target ifTrue: [c countUnread: (self mentionsMe: x text)].
           (self mentionsMe: x text) ifTrue: [self notify: #mention with: x]].
         c add: x].
-      c more: m more. c loaded: true.
+      c more: m more. c loaded: true. c pendingOlder: false.
       ^self notify: #history with: c].
     (m isKindOf: SChannel) ifTrue: [
       c := self conversation: m name.
@@ -294,8 +340,11 @@ Object subclass: ChatClient [
   olderIn: target [
     | c |
     c := self conversation: target.
+    c pendingOlder ifTrue: [^nil].
     c oldestId isNil ifTrue: [^self history: target].
-    ^self send: (CHistory new target: target; before: c oldestId; count: 50; yourself)
+    c pendingOlder: true.
+    ^[self send: (CHistory new target: target; before: c oldestId; count: 50; yourself)]
+      ifCurtailed: [c pendingOlder: false]
   ]
   join: target [ ^self send: (CJoin new channel: target; yourself) ]
   leave: target [ ^self send: (CLeave new channel: target; yourself) ]
