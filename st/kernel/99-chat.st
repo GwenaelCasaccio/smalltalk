@@ -145,6 +145,15 @@ ChatMsg subclass: SPresence [
   isFull [ ^online notNil ]
 ]
 ChatMsg subclass: SPong [ ]
+"mention de son pseudo (@pseudo) dans un canal dont on n'est pas membre : le message, pour la
+ notification (il n'est pas ajouté à une conversation)"
+ChatMsg subclass: SMention [
+  | target id author text |
+  target [ ^target ] target: x [ target := x ]
+  id [ ^id ] id: x [ id := x ]
+  author [ ^author ] author: x [ author := x ]
+  text [ ^text ] text: x [ text := x ]
+]
 ChatMsg subclass: SOk [ | text | text [ ^text ] text: x [ text := x ] ]
 
 Object subclass: ChatProtocol [
@@ -191,9 +200,40 @@ Object subclass: ChatProtocol [
     r register: SPresence fields: {#nick -> (DataType optional: nick). #online -> (DataType optional: (DataType arrayOf: nick)). #here -> (DataType optional: DataType boolean).
       #arrived -> (DataType optional: (DataType arrayOf: nick)). #departed -> (DataType optional: (DataType arrayOf: nick))}.
     r register: SPong fields: #().
+    r register: SMention fields: {#target -> target. #id -> id. #author -> nick. #text -> (DataType string max: 4000)}.
     r register: SOk fields: {#text -> s}.
     r root: #msg put: (DataType kindOf: ChatMsg).
     ^r
+  ]
+  "références d'un texte : #canal et @pseudo (lettres minuscules, chiffres, - et _ ; 30 et 20
+   caractères au plus), pas collées à ce qui précède (une adresse a@b.org, x.org/#ancre ne comptent
+   pas), rien entre accents graves ; Array de #(genre nom début fin) — genre #channel ou #user,
+   nom sans # ni @, positions en octets (fin comprise, # ou @ compris)"
+  ChatProtocol class >> referencesIn: aString [
+    | r i n code |
+    r := OrderedCollection new.
+    (aString isString and: [(aString includes: $#) or: [aString includes: $@]]) ifFalse: [^#()].
+    i := 1. n := aString size. code := false.
+    [i <= n] whileTrue: [| ch |
+      ch := aString at: i.
+      ch = $` ifTrue: [code := code not].
+      (code not and: [(ch = $# or: [ch = $@]) and: [i = 1 or: [(self isNameStop: (aString at: i - 1))]]])
+        ifTrue: [| j max |
+          j := i + 1.
+          max := ch = $# ifTrue: [30] ifFalse: [20].
+          [j <= n and: [self isNameChar: (aString at: j)]] whileTrue: [j := j + 1].
+          (j > (i + 1) and: [j - i - 1 <= max]) ifTrue: [
+            r add: {ch = $# ifTrue: [#channel] ifFalse: [#user]. aString copyFrom: i + 1 to: j - 1. i. j - 1}].
+          i := j]
+        ifFalse: [i := i + 1]].
+    ^r asArray
+  ]
+  ChatProtocol class >> isNameChar: c [ ^(c value between: 97 and: 122) or: [(c value between: 48 and: 57) or: [c = $- or: [c = $_]]] ]
+  "ce qui peut précéder une référence : blanc, ponctuation ouvrante ou séparatrice (pas une lettre,
+   un chiffre, ni . / : @ # - _ qui la colleraient à un mot, une adresse ou un chemin)"
+  ChatProtocol class >> isNameStop: c [
+    c value <= 32 ifTrue: [^true].
+    ^'([{<,;!?"''*' includes: c
   ]
   "pseudo, nom de canal : lettres minuscules, chiffres, - et _"
   ChatProtocol class >> validName: aString max: n [
@@ -907,7 +947,27 @@ Object subclass: ChatServer [
         self appendLog: m.
         m]].
     m isNil ifTrue: [^self send: (SError new text: 'no message ' , msg replyTo printString; yourself) to: ch].
-    self deliver: m in: key
+    self deliver: m in: key.
+    self notifyMentions: m in: key
+  ]
+  "@pseudo dans un canal : les utilisateurs mentionnés qui ne le voient pas (pas membres) et qui
+   sont connectés reçoivent un SMention ; pas pour un message direct (il resterait privé)"
+  notifyMentions: m in: key [
+    | names targets f |
+    (key at: 1) = $# ifFalse: [^self].
+    names := ((ChatProtocol referencesIn: m text) select: [:x | (x at: 1) == #user]) collect: [:x | x at: 2].
+    names isEmpty ifTrue: [^self].
+    targets := lock critical: [ | seen viewers |
+      seen := Set new.
+      viewers := self viewers: key.
+      names inject: OrderedCollection new into: [:a :n |
+        ((seen includes: n) not and: [n ~= m author and: [(viewers includes: n) not and: [accounts includesKey: n]]]) ifTrue: [
+          seen add: n.
+          (sessions at: n ifAbsent: [#()]) do: [:x | a add: x channel]].
+        a]].
+    targets isEmpty ifTrue: [^self].
+    f := self frameOf: (SMention new target: key; id: m id; author: m author; text: m text; yourself).
+    targets do: [:c | self sendFrame: f to: c]
   ]
   react: msg from: nick on: ch [
     | key m r |

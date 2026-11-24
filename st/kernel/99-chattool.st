@@ -4,17 +4,50 @@
  messages plus anciens) et la saisie (Entrée envoie, Maj-Entrée, Alt-Entrée ou Ctrl-Entrée (Ctrl-J) nouvelle ligne, Échap annule une
  réponse). Clic sur un message : répondre (fil), réagir, voir le fil, copier, message direct.
  Commandes : /join #canal, /leave, /topic texte, /msg pseudo texte, /list, /password ancien
- nouveau, /help. Une mention hors de la fenêtre active s'affiche dans la barre d'état. Les
- événements du client (processus lecteur) passent par la file du bureau."
+ nouveau, /help. Une mention hors de la fenêtre active s'affiche dans la barre d'état. #canal et
+ @pseudo d'un message sont soulignés : Ctrl+clic (ou menu du message) pour y aller ; une mention
+ dans un canal dont on n'est pas membre arrive en notification ; Tab complète un @ ou un #
+ commencé. Les événements du client (processus lecteur) passent par la file du bureau."
 
 "saisie : Entrée envoie (onSend:), Maj-Entrée / Alt-Entrée / Ctrl-Entrée / Ctrl-J nouvelle ligne, Échap → onCancel:, ↑ dans une saisie
  vide → onEditLast: (modifier son dernier message)"
 TextView subclass: ChatInput [
-  | onSend onCancel onEditLast |
+  | onSend onCancel onEditLast onComplete |
   onSend: aBlock [ onSend := aBlock ]
   onCancel: aBlock [ onCancel := aBlock ]
   onEditLast: aBlock [ onEditLast := aBlock ]
-  wantsTab [ ^false ]
+  "complétion d'un @pseudo ou d'un #canal : aBlock reçoit le mot commencé (avec @ ou #) et rend les
+   candidats (avec @ ou #) ; Tab ne sert à la complétion que derrière un tel mot (sinon : focus)"
+  onComplete: aBlock [ onComplete := aBlock ]
+  wantsTab [ ^self wordBeforeCursor notNil ]
+  "mot commencé par @ ou # juste avant le curseur (nil sinon)"
+  wordBeforeCursor [
+    | line i |
+    onComplete isNil ifTrue: [^nil].
+    line := self currentLine.
+    i := col.
+    [i > 0 and: [ChatProtocol isNameChar: (line at: i)]] whileTrue: [i := i - 1].
+    (i > 0 and: [((line at: i) = $@ or: [(line at: i) = $#]) and: [i = 1 or: [ChatProtocol isNameStop: (line at: i - 1)]]])
+      ifFalse: [^nil].
+    ^line copyFrom: i to: col
+  ]
+  "Tab : un seul candidat = le mot complété (et un blanc) ; plusieurs = leur début commun ; rend
+   les candidats"
+  complete [
+    | w cands common |
+    w := self wordBeforeCursor.
+    w isNil ifTrue: [^#()].
+    cands := (onComplete value: w) select: [:x | x startsWith: w].
+    cands isEmpty ifTrue: [^cands].
+    common := cands first.
+    cands do: [:x | | k |
+      k := 0.
+      [k < common size and: [k < x size and: [(common at: k + 1) = (x at: k + 1)]]] whileTrue: [k := k + 1].
+      common := common copyFrom: 1 to: k].
+    cands size = 1 ifTrue: [common := common , ' '].
+    common size > w size ifTrue: [self insert: (common copyFrom: w size + 1 to: common size)].
+    ^cands
+  ]
   "saut de ligne : Maj-Entrée, Alt-Entrée, Ctrl-Entrée (distinguée d'Entrée avec le protocole
    kitty), Ctrl-J (ce que beaucoup de terminaux envoient pour Ctrl-Entrée) ; Entrée envoie"
   handleKey: ev [
@@ -28,6 +61,8 @@ TextView subclass: ChatInput [
       onSend isNil ifFalse: [onSend value: t].
       ^true].
     (c = Key escape and: [onCancel notNil]) ifTrue: [onCancel value. ^true].
+    (c = Key tab and: [(Key isPlain: ev) and: [self wordBeforeCursor notNil]]) ifTrue: [
+      self emit: #completed with: self complete. ^true].
     (c = Key up and: [onEditLast notNil and: [self text isEmpty and: [(Key ctrl: ev) not]]]) ifTrue: [onEditLast value. ^true].
     ^super handleKey: ev
   ]
@@ -173,7 +208,9 @@ View subclass: ChatMessagesView [
     r add: {#head. (tool clock: m time) , '  ' , m author , (m edited ifTrue: ['  (modifié)'] ifFalse: ['']). m}.
     m deleted
       ifTrue: [r add: {#gone. '  (message supprimé)'. m}]
-      ifFalse: [(tool wrap: m text width: (width - 2 max: 10)) do: [:l | r add: {#text. '  ' , l. m}]].
+      ifFalse: [(tool wrap: m text width: (width - 2 max: 10)) do: [:l | | t |
+        t := '  ' , l.
+        r add: {#text. t. m. ChatProtocol referencesIn: t}]].
     n > 0 ifTrue: [r add: {#replies. '  ↳ ' , n printString , (n = 1 ifTrue: [' réponse'] ifFalse: [' réponses']) , ' (ouvrir le fil)'. m}].
     m reactions isEmpty ifFalse: [r add: {#meta. '  ' , (tool reactionsText: m reactions). m}].
     ^r
@@ -232,7 +269,30 @@ View subclass: ChatMessagesView [
           "seul le texte est souligné (pas l'indentation ni le reste de la ligne)"
           txt := (r at: 2) trimSeparators.
           c text: txt x: 2 y: y width: ((Utf8 columnsOf: txt) min: (c width - 2 max: 0)) attr: a]
-        ifFalse: [c text: (r at: 2) x: 0 y: y width: c width attr: a]]
+        ifFalse: [c text: (r at: 2) x: 0 y: y width: c width attr: a].
+      (k == #text and: [r size >= 4]) ifTrue: [self drawReferences: r on: c y: y]]
+  ]
+  "#canal et @pseudo d'une rangée de texte, soulignés en couleur (soi-même : en jaune)"
+  drawReferences: r on: c y: y [
+    | txt |
+    txt := r at: 2.
+    (r at: 4) do: [:ref | | x a tok |
+      x := Utf8 columnsOf: (txt copyFrom: 1 to: (ref at: 3) - 1).
+      x < c width ifTrue: [
+        tok := txt copyFrom: (ref at: 3) to: (ref at: 4).
+        a := (ref at: 1) == #channel
+          ifTrue: [(Attr fg: 6) + Attr underline]
+          ifFalse: [((ref at: 2) = tool nick ifTrue: [(Attr fg: 11) + Attr bold] ifFalse: [Attr fg: 5]) + Attr underline].
+        c text: tok x: x y: y width: ((Utf8 columnsOf: tok) min: c width - x) attr: a]]
+  ]
+  "référence (#(genre nom début fin)) affichée en colonne x de la rangée r, nil sinon"
+  referenceIn: r atX: x [
+    | txt |
+    ((r at: 1) == #text and: [r size >= 4]) ifFalse: [^nil].
+    txt := r at: 2.
+    ^(r at: 4) detect: [:ref | | x0 |
+      x0 := Utf8 columnsOf: (txt copyFrom: 1 to: (ref at: 3) - 1).
+      x between: x0 and: x0 + (Utf8 columnsOf: (txt copyFrom: (ref at: 3) to: (ref at: 4))) - 1] ifNone: [nil]
   ]
   handleMouse: m [
     | r |
@@ -243,6 +303,8 @@ View subclass: ChatMessagesView [
       r isNil ifFalse: [
         (r at: 1) == #more ifTrue: [tool loadOlder].
         ((r at: 1) == #replies and: [conv notNil]) ifTrue: [^tool openThread: (r at: 3) in: conv target; yourself].
+        "Ctrl+clic sur #canal ou @pseudo : y aller"
+        (m ctrl and: [(self referenceIn: r atX: m x) notNil]) ifTrue: [^tool followReference: (self referenceIn: r atX: m x); yourself].
         (r at: 3) isNil ifFalse: [tool messageClicked: (r at: 3) in: self atX: self absoluteX + m x y: self absoluteY + m y]]].
     ^true
   ]
@@ -263,6 +325,7 @@ Object subclass: ChatThread [
     messages thread: self.
     input := ChatInput new.
     input onSend: [:t | tool send: t inThread: self]; onCancel: [tool closeThread: self]; onEditLast: [tool editLastIn: self].
+    tool completeIn: input.
     view := SplitView vertical: {crumb. messages. input}.
     view weights: #(-1 1 -3).
     self refresh
@@ -315,7 +378,7 @@ View subclass: ChatCrumb [
 ]
 
 Application subclass: ChatTool [
-  | window client sidebar messages input topicLabel status current offset openFlag frame right pane threads |
+  | window client sidebar messages input topicLabel status current offset openFlag frame right pane threads knownChannels lastOutsideMention |
   Tools := nil.
   ChatTool class >> appName [ ^'Discussion' ]
   ChatTool class >> appDescription [ ^'discussion façon Slack : canaux, messages directs, fils (TLS)' ]
@@ -390,6 +453,7 @@ Application subclass: ChatTool [
     topicLabel attr: Attr bold.
     input := ChatInput new.
     input onSend: [:t | self send: t]; onCancel: [pane isNil ifFalse: [self closeThread: pane]]; onEditLast: [self editLast].
+    self completeIn: input.
     status := StatusBar new.
     right := SplitView vertical: {topicLabel. messages. input}.
     right weights: #(-1 1 -3).
@@ -531,7 +595,10 @@ Application subclass: ChatTool [
   "--- événements du client (dans l'interface)"
   event: e data: d [
     e == #state ifTrue: [(d == #connected and: [current isNil and: [client channels notEmpty]]) ifTrue: [^self select: client channels first]].
-    e == #mention ifTrue: [desktop active == window ifFalse: [desktop message: 'Mention de ' , d author , ' dans ' , d target , ' : ' , d text]].
+    e == #mention ifTrue: [
+      (d isKindOf: SMention)
+        ifTrue: [self notifyOutsideMention: d]
+        ifFalse: [desktop active == window ifFalse: [desktop message: 'Mention de ' , d author , ' dans ' , d target , ' : ' , d text]]].
     e == #error ifTrue: [desktop message: 'Discussion : ' , d printString].
     e == #ok ifTrue: [desktop message: 'Discussion : ' , d].
     e == #left ifTrue: [
@@ -542,6 +609,7 @@ Application subclass: ChatTool [
   ]
   showChannels: list [
     | entries |
+    knownChannels := list collect: [:c | c at: 1].
     entries := list collect: [:c | ((c at: 1) , '  ' , (c at: 3) printString , ((c at: 3) = 1 ifTrue: [' membre'] ifFalse: [' membres']) , ((c at: 2) isEmpty ifTrue: [''] ifFalse: ['  — ' , (c at: 2)])) -> [self join: (c at: 1)]].
     entries isEmpty ifTrue: [^desktop message: 'Aucun canal'].
     desktop openMenu: entries atX: window bounds x + 2 y: window bounds y + 2
@@ -604,6 +672,10 @@ Ctrl-T : fil du dernier message (volet de droite)
 Clic sur un message : répondre (dans le fil), réagir, ouvrir le fil (volet à droite ou
   fenêtre), copier, message direct ; les siens : modifier, supprimer
 Clic sur « ↳ n réponses » : ouvrir le fil dans le volet de droite
+#canal et @pseudo dans un message : soulignés ; Ctrl+clic (ou le menu du message) : aller au
+  canal (le rejoindre s''il le faut) ou à la conversation directe ; @pseudo notifie la personne,
+  même si elle n''est pas dans le canal (pas dans un message direct)
+Tab après @ ou # commencé : compléter le pseudo ou le canal
 Fil : sa saisie répond au message ; Échap le ferme ; fil d''Ariane : clic = aller à la
   conversation, ✕ = fermer
 
@@ -644,9 +716,71 @@ Fil : sa saisie répond au message ; Échap le ferme ; fil d''Ariane : clic = al
         r add: ('Message direct à ' , m author) -> [self select: (client direct: m author). window isNil ifFalse: [desktop activate: window]]].
       m author = client nick ifTrue: [
         r add: 'Modifier…' -> [self editMessage: m in: tg].
-        r add: 'Supprimer…' -> [self deleteMessage: m in: tg]]].
+        r add: 'Supprimer…' -> [self deleteMessage: m in: tg]].
+      "les #canaux et @pseudos du message (aussi : Ctrl+clic dessus)"
+      (self referenceEntriesOf: m) do: [:a | r add: a]].
     ^r asArray
   ]
+  referenceEntriesOf: m [
+    | seen r |
+    seen := Set new.
+    r := OrderedCollection new.
+    (ChatProtocol referencesIn: m text) do: [:ref | | key |
+      key := ((ref at: 1) == #channel ifTrue: ['#'] ifFalse: ['@']) , (ref at: 2).
+      ((seen includes: key) or: [(ref at: 1) == #user and: [(ref at: 2) = client nick or: [(ref at: 2) = m author]]]) ifFalse: [
+        seen add: key.
+        r add: ((ref at: 1) == #channel ifTrue: ['Aller à ' , key] ifFalse: ['Message direct à ' , key]) -> [self followReference: ref]]].
+    ^r
+  ]
+  "--- #canal et @pseudo"
+  "suivre une référence (#(genre nom …)) : un canal rejoint est affiché, sinon on propose de le
+   rejoindre (le rejoindre le crée s'il n'existe pas) ; un pseudo : sa conversation directe"
+  followReference: ref [
+    | name |
+    name := ref at: 2.
+    (ref at: 1) == #user ifTrue: [
+      name = client nick ifTrue: [^desktop message: 'C''est vous'].
+      self select: (client direct: name).
+      ^window isNil ifFalse: [desktop activate: window]].
+    (client channels includes: '#' , name) ifTrue: [
+      self select: '#' , name.
+      ^window isNil ifFalse: [desktop activate: window]].
+    desktop confirm: 'Rejoindre #' , name , ' ?' then: [:ok | ok ifTrue: [self join: '#' , name]]
+  ]
+  "complétion dans une saisie : @pseudo (connectés, membres du canal affiché, conversations
+   directes) et #canal (rejoints, et ceux de la dernière liste) ; plusieurs : la liste dans la barre
+   d'état"
+  completeIn: aChatInput [
+    aChatInput onComplete: [:w | self completionsFor: w].
+    aChatInput on: #completed do: [:msg | | c |
+      c := msg data.
+      c isEmpty ifTrue: [desktop message: 'Aucun nom ne commence par ce début'].
+      c size > 1 ifTrue: [desktop message: ((c copyFrom: 1 to: (c size min: 12)) inject: '' into: [:a :x | a isEmpty ifTrue: [x] ifFalse: [a , '  ' , x]]) ,
+        (c size > 12 ifTrue: ['  …'] ifFalse: [''])]]
+  ]
+  completionsFor: aWord [
+    | r c |
+    r := Set new.
+    (aWord at: 1) = $# ifTrue: [
+      client channels do: [:x | r add: x].
+      (knownChannels ifNil: [#()]) do: [:x | r add: x].
+      ^r asArray sort].
+    client online do: [:n | r add: n].
+    c := current isNil ifTrue: [nil] ifFalse: [client conversation: current].
+    c isNil ifFalse: [c members do: [:n | r add: n]].
+    client conversations do: [:x | (x target at: 1) = $@ ifTrue: [r add: (x target copyFrom: 2 to: x target size)]].
+    r remove: client nick ifAbsent: [nil].
+    ^(r asArray sort) collect: [:n | '@' , n]
+  ]
+  "mentionné dans un canal dont on n'est pas membre"
+  notifyOutsideMention: m [
+    | t |
+    t := 'Mention de ' , m author , ' dans ' , m target , ' : ' , m text.
+    desktop message: t , ' (Ctrl+clic ou menu pour y aller)'.
+    desktop notify: t severity: #info ms: 6000.
+    lastOutsideMention := m
+  ]
+  lastOutsideMention [ ^lastOutsideMention ]
   "modifier : invite avec le texte actuel"
   editMessage: m [ ^self editMessage: m in: current ]
   editMessage: m in: target [

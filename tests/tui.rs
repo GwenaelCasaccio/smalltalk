@@ -1008,6 +1008,46 @@ fn the_text_editor_has_multiple_cursors() {
 }
 
 #[test]
+fn ctrl_click_on_a_channel_reference_in_the_chat() {
+    // un message qui cite #dev : Ctrl+clic sur #dev propose de rejoindre le canal (souris réelle
+    // du terminal, modificateur Ctrl)
+    let fp = vm::net::sha256_hex(b"memfs-cert-file:/srv/cert.pem");
+    let mut now = tool('S');
+    now.extend(typed(&format!(
+        "(ChatServer new directory: '/srv'; port: 7800; iterations: 2; yourself) addAccount: 'alice' password: 'secret1'; startInBackground. KnownServers remember: '{fp}' for: 'localhost:7800'\n"
+    )));
+    let run = |extra: Option<(u64, u64)>| {
+        let mut vm = make_vm(&[Step::Gui], now.clone(), 100, 24);
+        vm.feed_keys_at(10_000_000, typed("chat\n"));
+        vm.feed_keys_at(20_000_000, typed("\n7800\nalice\nsecret1\n"));
+        vm.feed_keys_at(40_000_000, typed("rendez-vous dans #dev\n"));
+        if let Some((x, y)) = extra {
+            vm.feed_keys_at(
+                50_000_000,
+                [
+                    mouse_event(MOUSE_LEFT, MOUSE_PRESS, x, y, vm::term::CTRL),
+                    mouse_event(MOUSE_LEFT, MOUSE_RELEASE, x, y, vm::term::CTRL),
+                ],
+            );
+        }
+        vm.feed_keys_at(60_000_000, [ctrl('q')]);
+        vm.run().unwrap();
+        let mut t = Term::new(100, 24);
+        t.feed(&vm.text());
+        show(&t.last_alt.unwrap())
+    };
+    let s = run(None);
+    let (y, line) = s
+        .lines()
+        .enumerate()
+        .find(|(_, l)| l.contains("rendez-vous dans #dev"))
+        .unwrap_or_else(|| panic!("{s}"));
+    let x = line[..line.find("#dev").unwrap()].chars().count() + 1;
+    let s = run(Some((x as u64, y as u64)));
+    assert!(s.contains("Rejoindre #dev ?"), "{s}");
+}
+
+#[test]
 fn chat_from_a_desktop_shell() {
     // un serveur lancé depuis un shell du bureau (réseau simulé), son empreinte déjà connue (la
     // question de confiance est testée dans tests/stl/83-chat-tool.st), puis `chat` : serveur, port,

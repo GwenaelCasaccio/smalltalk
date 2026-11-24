@@ -307,20 +307,16 @@ Object subclass: ChatClient [
           m arrived do: [:x | (online includes: x) ifFalse: [online add: x]]].
       ^self notify: #presence with: self online].
     (m isKindOf: SChannels) ifTrue: [^self notify: #channels with: m channels].
+    "mentionné dans un canal dont on n'est pas membre : notification seule"
+    (m isKindOf: SMention) ifTrue: [^self notify: #mention with: m].
     (m isKindOf: SError) ifTrue: [^self notify: #error with: m text].
     (m isKindOf: SOk) ifTrue: [^self notify: #ok with: m text].
     ^self
   ]
-  "le texte mentionne-t-il @pseudo (mot entier) ?"
+  "le texte mentionne-t-il @pseudo ? (référence entière : ChatProtocol referencesIn:)"
   mentionsMe: aString [
-    | t i e |
-    t := '@' , nick.
-    i := 0.
-    [(i := aString indexOfSubstring: t startingAt: i + 1) > 0] whileTrue: [
-      e := i + t size.
-      (e > aString size or: [((aString at: e) value between: 97 and: 122) not and: [((aString at: e) value between: 48 and: 57) not]])
-        ifTrue: [^true]].
-    ^false
+    (aString isString and: [(aString indexOfSubstring: '@' , nick) > 0]) ifFalse: [^false].
+    ^(ChatProtocol referencesIn: aString) anySatisfy: [:r | (r at: 1) == #user and: [(r at: 2) = nick]]
   ]
   "--- requêtes"
   send: aChatMsg [
