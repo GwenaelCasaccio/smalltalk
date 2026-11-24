@@ -2,7 +2,7 @@
 # Banc de charge du serveur de discussion (temps réel, pas dans bench/check.sh).
 #   bench/realtime/chat.sh                 toute l'échelle
 #   bench/realtime/chat.sh fanout N=500 S=4 M=50 [TLS=1] [DB=1] [ITER=100000] [RATE=30]
-# Chaque mesure : un serveur neuf (st examples/chat-server.st, répertoire temporaire, sans TLS
+# Chaque mesure : un serveur neuf (st --chat-server, répertoire temporaire, sans TLS
 # sauf TLS=1, sans limite de débit sauf RATE=, PBKDF2 à ITER=1000 sauf ITER=), puis le générateur
 # (bench/realtime/chat-load.st, autre processus st). Mémoire (VmHWM) et CPU du serveur lus dans
 # /proc. Scénario « startup » : remplissage de M messages puis redémarrage chronométré.
@@ -19,7 +19,7 @@ start_server() { # dir
   ST_CHAT_DIR=$dir ST_CHAT_HOST=127.0.0.1 ST_CHAT_PORT=0 ST_CHAT_OPEN=1 \
     ST_CHAT_PLAIN=$([ "${TLS:-0}" = 1 ] && echo 0 || echo 1) ST_CHAT_DB=${DB:-0} \
     ST_CHAT_RATE=${RATE:-0} ST_CHAT_ITER=${ITER:-1000} ST_CHAT_KEEP=${KEEP:-1000} \
-    "$ST" --no-extensions examples/chat-server.st >"$dir/server.log" 2>&1 &
+    "$ST" --no-extensions --chat-server >"$dir/server.log" 2>&1 &
   SERVER=$!
   local t0=$(date +%s%N)
   while [ ! -s "$dir/ready" ]; do

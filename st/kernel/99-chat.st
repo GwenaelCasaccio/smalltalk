@@ -209,7 +209,7 @@ Object subclass: ChatProtocol [
  '#canal' ou '@a|b' (pseudos triés) ; les messages directs sont livrés à chacun avec l'autre pour
  cible."
 Object subclass: ChatServer [
-  | dir port host tls name openRegistration iterations server lock accounts channels convs sessions nextId keep log running database store rateLimit onlineNicks arrived departed presenceDue presenceDelay logSize logIndex logDeltas convIds lastFrameRef framesSinceSnap snapshotEvery loaded dmIndex loadInfo |
+  | dir port host tls name openRegistration iterations server lock accounts channels convs sessions nextId keep log running database store rateLimit onlineNicks arrived departed presenceDue presenceDelay logSize logIndex logDeltas convIds lastFrameRef framesSinceSnap snapshotEvery loaded dmIndex loadInfo accountsLoaded |
   ChatServer class >> new [ ^self basicNew init ]
   init [
     port := 7443. host := '0.0.0.0'. tls := true. name := 'st-chat'.
@@ -219,7 +219,7 @@ Object subclass: ChatServer [
     onlineNicks := SortedCollection new.
     arrived := OrderedCollection new. departed := OrderedCollection new. presenceDue := false. presenceDelay := 100.
     nextId := 1. running := false.
-    snapshotEvery := 2000. loaded := false. dmIndex := Dictionary new.
+    snapshotEvery := 2000. loaded := false. dmIndex := Dictionary new. accountsLoaded := false.
     self resetLogState
   ]
   resetLogState [
@@ -227,6 +227,49 @@ Object subclass: ChatServer [
     lastFrameRef := 0. framesSinceSnap := 0
   ]
   "--- réglages"
+  "réglages modifiables (outil du serveur, variables d'environnement) : paires #(clé valeur…)"
+  ChatServer class >> settingKeys [ ^#(#directory #host #port #tls #openRegistration #database #rateLimit #iterations #keep) ]
+  settings [
+    ^{#directory. dir ifNil: [Fs absolute: '~/.st/chat-server']. #host. host. #port. port. #tls. tls.
+      #openRegistration. openRegistration. #database. database == true. #rateLimit. rateLimit ifNil: [0].
+      #iterations. iterations. #keep. keep}
+  ]
+  "applique les paires connues (les autres sont ignorées) ; avant le démarrage"
+  settings: pairs [
+    1 to: pairs size - 1 by: 2 do: [:i | | k |
+      k := pairs at: i.
+      (ChatServer settingKeys includes: k) ifTrue: [self perform: (k , ':') asSymbol with: (pairs at: i + 1)]]
+  ]
+  "serveur réglé par les variables d'environnement ST_CHAT_* (voir runFromEnvironment)"
+  ChatServer class >> fromEnvironment [
+    | srv env accounts |
+    env := [:k :default | | v | v := Fs getenv: k. (v isNil or: [v isEmpty]) ifTrue: [default] ifFalse: [v]].
+    srv := self new.
+    srv directory: (env value: 'ST_CHAT_DIR' value: '~/.st/chat-server');
+      host: (env value: 'ST_CHAT_HOST' value: '0.0.0.0');
+      port: (env value: 'ST_CHAT_PORT' value: '7443') asInteger;
+      openRegistration: (env value: 'ST_CHAT_OPEN' value: '0') = '1';
+      tls: (env value: 'ST_CHAT_PLAIN' value: '0') ~= '1';
+      database: (env value: 'ST_CHAT_DB' value: '0') = '1';
+      rateLimit: (env value: 'ST_CHAT_RATE' value: '30') asInteger;
+      iterations: (env value: 'ST_CHAT_ITER' value: '100000') asInteger;
+      keep: (env value: 'ST_CHAT_KEEP' value: '1000') asInteger.
+    accounts := (env value: 'ST_CHAT_ACCOUNTS' value: '') substrings.
+    accounts do: [:a | | i |
+      i := a indexOf: $:.
+      (i > 1 and: [(srv hasAccount: (a copyFrom: 1 to: i - 1)) not])
+        ifTrue: [srv addAccount: (a copyFrom: 1 to: i - 1) password: (a copyFrom: i + 1 to: a size)]].
+    ^srv
+  ]
+  "serveur sans interface (st --chat-server) : réglé par l'environnement, ne rend jamais la main.
+   ST_CHAT_DIR répertoire (comptes, canaux, journal, certificat ; ~/.st/chat-server),
+   ST_CHAT_HOST adresse d'écoute (0.0.0.0), ST_CHAT_PORT port (7443 ; 0 : choisi par le système),
+   ST_CHAT_OPEN 1 : inscription libre, ST_CHAT_ACCOUNTS 'alice:motdepasse bob:autre' (créés s'ils
+   manquent), ST_CHAT_PLAIN 1 : sans TLS, ST_CHAT_DB 1 : base objet, ST_CHAT_RATE requêtes par
+   connexion et par 10 s (30 ; 0 : sans limite), ST_CHAT_ITER itérations PBKDF2 (100000),
+   ST_CHAT_KEEP messages gardés en mémoire par conversation (1000). Au démarrage, le fichier ready
+   du répertoire contient « port empreinte »."
+  ChatServer class >> runFromEnvironment [ ^self fromEnvironment start; run ]
   directory: aPath [ dir := Fs absolute: aPath ]
   directory [ ^dir ]
   port: n [ port := n ]
@@ -262,24 +305,83 @@ Object subclass: ChatServer [
     (Fs exists: dir) ifFalse: [Mkdir new parents: dir].
     ^dir , '/' , f
   ]
-  "--- comptes"
+  "--- comptes : pseudo -> #(itérations sel haché courriel) (courriel : '' si aucun). Les comptes
+   sont lus au premier besoin (avant le démarrage aussi : l'administration d'un serveur arrêté)"
   hash: password salt: salt [ ^Crypto pbkdf2: password salt: salt iterations: iterations ]
-  addAccount: nick password: password [
+  "(sous verrou)"
+  ensureAccounts [ accountsLoaded ifFalse: [accountsLoaded := true. self loadAccounts] ]
+  addAccount: nick password: password [ ^self addAccount: nick password: password email: '' ]
+  addAccount: nick password: password email: mail [
     (ChatProtocol validName: nick max: 20) ifFalse: [^ChatError signal: 'invalid nick: ' , nick printString].
     password size < 4 ifTrue: [^ChatError signal: 'password too short'].
+    (ChatServer validEmail: mail) ifFalse: [^ChatError signal: 'invalid email: ' , mail printString].
     ^lock critical: [
+      self ensureAccounts.
       (accounts includesKey: nick) ifTrue: [ChatError signal: 'account exists: ' , nick].
-      self setPassword: password for: nick.
+      self setPassword: password for: nick email: mail.
       nick]
   ]
+  "courriel : vide, ou une adresse sans blanc ni contrôle, avec un seul @ entre deux parties non vides"
+  ChatServer class >> validEmail: aString [
+    | i |
+    aString isString ifFalse: [^false].
+    aString isEmpty ifTrue: [^true].
+    aString size > 254 ifTrue: [^false].
+    (aString anySatisfy: [:c | c value <= 32 or: [c value = 127]]) ifTrue: [^false].
+    i := aString indexOf: $@.
+    ^i > 1 and: [i < aString size and: [(aString count: [:c | c = $@]) = 1]]
+  ]
   "(sous verrou)"
-  setPassword: password for: nick [
+  setPassword: password for: nick [ self setPassword: password for: nick email: ((self emailIn: nick) ifNil: ['']) ]
+  setPassword: password for: nick email: mail [
     | salt |
     salt := Crypto randomHex: 16.
-    accounts at: nick put: (Array with: iterations with: salt with: (self hash: password salt: salt)).
+    accounts at: nick put: (Array with: iterations with: salt with: (self hash: password salt: salt) with: mail).
     self saveAccount: nick
   ]
-  removeAccount: nick [ lock critical: [accounts removeKey: nick ifAbsent: [nil]. self saveAccount: nick] ]
+  "(sous verrou) courriel d'un compte ('' si aucun ; nil si le compte n'existe pas)"
+  emailIn: nick [
+    | a |
+    a := accounts at: nick ifAbsent: [^nil].
+    ^a size >= 4 ifTrue: [a at: 4] ifFalse: ['']
+  ]
+  "--- administration (outil du serveur) : erreurs = ChatError"
+  hasAccount: nick [ ^lock critical: [self ensureAccounts. accounts includesKey: nick] ]
+  emailOf: nick [ ^lock critical: [self ensureAccounts. self emailIn: nick] ]
+  email: mail for: nick [
+    (ChatServer validEmail: mail) ifFalse: [^ChatError signal: 'invalid email: ' , mail printString].
+    lock critical: [| a |
+      self ensureAccounts.
+      a := accounts at: nick ifAbsent: [ChatError signal: 'no account: ' , nick].
+      accounts at: nick put: (Array with: (a at: 1) with: (a at: 2) with: (a at: 3) with: mail).
+      self saveAccount: nick]
+  ]
+  "nouveau mot de passe choisi par l'administrateur (les connexions ouvertes restent)"
+  resetPassword: password for: nick [
+    password size < 4 ifTrue: [^ChatError signal: 'password too short'].
+    lock critical: [
+      self ensureAccounts.
+      (accounts includesKey: nick) ifFalse: [ChatError signal: 'no account: ' , nick].
+      self setPassword: password for: nick]
+  ]
+  "compte retiré ; ses connexions sont fermées"
+  removeAccount: nick [
+    lock critical: [self ensureAccounts. accounts removeKey: nick ifAbsent: [nil]. self saveAccount: nick].
+    self disconnect: nick
+  ]
+  "ferme toutes les connexions de nick ; rend leur nombre"
+  disconnect: nick [
+    | l |
+    l := lock critical: [(sessions at: nick ifAbsent: [#()]) copy].
+    l do: [:ses | ses close].
+    ^l size
+  ]
+  "comptes : #(pseudo courriel en-ligne) triés par pseudo"
+  accountInfos [
+    ^lock critical: [
+      self ensureAccounts.
+      accounts keys asArray sort collect: [:k | {k. self emailIn: k. sessions includesKey: k}]]
+  ]
   "(sous verrou)"
   saveAccount: nick [
     | a |
@@ -292,13 +394,16 @@ Object subclass: ChatServer [
       ^Fs append: (self path: 'accounts') with: (self accountLine: nick account: a)].
     store account: nick put: (accounts at: nick ifAbsent: [nil])
   ]
+  "pseudo itérations sel haché [courriel]"
   accountLine: k account: a [
     | s |
     s := WriteStream on: String new.
-    s nextPutAll: k; space; print: (a at: 1); space; nextPutAll: (a at: 2); space; nextPutAll: (a at: 3); nl.
+    s nextPutAll: k; space; print: (a at: 1); space; nextPutAll: (a at: 2); space; nextPutAll: (a at: 3).
+    (a size >= 4 and: [(a at: 4) notEmpty]) ifTrue: [s space; nextPutAll: (a at: 4)].
+    s nl.
     ^s contents
   ]
-  accountNames [ ^lock critical: [accounts keys asArray sort] ]
+  accountNames [ ^lock critical: [self ensureAccounts. accounts keys asArray sort] ]
   checkPassword: password for: nick [
     | a |
     a := accounts at: nick ifAbsent: [nil].
@@ -311,12 +416,15 @@ Object subclass: ChatServer [
     accounts keysAndValuesDo: [:k :a | s nextPutAll: (self accountLine: k account: a)].
     Fs write: (self path: 'accounts') with: s contents
   ]
+  "(sous verrou, une fois : ensureAccounts)"
   loadAccounts [
     self openStore isNil ifFalse: [^store accounts keysAndValuesDo: [:k :a | accounts at: k put: a]].
     (Fs exists: (self path: 'accounts')) ifFalse: [^self].
     (Fs read: (self path: 'accounts')) splitLines do: [:l | | w |
       w := l substrings.
-      w size = 4 ifTrue: [accounts at: (w at: 1) put: (Array with: (w at: 2) asInteger with: (w at: 3) with: (w at: 4))]]
+      (w size between: 4 and: 5) ifTrue: [
+        accounts at: (w at: 1) put: (Array with: (w at: 2) asInteger with: (w at: 3) with: (w at: 4)
+          with: (w size = 5 ifTrue: [w at: 5] ifFalse: ['']))]]
   ]
   "--- canaux : nom -> #(sujet membres) ; membres toujours triés (SortedCollection : pas de tri
    de toute la liste à chaque connexion)"
@@ -598,7 +706,7 @@ Object subclass: ChatServer [
   start [
     | cert |
     self path: 'log'.
-    lock critical: [self loadAccounts. self loadChannels. self loadLog].
+    lock critical: [self ensureAccounts. self loadChannels. self loadLog].
     loaded := true.
     (self channel: 'general') isNil ifTrue: [self ensureChannel: 'general'. self saveChannels].
     tls ifTrue: [

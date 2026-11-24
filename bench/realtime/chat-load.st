@@ -1,5 +1,5 @@
 "Générateur de charge pour le serveur de discussion (bench/realtime/chat.sh le lance contre un
- serveur st examples/chat-server.st dans un autre processus). Temps réels (Delay millisecondClock).
+ serveur st --chat-server dans un autre processus). Temps réels (Delay millisecondClock).
  Les clients sont des connexions brutes (pas de ChatClient) : les « muets » vident leur socket sans
  décoder, l'« observateur » décode tout et mesure la latence (le texte porte l'heure d'envoi).
  Variables : BENCH_PORT, BENCH_PIN (empreinte : TLS), BENCH_SCENARIO (connect fanout channels dms

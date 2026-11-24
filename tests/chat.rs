@@ -1,5 +1,5 @@
 //! Discussion de bout en bout avec le vrai réseau : un serveur `st` sans interface
-//! (examples/chat-server.st, TLS réel, certificat créé au démarrage) et des clients `st` (scripts)
+//! (st --chat-server, TLS réel, certificat créé au démarrage) et des clients `st` (scripts)
 //! sur 127.0.0.1 ; épinglage de l'empreinte, comptes, messages.
 
 use std::path::{Path, PathBuf};
@@ -30,7 +30,7 @@ fn tempdir(name: &str) -> PathBuf {
 fn start_server(home: &Path) -> (Server, u16, String) {
     let dir = home.join("srv");
     let child = Command::new(st())
-        .args(["--no-extensions", "examples/chat-server.st"])
+        .args(["--no-extensions", "--chat-server"])
         .env("HOME", home)
         .env("ST_CHAT_DIR", &dir)
         .env("ST_CHAT_HOST", "127.0.0.1")

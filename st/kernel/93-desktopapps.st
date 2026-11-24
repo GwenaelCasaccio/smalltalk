@@ -671,12 +671,22 @@ Application subclass: LauncherApp [
   list [ ^list ]
   info [ ^info ]
   activated [ list isNil ifFalse: [self refresh] ]
+  "applications qui contiennent tous les mots tapés (nom, catégorie, description) : d'abord celles
+   dont le nom commence par le premier mot, puis celles dont le nom contient tous les mots, puis les
+   autres ; dans l'ordre d'inscription au sein de chaque groupe"
   descriptors [
-    | words |
+    | words found rank |
     words := input text asLowercase substrings.
-    ^(Application registry reject: [:d | d name = self appName]) select: [:d | | t |
+    found := (Application registry reject: [:d | d name = self appName]) select: [:d | | t |
       t := (d name , ' ' , d category , ' ' , d description) asLowercase.
-      words allSatisfy: [:w | (t indexOfSubstring: w) > 0]]
+      words allSatisfy: [:w | (t indexOfSubstring: w) > 0]].
+    words isEmpty ifTrue: [^found].
+    rank := [:d | | n |
+      n := d name asLowercase.
+      (n startsWith: words first)
+        ifTrue: [0]
+        ifFalse: [(words allSatisfy: [:w | (n indexOfSubstring: w) > 0]) ifTrue: [1] ifFalse: [2]]].
+    ^found asArray sort: [:a :b | (rank value: a) <= (rank value: b)]
   ]
   runningFor: aDescriptor [
     ^desktop applications detect: [:a | a class == aDescriptor appClass and: [a ~~ self]] ifNone: [nil]

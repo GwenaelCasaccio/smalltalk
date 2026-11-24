@@ -441,7 +441,7 @@ Au premier lancement de l'outil, sans aucune base et avec des plans dans le rép
 
 ## Discussion
 
-**Présentation** : le client du serveur de discussion du projet (canaux, messages directs, fils, réactions, modification et suppression de ses messages, présence), sur TLS avec épinglage du certificat. Le serveur se lance avec `st examples/chat-server.st` (voir le README).
+**Présentation** : le client du serveur de discussion du projet (canaux, messages directs, fils, réactions, modification et suppression de ses messages, présence), sur TLS avec épinglage du certificat. Le serveur se pilote depuis l'application « Forum (serveur de discussion) » (ci-dessous) ou se lance sans interface avec `st --chat-server` (voir le README).
 
 **Ouvrir** : menu (D) ou `chat` dans un shell. L'outil demande le serveur, le port, le pseudo et le mot de passe (saisie masquée). À la première connexion, il demande aussi de confirmer l'empreinte du serveur.
 
@@ -460,6 +460,22 @@ Au premier lancement de l'outil, sans aucune base et avec des plans dans le rép
 - Un serveur dont l'empreinte a changé est refusé.
 - Pas de pièces jointes.
 - Le serveur limite le débit à 30 requêtes par 10 s.
+
+## Forum (serveur de discussion)
+
+**Présentation** : le serveur de la discussion, dans ce système : le démarrer, l'arrêter, le régler, et gérer ses utilisateurs (login, mot de passe, courriel).
+
+**Ouvrir** : menu (F), ou le lanceur (Alt-L). Une seule instance.
+
+**Utilisation** :
+
+- En haut : état (adresse et port, TLS), **empreinte** du certificat à donner aux utilisateurs (leur client la demande à la première connexion), répertoire, nombre d'utilisateurs et d'utilisateurs en ligne (relu chaque seconde).
+- Menu **Serveur** : Démarrer, Arrêter, Réglages… (serveur arrêté : répertoire, adresse, port, TLS, inscription libre, base objet, débit par 10 s (0 : sans limite), itérations PBKDF2, messages gardés en mémoire ; gardés dans `~/.st/chat/server`), Relire (Ctrl-R).
+- Tableau des **utilisateurs** (login, ● en ligne, courriel), menu **Utilisateurs** ou lettres quand le tableau a le focus : **n** nouvel utilisateur (login en minuscules, chiffres, `-` `_` ; mot de passe masqué, 4 caractères au moins ; courriel facultatif), **m** (ou Entrée) changer le courriel, **p** changer le mot de passe (les connexions ouvertes restent), **k** déconnecter, **d** / Suppr supprimer (confirmation ; ses connexions sont fermées).
+- Les comptes se gèrent aussi serveur arrêté (fichier `accounts` du répertoire, ou la base objet).
+- Fermer l'application (ou quitter le bureau) pendant que le serveur tourne demande confirmation, puis l'arrête.
+
+**Limites** : le serveur tourne dans ce processus `st` (il s'arrête avec lui) ; pour un serveur permanent, `st --chat-server`. Le courriel n'est vu que par l'administrateur (pas d'envoi de courriel).
 
 ## Objets (base)
 

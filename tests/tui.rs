@@ -1055,6 +1055,36 @@ fn chat_from_a_desktop_shell() {
 }
 
 #[test]
+fn the_chat_server_application_manages_users() {
+    // Forum (serveur de discussion) depuis le menu (F) : n ouvre le formulaire d'un utilisateur
+    // (login, mot de passe masqué, courriel), Entrée le crée ; Démarrer par le menu Serveur (F9)
+    let mut vm = make_vm(&[Step::Gui], tool('F'), 110, 30);
+    let mut keys = typed("n");
+    keys.extend(typed("alice"));
+    keys.push(KEY_TAB);
+    keys.extend(typed("secret1"));
+    keys.push(KEY_TAB);
+    keys.extend(typed("alice@example.org"));
+    keys.push(KEY_ENTER);
+    vm.feed_keys_at(20_000_000, keys);
+    let mut ev = vec![alt('x')];
+    ev.extend(typed("Démarrer"));
+    ev.push(KEY_ENTER);
+    vm.feed_keys_at(30_000_000, ev);
+    vm.feed_keys_at(40_000_000, [ctrl('q')]);
+    vm.feed_keys_at(45_000_000, typed("o"));
+    vm.feed_keys_at(46_000_000, [KEY_ENTER]);
+    vm.run().unwrap();
+    let mut t = Term::new(110, 30);
+    t.feed(&vm.text());
+    let s = show(&t.last_alt.unwrap());
+    assert!(s.contains("Forum (serveur de discussion)"), "{s}");
+    assert!(s.contains("alice") && s.contains("alice@example.org"), "{s}");
+    assert!(s.contains("État : en marche"), "{s}");
+    assert!(!String::from_utf8_lossy(&vm.text()).contains("secret1"), "mot de passe affiché");
+}
+
+#[test]
 fn chat_without_a_server_does_not_freeze_the_desktop() {
     // la discussion lancée depuis le menu ≡ (rappels des invites dans le compositeur) ou depuis le
     // lanceur (qui se ferme aussitôt) : après le mot de passe la fenêtre s'ouvre, la connexion est

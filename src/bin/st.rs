@@ -31,6 +31,11 @@ Charge le noyau Smalltalk (st/kernel/*.st) puis les FILE dans l'ordre, et exécu
                  profil du code Smalltalk (Profiler) pendant le chargement des FILE, écrit au
                  format callgrind (KCachegrind, callgrind_annotate) avec les sources des méthodes
                  dans FICHIER.sources/ ; ST_PROFILE_PERIOD = période (instructions, 10000)
+  --chat-server  après les FILE, serveur de discussion sans interface (ne rend pas la main) ;
+                 réglages par les variables ST_CHAT_DIR, ST_CHAT_HOST, ST_CHAT_PORT, ST_CHAT_OPEN,
+                 ST_CHAT_ACCOUNTS, ST_CHAT_PLAIN, ST_CHAT_DB, ST_CHAT_RATE, ST_CHAT_ITER,
+                 ST_CHAT_KEEP (voir ChatServer class>>runFromEnvironment) ; avec une interface :
+                 l'application « Forum (serveur de discussion) » du bureau
   --test         après les FILE, lance les tests (sous-classes de TestCase) qu'ils définissent
                  et les scénarios des FILE .feature (Gherkin, étapes définies par les FILE .st :
                  sous-classes de StepDefinitions) ; sans FILE : tous les tests du système ;
@@ -157,6 +162,7 @@ fn run() -> Result<ExitCode, String> {
     let mut no_jit = false;
     let mut st_jit: Option<u64> = None;
     let mut test = false;
+    let mut chat_server = false;
     let mut test_filter: Option<String> = None;
     let mut junit: Option<String> = None;
     let mut args = std::env::args().skip(1);
@@ -206,6 +212,7 @@ fn run() -> Result<ExitCode, String> {
             }
             "--rebuild-image" => rebuild_image = true,
             "--test" => test = true,
+            "--chat-server" => chat_server = true,
             "--test-filter" => test_filter = Some(args.next().ok_or("--test-filter expects a pattern")?),
             "--junit" => junit = Some(args.next().ok_or("--junit expects a file")?),
             "--profile" => profile = true,
@@ -222,7 +229,7 @@ fn run() -> Result<ExitCode, String> {
             f => files.push(f.to_string()),
         }
     }
-    if files.is_empty() && !interactive && !test {
+    if files.is_empty() && !interactive && !test && !chat_server {
         return Err(USAGE.to_string());
     }
     let runtime: Vec<(String, String)> = RUNTIME.iter().map(|(n, s)| (format!("st/{n}"), s.to_string())).collect();
@@ -343,6 +350,10 @@ fn run() -> Result<ExitCode, String> {
             opt(&junit, true),
             features.join(". ")
         ));
+    }
+    // serveur de discussion sans interface : après les fichiers (qui peuvent le préparer)
+    if chat_server {
+        file_texts.push("Eval [ ChatServer runFromEnvironment ]\n".to_string());
     }
     let late = sources.len() - kernel.len() + file_texts.len();
     let mode = if gui {

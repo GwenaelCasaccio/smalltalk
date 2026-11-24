@@ -1,0 +1,53 @@
+false
+'Nombre invalide : port'
+nil
+true
+(#directory '/forum' #host '127.0.0.1' #port 7810 )
+nil
+nil
+'account exists: alice'
+'password too short'
+'invalid email: 'pas une adresse''
+'invalid nick: 'Carol''
+(('alice' 'alice@example.org' false ) ('bob' '' false ) )
+OrderedCollection (('alice' 5 'alice@example.org' ) ('bob' 4 nil ) )
+true
+(true true false false false false )
+true
+'Serveur démarré sur le port 7810'
+true
+'alice'
+true
+(('alice' 'alice@example.org' true ) ('bob' '' false ) )
+OrderedCollection ('État :' 'Empreinte :' 'Répertoire :' 'Utilisateurs :' 'n nouveau · m courriel · p mot de passe · d supprimer · k déconnecter' )
+'État : en marche — 127.0.0.1:7810 (TLS)'
+'Utilisateurs : 2 · en ligne : 1 · inscription libre : non'
+nil
+'invalid email: 'non''
+'no account: zoe'
+'alice@autre.org'
+nil
+'password too short'
+'bad nick or password'
+'bob'
+'alice : 1 connexion(s) fermée(s)'
+true
+true
+(('alice' 'alice@autre.org' false ) )
+false
+'Serveur arrêté'
+'État : arrêté — 127.0.0.1:7810'
+'alice'
+'alice@autre.org'
+'bad nick or password'
+'Utilisateur créé : dave'
+(('alice' 'alice@autre.org' true ) ('dave' 'dave@exemple.fr' false ) )
+true
+false
+false
+nil
+nil
+'État : en marche — 127.0.0.1:7811 (sans TLS)'
+'Répertoire : /forumdb (base objet)'
+false
+(('eve' 'eve@base.org' false ) )

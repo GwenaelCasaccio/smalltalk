@@ -273,8 +273,13 @@ db transaction: [db at: #compteur put: 1].
 
 Une discussion façon Slack (canaux, messages directs, fils, réactions, modification et suppression, présence, historique), entièrement en Smalltalk, sur un protocole binaire maison (ni HTTP ni JSON). Elle passe par TLS avec épinglage du certificat, et les mots de passe sont stockés côté serveur (PBKDF2).
 
+Le serveur se pilote depuis le bureau, ou se lance sans interface :
+
+- **Bureau** : application **Forum (serveur de discussion)** (menu F). On y démarre et arrête le serveur, on règle répertoire, adresse, port, TLS, inscription libre, base objet, débit, itérations PBKDF2 et messages gardés. On y voit l'empreinte du certificat à donner aux utilisateurs. On y gère aussi les **utilisateurs** (login, mot de passe, courriel) : création, changement du courriel ou du mot de passe, suppression, déconnexion, avec qui est en ligne. Les comptes se gèrent aussi quand le serveur est arrêté. Les réglages sont gardés dans `~/.st/chat/server`.
+- **Sans interface** :
+
 ```sh
-ST_CHAT_ACCOUNTS='alice:secret1 bob:secret2' st examples/chat-server.st
+ST_CHAT_ACCOUNTS='alice:secret1 bob:secret2' st --chat-server
 ```
 
 | Variable | Rôle | Défaut |
@@ -285,6 +290,10 @@ ST_CHAT_ACCOUNTS='alice:secret1 bob:secret2' st examples/chat-server.st
 | `ST_CHAT_OPEN` | `1` : inscription libre | `0` |
 | `ST_CHAT_ACCOUNTS` | comptes à créer s'ils manquent | — |
 | `ST_CHAT_PLAIN` | `1` : sans TLS | `0` |
+| `ST_CHAT_DB` | `1` : données dans une base objet | `0` |
+| `ST_CHAT_RATE` | requêtes par connexion et par 10 s (0 : sans limite) | `30` |
+| `ST_CHAT_ITER` | itérations PBKDF2 des mots de passe | `100000` |
+| `ST_CHAT_KEEP` | messages gardés en mémoire par conversation | `1000` |
 
 Au démarrage, le fichier `ready` du répertoire contient « port empreinte ». Côté client, il suffit de taper `chat` dans un shell du bureau ou de choisir « Discussion » dans le menu. À la première connexion, le client demande de confirmer l'empreinte du serveur, puis la retient.
 
@@ -393,7 +402,6 @@ src/bin/        CLI lisp et st
 st/*.lisp       runtime Smalltalk (objets, GC, bytecodes, interpréteur, primitives, parser,
                 générateur de code, chargeur, ordonnanceur, conteneurs…)
 st/kernel/*.st  noyau Smalltalk et outils du bureau, chargés par ordre alphabétique
-examples/       serveur de discussion
 bench/          bancs d'essai et référence
 tests/          tests d'intégration
 build.rs        embarque st/*.lisp et st/kernel/*.st dans le binaire st
