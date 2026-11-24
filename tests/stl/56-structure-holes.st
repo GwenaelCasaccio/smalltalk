@@ -1,0 +1,86 @@
+"Plan des vats légers, étape 0 : inventaire des trous de la structure du runtime. Chaque attaque
+ tourne dans un conteneur neuf (copie du système : une corruption y reste contenue) et rend son
+ issue — valeur, erreur ordinaire, refus, mort du conteneur, délai dépassé — puis l'état du tas
+ (heap-verify : 0 = cohérent). Ce fichier fixe l'état actuel : quand un trou sera bouché
+ (étapes 1, 2 et 5), sa ligne deviendra un refus et la sortie attendue changera.
+ Opcodes utilisés : 4 PUSH_LIT, 6 PUSH_IVAR, 10 STORE_IVAR, 17 RETURN_TOP."
+Eval [
+  | attack prelude |
+  "classes d'essai : trois variables d'instance, des méthodes qui les lisent et les écrivent"
+  prelude := 'Object subclass: #AtkA instanceVariableNames: ''a b c'' classVariableNames: '''' poolDictionaries: '''' category: ''Atk''.
+    AtkA compile: ''c: x [ c := x ]''. AtkA compile: ''c [ ^c ]''. AtkA compile: ''foo [ ^42 ]''. AtkA compile: ''tr [ ^Transcript ]''. '.
+  attack := [:label :code | | w r hv |
+    w := VmWorld new.
+    w evaluate: prelude.
+    r := [(w evaluate: code timeoutMs: 5000) printString] on: Error do: [:e | 'erreur : ' , e messageText].
+    r size > 70 ifTrue: [r := (r copyFrom: 1 to: 70) , '…'].
+    hv := w isAlive
+      ifTrue: [[ | v | v := w evaluate: 'Lisp evaluate: ''(heap-verify)''' timeoutMs: 5000. v = 0 ifTrue: ['cohérent'] ifFalse: ['INCOHÉRENT (heap-verify ≠ 0)']] on: Error do: [:e | 'erreur : ' , e messageText]]
+      ifFalse: ['(conteneur mort : ' , (w deathReason ifNil: ['détruit']) , ')'].
+    w isAlive ifTrue: [w kill].
+    (label , ' → ' , r , ' ; tas : ' , hv) displayNl.
+    "bloqué : toute la VM (boucle dans le runtime, sans fenêtre d'interruption), ou seulement le
+     processus qui attaque ? (l'attaque dans un processus de basse priorité, le principal attend 200 ms)"
+    (r startsWith: 'erreur : temps dépassé') ifTrue: [ | w2 r2 |
+      w2 := VmWorld new.
+      w2 evaluate: prelude.
+      r2 := [w2 evaluate: '[' , code , '] forkAt: 2. (Delay forMilliseconds: 200) wait. #autresProcessusVivants' timeoutMs: 5000]
+        on: Error do: [:e | #toutLeConteneurBloque].
+      w2 isAlive ifTrue: [w2 kill].
+      ('    bloqué : ' , r2) displayNl]].
+  'référence : classe d''essai saine' displayNl.
+  attack value: '0 témoin' value: '| o | o := AtkA new. o c: 3. o c'.
+
+  '--- A. primitive réflexive instVarAt:put: (prim 145) sur un objet du runtime' displayNl.
+  attack value: 'A1 classe : taille des instances (cls-fixed) à 0 ; écrire c écrit dans l''objet voisin'
+    value: '| o p | AtkA instVarAt: 4 put: 0. o := AtkA new. p := Array new: 1. o c: 7. {o c. p first}'.
+  attack value: 'A2 classe : dictionnaire de méthodes remplacé par 42'
+    value: 'AtkA instVarAt: 2 put: 42. AtkA new foo'.
+  attack value: 'A3 classe : superclasse = elle-même (recherche sans fin)'
+    value: 'AtkA instVarAt: 1 put: AtkA. AtkA new zork'.
+  attack value: 'A4 Character : $a value remplacé par une chaîne (caractère partagé)'
+    value: '$a instVarAt: 1 put: ''pas un entier''. (''abc'' at: 1) value + 1'.
+  attack value: 'A5 CompiledMethod : bytecodes remplacés par un entier'
+    value: '(AtkA compiledMethodAt: #foo) instVarAt: 5 put: 3. AtkA new foo'.
+  attack value: 'A6 Context : pc d''un processus en attente mis à 99999'
+    value: '| s p | s := Semaphore new. p := [s wait. 1 + 1] fork. Processor yield. (p instVarAt: 1) instVarAt: 2 put: 99999. s signal. Processor yield. #fini'.
+  attack value: 'A7 Process : priorité remplacée par une chaîne'
+    value: '| s p | s := Semaphore new. p := [s wait. 1 + 1] fork. Processor yield. p instVarAt: 2 put: ''x''. s signal. Processor yield. #fini'.
+  attack value: 'A8 Semaphore : compteur remplacé par une chaîne'
+    value: '| s | s := Semaphore new. s instVarAt: 1 put: ''x''. s signal. #fini'.
+
+  attack value: 'A9 classe du runtime : variable ajoutée sans migrer les instances (prim 77)'
+    value: 'Character primAddInstVarNames: ''atk''. Character compile: ''atk [ ^atk ]''. Character compile: ''atk: v [ atk := v ]''. $a atk: 7. {$a atk. $b value}'.
+
+  '--- B. écriture par nom (STORE_IVAR) dans une extension d''une classe du runtime' displayNl.
+  attack value: 'B1 CompiledMethod extend : bytecodes := 3'
+    value: 'CompiledMethod compile: ''atkBytes: b [ bytecodes := b ]''. (AtkA compiledMethodAt: #foo) atkBytes: 3. AtkA new foo'.
+  attack value: 'B2 Character extend : value := nil'
+    value: 'Character compile: ''atkValue: v [ value := v ]''. $b atkValue: nil. {$b value. (''abc'' at: 2) value}'.
+  attack value: 'B3 Context extend : sender := 3 (contexte courant)'
+    value: 'Context compile: ''atkSender: s [ sender := s ]''. [:x | x] value: 1. self primContext atkSender: 3. #fini'.
+
+  '--- C. bytecodes et méthodes forgés (non vérifiés)' displayNl.
+  attack value: 'C1 méthode vide (CompiledMethod new) installée par primInstall:selector:'
+    value: 'AtkA primInstall: CompiledMethod new selector: #foo. AtkA new foo'.
+  attack value: 'C2 bytecodes modifiés en place : PUSH_LIT 200 (littéral hors du tableau)'
+    value: '| b | b := (AtkA compiledMethodAt: #foo) instVarAt: 5. b at: 1 put: 4; at: 2 put: 200; at: 3 put: 17. AtkA new foo. #luSansErreur'.
+  attack value: 'C3 bytecodes forgés : PUSH_IVAR 50 sur un objet sans champ'
+    value: '| m | m := AtkA compiledMethodAt: #foo. m instVarAt: 5 put: (ByteArray new: 3). (m instVarAt: 5) at: 1 put: 6; at: 2 put: 50; at: 3 put: 17. Object new perform: #yourself. AtkA new foo'.
+  attack value: 'C4 bytecodes forgés : STORE_IVAR 50 (écrit après la fin de l''objet)'
+    value: '| m | m := AtkA compiledMethodAt: #foo. m instVarAt: 5 put: (ByteArray new: 4). (m instVarAt: 5) at: 1 put: 0; at: 2 put: 10; at: 3 put: 50; at: 4 put: 17. AtkA new foo. #fini'.
+  attack value: 'C5 littéral d''une globale remplacé par 3 (PUSH_GLOBAL lit le champ 2 de 3)'
+    value: '(AtkA compiledMethodAt: #tr) literals at: 1 put: 3. AtkA new tr'.
+
+  '--- D. structure faussée sans erreur' displayNl.
+  attack value: 'D1 Symbol : octets d''un symbole changés (#size devient #zize)'
+    value: '#size basicAt: 1 put: 122. {#(1 2) size. ''size'' asSymbol == #size. #size printString}'.
+
+  '--- E. déjà refusé (garde-fous existants)' displayNl.
+  attack value: 'E1 becomeForward: d''une classe'
+    value: 'AtkA becomeForward: Object new'.
+  attack value: 'E2 become: avec un contexte'
+    value: '(Array with: self primContext) elementsExchangeIdentityWith: (Array with: Object new)'.
+  attack value: 'E3 basicAt:put: hors des bornes'
+    value: '(Array new: 2) basicAt: 3 put: 1'
+]
