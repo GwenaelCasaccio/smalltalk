@@ -199,8 +199,9 @@ FileEntry extend [
         (d isEmpty or: [d = path]) ifFalse: [tool runCommand: 'cp from: ' , q , ' to: ' , d quotedLiteral]]];
       add: 'Propriétés' -> [tool runCommand: 'stat file: ' , q];
       add: 'Inspecter' -> [tool inspect: self];
-      add: 'Supprimer…' -> [tool confirm: 'Supprimer ' , path , (isDir ifTrue: [' et son contenu ?'] ifFalse: [' ?']) then: [:ok |
-        ok ifTrue: [tool runCommand: (isDir ifTrue: ['rm tree: '] ifFalse: ['rm path: ']) , q]]].
+      add: 'Mettre à la corbeille' -> [tool runCommand: 'rm path: ' , q];
+      add: 'Supprimer définitivement…' -> [tool confirm: 'Supprimer définitivement ' , path , (isDir ifTrue: [' et son contenu ?'] ifFalse: [' ?']) then: [:ok |
+        ok ifTrue: [tool runCommand: 'rm forever: ' , q]]].
     ^r asArray
   ]
   "OSC 8 : le nom devient un lien file:// cliquable dans le terminal (REPL)"

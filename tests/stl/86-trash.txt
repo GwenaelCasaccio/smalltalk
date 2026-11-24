@@ -1,0 +1,62 @@
+'a.txt'
+false
+'/home/.local/share/Trash'
+('a.txt' )
+[Trash Info]
+Path=/w/a.txt
+DeletionDate=2026-11-11T09:00:00
+
+'un'
+('a 2.txt' 'a 3.txt' 'a.txt' )
+'d'
+2
+'Path=/w/mon%20fichier%20%C3%A9.txt'
+'f'
+('a 2.txt' 'a 3.txt' 'a.txt' 'd' 'lien' 'mon fichier é.txt' )
+'/w/mon fichier é.txt'
+'a 2.txt  ← /w/a.txt  (2026-11-11 09:00:00)'
+'/w/d'
+'f'
+false
+'/w/mon fichier é.txt'
+'accent'
+/w/a.txt: File exists
+absent: No such file or directory
+'/w/x/g'
+'g'
+/home/.local/share/Trash: Invalid argument
+/home/.local/share/Trash/files/lien: Invalid argument
+/home/.local: Invalid argument
+/: Invalid argument
+/nope: No such file or directory
+4
+OrderedCollection ()
+()
+'/home/data/Trash'
+true
+'/w/e'
+false
+OrderedCollection ('/w/k1.log' '/w/k2.log' )
+OrderedCollection ('/w/a.txt' )
+('x' 448 's/x' 2 )
+'/home/.Trash'
+('m 2.txt' 'm.txt' )
+2
+('m 2.txt'->'/w/m.txt' 'm.txt'->'/w/m.txt' )
+'/w/m.txt'
+'m2'
+1
+1
+false
+  rm path: p           move a file or directory to the trash (Linux: freedesktop trash,
+                      seen by the file managers; macOS: ~/.Trash)
+  rm tree: p          same (kept for compatibility)
+  rm matching: glob   move the files matching a pattern to the trash
+  rm forever: p       remove for good (a directory with its contents)
+  rm foreverMatching: glob   remove for good the files matching a pattern
+  see also: trash (contents, restore:, empty)
+  trash               contents of the trash, most recent first (name ← original path (date))
+  trash restore: name  put back an item (by its name in the trash, or its original path)
+  trash empty          empty the trash for good; answers the number of items removed
+  trash put: path      move to the trash (same as rm path:)
+  trash where          the trash directory

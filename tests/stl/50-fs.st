@@ -27,7 +27,10 @@ world'.
   sh status printNl.
   [ls of: '/nope'] on: FileError do: [:e | e messageText displayNl. e code printNl].
   [cp from: '/w' to: '/w/x'] on: FileError do: [:e | e messageText displayNl].
-  [rm path: '/w'] on: FileError do: [:e | e messageText displayNl].
+  "rm met à la corbeille, même un répertoire non vide ; rm forever: supprime pour de bon"
+  (rm path: '/w') printNl.
+  (Fs exists: '/w') printNl.
+  [rm forever: '/nope'] on: FileError do: [:e | e messageText displayNl].
 ]
 Eval [
   ls help displayNl.

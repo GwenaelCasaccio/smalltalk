@@ -1,0 +1,278 @@
+"Corbeille : rm (path: tree: matching:) y met les fichiers au lieu de les supprimer ; rm forever:
+ supprime pour de bon. Commande trash : contenu, restore:, empty.
+ Linux (et autres Unix) : spécification freedesktop.org (celle de Nautilus, Dolphin, gio trash) —
+ $XDG_DATA_HOME/Trash (sinon ~/.local/share/Trash), fichier dans files/NOM et sa description dans
+ info/NOM.trashinfo ([Trash Info], Path= chemin absolu encodé en %XX, DeletionDate= heure locale
+ AAAA-MM-JJTHH:MM:SS) écrite avant le déplacement, NOM rendu unique (« nom 2.ext ») ; les
+ gestionnaires de fichiers voient donc ces fichiers et savent les restaurer.
+ macOS : ~/.Trash (le Finder les montre) ; le chemin d'origine est noté dans ~/.st/trash-macos
+ (nom, chemin, date par ligne) pour trash restore: (le « Remettre » du Finder ne les connaît pas).
+ Un fichier sur un autre système de fichiers que la corbeille (rename : EXDEV) est copié (liens,
+ droits gardés) puis supprimé."
+Object subclass: TrashItem [
+  | name path date |
+  TrashItem class >> name: n path: p date: d [ ^self new setName: n path: p date: d ]
+  setName: n path: p date: d [ name := n. path := p. date := d ]
+  "nom dans la corbeille"
+  name [ ^name ]
+  "chemin d'origine (nil s'il n'est pas connu)"
+  path [ ^path ]
+  "date de la mise à la corbeille, AAAA-MM-JJTHH:MM:SS (heure locale ; nil si inconnue)"
+  date [ ^date ]
+  trashPath [ ^Fs join: Trash filesDir with: name ]
+  printOn: aStream [
+    aStream nextPutAll: name.
+    path isNil ifFalse: [aStream nextPutAll: '  ← '; nextPutAll: path].
+    date isNil ifFalse: [| d | d := date copy. 1 to: d size do: [:i | (d at: i) = $T ifTrue: [d at: i put: $ ]]. aStream nextPutAll: '  ('; nextPutAll: d; nextPut: $)]
+  ]
+  shellString [ ^self printString ]
+]
+
+Object subclass: Trash [
+  Style := nil.
+  "#freedesktop ou #mac (détecté : macOS si /System/Library/CoreServices/SystemVersion.plist)"
+  Trash class >> style [ ^Style ifNil: [(Fs exists: '/System/Library/CoreServices/SystemVersion.plist') ifTrue: [#mac] ifFalse: [#freedesktop]] ]
+  "nil : détecté (tests : #mac pour essayer la forme de macOS)"
+  Trash class >> style: aSymbol [ Style := aSymbol ]
+  Trash class >> isMac [ ^self style == #mac ]
+  "répertoire de la corbeille"
+  Trash class >> home [
+    | x |
+    self isMac ifTrue: [^Fs absolute: '~/.Trash'].
+    x := Fs getenv: 'XDG_DATA_HOME'.
+    ^(x isNil or: [x isEmpty or: [(x at: 1) ~= $/]])
+      ifTrue: [Fs absolute: '~/.local/share/Trash']
+      ifFalse: [Fs join: (Fs absolute: x) with: 'Trash']
+  ]
+  Trash class >> filesDir [ ^self isMac ifTrue: [self home] ifFalse: [Fs join: self home with: 'files'] ]
+  Trash class >> infoDir [ ^Fs join: self home with: 'info' ]
+  Trash class >> macIndex [ ^Fs absolute: '~/.st/trash-macos' ]
+  Trash class >> ensureDirs [
+    (Fs exists: self filesDir) ifFalse: [Mkdir new parents: self filesDir].
+    self isMac
+      ifTrue: [(Fs exists: (Fs dirname: self macIndex)) ifFalse: [Mkdir new parents: (Fs dirname: self macIndex)]]
+      ifFalse: [(Fs exists: self infoDir) ifFalse: [Mkdir new parents: self infoDir]]
+  ]
+
+  "--- mettre à la corbeille ; rend le TrashItem"
+  Trash class >> put: aPath [
+    | p name item |
+    p := Fs absolute: aPath.
+    Fs lkind: p.
+    (p = '/' or: [p = self home or: [(self home startsWith: p , '/') or: [p startsWith: self home , '/']]])
+      ifTrue: [^FileError code: 22 path: aPath].
+    self ensureDirs.
+    name := self uniqueName: (Fs basename: p).
+    item := TrashItem name: name path: p date: self now.
+    self isMac
+      ifTrue: [self move: p to: (Fs join: self filesDir with: name). self noteMac: item]
+      ifFalse: [
+        "la description d'abord (spécification) ; retirée si le déplacement échoue"
+        Fs write: (self infoPathOf: name) with: (self infoText: item).
+        [self move: p to: (Fs join: self filesDir with: name)]
+          ifCurtailed: [[Fs unlink: (self infoPathOf: name)] on: Error do: [:e | nil]]].
+    ^item
+  ]
+  "déplace ; sur un autre système de fichiers (EXDEV 18) : copie puis suppression"
+  Trash class >> move: from to: to [
+    [Fs rename: from to: to] on: FileError do: [:e |
+      e code = 18 ifFalse: [^e pass].
+      self copyTree: from to: to.
+      Rm new forever: from]
+  ]
+  "copie d'un arbre en gardant liens symboliques et droits"
+  Trash class >> copyTree: from to: to [
+    | k |
+    k := Fs lkind: from.
+    k = 2 ifTrue: [^Fs symlink: (Fs readlink: from) at: to].
+    k = 1 ifTrue: [
+      Fs mkdir: to.
+      (Fs names: from) do: [:n | self copyTree: (Fs join: from with: n) to: (Fs join: to with: n)].
+      ^[Fs chmod: to to: (Fs mode: from)] on: Error do: [:e | nil]].
+    Fs write: to with: (Fs read: from).
+    [Fs chmod: to to: (Fs mode: from)] on: Error do: [:e | nil]
+  ]
+  "nom libre dans la corbeille : nom, puis « nom 2.ext », « nom 3.ext »…"
+  Trash class >> uniqueName: aName [
+    | stem ext i n |
+    i := aName size.
+    [i > 1 and: [(aName at: i) ~= $.]] whileTrue: [i := i - 1].
+    i > 1 ifTrue: [stem := aName copyFrom: 1 to: i - 1. ext := aName copyFrom: i to: aName size]
+      ifFalse: [stem := aName. ext := ''].
+    n := aName.
+    i := 1.
+    [self isTaken: n] whileTrue: [i := i + 1. n := stem , ' ' , i printString , ext].
+    ^n
+  ]
+  Trash class >> isTaken: aName [
+    (Fs lexists: (Fs join: self filesDir with: aName)) ifTrue: [^true].
+    ^self isMac not and: [Fs exists: (self infoPathOf: aName)]
+  ]
+  Trash class >> infoPathOf: aName [ ^Fs join: self infoDir with: aName , '.trashinfo' ]
+  "heure locale AAAA-MM-JJTHH:MM:SS"
+  Trash class >> now [
+    | s t two |
+    s := Fs localSeconds.
+    t := s \\ 86400.
+    two := [:n | n < 10 ifTrue: ['0' , n printString] ifFalse: [n printString]].
+    ^(Date fromDays: s // 86400) isoString , 'T' , (two value: t // 3600) , ':' , (two value: t \\ 3600 // 60) , ':' , (two value: t \\ 60)
+  ]
+  Trash class >> infoText: anItem [
+    | nl |
+    nl := String with: (Character value: 10).
+    ^'[Trash Info]' , nl , 'Path=' , (self encodePath: anItem path) , nl , 'DeletionDate=' , anItem date , nl
+  ]
+  "octets hors de [A-Za-z0-9-._~/] en %XX (RFC 2396, comme le demande la spécification)"
+  Trash class >> encodePath: aString [
+    | w |
+    w := WriteStream on: (String new: aString size).
+    aString do: [:c | | v |
+      v := c value.
+      ((v between: 65 and: 90) or: [(v between: 97 and: 122) or: [(v between: 48 and: 57) or: ['-._~/' includes: c]]])
+        ifTrue: [w nextPut: c]
+        ifFalse: [w nextPut: $%; nextPutAll: ((v printString: 16) size = 1 ifTrue: ['0' , (v printString: 16)] ifFalse: [v printString: 16])]].
+    ^w contents
+  ]
+  Trash class >> decodePath: aString [
+    | w i |
+    w := WriteStream on: (String new: aString size).
+    i := 1.
+    [i <= aString size] whileTrue: [| c v |
+      c := aString at: i.
+      (c = $% and: [i + 2 <= aString size and: [(v := Integer readFrom: (aString copyFrom: i + 1 to: i + 2) radix: 16) notNil]])
+        ifTrue: [w nextPut: (Character value: v). i := i + 3]
+        ifFalse: [w nextPut: c. i := i + 1]].
+    ^w contents
+  ]
+  "macOS : ligne nom TAB chemin TAB date"
+  Trash class >> noteMac: anItem [
+    | t |
+    t := String with: (Character value: 9).
+    [Fs append: self macIndex with: anItem name , t , anItem path , t , anItem date , (String with: (Character value: 10))]
+      on: Error do: [:e | nil]
+  ]
+  Trash class >> macRecords [
+    | d |
+    d := Dictionary new.
+    (Fs exists: self macIndex) ifFalse: [^d].
+    (Fs read: self macIndex) splitLines do: [:l | | f |
+      f := l splitOn: (Character value: 9).
+      f size = 3 ifTrue: [d at: (f at: 1) put: f]].
+    ^d
+  ]
+  Trash class >> saveMacRecords: aDictionary [
+    | w t |
+    t := String with: (Character value: 9).
+    w := WriteStream on: String new.
+    aDictionary do: [:f | w nextPutAll: (f at: 1); nextPutAll: t; nextPutAll: (f at: 2); nextPutAll: t; nextPutAll: (f at: 3); nl].
+    Fs write: self macIndex with: w contents
+  ]
+
+  "--- contenu, restauration, vidage"
+  "TrashItem du plus récent au plus ancien (ceux dont on ignore la date à la fin)"
+  Trash class >> items [
+    | r |
+    (Fs exists: self filesDir) ifFalse: [^#()].
+    r := self isMac ifTrue: [self macItems] ifFalse: [self freedesktopItems].
+    ^r asArray sort: [:a :b | b date isNil or: [a date notNil and: [a date >= b date]]]
+  ]
+  Trash class >> freedesktopItems [
+    | r |
+    r := OrderedCollection new.
+    (Fs exists: self infoDir) ifFalse: [^r].
+    (Fs names: self infoDir) do: [:n |
+      ((n endsWith: '.trashinfo') and: [n size > 10]) ifTrue: [| name path date |
+        name := n copyFrom: 1 to: n size - 10.
+        (Fs lexists: (Fs join: self filesDir with: name)) ifTrue: [
+          [(Fs read: (Fs join: self infoDir with: n)) splitLines do: [:l |
+            (l startsWith: 'Path=') ifTrue: [path := self decodePath: (l copyFrom: 6 to: l size)].
+            (l startsWith: 'DeletionDate=') ifTrue: [date := l copyFrom: 14 to: l size]]] on: Error do: [:e | nil].
+          r add: (TrashItem name: name path: path date: date)]]].
+    ^r
+  ]
+  Trash class >> macItems [
+    | rec |
+    rec := self macRecords.
+    ^((Fs names: self filesDir) reject: [:n | n = '.DS_Store' or: [n = '.localized']]) collect: [:n | | f |
+      f := rec at: n ifAbsent: [nil].
+      TrashItem name: n path: (f ifNotNil: [:x | x at: 2]) date: (f ifNotNil: [:x | x at: 3])]
+  ]
+  "élément de la corbeille par son nom, ou par son chemin d'origine (le plus récent)"
+  Trash class >> itemNamed: aString [
+    | all p |
+    all := self items.
+    (all detect: [:x | x name = aString] ifNone: [nil]) ifNotNil: [:x | ^x].
+    p := Fs absolute: aString.
+    ^all detect: [:x | x path = p] ifNone: [FileError code: 2 path: aString]
+  ]
+  "remet à sa place (rend son chemin) ; refusé si quelque chose y est déjà (EEXIST)"
+  Trash class >> restore: nameOrPath [
+    | item rec |
+    item := self itemNamed: nameOrPath.
+    item path isNil ifTrue: [^RunError signal: 'trash: original place of ' , item name , ' unknown (use the Finder)'].
+    (Fs lexists: item path) ifTrue: [^FileError code: 17 path: item path].
+    (Fs exists: (Fs dirname: item path)) ifFalse: [Mkdir new parents: (Fs dirname: item path)].
+    self move: item trashPath to: item path.
+    self isMac
+      ifTrue: [rec := self macRecords. rec removeKey: item name ifAbsent: [nil]. self saveMacRecords: rec]
+      ifFalse: [[Fs unlink: (self infoPathOf: item name)] on: Error do: [:e | nil]].
+    ^item path
+  ]
+  "vide la corbeille (pour de bon) ; rend le nombre d'éléments supprimés"
+  Trash class >> empty [
+    | n |
+    (Fs exists: self filesDir) ifFalse: [^0].
+    n := 0.
+    ((Fs names: self filesDir) reject: [:x | self isMac and: [x = '.DS_Store' or: [x = '.localized']]]) do: [:x |
+      Rm new forever: (Fs join: self filesDir with: x). n := n + 1].
+    self isMac
+      ifTrue: [(Fs exists: self macIndex) ifTrue: [Fs unlink: self macIndex]]
+      ifFalse: [(Fs exists: self infoDir) ifTrue: [(Fs names: self infoDir) do: [:x | Fs unlink: (Fs join: self infoDir with: x)]]].
+    ^n
+  ]
+]
+
+Fs class extend [
+  "existe, lien symbolique cassé compris"
+  lexists: p [ ^(self sys: 16 a: p b: nil) >= 0 ]
+]
+
+Rm extend [
+  helpText [ ^'rm path: p           move a file or directory to the trash (Linux: freedesktop trash,
+                      seen by the file managers; macOS: ~/.Trash)
+  rm tree: p          same (kept for compatibility)
+  rm matching: glob   move the files matching a pattern to the trash
+  rm forever: p       remove for good (a directory with its contents)
+  rm foreverMatching: glob   remove for good the files matching a pattern
+  see also: trash (contents, restore:, empty)' ]
+  path: p [ Trash put: p. ^p ]
+  tree: p [ Trash put: p. ^p ]
+  "supprime pour de bon (un répertoire avec son contenu ; les liens symboliques ne sont pas suivis)"
+  forever: p [
+    (Fs lkind: p) = 1
+      ifTrue: [(Fs names: p) do: [:n | self forever: (Fs join: p with: n)]. Fs rmdir: p]
+      ifFalse: [Fs unlink: p].
+    ^p
+  ]
+  foreverMatching: glob [
+    | r |
+    r := OrderedCollection new.
+    (Glob expand: glob) do: [:p | self forever: p. r add: p].
+    ^r
+  ]
+]
+
+Command subclass: TrashCommand [
+  helpText [ ^'trash               contents of the trash, most recent first (name ← original path (date))
+  trash restore: name  put back an item (by its name in the trash, or its original path)
+  trash empty          empty the trash for good; answers the number of items removed
+  trash put: path      move to the trash (same as rm path:)
+  trash where          the trash directory' ]
+  value [ ^Trash items asOrderedCollection ]
+  restore: aString [ ^Trash restore: aString ]
+  empty [ ^Trash empty ]
+  put: aPath [ ^Trash put: aPath ]
+  where [ ^Trash home ]
+]
+
+Eval [ Smalltalk at: 'trash' put: TrashCommand new ]

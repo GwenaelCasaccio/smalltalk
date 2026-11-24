@@ -21,7 +21,9 @@ false
 /nope: No such file or directory
 2
 /w: Invalid argument
-/w: Directory not empty
+'/w'
+false
+/nope: No such file or directory
   ls                  entries of the current directory (hidden files excluded)
   ls all              include hidden files
   ls of: path         entries of a directory (or the file itself)

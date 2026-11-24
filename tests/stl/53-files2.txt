@@ -23,7 +23,7 @@ top.st: Not a directory
 13
 '6B'
 total 953.6M
-used  15B
+used  80B
 free  953.6M
 Link(lnk)
 'top.st'

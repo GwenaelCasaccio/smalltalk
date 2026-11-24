@@ -6,9 +6,9 @@ false
 3
 'a.txt'
 OrderedCollection ('a.txt'->'edit file: '/w/a.txt'' 'b.bin'->'open file: '/w/b.bin'' 'code.st'->'edit file: '/w/code.st'' 'lien'->'cd to: '/w/sub'' 'plan.st'->'outline file: '/w/plan.st'' 'sub'->'cd to: '/w/sub'' )
-13
-('Ouvrir (cd)' 'Lister' 'Ouvrir un shell ici' 'Ouvrir dans le gestionnaire de fichiers' 'Rechercher dedans…' 'Taille' 'Insérer le chemin' 'Copier le chemin' 'Renommer…' 'Copier vers…' 'Propriétés' 'Inspecter' 'Supprimer…' )
-('Ouvrir' 'Ouvrir dans l'éditeur' 'Ouvrir avec l'application par défaut' 'Afficher' 'Insérer le chemin' 'Copier le chemin' 'Renommer…' 'Copier vers…' 'Propriétés' 'Inspecter' 'Supprimer…' )
+14
+('Ouvrir (cd)' 'Lister' 'Ouvrir un shell ici' 'Ouvrir dans le gestionnaire de fichiers' 'Rechercher dedans…' 'Taille' 'Insérer le chemin' 'Copier le chemin' 'Renommer…' 'Copier vers…' 'Propriétés' 'Inspecter' 'Mettre à la corbeille' 'Supprimer définitivement…' )
+('Ouvrir' 'Ouvrir dans l'éditeur' 'Ouvrir avec l'application par défaut' 'Afficher' 'Insérer le chemin' 'Copier le chemin' 'Renommer…' 'Copier vers…' 'Propriétés' 'Inspecter' 'Mettre à la corbeille' 'Supprimer définitivement…' )
 true
 '/w/sub'
 6

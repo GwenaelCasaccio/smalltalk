@@ -113,7 +113,11 @@ run line: 'git status'
 run background: 'make'          "→ un Job"
 (Delay forSeconds: 5) wait &    "ligne finie par & : en arrière-plan"
 out show: 3                      "résultat complet du bloc n° 3 ; _3 = l'objet"
+rm path: 'vieux.log'             "à la corbeille (rm forever: pour de bon)"
+trash restore: 'vieux.log'
 ```
+
+`rm` met à la corbeille du système : sous Linux celle de freedesktop (`~/.local/share/Trash`, vue et restaurable par les gestionnaires de fichiers), sous macOS `~/.Trash`. `trash` liste son contenu, `trash restore:` remet un élément à sa place, `trash empty` la vide ; `rm forever:` supprime sans corbeille.
 
 Chaque résultat est un bloc numéroté réutilisable (`_n`). `:help` liste les commandes du shell, `ls help` l'aide d'une commande. Ctrl-C interrompt l'évaluation en cours. Au démarrage, `~/.strc` est évalué ; les classes modifiées sont journalisées dans `~/.st_changes` et rejouées.
 

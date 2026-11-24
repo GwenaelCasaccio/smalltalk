@@ -103,7 +103,7 @@ StepDefinitions subclass: FileSteps [
   afterScenario: aPickle [
     dir isNil ifTrue: [^self].
     [previous isNil ifFalse: [Fs chdir: previous]] on: Error do: [:e | nil].
-    [rm tree: dir] on: Error do: [:e | nil].
+    [rm forever: dir] on: Error do: [:e | nil].
     dir := nil
   ]
   writeFile: aPath text: aString [ self ensureDirectory. Fs write: aPath with: aString ]
