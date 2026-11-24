@@ -647,6 +647,38 @@ fn stepping_into_a_method_shows_its_source() {
 }
 
 #[test]
+fn the_debugger_shows_session_variables_and_instance_variables() {
+    // c := … dans un Workspace (variable de la session, pas un temporaire) apparaît dans les
+    // variables du cadre ; en entrant dans OrderedCollection>>add:, les variables d'instance du
+    // receveur aussi
+    let mut now = tool('W');
+    now.extend(typed("dbgC := OrderedCollection new."));
+    now.push(KEY_ENTER);
+    now.extend(typed("dbgC add: 3"));
+    now.push(alt('a'));
+    now.push(alt('d'));
+    let shot = |vm: &mut vm::Vm| {
+        let mut t = Term::new(120, 36);
+        t.feed(&vm.text());
+        show(&t.last_alt.unwrap())
+    };
+    let mut vm = make_vm(&[Step::Gui], now.clone(), 120, 36);
+    vm.feed_keys_at(30_000_000, typed("n"));
+    vm.feed_keys_at(40_000_000, [ctrl('q')]);
+    vm.run().unwrap();
+    let s = shot(&mut vm);
+    assert!(s.contains("dbgC = OrderedCollection ()"), "{s}");
+    let mut vm = make_vm(&[Step::Gui], now, 120, 36);
+    vm.feed_keys_at(30_000_000, typed("n"));
+    vm.feed_keys_at(35_000_000, typed("s"));
+    vm.feed_keys_at(45_000_000, [ctrl('q')]);
+    vm.run().unwrap();
+    let s = shot(&mut vm);
+    assert!(s.contains("OrderedCollection>>add:"), "{s}");
+    assert!(s.contains("x = 3") && s.contains("items = ") && s.contains("firstIndex = "), "{s}");
+}
+
+#[test]
 fn halt_opens_the_debugger_and_an_assignment_changes_the_frame() {
     // un halt dans un do-it : le débogueur s'ouvre ; x := 41 dans la ligne d'évaluation change le
     // cadre ; c continue : le calcul reprend après le halt avec la nouvelle valeur

@@ -516,6 +516,45 @@ Application subclass: Debugger [
       sourceView startSelection.
       sourceView row: line - 1 col: (sourceView lines at: line) size].
     self noteFrameTypes: aContext.
-    varList items: aContext variables
+    varList items: (self variablesOf: aContext) asArray
+  ]
+  "variables montrées pour un cadre (Associations nom -> valeur) : self, temporaires du cadre puis
+   de ses cadres englobants (un bloc voit ceux de sa méthode ; un nom masque le suivant), variables
+   d'instance du receveur, puis variables de la session (globales en minuscules, ex. c := … dans un
+   Workspace) que le code de la méthode englobante et de ses blocs utilise"
+  variablesOf: aContext [
+    | r seen cls rcv |
+    r := OrderedCollection new.
+    seen := Set new.
+    rcv := aContext receiver.
+    r add: 'self' -> rcv.
+    seen add: 'self'.
+    (DebugSession bindingsOf: aContext) do: [:b |
+      seen add: (b at: 1).
+      r add: (b at: 1) -> ((b at: 2) tempAt: (b at: 3))].
+    "receveur ordinaire seulement : un mandataire sans superclasse (Mock, DbStub, FarRef…)
+     transmettrait les messages qu'on lui envoie ; côté classe, les champs de Class sont du bruit"
+    cls := aContext homeContext method methodClass.
+    (cls notNil and: [cls isMeta not and: [cls == Object or: [cls inheritsFrom: Object]]]) ifTrue: [
+      rcv class allInstVarNames doWithIndex: [:nm :i |
+        (seen includes: nm) ifFalse: [seen add: nm. r add: nm -> (rcv instVarAt: i)]]].
+    (self sessionGlobalsOf: aContext homeContext method) do: [:a | | nm |
+      nm := a key asString.
+      (seen includes: nm) ifFalse: [seen add: nm. r add: nm -> a value]].
+    ^r
+  ]
+  "Associations des globales en minuscules citées par aMethod et ses blocs, dans l'ordre"
+  sessionGlobalsOf: aMethod [
+    | r todo |
+    r := OrderedCollection new.
+    todo := OrderedCollection with: aMethod.
+    [todo isEmpty] whileFalse: [| m |
+      m := todo removeFirst.
+      m literals isNil ifFalse: [
+        m literals do: [:l |
+          (l isKindOf: CompiledMethod) ifTrue: [todo add: l].
+          ((l isKindOf: Association) and: [l key isString and: [l key notEmpty and: [l key first isLowercase and: [(r anySatisfy: [:x | x == l]) not]]]])
+            ifTrue: [r add: l]]]].
+    ^r
   ]
 ]
