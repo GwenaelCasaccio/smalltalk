@@ -628,6 +628,25 @@ fn the_debugger_steps_through_a_do_it_and_evaluates_in_its_frame() {
 }
 
 #[test]
+fn stepping_into_a_method_shows_its_source() {
+    // s entre dans between:and: : la source affichée est celle de la méthode arrêtée, pas celle du
+    // do-it (avant : la liste de la pile gardait sa sélection et la source n'était pas relue)
+    let mut now = tool('W');
+    now.extend(typed("DbgIntoResult := 3 between: 1 and: 5"));
+    now.push(alt('a'));
+    now.push(alt('d'));
+    let mut vm = make_vm(&[Step::Gui], now, 110, 32);
+    vm.feed_keys_at(30_000_000, typed("s"));
+    vm.feed_keys_at(40_000_000, [ctrl('q')]);
+    vm.run().unwrap();
+    let mut t = Term::new(110, 32);
+    t.feed(&vm.text());
+    let s = show(&t.last_alt.unwrap());
+    assert!(s.contains(">>between:and:"), "{s}");
+    assert!(s.contains("^self >= a and: [self <= b]"), "{s}");
+}
+
+#[test]
 fn halt_opens_the_debugger_and_an_assignment_changes_the_frame() {
     // un halt dans un do-it : le débogueur s'ouvre ; x := 41 dans la ligne d'évaluation change le
     // cadre ; c continue : le calcul reprend après le halt avec la nouvelle valeur

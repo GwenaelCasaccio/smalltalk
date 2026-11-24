@@ -493,7 +493,9 @@ Application subclass: Debugger [
       ifTrue: [frames isEmpty ifTrue: [''] ifFalse: ['Arrêté : ' , frames first label , ' ligne ' , (self lineOf: frames first) printString ,
         ' — s entrer · n passer · f sortir · t curseur · c continuer · r redémarrer']]
       ifFalse: [[self typeAnalysis] on: Error do: [:e | '']]).
-    frames isEmpty ifFalse: [stackList selection: 1]
+    "la sélection vaut souvent déjà 1 (arrêt suivant du pas à pas) : selection: ne préviendrait
+     pas onSelect, la source et les variables resteraient celles de l'arrêt précédent"
+    frames isEmpty ifFalse: [stackList selectSilently: 1. self showFrame: frames first]
   ]
   showRunning [
     window isNil ifTrue: [^self].
