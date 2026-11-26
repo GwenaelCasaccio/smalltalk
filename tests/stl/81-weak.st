@@ -44,8 +44,8 @@ Eval [
   (w value == h keep) printNl.
   w value printNl.
   "becomeForward: : la référence suit le remplaçant"
-  a := Array with: #ancien.
-  b := Array with: #nouveau.
+  a := Array with: 'ancien'.
+  b := Array with: 'nouveau'.
   h keep: a.
   w := WeakRef on: a.
   a becomeForward: b.

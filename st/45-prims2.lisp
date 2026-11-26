@@ -92,9 +92,13 @@
              (gc-ensure! 4096)
              (let ((name (oop-cstr (arg! argc 1))) (super (arg! argc 0)))
                (let ((c (find-class name)))
-                 (if (or (= c 0) (!= (class-super c) super))
-                     (set! c (class-define! name super)))
-                 (prim-return! argc c))))
+                 (cond
+                   ; une classe du runtime ne se redéfinit pas sous une autre superclasse
+                   ((and (!= c 0) (!= (class-super c) super) (shape-fixed? c)) 0)
+                   (else
+                    (if (or (= c 0) (!= (class-super c) super))
+                        (set! c (class-define! name super)))
+                    (prim-return! argc c))))))
            0))
       ((= n 75)
        (if (and (class-obj? rcv) (bytes-obj? (arg! argc 1)))
@@ -104,8 +108,9 @@
        (if (and (class-obj? rcv) (bytes-obj? (arg! argc 1)))
            (begin
              (gc-ensure! 4096)
-             (class-add-ivars! (arg! argc 0) (split-words (oop-cstr (arg! argc 1))))
-             (prim-return! argc (arg! argc 0)))
+             (if (class-add-ivars! (arg! argc 0) (split-words (oop-cstr (arg! argc 1))))
+                 (prim-return! argc (arg! argc 0))
+                 0))
            0))
       ((= n 80)
        (if (bytes-obj? (arg! argc 1))

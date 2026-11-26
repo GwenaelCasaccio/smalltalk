@@ -390,17 +390,24 @@ Object subclass: DbCodec [
   "--- décodage"
   "nouvel objet décrit par les octets ; resolveBlock rend l'objet de chaque oid référencé"
   decode: aString resolve: resolveBlock [
-    | info obj k |
+    | info obj k c |
     self start: aString resolve: resolveBlock.
     info := schema infoAt: self varint.
     k := self varint.
-    obj := self newFor: info size: k.
+    c := info liveClassOrNil.
+    "un symbole est gelé dès sa création : ses octets sont lus dans une chaîne, puis internés"
+    c == Symbol ifTrue: [obj := String new: k. self fill: obj info: info size: k. ^obj asSymbol].
+    obj := c isNil ifTrue: [DbUnknown basicNew] ifFalse: [k = 0 ifTrue: [c basicNew] ifFalse: [c basicNew: k]].
     self fill: obj info: info size: k.
     ^obj
   ]
   newFor: info size: k [
     | c |
     c := info liveClassOrNil.
+    c == Symbol ifTrue: [^String new: k].
+    ^self newForClass: c size: k
+  ]
+  newForClass: c size: k [
     c isNil ifTrue: [^DbUnknown basicNew].
     ^k = 0 ifTrue: [c basicNew] ifFalse: [c basicNew: k]
   ]

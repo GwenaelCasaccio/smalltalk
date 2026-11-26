@@ -47,12 +47,17 @@
       c)))
 
 ; ajoute des variables d'instance (vecteur de noms C)
+; ajoute les noms de `all` que la classe n'a pas encore ; 0 (rien n'est changé) si elle en ajouterait
+; à une métaclasse (son unique instance, la classe, ne serait pas agrandie) ou à une classe dont la
+; forme est fixée par le runtime (shape-fixed?, 22-verify), sinon 1
 (define (class-add-ivars! c all)
   (let ((names (vec-new)) (i 0))
     (while (< i (vec-len all))
       (if (< (ivar-named (oop-at c cls-ivars) (vec-get all i)) 0) (vec-push! names (vec-get all i)))
       (set! i (+ i 1)))
-    (class-add-ivars-new! c names)))
+    (if (and (> (vec-len names) 0) (or (= (oop-class c) cls-metaclass) (shape-fixed? c)))
+        0
+        (begin (class-add-ivars-new! c names) 1))))
 
 (define (class-add-ivars-new! c names)
   (let ((old (oop-at c cls-ivars)) (n (vec-len names)) (fixed (class-fixed c)) (i 0))
@@ -154,7 +159,8 @@
               (if (= (node-kind it) n-ivars)
                   (if (= kind 2)
                       (load-error! (node-line it) "class-side instance variables are not supported")
-                      (class-add-ivars! (find-class name) (node-a it)))))
+                      (if (not (class-add-ivars! (find-class name) (node-a it)))
+                          (load-error! (node-line it) "cannot add instance variables: shape fixed by the runtime")))))
             (set! i (+ i 1)))
           (set! i 0)
           (while (< i (vec-len items))

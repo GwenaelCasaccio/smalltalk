@@ -211,7 +211,9 @@
       (memcpy (+ o 24) s n)
       o)))
 
-; symbole interné : même contenu = même objet
+; symbole interné : même contenu = même objet ; gelé dès sa création (22-verify) : ses octets ne
+; changent plus (les primitives d'écriture le refusent), sinon la table d'internement et toute
+; recherche de méthode par ce sélecteur seraient faussées
 (define (st-symbol s)
   (if (= sym-table 0) (set! sym-table (hash-new 1)))
   (if (hash-has sym-table s)
@@ -219,6 +221,7 @@
       (let ((n (strlen s)))
         (let ((o (oop-alloc cls-symbol fmt-bytes n)))
           (memcpy (+ o 24) s n)
+          (freeze! o)
           (hash-put! sym-table (strdup s) o)
           o))))
 

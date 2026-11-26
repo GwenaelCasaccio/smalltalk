@@ -105,13 +105,30 @@
                 (and (!= k 2) (vf-ro? k i))))))
 
 ; objets que seul le runtime crée (point 2) : classes et métaclasses (prim 74), contextes,
-; processus (prim 110) ; basicNew, basicNew: et shallowCopy les refusent (une copie ou une instance
+; processus (prim 110), symboles (internés, gelés : point 3 ; shallowCopy rend le symbole) ; basicNew, basicNew: et shallowCopy les refusent (une copie ou une instance
 ; vide serait prise par les primitives pour un vrai contexte, un vrai processus, une vraie classe :
 ; primRestart d'un Context basicNew bouclait sans fin, la copie d'un processus reprenait sa pile)
 ; (sous-classes de Context et de Process refusées par la prim 74 : test exact, basicNew est chaud)
 (define (runtime-made-class? c)
-  (and (not (int? c)) (or (= (oop-class c) cls-metaclass) (= c cls-context) (= c (process-class)))))
+  (and (not (int? c)) (or (= (oop-class c) cls-metaclass) (= c cls-context) (= c cls-symbol) (= c (process-class)))))
 (define (runtime-made? o) (and (not (int? o)) (or (class-obj? o) (runtime-made-class? (oop-class o)))))
+
+; Forme fixée par le runtime (point 4) : classes dont le runtime lit les instances à des places
+; fixes, et leurs ancêtres (une variable ajoutée à Object décalerait les champs de toutes) : les
+; classes créées par l'amorçage (cls-*), et celles que le noyau définit pour le runtime (Process,
+; Semaphore, Message, Screen, Rect) une fois leurs variables déclarées. Ni variable ajoutée (prim 77,
+; chargeur), ni changement de forme (prim 186), ni redéfinition sous une autre superclasse (prim 74) :
+; les instances existantes ne seraient pas migrées, ou le runtime les lirait mal.
+(define (shape-fixed? c)
+  (and (class-obj? c) (!= (oop-class c) cls-metaclass)
+       (or (vf-inherits? cls-undefined c) (vf-inherits? cls-true c) (vf-inherits? cls-false c)
+           (vf-inherits? cls-smallint c) (vf-inherits? cls-array c) (vf-inherits? cls-string c)
+           (vf-inherits? cls-symbol c) (vf-inherits? cls-bytearray c) (vf-inherits? cls-method c)
+           (vf-inherits? cls-context c) (vf-inherits? cls-block c) (vf-inherits? cls-assoc c)
+           (vf-inherits? cls-character c) (vf-inherits? cls-class c) (vf-inherits? cls-metaclass c)
+           (and (> (class-fixed c) 0)
+                (or (= c (process-class)) (= c (find-class "Semaphore")) (= c (find-class "Message"))
+                    (= c (find-class "Screen")) (= c (find-class "Rect")))))))
 
 ; tableau d'objets (Array) ou nil
 (define (vf-array-or-nil? o) (or (= o st-nil) (and (not (int? o)) (= (oop-class o) cls-array))))

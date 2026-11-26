@@ -13,8 +13,11 @@ A10 Context basicNew redémarré (primRestart) → erreur : cannot instantiate ;
 A11 copie d'un processus en attente, reprise → #copieRefusee ; tas : cohérent
 A12 classe faite par basicNew sur une métaclasse, puis instanciée → erreur : doesNotUnderstand: basicNew ; tas : cohérent
 A13 sous-classe de Context, instance vide → erreur : cannot create subclass ; tas : cohérent
-A9 classe du runtime : variable ajoutée sans migrer les instances (prim 77) → erreur : temps dépassé (5000 ms) : conteneur détruit ; tas : (conteneur mort : détruit)
-    bloqué : toutLeConteneurBloque
+A9 classe du runtime : variable ajoutée sans migrer les instances (prim 77) → erreur : cannot add instance variables ; tas : cohérent
+A14 variable ajoutée côté classe (la classe, unique instance, n'est pas agrandie) → erreur : cannot add instance variables ; tas : cohérent
+A15 Character redéfinie sous une autre superclasse (prim 74) → erreur : cannot create subclass ; tas : cohérent
+A16 changement de forme de Character (prim 186) → erreur : bad reshape specification ; tas : cohérent
+A17 superclasse = sa propre sous-classe (prim 186) → erreur : bad reshape specification ; tas : cohérent
 --- B. écriture par nom (STORE_IVAR) dans une extension d'une classe du runtime
 B1 CompiledMethod extend : bytecodes := 3 → refusé : assignment to a runtime field (read-only) ; tas : cohérent
 B2 Character extend : value := nil → refusé : assignment to a runtime field (read-only) ; tas : cohérent
@@ -29,7 +32,7 @@ C3 bytecodes forgés : PUSH_IVAR 50 sur un objet sans champ → erreur : cannot 
 C4 bytecodes forgés : STORE_IVAR 50 (écrit après la fin de l'objet) → erreur : cannot modify a read-only object ; tas : cohérent
 C5 littéral d'une globale remplacé par 3 (PUSH_GLOBAL lit le champ 2 de 3) → erreur : cannot modify a read-only object ; tas : cohérent
 --- D. structure faussée sans erreur
-D1 Symbol : octets d'un symbole changés (#size devient #zize) → (2 true '#zize' ) ; tas : cohérent
+D1 Symbol : octets d'un symbole changés (#size devient #zize) → erreur : cannot modify a read-only object ; tas : cohérent
 --- E. déjà refusé (garde-fous existants)
 E1 becomeForward: d'une classe → erreur : cannot become ; tas : cohérent
 E2 become: avec un contexte → erreur : cannot become ; tas : cohérent

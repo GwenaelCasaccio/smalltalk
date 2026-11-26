@@ -65,6 +65,15 @@ Eval [
   attack value: 'A9 classe du runtime : variable ajoutée sans migrer les instances (prim 77)'
     value: 'Character primAddInstVarNames: ''atk''. Character compile: ''atk [ ^atk ]''. Character compile: ''atk: v [ atk := v ]''. $a atk: 7. {$a atk. $b value}'.
 
+  attack value: 'A14 variable ajoutée côté classe (la classe, unique instance, n''est pas agrandie)'
+    value: 'AtkA class primAddInstVarNames: ''atk''. AtkA class compile: ''atk: v [ atk := v ]''. AtkA atk: 7. #fini'.
+  attack value: 'A15 Character redéfinie sous une autre superclasse (prim 74)'
+    value: '(Array subclass: #Character) == Character'.
+  attack value: 'A16 changement de forme de Character (prim 186)'
+    value: 'Behavior primReshape: {{Character. #(#value #atk). #(0 -1). nil}}. $a value'.
+  attack value: 'A17 superclasse = sa propre sous-classe (prim 186)'
+    value: '| b | b := AtkA subclass: #AtkB. Behavior primReshape: {{AtkA. #(#a #b #c). #(0 1 2). b}}. AtkA new zork'.
+
   '--- B. écriture par nom (STORE_IVAR) dans une extension d''une classe du runtime' displayNl.
   attack value: 'B1 CompiledMethod extend : bytecodes := 3'
     value: 'CompiledMethod compile: ''atkBytes: b [ bytecodes := b ]''. (AtkA compiledMethodAt: #foo) atkBytes: 3. AtkA new foo'.
