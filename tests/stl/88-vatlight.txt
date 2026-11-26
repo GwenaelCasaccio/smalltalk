@@ -1,0 +1,46 @@
+--- création et envois
+(true false 'a LightRef (a Vat (b, léger, 1 tours))' )
+3
+'b'
+nil
+13
+(1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 )
+(1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 )
+--- pipelining : messages à une promesse pas encore résolue
+12
+2
+--- ce qui passe la frontière
+(1 $a 'b' #c nil true ByteArray (1 2 ) (2 (3 ) ) )
+true
+true
+true
+1
+1
+1
+41
+--- erreurs
+(#ZeroDivide 'division by zero' )
+#MessageNotUnderstood
+#rattrape
+--- E strict dans un vat léger
+'wait inside a turn (use then:)'
+--- rappels dans le vat qui les inscrit, processus créés dans un vat
+'b'
+'b'
+--- vats légers entre eux
+1
+1
+(true true )
+--- arrêt
+#rompue
+true
+#VatGone
+#VatGone
+2
+--- avec un conteneur (vats lointains)
+6
+5
+42
+--- objet d'amorce (comme VmWorld>>root)
+#pong
+'f'

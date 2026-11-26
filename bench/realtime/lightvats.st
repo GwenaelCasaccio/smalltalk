@@ -3,7 +3,7 @@
  de tours, des références sans copie). Temps réel. Lancer :
  ./target/release/st --compiler lisp bench/realtime/lightvats.st (lit /proc/self/status, n'écrit rien)."
 Eval [
-  | us report rss worlds w arr small big r0 done n t0 |
+  | us report rss worlds w arr small big r0 done n t0 lv lref |
   us := [:blk :k | | t | t := Delay clock. k timesRepeat: blk. (Delay clock - t) // k].
   report := [:label :v :unit | Transcript showCr: label , ' : ' , v printString , ' ' , unit].
   "mémoire résidente du processus (Ko), 0 si /proc manque"
@@ -35,5 +35,15 @@ Eval [
   done := (1 to: n) collect: [:i | i eventual + 1].
   done do: [:p | p wait].
   report value: 'débit : envois différés (10 000 en vol)' value: (Delay clock - t0) * 1000 // n value: 'ns par envoi'.
+  Transcript showCr: '--- vat léger (Vat light, étape 3)'.
+  report value: 'création d''un vat léger et premier tour' value: (us value: [((Vat light) run: [3]) wait] value: 500) value: 'µs'.
+  lv := Vat light.
+  lref := (lv run: [OrderedCollection new]) wait.
+  report value: 'envoi à un objet d''un vat léger (aller-retour)' value: (us value: [lref size wait] value: 2000) value: 'µs'.
+  report value: 'tableau de 10 000 rendu (copie élément par élément)' value: (us value: [(lv run: [arr]) wait] value: 50) value: 'µs'.
+  t0 := Delay clock.
+  done := (1 to: n) collect: [:i | lref size].
+  done do: [:p | p wait].
+  report value: 'débit : envois à un vat léger (10 000 en vol)' value: (Delay clock - t0) * 1000 // n value: 'ns par envoi'.
   report value: 'envoi synchrone ordinaire (référence)' value: (us value: [3 + 4. arr size] value: 100000) value: 'µs'
 ]

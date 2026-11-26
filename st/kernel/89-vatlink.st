@@ -29,7 +29,6 @@ Error subclass: RemoteError [
   description [ ^'remote ' , remoteClass printString ]
 ]
 
-Error subclass: VatGone [ description [ ^'vat gone (link closed)' ] ]
 
 "objet d'amorce d'un enfant (Vat local root) : le parent, qui contrôle déjà l'enfant, peut y
  évaluer du code"
@@ -54,6 +53,8 @@ Vat extend [
   "objet d'amorce donné au parent (par défaut un VatBootstrap)"
   root [ ^(self propertyAt: #root) ifNil: [self propertyAt: #root put: VatBootstrap new] ]
   root: anObject [ self propertyAt: #root put: anObject ]
+  "référence vers l'objet d'amorce d'un vat léger, vue depuis un autre vat (comme VmWorld>>root)"
+  rootRef [ ^self refFor: self root ]
   "registre de copie : les objets de ses classes passent par copie (graphe), sinon par référence"
   copyRegistry [ ^self propertyAt: #copyRegistry ]
   copyRegistry: aDataRegistry [ self propertyAt: #copyRegistry put: aDataRegistry ]

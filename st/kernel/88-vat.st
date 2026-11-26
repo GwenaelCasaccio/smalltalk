@@ -33,14 +33,22 @@ Error subclass: BrokenPromise [
 
 Error subclass: PromiseTimeout [ ]
 
+"le vat d'une référence n'existe plus (lien fermé, vat léger arrêté)"
+Error subclass: VatGone [ description [ ^'vat gone (link closed)' ] ]
+
 Object subclass: Vat [
-  | queue process turns running errorHandler props |
+  | queue process turns running errorHandler props name exports dead brokenWatchers |
   Local := nil.
   RemoteRefClass := nil.
   Vat class >> remoteRefClass: aClass [ RemoteRefClass := aClass ]
   "le vat de cette VM"
   Vat class >> local [ Local isNil ifTrue: [Local := self new]. ^Local ]
-  Vat class >> current [ ^self local ]
+  "le vat du processus actif : celui de la variable #vat de son environnement (posée pour le processus
+   des tours d'un vat léger, héritée par les processus qu'il crée), sinon le vat de la VM"
+  Vat class >> current [ ^(Processor activeProcess environment at: #vat ifAbsent: [nil]) ifNil: [self local] ]
+  "vat léger : même VM et même tas, sa file de tours et son processus à lui (étape 3 des vats légers)"
+  Vat class >> light [ ^self new ]
+  Vat class >> light: aName [ ^self new name: aName; yourself ]
   "après la copie de la VM (VmWorld) : le processus des tours n'existe plus dans la copie (file
    vidée ; les réglages — racine, registre de copie — sont gardés)"
   Vat class >> resetAfterCopy [ Local isNil ifFalse: [Local resetProcess] ]
@@ -49,12 +57,17 @@ Object subclass: Vat [
   initVat [ queue := SharedQueue new. turns := 0. running := false ]
   "un tour à faire (aBlock sans argument), à la fin de la file"
   enqueue: aBlock [
+    dead == true ifTrue: [^self].
     process isNil ifTrue: [self startProcess].
     queue nextPut: aBlock
   ]
   startProcess [
     process := [self loop] newProcess.
-    process name: 'vat'.
+    process name: (name isNil ifTrue: ['vat'] ifFalse: ['vat ' , name]).
+    "le processus naît peut-être dans un tour d'un autre vat (il en hériterait la variable #vat)"
+    self isLight
+      ifTrue: [process environment at: #vat put: self]
+      ifFalse: [process environment removeKey: #vat ifAbsent: [nil]].
     process priority: Processor userSchedulingPriority.
     process resume
   ]
@@ -83,6 +96,8 @@ Object subclass: Vat [
   "envoi différé : le message est remis à target dans un tour ; promesse du résultat"
   send: selector arguments: args to: target [
     | r |
+    "référence vers un objet d'un autre vat léger : dépôt dans sa file"
+    target class == LightRef ifTrue: [^target lightDeliver: selector arguments: args].
     "référence lointaine (89-vatlink.st) : envoi par sa connexion"
     (RemoteRefClass notNil and: [target class == RemoteRefClass]) ifTrue: [
       ^target farDeliver: selector arguments: args].
@@ -95,8 +110,148 @@ Object subclass: Vat [
   ]
   propertyAt: k [ ^props isNil ifTrue: [nil] ifFalse: [props at: k ifAbsent: [nil]] ]
   propertyAt: k put: v [ props isNil ifTrue: [props := IdentityDictionary new]. ^props at: k put: v ]
-  printOn: aStream [ aStream nextPutAll: 'a Vat ('; print: turns; nextPutAll: ' tours)' ]
+  printOn: aStream [
+    aStream nextPutAll: 'a Vat ('.
+    name isNil ifFalse: [aStream nextPutAll: name; nextPutAll: ', '].
+    self isLight ifTrue: [aStream nextPutAll: 'léger, '].
+    dead == true ifTrue: [aStream nextPutAll: 'arrêté, '].
+    aStream print: turns; nextPutAll: ' tours)'
+  ]
+
+  "--- vats légers"
+  name [ ^name ]
+  name: aString [ name := aString ]
+  isLight [ ^self ~~ Local ]
+  isDead [ ^dead == true ]
+  "le bloc évalué dans un tour de ce vat : promesse de sa valeur, vue depuis le vat appelant (le
+   bloc est du code de l'appelant : ce qu'il capture est partagé tel quel)"
+  run: aBlock [
+    | src r |
+    src := Vat current.
+    r := PromiseResolver new.
+    dead == true ifTrue: [r break: VatGone new. ^r promise].
+    self enqueue: [| ok v |
+      ok := true.
+      v := [aBlock value] on: Error do: [:e | ok := false. e return: e].
+      src enqueue: [ok ifTrue: [r resolve: (Vat wrap: v from: self to: src)] ifFalse: [r break: v]]].
+    ^r promise
+  ]
+  "référence vers anObject, vu depuis un autre vat (anObject appartient à ce vat) ; la même à chaque fois"
+  refFor: anObject [
+    exports isNil ifTrue: [exports := IdentityDictionary new].
+    ^exports at: anObject ifAbsentPut: [LightRef target: anObject owner: self]
+  ]
+  "arrête le vat : son processus est terminé, ses tours en attente oubliés, ses références rompues"
+  stop [
+    | ws |
+    self isLight ifFalse: [^VatError signal: 'the VM vat cannot be stopped'].
+    dead == true ifTrue: [^self].
+    dead := true.
+    ws := brokenWatchers. brokenWatchers := nil. exports := nil.
+    (process notNil and: [process ~~ Processor activeProcess]) ifTrue: [process terminate].
+    queue := SharedQueue new.
+    ws isNil ifFalse: [ws do: [:a | a key enqueue: [a value value]]].
+    process == Processor activeProcess ifTrue: [process := nil. Processor activeProcess terminate].
+    process := nil
+  ]
+  "aBlock dans un tour du vat appelant quand ce vat s'arrête (tout de suite s'il l'est déjà)"
+  whenStopped: aBlock [
+    | v |
+    v := Vat current.
+    dead == true ifTrue: [^v enqueue: aBlock].
+    brokenWatchers isNil ifTrue: [brokenWatchers := OrderedCollection new].
+    brokenWatchers add: v -> aBlock
+  ]
+  "ce qui passe de src à dst : immuables (nil, booléens, entiers, caractères, symboles, objets gelés,
+   classes) et références lointaines tels quels ; String et ByteArray copiés, Array élément par
+   élément (50 niveaux), comme entre VM ; une référence légère qui revient chez son
+   propriétaire redevient l'objet ; une promesse devient une promesse de dst ; tout le reste passe en
+   référence (LightRef). Seul class est envoyé à une valeur inconnue avant de la classer."
+  Vat class >> wrap: x from: src to: dst [ ^self wrap: x from: src to: dst depth: 0 ]
+  Vat class >> wrap: x from: src to: dst depth: d [
+    | c r |
+    src == dst ifTrue: [^x].
+    c := x class.
+    (c == UndefinedObject or: [c == True or: [c == False or: [c == SmallInteger or: [c == Character or: [c == Symbol]]]]]) ifTrue: [^x].
+    c == LightRef ifTrue: [^x lightOwner == dst ifTrue: [x lightTarget] ifFalse: [x]].
+    (RemoteRefClass notNil and: [c == RemoteRefClass]) ifTrue: [^x].
+    c == Promise ifTrue: [
+      r := PromiseResolver new.
+      x promiseState whenDone: [:st |
+        st state == #fulfilled ifTrue: [r resolve: (self wrap: st value from: src to: dst)] ifFalse: [r break: st value]].
+      ^r promise].
+    "mandataire (classe sans superclasse : EventualRef, MembraneRef, Mock, DbStub…) : on ne lui demande rien"
+    (c superclass isNil and: [c ~~ Object]) ifTrue: [^src refFor: x].
+    (x isKindOf: Behavior) ifTrue: [^x].
+    x isReadOnlyObject ifTrue: [^x].
+    "comme entre VM (89-vatlink) : chaînes et octets copiés, tableaux élément par élément"
+    (c == String or: [c == ByteArray]) ifTrue: [^x copy].
+    (c == Array and: [d < 50]) ifTrue: [^x collect: [:e | self wrap: e from: src to: dst depth: d + 1]].
+    ^src refFor: x
+  ]
 ]
+
+"référence vers un objet d'un autre vat léger de la même VM : tout message (sauf son petit
+ protocole) est déposé dans la file du vat propriétaire et rend une promesse ; les arguments et le
+ résultat passent la frontière par Vat class>>wrap:from:to:"
+Object subclass: LightRef [
+  | target owner |
+  LightRef class >> target: anObject owner: aVat [ ^self basicNew setTarget: anObject owner: aVat ]
+  LightRef class >> isLightRef: x [ ^x class == LightRef ]
+  setTarget: anObject owner: aVat [ target := anObject. owner := aVat ]
+  lightTarget [ ^target ]
+  lightOwner [ ^owner ]
+  class [ <primitive: 21> ]
+  identityHash [ <primitive: 97> ]
+  ~~ x [ ^(self == x) == false ]
+  = x [ ^self == x ]
+  hash [ ^self identityHash ]
+  isNil [ ^false ]
+  notNil [ ^true ]
+  yourself [ ^self ]
+  eventual [ ^self ]
+  isNumber [ ^false ]
+  isInteger [ ^false ]
+  isString [ ^false ]
+  isSymbol [ ^false ]
+  isCharacter [ ^false ]
+  isArray [ ^false ]
+  isFloat [ ^false ]
+  isClass [ ^false ]
+  isBlock [ ^false ]
+  isKindOf: aClass [ ^self class == aClass ]
+  isMemberOf: aClass [ ^self class == aClass ]
+  respondsTo: aSymbol [ ^self class canUnderstand: aSymbol ]
+  isBroken [ ^owner isDead ]
+  "aBlock value: la référence, dans un tour du vat appelant, quand son vat s'arrête"
+  whenBroken: aBlock [ owner whenStopped: [aBlock value: self] ]
+  inspectorFields [ ^{Association key: 'vat' value: owner. Association key: 'objet' value: target} ]
+  printOn: aStream [
+    aStream nextPutAll: 'a LightRef ('.
+    owner isDead ifTrue: [aStream nextPutAll: 'broken, '].
+    aStream print: owner; nextPut: $)
+  ]
+  printString [ | s | s := WriteStream on: (String new: 32). self printOn: s. ^s contents ]
+  displayString [ ^self printString ]
+  printNl [ Transcript showCr: self printString ]
+  displayNl [ Transcript showCr: self printString ]
+  "envoi depuis le vat appelant : dans un tour du vat propriétaire ; réponse dans un tour de l'appelant"
+  lightDeliver: selector arguments: args [
+    | src dst r wrapped |
+    src := Vat current.
+    dst := owner.
+    r := PromiseResolver new.
+    dst isDead ifTrue: [r break: VatGone new. ^r promise].
+    wrapped := args collect: [:a | Vat wrap: a from: src to: dst].
+    dst enqueue: [| ok v |
+      ok := true.
+      v := [target perform: selector withArguments: wrapped] on: Error do: [:e | ok := false. e return: e].
+      src enqueue: [ok ifTrue: [r resolve: (Vat wrap: v from: dst to: src)] ifFalse: [r break: v]]].
+    ^r promise
+  ]
+  doesNotUnderstand: aMessage [ ^Vat current send: aMessage selector arguments: aMessage arguments to: self ]
+]
+Eval [ LightRef instVarAt: 1 put: nil ]
 
 "état d'une promesse : #pending, #fulfilled (value), #broken (reason) ; en attente : rappels et
  messages à remettre (dans l'ordre)"
@@ -109,8 +264,11 @@ Object subclass: PromiseState [
   isPending [ ^state == #pending ]
   "une action à faire à la résolution : aBlock value: self (dans un tour)"
   whenDone: aBlock [
-    (Smalltalk withoutInterrupts: [state == #pending ifTrue: [waiting add: aBlock]. state == #pending])
-      ifFalse: [Vat current enqueue: [aBlock value: self]]
+    | v |
+    "le rappel tourne dans le vat qui l'inscrit (la promesse peut être résolue par un autre vat léger)"
+    v := Vat current.
+    (Smalltalk withoutInterrupts: [state == #pending ifTrue: [waiting add: v -> aBlock]. state == #pending])
+      ifFalse: [v enqueue: [aBlock value: self]]
   ]
   "réponse d'une question lointaine (89-vatlink.st) : {connexion. numéro} tant qu'elle attend"
   remote [ ^remote ]
@@ -134,7 +292,7 @@ Object subclass: PromiseState [
         ifTrue: [state := s. value := v. remote := nil. ws := waiters. waiters := nil. w := waiting. waiting := nil. w]
         ifFalse: [nil]].
     w isNil ifTrue: [^false].
-    w do: [:b | Vat current enqueue: [b value: self]].
+    w do: [:a | a key enqueue: [a value value: self]].
     ws isNil ifFalse: [ws do: [:sem | sem signal]].
     ^true
   ]
