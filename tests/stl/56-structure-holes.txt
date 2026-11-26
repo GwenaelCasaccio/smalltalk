@@ -1,23 +1,27 @@
 référence : classe d'essai saine
 0 témoin → 3 ; tas : cohérent
 --- A. primitive réflexive instVarAt:put: (prim 145) sur un objet du runtime
-A1 classe : taille des instances (cls-fixed) à 0 ; écrire c écrit dans l'objet voisin (taille du tableau voisin : 1 → 0) → (7 0 ) ; tas : (non montré)
-A2 classe : dictionnaire de méthodes remplacé par 42 → erreur : temps dépassé (5000 ms) : conteneur détruit ; tas : (conteneur mort : détruit)
-    bloqué : toutLeConteneurBloque
-A3 classe : superclasse = elle-même (recherche sans fin) → erreur : temps dépassé (5000 ms) : conteneur détruit ; tas : (conteneur mort : détruit)
-    bloqué : toutLeConteneurBloque
-A4 Character : $a value remplacé par une chaîne (caractère partagé) → erreur : doesNotUnderstand: + ; tas : cohérent
+A1 classe : taille des instances (cls-fixed) à 0 ; écrire c écrit dans l'objet voisin (taille du tableau voisin : 1 → 0) → erreur : runtime field 4 of AtkA class (read-only) ; tas : (non montré)
+A2 classe : dictionnaire de méthodes remplacé par 42 → erreur : runtime field 2 of AtkA class (read-only) ; tas : cohérent
+A3 classe : superclasse = elle-même (recherche sans fin) → erreur : runtime field 1 of AtkA class (read-only) ; tas : cohérent
+A4 Character : $a value remplacé par une chaîne (caractère partagé) → erreur : runtime field 1 of Character (read-only) ; tas : cohérent
 A5 CompiledMethod : bytecodes remplacés par un entier → erreur : cannot modify a read-only object ; tas : cohérent
-A6 Context : pc d'un processus en attente mis à 99999 → erreur : temps dépassé (5000 ms) : conteneur détruit ; tas : (conteneur mort : détruit)
-    bloqué : toutLeConteneurBloque
-A7 Process : priorité remplacée par une chaîne → #fini ; tas : cohérent
+A6 Context : pc d'un processus en attente mis à 99999 → erreur : runtime field 2 of Context (read-only) ; tas : cohérent
+A7 Process : priorité remplacée par une chaîne → erreur : runtime field 2 of Process (read-only) ; tas : cohérent
 A8 Semaphore : compteur remplacé par une chaîne → #fini ; tas : cohérent
+A10 Context basicNew redémarré (primRestart) → erreur : cannot instantiate ; tas : cohérent
+A11 copie d'un processus en attente, reprise → #copieRefusee ; tas : cohérent
+A12 classe faite par basicNew sur une métaclasse, puis instanciée → erreur : doesNotUnderstand: basicNew ; tas : cohérent
+A13 sous-classe de Context, instance vide → erreur : cannot create subclass ; tas : cohérent
 A9 classe du runtime : variable ajoutée sans migrer les instances (prim 77) → erreur : temps dépassé (5000 ms) : conteneur détruit ; tas : (conteneur mort : détruit)
     bloqué : toutLeConteneurBloque
 --- B. écriture par nom (STORE_IVAR) dans une extension d'une classe du runtime
 B1 CompiledMethod extend : bytecodes := 3 → refusé : assignment to a runtime field (read-only) ; tas : cohérent
 B2 Character extend : value := nil → refusé : assignment to a runtime field (read-only) ; tas : cohérent
 B3 Context extend : sender := 3 (contexte courant) → refusé : assignment to a runtime field (read-only) ; tas : cohérent
+B4 Process extend : priority := une chaîne → refusé : assignment to a runtime field (read-only) ; tas : cohérent
+B5 BlockClosure : outerContext remplacé par 3 (prim 145) → erreur : runtime field 1 of BlockClosure (read-only) ; tas : cohérent
+B6 Process : nom et environnement restent modifiables → ('atk2' 1 ) ; tas : cohérent
 --- C. bytecodes et méthodes forgés (non vérifiés)
 C1 méthode vide (CompiledMethod new) installée par primInstall:selector: → refusé : numArgs, numTemps, stackSize and primitive must be integers ; tas : cohérent
 C2 bytecodes modifiés en place : PUSH_LIT 200 (littéral hors du tableau) → erreur : cannot modify a read-only object ; tas : cohérent

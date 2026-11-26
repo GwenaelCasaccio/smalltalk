@@ -123,11 +123,14 @@
          (send! sel (- argc 1) 0)
          1))
       ((= n 40)
-       (gc-ensure! (+ 24 (* 8 (class-fixed rcv))))
-       (prim-return! argc (new-instance (arg! argc 0))))
+       (if (runtime-made-class? rcv)
+           0
+           (begin
+             (gc-ensure! (+ 24 (* 8 (class-fixed rcv))))
+             (prim-return! argc (new-instance (arg! argc 0))))))
       ((= n 41)
        (let ((k (arg! argc 1)))
-         (if (and (int? k) (>= (int-val k) 0) (< (int-val k) 1000000000))
+         (if (and (int? k) (>= (int-val k) 0) (< (int-val k) 1000000000) (not (runtime-made-class? rcv)))
              (begin
                (gc-ensure! (+ 24 (* 8 (+ (class-fixed rcv) (int-val k)))))
                (prim-return! argc (new-sized (arg! argc 0) (int-val (arg! argc 1)))))

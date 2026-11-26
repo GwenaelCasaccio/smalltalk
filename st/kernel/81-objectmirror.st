@@ -9,6 +9,9 @@ Object extend [
   instVarAt: i put: v [
     <primitive: 145>
     self isReadOnlyObject ifTrue: [^ModificationForbidden new signal].
+    "index valide : champ que le runtime lit à sa place (classe, contexte, closure, caractère, processus)"
+    (i isInteger and: [i between: 1 and: self instSize])
+      ifTrue: [^ModificationForbidden new signal: 'runtime field ' , i printString , ' of ' , self class name , ' (read-only)'].
     ^IndexOutOfRange new signal: 'bad instance variable index'
   ]
   "nombre de variables d'instance nommées"

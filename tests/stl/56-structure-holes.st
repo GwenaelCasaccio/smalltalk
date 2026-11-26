@@ -54,6 +54,14 @@ Eval [
   attack value: 'A8 Semaphore : compteur remplacé par une chaîne'
     value: '| s | s := Semaphore new. s instVarAt: 1 put: ''x''. s signal. #fini'.
 
+  attack value: 'A10 Context basicNew redémarré (primRestart)'
+    value: 'Context basicNew primRestart. #fini'.
+  attack value: 'A11 copie d''un processus en attente, reprise'
+    value: '| s p | s := Semaphore new. p := [s wait. 1 + 1] fork. Processor yield. p shallowCopy == p ifTrue: [#copieRefusee] ifFalse: [p shallowCopy resume. #copieReprise]'.
+  attack value: 'A12 classe faite par basicNew sur une métaclasse, puis instanciée'
+    value: 'AtkA class basicNew new'.
+  attack value: 'A13 sous-classe de Context, instance vide'
+    value: '(Context subclass: #AtkCtx) basicNew primRestart. #fini'.
   attack value: 'A9 classe du runtime : variable ajoutée sans migrer les instances (prim 77)'
     value: 'Character primAddInstVarNames: ''atk''. Character compile: ''atk [ ^atk ]''. Character compile: ''atk: v [ atk := v ]''. $a atk: 7. {$a atk. $b value}'.
 
@@ -64,6 +72,13 @@ Eval [
     value: 'Character compile: ''atkValue: v [ value := v ]''. $b atkValue: nil. {$b value. (''abc'' at: 2) value}'.
   attack value: 'B3 Context extend : sender := 3 (contexte courant)'
     value: 'Context compile: ''atkSender: s [ sender := s ]''. [:x | x] value: 1. self primContext atkSender: 3. #fini'.
+
+  attack value: 'B4 Process extend : priority := une chaîne'
+    value: 'Process compile: ''atkPrio: x [ priority := x ]''. Processor activeProcess atkPrio: ''x''. #fini'.
+  attack value: 'B5 BlockClosure : outerContext remplacé par 3 (prim 145)'
+    value: '| y b | y := 5. b := [y]. b instVarAt: 1 put: 3. b value'.
+  attack value: 'B6 Process : nom et environnement restent modifiables'
+    value: '| p | p := [1] newProcess. p name: ''atk''. p instVarAt: 4 put: ''atk2''. p environment at: #k put: 1. {p name. p environment at: #k}'.
 
   '--- C. bytecodes et méthodes forgés (non vérifiés)' displayNl.
   attack value: 'C1 méthode vide (CompiledMethod new) installée par primInstall:selector:'

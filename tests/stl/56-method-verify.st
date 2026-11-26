@@ -73,10 +73,13 @@ Eval [
   m := Compiler compile: '^key' for: (3 -> 4).
   (m valueWithReceiver: (5 -> 6)) printNl.
   ([m valueWithReceiver: 7] on: Error do: [:e | e messageText]) printNl.
-  "bloc dont la méthode n'a pas été vérifiée"
+  "bloc dont la méthode n'a pas été vérifiée (le champ method d'une closure ne s'écrit plus : refusé
+   avant même l'activation)"
   blk := [:x | x].
-  blk instVarAt: 2 put: (mk value: {#(5 0 17). #(). 1. 0. 4. 0}).
-  ([blk value: 1] on: Error do: [:e | 'refusé']) printNl.
+  ([blk instVarAt: 2 put: (mk value: {#(5 0 17). #(). 1. 0. 4. 0}). blk value: 1] on: Error do: [:e | 'refusé']) printNl.
+  "closure créée sans méthode (basicNew) : activation refusée"
+  ([BlockClosure basicNew value] on: Error do: [:e | 'refusé']) printNl.
+  ([Context basicNew printString] on: Error do: [:e | 'refusé']) printNl.
   "--- tout le noyau : chaque méthode installée est gelée (donc vérifiée)"
   n := 0. bad := OrderedCollection new.
   Smalltalk allClasses do: [:c |

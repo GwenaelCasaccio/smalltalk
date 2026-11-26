@@ -982,6 +982,7 @@
   (set! cls-block (call f cls-block))
   (set! cls-assoc (call f cls-assoc))
   (set! cls-character (call f cls-character))
+  (if cls-process (set! cls-process (call f cls-process)))
   (set! st-chartab (call f st-chartab))
   (set! st-globals (call f st-globals))
   (if ip-ctx (set! ip-ctx (call f ip-ctx)))

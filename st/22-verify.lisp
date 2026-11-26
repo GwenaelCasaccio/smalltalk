@@ -12,7 +12,9 @@
 ;
 ; Écritures interdites dans un champ structurel (STORE_IVAR, setter rapide) : les champs que le
 ; runtime lit à leur place fixe (CompiledMethod, Context, BlockClosure sauf le sélecteur, Character,
-; et les 9 cases d'une classe pour une méthode du côté classe), aussi dans une sous-classe.
+; Process sauf name, env, sysResult, onTerminated, et les 9 cases d'une classe pour une méthode du
+; côté classe), aussi dans une sous-classe. Les mêmes champs sont refusés aux primitives réflexives
+; (runtime-field?, point 2), sauf ceux d'une CompiledMethod non gelée.
 
 ; bit « gelé » de la méta (le format n'utilise que les bits 0 et 1 : oop-fmt masque par 3)
 (define meta-frozen 8)
@@ -60,14 +62,56 @@
 (define (vf-fixed c)
   (if (and (class-obj? c) (vf-int? (oop-at c cls-fixed)) (>= (class-fixed c) 0)) (class-fixed c) -1))
 
-; nombre de champs structurels en tête des instances de c (écriture refusée)
-(define (vf-structural c)
-  (cond ((= (oop-class c) cls-metaclass) cls-slots)
-        ((vf-inherits? c cls-method) m-size)
-        ((vf-inherits? c cls-context) c-fixed)
-        ((vf-inherits? c cls-block) 3)
-        ((vf-inherits? c cls-character) 1)
+; genre structurel des instances de la classe c (0 : aucun champ du runtime), calculé une fois par
+; méthode vérifiée ; c = classe de la méthode (une métaclasse pour une méthode du côté classe)
+; classe Process (créée par le noyau, 70-process.st ; retenue au premier besoin, racine du GC)
+(define cls-process 0)
+(define (process-class)
+  (if (= cls-process 0) (set! cls-process (find-class "Process")))
+  cls-process)
+
+(define (vf-ro-kind c)
+  (cond ((= (oop-class c) cls-metaclass) 1)
+        ((vf-inherits? c cls-method) 2)
+        ((vf-inherits? c cls-context) 3)
+        ((vf-inherits? c cls-block) 4)
+        ((vf-inherits? c cls-character) 5)
+        ((vf-inherits? c (process-class)) 6)
         (else 0)))
+; champ i (à partir de 0) en lecture seule pour ce genre : écriture par STORE_IVAR (ou un setter
+; rapide) refusée
+(define (vf-ro? kind i)
+  (cond ((= kind 0) 0)
+        ((= kind 1) (< i cls-slots))
+        ((= kind 2) (< i m-size))
+        ((= kind 3) (< i c-fixed))
+        ((= kind 4) (< i 3))
+        ((= kind 5) (< i 1))
+        (else (and (< i 8) (!= i 3)))))
+
+; Champ nommé i (à partir de 0) de l'objet o que le runtime lit à sa place fixe sans le vérifier :
+; écriture refusée par les primitives réflexives (instVarAt:put:, atomiques, remplissage de la base
+; objet). Les 9 cases d'une classe ou d'une métaclasse (sauf superclasse := nil : fin de la chaîne
+; de recherche, comme Object ; `v` = valeur écrite, -1 si inconnue), `sender pc sp method receiver
+; outer` d'un contexte, `outerContext method receiver` d'une closure (pas le sélecteur), la valeur
+; d'un caractère, et d'un processus `ctx priority state seq sem main mask` (pas `name`, `env`,
+; `sysResult`, `onTerminated`, que le noyau écrit). Une CompiledMethod non gelée reste modifiable :
+; elle est vérifiée avant de servir (et gelée, donc refusée ensuite). Un Semaphore aussi : le runtime
+; tient un compte qui n'est pas un entier pour 0 (sem-signals).
+(define (runtime-field? o i v)
+  (cond ((int? o) 0)
+        ((class-obj? o) (and (< i cls-slots) (not (and (= i cls-super) (= v st-nil)))))
+        (else (let ((k (vf-ro-kind (oop-class o))))
+                (and (!= k 2) (vf-ro? k i))))))
+
+; objets que seul le runtime crée (point 2) : classes et métaclasses (prim 74), contextes,
+; processus (prim 110) ; basicNew, basicNew: et shallowCopy les refusent (une copie ou une instance
+; vide serait prise par les primitives pour un vrai contexte, un vrai processus, une vraie classe :
+; primRestart d'un Context basicNew bouclait sans fin, la copie d'un processus reprenait sa pile)
+; (sous-classes de Context et de Process refusées par la prim 74 : test exact, basicNew est chaud)
+(define (runtime-made-class? c)
+  (and (not (int? c)) (or (= (oop-class c) cls-metaclass) (= c cls-context) (= c (process-class)))))
+(define (runtime-made? o) (and (not (int? o)) (or (class-obj? o) (runtime-made-class? (oop-class o)))))
 
 ; tableau d'objets (Array) ou nil
 (define (vf-array-or-nil? o) (or (= o st-nil) (and (not (int? o)) (= (oop-class o) cls-array))))
@@ -114,7 +158,7 @@
           ; ivar := argument : quick-setter - i
           ((!= (meth-nargs m) 1) (vf-fail! "quick setter needs one argument"))
           ((>= (- -1000 p) fixed) (vf-fail! "quick setter: instance variable out of range"))
-          ((< (- -1000 p) (vf-structural cls)) (vf-fail! "assignment to a runtime field (read-only)"))
+          ((vf-ro? (vf-ro-kind cls) (- -1000 p)) (vf-fail! "assignment to a runtime field (read-only)"))
           (else 1))))
 
 (define (vf-lit m k) (oop-at (meth-lits m) k))
@@ -125,7 +169,7 @@
 (define (vf-code-ok? m cls block)
   (let ((code (meth-code m)) (len (oop-size (meth-code m))) (ok 1) (pc 0)
         (nlits (vf-nlits m)) (nslots (+ (meth-nargs m) (meth-ntemps m)))
-        (fixed (vf-fixed cls)) (structural (vf-structural cls)))
+        (fixed (vf-fixed cls)) (rokind (vf-ro-kind cls)))
     (vf-ensure! (+ len 1))
     (mem-fill! vf-start (/ (+ len 8) 8) 0)
     ; 1. décodage : opcodes connus, opérandes complets, débuts d'instruction
@@ -155,7 +199,7 @@
              (if (>= x fixed) (set! ok (vf-fail! "instance variable index out of range"))))
             ((= op op-store-ivar)
              (cond ((>= x fixed) (set! ok (vf-fail! "instance variable index out of range")))
-                   ((< x structural) (set! ok (vf-fail! "assignment to a runtime field (read-only)")))))
+                   ((vf-ro? rokind x) (set! ok (vf-fail! "assignment to a runtime field (read-only)")))))
             ((or (= op op-push-outer) (= op op-store-outer))
              (cond ((> x vf-chain-n) (set! ok (vf-fail! "outer context out of range")))
                    ((= x 0) (if (>= y nslots) (set! ok (vf-fail! "outer variable out of range"))))

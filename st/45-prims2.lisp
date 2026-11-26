@@ -85,7 +85,9 @@
       ((= n 72) (if (class-obj? rcv) (prim-return! argc (class-name rcv)) 0))
       ((= n 73) (if (class-obj? rcv) (prim-return! argc (oop-at rcv cls-this)) 0))
       ((= n 74)
-       (if (and (class-obj? rcv) (bytes-obj? (arg! argc 1)))
+       ; pas de sous-classe de Context ni de Process : leurs instances ne naissent que du runtime
+       (if (and (class-obj? rcv) (bytes-obj? (arg! argc 1))
+                (not (vf-inherits? rcv cls-context)) (not (vf-inherits? rcv (process-class))))
            (begin
              (gc-ensure! 4096)
              (let ((name (oop-cstr (arg! argc 1))) (super (arg! argc 0)))
@@ -145,9 +147,10 @@
            (st-fatal! 3)))
       ((= n 92) (st-backtrace) (prim-return! argc rcv))
       ((= n 95)
-       (if (int? rcv)
-           (prim-return! argc rcv)
-           (begin
+       (cond
+         ((int? rcv) (prim-return! argc rcv))
+         ((runtime-made? rcv) 0)
+         (else
              (gc-ensure! (+ 24 (* 8 (data-words (oop-fmt rcv) (oop-size rcv)))))
              (let ((o (arg! argc 0)))
                (let ((c (oop-alloc (oop-class o) (oop-fmt o) (oop-size o))))

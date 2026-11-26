@@ -587,7 +587,7 @@
       ((= n 219)
        ; DbCodec>>primFill: obj bytes: s at: pos size: k slots: sl format: f empty: marker
        ; (47-dbcodec.lisp) : rend l'Array des références (case, oid…), ou échoue
-       (if (and (db-fill-args-ok? argc) (not (frozen? (arg! argc 1))))
+       (if (and (db-fill-args-ok? argc) (not (frozen? (arg! argc 1))) (not (runtime-field? (arg! argc 1) 0 -1)))
            (begin
              (gc-ensure! (+ 1024 (* 48 (oop-size (arg! argc 2)))))
              (set! db-base (+ (arg! argc 2) 24))
@@ -1094,7 +1094,8 @@
              0)))
       ((= n 145)
        (let ((i (arg! argc 1)))
-         (if (and (int? i) (>= (int-val i) 1) (<= (int-val i) (inst-size rcv)) (not (frozen? rcv)))
+         (if (and (int? i) (>= (int-val i) 1) (<= (int-val i) (inst-size rcv)) (not (frozen? rcv))
+                  (not (runtime-field? rcv (- (int-val i) 1) (arg! argc 2))))
              (begin
                (barrier! rcv)
                (oop-at-put! rcv (- (int-val i) 1) (arg! argc 2))
@@ -1194,7 +1195,8 @@
         (indexed
          (let ((s (indexed-slot rcv i)))
            (if (and (>= s 0) (!= (oop-fmt rcv) fmt-bytes)) (+ rcv (* 8 (+ s 3))) -1)))
-        ((and (int? i) (>= (int-val i) 1) (<= (int-val i) (inst-size rcv))) (+ rcv (* 8 (+ (int-val i) 2))))
+        ((and (int? i) (>= (int-val i) 1) (<= (int-val i) (inst-size rcv)) (not (runtime-field? rcv (- (int-val i) 1) -1)))
+         (+ rcv (* 8 (+ (int-val i) 2))))
         (else -1)))
 
 ; mot à écrire pour la valeur v ; `atom-ok` faux si la case ne peut pas la recevoir (mots bruts :

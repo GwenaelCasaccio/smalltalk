@@ -154,13 +154,19 @@ Process extend [
    processus, ils s'exécutent dans son propre contexte : il est réveillé (au moins à la priorité
    de l'appelant), déroule sa pile puis se termine ; terminate rend la main ensuite."
   terminate [
+    | sem |
     self isTerminated ifTrue: [^self].
     self isMain ifTrue: [^self error: 'cannot terminate the main process'].
     self == Processor activeProcess ifTrue: [^self terminateActive].
-    "attend la fin du déroulement (même si une tranche de temps rend la main entre-temps)"
-    onTerminated := Semaphore new.
-    self primPrepareTermination.
-    onTerminated wait
+    "attend la fin du déroulement (même si une tranche de temps rend la main entre-temps) ; le test
+     et la préparation sans interruption : fini entre les deux (un minuteur de waitTimeoutMs:),
+     il n'y a plus rien à faire"
+    sem := Semaphore new.
+    (Smalltalk withoutInterrupts: [
+      self isTerminated
+        ifTrue: [false]
+        ifFalse: [onTerminated := sem. self primPrepareTermination. true]]) ifFalse: [^self].
+    sem wait
   ]
   "lève anException dans le processus, au point où il en est (immédiatement s'il est actif) ;
    s'il attendait un sémaphore, son wait se termine sans signal ; suspendu, il la lèvera à sa
