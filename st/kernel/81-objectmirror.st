@@ -6,7 +6,11 @@
 
 Object extend [
   instVarAt: i [ <primitive: 144> ^IndexOutOfRange new signal: 'bad instance variable index' ]
-  instVarAt: i put: v [ <primitive: 145> ^IndexOutOfRange new signal: 'bad instance variable index' ]
+  instVarAt: i put: v [
+    <primitive: 145>
+    self isReadOnlyObject ifTrue: [^ModificationForbidden new signal].
+    ^IndexOutOfRange new signal: 'bad instance variable index'
+  ]
   "nombre de variables d'instance nommées"
   instSize [ <primitive: 146> ^0 ]
 ]

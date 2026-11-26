@@ -145,7 +145,14 @@ CompiledMethod extend [
     self allLiteralsDo: [:l | l == aSymbol ifTrue: [^true]].
     ^false
   ]
-  valueWithReceiver: anObject [ <primitive: 141> ^self error: 'cannot run this method' ]
+  valueWithReceiver: anObject [
+    <primitive: 141>
+    (self primVerifyIn: self methodClass) ifNotNil: [:why | ^InvalidMethod new signal: 'invalid method: ' , why].
+    ^self error: 'cannot run this method with this receiver'
+  ]
+  "nil si la méthode est correcte pour des receveurs de aClass (elle est alors gelée), sinon la
+   raison du refus (vérificateur du runtime, 22-verify.lisp)"
+  primVerifyIn: aClass [ <primitive: 301> ^'not a method' ]
   printOn: aStream [
     aStream nextPutAll: (methodClass isNil ifTrue: ['?'] ifFalse: [methodClass name]); nextPutAll: '>>'.
     aStream nextPutAll: (selector isNil ifTrue: ['?'] ifFalse: [selector])

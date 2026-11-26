@@ -103,7 +103,7 @@
                ((= (oop-fmt rcv) fmt-words) (prim-return! argc (st-int (oop-at rcv s))))
                (else (prim-return! argc (oop-at rcv s))))))
       ((= n 24)
-       (let ((s (indexed-slot rcv (arg! argc 1))) (v (arg! argc 2)))
+       (let ((s (if (frozen? rcv) -1 (indexed-slot rcv (arg! argc 1)))) (v (arg! argc 2)))
          (if (>= s 0) (barrier! rcv))
          (cond ((< s 0) 0)
                ((= (oop-fmt rcv) fmt-bytes)
@@ -139,7 +139,7 @@
       (else prim-unknown))))
 
 (define (def-prim! c sel nargs n)
-  (class-add-method! c (st-symbol sel) (make-prim-method nargs n (st-symbol sel) c)))
+  (method-install! c (st-symbol sel) (make-prim-method nargs n (st-symbol sel) c)))
 
 (define (install-prims!)
   (def-prim! cls-smallint "+" 1 1)

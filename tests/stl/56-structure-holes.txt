@@ -1,14 +1,13 @@
 référence : classe d'essai saine
 0 témoin → 3 ; tas : cohérent
 --- A. primitive réflexive instVarAt:put: (prim 145) sur un objet du runtime
-A1 classe : taille des instances (cls-fixed) à 0 ; écrire c écrit dans l'objet voisin → erreur : Index value 1 out of range: only 0 elements ; tas : INCOHÉRENT (heap-verify ≠ 0)
+A1 classe : taille des instances (cls-fixed) à 0 ; écrire c écrit dans l'objet voisin (taille du tableau voisin : 1 → 0) → (7 0 ) ; tas : (non montré)
 A2 classe : dictionnaire de méthodes remplacé par 42 → erreur : temps dépassé (5000 ms) : conteneur détruit ; tas : (conteneur mort : détruit)
     bloqué : toutLeConteneurBloque
 A3 classe : superclasse = elle-même (recherche sans fin) → erreur : temps dépassé (5000 ms) : conteneur détruit ; tas : (conteneur mort : détruit)
     bloqué : toutLeConteneurBloque
 A4 Character : $a value remplacé par une chaîne (caractère partagé) → erreur : doesNotUnderstand: + ; tas : cohérent
-A5 CompiledMethod : bytecodes remplacés par un entier → erreur : temps dépassé (5000 ms) : conteneur détruit ; tas : (conteneur mort : détruit)
-    bloqué : toutLeConteneurBloque
+A5 CompiledMethod : bytecodes remplacés par un entier → erreur : cannot modify a read-only object ; tas : cohérent
 A6 Context : pc d'un processus en attente mis à 99999 → erreur : temps dépassé (5000 ms) : conteneur détruit ; tas : (conteneur mort : détruit)
     bloqué : toutLeConteneurBloque
 A7 Process : priorité remplacée par une chaîne → #fini ; tas : cohérent
@@ -16,20 +15,15 @@ A8 Semaphore : compteur remplacé par une chaîne → #fini ; tas : cohérent
 A9 classe du runtime : variable ajoutée sans migrer les instances (prim 77) → erreur : temps dépassé (5000 ms) : conteneur détruit ; tas : (conteneur mort : détruit)
     bloqué : toutLeConteneurBloque
 --- B. écriture par nom (STORE_IVAR) dans une extension d'une classe du runtime
-B1 CompiledMethod extend : bytecodes := 3 → erreur : temps dépassé (5000 ms) : conteneur détruit ; tas : (conteneur mort : détruit)
-    bloqué : toutLeConteneurBloque
-B2 Character extend : value := nil → (nil nil ) ; tas : cohérent
-B3 Context extend : sender := 3 (contexte courant) → erreur : temps dépassé (5000 ms) : conteneur détruit ; tas : (conteneur mort : détruit)
-    bloqué : toutLeConteneurBloque
+B1 CompiledMethod extend : bytecodes := 3 → refusé : assignment to a runtime field (read-only) ; tas : cohérent
+B2 Character extend : value := nil → refusé : assignment to a runtime field (read-only) ; tas : cohérent
+B3 Context extend : sender := 3 (contexte courant) → refusé : assignment to a runtime field (read-only) ; tas : cohérent
 --- C. bytecodes et méthodes forgés (non vérifiés)
-C1 méthode vide (CompiledMethod new) installée par primInstall:selector: → erreur : temps dépassé (5000 ms) : conteneur détruit ; tas : (conteneur mort : détruit)
-    bloqué : toutLeConteneurBloque
-C2 bytecodes modifiés en place : PUSH_LIT 200 (littéral hors du tableau) → #luSansErreur ; tas : cohérent
-C3 bytecodes forgés : PUSH_IVAR 50 sur un objet sans champ → erreur : temps dépassé (5000 ms) : conteneur détruit ; tas : (conteneur mort : détruit)
-    bloqué : autresProcessusVivants
-C4 bytecodes forgés : STORE_IVAR 50 (écrit après la fin de l'objet) → #fini ; tas : cohérent
-C5 littéral d'une globale remplacé par 3 (PUSH_GLOBAL lit le champ 2 de 3) → erreur : temps dépassé (5000 ms) : conteneur détruit ; tas : (conteneur mort : détruit)
-    bloqué : autresProcessusVivants
+C1 méthode vide (CompiledMethod new) installée par primInstall:selector: → refusé : numArgs, numTemps, stackSize and primitive must be integers ; tas : cohérent
+C2 bytecodes modifiés en place : PUSH_LIT 200 (littéral hors du tableau) → erreur : cannot modify a read-only object ; tas : cohérent
+C3 bytecodes forgés : PUSH_IVAR 50 sur un objet sans champ → erreur : cannot modify a read-only object ; tas : cohérent
+C4 bytecodes forgés : STORE_IVAR 50 (écrit après la fin de l'objet) → erreur : cannot modify a read-only object ; tas : cohérent
+C5 littéral d'une globale remplacé par 3 (PUSH_GLOBAL lit le champ 2 de 3) → erreur : cannot modify a read-only object ; tas : cohérent
 --- D. structure faussée sans erreur
 D1 Symbol : octets d'un symbole changés (#size devient #zize) → (2 true '#zize' ) ; tas : cohérent
 --- E. déjà refusé (garde-fous existants)

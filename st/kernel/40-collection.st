@@ -188,7 +188,11 @@ Array extend [
       ifTrue: [self basicAt: i]
       ifFalse: [aBlock value]
   ]
-  primFrom: a to: b put: v [ <primitive: 150> ^self error: 'bad range' ]
+  primFrom: a to: b put: v [
+    <primitive: 150>
+    self isReadOnlyObject ifTrue: [^ModificationForbidden new signal].
+    ^self error: 'bad range'
+  ]
   from: a to: b put: v [ b >= a ifTrue: [self primFrom: a to: b put: v] ]
   atAllPut: v [ self from: 1 to: self size put: v ]
   printOn: aStream [

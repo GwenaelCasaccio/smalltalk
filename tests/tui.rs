@@ -1019,18 +1019,18 @@ fn ctrl_click_on_a_channel_reference_in_the_chat() {
     let run = |extra: Option<(u64, u64)>| {
         let mut vm = make_vm(&[Step::Gui], now.clone(), 100, 24);
         vm.feed_keys_at(10_000_000, typed("chat\n"));
-        vm.feed_keys_at(20_000_000, typed("\n7800\nalice\nsecret1\n"));
-        vm.feed_keys_at(40_000_000, typed("rendez-vous dans #dev\n"));
+        vm.feed_keys_at(35_000_000, typed("\n7800\nalice\nsecret1\n"));
+        vm.feed_keys_at(55_000_000, typed("rendez-vous dans #dev\n"));
         if let Some((x, y)) = extra {
             vm.feed_keys_at(
-                50_000_000,
+                65_000_000,
                 [
                     mouse_event(MOUSE_LEFT, MOUSE_PRESS, x, y, vm::term::CTRL),
                     mouse_event(MOUSE_LEFT, MOUSE_RELEASE, x, y, vm::term::CTRL),
                 ],
             );
         }
-        vm.feed_keys_at(60_000_000, [ctrl('q')]);
+        vm.feed_keys_at(75_000_000, [ctrl('q')]);
         vm.run().unwrap();
         let mut t = Term::new(100, 24);
         t.feed(&vm.text());
@@ -1058,19 +1058,21 @@ fn chat_from_a_desktop_shell() {
         "(ChatServer new directory: '/srv'; port: 7800; iterations: 2; yourself) addAccount: 'alice' password: 'secret1'; startInBackground. KnownServers remember: '{fp}' for: 'localhost:7800'\n"
     )));
     let mut vm = make_vm(&[Step::Gui], now, 100, 24);
+    // la frappe de la longue commande ci-dessus n'est finie que vers 20 s (temps virtuel) : les
+    // réponses aux invites de `chat` viennent largement après, sinon elles partent dans le shell
     vm.feed_keys_at(10_000_000, typed("chat\n"));
     // serveur (proposé : localhost), port, pseudo, mot de passe
-    vm.feed_keys_at(20_000_000, typed("\n7800\nalice\nsecret1\n"));
-    vm.feed_keys_at(40_000_000, typed("bonjour le monde\n"));
+    vm.feed_keys_at(35_000_000, typed("\n7800\nalice\nsecret1\n"));
+    vm.feed_keys_at(55_000_000, typed("bonjour le monde\n"));
     // un message de deux lignes : Alt-Entrée passe à la ligne, Entrée envoie
     let mut two = typed("ligne un");
     two.push(alt('\r'));
     two.extend(typed("ligne deux :)\n"));
-    vm.feed_keys_at(50_000_000, two);
+    vm.feed_keys_at(65_000_000, two);
     // Ctrl-T : le fil du dernier message dans le volet de droite ; sa saisie répond
-    vm.feed_keys_at(55_000_000, [ctrl('t')]);
-    vm.feed_keys_at(57_000_000, typed("dans le fil\n"));
-    vm.feed_keys_at(60_000_000, [ctrl('q')]);
+    vm.feed_keys_at(70_000_000, [ctrl('t')]);
+    vm.feed_keys_at(72_000_000, typed("dans le fil\n"));
+    vm.feed_keys_at(75_000_000, [ctrl('q')]);
     vm.run().unwrap();
     // invite du mot de passe, saisie masquée (rendu différentiel : texte sans séquences ni blancs)
     let out: String = strip_ansi(&String::from_utf8_lossy(&vm.text()))

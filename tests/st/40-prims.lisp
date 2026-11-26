@@ -98,7 +98,7 @@
 (asm-op! pp op-push-lit (asm-lit! pp (st-int 5)) 0)
 (asm-op! pp op-send (asm-lit! pp (st-symbol "perform:with:")) 2)
 (asm-op! pp op-return-top 0 0)
-(class-add-method! P (st-symbol "pp") (asm-finish! pp (st-symbol "pp") P))
+(method-install! P (st-symbol "pp") (asm-finish! pp (st-symbol "pp") P))
 (check-eq (int-val (st-send0 p (st-symbol "pp"))) 15)
 
 ; sortie

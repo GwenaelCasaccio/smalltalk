@@ -81,7 +81,8 @@
 (define (set-oop-class! o c) (store o c) (wb! o c))
 (define (oop-oid o) (load (+ o 8)))
 (define (oop-size o) (>> (load (+ o 16)) 8))
-(define (oop-fmt o) (& (load (+ o 16)) 15))
+; format (bits 0 et 1 de la méta ; bit 3 = gelé, 22-verify)
+(define (oop-fmt o) (& (load (+ o 16)) 3))
 (define (oop-at o i) (aref o (+ i 3)))
 ; barrière d'écriture (15-gc) : un objet ancien qui reçoit un pointeur jeune est mémorisé
 ; pendant le marquage incrémental, la valeur écrite (ancienne) est grisée
@@ -114,9 +115,15 @@
 (define st-dirty-overflow 0)
 (define st-dirty-raise 0)
 (define db-vector 9)
+; un seul test pour les deux bits : objet surveillé par la base, ou gelé (22-verify : les primitives
+; d'écriture refusent un objet gelé avant d'arriver ici ; STORE_IVAR et le setter rapide n'y écrivent
+; que par du code que le vérificateur a refusé)
 (define (barrier! o)
-  (if (& (load (+ o 16)) meta-watched) (barrier-hit! o)))
+  (if (& (load (+ o 16)) 72) (barrier-hit! o)))
 (define (barrier-hit! o)
+  (if (& (load (+ o 16)) 8) (st-fail! "write into a read-only object"))
+  (if (& (load (+ o 16)) meta-watched) (barrier-watched! o)))
+(define (barrier-watched! o)
   (store (+ o 16) (^ (load (+ o 16)) meta-watched))
   (if (and st-dirty (< (+ st-dirty-count 1) (oop-size st-dirty)))
       (begin

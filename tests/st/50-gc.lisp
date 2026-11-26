@@ -64,7 +64,7 @@
 (define id (asm-new 1 0))
 (asm-op! id op-push-temp 0 0)
 (asm-op! id op-return-top 0 0)
-(class-add-method! A (st-symbol "id:") (asm-finish! id (st-symbol "id:") A))
+(method-install! A (st-symbol "id:") (asm-finish! id (st-symbol "id:") A))
 
 (define ch (asm-new 1 3))
 (asm-op! ch op-push-lit (asm-lit! ch cls-array) 0)
@@ -110,7 +110,7 @@
 (asm-op! ch op-push-lit (asm-lit! ch (st-int 1)) 0)
 (asm-op! ch op-send (asm-lit! ch (st-symbol "basicAt:")) 1)
 (asm-op! ch op-return-top 0 0)
-(class-add-method! A (st-symbol "churn:") (asm-finish! ch (st-symbol "churn:") A))
+(method-install! A (st-symbol "churn:") (asm-finish! ch (st-symbol "churn:") A))
 
 (define n-before gc-count)
 (define last-array (st-send1 (new-instance A) (st-symbol "churn:") (st-int 3000)))

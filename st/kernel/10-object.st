@@ -39,7 +39,14 @@ Object extend [
   basicSize [ <primitive: 22> ^0 ]
   size [ ^self basicSize ]
   basicAt: index [ <primitive: 23> ^self checkIndex: index ]
-  basicAt: index put: value [ <primitive: 24> ^self checkIndex: index ]
+  basicAt: index put: value [
+    <primitive: 24>
+    self isReadOnlyObject ifTrue: [^ModificationForbidden new signal].
+    ^self checkIndex: index
+  ]
+  "gelé : une méthode vérifiée et installée, ses bytecodes, ses littéraux (22-verify.lisp) ; les
+   primitives d'écriture le refusent (ModificationForbidden)"
+  isReadOnlyObject [ <primitive: 302> ^false ]
   "opérations atomiques sur une case : variable d'instance (instVarAt:…) ou case indexée
    (basicAt:…) ; jamais coupées par un changement de processus ni une interruption. Comparaison par
    identité (==). Prims 226-231 ; repli (octets, index invalide, valeur refusée) : le même calcul,

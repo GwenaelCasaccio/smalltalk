@@ -421,7 +421,7 @@
       ((& meta meta-mark) (load o))
       ((& meta meta-replaced) (mn-fwd (load o)))
       (else
-       (let ((size (* 8 (+ 3 (data-words (& meta 15) (>> meta 8))))) (new 0))
+       (let ((size (* 8 (+ 3 (data-words (& meta 3) (>> meta 8))))) (new 0))
          (if (and (not mn-tenure) (< o eden-end) (<= (+ mn-to-free size) mn-to-end))
              (begin (set! new mn-to-free) (set! mn-to-free (+ mn-to-free size)))
              (begin
@@ -676,7 +676,7 @@
         (else
          (let ((m (load (+ o 16))))
            (set! hp-next (heap-next o))
-           (cond ((= (& m 15) fmt-free) 0)
+           (cond ((= (& m 3) fmt-free) 0)
                  ((& m meta-mark) 1)
                  (else 2))))))
 

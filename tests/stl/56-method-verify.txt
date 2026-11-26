@@ -1,0 +1,49 @@
+--- règles
+nil ^ : accepté
+opcode 99 : invalid opcode
+IRQ_RETURN : invalid opcode
+instruction coupée : truncated instruction
+PUSH_LIT 3 (un littéral) : literal index out of range
+PUSH_GLOBAL d'un entier : global literal must be an Association
+PUSH_TEMP 5 (une case) : temporary index out of range
+PUSH_IVAR 0 sur Object : instance variable index out of range
+STORE_IVAR dans un Context : assignment to a runtime field (read-only)
+STORE_IVAR côté classe : assignment to a runtime field (read-only)
+PUSH_OUTER dans une méthode : outer context out of range
+SEND d'un entier : selector literal must be a Symbol
+SEND_ARITH opération 12 : bad SEND_ARITH operation
+SEND à 3 arguments, pile de 1 : stack underflow
+JUMP hors du code : bad jump target
+JUMP au milieu d'une instruction : bad jump target
+BLOCK_RETURN dans une méthode : block return outside a block
+RETURN_TOP pile vide : stack underflow
+pile plus haute que stackSize : stack deeper than stackSize
+profondeurs différentes : inconsistent stack depth
+saut arrière, même profondeur : accepté
+tombe au bout du code : code falls off the end
+getter rapide hors de l'objet : quick getter: instance variable out of range
+bytecodes = un entier : bytecodes must be a byte object
+pas une méthode : numArgs, numTemps, stackSize and primitive must be integers
+--- blocs
+bloc lisant la case 0 de sa méthode : accepté
+bloc lisant la case 5 de sa méthode : outer variable out of range
+PUSH_BLOCK d'un entier : PUSH_BLOCK literal must be a CompiledMethod
+RETURN_HOME suivi de BLOCK_RETURN dans un bloc : accepté
+--- gel
+false
+nil
+(true true true )
+'cannot modify a read-only object'
+'cannot modify a read-only object'
+'cannot modify a read-only object'
+'cannot become'
+false
+--- installation et exécution
+nil
+'invalid method: invalid opcode'
+false
+5
+'cannot run this method with this receiver'
+'refusé'
+true
+OrderedCollection ()

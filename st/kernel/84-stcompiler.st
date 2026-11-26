@@ -617,5 +617,10 @@ Object extend [ isCompileError [ ^false ] ]
 
 Behavior extend [
   "installe une méthode (table des méthodes, cache vidé) ; prim 238"
-  primInstall: aMethod selector: aSymbol [ <primitive: 238> ^self error: 'primInstall:selector: failed' ]
+  primInstall: aMethod selector: aSymbol [
+    <primitive: 238>
+    ((aMethod isKindOf: CompiledMethod) and: [aSymbol isSymbol]) ifTrue: [
+      (aMethod primVerifyIn: self) ifNotNil: [:why | ^InvalidMethod new signal: 'invalid method: ' , why]].
+    ^self error: 'primInstall:selector: failed'
+  ]
 ]

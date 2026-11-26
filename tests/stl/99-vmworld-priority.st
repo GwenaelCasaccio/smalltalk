@@ -37,7 +37,9 @@ Eval [
   a priority: 9.
   ra := a evaluateLater: (q value: 500). rb := b evaluateLater: (q value: 500).
   r := ra value // (rb value max: 1).
-  {'9/5'. r between: 13 and: 20} printNl.
+  "théorie : 16 ; mesuré 18 interprété, 21 avec le JIT des méthodes à seuil 1 (la compilation de la
+   demande, vérification comprise, pèse sur la part du moins prioritaire) : seul l'ordre de grandeur compte"
+  {'9/5'. r between: 12 and: 24} printNl.
   a priority: 5. b priority: 6.
   ra := a evaluateLater: (q value: 300). rb := b evaluateLater: (q value: 300).
   r := rb value * 10 // (ra value max: 1).

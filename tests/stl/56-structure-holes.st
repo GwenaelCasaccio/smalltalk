@@ -5,18 +5,23 @@
  (étapes 1, 2 et 5), sa ligne deviendra un refus et la sortie attendue changera.
  Opcodes utilisés : 4 PUSH_LIT, 6 PUSH_IVAR, 10 STORE_IVAR, 17 RETURN_TOP."
 Eval [
-  | attack prelude |
+  | attack attackOn prelude |
   "classes d'essai : trois variables d'instance, des méthodes qui les lisent et les écrivent"
   prelude := 'Object subclass: #AtkA instanceVariableNames: ''a b c'' classVariableNames: '''' poolDictionaries: '''' category: ''Atk''.
     AtkA compile: ''c: x [ c := x ]''. AtkA compile: ''c [ ^c ]''. AtkA compile: ''foo [ ^42 ]''. AtkA compile: ''tr [ ^Transcript ]''. '.
-  attack := [:label :code | | w r hv |
+  attack := [:label :code | | w r hv | attackOn value: label value: code value: true].
+  "heap: faux = l'état du tas n'est pas montré (il dépend du placement des objets, donc du GC)"
+  attackOn := [:label :code :heap | | w r hv |
     w := VmWorld new.
     w evaluate: prelude.
     r := [(w evaluate: code timeoutMs: 5000) printString] on: Error do: [:e | 'erreur : ' , e messageText].
+    "même refus, préfixe selon le compilateur : erreur de compilation (runtime) ou à l'installation"
+    #('erreur : line 1: ' 'erreur : invalid method: ') do: [:p |
+      (r startsWith: p) ifTrue: [r := 'refusé : ' , (r copyFrom: p size + 1 to: r size)]].
     r size > 70 ifTrue: [r := (r copyFrom: 1 to: 70) , '…'].
-    hv := w isAlive
+    hv := heap not ifTrue: ['(non montré)'] ifFalse: [w isAlive
       ifTrue: [[ | v | v := w evaluate: 'Lisp evaluate: ''(heap-verify)''' timeoutMs: 5000. v = 0 ifTrue: ['cohérent'] ifFalse: ['INCOHÉRENT (heap-verify ≠ 0)']] on: Error do: [:e | 'erreur : ' , e messageText]]
-      ifFalse: ['(conteneur mort : ' , (w deathReason ifNil: ['détruit']) , ')'].
+      ifFalse: ['(conteneur mort : ' , (w deathReason ifNil: ['détruit']) , ')']].
     w isAlive ifTrue: [w kill].
     (label , ' → ' , r , ' ; tas : ' , hv) displayNl.
     "bloqué : toute la VM (boucle dans le runtime, sans fenêtre d'interruption), ou seulement le
@@ -32,8 +37,8 @@ Eval [
   attack value: '0 témoin' value: '| o | o := AtkA new. o c: 3. o c'.
 
   '--- A. primitive réflexive instVarAt:put: (prim 145) sur un objet du runtime' displayNl.
-  attack value: 'A1 classe : taille des instances (cls-fixed) à 0 ; écrire c écrit dans l''objet voisin'
-    value: '| o p | AtkA instVarAt: 4 put: 0. o := AtkA new. p := Array new: 1. o c: 7. {o c. p first}'.
+  attackOn value: 'A1 classe : taille des instances (cls-fixed) à 0 ; écrire c écrit dans l''objet voisin (taille du tableau voisin : 1 → 0)'
+    value: '| o p | AtkA instVarAt: 4 put: 0. o := AtkA new. p := Array new: 1. o c: 7. {o c. p basicSize}' value: false.
   attack value: 'A2 classe : dictionnaire de méthodes remplacé par 42'
     value: 'AtkA instVarAt: 2 put: 42. AtkA new foo'.
   attack value: 'A3 classe : superclasse = elle-même (recherche sans fin)'

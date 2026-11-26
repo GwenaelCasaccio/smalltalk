@@ -553,8 +553,11 @@
             (oop-at-put! cm m-prim (st-int (node-e m)))
             (if (= (node-e m) 0) (oop-at-put! cm m-prim (st-int (quick-kind cm))))
             (if (!= (node-g m) 0) (oop-at-put! cm m-source (st-string (node-g m))))
-            (if (not cg-no-install) (class-add-method! class (st-symbol (node-a m)) cm))
-            cm)))))
+            ; installée seulement si le vérificateur l'accepte (22-verify) : un refus ici est une
+            ; erreur du générateur
+            (if (and (not cg-no-install) (not (method-install! class (st-symbol (node-a m)) cm)))
+                (cg-fail! vf-msg)
+                cm))))))
 
 ; compile des instructions d'un `Eval` ou d'une instruction isolée comme méthode de UndefinedObject
 ; qui renvoie la valeur de la dernière instruction ; renvoie la CompiledMethod ou 0
@@ -573,7 +576,8 @@
     (set-asm-ntemps! a (frame-nslots cg-frame))
     (if cg-failed
         0
-        (asm-finish! a (st-symbol "doit") class))))
+        (let ((cm (asm-finish! a (st-symbol "doit") class)))
+          (if (method-verify-top! cm class) cm (cg-fail! vf-msg))))))
 
 ; exécute une CompiledMethod sans argument avec `rcv` ; renvoie sa valeur
 (define (st-run-method m rcv)

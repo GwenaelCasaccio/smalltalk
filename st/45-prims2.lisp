@@ -155,7 +155,7 @@
                  (prim-return! argc c))))))
       ((= n 96)
        (let ((s (arg! argc 1)) (e (arg! argc 2)) (src (arg! argc 3)) (ss (arg! argc 4)))
-         (if (and (not (int? rcv)) (not (int? src)) (int? s) (int? e) (int? ss)
+         (if (and (not (int? rcv)) (not (int? src)) (int? s) (int? e) (int? ss) (not (frozen? rcv))
                   (= (oop-fmt rcv) (oop-fmt src)) (!= (oop-fmt rcv) fmt-words))
              (let ((cnt (+ 1 (- (int-val e) (int-val s)))))
                (if (and (>= cnt 0) (>= (int-val s) 1) (>= (int-val ss) 1)

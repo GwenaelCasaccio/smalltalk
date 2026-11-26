@@ -244,8 +244,8 @@
                 (set! o (+ o 8))
                 (let ((meta (load (+ o 16))))
                   (if (if one (= c one) (>= (reshape-index specs c) 0))
-                      (if (!= (& meta 15) fmt-free) (vec-push! reshape-found o)))
-                  (set! o (+ o (* 8 (+ 3 (if (= (& meta 15) fmt-bytes) (>> (+ (>> meta 8) 7) 3) (>> meta 8)))))))))))))
+                      (if (!= (& meta 3) fmt-free) (vec-push! reshape-found o)))
+                  (set! o (+ o (* 8 (+ 3 (if (= (& meta 3) fmt-bytes) (>> (+ (>> meta 8) 7) 3) (>> meta 8)))))))))))))
 (define (reshape-lazy-ok? specs)
   (let ((i 0) (ok 1) (pc (find-class "Process")) (sc (find-class "Semaphore")))
     (while (< i (oop-size specs))
@@ -300,7 +300,7 @@
 (define bec-sem 0)
 (define (become-swappable? o)
   (and (not (int? o)) (!= o st-nil) (!= o st-true) (!= o st-false) (not (class-obj? o))
-       (not (fwd-replaced? o))
+       (not (fwd-replaced? o)) (not (frozen? o))
        (fwd-class-ok? (load o) bec-proc bec-sem)))
 (define (become-same-shape? a b)
   (and (= (oop-fmt a) (oop-fmt b)) (= (oop-size a) (oop-size b))))
@@ -414,8 +414,14 @@
     ok))
 
 ; objet remplaçable par becomeForward: (pas un SmallInteger, nil, true, false ni une classe)
+; méthode sans argument exécutable avec le receveur `rcv` (prims 141 et 242) : vérifiée pour sa
+; classe (methodClass), dont rcv doit être une instance (variables d'instance lues à leur place)
+(define (runnable-doit? m rcv)
+  (let ((owner (meth-owner m)))
+    (and (class-obj? owner) (vf-inherits? (value-class rcv) owner) (method-verify-top! m owner))))
+
 (define (replaceable? o)
-  (and (not (int? o)) (!= o st-nil) (!= o st-true) (!= o st-false) (not (class-obj? o))))
+  (and (not (int? o)) (!= o st-nil) (!= o st-true) (!= o st-false) (not (class-obj? o)) (not (frozen? o))))
 
 ;  --- changesets en commandes (prim 200) : `Eval [ Changes sélecteur: littéral … ]` relus comme données,
 ; sans rien exécuter. Argument : littéral (nombre, chaîne, symbole, caractère, tableau littéral,
@@ -581,7 +587,7 @@
       ((= n 219)
        ; DbCodec>>primFill: obj bytes: s at: pos size: k slots: sl format: f empty: marker
        ; (47-dbcodec.lisp) : rend l'Array des références (case, oid…), ou échoue
-       (if (db-fill-args-ok? argc)
+       (if (and (db-fill-args-ok? argc) (not (frozen? (arg! argc 1))))
            (begin
              (gc-ensure! (+ 1024 (* 48 (oop-size (arg! argc 2)))))
              (set! db-base (+ (arg! argc 2) 24))
@@ -738,6 +744,15 @@
                                             ((= (arg! argc 2) st-true) (global-ref name))
                                             (else st-nil))))))
              0)))
+      ((= n 301)
+       ; CompiledMethod>>primVerifyIn: aClass → nil si la méthode est correcte pour des receveurs de
+       ; aClass (elle est alors gelée), sinon la raison du refus (22-verify)
+       (if (method-verify-top! rcv (arg! argc 1))
+           (prim-return! argc st-nil)
+           (begin (gc-ensure! 256) (prim-return! argc (st-string vf-msg)))))
+      ((= n 302)
+       ; Object>>isReadOnlyObject : gelé (méthode vérifiée et ses tableaux)
+       (prim-return! argc (st-bool (frozen? rcv))))
       ((= n 238)
        ; Behavior>>primInstall: méthode selector: sélecteur → installe la méthode (table des
        ; méthodes de la classe, cache vidé), rend la méthode
@@ -746,8 +761,9 @@
                   (not (int? sel)) (= (oop-class sel) cls-symbol))
              (begin
                (gc-ensure! (+ 1024 (* 32 (if (= (oop-at rcv cls-methods) st-nil) 16 (oop-size (oop-at rcv cls-methods))))))
-               (class-add-method! (arg! argc 0) (arg! argc 2) (arg! argc 1))
-               (prim-return! argc (arg! argc 1)))
+               (if (method-install! (arg! argc 0) (arg! argc 2) (arg! argc 1))
+                   (prim-return! argc (arg! argc 1))
+                   0))
              0)))
       ((= n 239)
        ; StCompiler class>>primLispCompile: source in: classe → CompiledMethod compilée par le
@@ -788,7 +804,7 @@
        ; CompiledMethod>>primRunWithReceiver: rcv → valeur de la méthode (sans argument) exécutée
        ; dans un contexte de base neuf (comme les instructions du chargeur du runtime : piles
        ; d'appels, abandon) ; le contexte courant est sauvé (racine du GC) et restauré
-       (if (and (not (int? rcv)) (= (oop-class rcv) cls-method) (= (meth-nargs rcv) 0))
+       (if (and (not (int? rcv)) (= (oop-class rcv) cls-method) (= (meth-nargs rcv) 0) (runnable-doit? rcv (arg! argc 1)))
            (begin
              (gc-ensure! (+ 1024 (* 8 (+ c-fixed (meth-ntemps rcv) (meth-stack rcv)))))
              (let ((idx 0) (r 0))
@@ -871,7 +887,7 @@
                1))
            0))
       ((= n 141)
-       (if (and (not (int? rcv)) (= (oop-class rcv) cls-method) (= (meth-nargs rcv) 0))
+       (if (and (not (int? rcv)) (= (oop-class rcv) cls-method) (= (meth-nargs rcv) 0) (runnable-doit? rcv (arg! argc 1)))
            (begin
              (gc-ensure! (+ 1024 (* 8 (+ c-fixed (meth-ntemps rcv) (meth-stack rcv)))))
              (let ((m (arg! argc 0)))
@@ -1078,7 +1094,7 @@
              0)))
       ((= n 145)
        (let ((i (arg! argc 1)))
-         (if (and (int? i) (>= (int-val i) 1) (<= (int-val i) (inst-size rcv)))
+         (if (and (int? i) (>= (int-val i) 1) (<= (int-val i) (inst-size rcv)) (not (frozen? rcv)))
              (begin
                (barrier! rcv)
                (oop-at-put! rcv (- (int-val i) 1) (arg! argc 2))
@@ -1191,7 +1207,7 @@
 ; op 0 compareAndSwap:with:, 1 swap:, 2 fetchAdd:
 (define (atom-prim! argc indexed op)
   (let ((rcv (arg! argc 0)))
-    (let ((a (atom-addr rcv (arg! argc 1) indexed))
+    (let ((a (if (frozen? rcv) -1 (atom-addr rcv (arg! argc 1) indexed)))
           (words (and indexed (not (int? rcv)) (= (oop-fmt rcv) fmt-words))))
       (if (< a 0)
           0

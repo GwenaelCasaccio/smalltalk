@@ -385,7 +385,7 @@
     (cond
       ((= n 150)
        (let ((a (arg! argc 1)) (b (arg! argc 2)) (v (arg! argc 3)))
-         (if (and (ptr-array? rcv) (= (fixed-of rcv) 0) (int? a) (int? b)
+         (if (and (ptr-array? rcv) (= (fixed-of rcv) 0) (int? a) (int? b) (not (frozen? rcv))
                   (>= (int-val a) 1) (<= (int-val b) (oop-size rcv)))
              (let ((i (- (int-val a) 1)))
                (barrier! rcv)
