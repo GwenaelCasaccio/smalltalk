@@ -1,0 +1,50 @@
+--- la racine
+(true 'a StructureMirror (root)' nil true true )
+--- infalsifiable
+Error : cannot instantiate
+Error : cannot instantiate
+true
+ModificationForbidden : runtime field 3 of StructureMirror (read-only)
+Error : cannot create subclass
+Error : cannot add instance variables
+StructureError : the root mirror cannot be revoked
+--- primitives sans miroir valide
+StructureError : no structure authority for SmA
+StructureError : no structure authority for SmA
+StructureError : no structure authority for SmA
+StructureError : no structure authority for SmA
+StructureError : no structure authority for SmA
+StructureError : no structure authority for SmA
+StructureError : no structure authority for Smalltalk
+StructureError : no structure authority for 'SmC'
+StructureError : no structure authority for ((SmC () () nil ) )
+true
+--- miroir atténué à SmA (et ses sous-classes)
+('a StructureMirror on (SmA )' false true true true false false )
+ok
+2
+ok
+StructureError : no structure authority for SmC
+false
+ok
+StructureError : no structure authority for Smalltalk
+StructureError : no structure authority for 'SmC'
+ok
+false
+(false false )
+(true false )
+--- révocation
+(true false false )
+StructureError : no structure authority for SmA
+StructureError : cannot attenuate a revoked mirror
+--- la racine marche toujours
+ok
+4
+true
+5
+--- miroir brut : seulement dans un conteneur
+StructureError : unsafe write refused (root mirror, inside a container, index in bounds)
+ok
+(0 #zize 1 )
+unsafe write refused (root mirror, inside a container, index in bounds)
+#size

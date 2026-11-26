@@ -752,6 +752,7 @@
        (if (method-verify-top! rcv (arg! argc 1))
            (prim-return! argc st-nil)
            (begin (gc-ensure! 256) (prim-return! argc (st-string vf-msg)))))
+      ((and (>= n 303) (<= n 308)) (smirror-prim! n argc))
       ((= n 302)
        ; Object>>isReadOnlyObject : gelé (méthode vérifiée et ses tableaux)
        (prim-return! argc (st-bool (frozen? rcv))))
@@ -759,7 +760,7 @@
        ; Behavior>>primInstall: méthode selector: sélecteur → installe la méthode (table des
        ; méthodes de la classe, cache vidé), rend la méthode
        (let ((m (arg! argc 1)) (sel (arg! argc 2)))
-         (if (and (class-obj? rcv) (not (int? m)) (= (oop-class m) cls-method)
+         (if (and (smirror-ok? argc 3 rcv) (class-obj? rcv) (not (int? m)) (= (oop-class m) cls-method)
                   (not (int? sel)) (= (oop-class sel) cls-symbol))
              (begin
                (gc-ensure! (+ 1024 (* 32 (if (= (oop-at rcv cls-methods) st-nil) 16 (oop-size (oop-at rcv cls-methods))))))
@@ -876,7 +877,8 @@
       ((= n 176)
        ; Context>>primRestart : le contexte reprend au début (temporaires remis à nil, arguments
        ; gardés) et devient le contexte actif ; ceux au-dessus sont abandonnés
-       (if (and (not (int? rcv)) (= (oop-class rcv) cls-context))
+       (if (and (not (int? rcv)) (= (oop-class rcv) cls-context)
+                (smirror-ok? argc 1 (if (class-obj? (meth-owner (oop-at rcv c-method))) (meth-owner (oop-at rcv c-method)) 0)))
            (let ((m (oop-at rcv c-method)))
              (let ((na (meth-nargs m)) (nt (meth-ntemps m)) (i (meth-nargs m)))
                (st-irq-unwinding! ip-ctx rcv)
@@ -900,14 +902,14 @@
                1))
            0))
       ((= n 142)
-       (if (class-obj? rcv)
+       (if (and (smirror-ok? argc 2 rcv) (class-obj? rcv))
            (begin
              (gc-ensure! (+ 1024 (* 16 (oop-size (oop-at rcv cls-methods)))))
              (prim-return! argc (st-bool (class-remove-method! (arg! argc 0) (arg! argc 1)))))
            0))
       ((and (= n 143) (= st-compiler 1)) 0)
       ((= n 143)
-       (if (and (class-obj? rcv) (bytes-obj? (arg! argc 1)))
+       (if (and (smirror-ok? argc 2 rcv) (class-obj? rcv) (bytes-obj? (arg! argc 1)))
            (begin
              (gc-ensure! (+ 65536 (* 64 (oop-size (arg! argc 1)))))
              (let ((node (parse-method-source (oop-cstr (arg! argc 1)))))
@@ -985,7 +987,7 @@
       ((= n 185)
        ; Behavior>>primClassVariables: : remplace les variables de classe (Array d'Associations)
        (let ((a (arg! argc 1)))
-         (if (and (class-obj? rcv) (!= (oop-class rcv) cls-metaclass) (ptr-array? a)
+         (if (and (smirror-ok? argc 2 rcv) (class-obj? rcv) (!= (oop-class rcv) cls-metaclass) (ptr-array? a)
                   (let ((i 0) (ok 1))
                     (while (< i (oop-size a))
                       (let ((x (oop-at a i)))
@@ -999,7 +1001,8 @@
              0)))
       ((= n 186)
        ; Behavior class>>primReshape: : migration des instances et nouvelles formes (voir reshape!)
-       (if (and (reshape-specs-ok? (arg! argc 1)) (reshape-safe? argc))
+       (if (and (= argc 2) (smirror-allows-specs? (arg! argc 2) (arg! argc 1))
+                (reshape-specs-ok? (arg! argc 1)) (reshape-safe? argc))
            (let ((r (reshape! (arg! argc 1))))
              (if (>= r 0) (reshape-drop-stale! argc))
              (prim-return! argc (st-int r)))
@@ -1031,7 +1034,9 @@
              0)))
       ((= n 188)
        ; SystemDictionary>>primRemoveKey: : retire une globale ; vrai si elle existait
-       (if (bytes-obj? (arg! argc 1))
+       (if (and (bytes-obj? (arg! argc 1))
+                (smirror-ok? argc 2 (let ((a (global-find (oop-cstr (arg! argc 1)))))
+                                      (if (and a (class-obj? (oop-at a 1))) (oop-at a 1) 0))))
            (prim-return! argc (st-bool (global-remove! (oop-cstr (arg! argc 1)))))
            0))
       ((= n 189)

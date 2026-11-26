@@ -100,7 +100,7 @@
        ; SystemDictionary>>primLoadSource: texte : le chargeur depuis une primitive : contexte courant sauvé (racine du GC) et restauré,
        ; messages d'erreur capturés ; nil si tout s'est bien passé, sinon le texte des erreurs
        (let ((s (arg! argc 1)))
-         (if (bytes-obj? s)
+         (if (and (bytes-obj? s) (smirror-ok? argc 2 0))
              (let ((src (strdup (oop-cstr s))) (idx 0) (ok 0) (saved-capture load-capture) (errs (sb-new))
                    (saved-ok load-ok))
                (ctx-save!)

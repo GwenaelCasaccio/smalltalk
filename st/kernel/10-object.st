@@ -148,7 +148,7 @@ Class extend [
   new: size [ ^self basicNew: size ]
   basicNew [ <primitive: 40> ^self error: 'cannot instantiate' ]
   basicNew: size [ <primitive: 41> ^self error: 'cannot instantiate with this size' ]
-  subclass: aSymbol [ <primitive: 74> ^self error: 'cannot create subclass' ]
+  subclass: aSymbol [ ^self primSubclass: aSymbol mirror: StructureMirror system ]
   subclass: aSymbol instanceVariableNames: iv classVariableNames: cv package: p [
     ^(self subclass: aSymbol) instanceVariableNames: iv
   ]
@@ -160,7 +160,7 @@ Class extend [
     ((c notNil and: [c isEmpty not]) and: [k respondsTo: #category:]) ifTrue: [k category: c].
     ^k
   ]
-  instanceVariableNames: aString [ <primitive: 77> ^self error: 'bad instance variable names' ]
+  instanceVariableNames: aString [ ^self primAddInstVarNames: aString mirror: StructureMirror system ]
   canUnderstand: aSymbol [ <primitive: 75> ^false ]
   inheritsFrom: aClass [
     | c |
@@ -301,3 +301,61 @@ CompiledMethod extend [
   methodClass [ ^methodClass ]
   printOn: aStream [ aStream print: methodClass; nextPutAll: '>>'; print: selector ]
 ]
+
+"Miroirs de structure (plan des vats légers, étape 2, st/23-structure.lisp) : écrire la structure
+ du système — classes, variables d'instance, méthodes, formes, globales retirées, code chargé, cadre
+ redémarré — demande un miroir, passé en dernier argument aux primitives qui le font. Seul le runtime
+ en crée (basicNew, copie, écriture de ses champs refusés) : la racine (tous les droits), donnée une
+ seule fois et prise ici (StructureMirror system), et des miroirs atténués à certaines classes
+ (attenuateTo:, une classe permise et ses sous-classes), révocables (revoke). Les anciens sélecteurs
+ (subclass:, compile:, primInstall:selector:…) passent la racine : dans l'hôte, la nommer suffit ; un
+ vat léger ne la verra que si on la lui donne."
+Object subclass: StructureMirror [
+  | parent classes revoked |
+  System := nil.
+  StructureMirror class >> primSystem [ <primitive: 303> ^nil ]
+  "la racine (prise au chargement du noyau)"
+  StructureMirror class >> system [ ^System ]
+  StructureMirror class >> takeSystem [ System isNil ifTrue: [System := self primSystem]. ^System ]
+  "refus d'une écriture de la structure faute de droit"
+  "aMirror est un miroir qui permet de toucher à x (rien d'autre ne lui est envoyé que class)"
+  StructureMirror class >> mirror: aMirror allows: x [ ^aMirror class == self and: [aMirror allows: x] ]
+  StructureMirror class >> denied: anObject [ ^StructureError new signal: 'no structure authority for ' , anObject printString ]
+  "miroir qui ne permet de toucher qu'à ces classes (et leurs sous-classes) ; nil : les mêmes droits"
+  attenuateTo: anArrayOrNil [ <primitive: 304> ^StructureError new signal: 'cannot attenuate a revoked mirror' ]
+  "plus aucun droit, pour ce miroir et ceux qui en viennent (pas la racine)"
+  revoke [ <primitive: 305> ^StructureError new signal: 'the root mirror cannot be revoked' ]
+  "permet de toucher à aClass (nil : opération sans classe, comme charger du code)"
+  allows: aClassOrNil [ <primitive: 306> ^false ]
+  "miroir brut (mise au point du runtime) : écrit la case i (champs nommés puis indexés) de anObject
+   sans contrôle de structure (objet gelé, champ du runtime) ; seulement la racine, dans un conteneur
+   (une panne y reste contenue) ; rend heap-verify (0 : tas cohérent)"
+  unsafeAt: i of: anObject put: aValue [ <primitive: 307> ^StructureError new signal: 'unsafe write refused (root mirror, inside a container, index in bounds)' ]
+  StructureMirror class >> unsafeWriteCount [ <primitive: 308> ^0 ]
+  isRoot [ ^self == System ]
+  isRevoked [ ^revoked == true ]
+  classes [ ^classes ]
+  parent [ ^parent ]
+  printOn: aStream [
+    aStream nextPutAll: 'a StructureMirror'.
+    self isRoot ifTrue: [^aStream nextPutAll: ' (root)'].
+    self isRevoked ifTrue: [aStream nextPutAll: ' (revoked)'].
+    classes isNil ifFalse: [aStream nextPutAll: ' on '; print: classes]
+  ]
+]
+
+Behavior extend [
+  "créer une sous-classe, lui ajouter des variables d'instance (prims 74 et 77) : miroir exigé"
+  primSubclass: aSymbol mirror: aMirror [
+    <primitive: 74>
+    (StructureMirror mirror: aMirror allows: self) ifFalse: [^StructureMirror denied: self].
+    ^self error: 'cannot create subclass'
+  ]
+  primAddInstVarNames: aString mirror: aMirror [
+    <primitive: 77>
+    (StructureMirror mirror: aMirror allows: self) ifFalse: [^StructureMirror denied: self].
+    ^self error: 'cannot add instance variables'
+  ]
+]
+
+Eval [ StructureMirror takeSystem ]

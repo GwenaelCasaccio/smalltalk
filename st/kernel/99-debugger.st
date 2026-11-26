@@ -63,7 +63,12 @@ Context extend [
   ]
   "reprend le contexte depuis le début (temporaires remis à nil) ; les contextes au-dessus sont
    abandonnés (leurs blocs ensure: ont été exécutés par l'appelant)"
-  primRestart [ <primitive: 176> ^self error: 'cannot restart this context' ]
+  primRestart [ ^self primRestart: StructureMirror system ]
+  primRestart: aMirror [
+    <primitive: 176>
+    (StructureMirror mirror: aMirror allows: self method methodClass) ifFalse: [^StructureMirror denied: self].
+    ^self error: 'cannot restart this context'
+  ]
 ]
 
 Exception extend [

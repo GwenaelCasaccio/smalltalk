@@ -293,12 +293,12 @@ Class extend [
     ChangeLog logDefinition: c old: old.
     ^c
   ]
-  primSubclass: aSymbol [ <primitive: 74> ^self error: 'cannot create subclass' ]
+  primSubclass: aSymbol [ ^self primSubclass: aSymbol mirror: StructureMirror system ]
   instanceVariableNames: aString [
     | old |
     old := CodeChanges guard: [self definitionString].
     self primInstanceVariableNames: aString.
     ChangeLog logDefinition: self old: old
   ]
-  primInstanceVariableNames: aString [ <primitive: 77> ^self error: 'bad instance variable names' ]
+  primInstanceVariableNames: aString [ ^self primAddInstVarNames: aString mirror: StructureMirror system ]
 ]

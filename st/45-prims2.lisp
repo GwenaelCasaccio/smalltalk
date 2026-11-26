@@ -86,8 +86,9 @@
       ((= n 73) (if (class-obj? rcv) (prim-return! argc (oop-at rcv cls-this)) 0))
       ((= n 74)
        ; pas de sous-classe de Context ni de Process : leurs instances ne naissent que du runtime
-       (if (and (class-obj? rcv) (bytes-obj? (arg! argc 1))
-                (not (vf-inherits? rcv cls-context)) (not (vf-inherits? rcv (process-class))))
+       (if (and (smirror-ok? argc 2 rcv) (class-obj? rcv) (bytes-obj? (arg! argc 1))
+                (not (vf-inherits? rcv cls-context)) (not (vf-inherits? rcv (process-class)))
+                (not (and (!= (smirror-class) 0) (vf-inherits? rcv (smirror-class)))))
            (begin
              (gc-ensure! 4096)
              (let ((name (oop-cstr (arg! argc 1))) (super (arg! argc 0)))
@@ -105,7 +106,7 @@
            (prim-return! argc (st-bool (lookup rcv (arg! argc 1))))
            0))
       ((= n 77)
-       (if (and (class-obj? rcv) (bytes-obj? (arg! argc 1)))
+       (if (and (smirror-ok? argc 2 rcv) (class-obj? rcv) (bytes-obj? (arg! argc 1)))
            (begin
              (gc-ensure! 4096)
              (if (class-add-ivars! (arg! argc 0) (split-words (oop-cstr (arg! argc 1))))

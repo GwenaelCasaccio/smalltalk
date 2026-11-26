@@ -153,8 +153,10 @@ VmWorld subclass: World [
 ]
 
 SystemDictionary extend [
-  primLoadSource: aString [
+  primLoadSource: aString [ ^self primLoadSource: aString mirror: StructureMirror system ]
+  primLoadSource: aString mirror: aMirror [
     <primitive: 205>
+    (StructureMirror mirror: aMirror allows: nil) ifFalse: [^StructureMirror denied: self].
     (Compiler useSmalltalkFor: aString) ifFalse: [^'loader unavailable here'].
     ^StLoader loadCapturing: aString
   ]

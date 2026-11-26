@@ -617,8 +617,10 @@ Object extend [ isCompileError [ ^false ] ]
 
 Behavior extend [
   "installe une méthode (table des méthodes, cache vidé) ; prim 238"
-  primInstall: aMethod selector: aSymbol [
+  primInstall: aMethod selector: aSymbol [ ^self primInstall: aMethod selector: aSymbol mirror: StructureMirror system ]
+  primInstall: aMethod selector: aSymbol mirror: aMirror [
     <primitive: 238>
+    (StructureMirror mirror: aMirror allows: self) ifFalse: [^StructureMirror denied: self].
     ((aMethod isKindOf: CompiledMethod) and: [aSymbol isSymbol]) ifTrue: [
       (aMethod primVerifyIn: self) ifNotNil: [:why | ^InvalidMethod new signal: 'invalid method: ' , why]].
     ^self error: 'primInstall:selector: failed'

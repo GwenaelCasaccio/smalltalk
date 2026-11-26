@@ -13,13 +13,24 @@
  Le ChangeLog note chaque opération sous une forme rejouée au démarrage suivant."
 
 Behavior extend [
-  primClassVariables: anArray [ <primitive: 185> ^self error: 'bad class variables' ]
+  primClassVariables: anArray [ ^self primClassVariables: anArray mirror: StructureMirror system ]
+  primClassVariables: anArray mirror: aMirror [
+    <primitive: 185>
+    (StructureMirror mirror: aMirror allows: self) ifFalse: [^StructureMirror denied: self].
+    ^self error: 'bad class variables'
+  ]
   primAllInstances [ <primitive: 189> ^#() ]
   "instances directes (après une collecte)"
   allInstances [ ^self primAllInstances ]
   "format des instances : 0 pointeurs, 1 octets, 2 mots bruts"
   instanceFormat [ ^self instVarAt: 3 ]
-  Behavior class >> primReshape: specs [ <primitive: 186> ^self error: 'bad reshape specification' ]
+  Behavior class >> primReshape: specs [ ^self primReshape: specs mirror: StructureMirror system ]
+  Behavior class >> primReshape: specs mirror: aMirror [
+    <primitive: 186>
+    (specs isArray and: [specs allSatisfy: [:sp | sp isArray and: [sp size >= 1 and: [StructureMirror mirror: aMirror allows: sp first]]]])
+      ifFalse: [^StructureMirror denied: specs].
+    ^self error: 'bad reshape specification'
+  ]
 ]
 
 Array extend [
@@ -42,7 +53,14 @@ Object extend [
 ]
 
 SystemDictionary extend [
-  primRemoveKey: aString [ <primitive: 188> ^false ]
+  primRemoveKey: aString [ ^self primRemoveKey: aString mirror: StructureMirror system ]
+  primRemoveKey: aString mirror: aMirror [
+    <primitive: 188>
+    | v |
+    v := self at: aString asString ifAbsent: [nil].
+    (StructureMirror mirror: aMirror allows: ((v isKindOf: Behavior) ifTrue: [v] ifFalse: [nil])) ifFalse: [^StructureMirror denied: aString].
+    ^false
+  ]
   "retire la globale (vrai si elle existait) ; les méthodes qui la nomment gardent sa dernière valeur"
   removeKey: aString [ ^self primRemoveKey: aString asString ]
   removeClassNamed: aString [ ^Deployer new removeClass: (self at: aString asString) ]

@@ -53,7 +53,10 @@
     (sys op (sb-str b) (sb-len b) p l)))
 
 ; l'enfant : seul le processus actif reste, et devient le principal
+; vrai dans une VM enfant (copiée ou démarrée depuis des fichiers) : miroir brut permis (23-structure)
+(define vmw-child 0)
 (define (vmw-child-reset!)
+  (set! vmw-child 1)
   (if st-procs
       (let ((i 0))
         (while (< i (oop-size st-procs))
@@ -245,6 +248,7 @@
 (define vmw-op-fresh 83)
 (define (vmw-fresh-main!)
   (set! vmw-booted 1)
+  (set! vmw-child 1)
   (set! vmw-out (sb-new))
   (om-init! (boot-int (boot-item 0) 0))
   ; erreur : « @rang message » (rang de la source, à partir de 1), le parent y met le nom du fichier

@@ -45,16 +45,23 @@ Behavior extend [
   sourceCodeAt: aSymbol [ ^(self compiledMethodAt: aSymbol) sourceString ]
   "méthode aSymbol définie par la classe elle-même, nil sinon (recherche hachée, prim 184)"
   ownMethodAt: aSymbol [ <primitive: 184> ^self compiledMethodAt: aSymbol ifAbsent: [nil] ]
-  primRemoveSelector: aSymbol [ <primitive: 142> ^false ]
+  primRemoveSelector: aSymbol [ ^self primRemoveSelector: aSymbol mirror: StructureMirror system ]
+  primRemoveSelector: aSymbol mirror: aMirror [
+    <primitive: 142>
+    (StructureMirror mirror: aMirror allows: self) ifFalse: [^StructureMirror denied: self].
+    ^false
+  ]
   removeSelector: aSymbol [
     (self primRemoveSelector: aSymbol) ifFalse: [^self error: 'no method ', aSymbol].
     ^aSymbol
   ]
   "compile et installe ; rend la CompiledMethod ou #(ligne message) (prim 143 ; compilateur
    Smalltalk : repli, Compiler useSmalltalk:)"
-  primCompile: aString [
+  primCompile: aString [ ^self primCompile: aString mirror: StructureMirror system ]
+  primCompile: aString mirror: aMirror [
     <primitive: 143>
     | r |
+    (StructureMirror mirror: aMirror allows: self) ifFalse: [^StructureMirror denied: self].
     (Compiler useSmalltalkFor: aString) ifFalse: [^self error: 'cannot compile'].
     r := StCompiler compile: aString in: self.
     ^r isCompileError ifTrue: [{r line. r messageText}] ifFalse: [r]

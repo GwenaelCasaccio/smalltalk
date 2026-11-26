@@ -359,6 +359,6 @@ CompiledMethod extend [
 Behavior extend [
   "sous-classe de ce nom (retrouvée si elle existe avec cette superclasse, sinon créée) et
    variables d'instance ajoutées, sans journal (prims 74 et 77)"
-  primSubclass: aString [ <primitive: 74> ^self error: 'cannot create subclass' ]
-  primAddInstVarNames: aString [ <primitive: 77> ^self error: 'cannot add instance variables' ]
+  primSubclass: aString [ ^self primSubclass: aString mirror: StructureMirror system ]
+  primAddInstVarNames: aString [ ^self primAddInstVarNames: aString mirror: StructureMirror system ]
 ]

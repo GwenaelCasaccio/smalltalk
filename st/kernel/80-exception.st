@@ -124,6 +124,7 @@ Error subclass: ArithmeticError [ description [ ^'Arithmetic error' ] ]
 ArithmeticError subclass: ZeroDivide [ description [ ^'division by zero' ] ]
 Error subclass: IndexOutOfRange [ description [ ^'Index out of range' ] ]
 "écriture dans un objet gelé (méthode installée, ses bytecodes, ses littéraux : 22-verify.lisp)"
+Error subclass: StructureError [ ]
 Error subclass: ModificationForbidden [ description [ ^'cannot modify a read-only object' ] ]
 "méthode refusée par le vérificateur à l'installation ou à l'exécution (22-verify.lisp)"
 Error subclass: InvalidMethod [ description [ ^'invalid method' ] ]
