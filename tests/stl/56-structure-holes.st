@@ -74,6 +74,15 @@ Eval [
   attack value: 'A17 superclasse = sa propre sous-classe (prim 186)'
     value: '| b | b := AtkA subclass: #AtkB. Behavior primReshape: {{AtkA. #(#a #b #c). #(0 1 2). b}}. AtkA new zork'.
 
+  attack value: 'A18 variable ajoutée à une classe qui a des instances (prim 77) : instances migrées'
+    value: '| o | o := AtkA new. o c: 3. AtkA instanceVariableNames: ''a b c d''. AtkA compile: ''d: x [ d := x ]''. AtkA compile: ''d [ ^d ]''. o d: 9. {o c. o d}'.
+  attack value: 'A19 variable ajoutée à une classe qui a une sous-classe (prim 77)'
+    value: '(AtkA subclass: #AtkS) instanceVariableNames: ''s''. AtkA instanceVariableNames: ''a b c d'''.
+  attack value: 'A20 forme rapetissée par la prim 186 seule : méthodes qui en dépendent retirées'
+    value: '| o | o := AtkA new. Behavior primReshape: {{AtkA. #(#a). #(0). nil}}. {AtkA includesSelector: #c:. AtkA includesSelector: #foo. [o c: 5] on: Error do: [:e | #refuse]}'.
+  attack value: 'A21 forme rapetissée pendant qu''une closure de l''ancienne forme vit'
+    value: '| k | AtkA compile: ''blk [ ^[:x | c := x] ]''. k := AtkA new blk. Behavior primReshape: {{AtkA. #(#a). #(0). nil}}'.
+
   '--- B. écriture par nom (STORE_IVAR) dans une extension d''une classe du runtime' displayNl.
   attack value: 'B1 CompiledMethod extend : bytecodes := 3'
     value: 'CompiledMethod compile: ''atkBytes: b [ bytecodes := b ]''. (AtkA compiledMethodAt: #foo) atkBytes: 3. AtkA new foo'.

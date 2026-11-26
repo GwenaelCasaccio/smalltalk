@@ -55,9 +55,34 @@
     (while (< i (vec-len all))
       (if (< (ivar-named (oop-at c cls-ivars) (vec-get all i)) 0) (vec-push! names (vec-get all i)))
       (set! i (+ i 1)))
-    (if (and (> (vec-len names) 0) (or (= (oop-class c) cls-metaclass) (shape-fixed? c)))
-        0
-        (begin (class-add-ivars-new! c names) 1))))
+    (cond ((= (vec-len names) 0) 1)
+          ((or (= (oop-class c) cls-metaclass) (shape-fixed? c)) 0)
+          ((not (class-used? c)) (class-add-ivars-new! c names) 1)
+          ; des sous-classes : leurs variables se décaleraient (Deployer) ; des instances : migrées
+          ((or (class-some-subclass c) (!= (class-fmt c) fmt-ptr)) 0)
+          (else (class-grow! c names)))))
+
+; ajoute les variables `names` à la fin de la forme de c et migre ses instances (reshape!) ; 1, ou
+; 0 si la mémoire manque
+(define (class-grow! c0 names)
+  (let ((n (vec-len names)) (fixed (class-fixed c0)) (ri (vec-len st-roots)))
+    ; une collecte peut déplacer la classe : relue depuis les racines
+    (root-add! c0)
+    (gc-ensure! (+ 4096 (* 16 (+ fixed n)) (* 64 n)))
+    (let ((c (root-get ri)))
+     (set-vec-len! st-roots ri)
+     (let ((old (oop-at c cls-ivars)) (arr (array-new (+ fixed n))) (map (array-new (+ fixed n))) (sp (array-new 4)) (specs (array-new 1))
+          (i 0))
+      (while (< i (+ fixed n))
+        (oop-at-put! arr i (if (< i fixed) (oop-at old i) (st-symbol (vec-get names (- i fixed)))))
+        (oop-at-put! map i (st-int (if (< i fixed) i -1)))
+        (set! i (+ i 1)))
+      (oop-at-put! sp 0 c)
+      (oop-at-put! sp 1 arr)
+      (oop-at-put! sp 2 map)
+      (oop-at-put! sp 3 st-nil)
+      (oop-at-put! specs 0 sp)
+      (if (< (reshape! specs) 0) 0 1)))))
 
 (define (class-add-ivars-new! c names)
   (let ((old (oop-at c cls-ivars)) (n (vec-len names)) (fixed (class-fixed c)) (i 0))

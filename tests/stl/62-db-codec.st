@@ -79,7 +79,8 @@ Eval [
 
   "évolution : nouvelle forme, ancienne lisible (champs rapprochés par nom)"
   bytes := codec encode: (DbPoint new x: 1 y: 2 label: #lab) refs: refs.
-  DbPoint instanceVariableNames: 'y x color cache'.
+  "(DbPoint a une sous-classe : la forme change par le Deployer, qui migre et recompile le sous-arbre)"
+  Deployer new defineClass: 'DbPoint' superclass: 'Object' instVarNames: #('x' 'y' 'label' 'cache' 'color') classVars: #().
   info := schema infoFor: DbPoint.
   {info id. info fieldNames} printNl.
   q := codec decode: bytes resolve: res.

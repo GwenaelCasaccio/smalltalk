@@ -195,6 +195,8 @@
     (oop-at-put! meta cls-fixed (st-int cls-slots))
     (oop-at-put! meta cls-this c)
     (set-oop-class! c meta)
+    ; une superclasse qui a des sous-classes est « utilisée » (22-verify : changements de forme)
+    (if (not (int? super)) (if (!= super st-nil) (store (+ super 16) (| (load (+ super 16)) 4))))
     (oop-at-put! c cls-super super)
     (oop-at-put! c cls-format (st-int fmt))
     (oop-at-put! c cls-fixed (st-int fixed))
@@ -305,10 +307,12 @@
 (define (array-new n) (oop-alloc cls-array fmt-ptr n))
 
 ; --- instances
-(define (new-instance c) (oop-alloc c (class-fmt c) (class-fixed c)))
+; la classe est notée « utilisée » (bit meta-used, 22-verify) : elle a des instances
+(define (new-instance c) (store (+ c 16) (| (load (+ c 16)) 4)) (oop-alloc c (class-fmt c) (class-fixed c)))
 
 ; instance indexable de `n` éléments (octets pour les classes d'octets)
 (define (new-sized c n)
+  (store (+ c 16) (| (load (+ c 16)) 4))
   (if (= (class-fmt c) fmt-bytes)
       (oop-alloc c fmt-bytes (+ (class-fixed c) n))
       (oop-alloc c (class-fmt c) (+ (class-fixed c) n))))

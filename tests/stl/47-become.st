@@ -28,7 +28,8 @@ Eval [
     r := (Array with: x with: arr) primBecomeForward: (Array with: y with: arr2).
     full := (Smalltalk gcStats at: #collections) - (Smalltalk gcStats at: #minorCollections) - full.
     sem signal.
-    Processor yield.
+    "le processus réveillé finit (une tranche de temps peut le couper entre ses deux add:)"
+    [p isTerminated] whileFalse: [Processor yield].
     {(holder at: 1) == y. x == y. x a. blk value. out asArray. d at: y ifAbsent: [nil]. w value == y.
      (holder at: 2) size. ((Array new: 3) primReplaceFrom: 1 to: 3 with: (holder at: 2) startingAt: 1; yourself).
      (OrderedCollection with: (holder at: 1)) includes: y. (holder at: 1) a} printNl.

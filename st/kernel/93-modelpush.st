@@ -242,7 +242,7 @@ Object subclass: Deployer [
   ]
   "changement de forme (variables d'instance, superclasse) de cls et de ses sous-classes"
   reshape: cls superclass: sup instVarNames: ivars classVars: cvars [
-    | subtree names specs active problems count own |
+    | subtree names specs active problems count own sources |
     subtree := self subtreeOf: cls.
     (subtree select: [:k | Deployer isRuntimeClass: k]) isEmpty ifFalse: [
       ^self fail: 'forme connue du runtime (' , ((subtree select: [:k | Deployer isRuntimeClass: k]) collect: [:k | k name]) printString , ') : passer par un bootstrap'].
@@ -263,22 +263,33 @@ Object subclass: Deployer [
       new := names at: k.
       map := new collect: [:n | (old indexOf: n) - 1].
       Array with: k with: (new collect: [:n | n asSymbol]) with: map with: (k == cls ifTrue: [sup] ifFalse: [nil])].
-    count := Smalltalk withoutInterrupts: [Behavior primReshape: specs asArray].
+    "sources relevées avant : la primitive retire les méthodes dont les indices sortiraient de la
+     nouvelle forme"
+    sources := self sourcesOf: subtree.
+    count := [Smalltalk withoutInterrupts: [Behavior primReshape: specs asArray]] on: Error do: [:e | e return: nil].
+    count isNil ifTrue: [^self fail: 'changement de forme refusé (méthode en cours qui dépend de l''ancienne forme)'].
     count < 0 ifTrue: [^self fail: 'mémoire insuffisante pour migrer les instances'].
     self installClassVars: cvars in: cls.
-    self recompile: subtree.
+    self recompile: subtree sources: sources.
     log add: cls name , ' : ' , count printString , ' instance(s) migrée(s)'
   ]
-  "recompile (sans journal) les méthodes des deux côtés, sauf celles que le changeset remplace"
-  recompile: subtree [
+  "sources des méthodes des deux côtés du sous-arbre : Associations comportement -> (sélecteur -> source)"
+  sourcesOf: subtree [
+    | r |
+    r := OrderedCollection new.
     subtree do: [:k |
       (Array with: k with: k class) do: [:b |
-        b selectors do: [:sel | | k2 |
-          k2 := self pendingKey: k name asString side: b isMeta selector: sel.
-          (pending includesKey: k2) ifFalse: [| src |
-            src := (b compiledMethodAt: sel) source.
-            src isNil ifFalse: [
-              ((b primCompile: src) isKindOf: CompiledMethod) ifFalse: [log add: 'recompilation impossible : ' , b name , '>>' , sel]]]]]]
+        b selectors do: [:sel | r add: b -> (sel -> (b compiledMethodAt: sel) source)]]].
+    ^r
+  ]
+  "recompile (sans journal) les méthodes des deux côtés, sauf celles que le changeset remplace"
+  recompile: subtree [ ^self recompile: subtree sources: (self sourcesOf: subtree) ]
+  recompile: subtree sources: sources [
+    sources do: [:a | | b sel src |
+      b := a key. sel := a value key. src := a value value.
+      (pending includesKey: (self pendingKey: b instanceClass name asString side: b isMeta selector: sel)) ifFalse: [
+        src isNil ifFalse: [
+          ((b primCompile: src) isKindOf: CompiledMethod) ifFalse: [log add: 'recompilation impossible : ' , b name , '>>' , sel]]]]
   ]
   "supprime une classe (sans sous-classes, pas du runtime) : sa globale est retirée ; ses instances
    et les méthodes qui la nomment gardent la classe"

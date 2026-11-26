@@ -999,8 +999,10 @@
              0)))
       ((= n 186)
        ; Behavior class>>primReshape: : migration des instances et nouvelles formes (voir reshape!)
-       (if (reshape-specs-ok? (arg! argc 1))
-           (prim-return! argc (st-int (reshape! (arg! argc 1))))
+       (if (and (reshape-specs-ok? (arg! argc 1)) (reshape-safe? argc))
+           (let ((r (reshape! (arg! argc 1))))
+             (if (>= r 0) (reshape-drop-stale! argc))
+             (prim-return! argc (st-int r)))
            0))
       ((= n 187)
        ; Array>>primBecomeForward: : chaque objet du receveur est remplacé partout par l'objet de même

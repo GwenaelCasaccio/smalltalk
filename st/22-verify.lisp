@@ -323,3 +323,109 @@
   (if (method-verify-top! m c)
       (begin (class-add-method! c sel m) 1)
       0))
+
+; --- changements de forme sûrs (classes ordinaires)
+; Une classe est « utilisée » (bit meta-used de sa méta) dès qu'elle a eu une instance (new-instance,
+; new-sized) ou une sous-classe (class-define!) : ajouter des variables à une classe qui ne l'est pas
+; ne demande rien d'autre ; sinon class-add-ivars! migre ses instances (variables ajoutées à la fin :
+; les méthodes restent justes), et refuse si elle a des sous-classes (leurs variables se décaleraient :
+; passer par le Deployer, qui recompile tout le sous-arbre).
+(define meta-used 4)
+(define (class-note-used! c) (store (+ c 16) (| (load (+ c 16)) meta-used)))
+(define (class-used? c) (& (load (+ c 16)) meta-used))
+
+; nombre de variables d'instance dont la méthode a besoin (plus grand indice lu ou écrit + 1), blocs
+; compris ; m est vérifiée (décodage sûr)
+(define (meth-ivars-needed m)
+  (let ((p (meth-prim m)) (r 0))
+    (cond ((and (< p -1) (> p -1000)) (set! r (- -1 p)))
+          ((<= p -1000) (set! r (- -999 p))))
+    (let ((code (meth-code m)) (pc 0))
+      (if (not (int? code))
+          (let ((len (oop-size code)))
+            (while (< pc len)
+              (let ((op (oop-byte-at code pc)))
+                (cond ((or (= op op-push-ivar) (= op op-store-ivar))
+                       (set! r (max r (+ 1 (oop-byte-at code (+ pc 1))))))
+                      ((= op op-push-block)
+                       (let ((b (vf-lit m (oop-byte-at code (+ pc 1)))))
+                         (if (and (not (int? b)) (= (oop-class b) cls-method))
+                             (set! r (max r (meth-ivars-needed b)))))))
+                (set! pc (+ pc (op-length op))))))))
+    r))
+
+; sous-classe de c dans le tas (parcours ; opération rare), ou 0
+(define (class-some-subclass c)
+  (if (= gc-phase 2) (gc-sweep-step! sth-end))
+  (let ((o (heap-first)) (r 0))
+    (while (and o (not r))
+      (if (and (class-obj? o) (!= (oop-class o) cls-metaclass) (= (class-super o) c)) (set! r o))
+      (set! o (heap-after o)))
+    r))
+
+; place de la spécification de la classe c dans specs, ou -1 (reshape-index, 47-reflect)
+; nouvelle taille des instances de c d'après specs (sa taille actuelle si elle n'y est pas)
+(define (reshape-new-fixed specs c)
+  (let ((k (reshape-index specs c)))
+    (if (< k 0) (class-fixed c) (oop-size (oop-at (oop-at specs k) 1)))))
+
+; La prim 186 seule ne recompile rien : un changement de forme qui rapetisse des instances laisserait
+; des méthodes écrire au-delà de leur fin. Refusé (0) si une sous-classe d'une classe changée qui
+; n'est pas dans specs (une classe retirée encore vivante : le Deployer ne la connaît plus) aurait
+; des instances plus petites que la nouvelle forme, si une classe deviendrait plus petite que sa
+; superclasse, ou si un contexte ou une
+; closure exécute une méthode d'une classe changée qui a besoin de plus de variables que la nouvelle
+; forme n'en donne ; les méthodes de la table dans ce cas sont retirées après la migration
+; (reshape-drop-stale!) : le Deployer les recompile depuis leurs sources.
+(define (reshape-safe? argc)
+  ; le parcours voit aussi les morts pas encore collectés (contextes, closures, classes retirées) :
+  ; s'il trouve quelque chose, collecte complète puis second parcours (specs relue : une collecte
+  ; mineure déplace les jeunes)
+  (if (reshape-safe-scan? (arg! argc 1))
+      1
+      (begin (gc-full!) (reshape-safe-scan? (arg! argc 1)))))
+(define (reshape-safe-scan? specs)
+  (if (= gc-phase 2) (gc-sweep-step! sth-end))
+  (let ((ok 1) (i 0))
+    (while (and ok (< i (oop-size specs)))
+      (let ((sp (oop-at specs i)))
+        (let ((c (oop-at sp 0)) (s (if (= (oop-at sp 3) st-nil) (class-super (oop-at sp 0)) (oop-at sp 3))))
+          (if (and (!= s st-nil) (< (oop-size (oop-at sp 1)) (reshape-new-fixed specs s))) (set! ok 0))))
+      (set! i (+ i 1)))
+    (let ((o (heap-first)))
+      (while (and ok o)
+        (cond ((and (class-obj? o) (!= (oop-class o) cls-metaclass) (< (reshape-index specs o) 0)
+                    (class-obj? (class-super o)) (>= (reshape-index specs (class-super o)) 0)
+                    (< (class-fixed o) (reshape-new-fixed specs (class-super o))))
+               (set! ok 0))
+              ((or (= (oop-class o) cls-context) (= (oop-class o) cls-block))
+               (let ((m (oop-at o (if (= (oop-class o) cls-context) c-method 1))))
+                 (if (and (not (int? m)) (= (oop-class m) cls-method) (class-obj? (meth-owner m))
+                          (>= (reshape-index specs (meth-owner m)) 0)
+                          (> (meth-ivars-needed m) (reshape-new-fixed specs (meth-owner m))))
+                     (set! ok 0)))))
+        (set! o (heap-after o))))
+    ok))
+
+; après la migration : retire de chaque classe changée les méthodes qui ont besoin de plus de
+; variables que sa forme (relues dans les arguments de la primitive : une collecte les a déplacées)
+(define (reshape-drop-stale! argc)
+  (let ((i 0))
+    (while (< i (oop-size (arg! argc 1)))
+      (let ((again 1))
+        (while again
+          (set! again 0)
+          (let ((c (oop-at (oop-at (arg! argc 1) i) 0)))
+            (let ((d (oop-at c cls-methods)) (j 0))
+              (if (!= d st-nil)
+                  (while (and (not again) (< j (oop-size d)))
+                    (let ((sel (oop-at d j)) (m (oop-at d (+ j 1))))
+                      (if (and (!= sel st-nil) (not (int? m)) (= (oop-class m) cls-method)
+                               (> (meth-ivars-needed m) (class-fixed c)))
+                          (begin
+                            (gc-ensure! (+ 64 (* 8 (oop-size d))))
+                            (let ((c2 (oop-at (oop-at (arg! argc 1) i) 0)))
+                              (class-remove-method! c2 (oop-at (oop-at c2 cls-methods) j)))
+                            (set! again 1))))
+                    (set! j (+ j 2))))))))
+      (set! i (+ i 1)))))

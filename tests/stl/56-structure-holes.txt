@@ -18,6 +18,10 @@ A14 variable ajoutée côté classe (la classe, unique instance, n'est pas agran
 A15 Character redéfinie sous une autre superclasse (prim 74) → erreur : cannot create subclass ; tas : cohérent
 A16 changement de forme de Character (prim 186) → erreur : bad reshape specification ; tas : cohérent
 A17 superclasse = sa propre sous-classe (prim 186) → erreur : bad reshape specification ; tas : cohérent
+A18 variable ajoutée à une classe qui a des instances (prim 77) : instances migrées → (3 9 ) ; tas : cohérent
+A19 variable ajoutée à une classe qui a une sous-classe (prim 77) → erreur : bad instance variable names ; tas : cohérent
+A20 forme rapetissée par la prim 186 seule : méthodes qui en dépendent retirées → (false true #refuse ) ; tas : cohérent
+A21 forme rapetissée pendant qu'une closure de l'ancienne forme vit → erreur : bad reshape specification ; tas : cohérent
 --- B. écriture par nom (STORE_IVAR) dans une extension d'une classe du runtime
 B1 CompiledMethod extend : bytecodes := 3 → refusé : assignment to a runtime field (read-only) ; tas : cohérent
 B2 Character extend : value := nil → refusé : assignment to a runtime field (read-only) ; tas : cohérent
