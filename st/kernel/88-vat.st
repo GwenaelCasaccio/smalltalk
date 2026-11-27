@@ -48,13 +48,15 @@ Object subclass: Vat [
   Vat class >> current [ ^Processor activeProcess vat ifNil: [self local] ]
   "vat léger : même VM et même tas, sa file de tours et son processus à lui (étape 3 des vats légers)"
   Vat class >> light [ ^self light: nil ]
-  Vat class >> light: aName [ ^self light: aName view: VatView standard ]
-  "vat léger dont le code (evaluate:, objet d'amorce) ne nomme que ce que la vue lui donne (étape 4) ;
-   liée tout de suite, dans l'hôte"
-  Vat class >> light: aName view: aView [
-    Processor activeProcess vat isNil ifFalse: [^VatError signal: 'a vat can only be started by the host'].
-    ^self new name: aName; view: aView; yourself
+  "vue par défaut : VatView standard depuis l'hôte ; depuis un vat, tout ce que sa vue exporte (un
+   vat enfant n'a jamais plus que son parent)"
+  Vat class >> light: aName [
+    ^self light: aName view: (Processor activeProcess vat ifNil: [VatView standard] ifNotNil: [:p | p view childView])
   ]
+  "vat léger dont le code (evaluate:, objet d'amorce) ne nomme que ce que la vue lui donne (étape 4) ;
+   liée tout de suite. Créé par le code d'un vat (vues emboîtées) : la vue ne se lie qu'aux noms de la
+   vue du parent et n'importe que des sélecteurs que le parent importe."
+  Vat class >> light: aName view: aView [ ^self new name: aName; view: aView; yourself ]
   "après la copie de la VM (VmWorld) : le processus des tours n'existe plus dans la copie (file
    vidée ; les réglages — racine, registre de copie — sont gardés)"
   Vat class >> resetAfterCopy [ Local isNil ifFalse: [Local resetProcess; startProcess] ]
@@ -132,6 +134,12 @@ Object subclass: Vat [
   "le bloc évalué dans un tour de ce vat : promesse de sa valeur, vue depuis le vat appelant (le
    bloc est du code de l'appelant : ce qu'il capture est partagé tel quel)"
   run: aBlock [
+    "seulement depuis l'hôte : le bloc d'un vat, exécuté par le processus d'un autre vat (ou de
+     l'hôte), échapperait à sa table de symboles et à ses refus (entre vats, un bloc passe en référence)"
+    Processor activeProcess vat isNil ifFalse: [^VatError signal: 'run: is for the host'].
+    ^self turn: aBlock
+  ]
+  turn: aBlock [
     | src r |
     src := Vat current.
     r := PromiseResolver new.
@@ -168,12 +176,17 @@ Object subclass: Vat [
     | m |
     self isLight ifFalse: [^VatError signal: 'evaluate: is for light vats'].
     m := Compiler compile: aString for: nil view: self view bindings symbols: symbols.
-    ^self run: [m valueWithReceiver: nil]
+    ^self turn: [m valueWithReceiver: nil]
   ]
   "le texte compilé contre la vue du vat et évalué tout de suite, dans un processus de ce vat (objet
    d'amorce d'un vat léger)"
   evaluateHere: aString [
     ^(Compiler compile: aString for: nil view: self view bindings symbols: symbols) valueWithReceiver: nil
+  ]
+  "le symbole de ce nom pour ce vat (dans sa table ; global pour l'hôte ou un vat sans table) :
+   traduction par nom d'un symbole qui passe la frontière"
+  symbolFor: aSymbol [
+    ^symbols isNil ifTrue: [Symbol globalNamed: aSymbol] ifFalse: [symbols intern: aSymbol]
   ]
   "la valeur liée à ce nom dans la vue (nil si absent)"
   bindingAt: aString [
@@ -216,7 +229,9 @@ Object subclass: Vat [
     | c r |
     src == dst ifTrue: [^x].
     c := x class.
-    (c == UndefinedObject or: [c == True or: [c == False or: [c == SmallInteger or: [c == Character or: [c == Symbol]]]]]) ifTrue: [^x].
+    (c == UndefinedObject or: [c == True or: [c == False or: [c == SmallInteger or: [c == Character]]]]) ifTrue: [^x].
+    "un symbole est traduit par son nom dans la table du destinataire (importé, sinon privé)"
+    c == Symbol ifTrue: [^dst symbolFor: x].
     c == LightRef ifTrue: [^x lightOwner == dst ifTrue: [x lightTarget] ifFalse: [x]].
     (RemoteRefClass notNil and: [c == RemoteRefClass]) ifTrue: [^x].
     c == Promise ifTrue: [
@@ -590,20 +605,30 @@ Object subclass: VatView [
   at: aSymbol put: aValue [ self note: #value name: aSymbol value: (Association key: aValue value: Vat current). ^aValue ]
   far: anObject as: aSymbol [ ^self note: #far name: aSymbol value: (Association key: anObject value: Vat current) ]
   hide: aSymbol [
+    | n |
     self checkOpen.
-    entries := entries reject: [:e | (e at: 2) == aSymbol]
+    n := self nameOf: aSymbol.
+    entries := entries reject: [:e | (e at: 2) == n]
   ]
   note: mode name: aSymbol value: v [
+    | n |
     self checkOpen.
     aSymbol isSymbol ifFalse: [^VatError signal: 'a view name must be a Symbol'].
-    self hide: aSymbol.
-    entries add: {mode. aSymbol. v}
+    n := self nameOf: aSymbol.
+    self hide: n.
+    entries add: {mode. n. v}
   ]
+  "un nom de la vue est un nom, pas un sélecteur : le symbole global de ce texte (écrit par le code
+   d'un vat, #Nom y est un symbole privé). Les sélecteurs (allow:) ne sont pas ramenés : un vat
+   n'importe pour un enfant que ce qu'il a lui-même."
+  nameOf: aSymbol [ ^Symbol globalNamed: aSymbol ]
   checkOpen [ bindings isNil ifFalse: [^VatError signal: 'the view is already linked'] ]
   names [ ^entries collect: [:e | e at: 2] ]
-  includes: aSymbol [ ^entries anySatisfy: [:e | (e at: 2) == aSymbol] ]
+  includes: aSymbol [ | n | n := self nameOf: aSymbol. ^entries anySatisfy: [:e | (e at: 2) == n] ]
   modeOf: aSymbol [
-    entries do: [:e | (e at: 2) == aSymbol ifTrue: [^(e at: 1) == #value ifTrue: [#private] ifFalse: [e at: 1]]].
+    | n |
+    n := self nameOf: aSymbol.
+    entries do: [:e | (e at: 2) == n ifTrue: [^(e at: 1) == #value ifTrue: [#private] ifFalse: [e at: 1]]].
     ^#absent
   ]
   isLinked [ ^bindings notNil ]
@@ -618,16 +643,40 @@ Object subclass: VatView [
     bindings := out asArray
   ]
   bindingOf: e for: aVat [
-    | mode n v a |
+    | mode n v a p |
     mode := e at: 1. n := e at: 2. v := e at: 3.
     mode == #share ifTrue: [
+      "lié par le code d'un vat (vat enfant) : seulement à un nom de la vue de ce vat"
+      p := Processor activeProcess vat.
+      p isNil ifFalse: [^self shared: n from: p for: aVat].
       a := StCompiler primGlobalAt: n create: false.
       a isNil ifTrue: [^LinkError new line: 0; signal: 'link error: ' , n , ' is not a global'].
       ^a].
     mode == #private ifTrue: [^Association key: n value: nil].
     mode == #value ifTrue: [^Association key: n value: (Vat wrap: v key from: v value to: aVat)].
-    "#far : toujours une référence vers l'objet de celui qui la donne"
+    "#far : toujours une référence vers l'objet de celui qui la donne (une référence déjà en main
+     passe telle quelle, ou redevient l'objet chez son propriétaire)"
+    (LightRef isLightRef: v key) ifTrue: [^Association key: n value: (Vat wrap: v key from: v value to: aVat)].
     ^Association key: n value: (v value == aVat ifTrue: [v key] ifFalse: [v value refFor: v key])
+  ]
+  "partage d'un nom de la vue du vat parent : une globale de l'hôte reste la même Association (non
+   affectable) ; une liaison du parent (privée, valeur, lointaine) devient une liaison de l'enfant,
+   valeur passée par la frontière"
+  shared: aSymbol from: parentVat for: aVat [
+    | a |
+    a := parentVat view bindings detect: [:b | b key == aSymbol] ifNone: [nil].
+    a isNil ifTrue: [^LinkError new line: 0; signal: 'link error: ' , aSymbol , ' is not in the parent view'].
+    a == (StCompiler primGlobalAt: aSymbol create: false) ifTrue: [^a].
+    ^Association key: aSymbol value: (Vat wrap: a value from: parentVat to: aVat)
+  ]
+  "vue d'un vat enfant par défaut : tous les noms de cette vue (liée), et tous les sélecteurs que son
+   vat importe"
+  childView [
+    | v |
+    v := VatView new.
+    self bindings do: [:a | v share: a key].
+    v allowAll: vat symbols imports.
+    ^v
   ]
   bindings [ bindings isNil ifTrue: [^VatError signal: 'the view is not linked']. ^bindings ]
   printOn: aStream [

@@ -3,7 +3,7 @@
 6
 '11'
 true
-false
+true
 #subclass:
 true
 BrokenPromise : broken promise: 'doesNotUnderstand: subclass:'

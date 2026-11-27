@@ -117,7 +117,25 @@
             (oop-at-put! tb 2 (st-int 0))
             tb)))))
 
-; prims 310-312 (groupe de 47-reflect)
+; tout symbole importé par la table a l'est aussi par la table b (même objet) : un vat enfant ne
+; reçoit que des sélecteurs de son parent (vues emboîtées, étape 4d)
+(define (vsym-subset? a b)
+  (and (vatsyms? a) (vatsyms? b)
+       (or (= a b)
+           (let ((imp (oop-at a 0)) (ok 1) (i 0))
+             (while (and ok (< i (oop-size imp)))
+               (let ((x (oop-at imp i)))
+                 (if (!= (vsym-import b (+ x 24) (oop-size x)) x) (set! ok 0)))
+               (set! i (+ i 1)))
+             ok))))
+
+; le processus actif peut-il donner la table tb à un vat (ou compiler avec) : l'hôte toujours, un vat
+; si tb n'importe que ce que la sienne importe
+(define (vsym-may-use? tb)
+  (or (= (proc-vat-of-active) st-nil)
+      (and st-in-vat (vsym-subset? tb (active-vat-symbols)))))
+
+; prims 310-313 (groupe de 47-reflect)
 (define (vsym-prim! n argc)
   (let ((rcv (arg! argc 0)))
     (cond
@@ -128,7 +146,7 @@
            (begin
              (gc-ensure! (+ 1024 (* 24 (oop-size (arg! argc 1)))))
              (let ((tb (vsym-new (arg! argc 1))))
-               (if (= tb 0) 0 (prim-return! argc tb))))
+               (if (or (= tb 0) (not (vsym-may-use? tb))) 0 (prim-return! argc tb))))
            0))
       ((= n 311)
        ; VatSymbols>>primIntern: aString → le symbole du vat pour ce texte
@@ -139,12 +157,22 @@
                (prim-return! argc (vsym-intern tb (oop-cstr (arg! argc 1))))))
            0))
       ((= n 312)
-       ; Vat>>primSetSymbols: aVatSymbols : une seule fois, depuis l'hôte
+       ; Vat>>primSetSymbols: aVatSymbols : une seule fois, depuis l'hôte (ou depuis un vat, pour
+       ; une table incluse dans la sienne : vat enfant)
        (let ((tb (arg! argc 1)))
          (if (and (vat? rcv) (> (oop-size rcv) 0) (= (oop-at rcv 0) st-nil) (vatsyms? tb)
-                  (= (proc-vat-of-active) st-nil))
+                  (vsym-may-use? tb))
              (begin (oop-at-put! rcv 0 tb) (prim-return! argc rcv))
              0)))
+      ((= n 313)
+       ; Symbol class>>globalNamed: aString → le symbole global de ce texte, quel que soit le
+       ; processus (traduction d'un symbole vers l'hôte à la frontière d'un vat : rien de plus que ce
+       ; qu'une chaîne passée à l'hôte donnerait)
+       (if (bytes-obj? (arg! argc 1))
+           (begin
+             (gc-ensure! (+ 64 (oop-size (arg! argc 1))))
+             (prim-return! argc (st-symbol (oop-cstr (arg! argc 1)))))
+           0))
       (else prim-unknown))))
 
 ; --- primitives refusées dans un processus d'un vat léger (étape 4c) : ce qui atteint n'importe quel
@@ -184,9 +212,9 @@
   (vat-deny-range! 245 249) (vat-deny-range! 267 270) (vat-deny-range! 272 272) (vat-deny-range! 279 280)
   (vat-deny-range! 282 283) (vat-deny-range! 291 291)
   (vat-deny-range! 300 300) (vat-deny-range! 303 308)
-  ; nouvelle table de symboles (le vat importerait des symboles qu'on ne lui a pas donnés) ; la
-  ; compilation (prim 140) n'y est permise que contre une vue avec la table du vat lui-même
-  (vat-deny-range! 310 310))
+  ; (310 nouvelle table, 312 table d'un vat, 140 compilation contre une vue : permis dans un vat
+  ; seulement pour une table incluse dans la sienne, vérifié par la primitive)
+  )
 
 (define (vat-denied? n)
   (if (= vat-deny 0) (vat-deny-init!))

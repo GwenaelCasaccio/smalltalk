@@ -4,7 +4,7 @@
 Eval [
   | vat res other |
   vat := Vat light: 'd'.
-  other := Vat light: 'o'.
+  other := Vat light: 'o' view: (VatView standard allow: #subclass:; yourself).
   res := [:blk | [(vat run: blk) wait printString] on: BrokenPromise do: [:e |
     'refusé (' , (e reason isString ifTrue: [e reason] ifFalse: [e reason class name]) , ')']].
   '--- refusé dans le vat' displayNl.
@@ -20,7 +20,8 @@ Eval [
    'timeSlice:' -> [Processor timeSlice: 0].
    'Lisp' -> [Lisp functionCount].
    'StructureMirror' -> [StructureMirror primSystem].
-   'VatSymbols imports:' -> [VatSymbols imports: #(#size)].
+   'VatSymbols imports: (non importé)' -> [VatSymbols imports: {Symbol globalNamed: 'subclass:'}].
+   'VatSymbols imports: (importé)' -> [(VatSymbols imports: #(#size)) imports].
    'compile (sans vue)' -> [Compiler primCompile: '1' for: nil].
    'compile (vue, autre table)' -> [Compiler primCompile: '1' for: nil view: #() symbols: other symbols].
    'processus du vat' -> [| p r | r := #rien. p := [r := {p vat == Vat current. [Smalltalk at: #Object. #permis] on: Error do: [:e | #refuse]}] newProcess. p resume. Processor yield. r]}

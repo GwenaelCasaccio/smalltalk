@@ -506,13 +506,14 @@
                1)
              0)))
       ((= n 309)
-       ; Process>>primSetVat: aVat (nil = l'hôte) : seulement depuis l'hôte (processus actif sans
-       ; vat) et pour un processus neuf (suspendu, jamais lancé) ; le code d'un vat ne change jamais
-       ; le vat d'un processus (il s'en échapperait)
+       ; Process>>primSetVat: aVat (nil = l'hôte) : pour un processus neuf (suspendu, jamais
+       ; lancé), depuis l'hôte ; depuis un vat, seulement vers un vat dont la table est incluse dans
+       ; la sienne (vat enfant) : le code d'un vat ne fait jamais sortir un processus de ses droits
        (let ((v (arg! argc 1)) (vc (find-class "Vat")))
          (if (and (proc-obj? rcv) (> (oop-size rcv) proc-vat) (!= vc 0)
                   (or (= v st-nil) (and (not (int? v)) (= (oop-class v) vc)))
-                  (= (proc-vat-of-active) st-nil)
+                  (or (= (proc-vat-of-active) st-nil)
+                      (and (!= v st-nil) (> (oop-size v) 0) (vsym-may-use? (oop-at v 0))))
                   (= (proc-state rcv) 4) (not (int? (oop-at rcv 0)))
                   (= (oop-at (oop-at rcv 0) c-pc) (st-int 0)) (= (oop-at (oop-at rcv 0) 0) st-nil))
              (begin (oop-at-put! rcv proc-vat v) (prim-return! argc rcv))

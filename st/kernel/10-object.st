@@ -373,6 +373,8 @@ Object subclass: VatSymbols [
   imports [ ^imports copy ]
   privates [ ^privates copyFrom: 1 to: count ]
   isImported: aSymbol [ ^imports anySatisfy: [:s | s == aSymbol] ]
+  "tout ce que cette table importe, aTable l'importe aussi (vat enfant)"
+  isSubsetOf: aTable [ ^self == aTable or: [imports allSatisfy: [:s | aTable isImported: s]] ]
   printOn: aStream [
     aStream nextPutAll: 'a VatSymbols ('; print: imports size; nextPutAll: ' importés, ';
       print: count; nextPutAll: ' privés)'

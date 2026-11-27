@@ -56,7 +56,7 @@ true
 #refuse
 #refuse
 true
-'a vat can only be started by the host'
+'run: is for the host'
 (nil true nil )
 Error : cannot set the vat of this process
 true

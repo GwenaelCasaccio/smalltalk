@@ -170,6 +170,9 @@ String class extend [
 ]
 
 Symbol extend [
+  "le symbole global de ce texte, quel que soit le processus (prim 313 ; dans un vat, asSymbol
+   donne celui de sa table)"
+  Symbol class >> globalNamed: aString [ <primitive: 313> ^self error: 'globalNamed: needs a String' ]
   isSymbol [ ^true ]
   isString [ ^true ]
   asSymbol [ ^self ]

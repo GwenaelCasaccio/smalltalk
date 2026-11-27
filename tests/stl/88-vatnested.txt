@@ -1,0 +1,29 @@
+--- symboles traduits par nom à la frontière
+true
+true
+true
+true
+true
+true
+--- le sélecteur d'un message n'est pas traduit
+BrokenPromise : broken promise: 'doesNotUnderstand: subclass:'
+BrokenPromise : broken promise: 'doesNotUnderstand: subclass:'
+false
+--- entre deux vats : la table du destinataire
+2
+((true false false ) (false true false ) )
+--- run: réservé à l'hôte
+BrokenPromise : broken promise: 'run: is for the host'
+BrokenPromise : broken promise: 'run: is for the host'
+--- vues emboîtées
+6
+Vat
+BrokenPromise : broken promise: 'line 1: link error: Smalltalk is not in the view'
+BrokenPromise : broken promise: 'line 0: link error: Transcript is not in the parent view'
+BrokenPromise : broken promise: 'VatSymbols imports: needs an Array of global symbols'
+7
+BrokenPromise : broken promise: 'doesNotUnderstand: collect:'
+42
+--- un vat enfant n'envoie que ce que son parent envoie
+'3'
+BrokenPromise : broken promise: 'doesNotUnderstand: frob'

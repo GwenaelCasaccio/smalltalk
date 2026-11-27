@@ -11,6 +11,7 @@ Eval [
   (r value: (vat evaluate: '3 perform: #factorial')) printNl.
   (r value: (vat evaluate: '3 perform: ''printString:'' asSymbol with: 2')) printNl.
   ((r value: (vat evaluate: '#size')) == #size) printNl.
+  "un symbole privé rendu à l'hôte y est traduit par son nom (étape 4d)"
   ((r value: (vat evaluate: '#subclass:')) == #subclass:) printNl.
   (r value: (vat evaluate: '#subclass:')) printNl.
   ((r value: (vat evaluate: '''subclass:'' asSymbol == #subclass:'))) printNl.
