@@ -81,5 +81,19 @@ Eval [
     (r1 isKindOf: CompiledMethod)
       ifTrue: [(same value: r1 value: r2) printNl]
       ifFalse: [{r1 = r2. r1} printNl]].
+  vat stop.
+  '--- appartenance : le champ vat du processus' displayNl.
+  vat := Vat light: 'own'.
+  ((vat run: [Processor activeProcess vat == vat]) wait) printNl.
+  ((vat run: [| p r | r := nil. p := [r := Vat current] newProcess. p resume. Processor yield. {p vat == vat. r == vat}]) wait) printNl.
+  ((vat run: [[Processor activeProcess instVarAt: 12 put: nil. #ecrit] on: Error do: [:e | e class name]]) wait) printNl.
+  ((vat run: [[Processor activeProcess primSetVat: nil. #pose] on: Error do: [:e | #refuse]]) wait) printNl.
+  ((vat run: [[[nil] newProcess primSetVat: nil. #pose] on: Error do: [:e | #refuse]]) wait) printNl.
+  ((vat run: [Processor activeProcess environment removeKey: #vat ifAbsent: [nil]. Vat current == vat]) wait) printNl.
+  ((vat run: [[Vat light run: [1]. #cree] on: VatError do: [:e | e messageText]]) wait) printNl.
+  {Processor activeProcess vat. Vat current == Vat local. Vat local process vat} printNl.
+  (try value: [Processor activeProcess primSetVat: vat]) displayNl.
+  (([nil] newProcess primSetVat: vat; vat) == vat) printNl.
+  (try value: [[nil] newProcess primSetVat: 3]) displayNl.
   vat stop
 ]

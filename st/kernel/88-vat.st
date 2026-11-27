@@ -41,11 +41,11 @@ Object subclass: Vat [
   Local := nil.
   RemoteRefClass := nil.
   Vat class >> remoteRefClass: aClass [ RemoteRefClass := aClass ]
-  "le vat de cette VM"
-  Vat class >> local [ Local isNil ifTrue: [Local := self new]. ^Local ]
-  "le vat du processus actif : celui de la variable #vat de son environnement (posée pour le processus
-   des tours d'un vat léger, héritée par les processus qu'il crée), sinon le vat de la VM"
-  Vat class >> current [ ^(Processor activeProcess environment at: #vat ifAbsent: [nil]) ifNil: [self local] ]
+  "le vat de cette VM (son processus des tours est lancé tout de suite : il appartient à l'hôte)"
+  Vat class >> local [ Local isNil ifTrue: [Local := self new. Local startProcess]. ^Local ]
+  "le vat du processus actif : le champ vat du processus (posé pour le processus des tours d'un vat
+   léger, hérité par les processus qu'il crée, en lecture seule), sinon le vat de la VM"
+  Vat class >> current [ ^Processor activeProcess vat ifNil: [self local] ]
   "vat léger : même VM et même tas, sa file de tours et son processus à lui (étape 3 des vats légers)"
   Vat class >> light [ ^self new ]
   Vat class >> light: aName [ ^self new name: aName; yourself ]
@@ -53,7 +53,7 @@ Object subclass: Vat [
   Vat class >> light: aName view: aView [ ^(self light: aName) view: aView; yourself ]
   "après la copie de la VM (VmWorld) : le processus des tours n'existe plus dans la copie (file
    vidée ; les réglages — racine, registre de copie — sont gardés)"
-  Vat class >> resetAfterCopy [ Local isNil ifFalse: [Local resetProcess] ]
+  Vat class >> resetAfterCopy [ Local isNil ifFalse: [Local resetProcess; startProcess] ]
   resetProcess [ queue := SharedQueue new. process := nil. running := false. turns := 0 ]
   Vat class >> new [ ^self basicNew initVat ]
   initVat [ queue := SharedQueue new. turns := 0. running := false ]
@@ -66,10 +66,10 @@ Object subclass: Vat [
   startProcess [
     process := [self loop] newProcess.
     process name: (name isNil ifTrue: ['vat'] ifFalse: ['vat ' , name]).
-    "le processus naît peut-être dans un tour d'un autre vat (il en hériterait la variable #vat)"
-    self isLight
-      ifTrue: [process environment at: #vat put: self]
-      ifFalse: [process environment removeKey: #vat ifAbsent: [nil]].
+    "posé par l'hôte seulement : un vat créé par le code d'un vat (vats emboîtés) n'est pas encore permis"
+    [process primSetVat: (self isLight ifTrue: [self] ifFalse: [nil])] on: Error do: [:e |
+      process := nil.
+      ^VatError signal: 'a vat can only be started by the host'].
     process priority: Processor userSchedulingPriority.
     process resume
   ]
@@ -487,6 +487,9 @@ Object subclass: EventualRef [
 Eval [ EventualRef instVarAt: 1 put: nil ]
 
 Object extend [ eventual [ ^EventualRef on: self ] ]
+
+"le vat de la VM et son processus des tours naissent dans l'hôte, au chargement du noyau"
+Eval [ Vat local ]
 
 "Vue d'un vat léger (étape 4 des vats légers) = spécification de link : les seuls noms libres que son
  code (Vat>>evaluate:) peut nommer, et comment chacun se résout.

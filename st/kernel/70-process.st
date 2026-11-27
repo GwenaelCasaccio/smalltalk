@@ -1,7 +1,7 @@
 "Noyau : processus, sémaphores, Processor"
 
 Object subclass: Process [
-  | ctx priority state name seq sem main mask env sysResult onTerminated |
+  | ctx priority state name seq sem main mask env sysResult onTerminated vat |
   "variables propres au processus (redirection du Transcript, répertoire courant, statut…) ;
    un processus créé par newProcess hérite d'une copie de celles de son créateur"
   environment [ ^env ifNil: [env := Dictionary new] ]
@@ -11,6 +11,10 @@ Object subclass: Process [
     aProcess environment keysAndValuesDo: [:k :v | d at: k put: v].
     env := d
   ]
+  "le vat auquel appartient le processus (nil = l'hôte) : hérité de son créateur, en lecture seule"
+  vat [ ^vat ]
+  "pose le vat d'un processus neuf (jamais lancé) ; seulement depuis l'hôte (prim 309)"
+  primSetVat: aVat [ <primitive: 309> ^self error: 'cannot set the vat of this process' ]
   priority [ ^priority ]
   priority: n [ <primitive: 115> ^self error: 'bad priority' ]
   name [ ^name ]

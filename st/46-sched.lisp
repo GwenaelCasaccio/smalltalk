@@ -315,6 +315,12 @@
   (procs-remove! ip-proc)
   (sched-reschedule!))
 
+; champ `vat` d'un processus (vats légers, étape 4b : le vat auquel il appartient, nil = l'hôte ;
+; hérité à la création, en lecture seule pour le Smalltalk, posé par la prim 309)
+(define proc-vat 11)
+(define (proc-vat-of-active)
+  (if (and (!= ip-proc 0) (> (oop-size ip-proc) proc-vat)) (oop-at ip-proc proc-vat) st-nil))
+
 (define (proc-obj? o) (and (not (int? o)) (= (oop-class o) (find-class "Process"))))
 
 (define (sched-waiter sem)
@@ -380,6 +386,9 @@
                (oop-at-put! p 2 (st-int 4))
                (oop-at-put! p 4 (st-int 0))
                (oop-at-put! p 6 (st-int 0))
+               ; un processus appartient au vat de celui qui le crée (vats légers, étape 4b)
+               (if (and (!= ip-proc 0) (> (oop-size p) proc-vat) (> (oop-size ip-proc) proc-vat))
+                   (oop-at-put! p proc-vat (oop-at ip-proc proc-vat)))
                (procs-add! p)
                (prim-return! argc p))
              0)))
@@ -492,6 +501,18 @@
                (prim-return! argc rcv)
                (sched-preempt!)
                1)
+             0)))
+      ((= n 309)
+       ; Process>>primSetVat: aVat (nil = l'hôte) : seulement depuis l'hôte (processus actif sans
+       ; vat) et pour un processus neuf (suspendu, jamais lancé) ; le code d'un vat ne change jamais
+       ; le vat d'un processus (il s'en échapperait)
+       (let ((v (arg! argc 1)) (vc (find-class "Vat")))
+         (if (and (proc-obj? rcv) (> (oop-size rcv) proc-vat) (!= vc 0)
+                  (or (= v st-nil) (and (not (int? v)) (= (oop-class v) vc)))
+                  (= (proc-vat-of-active) st-nil)
+                  (= (proc-state rcv) 4) (not (int? (oop-at rcv 0)))
+                  (= (oop-at (oop-at rcv 0) c-pc) (st-int 0)) (= (oop-at (oop-at rcv 0) 0) st-nil))
+             (begin (oop-at-put! rcv proc-vat v) (prim-return! argc rcv))
              0)))
       ((= n 164)
        ; ProcessScheduler>>timeSlice: n (instructions de la VM, 0 = aucune) ; renvoie l'ancienne

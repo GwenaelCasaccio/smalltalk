@@ -49,3 +49,15 @@ true
 (true (1 'link error: Array is shared (read-only)' ) )
 (true (1 'link error: Missing is not in the view' ) )
 (true (1 'link error: Nope is not in the view' ) )
+--- appartenance : le champ vat du processus
+true
+(true true )
+#ModificationForbidden
+#refuse
+#refuse
+true
+'a vat can only be started by the host'
+(nil true nil )
+Error : cannot set the vat of this process
+true
+Error : cannot set the vat of this process
