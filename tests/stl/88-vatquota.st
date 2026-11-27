@@ -1,7 +1,7 @@
 "Quotas d'un vat léger, posés par l'hôte : processus créés par son code et vivants, messages en
  attente dans sa file (une réponse n'est jamais refusée)."
 Eval [
-  | r try v view n sem |
+  | r try v view n sem holder w2 base sizes keep |
   r := [:pr | [pr waitMs: 5000] on: Error do: [:e | e class name , ' : ' , e messageText]].
   try := [:blk | [blk value] on: Error do: [:e | e class name , ' : ' , e messageText]].
   '--- processus' displayNl.
@@ -71,6 +71,51 @@ Eval [
   v stop.
   "l'hôte n'a pas de budget"
   ((1 to: 40) inject: 0 into: [:a :i | a + (Array new: 10000) size]) printNl.
+  '--- mémoire retenue en propre' displayNl.
+  holder := VatModule named: 'Holder' source: 'Object subclass: Holder [
+  Store := nil.
+  Holder class >> keep: x [ Store isNil ifTrue: [Store := OrderedCollection new]. Store add: x. ^Store size ]
+  Holder class >> drop [ Store := nil ]
+]'.
+  v := Vat light: 'garde'.
+  v instantiate: holder.
+  w2 := Vat light: 'leger'.
+  base := v retainedBytes.
+  (r value: (v evaluate: 'Holder keep: (Array new: 100000)')) printNl.
+  ((v retainedBytes - base) between: 800000 and: 900000) printNl.
+  (w2 retainedBytes < 300000) printNl.
+  sizes := Vat retainedBytesOf: {v. w2}.
+  "aucune marque ne reste après une mesure"
+  (Lisp evaluate: '(heap-verify)') printNl.
+  ((sizes first - base) > 800000) printNl.
+  "ce que l'hôte garde aussi ne compte pas pour le vat"
+  keep := r value: (v evaluate: 'Array new: 100000').
+  (v retainedBytes - base < 900000) printNl.
+  (r value: (v evaluate: 'Holder drop. 0')) printNl.
+  (v retainedBytes - base < 100000) printNl.
+  "quota : la garde arrête le vat qui retient trop"
+  Vat memoryCheckMs: 50.
+  n := OrderedCollection new.
+  v onError: [:e | n add: e messageText].
+  v maxMemory: base + 500000.
+  1 to: 6 do: [:i | r value: (v evaluate: 'Holder keep: (Array new: 12500)')].
+  (Delay forMilliseconds: 200) wait.
+  {v isDead. n size} printNl.
+  (v stopReason startsWith: 'memory quota of the vat exceeded') printNl.
+  "les deux ensemble : le budget par tour arrête une croissance rapide, la garde l'accumulation"
+  v := Vat light: 'garde2'.
+  [:x | v instantiate: holder] value: nil.
+  v maxTurnBytes: 2000000; maxMemory: v retainedBytes + 1500000.
+  (r value: (v evaluate: '1 to: 100 do: [:i | Holder keep: (Array new: 100000)]')) printNl.
+  (Delay forMilliseconds: 200) wait.
+  v isDead printNl.
+  1 to: 4 do: [:i | r value: (v evaluate: 'Holder keep: (Array new: 50000)')].
+  (Delay forMilliseconds: 200) wait.
+  {v isDead. v stopReason notNil} printNl.
+  "mesure refusée depuis un vat (elle parcourt tout le tas)"
+  (try value: [(w2 run: [Vat retainedBytesOf: {w2}]) waitMs: 2000]) displayNl.
+  w2 stop.
+  Vat memoryCheckMs: 500.
   '--- réglés par l''hôte seulement' displayNl.
   v := Vat light: 'x'.
   (try value: [(v run: [v maxPending: 3]) waitMs: 2000]) displayNl.

@@ -99,6 +99,7 @@ TypeDeclarations subclass: PrimitiveTypes [
     env class: 'VatSymbols' sigs: #('intern: String -> Symbol').
     env classSide: 'VatSymbols' sigs: #('imports: Array -> VatSymbols').
     env class: 'Vat' sigs: #('primSetSymbols: VatSymbols -> self').
+    env classSide: 'Vat' sigs: #('primRetained: Array -> Array<Integer>').
     env classSide: 'Compiler' sigs: #('primCompile: String for: any -> CompiledMethod | Array'
       'primCompile: String for: any view: Array -> CompiledMethod | Array'
       'primCompile: String for: any view: Array symbols: VatSymbols -> CompiledMethod | Array'

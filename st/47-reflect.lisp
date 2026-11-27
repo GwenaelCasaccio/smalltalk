@@ -779,7 +779,7 @@
            (prim-return! argc st-nil)
            (begin (gc-ensure! 256) (prim-return! argc (st-string vf-msg)))))
       ((and (>= n 303) (<= n 308)) (smirror-prim! n argc))
-      ((and (>= n 310) (<= n 314)) (vsym-prim! n argc))
+      ((or (and (>= n 310) (<= n 314)) (= n 317)) (vsym-prim! n argc))
       ((= n 302)
        ; Object>>isReadOnlyObject : gelé (méthode vérifiée et ses tableaux)
        (prim-return! argc (st-bool (frozen? rcv))))

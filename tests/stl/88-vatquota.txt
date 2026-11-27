@@ -21,6 +21,21 @@ OrderedCollection (1 2 3 4 5 'BrokenPromise : broken promise: 'too many pending 
 #lance
 ((#VatQuotaError ) 0 42 )
 400000
+--- mémoire retenue en propre
+1
+true
+true
+0
+true
+true
+0
+true
+(true 1 )
+true
+'BrokenPromise : broken promise: 'allocation budget of the vat exceeded (2000000 bytes)''
+false
+(true true )
+BrokenPromise : broken promise: 'retained memory is measured by the host, for an Array of vats'
 --- réglés par l'hôte seulement
 BrokenPromise : broken promise: 'quotas are set by the host'
 BrokenPromise : broken promise: 'the allocation budget is set by the host'

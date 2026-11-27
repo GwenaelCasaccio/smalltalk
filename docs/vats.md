@@ -242,10 +242,22 @@ ce qui est privé disparaît avec le vat.
 - **Une `LightRef` relaie tout** (sauf son protocole) : `ref describe` envoie `describe` avec le
   symbole global — si la méthode du vat a un sélecteur privé, c'est un `doesNotUnderstand:`.
   Faire calculer le vat lui-même (`v evaluate: '…'`).
-- **Pas d'isolation des ressources** : une boucle sans fin dans un vat léger partage le
-  processeur avec l'hôte (tranches de temps) et `stop` l'arrête ; mais une allocation, une
-  récursion ou une inondation de messages sans fin épuise **le tas de toute la VM**. Le code non
-  fiable va dans un `VmWorld` : il y meurt (« conteneur mort : tas plein »), l'hôte continue.
+- **Quotas** (posés par l'hôte ; sans eux, une allocation, une récursion ou une inondation de
+  messages sans fin épuise **le tas de toute la VM**) :
+
+  ```smalltalk
+  vat maxProcesses: 10.         "processus vivants créés par son code"
+  vat maxPending: 1000.         "messages en attente : au-delà, la promesse est rompue"
+  vat maxTurnBytes: 4000000.    "octets qu'un tour peut allouer : au-delà, le tour échoue"
+  vat maxMemory: 20000000.      "octets que lui seul retient : au-delà, il est arrêté (stopReason)"
+  ```
+
+  Le dépassement est une `VatQuotaError`. Le budget par tour est compté par le runtime (sans coût
+  sur le chemin rapide de l'allocation) et refuse d'avance un gros objet ; la mémoire retenue est
+  mesurée par un marquage à part (`vat retainedBytes`), par une garde de l'hôte toutes les
+  `Vat memoryCheckMs` ms : elle réagit avec retard, d'où le budget par tour contre une croissance
+  rapide. Un quota borne une attaque sans isoler : le code vraiment non fiable va dans un
+  `VmWorld`, où il meurt seul (« conteneur mort : tas plein »).
 - **`stop`** termine le processus des tours, **les processus que le code du vat a créés** et ses
   vats enfants ; un processus d'un vat arrêté ne peut plus en créer (une fork bomb s'éteint).
 - **Une erreur non rattrapée dans un processus d'un vat** (hors de ses tours) va au gestionnaire du

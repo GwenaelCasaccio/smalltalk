@@ -42,6 +42,10 @@ Object subclass: Vat [
   | symbols queue process turns running errorHandler props name exports dead brokenWatchers view |
   Local := nil.
   RemoteRefClass := nil.
+  "vats dont la mémoire retenue est surveillée (maxMemory:), processus de la garde, période (ms)"
+  Watched := nil.
+  WatchProcess := nil.
+  MemoryCheckMs := 500.
   Vat class >> remoteRefClass: aClass [ RemoteRefClass := aClass ]
   "le vat de cette VM (son processus des tours est lancé tout de suite : il appartient à l'hôte)"
   Vat class >> local [ Local isNil ifTrue: [Local := self new. Local startProcess]. ^Local ]
@@ -118,6 +122,68 @@ Object subclass: Vat [
     self propertyAt: #maxTurnBytes put: n.
     process isNil ifFalse: [process primAllocBudget: n].
     self ownProcesses do: [:p | p primAllocBudget: n]
+  ]
+  "mémoire retenue en propre : octets que seul ce vat garde vivants (objets atteints depuis lui et ses
+   processus, pas depuis l'hôte ni les autres vats mesurés en même temps ; un objet atteint par
+   deux vats compte pour le premier) — un marquage à part, à l'arrêt (prim 317, hôte seulement)"
+  Vat class >> primRetained: anArray [ <primitive: 317> ^VatError signal: 'retained memory is measured by the host, for an Array of vats' ]
+  Vat class >> retainedBytesOf: vats [ ^self primRetained: (vats asArray collect: [:v | v quotaBoundary]) ]
+  "le vat et ses objets propres (sa frontière pour la mesure : jamais traversés depuis l'hôte, qui les
+   tient parfois un instant — il compile le code du vat contre sa vue —) : file, vue, liaisons
+   privées, exportations, propriétés"
+  quotaBoundary [
+    | r |
+    r := OrderedCollection with: self.
+    queue isNil ifFalse: [r add: queue].
+    props isNil ifFalse: [r add: props].
+    exports isNil ifFalse: [r add: exports].
+    (view notNil and: [view isLinked]) ifTrue: [
+      r add: view; add: view bindings.
+      view bindings do: [:a | (view modeOf: a key) == #share ifFalse: [r add: a]]].
+    ^r asArray
+  ]
+  retainedBytes [ ^(Vat retainedBytesOf: {self}) first ]
+  "au-delà de maxMemory octets retenus, le vat est arrêté (garde de l'hôte : une mesure de tous les
+   vats surveillés toutes les MemoryCheckMs ms) ; stopReason dit pourquoi"
+  maxMemory [ ^self propertyAt: #maxMemory ]
+  maxMemory: n [
+    self checkHost.
+    self propertyAt: #maxMemory put: n.
+    n isNil ifFalse: [Vat watchMemory: self]
+  ]
+  stopReason [ ^self propertyAt: #stopReason ]
+  stopForQuota: aString [
+    dead == true ifTrue: [^self].
+    self propertyAt: #stopReason put: aString.
+    [self noteError: (VatQuotaError new messageText: aString; yourself)] on: Error do: [:e | nil].
+    self stop
+  ]
+  Vat class >> memoryCheckMs [ ^MemoryCheckMs ]
+  Vat class >> memoryCheckMs: n [ MemoryCheckMs := n ]
+  Vat class >> watchMemory: aVat [
+    Watched isNil ifTrue: [Watched := IdentitySet new].
+    Watched add: aVat.
+    (WatchProcess isNil or: [WatchProcess isTerminated]) ifTrue: [
+      WatchProcess := [self memoryWatchLoop] newProcess.
+      WatchProcess name: 'garde mémoire des vats'; priority: 6.
+      WatchProcess resume]
+  ]
+  Vat class >> memoryWatchLoop [
+    [Watched notNil and: [Watched notEmpty]] whileTrue: [
+      (Delay forMilliseconds: MemoryCheckMs) wait.
+      [self checkMemory] on: Error do: [:e | nil]].
+    WatchProcess := nil
+  ]
+  "une mesure : les vats surveillés au-delà de leur quota sont arrêtés"
+  Vat class >> checkMemory [
+    | vs sizes |
+    vs := (Watched reject: [:v | v isDead or: [v maxMemory isNil]]) asArray.
+    Watched := IdentitySet new. Watched addAll: vs.
+    vs isEmpty ifTrue: [^self].
+    sizes := self retainedBytesOf: vs.
+    vs with: sizes do: [:v :n |
+      n > v maxMemory ifTrue: [
+        v stopForQuota: 'memory quota of the vat exceeded (' , n printString , ' > ' , v maxMemory printString , ' bytes)']]
   ]
   Vat class >> allocQuotaExceeded [
     | p |
