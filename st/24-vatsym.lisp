@@ -146,3 +146,48 @@
              (begin (oop-at-put! rcv 0 tb) (prim-return! argc rcv))
              0)))
       (else prim-unknown))))
+
+; --- primitives refusées dans un processus d'un vat léger (étape 4c) : ce qui atteint n'importe quel
+; objet ou donne une autorité que la vue ne donne pas. Le refus vaut pour tout code exécuté par un
+; processus du vat, celui de l'hôte compris (la primitive échoue : son code de repli). `st-in-vat`
+; (processus actif dans un vat) est tenu à chaque changement de processus (proc-note-vat!) : l'hôte ne
+; paie qu'un test par primitive.
+(define st-in-vat 0)
+(define (proc-note-vat!) (set! st-in-vat (!= (proc-vat-of-active) st-nil)))
+
+(define vat-deny 0)
+(define (vat-deny-range! lo hi)
+  (while (<= lo hi) (aset! u8 vat-deny lo 1) (set! lo (+ lo 1))))
+(define (vat-deny-init!)
+  (set! vat-deny (xmalloc prim-max))
+  (mem-fill! vat-deny (/ prim-max 8) 0)
+  ; sortie (Transcript : caractère, entier, chaîne), globales du système (Smalltalk at: at:put: includesKey: globalNames,
+  ; allClasses)
+  (vat-deny-range! 50 52) (vat-deny-range! 80 82) (vat-deny-range! 133 133) (vat-deny-range! 148 148)
+  ; structure (miroir exigé de toute façon), compilation, globales du compilateur
+  (vat-deny-range! 74 74) (vat-deny-range! 77 77) (vat-deny-range! 142 143)
+  (vat-deny-range! 176 176) (vat-deny-range! 185 188) (vat-deny-range! 205 205)
+  ; (237 et 241 : seulement en lecture dans un vat, vérifié par la primitive)
+  (vat-deny-range! 238 239) (vat-deny-range! 242 242)
+  ; become, tout le tas, tous les processus, remplissage de la base objet (la réflexion sur un objet
+  ; qu'on tient, instVarAt: & co, reste : la table de symboles la contrôle, et StCompiler s'en sert)
+  (vat-deny-range! 187 187) (vat-deny-range! 298 298)
+  (vat-deny-range! 189 190) (vat-deny-range! 219 219)
+  ; terminal, appels système (fichiers, programmes, réseau), interruptions, fin de session, tranches,
+  ; attente de l'entrée, injection dans un autre processus, réveil
+  (vat-deny-range! 130 132) (vat-deny-range! 134 134) (vat-deny-range! 169 169) (vat-deny-range! 177 177)
+  (vat-deny-range! 158 158) (vat-deny-range! 160 165) (vat-deny-range! 171 171) (vat-deny-range! 173 173)
+  (vat-deny-range! 175 175)
+  ; Lisp du runtime, profileur ; conteneurs : créer, démarrer, lier, sceller sa VM, compiler une
+  ; demande, mourir (le lien d'un conteneur déjà tenu reste utilisable : c'est une capacité) ;
+  ; opérations de la VM, miroirs de structure
+  (vat-deny-range! 245 249) (vat-deny-range! 267 270) (vat-deny-range! 272 272) (vat-deny-range! 279 280)
+  (vat-deny-range! 282 283) (vat-deny-range! 291 291)
+  (vat-deny-range! 300 300) (vat-deny-range! 303 308)
+  ; nouvelle table de symboles (le vat importerait des symboles qu'on ne lui a pas donnés) ; la
+  ; compilation (prim 140) n'y est permise que contre une vue avec la table du vat lui-même
+  (vat-deny-range! 310 310))
+
+(define (vat-denied? n)
+  (if (= vat-deny 0) (vat-deny-init!))
+  (and (> n 0) (< n prim-max) (aref u8 vat-deny n)))

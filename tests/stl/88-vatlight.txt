@@ -43,4 +43,7 @@ true
 42
 --- objet d'amorce (comme VmWorld>>root)
 #pong
-'f'
+6
+#LinkError
+Array
+nil

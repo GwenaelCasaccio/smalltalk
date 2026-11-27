@@ -1,0 +1,34 @@
+--- refusé dans le vat
+Smalltalk at: : refusé (Error)
+Smalltalk at:put: : refusé (Error)
+allInstances : 0
+allProcesses : 0
+allClasses : 0
+Compiler evaluate: : refusé (Error)
+becomeForward: : refusé (Error)
+VmWorld new : refusé (WorldError)
+fichiers : refusé (FileError)
+timeSlice: : refusé (Error)
+Lisp : refusé (LispError)
+StructureMirror : nil
+VatSymbols imports: : refusé (Error)
+compile (sans vue) : refusé (Error)
+compile (vue, autre table) : refusé (Error)
+processus du vat : (true #refuse )
+--- Transcript : rien n'est écrit
+#fait
+--- permis dans le vat
+100
+7
+11
+#attendu
+'fedcba'
+12
+(1 4 9 )
+--- le code du vat
+line 1: link error: thisContext is not in the view
+line 1: primitive pragma outside a method
+--- l'hôte n'est pas touché
+true
+false
+true

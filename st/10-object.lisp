@@ -458,6 +458,7 @@
   (set! st-result 0)
   (set! st-procs 0)
   (set! ip-proc 0)
+  (set! st-in-vat 0)
   (set! mc-data (if om-preset-mc om-preset-mc (malloc (* mc-size 32))))
   (fill-words! mc-data (+ mc-data (* mc-size 32)) 0)
   (mc-flush!)

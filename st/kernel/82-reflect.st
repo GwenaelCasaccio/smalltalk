@@ -233,7 +233,10 @@ Object subclass: Compiler [
     | r |
     (aString isString and: [(self isView: aView) and: [aVatSymbols class == VatSymbols]])
       ifFalse: [^self error: 'primCompile:for:view:symbols: needs a String, an Array of Associations and a VatSymbols'].
-    (self useSmalltalkFor: aString) ifFalse: [^self error: 'cannot compile'].
+    (Processor activeProcess vat isNil
+      ifTrue: [self useSmalltalkFor: aString]
+      ifFalse: [self usesSmalltalk and: [Processor activeProcess vat symbols == aVatSymbols]])
+        ifFalse: [^self error: 'cannot compile'].
     r := StCompiler compileDoIt: aString in: anObject class view: aView symbols: aVatSymbols.
     ^r isCompileError ifTrue: [{r line. r messageText}] ifFalse: [r]
   ]

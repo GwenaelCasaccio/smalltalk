@@ -159,6 +159,8 @@
      ; conteneur : primitives refusées (terminal, interruptions, fichiers…) : la primitive échoue
      ; VmWorld scellé (st/58-vmworld.lisp) : mêmes refus qu'un monde scellé
      ((and vmw-sealed (vmw-sealed-denied? n)) 0)
+     ; processus d'un vat léger : primitives d'autorité refusées (24-vatsym)
+     ((and st-in-vat (vat-denied? n)) 0)
      ((> g 0) (call (aref prim-groups g) n argc))
      (else
       (let ((r prim-unknown) (k 1))

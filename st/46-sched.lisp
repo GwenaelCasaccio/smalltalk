@@ -100,6 +100,7 @@
                 (set! st-sys-early 0)
                 (procs-add! p)
                 (set! ip-proc p)
+                (proc-note-vat!)
                 1))))
       1))
 
@@ -125,6 +126,7 @@
         (ctx-escape-chain! ip-ctx)
         (oop-at-put! ip-proc 7 (st-int st-irq-mask))
         (set! ip-proc p)
+        (proc-note-vat!)
         (ctx-load! (oop-at p 0))
         (if (= (oop-at p 7) (st-int 1)) (set! st-irq-mask 1) (st-irq-unmask!))))
   (proc-set-state! p 2))
@@ -369,6 +371,7 @@
               (oop-at-put! m 5 st-nil)
               (proc-set-state! m 2)
               (set! ip-proc m)
+              (proc-note-vat!)
               (set! st-irq-mask 0)
               (set! st-input-sem 0)
               (st-retune!))))))

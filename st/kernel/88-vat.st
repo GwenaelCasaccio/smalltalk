@@ -47,10 +47,14 @@ Object subclass: Vat [
    léger, hérité par les processus qu'il crée, en lecture seule), sinon le vat de la VM"
   Vat class >> current [ ^Processor activeProcess vat ifNil: [self local] ]
   "vat léger : même VM et même tas, sa file de tours et son processus à lui (étape 3 des vats légers)"
-  Vat class >> light [ ^self new ]
-  Vat class >> light: aName [ ^self new name: aName; yourself ]
-  "vat léger dont le code (evaluate:) ne nomme que ce que la vue lui donne (étape 4)"
-  Vat class >> light: aName view: aView [ ^(self light: aName) view: aView; yourself ]
+  Vat class >> light [ ^self light: nil ]
+  Vat class >> light: aName [ ^self light: aName view: VatView standard ]
+  "vat léger dont le code (evaluate:, objet d'amorce) ne nomme que ce que la vue lui donne (étape 4) ;
+   liée tout de suite, dans l'hôte"
+  Vat class >> light: aName view: aView [
+    Processor activeProcess vat isNil ifFalse: [^VatError signal: 'a vat can only be started by the host'].
+    ^self new name: aName; view: aView; yourself
+  ]
   "après la copie de la VM (VmWorld) : le processus des tours n'existe plus dans la copie (file
    vidée ; les réglages — racine, registre de copie — sont gardés)"
   Vat class >> resetAfterCopy [ Local isNil ifFalse: [Local resetProcess; startProcess] ]
@@ -165,6 +169,16 @@ Object subclass: Vat [
     self isLight ifFalse: [^VatError signal: 'evaluate: is for light vats'].
     m := Compiler compile: aString for: nil view: self view bindings symbols: symbols.
     ^self run: [m valueWithReceiver: nil]
+  ]
+  "le texte compilé contre la vue du vat et évalué tout de suite, dans un processus de ce vat (objet
+   d'amorce d'un vat léger)"
+  evaluateHere: aString [
+    ^(Compiler compile: aString for: nil view: self view bindings symbols: symbols) valueWithReceiver: nil
+  ]
+  "la valeur liée à ce nom dans la vue (nil si absent)"
+  bindingAt: aString [
+    self view bindings do: [:a | a key asString = aString asString ifTrue: [^a value]].
+    ^nil
   ]
   "référence vers anObject, vu depuis un autre vat (anObject appartient à ce vat) ; la même à chaque fois"
   refFor: anObject [

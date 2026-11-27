@@ -104,5 +104,9 @@ Eval [
   '--- objet d''amorce (comme VmWorld>>root)' displayNl.
   v := Vat light: 'f'.
   (v rootRef ping) wait printNl.
-  (v rootRef evaluate: 'Vat current name') wait printNl
+  (v rootRef evaluate: '#(1 2 3) inject: 0 into: [:a :x | a + x]') wait printNl.
+  "contre la vue du vat (VatView standard) : Vat n'y est pas"
+  ([(v rootRef evaluate: 'Vat current name') wait] on: BrokenPromise do: [:x | x reason class name]) printNl.
+  (v rootRef at: 'Array') wait printNl.
+  (v rootRef at: 'Smalltalk') wait printNl
 ]

@@ -36,6 +36,8 @@ Object subclass: VatBootstrap [
   "compilé comme les demandes evaluate: du parent (prim 280 : permise dans un conteneur scellé)"
   evaluate: aString [
     | m |
+    "vat léger : contre sa vue, avec sa table de symboles"
+    Vat current isLight ifTrue: [^Vat current evaluateHere: aString].
     m := VmWorld primCompileRequest: aString.
     (m isKindOf: Array) ifTrue: [^CompileError new messageText: 'erreur de compilation : ' , (m at: 2); signal].
     ^m valueWithReceiver: nil
@@ -43,7 +45,10 @@ Object subclass: VatBootstrap [
   "un bloc (source) appliqué à un argument : les FarRef arrivent ainsi dans le code de l'enfant"
   evaluate: aString with: x [ ^(self evaluate: aString) value: x ]
   evaluate: aString with: x with: y [ ^(self evaluate: aString) value: x value: y ]
-  at: aName [ ^Smalltalk at: aName asSymbol ifAbsent: [nil] ]
+  at: aName [
+    Vat current isLight ifTrue: [^Vat current bindingAt: aName].
+    ^Smalltalk at: aName asSymbol ifAbsent: [nil]
+  ]
   ping [ ^#pong ]
   "présentation par le parent (VmWorld>>introduce:as:) : Vat named: aName la rend"
   introduce: aRef as: aName [ Vat local introductions at: aName asSymbol put: aRef. ^aName asSymbol ]

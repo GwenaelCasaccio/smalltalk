@@ -506,7 +506,9 @@
        ; sélecteurs et littéraux symboles pris dans la table de symboles du vat)
        (if (and (bytes-obj? (arg! argc 1))
                 (or (= argc 2) (and (= argc 3) (view-array? (arg! argc 3)))
-                    (and (= argc 4) (view-array? (arg! argc 3)) (vatsyms? (arg! argc 4)))))
+                    (and (= argc 4) (view-array? (arg! argc 3)) (vatsyms? (arg! argc 4))))
+                ; dans un processus d'un vat léger : seulement avec la table de ce vat
+                (or (not st-in-vat) (and (= argc 4) (= (arg! argc 4) (active-vat-symbols)))))
            (begin
              (gc-ensure! (+ 65536 (* 64 (oop-size (arg! argc 1)))))
              (let ((e (parse-doit-source (oop-cstr (arg! argc 1)))))
@@ -759,7 +761,9 @@
        ; StCompiler class>>primGlobalAt: nom create: bool → Association de la globale (créée avec la
        ; valeur nil si create est vrai et qu'elle n'existe pas, comme global-ref), ou nil
        (let ((c (arg! argc 2)))
-         (if (and (bytes-obj? (arg! argc 1)) (> (oop-size (arg! argc 1)) 0) (or (= c st-true) (= c st-false)))
+         (if (and (bytes-obj? (arg! argc 1)) (> (oop-size (arg! argc 1)) 0) (or (= c st-true) (= c st-false))
+                  ; dans un vat léger : lecture seulement (StCompiler contre une vue : liaison partagée ?)
+                  (or (not st-in-vat) (= c st-false)))
              (begin
                (gc-ensure! (+ 4096 (* 16 (oop-size st-globals))))
                (let ((name (oop-cstr (arg! argc 1))))
@@ -822,7 +826,8 @@
       ((= n 241)
        ; Compiler class>>primUseSmalltalk: bool (nil : lecture) → ancien réglage (voir st-compiler)
        (let ((b (arg! argc 1)) (old (st-bool (= st-compiler 1))))
-         (cond ((= b st-true) (set! st-compiler 1) (prim-return! argc old))
+         (cond ((and st-in-vat (!= b st-nil)) 0)
+               ((= b st-true) (set! st-compiler 1) (prim-return! argc old))
                ((= b st-false) (set! st-compiler 0) (prim-return! argc old))
                ((= b st-nil) (prim-return! argc old))
                (else 0))))
