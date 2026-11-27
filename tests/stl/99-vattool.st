@@ -55,5 +55,25 @@ Integer extend [ vtDouble [ ^self * 2 ] ]').
   d activate: t window.
   t window focusView: t list.
   d handleEvent: $g value.
-  ((t list items collect: [:v | v name]) includes: 'outils') printNl
+  ((t list items collect: [:v | v name]) includes: 'outils') printNl.
+  '--- création depuis l''application (n, nom, partages)' displayNl.
+  t window focusView: t list.
+  d handleEvent: $n value.
+  type value: 'neuf'.
+  d handleEvent: Key enter.
+  type value: 'Date, Transcript'.
+  d handleEvent: Key enter.
+  d message printNl.
+  t vat name printNl.
+  {t vat view modeOf: #Date. t vat view modeOf: #Transcript. t vat view modeOf: #Smalltalk} printNl.
+  ((t info text indexOfSubstring: 'Date') > 0) printNl.
+  t window focusView: t input.
+  type value: '(Date year: 2026 month: 11 day: 27) dayName'.
+  d handleEvent: Key enter.
+  t output text splitLines last printNl.
+  (t create: 'x' sharing: 'Zorglub') printNl.
+  d message printNl.
+  (t create: '  ' sharing: '') printNl.
+  d message printNl.
+  t vat stop
 ]

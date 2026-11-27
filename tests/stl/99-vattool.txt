@@ -28,3 +28,13 @@ true
 42'
 true
 false
+--- création depuis l'application (n, nom, partages)
+'Vat créé : neuf'
+'neuf'
+(#share #share #absent )
+true
+'Erreur : BrokenPromise : broken promise: 'doesNotUnderstand: year:month:day:''
+nil
+'Pas une globale : Zorglub'
+nil
+'Nom vide'

@@ -226,7 +226,8 @@ ce qui est privé disparaît avec le vat.
 
 ## Outils des vats légers
 
-- Application **« Vats légers »** (menu Applications, V) : les vats légers vivants, leur vue (noms
+- Application **« Vats légers »** (menu Applications, V) : `n` crée un vat léger (son nom, puis
+  les globales à partager en plus de la vue standard) ; les vats légers vivants, leur vue (noms
   par mode : partagé, privé, lointain, module), leurs symboles, leurs modules et extensions ;
   Entrée évalue dans le vat (contre sa vue), `b` ouvre le Browser sur sa vue, `i` inspecte, `d`
   arrête.

@@ -6,7 +6,7 @@
    instancié dans le vat se compile contre sa vue et sa table de symboles (méthodes privées au vat).
  - VatReport : la description d'un vat en texte (vue, modes, symboles, modules, extensions).
  - application « Vats légers » (VatTool) : liste des vats légers vivants | description | évaluation
-   dans le vat (sa vue) ; b navigateur sur sa vue, i inspecter, d arrêter, g relire, ? aide."
+   dans le vat (sa vue) ; n nouveau vat, b navigateur sur sa vue, i inspecter, d arrêter, g relire, ? aide."
 Environment subclass: VatEnvironment [
   | vat |
   VatEnvironment class >> on: aVat [ ^self new setVat: aVat ]
@@ -139,6 +139,7 @@ Application subclass: VatTool [
     super defineActions: a.
     onList := [:t | t window focusView == t list].
     act := [:n :l :blk | ((a name: n label: l do: blk) category: 'Vat'; yourself) enabled: onList; yourself].
+    act value: #create value: 'Nouveau vat léger…' value: [:t | t create].
     ((a name: #evaluate label: 'Évaluer dans le vat' do: [:t | t window focusView: t input]) category: 'Vat'; yourself) shortcutText: 'Entrée'.
     act value: #browse value: 'Navigateur sur sa vue' value: [:t | t browse].
     act value: #inspectVat value: 'Inspecter le vat' value: [:t | t inspectVat].
@@ -148,7 +149,7 @@ Application subclass: VatTool [
   ]
   VatTool class >> defineKeys: k [
     super defineKeys: k.
-    #(#('b' #browse) #('i' #inspectVat) #('d' #stopVat) #('g' #refresh) #('?' #help)) do: [:p | k bind: (p at: 1) to: (p at: 2)]
+    #(#('n' #create) #('b' #browse) #('i' #inspectVat) #('d' #stopVat) #('g' #refresh) #('?' #help)) do: [:p | k bind: (p at: 1) to: (p at: 2)]
   ]
   "les vats légers vivants (après une collecte)"
   VatTool class >> lightVats [ ^(Vat allInstances select: [:v | v isLight and: [v isDead not]]) asArray ]
@@ -197,13 +198,37 @@ Application subclass: VatTool [
     | v |
     list computeLabels.
     v := self vat.
-    info text: (v isNil ifTrue: ['Aucun vat léger (Vat light: ''nom'')'] ifFalse: [VatReport of: v]).
+    info text: (v isNil ifTrue: ['Aucun vat léger : n pour en créer un'] ifFalse: [VatReport of: v]).
     desktop invalidate
   ]
   statusText [
-    ^(job notNil ifTrue: ['⟳ évaluation · '] ifFalse: ['']) , list items size printString ,
-      ' vat(s) · Entrée évaluer · b navigateur · i inspecter · d arrêter · ? aide'
+    ^(self isRunning ifTrue: ['⟳ évaluation · '] ifFalse: ['']) , list items size printString ,
+      ' vat(s) · n nouveau · Entrée évaluer · b navigateur · i inspecter · d arrêter · ? aide'
   ]
+  "--- création : un nom, puis des globales à partager en plus de la vue standard"
+  create [
+    desktop prompt: 'Nom du vat :' initial: '' then: [:n |
+      desktop prompt: 'Partager aussi (noms de globales, vide = vue standard) :' initial: '' then: [:names |
+        self create: n sharing: names]]
+  ]
+  "rend le vat, ou nil (message dans la barre d'état)"
+  create: aName sharing: aString [
+    | n view names v |
+    n := aName trimSeparators.
+    n isEmpty ifTrue: [desktop message: 'Nom vide'. ^nil].
+    names := (aString copyReplacing: $, with: $ ) substrings.
+    names do: [:x | (Smalltalk includesKey: x asSymbol) ifFalse: [desktop message: 'Pas une globale : ' , x. ^nil]].
+    view := VatView standard.
+    names do: [:x | view share: x asSymbol].
+    v := [Vat light: n view: view] on: Error do: [:e | desktop message: 'Erreur : ' , e messageText. ^nil].
+    self refresh.
+    list selectItem: v.
+    self showVat.
+    desktop message: 'Vat créé : ' , n.
+    ^v
+  ]
+  "un calcul fini tout de suite appelle son bloc avant que job ne soit posé : tester s'il tourne"
+  isRunning [ ^job notNil and: [job isRunning] ]
   needVat [
     self vat isNil ifTrue: [desktop message: 'Choisir un vat'. ^false].
     ^true
@@ -212,7 +237,7 @@ Application subclass: VatTool [
   evaluate: src [
     | v |
     self needVat ifFalse: [^nil].
-    job isNil ifFalse: [^desktop message: 'Évaluation en cours'].
+    self isRunning ifTrue: [^desktop message: 'Évaluation en cours'].
     v := self vat.
     job := ToolJob run: [VatTool result: [(v evaluate: src) wait]] in: desktop then: [:r |
       job := nil.
@@ -239,6 +264,7 @@ Application subclass: VatTool [
   ]
   help [
     ResultViewer open: 'Vats légers : un vat par ligne (vivants, d''après le tas).
+n : nouveau vat léger (son nom, puis les globales à partager en plus de VatView standard)
 Entrée : évaluer dans le vat (texte compilé contre sa vue, dans un de ses tours)
 b : navigateur sur sa vue (classes partagées en lecture seule, classes de ses modules modifiables)
 i : inspecter le vat · d : l''arrêter · g : relire' title: 'Aide : Vats légers' in: desktop
