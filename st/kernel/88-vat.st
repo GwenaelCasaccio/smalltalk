@@ -20,6 +20,8 @@
  (objet, EventualRef ou promesse) sont remis dans l'ordre d'envoi."
 
 Error subclass: VatError [ ]
+"un quota d'un vat léger dépassé (processus, messages en attente, mémoire)"
+VatError subclass: VatQuotaError [ ]
 
 "promesse rompue : wait la signale ; reason = la raison (une exception, ou un objet quelconque)"
 Error subclass: BrokenPromise [
@@ -97,6 +99,44 @@ Object subclass: Vat [
       running := false.
       turns := turns + 1]
   ]
+  "--- quotas (vats légers ; posés par l'hôte, nil = sans limite) : processus créés par le code du
+   vat et encore vivants, messages en attente dans sa file (une réponse attendue par un autre vat
+   n'est jamais refusée)"
+  checkHost [ Processor activeProcess vat isNil ifFalse: [^VatError signal: 'quotas are set by the host'] ]
+  maxProcesses [ ^self propertyAt: #maxProcesses ]
+  maxProcesses: n [ self checkHost. self propertyAt: #maxProcesses put: n ]
+  maxPending [ ^self propertyAt: #maxPending ]
+  maxPending: n [ self checkHost. self propertyAt: #maxPending put: n ]
+  pendingCount [ ^queue size ]
+  "processus créés par le code du vat, encore vivants (pas le processus des tours)"
+  ownProcesses [
+    | s |
+    s := self propertyAt: #processes.
+    s isNil ifTrue: [^#()].
+    ^(s select: [:p | p isTerminated not and: [p vat == self]]) asArray
+  ]
+  processCount [ ^self ownProcesses size ]
+  "BlockClosure>>newProcess dans un processus du vat : refusé s'il est arrêté ou au quota"
+  admitProcess [
+    | m |
+    dead == true ifTrue: [^VatQuotaError signal: 'the vat of this process is stopped'].
+    m := self maxProcesses.
+    (m notNil and: [self processCount >= m]) ifTrue: [^VatQuotaError signal: 'process quota of the vat reached (' , m printString , ')']
+  ]
+  noteProcess: aProcess [
+    | s |
+    s := (self propertyAt: #processes) ifNil: [self propertyAt: #processes put: IdentitySet new].
+    (s select: [:p | p isTerminated or: [p vat ~~ self]]) do: [:p | s remove: p].
+    s add: aProcess
+  ]
+  "un message de plus dans la file ? sinon la promesse est rompue (VatQuotaError)"
+  admitMessage: aResolver [
+    | m |
+    m := self maxPending.
+    (m isNil or: [queue size < m]) ifTrue: [^true].
+    aResolver break: (VatQuotaError new messageText: 'too many pending messages in the vat (' , m printString , ')'; yourself).
+    ^false
+  ]
   "erreur d'un tour qui n'est rattrapée par personne (envoi sans réponse) : au gestionnaire, sinon
    rien (une promesse rompue la porte déjà quand il y en a une)"
   noteError: e [ errorHandler isNil ifFalse: [errorHandler value: e] ]
@@ -122,6 +162,7 @@ Object subclass: Vat [
     (Promise isPromise: target) ifTrue: [
       target promiseState pipe: selector arguments: args resolver: r.
       ^r promise].
+    (self admitMessage: r) ifFalse: [^r promise].
     self enqueue: [r resolveBy: [target perform: selector withArguments: args]].
     ^r promise
   ]
@@ -153,6 +194,7 @@ Object subclass: Vat [
     src := Vat current.
     r := PromiseResolver new.
     dead == true ifTrue: [r break: VatGone new. ^r promise].
+    (self admitMessage: r) ifFalse: [^r promise].
     self enqueue: [| ok v |
       ok := true.
       v := [aBlock value] on: Error do: [:e | ok := false. e return: e].
@@ -324,6 +366,7 @@ Object subclass: LightRef [
     dst := owner.
     r := PromiseResolver new.
     dst isDead ifTrue: [r break: VatGone new. ^r promise].
+    (dst admitMessage: r) ifFalse: [^r promise].
     wrapped := args collect: [:a | Vat wrap: a from: src to: dst].
     dst enqueue: [| ok v |
       ok := true.

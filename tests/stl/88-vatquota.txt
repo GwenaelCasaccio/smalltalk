@@ -1,0 +1,17 @@
+--- processus
+3
+(3 3 )
+'BrokenPromise : broken promise: 'process quota of the vat reached (3)''
+#deux
+#encore
+'BrokenPromise : broken promise: 'quotas are set by the host''
+1
+--- messages en attente
+15
+'BrokenPromise : broken promise: 'too many pending messages in the vat (5)''
+OrderedCollection (1 2 3 4 5 'BrokenPromise : broken promise: 'too many pending messages in the vat (5)'' )
+0
+(true false true )
+0
+--- réglés par l'hôte seulement
+BrokenPromise : broken promise: 'quotas are set by the host'
