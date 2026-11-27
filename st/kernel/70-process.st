@@ -1,7 +1,7 @@
 "Noyau : processus, sémaphores, Processor"
 
 Object subclass: Process [
-  | ctx priority state name seq sem main mask env sysResult onTerminated vat |
+  | ctx priority state name seq sem main mask env sysResult onTerminated vat allocated allocBudget |
   "variables propres au processus (redirection du Transcript, répertoire courant, statut…) ;
    un processus créé par newProcess hérite d'une copie de celles de son créateur"
   environment [ ^env ifNil: [env := Dictionary new] ]
@@ -12,6 +12,11 @@ Object subclass: Process [
     env := d
   ]
   "le vat auquel appartient le processus (nil = l'hôte) : hérité de son créateur, en lecture seule"
+  "budget d'allocation (quotas des vats légers) : octets alloués depuis la dernière attente (à jour
+   pour le processus actif), budget (nil = aucun ; hérité à la création, posé par l'hôte)"
+  allocatedBytes [ <primitive: 316> ^0 ]
+  allocBudget [ ^allocBudget ]
+  primAllocBudget: n [ <primitive: 315> ^self error: 'the allocation budget is set by the host' ]
   vat [ ^vat ]
   "pose le vat d'un processus neuf (jamais lancé) ; seulement depuis l'hôte (prim 309)"
   primSetVat: aVat [ <primitive: 309> ^self error: 'cannot set the vat of this process' ]

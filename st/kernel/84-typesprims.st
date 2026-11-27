@@ -114,7 +114,7 @@ TypeDeclarations subclass: PrimitiveTypes [
     env classSide: 'SystemOrganizer' sigs: #('primTakeLoaded -> Array')
   ]
   processes: env [
-    env class: 'Process' sigs: #('primInject: [any] -> self' 'primPrepareTermination -> self' 'primSetVat: any -> self'
+    env class: 'Process' sigs: #('allocatedBytes -> Integer' 'primAllocBudget: Integer | nil -> self' 'primInject: [any] -> self' 'primPrepareTermination -> self' 'primSetVat: any -> self'
       'primTerminate -> self' 'priority: Integer -> self' 'resume -> self' 'suspend -> self').
     env classSide: 'Process' sigs: #('primAllProcesses -> Array').
     env class: 'ProcessScheduler' sigs: #('activeProcess -> Process' 'mainProcess -> Process' 'primIdle -> self'

@@ -24,7 +24,7 @@ Eval [
    'VatSymbols imports: (importé)' -> [(VatSymbols imports: #(#size)) imports].
    'compile (sans vue)' -> [Compiler primCompile: '1' for: nil].
    'compile (vue, autre table)' -> [Compiler primCompile: '1' for: nil view: #() symbols: other symbols].
-   'processus du vat' -> [| p r | r := #rien. p := [r := {p vat == Vat current. [Smalltalk at: #Object. #permis] on: Error do: [:e | #refuse]}] newProcess. p resume. Processor yield. r]}
+   'processus du vat' -> [| p r s | r := #rien. s := Semaphore new. p := [r := {p vat == Vat current. [Smalltalk at: #Object. #permis] on: Error do: [:e | #refuse]}. s signal] newProcess. p resume. s wait. r]}
   do: [:a | (a key , ' : ' , (res value: a value)) displayNl].
   '--- Transcript : rien n''est écrit' displayNl.
   (res value: [Transcript showCr: 'NE DOIT PAS PARAITRE'. #fait]) displayNl.

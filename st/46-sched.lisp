@@ -45,6 +45,7 @@
             (set! i st-ready-n))
           (set! i (+ i 1))))))
 (define (proc-set-state! p s)
+  (if (or (= s 3) (= s 4)) (alloc-reset! p))
   (let ((v (oop-at p 2)))
     (let ((old (if (int? v) (int-val v) 0)))
       (if (and (= old 1) (!= s 1)) (ready-remove! p))
@@ -99,6 +100,7 @@
                 (if (!= st-sys-early 0) (oop-at-put! p 9 st-sys-early))
                 (set! st-sys-early 0)
                 (procs-add! p)
+                (set! alloc-mark (alloc-total))
                 (set! ip-proc p)
                 (proc-note-vat!)
                 1))))
@@ -121,12 +123,14 @@
   (if (!= p ip-proc)
       (begin
         (ctx-save!)
+        (alloc-attribute!)
         (oop-at-put! ip-proc 0 ip-ctx)
         ; contextes d'un processus suspendu : lisibles (frameContext), jamais recyclés
         (ctx-escape-chain! ip-ctx)
         (oop-at-put! ip-proc 7 (st-int st-irq-mask))
         (set! ip-proc p)
         (proc-note-vat!)
+        (alloc-check!)
         (ctx-load! (oop-at p 0))
         (if (= (oop-at p 7) (st-int 1)) (set! st-irq-mask 1) (st-irq-unmask!))))
   (proc-set-state! p 2))
@@ -320,6 +324,45 @@
 ; champ `vat` d'un processus (vats légers, étape 4b : le vat auquel il appartient, nil = l'hôte ;
 ; hérité à la création, en lecture seule pour le Smalltalk, posé par la prim 309)
 (define proc-vat 11)
+; budget d'allocation (quotas des vats légers, étape B) : `allocated` (12) = octets alloués par le
+; processus depuis sa dernière attente (remis à 0 quand il attend : un tour pour le processus des tours
+; d'un vat), `allocBudget` (13) = budget (nil = aucun ; hérité à la création, posé par l'hôte : prim
+; 315). Les octets sont attribués au processus actif aux chemins lents de l'allocation (eden à
+; remplir, gros objet) et quand il cède la main : rien sur le chemin rapide. Budget dépassé : le
+; vecteur logiciel 7 (quota-vector : SIGBUS, jamais intercepté) est levé, le Smalltalk signale une
+; VatQuotaError dans le processus actif (88-vat.st)
+(define proc-alloc 12)
+(define proc-budget 13)
+(define quota-vector 7)
+(define alloc-mark 0)
+; un budget a-t-il jamais été posé ? (sinon aucun test sur l'allocation : prim 41)
+(define budgets-on 0)
+(define (alloc-attribute!)
+  (let ((now (alloc-total)))
+    (if (and (!= ip-proc 0) (> (oop-size ip-proc) proc-budget))
+        (let ((d (- now alloc-mark)) (a (oop-at ip-proc proc-alloc)) (b (oop-at ip-proc proc-budget)))
+          (if (> d 0) (oop-at-put! ip-proc proc-alloc (st-int (+ (if (int? a) (int-val a) 0) d))))))
+    (set! alloc-mark now)))
+; budget du processus actif dépassé : vecteur levé (livré à la prochaine fenêtre, dans ce processus :
+; jamais pour un processus qui cède la main, son dépassement est vu quand il la reprend)
+(define (alloc-check!)
+  (if (and (!= ip-proc 0) (> (oop-size ip-proc) proc-budget) (int? (oop-at ip-proc proc-budget)))
+      (let ((a (oop-at ip-proc proc-alloc)))
+        (if (and (int? a) (> (int-val a) (int-val (oop-at ip-proc proc-budget))))
+            (begin (oop-at-put! ip-proc proc-alloc (st-int 0)) (raise quota-vector))))))
+; une allocation de `bytes` d'un coup dépasserait-elle le budget du processus actif ? (alors refusée
+; avant d'être faite : un seul gros objet remplirait le tas)
+(define (alloc-over? bytes)
+  (if (and budgets-on (!= ip-proc 0) (> (oop-size ip-proc) proc-budget) (int? (oop-at ip-proc proc-budget)))
+      (begin
+        (alloc-attribute!)
+        (let ((a (oop-at ip-proc proc-alloc)))
+          (> (+ (if (int? a) (int-val a) 0) bytes) (int-val (oop-at ip-proc proc-budget)))))
+      0))
+; le processus p attend : son compte repart de 0
+(define (alloc-reset! p)
+  (if (and (!= p 0) (> (oop-size p) proc-budget))
+      (begin (if (= p ip-proc) (alloc-attribute!)) (oop-at-put! p proc-alloc (st-int 0)))))
 (define (proc-vat-of-active)
   (if (and (!= ip-proc 0) (> (oop-size ip-proc) proc-vat)) (oop-at ip-proc proc-vat) st-nil))
 
@@ -370,6 +413,7 @@
               (proc-ready! ip-proc)
               (oop-at-put! m 5 st-nil)
               (proc-set-state! m 2)
+              (alloc-attribute!)
               (set! ip-proc m)
               (proc-note-vat!)
               (set! st-irq-mask 0)
@@ -392,6 +436,9 @@
                ; un processus appartient au vat de celui qui le crée (vats légers, étape 4b)
                (if (and (!= ip-proc 0) (> (oop-size p) proc-vat) (> (oop-size ip-proc) proc-vat))
                    (oop-at-put! p proc-vat (oop-at ip-proc proc-vat)))
+               ; et son budget d'allocation
+               (if (and (!= ip-proc 0) (> (oop-size p) proc-budget) (> (oop-size ip-proc) proc-budget))
+                   (oop-at-put! p proc-budget (oop-at ip-proc proc-budget)))
                (procs-add! p)
                (prim-return! argc p))
              0)))
@@ -505,6 +552,20 @@
                (sched-preempt!)
                1)
              0)))
+      ((= n 315)
+       ; Process>>primAllocBudget: n (octets, nil = aucun) : depuis l'hôte seulement
+       (let ((b (arg! argc 1)))
+         (if (and (proc-obj? rcv) (> (oop-size rcv) proc-budget) (= (proc-vat-of-active) st-nil)
+                  (or (= b st-nil) (and (int? b) (>= (int-val b) 0))))
+             (begin (if (!= b st-nil) (set! budgets-on 1)) (oop-at-put! rcv proc-budget b) (prim-return! argc rcv))
+             0)))
+      ((= n 316)
+       ; Process>>primAllocated : octets alloués depuis sa dernière attente (à jour pour l'actif)
+       (if (and (proc-obj? rcv) (> (oop-size rcv) proc-budget))
+           (begin
+             (if (= rcv ip-proc) (alloc-attribute!))
+             (prim-return! argc (let ((a (oop-at rcv proc-alloc))) (if (int? a) a (st-int 0)))))
+           0))
       ((= n 309)
        ; Process>>primSetVat: aVat (nil = l'hôte) : pour un processus neuf (suspendu, jamais
        ; lancé), depuis l'hôte ; depuis un vat, seulement vers un vat dont la table est incluse dans

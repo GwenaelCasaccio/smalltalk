@@ -88,6 +88,7 @@ Object subclass: Vat [
       process := nil.
       ^VatError signal: 'a vat can only be started by the host'].
     process priority: Processor userSchedulingPriority.
+    (self propertyAt: #maxTurnBytes) ifNotNil: [:n | [process primAllocBudget: n] on: Error do: [:e | nil]].
     process resume
   ]
   loop [
@@ -108,6 +109,22 @@ Object subclass: Vat [
   maxPending [ ^self propertyAt: #maxPending ]
   maxPending: n [ self checkHost. self propertyAt: #maxPending put: n ]
   pendingCount [ ^queue size ]
+  "octets qu'un tour (ou un processus du vat entre deux attentes) peut allouer ; au-delà, le runtime
+   fait signaler une VatQuotaError dans le processus (Vat class>>allocQuotaExceeded) : le tour échoue,
+   le vat continue"
+  maxTurnBytes [ ^self propertyAt: #maxTurnBytes ]
+  maxTurnBytes: n [
+    self checkHost.
+    self propertyAt: #maxTurnBytes put: n.
+    process isNil ifFalse: [process primAllocBudget: n].
+    self ownProcesses do: [:p | p primAllocBudget: n]
+  ]
+  Vat class >> allocQuotaExceeded [
+    | p |
+    p := Processor activeProcess.
+    p vat isNil ifTrue: [^nil].
+    ^VatQuotaError signal: 'allocation budget of the vat exceeded (' , p allocBudget printString , ' bytes)'
+  ]
   "processus créés par le code du vat, encore vivants (pas le processus des tours)"
   ownProcesses [
     | s |
@@ -590,6 +607,8 @@ Object extend [ eventual [ ^EventualRef on: self ] ]
 
 "le vat de la VM et son processus des tours naissent dans l'hôte, au chargement du noyau"
 Eval [ Vat local ]
+"budget d'allocation dépassé (46-sched.lisp : vecteur logiciel 7)"
+Eval [ Smalltalk onSignal: 7 do: [Vat allocQuotaExceeded] ]
 
 "Vue d'un vat léger (étape 4 des vats légers) = spécification de link : les seuls noms libres que son
  code (Vat>>evaluate:) peut nommer, et comment chacun se résout.

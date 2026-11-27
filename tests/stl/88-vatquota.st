@@ -49,8 +49,31 @@ Eval [
   {v pendingCount <= 50. v isDead. v turnCount > 50} printNl.
   v stop.
   v pendingCount printNl.
+  '--- budget d''allocation par tour' displayNl.
+  v := Vat light: 'alloc'.
+  v maxTurnBytes: 3000000.
+  (r value: (v evaluate: '| c | c := OrderedCollection new. [c add: (Array new: 10000)] repeat')) printNl.
+  (r value: (v evaluate: '(Array new: 1000) size')) printNl.
+  "chaque tour a son budget"
+  ((1 to: 5) collect: [:i | r value: (v evaluate: '| c | c := OrderedCollection new. 1 to: 15 do: [:k | c add: (Array new: 10000)]. c size')]) printNl.
+  "un gros objet d'un coup"
+  (r value: (v evaluate: '(Array new: 1000000) size')) printNl.
+  v stop.
+  "hérité par les processus du vat : seul le processus fautif s'arrête"
+  view := VatView standard. view allow: #fork.
+  v := Vat light: 'allocfork' view: view.
+  v maxTurnBytes: 3000000.
+  n := OrderedCollection new.
+  v onError: [:e | n add: e class name].
+  (r value: (v evaluate: '[| c | c := OrderedCollection new. [c add: (Array new: 10000)] repeat] fork. #lance')) printNl.
+  (Delay forMilliseconds: 100) wait.
+  {n asArray. v processCount. r value: (v evaluate: '6 * 7')} printNl.
+  v stop.
+  "l'hôte n'a pas de budget"
+  ((1 to: 40) inject: 0 into: [:a :i | a + (Array new: 10000) size]) printNl.
   '--- réglés par l''hôte seulement' displayNl.
   v := Vat light: 'x'.
   (try value: [(v run: [v maxPending: 3]) waitMs: 2000]) displayNl.
+  (try value: [(v run: [Processor activeProcess primAllocBudget: nil]) waitMs: 2000]) displayNl.
   v stop
 ]
