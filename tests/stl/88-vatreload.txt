@@ -1,0 +1,37 @@
+--- extensions privées d'une classe partagée
+('Object>>twice' 'Integer>>double' )
+(6 (#a #a ) )
+BrokenPromise : broken promise: 'doesNotUnderstand: double'
+MessageNotUnderstood : doesNotUnderstand: double
+false
+LinkError : line 0: link error: Object>>printString: a shared class is only extended under a private selector
+LinkError : line 1: module Bad: expression expected
+false
+'3'
+--- arrêt du vat : extensions retirées
+false
+()
+--- rechargement
+true
+(4 'circle 0 nil' )
+true
+(5 'shape 3,30' 'circle 4,40 nil' 6 )
+true
+('shape 1,nil' 'shape 2,nil' 'circle 5,nil 7' 'shape 9,nil' )
+'doesNotUnderstand: old'
+(#Shape #Circle #Square )
+--- rechargement refusé : rien ne change
+LinkError : line 3: module Shapes: expression expected
+'shape 1,nil'
+LinkError : line 0: link error: superclass of Shape is not a class of the view
+LinkError : line 0: link error: Shape: new superclass Base is new in the module (reload it in two steps)
+'shape 1,nil'
+LinkError : line 0: link error: Shape has a subclass outside the module (Square)
+VatError : not a module of this vat
+--- canonique
+(true true false )
+(21 42 1 )
+LinkError : line 0: link error: VrPoint is already a global
+LinkError : line 1: module C2: expression expected
+false
+(21 nil 2 2 false )

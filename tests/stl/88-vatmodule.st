@@ -53,13 +53,14 @@ Point subclass: Point3 [
    (try value: [vat instantiate: (VatModule named: 'Bad3' source: 'Object subclass: Bad3 [ foo [ <primitive: 1> ^0 ] ]')]).
    (try value: [vat instantiate: (VatModule named: 'Bad4' source: 'Object subclass: Array [ ]')]).
    (try value: [vat instantiate: (VatModule named: 'Bad5' source: 'Eval [ 3 ]')]).
-   (try value: [vat instantiate: (VatModule named: 'Bad6' source: 'Object extend [ zork [ ^1 ] ]')]).
+   (try value: [vat instantiate: (VatModule named: 'Bad6' source: 'Object extend [ printString [ ^1 ] ]')]).
    (try value: [vat instantiate: (VatModule named: 'Bad7' source: 'Object subclass: Bad7 [ foo [ ^( ] ]')]).
    (try value: [vat instantiate: (VatModule named: 'Bad8' source: 'Object subclass: Bad8 [ K := 1 / 0. ]')]).
    (try value: [vat instantiate: geo])} do: [:x | x displayNl].
   {vat view modeOf: #Bad2. vat view modeOf: #Bad8. vat modules size} printNl.
-  '--- seulement depuis l''hôte, et dans un vat léger' displayNl.
+  '--- seulement depuis l''hôte ; Vat local = instanciation canonique' displayNl.
   (r value: (vat run: [[vat instantiate: counter. #fait] on: VatError do: [:e | e messageText]])) displayNl.
-  (try value: [Vat local instantiate: counter]) displayNl.
+  (try value: [(Vat local instantiate: counter) isCanonical]) displayNl.
+  {Smalltalk includesKey: #Counter. (Smalltalk at: #Counter) bump. (Smalltalk at: #Counter) isPrivateToVat} printNl.
   vat stop. v2 stop
 ]

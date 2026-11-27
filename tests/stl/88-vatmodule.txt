@@ -20,12 +20,13 @@ LinkError : line 0: link error: superclass of Bad1 is not a class of the view
 LinkError : line 1: Bad2>>foo: link error: Smalltalk is not in the view
 CompileError : line 1: Bad3>>foo: primitive pragma not allowed in a vat
 LinkError : line 0: link error: Array is already in the view
-LinkError : line 0: module Bad5: only class definitions (no Eval, no extend)
-LinkError : line 0: module Bad6: only class definitions (no Eval, no extend)
+LinkError : line 0: module Bad5: only class definitions and extensions (no Eval)
+LinkError : line 0: link error: Object>>printString: a shared class is only extended under a private selector
 LinkError : line 1: module Bad7: expression expected
 LinkError : line 0: link error: initial value of K: broken promise: 'division by zero'
 LinkError : line 0: link error: Point is already in the view
 (#absent #absent 2 )
---- seulement depuis l'hôte, et dans un vat léger
+--- seulement depuis l'hôte ; Vat local = instanciation canonique
 instantiate: is for the host
-VatError : instantiate: is for light vats
+true
+(true 11 false )
