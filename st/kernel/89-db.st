@@ -261,6 +261,7 @@ Object subclass: DbSchema [
     info := byClass at: aClass ifAbsent: [nil].
     (info notNil and: [info matches: aClass]) ifTrue: [^info].
     aClass dbStorable ifFalse: [^DbError signal: 'db: cannot store instances of ' , aClass name].
+    aClass isPrivateToVat ifTrue: [^DbError signal: 'db: class ' , aClass name , ' is private to a vat (not persistent)'].
     "création sans être interrompu : le schéma est partagé par les sessions des processus"
     ^Smalltalk withoutInterrupts: [| i |
       i := self infos detect: [:x | x matches: aClass] ifNone: [nil].

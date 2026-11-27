@@ -173,6 +173,21 @@
              (gc-ensure! (+ 64 (oop-size (arg! argc 1))))
              (prim-return! argc (st-symbol (oop-cstr (arg! argc 1)))))
            0))
+      ((= n 314)
+       ; Behavior>>primPrivateSubclass: nom mirror: m : une sous-classe sans globale (classe d'un
+       ; module instancié dans un vat : seule la vue du vat la nomme) ; mêmes refus que la prim 74
+       (if (and (smirror-ok? argc 2 rcv) (class-obj? rcv) (!= (oop-class rcv) cls-metaclass)
+                (bytes-obj? (arg! argc 1))
+                (not (vf-inherits? rcv cls-context)) (not (vf-inherits? rcv (process-class)))
+                (not (and (!= (smirror-class) 0) (vf-inherits? rcv (smirror-class))))
+                (not (and (!= (vatsyms-class) 0) (vf-inherits? rcv (vatsyms-class)))))
+           (begin
+             (gc-ensure! 4096)
+             (set! class-private 1)
+             (let ((c (class-define! (oop-cstr (arg! argc 1)) (arg! argc 0))))
+               (set! class-private 0)
+               (prim-return! argc c)))
+           0))
       (else prim-unknown))))
 
 ; --- primitives refusées dans un processus d'un vat léger (étape 4c) : ce qui atteint n'importe quel

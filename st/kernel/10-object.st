@@ -345,6 +345,9 @@ Object subclass: StructureMirror [
 ]
 
 Behavior extend [
+  "classe d'un module instancié dans un vat léger (88-vatmodule.st : redéfini à vrai) : non
+   persistante (base objet, registre de données)"
+  isPrivateToVat [ ^false ]
   "créer une sous-classe, lui ajouter des variables d'instance (prims 74 et 77) : miroir exigé"
   primSubclass: aSymbol mirror: aMirror [
     <primitive: 74>

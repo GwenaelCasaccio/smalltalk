@@ -187,6 +187,7 @@ Object subclass: DataRegistry [
    afterDecode:)"
   register: aClass fields: anArray [
     | e names |
+    aClass isPrivateToVat ifTrue: [^DataError signal: 'class ' , aClass name , ' is private to a vat (not registrable)'].
     names := aClass allInstVarNames.
     anArray do: [:a | (names includes: a key asString) ifFalse: [DataError signal: 'no field ' , a key asString , ' in ' , aClass name]].
     e := DataClassEntry new setClass: aClass fields: anArray.

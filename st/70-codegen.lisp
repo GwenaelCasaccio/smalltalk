@@ -592,16 +592,18 @@
           (gen-stmt! (vec-get stmts i))
           (set! i (+ i 1))))
       (emit! op-return-self 0 0)
+      ; méthode d'un module instancié dans un vat (compilée contre sa vue) : pas de primitive
+      (if (and (!= cg-view 0) (!= (node-e m) 0)) (cg-fail! "primitive pragma not allowed in a vat"))
       (set-asm-ntemps! a (- (frame-nslots cg-frame) (vec-len params)))
       (if cg-failed
           0
-          (let ((cm (asm-finish! a (st-symbol (node-a m)) class)))
+          (let ((cm (asm-finish! a (cg-sym (node-a m)) class)))
             (oop-at-put! cm m-prim (st-int (node-e m)))
             (if (= (node-e m) 0) (oop-at-put! cm m-prim (st-int (quick-kind cm))))
             (if (!= (node-g m) 0) (oop-at-put! cm m-source (st-string (node-g m))))
             ; installée seulement si le vérificateur l'accepte (22-verify) : un refus ici est une
             ; erreur du générateur
-            (if (and (not cg-no-install) (not (method-install! class (st-symbol (node-a m)) cm)))
+            (if (and (not cg-no-install) (not (method-install! class (cg-sym (node-a m)) cm)))
                 (cg-fail! vf-msg)
                 cm))))))
 

@@ -69,6 +69,25 @@ Behavior extend [
     r := StCompiler compile: aString in: self.
     ^r isCompileError ifTrue: [{r line. r messageText}] ifFalse: [r]
   ]
+  "idem, contre la vue (Array d'Associations) et la table de symboles d'un vat : méthode d'une classe
+   d'un module instancié dans ce vat (vats légers, étape 6) ; pas de <primitive:>"
+  primCompile: aString view: aView symbols: aVatSymbols mirror: aMirror [
+    <primitive: 143>
+    | r |
+    (StructureMirror mirror: aMirror allows: self) ifFalse: [^StructureMirror denied: self].
+    (aString isString and: [(Compiler isView: aView) and: [aVatSymbols class == VatSymbols]])
+      ifFalse: [^self error: 'primCompile:view:symbols:mirror: needs a String, an Array of Associations and a VatSymbols'].
+    (Compiler useSmalltalkFor: aString) ifFalse: [^self error: 'cannot compile'].
+    r := StCompiler compile: aString in: self view: aView symbols: aVatSymbols.
+    ^r isCompileError ifTrue: [{r line. r messageText}] ifFalse: [r]
+  ]
+  "sous-classe sans globale (classe d'un module instancié dans un vat : seule la vue du vat la nomme ;
+   prim 314)"
+  primPrivateSubclass: aName mirror: aMirror [
+    <primitive: 314>
+    (StructureMirror mirror: aMirror allows: self) ifFalse: [^StructureMirror denied: self].
+    ^self error: 'cannot create a private subclass of ' , self name
+  ]
   "compile et installe une méthode (`sel args [ corps ]`) ; renvoie la CompiledMethod ou signale CompileError"
   compile: aString [
     | r |

@@ -187,6 +187,9 @@
 (define (class-name c) (oop-at c cls-name))
 
 ; crée une classe et sa métaclasse ; `super` vaut st-nil pour une racine
+; 1 pendant la création d'une classe privée d'un vat (prim 314 : module instancié) : pas de globale
+(define class-private 0)
+
 (define (make-class name super fmt fixed)
   (let ((meta (oop-alloc cls-metaclass fmt-ptr cls-slots))
         (c (oop-alloc 0 fmt-ptr cls-slots)))
@@ -201,7 +204,7 @@
     (oop-at-put! c cls-format (st-int fmt))
     (oop-at-put! c cls-fixed (st-int fixed))
     (oop-at-put! c cls-name (st-symbol name))
-    (if (!= st-globals 0) (global-define! name c))
+    (if (and (!= st-globals 0) (not class-private)) (global-define! name c))
     c))
 
 ; --- chaînes et symboles

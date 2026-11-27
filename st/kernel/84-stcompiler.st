@@ -126,11 +126,18 @@ StBytecodes subclass: StCompiler [
   "compile la méthode (source GNU sel [ corps ] ou Smalltalk-80) dans aClass et l'installe ;
    rend la CompiledMethod, ou un StCompileError (line, messageText) en cas d'erreur"
   StCompiler class >> compile: aString in: aClass [ ^self compile: aString in: aClass install: true ]
-  StCompiler class >> compile: aString in: aClass install: aBoolean [
+  StCompiler class >> compile: aString in: aClass install: aBoolean [ ^self compile: aString in: aClass install: aBoolean view: nil symbols: nil ]
+  "méthode d'une classe d'un module instancié dans un vat : contre sa vue et sa table de symboles"
+  StCompiler class >> compile: aString in: aClass view: aView symbols: aVatSymbols [
+    ^self compile: aString in: aClass install: true view: aView symbols: aVatSymbols
+  ]
+  StCompiler class >> compile: aString in: aClass install: aBoolean view: aView symbols: aVatSymbols [
     | node c m err |
     node := [StParser parseMethod: aString] on: StParseError do: [:e | err := StCompileError line: e line message: e messageText. nil].
     err isNil ifFalse: [^err].
     c := self new.
+    c view: aView.
+    c symbols: aVatSymbols.
     m := c compileMethod: node in: aClass install: aBoolean.
     ^m isNil ifTrue: [StCompileError line: c errorLine message: c errorMessage] ifFalse: [m]
   ]
@@ -597,12 +604,13 @@ StBytecodes subclass: StCompiler [
     isDoIt := false.
     baseLine := aMethodNode line.
     a := self genMethodBody: aMethodNode.
+    (view notNil and: [aMethodNode primitive ~= 0]) ifTrue: [self fail: 'primitive pragma not allowed in a vat'].
     failed ifTrue: [^nil].
-    cm := a finishSelector: aMethodNode selector class: aClass.
+    cm := a finishSelector: (self sym: aMethodNode selector) class: aClass.
     cm instVarAt: 8 put: aMethodNode primitive.
     aMethodNode primitive = 0 ifTrue: [cm instVarAt: 8 put: (self quickKindOf: cm)].
     aMethodNode source isNil ifFalse: [cm instVarAt: 9 put: aMethodNode source].
-    install ifTrue: [aClass primInstall: cm selector: aMethodNode selector].
+    install ifTrue: [aClass primInstall: cm selector: (self sym: aMethodNode selector)].
     ^cm
   ]
   "instructions d'un Eval ou d'un do-it comme méthode #doit de aClass qui rend la valeur de la

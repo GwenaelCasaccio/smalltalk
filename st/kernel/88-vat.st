@@ -629,6 +629,8 @@ Object subclass: VatView [
     | n |
     n := self nameOf: aSymbol.
     entries do: [:e | (e at: 2) == n ifTrue: [^(e at: 1) == #value ifTrue: [#private] ifFalse: [e at: 1]]].
+    "classe d'un module instancié dans le vat (88-vatmodule.st)"
+    (bindings notNil and: [bindings anySatisfy: [:a | a key == n]]) ifTrue: [^#module].
     ^#absent
   ]
   isLinked [ ^bindings notNil ]

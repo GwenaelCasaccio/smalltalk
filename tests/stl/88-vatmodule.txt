@@ -1,0 +1,31 @@
+--- instancier
+('a ModuleInstance (Geometry dans a Vat (geo, léger, 0 tours))' (#Point #Point3 ) 1 )
+'4@6'
+(1 2 3 true )
+(#module false false )
+--- l'hôte tient la classe, mais pas ses sélecteurs privés
+(#Point true false false )
+MessageNotUnderstood : doesNotUnderstand: x:y:
+'nil@nil'
+--- non persistantes
+DbError : db: class Point is private to a vat (not persistent)
+DataError : class Point is private to a vat (not registrable)
+WireError : wire: cannot encode Point
+--- variables de classe propres à chaque instanciation
+12
+11
+false
+--- link tout ou rien
+LinkError : line 0: link error: superclass of Bad1 is not a class of the view
+LinkError : line 1: Bad2>>foo: link error: Smalltalk is not in the view
+CompileError : line 1: Bad3>>foo: primitive pragma not allowed in a vat
+LinkError : line 0: link error: Array is already in the view
+LinkError : line 0: module Bad5: only class definitions (no Eval, no extend)
+LinkError : line 0: module Bad6: only class definitions (no Eval, no extend)
+LinkError : line 1: module Bad7: expression expected
+LinkError : line 0: link error: initial value of K: broken promise: 'division by zero'
+LinkError : line 0: link error: Point is already in the view
+(#absent #absent 2 )
+--- seulement depuis l'hôte, et dans un vat léger
+instantiate: is for the host
+VatError : instantiate: is for light vats
