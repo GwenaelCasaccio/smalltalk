@@ -1,0 +1,45 @@
+--- aperçu puis publication
+(#preview '+ class VpCounter' '+ VpCounter class>>new' '+ VpCounter>>reset' '+ VpCounter>>next' )
+false
+(#published '+ class VpCounter' '+ VpCounter class>>new' '+ VpCounter>>reset' '+ VpCounter>>next' )
+(1 false )
+(#published '~ class VpCounter' '~ VpCounter class>>new' '~ VpCounter>>reset' '~ VpCounter>>next' )
+2
+--- extensions : ajout permis, redéfinition refusée
+(#published '+ Integer>>vpHalf' )
+5
+(#refused 'Integer>>printString: redefines a method of the system (needs allowRedefinitions:)' )
+(#refused 'Array: changing the definition of an existing class needs allowShapeChanges:' )
+'3'
+--- le code publié n'en peut pas plus que le vat
+(#refused 'VpEvil>>a: Smalltalk is outside the publisher's view' )
+(#refused 'VpEvil>>a: #instVarAt: is not imported by the publisher' )
+(#refused 'VpEvil>>a: #instVarAt: is not imported by the publisher' )
+(#refused 'VpEvil>>a: #subclass: is not imported by the publisher' )
+(#refused 'VpEvil>>a: primitive pragma' )
+(#refused 'VpEvil>>a: undefined variable thisContext' )
+(#refused 'VpEvil>>a: assigns the global Object' )
+(#refused 'VpEvil K: Smalltalk is outside the publisher's view' )
+(#refused 'VpEvil: superclass 'Logger' is outside the publisher's view' )
+(#refused 'line 1: module publication: expression expected' )
+false
+(#published '+ class VpOk' '+ VpOk class>>make' '+ VpOk>>tag' )
+#tag
+--- relecture par l'hôte
+(#refused 'refused by the reviewer' )
+('+ class VpLater' )
+--- publication depuis l'hôte : sans borne
+(#published '+ class VpHost' '+ VpHost class>>sys' )
+true
+(#published '+ VpHost class>>printOn:' )
+--- atténuation et révocation
+(#preview '+ class VpErr' )
+(#refused 'VpObj: no authority over Object' )
+(#refused 'Integer: no authority over this class' )
+true
+(#refused 'revoked capability' )
+(#refused 'revoked capability' )
+false
+--- journal
+('dev published' 'dev published' 'dev published' 'dev refused' 'dev refused' 'dev refused' 'dev refused' 'dev refused' 'dev refused' 'dev refused' 'dev refused' 'dev refused' 'dev refused' 'dev refused' 'dev refused' 'dev published' 'dev refused' 'host published' 'host published' 'dev refused' 'host refused' )
+Eval [ Changes defineClass: 'VpCounter' superclass: 'Object' instVarNames: #('n' ) classVars: {} ]

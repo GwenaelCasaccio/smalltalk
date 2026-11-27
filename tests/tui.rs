@@ -1347,8 +1347,10 @@ fn loop_app_screen(later: Vec<(u64, Vec<u64>)>) -> String {
     let mut now = tool('K');
     now.push('L' as u64);
     let mut vm = make_vm(&[loop_app_setup(), Step::Gui], now, 90, 24);
+    // échéances décalées : la mise en place prend déjà ≈ 13,5 s de temps virtuel (avec 15 s, la
+    // boucle n'avait pas toujours dépassé le seuil d'une seconde plus un tour de la garde)
     for (t, keys) in later {
-        vm.feed_keys_at(t, keys);
+        vm.feed_keys_at(t + 5_000_000, keys);
     }
     vm.run().unwrap();
     let mut t = Term::new(90, 24);
