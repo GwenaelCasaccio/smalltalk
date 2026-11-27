@@ -110,3 +110,137 @@ sans que le code le voie (même identité ; ordre des messages gardé ; repli pa
 - L'outil des conteneurs indique ce que porte le lien (exportés, importés, questions en attente,
   réponses gardées, relayés, erreur) et, pour un conteneur mort, ce qu'il a écrit avant de mourir
   (`VmWorld>>deathDetail`).
+
+# Vats légers : des vats dans une même VM
+
+Un `VmWorld` coûte une VM (≈ 30 ms à créer, des dizaines de Mo, une copie Wire à chaque message).
+Pour structurer du code **de confiance** en vats sans payer ce prix, `Vat light` crée un vat dans
+le même tas : sa file de tours, son processus, la même API (promesses, pipelining, E strict,
+`whenBroken:`). Le code **non fiable** reste dans un `VmWorld` : un tas partagé n'a ni quota de
+mémoire ni quota de temps par vat.
+
+```smalltalk
+| v |
+v := Vat light: 'calc'.
+(v evaluate: '(1 to: 10) inject: 0 into: [:a :b | a + b]') wait printNl.   "55"
+(v run: [OrderedCollection new]) wait                                       "une LightRef"
+```
+
+Entre vats légers, rien n'est copié par Wire : un objet modifiable passe en **référence**
+(`LightRef`), les chaînes et tableaux sont copiés à la frontière (comme entre VM), les immuables
+(entiers, symboles, objets gelés, classes) passent tels quels ; une `LightRef` qui revient chez son
+propriétaire redevient l'objet.
+
+## La sûreté de la structure
+
+Dans un tas partagé, une corruption du runtime tue tous les vats. Le runtime refuse donc
+lui-même ce qui le casserait, pour tout le monde (hôte compris) :
+
+- une méthode est **vérifiée puis gelée** à son installation (indices, sauts, littéraux, pile) ;
+- les champs qu'il lit sans contrôle (classes, contextes, méthodes, blocs, processus, caractères)
+  sont **en lecture seule** pour le Smalltalk ; les symboles sont gelés ; la forme des classes du
+  runtime est fixée ;
+- les tables d'une classe (méthodes, noms des variables, variables de classe) sont gelées ;
+- écrire la structure (créer une classe, compiler, changer une forme…) demande un **miroir de
+  structure** (`StructureMirror`, une capacité : atténuable, révocable) ; l'hôte a la racine.
+
+## La vue : ce qu'un vat peut nommer
+
+Un vat léger ne voit que ce que sa **vue** (`VatView`) lui donne ; elle se lie une fois, comme un
+module, et un nom absent est une **erreur de link** (`LinkError`, avant toute exécution) :
+
+```smalltalk
+| view v |
+view := VatView standard.          "classes de base sans autorité : ni Smalltalk, ni Transcript, ni fichiers"
+view share: #Date.                 "l'Association même de la globale : à jour, non affectable"
+view at: #limit put: 10.           "liaison privée au vat"
+view far: logger as: #Logger.      "toujours une LightRef"
+view allow: #at:ifAbsent:.         "un sélecteur de plus"
+v := Vat light: 'app' view: view.
+```
+
+- **Sélecteurs** : chaque vat a sa **table de symboles** (`VatSymbols`). Il n'envoie que les
+  sélecteurs que sa vue importe (`allow:`, `VatView standardSelectors`) ; tout autre symbole — et
+  tout ce qu'il fabrique par `asSymbol` — est un symbole **privé** : même texte, autre objet, que
+  rien du système ne comprend. Un symbole qui passe d'un vat à l'autre est traduit par son nom ;
+  le sélecteur d'un message ne l'est pas.
+- **Primitives** : dans un processus d'un vat léger (son code, le code de l'hôte qu'il exécute,
+  ses processus), le runtime refuse la sortie, les globales du système, la compilation libre, la
+  structure, `become`, tout le tas, les appels système, le Lisp du runtime… ; ni `<primitive:>` ni
+  `thisContext` dans son code.
+- **Vats emboîtés** : un vat crée des vats enfants qui ne voient qu'une partie de sa vue et
+  n'importent que ses sélecteurs. `run:` est réservé à l'hôte.
+
+## Modules instanciés
+
+Un module est un texte de classes (syntaxe GNU), analysé sans rien exécuter ; l'instancier dans
+un vat crée de **vraies classes neuves, sans globale**, compilées contre sa vue et sa table de
+symboles :
+
+```smalltalk
+| m inst |
+m := VatModule named: 'Geo' source: 'Object subclass: Point [
+  | x y |
+  Point class >> x: ax y: ay [ ^self new setX: ax y: ay ]
+  setX: ax y: ay [ x := ax. y := ay ]
+  + p [ ^Point x: x + p x y: y + p y ]
+]
+Integer extend [ double [ ^self * 2 ] ]'.
+inst := v instantiate: m.
+(v evaluate: '3 double') wait                  "6 — invisible hors du vat"
+```
+
+- une méthode dont le sélecteur n'est pas importé est **privée au vat** ;
+- chaque instanciation a ses variables de classe (valeurs initiales évaluées dans un tour du vat) ;
+- une classe partagée ne s'étend que sous un **sélecteur privé** (retiré quand le vat s'arrête) ;
+- link **tout ou rien** ; ces classes ne sont **pas persistantes** (la base objet, le registre de
+  données et Wire les refusent ; entre vats, leurs instances passent en référence) ;
+- `Vat local instantiate: m` : instanciation **canonique** (classes globales de l'hôte, persistantes) ;
+- `inst reload: m2` : **rechargement** — tout est compilé à blanc d'abord, puis les classes
+  changent de forme sur place (même identité, instances migrées par nom, variables de classe
+  gardées, méthodes disparues retirées). Refusé sans effet : erreur, sous-classe hors du module,
+  méthode en cours qui dépend de l'ancienne forme.
+
+## Publier
+
+Ce qu'un vat écrit reste à lui. Pour le rendre au système, l'hôte lui donne la facette d'une
+capacité `SystemChanges` :
+
+```smalltalk
+| cap view v |
+cap := SystemChanges mirror: (StructureMirror system attenuateTo: {Object}).
+view := VatView standard. view allow: #publish:; allow: #preview:.
+view far: (cap publisherFor: view) as: #Publisher.
+v := Vat light: 'dev' view: view.
+(v evaluate: 'Publisher publish: ''Object subclass: Counter [ | n | next [ n := (n ifNil: [0]) + 1. ^n ] ]''') wait
+    "#(#published '+ class Counter' '+ Counter>>next')"
+```
+
+Le texte est examiné, relu (`cap reviewer: [:libellés | vrai pour accepter]`), puis appliqué par
+le `Deployer` dans un tour de l'hôte, et journalisé (`cap log`). Par défaut : ajouts permis,
+redéfinitions (`allowRedefinitions:`) et changements de définition (`allowShapeChanges:`) refusés,
+et le code publié par un vat **n'en peut pas plus que lui** (noms partagés par sa vue, sélecteurs
+qu'il importe ou que la publication définit, ni primitive, ni `thisContext`, ni affectation d'une
+globale). `cap attenuateTo: classes` restreint, `cap revoke` retire tout. Ne pas publier = abandonner :
+ce qui est privé disparaît avec le vat.
+
+## Outils des vats légers
+
+- Application **« Vats légers »** (menu Applications, V) : les vats légers vivants, leur vue (noms
+  par mode : partagé, privé, lointain, module), leurs symboles, leurs modules et extensions ;
+  Entrée évalue dans le vat (contre sa vue), `b` ouvre le Browser sur sa vue, `i` inspecte, `d`
+  arrête.
+- `VatEnvironment on: vat` (Browser sur la vue) : une classe partagée y est en lecture seule (la
+  changer = la publier) ; une classe d'un module du vat se compile contre sa vue (méthodes privées
+  au vat).
+- `VatReport of: vat` : la même description en texte.
+
+## Pièges des vats légers
+
+- **Une `LightRef` relaie tout** (sauf son protocole) : `ref describe` envoie `describe` avec le
+  symbole global — si la méthode du vat a un sélecteur privé, c'est un `doesNotUnderstand:`.
+  Faire calculer le vat lui-même (`v evaluate: '…'`).
+- **Pas d'isolation des ressources** : une boucle sans fin ou une allocation sans fin dans un vat
+  léger touche toute la VM. Le code non fiable va dans un `VmWorld`.
+- **Rechargement** : une valeur initiale qui échoue après le changement de forme laisse le
+  rechargement appliqué ; une classe retirée du module reste liée.

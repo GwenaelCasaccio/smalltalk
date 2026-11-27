@@ -16,7 +16,7 @@ true
 2
 'Navigateur'
 'Lanceur'
-('Workspace' 'Navigateur de classes' 'Transcript' 'Shell' 'Historique des évaluations' 'Editeur de texte' 'Forum (serveur de discussion)' 'Discussion' 'Objets (base)' 'Lisp (runtime)' 'Mise au point Lisp' 'Plans' 'Agenda' 'Conteneurs' 'Recette (tests)' 'Galerie des composants' 'Notes' )
+('Workspace' 'Navigateur de classes' 'Transcript' 'Shell' 'Historique des évaluations' 'Editeur de texte' 'Forum (serveur de discussion)' 'Discussion' 'Objets (base)' 'Lisp (runtime)' 'Mise au point Lisp' 'Plans' 'Agenda' 'Vats légers' 'Conteneurs' 'Recette (tests)' 'Galerie des composants' 'Notes' )
 ('Notes' )
 '● Notes   — Outils'
 ' prise de notes'

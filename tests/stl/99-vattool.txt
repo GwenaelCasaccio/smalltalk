@@ -1,0 +1,30 @@
+--- environnement sur la vue
+('vat outils' false true true true )
+(#module #share true false )
+true
+(#x #x: )
+true
+(false 'twice' )
+(3 3 )
+'line 1: link error: Smalltalk is not in the view'
+'line 0: Integer is shared: read-only in a vat (publish the change)'
+VatError : Integer is shared: read-only in a vat
+1
+--- description
+Vue liée
+  share (33) : Array ArrayedCollection Association BlockClosure Boolean Character Collection Dictionary Error Exception False IdentityDictionary …
+  private (1) : limit
+  module (1) : VtPoint
+Symboles : 204 importés, 4 privés
+Modules :
+  Geo : VtPoint ; extensions : Integer>>vtDouble
+true
+--- application
+'Vats légers'
+true
+true
+true
+'> limit + 32
+42'
+true
+false

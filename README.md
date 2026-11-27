@@ -218,6 +218,8 @@ c := (r evaluate: 'OrderedCollection new') wait.   "l'objet reste dans l'enfant 
 
 Valeurs simples copiées, objets passés par référence (une `FarRef` qui revient redevient l'objet), erreurs lointaines en `RemoteError`, pipelining, libération explicite ou par le GC (références faibles), membranes révocables pour donner une capacité réduite à un conteneur scellé, frères qui se parlent par le parent puis par un lien direct. Guide : [`docs/vats.md`](docs/vats.md).
 
+**Vats légers** : `Vat light` crée un vat dans la même VM (création en µs, envoi sans copie) pour structurer du code de confiance. Le runtime protège sa structure (méthodes vérifiées et gelées, champs du runtime en lecture seule, miroirs de structure par capacité). Chaque vat ne nomme que ce que sa **vue** lui donne et n'envoie que les sélecteurs qu'il importe (table de symboles par vat) ; il instancie des **modules** en classes privées (extensions sous sélecteur privé, rechargement avec migration des instances) et **publie** ce qu'il veut rendre au système par une capacité `SystemChanges`. Application « Vats légers » et Browser sur la vue d'un vat. Guide : [`docs/vats.md`](docs/vats.md#vats-légers--des-vats-dans-une-même-vm).
+
 ## Inspecter, modifier et déboguer le Lisp
 
 Le Lisp est vivant lui aussi : chaque programme garde ses métadonnées de débogage (fonctions, lignes, variables, structures), on peut y ajouter et redéfinir du code pendant qu'il tourne, et le déboguer pas à pas. Plusieurs approches :
