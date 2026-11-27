@@ -110,9 +110,10 @@ TypeDeclarations subclass: KernelTypes [
       'abs -> Number' 'negated -> Number' 'squared -> Number' 'sign -> Integer' 'isZero -> Boolean' 'negative -> Boolean'
       'positive -> Boolean' 'strictlyPositive -> Boolean' 'to: Number -> Interval' 'to: Number by: Number -> Interval'
       'to: Number do: [:Integer | any] -> self' 'to: Number by: Number do: [:Integer | any] -> self').
-    env class: 'Integer' sigs: #('+ Integer -> Integer' '- Integer -> Integer' '* Integer -> Integer' '/ Integer -> Integer'
-      '// Integer -> Integer' '\\ Integer -> Integer' 'rem: Integer -> Integer' 'quo: Integer -> Integer'
-      '< Integer -> Boolean' '<= Integer -> Boolean' '> Integer -> Boolean' '>= Integer -> Boolean'
+    "arguments : tout nombre (pas de flottants ni de grands entiers : le résultat est entier)"
+    env class: 'Integer' sigs: #('+ Number -> Integer' '- Number -> Integer' '* Number -> Integer' '/ Number -> Integer'
+      '// Number -> Integer' '\\ Number -> Integer' 'rem: Number -> Integer' 'quo: Number -> Integer'
+      '< Number -> Boolean' '<= Number -> Boolean' '> Number -> Boolean' '>= Number -> Boolean'
       'max: Integer -> Integer' 'min: Integer -> Integer' 'between: Integer and: Integer -> Boolean'
       'abs -> Integer' 'negated -> Integer' 'squared -> Integer' 'gcd: Integer -> Integer' 'lcm: Integer -> Integer'
       'factorial -> Integer' 'raisedTo: Integer -> Integer' 'even -> Boolean' 'odd -> Boolean' 'isPrime -> Boolean'

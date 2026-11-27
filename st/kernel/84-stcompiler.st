@@ -169,7 +169,7 @@ StBytecodes subclass: StCompiler [
     World kernelFileNames do: [:f |
       (StParser parseProgram: (World kernelSource: f)) items do: [:it |
         (it isKindOf: StClassNode) ifTrue: [| cls |
-          cls := (self primGlobalAt: it name create: false) value.
+          cls := (self primGlobalAt: it name create: false) ifNotNil: [:g | g value].
           it methods do: [:m | | target c |
             target := (it kind == #classExtend or: [m classSide]) ifTrue: [cls class] ifFalse: [cls].
             c := self new.

@@ -139,15 +139,15 @@ Object subclass: StCache [
     ^m
   ]
   StCache class >> decodeLiteral: x compiler: comp target: target doIt: aBoolean [
-    | tag a s |
+    | tag a b s |
     (x isKindOf: Array) ifFalse: [^x].
     tag := x first.
     tag == #c ifTrue: [^Character value: (x at: 2)].
     tag == #a ifTrue: [^((x copyFrom: 2 to: x size) collect: [:e | self decodeLiteral: e compiler: comp target: target doIt: aBoolean]) asArray].
     tag == #b ifTrue: [
-      s := x at: 2. a := ByteArray new: s size.
-      1 to: s size do: [:i | a at: i put: (s at: i) value].
-      ^a].
+      s := x at: 2. b := ByteArray new: s size.
+      1 to: s size do: [:i | b at: i put: (s at: i) value].
+      ^b].
     tag == #m ifTrue: [^self decodeMethod: (x at: 2) target: target doIt: aBoolean].
     tag == #v ifTrue: [
       a := comp classVarAt: (x at: 2).

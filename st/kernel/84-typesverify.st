@@ -293,7 +293,8 @@ TypeEnvironment extend [
     ^selectorIndex at: sel ifAbsent: [#()]
   ]
   "résultat inféré de la méthode sel de la classe k (qui la définit) : gardé tant que la méthode est
-   la même ; any pour une primitive, sans source, ou dans un cycle (inférence en cours, profondeur)"
+   la même ; pour une primitive, le résultat déclaré sur k (PrimitiveTypes), sinon any ; any sans
+   source ou dans un cycle (inférence en cours, profondeur)"
   inferredResultOf: sel in: k [
     | key m e r src |
     m := k compiledMethodAt: sel.
@@ -302,12 +303,23 @@ TypeEnvironment extend [
     (e notNil and: [(e at: 1) == m]) ifTrue: [^e at: 2].
     ((self inferring includes: key) or: [self inferring size >= 8]) ifTrue: [^TyType any].
     src := m source.
-    m primitive > 0 ifTrue: [r := TyType any] ifFalse: [
+    m primitive > 0 ifTrue: [r := self declaredResultOf: sel in: k] ifFalse: [
       self inferring addLast: key.
       "par les bytecodes (rapide) ; TypeChecker inferResultOf:in:env: relirait la source"
       r := [TyBytecodeInferrer resultOf: m in: k env: self] ensure: [self inferring removeLast]].
     self inferred at: key put: {m. r}.
     ^r
+  ]
+  "résultat déclaré de sel sur la classe k elle-même (primitives : PrimitiveTypes), self remplacé ;
+   any sans déclaration"
+  declaredResultOf: sel in: k [
+    | info s ref |
+    info := self classInfo: k instanceClass name asString.
+    info isNil ifTrue: [^TyType any].
+    s := info declaredSigFor: sel meta: k isMeta.
+    s isNil ifTrue: [^TyType any].
+    ref := TyRef name: k instanceClass name asString args: #().
+    ^(self substSig: s with: Dictionary new selfType: (k isMeta ifTrue: [TyMeta of: ref] ifFalse: [ref])) result
   ]
   annotationSigs [ ^annotationSigs ifNil: [annotationSigs := Dictionary new] ]
   "sélecteurs compris par toute valeur de aType (classes vivantes ; union : ceux de tous ses membres,
@@ -596,6 +608,9 @@ Object subclass: TypeChecker [
       bindings at: a asString put: (TyBinding name: a asString type: (sig isNil ifTrue: [TyType any] ifFalse: [sig args at: i]) kind: #arg)].
     self noteDeclarations: m arguments kind: #arg.
     returnType := (sig isNil or: [sig result isAny]) ifTrue: [nil] ifFalse: [sig result].
+    "méthode à primitive : le type déclaré est celui de la primitive ; son code de repli (primitive
+     refusée : mauvais receveur ou arguments) n'est pas vérifié contre lui"
+    (m primitive isInteger and: [m primitive ~= 0]) ifTrue: [returnType := nil].
     self noteReceived: m.
     self declareTemps: m temporaries pragmas: m pragmas.
     self typeOfStatements: m statements.

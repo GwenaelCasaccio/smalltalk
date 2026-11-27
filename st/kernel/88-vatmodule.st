@@ -292,7 +292,7 @@ Object subclass: ModuleLinker [
     outside := (Metaclass allInstances collect: [:m | m soleInstance]) select: [:k |
       (changed includes: k superclass) and: [(inModule includes: k) not]].
     outside isEmpty ifFalse: [
-      ^self fail: (outside first superclass name) , ' has a subclass outside the module (' , outside first name , ')'].
+      ^self fail: outside first superclass printString , ' has a subclass outside the module (' , outside first name , ')'].
     [Smalltalk withoutInterrupts: [Behavior primReshape: specs asArray mirror: mirror]]
       on: Error do: [:e | ^self fail: 'reload refused (a running method depends on the old shape)']
   ]

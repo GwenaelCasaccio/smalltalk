@@ -10,7 +10,7 @@ true
 'at: Symbol -> Integer'
 'keys -> OrderedCollection<Symbol>'
 'do: [:Integer | any] -> Dictionary<Symbol, Integer>'
-'+ Integer -> Integer'
+'+ Number -> Integer'
 'max: Date -> Date'
 'new -> OrderedCollection'
 'today -> Date'
