@@ -485,18 +485,35 @@
           (set! i (+ i 1)))
         r))))
 
+; Array d'Associations à clé Symbol (vue d'un vat, prim 140 à trois arguments)
+(define (view-array? v)
+  (and (not (int? v)) (= (oop-class v) cls-array)
+       (let ((ok 1) (i 0))
+         (while (and ok (< i (oop-size v)))
+           (let ((a (oop-at v i)))
+             (if (or (int? a) (!= (oop-class a) cls-assoc) (int? (oop-at a 0)) (!= (oop-class (oop-at a 0)) cls-symbol))
+                 (set! ok 0)))
+           (set! i (+ i 1)))
+         ok)))
+
 (define (run-prim4! n argc)
   (let ((rcv (arg! argc 0)))
     (cond
       ((and (= n 140) (= st-compiler 1)) 0)
       ((= n 140)
-       (if (bytes-obj? (arg! argc 1))
+       ; primCompile: source for: receveur (2 arguments) ou primCompile:for:view: (3 : noms libres
+       ; résolus dans la vue, Array d'Associations à clé Symbol)
+       (if (and (bytes-obj? (arg! argc 1)) (or (= argc 2) (and (= argc 3) (view-array? (arg! argc 3)))))
            (begin
              (gc-ensure! (+ 65536 (* 64 (oop-size (arg! argc 1)))))
              (let ((e (parse-doit-source (oop-cstr (arg! argc 1)))))
                (if (= e 0)
                    (prim-return! argc (compile-error-array pe-line pe-msg))
-                   (let ((m (compile-doit-for! (value-class (arg! argc 2)) (node-a e) (node-b e))))
+                   (let ((m (begin
+                              (set! cg-view (if (= argc 3) (arg! argc 3) 0))
+                              (let ((r (compile-doit-for! (value-class (arg! argc 2)) (node-a e) (node-b e))))
+                                (set! cg-view 0)
+                                r))))
                      (if (= m 0)
                          (prim-return! argc (compile-error-array cg-err-line cg-msg))
                          (begin

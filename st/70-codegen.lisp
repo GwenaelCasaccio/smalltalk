@@ -176,7 +176,42 @@
 
 ; Association d'une variable de classe ou globale ; création automatique selon le contexte
 (define (global-assoc-for name)
-  (if cg-check (check-assoc-for name) (global-assoc-live name)))
+  (cond (cg-check (check-assoc-for name))
+        ((!= cg-view 0) (view-assoc-for name))
+        (else (global-assoc-live name))))
+
+; --- compilation contre une vue (vats légers, étape 4 : vue = spécification de link) : les noms
+; libres se résolvent dans `cg-view` (Array d'Associations, clé Symbol) au lieu des globales ;
+; absent = erreur de link (rien n'est créé) ; une liaison partagée (l'Association même de la
+; globale) ne s'affecte pas
+(define cg-view 0)
+
+(define (link-msg prefix name suffix)
+  (let ((b (sb-new)))
+    (sb-puts! b prefix)
+    (sb-puts! b name)
+    (sb-puts! b suffix)
+    (sb-str b)))
+
+(define (view-find name)
+  (let ((i 0) (found 0))
+    (while (and (not found) (< i (oop-size cg-view)))
+      (if (st-str= (oop-at (oop-at cg-view i) 0) name) (set! found (oop-at cg-view i)))
+      (set! i (+ i 1)))
+    found))
+
+(define (view-assoc-for name)
+  (let ((cv (cvar-find name)) (a (view-find name)))
+    (cond (cv cv)
+          (a a)
+          (else (cg-fail! (link-msg "link error: " name " is not in the view")) st-nil))))
+
+; affectation d'un nom de la vue : refusée pour une liaison partagée
+(define (view-store-check! name)
+  (if (and (!= cg-view 0) (not (cvar-find name)))
+      (let ((a (view-find name)))
+        (if (and a (= a (global-find name)))
+            (cg-fail! (link-msg "link error: " name " is shared (read-only)"))))))
 
 (define (global-assoc-live name)
   (let ((cv (cvar-find name)))
@@ -195,7 +230,7 @@
              (emit! op-store-temp (bind-idx b) 0)
              (emit! op-store-outer (frame-depth (bind-frame b)) (bind-idx b))))
       ((>= (ivar-index name) 0) (emit! op-store-ivar (ivar-index name) 0))
-      (else (emit! op-store-global (lit! (global-assoc-for name)) 0)))))
+      (else (view-store-check! name) (emit! op-store-global (lit! (global-assoc-for name)) 0)))))
 
 ; --- littéraux
 (define (literal-of n)

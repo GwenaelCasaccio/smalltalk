@@ -1,0 +1,51 @@
+--- vue standard
+7
+4
+('a VatView (32 noms, liée)' #share #absent true )
+LinkError : line 1: link error: Smalltalk is not in the view
+LinkError : line 1: link error: Transcript is not in the view
+LinkError : line 1: link error: vvx is not in the view
+false
+LinkError : line 1: link error: Object is shared (read-only)
+LinkError : line 1: link error: OrderedCollection is shared (read-only)
+true
+--- rien n'est exécuté quand le link échoue
+LinkError : line 1: link error: Missing is not in the view
+nil
+--- référence lointaine
+1
+true
+OrderedCollection ('un' )
+--- liaisons privées
+1
+2
+false
+(11 12 13 )
+'zbc'
+'abc'
+(#far #private #private #share #absent )
+--- vue liée une fois
+VatError : the view is already linked
+VatError : the vat already has a view
+VatError : the VM vat has no view
+VatError : evaluate: is for light vats
+LinkError : line 0: link error: VvNoSuchGlobal is not a global
+VatError : the view is already linked
+--- hide
+LinkError : line 1: link error: OrderedCollection is not in the view
+(nil nil )
+--- vue vide
+14
+(1 #a $c 's' nil )
+LinkError : line 1: link error: Object is not in the view
+--- primitive
+Error : primCompile:for:view: needs a String and an Array of Associations
+Error : primCompile:for:view: needs a String and an Array of Associations
+Error : primCompile:for:view: needs a String and an Array of Associations
+--- les deux compilateurs
+true
+true
+(true (1 'link error: Missing is not in the view' ) )
+(true (1 'link error: Array is shared (read-only)' ) )
+(true (1 'link error: Missing is not in the view' ) )
+(true (1 'link error: Nope is not in the view' ) )

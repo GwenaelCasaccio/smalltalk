@@ -118,7 +118,7 @@ Object subclass: StFrame [
 ]
 
 StBytecodes subclass: StCompiler [
-  | frame binds theClass ivars failed message line errorLine isDoIt baseLine depth checking checkClassVars checkGlobals warnings curAsm |
+  | frame binds theClass ivars failed message line errorLine isDoIt baseLine depth checking checkClassVars checkGlobals warnings curAsm view |
   MaxDepth := 1000.
   QuickSelf := -1. QuickGetter := -2. QuickSetter := -1000.
 
@@ -136,11 +136,15 @@ StBytecodes subclass: StCompiler [
   ]
   "do-it (| t | instructions) compilé dans aClass (accès aux variables d'instance du receveur) ;
    rend la CompiledMethod (sélecteur #doit, texte en source) ou un StCompileError"
-  StCompiler class >> compileDoIt: aString in: aClass [
+  StCompiler class >> compileDoIt: aString in: aClass [ ^self compileDoIt: aString in: aClass view: nil ]
+  "idem, noms libres résolus dans la vue (Array d'Associations à clé Symbol ; vats légers, étape 4) :
+   absent = erreur de link, liaison partagée (l'Association de la globale) non affectable"
+  StCompiler class >> compileDoIt: aString in: aClass view: aView [
     | node c m err |
     node := [StParser parseDoIt: aString] on: StParseError do: [:e | err := StCompileError line: e line message: e messageText. nil].
     err isNil ifFalse: [^err].
     c := self new.
+    c view: aView.
     m := c compileDoItTemporaries: node temporaries statements: node statements in: aClass.
     m isNil ifTrue: [^StCompileError line: c errorLine message: c errorMessage].
     m instVarAt: 9 put: aString.
@@ -257,6 +261,7 @@ StBytecodes subclass: StCompiler [
       ^self emit: StoreOuter x: (self frameDepth: (b at: 2)) y: (b at: 3)].
     i := self ivarIndex: aSymbol.
     i >= 0 ifTrue: [^self emit: StoreIvar x: i].
+    self viewStoreCheck: aSymbol.
     ^self emit: StoreGlobal x: (self literal: (self globalAssociation: aSymbol))
   ]
   isUppercase: aSymbol [ | c | c := aSymbol first value. ^c >= 65 and: [c <= 90] ]
@@ -264,12 +269,31 @@ StBytecodes subclass: StCompiler [
   globalAssociation: aSymbol [
     | a |
     checking ifTrue: [^self checkAssociation: aSymbol].
+    view isNil ifFalse: [^self viewAssociation: aSymbol].
     a := self classVarAt: aSymbol.
     a isNil ifFalse: [^a].
     a := StCompiler primGlobalAt: aSymbol create: false.
     a isNil ifFalse: [^a].
     ((self isUppercase: aSymbol) or: [isDoIt]) ifTrue: [^StCompiler primGlobalAt: aSymbol create: true].
     ^self fail: 'undefined variable ' , aSymbol
+  ]
+  view: anArray [ view := anArray ]
+  viewFind: aSymbol [ view do: [:a | (self name: a key is: aSymbol) ifTrue: [^a]]. ^nil ]
+  viewAssociation: aSymbol [
+    | a |
+    a := self classVarAt: aSymbol.
+    a isNil ifFalse: [^a].
+    a := self viewFind: aSymbol.
+    a isNil ifFalse: [^a].
+    ^self fail: 'link error: ' , aSymbol , ' is not in the view'
+  ]
+  "affectation d'un nom de la vue : refusée pour une liaison partagée"
+  viewStoreCheck: aSymbol [
+    | a |
+    (view isNil or: [(self classVarAt: aSymbol) notNil]) ifTrue: [^self].
+    a := self viewFind: aSymbol.
+    (a notNil and: [a == (StCompiler primGlobalAt: aSymbol create: false)])
+      ifTrue: [self fail: 'link error: ' , aSymbol , ' is shared (read-only)']
   ]
   checkAssociation: aSymbol [
     | s |

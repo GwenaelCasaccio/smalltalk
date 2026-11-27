@@ -37,7 +37,7 @@ Error subclass: PromiseTimeout [ ]
 Error subclass: VatGone [ description [ ^'vat gone (link closed)' ] ]
 
 Object subclass: Vat [
-  | queue process turns running errorHandler props name exports dead brokenWatchers |
+  | queue process turns running errorHandler props name exports dead brokenWatchers view |
   Local := nil.
   RemoteRefClass := nil.
   Vat class >> remoteRefClass: aClass [ RemoteRefClass := aClass ]
@@ -49,6 +49,8 @@ Object subclass: Vat [
   "vat léger : même VM et même tas, sa file de tours et son processus à lui (étape 3 des vats légers)"
   Vat class >> light [ ^self new ]
   Vat class >> light: aName [ ^self new name: aName; yourself ]
+  "vat léger dont le code (evaluate:) ne nomme que ce que la vue lui donne (étape 4)"
+  Vat class >> light: aName view: aView [ ^(self light: aName) view: aView; yourself ]
   "après la copie de la VM (VmWorld) : le processus des tours n'existe plus dans la copie (file
    vidée ; les réglages — racine, registre de copie — sont gardés)"
   Vat class >> resetAfterCopy [ Local isNil ifFalse: [Local resetProcess] ]
@@ -135,6 +137,29 @@ Object subclass: Vat [
       v := [aBlock value] on: Error do: [:e | ok := false. e return: e].
       src enqueue: [ok ifTrue: [r resolve: (Vat wrap: v from: self to: src)] ifFalse: [r break: v]]].
     ^r promise
+  ]
+  "--- vue (vats légers, étape 4 : vue = spécification de link)
+   la vue de ce vat : liée au premier besoin (VatView standard si aucune n'a été donnée)"
+  view [
+    self isLight ifFalse: [^nil].
+    view isNil ifTrue: [self view: VatView standard].
+    ^view
+  ]
+  "donne sa vue au vat (une seule fois : elle est liée pour lui)"
+  view: aView [
+    self isLight ifFalse: [^VatError signal: 'the VM vat has no view'].
+    view isNil ifFalse: [^VatError signal: 'the vat already has a view'].
+    aView linkFor: self.
+    view := aView
+  ]
+  "le texte (do-it) compilé contre la vue du vat, puis évalué dans un de ses tours : promesse de sa
+   valeur. Un nom absent de la vue (ou une liaison partagée affectée) signale LinkError tout de
+   suite, avant toute exécution."
+  evaluate: aString [
+    | m |
+    self isLight ifFalse: [^VatError signal: 'evaluate: is for light vats'].
+    m := Compiler compile: aString for: nil view: self view bindings.
+    ^self run: [m valueWithReceiver: nil]
   ]
   "référence vers anObject, vu depuis un autre vat (anObject appartient à ce vat) ; la même à chaque fois"
   refFor: anObject [
@@ -462,3 +487,87 @@ Object subclass: EventualRef [
 Eval [ EventualRef instVarAt: 1 put: nil ]
 
 Object extend [ eventual [ ^EventualRef on: self ] ]
+
+"Vue d'un vat léger (étape 4 des vats légers) = spécification de link : les seuls noms libres que son
+ code (Vat>>evaluate:) peut nommer, et comment chacun se résout.
+
+   v := VatView new.
+   v share: #OrderedCollection.      la globale de l'hôte elle-même (même Association : sa valeur
+                                     actuelle, à jour) ; le code du vat ne peut pas l'affecter
+   v define: #count.                 liaison privée du vat (nil au départ), qu'il peut affecter
+   v at: #limit put: 10.             liaison privée avec une valeur, qui passe la frontière comme un
+                                     argument (Vat class>>wrap:from:to:, depuis le vat qui la donne)
+   v far: logger as: #Logger.        toujours une référence (LightRef) vers l'objet du vat qui la donne
+   v hide: #Logger.                  retire un nom (après standard, par exemple)
+   vat := Vat light: 'calc' view: v.
+
+ Un nom absent est une erreur de link (LinkError à la compilation, rien n'est exécuté) ; rien n'est
+ créé à la volée (pas de globale implicite). Une vue se lie à un seul vat, une seule fois, et ne change
+ plus ensuite. VatView standard partage un jeu de classes de base sans autorité (ni Smalltalk, ni
+ Transcript, ni fichiers). Limite (étapes suivantes) : les messages ne sont pas encore restreints — une
+ classe partagée donne encore sa réflexion (table de symboles par vat : étape 4b)."
+Object subclass: VatView [
+  | entries bindings vat |
+  VatView class >> new [ ^self basicNew initView ]
+  initView [ entries := OrderedCollection new ]
+  VatView class >> standard [ ^self new shareAll: self standardNames; yourself ]
+  VatView class >> standardNames [
+    ^#(#Object #Boolean #True #False #UndefinedObject #Magnitude #Number #Integer #SmallInteger
+       #Character #String #Symbol #Collection #SequenceableCollection #ArrayedCollection #Array
+       #OrderedCollection #SortedCollection #Dictionary #IdentityDictionary #Set #IdentitySet
+       #Association #Interval #ReadStream #WriteStream #Exception #Error #ZeroDivide
+       #MessageNotUnderstood #Promise #PromiseResolver)
+  ]
+  "--- manifeste (avant le link)"
+  share: aSymbol [ ^self note: #share name: aSymbol value: nil ]
+  shareAll: names [ names do: [:n | self share: n] ]
+  define: aSymbol [ ^self note: #private name: aSymbol value: nil ]
+  at: aSymbol put: aValue [ self note: #value name: aSymbol value: (Association key: aValue value: Vat current). ^aValue ]
+  far: anObject as: aSymbol [ ^self note: #far name: aSymbol value: (Association key: anObject value: Vat current) ]
+  hide: aSymbol [
+    self checkOpen.
+    entries := entries reject: [:e | (e at: 2) == aSymbol]
+  ]
+  note: mode name: aSymbol value: v [
+    self checkOpen.
+    aSymbol isSymbol ifFalse: [^VatError signal: 'a view name must be a Symbol'].
+    self hide: aSymbol.
+    entries add: {mode. aSymbol. v}
+  ]
+  checkOpen [ bindings isNil ifFalse: [^VatError signal: 'the view is already linked'] ]
+  names [ ^entries collect: [:e | e at: 2] ]
+  includes: aSymbol [ ^entries anySatisfy: [:e | (e at: 2) == aSymbol] ]
+  modeOf: aSymbol [
+    entries do: [:e | (e at: 2) == aSymbol ifTrue: [^(e at: 1) == #value ifTrue: [#private] ifFalse: [e at: 1]]].
+    ^#absent
+  ]
+  isLinked [ ^bindings notNil ]
+  vat [ ^vat ]
+  "--- link : la table de liaison (Array d'Associations) pour aVat ; un nom partagé qui n'est pas une
+   globale est une erreur de link"
+  linkFor: aVat [
+    | out |
+    self checkOpen.
+    out := entries collect: [:e | self bindingOf: e for: aVat].
+    vat := aVat.
+    bindings := out asArray
+  ]
+  bindingOf: e for: aVat [
+    | mode n v a |
+    mode := e at: 1. n := e at: 2. v := e at: 3.
+    mode == #share ifTrue: [
+      a := StCompiler primGlobalAt: n create: false.
+      a isNil ifTrue: [^LinkError new line: 0; signal: 'link error: ' , n , ' is not a global'].
+      ^a].
+    mode == #private ifTrue: [^Association key: n value: nil].
+    mode == #value ifTrue: [^Association key: n value: (Vat wrap: v key from: v value to: aVat)].
+    "#far : toujours une référence vers l'objet de celui qui la donne"
+    ^Association key: n value: (v value == aVat ifTrue: [v key] ifFalse: [v value refFor: v key])
+  ]
+  bindings [ bindings isNil ifTrue: [^VatError signal: 'the view is not linked']. ^bindings ]
+  printOn: aStream [
+    aStream nextPutAll: 'a VatView ('; print: entries size; nextPutAll: ' noms'.
+    bindings isNil ifFalse: [aStream nextPutAll: ', liée'].
+    aStream nextPut: $)
+  ]
+]

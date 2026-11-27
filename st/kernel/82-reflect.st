@@ -9,6 +9,9 @@ Error subclass: CompileError [
   messageText [ ^'line ', line printString, ': ', super messageText ]
 ]
 
+"nom libre absent de la vue d'un vat, ou liaison partagée affectée (vats légers, étape 4)"
+CompileError subclass: LinkError [ description [ ^'link error' ] ]
+
 "instVarAt:, instVarAt:put:, instSize, allInstVarNames : voir 81-objectmirror.st"
 
 "Une classe : [super][méthodes][format][champs fixes][nom][classe désignée][ivars][cvars][nb méthodes] ;
@@ -210,6 +213,31 @@ Object subclass: Compiler [
   ]
   Compiler class >> evaluate: aString for: anObject [
     ^(self compile: aString for: anObject) valueWithReceiver: anObject
+  ]
+  "do-it dont les noms libres se résolvent dans aView (Array d'Associations à clé Symbol : la vue d'un
+   vat léger) au lieu des globales : un nom absent est une erreur de link, une liaison partagée
+   (l'Association même de la globale) ne s'affecte pas ; CompiledMethod ou #(ligne message)"
+  Compiler class >> primCompile: aString for: anObject view: aView [
+    <primitive: 140>
+    | r |
+    (aString isString and: [self isView: aView]) ifFalse: [^self error: 'primCompile:for:view: needs a String and an Array of Associations'].
+    (self useSmalltalkFor: aString) ifFalse: [^self error: 'cannot compile'].
+    r := StCompiler compileDoIt: aString in: anObject class view: aView.
+    ^r isCompileError ifTrue: [{r line. r messageText}] ifFalse: [r]
+  ]
+  Compiler class >> isView: aView [
+    aView class == Array ifFalse: [^false].
+    ^aView allSatisfy: [:a | a class == Association and: [a key class == Symbol]]
+  ]
+  "CompiledMethod, ou signale LinkError (nom absent de la vue, liaison partagée affectée) ou
+   CompileError"
+  Compiler class >> compile: aString for: anObject view: aView [
+    | r |
+    r := self primCompile: aString for: anObject view: aView.
+    (r isKindOf: CompiledMethod) ifTrue: [^r].
+    ^((r at: 2) startsWith: 'link error: ')
+      ifTrue: [LinkError new line: (r at: 1); signal: (r at: 2)]
+      ifFalse: [CompileError new line: (r at: 1); signal: (r at: 2)]
   ]
   Compiler class >> evaluate: aString [ ^self evaluate: aString for: nil ]
 ]
