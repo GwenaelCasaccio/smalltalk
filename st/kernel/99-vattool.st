@@ -6,7 +6,7 @@
    instancié dans le vat se compile contre sa vue et sa table de symboles (méthodes privées au vat).
  - VatReport : la description d'un vat en texte (vue, modes, symboles, modules, extensions).
  - application « Vats légers » (VatTool) : liste des vats légers vivants | description | évaluation
-   dans le vat (sa vue) ; n nouveau vat, b navigateur sur sa vue, i inspecter, d arrêter, g relire, ? aide."
+   dans le vat (sa vue) ; n nouveau vat, m module (fichier), b navigateur sur sa vue, i inspecter, d arrêter, g relire, ? aide."
 Environment subclass: VatEnvironment [
   | vat |
   VatEnvironment class >> on: aVat [ ^self new setVat: aVat ]
@@ -140,6 +140,7 @@ Application subclass: VatTool [
     onList := [:t | t window focusView == t list].
     act := [:n :l :blk | ((a name: n label: l do: blk) category: 'Vat'; yourself) enabled: onList; yourself].
     act value: #create value: 'Nouveau vat léger…' value: [:t | t create].
+    act value: #loadModule value: 'Instancier un module (fichier)…' value: [:t | t loadModule].
     ((a name: #evaluate label: 'Évaluer dans le vat' do: [:t | t window focusView: t input]) category: 'Vat'; yourself) shortcutText: 'Entrée'.
     act value: #browse value: 'Navigateur sur sa vue' value: [:t | t browse].
     act value: #inspectVat value: 'Inspecter le vat' value: [:t | t inspectVat].
@@ -149,7 +150,7 @@ Application subclass: VatTool [
   ]
   VatTool class >> defineKeys: k [
     super defineKeys: k.
-    #(#('n' #create) #('b' #browse) #('i' #inspectVat) #('d' #stopVat) #('g' #refresh) #('?' #help)) do: [:p | k bind: (p at: 1) to: (p at: 2)]
+    #(#('n' #create) #('m' #loadModule) #('b' #browse) #('i' #inspectVat) #('d' #stopVat) #('g' #refresh) #('?' #help)) do: [:p | k bind: (p at: 1) to: (p at: 2)]
   ]
   "les vats légers vivants (après une collecte)"
   VatTool class >> lightVats [ ^(Vat allInstances select: [:v | v isLight and: [v isDead not]]) asArray ]
@@ -203,29 +204,65 @@ Application subclass: VatTool [
   ]
   statusText [
     ^(self isRunning ifTrue: ['⟳ évaluation · '] ifFalse: ['']) , list items size printString ,
-      ' vat(s) · n nouveau · Entrée évaluer · b navigateur · i inspecter · d arrêter · ? aide'
+      ' vat(s) · n nouveau · m module · Entrée évaluer · b navigateur · i inspecter · d arrêter · ? aide'
   ]
-  "--- création : un nom, puis des globales à partager en plus de la vue standard"
+  "--- création : un nom, des globales à partager et des sélecteurs à importer en plus de la vue
+   standard"
   create [
     desktop prompt: 'Nom du vat :' initial: '' then: [:n |
       desktop prompt: 'Partager aussi (noms de globales, vide = vue standard) :' initial: '' then: [:names |
-        self create: n sharing: names]]
+        desktop prompt: 'Importer aussi (sélecteurs, vide = ceux de la vue standard) :' initial: '' then: [:sels |
+          self create: n sharing: names allowing: sels]]]
   ]
-  "rend le vat, ou nil (message dans la barre d'état)"
-  create: aName sharing: aString [
-    | n view names v |
+  create: aName sharing: aString [ ^self create: aName sharing: aString allowing: '' ]
+  "rend le vat, ou nil (message dans la barre d'état) ; noms séparés par des blancs ou des virgules"
+  create: aName sharing: aString allowing: selString [
+    | n view names sels v |
     n := aName trimSeparators.
     n isEmpty ifTrue: [desktop message: 'Nom vide'. ^nil].
     names := (aString copyReplacing: $, with: $ ) substrings.
     names do: [:x | (Smalltalk includesKey: x asSymbol) ifFalse: [desktop message: 'Pas une globale : ' , x. ^nil]].
+    sels := (selString copyReplacing: $, with: $ ) substrings.
+    sels do: [:x | (VatTool isSelectorText: x) ifFalse: [desktop message: 'Pas un sélecteur : ' , x. ^nil]].
     view := VatView standard.
     names do: [:x | view share: x asSymbol].
+    sels do: [:x | view allow: x asSymbol].
     v := [Vat light: n view: view] on: Error do: [:e | desktop message: 'Erreur : ' , e messageText. ^nil].
     self refresh.
     list selectItem: v.
     self showVat.
     desktop message: 'Vat créé : ' , n.
     ^v
+  ]
+  "unaire (lettres, chiffres, _), binaire (caractères d'opérateur) ou à mots-clés (a:b:)"
+  VatTool class >> isSelectorText: s [
+    s isEmpty ifTrue: [^false].
+    (s allSatisfy: [:c | '+-*/\\<>=~@%&?!,|' includes: c]) ifTrue: [^true].
+    s first isLetter ifFalse: [^false].
+    (s allSatisfy: [:c | c isLetter or: [c isDigit or: [c = $_ or: [c = $:]]]]) ifFalse: [^false].
+    ^(s includes: $:) not or: [s last = $: and: [(s indexOfSubstring: '::') = 0]]
+  ]
+
+  "--- modules : un fichier de classes (syntaxe GNU) instancié dans le vat ; un module du même nom
+   déjà instancié est rechargé (migration des instances)"
+  loadModule [
+    self needVat ifFalse: [^nil].
+    desktop chooseFile: 'Module à instancier' in: nil filter: '*.st' then: [:p | self loadModule: p]
+  ]
+  loadModule: aPath [
+    | src name m old v |
+    self needVat ifFalse: [^nil].
+    v := self vat.
+    src := [Fs read: aPath] on: Error do: [:e | desktop message: 'Lecture impossible : ' , e messageText. ^nil].
+    name := Fs basename: aPath.
+    (name endsWith: '.st') ifTrue: [name := name copyFrom: 1 to: name size - 3].
+    m := VatModule named: name source: src.
+    old := v modules detect: [:i | i module name = name] ifNone: [nil].
+    [old isNil ifTrue: [v instantiate: m] ifFalse: [old reload: m]]
+      on: Error do: [:e | desktop message: 'Module refusé : ' , e messageText. ^nil].
+    self showVat.
+    desktop message: (old isNil ifTrue: ['Module instancié : '] ifFalse: ['Module rechargé : ']) , name.
+    ^m
   ]
   "un calcul fini tout de suite appelle son bloc avant que job ne soit posé : tester s'il tourne"
   isRunning [ ^job notNil and: [job isRunning] ]
@@ -264,7 +301,8 @@ Application subclass: VatTool [
   ]
   help [
     ResultViewer open: 'Vats légers : un vat par ligne (vivants, d''après le tas).
-n : nouveau vat léger (son nom, puis les globales à partager en plus de VatView standard)
+n : nouveau vat léger (son nom, les globales à partager et les sélecteurs à importer en plus de VatView standard)
+m : instancier un module (fichier .st de classes ; un module du même nom est rechargé)
 Entrée : évaluer dans le vat (texte compilé contre sa vue, dans un de ses tours)
 b : navigateur sur sa vue (classes partagées en lecture seule, classes de ses modules modifiables)
 i : inspecter le vat · d : l''arrêter · g : relire' title: 'Aide : Vats légers' in: desktop

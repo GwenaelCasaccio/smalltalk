@@ -33,8 +33,21 @@ false
 'neuf'
 (#share #share #absent )
 true
-'Erreur : BrokenPromise : broken promise: 'doesNotUnderstand: year:month:day:''
+''vendredi''
+nil
+'Pas un sélecteur : a::b'
 nil
 'Pas une globale : Zorglub'
 nil
 'Nom vide'
+--- module depuis un fichier, puis rechargé
+a VatModule (vtgeo)
+'Module instancié : vtgeo'
+'5'
+'Module rechargé : vtgeo'
+'(5 50 )'
+true
+nil
+'Module refusé : line 1: VtBad>>a: link error: Smalltalk is not in the view'
+nil
+true
