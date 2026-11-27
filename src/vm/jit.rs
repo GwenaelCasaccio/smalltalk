@@ -543,13 +543,7 @@ fn emit(module: &mut JITModule, fctx: &mut FunctionBuilderContext, code: &CodeVi
     let id = module
         .declare_function(&format!("r{}", region.root), Linkage::Local, &ctx.func.signature)
         .ok()?;
-    {
-        let mut b = FunctionBuilder::new(&mut ctx.func, fctx);
-        let mut g = Gen::new(&mut b, ptr, code, region, unit);
-        g.generate();
-        b.seal_all_blocks();
-        b.finalize();
-    }
+    build_ir(&mut ctx.func, fctx, ptr, code, region, unit);
     if std::env::var_os("VM_JIT_DUMP").is_some() {
         eprintln!("{}", ctx.func.display());
     }
@@ -563,6 +557,62 @@ fn emit(module: &mut JITModule, fctx: &mut FunctionBuilderContext, code: &CodeVi
     module.clear_context(&mut ctx);
     module.finalize_definitions().ok()?;
     Some(module.get_finalized_function(id) as usize)
+}
+
+/// IR Cranelift d'une région dans `func` (signature déjà posée) : indépendant du module et de l'ISA.
+fn build_ir(
+    func: &mut cranelift_codegen::ir::Function,
+    fctx: &mut FunctionBuilderContext,
+    ptr: Type,
+    code: &CodeView,
+    region: &Region,
+    unit: (u64, u64),
+) {
+    let mut b = FunctionBuilder::new(func, fctx);
+    let mut g = Gen::new(&mut b, ptr, code, region, unit);
+    g.generate();
+    b.seal_all_blocks();
+    b.finalize();
+}
+
+/// Mise au point et tests de portabilité : chaque région que le JIT formerait depuis les racines
+/// données est traduite en IR, vérifiée, puis compilée en code machine pour l'ISA nommée
+/// (`"aarch64"`, `"x86_64"`…), sans rien exécuter ni installer. Rend le nombre de régions
+/// compilées, ou la première erreur. Une ISA absente de cette compilation de Cranelift (options
+/// `arm64`, `x86`…) est une erreur.
+pub fn cross_compile(code: &[Instr], roots: &[u64], isa_name: &str) -> Result<usize, String> {
+    let mut flags = settings::builder();
+    for (k, v) in [("is_pic", "false"), ("opt_level", "speed"), ("enable_verifier", "true")] {
+        flags.set(k, v).map_err(|e| format!("{k}: {e}"))?;
+    }
+    let isa = cranelift_codegen::isa::lookup_by_name(isa_name)
+        .map_err(|e| format!("{isa_name}: {e}"))?
+        .finish(settings::Flags::new(flags))
+        .map_err(|e| format!("{isa_name}: {e}"))?;
+    let view = CodeView::build(code, None);
+    let mut fctx = FunctionBuilderContext::new();
+    let ptr = isa.pointer_type();
+    let mut n = 0;
+    for &root in roots {
+        let Some(region) = Region::discover(&view, root, max_region()) else {
+            continue;
+        };
+        if region.blocks.is_empty() {
+            continue;
+        }
+        let mut sig = cranelift_codegen::ir::Signature::new(isa.default_call_conv());
+        sig.params.push(AbiParam::new(ptr));
+        sig.params.push(AbiParam::new(types::I64));
+        sig.params.push(AbiParam::new(types::I64));
+        sig.returns.push(AbiParam::new(types::I64));
+        let mut func = cranelift_codegen::ir::Function::with_name_signature(Default::default(), sig);
+        build_ir(&mut func, &mut fctx, ptr, &view, &region, (0, 0));
+        let mut ctx = cranelift_codegen::Context::for_function(func);
+        ctx.compile(&*isa, &mut Default::default())
+            .map_err(|e| format!("région {root} ({isa_name}) : {e:?}"))?;
+        n += 1;
+    }
+    Ok(n)
 }
 
 pub struct Jit {

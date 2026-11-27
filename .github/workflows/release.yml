@@ -42,6 +42,12 @@ jobs:
           cp target/release/st "$dir/"
           printf "Eval [ (3 + 4) printNl ]\n" > "$dir/t.st"
           (cd "$dir" && ./st --no-extensions t.st) | grep -qx 7
+          # JIT : une boucle chaude passe en code natif (régions compilées, aucun échec)
+          printf 'Eval [ | s | s := 0. 1 to: 300000 do: [:i | s := s + (i \\\\ 7)]. s printNl ]\n' > "$dir/j.st"
+          (cd "$dir" && VM_JIT_STATS=1 ./st --no-extensions j.st) > "$dir/j.out" 2>&1
+          grep -qx 899998 "$dir/j.out"
+          grep -q 'failed: 0' "$dir/j.out"
+          ! grep -q 'regions: 0,' "$dir/j.out"
       - name: archive
         run: |
           name="vm-${GITHUB_REF_NAME}-${{ matrix.target }}"

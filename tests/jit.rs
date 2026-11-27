@@ -226,3 +226,71 @@ fn appended_code_is_shared_between_vms_at_different_addresses() {
     assert_eq!((l3, r3, n3), (l4, r4, n4));
     assert!(s4.unwrap().relocated > 0, "aucune région de l'unité reprise du cache");
 }
+
+/// Racines des régions : l'entrée du programme et celle de chaque fonction (le JIT en forme
+/// d'autres, depuis des sauts arrière et des retours d'appel : mêmes instructions, découpées
+/// autrement).
+fn region_roots(compiled: &vm::lang::Compiled) -> Vec<u64> {
+    let mut r: Vec<u64> = compiled.debug.functions.iter().map(|f| f.entry).collect();
+    r.push(0);
+    r.sort();
+    r.dedup();
+    r
+}
+
+/// Portabilité (étape 6 du JIT) : chaque région de chaque programme de tests/lang est traduite et
+/// compilée en code machine aarch64 (macOS arm64, Linux aarch64) et x86_64, sans être exécutée :
+/// une instruction d'IR qu'un backend ne sait pas abaisser, ou une IR invalide (vérificateur actif),
+/// échoue ici, sur n'importe quelle machine. L'exécution sur aarch64 est vérifiée par la CI.
+#[test]
+fn every_region_compiles_for_aarch64_and_x86_64() {
+    let mut total = 0;
+    for (name, src) in lang_programs() {
+        // programmes en erreur de compilation (golden .err) : rien à compiler
+        let Ok(compiled) = compile_named(&[(&name, &src)], &CompileOptions::default()) else {
+            continue;
+        };
+        let roots = region_roots(&compiled);
+        let m = compiled.vm(1 << 16).unwrap();
+        let code = m.code().to_vec();
+        for isa in ["aarch64", "x86_64"] {
+            let n = vm::vm::jit::cross_compile(&code, &roots, isa).unwrap_or_else(|e| panic!("{name} : {e}"));
+            assert!(n > 0, "{name} : aucune région pour {isa}");
+            total += n;
+        }
+    }
+    assert!(total > 100, "{total}");
+    // une ISA que cette compilation de Cranelift ne contient pas est refusée (pas de faux succès)
+    assert!(vm::vm::jit::cross_compile(&[vm::instr::Instr::Halt], &[0], "riscv64").is_err());
+}
+
+/// Même chose pour le runtime Smalltalk entier (st/*.lisp : interpréteur, GC, primitives, JIT des
+/// méthodes) depuis l'entrée de chaque fonction : le code que le JIT compile le plus.
+#[test]
+fn the_smalltalk_runtime_compiles_for_aarch64() {
+    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("st");
+    let mut files: Vec<_> = fs::read_dir(&dir)
+        .unwrap()
+        .map(|e| e.unwrap().path())
+        .filter(|p| p.extension().is_some_and(|e| e == "lisp"))
+        .collect();
+    files.sort();
+    let srcs: Vec<(String, String)> = files
+        .iter()
+        .map(|p| {
+            (
+                format!("st/{}", p.file_name().unwrap().to_string_lossy()),
+                fs::read_to_string(p).unwrap(),
+            )
+        })
+        .collect();
+    let mut named: Vec<(&str, &str)> = srcs.iter().map(|(a, b)| (a.as_str(), b.as_str())).collect();
+    named.extend(vm::lang::LISP_COMPILER);
+    named.push(("main", "0"));
+    let compiled = compile_named(&named, &CompileOptions::default()).unwrap_or_else(|e| panic!("runtime : {e}"));
+    let roots = region_roots(&compiled);
+    let m = compiled.vm(1 << 16).unwrap();
+    let code = m.code().to_vec();
+    let n = vm::vm::jit::cross_compile(&code, &roots, "aarch64").unwrap_or_else(|e| panic!("runtime : {e}"));
+    assert!(n > 500, "{n}");
+}

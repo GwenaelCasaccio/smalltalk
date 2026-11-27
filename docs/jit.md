@@ -1,0 +1,118 @@
+# Le JIT
+
+La VM exécute des instructions simples (pile, mémoire, sauts, appels) ; le Lisp est compilé vers
+elles, et tout le reste (interpréteur Smalltalk, GC, compilateur, bureau) est écrit en Lisp ou en
+Smalltalk. Sans JIT, le Smalltalk est donc **interprété deux fois** : ses bytecodes par
+l'interpréteur Smalltalk, lui-même fait d'instructions de la VM interprétées par Rust.
+
+Le JIT a deux étages, sur un seul compilateur de code machine ([Cranelift](https://cranelift.dev)) :
+
+1. **les instructions de la VM** (`src/vm/jit.rs`) : les régions chaudes du code de la VM — donc le
+   Lisp, et l'interpréteur Smalltalk lui-même — deviennent du code natif ;
+2. **les méthodes Smalltalk** (`st/31-stjit.lisp`) : une méthode très utilisée est traduite en une
+   fonction Lisp, compilée à chaud en instructions de la VM, que l'étage 1 compile à son tour.
+
+**L'interpréteur est l'oracle.** Avec ou sans JIT, un programme donne les mêmes sorties, les mêmes
+erreurs (même pile d'appels) et **le même compte d'instructions de la VM** : les tranches de temps,
+l'horloge virtuelle des tests et la livraison des interruptions ne dépendent pas du JIT.
+
+## Réglages
+
+| réglage | effet |
+|---|---|
+| `VM_JIT=0`, `--no-jit` (`lisp`, `st`) | sans JIT (interpréteur seul) |
+| `VM_JIT_THRESHOLD=n` | entrées avant compilation d'une région (1 000) |
+| `VM_JIT_SYNC=1` | compilation dans le fil de la VM (sinon un fil à part ; tests déterministes) |
+| `VM_JIT_STATS=1` | statistiques sur stderr à la fin (régions, échecs, appels natifs, temps de compilation…) |
+| `st --st-jit n`, `ST_JIT_THRESHOLD` (tests) | seuil du JIT des méthodes Smalltalk (10 000 ; 0 = coupé) |
+
+Mise au point : `VM_JIT_DUMP=1` (IR Cranelift de chaque région), `VM_JIT_VERIFY=1` (vérificateur
+de Cranelift), `VM_JIT_REGION=n` (taille des régions), `VM_JIT_ROOTS=lo-hi` (seules ces racines),
+`VM_JIT_NOCALL`, `VM_JIT_NOHELPER`, `VM_JIT_NOCACHE`, `VM_JIT_OPT=none`. Pour le JIT des méthodes :
+`Lisp globalNamed: 'stjit-dump'` (fichier où écrire chaque méthode traduite), `stjit-compiled`,
+`stjit-failures`.
+
+## Étage 1 : instructions de la VM
+
+- **Régions** : depuis une entrée chaude (cible d'appel, retour d'appel, cible d'un saut arrière),
+  les instructions atteintes sans suivre les appels, 2 000 au plus ; une fonction native par région,
+  avec une entrée par début de bloc.
+- **Compte exact** : à l'entrée d'un bloc de n instructions, le compte à rebours de la tranche est
+  vérifié puis diminué de n d'un coup ; s'il ne suffit pas, l'interpréteur reprend la main.
+- **Gardes** : débordement, division par zéro, adresse hors de la mémoire, décalage invalide… rendent
+  la main à l'interpréteur **avant** l'instruction, état exact : c'est lui qui signale l'erreur.
+- **Instructions rares** (appels système, terminal, interruptions) : exécutées par l'interpréteur
+  sans quitter le code natif (`jit_step`).
+- **Appels** natifs directs entre régions (au plus 200 niveaux, sinon trampoline) ; pile de la VM
+  écrite à des décalages connus dans un bloc.
+- **Compilation en arrière-plan**, par un groupe de fils partagé par toutes les VM du processus ; la
+  VM interprète en attendant. Le code compilé est **partagé entre VM** (cache par contenu de la
+  région) et **relogeable** quand il vient de code ajouté à l'exécution (une même traduction de
+  méthode sert à toutes les VM, à des adresses différentes).
+- Le code natif est jeté quand le code de la VM change (redéfinition à chaud, image).
+
+## Étage 2 : méthodes Smalltalk
+
+Une méthode activée (ou dont une boucle tourne) 10 000 fois est traduite en une fonction Lisp :
+plus de décodage ni d'aiguillage par bytecode, pile à des places connues, arithmétique des
+SmallIntegers et comparaisons en ligne, envois par un cache en ligne avec activation directe et
+appel direct du code compilé de l'appelé. Les **contextes restent ceux de l'interpréteur** :
+débogueur, exceptions, retours non locaux, processus préemptés et pas à pas sont inchangés. Une
+méthode dont le code est trop gros ou inhabituel reste interprétée. Gain ≈ 1,4 à 1,7 fois sur les
+calculs longs.
+
+## Plateformes
+
+| plateforme | statut | vérifié par |
+|---|---|---|
+| Linux x86_64 | principal | suite complète, en local et en CI |
+| Linux aarch64 | code natif exécuté | job `jit` de la CI (`ubuntu-24.04-arm`) ; en local sous `qemu-aarch64` (ci-dessous) |
+| macOS arm64 | code natif exécuté | job `jit` de la CI (`macos-latest`) |
+
+Le JIT ne contient rien de propre à une architecture : `cranelift-native` choisit l'ISA de l'hôte,
+la convention d'appel est celle de l'ISA, et `cranelift-jit` gère la mémoire exécutable (W^X par
+`mprotect`) et la cohérence du cache d'instructions entre cœurs (la compilation a lieu dans un autre
+fil que l'exécution). Les accès à la mémoire de la VM sont faits sans hypothèse d'alignement.
+
+**Portabilité vérifiée partout** : `tests/jit.rs` compile chaque région des programmes de
+`tests/lang` et de tout le runtime Smalltalk pour **aarch64** et x86_64 (`vm::vm::jit::cross_compile`,
+vérificateur de Cranelift actif), sans l'exécuter : une instruction d'IR qu'un backend ne sait pas
+abaisser échoue sur n'importe quelle machine. Le backend aarch64 n'est activé que pour les tests
+(dépendance de développement) : les binaires n'embarquent que celui de leur hôte.
+
+**Exécuter les tests aarch64 sous émulation** (Linux x86_64 ; paquets `qemu-user`,
+`gcc-aarch64-linux-gnu`, `libc6-dev-arm64-cross`, cible `rustup target add aarch64-unknown-linux-gnu`) :
+
+```sh
+export CARGO_TARGET_AARCH64_UNKNOWN_LINUX_GNU_LINKER=aarch64-linux-gnu-gcc
+export CC_aarch64_unknown_linux_gnu=aarch64-linux-gnu-gcc AR_aarch64_unknown_linux_gnu=aarch64-linux-gnu-ar
+export CARGO_TARGET_AARCH64_UNKNOWN_LINUX_GNU_RUNNER="qemu-aarch64 -L /usr/aarch64-linux-gnu"
+cargo test --release --target aarch64-unknown-linux-gnu --test jit --test executor --test vmchildren
+VM_JIT=1 VM_JIT_SYNC=1 VM_JIT_THRESHOLD=2 cargo test --release --target aarch64-unknown-linux-gnu --test lang --test programs
+ST_JIT_THRESHOLD=1 cargo test --release --target aarch64-unknown-linux-gnu --test smalltalk smalltalk_programs
+```
+
+Sous émulation, les tests qui lancent un binaire du projet (`tests/golden.rs`, `tests/bootstrap.rs`…)
+échouent sans binfmt pour aarch64, et lancer un programme absent y rend 127 au lieu d'une erreur
+`ENOENT` (deux tests de `src/fs.rs`) : ce sont des limites de l'émulateur, pas du JIT.
+
+## Tests
+
+- `tests/jit.rs` : chaque programme de `tests/lang` sous le JIT à seuil 1 et 3, et avec de petites
+  régions (sorties partout), comparé à l'interpréteur (journal des sorties, erreur, instructions,
+  `sp`, `ip`) ; erreurs et comptes exacts ; tranches de temps et interruptions ; code redéfini à
+  chaud ; code ajouté partagé entre VM ; portabilité aarch64 et x86_64.
+- `tests/executor.rs`, `tests/vmchildren.rs` : tranches rendues et VM enfants, interprétées et sous
+  le JIT, mêmes résultats.
+- La suite Smalltalk tourne avec le JIT par défaut ; la CI la rejoue avec `ST_JIT_THRESHOLD=1`
+  (presque toutes les méthodes traduites) et les programmes Lisp avec `VM_JIT_SYNC=1
+  VM_JIT_THRESHOLD=2` (presque tout en natif).
+
+## Limites
+
+- La compilation coûte cher (≈ 26 µs par instruction de la VM) : d'où les seuils et le fil à part ;
+  sur une machine saturée, un seuil bas ralentit les programmes courts.
+- Les bancs (`bench/check.sh`) comptent les instructions par l'interpréteur pas à pas : ils ne
+  mesurent pas le JIT (les mesures en temps réel sont dans `AGENTS.md`).
+- Un seul fil exécute une VM ; plusieurs VM (conteneurs) tournent en parallèle sur le groupe de
+  fils du processus.

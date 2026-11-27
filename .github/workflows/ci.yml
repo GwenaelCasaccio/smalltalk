@@ -1,7 +1,8 @@
 # Intégration continue : formatage (cargo fmt), lint (clippy sans avertissement, règle du projet),
-# compilation (Linux et macOS, binaires en artefacts), tests complets (unitaires, intégration,
-# Smalltalk, bureau, REPL, réseau TLS réel sur 127.0.0.1) sur Linux et macOS, et suivi des
-# performances (bancs d'essai : instructions de la VM par unité, déterministes, comparées à
+# compilation (Linux x86_64, Linux aarch64, macOS arm64 ; binaires en artefacts), JIT sur les trois
+# (oracle : l'interpréteur ; code natif aarch64 exécuté sur Linux aarch64 et macOS arm64), tests
+# complets (unitaires, intégration, Smalltalk, bureau, REPL, réseau TLS réel sur 127.0.0.1), et suivi
+# des performances (bancs d'essai : instructions de la VM par unité, déterministes, comparées à
 # bench/baseline.txt). Les tests tournent en --release, comme en local : les binaires `st`
 # lancés par les tests d'intégration (bootstrap, extensions, chat) seraient sinon très lents.
 name: CI
@@ -49,7 +50,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-latest]
+        os: [ubuntu-latest, ubuntu-24.04-arm, macos-latest]
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
@@ -68,16 +69,40 @@ jobs:
             target/release/st
           retention-days: 14
 
+  # JIT (étape 6 du plan du JIT) : bloquant sur les trois plateformes. L'interpréteur est l'oracle
+  # (mêmes sorties, mêmes erreurs, même compte d'instructions) ; sur aarch64 le code natif produit
+  # par Cranelift est exécuté pour de vrai (tests/jit.rs compile aussi chaque région pour aarch64 et
+  # x86_64 sur toutes les machines, sans l'exécuter).
+  jit:
+    name: JIT (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, ubuntu-24.04-arm, macos-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: oracle du JIT, portabilité, exécuteurs, VM enfants
+        run: cargo test --release --test jit --test executor --test vmchildren
+      - name: programmes Lisp sous JIT synchrone à seuil 2 (presque tout en natif)
+        run: VM_JIT=1 VM_JIT_SYNC=1 VM_JIT_THRESHOLD=2 cargo test --release --test lang --test golden --test programs --test introspect
+      - name: Smalltalk, JIT des méthodes à seuil 1 (méthodes traduites puis compilées en natif)
+        run: ST_JIT_THRESHOLD=1 cargo test --release --test smalltalk smalltalk_programs
+
   test:
     name: Tests (${{ matrix.os }})
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-latest]
+        os: [ubuntu-latest, ubuntu-24.04-arm, macos-latest]
     runs-on: ${{ matrix.os }}
-    # macOS : pas encore vérifié en local (terminal, signaux, sockets) ; ne bloque pas la CI
-    # tant qu'il n'est pas passé une première fois.
-    continue-on-error: ${{ matrix.os == 'macos-latest' }}
+    # macOS et Linux aarch64 : la suite complète (terminal, signaux, sockets, fils) n'y est pas
+    # encore passée ; ne bloque pas la CI tant qu'elle n'a pas été vue passer (le JIT, lui, y est
+    # vérifié par le job jit, bloquant).
+    continue-on-error: ${{ matrix.os != 'ubuntu-latest' }}
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
