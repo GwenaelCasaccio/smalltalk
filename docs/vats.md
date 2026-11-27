@@ -242,7 +242,15 @@ ce qui est privé disparaît avec le vat.
 - **Une `LightRef` relaie tout** (sauf son protocole) : `ref describe` envoie `describe` avec le
   symbole global — si la méthode du vat a un sélecteur privé, c'est un `doesNotUnderstand:`.
   Faire calculer le vat lui-même (`v evaluate: '…'`).
-- **Pas d'isolation des ressources** : une boucle sans fin ou une allocation sans fin dans un vat
-  léger touche toute la VM. Le code non fiable va dans un `VmWorld`.
+- **Pas d'isolation des ressources** : une boucle sans fin dans un vat léger partage le
+  processeur avec l'hôte (tranches de temps) et `stop` l'arrête ; mais une allocation, une
+  récursion ou une inondation de messages sans fin épuise **le tas de toute la VM**. Le code non
+  fiable va dans un `VmWorld` : il y meurt (« conteneur mort : tas plein »), l'hôte continue.
+- **`stop`** termine le processus des tours, **les processus que le code du vat a créés** et ses
+  vats enfants ; un processus d'un vat arrêté ne peut plus en créer (une fork bomb s'éteint).
+- **Une erreur non rattrapée dans un processus d'un vat** (hors de ses tours) va au gestionnaire du
+  vat (`onError:`) et ne termine que ce processus : elle n'arrête pas la VM.
+- `tests/stl/88-vathostile.st` rejoue ces attaques (boucle, inondation, fork bomb, vats enfants,
+  symboles ; mémoire, récursion et inondation exponentielle dans un conteneur).
 - **Rechargement** : une valeur initiale qui échoue après le changement de forme laisse le
   rechargement appliqué ; une classe retirée du module reste liée.

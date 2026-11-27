@@ -44,6 +44,8 @@ BlockClosure extend [
   newProcess [
     | me p |
     me := Processor activeProcess.
+    "un processus d'un vat arrêté n'en crée plus (88-vat.st : stop termine ceux du vat)"
+    (me vat notNil and: [me vat isDead]) ifTrue: [^self error: 'the vat of this process is stopped'].
     p := self primNewProcess.
     p inheritEnvironmentFrom: me.
     (p environment at: #interface ifAbsent: [nil]) == true ifTrue: [

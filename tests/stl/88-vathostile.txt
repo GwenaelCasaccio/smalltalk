@@ -1,0 +1,31 @@
+--- boucle sans fin dans un tour : l'hôte continue, stop l'arrête
+(1 42 )
+(0 true )
+--- inondation de soi par envois différés
+true
+(0 true )
+--- fork bomb (fork permis par l'hôte) : chaque processus en crée deux
+true
+0
+'BrokenPromise : broken promise: 'vat gone (link closed)''
+#lances
+(('division by zero' 'doesNotUnderstand: foo' ) 1 42 )
+'BrokenPromise : broken promise: 'doesNotUnderstand: fork''
+--- bombe de vats enfants : arrêtés avec leur parent
+#lances
+(5 5 true )
+(0 (0 ) )
+--- bombe de symboles : privés au vat, la table de l'hôte n'est pas touchée
+#fait
+true
+false
+--- dans un conteneur : ce qui épuiserait le tas partagé
+WorldError : conteneur mort : tas plein
+(false 'tas plein' )
+WorldError : conteneur mort : tas plein
+(false 'tas plein' )
+WorldError : temps dépassé (2000 ms) : conteneur détruit
+false
+--- l'hôte va bien
+55
+42

@@ -56,7 +56,16 @@ Object subclass: Vat [
   "vat léger dont le code (evaluate:, objet d'amorce) ne nomme que ce que la vue lui donne (étape 4) ;
    liée tout de suite. Créé par le code d'un vat (vues emboîtées) : la vue ne se lie qu'aux noms de la
    vue du parent et n'importe que des sélecteurs que le parent importe."
-  Vat class >> light: aName view: aView [ ^self new name: aName; view: aView; yourself ]
+  Vat class >> light: aName view: aView [
+    | v parent |
+    v := self new name: aName; view: aView; yourself.
+    parent := Processor activeProcess vat.
+    parent isNil ifFalse: [parent noteChild: v].
+    ^v
+  ]
+  "vats créés par le code de ce vat (arrêtés avec lui)"
+  noteChild: aVat [ (self propertyAt: #children) ifNil: [self propertyAt: #children put: OrderedCollection new]. (self propertyAt: #children) add: aVat ]
+  children [ ^(self propertyAt: #children) ifNil: [#()] ]
   "après la copie de la VM (VmWorld) : le processus des tours n'existe plus dans la copie (file
    vidée ; les réglages — racine, registre de copie — sont gardés)"
   Vat class >> resetAfterCopy [ Local isNil ifFalse: [Local resetProcess; startProcess] ]
@@ -204,12 +213,26 @@ Object subclass: Vat [
     self isLight ifFalse: [^VatError signal: 'the VM vat cannot be stopped'].
     dead == true ifTrue: [^self].
     dead := true.
+    self children do: [:c | c stop].
     ws := brokenWatchers. brokenWatchers := nil. exports := nil.
     (process notNil and: [process ~~ Processor activeProcess]) ifTrue: [process terminate].
+    self terminateOwnProcesses.
     queue := SharedQueue new.
     ws isNil ifFalse: [ws do: [:a | a key enqueue: [a value value]]].
     process == Processor activeProcess ifTrue: [process := nil. Processor activeProcess terminate].
     process := nil
+  ]
+  "les processus qui appartiennent à ce vat (créés par son code) : terminés ; depuis un vat (tous les
+   processus ne s'y énumèrent pas), dans un tour de l'hôte. Un processus d'un vat arrêté n'en crée
+   plus (BlockClosure>>newProcess) : quelques passes suffisent même pendant qu'ils se reproduisent"
+  terminateOwnProcesses [
+    | me |
+    Processor activeProcess vat isNil ifFalse: [^Vat local enqueue: [self terminateOwnProcesses]].
+    me := Processor activeProcess.
+    5 timesRepeat: [| mine |
+      mine := Process allProcesses select: [:p | p vat == self and: [p ~~ me and: [p isTerminated not]]].
+      mine isEmpty ifTrue: [^self].
+      mine do: [:p | [p terminate] on: Error do: [:e | nil]]]
   ]
   "aBlock dans un tour du vat appelant quand ce vat s'arrête (tout de suite s'il l'est déjà)"
   whenStopped: aBlock [
@@ -544,7 +567,7 @@ Eval [ Vat local ]
  Transcript, ni fichiers). Limite (étapes suivantes) : les messages ne sont pas encore restreints — une
  classe partagée donne encore sa réflexion (table de symboles par vat : étape 4b)."
 Object subclass: VatView [
-  | entries bindings vat selectors |
+  | entries bindings vat selectors selectorSet |
   VatView class >> new [ ^self basicNew initView ]
   initView [ entries := OrderedCollection new ]
   VatView class >> standard [ ^self new shareAll: self standardNames; allowAll: self standardSelectors; yourself ]
@@ -592,8 +615,9 @@ Object subclass: VatView [
   allow: aSymbol [
     self checkOpen.
     aSymbol isSymbol ifFalse: [^VatError signal: 'a selector must be a Symbol'].
-    selectors isNil ifTrue: [selectors := OrderedCollection new].
-    (selectors includes: aSymbol) ifFalse: [selectors add: aSymbol]
+    selectors isNil ifTrue: [selectors := OrderedCollection new. selectorSet := IdentitySet new].
+    "par identité (un symbole privé n'est pas le symbole global de même texte), sans parcours"
+    (selectorSet includes: aSymbol) ifFalse: [selectorSet add: aSymbol. selectors add: aSymbol]
   ]
   allowAll: aCollection [ aCollection do: [:sel | self allow: sel] ]
   allowedSelectors [ ^selectors isNil ifTrue: [#()] ifFalse: [selectors asArray] ]
@@ -615,7 +639,7 @@ Object subclass: VatView [
     self checkOpen.
     aSymbol isSymbol ifFalse: [^VatError signal: 'a view name must be a Symbol'].
     n := self nameOf: aSymbol.
-    self hide: n.
+    (entries anySatisfy: [:e | (e at: 2) == n]) ifTrue: [self hide: n].
     entries add: {mode. n. v}
   ]
   "un nom de la vue est un nom, pas un sélecteur : le symbole global de ce texte (écrit par le code

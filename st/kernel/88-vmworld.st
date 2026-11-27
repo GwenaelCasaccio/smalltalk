@@ -390,8 +390,9 @@ Object subclass: VmWorld [
       self channel send: (self encodeRequest: {#eval. aString}).
       self channel receiveTimeoutMs: ms].
     r isNil ifTrue: [
-      ms notNil ifTrue: [self kill. ^WorldError signal: 'temps dépassé (' , ms printString , ' ms) : conteneur détruit'].
-      ^WorldError signal: 'conteneur mort : ' , (self deathReason ifNil: ['détruit'])].
+      "mort pendant l'attente (tas plein…) : sa raison, pas un délai dépassé"
+      (ms isNil or: [self isAlive not]) ifTrue: [^WorldError signal: 'conteneur mort : ' , (self deathReason ifNil: ['détruit'])].
+      self kill. ^WorldError signal: 'temps dépassé (' , ms printString , ' ms) : conteneur détruit'].
     ^self finish: r
   ]
   "au plus n instructions de la VM (nil : sans limite) : nil si elles ne suffisent pas ou si le

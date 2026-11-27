@@ -72,7 +72,17 @@ Object subclass: Exception [
       c := c sender].
     ^nil
   ]
-  noHandler [ ^self defaultAction ]
+  "sans gestionnaire : l'action par défaut ; une Error dans un processus d'un vat léger (créé par son
+   code, hors de ses tours) ne doit pas arrêter toute la VM : elle va au gestionnaire d'erreurs du
+   vat (Vat>>onError:) et seul ce processus se termine"
+  noHandler [
+    | p |
+    p := Processor activeProcess.
+    ((self isKindOf: Error) and: [p vat notNil and: [p vat isLight]]) ifTrue: [
+      p vat noteError: self.
+      ^p terminate].
+    ^self defaultAction
+  ]
   defaultAction [ ^self primError: self messageText ]
 
   return: aValue [
