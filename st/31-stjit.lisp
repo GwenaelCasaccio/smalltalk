@@ -366,7 +366,7 @@
            0)
           ((= op op-store-ivar)
            (sj-flush! (- d 1))
-           (sj! " (if (& (load (+ s 16)) ") (sjn! meta-watched) (sj! ") (barrier-hit! s)) (let ((v ")
+           (sj! " (if (& (load (+ s 16)) ") (sjn! (| meta-watched meta-frozen)) (sj! ") (barrier-hit! s)) (let ((v ")
            (sj-val! (- d 1)) (sj! ")) (store (+ s ") (sjn! (* 8 (+ x 3))) (sj! ") v) (wb-at! s (+ s ") (sjn! (* 8 (+ x 3))) (sj! ") v))")
            0)
           ((= op op-store-global)

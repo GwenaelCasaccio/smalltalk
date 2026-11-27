@@ -48,7 +48,7 @@
   (let ((d (oop-at c cls-methods)) (found 0))
     (if (!= d st-nil)
         (let ((n (oop-size d)) (i 0))
-          (oop-at-put! c cls-methods (array-new n))
+          (oop-at-put! c cls-methods (frozen-table (array-new n)))
           (oop-at-put! c cls-mcount (st-int 0))
           (while (< i n)
             (let ((s (oop-at d i)))
@@ -222,7 +222,7 @@
           (while (< i (oop-size specs))
             (let ((sp (oop-at specs i)))
               (let ((c (oop-at sp 0)))
-                (oop-at-put! c cls-ivars (oop-at sp 1))
+                (oop-at-put! c cls-ivars (frozen-table (oop-at sp 1)))
                 (oop-at-put! c cls-fixed (st-int (oop-size (oop-at sp 1))))
                 (if (!= (oop-at sp 3) st-nil)
                     (begin
@@ -1023,7 +1023,7 @@
                       (set! i (+ i 1)))
                     ok))
              (begin
-               (oop-at-put! rcv cls-cvars a)
+               (oop-at-put! rcv cls-cvars (frozen-table a))
                (mc-flush!)
                (prim-return! argc rcv))
              0)))

@@ -37,6 +37,12 @@ C4 bytecodes forgés : STORE_IVAR 50 (écrit après la fin de l'objet) → erreu
 C5 littéral d'une globale remplacé par 3 (PUSH_GLOBAL lit le champ 2 de 3) → erreur : cannot modify a read-only object ; tas : cohérent
 --- D. structure faussée sans erreur
 D1 Symbol : octets d'un symbole changés (#size devient #zize) → erreur : cannot modify a read-only object ; tas : cohérent
+--- F. tables d'une classe et clés des Associations (étape 5 : gel)
+F1 dictionnaire de méthodes : toutes ses cases remplacées par 42 (at:put:) → erreur : cannot modify a read-only object ; tas : cohérent
+F2 noms des variables d'instance remplacés par 42, puis compilation → erreur : cannot modify a read-only object ; tas : cohérent
+F3 variables de classe : la table remplacée en place → erreur : cannot modify a read-only object ; tas : cohérent
+F4 variable de classe : clé de son Association remplacée par 3, puis compilation → nil ; tas : cohérent
+F5 globale : clé de son Association remplacée par 3, puis noms des globales et retrait d'une autre → (true 2 ) ; tas : cohérent
 --- E. déjà refusé (garde-fous existants)
 E1 becomeForward: d'une classe → erreur : cannot become ; tas : cohérent
 E2 become: avec un contexte → erreur : cannot become ; tas : cohérent

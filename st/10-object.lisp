@@ -243,7 +243,12 @@
 (define (globals-init!)
   (set! st-globals (array-new 64))
   (set! glob-index (hash-new 1))
+  (set! glob-names (vec-new))
   (set! glob-count 0))
+
+; nom de chaque globale (chaîne C, même rang que dans st-globals) : le runtime ne relit jamais la
+; clé d'une Association de globale, que le Smalltalk peut changer (Association>>key:)
+(define glob-names 0)
 
 ; Association de la globale `name` (chaîne C), ou 0
 (define (global-find name)
@@ -267,6 +272,7 @@
             (oop-at-put! st-globals glob-count na)
             (set! glob-count (+ glob-count 1))
             (hash-put! glob-index (strdup name) glob-count)
+            (vec-push! glob-names (strdup name))
             na)))))
 
 ; Association de la globale, créée (valeur nil) si absente
@@ -277,9 +283,11 @@
       (let ((i (- (hash-get glob-index name) 1)) (last (- glob-count 1)))
         (hash-remove! glob-index name)
         (if (!= i last)
-            (let ((a (oop-at st-globals last)))
+            (let ((a (oop-at st-globals last)) (lname (vec-get glob-names last)))
               (oop-at-put! st-globals i a)
-              (hash-put! glob-index (oop-cstr (oop-at a 0)) (+ i 1))))
+              (vec-set! glob-names i lname)
+              (hash-put! glob-index lname (+ i 1))))
+        (set-vec-len! glob-names last)
         (oop-at-put! st-globals last st-nil)
         (set! glob-count last)
         1)
@@ -347,14 +355,14 @@
                           (set! done 1))
                         (set! i (& (+ i 1) (- cap 1))))))))
           (set! j (+ j 2)))
-        (oop-at-put! c cls-methods d)))))
+        (oop-at-put! c cls-methods (frozen-table d))))))
 
 (define (class-add-method! c sel m)
   (let ((d (oop-at c cls-methods)))
     (if (= d st-nil)
         (begin
           (set! d (array-new 16))
-          (oop-at-put! c cls-methods d)
+          (oop-at-put! c cls-methods (frozen-table d))
           (oop-at-put! c cls-mcount (st-int 0))))
     (let ((cap (>> (oop-size d) 1)))
       (let ((i (sel-hash sel cap)) (done 0))
@@ -557,7 +565,7 @@
             (set! start (+ i 1))))
       (set! i (+ i 1)))
     (oop-at-put! arr k (st-symbol-n (+ names start) (- i start)))
-    (oop-at-put! c cls-ivars arr)))
+    (oop-at-put! c cls-ivars (frozen-table arr))))
 
 ; symbole dont le nom est formé des `n` octets à partir de `s`
 (define (st-symbol-n s n)

@@ -113,13 +113,18 @@
   (if (= (oop-class cg-class) cls-metaclass) (oop-at cg-class cls-this) cg-class))
 
 ; Association de la variable de classe (chaîne des superclasses), ou 0
+; la clé de l'Association a est la chaîne name (une clé changée par Association>>key: en autre
+; chose qu'une chaîne ne désigne plus rien)
+(define (assoc-key-is? a name)
+  (and (not (int? a)) (= (oop-class a) cls-assoc) (bytes-obj? (oop-at a 0)) (st-str= (oop-at a 0) name)))
+
 (define (cvar-find name)
   (let ((c (cvar-class)) (found 0))
     (while (and (not found) (!= c st-nil))
       (let ((d (oop-at c cls-cvars)) (i 0))
         (if (!= d st-nil)
             (while (< i (oop-size d))
-              (if (st-str= (oop-at (oop-at d i) 0) name) (set! found (oop-at d i)))
+              (if (assoc-key-is? (oop-at d i) name) (set! found (oop-at d i)))
               (set! i (+ i 1)))))
       (set! c (class-super c)))
     found))
@@ -196,7 +201,7 @@
 (define (view-find name)
   (let ((i 0) (found 0))
     (while (and (not found) (< i (oop-size cg-view)))
-      (if (st-str= (oop-at (oop-at cg-view i) 0) name) (set! found (oop-at cg-view i)))
+      (if (assoc-key-is? (oop-at cg-view i) name) (set! found (oop-at cg-view i)))
       (set! i (+ i 1)))
     found))
 

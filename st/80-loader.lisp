@@ -43,7 +43,7 @@
       (while (< i (min n (oop-size sv)))
         (oop-at-put! arr i (oop-at sv i))
         (set! i (+ i 1)))
-      (oop-at-put! c cls-ivars arr)
+      (oop-at-put! c cls-ivars (frozen-table arr))
       c)))
 
 ; ajoute des variables d'instance (vecteur de noms C)
@@ -94,7 +94,7 @@
       (while (< i n)
         (oop-at-put! arr (+ fixed i) (st-symbol (vec-get names i)))
         (set! i (+ i 1)))
-      (oop-at-put! c cls-ivars arr)
+      (oop-at-put! c cls-ivars (frozen-table arr))
       (oop-at-put! c cls-fixed (st-int (+ fixed n))))))
 
 ; indice de la variable d'instance `name` dans le tableau `arr`, ou -1
@@ -124,7 +124,7 @@
               (oop-at-put! arr i (oop-at old i))
               (set! i (+ i 1)))
             (oop-at-put! arr n na)
-            (oop-at-put! c cls-cvars arr)
+            (oop-at-put! c cls-cvars (frozen-table arr))
             na)))))
 
 ; exécute des instructions et garde la valeur de la dernière dans `st-result`

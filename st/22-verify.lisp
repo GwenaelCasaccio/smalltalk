@@ -20,6 +20,11 @@
 (define meta-frozen 8)
 (define (frozen? o) (and (not (int? o)) (& (load (+ o 16)) meta-frozen)))
 (define (freeze! o) (if (and (not (int? o)) (!= o st-nil)) (store (+ o 16) (| (load (+ o 16)) meta-frozen))))
+; tables d'une classe que le runtime lit sans les vérifier (dictionnaire de méthodes, noms des
+; variables d'instance, variables de classe) : gelées dès qu'elles sont installées (vats légers,
+; étape 5) ; le runtime les écrit toujours (oop-at-put! ne regarde pas le gel), aucune primitive
+; Smalltalk ne le peut plus (at:put:, replaceFrom:…, become)
+(define (frozen-table o) (freeze! o) o)
 (define (vf-in? x lo hi) (and (>= x lo) (<= x hi)))
 
 (define vf-msg "")

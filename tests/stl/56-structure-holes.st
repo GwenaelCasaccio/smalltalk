@@ -114,6 +114,18 @@ Eval [
   attack value: 'D1 Symbol : octets d''un symbole changés (#size devient #zize)'
     value: '#size basicAt: 1 put: 122. {#(1 2) size. ''size'' asSymbol == #size. #size printString}'.
 
+  '--- F. tables d''une classe et clés des Associations (étape 5 : gel)' displayNl.
+  attack value: 'F1 dictionnaire de méthodes : toutes ses cases remplacées par 42 (at:put:)'
+    value: '| d | d := AtkA instVarAt: 2. 1 to: d size do: [:i | d at: i put: 42]. AtkA new foo'.
+  attack value: 'F2 noms des variables d''instance remplacés par 42, puis compilation'
+    value: '(AtkA instVarAt: 7) at: 1 put: 42. AtkA compile: ''zz [ ^a ]''. AtkA new zz'.
+  attack value: 'F3 variables de classe : la table remplacée en place'
+    value: 'AtkA primClassVariables: {''K'' -> 1}. (AtkA instVarAt: 8) at: 1 put: 42. AtkA compile: ''zz [ ^K ]''. AtkA new zz'.
+  attack value: 'F4 variable de classe : clé de son Association remplacée par 3, puis compilation'
+    value: 'AtkA primClassVariables: {''K'' -> 1}. (AtkA instVarAt: 8) first instVarAt: 1 put: 3. AtkA compile: ''zz [ ^K ]''. AtkA new zz'.
+  attack value: 'F5 globale : clé de son Association remplacée par 3, puis noms des globales et retrait d''une autre'
+    value: '| a | Smalltalk at: #AtkG1 put: 1. Smalltalk at: #AtkG2 put: 2. a := StCompiler primGlobalAt: #AtkG2 create: false. a instVarAt: 1 put: 3. Smalltalk removeKey: #AtkG1. {Smalltalk globalNames size > 0. Smalltalk at: #AtkG2}'.
+
   '--- E. déjà refusé (garde-fous existants)' displayNl.
   attack value: 'E1 becomeForward: d''une classe'
     value: 'AtkA becomeForward: Object new'.
