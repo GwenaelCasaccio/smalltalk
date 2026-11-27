@@ -118,7 +118,7 @@ Object subclass: StFrame [
 ]
 
 StBytecodes subclass: StCompiler [
-  | frame binds theClass ivars failed message line errorLine isDoIt baseLine depth checking checkClassVars checkGlobals warnings curAsm view |
+  | frame binds theClass ivars failed message line errorLine isDoIt baseLine depth checking checkClassVars checkGlobals warnings curAsm view syms |
   MaxDepth := 1000.
   QuickSelf := -1. QuickGetter := -2. QuickSetter := -1000.
 
@@ -139,12 +139,15 @@ StBytecodes subclass: StCompiler [
   StCompiler class >> compileDoIt: aString in: aClass [ ^self compileDoIt: aString in: aClass view: nil ]
   "idem, noms libres résolus dans la vue (Array d'Associations à clé Symbol ; vats légers, étape 4) :
    absent = erreur de link, liaison partagée (l'Association de la globale) non affectable"
-  StCompiler class >> compileDoIt: aString in: aClass view: aView [
+  StCompiler class >> compileDoIt: aString in: aClass view: aView [ ^self compileDoIt: aString in: aClass view: aView symbols: nil ]
+  "idem, sélecteurs et littéraux symboles pris dans la table de symboles d'un vat (VatSymbols)"
+  StCompiler class >> compileDoIt: aString in: aClass view: aView symbols: aVatSymbols [
     | node c m err |
     node := [StParser parseDoIt: aString] on: StParseError do: [:e | err := StCompileError line: e line message: e messageText. nil].
     err isNil ifFalse: [^err].
     c := self new.
     c view: aView.
+    c symbols: aVatSymbols.
     m := c compileDoItTemporaries: node temporaries statements: node statements in: aClass.
     m isNil ifTrue: [^StCompileError line: c errorLine message: c errorMessage].
     m instVarAt: 9 put: aString.
@@ -278,6 +281,9 @@ StBytecodes subclass: StCompiler [
     ^self fail: 'undefined variable ' , aSymbol
   ]
   view: anArray [ view := anArray ]
+  symbols: aVatSymbols [ syms := aVatSymbols ]
+  "le symbole d'un sélecteur ou d'un littéral : celui du vat quand on compile pour lui"
+  sym: aSymbol [ ^syms isNil ifTrue: [aSymbol] ifFalse: [syms intern: aSymbol] ]
   viewFind: aSymbol [ view do: [:a | (self name: a key is: aSymbol) ifTrue: [^a]]. ^nil ]
   viewAssociation: aSymbol [
     | a |
@@ -317,6 +323,7 @@ StBytecodes subclass: StCompiler [
       ^a].
     v := aNode value.
     (v isString and: [v isSymbol not]) ifTrue: [^v copy].
+    v isSymbol ifTrue: [^self sym: v].
     ^v
   ]
 
@@ -353,9 +360,9 @@ StBytecodes subclass: StCompiler [
   emitSend: sel argc: argc sup: sup [
     | k |
     k := (sup or: [argc ~= 1]) ifTrue: [-1] ifFalse: [StAssembler arithIndexOf: sel].
-    sup ifTrue: [^self emit: SuperSend x: (self literal: sel) y: argc].
-    k >= 0 ifTrue: [^self emit: SendArith x: (self literal: sel) y: k].
-    ^self emit: Send x: (self literal: sel) y: argc
+    sup ifTrue: [^self emit: SuperSend x: (self literal: (self sym: sel)) y: argc].
+    k >= 0 ifTrue: [^self emit: SendArith x: (self literal: (self sym: sel)) y: k].
+    ^self emit: Send x: (self literal: (self sym: sel)) y: argc
   ]
   genSend: aNode [
     (self genInline: aNode) ifFalse: [self genSendTo: aNode receiver selector: aNode selector arguments: aNode arguments]
@@ -369,7 +376,7 @@ StBytecodes subclass: StCompiler [
     msgs doWithIndex: [:m :i |
       i < last ifTrue: [self emit: Dup].
       self genArguments: m arguments.
-      self emit: (sup ifTrue: [SuperSend] ifFalse: [Send]) x: (self literal: m selector) y: m arguments size.
+      self emit: (sup ifTrue: [SuperSend] ifFalse: [Send]) x: (self literal: (self sym: m selector)) y: m arguments size.
       i < last ifTrue: [self emit: Pop]]
   ]
   "{a. b} : Array basicNew: n puis basicAt:put:"

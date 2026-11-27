@@ -1,0 +1,148 @@
+; Table de symboles d'un vat léger (plan des vats légers, étape 4b).
+;
+; La recherche de méthode compare des adresses de symboles : un vat qui n'a pas le symbole global
+; d'un sélecteur ne peut pas envoyer ce message (ni le nommer). Une table (`VatSymbols`, que seul le
+; runtime crée et modifie : champs en lecture seule, ni basicNew ni copie) :
+;   [imports privates count]
+; - imports : Array des symboles globaux que le vat a reçus (sa vue : allow:), triés par octets ;
+; - privates : Array (capacité) des symboles privés du vat, count = nombre utilisé ; un symbole
+;   privé est un Symbol gelé hors de la table globale : même texte, autre objet.
+; Le vat d'un processus (champ `vat`, 46-sched) a sa table au champ 0 (forme de Vat fixée) :
+; `asSymbol` (prim 34) dans un processus d'un vat interne dans sa table ; la compilation contre une
+; vue (prim 140 à 4 arguments) fait de même pour les sélecteurs et les littéraux symboles.
+
+(define cls-vatsyms 0)
+(define (vatsyms-class)
+  (if (= cls-vatsyms 0) (set! cls-vatsyms (find-class "VatSymbols")))
+  cls-vatsyms)
+(define cls-vat 0)
+(define (vat-class)
+  (if (= cls-vat 0) (set! cls-vat (find-class "Vat")))
+  cls-vat)
+
+(define (vatsyms? o) (and (not (int? o)) (!= (vatsyms-class) 0) (= (oop-class o) (vatsyms-class))))
+(define (vat? o) (and (not (int? o)) (!= (vat-class) 0) (= (oop-class o) (vat-class))))
+
+; table du vat du processus actif, ou 0 (hôte, vat sans table)
+(define (active-vat-symbols)
+  (let ((v (proc-vat-of-active)))
+    (if (and (vat? v) (> (oop-size v) 0) (vatsyms? (oop-at v 0))) (oop-at v 0) 0)))
+
+; comparaison des octets du symbole o avec la chaîne s de n octets (ordre de String>><)
+(define (vsym-cmp o s n)
+  (let ((m (oop-size o)))
+    (let ((c (mem-cmp (+ o 24) s (min m n))))
+      (if (!= c 0) c (- m n)))))
+
+; symbole importé de ce nom, ou 0 (dichotomie)
+(define (vsym-import tb s n)
+  (let ((a (oop-at tb 0)) (lo 0) (hi 0) (found 0))
+    (set! hi (- (oop-size a) 1))
+    (while (and (not found) (<= lo hi))
+      (let ((mid (/ (+ lo hi) 2)))
+        (let ((c (vsym-cmp (oop-at a mid) s n)))
+          (cond ((= c 0) (set! found (oop-at a mid)))
+                ((< c 0) (set! lo (+ mid 1)))
+                (else (set! hi (- mid 1)))))))
+    found))
+
+; place à réserver (gc-ensure!) avant un vsym-intern de n octets
+(define (vsym-room tb n) (+ 128 n (* 8 (oop-size (oop-at tb 1)))))
+
+; le symbole du vat pour le texte s (chaîne C) : importé, sinon privé (créé au premier besoin) ;
+; la place doit être réservée (vsym-room)
+(define (vsym-intern tb s)
+  (let ((n (strlen s)))
+    (let ((imp (vsym-import tb s n)))
+      (if imp
+          imp
+          (let ((p (oop-at tb 1)) (k (int-val (oop-at tb 2))) (i 0) (found 0))
+            (while (and (not found) (< i k))
+              (if (= (vsym-cmp (oop-at p i) s n) 0) (set! found (oop-at p i)))
+              (set! i (+ i 1)))
+            (if found
+                found
+                (let ((o (oop-alloc cls-symbol fmt-bytes n)))
+                  (memcpy (+ o 24) s n)
+                  (freeze! o)
+                  (if (>= k (oop-size p))
+                      (let ((bigger (array-new (max 8 (* 2 (oop-size p))))) (j 0))
+                        (while (< j k)
+                          (oop-at-put! bigger j (oop-at p j))
+                          (set! j (+ j 1)))
+                        (oop-at-put! tb 1 bigger)
+                        (set! p bigger)))
+                  (oop-at-put! p k o)
+                  (oop-at-put! tb 2 (st-int (+ k 1)))
+                  o)))))))
+
+; symbole global (interné dans la table du système) ?
+(define (global-symbol? o)
+  (and (not (int? o)) (= (oop-class o) cls-symbol) (!= sym-table 0)
+       (let ((s (oop-cstr o)))
+         (and (= (strlen s) (oop-size o)) (hash-has sym-table s) (= (hash-get sym-table s) o)))))
+
+; nouvelle table : imports = copie triée et sans doublon de `a` (Array de symboles globaux), ou 0
+(define (vsym-new a)
+  (let ((ok (and (not (int? a)) (= (oop-class a) cls-array))) (i 0))
+    (if ok
+        (while (and ok (< i (oop-size a)))
+          (if (not (global-symbol? (oop-at a i))) (set! ok 0))
+          (set! i (+ i 1))))
+    (if (not ok)
+        0
+        (let ((n (oop-size a)) (imp 0) (k 0) (tb 0))
+          (set! imp (array-new n))
+          ; tri par insertion (une fois, au link), doublons sautés
+          (set! i 0)
+          (while (< i n)
+            (let ((x (oop-at a i)) (j k) (dup 0))
+              (let ((xs (oop-cstr x)) (xn (oop-size x)))
+                (while (and (> j 0) (> (vsym-cmp (oop-at imp (- j 1)) xs xn) 0))
+                  (set! j (- j 1)))
+                (if (and (> j 0) (= (oop-at imp (- j 1)) x)) (set! dup 1))
+                (if (not dup)
+                    (let ((m k))
+                      (while (> m j)
+                        (oop-at-put! imp m (oop-at imp (- m 1)))
+                        (set! m (- m 1)))
+                      (oop-at-put! imp j x)
+                      (set! k (+ k 1))))))
+            (set! i (+ i 1)))
+          (let ((imp2 (array-new k)) (j 0))
+            (while (< j k) (oop-at-put! imp2 j (oop-at imp j)) (set! j (+ j 1)))
+            (set! tb (oop-alloc (vatsyms-class) fmt-ptr (class-fixed (vatsyms-class))))
+            (oop-at-put! tb 0 imp2)
+            (oop-at-put! tb 1 (array-new 8))
+            (oop-at-put! tb 2 (st-int 0))
+            tb)))))
+
+; prims 310-312 (groupe de 47-reflect)
+(define (vsym-prim! n argc)
+  (let ((rcv (arg! argc 0)))
+    (cond
+      ((= n 310)
+       ; VatSymbols class>>primImports: anArray → nouvelle table (symboles globaux seulement)
+       (if (and (= rcv (vatsyms-class)) (>= (class-fixed rcv) 3) (not (int? (arg! argc 1)))
+                (= (oop-class (arg! argc 1)) cls-array))
+           (begin
+             (gc-ensure! (+ 1024 (* 24 (oop-size (arg! argc 1)))))
+             (let ((tb (vsym-new (arg! argc 1))))
+               (if (= tb 0) 0 (prim-return! argc tb))))
+           0))
+      ((= n 311)
+       ; VatSymbols>>primIntern: aString → le symbole du vat pour ce texte
+       (if (and (vatsyms? rcv) (bytes-obj? (arg! argc 1)))
+           (begin
+             (gc-ensure! (vsym-room rcv (oop-size (arg! argc 1))))
+             (let ((tb (arg! argc 0)))
+               (prim-return! argc (vsym-intern tb (oop-cstr (arg! argc 1))))))
+           0))
+      ((= n 312)
+       ; Vat>>primSetSymbols: aVatSymbols : une seule fois, depuis l'hôte
+       (let ((tb (arg! argc 1)))
+         (if (and (vat? rcv) (> (oop-size rcv) 0) (= (oop-at rcv 0) st-nil) (vatsyms? tb)
+                  (= (proc-vat-of-active) st-nil))
+             (begin (oop-at-put! rcv 0 tb) (prim-return! argc rcv))
+             0)))
+      (else prim-unknown))))

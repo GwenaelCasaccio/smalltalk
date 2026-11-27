@@ -1,7 +1,7 @@
 --- vue standard
 7
 4
-('a VatView (32 noms, liée)' #share #absent true )
+('a VatView (33 noms, liée)' #share #absent true )
 LinkError : line 1: link error: Smalltalk is not in the view
 LinkError : line 1: link error: Transcript is not in the view
 LinkError : line 1: link error: vvx is not in the view

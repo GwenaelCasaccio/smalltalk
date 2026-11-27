@@ -206,6 +206,12 @@
           (a a)
           (else (cg-fail! (link-msg "link error: " name " is not in the view")) st-nil))))
 
+; table de symboles du vat (24-vatsym) pendant une compilation contre sa vue, ou 0 : sélecteurs et
+; littéraux symboles y sont pris (un sélecteur non importé y devient un symbole privé). Les envois
+; que le générateur ajoute lui-même pour {…} (basicNew:, basicAt:put: à Array) restent globaux.
+(define cg-syms 0)
+(define (cg-sym s) (if (!= cg-syms 0) (vsym-intern cg-syms s) (st-symbol s)))
+
 ; affectation d'un nom de la vue : refusée pour une liaison partagée
 (define (view-store-check! name)
   (if (and (!= cg-view 0) (not (cvar-find name)))
@@ -239,7 +245,7 @@
       ((= k n-int)
        (if (fits-int? (node-a n)) (st-int (node-a n)) (begin (cg-fail! "integer too large") st-nil)))
       ((= k n-str) (st-string (node-a n)))
-      ((= k n-sym) (st-symbol (node-a n)))
+      ((= k n-sym) (cg-sym (node-a n)))
       ((= k n-char) (st-char (node-a n)))
       ((= k n-arr)
        (let ((v (node-a n)) (i 0))
@@ -301,9 +307,9 @@
 ; envoi de `sel` (chaîne) : SEND_ARITH pour les sélecteurs binaires à chemin rapide
 (define (emit-send! sel argc super)
   (let ((k (if (or super (!= argc 1)) -1 (arith-index sel))))
-    (cond (super (emit! op-super-send (lit! (st-symbol sel)) argc))
-          ((>= k 0) (emit! op-send-arith (lit! (st-symbol sel)) k))
-          (else (emit! op-send (lit! (st-symbol sel)) argc)))))
+    (cond (super (emit! op-super-send (lit! (cg-sym sel)) argc))
+          ((>= k 0) (emit! op-send-arith (lit! (cg-sym sel)) k))
+          (else (emit! op-send (lit! (cg-sym sel)) argc)))))
 
 (define (gen-send! n)
   (if (not (gen-inline! n))
@@ -317,7 +323,7 @@
         (let ((m (vec-get msgs i)))
           (if (< i (- (vec-len msgs) 1)) (emit! op-dup 0 0))
           (gen-args! (node-c m))
-          (emit! (if super op-super-send op-send) (lit! (st-symbol (node-b m))) (vec-len (node-c m)))
+          (emit! (if super op-super-send op-send) (lit! (cg-sym (node-b m))) (vec-len (node-c m)))
           (if (< i (- (vec-len msgs) 1)) (emit! op-pop 0 0)))
         (set! i (+ i 1))))))
 

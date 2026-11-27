@@ -502,17 +502,22 @@
       ((and (= n 140) (= st-compiler 1)) 0)
       ((= n 140)
        ; primCompile: source for: receveur (2 arguments) ou primCompile:for:view: (3 : noms libres
-       ; résolus dans la vue, Array d'Associations à clé Symbol)
-       (if (and (bytes-obj? (arg! argc 1)) (or (= argc 2) (and (= argc 3) (view-array? (arg! argc 3)))))
+       ; résolus dans la vue, Array d'Associations à clé Symbol), primCompile:for:view:symbols: (4 :
+       ; sélecteurs et littéraux symboles pris dans la table de symboles du vat)
+       (if (and (bytes-obj? (arg! argc 1))
+                (or (= argc 2) (and (= argc 3) (view-array? (arg! argc 3)))
+                    (and (= argc 4) (view-array? (arg! argc 3)) (vatsyms? (arg! argc 4)))))
            (begin
              (gc-ensure! (+ 65536 (* 64 (oop-size (arg! argc 1)))))
              (let ((e (parse-doit-source (oop-cstr (arg! argc 1)))))
                (if (= e 0)
                    (prim-return! argc (compile-error-array pe-line pe-msg))
                    (let ((m (begin
-                              (set! cg-view (if (= argc 3) (arg! argc 3) 0))
+                              (set! cg-view (if (>= argc 3) (arg! argc 3) 0))
+                              (set! cg-syms (if (= argc 4) (arg! argc 4) 0))
                               (let ((r (compile-doit-for! (value-class (arg! argc 2)) (node-a e) (node-b e))))
                                 (set! cg-view 0)
+                                (set! cg-syms 0)
                                 r))))
                      (if (= m 0)
                          (prim-return! argc (compile-error-array cg-err-line cg-msg))
@@ -770,6 +775,7 @@
            (prim-return! argc st-nil)
            (begin (gc-ensure! 256) (prim-return! argc (st-string vf-msg)))))
       ((and (>= n 303) (<= n 308)) (smirror-prim! n argc))
+      ((and (>= n 310) (<= n 312)) (vsym-prim! n argc))
       ((= n 302)
        ; Object>>isReadOnlyObject : gelé (méthode vérifiée et ses tableaux)
        (prim-return! argc (st-bool (frozen? rcv))))

@@ -37,7 +37,7 @@ Error subclass: PromiseTimeout [ ]
 Error subclass: VatGone [ description [ ^'vat gone (link closed)' ] ]
 
 Object subclass: Vat [
-  | queue process turns running errorHandler props name exports dead brokenWatchers view |
+  | symbols queue process turns running errorHandler props name exports dead brokenWatchers view |
   Local := nil.
   RemoteRefClass := nil.
   Vat class >> remoteRefClass: aClass [ RemoteRefClass := aClass ]
@@ -150,15 +150,20 @@ Object subclass: Vat [
     self isLight ifFalse: [^VatError signal: 'the VM vat has no view'].
     view isNil ifFalse: [^VatError signal: 'the vat already has a view'].
     aView linkFor: self.
-    view := aView
+    view := aView.
+    self primSetSymbols: (VatSymbols imports: aView importedSymbols)
   ]
+  "la table de symboles du vat (champ 0, lu par le runtime : asSymbol dans un de ses processus,
+   compilation contre sa vue) ; posée une fois par le runtime (prim 312), depuis l'hôte"
+  symbols [ ^symbols ]
+  primSetSymbols: aVatSymbols [ <primitive: 312> ^VatError signal: 'cannot set the symbols of this vat' ]
   "le texte (do-it) compilé contre la vue du vat, puis évalué dans un de ses tours : promesse de sa
    valeur. Un nom absent de la vue (ou une liaison partagée affectée) signale LinkError tout de
    suite, avant toute exécution."
   evaluate: aString [
     | m |
     self isLight ifFalse: [^VatError signal: 'evaluate: is for light vats'].
-    m := Compiler compile: aString for: nil view: self view bindings.
+    m := Compiler compile: aString for: nil view: self view bindings symbols: symbols.
     ^self run: [m valueWithReceiver: nil]
   ]
   "référence vers anObject, vu depuis un autre vat (anObject appartient à ce vat) ; la même à chaque fois"
@@ -510,18 +515,61 @@ Eval [ Vat local ]
  Transcript, ni fichiers). Limite (étapes suivantes) : les messages ne sont pas encore restreints — une
  classe partagée donne encore sa réflexion (table de symboles par vat : étape 4b)."
 Object subclass: VatView [
-  | entries bindings vat |
+  | entries bindings vat selectors |
   VatView class >> new [ ^self basicNew initView ]
   initView [ entries := OrderedCollection new ]
-  VatView class >> standard [ ^self new shareAll: self standardNames; yourself ]
+  VatView class >> standard [ ^self new shareAll: self standardNames; allowAll: self standardSelectors; yourself ]
   VatView class >> standardNames [
     ^#(#Object #Boolean #True #False #UndefinedObject #Magnitude #Number #Integer #SmallInteger
        #Character #String #Symbol #Collection #SequenceableCollection #ArrayedCollection #Array
        #OrderedCollection #SortedCollection #Dictionary #IdentityDictionary #Set #IdentitySet
        #Association #Interval #ReadStream #WriteStream #Exception #Error #ZeroDivide
-       #MessageNotUnderstood #Promise #PromiseResolver)
+       #MessageNotUnderstood #Promise #PromiseResolver #BlockClosure)
   ]
-  "--- manifeste (avant le link)"
+  "sélecteurs que toute vue importe : ceux que le générateur compile en ligne quand il le peut
+   (envoyés vraiment sinon) et ceux du chemin rapide de l'arithmétique"
+  VatView class >> baseSelectors [
+    ^#(#+ #- #< #> #<= #>= #= #~= #* #== #ifTrue: #ifFalse: #ifTrue:ifFalse: #ifFalse:ifTrue:
+       #and: #or: #whileTrue: #whileFalse: #whileTrue #whileFalse #repeat #to:do: #to:by:do:
+       #ifNil: #ifNotNil: #ifNil:ifNotNil: #ifNotNil:ifNil: #isNil #notNil #yourself)
+  ]
+  "protocole courant des classes de VatView standard (sans réflexion ni autorité)"
+  VatView class >> standardSelectors [
+    ^#(#~~ #hash #printString #printOn: #displayString #class #isString
+       #isSymbol #isNumber #isInteger #isCharacter #isArray #isKindOf: #isMemberOf: #respondsTo:
+       #copy #-> #error: #value #perform: #perform:with: #perform:with:with:
+       #perform:withArguments: #not #& #| #xor: 
+       #/ #// #\\ #rem: #quo: #abs #negated #min: #max: #between:and: #squared #even #odd #isZero
+       #sign #gcd: #lcm: #factorial #raisedTo: #printString: #printPaddedWith:to: #asString
+       #asCharacter #asInteger #to: #to:by: #timesRepeat: #bitAnd: #bitOr: #bitXor: #bitShift:
+       #isLetter #isDigit #isVowel #isUppercase #isLowercase #asUppercase #asLowercase #isSeparator
+       #asSymbol #size #isEmpty #notEmpty #do: #collect: #select: #reject: #detect: #detect:ifNone:
+       #inject:into: #includes: #anySatisfy: #allSatisfy: #count: #doWithIndex: #keysAndValuesDo:
+       #with:do: #reverse #reverseDo: #first #last #first: #last: #at: #at:put: #at:ifAbsent: #at:ifAbsentPut: #add: #addAll: #addFirst: #addLast:
+       #remove: #remove:ifAbsent: #removeFirst #removeLast #removeKey: #removeKey:ifAbsent:
+       #includesKey: #keys #values #keysDo: #associationsDo: #indexOf:
+       #copyFrom:to: #, #asArray #asOrderedCollection #asSet #asSortedCollection
+       #asSortedCollection: #sort #sort: #key #value: #key:value: #new #new: #with: #with:with:
+       #with:with:with: #max #min #asNumber #startsWith: #endsWith:
+       #trimSeparators #splitLines #lines #on: #nextPutAll: #nextPut: #print: #contents #next
+       #atEnd #upToEnd #skip: #peek #cr #space #tab #value:value: #value:value:value:
+       #valueWithArguments: #numArgs #on:do: #ensure: #ifCurtailed: #signal #signal: #messageText
+       #return: #retry #resume: #pass #description #then: #catch: #then:catch: #whenResolved:
+       #reason #isResolved #isPending #isFulfilled #isBroken #eventual #all:)
+  ]
+  "--- manifeste (avant le link)
+   sélecteurs que le code du vat peut envoyer (en plus de baseSelectors) : un autre sélecteur, ou un
+   symbole que le vat fabrique (asSymbol), y est un symbole privé, que rien du système ne comprend"
+  allow: aSymbol [
+    self checkOpen.
+    aSymbol isSymbol ifFalse: [^VatError signal: 'a selector must be a Symbol'].
+    selectors isNil ifTrue: [selectors := OrderedCollection new].
+    (selectors includes: aSymbol) ifFalse: [selectors add: aSymbol]
+  ]
+  allowAll: aCollection [ aCollection do: [:sel | self allow: sel] ]
+  allowedSelectors [ ^selectors isNil ifTrue: [#()] ifFalse: [selectors asArray] ]
+  "symboles globaux importés au link : la base, puis ceux permis"
+  importedSymbols [ ^self class baseSelectors , self allowedSelectors ]
   share: aSymbol [ ^self note: #share name: aSymbol value: nil ]
   shareAll: names [ names do: [:n | self share: n] ]
   define: aSymbol [ ^self note: #private name: aSymbol value: nil ]

@@ -61,7 +61,14 @@
        (if (bytes-obj? rcv)
            (begin
              (gc-ensure! (+ 64 (oop-size rcv)))
-             (prim-return! argc (st-symbol (oop-cstr (arg! argc 0)))))
+             ; dans un processus d'un vat qui a sa table : le symbole du vat (24-vatsym)
+             (let ((tb (active-vat-symbols)))
+               (if (= tb 0)
+                   (prim-return! argc (st-symbol (oop-cstr (arg! argc 0))))
+                   (begin
+                     (gc-ensure! (vsym-room tb (oop-size (arg! argc 0))))
+                     (set! tb (active-vat-symbols))
+                     (prim-return! argc (vsym-intern tb (oop-cstr (arg! argc 0))))))))
            0))
       ((= n 35)
        (if (bytes-obj? rcv)
@@ -88,7 +95,8 @@
        ; pas de sous-classe de Context ni de Process : leurs instances ne naissent que du runtime
        (if (and (smirror-ok? argc 2 rcv) (class-obj? rcv) (bytes-obj? (arg! argc 1))
                 (not (vf-inherits? rcv cls-context)) (not (vf-inherits? rcv (process-class)))
-                (not (and (!= (smirror-class) 0) (vf-inherits? rcv (smirror-class)))))
+                (not (and (!= (smirror-class) 0) (vf-inherits? rcv (smirror-class))))
+                (not (and (!= (vatsyms-class) 0) (vf-inherits? rcv (vatsyms-class)))))
            (begin
              (gc-ensure! 4096)
              (let ((name (oop-cstr (arg! argc 1))) (super (arg! argc 0)))

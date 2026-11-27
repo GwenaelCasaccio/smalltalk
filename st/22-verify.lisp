@@ -78,6 +78,8 @@
         ((vf-inherits? c cls-character) 5)
         ((vf-inherits? c (process-class)) 6)
         ((and (!= (smirror-class) 0) (vf-inherits? c (smirror-class))) 7)
+        ((and (!= (vatsyms-class) 0) (vf-inherits? c (vatsyms-class))) 7)
+        ((and (!= (vat-class) 0) (vf-inherits? c (vat-class))) 8)
         (else 0)))
 ; champ i (à partir de 0) en lecture seule pour ce genre : écriture par STORE_IVAR (ou un setter
 ; rapide) refusée
@@ -89,6 +91,7 @@
         ((= kind 4) (< i 3))
         ((= kind 5) (< i 1))
         ((= kind 7) 1)
+        ((= kind 8) (= i 0))
         (else (or (and (< i 8) (!= i 3)) (= i 11)))))
 
 ; Champ nommé i (à partir de 0) de l'objet o que le runtime lit à sa place fixe sans le vérifier :
@@ -112,7 +115,7 @@
 ; primRestart d'un Context basicNew bouclait sans fin, la copie d'un processus reprenait sa pile)
 ; (sous-classes de Context et de Process refusées par la prim 74 : test exact, basicNew est chaud)
 (define (runtime-made-class? c)
-  (and (not (int? c)) (or (= (oop-class c) cls-metaclass) (= c cls-context) (= c cls-symbol) (= c (process-class)) (= c cls-smirror))))
+  (and (not (int? c)) (or (= (oop-class c) cls-metaclass) (= c cls-context) (= c cls-symbol) (= c (process-class)) (= c cls-smirror) (= c (vatsyms-class)))))
 (define (runtime-made? o) (and (not (int? o)) (or (class-obj? o) (runtime-made-class? (oop-class o)))))
 
 ; Forme fixée par le runtime (point 4) : classes dont le runtime lit les instances à des places
@@ -130,7 +133,8 @@
            (vf-inherits? cls-character c) (vf-inherits? cls-class c) (vf-inherits? cls-metaclass c)
            (and (> (class-fixed c) 0)
                 (or (= c (process-class)) (= c (find-class "Semaphore")) (= c (find-class "Message"))
-                    (= c (find-class "Screen")) (= c (find-class "Rect")) (= c (smirror-class)))))))
+                    (= c (find-class "Screen")) (= c (find-class "Rect")) (= c (smirror-class))
+                    (= c (vatsyms-class)) (= c (vat-class)))))))
 
 ; tableau d'objets (Array) ou nil
 (define (vf-array-or-nil? o) (or (= o st-nil) (and (not (int? o)) (= (oop-class o) cls-array))))

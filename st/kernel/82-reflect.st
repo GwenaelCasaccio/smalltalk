@@ -225,6 +225,27 @@ Object subclass: Compiler [
     r := StCompiler compileDoIt: aString in: anObject class view: aView.
     ^r isCompileError ifTrue: [{r line. r messageText}] ifFalse: [r]
   ]
+  "idem, sélecteurs et littéraux symboles pris dans la table de symboles du vat (VatSymbols) : un
+   sélecteur qu'il n'a pas reçu y devient un symbole privé (le message ne trouvera aucune méthode du
+   système)"
+  Compiler class >> primCompile: aString for: anObject view: aView symbols: aVatSymbols [
+    <primitive: 140>
+    | r |
+    (aString isString and: [(self isView: aView) and: [aVatSymbols class == VatSymbols]])
+      ifFalse: [^self error: 'primCompile:for:view:symbols: needs a String, an Array of Associations and a VatSymbols'].
+    (self useSmalltalkFor: aString) ifFalse: [^self error: 'cannot compile'].
+    r := StCompiler compileDoIt: aString in: anObject class view: aView symbols: aVatSymbols.
+    ^r isCompileError ifTrue: [{r line. r messageText}] ifFalse: [r]
+  ]
+  Compiler class >> compile: aString for: anObject view: aView symbols: aVatSymbols [
+    ^self check: (self primCompile: aString for: anObject view: aView symbols: aVatSymbols)
+  ]
+  Compiler class >> check: r [
+    (r isKindOf: CompiledMethod) ifTrue: [^r].
+    ^((r at: 2) startsWith: 'link error: ')
+      ifTrue: [LinkError new line: (r at: 1); signal: (r at: 2)]
+      ifFalse: [CompileError new line: (r at: 1); signal: (r at: 2)]
+  ]
   Compiler class >> isView: aView [
     aView class == Array ifFalse: [^false].
     ^aView allSatisfy: [:a | a class == Association and: [a key class == Symbol]]
@@ -232,12 +253,7 @@ Object subclass: Compiler [
   "CompiledMethod, ou signale LinkError (nom absent de la vue, liaison partagée affectée) ou
    CompileError"
   Compiler class >> compile: aString for: anObject view: aView [
-    | r |
-    r := self primCompile: aString for: anObject view: aView.
-    (r isKindOf: CompiledMethod) ifTrue: [^r].
-    ^((r at: 2) startsWith: 'link error: ')
-      ifTrue: [LinkError new line: (r at: 1); signal: (r at: 2)]
-      ifFalse: [CompileError new line: (r at: 1); signal: (r at: 2)]
+    ^self check: (self primCompile: aString for: anObject view: aView)
   ]
   Compiler class >> evaluate: aString [ ^self evaluate: aString for: nil ]
 ]

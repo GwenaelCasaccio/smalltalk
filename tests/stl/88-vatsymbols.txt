@@ -1,0 +1,52 @@
+--- vue standard
+(1 2 3 )
+6
+'11'
+true
+false
+#subclass:
+true
+BrokenPromise : broken promise: 'doesNotUnderstand: subclass:'
+BrokenPromise : broken promise: 'doesNotUnderstand: subclass:'
+BrokenPromise : broken promise: 'doesNotUnderstand: subclass:'
+BrokenPromise : broken promise: 'doesNotUnderstand: instVarAt:'
+BrokenPromise : broken promise: 'doesNotUnderstand: compile:'
+false
+true
+--- un processus du vat interne dans sa table, même pour du code de l'hôte
+false
+true
+true
+true
+--- la table
+(VatSymbols true false true )
+('VsEvil' 'compile:' 'instVarAt:' 'subclass:' 'zztop' )
+true
+true
+--- vue minimale
+121
+BrokenPromise : broken promise: 'doesNotUnderstand: printString'
+BrokenPromise : broken promise: 'doesNotUnderstand: value:'
+true
+--- infalsifiable
+Error : cannot instantiate
+Error : cannot instantiate
+ModificationForbidden : runtime field 1 of VatSymbols (read-only)
+true
+ModificationForbidden : runtime field 1 of Vat (read-only)
+VatError : cannot set the symbols of this vat
+Error : VatSymbols imports: needs an Array of global symbols
+Error : VatSymbols imports: needs an Array of global symbols
+(#a #b #c )
+Error : cannot create subclass
+Error : cannot add instance variables
+Error : cannot add instance variables
+--- liste standard relue : chaque sélecteur est compris par une classe partagée
+OrderedCollection ()
+--- les deux compilateurs
+true
+true
+true
+true
+true
+Error : primCompile:for:view:symbols: needs a String, an Array of Associations and a VatSymbols

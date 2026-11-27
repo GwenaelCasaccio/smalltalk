@@ -359,3 +359,22 @@ Behavior extend [
 ]
 
 Eval [ StructureMirror takeSystem ]
+
+"Table de symboles d'un vat léger (vats légers, étape 4b ; st/24-vatsym.lisp) : les symboles globaux
+ que le vat a reçus (imports, triés) et ses symboles privés (même texte qu'un symbole global, autre
+ objet : un message dont le sélecteur est privé ne trouve aucune méthode du système). Seul le runtime
+ la crée et la modifie (ni basicNew, ni copie, champs en lecture seule)."
+Object subclass: VatSymbols [
+  | imports privates count |
+  "nouvelle table qui importe ces symboles globaux (prim 310)"
+  VatSymbols class >> imports: anArray [ <primitive: 310> ^self error: 'VatSymbols imports: needs an Array of global symbols' ]
+  "le symbole de ce texte pour le vat : importé, sinon privé (créé au premier besoin ; prim 311)"
+  intern: aString [ <primitive: 311> ^self error: 'VatSymbols intern: needs a String' ]
+  imports [ ^imports copy ]
+  privates [ ^privates copyFrom: 1 to: count ]
+  isImported: aSymbol [ ^imports anySatisfy: [:s | s == aSymbol] ]
+  printOn: aStream [
+    aStream nextPutAll: 'a VatSymbols ('; print: imports size; nextPutAll: ' importés, ';
+      print: count; nextPutAll: ' privés)'
+  ]
+]
