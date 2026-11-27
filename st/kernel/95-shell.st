@@ -458,6 +458,8 @@ Object subclass: Shell [
       'Commandes : :help :quit :clear :history :keys :gui (bureau plein écran) :load fichier.st'
       'Pipes : valeur ==> message ==> message (ex. cat file: ''app.log'' ==> grep: ''error'' ==> count) ;'
       '  étapes : grep: grepFixed: where: each: sortBy: first: last: count text exec: writeTo: appendTo:'
+      '    head: tail: wc sortLines (sortLines: #(#reverse #numeric #ignoreCase #unique))'
+      'Texte : wc file: · head file: (lines: n) · tail file: (lines: n) · sort file: (options: …) ; wc help…'
       'Fichiers : les noms affichés (ls, find, grep) sont des liens file:// que le terminal sait ouvrir'
       '  (ST_HYPERLINKS=0 pour les couper) ; open file: chemin ouvre avec l''application du système (xdg-open, open)'
       '  Au bureau (:gui) : clic sur une entrée = menu d''actions, double-clic = ouvrir, Ctrl-↑ = au clavier'

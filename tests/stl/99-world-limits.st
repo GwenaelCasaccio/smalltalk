@@ -86,7 +86,7 @@ Eval [
   big resetFromTemplate.
   (big evaluate: 'Smalltalk includesKey: #Trace') printNl.
   "un monde tué se remet à zéro"
-  big lispQuota: 100000.
+  big lispQuota: 1000000.
   [big evaluate: '1 to: 100000 do: [:i | (''k'' , i printString) asSymbol]' budget: nil] on: WorldError do: [:e | nil].
   big isDead printNl.
   big resetFromTemplate.

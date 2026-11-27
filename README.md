@@ -109,6 +109,10 @@ cd to: 'src'
 grep grep: 'TODO' inAll: '.'
 cat file: 'app.log' ==> grep: 'error' ==> count
 ls ==> where: [:f | f size > 1000] ==> sortBy: [:f | f size] ==> last: 5
+wc file: 'notes.txt'             "lignes, mots, caractères (wc matching: '*.st' : avec le total)"
+head file: 'app.log' lines: 20   "tail file: … aussi ; un gros fichier n'est pas lu en entier"
+sort file: 'noms.txt' options: #(#ignoreCase #unique)
+cat file: 'app.log' ==> grep: 'error' ==> sortLines ==> tail: 5
 run line: 'git status'
 run background: 'make'          "→ un Job"
 (Delay forSeconds: 5) wait &    "ligne finie par & : en arrière-plan"
