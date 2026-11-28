@@ -37,6 +37,14 @@
     (if (= (<< w 1) 0)
         (| (<< rot 3) 2)
         (| (<< (| (<< (- (>>> rot 53) 896) 53) (& rot float-low-mask)) 3) 2))))
+; bits IEEE -> flottant Smalltalk sans collecte (littéraux du compilateur : la place est déjà là,
+; comme pour les chaînes) : immédiat si possible, sinon un BoxedFloat64
+(define (float-obj w)
+  (if (float-imm-ok? w)
+      (float-imm w)
+      (let ((b (new-sized cls-boxedfloat 1)))
+        (store (+ b 24) w)
+        b)))
 ; valeur immédiate -> bits IEEE
 (define (float-imm-bits v)
   (let ((r (>>> v 3)))

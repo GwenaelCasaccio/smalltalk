@@ -26,6 +26,7 @@
 (define t-bang 21)
 (define t-hashbrack 22)
 (define t-error 23)
+(define t-float 24)   ; tok-val = bits IEEE du double (plan des nombres, étape 4)
 
 (define lx-src 0)
 (define lx-pos 0)
@@ -132,7 +133,7 @@
   (set! tok-kind kind)
   (set! tok-text text)
   (set! lx-operand
-    (if (or (= kind t-ident) (= kind t-int) (= kind t-string) (= kind t-symbol) (= kind t-char)
+    (if (or (= kind t-ident) (= kind t-int) (= kind t-float) (= kind t-string) (= kind t-symbol) (= kind t-char)
             (= kind t-rpar) (= kind t-rbrack) (= kind t-rbrace))
         1
         0))
@@ -166,6 +167,28 @@
           (set! v (+ (* v 10) (- (lx-char) 48)))
           (set! bad 1))
       (lx-advance!))
+    (if (and (= (lx-char) 46) (digit? (lx-char-at 1)))
+        (lx-float!)
+        (lx-integer-rest! v neg bad msg))))
+
+; flottant : chiffres `.` chiffres, puis exposant facultatif `e` [`-`] chiffres (`3.14`, `-2.5e-3`,
+; `1.0e16`) ; lx-pos est sur le point ; le texte du jeton (signe compris, depuis tok-start) est lu
+; par la VM (`text->float`) : l'arrondi est celui de Rust, le même que pour `Float readFrom:`.
+; Au-delà des doubles : infini. Comme pour un entier, une lettre qui suit commence un autre jeton.
+(define (lx-float!)
+  (lx-advance!)
+  (while (digit? (lx-char)) (lx-advance!))
+  (if (and (= (lx-char) 101)
+           (or (digit? (lx-char-at 1)) (and (= (lx-char-at 1) 45) (digit? (lx-char-at 2)))))
+      (begin
+        (lx-advance!)
+        (if (= (lx-char) 45) (lx-advance!))
+        (while (digit? (lx-char)) (lx-advance!))))
+  (set! tok-val (text->float (+ lx-src tok-start) (- lx-pos tok-start)))
+  (lx-token! t-float 0))
+
+(define (lx-integer-rest! v neg bad msg)
+  (let ((radix 10))
     (if (and (= (lx-char) 114) (<= v 36) (>= v 2) (not bad))
         (begin
           (set! radix v)

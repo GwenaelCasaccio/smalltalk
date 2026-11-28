@@ -24,6 +24,7 @@
 (define n-class 17)   ; a = nom de la superclasse (ou 0), b = nom, c = éléments, d = 0 définition / 1 extend / 2 class extend, e = catégorie (<category: '…'> du corps, chaîne C) ou 0
 (define n-eval 18)    ; a = temporaires, b = instructions
 (define n-doit 19)    ; a = expression
+(define n-float 20)   ; a = bits IEEE du double
 
 (define pe-failed 0)
 (define pe-msg 0)
@@ -232,6 +233,7 @@
     (cond
       ((= k t-ident) (let ((n (mk n-var tok-text 0 0))) (adv!) n))
       ((= k t-int) (let ((n (mk n-int tok-val 0 0))) (adv!) n))
+      ((= k t-float) (let ((n (mk n-float tok-val 0 0))) (adv!) n))
       ((= k t-string) (let ((n (mk n-str tok-text 0 0))) (adv!) n))
       ((= k t-symbol) (let ((n (mk n-sym tok-text 0 0))) (adv!) n))
       ((= k t-char) (let ((n (mk n-char tok-val 0 0))) (adv!) n))
@@ -267,6 +269,7 @@
       (set! k tok-kind)
       (cond
         ((= k t-int) (vec-push! items (mk n-int tok-val 0 0)) (adv!))
+        ((= k t-float) (vec-push! items (mk n-float tok-val 0 0)) (adv!))
         ((= k t-string) (vec-push! items (mk n-str tok-text 0 0)) (adv!))
         ((= k t-char) (vec-push! items (mk n-char tok-val 0 0)) (adv!))
         ((= k t-keyword)
@@ -280,7 +283,7 @@
         ; `#(1 -1)` : après un élément, le lexer lit `-` comme opérateur ; collé à un chiffre, c'est un signe
         ((and (= k t-binary) (= tok-text s-minus) (= lx-pos (+ tok-start 1)) (digit? (lx-char)))
          (adv!)
-         (vec-push! items (mk n-int (- 0 tok-val) 0 0))
+         (vec-push! items (if (= tok-kind t-float) (mk n-float (fneg tok-val) 0 0) (mk n-int (- 0 tok-val) 0 0)))
          (adv!))
         ((or (= k t-symbol) (= k t-binary))
          (vec-push! items (mk n-sym tok-text 0 0)) (adv!))
@@ -624,6 +627,7 @@
   (let ((k (node-kind n)))
     (cond
       ((= k n-int) (sb-int! b (node-a n)))
+      ((= k n-float) (let ((len (fl-text! (node-a n)))) (sb-putn! b (+ fl-buf 8) len)))
       ((= k n-str) (sb-putc! b 39) (sb-puts! b (node-a n)) (sb-putc! b 39))
       ((= k n-sym) (sb-putc! b 35) (sb-puts! b (node-a n)))
       ((= k n-char) (sb-putc! b 36) (sb-putc! b (node-a n)))

@@ -261,7 +261,7 @@ Object subclass: Highlighter [
       (self isWordByte: b)
         ifTrue: [j := j + 1]
         ifFalse: [
-          (b = 46 and: [j + 1 < n and: [self isDigit: (s at: j + 2) value]])
+          ((b = 46 or: [b = 45 and: [(s at: j) value = 101]]) and: [j + 1 < n and: [self isDigit: (s at: j + 2) value]])
             ifTrue: [j := j + 1] ifFalse: [go := false]]].
     ^j
   ]

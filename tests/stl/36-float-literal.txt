@@ -1,0 +1,21 @@
+--- jetons
+true
+(#float->-0.0025 #int->1 #dot->0 #eof->0 )
+--- arbres
+true
+(doit (:= x (, #( 1.5 -2.25 ) { -0.0 1.0e16 })))
+--- méthodes
+true
+--- valeurs
+(0.5 1.5e300 -0.0025 (1.5 -2.25 3 1.0e16 #x ) 6.75 )
+(SmallFloat64 BoxedFloat64 BoxedFloat64 true true )
+(3.14 0.30000000000000004 -0.0 10.0 3.5 1.0e16 1.2345678901234568e29 )
+(true true SmallFloat64 '1.25' )
+(1 2.5 )
+--- relecture
+true
+x := -0.0025 + #(1.0e16 -0.5) size - -1.5 max: 0.25.
+true
+--- coloration
+('2.5e-3' '1.0' )
+('2.5e-3' '1.0' )

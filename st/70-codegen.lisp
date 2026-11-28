@@ -252,6 +252,7 @@
       ((= k n-str) (st-string (node-a n)))
       ((= k n-sym) (cg-sym (node-a n)))
       ((= k n-char) (st-char (node-a n)))
+      ((= k n-float) (float-obj (node-a n)))
       ((= k n-arr)
        (let ((v (node-a n)) (i 0))
          (let ((arr (array-new (vec-len v))))
@@ -284,7 +285,7 @@
   (let ((k (node-kind n)))
     (set! cg-line (node-line n))
     (cond
-      ((or (= k n-int) (= k n-str) (= k n-sym) (= k n-char) (= k n-arr) (= k n-bytes))
+      ((or (= k n-int) (= k n-float) (= k n-str) (= k n-sym) (= k n-char) (= k n-arr) (= k n-bytes))
        (emit-lit! (literal-of n)))
       ((= k n-var) (gen-var! (node-a n)))
       ((= k n-assign) (gen-expr! (node-b n)) (gen-store! (node-a n)))

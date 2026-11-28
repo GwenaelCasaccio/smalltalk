@@ -278,6 +278,8 @@
       (let ((b (hl-at s (+ j 1))))
         (cond ((hl-word? b) (set! j (+ j 1)))
               ((and (= b 46) (< (+ j 1) n) (hl-digit? (hl-at s (+ j 2)))) (set! j (+ j 1)))
+              ; exposant négatif d'un flottant : 2.5e-3
+              ((and (= b 45) (= (hl-at s j) 101) (< (+ j 1) n) (hl-digit? (hl-at s (+ j 2)))) (set! j (+ j 1)))
               (else (set! go 0)))))
     j))
 

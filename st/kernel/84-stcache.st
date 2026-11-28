@@ -100,6 +100,7 @@ Object subclass: StCache [
     (x isNil or: [x == true or: [x == false or: [x isSymbol or: [x isInteger]]]]) ifTrue: [^x].
     x class == String ifTrue: [^x].
     (x isKindOf: Character) ifTrue: [^{#c. x value}].
+    x isFloat ifTrue: [^{#f. x primPrintString}].
     x class == Array ifTrue: [^{#a} , (x collect: [:e | self encodeLiteral: e])].
     x class == ByteArray ifTrue: [
       s := String new: x size.
@@ -143,6 +144,7 @@ Object subclass: StCache [
     (x isKindOf: Array) ifFalse: [^x].
     tag := x first.
     tag == #c ifTrue: [^Character value: (x at: 2)].
+    tag == #f ifTrue: [^Float readFrom: (x at: 2)].
     tag == #a ifTrue: [^((x copyFrom: 2 to: x size) collect: [:e | self decodeLiteral: e compiler: comp target: target doIt: aBoolean]) asArray].
     tag == #b ifTrue: [
       s := x at: 2. b := ByteArray new: s size.

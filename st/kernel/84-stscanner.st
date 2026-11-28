@@ -3,10 +3,10 @@
  qui sert d'oracle : StScanner class>>lispTokensOf:). Un seul jeton courant (kind text value
  line start), avancé par next. Positions en octets à partir de 0 (comme le Lisp) ; la fin du texte
  est sa taille ou son premier octet nul.
- Genres : #ident #keyword #binary #int #string #symbol #char #assign #caret #dot #semi #lpar #rpar
+ Genres : #ident #keyword #binary #int #float #string #symbol #char #assign #caret #dot #semi #lpar #rpar
  #lbrack #rbrack #lbrace #rbrace #colon #bar #hashpar #bang #hashbrack #error #eof ; text = Symbol
  (identifiant, mot-clé avec son « : », opérateur, symbole), String (chaîne ; message d'une
- erreur) ou nil ; value = entier (#int) ou code de l'octet (#char).
+ erreur) ou nil ; value = entier (#int), Float (#float) ou code de l'octet (#char).
  Vitesse : le Smalltalk est interprété deux fois (quelques µs par envoi) ; les boucles sur les
  octets passent par des primitives génériques de String (primSpan:mask:from:to:,
  primCount:from:to:, primSymbolFrom:to:, indexOfSubstring:startingAt:), chacune avec son repli
@@ -19,9 +19,9 @@ Object subclass: StScanner [
   Dispatch := nil.
   "genres des jetons d'un seul caractère de ponctuation"
   Punct := nil.
-  "genres dans l'ordre des numéros du lexer Lisp (t-eof 0 … t-error 23)"
+  "genres dans l'ordre des numéros du lexer Lisp (t-eof 0 … t-error 23, t-float 24)"
   LispKinds := #(#eof #ident #keyword #binary #int #string #symbol #char #assign #caret #dot #semi
-    #lpar #rpar #lbrack #rbrack #lbrace #rbrace #colon #bar #hashpar #bang #hashbrack #error).
+    #lpar #rpar #lbrack #rbrack #lbrace #rbrace #colon #bar #hashpar #bang #hashbrack #error #float).
   MaxInt := 4611686018427387903.
   Quote := String with: $'.
   DoubleQuote := String with: $".
@@ -225,6 +225,7 @@ Object subclass: StScanner [
         ifTrue: [w := neg ifTrue: [w * 10 - d] ifFalse: [w * 10 + d]]
         ifFalse: [bad := true].
       pos := pos + 1].
+    (c = 46 and: [StScanner isDigit: (self charAt: 1)]) ifTrue: [^self float].
     (c = 114 and: [w abs <= 36 and: [w abs >= 2 and: [bad not]]]) ifTrue: [
       radix := w abs. w := 0.
       pos := pos + 1.
@@ -241,6 +242,19 @@ Object subclass: StScanner [
       ^self fail: msg].
     value := w.
     ^self operand: #int text: nil
+  ]
+  "flottant (pos sur le point) : chiffres, puis exposant facultatif e [-] chiffres ; le texte du
+   jeton, signe compris, est lu par Float readFrom: (comme text->float du lexer Lisp)"
+  float [
+    pos := pos + 1.
+    [StScanner isDigit: self char] whileTrue: [pos := pos + 1].
+    (self char = 101 and: [(StScanner isDigit: (self charAt: 1))
+        or: [(self charAt: 1) = 45 and: [StScanner isDigit: (self charAt: 2)]]]) ifTrue: [
+      pos := pos + 1.
+      self char = 45 ifTrue: [pos := pos + 1].
+      [StScanner isDigit: self char] whileTrue: [pos := pos + 1]].
+    value := Float readFrom: (source copyFrom: tokStart + 1 to: pos).
+    ^self operand: #float text: nil
   ]
   "le chiffre d tient-il après w (même borne que le Lisp : |w| * radix + d <= 2^62 - 1, ou 2^62
    pour un négatif), sans calculer de valeur hors des SmallIntegers"
