@@ -3,10 +3,10 @@
  qui sert d'oracle : StScanner class>>lispTokensOf:). Un seul jeton courant (kind text value
  line start), avancé par next. Positions en octets à partir de 0 (comme le Lisp) ; la fin du texte
  est sa taille ou son premier octet nul.
- Genres : #ident #keyword #binary #int #float #string #symbol #char #assign #caret #dot #semi #lpar #rpar
+ Genres : #ident #keyword #binary #int #large #float #string #symbol #char #assign #caret #dot #semi #lpar #rpar
  #lbrack #rbrack #lbrace #rbrace #colon #bar #hashpar #bang #hashbrack #error #eof ; text = Symbol
  (identifiant, mot-clé avec son « : », opérateur, symbole), String (chaîne ; message d'une
- erreur) ou nil ; value = entier (#int), Float (#float) ou code de l'octet (#char).
+ erreur) ou nil ; value = entier (#int : SmallInteger, #large : grand entier), Float (#float) ou code de l'octet (#char).
  Vitesse : le Smalltalk est interprété deux fois (quelques µs par envoi) ; les boucles sur les
  octets passent par des primitives génériques de String (primSpan:mask:from:to:,
  primCount:from:to:, primSymbolFrom:to:, indexOfSubstring:startingAt:), chacune avec son repli
@@ -19,10 +19,10 @@ Object subclass: StScanner [
   Dispatch := nil.
   "genres des jetons d'un seul caractère de ponctuation"
   Punct := nil.
-  "genres dans l'ordre des numéros du lexer Lisp (t-eof 0 … t-error 23, t-float 24)"
+  "genres dans l'ordre des numéros du lexer Lisp (t-eof 0 … t-error 23, t-float 24, t-large 25)"
   LispKinds := #(#eof #ident #keyword #binary #int #string #symbol #char #assign #caret #dot #semi
-    #lpar #rpar #lbrack #rbrack #lbrace #rbrace #colon #bar #hashpar #bang #hashbrack #error #float).
-  MaxInt := 4611686018427387903.
+    #lpar #rpar #lbrack #rbrack #lbrace #rbrace #colon #bar #hashpar #bang #hashbrack #error #float #large).
+  MaxExponent := 10000.
   Quote := String with: $'.
   DoubleQuote := String with: $".
 
@@ -215,33 +215,40 @@ Object subclass: StScanner [
   ]
 
   "entier décimal ou en base Nr (2 <= N <= 36 ; -16rFF, 16r-FF) ; negative : un « - » a été lu.
-   La valeur est accumulée avec son signe (w) : -2^62 tient, 2^62 non."
+   Décimal suivi de e et de chiffres : exposant (1e10, au plus MaxExponent). La valeur est
+   accumulée avec son signe (w) ; au-delà des SmallIntegers, un grand entier (#large)."
   number: negative [
-    | w radix bad msg neg d c |
-    w := 0. radix := 10. bad := false. msg := 'number too large'. neg := negative.
+    | w radix bad msg neg d c k |
+    w := 0. radix := 10. bad := false. msg := 'invalid digit for radix'. neg := negative.
     [(c := self char) >= 48 and: [c <= 57]] whileTrue: [
       d := c - 48.
-      (self fits: w digit: d radix: 10 negative: neg)
-        ifTrue: [w := neg ifTrue: [w * 10 - d] ifFalse: [w * 10 + d]]
-        ifFalse: [bad := true].
+      w := neg ifTrue: [w * 10 - d] ifFalse: [w * 10 + d].
       pos := pos + 1].
     (c = 46 and: [StScanner isDigit: (self charAt: 1)]) ifTrue: [^self float].
-    (c = 114 and: [w abs <= 36 and: [w abs >= 2 and: [bad not]]]) ifTrue: [
+    (c = 101 and: [StScanner isDigit: (self charAt: 1)]) ifTrue: [
+      pos := pos + 1. k := 0.
+      [StScanner isDigit: self char] whileTrue: [
+        k <= MaxExponent ifTrue: [k := k * 10 + (self char - 48)].
+        pos := pos + 1].
+      k > MaxExponent ifTrue: [^self fail: 'exponent too large'].
+      ^self integer: w * (10 raisedTo: k)].
+    (c = 114 and: [w abs <= 36 and: [w abs >= 2]]) ifTrue: [
       radix := w abs. w := 0.
       pos := pos + 1.
       (self char = 45 and: [neg not]) ifTrue: [neg := true. pos := pos + 1].
-      (self class digitValue: self char) >= radix ifTrue: [bad := true. msg := 'invalid digit for radix'].
+      (self class digitValue: self char) >= radix ifTrue: [bad := true].
       [(d := self class digitValue: self char) < radix] whileTrue: [
-        (self fits: w digit: d radix: radix negative: neg)
-          ifTrue: [w := neg ifTrue: [w * radix - d] ifFalse: [w * radix + d]]
-          ifFalse: [bad := true].
+        w := neg ifTrue: [w * radix - d] ifFalse: [w * radix + d].
         pos := pos + 1].
-      (bad not and: [((Classes at: self char + 1) bitAnd: 1) = 1]) ifTrue: [bad := true. msg := 'invalid digit for radix']].
+      (bad not and: [((Classes at: self char + 1) bitAnd: 1) = 1]) ifTrue: [bad := true]].
     bad ifTrue: [
       pos := self span: 1.
       ^self fail: msg].
+    ^self integer: w
+  ]
+  integer: w [
     value := w.
-    ^self operand: #int text: nil
+    ^self operand: (w class == SmallInteger ifTrue: [#int] ifFalse: [#large]) text: nil
   ]
   "flottant (pos sur le point) : chiffres, puis exposant facultatif e [-] chiffres ; le texte du
    jeton, signe compris, est lu par Float readFrom: (comme text->float du lexer Lisp)"
@@ -256,15 +263,6 @@ Object subclass: StScanner [
     value := Float readFrom: (source copyFrom: tokStart + 1 to: pos).
     ^self operand: #float text: nil
   ]
-  "le chiffre d tient-il après w (même borne que le Lisp : |w| * radix + d <= 2^62 - 1, ou 2^62
-   pour un négatif), sans calculer de valeur hors des SmallIntegers"
-  fits: w digit: d radix: radix negative: neg [
-    | q |
-    q := (MaxInt - d) // radix.
-    (neg and: [(MaxInt - d) \\ radix = (radix - 1)]) ifTrue: [q := q + 1].
-    ^neg ifTrue: [w >= q negated] ifFalse: [w <= q]
-  ]
-
   "après # : symbole, #(, #[ ou #'texte'"
   scanHash [
     | c |

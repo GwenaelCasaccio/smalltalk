@@ -434,7 +434,7 @@
 ; 1 si n est un argument de commande acceptable
 (define (command-arg-ok? n)
   (let ((k (node-kind n)))
-    (cond ((or (= k n-int) (= k n-float) (= k n-str) (= k n-sym) (= k n-char) (= k n-arr) (= k n-bytes)) 1)
+    (cond ((or (= k n-int) (= k n-float) (= k n-large) (= k n-str) (= k n-sym) (= k n-char) (= k n-arr) (= k n-bytes)) 1)
           ((= k n-var) (or (= (node-a n) s-nil) (= (node-a n) s-true) (= (node-a n) s-false)))
           ((= k n-brace)
            (let ((v (node-a n)) (i 0) (ok 1))
@@ -691,6 +691,7 @@
                (while go
                  (set! count (+ count 1))
                  (if (tok-has-text?) (set! bytes (+ bytes (* 8 (+ 4 (/ (strlen tok-text) 8))))))
+                 (if (= tok-kind t-large) (set! bytes (+ bytes (lg-literal-room tok-text))))
                  (if (or (= tok-kind t-eof) (= tok-kind t-error)) (set! go 0) (next-token!))))
              (gc-ensure! (+ 4096 (* 8 count) (* 104 count) bytes))
              (let ((r (array-new count)) (i 0))
@@ -699,7 +700,9 @@
                  (let ((t (array-new 5)))
                    (oop-at-put! t 0 (st-int tok-kind))
                    (oop-at-put! t 1 (if (tok-has-text?) (st-string tok-text) st-nil))
-                   (oop-at-put! t 2 (if (= tok-kind t-float) (float-obj tok-val) (st-int tok-val)))
+                   (oop-at-put! t 2 (cond ((= tok-kind t-float) (float-obj tok-val))
+                                          ((= tok-kind t-large) (let ((o (lg-literal tok-text tok-val))) (if o o st-nil)))
+                                          (else (st-int tok-val))))
                    (oop-at-put! t 3 (st-int tok-line))
                    (oop-at-put! t 4 (st-int tok-start))
                    (oop-at-put! r i t))
@@ -849,8 +852,8 @@
            0))
       ((= n 225)
        ; Integer class>>primReadFrom: s radix: b → entier (signe - en tête, chiffres 0-9 A-Z a-z),
-       ; nil si le texte n'est pas un entier dans cette base ; échoue si la valeur dépasse les
-       ; SmallIntegers (repli Smalltalk : erreur de débordement)
+       ; nil si le texte n'est pas un entier dans cette base ; au-delà des SmallIntegers, un grand
+       ; entier (51-largeint)
        (let ((s (arg! argc 1)) (b (arg! argc 2)))
          (if (and (bytes-obj? s) (int? b) (>= (int-val b) 2) (<= (int-val b) 36))
              (let ((len (oop-size s)) (base (int-val b)) (i 0) (neg 0) (v 0) (ok 1) (big 0))
@@ -863,17 +866,18 @@
                          (else (set! big 1))))
                  (set! i (+ i 1)))
                (cond ((not ok) (prim-return! argc st-nil))
-                     (big 0)
+                     (big (let ((r (lg-read (arg! argc 1) base))) (if r (prim-return! argc r) 0)))
                      (else (prim-return! argc (st-int (if neg (- 0 v) v))))))
              0)))
       ((= n 223)
        ; Integer>>printString: base (SmallInteger, base 2 à 36, chiffres en majuscules)
        (let ((b (arg! argc 1)))
-         (if (and (int? rcv) (int? b) (>= (int-val b) 2) (<= (int-val b) 36))
-             (begin
-               (gc-ensure! 128)
-               (prim-return! argc (int-string (int-val (arg! argc 0)) (int-val b))))
-             0)))
+         (cond ((not (and (int? b) (>= (int-val b) 2) (<= (int-val b) 36))) 0)
+               ((int? rcv)
+                (gc-ensure! 128)
+                (prim-return! argc (int-string (int-val (arg! argc 0)) (int-val b))))
+               ((large? rcv) (prim-return! argc (lg-print-string rcv (int-val b))))
+               (else 0))))
       ((= n 224)
        ; Array>>primBSearch: key count: n inner: bool (B-arbres, 89-dbtree.st) :
        ; feuille : premier i (1..n+1) tel que non (keys[i] < key) ;

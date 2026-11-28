@@ -58,11 +58,12 @@
            (+ n 2))
           (else (store u8 (+ p n) 46) (store u8 (+ p n 1) 48) (+ n 2)))))
 
-; hachage cohérent avec = : un flottant entier a le hachage de l'entier égal
+; hachage cohérent avec = : un flottant entier a le hachage de l'entier égal ; 0 (la primitive
+; échoue, repli `self truncated hash`) pour un flottant entier au-delà des SmallIntegers
 (define (fl-hash w)
-  (if (and (fl-int-ok? w) (f= (fmath 13 w) w))
-      (st-int (float->int w))
-      (st-int (& (^ w (>>> w 29)) 1073741823))))
+  (cond ((and (fl-int-ok? w) (f= (fmath 13 w) w)) (st-int (float->int w)))
+        ((and (f= (fmath 13 w) w) (f= (f- w w) (int->float 0))) 0)
+        (else (st-int (& (^ w (>>> w 29)) 1073741823)))))
 
 (define (run-prim11! n argc)
   (cond
@@ -120,5 +121,8 @@
            0)))
     ((= n 336)
      (let ((r (arg! argc 0)))
-       (if (float-value? r) (prim-return! argc (fl-hash (float-bits r))) 0)))
+       (if (float-value? r)
+           (let ((h (fl-hash (float-bits r)))) (if h (prim-return! argc h) 0))
+           0)))
+    ((and (>= n 337) (<= n 341)) (lg-prim! n argc))
     (else prim-unknown)))

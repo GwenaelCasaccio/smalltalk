@@ -236,7 +236,7 @@ Object subclass: StParser [
     k := tok.
     start := scanner start.
     k == #ident ifTrue: [n := self tokenNode: (StVariableNode named: self text). self advance. ^n].
-    (k == #int or: [k == #float or: [k == #char or: [k == #string or: [k == #symbol]]]]) ifTrue: [
+    (k == #int or: [k == #large or: [k == #float or: [k == #char or: [k == #string or: [k == #symbol]]]]]) ifTrue: [
       n := self tokenNode: (StLiteralValueNode value: self literalValue). self advance. ^n].
     k == #hashpar ifTrue: [self advance. ^self parseLiteralArrayFrom: start].
     k == #hashbrack ifTrue: [self advance. ^self parseByteArrayFrom: start].
@@ -253,7 +253,7 @@ Object subclass: StParser [
   literalValue [
     | k |
     k := tok.
-    (k == #int or: [k == #float]) ifTrue: [^scanner value].
+    (k == #int or: [k == #large or: [k == #float]]) ifTrue: [^scanner value].
     k == #char ifTrue: [^Character value: scanner value].
     ^scanner text
   ]
@@ -283,7 +283,7 @@ Object subclass: StParser [
     [tok ~~ #rpar and: [tok ~~ #eof]] whileTrue: [
       k := tok.
       s := scanner start.
-      (k == #int or: [k == #float or: [k == #string or: [k == #char]]])
+      (k == #int or: [k == #large or: [k == #float or: [k == #string or: [k == #char]]]])
         ifTrue: [items add: (self tokenNode: (StLiteralValueNode value: self literalValue)). self advance]
         ifFalse: [
           k == #keyword
@@ -440,7 +440,7 @@ Object subclass: StParser [
             vals := OrderedCollection new.
             [tok ~~ #eof and: [(self isBinary: #>) not]] whileTrue: [
               tok == #keyword ifTrue: [b nextPutAll: self text].
-              (#(#int #float #char #string #symbol) includes: tok) ifTrue: [vals add: self literalValue].
+              (#(#int #large #float #char #string #symbol) includes: tok) ifTrue: [vals add: self literalValue].
               tok == #hashpar
                 ifTrue: [| as | as := scanner start. self advance. vals add: (self parseLiteralArrayFrom: as) literalArrayValue]
                 ifFalse: [self advance]].

@@ -52,7 +52,8 @@ Eval [
   "une nouvelle évaluation abandonne celle qui est suspendue"
   (w evaluate: '#nouvelle') printNl.
   "--- processus du monde"
-  (w evaluate: '| r | r := 0. [r := 5] fork. Processor yield. r') printNl.
+  "le processus créé avance (attendu par des yield : une tranche de temps peut passer entre deux)"
+  (w evaluate: '| r n | r := 0. n := 0. [r := 5] fork. [r = 0 and: [n < 1000]] whileTrue: [n := n + 1. Processor yield]. r') printNl.
   (w evaluate: '| s r | s := Semaphore new. r := 0. [r := 9. s signal] fork. s wait. r') printNl.
   "--- échanges : globales du monde"
   w at: #Data put: #(1 'deux' #(3)).

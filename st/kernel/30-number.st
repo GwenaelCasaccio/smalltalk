@@ -80,6 +80,113 @@ Integer extend [
   ceiling [ ^self ]
   rounded [ ^self ]
   coerce: aNumber [ ^aNumber truncated ]
+  "--- arithmétique générale (plan des nombres, étape 5) : SmallIntegers qui débordent et grands
+   entiers. Les primitives 337-341 travaillent sur les magnitudes (valeurs absolues, SmallInteger ou
+   grand entier) ; le signe est décidé ici. Un résultat qui tient est toujours un SmallInteger."
+  + other [ other isInteger ifFalse: [^self retry: #+ coercing: other]. ^self sumWith: other negative: other negative ]
+  - other [ other isInteger ifFalse: [^self retry: #- coercing: other]. ^self sumWith: other negative: other negative not ]
+  "self + b, où b est compté avec le signe bneg"
+  sumWith: b negative: bneg [
+    | aneg c |
+    aneg := self negative.
+    aneg = bneg ifTrue: [^self primDigitAdd: b negative: aneg].
+    c := self primDigitCompare: b.
+    c = 0 ifTrue: [^0].
+    c > 0 ifTrue: [^self primDigitSubtract: b negative: aneg].
+    ^b primDigitSubtract: self negative: bneg
+  ]
+  * other [
+    other isInteger ifFalse: [^self retry: #* coercing: other].
+    ^self primDigitMultiply: other negative: self negative ~= other negative
+  ]
+  "{quotient tronqué vers zéro. reste du signe du receveur}"
+  quoRem: other [
+    other = 0 ifTrue: [^self divError: other].
+    ^self primDigitDivide: other negative: self negative ~= other negative
+  ]
+  // other [
+    | qr |
+    other isInteger ifFalse: [^self retry: #// coercing: other].
+    qr := self quoRem: other.
+    ((qr at: 2) ~= 0 and: [self negative ~= other negative]) ifTrue: [^(qr at: 1) - 1].
+    ^qr at: 1
+  ]
+  \\ other [
+    | qr |
+    other isInteger ifFalse: [^self retry: #\\ coercing: other].
+    qr := self quoRem: other.
+    ((qr at: 2) ~= 0 and: [self negative ~= other negative]) ifTrue: [^(qr at: 2) + other].
+    ^qr at: 2
+  ]
+  quo: other [
+    other isInteger ifFalse: [^self retry: #quo: coercing: other].
+    ^(self quoRem: other) at: 1
+  ]
+  < other [
+    other isInteger ifFalse: [^self retry: #< coercing: other].
+    self negative = other negative ifFalse: [^self negative].
+    ^self negative
+      ifTrue: [(self primDigitCompare: other) > 0]
+      ifFalse: [(self primDigitCompare: other) < 0]
+  ]
+  > other [ other isInteger ifFalse: [^self retry: #> coercing: other]. ^other < self ]
+  <= other [ other isInteger ifFalse: [^self retry: #<= coercing: other]. ^(other < self) not ]
+  >= other [ other isInteger ifFalse: [^self retry: #>= coercing: other]. ^(self < other) not ]
+  = other [
+    other isInteger ifFalse: [^self retryEqualityCoercing: other].
+    ^self negative = other negative and: [(self primDigitCompare: other) = 0]
+  ]
+  ~= other [ ^(self = other) not ]
+  negative [ ^self < 0 ]
+  "décalage arithmétique (vers -infini à droite)"
+  bitShift: n [
+    n isInteger ifFalse: [^self arithError: n].
+    n >= 0 ifTrue: [^self * (2 raisedTo: n)].
+    ^self // (2 raisedTo: n negated)
+  ]
+  bitAnd: other [ ^self bitLogic: other op: 1 ]
+  bitOr: other [ ^self bitLogic: other op: 2 ]
+  bitXor: other [ ^self bitLogic: other op: 3 ]
+  "opération bit à bit en complément à deux, octet par octet (un négatif x a les octets de
+   l'inverse de |x| - 1)"
+  bitLogic: other op: k [
+    | n ra rb an bn neg bytes r |
+    other isInteger ifFalse: [^self arithError: other].
+    an := self negative. bn := other negative.
+    n := (self digitLength max: other digitLength) + 1.
+    ra := an ifTrue: [self abs - 1] ifFalse: [self].
+    rb := bn ifTrue: [other abs - 1] ifFalse: [other].
+    neg := k = 1 ifTrue: [an & bn] ifFalse: [k = 2 ifTrue: [an | bn] ifFalse: [an ~= bn]].
+    bytes := ByteArray new: n.
+    1 to: n do: [:i | | x y z |
+      x := ra digitAt: i. an ifTrue: [x := 255 - x].
+      y := rb digitAt: i. bn ifTrue: [y := 255 - y].
+      z := k = 1 ifTrue: [x bitAnd: y] ifFalse: [k = 2 ifTrue: [x bitOr: y] ifFalse: [x bitXor: y]].
+      bytes at: i put: (neg ifTrue: [255 - z] ifFalse: [z])].
+    r := Integer fromBytes: bytes negative: false.
+    ^neg ifTrue: [(r + 1) negated] ifFalse: [r]
+  ]
+  "magnitude : nombre d'octets, octet i (à partir de 1, 0 au-delà)"
+  digitLength [
+    | v n |
+    v := self abs. n := 0.
+    [v > 0] whileTrue: [n := n + 1. v := v bitShift: -8].
+    ^n
+  ]
+  digitAt: i [ ^(self abs bitShift: (i - 1) * -8) bitAnd: 255 ]
+  "entier de magnitude bytes (petit-boutiste)"
+  Integer class >> fromBytes: bytes negative: aBoolean [
+    | r |
+    r := LargePositiveInteger basicNew: bytes size.
+    1 to: bytes size do: [:i | r basicAt: i put: (bytes at: i)].
+    ^r primDigitAdd: 0 negative: aBoolean
+  ]
+  isLarge [ ^false ]
+  primDigitAdd: b negative: aBoolean [ <primitive: 337> ^self error: 'integer too large' ]
+  primDigitSubtract: b negative: aBoolean [ <primitive: 338> ^self error: 'integer too large' ]
+  primDigitMultiply: b negative: aBoolean [ <primitive: 339> ^self error: 'integer too large' ]
+  primDigitDivide: b negative: aBoolean [ <primitive: 340> ^self error: 'integer too large' ]
+  primDigitCompare: b [ <primitive: 341> ^self error: 'not an integer' ]
   "division exacte : un entier ; sinon une fraction réduite (7 / 2 = (7/2))"
   / other [
     other isInteger ifTrue: [^Fraction numerator: self denominator: other].
@@ -119,10 +226,16 @@ Integer extend [
     ^a
   ]
   lcm: other [ ^self * other abs // (self gcd: other) ]
+  "par carrés successifs ; exposant négatif : l'inverse (une fraction)"
   raisedTo: n [
-    | r |
-    r := 1.
-    n timesRepeat: [r := r * self].
+    | r b k |
+    n isInteger ifFalse: [^self asFloat raisedTo: n].
+    n < 0 ifTrue: [^(self raisedTo: n negated) reciprocal].
+    r := 1. b := self. k := n.
+    [k > 0] whileTrue: [
+      k odd ifTrue: [r := r * b].
+      k := k // 2.
+      k > 0 ifTrue: [b := b * b]].
     ^r
   ]
   timesRepeat: aBlock [
@@ -175,26 +288,47 @@ Integer extend [
 ]
 
 SmallInteger extend [
-  "bornes des SmallIntegers (63 bits) : toutes les opérations y restent, un résultat au-delà est une
-   erreur de débordement (pas de grands entiers)"
+  "bornes des SmallIntegers (63 bits) ; un résultat au-delà est un grand entier : le repli d'une
+   primitive passe à l'arithmétique générale d'Integer (super)"
   SmallInteger class >> maxVal [ ^4611686018427387903 ]
   SmallInteger class >> minVal [ ^-4611686018427387904 ]
-  + other [ <primitive: 1> ^self retry: #+ coercing: other ]
-  - other [ <primitive: 2> ^self retry: #- coercing: other ]
-  * other [ <primitive: 3> ^self retry: #* coercing: other ]
-  // other [ <primitive: 4> ^other isInteger ifTrue: [self divError: other] ifFalse: [self retry: #// coercing: other] ]
-  \\ other [ <primitive: 5> ^other isInteger ifTrue: [self divError: other] ifFalse: [self retry: #\\ coercing: other] ]
-  < other [ <primitive: 6> ^self retry: #< coercing: other ]
-  > other [ <primitive: 7> ^self retry: #> coercing: other ]
-  <= other [ <primitive: 8> ^self retry: #<= coercing: other ]
-  >= other [ <primitive: 9> ^self retry: #>= coercing: other ]
-  = other [ <primitive: 10> ^self retryEqualityCoercing: other ]
+  + other [ <primitive: 1> ^super + other ]
+  - other [ <primitive: 2> ^super - other ]
+  * other [ <primitive: 3> ^super * other ]
+  // other [ <primitive: 4> ^super // other ]
+  \\ other [ <primitive: 5> ^super \\ other ]
+  < other [ <primitive: 6> ^super < other ]
+  > other [ <primitive: 7> ^super > other ]
+  <= other [ <primitive: 8> ^super <= other ]
+  >= other [ <primitive: 9> ^super >= other ]
+  = other [ <primitive: 10> ^super = other ]
   ~= other [ <primitive: 11> ^(self = other) not ]
-  bitAnd: other [ <primitive: 12> ^self arithError: other ]
-  bitOr: other [ <primitive: 13> ^self arithError: other ]
-  bitXor: other [ <primitive: 14> ^self arithError: other ]
-  bitShift: other [ <primitive: 15> ^self arithError: other ]
-  quo: other [ <primitive: 16> ^other isInteger ifTrue: [self divError: other] ifFalse: [self retry: #quo: coercing: other] ]
+  bitAnd: other [ <primitive: 12> ^super bitAnd: other ]
+  bitOr: other [ <primitive: 13> ^super bitOr: other ]
+  bitXor: other [ <primitive: 14> ^super bitXor: other ]
+  bitShift: other [ <primitive: 15> ^super bitShift: other ]
+  quo: other [ <primitive: 16> ^super quo: other ]
+]
+
+"Grands entiers (plan des nombres, étape 5) : objets d'octets créés par le runtime (magnitude
+ petit-boutiste, st/51-largeint.lisp), toujours hors des SmallIntegers ; LargeNegativeInteger hérite
+ de LargePositiveInteger. L'arithmétique est celle d'Integer."
+LargePositiveInteger extend [
+  negative [ ^false ]
+  sign [ ^1 ]
+  isLarge [ ^true ]
+  digitLength [ ^self basicSize ]
+  digitAt: i [ i > self basicSize ifTrue: [^0]. ^self basicAt: i ]
+  hash [ ^self \\ 1073741789 ]
+  "valeurs : jamais copiées"
+  shallowCopy [ ^self ]
+  copy [ ^self ]
+  deepCopy [ ^self ]
+]
+
+LargeNegativeInteger extend [
+  negative [ ^true ]
+  sign [ ^-1 ]
 ]
 
 "Flottants IEEE 754 64 bits (plan des nombres) : SmallFloat64 = valeur immédiate (la plupart des
@@ -222,7 +356,15 @@ Float extend [
     <primitive: 330>
     self isNaN ifTrue: [^self error: 'cannot truncate NaN'].
     self isInfinite ifTrue: [^self error: 'cannot truncate an infinite float'].
-    ^self error: 'arithmetic overflow'
+    ^self truncatedLarge
+  ]
+  "au-delà des SmallIntegers : divisé par 2 (exact) jusqu'à passer sous 2^62, où le flottant est
+   encore entier ; le résultat est ce SmallInteger décalé d'autant"
+  truncatedLarge [
+    | m e |
+    m := self abs. e := 0.
+    [m >= 4611686018427387904.0] whileTrue: [m := m / 2.0. e := e + 1].
+    ^(self < 0 ifTrue: [m truncated negated] ifFalse: [m truncated]) bitShift: e
   ]
   asInteger [ ^self truncated ]
   asFloat [ ^self ]
@@ -284,7 +426,16 @@ Number extend [
 ]
 
 Integer extend [
-  asFloat [ <primitive: 331> ^self error: 'cannot convert to a float' ]
+  "grand entier : par son écriture décimale (40 chiffres significatifs au plus : erreur d'arrondi
+   possible d'une unité du dernier rang pour un cas à mi-chemin) ; au-delà des doubles : infini"
+  asFloat [
+    <primitive: 331>
+    | s e f |
+    s := self abs printString.
+    e := s size - 40 max: 0.
+    f := Float readFrom: (s copyFrom: 1 to: s size - e) , 'e' , e printString.
+    ^self negative ifTrue: [f negated] ifFalse: [f]
+  ]
 ]
 SmallFloat64 extend [ ]
 BoxedFloat64 extend [ ]

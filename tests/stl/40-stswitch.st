@@ -49,7 +49,7 @@ Eval [ Smalltalk at: #SwResult put: (SwLoaded new x: SwLoaded k; double) ]'.
   (w evaluate: 'Compiler evaluate: ''3 + 4''') printNl.
   "la limite des sources porte sur les demandes, pas sur les compilations faites dans le monde"
   w sourceLimit: 200.
-  r := [w evaluate: 'Compiler evaluate: (String new: 3000 withAll: $1)'] on: WorldError do: [:e | e messageText].
+  r := [w evaluate: '(Compiler evaluate: (String new: 3000 withAll: $1)) printString size'] on: WorldError do: [:e | e messageText].
   r printNl.
   w sourceLimit: 0.
   "monde scellé : pas de changement de compilateur, pas de compilation"

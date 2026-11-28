@@ -976,6 +976,8 @@
   (set! cls-float (call f cls-float))
   (set! cls-smallfloat (call f cls-smallfloat))
   (set! cls-boxedfloat (call f cls-boxedfloat))
+  (set! cls-lpi (call f cls-lpi))
+  (set! cls-lni (call f cls-lni))
   (set! cls-array (call f cls-array))
   (set! cls-string (call f cls-string))
   (set! cls-symbol (call f cls-symbol))

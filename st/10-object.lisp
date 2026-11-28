@@ -538,6 +538,9 @@
   (set! cls-float (make-class "Float" (class-super (class-super cls-smallint)) fmt-ptr 0))
   (set! cls-smallfloat (make-class "SmallFloat64" cls-float fmt-ptr 0))
   (set! cls-boxedfloat (make-class "BoxedFloat64" cls-float fmt-words 0))
+  ; grands entiers (51-largeint) : magnitude en octets ; LargeNegativeInteger hérite de LargePositiveInteger
+  (set! cls-lpi (make-class "LargePositiveInteger" (class-super cls-smallint) fmt-bytes 0))
+  (set! cls-lni (make-class "LargeNegativeInteger" cls-lpi fmt-bytes 0))
   (let ((ac (make-class "ArrayedCollection"
               (make-class "SequenceableCollection" (make-class "Collection" cls-object fmt-ptr 0) fmt-ptr 0)
               fmt-ptr 0)))
@@ -580,6 +583,8 @@
   (global-define! "Float" cls-float)
   (global-define! "SmallFloat64" cls-smallfloat)
   (global-define! "BoxedFloat64" cls-boxedfloat)
+  (global-define! "LargePositiveInteger" cls-lpi)
+  (global-define! "LargeNegativeInteger" cls-lni)
   (global-define! "Array" cls-array)
   (global-define! "String" cls-string)
   (global-define! "Symbol" cls-symbol)

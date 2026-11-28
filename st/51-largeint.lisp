@@ -1,0 +1,381 @@
+; Grands entiers (plan des nombres, étape 5). LargePositiveInteger et LargeNegativeInteger (créées
+; par om-init!) sont des objets d'octets : la magnitude, petit-boutiste, sans octet nul en tête, et
+; toujours hors des SmallIntegers (un résultat qui tient redevient un SmallInteger : lg-make).
+; Primitives génériques sur les magnitudes (337-341, groupe de 50-float.lisp) : le receveur et
+; l'argument sont des entiers quelconques (SmallInteger ou grand), seule leur valeur absolue compte ;
+; le signe du résultat est donné. Le reste (signes, division arrondie vers -infini, comparaisons,
+; bits, conversions) est en Smalltalk (30-number.st). Chiffres de 8 bits : les calculs tiennent
+; toujours dans un mot sans débordement.
+
+(define cls-lpi 0)
+(define cls-lni 0)
+
+; taille d'un grand entier au plus (octets, ≈ 79 000 chiffres décimaux ; 10000 factorial en fait
+; 15 Ko) : au-delà, la primitive échoue (« integer too large »). Une primitive n'est jamais
+; préemptée et la multiplication est quadratique : la borne garde chaque opération sous la seconde.
+(define lg-max 32768)
+
+; tampons de travail (mémoire Lisp, agrandis au besoin ; un ancien tampon n'est pas rendu)
+(define lg-cap 0)
+(define lg-a 0)
+(define lg-b 0)
+(define lg-r 0)
+(define lg-q 0)
+(define lg-qn 0)
+(define lg-rn 0)
+(define lg-pneg 0)
+
+(define (lg-ensure! n)
+  (if (> (+ n 16) lg-cap)
+      (let ((c (max (* 2 lg-cap) (+ n 1024))))
+        (set! lg-a (xmalloc (+ c 16)))
+        (set! lg-b (xmalloc (+ c 16)))
+        (set! lg-q (xmalloc (+ c 16)))
+        (set! lg-r (xmalloc (+ (* 2 c) 16)))
+        (set! lg-cap c))))
+
+(define (large? o) (and (ptr? o) (let ((c (load o))) (or (= c cls-lpi) (= c cls-lni)))))
+(define (lg-int? o) (or (int? o) (large? o)))
+(define (lg-neg? o) (if (int? o) (< (int-val o) 0) (= (load o) cls-lni)))
+; octets de la magnitude (borne pour un SmallInteger : 8)
+(define (lg-size o) (if (int? o) 8 (oop-size o)))
+
+; magnitude de o dans buf → longueur sans octet nul en tête
+(define (lg-load! o buf)
+  (if (int? o)
+      (let ((v (int-val o)) (n 0))
+        ; |minVal| = 2^62 tient dans un mot
+        (if (< v 0) (set! v (- 0 v)))
+        (while (> v 0)
+          (aset! u8 buf n (& v 255))
+          (set! v (>> v 8))
+          (set! n (+ n 1)))
+        n)
+      (let ((n (oop-size o)))
+        (mem-copy! buf (+ o 24) n)
+        (lg-trim buf n))))
+
+(define (lg-trim buf n)
+  (while (and (> n 0) (= (aref u8 buf (- n 1)) 0)) (set! n (- n 1)))
+  n)
+
+; la magnitude buf (n octets, sans zéro en tête) et le signe donnent-ils un SmallInteger ?
+(define (lg-small? buf n neg)
+  (or (< n 8)
+      (and (= n 8)
+           (or (< (aref u8 buf 7) 64)
+               (and neg (= (aref u8 buf 7) 64)
+                    (let ((i 0) (z 1))
+                      (while (< i 7) (if (!= (aref u8 buf i) 0) (set! z 0)) (set! i (+ i 1)))
+                      z))))))
+
+; valeur (signée) d'une magnitude qui tient : accumulée avec son signe (-2^62 tient, 2^62 non)
+(define (lg-small-val buf n neg)
+  (let ((v 0) (i (- n 1)))
+    (while (>= i 0)
+      (set! v (if neg (- (* v 256) (aref u8 buf i)) (+ (* v 256) (aref u8 buf i))))
+      (set! i (- i 1)))
+    v))
+
+; entier Smalltalk de la magnitude buf (n octets) et du signe, sans collecte (la place doit être
+; là : `lg-room`) ; 0 si trop grand
+(define (lg-make buf n neg)
+  (let ((m (lg-trim buf n)))
+    (cond ((lg-small? buf m neg) (st-int (lg-small-val buf m neg)))
+          ((> m lg-max) 0)
+          (else
+           (let ((o (new-sized (if neg cls-lni cls-lpi) m)))
+             (memcpy (+ o 24) buf m)
+             o)))))
+
+(define (lg-room n) (+ 48 n))
+
+; même chose avec la place réservée d'abord (point sûr : les tampons sont hors du tas)
+(define (lg-result buf n neg)
+  (if (> n lg-max)
+      0
+      (begin (gc-ensure! (lg-room n)) (lg-make buf n neg))))
+
+; --- opérations sur les magnitudes
+(define (lg-add! a na b nb r)
+  (let ((n (max na nb)) (i 0) (c 0))
+    (while (< i n)
+      (let ((s (+ c (if (< i na) (aref u8 a i) 0) (if (< i nb) (aref u8 b i) 0))))
+        (aset! u8 r i (& s 255))
+        (set! c (>> s 8)))
+      (set! i (+ i 1)))
+    (aset! u8 r n c)
+    (+ n 1)))
+
+; a - b, a >= b
+(define (lg-sub! a na b nb r)
+  (let ((i 0) (br 0))
+    (while (< i na)
+      (let ((s (- (aref u8 a i) (if (< i nb) (aref u8 b i) 0) br)))
+        (if (< s 0) (begin (set! s (+ s 256)) (set! br 1)) (set! br 0))
+        (aset! u8 r i s))
+      (set! i (+ i 1)))
+    na))
+
+(define (lg-cmp a na b nb)
+  (if (!= na nb)
+      (if (< na nb) -1 1)
+      (let ((i (- na 1)) (r 0))
+        (while (and (= r 0) (>= i 0))
+          (let ((x (aref u8 a i)) (y (aref u8 b i)))
+            (if (!= x y) (set! r (if (< x y) -1 1))))
+          (set! i (- i 1)))
+        r)))
+
+(define (lg-mul! a na b nb r)
+  (mem-fill! r (+ (/ (+ na nb) 8) 1) 0)
+  (let ((i 0))
+    (while (< i na)
+      (let ((x (aref u8 a i)))
+        (if (!= x 0)
+            (let ((j 0) (c 0))
+              (while (< j nb)
+                (let ((t (+ (aref u8 r (+ i j)) (* x (aref u8 b j)) c)))
+                  (aset! u8 r (+ i j) (& t 255))
+                  (set! c (>> t 8)))
+                (set! j (+ j 1)))
+              (aset! u8 r (+ i nb) c))))
+      (set! i (+ i 1)))
+    (+ na nb)))
+
+; a / b (b non nul) : quotient dans lg-q (lg-qn octets), reste dans lg-r (lg-rn octets) ;
+; a (lg-a) et b (lg-b) sont abîmés
+(define (lg-divmod! a na b nb)
+  (cond
+    ((< na nb)
+     (set! lg-qn 0)
+     (mem-copy! lg-r a na)
+     (set! lg-rn na))
+    ((<= nb 6)
+     ; division courte : le reste reste sous 2^48, rem * 256 + octet sous 2^56
+     (let ((d (lg-small-val b nb 0)) (rem 0) (i (- na 1)))
+       (while (>= i 0)
+         (let ((cur (+ (* rem 256) (aref u8 a i))))
+           (let ((qd (/ cur d)))
+             (aset! u8 lg-q i qd)
+             (set! rem (- cur (* qd d)))))
+         (set! i (- i 1)))
+       (set! lg-qn na)
+       (let ((n 0))
+         (while (> rem 0)
+           (aset! u8 lg-r n (& rem 255))
+           (set! rem (>> rem 8))
+           (set! n (+ n 1)))
+         (set! lg-rn n))))
+    (else (lg-knuth! a na b nb))))
+
+; algorithme D de Knuth en base 256 (nb >= 2)
+(define (lg-knuth! u na v nb)
+  (let ((s 0) (t (aref u8 v (- nb 1))))
+    (while (< t 128) (set! t (* t 2)) (set! s (+ s 1)))
+    ; v et u décalés de s bits (en place, du haut vers le bas)
+    (let ((i (- nb 1)))
+      (while (> i 0)
+        (aset! u8 v i (& (| (<< (aref u8 v i) s) (>> (aref u8 v (- i 1)) (- 8 s))) 255))
+        (set! i (- i 1)))
+      (aset! u8 v 0 (& (<< (aref u8 v 0) s) 255)))
+    (aset! u8 u na (>> (aref u8 u (- na 1)) (- 8 s)))
+    (let ((i (- na 1)))
+      (while (> i 0)
+        (aset! u8 u i (& (| (<< (aref u8 u i) s) (>> (aref u8 u (- i 1)) (- 8 s))) 255))
+        (set! i (- i 1)))
+      (aset! u8 u 0 (& (<< (aref u8 u 0) s) 255)))
+    (let ((j (- na nb)) (v1 (aref u8 v (- nb 1))) (v2 (aref u8 v (- nb 2))))
+      (set! lg-qn (+ j 1))
+      (while (>= j 0)
+        (let ((num (+ (* (aref u8 u (+ j nb)) 256) (aref u8 u (+ j nb -1)))))
+          (let ((qhat (/ num v1)) (go 1))
+            (let ((rhat (- num (* qhat v1))))
+              (while go
+                (if (or (>= qhat 256) (> (* qhat v2) (+ (* rhat 256) (aref u8 u (+ j nb -2)))))
+                    (begin
+                      (set! qhat (- qhat 1))
+                      (set! rhat (+ rhat v1))
+                      (if (>= rhat 256) (set! go 0)))
+                    (set! go 0))))
+            ; u[j .. j+nb] -= qhat * v
+            (let ((i 0) (carry 0) (br 0))
+              (while (< i nb)
+                (let ((p (+ (* qhat (aref u8 v i)) carry)))
+                  (set! carry (>> p 8))
+                  (let ((d (- (aref u8 u (+ i j)) (& p 255) br)))
+                    (if (< d 0) (begin (set! d (+ d 256)) (set! br 1)) (set! br 0))
+                    (aset! u8 u (+ i j) d)))
+                (set! i (+ i 1)))
+              (let ((d (- (aref u8 u (+ j nb)) carry br)))
+                (if (< d 0)
+                    ; qhat était trop grand d'un : on rajoute v
+                    (let ((k 0) (c 0))
+                      (aset! u8 u (+ j nb) (& (+ d 256) 255))
+                      (set! qhat (- qhat 1))
+                      (while (< k nb)
+                        (let ((sm (+ (aref u8 u (+ k j)) (aref u8 v k) c)))
+                          (aset! u8 u (+ k j) (& sm 255))
+                          (set! c (>> sm 8)))
+                        (set! k (+ k 1)))
+                      (aset! u8 u (+ j nb) (& (+ (aref u8 u (+ j nb)) c) 255)))
+                    (aset! u8 u (+ j nb) d))))
+            (aset! u8 lg-q j qhat)))
+        (set! j (- j 1))))
+    ; reste = u[0 .. nb-1] décalé de s bits vers la droite
+    (let ((i 0))
+      (while (< i (- nb 1))
+        (aset! u8 lg-r i (& (| (>> (aref u8 u i) s) (<< (aref u8 u (+ i 1)) (- 8 s))) 255))
+        (set! i (+ i 1)))
+      (aset! u8 lg-r (- nb 1) (>> (aref u8 u (- nb 1)) s)))
+    (set! lg-rn nb)))
+
+; --- texte. Les chiffres vont par paquets de lg-chunk-digits (base^c < 2^47 : un paquet fois un
+; octet tient dans un mot) : lecture et écriture en O(n²/c) au lieu de O(n²).
+(define (lg-chunk-digits base)
+  (let ((c 0) (p 1))
+    (while (< (* p base) 140737488355328) (set! p (* p base)) (set! c (+ c 1)))
+    c))
+(define (lg-pow base c)
+  (let ((p 1)) (while (> c 0) (set! p (* p base)) (set! c (- c 1))) p))
+
+; magnitude a (n octets) * m + d (m, d < 2^47) en place → nouvelle longueur
+(define (lg-mul-add! a n m d)
+  (let ((k 0) (c d))
+    (while (< k n)
+      (let ((t (+ (* (aref u8 a k) m) c)))
+        (aset! u8 a k (& t 255))
+        (set! c (>> t 8)))
+      (set! k (+ k 1)))
+    (while (> c 0)
+      (aset! u8 a n (& c 255))
+      (set! c (>> c 8))
+      (set! n (+ n 1)))
+    n))
+
+; chiffres (0-9 A-Z a-z) en base 2 à 36 → magnitude dans lg-a (rend sa longueur, ou -1 si un
+; chiffre est invalide) ; signe `-` en tête noté dans lg-pneg
+(define (lg-parse! s len base)
+  (lg-ensure! len)
+  (set! lg-pneg 0)
+  (let ((i 0) (n 0) (ok 1) (c (lg-chunk-digits base)) (acc 0) (k 0))
+    (if (and (> len 0) (= (aref u8 s 0) 45)) (begin (set! lg-pneg 1) (set! i 1)))
+    (if (>= i len) (set! ok 0))
+    (while (and ok (< i len))
+      (let ((d (digit-value (aref u8 s i))))
+        (if (>= d base)
+            (set! ok 0)
+            (begin
+              (set! acc (+ (* acc base) d))
+              (set! k (+ k 1))
+              (if (= k c)
+                  (begin (set! n (lg-mul-add! lg-a n (lg-pow base c) acc)) (set! acc 0) (set! k 0))))))
+      (set! i (+ i 1)))
+    (if (> k 0) (set! n (lg-mul-add! lg-a n (lg-pow base k) acc)))
+    (if ok n -1)))
+
+; chiffres de la magnitude lg-a (n octets, abîmée) en base `base`, à l'envers dans lg-r → nombre
+(define (lg-digits! n base)
+  (let ((k 0) (c (lg-chunk-digits base)))
+    (let ((d (lg-pow base c)))
+      (while (> n 0)
+        (let ((rem 0) (i (- n 1)))
+          (while (>= i 0)
+            (let ((cur (+ (* rem 256) (aref u8 lg-a i))))
+              (let ((qd (/ cur d)))
+                (aset! u8 lg-a i qd)
+                (set! rem (- cur (* qd d)))))
+            (set! i (- i 1)))
+          (let ((j 0))
+            (while (< j c)
+              (let ((x (- rem (* (/ rem base) base))))
+                (aset! u8 lg-r k (if (< x 10) (+ 48 x) (+ 55 x)))
+                (set! rem (/ rem base))
+                (set! k (+ k 1)))
+              (set! j (+ j 1))))
+          (set! n (lg-trim lg-a n)))))
+    ; zéros du dernier paquet (en tête du nombre)
+    (while (and (> k 1) (= (aref u8 lg-r (- k 1)) 48)) (set! k (- k 1)))
+    (if (= k 0) (begin (aset! u8 lg-r 0 48) (set! k 1)))
+    k))
+
+; écriture décimale (ou en base b) d'un grand entier dans un sbuf (parse-dump)
+(define (lg-put-text! sb text base)
+  ; place des chiffres réservée d'abord : agrandir les tampons ensuite perdrait la magnitude
+  (lg-ensure! (* 8 (+ (strlen text) 2)))
+  (let ((n (lg-parse! text (strlen text) base)))
+    (let ((neg lg-pneg))
+      (let ((k (lg-digits! n 10)))
+        (if neg (sb-putc! sb 45))
+        (while (> k 0) (set! k (- k 1)) (sb-putc! sb (aref u8 lg-r k)))))))
+
+; littéral du compilateur (texte du lexer, base) → entier, sans collecte
+(define (lg-literal text base)
+  (let ((n (lg-parse! text (strlen text) base)))
+    (lg-make lg-a n lg-pneg)))
+
+; place que prend le littéral (oracle des jetons, prim 232)
+(define (lg-literal-room text) (lg-room (strlen text)))
+
+; Integer>>printString: base pour un grand entier
+(define (lg-print-string o base)
+  (let ((sz (oop-size o)))
+    (lg-ensure! (* 8 (+ sz 1)))
+    (let ((n (lg-load! o lg-a)) (neg (lg-neg? o)))
+      (let ((k (lg-digits! n base)))
+        (gc-ensure! (+ 48 k))
+        (let ((s (oop-alloc cls-string fmt-bytes (+ k (if neg 1 0)))) (i 0) (p 0))
+          (if neg (begin (store u8 (+ s 24) 45) (set! p 1)))
+          (while (< i k)
+            (store u8 (+ s 24 p i) (aref u8 lg-r (- k i 1)))
+            (set! i (+ i 1)))
+          s)))))
+
+; Integer class>>readFrom:radix: au-delà des SmallIntegers (texte valide déjà vérifié) ; 0 si trop
+; grand (la primitive échoue)
+(define (lg-read s base)
+  (let ((len (oop-size s)))
+    (lg-ensure! len)
+    (let ((n (lg-parse! (+ s 24) len base)))
+      (if (< n 0) st-nil (lg-result lg-a n lg-pneg)))))
+
+; --- primitives 337-341 (Integer) : primDigitAdd: b negative: s, primDigitSubtract:negative:
+; (|a| - |b|, |a| >= |b|), primDigitMultiply:negative:, primDigitDivide:negative: (→ {quotient
+; du signe donné. reste du signe du receveur}), primDigitCompare: (-1 0 1 des magnitudes)
+(define (lg-prim! n argc)
+  (let ((a (arg! argc 0)) (b (arg! argc 1)) (s (if (= n 341) st-false (arg! argc 2))))
+    (if (not (and (lg-int? a) (lg-int? b) (or (= s st-true) (= s st-false))))
+        0
+        (let ((neg (= s st-true)) (aneg (lg-neg? a)))
+          (lg-ensure! (+ (lg-size a) (lg-size b) 8))
+          (let ((na (lg-load! a lg-a)) (nb (lg-load! b lg-b)))
+            (cond
+              ((and (or (= n 337) (= n 339)) (> (if (= n 337) (+ (max na nb) 1) (+ na nb)) lg-max)) 0)
+              ((= n 337)
+               (let ((r (lg-result lg-r (lg-add! lg-a na lg-b nb lg-r) neg)))
+                 (if r (prim-return! argc r) 0)))
+              ((= n 338)
+               (if (< (lg-cmp lg-a na lg-b nb) 0)
+                   0
+                   (let ((r (lg-result lg-r (lg-sub! lg-a na lg-b nb lg-r) neg)))
+                     (if r (prim-return! argc r) 0))))
+              ((= n 339)
+               (let ((r (lg-result lg-r (lg-mul! lg-a na lg-b nb lg-r) neg)))
+                 (if r (prim-return! argc r) 0)))
+              ((= n 340)
+               (if (= nb 0)
+                   0
+                   (begin
+                     (lg-divmod! lg-a na lg-b nb)
+                     ; une seule réserve pour le quotient, le reste et le tableau (une collecte
+                     ; entre deux allocations déplacerait le premier objet)
+                     (gc-ensure! (+ (lg-room lg-qn) (lg-room lg-rn) 64))
+                     (let ((q (lg-make lg-q lg-qn neg)))
+                       (let ((r (lg-make lg-r lg-rn aneg)))
+                         (if (and q r)
+                             (let ((arr (array-new 2)))
+                               (oop-at-put! arr 0 q)
+                               (oop-at-put! arr 1 r)
+                               (prim-return! argc arr))
+                             0))))))
+              (else (prim-return! argc (st-int (lg-cmp lg-a na lg-b nb))))))))))

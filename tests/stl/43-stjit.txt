@@ -6,8 +6,8 @@
 -9
 14
 -9
-'arithmetic overflow'
-'arithmetic overflow'
+4611686018427387904
+4611686018427387904
 (true true false false false true false )
 (true true false false false true false )
 (false true false true true false true )

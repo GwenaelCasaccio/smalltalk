@@ -51,7 +51,8 @@ TypeDeclarations subclass: PrimitiveTypes [
   ]
   numbers: env [
     "généralité : le résultat est du genre de l'argument (Integer + Integer : Integer, + Float :
-     Float, + Fraction : Fraction) ; la primitive traite deux SmallIntegers, son repli les autres"
+     Float, + Fraction : Fraction) ; la primitive traite deux SmallIntegers, son repli les autres
+     (un résultat hors des SmallIntegers est un grand entier : un entier littéral est typé Integer)"
     env class: 'SmallInteger' sigs: #('<N: Number> + N -> N' '<N: Number> - N -> N' '<N: Number> * N -> N'
       '// Number -> Integer' '<N: Number> \\ N -> N' 'quo: Number -> Integer'
       '< Number -> Boolean' '<= Number -> Boolean' '> Number -> Boolean' '>= Number -> Boolean'
@@ -64,7 +65,10 @@ TypeDeclarations subclass: PrimitiveTypes [
       '= any -> Boolean' '~= any -> Boolean' 'hash -> Integer' 'truncated -> Integer'
       'primMath: Integer -> Float' 'primBin: Integer with: Number -> Float' 'primPrintString -> String').
     env classSide: 'Float' sigs: #('readFrom: String -> Float | nil').
-    env class: 'Integer' sigs: #('asFloat -> Float').
+    "grands entiers (étape 5) : primitives sur les magnitudes, le signe est donné"
+    env class: 'Integer' sigs: #('asFloat -> Float' 'primDigitAdd: Integer negative: Boolean -> Integer'
+      'primDigitSubtract: Integer negative: Boolean -> Integer' 'primDigitMultiply: Integer negative: Boolean -> Integer'
+      'primDigitDivide: Integer negative: Boolean -> Array<Integer>' 'primDigitCompare: Integer -> Integer').
     env class: 'Character' sigs: #('= any -> Boolean' 'primUnicode: Integer -> any')
   ]
   strings: env [

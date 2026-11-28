@@ -25,6 +25,7 @@
 (define n-eval 18)    ; a = temporaires, b = instructions
 (define n-doit 19)    ; a = expression
 (define n-float 20)   ; a = bits IEEE du double
+(define n-large 21)   ; a = chiffres (chaîne C, `-` en tête si négatif), b = base
 
 (define pe-failed 0)
 (define pe-msg 0)
@@ -228,12 +229,20 @@
     (adv!)
     (mk n-send 0 sel (vec-new))))
 
+; « -texte » (chiffres d'un grand entier précédés d'un signe, tableaux littéraux)
+(define (str-negated t)
+  (let ((b (sb-new)))
+    (sb-putc! b 45)
+    (sb-puts! b t)
+    (strdup (sb-str b))))
+
 (define (parse-primary)
   (let ((k tok-kind))
     (cond
       ((= k t-ident) (let ((n (mk n-var tok-text 0 0))) (adv!) n))
       ((= k t-int) (let ((n (mk n-int tok-val 0 0))) (adv!) n))
       ((= k t-float) (let ((n (mk n-float tok-val 0 0))) (adv!) n))
+      ((= k t-large) (let ((n (mk n-large tok-text tok-val 0))) (adv!) n))
       ((= k t-string) (let ((n (mk n-str tok-text 0 0))) (adv!) n))
       ((= k t-symbol) (let ((n (mk n-sym tok-text 0 0))) (adv!) n))
       ((= k t-char) (let ((n (mk n-char tok-val 0 0))) (adv!) n))
@@ -270,6 +279,7 @@
       (cond
         ((= k t-int) (vec-push! items (mk n-int tok-val 0 0)) (adv!))
         ((= k t-float) (vec-push! items (mk n-float tok-val 0 0)) (adv!))
+        ((= k t-large) (vec-push! items (mk n-large tok-text tok-val 0)) (adv!))
         ((= k t-string) (vec-push! items (mk n-str tok-text 0 0)) (adv!))
         ((= k t-char) (vec-push! items (mk n-char tok-val 0 0)) (adv!))
         ((= k t-keyword)
@@ -283,7 +293,10 @@
         ; `#(1 -1)` : après un élément, le lexer lit `-` comme opérateur ; collé à un chiffre, c'est un signe
         ((and (= k t-binary) (= tok-text s-minus) (= lx-pos (+ tok-start 1)) (digit? (lx-char)))
          (adv!)
-         (vec-push! items (if (= tok-kind t-float) (mk n-float (fneg tok-val) 0 0) (mk n-int (- 0 tok-val) 0 0)))
+         (vec-push! items
+           (cond ((= tok-kind t-float) (mk n-float (fneg tok-val) 0 0))
+                 ((= tok-kind t-large) (mk n-large (str-negated tok-text) tok-val 0))
+                 (else (mk n-int (- 0 tok-val) 0 0))))
          (adv!))
         ((or (= k t-symbol) (= k t-binary))
          (vec-push! items (mk n-sym tok-text 0 0)) (adv!))
@@ -628,6 +641,7 @@
     (cond
       ((= k n-int) (sb-int! b (node-a n)))
       ((= k n-float) (let ((len (fl-text! (node-a n)))) (sb-putn! b (+ fl-buf 8) len)))
+      ((= k n-large) (lg-put-text! b (node-a n) (node-b n)))
       ((= k n-str) (sb-putc! b 39) (sb-puts! b (node-a n)) (sb-putc! b 39))
       ((= k n-sym) (sb-putc! b 35) (sb-puts! b (node-a n)))
       ((= k n-char) (sb-putc! b 36) (sb-putc! b (node-a n)))

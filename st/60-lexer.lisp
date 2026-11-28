@@ -27,6 +27,7 @@
 (define t-hashbrack 22)
 (define t-error 23)
 (define t-float 24)   ; tok-val = bits IEEE du double (plan des nombres, étape 4)
+(define t-large 25)   ; tok-text = chiffres (signe en tête), tok-val = base (étape 5)
 
 (define lx-src 0)
 (define lx-pos 0)
@@ -133,7 +134,7 @@
   (set! tok-kind kind)
   (set! tok-text text)
   (set! lx-operand
-    (if (or (= kind t-ident) (= kind t-int) (= kind t-float) (= kind t-string) (= kind t-symbol) (= kind t-char)
+    (if (or (= kind t-ident) (= kind t-int) (= kind t-float) (= kind t-large) (= kind t-string) (= kind t-symbol) (= kind t-char)
             (= kind t-rpar) (= kind t-rbrack) (= kind t-rbrace))
         1
         0))
@@ -159,17 +160,56 @@
     (<= v (/ lim radix))))
 
 ; entier : décimal, ou en base `Nr` (2 <= N <= 36, chiffres 0-9 puis A-Z ou a-z : `16rFF`,
-; `16rff`, `2r1010`, `36rZZ`, négatif `-16rFF` ou `16r-FF`) ; `neg` = 1 pour un littéral négatif
+; `16rff`, `2r1010`, `36rZZ`, négatif `-16rFF` ou `16r-FF`) ; `neg` = 1 pour un littéral négatif.
+; Décimal suivi de `e` et de chiffres : exposant (`1e10` = 10000000000, au plus `lx-max-exp`).
+; Au-delà des SmallIntegers : jeton t-large (tok-text = chiffres dans la base, `-` en tête pour un
+; négatif ; tok-val = la base), grand entier construit par le compilateur (51-largeint).
+(define lx-max-exp 10000)
+
 (define (lx-number! neg)
-  (let ((v 0) (radix 10) (bad 0) (msg "number too large"))
+  (let ((v 0) (big 0) (dstart lx-pos))
     (while (digit? (lx-char))
-      (if (lx-digit-fits? v (- (lx-char) 48) 10 neg)
+      (if (and (not big) (lx-digit-fits? v (- (lx-char) 48) 10 neg))
           (set! v (+ (* v 10) (- (lx-char) 48)))
-          (set! bad 1))
+          (set! big 1))
       (lx-advance!))
-    (if (and (= (lx-char) 46) (digit? (lx-char-at 1)))
-        (lx-float!)
-        (lx-integer-rest! v neg bad msg))))
+    (cond ((and (= (lx-char) 46) (digit? (lx-char-at 1))) (lx-float!))
+          ((and (= (lx-char) 101) (digit? (lx-char-at 1))) (lx-exponent! v neg big dstart))
+          (else (lx-integer-rest! v neg big dstart)))))
+
+; texte d'un grand entier : signe, puis les octets [start, end) du source, puis `zeros` zéros
+(define (lx-large! neg start end zeros radix)
+  (sb-reset! lx-buf)
+  (if neg (sb-putc! lx-buf 45))
+  (sb-putn! lx-buf (+ lx-src start) (- end start))
+  (while (> zeros 0) (sb-putc! lx-buf 48) (set! zeros (- zeros 1)))
+  (set! tok-val radix)
+  (lx-token! t-large (strdup (sb-str lx-buf))))
+
+; entier décimal suivi de `e` chiffres (lx-pos sur le e)
+(define (lx-exponent! v neg big dstart)
+  (let ((dend lx-pos) (k 0) (bad 0))
+    (lx-advance!)
+    (while (digit? (lx-char))
+      (if (> k lx-max-exp) (set! bad 1) (set! k (+ (* k 10) (- (lx-char) 48))))
+      (lx-advance!))
+    (if (> k lx-max-exp) (set! bad 1))
+    (cond
+      (bad (lx-error! "exponent too large"))
+      ((and (not big) (lx-exp-fits? v k neg))
+       (let ((i 0))
+         (while (< i k) (set! v (* v 10)) (set! i (+ i 1))))
+       (set! tok-val (if neg (- 0 v) v))
+       (lx-token! t-int 0))
+      (else (lx-large! neg dstart dend k 10)))))
+
+; v * 10^k tient-il dans un SmallInteger ?
+(define (lx-exp-fits? v k neg)
+  (let ((ok 1) (i 0))
+    (while (and ok (< i k) (!= v 0))
+      (if (lx-digit-fits? v 0 10 neg) (set! v (* v 10)) (set! ok 0))
+      (set! i (+ i 1)))
+    ok))
 
 ; flottant : chiffres `.` chiffres, puis exposant facultatif `e` [`-`] chiffres (`3.14`, `-2.5e-3`,
 ; `1.0e16`) ; lx-pos est sur le point ; le texte du jeton (signe compris, depuis tok-start) est lu
@@ -187,30 +227,31 @@
   (set! tok-val (text->float (+ lx-src tok-start) (- lx-pos tok-start)))
   (lx-token! t-float 0))
 
-(define (lx-integer-rest! v neg bad msg)
-  (let ((radix 10))
-    (if (and (= (lx-char) 114) (<= v 36) (>= v 2) (not bad))
+(define (lx-integer-rest! v neg big dstart)
+  (let ((radix 10) (bad 0) (msg "invalid digit for radix") (dend lx-pos))
+    (if (and (= (lx-char) 114) (<= v 36) (>= v 2) (not big))
         (begin
           (set! radix v)
           (set! v 0)
           (lx-advance!)
           (if (and (= (lx-char) 45) (not neg)) (begin (set! neg 1) (lx-advance!)))
-          (if (>= (digit-value (lx-char)) radix)
-              (begin (set! bad 1) (set! msg "invalid digit for radix")))
+          (set! dstart lx-pos)
+          (if (>= (digit-value (lx-char)) radix) (set! bad 1))
           (while (< (digit-value (lx-char)) radix)
-            (if (lx-digit-fits? v (digit-value (lx-char)) radix neg)
+            (if (and (not big) (lx-digit-fits? v (digit-value (lx-char)) radix neg))
                 (set! v (+ (* v radix) (digit-value (lx-char))))
-                (set! bad 1))
+                (set! big 1))
             (lx-advance!))
-          (if (and (not bad) (alnum? (lx-char)))
-              (begin (set! bad 1) (set! msg "invalid digit for radix")))))
-    (if bad
-        (begin
-          (while (alnum? (lx-char)) (lx-advance!))
-          (lx-error! msg))
-        (begin
-          (set! tok-val (if neg (- 0 v) v))
-          (lx-token! t-int 0)))))
+          (set! dend lx-pos)
+          (if (and (not bad) (alnum? (lx-char))) (set! bad 1))))
+    (cond
+      (bad
+       (while (alnum? (lx-char)) (lx-advance!))
+       (lx-error! msg))
+      (big (lx-large! neg dstart dend 0 radix))
+      (else
+       (set! tok-val (if neg (- 0 v) v))
+       (lx-token! t-int 0)))))
 
 (define (next-token!)
   (lx-skip!)

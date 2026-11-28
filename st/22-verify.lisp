@@ -132,7 +132,7 @@
 (define (shape-fixed? c)
   (and (class-obj? c) (!= (oop-class c) cls-metaclass)
        (or (vf-inherits? cls-undefined c) (vf-inherits? cls-true c) (vf-inherits? cls-false c)
-           (vf-inherits? cls-smallint c) (vf-inherits? cls-float c) (vf-inherits? cls-array c) (vf-inherits? cls-string c)
+           (vf-inherits? cls-smallint c) (vf-inherits? cls-float c) (vf-inherits? cls-lpi c) (vf-inherits? cls-array c) (vf-inherits? cls-string c)
            (vf-inherits? cls-symbol c) (vf-inherits? cls-bytearray c) (vf-inherits? cls-method c)
            (vf-inherits? cls-context c) (vf-inherits? cls-block c) (vf-inherits? cls-assoc c)
            (vf-inherits? cls-character c) (vf-inherits? cls-class c) (vf-inherits? cls-metaclass c)

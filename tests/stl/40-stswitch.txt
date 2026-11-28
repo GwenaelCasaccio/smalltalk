@@ -22,7 +22,7 @@ nil
 true
 true
 7
-'line 1: number too large'
+3000
 false
 #refuse
 'fin'

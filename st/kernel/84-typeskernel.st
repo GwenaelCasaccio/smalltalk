@@ -110,7 +110,8 @@ TypeDeclarations subclass: KernelTypes [
       'abs -> Number' 'negated -> Number' 'squared -> Number' 'sign -> Integer' 'isZero -> Boolean' 'negative -> Boolean'
       'positive -> Boolean' 'strictlyPositive -> Boolean' 'to: Number -> Interval' 'to: Number by: Number -> Interval'
       'to: Number do: [:Integer | any] -> self' 'to: Number by: Number do: [:Integer | any] -> self').
-    "arguments : tout nombre (pas de flottants ni de grands entiers : le résultat est entier)"
+    "arguments : tout nombre (le résultat est du genre le plus général ; Integer comprend les grands
+     entiers)"
     env class: 'Integer' sigs: #('<N: Number> + N -> N' '<N: Number> - N -> N' '<N: Number> * N -> N' '/ Number -> Number'
       '// Number -> Integer' '<N: Number> \\ N -> N' '<N: Number> rem: N -> N' 'quo: Number -> Integer'
       '< Number -> Boolean' '<= Number -> Boolean' '> Number -> Boolean' '>= Number -> Boolean'
@@ -121,6 +122,10 @@ TypeDeclarations subclass: KernelTypes [
       'asCharacter -> Character' 'asInteger -> Integer' 'timesRepeat: [any] -> self' 'printString: Integer -> String'
       'printString -> String' 'printPaddedWith: Character to: Integer -> String' 'radix: Integer -> String').
     env classSide: 'SmallInteger' sigs: #('maxVal -> Integer' 'minVal -> Integer').
+    env class: 'LargePositiveInteger' sigs: #('negative -> Boolean' 'digitLength -> Integer' 'digitAt: Integer -> Integer').
+    env class: 'Integer' sigs: #('quoRem: Integer -> Array<Integer>' 'digitLength -> Integer' 'digitAt: Integer -> Integer'
+      'isLarge -> Boolean').
+    env classSide: 'Integer' sigs: #('fromBytes: ByteArray negative: Boolean -> Integer').
     env class: 'Fraction' sigs: #('numerator -> Integer' 'denominator -> Integer' '+ Number -> Number' '- Number -> Number'
       '* Number -> Number' '/ Number -> Number' '// Number -> Integer' 'truncated -> Integer' 'floor -> Integer'
       'ceiling -> Integer' 'rounded -> Integer' 'asFloat -> Float' 'reciprocal -> Number').

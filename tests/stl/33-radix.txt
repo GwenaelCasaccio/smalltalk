@@ -27,10 +27,10 @@ true
 16rFG -> 'line 1: invalid digit for radix'
 1r0 -> 'doesNotUnderstand: r0'
 37r1 -> 'doesNotUnderstand: r1'
-16r1FFFFFFFFFFFFFFFF -> 'line 1: number too large'
-16r4000000000000000 -> 'line 1: number too large'
--16r4000000000000001 -> 'line 1: number too large'
-4611686018427387904 -> 'line 1: number too large'
+16r1FFFFFFFFFFFFFFFF -> 'compilé'
+16r4000000000000000 -> 'compilé'
+-16r4000000000000001 -> 'compilé'
+4611686018427387904 -> 'compilé'
 -16r-1 -> 'line 1: invalid digit for radix'
 16r- -> 'line 1: invalid digit for radix'
 2r 1 -> 'line 1: invalid digit for radix'
@@ -56,7 +56,7 @@ nil
 nil
 nil
 4611686018427387903
-'arithmetic overflow'
+4611686018427387904
 255
 -255
 -255

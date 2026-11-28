@@ -58,7 +58,7 @@ Object subclass: Wire [
     v isNil ifTrue: [^self byte: 0 on: s].
     v == true ifTrue: [^self byte: 1 on: s].
     v == false ifTrue: [^self byte: 2 on: s].
-    v isInteger ifTrue: [self byte: 3 on: s. ^self zigzag: v on: s].
+    v class == SmallInteger ifTrue: [self byte: 3 on: s. ^self zigzag: v on: s].
     v isSymbol ifTrue: [self byte: 5 on: s. self varint: v size on: s. ^s nextPutAll: v].
     v isString ifTrue: [self byte: 4 on: s. self varint: v size on: s. ^s nextPutAll: v].
     v isCharacter ifTrue: [self byte: 7 on: s. ^self varint: v value on: s].
