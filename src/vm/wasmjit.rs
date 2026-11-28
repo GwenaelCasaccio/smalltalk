@@ -38,6 +38,9 @@ pub struct JitStats {
     pub failed: u64,
     pub native_calls: u64,
     pub interp_steps: u64,
+    /// Instructions faites par l'interpréteur dans la boucle du JIT, par mnémonique
+    /// (`VM_JIT_STATS=1` seulement).
+    pub exits: BTreeMap<String, u64>,
 }
 
 /// État partagé avec le code produit (disposition lue par lui : `OFF_*`).
@@ -109,6 +112,9 @@ pub struct Jit {
     failed: BTreeSet<u64>,
     funcs: Vec<i32>,
     pub(crate) stats: JitStats,
+    /// `VM_JIT_STATS=1` : instructions interprétées comptées par mnémonique, statistiques écrites
+    /// à la destruction du JIT.
+    detailed: bool,
 }
 
 impl Jit {
@@ -120,6 +126,7 @@ impl Jit {
             failed: BTreeSet::new(),
             funcs: Vec::new(),
             stats: JitStats::default(),
+            detailed: std::env::var("VM_JIT_STATS").is_ok_and(|v| v == "1"),
         }
     }
     /// Une VM enfant compile ses propres régions (même seuil).
@@ -160,6 +167,21 @@ impl Jit {
 
 impl Drop for Jit {
     fn drop(&mut self) {
+        if self.detailed {
+            let s = &self.stats;
+            let mut top: Vec<_> = s.exits.iter().collect();
+            top.sort_by(|a, b| b.1.cmp(a.1));
+            let top: Vec<String> = top.iter().take(12).map(|(k, v)| format!("{k} {v}")).collect();
+            eprintln!(
+                "jit wasm : {} régions, {} instructions compilées, {} échecs, {} appels du code produit, {} pas interprétés ({})",
+                s.regions,
+                s.compiled_instructions,
+                s.failed,
+                s.native_calls,
+                s.interp_steps,
+                top.join(", ")
+            );
+        }
         self.flush();
     }
 }
@@ -1058,6 +1080,12 @@ impl Vm {
             let instr = self.code.get(before as usize).copied();
             if let Some(j) = &mut self.jit {
                 j.stats.interp_steps += 1;
+                if j.detailed {
+                    let k = instr
+                        .map(|i| format!("{i:?}").split(['(', ' ', '{']).next().unwrap_or("").to_string())
+                        .unwrap_or_default();
+                    *j.stats.exits.entry(k).or_default() += 1;
+                }
             }
             match self.step()? {
                 super::Status::Running => {}
