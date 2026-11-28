@@ -1,4 +1,8 @@
+#[cfg(feature = "native")]
 use memmap2::MmapMut;
+#[cfg(not(feature = "native"))]
+/// Sans la feature `native` (wasm32) : un tableau d'octets ordinaire.
+type MmapMut = Vec<u8>;
 
 use crate::error::VmError;
 
@@ -19,7 +23,10 @@ impl Memory {
             return Err(VmError::Memory("size must be > 0".into()));
         }
         let bytes = cells.checked_mul(8).ok_or_else(|| VmError::Memory("size overflow".into()))?;
+        #[cfg(feature = "native")]
         let map = MmapMut::map_anon(bytes).map_err(|e| VmError::Memory(e.to_string()))?;
+        #[cfg(not(feature = "native"))]
+        let map = vec![0u8; bytes];
         Ok(Memory { map, cells })
     }
 

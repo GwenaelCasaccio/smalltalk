@@ -9,6 +9,10 @@ use crate::signal;
 use crate::term::{self, Io};
 
 mod children;
+#[cfg(feature = "native")]
+pub mod jit;
+#[cfg(not(feature = "native"))]
+#[path = "vm/nojit.rs"]
 pub mod jit;
 pub mod pool;
 #[cfg(test)]

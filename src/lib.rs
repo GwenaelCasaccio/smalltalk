@@ -1,3 +1,7 @@
+// Sans la feature `native` (wasm32, plan WASM), le vrai système de fichiers, les programmes et le
+// réseau sont absents : leurs fonctions d'aide restent compilées mais ne servent pas.
+#![cfg_attr(not(feature = "native"), allow(dead_code, unused_imports))]
+
 pub mod asm;
 pub mod disasm;
 pub mod error;
@@ -9,6 +13,7 @@ pub mod lang;
 pub mod memory;
 pub mod net;
 pub mod profile;
+pub mod sha256;
 pub mod signal;
 pub mod term;
 pub mod vm;

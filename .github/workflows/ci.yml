@@ -45,6 +45,21 @@ jobs:
       - name: clippy (aucun avertissement)
         run: cargo clippy --all-targets -- -D warnings
 
+  wasm:
+    name: wasm32 (sans la feature native)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown
+          components: clippy
+      - uses: Swatinem/rust-cache@v2
+      - name: cargo check
+        run: cargo check --target wasm32-unknown-unknown --no-default-features
+      - name: clippy (aucun avertissement)
+        run: cargo clippy --target wasm32-unknown-unknown --no-default-features -- -D warnings
+
   build:
     name: Build (${{ matrix.os }})
     strategy:

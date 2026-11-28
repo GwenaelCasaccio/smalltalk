@@ -82,22 +82,17 @@ impl VmState {
 }
 
 fn sha256(data: &[u8]) -> [u8; 32] {
-    let d = ring::digest::digest(&ring::digest::SHA256, data);
-    let mut out = [0u8; 32];
-    out.copy_from_slice(d.as_ref());
-    out
+    crate::sha256::digest(data)
 }
 
 /// Empreinte d'un ensemble de parties (code, réglages, sources…).
 pub fn fingerprint(parts: &[&[u8]]) -> [u8; 32] {
-    let mut ctx = ring::digest::Context::new(&ring::digest::SHA256);
+    let mut ctx = crate::sha256::Hasher::default();
     for p in parts {
         ctx.update(&(p.len() as u64).to_le_bytes());
         ctx.update(p);
     }
-    let mut out = [0u8; 32];
-    out.copy_from_slice(ctx.finish().as_ref());
-    out
+    ctx.finish()
 }
 
 pub fn hex(bytes: &[u8]) -> String {

@@ -9,6 +9,10 @@ Crate `vm` (edition 2024), dépendances : `memmap2`, `libc`, pour le réseau TLS
 - `cargo fmt` : formatage (`rustfmt.toml` : 140 colonnes), vérifié par la CI (`cargo fmt --all --check`)
 - `./bench/check.sh` : bancs comparés à `bench/baseline.txt` (échec au-delà de `BENCH_THRESHOLD` %, 3 par défaut) ; `--update` après une amélioration voulue ou un changement accepté
 - `cargo deny check` : audit des dépendances (`deny.toml` : RustSec, licences autorisées, sources)
+- `cargo check --target wasm32-unknown-unknown --no-default-features` (et `cargo clippy` de même) : la bibliothèque sans la feature `native` (plan WASM), vérifiée par la CI (job `wasm`)
+
+## Feature `native` (par défaut) et cible wasm32 (plan WASM, étape 0)
+Tout ce qui dépend de l'hôte est derrière la feature `native` : mémoire par mmap (`memory.rs` ; sinon un `Vec`), signaux POSIX (`signal_posix.rs` ; sinon `signal_none.rs` : aucun signal, les vecteurs restent des interruptions logicielles), terminal réel (`term::StdIo`, `poll_input`), vrai système de fichiers, programmes et réseau (`fs::RealFs`, `net_real.rs` : sockets, TLS rustls, certificats) — `MemFs` et son réseau simulé (`MemNet`) restent partout —, JIT Cranelift (`vm/jit.rs` ; sinon `vm/nojit.rs` : mêmes méthodes de `Vm`, JIT toujours coupé), les trois binaires (`required-features`). SHA-256 et PBKDF2 (`src/sha256.rs`, `digest`, `Hasher`, `pbkdf2`) : ring avec `native`, Rust pur sinon (`digest_pure`, `pbkdf2_pure` ; test : mêmes octets que ring). Sans `native`, les aides du vrai système de fichiers restent compilées sans servir (`dead_code` toléré pour cette cible seulement, `lib.rs`).
 
 ## CI et publication (`.github/`, rien n'est poussé automatiquement)
 - `workflows/ci.yml` (push sur master, PR) : fmt, clippy `-D warnings`, build release Linux + macOS (binaires en artefacts), tests `--release` Linux + macOS (macOS en `continue-on-error` tant qu'il n'a pas été vu passer), bancs (`bench/check.sh`).

@@ -5,19 +5,43 @@ edition = "2024"
 default-run = "vm"
 publish = false
 
+# `native` (par défaut) : tout ce qui dépend de l'hôte — mémoire par mmap, terminal, signaux POSIX,
+# fils système, vrai système de fichiers, réseau et TLS, JIT Cranelift. Sans elle (cible wasm32,
+# plan WASM) : mémoire en Vec, système de fichiers en mémoire, interpréteur seul.
+[features]
+default = ["native"]
+native = ["dep:memmap2", "dep:libc", "dep:rustls", "dep:ring", "dep:rcgen", "dep:cranelift-codegen",
+  "dep:cranelift-frontend", "dep:cranelift-jit", "dep:cranelift-module", "dep:cranelift-native"]
+
+# binaires : terminal, signaux, vrai système de fichiers
+[[bin]]
+name = "vm"
+path = "src/main.rs"
+required-features = ["native"]
+
+[[bin]]
+name = "lisp"
+path = "src/bin/lisp.rs"
+required-features = ["native"]
+
+[[bin]]
+name = "st"
+path = "src/bin/st.rs"
+required-features = ["native"]
+
 [dependencies]
-memmap2 = "0.9.12"
-libc = "0.2"
+memmap2 = { version = "0.9.12", optional = true }
+libc = { version = "0.2", optional = true }
 # réseau : TLS (sockets chiffrées), hachage des mots de passe et aléa (ring), certificat auto-signé
-rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
-ring = "0.17"
-rcgen = { version = "0.13", default-features = false, features = ["ring", "pem", "crypto"] }
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"], optional = true }
+ring = { version = "0.17", optional = true }
+rcgen = { version = "0.13", default-features = false, features = ["ring", "pem", "crypto"], optional = true }
 # JIT des instructions de la VM (src/vm/jit.rs) : 0.131 = dernière version pour Rust 1.92
-cranelift-codegen = "0.131.0"
-cranelift-frontend = "0.131.0"
-cranelift-jit = "0.131.0"
-cranelift-module = "0.131.0"
-cranelift-native = "0.131.0"
+cranelift-codegen = { version = "0.131.0", optional = true }
+cranelift-frontend = { version = "0.131.0", optional = true }
+cranelift-jit = { version = "0.131.0", optional = true }
+cranelift-module = { version = "0.131.0", optional = true }
+cranelift-native = { version = "0.131.0", optional = true }
 
 [dev-dependencies]
 # tests de portabilité du JIT : les régions compilées aussi pour aarch64 et x86_64, sans les

@@ -136,6 +136,7 @@ pub trait Io: Send {
 /// d'un job ou d'une VM enfant (des centaines de fois par seconde pendant un calcul dans un
 /// conteneur) ; répondre `Signal` faisait dire à `InputReady` qu'aucune touche n'attendait, et le
 /// bureau ne lisait plus rien. Le tube reste plein : l'attente suivante le videra.
+#[cfg(feature = "native")]
 fn poll_input(input: i32, wake: i32, timeout: Option<Duration>) -> Wake {
     let mut fds = [
         libc::pollfd {
@@ -365,6 +366,7 @@ pub fn decode_all(bytes: &[u8]) -> Vec<u64> {
 }
 
 /// Terminal réel : mode raw (si l'entrée est un TTY), sortie tamponnée, décodage des touches.
+#[cfg(feature = "native")]
 pub struct StdIo {
     decoder: KeyDecoder,
     queue: std::collections::VecDeque<u64>,
@@ -374,6 +376,7 @@ pub struct StdIo {
     eof: bool,
 }
 
+#[cfg(feature = "native")]
 impl StdIo {
     /// `kitty` : demande le protocole clavier kitty (⌘, Ctrl+Maj…) si le terminal le comprend.
     pub fn new(kitty: bool) -> Self {
@@ -503,6 +506,7 @@ impl StdIo {
     }
 }
 
+#[cfg(feature = "native")]
 impl Drop for StdIo {
     fn drop(&mut self) {
         self.flush();
@@ -510,6 +514,7 @@ impl Drop for StdIo {
     }
 }
 
+#[cfg(feature = "native")]
 impl Io for StdIo {
     fn read_key(&mut self) -> Option<u64> {
         self.flush();
@@ -612,6 +617,7 @@ impl Io for StdIo {
 mod tests {
     use super::*;
 
+    #[cfg(feature = "native")]
     fn pipe() -> (i32, i32) {
         let mut fds = [0i32; 2];
         // SAFETY: tableau de deux descripteurs, rempli par pipe(2).
@@ -624,6 +630,7 @@ mod tests {
         assert_eq!(unsafe { libc::write(fd, b"x".as_ptr().cast(), 1) }, 1);
     }
 
+    #[cfg(feature = "native")]
     #[test]
     fn ready_input_wins_over_the_wake_pipe() {
         // une touche et le tube de réveil prêts ensemble : l'entrée d'abord (sinon `InputReady`

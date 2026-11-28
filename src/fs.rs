@@ -712,6 +712,7 @@ fn ok() -> (i64, Vec<u8>) {
 
 /// Système réel (`std::fs`, `sh`). Le répertoire courant est celui du processus.
 #[derive(Default)]
+#[cfg(feature = "native")]
 pub struct RealFs {
     /// Modifications de l'environnement (`None` = variable supprimée) ; évite `set_var` dans un processus multi-thread.
     env: BTreeMap<String, Option<String>>,
@@ -742,6 +743,7 @@ fn real_fsync(p: &str) -> (i64, Vec<u8>) {
     unit(std::fs::File::open(p).and_then(|f| f.sync_all()))
 }
 
+#[cfg(feature = "native")]
 impl RealFs {
     fn flock(&mut self, p: &str, b: &[u8]) -> (i64, Vec<u8>) {
         use std::os::fd::AsRawFd;
@@ -790,6 +792,7 @@ fn net_call(net: &mut dyn crate::net::NetOps, op: u64, pa: &str, b: &[u8]) -> Op
 }
 
 /// TLS_CERT (RealFs) : certificat auto-signé écrit dans le répertoire `dir`.
+#[cfg(feature = "native")]
 fn real_cert(dir: &str, hosts: &[u8]) -> (i64, Vec<u8>) {
     use std::os::unix::fs::OpenOptionsExt;
     let Some(hosts) = text(hosts) else { return err(EINVAL) };
@@ -899,6 +902,7 @@ fn job_id(a: &[u8]) -> Option<u64> {
     text(a)?.parse().ok()
 }
 
+#[cfg(feature = "native")]
 fn exit_code(st: std::process::ExitStatus) -> i64 {
     use std::os::unix::process::ExitStatusExt;
     st.code().map_or_else(|| st.signal().map_or(255, |s| 128 + i64::from(s)), i64::from)
@@ -1008,6 +1012,7 @@ fn local_offset(_: i64) -> i64 {
     0
 }
 
+#[cfg(unix)]
 fn real_disk(path: &str) -> (i64, Vec<u8>) {
     let Ok(c) = std::ffi::CString::new(path) else { return err(EINVAL) };
     let mut st: libc::statvfs = unsafe { std::mem::zeroed() };
@@ -1049,6 +1054,7 @@ fn real_symlink(target: &str, link: &str) -> std::io::Result<()> {
     }
 }
 
+#[cfg(feature = "native")]
 impl RealFs {
     fn vars(&self) -> BTreeMap<String, String> {
         let mut m: BTreeMap<String, String> = std::env::vars_os()
@@ -1348,6 +1354,7 @@ fn text(b: &[u8]) -> Option<&str> {
     std::str::from_utf8(b).ok()
 }
 
+#[cfg(feature = "native")]
 impl Fs for RealFs {
     fn set_notifier(&mut self, n: Notifier) {
         self.net.set_notifier(n.clone());
