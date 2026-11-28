@@ -31,6 +31,10 @@ Eval [
    INSTR_COUNT 74 : un tour de boucle Smalltalk n'a pas le même coût dans les deux)"
   a := VmWorld new. b := VmWorld new.
   q := [:ms | '| i0 | i0 := Fs primSys: 74 a: '''' b: ''''. [Delay millisecondClock < ' , (Delay millisecondClock + ms) printString , '] whileTrue: []. (Fs primSys: 74 a: '''' b: '''') - i0'].
+  "mise en route : une première évaluation de chacun en même temps (sans elle, avec un petit eden
+   (ST_GC_YOUNG), le premier servi perd jusqu'à 10 % de sa part)"
+  ra := a evaluateLater: (q value: 20). rb := b evaluateLater: (q value: 20).
+  ra value. rb value.
   ra := a evaluateLater: (q value: 300). rb := b evaluateLater: (q value: 300).
   r := ra value * 10 // (rb value max: 1).
   {'5/5 ×10'. r between: 9 and: 11. ra value > 1000000} printNl.

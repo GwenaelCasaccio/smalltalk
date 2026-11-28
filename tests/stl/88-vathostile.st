@@ -71,7 +71,10 @@ Eval [
   (try value: [w evaluate: '| v | v := Vat light: ''mem''. (v evaluate: ''| c | c := OrderedCollection new. [c add: (Array new: 100000)] repeat'') waitMs: 60000' timeoutMs: 60000]) displayNl.
   {w isAlive. w deathReason} printNl.
   w := VmWorld new.
-  (try value: [w evaluate: '| v | v := Vat light: ''rec''. (v evaluate: ''| b | b := nil. b := [:n | 1 + (b value: n + 1)]. b value: 0'') waitMs: 60000' timeoutMs: 60000]) displayNl.
+  "récursion sans fin : le tas se remplit de contextes vivants ; ≈ 12 s de temps virtuel, ≈ 80 s avec
+   un eden de 64 Ko (ST_GC_YOUNG : chaque collecte mineure reparcourt les contextes anciens, tous
+   mémorisés) : délai large"
+  (try value: [w evaluate: '| v | v := Vat light: ''rec''. (v evaluate: ''| b | b := nil. b := [:n | 1 + (b value: n + 1)]. b value: 0'') waitMs: 300000' timeoutMs: 300000]) displayNl.
   {w isAlive. w deathReason} printNl.
   w := VmWorld new.
   (try value: [w evaluate: '| v | v := Vat light: ''exp''. v evaluate: ''| b | b := nil. b := [b eventual value. b eventual value]. b value''. (Delay forSeconds: 60) wait' timeoutMs: 2000]) displayNl.

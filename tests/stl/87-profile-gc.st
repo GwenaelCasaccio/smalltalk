@@ -13,9 +13,10 @@ Eval [ | r d churn gc quiet minors call |
   quiet := d functionNamed: 'PAlloc>>quiet:'.
   gc := d functionNamed: '<GC mineure>'.
   gc isNil printNl.
-  "chaque collecte mineure du bloc est un appel exact de <GC mineure>"
+  "chaque collecte mineure du bloc est un appel exact de <GC mineure> ; hors du bloc (arrêt du
+   profileur, mesure : gcStats alloue), une ou deux de plus avec un petit eden (ST_GC_YOUNG)"
   call := churn calls detect: [:c | c callee == gc].
-  (call count = minors) printNl.
+  (call count > 0 and: [(minors - call count) between: 0 and: 2]) printNl.
   ((call costs at: 1) > 0) printNl.
   ((gc selfTotal at: 1) = (call costs at: 1)) printNl.
   "60 000 tableaux de 30 cases : 256 octets chacun (en-tête, champs) au moins"
