@@ -1,15 +1,17 @@
 // Test de fumée de la page (plan WASM, étape 2) sous Node : la VM du Worker (vm_web.wasm, avec le
 // shim WASI de la page) démarre le REPL Smalltalk, évalue une ligne tapée et rend son résultat.
-//   node wasm/web-smoke.mjs target/wasm32-wasip1/release/vm_web.wasm
+//   node wasm/web-smoke.mjs web/www/vm_web.wasm [web/www/st.img]
 import { readFile } from "node:fs/promises";
 import { loadVm } from "../web/www/wasi.js";
 
 const file = process.argv[2] ?? "target/wasm32-wasip1/release/vm_web.wasm";
+// image (deuxième argument) : démarrage dessus, comme la page
+const image = process.argv[3] ? new Uint8Array(await readFile(process.argv[3])) : null;
 const vm = await loadVm(await readFile(file), () => {});
 const dec = new TextDecoder();
 let screen = "";
 const t0 = Date.now();
-if (vm.boot(80, 24, 1, 16) !== 0) {
+if (vm.boot(80, 24, 1, 16, image) !== 0) {
   console.error(dec.decode(vm.output()));
   process.exit(1);
 }
@@ -35,4 +37,4 @@ if (!until((s) => s.includes("42"), 30000)) {
   console.error(`pas de résultat :\n${screen}`);
   process.exit(1);
 }
-console.log(`démarrage ${booted.toFixed(1)} s ; 3 + 4 * 6 → 42 : ok`);
+console.log(`démarrage ${booted.toFixed(1)} s (${image ? "image" : "sources"}) ; (3 + 4) * 6 → 42 : ok`);

@@ -72,7 +72,7 @@ jobs:
       - name: clippy de la crate web
         run: cargo clippy -p vm-web --release --target wasm32-wasip1 -- -D warnings
       - name: page (test de fumée sous Node)
-        run: ./wasm/build-web.sh && node wasm/web-smoke.mjs web/www/vm_web.wasm
+        run: ./wasm/build-web.sh && node wasm/web-smoke.mjs web/www/vm_web.wasm && node wasm/web-smoke.mjs web/www/vm_web.wasm web/www/st.img
 
   build:
     name: Build (${{ matrix.os }})

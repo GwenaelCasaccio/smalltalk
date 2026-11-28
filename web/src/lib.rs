@@ -6,7 +6,10 @@
 //!
 //! Le démarrage est celui de la CLI `st` (`src/bin/st.rs`) : runtime et noyau embarqués, pilote
 //! `(st-cli-main!)`, éléments de démarrage (réglages puis noyau), système de fichiers en mémoire
-//! (`MemFs`). Pas encore d'image : le noyau est chargé depuis ses sources à chaque démarrage.
+//! (`MemFs`). Image en mémoire (`Vm::set_image_memory`) : le Worker passe à `web_boot` l'image
+//! téléchargée (`st.img`, faite à la construction par `wasm/web-image.mjs`) ; sans elle, ou si elle
+//! ne correspond pas à ce code, le noyau est chargé depuis ses sources et l'image écrite est lisible
+//! par `web_saved_image`.
 
 use std::cell::RefCell;
 use std::collections::VecDeque;
@@ -66,6 +69,8 @@ impl Io for WebIo {
 struct State {
     vm: Vm,
     term: Arc<Mutex<Term>>,
+    /// Image écrite par la VM, pas encore lue par le Worker.
+    saved: Option<Vec<u8>>,
 }
 
 thread_local! {
@@ -102,11 +107,17 @@ pub unsafe extern "C" fn web_free(ptr: *mut u8, len: usize) {
     drop(unsafe { Vec::from_raw_parts(ptr, 0, len.max(1)) });
 }
 
-/// Démarre le système : `mode` 1 = REPL, 2 = bureau ; `heap_mb` = tas Smalltalk (Mo). Rend 0, ou
-/// -1 (message dans `web_output`).
+/// Démarre le système : `mode` 1 = REPL, 2 = bureau ; `heap_mb` = tas Smalltalk (Mo) ; image
+/// (`img`, `img_len` octets, mémoire de `web_alloc` ; 0 = aucune). Rend 0, ou -1 (message dans
+/// `web_output`).
+///
+/// # Safety
+/// `img` désigne `img_len` octets lisibles (ou `img_len` vaut 0).
 #[unsafe(no_mangle)]
-pub extern "C" fn web_boot(cols: u32, rows: u32, mode: u32, heap_mb: u32) -> i32 {
-    match boot(cols, rows, mode, heap_mb) {
+pub unsafe extern "C" fn web_boot(cols: u32, rows: u32, mode: u32, heap_mb: u32, img: *const u8, img_len: usize) -> i32 {
+    // SAFETY: le Worker a écrit img_len octets à img (web_alloc).
+    let image = (img_len > 0).then(|| unsafe { std::slice::from_raw_parts(img, img_len) }.to_vec());
+    match boot(cols, rows, mode, heap_mb, image) {
         Ok(s) => {
             STATE.with(|st| *st.borrow_mut() = Some(s));
             0
@@ -118,7 +129,7 @@ pub extern "C" fn web_boot(cols: u32, rows: u32, mode: u32, heap_mb: u32) -> i32
     }
 }
 
-fn boot(cols: u32, rows: u32, mode: u32, heap_mb: u32) -> Result<State, String> {
+fn boot(cols: u32, rows: u32, mode: u32, heap_mb: u32, image: Option<Vec<u8>>) -> Result<State, String> {
     let heap: u64 = u64::from(heap_mb.clamp(8, 256)) << 20;
     let runtime: Vec<(String, &str)> = RUNTIME.iter().map(|(n, s)| (format!("st/{n}"), *s)).collect();
     // après le noyau, comme la CLI : globales du système, puis extensions (aucune ici)
@@ -152,6 +163,16 @@ fn boot(cols: u32, rows: u32, mode: u32, heap_mb: u32) -> Result<State, String> 
     };
     let compiled = compile_named(&srcs, &opts).map_err(|e| e.to_string())?;
     let mut vm = compiled.vm(1 << 16).map_err(|e| e.to_string())?;
+    // empreinte de l'image (comme la CLI st, sans le mode ni la taille du terminal : l'image est
+    // prise avant) : code, réglages, noyau
+    let code: Vec<u8> = compiled.code.iter().flat_map(|i| i.encode()).flat_map(u64::to_le_bytes).collect();
+    let cfg = format!("web {} {} {heap} 0 0", env!("CARGO_PKG_VERSION"), compiled.memory_cells);
+    let mut parts: Vec<&[u8]> = vec![&code, cfg.as_bytes()];
+    for (n, s) in KERNEL {
+        parts.push(n.as_bytes());
+        parts.push(s.as_bytes());
+    }
+    vm.set_image_memory(vm::image::fingerprint(&parts), image);
     vm.set_boot_items(boot);
     vm.set_fs(Box::new(MemFs::default()));
     let term = Arc::new(Mutex::new(Term {
@@ -159,7 +180,7 @@ fn boot(cols: u32, rows: u32, mode: u32, heap_mb: u32) -> Result<State, String> 
         ..Term::default()
     }));
     vm.set_io(Box::new(WebIo(term.clone())));
-    Ok(State { vm, term })
+    Ok(State { vm, term, saved: None })
 }
 
 /// Fait avancer la VM d'au plus `budget` instructions : 0 = tranche finie (à rappeler), 1 = garée
@@ -272,4 +293,45 @@ pub unsafe extern "C" fn web_output(ptr: *mut u8, cap: usize) -> usize {
         });
     }
     n
+}
+
+/// Taille de la dernière image écrite par la VM (0 : aucune pour l'instant).
+#[unsafe(no_mangle)]
+pub extern "C" fn web_saved_image_len() -> usize {
+    STATE.with(|st| {
+        let mut st = st.borrow_mut();
+        let Some(s) = st.as_mut() else { return 0 };
+        if s.saved.is_none() {
+            s.saved = s.vm.take_saved_image();
+        }
+        s.saved.as_ref().map_or(0, Vec::len)
+    })
+}
+
+/// Copie l'image écrite (`web_saved_image_len` octets) dans `ptr`, et l'oublie.
+///
+/// # Safety
+/// `ptr` désigne `web_saved_image_len()` octets inscriptibles.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn web_saved_image(ptr: *mut u8) {
+    STATE.with(|st| {
+        if let Some(s) = st.borrow_mut().as_mut()
+            && let Some(img) = s.saved.take()
+        {
+            // SAFETY: le Worker a réservé la taille rendue par web_saved_image_len.
+            unsafe { std::ptr::copy_nonoverlapping(img.as_ptr(), ptr, img.len()) };
+        }
+    });
+}
+
+/// Notes de l'image (lue, écrite, ignorée et pourquoi), une par ligne, dans `web_output`.
+#[unsafe(no_mangle)]
+pub extern "C" fn web_image_notes() {
+    STATE.with(|st| {
+        if let Some(s) = st.borrow().as_ref() {
+            for n in s.vm.image_notes() {
+                eprintln!("image : {n}");
+            }
+        }
+    });
 }

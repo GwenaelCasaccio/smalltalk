@@ -132,6 +132,10 @@ pub struct Vm {
     code_base: u64,
     patched: BTreeSet<u64>,
     image: Option<ImageConfig>,
+    /// Image en mémoire (`set_image_memory` : la page web, sans fichiers) : octets à charger, puis
+    /// ceux de l'image écrite (`take_saved_image`).
+    image_mem: Option<Vec<u8>>,
+    image_saved: Option<Vec<u8>>,
     image_notes: Vec<String>,
     /// JIT des instructions (`jit`, `set_jit`) : utilisé par `run` seulement.
     jit: Option<Box<jit::Jit>>,
@@ -294,6 +298,8 @@ impl Vm {
             boot: Vec::new(),
             debug_info: Vec::new(),
             image: None,
+            image_mem: None,
+            image_saved: None,
             image_notes: Vec::new(),
             jit: None,
             jit_stop: None,
@@ -1524,6 +1530,24 @@ impl Vm {
         self.image = Some(cfg);
     }
 
+    /// Image sans fichier : `data` = image à charger (`None` : aucune, le programme démarre depuis
+    /// ses sources), et l'image écrite est gardée pour `take_saved_image`. Mêmes vérifications
+    /// qu'une image sur disque (empreinte, somme, code).
+    pub fn set_image_memory(&mut self, fingerprint: [u8; 32], data: Option<Vec<u8>>) {
+        self.image = Some(ImageConfig {
+            path: std::path::PathBuf::from("(mémoire)"),
+            fingerprint,
+            load: data.is_some(),
+            save: true,
+        });
+        self.image_mem = Some(data.unwrap_or_default());
+    }
+
+    /// Octets de la dernière image écrite en mémoire (`set_image_memory`).
+    pub fn take_saved_image(&mut self) -> Option<Vec<u8>> {
+        self.image_saved.take()
+    }
+
     /// Ce qui s'est passé pour l'image (chargée, écrite, refusée et pourquoi), dans l'ordre.
     pub fn image_notes(&self) -> &[String] {
         &self.image_notes
@@ -1647,8 +1671,20 @@ impl Vm {
             return -fs::EINVAL;
         };
         let skips: Vec<(u64, u64)> = rest.chunks(2).filter(|c| c.len() == 2).map(|c| (c[0], c[1])).collect();
-        let r = crate::image::encode(&self.mem, end, &skips, &cfg.fingerprint, &self.image_state())
-            .and_then(|data| crate::image::save(&cfg.path, &data).map(|_| data.len()));
+        let in_memory = self.image_mem.is_some();
+        let mut saved = None;
+        let r = crate::image::encode(&self.mem, end, &skips, &cfg.fingerprint, &self.image_state()).and_then(|data| {
+            let n = data.len();
+            if in_memory {
+                saved = Some(data);
+                Ok(n)
+            } else {
+                crate::image::save(&cfg.path, &data).map(|_| n)
+            }
+        });
+        if saved.is_some() {
+            self.image_saved = saved;
+        }
         match r {
             Ok(n) => {
                 self.image_notes.push(format!("image written: {} ({n} bytes)", cfg.path.display()));
@@ -1667,7 +1703,14 @@ impl Vm {
         if !cfg.load {
             return 0;
         }
-        let Ok(data) = std::fs::read(&cfg.path) else { return 0 };
+        // en mémoire : les octets sont pris (une seule lecture) ; le mode reste (vecteur vide)
+        let data = match self.image_mem.as_mut() {
+            Some(d) => std::mem::take(d),
+            None => match std::fs::read(&cfg.path) {
+                Ok(d) => d,
+                Err(_) => return 0,
+            },
+        };
         let written: u64 = args.trim().parse().unwrap_or(0);
         let (end, state, segs) = match crate::image::decode(&data, &cfg.fingerprint) {
             Ok(r) => r,

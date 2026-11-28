@@ -39,8 +39,23 @@ onmessage = async (e) => {
     postMessage({ status: "chargement de la VM…" });
     const bytes = await (await fetch("vm_web.wasm")).arrayBuffer();
     vm = await loadVm(bytes, (s) => console.log(s));
-    postMessage({ status: "chargement du noyau Smalltalk (≈ 20 s sans image)…" });
-    if (vm.boot(m.boot.cols, m.boot.rows, m.boot.mode, 16) !== 0) {
+    // image du système faite à la construction (wasm/web-image.mjs) ; absente ou d'un autre code :
+    // le noyau est chargé depuis ses sources
+    // compressée (≈ 10 Mo au lieu de 55 : st.img.gz, décompressée ici), sinon telle quelle
+    let image = null;
+    try {
+      postMessage({ status: "téléchargement de l'image…" });
+      const gz = await fetch("st.img.gz");
+      if (gz.ok) {
+        const s = gz.body.pipeThrough(new DecompressionStream("gzip"));
+        image = new Uint8Array(await new Response(s).arrayBuffer());
+      } else {
+        const r = await fetch("st.img");
+        if (r.ok) image = new Uint8Array(await r.arrayBuffer());
+      }
+    } catch (_) { image = null; /* pas d'image : depuis les sources */ }
+    postMessage({ status: image ? "démarrage sur l'image…" : "chargement du noyau Smalltalk (≈ 20 s sans image)…" });
+    if (vm.boot(m.boot.cols, m.boot.rows, m.boot.mode, 16, image) !== 0) {
       flush();
       postMessage({ status: "échec du démarrage" });
       return;

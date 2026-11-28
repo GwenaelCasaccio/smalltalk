@@ -88,7 +88,29 @@ export async function loadVm(wasmBytes, log) {
   const out = x.web_alloc(65536);
   const enc = new TextEncoder();
   return {
-    boot: (cols, rows, mode, heapMb) => x.web_boot(cols, rows, mode, heapMb),
+    // image : Uint8Array (st.img) ou null (noyau chargé depuis ses sources)
+    boot(cols, rows, mode, heapMb, image = null) {
+      let p = 0, n = 0;
+      if (image && image.length) {
+        n = image.length;
+        p = x.web_alloc(n);
+        new Uint8Array(memory.buffer).set(image, p);
+      }
+      const r = x.web_boot(cols, rows, mode, heapMb, p, n);
+      if (n) x.web_free(p, n);
+      return r;
+    },
+    // image écrite par la VM (Uint8Array) ou null
+    savedImage() {
+      const n = x.web_saved_image_len();
+      if (!n) return null;
+      const p = x.web_alloc(n);
+      x.web_saved_image(p);
+      const img = new Uint8Array(memory.buffer, p, n).slice();
+      x.web_free(p, n);
+      return img;
+    },
+    imageNotes: () => x.web_image_notes(),
     run: (budget) => x.web_run(budget),
     parkMs: () => x.web_park_ms(),
     feed(data) {
