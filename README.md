@@ -387,6 +387,18 @@ lisp --profile-callgrind p.callgrind prog.lisp
 
 Dans le bureau : « Profile it » (Alt-P) du Workspace, et la fenêtre « Profil » (arbre et liste des fonctions, sources annotées) pour ceux qui n'ont pas KCachegrind.
 
+## Dans le navigateur
+
+Le système entier tourne aussi dans une page web (WebAssembly) : REPL ou bureau, image téléchargée
+(démarrage ≈ 0,6 s), fichiers gardés entre deux visites, JIT qui produit du WebAssembly,
+conteneurs dans des Web Workers, réseau par un relais WebSocket.
+
+```sh
+./wasm/build-web.sh && node wasm/relay.mjs     # http://localhost:8000/
+```
+
+Voir [docs/web.md](docs/web.md).
+
 ## Intégration continue
 
 `.github/workflows/` contient trois workflows.
@@ -421,7 +433,7 @@ build.rs        embarque st/*.lisp et st/kernel/*.st dans le binaire st
 
 ## Documentation
 
-[`docs/bureau.md`](docs/bureau.md) est le guide du bureau et de ses outils, [`docs/applications.md`](docs/applications.md) celui de l'écriture d'une application du bureau, [`docs/types.md`](docs/types.md) celui du typage, [`docs/tests.md`](docs/tests.md) celui des tests Smalltalk, [`docs/vats.md`](docs/vats.md) celui des vats (objets qui se parlent entre conteneurs), [`docs/numbers.md`](docs/numbers.md) celui des nombres (entiers, grands entiers, flottants, fractions). [`AGENTS.md`](AGENTS.md) est la référence détaillée. Elle couvre :
+[`docs/bureau.md`](docs/bureau.md) est le guide du bureau et de ses outils, [`docs/applications.md`](docs/applications.md) celui de l'écriture d'une application du bureau, [`docs/types.md`](docs/types.md) celui du typage, [`docs/tests.md`](docs/tests.md) celui des tests Smalltalk, [`docs/vats.md`](docs/vats.md) celui des vats (objets qui se parlent entre conteneurs), [`docs/numbers.md`](docs/numbers.md) celui des nombres (entiers, grands entiers, flottants, fractions), [`docs/web.md`](docs/web.md) celui de la VM dans le navigateur. [`AGENTS.md`](AGENTS.md) est la référence détaillée. Elle couvre :
 - le jeu d'instructions et la convention d'appel ;
 - le Lisp ;
 - les conventions du runtime (GC, valeurs taguées, primitives) ;

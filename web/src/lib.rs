@@ -23,6 +23,8 @@ use vm::{Status, Vm};
 
 include!(concat!(env!("OUT_DIR"), "/embedded.rs"));
 
+mod net;
+
 /// État partagé entre le terminal vu par la VM et les fonctions exportées.
 #[derive(Default)]
 struct Term {
@@ -72,13 +74,22 @@ struct SharedFs(Arc<Mutex<MemFs>>);
 
 impl Fs for SharedFs {
     fn call(&mut self, op: u64, a: &[u8], b: &[u8]) -> (i64, Vec<u8>) {
+        // réseau par le relais (net.rs), aléa du navigateur ; le reste : MemFs
+        let pa = String::from_utf8_lossy(a);
+        if let Some(r) = net::NET.with(|n| vm::fs::net_call(&mut *n.borrow_mut(), op, &pa, b)) {
+            return r;
+        }
+        if op == vm::fs::CRYPTO {
+            return vm::net::crypto(&pa, b, &mut net::random);
+        }
         self.0.lock().unwrap().call(op, a, b)
     }
     fn set_notifier(&mut self, n: Notifier) {
+        net::NET.with(|net| net.borrow_mut().set_notifier(n.clone()));
         self.0.lock().unwrap().set_notifier(n);
     }
     fn busy(&self) -> bool {
-        self.0.lock().unwrap().busy()
+        net::NET.with(|n| n.borrow().busy()) || self.0.lock().unwrap().busy()
     }
 }
 
@@ -561,4 +572,20 @@ pub unsafe extern "C" fn web_child_snapshot(ptr: *mut u8) {
         // SAFETY: le Worker a alloué s.len() octets à ptr.
         unsafe { std::ptr::copy_nonoverlapping(s.as_ptr(), ptr, s.len()) };
     });
+}
+
+/// Ce que rend la WebSocket de la socket `id` (`kind` : connectée (données = empreinte TLS),
+/// données, fin, erreur (texte)) : la VM est réveillée.
+///
+/// # Safety
+/// `ptr` désigne `len` octets lisibles.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn web_net_event(id: u32, kind: i32, ptr: *const u8, len: usize) {
+    // SAFETY: écrit par le Worker avant l'appel.
+    let data = if len == 0 {
+        &[][..]
+    } else {
+        unsafe { std::slice::from_raw_parts(ptr, len) }
+    };
+    net::NET.with(|n| n.borrow_mut().event(u64::from(id), kind, data));
 }

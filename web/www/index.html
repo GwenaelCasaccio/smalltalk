@@ -45,7 +45,10 @@ addEventListener("resize", () => {
 document.getElementById("start").onclick = (ev) => {
   ev.target.disabled = true;
   const mode = Number(document.querySelector("input[name=mode]:checked").value);
-  worker.postMessage({ boot: { cols: term.cols, rows: term.rows, mode } });
+  // relais réseau (wasm/relay.mjs) : ?relay=ws://… dans l'URL, sinon celui de la même origine
+  const params = new URLSearchParams(location.search);
+  const relay = params.get("relay") ?? `${location.protocol === "https:" ? "wss" : "ws"}://${location.host}/relay`;
+  worker.postMessage({ boot: { cols: term.cols, rows: term.rows, mode, relay } });
   term.focus();
 };
 </script>

@@ -1,3 +1,4 @@
+import { vmnetImports } from "./net.js";
 // WASI preview 1 minimal pour la VM dans une page (plan WASM, étape 2) : horloges, aléa, sortie sur
 // la console ; aucun fichier (la VM a son système de fichiers en mémoire, MemFs), aucune attente
 // réelle (la VM n'attend jamais : elle est garée et le Worker la reprend). Marche dans un Worker et
@@ -123,14 +124,18 @@ export function vmworkerImports(getInstance, host) {
 }
 
 // La VM : module instancié (octets ou WebAssembly.Module déjà compilé), appels des fonctions
-// exportées (web/src/lib.rs) ; `host` : conteneurs dans des Workers (containers.js).
-export async function loadVm(wasm, log, host = null) {
+// exportées (web/src/lib.rs) ; `host` : conteneurs dans des Workers (containers.js) ; `relay` :
+// URL du relais réseau (net.js), `onNet` : appelé après chaque événement réseau (réveil).
+export async function loadVm(wasm, log, host = null, relay = null, onNet = () => {}) {
   let memory;
   let inst = null;
+  let api = null;
+  const netEvent = (id, kind, data) => { if (api) { api.netEvent(id, kind, data); onNet(); } };
   const imports = {
     wasi_snapshot_preview1: wasiImports(() => memory, log),
     vmjit: vmjitImports(() => inst),
     vmworker: vmworkerImports(() => inst, host),
+    vmnet: vmnetImports(() => inst, relay, netEvent),
   };
   const r = await WebAssembly.instantiate(wasm, imports);
   const instance = r.instance ?? r;
@@ -148,7 +153,8 @@ export async function loadVm(wasm, log, host = null) {
     x.web_free(p, b.length);
     return r;
   };
-  return {
+  api = {
+    netEvent: (id, kind, data) => withBytes(data, (p, n) => x.web_net_event(id, kind, p, n)),
     enableWorkers: (on) => x.web_enable_workers(on ? 1 : 0),
     deliver: (h, kind, data) => withBytes(data, (p, n) => x.web_deliver(h, kind, p, n)),
     prepareChild: (heapMb) => x.web_prepare_child(heapMb),
@@ -228,4 +234,5 @@ export async function loadVm(wasm, log, host = null) {
       return all;
     },
   };
+  return api;
 }

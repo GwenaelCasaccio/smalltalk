@@ -784,7 +784,7 @@ impl RealFs {
 }
 
 /// Opérations réseau (`NET_*`) : `None` si `op` n'en est pas une.
-fn net_call(net: &mut dyn crate::net::NetOps, op: u64, pa: &str, b: &[u8]) -> Option<(i64, Vec<u8>)> {
+pub fn net_call(net: &mut dyn crate::net::NetOps, op: u64, pa: &str, b: &[u8]) -> Option<(i64, Vec<u8>)> {
     let id = pa.trim().parse::<u64>().ok();
     let pb = std::str::from_utf8(b).unwrap_or("");
     let with = |f: &mut dyn FnMut(u64) -> (i64, Vec<u8>)| id.map_or_else(|| err(EINVAL), f);

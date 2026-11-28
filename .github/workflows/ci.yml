@@ -73,6 +73,9 @@ jobs:
         run: cargo clippy -p vm-web --release --target wasm32-wasip1 -- -D warnings
       - name: page (test de fumée sous Node)
         run: ./wasm/build-web.sh && node wasm/web-smoke.mjs web/www/vm_web.wasm && node wasm/web-smoke.mjs web/www/vm_web.wasm web/www/st.img && node wasm/worker-smoke.mjs web/www/vm_web.wasm web/www/st.img
+      # réseau de la page (étape 5) : par le relais, TLS épinglé vers un vrai serveur de discussion
+      - name: réseau de la page (relais, serveur de discussion natif)
+        run: cargo build --release --bin st && node wasm/net-smoke.mjs web/www/vm_web.wasm web/www/st.img target/release/st
 
   build:
     name: Build (${{ matrix.os }})
