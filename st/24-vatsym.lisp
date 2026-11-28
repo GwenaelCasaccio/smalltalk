@@ -20,8 +20,8 @@
   (if (= cls-vat 0) (set! cls-vat (find-class "Vat")))
   cls-vat)
 
-(define (vatsyms? o) (and (not (int? o)) (!= (vatsyms-class) 0) (= (oop-class o) (vatsyms-class))))
-(define (vat? o) (and (not (int? o)) (!= (vat-class) 0) (= (oop-class o) (vat-class))))
+(define (vatsyms? o) (and (ptr? o) (!= (vatsyms-class) 0) (= (oop-class o) (vatsyms-class))))
+(define (vat? o) (and (ptr? o) (!= (vat-class) 0) (= (oop-class o) (vat-class))))
 
 ; table du vat du processus actif, ou 0 (hôte, vat sans table)
 (define (active-vat-symbols)
@@ -78,13 +78,13 @@
 
 ; symbole global (interné dans la table du système) ?
 (define (global-symbol? o)
-  (and (not (int? o)) (= (oop-class o) cls-symbol) (!= sym-table 0)
+  (and (ptr? o) (= (oop-class o) cls-symbol) (!= sym-table 0)
        (let ((s (oop-cstr o)))
          (and (= (strlen s) (oop-size o)) (hash-has sym-table s) (= (hash-get sym-table s) o)))))
 
 ; nouvelle table : imports = copie triée et sans doublon de `a` (Array de symboles globaux), ou 0
 (define (vsym-new a)
-  (let ((ok (and (not (int? a)) (= (oop-class a) cls-array))) (i 0))
+  (let ((ok (and (ptr? a) (= (oop-class a) cls-array))) (i 0))
     (if ok
         (while (and ok (< i (oop-size a)))
           (if (not (global-symbol? (oop-at a i))) (set! ok 0))
@@ -141,7 +141,7 @@
     (cond
       ((= n 310)
        ; VatSymbols class>>primImports: anArray → nouvelle table (symboles globaux seulement)
-       (if (and (= rcv (vatsyms-class)) (>= (class-fixed rcv) 3) (not (int? (arg! argc 1)))
+       (if (and (= rcv (vatsyms-class)) (>= (class-fixed rcv) 3) (ptr? (arg! argc 1))
                 (= (oop-class (arg! argc 1)) cls-array))
            (begin
              (gc-ensure! (+ 1024 (* 24 (oop-size (arg! argc 1)))))
@@ -191,7 +191,7 @@
       ((= n 317)
        ; Vat class>>primRetained: specs (#(vat objets-propres…) chacune) → octets que chacun retient seul (hôte)
        (let ((a (arg! argc 1)))
-         (if (and (= (proc-vat-of-active) st-nil) (not (int? a)) (= (oop-class a) cls-array) (rt-specs? a))
+         (if (and (= (proc-vat-of-active) st-nil) (ptr? a) (= (oop-class a) cls-array) (rt-specs? a))
              (let ((k (oop-size a)))
                (rt-measure! a)
                (gc-ensure! (+ 64 (* 8 k)))
@@ -238,9 +238,9 @@
       (let ((o (rt-owner x)))
         (or (and (!= o 0) (!= o rt-cur))
             (and (!= rt-lref 0) (= (oop-class x) rt-lref)
-                 (or (int? (oop-at x 1)) (!= (rt-owner (oop-at x 1)) rt-cur)))))))
+                 (or (imm? (oop-at x 1)) (!= (rt-owner (oop-at x 1)) rt-cur)))))))
 (define (rt-push! v)
-  (if (and (not (int? v)) (!= v 0))
+  (if (and (ptr? v) (!= v 0))
       (let ((x (rt-follow v)))
         (let ((m (load (+ x 16))))
           (if (and (not (& m meta-mark)) (not (rt-blocked? x)))
@@ -259,9 +259,9 @@
         (rt-fields! o)))
     total))
 (define (rt-vat-proc? p v)
-  (and (not (int? p)) (= (oop-class p) (process-class)) (> (oop-size p) proc-vat) (= (oop-at p proc-vat) v)))
+  (and (ptr? p) (= (oop-class p) (process-class)) (> (oop-size p) proc-vat) (= (oop-at p proc-vat) v)))
 (define (rt-bound! x k)
-  (if (and (not (int? x)) (!= x 0) (= (rt-owner (rt-follow x)) 0)) (hash-put! rt-bound (rt-follow x) k)))
+  (if (and (ptr? x) (!= x 0) (= (rt-owner (rt-follow x)) 0)) (hash-put! rt-bound (rt-follow x) k)))
 (define (rt-measure! a)
   (if (!= gc-phase 0) (gc-finish-cycle!))
   (if (= rt-stack 0) (set! rt-stack (vec-new)))

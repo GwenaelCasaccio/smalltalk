@@ -9,7 +9,7 @@
 (define (st-eval-by-smalltalk! src)
   (set! st-result st-nil)
   (let ((r (st-send1 (oop-at (global-find "StLoader") 1) (st-symbol "evaluate:") (st-string src))))
-    (if (and (= st-abort 0) (not (int? r)) (= (oop-class r) cls-array) (= (oop-size r) 2))
+    (if (and (= st-abort 0) (ptr? r) (= (oop-class r) cls-array) (= (oop-size r) 2))
         (begin
           (set! st-result (oop-at r 1))
           (if (= (oop-at r 0) st-true) 1 0))

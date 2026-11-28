@@ -207,7 +207,7 @@
 ; si la classe comprend `doesNotUnderstand:` (et `Message` existe), l'envoi est remplacé par
 ; `rcv doesNotUnderstand: (Message selector args)` ; sinon erreur fatale
 (define (send-dnu! sel argc rcv)
-  (if (and (not (int? rcv)) (= (oop-class rcv) cls-block) (= (oop-at rcv 3) sel)
+  (if (and (ptr? rcv) (= (oop-class rcv) cls-block) (= (oop-at rcv 3) sel)
            (= argc (meth-nargs (oop-at rcv 1))))
       ; closure qui porte ce sélecteur : activée comme par value…
       (activate! (oop-at rcv 1) argc rcv)

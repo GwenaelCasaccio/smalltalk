@@ -175,7 +175,7 @@
 ; ligne (relative à l'en-tête de la méthode englobante) du bytecode en pos
 (define (prof-line m pos)
   (let ((ls (oop-at m m-lines)) (best 0))
-    (if (and (not (int? ls)) (!= ls st-nil))
+    (if (and (ptr? ls) (!= ls st-nil))
         (let ((i 0) (n (oop-size ls)))
           (while (< i n)
             (if (<= (int-val (oop-at ls i)) pos)
@@ -192,12 +192,12 @@
 ; cadres de c (pc du cadre actif) jusqu'au contexte de base, ajoutés à prof-frames (clé, ligne)
 (define prof-max-depth 5000)
 (define (prof-push-frames! c pc)
-  (while (and c (!= c st-nil) (not (int? c)) (< (vec-len prof-frames) (* 2 prof-max-depth)))
+  (while (and c (!= c st-nil) (ptr? c) (< (vec-len prof-frames) (* 2 prof-max-depth)))
     (let ((m (oop-at c c-method)))
       (vec-push! prof-frames (prof-key m))
       (vec-push! prof-frames (prof-line m (- pc 1))))
     (set! c (oop-at c c-sender))
-    (if (and (!= c st-nil) (not (int? c))) (set! pc (int-val (oop-at c c-pc))))))
+    (if (and (!= c st-nil) (ptr? c)) (set! pc (int-val (oop-at c c-pc))))))
 
 ; échantillon : pile relevée, chemin descendu depuis la racine du processus, poids sur la feuille
 ; collecte à un point sûr (gc-check-slow!, gc-ensure-slow! : 15-gc), mesurée et attribuée à la
@@ -215,7 +215,7 @@
     (let ((cost (- (- t1 t0) (- prof-ovh o0))) (full (> (- gc-count n0) (- gc-minor-count m0))))
       ; rien n'a été collecté (zone prise dans les listes) : pas d'arc
       (if (> gc-count n0)
-          (if (and ip-ctx (not (int? ip-ctx)))
+          (if (and ip-ctx (ptr? ip-ctx))
               (let ((c (oop-at ip-ctx c-method)))
                 (set! prof-gc-total (+ prof-gc-total cost))
                 (let ((e (prof-edge! (prof-key c) (prof-line c (- ip-pc 1))

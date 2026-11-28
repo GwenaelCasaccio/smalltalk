@@ -46,7 +46,7 @@
 ; collecte mineure qui réécrit aussi les références vers les transférés anciens (racines, objets
 ; mémorisés — dont tous les contextes anciens —, nursery)
 (define mn-fix 0)
-(define (fwd-replaced? v) (and (not (int? v)) (& (load (+ v 16)) meta-replaced)))
+(define (fwd-replaced? v) (and (ptr? v) (& (load (+ v 16)) meta-replaced)))
 (define (fwd-chase v)
   (while (fwd-replaced? v) (set! v (load v)))
   v)
@@ -56,7 +56,7 @@
 ; barrière du marquage d'une case : un transféré écrit est remplacé par son remplaçant (sinon une
 ; référence vers lui resterait dans un objet déjà parcouru), puis la valeur grisée
 (define (gc-shade-at! o p v)
-  (if (and fwd-live (not (int? v)) (>= v sth-base) (< v sth-end) (& (load (+ v 16)) meta-replaced))
+  (if (and fwd-live (ptr? v) (>= v sth-base) (< v sth-end) (& (load (+ v 16)) meta-replaced))
       (let ((x (fwd-chase v))) (store p x) (wb-at! o p x))
       (gc-shade! v)))
 
@@ -236,7 +236,7 @@
 
 ; barrière du marquage (wb!) : une valeur ancienne écrite pendant le marquage est grisée
 (define (gc-shade! v)
-  (if (and (not (int? v)) (>= v sth-base) (< v sth-end))
+  (if (and (ptr? v) (>= v sth-base) (< v sth-end))
       (let ((m (load (+ v 16))))
         (if (not (& m meta-mark))
             (begin (store (+ v 16) (| m meta-mark)) (vec-push! gc-stack v))))))
@@ -287,7 +287,7 @@
 (define (rs-clear-bits!)
   (mem-fill! rs-bits (>> (+ (>> (- sth-end sth-base) 6) 7) 3) 0)
   (mem-fill! ct-base (>> ct-len 3) 0))
-(define (young? v) (and (>= v nur-lo) (< v nur-hi) (not (int? v))))
+(define (young? v) (and (>= v nur-lo) (< v nur-hi) (ptr? v)))
 (define (gc-ctx? o) (= (load o) cls-context))
 
 ; --- tas [base, base + size) dont les objets occupent [base, top) sans trou ; nursery vide
@@ -409,9 +409,9 @@
 
 ; valeur après la collecte : un objet de l'eden ou de l'espace survivant d'origine est recopié
 (define (mn-fwd v)
-  (if (and (not (int? v)) (or (and (>= v eden-base) (< v eden-end)) (and (>= v surv-from) (< v mn-from-end))))
+  (if (and (ptr? v) (or (and (>= v eden-base) (< v eden-end)) (and (>= v surv-from) (< v mn-from-end))))
       (mn-copy v)
-      (if (and mn-fix (not (int? v)) (>= v sth-base) (< v sth-end) (& (load (+ v 16)) meta-replaced))
+      (if (and mn-fix (ptr? v) (>= v sth-base) (< v sth-end) (& (load (+ v 16)) meta-replaced))
           (mn-fwd (load v))
           v)))
 
@@ -473,7 +473,7 @@
       (let ((i 0) (n (oop-size o)))
         (while (< i n)
           (let ((v (oop-at o i)))
-            (if (not (int? v))
+            (if (ptr? v)
                 (let ((v2 (mn-fwd v)))
                   (if (!= v2 v) (aset! o (+ i 3) v2))
                   (if (and (>= v2 nur-lo) (< v2 nur-hi)) (set! mn-young 1)))))
@@ -498,7 +498,7 @@
                     (let ((a (max lo cs)) (b (min hi (+ cs 512))))
                       (while (< a b)
                         (let ((v (load a)))
-                          (if (not (int? v))
+                          (if (ptr? v)
                               (let ((v2 (mn-fwd v)))
                                 (if (!= v2 v) (store a v2))
                                 (if (and (>= v2 nur-lo) (< v2 nur-hi)) (set! y 1)))))
@@ -618,7 +618,7 @@
 
 ; --- marquage (pile explicite) : rend la valeur, le remplaçant si l'objet a été remplacé
 (define (gc-mark-val v)
-  (if (or (int? v) (= v 0) (and (>= v nur-lo) (< v nur-hi)))
+  (if (or (imm? v) (= v 0) (and (>= v nur-lo) (< v nur-hi)))
       v
       (let ((x v))
         (while (& (load (+ x 16)) meta-replaced) (set! x (load x)))
@@ -638,7 +638,7 @@
       (let ((i 0) (n (oop-size o)))
         (while (< i n)
           (let ((v (oop-at o i)))
-            (if (not (int? v))
+            (if (ptr? v)
                 (let ((v2 (gc-mark-val v))) (if (!= v2 v) (begin (aset! o (+ i 3) v2) (wb-at! o (+ o 24 (* 8 i)) v2))))))
           (set! i (+ i 1))))))
 
@@ -827,7 +827,7 @@
       (let ((i 0) (n (vec-len weak-cells)))
         (while (< i n)
           (let ((v (vec-get weak-cells i)))
-            (if (and (!= v 0) (not (int? v))
+            (if (and (!= v 0) (ptr? v)
                      (or (and (>= v eden-base) (< v eden-end)) (and (>= v surv-from) (< v mn-from-end))))
                 (let ((x v) (done 0))
                   (while (not done)
@@ -847,7 +847,7 @@
       (let ((i 0) (n (vec-len weak-cells)))
         (while (< i n)
           (let ((v (vec-get weak-cells i)))
-            (if (and (!= v 0) (not (int? v)) (>= v sth-base) (< v sth-end))
+            (if (and (!= v 0) (ptr? v) (>= v sth-base) (< v sth-end))
                 (let ((x v))
                   (while (and (>= x sth-base) (< x sth-end) (& (load (+ x 16)) meta-replaced)) (set! x (load x)))
                   (cond
@@ -860,7 +860,7 @@
       (let ((i 0) (n (vec-len weak-cells)))
         (while (< i n)
           (let ((v (vec-get weak-cells i)))
-            (if (and (!= v 0) (not (int? v))) (vec-set! weak-cells i (cg-new v))))
+            (if (and (!= v 0) (ptr? v)) (vec-set! weak-cells i (cg-new v))))
           (set! i (+ i 1))))))
 ; après une collecte : le processus de finalisation est réveillé (sans préemption)
 (define (weak-notify!)
@@ -871,7 +871,7 @@
 ; cg-gaps = paires (fin d'une zone libre, place libre cumulée jusque-là), croissantes
 (define cg-gaps 0)
 (define (cg-new p)
-  (if (or (int? p) (= p 0) (< p sth-base) (>= p sth-end))
+  (if (or (imm? p) (= p 0) (< p sth-base) (>= p sth-end))
       p
       (let ((lo 0) (hi (/ (vec-len cg-gaps) 2)))
         ; dernière zone libre qui finit au plus tard en p
@@ -891,7 +891,7 @@
       (let ((i 0) (n (oop-size o)))
         (while (< i n)
           (let ((v (oop-at o i)))
-            (if (not (int? v)) (aset! o (+ i 3) (cg-new v))))
+            (if (ptr? v) (aset! o (+ i 3) (cg-new v))))
           (set! i (+ i 1))))))
 (define (gc-compact-inner! tenure)
   (set! gc-t0 (clock))
@@ -973,6 +973,9 @@
   (set! cls-true (call f cls-true))
   (set! cls-false (call f cls-false))
   (set! cls-smallint (call f cls-smallint))
+  (set! cls-float (call f cls-float))
+  (set! cls-smallfloat (call f cls-smallfloat))
+  (set! cls-boxedfloat (call f cls-boxedfloat))
   (set! cls-array (call f cls-array))
   (set! cls-string (call f cls-string))
   (set! cls-symbol (call f cls-symbol))
@@ -1133,7 +1136,7 @@
             (begin (print -1) (print o) (print (load o)) (set! bad (+ bad 1))))
         (while (< i n)
           (let ((v (oop-at o i)))
-            (if (and (not (int? v)) (not (hash-has starts v)))
+            (if (and (ptr? v) (not (hash-has starts v)))
                 (begin (print o) (print i) (print v) (set! bad (+ bad 1)))))
           (set! i (+ i 1)))
         (if (and (< o nur-lo) (not rs-overflow) (or (gc-has-young? o) (gc-ctx? o)) (not (remembered? o)))
@@ -1180,7 +1183,7 @@
           (set! o (old-skip (heap-next o))))
         (if (> bad 0) (trap 9)))))
 (define (gc-verify-name! c)
-  (if (and (not (int? c)) (heap-contains? c) (bytes-obj? (oop-at c cls-name)))
+  (if (and (ptr? c) (heap-contains? c) (bytes-obj? (oop-at c cls-name)))
       (st-puts (oop-cstr (oop-at c cls-name)))
       (st-puts "?")))
 (define gc-sb 0)

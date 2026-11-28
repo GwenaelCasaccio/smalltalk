@@ -46,7 +46,8 @@ Eval [
   v onError: [:e | nil].
   v evaluate: '| b | b := nil. b := [b eventual value. b eventual value]. b value. 1'.
   (Delay forMilliseconds: 200) wait.
-  {v pendingCount <= 50. v isDead. v turnCount > 50} printNl.
+  "la file : au plus 50 messages admis, plus quelques réponses et rappels (jamais refusés)"
+  {v pendingCount <= 60. v isDead. v turnCount > 50} printNl.
   v stop.
   v pendingCount printNl.
   '--- budget d''allocation par tour' displayNl.

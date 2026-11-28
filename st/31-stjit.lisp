@@ -95,7 +95,7 @@
 ; le compte en ligne ne s'applique pas (j : nil, 1, 0 ou < 0) : premier compte, ou compilation
 ; quand le compte est fini ; entrée du code compilé, ou 0
 (define (stjit-count! m j)
-  (cond ((not (int? j)) (oop-at-put! m m-jit (st-int (stjit-start))) 0)
+  (cond ((ptr? j) (oop-at-put! m m-jit (st-int (stjit-start))) 0)
         ((= j 3)
          (if (= stjit-threshold 0)
              (begin (oop-at-put! m m-jit (st-int (stjit-start))) 0)

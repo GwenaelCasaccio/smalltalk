@@ -14,7 +14,7 @@
   (sb-putn! tmp-sb (+ o 24) (oop-size o))
   (sb-str tmp-sb))
 
-(define (bytes-obj? o) (and (not (int? o)) (= (oop-fmt o) fmt-bytes)))
+(define (bytes-obj? o) (and (ptr? o) (= (oop-fmt o) fmt-bytes)))
 
 ; djb2 sur 30 bits (= djb2 sur 32 bits masqué : 2^30 divise 2^32)
 (define (bytes-hash o) (& (mem-hash (+ o 24) (oop-size o)) 1073741823))
@@ -25,7 +25,7 @@
 
 ; classe ou métaclasse
 (define (class-obj? o)
-  (and (not (int? o)) (or (= (oop-class o) cls-metaclass) (= (oop-class (oop-class o)) cls-metaclass))))
+  (and (ptr? o) (or (= (oop-class o) cls-metaclass) (= (oop-class (oop-class o)) cls-metaclass))))
 
 ; nombre de champs fixes avant la partie indexable
 (define (fixed-of o) (if (= (oop-fmt o) fmt-bytes) 0 (class-fixed (oop-class o))))
@@ -162,7 +162,7 @@
       ((= n 92) (st-backtrace) (prim-return! argc rcv))
       ((= n 95)
        (cond
-         ((int? rcv) (prim-return! argc rcv))
+         ((imm? rcv) (prim-return! argc rcv))
          ((runtime-made? rcv) 0)
          (else
              (gc-ensure! (+ 24 (* 8 (data-words (oop-fmt rcv) (oop-size rcv)))))
@@ -172,7 +172,7 @@
                  (prim-return! argc c))))))
       ((= n 96)
        (let ((s (arg! argc 1)) (e (arg! argc 2)) (src (arg! argc 3)) (ss (arg! argc 4)))
-         (if (and (not (int? rcv)) (not (int? src)) (int? s) (int? e) (int? ss) (not (frozen? rcv))
+         (if (and (ptr? rcv) (ptr? src) (int? s) (int? e) (int? ss) (not (frozen? rcv))
                   (= (oop-fmt rcv) (oop-fmt src)) (!= (oop-fmt rcv) fmt-words))
              (let ((cnt (+ 1 (- (int-val e) (int-val s)))))
                (if (and (>= cnt 0) (>= (int-val s) 1) (>= (int-val ss) 1)
@@ -185,8 +185,8 @@
                    0))
              0)))
       ((= n 97)
-       (if (int? rcv)
-           (prim-return! argc (st-int (int-val rcv)))
+       (if (imm? rcv)
+           (prim-return! argc (st-int (if (int? rcv) (int-val rcv) (>>> rcv 3))))
            (prim-return! argc (st-int (oop-oid rcv)))))
       ((= n 93) (gc-full!) (prim-return! argc (arg! argc 0)))
       ; Smalltalk compact : collecte complète et compactage de l'ancien tas (les objets anciens bougent)

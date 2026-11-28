@@ -50,12 +50,12 @@
             (set! i (+ i 2)))
           best))))
 (define (step-home-of c)
-  (while (and (= (oop-at (oop-at c c-method) m-sel) st-nil) (not (int? (oop-at c c-outer))) (!= (oop-at c c-outer) st-nil))
+  (while (and (= (oop-at (oop-at c c-method) m-sel) st-nil) (ptr? (oop-at c c-outer)) (!= (oop-at c c-outer) st-nil))
     (set! c (oop-at c c-outer)))
   c)
 (define (step-depth-of c)
   (let ((n 0))
-    (while (and (not (int? c)) (!= c st-nil)) (set! n (+ n 1)) (set! c (oop-at c c-sender)))
+    (while (and (ptr? c) (!= c st-nil)) (set! n (+ n 1)) (set! c (oop-at c c-sender)))
     n))
 
 ; genre d'un contexte (gardé pour le dernier vu) : 3 sous le plancher, 2 moins profond que le départ,
@@ -136,7 +136,7 @@
     ((= n 292)
      ; DebugSession class>>primStopBlock: aBlock (sans argument ; nil : aucun) → l'ancien
      (let ((b (arg! argc 1)) (old step-block))
-       (if (or (= b st-nil) (and (not (int? b)) (= (oop-class b) cls-block)))
+       (if (or (= b st-nil) (and (ptr? b) (= (oop-class b) cls-block)))
            (begin (set! step-block (if (= b st-nil) 0 b)) (prim-return! argc (if old old st-nil)))
            0)))
     ((= n 293)

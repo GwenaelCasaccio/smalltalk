@@ -87,7 +87,7 @@
       (if (= r 0) (vmw-child-reset!))
       r)))
 
-(define (vmw-str? o) (and (not (int? o)) (= (oop-fmt o) fmt-bytes)))
+(define (vmw-str? o) (and (ptr? o) (= (oop-fmt o) fmt-bytes)))
 
 ; --- VmWorld démarré depuis des fichiers (VmWorld bootFrom:size:, prim 283) : l'enfant refait son
 ; système Smalltalk à vide (globales Lisp de l'instantané du premier om-init!, nouveau tas), charge
@@ -421,7 +421,7 @@
        (if (and (int? i) (weak-valid? (int-val i))) (begin (weak-free! (int-val i)) (prim-return! argc st-nil)) 0)))
     ((= n 289)
      (let ((s (arg! argc 1)) (old weak-sem))
-       (if (int? s)
+       (if (imm? s)
            0
            (begin
              (set! weak-sem (if (= s st-nil) 0 s))

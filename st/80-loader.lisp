@@ -33,7 +33,7 @@
   (let ((a (global-find name)))
     (if a
         (let ((v (oop-at a 1)))
-          (if (and (not (int? v)) (= (oop-class (oop-class v)) cls-metaclass)) v 0))
+          (if (and (ptr? v) (= (oop-class (oop-class v)) cls-metaclass)) v 0))
         0)))
 
 (define (class-define! name super)

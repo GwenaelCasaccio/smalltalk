@@ -366,7 +366,7 @@
 (define (proc-vat-of-active)
   (if (and (!= ip-proc 0) (> (oop-size ip-proc) proc-vat)) (oop-at ip-proc proc-vat) st-nil))
 
-(define (proc-obj? o) (and (not (int? o)) (= (oop-class o) (find-class "Process"))))
+(define (proc-obj? o) (and (ptr? o) (= (oop-class o) (find-class "Process"))))
 
 (define (sched-waiter sem)
   (let ((best 0) (i 0))
@@ -426,7 +426,7 @@
       ((= n 110)
        (gc-ensure! 16384)
        (let ((c (arg! argc 0)) (pc (find-class "Process")))
-         (if (and (!= pc 0) (not (int? c)) (= (oop-class c) cls-block) (= (meth-nargs (oop-at c 1)) 0) (sched-ensure-main!))
+         (if (and (!= pc 0) (ptr? c) (= (oop-class c) cls-block) (= (meth-nargs (oop-at c 1)) 0) (sched-ensure-main!))
              (let ((ctx (new-context (oop-at c 1) (oop-at c 2) st-nil (oop-at c 0))) (p (new-instance pc)))
                (oop-at-put! p 0 ctx)
                (oop-at-put! p 1 (st-int (cur-prio)))
@@ -542,7 +542,7 @@
        (set! rcv (arg! argc 0))
        (let ((blk (arg! argc 1)))
          (if (and (proc-obj? rcv) (!= ip-proc 0) (!= rcv ip-proc) (< (proc-state rcv) 5)
-                  (not (int? blk)) (= (oop-class blk) cls-block) (= (meth-nargs (oop-at blk 1)) 0))
+                  (ptr? blk) (= (oop-class blk) cls-block) (= (meth-nargs (oop-at blk 1)) 0))
              (let ((c (new-context st-inject-method rcv (oop-at rcv 0) st-nil)))
                (oop-at-put! c c-fixed blk)
                (oop-at-put! rcv 0 c)
@@ -572,10 +572,10 @@
        ; la sienne (vat enfant) : le code d'un vat ne fait jamais sortir un processus de ses droits
        (let ((v (arg! argc 1)) (vc (find-class "Vat")))
          (if (and (proc-obj? rcv) (> (oop-size rcv) proc-vat) (!= vc 0)
-                  (or (= v st-nil) (and (not (int? v)) (= (oop-class v) vc)))
+                  (or (= v st-nil) (and (ptr? v) (= (oop-class v) vc)))
                   (or (= (proc-vat-of-active) st-nil)
                       (and (!= v st-nil) (> (oop-size v) 0) (vsym-may-use? (oop-at v 0))))
-                  (= (proc-state rcv) 4) (not (int? (oop-at rcv 0)))
+                  (= (proc-state rcv) 4) (ptr? (oop-at rcv 0))
                   (= (oop-at (oop-at rcv 0) c-pc) (st-int 0)) (= (oop-at (oop-at rcv 0) 0) st-nil))
              (begin (oop-at-put! rcv proc-vat v) (prim-return! argc rcv))
              0)))
@@ -606,7 +606,7 @@
        ; Terminal class>>primWaitInput: sem : le processus va attendre `sem`, signalé dès qu'une entrée
        ; est disponible (processus idle, ou tick pendant un calcul)
        (let ((s (arg! argc 1)))
-         (if (and (not (int? s)) (= (oop-class s) (find-class "Semaphore")))
+         (if (and (ptr? s) (= (oop-class s) (find-class "Semaphore")))
              (begin (set! st-input-sem s) (st-retune!) (prim-return! argc rcv))
              0)))
       ((= n 174)
@@ -632,7 +632,7 @@
       ((= n 167) (prim-return! argc (st-int (clock))))
       ((= n 122)
        ; Context>>primUnwindValue: : le contexte receveur retourne la valeur ; tout ce qui est au-dessus est abandonné
-       (if (and (not (int? rcv)) (= (oop-class rcv) cls-context))
+       (if (and (ptr? rcv) (= (oop-class rcv) cls-context))
            (let ((v (arg! argc 1)))
              (st-irq-unwinding! ip-ctx rcv)
              (set! ip-ctx rcv)
@@ -644,7 +644,7 @@
       ((= n 126)
        ; Context>>primReturnValue: : fin d'un retour non local (blocs de déroulement déjà exécutés) :
        ; le contexte receveur rend la valeur comme par ^ (contexte de base : résultat de run!)
-       (if (and (not (int? rcv)) (= (oop-class rcv) cls-context))
+       (if (and (ptr? rcv) (= (oop-class rcv) cls-context))
            (let ((v (arg! argc 1)))
              (st-irq-unwinding! ip-ctx rcv)
              (set! ip-ctx rcv)

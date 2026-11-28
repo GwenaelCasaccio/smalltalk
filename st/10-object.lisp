@@ -16,6 +16,35 @@
 (define (st-int n) (| (<< n 1) 1))
 (define (int-val o) (>> o 1))
 
+; Valeurs immédiates : SmallInteger (bit 0 = 1) et SmallFloat64 (trois bits bas = 010, plan des
+; nombres) ; tout le reste est l'adresse d'un objet, alignée sur 8. `ptr?` = « désigne un objet »
+; (c'est le test à faire avant de lire un en-tête), `imm?` = valeur sans objet.
+(define (imm? o) (& o 3))
+(define (ptr? o) (not (& o 3)))
+(define (float? o) (= (& o 7) 2))
+
+; SmallFloat64, codage de Spur 64 bits : les bits du double tournés d'un cran à gauche (signe en bit
+; 0), l'exposant (bits 53-63) ramené de 896..1151 à 0..255, puis décalés de 3 avec l'étiquette ;
+; ±0 à part (exposant 0). Les autres exposants (très grands, très petits, infinis, NaN) ne tiennent
+; pas : objet BoxedFloat64 (un mot brut).
+(define float-low-mask 9007199254740991)
+(define (float-imm-ok? w)
+  (let ((e (& (>>> w 52) 2047)))
+    (or (= (<< w 1) 0) (and (> e 896) (< e 1152)))))
+; bits IEEE -> valeur immédiate (w doit être float-imm-ok?)
+(define (float-imm w)
+  (let ((rot (| (<< w 1) (>>> w 63))))
+    (if (= (<< w 1) 0)
+        (| (<< rot 3) 2)
+        (| (<< (| (<< (- (>>> rot 53) 896) 53) (& rot float-low-mask)) 3) 2))))
+; valeur immédiate -> bits IEEE
+(define (float-imm-bits v)
+  (let ((r (>>> v 3)))
+    (if (<= r 1)
+        (<< r 63)
+        (let ((rot (| (<< (+ (>>> r 53) 896) 53) (& r float-low-mask))))
+          (| (>>> rot 1) (<< rot 63))))))
+
 ; --- tas
 ; Ancien tas de `om-size` octets en `om-base`, jeune génération dans le second bloc `om-other`
 ; (15-gc.lisp) : on alloue par incrément dans l'eden [om-free, om-limit) ; épuisé entre deux points
@@ -52,6 +81,9 @@
 (define cls-true 0)
 (define cls-false 0)
 (define cls-smallint 0)
+(define cls-float 0)
+(define cls-smallfloat 0)
+(define cls-boxedfloat 0)
 (define cls-array 0)
 (define cls-string 0)
 (define cls-symbol 0)
@@ -77,7 +109,7 @@
 (define st-procs 0)
 (define ip-proc 0)
 
-(define (oop-class o) (if (int? o) cls-smallint (load o)))
+(define (oop-class o) (if (imm? o) (if (int? o) cls-smallint cls-smallfloat) (load o)))
 (define (set-oop-class! o c) (store o c) (wb! o c))
 (define (oop-oid o) (load (+ o 8)))
 (define (oop-size o) (>> (load (+ o 16)) 8))
@@ -199,7 +231,7 @@
     (oop-at-put! meta cls-this c)
     (set-oop-class! c meta)
     ; une superclasse qui a des sous-classes est « utilisée » (22-verify : changements de forme)
-    (if (not (int? super)) (if (!= super st-nil) (store (+ super 16) (| (load (+ super 16)) 4))))
+    (if (ptr? super) (if (!= super st-nil) (store (+ super 16) (| (load (+ super 16)) 4))))
     (oop-at-put! c cls-super super)
     (oop-at-put! c cls-format (st-int fmt))
     (oop-at-put! c cls-fixed (st-int fixed))
@@ -495,6 +527,9 @@
     (make-class "SmallInteger"
       (make-class "Integer" (make-class "Number" (make-class "Magnitude" cls-object fmt-ptr 0) fmt-ptr 0) fmt-ptr 0)
       fmt-ptr 0))
+  (set! cls-float (make-class "Float" (class-super (class-super cls-smallint)) fmt-ptr 0))
+  (set! cls-smallfloat (make-class "SmallFloat64" cls-float fmt-ptr 0))
+  (set! cls-boxedfloat (make-class "BoxedFloat64" cls-float fmt-words 0))
   (let ((ac (make-class "ArrayedCollection"
               (make-class "SequenceableCollection" (make-class "Collection" cls-object fmt-ptr 0) fmt-ptr 0)
               fmt-ptr 0)))
@@ -534,6 +569,9 @@
   (global-define! "True" cls-true)
   (global-define! "False" cls-false)
   (global-define! "SmallInteger" cls-smallint)
+  (global-define! "Float" cls-float)
+  (global-define! "SmallFloat64" cls-smallfloat)
+  (global-define! "BoxedFloat64" cls-boxedfloat)
   (global-define! "Array" cls-array)
   (global-define! "String" cls-string)
   (global-define! "Symbol" cls-symbol)

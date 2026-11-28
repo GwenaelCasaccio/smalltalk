@@ -34,14 +34,14 @@
 
 ; une classe (et non une métaclasse) ?
 (define (global-class? v)
-  (and (not (int? v)) (!= v st-nil) (= (oop-class (oop-class v)) cls-metaclass)))
+  (and (ptr? v) (!= v st-nil) (= (oop-class (oop-class v)) cls-metaclass)))
 
 ; classe de n'importe quelle valeur (SmallInteger compris)
-(define (value-class v) (if (int? v) cls-smallint (oop-class v)))
+(define (value-class v) (oop-class v))
 
 ; champs nommés de `o` (0 pour un SmallInteger ou un objet d'octets)
 (define (inst-size o)
-  (if (or (int? o) (!= (oop-fmt o) fmt-ptr)) 0 (min (class-fixed (oop-class o)) (oop-size o))))
+  (if (or (imm? o) (!= (oop-fmt o) fmt-ptr)) 0 (min (class-fixed (oop-class o)) (oop-size o))))
 
 ; retire `sel` de la table de méthodes de `c` en réinsérant les autres ; 1 si trouvé
 (define (class-remove-method! c sel)
@@ -301,7 +301,7 @@
 (define bec-proc 0)
 (define bec-sem 0)
 (define (become-swappable? o)
-  (and (not (int? o)) (!= o st-nil) (!= o st-true) (!= o st-false) (not (class-obj? o))
+  (and (ptr? o) (!= o st-nil) (!= o st-true) (!= o st-false) (not (class-obj? o))
        (not (fwd-replaced? o)) (not (frozen? o))
        (fwd-class-ok? (load o) bec-proc bec-sem)))
 (define (become-same-shape? a b)
@@ -358,8 +358,8 @@
     (let ((j 0))
       (while (< j i)
         (let ((a (oop-at as j)) (b (oop-at bs j)))
-          (if (not (int? a)) (store (+ a 16) (& (load (+ a 16)) (^ -1 meta-escaped))))
-          (if (not (int? b)) (store (+ b 16) (& (load (+ b 16)) (^ -1 meta-escaped)))))
+          (if (ptr? a) (store (+ a 16) (& (load (+ a 16)) (^ -1 meta-escaped))))
+          (if (ptr? b) (store (+ b 16) (& (load (+ b 16)) (^ -1 meta-escaped)))))
         (set! j (+ j 1))))
     (if ok k -1)))
 ; as et bs : arguments 0 et 1 de la primitive (relus après l'allocation : une collecte les déplace)
@@ -409,7 +409,7 @@
       (let ((o (oop-at olds i)) (n (oop-at news i)))
         (let ((c (load o)))
           (if (or (not (fwd-class-ok? c pc sc)) (class-obj? o)
-                  (int? n) (= n st-nil) (= n st-true) (= n st-false) (class-obj? n)
+                  (imm? n) (= n st-nil) (= n st-true) (= n st-false) (class-obj? n)
                   (= (oop-class n) cls-character))
               (set! ok 0))))
       (set! i (+ i 1)))
@@ -423,7 +423,7 @@
     (and (class-obj? owner) (vf-inherits? (value-class rcv) owner) (method-verify-top! m owner))))
 
 (define (replaceable? o)
-  (and (not (int? o)) (!= o st-nil) (!= o st-true) (!= o st-false) (not (class-obj? o)) (not (frozen? o))))
+  (and (ptr? o) (!= o st-nil) (!= o st-true) (!= o st-false) (not (class-obj? o)) (not (frozen? o))))
 
 ;  --- changesets en commandes (prim 200) : `Eval [ Changes sélecteur: littéral … ]` relus comme données,
 ; sans rien exécuter. Argument : littéral (nombre, chaîne, symbole, caractère, tableau littéral,
@@ -487,7 +487,7 @@
 
 ; Array d'Associations à clé Symbol (vue d'un vat, prim 140 à trois arguments)
 (define (view-array? v)
-  (and (not (int? v)) (= (oop-class v) cls-array)
+  (and (ptr? v) (= (oop-class v) cls-array)
        (let ((ok 1) (i 0))
          (while (and ok (< i (oop-size v)))
            (let ((a (oop-at v i)))
@@ -540,7 +540,7 @@
              0)))
       ((= n 213)
        ; Object>>primDbWatch: bool : pose ou retire le bit de surveillance ; rend l'ancien état
-       (if (or (int? rcv) (not (or (= (arg! argc 1) st-true) (= (arg! argc 1) st-false))))
+       (if (or (imm? rcv) (not (or (= (arg! argc 1) st-true) (= (arg! argc 1) st-false))))
            0
            (let ((old (& (load (+ rcv 16)) meta-watched)))
              (store (+ rcv 16) (if (= (arg! argc 1) st-true)
@@ -549,7 +549,7 @@
              (prim-return! argc (st-bool old)))))
       ((= n 214)
        ; Object>>primDbIsWatched
-       (prim-return! argc (st-bool (and (not (int? rcv)) (& (load (+ rcv 16)) meta-watched)))))
+       (prim-return! argc (st-bool (and (ptr? rcv) (& (load (+ rcv 16)) meta-watched)))))
       ((= n 215)
        ; ObjectDB class>>primTakeDirty : objets écrits depuis le relevé précédent (Array de paires
        ; objet, processus), ou -1 si la liste a débordé (des objets ont été écrits sans être notés) ;
@@ -627,7 +627,7 @@
       ((= n 220)
        ; DbCodec>>primRefsOf: obj slots: sl format: f empty: marker : objets référencés, dans l'ordre
        (let ((obj (arg! argc 1)) (sl (arg! argc 2)) (f (arg! argc 3)))
-         (if (and (not (int? obj)) (ptr-array? sl) (int? f) (= (oop-fmt obj) (int-val f)) (db-slots-ok? sl obj))
+         (if (and (ptr? obj) (ptr-array? sl) (int? f) (= (oop-fmt obj) (int-val f)) (db-slots-ok? sl obj))
              (let ((c (db-count-refs obj sl (int-val f) (arg! argc 4))))
                (gc-ensure! (+ 64 (* 8 c)))
                (set! obj (arg! argc 1))
@@ -648,7 +648,7 @@
       ((= n 221)
        ; DbCodec>>primEncode: obj id: id slots: sl format: f oids: oids empty: marker : les octets
        (let ((obj (arg! argc 1)) (id (arg! argc 2)) (sl (arg! argc 3)) (f (arg! argc 4)) (oids (arg! argc 5)))
-         (if (and (not (int? obj)) (int? id) (ptr-array? sl) (int? f) (ptr-array? oids) (= (oop-fmt obj) (int-val f))
+         (if (and (ptr? obj) (int? id) (ptr-array? sl) (int? f) (ptr-array? oids) (= (oop-fmt obj) (int-val f))
                   (db-slots-ok? sl obj)
                   (db-encode! obj (int-val id) sl (int-val f) oids (arg! argc 6)))
              (let ((len (sb-len db-out)))
@@ -787,8 +787,8 @@
        ; Behavior>>primInstall: méthode selector: sélecteur → installe la méthode (table des
        ; méthodes de la classe, cache vidé), rend la méthode
        (let ((m (arg! argc 1)) (sel (arg! argc 2)))
-         (if (and (smirror-ok? argc 3 rcv) (class-obj? rcv) (not (int? m)) (= (oop-class m) cls-method)
-                  (not (int? sel)) (= (oop-class sel) cls-symbol))
+         (if (and (smirror-ok? argc 3 rcv) (class-obj? rcv) (ptr? m) (= (oop-class m) cls-method)
+                  (ptr? sel) (= (oop-class sel) cls-symbol))
              (begin
                (gc-ensure! (+ 1024 (* 32 (if (= (oop-at rcv cls-methods) st-nil) 16 (oop-size (oop-at rcv cls-methods))))))
                (if (method-install! (arg! argc 0) (arg! argc 2) (arg! argc 1))
@@ -835,7 +835,7 @@
        ; CompiledMethod>>primRunWithReceiver: rcv → valeur de la méthode (sans argument) exécutée
        ; dans un contexte de base neuf (comme les instructions du chargeur du runtime : piles
        ; d'appels, abandon) ; le contexte courant est sauvé (racine du GC) et restauré
-       (if (and (not (int? rcv)) (= (oop-class rcv) cls-method) (= (meth-nargs rcv) 0) (runnable-doit? rcv (arg! argc 1)))
+       (if (and (ptr? rcv) (= (oop-class rcv) cls-method) (= (meth-nargs rcv) 0) (runnable-doit? rcv (arg! argc 1)))
            (begin
              (gc-ensure! (+ 1024 (* 8 (+ c-fixed (meth-ntemps rcv) (meth-stack rcv)))))
              (let ((idx 0) (r 0))
@@ -905,7 +905,7 @@
       ((= n 176)
        ; Context>>primRestart : le contexte reprend au début (temporaires remis à nil, arguments
        ; gardés) et devient le contexte actif ; ceux au-dessus sont abandonnés
-       (if (and (not (int? rcv)) (= (oop-class rcv) cls-context)
+       (if (and (ptr? rcv) (= (oop-class rcv) cls-context)
                 (smirror-ok? argc 1 (if (class-obj? (meth-owner (oop-at rcv c-method))) (meth-owner (oop-at rcv c-method)) 0)))
            (let ((m (oop-at rcv c-method)))
              (let ((na (meth-nargs m)) (nt (meth-ntemps m)) (i (meth-nargs m)))
@@ -919,7 +919,7 @@
                1))
            0))
       ((= n 141)
-       (if (and (not (int? rcv)) (= (oop-class rcv) cls-method) (= (meth-nargs rcv) 0) (runnable-doit? rcv (arg! argc 1)))
+       (if (and (ptr? rcv) (= (oop-class rcv) cls-method) (= (meth-nargs rcv) 0) (runnable-doit? rcv (arg! argc 1)))
            (begin
              (gc-ensure! (+ 1024 (* 8 (+ c-fixed (meth-ntemps rcv) (meth-stack rcv)))))
              (let ((m (arg! argc 0)))
@@ -1029,7 +1029,7 @@
                   (let ((i 0) (ok 1))
                     (while (< i (oop-size a))
                       (let ((x (oop-at a i)))
-                        (if (not (and (not (int? x)) (= (oop-class x) cls-assoc) (bytes-obj? (oop-at x 0)))) (set! ok 0)))
+                        (if (not (and (ptr? x) (= (oop-class x) cls-assoc) (bytes-obj? (oop-at x 0)))) (set! ok 0)))
                       (set! i (+ i 1)))
                     ok))
              (begin
@@ -1052,7 +1052,7 @@
          (if (and (ptr-array? rcv) (ptr-array? a) (= (oop-size rcv) (oop-size a))
                   (let ((i 0) (ok 1))
                     (while (< i (oop-size rcv))
-                      (if (or (not (replaceable? (oop-at rcv i))) (int? (oop-at a i)) (= (oop-at rcv i) (oop-at a i)))
+                      (if (or (not (replaceable? (oop-at rcv i))) (imm? (oop-at a i)) (= (oop-at rcv i) (oop-at a i)))
                           (set! ok 0))
                       (set! i (+ i 1)))
                     ok))
@@ -1212,7 +1212,7 @@
 ; arguments de primFill: valides (formes et bornes)
 (define (db-fill-args-ok? argc)
   (let ((obj (arg! argc 1)) (s (arg! argc 2)) (pos (arg! argc 3)) (k (arg! argc 4)) (sl (arg! argc 5)) (f (arg! argc 6)))
-    (and (not (int? obj)) (bytes-obj? s) (int? pos) (int? k) (ptr-array? sl) (int? f)
+    (and (ptr? obj) (bytes-obj? s) (int? pos) (int? k) (ptr-array? sl) (int? f)
          (= (oop-fmt obj) (int-val f)) (>= (int-val pos) 1) (= (db-indexed-size obj) (int-val k))
          (db-slots-ok? sl obj))))
 
@@ -1238,7 +1238,7 @@
 ; adresse (octets, alignée) du mot de la case visée, ou -1 : variable d'instance i (objet à
 ; pointeurs) ou case indexée i (pointeurs ou mots bruts ; pas les octets)
 (define (atom-addr rcv i indexed)
-  (cond ((int? rcv) -1)
+  (cond ((imm? rcv) -1)
         (indexed
          (let ((s (indexed-slot rcv i)))
            (if (and (>= s 0) (!= (oop-fmt rcv) fmt-bytes)) (+ rcv (* 8 (+ s 3))) -1)))
@@ -1257,7 +1257,7 @@
 (define (atom-prim! argc indexed op)
   (let ((rcv (arg! argc 0)))
     (let ((a (if (frozen? rcv) -1 (atom-addr rcv (arg! argc 1) indexed)))
-          (words (and indexed (not (int? rcv)) (= (oop-fmt rcv) fmt-words))))
+          (words (and indexed (ptr? rcv) (= (oop-fmt rcv) fmt-words))))
       (if (< a 0)
           0
           (let ((raw (load a)))
@@ -1310,7 +1310,7 @@
 (define (db-key-ok? k)
   (or (int? k) (= (oop-class k) cls-string) (= (oop-class k) cls-symbol)))
 (define (db-same-kind? a b)
-  (if (int? a) (int? b) (and (not (int? b)) (db-key-ok? a))))
+  (if (int? a) (int? b) (and (ptr? b) (db-key-ok? a))))
 ; -1, 0, 1 (entiers ; octets comme String>>primCompare:)
 (define (db-key-cmp a b)
   (if (int? a)

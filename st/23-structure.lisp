@@ -21,7 +21,7 @@
   (if (= cls-smirror 0) (set! cls-smirror (find-class "StructureMirror")))
   cls-smirror)
 
-(define (smirror? o) (and (not (int? o)) (!= (smirror-class) 0) (= (oop-class o) (smirror-class))))
+(define (smirror? o) (and (ptr? o) (!= (smirror-class) 0) (= (oop-class o) (smirror-class))))
 
 ; classe côté instance (une métaclasse désigne sa classe)
 (define (smirror-target c)
@@ -53,7 +53,7 @@
 
 ; tous les classes des spécifications d'un changement de forme (prim 186)
 (define (smirror-allows-specs? m specs)
-  (if (not (and (not (int? specs)) (= (oop-class specs) cls-array)))
+  (if (not (and (ptr? specs) (= (oop-class specs) cls-array)))
       0
       (let ((ok 1) (i 0))
         (while (and ok (< i (oop-size specs)))
@@ -89,7 +89,7 @@
        ; StructureMirror>>primAttenuate: classes (Array de classes, ou nil) → miroir atténué
        (let ((a (arg! argc 1)))
          (if (and (smirror? rcv) (smirror-allows-chain? rcv)
-                  (or (= a st-nil) (and (not (int? a)) (= (oop-class a) cls-array))))
+                  (or (= a st-nil) (and (ptr? a) (= (oop-class a) cls-array))))
              (begin
                (gc-ensure! (+ 256 (* 8 (if (= (arg! argc 1) st-nil) 0 (oop-size (arg! argc 1))))))
                (let ((src (arg! argc 1)))
@@ -117,7 +117,7 @@
        ; (objet gelé, champ du runtime), dans les bornes de l'objet ; seulement la racine et dans une VM
        ; enfant (une panne y reste contenue) ; rend heap-verify (0 : tas cohérent)
        (let ((i (arg! argc 1)) (o (arg! argc 2)) (v (arg! argc 3)))
-         (if (and (= rcv st-smirror) (!= st-smirror 0) vmw-child (= argc 3) (int? i) (not (int? o))
+         (if (and (= rcv st-smirror) (!= st-smirror 0) vmw-child (= argc 3) (int? i) (ptr? o)
                   (>= (int-val i) 1) (<= (int-val i) (oop-size o)) (!= (oop-fmt o) fmt-free)
                   (or (!= (oop-fmt o) fmt-bytes) (and (int? v) (>= (int-val v) 0) (<= (int-val v) 255)))
                   (or (!= (oop-fmt o) fmt-words) (int? v)))

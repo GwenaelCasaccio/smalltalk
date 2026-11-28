@@ -116,7 +116,7 @@
 ; la clé de l'Association a est la chaîne name (une clé changée par Association>>key: en autre
 ; chose qu'une chaîne ne désigne plus rien)
 (define (assoc-key-is? a name)
-  (and (not (int? a)) (= (oop-class a) cls-assoc) (bytes-obj? (oop-at a 0)) (st-str= (oop-at a 0) name)))
+  (and (ptr? a) (= (oop-class a) cls-assoc) (bytes-obj? (oop-at a 0)) (st-str= (oop-at a 0) name)))
 
 (define (cvar-find name)
   (let ((c (cvar-class)) (found 0))

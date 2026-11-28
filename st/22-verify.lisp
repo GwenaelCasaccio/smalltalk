@@ -18,8 +18,8 @@
 
 ; bit « gelé » de la méta (le format n'utilise que les bits 0 et 1 : oop-fmt masque par 3)
 (define meta-frozen 8)
-(define (frozen? o) (and (not (int? o)) (& (load (+ o 16)) meta-frozen)))
-(define (freeze! o) (if (and (not (int? o)) (!= o st-nil)) (store (+ o 16) (| (load (+ o 16)) meta-frozen))))
+(define (frozen? o) (and (ptr? o) (& (load (+ o 16)) meta-frozen)))
+(define (freeze! o) (if (and (ptr? o) (!= o st-nil)) (store (+ o 16) (| (load (+ o 16)) meta-frozen))))
 ; tables d'une classe que le runtime lit sans les vérifier (dictionnaire de méthodes, noms des
 ; variables d'instance, variables de classe) : gelées dès qu'elles sont installées (vats légers,
 ; étape 5) ; le runtime les écrit toujours (oop-at-put! ne regarde pas le gel), aucune primitive
@@ -48,20 +48,20 @@
 (define vf-chain (xmalloc (* 8 vf-chain-max)))
 (define vf-chain-n 0)
 
-(define (vf-sym? o) (and (not (int? o)) (= (oop-class o) cls-symbol)))
+(define (vf-sym? o) (and (ptr? o) (= (oop-class o) cls-symbol)))
 (define (vf-int? o) (int? o))
 
 ; `c` hérite de (ou est) `a` (au plus 10 000 superclasses : une boucle ne bloque pas)
 (define (vf-inherits? c a)
   (let ((k 0) (r 0))
-    (while (and (not r) (< k 10000) (not (int? c)) (!= c st-nil))
+    (while (and (not r) (< k 10000) (ptr? c) (!= c st-nil))
       (if (= c a) (set! r 1))
       (set! c (oop-at c cls-super))
       (set! k (+ k 1)))
     r))
 
 ; association (globale ou variable de classe), sous-classe comprise
-(define (vf-assoc? o) (and (not (int? o)) (class-obj? (oop-class o)) (vf-inherits? (oop-class o) cls-assoc)))
+(define (vf-assoc? o) (and (ptr? o) (class-obj? (oop-class o)) (vf-inherits? (oop-class o) cls-assoc)))
 
 ; nombre de champs fixes des instances de la classe c (-1 si c n'est pas une vraie classe)
 (define (vf-fixed c)
@@ -109,7 +109,7 @@
 ; elle est vérifiée avant de servir (et gelée, donc refusée ensuite). Un Semaphore aussi : le runtime
 ; tient un compte qui n'est pas un entier pour 0 (sem-signals).
 (define (runtime-field? o i v)
-  (cond ((int? o) 0)
+  (cond ((imm? o) 0)
         ((class-obj? o) (and (< i cls-slots) (not (and (= i cls-super) (= v st-nil)))))
         (else (let ((k (vf-ro-kind (oop-class o))))
                 (and (!= k 2) (vf-ro? k i))))))
@@ -120,8 +120,8 @@
 ; primRestart d'un Context basicNew bouclait sans fin, la copie d'un processus reprenait sa pile)
 ; (sous-classes de Context et de Process refusées par la prim 74 : test exact, basicNew est chaud)
 (define (runtime-made-class? c)
-  (and (not (int? c)) (or (= (oop-class c) cls-metaclass) (= c cls-context) (= c cls-symbol) (= c (process-class)) (= c cls-smirror) (= c (vatsyms-class)))))
-(define (runtime-made? o) (and (not (int? o)) (or (class-obj? o) (runtime-made-class? (oop-class o)))))
+  (and (ptr? c) (or (= (oop-class c) cls-metaclass) (= c cls-context) (= c cls-symbol) (= c (process-class)) (= c cls-smirror) (= c (vatsyms-class)))))
+(define (runtime-made? o) (and (ptr? o) (or (class-obj? o) (runtime-made-class? (oop-class o)))))
 
 ; Forme fixée par le runtime (point 4) : classes dont le runtime lit les instances à des places
 ; fixes, et leurs ancêtres (une variable ajoutée à Object décalerait les champs de toutes) : les
@@ -132,7 +132,7 @@
 (define (shape-fixed? c)
   (and (class-obj? c) (!= (oop-class c) cls-metaclass)
        (or (vf-inherits? cls-undefined c) (vf-inherits? cls-true c) (vf-inherits? cls-false c)
-           (vf-inherits? cls-smallint c) (vf-inherits? cls-array c) (vf-inherits? cls-string c)
+           (vf-inherits? cls-smallint c) (vf-inherits? cls-float c) (vf-inherits? cls-array c) (vf-inherits? cls-string c)
            (vf-inherits? cls-symbol c) (vf-inherits? cls-bytearray c) (vf-inherits? cls-method c)
            (vf-inherits? cls-context c) (vf-inherits? cls-block c) (vf-inherits? cls-assoc c)
            (vf-inherits? cls-character c) (vf-inherits? cls-class c) (vf-inherits? cls-metaclass c)
@@ -142,7 +142,7 @@
                     (= c (vatsyms-class)) (= c (vat-class)))))))
 
 ; tableau d'objets (Array) ou nil
-(define (vf-array-or-nil? o) (or (= o st-nil) (and (not (int? o)) (= (oop-class o) cls-array))))
+(define (vf-array-or-nil? o) (or (= o st-nil) (and (ptr? o) (= (oop-class o) cls-array))))
 
 ; vérifie `m` pour des receveurs de la classe `cls` ; `block` : 1 pour un bloc ; 1 si elle est
 ; correcte (et alors gelée, ses blocs aussi), sinon 0 (vf-msg)
@@ -352,7 +352,7 @@
     (cond ((and (< p -1) (> p -1000)) (set! r (- -1 p)))
           ((<= p -1000) (set! r (- -999 p))))
     (let ((code (meth-code m)) (pc 0))
-      (if (not (int? code))
+      (if (ptr? code)
           (let ((len (oop-size code)))
             (while (< pc len)
               (let ((op (oop-byte-at code pc)))
@@ -360,7 +360,7 @@
                        (set! r (max r (+ 1 (oop-byte-at code (+ pc 1))))))
                       ((= op op-push-block)
                        (let ((b (vf-lit m (oop-byte-at code (+ pc 1)))))
-                         (if (and (not (int? b)) (= (oop-class b) cls-method))
+                         (if (and (ptr? b) (= (oop-class b) cls-method))
                              (set! r (max r (meth-ivars-needed b)))))))
                 (set! pc (+ pc (op-length op))))))))
     r))
@@ -411,7 +411,7 @@
                (set! ok 0))
               ((or (= (oop-class o) cls-context) (= (oop-class o) cls-block))
                (let ((m (oop-at o (if (= (oop-class o) cls-context) c-method 1))))
-                 (if (and (not (int? m)) (= (oop-class m) cls-method) (class-obj? (meth-owner m))
+                 (if (and (ptr? m) (= (oop-class m) cls-method) (class-obj? (meth-owner m))
                           (>= (reshape-index specs (meth-owner m)) 0)
                           (> (meth-ivars-needed m) (reshape-new-fixed specs (meth-owner m))))
                      (set! ok 0)))))
@@ -431,7 +431,7 @@
               (if (!= d st-nil)
                   (while (and (not again) (< j (oop-size d)))
                     (let ((sel (oop-at d j)) (m (oop-at d (+ j 1))))
-                      (if (and (!= sel st-nil) (not (int? m)) (= (oop-class m) cls-method)
+                      (if (and (!= sel st-nil) (ptr? m) (= (oop-class m) cls-method)
                                (> (meth-ivars-needed m) (class-fixed c)))
                           (begin
                             (gc-ensure! (+ 64 (* 8 (oop-size d))))

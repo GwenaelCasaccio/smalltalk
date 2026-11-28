@@ -65,7 +65,7 @@
 
 ; indice (1..) d'un élément indexable de `o`, ou 0 s'il est hors bornes
 (define (indexed-slot o i)
-  (if (int? o)
+  (if (imm? o)
       -1
       (let ((fixed (if (= (oop-fmt o) fmt-bytes) 0 (class-fixed (oop-class o)))))
         (if (and (int? i) (>= (int-val i) 1) (<= (int-val i) (- (oop-size o) fixed)))
@@ -93,7 +93,7 @@
       ((= n 20) (prim-return! argc (st-bool (= rcv (arg! argc 1)))))
       ((= n 21) (prim-return! argc (oop-class rcv)))
       ((= n 22)
-       (if (int? rcv)
+       (if (imm? rcv)
            0
            (prim-return! argc (st-int (- (oop-size rcv) (if (= (oop-fmt rcv) fmt-bytes) 0 (class-fixed (oop-class rcv))))))))
       ((= n 23)

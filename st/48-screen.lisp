@@ -22,7 +22,7 @@
 
 (define scr-sb 0)
 
-(define (ptr-array? o) (and (not (int? o)) (= (oop-fmt o) fmt-ptr)))
+(define (ptr-array? o) (and (ptr? o) (= (oop-fmt o) fmt-ptr)))
 (define (rect-ok? r) (and (ptr-array? r) (>= (oop-size r) 4) (int? (oop-at r 0)) (int? (oop-at r 1))
                           (int? (oop-at r 2)) (int? (oop-at r 3))))
 (define (screen-ok? s)
@@ -532,7 +532,7 @@
        ; Character>>primUnicode: k : 1 majuscule, 2 minuscule (Character), 3 lettre, 4 majuscule ?,
        ; 5 minuscule ? (booléens)
        (let ((k (arg! argc 1)))
-         (if (and (not (int? rcv)) (= (oop-class rcv) cls-character) (int? (oop-at rcv 0)) (int? k))
+         (if (and (ptr? rcv) (= (oop-class rcv) cls-character) (int? (oop-at rcv 0)) (int? k))
              (let ((c (int-val (oop-at rcv 0))) (kk (int-val k)))
                (cond ((or (= kk 1) (= kk 2))
                       (let ((m (if (= kk 1) (cp-upper c) (cp-lower c))))
@@ -548,8 +548,8 @@
       ((= n 260)
        ; Character>>= : même point de code (les Character au-delà de 255 ne sont pas uniques)
        (let ((o (arg! argc 1)))
-         (if (and (not (int? rcv)) (= (oop-class rcv) cls-character))
-             (prim-return! argc (if (or (= o rcv) (and (not (int? o)) (= (oop-class o) cls-character)
+         (if (and (ptr? rcv) (= (oop-class rcv) cls-character))
+             (prim-return! argc (if (or (= o rcv) (and (ptr? o) (= (oop-class o) cls-character)
                                                        (= (oop-at o 0) (oop-at rcv 0))))
                                     st-true st-false))
              0)))

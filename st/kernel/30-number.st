@@ -191,6 +191,15 @@ SmallInteger extend [
   quo: other [ <primitive: 16> ^self divError: other ]
 ]
 
+"Flottants IEEE 754 64 bits (plan des nombres) : SmallFloat64 = valeur immédiate (la plupart des
+ exposants), BoxedFloat64 = objet d'un mot brut (très grands, très petits, infinis, NaN). Créées par
+ le runtime ; leur protocole vient avec les primitives des flottants."
+Float extend [
+  isFloat [ ^true ]
+]
+SmallFloat64 extend [ ]
+BoxedFloat64 extend [ ]
+
 Character extend [
   Character class >> cr [ ^Character value: 13 ]
   Character class >> nl [ ^Character value: 10 ]
