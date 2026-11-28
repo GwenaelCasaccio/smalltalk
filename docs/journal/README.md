@@ -25,5 +25,6 @@ Historique des plans, détails de mise en œuvre et mesures, rangés par thème.
 | [plans.md](plans.md) | Plans (outline), agenda, sécurité des plans, bases de plans |
 | [odb.md](odb.md) | Base objet transactionnelle |
 | [discussion.md](discussion.md) | Réseau et discussion |
+| [memoire.md](memoire.md) | Mémoire Lisp et code de la VM : mesures, libération, arène, code mort |
 
 Guides : [jit.md](../jit.md), [vats.md](../vats.md), [types.md](../types.md), [tests.md](../tests.md), [numbers.md](../numbers.md), [applications.md](../applications.md), [bureau.md](../bureau.md), [web.md](../web.md).

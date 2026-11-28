@@ -90,7 +90,7 @@ Tout ce qui dépend de l'hôte est derrière la feature `native` (par défaut) :
 - `ShellTool`, `Debugger`… héritent d'`Application` : ne pas réutiliser ses noms de variables (`process`, `desktop`, `state`…).
 - Un test qui lance une suite contenant sa propre classe se relance sans fin. Un objet capturé par un bloc vivant reste vivant (références faibles : créer objets et actions dans des méthodes à part).
 - Une valeur gardée dans une globale Lisp n'est pas propre à un conteneur : un conteneur est une VM à part (mémoire copiée), les échanges passent par des messages copiés (Wire).
-- Mémoire Lisp jamais rendue (arbres syntaxiques, tampons) : une boucle de compilations l'épuise ; les harnais en donnent 128 à 256 Mo.
+- Mémoire Lisp (`malloc`) jamais rendue : le compilateur du runtime (≈ 1 Ko par évaluation), les unités Lisp et les tampons la consomment ; le code ajouté à la VM (traductions du JIT, unités) ne fait que grandir. Mesurer par `Smalltalk memoryReport` et `bench/realtime/session.st` ; `tests/sunit/lispmemory.st` échoue si une opération se met à consommer. Les harnais en donnent 128 à 256 Mo. Voir [journal/memoire.md](docs/journal/memoire.md).
 
 ## CI et publication
 `.github/workflows/ci.yml` (fmt, clippy, builds et tests Linux x86_64 / aarch64 / macOS, job `jit` bloquant, job `wasm`, bancs), `audit.yml` (cargo-deny), `release.yml` (étiquette `v*` → archives par cible + page web, `SHA256SUMS`) ; rien n'est poussé automatiquement. Commit ou push seulement à la demande ; message de commit en français, une ligne longue qui résume, puis l'attribution demandée par l'environnement. Détails : [journal/outillage.md](docs/journal/outillage.md).
