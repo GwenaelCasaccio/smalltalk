@@ -68,6 +68,11 @@ jobs:
         env:
           CARGO_TARGET_WASM32_WASIP1_RUNNER: node --no-warnings ${{ github.workspace }}/wasm/wasi-run.mjs
         run: cargo test --release --target wasm32-wasip1 --no-default-features --lib --test lang --test lang_golden --test programs --test introspect --test executor
+      # la page (étape 2) : la VM du Worker démarre le REPL Smalltalk et évalue une ligne
+      - name: clippy de la crate web
+        run: cargo clippy -p vm-web --release --target wasm32-wasip1 -- -D warnings
+      - name: page (test de fumée sous Node)
+        run: ./wasm/build-web.sh && node wasm/web-smoke.mjs web/www/vm_web.wasm
 
   build:
     name: Build (${{ matrix.os }})

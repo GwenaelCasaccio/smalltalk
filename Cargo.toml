@@ -8,6 +8,11 @@ publish = false
 # `native` (par défaut) : tout ce qui dépend de l'hôte — mémoire par mmap, terminal, signaux POSIX,
 # fils système, vrai système de fichiers, réseau et TLS, JIT Cranelift. Sans elle (cible wasm32,
 # plan WASM) : mémoire en Vec, système de fichiers en mémoire, interpréteur seul.
+# la page web (plan WASM) : crate à part, construite pour wasm32-wasip1 (wasm/build-web.sh) ; les
+# commandes lancées à la racine ne concernent que la crate vm
+[workspace]
+members = ["web"]
+
 [features]
 default = ["native"]
 native = ["dep:memmap2", "dep:libc", "dep:rustls", "dep:ring", "dep:rcgen", "dep:cranelift-codegen",

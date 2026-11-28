@@ -1,0 +1,13 @@
+[package]
+name = "vm-web"
+version = "0.1.0"
+edition = "2024"
+publish = false
+description = "La VM et le Smalltalk dans une page web (plan WASM, étape 2) : réacteur wasm32-wasip1 piloté par un Worker"
+
+[lib]
+crate-type = ["cdylib"]
+path = "src/lib.rs"
+
+[dependencies]
+vm = { path = "..", default-features = false }

@@ -1,0 +1,115 @@
+// WASI preview 1 minimal pour la VM dans une page (plan WASM, étape 2) : horloges, aléa, sortie sur
+// la console ; aucun fichier (la VM a son système de fichiers en mémoire, MemFs), aucune attente
+// réelle (la VM n'attend jamais : elle est garée et le Worker la reprend). Marche dans un Worker et
+// sous Node (test : wasm/web-smoke.mjs).
+const SUCCESS = 0, BADF = 8, NOSYS = 52;
+
+export function wasiImports(getMemory, log = (s) => console.log(s)) {
+  const view = () => new DataView(getMemory().buffer);
+  const bytes = () => new Uint8Array(getMemory().buffer);
+  const decoder = new TextDecoder();
+  const pending = { 1: "", 2: "" };
+  const now = (id) => {
+    // 0 = temps réel (ns depuis 1970), sinon monotone
+    if (id === 0) return BigInt(Date.now()) * 1000000n;
+    return BigInt(Math.round(performance.now() * 1e6));
+  };
+  return {
+    random_get(ptr, len) {
+      crypto.getRandomValues(bytes().subarray(ptr, ptr + len));
+      return SUCCESS;
+    },
+    environ_sizes_get(countPtr, sizePtr) {
+      view().setUint32(countPtr, 0, true);
+      view().setUint32(sizePtr, 0, true);
+      return SUCCESS;
+    },
+    environ_get() { return SUCCESS; },
+    clock_time_get(id, _precision, ptr) {
+      view().setBigUint64(ptr, now(id), true);
+      return SUCCESS;
+    },
+    fd_write(fd, iovs, n, writtenPtr) {
+      const v = view();
+      let total = 0;
+      for (let i = 0; i < n; i++) {
+        const p = v.getUint32(iovs + 8 * i, true), l = v.getUint32(iovs + 8 * i + 4, true);
+        if (fd === 1 || fd === 2) pending[fd] += decoder.decode(bytes().subarray(p, p + l));
+        total += l;
+      }
+      for (const f of [1, 2]) {
+        let k;
+        while ((k = pending[f].indexOf("\n")) >= 0) {
+          log(pending[f].slice(0, k));
+          pending[f] = pending[f].slice(k + 1);
+        }
+      }
+      v.setUint32(writtenPtr, total, true);
+      return fd === 1 || fd === 2 ? SUCCESS : BADF;
+    },
+    fd_read() { return BADF; },
+    fd_close() { return BADF; },
+    fd_fdstat_get() { return BADF; },
+    fd_filestat_get() { return BADF; },
+    fd_prestat_get() { return BADF; },
+    fd_prestat_dir_name() { return BADF; },
+    path_create_directory() { return NOSYS; },
+    path_filestat_get() { return NOSYS; },
+    path_open() { return NOSYS; },
+    path_rename() { return NOSYS; },
+    path_unlink_file() { return NOSYS; },
+    // aucune attente : chaque abonnement est réputé arrivé (std::thread::sleep rend la main)
+    poll_oneoff(inPtr, outPtr, n, countPtr) {
+      const v = view();
+      for (let i = 0; i < n; i++) {
+        const ud = v.getBigUint64(inPtr + 48 * i, true);
+        const type = v.getUint8(inPtr + 48 * i + 8);
+        const o = outPtr + 32 * i;
+        v.setBigUint64(o, ud, true);
+        v.setUint16(o + 8, SUCCESS, true);
+        v.setUint8(o + 10, type);
+      }
+      v.setUint32(countPtr, n, true);
+      return SUCCESS;
+    },
+    proc_exit(code) { throw new Error(`proc_exit(${code})`); },
+  };
+}
+
+// La VM : module instancié, appels des fonctions exportées (web/src/lib.rs).
+export async function loadVm(wasmBytes, log) {
+  let memory;
+  const { instance } = await WebAssembly.instantiate(wasmBytes, {
+    wasi_snapshot_preview1: wasiImports(() => memory, log),
+  });
+  memory = instance.exports.memory;
+  instance.exports._initialize();
+  const x = instance.exports;
+  const out = x.web_alloc(65536);
+  const enc = new TextEncoder();
+  return {
+    boot: (cols, rows, mode, heapMb) => x.web_boot(cols, rows, mode, heapMb),
+    run: (budget) => x.web_run(budget),
+    parkMs: () => x.web_park_ms(),
+    feed(data) {
+      const b = typeof data === "string" ? enc.encode(data) : data;
+      const p = x.web_alloc(b.length);
+      new Uint8Array(memory.buffer).set(b, p);
+      x.web_feed(p, b.length);
+      x.web_free(p, b.length);
+    },
+    keyTimeout: () => x.web_key_timeout(),
+    resize: (cols, rows) => x.web_resize(cols, rows),
+    // octets à afficher (Uint8Array, copiés)
+    output() {
+      const parts = [];
+      let n;
+      while ((n = x.web_output(out, 65536)) > 0) parts.push(new Uint8Array(memory.buffer, out, n).slice());
+      if (parts.length === 1) return parts[0];
+      const all = new Uint8Array(parts.reduce((a, p) => a + p.length, 0));
+      let o = 0;
+      for (const p of parts) { all.set(p, o); o += p.length; }
+      return all;
+    },
+  };
+}

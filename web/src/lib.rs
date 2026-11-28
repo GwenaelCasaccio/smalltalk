@@ -1,0 +1,275 @@
+//! La VM et le Smalltalk dans une page web (plan WASM, étape 2). Réacteur wasm32-wasip1 (pas de
+//! `main`) piloté par un Worker (`web/www/worker.js`) : le Worker démarre le système
+//! (`web_boot`), le fait avancer par tranches (`web_run` : jamais bloquant, la VM est garée quand
+//! elle attend une touche ou un délai), passe les octets tapés dans le terminal (`web_feed`, décodés
+//! comme ceux d'un vrai terminal) et lit ce qu'il faut afficher (`web_output`).
+//!
+//! Le démarrage est celui de la CLI `st` (`src/bin/st.rs`) : runtime et noyau embarqués, pilote
+//! `(st-cli-main!)`, éléments de démarrage (réglages puis noyau), système de fichiers en mémoire
+//! (`MemFs`). Pas encore d'image : le noyau est chargé depuis ses sources à chaque démarrage.
+
+use std::cell::RefCell;
+use std::collections::VecDeque;
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+
+use vm::fs::MemFs;
+use vm::lang::{CompileOptions, compile_named};
+use vm::term::{Io, KeyDecoder, Wake};
+use vm::{Status, Vm};
+
+include!(concat!(env!("OUT_DIR"), "/embedded.rs"));
+
+/// État partagé entre le terminal vu par la VM et les fonctions exportées.
+#[derive(Default)]
+struct Term {
+    keys: VecDeque<u64>,
+    out: Vec<u8>,
+    size: (u16, u16),
+    decoder: KeyDecoder,
+}
+
+/// Terminal de la page : touches mises en file par `web_feed`, sortie lue par `web_output`.
+struct WebIo(Arc<Mutex<Term>>);
+
+impl Io for WebIo {
+    fn read_key(&mut self) -> Option<u64> {
+        // appelée par la VM seulement quand `wait_event` a dit qu'une touche attend
+        self.0.lock().unwrap().keys.pop_front()
+    }
+    fn put(&mut self, byte: u8) {
+        self.0.lock().unwrap().out.push(byte);
+    }
+    fn flush(&mut self) {}
+    fn size(&self) -> (u16, u16) {
+        self.0.lock().unwrap().size
+    }
+    fn take_key(&mut self, key: u64) -> bool {
+        let mut t = self.0.lock().unwrap();
+        match t.keys.iter().position(|&k| k == key) {
+            Some(i) => {
+                t.keys.remove(i);
+                true
+            }
+            None => false,
+        }
+    }
+    fn wait_event(&mut self, _timeout: Option<Duration>) -> Wake {
+        if self.0.lock().unwrap().keys.is_empty() {
+            Wake::Timeout
+        } else {
+            Wake::Input
+        }
+    }
+}
+
+struct State {
+    vm: Vm,
+    term: Arc<Mutex<Term>>,
+}
+
+thread_local! {
+    static STATE: RefCell<Option<State>> = const { RefCell::new(None) };
+    /// Texte à rendre quand il n'y a pas (ou plus) de VM : erreur de démarrage, fin.
+    static NOTES: RefCell<Vec<u8>> = const { RefCell::new(Vec::new()) };
+}
+
+fn note(s: &str) {
+    NOTES.with(|n| n.borrow_mut().extend_from_slice(s.replace('\n', "\r\n").as_bytes()));
+}
+
+/// Chaîne Smalltalk littérale.
+fn st_string(s: &str) -> String {
+    format!("'{}'", s.replace('\'', "''"))
+}
+
+/// Mémoire pour un texte que le Worker écrit avant un appel (`web_feed`).
+#[unsafe(no_mangle)]
+pub extern "C" fn web_alloc(len: usize) -> *mut u8 {
+    let mut v = Vec::<u8>::with_capacity(len.max(1));
+    let p = v.as_mut_ptr();
+    std::mem::forget(v);
+    p
+}
+
+/// Rend la mémoire de `web_alloc`.
+///
+/// # Safety
+/// `ptr` et `len` viennent d'un même appel de `web_alloc`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn web_free(ptr: *mut u8, len: usize) {
+    // SAFETY: rendu tel qu'alloué par web_alloc (capacité len.max(1), longueur 0).
+    drop(unsafe { Vec::from_raw_parts(ptr, 0, len.max(1)) });
+}
+
+/// Démarre le système : `mode` 1 = REPL, 2 = bureau ; `heap_mb` = tas Smalltalk (Mo). Rend 0, ou
+/// -1 (message dans `web_output`).
+#[unsafe(no_mangle)]
+pub extern "C" fn web_boot(cols: u32, rows: u32, mode: u32, heap_mb: u32) -> i32 {
+    match boot(cols, rows, mode, heap_mb) {
+        Ok(s) => {
+            STATE.with(|st| *st.borrow_mut() = Some(s));
+            0
+        }
+        Err(e) => {
+            note(&format!("erreur au démarrage : {e}\n"));
+            -1
+        }
+    }
+}
+
+fn boot(cols: u32, rows: u32, mode: u32, heap_mb: u32) -> Result<State, String> {
+    let heap: u64 = u64::from(heap_mb.clamp(8, 256)) << 20;
+    let runtime: Vec<(String, &str)> = RUNTIME.iter().map(|(n, s)| (format!("st/{n}"), *s)).collect();
+    // après le noyau, comme la CLI : globales du système, puis extensions (aucune ici)
+    let late = [
+        format!(
+            "Smalltalk at: #StExecutable put: {}.\nSmalltalk at: #KernelDirectory put: nil.\nSmalltalk at: #LispExecutable put: nil.\n",
+            st_string("st-web")
+        ),
+        "Smalltalk at: #ExtensionFiles put: {}.\nSmalltalk at: #LispExtensionFiles put: {}.\n".to_string(),
+    ];
+    // réglages (src/bin/st.rs) : tas, pas de modèle de conteneur, mode, taille du noyau, textes
+    // d'après le noyau, compilateur du runtime après le démarrage (le compilateur Smalltalk serait
+    // cent fois plus lent, interprété), pas de bootstrap, JIT des méthodes coupé (1 : sans JIT de
+    // l'étage 1, sa traduction ne paierait pas)
+    let mut boot: Vec<Vec<u8>> = vec![format!("{heap} 0 {} {} {} 0 0 1", mode.clamp(1, 2), KERNEL.len(), late.len()).into_bytes()];
+    for (name, src) in KERNEL {
+        boot.push(name.as_bytes().to_vec());
+        boot.push(src.as_bytes().to_vec());
+    }
+    for s in &late {
+        boot.push(s.clone().into_bytes());
+    }
+    let driver = "(st-cli-main!)\n";
+    let mut srcs: Vec<(&str, &str)> = runtime.iter().map(|(n, s)| (n.as_str(), *s)).collect();
+    srcs.extend(vm::lang::LISP_COMPILER);
+    srcs.push(("(pilote)", driver));
+    let opts = CompileOptions {
+        heap_cells: (heap + (3 << 20)).max(1 << 23),
+        prelude: true,
+        spare_globals: 1024,
+    };
+    let compiled = compile_named(&srcs, &opts).map_err(|e| e.to_string())?;
+    let mut vm = compiled.vm(1 << 16).map_err(|e| e.to_string())?;
+    vm.set_boot_items(boot);
+    vm.set_fs(Box::new(MemFs::default()));
+    let term = Arc::new(Mutex::new(Term {
+        size: (cols.clamp(20, 1000) as u16, rows.clamp(5, 500) as u16),
+        ..Term::default()
+    }));
+    vm.set_io(Box::new(WebIo(term.clone())));
+    Ok(State { vm, term })
+}
+
+/// Fait avancer la VM d'au plus `budget` instructions : 0 = tranche finie (à rappeler), 1 = garée
+/// (attend une touche ou `web_park_ms`), 2 = terminée, 3 = erreur (message dans `web_output`),
+/// -1 = pas de VM.
+#[unsafe(no_mangle)]
+pub extern "C" fn web_run(budget: u32) -> i32 {
+    STATE.with(|st| {
+        let mut st = st.borrow_mut();
+        let Some(s) = st.as_mut() else { return -1 };
+        match s.vm.run_slice(u64::from(budget.max(1))) {
+            Ok(Status::Halted) => {
+                let text = s.vm.text();
+                note(&String::from_utf8_lossy(&text));
+                note("\n[fin du programme]\n");
+                2
+            }
+            Ok(Status::Parked) => 1,
+            Ok(_) => 0,
+            Err(e) => {
+                note(&format!("\nerreur de la VM : {e}\n"));
+                3
+            }
+        }
+    })
+}
+
+/// Délai (ms) avant lequel une VM garée n'a rien à faire sans touche ; -1 = sans délai (elle attend
+/// une touche).
+#[unsafe(no_mangle)]
+pub extern "C" fn web_park_ms() -> i32 {
+    STATE.with(|st| {
+        st.borrow()
+            .as_ref()
+            .and_then(|s| s.vm.park_timeout())
+            .map_or(-1, |d| d.as_millis().min(i32::MAX as u128) as i32)
+    })
+}
+
+/// Octets tapés dans le terminal (`ptr`, `len` : mémoire de `web_alloc`).
+///
+/// # Safety
+/// `ptr` désigne `len` octets lisibles.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn web_feed(ptr: *const u8, len: usize) {
+    // SAFETY: le Worker a écrit len octets à ptr (web_alloc).
+    let bytes = unsafe { std::slice::from_raw_parts(ptr, len) };
+    STATE.with(|st| {
+        if let Some(s) = st.borrow().as_ref() {
+            let mut t = s.term.lock().unwrap();
+            let mut out = Vec::new();
+            for &b in bytes {
+                t.decoder.feed(b, &mut out);
+            }
+            t.keys.extend(out);
+        }
+    });
+}
+
+/// Plus rien n'est arrivé depuis un moment : un Échap seul en attente est la touche Échap.
+#[unsafe(no_mangle)]
+pub extern "C" fn web_key_timeout() {
+    STATE.with(|st| {
+        if let Some(s) = st.borrow().as_ref() {
+            let mut t = s.term.lock().unwrap();
+            if t.decoder.pending() {
+                let mut out = Vec::new();
+                t.decoder.timeout(&mut out);
+                t.keys.extend(out);
+            }
+        }
+    });
+}
+
+/// Taille du terminal changée : la VM reçoit SIGWINCH (le bureau se redessine).
+#[unsafe(no_mangle)]
+pub extern "C" fn web_resize(cols: u32, rows: u32) {
+    STATE.with(|st| {
+        if let Some(s) = st.borrow_mut().as_mut() {
+            s.term.lock().unwrap().size = (cols.clamp(20, 1000) as u16, rows.clamp(5, 500) as u16);
+            let _ = s.vm.raise(vm::signal::SIGWINCH);
+        }
+    });
+}
+
+/// Copie au plus `cap` octets à afficher dans `ptr` (mémoire de `web_alloc`) : rend leur nombre.
+///
+/// # Safety
+/// `ptr` désigne `cap` octets inscriptibles.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn web_output(ptr: *mut u8, cap: usize) -> usize {
+    let mut data = NOTES.with(|n| std::mem::take(&mut *n.borrow_mut()));
+    STATE.with(|st| {
+        if let Some(s) = st.borrow().as_ref() {
+            let mut t = s.term.lock().unwrap();
+            let mut out = std::mem::take(&mut t.out);
+            out.append(&mut data);
+            data = out;
+        }
+    });
+    let n = data.len().min(cap);
+    // SAFETY: le Worker a réservé cap octets à ptr.
+    unsafe { std::ptr::copy_nonoverlapping(data.as_ptr(), ptr, n) };
+    if n < data.len() {
+        // le reste attend l'appel suivant
+        NOTES.with(|nb| {
+            let mut v = data[n..].to_vec();
+            v.extend(nb.borrow_mut().drain(..));
+            *nb.borrow_mut() = v;
+        });
+    }
+    n
+}

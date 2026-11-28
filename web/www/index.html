@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<title>Smalltalk dans le navigateur</title>
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@xterm/xterm@5.5.0/css/xterm.css">
+<style>
+  html, body { margin: 0; height: 100%; background: #1e1e1e; color: #ddd; font: 14px system-ui, sans-serif; }
+  header { padding: 6px 12px; display: flex; gap: 16px; align-items: center; }
+  #term { position: absolute; top: 36px; left: 0; right: 0; bottom: 0; padding: 4px; }
+  #status { color: #9cf; }
+</style>
+</head>
+<body>
+<header>
+  <strong>Smalltalk</strong>
+  <label><input type="radio" name="mode" value="1" checked> REPL</label>
+  <label><input type="radio" name="mode" value="2"> bureau</label>
+  <button id="start">Démarrer</button>
+  <span id="status"></span>
+</header>
+<div id="term"></div>
+<script type="module">
+import "https://cdn.jsdelivr.net/npm/@xterm/xterm@5.5.0/lib/xterm.min.js";
+import "https://cdn.jsdelivr.net/npm/@xterm/addon-fit@0.10.0/lib/addon-fit.min.js";
+const term = new Terminal({ fontFamily: "monospace", fontSize: 14, cursorBlink: true });
+const fit = new FitAddon.FitAddon();
+term.loadAddon(fit);
+term.open(document.getElementById("term"));
+fit.fit();
+const status = document.getElementById("status");
+const worker = new Worker("worker.js", { type: "module" });
+worker.onmessage = (e) => {
+  if (e.data.output) term.write(e.data.output);
+  if (e.data.status !== undefined) status.textContent = e.data.status;
+};
+term.onData((d) => worker.postMessage({ input: d }));
+addEventListener("resize", () => {
+  fit.fit();
+  worker.postMessage({ resize: { cols: term.cols, rows: term.rows } });
+});
+document.getElementById("start").onclick = (ev) => {
+  ev.target.disabled = true;
+  const mode = Number(document.querySelector("input[name=mode]:checked").value);
+  worker.postMessage({ boot: { cols: term.cols, rows: term.rows, mode } });
+  term.focus();
+};
+</script>
+</body>
+</html>
