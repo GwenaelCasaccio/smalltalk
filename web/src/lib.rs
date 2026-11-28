@@ -16,7 +16,7 @@ use std::collections::VecDeque;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use vm::fs::MemFs;
+use vm::fs::{Fs, MemFs, Notifier};
 use vm::lang::{CompileOptions, compile_named};
 use vm::term::{Io, KeyDecoder, Wake};
 use vm::{Status, Vm};
@@ -66,8 +66,25 @@ impl Io for WebIo {
     }
 }
 
+/// Système de fichiers de la VM, partagé avec les fonctions exportées (persistance : `web_files`,
+/// `web_load_files`).
+struct SharedFs(Arc<Mutex<MemFs>>);
+
+impl Fs for SharedFs {
+    fn call(&mut self, op: u64, a: &[u8], b: &[u8]) -> (i64, Vec<u8>) {
+        self.0.lock().unwrap().call(op, a, b)
+    }
+    fn set_notifier(&mut self, n: Notifier) {
+        self.0.lock().unwrap().set_notifier(n);
+    }
+    fn busy(&self) -> bool {
+        self.0.lock().unwrap().busy()
+    }
+}
+
 struct State {
     vm: Vm,
+    fs: Arc<Mutex<MemFs>>,
     term: Arc<Mutex<Term>>,
     /// Image écrite par la VM, pas encore lue par le Worker.
     saved: Option<Vec<u8>>,
@@ -174,13 +191,18 @@ fn boot(cols: u32, rows: u32, mode: u32, heap_mb: u32, image: Option<Vec<u8>>) -
     }
     vm.set_image_memory(vm::image::fingerprint(&parts), image);
     vm.set_boot_items(boot);
-    vm.set_fs(Box::new(MemFs::default()));
+    let fs = Arc::new(Mutex::new(MemFs::default()));
+    // heure de la page (MemFs a sinon une heure fixe, celle des tests)
+    if let Ok(d) = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH) {
+        fs.lock().unwrap().set_time(d.as_secs() as i64, 0);
+    }
+    vm.set_fs(Box::new(SharedFs(fs.clone())));
     let term = Arc::new(Mutex::new(Term {
         size: (cols.clamp(20, 1000) as u16, rows.clamp(5, 500) as u16),
         ..Term::default()
     }));
     vm.set_io(Box::new(WebIo(term.clone())));
-    Ok(State { vm, term, saved: None })
+    Ok(State { vm, fs, term, saved: None })
 }
 
 /// Fait avancer la VM d'au plus `budget` instructions : 0 = tranche finie (à rappeler), 1 = garée
@@ -334,4 +356,58 @@ pub extern "C" fn web_image_notes() {
             }
         }
     });
+}
+
+/// Décalage du fuseau de la page (secondes à l'est de l'UTC), pour les dates locales.
+#[unsafe(no_mangle)]
+pub extern "C" fn web_set_timezone(offset_secs: i32) {
+    STATE.with(|st| {
+        if let Some(s) = st.borrow().as_ref()
+            && let Ok(d) = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH)
+        {
+            s.fs.lock().unwrap().set_time(d.as_secs() as i64, i64::from(offset_secs));
+        }
+    });
+}
+
+thread_local! {
+    static FILES: RefCell<Vec<u8>> = const { RefCell::new(Vec::new()) };
+}
+
+/// Enregistre les fichiers de la VM (`MemFs::save_files`) : rend leur taille, à lire par
+/// `web_files`.
+#[unsafe(no_mangle)]
+pub extern "C" fn web_files_len() -> usize {
+    let data = STATE.with(|st| st.borrow().as_ref().map(|s| s.fs.lock().unwrap().save_files()));
+    let n = data.as_ref().map_or(0, Vec::len);
+    FILES.with(|f| *f.borrow_mut() = data.unwrap_or_default());
+    n
+}
+
+/// Copie l'enregistrement préparé par `web_files_len` dans `ptr`.
+///
+/// # Safety
+/// `ptr` désigne `web_files_len()` octets inscriptibles.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn web_files(ptr: *mut u8) {
+    FILES.with(|f| {
+        let data = std::mem::take(&mut *f.borrow_mut());
+        // SAFETY: le Worker a réservé la taille rendue par web_files_len.
+        unsafe { std::ptr::copy_nonoverlapping(data.as_ptr(), ptr, data.len()) };
+    });
+}
+
+/// Recharge des fichiers enregistrés (à appeler après `web_boot`, avant `web_run`) : 0, ou -1 si
+/// l'enregistrement est invalide.
+///
+/// # Safety
+/// `ptr` désigne `len` octets lisibles.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn web_load_files(ptr: *const u8, len: usize) -> i32 {
+    // SAFETY: le Worker a écrit len octets à ptr (web_alloc).
+    let data = unsafe { std::slice::from_raw_parts(ptr, len) };
+    STATE.with(|st| match st.borrow().as_ref() {
+        Some(s) if s.fs.lock().unwrap().load_files(data) => 0,
+        _ => -1,
+    })
 }

@@ -37,4 +37,22 @@ if (!until((s) => s.includes("42"), 30000)) {
   console.error(`pas de résultat :\n${screen}`);
   process.exit(1);
 }
-console.log(`démarrage ${booted.toFixed(1)} s (${image ? "image" : "sources"}) ; (3 + 4) * 6 → 42 : ok`);
+// fichiers gardés entre deux visites (OPFS dans la page) : écrits ici, enregistrés, relus par une
+// autre VM
+screen = "";
+vm.feed("Fs write: '/note.txt' with: 'bonjour du navigateur'\r");
+// évaluée : retour à la ligne puis nouvelle invite (l'invite est redessinée à chaque touche)
+until((s) => /\n[^\n]*st:\/> $/.test(s), 30000);
+const files = vm.files();
+const vm2 = await loadVm(await readFile(file), () => {});
+vm2.boot(80, 24, 1, 16, image);
+if (!vm2.loadFiles(files)) { console.error("fichiers non relus"); process.exit(1); }
+let screen2 = "";
+const end2 = Date.now() + 120000;
+const strip = (s) => s.replace(/\x1b\[[0-9;?]*[A-Za-z]/g, "");
+while (Date.now() < end2 && !strip(screen2).includes("st:/> ")) { vm2.run(1000000); screen2 += dec.decode(vm2.output()); }
+screen2 = "";
+vm2.feed("(Fs read: '/note.txt') size\r");
+while (Date.now() < end2 && !strip(screen2).includes("21")) { vm2.run(1000000); screen2 += dec.decode(vm2.output()); }
+if (!strip(screen2).includes("21")) { console.error(`fichier perdu :\n${screen2}`); process.exit(1); }
+console.log(`démarrage ${booted.toFixed(1)} s (${image ? "image" : "sources"}) ; (3 + 4) * 6 → 42 ; fichier gardé (${files.length} octets) : ok`);

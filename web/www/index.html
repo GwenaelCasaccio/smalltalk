@@ -35,6 +35,9 @@ worker.onmessage = (e) => {
   if (e.data.status !== undefined) status.textContent = e.data.status;
 };
 term.onData((d) => worker.postMessage({ input: d }));
+// fichiers enregistrés quand la page est cachée ou fermée (en plus de toutes les 10 s)
+addEventListener("visibilitychange", () => { if (document.hidden) worker.postMessage({ save: true }); });
+addEventListener("pagehide", () => worker.postMessage({ save: true }));
 addEventListener("resize", () => {
   fit.fit();
   worker.postMessage({ resize: { cols: term.cols, rows: term.rows } });

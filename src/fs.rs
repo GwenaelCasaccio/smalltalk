@@ -1759,6 +1759,106 @@ impl MemFs {
     }
 
     /// Heure murale rendue par `TIME` (secondes UTC, décalage local en secondes).
+    /// Fichiers, répertoires, liens, droits et dates, en octets : persistance de la page web
+    /// (OPFS, plan WASM) ; relus par `load_files`. Ni jobs, ni verrous, ni réseau.
+    pub fn save_files(&self) -> Vec<u8> {
+        fn put(out: &mut Vec<u8>, b: &[u8]) {
+            out.extend_from_slice(&(b.len() as u32).to_le_bytes());
+            out.extend_from_slice(b);
+        }
+        let mut out = b"MEMFS1\n".to_vec();
+        for d in &self.dirs {
+            out.push(b'd');
+            put(&mut out, d.as_bytes());
+            out.extend_from_slice(&self.modes.get(d).copied().unwrap_or(u32::MAX).to_le_bytes());
+        }
+        for (p, c) in &self.files {
+            out.push(b'f');
+            put(&mut out, p.as_bytes());
+            put(&mut out, c);
+            out.extend_from_slice(&self.modes.get(p).copied().unwrap_or(u32::MAX).to_le_bytes());
+            out.extend_from_slice(&self.mtimes.get(p).copied().unwrap_or(0).to_le_bytes());
+        }
+        for (l, t) in &self.links {
+            out.push(b'l');
+            put(&mut out, l.as_bytes());
+            put(&mut out, t.as_bytes());
+        }
+        out
+    }
+
+    /// Recharge ce qu'a écrit `save_files` (par les opérations ordinaires : `MKDIR`, `WRITE_FILE`,
+    /// `SYMLINK`) ; faux si les octets ne sont pas un enregistrement valide (rien n'est alors
+    /// garanti de ce qui a été rechargé avant l'erreur).
+    pub fn load_files(&mut self, data: &[u8]) -> bool {
+        struct R<'a>(&'a [u8]);
+        impl R<'_> {
+            fn take(&mut self, n: usize) -> Option<&[u8]> {
+                (self.0.len() >= n).then(|| {
+                    let (a, b) = self.0.split_at(n);
+                    self.0 = b;
+                    a
+                })
+            }
+            fn u32(&mut self) -> Option<u32> {
+                self.take(4).map(|b| u32::from_le_bytes(b.try_into().unwrap()))
+            }
+            fn u64(&mut self) -> Option<u64> {
+                self.take(8).map(|b| u64::from_le_bytes(b.try_into().unwrap()))
+            }
+            fn bytes(&mut self) -> Option<Vec<u8>> {
+                let n = self.u32()? as usize;
+                self.take(n).map(<[u8]>::to_vec)
+            }
+            fn text(&mut self) -> Option<String> {
+                String::from_utf8(self.bytes()?).ok()
+            }
+        }
+        let Some(rest) = data.strip_prefix(b"MEMFS1\n") else { return false };
+        let mut r = R(rest);
+        while let Some(&k) = r.0.first() {
+            r.0 = &r.0[1..];
+            let ok = (|| -> Option<()> {
+                match k {
+                    b'd' => {
+                        let p = r.text()?;
+                        let mode = r.u32()?;
+                        if !self.dirs.contains(&p) {
+                            self.call(MKDIR, p.as_bytes(), b"");
+                        }
+                        if mode != u32::MAX {
+                            self.modes.insert(p, mode);
+                        }
+                    }
+                    b'f' => {
+                        let p = r.text()?;
+                        let c = r.bytes()?;
+                        let mode = r.u32()?;
+                        let t = r.u64()?;
+                        if self.call(WRITE_FILE, p.as_bytes(), &c).0 < 0 {
+                            return None;
+                        }
+                        if mode != u32::MAX {
+                            self.modes.insert(p.clone(), mode);
+                        }
+                        self.mtimes.insert(p, t);
+                    }
+                    b'l' => {
+                        let l = r.text()?;
+                        let t = r.text()?;
+                        self.call(SYMLINK, t.as_bytes(), l.as_bytes());
+                    }
+                    _ => return None,
+                }
+                Some(())
+            })();
+            if ok.is_none() {
+                return false;
+            }
+        }
+        true
+    }
+
     pub fn set_time(&mut self, secs: i64, offset: i64) {
         self.time = (secs, offset);
     }
@@ -2369,6 +2469,24 @@ impl Fs for MemFs {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn memfs_files_are_saved_and_loaded() {
+        let mut a = MemFs::default();
+        a.call(MKDIR, b"/home", b"");
+        a.call(MKDIR, b"/home/u", b"");
+        a.call(WRITE_FILE, b"/home/u/notes.txt", "é\0x".as_bytes());
+        a.call(WRITE_FILE, b"/home/u/vide", b"");
+        a.call(CHMOD, b"/home/u/notes.txt", b"420");
+        a.call(SYMLINK, b"/home/u/notes.txt", b"/home/u/lien");
+        let saved = a.save_files();
+        let mut b = MemFs::default();
+        assert!(b.load_files(&saved));
+        assert_eq!(b.save_files(), saved);
+        assert_eq!(b.call(READ_FILE, b"/home/u/lien", b"").1, "é\0x".as_bytes());
+        assert!(!MemFs::default().load_files(b"autre chose"));
+        assert!(!MemFs::default().load_files(&saved[..saved.len() - 3]));
+    }
 
     /// Champs (séparés par 0) d'un résultat de `STAT_ALL` / `READDIR_STAT`.
     fn fields(d: &[u8]) -> Vec<String> {

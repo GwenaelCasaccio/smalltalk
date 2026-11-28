@@ -111,6 +111,23 @@ export async function loadVm(wasmBytes, log) {
       return img;
     },
     imageNotes: () => x.web_image_notes(),
+    setTimezone: (secs) => x.web_set_timezone(secs),
+    // fichiers de la VM (enregistrement de MemFs) : Uint8Array
+    files() {
+      const n = x.web_files_len();
+      const p = x.web_alloc(n);
+      x.web_files(p);
+      const data = new Uint8Array(memory.buffer, p, n).slice();
+      x.web_free(p, n);
+      return data;
+    },
+    loadFiles(data) {
+      const p = x.web_alloc(data.length);
+      new Uint8Array(memory.buffer).set(data, p);
+      const r = x.web_load_files(p, data.length);
+      x.web_free(p, data.length);
+      return r === 0;
+    },
     run: (budget) => x.web_run(budget),
     parkMs: () => x.web_park_ms(),
     feed(data) {

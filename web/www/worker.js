@@ -32,6 +32,36 @@ function wake() {
   if (vm && timer === null) timer = setTimeout(tick, 0);
 }
 
+// fichiers de la VM gardés entre deux visites : OPFS (stockage privé de l'origine), fichier fs.bin ;
+// enregistrés toutes les 10 s s'ils ont changé, et quand la page est cachée ou fermée
+let lastSaved = null;
+async function opfsFile(create) {
+  const root = await navigator.storage.getDirectory();
+  return root.getFileHandle("fs.bin", { create });
+}
+async function restoreFiles() {
+  try {
+    const f = await (await opfsFile(false)).getFile();
+    const data = new Uint8Array(await f.arrayBuffer());
+    if (data.length && vm.loadFiles(data)) lastSaved = data;
+  } catch (_) { /* rien d'enregistré (ou pas d'OPFS) */ }
+}
+function same(a, b) {
+  if (!a || a.length !== b.length) return false;
+  for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) return false;
+  return true;
+}
+async function saveFiles() {
+  try {
+    const data = vm.files();
+    if (same(lastSaved, data)) return;
+    const w = await (await opfsFile(true)).createWritable();
+    await w.write(data);
+    await w.close();
+    lastSaved = data;
+  } catch (_) { /* pas d'OPFS : rien n'est gardé */ }
+}
+
 let escTimer = null;
 onmessage = async (e) => {
   const m = e.data;
@@ -60,7 +90,10 @@ onmessage = async (e) => {
       postMessage({ status: "échec du démarrage" });
       return;
     }
+    vm.setTimezone(-new Date().getTimezoneOffset() * 60);
+    await restoreFiles();
     postMessage({ status: "" });
+    setInterval(saveFiles, 10000);
     wake();
   } else if (m.input !== undefined && vm) {
     vm.feed(m.input);
@@ -68,6 +101,8 @@ onmessage = async (e) => {
     clearTimeout(escTimer);
     escTimer = setTimeout(() => { vm.keyTimeout(); wake(); }, 30);
     wake();
+  } else if (m.save && vm) {
+    saveFiles();
   } else if (m.resize && vm) {
     vm.resize(m.resize.cols, m.resize.rows);
     wake();
