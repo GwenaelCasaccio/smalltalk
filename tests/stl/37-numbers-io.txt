@@ -1,0 +1,35 @@
+--- Wire
+true
+true
+true
+(SmallFloat64 SmallFloat64 BoxedFloat64 BoxedFloat64 BoxedFloat64 BoxedFloat64 SmallFloat64 SmallFloat64 LargePositiveInteger LargeNegativeInteger LargePositiveInteger LargePositiveInteger LargeNegativeInteger Fraction Fraction Array )
+true
+'-0.0'
+(5 11 5 )
+('erreur : wire: invalid float' 'erreur : wire: invalid float' 'erreur : wire: invalid fraction' 'erreur : wire: invalid fraction' 'erreur : wire: invalid fraction' 'erreur : wire: truncated' )
+('erreur : wire: invalid float' 'erreur : wire: invalid float' 'erreur : wire: invalid fraction' 'erreur : wire: invalid fraction' 'erreur : wire: invalid fraction' 'erreur : wire: truncated' )
+(7 7 )
+--- base objet
+true
+(2.5 -265252859812191058636308480000000 (5/7) Fraction )
+(1.0e-310 1267650600228229401496703205376 )
+true
+--- registre de données
+(0.25 1237940039285380274899124224 (1/3) )
+'erreur : cannot encode: float expected'
+'erreur : cannot encode: number expected'
+'erreur : invalid data: float above 1.0'
+--- conteneurs et vats
+(1.5e300 1267650600228229401496703205376 (22/7) 0.30000000000000004 )
+'LargePositiveInteger'
+1.2089258196146292e24
+((1180591620717411303424 (1/3) 0.25 ) Fraction )
+393530540239137101141
+(1.5 1180591620717411303424 (2/3) Fraction LargePositiveInteger )
+--- gel
+(true true false )
+'erreur : cannot modify a read-only object'
+--- inspecteur
+('self'->'2.5' 'écriture'->''2.5'' 'immédiat'->'true' 'tronqué'->'2' 'partie fractionnaire'->'0.5' )
+('self'->'-1180591620717411303424' 'décimal'->''-1180591620717411303424'' 'hexadécimal'->''-16r400000000000000000'' 'octets'->'9' 'signe'->'-1' )
+('self' 'numerator' 'denominator' )

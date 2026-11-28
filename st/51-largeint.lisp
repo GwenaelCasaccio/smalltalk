@@ -86,6 +86,8 @@
           (else
            (let ((o (new-sized (if neg cls-lni cls-lpi) m)))
              (memcpy (+ o 24) buf m)
+             ; une valeur : gelée (ses octets ne changent plus, elle passe telle quelle d'un vat à l'autre)
+             (freeze! o)
              o)))))
 
 (define (lg-room n) (+ 48 n))

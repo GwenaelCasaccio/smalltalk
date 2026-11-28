@@ -9,7 +9,7 @@
 
  Atténuation : seuls les sélecteurs permis passent vers l'objet enveloppé et ce qu'il rend (pas
  les rappels vers l'extérieur) ; les autres → NotAllowed. Valeurs qui passent sans enveloppe :
- nil, booléens, SmallInteger, Character, Symbol ; String et ByteArray : une copie ; Array : une
+ nil, booléens, SmallInteger, Character, Symbol, flottants, grands entiers ; String, ByteArray et Fraction : une copie ; Array : une
  copie, élément par élément. Une erreur de
  l'autre côté ressort comme MembraneError (son texte seulement : l'exception, ses contextes et ce
  qu'elle porte ne traversent pas). Limites : identité (un mandataire n'est pas == à l'objet), les
@@ -46,6 +46,10 @@ Object subclass: Membrane [
     (cls == UndefinedObject or: [cls == True or: [cls == False or: [cls == SmallInteger or: [cls == Character or: [cls == Symbol]]]]])
       ifTrue: [^x].
     (cls == String or: [cls == ByteArray]) ifTrue: [^x copy].
+    "nombres : flottants et grands entiers gelés passent tels quels, une fraction est recopiée"
+    (cls == SmallFloat64 or: [cls == BoxedFloat64 or: [cls == LargePositiveInteger or: [cls == LargeNegativeInteger]]])
+      ifTrue: [^x].
+    cls == Fraction ifTrue: [^Fraction numerator: x numerator denominator: x denominator].
     cls == MembraneRef ifTrue: [
       "un de nos mandataires qui revient de l'autre côté : l'objet lui-même"
       (x membraneOf == self and: [x membraneSide ~~ side]) ifTrue: [^x membraneTarget]].

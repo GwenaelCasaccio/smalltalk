@@ -178,7 +178,7 @@ Integer extend [
   Integer class >> fromBytes: bytes negative: aBoolean [
     | r |
     r := LargePositiveInteger basicNew: bytes size.
-    1 to: bytes size do: [:i | r basicAt: i put: (bytes at: i)].
+    1 to: bytes size do: [:i | r basicAt: i put: (bytes basicAt: i)].
     ^r primDigitAdd: 0 negative: aBoolean
   ]
   isLarge [ ^false ]
@@ -320,6 +320,11 @@ LargePositiveInteger extend [
   digitLength [ ^self basicSize ]
   digitAt: i [ i > self basicSize ifTrue: [^0]. ^self basicAt: i ]
   hash [ ^self \\ 1073741789 ]
+  "inspecteur : la valeur écrite, pas les octets"
+  inspectorFields [
+    ^{'décimal' -> self printString. 'hexadécimal' -> (self printString: 16 radix: true).
+      'octets' -> self digitLength. 'signe' -> self sign}
+  ]
   "valeurs : jamais copiées"
   shallowCopy [ ^self ]
   copy [ ^self ]
@@ -368,6 +373,15 @@ Float extend [
   ]
   asInteger [ ^self truncated ]
   asFloat [ ^self ]
+  "inspecteur : écriture, genre (immédiat ou objet), partie entière exacte"
+  inspectorFields [
+    | r |
+    r := OrderedCollection new.
+    r add: 'écriture' -> self printString.
+    r add: 'immédiat' -> (self class == SmallFloat64).
+    self isFinite ifTrue: [r add: 'tronqué' -> self truncated. r add: 'partie fractionnaire' -> self fractionPart].
+    ^r asArray
+  ]
   rounded [ ^(self primMath: 12) truncated ]
   floor [ ^(self primMath: 10) truncated ]
   ceiling [ ^(self primMath: 11) truncated ]

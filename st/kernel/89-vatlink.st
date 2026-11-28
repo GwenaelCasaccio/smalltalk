@@ -9,7 +9,7 @@
 
  Messages (sur le lien, premier octet $V puis Wire) : {#d question cible sélecteur arguments}
  (question 0 : sans réponse ; cible = numéro exporté par le destinataire, 0 = objet d'amorce),
- {#r question tenue? valeur}. Valeurs : nil, booléens, SmallInteger, Character, Symbol, String,
+ {#r question tenue? valeur}. Valeurs : nil, booléens, nombres (entiers, flottants, fractions), Character, Symbol, String,
  ByteArray copiés ; Array copié élément par élément ({#a …}) ; objets d'une classe déclarée dans le
  registre de copie (Vat local copyRegistry, voir DataRegistry) copiés en graphe ({#g …}, le
  registre du destinataire fait autorité) ; tout autre objet est exporté ({#e n}) et devient chez
@@ -217,6 +217,9 @@ Object subclass: VatConnection [
     cls == Promise ifTrue: [^self encodePromise: v].
     (cls == UndefinedObject or: [cls == True or: [cls == False or: [cls == SmallInteger]]]) ifTrue: [^v].
     (cls == Symbol or: [cls == String or: [cls == ByteArray or: [cls == Character]]]) ifTrue: [^v].
+    "nombres : des valeurs, copiées par Wire (flottants, grands entiers, fractions)"
+    (cls == SmallFloat64 or: [cls == BoxedFloat64 or: [cls == LargePositiveInteger
+      or: [cls == LargeNegativeInteger or: [cls == Fraction]]]]) ifTrue: [^v].
     (cls == Array and: [d < 50]) ifTrue: [^({#a} , (v collect: [:x | self encode: x depth: d + 1])) asArray].
     reg := Vat local copyRegistry.
     (reg notNil and: [reg includes: cls]) ifTrue: [^{#g. cls name asString. reg encode: v as: (DataType object: cls)}].

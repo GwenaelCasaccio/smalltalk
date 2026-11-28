@@ -7,7 +7,7 @@ true
 3
 'wire: cannot encode Object'
 'wire: truncated'
-'wire: unknown type 9'
+'wire: truncated'
 'wire: truncated'
 'wire: trailing bytes'
 'wire: array too long'

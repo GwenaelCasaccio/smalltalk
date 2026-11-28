@@ -8,7 +8,9 @@
 ; Valeurs : 0 nil, 1 true, 2 false, 3 entier >= 0 (varint), 4 entier < 0 (varint de -1 - n),
 ; 5 caractère (varint), 6 symbole (varint taille, octets), 7 référence (varint oid), 8 classe et
 ; 9 métaclasse (par nom : en lecture, la primitive échoue), 10 case vide d'un dictionnaire (marqueur
-; reçu en argument), 16 + k entier de 0 à 239.
+; reçu en argument), 11 flottant (varint taille, écriture la plus courte), 12 grand entier positif
+; et 13 négatif (varint taille, magnitude) — écrits ici, lus par le code Smalltalk seulement (la
+; lecture échoue), 16 + k entier de 0 à 239.
 
 ; --- lecture : octets [db-base + db-pos, db-base + db-lim) ; db-bad = 1 dès qu'une lecture échoue
 (define db-base 0)
@@ -180,7 +182,7 @@
 
 ; valeur immédiate (écrite telle quelle) ou référence ?
 (define (db-immediate? v marker)
-  (or (int? v) (= v st-nil) (= v st-true) (= v st-false) (= v marker)
+  (or (int? v) (float-value? v) (large? v) (= v st-nil) (= v st-true) (= v st-false) (= v marker)
       (= (oop-class v) cls-character) (= (oop-class v) cls-symbol) (class-obj? v)))
 
 ; écrit une valeur immédiate (comme les dbPutOn: de 89-db.st)
@@ -190,6 +192,12 @@
            (cond ((< n 0) (db-out-byte! 4) (db-out-varint! (- -1 n)))
                  ((< n 240) (db-out-byte! (+ n 16)))
                  (else (db-out-byte! 3) (db-out-varint! n)))))
+        ((float-value? v)
+         (let ((k (fl-text! (float-bits v))))
+           (db-out-byte! 11)
+           (db-out-varint! k)
+           (sb-putn! db-out (+ fl-buf 8) k)))
+        ((large? v) (db-out-byte! (if (lg-neg? v) 13 12)) (db-out-bytes! v))
         ((= v st-nil) (db-out-byte! 0))
         ((= v st-true) (db-out-byte! 1))
         ((= v st-false) (db-out-byte! 2))

@@ -30,10 +30,11 @@ Eval [
   "trois frères : w3 (groupe de fils) voit le même objet de w2"
   (w3 introduce: c2 as: #coll) wait printNl.
   (w3 root evaluate: '(Vat named: #coll) size') wait printNl.
-  "le frère meurt : les messages relayés rompent leurs promesses"
+  "le frère meurt : les messages rompent leurs promesses (par le relais de l'hôte : RemoteError de
+   classe VatGone ; par le lien direct, si la route est déjà prise : VatGone)"
   w2 kill.
-  (w1 root evaluate: '((Vat named: #coll) size) catch: [:e | e remoteClass]') wait printNl.
-  (w3 root evaluate: '((Vat named: #coll) size) catch: [:e | e remoteClass]') wait printNl.
+  (w1 root evaluate: '((Vat named: #coll) size) catch: [:e | (e isKindOf: RemoteError) ifTrue: [e remoteClass] ifFalse: [e class name asString]]') wait printNl.
+  (w3 root evaluate: '((Vat named: #coll) size) catch: [:e | (e isKindOf: RemoteError) ifTrue: [e remoteClass] ifFalse: [e class name asString]]') wait printNl.
   "w1 et w3 restent vivants"
   (w1 root evaluate: '1 + 1') wait printNl.
   w1 kill. w3 kill.

@@ -29,6 +29,8 @@
         (gc-ensure! 32)
         (let ((b (new-sized cls-boxedfloat 1)))
           (store (+ b 24) w)
+          ; une valeur : gelée, comme un grand entier
+          (freeze! b)
           b))))
 
 ; 2^62 en flottant : les SmallIntegers sont dans ]-2^62 - 1, 2^62[

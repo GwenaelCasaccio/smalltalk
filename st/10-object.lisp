@@ -44,6 +44,7 @@
       (float-imm w)
       (let ((b (new-sized cls-boxedfloat 1)))
         (store (+ b 24) w)
+        (freeze! b)
         b)))
 ; valeur immédiate -> bits IEEE
 (define (float-imm-bits v)

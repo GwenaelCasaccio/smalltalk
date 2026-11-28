@@ -1,6 +1,10 @@
 "Protocole binaire sur les sockets, sans JSON : Wire encode les données simples du registre de
  données (nil, booléens, entiers, chaînes, symboles, tableaux — le format {#graph …} de
- DataEncoder) en octets : octet de type, puis entier variable (LEB128) ; les entiers en zigzag.
+ DataEncoder) et les nombres en octets : octet de type, puis entier variable (LEB128) ; les
+ SmallIntegers en zigzag, un flottant par son écriture la plus courte (type 9 : relue à
+ l'identique), un grand entier par sa magnitude (type 10 : varint 2 × taille + signe, octets
+ petit-boutistes), une fraction par son numérateur et son dénominateur (type 11 : vérifiée, réduite,
+ dénominateur > 1 ; seulement par ce code, les primitives échouent).
  Décodage borné (profondeur, éléments, taille) : les octets viennent du réseau, non fiables.
  Trames : longueur sur 4 octets (gros-boutiste) puis le contenu, au plus FrameLimit octets ; une
  trame invalide ou trop longue ferme la connexion. MessageChannel : objets ↔ trames par un
@@ -62,6 +66,14 @@ Object subclass: Wire [
     v isSymbol ifTrue: [self byte: 5 on: s. self varint: v size on: s. ^s nextPutAll: v].
     v isString ifTrue: [self byte: 4 on: s. self varint: v size on: s. ^s nextPutAll: v].
     v isCharacter ifTrue: [self byte: 7 on: s. ^self varint: v value on: s].
+    v isFloat ifTrue: [| t | t := v printString. self byte: 9 on: s. self varint: t size on: s. ^s nextPutAll: t].
+    v isInteger ifTrue: [
+      self byte: 10 on: s. self varint: v digitLength * 2 + (v negative ifTrue: [1] ifFalse: [0]) on: s.
+      ^1 to: v digitLength do: [:i | self byte: (v digitAt: i) on: s]].
+    v isFraction ifTrue: [
+      self byte: 11 on: s.
+      self put: v numerator on: s depth: d + 1.
+      ^self put: v denominator on: s depth: d + 1].
     v class == ByteArray ifTrue: [
       self byte: 8 on: s. self varint: v size on: s.
       ^v do: [:b | self byte: b on: s]].
@@ -132,6 +144,25 @@ Object subclass: WireReader [
     t = 4 ifTrue: [^self bytes: self varint].
     t = 5 ifTrue: [^(self bytes: self varint) asSymbol].
     t = 7 ifTrue: [^Character value: self varint].
+    t = 9 ifTrue: [
+      n := self varint.
+      n > 64 ifTrue: [^self fail: 'invalid float'].
+      v := Float readFrom: (self bytes: n).
+      v isNil ifTrue: [^self fail: 'invalid float'].
+      ^v].
+    t = 10 ifTrue: [
+      n := self varint.
+      n // 2 > 32768 ifTrue: [^self fail: 'integer too large'].
+      n // 2 > (data size - pos + 1) ifTrue: [^self fail: 'truncated'].
+      a := ByteArray new: n // 2.
+      1 to: n // 2 do: [:i | a at: i put: self byte].
+      ^Integer fromBytes: a negative: n odd].
+    t = 11 ifTrue: [| num den |
+      num := self next: depth + 1.
+      den := self next: depth + 1.
+      (num isInteger and: [den isInteger and: [den > 1 and: [(num gcd: den) = 1]]])
+        ifFalse: [^self fail: 'invalid fraction'].
+      ^Fraction numerator: num denominator: den].
     t = 8 ifTrue: [
       n := self varint.
       n > (data size - pos + 1) ifTrue: [^self fail: 'truncated'].

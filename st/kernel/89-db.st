@@ -15,8 +15,10 @@
  Valeur = octet de type : 0 nil, 1 true, 2 false, 3 entier ≥ 0 (varint), 4 entier < 0 (varint de
  -1 - n), 5 caractère (varint), 6 symbole (varint longueur, octets), 7 référence (varint oid),
  8 classe (nom), 9 métaclasse (nom de la classe), 10 case vide d'un dictionnaire (EmptySlot),
- 16 + k entier k de 0 à 239.
- Valeurs immédiates : nil, booléens, SmallInteger, Character, Symbol, classes ; tout autre objet
+ 11 flottant (écriture la plus courte : relue à l'identique), 12 grand entier positif et
+ 13 négatif (magnitude en octets), 16 + k entier k de 0 à 239.
+ Valeurs immédiates : nil, booléens, entiers, flottants, Character, Symbol, classes (une fraction
+ est un objet ordinaire, ses deux champs des entiers) ; tout autre objet
  (chaînes comprises : elles ont une identité) est une référence, numérotée par le bloc refs: de
  l'appelant et rendue par son bloc resolve:. Une classe refuse d'être enregistrée par
  dbStorable (blocs, contextes, processus, sémaphores, méthodes, verrous, sockets) : DbError.
@@ -84,6 +86,16 @@ Symbol extend [ dbPutOn: aCodec [ aCodec byte: 6. aCodec putBytes: self ] ]
 Class extend [ dbPutOn: aCodec [ aCodec byte: 8. aCodec putBytes: self name ] ]
 Metaclass extend [ dbPutOn: aCodec [ aCodec byte: 9. aCodec putBytes: self soleInstance name ] ]
 EmptySlot extend [ dbPutOn: aCodec [ aCodec byte: 10 ] ]
+Float extend [ dbPutOn: aCodec [ aCodec byte: 11. aCodec putBytes: self printString ] ]
+LargePositiveInteger extend [
+  dbPutOn: aCodec [
+    | b |
+    b := ByteArray new: self digitLength.
+    1 to: b size do: [:i | b at: i put: (self digitAt: i)].
+    aCodec byte: (self negative ifTrue: [13] ifFalse: [12]).
+    aCodec putBytes: b
+  ]
+]
 Dictionary class extend [ emptyMarker [ ^Empty ] ]
 
 "Après le chargement de tout un graphe : un objet dont l'état dépend de la session (hachages par
@@ -583,6 +595,11 @@ Object subclass: DbCodec [
     t = 5 ifTrue: [^Character value: self varint].
     t = 6 ifTrue: [^self bytes asSymbol].
     t = 10 ifTrue: [^Dictionary emptyMarker].
+    t = 11 ifTrue: [| f | f := Float readFrom: self bytes. f isNil ifTrue: [^self fail: 'invalid float']. ^f].
+    (t = 12 or: [t = 13]) ifTrue: [| b |
+      b := self bytes.
+      b size > 32768 ifTrue: [^self fail: 'integer too large'].
+      ^Integer fromBytes: b negative: t = 13].
     (t = 8 or: [t = 9]) ifTrue: [
       c := Smalltalk at: self bytes asSymbol ifAbsent: [nil].
       (c notNil and: [c isClass]) ifFalse: [^self fail: 'unknown class'].

@@ -648,8 +648,8 @@ Application subclass: Inspector [
     r := OrderedCollection new.
     r add: (Association key: 'self' value: o).
     "mandataire (promesse, référence lointaine, membrane) : ses propres champs, sans rien envoyer à
-     ce qu'il désigne"
-    (o class includesSelector: #inspectorFields) ifTrue: [r addAll: o inspectorFields. ^r].
+     ce qu'il désigne ; nombres (flottant, grand entier) : leurs champs lisibles"
+    (o class canUnderstand: #inspectorFields) ifTrue: [r addAll: o inspectorFields. ^r].
     names := o class allInstVarNames.
     1 to: o instSize do: [:i |
       r add: (i <= names size ifTrue: [names at: i] ifFalse: ['slot ', i printString]) -> (o instVarAt: i)].

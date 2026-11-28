@@ -20,6 +20,9 @@ Object subclass: DataType [
   DataType class >> symbol [ ^DataSymbol new ]
   DataType class >> integer [ ^DataInteger new ]
   DataType class >> boolean [ ^DataBoolean new ]
+  "flottant (Float) ; nombre : entier (grands compris), flottant ou fraction"
+  DataType class >> float [ ^DataFloat new ]
+  DataType class >> number [ ^DataNumber new ]
   DataType class >> optional: aType [ ^DataOptional new setType: aType ]
   DataType class >> arrayOf: aType [ ^DataArray new setType: aType collection: Array ]
   DataType class >> orderedOf: aType [ ^DataArray new setType: aType collection: OrderedCollection ]
@@ -71,6 +74,29 @@ DataType subclass: DataInteger [
     d isInteger ifFalse: [^codec fail: 'integer expected'].
     (min notNil and: [d < min]) ifTrue: [^codec fail: 'integer below ' , min printString].
     (max notNil and: [d > max]) ifTrue: [^codec fail: 'integer above ' , max printString].
+    ^d
+  ]
+]
+DataType subclass: DataFloat [
+  | min max |
+  min: a max: b [ min := a. max := b ]
+  "même vérification qu'au décodage : une union passe à l'alternative suivante"
+  encode: v with: codec [ ^self decode: v with: codec ]
+  decode: d with: codec [
+    d isFloat ifFalse: [^codec fail: 'float expected'].
+    (min notNil and: [d < min]) ifTrue: [^codec fail: 'float below ' , min printString].
+    (max notNil and: [d > max]) ifTrue: [^codec fail: 'float above ' , max printString].
+    ^d
+  ]
+]
+DataType subclass: DataNumber [
+  | min max |
+  min: a max: b [ min := a. max := b ]
+  encode: v with: codec [ ^self decode: v with: codec ]
+  decode: d with: codec [
+    (d isInteger or: [d isFloat or: [d isFraction]]) ifFalse: [^codec fail: 'number expected'].
+    (min notNil and: [d < min]) ifTrue: [^codec fail: 'number below ' , min printString].
+    (max notNil and: [d > max]) ifTrue: [^codec fail: 'number above ' , max printString].
     ^d
   ]
 ]

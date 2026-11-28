@@ -380,6 +380,9 @@ Object subclass: Vat [
     (c == UndefinedObject or: [c == True or: [c == False or: [c == SmallInteger or: [c == Character]]]]) ifTrue: [^x].
     "un symbole est traduit par son nom dans la table du destinataire (importé, sinon privé)"
     c == Symbol ifTrue: [^dst symbolFor: x].
+    "nombres : flottants et grands entiers sont gelés (des valeurs) ; une fraction est recopiée"
+    (c == SmallFloat64 or: [c == BoxedFloat64 or: [c == LargePositiveInteger or: [c == LargeNegativeInteger]]]) ifTrue: [^x].
+    c == Fraction ifTrue: [^Fraction numerator: x numerator denominator: x denominator].
     c == LightRef ifTrue: [^x lightOwner == dst ifTrue: [x lightTarget] ifFalse: [x]].
     (RemoteRefClass notNil and: [c == RemoteRefClass]) ifTrue: [^x].
     c == Promise ifTrue: [
