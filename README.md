@@ -91,6 +91,8 @@ st hello.st
 
 (`st` = `cargo run --release --bin st --`.) Codes de sortie : 0 succès, 1 erreur d'usage ou de compilation, 2 erreur d'exécution (message et pile d'appels sur la sortie).
 
+Les nombres passent d'un genre à l'autre tout seuls. Un entier qui dépasse 2^62 devient un grand entier, et `7 / 2` donne la fraction `(7/2)`. Les flottants sont des doubles IEEE, pour la plupart sans objet dans le tas. Exemples : `30 factorial`, `2 sqrt`, `1 / 3 + 0.5`, `1.5e300`, `16rFFFFFFFFFFFFFFFFFFFF`. Le guide est [`docs/numbers.md`](docs/numbers.md).
+
 Les chaînes sont des octets UTF-8 : `size` et `at:` comptent des octets. Les messages par caractère sont `utf8Size`, `characters`, `utf8At:` et `utf8CopyFrom:to:`. `reverse`, `asUppercase` et `asLowercase` travaillent par caractère, et `$é` ou `$€` sont des caractères comme les autres. Les expressions régulières comptent aussi par caractère.
 
 Le premier lancement charge le noyau depuis ses sources (≈ 2 s) et le garde dans une **image** (`~/.st/images`, ≈ 30 Mo) : les lancements suivants démarrent en ≈ 0,1 s. Après le démarrage, les sources sont compilées par le **compilateur écrit en Smalltalk** (`st/kernel/84-st*.st`), qui produit exactement les mêmes méthodes que celui du runtime en Lisp ; les fichiers chargés sont gardés compilés dans `~/.st/cache`. Options : `--compiler lisp` (compilateur du runtime, ≈ 100 fois plus rapide), `--no-image`, `--rebuild-image`, `--bootstrap smalltalk` (noyau recompilé par le compilateur Smalltalk). `st --help` les détaille.
@@ -419,7 +421,7 @@ build.rs        embarque st/*.lisp et st/kernel/*.st dans le binaire st
 
 ## Documentation
 
-[`docs/bureau.md`](docs/bureau.md) est le guide du bureau et de ses outils, [`docs/applications.md`](docs/applications.md) celui de l'écriture d'une application du bureau, [`docs/types.md`](docs/types.md) celui du typage, [`docs/tests.md`](docs/tests.md) celui des tests Smalltalk, [`docs/vats.md`](docs/vats.md) celui des vats (objets qui se parlent entre conteneurs). [`AGENTS.md`](AGENTS.md) est la référence détaillée. Elle couvre :
+[`docs/bureau.md`](docs/bureau.md) est le guide du bureau et de ses outils, [`docs/applications.md`](docs/applications.md) celui de l'écriture d'une application du bureau, [`docs/types.md`](docs/types.md) celui du typage, [`docs/tests.md`](docs/tests.md) celui des tests Smalltalk, [`docs/vats.md`](docs/vats.md) celui des vats (objets qui se parlent entre conteneurs), [`docs/numbers.md`](docs/numbers.md) celui des nombres (entiers, grands entiers, flottants, fractions). [`AGENTS.md`](AGENTS.md) est la référence détaillée. Elle couvre :
 - le jeu d'instructions et la convention d'appel ;
 - le Lisp ;
 - les conventions du runtime (GC, valeurs taguées, primitives) ;
@@ -427,7 +429,7 @@ build.rs        embarque st/*.lisp et st/kernel/*.st dans le binaire st
 - les choix de conception et les limites connues.
 
 Limites principales :
-- pas de grands entiers ni de flottants ;
+- grands entiers bornés à 32 Ko (≈ 79 000 chiffres) ;
 - pas d'image sur disque pour les conteneurs ;
 - pas de pas à pas pour le Smalltalk (le débogueur reprend et redémarre des cadres), ni dans un conteneur ;
 - typage graduel et non sûr (comme TypeScript) : il signale, il n'empêche rien.

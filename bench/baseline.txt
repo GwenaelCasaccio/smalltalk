@@ -13,5 +13,6 @@ gc 2896
 gcpause 10751
 identity 33389
 loop 781
+numbers 68768
 stcompile 12408594
 strings 11630
