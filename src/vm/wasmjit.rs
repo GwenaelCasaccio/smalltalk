@@ -434,10 +434,16 @@ const L_B: u32 = 7;
 const L_R: u32 = 8;
 const L_LEN: u32 = 9;
 const L_F: u32 = 10;
+const L_BASE: u32 = 11;
 
-/// Corps d'une fonction : instructions WASM, avec la profondeur des blocs en cours (pour `br`).
+/// Corps d'une fonction : instructions WASM. **Pile statique** : dans un bloc, `L_SP` garde le
+/// `sp` de l'entrée du bloc et `d` la profondeur depuis lui (connue à la compilation) ; les cases
+/// sont lues et écrites à décalage immédiat depuis `L_BASE` (adresse de la case `sp - m`, `m` =
+/// profondeur la plus basse atteinte par le bloc : décalages positifs) ; `sync` matérialise `sp`.
 struct Code {
     b: Vec<u8>,
+    d: i64,
+    m: i64,
 }
 
 impl Code {
@@ -490,20 +496,57 @@ impl Code {
     fn cell_addr(&mut self) -> &mut Self {
         self.i64c(3).op(0x86).op(0xa7).get(L_MEM).op(0x6a)
     }
+    /// Décalage (octets, depuis `L_BASE`) de la case `sp - k`.
+    fn off(&self, k: i64) -> u32 {
+        let o = 8 * (self.d - k + self.m);
+        debug_assert!(o >= 0, "profondeur sous la base du bloc");
+        o as u32
+    }
     /// Valeur de la cellule `sp - k`.
     fn load_top(&mut self, k: i64) -> &mut Self {
-        self.get(L_SP).i64c(-k).op(0x7c).cell_addr().mem(0x29, 0)
+        let o = self.off(k);
+        self.get(L_BASE).mem(0x29, o)
     }
     /// Écrit le local `l` dans la cellule `sp - k`.
     fn store_top(&mut self, k: i64, l: u32) -> &mut Self {
-        self.get(L_SP).i64c(-k).op(0x7c).cell_addr().get(l).mem(0x37, 0)
+        let o = self.off(k);
+        self.get(L_BASE).get(l).mem(0x37, o)
     }
+    /// `sp` change de `d` (seulement à la compilation).
     fn add_sp(&mut self, d: i64) -> &mut Self {
-        self.get(L_SP).i64c(d).op(0x7c).set(L_SP)
+        self.d += d;
+        self
+    }
+    /// `sp` actuel (i64) au sommet.
+    fn sp(&mut self) -> &mut Self {
+        let d = self.d;
+        self.get(L_SP);
+        if d != 0 {
+            self.i64c(d).op(0x7c);
+        }
+        self
+    }
+    /// `L_SP` = `sp` actuel (avant un transfert, ou avant d'en avoir besoin en registre).
+    fn sync(&mut self) -> &mut Self {
+        if self.d != 0 {
+            self.sp().set(L_SP);
+            self.d = 0;
+        }
+        self
+    }
+    /// Entrée d'un bloc : `L_SP` = son `sp`, base des cases à décalage immédiat.
+    fn enter(&mut self, m: i64) -> &mut Self {
+        self.d = 0;
+        self.m = m;
+        self.get(L_SP).i64c(3).op(0x86).op(0xa7).get(L_MEM).op(0x6a);
+        if m > 0 {
+            self.i32c((8 * m) as i32).op(0x6b);
+        }
+        self.set(L_BASE)
     }
     /// Sort de la fonction : état écrit dans le contexte (ip, compte à rebours + `back`), `code`.
     fn exit(&mut self, ip: u64, back: u64, code: u32) -> &mut Self {
-        self.get(L_CTX).get(L_SP).mem(0x37, OFF_SP);
+        self.get(L_CTX).sp().mem(0x37, OFF_SP);
         self.get(L_CTX).get(L_FP).mem(0x37, OFF_FP);
         self.get(L_CTX).i64c(ip as i64).mem(0x37, OFF_IP);
         self.get(L_CTX).get(L_CD).i64c(back as i64).op(0x7c).mem(0x37, OFF_CD);
@@ -517,18 +560,18 @@ impl Code {
     /// Au moins `k` valeurs sur la pile du cadre (`sp - k >= fp`).
     fn need(&mut self, k: i64, ip: u64, back: u64) -> &mut Self {
         // sp < fp + k (non signés)
-        self.get(L_SP).get(L_FP).i64c(k).op(0x7c).op(0x54).guard(ip, back)
+        self.sp().get(L_FP).i64c(k).op(0x7c).op(0x54).guard(ip, back)
     }
     /// Place pour `k` valeurs de plus (`sp + k <= mem_len`).
     fn room(&mut self, k: i64, ip: u64, back: u64) -> &mut Self {
-        self.get(L_SP).i64c(k).op(0x7c).get(L_LEN).op(0x56).guard(ip, back)
+        self.sp().i64c(k).op(0x7c).get(L_LEN).op(0x56).guard(ip, back)
     }
 }
 
 /// Module WASM de la région : une fonction `f`, la mémoire importée (`env.memory`).
 fn emit(code: &[Instr], region: &Region, mem_cells: u64) -> Vec<u8> {
     let _ = mem_cells;
-    let mut c = Code { b: Vec::new() };
+    let mut c = Code { b: Vec::new(), d: 0, m: 0 };
     // prologue : état de la VM dans les locaux
     c.get(L_CTX).mem(0x29, OFF_SP).set(L_SP);
     c.get(L_CTX).mem(0x29, OFF_FP).set(L_FP);
@@ -560,14 +603,16 @@ fn emit(code: &[Instr], region: &Region, mem_cells: u64) -> Vec<u8> {
     c.end(); // fonction
 
     let mut body = Vec::new();
-    // locaux : 3 i64 (sp fp cd), 1 i32 (mem), 5 i64 (a b r len f) — groupés par type
-    leb_u(&mut body, 3);
+    // locaux : 3 i64 (sp fp cd), 1 i32 (mem), 5 i64 (a b r len f), 1 i32 (base) — groupés par type
+    leb_u(&mut body, 4);
     leb_u(&mut body, 3);
     body.push(0x7e);
     leb_u(&mut body, 1);
     body.push(0x7f);
     leb_u(&mut body, 5);
     body.push(0x7e);
+    leb_u(&mut body, 1);
+    body.push(0x7f);
     body.extend_from_slice(&c.b);
 
     let mut m = b"\0asm\x01\0\0\0".to_vec();
@@ -594,6 +639,15 @@ fn emit(code: &[Instr], region: &Region, mem_cells: u64) -> Vec<u8> {
 /// sortie, un saut vers un autre bloc, ou en tombant dans le bloc suivant du texte.
 fn gen_block(c: &mut Code, code: &[Instr], region: &Region, bl: &Block, to_loop: u32) {
     let n = bl.len;
+    // pile statique : base sous la profondeur la plus basse atteinte par le bloc
+    let mut d = 0i64;
+    let mut low = 0i64;
+    for i in 0..n {
+        let (reads, delta) = stack_effect(code[(bl.start + i) as usize]);
+        low = low.min(d - reads).min(d + delta);
+        d += delta;
+    }
+    c.enter(-low);
     // compte à rebours : bloc entier ou interpréteur
     if n > 0 {
         c.get(L_CD).i64c(n as i64).op(0x58).guard(bl.start, 0);
@@ -602,6 +656,7 @@ fn gen_block(c: &mut Code, code: &[Instr], region: &Region, bl: &Block, to_loop:
     // vers une adresse : bloc de la région (aiguillage), sinon sortie
     let goto = |c: &mut Code, target: u64| match region.index.get(&target) {
         Some(&j) => {
+            c.sync();
             c.i32c(j as i32).set(L_BLK).br(to_loop);
         }
         None => {
@@ -678,13 +733,14 @@ fn gen_block(c: &mut Code, code: &[Instr], region: &Region, bl: &Block, to_loop:
             }
             Free(k) => {
                 // k <= sp - fp
-                c.get(L_SP).get(L_FP).op(0x7d).i64c(k as i64).op(0x54).guard(ip, back);
+                c.sp().get(L_FP).op(0x7d).i64c(k as i64).op(0x54).guard(ip, back);
                 c.add_sp(-(k as i64));
             }
             Alloc(k) => {
                 // place (sp + k <= taille), puis k cellules mises à zéro (memory.fill)
                 c.room(k as i64, ip, back);
-                c.get(L_SP).cell_addr().i32c(0).i32c((k * 8) as i32);
+                let o = c.off(0);
+                c.get(L_BASE).i32c(o as i32).op(0x6a).i32c(0).i32c((k * 8) as i32);
                 c.op(0xfc);
                 leb_u(&mut c.b, 11);
                 c.op(0x00);
@@ -812,7 +868,7 @@ fn gen_block(c: &mut Code, code: &[Instr], region: &Region, bl: &Block, to_loop:
                 let sp_after = if matches!(ins, StoreLocal(_)) { 1 } else { 0 };
                 if k >= 0 {
                     c.get(L_FP).i64c(k).op(0x7c).set(L_R);
-                    c.get(L_R).get(L_SP).i64c(-sp_after).op(0x7c).op(0x5a).guard(ip, back);
+                    c.get(L_R).sp().i64c(-sp_after).op(0x7c).op(0x5a).guard(ip, back);
                 } else {
                     let a = k.unsigned_abs() as i64;
                     c.get(L_FP).op(0x50).guard(ip, back);
@@ -876,6 +932,10 @@ fn gen_block(c: &mut Code, code: &[Instr], region: &Region, bl: &Block, to_loop:
                 // la branche prise est dans un `if` : une profondeur de plus jusqu'à la boucle
                 match region.index.get(&t) {
                     Some(&j) => {
+                        // sp matérialisé dans la branche seulement (la suite garde sa profondeur)
+                        if c.d != 0 {
+                            c.sp().set(L_SP);
+                        }
                         c.i32c(j as i32).set(L_BLK).br(to_loop + 1);
                     }
                     None => {
@@ -895,7 +955,7 @@ fn gen_block(c: &mut Code, code: &[Instr], region: &Region, bl: &Block, to_loop:
                     c.get(L_B).get(L_CTX).mem(0x29, OFF_CODE_LEN).op(0x5a).guard(ip, back);
                 }
                 // nargs <= sp - fp (après le dépilement de l'adresse), place pour le cadre
-                c.get(L_SP)
+                c.sp()
                     .i64c(-pop)
                     .op(0x7c)
                     .get(L_FP)
@@ -909,6 +969,7 @@ fn gen_block(c: &mut Code, code: &[Instr], region: &Region, bl: &Block, to_loop:
                 c.store_top(-1, L_FP);
                 c.i64c(nargs as i64).set(L_A).store_top(-2, L_A);
                 c.add_sp(3);
+                c.sync();
                 c.get(L_SP).set(L_FP);
                 if indirect {
                     // cible dynamique : la boucle du JIT
@@ -925,7 +986,7 @@ fn gen_block(c: &mut Code, code: &[Instr], region: &Region, bl: &Block, to_loop:
                 // fp = 0 : NoFrame ; cadre d'interruption : l'interpréteur ; k <= sp - fp
                 c.get(L_FP).op(0x50).guard(ip, back);
                 c.get(L_FP).get(L_CTX).mem(0x29, OFF_IRQ).op(0x51).guard(ip, back);
-                c.get(L_SP).get(L_FP).op(0x7d).i64c(k as i64).op(0x54).guard(ip, back);
+                c.sp().get(L_FP).op(0x7d).i64c(k as i64).op(0x54).guard(ip, back);
                 // nouveau sp = fp - 3 - nargs ; il doit laisser la place des k valeurs
                 c.get(L_FP).i64c(-1).op(0x7c).cell_addr().mem(0x29, 0).set(L_B);
                 c.get(L_FP).i64c(-3).op(0x7c).get(L_B).op(0x7d).set(L_R);
@@ -936,10 +997,11 @@ fn gen_block(c: &mut Code, code: &[Instr], region: &Region, bl: &Block, to_loop:
                 // valeurs de retour recopiées vers le bas (dans l'ordre : r <= sp - k)
                 for v in 0..k {
                     c.get(L_R).i64c(v as i64).op(0x7c).cell_addr();
-                    c.get(L_SP).i64c(v as i64 - k as i64).op(0x7c).cell_addr().mem(0x29, 0);
+                    c.load_top(k as i64 - v as i64);
                     c.mem(0x37, 0);
                 }
                 c.get(L_R).i64c(k as i64).op(0x7c).set(L_SP);
+                c.d = 0;
                 c.get(L_A).set(L_FP);
                 // point de retour connu de la région : aiguillage ; sinon la boucle du JIT
                 for &(r, j) in &region.returns {
@@ -957,6 +1019,8 @@ fn gen_block(c: &mut Code, code: &[Instr], region: &Region, bl: &Block, to_loop:
         }
     }
     let after = bl.start + n;
+    // bloc suivant du texte (on y tombe) ou sortie : sp matérialisé
+    c.sync();
     if bl.to_interp {
         c.exit(after, 0, EXIT_INTERP);
         return;
@@ -978,10 +1042,31 @@ fn gen_block(c: &mut Code, code: &[Instr], region: &Region, bl: &Block, to_loop:
     }
 }
 
+/// Effet d'une instruction compilée sur la pile : (cases lues sous le sommet, variation de `sp`).
+fn stack_effect(i: Instr) -> (i64, i64) {
+    use Instr::*;
+    match i {
+        Push(_) | LoadLocal(_) | Fp => (0, 1),
+        Pop | StoreLocal(_) | JmpIfTrue(_) | JmpIfFalse(_) => (1, -1),
+        Dup => (1, 1),
+        Neg | Not | Load | Load8 | Load16 | Load32 | Load8S | Load16S | Load32S | FNeg | IToF => (1, 0),
+        Store | Store8 | Store16 | Store32 => (2, -2),
+        AddOvf | SubOvf | MulOvf => (2, 0),
+        Call { .. } => (0, 3),
+        CallIndirect { .. } => (1, 2),
+        Ret(k) => (k as i64, 0),
+        Free(k) => (0, -(k as i64)),
+        Alloc(k) => (0, k as i64),
+        Nop | Jump(_) => (0, 0),
+        // binaires : deux lus, un rendu
+        _ => (2, -1),
+    }
+}
+
 /// Garde : l'accès de `w` octets à l'adresse `L_A` tient sous `sp + d` cellules.
 fn below_sp(c: &mut Code, d: i64, w: i64, ip: u64, back: u64) {
     // limite = 8 (sp + d) ; erreur si limite < w ou a > limite - w (non signés)
-    c.get(L_SP).i64c(d).op(0x7c).i64c(3).op(0x86).set(L_R);
+    c.sp().i64c(d).op(0x7c).i64c(3).op(0x86).set(L_R);
     c.get(L_R).i64c(w).op(0x54).guard(ip, back);
     c.get(L_A).get(L_R).i64c(w).op(0x7d).op(0x56).guard(ip, back);
 }
