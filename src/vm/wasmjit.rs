@@ -76,6 +76,8 @@ const _: () = {
 };
 /// Valeurs de retour copiées en ligne au plus (au-delà : `Ret` par l'interpréteur).
 const MAX_RET: u64 = 8;
+/// `Alloc` compilé jusqu'à cette taille (cellules).
+const MAX_ALLOC: u64 = 1 << 20;
 /// Points de retour comparés en ligne au plus après un `Ret` (au-delà : retour à la boucle).
 const MAX_RETURN_POINTS: usize = 32;
 
@@ -205,7 +207,22 @@ fn compiled(i: Instr) -> bool {
             | Store32
             | Call { .. }
             | CallIndirect { .. }
+            | Fp
+            | AddOvf
+            | SubOvf
+            | MulOvf
+            | Free(_)
+            | FAdd
+            | FSub
+            | FMul
+            | FDiv
+            | FNeg
+            | FLt
+            | FLte
+            | FEq
+            | IToF
     ) || matches!(i, Ret(n) if n <= MAX_RET)
+        || matches!(i, Alloc(n) if n <= MAX_ALLOC)
 }
 
 /// Fin de bloc sans suite dans le texte : saut, appel, retour.
@@ -394,6 +411,7 @@ const L_A: u32 = 6;
 const L_B: u32 = 7;
 const L_R: u32 = 8;
 const L_LEN: u32 = 9;
+const L_F: u32 = 10;
 
 /// Corps d'une fonction : instructions WASM, avec la profondeur des blocs en cours (pour `br`).
 struct Code {
@@ -520,13 +538,13 @@ fn emit(code: &[Instr], region: &Region, mem_cells: u64) -> Vec<u8> {
     c.end(); // fonction
 
     let mut body = Vec::new();
-    // locaux : 7 i64 (sp fp cd), 1 i32 (mem), 4 i64 (a b r len) — groupés par type
+    // locaux : 3 i64 (sp fp cd), 1 i32 (mem), 5 i64 (a b r len f) — groupés par type
     leb_u(&mut body, 3);
     leb_u(&mut body, 3);
     body.push(0x7e);
     leb_u(&mut body, 1);
     body.push(0x7f);
-    leb_u(&mut body, 4);
+    leb_u(&mut body, 5);
     body.push(0x7e);
     body.extend_from_slice(&c.b);
 
@@ -631,6 +649,94 @@ fn gen_block(c: &mut Code, code: &[Instr], region: &Region, bl: &Block, to_loop:
                     }
                 }
                 c.store_top(2, L_R).add_sp(-1);
+            }
+            Fp => {
+                c.room(1, ip, back);
+                c.store_top(0, L_FP).add_sp(1);
+            }
+            Free(k) => {
+                // k <= sp - fp
+                c.get(L_SP).get(L_FP).op(0x7d).i64c(k as i64).op(0x54).guard(ip, back);
+                c.add_sp(-(k as i64));
+            }
+            Alloc(k) => {
+                // place (sp + k <= taille), puis k cellules mises à zéro (memory.fill)
+                c.room(k as i64, ip, back);
+                c.get(L_SP).cell_addr().i32c(0).i32c((k * 8) as i32);
+                c.op(0xfc);
+                leb_u(&mut c.b, 11);
+                c.op(0x00);
+                c.add_sp(k as i64);
+            }
+            AddOvf | SubOvf | MulOvf => {
+                // résultat (arithmétique modulaire) puis indicateur de débordement
+                c.need(2, ip, back);
+                c.load_top(2).set(L_A).load_top(1).set(L_B);
+                match ins {
+                    AddOvf => {
+                        c.get(L_A).get(L_B).op(0x7c).set(L_R);
+                        c.get(L_A)
+                            .get(L_R)
+                            .op(0x85)
+                            .get(L_B)
+                            .get(L_R)
+                            .op(0x85)
+                            .op(0x83)
+                            .i64c(0)
+                            .op(0x53)
+                            .op(0xad)
+                            .set(L_F);
+                    }
+                    SubOvf => {
+                        c.get(L_A).get(L_B).op(0x7d).set(L_R);
+                        c.get(L_A)
+                            .get(L_B)
+                            .op(0x85)
+                            .get(L_A)
+                            .get(L_R)
+                            .op(0x85)
+                            .op(0x83)
+                            .i64c(0)
+                            .op(0x53)
+                            .op(0xad)
+                            .set(L_F);
+                    }
+                    _ => {
+                        c.get(L_A).get(L_B).op(0x7e).set(L_R);
+                        c.i64c(0).set(L_F);
+                        c.get(L_A).i64c(-1).op(0x51).if_();
+                        c.get(L_B).i64c(i64::MIN).op(0x51).op(0xad).set(L_F);
+                        c.op(0x05);
+                        c.get(L_A).op(0x50).op(0x45).if_();
+                        c.get(L_R).get(L_A).op(0x7f).get(L_B).op(0x52).op(0xad).set(L_F);
+                        c.end().end();
+                    }
+                }
+                c.store_top(2, L_R).store_top(1, L_F);
+            }
+            FAdd | FSub | FMul | FDiv | FLt | FLte | FEq => {
+                c.need(2, ip, back);
+                c.load_top(2).op(0xbf).load_top(1).op(0xbf);
+                let (o, cmp) = match ins {
+                    FAdd => (0xa0, false),
+                    FSub => (0xa1, false),
+                    FMul => (0xa2, false),
+                    FDiv => (0xa3, false),
+                    FLt => (0x63, true),
+                    FLte => (0x65, true),
+                    _ => (0x61, true),
+                };
+                c.op(o);
+                c.op(if cmp { 0xad } else { 0xbd });
+                c.set(L_R).store_top(2, L_R).add_sp(-1);
+            }
+            FNeg => {
+                c.need(1, ip, back);
+                c.load_top(1).op(0xbf).op(0x9a).op(0xbd).set(L_R).store_top(1, L_R);
+            }
+            IToF => {
+                c.need(1, ip, back);
+                c.load_top(1).op(0xb9).op(0xbd).set(L_R).store_top(1, L_R);
             }
             Neg => {
                 c.need(1, ip, back);
