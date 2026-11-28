@@ -38,6 +38,8 @@ pub struct JitStats {
     pub failed: u64,
     pub native_calls: u64,
     pub interp_steps: u64,
+    /// Instructions non compilées faites par `jit_step` sans quitter le code produit.
+    pub helper_steps: u64,
     /// Instructions faites par l'interpréteur dans la boucle du JIT, par mnémonique
     /// (`VM_JIT_STATS=1` seulement).
     pub exits: BTreeMap<String, u64>,
@@ -57,6 +59,10 @@ struct Ctx {
     irq_fp: u64,
     /// Taille du code (borne de `CallIndirect`).
     code_len: u64,
+    /// La VM et l'indice de table de `jit_step` (instruction non compilée faite par
+    /// l'interpréteur sans quitter le code produit).
+    vm: u64,
+    step_fn: u64,
 }
 const OFF_MEM: u32 = 0;
 const OFF_LEN: u32 = 8;
@@ -66,6 +72,7 @@ const OFF_IP: u32 = 32;
 const OFF_CD: u32 = 40;
 const OFF_IRQ: u32 = 48;
 const OFF_CODE_LEN: u32 = 56;
+const OFF_STEP: u32 = 72;
 const _: () = {
     use std::mem::offset_of;
     assert!(offset_of!(Ctx, mem) == OFF_MEM as usize);
@@ -76,6 +83,7 @@ const _: () = {
     assert!(offset_of!(Ctx, countdown) == OFF_CD as usize);
     assert!(offset_of!(Ctx, irq_fp) == OFF_IRQ as usize);
     assert!(offset_of!(Ctx, code_len) == OFF_CODE_LEN as usize);
+    assert!(offset_of!(Ctx, step_fn) == OFF_STEP as usize);
 };
 /// Valeurs de retour copiées en ligne au plus (au-delà : `Ret` par l'interpréteur).
 const MAX_RET: u64 = 8;
@@ -88,6 +96,44 @@ const MAX_RETURN_POINTS: usize = 32;
 const EXIT_INTERP: u32 = 0;
 /// Continuer à `ip` (entrée compilée ou interpréteur).
 const EXIT_DISPATCH: u32 = 1;
+/// L'instruction faite par `jit_step` a arrêté la VM (`Halt` ou erreur : `Vm::jit_stop`).
+const EXIT_STOP: u32 = 2;
+/// L'instruction faite par `jit_step` a fini la tranche ou garé la VM : état exact.
+const EXIT_YIELD: u32 = 3;
+
+/// Instruction non compilée exécutée par l'interpréteur depuis le code produit : l'état du
+/// contexte devient celui de la VM, `Vm::step`, puis l'inverse. Rend 0 (continuer, à `ctx.ip`),
+/// `EXIT_STOP` ou `EXIT_YIELD`.
+extern "C" fn jit_step(ctx: *mut Ctx) -> u32 {
+    // SAFETY: appelée par le code produit pendant `run_jit`, qui a posé ctx.vm sur la VM en cours
+    // et n'y touche pas pendant l'appel.
+    let ctx = unsafe { &mut *ctx };
+    let vm = unsafe { &mut *(ctx.vm as usize as *mut Vm) };
+    vm.sp = ctx.sp;
+    vm.fp = ctx.fp;
+    vm.ip = ctx.ip;
+    vm.countdown = ctx.countdown;
+    let r = vm.step();
+    ctx.sp = vm.sp;
+    ctx.fp = vm.fp;
+    ctx.ip = vm.ip;
+    ctx.countdown = vm.countdown;
+    if let Some(j) = &mut vm.jit {
+        j.stats.helper_steps += 1;
+    }
+    match r {
+        Ok(super::Status::Running) => 0,
+        Ok(super::Status::Halted) => {
+            vm.jit_stop = Some(Ok(()));
+            EXIT_STOP
+        }
+        Ok(_) => EXIT_YIELD,
+        Err(e) => {
+            vm.jit_stop = Some(Err(e));
+            EXIT_STOP
+        }
+    }
+}
 
 #[link(wasm_import_module = "vmjit")]
 unsafe extern "C" {
@@ -173,11 +219,12 @@ impl Drop for Jit {
             top.sort_by(|a, b| b.1.cmp(a.1));
             let top: Vec<String> = top.iter().take(12).map(|(k, v)| format!("{k} {v}")).collect();
             eprintln!(
-                "jit wasm : {} régions, {} instructions compilées, {} échecs, {} appels du code produit, {} pas interprétés ({})",
+                "jit wasm : {} régions, {} instructions compilées, {} échecs, {} appels du code produit, {} aides, {} pas interprétés ({})",
                 s.regions,
                 s.compiled_instructions,
                 s.failed,
                 s.native_calls,
+                s.helper_steps,
                 s.interp_steps,
                 top.join(", ")
             );
@@ -247,6 +294,12 @@ fn compiled(i: Instr) -> bool {
         || matches!(i, Alloc(n) if n <= MAX_ALLOC)
 }
 
+/// Instruction non compilée faite par `jit_step` sans quitter le code produit : toutes sauf `Sys`
+/// (qui peut changer le code : le code produit n'est jamais libéré pendant qu'il tourne).
+fn helper(i: Instr) -> bool {
+    !compiled(i) && !matches!(i, Instr::Sys)
+}
+
 /// Fin de bloc sans suite dans le texte : saut, appel, retour.
 fn transfers(i: Instr) -> bool {
     matches!(i, Instr::Jump(_) | Instr::Call { .. } | Instr::CallIndirect { .. } | Instr::Ret(_))
@@ -297,7 +350,7 @@ impl Region {
             while i < n && seen < MAX_REGION {
                 seen += 1;
                 let ins = code[i as usize];
-                if !compiled(ins) {
+                if !compiled(ins) && !helper(ins) {
                     work.push(i + 1);
                     break;
                 }
@@ -340,7 +393,7 @@ impl Region {
                     break;
                 }
                 let ins = code[i as usize];
-                if !compiled(ins) {
+                if !compiled(ins) && !helper(ins) {
                     to_interp = true;
                     break;
                 }
@@ -616,15 +669,20 @@ fn emit(code: &[Instr], region: &Region, mem_cells: u64) -> Vec<u8> {
     body.extend_from_slice(&c.b);
 
     let mut m = b"\0asm\x01\0\0\0".to_vec();
-    // types : (i32 i32) -> i32
-    section(&mut m, 1, &[1, 0x60, 2, 0x7f, 0x7f, 1, 0x7f]);
-    // import : env.memory, au moins 0 page
-    let mut imp = vec![1];
+    // types : 0 = (i32 i32) -> i32 (la région), 1 = (i32) -> i32 (`jit_step`)
+    section(&mut m, 1, &[2, 0x60, 2, 0x7f, 0x7f, 1, 0x7f, 0x60, 1, 0x7f, 1, 0x7f]);
+    // imports : env.memory (au moins 0 page), env.table (fonctions du module principal)
+    let mut imp = vec![2];
     for s in ["env", "memory"] {
         leb_u(&mut imp, s.len() as u64);
         imp.extend_from_slice(s.as_bytes());
     }
     imp.extend_from_slice(&[0x02, 0x00, 0x00]);
+    for s in ["env", "table"] {
+        leb_u(&mut imp, s.len() as u64);
+        imp.extend_from_slice(s.as_bytes());
+    }
+    imp.extend_from_slice(&[0x01, 0x70, 0x00, 0x00]);
     section(&mut m, 2, &imp);
     section(&mut m, 3, &[1, 0]);
     section(&mut m, 7, &[1, 1, b'f', 0x00, 0]);
@@ -639,19 +697,33 @@ fn emit(code: &[Instr], region: &Region, mem_cells: u64) -> Vec<u8> {
 /// sortie, un saut vers un autre bloc, ou en tombant dans le bloc suivant du texte.
 fn gen_block(c: &mut Code, code: &[Instr], region: &Region, bl: &Block, to_loop: u32) {
     let n = bl.len;
-    // pile statique : base sous la profondeur la plus basse atteinte par le bloc
-    let mut d = 0i64;
-    let mut low = 0i64;
-    for i in 0..n {
-        let (reads, delta) = stack_effect(code[(bl.start + i) as usize]);
-        low = low.min(d - reads).min(d + delta);
-        d += delta;
+    // instructions compilées à partir de chaque position (les aides comptent elles-mêmes les leurs,
+    // par l'interpréteur) : compte à rendre à une sortie
+    let mut rem = vec![0u64; n as usize + 1];
+    for i in (0..n as usize).rev() {
+        rem[i] = rem[i + 1] + u64::from(compiled(code[bl.start as usize + i]));
     }
-    c.enter(-low);
-    // compte à rebours : bloc entier ou interpréteur
-    if n > 0 {
-        c.get(L_CD).i64c(n as i64).op(0x58).guard(bl.start, 0);
-        c.get(L_CD).i64c(n as i64).op(0x7d).set(L_CD);
+    // pile statique : base sous la profondeur la plus basse du segment (jusqu'à la prochaine aide,
+    // après laquelle sp est relu)
+    let seg_low = |from: u64| {
+        let (mut d, mut low) = (0i64, 0i64);
+        for i in from..n {
+            let ins = code[(bl.start + i) as usize];
+            if !compiled(ins) {
+                break;
+            }
+            let (reads, delta) = stack_effect(ins);
+            low = low.min(d - reads).min(d + delta);
+            d += delta;
+        }
+        -low
+    };
+    c.enter(seg_low(0));
+    // compte à rebours : instructions compilées du bloc, ou interpréteur
+    let nc = rem[0];
+    if nc > 0 {
+        c.get(L_CD).i64c(nc as i64).op(0x58).guard(bl.start, 0);
+        c.get(L_CD).i64c(nc as i64).op(0x7d).set(L_CD);
     }
     // vers une adresse : bloc de la région (aiguillage), sinon sortie
     let goto = |c: &mut Code, target: u64| match region.index.get(&target) {
@@ -665,8 +737,13 @@ fn gen_block(c: &mut Code, code: &[Instr], region: &Region, bl: &Block, to_loop:
     };
     for i in 0..n {
         let ip = bl.start + i;
-        let back = n - i;
+        let back = rem[i as usize];
         let ins = code[ip as usize];
+        if !compiled(ins) {
+            gen_helper(c, ip, back, rem[i as usize + 1]);
+            c.enter(seg_low(i + 1));
+            continue;
+        }
         use Instr::*;
         match ins {
             Nop => {}
@@ -1042,6 +1119,45 @@ fn gen_block(c: &mut Code, code: &[Instr], region: &Region, bl: &Block, to_loop:
     }
 }
 
+/// Instruction faite par `jit_step` : état écrit dans le contexte (compte à rebours exact : celui
+/// d'avant l'instruction), appel par la table du module principal ; arrêt ou fin de tranche :
+/// rendus tels quels ; ailleurs qu'à l'instruction suivante : la boucle du JIT ; compte à rebours
+/// trop bas pour les `after` instructions compilées qui restent : l'interpréteur ; sinon l'état
+/// est relu et le code continue.
+fn gen_helper(c: &mut Code, ip: u64, back: u64, after: u64) {
+    c.sync();
+    c.get(L_CTX).get(L_SP).mem(0x37, OFF_SP);
+    c.get(L_CTX).get(L_FP).mem(0x37, OFF_FP);
+    c.get(L_CTX).i64c(ip as i64).mem(0x37, OFF_IP);
+    c.get(L_CTX).get(L_CD).i64c(back as i64).op(0x7c).mem(0x37, OFF_CD);
+    c.get(L_CTX).get(L_CTX).mem(0x29, OFF_STEP).op(0xa7);
+    c.op(0x11);
+    leb_u(&mut c.b, 1);
+    leb_u(&mut c.b, 0);
+    // L_BASE sert de local i32 (la base est reposée après)
+    c.set(L_BASE);
+    c.get(L_BASE).if_().get(L_BASE).op(0x0f).end();
+    c.get(L_CTX).mem(0x29, OFF_SP).set(L_SP);
+    c.get(L_CTX).mem(0x29, OFF_FP).set(L_FP);
+    c.get(L_CTX)
+        .mem(0x29, OFF_IP)
+        .i64c((ip + 1) as i64)
+        .op(0x52)
+        .if_()
+        .i32c(EXIT_DISPATCH as i32)
+        .op(0x0f)
+        .end();
+    c.get(L_CTX)
+        .mem(0x29, OFF_CD)
+        .i64c(after as i64)
+        .op(0x58)
+        .if_()
+        .i32c(EXIT_INTERP as i32)
+        .op(0x0f)
+        .end();
+    c.get(L_CTX).mem(0x29, OFF_CD).i64c(after as i64).op(0x7d).set(L_CD);
+}
+
 /// Effet d'une instruction compilée sur la pile : (cases lues sous le sommet, variation de `sp`).
 fn stack_effect(i: Instr) -> (i64, i64) {
     use Instr::*;
@@ -1127,6 +1243,8 @@ impl Vm {
             countdown: 0,
             irq_fp: u64::MAX,
             code_len: 0,
+            vm: 0,
+            step_fn: jit_step as *const () as usize as u64,
         };
         loop {
             let entry = match &self.jit {
@@ -1142,6 +1260,7 @@ impl Vm {
                 ctx.countdown = self.countdown;
                 ctx.irq_fp = self.irq_fps.last().copied().unwrap_or(u64::MAX);
                 ctx.code_len = self.code.len() as u64;
+                ctx.vm = self as *mut Vm as usize as u64;
                 // SAFETY: indice de table rendu par host_compile pour une fonction du type
                 // (i32, i32) -> i32 produite par `emit` ; elle ne lit et n'écrit la mémoire de la VM
                 // qu'après les vérifications de bornes de l'interpréteur.
@@ -1153,6 +1272,16 @@ impl Vm {
                 self.countdown = ctx.countdown;
                 if let Some(j) = &mut self.jit {
                     j.stats.native_calls += 1;
+                }
+                if code == EXIT_STOP {
+                    return self.jit_stop.take().unwrap_or(Ok(())).map(|_| super::Status::Halted);
+                }
+                if code == EXIT_YIELD {
+                    return Ok(if self.park.is_some() {
+                        super::Status::Parked
+                    } else {
+                        super::Status::Yielded
+                    });
                 }
                 if code == EXIT_DISPATCH {
                     self.jit_note(self.ip);

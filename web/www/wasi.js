@@ -88,7 +88,7 @@ export function vmjitImports(getInstance, debug = false) {
         const x = getInstance().exports;
         const bytes = new Uint8Array(x.memory.buffer, ptr, len).slice();
         const m = new WebAssembly.Module(bytes);
-        const inst = new WebAssembly.Instance(m, { env: { memory: x.memory } });
+        const inst = new WebAssembly.Instance(m, { env: { memory: x.memory, table: x.__indirect_function_table } });
         const t = x.__indirect_function_table;
         const i = free.length ? free.pop() : t.grow(1);
         t.set(i, inst.exports.f);
