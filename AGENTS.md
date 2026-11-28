@@ -44,7 +44,7 @@ Tout ce qui dépend de l'hôte est derrière la feature `native` (par défaut) :
 ## Lisp (`src/lang/`)
 - Seul type : mot i64 (0 = faux) ; chaînes UTF-8 terminées par 0 ; **aucun check dynamique** ; chaque expression laisse une valeur (`set!`, `while`, `store`… valent 0). Pas de `+`/`*` modulaires : tout dépassement est une erreur VM (hachages masqués sur 30/32 bits) ; pour tester un dépassement : `(+? a b repli)`.
 - `trap` exige un littéral ; un nom de `struct` réserve ses accesseurs (`vec`, `htab`…) ; une fonction qui lit son propre cadre ne doit pas être inlinée (y mettre un `return`) ; une fonction inlinée disparaît des piles d'appels.
-- `xmalloc` (trap 2 si la mémoire manque) pour toute structure ; `malloc` rend 0.
+- `xmalloc` (trap 2 si la mémoire manque) pour toute structure ; `malloc` rend 0. `free p` rend un bloc de `malloc` (listes par taille ; `heap-ptr` ne recule jamais) ; **la mémoire rendue par `malloc` est toujours à zéro**. Ne rendre qu'un bloc que plus rien ne désigne (un `sb-str` gardé, un texte de métadonnées fusionné pointent dedans).
 - Deux compilateurs d'unités à chaud, même code octet pour octet : le service Rust (`lang::incremental`, par défaut) et le compilateur Lisp (`src/lang/lc`) ; le compilateur Rust reste l'amorce et l'oracle (`tests/lc.rs`).
 - Tests : `tests/lang/NAME.lisp` + `.out` (stdout exact) ou `.err` (sous-chaîne) ; **un programme golden ne doit jamais boucler**.
 

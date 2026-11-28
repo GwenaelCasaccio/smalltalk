@@ -84,6 +84,7 @@
     (if (< ol-free ol-limit)
         (begin (sb-putc! b 32) (sb-int! b ol-free) (sb-putc! b 32) (sb-int! b ol-limit)))
     (let ((r (sys vmw-op-spawn (sb-str b) (sb-len b) 0 0)))
+      (sb-free! b)
       (if (= r 0) (vmw-child-reset!))
       r)))
 

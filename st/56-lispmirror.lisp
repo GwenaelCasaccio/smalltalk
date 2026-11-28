@@ -378,6 +378,9 @@
   (let ((s (arg! argc 1)) (nm (arg! argc 2)) (line (int-val (arg! argc 3))) (name 0) (entry 0) (v 0) (r 0))
     (set! name (strdup (oop-cstr nm)))
     (set! entry (dbg-compile-at! name line (oop-cstr s)))
+    ; le nom n'est gardé que copié (texte de l'unité, métadonnées) par le service de la VM ; le
+    ; compilateur Lisp (dbg-compiler) peut le garder tel quel
+    (if (= dbg-compiler 0) (free name))
     (if (>= entry 0) (set! v (call entry)))
     (gc-ensure! (+ 512 (if (< entry 0) (lm-str-bytes (strlen dbg-compile-message)) 0)))
     (set! r (array-new 2))

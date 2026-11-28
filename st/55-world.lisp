@@ -61,12 +61,12 @@
     (cond
       ((= n 210)
        ; SystemDictionary>>lispMemory → #(octets utilisés octets libres instructions-du-code) : mémoire
-       ; Lisp (malloc) et taille du code de la VM (code ajouté à l'exécution compris : JIT des
+       ; Lisp (malloc ; libres = au bout et dans les listes de free) et taille du code de la VM (code ajouté à l'exécution compris : JIT des
        ; méthodes, unités Lisp ; hors du tas Lisp)
        (gc-ensure! 64)
        (let ((a (array-new 3)))
-         (oop-at-put! a 0 (st-int (- heap-ptr (heap-base))))
-         (oop-at-put! a 1 (st-int (- (heap-end) heap-ptr)))
+         (oop-at-put! a 0 (st-int (- (- heap-ptr (heap-base)) (mfree-total))))
+         (oop-at-put! a 1 (st-int (+ (- (heap-end) heap-ptr) (mfree-total))))
          (oop-at-put! a 2 (st-int (dbg-code-size)))
          (prim-return! argc a)))
       ((= n 211)

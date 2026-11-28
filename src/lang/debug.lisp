@@ -612,14 +612,17 @@
     (sb-putc! a 32)
     (sb-puts! a name)
     (set! r (sys dbg-op-lisp-compile src n (sb-str a) (sb-len a)))
+    (sb-free! a)
     (set! len (sys dbg-op-len 0 0 0 0))
     (set! blob (xmalloc (+ len 1)))
     (sys dbg-op-fetch blob len 0 0)
     (store u8 (+ blob len) 0)
+    ; rendus : le tampon des chaînes d'une unité refusée (aucun code n'y pointe), les métadonnées
+    ; ajoutées si elles ne sont pas fusionnées (les textes des sources fusionnés pointent dedans)
     (if (< r 0)
-        (begin (set! dbg-compile-message blob) -1)
+        (begin (free buf) (set! dbg-compile-message blob) -1)
         (begin
-          (if (= dbg-ready 1) (dbg-merge! blob))
+          (if (= dbg-ready 1) (dbg-merge! blob) (free blob))
           r))))
 
 ; compile puis exécute l'unité : valeur de sa dernière forme ; dbg-eval-ok vaut 0 en cas

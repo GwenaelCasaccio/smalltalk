@@ -1,13 +1,93 @@
 ; Bibliothèque standard, chargée avant le programme.
 
-; --- allocation (bump, sans libération) : `n` octets arrondis à 8, renvoie 0 si le tas est épuisé
+; --- allocation : chaque bloc est précédé d'un mot (sa taille en octets, multiple de 8, au moins 8).
+; free le range dans une liste par classe de taille : taille exacte jusqu'à 256 octets (classes
+; 0-31), puis par puissance de 2 (32-47). malloc prend d'abord dans sa classe (pour une grande
+; taille : le premier bloc assez grand, découpé si le reste vaut au moins 64 octets ; puis les
+; classes plus grandes), sinon au bout de la mémoire utilisée (heap-ptr, qui ne recule jamais :
+; tout ce qui copie [0, heap-ptr) reste juste). La mémoire rendue est toujours à zéro (un bloc
+; réutilisé est remis à zéro : du code s'y fie). Renvoie 0 si le tas est épuisé.
 (define heap-ptr (heap-base))
+(define mfree-heads 0)
+(define mfree-bytes 0)
+
+(define (mfree-class n)
+  (if (<= n 256)
+      (- (>> n 3) 1)
+      (let ((c 32) (s 512))
+        (while (and (< s n) (< c 47)) (set! s (<< s 1)) (set! c (+ c 1)))
+        c)))
+
+(define (mfree-init!)
+  (set! mfree-heads heap-ptr)
+  (set! heap-ptr (+ heap-ptr 384))
+  (mem-fill! mfree-heads 48 0))
+
+; au bout de la mémoire utilisée
+(define (mbump n)
+  (let ((p heap-ptr))
+    (if (> (+ p (+ n 8)) (heap-end))
+        0
+        (begin
+          (store p n)
+          (set! heap-ptr (+ p (+ n 8)))
+          (+ p 8)))))
+
+; grand bloc d'au moins n octets pris dans les listes (classe c et au-dessus), ou 0
+(define (mfree-take-large! n c)
+  (let ((b c) (prev 0) (p 0) (size 0))
+    (while (<= b 47)
+      (set! prev 0)
+      (set! p (aref mfree-heads b))
+      (while (!= p 0)
+        (set! size (load (- p 8)))
+        (if (>= size n)
+            (begin
+              (if (= prev 0) (aset! mfree-heads b (load p)) (store prev (load p)))
+              (set! mfree-bytes (- mfree-bytes (+ size 8)))
+              (if (>= (- size n) 64)
+                  (begin
+                    (store (- p 8) n)
+                    (store (+ p n) (- (- size n) 8))
+                    (free (+ p (+ n 8)))
+                    (set! size n)))
+              (mem-fill! p (>> size 3) 0)
+              (return p)))
+        (set! prev p)
+        (set! p (load p)))
+      (set! b (+ b 1)))
+    0))
 
 (define (malloc n)
-  (let ((n (& (+ n 7) -8)) (p heap-ptr))
-    (if (> (+ p n) (heap-end))
-        0
-        (begin (set! heap-ptr (+ p n)) p))))
+  (let ((n (if (< n 8) 8 (& (+ n 7) -8))) (c 0) (p 0))
+    (if (= mfree-heads 0) (mfree-init!))
+    (set! c (mfree-class n))
+    (if (< c 32)
+        (begin
+          (set! p (aref mfree-heads c))
+          (if (!= p 0)
+              (begin
+                (aset! mfree-heads c (load p))
+                (set! mfree-bytes (- mfree-bytes (+ n 8)))
+                (mem-fill! p (>> n 3) 0)
+                (return p))))
+        (begin
+          (set! p (mfree-take-large! n c))
+          (if (!= p 0) (return p))))
+    (mbump n)))
+
+; rend un bloc de malloc (0 : rien) ; ne plus s'en servir ensuite
+(define (free p)
+  (if (!= p 0)
+      (let ((n (load (- p 8))))
+        (if (= mfree-heads 0) (mfree-init!))
+        (let ((c (mfree-class n)))
+          (store p (aref mfree-heads c))
+          (aset! mfree-heads c p)
+          (set! mfree-bytes (+ mfree-bytes (+ n 8)))))))
+
+; octets rangés dans les listes libres
+(define (mfree-total) mfree-bytes)
 
 ; comme malloc, mais arrête le programme (trap 2) si la mémoire manque : pour les structures de la
 ; bibliothèque, qui ne testent pas le résultat (un 0 ferait écrire sur les globales)
@@ -92,6 +172,7 @@
     (if (= n (vec-cap v))
         (let ((d (xmalloc (* 16 (vec-cap v)))))
           (memcpy d (vec-data v) (* 8 n))
+          (free (vec-data v))
           (set-vec-data! v d)
           (set-vec-cap! v (* 2 (vec-cap v)))))
     (aset! (vec-data v) n x)
@@ -121,8 +202,12 @@
           (while (>= (+ n need) cap) (set! cap (* 2 cap)))
           (let ((d (xmalloc cap)))
             (memcpy d (sbuf-data b) n)
+            (free (sbuf-data b))
             (set-sbuf-data! b d)
             (set-sbuf-cap! b cap))))))
+
+; rend le tampon et sa structure (ne plus s'en servir)
+(define (sb-free! b) (free (sbuf-data b)) (free b))
 
 (define (sb-putc! b c)
   (let ((n (sbuf-len b)))
@@ -233,11 +318,12 @@
     v))
 
 (define (hash-grow! h)
-  (let ((ok (htab-keys h)) (ov (htab-vals h)) (n (htab-cap h)) (i 0))
+  (let ((ok (htab-keys h)) (ov (htab-vals h)) (oh (htab-hashes h)) (n (htab-cap h)) (i 0))
     (hash-init! h (* 2 n))
     (while (< i n)
       (if (aref ok i) (hash-put! h (aref ok i) (aref ov i)))
-      (set! i (+ i 1)))))
+      (set! i (+ i 1)))
+    (free ok) (free ov) (free oh)))
 
 ; retire la clé `k` (s'il y en a une) ; renvoie 1 si elle était présente. Les clés suivantes de la
 ; même grappe sont réinsérées (adressage ouvert linéaire : pas de case « supprimée »)

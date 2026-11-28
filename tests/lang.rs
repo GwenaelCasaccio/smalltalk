@@ -419,16 +419,17 @@ fn stdlib_malloc_returns_distinct_usable_blocks() {
                (aset! a 3 9) (aset! b 0 1)
                (print (aref a 3)) (print (aref b 0))
                (print (>= a (heap-base)))";
-    assert_eq!(out_std(src), [32, 9, 1, 1]);
+    // un mot d'en-tête (la taille) devant chaque bloc
+    assert_eq!(out_std(src), [40, 9, 1, 1]);
 }
 
 #[test]
 fn stdlib_malloc_exhaustion_returns_zero() {
-    // tas de 2048 octets
-    let src = "(print (!= (malloc 800) 0)) (print (!= (malloc 800) 0))
-               (print (malloc 800))
-               (print (!= (malloc 448) 0))
-               (print (malloc 1))";
+    // tas de 2048 octets : 384 pour les têtes des listes libres, puis 8 d'en-tête par bloc
+    let src = "(print (!= (malloc 700) 0)) (print (!= (malloc 700) 0))
+               (print (malloc 700))
+               (print (!= (malloc 200) 0))
+               (print (malloc 40))";
     assert_eq!(out_std(src), [1, 1, 0, 1, 0]);
 }
 
@@ -558,7 +559,35 @@ fn nested_struct_with_small_fields() {
 fn malloc_rounds_up_to_eight_bytes() {
     let src = "(define a (malloc 1)) (define b (malloc 9)) (define c (malloc 0))
         (print (- b a)) (print (- c b))";
-    assert_eq!(out_std(src), [8, 16]);
+    // 8 octets d'en-tête par bloc
+    assert_eq!(out_std(src), [16, 24]);
+}
+
+#[test]
+fn stdlib_free_reuses_blocks() {
+    // petite taille : le même bloc revient ; grande : premier bloc assez grand, découpé (le reste
+    // reste libre et sert à son tour) ; un bloc réutilisé est remis à zéro ; free 0 ne fait rien
+    let src = "(define a (malloc 24)) (aset! a 0 7) (aset! a 2 9) (free a) (define b (malloc 24)) (print (= a b))
+               (print (+ (aref b 0) (aref b 2)))
+               (define c (malloc 1000)) (free c)
+               (define d (malloc 300)) (print (= c d))
+               (define e (malloc 600)) (print (= e (+ c 312)))
+               (free 0) (free d) (free e) (print (mfree-total))
+               (define f (malloc 300)) (print (= f c))";
+    // libres : d (304 + 8), e (600 + 8) et le reste de e découpé (80 + 8)
+    assert_eq!(out_std(src), [1, 0, 1, 1, 304 + 8 + 600 + 8 + 80 + 8, 1]);
+}
+
+#[test]
+fn stdlib_growing_structures_free_their_old_buffers() {
+    // un vec, un sbuf, une table qui grandissent rendent leurs anciens tampons : la mémoire au bout
+    // ne grandit plus quand on refait la même chose (tas de 2048 octets)
+    let src = "(define (fill!) (let ((v (vec-new)) (b (sb-new)) (h (hash-new 0)) (i 0))
+                 (while (< i 12) (vec-push! v i) (sb-putc! b 65) (hash-put! h (+ i 1) i) (set! i (+ i 1)))
+                 (free (vec-data v)) (free v) (free (sbuf-data b)) (free b)
+                 (free (htab-keys h)) (free (htab-vals h)) (free h)))
+               (fill!) (define p1 heap-ptr) (fill!) (fill!) (print (= heap-ptr p1)) (print (> (mfree-total) 0))";
+    assert_eq!(out_std(src), [1, 1]);
 }
 
 #[test]
