@@ -32,7 +32,7 @@ true
 true
 (true 1 )
 true
-'BrokenPromise : broken promise: 'allocation budget of the vat exceeded (2000000 bytes)''
+'BrokenPromise : broken promise: 'allocation budget of the vat exceeded (1000000 bytes)''
 false
 (true true )
 BrokenPromise : broken promise: 'retained memory is measured by the host, for an Array of vats'

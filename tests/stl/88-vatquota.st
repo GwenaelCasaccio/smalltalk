@@ -105,11 +105,11 @@ Eval [
   "les deux ensemble : le budget par tour arrête une croissance rapide, la garde l'accumulation"
   v := Vat light: 'garde2'.
   [:x | v instantiate: holder] value: nil.
-  v maxTurnBytes: 2000000; maxMemory: v retainedBytes + 1500000.
-  (r value: (v evaluate: '1 to: 100 do: [:i | Holder keep: (Array new: 100000)]')) printNl.
+  v maxTurnBytes: 1000000; maxMemory: v retainedBytes + 1200000.
+  (r value: (v evaluate: '1 to: 100 do: [:i | Holder keep: (Array new: 50000)]')) printNl.
   (Delay forMilliseconds: 200) wait.
   v isDead printNl.
-  1 to: 4 do: [:i | r value: (v evaluate: 'Holder keep: (Array new: 50000)')].
+  1 to: 8 do: [:i | v isDead ifFalse: [r value: (v evaluate: 'Holder keep: (Array new: 12500)')]. (Delay forMilliseconds: 60) wait].
   (Delay forMilliseconds: 200) wait.
   {v isDead. v stopReason notNil} printNl.
   "mesure refusée depuis un vat (elle parcourt tout le tas)"
