@@ -95,6 +95,16 @@ Les nombres passent d'un genre à l'autre tout seuls. Un entier qui dépasse 2^6
 
 Les chaînes sont des octets UTF-8 : `size` et `at:` comptent des octets. Les messages par caractère sont `utf8Size`, `characters`, `utf8At:` et `utf8CopyFrom:to:`. `reverse`, `asUppercase` et `asLowercase` travaillent par caractère, et `$é` ou `$€` sont des caractères comme les autres. Les expressions régulières comptent aussi par caractère.
 
+Les **collections persistantes** sont immuables : une « modification » rend une nouvelle version qui partage avec l'ancienne tout ce qui n'a pas changé (comme en Clojure). `PList` (liste chaînée), `PVector` (trie de largeur 32), `PMap` et `PSet` (tables de hachage CHAMP), `PSortedMap` et `PSortedSet` (arbres AVL, parcours dans l'ordre et par intervalle) :
+
+```smalltalk
+| v w |
+v := #(1 2 3) asPVector.
+w := v copyAt: 2 put: 20.
+{v. w. w copyWith: 4} printNl.
+"(PVector (1 2 3 ) PVector (1 20 3 ) PVector (1 20 3 4 ) )"
+```
+
 Le premier lancement charge le noyau depuis ses sources (≈ 2 s) et le garde dans une **image** (`~/.st/images`, ≈ 30 Mo) : les lancements suivants démarrent en ≈ 0,1 s. Après le démarrage, les sources sont compilées par le **compilateur écrit en Smalltalk** (`st/kernel/84-st*.st`), qui produit exactement les mêmes méthodes que celui du runtime en Lisp ; les fichiers chargés sont gardés compilés dans `~/.st/cache`. Options : `--compiler lisp` (compilateur du runtime, ≈ 100 fois plus rapide), `--no-image`, `--rebuild-image`, `--bootstrap smalltalk` (noyau recompilé par le compilateur Smalltalk). `st --help` les détaille.
 
 ### Le shell interactif
@@ -279,7 +289,7 @@ db transaction: [db at: #compteur put: 1].
 (db at: #compteur) printNl.
 ```
 
-`PersistentDictionary`, `PersistentSet` et `PersistentList` (B-arbres) ne chargent et n'écrivent que les nœuds touchés. Commande des shells : `odb stats: 'ma-base'`, `verify:`, `compact:`, `backup:to:`, `browse:` ; outil **Objets (base)** (O).
+`PersistentDictionary`, `PersistentSet` et `PersistentList` (B-arbres) ne chargent et n'écrivent que les nœuds touchés. Les collections persistantes (`PVector`, `PMap`…) s'y rangent aussi : elles se chargent par morceaux, et ranger une nouvelle version n'écrit que ses nœuds neufs. Commande des shells : `odb stats: 'ma-base'`, `verify:`, `compact:`, `backup:to:`, `browse:` ; outil **Objets (base)** (O).
 
 ## Serveur de discussion
 

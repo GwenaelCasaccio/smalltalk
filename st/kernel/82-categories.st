@@ -57,7 +57,7 @@ Object subclass: SystemOrganizer [
   SystemOrganizer class >> primTakeLoaded [ <primitive: 299> ^#() ]
   SystemOrganizer class >> kernelUnits [
     ^KernelUnits ifNil: [KernelUnits := #(
-      #('10-object' 'Noyau-Objets') #('30-number' 'Noyau-Nombres') #('40-collection' 'Noyau-Collections')
+      #('10-object' 'Noyau-Objets') #('30-number' 'Noyau-Nombres') #('40-collection' 'Noyau-Collections') #('41-pcollections' 'Noyau-Collections')
       #('50-string' 'Noyau-Texte') #('60-stream' 'Noyau-Flux') #('70-process' 'Noyau-Processus')
       #('80-exception' 'Noyau-Exceptions') #('81-atomic' 'Noyau-Processus') #('81-interrupt' 'Noyau-Processus')
       #('81-objectmirror' 'Noyau-Réflexion') #('81-weak' 'Noyau-Mémoire') #('82-categories' 'Noyau-Réflexion')
