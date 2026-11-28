@@ -93,7 +93,7 @@ Les déclarations utilisent des signatures génériques bornées. `<N: Number> +
 
 ## Sous le capot
 
-Pour aller plus loin, lire [`AGENTS.md`](../AGENTS.md), sections « Instructions » et « Conventions du runtime ».
+Pour aller plus loin : [`docs/journal/vm.md`](journal/vm.md) (instructions flottantes de la VM) et [`docs/journal/smalltalk.md`](journal/smalltalk.md) (conventions du runtime, plan des nombres) ; les règles du runtime sont résumées dans [`AGENTS.md`](../AGENTS.md).
 
 - **VM** : instructions flottantes `FAdd`… `TextToF` (opcodes 78-91), compilées en natif par le JIT. Le Lisp les utilise sous les noms `f+ f- f* f/ …`.
 - **Étiquettes des valeurs** : bit 0 à 1 pour un SmallInteger, trois bits bas à `010` pour un flottant immédiat.

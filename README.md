@@ -443,12 +443,7 @@ build.rs        embarque st/*.lisp et st/kernel/*.st dans le binaire st
 
 ## Documentation
 
-[`docs/bureau.md`](docs/bureau.md) est le guide du bureau et de ses outils, [`docs/applications.md`](docs/applications.md) celui de l'écriture d'une application du bureau, [`docs/types.md`](docs/types.md) celui du typage, [`docs/tests.md`](docs/tests.md) celui des tests Smalltalk, [`docs/vats.md`](docs/vats.md) celui des vats (objets qui se parlent entre conteneurs), [`docs/numbers.md`](docs/numbers.md) celui des nombres (entiers, grands entiers, flottants, fractions), [`docs/web.md`](docs/web.md) celui de la VM dans le navigateur. [`AGENTS.md`](AGENTS.md) est la référence détaillée. Elle couvre :
-- le jeu d'instructions et la convention d'appel ;
-- le Lisp ;
-- les conventions du runtime (GC, valeurs taguées, primitives) ;
-- chaque partie du noyau et du bureau ;
-- les choix de conception et les limites connues.
+[`docs/bureau.md`](docs/bureau.md) est le guide du bureau et de ses outils, [`docs/applications.md`](docs/applications.md) celui de l'écriture d'une application du bureau, [`docs/types.md`](docs/types.md) celui du typage, [`docs/tests.md`](docs/tests.md) celui des tests Smalltalk, [`docs/vats.md`](docs/vats.md) celui des vats (objets qui se parlent entre conteneurs), [`docs/numbers.md`](docs/numbers.md) celui des nombres (entiers, grands entiers, flottants, fractions), [`docs/web.md`](docs/web.md) celui de la VM dans le navigateur. [`AGENTS.md`](AGENTS.md) résume les règles de travail : commandes, modèle de la VM, conventions du Lisp et du runtime (valeurs taguées, primitives, GC et racines), tests, pièges connus, et où trouver quoi. [`docs/journal/`](docs/journal/README.md) est la référence détaillée, par thème : jeu d'instructions, Lisp, runtime, chaque partie du noyau et du bureau, historique des plans, choix de conception, mesures et limites connues.
 
 Limites principales :
 - grands entiers bornés à 32 Ko (≈ 79 000 chiffres) ;

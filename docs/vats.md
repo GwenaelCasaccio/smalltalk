@@ -6,7 +6,7 @@ vat (`Vat local`) ; un conteneur (`VmWorld`) est une VM à part, donc un vat à 
 partagent aucun objet : ils échangent des messages copiés et des **références lointaines**.
 
 Ce guide suit le plan des vats (étapes 0 à 10) ; les détails d'implémentation sont dans
-`AGENTS.md` (sections « Vats »).
+[`docs/journal/vats.md`](journal/vats.md).
 
 ## Promesses et envois différés (dans une VM)
 

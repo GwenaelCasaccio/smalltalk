@@ -1,0 +1,29 @@
+# Journal du projet
+
+Historique des plans, détails de mise en œuvre et mesures, rangés par thème. Les règles de travail (commandes, modèle, conventions, pièges, GC et racines) sont dans [`AGENTS.md`](../../AGENTS.md) ; les guides d'utilisation sont dans [`docs/`](..).
+
+| Fichier | Contenu |
+|---|---|
+| [outillage.md](outillage.md) | Outillage : commandes, CI et publication |
+| [wasm.md](wasm.md) | Plan WASM : la VM dans le navigateur (étapes 0 à 5) |
+| [vm.md](vm.md) | VM : organisation, modèle, instructions, convention d'appel |
+| [lisp.md](lisp.md) | Lisp bas niveau et Lisp vivant |
+| [performance.md](performance.md) | Performance : profileur, bancs, optimiseur, interpréteur Smalltalk |
+| [gc.md](gc.md) | Ramasse-miettes, become rapide, changement de forme |
+| [profileur.md](profileur.md) | Profileur du code Smalltalk (callgrind) |
+| [jit.md](jit.md) | JIT : instructions de la VM et méthodes Smalltalk (étapes 1 à 6) |
+| [smalltalk.md](smalltalk.md) | Runtime Smalltalk : organisation, conventions, noyau, processus, exceptions |
+| [compilateur.md](compilateur.md) | Compilateur Smalltalk écrit en Smalltalk, image, cache compilé |
+| [types.md](types.md) | Typage structurel graduel et types dans les outils |
+| [tests-framework.md](tests-framework.md) | Framework de tests Smalltalk (SUnit fluent, mocks, Gherkin) |
+| [shell.md](shell.md) | Shell : REPL, programmes, fichiers, pipes, blocs, complétion, corbeille |
+| [bureau.md](bureau.md) | Bureau : écran, widgets, applications, compositeur, éditeur, outils |
+| [code.md](code.md) | Outils du code : miroirs, modèles, différences, bootstrap, déploiement, catégories, changesets |
+| [conteneurs.md](conteneurs.md) | Conteneurs : mondes, VM enfants, ordonnancement, priorités, modèles, outil |
+| [vats.md](vats.md) | Vats et vats légers |
+| [registre.md](registre.md) | Miroirs d'objets et registre de données |
+| [plans.md](plans.md) | Plans (outline), agenda, sécurité des plans, bases de plans |
+| [odb.md](odb.md) | Base objet transactionnelle |
+| [discussion.md](discussion.md) | Réseau et discussion |
+
+Guides : [jit.md](../jit.md), [vats.md](../vats.md), [types.md](../types.md), [tests.md](../tests.md), [numbers.md](../numbers.md), [applications.md](../applications.md), [bureau.md](../bureau.md), [web.md](../web.md).

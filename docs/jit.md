@@ -113,6 +113,6 @@ Sous émulation, les tests qui lancent un binaire du projet (`tests/golden.rs`, 
 - La compilation coûte cher (≈ 26 µs par instruction de la VM) : d'où les seuils et le fil à part ;
   sur une machine saturée, un seuil bas ralentit les programmes courts.
 - Les bancs (`bench/check.sh`) comptent les instructions par l'interpréteur pas à pas : ils ne
-  mesurent pas le JIT (les mesures en temps réel sont dans `AGENTS.md`).
+  mesurent pas le JIT (les mesures en temps réel sont dans [`docs/journal/jit.md`](journal/jit.md)).
 - Un seul fil exécute une VM ; plusieurs VM (conteneurs) tournent en parallèle sur le groupe de
   fils du processus.
