@@ -18,7 +18,7 @@ true
 true
 true
 ('[] dans code ligne 3' )
-('Integer>>divError: ligne 2' 'SmallInteger>>// ligne 1' 'Integer>>/ ligne 1' 'WtHost>>boom: ligne 1' '[] dans code ligne 2' 'SequenceableCollection>>collect: ligne 4' '[] dans code ligne 2' )
+('Fraction class>>numerator:denominator: ligne 3' 'Integer>>/ ligne 2' 'WtHost>>boom: ligne 1' '[] dans code ligne 2' 'SequenceableCollection>>collect: ligne 4' '[] dans code ligne 2' )
 'division by zero'
 'ZeroDivide'
 true

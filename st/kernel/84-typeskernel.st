@@ -111,8 +111,8 @@ TypeDeclarations subclass: KernelTypes [
       'positive -> Boolean' 'strictlyPositive -> Boolean' 'to: Number -> Interval' 'to: Number by: Number -> Interval'
       'to: Number do: [:Integer | any] -> self' 'to: Number by: Number do: [:Integer | any] -> self').
     "arguments : tout nombre (pas de flottants ni de grands entiers : le résultat est entier)"
-    env class: 'Integer' sigs: #('+ Number -> Integer' '- Number -> Integer' '* Number -> Integer' '/ Number -> Integer'
-      '// Number -> Integer' '\\ Number -> Integer' 'rem: Number -> Integer' 'quo: Number -> Integer'
+    env class: 'Integer' sigs: #('<N: Number> + N -> N' '<N: Number> - N -> N' '<N: Number> * N -> N' '/ Number -> Number'
+      '// Number -> Integer' '<N: Number> \\ N -> N' '<N: Number> rem: N -> N' 'quo: Number -> Integer'
       '< Number -> Boolean' '<= Number -> Boolean' '> Number -> Boolean' '>= Number -> Boolean'
       'max: Integer -> Integer' 'min: Integer -> Integer' 'between: Integer and: Integer -> Boolean'
       'abs -> Integer' 'negated -> Integer' 'squared -> Integer' 'gcd: Integer -> Integer' 'lcm: Integer -> Integer'
@@ -121,6 +121,11 @@ TypeDeclarations subclass: KernelTypes [
       'asCharacter -> Character' 'asInteger -> Integer' 'timesRepeat: [any] -> self' 'printString: Integer -> String'
       'printString -> String' 'printPaddedWith: Character to: Integer -> String' 'radix: Integer -> String').
     env classSide: 'SmallInteger' sigs: #('maxVal -> Integer' 'minVal -> Integer').
+    env class: 'Fraction' sigs: #('numerator -> Integer' 'denominator -> Integer' '+ Number -> Number' '- Number -> Number'
+      '* Number -> Number' '/ Number -> Number' '// Number -> Integer' 'truncated -> Integer' 'floor -> Integer'
+      'ceiling -> Integer' 'rounded -> Integer' 'asFloat -> Float' 'reciprocal -> Number').
+    env class: 'Float' sigs: #('floor -> Integer' 'ceiling -> Integer' 'rounded -> Integer' 'asFloat -> Float'
+      'sqrt -> Float' 'ln -> Float' 'exp -> Float' 'isNaN -> Boolean').
     env classSide: 'Integer' sigs: #('readFrom: String radix: Integer -> Integer | nil').
     env class: 'Character' sigs: #('< Character -> Boolean' 'value -> Integer' 'asInteger -> Integer' 'asCharacter -> Character'
       'asUppercase -> Character' 'asLowercase -> Character' 'isDigit -> Boolean' 'isLetter -> Boolean' 'isUppercase -> Boolean'

@@ -72,11 +72,8 @@
            0
            (let ((x (float-bits r)) (y (num-bits a)))
              (cond
-               ((not fl-ok)
-                ; = et ~= avec autre chose qu'un nombre : faux / vrai ; sinon échec (repli)
-                (cond ((= n 328) (prim-return! argc st-false))
-                      ((= n 329) (prim-return! argc st-true))
-                      (else 0)))
+               ; ni flottant ni SmallInteger : le repli décide (généralité, ou = faux)
+               ((not fl-ok) 0)
                ((= n 320) (prim-return! argc (st-float (f+ x y))))
                ((= n 321) (prim-return! argc (st-float (f- x y))))
                ((= n 322) (prim-return! argc (st-float (f* x y))))

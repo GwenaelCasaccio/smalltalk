@@ -231,7 +231,11 @@ Object subclass: TypeEnvironment [
   instantiate: aSig with: bindings [
     | b |
     b := Dictionary new.
-    aSig params do: [:p | b at: p name put: (bindings at: p name ifAbsent: [TyType any])].
+    "un paramètre lié à un type qui ne respecte pas sa borne prend la borne : l'argument sera signalé"
+    aSig params do: [:p | | t |
+      t := bindings at: p name ifAbsent: [TyType any].
+      (p bound notNil and: [(self isAssignable: t to: p bound) not]) ifTrue: [t := p bound].
+      b at: p name put: t].
     ^TySig selector: aSig selector
       args: (aSig args collect: [:t | self subst: t with: b])
       result: (self subst: aSig result with: b)

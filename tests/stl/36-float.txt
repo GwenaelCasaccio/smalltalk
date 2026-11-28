@@ -5,7 +5,7 @@ SmallFloat64
 2.5
 2.0
 0.3333333333333333
-3
+(7/2)
 3.5
 (true false true true false )
 (true true true false false false )

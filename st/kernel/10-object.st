@@ -23,6 +23,7 @@ Object extend [
   isNumber [ ^false ]
   isInteger [ ^false ]
   isFloat [ ^false ]
+  isFraction [ ^false ]
   isCharacter [ ^false ]
   isArray [ ^false ]
   isClass [ ^false ]

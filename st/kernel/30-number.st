@@ -74,16 +74,17 @@ Integer extend [
     ^n
   ]
   isInteger [ ^true ]
-  arithError: other [
-    (other isKindOf: Number) ifFalse: [^self error: 'argument is not a number'].
-    ^self error: 'arithmetic overflow'
+  generality [ ^10 ]
+  truncated [ ^self ]
+  floor [ ^self ]
+  ceiling [ ^self ]
+  rounded [ ^self ]
+  coerce: aNumber [ ^aNumber truncated ]
+  "division exacte : un entier ; sinon une fraction réduite (7 / 2 = (7/2))"
+  / other [
+    other isInteger ifTrue: [^Fraction numerator: self denominator: other].
+    ^self retry: #/ coercing: other
   ]
-  "opération avec un flottant : refaite en flottant (généralité) ; sinon débordement ou erreur"
-  retry: aSelector coercing: other [
-    other isFloat ifTrue: [^self asFloat perform: aSelector with: other].
-    ^self arithError: other
-  ]
-  / other [ ^other isFloat ifTrue: [self asFloat / other] ifFalse: [self // other] ]
   divError: other [
     other = 0 ifTrue: [^self error: 'division by zero'].
     ^self arithError: other
@@ -181,27 +182,26 @@ SmallInteger extend [
   + other [ <primitive: 1> ^self retry: #+ coercing: other ]
   - other [ <primitive: 2> ^self retry: #- coercing: other ]
   * other [ <primitive: 3> ^self retry: #* coercing: other ]
-  // other [ <primitive: 4> ^other isFloat ifTrue: [self asFloat // other] ifFalse: [self divError: other] ]
-  \\ other [ <primitive: 5> ^other isFloat ifTrue: [self asFloat \\ other] ifFalse: [self divError: other] ]
+  // other [ <primitive: 4> ^other isInteger ifTrue: [self divError: other] ifFalse: [self retry: #// coercing: other] ]
+  \\ other [ <primitive: 5> ^other isInteger ifTrue: [self divError: other] ifFalse: [self retry: #\\ coercing: other] ]
   < other [ <primitive: 6> ^self retry: #< coercing: other ]
   > other [ <primitive: 7> ^self retry: #> coercing: other ]
   <= other [ <primitive: 8> ^self retry: #<= coercing: other ]
   >= other [ <primitive: 9> ^self retry: #>= coercing: other ]
-  = other [ <primitive: 10> ^other isFloat and: [self asFloat = other] ]
+  = other [ <primitive: 10> ^self retryEqualityCoercing: other ]
   ~= other [ <primitive: 11> ^(self = other) not ]
   bitAnd: other [ <primitive: 12> ^self arithError: other ]
   bitOr: other [ <primitive: 13> ^self arithError: other ]
   bitXor: other [ <primitive: 14> ^self arithError: other ]
   bitShift: other [ <primitive: 15> ^self arithError: other ]
-  quo: other [ <primitive: 16> ^other isFloat ifTrue: [self asFloat quo: other] ifFalse: [self divError: other] ]
+  quo: other [ <primitive: 16> ^other isInteger ifTrue: [self divError: other] ifFalse: [self retry: #quo: coercing: other] ]
 ]
 
 "Flottants IEEE 754 64 bits (plan des nombres) : SmallFloat64 = valeur immédiate (la plupart des
  exposants), BoxedFloat64 = objet d'un mot brut (très grands, très petits, infinis, NaN) ; même
  protocole, défini dans Float. Créées par le runtime ; primitives 320-336 (st/50-float.lisp). Un
  argument SmallInteger est converti en flottant (généralité) ; une opération entre un entier et un
- flottant donne un flottant. Pas de fractions : Integer>>/ reste la division entière, un / avec un
- flottant donne un flottant."
+ flottant donne un flottant ; Integer>>/ rend une Fraction quand la division n'est pas exacte."
 Float extend [
   isFloat [ ^true ]
   + other [ <primitive: 320> ^self retry: #+ coercing: other ]
@@ -212,15 +212,11 @@ Float extend [
   > other [ <primitive: 325> ^self retry: #> coercing: other ]
   <= other [ <primitive: 326> ^self retry: #<= coercing: other ]
   >= other [ <primitive: 327> ^self retry: #>= coercing: other ]
-  = other [ <primitive: 328> ^(other isKindOf: Number) and: [other asFloat = self] ]
+  = other [ <primitive: 328> ^self retryEqualityCoercing: other ]
   ~= other [ <primitive: 329> ^(self = other) not ]
   hash [ <primitive: 336> ^self truncated hash ]
-  "argument qui n'est ni un flottant ni un SmallInteger : un autre nombre est converti, sinon erreur"
-  retry: aSelector coercing: other [
-    ((other isKindOf: Number) and: [other isFloat not])
-      ifTrue: [^self perform: aSelector with: other asFloat].
-    ^self error: 'argument is not a number'
-  ]
+  generality [ ^30 ]
+  coerce: aNumber [ ^aNumber asFloat ]
   "tronqué vers zéro ; hors des SmallIntegers (ou NaN, infini) : erreur"
   truncated [
     <primitive: 330>
@@ -292,6 +288,116 @@ Integer extend [
 ]
 SmallFloat64 extend [ ]
 BoxedFloat64 extend [ ]
+
+"Généralité (plan des nombres) : une opération entre deux nombres de genres différents est refaite
+ dans le plus général des deux (Integer 10 < Fraction 20 < Float 30) ; coerce: convertit un nombre
+ moins général. Appelée par le code de repli des primitives."
+Number extend [
+  generality [ ^self subclassResponsibility ]
+  coerce: aNumber [ ^self subclassResponsibility ]
+  retry: aSelector coercing: other [
+    | g |
+    (other isKindOf: Number) ifFalse: [^self error: 'argument is not a number'].
+    g := other generality.
+    self generality > g ifTrue: [^self perform: aSelector with: (self coerce: other)].
+    self generality < g ifTrue: [^(other coerce: self) perform: aSelector with: other].
+    ^self arithError: other
+  ]
+  "= avec un nombre d'un autre genre (faux pour ce qui n'est pas un nombre)"
+  retryEqualityCoercing: other [
+    | g |
+    (other isKindOf: Number) ifFalse: [^false].
+    g := other generality.
+    self generality > g ifTrue: [^self = (self coerce: other)].
+    self generality < g ifTrue: [^(other coerce: self) = other].
+    ^false
+  ]
+  arithError: other [
+    (other isKindOf: Number) ifFalse: [^self error: 'argument is not a number'].
+    ^self error: 'arithmetic overflow'
+  ]
+  numerator [ ^self ]
+  denominator [ ^1 ]
+  reciprocal [ ^1 / self ]
+]
+
+"Fraction : numérateur et dénominateur entiers, toujours réduite (pgcd 1, dénominateur > 1) ; un
+ résultat entier redevient un Integer. Integer>>/ en rend une quand la division n'est pas exacte :
+ 7 / 2 = (7/2), 6 / 3 = 2."
+Number subclass: Fraction [
+  | numerator denominator |
+  Fraction class >> numerator: n denominator: d [
+    | g a b |
+    d = 0 ifTrue: [^ZeroDivide new signal: 'division by zero'].
+    a := n. b := d.
+    b < 0 ifTrue: [a := a negated. b := b negated].
+    g := a gcd: b.
+    g > 1 ifTrue: [a := a // g. b := b // g].
+    b = 1 ifTrue: [^a].
+    ^self basicNew setNumerator: a denominator: b
+  ]
+  "sans réduction : seulement pour une conversion (coerce:), jamais rendue à l'utilisateur"
+  Fraction class >> raw: n [ ^self basicNew setNumerator: n denominator: 1 ]
+  setNumerator: n denominator: d [ numerator := n. denominator := d ]
+  numerator [ ^numerator ]
+  denominator [ ^denominator ]
+  isFraction [ ^true ]
+  generality [ ^20 ]
+  coerce: aNumber [ ^Fraction raw: aNumber ]
+  + other [
+    other isFraction ifFalse: [^self retry: #+ coercing: other].
+    ^Fraction numerator: numerator * other denominator + (other numerator * denominator)
+      denominator: denominator * other denominator
+  ]
+  - other [
+    other isFraction ifFalse: [^self retry: #- coercing: other].
+    ^Fraction numerator: numerator * other denominator - (other numerator * denominator)
+      denominator: denominator * other denominator
+  ]
+  * other [
+    other isFraction ifFalse: [^self retry: #* coercing: other].
+    ^Fraction numerator: numerator * other numerator denominator: denominator * other denominator
+  ]
+  / other [
+    other isFraction ifFalse: [^self retry: #/ coercing: other].
+    ^Fraction numerator: numerator * other denominator denominator: denominator * other numerator
+  ]
+  < other [
+    other isFraction ifFalse: [^self retry: #< coercing: other].
+    ^numerator * other denominator < (other numerator * denominator)
+  ]
+  > other [ ^other isFraction ifTrue: [other < self] ifFalse: [self retry: #> coercing: other] ]
+  <= other [ ^(self > other) not ]
+  >= other [ ^(self < other) not ]
+  = other [
+    other isFraction ifFalse: [^self retryEqualityCoercing: other].
+    ^numerator = other numerator and: [denominator = other denominator]
+  ]
+  ~= other [ ^(self = other) not ]
+  hash [ ^(numerator hash bitXor: denominator hash) bitAnd: 1073741823 ]
+  // other [ ^(self / other) floor ]
+  \\ other [ ^self - ((self // other) * other) ]
+  quo: other [ ^(self / other) truncated ]
+  rem: other [ ^self - ((self quo: other) * other) ]
+  negated [ ^Fraction numerator: numerator negated denominator: denominator ]
+  reciprocal [ ^Fraction numerator: denominator denominator: numerator ]
+  truncated [ ^numerator quo: denominator ]
+  floor [ ^numerator // denominator ]
+  ceiling [ ^(numerator + denominator - 1) // denominator ]
+  "au plus proche, la moitié loin de zéro"
+  rounded [ ^(self abs + (1 / 2)) floor * self sign ]
+  asFloat [ ^numerator asFloat / denominator asFloat ]
+  raisedTo: n [
+    n isInteger ifFalse: [^self asFloat raisedTo: n].
+    n < 0 ifTrue: [^(self raisedTo: n negated) reciprocal].
+    ^Fraction numerator: (numerator raisedTo: n) denominator: (denominator raisedTo: n)
+  ]
+  printOn: aStream [
+    aStream nextPut: $(; print: numerator; nextPut: $/; print: denominator; nextPut: $)
+  ]
+  displayString [ ^self printString ]
+  storeString [ ^self printString ]
+]
 
 Character extend [
   Character class >> cr [ ^Character value: 13 ]

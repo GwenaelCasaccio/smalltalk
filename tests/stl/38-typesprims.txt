@@ -1,7 +1,7 @@
 true
 ()
 ()
-('Integer' 'Boolean' 'Array<Integer>' 'Integer | nil' 'Process' 'CompiledMethod | nil' 'String' )
-(Array Array Array<Integer> Symbol Integer )
+('N' 'Boolean' 'Array<Integer>' 'Integer | nil' 'Process' 'CompiledMethod | nil' 'String' )
+(Array Array Array<Integer> Symbol Number )
 any
 self

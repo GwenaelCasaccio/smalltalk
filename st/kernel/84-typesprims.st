@@ -50,10 +50,10 @@ TypeDeclarations subclass: PrimitiveTypes [
       'primFree: Integer -> any' 'primFinalizer: Semaphore | nil -> any')
   ]
   numbers: env [
-    "arguments : tout nombre ; type du succès de la primitive (deux SmallIntegers : un entier) ; avec
-     un flottant, le repli refait l'opération en flottant (non typé ici)"
-    env class: 'SmallInteger' sigs: #('+ Number -> Integer' '- Number -> Integer' '* Number -> Integer'
-      '// Number -> Integer' '\\ Number -> Integer' 'quo: Number -> Integer'
+    "généralité : le résultat est du genre de l'argument (Integer + Integer : Integer, + Float :
+     Float, + Fraction : Fraction) ; la primitive traite deux SmallIntegers, son repli les autres"
+    env class: 'SmallInteger' sigs: #('<N: Number> + N -> N' '<N: Number> - N -> N' '<N: Number> * N -> N'
+      '// Number -> Integer' '<N: Number> \\ N -> N' 'quo: Number -> Integer'
       '< Number -> Boolean' '<= Number -> Boolean' '> Number -> Boolean' '>= Number -> Boolean'
       '= any -> Boolean' '~= any -> Boolean'
       'bitAnd: Integer -> Integer' 'bitOr: Integer -> Integer' 'bitXor: Integer -> Integer' 'bitShift: Integer -> Integer').

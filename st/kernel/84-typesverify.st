@@ -113,7 +113,14 @@ Object subclass: TyBytecodeInferrer [
     args := (1 to: n) collect: [:i | self pop].
     r := self pop.
     s := env sigFor: sel on: r in: ctx.
-    ^s isNil ifTrue: [TyType any] ifFalse: [s result]
+    s isNil ifTrue: [^TyType any].
+    "générique : paramètres liés par les types des arguments (empilés dans l'ordre)"
+    s isGeneric ifTrue: [| b |
+      b := Dictionary new.
+      args := args reverse.
+      1 to: (n min: s args size) do: [:i | env infer: (args at: i) against: (s args at: i) params: s paramNames into: b].
+      s := env instantiate: s with: b].
+    ^s result
   ]
   "pile à l'entrée du pc (réunion des sauts qui y mènent)"
   merge: aStack at: target [
@@ -319,7 +326,13 @@ TypeEnvironment extend [
     s := info declaredSigFor: sel meta: k isMeta.
     s isNil ifTrue: [^TyType any].
     ref := TyRef name: k instanceClass name asString args: #().
-    ^(self substSig: s with: Dictionary new selfType: (k isMeta ifTrue: [TyMeta of: ref] ifFalse: [ref])) result
+    s := self substSig: s with: Dictionary new selfType: (k isMeta ifTrue: [TyMeta of: ref] ifFalse: [ref]).
+    "générique : sans arguments connus, un paramètre borné vaut sa borne (sinon any)"
+    s isGeneric ifTrue: [| b |
+      b := Dictionary new.
+      s params do: [:p | p bound isNil ifFalse: [b at: p name put: p bound]].
+      s := self instantiate: s with: b].
+    ^s result
   ]
   annotationSigs [ ^annotationSigs ifNil: [annotationSigs := Dictionary new] ]
   "sélecteurs compris par toute valeur de aType (classes vivantes ; union : ceux de tous ses membres,
@@ -979,8 +992,8 @@ Object subclass: TypeChecker [
               ifTrue: [self problem: '#' , sel , ' envoyé à une valeur peut-être nil (' , r printString , ')' at: node]
               ifFalse: [self problem: (self describe: m) , ' ne comprend pas #' , sel at: node]]
           ifFalse: [sigs add: s]]].
-    (sigs notEmpty and: [sigs first isGeneric]) ifTrue: [
-      argTypes := self genericArgs: argNodes sig: sigs first.
+    (sigs anySatisfy: [:s | s isGeneric]) ifTrue: [
+      argTypes := self genericArgs: argNodes sig: (sigs detect: [:s | s isGeneric]).
       sigs := sigs collect: [:s | s isGeneric ifTrue: [env instantiate: s with: (self bindingsFor: s args: argTypes)] ifFalse: [s]]]
     ifFalse: [
       argTypes := (1 to: argNodes size) collect: [:i | | expected |
