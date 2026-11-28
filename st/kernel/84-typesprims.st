@@ -50,13 +50,21 @@ TypeDeclarations subclass: PrimitiveTypes [
       'primFree: Integer -> any' 'primFinalizer: Semaphore | nil -> any')
   ]
   numbers: env [
-    "arguments : tout nombre (le repli refuse ce qui n'en est pas un ; pas de flottants ni de grands
-     entiers : le résultat est entier)"
+    "arguments : tout nombre ; type du succès de la primitive (deux SmallIntegers : un entier) ; avec
+     un flottant, le repli refait l'opération en flottant (non typé ici)"
     env class: 'SmallInteger' sigs: #('+ Number -> Integer' '- Number -> Integer' '* Number -> Integer'
       '// Number -> Integer' '\\ Number -> Integer' 'quo: Number -> Integer'
       '< Number -> Boolean' '<= Number -> Boolean' '> Number -> Boolean' '>= Number -> Boolean'
       '= any -> Boolean' '~= any -> Boolean'
       'bitAnd: Integer -> Integer' 'bitOr: Integer -> Integer' 'bitXor: Integer -> Integer' 'bitShift: Integer -> Integer').
+    "flottants : un argument SmallInteger est converti ; le résultat est un Float (SmallFloat64 ou
+     BoxedFloat64)"
+    env class: 'Float' sigs: #('+ Number -> Float' '- Number -> Float' '* Number -> Float' '/ Number -> Float'
+      '< Number -> Boolean' '<= Number -> Boolean' '> Number -> Boolean' '>= Number -> Boolean'
+      '= any -> Boolean' '~= any -> Boolean' 'hash -> Integer' 'truncated -> Integer'
+      'primMath: Integer -> Float' 'primBin: Integer with: Number -> Float' 'primPrintString -> String').
+    env classSide: 'Float' sigs: #('readFrom: String -> Float | nil').
+    env class: 'Integer' sigs: #('asFloat -> Float').
     env class: 'Character' sigs: #('= any -> Boolean' 'primUnicode: Integer -> any')
   ]
   strings: env [

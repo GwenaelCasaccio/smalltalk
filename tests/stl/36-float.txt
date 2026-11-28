@@ -1,0 +1,42 @@
+0.5
+SmallFloat64
+1.5
+1.5
+2.5
+2.0
+0.3333333333333333
+3
+3.5
+(true false true true false )
+(true true true false false false )
+true
+2
+--- objets (exposants extrêmes)
+(BoxedFloat64 BoxedFloat64 BoxedFloat64 )
+('1.0e300' '5.0e-324' 'inf' '-inf' )
+(true true true false )
+false
+0.0
+1.0
+--- écriture
+(0.1 1.0e16 1.0e-7 -0.0 123456789.25 )
+0.30000000000000004
+nil
+true
+true
+--- conversions
+(2 -2 3 -3 2 -3 3 )
+(0.75 2.0 )
+Error : arithmetic overflow
+Error : cannot truncate NaN
+Error : argument is not a number
+Error : argument is not a number
+--- fonctions
+(1.4142135623730951 2.718281828459045 0.0 3.0 1024.0 3.141592653589793 2.718281828459045 )
+(1.5 0.5 -1.5 3 )
+(1.5 -0.5 0.25 true )
+--- collections et boucles
+7.485470860550343
+(0.25 0.5 0.75 1.0 1.25 )
+(0.5 1 2 3.0 )
+22.4682781862041

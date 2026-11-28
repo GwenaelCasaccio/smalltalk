@@ -78,11 +78,16 @@ Integer extend [
     (other isKindOf: Number) ifFalse: [^self error: 'argument is not a number'].
     ^self error: 'arithmetic overflow'
   ]
+  "opération avec un flottant : refaite en flottant (généralité) ; sinon débordement ou erreur"
+  retry: aSelector coercing: other [
+    other isFloat ifTrue: [^self asFloat perform: aSelector with: other].
+    ^self arithError: other
+  ]
+  / other [ ^other isFloat ifTrue: [self asFloat / other] ifFalse: [self // other] ]
   divError: other [
     other = 0 ifTrue: [^self error: 'division by zero'].
     ^self arithError: other
   ]
-  / other [ ^self // other ]
   "reste du signe du receveur (quo:) ; calculé depuis \\ (du signe de l'argument) : minVal rem: -1
    vaut 0 alors que minVal quo: -1 déborde"
   rem: other [
@@ -173,29 +178,117 @@ SmallInteger extend [
    erreur de débordement (pas de grands entiers)"
   SmallInteger class >> maxVal [ ^4611686018427387903 ]
   SmallInteger class >> minVal [ ^-4611686018427387904 ]
-  + other [ <primitive: 1> ^self arithError: other ]
-  - other [ <primitive: 2> ^self arithError: other ]
-  * other [ <primitive: 3> ^self arithError: other ]
-  // other [ <primitive: 4> ^self divError: other ]
-  \\ other [ <primitive: 5> ^self divError: other ]
-  < other [ <primitive: 6> ^self arithError: other ]
-  > other [ <primitive: 7> ^self arithError: other ]
-  <= other [ <primitive: 8> ^self arithError: other ]
-  >= other [ <primitive: 9> ^self arithError: other ]
-  = other [ <primitive: 10> ^false ]
-  ~= other [ <primitive: 11> ^true ]
+  + other [ <primitive: 1> ^self retry: #+ coercing: other ]
+  - other [ <primitive: 2> ^self retry: #- coercing: other ]
+  * other [ <primitive: 3> ^self retry: #* coercing: other ]
+  // other [ <primitive: 4> ^other isFloat ifTrue: [self asFloat // other] ifFalse: [self divError: other] ]
+  \\ other [ <primitive: 5> ^other isFloat ifTrue: [self asFloat \\ other] ifFalse: [self divError: other] ]
+  < other [ <primitive: 6> ^self retry: #< coercing: other ]
+  > other [ <primitive: 7> ^self retry: #> coercing: other ]
+  <= other [ <primitive: 8> ^self retry: #<= coercing: other ]
+  >= other [ <primitive: 9> ^self retry: #>= coercing: other ]
+  = other [ <primitive: 10> ^other isFloat and: [self asFloat = other] ]
+  ~= other [ <primitive: 11> ^(self = other) not ]
   bitAnd: other [ <primitive: 12> ^self arithError: other ]
   bitOr: other [ <primitive: 13> ^self arithError: other ]
   bitXor: other [ <primitive: 14> ^self arithError: other ]
   bitShift: other [ <primitive: 15> ^self arithError: other ]
-  quo: other [ <primitive: 16> ^self divError: other ]
+  quo: other [ <primitive: 16> ^other isFloat ifTrue: [self asFloat quo: other] ifFalse: [self divError: other] ]
 ]
 
 "Flottants IEEE 754 64 bits (plan des nombres) : SmallFloat64 = valeur immédiate (la plupart des
- exposants), BoxedFloat64 = objet d'un mot brut (très grands, très petits, infinis, NaN). Créées par
- le runtime ; leur protocole vient avec les primitives des flottants."
+ exposants), BoxedFloat64 = objet d'un mot brut (très grands, très petits, infinis, NaN) ; même
+ protocole, défini dans Float. Créées par le runtime ; primitives 320-336 (st/50-float.lisp). Un
+ argument SmallInteger est converti en flottant (généralité) ; une opération entre un entier et un
+ flottant donne un flottant. Pas de fractions : Integer>>/ reste la division entière, un / avec un
+ flottant donne un flottant."
 Float extend [
   isFloat [ ^true ]
+  + other [ <primitive: 320> ^self retry: #+ coercing: other ]
+  - other [ <primitive: 321> ^self retry: #- coercing: other ]
+  * other [ <primitive: 322> ^self retry: #* coercing: other ]
+  / other [ <primitive: 323> ^self retry: #/ coercing: other ]
+  < other [ <primitive: 324> ^self retry: #< coercing: other ]
+  > other [ <primitive: 325> ^self retry: #> coercing: other ]
+  <= other [ <primitive: 326> ^self retry: #<= coercing: other ]
+  >= other [ <primitive: 327> ^self retry: #>= coercing: other ]
+  = other [ <primitive: 328> ^(other isKindOf: Number) and: [other asFloat = self] ]
+  ~= other [ <primitive: 329> ^(self = other) not ]
+  hash [ <primitive: 336> ^self truncated hash ]
+  "argument qui n'est ni un flottant ni un SmallInteger : un autre nombre est converti, sinon erreur"
+  retry: aSelector coercing: other [
+    ((other isKindOf: Number) and: [other isFloat not])
+      ifTrue: [^self perform: aSelector with: other asFloat].
+    ^self error: 'argument is not a number'
+  ]
+  "tronqué vers zéro ; hors des SmallIntegers (ou NaN, infini) : erreur"
+  truncated [
+    <primitive: 330>
+    self isNaN ifTrue: [^self error: 'cannot truncate NaN'].
+    self isInfinite ifTrue: [^self error: 'cannot truncate an infinite float'].
+    ^self error: 'arithmetic overflow'
+  ]
+  asInteger [ ^self truncated ]
+  asFloat [ ^self ]
+  rounded [ ^(self primMath: 12) truncated ]
+  floor [ ^(self primMath: 10) truncated ]
+  ceiling [ ^(self primMath: 11) truncated ]
+  fractionPart [ ^self - (self primMath: 13) ]
+  integerPart [ ^self primMath: 13 ]
+  // other [ ^(self / other) floor ]
+  \\ other [ ^self - (((self / other) primMath: 10) * other) ]
+  rem: other [ ^self primBin: 2 with: other ]
+  quo: other [ ^(self / other) truncated ]
+  raisedTo: other [ ^self primBin: 0 with: other ]
+  arcTan: other [ ^self primBin: 1 with: other ]
+  sqrt [ ^self primMath: 0 ]
+  sin [ ^self primMath: 1 ]
+  cos [ ^self primMath: 2 ]
+  tan [ ^self primMath: 3 ]
+  arcSin [ ^self primMath: 4 ]
+  arcCos [ ^self primMath: 5 ]
+  arcTan [ ^self primMath: 6 ]
+  exp [ ^self primMath: 7 ]
+  ln [ ^self primMath: 8 ]
+  log [ ^self primMath: 9 ]
+  log: base [ ^self ln / base asFloat ln ]
+  negated [ ^self * -1 ]
+  abs [ ^self < 0 ifTrue: [self negated] ifFalse: [self] ]
+  isNaN [ ^self ~= self ]
+  isInfinite [ ^self isNaN not and: [(self - self) isNaN] ]
+  isFinite [ ^(self - self) = 0 ]
+  "fonctions d'une variable (k : 0 sqrt 1 sin 2 cos 3 tan 4 asin 5 acos 6 atan 7 exp 8 ln 9 log10
+   10 floor 11 ceil 12 round 13 trunc) et de deux (0 pow 1 atan2 2 reste)"
+  primMath: k [ <primitive: 333> ^self error: 'invalid float function' ]
+  primBin: k with: other [
+    <primitive: 335>
+    (other isKindOf: Number) ifTrue: [^self primBin: k with: other asFloat].
+    ^self error: 'argument is not a number'
+  ]
+  "écriture la plus courte qui se relit à l'identique : 0.1, 1.0e16, -0.0, inf, NaN"
+  primPrintString [ <primitive: 332> ^'a Float' ]
+  printOn: aStream [ aStream nextPutAll: self primPrintString ]
+  printString [ ^self primPrintString ]
+  displayString [ ^self primPrintString ]
+  storeString [ ^self primPrintString ]
+  Float class >> readFrom: aString [ <primitive: 334> ^nil ]
+  Float class >> fromString: aString [ ^self readFrom: aString ]
+  Float class >> pi [ ^self readFrom: '3.141592653589793' ]
+  Float class >> e [ ^self readFrom: '2.718281828459045' ]
+  Float class >> infinity [ ^self readFrom: 'inf' ]
+  Float class >> negativeInfinity [ ^self readFrom: '-inf' ]
+  Float class >> nan [ ^self readFrom: 'NaN' ]
+]
+
+Number extend [
+  asFloat [ ^self error: 'cannot convert to a float' ]
+  sqrt [ ^self asFloat sqrt ]
+  ln [ ^self asFloat ln ]
+  exp [ ^self asFloat exp ]
+]
+
+Integer extend [
+  asFloat [ <primitive: 331> ^self error: 'cannot convert to a float' ]
 ]
 SmallFloat64 extend [ ]
 BoxedFloat64 extend [ ]
