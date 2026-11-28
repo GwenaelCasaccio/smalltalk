@@ -70,7 +70,7 @@
 
 (define (mk kind a b c)
   (if (and (not pe-failed) (lisp-memory-low?)) (perr! "Lisp memory exhausted"))
-  (let ((n (xmalloc (sizeof node))))
+  (let ((n (ralloc (sizeof node))))
     (set-node-kind! n kind)
     (set-node-a! n a)
     (set-node-b! n b)
@@ -92,7 +92,7 @@
 (define (source-slice from to)
   (if (and (not pe-failed) (< (lisp-memory-left) (+ lisp-low-margin (- to from))))
       (perr! "Lisp memory exhausted"))
-  (let ((out (xmalloc (+ (- to from) 1))) (col 0) (k from) (i from) (j 0))
+  (let ((out (ralloc (+ (- to from) 1))) (col 0) (k from) (i from) (j 0))
     (while (and (> k 0) (!= (aref u8 lx-src (- k 1)) 10))
       (set! k (- k 1)))
     (set! col (- from k))
@@ -119,7 +119,8 @@
         (set! pe-line (max 1 tok-line))))
   (set! lx-pos lx-end)
   (set! tok-kind t-eof)
-  (if (= dummy-node 0) (set! dummy-node (mk n-var s-nil 0 0)))
+  ; gardé dans une globale : hors de l'arène
+  (if (= dummy-node 0) (let ((r cur-region)) (set! cur-region 0) (set! dummy-node (mk n-var s-nil 0 0)) (set! cur-region r)))
   dummy-node)
 
 (define (expect! kind msg)
@@ -166,7 +167,7 @@
 (define (cascade-rest e)
   (if (= tok-kind t-semi)
       (if (= (node-kind e) n-send)
-          (let ((msgs (vec-new)) (rcv (node-a e)))
+          (let ((msgs (rvec-new)) (rcv (node-a e)))
             (set-node-a! e 0)
             (vec-push! msgs e)
             (while (= tok-kind t-semi)
@@ -191,12 +192,12 @@
   (while (= tok-kind t-ident)
     (let ((sel tok-text))
       (adv!)
-      (set! rcv (mk n-send rcv sel (vec-new)))))
+      (set! rcv (mk n-send rcv sel (rvec-new)))))
   rcv)
 
 (define (parse-binary-rest rcv)
   (while (and (or (= tok-kind t-binary) (= tok-kind t-bar)) (not (is-binary? s-pipe-op)))
-    (let ((sel (if (= tok-kind t-bar) s-bar tok-text)) (args (vec-new)))
+    (let ((sel (if (= tok-kind t-bar) s-bar tok-text)) (args (rvec-new)))
       (adv!)
       (vec-push! args (parse-unary-rest (parse-primary)))
       (set! rcv (mk n-send rcv sel args))))
@@ -204,7 +205,7 @@
 
 (define (parse-keyword-rest rcv)
   (if (= tok-kind t-keyword)
-      (let ((b (sb-new)) (args (vec-new)))
+      (let ((b (rsb-new)) (args (rvec-new)))
         (while (= tok-kind t-keyword)
           (sb-puts! b tok-text)
           (adv!)
@@ -217,7 +218,7 @@
   (cond ((= tok-kind t-ident) (parse-unary-rest-one))
         ((is-binary? s-pipe-op) (perr! "==> cannot start a cascade message"))
         ((= tok-kind t-binary)
-         (let ((sel tok-text) (args (vec-new)))
+         (let ((sel tok-text) (args (rvec-new)))
            (adv!)
            (vec-push! args (parse-unary-rest (parse-primary)))
            (mk n-send 0 sel args)))
@@ -227,14 +228,14 @@
 (define (parse-unary-rest-one)
   (let ((sel tok-text))
     (adv!)
-    (mk n-send 0 sel (vec-new))))
+    (mk n-send 0 sel (rvec-new))))
 
 ; « -texte » (chiffres d'un grand entier précédés d'un signe, tableaux littéraux)
 (define (str-negated t)
-  (let ((b (sb-new)))
+  (let ((b (rsb-new)))
     (sb-putc! b 45)
     (sb-puts! b t)
-    (strdup (sb-str b))))
+    (rstrdup (sb-str b))))
 
 (define (parse-primary)
   (let ((k tok-kind))
@@ -258,7 +259,7 @@
       (else (perr! "expression expected")))))
 
 (define (parse-brace)
-  (let ((items (vec-new)))
+  (let ((items (rvec-new)))
     (while (and (!= tok-kind t-rbrace) (!= tok-kind t-eof))
       (vec-push! items (parse-expr))
       (if (= tok-kind t-dot) (adv!) (if (!= tok-kind t-rbrace) (perr! "'.' or '}' expected"))))
@@ -273,7 +274,7 @@
     r))
 
 (define (parse-lit-array-1)
-  (let ((items (vec-new)) (k 0))
+  (let ((items (rvec-new)) (k 0))
     (while (and (!= tok-kind t-rpar) (!= tok-kind t-eof))
       (set! k tok-kind)
       (cond
@@ -283,7 +284,7 @@
         ((= k t-string) (vec-push! items (mk n-str tok-text 0 0)) (adv!))
         ((= k t-char) (vec-push! items (mk n-char tok-val 0 0)) (adv!))
         ((= k t-keyword)
-         (let ((b (sb-new)) (joined 1))
+         (let ((b (rsb-new)) (joined 1))
            (while joined
              (sb-puts! b tok-text)
              (let ((end lx-pos))
@@ -313,7 +314,7 @@
 
 ; après `#[` : entiers 0..255 jusqu'à `]`
 (define (parse-byte-array)
-  (let ((items (vec-new)))
+  (let ((items (rvec-new)))
     (while (and (!= tok-kind t-rbrack) (!= tok-kind t-eof))
       (if (and (= tok-kind t-int) (>= tok-val 0) (<= tok-val 255))
           (begin (vec-push! items tok-val) (adv!))
@@ -345,7 +346,7 @@
 
 ; après `[` : paramètres, temporaires, instructions, `]`
 (define (parse-block)
-  (let ((params (vec-new)) (temps (vec-new)))
+  (let ((params (rvec-new)) (temps (rvec-new)))
     (while (= tok-kind t-colon)
       (adv!)
       (if (= tok-kind t-ident)
@@ -365,7 +366,7 @@
 
 ; instructions séparées par des points, jusqu'à `end` (non consommé)
 (define (parse-statements end)
-  (let ((stmts (vec-new)))
+  (let ((stmts (rvec-new)))
     (while (= tok-kind t-dot) (adv!))
     (while (and (!= tok-kind end) (!= tok-kind t-eof))
       (vec-push! stmts (parse-statement))
@@ -400,7 +401,7 @@
 
 ; corps jusqu'à `end` (t-rbrack, ou t-eof pour une méthode Smalltalk-80 sans crochets)
 (define (parse-method-body-to m end)
-  (let ((temps (vec-new)))
+  (let ((temps (rvec-new)))
     (while (or (is-binary? s-lt) (= tok-kind t-bar))
       (if (= tok-kind t-bar)
           (parse-temps temps)
@@ -423,7 +424,7 @@
            (let ((body-start tok-start))
              (parse-method-body-to m t-eof)
              (if (not pe-failed)
-                 (let ((b (sb-new)) (hdr (source-slice meth-start body-start)))
+                 (let ((b (rsb-new)) (hdr (source-slice meth-start body-start)))
                    (sb-puts! b hdr)
                    (while (and (> (sb-len b) 0) (space? (aref u8 (sbuf-data b) (- (sb-len b) 1))))
                      (set-sbuf-len! b (- (sb-len b) 1))
@@ -445,7 +446,7 @@
 
 ; en-tête de méthode : unaire, binaire ou à mots-clés (le jeton courant en est le début)
 (define (parse-method-header class-side)
-  (let ((params (vec-new)))
+  (let ((params (rvec-new)))
     (cond
       ((= tok-kind t-ident)
        (let ((sel tok-text)) (adv!) (parse-method-rest sel params class-side)))
@@ -455,7 +456,7 @@
          (parse-param-name params)
          (parse-method-rest sel params class-side)))
       ((= tok-kind t-keyword)
-       (let ((b (sb-new)))
+       (let ((b (rsb-new)))
          (while (= tok-kind t-keyword)
            (sb-puts! b tok-text)
            (adv!)
@@ -467,19 +468,19 @@
 (define pc-category 0)
 ; corps d'une classe après `[` ; `cname` = nom de la classe (pour `Foo class >> sel`)
 (define (parse-class-body cname)
-  (let ((items (vec-new)))
+  (let ((items (rvec-new)))
     (while (and (!= tok-kind t-rbrack) (!= tok-kind t-eof))
       (set! meth-start tok-start)
       (cond
         ((= tok-kind t-bar)
          (adv!)
-         (let ((names (vec-new)))
+         (let ((names (rvec-new)))
            (if (= tok-kind t-ident)
                (let ((first tok-text))
                  (adv!)
                  (if (= tok-kind t-lbrack)
                      ; `| x [ ... ]` : méthode binaire `|`
-                     (let ((params (vec-new)))
+                     (let ((params (rvec-new)))
                        (vec-push! params first)
                        (vec-push! items (parse-method-rest s-bar params 0)))
                      (begin
@@ -502,7 +503,7 @@
                  (adv!))
                (if (is-binary? s-gt) (adv!) (perr! "'>' expected")))
              (begin
-               (let ((params (vec-new)))
+               (let ((params (rvec-new)))
                  (parse-param-name params)
                  ; `<nom>` : pragma unaire (sauté) ; `< x [ … ]` : méthode binaire `<`
                  (if (is-binary? s-gt)
@@ -520,7 +521,7 @@
                   (expect! t-dot "'.' expected")
                   (vec-push! items cv))))
              ((= tok-kind t-lbrack)
-              (vec-push! items (parse-method-rest name (vec-new) 0)))
+              (vec-push! items (parse-method-rest name (rvec-new) 0)))
              ((= tok-kind t-ident)
               (if (= tok-text s-class)
                   (begin
@@ -547,7 +548,7 @@
     (cond
       ((and (= k n-var) (= (node-a e) s-eval))
        (adv!)
-       (let ((temps (vec-new)))
+       (let ((temps (rvec-new)))
          (parse-temps-pragmas temps)
          (let ((stmts (parse-statements t-rbrack)))
            (expect! t-rbrack "']' expected")
@@ -583,7 +584,7 @@
 ; analyse un texte complet ; renvoie un vecteur d'éléments de premier niveau, ou 0 en cas d'erreur
 (define (parse-program src)
   (parse-init! src)
-  (let ((items (vec-new)))
+  (let ((items (rvec-new)))
     (while (!= tok-kind t-eof)
       (cond
         ((or (= tok-kind t-dot) (= tok-kind t-bang)) (adv!))
@@ -712,7 +713,7 @@
 ; texte de l'AST d'un élément analysé par `kind` (0 programme, 1 méthode seule, 2 do-it), ou
 ; "ERROR ligne: message" (prim 236)
 (define (parse-dump-kind src kind)
-  (let ((b (sb-new)))
+  (let ((b (rsb-new)))
     (cond ((= kind 0)
            (let ((items (parse-program src)))
              (if (= items 0)
@@ -731,7 +732,7 @@
 
 ; texte de l'AST d'un programme, ou "ERROR ligne: message"
 (define (parse-dump src)
-  (let ((b (sb-new)) (items (parse-program src)))
+  (let ((b (rsb-new)) (items (parse-program src)))
     (if (= items 0)
         (begin (sb-puts! b "ERROR ") (sb-int! b pe-line) (sb-puts! b ": ") (sb-puts! b pe-msg))
         (let ((i 0))

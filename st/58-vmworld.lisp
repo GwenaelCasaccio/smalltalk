@@ -187,7 +187,14 @@
     (vmw-send-error! (sb-str b))))
 
 ; évaluation d'un texte : enveloppé comme World>>wrap: (une erreur ordinaire est rattrapée)
+; arbres et tampons de la compilation dans une arène, rendue à la fin (stdlib : region-enter!)
 (define (vmw-eval! src)
+  (let ((r (region-enter!)))
+    (vmw-eval-in! src)
+    (region-leave! r)
+    0))
+
+(define (vmw-eval-in! src)
   (let ((b (sb-new)))
     (sb-puts! b "| worldValue worldError |")
     (sb-putc! b 10)
@@ -466,6 +473,14 @@
     (else prim-unknown)))
 
 (define (run-prim10! n argc)
+  (if (= n 280)
+      (let ((r (region-enter!)) (v 0))
+        (set! v (run-prim10-in! n argc))
+        (region-leave! r)
+        v)
+      (run-prim10-in! n argc)))
+
+(define (run-prim10-in! n argc)
   (cond
     ((and (>= n 286) (<= n 290)) (weak-prim! n argc))
     ((and (>= n 292) (<= n 296)) (step-prim! n argc))

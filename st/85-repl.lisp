@@ -15,7 +15,14 @@
           (if (= (oop-at r 0) st-true) 1 0))
         0)))
 
+; arbres et tampons de la compilation dans une arène, rendue à la fin (stdlib : region-enter!)
 (define (st-eval-lisp! src)
+  (let ((r (region-enter!)) (v 0))
+    (set! v (st-eval-lisp-in! src))
+    (region-leave! r)
+    v))
+
+(define (st-eval-lisp-in! src)
   (set! load-ok 1)
   (set! st-result st-nil)
   (let ((items (parse-program src)))

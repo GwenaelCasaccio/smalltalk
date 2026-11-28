@@ -153,15 +153,15 @@
 (struct asm nargs ntemps code lits depth maxd lines names)
 
 (define (asm-new nargs ntemps)
-  (let ((a (xmalloc (sizeof asm))))
+  (let ((a (ralloc (sizeof asm))))
     (set-asm-nargs! a nargs)
     (set-asm-ntemps! a ntemps)
-    (set-asm-code! a (sb-new))
-    (set-asm-lits! a (vec-new))
+    (set-asm-code! a (rsb-new))
+    (set-asm-lits! a (rvec-new))
     (set-asm-depth! a 0)
     (set-asm-maxd! a 0)
-    (set-asm-lines! a (vec-new))
-    (set-asm-names! a (vec-new))
+    (set-asm-lines! a (rvec-new))
+    (set-asm-names! a (rvec-new))
     a))
 
 ; note la ligne (relative) des bytecodes émis à partir d'ici, si elle change

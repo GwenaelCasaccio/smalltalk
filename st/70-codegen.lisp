@@ -56,7 +56,7 @@
 (define (emit-lit! o) (emit! op-push-lit (lit! o) 0))
 
 (define (frame-new a parent nargs isblock)
-  (let ((f (xmalloc (sizeof frame))))
+  (let ((f (ralloc (sizeof frame))))
     (set-frame-asm! f a)
     (set-frame-parent! f parent)
     (set-frame-nslots! f nargs)
@@ -72,7 +72,7 @@
 
 (define (bind-push! name frame idx)
   (asm-name! (frame-asm frame) idx name)
-  (let ((b (xmalloc (sizeof bind))))
+  (let ((b (ralloc (sizeof bind))))
     (set-bind-name! b name)
     (set-bind-frame! b frame)
     (set-bind-idx! b idx)

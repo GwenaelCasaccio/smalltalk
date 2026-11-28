@@ -159,7 +159,7 @@
       (begin
         (if (= cat-loaded 0) (set! cat-loaded (vec-new)))
         (vec-push! cat-loaded name)
-        (vec-push! cat-loaded cat)
+        (vec-push! cat-loaded (if cat (strdup cat) 0))
         (vec-push! cat-loaded unit))))
 
 (define (load-class! n)
@@ -215,7 +215,14 @@
   (let ((r (st-send1 (oop-at (global-find "StLoader") 1) (st-symbol "load:") (st-string src))))
     (if (or st-quit (and (= r st-true) (= st-abort 0))) 1 0)))
 
+; arbres et tampons de la compilation dans une arène, rendue à la fin (stdlib : region-enter!)
 (define (st-load-lisp! src)
+  (let ((r (region-enter!)) (ok 0))
+    (set! ok (st-load-lisp-in! src))
+    (region-leave! r)
+    ok))
+
+(define (st-load-lisp-in! src)
   (set! load-ok 1)
   (let ((items (parse-program src)))
     (if (= items 0)

@@ -184,7 +184,7 @@
   (sb-putn! lx-buf (+ lx-src start) (- end start))
   (while (> zeros 0) (sb-putc! lx-buf 48) (set! zeros (- zeros 1)))
   (set! tok-val radix)
-  (lx-token! t-large (strdup (sb-str lx-buf))))
+  (lx-token! t-large (rstrdup (sb-str lx-buf))))
 
 ; entier décimal suivi de `e` chiffres (lx-pos sur le e)
 (define (lx-exponent! v neg big dstart)
@@ -280,7 +280,7 @@
                  ((= (lx-char-at 1) 39) (sb-putc! lx-buf 39) (lx-advance!) (lx-advance!))
                  (else (lx-advance!) (set! open 0))))
          (if (and (> lx-pos 0) (= (aref u8 lx-src (- lx-pos 1)) 39))
-             (lx-token! t-string (strdup (sb-str lx-buf)))
+             (lx-token! t-string (rstrdup (sb-str lx-buf)))
              (lx-error! "unterminated string"))))
       ((= c 36)
        (lx-advance!)

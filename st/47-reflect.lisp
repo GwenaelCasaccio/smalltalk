@@ -496,7 +496,20 @@
            (set! i (+ i 1)))
          ok)))
 
+; primitives qui analysent ou compilent avec le compilateur du runtime : arbres et tampons dans
+; une arène, rendue après la primitive (tout ce qui en sort est copié dans des objets)
+(define (prim-compiles? n)
+  (or (= n 140) (= n 143) (= n 181) (= n 182) (= n 183) (= n 200) (= n 232) (= n 236) (= n 239)))
+
 (define (run-prim4! n argc)
+  (if (prim-compiles? n)
+      (let ((r (region-enter!)) (v 0))
+        (set! v (run-prim4-in! n argc))
+        (region-leave! r)
+        v)
+      (run-prim4-in! n argc)))
+
+(define (run-prim4-in! n argc)
   (let ((rcv (arg! argc 0)))
     (cond
       ((and (= n 140) (= st-compiler 1)) 0)

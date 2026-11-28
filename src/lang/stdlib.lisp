@@ -76,9 +76,9 @@
           (if (!= p 0) (return p))))
     (mbump n)))
 
-; rend un bloc de malloc (0 : rien) ; ne plus s'en servir ensuite
+; rend un bloc de malloc (0, ou un bloc d'une arène : rien) ; ne plus s'en servir ensuite
 (define (free p)
-  (if (!= p 0)
+  (if (and (!= p 0) (= (& (load (- p 8)) 1) 0))
       (let ((n (load (- p 8))))
         (if (= mfree-heads 0) (mfree-init!))
         (let ((c (mfree-class n)))
@@ -88,6 +88,52 @@
 
 ; octets rangés dans les listes libres
 (define (mfree-total) mfree-bytes)
+
+; --- arènes : blocs pris par morceaux de 64 Ko (malloc) et tous rendus d'un coup, pour ce qui ne
+; sert que le temps d'un travail (arbres et tampons d'une compilation). En-tête comme malloc, la
+; taille marquée du bit 0 : free ignore un tel bloc, et un vec ou un sbuf d'une arène grandit dans
+; l'arène. (region-enter!) ouvre une arène et rend la précédente ; (region-leave! r) rend tous les
+; blocs de l'arène ouverte et rétablit r (à faire dans l'ordre inverse : portées imbriquées). Sans
+; arène ouverte, ralloc est xmalloc. Mémoire toujours à zéro.
+(define cur-region 0)
+(define region-chunk 65536)
+; arène : [morceau courant][place libre][fin du morceau] ; morceau : [suivant][blocs…]
+(define (region-enter!)
+  (let ((old cur-region) (r (xmalloc 24)))
+    (set! cur-region r)
+    old))
+
+(define (region-leave! old)
+  (let ((c (load cur-region)) (next 0))
+    (while (!= c 0)
+      (set! next (load c))
+      (free c)
+      (set! c next))
+    (free cur-region)
+    (set! cur-region old)))
+
+(define (ralloc n)
+  (if (= cur-region 0) (return (xmalloc n)))
+  (let ((n (if (< n 8) 8 (& (+ n 7) -8))) (r cur-region) (p 0) (c 0) (size 0))
+    (if (> (+ (load (+ r 8)) (+ n 8)) (load (+ r 16)))
+        (begin
+          (set! size (max region-chunk (+ n 16)))
+          (set! c (xmalloc size))
+          (store c (load r))
+          (store r c)
+          (store (+ r 8) (+ c 8))
+          (store (+ r 16) (+ c size))))
+    (set! p (load (+ r 8)))
+    (store p (| n 1))
+    (store (+ r 8) (+ p (+ n 8)))
+    (+ p 8)))
+
+(define (region-block? p) (& (load (- p 8)) 1))
+
+; même chose que strdup, dans l'arène ouverte
+(define (rstrdup s)
+  (let ((n (strlen s)))
+    (memcpy (ralloc (+ n 1)) s (+ n 1))))
 
 ; comme malloc, mais arrête le programme (trap 2) si la mémoire manque : pour les structures de la
 ; bibliothèque, qui ne testent pas le résultat (un 0 ferait écrire sur les globales)
@@ -164,13 +210,20 @@
     (set-vec-data! v (xmalloc 32))
     v))
 
+; vec dans l'arène ouverte (y grandit)
+(define (rvec-new)
+  (let ((v (ralloc (sizeof vec))))
+    (set-vec-cap! v 4)
+    (set-vec-data! v (ralloc 32))
+    v))
+
 (define (vec-get v i) (aref (vec-data v) i))
 (define (vec-set! v i x) (aset! (vec-data v) i x))
 
 (define (vec-push! v x)
   (let ((n (vec-len v)))
     (if (= n (vec-cap v))
-        (let ((d (xmalloc (* 16 (vec-cap v)))))
+        (let ((d (if (region-block? (vec-data v)) (ralloc (* 16 (vec-cap v))) (xmalloc (* 16 (vec-cap v))))))
           (memcpy d (vec-data v) (* 8 n))
           (free (vec-data v))
           (set-vec-data! v d)
@@ -200,11 +253,18 @@
     (if (>= (+ n need) cap)
         (begin
           (while (>= (+ n need) cap) (set! cap (* 2 cap)))
-          (let ((d (xmalloc cap)))
+          (let ((d (if (region-block? (sbuf-data b)) (ralloc cap) (xmalloc cap))))
             (memcpy d (sbuf-data b) n)
             (free (sbuf-data b))
             (set-sbuf-data! b d)
             (set-sbuf-cap! b cap))))))
+
+; sbuf dans l'arène ouverte (y grandit)
+(define (rsb-new)
+  (let ((b (ralloc (sizeof sbuf))))
+    (set-sbuf-cap! b 16)
+    (set-sbuf-data! b (ralloc 16))
+    b))
 
 ; rend le tampon et sa structure (ne plus s'en servir)
 (define (sb-free! b) (free (sbuf-data b)) (free b))

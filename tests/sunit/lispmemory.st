@@ -32,11 +32,12 @@ TestCase subclass: LispMemoryTest [
     (self expect: (self perRound: 50 do: [:i | (1 to: 100) asOrderedCollection collect: [:x | x printString]])) to equal: 0.
     (self expect: (self perRound: 20 do: [:i | Smalltalk gc])) to equal: 0
   ]
-  "fuites connues, bornées (le compilateur du runtime ne rend pas ses arbres ; un conteneur laisse
-   quelques octets à l'hôte, avant l'étape 1 176)"
+  "bornes : compilateur du runtime (arbres et tampons dans une arène rendue après chaque compilation ;
+   avant l'étape 2 : ≈ 1 Ko par évaluation, 1,5 Ko par méthode), conteneur (quelques octets à
+   l'hôte ; avant l'étape 1 : 176)"
   testKnownLeaksStayBounded [
-    (self expect: (self perRound: 20 do: [:i | Compiler evaluate: '3 + ' , i printString]) <= 2048) to beTrue.
-    (self expect: (self perRound: 10 do: [:i | Object compile: 'zzLispMemTmp ^' , i printString]) <= 3072) to beTrue.
+    (self expect: (self perRound: 20 do: [:i | Compiler evaluate: '3 + ' , i printString]) <= 256) to beTrue.
+    (self expect: (self perRound: 10 do: [:i | Object compile: 'zzLispMemTmp ^' , i printString]) <= 256) to beTrue.
     (self expect: (self perRound: 5 do: [:i | | c | c := VmWorld new. c evaluate: '3 + 4'. c kill]) <= 128) to beTrue
   ]
 ]
