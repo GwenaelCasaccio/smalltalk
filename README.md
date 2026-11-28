@@ -113,7 +113,7 @@ Le premier lancement charge le noyau depuis ses sources (≈ 2 s) et le garde da
 st -i
 ```
 
-Un REPL Smalltalk avec édition de ligne (historique persistant, Ctrl-R, complétion, coloration), multi-ligne automatique, et des commandes de shell sous forme d'objets :
+Un REPL Smalltalk avec édition de ligne (historique persistant, Ctrl-R, complétion par Tab des noms, des messages du receveur et des chemins dans une chaîne, coloration), multi-ligne automatique, et des commandes de shell sous forme d'objets :
 
 ```smalltalk
 ls

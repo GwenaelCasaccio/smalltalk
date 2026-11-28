@@ -331,6 +331,7 @@ Le menu Nettoyage propose aussi « Purger les sessions anciennes… » (sessions
 **Utilisation** :
 
 - Taper une commande, puis Entrée.
+- **Tab** complète, sans rien évaluer. Dans une chaîne (`cat file: 'src/ma`), il complète le chemin, relatif au répertoire du shell ; un répertoire est suivi de `/`. Après un receveur connu (commande, globale, variable du shell, littéral, bloc, étape `==>`), il complète les messages de sa classe : un mot-clé avec son espace, et la suite d'un message commencé (`cp from: 'a' t` → `to:`). Ailleurs, il complète les noms de globales. Un seul candidat, ou un début commun, est inséré ; sinon un menu des candidats s'ouvre au-dessus de la saisie. Le REPL (`st -i`) complète de la même façon, et liste les candidats sous la ligne. Il complète aussi `:load` et son chemin.
 - Chaque bloc a un numéro et un état (en attente, ⟳ en cours, ✓, ✗, ■ interrompu) et une durée. Son résultat est un objet réutilisable : `_3`, `_` (le dernier), `out show: 3` (tout le texte), `out kill: 3`.
 - Les résultats sont **cliquables** : noms de fichiers, résultats de `grep`, jobs. Un clic ouvre un menu d'actions, dont l'éditeur, cd, ouvrir, copier le chemin et supprimer ; un double-clic exécute la première action.
 - Au clavier :

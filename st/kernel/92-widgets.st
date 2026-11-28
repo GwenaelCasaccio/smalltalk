@@ -1516,7 +1516,7 @@ View subclass: TextView [
 
 "Champ d'une ligne : Entrée appelle onAccept: [:text | ], haut/bas parcourent l'historique"
 TextView subclass: LineInput [
-  | onAccept history histPos masked |
+  | onAccept history histPos masked completer onCompletions |
   initView [ super initView. history := OrderedCollection new. histPos := 1 ]
   multiCaretsAllowed [ ^false ]
   "saisie masquée (mot de passe) : un • par caractère, ni copie ni historique"
@@ -1537,7 +1537,26 @@ TextView subclass: LineInput [
   ]
   onAccept: aBlock [ onAccept := aBlock ]
   history [ ^history ]
-  wantsTab [ ^false ]
+  wantsTab [ ^completer notNil ]
+  "Tab : completer value: texte value: curseur (octets) -> ShellCompletion ou nil ; un candidat ou un
+   début commun est inséré, sinon onCompletions: reçoit la complétion (liste à montrer)"
+  completer: aBlock [ completer := aBlock ]
+  onCompletions: aBlock [ onCompletions := aBlock ]
+  completeLine [
+    | c r |
+    c := [completer value: self text value: col] on: Error do: [:e | nil].
+    (c isNil or: [c isEmpty]) ifTrue: [^true].
+    r := c applyTo: self text.
+    r notNil ifTrue: [self setCompleted: r. ^true].
+    onCompletions isNil ifFalse: [onCompletions value: c].
+    ^true
+  ]
+  "#(texte curseur) d'une complétion"
+  setCompleted: anArray [
+    self text: (anArray at: 1).
+    self row: 0 col: (anArray at: 2).
+    self changed
+  ]
   insert: aString [
     "pas de saut de ligne dans un champ"
     | s |
@@ -1567,6 +1586,7 @@ TextView subclass: LineInput [
     c = Key enter ifTrue: [self accept. ^true].
     c = Key up ifTrue: [self historyStep: -1. ^true].
     c = Key down ifTrue: [self historyStep: 1. ^true].
+    (c = Key tab and: [completer notNil and: [Key isPlain: ev]]) ifTrue: [^self completeLine].
     ^super handleKey: ev
   ]
 ]

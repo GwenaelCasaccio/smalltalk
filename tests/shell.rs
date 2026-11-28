@@ -249,6 +249,28 @@ fn completion_of_global_names() {
 }
 
 #[test]
+fn completion_of_messages_and_paths() {
+    // messages compris par le receveur, suite d'un message à mots-clés
+    let out = session(vec![typed("#(1 2 3) inj"), vec![KEY_TAB], typed("0 i"), vec![KEY_TAB], typed("[:a :b | a + b]\n")]);
+    assert!(out.contains("st> #(1 2 3) inject: 0 into: [:a :b | a + b]\n"), "{out:?}");
+    assert!(out.contains("=> 6\n"), "{out:?}");
+    // plusieurs candidats sans début commun : la liste sous la ligne
+    let out = session(vec![typed("Dictionary new"), vec![KEY_TAB], typed("\n")]);
+    assert!(out.contains("new  new:"), "{out:?}");
+    // chemins dans une chaîne
+    let mut fs = home_fs(&[("/home/me/notes.txt", "x")]);
+    {
+        use vm::fs::{Fs, MKDIR, WRITE_FILE};
+        fs.call(MKDIR, b"/home/me/src", b"");
+        fs.call(WRITE_FILE, b"/home/me/src/main.st", b"x");
+    }
+    let keys = [typed("cd to: '/home/me'\ncat file: 'no"), vec![KEY_TAB], typed("'\n:load s"), vec![KEY_TAB], typed("m"), vec![KEY_TAB], vec![ctrl('u')]].concat();
+    let out = home_session(fs, keys);
+    assert!(out.contains("cat file: 'notes.txt'\n"), "{out:?}");
+    assert!(out.contains(":load src/main.st"), "{out:?}");
+}
+
+#[test]
 fn utf8_is_edited_by_character() {
     let out = session(vec![typed("é"), vec![KEY_LEFT], typed("x\n")]);
     assert!(out.contains("st> xé\n"), "{out:?}");

@@ -201,40 +201,24 @@ Object subclass: LineEditor [
                         pos := history size. found := self searchFrom: pos query: query]]]]]]
   ]
 
-  "--- complétion des noms de globales"
-  isNameStart: b [ ^Highlighter isLetter: b ]
-  candidatesFor: word [
-    | r |
-    r := OrderedCollection new.
-    Smalltalk globalNames do: [:n |
-      (n size >= word size and: [(n copyFrom: 1 to: word size) = word]) ifTrue: [r add: n]].
-    ^r
-  ]
-  commonPrefix: names [
-    | p n |
-    p := names first.
-    names do: [:s |
-      n := 0.
-      [n < p size and: [n < s size and: [(p at: n + 1) = (s at: n + 1)]]] whileTrue: [n := n + 1].
-      p := p copyFrom: 1 to: n].
-    ^p
-  ]
+  "--- complétion (ShellCompleter : noms, messages du receveur, chemins dans une chaîne, :commandes) ;
+   un candidat ou un début commun : inséré ; sinon la liste des candidats sous la ligne"
   complete [
-    | start word cands prefix |
-    start := cursor.
-    [start > 0 and: [Highlighter isWordByte: (line at: start) value]] whileTrue: [start := start - 1].
-    word := line copyFrom: start + 1 to: cursor.
-    word isEmpty ifTrue: [^self insertString: '  '].
-    cands := self candidatesFor: word.
-    cands isEmpty ifTrue: [^self].
-    prefix := self commonPrefix: cands.
-    prefix size > word size
-      ifTrue: [self insertString: (prefix copyFrom: word size + 1 to: prefix size)]
-      ifFalse: [
-        cands size > 1 ifTrue: [
-          Transcript nl.
-          cands asArray sort do: [:n | Transcript show: (Ansi cyan: n); show: '  '].
-          Transcript nl]]
+    | c r ls |
+    c := [ShellCompleter complete: line cursor: cursor] on: Error do: [:e | nil].
+    c isNil ifTrue: [
+      (cursor > 0 and: [Highlighter isWordByte: (line at: cursor) value]) ifFalse: [self insertString: '  '].
+      ^self].
+    c isEmpty ifTrue: [^self].
+    r := c applyTo: line.
+    r notNil ifTrue: [line := r first. cursor := r last. ^self].
+    ls := c labels.
+    Transcript nl.
+    (ls size > ShellCompleter maxListed ifTrue: [ls copyFrom: 1 to: ShellCompleter maxListed] ifFalse: [ls])
+      do: [:n | Transcript show: (Ansi cyan: n); show: '  '].
+    ls size > ShellCompleter maxListed ifTrue: [
+      Transcript show: (Ansi gray: '… (+' , (ls size - ShellCompleter maxListed) printString , ')')].
+    Transcript nl
   ]
 
   "--- affichage"
@@ -454,7 +438,7 @@ Object subclass: Shell [
       '  ⌘-← ⌘-→ début/fin (terminal kitty) · Backspace Delete · Ctrl-W Alt-Backspace Alt-D mots'
       '  Ctrl-K Ctrl-U supprime fin/début · Ctrl-Y colle · Ctrl-T échange · Ctrl-L efface l''écran'
       '  ↑ ↓ / Ctrl-P Ctrl-N historique · PageUp/PageDown premier/dernier · Ctrl-R recherche'
-      '  Tab complète les noms de globales · [ ( { ou '' non fermés : saisie sur plusieurs lignes'
+      '  Tab complète noms, messages et chemins · [ ( { ou '' non fermés : saisie sur plusieurs lignes'
       'Commandes : :help :quit :clear :history :keys :gui (bureau plein écran) :load fichier.st'
       'Pipes : valeur ==> message ==> message (ex. cat file: ''app.log'' ==> grep: ''error'' ==> count) ;'
       '  étapes : grep: grepFixed: where: each: sortBy: first: last: count text exec: writeTo: appendTo:'

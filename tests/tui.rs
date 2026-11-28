@@ -978,6 +978,28 @@ fn shell_commands_run_in_the_background() {
 }
 
 #[test]
+fn the_desktop_shell_completes_with_tab() {
+    // Tab dans la saisie du shell : un message complété (la fenêtre ne prend pas Tab pour le focus),
+    // puis plusieurs candidats (new, new:) : un menu au-dessus de la saisie, ↓ Entrée insère new:
+    let mut now = tool('S');
+    now.extend(typed("#(1 2 3) inj"));
+    now.push(KEY_TAB);
+    now.extend(typed("0 i"));
+    now.push(KEY_TAB);
+    now.extend(typed("[:a :b | a + b]\nDictionary new"));
+    now.push(KEY_TAB);
+    now.push(KEY_DOWN);
+    now.push(KEY_ENTER);
+    now.extend(typed("5\n"));
+    let (screen, _) = desktop(vec![now], 90, 20);
+    let s = show(&screen);
+    assert!(s.contains("st:/> #(1 2 3) inject: 0 into: [:a :"), "{s}");
+    assert!(s.contains("=> 6"), "{s}");
+    assert!(s.contains("st:/> Dictionary new: 5"), "{s}");
+    assert!(s.contains("=> a Dictionary") || s.contains("=> Dictionary"), "{s}");
+}
+
+#[test]
 fn a_failing_shell_command_shows_its_error_without_the_debugger() {
     // cd vers un chemin absent, message incompris : l'erreur dans le bloc (✗), pas de débogueur
     let mut now = tool('S');

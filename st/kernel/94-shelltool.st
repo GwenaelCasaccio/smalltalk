@@ -538,6 +538,8 @@ Application subclass: ShellTool [
     view := ShellBlocksView new tool: self.
     input := LineInput new.
     input onAccept: [:line | self run: line].
+    input completer: [:text :n | self completionFor: text cursor: n].
+    input onCompletions: [:c | self showCompletions: c].
     split := SplitView vertical: (Array with: view with: input).
     split weights: #(1 -1).
     window := self open: split title: self titleString.
@@ -549,6 +551,17 @@ Application subclass: ShellTool [
     ^self
   ]
   menuEntries [ ^self contextMenuEntries ]
+  "Tab dans la saisie : noms, messages, chemins relatifs au répertoire de ce shell (ShellCompleter)"
+  completionFor: text cursor: n [ ^ShellCompleter new commands: #(':clear'); directory: cwd; complete: text cursor: n ]
+  "plusieurs candidats sans début commun : menu au-dessus de la saisie, l'entrée choisie est insérée"
+  showCompletions: c [
+    | ls entries |
+    ls := c labels.
+    ls size > ShellCompleter maxListed ifTrue: [ls := ls copyFrom: 1 to: ShellCompleter maxListed].
+    entries := ls collect: [:l | l -> [input setCompleted: (c replace: input text with: (c insertFor: l))]].
+    desktop openMenu: entries asArray
+      atX: input absoluteX + (Utf8 widthOf: input text upTo: c start) y: input absoluteY - (entries size min: 12) - 2
+  ]
   "une commande tourne-t-elle encore ?"
   isRunning [ ^blocks anySatisfy: [:b | b isRunning] ]
   runningCount [ ^(blocks select: [:b | b state == #running]) size ]
