@@ -76,12 +76,46 @@ export function wasiImports(getMemory, log = (s) => console.log(s)) {
   };
 }
 
+// JIT qui produit du WASM (src/vm/wasmjit.rs, plan WASM étape 3) : chaque région est un petit
+// module, instancié sur la mémoire du module principal ; sa fonction `f` est posée dans la table
+// de fonctions du module principal (exportée, extensible) et son indice rendu à Rust, qui
+// l'appelle comme un pointeur de fonction. Places libérées réutilisées.
+export function vmjitImports(getInstance, debug = false) {
+  const free = [];
+  return {
+    compile(ptr, len) {
+      try {
+        const x = getInstance().exports;
+        const bytes = new Uint8Array(x.memory.buffer, ptr, len).slice();
+        const m = new WebAssembly.Module(bytes);
+        const inst = new WebAssembly.Instance(m, { env: { memory: x.memory } });
+        const t = x.__indirect_function_table;
+        const i = free.length ? free.pop() : t.grow(1);
+        t.set(i, inst.exports.f);
+        return i;
+      } catch (e) {
+        if (debug) console.error("vmjit:", e);
+        return -1;
+      }
+    },
+    release(i) {
+      try {
+        getInstance().exports.__indirect_function_table.set(i, null);
+        free.push(i);
+      } catch (_) { /* table absente */ }
+    },
+  };
+}
+
 // La VM : module instancié, appels des fonctions exportées (web/src/lib.rs).
 export async function loadVm(wasmBytes, log) {
   let memory;
+  let inst = null;
   const { instance } = await WebAssembly.instantiate(wasmBytes, {
     wasi_snapshot_preview1: wasiImports(() => memory, log),
+    vmjit: vmjitImports(() => inst),
   });
+  inst = instance;
   memory = instance.exports.memory;
   instance.exports._initialize();
   const x = instance.exports;

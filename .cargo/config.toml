@@ -1,0 +1,7 @@
+# JIT qui produit du WASM (plan WASM, étape 3) : l'hôte pose les fonctions compilées dans la table
+# de fonctions du module principal, exportée et extensible
+[target.wasm32-wasip1]
+rustflags = ["-C", "link-arg=--export-table", "-C", "link-arg=--growable-table"]
+
+[target.wasm32-unknown-unknown]
+rustflags = ["-C", "link-arg=--export-table", "-C", "link-arg=--growable-table"]

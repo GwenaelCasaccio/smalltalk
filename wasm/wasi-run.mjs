@@ -4,6 +4,7 @@
 import { readFile } from "node:fs/promises";
 import { WASI } from "node:wasi";
 import process from "node:process";
+import { vmjitImports } from "../web/www/wasi.js";
 
 const [file, ...args] = process.argv.slice(2);
 const wasi = new WASI({
@@ -14,6 +15,12 @@ const wasi = new WASI({
   returnOnExit: true,
 });
 const module = await WebAssembly.compile(await readFile(file));
-const instance = await WebAssembly.instantiate(module, wasi.getImportObject());
+// JIT qui produit du WASM : l'import vmjit (seulement si le module le demande)
+let instance = null;
+const imports = { ...wasi.getImportObject() };
+if (WebAssembly.Module.imports(module).some((i) => i.module === "vmjit")) {
+  imports.vmjit = vmjitImports(() => instance, !!process.env.VM_JIT_DEBUG);
+}
+instance = await WebAssembly.instantiate(module, imports);
 const code = wasi.start(instance);
 process.exit(code ?? 0);
