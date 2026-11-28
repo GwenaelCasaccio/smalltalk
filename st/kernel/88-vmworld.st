@@ -340,11 +340,11 @@ Object subclass: VmWorld [
   resultLimit [ ^resultLimit ]
   sourceLimit: bytes [ sourceLimit := bytes ]
   sourceLimit [ ^sourceLimit ]
-  lispQuota: bytes [ lispQuota := bytes. self request: {#quota. bytes} budget: nil ]
+  lispQuota: bytes [ lispQuota := bytes. self setting: {#quota. bytes} ]
   lispQuota [ ^lispQuota ]
   "scellé pour toujours (on ne descelle pas un enfant)"
   sealed: aBoolean [
-    aBoolean ifTrue: [self request: #(#seal) budget: nil. sealed := true]
+    aBoolean ifTrue: [self setting: #(#seal). sealed := true]
       ifFalse: [sealed ifTrue: [^WorldError signal: 'un conteneur scellé le reste']]
   ]
   isSealed [ ^sealed ]
@@ -376,7 +376,22 @@ Object subclass: VmWorld [
   "demande, le verrou déjà pris"
   direct: anArray [
     self channel send: (self encodeRequest: anArray).
-    ^self await: nil
+    ^self awaitUntimed
+  ]
+  "réglage (quota, scellé) : une demande du système, pas une évaluation ; la limite de temps ne
+   s'y applique pas (un conteneur dans un Web Worker peut mettre un moment à démarrer : la réponse
+   arriverait après, et serait prise pour celle de la demande suivante)"
+  setting: anArray [
+    ^lock critical: [
+      suspended ifTrue: [self abandon].
+      self channel send: (self encodeRequest: anArray).
+      self awaitUntimed]
+  ]
+  awaitUntimed [
+    | t |
+    t := timeLimit.
+    timeLimit := 0.
+    ^[self await: nil] ensure: [timeLimit := t]
   ]
 
   "--- évaluation : une à la fois par conteneur (les autres processus attendent leur tour)"
@@ -445,7 +460,7 @@ Object subclass: VmWorld [
     raw == true ifTrue: [suspended := false. ^self rebuild].
     self channel send: (Wire encode: #(#abort)).
     suspended := false.
-    [self await: nil] on: WorldError do: [:e | nil]
+    [self awaitUntimed] on: WorldError do: [:e | nil]
   ]
   "demande : Wire, ou pour un enfant démarré depuis des sources, un octet (e l s q) et le texte"
   encodeRequest: anArray [

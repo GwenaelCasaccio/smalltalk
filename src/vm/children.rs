@@ -74,6 +74,31 @@ pub(crate) struct Link {
     pub(crate) to_parent: Notifier,
 }
 
+/// Boîte neuve d'un enfant vivant (réveils de l'enfant et du parent).
+fn new_link_with(to_child: Notifier, to_parent: Notifier, priority: u8) -> Arc<Link> {
+    Arc::new(Link {
+        mb: Mutex::new(Mailbox {
+            inbox: VecDeque::new(),
+            outbox: VecDeque::new(),
+            state: ChildState::Alive,
+            parked: false,
+            kill: false,
+            allow: None,
+            new_peers: Vec::new(),
+            next_peer: crate::vm::PEER_BASE,
+            watchers: Vec::new(),
+            priority,
+        }),
+        to_child,
+        to_parent,
+    })
+}
+
+/// Boîte d'une VM qui est elle-même un enfant dans un Web Worker (`remote::child_link`).
+pub(crate) fn new_link(to_child: Notifier, to_parent: Notifier) -> Arc<Link> {
+    new_link_with(to_child, to_parent, DEFAULT_PRIORITY)
+}
+
 impl Link {
     pub(crate) fn lock(&self) -> MutexGuard<'_, Mailbox> {
         self.mb.lock().unwrap_or_else(|e| e.into_inner())
@@ -90,6 +115,8 @@ enum Kind {
     Pool,
     /// Tâche de la file déterministe de l'arbre, servie par la racine (`det`, aussi `green`).
     Det,
+    /// Autre module wasm, dans son Web Worker (`worker` ; la page : `remote.rs`).
+    Worker,
 }
 
 /// Quota de VM d'un sous-arbre (`maxvms=N`, `fs::VM_MAXVMS`) : chaque VM a son nœud, chaîné à
@@ -197,7 +224,7 @@ fn priority_word(words: &[&str]) -> Result<Option<u8>, i64> {
 /// pas droit aux fils (`nonative`), sinon le groupe de fils ; deux placements : `-EINVAL` ;
 /// `nonative` refuse le groupe de fils demandé (`-EPERM`).
 fn placement(vm: &Vm, words: &[&str]) -> Result<Kind, i64> {
-    let pool = words.contains(&"pool") || words.contains(&"native");
+    let pool = words.contains(&"pool") || words.contains(&"native") || words.contains(&"worker");
     let det = words.contains(&"det") || words.contains(&"green");
     let kind = match (pool, det) {
         (true, true) => return Err(-fs::EINVAL),
@@ -209,17 +236,26 @@ fn placement(vm: &Vm, words: &[&str]) -> Result<Kind, i64> {
     if vm.deny_spawn || (kind == Kind::Pool && vm.deny_native) {
         return Err(-fs::EPERM);
     }
-    // sans la feature `native` (wasm32), pas de fils système : le groupe de fils devient la file
-    // déterministe de l'arbre (les Web Workers viendront à l'étape 4 du plan WASM)
+    // sans la feature `native` (wasm32), pas de fils système : le groupe de fils devient un Web
+    // Worker si l'hôte en lance (la page), sinon la file déterministe de l'arbre
     #[cfg(not(feature = "native"))]
-    let kind = Kind::Det;
+    let kind = if kind == Kind::Pool && super::remote::enabled() {
+        Kind::Worker
+    } else {
+        Kind::Det
+    };
     Ok(kind)
 }
 
 pub(crate) struct Child {
     pub(crate) link: Arc<Link>,
-    /// Sa tâche (groupe de fils ou file déterministe de l'arbre).
-    pub(crate) task: Arc<super::pool::Task>,
+    /// Sa tâche (groupe de fils ou file déterministe de l'arbre) ; aucune pour un enfant dans un
+    /// Web Worker (`remote` : son numéro chez l'hôte).
+    pub(crate) task: Option<Arc<super::pool::Task>>,
+    pub(crate) remote: Option<i32>,
+    /// Sa place dans le quota des VM, rendue à sa destruction : tenue ici pour un enfant dans un
+    /// Web Worker (sa VM, qui la tient sinon, est ailleurs).
+    _guard: Option<QuotaGuard>,
     /// Nœud de quota de l'enfant (`VM_MAXVMS`).
     pub(crate) quota: Option<Arc<QuotaNode>>,
 }
@@ -248,7 +284,12 @@ impl Drop for Child {
             mb.kill = true;
             mb.wake_watchers();
         }
-        super::pool::kill(&self.task);
+        if let Some(t) = &self.task {
+            super::pool::kill(t);
+        }
+        if let Some(h) = self.remote {
+            super::remote::kill(h);
+        }
     }
 }
 
@@ -374,7 +415,9 @@ impl Vm {
     /// A un enfant vivant dans le groupe de fils : son temps est réel, l'arbre ne fait pas sauter
     /// le sien.
     fn has_native_child(&self) -> bool {
-        self.children.values().any(|c| !c.task.is_det() && c.active())
+        self.children
+            .values()
+            .any(|c| c.task.as_ref().is_none_or(|t| !t.is_det()) && c.active())
     }
 
     /// `VM_SPAWN` : copie de cette VM (`args` = `[native] fin début-de-pile [début fin]…`, octets).
@@ -439,8 +482,19 @@ impl Vm {
         };
         let r = match self.children.get(&src) {
             // sa VM, si elle n'est pas en pleine tranche
-            Some(Child { task, link, .. }) if link.lock().state == ChildState::Alive => {
-                task.with_vm(|vm| copy(vm, link)).unwrap_or(Err(-fs::EINVAL))
+            Some(Child {
+                task: Some(task), link, ..
+            }) if link.lock().state == ChildState::Alive => task.with_vm(|vm| copy(vm, link)).unwrap_or(Err(-fs::EINVAL)),
+            // dans un Web Worker : copiée par son Worker, dans un autre Worker
+            Some(Child { remote: Some(h), link, .. }) if link.lock().state == ChildState::Alive => {
+                let (h, waiting, p) = {
+                    let mb = link.lock();
+                    (*h, mb.allow == Some(0) || mb.parked, mb.priority)
+                };
+                if !waiting {
+                    return -fs::EINVAL;
+                }
+                return self.adopt_remote_copy(h, words, asked.unwrap_or(p));
             }
             _ => Err(-fs::ESRCH),
         };
@@ -500,49 +554,91 @@ impl Vm {
             return -fs::EAGAIN;
         }
         let child_quota = QuotaNode::new(Some(mine), maxvms);
-        child.quota = Some(QuotaGuard(child_quota.clone()));
-        let link = Arc::new(Link {
-            mb: Mutex::new(Mailbox {
-                inbox: VecDeque::new(),
-                outbox: VecDeque::new(),
-                state: ChildState::Alive,
-                parked: false,
-                kill: false,
-                allow: None,
-                new_peers: Vec::new(),
-                next_peer: crate::vm::PEER_BASE,
-                watchers: Vec::new(),
-                priority,
-            }),
-            to_child: child.notifier.clone(),
-            to_parent: self.notifier.clone(),
-        });
+        // un enfant dans un Web Worker : sa place est tenue par le parent (sa VM part ailleurs)
+        let mut child_guard = None;
+        if kind == Kind::Worker {
+            child_guard = Some(QuotaGuard(child_quota.clone()));
+        } else {
+            child.quota = Some(QuotaGuard(child_quota.clone()));
+        }
+        // enfant dans un Web Worker : réveillé par l'hôte (son propre notificateur, branché sur le
+        // pont), pas de limite d'instructions
+        let to_child = if kind == Kind::Worker {
+            fs::Notifier::default()
+        } else {
+            child.notifier.clone()
+        };
+        let link = new_link_with(to_child, self.notifier.clone(), priority);
         child.link = Some(link.clone());
         child.deny_spawn = self.deny_spawn || words.contains(&"nospawn");
         child.deny_native = self.deny_native || words.contains(&"nonative");
         let limit = budget.map(|b| child.instructions().saturating_add(b));
         let id = self.next_child;
         // son réveil (message, budget, arrêt) le remet dans sa file
-        let task = match kind {
+        let (task, remote) = match kind {
             Kind::Pool => {
                 let parent = self.own_pool_group();
-                super::pool::submit(child, link.clone(), limit, parent, priority, None)
+                (Some(super::pool::submit(child, link.clone(), limit, parent, priority, None)), None)
             }
             Kind::Det => {
                 let (dp, parent) = self.own_det_group();
-                super::pool::submit(child, link.clone(), limit, parent, priority, Some(dp))
+                (
+                    Some(super::pool::submit(child, link.clone(), limit, parent, priority, Some(dp))),
+                    None,
+                )
             }
+            Kind::Worker => match super::remote::spawn(&child, &link, budget) {
+                Some(h) => (None, Some(h)),
+                None => return -fs::EAGAIN,
+            },
         };
+        let guard = if remote.is_some() { child_guard.take() } else { None };
         self.next_child += 1;
         self.children.insert(
             id,
             Child {
                 link,
                 task,
+                remote,
+                _guard: guard,
                 quota: Some(child_quota),
             },
         );
         // fin de la tranche tout de suite : l'enfant doit tourner (`run` passe aux tranches)
+        self.slice_limit = self.instructions();
+        self.resync();
+        id as i64
+    }
+
+    /// `VM_SPAWN from=ID` d'un enfant dans un Web Worker : la copie va dans un autre Worker (quota
+    /// compté comme pour `adopt`).
+    fn adopt_remote_copy(&mut self, src: i32, words: &[&str], priority: u8) -> i64 {
+        let maxvms = match maxvms_word(words) {
+            Ok(m) => m,
+            Err(e) => return e,
+        };
+        let mine = self.own_quota();
+        if !mine.reserve() {
+            return -fs::EAGAIN;
+        }
+        let child_quota = QuotaNode::new(Some(mine), maxvms);
+        let guard = QuotaGuard(child_quota.clone());
+        let link = new_link_with(Notifier::default(), self.notifier.clone(), priority);
+        let Some(h) = super::remote::spawn_copy(src, &link) else {
+            return -fs::EAGAIN;
+        };
+        let id = self.next_child;
+        self.next_child += 1;
+        self.children.insert(
+            id,
+            Child {
+                link,
+                task: None,
+                remote: Some(h),
+                _guard: Some(guard),
+                quota: Some(child_quota),
+            },
+        );
         self.slice_limit = self.instructions();
         self.resync();
         id as i64
@@ -644,6 +740,9 @@ impl Vm {
         match self.children.get(&id) {
             Some(c) => {
                 c.link.lock().allow = allow;
+                if let Some(h) = c.remote {
+                    super::remote::post_budget(h, allow);
+                }
                 c.link.to_child.wake();
                 0
             }
@@ -740,8 +839,10 @@ impl Vm {
         if w.next().is_some() || id >= crate::vm::PEER_BASE {
             return -fs::EINVAL;
         }
-        if let (Some(p), Some(c)) = (new, self.children.get(&id)) {
-            c.task.set_priority(p);
+        if let (Some(p), Some(c)) = (new, self.children.get(&id))
+            && let Some(t) = &c.task
+        {
+            t.set_priority(p);
         }
         let link = if id == 0 {
             if new.is_some() {
@@ -778,6 +879,10 @@ impl Vm {
         };
         if !ca.active_or_paused() || !cb.active_or_paused() {
             return -fs::ESRCH;
+        }
+        // pas de mémoire commune avec un enfant dans un Web Worker : pas de lien direct
+        if ca.remote.is_some() || cb.remote.is_some() {
+            return -fs::EPERM;
         }
         let (la, lb) = (ca.link.clone(), cb.link.clone());
         let peer = Arc::new(Peer {
@@ -899,7 +1004,7 @@ impl Vm {
     }
 
     fn child_is_det(&self, id: u64) -> bool {
-        self.children.get(&id).is_some_and(|c| c.task.is_det())
+        self.children.get(&id).is_some_and(|c| c.task.as_ref().is_some_and(|t| t.is_det()))
     }
 
     fn child_state(&mut self, id: u64) -> i64 {

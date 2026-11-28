@@ -118,9 +118,28 @@ fn in_skips(page: u64, skips: &[(u64, u64)]) -> bool {
     skips.iter().any(|&(a, b)| page >= a && page + PAGE <= b)
 }
 
+/// Page nulle ? (par mots de 64 bits : bien plus rapide qu'octet par octet, surtout sous wasm)
+fn is_zero(b: &[u8]) -> bool {
+    let (words, tail) = b.as_chunks::<8>();
+    words.iter().fold(0u64, |acc, c| acc | u64::from_ne_bytes(*c)) == 0 && tail.iter().all(|&x| x == 0)
+}
+
 /// Contenu de l'image : la mémoire `[0, end)` (pages non nulles, sauf les pages entièrement dans
 /// une zone de `skips`), l'état de la VM.
 pub fn encode(mem: &Memory, end: u64, skips: &[(u64, u64)], fp: &[u8; 32], state: &VmState) -> Result<Vec<u8>, String> {
+    encode_with(mem, end, skips, fp, state, true)
+}
+
+/// Comme `encode` ; sans somme (`checked` faux : instantané passé en mémoire d'un module à un
+/// autre, `Vm::snapshot`), les 32 derniers octets sont nuls.
+pub(crate) fn encode_with(
+    mem: &Memory,
+    end: u64,
+    skips: &[(u64, u64)],
+    fp: &[u8; 32],
+    state: &VmState,
+    checked: bool,
+) -> Result<Vec<u8>, String> {
     let end = end.min(mem.len() as u64 * 8);
     let all = mem.bytes(0, end).map_err(|e| e.to_string())?;
     let mut out = Vec::with_capacity(end as usize / 2);
@@ -137,7 +156,7 @@ pub fn encode(mem: &Memory, end: u64, skips: &[(u64, u64)], fp: &[u8; 32], state
     while page < end {
         let stop = (page + PAGE).min(end);
         let chunk = &all[page as usize..stop as usize];
-        if in_skips(page, skips) || chunk.iter().all(|&b| b == 0) {
+        if in_skips(page, skips) || is_zero(chunk) {
             page += PAGE;
             continue;
         }
@@ -148,7 +167,7 @@ pub fn encode(mem: &Memory, end: u64, skips: &[(u64, u64)], fp: &[u8; 32], state
         while page < end {
             let stop = (page + PAGE).min(end);
             let c = &all[page as usize..stop as usize];
-            if in_skips(page, skips) || c.iter().all(|&b| b == 0) {
+            if in_skips(page, skips) || is_zero(c) {
                 break;
             }
             last = stop;
@@ -160,7 +179,7 @@ pub fn encode(mem: &Memory, end: u64, skips: &[(u64, u64)], fp: &[u8; 32], state
         count += 1;
     }
     out[count_at..count_at + 8].copy_from_slice(&count.to_le_bytes());
-    let digest = sha256(&out);
+    let digest = if checked { sha256(&out) } else { [0; 32] };
     out.extend_from_slice(&digest);
     Ok(out)
 }
@@ -185,11 +204,17 @@ fn word(data: &[u8], at: usize) -> Option<u64> {
 /// Vérifie l'image (marque, empreinte, somme) ; rend `(end, état, segments)` ou la raison du refus.
 #[allow(clippy::type_complexity)]
 pub fn decode<'a>(data: &'a [u8], fp: &[u8; 32]) -> Result<(u64, VmState, Vec<(u64, &'a [u8])>), String> {
+    decode_with(data, fp, true)
+}
+
+/// Comme `decode` ; sans vérifier la somme si `checked` est faux (`encode_with`).
+#[allow(clippy::type_complexity)]
+pub(crate) fn decode_with<'a>(data: &'a [u8], fp: &[u8; 32], checked: bool) -> Result<(u64, VmState, Vec<(u64, &'a [u8])>), String> {
     if data.len() < 8 + 32 + 32 || &data[..8] != MAGIC {
         return Err("not an image".into());
     }
     let (body, digest) = data.split_at(data.len() - 32);
-    if sha256(body) != digest {
+    if checked && sha256(body) != digest {
         return Err("bad checksum (truncated or corrupt image)".into());
     }
     if &body[8..40] != fp {

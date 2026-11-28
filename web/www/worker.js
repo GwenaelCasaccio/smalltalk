@@ -1,7 +1,8 @@
 // Worker de la page (plan WASM, étape 2) : fait tourner la VM par tranches sans jamais bloquer la
-// page. Messages reçus : {boot: {cols, rows, mode}}, {input: texte}, {resize: {cols, rows}} ;
+// page ; ses conteneurs tournent chacun dans son Worker (container.js). Messages reçus : {boot: {cols, rows, mode}}, {input: texte}, {resize: {cols, rows}} ;
 // envoyés : {output: Uint8Array}, {status: texte}.
 import { loadVm } from "./wasi.js";
+import { ContainerHost } from "./containers.js";
 
 let vm = null;
 let timer = null;
@@ -67,8 +68,15 @@ onmessage = async (e) => {
   const m = e.data;
   if (m.boot) {
     postMessage({ status: "chargement de la VM…" });
-    const bytes = await (await fetch("vm_web.wasm")).arrayBuffer();
-    vm = await loadVm(bytes, (s) => console.log(s));
+    const module = await WebAssembly.compileStreaming(fetch("vm_web.wasm"));
+    // conteneurs (VmWorld) : chacun dans son Worker, sur le même module (même programme, tas de
+    // 16 Mo comme la VM de la page)
+    const host = new ContainerHost({
+      module, heapMb: 16, wake: () => wake(), keepSpare: true,
+      newWorker: () => new Worker(new URL("./container.js", import.meta.url), { type: "module" }),
+    });
+    vm = await loadVm(module, (s) => console.log(s), host);
+    host.attach(vm);
     // image du système faite à la construction (wasm/web-image.mjs) ; absente ou d'un autre code :
     // le noyau est chargé depuis ses sources
     // compressée (≈ 10 Mo au lieu de 55 : st.img.gz, décompressée ici), sinon telle quelle
@@ -91,6 +99,8 @@ onmessage = async (e) => {
       return;
     }
     vm.setTimezone(-new Date().getTimezoneOffset() * 60);
+    vm.enableWorkers(true);
+    host.prewarm();
     await restoreFiles();
     postMessage({ status: "" });
     setInterval(saveFiles, 10000);

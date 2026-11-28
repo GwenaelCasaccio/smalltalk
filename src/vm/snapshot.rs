@@ -44,10 +44,12 @@ impl<'a> Reader<'a> {
 }
 
 impl Vm {
-    /// Instantané de cette VM (à un point où elle n'est pas garée : une attente en cours n'est pas
-    /// gardée).
+    /// Instantané de cette VM, entre deux tranches (une attente en cours est gardée : la copie
+    /// reprend là où elle attend).
     pub fn snapshot(&self) -> Result<Vec<u8>, String> {
-        let image = crate::image::encode(&self.mem, self.mem.len() as u64 * 8, &[], &[0; 32], &self.image_state())?;
+        // mémoire écrite : sous le sommet de la pile (comme une copie, `VM_SPAWN from=`) ; pas de
+        // somme : l'instantané passe d'un module à l'autre en mémoire
+        let image = crate::image::encode_with(&self.mem, self.sp * 8, &[], &[0; 32], &self.image_state(), false)?;
         let mut out = MAGIC.to_vec();
         for v in [
             self.sp,
@@ -72,6 +74,22 @@ impl Vm {
         }
         put_bytes(&mut out, &image);
         put_bytes(&mut out, &self.current_debug_info());
+        // VM neuve (`VM_SPAWN fresh`) : ses éléments de démarrage ; attente des messages du parent
+        put_u64(&mut out, u64::from(self.fresh) | u64::from(self.watch_inbox) << 1);
+        put_u64(&mut out, self.boot.len() as u64);
+        for item in &self.boot {
+            put_bytes(&mut out, item);
+        }
+        // attente en cours (son argument déjà dépilé) : 0 aucune, 1 `Idle` (échéance + 1 ou 0,
+        // entrée surveillée), 2 `ReadKey`
+        let (kind, deadline, watch) = match self.park {
+            None => (0, 0, false),
+            Some(super::Park::Idle { deadline, watch_input }) => (1, deadline.map_or(0, |d| d + 1), watch_input),
+            Some(super::Park::ReadKey) => (2, 0, false),
+        };
+        for v in [kind, deadline, u64::from(watch)] {
+            put_u64(&mut out, v);
+        }
         Ok(out)
     }
 
@@ -93,7 +111,22 @@ impl Vm {
         }
         let image = r.bytes()?;
         let debug = r.bytes()?;
-        let (end, state, segs) = crate::image::decode(image, &[0; 32])?;
+        let flags = r.u64()?;
+        let nboot = usize::try_from(r.u64()?).map_err(|_| "instantané invalide")?;
+        let mut boot = Vec::new();
+        for _ in 0..nboot.min(1 << 20) {
+            boot.push(r.bytes()?.to_vec());
+        }
+        let park = match (r.u64()?, r.u64()?, r.u64()?) {
+            (0, _, _) => None,
+            (1, d, w) => Some(super::Park::Idle {
+                deadline: d.checked_sub(1),
+                watch_input: w != 0,
+            }),
+            (2, _, _) => Some(super::Park::ReadKey),
+            _ => return Err("instantané invalide".into()),
+        };
+        let (end, state, segs) = crate::image::decode_with(image, &[0; 32], false)?;
         if end > self.mem.len() as u64 * 8 {
             return Err("instantané d'une mémoire plus grande".into());
         }
@@ -143,6 +176,10 @@ impl Vm {
             self.debug_info = debug.to_vec();
             self.jit_flush();
         }
+        self.fresh = flags & 1 != 0;
+        self.watch_inbox = flags & 2 != 0;
+        self.boot = boot;
+        self.park = park;
         self.set_if(if_flag != 0);
         Ok(())
     }
@@ -179,5 +216,14 @@ mod tests {
             assert_eq!(b.log(), &whole.log()[printed_before..], "coupure à {cut}");
         }
         assert!(c.vm(1 << 12).unwrap().restore_snapshot(b"autre chose").is_err());
+        // garée dans une attente (argument dépilé) : la copie reprend l'attente puis la suite
+        let c = compile_named(&[("t", "(print 1) (print (idle 5000)) (print 3)")], &CompileOptions::default()).unwrap();
+        let mut a = c.vm(1 << 12).unwrap();
+        assert_eq!(a.run_slice(1_000_000).unwrap(), crate::vm::Status::Parked);
+        let snap = a.snapshot().unwrap();
+        let mut b = c.vm(1 << 12).unwrap();
+        b.restore_snapshot(&snap).unwrap();
+        b.run().unwrap();
+        assert_eq!(b.log(), &[crate::vm::Out::Int(0), crate::vm::Out::Int(3)]);
     }
 }

@@ -107,21 +107,64 @@ export function vmjitImports(getInstance, debug = false) {
   };
 }
 
-// La VM : module instancié, appels des fonctions exportées (web/src/lib.rs).
-export async function loadVm(wasmBytes, log) {
+// Conteneurs dans des Web Workers (src/vm/remote.rs, plan WASM étape 4) : le module appelle
+// `spawn` (instantané de la VM copiée), `post` (vers un de ses conteneurs), `kill`, et, s'il est
+// lui-même un conteneur, `to_parent`. `host` (containers.js) fait le travail ; sans lui, aucun
+// conteneur n'est lancé (spawn rend -1).
+export function vmworkerImports(getInstance, host) {
+  const copy = (p, n) => new Uint8Array(getInstance().exports.memory.buffer, p, n).slice();
+  return {
+    spawn: (p, n) => (host ? host.spawn(copy(p, n)) : -1),
+    spawn_from: (src) => (host ? host.spawnFrom(src) : -1),
+    post: (h, kind, p, n) => host && host.post(h, kind, copy(p, n)),
+    kill: (h) => host && host.kill(h),
+    to_parent: (kind, p, n) => host && host.toParent(kind, copy(p, n)),
+  };
+}
+
+// La VM : module instancié (octets ou WebAssembly.Module déjà compilé), appels des fonctions
+// exportées (web/src/lib.rs) ; `host` : conteneurs dans des Workers (containers.js).
+export async function loadVm(wasm, log, host = null) {
   let memory;
   let inst = null;
-  const { instance } = await WebAssembly.instantiate(wasmBytes, {
+  const imports = {
     wasi_snapshot_preview1: wasiImports(() => memory, log),
     vmjit: vmjitImports(() => inst),
-  });
+    vmworker: vmworkerImports(() => inst, host),
+  };
+  const r = await WebAssembly.instantiate(wasm, imports);
+  const instance = r.instance ?? r;
   inst = instance;
   memory = instance.exports.memory;
   instance.exports._initialize();
   const x = instance.exports;
   const out = x.web_alloc(65536);
   const enc = new TextEncoder();
+  // octets passés à une fonction exportée (mémoire de web_alloc, rendue après l'appel)
+  const withBytes = (b, f) => {
+    const p = x.web_alloc(b.length);
+    new Uint8Array(memory.buffer).set(b, p);
+    const r = f(p, b.length);
+    x.web_free(p, b.length);
+    return r;
+  };
   return {
+    enableWorkers: (on) => x.web_enable_workers(on ? 1 : 0),
+    deliver: (h, kind, data) => withBytes(data, (p, n) => x.web_deliver(h, kind, p, n)),
+    prepareChild: (heapMb) => x.web_prepare_child(heapMb),
+    bootChild: (heapMb, snap) => withBytes(snap, (p, n) => x.web_boot_child(heapMb, p, n)),
+    childRun: (budget) => x.web_child_run(budget),
+    childDeliver: (kind, data) => withBytes(data, (p, n) => x.web_child_deliver(kind, p, n)),
+    // instantané pour une copie : Uint8Array, vide s'il ne peut pas être copié
+    childSnapshot() {
+      const n = x.web_child_snapshot_len();
+      if (!n) return new Uint8Array(0);
+      const p = x.web_alloc(n);
+      x.web_child_snapshot(p);
+      const s = new Uint8Array(memory.buffer, p, n).slice();
+      x.web_free(p, n);
+      return s;
+    },
     // image : Uint8Array (st.img) ou null (noyau chargé depuis ses sources)
     boot(cols, rows, mode, heapMb, image = null) {
       let p = 0, n = 0;

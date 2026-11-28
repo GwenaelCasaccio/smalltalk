@@ -4,7 +4,7 @@
 import { readFile } from "node:fs/promises";
 import { WASI } from "node:wasi";
 import process from "node:process";
-import { vmjitImports } from "../web/www/wasi.js";
+import { vmjitImports, vmworkerImports } from "../web/www/wasi.js";
 
 const [file, ...args] = process.argv.slice(2);
 const wasi = new WASI({
@@ -20,6 +20,10 @@ let instance = null;
 const imports = { ...wasi.getImportObject() };
 if (WebAssembly.Module.imports(module).some((i) => i.module === "vmjit")) {
   imports.vmjit = vmjitImports(() => instance, !!process.env.VM_JIT_DEBUG);
+}
+// conteneurs dans des Workers : jamais sous les tests (horloge virtuelle, file déterministe)
+if (WebAssembly.Module.imports(module).some((i) => i.module === "vmworker")) {
+  imports.vmworker = vmworkerImports(() => instance, null);
 }
 instance = await WebAssembly.instantiate(module, imports);
 const code = wasi.start(instance);

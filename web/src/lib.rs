@@ -146,9 +146,29 @@ pub unsafe extern "C" fn web_boot(cols: u32, rows: u32, mode: u32, heap_mb: u32,
     }
 }
 
-fn boot(cols: u32, rows: u32, mode: u32, heap_mb: u32, image: Option<Vec<u8>>) -> Result<State, String> {
-    let heap: u64 = u64::from(heap_mb.clamp(8, 256)) << 20;
+/// Le programme de la page (runtime, compilateur Lisp, pilote), compilé pour un tas de `heap`
+/// octets : le même dans le Worker de la page et dans ceux des conteneurs (un instantané ne se
+/// reprend que dans le même programme).
+fn compile_program(heap: u64) -> Result<vm::lang::Compiled, String> {
     let runtime: Vec<(String, &str)> = RUNTIME.iter().map(|(n, s)| (format!("st/{n}"), *s)).collect();
+    let driver = "(st-cli-main!)\n";
+    let mut srcs: Vec<(&str, &str)> = runtime.iter().map(|(n, s)| (n.as_str(), *s)).collect();
+    srcs.extend(vm::lang::LISP_COMPILER);
+    srcs.push(("(pilote)", driver));
+    let opts = CompileOptions {
+        heap_cells: (heap + (3 << 20)).max(1 << 23),
+        prelude: true,
+        spare_globals: 1024,
+    };
+    compile_named(&srcs, &opts).map_err(|e| e.to_string())
+}
+
+fn heap_bytes(heap_mb: u32) -> u64 {
+    u64::from(heap_mb.clamp(8, 256)) << 20
+}
+
+fn boot(cols: u32, rows: u32, mode: u32, heap_mb: u32, image: Option<Vec<u8>>) -> Result<State, String> {
+    let heap = heap_bytes(heap_mb);
     // après le noyau, comme la CLI : globales du système, puis extensions (aucune ici)
     let late = [
         format!(
@@ -169,16 +189,7 @@ fn boot(cols: u32, rows: u32, mode: u32, heap_mb: u32, image: Option<Vec<u8>>) -
     for s in &late {
         boot.push(s.clone().into_bytes());
     }
-    let driver = "(st-cli-main!)\n";
-    let mut srcs: Vec<(&str, &str)> = runtime.iter().map(|(n, s)| (n.as_str(), *s)).collect();
-    srcs.extend(vm::lang::LISP_COMPILER);
-    srcs.push(("(pilote)", driver));
-    let opts = CompileOptions {
-        heap_cells: (heap + (3 << 20)).max(1 << 23),
-        prelude: true,
-        spare_globals: 1024,
-    };
-    let compiled = compile_named(&srcs, &opts).map_err(|e| e.to_string())?;
+    let compiled = compile_program(heap)?;
     let mut vm = compiled.vm(1 << 16).map_err(|e| e.to_string())?;
     // empreinte de l'image (comme la CLI st, sans le mode ni la taille du terminal : l'image est
     // prise avant) : code, réglages, noyau
@@ -410,4 +421,144 @@ pub unsafe extern "C" fn web_load_files(ptr: *const u8, len: usize) -> i32 {
         Some(s) if s.fs.lock().unwrap().load_files(data) => 0,
         _ => -1,
     })
+}
+
+// --- Conteneurs dans des Web Workers (plan WASM, étape 4 ; `vm::vm::remote`) -----------------
+
+/// La page sait lancer des Workers (imports `vmworker`) : les conteneurs y vont (`worker.js`).
+#[unsafe(no_mangle)]
+pub extern "C" fn web_enable_workers(on: u32) {
+    vm::vm::remote::enable(on != 0);
+}
+
+/// Ce que rend le Worker du conteneur `handle` (`kind` : `remote::EV_*`), pour la VM de ce module.
+///
+/// # Safety
+/// `ptr` désigne `len` octets lisibles (mémoire de `web_alloc`).
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn web_deliver(handle: i32, kind: i32, ptr: *const u8, len: usize) {
+    // SAFETY: écrit par le Worker avant l'appel.
+    let data = if len == 0 {
+        &[][..]
+    } else {
+        unsafe { std::slice::from_raw_parts(ptr, len) }
+    };
+    vm::vm::remote::deliver(handle, kind, data);
+}
+
+/// Dans le Worker d'un conteneur : reprend l'instantané (`snap`, `len` octets) de la VM copiée,
+/// dans le programme compilé pour le même tas (`heap_mb`). Rend 0, ou -1 (message dans
+/// `web_output`).
+///
+/// # Safety
+/// `snap` désigne `len` octets lisibles.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn web_boot_child(heap_mb: u32, snap: *const u8, len: usize) -> i32 {
+    // SAFETY: écrit par le Worker avant l'appel.
+    let data = unsafe { std::slice::from_raw_parts(snap, len) };
+    let r = (|| -> Result<Vm, String> {
+        let mut vm = match PREPARED.with(|p| p.borrow_mut().take()) {
+            Some((h, vm)) if h == heap_mb => vm,
+            _ => fresh_child(heap_mb)?,
+        };
+        vm.restore_snapshot(data)?;
+        vm::vm::remote::child_link(&mut vm);
+        Ok(vm)
+    })();
+    match r {
+        Ok(vm) => {
+            let state = State {
+                vm,
+                fs: Arc::new(Mutex::new(MemFs::default())),
+                term: Arc::new(Mutex::new(Term::default())),
+                saved: None,
+            };
+            STATE.with(|st| *st.borrow_mut() = Some(state));
+            0
+        }
+        Err(e) => {
+            note(&format!("conteneur : {e}\n"));
+            -1
+        }
+    }
+}
+
+thread_local! {
+    /// VM préparée d'avance (`web_prepare_child`) : programme compilé, en attente d'un instantané.
+    static PREPARED: RefCell<Option<(u32, Vm)>> = const { RefCell::new(None) };
+}
+
+fn fresh_child(heap_mb: u32) -> Result<Vm, String> {
+    compile_program(heap_bytes(heap_mb))?.vm(1 << 16).map_err(|e| e.to_string())
+}
+
+/// Dans un Worker de conteneur créé d'avance : compile le programme (le plus long d'un démarrage)
+/// avant qu'un instantané n'arrive. Rend 0, ou -1.
+#[unsafe(no_mangle)]
+pub extern "C" fn web_prepare_child(heap_mb: u32) -> i32 {
+    match fresh_child(heap_mb) {
+        Ok(vm) => {
+            PREPARED.with(|p| *p.borrow_mut() = Some((heap_mb, vm)));
+            0
+        }
+        Err(_) => -1,
+    }
+}
+
+/// Dans le Worker d'un conteneur : une tranche (`remote::child_run`) : 0 à rappeler, 1 garée, 2
+/// finie, 3 morte, 4 en pause ; -1 pas de VM.
+#[unsafe(no_mangle)]
+pub extern "C" fn web_child_run(budget: u32) -> i32 {
+    STATE.with(|st| match st.borrow_mut().as_mut() {
+        Some(s) => vm::vm::remote::child_run(&mut s.vm, u64::from(budget.max(1))),
+        None => -1,
+    })
+}
+
+/// Dans le Worker d'un conteneur : ce que le parent envoie (`kind` : `remote::TO_CHILD_*`).
+///
+/// # Safety
+/// `ptr` désigne `len` octets lisibles.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn web_child_deliver(kind: i32, ptr: *const u8, len: usize) {
+    // SAFETY: écrit par le Worker avant l'appel.
+    let data = if len == 0 {
+        &[][..]
+    } else {
+        unsafe { std::slice::from_raw_parts(ptr, len) }
+    };
+    STATE.with(|st| {
+        if let Some(s) = st.borrow().as_ref() {
+            vm::vm::remote::child_deliver(&s.vm, kind, data);
+        }
+    });
+}
+
+thread_local! {
+    /// Instantané pris par `web_child_snapshot_len`, lu par `web_child_snapshot`.
+    static SNAP: RefCell<Vec<u8>> = const { RefCell::new(Vec::new()) };
+}
+
+/// Dans le Worker d'un conteneur : instantané pour une copie (`VM_SPAWN from=`) ; sa taille, ou 0
+/// s'il ne peut pas être copié (il n'attend pas).
+#[unsafe(no_mangle)]
+pub extern "C" fn web_child_snapshot_len() -> usize {
+    let snap = STATE.with(|st| st.borrow().as_ref().and_then(|s| vm::vm::remote::child_snapshot(&s.vm)));
+    let snap = snap.unwrap_or_default();
+    let n = snap.len();
+    SNAP.with(|s| *s.borrow_mut() = snap);
+    n
+}
+
+/// Copie l'instantané de `web_child_snapshot_len` à `ptr`.
+///
+/// # Safety
+/// `ptr` désigne autant d'octets écrivables.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn web_child_snapshot(ptr: *mut u8) {
+    SNAP.with(|s| {
+        let s = std::mem::take(&mut *s.borrow_mut());
+        // SAFETY: le Worker a alloué s.len() octets à ptr.
+        unsafe { std::ptr::copy_nonoverlapping(s.as_ptr(), ptr, s.len()) };
+    });
 }

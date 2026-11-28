@@ -74,7 +74,7 @@ VmWorld subclass: World [
     suspended := false. pending := ''. truncated := false. done := false.
     self restorePriority.
     lispQuota > 0 ifTrue: [self lispQuota: lispQuota].
-    sealed ifTrue: [self request: #(#seal) budget: nil].
+    sealed ifTrue: [self setting: #(#seal)].
     ^self
   ]
   resetFromTemplate [
@@ -95,7 +95,7 @@ VmWorld subclass: World [
     self setBoot: srcs size: size.
     self restorePriority.
     lispQuota > 0 ifTrue: [self lispQuota: lispQuota].
-    sealed ifTrue: [self request: #(#seal) budget: nil].
+    sealed ifTrue: [self setting: #(#seal)].
     ^self
   ]
   "nom d'un fichier du noyau → source gardée, sinon chemin lu par Fs"
