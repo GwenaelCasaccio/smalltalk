@@ -183,6 +183,7 @@ fn green_vms_interleave_deterministically() {
     }
 }
 
+#[cfg(feature = "native")]
 #[test]
 fn the_jit_really_yields_from_native_code() {
     let src = "(define (f x) (+ x 1)) (define s 0) (define i 0) (while (< i 200000) (set! s (f s)) (set! i (+ i 1))) (print s)";

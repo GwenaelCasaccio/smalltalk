@@ -1,6 +1,7 @@
 //! JIT des instructions de la VM (src/vm/jit.rs) : l'interpréteur est l'oracle. Chaque programme
 //! tourne deux fois (interpréteur, puis JIT à seuil 1 : presque tout est compilé) ; sorties, erreur,
 //! compte d'instructions, `sp`, `ip` et pile d'appels doivent être identiques.
+#![cfg(feature = "native")]
 
 use std::fs;
 use std::path::Path;

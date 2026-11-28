@@ -81,6 +81,21 @@ impl VmState {
     }
 }
 
+/// Identifiant du fichier temporaire d'une écriture : le processus (sans `native`, sous WASI, il
+/// n'y en a pas : l'heure).
+fn unique_id() -> u128 {
+    #[cfg(feature = "native")]
+    {
+        u128::from(std::process::id())
+    }
+    #[cfg(not(feature = "native"))]
+    {
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |d| d.as_nanos())
+    }
+}
+
 fn sha256(data: &[u8]) -> [u8; 32] {
     crate::sha256::digest(data)
 }
@@ -155,7 +170,7 @@ pub fn save(path: &Path, data: &[u8]) -> Result<(), String> {
     if let Some(dir) = path.parent() {
         std::fs::create_dir_all(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
     }
-    let tmp = path.with_extension(format!("tmp{}", std::process::id()));
+    let tmp = path.with_extension(format!("tmp{}", unique_id()));
     std::fs::write(&tmp, data).map_err(|e| format!("{}: {e}", tmp.display()))?;
     std::fs::rename(&tmp, path).map_err(|e| {
         let _ = std::fs::remove_file(&tmp);

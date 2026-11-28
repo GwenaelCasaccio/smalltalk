@@ -603,6 +603,16 @@ impl Notifier {
     /// dernière attente) : vrai si réveillé.
     pub(crate) fn wait(&self, timeout: Option<Duration>) -> bool {
         let mut g = self.waker.woken.lock().unwrap_or_else(|e| e.into_inner());
+        // sans fils (wasm32) personne d'autre ne peut réveiller : le délai s'écoule, ou rien
+        #[cfg(not(feature = "native"))]
+        if !*g {
+            drop(g);
+            if let Some(t) = timeout {
+                std::thread::sleep(t);
+            }
+            return std::mem::take(&mut *self.waker.woken.lock().unwrap_or_else(|e| e.into_inner()));
+        }
+        #[cfg(feature = "native")]
         if !*g {
             g = match timeout {
                 Some(t) => self.waker.cv.wait_timeout(g, t).map(|r| r.0).unwrap_or_else(|e| e.into_inner().0),
@@ -2369,6 +2379,7 @@ mod tests {
 
     /// `READDIR_STAT` = `READDIR` puis `STAT_ALL` de chaque entrée ; `STAT_ALL` = les ops
     /// d'attributs une à une ; pour `MemFs` et `RealFs` (fichier, répertoire, lien, lien cassé)
+    #[cfg(feature = "native")]
     #[test]
     fn stat_all_and_readdir_stat_match_the_single_ops() {
         let dir = std::env::temp_dir().join(format!("vm-statall-{}", std::process::id()));
@@ -2449,6 +2460,7 @@ mod tests {
     }
 
     /// Attend (au plus 5 s) que `cond` soit vraie sur l'état du job.
+    #[cfg(feature = "native")]
     fn wait_state(r: &mut RealFs, id: &[u8], cond: impl Fn(i64) -> bool) -> i64 {
         for _ in 0..1000 {
             let st = r.call(JOB_STATE, id, b"").0;
@@ -2460,6 +2472,7 @@ mod tests {
         panic!("état jamais atteint");
     }
 
+    #[cfg(feature = "native")]
     #[test]
     fn real_io_jobs_talk_to_a_program_without_blocking() {
         let mut r = RealFs::default();
@@ -2521,6 +2534,7 @@ mod tests {
         assert_eq!(r.call(JOB_START, b"pas-un-programme-xyz\0", b"").0, -ENOENT);
     }
 
+    #[cfg(feature = "native")]
     #[test]
     fn real_io_jobs_apply_backpressure_and_bounded_reads() {
         let mut r = RealFs::default();
@@ -2575,6 +2589,7 @@ mod tests {
         assert_eq!(m.call(JOB_READ, id.to_string().as_bytes(), b"1").1, b"hi\n");
     }
 
+    #[cfg(feature = "native")]
     #[test]
     fn exec_env_sets_and_removes_variables_of_launched_programs() {
         let mut r = RealFs::default();
@@ -2593,6 +2608,7 @@ mod tests {
         assert_eq!(m.call(EXEC, b"printenv\0HOME\0", b"").0, 1);
     }
 
+    #[cfg(feature = "native")]
     #[test]
     fn exec_dir_sets_the_working_directory_of_launched_programs() {
         let mut m = MemFs::new();
@@ -2737,6 +2753,7 @@ mod tests {
         (srv, s)
     }
 
+    #[cfg(feature = "native")]
     #[test]
     fn realfs_sockets_plain_and_tls() {
         use crate::net::*;
@@ -2775,6 +2792,7 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
+    #[cfg(feature = "native")]
     #[test]
     fn memfs_network_and_crypto() {
         use crate::net::*;
@@ -2912,6 +2930,7 @@ mod tests {
         assert!(m.call(FLOCK, b"/lock", b"ex").0 > 0, "la coupure libère les verrous");
     }
 
+    #[cfg(feature = "native")]
     #[test]
     fn truncate_cuts_or_extends() {
         let dir = std::env::temp_dir().join(format!("vm-trunc-{}", std::process::id()));
@@ -2939,6 +2958,7 @@ mod tests {
         std::fs::remove_dir_all(&dir).unwrap();
     }
 
+    #[cfg(feature = "native")]
     #[test]
     fn realfs_fsync_and_flock() {
         let dir = std::env::temp_dir().join(format!("vm-flock-{}", std::process::id()));
@@ -2977,6 +2997,7 @@ mod tests {
         std::fs::remove_dir_all(&dir).unwrap();
     }
 
+    #[cfg(feature = "native")]
     #[test]
     fn time_is_wall_clock_or_fixed() {
         let mut m = MemFs::new();
@@ -3027,6 +3048,7 @@ mod tests {
         assert_eq!(total - free, 5);
     }
 
+    #[cfg(feature = "native")]
     #[test]
     fn realfs_modes_links_touch_disk() {
         let dir = std::env::temp_dir().join(format!("vmfs2-{}", std::process::id()));
@@ -3052,6 +3074,7 @@ mod tests {
         assert_eq!(f.call(RMDIR, d.as_bytes(), b"").0, 0);
     }
 
+    #[cfg(feature = "native")]
     #[test]
     fn realfs_env_and_exec() {
         let mut f = RealFs::default();
@@ -3085,6 +3108,7 @@ mod tests {
         assert_eq!(f.call(EXEC_TTY, b"definitely-not-a-binary\0", b"").0, -ENOENT);
     }
 
+    #[cfg(feature = "native")]
     #[test]
     fn realfs_roundtrip() {
         let dir = std::env::temp_dir().join(format!("vmfs-{}", std::process::id()));

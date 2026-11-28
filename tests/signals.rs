@@ -1,5 +1,6 @@
 //! Vrais signaux POSIX : un seul test (les signaux sont globaux au processus et une seule VM
 //! peut les recevoir), dans son propre binaire de test.
+#![cfg(feature = "native")]
 
 use vm::Instr::*;
 use vm::signal::{SIGUSR1, SIGUSR2};

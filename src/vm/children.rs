@@ -209,6 +209,10 @@ fn placement(vm: &Vm, words: &[&str]) -> Result<Kind, i64> {
     if vm.deny_spawn || (kind == Kind::Pool && vm.deny_native) {
         return Err(-fs::EPERM);
     }
+    // sans la feature `native` (wasm32), pas de fils système : le groupe de fils devient la file
+    // déterministe de l'arbre (les Web Workers viendront à l'étape 4 du plan WASM)
+    #[cfg(not(feature = "native"))]
+    let kind = Kind::Det;
     Ok(kind)
 }
 

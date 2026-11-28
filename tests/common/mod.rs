@@ -158,7 +158,12 @@ pub fn st_image(heap_cells: u64, boot_fs: impl FnOnce() -> Option<Box<dyn vm::fs
         }
         let refs: Vec<&[u8]> = parts.iter().map(Vec::as_slice).collect();
         let fingerprint = vm::image::fingerprint(&refs);
-        let name = std::env::current_exe().unwrap().file_stem().unwrap().to_string_lossy().into_owned();
+        // sous WASI, pas de current_exe : le premier argument (le fichier .wasm)
+        let exe = std::env::current_exe()
+            .ok()
+            .or_else(|| std::env::args().next().map(PathBuf::from))
+            .unwrap();
+        let name = exe.file_stem().unwrap().to_string_lossy().into_owned();
         // nom fixe par binaire : réécrit à chaque lancement (deux lancements simultanés du même
         // binaire écrivent la même image ; écriture par renommage)
         let image = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("{name}.img"));
@@ -223,4 +228,28 @@ impl StImage {
 /// Vrai si la VM est bien repartie de l'image (sinon le noyau manque : le test échouerait mal).
 pub fn from_image(vm: &vm::Vm) -> bool {
     vm.image_notes().iter().any(|n| n.starts_with("image loaded"))
+}
+
+/// Nombre de fils pour `n` éléments (un seul sous wasm : pas de fils système).
+#[allow(dead_code)]
+pub fn workers(n: usize) -> usize {
+    if cfg!(target_family = "wasm") {
+        return 1;
+    }
+    std::thread::available_parallelism().map_or(4, |k| k.get()).min(n)
+}
+
+/// `body` (qui prend lui-même les éléments à traiter) dans `workers` fils, ou directement sous
+/// wasm.
+#[allow(dead_code)]
+pub fn run_workers(workers: usize, body: impl Fn() + Sync) {
+    if cfg!(target_family = "wasm") {
+        body();
+        return;
+    }
+    std::thread::scope(|scope| {
+        for _ in 0..workers {
+            scope.spawn(&body);
+        }
+    });
 }

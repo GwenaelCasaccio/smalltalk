@@ -29,18 +29,14 @@ fn runtime_programs() {
     assert!(!tests.is_empty());
     let next = std::sync::atomic::AtomicUsize::new(0);
     let failures = std::sync::Mutex::new(Vec::new());
-    let workers = std::thread::available_parallelism().map_or(4, |n| n.get()).min(tests.len());
-    std::thread::scope(|scope| {
-        for _ in 0..workers {
-            scope.spawn(|| {
-                loop {
-                    let i = next.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
-                    let Some(t) = tests.get(i) else { break };
-                    if let Err(msg) = run_runtime_test(t, &runtime) {
-                        failures.lock().unwrap().push(msg);
-                    }
-                }
-            });
+    let workers = common::workers(tests.len());
+    common::run_workers(workers, || {
+        loop {
+            let i = next.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            let Some(t) = tests.get(i) else { break };
+            if let Err(msg) = run_runtime_test(t, &runtime) {
+                failures.lock().unwrap().push(msg);
+            }
         }
     });
     let failures = failures.into_inner().unwrap();
@@ -129,36 +125,50 @@ fn smalltalk_programs() {
         let tb = previous.get(&name_of(b)).copied().unwrap_or(f64::MAX);
         tb.total_cmp(&ta)
     });
+    // STL_SHARD=k/n : seulement la k-ième part (0 <= k < n) des programmes, en tourniquet après
+    // le tri par durée (parts équilibrées) ; n processus à la fois (sous wasm, sans fils :
+    // wasm/test-st.sh)
+    if let Some((k, n)) = std::env::var("STL_SHARD").ok().and_then(|v| {
+        let (k, n) = v.split_once('/')?;
+        Some((k.parse::<usize>().ok()?, n.parse::<usize>().ok()?))
+    }) {
+        tests = tests
+            .into_iter()
+            .enumerate()
+            .filter(|(i, _)| i % n.max(1) == k)
+            .map(|(_, t)| t)
+            .collect();
+    }
     let times = std::sync::Mutex::new(Vec::new());
     let next = std::sync::atomic::AtomicUsize::new(0);
     let failures = std::sync::Mutex::new(Vec::new());
-    let workers = std::thread::available_parallelism().map_or(4, |n| n.get()).min(tests.len());
-    std::thread::scope(|scope| {
-        for _ in 0..workers {
-            scope.spawn(|| {
-                loop {
-                    let i = next.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
-                    let Some(t) = tests.get(i) else { break };
-                    let mut vm = img.vm(&[Step::Load(fs::read_to_string(t).unwrap())]);
-                    vm.set_fs(Box::new(stl_fs()));
-                    // Delay : horloge virtuelle déterministe (pas d'attente réelle)
-                    vm.set_virtual_clock();
-                    let start = std::time::Instant::now();
-                    if let Err(msg) = run_stl(t, vm, &img.compiled) {
-                        failures.lock().unwrap().push(msg);
-                    }
-                    let secs = start.elapsed().as_secs_f64();
-                    // STL_TIMES=1 : durée de chaque programme (sur stderr)
-                    if std::env::var_os("STL_TIMES").is_some() {
-                        eprintln!("{secs:8.2} s  {}", name_of(t));
-                    }
-                    times.lock().unwrap().push((name_of(t), secs));
+    let workers = common::workers(tests.len());
+    common::run_workers(workers, || {
+        loop {
+            let i = next.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            let Some(t) = tests.get(i) else { break };
+            let mut vm = img.vm(&[Step::Load(fs::read_to_string(t).unwrap())]);
+            vm.set_fs(Box::new(stl_fs()));
+            // Delay : horloge virtuelle déterministe (pas d'attente réelle)
+            vm.set_virtual_clock();
+            let start = std::time::Instant::now();
+            if let Err(msg) = run_stl(t, vm, &img.compiled) {
+                // STL_TIMES=1 : chaque échec aussi tout de suite (sous wasm, une panique arrête tout)
+                if std::env::var_os("STL_TIMES").is_some() {
+                    eprintln!("ÉCHEC {}", msg.lines().next().unwrap_or(""));
                 }
-            });
+                failures.lock().unwrap().push(msg);
+            }
+            let secs = start.elapsed().as_secs_f64();
+            // STL_TIMES=1 : durée de chaque programme (sur stderr)
+            if std::env::var_os("STL_TIMES").is_some() {
+                eprintln!("{secs:8.2} s  {}", name_of(t));
+            }
+            times.lock().unwrap().push((name_of(t), secs));
         }
     });
     // durées gardées pour le prochain lancement (seulement si toute la suite a tourné)
-    if std::env::var_os("STL_ONLY").is_none() {
+    if std::env::var_os("STL_ONLY").is_none() && std::env::var_os("STL_SHARD").is_none() {
         let mut merged = previous;
         merged.extend(times.into_inner().unwrap());
         let text: String = merged.iter().map(|(n, t)| format!("{t:.2} {n}\n")).collect();
@@ -187,37 +197,33 @@ fn smalltalk_suites() {
     let img = common::st_image(1 << 25, || Some(Box::new(stl_fs())));
     let next = std::sync::atomic::AtomicUsize::new(0);
     let failures = std::sync::Mutex::new(Vec::new());
-    let workers = std::thread::available_parallelism().map_or(4, |n| n.get()).min(files.len());
-    std::thread::scope(|scope| {
-        for _ in 0..workers {
-            scope.spawn(|| {
-                loop {
-                    let i = next.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
-                    let Some(t) = files.get(i) else { break };
-                    let name = t.file_name().unwrap().to_string_lossy().into_owned();
-                    let mut vm = img.vm(&[
-                        Step::Load("Eval [ TestRunner noteExisting ]".into()),
-                        Step::Load(fs::read_to_string(t).unwrap()),
-                        Step::Load("Eval [ TestRunner harnessRun ]".into()),
-                    ]);
-                    vm.set_fs(Box::new(stl_fs()));
-                    vm.set_virtual_clock();
-                    let result = vm.run();
-                    let text = String::from_utf8_lossy(&vm.text()).into_owned();
-                    let problem = match result {
-                        Err(e) => Some(format!("{e}\n{text}\n{}", img.compiled.backtrace(&vm).join("\n"))),
-                        Ok(_) if vm.exit_status() != Some(0) || !text.contains("SUNIT ") => Some(text.clone()),
-                        Ok(_) => None,
-                    };
-                    // SUNIT_VERBOSE=1 : rapport de chaque fichier (sur stderr)
-                    if std::env::var_os("SUNIT_VERBOSE").is_some() {
-                        eprintln!("{name}: {}", text.trim_end());
-                    }
-                    if let Some(p) = problem {
-                        failures.lock().unwrap().push(format!("{name}:\n{p}"));
-                    }
-                }
-            });
+    let workers = common::workers(files.len());
+    common::run_workers(workers, || {
+        loop {
+            let i = next.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            let Some(t) = files.get(i) else { break };
+            let name = t.file_name().unwrap().to_string_lossy().into_owned();
+            let mut vm = img.vm(&[
+                Step::Load("Eval [ TestRunner noteExisting ]".into()),
+                Step::Load(fs::read_to_string(t).unwrap()),
+                Step::Load("Eval [ TestRunner harnessRun ]".into()),
+            ]);
+            vm.set_fs(Box::new(stl_fs()));
+            vm.set_virtual_clock();
+            let result = vm.run();
+            let text = String::from_utf8_lossy(&vm.text()).into_owned();
+            let problem = match result {
+                Err(e) => Some(format!("{e}\n{text}\n{}", img.compiled.backtrace(&vm).join("\n"))),
+                Ok(_) if vm.exit_status() != Some(0) || !text.contains("SUNIT ") => Some(text.clone()),
+                Ok(_) => None,
+            };
+            // SUNIT_VERBOSE=1 : rapport de chaque fichier (sur stderr)
+            if std::env::var_os("SUNIT_VERBOSE").is_some() {
+                eprintln!("{name}: {}", text.trim_end());
+            }
+            if let Some(p) = problem {
+                failures.lock().unwrap().push(format!("{name}:\n{p}"));
+            }
         }
     });
     let failures = failures.into_inner().unwrap();
@@ -248,38 +254,34 @@ fn smalltalk_features() {
     let img = common::st_image(1 << 25, || Some(Box::new(stl_fs())));
     let next = std::sync::atomic::AtomicUsize::new(0);
     let failures = std::sync::Mutex::new(Vec::new());
-    let workers = std::thread::available_parallelism().map_or(4, |n| n.get()).min(features.len());
-    std::thread::scope(|scope| {
-        for _ in 0..workers {
-            scope.spawn(|| {
-                loop {
-                    let i = next.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
-                    let Some(t) = features.get(i) else { break };
-                    let name = t.file_name().unwrap().to_string_lossy().into_owned();
-                    let mut items: Vec<Step> = steps.iter().map(|s| Step::Load(s.clone())).collect();
-                    items.push(Step::Load(format!(
-                        "Eval [ TestRunner harnessRunFeatures: {{{{{}. {}}}}} ]",
-                        quote(&name),
-                        quote(&fs::read_to_string(t).unwrap())
-                    )));
-                    let mut vm = img.vm(&items);
-                    vm.set_fs(Box::new(stl_fs()));
-                    vm.set_virtual_clock();
-                    let result = vm.run();
-                    let text = String::from_utf8_lossy(&vm.text()).into_owned();
-                    if std::env::var_os("SUNIT_VERBOSE").is_some() {
-                        eprintln!("{name}: {}", text.trim_end());
-                    }
-                    let problem = match result {
-                        Err(e) => Some(format!("{e}\n{text}\n{}", img.compiled.backtrace(&vm).join("\n"))),
-                        Ok(_) if vm.exit_status() != Some(0) || !text.contains("SUNIT ") => Some(text.clone()),
-                        Ok(_) => None,
-                    };
-                    if let Some(p) = problem {
-                        failures.lock().unwrap().push(format!("{name}:\n{p}"));
-                    }
-                }
-            });
+    let workers = common::workers(features.len());
+    common::run_workers(workers, || {
+        loop {
+            let i = next.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            let Some(t) = features.get(i) else { break };
+            let name = t.file_name().unwrap().to_string_lossy().into_owned();
+            let mut items: Vec<Step> = steps.iter().map(|s| Step::Load(s.clone())).collect();
+            items.push(Step::Load(format!(
+                "Eval [ TestRunner harnessRunFeatures: {{{{{}. {}}}}} ]",
+                quote(&name),
+                quote(&fs::read_to_string(t).unwrap())
+            )));
+            let mut vm = img.vm(&items);
+            vm.set_fs(Box::new(stl_fs()));
+            vm.set_virtual_clock();
+            let result = vm.run();
+            let text = String::from_utf8_lossy(&vm.text()).into_owned();
+            if std::env::var_os("SUNIT_VERBOSE").is_some() {
+                eprintln!("{name}: {}", text.trim_end());
+            }
+            let problem = match result {
+                Err(e) => Some(format!("{e}\n{text}\n{}", img.compiled.backtrace(&vm).join("\n"))),
+                Ok(_) if vm.exit_status() != Some(0) || !text.contains("SUNIT ") => Some(text.clone()),
+                Ok(_) => None,
+            };
+            if let Some(p) = problem {
+                failures.lock().unwrap().push(format!("{name}:\n{p}"));
+            }
         }
     });
     let failures = failures.into_inner().unwrap();

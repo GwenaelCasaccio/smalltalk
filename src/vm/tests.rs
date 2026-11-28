@@ -1190,8 +1190,10 @@ fn readkey_waits_for_a_scheduled_key_and_idle_quiet_ignores_input() {
     assert_eq!(v.stack(), vec![0, 3]);
 }
 
+#[cfg(feature = "native")]
 #[test]
 fn job_events_wake_an_idle_vm() {
+    #[cfg(feature = "native")]
     use crate::fs::{JOBS_VECTOR, RealFs};
     // handler JOBS : imprime le vecteur ; idle sans délai : réveillé par la sortie du programme
     // 0 push JOBS | 1 push 3 | 2 set_handler | 3 push -1 | 4 idle | 5 halt | 6 handler
@@ -1669,7 +1671,13 @@ fn code_patch_replaces_one_instruction() {
 
 #[test]
 fn images_keep_appended_and_patched_code() {
-    let dir = std::env::temp_dir().join(format!("vm-code-image-{}", std::process::id()));
+    // nom unique sans std::process::id (absent sous WASI)
+    let stamp = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_nanos());
+    // std::env::temp_dir n'existe pas sous WASI
+    let tmp = std::env::var_os("TMPDIR").map_or_else(|| std::path::PathBuf::from("/tmp"), std::path::PathBuf::from);
+    let dir = tmp.join(format!("vm-code-image-{stamp}"));
     let path = dir.join("t.img");
     let cfg = |load| ImageConfig {
         path: path.clone(),

@@ -625,6 +625,7 @@ mod tests {
         (fds[0], fds[1])
     }
 
+    #[cfg(feature = "native")]
     fn put(fd: i32) {
         // SAFETY: un octet depuis une variable locale vers un descripteur ouvert.
         assert_eq!(unsafe { libc::write(fd, b"x".as_ptr().cast(), 1) }, 1);

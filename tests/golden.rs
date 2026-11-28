@@ -2,6 +2,10 @@
 //! - `NAME.out` (optionnel) : stdout attendu exact ;
 //! - `NAME.err` (optionnel) : le programme doit échouer et stderr doit contenir ce texte ;
 //! - sans `.err`, le programme doit réussir.
+//!
+//! Natif seulement (le binaire) ; les mêmes programmes passent par la bibliothèque dans
+//! `lang_golden.rs`, qui tourne aussi sous wasm32 (plan WASM).
+#![cfg(feature = "native")]
 
 use std::fs;
 use std::path::{Path, PathBuf};
