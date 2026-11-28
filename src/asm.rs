@@ -145,6 +145,8 @@ impl Asm {
         store8 => Store8, store16 => Store16, store32 => Store32,
         mem_copy => MemCopy, mem_fill => MemFill, mem_cmp => MemCmp, str_len => StrLen, mem_find => MemFind, mem_hash => MemHash,
         cas => Cas, xchg => Xchg, fetch_add => FetchAdd, fetch_and => FetchAnd, fetch_or => FetchOr, fetch_xor => FetchXor,
+        fadd => FAdd, fsub => FSub, fmul => FMul, fdiv => FDiv, fneg => FNeg, flt => FLt, flte => FLte, feq => FEq,
+        itof => IToF, ftoi => FToI, fmath => FMath, fbin => FBin, ftotext => FToText, texttof => TextToF,
     }
 
     pub fn build(self) -> Result<Vec<Instr>, AsmError> {

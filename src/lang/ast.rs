@@ -80,6 +80,21 @@ pub enum MemOp {
     FetchAnd,
     FetchOr,
     FetchXor,
+    /// Flottants (bits IEEE 754 dans un mot) : une instruction de la VM chacune.
+    FAdd,
+    FSub,
+    FMul,
+    FDiv,
+    FNeg,
+    FLt,
+    FLte,
+    FEq,
+    IToF,
+    FToI,
+    FMath,
+    FBin,
+    FToText,
+    TextToF,
 }
 
 impl MemOp {
@@ -97,6 +112,20 @@ impl MemOp {
             "atomic-and!" => (MemOp::FetchAnd, 2),
             "atomic-or!" => (MemOp::FetchOr, 2),
             "atomic-xor!" => (MemOp::FetchXor, 2),
+            "f+" => (MemOp::FAdd, 2),
+            "f-" => (MemOp::FSub, 2),
+            "f*" => (MemOp::FMul, 2),
+            "f/" => (MemOp::FDiv, 2),
+            "fneg" => (MemOp::FNeg, 1),
+            "f<" => (MemOp::FLt, 2),
+            "f<=" => (MemOp::FLte, 2),
+            "f=" => (MemOp::FEq, 2),
+            "int->float" => (MemOp::IToF, 1),
+            "float->int" => (MemOp::FToI, 1),
+            "fmath" => (MemOp::FMath, 2),
+            "fbin" => (MemOp::FBin, 3),
+            "float->text" => (MemOp::FToText, 2),
+            "text->float" => (MemOp::TextToF, 2),
             _ => return None,
         })
     }

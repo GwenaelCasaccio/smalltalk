@@ -165,9 +165,37 @@ pub enum Instr {
 
     /// `-> fp` : pointeur de cadre courant (en cellules ; 0 dans le cadre principal).
     Fp,
+
+    /// Flottants IEEE 754 64 bits : les valeurs sont les bits du double dans un mot (`f64::to_bits`).
+    /// `a b -> a op b` ; IEEE (NaN, infinis), jamais d'erreur.
+    FAdd,
+    FSub,
+    FMul,
+    FDiv,
+    /// `a -> -a`
+    FNeg,
+    /// Comparaisons IEEE (`a b -> 0|1` ; fausses si un opérande est NaN).
+    FLt,
+    FLte,
+    FEq,
+    /// `n -> f` : entier (i64) vers flottant (arrondi au plus proche).
+    IToF,
+    /// `f -> n` : flottant vers entier, tronqué vers zéro ; NaN ou hors de i64 : `Overflow`.
+    FToI,
+    /// `k x -> f(x)` : 0 sqrt, 1 sin, 2 cos, 3 tan, 4 asin, 5 acos, 6 atan, 7 exp, 8 ln, 9 log10,
+    /// 10 floor, 11 ceil, 12 round (moitié loin de zéro), 13 trunc ; autre k : `Overflow`.
+    FMath,
+    /// `k a b -> f(a, b)` : 0 pow, 1 atan2, 2 reste (signe de a) ; autre k : `Overflow`.
+    FBin,
+    /// `f adr -> n` : écriture la plus courte de f qui se relit à l'identique (`1.5`, `1e300`,
+    /// `NaN`, `inf`, `-0.0`), au plus 32 octets écrits à `adr` (sous `sp`), n = longueur.
+    FToText,
+    /// `adr n -> f` : lecture d'un flottant (texte décimal, `e` pour l'exposant, `inf`, `NaN`) ;
+    /// texte invalide : `u64::MAX` (un NaN qu'aucune lecture ne produit).
+    TextToF,
 }
 /// Nombre d'opcodes de l'encodage (`Instr::encode`).
-pub const OPCODES: u64 = 78;
+pub const OPCODES: u64 = 92;
 
 impl Instr {
     /// Encodage stable en trois mots `[opcode, a, b]` (opérandes absents = 0 ; `LoadLocal`,
@@ -255,6 +283,20 @@ impl Instr {
             Ret(a) => [75, a, 0],
             CallIndirect { nargs } => [76, nargs, 0],
             Fp => [77, 0, 0],
+            FAdd => [78, 0, 0],
+            FSub => [79, 0, 0],
+            FMul => [80, 0, 0],
+            FDiv => [81, 0, 0],
+            FNeg => [82, 0, 0],
+            FLt => [83, 0, 0],
+            FLte => [84, 0, 0],
+            FEq => [85, 0, 0],
+            IToF => [86, 0, 0],
+            FToI => [87, 0, 0],
+            FMath => [88, 0, 0],
+            FBin => [89, 0, 0],
+            FToText => [90, 0, 0],
+            TextToF => [91, 0, 0],
         }
     }
 
@@ -341,6 +383,20 @@ impl Instr {
             75 => Ret(a),
             76 => CallIndirect { nargs: a },
             77 => Fp,
+            78 => FAdd,
+            79 => FSub,
+            80 => FMul,
+            81 => FDiv,
+            82 => FNeg,
+            83 => FLt,
+            84 => FLte,
+            85 => FEq,
+            86 => IToF,
+            87 => FToI,
+            88 => FMath,
+            89 => FBin,
+            90 => FToText,
+            91 => TextToF,
             _ => return None,
         };
         (i.encode() == w).then_some(i)

@@ -417,8 +417,8 @@
 
 ; mnémoniques par opcode, et genre de l'opérande : 0 aucun, 1 entier signé, 2 entier non signé,
 ; 3 cible de saut, 4 appel (adresse et nombre d'arguments)
-(define dbg-mnemonics-text "nop halt push pop dup print putchar readkey flush termsize sti cli set_handler raise set_irq_key set_quantum clock idle idle_quiet input_ready sys trap add sub mul div mod neg add_ovf sub_ovf mul_ovf and or xor not shl shr shru eq neq gt gte lt lte jump jmp_if_true jmp_if_false alloc free load_local store_local load store load8 load16 load32 load8s load16s load32s store8 store16 store32 mem_copy mem_fill mem_cmp str_len mem_find mem_hash cas xchg fetch_add fetch_and fetch_or fetch_xor call ret call_indirect fp")
-(define dbg-operand-kinds "001000000000000000000200000000000000000000003332211000000000000000000000004220")
+(define dbg-mnemonics-text "nop halt push pop dup print putchar readkey flush termsize sti cli set_handler raise set_irq_key set_quantum clock idle idle_quiet input_ready sys trap add sub mul div mod neg add_ovf sub_ovf mul_ovf and or xor not shl shr shru eq neq gt gte lt lte jump jmp_if_true jmp_if_false alloc free load_local store_local load store load8 load16 load32 load8s load16s load32s store8 store16 store32 mem_copy mem_fill mem_cmp str_len mem_find mem_hash cas xchg fetch_add fetch_and fetch_or fetch_xor call ret call_indirect fp fadd fsub fmul fdiv fneg flt flte feq itof ftoi fmath fbin ftotext texttof")
+(define dbg-operand-kinds "00100000000000000000020000000000000000000000333221100000000000000000000000422000000000000000")
 (define dbg-mnemonics 0)
 
 (define (dbg-mnemonic op)

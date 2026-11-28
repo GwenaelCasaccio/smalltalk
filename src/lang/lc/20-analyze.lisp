@@ -76,9 +76,9 @@
 (define lc-ty-names "I8 U8 I16 U16 I32 U32 Word")
 (define lc-ty-syms "i8 u8 i16 u16 i32 u32 i64 u64")
 (define lc-ty-word 6)
-(define lc-memop-names "Copy Fill Cmp StrLen Find Hash Cas Swap FetchAdd FetchAnd FetchOr FetchXor")
-(define lc-memop-syms "mem-copy! mem-fill! mem-cmp str-len mem-find mem-hash atomic-cas atomic-swap! atomic-add! atomic-and! atomic-or! atomic-xor!")
-(define lc-memop-arity "333142322222")
+(define lc-memop-names "Copy Fill Cmp StrLen Find Hash Cas Swap FetchAdd FetchAnd FetchOr FetchXor FAdd FSub FMul FDiv FNeg FLt FLte FEq IToF FToI FMath FBin FToText TextToF")
+(define lc-memop-syms "mem-copy! mem-fill! mem-cmp str-len mem-find mem-hash atomic-cas atomic-swap! atomic-add! atomic-and! atomic-or! atomic-xor! f+ f- f* f/ fneg f< f<= f= int->float float->int fmath fbin float->text text->float")
+(define lc-memop-arity "33314232222222221222112322")
 (define lc-memop-cas 6)
 
 ; mots d'une chaîne séparés par des espaces, en vecteur (une fois)
@@ -108,7 +108,7 @@
 (define lc-memop-sym-v 0)
 (define lc-reserved 0)
 
-(define lc-reserved-text "define set! if cond else while begin let and or not return load store aref aset! print putchar readkey frame-pointer flush termsize sti cli raise set-handler set-irq-key set-quantum clock idle idle-quiet input-ready sys mem-copy! mem-fill! mem-cmp str-len mem-find mem-hash +? -? *? atomic-cas atomic-cas! atomic-swap! atomic-add! atomic-and! atomic-or! atomic-xor! assert trap call sizeof offset heap-base heap-end globals-end spare-base spare-end struct + - * / mod = != < <= > >= & | ^ << >> >>>")
+(define lc-reserved-text "define set! if cond else while begin let and or not return load store aref aset! print putchar readkey frame-pointer flush termsize sti cli raise set-handler set-irq-key set-quantum clock idle idle-quiet input-ready sys mem-copy! mem-fill! mem-cmp str-len mem-find mem-hash +? -? *? atomic-cas atomic-cas! atomic-swap! atomic-add! atomic-and! atomic-or! atomic-xor! f+ f- f* f/ fneg f< f<= f= int->float float->int fmath fbin float->text text->float assert trap call sizeof offset heap-base heap-end globals-end spare-base spare-end struct + - * / mod = != < <= > >= & | ^ << >> >>>")
 
 (define (lc-tables-init!)
   (if (= lc-tables 0)

@@ -46,7 +46,7 @@
 (define lc-binop-opcodes "22 23 24 25 26 31 32 33 35 36 37 38 39 40 41 42 43")
 (define lc-load-opcodes "56 53 57 54 58 55 51")
 (define lc-store-opcodes "59 59 60 60 61 61 52")
-(define lc-memop-opcodes "62 63 64 65 66 67 68 69 70 71 72 73")
+(define lc-memop-opcodes "62 63 64 65 66 67 68 69 70 71 72 73 78 79 80 81 82 83 84 85 86 87 88 89 90 91")
 (define lc-ovf-opcodes "28 29 30")
 (define lc-opcode-tables 0)
 (define lc-binop-op-v 0)

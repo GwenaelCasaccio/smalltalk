@@ -18,7 +18,7 @@
 
 use super::Vm;
 use crate::instr::Instr;
-use cranelift_codegen::ir::condcodes::IntCC;
+use cranelift_codegen::ir::condcodes::{FloatCC, IntCC};
 use cranelift_codegen::ir::{AbiParam, Block, InstBuilder, JumpTableData, MemFlags, Type, Value, types};
 use cranelift_codegen::settings::{self, Configurable};
 use cranelift_frontend::{FunctionBuilder, FunctionBuilderContext, Variable};
@@ -896,6 +896,8 @@ fn effect(i: &Instr) -> (i64, i64, i64) {
         Add | Sub | Mul | Div | Mod | And | Or | Xor | Shl | Shr | Shru | Eq | Neq | Gt | Gte | Lt | Lte => (2, -1, 0),
         AddOvf | SubOvf | MulOvf => (2, 0, 0),
         Neg | Not | Load | Load8 | Load16 | Load32 | Load8S | Load16S | Load32S => (1, 0, 0),
+        FAdd | FSub | FMul | FDiv | FLt | FLte | FEq => (2, -1, 0),
+        FNeg | IToF => (1, 0, 0),
         Store | Store8 | Store16 | Store32 => (2, -2, 0),
         Alloc(k) => (0, k as i64, k as i64),
         Free(k) => (k as i64, -(k as i64), 0),
@@ -1018,6 +1020,15 @@ fn compiled(i: &Instr) -> bool {
             | Call { .. }
             | CallIndirect { .. }
             | Ret(_)
+            | FAdd
+            | FSub
+            | FMul
+            | FDiv
+            | FNeg
+            | FLt
+            | FLte
+            | FEq
+            | IToF
     )
 }
 
@@ -1658,6 +1669,47 @@ impl<'a, 'b> Gen<'a, 'b> {
                 let av = self.pop();
                 let c = self.b.ins().icmp_imm(IntCC::Equal, av, 0);
                 let r = self.bool64(c);
+                self.push(r);
+            }
+            // flottants : bits IEEE dans les mots de la pile (bitcast, sans aller-retour mémoire)
+            FAdd | FSub | FMul | FDiv | FLt | FLte | FEq => {
+                self.need(2, ip);
+                let bv = self.pop();
+                let av = self.pop();
+                let fa = self.b.ins().bitcast(types::F64, MemFlags::new(), av);
+                let fb = self.b.ins().bitcast(types::F64, MemFlags::new(), bv);
+                let r = match i {
+                    FAdd | FSub | FMul | FDiv => {
+                        let f = match i {
+                            FAdd => self.b.ins().fadd(fa, fb),
+                            FSub => self.b.ins().fsub(fa, fb),
+                            FMul => self.b.ins().fmul(fa, fb),
+                            _ => self.b.ins().fdiv(fa, fb),
+                        };
+                        self.b.ins().bitcast(types::I64, MemFlags::new(), f)
+                    }
+                    _ => {
+                        let cc = match i {
+                            FLt => FloatCC::LessThan,
+                            FLte => FloatCC::LessThanOrEqual,
+                            _ => FloatCC::Equal,
+                        };
+                        let c = self.b.ins().fcmp(cc, fa, fb);
+                        self.bool64(c)
+                    }
+                };
+                self.push(r);
+            }
+            FNeg | IToF => {
+                self.need(1, ip);
+                let av = self.pop();
+                let f = if i == FNeg {
+                    let fa = self.b.ins().bitcast(types::F64, MemFlags::new(), av);
+                    self.b.ins().fneg(fa)
+                } else {
+                    self.b.ins().fcvt_from_sint(types::F64, av)
+                };
+                let r = self.b.ins().bitcast(types::I64, MemFlags::new(), f);
                 self.push(r);
             }
             Shl | Shr | Shru => {

@@ -87,6 +87,20 @@ impl fmt::Display for Instr {
             Ret(n) => write!(f, "ret {n}"),
             CallIndirect { nargs } => write!(f, "call_indirect {nargs}"),
             Fp => write!(f, "fp"),
+            FAdd => write!(f, "fadd"),
+            FSub => write!(f, "fsub"),
+            FMul => write!(f, "fmul"),
+            FDiv => write!(f, "fdiv"),
+            FNeg => write!(f, "fneg"),
+            FLt => write!(f, "flt"),
+            FLte => write!(f, "flte"),
+            FEq => write!(f, "feq"),
+            IToF => write!(f, "itof"),
+            FToI => write!(f, "ftoi"),
+            FMath => write!(f, "fmath"),
+            FBin => write!(f, "fbin"),
+            FToText => write!(f, "ftotext"),
+            TextToF => write!(f, "texttof"),
         }
     }
 }

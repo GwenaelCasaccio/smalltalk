@@ -705,6 +705,61 @@ impl Vm {
                 self.pop()?;
             }
             Instr::Fp => self.push(self.fp)?,
+            Instr::FAdd => self.fbin2(|a, b| a + b)?,
+            Instr::FSub => self.fbin2(|a, b| a - b)?,
+            Instr::FMul => self.fbin2(|a, b| a * b)?,
+            Instr::FDiv => self.fbin2(|a, b| a / b)?,
+            Instr::FNeg => {
+                let a = f64::from_bits(self.pop()?);
+                self.push((-a).to_bits())?;
+            }
+            Instr::FLt => self.fcmp(|a, b| a < b)?,
+            Instr::FLte => self.fcmp(|a, b| a <= b)?,
+            Instr::FEq => self.fcmp(|a, b| a == b)?,
+            Instr::IToF => {
+                let n = self.pop()? as i64;
+                self.push((n as f64).to_bits())?;
+            }
+            Instr::FToI => {
+                let f = f64::from_bits(self.pop()?);
+                // [-2^63, 2^63) : tronqué vers zéro ; NaN et au-delà : dépassement
+                if !(-9_223_372_036_854_775_808.0..9_223_372_036_854_775_808.0).contains(&f) {
+                    return Err(VmError::Overflow);
+                }
+                self.push(f.trunc() as i64 as u64)?;
+            }
+            Instr::FMath => {
+                let x = f64::from_bits(self.pop()?);
+                let k = self.pop()?;
+                self.push(fmath(k, x).ok_or(VmError::Overflow)?.to_bits())?;
+            }
+            Instr::FBin => {
+                let b = f64::from_bits(self.pop()?);
+                let a = f64::from_bits(self.pop()?);
+                let k = self.pop()?;
+                let r = match k {
+                    0 => a.powf(b),
+                    1 => a.atan2(b),
+                    2 => a % b,
+                    _ => return Err(VmError::Overflow),
+                };
+                self.push(r.to_bits())?;
+            }
+            Instr::FToText => {
+                let adr = self.pop()?;
+                let f = f64::from_bits(self.pop()?);
+                let s = float_text(f);
+                self.check_below_sp(adr, s.len() as u64)?;
+                self.mem.write_bytes(adr, s.as_bytes())?;
+                self.push(s.len() as u64)?;
+            }
+            Instr::TextToF => {
+                let n = self.pop()?;
+                let adr = self.pop()?;
+                self.check_below_sp(adr, n)?;
+                let r = std::str::from_utf8(self.mem.bytes(adr, n)?).ok().and_then(parse_float);
+                self.push(r.map_or(u64::MAX, f64::to_bits))?;
+            }
             Instr::Dup => {
                 let v = self.peek()?;
                 self.push(v)?;
@@ -1338,6 +1393,17 @@ impl Vm {
     }
 
     /// L'accès de `width` octets à `addr` (en octets) doit tenir entièrement sous `sp`.
+    fn fbin2(&mut self, f: impl Fn(f64, f64) -> f64) -> Result<(), VmError> {
+        let b = f64::from_bits(self.pop()?);
+        let a = f64::from_bits(self.pop()?);
+        self.push(f(a, b).to_bits())
+    }
+    fn fcmp(&mut self, f: impl Fn(f64, f64) -> bool) -> Result<(), VmError> {
+        let b = f64::from_bits(self.pop()?);
+        let a = f64::from_bits(self.pop()?);
+        self.push(f(a, b) as u64)
+    }
+
     fn check_below_sp(&self, addr: u64, width: u64) -> Result<(), VmError> {
         if addr.checked_add(width).is_none_or(|end| end > self.sp.saturating_mul(8)) {
             return Err(VmError::BadAddress(addr));
@@ -1918,4 +1984,40 @@ impl Drop for Vm {
             signal::detach();
         }
     }
+}
+
+/// Fonctions d'une variable de l'instruction `FMath` (None : numéro inconnu).
+pub fn fmath(k: u64, x: f64) -> Option<f64> {
+    Some(match k {
+        0 => x.sqrt(),
+        1 => x.sin(),
+        2 => x.cos(),
+        3 => x.tan(),
+        4 => x.asin(),
+        5 => x.acos(),
+        6 => x.atan(),
+        7 => x.exp(),
+        8 => x.ln(),
+        9 => x.log10(),
+        10 => x.floor(),
+        11 => x.ceil(),
+        12 => x.round(),
+        13 => x.trunc(),
+        _ => return None,
+    })
+}
+
+/// Écriture la plus courte d'un flottant qui se relit à l'identique (`FToText`) : `1.5`, `1e300`,
+/// `1e-7`, `NaN`, `inf`, `-inf`, `-0.0` (au plus 32 octets).
+pub fn float_text(f: f64) -> String {
+    format!("{f:?}")
+}
+
+/// Lecture d'un flottant (`TextToF`) : décimal, exposant `e`/`E`, `inf`, `-inf`, `NaN` ; rien d'autre
+/// (ni blancs, ni `+inf` écrit autrement, ni texte vide).
+pub fn parse_float(s: &str) -> Option<f64> {
+    if s.is_empty() || s.len() > 64 || s.contains(char::is_whitespace) {
+        return None;
+    }
+    s.parse::<f64>().ok()
 }

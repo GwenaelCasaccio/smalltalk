@@ -1730,3 +1730,120 @@ fn images_keep_appended_and_patched_code() {
     assert!(x.image_notes().iter().any(|n| n.contains("image ignored")), "{:?}", x.image_notes());
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+// ---- flottants IEEE 754 (bits dans un mot) ----
+
+fn f(x: f64) -> Instr {
+    Push(x.to_bits())
+}
+
+fn top_f(v: &Vm) -> f64 {
+    f64::from_bits(v.top(1)[0])
+}
+
+#[test]
+fn float_arithmetic_and_comparisons_follow_ieee() {
+    assert_eq!(top_f(&run(vec![f(1.5), f(2.25), FAdd, Halt])), 3.75);
+    assert_eq!(top_f(&run(vec![f(1.5), f(2.25), FSub, Halt])), -0.75);
+    assert_eq!(top_f(&run(vec![f(1.5), f(-2.0), FMul, Halt])), -3.0);
+    assert_eq!(top_f(&run(vec![f(1.0), f(4.0), FDiv, Halt])), 0.25);
+    // division par zéro : infini (jamais d'erreur), 0/0 : NaN
+    assert_eq!(top_f(&run(vec![f(1.0), f(0.0), FDiv, Halt])), f64::INFINITY);
+    assert!(top_f(&run(vec![f(0.0), f(0.0), FDiv, Halt])).is_nan());
+    assert_eq!(top_f(&run(vec![f(2.5), FNeg, Halt])), -2.5);
+    assert_eq!(run(vec![f(0.0), FNeg, Halt]).top(1)[0], (-0.0f64).to_bits());
+    for (a, b, lt, le, eq) in [
+        (1.0, 2.0, 1, 1, 0),
+        (2.0, 2.0, 0, 1, 1),
+        (f64::NAN, 1.0, 0, 0, 0),
+        (-0.0, 0.0, 0, 1, 1),
+    ] {
+        assert_eq!(run(vec![f(a), f(b), FLt, Halt]).top(1)[0], lt);
+        assert_eq!(run(vec![f(a), f(b), FLte, Halt]).top(1)[0], le);
+        assert_eq!(run(vec![f(a), f(b), FEq, Halt]).top(1)[0], eq);
+    }
+}
+
+#[test]
+fn float_conversions_are_checked() {
+    assert_eq!(top_f(&run(vec![Push((-7i64) as u64), IToF, Halt])), -7.0);
+    assert_eq!(top_f(&run(vec![Push(i64::MAX as u64), IToF, Halt])), i64::MAX as f64);
+    assert_eq!(run(vec![f(-7.9), FToI, Halt]).top(1)[0] as i64, -7);
+    assert_eq!(run(vec![f(7.9), FToI, Halt]).top(1)[0] as i64, 7);
+    assert_eq!(run(vec![f(i64::MIN as f64), FToI, Halt]).top(1)[0] as i64, i64::MIN);
+    for bad in [f64::NAN, f64::INFINITY, -(i64::MIN as f64), -1e19] {
+        assert_eq!(run_err(vec![f(bad), FToI, Halt]), VmError::Overflow);
+    }
+}
+
+#[test]
+fn float_functions() {
+    let m = |k: u64, x: f64| top_f(&run(vec![Push(k), f(x), FMath, Halt]));
+    assert_eq!(m(0, 9.0), 3.0);
+    assert_eq!(m(8, 1.0), 0.0);
+    assert_eq!(m(10, -1.5), -2.0);
+    assert_eq!(m(11, -1.5), -1.0);
+    assert_eq!(m(12, 2.5), 3.0);
+    assert_eq!(m(12, -2.5), -3.0);
+    assert_eq!(m(13, -2.7), -2.0);
+    assert!(m(0, -1.0).is_nan());
+    assert_eq!(run_err(vec![Push(14), f(1.0), FMath, Halt]), VmError::Overflow);
+    let b = |k: u64, x: f64, y: f64| top_f(&run(vec![Push(k), f(x), f(y), FBin, Halt]));
+    assert_eq!(b(0, 2.0, 10.0), 1024.0);
+    assert_eq!(b(2, -7.5, 2.0), -1.5);
+    assert_eq!(b(1, 1.0, 1.0), std::f64::consts::FRAC_PI_4);
+    assert_eq!(run_err(vec![Push(3), f(1.0), f(1.0), FBin, Halt]), VmError::Overflow);
+}
+
+fn top_f_bits(v: &Vm) -> u64 {
+    v.top(1)[0]
+}
+
+/// Code qui empile `text` (mots de 8 octets, à partir de l'adresse 0) puis le lit par `TextToF`.
+fn text_code(text: &str) -> Vec<Instr> {
+    let mut code: Vec<Instr> = text
+        .as_bytes()
+        .chunks(8)
+        .map(|c| {
+            let mut w = [0u8; 8];
+            w[..c.len()].copy_from_slice(c);
+            Push(u64::from_le_bytes(w))
+        })
+        .collect();
+    if code.is_empty() {
+        code.push(Push(0));
+    }
+    code.extend([Push(0), Push(text.len() as u64), TextToF, Halt]);
+    code
+}
+
+#[test]
+fn floats_are_written_shortest_and_read_back() {
+    // la pile sert de tampon : 4 cellules (32 octets) réservées à l'adresse 0
+    for x in [
+        1.5,
+        0.1,
+        1e300,
+        1e-7,
+        -0.0,
+        123456789.0,
+        f64::INFINITY,
+        f64::NEG_INFINITY,
+        f64::MIN_POSITIVE,
+        2.0f64.powi(-1074),
+    ] {
+        let v = run(vec![Alloc(4), f(x), Push(0), FToText, Halt]);
+        let n = v.top(1)[0];
+        let text = String::from_utf8(v.mem.read_bytes(0, n).unwrap()).unwrap();
+        assert_eq!(text.parse::<f64>().unwrap().to_bits(), x.to_bits(), "{text}");
+        // relu par TextToF : le texte empilé par mots de 8 octets
+        assert_eq!(top_f_bits(&run(text_code(&text))), x.to_bits(), "{text}");
+    }
+    let v = run(vec![Alloc(4), f(f64::NAN), Push(0), FToText, Halt]);
+    assert_eq!(v.mem.read_bytes(0, v.top(1)[0]).unwrap(), b"NaN");
+    // texte invalide : u64::MAX ; hors de la pile : BadAddress
+    for bad in ["1x3", "", " 1", "1.0 ", "--1"] {
+        assert_eq!(top_f_bits(&run(text_code(bad))), u64::MAX, "{bad:?}");
+    }
+    assert_eq!(run_err(vec![f(1.0), Push(0), FToText, Halt]), VmError::BadAddress(0));
+}
