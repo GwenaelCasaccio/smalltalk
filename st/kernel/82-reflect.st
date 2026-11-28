@@ -32,22 +32,24 @@ Behavior extend [
     self selectorsAndMethodsDo: [:s :m | r add: s].
     ^r asArray sort; yourself
   ]
-  includesSelector: aSymbol [
-    self selectorsAndMethodsDo: [:s :m | s == aSymbol ifTrue: [^true]].
-    ^false
-  ]
+  "par la recherche hachée (ownMethodAt:, prim 184) ; avant : parcours de toute la table"
+  includesSelector: aSymbol [ ^(self ownMethodAt: aSymbol) notNil ]
   compiledMethodAt: aSymbol ifAbsent: aBlock [
-    | found |
-    found := nil.
-    self selectorsAndMethodsDo: [:s :m | s == aSymbol ifTrue: [found := m]].
-    ^found isNil ifTrue: [aBlock value] ifFalse: [found]
+    | m |
+    m := self ownMethodAt: aSymbol.
+    ^m isNil ifTrue: [aBlock value] ifFalse: [m]
+  ]
+  "parcours de la table (repli de la prim 184)"
+  scanMethodAt: aSymbol [
+    self selectorsAndMethodsDo: [:s :m | s == aSymbol ifTrue: [^m]].
+    ^nil
   ]
   compiledMethodAt: aSymbol [
     ^self compiledMethodAt: aSymbol ifAbsent: [self error: 'no method ', aSymbol]
   ]
   sourceCodeAt: aSymbol [ ^(self compiledMethodAt: aSymbol) sourceString ]
   "méthode aSymbol définie par la classe elle-même, nil sinon (recherche hachée, prim 184)"
-  ownMethodAt: aSymbol [ <primitive: 184> ^self compiledMethodAt: aSymbol ifAbsent: [nil] ]
+  ownMethodAt: aSymbol [ <primitive: 184> ^self scanMethodAt: aSymbol ]
   primRemoveSelector: aSymbol [ ^self primRemoveSelector: aSymbol mirror: StructureMirror system ]
   primRemoveSelector: aSymbol mirror: aMirror [
     <primitive: 142>

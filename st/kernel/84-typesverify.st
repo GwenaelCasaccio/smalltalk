@@ -238,7 +238,10 @@ TypeEnvironment extend [
     Standard == self ifTrue: [TypeDeclarations all do: [:d | d redeclare: aClass name asString in: self]].
     inferred := nil.
     implementors := nil.
-    selectorIndex := nil
+    selectorIndex := nil.
+    subclassIndex := nil.
+    classRank := nil.
+    subtreeSizes := nil
   ]
   annotated [ ^annotated ifNil: [annotated := Set new] ]
   "--- inférence du résultat des méthodes sans signature (méthode -> {méthode compilée. type}) ;
@@ -246,7 +249,7 @@ TypeEnvironment extend [
   inferred [ ^inferred ifNil: [inferred := Dictionary new] ]
   inferring [ ^inferring ifNil: [inferring := OrderedCollection new] ]
   inferEnabled [ ^inferOff ~~ true ]
-  inferEnabled: aBoolean [ inferOff := aBoolean not. inferred := nil. implementors := nil. selectorIndex := nil ]
+  inferEnabled: aBoolean [ inferOff := aBoolean not. inferred := nil. implementors := nil. selectorIndex := nil. subclassIndex := nil. classRank := nil. subtreeSizes := nil ]
   "résultat de sel pour un receveur de la classe vivante c (classe ou métaclasse) : union de la
    méthode trouvée en remontant et de ses redéfinitions dans les sous-classes (subclasses : self
    d'une classe abstraite, compris par ses sous-classes) ; nil si rien n'est trouvé"
@@ -285,18 +288,59 @@ TypeEnvironment extend [
     | key r |
     key := ((sels asArray collect: [:s | s asString]) sortedCopyBy: [:a :b | a <= b]) inject: '' into: [:a :s | a , s , ' '].
     ^self implementors at: 'all: ' , key ifAbsentPut: [
+      | best cost seen |
+      "seules les classes qui définissent un des sélecteurs, et leurs sous-classes, peuvent le
+       comprendre : on part du sélecteur dont les définisseurs couvrent le moins de classes et on
+       ne demande canUnderstand: qu'à elles, en profondeur, jusqu'à 65 trouvées (avant : à toutes
+       les classes et métaclasses du système, triées, pour chaque ensemble de sélecteurs) ;
+       résultat dans l'ordre des classes (classRank)"
+      sels do: [:s | | d k |
+        d := self definersOf: s.
+        k := d inject: 0 into: [:a :x | a + (self subtreeSize: x)].
+        (best isNil or: [k < cost]) ifTrue: [best := d. cost := k]].
       r := OrderedCollection new.
-      Smalltalk allClasses do: [:c |
-        {c. c class} do: [:side | (sels allSatisfy: [:s | side canUnderstand: s]) ifTrue: [r add: side]]].
-      r size > 64 ifTrue: [nil] ifFalse: [r asArray]]
+      seen := IdentitySet new.
+      best isNil ifFalse: [
+        best do: [:k | r size <= 64 ifTrue: [self collect: k understanding: sels into: r seen: seen]]].
+      r size > 64
+        ifTrue: [nil]
+        ifFalse: [(r asArray sort: [:a :b | (classRank at: a ifAbsent: [0]) <= (classRank at: b ifAbsent: [0])]) yourself]]
+  ]
+  "k et ses sous-classes (des deux côtés : celles d'une métaclasse sont des métaclasses) qui
+   comprennent tous les sélecteurs, ajoutées à r ; arrêt au-delà de 64"
+  collect: k understanding: sels into: r seen: seen [
+    (r size > 64 or: [seen includes: k]) ifTrue: [^self].
+    seen add: k.
+    (sels allSatisfy: [:s | k canUnderstand: s]) ifTrue: [r add: k].
+    (self subclassesOf: k) do: [:x | self collect: x understanding: sels into: r seen: seen]
+  ]
+  "nombre de classes du sous-arbre de k (k compris)"
+  subtreeSize: k [
+    | n |
+    subtreeSizes isNil ifTrue: [subtreeSizes := IdentityDictionary new].
+    ^subtreeSizes at: k ifAbsent: [
+      n := 1.
+      (self subclassesOf: k) do: [:x | n := n + (self subtreeSize: x)].
+      subtreeSizes at: k put: n]
+  ]
+  "sous-classes directes (index construit avec celui des sélecteurs)"
+  subclassesOf: k [
+    self definersOf: #yourself.
+    ^subclassIndex at: k ifAbsent: [#()]
   ]
   "classes (et métaclasses) qui définissent sel : index construit une fois pour tout le système"
   definersOf: sel [
     selectorIndex isNil ifTrue: [
       selectorIndex := IdentityDictionary new.
+      subclassIndex := IdentityDictionary new.
+      classRank := IdentityDictionary new.
       Smalltalk allClasses do: [:c |
         {c. c class} do: [:side |
-          side selectors do: [:x | (selectorIndex at: x ifAbsentPut: [OrderedCollection new]) add: side]]]].
+          classRank at: side put: classRank size.
+          "sans trier (selectors trie) : l'ordre des définisseurs est celui des classes"
+          side selectorsAndMethodsDo: [:x :m | (selectorIndex at: x ifAbsentPut: [OrderedCollection new]) add: side].
+          side superclass isNil ifFalse: [
+            (subclassIndex at: side superclass ifAbsentPut: [OrderedCollection new]) add: side]]]].
     ^selectorIndex at: sel ifAbsent: [#()]
   ]
   "résultat inféré de la méthode sel de la classe k (qui la définit) : gardé tant que la méthode est

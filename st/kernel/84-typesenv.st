@@ -81,7 +81,7 @@ Object subclass: TyContext [
 ]
 
 Object subclass: TypeEnvironment [
-  | classes protocols live assuming annotated annotationSigs inferred inferring inferOff implementors selectorIndex |
+  | classes protocols live assuming annotated annotationSigs inferred inferring inferOff implementors selectorIndex subclassIndex classRank subtreeSizes |
   Standard := nil.
   TypeEnvironment class >> new [ ^super new init ]
   "environnement sur le système qui tourne (hiérarchie, messages compris) ; sans déclarations"
