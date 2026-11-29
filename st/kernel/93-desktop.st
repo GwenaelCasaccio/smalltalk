@@ -186,6 +186,7 @@ View subclass: Window [
   ]
   cutFocused [ | v | v := self editView. ^v notNil and: [v cutToClipboard] ]
   pasteFocused [ | v | v := self editView. ^v notNil and: [v pasteFromClipboard] ]
+  pasteText: aString [ | v | v := self editView. ^v notNil and: [v pasteText: aString] ]
   selectAllFocused [ | v | v := self editView. ^v notNil and: [v selectAllContent] ]
   "entrées Couper, Copier, Coller, Tout sélectionner pour la vue qui a le focus (vide si elle n'a
    rien à copier ni à coller)"
@@ -487,7 +488,7 @@ Object subclass: DesktopStats [
 ]
 
 View subclass: Desktop [
-  | screen windows opened tiles mode zoomed overlay quit drag message transcript damage seen deferred uiProcess tipView hoverPending hoverArmed hoverSem hoverProc keys applications foreground stats pendingEvent held lastTarget inputEnded watchdog |
+  | screen windows opened tiles mode zoomed overlay quit drag message transcript damage seen deferred uiProcess tipView hoverPending hoverArmed hoverSem hoverProc keys applications foreground stats pendingEvent held lastTarget inputEnded watchdog pasting |
   Current := nil.
   LastStats := nil.
   "durée maximale (µs) d'une suite d'événements traités sans redessiner"
@@ -1120,8 +1121,36 @@ Alt-R : tourner la découpe (pavage)   clic droit : menu contextuel'
       ('Fermer ' , anApp appName , ' de force') -> [self forceQuitApplication: anApp].
       'Attendre' -> [nil]}
   ]
+  "collage du terminal (mode 2004 : Ctrl-Maj-V d'un terminal, Ctrl-V de la page web) : les
+   caractères entre Key pasteStart et pasteEnd forment un seul texte, collé dans la vue qui a le
+   focus de la fenêtre active (par son application) ; rend vrai si ev en fait partie"
+  handlePaste: ev [
+    | c t w |
+    (Key isMouse: ev) ifTrue: [^false].
+    c := Key code: ev.
+    pasting isNil ifTrue: [
+      c = Key pasteStart ifFalse: [^false].
+      pasting := WriteStream on: String new.
+      ^true].
+    c = Key pasteEnd ifFalse: [
+      "retour chariot du terminal : fin de ligne"
+      (c = 13 or: [c = 10])
+        ifTrue: [pasting nextPut: (Character value: 10)]
+        ifFalse: [c < 1114112 ifTrue: [pasting nextPutAll: (Utf8 encode: c)]].
+      ^true].
+    t := pasting contents.
+    pasting := nil.
+    w := self active.
+    (t isEmpty or: [w isNil or: [overlay notNil]]) ifTrue: [^true].
+    w isAsync
+      ifTrue: [w application post: [w pasteText: t]]
+      ifFalse: [w pasteText: t].
+    damage := #all.
+    ^true
+  ]
   handleKey: ev [
     | c alt ctrl shift |
+    (self handlePaste: ev) ifTrue: [^true].
     (overlay isNil and: [self isEmergencyKey: ev]) ifTrue: [^self interruptApplication: self unresponsiveActive].
     self hideHoverTip.
     message isEmpty ifFalse: [message := ''. damage := #all].

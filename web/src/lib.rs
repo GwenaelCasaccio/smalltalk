@@ -218,6 +218,8 @@ fn boot(cols: u32, rows: u32, mode: u32, heap_mb: u32, image: Option<Vec<u8>>) -
     if let Ok(d) = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH) {
         fs.lock().unwrap().set_time(d.as_secs() as i64, 0);
     }
+    // plateforme vue par le Smalltalk (88-platform.st : presse-papiers par la page…)
+    fs.lock().unwrap().call(vm::fs::SETENV, b"ST_PLATFORM", b"web");
     vm.set_fs(Box::new(SharedFs(fs.clone())));
     let term = Arc::new(Mutex::new(Term {
         size: (cols.clamp(20, 1000) as u16, rows.clamp(5, 500) as u16),

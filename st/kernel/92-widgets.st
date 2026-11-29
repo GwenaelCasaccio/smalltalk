@@ -160,6 +160,9 @@ Object subclass: View [
   copyToClipboard [ | t | t := self clipboardText. t isNil ifTrue: [^false]. TextView clipboard: t. ^true ]
   cutToClipboard [ ^false ]
   pasteFromClipboard [ ^false ]
+  "colle aString (collage du terminal : texte reçu entre Key pasteStart et pasteEnd) ; faux si la vue
+   ne prend pas de texte"
+  pasteText: aString [ ^false ]
   selectAllContent [ ^false ]
   "survol de la souris (point local) ; vrai si l'affichage change"
   hoverX: x y: y [ ^false ]
@@ -830,6 +833,7 @@ View subclass: TextView [
   canSelectAll [ ^true ]
   cutToClipboard [ self canCutText ifFalse: [^false]. self cutSelection. ^true ]
   pasteFromClipboard [ readOnly ifTrue: [^false]. self paste. ^true ]
+  pasteText: aString [ readOnly ifTrue: [^false]. self pasteString: aString. self changed. ^true ]
   selectAllContent [ self selectAll. self changed. ^true ]
   cutSelection [
     | rows |
@@ -840,10 +844,10 @@ View subclass: TextView [
     self record: (rows at: 1) to: (rows at: 2) typing: false during: [self deleteSelection. self changed]
   ]
   "plusieurs curseurs et autant de lignes que de curseurs : une ligne par curseur"
-  paste [
-    | ls t |
+  paste [ readOnly ifTrue: [^self]. self pasteString: self class clipboard ]
+  pasteString: t [
+    | ls |
     readOnly ifTrue: [^self].
-    t := self class clipboard.
     self hasCarets ifFalse: [^self insert: t].
     ls := t linesWithFinal asArray.
     (ls size = self caretCount and: [ls size > 1])

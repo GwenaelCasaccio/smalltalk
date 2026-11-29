@@ -35,6 +35,32 @@ worker.onmessage = (e) => {
   if (e.data.status !== undefined) status.textContent = e.data.status;
 };
 term.onData((d) => worker.postMessage({ input: d }));
+const termEl = document.getElementById("term");
+// clic droit : les menus du bureau seulement (le clic arrive à la VM par le suivi de la souris),
+// pas celui du navigateur
+termEl.addEventListener("contextmenu", (e) => e.preventDefault());
+// copier : le bureau envoie la copie par OSC 52 (ESC ] 52 ; c ; base64 BEL), rangée dans le
+// presse-papiers du navigateur
+term.parser.registerOscHandler(52, (data) => {
+  const b64 = data.slice(data.indexOf(";") + 1);
+  if (b64 === "?" || !navigator.clipboard) return true;
+  try {
+    const bytes = Uint8Array.from(atob(b64), (c) => c.charCodeAt(0));
+    navigator.clipboard.writeText(new TextDecoder().decode(bytes)).catch(() => {});
+  } catch (_) {}
+  return true;
+});
+// coller : Ctrl-V (Cmd-V) est laissé au navigateur, dont l'événement paste donne le texte du
+// presse-papiers ; il part comme un collage du terminal (mode 2004), que le bureau et le REPL
+// collent d'un coup ; presse-papiers vide ou illisible : la touche Ctrl-V elle-même (collage interne)
+term.attachCustomKeyEventHandler((e) =>
+  !(e.type === "keydown" && (e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && e.key.toLowerCase() === "v"));
+termEl.addEventListener("paste", (e) => {
+  e.preventDefault();
+  e.stopImmediatePropagation();
+  const text = e.clipboardData?.getData("text/plain") ?? "";
+  worker.postMessage({ input: text ? `\x1b[200~${text.replace(/\r\n?/g, "\n").replace(/\x1b/g, "")}\x1b[201~` : "\x16" });
+}, true);
 // fichiers enregistrés quand la page est cachée ou fermée (en plus de toutes les 10 s)
 addEventListener("visibilitychange", () => { if (document.hidden) worker.postMessage({ save: true }); });
 addEventListener("pagehide", () => worker.postMessage({ save: true }));

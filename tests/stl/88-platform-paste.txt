@@ -1,0 +1,13 @@
+Platform(#native)
+true
+Platform(#web)
+true
+#osc52
+'abx
+y été'
+true
+'abx
+y été
+'
+false
+12

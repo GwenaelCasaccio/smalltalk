@@ -17,8 +17,10 @@ node wasm/relay.mjs                 # page et relais réseau : http://localhost:
 réseau, n'importe quel serveur de fichiers convient (`python3 -m http.server -d web/www 8000`) :
 toute connexion échoue alors (« network relay unreachable »).
 
-L'archive publiée `vm-vX-web.tar.gz` contient la page prête : `node relay.mjs` dans son
-répertoire.
+L'archive publiée `vm-vX-web.tar.gz` (aussi sous le nom stable `vm-web.tar.gz` :
+`releases/latest/download/vm-web.tar.gz`) contient la page prête : `node relay.mjs` dans son
+répertoire. Le workflow `pages.yml` la déploie sur GitHub Pages à chaque version (Pages à activer
+d'abord : Settings → Pages → Source : GitHub Actions) ; sans relais, pas de réseau.
 
 Dans la page : REPL ou bureau au choix avant le démarrage ; `?relay=ws://…` dans l'URL pour un
 autre relais.
@@ -82,9 +84,25 @@ ailleurs (`st --chat-server`). L'aléa (sels, mots de passe) est celui du naviga
 
 Exécuteur des tests : `CARGO_TARGET_WASM32_WASIP1_RUNNER="node --no-warnings $PWD/wasm/wasi-run.mjs"`.
 
+## Presse-papiers, souris et plateforme
+
+- **Plateforme** : la page déclare `ST_PLATFORM=web` dans son système de fichiers ; côté Smalltalk,
+  `Platform current` est alors une `WebPlatform` (sinon `NativePlatform`), où va le code propre à
+  l'hôte (`88-platform.st` ; pour l'instant le moyen du presse-papiers).
+- **Copier** (Ctrl-C, menus « Copier » du bureau) : la copie part par OSC 52 vers xterm.js, que la
+  page range dans le presse-papiers du navigateur (`navigator.clipboard.writeText`).
+- **Coller** (Ctrl-V, Cmd-V) : laissé au navigateur, dont l'événement `paste` donne le texte ; la
+  page l'envoie comme un collage du terminal (`ESC [200~ … ESC [201~`), que le bureau colle d'un
+  coup dans la vue qui a le focus (comme Ctrl-Maj-V d'un terminal en natif) ; presse-papiers vide ou
+  refusé : la touche Ctrl-V elle-même (presse-papiers interne). Le menu « Coller » du bureau prend
+  le presse-papiers interne (lire celui du navigateur demande une permission et n'est
+  qu'asynchrone).
+- **Clic droit** : le menu du navigateur est désactivé sur le terminal ; le clic arrive à la VM (menus
+  du bureau).
+
 ## Limites
 
 - Une primitive longue bloque son Worker (comme la CLI bloque sa VM).
 - Pas de programmes (`run`, jobs) ni de vrai système de fichiers : ceux de `MemFs` (simulés).
-- Le presse-papiers du système n'est pas relié (presse-papiers interne du bureau).
+- Le menu « Coller » du bureau ne lit pas le presse-papiers du navigateur (Ctrl-V, si).
 - Mémoire : chaque conteneur réserve la mémoire de la VM copiée (≈ 150 Mo pour un tas de 16 Mo).

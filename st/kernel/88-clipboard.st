@@ -4,6 +4,8 @@
  wl-paste, X11 (DISPLAY) xclip ou xsel, macOS pbcopy / pbpaste ; sinon, dans une session SSH, la
  copie part par la séquence OSC 52 vers le terminal (local), qui la range (la lecture n'est pas
  demandée au terminal : coller par le terminal reste possible, Ctrl-Maj-V) ; sinon interne seulement.
+ Dans la page web (Platform current isWeb), la copie part par OSC 52 vers le presse-papiers du
+ navigateur, et Ctrl-V y est un collage du terminal.
  ST_CLIPBOARD=none ou SystemClipboard backend: #none : presse-papiers interne seulement ;
  ST_CLIPBOARD=osc52 : OSC 52 seulement. Les programmes tournent comme des jobs : seul le processus
  qui colle attend (au plus PasteTimeout ms), le reste du système continue."
@@ -27,11 +29,16 @@ Object subclass: SystemClipboard [
   ]
   SystemClipboard class >> envSet: aName [ | v | v := Fs getenv: aName. ^v notNil and: [v notEmpty] ]
   SystemClipboard class >> has: aProgram [ ^(Run new which: aProgram) notNil ]
+  "réglage ST_CLIPBOARD, sinon le moyen de la plateforme (88-platform)"
   SystemClipboard class >> detect [
     | choice |
     choice := Fs getenv: 'ST_CLIPBOARD'.
     choice = 'none' ifTrue: [^#none].
     choice = 'osc52' ifTrue: [^#osc52].
+    ^Platform current clipboardBackend
+  ]
+  "binaire st : programme de la session graphique, OSC 52 par SSH, sinon interne"
+  SystemClipboard class >> detectNative [
     ((self envSet: 'WAYLAND_DISPLAY') and: [(self has: 'wl-copy') and: [self has: 'wl-paste']]) ifTrue: [
       ^SystemClipboardBackend name: 'wayland' copy: #('wl-copy') paste: #('wl-paste' '--no-newline')].
     (self envSet: 'DISPLAY') ifTrue: [

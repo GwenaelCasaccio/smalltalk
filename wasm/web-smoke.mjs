@@ -37,6 +37,13 @@ if (!until((s) => s.includes("42"), 30000)) {
   console.error(`pas de résultat :\n${screen}`);
   process.exit(1);
 }
+// plateforme de la page, et un collage du terminal (Ctrl-V de la page : ESC [200~ … ESC [201~)
+screen = "";
+vm.feed("\x1b[200~Platform current name\x1b[201~\r");
+if (!until((s) => s.includes("#web"), 30000)) {
+  console.error(`pas de plateforme web :\n${screen}`);
+  process.exit(1);
+}
 // fichiers gardés entre deux visites (OPFS dans la page) : écrits ici, enregistrés, relus par une
 // autre VM
 screen = "";
@@ -55,4 +62,4 @@ screen2 = "";
 vm2.feed("(Fs read: '/note.txt') size\r");
 while (Date.now() < end2 && !strip(screen2).includes("21")) { vm2.run(1000000); screen2 += dec.decode(vm2.output()); }
 if (!strip(screen2).includes("21")) { console.error(`fichier perdu :\n${screen2}`); process.exit(1); }
-console.log(`démarrage ${booted.toFixed(1)} s (${image ? "image" : "sources"}) ; (3 + 4) * 6 → 42 ; fichier gardé (${files.length} octets) : ok`);
+console.log(`démarrage ${booted.toFixed(1)} s (${image ? "image" : "sources"}) ; (3 + 4) * 6 → 42 ; plateforme #web (collée) ; fichier gardé (${files.length} octets) : ok`);
