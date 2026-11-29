@@ -84,16 +84,33 @@ Object subclass: Semaphore [
   printOn: aStream [ aStream nextPutAll: 'a Semaphore' ]
 ]
 
-"file partagée entre processus : nextPut: n'attend jamais, next attend un élément"
+"file partagée entre processus : nextPut: n'attend jamais, next attend un élément. Les éléments
+ sont pris et déposés changements de processus masqués (primAtomicMask:, sans bloc ni ensure: :
+ addLast: et removeFirst d'une file non vide ne peuvent pas échouer) ; le sémaphore compte les
+ éléments"
 Object subclass: SharedQueue [
-  | items access available |
+  | items available |
   SharedQueue class >> new [ ^self basicNew init ]
-  init [ items := OrderedCollection new. access := Semaphore forMutualExclusion. available := Semaphore new ]
-  nextPut: x [ access critical: [items addLast: x]. available signal. ^x ]
-  next [ available wait. ^access critical: [items removeFirst] ]
+  init [ items := OrderedCollection new. available := Semaphore new ]
+  nextPut: x [
+    | m |
+    m := self primAtomicMask: true.
+    items addLast: x.
+    self primAtomicMask: m.
+    available signal.
+    ^x
+  ]
+  next [ available wait. ^self takeFirst ]
+  takeFirst [
+    | m x |
+    m := self primAtomicMask: true.
+    x := items removeFirst.
+    self primAtomicMask: m.
+    ^x
+  ]
   "le premier élément, ou nil sans attendre"
-  tryNext [ available tryWait ifFalse: [^nil]. ^access critical: [items removeFirst] ]
-  size [ ^access critical: [items size] ]
+  tryNext [ available tryWait ifFalse: [^nil]. ^self takeFirst ]
+  size [ ^items size ]
   isEmpty [ ^self size = 0 ]
   printOn: aStream [ aStream nextPutAll: 'a SharedQueue('; print: self size; nextPut: $) ]
 ]

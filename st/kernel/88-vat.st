@@ -51,7 +51,7 @@ Object subclass: Vat [
   Vat class >> local [ Local isNil ifTrue: [Local := self new. Local startProcess]. ^Local ]
   "le vat du processus actif : le champ vat du processus (posé pour le processus des tours d'un vat
    léger, hérité par les processus qu'il crée, en lecture seule), sinon le vat de la VM"
-  Vat class >> current [ ^Processor activeProcess vat ifNil: [self local] ]
+  Vat class >> current [ | v | v := Processor activeProcess vat. v == nil ifTrue: [^self local]. ^v ]
   "vat léger : même VM et même tas, sa file de tours et son processus à lui (étape 3 des vats légers)"
   Vat class >> light [ ^self light: nil ]
   "vue par défaut : VatView standard depuis l'hôte ; depuis un vat, tout ce que sa vue exporte (un
@@ -95,12 +95,21 @@ Object subclass: Vat [
     (self propertyAt: #maxTurnBytes) ifNotNil: [:n | [process primAllocBudget: n] on: Error do: [:e | nil]].
     process resume
   ]
+  "un seul gestionnaire pour une suite de tours : une erreur termine son tour (noté), la suite
+   reprend avec un gestionnaire neuf"
   loop [
+    [true] whileTrue: [
+      [self runTurns] on: Error do: [:e |
+        running := false.
+        turns := turns + 1.
+        self noteError: e]]
+  ]
+  runTurns [
     | b |
     [true] whileTrue: [
       b := queue next.
       running := true.
-      [b value] on: Error do: [:e | self noteError: e].
+      b value.
       running := false.
       turns := turns + 1]
   ]
@@ -215,6 +224,7 @@ Object subclass: Vat [
   "un message de plus dans la file ? sinon la promesse est rompue (VatQuotaError)"
   admitMessage: aResolver [
     | m |
+    props == nil ifTrue: [^true].
     m := self maxPending.
     (m isNil or: [queue size < m]) ifTrue: [^true].
     aResolver break: (VatQuotaError new messageText: 'too many pending messages in the vat (' , m printString , ')'; yourself).
@@ -281,7 +291,7 @@ Object subclass: Vat [
     self enqueue: [| ok v |
       ok := true.
       v := [aBlock value] on: Error do: [:e | ok := false. e return: e].
-      src enqueue: [ok ifTrue: [r resolve: (Vat wrap: v from: self to: src)] ifFalse: [r break: v]]].
+      ok ifTrue: [r resolve: (Vat wrap: v from: self to: src)] ifFalse: [r break: v]].
     ^r promise
   ]
   "--- vue (vats légers, étape 4 : vue = spécification de link)
@@ -446,7 +456,9 @@ Object subclass: LightRef [
   displayString [ ^self printString ]
   printNl [ Transcript showCr: self printString ]
   displayNl [ Transcript showCr: self printString ]
-  "envoi depuis le vat appelant : dans un tour du vat propriétaire ; réponse dans un tour de l'appelant"
+  "envoi depuis le vat appelant : dans un tour du vat propriétaire, qui résout aussi la réponse (la
+   valeur passe la frontière dans son tour ; les rappels inscrits sur la promesse tournent dans
+   le vat qui les a inscrits, l'appelant)"
   lightDeliver: selector arguments: args [
     | src dst r wrapped |
     src := Vat current.
@@ -454,11 +466,11 @@ Object subclass: LightRef [
     r := PromiseResolver new.
     dst isDead ifTrue: [r break: VatGone new. ^r promise].
     (dst admitMessage: r) ifFalse: [^r promise].
-    wrapped := args collect: [:a | Vat wrap: a from: src to: dst].
+    wrapped := args isEmpty ifTrue: [args] ifFalse: [args collect: [:a | Vat wrap: a from: src to: dst]].
     dst enqueue: [| ok v |
       ok := true.
       v := [target perform: selector withArguments: wrapped] on: Error do: [:e | ok := false. e return: e].
-      src enqueue: [ok ifTrue: [r resolve: (Vat wrap: v from: dst to: src)] ifFalse: [r break: v]]].
+      ok ifTrue: [r resolve: (Vat wrap: v from: dst to: src)] ifFalse: [r break: v]].
     ^r promise
   ]
   doesNotUnderstand: aMessage [ ^Vat current send: aMessage selector arguments: aMessage arguments to: self ]
@@ -470,17 +482,23 @@ Eval [ LightRef instVarAt: 1 put: nil ]
 Object subclass: PromiseState [
   | state value waiting promise waiters remote |
   PromiseState class >> for: aPromise [ ^self new setPromise: aPromise ]
-  setPromise: p [ promise := p. state := #pending. waiting := OrderedCollection new ]
+  "waiting et waiters (rappels, sémaphores) : créés au premier inscrit. Les sections changements de
+   processus masqués (primAtomicMask:) ne font que des affectations et un add: : sans bloc ni
+   ensure:, elles ne peuvent pas échouer"
+  setPromise: p [ promise := p. state := #pending ]
   state [ ^state ]
   value [ ^value ]
   isPending [ ^state == #pending ]
   "une action à faire à la résolution : aBlock value: self (dans un tour)"
   whenDone: aBlock [
-    | v |
+    | v m pending |
     "le rappel tourne dans le vat qui l'inscrit (la promesse peut être résolue par un autre vat léger)"
     v := Vat current.
-    (Smalltalk withoutInterrupts: [state == #pending ifTrue: [waiting add: v -> aBlock]. state == #pending])
-      ifFalse: [v enqueue: [aBlock value: self]]
+    m := self primAtomicMask: true.
+    pending := state == #pending.
+    pending ifTrue: [waiting == nil ifTrue: [waiting := OrderedCollection new]. waiting add: v -> aBlock].
+    self primAtomicMask: m.
+    pending ifFalse: [v enqueue: [aBlock value: self]]
   ]
   "réponse d'une question lointaine (89-vatlink.st) : {connexion. numéro} tant qu'elle attend"
   remote [ ^remote ]
@@ -498,24 +516,27 @@ Object subclass: PromiseState [
         ifFalse: [r break: st value]]
   ]
   settle: s with: v [
-    | w ws |
-    w := Smalltalk withoutInterrupts: [
-      state == #pending
-        ifTrue: [state := s. value := v. remote := nil. ws := waiters. waiters := nil. w := waiting. waiting := nil. w]
-        ifFalse: [nil]].
-    w isNil ifTrue: [^false].
-    w do: [:a | a key enqueue: [a value value: self]].
-    ws isNil ifFalse: [ws do: [:sem | sem signal]].
+    | w ws m done |
+    m := self primAtomicMask: true.
+    (done := state == #pending) ifTrue: [
+      state := s. value := v. remote := nil. ws := waiters. waiters := nil. w := waiting. waiting := nil].
+    self primAtomicMask: m.
+    done ifFalse: [^false].
+    w == nil ifFalse: [w do: [:a | a key enqueue: [a value value: self]]].
+    ws == nil ifFalse: [ws do: [:sem | sem signal]].
     ^true
   ]
   "sémaphore signalé à la résolution (un par processus qui attend) ; nil si déjà résolue"
   addWaiter [
-    | sem |
+    | sem m |
+    state == #pending ifFalse: [^nil].
     sem := Semaphore new.
-    ^Smalltalk withoutInterrupts: [
-      state == #pending
-        ifTrue: [waiters isNil ifTrue: [waiters := OrderedCollection new]. waiters add: sem. sem]
-        ifFalse: [nil]]
+    m := self primAtomicMask: true.
+    state == #pending
+      ifTrue: [waiters == nil ifTrue: [waiters := OrderedCollection new]. waiters add: sem]
+      ifFalse: [sem := nil].
+    self primAtomicMask: m.
+    ^sem
   ]
 ]
 
@@ -701,10 +722,20 @@ Eval [ Smalltalk onSignal: 7 do: [Vat allocQuotaExceeded] ]
  Transcript, ni fichiers). Limite (étapes suivantes) : les messages ne sont pas encore restreints — une
  classe partagée donne encore sa réflexion (table de symboles par vat : étape 4b)."
 Object subclass: VatView [
-  | entries bindings vat selectors selectorSet |
+  | entries bindings vat selectors selectorSet sharedSelectors |
+  "modèle de la vue standard, construit une fois (VatView resetStandard après un changement de
+   standardNames ou de standardSelectors)"
+  Standard := nil.
   VatView class >> new [ ^self basicNew initView ]
   initView [ entries := OrderedCollection new ]
-  VatView class >> standard [ ^self new shareAll: self standardNames; allowAll: self standardSelectors; yourself ]
+  VatView class >> standard [
+    Standard isNil ifTrue: [Standard := self new shareAll: self standardNames; allowAll: self standardSelectors; yourself].
+    ^Standard copyOpen
+  ]
+  VatView class >> resetStandard [ Standard := nil ]
+  "copie pas encore liée : ses propres noms ; les sélecteurs du modèle, recopiés au premier allow:"
+  copyOpen [ ^self class basicNew setEntries: entries copy selectors: selectors set: selectorSet ]
+  setEntries: e selectors: s set: set [ entries := e. selectors := s. selectorSet := set. sharedSelectors := s notNil ]
   VatView class >> standardNames [
     ^#(#Object #Boolean #True #False #UndefinedObject #Magnitude #Number #Integer #SmallInteger
        #Character #String #Symbol #Collection #SequenceableCollection #ArrayedCollection #Array
@@ -751,7 +782,12 @@ Object subclass: VatView [
     aSymbol isSymbol ifFalse: [^VatError signal: 'a selector must be a Symbol'].
     selectors isNil ifTrue: [selectors := OrderedCollection new. selectorSet := IdentitySet new].
     "par identité (un symbole privé n'est pas le symbole global de même texte), sans parcours"
-    (selectorSet includes: aSymbol) ifFalse: [selectorSet add: aSymbol. selectors add: aSymbol]
+    (selectorSet includes: aSymbol) ifTrue: [^self].
+    sharedSelectors == true ifTrue: [| set |
+      set := IdentitySet new.
+      selectors do: [:s | set add: s].
+      selectors := selectors copy. selectorSet := set. sharedSelectors := false].
+    selectorSet add: aSymbol. selectors add: aSymbol
   ]
   allowAll: aCollection [ aCollection do: [:sel | self allow: sel] ]
   allowedSelectors [ ^selectors isNil ifTrue: [#()] ifFalse: [selectors asArray] ]

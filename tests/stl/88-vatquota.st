@@ -91,6 +91,8 @@ Eval [
   ((sizes first - base) > 800000) printNl.
   "ce que l'hôte garde aussi ne compte pas pour le vat"
   keep := r value: (v evaluate: 'Array new: 100000').
+  "la réponse est tenue dans le tour du vat, qui finit juste après : l'original est encore sur sa pile"
+  v waitIdle.
   (v retainedBytes - base < 900000) printNl.
   (r value: (v evaluate: 'Holder drop. 0')) printNl.
   (v retainedBytes - base < 100000) printNl.

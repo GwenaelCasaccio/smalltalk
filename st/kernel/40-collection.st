@@ -237,10 +237,13 @@ Collection subclass: OrderedCollection [
     ^items at: firstIndex + i - 1 put: v
   ]
   checkIndex: i [ ^self error: 'Index value ' , i printString , ' out of range: only ' , self size printString , ' elements' ]
+  "plus de place à la fin : recopie au début d'un tableau deux fois plus grand, ou de même taille si
+   la moitié suffit (une file, où l'on retire au début, ne grandit pas sans fin)"
   grow [
-    | n |
-    n := Array new: items size * 2.
-    n primReplaceFrom: 1 to: lastIndex - firstIndex + 1 with: items startingAt: firstIndex.
+    | n live |
+    live := lastIndex - firstIndex + 1.
+    n := Array new: (live * 2 <= items size ifTrue: [items size max: 1] ifFalse: [items size * 2]).
+    n primReplaceFrom: 1 to: live with: items startingAt: firstIndex.
     lastIndex := lastIndex - firstIndex + 1.
     firstIndex := 1.
     items := n
@@ -295,6 +298,8 @@ Collection subclass: OrderedCollection [
     x := items at: firstIndex.
     items at: firstIndex put: nil.
     firstIndex := firstIndex + 1.
+    "vide : de nouveau au début du tableau"
+    firstIndex > lastIndex ifTrue: [firstIndex := 1. lastIndex := 0].
     ^x
   ]
   removeLast [
