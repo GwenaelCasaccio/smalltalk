@@ -1,0 +1,30 @@
+//! Entrées trouvées par cargo-fuzz (`fuzz/`, plan du fuzz partie B), une par défaut corrigé :
+//! rejouées ici sur stable, par les mêmes appels que les cibles. Les entrées des cibles exécutées
+//! dans la VM sont dans `tests/sunit/fuzzregressions.st`.
+use std::path::Path;
+
+fn crash(name: &str) -> Vec<u8> {
+    std::fs::read(Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fuzz_crashes").join(name)).unwrap()
+}
+
+/// Image : la longueur d'un segment faisait déborder `at + len` (panique avec les contrôles de
+/// débordement : `cargo test`, cargo-fuzz) ; refusée.
+#[test]
+fn image_with_a_huge_segment_length_is_refused() {
+    let data = crash("image-segment-length.bin");
+    let fp: [u8; 32] = data[8..40].try_into().unwrap();
+    assert!(vm::image::decode_with(&data, &fp, false).is_err());
+}
+
+/// LDBG1 : une fonction dont la ligne de fin précède celle du début faisait déborder
+/// `source_of` (métadonnées forgées, par exemple dans une image).
+#[test]
+fn debug_info_with_an_end_line_before_the_start_does_not_panic() {
+    let c = vm::lang::compile("(define (f x)\n  (* x 2))\n(print (f 3))").unwrap();
+    let mut info = c.debug.clone();
+    let k = info.functions.iter().position(|f| f.name == "f").unwrap();
+    info.functions[k].end_line = 0;
+    let back = vm::lang::debug::DebugInfo::decode(&info.encode()).unwrap();
+    // une seule ligne (sans la correction : débordement, ou tout le reste du fichier en --release)
+    assert_eq!(back.source_of(k).as_deref(), Some("(define (f x)"));
+}

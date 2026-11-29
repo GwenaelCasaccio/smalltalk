@@ -30,3 +30,45 @@ path = "fuzz_targets/interp.rs"
 test = false
 doc = false
 bench = false
+
+[[bin]]
+name = "ldbg"
+path = "fuzz_targets/ldbg.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "image"
+path = "fuzz_targets/image.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "snapshot"
+path = "fuzz_targets/snapshot.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "memfs"
+path = "fuzz_targets/memfs.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "term"
+path = "fuzz_targets/term.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "lisp"
+path = "fuzz_targets/lisp.rs"
+test = false
+doc = false
+bench = false

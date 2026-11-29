@@ -103,7 +103,8 @@ impl DebugInfo {
             .text
             .lines()
             .skip(f.loc.line as usize - 1)
-            .take((f.end_line - f.loc.line + 1) as usize)
+            // métadonnées forgées (image) : fin avant le début → une ligne
+            .take((f.end_line.saturating_sub(f.loc.line) + 1) as usize)
             .collect();
         Some(lines.join("\n"))
     }

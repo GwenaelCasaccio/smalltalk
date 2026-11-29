@@ -207,9 +207,10 @@ pub fn decode<'a>(data: &'a [u8], fp: &[u8; 32]) -> Result<(u64, VmState, Vec<(u
     decode_with(data, fp, true)
 }
 
-/// Comme `decode` ; sans vérifier la somme si `checked` est faux (`encode_with`).
+/// Comme `decode` ; sans vérifier la somme si `checked` est faux (`encode_with` ; fuzz : la somme
+/// n'est pas une signature, une image forgée peut l'avoir juste).
 #[allow(clippy::type_complexity)]
-pub(crate) fn decode_with<'a>(data: &'a [u8], fp: &[u8; 32], checked: bool) -> Result<(u64, VmState, Vec<(u64, &'a [u8])>), String> {
+pub fn decode_with<'a>(data: &'a [u8], fp: &[u8; 32], checked: bool) -> Result<(u64, VmState, Vec<(u64, &'a [u8])>), String> {
     if data.len() < 8 + 32 + 32 || &data[..8] != MAGIC {
         return Err("not an image".into());
     }
@@ -260,7 +261,8 @@ pub(crate) fn decode_with<'a>(data: &'a [u8], fp: &[u8; 32], checked: bool) -> R
         let addr = word(body, at).ok_or("truncated image")?;
         let len = word(body, at + 8).ok_or("truncated image")? as usize;
         at += 16;
-        let bytes = body.get(at..at + len).ok_or("truncated image")?;
+        // longueur forgée : pas de débordement de at + len
+        let bytes = at.checked_add(len).and_then(|e| body.get(at..e)).ok_or("truncated image")?;
         if addr.checked_add(len as u64).is_none_or(|e| e > end) {
             return Err("bad segment".into());
         }
