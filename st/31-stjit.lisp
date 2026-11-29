@@ -194,10 +194,12 @@
               (begin (set! ip-jit (- -2 (int-val j))) (set! ip-code stjit-trap))
               (set! ip-code (+ (oop-at m m-code) 24))))))))
 
-(define (stjit-nonbool! pc sp)
-  (set! ip-pc pc)
+; saut conditionnel du code traduit sur une valeur qui n'est pas un booléen : comme l'interpréteur
+; (must-be-boolean!, 30-interp) ; pc = le saut, sp = pile sans la valeur ; le contexte actif change
+; (retour à run!), et au retour de mustBeBoolean le saut est refait depuis le vrai code
+(define (stjit-nonbool! pc v sp)
   (set! ip-sp sp)
-  (st-fail! "non-boolean receiver"))
+  (must-be-boolean! v pc))
 
 (define (sj! s) (sb-puts! stjit-buf s))
 (define (sjn! n) (sb-int! stjit-buf n))
@@ -428,7 +430,7 @@
            (sj! " (let ((v ") (sj-val! (- d 1)) (sj! ")) (cond ((= v ")
            (sj! (if (= op op-jump-false) "st-false" "st-true")) (sj! ") (set! ip-pc ") (sjn! (sj-addr (+ pc 1)))
            (sj! ")) ((= v ") (sj! (if (= op op-jump-false) "st-true" "st-false")) (sj! ") (set! ip-pc ") (sjn! next)
-           (sj! ")) (else (stjit-nonbool! ") (sjn! next) (sj! " ") (sjn! (+ stjit-base (- d 1)))
+           (sj! ")) (else (stjit-nonbool! ") (sjn! pc) (sj! " v ") (sjn! (+ stjit-base (- d 1)))
            (sj! ") (return 1))) (set! ip-sp ") (sjn! (+ stjit-base (- d 1))) (sj! "))")
            1)
           ((= op op-push-block)

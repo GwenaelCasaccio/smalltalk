@@ -7,6 +7,8 @@ true
 ('self'->a MembraneRef 'côté'->#out 'révoquée'->false )
 #pong
 true
-#VatGone
+#RemoteError
+true
+3
 'erreur fatale'
 true

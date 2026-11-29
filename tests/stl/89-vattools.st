@@ -22,11 +22,14 @@ Eval [
   (s world root ping) wait printNl.
   ((s infoText indexOfSubstring: 'vats : 0 exporté(s) · 1 importé(s) · 0 question(s) en attente') > 0) printNl.
   s forget.
-  "mort d'un conteneur : détail lisible (un ifTrue: sur un entier est fatal dans le runtime)"
+  "un ifTrue: sur un entier est une erreur ordinaire (mustBeBoolean) : la réponse est rompue, le
+   conteneur vit ; mort d'un conteneur (erreur non rattrapée dans un de ses processus) : détail lisible"
   w := VmWorld new.
   ([(w root evaluate: '1 ifTrue: [2]') wait] on: BrokenPromise do: [:e | e reason class name]) printNl.
+  w isAlive printNl.
+  (w root evaluate: '[1 / 0] fork. 3') wait printNl.
+  [w isAlive] whileTrue: [(Delay forMilliseconds: 10) wait].
   w deathReason printNl.
-  ((w deathDetail ifNil: ['']) indexOfSubstring: 'non-boolean') > 0.
-  (((w deathDetail ifNil: ['']) indexOfSubstring: 'non-boolean') > 0) printNl.
+  (((w deathDetail ifNil: ['']) indexOfSubstring: 'division by zero') > 0) printNl.
   Processor timeSlice: slice
 ]

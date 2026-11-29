@@ -90,9 +90,12 @@ sans que le code le voie (même identité ; ordre des messages gardé ; repli pa
 ## Pièges
 
 - **Ne rien envoyer à une `FarRef` ou une `Promise` qu'on croit locale** : `ref -> x`, `ref printOn:`
-  hors de son protocole, `ref ifTrue:` partent vers l'objet lointain (et `ifTrue:` sur une promesse
-  est une erreur fatale du runtime). Dans le code qui manipule des références, tester par
-  `FarRef isFarRef:` / `Promise isPromise:`.
+  hors de son protocole partent vers l'objet lointain. Dans le code qui manipule des références,
+  tester par `FarRef isFarRef:` / `Promise isPromise:`.
+- **`ifTrue:`, `and:`, `whileTrue:`… sur une promesse ou une référence** (compilés en ligne : ce
+  n'est pas un envoi) : erreur ordinaire `NonBooleanReceiver` signalée sur place, avec un message
+  qui dit quoi faire (« non-boolean receiver: a Promise (use then:, …) ») ; dans un tour, elle rompt
+  la promesse de la réponse, le vat continue. Écrire `p then: [:b | b ifTrue: […]]`.
 - **Calculer avec des promesses** : les résultats d'envois lointains sont des promesses ; `0 + p`
   est une erreur (« argument is not a number »). Écrire `p then: [:v | 0 + v]`, ou
   `(Promise all: ps) then: [:vs | …]`.

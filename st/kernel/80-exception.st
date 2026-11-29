@@ -138,6 +138,23 @@ Error subclass: StructureError [ ]
 Error subclass: ModificationForbidden [ description [ ^'cannot modify a read-only object' ] ]
 "méthode refusée par le vérificateur à l'installation ou à l'exécution (22-verify.lisp)"
 Error subclass: InvalidMethod [ description [ ^'invalid method' ] ]
+"saut conditionnel compilé en ligne (ifTrue:, ifFalse:, and:, or:, whileTrue:…) sur une valeur qui
+ n'est pas un booléen (Object>>mustBeBoolean, envoyé par le runtime) : erreur ordinaire, reprenable ;
+ resume: true ou resume: false continue le calcul ; object = la valeur"
+Error subclass: NonBooleanReceiver [
+  | object |
+  NonBooleanReceiver class >> signalOn: anObject named: aString [
+    ^(self new object: anObject) signal: 'non-boolean receiver: ' , aString
+  ]
+  object [ ^object ]
+  object: anObject [ object := anObject ]
+  description [ ^'non-boolean receiver' ]
+  isResumable [ ^true ]
+]
+Object extend [
+  mustBeBoolean [ ^NonBooleanReceiver signalOn: self named: self class name ]
+]
+
 Error subclass: BlockCannotReturn [
   | result context |
   result [ ^result ]

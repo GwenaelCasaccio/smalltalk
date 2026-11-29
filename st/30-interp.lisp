@@ -336,11 +336,19 @@
 (define (op-h-jump-false)
   (let ((target (fetch16!)) (v (pop!)))
     (cond ((= v st-false) (set! ip-pc target))
-          ((!= v st-true) (st-fail! "non-boolean receiver")))))
+          ((!= v st-true) (must-be-boolean! v (- ip-pc 3))))))
 (define (op-h-jump-true)
   (let ((target (fetch16!)) (v (pop!)))
     (cond ((= v st-true) (set! ip-pc target))
-          ((!= v st-false) (st-fail! "non-boolean receiver")))))
+          ((!= v st-false) (must-be-boolean! v (- ip-pc 3))))))
+; saut conditionnel (ifTrue:, and:, whileTrue:… compilés en ligne) sur une valeur qui n'est pas un
+; booléen : `valeur mustBeBoolean` (comme Squeak ; Object>>mustBeBoolean signale NonBooleanReceiver,
+; une erreur ordinaire) ; le saut, à `pc`, est refait avec la valeur rendue
+(define (must-be-boolean! v pc)
+  (set! ip-pc pc)
+  (push! v)
+  (gc-check!)
+  (send! (st-symbol "mustBeBoolean") 0 0))
 (define (op-h-push-block)
   (gc-check!)
   ; le contexte est capturé (outer de la closure) : jamais recyclé

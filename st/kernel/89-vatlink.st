@@ -529,6 +529,7 @@ Object subclass: FarRef [
   farId [ ^farId ]
   class [ <primitive: 21> ]
   identityHash [ <primitive: 97> ]
+  mustBeBoolean [ ^NonBooleanReceiver signalOn: self named: 'a FarRef (a remote object: use then:)' ]
   ~~ x [ ^(self == x) == false ]
   = x [ ^self == x ]
   hash [ ^self identityHash ]

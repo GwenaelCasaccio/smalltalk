@@ -121,6 +121,7 @@ Object subclass: Mock [
   mockState [ ^mockState ]
   class [ <primitive: 21> ]
   identityHash [ <primitive: 97> ]
+  mustBeBoolean [ ^NonBooleanReceiver signalOn: self named: 'a Mock' ]
   ~~ anObject [ ^(self == anObject) == false ]
   doesNotUnderstand: aMessage [
     | inv rec stub |

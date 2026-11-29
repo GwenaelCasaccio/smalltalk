@@ -88,6 +88,7 @@ Object subclass: MembraneRef [
   membraneSide [ ^membraneSide ]
   class [ <primitive: 21> ]
   identityHash [ <primitive: 97> ]
+  mustBeBoolean [ ^NonBooleanReceiver signalOn: self named: 'a MembraneRef' ]
   ~~ x [ ^(self == x) == false ]
   = x [ ^self == x ]
   hash [ ^self identityHash ]
