@@ -49,7 +49,7 @@ rustls = { version = "0.23", default-features = false, features = ["ring", "std"
 ring = { version = "0.17", optional = true }
 rcgen = { version = "0.13", default-features = false, features = ["ring", "pem", "crypto"], optional = true }
 # JIT des instructions de la VM (src/vm/jit.rs) : 0.131 = dernière version pour Rust 1.92
-cranelift-codegen = { version = "0.131.0", optional = true }
+cranelift-codegen = { version = "0.138.0", optional = true }
 cranelift-frontend = { version = "0.131.0", optional = true }
 cranelift-jit = { version = "0.131.0", optional = true }
 cranelift-module = { version = "0.131.0", optional = true }
@@ -58,7 +58,7 @@ cranelift-native = { version = "0.131.0", optional = true }
 [dev-dependencies]
 # tests de portabilité du JIT : les régions compilées aussi pour aarch64 et x86_64, sans les
 # exécuter (tests/jit.rs) ; options limitées aux tests (résolveur 2 : pas dans les binaires)
-cranelift-codegen = { version = "0.131.0", features = ["arm64", "x86"] }
+cranelift-codegen = { version = "0.138.0", features = ["arm64", "x86"] }
 
 # les tests Smalltalk exécutent beaucoup de code dans la VM : sans optimisation ils sont ~20x plus lents
 [profile.test]
