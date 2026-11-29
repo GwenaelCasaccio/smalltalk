@@ -24,7 +24,7 @@ jobs:
     # une nouvelle vulnérabilité ne doit pas bloquer les autres vérifications
     continue-on-error: ${{ matrix.checks == 'advisories' }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: EmbarkStudios/cargo-deny-action@v2
         with:
           command: check ${{ matrix.checks }}
