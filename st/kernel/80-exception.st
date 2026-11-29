@@ -74,14 +74,38 @@ Object subclass: Exception [
   ]
   "sans gestionnaire : l'action par défaut ; une Error dans un processus d'un vat léger (créé par son
    code, hors de ses tours) ne doit pas arrêter toute la VM : elle va au gestionnaire d'erreurs du
-   vat (Vat>>onError:) et seul ce processus se termine"
+   vat (Vat>>onError:) et seul ce processus se termine. De même pour tout autre processus que le
+   principal ([ … ] fork) : débogueur si le bureau tourne, sinon message et pile au Transcript, et
+   seul ce processus se termine ; une erreur du processus principal reste fatale (code de sortie
+   d'un script), et toute erreur non rattrapée d'un conteneur aussi (son hôte en lit la cause :
+   deathReason, deathDetail)"
   noHandler [
     | p |
     p := Processor activeProcess.
     ((self isKindOf: Error) and: [p vat notNil and: [p vat isLight]]) ifTrue: [
       p vat noteError: self.
       ^p terminate].
+    ((self isKindOf: Error) and: [p isMain not and: [p vat isNil and: [self inContainer not]]]) ifTrue: [
+      self reportUnhandledIn: p.
+      ^p terminate].
     ^self defaultAction
+  ]
+  inContainer [ | w | w := Smalltalk at: #VmWorld ifAbsent: [nil]. ^w notNil and: [w isChild] ]
+  "erreur non rattrapée d'un processus qui n'est pas le principal : le débogueur (il ne revient que
+   pour abandonner) ou, sans bureau, le message et la pile au Transcript du processus"
+  reportUnhandledIn: aProcess [
+    | d |
+    d := Smalltalk at: #Debugger ifAbsent: [nil].
+    (d notNil and: [d canDebug]) ifTrue: [d handle: self. ^self].
+    [| t |
+      t := [self messageText] on: Error do: [:x | nil].
+      (t isNil or: [t isEmpty]) ifTrue: [t := self class name asString].
+      Transcript showCr: 'Erreur non rattrapée dans '
+        , (aProcess name isNil ifTrue: [aProcess printString] ifFalse: ['le processus ' , aProcess name]) , ' : ' , t.
+      (self respondsTo: #debugFrames) ifTrue: [
+        self debugFrames do: [:f | Transcript showCr: '  ' , f label , ' ligne ' , f currentLine printString]].
+      Transcript showCr: '  (processus terminé)']
+      on: Error do: [:x | nil]
   ]
   defaultAction [ ^self primError: self messageText ]
 

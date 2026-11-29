@@ -1,0 +1,17 @@
+Erreur non rattrapée dans a Process(#running) : doesNotUnderstand: printN
+  [] dans UndefinedObject>>doit ligne 9
+  BlockClosure>>ensure: ligne 5
+  [] dans UndefinedObject>>doit ligne 9
+  (processus terminé)
+OrderedCollection (1 #avant #deroule 2 3 )
+true
+true
+Erreur non rattrapée dans le processus calcul : division by zero
+  Fraction class>>numerator:denominator: ligne 3
+  Integer>>/ ligne 2
+  [] dans UndefinedObject>>doit ligne 15
+  (processus terminé)
+false
+false
+'fin'
+'doesNotUnderstand: foo'

@@ -55,6 +55,8 @@ BlockClosure extend [
     p := self primNewProcess.
     me vat isNil ifFalse: [me vat noteProcess: p].
     p inheritEnvironmentFrom: me.
+    "le débogueur d'un processus lui est propre (il désigne le processus débogué)"
+    p environment removeKey: #debugger ifAbsent: [nil].
     (p environment at: #interface ifAbsent: [nil]) == true ifTrue: [
       p environment removeKey: #interface.
       p priority: Processor userSchedulingPriority].
