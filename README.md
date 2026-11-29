@@ -403,6 +403,20 @@ Le système entier tourne aussi dans une page web (WebAssembly) : REPL ou bureau
 (démarrage ≈ 0,6 s), fichiers gardés entre deux visites, JIT qui produit du WebAssembly,
 conteneurs dans des Web Workers, réseau par un relais WebSocket.
 
+- **Essayer sans rien installer** : [la page en ligne](https://gwenaelcasaccio.github.io/smalltalk/)
+  (GitHub Pages, déployée par [`pages.yml`](.github/workflows/pages.yml) à chaque version ; « bureau »
+  puis « Démarrer »).
+- **Page, module WASM et image à servir soi-même** :
+  [`vm-web.tar.gz`](https://github.com/GwenaelCasaccio/smalltalk/releases/latest/download/vm-web.tar.gz)
+  de la dernière [version](https://github.com/GwenaelCasaccio/smalltalk/releases/latest) (page,
+  `vm_web.wasm`, image `st.img.gz`, relais `relay.mjs`) : `node relay.mjs`, ou n'importe quel serveur
+  de fichiers (`python3 -m http.server`).
+- **Le code** : [`web/`](web/) (la crate du module et la page, [`web/www/`](web/www/)),
+  [`wasm/`](wasm/) (construction, image, relais, tests sous Node), et dans la VM la feature `native`
+  désactivée ([`src/vm/wasmjit.rs`](src/vm/wasmjit.rs) : JIT qui produit du WebAssembly).
+
+Pour la construire depuis les sources :
+
 ```sh
 ./wasm/build-web.sh && node wasm/relay.mjs     # http://localhost:8000/
 ```
