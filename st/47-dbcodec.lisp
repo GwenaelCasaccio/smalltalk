@@ -61,7 +61,8 @@
           ((= t 2) (set! db-val st-false))
           ((= t 3) (set! db-val (st-int (db-varint!))))
           ((= t 4) (set! db-val (st-int (- -1 (db-varint!)))))
-          ((= t 5) (set! db-val (st-char (db-varint!))))
+          ; caractère : un point de code d'Unicode, sinon la primitive échoue (le code Smalltalk refuse)
+          ((= t 5) (let ((c (db-varint!))) (if (> c 1114111) (set! db-bad 1) (set! db-val (st-char c)))))
           ((= t 6) (set! db-val (db-symbol!)))
           ((= t 10) (set! db-val marker))
           (else (set! db-bad 1)))
@@ -74,7 +75,8 @@
         (begin (set! db-bad 1) st-nil)
         (begin
           (if (= db-sym 0) (set! db-sym (sb-new)))
-          (set-sbuf-len! db-sym 0)
+          ; vidé avec son octet nul final : sinon un symbole vide reprenait le texte du précédent
+          (sb-reset! db-sym)
           (sb-putn! db-sym (+ db-base db-pos) n)
           (set! db-pos (+ db-pos n))
           (st-symbol (sb-str db-sym))))))

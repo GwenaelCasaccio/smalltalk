@@ -134,15 +134,30 @@
              (if (and budgets-on (alloc-over? (+ 24 (* 8 (+ (class-fixed rcv) (int-val k))))))
                  ; budget d'allocation d'un vat léger dépassé : refusée, VatQuotaError signalée
                  (begin (raise quota-vector) 0)
-                 (begin
-                   (gc-ensure! (+ 24 (* 8 (+ (class-fixed rcv) (int-val k)))))
-                   (prim-return! argc (new-sized (arg! argc 0) (int-val (arg! argc 1))))))
+                 (if (new-too-big? (+ 24 (* 8 (+ (class-fixed rcv) (int-val k)))))
+                     ; ne tiendrait pas dans le tas, même après une collecte complète : la primitive
+                     ; échoue (repli : erreur ordinaire), au lieu du tas plein fatal (trap 2)
+                     0
+                     (begin
+                       (gc-ensure! (+ 24 (* 8 (+ (class-fixed rcv) (int-val k)))))
+                       (prim-return! argc (new-sized (arg! argc 0) (int-val (arg! argc 1)))))))
              0)))
       ((= n 50)
        (if (int? (arg! argc 1)) (begin (st-putc (int-val (arg! argc 1))) (prim-return! argc rcv)) 0))
       ((= n 51)
        (if (int? (arg! argc 1)) (begin (put-int (int-val (arg! argc 1))) (prim-return! argc rcv)) 0))
       (else prim-unknown))))
+
+; un objet de `bytes` octets ne tiendrait-il pas dans le tas ? (place libre, sinon après une
+; collecte complète : la prim 41 est un point sûr)
+(define (new-too-big? bytes)
+  ; seulement pour un gros objet (64 Ko et plus) : une petite allocation qui ne tient pas est un vrai
+  ; tas plein, et le calcul de la place libre coûterait à chaque allocation
+  (if (or (< bytes 65536) (<= bytes (gc-free-bytes)))
+      0
+      (begin
+        (gc!)
+        (> bytes (gc-free-bytes)))))
 
 (define (def-prim! c sel nargs n)
   (method-install! c (st-symbol sel) (make-prim-method nargs n (st-symbol sel) c)))

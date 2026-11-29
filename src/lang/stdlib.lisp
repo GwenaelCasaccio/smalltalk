@@ -278,13 +278,16 @@
     b))
 
 ; ajoute les `k` octets de `p`
+; (l'octet nul final est toujours écrit, même pour 0 octet : un tampon dont on a remis la
+; longueur à 0 rend alors le texte vide, pas le précédent)
 (define (sb-putn! b p k)
   (if (> k 0)
       (let ((n (sbuf-len b)))
         (if (>= (+ n k) (sbuf-cap b)) (sb-grow! b k))
         (mem-copy! (+ (sbuf-data b) n) p k)
         (aset! u8 (sbuf-data b) (+ n k) 0)
-        (set-sbuf-len! b (+ n k))))
+        (set-sbuf-len! b (+ n k)))
+      (aset! u8 (sbuf-data b) (sbuf-len b) 0))
   b)
 
 (define (sb-puts! b s) (sb-putn! b s (str-len s)))

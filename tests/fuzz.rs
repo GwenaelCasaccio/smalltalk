@@ -88,6 +88,135 @@ Eval [
     budget: 50_000_000,
 };
 
+const DBCODEC: Target = Target {
+    name: "dbcodec",
+    // décodage d'un enregistrement de la base objet : primitives 219-222 face au code Smalltalk de
+    // référence (slowOnly:) — même objet (même réécriture), mêmes oids référencés, ou une DbError
+    // des deux côtés (même message) ; aucune autre erreur
+    driver: r#"
+Object subclass: FzMix [
+  | a b c cache |
+  FzMix class >> dbTransientFieldNames [ ^#('cache') ]
+  a: x b: y c: z [ a := x. b := y. c := z ]
+]
+Eval [
+  | schema fast slow objs oids refs res samples dict n one fail fresh |
+  schema := DbSchema new.
+  fast := DbCodec on: schema.
+  slow := (DbCodec on: schema) slowOnly: true; yourself.
+  objs := OrderedCollection new. oids := IdentityDictionary new.
+  refs := [:o | oids at: o ifAbsent: [objs add: o. oids at: o put: objs size]].
+  res := [:oid | (oid isInteger and: [oid between: 1 and: objs size]) ifTrue: [objs at: oid] ifFalse: [nil]].
+  dict := Dictionary new. dict at: #k put: 1; at: 'clé' put: #v; at: 3 put: nil.
+  n := FzMix new a: nil b: nil c: nil. n a: n b: n c: n.
+  samples := {{nil. true. false. 0. 239. 240. -1. SmallInteger maxVal. SmallInteger minVal. $a. $€. #sym. #+. FzMix. FzMix class. 'chaîne'. #[1 2 3]. 1.5. 100 factorial. 7 / 3}.
+    FzMix new a: 1 b: 'x' c: #y. 'texte'. #[0 255 7]. dict. (OrderedCollection new add: 1; add: 'deux'; yourself). (1 to: 40) asArray. n}.
+  Fuzz seeds: (samples collect: [:o | slow encode: o refs: refs]).
+  fail := Object new.
+  "table de numéros neuve : les objets déjà numérotés gardent le leur, les autres sont numérotés dans
+   l'ordre où l'écriture les rencontre"
+  fresh := [| d k | d := IdentityDictionary new. k := objs size.
+    objs doWithIndex: [:o :i | d at: o put: i].
+    [:o | d at: o ifAbsent: [k := k + 1. d at: o put: k]]].
+  one := [:codec :in | [codec decode: in resolve: res] on: DbError do: [:e | {fail. e messageText}]].
+  Fuzz run: [:in | | d1 d2 f1 f2 e1 e2 |
+    d1 := one value: fast value: in.
+    d2 := one value: slow value: in.
+    f1 := d1 class == Array and: [d1 size = 2 and: [d1 first == fail]].
+    f2 := d2 class == Array and: [d2 size = 2 and: [d2 first == fail]].
+    (f1 or: [f2])
+      ifTrue: [(f1 and: [f2])
+        ifTrue: [(d1 at: 2) = (d2 at: 2) ifTrue: [nil] ifFalse: ['erreurs différentes : ' , (d1 at: 2) , ' / ' , (d2 at: 2)]]
+        ifFalse: [f1 ifTrue: ['la primitive refuse, le code Smalltalk décode : ' , (d1 at: 2)] ifFalse: ['le code Smalltalk refuse, la primitive décode : ' , (d2 at: 2)]]]
+      ifFalse: [
+        "réécrits avec la même table de numéros neuve (indépendante des entrées précédentes)"
+        e1 := slow encode: d1 refs: fresh value.
+        e2 := slow encode: d2 refs: fresh value.
+        e1 = e2
+          ifFalse: [| diff |
+            diff := 'objets différents'.
+            d1 class == d2 class ifFalse: [diff := diff , ' : classes ' , d1 class name , ' / ' , d2 class name].
+            (d1 class == d2 class and: [d1 basicSize = d2 basicSize]) ifTrue: [
+              (1 to: d1 class allInstVarNames size) do: [:k | (diff size < 30 and: [((d1 instVarAt: k) = (d2 instVarAt: k)) not]) ifTrue: [
+                diff := diff , ' : champ ' , k printString , ' ' , (ToolEval print: (d1 instVarAt: k) max: 60) , ' / ' , (ToolEval print: (d2 instVarAt: k) max: 60)]].
+              (1 to: d1 basicSize) do: [:k | (diff size < 30 and: [((d1 basicAt: k) = (d2 basicAt: k)) not]) ifTrue: [
+                diff := diff , ' : case ' , k printString , ' ' , (ToolEval print: (d1 basicAt: k) max: 60) , ' / ' , (ToolEval print: (d2 basicAt: k) max: 60)]]].
+            diff]
+          ifTrue: [(fast refsIn: in) asArray = (slow refsIn: in) asArray
+            ifTrue: [nil]
+            ifFalse: ['références différentes']]]]
+]
+"#,
+    lisp: &["db-"],
+    dictionary: &[
+        &[0],
+        &[1],
+        &[2],
+        &[3],
+        &[4],
+        &[5],
+        &[6],
+        &[7],
+        &[8],
+        &[9],
+        &[10],
+        &[16],
+        &[255],
+        &[0x80, 0x80, 0x80, 0x80],
+        &[0xff; 9],
+    ],
+    max_len: 512,
+    budget: 50_000_000,
+};
+
+const DBLOG: Target = Target {
+    name: "dblog",
+    // journal de la base objet (segment log-000001, sur MemFs) : la reprise et la relecture des
+    // trames, puis l'ouverture de la base, ne rendent que des données validées ou une DbError
+    driver: r#"
+Eval [
+  | seed log mk db |
+  mk := [:tag | | fr |
+    fr := DbFrame new.
+    fr infos: {DbClassInfo id: 1 className: 'Foo' fieldNames: #('a' 'b') format: 0}.
+    fr addOid: 1 prev: 0 bytes: 'premier ' , tag.
+    fr addOid: 2 prev: 0 bytes: 'second ' , tag.
+    fr meta: 'meta ' , tag.
+    fr].
+  log := DbLog open: '/seed1'.
+  log append: (mk value: 'A'); append: (mk value: 'B').
+  db := ObjectDB openUnshared: '/seed2'.
+  db transaction: [db at: #a put: 3. db at: #b put: (OrderedCollection new add: 'x'; add: #y; yourself)].
+  db transaction: [db at: #a put: 4].
+  db close.
+  Fuzz seeds: {Fs read: '/seed1/log-000001'. Fs read: '/seed2/log-000001'. 'ODBLOG1' , (String with: Character lf)}.
+  Fuzz run: [:in |
+    (Fs exists: '/fz') ifTrue: [rm forever: '/fz'].
+    Fs mkdir: '/fz'.
+    Fs write: '/fz/log-000001' with: in.
+    [| l r |
+     l := DbLog open: '/fz'.
+     l framesDo: [:f | f records do: [:x | l bytesOf: x]].
+     r := ObjectDB read: '/fz'.
+     [r root] on: DbError do: [:e | nil].
+     r close] on: DbError do: [:e | nil].
+    nil]
+]
+"#,
+    lisp: &["db-"],
+    dictionary: &[
+        b"ODBLOG1\n",
+        b"ODBC",
+        &[0, 0, 0, 0],
+        &[0xff, 0xff, 0xff, 0xff],
+        &[0, 0, 0, 32],
+        &[1],
+        &[0x80, 0x80, 0x80],
+    ],
+    max_len: 2048,
+    budget: 200_000_000,
+};
+
 fn image() -> &'static common::StImage {
     st_image(1 << 25, || Some(Box::new(vm::fs::MemFs::new().with_env("HOME", "/home"))))
 }
@@ -292,57 +421,115 @@ fn replay(t: &Target, inputs: Vec<Vec<u8>>) -> Vec<Option<(String, String)>> {
     r
 }
 
-/// Même genre de constat (et même début de message : un autre défaut ne compte pas).
-fn same(f: &Finding, r: &Option<(String, String)>) -> bool {
-    let key = |m: &str| m.chars().take(24).collect::<String>();
-    matches!(r, Some((k, m)) if *k == f.kind && key(m) == key(&f.message))
+/// Nature d'un constat : son genre et le début de son message, sans les données (avant le premier
+/// « : » qui suit le début, une ligne au plus) ; deux constats de même nature sont un même défaut.
+fn key(kind: &str, message: &str) -> String {
+    let line = message.lines().next().unwrap_or("");
+    let head = match line.char_indices().skip(8).find(|&(i, _)| line[i..].starts_with(" : ")) {
+        Some((i, _)) => &line[..i],
+        None => line,
+    };
+    format!("{kind} {}", head.chars().take(60).collect::<String>())
 }
 
-/// Minimisation par lots : à chaque tour, tous les retraits d'un bloc de la taille courante sont
-/// rejoués ; le premier qui garde le constat est retenu ; puis les octets sont mis à 0.
+/// Minimisation pas à pas, dans une seule VM (refaite seulement après une chute) : retraits de blocs
+/// de plus en plus petits, puis octets mis à 0 ; un candidat est retenu s'il garde la même nature
+/// de constat ; au plus `budget` candidats.
+struct Minimizer {
+    target: String,
+    cur: Vec<u8>,
+    chunk: usize,
+    zeroing: bool,
+    pos: usize,
+    cand: Vec<u8>,
+    budget: usize,
+    finished: bool,
+}
+
+impl Minimizer {
+    fn new(f: &Finding) -> Minimizer {
+        let chunk = f.input.len().max(1).next_power_of_two() / 2;
+        Minimizer {
+            target: key(&f.kind, &f.message),
+            cur: f.input.clone(),
+            chunk: chunk.max(1),
+            zeroing: false,
+            pos: 0,
+            cand: Vec::new(),
+            budget: 3000,
+            finished: false,
+        }
+    }
+    /// candidat suivant à partir de cur (pos, chunk), ou None
+    fn propose(&mut self) -> Option<Vec<u8>> {
+        loop {
+            if self.finished || self.budget == 0 {
+                return None;
+            }
+            if !self.zeroing {
+                if self.pos >= self.cur.len() {
+                    if self.chunk <= 1 {
+                        self.zeroing = true;
+                    } else {
+                        self.chunk /= 2;
+                    }
+                    self.pos = 0;
+                    continue;
+                }
+                let mut c = self.cur[..self.pos].to_vec();
+                c.extend_from_slice(&self.cur[(self.pos + self.chunk).min(self.cur.len())..]);
+                self.cand = c;
+            } else {
+                while self.pos < self.cur.len() && self.cur[self.pos] == 0 {
+                    self.pos += 1;
+                }
+                if self.pos >= self.cur.len() {
+                    self.finished = true;
+                    return None;
+                }
+                let mut c = self.cur.clone();
+                c[self.pos] = 0;
+                self.cand = c;
+            }
+            self.budget -= 1;
+            return Some(self.cand.clone());
+        }
+    }
+    fn result(&mut self, r: Option<(String, String)>) {
+        let kept = matches!(&r, Some((k, m)) if key(k, m) == self.target);
+        if kept {
+            // retenu : on repart du même endroit sur l'entrée raccourcie (ou mise à 0)
+            self.cur = std::mem::take(&mut self.cand);
+            if self.zeroing {
+                self.pos += 1;
+            }
+        } else {
+            self.pos += if self.zeroing { 1 } else { self.chunk };
+        }
+    }
+}
+
+impl Feed for Minimizer {
+    fn seed(&mut self, _s: &[u8]) {}
+    fn first(&mut self) -> Option<Vec<u8>> {
+        self.propose()
+    }
+    fn done(&mut self, verdict: &[u8], _map: &[u8]) -> Option<Vec<u8>> {
+        let r = if verdict.is_empty() {
+            None
+        } else {
+            Some(("oracle".to_string(), String::from_utf8_lossy(verdict).into_owned()))
+        };
+        self.result(r);
+        self.propose()
+    }
+    fn crash(&mut self, kind: &str, message: &str) {
+        self.result(Some((kind.to_string(), message.to_string())));
+    }
+}
+
 fn minimize(t: &Target, f: &Finding) -> Vec<u8> {
-    let mut cur = f.input.clone();
-    let mut chunk = cur.len().max(1).next_power_of_two() / 2;
-    let mut rounds = 0;
-    while chunk >= 1 && rounds < 40 {
-        rounds += 1;
-        let cands: Vec<Vec<u8>> = (0..cur.len())
-            .step_by(chunk)
-            .map(|i| {
-                let mut c = cur[..i].to_vec();
-                c.extend_from_slice(&cur[(i + chunk).min(cur.len())..]);
-                c
-            })
-            .collect();
-        if cands.is_empty() {
-            break;
-        }
-        let res = replay(t, cands.clone());
-        match cands.into_iter().zip(res).find(|(_, r)| same(f, r)) {
-            Some((c, _)) => cur = c,
-            None => chunk /= 2,
-        }
-    }
-    // octets mis à 0, un à la fois (chaque tour repart de l'entrée retenue)
-    for _ in 0..16 {
-        let cands: Vec<Vec<u8>> = (0..cur.len())
-            .filter(|&i| cur[i] != 0)
-            .map(|i| {
-                let mut c = cur.clone();
-                c[i] = 0;
-                c
-            })
-            .collect();
-        if cands.is_empty() {
-            break;
-        }
-        let res = replay(t, cands.clone());
-        match cands.into_iter().zip(res).find(|(_, r)| same(f, r)) {
-            Some((c, _)) => cur = c,
-            None => break,
-        }
-    }
-    cur
+    drive(t, Minimizer::new(f)).cur
 }
 
 fn out_dir(t: &Target) -> PathBuf {
@@ -369,8 +556,7 @@ fn campaign(t: &Target, seed: u64, execs: u64, secs: u64) -> (Engine, Vec<(Findi
     let mut seen = HashSet::new();
     let mut out = Vec::new();
     for f in &engine.findings {
-        let key = format!("{} {}", f.kind, f.message.chars().take(24).collect::<String>());
-        if !seen.insert(key) {
+        if !seen.insert(key(&f.kind, &f.message)) {
             continue;
         }
         let small = minimize(t, f);
@@ -409,7 +595,9 @@ fn report(t: &Target, e: &Engine, found: &[(Finding, Vec<u8>)]) -> String {
 fn target_named(n: &str) -> &'static Target {
     match n {
         "wire" => &WIRE,
-        _ => panic!("cible inconnue : {n} (wire)"),
+        "dbcodec" => &DBCODEC,
+        "dblog" => &DBLOG,
+        _ => panic!("cible inconnue : {n} (wire dbcodec dblog)"),
     }
 }
 
@@ -420,6 +608,22 @@ fn wire_smoke() {
     let r = report(&WIRE, &e, &found);
     eprintln!("{r}");
     assert!(e.corpus.len() > 10, "{r}");
+    assert!(found.is_empty(), "{r}");
+}
+
+#[test]
+fn dbcodec_smoke() {
+    let (e, found) = campaign(&DBCODEC, 1, 1000, 600);
+    let r = report(&DBCODEC, &e, &found);
+    eprintln!("{r}");
+    assert!(found.is_empty(), "{r}");
+}
+
+#[test]
+fn dblog_smoke() {
+    let (e, found) = campaign(&DBLOG, 1, 300, 600);
+    let r = report(&DBLOG, &e, &found);
+    eprintln!("{r}");
     assert!(found.is_empty(), "{r}");
 }
 
@@ -439,11 +643,21 @@ fn a_planted_bug_is_found_and_minimized() {
     assert_eq!(found[0].1, b"ld".to_vec(), "{}", report(&t, &e, &found));
 }
 
-/// Longue campagne (`FUZZ_TARGET=wire FUZZ_SECS=300`, `./fuzz/run.sh`).
+/// Longue campagne (`FUZZ_TARGET=wire FUZZ_SECS=300`, `./fuzz/run.sh`) ; ou rejeu d'une entrée
+/// (`FUZZ_REPLAY` = octets en hexadécimal, ou chemin d'un `.bin`).
 #[test]
 fn campaign_from_env() {
     let Ok(name) = std::env::var("FUZZ_TARGET") else { return };
     let t = target_named(&name);
+    if let Ok(r) = std::env::var("FUZZ_REPLAY") {
+        let input = std::fs::read(&r).unwrap_or_else(|_| {
+            (0..r.len() / 2)
+                .map(|i| u8::from_str_radix(&r[2 * i..2 * i + 2], 16).unwrap())
+                .collect()
+        });
+        println!("{:?} → {:?}", input, replay(t, vec![input.clone()]));
+        return;
+    }
     let secs = std::env::var("FUZZ_SECS").ok().and_then(|s| s.parse().ok()).unwrap_or(60);
     let seed = std::env::var("FUZZ_SEED").ok().and_then(|s| s.parse().ok()).unwrap_or(1);
     let execs = std::env::var("FUZZ_EXECS").ok().and_then(|s| s.parse().ok()).unwrap_or(u64::MAX);

@@ -302,10 +302,10 @@ Object subclass: DbSchema [
   ]
   infoAt: id [
     | i |
-    (id <= byId size and: [(i := byId at: id) notNil]) ifTrue: [^i].
+    (id >= 1 and: [id <= byId size and: [(i := byId at: id) notNil]]) ifTrue: [^i].
     ^DbError signal: 'db: unknown class id ' , id printString
   ]
-  includesId: id [ ^id <= byId size and: [(byId at: id) notNil] ]
+  includesId: id [ ^id >= 1 and: [id <= byId size and: [(byId at: id) notNil]] ]
   size [ ^count ]
   infos [ ^(byId select: [:i | i notNil]) asArray ]
   pending [ ^pending asArray ]
@@ -407,6 +407,7 @@ Object subclass: DbCodec [
     self start: aString resolve: resolveBlock.
     info := schema infoAt: self varint.
     k := self varint.
+    k > (limit - pos + 1) ifTrue: [^self fail: 'bad indexed size'].
     c := info liveClassOrNil.
     "un symbole est gelé dès sa création : ses octets sont lus dans une chaîne, puis internés"
     c == Symbol ifTrue: [obj := String new: k. self fill: obj info: info size: k. ^obj asSymbol].
@@ -433,6 +434,7 @@ Object subclass: DbCodec [
     self start: aString resolve: resolveBlock.
     info := schema infoAt: self varint.
     k := self varint.
+    k > (limit - pos + 1) ifTrue: [^self fail: 'bad indexed size'].
     (info isMissing not and: [anObject class == info liveClass and: [anObject basicSize = k]]) ifFalse: [resolve := nil. ^false].
     "les cases absentes de l'enregistrement (champ nouveau ou transitoire) valent nil"
     1 to: anObject instSize do: [:i | anObject instVarAt: i put: nil].
@@ -446,6 +448,7 @@ Object subclass: DbCodec [
     self start: aString resolve: nil.
     info := schema infoAt: self varint.
     k := self varint.
+    k > (limit - pos + 1) ifTrue: [^self fail: 'bad indexed size'].
     ^self newFor: info size: k
   ]
   "remplit un objet créé par instantiate: avec les mêmes octets"
@@ -454,6 +457,7 @@ Object subclass: DbCodec [
     self start: aString resolve: resolveBlock.
     info := schema infoAt: self varint.
     k := self varint.
+    k > (limit - pos + 1) ifTrue: [^self fail: 'bad indexed size'].
     ^self fill: anObject info: info size: k
   ]
   "n° de forme d'un enregistrement"
@@ -466,6 +470,7 @@ Object subclass: DbCodec [
     self start: aString resolve: nil.
     info := schema infoAt: self varint.
     k := self varint.
+    k > (limit - pos + 1) ifTrue: [^self fail: 'bad indexed size'].
     r := self primRefsIn: aString at: pos fields: info fieldNames size size: k format: info format.
     ^r isNil ifTrue: [self refsInSlow: aString] ifFalse: [r]
   ]
@@ -476,11 +481,15 @@ Object subclass: DbCodec [
     self start: aString resolve: [:oid | r add: oid. nil].
     info := schema infoAt: self varint.
     k := self varint.
+    k > (limit - pos + 1) ifTrue: [^self fail: 'bad indexed size'].
     info fieldNames size timesRepeat: [self value].
     info format = 0 ifTrue: [k timesRepeat: [self value]].
     resolve := nil.
     ^r asArray
   ]
+  "taille indexée d'un enregistrement (k > limit - pos + 1 refusé, en ligne aux lectures) : chaque
+   élément prend au moins un octet (octets non fiables : pas d'objet démesuré alloué pour un
+   enregistrement qui ne le contient pas)"
   start: aString resolve: aBlock [ data := aString. pos := 1. limit := aString size. resolve := aBlock ]
   fill: obj info: info size: k [
     | sl f v vals |
@@ -592,7 +601,7 @@ Object subclass: DbCodec [
     t = 2 ifTrue: [^false].
     t = 3 ifTrue: [^self varint].
     t = 4 ifTrue: [^-1 - self varint].
-    t = 5 ifTrue: [^Character value: self varint].
+    t = 5 ifTrue: [| n | n := self varint. n > 16r10FFFF ifTrue: [^self fail: 'bad character']. ^Character value: n].
     t = 6 ifTrue: [^self bytes asSymbol].
     t = 10 ifTrue: [^Dictionary emptyMarker].
     t = 11 ifTrue: [| f | f := Float readFrom: self bytes. f isNil ifTrue: [^self fail: 'invalid float']. ^f].
