@@ -70,6 +70,16 @@ pub enum Out {
     Char(u8),
 }
 
+/// État du mode fuzz (feature `fuzz`).
+#[cfg(feature = "fuzz")]
+struct FuzzState {
+    cov: crate::fuzz::Coverage,
+    next: crate::fuzz::Hook,
+    /// table de couverture des bytecodes dans la mémoire de la VM : (adresse, taille)
+    st_map: Option<(u64, u64)>,
+    mark: u64,
+}
+
 pub struct Vm {
     code: Vec<Instr>,
     mem: Memory,
@@ -92,6 +102,10 @@ pub struct Vm {
     debuggees: std::collections::BTreeMap<u64, Box<dyn Debuggee>>,
     next_debuggee: u64,
     sys_result: Vec<u8>,
+    /// Mode fuzz (feature `fuzz`, `src/fuzz.rs`) : couverture des `ip` et pourvoyeur des entrées
+    /// (op `FUZZ_NEXT`).
+    #[cfg(feature = "fuzz")]
+    fuzz: Option<Box<FuzzState>>,
     /// code de sortie demandé par le programme (op `EXIT_STATUS`), lu par les CLI
     exit_status: Option<u8>,
     poll_count: u32,
@@ -280,6 +294,8 @@ impl Vm {
             debuggees: std::collections::BTreeMap::new(),
             next_debuggee: 1,
             sys_result: Vec::new(),
+            #[cfg(feature = "fuzz")]
+            fuzz: None,
             exit_status: None,
             poll_count: 0,
             if_flag: false,
@@ -415,6 +431,76 @@ impl Vm {
 
     pub fn instructions(&self) -> u64 {
         self.retired + (self.armed - self.countdown)
+    }
+
+    /// Mode fuzz : couverture des `ip` comptés (plages de `cov`) à chaque instruction interprétée
+    /// (couper le JIT), et `next` qui reçoit, à chaque op `FUZZ_NEXT`, le constat de l'entrée finie
+    /// (texte, vide = rien) et sa couverture (celle des `ip` et la table des bytecodes déclarée par
+    /// le programme), et rend l'entrée suivante (None : fin, l'op rend -1) ; ou une entrée de
+    /// départ fournie par le programme (`Event::Seed`, valeur rendue ignorée).
+    #[cfg(feature = "fuzz")]
+    pub fn set_fuzz(&mut self, cov: crate::fuzz::Coverage, next: crate::fuzz::Hook) {
+        self.fuzz = Some(Box::new(FuzzState {
+            cov,
+            next,
+            st_map: None,
+            mark: 0,
+        }));
+    }
+
+    /// op `FUZZ_NEXT` : sans mode fuzz, -ENOSYS.
+    #[cfg(not(feature = "fuzz"))]
+    fn fuzz_next(&mut self, _p1: u64, _l1: u64, _p2: u64, _l2: u64) -> Result<i64, VmError> {
+        Ok(-fs::ENOSYS)
+    }
+
+    #[cfg(feature = "fuzz")]
+    fn fuzz_next(&mut self, p1: u64, l1: u64, p2: u64, l2: u64) -> Result<i64, VmError> {
+        let verdict = self.mem.read_bytes(p1, l1)?;
+        let spec = String::from_utf8_lossy(&self.mem.read_bytes(p2, l2)?).into_owned();
+        let Some(mut f) = self.fuzz.take() else {
+            return Ok(-fs::ENOSYS);
+        };
+        // entrée de départ fournie par le programme
+        if spec == "seed" {
+            (f.next)(crate::fuzz::Event::Seed(&verdict));
+            self.fuzz = Some(f);
+            return Ok(0);
+        }
+        let mut w = spec.split_whitespace().filter_map(|x| x.parse::<u64>().ok());
+        if let (Some(a), Some(n)) = (w.next(), w.next()) {
+            f.st_map = Some((a, n));
+        }
+        // couverture de l'entrée finie : ip du Lisp, puis bytecodes (relus et remis à zéro)
+        let mut map = f.cov.take();
+        if let Some((a, n)) = f.st_map {
+            let st = self.mem.read_bytes(a, n)?;
+            for (i, b) in st.iter().enumerate() {
+                let k = (i * 2654435761) & (crate::fuzz::MAP_SIZE - 1);
+                map[k] = map[k].saturating_add(*b);
+            }
+            self.mem.write_bytes(a, &vec![0; n as usize])?;
+        }
+        let next = (f.next)(crate::fuzz::Event::Done {
+            verdict: &verdict,
+            map: &map,
+        });
+        f.mark = self.instructions();
+        f.cov.take();
+        self.fuzz = Some(f);
+        Ok(match next {
+            Some(d) => {
+                self.sys_result = d;
+                self.sys_result.len() as i64
+            }
+            None => -1,
+        })
+    }
+
+    /// Instructions exécutées depuis la dernière op `FUZZ_NEXT` (boucle sans fin d'une entrée).
+    #[cfg(feature = "fuzz")]
+    pub fn fuzz_instructions(&self) -> u64 {
+        self.fuzz.as_ref().map_or(0, |f| self.instructions() - f.mark)
     }
 
     /// Valeur de `Clock` (µs).
@@ -712,6 +798,10 @@ impl Vm {
             .ok()
             .and_then(|i| self.code.get(i))
             .ok_or(VmError::IpOutOfRange(self.ip))?;
+        #[cfg(feature = "fuzz")]
+        if let Some(f) = self.fuzz.as_mut() {
+            f.cov.hit(self.ip);
+        }
         self.ip += 1;
         match instr {
             Instr::Nop => {}
@@ -1768,6 +1858,7 @@ impl Vm {
             return r;
         }
         match op {
+            fs::FUZZ_NEXT => self.fuzz_next(p1, l1, p2, l2),
             fs::IMAGE_LOAD | fs::IMAGE_SAVE => {
                 let a = String::from_utf8_lossy(&self.mem.read_bytes(p1, l1)?).into_owned();
                 Ok(if op == fs::IMAGE_LOAD {

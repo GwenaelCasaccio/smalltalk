@@ -280,6 +280,11 @@ pub const VM_PRIORITY: u64 = 86;
 /// `0` avec une limite (une VM ne se la donne pas). Aussi `maxvms=N` à la création. Une création
 /// au-delà d'une limite d'un ancêtre : `-EAGAIN`.
 pub const VM_MAXVMS: u64 = 87;
+/// Mode fuzz (feature `fuzz`, `src/fuzz.rs`, traitée par la VM ; sinon -ENOSYS) : `p1` = constat
+/// de l'entrée qui vient d'être traitée (vide : rien à signaler), `p2` = `adresse taille` de la table
+/// de couverture des bytecodes dans la mémoire de la VM (une fois, puis vide) → taille de l'entrée
+/// suivante (lue par `FETCH`), ou -1 (fin de la campagne).
+pub const FUZZ_NEXT: u64 = 88;
 /// Champs de `STAT_ALL` pour `path`, ajoutés à `out` ; statut négatif si `path` n'existe pas.
 fn stat_fields<F: Fs + ?Sized>(fs: &mut F, path: &str, out: &mut Vec<u8>) -> i64 {
     let p = path.as_bytes();

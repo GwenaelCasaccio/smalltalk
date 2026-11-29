@@ -7,6 +7,7 @@ pub mod disasm;
 pub mod error;
 pub mod executor;
 pub mod fs;
+pub mod fuzz;
 pub mod image;
 pub mod instr;
 pub mod lang;

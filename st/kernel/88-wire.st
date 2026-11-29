@@ -143,7 +143,8 @@ Object subclass: WireReader [
     t = 3 ifTrue: [^self zigzag].
     t = 4 ifTrue: [^self bytes: self varint].
     t = 5 ifTrue: [^(self bytes: self varint) asSymbol].
-    t = 7 ifTrue: [^Character value: self varint].
+    "caractère : un point de code d'Unicode (comme la prim 285 : au-delà, WireError)"
+    t = 7 ifTrue: [| n | n := self varint. n > 16r10FFFF ifTrue: [^self fail: 'bad character']. ^Character value: n].
     t = 9 ifTrue: [
       n := self varint.
       n > 64 ifTrue: [^self fail: 'invalid float'].

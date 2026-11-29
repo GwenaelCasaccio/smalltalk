@@ -17,6 +17,8 @@ members = ["web"]
 default = ["native"]
 native = ["dep:memmap2", "dep:libc", "dep:rustls", "dep:ring", "dep:rcgen", "dep:cranelift-codegen",
   "dep:cranelift-frontend", "dep:cranelift-jit", "dep:cranelift-module", "dep:cranelift-native"]
+# couverture de l'interpréteur pour notre fuzzer (src/fuzz.rs, tests/fuzz.rs) : sans elle, aucun coût
+fuzz = []
 
 # binaires : terminal, signaux, vrai système de fichiers
 [[bin]]
@@ -33,6 +35,11 @@ required-features = ["native"]
 name = "st"
 path = "src/bin/st.rs"
 required-features = ["native"]
+
+# notre fuzzer (tests/fuzz.rs) : la couverture de l'interpréteur exige la feature fuzz
+[[test]]
+name = "fuzz"
+required-features = ["native", "fuzz"]
 
 [dependencies]
 memmap2 = { version = "0.9.12", optional = true }
