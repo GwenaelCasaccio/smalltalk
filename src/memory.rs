@@ -101,6 +101,26 @@ impl Memory {
         Ok(())
     }
 
+    /// Met à 0 les cellules `[from, from + n)` (indices de cellules). Seules les pages qui ne sont pas
+    /// déjà à zéro sont écrites : lire une page jamais écrite d'un mmap anonyme la montre par la page
+    /// zéro partagée du noyau, sans la rendre résidente ; un programme qui réserve d'un coup tout son
+    /// tas (`Alloc` du cadre principal) ne touche donc pas toute sa mémoire.
+    pub fn zero_cells(&mut self, from: usize, n: usize) -> Result<(), VmError> {
+        let end = from.checked_add(n).filter(|&e| e <= self.cells).ok_or(VmError::StackOverflow)?;
+        const PAGE: usize = 4096;
+        let (mut a, b) = (from * 8, end * 8);
+        while a < b {
+            // jusqu'à la fin de la page (mmap aligné sur les pages)
+            let e = ((a / PAGE + 1) * PAGE).min(b);
+            let chunk = &mut self.map[a..e];
+            if chunk.iter().any(|&x| x != 0) {
+                chunk.fill(0);
+            }
+            a = e;
+        }
+        Ok(())
+    }
+
     /// Écrit `value` dans `words` mots de 64 bits à partir de l'adresse `addr` (en octets).
     pub fn fill_words(&mut self, addr: u64, words: u64, value: u64) -> Result<(), VmError> {
         let n = usize::try_from(words)
@@ -133,6 +153,23 @@ impl Memory {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn zero_cells_clears_dirty_pages_and_skips_clean_ones() {
+        let mut m = Memory::new(4096).unwrap();
+        // cellules sales de part et d'autre d'une limite de page (512 cellules par page)
+        for a in [3u64, 511, 512, 700, 2000] {
+            m.write(a, 0xdead).unwrap();
+        }
+        m.zero_cells(500, 1000).unwrap();
+        for a in [511u64, 512, 700] {
+            assert_eq!(m.read(a).unwrap(), 0);
+        }
+        // hors de la plage : gardées
+        assert_eq!(m.read(3).unwrap(), 0xdead);
+        assert_eq!(m.read(2000).unwrap(), 0xdead);
+        assert!(m.zero_cells(4000, 200).is_err());
+    }
 
     #[test]
     fn zero_initialized() {

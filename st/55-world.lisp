@@ -60,14 +60,17 @@
   (let ((rcv (arg! argc 0)))
     (cond
       ((= n 210)
-       ; SystemDictionary>>lispMemory → #(octets utilisés octets libres instructions-du-code) : mémoire
+       ; SystemDictionary>>lispMemory → #(octets utilisés octets libres instructions-du-code
+       ; octets-des-listes-libres) : mémoire
        ; Lisp (malloc ; libres = au bout et dans les listes de free) et taille du code de la VM (code ajouté à l'exécution compris : JIT des
        ; méthodes, unités Lisp ; hors du tas Lisp)
        (gc-ensure! 64)
-       (let ((a (array-new 3)))
+       (let ((a (array-new 4)))
          (oop-at-put! a 0 (st-int (- (- heap-ptr (heap-base)) (mfree-total))))
          (oop-at-put! a 1 (st-int (+ (- (heap-end) heap-ptr) (mfree-total))))
          (oop-at-put! a 2 (st-int (dbg-code-size)))
+         ; dont dans les listes de free (déjà touchés : la mémoire réelle les compte)
+         (oop-at-put! a 3 (st-int (mfree-total)))
          (prim-return! argc a)))
       ((= n 211)
        ; World class>>primBootTemplateWanted

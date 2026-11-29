@@ -1033,9 +1033,8 @@ impl Vm {
                     .checked_add(n)
                     .filter(|&e| e <= self.mem.len() as u64)
                     .ok_or(VmError::StackOverflow)?;
-                for a in self.sp..end {
-                    self.mem.write(a, 0)?;
-                }
+                // pages déjà à zéro non écrites (réservation du tas au démarrage : mémoire neuve)
+                self.mem.zero_cells(self.sp as usize, (end - self.sp) as usize)?;
                 self.sp = end;
             }
             Instr::Free(n) => {

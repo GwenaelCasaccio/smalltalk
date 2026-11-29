@@ -119,15 +119,16 @@ SystemDictionary extend [
   "vrai dans un conteneur (World)"
   isInContainer [ <primitive: 209> ^false ]
   "mémoire Lisp (malloc, jamais rendue) : #(octets utilisés octets libres)"
-  lispMemory [ <primitive: 210> ^#(0 0 0) ]
-  "mémoire hors des objets : #lispUsed #lispFree (mémoire Lisp, jamais rendue), #codeInstructions
+  lispMemory [ <primitive: 210> ^#(0 0 0 0) ]
+  "mémoire hors des objets : #lispUsed #lispFree (mémoire Lisp ; #lispFreeLists : la part des libres
+   rendue par free, réutilisable mais déjà touchée), #codeInstructions
    (code de la VM, code ajouté compris), #heapBytes #liveBytes (tas Smalltalk, Smalltalk gcStats)"
   memoryReport [
     | m g d |
     m := self lispMemory.
     g := self gcStats.
     d := Dictionary new.
-    d at: #lispUsed put: (m at: 1); at: #lispFree put: (m at: 2); at: #codeInstructions put: (m at: 3).
+    d at: #lispUsed put: (m at: 1); at: #lispFree put: (m at: 2); at: #codeInstructions put: (m at: 3); at: #lispFreeLists put: (m at: 4).
     d at: #heapBytes put: (g at: #heapBytes ifAbsent: [0]); at: #liveBytes put: (g at: #liveBytes ifAbsent: [0]).
     ^d
   ]
