@@ -376,6 +376,65 @@ Eval [
     budget: 400_000_000,
 };
 
+const OUTLINE: Target = Target {
+    name: "outline",
+    // frontière de confiance du bac à sable des plans : les données qu'un conteneur rend à l'hôte
+    // (graphe du registre de données, par Wire) sont forgées ; l'hôte les décode par son registre et
+    // son crochet (OutlineSandbox build:, fixOutline:) : soit OutlineError, soit un vrai plan — un
+    // arbre (chaque enfant a son nœud pour parent, aucun nœud deux fois), identifiants uniques,
+    // profondeur bornée, plan non fiable ; aucune autre erreur
+    driver: r#"
+Eval [
+  | plans |
+  plans := {'Outline title: ''P'' do: [:o | o section: ''S'' do: [:s | s task: ''T''. s note: ''une note'']. o checklist: ''c'' do: [:c | c item: ''i'' checked: true]]'.
+    'Outline title: ''Q'' do: [:o | o task: ''a''. o code: ''3 + 4'' language: #smalltalk. o link: ''l'' to: ''f.st'']'.
+    'Outline title: ''R'' do: [:o | o section: ''A'' do: [:a | a section: ''B'' do: [:b | b task: ''profond'']]]'}.
+  Fuzz seeds: (plans collect: [:src | Wire slowEncode: (OutlineSandbox encodeOutline: (Outline fromTrustedString: src))]).
+  Fuzz run: [:in | | v o bad seen stack |
+    bad := nil.
+    v := [Wire decode: in] on: WireError do: [:e | #wireRefused].
+    v == #wireRefused ifFalse: [
+      o := [OutlineSandbox build: v] on: OutlineError do: [:e | #refused].
+      o == #refused ifFalse: [
+        (o isKindOf: Outline) ifFalse: [bad := 'pas un plan : ' , o class name].
+        (bad isNil and: [o isTrusted]) ifTrue: [bad := 'plan non fiable rendu fiable'].
+        bad isNil ifTrue: [
+          seen := IdentitySet new.
+          stack := OrderedCollection with: {o. 0}.
+          [bad isNil and: [stack notEmpty]] whileTrue: [| e n |
+            e := stack removeLast. n := e first.
+            (seen includes: n) ifTrue: [bad := 'un nœud deux fois'].
+            seen add: n.
+            (e at: 2) > 40 ifTrue: [bad := 'trop profond'].
+            (bad isNil and: [n hasChildren]) ifTrue: [
+              n children do: [:c | c parent == n ifFalse: [bad := 'parent faux']. stack add: {c. (e at: 2) + 1}]]]]]].
+    bad]
+]
+"#,
+    lisp: &["wd-"],
+    dictionary: &[
+        &[0],
+        &[1],
+        &[2],
+        &[3],
+        &[4],
+        &[5],
+        &[6],
+        &[7],
+        &[8],
+        b"graph",
+        b"obj",
+        b"ref",
+        b"arr",
+        b"Task",
+        b"Section",
+        b"children",
+        b"id",
+    ],
+    max_len: 4096,
+    budget: 400_000_000,
+};
+
 fn image() -> &'static common::StImage {
     st_image(1 << 25, || Some(Box::new(vm::fs::MemFs::new().with_env("HOME", "/home"))))
 }
@@ -758,7 +817,8 @@ fn target_named(n: &str) -> &'static Target {
         "dblog" => &DBLOG,
         "parser" => &PARSER,
         "compiler" => &COMPILER,
-        _ => panic!("cible inconnue : {n} (wire dbcodec dblog parser compiler)"),
+        "outline" => &OUTLINE,
+        _ => panic!("cible inconnue : {n} (wire dbcodec dblog parser compiler outline)"),
     }
 }
 
@@ -800,6 +860,14 @@ fn parser_smoke() {
 fn compiler_smoke() {
     let (e, found) = campaign(&COMPILER, 1, 150, 900);
     let r = report(&COMPILER, &e, &found);
+    eprintln!("{r}");
+    assert!(found.is_empty(), "{r}");
+}
+
+#[test]
+fn outline_smoke() {
+    let (e, found) = campaign(&OUTLINE, 1, 300, 900);
+    let r = report(&OUTLINE, &e, &found);
     eprintln!("{r}");
     assert!(found.is_empty(), "{r}");
 }
