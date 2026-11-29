@@ -12,6 +12,8 @@ publish = false
 # commandes lancées à la racine ne concernent que la crate vm
 [workspace]
 members = ["web"]
+# cargo-fuzz (nightly, plan du fuzz partie B) : crate à part
+exclude = ["fuzz"]
 
 [features]
 default = ["native"]

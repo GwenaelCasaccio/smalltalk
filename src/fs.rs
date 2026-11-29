@@ -952,7 +952,7 @@ fn real_mode(_: &std::fs::Metadata) -> i64 {
     0o644
 }
 
-#[cfg(unix)]
+#[cfg(all(unix, feature = "native"))]
 fn real_owner(m: &std::fs::Metadata) -> String {
     use std::os::unix::fs::MetadataExt;
     // noms retenus : getpwuid_r / getgrgid_r relisent /etc/passwd et /etc/group (ou interrogent un
@@ -969,7 +969,7 @@ fn real_owner(m: &std::fs::Metadata) -> String {
     n
 }
 
-#[cfg(unix)]
+#[cfg(all(unix, feature = "native"))]
 fn real_owner_lookup(m: &std::fs::Metadata) -> String {
     use std::ffi::CStr;
     use std::os::unix::fs::MetadataExt;
@@ -995,7 +995,7 @@ fn real_owner_lookup(m: &std::fs::Metadata) -> String {
     format!("{user} {group}")
 }
 
-#[cfg(not(unix))]
+#[cfg(not(all(unix, feature = "native")))]
 fn real_owner(_: &std::fs::Metadata) -> String {
     "user group".into()
 }
@@ -1010,7 +1010,7 @@ fn real_time() -> (i64, Vec<u8>) {
 }
 
 /// Décalage du fuseau local (secondes) à l'instant `secs`.
-#[cfg(unix)]
+#[cfg(all(unix, feature = "native"))]
 fn local_offset(secs: i64) -> i64 {
     let t = secs as libc::time_t;
     let mut tm: libc::tm = unsafe { std::mem::zeroed() };
@@ -1022,12 +1022,12 @@ fn local_offset(secs: i64) -> i64 {
     off
 }
 
-#[cfg(not(unix))]
+#[cfg(not(all(unix, feature = "native")))]
 fn local_offset(_: i64) -> i64 {
     0
 }
 
-#[cfg(unix)]
+#[cfg(all(unix, feature = "native"))]
 fn real_disk(path: &str) -> (i64, Vec<u8>) {
     let Ok(c) = std::ffi::CString::new(path) else { return err(EINVAL) };
     let mut st: libc::statvfs = unsafe { std::mem::zeroed() };
@@ -1039,7 +1039,7 @@ fn real_disk(path: &str) -> (i64, Vec<u8>) {
     data(format!("{} {}", blocks * frsize, avail * frsize).into_bytes())
 }
 
-#[cfg(not(unix))]
+#[cfg(not(all(unix, feature = "native")))]
 fn real_disk(_: &str) -> (i64, Vec<u8>) {
     err(ENOSYS)
 }

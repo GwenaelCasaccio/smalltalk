@@ -1,0 +1,32 @@
+# cargo-fuzz (libFuzzer, nightly) sur les décodeurs écrits en Rust (plan du fuzz, partie B) ; notre
+# fuzzer pour le code exécuté dans la VM est tests/fuzz.rs (partie A). Hors du workspace : la CI
+# stable n'en dépend pas. Lancer : cargo +nightly fuzz run <cible> (voir docs/fuzz.md).
+[package]
+name = "vm-fuzz"
+version = "0.0.0"
+publish = false
+edition = "2024"
+
+[package.metadata]
+cargo-fuzz = true
+
+[dependencies]
+libfuzzer-sys = "0.4"
+# sans la feature native : mémoire en Vec, MemFs, pas de JIT Cranelift ni de TLS sous les sanitizers
+vm = { path = "..", default-features = false }
+
+[workspace]
+
+[[bin]]
+name = "instr"
+path = "fuzz_targets/instr.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "interp"
+path = "fuzz_targets/interp.rs"
+test = false
+doc = false
+bench = false
