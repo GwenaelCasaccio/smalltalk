@@ -57,7 +57,7 @@ jobs:
           cp -R docs README.md AGENTS.md "dist/$name/"
           tar -C dist -czf "dist/$name.tar.gz" "$name"
           echo "ARCHIVE=dist/$name.tar.gz" >> "$GITHUB_ENV"
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: release-${{ matrix.target }}
           path: ${{ env.ARCHIVE }}
@@ -86,7 +86,7 @@ jobs:
           tar -C dist -czf "dist/$name.tar.gz" "$name"
           # la même sous un nom stable : lien du README (releases/latest/download/vm-web.tar.gz)
           cp "dist/$name.tar.gz" dist/vm-web.tar.gz
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: release-web
           path: dist/*.tar.gz

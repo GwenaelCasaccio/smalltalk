@@ -38,7 +38,7 @@ jobs:
           mkdir -p fuzz/corpus/${{ matrix.target }}
           cd fuzz && cargo fuzz run ${{ matrix.target }} corpus/${{ matrix.target }} -- \
             -max_total_time=${{ github.event.inputs.seconds || '300' }} -max_len=65536 -rss_limit_mb=4096
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: failure()
         with:
           name: cargo-fuzz-${{ matrix.target }}
@@ -59,7 +59,7 @@ jobs:
       - uses: Swatinem/rust-cache@v2
       - name: campagne (graine du jour)
         run: ./fuzz/run.sh ${{ matrix.target }} ${{ github.event.inputs.seconds || '300' }} ${{ github.run_number }}
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: failure()
         with:
           name: fuzz-${{ matrix.target }}
