@@ -9,6 +9,7 @@ Crate `vm` (edition 2024, `publish = false`) ; dépendances : `memmap2`, `libc`,
 - `cargo deny check` ; `cargo check --target wasm32-unknown-unknown --no-default-features` (et clippy) : la bibliothèque sans la feature `native` (job `wasm`).
 - Binaires : `vm` (démo), `lisp`, `st` (`cargo run --release --bin st -- [-i] [--gui] fichiers.st`, `st --help`). **`st` embarque le runtime et le noyau à la compilation** (`build.rs`) : recompiler après un changement d'un `.st` ou d'un `.lisp` du runtime.
 - Page web : `./wasm/build-web.sh`, `node wasm/relay.mjs` ; tests sous Node : voir [journal/wasm.md](docs/journal/wasm.md) et `docs/web.md`.
+- Fuzz (`docs/fuzz.md`) : `./fuzz/run.sh cible [secondes]` (notre fuzzer, formats lus dans la VM : `wire dbcodec dblog parser compiler outline`), `cargo test --release --features fuzz --test fuzz` (courtes campagnes, CI) ; `cd fuzz && cargo +nightly fuzz run <cible>` (cargo-fuzz, décodeurs Rust ; entrées de départ : `cargo test --release --test fuzz_seeds -- --ignored`). Un défaut trouvé devient un test de non-régression : `tests/sunit/fuzzregressions.st` ou `tests/fuzz_regressions.rs`.
 
 ## Où trouver quoi
 | Sujet | Code | Journal / guide |
@@ -25,8 +26,9 @@ Crate `vm` (edition 2024, `publish = false`) ; dépendances : `memmap2`, `libc`,
 | Image, éléments de démarrage | `src/image.rs`, `st/90-boot.lisp` | [compilateur](docs/journal/compilateur.md) |
 | Page web | `web/`, `wasm/` | [wasm](docs/journal/wasm.md), `docs/web.md` |
 | Outillage, CI, publication | `.github/`, `bench/`, `deny.toml` | [outillage](docs/journal/outillage.md) |
+| Fuzz | `src/fuzz.rs`, `tests/fuzz.rs`, `fuzz/`, `st/59-fuzz.lisp`, `st/kernel/99-zfuzz.st` | [fuzz](docs/journal/fuzz.md), `docs/fuzz.md` |
 
-Guides : `docs/bureau.md`, `docs/applications.md`, `docs/types.md`, `docs/tests.md`, `docs/vats.md`, `docs/numbers.md`, `docs/jit.md`, `docs/web.md`. **Quand on ajoute ou change une fonctionnalité** : une entrée dans le fichier du journal du thème (ce qui a été fait, pourquoi, mesures, tests), le guide concerné s'il y en a un ; ici seulement une règle, un piège ou une commande nouvelle.
+Guides : `docs/fuzz.md`, `docs/bureau.md`, `docs/applications.md`, `docs/types.md`, `docs/tests.md`, `docs/vats.md`, `docs/numbers.md`, `docs/jit.md`, `docs/web.md`. **Quand on ajoute ou change une fonctionnalité** : une entrée dans le fichier du journal du thème (ce qui a été fait, pourquoi, mesures, tests), le guide concerné s'il y en a un ; ici seulement une règle, un piège ou une commande nouvelle.
 
 ## Feature `native` et wasm32
 Tout ce qui dépend de l'hôte est derrière la feature `native` (par défaut) : mmap, signaux POSIX, terminal réel, `RealFs`/réseau réel, JIT Cranelift, binaires. Sans elle : mémoire `Vec`, `signal_none.rs`, `MemFs`, JIT WASM (`wasmjit.rs`) ou aucun (`nojit.rs`). Garder la bibliothèque compilable pour `wasm32-unknown-unknown` et `wasm32-wasip1` (sous WASI : pas de fils, une panique arrête tout).
@@ -90,6 +92,7 @@ Tout ce qui dépend de l'hôte est derrière la feature `native` (par défaut) :
 - `ShellTool`, `Debugger`… héritent d'`Application` : ne pas réutiliser ses noms de variables (`process`, `desktop`, `state`…).
 - Un test qui lance une suite contenant sa propre classe se relance sans fin. Un objet capturé par un bloc vivant reste vivant (références faibles : créer objets et actions dans des méthodes à part).
 - Une valeur gardée dans une globale Lisp n'est pas propre à un conteneur : un conteneur est une VM à part (mémoire copiée), les échanges passent par des messages copiés (Wire).
+- **Octets non fiables** (réseau, fichiers, conteneurs, base objet, images) : chaque taille ou nombre lu est borné par ce qui reste à lire (jamais d'objet démesuré alloué, ni de boucle sur une taille forgée) ; une erreur est celle du format (`WireError`, `DbError`, `OutlineError`), jamais une autre `Error` ni un trap ; quand il y a deux implémentations (primitive et code Smalltalk, deux parsers, deux compilateurs), elles doivent s'accorder exactement — c'est ce que vérifie le fuzz. Un tampon réutilisé se vide par `sb-reset!`.
 - Mémoire Lisp (`malloc`) jamais rendue : les unités Lisp (≈ 1 Ko : métadonnées, chaînes) la consomment ; le code ajouté à la VM ne fait que grandir (surtout des traductions vivantes du JIT des méthodes, qui convergent ; une redéfinition d'une méthode chaude ou d'une fonction Lisp laisse l'ancien code derrière un saut). Mesurer par `Smalltalk memoryReport` et `bench/realtime/session.st` ; `tests/sunit/lispmemory.st` échoue si une opération se met à consommer. Les harnais en donnent 128 à 256 Mo. Voir [journal/memoire.md](docs/journal/memoire.md).
 
 ## CI et publication

@@ -44,6 +44,8 @@ jobs:
       - uses: Swatinem/rust-cache@v2
       - name: clippy (aucun avertissement)
         run: cargo clippy --all-targets -- -D warnings
+      - name: clippy avec la feature fuzz (tests/fuzz.rs, couverture de l'interpréteur)
+        run: cargo clippy --all-targets --features fuzz -- -D warnings
 
   wasm:
     name: wasm32 (sans la feature native)
@@ -158,3 +160,14 @@ jobs:
       - uses: Swatinem/rust-cache@v2
       - name: comparaison à bench/baseline.txt (seuil 3 %)
         run: ./bench/check.sh
+
+  fuzz:
+    name: Fuzz (courtes campagnes, déterministes)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: notre fuzzer, chaque cible exécutée dans la VM (graine fixe ; docs/fuzz.md)
+        run: cargo test --release --features fuzz --test fuzz

@@ -1,0 +1,66 @@
+# Campagnes de fuzz plus longues (plan du fuzz, docs/fuzz.md) : chaque semaine et à la demande.
+# cargo-fuzz (nightly) sur les décodeurs Rust, notre fuzzer (stable) sur les formats lus dans la
+# VM ; un constat n'échoue pas le dépôt (continue-on-error) mais ses entrées sont gardées en
+# artefacts (à rejouer, minimiser, puis à ajouter aux tests de non-régression).
+name: Fuzz
+
+on:
+  schedule:
+    - cron: "0 4 * * 0"
+  workflow_dispatch:
+    inputs:
+      seconds:
+        description: "durée par cible (secondes)"
+        default: "300"
+
+jobs:
+  cargo-fuzz:
+    name: cargo-fuzz ${{ matrix.target }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    continue-on-error: true
+    strategy:
+      fail-fast: false
+      matrix:
+        target: [instr, interp, ldbg, image, snapshot, memfs, term, lisp]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@nightly
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: fuzz
+      - name: cargo-fuzz
+        run: cargo install cargo-fuzz --locked
+      - name: entrées de départ (produites par le vrai code)
+        run: cargo test --release --test fuzz_seeds -- --ignored
+      - name: campagne
+        run: |
+          mkdir -p fuzz/corpus/${{ matrix.target }}
+          cd fuzz && cargo fuzz run ${{ matrix.target }} corpus/${{ matrix.target }} -- \
+            -max_total_time=${{ github.event.inputs.seconds || '300' }} -max_len=65536 -rss_limit_mb=4096
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: cargo-fuzz-${{ matrix.target }}
+          path: fuzz/artifacts/
+
+  ours:
+    name: notre fuzzer ${{ matrix.target }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    continue-on-error: true
+    strategy:
+      fail-fast: false
+      matrix:
+        target: [wire, dbcodec, dblog, parser, compiler, outline]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: campagne (graine du jour)
+        run: ./fuzz/run.sh ${{ matrix.target }} ${{ github.event.inputs.seconds || '300' }} ${{ github.run_number }}
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: fuzz-${{ matrix.target }}
+          path: target/tmp/fuzz/

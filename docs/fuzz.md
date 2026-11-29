@@ -1,0 +1,98 @@
+# Fuzz
+
+Deux outils, selon l'endroit où les octets non fiables sont lus :
+
+- **Notre fuzzer** (`src/fuzz.rs`, `tests/fuzz.rs`, chaîne stable) pour les formats lus par du code
+  exécuté dans la VM : Wire, la base objet, le parser et le compilateur Smalltalk, les données que le
+  bac à sable des plans rend à l'hôte. Sa couverture est celle du code Lisp parcouru par
+  l'interpréteur (adresses des instructions) et des bytecodes Smalltalk exécutés. libFuzzer, lui, ne
+  verrait que les branches de l'interpréteur Rust, les mêmes pour tout le code Lisp.
+- **cargo-fuzz** (libFuzzer, nightly, crate `fuzz/` à part) pour les décodeurs écrits en Rust : les
+  instructions, l'interpréteur, les métadonnées LDBG1, l'image STIMAGE2, les instantanés, les
+  fichiers de la page, le terminal et le compilateur Lisp.
+
+L'historique (ce que chaque cible a trouvé, et les corrections) est dans
+[journal/fuzz.md](journal/fuzz.md).
+
+## Lancer
+
+Notre fuzzer :
+
+```sh
+./fuzz/run.sh wire 300          # cible, secondes, [graine]
+cargo test --release --features fuzz --test fuzz      # courtes campagnes de toutes les cibles (CI)
+FUZZ_TARGET=dbcodec FUZZ_REPLAY=06060705 cargo test --release --features fuzz --test fuzz campaign_from_env -- --nocapture
+```
+
+Les cibles sont `wire`, `dbcodec`, `dblog`, `parser`, `compiler` et `outline`. Une campagne affiche
+le nombre d'exécutions, de transitions vues, d'entrées gardées et de constats. Chaque constat est
+minimisé et écrit dans `target/tmp/fuzz/<cible>/constat-N.{bin,txt}`. `FUZZ_REPLAY` rejoue une
+entrée : des octets en hexadécimal, ou le chemin d'un `.bin`.
+
+cargo-fuzz (une fois : `rustup toolchain install nightly`, `cargo install cargo-fuzz`) :
+
+```sh
+cargo test --release --test fuzz_seeds -- --ignored   # entrées de départ dans fuzz/corpus/
+cd fuzz
+cargo +nightly fuzz list
+cargo +nightly fuzz run image corpus/image -- -max_total_time=300 -max_len=65536
+cargo +nightly fuzz run image artifacts/image/crash-…         # rejouer un crash
+cargo +nightly fuzz tmin image artifacts/image/crash-…        # le minimiser
+```
+
+En CI, le job `fuzz` de `ci.yml` fait les courtes campagnes de notre fuzzer (déterministes, graine
+fixe). Le workflow `fuzz.yml`, chaque semaine ou à la demande, fait cinq minutes par cible avec les
+deux outils ; un constat y est gardé en artefact sans faire échouer le dépôt.
+
+## Lire un constat
+
+Notre fuzzer distingue cinq sortes de constats :
+- `oracle` : la cible a rendu un texte, par exemple deux implémentations qui ne s'accordent pas.
+- `erreur …` : une `Error` que la cible ne rattrape pas.
+- `vm` : une erreur fatale de la VM, un trap, avec la fin de son texte.
+- `panique` : une panique Rust.
+- `boucle` : le budget d'instructions de l'entrée est dépassé.
+
+Deux constats de même nature (même sorte, même début de message avant les données) sont un même
+défaut : un seul est minimisé.
+
+Pour corriger, rejouer l'entrée seule (`FUZZ_REPLAY`). Si elle passe seule, le défaut dépend de
+l'histoire : un tampon réutilisé, une collecte, un état laissé par les entrées précédentes. Il faut
+alors rendre le message de la cible plus précis, par exemple la première case qui diffère, puis
+relancer la même campagne. Une campagne est rejouable : même graine, même suite d'entrées.
+
+Chaque défaut corrigé devient un test de non-régression ordinaire, sur stable :
+`tests/sunit/fuzzregressions.st` pour les formats lus dans la VM, `tests/fuzz_regressions.rs` (avec
+`tests/fuzz_crashes/`) pour les décodeurs Rust. Le test doit échouer sans la correction.
+
+## Ajouter une cible
+
+**Notre fuzzer** : une `Target` dans `tests/fuzz.rs`, avec :
+- `driver` : du texte Smalltalk chargé après le noyau, qui définit ses classes d'aide, donne ses
+  entrées de départ (`Fuzz seeds: {…}`, encodées par le vrai code) et lance
+  `Fuzz run: [:in | … nil ou texte du constat]` ;
+- `lisp` : les préfixes des fonctions Lisp dont la couverture compte ;
+- un dictionnaire (magies, opcodes, mots-clés), la taille maximale d'une entrée, le budget
+  d'instructions ;
+- son nom dans `target_named`, et un test `*_smoke`.
+
+Le bon oracle compare deux implémentations du même format quand il y en a deux : primitive et code
+Smalltalk de référence, parser du runtime et `StParser`, les deux compilateurs. Sinon, il vérifie
+une propriété : une valeur décodée se réécrit à l'identique, une erreur est toujours celle du format
+(`WireError`, `DbError`, `OutlineError`).
+
+**cargo-fuzz** : un fichier `fuzz/fuzz_targets/<nom>.rs` et son `[[bin]]` dans `fuzz/Cargo.toml`,
+et ses entrées de départ dans `tests/fuzz_seeds.rs`.
+
+## Pièges
+
+- Une cible ne doit pas tomber avant sa première entrée : le harnais s'arrête alors. Vérifier le
+  texte du pilote avec la CLI d'abord, sans fichiers.
+- Dans un pilote, un `^` dans le bloc de la cible quitte tout le do-it, et la campagne avec. Il faut
+  tester et rendre `nil`.
+- Réécrire deux objets avec un bloc qui numérote au fil de l'eau rend leurs écritures différentes.
+  Il faut une table de numéros neuve, la même pour les deux.
+- Les caractères au-delà de 255 ne sont pas uniques : les comparer par `=`.
+- Une boucle sans fin est un constat (`boucle`), pas un blocage : chaque entrée a son budget.
+- cargo-fuzz utilise la bibliothèque sans la feature `native` (mémoire en `Vec`, MemFs) : les
+  décodeurs y sont les mêmes, sans Cranelift ni TLS sous les sanitizers.

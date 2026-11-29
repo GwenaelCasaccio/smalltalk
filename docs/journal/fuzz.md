@@ -51,3 +51,10 @@ Plan : A, notre fuzzer pour les formats lus par du code exécuté dans la VM (co
 ## A4 : bac à sable des plans
 - Cible `outline` : la frontière de confiance du bac à sable — les données qu'un conteneur rend à l'hôte (graphe du registre de données, par Wire) sont forgées ; l'hôte les décode par son registre et son crochet (`OutlineSandbox build:`, `fixOutline:`) : soit `OutlineError`, soit un vrai plan (arbre : chaque enfant a son nœud pour parent, aucun nœud deux fois ; profondeur bornée ; plan non fiable) ; aucune autre erreur. Plus rapide qu'un conteneur par entrée, et c'est là que des octets non fiables arrivent dans l'hôte (le code du plan, lui, tourne dans le conteneur scellé). Entrées de départ : trois plans écrits en DSL, encodés par `encodeOutline:` et Wire.
 - Campagne de 3 min : 15 541 exécutions, 4 122 transitions, aucun constat.
+
+## C : intégration
+- C1 (non-régression) au fil de l'eau : `tests/sunit/fuzzregressions.st` (formats lus dans la VM) et `tests/fuzz_regressions.rs` + `tests/fuzz_crashes/` (décodeurs Rust), chaque test vérifié en échec sans sa correction.
+- C2, CI : job `fuzz` de `ci.yml` (courtes campagnes de notre fuzzer, graine fixe, ≈ 20 s), clippy aussi avec la feature `fuzz` ; workflow `fuzz.yml` (chaque dimanche et à la demande : cargo-fuzz sur nightly, 5 min par cible, et notre fuzzer, 5 min par cible avec la graine du lancement ; `continue-on-error`, constats en artefacts).
+- C3 : guide `docs/fuzz.md` (lancer, lire un constat, ajouter une cible, pièges), README, `AGENTS.md` (commandes, règle des octets non fiables).
+
+**Le plan du fuzz est terminé** (A0-A4, B0-B4, C). Défauts trouvés et corrigés : 10 (Wire : caractère hors d'Unicode ; base objet : forme 0, taille indexée démesurée, caractère, symbole vide d'une primitive, `basicNew:` démesuré fatal ; parser du runtime : pragma à tableau littéral ; LDBG1 : `source_of` ; image : longueur de segment), plus trois défauts du harnais lui-même.
