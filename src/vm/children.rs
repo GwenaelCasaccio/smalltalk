@@ -303,8 +303,10 @@ pub(crate) struct Tick {
     pub(crate) executed: u64,
 }
 
-/// Morceaux recopiés d'un coup ; un morceau tout à zéro n'est pas écrit (pages jamais touchées).
-const COPY_CHUNK: usize = 1 << 16;
+/// Morceaux recopiés d'un coup : une page ; une page toute à zéro n'est pas écrite (elle reste
+/// la page zéro du noyau chez l'enfant, sans être résidente). Des morceaux plus gros écrivaient
+/// toutes les pages à zéro d'un morceau qui avait un seul octet non nul.
+const COPY_CHUNK: usize = 4096;
 
 /// Message de mort d'un enfant : l'erreur de la VM, puis la fin de son texte (sans terminal, ce
 /// qu'il a écrit est gardé : le runtime y met le message et la pile d'une erreur fatale), lisible
@@ -355,7 +357,8 @@ fn clone_vm(src: &Vm, zones: &[(u64, u64)], at_sys: bool) -> Option<Box<Vm>> {
     for &(s, e) in zones {
         let mut p = s;
         while p < e {
-            let n = (e - p).min(COPY_CHUNK as u64);
+            // jusqu'à la fin de la page (une zone ne commence pas forcément au début d'une page)
+            let n = (e - p).min(COPY_CHUNK as u64 - p % COPY_CHUNK as u64);
             let bytes = src.mem.bytes(p, n).ok()?;
             if bytes.iter().any(|&b| b != 0) {
                 child.mem.write_bytes(p, bytes).ok()?;

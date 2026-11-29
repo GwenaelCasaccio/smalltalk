@@ -2126,6 +2126,21 @@ impl Drop for Vm {
             }
             signal::detach();
         }
+        // la mémoire de Rust d'une VM détruite (code, métadonnées, JIT : plusieurs Mo par conteneur)
+        // rendue au système : glibc garde sinon les blocs libérés dans ses arènes (le seuil de mmap
+        // grandit après chaque gros bloc rendu)
+        // (seulement pour une grosse VM : les petites des tests sont détruites par milliers)
+        #[cfg(all(feature = "native", target_os = "linux", target_env = "gnu"))]
+        if self.code.len() > 1 << 16 {
+            drop(std::mem::take(&mut self.code));
+            drop(std::mem::take(&mut self.debug_info));
+            drop(self.jit.take());
+            drop(self.code_service.take());
+            // SAFETY: malloc_trim n'a pas de précondition ; il ne fait que rendre des pages libres
+            unsafe {
+                libc::malloc_trim(0);
+            }
+        }
     }
 }
 
