@@ -24,7 +24,7 @@ jobs:
       matrix:
         target: [instr, interp, ldbg, image, snapshot, memfs, term, lisp]
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@nightly
       - uses: Swatinem/rust-cache@v2
         with:
@@ -54,7 +54,7 @@ jobs:
       matrix:
         target: [wire, dbcodec, dblog, parser, compiler, outline]
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
       - name: campagne (graine du jour)
