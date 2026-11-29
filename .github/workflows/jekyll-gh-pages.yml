@@ -1,0 +1,53 @@
+# Page web (WASM) sur GitHub Pages : la VM, le bureau et l'image, à essayer sans rien installer.
+# À chaque étiquette v* et à la demande. Il faut d'abord activer Pages pour le dépôt (Settings →
+# Pages → Source : GitHub Actions). Sans relais WebSocket, le réseau de la VM n'est pas disponible
+# (docs/web.md).
+name: pages
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: Page web (wasm)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-wasip1
+      - uses: Swatinem/rust-cache@v2
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: build
+        run: ./wasm/build-web.sh && node wasm/web-smoke.mjs web/www/vm_web.wasm web/www/st.img && node wasm/worker-smoke.mjs web/www/vm_web.wasm web/www/st.img
+      - name: site
+        run: |
+          mkdir -p site
+          cp web/www/*.html web/www/*.js web/www/vm_web.wasm web/www/st.img.gz site/
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: site
+
+  deploy:
+    name: Déploiement
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4
