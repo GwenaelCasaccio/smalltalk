@@ -291,12 +291,32 @@ TextCollector extend [
     env at: #transcript put: aStream.
     ^aBlock ensure: [env at: #transcript put: old]
   ]
-  "capture la sortie de aBlock et la renvoie"
+  "capture la sortie de aBlock et la renvoie. Un processus créé pendant la capture en hérite : il
+   y écrit tant qu'elle est ouverte (son créateur l'attend dedans), puis, une fois close, là où
+   l'on écrivait avant elle (personne ne la lit plus : Workspace, [ … ] fork)"
   capture: aBlock [
-    | s |
-    s := WriteStream on: (String new: 64).
-    self redirectTo: s during: aBlock.
-    ^s contents
+    | c |
+    c := TranscriptCapture outer: self redirect.
+    [self redirectTo: c during: aBlock] ensure: [c close].
+    ^c contents
   ]
   isRedirected [ ^self redirect notNil ]
+]
+
+"flux d'une capture du Transcript (TextCollector>>capture:) : la sortie va dans le tampon tant que
+ la capture est ouverte, ensuite dans la sortie d'avant elle (outer : un flux, ou nil pour le
+ terminal), pour les processus créés pendant la capture qui écrivent encore"
+Object subclass: TranscriptCapture [
+  | buffer outer open |
+  TranscriptCapture class >> outer: aStream [ ^self new setOuter: aStream ]
+  setOuter: aStream [ buffer := WriteStream on: (String new: 64). outer := aStream. open := true ]
+  contents [ ^buffer contents ]
+  close [ open := false ]
+  isOpen [ ^open ]
+  nextPutAll: aString [
+    open ifTrue: [^buffer nextPutAll: aString].
+    outer isNil ifTrue: [^Transcript primPutString: aString].
+    ^outer nextPutAll: aString
+  ]
+  nextPut: aCharacter [ ^self nextPutAll: (String with: aCharacter) ]
 ]

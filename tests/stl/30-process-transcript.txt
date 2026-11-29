@@ -1,0 +1,13 @@
+du processus forké
+'dans la capture
+'
+'interne
+'
+'externe
+'
+'vers w
+'
+'hérité
+'
+'enfant'
+('1' '101' '2' '102' '3' '103' )
