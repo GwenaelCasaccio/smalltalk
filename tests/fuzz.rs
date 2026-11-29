@@ -217,6 +217,165 @@ Eval [
     budget: 200_000_000,
 };
 
+const PARSER: Target = Target {
+    name: "parser",
+    // parser Smalltalk : celui du runtime (Lisp, oracle) et StParser (Smalltalk) donnent le même
+    // arbre (lignes et sources comprises) ou la même erreur, pour un programme, une méthode et un
+    // do-it
+    driver: r#"
+Eval [
+  | nl |
+  nl := String with: (Character value: 10).
+  Fuzz seeds: {'x := 3 + 4. y foo; bar: 1; + 2'. 'a := b := c foo'. '^ 3 + 4'.
+    'Object subclass: Foo [ | a b | foo [ ^a ] + x [ ^x ] Foo class >> new [ ^super new ] X := 3. <comment: ''x''> ]'.
+    'Eval [ | t | t := #(1 -1 a: b:c: true #(x) #[1 2] - -2 foo:bar: baz). ^t ]'.
+    'x ==> foo: 1 ==> bar; baz'. 'Foo extend [ bar: x baz: y [ <primitive: 12> | q | ^{x. y} ] ]'.
+    'a := [:x :y | | z | z := x. y]. [] value. [:x | ] value: 1'.
+    'Object subclass: Bar [', nl, '    foo [', nl, '        ^1', nl, '    ]', nl, ']'.
+    'foo: a bar: b', nl, '    "commentaire"', nl, '    | t |', nl, '    t := a.', nl, '    ^t'.
+    '#(1.5 -2.25e3 16rFF 2r101 $a #sym #+ ''s'' #(()) {}) printNl'. '[:x | ^x] value: 3'. 'x := 1e30 + 100 factorial'.
+    '1 + '. '[:x x]'. '#(1 2'. '''abc'. 'Object subclass: #Foo [ ]'}.
+  Fuzz run: [:in | | bad |
+    bad := nil.
+    #(0 1 2) do: [:k | bad isNil ifTrue: [
+      (StParser dump: in kind: k flags: 3) = (StParser lispDump: in kind: k flags: 3)
+        ifFalse: [bad := 'arbres différents (' , (#('programme' 'méthode' 'do-it') at: k + 1) , ')']]].
+    bad]
+]
+"#,
+    lisp: &["lx-", "parse-", "pe-", "perr", "mk", "source-slice", "next-token", "dump"],
+    dictionary: &[
+        b":=",
+        b"^",
+        b"[",
+        b"]",
+        b"(",
+        b")",
+        b"{",
+        b"}",
+        b"#(",
+        b"#[",
+        b"$",
+        b"'",
+        b"\"",
+        b" subclass: ",
+        b" extend [",
+        b" class >> ",
+        b"Eval [",
+        b"<primitive: 1>",
+        b"==>",
+        b";",
+        b".",
+        b"|",
+        b":x ",
+        b"16r",
+        b"e-",
+        b"\n",
+        b"!",
+    ],
+    max_len: 1024,
+    budget: 400_000_000,
+};
+
+const COMPILER: Target = Target {
+    name: "compiler",
+    // compilation d'une méthode : le compilateur du runtime (oracle) et StCompiler donnent la même
+    // CompiledMethod (bytecodes, littéraux, blocs, pile, lignes, noms des cases, primitive) ou la
+    // même erreur (message et ligne), dans une sous-classe à variables d'instance et de classe
+    driver: r#"
+Object subclass: FzCell [
+  | a b |
+  a [ ^a ]
+  a: x [ a := x ]
+]
+FzCell subclass: FzSub [
+  | c |
+  X := 10.
+]
+Object subclass: FzCheck [
+  FzCheck class >> lit: a same: b [
+    (a isKindOf: CompiledMethod) ifTrue: [^(b isKindOf: CompiledMethod) and: [(self method: a diff: b) isNil]].
+    (a isString and: [a isSymbol not]) ifTrue: [^b isString and: [b isSymbol not and: [a = b]]].
+    a class == Array ifTrue: [^b class == Array and: [a size = b size and: [(1 to: a size) allSatisfy: [:i | self lit: (a at: i) same: (b at: i)]]]].
+    a class == ByteArray ifTrue: [^b class == ByteArray and: [a = b]].
+    (a isNumber and: [b isNumber]) ifTrue: [^a class == b class and: [a = b or: [a isFloat and: [a isNaN and: [b isNaN]]]]].
+    ^a == b
+  ]
+  FzCheck class >> method: a diff: b [
+    | fields x y |
+    fields := #(1 2 3 5 6 7 8 9 10 11).
+    1 to: fields size do: [:k | | i |
+      i := fields at: k.
+      x := a instVarAt: i. y := b instVarAt: i.
+      x = y ifFalse: [^'champ ' , i printString , ' : ' , x printString , ' / ' , y printString]].
+    (a instVarAt: 4) size = (b instVarAt: 4) size ifFalse: [^'nombre de littéraux'].
+    1 to: (a instVarAt: 4) size do: [:i |
+      (self lit: ((a instVarAt: 4) at: i) same: ((b instVarAt: 4) at: i)) ifFalse: [^'littéral ' , i printString]].
+    ^nil
+  ]
+  FzCheck class >> check: src in: c [
+    | l s d |
+    l := StCompiler primLispCompile: src in: c.
+    s := StCompiler compile: src in: c install: false.
+    (l isKindOf: CompiledMethod) ifTrue: [
+      s isCompileError ifTrue: [^'le runtime compile, StCompiler refuse : ' , s messageText].
+      d := self method: l diff: s.
+      ^d isNil ifTrue: [nil] ifFalse: ['méthodes différentes : ' , d]].
+    s isCompileError ifFalse: [^'StCompiler compile, le runtime refuse : ' , (l at: 2) printString].
+    (s line = (l at: 1) and: [s messageText = (l at: 2)]) ifTrue: [^nil].
+    ^'erreurs différentes : ' , {s line. s messageText} printString , ' / ' , l printString
+  ]
+]
+Eval [
+  | nl |
+  nl := String with: (Character value: 10).
+  Fuzz seeds: {'foo [ ^self ]'. 'foo: x [ a := x ]'. 'foo: x bar: y [ | t u | t := x + y * 2. u := t - 1. ^{t. u. x == y. x ~= y} ]'.
+    'foo [ ^#(1 -2 $a #b c: #(d) #[1 2] nil true ''s'') , #(1) ]'. 'foo [ ^X + c + b ]'.
+    'foo [ ^[:x | x > 1 ifTrue: [x] ifFalse: [nil]] value: a ]'. 'foo [ 1 to: 10 do: [:i | a := i]. ^a ]'.
+    'foo [ ^a isNil and: [b notNil or: [c == 3]] ]'. 'foo [ [a < 3] whileTrue: [a := a + 1]. ^a ]'.
+    'foo: x [ <primitive: 60> ^super foo: x ]'. 'foo [ ^thisContext ]'. 'foo [ ^[:x | ^x] value: 3 ]'.
+    'foo', nl, '    | t |', nl, '    t := 1.5e3.', nl, '    ^t'. 'foo [ ^a ifNil: [1] ifNotNil: [:v | v] ]'.
+    'foo [ zork := 3 ]'. 'foo [ ^1 + ]'. 'foo: x [ x := 3 ]'}.
+  Fuzz run: [:in | FzCheck check: in in: FzSub]
+]
+"#,
+    lisp: &[
+        "gen-", "cg-", "emit", "compile-", "frame-", "cvar", "global", "quick", "check-", "parse-", "lx-",
+    ],
+    dictionary: &[
+        b":=",
+        b"^",
+        b"[",
+        b"]",
+        b"(",
+        b")",
+        b"{",
+        b"}",
+        b"#(",
+        b"$",
+        b"'",
+        b" ifTrue: ",
+        b" ifFalse: ",
+        b" whileTrue: ",
+        b" and: ",
+        b" or: ",
+        b" to: ",
+        b" do: ",
+        b" ifNil: ",
+        b"super ",
+        b"thisContext",
+        b"<primitive: 1>",
+        b"| t |",
+        b":x ",
+        b"X",
+        b" a ",
+        b" c ",
+        b"\n",
+    ],
+    max_len: 1024,
+    budget: 400_000_000,
+};
+
 fn image() -> &'static common::StImage {
     st_image(1 << 25, || Some(Box::new(vm::fs::MemFs::new().with_env("HOME", "/home"))))
 }
@@ -597,7 +756,9 @@ fn target_named(n: &str) -> &'static Target {
         "wire" => &WIRE,
         "dbcodec" => &DBCODEC,
         "dblog" => &DBLOG,
-        _ => panic!("cible inconnue : {n} (wire dbcodec dblog)"),
+        "parser" => &PARSER,
+        "compiler" => &COMPILER,
+        _ => panic!("cible inconnue : {n} (wire dbcodec dblog parser compiler)"),
     }
 }
 
@@ -623,6 +784,22 @@ fn dbcodec_smoke() {
 fn dblog_smoke() {
     let (e, found) = campaign(&DBLOG, 1, 300, 600);
     let r = report(&DBLOG, &e, &found);
+    eprintln!("{r}");
+    assert!(found.is_empty(), "{r}");
+}
+
+#[test]
+fn parser_smoke() {
+    let (e, found) = campaign(&PARSER, 1, 150, 900);
+    let r = report(&PARSER, &e, &found);
+    eprintln!("{r}");
+    assert!(found.is_empty(), "{r}");
+}
+
+#[test]
+fn compiler_smoke() {
+    let (e, found) = campaign(&COMPILER, 1, 150, 900);
+    let r = report(&COMPILER, &e, &found);
     eprintln!("{r}");
     assert!(found.is_empty(), "{r}");
 }

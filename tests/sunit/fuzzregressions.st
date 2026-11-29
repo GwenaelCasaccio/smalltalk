@@ -45,4 +45,13 @@ TestCase subclass: FuzzRegressionTest [
     (self expect: [Array new: 400000000]) to raise: Error.
     (self expect: (Array new: 3) size) to equal: 3
   ]
+  "parser du runtime : un pragma était sauté jusqu'au premier >, même dans un tableau littéral
+   (<a: #(>) accepté, <a: #(x >) > refusé) ; StParser lit le tableau en entier"
+  testPragmaLiteralArrays [
+    #('o<z:#(>' 'o<o:#(' 'o<z:#(1 2>' 'o<z:#(a)>' 'o<z:#(x>) >' 'o <a: #(1 #(2 >) $>) b: 3> ^1') do: [:src |
+      #(0 3) do: [:f | (self expect: (StParser dump: src kind: 1 flags: f)) to equal: (StParser lispDump: src kind: 1 flags: f)]].
+    (self expect: (StParser dump: '<c:''''#(' kind: 2 flags: 3)) to equal: (StParser lispDump: '<c:''''#(' kind: 2 flags: 3).
+    (self expect: (StCompiler compile: 'o <z: #(x >) > ^1' in: Object install: false) isCompileError) to beFalse.
+    (self expect: (StCompiler primLispCompile: 'o <z: #(x >) > ^1' in: Object) isArray) to beFalse
+  ]
 ]

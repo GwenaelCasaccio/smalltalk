@@ -389,8 +389,10 @@
                 (set! pr-was-primitive 1)
                 (adv!)
                 (if (= tok-kind t-int) (begin (set! prim tok-val) (adv!)) (perr! "primitive number expected")))
+              ; arguments : jetons sautés jusqu'au `>`, sauf un tableau littéral, lu en entier (comme
+              ; StParser : `<a: #(x >)>` est un pragma valide, `<a: #(>` une erreur)
               (while (and (!= tok-kind t-eof) (not (is-binary? s-gt)))
-                (adv!))))
+                (if (= tok-kind t-hashpar) (begin (adv!) (parse-lit-array)) (adv!)))))
         ; pragma unaire `<nom>`
         (if (= tok-kind t-ident) (adv!) (perr! "pragma keyword expected")))
     (if (is-binary? s-gt) (adv!) (perr! "'>' expected"))
