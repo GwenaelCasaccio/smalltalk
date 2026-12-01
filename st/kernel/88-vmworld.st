@@ -62,11 +62,21 @@ Object subclass: VmWorld [
   "copie d'un VmWorld qui attend (modèle) : il reprend son attente"
   VmWorld class >> cloneOf: aVmWorld [
     | r |
-    "une source en pause se copie toujours (sa demande suivante lui rend un budget)"
-    aVmWorld pause.
-    r := self primSpawn: 'from=' , aVmWorld id printString.
+    r := self cloneIdOf: aVmWorld.
     r isNil ifTrue: [^WorldError signal: 'copie impossible : conteneur absent, natif, ou occupé'].
     ^(self basicNew setId: r options: '' source: aVmWorld) inheritKindFrom: aVmWorld
+  ]
+  VmWorld class >> cloneIdOf: aVmWorld [
+    | r ch args |
+    aVmWorld pause.
+    ch := aVmWorld channel.
+    args := 'from=' , aVmWorld id printString.
+    "la pause peut arriver pendant une tranche : attendre que la VM source soit rendue"
+    [[Job addWaiter: ch.
+      r := Fs sys: 76 a: args b: nil.
+      r = -11] whileTrue: [ch waitMs: nil]]
+      ensure: [Job removeWaiter: ch].
+    ^r < 0 ifTrue: [nil] ifFalse: [r]
   ]
   "modèle : clone du système fait maintenant (fin du noyau : avant toute donnée de la session),
    gardé en pause"
@@ -365,7 +375,7 @@ Object subclass: VmWorld [
       ifFalse: [
         id := source isNil
           ifTrue: [VmWorld primSpawn: options]
-          ifFalse: [source pause. VmWorld primSpawn: 'from=' , source id printString].
+          ifFalse: [self class cloneIdOf: source].
         (id isNil or: [id = 0]) ifTrue: [id = 0 ifTrue: [VmWorld serveParent]. ^WorldError signal: 'remise à zéro impossible'].
         suspended := false. pending := ''. truncated := false].
     self restorePriority.

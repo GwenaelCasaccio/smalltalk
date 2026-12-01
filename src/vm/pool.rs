@@ -70,9 +70,38 @@ pub(crate) struct Task {
 }
 
 impl Task {
-    /// `f` sur sa VM si elle n'est pas en pleine tranche (garée ou en file), sinon `None`.
-    pub(crate) fn with_vm<R>(&self, f: impl FnOnce(&Vm) -> R) -> Option<R> {
-        self.vm.lock().unwrap_or_else(|e| e.into_inner()).as_ref().map(|vm| f(vm))
+    fn put_vm(&self, vm: Box<Vm>) {
+        *self.vm.lock().unwrap_or_else(|e| e.into_inner()) = Some(vm);
+        let notify = {
+            let mut mb = self.link.lock();
+            let notify = mb.copy_waiting;
+            mb.copy_waiting = false;
+            if notify {
+                // Inactive et réveil publiés ensemble : le parent peut attendre cette copie.
+                self.link.to_parent.raise(fs::JOBS_VECTOR);
+            }
+            notify
+        };
+        if notify {
+            self.link.to_parent.notify(fs::JOBS_VECTOR);
+        }
+    }
+
+    /// `f` sur sa VM disponible ; si une pause attend la fin de tranche, réessayer après le réveil.
+    pub(crate) fn with_vm<R>(&self, f: impl FnOnce(&Vm) -> Result<R, i64>) -> Result<R, i64> {
+        let slot = self.vm.lock().unwrap_or_else(|e| e.into_inner());
+        match slot.as_ref() {
+            Some(vm) => f(vm),
+            None => {
+                let mut mb = self.link.lock();
+                if mb.allow == Some(0) {
+                    mb.copy_waiting = true;
+                    Err(-fs::EAGAIN)
+                } else {
+                    Err(-fs::EINVAL)
+                }
+            }
+        }
     }
     fn pool(&self) -> &Pool {
         match &self.det {
@@ -740,12 +769,12 @@ fn run(p: &'static Pool, t: &Arc<Task>) {
             t.state.store(DEAD, Ordering::SeqCst);
         }
         After::Requeue => {
-            *t.vm.lock().unwrap_or_else(|e| e.into_inner()) = Some(vm);
+            t.put_vm(vm);
             let mut g = p.lock();
             enqueue(p, &mut g, t.clone());
         }
         After::Park(deadline) => {
-            *t.vm.lock().unwrap_or_else(|e| e.into_inner()) = Some(vm);
+            t.put_vm(vm);
             // jamais le verrou du lien sous celui du groupe (le réveil prend celui du groupe)
             t.link.lock().parked = true;
             let mut g = p.lock();
@@ -951,12 +980,12 @@ fn run_det(p: &Pool, t: &Arc<Task>, budget: u64) -> (u64, bool) {
             drop(vm);
         }
         After::Requeue => {
-            *t.vm.lock().unwrap_or_else(|e| e.into_inner()) = Some(vm);
+            t.put_vm(vm);
             let mut g = p.lock();
             enqueue(p, &mut g, t.clone());
         }
         After::Park(_) => {
-            *t.vm.lock().unwrap_or_else(|e| e.into_inner()) = Some(vm);
+            t.put_vm(vm);
             t.link.lock().parked = true;
             let mut g = p.lock();
             if t.state.load(Ordering::SeqCst) == NOTIFIED {
@@ -969,4 +998,36 @@ fn run_det(p: &Pool, t: &Arc<Task>, budget: u64) -> (u64, bool) {
         }
     }
     (executed, active)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::instr::Instr;
+
+    #[test]
+    fn copying_a_paused_child_in_its_last_slice_is_retryable() {
+        let mut parent = Vm::with_memory(vec![Instr::Halt], 64).unwrap();
+        let id = parent.spawn("det 0 0");
+        assert!(id > 0);
+        let task = parent.children[&(id as u64)].task.as_ref().unwrap().clone();
+        let vm = task.vm.lock().unwrap().take().unwrap();
+        assert_eq!(parent.spawn(&format!("det from={id}")), -fs::EINVAL);
+        task.link.lock().allow = Some(0);
+
+        assert_eq!(parent.spawn(&format!("det from={id}")), -fs::EAGAIN);
+        assert!(parent.can_receive(), "la dernière tranche peut encore signaler sa fin");
+
+        parent.notifier.take();
+        task.put_vm(vm);
+        assert!(!parent.can_receive());
+        assert_ne!(parent.notifier.take() & (1 << fs::JOBS_VECTOR), 0);
+        assert!(parent.spawn(&format!("det from={id}")) > 0);
+        assert_eq!(parent.spawn("det from=999"), -fs::ESRCH);
+
+        parent.notifier.take();
+        let vm = task.vm.lock().unwrap().take().unwrap();
+        task.put_vm(vm);
+        assert_eq!(parent.notifier.take() & (1 << fs::JOBS_VECTOR), 0);
+    }
 }
