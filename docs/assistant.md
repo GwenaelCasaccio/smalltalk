@@ -58,3 +58,26 @@ SUNIT_ONLY=tutorial cargo test --release --test smalltalk smalltalk_suites
 ```
 
 Never run file-system regression tests with the native `st` command.
+
+## Learning paths
+
+| Topic | What you will practice |
+|---|---|
+| Getting started | Send a message and open its implementation |
+| Language basics | Precedence, blocks, local variables, conditions and iteration |
+| Collections | Transform/filter/reduce and dictionary lookup |
+| Objects | Instance state, methods and cascades with `TutorialCounter` |
+| Tools | Real Workspace/Browser/Inspector/Debugger and expected exceptions |
+| Vats | Lightweight vats, turns, promises and views |
+| Promises | Continuations and broken responses |
+| Modules | Private classes, linking, reload and canonical/private persistence boundaries |
+| Object database | Commit/read/close, rollback and process-local sessions |
+| Applications | Launch `TutorialNotes`, actions, shortcuts and application process ownership |
+
+These ten pages contain seventeen executable examples. Regression tests run each example
+**twice** in the same session, verify browse targets and check that vats stop and owned database
+directories disappear after cleanup. The modules reuse named instances on reruns.
+
+Database examples create a new directory exclusively below `$HOME/.st/tutorial-data`. They
+never reuse an existing directory and remove only the directory they created. Inspecting the
+database uses a separate reader owned by its real database tool.

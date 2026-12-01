@@ -39,13 +39,22 @@ TestCase subclass: TutorialTest [
     (self expect: [TutorialLibrary page: #unknown]) to raise: TutorialError.
     (self expect: [TutorialLibrary register: (TutorialLibrary page: #welcome)]) to raise: TutorialError
   ]
-  testPublishedExamples [
+  publishedPages [ ^TutorialLibrary pages asArray ]
+  testPublishedExamples: page [
+    <data: #publishedPages>
     <timeout: 30000>
-    TutorialLibrary pages do: [:page |
-      page prerequisites do: [:id | TutorialLibrary page: id].
-      page examples do: [:example | | session |
-        session := TutorialSession for: example.
-        [session check] ensure: [session close]]]
+    page prerequisites do: [:id | TutorialLibrary page: id].
+    page examples do: [:example | | session vat path |
+      session := TutorialSession for: example.
+      vat := session at: #vat ifAbsent: [nil].
+      path := session at: #databasePath ifAbsent: [nil].
+      [session check. session check.
+       (self expect: (page markdown indexOfSubstring: example source) > 0) to beTrue.
+       example targetSelector isNil ifFalse: [
+         (self expect: (example targetClass ownMethodAt: example targetSelector) notNil) to beTrue]]
+        ensure: [session close].
+      vat isNil ifFalse: [(self expect: vat isDead) to beTrue].
+      path isNil ifFalse: [(self expect: (Fs exists: path)) to beFalse]]
   ]
   testWorkspaceUsesTheOriginalSourceAndOwnReceiver [
     <timeout: 20000>
@@ -76,5 +85,24 @@ TestCase subclass: TutorialTest [
      (self expect: inspector object) to equal: 42]
       ensure: [tools reset].
     (self expect: desktop applications isEmpty) to beTrue
+  ]
+  testSpecializedToolsAndContextualHelp [
+    <timeout: 30000>
+    | desktop tools browser dbTool path assistant |
+    desktop := Desktop on: (Screen width: 100 height: 28).
+    tools := TutorialTools example: (TutorialLibrary page: #modules) examples first in: desktop.
+    [browser := tools browseVat.
+     (self expect: browser environment vat) to equal: (tools session at: #vat).
+     (self expect: (browser environment classNamed: 'LearningCounter') notNil) to beTrue]
+      ensure: [tools reset].
+    tools := TutorialTools example: (TutorialLibrary page: #database) examples first in: desktop.
+    [dbTool := tools database. path := dbTool directory.
+     (self expect: (dbTool keys includes: #person)) to beTrue.
+     assistant := desktop showTutorials.
+     (self expect: (desktop applicationOfClass: TutorialAssistant) selectedPage id) to equal: #database.
+     (desktop applicationOfClass: TutorialAssistant) quit]
+      ensure: [tools reset].
+    (self expect: dbTool db) to equal: nil.
+    (self expect: (Fs exists: path)) to beFalse
   ]
 ]
