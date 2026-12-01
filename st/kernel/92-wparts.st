@@ -258,6 +258,9 @@ Object subclass: RichText [
     i := 1.
     [i <= s size] whileTrue: [| c close |
       c := s at: i.
+      (c = $[ and: [i < s size and: [(s at: i + 1) = $[]])
+        ifTrue: [buf nextPut: $[. i := i + 2]
+        ifFalse: [
       close := 0.
       c = $[ ifTrue: [| j | j := i + 1. [j <= s size and: [(s at: j) ~= $]]] whileTrue: [j := j + 1]. j <= s size ifTrue: [close := j]].
       (close > 0 and: [close - i between: 2 and: 20])
@@ -266,7 +269,7 @@ Object subclass: RichText [
           flush value.
           (tag first = $/) ifTrue: [stack isEmpty ifFalse: [stack removeLast]] ifFalse: [stack add: tag asSymbol].
           i := close + 1]
-        ifFalse: [buf nextPut: c. i := i + 1]].
+        ifFalse: [buf nextPut: c. i := i + 1]]].
     flush value.
     ^r
   ]

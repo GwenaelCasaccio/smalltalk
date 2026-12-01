@@ -11,12 +11,12 @@ OrderedCollection ('  Retour à la ligne' )
 false
 ('Couper (Ctrl-X)' 'Copier (Ctrl-C)' 'Coller (Ctrl-V)' 'Tout sélectionner (Alt-A)' 'Effacer' )
 true
-OrderedCollection ('Lanceur… (Alt-L)' 'Applications' 'Fenêtres' 'Pavage (F2)' 'Zoom (F3)' 'Fermer la fenêtre (F4)' 'Commandes… (Alt-X)' 'Aide (F1)' 'Langue' 'Quitter (Ctrl-Q)' )
+OrderedCollection ('Lanceur… (Alt-L)' 'Applications' 'Fenêtres' 'Pavage (F2)' 'Zoom (F3)' 'Fermer la fenêtre (F4)' 'Commandes… (Alt-X)' 'Aide (F1)' 'Tutoriels (Shift-F1)' 'Langue' 'Quitter (Ctrl-Q)' )
 true
 2
 'Navigateur'
 'Lanceur'
-('Workspace' 'Navigateur de classes' 'Transcript' 'Shell' 'Historique des évaluations' 'Editeur de texte' 'Forum (serveur de discussion)' 'Discussion' 'Objets (base)' 'Lisp (runtime)' 'Mise au point Lisp' 'Plans' 'Agenda' 'Vats légers' 'Conteneurs' 'Recette (tests)' 'Galerie des composants' 'Notes' )
+('Workspace' 'Navigateur de classes' 'Transcript' 'Shell' 'Historique des évaluations' 'Editeur de texte' 'Forum (serveur de discussion)' 'Discussion' 'Objets (base)' 'Lisp (runtime)' 'Mise au point Lisp' 'Plans' 'Agenda' 'Vats légers' 'Conteneurs' 'Recette (tests)' 'Assistant' 'Galerie des composants' 'Notes' )
 ('Notes' )
 '● Notes   — Outils'
 ' prise de notes'

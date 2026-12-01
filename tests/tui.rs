@@ -535,6 +535,20 @@ fn shell_output_appears_while_the_command_runs() {
 }
 
 #[test]
+fn assistant_opens_an_example_in_a_real_workspace() {
+    let mut vm = make_vm(&[Step::Gui], vec![KEY_F1 | SHIFT], 120, 30);
+    vm.feed_keys_at(20_000_000, [ctrl('o')]);
+    vm.feed_keys_at(40_000_000, [ctrl('p')]);
+    vm.feed_keys_at(60_000_000, [ctrl('q')]);
+    vm.run().unwrap();
+    let mut terminal = Term::new(120, 30);
+    terminal.feed(&vm.text());
+    let screen = show(&terminal.last_alt.unwrap());
+    assert!(screen.contains("1:Assistant") && screen.contains("2:Workspace"), "{screen}");
+    assert!(screen.contains("6 * 7 42"), "{screen}");
+}
+
+#[test]
 fn tutorial_debug_action_opens_the_real_debugger() {
     let setup = Step::Load(
         "Eval [ Desktop registerTool: 'K tutorial' action: [:d |
