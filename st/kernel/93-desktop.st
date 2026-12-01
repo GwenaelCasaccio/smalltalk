@@ -535,6 +535,7 @@ View subclass: Desktop [
     a := ActionSet new.
     a name: #quit label: 'Quitter' do: [:d | d quit].
     a name: #help label: 'Aide' do: [:d | d showHelp].
+    a name: #tutorialHelp label: 'Tutoriels' do: [:d | d showTutorials].
     a name: #toggleMode label: 'Flottant / pavage' do: [:d | d toggleMode].
     a name: #toggleZoom label: 'Zoom' do: [:d | d toggleZoom].
     (a name: #closeWindow label: 'Fermer la fenêtre' do: [:d | d close: d active]) enabled: [:d | d active notNil].
@@ -559,7 +560,7 @@ View subclass: Desktop [
     k := Keymap shared: #desktop.
     #(#('Ctrl-Q' #quit) #('F1' #help) #('F2' #toggleMode) #('F3' #toggleZoom) #('F4' #closeWindow)
       #('F8' #nextWindow) #('Shift-F8' #previousWindow) #('F10' #mainMenu) #('Alt-M' #mainMenu) #('Alt-R' #rotateSplit)
-      #('F9' #menuBar) #('Alt-L' #launcher) #('Alt-X' #palette))
+      #('F9' #menuBar) #('Alt-L' #launcher) #('Alt-X' #palette) #('Shift-F1' #tutorialHelp))
       do: [:p | k bind: (p at: 1) to: (p at: 2)].
     #('Left' 'Right' 'Up' 'Down') do: [:dir |
       k bind: 'Alt-' , dir to: ('focus' , dir) asSymbol.
@@ -1012,6 +1013,7 @@ View subclass: Desktop [
       r add: (I18n ui: 'Fermer la fenêtre (F4)') -> [self close: self active]].
     r add: (I18n ui: 'Commandes… (Alt-X)') -> [self openPalette].
     r add: (I18n ui: 'Aide (F1)') -> [self showHelp].
+    r add: (I18n ui: 'Tutoriels (Shift-F1)') -> [self showTutorials].
     r add: (I18n ui: 'Langue') -> { 'English' -> [self useLanguage: #en]. 'Français' -> [self useLanguage: #fr] }.
     r add: (I18n ui: 'Quitter (Ctrl-Q)') -> [self quit].
     ^r

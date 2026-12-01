@@ -2,13 +2,13 @@
 Error subclass: TutorialError [ ]
 
 Object subclass: TutorialExample [
-  | id title source preparation assertion targetClass targetSelector |
+  | id title source preparation assertion targetClass targetSelector tools |
   TutorialExample class >> id: anId title: aTitle source: aString check: aBlock [
     ^self new setId: anId title: aTitle source: aString check: aBlock
   ]
   setId: anId title: aTitle source: aString check: aBlock [
     id := anId. title := aTitle. source := aString. assertion := aBlock.
-    preparation := [:session | ]
+    preparation := [:session | ]. tools := #()
   ]
   id [ ^id ]
   title [ ^title ]
@@ -18,6 +18,8 @@ Object subclass: TutorialExample [
   browse: aClass selector: aSymbol [ targetClass := aClass. targetSelector := aSymbol ]
   targetClass [ ^targetClass ]
   targetSelector [ ^targetSelector ]
+  tools [ ^tools ]
+  tools: selectors [ tools := selectors asArray ]
   check: aValue in: aSession [
     (assertion value: aValue value: aSession) == true ifFalse: [
       ^TutorialError signal: 'Example failed: ' , id asString].

@@ -427,7 +427,7 @@ Widget subclass: MarkdownViewer [
         ifTrue: [flush value. code := code not]
         ifFalse: [
           code
-            ifTrue: [out add: (RichText parse: '[muted]' , (self escape: '  ' , l) , '[/muted]')]
+            ifTrue: [out add: (RichText new setSegments: {{'  ' , l. #(#muted)}})]
             ifFalse: [
               l trimSeparators isEmpty ifTrue: [flush value. out add: (RichText parse: '')] ifFalse: [
               (l startsWith: '### ') ifTrue: [flush value. out add: (RichText parse: '[b]' , (self escape: (l copyFrom: 5 to: l size)) , '[/b]')] ifFalse: [
@@ -444,10 +444,10 @@ Widget subclass: MarkdownViewer [
   ]
   "les crochets du texte ne doivent pas devenir des balises"
   escape: s [
-    | r |
-    r := s copy.
-    1 to: r size do: [:i | (r at: i) = $[ ifTrue: [r at: i put: $(]. (r at: i) = $] ifTrue: [r at: i put: $)]].
-    ^r
+    | out |
+    out := WriteStream on: String new.
+    s do: [:c | c = $[ ifTrue: [out nextPut: $[]. out nextPut: c].
+    ^out contents
   ]
   "**gras**, *italique*, `code` → balises du texte riche"
   inline: s [
