@@ -478,6 +478,7 @@ Application subclass: Workspace [
   editor [ ^editor ]
   output [ ^output ]
   isRunning [ ^job notNil and: [job isRunning] ]
+  evaluationReceiver [ ^nil ]
   "évalue la sélection (ou la ligne) dans un processus à part ; la sortie va dans le panneau du bas ;
    aBlock reçoit #(ok valeur sortie) dans l'interface"
   evaluate: aBlock [ ^self evaluate: aBlock transform: [:s | s] ]
@@ -496,7 +497,7 @@ Application subclass: Workspace [
     src := aTransform value: src.
     window title: 'Workspace *'.
     start := Delay clock.
-    job := ToolJob run: [ToolEval evaluate: src for: nil tee: true] in: desktop keeping: keep then: [:r |
+    job := ToolJob run: [ToolEval evaluate: src for: self evaluationReceiver tee: true] in: desktop keeping: keep then: [:r |
       job := nil.
       window title: 'Workspace'.
       evalKind := kind.

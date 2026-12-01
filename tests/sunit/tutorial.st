@@ -47,4 +47,34 @@ TestCase subclass: TutorialTest [
         session := TutorialSession for: example.
         [session check] ensure: [session close]]]
   ]
+  testWorkspaceUsesTheOriginalSourceAndOwnReceiver [
+    <timeout: 20000>
+    | desktop tools workspace example |
+    desktop := Desktop on: (Screen width: 80 height: 24).
+    example := self sample: 'self at: #answer put: 42' check: [:v :s | v = 42].
+    tools := TutorialTools example: example in: desktop.
+    [workspace := tools workspace.
+     (self expect: workspace editor text) to equal: example source.
+     (self expect: workspace evaluationReceiver class) to equal: TutorialSession.
+     (self expect: workspace tutorialSession result) to equal: nil.
+     workspace editor selectAllContent.
+     workspace doIt.
+     (self expect: (workspace tutorialSession at: #answer)) to equal: 42.
+     (self expect: workspace history) to equal: nil]
+      ensure: [tools reset].
+    (self expect: workspace tutorialSession isClosed) to beTrue
+  ]
+  testRealBrowserAndInspector [
+    <timeout: 15000>
+    | desktop tools browser inspector |
+    desktop := Desktop on: (Screen width: 80 height: 24).
+    tools := TutorialTools example: (TutorialLibrary page: #welcome) examples first in: desktop.
+    [browser := tools browse.
+     (self expect: browser target reflectee) to equal: SmallInteger.
+     (self expect: browser selList selectedItem) to equal: #*.
+     inspector := tools inspect.
+     (self expect: inspector object) to equal: 42]
+      ensure: [tools reset].
+    (self expect: desktop applications isEmpty) to beTrue
+  ]
 ]

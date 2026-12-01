@@ -19,6 +19,18 @@ action. A tutorial session is **not a security sandbox**: edited Workspace code 
 permissions as any other Workspace code. Use local temporary variables in examples and register
 any vats, database handles and temporary files for cleanup.
 
+## Real Smalltalk tools
+
+`TutorialTools example: example in: desktop` opens the existing tools:
+`workspace`, `browse`, `inspect`, `debug`, `vats`, `browseVat` and `database`.
+Workspaces keep the exact example source, have their own session receiver and do not record
+tutorial drafts in evaluation history. All normal editing, evaluation and debugging commands
+remain available. Closing a tutorial Workspace closes its session.
+
+Inspect, Debug, Check and the specialized vat/database actions execute code explicitly.
+Browse only navigates to the documented class and method. `reset` closes tools owned by that
+example before releasing its resources; unrelated user windows are not affected.
+
 ## Contributing
 
 Register a page in the embedded kernel, with stable page/example IDs, English explanations,

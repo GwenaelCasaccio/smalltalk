@@ -475,13 +475,13 @@ MethodList extend [
   ]
 ]
 Workspace extend [
-  typeMapFor: aString [ ^TypeChecker typeMapOfDoIt: aString receiver: nil values: nil ]
+  typeMapFor: aString [ ^TypeChecker typeMapOfDoIt: aString receiver: self evaluationReceiver values: nil ]
   "le texte évalué (qui commence à la ligne row, à partir de 0) est vérifié, sans empêcher
    l'évaluation : problèmes marqués ⚠ et recopiés dans la sortie ; variables affectées retenues"
   checkBeforeEvaluating: aString from: row [
     | map ps |
     TypeChecker enabled ifFalse: [^self].
-    map := [TypeChecker typeMapOfDoIt: aString receiver: nil values: nil] on: Error do: [:e | nil].
+    map := [TypeChecker typeMapOfDoIt: aString receiver: self evaluationReceiver values: nil] on: Error do: [:e | nil].
     map isNil ifTrue: [^self].
     ps := map problems reject: [:p | p message startsWith: 'syntaxe'].
     editor showProblems: (ps collect: [:p | TypeProblem line: p line + row message: p message]).
