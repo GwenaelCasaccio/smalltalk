@@ -33,4 +33,5 @@ Platform subclass: WebPlatform [
   name [ ^#web ]
   isWeb [ ^true ]
   clipboardBackend [ ^#osc52 ]
+  uiPreferencesPath [ ^'/.st/ui-language' ]
 ]

@@ -114,12 +114,12 @@ Eval [
   d tiles printNl.
 
   "--- menus"
-  Desktop registerTool: 'Bloc-notes' action: [:desk | desk open: TextView new title: 'Notes'].
+  Desktop registerTool: 'Z notes' action: [:desk | desk open: TextView new title: 'Notes'].
   d handleEvent: (Key function: 10).
   d overlay isNil not printNl.
   show value.
   d handleEvent: $A value.
-  d handleEvent: $B value.
+  d handleEvent: $Z value.
   d overlay isNil printNl.
   d active title printNl.
   "menu contextuel au clic droit, choix à la souris"

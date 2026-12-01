@@ -1945,7 +1945,7 @@ View subclass: PopupMenu [
   enter: subEntries [
     stack isNil ifTrue: [stack := OrderedCollection new].
     stack addLast: entries.
-    entries := (Array with: '‹ Retour' -> #back) , subEntries asArray.
+    entries := (Array with: (I18n ui: '‹ Retour') -> #back) , subEntries asArray.
     selection := 1. top := 0.
     self refit
   ]

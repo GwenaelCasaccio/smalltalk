@@ -43,7 +43,11 @@ TestCase subclass: AssistantTest [
      (self expect: (loaded favorites includes: #welcome)) to beTrue.
      (self expect: (loaded completed includes: #welcome)) to beTrue.
      Fs write: path with: 'Smalltalk quit'.
-     (self expect: [TutorialProgress new load]) to raise: TutorialError]
+     (self expect: [TutorialProgress new load]) to raise: TutorialError.
+     Fs write: path with: 'tutorial-progress 1' , String lf , 'favorite welcome' , String lf , 'complete missing'.
+     loaded := TutorialProgress new.
+     (self expect: [loaded load]) to raise: TutorialError.
+     (self expect: loaded favorites isEmpty) to beTrue]
       ensure: [previous isNil
         ifTrue: [(Fs exists: path) ifTrue: [Fs unlink: path]]
         ifFalse: [Fs write: path with: previous]]
@@ -83,6 +87,37 @@ TestCase subclass: AssistantTest [
      assistant interrupt.
      [assistant isRunning] whileTrue: [(Delay forMilliseconds: 1) wait].
      (self expect: assistant statusText) to equal: 'Exemple interrompu']
+      ensure: [assistant quit]
+  ]
+  testNarrowEnglishAssistant [
+    | desktop assistant |
+    I18n locale: #en.
+    desktop := Desktop on: (Screen width: 40 height: 12).
+    assistant := TutorialAssistant launchIn: desktop.
+    [desktop draw.
+     (self expect: assistant reader source) to equal: (TutorialLibrary page: #welcome) markdown.
+     (self expect: assistant exampleList selectedItem source) to equal: '6 * 7']
+      ensure: [assistant quit]
+  ]
+  testCleanupContinuesAfterAnError [
+    | desktop assistant first second cleaned one two |
+    cleaned := 0.
+    first := TutorialExample id: #cleanupOne title: 'One' source: '1' check: [:v :s | true].
+    second := TutorialExample id: #cleanupTwo title: 'Two' source: '2' check: [:v :s | true].
+    {first. second} do: [:example |
+      example prepare: [:session | session onClose: [
+        cleaned := cleaned + 1. TutorialError signal: 'cleanup failed']]].
+    desktop := Desktop on: (Screen width: 80 height: 24).
+    assistant := TutorialAssistant launchIn: desktop.
+    [assistant visit: (TutorialPage id: #cleanup title: 'Cleanup' topic: 'Test' text: '' examples: {first. second}).
+     one := assistant controller session.
+     assistant exampleList selectSilently: 2.
+     two := assistant controller session.
+     (self expect: [assistant closeExamples]) to raise: TutorialError.
+     (self expect: cleaned) to equal: 2.
+     (self expect: (one isClosed and: [two isClosed])) to beTrue.
+     assistant closeExamples.
+     (self expect: cleaned) to equal: 2]
       ensure: [assistant quit]
   ]
 ]

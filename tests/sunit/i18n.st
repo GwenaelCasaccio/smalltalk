@@ -68,6 +68,20 @@ TestCase subclass: I18nTest [
     desktop draw.
     (self expect: (PromptBox confirm: 'Continue?') label) to equal: 'Continue? (y/n) '
   ]
+  testDialogCancelIsNotEditorUndo [
+    | dialog cancel |
+    dialog := Dialog title: 'Test' body: Label new.
+    cancel := dialog addButton: 'Annuler' value: nil.
+    I18n locale: #en.
+    (self expect: cancel label) to equal: 'Cancel'.
+    (self expect: (TextEditor actions at: #undo) label) to equal: 'Undo'.
+    I18n locale: #fr.
+    (self expect: cancel label) to equal: 'Annuler'
+  ]
+  testWebPreferencesDoNotNeedAHomeEnvironment [
+    (self expect: WebPlatform new uiPreferencesPath) to equal: '/.st/ui-language'.
+    (self expect: WebPlatform new assistantPreferencesPath) to equal: '/.st/tutorial-progress'
+  ]
   testPreferenceRoundTrip [
     | path previous |
     (Fs exists: '/home') ifFalse: [Fs mkdir: '/home'].

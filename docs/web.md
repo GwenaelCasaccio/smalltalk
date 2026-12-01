@@ -40,6 +40,16 @@ autre relais.
   des méthodes Smalltalk est coupé (il ne paie pas sans l'étage natif). `VM_JIT=0` n'a pas de sens
   ici ; le JIT est actif.
 
+## Assistant et langue
+
+L'Assistant (**Maj-F1**, menu **≡ → Tutoriels**) et ses dix pages anglaises sont embarqués dans
+les sources et l'image : aucune documentation distante n'est chargée. Les dix-sept exemples
+utilisent les mêmes outils que sur la CLI. Le menu **Interface / langue** choisit anglais/français.
+La page n'a pas besoin de `HOME` : langue, progression et données temporaires des tutoriels sont
+sous `/.st/` ; langue et progression suivent la sauvegarde OPFS existante.
+
+Voir [l'Assistant](assistant.md) et [la traduction de l'interface](i18n.md).
+
 ## Conteneurs
 
 Un `VmWorld` (et donc les mondes, le bac à sable des plans, les vats lointains) est, dans la page,
@@ -78,7 +88,7 @@ ailleurs (`st --chat-server`). L'aléa (sels, mots de passe) est celui du naviga
 |---|---|
 | `./wasm/test-st.sh 16` | la suite Smalltalk entière, wasm32-wasip1 sous Node (≈ 5 min en 16 parts) |
 | `cargo test --target wasm32-wasip1 --no-default-features …` | bibliothèque, Lisp, oracle du JIT WASM (`tests/wasmjit.rs`) |
-| `node wasm/web-smoke.mjs web/www/vm_web.wasm [web/www/st.img]` | la VM de la page démarre, évalue une ligne, garde ses fichiers |
+| `node wasm/web-smoke.mjs web/www/vm_web.wasm [web/www/st.img]` | démarrage, tous les exemples de tutoriels, fichiers, langue et progression gardés |
 | `node wasm/worker-smoke.mjs web/www/vm_web.wasm web/www/st.img` | conteneurs dans des Workers (`worker_threads`) : mémoire à part, deux à la fois, budget, copie, bac à sable |
 | `node wasm/net-smoke.mjs web/www/vm_web.wasm web/www/st.img target/release/st` | réseau par le relais vers un vrai `st --chat-server` en TLS épinglé ; message relu par un client natif |
 

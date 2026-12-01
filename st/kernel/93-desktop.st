@@ -19,7 +19,10 @@ View subclass: Window [
     active := false.
     floatBounds := Rect x: 0 y: 0 width: 40 height: 12
   ]
-  title [ ^(self propertyAt: #uiTitle) isNil ifTrue: [title] ifFalse: [I18n ui: title] ]
+  title [
+    I18n locale == #fr ifTrue: [^title].
+    ^(self propertyAt: #uiTitle) isNil ifTrue: [title] ifFalse: [I18n ui: title]
+  ]
   title: aString [ title := aString. self propertyAt: #uiTitle put: nil ]
   content [ ^content ]
   children [ ^Array with: content ]
@@ -104,14 +107,15 @@ View subclass: Window [
 
   "--- dessin"
   drawOn: c [
-    | t frame titleAttr |
+    | t frame titleAttr caption |
     t := self theme.
     frame := active ifTrue: [t borderFocus] ifFalse: [t border].
     titleAttr := active ifTrue: [t titleFocus] ifFalse: [t title].
     "le contenu recouvre tout l'intérieur : seul le cadre est dessiné ici"
     c box: c bounds style: (active ifTrue: [#double] ifFalse: [#single]) attr: frame.
-    self title isEmpty ifFalse: [
-      c text: ' ', self title, ' ' x: 2 y: 0 width: ((Utf8 columnsOf: self title) + 2 min: c width - 6) attr: titleAttr].
+    caption := self title.
+    caption isEmpty ifFalse: [
+      c text: ' ', caption, ' ' x: 2 y: 0 width: ((Utf8 columnsOf: caption) + 2 min: c width - 6) attr: titleAttr].
     c width >= 8 ifTrue: [c text: '×' x: c width - 3 y: 0 attr: frame].
     self drawChildrenOn: c.
     self dialog isNil ifFalse: [self drawDialogOn: c]
@@ -535,7 +539,6 @@ View subclass: Desktop [
     a := ActionSet new.
     a name: #quit label: 'Quitter' do: [:d | d quit].
     a name: #help label: 'Aide' do: [:d | d showHelp].
-    a name: #tutorialHelp label: 'Tutoriels' do: [:d | d showTutorials].
     a name: #toggleMode label: 'Flottant / pavage' do: [:d | d toggleMode].
     a name: #toggleZoom label: 'Zoom' do: [:d | d toggleZoom].
     (a name: #closeWindow label: 'Fermer la fenêtre' do: [:d | d close: d active]) enabled: [:d | d active notNil].
@@ -552,6 +555,7 @@ View subclass: Desktop [
       a name: ('move' , dir) asSymbol label: 'Déplacer la fenêtre (' , dir , ')' do: [:d | d moveActive: dx * 2 y: dy].
       a name: ('resize' , dir) asSymbol label: 'Redimensionner (' , dir , ')' do: [:d |
         dx ~= 0 ifTrue: [d resizeActive: dx * 2 axis: #horizontal] ifFalse: [d resizeActive: dy axis: #vertical]]].
+    a name: #tutorialHelp label: 'Tutoriels' do: [:d | d showTutorials].
     ^a
   ]
   Desktop class >> keymap [ ^Keymap shared: #desktop ifAbsent: [self resetKeymap] ]
@@ -1014,7 +1018,7 @@ View subclass: Desktop [
     r add: (I18n ui: 'Commandes… (Alt-X)') -> [self openPalette].
     r add: (I18n ui: 'Aide (F1)') -> [self showHelp].
     r add: (I18n ui: 'Tutoriels (Shift-F1)') -> [self showTutorials].
-    r add: (I18n ui: 'Langue') -> { 'English' -> [self useLanguage: #en]. 'Français' -> [self useLanguage: #fr] }.
+    r add: (I18n ui: 'Interface / langue') -> { 'English' -> [self useLanguage: #en]. 'Français' -> [self useLanguage: #fr] }.
     r add: (I18n ui: 'Quitter (Ctrl-Q)') -> [self quit].
     ^r
   ]
@@ -1026,10 +1030,15 @@ Alt-flèches : fenêtre voisine   Alt-Maj-flèches : déplacer   Alt-Ctrl-flèch
 Alt-R : tourner la découpe (pavage)   clic droit : menu contextuel'
   ]
   showHelp [
-    | t |
+    | t window |
     t := TextView new.
     t text: self helpText; readOnly: true.
-    (self windowTitled: 'Aide') isNil ifTrue: [self open: t title: 'Aide']
+    window := opened detect: [:w | (w propertyAt: #shortcutHelp) == true] ifNone: [nil].
+    window isNil ifTrue: [
+      window := self open: t title: 'Aide'.
+      window propertyAt: #shortcutHelp put: true.
+      window propertyAt: #uiTitle put: 'Aide'].
+    self activate: window
   ]
 
   "--- dessin"

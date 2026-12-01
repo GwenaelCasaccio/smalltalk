@@ -23,6 +23,10 @@ Object subclass: AppDescriptor [
   ]
   name [ ^name ]
   displayName [ ^I18n ui: name ]
+  menuLabel [
+    ^(initial isNil or: [initial asLowercase = self displayName first asLowercase])
+      ifTrue: [self displayName] ifFalse: [(String with: initial asUppercase) , ' — ' , self displayName]
+  ]
   description [ ^I18n ui: description ]
   description: aString [ description := aString ]
   category [ ^I18n ui: category ]
@@ -300,17 +304,19 @@ Desktop class extend [
   "compatibilité : un outil (libellé, bloc) devient un descripteur du registre des applications"
   registerTool: aString action: aBlock [ ^Application register: (AppDescriptor name: aString launch: aBlock) ]
   "libellé -> bloc, dans l'ordre (menu principal)"
-  tools [ ^Application registry collect: [:d | d displayName -> d launcher] ]
+  tools [ ^Application registry collect: [:d | d menuLabel -> d launcher] ]
 ]
 
 Desktop extend [
   addApplication: anApp [
     self isCompositor ifFalse: [^self syncUI: [self addApplication: anApp]].
-    (applications includes: anApp) ifFalse: [applications add: anApp. anApp startProcess]
+    (applications includes: anApp) ifFalse: [
+      Smalltalk withoutInterrupts: [applications add: anApp].
+      anApp startProcess]
   ]
   removeApplication: anApp [
     self isCompositor ifFalse: [^self deferUI: [self removeApplication: anApp]].
-    applications remove: anApp ifAbsent: [nil].
+    Smalltalk withoutInterrupts: [applications remove: anApp ifAbsent: [nil]].
     foreground == anApp ifTrue: [foreground := nil]
   ]
   applicationOfClass: aClass [ ^self applications detect: [:a | a class == aClass] ifNone: [nil] ]
@@ -471,19 +477,20 @@ Desktop extend [
   ]
   "pied de page : raccourcis de l'application active (et quelques-uns du bureau)"
   footerText [
-    | s app key cache |
+    | s app key cache footers |
     app := self activeApplication.
     "gardé tant que l'application active et les keymaps ne changent pas"
     key := {app. app isNil ifTrue: [0] ifFalse: [app keymap version]. self keymap version. I18n version}.
-    (self propertyAt: #footer) isNil ifTrue: [self propertyAt: #footer put: IdentityDictionary new].
-    cache := (self propertyAt: #footer) at: app ifAbsent: [nil].
+    footers := self propertyAt: #footer.
+    footers isNil ifTrue: [footers := IdentityDictionary new. self propertyAt: #footer put: footers].
+    cache := footers at: app ifAbsent: [nil].
     (cache notNil and: [(cache at: 1) = key]) ifTrue: [^cache at: 2].
     s := WriteStream on: String new.
     app isNil ifFalse: [
       (app footerActions: 4) do: [:a |
         s nextPutAll: ' '; nextPutAll: (app keymap sequencesFor: a name) first printString; space; nextPutAll: a label; nextPutAll: ' ']].
     s nextPutAll: (I18n ui: ' F1 aide  F9 menus  F10 ≡  Alt-L lanceur  Ctrl-Q quitter').
-    (self propertyAt: #footer) at: app put: (Array with: key with: s contents).
+    footers at: app put: (Array with: key with: s contents).
     ^s contents
   ]
   "--- menus de l'application active : F9 ouvre le premier, ← / → passent au voisin"

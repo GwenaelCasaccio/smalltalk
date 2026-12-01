@@ -14,7 +14,9 @@ The bottom-right list selects the active example. **Ctrl-O** opens it in a real 
 vat/database actions when relevant. Running work is interruptible with Ctrl-C.
 Reset closes example-owned tools and resources. A page is marked `+` only after every one of
 its examples passes; favorites are marked `*`. Favorites and completed pages are saved as
-plain data in `$HOME/.st/tutorial-progress`.
+plain data in `$HOME/.st/tutorial-progress` (`/.st/tutorial-progress` on the web).
+The native binary and the web image embed all pages and examples; no checkout or documentation
+server is needed. Web preferences and progress use the page's existing OPFS persistence.
 
 ## Examples and sessions
 
@@ -50,7 +52,7 @@ Register a page in the embedded kernel, with stable page/example IDs, English ex
 prerequisite page IDs and assertions for every example. Keep the executable source only in its
 `TutorialExample`. Browse targets point at real classes and selectors.
 
-The SUnit test `TutorialTest>>testPublishedExamples` runs every published source, including its
+The SUnit test `TutorialTest>>testPublishedExamples:` runs every published source, including its
 preparation and cleanup, under the existing deterministic MemFs harness:
 
 ```sh
@@ -78,6 +80,7 @@ These ten pages contain seventeen executable examples. Regression tests run each
 **twice** in the same session, verify browse targets and check that vats stop and owned database
 directories disappear after cleanup. The modules reuse named instances on reruns.
 
-Database examples create a new directory exclusively below `$HOME/.st/tutorial-data`. They
+Database examples create a new directory exclusively below `$HOME/.st/tutorial-data`
+(`/.st/tutorial-data` on the web). They
 never reuse an existing directory and remove only the directory they created. Inspecting the
 database uses a separate reader owned by its real database tool.

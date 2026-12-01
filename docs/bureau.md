@@ -5,6 +5,7 @@ Le bureau est un environnement plein écran dans le terminal, écrit entièremen
 Sommaire :
 
 - [Démarrer et se déplacer](#démarrer-et-se-déplacer)
+- [Assistant et langue de l'interface](#assistant-et-langue-de-linterface)
 - [Workspace](#workspace)
 - [Historique des évaluations](#historique-des-évaluations)
 - [Inspecteur](#inspecteur)
@@ -67,12 +68,14 @@ Le nom d'une keymap est celui de la classe de l'application (`#TextEditor`, `#Wo
 | M | Mise au point Lisp |
 | C | Conteneurs |
 | G | Galerie des composants (exemples de tous les composants) |
+| B | Assistant (tutoriels anglais) |
 
 **Fenêtres** :
 
 | Touche | Action |
 |---|---|
 | F1 | aide : commandes de l'application active et du bureau |
+| Maj-F1 | tutoriel contextuel dans l'Assistant |
 | F9 | menus de l'application active |
 | Alt-L / Alt-X | lanceur / palette de commandes |
 | F2 | fenêtres flottantes ou en pavage |
@@ -147,6 +150,18 @@ Les outils qui ouvrent ou écrivent un fichier (éditeur de texte, plans, change
 | Échap | annule |
 
 À la souris : un clic choisit une entrée (son nom passe dans le champ), un second clic l'ouvre ; la molette fait défiler. Ouvrir un fichier absent, ou enregistrer dans un répertoire absent, est refusé avec un message sur l'avant-dernière ligne ; enregistrer sur un fichier existant demande confirmation (o/n). Pour un répertoire (base objet, nouveau noyau du bootstrap, copie d'une base), Entrée sur un nom vide choisit le dossier affiché.
+
+## Assistant et langue de l'interface
+
+**Maj-F1** ou **≡ → Tutoriels** ouvre l'Assistant hors ligne : dix pages en anglais sur Smalltalk,
+les collections, objets, outils, vats, promesses, modules, base objet et applications. Les exemples
+s'ouvrent dans les vrais Workspace, navigateur, inspecteur et débogueur ; **Ctrl-O** ouvre le
+Workspace et **Ctrl-D** vérifie l'exemple. Depuis un outil, Maj-F1 choisit le sujet correspondant.
+Favoris et progression sont conservés. Voir le [guide anglais de l'Assistant](assistant.md).
+
+**≡ → Interface / langue → English / Français** change les commandes et menus immédiatement,
+sans modifier les documents ouverts. Le choix est conservé au prochain démarrage ; les tutoriels
+restent en anglais. Voir [Traduction de l'interface](i18n.md).
 
 ## Workspace
 

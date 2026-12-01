@@ -90,7 +90,7 @@ true
 │ Commandes… (Alt-X)   │
 │ Aide (F1)            │
 │ Tutoriels (Shift-F1) │
-│ Langue ▸             │
+│ Interface / langue ▸ │
 │ Quitter (Ctrl-Q)     │
 └──────────────────────┘
  F1 aide  F9 menus  F10 ≡  Alt-L lanceu…

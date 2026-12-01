@@ -14,6 +14,33 @@ fn temp_dir(name: &str) -> PathBuf {
 }
 
 #[test]
+fn tutorials_are_embedded_outside_the_checkout() {
+    let dir = temp_dir("tutorials");
+    let script = dir.join("tutorials.st");
+    std::fs::write(
+        &script,
+        "Eval [ | session |
+  (TutorialLibrary page: #modules) title displayNl.
+  session := TutorialSession for: (TutorialLibrary page: #welcome) examples first.
+  [session check printNl] ensure: [session close].
+  I18n locale: #en.
+  (Workspace actions at: #quitApplication) label displayNl ]",
+    )
+    .unwrap();
+    let out = Command::new(env!("CARGO_BIN_EXE_st"))
+        .args(["--no-extensions", "--no-world-template"])
+        .arg(&script)
+        .current_dir(&dir)
+        .env("HOME", &dir)
+        .output()
+        .unwrap();
+    let text = String::from_utf8_lossy(&out.stdout);
+    assert!(out.status.success(), "{text}\n{}", String::from_utf8_lossy(&out.stderr));
+    assert_eq!(text, "Modules, private classes and reload\n42\nQuit application\n");
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
 fn a_modified_kernel_model_boots_in_a_separate_process() {
     let dir = temp_dir("roundtrip");
     let same = dir.join("same");
