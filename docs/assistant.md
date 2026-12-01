@@ -1,0 +1,35 @@
+# Smalltalk Assistant
+
+The Assistant is an offline learning companion for the Smalltalk desktop.
+Tutorial content is in English, independently of the interface language.
+
+## Examples and sessions
+
+Each `TutorialPage` contains `TutorialExample` objects. An example owns exactly one `source`
+string: documentation, Workspace actions and regression tests all use it. Its assertion checks
+the result, not a second implementation of the example.
+
+`TutorialSession for: example` prepares a dedicated receiver. `evaluate` runs the example,
+`check` also verifies its assertion, and `close` releases resources. Preparation registers
+cleanup blocks with `onClose:`; they run once, in reverse order, even after errors.
+Closing a session prevents further execution. Reset creates a new session.
+
+Opening a documentation page does not execute examples. Running code is always an explicit
+action. A tutorial session is **not a security sandbox**: edited Workspace code has the same
+permissions as any other Workspace code. Use local temporary variables in examples and register
+any vats, database handles and temporary files for cleanup.
+
+## Contributing
+
+Register a page in the embedded kernel, with stable page/example IDs, English explanations,
+prerequisite page IDs and assertions for every example. Keep the executable source only in its
+`TutorialExample`. Browse targets point at real classes and selectors.
+
+The SUnit test `TutorialTest>>testPublishedExamples` runs every published source, including its
+preparation and cleanup, under the existing deterministic MemFs harness:
+
+```sh
+SUNIT_ONLY=tutorial cargo test --release --test smalltalk smalltalk_suites
+```
+
+Never run file-system regression tests with the native `st` command.
