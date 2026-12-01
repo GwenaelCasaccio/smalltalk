@@ -535,6 +535,25 @@ fn shell_output_appears_while_the_command_runs() {
 }
 
 #[test]
+fn language_menu_preserves_an_open_document() {
+    let setup = Step::Load("Eval [ Fs mkdir: '/home' ]".into());
+    let mut keys = tool('W');
+    keys.extend(typed("Fichier"));
+    keys.extend([f(10), 'I' as u64, 'E' as u64]);
+    let mut vm = make_vm(&[setup, Step::Gui], keys, 160, 24);
+    vm.feed_keys_at(30_000_000, [ctrl('q')]);
+    vm.run().unwrap();
+    let mut terminal = Term::new(160, 24);
+    terminal.feed(&vm.text());
+    let screen = show(&terminal.last_alt.unwrap());
+    assert!(
+        screen.contains("Fichier") && screen.contains("File") && screen.contains("Edit"),
+        "{screen}"
+    );
+    assert!(screen.contains("F1 help") && screen.contains("Ctrl-Q quit"), "{screen}");
+}
+
+#[test]
 fn assistant_opens_an_example_in_a_real_workspace() {
     let mut vm = make_vm(&[Step::Gui], vec![KEY_F1 | SHIFT], 120, 30);
     vm.feed_keys_at(20_000_000, [ctrl('o')]);

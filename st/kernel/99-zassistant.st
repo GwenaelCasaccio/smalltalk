@@ -8,17 +8,21 @@ Object subclass: TutorialProgress [
   complete: id [ completed add: id ]
   path [ ^Platform current assistantPreferencesPath ]
   load [
-    | lines |
+    | text lines loadedFavorites loadedCompleted |
     (self path isNil or: [(Fs exists: self path) not]) ifTrue: [^self].
-    lines := (Fs read: self path) splitLines.
+    text := Fs read: self path.
+    text size > 65536 ifTrue: [^TutorialError signal: 'Tutorial progress file is too large'].
+    lines := text splitLines.
+    loadedFavorites := Set new. loadedCompleted := Set new.
     (lines isEmpty or: [lines first ~= 'tutorial-progress 1']) ifTrue: [^TutorialError signal: 'Invalid tutorial progress file'].
     (lines copyFrom: 2 to: lines size) do: [:line | | parts id |
       parts := line substrings.
       (parts size ~= 2 or: [(#('favorite' 'complete') includes: parts first) not]) ifTrue: [
         ^TutorialError signal: 'Invalid tutorial progress entry'].
-      id := (parts at: 2) asSymbol.
-      TutorialLibrary page: id.
-      (parts first = 'favorite' ifTrue: [favorites] ifFalse: [completed]) add: id]
+      id := (TutorialLibrary pages detect: [:page | page id asString = (parts at: 2)] ifNone: [
+        ^TutorialError signal: 'Unknown tutorial in progress file']) id.
+      (parts first = 'favorite' ifTrue: [loadedFavorites] ifFalse: [loadedCompleted]) add: id].
+    favorites := loadedFavorites. completed := loadedCompleted
   ]
   save [
     | out dir |
@@ -39,6 +43,7 @@ Application subclass: TutorialAssistant [
   TutorialAssistant class >> appName [ ^'Assistant' ]
   TutorialAssistant class >> appDescription [ ^'Tutoriels Smalltalk interactifs' ]
   TutorialAssistant class >> appCategory [ ^'Développement' ]
+  TutorialAssistant class >> appInitial [ ^$B ]
   TutorialAssistant class >> isSingleInstance [ ^true ]
   TutorialAssistant class >> defineActions: a [
     super defineActions: a.
@@ -171,9 +176,19 @@ Application subclass: TutorialAssistant [
   ]
   interrupt [ job isNil ifFalse: [job interrupt] ]
   closeExamples [
+    | failure |
     job isNil ifFalse: [job abort. job := nil].
-    controllers values do: [:controller | controller reset].
-    controllers := IdentityDictionary new
+    failure := self closeNextExample.
+    failure isNil ifFalse: [failure signal]
+  ]
+  closeNextExample [
+    | example controller failure remainingFailure |
+    controllers isEmpty ifTrue: [^nil].
+    example := controllers keys first.
+    controller := controllers removeKey: example.
+    [[controller reset] on: Error do: [:error | failure := error]]
+      ensure: [remainingFailure := self closeNextExample].
+    ^failure ifNil: [remainingFailure]
   ]
   resetExamples [ self closeExamples. status text: (I18n text: #'assistant.reset') ]
   languageChanged [

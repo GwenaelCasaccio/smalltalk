@@ -11,7 +11,7 @@ OrderedCollection ('  Retour à la ligne' )
 false
 ('Couper (Ctrl-X)' 'Copier (Ctrl-C)' 'Coller (Ctrl-V)' 'Tout sélectionner (Alt-A)' 'Effacer' )
 true
-OrderedCollection ('Lanceur… (Alt-L)' 'Applications' 'Fenêtres' 'Pavage (F2)' 'Zoom (F3)' 'Fermer la fenêtre (F4)' 'Commandes… (Alt-X)' 'Aide (F1)' 'Tutoriels (Shift-F1)' 'Langue' 'Quitter (Ctrl-Q)' )
+OrderedCollection ('Lanceur… (Alt-L)' 'Applications' 'Fenêtres' 'Pavage (F2)' 'Zoom (F3)' 'Fermer la fenêtre (F4)' 'Commandes… (Alt-X)' 'Aide (F1)' 'Tutoriels (Shift-F1)' 'Interface / langue' 'Quitter (Ctrl-Q)' )
 true
 2
 'Navigateur'

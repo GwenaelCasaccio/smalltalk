@@ -4,6 +4,8 @@ Desktop extend [
   languageChanged [
     self deferUI: [
       overlay := nil.
+      opened do: [:window | (window propertyAt: #shortcutHelp) == true ifTrue: [
+        window content text: self helpText. window languageChanged]].
       applications do: [:app | app post: [app languageChanged]].
       self invalidate]
   ]
@@ -20,7 +22,14 @@ LauncherApp extend [
 ]
 
 "Les boutons ne contiennent que des libellés, contrairement aux éditeurs, titres et listes."
-Button extend [ label [ ^I18n ui: (label ifNil: ['']) ] ]
+Button extend [
+  translationKey: key [ self propertyAt: #translationKey put: key ]
+  label [
+    ^(self propertyAt: #translationKey)
+      ifNil: [I18n ui: (label ifNil: [''])]
+      ifNotNil: [:key | I18n text: key]
+  ]
+]
 Checkbox extend [ label [ ^I18n ui: (label ifNil: ['']) ] ]
 
 PopupMenu extend [
@@ -57,6 +66,7 @@ Eval [
     #(containers 'Conteneurs' 'Containers') #(organization 'Organisation' 'Organization')
     #(launcher 'Lanceur' 'Launcher') #(launch 'Lancer' 'Launch')
     #(launchMenu 'Lanceur… (Alt-L)' 'Launcher… (Alt-L)')
+    #(languageMenu 'Interface / langue' 'Language')
     #(windows 'Fenêtres' 'Windows') #(tiling 'Pavage (F2)' 'Tile windows (F2)')
     #(floating 'Fenêtres flottantes (F2)' 'Floating windows (F2)')
     #(closeMenu 'Fermer la fenêtre (F4)' 'Close window (F4)')
@@ -139,6 +149,24 @@ Eval [
     #(references 'Références' 'References') #(inlined 'Inlinée dans' 'Inlined into')
     #(sourceDisassembly 'Source / désassemblage' 'Source / disassembly') #(trace 'Tracer / ne plus tracer' 'Toggle tracing')
     #(goToFunction 'Aller à une fonction…' 'Go to function…') #(lispStack 'Pile Lisp' 'Lisp stack')
+    #(backMenu '‹ Retour' '‹ Back') #(newVat 'Nouveau vat léger…' 'New lightweight vat…')
+    #(instantiateModule 'Instancier un module (fichier)…' 'Instantiate module (file)…')
+    #(browseView 'Navigateur sur sa vue' 'Browse its view') #(inspectVat 'Inspecter le vat' 'Inspect vat')
+    #(stopVat 'Arrêter le vat…' 'Stop vat…') #(restart 'Redémarrer' 'Restart')
+    #(newLispVm 'Nouvelle session (VM imbriquée)…' 'New session (nested VM)…')
+    #(newLispProcess 'Nouvelle session (processus)…' 'New session (process)…')
+    #(closeSession 'Fermer la session' 'Close session') #(forgetSession 'Oublier la session' 'Forget session')
+    #(treeFunctions 'Arbre / fonctions' 'Tree / functions')
+    #(profileSort 'Trier par coût propre / cumulé' 'Sort by self / cumulative cost')
+    #(writeCallgrind 'Écrire en callgrind…' 'Write callgrind…') #(openCallgrind 'Ouvrir dans KCachegrind' 'Open in KCachegrind')
+    #(clearLog 'Effacer le journal' 'Clear log') #(message 'Message…' 'Message…')
+    #(question 'Question…' 'Question…') #(form 'Formulaire…' 'Form…') #(progress 'Progression…' 'Progress…')
+    #(allChanges 'Tout le changeset' 'Whole changeset') #(saveChangeset 'Enregistrer le changeset…' 'Save changeset…')
+    #(applyChangeset 'Appliquer au système vivant…' 'Apply to live system…')
+    #(nextState 'État suivant' 'Next state') #(openTask 'Ouvrir la tâche' 'Open task')
+    #(shownBases 'Bases montrées…' 'Shown databases…') #(allBases 'Toutes les bases' 'All databases')
+    #(chatServer 'Forum (serveur de discussion)' 'Forum (chat server)')
   ) do: [:t | I18n register: ('ui.' , t first asString) asSymbol english: (t at: 3) french: (t at: 2)].
+  I18n registerMessage: #'dialog.cancel' english: 'Cancel' french: 'Annuler'.
   I18n onChange: [Desktop current isNil ifFalse: [Desktop current languageChanged]]
 ]

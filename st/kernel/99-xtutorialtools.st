@@ -36,7 +36,14 @@ Object subclass: TutorialTools [
     ^session
   ]
   own: app [ opened add: app. ^app ]
-  workspace [ ^self own: (TutorialWorkspace openIn: desktop tutorial: example) ]
+  workspace [
+    ^TutorialWorkspace runNew: [:app | | ready |
+      self own: app. ready := false.
+      [app openIn: desktop text: example source.
+       app tutorialSession: (TutorialSession for: example).
+       ready := true] ensure: [ready ifFalse: [app quit]].
+      app] in: desktop
+  ]
   browse [
     | browser |
     example targetClass isNil ifTrue: [^TutorialError signal: 'No browse target for this example'].
@@ -70,7 +77,12 @@ Object subclass: TutorialTools [
   database [ self check. ^self own: (DbTool openIn: desktop dir: (self session at: #databasePath)) ]
   reset [
     "D'abord les outils (calculs et lecteurs ouverts), puis les ressources de la session."
-    [opened asArray do: [:app | app sync: [app quit]]]
-      ensure: [opened := OrderedCollection new. session isNil ifFalse: [session close. session := nil]]
+    [self closeNext] ensure: [session isNil ifFalse: [session close. session := nil]]
+  ]
+  closeNext [
+    | app |
+    opened isEmpty ifTrue: [^self].
+    app := opened removeLast.
+    [app sync: [app quit]] ensure: [self closeNext]
   ]
 ]

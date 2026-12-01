@@ -44,6 +44,19 @@ if (!until((s) => s.includes("#web"), 30000)) {
   console.error(`pas de plateforme web :\n${screen}`);
   process.exit(1);
 }
+// Les pages sont embarquées (sources ou image), tous leurs exemples fonctionnent sans réseau.
+screen = "";
+vm.feed("[TutorialLibrary pages do: [:page | page examples do: [:example | | session | session := TutorialSession for: example. [session check] ensure: [session close]]]. #tutorialsOK] value\r");
+if (!until((s) => s.includes("=> #tutorialsOK"), 120000)) {
+  console.error(`tutoriels indisponibles :\n${screen}`);
+  process.exit(1);
+}
+screen = "";
+vm.feed("I18n locale: #en. I18n savePreferences. TutorialProgress new toggleFavorite: #welcome; complete: #welcome; save. #preferencesOK\r");
+if (!until((s) => s.includes("=> #preferencesOK"), 30000)) {
+  console.error(`préférences non enregistrées :\n${screen}`);
+  process.exit(1);
+}
 // fichiers gardés entre deux visites (OPFS dans la page) : écrits ici, enregistrés, relus par une
 // autre VM
 screen = "";
@@ -62,4 +75,10 @@ screen2 = "";
 vm2.feed("(Fs read: '/note.txt') size\r");
 while (Date.now() < end2 && !strip(screen2).includes("21")) { vm2.run(1000000); screen2 += dec.decode(vm2.output()); }
 if (!strip(screen2).includes("21")) { console.error(`fichier perdu :\n${screen2}`); process.exit(1); }
+screen2 = "";
+vm2.feed("I18n loadPreferences. {I18n locale. (TutorialProgress new load; favorites) includes: #welcome}\r");
+const preferencesEnd = Date.now() + 30000;
+while (Date.now() < preferencesEnd && !strip(screen2).includes("=> (#en true")) { vm2.run(1000000); screen2 += dec.decode(vm2.output()); }
+if (!strip(screen2).includes("=> (#en true")) { console.error(`préférences perdues :\n${screen2}`); process.exit(1); }
 console.log(`démarrage ${booted.toFixed(1)} s (${image ? "image" : "sources"}) ; (3 + 4) * 6 → 42 ; plateforme #web (collée) ; fichier gardé (${files.length} octets) : ok`);
+console.log("tutoriels embarqués, exemples exécutés, langue et progression gardées : ok");

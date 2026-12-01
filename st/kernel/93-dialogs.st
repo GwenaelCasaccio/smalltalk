@@ -77,6 +77,7 @@ View subclass: Dialog [
   addButton: aLabel do: aBlock [
     | b |
     b := Button label: aLabel do: [self close: aBlock value].
+    aLabel = 'Annuler' ifTrue: [b translationKey: #'dialog.cancel'].
     b parent: self.
     buttons add: b.
     defaultButton isNil ifTrue: [defaultButton := b].

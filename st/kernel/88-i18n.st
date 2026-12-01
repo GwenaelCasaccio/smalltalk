@@ -21,9 +21,12 @@ Object subclass: I18n [
   I18n class >> catalog [ ^Catalog ifNil: [Catalog := Dictionary new] ]
   I18n class >> sources [ ^Sources ifNil: [Sources := Dictionary new] ]
   I18n class >> register: key english: en french: fr [
-    en isNil ifTrue: [^TranslationError signal: 'English translation required: ' , key asString].
-    self catalog at: key put: {en. fr}.
+    self registerMessage: key english: en french: fr.
     fr isNil ifFalse: [self sources at: fr put: key]
+  ]
+  I18n class >> registerMessage: key english: en french: fr [
+    en isNil ifTrue: [^TranslationError signal: 'English translation required: ' , key asString].
+    self catalog at: key put: {en. fr}
   ]
   I18n class >> keys [ ^self catalog keys ]
   I18n class >> missingKeys [ ^(Missing ifNil: [#()]) asArray ]
@@ -36,6 +39,7 @@ Object subclass: I18n [
       ^'[missing: ' , key asString , ']'].
     template := pair at: (Current = #fr ifTrue: [2] ifFalse: [1]).
     template isNil ifTrue: [template := pair first].
+    (template includes: ${) ifFalse: [^template].
     ^self format: template arguments: associations
   ]
   I18n class >> text: key count: n [
@@ -46,6 +50,7 @@ Object subclass: I18n [
   I18n class >> ui: aString [
     | key |
     aString isNil ifTrue: [^nil].
+    Current = #fr ifTrue: [^aString].
     key := self sources at: aString ifAbsent: [^aString].
     ^self text: key
   ]

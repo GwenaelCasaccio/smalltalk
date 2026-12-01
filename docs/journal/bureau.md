@@ -2,6 +2,31 @@
 
 Journal des travaux (historique, détails, mesures), tiré de l'ancien `AGENTS.md` ; les règles à garder en tête sont dans [`AGENTS.md`](../../AGENTS.md). Index : [README.md](README.md).
 
+## Assistant et traductions — étape 7 : livraison native et web
+
+Le binaire est testé depuis un répertoire extérieur au dépôt, sans extensions : pages, exemples
+et catalogue sont bien embarqués. Le test web exécute les dix-sept exemples, avec et sans image,
+puis exporte/réimporte MemFs dans une seconde VM pour vérifier langue et progression. Sans `HOME`,
+WebPlatform utilise `/.st/` ; la sauvegarde OPFS existante garde ces préférences.
+
+Le menu français « Interface / langue » ne concurrence plus le lanceur ; l'Assistant utilise
+l'initiale B explicitement affichée. Les boutons de dialogue distinguent Cancel et Undo sans
+écraser l'alias historique. Le changement de langue conserve un document ouvert (test TUI),
+rafraîchit l'aide existante et respecte un petit écran. Lecture de progression bornée et atomique,
+sans interner d'identifiants inconnus. Le nettoyage poursuit les autres exemples après une erreur
+et signale celle-ci ; les Workspaces sont possédés avant leur préparation.
+
+La suite TUI a révélé une préemption de `applications remove:` par la garde, qui parcourait alors
+un élément nil : les mutations de cette collection sont désormais sans interruptions.
+Le coût du banc desktop est ramené de +5,04 % à +2,42 % par les chemins français directs,
+une seule lecture du titre par dessin et moins de recherches du cache du pied de page.
+Références des bancs inchangées ; aucune primitive ajoutée.
+
+Validation : suite release complète, 54 tests TUI, SUnit, exemples sous compilateur Smalltalk
+avec JIT forcé, fmt, Clippy sans avertissement, compilation sans native pour wasm32,
+tous les bancs, démarrage web depuis sources/image et conteneurs Workers.
+Guides : `docs/assistant.md`, `docs/i18n.md`, `docs/bureau.md`, `docs/web.md`.
+
 ## Assistant et traductions — étape 1 : socle i18n
 
 `I18n` fournit les catalogues anglais/français, les paramètres nommés, les pluriels et un
