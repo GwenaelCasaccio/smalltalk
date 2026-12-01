@@ -77,7 +77,7 @@ Object subclass: SystemOrganizer [
       #('96-filetext' 'Texte-Tampons') #('96-piecetable' 'Texte-Tampons') #('96-' 'Shell') #('97-pipe' 'Shell')
       #('98-editor' 'Outils-Éditeur') #('99-chat' 'Discussion') #('99-db' 'Base objet')
       #('99-debugger' 'Outils-Débogueur') #('99-lisp' 'Lisp') #('99-outline' 'Plans') #('99-world' 'Conteneurs')
-      #('99-xunit' 'Tests') #('99-zgallery' 'Bureau-Galerie') #('99-zfuzz' 'Tests'))]
+      #('99-xtutorial' 'Bureau-Tutoriels') #('99-xunit' 'Tests') #('99-zgallery' 'Bureau-Galerie') #('99-zfuzz' 'Tests'))]
   ]
   "nom de fichier sans répertoire ni .st"
   SystemOrganizer class >> unitStem: aName [
