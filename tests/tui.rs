@@ -535,6 +535,23 @@ fn shell_output_appears_while_the_command_runs() {
 }
 
 #[test]
+fn tutorial_debug_action_opens_the_real_debugger() {
+    let setup = Step::Load(
+        "Eval [ Desktop registerTool: 'K tutorial' action: [:d |
+          [(TutorialTools example: (TutorialLibrary page: #welcome) examples first in: d) debug] fork] ]"
+            .into(),
+    );
+    let mut vm = make_vm(&[setup, Step::Gui], tool('K'), 120, 30);
+    vm.feed_keys_at(60_000_000, [ctrl('q')]);
+    vm.run().unwrap();
+    let mut terminal = Term::new(120, 30);
+    terminal.feed(&vm.text());
+    let screen = show(&terminal.last_alt.unwrap());
+    assert!(screen.contains("Débogueur") && screen.contains("TutorialSession>>doit"), "{screen}");
+    assert!(screen.contains("6 * 7"), "{screen}");
+}
+
+#[test]
 fn an_error_in_a_do_it_opens_the_debugger() {
     // le débogueur s'ouvre sur l'erreur ; l'écran est relevé pendant qu'il est ouvert
     let mut now = tool('W');
