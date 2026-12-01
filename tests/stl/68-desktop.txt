@@ -89,9 +89,9 @@ true
 │ Pavage (F2)        │
 │ Commandes… (Alt-X) │
 │ Aide (F1)          │
+│ Langue ▸           │
 │ Quitter (Ctrl-Q)   │
 └────────────────────┘
-
 
  F1 aide  F9 menus  F10 ≡  Alt-L lanceu…
 ----

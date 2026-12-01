@@ -19,8 +19,8 @@ View subclass: Window [
     active := false.
     floatBounds := Rect x: 0 y: 0 width: 40 height: 12
   ]
-  title [ ^title ]
-  title: aString [ title := aString ]
+  title [ ^(self propertyAt: #uiTitle) isNil ifTrue: [title] ifFalse: [I18n ui: title] ]
+  title: aString [ title := aString. self propertyAt: #uiTitle put: nil ]
   content [ ^content ]
   children [ ^Array with: content ]
   contentX [ ^1 ]
@@ -110,8 +110,8 @@ View subclass: Window [
     titleAttr := active ifTrue: [t titleFocus] ifFalse: [t title].
     "le contenu recouvre tout l'intérieur : seul le cadre est dessiné ici"
     c box: c bounds style: (active ifTrue: [#double] ifFalse: [#single]) attr: frame.
-    title isEmpty ifFalse: [
-      c text: ' ', title, ' ' x: 2 y: 0 width: ((Utf8 columnsOf: title) + 2 min: c width - 6) attr: titleAttr].
+    self title isEmpty ifFalse: [
+      c text: ' ', self title, ' ' x: 2 y: 0 width: ((Utf8 columnsOf: self title) + 2 min: c width - 6) attr: titleAttr].
     c width >= 8 ifTrue: [c text: '×' x: c width - 3 y: 0 attr: frame].
     self drawChildrenOn: c.
     self dialog isNil ifFalse: [self drawDialogOn: c]
@@ -385,7 +385,7 @@ View subclass: PromptBox [
   setLabel: aString initial: text confirm: aBoolean [
     label := aString , ' '.
     confirm := aBoolean.
-    confirm ifTrue: [label := label , '(o/n) '].
+    confirm ifTrue: [label := label , (I18n locale = #en ifTrue: ['(y/n) '] ifFalse: ['(o/n) '])].
     input := LineInput new.
     "une hauteur avant moveToEnd : sinon le défilement cacherait la ligne"
     input bounds: (Rect x: 0 y: 0 width: 80 height: 1).
@@ -1000,19 +1000,20 @@ View subclass: Desktop [
   mainMenuEntries [
     | r apps wins |
     r := OrderedCollection new.
-    r add: 'Lanceur… (Alt-L)' -> [self openLauncher].
+    r add: (I18n ui: 'Lanceur… (Alt-L)') -> [self openLauncher].
     apps := Desktop tools collect: [:a | a key -> [a value value: self]].
-    r add: 'Applications' -> apps asArray.
+    r add: (I18n ui: 'Applications') -> apps asArray.
     wins := OrderedCollection new.
     opened doWithIndex: [:w :i | wins add: i printString , ': ' , w title -> [self activate: w]].
-    wins isEmpty ifFalse: [r add: 'Fenêtres' -> wins asArray].
-    r add: (mode == #floating ifTrue: ['Pavage (F2)'] ifFalse: ['Fenêtres flottantes (F2)']) -> [self toggleMode].
+    wins isEmpty ifFalse: [r add: (I18n ui: 'Fenêtres') -> wins asArray].
+    r add: (I18n ui: (mode == #floating ifTrue: ['Pavage (F2)'] ifFalse: ['Fenêtres flottantes (F2)'])) -> [self toggleMode].
     self active isNil ifFalse: [
       r add: 'Zoom (F3)' -> [self toggleZoom].
-      r add: 'Fermer la fenêtre (F4)' -> [self close: self active]].
-    r add: 'Commandes… (Alt-X)' -> [self openPalette].
-    r add: 'Aide (F1)' -> [self showHelp].
-    r add: 'Quitter (Ctrl-Q)' -> [self quit].
+      r add: (I18n ui: 'Fermer la fenêtre (F4)') -> [self close: self active]].
+    r add: (I18n ui: 'Commandes… (Alt-X)') -> [self openPalette].
+    r add: (I18n ui: 'Aide (F1)') -> [self showHelp].
+    r add: (I18n ui: 'Langue') -> { 'English' -> [self useLanguage: #en]. 'Français' -> [self useLanguage: #fr] }.
+    r add: (I18n ui: 'Quitter (Ctrl-Q)') -> [self quit].
     ^r
   ]
   openMainMenu [ self openMenu: self mainMenuEntries atX: 0 y: 1 ]
@@ -1503,6 +1504,7 @@ Alt-R : tourner la découpe (pavage)   clic droit : menu contextuel'
     fallback := UserInterrupt fallback: [:e | self message: 'Interrupted'. nil].
     "raccourcis de l'utilisateur (~/.st/keys.st), une fois par lancement du bureau"
     (Keymap loadUserBindings) ifNotNil: [:err | message := 'keys.st : ' , err].
+    [I18n loadPreferences] on: Error do: [:err | message := 'UI language: ' , err messageText].
     "les applications déjà là prennent leur processus"
     applications do: [:a | a startProcess].
     watchdog := [self watchdogLoop] forkAt: Desktop compositorPriority + 1.

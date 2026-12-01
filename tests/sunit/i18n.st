@@ -31,6 +31,43 @@ TestCase subclass: I18nTest [
     I18n register: #'test.englishOnly' english: 'Example' french: nil.
     (self expect: (I18n text: #'test.englishOnly')) to equal: 'Example'
   ]
+  testLiveActionsKeepTheirIdentityAndKeymap [
+    | action keymap editor |
+    action := Workspace actions at: #doIt.
+    keymap := Workspace keymap.
+    editor := TextView new text: 'Fichier'.
+    I18n locale: #en.
+    (self expect: (Workspace actions at: #quitApplication) label) to equal: 'Quit application'.
+    (self expect: (Workspace actions at: #doIt) == action) to beTrue.
+    (self expect: Workspace keymap == keymap) to beTrue.
+    (self expect: editor text) to equal: 'Fichier'.
+    (self expect: (AppDescriptor forClass: Browser) name) to equal: 'Navigateur de classes'.
+    (self expect: (AppDescriptor forClass: Browser) displayName) to equal: 'Class browser'
+  ]
+  testEnglishMenuMnemonics [
+    | menu chosen keys |
+    I18n locale: #en.
+    chosen := nil.
+    menu := PopupMenu entries: {'Close' -> [chosen := #close]. 'Commands' -> [chosen := #commands]. 'Copy' -> [chosen := #copy]}.
+    keys := menu mnemonics.
+    (self expect: keys asSet size) to equal: 3.
+    menu handleKey: (keys at: 2) value.
+    (self expect: chosen) to equal: #commands
+  ]
+  testLanguageChangesFooterAndNarrowMenu [
+    | desktop screen before segments |
+    screen := Screen width: 35 height: 12.
+    desktop := Desktop on: screen.
+    before := desktop footerText.
+    I18n locale: #en.
+    (self expect: (desktop footerText indexOfSubstring: 'help') > 0) to beTrue.
+    (self expect: desktop footerText = before) to beFalse.
+    Workspace launchIn: desktop.
+    segments := desktop topBarSegments select: [:s | (s at: 3) == #menu].
+    (self expect: (segments allSatisfy: [:s | (s at: 2) = (Utf8 columnsOf: (s at: 5))])) to beTrue.
+    desktop draw.
+    (self expect: (PromptBox confirm: 'Continue?') label) to equal: 'Continue? (y/n) '
+  ]
   testPreferenceRoundTrip [
     | path previous |
     (Fs exists: '/home') ifFalse: [Fs mkdir: '/home'].
