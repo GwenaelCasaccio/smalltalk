@@ -15,7 +15,11 @@ Object subclass: TutorialExample [
   source [ ^source ]
   prepare: aBlock [ preparation := aBlock ]
   prepareIn: aSession [ preparation value: aSession ]
-  browse: aClass selector: aSymbol [ targetClass := aClass. targetSelector := aSymbol ]
+  browse: aClass selector: aSymbol [
+    targetSelector := aSymbol.
+    targetClass := aSymbol isNil ifTrue: [aClass] ifFalse: [aClass whichClassIncludesSelector: aSymbol].
+    targetClass isNil ifTrue: [^TutorialError signal: 'Unknown browse target: ' , aSymbol asString]
+  ]
   targetClass [ ^targetClass ]
   targetSelector [ ^targetSelector ]
   tools [ ^tools ]
@@ -82,6 +86,7 @@ Object subclass: TutorialSession [
   isClosed [ ^closed ]
   result [ ^result ]
   at: key [ ^values at: key ]
+  at: key ifAbsent: aBlock [ ^values at: key ifAbsent: aBlock ]
   at: key put: value [ ^values at: key put: value ]
   onClose: aBlock [
     closed ifTrue: [^TutorialError signal: 'Tutorial session is closed'].
