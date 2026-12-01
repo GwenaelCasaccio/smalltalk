@@ -22,9 +22,10 @@ Object subclass: AppDescriptor [
     initial := aClass appInitial
   ]
   name [ ^name ]
-  description [ ^description ]
+  displayName [ ^I18n ui: name ]
+  description [ ^I18n ui: description ]
   description: aString [ description := aString ]
-  category [ ^category ]
+  category [ ^I18n ui: category ]
   category: aString [ category := aString ]
   "lettre du menu principal (première lettre du nom par défaut)"
   initial [ ^initial ifNil: [name first asLowercase] ]
@@ -233,7 +234,7 @@ Object subclass: Application [
   desktop [ ^desktop ]
   windows [ ^windows ]
   mainWindow [ ^windows isEmpty ifTrue: [nil] ifFalse: [windows first] ]
-  appName [ ^self class appName ]
+  appName [ ^I18n ui: self class appName ]
   appState [ ^state ]
   isAppRunning [ ^state ~~ #quit ]
   "à redéfinir : ouvre les fenêtres de l'application"
@@ -247,6 +248,7 @@ Object subclass: Application [
   open: aView title: aString [
     | w |
     w := desktop open: aView title: aString.
+    aString = self class appName ifTrue: [w propertyAt: #uiTitle put: aString].
     self adopt: w.
     ^w
   ]
@@ -298,7 +300,7 @@ Desktop class extend [
   "compatibilité : un outil (libellé, bloc) devient un descripteur du registre des applications"
   registerTool: aString action: aBlock [ ^Application register: (AppDescriptor name: aString launch: aBlock) ]
   "libellé -> bloc, dans l'ordre (menu principal)"
-  tools [ ^Application registry collect: [:d | d name -> d launcher] ]
+  tools [ ^Application registry collect: [:d | d displayName -> d launcher] ]
 ]
 
 Desktop extend [
@@ -406,7 +408,7 @@ Application extend [
     r := OrderedCollection new. common := OrderedCollection new.
     "le presse-papiers est déjà en tête du menu de la fenêtre (Window>>editEntries)"
     self class menuBar do: [:m | (self menuEntriesFor: m except: self class clipboardActionNames) do: [:e |
-      ((e key startsWith: 'Quitter l''application') or: [e key startsWith: 'Fermer la fenêtre'])
+      ((e key startsWith: (I18n ui: 'Quitter l''application')) or: [e key startsWith: (I18n ui: 'Fermer la fenêtre')])
         ifTrue: [common add: e] ifFalse: [r add: e]]].
     ^(r , common) asArray
   ]
@@ -441,16 +443,16 @@ Desktop extend [
     wins do: [:t | fixed := fixed + (Utf8 columnsOf: t)].
     avail := (screen isNil ifTrue: [1000] ifFalse: [screen width - 10]) - fixed.
     shown := menus size.
-    (menus inject: 0 into: [:n :m | n + (Utf8 columnsOf: m) + 2]) > avail ifTrue: [| used |
+    (menus inject: 0 into: [:n :m | n + (Utf8 columnsOf: (I18n ui: m)) + 2]) > avail ifTrue: [| used |
       used := 3.
       shown := 0.
-      [shown < menus size and: [used + (Utf8 columnsOf: (menus at: shown + 1)) + 2 <= avail]] whileTrue: [
-        used := used + (Utf8 columnsOf: (menus at: shown + 1)) + 2.
+      [shown < menus size and: [used + (Utf8 columnsOf: (I18n ui: (menus at: shown + 1))) + 2 <= avail]] whileTrue: [
+        used := used + (Utf8 columnsOf: (I18n ui: (menus at: shown + 1))) + 2.
         shown := shown + 1]].
     add value: ' ≡ ' value: #main value: nil.
     app isNil ifFalse: [
       add value: ' ' , app appName , ' ' value: #appName value: app.
-      1 to: shown do: [:i | add value: ' ' , (menus at: i) , ' ' value: #menu value: (menus at: i)].
+      1 to: shown do: [:i | add value: ' ' , (I18n ui: (menus at: i)) , ' ' value: #menu value: (menus at: i)].
       shown < menus size ifTrue: [add value: ' … ' value: #menu value: (menus at: shown + 1)].
       add value: '│' value: #sep value: nil].
     opened doWithIndex: [:w :i | add value: (wins at: i) value: #window value: w].
@@ -465,14 +467,14 @@ Desktop extend [
       (s at: 3) == #appName ifTrue: [a := t status + Attr bold].
       ((s at: 3) == #window and: [(s at: 4) isActive]) ifTrue: [a := t menuSelected].
       (s at: 1) < (screen width - 10) ifTrue: [c text: (s at: 5) x: (s at: 1) y: 0 width: (screen width - 10 - (s at: 1) max: 0) attr: a]].
-    c text: (mode == #floating ifTrue: [' flottant '] ifFalse: [' pavage ']) x: screen width - 10 y: 0 attr: t status
+    c text: (I18n ui: (mode == #floating ifTrue: [' flottant '] ifFalse: [' pavage '])) x: screen width - 10 y: 0 attr: t status
   ]
   "pied de page : raccourcis de l'application active (et quelques-uns du bureau)"
   footerText [
     | s app key cache |
     app := self activeApplication.
     "gardé tant que l'application active et les keymaps ne changent pas"
-    key := Array with: app with: (app isNil ifTrue: [0] ifFalse: [app keymap version]) with: self keymap version.
+    key := {app. app isNil ifTrue: [0] ifFalse: [app keymap version]. self keymap version. I18n version}.
     (self propertyAt: #footer) isNil ifTrue: [self propertyAt: #footer put: IdentityDictionary new].
     cache := (self propertyAt: #footer) at: app ifAbsent: [nil].
     (cache notNil and: [(cache at: 1) = key]) ifTrue: [^cache at: 2].
@@ -480,7 +482,7 @@ Desktop extend [
     app isNil ifFalse: [
       (app footerActions: 4) do: [:a |
         s nextPutAll: ' '; nextPutAll: (app keymap sequencesFor: a name) first printString; space; nextPutAll: a label; nextPutAll: ' ']].
-    s nextPutAll: ' F1 aide  F9 menus  F10 ≡  Alt-L lanceur  Ctrl-Q quitter'.
+    s nextPutAll: (I18n ui: ' F1 aide  F9 menus  F10 ≡  Alt-L lanceur  Ctrl-Q quitter').
     (self propertyAt: #footer) at: app put: (Array with: key with: s contents).
     ^s contents
   ]
@@ -505,13 +507,13 @@ Desktop extend [
   helpText [
     | s app |
     s := WriteStream on: (String new: 1024).
-    s nextPutAll: 'Tab / Maj-Tab, F6 / Maj-F6 : vue suivante   clic droit : menu contextuel'; nl; nl.
+    s nextPutAll: (I18n ui: 'Tab / Maj-Tab, F6 / Maj-F6 : vue suivante   clic droit : menu contextuel'); nl; nl.
     app := self activeApplication.
     app isNil ifFalse: [
       s nextPutAll: app appName; nextPutAll: ' :'; nl.
       self helpLinesOf: app keymap owner: app on: s.
       s nl].
-    s nextPutAll: 'Bureau :'; nl.
+    s nextPutAll: (I18n ui: 'Bureau :'); nl.
     self helpLinesOf: self keymap owner: self on: s.
     ^s contents
   ]
@@ -618,7 +620,7 @@ View subclass: CommandPalette [
     | t |
     t := self theme.
     c fill: c bounds attr: t menu.
-    c box: c bounds style: #single title: 'Commandes' attr: t menu.
+    c box: c bounds style: #single title: (I18n ui: 'Commandes') attr: t menu.
     c text: ' > ' x: 1 y: 1 attr: t menu.
     input bounds: (Rect x: 4 y: 1 width: (c width - 5 max: 1) height: 1).
     c fill: (Rect x: 1 y: 2 width: c width - 2 height: 1) code: 9472 attr: t menu.
@@ -677,12 +679,12 @@ Application subclass: LauncherApp [
   descriptors [
     | words found rank |
     words := input text asLowercase substrings.
-    found := (Application registry reject: [:d | d name = self appName]) select: [:d | | t |
-      t := (d name , ' ' , d category , ' ' , d description) asLowercase.
+    found := (Application registry reject: [:d | d appClass == self class]) select: [:d | | t |
+      t := (d displayName , ' ' , d category , ' ' , d description) asLowercase.
       words allSatisfy: [:w | (t indexOfSubstring: w) > 0]].
     words isEmpty ifTrue: [^found].
     rank := [:d | | n |
-      n := d name asLowercase.
+      n := d displayName asLowercase.
       (n startsWith: words first)
         ifTrue: [0]
         ifFalse: [(words allSatisfy: [:w | (n indexOfSubstring: w) > 0]) ifTrue: [1] ifFalse: [2]]].
@@ -694,7 +696,7 @@ Application subclass: LauncherApp [
   labelOf: d [
     | n |
     n := d appClass isNil ifTrue: [0] ifFalse: [(desktop applications select: [:a | a class == d appClass]) size].
-    ^(n > 0 ifTrue: ['● '] ifFalse: ['  ']) , d name , (n > 1 ifTrue: [' (' , n printString , ')'] ifFalse: ['']) ,
+    ^(n > 0 ifTrue: ['● '] ifFalse: ['  ']) , d displayName , (n > 1 ifTrue: [' (' , n printString , ')'] ifFalse: ['']) ,
       '   — ' , d category
   ]
   refresh [

@@ -1981,6 +1981,10 @@ View subclass: PopupMenu [
     (c = Key left or: [c = Key backspace]) ifTrue: [self back. ^true].
     c = Key escape ifTrue: [self close: nil. ^true].
     ((Key isPlain: ev) and: [c > 32 and: [c < 127]]) ifTrue: [
+      I18n locale = #en ifTrue: [| i |
+        i := self mnemonics indexOf: (Character value: c) asLowercase.
+        i > 0 ifTrue: [self select: i. self close: (entries at: i)].
+        ^true].
       1 to: entries size do: [:i |
         (((entries at: i) key at: 1) value = c) ifTrue: [self select: i. self close: (entries at: i). ^true]]].
     ^true
