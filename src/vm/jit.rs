@@ -1162,6 +1162,8 @@ struct Gen<'a, 'b> {
     fp: Variable,
     countdown: Variable,
     blocks: BTreeMap<u64, Block>,
+    /// Cibles hors région : sorties générées après les blocs, une fois leurs branches terminées.
+    exit_blocks: BTreeMap<u64, Block>,
     /// Sortie commune : paramètres (ip, compte à rebours, code) ; sp et fp par les variables.
     exit: Block,
     /// Bloc en cours vérifié d'un coup (profondeur et place de pile) : pas de garde par instruction.
@@ -1202,6 +1204,7 @@ impl<'a, 'b> Gen<'a, 'b> {
             fp,
             countdown,
             blocks: BTreeMap::new(),
+            exit_blocks: BTreeMap::new(),
             exit: Block::from_u32(0),
             prechecked: false,
             sp0: dummy,
@@ -1261,6 +1264,14 @@ impl<'a, 'b> Gen<'a, 'b> {
         let blocks = self.region.blocks.clone();
         for bl in &blocks {
             self.gen_block(bl);
+        }
+        for (ip, block) in std::mem::take(&mut self.exit_blocks) {
+            self.b.switch_to_block(block);
+            let cd = self.b.use_var(self.countdown);
+            let ipv = self.ipv(ip);
+            let r = self.b.ins().iconst(types::I64, EXIT_DISPATCH as i64);
+            // sp et fp viennent des prédécesseurs, pas de l'état statique du dernier bloc généré.
+            self.b.ins().jump(self.exit, &[ipv.into(), cd.into(), r.into()]);
         }
         // sortie commune : état écrit, code rendu
         self.b.switch_to_block(self.exit);
@@ -1538,18 +1549,7 @@ impl<'a, 'b> Gen<'a, 'b> {
     fn target_block(&mut self, ip: u64) -> Block {
         match self.blocks.get(&ip) {
             Some(b) => *b,
-            None => {
-                // hors de la région (fin du code) : bloc de sortie
-                let b = self.b.create_block();
-                let cur = self.b.current_block();
-                self.b.switch_to_block(b);
-                let cd = self.b.use_var(self.countdown);
-                self.leave(ip, cd, EXIT_DISPATCH);
-                if let Some(c) = cur {
-                    self.b.switch_to_block(c);
-                }
-                b
-            }
+            None => *self.exit_blocks.entry(ip).or_insert_with(|| self.b.create_block()),
         }
     }
 
