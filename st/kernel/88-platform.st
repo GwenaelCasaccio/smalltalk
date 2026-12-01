@@ -11,6 +11,11 @@ Object subclass: Platform [
   isNative [ ^false ]
   "moyen du presse-papiers du système (voir SystemClipboard)"
   clipboardBackend [ ^self subclassResponsibility ]
+  uiPreferencesPath [
+    | home |
+    home := Fs getenv: 'HOME'.
+    ^home isNil ifTrue: [nil] ifFalse: [home , '/.st/ui-language']
+  ]
   printOn: aStream [ aStream nextPutAll: 'Platform('; print: self name; nextPut: $) ]
 ]
 
