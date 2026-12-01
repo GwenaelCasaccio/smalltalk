@@ -33,7 +33,7 @@ Eval [
     x become: y.
     r1 := {x a. y a. (holder at: 1) a. (holder at: 2) a. (holder at: 1) == x. blk value.
       d at: x. d at: y. (holder at: 1) b. full value - f0}.
-    sem signal. Processor yield.
+    sem signal. [out isEmpty] whileTrue: [Processor yield].
     (r1 , {out asArray}) printNl.
     "formes différentes : chaînes, tableaux"
     f0 := full value.
