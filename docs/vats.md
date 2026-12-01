@@ -40,6 +40,9 @@ c add: 5.                        "envoi lointain : rend une promesse"
 (r evaluate: '[:x | x foo]' with: obj).            "obj passe par référence : l'enfant reçoit une FarRef"
 ```
 
+`VmWorld cloneOf:` met la source en pause et attend la fin de sa tranche en cours avant de la
+copier. Cette attente suspend seulement le processus Smalltalk appelant, pas le fil hôte.
+
 - **Copie ou référence** : nil, booléens, petits entiers, caractères, symboles, chaînes, ByteArray
   et tableaux sont copiés ; les objets d'une classe déclarée dans le registre de copie
   (`Vat local copyRegistry: aDataRegistry`) aussi ; tout le reste passe **par référence** et devient

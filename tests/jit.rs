@@ -138,6 +138,58 @@ fn the_jit_keeps_errors_and_instruction_counts_exact() {
 }
 
 #[test]
+fn the_jit_preserves_state_when_branching_out_of_a_region() {
+    use vm::instr::Instr::*;
+
+    let cases = [
+        ("saut", vec![Push(42), Jump(3), Halt, Print, Halt]),
+        (
+            "branche prise",
+            vec![Push(42), Push(1), JmpIfTrue(5), Push(7), Jump(6), Push(9), Print, Print, Halt],
+        ),
+        (
+            "branche non prise",
+            vec![Push(42), Push(0), JmpIfTrue(5), Push(7), Jump(6), Push(9), Print, Print, Halt],
+        ),
+        ("branche en fin de code", vec![Push(42), Push(0), JmpIfTrue(0)]),
+        ("aide en fin de code", vec![Push(42), Print]),
+    ];
+    for (name, code) in cases {
+        // L'appel rend l'entrée chaude avant sa première exécution.
+        let code: Vec<_> = std::iter::once(Call { addr: 1, nargs: 0 })
+            .chain(code.into_iter().map(|i| match i {
+                Jump(t) => Jump(t + 1),
+                JmpIfTrue(t) => JmpIfTrue(t + 1),
+                i => i,
+            }))
+            .collect();
+        let execute = |jit: bool, limit| {
+            let mut m = vm::vm::Vm::with_memory(code.clone(), 64).unwrap();
+            if jit {
+                assert!(m.set_jit_options(true, 1, false), "JIT indisponible");
+                m.set_jit_region_limit(limit);
+            }
+            let result = m.run().map_err(|e| format!("{e:?} at {}", m.ip()));
+            let run = Run {
+                log: m.log().to_vec(),
+                result,
+                instructions: m.instructions(),
+                sp: m.sp(),
+                ip: m.ip(),
+            };
+            (run, m.stack(), m.jit_stats())
+        };
+        let (interp, stack, _) = execute(false, 2000);
+        for limit in [1, 2000] {
+            let (native, native_stack, stats) = execute(true, limit);
+            assert_eq!(interp, native, "{name} (régions de {limit})");
+            assert_eq!(stack, native_stack, "{name} (régions de {limit})");
+            assert!(stats.unwrap().regions > 0, "{name} : rien de compilé");
+        }
+    }
+}
+
+#[test]
 fn the_jit_respects_time_slices_and_interrupts() {
     // tranche de 1000 instructions : le handler compte les ticks ; le compte est le même
     let src = "(define ticks 0)

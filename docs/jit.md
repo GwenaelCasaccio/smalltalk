@@ -36,7 +36,8 @@ de Cranelift), `VM_JIT_REGION=n` (taille des régions), `VM_JIT_ROOTS=lo-hi` (se
 
 - **Régions** : depuis une entrée chaude (cible d'appel, retour d'appel, cible d'un saut arrière),
   les instructions atteintes sans suivre les appels, 2 000 au plus ; une fonction native par région,
-  avec une entrée par début de bloc.
+  avec une entrée par début de bloc. Un saut hors de la région reprend par le trampoline,
+  en conservant la pile et le compte d'instructions.
 - **Compte exact** : à l'entrée d'un bloc de n instructions, le compte à rebours de la tranche est
   vérifié puis diminué de n d'un coup ; s'il ne suffit pas, l'interpréteur reprend la main.
 - **Gardes** : débordement, division par zéro, adresse hors de la mémoire, décalage invalide… rendent

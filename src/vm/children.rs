@@ -32,6 +32,8 @@ pub(crate) struct Mailbox {
     /// Enfant natif garé (`VM_STATE`), et demande d'arrêt.
     pub(crate) parked: bool,
     pub(crate) kill: bool,
+    /// Un clonage attend le retour de la VM à la fin de sa tranche.
+    pub(crate) copy_waiting: bool,
     /// Instructions encore permises (`VM_BUDGET`) ; `Some(0)` = en pause ; `None` = sans limite.
     pub(crate) allow: Option<u64>,
     /// Liens directs posés par le parent (`VM_LINK`), pas encore pris par l'enfant ; prochain
@@ -83,6 +85,7 @@ fn new_link_with(to_child: Notifier, to_parent: Notifier, priority: u8) -> Arc<L
             state: ChildState::Alive,
             parked: false,
             kill: false,
+            copy_waiting: false,
             allow: None,
             new_peers: Vec::new(),
             next_peer: crate::vm::PEER_BASE,
@@ -264,10 +267,10 @@ pub(crate) struct Child {
 pub(crate) const LIMIT_MESSAGE: &str = "instruction limit exceeded";
 
 impl Child {
-    /// Vivant et pas en pause : peut avancer, envoyer un message.
+    /// Vivant avec un budget, ou un clonage qui attend la fin de sa dernière tranche.
     fn active(&self) -> bool {
         let mb = self.link.lock();
-        mb.state == ChildState::Alive && mb.allow != Some(0)
+        mb.state == ChildState::Alive && (mb.allow != Some(0) || mb.copy_waiting)
     }
     fn active_or_paused(&self) -> bool {
         let mb = self.link.lock();
@@ -487,7 +490,7 @@ impl Vm {
             // sa VM, si elle n'est pas en pleine tranche
             Some(Child {
                 task: Some(task), link, ..
-            }) if link.lock().state == ChildState::Alive => task.with_vm(|vm| copy(vm, link)).unwrap_or(Err(-fs::EINVAL)),
+            }) if link.lock().state == ChildState::Alive => task.with_vm(|vm| copy(vm, link)),
             // dans un Web Worker : copiée par son Worker, dans un autre Worker
             Some(Child { remote: Some(h), link, .. }) if link.lock().state == ChildState::Alive => {
                 let (h, waiting, p) = {
