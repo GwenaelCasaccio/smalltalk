@@ -2,6 +2,11 @@
 
 Journal des travaux (historique, détails, mesures), tiré de l'ancien `AGENTS.md` ; les règles à garder en tête sont dans [`AGENTS.md`](../../AGENTS.md). Index : [README.md](README.md).
 
+- **Test du budget d'un enfant (décembre 2026)** : le calcul pouvait finir avant l'attribution du
+  budget, notamment en CI ARM, et le parent attendait alors une pause impossible. L'enfant attend
+  maintenant un message envoyé après l'attribution ; les attentes du test sont bornées et détectent
+  aussi la fin de l'enfant. Un délai avant l'attribution reproduit l'échec de l'ancien test.
+
 - **Clonage pendant la dernière tranche après une pause (décembre 2026)** : échec intermittent de
   `extensions_are_loaded_in_the_host_and_in_the_sandbox` en CI Linux ARM, avec « copie impossible ».
   `pause` pose le budget à zéro sans attendre la fin d'une tranche déjà commencée ; la VM source
