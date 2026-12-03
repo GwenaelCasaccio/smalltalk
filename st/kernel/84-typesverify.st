@@ -133,7 +133,7 @@ Object subclass: TyBytecodeInferrer [
   "longueur d'un bytecode (opcode et opérandes : aucun, un octet, deux octets)"
   lengthOf: op [
     (op <= 3 or: [op = 13 or: [op = 14 or: [(op between: 17 and: 19) or: [(op between: 24 and: 25) or: [op = 27]]]]]) ifTrue: [^1].
-    (op = 8 or: [op = 12 or: [op = 15 or: [op = 16 or: [(op between: 20 and: 22) or: [op = 26]]]]]) ifTrue: [^3].
+    (op = 8 or: [op = 12 or: [op = 15 or: [op = 16 or: [(op between: 20 and: 22) or: [op >= 26]]]]]) ifTrue: [^3].
     ^2
   ]
   infer: m [
@@ -176,7 +176,7 @@ Object subclass: TyBytecodeInferrer [
         op = 27 ifTrue: [homeReturns add: self top].
         op = 13 ifTrue: [self pop].
         op = 14 ifTrue: [self push: self top].
-        op = 15 ifTrue: [self push: (self send: (lits at: x + 1) argc: y)].
+        (op = 15 or: [op = 28]) ifTrue: [self push: (self send: (lits at: x + 1) argc: y)].
         op = 16 ifTrue: [y timesRepeat: [self pop]. self pop. self push: TyType any].
         (op = 17 or: [op = 19]) ifTrue: [returns add: self pop. live := false].
         op = 18 ifTrue: [returns add: TyType selfType. live := false].

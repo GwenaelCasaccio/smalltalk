@@ -232,7 +232,7 @@
              (cond ((> x vf-chain-n) (set! ok (vf-fail! "outer context out of range")))
                    ((= x 0) (if (>= y nslots) (set! ok (vf-fail! "outer variable out of range"))))
                    ((>= y (aref vf-chain (- x 1))) (set! ok (vf-fail! "outer variable out of range")))))
-            ((or (= op op-send) (= op op-super-send) (= op op-send-arith))
+            ((or (= op op-send) (= op op-super-send) (= op op-send-arith) (= op op-send-special))
              (cond ((or (>= x nlits) (not (vf-sym? (vf-lit m x)))) (set! ok (vf-fail! "selector literal must be a Symbol")))
                    ((and (= op op-send-arith) (>= y (vec-len arith-ops))) (set! ok (vf-fail! "bad SEND_ARITH operation")))
                    ((and (= op op-super-send) (not (class-obj? (meth-owner m)))) (set! ok (vf-fail! "super send without methodClass")))))
@@ -274,7 +274,7 @@
               (if (and ok (>= d 0))
                   (let ((y (if (= (op-kind op) k-pair) (oop-byte-at code (+ pc 2)) 0)))
                     ; ce que l'instruction consomme
-                    (let ((need (cond ((or (= op op-send) (= op op-super-send)) (+ y 1))
+                    (let ((need (cond ((or (= op op-send) (= op op-super-send) (= op op-send-special)) (+ y 1))
                                       ((= op op-send-arith) 2)
                                       ((or (= op op-pop) (= op op-dup) (= op op-return-top) (= op op-block-return)
                                            (= op op-return-home) (= op op-jump-false) (= op op-jump-true)

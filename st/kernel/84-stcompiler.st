@@ -19,17 +19,20 @@ Object subclass: StBytecodes [
   PushIvar := 6. PushGlobal := 7. PushOuter := 8. StoreTemp := 9. StoreIvar := 10.
   StoreGlobal := 11. StoreOuter := 12. Pop := 13. Dup := 14. Send := 15. SuperSend := 16.
   ReturnTop := 17. ReturnSelf := 18. BlockReturn := 19. Jump := 20. JumpFalse := 21.
-  JumpTrue := 22. PushBlock := 23. SendArith := 26. ReturnHome := 27.
+  JumpTrue := 22. PushBlock := 23. SendArith := 26. ReturnHome := 27. SendSpecial := 28.
   "genre des opérandes de chaque opcode : 0 aucun, 1 un octet, 2 deux octets, 3 adresse sur 16 bits"
-  Kinds := #(0 0 0 0 1 1 1 1 2 1 1 1 2 0 0 2 2 0 0 0 3 3 3 1 0 0 2 0).
+  Kinds := #(0 0 0 0 1 1 1 1 2 1 1 1 2 0 0 2 2 0 0 0 3 3 3 1 0 0 2 0 2).
   "opérations de SEND_ARITH (chemin rapide)"
   ArithOps := #(#+ #- #< #> #<= #>= #= #~= #* #==).
+  "sélecteurs envoyés par SEND_SPECIAL (special-sels de st/20-bytecode.lisp)"
+  SpecialSels := #(#at: #at:put: #size #basicAt: #basicAt:put: #basicSize #class #\\ #// #bitAnd: #bitOr: #bitXor: #bitShift:).
 ]
 
 StBytecodes subclass: StAssembler [
   | nargs ntemps code lits depth maxDepth lines names |
   StAssembler class >> nargs: n [ ^self new setNargs: n ]
   StAssembler class >> arithIndexOf: aSymbol [ ^(ArithOps indexOf: aSymbol) - 1 ]
+  StAssembler class >> isSpecial: aSymbol [ ^SpecialSels includes: aSymbol asSymbol ]
   setNargs: n [
     nargs := n. ntemps := 0.
     code := OrderedCollection new. lits := OrderedCollection new.
@@ -55,7 +58,7 @@ StBytecodes subclass: StAssembler [
     op = PushBlock ifTrue: [^1].
     op = Pop ifTrue: [^-1].
     op = Dup ifTrue: [^1].
-    (op = Send or: [op = SuperSend]) ifTrue: [^0 - y].
+    (op = Send or: [op = SuperSend or: [op = SendSpecial]]) ifTrue: [^0 - y].
     op = SendArith ifTrue: [^-1].
     (op = ReturnTop or: [op = BlockReturn]) ifTrue: [^-1].
     (op = JumpFalse or: [op = JumpTrue]) ifTrue: [^-1].
@@ -363,12 +366,13 @@ StBytecodes subclass: StCompiler [
     self genArguments: args.
     self emitSend: sel argc: args size sup: sup
   ]
-  "SEND_ARITH pour les sélecteurs binaires à chemin rapide"
+  "SEND_ARITH pour les sélecteurs binaires à chemin rapide, SEND_SPECIAL pour les sélecteurs courants"
   emitSend: sel argc: argc sup: sup [
     | k |
     k := (sup or: [argc ~= 1]) ifTrue: [-1] ifFalse: [StAssembler arithIndexOf: sel].
     sup ifTrue: [^self emit: SuperSend x: (self literal: (self sym: sel)) y: argc].
     k >= 0 ifTrue: [^self emit: SendArith x: (self literal: (self sym: sel)) y: k].
+    (StAssembler isSpecial: sel) ifTrue: [^self emit: SendSpecial x: (self literal: (self sym: sel)) y: argc].
     ^self emit: Send x: (self literal: (self sym: sel)) y: argc
   ]
   genSend: aNode [

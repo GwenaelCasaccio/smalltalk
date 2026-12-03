@@ -161,6 +161,13 @@
           (set! stjit-nest (- stjit-nest 1))))
     (or run-done (!= ip-ctx c) (!= ip-pc pc))))
 
+; SEND_SPECIAL depuis le code compilé : chemin rapide (30-interp : special-fast!), sinon comme
+; stjit-send! ; après le chemin rapide, ip-pc est au point de reprise et le code continue
+(define (stjit-special! lit argc super pc sp ic)
+  (set! ip-pc pc)
+  (set! ip-sp sp)
+  (if (special-fast! lit argc) 0 (stjit-send! lit argc super pc sp ic)))
+
 ;  activate! (méthode, pas un bloc) en une fois pour les envois du code compilé : contexte pris
 ; par ctx-alloc (recyclé ou alloué), arguments copiés d'un bloc, compte du JIT, contexte chargé ;
 ; mêmes effets qu'activate!
@@ -254,8 +261,9 @@
   (if (= n 0)
       (sj! "c")
       (begin (sj! "(load (+ ") (sj-outer! (- n 1)) (sj! " 64))"))))
-(define (sj-send! x argc super next d)
-  (sj! " (if (stjit-send! ") (sjn! x) (sj! " ") (sjn! argc) (sj! (if super " 1 " " 0 ")) (sjn! next) (sj! " ")
+(define (sj-send! x argc super next d) (sj-send-via! "stjit-send!" x argc super next d))
+(define (sj-send-via! fname x argc super next d)
+  (sj! " (if (") (sj! fname) (sj! " ") (sjn! x) (sj! " ") (sjn! argc) (sj! (if super " 1 " " 0 ")) (sjn! next) (sj! " ")
   (sjn! (+ stjit-base d)) (sj! " ")
   ; cache en ligne du site n : cellule de 32 octets à ib + 32 n (ib : zone de la fonction, voir
   ; stjit-arena) ; au-delà de 255 sites, pas de cache
@@ -309,7 +317,8 @@
                          (set! d -1))
                         ; retour non local : maison morte = envoi de cannotReturn:, dont la
                         ; valeur revient au BLOCK_RETURN qui suit (point de reprise)
-                        ((or (= op op-send) (= op op-super-send) (= op op-send-arith) (= op op-return-home))
+                        ((or (= op op-send) (= op op-super-send) (= op op-send-arith) (= op op-send-special)
+                             (= op op-return-home))
                          (if (< n len) (sj-lead! n 2))))))
             (set! pc n))))
     ok))
@@ -388,6 +397,11 @@
           ((or (= op op-send) (= op op-super-send))
            (sj-flush! d)
            (sj-send! x y (= op op-super-send) next d)
+           0)
+          ; chemin rapide de l'interpréteur (special-fast!), sinon envoi (stjit-special!)
+          ((= op op-send-special)
+           (sj-flush! d)
+           (sj-send-via! "stjit-special!" x y 0 next d)
            0)
           ((= op op-send-arith)
            (let ((jop (if (< next e) (sj-byte next) 0)))

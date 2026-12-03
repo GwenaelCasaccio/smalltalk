@@ -48,6 +48,10 @@
 ; retour non local (`^` dans un vrai bloc) : la valeur au sommet est rendue par la méthode englobante
 ; (voir op-h-return-home) ; toujours suivi de BLOCK_RETURN (maison morte : valeur de cannotReturn:)
 (def-op! "RETURN_HOME" 0)
+; envoi d'un sélecteur courant (littéral du sélecteur, nombre d'arguments ; voir special-sels) :
+; chemin rapide résolu par classe (primitive atteinte par la recherche), sinon envoi normal ; voir
+; op-h-send-special
+(def-op! "SEND_SPECIAL" 2)
 
 (define op-push-self 0)
 (define op-push-nil 1)
@@ -79,7 +83,8 @@
 (define op-discard-return 25)
 (define op-send-arith 26)
 (define op-return-home 27)
-(define op-count 28)
+(define op-send-special 28)
+(define op-count 29)
 
 ;
 ; opérations de SEND_ARITH (chemin rapide si les deux opérandes sont des SmallIntegers, sauf == :
@@ -104,6 +109,30 @@
       (set! i (+ i 1)))
     r))
 
+; sélecteurs envoyés par SEND_SPECIAL (même liste dans 84-stcompiler.st : SpecialSels) ; aucun n'a
+; de sens propre au bytecode : le chemin rapide vient de la méthode que la recherche trouve
+(define special-sels (vec-new))
+(vec-push! special-sels "at:")
+(vec-push! special-sels "at:put:")
+(vec-push! special-sels "size")
+(vec-push! special-sels "basicAt:")
+(vec-push! special-sels "basicAt:put:")
+(vec-push! special-sels "basicSize")
+(vec-push! special-sels "class")
+(vec-push! special-sels "\\\\")
+(vec-push! special-sels "//")
+(vec-push! special-sels "bitAnd:")
+(vec-push! special-sels "bitOr:")
+(vec-push! special-sels "bitXor:")
+(vec-push! special-sels "bitShift:")
+
+(define (special-sel? sel)
+  (let ((i 0) (r 0))
+    (while (and (not r) (< i (vec-len special-sels)))
+      (if (= (strcmp (vec-get special-sels i) sel) 0) (set! r 1))
+      (set! i (+ i 1)))
+    r))
+
 (define (op-name op) (vec-get op-names op))
 (define (op-kind op) (vec-get op-kinds op))
 (define (op-length op)
@@ -116,7 +145,7 @@
         ((= op op-push-block) 1)
         ((= op op-pop) -1)
         ((= op op-dup) 1)
-        ((or (= op op-send) (= op op-super-send)) (- 0 y))
+        ((or (= op op-send) (= op op-super-send) (= op op-send-special)) (- 0 y))
         ((= op op-send-arith) -1)
         ((or (= op op-return-top) (= op op-block-return)) -1)
         ((or (= op op-jump-false) (= op op-jump-true)) -1)
@@ -264,7 +293,8 @@
 
 (define (op-has-literal? op)
   (or (= op op-push-lit) (= op op-push-global) (= op op-store-global)
-      (= op op-send) (= op op-super-send) (= op op-push-block) (= op op-send-arith)))
+      (= op op-send) (= op op-super-send) (= op op-push-block) (= op op-send-arith)
+      (= op op-send-special)))
 
 ; une ligne par instruction : `0003 SEND 0 1 ; #foo:`
 (define (disasm-method! b m)

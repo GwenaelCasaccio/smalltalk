@@ -313,11 +313,13 @@
     (gen-args! args)
     (emit-send! sel (vec-len args) super)))
 
-; envoi de `sel` (chaîne) : SEND_ARITH pour les sélecteurs binaires à chemin rapide
+; envoi de `sel` (chaîne) : SEND_ARITH pour les sélecteurs binaires à chemin rapide, SEND_SPECIAL
+; pour les sélecteurs courants (special-sels)
 (define (emit-send! sel argc super)
   (let ((k (if (or super (!= argc 1)) -1 (arith-index sel))))
     (cond (super (emit! op-super-send (lit! (cg-sym sel)) argc))
           ((>= k 0) (emit! op-send-arith (lit! (cg-sym sel)) k))
+          ((special-sel? sel) (emit! op-send-special (lit! (cg-sym sel)) argc))
           (else (emit! op-send (lit! (cg-sym sel)) argc)))))
 
 (define (gen-send! n)

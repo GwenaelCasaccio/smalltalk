@@ -426,6 +426,81 @@
               (gc-check!)
               (send! (cur-lit lit) 1 0)))))))
 
+;
+; SEND_SPECIAL lit argc : envoi d'un sélecteur courant (special-sels, 20-bytecode). Chemin rapide :
+; la primitive que l'envoi exécuterait pour la classe exacte du receveur (special-prim : la méthode
+; trouvée par la recherche a une primitive de 1 à 24, ou elle renvoie `^self autre args` à une
+; méthode qui en a une, au plus 3 renvois), appelée directement, sans contexte pour les renvois ;
+; si elle échoue (pile intacte, aucun effet), ou s'il n'y en a pas : envoi normal. Une redéfinition
+; est donc respectée (la recherche est l'oracle). Verdict gardé par (classe, sélecteur) dans
+; sp-cache, valable pour une génération du cache des méthodes (mc-epoch). Pas de chemin rapide
+; pendant les comptes exacts du profileur, le pas à pas du débogueur et un transfert paresseux
+; (fwd-live) : l'envoi normal s'en charge.
+(define sp-cache-size 256)
+(define sp-cache (xmalloc (* 32 sp-cache-size)))
+(mem-fill! sp-cache (* 4 sp-cache-size) 0)
+
+; sélecteur auquel la méthode `m` (argc arguments) renvoie tel quel (code `^self sel args` : les
+; arguments dans l'ordre, sans temporaire lu ni autre envoi), ou 0
+(define (special-forward m argc)
+  (let ((code (meth-code m)) (n (+ 5 (* 2 argc))) (ok 1) (i 0) (p (+ 1 (* 2 argc))))
+    (let ((len (oop-size code)))
+      ; un RETURN_SELF final (inatteignable) est permis
+      (if (or (< len n) (> len (+ n 1)) (!= (oop-byte-at code 0) op-push-self)) (set! ok 0))
+      (while (and ok (< i argc))
+        (if (or (!= (oop-byte-at code (+ 1 (* 2 i))) op-push-temp) (!= (oop-byte-at code (+ 2 (* 2 i))) i)) (set! ok 0))
+        (set! i (+ i 1)))
+      (if (and ok
+               (or (= (oop-byte-at code p) op-send) (= (oop-byte-at code p) op-send-special))
+               (= (oop-byte-at code (+ p 2)) argc)
+               (= (oop-byte-at code (+ p 3)) op-return-top))
+          (meth-lit m (oop-byte-at code (+ p 1)))
+          0))))
+
+; primitive (1 à 24 : groupe run-prim!, sans allocation ni refus dans un vat ou un conteneur) que
+; l'envoi de `sel` (argc arguments) à une instance de `cls` exécuterait d'abord, ou 0
+(define (special-prim cls sel argc)
+  (let ((m (lookup cls sel)) (r -1) (k 0))
+    (while (< r 0)
+      (if (or (<= m 0) (> k 3) (!= (meth-nargs m) argc))
+          (set! r 0)
+          (let ((p (meth-prim m)))
+            (cond ((> p 0) (set! r (if (<= p 24) p 0)))
+                  ((< p 0) (set! r 0))
+                  (else
+                   (let ((s (special-forward m argc)))
+                     (if s
+                         (begin (set! m (lookup cls s)) (set! k (+ k 1)))
+                         (set! r 0))))))))
+    r))
+
+; primitive du chemin rapide pour (cls, sel) : sp-cache, sinon special-prim (gardé)
+(define (special-cached cls sel argc)
+  (let ((e (+ sp-cache (<< (& (>> (^ cls sel) 4) (- sp-cache-size 1)) 5))))
+    (if (and (= (load e) cls) (= (load (+ e 8)) sel) (= (load (+ e 24)) mc-epoch))
+        (load (+ e 16))
+        (let ((p (special-prim cls sel argc)))
+          (if (or (young? cls) (young? sel)) (set! mc-young 1))
+          (store e cls)
+          (store (+ e 8) sel)
+          (store (+ e 16) p)
+          (store (+ e 24) mc-epoch)
+          p))))
+
+; 1 si le chemin rapide a fait l'envoi (résultat empilé), 0 sinon (pile intacte)
+(define (special-fast! lit argc)
+  (if (or prof-counting step-proc fwd-live)
+      0
+      (let ((p (special-cached (oop-class (oop-at ip-ctx (- ip-sp (+ argc 1)))) (cur-lit lit) argc)))
+        (if p (run-prim! p argc) 0))))
+
+(define (op-h-send-special)
+  (let ((lit (fetch!)) (argc (fetch!)))
+    (if (not (special-fast! lit argc))
+        (begin
+          (gc-check!)
+          (send! (cur-lit lit) argc 0)))))
+
 (define op-table 0)
 
 (define (op-table-init!)
@@ -461,7 +536,8 @@
   (aset! op-table op-irq-return op-h-irq-return)
   (aset! op-table op-discard-return op-h-discard-return)
   (aset! op-table op-send-arith op-h-send-arith)
-  (aset! op-table op-return-home op-h-return-home))
+  (aset! op-table op-return-home op-h-return-home)
+  (aset! op-table op-send-special op-h-send-special))
 
 (op-table-init!)
 

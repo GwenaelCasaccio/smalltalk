@@ -4,7 +4,7 @@
  englobants), méthodes du noyau toutes gelées.
  Opcodes : 0 PUSH_SELF 1 PUSH_NIL 2 PUSH_TRUE 4 PUSH_LIT 5 PUSH_TEMP 6 PUSH_IVAR 7 PUSH_GLOBAL
  8 PUSH_OUTER 10 STORE_IVAR 13 POP 15 SEND 17 RETURN_TOP 18 RETURN_SELF 19 BLOCK_RETURN 20 JUMP
- 21 JUMP_FALSE 23 PUSH_BLOCK 24 IRQ_RETURN 26 SEND_ARITH 27 RETURN_HOME"
+ 21 JUMP_FALSE 23 PUSH_BLOCK 24 IRQ_RETURN 26 SEND_ARITH 27 RETURN_HOME 28 SEND_SPECIAL"
 Eval [
   | bytes mk check m b blk n bad |
   bytes := [:arr | | x | x := ByteArray new: arr size. arr doWithIndex: [:v :i | x at: i put: v]. x].
@@ -31,6 +31,9 @@ Eval [
   check value: 'SEND d''un entier' value: (mk value: {#(0 15 0 0 17). #(3). 0. 0. 4. 0}) value: Object.
   check value: 'SEND_ARITH opération 12' value: (mk value: {#(0 0 26 0 12 17). #(#+). 0. 0. 4. 0}) value: Object.
   check value: 'SEND à 3 arguments, pile de 1' value: (mk value: {#(0 15 0 3 17). #(#a:b:c:). 0. 0. 6. 0}) value: Object.
+  check value: 'SEND_SPECIAL size' value: (mk value: {#(0 28 0 0 17). #(#size). 0. 0. 4. 0}) value: Object.
+  check value: 'SEND_SPECIAL d''un entier' value: (mk value: {#(0 28 0 0 17). #(3). 0. 0. 4. 0}) value: Object.
+  check value: 'SEND_SPECIAL à 2 arguments, pile de 1' value: (mk value: {#(0 28 0 2 17). #(#at:put:). 0. 0. 6. 0}) value: Object.
   check value: 'JUMP hors du code' value: (mk value: {#(20 200 0). #(). 0. 0. 4. 0}) value: Object.
   check value: 'JUMP au milieu d''une instruction' value: (mk value: {#(4 0 20 1 0 17). #(1). 0. 0. 4. 0}) value: Object.
   check value: 'BLOCK_RETURN dans une méthode' value: (mk value: {#(1 19). #(). 0. 0. 4. 0}) value: Object.

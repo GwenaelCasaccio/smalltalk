@@ -13,6 +13,9 @@ PUSH_OUTER dans une méthode : outer context out of range
 SEND d'un entier : selector literal must be a Symbol
 SEND_ARITH opération 12 : bad SEND_ARITH operation
 SEND à 3 arguments, pile de 1 : stack underflow
+SEND_SPECIAL size : accepté
+SEND_SPECIAL d'un entier : selector literal must be a Symbol
+SEND_SPECIAL à 2 arguments, pile de 1 : stack underflow
 JUMP hors du code : bad jump target
 JUMP au milieu d'une instruction : bad jump target
 BLOCK_RETURN dans une méthode : block return outside a block

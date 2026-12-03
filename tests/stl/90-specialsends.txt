@@ -1,0 +1,68 @@
+42
+42
+3
+3
+42
+7
+(42 7 nil )
+ByteArray (0 255 )
+2
+4
+$b
+3
+'xy'
+SmallInteger
+Array
+UndefinedObject
+2
+3
+3
+-4
+8
+15
+9
+1024
+128
+-1
+1180591620717411303424
+4611686018427387904
+4
+2305843009213693952
+0
+0
+4611686018427387904
+'division par zéro'
+'division par zéro //'
+'Index value 4 out of range: only 3 elements'
+'Index value 0 out of range: only 3 elements'
+#IndexOutOfRange
+#IndexOutOfRange
+#ModificationForbidden
+'doesNotUnderstand: bitAnd:'
+0
+0
+0
+0
+9
+2
+2000
+9
+0
+99
+99
+7
+99
+0
+5
+500
+100000
+500
+5
+#fake
+Arr2
+(12000 11991 11992 11993 11994 11995 11996 11997 11998 11999 )
+143946000
+66000000
+36000
+36000
+'argument is not a number'
