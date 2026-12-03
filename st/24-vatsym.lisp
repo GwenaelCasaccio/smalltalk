@@ -190,6 +190,9 @@
            0))
       ((= n 317)
        ; Vat class>>primRetained: specs (#(vat objets-propres…) chacune) → octets que chacun retient seul (hôte)
+       ; cycle du GC fini d'abord : sa remarque est une collecte mineure (les objets jeunes bougent),
+       ; l'argument est lu ensuite
+       (if (!= gc-phase 0) (gc-finish-cycle!))
        (let ((a (arg! argc 1)))
          (if (and (= (proc-vat-of-active) st-nil) (ptr? a) (= (oop-class a) cls-array) (rt-specs? a))
              (let ((k (oop-size a)))
@@ -262,8 +265,8 @@
   (and (ptr? p) (= (oop-class p) (process-class)) (> (oop-size p) proc-vat) (= (oop-at p proc-vat) v)))
 (define (rt-bound! x k)
   (if (and (ptr? x) (!= x 0) (= (rt-owner (rt-follow x)) 0)) (hash-put! rt-bound (rt-follow x) k)))
+; `a` : lu après la fin du cycle du GC (prim 317), rien n'alloue ni ne collecte ici
 (define (rt-measure! a)
-  (if (!= gc-phase 0) (gc-finish-cycle!))
   (if (= rt-stack 0) (set! rt-stack (vec-new)))
   (if (= rt-out 0) (set! rt-out (vec-new)))
   (set-vec-len! rt-stack 0)

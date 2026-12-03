@@ -15,7 +15,28 @@ Object subclass: Box [
 Object subclass: Hot [
   "assez d'entrées pour être compilée (seuil du JIT des méthodes : 10000)"
   Hot class >> sum: a [ | s | s := 0. 1 to: 12000 do: [:i | s := s + (a at: i \\ a size + 1)]. ^s ]
-  Hot class >> fill: a [ 1 to: 12000 do: [:i | a at: i \\ a size + 1 put: i]. ^a ]
+  Hot class >> fill: a [ 1 to: 12000 do: [:i | a at: i \\ a size + 1 put: i]. ^a ]  "chaque cas écrit en ligne par le JIT, et ses replis (receveur, index, valeur, résultat)"
+  Hot class >> mix: x with: y [
+    | r |
+    r := OrderedCollection new.
+    r add: ([x at: y] on: Error do: [:e | #errAt]).
+    r add: ([x at: y put: y] on: Error do: [:e | #errPut]).
+    r add: x size; add: x class.
+    r add: ([y bitAnd: 255] on: Error do: [:e | #errAnd]); add: ([y bitOr: 1] on: Error do: [:e | #errOr]).
+    r add: ([y bitXor: 3] on: Error do: [:e | #errXor]); add: ([y bitShift: 62] on: Error do: [:e | #errShift]).
+    r add: ([y \\ 7] on: Error do: [:e | #errMod]); add: ([y // 0] on: Error do: [:e | (e isKindOf: ZeroDivide) ifTrue: [#zero] ifFalse: [#errDiv]]).
+    ^r asArray
+  ]
+  Hot class >> mixAll [
+    | cases out |
+    cases := {{Array new: 3. 2}. {ByteArray new: 3. 2}. {ByteArray new: 3. 300}. {'abc' copy. 2}. {#(1 2) . 5}.
+      {Array new: 3. 0}. {Array new: 3. SmallInteger maxVal}. {Array new: 3. SmallInteger minVal}. {3. 2}. {nil. 1}.
+      {Array new: 3. 1 bitShift: 70}. {Array new: 3. -5}. {Array new: 3. nil}}.
+    out := nil.
+    "13 cas x 800 : au-delà du seuil (10000), les derniers tours par le code compilé"
+    1 to: 800 do: [:k | out := cases collect: [:c | self mix: c first copy with: c last]].
+    ^out
+  ]
 ]
 Eval [
   | a b s r big |
@@ -76,5 +97,6 @@ Eval [
   (Hot sum: ((Arr2 new: 10) atAllPut: 3; yourself)) printNl.
   Arr2 removeSelector: #size.
   (Hot sum: ((Arr2 new: 10) atAllPut: 3; yourself)) printNl.
-  r := [Hot sum: (Array new: 3)] on: Error do: [:e | e messageText]. r printNl
+  r := [Hot sum: (Array new: 3)] on: Error do: [:e | e messageText]. r printNl.
+  Hot mixAll do: [:row | row printNl]
 ]

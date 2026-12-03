@@ -83,12 +83,13 @@ Eval [
   w2 := Vat light: 'leger'.
   base := v retainedBytes.
   (r value: (v evaluate: 'Holder keep: (Array new: 100000)')) printNl.
-  ((v retainedBytes - base) between: 800000 and: 900000) printNl.
+  "base peut compter quelques Ko passagers du tour du vat (son processus) : marge sous les 800 Ko du tableau"
+  ((v retainedBytes - base) between: 790000 and: 900000) printNl.
   (w2 retainedBytes < 300000) printNl.
   sizes := Vat retainedBytesOf: {v. w2}.
   "aucune marque ne reste après une mesure"
   (Lisp evaluate: '(heap-verify)') printNl.
-  ((sizes first - base) > 800000) printNl.
+  ((sizes first - base) > 790000) printNl.
   "ce que l'hôte garde aussi ne compte pas pour le vat"
   keep := r value: (v evaluate: 'Array new: 100000').
   "la réponse est tenue dans le tour du vat, qui finit juste après : l'original est encore sur sa pile"
