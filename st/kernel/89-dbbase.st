@@ -265,7 +265,7 @@ Object subclass: ObjectDB [
     users := aFlag ifTrue: [Fs lock: dir , '/users' exclusive: false timeoutMs: 10000] ifFalse: [nil].
     gen := ObjectDB generationDirOf: dir.
     schema := DbSchema new.
-    versions := Dictionary new.
+    versions := DbOidTable new.
     commitOids := Dictionary new.
     nextOid := 2.
     lock := Semaphore forMutualExclusion.
@@ -548,10 +548,10 @@ Object subclass: DbSession [
     codec := DbCodec on: db schema.
     "second codec : crée les objets vides pendant qu'un remplissage est en cours"
     shells := DbCodec on: db schema.
-    objects := Dictionary new.
+    objects := DbOidTable new.
     oids := IdentityDictionary new.
-    saved := Dictionary new.
-    versionOf := Dictionary new.
+    saved := DbOidTable new.
+    versionOf := DbOidTable new.
     snapshot := db lastCommit.
     inTx := false.
     dirty := IdentitySet new.
@@ -560,7 +560,7 @@ Object subclass: DbSession [
     encodedCount := 0.
     loading := false.
     hooked := IdentitySet new.
-    loadSeq := Dictionary new.
+    loadSeq := DbOidTable new.
     tick := 0.
     loadedN := 0.
     maxLoaded := nil
@@ -658,9 +658,10 @@ Object subclass: DbSession [
   noteLoaded: oid [ tick := tick + 1. loadSeq at: oid put: tick. loadedN := loadedN + 1 ]
   loadBatchFrom: oid [
     | batch bytes recs queue must stubs reals fill migrations |
-    batch := OrderedCollection new.
-    bytes := Dictionary new.
-    recs := Dictionary new.
+    batch := OrderedCollection new: ObjectDB faultBatch.
+    "tables du lot à sa taille (petites : un Dictionary, plus rapide à créer qu'une page)"
+    bytes := Dictionary new: ObjectDB faultBatch.
+    recs := Dictionary new: ObjectDB faultBatch.
     queue := OrderedCollection with: oid.
     "must : références d'un objet qui doivent venir avec lui (dbLoadsReferences), hors limite"
     must := OrderedCollection new.

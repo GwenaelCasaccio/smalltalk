@@ -447,10 +447,14 @@ Collection subclass: Dictionary [
   key: a matches: b [ ^a = b ]
   "case d'origine de la clé k (avant les collisions)"
   homeOf: k [ ^((self hashOf: k) bitAnd: 1073741823) * 40503 \\ keys size + 1 ]
+  "case de la clé k, ou case vide où la mettre. Chemin le plus fréquent des dictionnaires : homeOf:,
+   hashOf: et key:matches: y sont écrits en ligne (hash et =) ; une sous-classe qui change hashOf:
+   ou key:matches: redéfinit aussi slotFor: (IdentityDictionary)"
   slotFor: k [
-    | i e |
-    i := self homeOf: k.
-    [(e := keys at: i) == Empty or: [self key: e matches: k]] whileFalse: [i := i \\ keys size + 1].
+    | i e n |
+    n := keys size.
+    i := (k hash bitAnd: 1073741823) * 40503 \\ n + 1.
+    [(e := keys at: i) == Empty or: [e = k]] whileFalse: [i := i \\ n + 1].
     ^i
   ]
   grow [
@@ -473,9 +477,14 @@ Collection subclass: Dictionary [
     (keys at: i) == Empty ifTrue: [^aBlock value].
     ^values at: i
   ]
-  at: k [ ^self at: k ifAbsent: [self error: 'key not found'] ]
+  at: k [
+    | i |
+    i := self slotFor: k.
+    (keys at: i) == Empty ifTrue: [^self error: 'key not found'].
+    ^values at: i
+  ]
   at: k ifAbsentPut: aBlock [ ^self at: k ifAbsent: [self at: k put: aBlock value] ]
-  includesKey: k [ ^((keys at: (self slotFor: k)) == Empty) not ]
+  includesKey: k [ ^(keys at: (self slotFor: k)) == Empty ifTrue: [false] ifFalse: [true] ]
   removeKey: k [ ^self removeKey: k ifAbsent: [self error: 'key not found'] ]
   "retrait sans reconstruire la table : les entrées suivantes de la même suite de cases occupées
    reculent dans le trou si leur case d'origine le permet (sondage linéaire)"
@@ -532,6 +541,13 @@ Collection subclass: Set [
 Dictionary subclass: IdentityDictionary [
   hashOf: k [ ^k identityHash ]
   key: a matches: b [ ^a == b ]
+  slotFor: k [
+    | i e n |
+    n := keys size.
+    i := (k identityHash bitAnd: 1073741823) * 40503 \\ n + 1.
+    [(e := keys at: i) == Empty or: [e == k]] whileFalse: [i := i \\ n + 1].
+    ^i
+  ]
 ]
 
 "ensemble par identité (==)"

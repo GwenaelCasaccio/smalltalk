@@ -197,7 +197,7 @@ Object subclass: DbFrame [
 ]
 
 Object subclass: DbLog [
-  | dir segments lastCommit endSize sync segmentLimit keepBytes listener lockFile start |
+  | dir segments lastCommit endSize sync segmentLimit keepBytes listener lockFile start paths |
   Header := nil.
   MaxFrame := 8388608.
   DbLog class >> header [ ^Header ifNil: [Header := 'ODBLOG1' , (String with: (Character value: 10))] ]
@@ -249,7 +249,15 @@ Object subclass: DbLog [
   segmentLimit: n [ segmentLimit := n ]
   "tests : sans fsync, une coupure garde ce que MemFs veut bien"
   sync: aBoolean [ sync := aBoolean ]
-  pathOf: n [ ^dir , '/' , (DbLog segmentName: n) ]
+  "chemin du segment n, gardé pour les 256 premiers (chaque lecture d'objet le demande ; dir ne
+   change pas)"
+  pathOf: n [
+    | p |
+    (n isInteger and: [n >= 1 and: [n <= 256]]) ifFalse: [^dir , '/' , (DbLog segmentName: n)].
+    paths isNil ifTrue: [paths := Array new: 256].
+    (p := paths at: n) isNil ifTrue: [paths at: n put: (p := dir , '/' , (DbLog segmentName: n))].
+    ^p
+  ]
   lockPath [ ^lockFile ifNil: [dir , '/lock'] ]
   fsync: p [ sync ifTrue: [Fs fsync: p] ]
   corrupt: msg [ ^DbError signal: 'db: corrupt log: ' , msg ]

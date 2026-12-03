@@ -1,7 +1,7 @@
 "Quotas d'un vat léger, posés par l'hôte : processus créés par son code et vivants, messages en
  attente dans sa file (une réponse n'est jamais refusée)."
 Eval [
-  | r try v view n sem holder w2 base sizes keep |
+  | r try v view n sem holder w2 base sizes keep k |
   r := [:pr | [pr waitMs: 5000] on: Error do: [:e | e class name , ' : ' , e messageText]].
   try := [:blk | [blk value] on: Error do: [:e | e class name , ' : ' , e messageText]].
   '--- processus' displayNl.
@@ -67,7 +67,9 @@ Eval [
   n := OrderedCollection new.
   v onError: [:e | n add: e class name].
   (r value: (v evaluate: '[| c | c := OrderedCollection new. [c add: (Array new: 10000)] repeat] fork. #lance')) printNl.
-  (Delay forMilliseconds: 100) wait.
+  "attente du dépassement (au plus 2 s) : pas une durée fixe, le rythme dépend du code produit"
+  k := 0. [n isEmpty and: [k < 200]] whileTrue: [(Delay forMilliseconds: 10) wait. k := k + 1].
+  (Delay forMilliseconds: 10) wait.
   {n asArray. v processCount. r value: (v evaluate: '6 * 7')} printNl.
   v stop.
   "l'hôte n'a pas de budget"

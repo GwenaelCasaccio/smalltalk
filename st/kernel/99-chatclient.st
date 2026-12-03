@@ -299,12 +299,15 @@ Object subclass: ChatClient [
       ^self notify: #channel with: c].
     (m isKindOf: SLeft) ifTrue: [joined := (joined reject: [:t | t = m channel]) asArray. ^self notify: #left with: m channel].
     (m isKindOf: SPresence) ifTrue: [
-      "liste tenue triée : une arrivée ou un départ ne retrie pas tout"
+      "liste tenue triée : une arrivée ou un départ ne retrie pas tout ; modifiée sur une copie puis
+       remplacée d'un coup (un autre processus peut lire online pendant ce temps)"
       m isFull
         ifTrue: [online := m online asSortedCollection]
-        ifFalse: [
-          m departed do: [:x | online remove: x ifAbsent: [nil]].
-          m arrived do: [:x | (online includes: x) ifFalse: [online add: x]]].
+        ifFalse: [| o |
+          o := online copy.
+          m departed do: [:x | o remove: x ifAbsent: [nil]].
+          m arrived do: [:x | (o includes: x) ifFalse: [o add: x]].
+          online := o].
       ^self notify: #presence with: self online].
     (m isKindOf: SChannels) ifTrue: [^self notify: #channels with: m channels].
     "mentionné dans un canal dont on n'est pas membre : notification seule"

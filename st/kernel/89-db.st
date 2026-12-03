@@ -98,6 +98,92 @@ LargePositiveInteger extend [
 ]
 Dictionary class extend [ emptyMarker [ ^Empty ] ]
 
+"Table oid → valeur des tables de la base et des sessions (versions, objets, états enregistrés…) :
+ les oids sont des petits entiers attribués à la suite, la table est un tableau de pages de 256
+ cases, créées au premier oid de la page — pas de hachage ni de comparaison, mémoire en proportion
+ des pages touchées. Une clé qui n'est pas un SmallInteger de 0 à MaxPaged (oid forgé, démesuré)
+ va dans un Dictionary à part : jamais de tableau démesuré. Protocole des dictionnaires utilisé par
+ la base ; parcours par oid croissant (puis les clés à part)."
+Collection subclass: DbOidTable [
+  | pages count other |
+  Absent := Object new.
+  MaxPaged := 16777216.
+  DbOidTable class >> new [ ^self basicNew init ]
+  init [ pages := Array new: 4. count := 0 ]
+  size [ ^count ]
+  at: k ifAbsent: aBlock [
+    | p v |
+    (k class == SmallInteger and: [k >= 0 and: [k < MaxPaged]])
+      ifFalse: [^other isNil ifTrue: [aBlock value] ifFalse: [other at: k ifAbsent: aBlock]].
+    (p := k bitShift: -8) < pages size ifFalse: [^aBlock value].
+    (p := pages at: p + 1) isNil ifTrue: [^aBlock value].
+    (v := p at: (k bitAnd: 255) + 1) == Absent ifTrue: [^aBlock value].
+    ^v
+  ]
+  at: k [
+    | p v |
+    (k class == SmallInteger and: [k >= 0 and: [k < MaxPaged]]) ifFalse: [
+      other isNil ifTrue: [^self error: 'key not found'].
+      ^other at: k].
+    (p := k bitShift: -8) < pages size ifFalse: [^self error: 'key not found'].
+    ((p := pages at: p + 1) isNil or: [(v := p at: (k bitAnd: 255) + 1) == Absent]) ifTrue: [^self error: 'key not found'].
+    ^v
+  ]
+  includesKey: k [
+    | p |
+    (k class == SmallInteger and: [k >= 0 and: [k < MaxPaged]]) ifFalse: [^other notNil and: [other includesKey: k]].
+    (p := k bitShift: -8) < pages size ifFalse: [^false].
+    (p := pages at: p + 1) isNil ifTrue: [^false].
+    ^(p at: (k bitAnd: 255) + 1) == Absent ifTrue: [false] ifFalse: [true]
+  ]
+  at: k ifAbsentPut: aBlock [ ^self at: k ifAbsent: [self at: k put: aBlock value] ]
+  at: k put: v [
+    | i p n |
+    (k class == SmallInteger and: [k >= 0 and: [k < MaxPaged]]) ifFalse: [
+      other isNil ifTrue: [other := Dictionary new].
+      (other includesKey: k) ifFalse: [count := count + 1].
+      ^other at: k put: v].
+    i := (k bitShift: -8) + 1.
+    i > pages size ifTrue: [| a |
+      n := pages size.
+      [n < i] whileTrue: [n := n * 2].
+      a := Array new: n.
+      1 to: pages size do: [:j | a at: j put: (pages at: j)].
+      pages := a].
+    (p := pages at: i) isNil ifTrue: [pages at: i put: (p := Array new: 256 withAll: Absent)].
+    i := (k bitAnd: 255) + 1.
+    (p at: i) == Absent ifTrue: [count := count + 1].
+    p at: i put: v.
+    ^v
+  ]
+  removeKey: k ifAbsent: aBlock [
+    | p v i |
+    (k class == SmallInteger and: [k >= 0 and: [k < MaxPaged]]) ifFalse: [
+      (other notNil and: [other includesKey: k]) ifFalse: [^aBlock value].
+      count := count - 1.
+      ^other removeKey: k].
+    (p := k bitShift: -8) < pages size ifFalse: [^aBlock value].
+    (p := pages at: p + 1) isNil ifTrue: [^aBlock value].
+    i := (k bitAnd: 255) + 1.
+    (v := p at: i) == Absent ifTrue: [^aBlock value].
+    p at: i put: Absent.
+    count := count - 1.
+    ^v
+  ]
+  removeKey: k [ ^self removeKey: k ifAbsent: [self error: 'key not found'] ]
+  keysAndValuesDo: aBlock [
+    | p v |
+    1 to: pages size do: [:i |
+      (p := pages at: i) isNil ifFalse: [
+        1 to: 256 do: [:j | (v := p at: j) == Absent ifFalse: [aBlock value: i - 1 * 256 + j - 1 value: v]]]].
+    other isNil ifFalse: [other keysAndValuesDo: aBlock]
+  ]
+  do: aBlock [ self keysAndValuesDo: [:k :v | aBlock value: v] ]
+  keysDo: aBlock [ self keysAndValuesDo: [:k :v | aBlock value: k] ]
+  keys [ | r | r := OrderedCollection new: count. self keysDo: [:k | r add: k]. ^r ]
+  values [ | r | r := OrderedCollection new: count. self do: [:v | r add: v]. ^r ]
+]
+
 "Après le chargement de tout un graphe : un objet dont l'état dépend de la session (hachages par
  identité) se remet en ordre ; vrai s'il a changé quelque chose"
 Object extend [
