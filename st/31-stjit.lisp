@@ -149,7 +149,7 @@
             (else
               (let ((p (meth-prim m)))
                 (cond ((= p 0) (stjit-activate! m argc))
-                      ((< p 0) (if prof-counting (prof-call! m)) (quick! p argc rcv))
+                      ((< p 0) (if prof-counting (prof-call! m)) (quick! p argc rcv m))
                       ((if prof-counting (prof-prim! m p argc) (do-prim! p argc)) 0)
                       (else (activate! m argc st-nil)))))))
         (send! sel argc super))

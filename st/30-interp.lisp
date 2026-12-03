@@ -228,14 +228,24 @@
         (dnu! sel rcv))))
 
 ; méthodes rapides (champ primitive négatif, posé par quick-method! à la compilation) : exécutées
-; sans contexte. -1 `^self` ; -2 - i `^ivar i` ; -1000 - i `ivar i := argument. ^self`
+; sans contexte. -1 `^self` ; -2 - i `^ivar i` ; -1000 - i `ivar i := argument. ^self` ;
+; -1000000 - k constante : k = 0 `^nil`, 1 `^true`, 2 `^false`, 3 + j `^littéral j` (arguments
+; ignorés)
 (define quick-self -1)
 (define quick-getter -2)
 (define quick-setter -1000)
+(define quick-const -1000000)
 
-(define (quick! p argc rcv)
+(define (quick-const-value m k)
+  (cond ((= k 0) st-nil)
+        ((= k 1) st-true)
+        ((= k 2) st-false)
+        (else (oop-at (meth-lits m) (- k 3)))))
+
+(define (quick! p argc rcv m)
   (cond ((= p quick-self) (prim-return! argc rcv))
         ((> p quick-setter) (prim-return! argc (oop-at rcv (- quick-getter p))))
+        ((<= p quick-const) (prim-return! argc (quick-const-value m (- quick-const p))))
         (else
          (barrier! rcv)
          (oop-at-put! rcv (- quick-setter p) (oop-at ip-ctx (- ip-sp 1)))
@@ -251,7 +261,7 @@
         (else
           (let ((p (meth-prim m)))
             (cond ((= p 0) (activate! m argc st-nil))
-                  ((< p 0) (if prof-counting (prof-call! m)) (quick! p argc rcv))
+                  ((< p 0) (if prof-counting (prof-call! m)) (quick! p argc rcv m))
                   ((if prof-counting (prof-prim! m p argc) (do-prim! p argc)) 0)
                   (else (activate! m argc st-nil)))))))))
 

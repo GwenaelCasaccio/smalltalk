@@ -38,9 +38,10 @@ Eval [
     (w1 root evaluate: '(Vat named: #coll) add: (Vat named: #coll). 0') wait printNl.
     (w2 root evaluate: 'HoColl last == HoColl') wait printNl.
     ((w1 root evaluate: 'Vat named: #coll') wait == c2) printNl.
-    "le frère meurt : la route et le relais rompent les promesses"
+    "le frère meurt : la route et le relais rompent les promesses ; VatGone sur place si w1 a déjà vu
+     le lien mort, sinon portée par une RemoteError (selon l'ordre d'arrivée)"
     w2 kill.
-    (w1 root evaluate: '((Vat named: #coll) size) catch: [:e | e remoteClass]') wait printNl.
+    (w1 root evaluate: '((Vat named: #coll) size) catch: [:e | (e isKindOf: RemoteError) ifTrue: [e remoteClass] ifFalse: [e class name asString]]') wait printNl.
     w1 kill].
   "sans liens directs : relais seulement"
   VatConnection handoffs: false.

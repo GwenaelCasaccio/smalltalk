@@ -123,7 +123,7 @@ Object subclass: StFrame [
 StBytecodes subclass: StCompiler [
   | frame binds theClass ivars failed message line errorLine isDoIt baseLine depth checking checkClassVars checkGlobals warnings curAsm view syms |
   MaxDepth := 1000.
-  QuickSelf := -1. QuickGetter := -2. QuickSetter := -1000.
+  QuickSelf := -1. QuickGetter := -2. QuickSetter := -1000. QuickConst := -1000000.
 
   "--- entrées (texte)"
   "compile la méthode (source GNU sel [ corps ] ou Smalltalk-80) dans aClass et l'installe ;
@@ -570,7 +570,8 @@ StBytecodes subclass: StCompiler [
 
   "--- méthodes"
   "méthode rapide (exécutée sans contexte) : -1 corps vide ou ^self, -2 - i ^ivar,
-   -1000 - i ivar := argument ; 0 sinon"
+   -1000 - i ivar := argument, -1000000 - k constante (k : 0 ^nil, 1 ^true, 2 ^false,
+   3 + j ^littéral j) ; 0 sinon"
   quickKindOf: m [
     | code n size op0 op1 op2 |
     code := m instVarAt: 5. n := m instVarAt: 1.
@@ -581,6 +582,8 @@ StBytecodes subclass: StCompiler [
     op0 = ReturnSelf ifTrue: [^QuickSelf].
     (op0 = PushSelf and: [op1 = ReturnTop]) ifTrue: [^QuickSelf].
     (n = 0 and: [op0 = PushIvar and: [op2 = ReturnTop]]) ifTrue: [^QuickGetter - op1].
+    ((op0 between: PushNil and: PushFalse) and: [op1 = ReturnTop]) ifTrue: [^QuickConst - (op0 - PushNil)].
+    (op0 = PushLit and: [op2 = ReturnTop]) ifTrue: [^QuickConst - (3 + op1)].
     "PUSH_TEMP 0, STORE_IVAR i, POP, RETURN_SELF : 6 octets"
     (n = 1 and: [size >= 6 and: [op0 = PushTemp and: [op1 = 0 and: [op2 = StoreIvar
         and: [(code at: 5) = Pop and: [(code at: 6) = ReturnSelf]]]]]])

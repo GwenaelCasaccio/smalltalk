@@ -43,6 +43,9 @@ Eval [
   check value: 'saut arrière, même profondeur' value: (mk value: {#(1 13 2 21 0 0 1 17). #(). 0. 0. 4. 0}) value: Object.
   check value: 'tombe au bout du code' value: (mk value: {#(1 13). #(). 0. 0. 4. 0}) value: Object.
   check value: 'getter rapide hors de l''objet' value: (mk value: {#(18). #(). 0. 0. 4. -7}) value: Object.
+  check value: 'constante rapide true' value: (mk value: {#(2 17). #(). 0. 0. 4. -1000001}) value: Object.
+  check value: 'constante rapide, littéral 0 sur 1' value: (mk value: {#(4 0 17). #(7). 0. 0. 4. -1000003}) value: Object.
+  check value: 'constante rapide, littéral 1 sur 1' value: (mk value: {#(4 0 17). #(7). 0. 0. 4. -1000004}) value: Object.
   check value: 'bytecodes = un entier' value: ((mk value: {#(18). #(). 0. 0. 4. 0}) instVarAt: 5 put: 3; yourself) value: Object.
   check value: 'pas une méthode' value: (mk value: {#(18). #(). 0. 0. 4. nil}) value: Object.
   '--- blocs' displayNl.

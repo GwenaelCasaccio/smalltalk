@@ -25,6 +25,9 @@ profondeurs différentes : inconsistent stack depth
 saut arrière, même profondeur : accepté
 tombe au bout du code : code falls off the end
 getter rapide hors de l'objet : quick getter: instance variable out of range
+constante rapide true : accepté
+constante rapide, littéral 0 sur 1 : accepté
+constante rapide, littéral 1 sur 1 : quick constant: literal index out of range
 bytecodes = un entier : bytecodes must be a byte object
 pas une méthode : numArgs, numTemps, stackSize and primitive must be integers
 --- blocs

@@ -180,6 +180,12 @@
 (define (vf-quick-ok? m cls)
   (let ((p (meth-prim m)) (fixed (vf-fixed cls)))
     (cond ((>= p -1) 1)
+          ; constante : quick-const - k (30-interp) ; k ≥ 3 : littéral k - 3
+          ((<= p -1000000)
+           (let ((k (- -1000000 p)))
+             (cond ((< k 3) 1)
+                   ((< (- k 3) (vf-nlits m)) 1)
+                   (else (vf-fail! "quick constant: literal index out of range")))))
           ; ^ivar : quick-getter - i
           ((> p -1000)
            (if (< (- -2 p) fixed) 1 (vf-fail! "quick getter: instance variable out of range")))
@@ -350,7 +356,7 @@
 (define (meth-ivars-needed m)
   (let ((p (meth-prim m)) (r 0))
     (cond ((and (< p -1) (> p -1000)) (set! r (- -1 p)))
-          ((<= p -1000) (set! r (- -999 p))))
+          ((and (<= p -1000) (> p -1000000)) (set! r (- -999 p))))
     (let ((code (meth-code m)) (pc 0))
       (if (ptr? code)
           (let ((len (oop-size code)))

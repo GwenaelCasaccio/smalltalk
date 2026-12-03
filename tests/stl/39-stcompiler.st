@@ -95,7 +95,7 @@ Eval [
   cell setA: 7.
   {cell a. (CgSub compiledMethodAt: #setA:) primitive. (CgSub compiledMethodAt: #sum:) primitive} printNl.
   "méthodes rapides"
-  #('q1 [ ]' 'q2 [ ^self ]' 'q3 [ ^b ]' 'q4: v [ b := v ]' 'q5 [ ^1 ]') do: [:s |
+  #('q1 [ ]' 'q2 [ ^self ]' 'q3 [ ^b ]' 'q4: v [ b := v ]' 'q5 [ ^1 ]' 'q6 [ ^nil ]' 'q7: x [ ^false ]' 'q8 [ ^#s ]' 'q9 [ ^CgSub ]' 'q10 [ ^1 + 2 ]') do: [:s |
     m := StCompiler compile: s in: CgSub install: false.
     Transcript showCr: s , ' -> ' , m primitive printString].
   "--- do-its : comme Compiler class>>primCompile:for: (prim 140)"

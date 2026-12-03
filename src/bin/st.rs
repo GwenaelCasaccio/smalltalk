@@ -97,7 +97,16 @@ fn st_string(s: &str) -> String {
 /// Fichier de l'image de ce programme (code compilé, réglages, noyau embarqué) et son empreinte :
 /// `$ST_IMAGE_DIR` ou `$HOME/.st/images`, `<empreinte>.img` ; None sans répertoire. Les autres
 /// images du répertoire au-delà des 3 plus récentes sont retirées avant d'en écrire une nouvelle.
-fn image_file(compiled: &vm::lang::Compiled, heap: u64, template: bool, bootstrap: bool) -> Option<(PathBuf, [u8; 32])> {
+/// Le seuil du JIT des méthodes (`--st-jit`) fait partie de l'empreinte : les méthodes de l'image
+/// gardent le compte de départ du lancement qui l'a écrite (coupé : un compte qui n'arrive jamais à
+/// zéro), une image écrite avec `--st-jit 0` couperait le JIT des lancements suivants.
+fn image_file(
+    compiled: &vm::lang::Compiled,
+    heap: u64,
+    template: bool,
+    bootstrap: bool,
+    st_jit: Option<u64>,
+) -> Option<(PathBuf, [u8; 32])> {
     use std::hash::{Hash, Hasher};
     let dir = match std::env::var_os("ST_IMAGE_DIR") {
         Some(d) => PathBuf::from(d),
@@ -107,11 +116,12 @@ fn image_file(compiled: &vm::lang::Compiled, heap: u64, template: bool, bootstra
     compiled.code.hash(&mut h);
     let code = h.finish().to_le_bytes();
     let cfg = format!(
-        "{} {} {heap} {} {}",
+        "{} {} {heap} {} {} {}",
         env!("CARGO_PKG_VERSION"),
         compiled.memory_cells,
         template as u8,
-        bootstrap as u8
+        bootstrap as u8,
+        st_jit.map_or(0, |t| t + 1)
     );
     let mut parts: Vec<&[u8]> = vec![&code, cfg.as_bytes()];
     for (n, s) in KERNEL {
@@ -411,7 +421,7 @@ fn run() -> Result<ExitCode, String> {
     vm.set_boot_items(boot);
     // image : seulement pour le noyau embarqué (un noyau --kernel sert aux essais de bootstrap)
     let image_path = if image && kernel_dir_given.is_none() {
-        image_file(&compiled, heap, world_template, bootstrap_smalltalk)
+        image_file(&compiled, heap, world_template, bootstrap_smalltalk, st_jit)
     } else {
         None
     };
