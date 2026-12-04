@@ -1,0 +1,19 @@
+(('CsA' #same ) ('CsSame' #same ) ('CsB' #same ) )
+true
+(true false 32 )
+(false false )
+(('CsA' #sent ) ('CsSame' #same ) ('CsB' #sameCode ) ('CsNew' #sent ) )
+true
+14
+2
+(true true true )
+(('CsA' #same ) ('CsB' #same ) )
+(('CsA' #sent ) )
+(false 3 )
+(('CsA' #sent ) )
+false
+((('CsSame' #sent ) ) true )
+((('CsSame' #failed ) ) 'encore différente après envoi' false )
+a CodeSyncReport(CsSame failed)
+((('CsSame' #failed ) ) 'conteneur scellé : chargement refusé' )
+()

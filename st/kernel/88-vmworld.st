@@ -530,6 +530,88 @@ Object subclass: VmWorld [
     [r resolve: [self evaluate: aString]] fork.
     ^r
   ]
+
+  "--- synchronisation du code (hash des classes, étape 5)"
+  "{nom. classHash. localHash} de chaque classe nommée, calculés dans le conteneur (nil, nil :
+   absente) ; un seul aller-retour"
+  codeHashesOf: names [
+    | s |
+    s := WriteStream on: (String new: 256).
+    s nextPutAll: '{'.
+    names doWithIndex: [:n :i | i > 1 ifTrue: [s nextPutAll: '. ']. s nextPutAll: n asString quotedLiteral].
+    s nextPutAll: '} collect: [:n | | c | c := Smalltalk at: n asSymbol ifAbsent: [nil]. (c isKindOf: Behavior) ifTrue: [{n. c classHash. c localHash}] ifFalse: [{n. nil. nil}]]'.
+    ^self evaluate: s contents
+  ]
+  "la classe du conteneur est-elle exactement aClass (forme et code, ancêtres compris) ?"
+  hasSameClass: aClass [ ^((self codeHashesOf: {aClass name asString}) first at: 2) = aClass classHash ]
+  "rend les classes de aCollection identiques dans le conteneur, en n'envoyant que les classes
+   absentes ou dont la définition propre diffère (localHash) : superclasses d'abord, texte complet
+   (fileOutString) chargé, puis méthodes en trop retirées, puis vérification. Rend un
+   CodeSyncReport : #same (même classHash), #sameCode (définition propre identique, ancêtres
+   différents : pas envoyée), #sent (envoyée, vérifiée), #failed (chargement refusé, ou encore
+   différente : variable retirée ou réordonnée, format, superclasse que le chargeur ne change pas)"
+  syncClasses: aCollection [
+    | classes hashes report toSend after states |
+    classes := (aCollection collect: [:c | c instanceClass]) asArray.
+    classes := classes asArray sort: [:a :b | | da db |
+      da := a allSuperclasses size. db := b allSuperclasses size.
+      da < db or: [da = db and: [a name <= b name]]]; yourself.
+    report := CodeSyncReport new.
+    classes isEmpty ifTrue: [^report].
+    hashes := self codeHashesOf: (classes collect: [:c | c name asString]).
+    "état de chaque classe : {état. message}"
+    states := IdentityDictionary new.
+    toSend := OrderedCollection new.
+    classes with: hashes do: [:c :h |
+      (h at: 2) = c classHash
+        ifTrue: [states at: c put: {#same. nil}]
+        ifFalse: [(h at: 3) = c localHash
+          ifTrue: [states at: c put: {#sameCode. nil}]
+          ifFalse: [toSend add: c]]].
+    toSend do: [:c |
+      [self load: c fileOutString. self removeSelectorsNotIn: c]
+        on: WorldError do: [:e | states at: c put: {#failed. e messageText}]].
+    toSend := toSend reject: [:c | states includesKey: c].
+    toSend isEmpty ifFalse: [
+      after := self codeHashesOf: (toSend collect: [:c | c name asString]).
+      toSend with: after do: [:c :h |
+        states at: c put: ((h at: 3) = c localHash ifTrue: [{#sent. nil}] ifFalse: [{#failed. 'encore différente après envoi'}])]].
+    classes do: [:c | | st | st := states at: c. report note: c name asString status: (st at: 1) message: (st at: 2)].
+    ^report
+  ]
+  "retire de la classe du conteneur les méthodes (des deux côtés) que aClass n'a pas"
+  removeSelectorsNotIn: aClass [
+    | name sels code |
+    name := aClass name asString.
+    sels := self evaluate: '{' , name , ' selectors. ' , name , ' class selectors}'.
+    code := WriteStream on: (String new: 128).
+    ((sels at: 1) reject: [:x | aClass includesSelector: x asSymbol]) do: [:x |
+      code nextPutAll: name; nextPutAll: ' removeSelector: '; nextPutAll: x asSymbol printString; nextPutAll: '. '].
+    ((sels at: 2) reject: [:x | aClass class includesSelector: x asSymbol]) do: [:x |
+      code nextPutAll: name; nextPutAll: ' class removeSelector: '; nextPutAll: x asSymbol printString; nextPutAll: '. '].
+    code contents isEmpty ifFalse: [self evaluate: code contents , 'nil']
+  ]
+]
+
+"compte rendu d'une synchronisation du code (VmWorld>>syncClasses:) : nom de classe → état"
+Object subclass: CodeSyncReport [
+  | entries |
+  init [ entries := OrderedCollection new ]
+  CodeSyncReport class >> new [ ^self basicNew init ]
+  note: aName status: aSymbol [ ^self note: aName status: aSymbol message: nil ]
+  note: aName status: aSymbol message: aString [ entries add: {aName. aSymbol. aString} ]
+  includes: aName [ ^entries anySatisfy: [:e | (e at: 1) = aName] ]
+  statusOf: aName [ ^(entries detect: [:e | (e at: 1) = aName] ifNone: [^nil]) at: 2 ]
+  messageOf: aName [ ^(entries detect: [:e | (e at: 1) = aName] ifNone: [^nil]) at: 3 ]
+  "{nom. état} de chaque classe, dans l'ordre"
+  statuses [ ^(entries collect: [:e | {e at: 1. e at: 2}]) asArray ]
+  namesWith: aSymbol [ ^((entries select: [:e | (e at: 2) == aSymbol]) collect: [:e | e at: 1]) asArray ]
+  isOk [ ^(entries anySatisfy: [:e | (e at: 2) == #failed]) not ]
+  printOn: aStream [
+    aStream nextPutAll: 'a CodeSyncReport('.
+    entries do: [:e | aStream nextPutAll: (e at: 1); nextPutAll: ' '; nextPutAll: (e at: 2)] separatedBy: [aStream nextPutAll: ', '].
+    aStream nextPut: $)
+  ]
 ]
 
 "un sens de communication avec une VM enfant (id ≥ 1) ou avec le parent (id = 0) : le

@@ -258,6 +258,24 @@ Object subclass: ClassCode [
     1 to: a size do: [:i | (a at: i) == (b at: i) ifFalse: [^false]].
     ^true
   ]
+  "empreinte de la définition propre d'une classe (nom de la superclasse, pas son empreinte) :
+   format, variables propres, noms des variables de classe triés, méthodes des deux côtés ; ce qui
+   décide de l'envoyer à un conteneur (une sous-classe dont seuls les ancêtres diffèrent n'est pas
+   renvoyée). Pas de cache (calculée à la demande)"
+  ClassCode class >> localDigestOf: aClass [
+    | c s put cvars |
+    c := aClass instanceClass.
+    s := WriteStream on: (String new: 1024).
+    put := [:str | s nextPutAll: str size printString; nextPutAll: ':'; nextPutAll: str; nextPutAll: ','].
+    put value: 'class-local/1'.
+    put value: (ClassShape of: c parentHash: (c superclass isNil ifTrue: [nil] ifFalse: ['super:' , c superclass name asString])) canonicalBytes.
+    cvars := c classVarNames asArray sort; yourself.
+    put value: cvars size printString.
+    cvars do: [:n | put value: n asString].
+    put value: (self canonicalBytesOf: c methods: (self methodsOf: c) parentHash: nil).
+    put value: (self canonicalBytesOf: c class methods: (self methodsOf: c class) parentHash: nil).
+    ^(Sha256 hexDigestOf: s contents) copyFrom: 1 to: 32
+  ]
   "empreinte complète d'une classe"
   ClassCode class >> fullDigestOf: aClass [
     | c s put |
@@ -279,4 +297,6 @@ Behavior extend [
   behaviorHash [ ^ClassCode digestOf: self ]
   "empreinte complète : forme et code des deux côtés, variables de classe"
   classHash [ ^ClassCode fullDigestOf: self ]
+  "empreinte de la définition propre (superclasse par son nom) : synchronisation du code"
+  localHash [ ^ClassCode localDigestOf: self ]
 ]
