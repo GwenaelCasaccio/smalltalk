@@ -60,6 +60,28 @@ ObjectDB class extend [
     cps := v checkpointNames.
     r stat: 'point de reprise' put: (cps isEmpty ifTrue: ['aucun'] ifFalse: [(cps first copyFrom: 7 to: 16) asInteger printString])
   ]
+  "formes enregistrées : numéro, classe, empreinte (82-classhash.st), état par rapport à la classe
+   vivante (à jour, dépassée : db upgrade, disparue, format changé) ; les empreintes sont les mêmes d'une base à
+   l'autre (comparer deux bases, ou une base et le code d'une autre version)"
+  shapes: aDirectory [
+    | p v r |
+    p := Fs absolute: aDirectory.
+    (Fs isDirectory: p) ifFalse: [^DbError signal: 'db: no database in ' , p].
+    v := self newOn: p readOnly: true shared: true.
+    [r := DbReport title: 'formes de ' , p.
+     r stat: 'formes' put: v schema size.
+     v schema infos do: [:i | | c state |
+       state := nil.
+       c := [i liveClassOrNil] on: DbError do: [:e | state := 'format changé'. e return: nil].
+       state isNil ifTrue: [
+         state := c isNil
+           ifTrue: ['disparue']
+           ifFalse: [(i hasShapeOf: c) ifTrue: ['à jour'] ifFalse: ['dépassée']]].
+       r stat: i id printString , ' ' , i className put: i shapeHash , ' ' , state.
+       state = 'à jour' ifFalse: [r note: i className , ' (' , i id printString , ') : forme ' , state]]]
+      ensure: [v close].
+    ^r
+  ]
   "vérification complète (voir le commentaire du fichier)"
   verify: aDirectory [
     | p r v full |
@@ -172,6 +194,7 @@ ObjectDB class extend [
 Command subclass: OdbCommand [
   helpText [ ^'odb open: path          the database in path (ObjectDB, created if needed)
   odb stats: path         statistics (commits, objects, log size, checkpoint)
+  odb shapes: path        stored class shapes, their hashes and state (current, outdated, gone)
   odb verify: path        full check: log, checkpoint, every reachable object and reference
   odb compact: path       keep only the latest version of reachable objects (exclusive access)
   odb backup: path to: d  consistent copy of the database into a new directory
@@ -180,6 +203,7 @@ Command subclass: OdbCommand [
   value [ ^self help ]
   open: path [ ^ObjectDB open: path ]
   stats: path [ ^ObjectDB stats: path ]
+  shapes: path [ ^ObjectDB shapes: path ]
   verify: path [ ^ObjectDB verify: path ]
   compact: path [
     | r rep |

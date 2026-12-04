@@ -506,7 +506,7 @@ Au premier lancement de l'outil, sans aucune base et avec des plans dans le rép
 
 - Entrée inspecte la valeur.
 - `r` recharge (les commits faits ailleurs apparaissent), `v` vérifie, `i` inspecte la racine.
-- Menu : statistiques, compacter… (confirmation), sauvegarder… (destination demandée).
+- Menu : statistiques, empreintes des formes (classe, empreinte, à jour / dépassée / disparue), compacter… (confirmation), sauvegarder… (destination demandée).
 
 **Limites** :
 

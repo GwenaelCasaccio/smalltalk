@@ -24,7 +24,7 @@ true
 true
 3
 (#a #b #c )
-('Recharger (r)' 'Vérifier (v)' 'Statistiques' 'Compacter…' 'Sauvegarder…' 'Inspecter la racine (i)' 'Quitter l'application' 'Fermer la fenêtre' )
+('Recharger (r)' 'Vérifier (v)' 'Statistiques' 'Empreintes des formes' 'Compacter…' 'Sauvegarder…' 'Inspecter la racine (i)' 'Quitter l'application' 'Fermer la fenêtre' )
 ('Base : /tools' )
 ('Base : /tools' 'base /tools' )
 true

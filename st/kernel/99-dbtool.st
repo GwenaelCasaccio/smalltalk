@@ -32,6 +32,7 @@ Application subclass: DbTool [
     act value: #reload value: 'Recharger' value: [:t | t reload].
     act value: #verify value: 'Vérifier' value: [:t | t verify].
     act value: #stats value: 'Statistiques' value: [:t | t stats].
+    act value: #shapes value: 'Empreintes des formes' value: [:t | t shapes].
     act value: #compact value: 'Compacter…' value: [:t | t compact].
     act value: #backup value: 'Sauvegarder…' value: [:t | t backup].
     act value: #inspectRoot value: 'Inspecter la racine' value: [:t | t inspectRoot]
@@ -84,6 +85,7 @@ Application subclass: DbTool [
   show: aReport [ ResultViewer open: aReport shellString title: aReport title in: desktop ]
   verify [ self show: (ObjectDB verify: dir) ]
   stats [ self show: (ObjectDB stats: dir) ]
+  shapes [ self show: (ObjectDB shapes: dir) ]
   compact [
     desktop confirm: 'Compacter la base ' , dir , ' ?' then: [:ok |
       ok ifTrue: [| r |

@@ -1,0 +1,40 @@
+'13:class-shape/1,7:HsPoint,1:0,1:2,1:x,1:y,0:,'
+(32 false )
+(4 6 true true true )
+(true nil )
+(5 true )
+true
+true
+'db: shape hash mismatch for HsPoint'
+'db: bad class info'
+true
+formes de /hs1 : OK
+  formes : 5
+  1 DbRoot : 3f05f6ba9dbaf24d21b8a38551aa9216 à jour
+  2 Dictionary : a2ddb9928483fa661666534c10515779 à jour
+  3 Array : 8869b885e8d1be5edb3cbb05eaee2a90 à jour
+  4 HsPoint : 6a4f1c089e62501f5efd05bd5a922782 à jour
+  5 HsGone : 0cd603b4ee35a29453adba21514126b7 à jour
+true
+false
+formes de /hs1 : OK
+  formes : 5
+  1 DbRoot : 3f05f6ba9dbaf24d21b8a38551aa9216 à jour
+  2 Dictionary : a2ddb9928483fa661666534c10515779 à jour
+  3 Array : 8869b885e8d1be5edb3cbb05eaee2a90 à jour
+  4 HsPoint : 6a4f1c089e62501f5efd05bd5a922782 dépassée
+  5 HsGone : 0cd603b4ee35a29453adba21514126b7 disparue
+  · HsPoint (4) : forme dépassée
+  · HsGone (5) : forme disparue
+OrderedCollection ('HsPoint (4) : forme dépassée' 'HsGone (5) : forme disparue' )
+formes de /hs1 : OK
+  formes : 6
+  1 DbRoot : 3f05f6ba9dbaf24d21b8a38551aa9216 à jour
+  2 Dictionary : a2ddb9928483fa661666534c10515779 à jour
+  3 Array : 8869b885e8d1be5edb3cbb05eaee2a90 à jour
+  4 HsPoint : 6a4f1c089e62501f5efd05bd5a922782 dépassée
+  5 HsGone : 0cd603b4ee35a29453adba21514126b7 disparue
+  6 HsPoint : ef076c724c3403b01e53d698249c28e2 à jour
+  · HsPoint (4) : forme dépassée
+  · HsGone (5) : forme disparue
+7

@@ -8,6 +8,11 @@
  (nouveau numéro, même nom) ; les anciennes restent lisibles : au décodage, les champs sont
  rapprochés par nom (champ disparu = ignoré, champ nouveau = nil). Le schéma s'écrit en données
  simples (asData / fromData:, transportables par Wire).
+ Empreinte d'une forme (hash des classes, 82-classhash.st) : ClassShape « à plat » (nom, format,
+ tous les champs enregistrés, sans parent : la base les liste elle-même), même valeur dans toutes
+ les bases et tous les processus ; Behavior>>dbShapeHash = empreinte de la forme actuelle d'une
+ classe. Pas écrite sur disque (elle se recalcule : le format du journal ne change pas) ; asData la
+ porte et fromData: la vérifie (schéma transporté).
 
  Codec (DbCodec) : état d'un objet ↔ octets (un enregistrement) :
    varint n° de forme, varint taille de la partie indexée, valeurs des champs, partie indexée
@@ -57,6 +62,9 @@ Behavior extend [
   dbTransientFieldNames [ ^#() ]
   "format des instances : 0 pointeurs, 1 octets, 2 mots"
   dbFormat [ ^self instVarAt: 3 ]
+  "forme enregistrée actuelle (ClassShape à plat : champs enregistrés, transitoires exclus)"
+  dbShape [ ^ClassShape name: self name format: self dbFormat fieldNames: (DbClassInfo fieldNamesOf: self) parentHash: nil ]
+  dbShapeHash [ ^self dbShape digest ]
 ]
 
 BlockClosure class extend [ dbStorable [ ^false ] ]
@@ -241,12 +249,19 @@ Dictionary extend [
 
 "forme d'une classe dans une base"
 Object subclass: DbClassInfo [
-  | id className fieldNames format liveClass liveIvars slots map outdated |
+  | id className fieldNames format liveClass liveIvars slots map outdated digest |
   DbClassInfo class >> id: n className: aString fieldNames: names format: f [
     ^self new setId: n className: aString fieldNames: names format: f
   ]
+  "{id. nom. champs. format} ou {id. nom. champs. format. empreinte} : l'empreinte, si elle est
+   donnée, doit être celle de la forme (sinon DbError : schéma altéré ou d'une autre version)"
   DbClassInfo class >> fromData: anArray [
-    ^self id: (anArray at: 1) className: (anArray at: 2) fieldNames: (anArray at: 3) format: (anArray at: 4)
+    | i |
+    (anArray isArray and: [anArray size = 4 or: [anArray size = 5]]) ifFalse: [^DbError signal: 'db: bad class info'].
+    i := self id: (anArray at: 1) className: (anArray at: 2) fieldNames: (anArray at: 3) format: (anArray at: 4).
+    (anArray size = 5 and: [(anArray at: 5) ~= i shapeHash])
+      ifTrue: [^DbError signal: 'db: shape hash mismatch for ' , i className].
+    ^i
   ]
   "classe qui déclare ce nom parmi ses anciens noms, ou nil"
   DbClassInfo class >> classFormerlyNamed: aName [
@@ -268,7 +283,12 @@ Object subclass: DbClassInfo [
   sameShapeAs: anInfo [ ^className = anInfo className and: [fieldNames = anInfo fieldNames and: [format = anInfo format]] ]
   fieldNames [ ^fieldNames ]
   format [ ^format ]
-  asData [ ^{id. className. fieldNames. format} ]
+  asData [ ^{id. className. fieldNames. format. self shapeHash} ]
+  "forme à plat (ClassShape) et son empreinte (calculée une fois)"
+  shape [ ^ClassShape name: className format: format fieldNames: fieldNames parentHash: nil ]
+  shapeHash [ ^digest ifNil: [digest := self shape digest] ]
+  "la forme enregistrée est-elle exactement la forme actuelle de aClass ? (par les empreintes)"
+  hasShapeOf: aClass [ ^self shapeHash = aClass dbShapeHash ]
   "la forme décrit-elle encore aClass ? (vérification rapide : même tableau de variables)"
   matches: aClass [
     | iv |
@@ -394,6 +414,8 @@ Object subclass: DbSchema [
   includesId: id [ ^id >= 1 and: [id <= byId size and: [(byId at: id) notNil]] ]
   size [ ^count ]
   infos [ ^(byId select: [:i | i notNil]) asArray ]
+  "forme d'empreinte aHash, ou nil"
+  infoWithHash: aHash [ ^self infos detect: [:i | i shapeHash = aHash] ifNone: [nil] ]
   pending [ ^pending asArray ]
   clearPending [ pending := OrderedCollection new ]
   asData [ ^self infos collect: [:i | i asData] ]
