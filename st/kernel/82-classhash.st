@@ -13,8 +13,10 @@
  changement de superclasse est vu sans crochet, pour la classe et toutes ses sous-classes. Table
  bornée (vidée au-delà de CacheLimit entrées : les classes privées des modules rechargés des vats
  ne s'accumulent pas).
- Sha256 : en Smalltalk pur (sans primitive ni appel système : disponible dans les vats légers, les
- conteneurs scellés et le noyau réduit) ; mêmes octets que Crypto sha256: (vérifié par les tests)."
+ Sha256 hexDigestOf: passe par Crypto sha256: (appel système 53, natif) quand il est chargé et
+ permis ; sinon (vats légers, conteneurs scellés, noyau réduit) par digestOf:, en Smalltalk pur,
+ mêmes octets (vérifié par les tests) mais ≈ 2,5 millions d'instructions de la VM par bloc de 64
+ octets : d'où le cache, et les empreintes calculées dès l'enregistrement (registre de données)."
 
 Object subclass: Sha256 [
   K := #(16r428a2f98 16r71374491 16rb5c0fbcf 16re9b5dba5 16r3956c25b 16r59f111f1 16r923f82a4 16rab1c5ed5
@@ -27,13 +29,14 @@ Object subclass: Sha256 [
     16r748f82ee 16r78a5636f 16r84c87814 16r8cc70208 16r90befffa 16ra4506ceb 16rbef9a3f7 16rc67178f2).
   H0 := #(16r6a09e667 16rbb67ae85 16r3c6ef372 16ra54ff53a 16r510e527f 16r9b05688c 16r1f83d9ab 16r5be0cd19).
 
-  "rotation à droite d'un mot de 32 bits (reste dans les SmallIntegers)"
+  "rotation à droite d'un mot de 32 bits (reste dans les SmallIntegers ; les tours l'écrivent en
+   ligne : un envoi par rotation coûtait la moitié du temps)"
   Sha256 class >> rotr: x by: n [
     ^(x bitShift: 0 - n) bitOr: ((x bitAnd: (1 bitShift: n) - 1) bitShift: 32 - n)
   ]
   "empreinte (32 octets, String) des octets de aString"
   Sha256 class >> digestOf: aString [
-    | n total m h w r a b c d e f g hh t1 t2 bits |
+    | n total m h w r bits |
     n := aString size.
     total := n + 9 + 63 // 64 * 64.
     m := String new: total.
@@ -43,36 +46,51 @@ Object subclass: Sha256 [
     0 to: 7 do: [:i | m basicAt: total - i put: ((bits bitShift: -8 * i) bitAnd: 255)].
     h := H0 copy.
     w := Array new: 64.
-    1 to: total by: 64 do: [:base |
-      1 to: 16 do: [:j | | p |
-        p := base + (j - 1 * 4).
-        w at: j put: ((m basicAt: p) bitShift: 24) + ((m basicAt: p + 1) bitShift: 16) + ((m basicAt: p + 2) bitShift: 8) + (m basicAt: p + 3)].
-      17 to: 64 do: [:j | | x y s0 s1 |
-        x := w at: j - 15. y := w at: j - 2.
-        s0 := ((self rotr: x by: 7) bitXor: (self rotr: x by: 18)) bitXor: (x bitShift: -3).
-        s1 := ((self rotr: y by: 17) bitXor: (self rotr: y by: 19)) bitXor: (y bitShift: -10).
-        w at: j put: ((w at: j - 16) + s0 + (w at: j - 7) + s1 bitAnd: 16rFFFFFFFF)].
-      a := h at: 1. b := h at: 2. c := h at: 3. d := h at: 4.
-      e := h at: 5. f := h at: 6. g := h at: 7. hh := h at: 8.
-      1 to: 64 do: [:j | | s0 s1 ch maj |
-        s1 := ((self rotr: e by: 6) bitXor: (self rotr: e by: 11)) bitXor: (self rotr: e by: 25).
-        ch := (e bitAnd: f) bitXor: ((e bitXor: 16rFFFFFFFF) bitAnd: g).
-        t1 := hh + s1 + ch + (K at: j) + (w at: j) bitAnd: 16rFFFFFFFF.
-        s0 := ((self rotr: a by: 2) bitXor: (self rotr: a by: 13)) bitXor: (self rotr: a by: 22).
-        maj := ((a bitAnd: b) bitXor: (a bitAnd: c)) bitXor: (b bitAnd: c).
-        t2 := s0 + maj bitAnd: 16rFFFFFFFF.
-        hh := g. g := f. f := e. e := d + t1 bitAnd: 16rFFFFFFFF.
-        d := c. c := b. b := a. a := t1 + t2 bitAnd: 16rFFFFFFFF].
-      h at: 1 put: ((h at: 1) + a bitAnd: 16rFFFFFFFF). h at: 2 put: ((h at: 2) + b bitAnd: 16rFFFFFFFF).
-      h at: 3 put: ((h at: 3) + c bitAnd: 16rFFFFFFFF). h at: 4 put: ((h at: 4) + d bitAnd: 16rFFFFFFFF).
-      h at: 5 put: ((h at: 5) + e bitAnd: 16rFFFFFFFF). h at: 6 put: ((h at: 6) + f bitAnd: 16rFFFFFFFF).
-      h at: 7 put: ((h at: 7) + g bitAnd: 16rFFFFFFFF). h at: 8 put: ((h at: 8) + hh bitAnd: 16rFFFFFFFF)].
+    1 to: total by: 64 do: [:base | self block: m at: base schedule: w state: h].
     r := String new: 32.
     1 to: 8 do: [:i | 0 to: 3 do: [:k | r basicAt: i - 1 * 4 + k + 1 put: (((h at: i) bitShift: -8 * (3 - k)) bitAnd: 255)]].
     ^r
   ]
-  "en hexadécimal (minuscules, comme Crypto sha256:)"
-  Sha256 class >> hexDigestOf: aString [ ^self hex: (self digestOf: aString) ]
+  "un bloc de 64 octets (à partir de base) : état h mis à jour ; w = tableau de travail"
+  Sha256 class >> block: m at: base schedule: w state: h [
+    | a b c d e f g hh t1 t2 x y p |
+    p := base.
+    1 to: 16 do: [:j |
+      w at: j put: ((m basicAt: p) bitShift: 24) + ((m basicAt: p + 1) bitShift: 16) + ((m basicAt: p + 2) bitShift: 8) + (m basicAt: p + 3).
+      p := p + 4].
+    17 to: 64 do: [:j |
+      x := w at: j - 15. y := w at: j - 2.
+      w at: j put: ((w at: j - 16) + (w at: j - 7)
+        + ((((x bitShift: -7) bitOr: ((x bitAnd: 16r7F) bitShift: 25)) bitXor: ((x bitShift: -18) bitOr: ((x bitAnd: 16r3FFFF) bitShift: 14))) bitXor: (x bitShift: -3))
+        + ((((y bitShift: -17) bitOr: ((y bitAnd: 16r1FFFF) bitShift: 15)) bitXor: ((y bitShift: -19) bitOr: ((y bitAnd: 16r7FFFF) bitShift: 13))) bitXor: (y bitShift: -10))
+        bitAnd: 16rFFFFFFFF)].
+    a := h at: 1. b := h at: 2. c := h at: 3. d := h at: 4.
+    e := h at: 5. f := h at: 6. g := h at: 7. hh := h at: 8.
+    1 to: 64 do: [:j |
+      t1 := hh + (K at: j) + (w at: j)
+        + ((((e bitShift: -6) bitOr: ((e bitAnd: 16r3F) bitShift: 26)) bitXor: ((e bitShift: -11) bitOr: ((e bitAnd: 16r7FF) bitShift: 21)))
+          bitXor: ((e bitShift: -25) bitOr: ((e bitAnd: 16r1FFFFFF) bitShift: 7)))
+        + ((e bitAnd: f) bitXor: ((e bitXor: 16rFFFFFFFF) bitAnd: g)).
+      t2 := ((((a bitShift: -2) bitOr: ((a bitAnd: 3) bitShift: 30)) bitXor: ((a bitShift: -13) bitOr: ((a bitAnd: 16r1FFF) bitShift: 19)))
+          bitXor: ((a bitShift: -22) bitOr: ((a bitAnd: 16r3FFFFF) bitShift: 10)))
+        + ((a bitAnd: (b bitOr: c)) bitOr: (b bitAnd: c)).
+      hh := g. g := f. f := e. e := d + t1 bitAnd: 16rFFFFFFFF.
+      d := c. c := b. b := a. a := t1 + t2 bitAnd: 16rFFFFFFFF].
+    h at: 1 put: ((h at: 1) + a bitAnd: 16rFFFFFFFF). h at: 2 put: ((h at: 2) + b bitAnd: 16rFFFFFFFF).
+    h at: 3 put: ((h at: 3) + c bitAnd: 16rFFFFFFFF). h at: 4 put: ((h at: 4) + d bitAnd: 16rFFFFFFFF).
+    h at: 5 put: ((h at: 5) + e bitAnd: 16rFFFFFFFF). h at: 6 put: ((h at: 6) + f bitAnd: 16rFFFFFFFF).
+    h at: 7 put: ((h at: 7) + g bitAnd: 16rFFFFFFFF). h at: 8 put: ((h at: 8) + hh bitAnd: 16rFFFFFFFF)
+  ]
+  "en hexadécimal (minuscules, comme Crypto sha256:) : natif si possible"
+  Sha256 class >> hexDigestOf: aString [ ^(self nativeHexDigestOf: aString) ifNil: [self hex: (self digestOf: aString)] ]
+  "par Crypto (chargé après ce fichier, absent du noyau réduit, refusé dans un vat léger ou un
+   conteneur scellé) ; nil s'il n'est pas utilisable"
+  Sha256 class >> nativeHexDigestOf: aString [
+    | c |
+    c := [Smalltalk at: #Crypto ifAbsent: [nil]] on: Error do: [:e | e return: nil].
+    c isNil ifTrue: [^nil].
+    ^[c sha256: aString] on: Error do: [:e | e return: nil]
+  ]
   Sha256 class >> hex: bytes [
     | r v digits |
     digits := '0123456789abcdef'.
@@ -110,8 +128,13 @@ Object subclass: ClassShape [
     ^self name: aClass name format: (aClass instVarAt: 3) fieldNames: (all copyFrom: n + 1 to: all size) parentHash: aHashOrNil
   ]
   "--- cache des empreintes"
-  ClassShape class >> cache [ ^Cache ifNil: [Smalltalk withoutInterrupts: [Cache ifNil: [Cache := IdentityDictionary new]]] ]
-  ClassShape class >> resetCache [ Smalltalk withoutInterrupts: [Cache := nil] ]
+  "sans être interrompu (le noyau réduit des conteneurs n'a pas withoutInterrupts: : un seul
+   processus y touche au cache)"
+  ClassShape class >> critical: aBlock [
+    ^(Smalltalk respondsTo: #withoutInterrupts:) ifTrue: [Smalltalk withoutInterrupts: aBlock] ifFalse: [aBlock value]
+  ]
+  ClassShape class >> cache [ ^Cache ifNil: [self critical: [Cache ifNil: [Cache := IdentityDictionary new]]] ]
+  ClassShape class >> resetCache [ self critical: [Cache := nil] ]
   ClassShape class >> cacheSize [ ^Cache isNil ifTrue: [0] ifFalse: [Cache size] ]
   "empreintes calculées (pas lues dans le cache) depuis le démarrage (tests, mesures)"
   ClassShape class >> computedCount [ ^Computed ]
@@ -127,7 +150,7 @@ Object subclass: ClassShape [
     (e notNil and: [(e at: 1) == ivars and: [(e at: 3) = fmt and: [(e at: 4) = ph and: [(e at: 2) = nm]]]])
       ifTrue: [^e at: 5].
     d := (self of: aClass parentHash: ph) digest.
-    Smalltalk withoutInterrupts: [
+    self critical: [
       Computed := Computed + 1.
       self cache size >= CacheLimit ifTrue: [Cache := IdentityDictionary new].
       Cache at: aClass put: {ivars. nm. fmt. ph. d}].

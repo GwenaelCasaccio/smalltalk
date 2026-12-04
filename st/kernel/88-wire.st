@@ -213,19 +213,29 @@ Object subclass: Framing [
 
 "objets ↔ trames par un registre de données (type racine rootName) ; le registre du récepteur fait
  autorité. Une erreur de format ou de type ferme la connexion (WireError, DataError)."
+"formes des classes (hash des classes, 82-datareg.st) annoncées une fois par connexion : announced
+ (envoi) et verified (réception) ; encodage et envoi sous sendLock (deux processus qui envoient :
+ la trame qui annonce part avant celles qui s'en servent)"
 Object subclass: MessageChannel [
-  | socket registry root maxObjects |
+  | socket registry root maxObjects announced verified sendLock |
   MessageChannel class >> on: aSocket registry: aDataRegistry root: aSymbol [ ^self new setSocket: aSocket registry: aDataRegistry root: aSymbol ]
-  setSocket: aSocket registry: aDataRegistry root: aSymbol [ socket := aSocket. registry := aDataRegistry. root := aSymbol. maxObjects := 1000 ]
+  setSocket: aSocket registry: aDataRegistry root: aSymbol [
+    socket := aSocket. registry := aDataRegistry. root := aSymbol. maxObjects := 1000.
+    announced := Set new. verified := Dictionary new. sendLock := Semaphore forMutualExclusion
+  ]
   socket [ ^socket ]
   maxObjects: n [ maxObjects := n ]
-  send: anObject [ ^Framing send: (Wire encode: (registry encode: anObject root: root)) on: socket ]
+  send: anObject [
+    ^sendLock critical: [| data |
+      data := DataEncoder new registry: registry; announced: announced; encode: anObject as: (registry rootNamed: root).
+      Framing send: (Wire encode: data) on: socket]
+  ]
   "objet suivant, nil à la fin ; une donnée invalide ferme la connexion et lève l'erreur"
   receive [
     | f |
     ^[f := Framing receiveFrom: socket.
       f isNil ifTrue: [nil] ifFalse: [
-        (DataDecoder new registry: registry; maxObjects: maxObjects; maxString: Framing limit; yourself)
+        (DataDecoder new registry: registry; maxObjects: maxObjects; maxString: Framing limit; verified: verified; yourself)
           decode: (Wire decode: f) as: (registry rootNamed: root)]]
       on: WireError , DataError do: [:e | socket close. e pass]
   ]

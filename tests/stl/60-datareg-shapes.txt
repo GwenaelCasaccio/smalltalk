@@ -1,0 +1,21 @@
+('string' 'string' 'integer' 'symbol' 'float' 'number' 'boolean' )
+('optional(string)' 'array(integer)' 'ordered(object(ShPoint))' 'object(ShBox,ShPoint)' 'kindOf(Object)' 'union(integer,string)' )
+'13:class-shape/1,7:ShPoint,1:0,1:3,9:x:integer,9:y:integer,20:tag:optional(string),0:,'
+(true false true )
+(4 4 'ShBox' 'ShPoint' )
+(3 7 )
+2
+'invalid data: shape mismatch for ShPoint (declared differently by the producer)'
+'ok'
+'ok'
+'invalid data: bad shapes'
+'invalid data: bad shapes'
+'invalid data: bad shapes'
+'invalid data: bad shapes'
+'invalid data: class not accepted: 'Smalltalk''
+'invalid data: shape mismatch for ShBox (declared differently by the producer)'
+'invalid data: class without shape: ShPoint'
+(4 0 2 )
+(2 5 2 )
+'invalid data: class without shape: ShBox'
+'invalid data: class without shape: ShPoint'

@@ -4,9 +4,17 @@
  c'est la liste blanche : aucune autre classe ne peut être créée par le décodage.
  Format (données simples seulement, transportables entre conteneurs par world-copy) : nil, booléens,
  entiers, chaînes, symboles tels quels ; objet {#ref. id} ; collection {#arr. éléments…} ; le tout
- {#graph. racine. {enregistrements}}, un enregistrement {#obj. id. 'Classe'. {valeurs des champs}}
- par objet, dans l'ordre de rencontre : format plat, l'imbrication ne dépend que des types (pas de
- la profondeur du graphe ; world-copy ne copie que 64 niveaux).
+ {#graph. racine. {enregistrements}. {formes}}, un enregistrement {#obj. id. 'Classe'. {valeurs des
+ champs}} par objet, dans l'ordre de rencontre : format plat, l'imbrication ne dépend que des types
+ (pas de la profondeur du graphe ; world-copy ne copie que 64 niveaux).
+ Formes (hash des classes, 82-classhash.st) : {'Classe'. empreinte. …}, une fois par classe présente
+ (pas par objet) ; empreinte de la déclaration de l'entrée (nom de la classe, format, champs dans
+ l'ordre avec la signature de leur type, bornes exclues : elles ne changent pas l'interprétation).
+ Le décodeur refuse un graphe dont une classe est déclarée autrement chez lui (DataError « shape
+ mismatch ») : les valeurs, positionnelles, seraient mal rangées. Un graphe sans formes (ancien
+ format, trois éléments) est accepté sans cette vérification. Sur un canal ordonné (MessageChannel,
+ 88-wire.st), une forme n'est annoncée qu'une fois : l'encodeur garde les classes déjà annoncées
+ (announced:), le décodeur celles déjà vérifiées avec leur empreinte (verified:).
  DataEncoder (côté producteur, non fiable) : parcours du graphe selon les types. DataDecoder (côté
  consommateur, qui fait autorité) : 1 crée les objets de la liste (ObjectMirror newInstanceOf:,
  classe cherchée dans le registre seulement), 2 décode et vérifie chaque champ (types, bornes,
@@ -37,6 +45,9 @@ Object subclass: DataType [
   encode: v with: codec [ ^self subclassResponsibility ]
   decode: d with: codec [ ^self subclassResponsibility ]
   name [ ^self class name asString ]
+  "description canonique du type pour l'empreinte des déclarations (structure seulement, sans les
+   bornes)"
+  signature [ ^self name ]
 ]
 Array extend [
   "vrai si chaque élément est une String (classe exacte) d'au plus n octets (prim 297)"
@@ -44,6 +55,7 @@ Array extend [
 ]
 DataType subclass: DataString [
   | max |
+  signature [ ^'string' ]
   max: n [ max := n ]
   "même vérification qu'au décodage : une union passe à l'alternative suivante"
   encode: v with: codec [ ^self decode: v with: codec ]
@@ -55,6 +67,7 @@ DataType subclass: DataString [
   ]
 ]
 DataType subclass: DataSymbol [
+  signature [ ^'symbol' ]
   "même vérification qu'au décodage : une union passe à l'alternative suivante"
   encode: v with: codec [ ^self decode: v with: codec ]
   decode: d with: codec [
@@ -65,6 +78,7 @@ DataType subclass: DataSymbol [
 ]
 DataType subclass: DataInteger [
   | min max |
+  signature [ ^'integer' ]
   min: a [ min := a ]
   max: b [ max := b ]
   min: a max: b [ min := a. max := b ]
@@ -79,6 +93,7 @@ DataType subclass: DataInteger [
 ]
 DataType subclass: DataFloat [
   | min max |
+  signature [ ^'float' ]
   min: a max: b [ min := a. max := b ]
   "même vérification qu'au décodage : une union passe à l'alternative suivante"
   encode: v with: codec [ ^self decode: v with: codec ]
@@ -91,6 +106,7 @@ DataType subclass: DataFloat [
 ]
 DataType subclass: DataNumber [
   | min max |
+  signature [ ^'number' ]
   min: a max: b [ min := a. max := b ]
   encode: v with: codec [ ^self decode: v with: codec ]
   decode: d with: codec [
@@ -101,6 +117,7 @@ DataType subclass: DataNumber [
   ]
 ]
 DataType subclass: DataBoolean [
+  signature [ ^'boolean' ]
   "même vérification qu'au décodage : une union passe à l'alternative suivante"
   encode: v with: codec [ ^self decode: v with: codec ]
   decode: d with: codec [ (d == true or: [d == false]) ifFalse: [^codec fail: 'boolean expected']. ^d ]
@@ -109,6 +126,7 @@ DataType subclass: DataOptional [
   | type |
   setType: t [ type := t ]
   type [ ^type ]
+  signature [ ^'optional(' , type signature , ')' ]
   encode: v with: codec [ ^v isNil ifTrue: [nil] ifFalse: [type encode: v with: codec] ]
   decode: d with: codec [ ^d isNil ifTrue: [nil] ifFalse: [type decode: d with: codec] ]
 ]
@@ -117,6 +135,7 @@ DataType subclass: DataArray [
   setType: t collection: c [ type := t. collection := c ]
   max: n [ max := n ]
   type [ ^type ]
+  signature [ ^(collection == Array ifTrue: ['array('] ifFalse: ['ordered(']) , type signature , ')' ]
   "tableau de chaînes (Array de String, toutes assez courtes) : vérifié d'un coup par une
    primitive et recopié en bloc (la liste des pseudos d'un serveur : un envoi par élément sinon)"
   fastStrings: v with: codec [
@@ -153,6 +172,15 @@ DataType subclass: DataArray [
 DataType subclass: DataUnion [
   | types |
   setTypes: anArray [ types := anArray ]
+  "l'ordre des alternatives compte (la première qui convient)"
+  signature [
+    | s |
+    s := WriteStream on: (String new: 64).
+    s nextPutAll: 'union('.
+    types doWithIndex: [:t :i | i > 1 ifTrue: [s nextPutAll: ',']. s nextPutAll: t signature].
+    s nextPutAll: ')'.
+    ^s contents
+  ]
   encode: v with: codec [ ^self first: [:t | t encode: v with: codec] with: codec ]
   decode: d with: codec [ ^self first: [:t | t decode: d with: codec] with: codec ]
   first: aBlock with: codec [
@@ -168,6 +196,16 @@ DataType subclass: DataUnion [
 DataType subclass: DataObject [
   | classes subclasses |
   setClasses: anArray subclasses: aBoolean [ classes := anArray. subclasses := aBoolean ]
+  "classes acceptées par leur nom (triées : un ensemble)"
+  signature [
+    | s names |
+    names := (classes collect: [:c | c name asString]) asArray sort; yourself.
+    s := WriteStream on: (String new: 64).
+    s nextPutAll: (subclasses ifTrue: ['kindOf('] ifFalse: ['object(']).
+    names doWithIndex: [:n :i | i > 1 ifTrue: [s nextPutAll: ',']. s nextPutAll: n].
+    s nextPutAll: ')'.
+    ^s contents
+  ]
   accepts: aClass [
     ^classes anySatisfy: [:c | aClass == c or: [subclasses and: [aClass inheritsFrom: c]]]
   ]
@@ -177,7 +215,7 @@ DataType subclass: DataObject [
 
 "--- registre"
 Object subclass: DataClassEntry [
-  | dataClass fields indices validator after |
+  | dataClass fields indices validator after digest |
   dataClass [ ^dataClass ]
   "Array d'Associations nom de champ -> type, dans l'ordre du format"
   fields [ ^fields ]
@@ -193,6 +231,13 @@ Object subclass: DataClassEntry [
   ]
   validate: aBlock [ validator := aBlock ]
   afterDecode: aBlock [ after := aBlock ]
+  "forme de la déclaration (ClassShape à plat : champs « nom:signature » dans l'ordre du format)
+   et son empreinte (calculée une fois : une entrée ne change pas après register:fields:)"
+  shape [
+    ^ClassShape name: dataClass name format: (dataClass instVarAt: 3)
+      fieldNames: (fields collect: [:a | a key asString , ':' , a value signature]) parentHash: nil
+  ]
+  shapeHash [ ^digest ifNil: [digest := self shape digest] ]
 ]
 
 Object subclass: DataRegistry [
@@ -217,6 +262,9 @@ Object subclass: DataRegistry [
     names := aClass allInstVarNames.
     anArray do: [:a | (names includes: a key asString) ifFalse: [DataError signal: 'no field ' , a key asString , ' in ' , aClass name]].
     e := DataClassEntry new setClass: aClass fields: anArray.
+    "empreinte calculée tout de suite : un registre bâti dans le modèle d'un conteneur l'emporte
+     calculée (le conteneur est remis au modèle à chaque usage)"
+    e shapeHash.
     entries at: aClass name asString put: e.
     ^e
   ]
@@ -234,7 +282,7 @@ Object subclass: DataRegistry [
 
 "--- encodage (producteur) : parcours selon les types, identifiants à la première rencontre"
 Object subclass: DataEncoder [
-  | registry ids next records objects |
+  | registry ids next records objects announced |
   registry: r [ registry := r. ids := IdentityDictionary new. next := 0. records := OrderedCollection new. objects := OrderedCollection new ]
   fail: aString [ ^DataError signal: 'cannot encode: ' , aString ]
   maxString [ ^SmallInteger maxVal ]
@@ -243,7 +291,22 @@ Object subclass: DataEncoder [
   encode: anObject as: aType [
     | root |
     root := aType encode: anObject with: self.
-    ^Array with: #graph with: root with: records asArray
+    ^Array with: #graph with: root with: records asArray with: self shapes
+  ]
+  "classes déjà annoncées sur un canal ordonné (Set de noms, complété par cet encodage)"
+  announced: aSet [ announced := aSet ]
+  "{'Classe'. empreinte. …} des classes des enregistrements, une fois chacune, dans l'ordre de
+   première rencontre (sans celles déjà annoncées)"
+  shapes [
+    | seen r |
+    seen := Set new. r := OrderedCollection new.
+    records do: [:rec | | n |
+      n := rec at: 3.
+      ((seen includes: n) or: [announced notNil and: [announced includes: n]]) ifFalse: [
+        seen add: n.
+        r add: n; add: (registry entryNamed: n) shapeHash]].
+    announced isNil ifFalse: [announced addAll: seen].
+    ^r asArray
   ]
   "une alternative d'union qui échoue ne laisse pas d'enregistrements"
   mark [ ^records size ]
@@ -272,12 +335,14 @@ Object subclass: DataEncoder [
 
 "--- décodage (consommateur) : la sécurité est ici"
 Object subclass: DataDecoder [
-  | registry objects records count maxObjects maxValues maxString maxArray |
+  | registry objects records count maxObjects maxValues maxString maxArray shapes verified |
   registry: r [
     registry := r. objects := Dictionary new. records := OrderedCollection new. count := 0.
     maxObjects := 100000. maxValues := 1000000. maxString := 1048576. maxArray := 100000
   ]
   maxObjects: n [ maxObjects := n ]
+  "classes déjà vérifiées sur un canal ordonné (Dictionary nom -> empreinte, complété ici)"
+  verified: aDictionary [ verified := aDictionary ]
   maxValues: n [ maxValues := n ]
   maxString: n [ maxString := n ]
   maxArray: n [ maxArray := n ]
@@ -289,9 +354,10 @@ Object subclass: DataDecoder [
   "1 objets repérés et créés ; 2 champs décodés ; 3 crochets puis validateurs"
   decode: data as: aType [
     | root |
-    ((data isKindOf: Array) and: [data size = 3 and: [(data at: 1) == #graph and: [(data at: 3) isKindOf: Array]]])
+    ((data isKindOf: Array) and: [(data size = 3 or: [data size = 4]) and: [(data at: 1) == #graph and: [(data at: 3) isKindOf: Array]]])
       ifFalse: [^self fail: 'graph expected'].
     (data at: 3) size > maxObjects ifTrue: [^self fail: 'too many objects'].
+    data size = 4 ifTrue: [self checkShapes: (data at: 4)].
     (data at: 3) do: [:d | self collectRecord: d].
     records do: [:r | self fill: r].
     root := aType decode: (data at: 2) with: self.
@@ -304,6 +370,27 @@ Object subclass: DataDecoder [
     count := count + n.
     count > maxValues ifTrue: [self fail: 'too many values']
   ]
+  "formes annoncées : chaque classe déclarée chez nous de la même façon (même empreinte) ; ensuite
+   tout enregistrement doit être d'une classe annoncée"
+  checkShapes: anArray [
+    | e |
+    ((anArray isKindOf: Array) and: [anArray size even and: [anArray size // 2 <= maxObjects]])
+      ifFalse: [^self fail: 'bad shapes'].
+    shapes := Set new.
+    1 to: anArray size by: 2 do: [:i | | n h |
+      n := anArray at: i. h := anArray at: i + 1.
+      (n isString and: [h isString and: [n isSymbol not and: [h size = 32]]]) ifFalse: [^self fail: 'bad shapes'].
+      e := registry entryNamed: n.
+      e isNil ifTrue: [^self fail: 'class not accepted: ' , n printString].
+      e shapeHash = h ifFalse: [^self fail: 'shape mismatch for ' , n , ' (declared differently by the producer)'].
+      shapes add: n.
+      verified isNil ifFalse: [verified at: n put: h]]
+  ]
+  "classe annoncée par ce graphe, ou déjà vérifiée sur le canal (et toujours déclarée de même)"
+  hasShape: aName entry: e [
+    (shapes includes: aName) ifTrue: [^true].
+    ^verified notNil and: [(verified at: aName ifAbsent: [nil]) = e shapeHash]
+  ]
   "un enregistrement de la liste : objet créé (classe du registre seulement), champs remplis ensuite"
   collectRecord: d [
     | e id |
@@ -313,6 +400,7 @@ Object subclass: DataDecoder [
     (objects includesKey: id) ifTrue: [^self fail: 'duplicate object id ' , id printString].
     e := registry entryNamed: (d at: 3).
     e isNil ifTrue: [^self fail: 'class not accepted: ' , (d at: 3) printString].
+    (shapes isNil or: [self hasShape: (d at: 3) entry: e]) ifFalse: [^self fail: 'class without shape: ' , (d at: 3)].
     (d at: 4) size = e fields size ifFalse: [^self fail: 'bad field count for ' , (d at: 3)].
     objects at: id put: (ObjectMirror newInstanceOf: e dataClass) reflectee.
     records add: (Array with: id with: d with: e with: (objects at: id))

@@ -8,13 +8,14 @@ Object subclass: HashC [ | x y | ]
 Eval [
   | h b s1 s2 d |
   "--- SHA-256 : vecteurs connus et bornes des blocs (55, 56, 64 octets…)"
-  (Sha256 hexDigestOf: '') printNl.
+  (Sha256 hex: (Sha256 digestOf: '')) printNl.
   (Sha256 hexDigestOf: 'abc') printNl.
-  (Sha256 hexDigestOf: 'abcdbcdecdefdefgefghfghighijhijkijkljklmklmnlmnomnopnopq') printNl.
+  ((Sha256 nativeHexDigestOf: 'abc') = (Sha256 hex: (Sha256 digestOf: 'abc'))) printNl.
+  (Sha256 hex: (Sha256 digestOf: 'abcdbcdecdefdefgefghfghighijhijkijkljklmklmnlmnomnopnopq')) printNl.
   (#(1 55 56 57 63 64 65 119 120 128 300) allSatisfy: [:n | | s |
     s := String new: n.
     1 to: n do: [:i | s basicAt: i put: i * 37 \\ 256].
-    (Sha256 hexDigestOf: s) = (Crypto sha256: s)]) printNl.
+    (Sha256 hex: (Sha256 digestOf: s)) = (Crypto sha256: s)]) printNl.
   (Sha256 digestOf: 'abc') size printNl.
 
   "--- encodage canonique et empreinte (valeurs figées : le format ne doit pas changer)"

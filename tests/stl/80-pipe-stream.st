@@ -70,6 +70,9 @@ Eval [
   user := Job open: #('cat').
   s1 := user | (Pipe exec: 'cat').
   s2 := s1 | (Pipe exec: 'echo fini').
+  "l'aval fini d'abord : l'écriture suivante de la pompe échoue toujours (sinon, un morceau arrivé
+   avant la fin d'echo passait, la pompe attendait la suite et l'amont ne s'arrêtait jamais)"
+  s2 job wait.
   user write: 'donnees', nl.
   [s1 job isRunning] whileTrue: [Processor yield].
   s1 job status printNl.
