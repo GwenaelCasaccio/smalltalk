@@ -1,0 +1,24 @@
+'e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855'
+'ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad'
+'248d6a61d20638b8e5c026930c3e6039a33ce45964ff2167f6ecedd419db06c1'
+true
+32
+'13:class-shape/1,5:HashA,1:0,1:2,1:x,1:y,32:516591fc6f2cf44660cc205e014314e0,'
+'62370c4a82820efb52ad277e942a5416'
+'13:class-shape/1,5:HashB,1:0,1:1,1:z,32:62370c4a82820efb52ad277e942a5416,'
+'c007b4f24ed5fd4e3ccc4447a48dce8a'
+nil
+true
+(true true )
+(false false )
+(false false )
+(false false ('x' 'y' 'w' 'z' ) )
+(true true )
+(false false ('x' 'y' 'z' ) )
+(true true )
+(true ('a' 'b' ) )
+(false false true false )
+false
+'13:class-shape/1,5:Été,1:0,1:1,3:ça,0:,'
+(1 0 0 )
+ClassShape(P 66d631544ced609b674e235b5afd2ce1)
