@@ -23,6 +23,9 @@ fn tutorials_are_embedded_outside_the_checkout() {
   (TutorialLibrary page: #modules) title displayNl.
   session := TutorialSession for: (TutorialLibrary page: #welcome) examples first.
   [session check printNl] ensure: [session close].
+  (TutorialLibrary page: #collectionPVector) title displayNl.
+  session := TutorialSession for: (TutorialLibrary page: #collectionPVector) examples first.
+  [(session check at: 2) size printNl] ensure: [session close].
   I18n locale: #en.
   (Workspace actions at: #quitApplication) label displayNl ]",
     )
@@ -36,7 +39,10 @@ fn tutorials_are_embedded_outside_the_checkout() {
         .unwrap();
     let text = String::from_utf8_lossy(&out.stdout);
     assert!(out.status.success(), "{text}\n{}", String::from_utf8_lossy(&out.stderr));
-    assert_eq!(text, "Modules, private classes and reload\n42\nQuit application\n");
+    assert_eq!(
+        text,
+        "Modules, private classes and reload\n42\nPVector: persistent indexed sequences\n3\nQuit application\n"
+    );
     std::fs::remove_dir_all(&dir).unwrap();
 }
 

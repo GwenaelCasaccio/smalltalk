@@ -67,7 +67,7 @@ Never run file-system regression tests with the native `st` command.
 |---|---|
 | Getting started | Send a message and open its implementation |
 | Language basics | Precedence, blocks, local variables, conditions and iteration |
-| Collections | Transform/filter/reduce and dictionary lookup |
+| Collections | Choosing a type, the shared protocol, and a dedicated tutorial for every general-purpose collection below |
 | Objects | Instance state, methods and cascades with `TutorialCounter` |
 | Tools | Real Workspace/Browser/Inspector/Debugger and expected exceptions |
 | Vats | Lightweight vats, turns, promises and views |
@@ -76,7 +76,7 @@ Never run file-system regression tests with the native `st` command.
 | Object database | Commit/read/close, rollback and process-local sessions |
 | Applications | Launch `TutorialNotes`, actions, shortcuts and application process ownership |
 
-These ten pages contain seventeen executable examples. Regression tests run each example
+These twenty-seven pages contain fifty-one executable examples. Regression tests run each example
 **twice** in the same session, verify browse targets and check that vats stop and owned database
 directories disappear after cleanup. The modules reuse named instances on reruns.
 
@@ -84,3 +84,43 @@ Database examples create a new directory exclusively below `$HOME/.st/tutorial-d
 (`/.st/tutorial-data` on the web). They
 never reuse an existing directory and remove only the directory they created. Inspecting the
 database uses a separate reader owned by its real database tool.
+
+### Collection tutorials
+
+Open the **Collections** topic, or search for a class name. Start with **Collections: choosing
+a type and the common protocol**, then open the dedicated page for the type you need.
+Every dedicated page has two executable examples, an expected-result assertion, a real Browse
+target, practical guidance and an exercise to try in a Workspace.
+
+| Collection | What you will practice |
+|---|---|
+| `Array` | Fixed-size slots, 1-based indexing, shallow copies, slices and missing indexes |
+| `ByteArray` | Binary values from 0 to 255, checksums and independent slices |
+| `String` | Editing copied text, splitting words, UTF-8 bytes versus code points |
+| `Symbol` | Interning names, dictionary keys and converting to editable text |
+| `Interval` | Ascending/descending ranges, nonzero steps, empty ranges and materialization |
+| `OrderedCollection` | Growing sequences, queues, positional insertion and independent storage |
+| `SortedCollection` | Maintained order, duplicates, stable ties and custom sort criteria |
+| `Dictionary` | Counting by key, absence versus nil and building an independent table |
+| `IdentityDictionary` | Equal but distinct keys, identity hashes and mutable key objects |
+| `Set` | Value-based uniqueness, membership, removal and unordered iteration |
+| `IdentitySet` | Tracking references rather than equal values |
+| `PList` | Prepending, shared tails, taking/dropping and retaining old versions |
+| `PVector` | Indexed functional replacement, append and removing the last value |
+| `PMap` | Versioned bindings, removal, key-preserving transformation and filtering |
+| `PSet` | Versioned membership, union, intersection and difference |
+| `PSortedMap` | Ordered keys, inclusive key ranges and reverse traversal |
+| `PSortedSet` | Sorted uniqueness, inclusive ranges and derived versions |
+
+These are the general-purpose concrete collections of the kernel, not application-specific
+lists or internal storage nodes. The overview covers the abstract protocols `Collection`,
+`SequenceableCollection`, `ArrayedCollection` and `PCollection`; do not instantiate those bases.
+The pages document this image's actual behavior rather than assuming another Smalltalk dialect:
+in particular, `Dictionary copy` shares backing storage, `Set collect:` returns an
+`OrderedCollection`, `PList copyWith:` prepends, and ordinary `String` indexing is byte-based.
+Persistent collections share structure and retain earlier versions; they do not automatically
+save to ObjectDB or freeze the objects stored inside them.
+
+The collection pages are embedded from `st/kernel/99-ztutorials2-collections.st`. The existing
+published-example test discovers them automatically; there is no separate copy of their sources
+in the test suite. Rebuild the native binary or web image after changing embedded tutorials.

@@ -93,7 +93,7 @@ colors at: #sky put: ''blue''.
 {colors at: #sky. colors at: #grass ifAbsent: [''unknown'']}'
     check: [:value :session | value = #('blue' 'unknown')].
   other browse: Dictionary selector: #at:ifAbsent:.
-  page := TutorialPage id: #collections title: 'Collections and dictionaries' topic: 'Language'
+  page := TutorialPage id: #collections title: 'Collections: choosing a type and the common protocol' topic: 'Collections'
     text: 'Arrays have fixed size; OrderedCollection grows. Smalltalk indexes start at 1.
 Use do: for effects, collect: to transform, select: to filter, inject:into: to reduce.
 The first example adds the even squares 4, 16 and 36. Inspect intermediate collections
@@ -101,7 +101,32 @@ in a Workspace by selecting just their expressions and choosing Inspect it.
 
 A Dictionary maps keys to values. Symbols make convenient fixed keys; strings are useful for
 external data. at:ifAbsent: makes the missing-key behavior explicit. Prefer local variables
-while experimenting so your tutorial does not change session globals.'
+while experimenting so your tutorial does not change session globals.
+
+## Choose a collection
+- Array: fixed-size slots holding any objects; ByteArray: fixed-size binary bytes.
+- String: UTF-8 text; Symbol: an interned, immutable name.
+- Interval: a computed numeric range, with a nonzero step.
+- OrderedCollection: a growing sequence; SortedCollection: a sequence kept in sorted order.
+- Dictionary: key-value lookup; Set: unique values, with no iteration-order guarantee.
+- IdentityDictionary and IdentitySet: compare keys or members by == instead of =.
+- PList and PVector: immutable sequences, with cheap prepend or indexed updates respectively.
+- PMap and PSet: immutable hashed lookup and membership.
+- PSortedMap and PSortedSet: immutable ordered lookup, membership and inclusive ranges.
+
+Search a class name or Collections in the Assistant for its own step-by-step page and examples.
+Collection, SequenceableCollection, ArrayedCollection and PCollection supply abstract protocols;
+create the concrete types above rather than instances of those base classes.
+
+## Shared messages, different results
+size, isEmpty, includes:, do:, detect:ifNone:, anySatisfy: and allSatisfy: work across collections.
+Do not assume collect: and select: preserve the receiver class: Array collect: returns Array,
+but Array select: and Set collect:/select: return OrderedCollection. PMap collect: preserves
+its keys. The individual pages describe these differences.
+
+Mutable collections change in place. Persistent collections return versions through copyWith:,
+copyAt:put: and related messages: keep the returned value. Persistent does not mean automatically
+stored in a database, and shared mutable elements are not frozen by these operations.'
     examples: {example. other}.
   page prerequisites: #(#basics). TutorialLibrary register: page.
 

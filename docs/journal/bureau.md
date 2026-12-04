@@ -2,6 +2,24 @@
 
 Journal des travaux (historique, détails, mesures), tiré de l'ancien `AGENTS.md` ; les règles à garder en tête sont dans [`AGENTS.md`](../../AGENTS.md). Index : [README.md](README.md).
 
+## Assistant : parcours des collections (décembre 2026)
+
+Le parcours Collections garde son identifiant `#collections` et présente le choix des types,
+le protocole commun et les classes abstraites. Dix-sept pages détaillent chaque collection
+générale concrète du noyau, dont les variantes par identité et les six collections persistantes.
+Chacune contient deux exemples exécutables, une cible réelle du navigateur, les pièges propres
+à cette image et un exercice. Les sources restent uniques dans `TutorialExample` ; les nouvelles
+pages sont embarquées par l'unité `99-ztutorials2-collections.st`, dans la catégorie existante.
+Un `Eval` par page évite la limite de littéraux d'une seule méthode d'initialisation.
+
+Points explicités : indices à partir de 1, texte UTF-8 indexé en octets, ordre non garanti des
+tables hachées, copie partagée de Dictionary, distinction valeur/identité, types des résultats
+de collect:/select:, mises à jour fonctionnelles et partage des éléments sans gel profond.
+Le catalogue passe à 27 pages et 51 exemples ; la suite `tutorial` les découvre et les exécute
+deux fois par session avec vérification des cibles du navigateur. Guide : `docs/assistant.md`.
+Validation : suites `tutorial` (aussi avec compilateur Smalltalk et JIT forcé) et `assistant`,
+exécution d'un nouvel exemple depuis le binaire hors du dépôt, fmt et Clippy sans avertissement.
+
 ## Assistant et traductions — étape 7 : livraison native et web
 
 Le binaire est testé depuis un répertoire extérieur au dépôt, sans extensions : pages, exemples
