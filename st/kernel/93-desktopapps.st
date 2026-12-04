@@ -42,7 +42,7 @@ Object subclass: AppDescriptor [
 ]
 
 Object subclass: Application [
-  | desktop windows state cachedKeymap cachedActions process inbox busySince renderPending queued |
+  | desktop windows state cachedKeymap cachedActions process inbox busySince renderPending queued renderWanted |
   Registry := nil.
   ClassActions := nil.
   MenuBars := nil.
@@ -183,12 +183,20 @@ Object subclass: Application [
     | me |
     me := Processor activeProcess.
     [process == me] whileTrue: [
-      self runPosted: inbox next.
+      self runItem: inbox next.
       (process == me and: [renderPending == true]) ifTrue: [self renderWindows]]
   ]
+  "élément de la file : un bloc (post:) ou un bloc discret (postQuiet:)"
+  runItem: anItem [
+    (anItem isKindOf: AppQuietPost) ifTrue: [^self runPosted: anItem block quiet: true].
+    ^self runPosted: anItem quiet: false
+  ]
+  runPosted: aBlock [ ^self runPosted: aBlock quiet: false ]
   "un bloc ; s'il n'y a rien derrière, ses fenêtres seront redessinées : elle reste occupée jusque-là
-   (la saisie gardée attend leur image)"
-  runPosted: aBlock [
+   (la saisie gardée attend leur image). Un bloc discret (quiet) ne demande ce dessin que s'il a
+   marqué une vue (invalidate) ou une fenêtre à redessiner entièrement : une minuterie qui ne change
+   rien ne coûte pas un dessin des fenêtres et une composition de l'écran"
+  runPosted: aBlock quiet: quiet [
     Smalltalk withoutInterrupts: [busySince := Delay clock. queued := queued - 1].
     process priority = Processor userInterruptPriority ifFalse: [process priority: Processor userInterruptPriority].
     Desktop inputLog isNil ifFalse: [Desktop inputLog add: {#run. self appName. busySince. aBlock printString}].
@@ -196,7 +204,10 @@ Object subclass: Application [
     [aBlock value] on: Error, UserInterrupt do: [:e |
       desktop message: ((e isKindOf: UserInterrupt) ifTrue: [self appName , ' : interrompu'] ifFalse: ['Erreur : ' , e messageText]).
       e return: nil].
-    queued = 0 ifTrue: [renderPending := true].
+    (quiet not or: [windows anySatisfy: [:w | w hasDamage]]) ifTrue: [renderWanted := true].
+    queued = 0 ifTrue: [
+      renderWanted == true ifTrue: [renderPending := true].
+      renderWanted := false].
     busySince := nil
   ]
   "aBlock sera exécuté par le processus de l'application, après ce qui est déjà en file (sans
@@ -205,6 +216,17 @@ Object subclass: Application [
     process isNil ifTrue: [^aBlock value].
     Smalltalk withoutInterrupts: [queued := queued + 1].
     inbox nextPut: aBlock.
+    desktop wakeWatchdog.
+    ^nil
+  ]
+  "comme post:, mais les fenêtres ne sont redessinées après aBlock que s'il a marqué une vue
+   (invalidate) : minuteries, sondages qui le plus souvent ne changent rien. La garde du bureau
+   n'est pas réveillée (un tic par seconde la réveillerait autant) : un bloc discret qui ne rend pas
+   la main est vu dès la touche suivante (post:)"
+  postQuiet: aBlock [
+    process isNil ifTrue: [^aBlock value].
+    Smalltalk withoutInterrupts: [queued := queued + 1].
+    inbox nextPut: (AppQuietPost block: aBlock).
     ^nil
   ]
   "exécute aBlock dans le processus de l'application et rend sa valeur (directement si on y est)"
@@ -214,6 +236,7 @@ Object subclass: Application [
     done := Semaphore new.
     Smalltalk withoutInterrupts: [queued := queued + 1].
     inbox nextPut: [[r := aBlock value] ensure: [done signal]].
+    desktop wakeWatchdog.
     done wait.
     ^r
   ]
@@ -746,15 +769,27 @@ Application subclass: LauncherApp [
 
 "Minuterie de l'interface (étape 4) : le bloc est exécuté par l'interface (defer:) après ms, une
  fois (after:do:) ou toutes les ms (every:do:) jusqu'à cancel ; arrêtée aussi quand le bureau
- s'arrête ou quand sa fenêtre (owner:) est fermée"
+ s'arrête ou quand sa fenêtre (owner:) est fermée. Minuterie discrète (quiet) : après son bloc, les
+ fenêtres de l'application ne sont redessinées que s'il a marqué une vue (invalidate) — au repos,
+ un tic qui ne change rien ne coûte pas un dessin ni une composition de l'écran"
+Object subclass: AppQuietPost [
+  | block |
+  AppQuietPost class >> block: aBlock [ ^self new setBlock: aBlock ]
+  setBlock: aBlock [ block := aBlock ]
+  block [ ^block ]
+]
+
 Object subclass: DesktopTimer [
-  | desktop ms block repeat process cancelled owner count app |
+  | desktop ms block repeat process cancelled owner count app quiet |
   DesktopTimer class >> on: aDesktop ms: n repeat: aBoolean do: aBlock [ ^self new setDesktop: aDesktop ms: n repeat: aBoolean do: aBlock ]
   setDesktop: aDesktop ms: n repeat: aBoolean do: aBlock [
     desktop := aDesktop. ms := n max: 1. repeat := aBoolean. block := aBlock. cancelled := false. count := 0
   ]
   "la minuterie s'arrête quand cette fenêtre n'est plus sur le bureau"
   owner: aWindow [ owner := aWindow ]
+  "bloc qui marque lui-même ce qu'il change (invalidate) : pas de dessin des fenêtres sinon"
+  quiet [ quiet := true ]
+  isQuiet [ ^quiet == true ]
   count [ ^count ]
   isActive [ ^cancelled not ]
   start [
@@ -779,7 +814,7 @@ Object subclass: DesktopTimer [
   deliverFire [
     | a |
     a := (owner notNil and: [owner application notNil]) ifTrue: [owner application] ifFalse: [app].
-    (a notNil and: [a isAsync]) ifTrue: [^a post: [self fire]].
+    (a notNil and: [a isAsync]) ifTrue: [^self isQuiet ifTrue: [a postQuiet: [self fire]] ifFalse: [a post: [self fire]]].
     desktop deferUI: [self fire]
   ]
   fire [ self isDue ifTrue: [count := count + 1. block numArgs = 0 ifTrue: [block value] ifFalse: [block value: self]] ]

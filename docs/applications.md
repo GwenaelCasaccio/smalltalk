@@ -194,6 +194,15 @@ desktop notify: 'Copie terminée' severity: #success ms: 3000.
 Le bloc d'une minuterie s'exécute dans le processus de l'application de sa fenêtre (`owner:`), sinon
 de l'application qui l'a créée.
 
+Après chaque bloc qu'elle exécute, une application redessine ses fenêtres et le bureau recompose
+l'écran. Pour une minuterie qui, le plus souvent, ne change rien (sondage, animation), la rendre
+**discrète** : `(desktop every: 1000 do: [...]) quiet; owner: window`. Ses fenêtres ne sont alors
+redessinées que si le bloc a marqué une vue (`invalidate`) ou demandé un dessin complet : il doit
+donc appeler `invalidate` sur ce qu'il change. `Application>>postQuiet:` fait de même pour un bloc
+posté. Au repos, un bureau dont les minuteries sont discrètes ne consomme rien ; mieux encore,
+remplacer un sondage par une notification (exemple : `ChatServer>>onChange:` pour l'application
+Forum).
+
 ## Styles
 
 Les attributs viennent du thème, par genre de vue et par état : `Theme current styleFor: #button state: #focus` (`Style` : `fg bg bold dim italic underline inverse border padding`). Une vue choisit son genre par `styleKind` et son état par `styleState` (`#normal`, `#focus`, `#hover`, `#disabled`).

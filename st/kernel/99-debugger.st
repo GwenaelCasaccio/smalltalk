@@ -485,7 +485,7 @@ Application subclass: Debugger [
     "calcul fini sans nouvel arrêt (pas à pas sorti du calcul, ou continué) : la fenêtre se ferme"
     (desktop isRunning and: [debugged notNil]) ifTrue: [
       timer := desktop every: 300 do: [:t | (window notNil and: [debugged isTerminated]) ifTrue: [closed := true. desktop close: window]].
-      timer owner: window].
+      timer quiet; owner: window].
     self refresh.
     window focusView: stackList
   ]

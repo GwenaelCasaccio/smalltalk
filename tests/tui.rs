@@ -1534,3 +1534,40 @@ fn a_task_added_in_an_outline_appears_in_the_agenda_live() {
     );
     assert_eq!(line("BASE "), "BASE ('existante=doing' 'nouvelle=todo' )");
 }
+
+#[test]
+fn an_idle_desktop_does_not_redraw_for_a_quiet_timer() {
+    // bureau au repos (un Workspace ouvert) : une minuterie discrète qui ne change rien ne fait
+    // tourner ni la boucle du compositeur (aucun dessin, aucune composition) ni la garde, qui dort ;
+    // une minuterie discrète qui marque une vue (invalidate) est redessinée à chaque tic
+    let setup = Step::Load(
+        "Eval [ [| d w t n0 n1 n2 ticks sleeping |
+           [(d := Desktop current) notNil and: [d isRunning and: [d windows notEmpty]]] whileFalse: [(Delay forMilliseconds: 100) wait].
+           (Delay forMilliseconds: 2000) wait.
+           w := d windows first.
+           ticks := 0.
+           t := (d every: 100 do: [ticks := ticks + 1]) quiet; owner: w; yourself.
+           (Delay forMilliseconds: 500) wait.
+           n0 := d stats loops.
+           (Delay forMilliseconds: 2000) wait.
+           n1 := d stats loops.
+           sleeping := d isWatchdogSleeping.
+           t cancel.
+           t := (d every: 100 do: [w content invalidate]) quiet; owner: w; yourself.
+           (Delay forMilliseconds: 2000) wait.
+           n2 := d stats loops.
+           t cancel.
+           Smalltalk at: #IdleResult put: {ticks >= 15. n1 - n0. sleeping. n2 - n1 >= 10}] fork ]"
+            .into(),
+    );
+    let report = Step::Load("Eval [ Transcript showCr: 'idle=' , (Smalltalk at: #IdleResult ifAbsent: [nil]) printString ]".into());
+    let mut vm = make_vm(&[setup, Step::Gui, report], tool('W'), 80, 24);
+    vm.feed_keys_at(40_000_000, [ctrl('q')]);
+    vm.run().unwrap();
+    let out = String::from_utf8_lossy(&vm.text()).into_owned();
+    assert!(
+        out.contains("idle=(true 0 true true )"),
+        "{}",
+        &out[out.len().saturating_sub(400)..]
+    );
+}

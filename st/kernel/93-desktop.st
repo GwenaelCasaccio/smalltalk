@@ -136,7 +136,16 @@ View subclass: Window [
     self hasBufferOfSize ifFalse: [buffer := Screen width: (bounds width max: 1) height: (bounds height max: 1)].
     buffer hideCursor.
     needsFull := false.
+    "tout est redessiné : les vues marquées aussi"
+    self takeDirty.
     self drawOn: (self bufferCanvas sub: bounds)
+  ]
+  "à redessiner : une vue marquée (invalidate) ou toute la fenêtre (needsFull)"
+  hasDamage [
+    | d |
+    needsFull == true ifTrue: [^true].
+    d := self propertyAt: #dirty.
+    ^d notNil and: [d notEmpty]
   ]
   "ne redessine que les vues marquées si possible (partialRedraw), sinon toute la fenêtre"
   renderDirty [
@@ -492,7 +501,7 @@ Object subclass: DesktopStats [
 ]
 
 View subclass: Desktop [
-  | screen windows opened tiles mode zoomed overlay quit drag message transcript damage seen deferred uiProcess tipView hoverPending hoverArmed hoverSem hoverProc keys applications foreground stats pendingEvent held lastTarget inputEnded watchdog pasting |
+  | screen windows opened tiles mode zoomed overlay quit drag message transcript damage seen deferred uiProcess tipView hoverPending hoverArmed hoverSem hoverProc keys applications foreground stats pendingEvent held lastTarget inputEnded watchdog pasting watchdogSem watchdogSleeping |
   Current := nil.
   LastStats := nil.
   "durée maximale (µs) d'une suite d'événements traités sans redessiner"
@@ -1492,9 +1501,29 @@ Alt-R : tourner la découpe (pavage)   clic droit : menu contextuel'
     self propertyAt: #unresponsive put: now.
     self deferUI: [damage := #all]
   ]
+  "rien à surveiller : aucune application occupée (bloc en cours ou en file), rien de gardé, aucune
+   marquée comme ne répondant pas"
+  watchdogIdle [
+    held isEmpty ifFalse: [^false].
+    (applications anySatisfy: [:a | a isBusy]) ifTrue: [^false].
+    ^((self propertyAt: #unresponsive) ifNil: [#()]) isEmpty
+  ]
+  "au repos, la garde dort jusqu'à ce qu'une application reçoive un bloc (post:, sync:) : un bureau
+   inactif ne se réveille pas 4 fois par seconde. Le drapeau est posé avant le test : un signal
+   arrivé entre les deux est compté par le sémaphore (au pire un tour de plus)"
+  watchdogWait [
+    watchdogSleeping := true.
+    self watchdogIdle ifTrue: [watchdogSem wait].
+    watchdogSleeping := false.
+    (Delay forMilliseconds: 250) wait
+  ]
+  wakeWatchdog [
+    watchdogSleeping == true ifTrue: [watchdogSleeping := false. watchdogSem signal]
+  ]
+  isWatchdogSleeping [ ^watchdogSleeping == true ]
   watchdogLoop [
     [quit] whileFalse: [
-      (Delay forMilliseconds: 250) wait.
+      self watchdogWait.
       "une application qui ne répond plus passe à la priorité des calculs : elle partage le
        processeur avec eux au lieu de le prendre"
       applications do: [:a | (a isBusy and: [a busyMicros >= UnresponsiveMicros]) ifTrue: [a demote]].
@@ -1518,6 +1547,8 @@ Alt-R : tourner la découpe (pavage)   clic droit : menu contextuel'
     [I18n loadPreferences] on: Error do: [:err | message := 'UI language: ' , err messageText].
     "les applications déjà là prennent leur processus"
     applications do: [:a | a startProcess].
+    watchdogSem := Semaphore new.
+    watchdogSleeping := false.
     watchdog := [self watchdogLoop] forkAt: Desktop compositorPriority + 1.
     watchdog name: 'garde du bureau'.
     ^[Transcript redirectTo: transcript during: [self loop]]

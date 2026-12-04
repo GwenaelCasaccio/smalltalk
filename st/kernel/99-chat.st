@@ -249,7 +249,7 @@ Object subclass: ChatProtocol [
  '#canal' ou '@a|b' (pseudos triés) ; les messages directs sont livrés à chacun avec l'autre pour
  cible."
 Object subclass: ChatServer [
-  | dir port host tls name openRegistration iterations server lock accounts channels convs sessions nextId keep log running database store rateLimit onlineNicks arrived departed presenceDue presenceDelay logSize logIndex logDeltas convIds lastFrameRef framesSinceSnap snapshotEvery loaded dmIndex loadInfo accountsLoaded |
+  | dir port host tls name openRegistration iterations server lock accounts channels convs sessions nextId keep log running onChange database store rateLimit onlineNicks arrived departed presenceDue presenceDelay logSize logIndex logDeltas convIds lastFrameRef framesSinceSnap snapshotEvery loaded dmIndex loadInfo accountsLoaded |
   ChatServer class >> new [ ^self basicNew init ]
   init [
     port := 7443. host := '0.0.0.0'. tls := true. name := 'st-chat'.
@@ -324,6 +324,10 @@ Object subclass: ChatServer [
    tout de suite) : une vague de départs ou d'arrivées (coupure réseau) ne coûte qu'une trame par
    client au lieu d'une par changement"
   presenceDelay: ms [ presenceDelay := ms ]
+  "bloc sans argument appelé à chaque arrivée ou départ d'un pseudo et à chaque compte créé, changé
+   ou supprimé (parfois sous le verrou : il ne doit que noter ou poster, sans appeler le serveur)"
+  onChange: aBlock [ onChange := aBlock ]
+  noteChange [ onChange isNil ifFalse: [onChange value] ]
   "requêtes permises par connexion et par 10 s (30 ; nil ou 0 : sans limite, pour les bancs)"
   rateLimit: n [ rateLimit := (n isNil or: [n = 0]) ifTrue: [nil] ifFalse: [n] ]
   "messages gardés en mémoire par conversation ; les plus anciens restent accessibles (réactions,
@@ -425,6 +429,7 @@ Object subclass: ChatServer [
   "(sous verrou)"
   saveAccount: nick [
     | a |
+    self noteChange.
     self openStore isNil ifTrue: [
       "un compte créé ou changé : une ligne ajoutée (la dernière d'un pseudo l'emporte à la
        relecture) ; avant, tout le fichier était réécrit à chaque compte (quadratique) ; un compte
@@ -837,6 +842,7 @@ Object subclass: ChatServer [
    (la nouvelle connexion a déjà la liste complète : une arrivée en double ne change rien)"
   notePresence: nick here: aBoolean [
     | start |
+    self noteChange.
     start := lock critical: [ | was |
       aBoolean
         ifTrue: [departed remove: nick ifAbsent: [nil]. (arrived includes: nick) ifFalse: [arrived add: nick]]

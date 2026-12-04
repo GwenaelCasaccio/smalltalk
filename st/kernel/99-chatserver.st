@@ -8,7 +8,7 @@
  runFromEnvironment). Lettres actives quand le tableau a le focus : n nouveau, m courriel,
  p mot de passe, d supprimer, k déconnecter."
 Application subclass: ChatServerTool [
-  | window info table status server timer |
+  | window info table status server shownRows shownInfo refreshQueued |
   ChatServerTool class >> appName [ ^'Forum (serveur de discussion)' ]
   ChatServerTool class >> appDescription [ ^'serveur de discussion de ce système : démarrer, réglages, utilisateurs (login, mot de passe, courriel)' ]
   ChatServerTool class >> appCategory [ ^'Réseau' ]
@@ -77,10 +77,6 @@ Application subclass: ChatServerTool [
         ifTrue: [window confirm: 'Le serveur tourne : l''arrêter et fermer ?' then: [:ok | ok ifTrue: [close value]]]
         ifFalse: [close value]].
     window focusView: table.
-    "connectés relus chaque seconde (bureau qui tourne seulement)"
-    desktop isRunning ifTrue: [
-      timer := desktop every: 1000 do: [:t | self isRunning ifTrue: [self refresh]].
-      timer owner: window].
     self refresh
   ]
   stopped [ server isNil ifFalse: [[server stop] on: Error do: [:e | nil]] ]
@@ -94,7 +90,16 @@ Application subclass: ChatServerTool [
     | s |
     s := ChatServer new.
     self class savedSettings ifNotNil: [:p | [s settings: p] on: Error do: [:e | nil]].
+    s onChange: [self serverChanged].
     ^s
+  ]
+  "arrivée, départ, compte changé (processus du serveur, parfois sous son verrou) : la vue est
+   relue par l'application, une fois pour une rafale, sans sondage (au repos, rien ne tourne) ;
+   bloc discret : rien n'est redessiné si rien n'a changé. Sans processus (tests) : refresh"
+  serverChanged [
+    (self isAsync and: [refreshQueued ~~ true]) ifFalse: [^self].
+    refreshQueued := true.
+    self postQuiet: [refreshQueued := false. self refreshIfChanged]
   ]
   message: aString [ status left: aString. status invalidate ]
   statusText [ ^status left ]
@@ -291,16 +296,27 @@ Application subclass: ChatServerTool [
     w nextPutAll: nl; nextPutAll: 'n nouveau · m courriel · p mot de passe · d supprimer · k déconnecter'.
     ^w contents
   ]
-  refresh [
-    | keep r |
+  refresh [ self refreshRows: self rows ]
+  refreshRows: r [
+    | keep |
     table isNil ifTrue: [^self].
     keep := self selectedLogin.
-    r := self rows.
+    shownRows := r.
     table rows: r.
     keep isNil ifFalse: [r doWithIndex: [:x :i | (x at: 1) = keep ifTrue: [table moveTo: i]]].
-    info text: self infoText.
+    shownInfo := self infoText.
+    info text: shownInfo.
     table invalidate.
     info invalidate
+  ]
+  "les vues ne sont touchées (et la fenêtre redessinée) que si les comptes, les connectés ou l'état
+   ont changé"
+  refreshIfChanged [
+    | r |
+    table isNil ifTrue: [^self].
+    r := self rows.
+    (r = shownRows and: [self infoText = shownInfo]) ifTrue: [^self].
+    self refreshRows: r
   ]
 ]
 

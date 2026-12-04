@@ -362,7 +362,7 @@ Widget subclass: Spinner [
     | w |
     w := self enclosingWindow.
     (w isNil or: [w desktop isNil]) ifTrue: [^nil].
-    timer := (w desktop every: 100 do: [self step]) owner: w; yourself.
+    timer := (w desktop every: 100 do: [self step]) quiet; owner: w; yourself.
     ^timer
   ]
   stop [ timer isNil ifFalse: [timer cancel. timer := nil] ]
