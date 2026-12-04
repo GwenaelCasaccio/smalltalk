@@ -712,9 +712,12 @@
     (gc-minor-inner! 0)
     (gc-map-roots! gc-mark-val)
     ; objets mémorisés déjà marqués (noirs) reparcourus : contextes (empilements sans barrière ; un
-    ; contexte mort de l'ensemble ne doit rien retenir), objets initialisés sans barrière ; un vivant
-    ; pas encore marqué sera parcouru avec son contenu actuel ; un gros objet (cartes) ne reçoit que
-    ; des écritures par la barrière, qui grise la valeur : il n'est pas relu
+    ; contexte mort de l'ensemble ne doit rien retenir) et objets qui désignent encore un jeune. La
+    ; collecte mineure ci-dessus a oublié les autres : un objet initialisé sans barrière (ctx-at-put!)
+    ; n'est protégé que parce qu'il l'est sans point sûr depuis son allocation (gc-color-new! : gris,
+    ; parcouru plus tard avec son contenu) ; un vivant pas encore marqué sera parcouru avec son contenu
+    ; actuel ; un gros objet (cartes) ne reçoit que des écritures par la barrière, qui grise la valeur :
+    ; il n'est pas relu
     (let ((i 0))
       (while (< i rs-len)
         (let ((e (rs-at i)))
