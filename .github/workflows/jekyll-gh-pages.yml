@@ -37,7 +37,7 @@ jobs:
         run: |
           mkdir -p site
           cp web/www/*.html web/www/*.js web/www/vm_web.wasm web/www/st.img.gz site/
-      - uses: actions/upload-pages-artifact@v3
+      - uses: actions/upload-pages-artifact@v5
         with:
           path: site
 
