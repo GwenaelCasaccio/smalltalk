@@ -643,7 +643,7 @@ Application subclass: Inspector [
     window focusView: fields.
     ^self
   ]
-  "champs : self, variables d'instance nommées, éléments indexés (500 au plus)"
+  "champs : self, variables d'instance nommées, éléments indexés (500 au plus) ; empreintes d'une classe"
   fieldsOf: o [
     | r names n |
     r := OrderedCollection new.
@@ -657,6 +657,9 @@ Application subclass: Inspector [
     (o isString or: [o isKindOf: Integer]) ifFalse: [
       n := o basicSize min: 500.
       1 to: n do: [:i | r add: i printString -> (o basicAt: i)]].
+    "classe : empreintes de sa forme et de son code (82-classhash.st)"
+    (o isKindOf: Behavior) ifTrue: [
+      r add: 'shapeHash' -> o shapeHash; add: 'behaviorHash' -> o behaviorHash].
     ^r
   ]
   show: anObject [

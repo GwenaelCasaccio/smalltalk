@@ -191,3 +191,92 @@ Behavior extend [
    variables propres dans l'ordre, empreinte de la superclasse ; insensible aux méthodes"
   shapeHash [ ^ClassShape digestOf: self ]
 ]
+
+"--- code des classes (étape 4) : behaviorHash = empreinte du code d'une classe (sélecteurs triés et
+ source de chaque méthode, côté instance), avec celle de sa superclasse (Merkle : le code hérité
+ compte) ; classHash = empreinte complète (forme, code, côté classe : forme et code de la
+ métaclasse, noms des variables de classe triés) : de quoi décider si deux systèmes ont la même
+ classe sans en comparer les sources. Pas les catégories ni les valeurs des variables de classe.
+ Cache par classe validé par une copie de sa table des méthodes (identité de chaque case : toute
+ installation crée une nouvelle CompiledMethod, un retrait vide une case) et l'empreinte de la
+ superclasse : pas de tri à la lecture. Le code hérité entre par l'empreinte de la superclasse :
+ retoucher une méthode d'Object change l'empreinte de toutes les classes (chacune ne rehache que
+ ses propres sources). Sans Crypto (vat léger, conteneur scellé), le SHA-256 en Smalltalk rend le
+ premier calcul coûteux (sources de toute la chaîne) : le cache est partagé par les vats légers de
+ la VM, calculer d'abord dans l'hôte."
+Object subclass: ClassCode [
+  Version := 'class-code/1'.
+  Cache := nil.
+  Computed := 0.
+  CacheLimit := 4096.
+  ClassCode class >> cache [ ^Cache ifNil: [ClassShape critical: [Cache ifNil: [Cache := IdentityDictionary new]]] ]
+  ClassCode class >> resetCache [ ClassShape critical: [Cache := nil] ]
+  ClassCode class >> computedCount [ ^Computed ]
+  "{sélecteur. méthode. …} triés par sélecteur"
+  ClassCode class >> methodsOf: aBehavior [
+    | pairs r |
+    pairs := OrderedCollection new.
+    aBehavior selectorsAndMethodsDo: [:s :m | pairs add: s -> m].
+    pairs := pairs asArray sort: [:a :b | a key <= b key]; yourself.
+    r := Array new: pairs size * 2.
+    pairs doWithIndex: [:a :i | r at: i * 2 - 1 put: a key. r at: i * 2 put: a value].
+    ^r
+  ]
+  "octets hachés : version, nom, nombre de méthodes, (sélecteur, source)…, empreinte parente"
+  ClassCode class >> canonicalBytesOf: aBehavior methods: pairs parentHash: ph [
+    | s put |
+    s := WriteStream on: (String new: 1024).
+    put := [:str | s nextPutAll: str size printString; nextPutAll: ':'; nextPutAll: str; nextPutAll: ','].
+    put value: Version.
+    put value: aBehavior name asString.
+    put value: (pairs size // 2) printString.
+    1 to: pairs size by: 2 do: [:i | | m |
+      m := pairs at: i + 1.
+      put value: (pairs at: i) asString.
+      put value: (m source ifNil: [''])].
+    put value: (ph ifNil: ['']).
+    ^s contents
+  ]
+  ClassCode class >> digestOf: aBehavior [
+    | sup ph table e d |
+    sup := aBehavior superclass.
+    ph := sup isNil ifTrue: [nil] ifFalse: [self digestOf: sup].
+    table := aBehavior instVarAt: 2.
+    e := self cache at: aBehavior ifAbsent: [nil].
+    (e notNil and: [(e at: 1) = ph and: [self same: (e at: 2) as: table]]) ifTrue: [^e at: 3].
+    d := (Sha256 hexDigestOf: (self canonicalBytesOf: aBehavior methods: (self methodsOf: aBehavior) parentHash: ph)) copyFrom: 1 to: 32.
+    ClassShape critical: [
+      Computed := Computed + 1.
+      self cache size >= CacheLimit ifTrue: [Cache := IdentityDictionary new].
+      Cache at: aBehavior put: {ph. table isNil ifTrue: [#()] ifFalse: [table copy]. d}].
+    ^d
+  ]
+  "même table des méthodes (copie gardée a, table actuelle b : mêmes cases, par identité)"
+  ClassCode class >> same: a as: b [
+    b isNil ifTrue: [^a isEmpty].
+    a size = b size ifFalse: [^false].
+    1 to: a size do: [:i | (a at: i) == (b at: i) ifFalse: [^false]].
+    ^true
+  ]
+  "empreinte complète d'une classe"
+  ClassCode class >> fullDigestOf: aClass [
+    | c s put |
+    c := aClass instanceClass.
+    s := WriteStream on: (String new: 256).
+    put := [:str | s nextPutAll: str size printString; nextPutAll: ':'; nextPutAll: str; nextPutAll: ','].
+    put value: 'class-full/1'.
+    put value: c shapeHash.
+    put value: c behaviorHash.
+    put value: c class shapeHash.
+    put value: c class behaviorHash.
+    (c classVarNames asArray sort; yourself) do: [:n | put value: n asString].
+    ^(Sha256 hexDigestOf: s contents) copyFrom: 1 to: 32
+  ]
+]
+
+Behavior extend [
+  "empreinte du code (méthodes de ce côté, code hérité compris)"
+  behaviorHash [ ^ClassCode digestOf: self ]
+  "empreinte complète : forme et code des deux côtés, variables de classe"
+  classHash [ ^ClassCode fullDigestOf: self ]
+]

@@ -248,7 +248,7 @@ Le menu Nettoyage propose aussi « Purger les sessions anciennes… » (sessions
 
 ## Inspecteur
 
-**Présentation** : montre un objet champ par champ : `self`, les variables d'instance, puis les éléments indexés (500 au plus).
+**Présentation** : montre un objet champ par champ : `self`, les variables d'instance, puis les éléments indexés (500 au plus) ; pour une classe, ses empreintes `shapeHash` (forme des instances) et `behaviorHash` (code, hérité compris).
 
 **Ouvrir** : Ctrl-O dans un Workspace, « Inspecter » dans un menu du shell ou d'un résultat, ou par le code : `Inspector inspect: objet in: Desktop current`.
 

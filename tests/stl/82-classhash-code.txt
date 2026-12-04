@@ -1,0 +1,23 @@
+(32 false false false )
+(true true )
+0
+(false false true true )
+(true true )
+true
+false
+true
+(true false )
+true
+(true false false )
+(true true )
+(false true )
+true
+(false true )
+true
+true
+'12:class-code/1,7:HbOther,1:1,1:z,8:z [ ^3 ],0:,'
+(#x HbA>>x #x: HbA>>x: )
+true
+OrderedCollection ('shapeHash' 'behaviorHash' )
+true
+false
