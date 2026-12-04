@@ -30,6 +30,8 @@ Object subclass: TutorialExample [
     ^aValue
   ]
   markdown [ ^'## ' , title , String lf , '```smalltalk' , String lf , source , String lf , '```' , String lf ]
+  "l'id : nom des tests paramétrés par exemple (deux noms égaux = un seul test)"
+  printOn: aStream [ aStream nextPutAll: 'a TutorialExample('; print: id; nextPut: $) ]
 ]
 
 Object subclass: TutorialPage [
@@ -51,6 +53,8 @@ Object subclass: TutorialPage [
     ^examples inject: '# ' , title , String lf , prose , String lf
       into: [:text :example | text , String lf , example markdown]
   ]
+  "l'id : nom des tests paramétrés par page (deux noms égaux = un seul test)"
+  printOn: aStream [ aStream nextPutAll: 'a TutorialPage('; print: id; nextPut: $) ]
   matches: aString [
     | text |
     text := (topic , ' ' , self markdown) asLowercase.

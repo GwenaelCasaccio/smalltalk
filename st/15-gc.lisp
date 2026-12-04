@@ -426,8 +426,9 @@
              (begin (set! new mn-to-free) (set! mn-to-free (+ mn-to-free size)))
              (begin
                (set! new (old-alloc-raw size))
-               (if (and (= new 0) (not mn-tenure) (<= (+ mn-to-free size) mn-to-end))
+               (if (and (= new 0) (!= mn-tenure 1) (<= (+ mn-to-free size) mn-to-end))
                    ; ancien tas sans bloc assez grand : un survivant reste jeune s'il tient encore
+                   ; (sauf tenure = 1 : nursery vidée exigée, compactage)
                    (begin (set! new mn-to-free) (set! mn-to-free (+ mn-to-free size)))
                    (begin
                      (if (= new 0) (gc-heap-full!))
@@ -546,6 +547,8 @@
     r))
 
 ; tenure = 1 : tout ce qui survit est promu (avant une collecte complète)
+; tenure : 0 survivants recopiés (promus à leur âge), 1 tout promu (nursery vidée, sinon tas plein),
+; 2 tout promu si l'ancien tas a la place (sinon le survivant reste jeune)
 (define (gc-minor-inner! tenure)
   (if ctx-free (ctx-free-clear!))
   (if gc-verify (gc-verify-remembered!))
@@ -1050,9 +1053,10 @@
   (set! gc-t0 (clock))
   ; cycle en cours fini, puis un cycle complet d'un coup (marquage, remarque, balayage)
   (gc-finish-cycle!)
-  ; survivants frais (le marquage part d'eux : des survivants d'avant, morts depuis, retiendraient
-  ; leurs références)
-  (gc-minor-inner! 0)
+  ; nursery vidée dans l'ancien tas (tenure 2) : le marquage part des survivants, supposés vivants ;
+  ; un jeune tenu seulement par un ancien mort de l'ensemble mémorisé (contexte échappé promu, par
+  ; exemple) survivrait à la collecte complète. Promu, il est marqué ou balayé comme les autres.
+  (gc-minor-inner! 2)
   (gc-start-cycle!)
   (gc-finish-cycle!)
   (set! gc-count (+ gc-count 1))

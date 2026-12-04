@@ -20,6 +20,16 @@ deux fois par session avec vérification des cibles du navigateur. Guide : `docs
 Validation : suites `tutorial` (aussi avec compilateur Smalltalk et JIT forcé) et `assistant`,
 exécution d'un nouvel exemple depuis le binaire hors du dépôt, fmt et Clippy sans avertissement.
 
+**Corrigé ensuite** (CI `wasm` : `doesNotUnderstand: Set>>asSortedArray`) : la suite native ne lançait
+en fait qu'une page. `testPublishedExamples:` est paramétré par page, et le nom d'un test paramétré
+vient du `printString` de sa donnée (`a TutorialPage` pour toutes) : `TestSuite>>add:` gardait le
+premier et écartait les 26 autres comme doublons. Seul le test web (`wasm/web-smoke.mjs`) les
+exécutait tous. `TutorialPage` et `TutorialExample` s'impriment avec leur id ; `buildTests` refuse
+maintenant deux données de même écriture (erreur au lieu d'un test perdu en silence).
+`asSortedArray` / `asSortedArray:` passent de `SequenceableCollection` à `Collection` (les pages Set,
+IdentitySet, Dictionary l'envoient à des collections non ordonnées). La suite `tutorial` compte
+35 tests au lieu de 9.
+
 ## Assistant et traductions — étape 7 : livraison native et web
 
 Le binaire est testé depuis un répertoire extérieur au dépôt, sans extensions : pages, exemples

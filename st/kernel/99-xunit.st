@@ -194,7 +194,15 @@ Object subclass: TestCase [
     self testSelectors do: [:s |
       s numArgs = 0
         ifTrue: [r add: (self selector: s)]
-        ifFalse: [(self dataFor: s) do: [:d | r add: (self selector: s argument: d)]]].
+        ifFalse: [ | names |
+          names := Set new.
+          (self dataFor: s) do: [:d | | t |
+            t := self selector: s argument: d.
+            "le nom identifie le test (suite, relance) : deux données de même écriture n'en feraient qu'un"
+            (names includes: t testName) ifTrue: [
+              ^self error: t testName , ' : deux données ont la même écriture (printString)'].
+            names add: t testName.
+            r add: t]]].
     ^r
   ]
   TestCase class >> dataFor: aSymbol [

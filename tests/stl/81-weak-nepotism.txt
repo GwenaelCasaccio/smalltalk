@@ -1,0 +1,9 @@
+true
+true
+nil
+false
+true
+nil
+0
+(#mort )
+0

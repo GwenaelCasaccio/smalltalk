@@ -39,6 +39,9 @@ Collection extend [
     ^r
   ]
   asArray [ ^self asOrderedCollection asArray ]
+  "tableau neuf, trié (le receveur n'est pas modifié)"
+  asSortedArray [ ^self asArray sort; yourself ]
+  asSortedArray: aBlock [ ^self asArray sort: aBlock; yourself ]
   asSet [ ^Set new addAll: self; yourself ]
   asSortedCollection [ ^SortedCollection new addAll: self; yourself ]
   "aBlock value: a value: b = a peut venir avant b"
@@ -160,8 +163,6 @@ SequenceableCollection extend [
       width := width * 2].
     1 to: n do: [:x | self at: x put: (src at: x)]
   ]
-  asSortedArray [ ^self asArray sort; yourself ]
-  asSortedArray: aBlock [ ^self asArray sort: aBlock; yourself ]
 ]
 
 ArrayedCollection extend [
