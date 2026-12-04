@@ -517,20 +517,25 @@ fn twenty_levels_of_nesting() {
 fn a_budget_pauses_a_child_exactly_and_it_resumes() {
     // L'enfant attend le feu vert : même si le parent tarde, le calcul ne peut pas finir avant
     // l'attribution du budget. En pause entre deux budgets, il reprend et rend la même somme.
+    // Sa réponse est retardée : une notification non traitée ne doit pas épuiser les essais du
+    // parent en faisant revenir immédiatement chaque idle.
     let src =
         "(define (budget id n) (let ((b (sb-new))) (sb-uint! b id) (sb-putc! b 32) (sb-puts! b n) (sys 81 (sb-str b) (sb-len b) 0 0)))
 (define id (vm-spawn))
 (if (= id 0)
     (begin
       (recv-int 0)
-      (let ((s 0) (i 0)) (while (< i 100000) (set! s (+ s i)) (set! i (+ i 1))) (send-int 0 s)))
+      (let ((s 0) (i 0))
+        (while (< i 100000) (set! s (+ s i)) (set! i (+ i 1)))
+        (sti) (cli) (idle 100000)
+        (send-int 0 s)))
     (begin
       (idle 100000)
       (print (budget id \"5000\"))
       (send-int id 1)
       (let ((tries 0))
         (while (and (= (& (vm-state id) 33) 1) (< tries 30000))
-          (idle 1000) (set! tries (+ tries 1))))
+          (idle 1000) (sti) (cli) (set! tries (+ tries 1))))
       (print (& (vm-state id) 33))
       (if (= (& (vm-state id) 33) 33)
           (begin
@@ -538,14 +543,17 @@ fn a_budget_pauses_a_child_exactly_and_it_resumes() {
             (budget id \"-\")
             (let ((tries 0))
               (while (and (= (& (vm-state id) 17) 1) (< tries 30000))
-                (idle 1000) (set! tries (+ tries 1))))
+                (idle 1000) (sti) (cli) (set! tries (+ tries 1))))
             (if (= (& (vm-state id) 16) 16)
                 (print (recv-int id))
                 (print (vm-state id)))))))";
     for place in ["(vm-spawn)", "(vm-spawn-native)", "(vm-spawn-pool)", "(vm-spawn-det)"] {
-        let out = check_outputs(&src.replace("(vm-spawn)", place));
-        // budget accepté, en pause (32) et vivant (1), rien reçu (-11), puis la somme
-        assert_eq!(out, vec![0, 33, -11, 4999950000], "{place}");
+        for jit in [false, true] {
+            let r = ran(&src.replace("(vm-spawn)", place), jit, false);
+            assert_eq!(r.result, Ok(()), "{place}, JIT={jit}");
+            // budget accepté, en pause (32) et vivant (1), rien reçu (-11), puis la somme
+            assert_eq!(r.out, vec![0, 33, -11, 4999950000], "{place}, JIT={jit}");
+        }
     }
 }
 

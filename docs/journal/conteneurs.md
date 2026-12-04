@@ -6,6 +6,11 @@ Journal des travaux (historique, détails, mesures), tiré de l'ancien `AGENTS.m
   budget, notamment en CI ARM, et le parent attendait alors une pause impossible. L'enfant attend
   maintenant un message envoyé après l'attribution ; les attentes du test sont bornées et détectent
   aussi la fin de l'enfant. Un délai avant l'attribution reproduit l'échec de l'ancien test.
+  Autre course dans ces attentes : la notification de pause restait pendante, donc chaque `idle`
+  revenait immédiatement et les 30 000 essais pouvaient finir avant la réponse de l'enfant
+  (état 1 ou 3 au lieu de la somme, selon sa progression). Les deux boucles livrent maintenant
+  les interruptions avec `sti` / `cli`, comme `vm-wait`. Une réponse retardée de 100 ms reproduit
+  l'échec avant correction ; les assertions distinguent le placement et le mode JIT.
 
 - **Clonage pendant la dernière tranche après une pause (décembre 2026)** : échec intermittent de
   `extensions_are_loaded_in_the_host_and_in_the_sandbox` en CI Linux ARM, avec « copie impossible ».
