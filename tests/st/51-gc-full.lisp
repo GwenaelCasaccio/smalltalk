@@ -1,0 +1,96 @@
+; collecte complète (gc!) : ce qui survit est exactement ce qui est atteignable depuis les racines
+(om-init! 65536)
+
+; --- aides : vivant ou mort se lit par une cellule faible (vidée = st-nil quand l'objet meurt)
+(define (check tag actual expected)
+  (if (!= actual expected) (begin (print tag) (print actual) (print expected) (trap 1))))
+; objet enraciné rendu ancien (recopié dans un survivant, puis promu)
+(define (aged r) (gc-minor!) (gc-minor!) (root-get r))
+(define (alive? w) (!= (vec-get weak-cells w) st-nil))
+(define (unroot! r) (vec-set! st-roots r st-nil))
+
+(check 1 (heap-verify) 0)
+
+; --- népotisme : un jeune tenu seulement par un ancien mort de l'ensemble mémorisé
+; la collecte mineure prend l'ensemble mémorisé pour racine, morts compris ; si le marquage partait
+; ensuite des survivants supposés vivants, le jeune survivrait à la collecte complète
+(define hr (root-add! (array-new 2)))
+(define h (aged hr))
+(check 10 (young? h) 0)
+(unroot! hr)
+; h est mort ; un jeune y est écrit (barrière : h mémorisé), lui-même porteur d'un second jeune
+(oop-at-put! h 0 (array-new 1))
+(oop-at-put! (oop-at h 0) 0 (st-string "jeune derrière un mort"))
+(check 11 (remembered? h) 1)
+(define w1 (weak-new! (oop-at h 0)))
+(define w2 (weak-new! (oop-at (oop-at h 0) 0)))
+(define wh (weak-new! h))
+(define cleared weak-cleared)
+(gc!)
+(check 12 (alive? wh) 0)
+(check 13 (alive? w1) 0)
+(check 14 (alive? w2) 0)
+(check 15 weak-cleared (+ cleared 3))
+(check 16 (heap-verify) 0)
+
+; même chose quand le porteur mort a déjà gardé son jeune à travers une collecte mineure (le jeune
+; est dans un espace survivant au moment de la collecte complète)
+(define hr2 (root-add! (array-new 1)))
+(define h2 (aged hr2))
+(unroot! hr2)
+(oop-at-put! h2 0 (st-string "survivant derrière un mort"))
+(define w3 (weak-new! (oop-at h2 0)))
+(gc-minor!)
+(check 20 (alive? w3) 1)
+(check 21 (young? (vec-get weak-cells w3)) 1)
+(gc!)
+(check 22 (alive? w3) 0)
+(check 23 (heap-verify) 0)
+
+; --- témoin : un porteur ancien vivant garde son jeune, promu par la collecte complète
+(define kr (root-add! (array-new 1)))
+(define k (aged kr))
+(oop-at-put! k 0 (st-string "jeune derrière un vivant"))
+(define w4 (weak-new! (oop-at k 0)))
+(gc!)
+(check 30 (alive? w4) 1)
+(check 31 (vec-get weak-cells w4) (oop-at (root-get kr) 0))
+(check 32 (young? (oop-at (root-get kr) 0)) 0)
+(check 33 (st-str= (oop-at (root-get kr) 0) "jeune derrière un vivant") 1)
+; plus rien de jeune : le porteur n'est plus mémorisé
+(check 34 (remembered? (root-get kr)) 0)
+
+; --- jeune enraciné directement : gardé, promu ; nursery vide après gc!
+(define yr (root-add! (st-string "racine jeune")))
+(define w5 (weak-new! (root-get yr)))
+(gc!)
+(check 40 (alive? w5) 1)
+(check 41 (young? (root-get yr)) 0)
+(check 42 (vec-get weak-cells w5) (root-get yr))
+(check 43 surv-free surv-from)
+(check 44 om-free eden-base)
+
+; --- cycle mort entre un ancien et un jeune : tout disparaît en une collecte
+(define cr (root-add! (array-new 1)))
+(define c-old (aged cr))
+(unroot! cr)
+(define c-young (array-new 1))
+(oop-at-put! c-old 0 c-young)
+(oop-at-put! c-young 0 c-old)
+(define w6 (weak-new! c-old))
+(define w7 (weak-new! c-young))
+(gc!)
+(check 50 (alive? w6) 0)
+(check 51 (alive? w7) 0)
+(check 52 (heap-verify) 0)
+
+; --- le mort libéré : sa place est rendue (un bloc libre ou la zone d'allocation la reprend)
+(define before (old-free-bytes))
+(define dr (root-add! (array-new 40)))
+(define d (aged dr))
+(check 60 (< (old-free-bytes) before) 1)
+(unroot! dr)
+(gc!)
+(check 61 (>= (old-free-bytes) before) 1)
+(check 62 (heap-verify) 0)
+(print 1)

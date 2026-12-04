@@ -1,0 +1,178 @@
+; test différentiel du GC : un mutateur pseudo-aléatoire (déterministe) alloue, relie, déplace et
+; détache des objets (de taille variable), entrelacé avec des collectes mineures, des tranches du cycle incrémental et des
+; collectes complètes ; à côté, un modèle du graphe (identifiants). Vérifié :
+; - toujours : le graphe atteignable dans le tas est celui du modèle (identifiants, arêtes), et la
+;   cellule faible de chaque objet atteignable le désigne ;
+; - après une collecte complète : les objets morts sont exactement ceux que le modèle n'atteint pas
+;   (ni fuite, ni objet vivant libéré), heap-verify.
+(om-init! 1048576)
+; petite nursery (beaucoup de collectes mineures), petites tranches, cycles enchaînés
+(gc-configure! 0 8192 4)
+
+(define (check tag actual expected)
+  (if (!= actual expected) (begin (print tag) (print actual) (print expected) (trap 1))))
+
+; --- hasard déterministe (31 bits : le produit tient dans un i64)
+(define seed 1)
+(define (rnd n)
+  (set! seed (& (+ (* seed 1103515245) 12345) 2147483647))
+  (mod (>> seed 8) n))
+
+; --- le tas : n-slots racines (cases d'un tableau enraciné, gros objet à cartes : la remarque ne le
+; relit pas, seule la barrière y protège une valeur écrite pendant le marquage) ; objet = [id][a][b]
+(define n-slots 16)
+(define rr (root-add! (array-new ct-min)))
+(define (R) (root-get rr))
+(define (slot s) (oop-at (R) s))
+(define (obj-id o) (int-val (oop-at o 0)))
+
+; --- le modèle : racines et arêtes par identifiant (-1 = nil), cellule faible de chaque objet
+(define max-ids 40000)
+(define m-root (vec-new))
+(define m-edge (vec-new))
+(define m-weak (vec-new))
+(define m-gone (vec-new))
+(define n-ids 0)
+(define k 0)
+(while (< k n-slots) (vec-push! m-root -1) (set! k (+ k 1)))
+(define (edge id f) (vec-get m-edge (+ (* 2 id) (- f 1))))
+(define (set-edge! id f v) (vec-set! m-edge (+ (* 2 id) (- f 1)) v))
+
+; --- atteignabilité dans le modèle (marques par numéro de passe)
+(define seen (vec-new))
+(define pass 0)
+(define stack (vec-new))
+(define (m-reach!)
+  (set! pass (+ pass 1))
+  (set-vec-len! stack 0)
+  (let ((s 0))
+    (while (< s n-slots)
+      (if (>= (vec-get m-root s) 0) (vec-push! stack (vec-get m-root s)))
+      (set! s (+ s 1))))
+  (while (> (vec-len stack) 0)
+    (let ((id (vec-pop! stack)))
+      (if (!= (vec-get seen id) pass)
+          (begin
+            (vec-set! seen id pass)
+            (if (>= (edge id 1) 0) (vec-push! stack (edge id 1)))
+            (if (>= (edge id 2) 0) (vec-push! stack (edge id 2))))))))
+
+; --- le tas comparé au modèle, depuis chaque racine (parcours en profondeur, chaque objet une fois)
+(define hstack (vec-new))
+(define (push-pair! o id) (vec-push! hstack o) (vec-push! hstack id))
+(define (h-compare!)
+  (m-reach!)
+  (set! pass (+ pass 1))
+  (set-vec-len! hstack 0)
+  (let ((s 0))
+    (while (< s n-slots)
+      (push-pair! (slot s) (vec-get m-root s))
+      (set! s (+ s 1))))
+  (while (> (vec-len hstack) 0)
+    (let ((id (vec-pop! hstack)) (o (vec-pop! hstack)))
+      (if (< id 0)
+          (check 100 o st-nil)
+          (begin
+            (check 101 (ptr? o) 1)
+            (check 102 (obj-id o) id)
+            (if (!= (vec-get seen id) pass)
+                (begin
+                  (vec-set! seen id pass)
+                  (check 103 (vec-get weak-cells (vec-get m-weak id)) o)
+                  (push-pair! (oop-at o 1) (edge id 1))
+                  (push-pair! (oop-at o 2) (edge id 2)))))))))
+
+; --- après une collecte complète : morts exactement les inatteignables ; leurs cellules rendues
+(define n-dead 0)
+(define (exact-check!)
+  (check 110 gc-phase 0)
+  (check 111 (heap-verify) 0)
+  (m-reach!)
+  (let ((id 0))
+    (while (< id n-ids)
+      (if (not (vec-get m-gone id))
+          (let ((alive (!= (vec-get weak-cells (vec-get m-weak id)) st-nil)))
+            (check 112 alive (= (vec-get seen id) pass))
+            (if (not alive)
+                (begin
+                  (weak-free! (vec-get m-weak id))
+                  (vec-set! m-gone id 1)
+                  (set! n-dead (+ n-dead 1))))))
+      (set! id (+ id 1))))
+  (h-compare!))
+
+; --- point sûr, comme gc-check! : collecte mineure et tranche du cycle quand l'eden est presque plein
+(define n-minor 0)
+(define (safe-point!)
+  (if (> om-free om-mark)
+      (begin (gc-minor!) (gc-incremental-work!) (set! n-minor (+ n-minor 1)))))
+
+; --- opérations du mutateur
+(define n-full 0)
+(define (op-alloc!)
+  (safe-point!)
+  (let ((s (rnd n-slots)) (o (array-new (+ 3 (rnd 24)))) (id n-ids))
+    (ctx-at-put! o 0 (st-int id))
+    (vec-push! m-edge -1)
+    (vec-push! m-edge -1)
+    (vec-push! m-weak (weak-new! o))
+    (vec-push! m-gone 0)
+    (vec-push! seen 0)
+    (set! n-ids (+ n-ids 1))
+    ; parfois directement relié à l'objet d'une racine
+    (if (and (= (rnd 2) 0) (!= (slot (rnd n-slots)) st-nil))
+        (let ((s2 (rnd n-slots)))
+          (if (!= (slot s2) st-nil)
+              (begin (oop-at-put! o 1 (slot s2)) (set-edge! id 1 (vec-get m-root s2))))))
+    (oop-at-put! (R) s o)
+    (vec-set! m-root s id)))
+; src.f := objet de la racine s2 (ou nil)
+(define (op-link!)
+  (let ((s1 (rnd n-slots)) (f (+ 1 (rnd 2))) (s2 (rnd n-slots)) (cut (= (rnd 5) 0)))
+    (if (>= (vec-get m-root s1) 0)
+        (begin
+          (oop-at-put! (slot s1) f (if cut st-nil (slot s2)))
+          (set-edge! (vec-get m-root s1) f (if cut -1 (vec-get m-root s2)))))))
+; racine s2 := src.f (descente dans le graphe)
+(define (op-walk!)
+  (let ((s1 (rnd n-slots)) (f (+ 1 (rnd 2))) (s2 (rnd n-slots)))
+    (if (>= (vec-get m-root s1) 0)
+        (let ((id (edge (vec-get m-root s1) f)))
+          (oop-at-put! (R) s2 (oop-at (slot s1) f))
+          (vec-set! m-root s2 id)))))
+(define (op-clear!)
+  (let ((s (rnd n-slots)))
+    (oop-at-put! (R) s st-nil)
+    (vec-set! m-root s -1)))
+
+(define (step!)
+  (let ((r (rnd 1000)))
+    (cond ((< r 350) (op-alloc!))
+          ((< r 600) (op-link!))
+          ((< r 780) (op-walk!))
+          ((< r 850) (op-clear!))
+          ((< r 855) (gc-minor!) (gc-incremental-work!))
+          ((< r 965) (gc-incremental-work!))
+          ((< r 980) (gc!) (set! n-full (+ n-full 1)) (exact-check!))
+          (else (h-compare!)))))
+
+(define (run-seed! sd n)
+  (set! seed sd)
+  (let ((i 0))
+    (while (< i n)
+      (step!)
+      (set! i (+ i 1))))
+  (gc!)
+  (exact-check!))
+
+(run-seed! 1 10000)
+(run-seed! 2 10000)
+(run-seed! 12345 10000)
+
+(check 120 (< n-ids max-ids) 1)
+; le test a bien travaillé : des collectes de chaque sorte, des morts, des cycles finis
+(check 121 (> n-full 30) 1)
+(check 122 (> gc-cycles 30) 1)
+(check 123 (> n-dead 1000) 1)
+(check 124 (> n-minor 10) 1)
+(print 1)
