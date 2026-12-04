@@ -2,6 +2,14 @@
 
 Journal des travaux (historique, détails, mesures), tiré de l'ancien `AGENTS.md` ; les règles à garder en tête sont dans [`AGENTS.md`](../../AGENTS.md). Index : [README.md](README.md).
 
+- **Test des écritures après fermeture de l'entrée (décembre 2026)** : course dans
+  `real_io_jobs_talk_to_a_program_without_blocking`, observée en CI Ubuntu ARM. Après `JOB_CLOSE`,
+  `cat` pouvait déjà être terminé : `JOB_WRITE` rend alors légitimement `-EPIPE` et non `-EINVAL`.
+  Le test garde un émetteur du canal d'entrée pour empêcher cette fin pendant l'assertion
+  `-EINVAL`, puis le libère et attend la fin pour vérifier `-EPIPE`. Aucun délai arbitraire ni
+  changement du comportement de `RealFs` ; attendre la fin avant l'ancienne assertion reproduit
+  l'échec.
+
 - Shell interactif : `cargo run --bin st -- -i [--no-kitty] [fichiers.st]` (la CLI charge les fichiers puis lance `(st-repl!)` de `st/85-repl.lisp`). Pile technique :
   - VM : instructions `ReadKey` (`-> événement`, `u64::MAX` = fin), `Flush`, `TermSize` (`-> cols*65536+lignes`) ; formes Lisp `(readkey)`, `(flush)`, `(termsize)` ; `Vm::{set_io, feed_keys, set_term_size}` (sans `Io`, `PutChar` écrit dans le log et `ReadKey` lit les touches injectées).
   - `src/term.rs` : événement = code (24 bits) + modificateurs (`SHIFT=1, ALT=2, CTRL=4, SUPER=8` << 24), touches spéciales ≥ 0x110000 ; souris SGR 1006 (`CSI < b;x;y M/m`) = `KEY_MOUSE (0x110040) + bouton*4 + action` (boutons 0 gauche 1 milieu 2 droit 3 aucun 4-7 molette ; actions 0 appui 1 relâche 2 glisser), colonne/ligne (à partir de 0) aux bits 32 et 46 (`mouse_event`, `mouse_parts`, `is_mouse`) ; activation par le programme (`Ansi mouseOn/mouseOff`, coupée par `StdIo::leave`) ; côté Smalltalk `Key isMouse:`, `MouseEvent from:` (`button action x y mods isPress isDrag isWheelUp…`), `MouseEvent encode:action:x:y:mods:` pour les tests ; `KeyDecoder` (CSI/SS3/`~`/kitty `CSI u`, Alt = préfixe ESC, UTF-8, collage entre balises) ; `StdIo` (mode brut via libc, restauré au `Drop`). ⌘ n'est visible qu'avec le protocole kitty (kitty, WezTerm, Ghostty, iTerm2 ; pas Terminal.app) ; Alt/Option exige « Option as Meta ».

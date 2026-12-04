@@ -2604,6 +2604,8 @@ mod tests {
         // dialogue avec cat : écrire, lire au fil de l'eau, fermer l'entrée
         let (id, _) = r.call(JOB_START, b"cat\0", b"");
         assert!(id > 0);
+        // Garde le tube ouvert jusqu'à l'assertion EINVAL, sinon cat peut déjà être fini (EPIPE).
+        let stdin = r.io_jobs[&(id as u64)].stdin.as_ref().unwrap().clone();
         let id = id.to_string().into_bytes();
         assert!(r.busy());
         r.call(JOB_WRITE, &id, b"bonjour\n");
@@ -2614,7 +2616,9 @@ mod tests {
         r.call(JOB_WRITE, &id, b"encore");
         r.call(JOB_CLOSE, &id, b"");
         assert_eq!(r.call(JOB_WRITE, &id, b"trop tard").0, -EINVAL);
+        drop(stdin);
         let st = wait_state(&mut r, &id, |s| s & JOB_RUNNING == 0 && s & JOB_OUT_DATA != 0);
+        assert_eq!(r.call(JOB_WRITE, &id, b"fini").0, -EPIPE);
         assert_eq!(st & JOB_OUT_EOF, 0);
         assert_eq!(r.call(JOB_READ, &id, b"1").1, b"encore");
         wait_state(&mut r, &id, |s| s == JOB_OUT_EOF | JOB_ERR_EOF);
