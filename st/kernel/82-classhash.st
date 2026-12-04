@@ -7,6 +7,12 @@
  méthode n'invalide pas les données), ni métaclasse, catégorie, commentaires ou types.
  Encodage canonique : étiquette de version puis chaînes « longueur:octets, » ; SHA-256 tronqué à
  128 bits (32 chiffres hexadécimaux).
+ Cache (ClassShape digestOf:) : une entrée par classe, validée à chaque lecture par l'identité du
+ tableau de ses variables (remplacé à tout changement de forme), son nom, son format et le hash
+ de sa superclasse (validé de même, récursivement) : un changement de forme, un renommage ou un
+ changement de superclasse est vu sans crochet, pour la classe et toutes ses sous-classes. Table
+ bornée (vidée au-delà de CacheLimit entrées : les classes privées des modules rechargés des vats
+ ne s'accumulent pas).
  Sha256 : en Smalltalk pur (sans primitive ni appel système : disponible dans les vats légers, les
  conteneurs scellés et le noyau réduit) ; mêmes octets que Crypto sha256: (vérifié par les tests)."
 
@@ -82,19 +88,50 @@ Object subclass: Sha256 [
 "forme d'une classe (ou d'un enregistrement d'un sérialiseur) et son empreinte"
 Object subclass: ClassShape [
   | name format fieldNames parentHash digest |
+  "Cache : IdentityDictionary classe -> {ivars. nom. format. hash parent. empreinte} ; Computed : compteur"
   Version := 'class-shape/1'.
+  CacheLimit := 4096.
+  Cache := nil.
+  Computed := 0.
   ClassShape class >> name: aName format: f fieldNames: names parentHash: aHashOrNil [
     ^self new setName: aName format: f fieldNames: names parentHash: aHashOrNil
   ]
   "forme de aClass : ses propres variables, la forme de sa superclasse par son hash"
   ClassShape class >> of: aClass [
+    | sup |
+    sup := aClass superclass.
+    ^self of: aClass parentHash: (sup isNil ifTrue: [nil] ifFalse: [self digestOf: sup])
+  ]
+  ClassShape class >> of: aClass parentHash: aHashOrNil [
     | all n sup |
     sup := aClass superclass.
     all := aClass allInstVarNames.
     n := sup isNil ifTrue: [0] ifFalse: [sup allInstVarNames size].
-    ^self name: aClass name format: (aClass instVarAt: 3)
-      fieldNames: (all copyFrom: n + 1 to: all size)
-      parentHash: (sup isNil ifTrue: [nil] ifFalse: [sup shapeHash])
+    ^self name: aClass name format: (aClass instVarAt: 3) fieldNames: (all copyFrom: n + 1 to: all size) parentHash: aHashOrNil
+  ]
+  "--- cache des empreintes"
+  ClassShape class >> cache [ ^Cache ifNil: [Smalltalk withoutInterrupts: [Cache ifNil: [Cache := IdentityDictionary new]]] ]
+  ClassShape class >> resetCache [ Smalltalk withoutInterrupts: [Cache := nil] ]
+  ClassShape class >> cacheSize [ ^Cache isNil ifTrue: [0] ifFalse: [Cache size] ]
+  "empreintes calculées (pas lues dans le cache) depuis le démarrage (tests, mesures)"
+  ClassShape class >> computedCount [ ^Computed ]
+  "empreinte de la forme de aClass, par le cache"
+  ClassShape class >> digestOf: aClass [
+    | sup ph ivars nm fmt e d |
+    sup := aClass superclass.
+    ph := sup isNil ifTrue: [nil] ifFalse: [self digestOf: sup].
+    ivars := aClass instVarAt: 7.
+    nm := aClass name.
+    fmt := aClass instVarAt: 3.
+    e := self cache at: aClass ifAbsent: [nil].
+    (e notNil and: [(e at: 1) == ivars and: [(e at: 3) = fmt and: [(e at: 4) = ph and: [(e at: 2) = nm]]]])
+      ifTrue: [^e at: 5].
+    d := (self of: aClass parentHash: ph) digest.
+    Smalltalk withoutInterrupts: [
+      Computed := Computed + 1.
+      self cache size >= CacheLimit ifTrue: [Cache := IdentityDictionary new].
+      Cache at: aClass put: {ivars. nm. fmt. ph. d}].
+    ^d
   ]
   setName: aName format: f fieldNames: names parentHash: aHashOrNil [
     name := aName asString. format := f.
@@ -129,5 +166,5 @@ Behavior extend [
   shape [ ^ClassShape of: self ]
   "empreinte de la forme des instances (String de 32 chiffres hexadécimaux) : nom, format,
    variables propres dans l'ordre, empreinte de la superclasse ; insensible aux méthodes"
-  shapeHash [ ^self shape digest ]
+  shapeHash [ ^ClassShape digestOf: self ]
 ]
