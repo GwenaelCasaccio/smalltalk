@@ -23,6 +23,8 @@
 <script type="module">
 import "https://cdn.jsdelivr.net/npm/@xterm/xterm@5.5.0/lib/xterm.min.js";
 import "https://cdn.jsdelivr.net/npm/@xterm/addon-fit@0.10.0/lib/addon-fit.min.js";
+// relais réseau fixé au build (wasm/build-web.sh, VM_RELAY_URL) ; config.js absent : même origine
+const builtRelay = await import("./config.js").then((m) => m.relay, () => undefined);
 const term = new Terminal({ fontFamily: "monospace", fontSize: 14, cursorBlink: true });
 const fit = new FitAddon.FitAddon();
 term.loadAddon(fit);
@@ -71,9 +73,11 @@ addEventListener("resize", () => {
 document.getElementById("start").onclick = (ev) => {
   ev.target.disabled = true;
   const mode = Number(document.querySelector("input[name=mode]:checked").value);
-  // relais réseau (wasm/relay.mjs) : ?relay=ws://… dans l'URL, sinon celui de la même origine
+  // relais réseau (wasm/relay.mjs) : ?relay=ws://… dans l'URL, sinon celui du build (null : aucun),
+  // sinon celui de la même origine
   const params = new URLSearchParams(location.search);
-  const relay = params.get("relay") ?? `${location.protocol === "https:" ? "wss" : "ws"}://${location.host}/relay`;
+  const relay = params.get("relay")
+    ?? (builtRelay !== undefined ? builtRelay : `${location.protocol === "https:" ? "wss" : "ws"}://${location.host}/relay`);
   worker.postMessage({ boot: { cols: term.cols, rows: term.rows, mode, relay } });
   term.focus();
 };

@@ -2,6 +2,10 @@
 # À chaque étiquette v* et à la demande. Il faut d'abord activer Pages pour le dépôt (Settings →
 # Pages → Source : GitHub Actions). Sans relais WebSocket, le réseau de la VM n'est pas disponible
 # (docs/web.md).
+# Relais réseau de la page : variable du dépôt VM_RELAY_URL (Settings → Secrets and variables →
+# Actions → Variables), par exemple wss://relais.example.org/relay ; vide : relais de la même origine
+# (aucun sur GitHub Pages), none : pas de réseau. Le relais doit permettre l'origine de la page :
+# node relay.mjs --allow-origin https://<compte>.github.io (ou le domaine propre de la page).
 name: pages
 
 on:
@@ -32,6 +36,8 @@ jobs:
         with:
           node-version: 24
       - name: build
+        env:
+          VM_RELAY_URL: ${{ vars.VM_RELAY_URL }}
         run: ./wasm/build-web.sh && node wasm/web-smoke.mjs web/www/vm_web.wasm web/www/st.img && node wasm/worker-smoke.mjs web/www/vm_web.wasm web/www/st.img
       - name: site
         run: |

@@ -75,7 +75,7 @@ onmessage = async (e) => {
       module, heapMb: 16, wake: () => wake(), keepSpare: true,
       newWorker: () => new Worker(new URL("./container.js", import.meta.url), { type: "module" }),
     });
-    // réseau : par le relais (wasm/relay.mjs), même origine que la page sauf ?relay= dans l'URL
+    // réseau : par le relais (wasm/relay.mjs) choisi par la page (?relay=, build, même origine)
     vm = await loadVm(module, (s) => console.log(s), host, m.boot.relay ?? null, () => wake());
     host.attach(vm);
     // image du système faite à la construction (wasm/web-image.mjs) ; absente ou d'un autre code :

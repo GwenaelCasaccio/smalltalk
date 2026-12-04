@@ -25,6 +25,28 @@ d'abord : Settings → Pages → Source : GitHub Actions) ; sans relais, pas de 
 Dans la page : REPL ou bureau au choix avant le démarrage ; `?relay=ws://…` dans l'URL pour un
 autre relais.
 
+### Relais sur un autre domaine
+
+Le relais de la page se choisit au build : `VM_RELAY_URL=wss://relais.example.org/relay
+./wasm/build-web.sh` l'écrit dans `web/www/config.js` (`none` : pas de réseau ; vide : relais de la
+même origine que la page, `wss://hôte/relay`). L'ordre : `?relay=` dans l'URL, puis le build, puis
+la même origine. Le workflow Pages prend la **variable du dépôt** `VM_RELAY_URL` (Settings →
+Secrets and variables → Actions → Variables).
+
+Une page servie par un autre domaine que le relais (GitHub Pages, ou le domaine propre de la page)
+doit être permise par le relais, qui refuse sinon la WebSocket (403) :
+
+```sh
+node relay.mjs --allow-origin https://compte.github.io,https://vm.example.org
+RELAY_ALLOW_ORIGIN=https://vm.example.org node relay.mjs     # même chose par l'environnement
+```
+
+La même origine est toujours permise ; `*` les permet toutes (déconseillé : n'importe quel site
+visité pourrait alors passer par le relais, vers les services locaux compris). Un client hors
+navigateur (sans en-tête `Origin`) n'est pas concerné. Les fichiers servis par le relais portent les
+en-têtes CORS (`Access-Control-Allow-Origin`) pour les mêmes origines. Derrière un mandataire TLS
+(nginx, Caddy…), garder l'en-tête `Host` d'origine et faire passer `Upgrade`/`Connection`.
+
 ## Ce qui se passe
 
 - **Worker de la page** (`worker.js`) : la VM y tourne par tranches de 2 millions d'instructions,
@@ -76,7 +98,8 @@ natif (`certificate fingerprint mismatch` sinon).
 
 **Le relais voit les données en clair** (c'est lui qui fait TLS) : le faire tourner chez soi.
 Par défaut il n'accepte que des destinations locales (`localhost`, `127.0.0.1`, `::1`) ;
-`--allow hôte:port,autre-hôte` en ajoute, `--allow-any` les permet toutes.
+`--allow hôte:port,autre-hôte` en ajoute, `--allow-any` les permet toutes. Les pages permises :
+la même origine, et celles de `--allow-origin` (voir plus haut).
 
 Pas de serveur dans une page (`ServerSocket listenOn:` échoue) : le serveur de discussion tourne
 ailleurs (`st --chat-server`). L'aléa (sels, mots de passe) est celui du navigateur
