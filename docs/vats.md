@@ -210,6 +210,13 @@ garde une capacité : `LiveEnvironment full` (genres `#globals #compile #heap #o
 modifications refusées par `MirrorError`), créés par l'hôte ; `LiveEnvironment granted: aCapability`
 pour d'autres genres. Ses lectures s'exécutent sous `run:`, ses modifications sous `modify:`.
 
+Processus et cadres par miroirs : `ProcessMirror on: p` (hôte : nom, état, cadres, `suspend`,
+`resume`, `terminate`, `interrupt`), `ContextMirror on: ctx` (libellé, source, ligne, variables ;
+`restartFrom:` vérifie le droit avant de dérouler la pile). `aVat processMirrors` : miroirs bornés
+aux processus du vat, dont les opérations sont servies par une capacité `#processes` que l'hôte a
+donnée au vat à sa création — depuis le vat, `Vat current processMirrors` ne montre que les siens.
+`Capability isGranted: #genre` demande si une primitive de ce genre serait permise ici.
+
 Pour les fichiers, les programmes et le réseau, une facette plus fine : **`FileAccess`** (racines en
 lecture ou en écriture, `allowExec:`, `allowNetwork:`), posée dans l'environnement d'un processus
 (`#fileAccess`, héritée par ceux qu'il crée) ; un appel système refusé dans un vat passe par elle

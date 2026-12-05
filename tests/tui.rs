@@ -700,6 +700,34 @@ fn the_debugger_restarts_a_frame() {
 }
 
 #[test]
+fn the_debugger_restarts_a_frame_in_a_vat() {
+    // comme the_debugger_restarts_a_frame, avec le Workspace placé dans un vat (droits de l'hôte
+    // rendus) : le débogueur tourne dans le calcul, processus du vat ; redémarrer le cadre est permis
+    // sous la capacité des évaluations (vérifié avant de dérouler la pile : ContextMirror)
+    let setup = st_eval("Eval [ Workspace placement: #vat ]");
+    let mut now = tool('W');
+    now.push(alt('x'));
+    now.extend(typed("Hôte"));
+    now.push(KEY_ENTER);
+    let mut vm = make_vm(&[setup, Step::Gui], now, 100, 24);
+    vm.feed_keys_at(10_000_000, typed("o"));
+    let mut first = typed("N := 0");
+    first.extend([ctrl('d'), KEY_END, KEY_ENTER]);
+    first.extend(typed("N := N + 1. N < 2 ifTrue: [self error: 'pas encore']. N * 10"));
+    first.push(ctrl('p'));
+    vm.feed_keys_at(15_000_000, first);
+    vm.feed_keys_at(40_000_000, [ctrl('r')]);
+    vm.feed_keys_at(45_000_000, typed("c"));
+    vm.feed_keys_at(55_000_000, [ctrl('q')]);
+    vm.run().unwrap_or_else(|e| panic!("{e}: {}", String::from_utf8_lossy(&vm.text())));
+    let mut t = Term::new(100, 24);
+    t.feed(&vm.text());
+    let s = show(&t.last_alt.unwrap());
+    assert!(!s.contains("Débogueur"), "{s}");
+    assert!(s.contains("N * 10 20"), "{s}");
+}
+
+#[test]
 fn the_debugger_steps_through_a_do_it_and_evaluates_in_its_frame() {
     // Déboguer (Alt-D) : le do-it démarre arrêté à sa première ligne ; n passe une ligne ; la
     // ligne d'évaluation lit les temporaires du cadre ; c continue (la fenêtre se ferme)

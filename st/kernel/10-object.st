@@ -380,6 +380,11 @@ Object subclass: Capability [
   Capability class >> takeSystem [ System isNil ifTrue: [System := self primSystem]. ^System ]
   "la racine ; nil dans un processus d'un vat (même pour du code de l'hôte qu'il exécute)"
   Capability class >> system [ Processor activeProcess vat isNil ifFalse: [^nil]. ^System ]
+  "une primitive refusée du genre kind serait-elle permise ici (hors d'un vat : oui ; dans un vat :
+   sous un grant: qui la permet, au-dessus de tout code d'un vat) ? Une question, pour vérifier avant
+   d'agir (prim 348)"
+  Capability class >> isGranted: kind [ ^self primGranted: (self kindNames indexOf: kind) ]
+  Capability class >> primGranted: k [ <primitive: 348> ^false ]
   "genres, dans l'ordre des bits (1 à 9) : la table vat-deny du runtime"
   Capability class >> kindNames [ ^#(#output #globals #compile #processes #heap #system #terminal #runtime #worlds) ]
   "masque des genres : un symbole ou une collection de symboles"

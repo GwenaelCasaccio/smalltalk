@@ -99,7 +99,7 @@
     (oop-at-put! o 2 st-false)
     o))
 
-; prims 319, 342-347 (groupe de 47-reflect)
+; prims 319, 342-348 (groupe de 47-reflect)
 (define (capa-prim! n argc)
   (let ((rcv (arg! argc 0)))
     (cond
@@ -141,4 +141,13 @@
        (if (and (ptr? rcv) (= (oop-class rcv) cls-method))
            (prim-return! argc (st-bool (method-vat-code? rcv)))
            0))
+      ((= n 348)
+       ; Capability class>>primGranted: k → une primitive refusée du genre k serait-elle permise ici ?
+       ; (hors d'un vat : vrai ; dans un vat : un grant: au-dessus de tout code d'un vat le permet)
+       ; une question, pas un droit : pour vérifier avant d'agir (redémarrer un cadre après avoir
+       ; déroulé la pile…)
+       (let ((k (arg! argc 1)))
+         (if (int? k)
+             (prim-return! argc (st-bool (or (not st-in-vat) (cap-granted? (int-val k)))))
+             0)))
       (else prim-unknown))))

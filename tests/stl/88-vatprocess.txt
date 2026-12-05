@@ -1,0 +1,20 @@
+--- miroir d'un processus
+('attente' #waiting false nil )
+OrderedCollection ('ProcCalc>>wait:' '[] dans UndefinedObject>>doit' )
+('self' 's' )
+()
+(#terminated () )
+--- question isGranted:
+(true true )
+(false true false )
+--- miroirs bornés à un vat
+(2 (true ) nil )
+(#waiting )
+MirrorError : the process does not belong to this vat
+#ok
+()
+'Error : cannot inject into this process'
+--- redémarrer un cadre
+'VatError : cannot restart a frame in a vat'
+3
+3

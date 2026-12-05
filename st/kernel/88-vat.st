@@ -70,6 +70,7 @@ Object subclass: Vat [
     | v |
     v := self new name: aName; yourself.
     v propertyAt: #hostCode put: true.
+    v processCapability.
     ^v
   ]
   isForHostCode [ ^(self propertyAt: #hostCode) == true ]
@@ -79,6 +80,8 @@ Object subclass: Vat [
   Vat class >> light: aName view: aView [
     | v parent |
     v := self new name: aName; view: aView; yourself.
+    "(capacité des miroirs de ses processus, prise ici dans l'hôte : 88-vatprocess.st)"
+    v processCapability.
     parent := Processor activeProcess vat.
     parent isNil ifFalse: [parent noteChild: v].
     ^v
