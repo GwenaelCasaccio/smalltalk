@@ -764,7 +764,12 @@ impl Vm {
                     return None;
                 }
                 None if self.tree_can_be_stuck() => {
-                    self.tree_stuck = true;
+                    // l'état des enfants (lu sous leur verrou) avant les vecteurs, jamais l'inverse
+                    // (voir `children::consume`) : un enfant natif qui s'est mis en pause ou a fini
+                    // après le premier `deliverable` a levé son vecteur, à livrer
+                    if !self.deliverable() {
+                        self.tree_stuck = true;
+                    }
                     return None;
                 }
                 // un parent peut encore envoyer un message : attente réelle

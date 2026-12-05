@@ -2,6 +2,15 @@
 
 Journal des travaux (historique, détails, mesures), tiré de l'ancien `AGENTS.md` ; les règles à garder en tête sont dans [`AGENTS.md`](../../AGENTS.md). Index : [README.md](README.md).
 
+- **Interblocage annoncé à tort avec un enfant du groupe de fils (décembre 2026)** :
+  `99-vmworld-boot` échouait parfois sous charge (« deadlock: no runnable process », trap 9, dans
+  la boucle `resume:` du placement `pool`), jamais lancé seul. `Vm::wait_plan` lisait les vecteurs
+  (`deliverable`) **avant** l'état des enfants (`has_native_child`, sous leur verrou) : un enfant
+  natif qui se mettait en pause (budget épuisé) entre les deux lectures levait son vecteur trop
+  tard pour la première ; l'arbre paraissait virtuel et bloqué (`tree_stuck`), et l'`Idle` suivant
+  rendait 3. Les vecteurs sont maintenant relus après l'état de l'arbre avant de poser
+  `tree_stuck` (même règle que `children::consume` : état d'abord, vecteurs ensuite). Mesure : avec
+  dix lancements parallèles de `STL_ONLY=99-vmworld`, 3 échecs sur 90 avant, 0 sur 100 après.
 - **Test du budget d'un enfant (décembre 2026)** : le calcul pouvait finir avant l'attribution du
   budget, notamment en CI ARM, et le parent attendait alors une pause impossible. L'enfant attend
   maintenant un message envoyé après l'attribution ; les attentes du test sont bornées et détectent
