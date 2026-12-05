@@ -4,8 +4,14 @@ The Assistant is an offline learning companion for the Smalltalk desktop.
 Tutorial content is in English, independently of the interface language.
 
 Open **≡ → Tutorials** (Tutoriels) or press **Shift-F1**. F1 still shows keyboard shortcuts.
-Contextual help selects the vat, database or browser tutorial when invoked from those tools.
-The left pane is the table of contents, grouped by topic; type in its search field (Ctrl-F)
+Contextual help (Shift-F1) opens the page of the active tool: Workspace and Inspector → tools,
+Browser and method lists → reflection, Debugger → exceptions, Transcript → streams, shell → shell,
+text editor → files, Plans and Agenda → outlines, Recette → testing, Profile → profiler, vats,
+vat processes, Isolation, database and containers tools → their pages (a subclass of a tool uses
+its page; the table is `TutorialAssistant class>>contextPages`).
+The left pane is the table of contents, in reading order: Getting started, Language, Collections,
+Tools, Concurrency, Modules, Persistence, Applications, System, and within a topic the order in
+which pages were registered. Each page ends with a link to the next one; type in its search field (Ctrl-F)
 to search both explanations and source code. Alt-Left/Alt-Right navigate reading history.
 Use the Navigation menu to toggle a favorite or show only favorites.
 

@@ -158,7 +158,10 @@ les collections (une page par classe), objets, outils, vats, promesses, modules,
 applications. Sous chaque exemple, **▶ Exécuter** l'évalue et le vérifie sur place (résultat affiché
 sous le code), **Ouvrir dans un Workspace** et **Parcourir** ouvrent les vrais outils ; les classes
 et méthodes citées (`Array`, `Object>>#new`, `Dictionary copy`) et les pages à lire avant sont des
-liens (clic, ou Tab puis Entrée). **Ctrl-O** ouvre le Workspace et **Ctrl-D** vérifie l'exemple. Depuis un outil, Maj-F1 choisit le sujet correspondant.
+liens (clic, ou Tab puis Entrée). **Ctrl-O** ouvre le Workspace et **Ctrl-D** vérifie l'exemple. Depuis un outil, Maj-F1 ouvre la page de cet outil (Workspace, navigateur, débogueur, shell,
+éditeur, plans, Recette, profil, vats, base, conteneurs…). Le sommaire suit l'ordre de lecture
+(langage, collections, outils, concurrence, modules, persistance, applications, système) et chaque
+page se termine par un lien vers la suivante.
 Favoris et progression sont conservés. Voir le [guide anglais de l'Assistant](assistant.md).
 
 **≡ → Interface / langue → English / Français** change les commandes et menus immédiatement,

@@ -106,7 +106,7 @@ TestCase subclass: AssistantTest [
     | desktop assistant browser |
     desktop := Desktop on: (Screen width: 100 height: 30).
     assistant := TutorialAssistant launchIn: desktop.
-    [(self expect: (assistant reader linkTargets: 80) asArray) to equal: #('cls:Workspace' 'run:messages' 'open:messages' 'browse:messages').
+    [(self expect: (assistant reader linkTargets: 80) asArray) to equal: #('cls:Workspace' 'run:messages' 'open:messages' 'browse:messages' 'page:basics').
      assistant openLink: 'run:messages'.
      [assistant isRunning] whileTrue: [(Delay forMilliseconds: 1) wait].
      (self expect: (assistant result: assistant exampleList selectedItem)) to equal: #(true '42').
@@ -125,6 +125,32 @@ TestCase subclass: AssistantTest [
      (self expect: assistant selectedPage id) to equal: #basics.
      assistant resetExamples.
      (self expect: (assistant reader source indexOfSubstring: '✓') = 0) to beTrue]
+      ensure: [assistant quit]
+  ]
+  testContextualPagesOrderAndNextLink [
+    | ordered topics desktop assistant |
+    (self expect: (TutorialAssistant pageIdFor: nil)) to equal: #welcome.
+    (self expect: (TutorialAssistant pageIdFor: Debugger basicNew)) to equal: #exceptions.
+    (self expect: (TutorialAssistant pageIdFor: ShellTool basicNew)) to equal: #shell.
+    "une sous-classe prend la page de sa superclasse"
+    (self expect: (TutorialAssistant pageIdFor: TutorialWorkspace basicNew)) to equal: #tools.
+    (self expect: (TutorialAssistant pageIdFor: TutorialNotes basicNew)) to equal: #welcome.
+    TutorialAssistant contextPages do: [:entry |
+      (self expect: (Smalltalk includesKey: entry first asSymbol)) to beTrue.
+      (self expect: (TutorialLibrary page: (entry at: 2)) notNil) to beTrue].
+    ordered := ((TutorialAssistant orderedPages: TutorialLibrary pages) collect: [:e | e at: 3]) asArray.
+    (self expect: ordered size) to equal: TutorialLibrary pages size.
+    (self expect: ordered first id) to equal: #welcome.
+    topics := ordered collect: [:p | TutorialAssistant topicOrder indexOf: p topic].
+    (self expect: (topics allSatisfy: [:i | i > 0])) to beTrue.
+    (self expect: ((1 to: topics size - 1) allSatisfy: [:i | (topics at: i) <= (topics at: i + 1)])) to beTrue.
+    (self expect: (TutorialAssistant nextPageAfter: ordered last)) to beNil.
+    desktop := Desktop on: (Screen width: 100 height: 28).
+    assistant := TutorialAssistant launchIn: desktop.
+    [(self expect: assistant pageList items first id) to equal: #welcome.
+     (self expect: (assistant reader linkTargets: 80) last) to equal: 'page:' , (ordered at: 2) id asString.
+     assistant openLink: (assistant reader linkTargets: 80) last.
+     (self expect: assistant selectedPage) to equal: (ordered at: 2)]
       ensure: [assistant quit]
   ]
   testToolActionsAreExplicitAndRestricted [
