@@ -797,6 +797,7 @@
       ((and (>= n 303) (<= n 308)) (smirror-prim! n argc))
       ((or (and (>= n 310) (<= n 314)) (= n 317)) (vsym-prim! n argc))
       ((= n 318) (if (= (proc-vat-of-active) st-nil) (vat-deny-log-prim! argc) 0))
+      ((or (= n 319) (and (>= n 342) (<= n 347))) (capa-prim! n argc))
       ((= n 302)
        ; Object>>isReadOnlyObject : gelé (méthode vérifiée et ses tableaux)
        (prim-return! argc (st-bool (frozen? rcv))))

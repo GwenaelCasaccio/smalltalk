@@ -96,7 +96,8 @@
        (if (and (smirror-ok? argc 2 rcv) (class-obj? rcv) (bytes-obj? (arg! argc 1))
                 (not (vf-inherits? rcv cls-context)) (not (vf-inherits? rcv (process-class)))
                 (not (and (!= (smirror-class) 0) (vf-inherits? rcv (smirror-class))))
-                (not (and (!= (vatsyms-class) 0) (vf-inherits? rcv (vatsyms-class)))))
+                (not (and (!= (vatsyms-class) 0) (vf-inherits? rcv (vatsyms-class))))
+                (not (and (!= (capa-class) 0) (vf-inherits? rcv (capa-class)))))
            (begin
              (gc-ensure! 4096)
              (let ((name (oop-cstr (arg! argc 1))) (super (arg! argc 0)))

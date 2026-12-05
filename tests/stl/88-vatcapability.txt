@@ -1,0 +1,36 @@
+--- racine
+(true 'a Capability (root)' nil 9 )
+--- infalsifiable
+Error : cannot instantiate
+true
+ModificationForbidden : runtime field 3 of Capability (read-only)
+Error : cannot create subclass
+CapabilityError : the root capability cannot be revoked
+CapabilityError : unknown capability kind: #fly
+--- dans un vat : refusé, sauf sous un grant: qui permet le genre
+FileError : /cap.txt: Not supported
+secret
+secret
+nil
+(OrderedCollection (#system ) OrderedCollection (#output #globals ) OrderedCollection (#system ) 'a Capability (#system )' )
+secret
+FileError : /cap.txt: Not supported
+true
+secret
+FileError : /cap.txt: Not supported
+--- révocation (et ce qui en vient)
+(true true OrderedCollection () 'a Capability (revoked)' )
+FileError : /cap.txt: Not supported
+CapabilityError : cannot attenuate a revoked capability
+secret
+--- le code d'un vat n'est jamais servi par un grant:
+true
+false
+FileError : /cap.txt: Not supported
+(52 )
+()
+--- les deux compilateurs marquent le code d'un vat (méthodes, blocs, do-its)
+(true true )
+(true true )
+(false false )
+7

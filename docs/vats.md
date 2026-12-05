@@ -177,6 +177,28 @@ v := Vat light: 'app' view: view.
 - **Vats emboîtés** : un vat crée des vats enfants qui ne voient qu'une partie de sa vue et
   n'importent que ses sélecteurs. `run:` est réservé à l'hôte.
 
+## Capacités : rendre des primitives à un vat
+
+Un processus d'un vat léger n'a pas les primitives d'autorité. Une **capacité** (`Capability`) les
+lui rend, par genre — `#output #globals #compile #processes #heap #system #terminal #runtime
+#worlds` — pour le code de l'hôte qui s'exécute sous `grant:` :
+
+```smalltalk
+| files |
+files := Capability system attenuateTo: #system.   "appels système seulement"
+files grant: [Fs read: '/notes/a.txt']               "permis même dans un processus d'un vat"
+files revoke                                         "plus rien, ni pour ce qui en vient"
+```
+
+- seul le runtime crée une capacité ; la racine est prise par le noyau (`Capability system`, nil
+  dans un processus d'un vat) ; `attenuateTo:` ne fait que restreindre ; la posséder, c'est avoir
+  le droit : une **facette** (les fichiers d'un répertoire…) la garde pour elle ;
+- le **code d'un vat** (compilé contre sa table de symboles : `CompiledMethod>>isVatCode`) n'en
+  reçoit jamais rien : un rappel du vat (bloc, méthode d'un de ses objets, gestionnaire
+  d'exception) exécuté pendant un `grant:` de l'hôte reste refusé ;
+- un processus créé pendant un `grant:` n'en hérite pas ;
+- l'administration des vats (miroirs de structure, mémoire retenue) n'est jamais rendue.
+
 ## Modules instanciés
 
 Un module est un texte de classes (syntaxe GNU), analysé sans rien exécuter ; l'instancier dans

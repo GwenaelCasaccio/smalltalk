@@ -83,6 +83,7 @@
         ((vf-inherits? c cls-character) 5)
         ((vf-inherits? c (process-class)) 6)
         ((and (!= (smirror-class) 0) (vf-inherits? c (smirror-class))) 7)
+        ((and (!= (capa-class) 0) (vf-inherits? c (capa-class))) 7)
         ((and (!= (vatsyms-class) 0) (vf-inherits? c (vatsyms-class))) 7)
         ((and (!= (vat-class) 0) (vf-inherits? c (vat-class))) 8)
         (else 0)))
@@ -120,7 +121,7 @@
 ; primRestart d'un Context basicNew bouclait sans fin, la copie d'un processus reprenait sa pile)
 ; (sous-classes de Context et de Process refusées par la prim 74 : test exact, basicNew est chaud)
 (define (runtime-made-class? c)
-  (and (ptr? c) (or (= (oop-class c) cls-metaclass) (= c cls-context) (= c cls-symbol) (= c (process-class)) (= c cls-smirror) (= c (vatsyms-class)))))
+  (and (ptr? c) (or (= (oop-class c) cls-metaclass) (= c cls-context) (= c cls-symbol) (= c (process-class)) (= c cls-smirror) (= c (vatsyms-class)) (= c cls-capa))))
 (define (runtime-made? o) (and (ptr? o) (or (class-obj? o) (runtime-made-class? (oop-class o)))))
 
 ; Forme fixée par le runtime (point 4) : classes dont le runtime lit les instances à des places
@@ -139,7 +140,7 @@
            (and (> (class-fixed c) 0)
                 (or (= c (process-class)) (= c (find-class "Semaphore")) (= c (find-class "Message"))
                     (= c (find-class "Screen")) (= c (find-class "Rect")) (= c (smirror-class))
-                    (= c (vatsyms-class)) (= c (vat-class)))))))
+                    (= c (vatsyms-class)) (= c (vat-class)) (= c (capa-class)))))))
 
 ; tableau d'objets (Array) ou nil
 (define (vf-array-or-nil? o) (or (= o st-nil) (and (ptr? o) (= (oop-class o) cls-array))))

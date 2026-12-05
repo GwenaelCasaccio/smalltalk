@@ -25,9 +25,13 @@ Eval [
   OutlineSandbox lispQuota: 20000; totalMs: 3000.
   (load value: '1 to: 1000000 do: [:i | (''s'' , i printString) asSymbol]. Outline title: ''x''') printNl.
   "tas du conteneur épuisé : le tableau qui ne tient plus est refusé (erreur ordinaire), après une
-   collecte complète qui parcourt les tableaux déjà alloués (d'où le temps plus long)"
+   collecte complète qui parcourt les tableaux déjà alloués (d'où le temps plus long), ou le
+   conteneur meurt « tas plein » (selon l'objet qui ne tient plus : la taille du noyau en décide) ;
+   l'hôte continue"
   OutlineSandbox lispQuota: 8388608; totalMs: 3000.
-  (load value: '| a | a := OrderedCollection new. [true] whileTrue: [a add: (Array new: 10000)]') printNl.
+  ([:r | ((r includesSubstring: 'cannot instantiate with this size') or: [r includesSubstring: 'tas plein'])
+      ifTrue: ['outline not loaded: memory exhausted'] ifFalse: [r]]
+    value: (load value: '| a | a := OrderedCollection new. [true] whileTrue: [a add: (Array new: 10000)]')) printNl.
   OutlineSandbox totalMs: 300.
   "--- classes, méthodes, globales : refusées (conteneur scellé)"
   (load value: 'Object subclass: #Evil. Outline title: ''x''') printNl.

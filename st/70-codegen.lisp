@@ -216,6 +216,9 @@
 ; que le générateur ajoute lui-même pour {…} (basicNew:, basicAt:put: à Array) restent globaux.
 (define cg-syms 0)
 (define (cg-sym s) (if (!= cg-syms 0) (vsym-intern cg-syms s) (st-symbol s)))
+; méthode ou bloc compilé contre la table d'un vat : code d'un vat (25-capability : un grant: de
+; l'hôte ne lui donne jamais de droits)
+(define (cg-mark! m) (if (!= cg-syms 0) (method-mark-vat-code! m)) m)
 
 ; affectation d'un nom de la vue : refusée pour une liaison partagée
 (define (view-store-check! name)
@@ -401,7 +404,7 @@
         (gen-body-value! (node-c n))
         (emit! op-block-return 0 0)
         (set-asm-ntemps! a (- (frame-nslots f) (vec-len params)))
-        (let ((m (asm-finish! a st-nil cg-class)))
+        (let ((m (cg-mark! (asm-finish! a st-nil cg-class))))
           (set! cg-frame saved)
           (set-vec-len! cg-binds mark)
           (emit! op-push-block (lit! m) 0))))))
@@ -608,7 +611,7 @@
       (set-asm-ntemps! a (- (frame-nslots cg-frame) (vec-len params)))
       (if cg-failed
           0
-          (let ((cm (asm-finish! a (cg-sym (node-a m)) class)))
+          (let ((cm (cg-mark! (asm-finish! a (cg-sym (node-a m)) class))))
             (oop-at-put! cm m-prim (st-int (node-e m)))
             (if (= (node-e m) 0) (oop-at-put! cm m-prim (st-int (quick-kind cm))))
             (if (!= (node-g m) 0) (oop-at-put! cm m-source (st-string (node-g m))))
@@ -635,7 +638,7 @@
     (set-asm-ntemps! a (frame-nslots cg-frame))
     (if cg-failed
         0
-        (let ((cm (asm-finish! a (st-symbol "doit") class)))
+        (let ((cm (cg-mark! (asm-finish! a (st-symbol "doit") class))))
           (if (method-verify-top! cm class) cm (cg-fail! vf-msg))))))
 
 ; exécute une CompiledMethod sans argument avec `rcv` ; renvoie sa valeur

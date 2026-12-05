@@ -365,6 +365,64 @@ Behavior extend [
 
 Eval [ StructureMirror takeSystem ]
 
+"Capacités (plan des applications en vats légers, étape 1 ; st/25-capability.lisp) : un processus
+ d'un vat léger n'a pas les primitives d'autorité (sortie, globales, compilation, processus, tout le
+ tas, appels système, terminal, Lisp du runtime, conteneurs). Une capacité les rend, par genre, au
+ code de confiance qui s'exécute sous `cap grant: [ … ]` — jamais au code compilé pour un vat (un
+ rappel du vat exécuté pendant le bloc n'en reçoit rien). Seul le runtime en crée : la racine (tous
+ les genres), donnée une seule fois et prise ici (Capability system, nil dans un vat), et des
+ capacités atténuées (attenuateTo: #(#system …)), révocables (revoke). Les donner, c'est donner le
+ droit : une facette (fichiers d'un répertoire…) en garde une et ne la montre pas."
+Object subclass: Capability [
+  | parent kinds revoked |
+  System := nil.
+  Capability class >> primSystem [ <primitive: 319> ^nil ]
+  Capability class >> takeSystem [ System isNil ifTrue: [System := self primSystem]. ^System ]
+  "la racine ; nil dans un processus d'un vat (même pour du code de l'hôte qu'il exécute)"
+  Capability class >> system [ Processor activeProcess vat isNil ifFalse: [^nil]. ^System ]
+  "genres, dans l'ordre des bits (1 à 9) : la table vat-deny du runtime"
+  Capability class >> kindNames [ ^#(#output #globals #compile #processes #heap #system #terminal #runtime #worlds) ]
+  "masque des genres : un symbole ou une collection de symboles"
+  Capability class >> maskFor: kindOrKinds [
+    | m |
+    m := 0.
+    (kindOrKinds isSymbol ifTrue: [{kindOrKinds}] ifFalse: [kindOrKinds]) do: [:k | | i |
+      i := self kindNames indexOf: k.
+      i = 0 ifTrue: [^CapabilityError new signal: 'unknown capability kind: ' , k printString].
+      m := m bitOr: (1 bitShift: i)].
+    ^m
+  ]
+  "capacité qui ne permet que ces genres (et seulement ceux que celle-ci permet)"
+  attenuateTo: kindOrKinds [ ^self primAttenuate: (Capability maskFor: kindOrKinds) ]
+  primAttenuate: anInteger [ <primitive: 342> ^CapabilityError new signal: 'cannot attenuate a revoked capability' ]
+  "plus aucun droit, pour elle et celles qui en viennent (pas la racine)"
+  revoke [ <primitive: 343> ^CapabilityError new signal: 'the root capability cannot be revoked' ]
+  primMask [ <primitive: 344> ^0 ]
+  allows: kindOrKinds [ | m | m := Capability maskFor: kindOrKinds. ^(self primMask bitAnd: m) = m ]
+  kinds [ ^Capability kindNames select: [:k | self allows: k] ]
+  "aBlock évalué avec les droits de cette capacité (pour le code de confiance qu'il exécute, pas pour
+   le code d'un vat) ; le cadre de cette méthode est le repère que cherche le runtime (prim 345, qui
+   échoue toujours)"
+  grant: aBlock [ <primitive: 345> ^aBlock value ]
+  isRoot [ ^self == System ]
+  isRevoked [ ^revoked == true or: [self primMask = 0] ]
+  parent [ ^parent ]
+  printOn: aStream [
+    aStream nextPutAll: 'a Capability'.
+    self isRoot ifTrue: [^aStream nextPutAll: ' (root)'].
+    self isRevoked ifTrue: [^aStream nextPutAll: ' (revoked)'].
+    aStream space; print: self kinds asArray
+  ]
+]
+
+CompiledMethod extend [
+  "code compilé pour un vat (contre sa table de symboles) : un grant: ne lui donne aucun droit"
+  isVatCode [ <primitive: 347> ^false ]
+  primMarkVatCode [ <primitive: 346> ^self ]
+]
+
+Eval [ Capability takeSystem ]
+
 "Table de symboles d'un vat léger (vats légers, étape 4b ; st/24-vatsym.lisp) : les symboles globaux
  que le vat a reçus (imports, triés) et ses symboles privés (même texte qu'un symbole global, autre
  objet : un message dont le sélecteur est privé ne trouve aucune méthode du système). Seul le runtime

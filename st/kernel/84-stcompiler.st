@@ -294,6 +294,9 @@ StBytecodes subclass: StCompiler [
   symbols: aVatSymbols [ syms := aVatSymbols ]
   "le symbole d'un sélecteur ou d'un littéral : celui du vat quand on compile pour lui"
   sym: aSymbol [ ^syms isNil ifTrue: [aSymbol] ifFalse: [syms intern: aSymbol] ]
+  "méthode ou bloc compilé contre la table d'un vat : code d'un vat (comme cg-mark! du Lisp ; un grant:
+   de l'hôte ne lui donne jamais de droits)"
+  markVatCode: aMethod [ syms isNil ifFalse: [aMethod primMarkVatCode]. ^aMethod ]
   viewFind: aSymbol [ view do: [:a | (self name: a key is: aSymbol) ifTrue: [^a]]. ^nil ]
   viewAssociation: aSymbol [
     | a |
@@ -450,7 +453,7 @@ StBytecodes subclass: StCompiler [
     self genBodyValue: aNode body statements.
     self emit: BlockReturn.
     a ntemps: f nslots - params size.
-    m := a finishSelector: nil class: theClass.
+    m := self markVatCode: (a finishSelector: nil class: theClass).
     self frame: saved.
     self truncateBinds: mark.
     self emit: PushBlock x: (self literal: m)
@@ -613,7 +616,7 @@ StBytecodes subclass: StCompiler [
     a := self genMethodBody: aMethodNode.
     (view notNil and: [aMethodNode primitive ~= 0]) ifTrue: [self fail: 'primitive pragma not allowed in a vat'].
     failed ifTrue: [^nil].
-    cm := a finishSelector: (self sym: aMethodNode selector) class: aClass.
+    cm := self markVatCode: (a finishSelector: (self sym: aMethodNode selector) class: aClass).
     cm instVarAt: 8 put: aMethodNode primitive.
     aMethodNode primitive = 0 ifTrue: [cm instVarAt: 8 put: (self quickKindOf: cm)].
     aMethodNode source isNil ifFalse: [cm instVarAt: 9 put: aMethodNode source].
@@ -634,7 +637,7 @@ StBytecodes subclass: StCompiler [
     self emit: ReturnTop.
     a ntemps: frame nslots.
     failed ifTrue: [^nil].
-    ^a finishSelector: #doit class: aClass
+    ^self markVatCode: (a finishSelector: #doit class: aClass)
   ]
   "vérifie la méthode contre un modèle (tableaux de noms) ; vrai si elle est correcte (sinon
    errorMessage, errorLine) ; avertissements dans warnings ; le code est jeté"

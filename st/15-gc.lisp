@@ -998,6 +998,8 @@
   (if cls-vatsyms (set! cls-vatsyms (call f cls-vatsyms)))
   (if cls-vat (set! cls-vat (call f cls-vat)))
   (if st-smirror (set! st-smirror (call f st-smirror)))
+  (if cls-capa (set! cls-capa (call f cls-capa)))
+  (if st-capa (set! st-capa (call f st-capa)))
   (set! st-chartab (call f st-chartab))
   (set! st-globals (call f st-globals))
   (if ip-ctx (set! ip-ctx (call f ip-ctx)))
