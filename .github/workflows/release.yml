@@ -11,10 +11,14 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: write
+  contents: read
 
 env:
   CARGO_TERM_COLOR: always
+  # Toolchain fixée (la même dans tous les workflows) : une nouvelle stable
+  # (lints de clippy) ne casse pas la CI sans changement du dépôt ; le workflow « Variantes »
+  # essaie chaque semaine la dernière stable. À monter à la main, ensemble dans tous les workflows.
+  RUST_TOOLCHAIN: "1.100"
 
 jobs:
   build:
@@ -31,9 +35,11 @@ jobs:
             target: macos-arm64
     runs-on: ${{ matrix.os }}
     steps:
-      - uses: actions/checkout@v7
-      - uses: dtolnay/rust-toolchain@stable
-      - uses: Swatinem/rust-cache@v2
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: dtolnay/rust-toolchain@df2a88e9fe4098bad09cb42c3dec7187f15861fc # master
+        with:
+          toolchain: ${{ env.RUST_TOOLCHAIN }}
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
       - name: build
         run: cargo build --release --bins
       - name: vérification (démo, st hors du dépôt)
@@ -57,7 +63,7 @@ jobs:
           cp -R docs README.md AGENTS.md "dist/$name/"
           tar -C dist -czf "dist/$name.tar.gz" "$name"
           echo "ARCHIVE=dist/$name.tar.gz" >> "$GITHUB_ENV"
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: release-${{ matrix.target }}
           path: ${{ env.ARCHIVE }}
@@ -66,12 +72,13 @@ jobs:
     name: Page web (wasm)
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v7
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: dtolnay/rust-toolchain@df2a88e9fe4098bad09cb42c3dec7187f15861fc # master
         with:
+          toolchain: ${{ env.RUST_TOOLCHAIN }}
           targets: wasm32-wasip1
-      - uses: Swatinem/rust-cache@v2
-      - uses: actions/setup-node@v6
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
         with:
           node-version: 24
       # module, image (faite sous Node), page, relais ; vérifiés avant l'archive
@@ -86,7 +93,7 @@ jobs:
           tar -C dist -czf "dist/$name.tar.gz" "$name"
           # la même sous un nom stable : lien du README (releases/latest/download/vm-web.tar.gz)
           cp "dist/$name.tar.gz" dist/vm-web.tar.gz
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: release-web
           path: dist/*.tar.gz
@@ -96,15 +103,17 @@ jobs:
     needs: [build, web]
     if: startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
     steps:
-      - uses: actions/download-artifact@v8
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
           pattern: release-*
           merge-multiple: true
           path: dist
       - name: sommes de contrôle
         run: cd dist && sha256sum *.tar.gz > SHA256SUMS
-      - uses: softprops/action-gh-release@v3
+      - uses: softprops/action-gh-release@88b783939ccdbabad21b9a37510aed7fad5f2e60 # v3
         with:
           files: |
             dist/*.tar.gz
