@@ -79,6 +79,10 @@ Never run file-system regression tests with the native `st` command.
 |---|---|
 | Getting started | Send a message and open its implementation |
 | Language basics | Precedence, blocks, local variables, conditions and iteration |
+| Numbers | Exact integers and fractions, floats, mixed arithmetic, rounding and integer division |
+| Exceptions | Handler order, `ensure:`, `resume:` on warnings, `retry`, choosing handled classes |
+| Streams | Building text with `WriteStream`, reading with `peek`/`skip:`, `printString` versus `displayString` |
+| Processes | `fork`/`forkAt:`, priorities, semaphores and `SharedQueue` |
 | Collections | Choosing a type, the shared protocol, and a dedicated tutorial for every general-purpose collection below |
 | Objects | Instance state, methods and cascades with `TutorialCounter` |
 | Tools | Real Workspace/Browser/Inspector/Debugger and expected exceptions |
@@ -88,7 +92,7 @@ Never run file-system regression tests with the native `st` command.
 | Object database | Commit/read/close, rollback and process-local sessions |
 | Applications | Launch `TutorialNotes`, actions, shortcuts and application process ownership |
 
-These twenty-seven pages contain fifty-one executable examples. Regression tests run each example
+These thirty-one pages contain sixty executable examples. Regression tests run each example
 **twice** in the same session, verify browse targets and check that vats stop and owned database
 directories disappear after cleanup. The modules reuse named instances on reruns.
 
@@ -133,6 +137,7 @@ in particular, `Dictionary copy` shares backing storage, `Set collect:` returns 
 Persistent collections share structure and retain earlier versions; they do not automatically
 save to ObjectDB or freeze the objects stored inside them.
 
-The collection pages are embedded from `st/kernel/99-ztutorials2-collections.st`. The existing
+The numbers, exceptions, streams and processes pages are embedded from
+`st/kernel/99-ztutorials3-language.st`. The collection pages are embedded from `st/kernel/99-ztutorials2-collections.st`. The existing
 published-example test discovers them automatically; there is no separate copy of their sources
 in the test suite. Rebuild the native binary or web image after changing embedded tutorials.

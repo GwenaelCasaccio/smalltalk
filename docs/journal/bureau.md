@@ -2,6 +2,19 @@
 
 Journal des travaux (historique, détails, mesures), tiré de l'ancien `AGENTS.md` ; les règles à garder en tête sont dans [`AGENTS.md`](../../AGENTS.md). Index : [README.md](README.md).
 
+## Assistant : nombres, exceptions, streams, processus (décembre 2026)
+
+Quatre pages dans `99-ztutorials3-language.st` (neuf exemples) : nombres (entiers exacts, passage
+aux grands entiers, fractions réduites, flottants et tolérance, généralité, `//` `\\` `rem:`,
+`rounded` loin de zéro), exceptions (le gestionnaire passe avant le déroulement des `ensure:`,
+`resume:` d'un Warning, `retry`, `pass`, choix des classes, `^` dans un bloc), streams (WriteStream,
+`do:separatedBy:`, ReadStream minimal — ni `upTo:` ni `next:`, d'où `peek`/`skip:` —,
+`printString`/`displayString`/`printOn:`), processus (priorités strictes, ordre rendu déterministe
+par `forkAt:` plus bas, Semaphore, SharedQueue, vats plutôt que verrous). Chaque comportement décrit
+a été relevé sur l'image. Relevé : `resume:` sur une exception non reprenable appelle `primError:`
+(erreur fatale, trap 9) au lieu d'un signal rattrapable : la page le dit, rien n'est changé ici.
+Catalogue : 31 pages, 60 exemples. Validation : suite `tutorial` (aussi compilateur Smalltalk + JIT forcé).
+
 ## Assistant : liens, exécution sur place (décembre 2026)
 
 `MarkdownViewer` gère les liens `[texte](cible)` : rendus soulignés, relevés par ligne et par
