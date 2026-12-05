@@ -9,8 +9,18 @@ The left pane is the table of contents, grouped by topic; type in its search fie
 to search both explanations and source code. Alt-Left/Alt-Right navigate reading history.
 Use the Navigation menu to toggle a favorite or show only favorites.
 
+Under each example the page offers **▶ Run**, **Open in Workspace** and **Browse** links:
+Run evaluates and checks the example in place and shows its result (`✓ 42`, or `✗` and the error)
+under the code, without opening a Workspace. Class names in the explanations (`Array`,
+`TutorialCounter`), methods written `Class>>selector` or `Class class>>selector` (`Object>>#new`)
+and messages named after their class (`Dictionary copy`, `Set collect:`) are links to the class
+browser, positioned on the method that actually answers (found in the superclasses). A single-word
+class name at the start of a sentence stays plain text, since it usually reads as an English word.
+Prerequisites are links to their pages. Click a link, or press Tab to move to the next link and
+Enter to follow it; past the last link, Tab moves to the next pane.
+
 The bottom-right list selects the active example. **Ctrl-O** opens it in a real Workspace;
-**Ctrl-D** checks it. The Examples menu also provides Browse, Inspect, Debug and specialized
+**Ctrl-D** checks it (like Run). The Examples menu also provides Browse, Inspect, Debug and specialized
 vat/database actions when relevant. Running work is interruptible with Ctrl-C.
 Reset closes example-owned tools and resources. A page is marked `+` only after every one of
 its examples passes; favorites are marked `*`. Favorites and completed pages are saved as
@@ -48,7 +58,9 @@ example before releasing its resources; unrelated user windows are not affected.
 
 ## Contributing
 
-Register a page in the embedded kernel, with stable page/example IDs, English explanations,
+Register a page in the embedded kernel, with stable page/example IDs, English explanations
+(class and method references become links by themselves; an explicit link is written
+`[text](cls:Class>>selector)`, `[text](meta:Class>>selector)` or `[text](page:id)`),
 prerequisite page IDs and assertions for every example. Keep the executable source only in its
 `TutorialExample`. Browse targets point at real classes and selectors.
 

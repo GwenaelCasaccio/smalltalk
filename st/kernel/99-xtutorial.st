@@ -49,6 +49,7 @@ Object subclass: TutorialPage [
   examples [ ^examples ]
   prerequisites [ ^prerequisites ]
   prerequisites: ids [ prerequisites := ids asArray ]
+  prose [ ^prose ]
   markdown [
     ^examples inject: '# ' , title , String lf , prose , String lf
       into: [:text :example | text , String lf , example markdown]
@@ -59,6 +60,106 @@ Object subclass: TutorialPage [
     | text |
     text := (topic , ' ' , self markdown) asLowercase.
     ^aString asLowercase substrings allSatisfy: [:word | (text indexOfSubstring: word) > 0]
+  ]
+]
+
+"Liens du texte des pages : un nom de classe (Array, TutorialCounter), une méthode écrite
+ Classe>>sélecteur ou Classe class>>sélecteur (Object>>#new), ou un message nommé après sa classe
+ (Dictionary copy, Set collect:, s'il est compris) deviennent des liens cls:… / meta:…
+ vers le navigateur. En début de phrase, un nom d'un seul mot (Set, Select) reste du texte, car il
+ se lit plutôt comme un mot anglais ; le code entre ` et les liens écrits [texte](cible) restent tels quels."
+Object subclass: TutorialLinks [
+  | names |
+  TutorialLinks class >> new [ ^self basicNew setNames ]
+  setNames [
+    names := Dictionary new.
+    Smalltalk allClasses do: [:c | names at: c name asString put: c]
+  ]
+  classNamed: aString [ ^names at: aString ifAbsent: [nil] ]
+  isWordChar: c [ ^c isLetter or: [c isDigit or: [c = $_]] ]
+  isBinaryChar: c [ ^'+-*/\<>=~@%|&?,' includes: c ]
+  "un nom d'un seul mot capitalisé (pas de majuscule après la première lettre)"
+  isPlainWord: aString [ ^(aString copyFrom: 2 to: aString size) allSatisfy: [:c | c isUppercase not] ]
+  "début de phrase : rien avant, ou . ! ? avant (en sautant les blancs)"
+  isSentenceStart: s at: i [
+    | k |
+    k := i - 1.
+    [k >= 1 and: [(s at: k) isSeparator]] whileTrue: [k := k - 1].
+    ^k < 1 or: ['.!?' includes: (s at: k)]
+  ]
+  "sélecteur qui commence en i (mot-clé, unaire ou binaire) ; fin, ou i - 1 s'il n'y en a pas"
+  selectorEndIn: s at: i [
+    | k |
+    k := i.
+    (k <= s size and: [self isBinaryChar: (s at: k)]) ifTrue: [
+      [k <= s size and: [self isBinaryChar: (s at: k)]] whileTrue: [k := k + 1].
+      ^k - 1].
+    (k <= s size and: [(s at: k) isLetter]) ifFalse: [^i - 1].
+    [k <= s size and: [(self isWordChar: (s at: k)) or: [(s at: k) = $:]]] whileTrue: [k := k + 1].
+    ^k - 1
+  ]
+  "le texte avec ses liens ajoutés"
+  link: s [
+    | out i code |
+    out := WriteStream on: String new.
+    i := 1. code := false.
+    [i <= s size] whileTrue: [| c |
+      c := s at: i.
+      c = $` ifTrue: [code := code not. out nextPut: c. i := i + 1] ifFalse: [
+      (code not and: [c = $[ and: [(MarkdownViewer new linkEndIn: s at: i) > 0]]) ifTrue: [| j |
+        j := MarkdownViewer new linkEndIn: s at: i.
+        out nextPutAll: (s copyFrom: i to: j). i := j + 1] ifFalse: [
+      (code not and: [c isUppercase and: [i = 1 or: [((self isWordChar: (s at: i - 1)) or: ['#$' includes: (s at: i - 1)]) not]]])
+        ifTrue: [i := self linkWordIn: s at: i on: out]
+        ifFalse: [out nextPut: c. i := i + 1]]]].
+    ^out contents
+  ]
+  "écrit le mot qui commence en i, lié s'il désigne une classe ; rend l'indice suivant"
+  linkWordIn: s at: i on: out [
+    | k word cls meta j selStart selEnd sel target |
+    k := i.
+    [k <= s size and: [self isWordChar: (s at: k)]] whileTrue: [k := k + 1].
+    word := s copyFrom: i to: k - 1.
+    cls := self classNamed: word.
+    cls isNil ifTrue: [out nextPutAll: word. ^k].
+    meta := false. j := k.
+    ((s copyFrom: j to: (j + 6 min: s size)) = ' class>') ifTrue: [meta := true. j := j + 6].
+    ((s copyFrom: j to: (j + 1 min: s size)) = '>>')
+      ifTrue: [
+        selStart := j + 2.
+        (selStart <= s size and: [(s at: selStart) = $#]) ifTrue: [selStart := selStart + 1].
+        selEnd := self selectorEndIn: s at: selStart.
+        "un deux-points final ponctue la phrase s'il ne fait pas partie d'un sélecteur connu"
+        sel := s copyFrom: selStart to: selEnd.
+        (sel notEmpty and: [sel last = $: and: [(self resolve: cls meta: meta selector: sel) isNil]]) ifTrue: [
+          selEnd := selEnd - 1. sel := s copyFrom: selStart to: selEnd].
+        (sel notEmpty and: [(self resolve: cls meta: meta selector: sel) notNil]) ifTrue: [
+          target := (meta ifTrue: ['meta:'] ifFalse: ['cls:']) , word , '>>' , sel.
+          out nextPut: $[; nextPutAll: (s copyFrom: i to: selEnd); nextPutAll: ']('; nextPutAll: target; nextPut: $).
+          ^selEnd + 1]].
+    "Classe sélecteur (Dictionary copy, Set collect:) : un message que la classe ou ses instances comprennent"
+    (meta not and: [k < s size and: [(s at: k) = $  and: [(s at: k + 1) isLowercase]]]) ifTrue: [
+      selEnd := self selectorEndIn: s at: k + 1.
+      sel := s copyFrom: k + 1 to: selEnd.
+      ((sel includes: $:) and: [sel last ~= $:]) ifTrue: [sel := ''].
+      (sel notEmpty and: [(#('class' 'and' 'or' 'is' 'to' 'in' 'at' 'of' 'do' 'value' 'name') includes: sel) not
+          and: [(self resolve: cls meta: false selector: sel) notNil]]) ifTrue: [
+        out nextPut: $[; nextPutAll: (s copyFrom: i to: selEnd); nextPutAll: '](cls:'; nextPutAll: word , '>>' , sel; nextPut: $).
+        ^selEnd + 1]].
+    ((self isPlainWord: word) and: [self isSentenceStart: s at: i]) ifTrue: [out nextPutAll: word. ^k].
+    out nextPut: $[; nextPutAll: word; nextPutAll: '](cls:'; nextPutAll: word; nextPut: $).
+    ^k
+  ]
+  "classe qui définit le sélecteur (texte, jamais internée), côté classe puis instance ; nil sinon"
+  resolve: aClass meta: aBoolean selector: aString [
+    | sides |
+    sides := aBoolean ifTrue: [{aClass class}] ifFalse: [{aClass. aClass class}].
+    sides do: [:side | | c |
+      c := side.
+      [c notNil] whileTrue: [
+        (c selectors anySatisfy: [:each | each asString = aString]) ifTrue: [^c].
+        c := c superclass]].
+    ^nil
   ]
 ]
 

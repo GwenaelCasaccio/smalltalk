@@ -283,8 +283,10 @@ Object subclass: RichText [
       t == #b ifTrue: [a := a + Attr bold] ifFalse: [
       t == #i ifTrue: [a := a + Attr italic] ifFalse: [
       t == #u ifTrue: [a := a + Attr underline] ifFalse: [
+      t == #lk ifFalse: [
         st := Theme current styleFor: t state: #normal.
-        a := a + st attr]]]].
+        a := a + st attr]]]]].
+    "lk : marque d'un lien (MarkdownViewer), sans style propre"
     ^a
   ]
   drawOn: c x: x0 y: y [

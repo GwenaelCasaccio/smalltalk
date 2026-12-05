@@ -151,7 +151,7 @@ h add: (Block on: detail title: 'Détail') size: ((Constraint fr: 2) min: 20; yo
 | `DataTable columns:` | `rows:` ou paresseux `rowCount:rowAt:` (chaque rangée lue une fois, largeurs calculées une fois : `reload` si les données changent), tri, largeurs, `#selected` |
 | `Tree roots:children:` | enfants calculés au premier dépliement, `labelBlock:`, `leafBlock:` (une fois par nœud), `reload` |
 | `Tabs titles:`, `TabbedContent` | `add:title:`, Ctrl-PageUp / PageDown |
-| `RichLog`, `MarkdownViewer` | journal, texte Markdown |
+| `RichLog`, `MarkdownViewer` | journal, texte Markdown (liens `[texte](cible)` : clic, Tab puis Entrée → `onLink:`) |
 | `Sparkline`, `BarChart`, `Calendar` | graphiques, dates |
 
 ## Messages entre vues

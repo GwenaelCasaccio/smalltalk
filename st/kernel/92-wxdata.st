@@ -404,23 +404,52 @@ Widget subclass: RichLog [
 Collection extend [ ifEmpty: aBlock [ ^self isEmpty ifTrue: [aBlock value] ifFalse: [self] ] ]
 
 "Markdown (sous-ensemble) : titres #, ##, ###, paragraphes (coupés à la largeur), listes - et *,
- blocs de code ```, citations >, code `x`, **gras**, *italique*, règle --- ; défilement"
+ blocs de code ```, citations >, code `x`, **gras**, *italique*, règle --- , liens [texte](cible) ;
+ défilement. Un lien s'active au clic, ou par Tab (lien suivant, puis la vue suivante) et Entrée :
+ onLink: reçoit la cible (texte sans espace, interprété par l'application)."
 Widget subclass: MarkdownViewer [
-  | source rendered width top |
-  markdown: aString [ source := aString. rendered := nil. top := 0. self invalidate ]
+  | source rendered width top links pending focusedLink onLink |
+  markdown: aString [ source := aString. rendered := nil. links := nil. top := 0. focusedLink := 0. self invalidate ]
+  "garde la position de lecture (contenu mis à jour, par exemple un résultat affiché)"
+  updateMarkdown: aString [
+    | old |
+    old := top.
+    source := aString. rendered := nil. links := nil.
+    top := old. focusedLink := focusedLink ifNil: [0].
+    self invalidate
+  ]
   source [ ^source ]
+  onLink: aBlock [ onLink := aBlock ]
   "lignes rendues pour la largeur w : Array de #(texte riche, retrait)"
   renderedFor: w [
     (rendered notNil and: [width = w]) ifTrue: [^rendered].
     width := w.
-    ^rendered := self render: w
+    links := OrderedCollection new. pending := OrderedCollection new.
+    rendered := self render: w.
+    links := links asArray.
+    ^rendered
+  ]
+  "liens rendus pour la largeur w : #(ligne colonneDébut colonneFin cible libellé), ligne à partir de 1"
+  linksFor: w [ self renderedFor: w. ^links ]
+  linkTargets: w [ ^(self linksFor: w) collect: [:l | l at: 4] ]
+  "une ligne de texte riche ; ses segments [lk] sont les liens, dans l'ordre des cibles relevées"
+  add: markup to: out [
+    | rt x |
+    rt := RichText parse: markup.
+    x := 0.
+    rt segments do: [:s | | n |
+      n := Utf8 columnsOf: (s at: 1).
+      ((s at: 2) includes: #lk) ifTrue: [
+        pending isEmpty ifFalse: [links add: {out size + 1. x. x + n. pending removeFirst. s at: 1}]].
+      x := x + n].
+    out add: rt
   ]
   render: w [
     | out code para flush |
     out := OrderedCollection new.
     code := false.
     para := WriteStream on: String new.
-    flush := [para contents isEmpty ifFalse: [(self wrap: para contents width: w) do: [:l | out add: (RichText parse: (self inline: l))]]. para := WriteStream on: String new].
+    flush := [para contents isEmpty ifFalse: [(self wrap: para contents width: w) do: [:l | self add: (self inline: l) to: out]]. para := WriteStream on: String new].
     (source ifNil: ['']) splitLines do: [:raw | | l |
       l := raw.
       (l startsWith: '```')
@@ -436,9 +465,9 @@ Widget subclass: MarkdownViewer [
               (l = '---') ifTrue: [flush value. out add: (RichText parse: '[muted]' , (String new: (w min: 60) withAll: $-) , '[/muted]')] ifFalse: [
               ((l startsWith: '- ') or: [l startsWith: '* ']) ifTrue: [
                 flush value.
-                (self wrap: (l copyFrom: 3 to: l size) width: w - 2) doWithIndex: [:x :i | out add: (RichText parse: (i = 1 ifTrue: ['• '] ifFalse: ['  ']) , (self inline: x))]] ifFalse: [
-              (l startsWith: '> ') ifTrue: [flush value. out add: (RichText parse: '[muted]│ ' , (self inline: (l copyFrom: 3 to: l size)) , '[/muted]')] ifFalse: [
-                para contents isEmpty ifFalse: [para space]. para nextPutAll: l trimSeparators]]]]]]]]]].
+                (self wrap: (l copyFrom: 3 to: l size) width: w - 2) doWithIndex: [:x :i | self add: (i = 1 ifTrue: ['• '] ifFalse: ['  ']) , (self inline: x) to: out]] ifFalse: [
+              (l startsWith: '> ') ifTrue: [flush value. self add: '[muted]│ ' , (self inline: (l copyFrom: 3 to: l size)) , '[/muted]' to: out] ifFalse: [
+                para contents isEmpty ifFalse: [para space]. para nextPutAll: (self protectLinks: l trimSeparators)]]]]]]]]]].
     flush value.
     ^out asArray
   ]
@@ -449,54 +478,153 @@ Widget subclass: MarkdownViewer [
     s do: [:c | c = $[ ifTrue: [out nextPut: $[]. out nextPut: c].
     ^out contents
   ]
-  "**gras**, *italique*, `code` → balises du texte riche"
-  inline: s [
-    | out i t |
-    t := self escape: s.
+  "fin (indice de la parenthèse fermante) du lien [texte](cible) qui commence en i, 0 sinon"
+  linkEndIn: s at: i [
+    | k m |
+    k := i + 1.
+    [k <= s size and: [((s at: k) = $]) not]] whileTrue: [
+      ((s at: k) = $[ or: [(s at: k) = $(]) ifTrue: [^0]. k := k + 1].
+    (k > s size or: [k = (i + 1) or: [k = s size or: [((s at: k + 1) = $() not]]]) ifTrue: [^0].
+    m := k + 2.
+    [m <= s size and: [((s at: m) = $)) not]] whileTrue: [
+      ((s at: m) isSeparator or: [(s at: m) = $( or: [(s at: m) = $[]]) ifTrue: [^0]. m := m + 1].
+    (m > s size or: [m = (k + 2)]) ifTrue: [^0].
+    ^m
+  ]
+  "les blancs d'un libellé de lien ne coupent pas la ligne (caractère 31 le temps de la coupe, rendu en espace)"
+  protectLinks: s [
+    | out i nbsp |
+    (s includes: $]) ifFalse: [^s].
+    nbsp := String with: (Character value: 31).
     out := WriteStream on: String new.
     i := 1.
-    [i <= t size] whileTrue: [| c |
-      c := t at: i.
-      ((c = $*) and: [i < t size and: [(t at: i + 1) = $*]])
-        ifTrue: [| j | j := t indexOfSubstring: '**' startingAt: i + 2.
-          j > 0 ifTrue: [out nextPutAll: '[b]'; nextPutAll: (t copyFrom: i + 2 to: j - 1); nextPutAll: '[/b]'. i := j + 2] ifFalse: [out nextPut: c. i := i + 1]]
+    [i <= s size] whileTrue: [| j |
+      j := (s at: i) = $[ ifTrue: [self linkEndIn: s at: i] ifFalse: [0].
+      j > 0
+        ifTrue: [(s copyFrom: i to: j) do: [:c | c = $  ifTrue: [out nextPutAll: nbsp] ifFalse: [out nextPut: c]]. i := j + 1]
+        ifFalse: [out nextPut: (s at: i). i := i + 1]].
+    ^out contents
+  ]
+  "texte visible d'un mot (libellés des liens à la place de leur syntaxe)"
+  visibleText: s [
+    | out i |
+    (s includes: $]) ifFalse: [^s].
+    out := WriteStream on: String new.
+    i := 1.
+    [i <= s size] whileTrue: [| j |
+      j := (s at: i) = $[ ifTrue: [self linkEndIn: s at: i] ifFalse: [0].
+      j > 0
+        ifTrue: [out nextPutAll: ((s copyFrom: i + 1 to: (self find: $] in: s from: i) - 1) collect: [:ch | ch value = 31 ifTrue: [$ ] ifFalse: [ch]]). i := j + 1]
+        ifFalse: [out nextPut: (s at: i). i := i + 1]].
+    ^out contents
+  ]
+  "**gras**, *italique*, `code`, [lien](cible) → balises du texte riche"
+  inline: s [
+    | out i |
+    out := WriteStream on: String new.
+    i := 1.
+    [i <= s size] whileTrue: [| c j |
+      c := s at: i.
+      j := c = $[ ifTrue: [self linkEndIn: s at: i] ifFalse: [0].
+      j > 0
+        ifTrue: [| k label |
+          k := self find: $] in: s from: i.
+          label := (s copyFrom: i + 1 to: k - 1) collect: [:ch | ch value = 31 ifTrue: [$ ] ifFalse: [ch]].
+          pending isNil ifFalse: [pending add: (s copyFrom: k + 2 to: j - 1)].
+          out nextPutAll: '[accent][u][lk]'; nextPutAll: (self escape: label); nextPutAll: '[/lk][/u][/accent]'.
+          i := j + 1]
         ifFalse: [
-          c = $` ifTrue: [| j | j := self find: $` in: t from: i + 1.
-            j > 0 ifTrue: [out nextPutAll: '[accent]'; nextPutAll: (t copyFrom: i + 1 to: j - 1); nextPutAll: '[/accent]'. i := j + 1] ifFalse: [out nextPut: c. i := i + 1]]
+      ((c = $*) and: [i < s size and: [(s at: i + 1) = $*]])
+        ifTrue: [j := s indexOfSubstring: '**' startingAt: i + 2.
+          j > 0 ifTrue: [out nextPutAll: '[b]'; nextPutAll: (self escape: (s copyFrom: i + 2 to: j - 1)); nextPutAll: '[/b]'. i := j + 2] ifFalse: [out nextPut: c. i := i + 1]]
+        ifFalse: [
+          c = $` ifTrue: [j := self find: $` in: s from: i + 1.
+            j > 0 ifTrue: [out nextPutAll: '[accent]'; nextPutAll: (self escape: (s copyFrom: i + 1 to: j - 1)); nextPutAll: '[/accent]'. i := j + 1] ifFalse: [out nextPut: c. i := i + 1]]
           ifFalse: [
-            (c = $* and: [i < t size]) ifTrue: [| j | j := self find: $* in: t from: i + 1.
-              j > (i + 1) ifTrue: [out nextPutAll: '[i]'; nextPutAll: (t copyFrom: i + 1 to: j - 1); nextPutAll: '[/i]'. i := j + 1] ifFalse: [out nextPut: c. i := i + 1]]
-            ifFalse: [out nextPut: c. i := i + 1]]]].
+            (c = $* and: [i < s size]) ifTrue: [j := self find: $* in: s from: i + 1.
+              j > (i + 1) ifTrue: [out nextPutAll: '[i]'; nextPutAll: (self escape: (s copyFrom: i + 1 to: j - 1)); nextPutAll: '[/i]'. i := j + 1] ifFalse: [out nextPut: c. i := i + 1]]
+            ifFalse: [c = $[ ifTrue: [out nextPut: $[]. out nextPut: c. i := i + 1]]]]].
     ^out contents
   ]
   find: aChar in: t from: i [ i to: t size do: [:k | (t at: k) = aChar ifTrue: [^k]]. ^0 ]
   "coupe aux blancs pour tenir dans w colonnes"
   wrap: s width: w [
-    | r line |
-    r := OrderedCollection new. line := ''.
-    s substrings do: [:word |
-      (line isEmpty not and: [(Utf8 columnsOf: line) + 1 + (Utf8 columnsOf: word) > w])
-        ifTrue: [r add: line. line := word]
-        ifFalse: [line := line isEmpty ifTrue: [word] ifFalse: [line , ' ' , word]]].
+    | r line cols |
+    r := OrderedCollection new. line := ''. cols := 0.
+    s substrings do: [:word | | n |
+      n := Utf8 columnsOf: (self visibleText: word).
+      (line isEmpty not and: [cols + 1 + n > w])
+        ifTrue: [r add: line. line := word. cols := n]
+        ifFalse: [line isEmpty ifTrue: [line := word. cols := n] ifFalse: [line := line , ' ' , word. cols := cols + 1 + n]]].
     line isEmpty ifFalse: [r add: line].
     ^r
   ]
   plainLines: w [ ^(self renderedFor: w) collect: [:l | l plainText] ]
+  "--- liens au clavier : Tab va au lien suivant tant qu'il y en a un, Entrée l'active"
+  focusedLink [ ^focusedLink ifNil: [0] ]
+  focusedTarget [
+    | ls |
+    ls := self linksFor: bounds width.
+    ^(self focusedLink between: 1 and: ls size) ifTrue: [(ls at: self focusedLink) at: 4] ifFalse: [nil]
+  ]
+  wantsTab [ ^bounds notNil and: [(self linksFor: bounds width) size > self focusedLink] ]
+  focused: aBoolean [ super focused: aBoolean. aBoolean ifFalse: [focusedLink := 0] ]
+  focusLink: index [
+    | l |
+    focusedLink := index.
+    l := (self linksFor: bounds width) at: index.
+    (l at: 1) <= top ifTrue: [top := (l at: 1) - 1].
+    (l at: 1) > (top + bounds height) ifTrue: [top := (l at: 1) - bounds height].
+    self invalidate
+  ]
+  "fait voir la ligne du lien de cette cible et les n lignes qui la suivent (rien sans ce lien)"
+  revealLink: aTarget lines: n [
+    | l h |
+    bounds isNil ifTrue: [^self].
+    l := (self linksFor: bounds width) detect: [:each | (each at: 4) = aTarget] ifNone: [^self].
+    h := bounds height max: 1.
+    (l at: 1) + n > (top + h) ifTrue: [top := (l at: 1) + n - h].
+    (l at: 1) <= top ifTrue: [top := (l at: 1) - 1].
+    self invalidate
+  ]
+  activateLink: aTarget [ onLink isNil ifFalse: [onLink value: aTarget]. ^true ]
   handleKey: ev [
     | c n |
     c := Key code: ev.
     n := (self renderedFor: bounds width) size.
+    (c = Key tab and: [(Key shift: ev) not and: [self wantsTab]]) ifTrue: [self focusLink: self focusedLink + 1. ^true].
+    (c = Key enter and: [self focusedTarget notNil]) ifTrue: [^self activateLink: self focusedTarget].
     c = Key up ifTrue: [top := top - 1 max: 0. self invalidate. ^true].
     c = Key down ifTrue: [top := top + 1 min: (n - bounds height max: 0). self invalidate. ^true].
     c = Key pageDown ifTrue: [top := top + bounds height min: (n - bounds height max: 0). self invalidate. ^true].
     c = Key pageUp ifTrue: [top := top - bounds height max: 0. self invalidate. ^true].
     ^false
   ]
+  "lien sous la colonne x de la ligne affichée y (0 en haut), nil sinon"
+  linkAtX: x y: y [
+    ^(self linksFor: bounds width) detect: [:l | (l at: 1) = (top + y + 1) and: [x >= (l at: 2) and: [x < (l at: 3)]]] ifNone: [nil]
+  ]
+  handleMouse: m [
+    | n l |
+    n := (self renderedFor: bounds width) size.
+    m isWheelUp ifTrue: [top := top - 3 max: 0. self invalidate. ^true].
+    m isWheelDown ifTrue: [top := top + 3 min: (n - bounds height max: 0). self invalidate. ^true].
+    (self isClick: m) ifFalse: [^false].
+    l := self linkAtX: m x y: m y.
+    l isNil ifTrue: [^false].
+    focusedLink := (self linksFor: bounds width) indexOf: l.
+    self invalidate.
+    ^self activateLink: (l at: 4)
+  ]
   drawOn: c [
-    | ls |
+    | ls lk |
     c fill: c bounds attr: self theme normal.
     ls := self renderedFor: c width.
-    1 to: (c height min: ls size - top) do: [:k | (ls at: top + k) drawOn: c x: 0 y: k - 1]
+    1 to: (c height min: ls size - top) do: [:k | (ls at: top + k) drawOn: c x: 0 y: k - 1].
+    (focused == true and: [self focusedLink between: 1 and: links size]) ifTrue: [
+      lk := links at: self focusedLink.
+      ((lk at: 1) between: top + 1 and: top + c height) ifTrue: [
+        c text: (lk at: 5) x: (lk at: 2) y: (lk at: 1) - top - 1 attr: (Theme current styleFor: #selected state: #focus) attr]]
   ]
 ]
 

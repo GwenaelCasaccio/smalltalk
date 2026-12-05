@@ -633,6 +633,39 @@ fn assistant_opens_an_example_in_a_real_workspace() {
 }
 
 #[test]
+fn assistant_runs_an_example_from_its_link_by_keyboard_and_mouse() {
+    // Tab : lien suivant du lecteur (Workspace, puis ▶ Exécuter), Entrée : l'exemple tourne sur place
+    let mut vm = make_vm(&[Step::Gui], vec![KEY_F1 | SHIFT], 120, 30);
+    vm.feed_keys_at(20_000_000, [9, 9, KEY_ENTER]);
+    vm.feed_keys_at(40_000_000, [ctrl('q')]);
+    vm.run().unwrap();
+    let mut terminal = Term::new(120, 30);
+    terminal.feed(&vm.text());
+    let screen = show(&terminal.last_alt.unwrap());
+    assert!(screen.contains("✓ 42") && !screen.contains("2:Workspace"), "{screen}");
+    // au clic sur le lien (le lecteur défile d'abord pour le faire voir)
+    let down = [KEY_DOWN; 8];
+    let mut vm = make_vm(&[Step::Gui], vec![KEY_F1 | SHIFT], 120, 30);
+    vm.feed_keys_at(20_000_000, down);
+    vm.feed_keys_at(40_000_000, [ctrl('q')]);
+    vm.run().unwrap();
+    let mut terminal = Term::new(120, 30);
+    terminal.feed(&vm.text());
+    let lines = terminal.last_alt.unwrap();
+    let row = lines.iter().position(|l| l.contains("▶ Exécuter")).expect("lien affiché");
+    let col = lines[row].chars().position(|c| c == '▶').unwrap();
+    let mut vm = make_vm(&[Step::Gui], vec![KEY_F1 | SHIFT], 120, 30);
+    vm.feed_keys_at(20_000_000, down);
+    vm.feed_keys_at(30_000_000, click(col as u64 + 2, row as u64));
+    vm.feed_keys_at(40_000_000, [ctrl('q')]);
+    vm.run().unwrap();
+    let mut terminal = Term::new(120, 30);
+    terminal.feed(&vm.text());
+    let screen = show(&terminal.last_alt.unwrap());
+    assert!(screen.contains("✓ 42"), "{screen}");
+}
+
+#[test]
 fn tutorial_debug_action_opens_the_real_debugger() {
     let setup = Step::Load(
         "Eval [ Desktop registerTool: 'K tutorial' action: [:d |
