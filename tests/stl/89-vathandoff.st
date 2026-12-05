@@ -3,11 +3,13 @@
  destinataire) ; ensuite ses messages ne passent plus par le parent ; ordre gardé pendant le
  changement de route, identité, repli par le relais (handoffs: false), frère mort"
 Object subclass: VhHelper [
-  "attend (au plus 2 s) que bloc rende vrai"
+  "attend (au plus 30 s virtuelles) que bloc rende vrai. Le frère #pool tourne sur un vrai fil, à son
+   rythme, alors que ce délai est compté en temps virtuel : 2 s ne suffisaient pas sur une machine de
+   CI chargée (route pas encore prise). L'attente s'arrête dès que bloc rend vrai"
   VhHelper class >> waitUntil: aBlock [
     | n |
     n := 0.
-    [aBlock value or: [n > 200]] whileFalse: [(Delay forMilliseconds: 10) wait. n := n + 1].
+    [aBlock value or: [n > 3000]] whileFalse: [(Delay forMilliseconds: 10) wait. n := n + 1].
     ^aBlock value
   ]
 ]
