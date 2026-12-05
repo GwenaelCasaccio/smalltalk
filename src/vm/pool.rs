@@ -851,8 +851,8 @@ impl Task {
 /// Un tour de la file déterministe (fil de la racine) : chaque tâche garée vérifie si elle peut
 /// repartir (sa tranche la réveille, gratuite sinon), puis autant de tranches que de tâches prêtes
 /// au début du tour, chacune à la tâche choisie par le partage pondéré. Rend les instructions
-/// faites et si quelque chose a avancé.
-pub(crate) fn det_round(p: &Pool, budget: u64) -> (u64, bool) {
+/// faites, celles qui comptent dans le temps virtuel (`Vm::timed`) et si quelque chose a avancé.
+pub(crate) fn det_round(p: &Pool, budget: u64) -> (u64, u64, bool) {
     let parked: Vec<Arc<Task>> = {
         let mut g = p.lock();
         g.list.retain(|t| t.state.load(Ordering::SeqCst) != DEAD);
@@ -863,6 +863,7 @@ pub(crate) fn det_round(p: &Pool, budget: u64) -> (u64, bool) {
             .collect()
     };
     let mut executed = 0;
+    let mut timed = 0;
     let mut active = false;
     for t in parked {
         {
@@ -873,8 +874,9 @@ pub(crate) fn det_round(p: &Pool, budget: u64) -> (u64, bool) {
             }
             t.state.store(RUNNING, Ordering::SeqCst);
         }
-        let (n, a) = run_det(p, &t, budget);
+        let (n, nt, a) = run_det(p, &t, budget);
         executed += n;
+        timed += nt;
         active |= a;
     }
     let k = p.lock().queued;
@@ -885,11 +887,12 @@ pub(crate) fn det_round(p: &Pool, budget: u64) -> (u64, bool) {
             t.state.store(RUNNING, Ordering::SeqCst);
             t
         };
-        let (n, a) = run_det(p, &t, budget);
+        let (n, nt, a) = run_det(p, &t, budget);
         executed += n;
+        timed += nt;
         active |= a;
     }
-    (executed, active)
+    (executed, timed, active)
 }
 
 /// Instructions faites par l'arbre hors de la file (la racine et ses enfants green).
@@ -918,7 +921,7 @@ pub(crate) fn det_each(p: &Pool, mut f: impl FnMut(&mut Vm, bool, bool)) {
 }
 
 /// Une tranche d'une tâche de la file déterministe (état `RUNNING`).
-fn run_det(p: &Pool, t: &Arc<Task>, budget: u64) -> (u64, bool) {
+fn run_det(p: &Pool, t: &Arc<Task>, budget: u64) -> (u64, u64, bool) {
     let mut vm =
         t.vm.lock()
             .unwrap_or_else(|e| e.into_inner())
@@ -933,6 +936,7 @@ fn run_det(p: &Pool, t: &Arc<Task>, budget: u64) -> (u64, bool) {
         (mb.kill, mb.allow)
     };
     let mut executed = 0;
+    let mut timed = 0;
     let mut after = if kill {
         After::End(None)
     } else if allow == Some(0) {
@@ -941,6 +945,7 @@ fn run_det(p: &Pool, t: &Arc<Task>, budget: u64) -> (u64, bool) {
         After::End(Some(ChildState::Failed(LIMIT_MESSAGE.into())))
     } else {
         let before = vm.instructions();
+        let before_t = vm.timed();
         let sent = t.link.lock().outbox.len();
         let r = vm.run_slice_counted(allow.map_or(budget, |a| a.min(budget)));
         if consume(&t.link, vm.instructions() - before) {
@@ -950,7 +955,9 @@ fn run_det(p: &Pool, t: &Arc<Task>, budget: u64) -> (u64, bool) {
         {
             let mut g = p.lock();
             charge(&mut g, t, executed);
-            g.total += executed;
+            // temps virtuel de l'arbre : sans les instructions retirées (CLOCK_HIDE)
+            timed = vm.timed().saturating_sub(before_t);
+            g.total += timed;
             vm.det_seen = g.total;
         }
         let progressed = t.link.lock().outbox.len() > sent;
@@ -997,7 +1004,7 @@ fn run_det(p: &Pool, t: &Arc<Task>, budget: u64) -> (u64, bool) {
             }
         }
     }
-    (executed, active)
+    (executed, timed, active)
 }
 
 #[cfg(test)]

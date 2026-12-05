@@ -156,8 +156,9 @@
             (st-sys-result! s))))))
 
 (define (str-or-nil? o) (or (= o st-nil) (bytes-obj? o)))
+; CLOCK_HIDE (89) est réservée au runtime (contrôles du GC) : un programme ne cache pas son temps
 (define (st-sys-args-ok? argc k)
-  (and (int? (arg! argc 1)) (str-or-nil? (arg! argc 2)) (str-or-nil? (arg! argc 3))))
+  (and (int? (arg! argc 1)) (!= (int-val (arg! argc 1)) 89) (str-or-nil? (arg! argc 2)) (str-or-nil? (arg! argc 3))))
 (define (sys-ptr o) (if (= o st-nil) 0 (+ o 24)))
 (define (sys-len o) (if (= o st-nil) 0 (oop-size o)))
 ; appel `op a b` (arguments 1-3), précédé de EXEC_DIR `dir` si dir != 0 ; résultat copié dans le processus

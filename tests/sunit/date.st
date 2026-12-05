@@ -48,9 +48,6 @@ TestCase subclass: DateTest [
       (self expect: (self date: (c at: 1) month: (c at: 2) day: (c at: 3)) days) to equal: k]
   ]
   testConsecutiveDays [
-    "2400 jours, deux attentes chacun : ≈ 2,6 s virtuelles, mais 10 à 20 s sous ST_GC_VERIFY=1
-     ST_GC_YOUNG=65536 (chaque collecte mineure vérifie tout l'ancien tas)"
-    <timeout: 40000>
     | n |
     n := 0.
     #(1899 1999 2099) do: [:y | | prev |

@@ -166,7 +166,7 @@ impl Vm {
         self.virtual_clock = virt != 0;
         if self.virtual_clock {
             self.vclock = clock;
-            self.vbase = self.instructions();
+            self.vbase = self.timed();
         } else {
             self.start = Instant::now()
                 .checked_sub(Duration::from_micros(clock))

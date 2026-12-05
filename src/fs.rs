@@ -285,6 +285,11 @@ pub const VM_MAXVMS: u64 = 87;
 /// de couverture des bytecodes dans la mémoire de la VM (une fois, puis vide) → taille de l'entrée
 /// suivante (lue par `FETCH`), ou -1 (fin de la campagne).
 pub const FUZZ_NEXT: u64 = 88;
+/// `l1` = 1 : les instructions qui suivent ne comptent plus dans le temps virtuel (ni dans celui de
+/// l'arbre), jusqu'à `l1` = 0 (sans imbrication ; une autre valeur : `-EINVAL`) ; le compte
+/// d'instructions et les budgets les gardent ; sans effet en horloge réelle. Pour les contrôles de mise au point coûteux (`ST_GC_VERIFY`, st/15-gc.lisp), qui ne
+/// doivent pas faire dépasser les délais des tests. Refusée au Smalltalk (prim 134). Traitée par la VM.
+pub const CLOCK_HIDE: u64 = 89;
 /// Champs de `STAT_ALL` pour `path`, ajoutés à `out` ; statut négatif si `path` n'existe pas.
 fn stat_fields<F: Fs + ?Sized>(fs: &mut F, path: &str, out: &mut Vec<u8>) -> i64 {
     let p = path.as_bytes();

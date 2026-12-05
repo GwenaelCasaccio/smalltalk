@@ -1568,6 +1568,46 @@ fn instr_count_returns_the_instructions_executed_so_far() {
 }
 
 #[test]
+fn clock_hide_stops_the_virtual_clock_but_not_the_instruction_count() {
+    // 500 Nop + sys (6) comptés ; puis 1000 Nop + sys (6) retirés ; puis 300 Nop + Clock comptés :
+    // 807 instructions → 8 µs ; une valeur autre que 0 ou 1 est refusée
+    let code = [
+        vec![Nop; 500],
+        sys(fs::CLOCK_HIDE, 0, 1, 0, 0),
+        vec![Nop; 1000],
+        sys(fs::CLOCK_HIDE, 0, 0, 0, 0),
+        vec![Nop; 300],
+        vec![Clock],
+        sys(fs::CLOCK_HIDE, 0, 7, 0, 0),
+        vec![Halt],
+    ]
+    .concat();
+    let mut v = vm(code.clone());
+    v.set_virtual_clock();
+    v.run().unwrap();
+    assert_eq!(v.stack(), [0, 0, 8, (-fs::EINVAL) as u64]);
+    assert_eq!(v.instructions(), 1820);
+    // horloge réelle : sans effet, rien n'est refusé
+    let mut v = vm(code);
+    v.run().unwrap();
+    assert_eq!(v.stack()[0..2], [0, 0]);
+    // une tranche qui finit pendant le retrait : le temps reste arrêté jusqu'à la fin
+    let code = [
+        sys(fs::CLOCK_HIDE, 0, 1, 0, 0),
+        vec![Nop; 1000],
+        vec![Clock],
+        sys(fs::CLOCK_HIDE, 0, 0, 0, 0),
+        vec![Clock, Halt],
+    ]
+    .concat();
+    let mut v = vm(code);
+    v.set_virtual_clock();
+    v.run_slice(500).unwrap();
+    v.run().unwrap();
+    assert_eq!(v.stack(), [0, 0, 0, 0]);
+}
+
+#[test]
 fn exit_status_is_kept_for_the_cli() {
     let mut v = vm(vec![Halt]);
     v.run().unwrap();

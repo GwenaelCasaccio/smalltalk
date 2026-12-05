@@ -386,6 +386,8 @@ fn clone_vm(src: &Vm, zones: &[(u64, u64)], at_sys: bool) -> Option<Box<Vm>> {
     child.virtual_clock = src.virtual_clock;
     child.vclock = src.vclock;
     child.vbase = src.vbase;
+    child.hidden = src.hidden;
+    child.hide_from = src.hide_from;
     child.foreign = src.foreign;
     child.term_size = src.term_size;
     // code : celui de la source (code ajouté et remplacements compris), même service de
@@ -1051,6 +1053,7 @@ impl Vm {
     /// de l'arbre). Les enfants du groupe de fils tournent dans ses fils.
     pub(crate) fn tick(&mut self, budget: u64) -> Result<Tick, VmError> {
         let before = self.instructions();
+        let before_t = self.timed();
         let status = self.own_slice(budget)?;
         let own = self.instructions() - before;
         // garée en fin de tranche : elle attend, quoi qu'elle ait fait avant
@@ -1060,13 +1063,14 @@ impl Vm {
             && self.det_root
             && let Some(dp) = self.det_pool.clone()
         {
-            super::pool::det_add(&dp, own);
-            let (n, a) = super::pool::det_round(&dp, budget);
+            // temps de l'arbre : sans les instructions retirées du temps virtuel (CLOCK_HIDE)
+            super::pool::det_add(&dp, self.timed().saturating_sub(before_t));
+            let (n, nt, a) = super::pool::det_round(&dp, budget);
             active |= a;
             total += n;
             if self.virtual_clock {
                 // son horloge compte ce que l'arbre a fait
-                self.foreign += n;
+                self.foreign += nt;
             }
         }
         Ok(Tick {

@@ -143,6 +143,11 @@ pub struct Vm {
     virtual_clock: bool,
     vclock: u64,
     vbase: u64,
+    /// Instructions retirées du temps virtuel (`fs::CLOCK_HIDE` : contrôles de mise au point comme
+    /// `ST_GC_VERIFY`) ; le compte d'instructions, lui, les garde. `hide_from` : retrait en cours
+    /// depuis ce compte d'instructions (le temps virtuel est arrêté, même d'une tranche à l'autre).
+    hidden: u64,
+    hide_from: Option<u64>,
     /// Éléments de démarrage (`fs::BOOT_ITEM`) et image sur disque (`fs::IMAGE_LOAD`/`IMAGE_SAVE`).
     boot: Vec<Vec<u8>>,
     /// Métadonnées de débogage encodées (`fs::DEBUG_INFO`, `Vm::set_debug_info`).
@@ -317,6 +322,8 @@ impl Vm {
             virtual_clock: false,
             vclock: 0,
             vbase: 0,
+            hidden: 0,
+            hide_from: None,
             boot: Vec::new(),
             debug_info: Vec::new(),
             image: None,
@@ -420,7 +427,13 @@ impl Vm {
     pub fn set_virtual_clock(&mut self) {
         self.virtual_clock = true;
         self.vclock = 0;
-        self.vbase = self.instructions();
+        self.vbase = self.timed();
+    }
+
+    /// Instructions qui comptent dans le temps virtuel (toutes sauf celles de `fs::CLOCK_HIDE`).
+    pub(crate) fn timed(&self) -> u64 {
+        let n = self.instructions();
+        n - self.hidden - self.hide_from.map_or(0, |m| n - m)
     }
 
     /// Instructions exécutées depuis la création de la VM.
@@ -506,7 +519,7 @@ impl Vm {
     /// Valeur de `Clock` (µs).
     pub fn clock_us(&self) -> u64 {
         if self.virtual_clock {
-            self.vclock + (self.instructions() + self.foreign - self.vbase) / VIRTUAL_IPS
+            self.vclock + (self.timed() + self.foreign - self.vbase) / VIRTUAL_IPS
         } else {
             self.start.elapsed().as_micros() as u64
         }
@@ -1841,7 +1854,7 @@ impl Vm {
         self.quantum_left = if self.quantum == 0 { u64::MAX } else { self.quantum };
         if self.virtual_clock {
             self.vclock = state.clock_us;
-            self.vbase = self.instructions();
+            self.vbase = self.timed();
         } else {
             self.start = Instant::now()
                 .checked_sub(Duration::from_micros(state.clock_us))
@@ -1937,6 +1950,19 @@ impl Vm {
             }
             fs::CODE_SIZE => Ok(self.code.len() as i64),
             fs::INSTR_COUNT => Ok(self.instructions() as i64),
+            fs::CLOCK_HIDE => {
+                let n = self.instructions();
+                match (l1, self.hide_from) {
+                    (1, None) => self.hide_from = Some(n),
+                    (0, Some(m)) => {
+                        self.hidden += n - m;
+                        self.hide_from = None;
+                    }
+                    (0 | 1, _) => {}
+                    _ => return Ok(-fs::EINVAL),
+                }
+                Ok(0)
+            }
             fs::EXIT_STATUS => {
                 let t = String::from_utf8_lossy(&self.mem.read_bytes(p1, l1)?).into_owned();
                 Ok(match t.trim().parse::<u8>() {
