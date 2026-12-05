@@ -142,10 +142,8 @@ jobs:
       matrix:
         os: [ubuntu-latest, ubuntu-24.04-arm, macos-latest]
     runs-on: ${{ matrix.os }}
-    # macOS et Linux aarch64 : la suite complète (terminal, signaux, sockets, fils) n'y est pas
-    # encore passée ; ne bloque pas la CI tant qu'elle n'a pas été vue passer (le JIT, lui, y est
-    # vérifié par le job jit, bloquant).
-    continue-on-error: ${{ matrix.os != 'ubuntu-latest' }}
+    # bloquant sur les trois systèmes : la suite complète (terminal, signaux, sockets, fils) passe
+    # sur macOS et Linux aarch64 depuis décembre 2026 (quatre exécutions de suite sur master)
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7

@@ -38,6 +38,11 @@ Crate `vm` (edition 2024), dépendances : `memmap2`, `libc`, pour le réseau TLS
       - le commentaire de `fuzz/run.sh` désigne maintenant le bon répertoire des constats (`target/tmp/fuzz/<cible>/`).
     - **`timeout-minutes`** sur tous les jobs.
     - **Licence MIT** : fichier `LICENSE`, `license = "MIT"` dans les trois `Cargo.toml`, ajoutée aux archives (binaires et page), section du README.
+    - **Tests macOS et aarch64 bloquants** (`continue-on-error` retiré) : toutes leurs étapes passent sur les quatre dernières exécutions de master.
+    - **Test instable `89-vathandoff`** : échec de `Tests (ubuntu-latest)` sur `c2f7f7b`, en mode `#pool`, où la 5ᵉ ligne valait `false`. `VhHelper waitUntil:` attendait la route directe au plus 2 s virtuelles, alors que le frère `pooled` tourne sur un vrai fil à son propre rythme. Borne portée à 30 s ; l'attente s'arrête dès que la condition est vraie.
+    - **Premier passage des variantes en local** :
+      - `ST_GC_STEP=200 ST_GC_YOUNG=65536` : la suite passe (126 s).
+      - `STL_COMPILER=smalltalk` : `88-vathostile` échoue à chaque fois. Le tableau refusé par `new-too-big?` tient juste dans l'ancien tas, mais sans la place de la promotion d'une nursery, si bien que le conteneur meurt (« tas plein ») au lieu de recevoir l'erreur ordinaire. Ça dépend de la disposition du tas.
+      - `ST_GC_VERIFY=1 ST_GC_YOUNG=65536` (245 s) : `40-stswitch`, `99-vmworld-priority` et `99-vmworld-limits` échouent à chaque fois. Le parcours de vérification est retiré du temps virtuel (`CLOCK_HIDE`), mais pas des budgets d'instructions ni des tranches des conteneurs. `99-vmworld.st` n'a échoué qu'une fois, sous charge.
     - Non faits :
-      - tests macOS et aarch64 bloquants : il faut d'abord les voir passer sur GitHub ;
       - `taiki-e/install-action` pour cargo-fuzz : l'action n'a pas de binaire de cargo-fuzz, et `rust-cache` garde déjà `~/.cargo/bin`, donc `cargo install` ne recompile que pour une nouvelle version.
