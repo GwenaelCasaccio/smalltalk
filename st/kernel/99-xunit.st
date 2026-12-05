@@ -325,7 +325,8 @@ Object subclass: TestCase [
   stopProcessesCreatedSince: before [
     | leaked me |
     me := Processor activeProcess.
-    leaked := Process allProcesses reject: [:p | p == me or: [p isTerminated or: [before includes: p]]].
+    "le processus idle (priorité 0) est créé par l'ordonnanceur au premier besoin, parfois pendant un test"
+    leaked := Process allProcesses reject: [:p | p == me or: [p isTerminated or: [p priority = 0 or: [before includes: p]]]].
     leaked do: [:p | p terminate].
     leaked notEmpty ifTrue: [Transcript showCr: 'processus terminés après le test : ' , leaked size printString].
     ^leaked

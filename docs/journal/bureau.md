@@ -2,6 +2,24 @@
 
 Journal des travaux (historique, détails, mesures), tiré de l'ancien `AGENTS.md` ; les règles à garder en tête sont dans [`AGENTS.md`](../../AGENTS.md). Index : [README.md](README.md).
 
+## Assistant : conteneurs, capacités, réflexion, profileur (décembre 2026)
+
+Quatre pages dans `99-ztutorials5-system.st` (neuf exemples, thème « System » et « Tools ») :
+conteneurs (`VmWorld>>evaluate:` synchrone, globales séparées, `WorldError`, objets restés dans
+l'enfant par `root` et `FarRef`, `TutorialSession>>prepareWorld` tué à la fermeture), capacités
+(un vat léger ne nomme que sa vue : `LinkError` ; une `Capability` accordée puis révoquée dans un
+processus du vat : refusé, permis, refusé ; miroir en lecture seule), réflexion (`respondsTo:`,
+`perform:`, `compiledMethodAt:`, `implementorsOf:`, `instVarAt:`, `become:` — `thisContext`
+n'existe pas dans cette image, `Object>>instVarNamed:` non plus), profileur (`spyOn:`, `callsTo:`
+exacts). Catalogue : 40 pages, 79 exemples.
+
+**Défaut trouvé et corrigé** : le processus idle de l'ordonnanceur est créé au premier besoin ;
+créé pendant un test, il était terminé par `TestCase>>stopProcessesCreatedSince:` avec les
+processus du test, et la première attente suivante sans processus prêt finissait en « deadlock:
+no runnable process » (un conteneur utilisé dans un second test d'un même fichier, par exemple).
+`sched-reschedule!` recrée un idle terminé, et le nettoyage des tests ignore la priorité 0.
+Test : `tests/sunit/idleprocess.st` (conteneur dans deux tests successifs, idle terminé à la main).
+
 ## Assistant : tests, types, fichiers, shell, plans (décembre 2026)
 
 Cinq pages dans `99-ztutorials4-tools.st` (dix exemples) : tests (`TutorialStackTest`, classe d'exemple

@@ -238,10 +238,11 @@
                 (set! st-idle-proc p)
                 p)))))))
 
-; le processus actif ne peut plus tourner : passe au suivant (le processus idle s'il n'y a rien)
+; le processus actif ne peut plus tourner : passe au suivant (le processus idle s'il n'y a rien ;
+; recréé s'il a été terminé, par exemple par le nettoyage des processus d'un test)
 (define (sched-reschedule!)
   (let ((p (sched-pick)))
-    (if (and (= p 0) (= st-idle-proc 0)) (set! p (sched-idle-proc!)))
+    (if (and (= p 0) (or (= st-idle-proc 0) (= (proc-state st-idle-proc) 5))) (set! p (sched-idle-proc!)))
     (if (= p 0)
         (st-fail! "deadlock: no runnable process")
         (sched-switch! p))))

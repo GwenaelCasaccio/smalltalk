@@ -88,6 +88,10 @@ Never run file-system regression tests with the native `st` command.
 | Files | `Fs`, relative paths per process, `FileError` codes, `ls`/`mkdir`/`touch`/`find` |
 | Shell | Commands as objects, `==>` pipes, background blocks and clickable results |
 | Outlines | Building an outline, querying tasks, workflows, `dslString`, the Plans and Agenda applications |
+| Containers | `VmWorld` evaluation, copied values, `WorldError`, remote objects through `root` and `FarRef` |
+| Capabilities | Views of lightweight vats, granting and revoking a `Capability`, read-only mirrors |
+| Reflection | `respondsTo:`, `perform:`, methods and implementors, `instVarAt:`, `become:` |
+| Profiler | `Profiler spyOn:`, exact call counts, the Profile window and callgrind |
 | Collections | Choosing a type, the shared protocol, and a dedicated tutorial for every general-purpose collection below |
 | Objects | Instance state, methods and cascades with `TutorialCounter` |
 | Tools | Real Workspace/Browser/Inspector/Debugger and expected exceptions |
@@ -97,7 +101,7 @@ Never run file-system regression tests with the native `st` command.
 | Object database | Commit/read/close, rollback and process-local sessions |
 | Applications | Launch `TutorialNotes`, actions, shortcuts and application process ownership |
 
-These thirty-six pages contain seventy executable examples. Regression tests run each example
+These forty pages contain seventy-nine executable examples. Regression tests run each example
 **twice** in the same session, verify browse targets and check that vats stop and owned database
 directories disappear after cleanup. The modules reuse named instances on reruns.
 
@@ -146,6 +150,8 @@ save to ObjectDB or freeze the objects stored inside them.
 The numbers, exceptions, streams and processes pages are embedded from
 `st/kernel/99-ztutorials3-language.st`; testing, types, files, shell and outlines from
 `st/kernel/99-ztutorials4-tools.st` (with `TutorialStackTest`, whose tests always pass; it is abstract for discovery, so `test all`
-and the Recette application do not list it). The collection pages are embedded from `st/kernel/99-ztutorials2-collections.st`. The existing
+and the Recette application do not list it); containers, capabilities, reflection and profiler from
+`st/kernel/99-ztutorials5-system.st` (a container example prepares its own `VmWorld` with
+`session prepareWorld`, killed by Reset). The collection pages are embedded from `st/kernel/99-ztutorials2-collections.st`. The existing
 published-example test discovers them automatically; there is no separate copy of their sources
 in the test suite. Rebuild the native binary or web image after changing embedded tutorials.
