@@ -67,7 +67,8 @@ Object subclass: TutorialPage [
  Classe>>sélecteur ou Classe class>>sélecteur (Object>>#new), ou un message nommé après sa classe
  (Dictionary copy, Set collect:, s'il est compris) deviennent des liens cls:… / meta:…
  vers le navigateur. En début de phrase, un nom d'un seul mot (Set, Select) reste du texte, car il
- se lit plutôt comme un mot anglais ; le code entre ` et les liens écrits [texte](cible) restent tels quels."
+ se lit plutôt comme un mot anglais ; un nom qui suit # $ ' ou < (symbole, caractère, texte cité, type
+ générique) n'est pas lié ; le code entre ` et les liens écrits [texte](cible) restent tels quels."
 Object subclass: TutorialLinks [
   | names |
   TutorialLinks class >> new [ ^self basicNew setNames ]
@@ -109,7 +110,7 @@ Object subclass: TutorialLinks [
       (code not and: [c = $[ and: [(MarkdownViewer new linkEndIn: s at: i) > 0]]) ifTrue: [| j |
         j := MarkdownViewer new linkEndIn: s at: i.
         out nextPutAll: (s copyFrom: i to: j). i := j + 1] ifFalse: [
-      (code not and: [c isUppercase and: [i = 1 or: [((self isWordChar: (s at: i - 1)) or: ['#$' includes: (s at: i - 1)]) not]]])
+      (code not and: [c isUppercase and: [i = 1 or: [((self isWordChar: (s at: i - 1)) or: ['#$''<' includes: (s at: i - 1)]) not]]])
         ifTrue: [i := self linkWordIn: s at: i on: out]
         ifFalse: [out nextPut: c. i := i + 1]]]].
     ^out contents

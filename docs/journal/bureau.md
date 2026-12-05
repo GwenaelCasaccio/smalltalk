@@ -2,6 +2,21 @@
 
 Journal des travaux (historique, détails, mesures), tiré de l'ancien `AGENTS.md` ; les règles à garder en tête sont dans [`AGENTS.md`](../../AGENTS.md). Index : [README.md](README.md).
 
+## Assistant : tests, types, fichiers, shell, plans (décembre 2026)
+
+Cinq pages dans `99-ztutorials4-tools.st` (dix exemples) : tests (`TutorialStackTest`, classe d'exemple
+dont les trois tests passent toujours — abstraite pour la découverte (`isAbstract`, `buildTests`
+redéfini) : hors de `TestSuite all`, `test all` et la Recette, dont les goldens comptent les tests —, TestResult,
+rapport d'échec, `Is`), types (`TypeChecker checkSource:` sans charger, nil strict et
+rétrécissement, outils du bureau), fichiers (`Fs`, chemins relatifs au processus, `FileError code`,
+commandes `ls`/`mkdir`/`touch`/`find`), shell (`==>` aussi dans un Workspace, commandes en objets,
+blocs du bureau), plans (DSL, requêtes, workflow, `dslString`/`fromString:`, Plans et Agenda).
+`TutorialSession>>prepareDirectory` donne un répertoire neuf supprimé à la fermeture
+(`prepareDatabase` s'appuie dessus) ; le test des pages vérifie sa suppression. Les rapports des
+tests et du vérificateur sont en français : les assertions portent sur la structure.
+Liens du texte : un nom après `'`, `<`, `#` ou `$` n'est plus lié (type cité `'String'`, motif
+`'Stack*'`, générique). Catalogue : 36 pages, 70 exemples.
+
 ## Assistant : nombres, exceptions, streams, processus (décembre 2026)
 
 Quatre pages dans `99-ztutorials3-language.st` (neuf exemples) : nombres (entiers exacts, passage
