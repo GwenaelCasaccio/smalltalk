@@ -44,5 +44,7 @@ Crate `vm` (edition 2024), dépendances : `memmap2`, `libc`, pour le réseau TLS
       - `ST_GC_STEP=200 ST_GC_YOUNG=65536` : la suite passe (126 s).
       - `STL_COMPILER=smalltalk` : `88-vathostile` échoue à chaque fois. Le tableau refusé par `new-too-big?` tient juste dans l'ancien tas, mais sans la place de la promotion d'une nursery, si bien que le conteneur meurt (« tas plein ») au lieu de recevoir l'erreur ordinaire. Ça dépend de la disposition du tas.
       - `ST_GC_VERIFY=1 ST_GC_YOUNG=65536` (245 s) : `40-stswitch`, `99-vmworld-priority` et `99-vmworld-limits` échouent à chaque fois. Le parcours de vérification est retiré du temps virtuel (`CLOCK_HIDE`), mais pas des budgets d'instructions ni des tranches des conteneurs. `99-vmworld.st` n'a échoué qu'une fois, sous charge.
+    - **Corrections qui en découlent** (journal du GC) : la prim 41 échoue (erreur ordinaire) quand `gc-ensure!` n'obtient pas de bloc d'un seul tenant dans l'ancien tas, au lieu du tas plein fatal (`88-vathostile` sous `STL_COMPILER=smalltalk`) ; `CLOCK_HIDE` retire aussi la vérification des budgets, limites et parts des conteneurs (les trois programmes en échec sous `ST_GC_VERIFY`).
     - Non faits :
+      - `actionlint` : son téléchargement depuis cette session a été refusé ; à lancer à la main sur `.github/workflows/` ;
       - `taiki-e/install-action` pour cargo-fuzz : l'action n'a pas de binaire de cargo-fuzz, et `rust-cache` garde déjà `~/.cargo/bin`, donc `cargo install` ne recompile que pour une nouvelle version.

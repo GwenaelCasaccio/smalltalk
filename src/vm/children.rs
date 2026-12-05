@@ -302,7 +302,8 @@ impl Drop for Child {
 pub(crate) struct Tick {
     pub(crate) status: Status,
     pub(crate) active: bool,
-    /// Instructions faites pendant ce tick (la VM, et sa file déterministe si elle la sert).
+    /// Instructions faites pendant ce tick (la VM, et sa file déterministe si elle la sert), sans
+    /// celles que `fs::CLOCK_HIDE` retire (contrôles de mise au point) : c'est ce qu'on impute.
     pub(crate) executed: u64,
 }
 
@@ -580,7 +581,8 @@ impl Vm {
         child.link = Some(link.clone());
         child.deny_spawn = self.deny_spawn || words.contains(&"nospawn");
         child.deny_native = self.deny_native || words.contains(&"nonative");
-        let limit = budget.map(|b| child.instructions().saturating_add(b));
+        // limite d'instructions : comptée comme le temps virtuel, sans celles de CLOCK_HIDE
+        let limit = budget.map(|b| child.timed().saturating_add(b));
         let id = self.next_child;
         // son réveil (message, budget, arrêt) le remet dans sa file
         let (task, remote) = match kind {
@@ -1052,22 +1054,21 @@ impl Vm {
     /// tour de la file ensuite (`pool::det_round` : partage pondéré hiérarchique, temps virtuel
     /// de l'arbre). Les enfants du groupe de fils tournent dans ses fils.
     pub(crate) fn tick(&mut self, budget: u64) -> Result<Tick, VmError> {
-        let before = self.instructions();
         let before_t = self.timed();
         let status = self.own_slice(budget)?;
-        let own = self.instructions() - before;
         // garée en fin de tranche : elle attend, quoi qu'elle ait fait avant
         let mut active = status != Status::Parked;
-        let mut total = own;
+        // ce qui est imputé (partage pondéré) : sans les instructions retirées par CLOCK_HIDE
+        let mut total = self.timed().saturating_sub(before_t);
         if status != Status::Halted
             && self.det_root
             && let Some(dp) = self.det_pool.clone()
         {
             // temps de l'arbre : sans les instructions retirées du temps virtuel (CLOCK_HIDE)
             super::pool::det_add(&dp, self.timed().saturating_sub(before_t));
-            let (n, nt, a) = super::pool::det_round(&dp, budget);
+            let (_, nt, a) = super::pool::det_round(&dp, budget);
             active |= a;
-            total += n;
+            total += nt;
             if self.virtual_clock {
                 // son horloge compte ce que l'arbre a fait
                 self.foreign += nt;
