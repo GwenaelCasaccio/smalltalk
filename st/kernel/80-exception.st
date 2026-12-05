@@ -115,8 +115,11 @@ Object subclass: Exception [
   ]
   return [ ^self return: nil ]
   retry [ ^self return: RetryToken ]
+  "reprise d'une exception non reprenable : IllegalResumeAttempt, une erreur ordinaire signalée
+   depuis le gestionnaire (un gestionnaire englobant la rattrape ; sans gestionnaire : comme toute
+   erreur, fatale seulement dans le processus principal)"
   resume: aValue [
-    self isResumable ifFalse: [^self primError: 'Exception was not resumable'].
+    self isResumable ifFalse: [^IllegalResumeAttempt new exception: self; signal: 'Exception was not resumable'].
     handler basicAt: 3 put: false.
     self unwindTo: signalCtx value: aValue
   ]
@@ -191,6 +194,13 @@ Error subclass: BlockCannotReturn [
   isResumable [ ^true ]
 ]
 Error subclass: NotFound [ description [ ^'Object not found' ] ]
+"resume: sur une exception qui n'est pas reprenable ; exception = celle qu'on voulait reprendre"
+Error subclass: IllegalResumeAttempt [
+  | exception |
+  exception [ ^exception ]
+  exception: anException [ exception := anException ]
+  description [ ^'Exception was not resumable' ]
+]
 
 Error subclass: MessageNotUnderstood [
   | message receiver |

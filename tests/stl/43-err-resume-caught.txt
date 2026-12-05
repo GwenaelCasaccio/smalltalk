@@ -1,0 +1,6 @@
+(#IllegalResumeAttempt 'Exception was not resumable' #ZeroDivide )
+#IllegalResumeAttempt
+7
+0
+(#body #caught #ensure )
+42
