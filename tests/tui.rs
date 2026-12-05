@@ -1577,3 +1577,57 @@ fn an_idle_desktop_does_not_redraw_for_a_quiet_timer() {
         &out[out.len().saturating_sub(400)..]
     );
 }
+
+/// Application de sonde placée dans un vat léger (plan des applications en vats légers, étape 2) :
+/// `p` ajoute une ligne (dans un vat ? processus du vat ? lecture d'un fichier), `j` fait la lecture
+/// dans un calcul (ToolJob) ; genres accordés : `kinds`. Rend l'écran et la sortie brute.
+fn vat_app_screen(kinds: &str) -> (String, String) {
+    let setup = Step::Load(format!(
+        "Application subclass: VatProbeApp [
+           | out |
+           LastVat := nil. LastCap := nil.
+           VatProbeApp class >> appName [ ^'Ksonde' ]
+           VatProbeApp class >> vatKinds [ ^{kinds} ]
+           VatProbeApp class >> lastVat [ ^LastVat ]
+           VatProbeApp class >> lastCap [ ^LastCap ]
+           VatProbeApp class >> defineActions: a [
+             super defineActions: a.
+             a name: #probe label: 'Sonder' do: [:app | app probe].
+             a name: #job label: 'Calcul' do: [:app | app job] ]
+           VatProbeApp class >> defineKeys: k [ super defineKeys: k. k bind: 'p' to: #probe. k bind: 'j' to: #job ]
+           start [ super start. LastVat := self appVat. LastCap := self appCapability.
+             out := TextView new. out text: 'sonde'. self open: out title: 'Sonde' ]
+           add: aString [ out text: out text , ' ' , aString ]
+           read [ ^[Fs read: '/sonde.txt'] on: Error do: [:e | 'refus'] ]
+           probe [ self add: 'P' , {{self isInVat. Processor activeProcess vat notNil. self read}} printString ]
+           job [ ToolJob run: [self read] in: desktop then: [:r | self add: 'J' , r] ]
+         ]
+         Eval [ Application register: VatProbeApp. VatProbeApp placement: #vat. Fs write: '/sonde.txt' with: 'lu' ]"
+    ));
+    let check = st_eval(
+        "Eval [ ('VATDEAD ' , VatProbeApp lastVat isDead printString , ' ' , (VatProbeApp lastCap ifNil: [true] ifNotNil: [:c | c isRevoked]) printString) displayNl ]",
+    );
+    let mut now = tool('K');
+    now.extend(typed("pj"));
+    let mut vm = make_vm(&[setup, Step::Gui, check], now, 90, 24);
+    vm.feed_keys_at(20_000_000, [ctrl('q')]);
+    vm.run().unwrap_or_else(|e| panic!("{e}: {}", String::from_utf8_lossy(&vm.text())));
+    let out = String::from_utf8_lossy(&vm.text()).into_owned();
+    let mut t = Term::new(90, 24);
+    t.feed(&vm.text());
+    (show(&t.last_alt.unwrap()), out)
+}
+
+#[test]
+fn an_application_placed_in_a_vat() {
+    // sans genre accordé : son processus et ses calculs sont dans le vat, les fichiers refusés ; le
+    // vat est arrêté quand le bureau quitte
+    let (s, out) = vat_app_screen("#()");
+    assert!(s.contains("P(true true 'refus' )") && s.contains("Jrefus"), "{s}");
+    assert!(out.contains("VATDEAD true true"), "{out:?}");
+    // appels système accordés : la lecture passe, dans la file comme dans un calcul ; capacité
+    // révoquée à la fin
+    let (s, out) = vat_app_screen("#(#system)");
+    assert!(s.contains("P(true true 'lu' )") && s.contains("Jlu"), "{s}");
+    assert!(out.contains("VATDEAD true true"), "{out:?}");
+}

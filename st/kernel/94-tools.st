@@ -125,7 +125,9 @@ Object subclass: ToolJob [
     | done |
     desktop := aDesktop. onDone := doneBlock. finished := false. detached := false.
     done := Semaphore new.
-    process := [result := aBlock value. self finishedSignaling: done] newProcess.
+    "les droits de l'application qui le lance (placée dans un vat : son processus n'a pas le grant: de
+     la file)"
+    process := [result := Application granted: aBlock. self finishedSignaling: done] newProcess.
     process priority: Processor userSchedulingPriority.
     process name: 'calcul'.
     process resume.

@@ -18,6 +18,14 @@ String extend [
   ]
 ]
 
+"dernière minute formatée par Integer>>epochString (une variable de classe, pas une globale de
+ Smalltalk : une application dans un vat n'écrit pas les globales du système)"
+Object subclass: EpochStringCache [
+  Last := nil.
+  EpochStringCache class >> last [ ^Last ]
+  EpochStringCache class >> last: anArray [ Last := anArray ]
+]
+
 Integer extend [
   "taille lisible : 1.5K, 3.0M..."
   humanSize [
@@ -34,10 +42,10 @@ Integer extend [
   epochString [
     | minute r c |
     minute := self // 60.
-    c := Smalltalk at: #EpochStringCache ifAbsent: [nil].
+    c := EpochStringCache last.
     (c notNil and: [(c at: 1) = minute]) ifTrue: [^c at: 2].
     r := self epochStringUncached.
-    Smalltalk at: #EpochStringCache put: {minute. r}.
+    EpochStringCache last: {minute. r}.
     ^r
   ]
   epochStringUncached [

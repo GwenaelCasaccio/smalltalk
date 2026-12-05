@@ -18,6 +18,7 @@ Sommaire :
 - [Minuteries et notifications](#minuteries-et-notifications)
 - [Styles](#styles)
 - [Calculs longs](#calculs-longs)
+- [Dans un vat léger](#dans-un-vat-léger)
 - [Tester une application](#tester-une-application)
 - [Pièges](#pièges)
 
@@ -237,6 +238,28 @@ Les touches tapées d'avance restent dans l'ordre : tant que l'application occup
 fenêtre qu'elle ouvre comprise), les suivantes l'attendent, puis vont à la fenêtre alors active.
 Seuls les gestes du bureau (ses raccourcis, la barre du haut, les cadres, une autre fenêtre)
 passent devant une application qui ne répond plus.
+
+## Dans un vat léger
+
+Une application peut tourner dans un **vat léger** à elle (voir [vats](vats.md)) : son processus, et
+tout processus qu'elle crée, en font partie.
+
+```smalltalk
+Notes placement: #vat.                 "#host par défaut ; Application placement: #vat pour toutes"
+Notes class >> vatKinds [ ^#(#system) ]   "genres de capacité accordés (Capability kindNames)"
+```
+
+- les primitives d'autorité lui sont refusées (fichiers, réseau, globales du système, compilation,
+  tout le tas…), sauf les genres de `vatKinds`, accordés à chaque bloc de sa file et aux calculs
+  qu'elle lance par `ToolJob` (`Application granted: [ … ]` pour un processus à elle) ;
+- quotas du vat : `vatMaxProcesses` (100), `vatMaxMemory` (nil : sans limite) ;
+- quand elle se termine, son vat est arrêté (avec les processus qu'elle a créés) et sa capacité
+  révoquée ; une erreur non rattrapée d'un de ses processus va dans la barre d'état ;
+- son code reste du code de l'hôte : le vat borne ses erreurs, pas une malveillance (le code non
+  fiable se compile pour un vat) ;
+- ne pas ranger de cache dans `Smalltalk` (`Smalltalk at: #X put:` y est refusé) : une variable
+  de classe ;
+- `Vat denialsDuring: [ … ]` dit ce qui lui est refusé.
 
 ## Tester une application
 

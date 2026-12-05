@@ -29,6 +29,8 @@ MouseEvent extend [
 Object subclass: Theme [
   | normal selected selectedFocus border borderFocus title titleFocus status menu menuSelected error dim accent syntax syntaxAttrs |
   Current := nil.
+  "styles par thème (92-wlayout.st : styleTable)"
+  StyleTable := nil.
   Theme class >> current [ Current isNil ifTrue: [Current := self basicNew setDefault]. ^Current ]
   Theme class >> current: aTheme [ Current := aTheme ]
   setDefault [

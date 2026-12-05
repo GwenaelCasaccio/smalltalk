@@ -510,6 +510,17 @@ View subclass: Desktop [
   UnresponsiveMicros := 3000000.
   "journal des événements (mise au point) : nil, ou une collection où noter #(genre événement fenêtre)"
   InputLog := nil.
+  "réveil du compositeur (attente de l'entrée du terminal) depuis le processus d'une application, même
+   placée dans un vat léger (le réveil y est refusé) : une capacité du seul genre #terminal, gardée
+   ici et servie seulement pour ce réveil"
+  WakeCapability := nil.
+  Desktop class >> initWakeCapability [
+    (WakeCapability isNil and: [Capability system notNil]) ifTrue: [WakeCapability := Capability system attenuateTo: #terminal]
+  ]
+  Desktop class >> wakeCompositor [
+    WakeCapability isNil ifTrue: [^Terminal wakeUp].
+    WakeCapability grant: [Terminal wakeUp]
+  ]
   Desktop class >> inputLog: aCollection [ InputLog := aCollection ]
   Desktop class >> inputLog [ ^InputLog ]
   Desktop class >> unresponsiveMicros [ ^UnresponsiveMicros ]
@@ -678,7 +689,7 @@ View subclass: Desktop [
   deferUI: aBlock [
     uiProcess isNil ifTrue: [^aBlock value].
     deferred nextPut: aBlock.
-    Terminal wakeUp
+    Desktop wakeCompositor
   ]
   "exécute aBlock dans le compositeur et renvoie sa valeur (directement si on y est déjà)"
   syncUI: aBlock [
@@ -707,7 +718,7 @@ View subclass: Desktop [
   "une application a redessiné ses fenêtres : recomposer l'écran"
   noteRendered [
     InputLog isNil ifFalse: [InputLog add: {#rendered. Delay clock. damage}].
-    damage isNil ifTrue: [damage := #composite]. Terminal wakeUp ]
+    damage isNil ifTrue: [damage := #composite]. Desktop wakeCompositor ]
   "exécute une action pour sa cible (dans le processus de l'application cible s'il y en a un) ;
    vrai si elle est active"
   run: anAction for: aTarget [
@@ -1601,3 +1612,5 @@ Alt-R : tourner la découpe (pavage)   clic droit : menu contextuel'
         Smalltalk interruptKey: key]
   ]
 ]
+
+Eval [ Desktop initWakeCapability ]

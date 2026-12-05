@@ -1,24 +1,16 @@
 Agenda — FileError : : Not supported
     prim 134 ×3  Fs class>>primSys:a:b:
-Assistant — Error : bad key
-    prim 80 ×1  SystemDictionary>>at:put:
-    prim 82 ×1  SystemDictionary>>includesKey:
+Assistant — ok
     prim 134 ×2  Fs class>>primSys:a:b:
 Conteneurs — ok
 Discussion — ok
     prim 134 ×3  Fs class>>primSys:a:b:
 Editeur de texte — ok
-Forum (serveur de discussion) — Error : bad key
-    prim 80 ×1  SystemDictionary>>at:put:
-    prim 82 ×1  SystemDictionary>>includesKey:
-    prim 134 ×3  Fs class>>primSys:a:b:
-Galerie des composants — Error : bad key
-    prim 80 ×1  SystemDictionary>>at:put:
-    prim 82 ×1  SystemDictionary>>includesKey:
+Forum (serveur de discussion) — FileError : : Not supported
+    prim 134 ×7  Fs class>>primSys:a:b:
+Galerie des composants — ok
     prim 148 ×1  SystemDictionary>>primAllClasses
-Historique des évaluations — Error : bad key
-    prim 80 ×1  SystemDictionary>>at:put:
-    prim 82 ×1  SystemDictionary>>includesKey:
+Historique des évaluations — ok
 Lisp (runtime) — LispError : Lisp metadata unavailable
     prim 245 ×1  LispEnvironment class>>primQuery:with:
 Mise au point Lisp — ok
@@ -28,9 +20,8 @@ Objets (base) — FileError : : Not supported
     prim 134 ×1  Fs class>>primSys:a:b:
 Plans — FileError : : Not supported
     prim 134 ×3  Fs class>>primSys:a:b:
-Recette (tests) — Error : bad key
-    prim 80 ×1  SystemDictionary>>at:put:
-    prim 82 ×1  SystemDictionary>>includesKey:
+Recette (tests) — ok
+    prim 148 ×1  SystemDictionary>>primAllClasses
 Shell — ok
     prim 134 ×1  Fs class>>primSys:a:b:
 Transcript — ok

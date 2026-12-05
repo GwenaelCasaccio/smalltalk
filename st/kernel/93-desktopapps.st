@@ -42,8 +42,9 @@ Object subclass: AppDescriptor [
 ]
 
 Object subclass: Application [
-  | desktop windows state cachedKeymap cachedActions process inbox busySince renderPending queued renderWanted |
+  | desktop windows state cachedKeymap cachedActions process inbox busySince renderPending queued renderWanted appVat appCapability |
   Registry := nil.
+  Placements := nil.
   ClassActions := nil.
   MenuBars := nil.
   "--- côté classe : description, registre"
@@ -51,6 +52,40 @@ Object subclass: Application [
   Application class >> appDescription [ ^'' ]
   Application class >> appCategory [ ^'Outils' ]
   Application class >> appInitial [ ^nil ]
+  "--- placement (plan des applications en vats légers, étape 2) : #host (par défaut), ou #vat : le
+   processus de l'application appartient à un vat léger à elle — primitives d'autorité refusées
+   (fichiers, réseau, globales, compilation…) sauf les genres de vatKinds, accordés à chaque bloc de
+   sa file et à ses calculs (ToolJob) ; quotas du vat ; le vat (et tout processus qu'elle a créé)
+   s'arrête avec elle. Le code de l'application reste du code de l'hôte : le vat borne ses erreurs,
+   pas une malveillance (le code non fiable se compile pour un vat). Réglé par classe, hérité ;
+   Application placement: #vat règle le défaut de toutes."
+  Application class >> placement [
+    | p |
+    p := (Placements ifNil: [Placements := IdentityDictionary new]) at: self name ifAbsent: [nil].
+    p isNil ifFalse: [^p].
+    ^self == Application ifTrue: [self defaultPlacement] ifFalse: [self superclass placement]
+  ]
+  Application class >> placement: aSymbol [
+    (#(#host #vat nil) includes: aSymbol) ifFalse: [^self error: 'placement: #host or #vat'].
+    Placements isNil ifTrue: [Placements := IdentityDictionary new].
+    aSymbol isNil ifTrue: [^Placements removeKey: self name ifAbsent: [nil]].
+    Placements at: self name put: aSymbol
+  ]
+  Application class >> defaultPlacement [ ^#host ]
+  "genres de capacité (Capability kindNames) accordés en bloc à l'application placée dans un vat"
+  Application class >> vatKinds [ ^#() ]
+  "quotas du vat d'une application : processus vivants qu'elle a créés, mémoire qu'elle retient seule
+   (octets, nil : sans limite)"
+  Application class >> vatMaxProcesses [ ^100 ]
+  Application class >> vatMaxMemory [ ^nil ]
+  "aBlock évalué avec les droits de l'application du processus courant (placée dans un vat), tel quel
+   sinon : un calcul lancé par l'application (nouveau processus) ne voit pas le grant: de sa file"
+  Application class >> granted: aBlock [
+    | app |
+    app := self current.
+    (app notNil and: [app appCapability notNil]) ifTrue: [^app appCapability grant: aBlock].
+    ^aBlock value
+  ]
   "une seule instance par bureau : la relancer ramène l'existante au premier plan"
   Application class >> isSingleInstance [ ^false ]
   "classe abstraite (pas dans le registre)"
@@ -154,12 +189,29 @@ Object subclass: Application [
     Desktop inputLog isNil ifFalse: [Desktop inputLog add: {#start. self appName. Delay clock}].
     inbox := SharedQueue new.
     queued := 0.
-    process := [self appLoop] newProcess.
+    process := self newAppProcess: [self appLoop].
     process priority: Processor userInterruptPriority.
     process environment at: #interface put: true; at: #application put: self.
     process name: self appName.
     process resume
   ]
+  "processus de l'application : dans un vat léger à elle si elle y est placée (appelé par le
+   compositeur, dans l'hôte)"
+  newAppProcess: aBlock [
+    | kinds |
+    self class placement == #vat ifFalse: [^aBlock newProcess].
+    appVat := Vat light: self class appName.
+    appVat maxProcesses: self class vatMaxProcesses.
+    self class vatMaxMemory isNil ifFalse: [appVat maxMemory: self class vatMaxMemory].
+    "erreur non rattrapée d'un processus qu'elle a créé : barre d'état"
+    appVat onError: [:e | desktop isNil ifFalse: [desktop message: self appName , ' : ' , e messageText]].
+    kinds := self class vatKinds.
+    appCapability := kinds isEmpty ifTrue: [nil] ifFalse: [Capability system attenuateTo: kinds].
+    ^appVat newProcess: aBlock
+  ]
+  appVat [ ^appVat ]
+  appCapability [ ^appCapability ]
+  isInVat [ ^appVat notNil ]
   "ne répond pas : occupée depuis Desktop unresponsiveMicros"
   isUnresponsive [ ^self isBusy and: [self busyMicros >= Desktop unresponsiveMicros] ]
   "interrompt le bloc en cours (UserInterrupt dans son processus : le bloc est abandonné)"
@@ -174,10 +226,19 @@ Object subclass: Application [
     (p notNil and: [p priority > Processor userSchedulingPriority]) ifTrue: [p priority: Processor userSchedulingPriority]
   ]
   stopProcess [
-    | p |
+    | p v |
     p := process.
     process := nil.
-    (p notNil and: [p ~~ Processor activeProcess]) ifTrue: [p terminate]
+    (p notNil and: [p ~~ Processor activeProcess]) ifTrue: [p terminate].
+    "son vat : arrêté par l'hôte (le compositeur), avec les processus qu'elle a créés ; sa capacité
+     révoquée (un calcul détaché n'en a plus)"
+    v := appVat.
+    appVat := nil.
+    appCapability isNil ifFalse: [appCapability revoke. appCapability := nil].
+    v isNil ifFalse: [
+      (Processor activeProcess vat isNil or: [desktop isNil])
+        ifTrue: [v stop]
+        ifFalse: [desktop deferUI: [v stop]]]
   ]
   appLoop [
     | me |
@@ -188,6 +249,11 @@ Object subclass: Application [
   ]
   "élément de la file : un bloc (post:) ou un bloc discret (postQuiet:)"
   runItem: anItem [
+    "placée dans un vat : chaque bloc avec les genres de vatKinds"
+    appCapability isNil ifFalse: [^appCapability grant: [self runItemNow: anItem]].
+    ^self runItemNow: anItem
+  ]
+  runItemNow: anItem [
     (anItem isKindOf: AppQuietPost) ifTrue: [^self runPosted: anItem block quiet: true].
     ^self runPosted: anItem quiet: false
   ]

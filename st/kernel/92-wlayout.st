@@ -186,7 +186,9 @@ Theme class extend [
   "styles par thème (le thème est créé sans eux par setDefault : table à part)"
   stylesOf: aTheme [ ^(self styleTable) at: aTheme ifAbsent: [nil] ]
   styles: d of: aTheme [ self styleTable at: aTheme put: d ]
-  styleTable [ ^Smalltalk at: #ThemeStyleTable ifAbsent: [Smalltalk at: #ThemeStyleTable put: IdentityDictionary new] ]
+  "(variable de classe, pas une globale de Smalltalk : une application dans un vat n'écrit pas les
+   globales du système)"
+  styleTable [ StyleTable isNil ifTrue: [StyleTable := IdentityDictionary new]. ^StyleTable ]
 ]
 
 View extend [
