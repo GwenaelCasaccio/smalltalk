@@ -10,6 +10,14 @@ updates:
       # rustls, ring, rcgen et leurs dépendances évoluent ensemble
       tls:
         patterns: ["rustls*", "ring", "rcgen", "webpki*", "time*"]
+      # les crates cranelift-* doivent garder la même version (une seule PR pour toutes)
+      cranelift:
+        patterns: ["cranelift*", "regalloc2", "wasmtime*"]
+    ignore:
+      # 0.131 = dernière version de Cranelift pour Rust 1.92 (rust-version du Cargo.toml) : une
+      # version 0.x suivante est un changement majeur ; la monter à la main avec rust-version
+      - dependency-name: "cranelift*"
+        update-types: ["version-update:semver-major", "version-update:semver-minor"]
   - package-ecosystem: github-actions
     directory: /
     schedule:

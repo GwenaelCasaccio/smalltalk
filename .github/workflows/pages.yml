@@ -15,8 +15,12 @@ on:
 
 permissions:
   contents: read
-  pages: write
-  id-token: write
+
+env:
+  # Toolchain fixée (la même dans tous les workflows) : une nouvelle stable
+  # (lints de clippy) ne casse pas la CI sans changement du dépôt ; le workflow « Variantes »
+  # essaie chaque semaine la dernière stable. À monter à la main, ensemble dans tous les workflows.
+  RUST_TOOLCHAIN: "1.100"
 
 concurrency:
   group: pages
@@ -27,12 +31,13 @@ jobs:
     name: Page web (wasm)
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v7
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: dtolnay/rust-toolchain@df2a88e9fe4098bad09cb42c3dec7187f15861fc # master
         with:
+          toolchain: ${{ env.RUST_TOOLCHAIN }}
           targets: wasm32-wasip1
-      - uses: Swatinem/rust-cache@v2
-      - uses: actions/setup-node@v6
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
         with:
           node-version: 24
       - name: build
@@ -43,7 +48,7 @@ jobs:
         run: |
           mkdir -p site
           cp web/www/*.html web/www/*.js web/www/vm_web.wasm web/www/st.img.gz site/
-      - uses: actions/upload-pages-artifact@v5
+      - uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5
         with:
           path: site
 
@@ -51,9 +56,12 @@ jobs:
     name: Déploiement
     needs: build
     runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
     steps:
       - id: deployment
-        uses: actions/deploy-pages@v5
+        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5
