@@ -17,7 +17,7 @@ false
 (#refused 'VpEvil>>a: #instVarAt: is not imported by the publisher' )
 (#refused 'VpEvil>>a: #subclass: is not imported by the publisher' )
 (#refused 'VpEvil>>a: primitive pragma' )
-(#refused 'VpEvil>>a: undefined variable thisContext' )
+(#refused 'VpEvil>>a: thisContext' )
 (#refused 'VpEvil>>a: assigns the global Object' )
 (#refused 'VpEvil K: Smalltalk is outside the publisher's view' )
 (#refused 'VpEvil: superclass 'Logger' is outside the publisher's view' )

@@ -19,8 +19,8 @@ conteneurs (`VmWorld>>evaluate:` synchrone, globales séparées, `WorldError`, o
 l'enfant par `root` et `FarRef`, `TutorialSession>>prepareWorld` tué à la fermeture), capacités
 (un vat léger ne nomme que sa vue : `LinkError` ; une `Capability` accordée puis révoquée dans un
 processus du vat : refusé, permis, refusé ; miroir en lecture seule), réflexion (`respondsTo:`,
-`perform:`, `compiledMethodAt:`, `implementorsOf:`, `instVarAt:`, `become:` — `thisContext`
-n'existe pas dans cette image, `Object>>instVarNamed:` non plus), profileur (`spyOn:`, `callsTo:`
+`perform:`, `compiledMethodAt:`, `implementorsOf:`, `instVarAt:`, `become:` ; `thisContext` et
+`instVarNamed:`, absents alors, ont été ajoutés ensuite : voir `compilateur.md` et `smalltalk.md`), profileur (`spyOn:`, `callsTo:`
 exacts). Catalogue : 40 pages, 79 exemples.
 
 **Défaut trouvé et corrigé** : le processus idle de l'ordonnanceur est créé au premier besoin ;
@@ -51,7 +51,7 @@ Quatre pages dans `99-ztutorials3-language.st` (neuf exemples) : nombres (entier
 aux grands entiers, fractions réduites, flottants et tolérance, généralité, `//` `\\` `rem:`,
 `rounded` loin de zéro), exceptions (le gestionnaire passe avant le déroulement des `ensure:`,
 `resume:` d'un Warning, `retry`, `pass`, choix des classes, `^` dans un bloc), streams (WriteStream,
-`do:separatedBy:`, ReadStream minimal — ni `upTo:` ni `next:`, d'où `peek`/`skip:` —,
+`do:separatedBy:`, ReadStream — complété ensuite de `upTo:`, `next:`, `skipTo:`… —,
 `printString`/`displayString`/`printOn:`), processus (priorités strictes, ordre rendu déterministe
 par `forkAt:` plus bas, Semaphore, SharedQueue, vats plutôt que verrous). Chaque comportement décrit
 a été relevé sur l'image. Relevé : `resume:` sur une exception non reprenable appelait `primError:`

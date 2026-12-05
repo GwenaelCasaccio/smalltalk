@@ -94,15 +94,12 @@ out nextPutAll: '' = ''; print: 50; nextPut: $!.
 out contents'
     check: [:value :session | value = '9, 16, 25 = 50!'].
   example browse: Stream selector: #print:.
-  other := TutorialExample id: #streamRead title: 'Read until a separator with peek and skip:'
-    source: '| in key |
-in := ReadStream on: ''key=value''.
-key := WriteStream on: String new.
-[in atEnd or: [in peek = $=]] whileFalse: [key nextPut: in next].
-in skip: 1.
-{key contents. in upToEnd. in atEnd. in next}'
-    check: [:value :session | value = {'key'. 'value'. true. nil}].
-  other browse: ReadStream selector: #peek.
+  other := TutorialExample id: #streamRead title: 'Read fields with upTo:, peek and next:'
+    source: '| in |
+in := ''key=value;next'' readStream.
+{in upTo: $=. in peek. in next: 5. in skipTo: $;. in upToEnd. in atEnd. in next}'
+    check: [:value :session | value = {'key'. $v. 'value'. true. 'next'. true. nil}].
+  other browse: ReadStream selector: #upTo:.
   third := TutorialExample id: #streamPrint title: 'printString for programmers, displayString for people'
     source: '{''abc'' printString. ''abc'' displayString.
  #sym printString. #sym displayString.
@@ -114,12 +111,13 @@ in skip: 1.
 Prefer it to repeated , concatenation in a loop, which copies the whole string every time.
 nextPutAll: writes a string, nextPut: one character, print: the printString of any object and
 display: its displayString; space, tab and nl add separators. do:separatedBy: on a collection
-writes separators only between elements.
+writes separators only between elements. String streamContents: [:s | ...] creates the stream
+and answers its contents in one expression.
 
-A ReadStream walks over a collection: next answers the following element (nil at the end), peek
-looks at it without moving, atEnd tells whether anything remains, skip: moves forward and
-upToEnd answers the rest. The ReadStream of this image is deliberately small: there is no upTo:
-or next:, so the second example reads up to a separator with peek.
+A ReadStream walks over a collection; readStream creates one. next answers the following element
+(nil at the end), next: the following ones, peek looks without moving, upTo: answers everything
+before a separator and passes it, skipTo: passes it, peekFor: passes an expected element,
+atEnd tells whether anything remains, position and position: move, upToEnd answers the rest.
 
 printString shows an object as a programmer would write it, quotes and # included; displayString
 is meant for people. Both are built by printOn: aStream. To make your own objects readable in the

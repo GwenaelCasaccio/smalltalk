@@ -257,6 +257,11 @@ StBytecodes subclass: StCompiler [
     aSymbol == #true ifTrue: [^self emit: PushTrue].
     aSymbol == #false ifTrue: [^self emit: PushFalse].
     aSymbol == #super ifTrue: [self fail: 'super must be a message receiver'. ^self emit: PushNil].
+    "thisContext : le contexte actif, rendu par la primitive 125 (nil primContext)"
+    "pas pour le code d'un vat (table de symboles ou vue) : la chaîne des expéditeurs mènerait aux
+     cadres de l'hôte ; le nom y est résolu comme une variable (not in the view)"
+    (aSymbol == #thisContext and: [syms isNil and: [view isNil]])
+      ifTrue: [self emit: PushNil. ^self emitSend: #primContext argc: 0 sup: false].
     b isNil ifFalse: [
       (b at: 2) == frame ifTrue: [^self emit: PushTemp x: (b at: 3)].
       ^self emit: PushOuter x: (self frameDepth: (b at: 2)) y: (b at: 3)].
@@ -268,7 +273,7 @@ StBytecodes subclass: StCompiler [
   genStore: aSymbol [
     | b i |
     b := self findBind: aSymbol.
-    (#(#self #super #nil #true #false) includes: aSymbol) ifTrue: [^self fail: 'cannot assign to a pseudo-variable'].
+    (#(#self #super #nil #true #false #thisContext) includes: aSymbol) ifTrue: [^self fail: 'cannot assign to a pseudo-variable'].
     b isNil ifFalse: [
       (b at: 2) == frame ifTrue: [^self emit: StoreTemp x: (b at: 3)].
       ^self emit: StoreOuter x: (self frameDepth: (b at: 2)) y: (b at: 3)].

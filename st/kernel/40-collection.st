@@ -206,6 +206,8 @@ Array extend [
 Interval extend [
   "un intervalle est immuable : at:put: (donc atAllPut:, sort:, primReplaceFrom:…) refusé"
   at: i put: v [ ^self shouldNotImplement ]
+  "les copies d'un intervalle (copyFrom:to:, reverse, ,) sont des Array"
+  copyEmpty: n [ ^Array new: n ]
   collect: aBlock [
     | r |
     r := OrderedCollection new.

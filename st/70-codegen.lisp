@@ -138,6 +138,10 @@
       ((= name s-true) (emit! op-push-true 0 0))
       ((= name s-false) (emit! op-push-false 0 0))
       ((= name s-super) (cg-fail! "super must be a message receiver") (emit! op-push-nil 0 0))
+      ; thisContext : le contexte actif, rendu par la primitive 125 (`nil primContext`) ; pas pour le
+      ; code d'un vat (table de symboles ou vue) : la chaîne des expéditeurs mènerait aux cadres de
+      ; l'hôte ; le nom y est résolu comme une variable (« not in the view »)
+      ((and (= name s-thisctx) (= cg-syms 0) (= cg-view 0)) (emit! op-push-nil 0 0) (emit-send! "primContext" 0 0))
       (b (if (= (bind-frame b) cg-frame)
              (emit! op-push-temp (bind-idx b) 0)
              (emit! op-push-outer (frame-depth (bind-frame b)) (bind-idx b))))
@@ -238,7 +242,7 @@
 (define (gen-store! name)
   (let ((b (find-bind name)))
     (cond
-      ((or (= name s-self) (= name s-super) (= name s-nil) (= name s-true) (= name s-false))
+      ((or (= name s-self) (= name s-super) (= name s-nil) (= name s-true) (= name s-false) (= name s-thisctx))
        (cg-fail! "cannot assign to a pseudo-variable"))
       (b (if (= (bind-frame b) cg-frame)
              (emit! op-store-temp (bind-idx b) 0)

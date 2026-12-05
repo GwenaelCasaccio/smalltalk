@@ -2,6 +2,17 @@
 
 Journal des travaux (historique, détails, mesures), tiré de l'ancien `AGENTS.md` ; les règles à garder en tête sont dans [`AGENTS.md`](../../AGENTS.md). Index : [README.md](README.md).
 
+## Streams, Interval, instVarNamed: (décembre 2026)
+
+`ReadStream` : `next:`, `upTo:`, `skipTo:`, `peekFor:`, `position`/`position:` (bornés), `collection` ;
+`SequenceableCollection>>readStream` ; `String streamContents:` / `new:streamContents:` (sur
+`ArrayedCollection class`). `WriteStream on:` une collection qui n'est pas une chaîne écrit dans un
+Array (avant : toujours une String, `nextPut:` d'un entier échouait) ; le chemin des chaînes est
+inchangé. `Interval>>copyEmpty:` rend un Array : `copyFrom:to:`, `,` et `upToEnd` sur un intervalle
+échouaient (`at:put:` refusé). `Object>>instVarNamed:` / `instVarNamed:put:` par
+`allInstVarNames` (NotFound pour un nom inconnu). Tout en Smalltalk, sans primitive. Test
+`tests/stl/60-stream-protocol.st`.
+
 ## Reprise refusée : IllegalResumeAttempt (décembre 2026)
 
 `Exception>>resume:` sur une exception non reprenable (toute `Error` sauf les reprenables :
