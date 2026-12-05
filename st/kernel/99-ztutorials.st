@@ -41,6 +41,13 @@ TutorialSession extend [
     self onClose: [(Fs exists: path) ifTrue: [rm tree: path]].
     self at: #directory put: path
   ]
+  "un conteneur (VM à part) propre à la session, tué à la fermeture"
+  prepareWorld [
+    | world |
+    world := VmWorld new.
+    self onClose: [world kill].
+    self at: #world put: world
+  ]
   prepareDatabase [ self prepareDirectory. self at: #databasePath put: (self at: #directory) ]
 ]
 
