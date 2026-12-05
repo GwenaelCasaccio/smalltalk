@@ -2,6 +2,16 @@
 
 Journal des travaux (historique, détails, mesures), tiré de l'ancien `AGENTS.md` ; les règles à garder en tête sont dans [`AGENTS.md`](../../AGENTS.md). Index : [README.md](README.md).
 
+## Assistant : aide contextuelle et ordre de lecture (décembre 2026)
+
+Maj-F1 : `TutorialAssistant class>>pageIdFor:` cherche la classe de l'application active, puis ses
+superclasses, dans `contextPages` (22 outils → leur page ; `TutorialWorkspace` hérite de
+Workspace) ; avant : seuls l'outil des vats, la base et le Browser avaient une page. Le sommaire et
+la recherche sont rangés par thème (`topicOrder`), dans l'ordre d'enregistrement à thème égal (les
+pages du langage ne viennent plus après les dix-huit pages des collections) ; chaque page finit
+par « Page suivante : » (lien `page:`), la dernière n'en a pas. Test SUnit `assistant`
+(correspondances, classes et pages de la table existantes, ordre, lien suivant).
+
 ## Assistant : conteneurs, capacités, réflexion, profileur (décembre 2026)
 
 Quatre pages dans `99-ztutorials5-system.st` (neuf exemples, thème « System » et « Tools ») :

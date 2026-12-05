@@ -114,7 +114,7 @@ Application subclass: TutorialAssistant [
   ]
   filterPages [
     | found |
-    found := TutorialLibrary search: search text.
+    found := ((self class orderedPages: (TutorialLibrary search: search text)) collect: [:e | e at: 3]) asArray.
     onlyFavorites ifTrue: [found := found select: [:page | learning favorites includes: page id]].
     pageList items: found.
     pageList selectSilently: (found asArray indexOf: selectedPage).
@@ -148,6 +148,9 @@ Application subclass: TutorialAssistant [
         separatedBy: [out nextPutAll: ' · '].
       out nl].
     aPage examples do: [:example | self writeExample: example on: out].
+    (self class nextPageAfter: aPage) ifNotNil: [:next |
+      out nl; nextPutAll: '---'; nl; nl; nextPutAll: '*'; nextPutAll: (I18n text: #'assistant.next'); nextPutAll: '* [';
+        nextPutAll: next title; nextPutAll: '](page:'; nextPutAll: next id asString; nextPutAll: ')'; nl].
     ^out contents
   ]
   writeExample: example on: out [
@@ -313,16 +316,48 @@ Platform extend [
   ]
 ]
 
-Desktop extend [
-  showTutorials [
-    | context page |
-    context := self activeApplication.
-    page := context isNil ifTrue: [#welcome] ifFalse: [
-      context class == VatTool ifTrue: [#vats] ifFalse: [
-      context class == DbTool ifTrue: [#database] ifFalse: [
-      context class == Browser ifTrue: [#tools] ifFalse: [#welcome]]]].
-    self showTutorialPage: ((TutorialLibrary pages anySatisfy: [:p | p id = page]) ifTrue: [page] ifFalse: [#welcome])
+TutorialAssistant class extend [
+  "page de Maj-F1 selon l'application active : nom de classe (ou d'une superclasse) -> page"
+  contextPages [
+    ^#(#('Workspace' #tools) #('Inspector' #tools) #('Browser' #reflection) #('MethodList' #reflection)
+      #('Debugger' #exceptions) #('TranscriptTool' #streams) #('EvalHistoryTool' #tools)
+      #('VatTool' #vats) #('VatProcessTool' #processes) #('GrantsTool' #capabilities)
+      #('DbTool' #database) #('WorldTool' #containers) #('WorldInspector' #containers)
+      #('ShellTool' #shell) #('TextEditor' #files) #('FileTextViewer' #files)
+      #('OutlineTool' #outlines) #('AgendaTool' #outlines) #('TestRunnerTool' #tests)
+      #('ProfileViewer' #profiler) #('CollectionViewer' #collections) #('WidgetGallery' #applications))
   ]
+  pageIdFor: anApplication [
+    | c |
+    anApplication isNil ifTrue: [^#welcome].
+    c := anApplication class.
+    [c notNil] whileTrue: [ | entry |
+      entry := self contextPages detect: [:e | e first = c name asString] ifNone: [nil].
+      (entry notNil and: [TutorialLibrary pages anySatisfy: [:p | p id = (entry at: 2)]]) ifTrue: [^entry at: 2].
+      c := c superclass].
+    ^#welcome
+  ]
+  "ordre de lecture : par thème, puis dans l'ordre d'enregistrement"
+  topicOrder [ ^#('Getting started' 'Language' 'Collections' 'Tools' 'Concurrency' 'Modules' 'Persistence' 'Applications' 'System') ]
+  orderedPages: pages [
+    | order keyed |
+    order := self topicOrder.
+    keyed := OrderedCollection new.
+    pages asArray doWithIndex: [:p :i | | rank |
+      rank := order indexOf: p topic.
+      keyed add: {rank = 0 ifTrue: [order size + 1] ifFalse: [rank]. i. p}].
+    ^keyed asSortedCollection: [:a :b | (a at: 1) < (b at: 1) or: [(a at: 1) = (b at: 1) and: [(a at: 2) <= (b at: 2)]]]
+  ]
+  nextPageAfter: aPage [
+    | ordered i |
+    ordered := ((self orderedPages: TutorialLibrary pages) collect: [:e | e at: 3]) asArray.
+    i := ordered indexOf: aPage.
+    ^(i = 0 or: [i = ordered size]) ifTrue: [nil] ifFalse: [ordered at: i + 1]
+  ]
+]
+
+Desktop extend [
+  showTutorials [ ^self showTutorialPage: (TutorialAssistant pageIdFor: self activeApplication) ]
   showTutorialPage: id [
     | assistant |
     assistant := TutorialAssistant launchIn: self.
@@ -342,6 +377,7 @@ Eval [
   I18n register: #'assistant.open' english: 'Open in Workspace' french: 'Ouvrir dans un Workspace'.
   I18n register: #'assistant.browseTarget' english: 'Browse' french: 'Parcourir'.
   I18n register: #'assistant.before' english: 'Read first:' french: 'À lire avant :'.
+  I18n register: #'assistant.next' english: 'Next:' french: 'Page suivante :'.
   I18n register: #'assistant.unknownReference' english: 'Unknown class or method: ' french: 'Classe ou méthode inconnue : '.
   I18n register: #'assistant.interrupted' english: 'Example interrupted' french: 'Exemple interrompu'.
   #(
