@@ -12,6 +12,7 @@ Forum (serveur de discussion) — ok
 Galerie des composants — ok
     prim 148 ×1  SystemDictionary>>primAllClasses
 Historique des évaluations — ok
+Isolation des applications — ok
 Lisp (runtime) — LispError : Lisp metadata unavailable
     prim 245 ×1  LispEnvironment class>>primQuery:with:
 Mise au point Lisp — ok

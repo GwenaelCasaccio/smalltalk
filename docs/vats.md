@@ -217,6 +217,10 @@ aux processus du vat, dont les opérations sont servies par une capacité `#proc
 donnée au vat à sa création — depuis le vat, `Vat current processMirrors` ne montre que les siens.
 `Capability isGranted: #genre` demande si une primitive de ce genre serait permise ici.
 
+Extensions de l'utilisateur dans un vat : `~/.st/extensions/vat/*.st`, modules chargés dans le vat
+`VatExtensions vat` (`VatExtensions load: texte named: nom`, `loaded`, `reset`) ; leur vue donne
+`Bureau`, une `DesktopFacet` (voir `docs/applications.md`).
+
 Pour les fichiers, les programmes et le réseau, une facette plus fine : **`FileAccess`** (racines en
 lecture ou en écriture, `allowExec:`, `allowNetwork:`), posée dans l'environnement d'un processus
 (`#fileAccess`, héritée par ceux qu'il crée) ; un appel système refusé dans un vat passe par elle

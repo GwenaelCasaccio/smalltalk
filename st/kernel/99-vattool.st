@@ -309,4 +309,4 @@ i : inspecter le vat · d : l''arrêter · g : relire' title: 'Aide : Vats lége
   ]
 ]
 
-Eval [ Application register: VatTool ]
+Eval [ Application register: VatTool. Application register: GrantsTool ]

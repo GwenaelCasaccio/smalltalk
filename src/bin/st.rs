@@ -73,7 +73,8 @@ Charge le noyau Smalltalk (st/kernel/*.st) puis les FILE dans l'ordre, et exécu
   --kernel DIR   charge le noyau Smalltalk depuis DIR/*.st au lieu du noyau embarqué dans le
                  programme (bootstrap d'un noyau écrit par un modèle : ModelEnvironment writeTo:,
                  Bootstrap)
-  --no-extensions        ne charge pas les extensions de $HOME/.st/extensions/*.st
+  --no-extensions        ne charge pas les extensions de $HOME/.st/extensions/*.st (ni celles
+                         de $HOME/.st/extensions/vat/*.st, modules chargés dans un vat léger)
   --no-world-template    pas de modèle des conteneurs (World template, démarré au premier besoin
                          depuis les sources du noyau) ; le bac à sable des plans n'en a pas besoin
   --compiler C           compilateur des sources après le démarrage (fichiers, REPL, Browser,
@@ -333,6 +334,20 @@ fn run() -> Result<ExitCode, String> {
         } else {
             sources.push(read(p)?);
         }
+    }
+    // extensions dans un vat léger ($HOME/.st/extensions/vat/*.st) : modules instanciés dans le vat
+    // des extensions (VatExtensions, 93-desktopvat.st), après celles de l'hôte
+    let vat_ext_files: Vec<PathBuf> = ext_dir.as_ref().map_or_else(Vec::new, |d| {
+        let v = d.join("vat");
+        if v.is_dir() { files_in(&v, "st") } else { Vec::new() }
+    });
+    for p in &vat_ext_files {
+        let name = p.file_stem().map_or_else(String::new, |n| n.to_string_lossy().into_owned());
+        sources.push(format!(
+            "Eval [ VatExtensions load: {} named: {} ]\n",
+            st_string(&read(p)?),
+            st_string(&name)
+        ));
     }
     let names = |v: &[PathBuf]| v.iter().map(|p| st_string(&p.display().to_string())).collect::<Vec<_>>().join(". ");
     sources.push(format!(

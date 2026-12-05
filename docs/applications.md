@@ -298,6 +298,31 @@ serveur de discussion et l'assistant.
   de classe ;
 - `Vat denialsDuring: [ … ]` dit ce qui lui est refusé.
 
+L'application **Isolation des applications** (menu des applications, `GrantsTool`) montre le
+placement de chaque application (`[vat]` / `[hôte]`, Espace le change pour les lancements suivants)
+et les chemins accordés par le dialogue des fichiers (Suppr les retire).
+
+Outils de développement placés dans un vat : le Browser y prend son environnement de l'hôte
+(`LiveEnvironment`, lecture seule avec `Browser readOnlyInVat: true`), le Workspace y évalue en bac
+à sable (vat léger neuf) sauf si l'utilisateur lui rend les droits de l'hôte, l'inspecteur y est en
+lecture seule (`Inspector readOnly: false`), le débogueur redémarre un cadre par un `ContextMirror`
+(vérifié avant de dérouler la pile).
+
+### Extensions dans un vat
+
+`~/.st/extensions/vat/*.st` : chaque fichier est un module (définitions et extensions de classes,
+pas d'`Eval`) instancié par `st` dans le vat léger « extensions » (`VatExtensions`). Sa vue est la vue
+standard plus `Bureau`, une facette du bureau (`DesktopFacet` : `message:` dans la barre d'état,
+`show:title:` ouvre le texte dans un éditeur ; textes seulement, révocable). Une classe qui répond à
+`startExtension` (côté classe) est démarrée dans un tour du vat. Un nom que la vue ne donne pas
+(`Fs`, `Smalltalk`…) arrête le démarrage avec une `LinkError`.
+
+```smalltalk
+Object subclass: Rappel [
+  Rappel class >> startExtension [ Bureau message: 'extension chargée' ]
+]
+```
+
 ## Tester une application
 
 Un bureau sans terminal se crée sur un écran en mémoire, puis on lui envoie des événements :

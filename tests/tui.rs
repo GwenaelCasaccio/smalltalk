@@ -700,6 +700,25 @@ fn the_debugger_restarts_a_frame() {
 }
 
 #[test]
+fn the_isolation_tool_moves_an_application_into_a_vat() {
+    // Isolation des applications (menu des applications, I) : l'éditeur est dans l'hôte (réglé par le
+    // test : son placement par défaut est le vat) ; Espace le place dans un vat
+    // (lignes par nom : Agenda, B — Assistant, Conteneurs, Discussion, Editeur de texte…)
+    let setup = st_eval("Eval [ TextEditor placement: #host ]");
+    let mut vm = make_vm(&[setup, Step::Gui], tool('I'), 100, 30);
+    vm.feed_keys_at(10_000_000, [KEY_DOWN, KEY_DOWN, KEY_DOWN, KEY_DOWN, ' ' as u64]);
+    vm.feed_keys_at(20_000_000, [ctrl('q')]);
+    vm.run().unwrap();
+    let mut t = Term::new(100, 30);
+    t.feed(&vm.text());
+    let s = show(&t.last_alt.unwrap());
+    assert!(s.contains("Isolation des applications"), "{s}");
+    assert!(s.contains("[hôte]  Assistant"), "{s}");
+    assert!(s.contains("[vat]   Editeur de texte"), "{s}");
+    assert!(s.contains("Editeur de texte : dans un vat"), "{s}");
+}
+
+#[test]
 fn the_debugger_restarts_a_frame_in_a_vat() {
     // comme the_debugger_restarts_a_frame, avec le Workspace placé dans un vat (droits de l'hôte
     // rendus) : le débogueur tourne dans le calcul, processus du vat ; redémarrer le cadre est permis

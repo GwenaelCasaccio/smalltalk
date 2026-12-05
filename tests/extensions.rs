@@ -142,3 +142,47 @@ fn lisp_extensions_are_compiled_into_the_runtime_in_name_order() {
     }
     let _ = std::fs::remove_dir_all(&home);
 }
+
+#[test]
+fn vat_extensions_are_modules_loaded_in_a_light_vat() {
+    // $HOME/.st/extensions/vat/*.st : un module par fichier, instancié dans le vat des extensions ;
+    // ses classes ne sont pas dans l'hôte ; un fichier qui nomme ce que la vue ne donne pas arrête
+    // le démarrage avec une erreur
+    let home = temp_home("vat");
+    std::fs::create_dir_all(home.join(".st/extensions/vat")).unwrap();
+    std::fs::write(
+        home.join(".st/extensions/vat/salut.st"),
+        "Object subclass: Salut [ Salut class >> startExtension [ Bureau message: 'salut' ] Salut class >> double: n [ ^n * 2 ] ]\n",
+    )
+    .unwrap();
+    std::fs::write(
+        home.join("x.st"),
+        "Eval [ VatExtensions loaded printNl. (Smalltalk includesKey: #Salut) printNl.
+  ((VatExtensions vat evaluate: 'Salut double: 21') wait) printNl.
+  (Delay forMilliseconds: 20) wait. VatExtensions facet recent printNl ]\n",
+    )
+    .unwrap();
+    let run = |args: &[&str]| {
+        Command::new(env!("CARGO_BIN_EXE_st"))
+            .args(args)
+            .arg(home.join("x.st"))
+            .env("HOME", &home)
+            .output()
+            .unwrap()
+    };
+    let out = run(&[]);
+    let stdout = String::from_utf8_lossy(&out.stdout);
+    assert!(out.status.success(), "{stdout}{}", String::from_utf8_lossy(&out.stderr));
+    assert_eq!(stdout, "('salut' )\nfalse\n42\n('salut' )\n");
+    let out = run(&["--no-extensions"]);
+    assert_eq!(String::from_utf8_lossy(&out.stdout).lines().next(), Some("()"));
+    std::fs::write(
+        home.join(".st/extensions/vat/dehors.st"),
+        "Object subclass: Dehors [ Dehors class >> x [ ^Fs cwd ] ]\n",
+    )
+    .unwrap();
+    let out = run(&[]);
+    let all = format!("{}{}", String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr));
+    assert!(!out.status.success() && all.contains("Fs is not in the view"), "{all}");
+    let _ = std::fs::remove_dir_all(&home);
+}

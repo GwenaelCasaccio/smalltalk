@@ -1,0 +1,23 @@
+--- facette
+('bonjour' 'titre : texte' )
+CapabilityError : a desktop facet takes strings
+CapabilityError : revoked desktop facet
+--- extension dans un vat
+(#Salut )
+('salut' )
+('salut depuis un vat' )
+#ok
+'3'
+BrokenPromise : broken promise: 'a desktop facet takes strings'
+BrokenPromise : broken promise: 'doesNotUnderstand: desktop'
+LinkError : line 1: Dehors class>>x: link error: Fs is not in the view
+LinkError : line 1: Evasion class>>x: link error: Smalltalk is not in the view
+LinkError : line 0: module eval: only class definitions and extensions (no Eval)
+42
+false
+()
+--- outil Isolation des applications
+OrderedCollection (('[vat]   Editeur de texte' #placement TextEditor ) ('          ↳ /notes/a.txt' #path TextEditor '/notes/a.txt' ) )
+#host
+#vat
+()
