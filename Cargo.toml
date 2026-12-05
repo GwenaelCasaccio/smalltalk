@@ -4,6 +4,7 @@ version = "0.1.0"
 edition = "2024"
 # version minimale de Rust : celle de Cranelift 0.131 (vérifiée par le workflow Variantes)
 rust-version = "1.92"
+license = "MIT"
 default-run = "vm"
 publish = false
 

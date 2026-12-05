@@ -21,7 +21,7 @@ allow = [
 confidence-threshold = 0.9
 
 [licenses.private]
-# la crate du projet n'est pas publiée (pas de champ license)
+# crates du projet (vm, vm-web) : MIT (LICENSE), non publiées
 ignore = true
 
 [bans]
