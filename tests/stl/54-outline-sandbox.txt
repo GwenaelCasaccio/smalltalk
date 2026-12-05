@@ -3,7 +3,7 @@ true
 'outline not loaded: too long (more than 300 ms)'
 'outline not loaded: too long (more than 300 ms)'
 'outline not loaded: too long (more than 3000 ms)'
-'outline not loaded: conteneur mort : tas plein'
+'outline not loaded: cannot instantiate with this size'
 'outline not loaded: cannot create subclass'
 'outline not loaded: doesNotUnderstand: compile:'
 'outline not loaded: bad key'

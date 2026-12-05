@@ -68,6 +68,8 @@ Eval [
   v stop.
   '--- dans un conteneur : ce qui épuiserait le tas partagé' displayNl.
   w := VmWorld new.
+  "le tableau qui ne tient plus est refusé (erreur ordinaire, la promesse est rompue) : le conteneur
+   survit, quel que soit le moment des collectes"
   (try value: [w evaluate: '| v | v := Vat light: ''mem''. (v evaluate: ''| c | c := OrderedCollection new. [c add: (Array new: 100000)] repeat'') waitMs: 60000' timeoutMs: 60000]) displayNl.
   {w isAlive. w deathReason} printNl.
   w := VmWorld new.

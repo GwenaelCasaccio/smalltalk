@@ -900,9 +900,10 @@ fn outlines_that_used_to_crash_the_session_are_refused() {
     vm.run().unwrap_or_else(|e| panic!("{e}: {}", String::from_utf8_lossy(&vm.text())));
     let out = String::from_utf8_lossy(&vm.text()).into_owned();
     // les deux fichiers sont refusés : chaque outil garde un plan vide sans fichier (message
-    // d'erreur), le second message est visible ; la session répond après le bureau
+    // d'erreur), le second message est visible (le tableau qui ne tient plus dans le tas du bac à
+    // sable est refusé : erreur ordinaire) ; la session répond après le bureau
     assert_eq!(out.matches("OPENED  Sans titre\n").count(), 2, "{out:?}");
-    assert!(out.contains("conteneur mort : tas plein"), "{out:?}");
+    assert!(out.contains("outline not loaded: cannot instantiate with this size"), "{out:?}");
     assert!(out.contains("ALIVE 7"), "{out:?}");
 }
 

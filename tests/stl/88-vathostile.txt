@@ -20,8 +20,8 @@ true
 true
 false
 --- dans un conteneur : ce qui épuiserait le tas partagé
-WorldError : conteneur mort : tas plein
-(false 'tas plein' )
+WorldError : broken promise: 'cannot instantiate with this size'
+(true nil )
 WorldError : conteneur mort : tas plein
 (false 'tas plein' )
 WorldError : temps dépassé (2000 ms) : conteneur détruit

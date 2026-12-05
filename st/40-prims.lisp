@@ -149,15 +149,18 @@
       (else prim-unknown))))
 
 ; un objet de `bytes` octets ne tiendrait-il pas dans le tas ? (place libre, sinon après une
-; collecte complète : la prim 41 est un point sûr)
+; collecte complète : la prim 41 est un point sûr) ; plus de young-max octets, l'objet va dans l'ancien
+; tas : seule sa place libre compte (celle de l'eden ne lui sert pas ; gc-ensure! en fait ensuite un
+; bloc d'un seul tenant, par compactage s'il le faut)
 (define (new-too-big? bytes)
   ; seulement pour un gros objet (64 Ko et plus) : une petite allocation qui ne tient pas est un vrai
   ; tas plein, et le calcul de la place libre coûterait à chaque allocation
-  (if (or (< bytes 65536) (<= bytes (gc-free-bytes)))
+  (if (or (< bytes 65536) (<= bytes (new-room bytes)))
       0
       (begin
         (gc!)
-        (> bytes (gc-free-bytes)))))
+        (> bytes (new-room bytes)))))
+(define (new-room bytes) (if (> bytes young-max) (old-free-bytes) (gc-free-bytes)))
 
 (define (def-prim! c sel nargs n)
   (method-install! c (st-symbol sel) (make-prim-method nargs n (st-symbol sel) c)))

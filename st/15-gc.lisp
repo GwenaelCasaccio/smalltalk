@@ -1110,17 +1110,24 @@
        (>= (old-free-bytes) (+ gc-want (- nur-hi nur-lo))) (< (fl-largest) (+ young-max 24))))
 
 ; garantit `bytes` octets allouables sans collecte (dans l'eden, ou d'un seul tenant dans l'ancien
-; tas) ; les valeurs locales sont à relire ensuite
+; tas) ; les valeurs locales sont à relire ensuite. Plus de young-max octets : oop-alloc met l'objet
+; directement dans l'ancien tas, même si l'eden a la place ; il y faut un bloc d'un seul tenant (la
+; place libre totale ne suffit pas : ancien tas morcelé)
 (define (gc-ensure! bytes)
-  (if (> (+ om-free bytes) om-limit) (gc-ensure-slow! bytes)))
+  (if (or (> (+ om-free bytes) om-limit) (and (> bytes young-max) (< (- ol-limit ol-free) bytes)))
+      (gc-ensure-slow! bytes)))
 (define (gc-ensure-slow-run! bytes)
-  (if (<= bytes (- eden-end eden-base))
-      (gc-check-slow!)
-      (if (and (< (- ol-limit ol-free) bytes) (= (old-refill! bytes) 0))
-          (begin
-            (gc!)
-            (if (= (old-refill! bytes) 0)
-                (begin (gc-compact-old!) (if (< (- ol-limit ol-free) bytes) (old-refill! bytes))))))))
+  ; eden sans la place : collecte mineure (ou complète), pour ce qui peut y tenir
+  (if (and (<= bytes (- eden-end eden-base)) (> (+ om-free bytes) om-limit)) (gc-check-slow!))
+  ; gros objet : zone d'allocation de l'ancien tas assez grande, prise dans les listes, sinon après une
+  ; collecte complète, sinon après un compactage s'il peut suffire (place libre totale assez grande,
+  ; seulement morcelée ; sinon l'allocation échoue tout de suite : tas plein, sans compacter à chaque
+  ; objet un tas qui se remplit)
+  (if (and (> bytes young-max) (< (- ol-limit ol-free) bytes) (= (old-refill! bytes) 0))
+      (begin
+        (gc!)
+        (if (and (= (old-refill! bytes) 0) (>= (old-free-bytes) bytes))
+            (begin (gc-compact-old!) (if (< (- ol-limit ol-free) bytes) (old-refill! bytes)))))))
 ;  --- vérifications (débogage, tests)
 ; tout l'ancien tas parcouru jusqu'à sa fin exacte, la nursery aussi ; chaque classe et chaque champ
 ; pointeur vise un début d'objet ; aucun objet marqué ; listes = fl-total ; tout ancien objet qui
