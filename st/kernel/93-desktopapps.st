@@ -400,6 +400,8 @@ Object subclass: Application [
   "appelé dans l'hôte quand l'application placée dans un vat est rattachée : y prendre (atténuée)
    ce qu'il lui faut de la racine (un outil : son environnement, étape 5) ; rien par défaut"
   prepareForVat: rootCapability [ ]
+  "environnement des recherches dans le code depuis ses textes (Ctrl-B/M/N, 95-codenav.st)"
+  codeEnvironment [ ^CodeNavigation defaultEnvironment ]
   desktop [ ^desktop ]
   windows [ ^windows ]
   mainWindow [ ^windows isEmpty ifTrue: [nil] ifFalse: [windows first] ]

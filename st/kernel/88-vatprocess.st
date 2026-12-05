@@ -75,7 +75,9 @@ Object subclass: ProcessMirror [
   suspend [ ^self run: [process suspend] ]
   resume [ ^self run: [process resume] ]
   terminate [ ^self run: [process terminate] ]
-  "UserInterrupt dans le processus (Ctrl-C) : son bloc en cours est abandonné"
+  "UserInterrupt levée dans le processus, comme Ctrl-C : un gestionnaire la rattrape ; sans
+   gestionnaire, le repli (le bureau affiche un message et le processus continue) ; un wait en
+   cours se termine sans signal"
   interrupt [ ^self run: [process signal: UserInterrupt new] ]
   printOn: aStream [ aStream nextPutAll: 'a ProcessMirror('; nextPutAll: (self name ifNil: ['?']); space; print: self status; nextPut: $) ]
 ]

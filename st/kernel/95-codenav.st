@@ -1,7 +1,10 @@
 "Navigation dans le code depuis n'importe quel texte du bureau (éditeur, Workspace, Browser,
  débogueur, champs de saisie) : sur la sélection, sinon le mot sous le curseur —
  Ctrl-B navigateur de la classe (Foo, Foo class), Ctrl-M implementors du sélecteur,
- Ctrl-N senders. Ctrl-M n'est distinct d'Entrée qu'avec le protocole clavier kitty."
+ Ctrl-N senders. Ctrl-M n'est distinct d'Entrée qu'avec le protocole clavier kitty.
+ Les recherches passent par l'environnement de l'application courante (codeEnvironment : celui du
+ Browser, des miroirs d'une liste de méthodes) ; dans un vat, par défaut, un environnement en
+ lecture seule que l'hôte a pris au chargement (la navigation marche, compiler y est refusé)."
 TextView extend [
   codeDesktop [ | w | w := self enclosingWindow. ^w isNil ifTrue: [nil] ifFalse: [w desktop] ]
   codeNavigation: c [
@@ -18,15 +21,35 @@ TextView extend [
 ]
 
 Object subclass: CodeNavigation [
-  "classe (ou métaclasse : 'Foo class') nommée par aString, ou nil"
-  CodeNavigation class >> classNamed: aString [
-    | parts c |
+  ReadOnly := nil.
+  "environnement en lecture seule pour le code placé dans un vat (pris dans l'hôte au chargement)"
+  CodeNavigation class >> initCapability [ Capability system isNil ifFalse: [ReadOnly := LiveEnvironment readOnly] ]
+  "environnement par défaut du processus courant : le système vivant dans l'hôte, la lecture seule
+   dans un vat"
+  CodeNavigation class >> defaultEnvironment [
+    ^Processor activeProcess vat isNil ifTrue: [LiveEnvironment default] ifFalse: [ReadOnly]
+  ]
+  "environnement des recherches : celui de l'application courante, sinon celui par défaut"
+  CodeNavigation class >> environment [
+    | app |
+    app := Application current.
+    ^app isNil ifTrue: [self defaultEnvironment] ifFalse: [app codeEnvironment]
+  ]
+  "miroir de la classe (ou métaclasse : 'Foo class') nommée par aString dans anEnvironment, ou nil"
+  CodeNavigation class >> classNamed: aString in: anEnvironment [
+    | parts m |
     parts := aString substrings.
-    parts isEmpty ifTrue: [^nil].
-    c := Smalltalk at: parts first asSymbol ifAbsent: [nil].
-    (c isNil or: [(c isKindOf: Behavior) not]) ifTrue: [^nil].
-    (parts size = 2 and: [(parts at: 2) = 'class']) ifTrue: [^c class].
-    ^parts size = 1 ifTrue: [c] ifFalse: [nil]
+    (parts isEmpty or: [parts size > 2]) ifTrue: [^nil].
+    (parts size = 2 and: [(parts at: 2) ~= 'class']) ifTrue: [^nil].
+    m := anEnvironment classNamed: parts first.
+    m isNil ifTrue: [^nil].
+    ^parts size = 2 ifTrue: [m classSide] ifFalse: [m]
+  ]
+  "classe (ou métaclasse) nommée par aString, ou nil"
+  CodeNavigation class >> classNamed: aString [
+    | m |
+    m := self classNamed: aString in: self environment.
+    ^(m isNil or: [(m respondsTo: #reflectee) not]) ifTrue: [nil] ifFalse: [m reflectee]
   ]
   "sélecteur désigné par aString : écrit tel quel (#at:put:, at:put:, foo, +), ou celui du message
    le plus externe d'une expression (a at: 1 put: 100 → at:put: ; at: 1 put: 100 sans receveur
@@ -83,6 +106,7 @@ Object subclass: CodeNavigation [
     | c b |
     c := self classNamed: aString.
     c isNil ifTrue: [^aDesktop message: 'Pas une classe : ' , aString].
+    "(le navigateur ouvert a son propre environnement : la classe, pas le miroir)"
     b := Browser openIn: aDesktop.
     b sync: [b selectClass: c].
     ^b
@@ -91,7 +115,7 @@ Object subclass: CodeNavigation [
     | sel ms |
     sel := self selectorFrom: aString.
     sel isNil ifTrue: [^aDesktop message: 'Pas un sélecteur : ' , aString].
-    ms := Smalltalk implementorsOf: sel.
+    ms := self environment implementorsOf: sel.
     ms isEmpty ifTrue: [^aDesktop message: 'Aucun implementor de #' , sel].
     ^MethodList openIn: aDesktop title: 'Implementors de #' , sel , ' (' , ms size printString , ')' methods: ms
   ]
@@ -99,8 +123,10 @@ Object subclass: CodeNavigation [
     | sel ms |
     sel := self selectorFrom: aString.
     sel isNil ifTrue: [^aDesktop message: 'Pas un sélecteur : ' , aString].
-    ms := Smalltalk sendersOf: sel.
+    ms := self environment sendersOf: sel.
     ms isEmpty ifTrue: [^aDesktop message: 'Aucun sender de #' , sel].
     ^MethodList openIn: aDesktop title: 'Senders de #' , sel , ' (' , ms size printString , ')' methods: ms
   ]
 ]
+
+Eval [ CodeNavigation initCapability ]

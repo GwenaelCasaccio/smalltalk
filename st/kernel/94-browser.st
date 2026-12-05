@@ -359,6 +359,8 @@ Application subclass: Browser [
   ReadOnlyInVat := false.
   Browser class >> readOnlyInVat: aBoolean [ ReadOnlyInVat := aBoolean ]
   Browser class >> vatEnvironmentKinds [ ^ReadOnlyInVat == true ifTrue: [LiveEnvironment readOnlyKinds] ifFalse: [LiveEnvironment fullKinds] ]
+  "recherches depuis ses textes : par son environnement (vivant ; sinon celui par défaut)"
+  codeEnvironment [ ^(env notNil and: [env isLive]) ifTrue: [env] ifFalse: [super codeEnvironment] ]
   prepareForVat: rootCapability [
     vatEnv isNil ifTrue: [vatEnv := LiveEnvironment granted: (rootCapability attenuateTo: self class vatEnvironmentKinds)]
   ]

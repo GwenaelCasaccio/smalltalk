@@ -719,6 +719,50 @@ fn the_isolation_tool_moves_an_application_into_a_vat() {
 }
 
 #[test]
+fn code_navigation_from_an_editor_placed_in_a_vat() {
+    // l'éditeur est placé dans un vat par défaut : Ctrl-N sur un sélecteur cherche ses senders par
+    // l'environnement en lecture seule (avant : la liste des classes refusée, aucun sender)
+    let setup = st_eval("Object subclass: NavTui [ appelant [ ^self cibleNavTui ] cibleNavTui [ ^1 ] ]");
+    let mut now = tool('E');
+    now.extend(typed("cibleNavTui"));
+    now.push(ctrl('n'));
+    let mut vm = make_vm(&[setup, Step::Gui], now, 100, 24);
+    vm.feed_keys_at(20_000_000, [ctrl('q')]);
+    vm.run().unwrap_or_else(|e| panic!("{e}: {}", String::from_utf8_lossy(&vm.text())));
+    let mut t = Term::new(100, 24);
+    t.feed(&vm.text());
+    let s = show(&t.last_alt.unwrap());
+    assert!(s.contains("Senders de #cibleNavTui (1)"), "{s}");
+    assert!(s.contains("NavTui>>appelant"), "{s}");
+}
+
+#[test]
+fn the_process_tool_shows_the_processes_of_another_vat() {
+    // Processus d'un vat (placé dans son propre vat) sur un vat léger dont un processus attend :
+    // ses cadres et ses variables ; s le suspend par son miroir
+    let setup = st_eval(
+        "Object subclass: Attente [ attendre: s [ | compte | compte := 7. [true] whileTrue: [s wait] ] ]
+Eval [ | lv p | lv := Vat light: 'calculs'. Smalltalk at: #LV put: lv.
+  p := lv newProcess: [Attente new attendre: Semaphore new]. p name: 'attente'. p resume ]",
+    );
+    let mut now = tool('W');
+    now.extend(typed("VatProcessTool openIn: Desktop current on: LV"));
+    now.push(ctrl('d'));
+    let mut vm = make_vm(&[setup, Step::Gui], now, 120, 30);
+    vm.feed_keys_at(20_000_000, typed("s"));
+    vm.feed_keys_at(30_000_000, [ctrl('q')]);
+    vm.run().unwrap_or_else(|e| panic!("{e}: {}", String::from_utf8_lossy(&vm.text())));
+    let mut t = Term::new(120, 30);
+    t.feed(&vm.text());
+    let s = show(&t.last_alt.unwrap());
+    assert!(s.contains("Processus du vat calculs"), "{s}");
+    assert!(s.contains("Attente>>attendre:"), "{s}");
+    assert!(s.contains("compte = 7"), "{s}");
+    assert!(s.contains("Suspendu : attente"), "{s}");
+    assert!(s.contains("attente  #suspended"), "{s}");
+}
+
+#[test]
 fn the_debugger_restarts_a_frame_in_a_vat() {
     // comme the_debugger_restarts_a_frame, avec le Workspace placé dans un vat (droits de l'hôte
     // rendus) : le débogueur tourne dans le calcul, processus du vat ; redémarrer le cadre est permis

@@ -216,6 +216,8 @@ Processus et cadres par miroirs : `ProcessMirror on: p` (hôte : nom, état, cad
 aux processus du vat, dont les opérations sont servies par une capacité `#processes` que l'hôte a
 donnée au vat à sa création — depuis le vat, `Vat current processMirrors` ne montre que les siens.
 `Capability isGranted: #genre` demande si une primitive de ce genre serait permise ici.
+L'application « Processus d'un vat » (`VatProcessTool openIn: desktop on: aVat`, depuis l'hôte ;
+touche `p` de l'outil des vats) montre ces miroirs dans un autre vat.
 
 Extensions de l'utilisateur dans un vat : `~/.st/extensions/vat/*.st`, modules chargés dans le vat
 `VatExtensions vat` (`VatExtensions load: texte named: nom`, `loaded`, `reset`) ; leur vue donne

@@ -144,13 +144,14 @@ Application subclass: VatTool [
     ((a name: #evaluate label: 'Évaluer dans le vat' do: [:t | t window focusView: t input]) category: 'Vat'; yourself) shortcutText: 'Entrée'.
     act value: #browse value: 'Navigateur sur sa vue' value: [:t | t browse].
     act value: #inspectVat value: 'Inspecter le vat' value: [:t | t inspectVat].
+    act value: #processes value: 'Processus du vat' value: [:t | t processes].
     act value: #stopVat value: 'Arrêter le vat…' value: [:t | t stopVat].
     act value: #refresh value: 'Relire' value: [:t | t refresh].
     act value: #help value: 'Aide' value: [:t | t help]
   ]
   VatTool class >> defineKeys: k [
     super defineKeys: k.
-    #(#('n' #create) #('m' #loadModule) #('b' #browse) #('i' #inspectVat) #('d' #stopVat) #('g' #refresh) #('?' #help)) do: [:p | k bind: (p at: 1) to: (p at: 2)]
+    #(#('n' #create) #('m' #loadModule) #('b' #browse) #('i' #inspectVat) #('p' #processes) #('d' #stopVat) #('g' #refresh) #('?' #help)) do: [:p | k bind: (p at: 1) to: (p at: 2)]
   ]
   "les vats légers vivants (après une collecte)"
   VatTool class >> lightVats [ ^(Vat allInstances select: [:v | v isLight and: [v isDead not]]) asArray ]
@@ -204,7 +205,7 @@ Application subclass: VatTool [
   ]
   statusText [
     ^(self isRunning ifTrue: ['⟳ évaluation · '] ifFalse: ['']) , list items size printString ,
-      ' vat(s) · n nouveau · m module · Entrée évaluer · b navigateur · i inspecter · d arrêter · ? aide'
+      ' vat(s) · n nouveau · m module · Entrée évaluer · b navigateur · i inspecter · p processus · d arrêter · ? aide'
   ]
   "--- création : un nom, des globales à partager et des sélecteurs à importer en plus de la vue
    standard"
@@ -292,6 +293,7 @@ Application subclass: VatTool [
     Browser openIn: desktop on: (VatEnvironment on: self vat)
   ]
   inspectVat [ self needVat ifTrue: [Inspector inspect: self vat in: desktop] ]
+  processes [ self needVat ifTrue: [VatProcessTool openIn: desktop on: self vat] ]
   stopVat [
     | v |
     self needVat ifFalse: [^nil].
@@ -305,7 +307,123 @@ n : nouveau vat léger (son nom, les globales à partager et les sélecteurs à 
 m : instancier un module (fichier .st de classes ; un module du même nom est rechargé)
 Entrée : évaluer dans le vat (texte compilé contre sa vue, dans un de ses tours)
 b : navigateur sur sa vue (classes partagées en lecture seule, classes de ses modules modifiables)
-i : inspecter le vat · d : l''arrêter · g : relire' title: 'Aide : Vats légers' in: desktop
+i : inspecter le vat · p : ses processus (cadres, variables, suspendre, terminer…) · d : l''arrêter · g : relire' title: 'Aide : Vats légers' in: desktop
+  ]
+]
+
+"application « Processus d'un vat » : les processus d'un vat léger par leurs miroirs (88-vatprocess.st),
+ ouverte par l'outil des vats (p) ; placée dans son propre vat, elle ne tient que les ProcessMirror
+ bornés au vat visé (ses opérations servies par la capacité #processes de ce vat) : processus |
+ cadres du processus choisi (suspendu ou en attente) | source du cadre (ligne courante marquée) |
+ variables ; s suspendre, r reprendre, t terminer, i interrompre, g relire"
+Application subclass: VatProcessTool [
+  | window procs frames source vars vatName mirrorSource |
+  VatProcessTool class >> appName [ ^'Processus d''un vat' ]
+  VatProcessTool class >> appDescription [ ^'processus d''un vat léger : cadres, variables, suspendre, terminer' ]
+  VatProcessTool class >> appCategory [ ^'Conteneurs' ]
+  VatProcessTool class >> defaultPlacement [ ^#vat ]
+  VatProcessTool class >> defineActions: a [
+    | act |
+    super defineActions: a.
+    act := [:n :l :blk | (a name: n label: l do: blk) category: 'Processus'].
+    act value: #suspendProcess value: 'Suspendre' value: [:t | t suspendProcess].
+    act value: #resumeProcess value: 'Reprendre' value: [:t | t resumeProcess].
+    act value: #terminateProcess value: 'Terminer…' value: [:t | t terminateProcess].
+    act value: #interruptProcess value: 'Interrompre (Ctrl-C dans le processus)' value: [:t | t interruptProcess].
+    act value: #refresh value: 'Relire' value: [:t | t refresh]
+  ]
+  VatProcessTool class >> defineKeys: k [
+    super defineKeys: k.
+    #(#('s' #suspendProcess) #('r' #resumeProcess) #('t' #terminateProcess) #('i' #interruptProcess) #('g' #refresh)) do: [:p | k bind: (p at: 1) to: (p at: 2)]
+  ]
+  "depuis l'hôte : l'outil reçoit un bloc qui rend les miroirs bornés du vat (rien d'autre du vat)"
+  VatProcessTool class >> openIn: aDesktop on: aVat [
+    | name src |
+    Processor activeProcess vat isNil ifFalse: [^VatError signal: 'the processes of a vat are given by the host'].
+    aVat processCapability.
+    name := aVat name ifNil: ['?'].
+    src := [aVat processMirrors].
+    ^self runNew: [:app | app openIn: aDesktop vatName: name mirrors: src] in: aDesktop
+  ]
+  start [ ^self ]
+  window [ ^window ]
+  processList [ ^procs ]
+  frameList [ ^frames ]
+  source [ ^source ]
+  variableList [ ^vars ]
+  openIn: aDesktop vatName: aName mirrors: aBlock [
+    | left right |
+    vatName := aName.
+    mirrorSource := aBlock.
+    procs := ListView new.
+    procs displayBlock: [:m | (m name ifNil: ['(sans nom)']) , '  ' , m status printString].
+    procs onSelect: [:m | self showFrames].
+    frames := ListView new.
+    frames displayBlock: [:f | f label].
+    frames onSelect: [:f | self showFrame].
+    source := TextView new.
+    source readOnly: true.
+    source highlight: true.
+    vars := ListView new.
+    vars displayBlock: [:a | a key , ' = ' , (VatProcessTool print: a value)].
+    left := (SplitView vertical: {procs. frames}) weights: #(1 2); yourself.
+    right := (SplitView vertical: {source. vars}) weights: #(2 1); yourself.
+    window := self open: ((SplitView horizontal: {left. right}) weights: #(1 2); yourself) title: 'Processus du vat ' , aName.
+    window menuBlock: [self contextMenuEntries].
+    window focusView: procs.
+    self refresh.
+    ^self
+  ]
+  VatProcessTool class >> print: anObject [
+    ^[| s | s := anObject printString. s size > 200 ifTrue: [(s copyFrom: 1 to: 200) , '…'] ifFalse: [s]]
+      on: Error do: [:e | '(illisible : ' , e messageText , ')']
+  ]
+  mirrors [ ^mirrorSource value ]
+  process [ ^procs selectedItem ]
+  refresh [
+    | p ms |
+    p := self process.
+    ms := [self mirrors] on: Error do: [:e | desktop message: 'Erreur : ' , e messageText. #()].
+    procs items: ms.
+    "(un miroir neuf à chaque lecture : le même processus se retrouve par son nom)"
+    ms isEmpty ifFalse: [| i |
+      i := p isNil ifTrue: [0] ifFalse: [ms indexOf: (ms detect: [:m | m name = p name] ifNone: [nil])].
+      procs selection: (i = 0 ifTrue: [1] ifFalse: [i])].
+    self showFrames
+  ]
+  showFrames [
+    | p |
+    p := self process.
+    frames items: (p isNil ifTrue: [#()] ifFalse: [p framesUpTo: 50]).
+    frames items isEmpty ifFalse: [frames selection: 1].
+    self showFrame
+  ]
+  showFrame [
+    | f |
+    f := frames selectedItem.
+    f isNil ifTrue: [source text: ''. vars items: #(). ^self].
+    source text: ([f sourceString] on: Error do: [:e | '']).
+    ([f currentLine] on: Error do: [:e | nil]) ifNotNil: [:l | source row: (l - 1 max: 0) col: 0].
+    vars items: ([f variables asArray] on: Error do: [:e | #()]).
+    desktop invalidate
+  ]
+  "une opération sur le processus choisi, par son miroir ; puis relire"
+  apply: aSymbol label: aString [
+    | p |
+    p := self process.
+    p isNil ifTrue: [^desktop message: 'Choisir un processus'].
+    [p perform: aSymbol] on: Error do: [:e | ^desktop message: 'Refusé : ' , e messageText].
+    Processor yield.
+    self refresh.
+    desktop message: aString , ' : ' , (p name ifNil: ['(sans nom)'])
+  ]
+  suspendProcess [ self apply: #suspend label: 'Suspendu' ]
+  resumeProcess [ self apply: #resume label: 'Repris' ]
+  interruptProcess [ self apply: #interrupt label: 'Interrompu' ]
+  terminateProcess [
+    self process isNil ifTrue: [^desktop message: 'Choisir un processus'].
+    desktop confirm: 'Terminer ' , (self process name ifNil: ['(sans nom)']) , ' ?' then: [:ok |
+      ok ifTrue: [self apply: #terminate label: 'Terminé']]
   ]
 ]
 

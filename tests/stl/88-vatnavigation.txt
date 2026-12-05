@@ -1,0 +1,25 @@
+--- navigation dans l'hôte
+('système vivant' 'système vivant' )
+OrderedCollection ('NavVatProbe>>navProbe' )
+(NavVatProbe NavVatProbe class nil nil )
+--- navigation dans un vat
+('système vivant (lecture seule)' ('NavVatProbe>>navProbe' ) NavVatProbe class OrderedCollection () )
+0
+--- liste de méthodes en lecture seule
+('système vivant (lecture seule)' 1 )
+nil
+1
+'Erreur : read-only environment: système vivant (lecture seule)'
+'système vivant'
+NavVatProbe>>navProbe
+2
+--- outil Processus d'un vat
+('attente' )
+OrderedCollection ('NavVatProbe>>waitOn:' '[] dans UndefinedObject>>doit' )
+('self'->a NavVatProbe 's'->a Semaphore 'local'->42 )
+true
+(#suspended 'Suspendu : attente' )
+#waiting
+(#waiting 'Interrompu : attente' )
+true
+'VatError : the processes of a vat are given by the host'

@@ -847,7 +847,7 @@ Application subclass: Inspector [
 
 "--- liste de méthodes (senders, implementors) avec leur source éditable"
 Application subclass: MethodList [
-  | window list source notes |
+  | window list source notes codeEnv |
   MethodList class >> appName [ ^'Liste de méthodes' ]
   MethodList class >> appDescription [ ^'senders, implementors, résultats : méthodes et leur source éditable' ]
   MethodList class >> appCategory [ ^'Développement' ]
@@ -898,16 +898,20 @@ Application subclass: MethodList [
     window menuBlock: [self contextMenuEntries].
     "miroirs de méthodes (une CompiledMethod donne son miroir dans le système vivant)"
     list items: ((aCollection asArray collect: [:m | m asMethodMirror]) sort: [:a :b | a printString <= b printString]; yourself).
+    "recherches depuis la liste : par l'environnement de ses miroirs (s'il est vivant)"
+    (list items notEmpty and: [list items first environment isLive]) ifTrue: [codeEnv := list items first environment].
     list selection: 1.
     window focusView: list.
     ^self
   ]
+  codeEnvironment [ ^codeEnv ifNil: [super codeEnvironment] ]
   accept [
     | m err new |
     m := list selectedItem.
     m isNil ifTrue: [^nil].
     err := nil.
-    new := m methodClass compile: source text ifFail: [:e | err := e. nil].
+    "(environnement en lecture seule : MirrorError)"
+    new := [m methodClass compile: source text ifFail: [:e | err := e. nil]] on: MirrorError do: [:e | err := e. nil].
     err isNil ifFalse: [desktop message: 'Erreur : ', err messageText. ^nil].
     desktop message: 'Compilé : ', new printString , (self typeText: new).
     ^new

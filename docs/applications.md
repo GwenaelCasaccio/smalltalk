@@ -308,6 +308,15 @@ Outils de développement placés dans un vat : le Browser y prend son environnem
 lecture seule (`Inspector readOnly: false`), le débogueur redémarre un cadre par un `ContextMirror`
 (vérifié avant de dérouler la pile).
 
+Navigation dans le code (Ctrl-B, Ctrl-M, Ctrl-N depuis un texte) : elle passe par
+`Application>>codeEnvironment` (celui du Browser, des miroirs d'une liste de méthodes ; dans un vat,
+par défaut, un environnement en lecture seule que l'hôte a pris au chargement). Une liste de
+méthodes ouverte en lecture seule refuse de compiler (message dans la barre d'état).
+
+Processus d'un vat : dans l'outil des vats, `p` ouvre « Processus d'un vat », placé dans son propre
+vat, qui ne reçoit que les `ProcessMirror` bornés au vat choisi (processus, cadres, source,
+variables ; `s` suspendre, `r` reprendre, `t` terminer, `i` interrompre, `g` relire).
+
 ### Extensions dans un vat
 
 `~/.st/extensions/vat/*.st` : chaque fichier est un module (définitions et extensions de classes,
