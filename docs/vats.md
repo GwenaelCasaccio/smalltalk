@@ -199,6 +199,21 @@ files revoke                                         "plus rien, ni pour ce qui 
 - un processus créé pendant un `grant:` n'en hérite pas ;
 - l'administration des vats (miroirs de structure, mémoire retenue) n'est jamais rendue.
 
+Pour les fichiers, les programmes et le réseau, une facette plus fine : **`FileAccess`** (racines en
+lecture ou en écriture, `allowExec:`, `allowNetwork:`), posée dans l'environnement d'un processus
+(`#fileAccess`, héritée par ceux qu'il crée) ; un appel système refusé dans un vat passe par elle
+(repli de `Fs class>>primSys:…`) :
+
+```smalltalk
+| acc p |
+acc := FileAccess new.                       "hôte seulement"
+acc addRoot: '/notes' writable: true.
+p := vat newProcess: [Fs read: '/notes/a.txt'].
+p environment at: #fileAccess put: acc.
+p resume.
+acc revoke
+```
+
 ## Modules instanciés
 
 Un module est un texte de classes (syntaxe GNU), analysé sans rien exécuter ; l'instancier dans

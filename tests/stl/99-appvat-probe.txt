@@ -1,4 +1,4 @@
-Agenda — FileError : : Not supported
+Agenda — FileError : : Operation not permitted
     prim 134 ×3  Fs class>>primSys:a:b:
 Assistant — ok
     prim 134 ×2  Fs class>>primSys:a:b:
@@ -6,7 +6,7 @@ Conteneurs — ok
 Discussion — ok
     prim 134 ×3  Fs class>>primSys:a:b:
 Editeur de texte — ok
-Forum (serveur de discussion) — FileError : : Not supported
+Forum (serveur de discussion) — FileError : : Operation not permitted
     prim 134 ×7  Fs class>>primSys:a:b:
 Galerie des composants — ok
     prim 148 ×1  SystemDictionary>>primAllClasses
@@ -16,9 +16,9 @@ Lisp (runtime) — LispError : Lisp metadata unavailable
 Mise au point Lisp — ok
 Navigateur de classes — ok
     prim 148 ×2  SystemDictionary>>primAllClasses
-Objets (base) — FileError : : Not supported
+Objets (base) — FileError : : Operation not permitted
     prim 134 ×1  Fs class>>primSys:a:b:
-Plans — FileError : : Not supported
+Plans — FileError : : Operation not permitted
     prim 134 ×3  Fs class>>primSys:a:b:
 Recette (tests) — ok
     prim 148 ×1  SystemDictionary>>primAllClasses

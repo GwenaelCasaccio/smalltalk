@@ -15,6 +15,14 @@ Object subclass: SystemClipboard [
   Detected := nil.
   Pending := nil.
   PasteTimeout := 1000.
+  "facette (plan des applications en vats légers, étape 3) : copier et coller lancent un programme
+   ou écrivent au terminal, refusés à une application placée dans un vat ; une capacité à lui,
+   servie seulement pour cela"
+  Granted := nil.
+  SystemClipboard class >> initCapability [
+    (Granted isNil and: [Capability system notNil]) ifTrue: [Granted := Capability system attenuateTo: #(#system #terminal #output)]
+  ]
+  SystemClipboard class >> granted: aBlock [ ^Granted isNil ifTrue: [aBlock value] ifFalse: [Granted grant: aBlock] ]
   SystemClipboard class >> pasteTimeout [ ^PasteTimeout ]
   SystemClipboard class >> pasteTimeout: ms [ PasteTimeout := ms ]
   "réglage : nil (automatique), #none, #osc52, ou un SystemClipboardBackend"
@@ -61,7 +69,9 @@ Object subclass: SystemClipboard [
     ^b name , ' (' , (b copyArgv at: 1) , ')'
   ]
   "copie aString dans le presse-papiers du système (sans attendre) ; rend vrai si c'est parti"
-  SystemClipboard class >> copy: aString [
+  SystemClipboard class >> copy: aString [ ^self granted: [self copyNow: aString] ]
+  SystemClipboard class >> paste [ ^self granted: [self pasteNow] ]
+  SystemClipboard class >> copyNow: aString [
     | b |
     b := self backend.
     b == #none ifTrue: [^false].
@@ -71,7 +81,7 @@ Object subclass: SystemClipboard [
   "texte du presse-papiers du système, ou nil (pas de programme, vide, pas du texte, trop lent) ;
    une copie de notre part pas encore prise en compte par le programme : nil (le texte interne est
    alors le bon)"
-  SystemClipboard class >> paste [
+  SystemClipboard class >> pasteNow [
     | b |
     b := self backend.
     (b == #none or: [b == #osc52]) ifTrue: [^nil].
@@ -87,6 +97,8 @@ Object subclass: SystemClipboard [
     ^true
   ]
 ]
+
+Eval [ SystemClipboard initCapability ]
 
 "programmes de copie et de lecture d'un presse-papiers (argv sans shell)"
 Object subclass: SystemClipboardBackend [

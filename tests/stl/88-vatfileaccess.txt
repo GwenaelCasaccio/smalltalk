@@ -1,0 +1,34 @@
+'a FileAccess('/docs' '/lecture' )'
+--- sans accès : refusé
+FileError : /docs/a.txt: Operation not permitted
+--- racines
+A
+N
+B
+FileError : /lecture/x.txt: Operation not permitted
+FileError : /autre/c.txt: Operation not permitted
+FileError : /docs/../autre/c.txt: Operation not permitted
+FileError : /docsx/c.txt: Operation not permitted
+2
+FileError : /docs/a.txt: Operation not permitted
+N
+false
+--- programmes, réseau, environnement
+FileError : sh: Operation not permitted
+NetError : connect: error 1
+false
+--- créer, élargir : seulement l'hôte
+CapabilityError : a FileAccess is made by the host
+CapabilityError : only the host widens a FileAccess
+CapabilityError : only the host widens a FileAccess
+FileError : /autre/c.txt: Operation not permitted
+N
+--- révocation
+N
+(true 'a FileAccess() (revoked)' )
+FileError : /docs/m.txt: Operation not permitted
+FileError : /lecture/b.txt: Operation not permitted
+--- le dialogue des fichiers lit les répertoires sous sa propre capacité (powerbox)
+('..' 'c.txt' )
+('/autre/c.txt' #refus )
+C

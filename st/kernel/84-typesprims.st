@@ -149,7 +149,9 @@ TypeDeclarations subclass: PrimitiveTypes [
       'primLoadSource: String mirror: StructureMirror -> String | nil' 'primRaise: Integer -> self'
       'primRemoveKey: String mirror: StructureMirror -> any').
     env classSide: 'Fs' sigs: #('primFetch -> String' 'primSys: Integer a: any b: any -> Integer'
-      'primSys: Integer a: any b: any dir: any -> Integer' 'primSys: Integer a: any b: any dir: any env: any -> Integer').
+      'primSys: Integer a: any b: any dir: any -> Integer' 'primSys: Integer a: any b: any dir: any env: any -> Integer'
+      'grantedSys: Integer a: any b: any -> Integer' 'grantedSys: Integer a: any b: any dir: any -> Integer'
+      'grantedSys: Integer a: any b: any dir: any env: any -> Integer').
     env classSide: 'Terminal' sigs: #('flush -> self' 'primInputReady -> Boolean' 'primReadEvent -> Integer'
       'primWaitInput: Semaphore -> self' 'primWakeInput -> self' 'sizeCode -> Integer').
     env classSide: 'ObjectDB' sigs: #('primDirtyCapacity: Integer -> Integer' 'primDirtyRaise: Boolean -> Boolean'

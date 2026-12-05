@@ -42,9 +42,10 @@ Object subclass: AppDescriptor [
 ]
 
 Object subclass: Application [
-  | desktop windows state cachedKeymap cachedActions process inbox busySince renderPending queued renderWanted appVat appCapability |
+  | desktop windows state cachedKeymap cachedActions process inbox busySince renderPending queued renderWanted appVat appCapability appAccess |
   Registry := nil.
   Placements := nil.
+  Grants := nil.
   ClassActions := nil.
   MenuBars := nil.
   "--- côté classe : description, registre"
@@ -74,6 +75,28 @@ Object subclass: Application [
   Application class >> defaultPlacement [ ^#host ]
   "genres de capacité (Capability kindNames) accordés en bloc à l'application placée dans un vat"
   Application class >> vatKinds [ ^#() ]
+  "accès d'une application placée dans un vat (FileAccess, étape 3) : racines de fichiers
+   (chemins, ~ permis ; inscriptibles), programmes, réseau (#any ou #('hôte:port' …)) ; plus les
+   chemins choisis dans un dialogue des fichiers (powerbox), mémorisés pour la classe"
+  Application class >> vatFiles [ ^#() ]
+  Application class >> vatExec [ ^false ]
+  Application class >> vatNetwork [ ^#() ]
+  "chemins accordés à cette classe par la powerbox (mémorisés pour la session)"
+  Application class >> grantedPaths [ ^((Grants ifNil: [Grants := IdentityDictionary new]) at: self name ifAbsent: [#()]) asArray ]
+  Application class >> rememberPath: aPath [
+    | l |
+    Grants isNil ifTrue: [Grants := IdentityDictionary new].
+    l := Grants at: self name ifAbsentPut: [OrderedCollection new].
+    (l includes: aPath) ifFalse: [l add: aPath]
+  ]
+  "retire un chemin accordé : mémoire et applications de cette classe en cours"
+  Application class >> revokePath: aPath [
+    Grants isNil ifFalse: [(Grants at: self name ifAbsent: [OrderedCollection new]) remove: aPath ifAbsent: [nil]].
+    Desktop current isNil ifFalse: [
+      (Desktop current applications select: [:a | a class == self and: [a appAccess notNil]])
+        do: [:a | a appAccess removeRoot: aPath]]
+  ]
+  Application class >> revokeAllPaths [ self grantedPaths do: [:p | self revokePath: p] ]
   "quotas du vat d'une application : processus vivants qu'elle a créés, mémoire qu'elle retient seule
    (octets, nil : sans limite)"
   Application class >> vatMaxProcesses [ ^100 ]
@@ -192,6 +215,7 @@ Object subclass: Application [
     process := self newAppProcess: [self appLoop].
     process priority: Processor userInterruptPriority.
     process environment at: #interface put: true; at: #application put: self.
+    appAccess isNil ifFalse: [process environment at: #fileAccess put: appAccess].
     process name: self appName.
     process resume
   ]
@@ -207,8 +231,30 @@ Object subclass: Application [
     appVat onError: [:e | desktop isNil ifFalse: [desktop message: self appName , ' : ' , e messageText]].
     kinds := self class vatKinds.
     appCapability := kinds isEmpty ifTrue: [nil] ifFalse: [Capability system attenuateTo: kinds].
+    appAccess := self newAppAccess.
     ^appVat newProcess: aBlock
   ]
+  newAppAccess [
+    | acc |
+    acc := FileAccess new.
+    self class vatFiles do: [:f |
+      f isString
+        ifTrue: [acc addRoot: f writable: true]
+        ifFalse: [acc addRoot: f first writable: f last]].
+    self class grantedPaths do: [:p | acc addRoot: p writable: true].
+    acc allowExec: self class vatExec.
+    acc allowNetwork: self class vatNetwork.
+    ^acc
+  ]
+  "chemin choisi dans un dialogue des fichiers (powerbox) : accordé (lecture et écriture) à
+   l'application placée dans un vat, et mémorisé pour sa classe ; élargir se fait dans l'hôte"
+  grantPath: aPath [
+    appAccess isNil ifTrue: [^self].
+    (Processor activeProcess vat notNil and: [desktop notNil]) ifTrue: [^desktop syncUI: [self grantPath: aPath]].
+    appAccess addRoot: aPath writable: true.
+    self class rememberPath: (Fs absolute: aPath) primNormalizePath
+  ]
+  appAccess [ ^appAccess ]
   appVat [ ^appVat ]
   appCapability [ ^appCapability ]
   isInVat [ ^appVat notNil ]
@@ -235,6 +281,7 @@ Object subclass: Application [
     v := appVat.
     appVat := nil.
     appCapability isNil ifFalse: [appCapability revoke. appCapability := nil].
+    appAccess isNil ifFalse: [appAccess revoke. appAccess := nil].
     v isNil ifFalse: [
       (Processor activeProcess vat isNil or: [desktop isNil])
         ifTrue: [v stop]

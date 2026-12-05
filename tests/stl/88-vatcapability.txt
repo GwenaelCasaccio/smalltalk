@@ -8,25 +8,25 @@ Error : cannot create subclass
 CapabilityError : the root capability cannot be revoked
 CapabilityError : unknown capability kind: #fly
 --- dans un vat : refusé, sauf sous un grant: qui permet le genre
-FileError : /cap.txt: Not supported
+FileError : /cap.txt: Operation not permitted
 secret
 secret
 nil
 (OrderedCollection (#system ) OrderedCollection (#output #globals ) OrderedCollection (#system ) 'a Capability (#system )' )
 secret
-FileError : /cap.txt: Not supported
+FileError : /cap.txt: Operation not permitted
 true
 secret
-FileError : /cap.txt: Not supported
+FileError : /cap.txt: Operation not permitted
 --- révocation (et ce qui en vient)
 (true true OrderedCollection () 'a Capability (revoked)' )
-FileError : /cap.txt: Not supported
+FileError : /cap.txt: Operation not permitted
 CapabilityError : cannot attenuate a revoked capability
 secret
 --- le code d'un vat n'est jamais servi par un grant:
 true
 false
-FileError : /cap.txt: Not supported
+FileError : /cap.txt: Operation not permitted
 (52 )
 ()
 --- les deux compilateurs marquent le code d'un vat (méthodes, blocs, do-its)

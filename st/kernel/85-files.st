@@ -14,6 +14,7 @@ Error subclass: FileError [
   | code |
   FileError class >> code: c path: p [ ^self new setCode: c; signal: p , ': ' , (self describe: c) ]
   FileError class >> describe: c [
+    c = 1 ifTrue: [^'Operation not permitted'].
     c = 2 ifTrue: [^'No such file or directory'].
     c = 11 ifTrue: [^'Resource temporarily unavailable'].
     c = 13 ifTrue: [^'Permission denied'].
@@ -67,11 +68,27 @@ Object subclass: FileLock [
 
 "Système d'exploitation : appels système (instruction Sys) ; toutes les erreurs lèvent FileError"
 Object subclass: Fs [
-  Fs class >> primSys: op a: a b: b [ <primitive: 134> ^-38 ]
+  "(repli : la primitive a échoué ; dans un processus d'un vat léger, elle est refusée : l'accès du
+   processus, s'il en a un, peut la permettre — vatSys:…)"
+  Fs class >> primSys: op a: a b: b [ <primitive: 134> ^self vatSys: op a: a b: b dir: nil env: nil ]
   "idem, le programme lancé (RUN, EXEC, EXEC_TTY, SPAWN) travaille dans le répertoire d"
-  Fs class >> primSys: op a: a b: b dir: d [ <primitive: 169> ^-38 ]
+  Fs class >> primSys: op a: a b: b dir: d [ <primitive: 169> ^self vatSys: op a: a b: b dir: d env: nil ]
   "idem avec les variables d'environnement propres au processus (EXEC_ENV)"
-  Fs class >> primSys: op a: a b: b dir: d env: e [ <primitive: 177> ^-38 ]
+  Fs class >> primSys: op a: a b: b dir: d env: e [ <primitive: 177> ^self vatSys: op a: a b: b dir: d env: e ]
+  "les mêmes, sous le grant: d'un FileAccess (sans repli : -38)"
+  Fs class >> grantedSys: op a: a b: b [ <primitive: 134> ^-38 ]
+  Fs class >> grantedSys: op a: a b: b dir: d [ <primitive: 169> ^-38 ]
+  Fs class >> grantedSys: op a: a b: b dir: d env: e [ <primitive: 177> ^-38 ]
+  "appel système refusé à un processus d'un vat léger : permis par son accès (FileAccess, clé
+   #fileAccess de son environnement, héritée par ses processus) s'il couvre l'opération et ses
+   chemins ; -1 (EPERM) sinon ; hors d'un vat (la primitive a échoué pour une autre raison) : -38"
+  Fs class >> vatSys: op a: a b: b dir: d env: e [
+    | acc |
+    Processor activeProcess vat isNil ifTrue: [^-38].
+    acc := Processor activeProcess environment at: #fileAccess ifAbsent: [nil].
+    (acc isNil or: [(acc permits: op a: a b: b) not]) ifTrue: [^-1].
+    ^acc run: op a: a b: b dir: d env: e
+  ]
   Fs class >> primFetch [ <primitive: 135> ^'' ]
 
   "chemin avec ~ remplacé par $HOME"
@@ -897,4 +914,101 @@ Fs class extend [
   wallClock [ ^((self data: 43 a: nil b: nil) substrings collect: [:s | s asSignedInteger]) asArray ]
   "secondes depuis 1970 en heure locale"
   localSeconds [ | w | w := self wallClock. ^(w at: 1) + (w at: 3) ]
+]
+
+"Accès aux fichiers, aux programmes et au réseau d'un processus d'un vat léger (plan des applications
+ en vats légers, étape 3) : une facette qui garde une capacité #system et ne la sert que pour les
+ appels système qu'elle couvre — chemins sous ses racines (lecture, ou écriture si la racine est
+ inscriptible), programmes (allowExec:), réseau (allowNetwork: #any ou #('hôte:port' …) ; les
+ sockets suivantes seulement celles qu'elle a ouvertes), variables d'environnement (lecture) ; le
+ reste (conteneurs, image, code de la VM, liens symboliques…) jamais. Posée dans l'environnement
+ d'un processus (#fileAccess, héritée par ceux qu'il crée) : Fs class>>vatSys:… la consulte quand
+ une primitive système est refusée. Seul l'hôte la crée et l'élargit ; revoke la vide."
+Object subclass: FileAccess [
+  | capability roots exec network env owned |
+  FileAccess class >> new [ ^self basicNew init ]
+  init [
+    | root |
+    root := Capability system.
+    root isNil ifTrue: [^CapabilityError new signal: 'a FileAccess is made by the host'].
+    capability := root attenuateTo: #system.
+    roots := OrderedCollection new.
+    exec := false. network := #(). env := true.
+    owned := Set new
+  ]
+  checkHost [ Processor activeProcess vat isNil ifFalse: [^CapabilityError new signal: 'only the host widens a FileAccess'] ]
+  "--- réglage (hôte)"
+  addRoot: aPath writable: aBoolean [
+    | p |
+    self checkHost.
+    p := (Fs absolute: aPath) primNormalizePath.
+    roots := roots reject: [:r | r first = p].
+    roots add: {p. aBoolean == true}
+  ]
+  removeRoot: aPath [ | p | p := (Fs absolute: aPath) primNormalizePath. roots := roots reject: [:r | r first = p] ]
+  roots [ ^(roots collect: [:r | r first]) asArray ]
+  isWritable: aPath [ | p | p := aPath primNormalizePath. ^roots anySatisfy: [:r | r first = p and: [r last]] ]
+  allowExec: aBoolean [ self checkHost. exec := aBoolean == true ]
+  allowNetwork: anyOrArray [ self checkHost. network := anyOrArray ]
+  allowEnv: aBoolean [ self checkHost. env := aBoolean == true ]
+  allowsExec [ ^exec ]
+  network [ ^network ]
+  "plus rien (et les processus qui la tiennent non plus)"
+  revoke [ capability revoke. roots := OrderedCollection new ]
+  isRevoked [ ^capability isRevoked ]
+  "--- décision"
+  covers: aPath write: aBoolean [
+    | p |
+    (aPath isString and: [aPath notEmpty and: [aPath first = $/]]) ifFalse: [^false].
+    p := aPath primNormalizePath.
+    ^roots anySatisfy: [:r | (aBoolean not or: [r last]) and: [
+      p = r first or: [p startsWith: (r first = '/' ifTrue: ['/'] ifFalse: [r first , '/'])]]]
+  ]
+  "opérations : sans autorité (longueur, heure, hachage, compte d'instructions, événements prêts),
+   environnement lu, chemins lus, chemins écrits, programmes et leurs jobs, réseau"
+  FileAccess class >> freeOps [ ^#(20 43 53 74 85) ]
+  FileAccess class >> envOps [ ^#(15 19) ]
+  FileAccess class >> readOps [ ^#(3 4 5 6 11 16 23 27 28 29 44 72 73) ]
+  FileAccess class >> writeOps [ ^#(7 8 9 12 13 24 25 55 56 57) ]
+  FileAccess class >> execOps [ ^#(14 22 30 31 32 33 34 35 36 37 38 39 40 41 42 75) ]
+  FileAccess class >> netOps [ ^#(45 46 47 48 49 50 51 52 54) ]
+  permits: op a: a b: b [
+    capability isRevoked ifTrue: [^false].
+    (FileAccess freeOps includes: op) ifTrue: [^true].
+    (FileAccess envOps includes: op) ifTrue: [^env].
+    (FileAccess readOps includes: op) ifTrue: [^self covers: a write: false].
+    (FileAccess writeOps includes: op) ifTrue: [^self covers: a write: true].
+    "renommer : les deux chemins inscriptibles"
+    op = 10 ifTrue: [^(self covers: a write: true) and: [self covers: b write: true]].
+    (FileAccess execOps includes: op) ifTrue: [^exec].
+    (FileAccess netOps includes: op) ifTrue: [^self permitsNet: op a: a b: b].
+    ^false
+  ]
+  permitsNet: op a: a b: b [
+    (network == #any or: [network notEmpty]) ifFalse: [^false].
+    "écouter, se connecter : l'adresse (hôte:port) ; certificat TLS : un répertoire sous les racines"
+    (op = 45 or: [op = 47]) ifTrue: [^network == #any or: [network includes: a]].
+    op = 54 ifTrue: [^self covers: a write: true].
+    "les autres : une socket qu'elle a ouverte"
+    ^owned includes: a
+  ]
+  run: op a: a0 b: b0 dir: d env: e [
+    | r a b |
+    "chemins passés tels que vérifiés (normalisés : pas de .. résolu autrement par le système)"
+    a := a0. b := b0.
+    ((FileAccess readOps includes: op) or: [(FileAccess writeOps includes: op) or: [op = 10]]) ifTrue: [a := a0 primNormalizePath].
+    op = 10 ifTrue: [b := b0 primNormalizePath].
+    r := capability grant: [
+      e notNil
+        ifTrue: [Fs grantedSys: op a: a b: b dir: d env: e]
+        ifFalse: [d notNil ifTrue: [Fs grantedSys: op a: a b: b dir: d] ifFalse: [Fs grantedSys: op a: a b: b]]].
+    ((op = 45 or: [op = 46 or: [op = 47]]) and: [r >= 0]) ifTrue: [owned add: r printString].
+    ^r
+  ]
+  printOn: aStream [
+    aStream nextPutAll: 'a FileAccess'; print: self roots.
+    exec ifTrue: [aStream nextPutAll: ' +exec'].
+    (network == #any or: [network notEmpty]) ifTrue: [aStream nextPutAll: ' +net'].
+    self isRevoked ifTrue: [aStream nextPutAll: ' (revoked)']
+  ]
 ]

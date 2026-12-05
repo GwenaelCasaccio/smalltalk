@@ -252,6 +252,14 @@ Notes class >> vatKinds [ ^#(#system) ]   "genres de capacité accordés (Capabi
 - les primitives d'autorité lui sont refusées (fichiers, réseau, globales du système, compilation,
   tout le tas…), sauf les genres de `vatKinds`, accordés à chaque bloc de sa file et aux calculs
   qu'elle lance par `ToolJob` (`Application granted: [ … ]` pour un processus à elle) ;
+- **fichiers, programmes, réseau** : un accès (`FileAccess`) borné par la classe —
+  `vatFiles` (racines : `'~/notes'` inscriptible, ou `#('/data' false)` en lecture), `vatExec`
+  (programmes), `vatNetwork` (`#any` ou `#('hôte:port')`) — plus les fichiers et répertoires que
+  l'utilisateur choisit dans un **dialogue des fichiers** du bureau (`chooseFile:…`,
+  `chooseNewFile:…`, `chooseDirectory:…`) : le dialogue lit les répertoires lui-même (powerbox) et
+  accorde le chemin choisi (lecture et écriture), mémorisé pour la classe (`grantedPaths`,
+  `revokePath:`, `revokeAllPaths`) ; un refus est une `FileError` « Operation not permitted » ;
+- presse-papiers et réveil du compositeur marchent (le bureau sert ses propres capacités) ;
 - quotas du vat : `vatMaxProcesses` (100), `vatMaxMemory` (nil : sans limite) ;
 - quand elle se termine, son vat est arrêté (avec les processus qu'elle a créés) et sa capacité
   révoquée ; une erreur non rattrapée d'un de ses processus va dans la barre d'état ;

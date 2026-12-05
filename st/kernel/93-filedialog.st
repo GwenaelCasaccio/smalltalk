@@ -8,11 +8,29 @@
  (clic sur l'élément choisi), molette. Enregistrer sur un fichier existant demande confirmation
  (o/n). onClose: reçoit le chemin absolu choisi, ou nil."
 View subclass: FileDialog [
-  | mode title dir filter hidden list name focus message confirming onClose mustExist |
+  | mode title dir filter hidden list name focus message confirming onClose mustExist requester inBox closing |
+  "powerbox (plan des applications en vats légers, étape 3) : le dialogue lit les répertoires sous
+   une capacité à lui (#system, prise au chargement), même pour une application placée dans un vat ;
+   sa réponse est rendue hors de ce grant:, et le chemin choisi est accordé (et mémorisé) à
+   l'application qui l'a demandé (Application>>grantPath:)"
+  Powerbox := nil.
+  FileDialog class >> initPowerbox [ (Powerbox isNil and: [Capability system notNil]) ifTrue: [Powerbox := Capability system attenuateTo: #system] ]
   FileDialog class >> mode: aSymbol title: aString dir: aDir name: aName filter: aPattern [
     ^self new setMode: aSymbol title: aString dir: aDir name: aName filter: aPattern
   ]
+  "aBlock (code du dialogue : lire des répertoires) avec le droit de la powerbox ; une réponse
+   (close:) pendant ce temps est rendue après"
+  powerbox: aBlock [
+    | r c |
+    (Powerbox isNil or: [inBox == true]) ifTrue: [^aBlock value].
+    inBox := true. closing := nil.
+    r := [Powerbox grant: aBlock] ensure: [inBox := false].
+    c := closing. closing := nil.
+    c isNil ifFalse: [self close: c first].
+    ^r
+  ]
   setMode: aSymbol title: aString dir: aDir name: aName filter: aPattern [
+    requester := Application current.
     mode := aSymbol. title := aString. filter := aPattern. hidden := false. mustExist := aSymbol ~= #save.
     list := ListView new.
     list displayBlock: [:e | self labelOf: e].
@@ -57,7 +75,7 @@ View subclass: FileDialog [
   dir: aPath [
     dir := aPath.
     message := ''.
-    list items: self entries.
+    list items: (self powerbox: [self entries]).
     list selection: 0
   ]
   entries [
@@ -80,7 +98,7 @@ View subclass: FileDialog [
     n < 1048576 ifTrue: [^(n // 1024) printString , ' Ko'].
     ^(n // 1048576) printString , ' Mo'
   ]
-  refresh [ | sel | sel := list selectedItem. list items: self entries. sel isNil ifFalse: [list selectItem: sel] ]
+  refresh [ | sel | sel := list selectedItem. list items: (self powerbox: [self entries]). sel isNil ifFalse: [list selectItem: sel] ]
   toggleHidden [ hidden := hidden not. self refresh ]
   goUp [
     | old |
@@ -137,7 +155,11 @@ View subclass: FileDialog [
       ^message := 'Remplacer ' , (Fs basename: aPath) , ' ? (o/n)'].
     self close: aPath
   ]
-  close: answer [ onClose isNil ifFalse: [onClose value: answer] ]
+  close: answer [
+    inBox == true ifTrue: [closing := {answer}. ^self].
+    (answer notNil and: [requester notNil]) ifTrue: [requester grantPath: answer].
+    onClose isNil ifFalse: [onClose value: answer]
+  ]
   "complète le nom par le plus long préfixe commun des entrées qui commencent par lui"
   complete [
     | t cands common |
@@ -155,8 +177,10 @@ View subclass: FileDialog [
     message := cands size = 1 ifTrue: [''] ifFalse: [cands size printString , ' possibilités'].
     ^true
   ]
-  "--- clavier, souris"
-  handleKey: ev [
+  "--- clavier, souris (sous la powerbox : lire les répertoires, vérifier le chemin choisi)"
+  handleKey: ev [ ^self powerbox: [self boxedKey: ev] ]
+  handleMouse: m [ ^self powerbox: [self boxedMouse: m] ]
+  boxedKey: ev [
     | c |
     c := Key code: ev.
     confirming notNil ifTrue: [| p |
@@ -193,7 +217,7 @@ View subclass: FileDialog [
   ]
   listRect [ ^Rect x: 1 y: 3 width: (bounds width - 2 max: 1) height: (bounds height - 7 max: 1) ]
   nameRow [ ^bounds height - 3 ]
-  handleMouse: m [
+  boxedMouse: m [
     | r |
     r := self listRect.
     (r containsX: m x y: m y) ifTrue: [
@@ -231,6 +255,8 @@ View subclass: FileDialog [
     name drawOn: (c sub: name bounds)
   ]
 ]
+
+Eval [ FileDialog initPowerbox ]
 
 Desktop extend [
   "--- boîtes de dialogue des fichiers : aBlock reçoit le chemin absolu choisi (rien si annulée)"

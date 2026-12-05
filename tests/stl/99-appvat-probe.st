@@ -29,7 +29,7 @@ Eval [
     (denials keys asArray sort: [:a :b | a <= b]) do: [:n | | ms |
       ms := names at: n ifAbsentPut: [Vat methodsWithPrimitive: n].
       Transcript showCr: '    prim ' , n printString , ' ×' , (denials at: n) printString , '  '
-        , (ms isEmpty ifTrue: ['?'] ifFalse: [ms first])]].
+        , (ms isEmpty ifTrue: ['?'] ifFalse: [ms detect: [:x | (x includesSubstring: 'granted') not] ifNone: [ms first]])]].
 
   "--- lancement et dessin de chaque application inscrite"
   (Application registry asArray sort: [:a :b | a name <= b name]) do: [:desc | | d v app issue denials |
