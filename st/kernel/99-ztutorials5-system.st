@@ -152,7 +152,8 @@ able to write.
 
 become: swaps the identities of two objects everywhere: every reference to one now reaches the
 other, as holder shows. becomeForward: makes every reference to the receiver point to the argument
-instead. Both are tools for proxies, schema migration and debugging; the runtime makes them fast,
+instead; the argument takes over the receiver''s identityHash unless it is shared (a symbol or
+literal, nil, a class), so identity sets keep working. Both are tools for proxies, schema migration and debugging; the runtime makes them fast,
 but they are global operations, and the runtime freezes some structural objects that cannot change
 this way. Methods and classes can also be changed while the system runs: compile in the Browser.'
     examples: {example. other. third}.

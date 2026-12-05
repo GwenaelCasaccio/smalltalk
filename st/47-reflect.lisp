@@ -262,6 +262,8 @@
 ; collecte mineure (mn-fix) réécrit les références des racines, des contextes, des objets mémorisés
 ; et de la nursery, le reste est suivi par l'exécution tant que fwd-live (15-gc) et réécrit par le
 ; marquage suivant. Sinon (objets que le runtime lit à même la mémoire), une collecte complète.
+(define (hash-copyable? o)
+  (not (or (= o st-nil) (= o st-true) (= o st-false) (class-obj? o) (frozen? o))))
 (define (become-forward! olds news)
   (let ((i 0) (all-young 1) (lazy (fwd-lazy-ok? olds news)))
     (while (< i (oop-size olds))
@@ -269,8 +271,12 @@
           (begin
             (if (not (young? (oop-at olds i))) (set! all-young 0))
             ; le remplaçant prend l'identité de hachage (oid) de l'objet remplacé : les tables
-            ; par identité qui le contenaient restent valides (comme becomeForward: copyHash: true)
-            (store (+ (oop-at news i) 8) (load (+ (oop-at olds i) 8)))
+            ; par identité qui le contenaient restent valides (comme becomeForward: copyHash: true).
+            ; Sauf un remplaçant partagé (gelé : symbole, littéral, méthode ; nil, true, false, une
+            ; classe) : il garde le sien (copyHash: false), sinon les tables où il est déjà rangé
+            ; le perdraient (un sélecteur dans les dictionnaires de méthodes : tout envoi échoue)
+            (if (hash-copyable? (oop-at news i))
+                (store (+ (oop-at news i) 8) (load (+ (oop-at olds i) 8))))
             (mark-replaced! (oop-at olds i) (oop-at news i))))
       (set! i (+ i 1)))
     (cond (all-young (gc-minor!))

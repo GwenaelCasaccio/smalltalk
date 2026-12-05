@@ -36,7 +36,9 @@ Behavior extend [
 Array extend [
   primBecomeForward: anArray [ <primitive: 187> ^self error: 'cannot become' ]
   "chaque élément est remplacé partout (références, piles, globales) par l'élément de même rang de
-   anArray ; ni SmallInteger, ni nil/true/false, ni classe"
+   anArray ; ni SmallInteger, ni nil/true/false, ni classe. Le remplaçant prend le hachage
+   d'identité du remplacé (les tables par identité restent justes), sauf un objet partagé
+   (gelé : symbole, littéral ; nil, true, false, une classe) qui garde le sien"
   becomeForward: anArray [ ^self primBecomeForward: anArray asArray ]
   primBecome: anArray [ <primitive: 298> ^self error: 'cannot become' ]
   "chaque élément échange son identité avec l'élément de même rang de anArray : toute référence
