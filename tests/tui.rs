@@ -951,6 +951,32 @@ fn browser_navigates_like_a_web_browser() {
 }
 
 #[test]
+fn a_browser_placed_in_a_vat() {
+    // Browser placé dans un vat léger : il voit le système vivant par un environnement qui garde
+    // une capacité (prise dans l'hôte au rattachement) ; aller à une méthode, sa source s'affiche
+    let setup = st_eval(
+        "Object subclass: BrowserTuiProbe [ probe [ ^#sonde ] ]
+Eval [ Browser placement: #vat ]",
+    );
+    let check = st_eval(
+        "Eval [ | b | b := Browser allInstances detect: [:x | x environment isLive].
+  ('BROWSER ' , {b environment capability notNil. b environment canModify. b isInVat} printString) displayNl ]",
+    );
+    let mut now = tool('N');
+    now.push(ctrl('l'));
+    now.extend(typed("BrowserTuiProbe>>probe\n"));
+    let mut vm = make_vm(&[setup, Step::Gui, check], now, 110, 26);
+    vm.feed_keys_at(30_000_000, [ctrl('q')]);
+    vm.run().unwrap_or_else(|e| panic!("{e}: {}", String::from_utf8_lossy(&vm.text())));
+    let out = String::from_utf8_lossy(&vm.text()).into_owned();
+    let mut t = Term::new(110, 26);
+    t.feed(&vm.text());
+    let s = show(&t.last_alt.unwrap());
+    assert!(s.contains("probe [ ^#sonde ]") && s.contains("BrowserTuiProbe"), "{s}");
+    assert!(out.contains("BROWSER (true true false )"), "{out:?}");
+}
+
+#[test]
 fn hovering_a_variable_shows_its_type() {
     // navigateur sur Set>>add: ; le pointeur posé sur « dict » (mode 1003, sans bouton) : après le
     // délai, une bulle donne son type

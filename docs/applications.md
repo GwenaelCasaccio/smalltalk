@@ -250,6 +250,11 @@ Notes class >> defaultPlacement [ ^#vat ]  "ou dans la classe (un réglage place
 Notes class >> vatKinds [ ^#(#system) ]   "genres de capacité accordés (Capability kindNames)"
 ```
 
+Un outil du système vivant placé dans un vat (`Browser placement: #vat`) reçoit de l'hôte, au
+rattachement (`prepareForVat:`), ce qu'il lui faut : le Browser, un `LiveEnvironment` qui garde
+une capacité — complet, ou en lecture seule (`Browser readOnlyInVat: true` : compiler, définir,
+supprimer, ranger refusés, « Refusé : read-only environment » dans la barre d'état).
+
 Placées dans un vat par défaut : l'éditeur de texte, la galerie des composants, l'outil de la base
 objet, l'historique des évaluations, la discussion et l'agenda. Restent dans l'hôte les outils du
 système vivant (Workspace, Browser, inspecteur, débogueur, shell, plans, recette, conteneurs…), le

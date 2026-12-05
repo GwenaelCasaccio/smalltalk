@@ -392,9 +392,14 @@ Object subclass: Application [
   attachTo: aDesktop [
     (desktop == aDesktop and: [windows notNil]) ifTrue: [^self].
     self setDesktop: aDesktop.
+    "placée dans un vat, rattachée par l'hôte (avant son processus) : ce qu'elle reçoit de lui"
+    (self class placement == #vat and: [Capability system notNil]) ifTrue: [self prepareForVat: Capability system].
     "sans bureau (tests de modèle) : rien à inscrire"
     aDesktop isNil ifFalse: [aDesktop addApplication: self]
   ]
+  "appelé dans l'hôte quand l'application placée dans un vat est rattachée : y prendre (atténuée)
+   ce qu'il lui faut de la racine (un outil : son environnement, étape 5) ; rien par défaut"
+  prepareForVat: rootCapability [ ]
   desktop [ ^desktop ]
   windows [ ^windows ]
   mainWindow [ ^windows isEmpty ifTrue: [nil] ifFalse: [windows first] ]

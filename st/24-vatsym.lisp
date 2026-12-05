@@ -346,8 +346,10 @@
   ; conteneur déjà tenu reste utilisable : c'est une capacité) ; opérations de la VM
   (vat-deny-range! 272 272 9) (vat-deny-range! 279 280 9) (vat-deny-range! 282 283 9)
   (vat-deny-range! 291 291 9) (vat-deny-range! 300 300 9)
-  ; 10 (jamais rendues) : miroirs de structure, mémoire retenue des vats
-  (vat-deny-range! 303 308 10) (vat-deny-range! 317 317 10)
+  ; 10 (jamais rendues) : miroirs de structure, mémoire retenue des vats ; sauf 306 (allows: : une
+  ; question sur un miroir, posée par le repli des primitives de compilation quand le compilateur
+  ; Smalltalk compile : du genre 3, rendue au code de l'hôte sous un grant: qui permet #compile)
+  (vat-deny-range! 303 305 10) (vat-deny-range! 306 306 3) (vat-deny-range! 307 308 10) (vat-deny-range! 317 317 10)
   ; (310 nouvelle table, 312 table d'un vat, 140 compilation contre une vue : permis dans un vat
   ; seulement pour une table incluse dans la sienne, vérifié par la primitive)
   )

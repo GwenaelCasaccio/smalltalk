@@ -1,0 +1,27 @@
+('système vivant' 'système vivant (lecture seule)' true false true OrderedCollection (#output #globals #compile #heap #system ) OrderedCollection (#globals #heap ) )
+CapabilityError : a live environment needs a capability that allows #globals
+CapabilityError : a live environment needs a capability that allows #globals
+CapabilityError : only the host makes a live environment
+--- lecture
+(false nil 0 )
+(true BrowserVatProbe 1 true )
+(true 'probe [ ^1 ]' true true )
+--- modification
+BrowserVatProbe>>probe
+2
+erreur de compilation
+MirrorError : read-only environment: système vivant (lecture seule)
+2
+MirrorError : read-only environment: système vivant (lecture seule)
+MirrorError : read-only environment: système vivant (lecture seule)
+('a' )
+'Essais-Vat'
+MirrorError : read-only environment: système vivant (lecture seule)
+nil
+false
+--- révocation
+0
+--- le Browser placé dans un vat prend son environnement au rattachement
+(false true true )
+(false 'système vivant (lecture seule)' )
+#host

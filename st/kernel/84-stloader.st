@@ -347,11 +347,14 @@ Compiler class extend [
   primUseSmalltalk: aBooleanOrNil [ <primitive: 241> ^false ]
   "repli Smalltalk d'une primitive de compilation : seulement avec ce compilateur, et pour un
    source que la primitive aurait accepté (limite des sources d'un monde)"
+  compileGrantedHere [ ^StructureMirror mirror: StructureMirror system allows: nil ]
   useSmalltalkFor: aString [
     | l |
-    "dans un processus d'un vat léger, aucun repli (comme les primitives refusées) ; la compilation
-     contre sa vue a sa propre règle (Compiler class>>primCompile:for:view:symbols:)"
-    Processor activeProcess vat isNil ifFalse: [^false].
+    "dans un processus d'un vat léger, aucun repli (comme les primitives refusées), sauf pour le code
+     de l'hôte sous un grant: qui permet #compile (la question allows: au miroir racine, prim 306, est
+     du genre #compile : refusée sinon) ; la compilation contre sa vue a sa propre règle
+     (Compiler class>>primCompile:for:view:symbols:)"
+    Processor activeProcess vat isNil ifFalse: [self compileGrantedHere ifFalse: [^false]].
     self usesSmalltalk ifFalse: [^false]. l := self primSourceLimit. ^l = 0 or: [aString size <= l]
   ]
   primSourceLimit [ <primitive: 244> ^0 ]

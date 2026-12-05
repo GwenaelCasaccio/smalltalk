@@ -31,10 +31,12 @@ Workspace : print it — Error : print it : '3 + 4'
     prim 81 ×1  SystemDictionary>>at:
     prim 82 ×2  SystemDictionary>>includesKey:
     prim 148 ×1  SystemDictionary>>primAllClasses
+    prim 306 ×1  StructureMirror>>allows:
 Editeur : ouvrir un fichier — ok
     fs (3 '/probe.txt' )
 Shell : ls — ok
     fs (3 '/' )
+    prim 306 ×1  StructureMirror>>allows:
 Navigateur : choisir une classe — ok
     prim 82 ×1  SystemDictionary>>includesKey:
     prim 148 ×2  SystemDictionary>>primAllClasses

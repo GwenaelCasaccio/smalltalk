@@ -280,7 +280,7 @@ View subclass: BrowserBar [
 Application subclass: Browser [
   | window classList sideList selList source current isMeta env problemList changesTool lastBootstrap
     history navigating frame bar main panes shown lastSearch changesVersion address addressMode typeEdit
-    catList categoryFilter |
+    catList categoryFilter vatEnv |
   "volets affichés à l'ouverture (#history #changes #results)"
   DefaultPanes := #().
   Browser class >> defaultPanes [ ^DefaultPanes ]
@@ -353,6 +353,17 @@ Application subclass: Browser [
       #('d' #changeDiff)) do: [:p | k bind: (p at: 1) to: (p at: 2)]
   ]
   start [ self openIn: desktop on: LiveEnvironment default ]
+  "placé dans un vat (Browser placement: #vat ; plan des applications en vats légers, étape 5) : le
+   système vivant par un environnement qui garde une capacité, complet ou en lecture seule
+   (Browser readOnlyInVat: true) ; prise dans l'hôte au rattachement"
+  ReadOnlyInVat := false.
+  Browser class >> readOnlyInVat: aBoolean [ ReadOnlyInVat := aBoolean ]
+  Browser class >> vatEnvironmentKinds [ ^ReadOnlyInVat == true ifTrue: [LiveEnvironment readOnlyKinds] ifFalse: [LiveEnvironment fullKinds] ]
+  prepareForVat: rootCapability [
+    vatEnv isNil ifTrue: [vatEnv := LiveEnvironment granted: (rootCapability attenuateTo: self class vatEnvironmentKinds)]
+  ]
+  "le système vivant tel que ce Browser le voit"
+  liveEnvironment [ ^vatEnv ifNil: [LiveEnvironment default] ]
   changesPaneFocused [ ^(self isPaneShown: #changes) and: [window focusView == (self pane: #changes) list] ]
   Browser class >> openIn: aDesktop [ ^self openIn: aDesktop on: LiveEnvironment default ]
   Browser class >> openIn: aDesktop on: anEnvironment [ ^self runNew: [:app | app openIn: aDesktop on: anEnvironment] in: aDesktop ]
@@ -371,7 +382,7 @@ Application subclass: Browser [
   openIn: aDesktop on: anEnvironment [
     | top split |
     self attachTo: aDesktop.
-    env := anEnvironment.
+    env := (anEnvironment == LiveEnvironment default and: [vatEnv notNil]) ifTrue: [vatEnv] ifFalse: [anEnvironment].
     isMeta := false.
     catList := ListView new.
     catList displayBlock: [:e | self categoryLabel: e].
@@ -957,9 +968,9 @@ Application subclass: Browser [
   defineLive: item [
     | failed |
     failed := nil.
-    [Deployer new defineClass: (item at: 4) superclass: (item at: 3) instVarNames: (item at: 5)
+    [env defineClass: (item at: 4) superclass: (item at: 3) instVarNames: (item at: 5)
        classVars: ((item at: 6) collect: [:p | (p at: 1) -> (p at: 2)])]
-      on: DeployError do: [:e | failed := e messageText].
+      on: DeployError, MirrorError do: [:e | failed := e messageText].
     ^failed isNil ifTrue: [nil] ifFalse: ['Refusé : ' , failed]
   ]
   defineInModel: item [
@@ -991,7 +1002,7 @@ Application subclass: Browser [
     | failed |
     failed := nil.
     env isLive
-      ifTrue: [[Deployer new removeClass: (Smalltalk at: n)] on: DeployError do: [:e | failed := e messageText]]
+      ifTrue: [[env removeClassNamed: n] on: DeployError, MirrorError do: [:e | failed := e messageText]]
       ifFalse: [
         (env respondsTo: #removeClassNamed:)
           ifTrue: [env removeClassNamed: n]
@@ -1011,7 +1022,7 @@ Application subclass: Browser [
     t := self target.
     t isNil ifTrue: [desktop message: 'Choisir une classe'. ^nil].
     err := nil.
-    m := t compile: (self sourceToCompile: source text) ifFail: [:e | err := e. nil].
+    m := [t compile: (self sourceToCompile: source text) ifFail: [:e | err := e. nil]] on: MirrorError do: [:e | err := e. nil].
     err isNil ifFalse: [desktop message: 'Erreur : ', err messageText. ^nil].
     self noteCompiled.
     self refreshSelectors.
@@ -1038,7 +1049,7 @@ Application subclass: Browser [
   showDifferences [
     (env isLive or: [(env respondsTo: #verify) not]) ifTrue: [^desktop message: 'Pas de modèle à comparer'].
     desktop message: 'Comparaison avec le système vivant…'.
-    ToolJob run: [[ChangeList from: LiveEnvironment default to: env] on: Error do: [:e | 'Erreur : ' , e messageText]]
+    ToolJob run: [[ChangeList from: self liveEnvironment to: env] on: Error do: [:e | 'Erreur : ' , e messageText]]
       in: desktop then: [:r | self showChanges: r]
   ]
   "écrit le modèle dans un répertoire et démarre ce noyau dans un processus séparé (Bootstrap,
@@ -1093,7 +1104,7 @@ Application subclass: Browser [
     | sel |
     sel := selList selectedItem.
     sel isNil ifTrue: [^self].
-    self target removeSelector: sel.
+    [self target removeSelector: sel] on: MirrorError do: [:e | ^desktop message: 'Refusé : ' , e messageText].
     self refreshSelectors.
     source text: self definition.
     desktop message: 'Supprimé : ', sel
@@ -1144,7 +1155,7 @@ Application subclass: Browser [
   fileOutCurrent [
     | p |
     current isNil ifTrue: [^desktop message: 'Choisir une classe'].
-    p := current fileOut.
+    p := [current fileOut] on: MirrorError, FileError do: [:e | ^desktop message: 'Refusé : ' , e messageText].
     desktop message: 'Enregistré : ', (Fs absolute: p)
   ]
   helpText [

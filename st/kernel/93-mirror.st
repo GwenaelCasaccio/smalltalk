@@ -137,36 +137,81 @@ Object extend [
 
 "--- système vivant"
 Environment subclass: LiveEnvironment [
+  | capability |
   Default := nil.
-  "l'environnement du système qui tourne (unique)"
+  "l'environnement du système qui tourne (le même pour tous, sans capacité : le code de l'hôte agit
+   lui-même)"
   LiveEnvironment class >> default [ ^Default ifNil: [Default := self new] ]
-  name [ ^'système vivant' ]
+  "--- par capacité (plan des applications en vats légers, étape 5) : un outil placé dans un vat
+   (Browser…) reçoit un environnement qui garde une capacité ; ses lectures (liste des classes,
+   globales, senders, catégories) s'exécutent sous elle, ses modifications (compiler, définir,
+   supprimer, ranger, fileOut) aussi si elle permet #compile — sinon refusées (lecture seule).
+   Créé par l'hôte (il faut la capacité)."
+  LiveEnvironment class >> granted: aCapability [
+    ((aCapability isKindOf: Capability) and: [aCapability allows: #globals])
+      ifFalse: [^CapabilityError new signal: 'a live environment needs a capability that allows #globals'].
+    ^self new setCapability: aCapability
+  ]
+  "genres d'un environnement complet / en lecture seule"
+  LiveEnvironment class >> fullKinds [ ^#(#globals #compile #heap #output #system) ]
+  LiveEnvironment class >> readOnlyKinds [ ^#(#globals #heap) ]
+  "depuis l'hôte : environnements atténués de la racine"
+  LiveEnvironment class >> full [ ^self granted: (self root attenuateTo: self fullKinds) ]
+  LiveEnvironment class >> readOnly [ ^self granted: (self root attenuateTo: self readOnlyKinds) ]
+  LiveEnvironment class >> root [ ^Capability system ifNil: [CapabilityError new signal: 'only the host makes a live environment'] ]
+  setCapability: aCapability [ capability := aCapability ]
+  capability [ ^capability ]
+  name [ ^self canModify ifTrue: ['système vivant'] ifFalse: ['système vivant (lecture seule)'] ]
+  "modifications permises (sans capacité : celles du code qui appelle)"
+  canModify [ ^capability isNil or: [capability allows: #compile] ]
+  "aBlock sous la capacité (lecture)"
+  run: aBlock [ ^capability isNil ifTrue: [aBlock value] ifFalse: [capability grant: aBlock] ]
+  "aBlock sous la capacité, si elle permet les modifications"
+  modify: aBlock [
+    self canModify ifFalse: [^MirrorError signal: 'read-only environment: ' , self name].
+    ^self run: aBlock
+  ]
   isLive [ ^true ]
   journal [ ^CodeChanges live ]
-  classes [ ^Smalltalk allClasses collect: [:c | self mirrorOn: c] ]
+  classes [ ^self run: [Smalltalk allClasses collect: [:c | self mirrorOn: c]] ]
   classNamed: aString [
     | c |
-    c := Smalltalk at: aString asString ifAbsent: [nil].
+    c := self run: [Smalltalk at: aString asString ifAbsent: [nil]].
     ^(c notNil and: [c isKindOf: Behavior]) ifTrue: [self mirrorOn: c] ifFalse: [nil]
   ]
-  implementorsOf: aSymbol [ ^(Smalltalk implementorsOf: aSymbol) collect: [:m | self mirrorOnMethod: m] ]
+  implementorsOf: aSymbol [ ^self run: [(Smalltalk implementorsOf: aSymbol) collect: [:m | self mirrorOnMethod: m]] ]
   "noms des globales qui ne sont pas des classes (Transcript, Smalltalk, commandes du shell…)"
   nonClassGlobalNames [
-    ^(Smalltalk globalNames select: [:n | ((Smalltalk at: n) isKindOf: Behavior) not]) collect: [:n | n asString]
+    ^self run: [(Smalltalk globalNames select: [:n | ((Smalltalk at: n) isKindOf: Behavior) not]) collect: [:n | n asString]]
   ]
-  sendersOf: aSymbol [ ^(Smalltalk sendersOf: aSymbol) collect: [:m | self mirrorOnMethod: m] ]
+  sendersOf: aSymbol [ ^self run: [(Smalltalk sendersOf: aSymbol) collect: [:m | self mirrorOnMethod: m]] ]
   "catégories : celles du système (SystemOrganization) ; chaque modification est journalisée"
-  organization [ ^SystemOrganizer live ]
-  classesInCategory: aCategoryOrName [ ^(SystemOrganizer live classesIn: aCategoryOrName) collect: [:c | self mirrorOn: c] ]
-  uncategorizedClasses [ ^(Smalltalk allClasses select: [:c | c category isNil]) collect: [:c | self mirrorOn: c] ]
-  canOrganize [ ^true ]
+  organization [ ^self run: [SystemOrganizer live] ]
+  classesInCategory: aCategoryOrName [ ^self run: [(SystemOrganizer live classesIn: aCategoryOrName) collect: [:c | self mirrorOn: c]] ]
+  uncategorizedClasses [ ^self run: [(Smalltalk allClasses select: [:c | c category isNil]) collect: [:c | self mirrorOn: c]] ]
+  canOrganize [ ^self canModify ]
   classify: aName under: aCategoryName [
     | c |
-    c := Smalltalk at: aName asString ifAbsent: [nil].
+    c := self run: [Smalltalk at: aName asString ifAbsent: [nil]].
     (c isKindOf: Behavior) ifFalse: [^CategoryError signal: 'classe inconnue : ' , aName asString].
-    ^c category: aCategoryName
+    ^self modify: [c category: aCategoryName]
   ]
-  addCategory: aName [
+  "définit ou change la classe (Deployer : création, variables de classe, changement de forme avec
+   migration des instances, après vérification) ; DeployError si refusé"
+  defineClass: aName superclass: superName instVarNames: ivars classVars: anArrayOfAssociations [
+    ^self modify: [Deployer new defineClass: aName superclass: superName instVarNames: ivars classVars: anArrayOfAssociations]
+  ]
+  "supprime la classe (Deployer : sans sous-classes, pas du runtime) ; DeployError si refusé"
+  removeClassNamed: aName [
+    | c |
+    c := self run: [Smalltalk at: aName asString ifAbsent: [nil]].
+    (c isKindOf: Behavior) ifFalse: [^DeployError new signal: 'unknown class ' , aName asString].
+    ^self modify: [Deployer new removeClass: c]
+  ]
+  addCategory: aName [ ^self modify: [self basicAddCategory: aName] ]
+  removeCategory: aName [ ^self modify: [self basicRemoveCategory: aName] ]
+  renameCategory: oldName to: newName [ ^self modify: [self basicRenameCategory: oldName to: newName] ]
+  basicAddCategory: aName [
     | org c |
     org := SystemOrganizer live.
     (org includesCategory: aName) ifTrue: [^org categoryNamed: aName].
@@ -174,13 +219,13 @@ Environment subclass: LiveEnvironment [
     ChangeLog logCategoryCommand: (Changes addCategoryCommand: c name) label: '+ catégorie ' , c name category: c name.
     ^c
   ]
-  removeCategory: aName [
+  basicRemoveCategory: aName [
     | c |
     c := SystemOrganizer live removeCategory: aName.
     ChangeLog logCategoryCommand: (Changes removeCategoryCommand: c name) label: '- catégorie ' , c name category: c name.
     ^c
   ]
-  renameCategory: oldName to: newName [
+  basicRenameCategory: oldName to: newName [
     | old c |
     old := oldName asString.
     c := SystemOrganizer live renameCategory: oldName to: newName.
@@ -206,7 +251,7 @@ ClassMirror subclass: LiveClassMirror [
   instanceSide [ ^self mirror: reflectee instanceClass ]
   classSide [ ^self mirror: reflectee classSide ]
   superclass [ ^self mirror: reflectee superclass ]
-  subclasses [ ^reflectee subclasses collect: [:c | self mirror: c] ]
+  subclasses [ ^environment run: [reflectee subclasses collect: [:c | self mirror: c]] ]
   instVarNames [ ^reflectee instVarNames ]
   allInstVarNames [ ^reflectee allInstVarNames ]
   category [ ^reflectee instanceClass category ]
@@ -229,14 +274,16 @@ ClassMirror subclass: LiveClassMirror [
   ]
   includesSelector: aSymbol [ ^(reflectee ownMethodAt: aSymbol) notNil ]
   compile: aString ifFail: failBlock [
-    | m failed |
+    | m failed e |
     failed := false.
-    m := reflectee compile: aString ifFail: [:e | failed := true. failBlock numArgs = 0 ifTrue: [failBlock value] ifFalse: [failBlock value: e]].
-    ^failed ifTrue: [m] ifFalse: [environment mirrorOnMethod: m]
+    "(le bloc d'échec de l'appelant est évalué hors de la capacité)"
+    m := environment modify: [reflectee compile: aString ifFail: [:err | failed := true. e := err. nil]].
+    failed ifTrue: [^failBlock numArgs = 0 ifTrue: [failBlock value] ifFalse: [failBlock value: e]].
+    ^environment mirrorOnMethod: m
   ]
-  removeSelector: aSymbol [ ^reflectee removeSelector: aSymbol ]
-  fileOutString [ ^reflectee fileOutString ]
-  fileOut [ ^reflectee fileOut ]
+  removeSelector: aSymbol [ ^environment modify: [reflectee removeSelector: aSymbol] ]
+  fileOutString [ ^environment run: [reflectee fileOutString] ]
+  fileOut [ ^environment modify: [reflectee fileOut] ]
   = other [ ^(other isKindOf: LiveClassMirror) and: [reflectee == other reflectee and: [environment == other environment]] ]
   hash [ ^reflectee identityHash ]
 ]
