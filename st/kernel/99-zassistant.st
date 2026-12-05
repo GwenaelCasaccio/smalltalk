@@ -39,7 +39,7 @@ Object subclass: TutorialProgress [
 ]
 
 Application subclass: TutorialAssistant [
-  | pageList exampleList reader search status selectedPage visits position learning controllers job passed onlyFavorites |
+  | pageList exampleList reader search status selectedPage visits position learning controllers job passed onlyFavorites results linker |
   TutorialAssistant class >> appName [ ^'Assistant' ]
   TutorialAssistant class >> appDescription [ ^'Tutoriels Smalltalk interactifs' ]
   TutorialAssistant class >> appCategory [ ^'Développement' ]
@@ -70,7 +70,7 @@ Application subclass: TutorialAssistant [
     | left right body |
     super start.
     learning := TutorialProgress new.
-    controllers := IdentityDictionary new. passed := Set new. onlyFavorites := false.
+    controllers := IdentityDictionary new. passed := Set new. onlyFavorites := false. results := IdentityDictionary new.
     visits := OrderedCollection new. position := 0.
     search := Input new.
     search on: #changed do: [:event | self filterPages].
@@ -81,6 +81,7 @@ Application subclass: TutorialAssistant [
     exampleList displayBlock: [:example | example title].
     exampleList onOpen: [:example | self performTool: #workspace].
     reader := MarkdownViewer new.
+    reader onLink: [:target | self openLink: target].
     status := Label text: ''.
     left := (SplitView vertical: {search. pageList}) weights: #(-1 1); yourself.
     right := (SplitView vertical: {reader. exampleList}) weights: #(4 1); yourself.
@@ -127,11 +128,109 @@ Application subclass: TutorialAssistant [
   ]
   showPage: aPage [
     selectedPage := aPage.
-    reader markdown: aPage markdown.
+    reader markdown: (self markdownFor: aPage).
     exampleList items: aPage examples.
     exampleList selectSilently: (aPage examples isEmpty ifTrue: [0] ifFalse: [1]).
     self filterPages.
     self mainWindow focusView: reader
+  ]
+  "--- page affichée : texte lié, puis chaque exemple avec ses actions et son dernier résultat"
+  linker [ ^linker ifNil: [linker := TutorialLinks new] ]
+  markdownFor: aPage [
+    | out |
+    out := WriteStream on: String new.
+    out nextPutAll: '# '; nextPutAll: aPage title; nl; nextPutAll: (self linker link: aPage prose); nl.
+    aPage prerequisites isEmpty ifFalse: [
+      out nl; nextPutAll: '*'; nextPutAll: (I18n text: #'assistant.before'); nextPutAll: '* '.
+      aPage prerequisites do: [:id | | p |
+        p := TutorialLibrary pages detect: [:each | each id = id] ifNone: [nil].
+        p isNil ifFalse: [out nextPutAll: '['; nextPutAll: p title; nextPutAll: '](page:'; nextPutAll: id asString; nextPutAll: ')']]
+        separatedBy: [out nextPutAll: ' · '].
+      out nl].
+    aPage examples do: [:example | self writeExample: example on: out].
+    ^out contents
+  ]
+  writeExample: example on: out [
+    | id result |
+    id := example id asString.
+    out nl; nextPutAll: '## '; nextPutAll: example title; nl;
+      nextPutAll: '```smalltalk'; nl; nextPutAll: example source; nl; nextPutAll: '```'; nl; nl.
+    out nextPutAll: '['; nextPutAll: (I18n text: #'assistant.run'); nextPutAll: '](run:'; nextPutAll: id; nextPutAll: ') · ['.
+    out nextPutAll: (I18n text: #'assistant.open'); nextPutAll: '](open:'; nextPutAll: id; nextPutAll: ')'.
+    example targetClass isNil ifFalse: [
+      out nextPutAll: ' · ['; nextPutAll: (I18n text: #'assistant.browseTarget'); nextPutAll: ' '; nextPutAll: (self targetLabel: example);
+        nextPutAll: '](browse:'; nextPutAll: id; nextPutAll: ')'].
+    out nl.
+    result := results at: example ifAbsent: [nil].
+    result isNil ifFalse: [
+      out nl; nextPutAll: '```'; nl.
+      ((result at: 2) splitLines copyFrom: 1 to: ((result at: 2) splitLines size min: 12)) doWithIndex: [:line :i |
+        out nextPutAll: (i = 1 ifTrue: [(result first ifTrue: ['✓ '] ifFalse: ['✗ '])] ifFalse: ['  ']); nextPutAll: line; nl].
+      out nextPutAll: '```'; nl]
+  ]
+  targetLabel: example [
+    ^example targetSelector isNil
+      ifTrue: [example targetClass name asString]
+      ifFalse: [example targetClass name asString , '>>' , example targetSelector asString]
+  ]
+  "texte d'un résultat : printString borné, ou le message de l'erreur"
+  describeResult: aValue [
+    | text |
+    text := [aValue printString] on: Error do: [:error | 'a ' , aValue class name asString].
+    ^text size > 600 ifTrue: [(text copyFrom: 1 to: 600) , '…'] ifFalse: [text]
+  ]
+  refreshReader [ selectedPage isNil ifFalse: [reader updateMarkdown: (self markdownFor: selectedPage)] ]
+  "après une exécution : le résultat, sous les liens de l'exemple, est rendu visible"
+  revealResultOf: example [
+    | result |
+    result := results at: example ifAbsent: [^self].
+    reader revealLink: 'run:' , example id asString lines: ((result at: 2) splitLines size min: 12) + 3
+  ]
+  result: example [ ^results at: example ifAbsent: [nil] ]
+  "--- liens du lecteur : run: open: browse: (exemple de la page), page:, cls: / meta: (navigateur)"
+  openLink: target [
+    | i kind arg |
+    i := target indexOf: $:.
+    i = 0 ifTrue: [^self].
+    kind := target copyFrom: 1 to: i - 1. arg := target copyFrom: i + 1 to: target size.
+    kind = 'page' ifTrue: [^(TutorialLibrary pages detect: [:p | p id asString = arg] ifNone: [nil]) ifNotNil: [:p | self visit: p]].
+    (kind = 'cls' or: [kind = 'meta']) ifTrue: [^self openReference: arg meta: kind = 'meta'].
+    (#('run' 'open' 'browse') includes: kind) ifFalse: [^self].
+    (self selectExampleNamed: arg) ifFalse: [^self].
+    kind = 'run' ifTrue: [^self performTool: #check].
+    kind = 'open' ifTrue: [^self performTool: #workspace].
+    ^self performTool: #browse
+  ]
+  selectExampleNamed: aString [
+    | index |
+    selectedPage isNil ifTrue: [^false].
+    index := (selectedPage examples collect: [:e | e id asString]) indexOf: aString.
+    index = 0 ifTrue: [^false].
+    exampleList selectSilently: index.
+    ^true
+  ]
+  "Classe ou Classe>>sélecteur : le navigateur s'ouvre sur la méthode, cherchée dans les superclasses"
+  addressOf: aString meta: aBoolean [
+    | i name sel cls owner |
+    i := aString indexOfSubstring: '>>'.
+    name := i = 0 ifTrue: [aString] ifFalse: [aString copyFrom: 1 to: i - 1].
+    cls := self linker classNamed: name.
+    cls isNil ifTrue: [^nil].
+    i = 0 ifTrue: [^aBoolean ifTrue: [name , ' class'] ifFalse: [name]].
+    sel := aString copyFrom: i + 2 to: aString size.
+    owner := self linker resolve: cls meta: aBoolean selector: sel.
+    owner isNil ifTrue: [^nil].
+    ^owner isMeta
+      ifTrue: [owner instanceClass name asString , ' class>>' , sel]
+      ifFalse: [owner name asString , '>>' , sel]
+  ]
+  openReference: aString meta: aBoolean [
+    | address browser |
+    address := self addressOf: aString meta: aBoolean.
+    address isNil ifTrue: [^status text: (I18n text: #'assistant.unknownReference') , aString].
+    browser := Browser openIn: desktop.
+    browser sync: [browser goToAddress: address].
+    ^browser
   ]
   canGoBack [ ^position > 1 ]
   canGoForward [ ^position < visits size ]
@@ -169,10 +268,16 @@ Application subclass: TutorialAssistant [
           ifTrue: [
             status text: (I18n text: #'assistant.done').
             selector == #check ifTrue: [
+              results at: example put: (Array with: true with: (self describeResult: (answer at: 2))).
+              page == selectedPage ifTrue: [self refreshReader. self revealResultOf: example].
               passed add: example.
               (page examples allSatisfy: [:each | passed includes: each]) ifTrue: [learning complete: page id. self saveProgress].
               self filterPages]]
-          ifFalse: [status text: (answer at: 2)]]
+          ifFalse: [
+            status text: (answer at: 2).
+            selector == #check ifTrue: [
+              results at: example put: (Array with: false with: (answer at: 2)).
+              page == selectedPage ifTrue: [self refreshReader. self revealResultOf: example]]]]
   ]
   interrupt [ job isNil ifFalse: [job interrupt] ]
   closeExamples [
@@ -190,10 +295,11 @@ Application subclass: TutorialAssistant [
       ensure: [remainingFailure := self closeNextExample].
     ^failure ifNil: [remainingFailure]
   ]
-  resetExamples [ self closeExamples. status text: (I18n text: #'assistant.reset') ]
+  resetExamples [ self closeExamples. results := IdentityDictionary new. self refreshReader. status text: (I18n text: #'assistant.reset') ]
   languageChanged [
     super languageChanged.
     search isNil ifFalse: [
+      self refreshReader.
       search placeholder: (I18n text: #'assistant.search').
       self isRunning ifFalse: [status text: (I18n text: #'assistant.ready')]]
   ]
@@ -232,6 +338,11 @@ Eval [
   I18n register: #'assistant.running' english: 'Running… Ctrl-C to interrupt' french: 'Exécution… Ctrl-C pour interrompre'.
   I18n register: #'assistant.done' english: 'Done' french: 'Terminé'.
   I18n register: #'assistant.reset' english: 'Example sessions reset' french: 'Sessions des exemples réinitialisées'.
+  I18n register: #'assistant.run' english: '▶ Run' french: '▶ Exécuter'.
+  I18n register: #'assistant.open' english: 'Open in Workspace' french: 'Ouvrir dans un Workspace'.
+  I18n register: #'assistant.browseTarget' english: 'Browse' french: 'Parcourir'.
+  I18n register: #'assistant.before' english: 'Read first:' french: 'À lire avant :'.
+  I18n register: #'assistant.unknownReference' english: 'Unknown class or method: ' french: 'Classe ou méthode inconnue : '.
   I18n register: #'assistant.interrupted' english: 'Example interrupted' french: 'Exemple interrompu'.
   #(
     #(tutorials 'Tutoriels' 'Tutorials') #(tutorialsMenu 'Tutoriels (Shift-F1)' 'Tutorials (Shift-F1)')

@@ -10,7 +10,7 @@ TestCase subclass: AssistantTest [
     assistant := TutorialAssistant launchIn: desktop.
     [assistant visit: page.
      (self expect: prepared) to beFalse.
-     (self expect: assistant reader source) to equal: page markdown.
+     (self expect: assistant reader source) to equal: (assistant markdownFor: page).
      desktop draw]
       ensure: [assistant quit]
   ]
@@ -63,6 +63,68 @@ TestCase subclass: AssistantTest [
     (self expect: (reader plainLines: 80) first) to equal: '[1 + 2] value'.
     (self expect: (RichText parse: '[b]bold[/b] [[literal]') plainText) to equal: 'bold [literal]'
   ]
+  testMarkdownLinksWrapAndActivate [
+    | reader activated |
+    reader := MarkdownViewer new.
+    reader markdown: '[one two](x:1) and `code [a](b)` then [three](y:2)'.
+    (self expect: (reader linkTargets: 80) asArray) to equal: #('x:1' 'y:2').
+    (self expect: (reader plainLines: 80) first) to equal: 'one two and code [a](b) then three'.
+    (self expect: ((reader linksFor: 80) first copyFrom: 1 to: 3)) to equal: #(1 0 7).
+    "un libellé de lien n'est jamais coupé, et sa syntaxe ne compte pas dans la largeur"
+    (self expect: (reader plainLines: 8) first) to equal: 'one two'.
+    reader markdown: '[a](x:1) [b](x:2)'.
+    reader bounds: (Rect x: 0 y: 0 width: 40 height: 5).
+    activated := OrderedCollection new.
+    reader onLink: [:target | activated add: target].
+    (self expect: reader wantsTab) to beTrue.
+    reader handleKey: Key tab. reader handleKey: Key tab.
+    (self expect: reader wantsTab) to beFalse.
+    reader handleKey: Key enter.
+    reader handleMouse: (MouseEvent button: 0 action: 1 x: 0 y: 0).
+    reader handleMouse: (MouseEvent button: 0 action: 1 x: 1 y: 0).
+    (self expect: activated asArray) to equal: #('x:2' 'x:1').
+    reader focused: false.
+    (self expect: reader focusedLink) to equal: 0
+  ]
+  testClassesAndMethodsBecomeLinks [
+    | linker |
+    linker := TutorialLinks new.
+    (self expect: (linker link: 'Call Object>>#new, use an Array.')) to equal:
+      'Call [Object>>#new](cls:Object>>new), use an [Array](cls:Array).'.
+    (self expect: (linker link: 'Set is a word here. `Array` and [x](y:z) stay.')) to equal:
+      'Set is a word here. `Array` and [x](y:z) stay.'.
+    (self expect: (linker link: 'Then OrderedCollection grows; a Dictionary copy shares.')) to equal:
+      'Then [OrderedCollection](cls:OrderedCollection) grows; a [Dictionary copy](cls:Dictionary>>copy) shares.'.
+    (self expect: (linker link: 'See TutorialCounter class>>new and Object>>noSuchSelector.')) to equal:
+      'See [TutorialCounter class>>new](meta:TutorialCounter>>new) and [Object](cls:Object)>>noSuchSelector.'.
+    (self expect: (linker link: 'NoSuchClassHere stays.')) to equal: 'NoSuchClassHere stays.'
+  ]
+  testRunPageAndReferenceLinks [
+    <timeout: 20000>
+    | desktop assistant browser |
+    desktop := Desktop on: (Screen width: 100 height: 30).
+    assistant := TutorialAssistant launchIn: desktop.
+    [(self expect: (assistant reader linkTargets: 80) asArray) to equal: #('cls:Workspace' 'run:messages' 'open:messages' 'browse:messages').
+     assistant openLink: 'run:messages'.
+     [assistant isRunning] whileTrue: [(Delay forMilliseconds: 1) wait].
+     (self expect: (assistant result: assistant exampleList selectedItem)) to equal: #(true '42').
+     (self expect: (assistant reader source indexOfSubstring: '✓ 42') > 0) to beTrue.
+     (self expect: (assistant addressOf: 'Object>>new' meta: false)) to equal:
+       ((TutorialLinks new resolve: Object meta: false selector: 'new') name asString , '>>new').
+     (self expect: (assistant addressOf: 'TutorialCounter>>incrementBy:' meta: false)) to equal: 'TutorialCounter>>incrementBy:'.
+     (self expect: (assistant addressOf: 'Object>>noSuchSelector' meta: false)) to beNil.
+     browser := assistant openReference: 'TutorialCounter>>incrementBy:' meta: false.
+     [(self expect: (browser sync: [browser location selector])) to equal: #incrementBy:]
+       ensure: [browser quit].
+     assistant visit: (TutorialLibrary page: #objects).
+     (self expect: ((assistant reader linkTargets: 80) includes: 'page:basics')) to beTrue.
+     (self expect: ((assistant reader linkTargets: 80) includes: 'cls:TutorialCounter')) to beTrue.
+     assistant openLink: 'page:basics'.
+     (self expect: assistant selectedPage id) to equal: #basics.
+     assistant resetExamples.
+     (self expect: (assistant reader source indexOfSubstring: '✓') = 0) to beTrue]
+      ensure: [assistant quit]
+  ]
   testToolActionsAreExplicitAndRestricted [
     | desktop assistant |
     desktop := Desktop on: (Screen width: 80 height: 24).
@@ -95,7 +157,7 @@ TestCase subclass: AssistantTest [
     desktop := Desktop on: (Screen width: 40 height: 12).
     assistant := TutorialAssistant launchIn: desktop.
     [desktop draw.
-     (self expect: assistant reader source) to equal: (TutorialLibrary page: #welcome) markdown.
+     (self expect: assistant reader source) to equal: (assistant markdownFor: (TutorialLibrary page: #welcome)).
      (self expect: assistant exampleList selectedItem source) to equal: '6 * 7']
       ensure: [assistant quit]
   ]

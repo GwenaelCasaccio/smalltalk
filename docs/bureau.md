@@ -153,10 +153,12 @@ Les outils qui ouvrent ou écrivent un fichier (éditeur de texte, plans, change
 
 ## Assistant et langue de l'interface
 
-**Maj-F1** ou **≡ → Tutoriels** ouvre l'Assistant hors ligne : dix pages en anglais sur Smalltalk,
-les collections, objets, outils, vats, promesses, modules, base objet et applications. Les exemples
-s'ouvrent dans les vrais Workspace, navigateur, inspecteur et débogueur ; **Ctrl-O** ouvre le
-Workspace et **Ctrl-D** vérifie l'exemple. Depuis un outil, Maj-F1 choisit le sujet correspondant.
+**Maj-F1** ou **≡ → Tutoriels** ouvre l'Assistant hors ligne : des pages en anglais sur Smalltalk,
+les collections (une page par classe), objets, outils, vats, promesses, modules, base objet et
+applications. Sous chaque exemple, **▶ Exécuter** l'évalue et le vérifie sur place (résultat affiché
+sous le code), **Ouvrir dans un Workspace** et **Parcourir** ouvrent les vrais outils ; les classes
+et méthodes citées (`Array`, `Object>>#new`, `Dictionary copy`) et les pages à lire avant sont des
+liens (clic, ou Tab puis Entrée). **Ctrl-O** ouvre le Workspace et **Ctrl-D** vérifie l'exemple. Depuis un outil, Maj-F1 choisit le sujet correspondant.
 Favoris et progression sont conservés. Voir le [guide anglais de l'Assistant](assistant.md).
 
 **≡ → Interface / langue → English / Français** change les commandes et menus immédiatement,

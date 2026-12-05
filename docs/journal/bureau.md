@@ -2,6 +2,30 @@
 
 Journal des travaux (historique, détails, mesures), tiré de l'ancien `AGENTS.md` ; les règles à garder en tête sont dans [`AGENTS.md`](../../AGENTS.md). Index : [README.md](README.md).
 
+## Assistant : liens, exécution sur place (décembre 2026)
+
+`MarkdownViewer` gère les liens `[texte](cible)` : rendus soulignés, relevés par ligne et par
+colonnes au rendu (libellé jamais coupé : ses blancs sont protégés le temps de la coupe, et la
+largeur comptée est celle du texte visible), activés au clic ou au clavier (Tab va au lien suivant
+tant qu'il y en a un — `wantsTab` —, puis à la vue suivante ; Entrée suit le lien focalisé, dessiné
+en style `#selected`). La cible, un texte sans blanc, va à `onLink:`. Molette : défilement.
+`revealLink:lines:` fait voir un lien et les lignes qui le suivent ; `updateMarkdown:` garde la
+position de lecture. Le texte entre ` et les blocs de code ne contiennent jamais de liens.
+
+L'Assistant compose la page affichée (`markdownFor:`) : texte lié, pages préalables (`page:id`),
+puis pour chaque exemple **▶ Exécuter** (`run:` = l'action Vérifier, résultat `✓ printString` borné
+ou `✗ message` affiché sous le code et rendu visible), **Ouvrir dans un Workspace**, **Parcourir**.
+`TutorialPage>>markdown` reste la source de la recherche et des tests. `TutorialLinks` ajoute les
+liens du texte : noms de classes (table des noms de `Smalltalk allClasses`, rien n'est interné),
+`Classe>>sél`, `Classe class>>sél`, `Classe sél` quand le message est compris (quelques mots
+anglais exclus) ; en début de phrase un nom d'un seul mot reste du texte (Set, Select…). Le lien
+ouvre le Browser par `goToAddress:` sur la classe qui définit la méthode (superclasses, côté
+classe pour `Object>>#new`). Relevé sur les 27 pages : 46 classes et 14 messages, sans faux positif.
+Libellés des actions bilingues (I18n) ; le lecteur est recomposé au changement de langue.
+
+Tests : SUnit `assistant` (liens, coupe, Tab/Entrée/clic, liens du texte, exécution, adresse et
+Browser, lien de page, réinitialisation), TUI `assistant_runs_an_example_from_its_link_by_keyboard_and_mouse`.
+
 ## Assistant : parcours des collections (décembre 2026)
 
 Le parcours Collections garde son identifiant `#collections` et présente le choix des types,

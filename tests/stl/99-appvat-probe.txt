@@ -1,6 +1,7 @@
 Agenda — ok
 Assistant — ok
     fs (3 '/home/.st/tutorial-progress' )
+    prim 148 ×1  SystemDictionary>>primAllClasses
 Conteneurs — ok
 Discussion — ok
 Editeur de texte — ok
