@@ -1,7 +1,7 @@
 "Serveur de discussion (réseau simulé, TLS simulé) : comptes, refus, canaux, messages directs,
  historique, fils, réactions, sujet, liste, débit, données forgées, persistance après redémarrage"
 Eval [
-  | pr srv login upTo a b m h fp s2 s ch r |
+  | pr srv login upTo a b m h fp s2 s ch r traces |
   srv := ChatServer new directory: '/chat'; port: 7443; iterations: 2; yourself.
   srv addAccount: 'alice' password: 'secret1'.
   srv addAccount: 'bob' password: 'secret2'.
@@ -111,14 +111,28 @@ Eval [
   "--- débit : au-delà de 30 requêtes en 10 s"
   1 to: 35 do: [:i | b send: CPing new].
   (upTo value: b value: SError) text printNl.
-  "--- données forgées : connexion fermée, le serveur continue"
+  "--- données forgées : la raison dans un SRefused, connexion fermée, notée au journal (sans
+   l'adresse du client), le serveur continue"
+  traces := OrderedCollection new.
+  srv onTrace: [:l | traces add: (l copyFrom: (l indexOf: Character space) + 3 to: l size)].
   s := (Socket tlsTo: 'localhost' port: 7443 pin: fp) waitConnected; yourself.
+  ch := ChatProtocol channel: s.
   Framing send: 'pas du wire' on: s.
-  s receive printNl.
+  ch receive reason printNl.
+  ch receive printNl.
   s := (Socket tlsTo: 'localhost' port: 7443 pin: fp) waitConnected; yourself.
   ch := ChatProtocol channel: s.
   Framing send: (Wire encode: {#graph. #(#ref 1). {{#obj. 1. 'Fs'. #()}}}) on: s.
+  ch receive reason printNl.
   ch receive printNl.
+  "--- journal : refus et session"
+  (upTo value: (login value: 'alice' value: 'mauvais' value: false) value: SRefused) reason printNl.
+  m := login value: 'bob' value: 'secret2' value: false.
+  upTo value: m value: SWelcome.
+  m close.
+  [traces size < 9] whileTrue: [(Delay forMilliseconds: 10) wait].
+  srv onTrace: nil.
+  traces do: [:l | l displayNl].
   a send: CPing new.
   (upTo value: a value: SPong) class printNl.
   "--- persistance : nouveau serveur, même répertoire"

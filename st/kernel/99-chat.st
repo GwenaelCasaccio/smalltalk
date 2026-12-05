@@ -249,7 +249,7 @@ Object subclass: ChatProtocol [
  '#canal' ou '@a|b' (pseudos triés) ; les messages directs sont livrés à chacun avec l'autre pour
  cible."
 Object subclass: ChatServer [
-  | dir port host tls name openRegistration iterations server lock accounts channels convs sessions nextId keep log running onChange database store rateLimit onlineNicks arrived departed presenceDue presenceDelay logSize logIndex logDeltas convIds lastFrameRef framesSinceSnap snapshotEvery loaded dmIndex loadInfo accountsLoaded |
+  | dir port host tls name openRegistration iterations server lock accounts channels convs sessions nextId keep log running onChange database store rateLimit onlineNicks arrived departed presenceDue presenceDelay logSize logIndex logDeltas convIds lastFrameRef framesSinceSnap snapshotEvery loaded dmIndex loadInfo accountsLoaded onTrace |
   ChatServer class >> new [ ^self basicNew init ]
   init [
     port := 7443. host := '0.0.0.0'. tls := true. name := 'st-chat'.
@@ -308,8 +308,16 @@ Object subclass: ChatServer [
    manquent), ST_CHAT_PLAIN 1 : sans TLS, ST_CHAT_DB 1 : base objet, ST_CHAT_RATE requêtes par
    connexion et par 10 s (30 ; 0 : sans limite), ST_CHAT_ITER itérations PBKDF2 (100000),
    ST_CHAT_KEEP messages gardés en mémoire par conversation (1000). Au démarrage, le fichier ready
-   du répertoire contient « port empreinte »."
-  ChatServer class >> runFromEnvironment [ ^self fromEnvironment start; run ]
+   du répertoire contient « port empreinte ». Journal des connexions (connexion, refus, erreur,
+   départ) sur la sortie standard."
+  ChatServer class >> runFromEnvironment [
+    | srv |
+    srv := self fromEnvironment.
+    srv onTrace: [:line | Transcript showCr: 'chat: ' , line; flush].
+    srv start.
+    srv trace: 'écoute sur ' , srv port printString , (srv fingerprint ifNil: [' sans TLS'] ifNotNil: [:f | ' (TLS, empreinte ' , f , ')']).
+    ^srv run
+  ]
   directory: aPath [ dir := Fs absolute: aPath ]
   directory [ ^dir ]
   port: n [ port := n ]
@@ -328,6 +336,10 @@ Object subclass: ChatServer [
    ou supprimé (parfois sous le verrou : il ne doit que noter ou poster, sans appeler le serveur)"
   onChange: aBlock [ onChange := aBlock ]
   noteChange [ onChange isNil ifFalse: [onChange value] ]
+  "bloc d'un argument (une ligne de texte) appelé pour chaque événement d'une connexion : arrivée,
+   session ouverte, refus, erreur qui la ferme, départ (nil : pas de journal)"
+  onTrace: aBlock [ onTrace := aBlock ]
+  trace: aString [ onTrace isNil ifFalse: [[onTrace value: aString] on: Error do: [:e | nil]] ]
   "requêtes permises par connexion et par 10 s (30 ; nil ou 0 : sans limite, pour les bancs)"
   rateLimit: n [ rateLimit := (n isNil or: [n = 0]) ifTrue: [nil] ifFalse: [n] ]
   "messages gardés en mémoire par conversation ; les plus anciens restent accessibles (réactions,
@@ -787,17 +799,37 @@ Object subclass: ChatServer [
     lock critical: [sessions do: [:l | l do: [:ses | ses close]]]
   ]
   "--- une connexion"
+  "une erreur avant la session (trame illisible, forme du registre différente : client d'une autre
+   version…) est notée et renvoyée au client dans un SRefused ; après, seulement notée"
   serve: aSocket [
-    | ch msg nick |
+    | ch msg nick peer why refused |
     ch := ChatProtocol channel: aSocket.
+    peer := '?'.
+    refused := false.
+    "trame invalide : la raison part avant que le canal ferme la connexion"
+    ch onInvalid: [:e | nick isNil ifTrue: [refused := true. self refuse: e on: ch]].
     [aSocket waitConnectedMs: 30000.
+     peer := [aSocket peer ifNil: ['?']] on: Error do: [:e | '?'].
+     self trace: peer , ' : connexion'.
      msg := ch receive.
      nick := self login: msg on: ch.
-     nick isNil ifFalse: [
-       [[(msg := ch receive) notNil] whileTrue: [self handle: msg from: nick on: ch]]
-         ensure: [self logout: nick channel: ch]]]
-      on: Error do: [:e | nil].
+     nick isNil
+       ifTrue: [self trace: peer , ' : refusé (' , (msg isNil ifTrue: ['fermé avant le login'] ifFalse: [(msg isKindOf: CLogin) ifTrue: ['mauvais pseudo ou mot de passe pour ' , msg nick printString] ifFalse: [msg class name asString , ' au lieu de CLogin']]) , ')']
+       ifFalse: [
+         self trace: peer , ' : session de ' , nick.
+         [[(msg := ch receive) notNil] whileTrue: [self handle: msg from: nick on: ch]]
+           ensure: [self logout: nick channel: ch].
+         self trace: peer , ' : départ de ' , nick]]
+      on: Error do: [:e |
+        why := e class name asString , ' : ' , (e messageText ifNil: ['']).
+        self trace: peer , (nick isNil ifTrue: [' : erreur avant la session, '] ifFalse: [' : erreur dans la session de ' , nick , ', ']) , why.
+        (nick isNil and: [refused not]) ifTrue: [self refuse: e on: ch]].
     aSocket close
+  ]
+  refuse: anError on: ch [
+    | why |
+    why := anError class name asString , ' : ' , (anError messageText ifNil: ['']).
+    self send: (SRefused new reason: (why size > 200 ifTrue: [why copyFrom: 1 to: 200] ifFalse: [why])) to: ch
   ]
   send: aChatMsg to: ch [ [ch send: aChatMsg] on: Error do: [:e | nil] ]
   login: msg on: ch [

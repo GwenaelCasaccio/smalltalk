@@ -115,13 +115,16 @@ Eval [
   "--- débit : au-delà de 30 requêtes en 10 s"
   1 to: 35 do: [:i | b send: CPing new].
   (upTo value: b value: SError) text printNl.
-  "--- données forgées : connexion fermée, le serveur continue"
+  "--- données forgées : la raison dans un SRefused, connexion fermée, le serveur continue"
   s := (Socket tlsTo: 'localhost' port: 7443 pin: fp) waitConnected; yourself.
+  ch := ChatProtocol channel: s.
   Framing send: 'pas du wire' on: s.
-  s receive printNl.
+  ch receive reason printNl.
+  ch receive printNl.
   s := (Socket tlsTo: 'localhost' port: 7443 pin: fp) waitConnected; yourself.
   ch := ChatProtocol channel: s.
   Framing send: (Wire encode: {#graph. #(#ref 1). {{#obj. 1. 'Fs'. #()}}}) on: s.
+  ch receive reason printNl.
   ch receive printNl.
   a send: CPing new.
   (upTo value: a value: SPong) class printNl.

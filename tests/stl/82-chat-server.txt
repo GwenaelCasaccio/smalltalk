@@ -39,8 +39,20 @@ false
 'message deleted'
 ((1 'bonjour (corrigé)' true false ) (2 '' false true ) )
 'slow down'
-''
+'WireError : wire: unknown type 112'
 nil
+'DataError : invalid data: class not accepted: 'Fs''
+nil
+'bad nick or password'
+connexion
+erreur avant la session, WireError : wire: unknown type 112
+connexion
+erreur avant la session, DataError : invalid data: class not accepted: 'Fs'
+connexion
+refusé (mauvais pseudo ou mot de passe pour 'alice')
+connexion
+session de bob
+départ de bob
 SPong
 ('alice' 'bob' )
 true

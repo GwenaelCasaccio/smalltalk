@@ -5,13 +5,18 @@
 // VM compare à son épingle) ou {"error": "…"}, puis transmet les octets dans les deux sens. Le
 // relais voit les données en clair : à faire tourner chez soi.
 //   node wasm/relay.mjs [--port 8000] [--www RÉP] [--allow hôte:port,…] [--allow-any]
-//                       [--allow-origin https://page.example.org,…]
+//                       [--allow-origin https://page.example.org,…] [--verbose] [--quiet]
 // Par défaut seules les destinations locales (localhost, 127.0.0.1, ::1) sont permises.
 // Origines : une page d'une autre origine (relais sur un autre domaine que la page) n'ouvre une
 // WebSocket que si son origine est permise : --allow-origin (ou RELAY_ALLOW_ORIGIN), liste séparée
 // par des virgules, * pour toutes ; la même origine l'est toujours. Sans cela n'importe quel site
 // visité pourrait passer par le relais (vers les services locaux). Les fichiers servis portent les
 // en-têtes CORS pour ces mêmes origines.
+// Journal (sortie standard, heure en tête) : chaque WebSocket a un numéro [ws N] ; ouverture
+// (origine, destination), connexion (durée, empreinte TLS), refus, erreurs, fermeture (qui ferme,
+// octets dans chaque sens, durée) ; requêtes de fichiers en échec. --verbose (ou RELAY_DEBUG=1) :
+// aussi chaque fichier servi et chaque bloc d'octets transmis ; --quiet : seulement la ligne de
+// démarrage.
 import http from "node:http";
 import net from "node:net";
 import tls from "node:tls";
@@ -29,6 +34,22 @@ const www = opt("--www", existsSync("web/www/index.html") ? "web/www" : dirname(
 const allowAny = args.includes("--allow-any");
 const allowed = new Set((opt("--allow", "") || "").split(",").filter(Boolean));
 const local = new Set(["localhost", "127.0.0.1", "::1"]);
+const verbose = args.includes("--verbose") || !!process.env.RELAY_DEBUG;
+const quiet = args.includes("--quiet") && !verbose;
+
+// journal : heure locale à la milliseconde ; debug seulement avec --verbose
+const stamp = () => { const d = new Date(); return d.toTimeString().slice(0, 8) + "." + String(d.getMilliseconds()).padStart(3, "0"); };
+const log = (...a) => { if (!quiet) console.log(stamp(), ...a); };
+const debug = (...a) => { if (verbose) console.log(stamp(), ...a); };
+const size = (n) => n < 1024 ? `${n} o` : n < 1048576 ? `${(n / 1024).toFixed(1)} Ko` : `${(n / 1048576).toFixed(1)} Mo`;
+// aperçu d'un bloc d'octets (--verbose) : texte lisible, sinon hexadécimal
+const peek = (b) => {
+  const s = b.subarray(0, 48);
+  const text = [...s].every((c) => c === 9 || c === 10 || c === 13 || (c >= 32 && c < 127));
+  return (text ? JSON.stringify(s.toString("latin1")) : s.toString("hex")) + (b.length > 48 ? "…" : "");
+};
+const who = (req) => `${req.socket.remoteAddress}${req.headers.origin ? " origine " + req.headers.origin : ""}`;
+let nextId = 0;
 
 const allowedOrigins = new Set((opt("--allow-origin", process.env.RELAY_ALLOW_ORIGIN ?? "") || "")
   .split(",").map((o) => o.trim().replace(/\/+$/, "")).filter(Boolean));
@@ -59,6 +80,7 @@ const types = {
 
 const server = http.createServer(async (req, res) => {
   if (req.method === "OPTIONS") {
+    (originOk(req) ? debug : log)(`OPTIONS ${req.url} ${originOk(req) ? 204 : "403 (origine non permise)"} — ${who(req)}`);
     res.writeHead(originOk(req) ? 204 : 403, { ...corsHeaders(req), "access-control-allow-methods": "GET, OPTIONS", "access-control-max-age": "86400" });
     res.end();
     return;
@@ -70,7 +92,9 @@ const server = http.createServer(async (req, res) => {
     const body = await readFile(join(www, f));
     res.writeHead(200, { ...corsHeaders(req), "content-type": types[extname(f)] ?? "application/octet-stream" });
     res.end(body);
-  } catch (_) {
+    debug(`${req.method} ${req.url} 200 ${size(body.length)} — ${who(req)}`);
+  } catch (e) {
+    log(`${req.method} ${req.url} 404 (${e.code ?? e.message} : ${join(www, path === "/" ? "index.html" : path)}) — ${who(req)}`);
     res.writeHead(404);
     res.end("not found");
   }
@@ -88,32 +112,57 @@ function frame(op, data) {
 server.on("upgrade", (req, sock) => {
   const url = new URL(req.url, "http://x");
   const key = req.headers["sec-websocket-key"];
-  if (url.pathname !== "/relay" || !key) { sock.destroy(); return; }
+  const id = ++nextId, tag = `[ws ${id}]`, t0 = Date.now();
+  if (url.pathname !== "/relay" || !key) {
+    log(`${tag} refusée : ${url.pathname !== "/relay" ? `chemin ${url.pathname} (attendu /relay)` : "pas de Sec-WebSocket-Key"} — ${who(req)}`);
+    sock.destroy();
+    return;
+  }
   if (!originOk(req)) {
+    log(`${tag} refusée (403) : origine ${req.headers.origin} non permise (Host ${req.headers.host} ; --allow-origin pour la permettre) — ${req.socket.remoteAddress}`);
     sock.end(`HTTP/1.1 403 Forbidden\r\nContent-Type: text/plain\r\nConnection: close\r\n\r\norigin not allowed by the relay: ${req.headers.origin}\n`);
     return;
   }
   const accept = createHash("sha1").update(key + "258EAFA5-E914-47DA-95CA-C5AB0DC85B11").digest("base64");
   sock.write(`HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: ${accept}\r\n\r\n`);
   sock.setNoDelay(true);
-  const sendText = (o) => sock.write(frame(1, Buffer.from(JSON.stringify(o))));
-  const sendBin = (b) => sock.write(frame(2, b));
-  let closed = false;
-  const closeWs = () => { if (!closed) { closed = true; try { sock.end(frame(8, Buffer.alloc(0))); } catch (_) { /* */ } } };
-
   const to = url.searchParams.get("to") ?? "";
+  const useTls = url.searchParams.get("tls") === "1";
+  log(`${tag} ouverte vers ${to || "(to absent)"}${useTls ? " en TLS" : ""} — ${who(req)}`);
+  let up = 0, down = 0, connected = false, summarized = false;
+  // une seule ligne de fin par WebSocket, avec la première raison connue
+  const summary = (why) => {
+    if (summarized) return;
+    summarized = true;
+    log(`${tag} fermée (${why}) : ${size(up)} vers ${to}, ${size(down)} vers la page, ${((Date.now() - t0) / 1000).toFixed(1)} s`);
+  };
+  const sendText = (o) => { debug(`${tag} → page ${JSON.stringify(o)}`); sock.write(frame(1, Buffer.from(JSON.stringify(o)))); };
+  const sendBin = (b) => { down += b.length; debug(`${tag} ← ${to} ${b.length} o ${peek(b)}`); sock.write(frame(2, b)); };
+  let closed = false;
+  const closeWs = (why) => {
+    summary(why);
+    if (!closed) { closed = true; try { sock.end(frame(8, Buffer.alloc(0))); } catch (_) { /* */ } }
+  };
+
   const i = to.lastIndexOf(":");
   const host = to.slice(0, i).replace(/^\[|\]$/g, ""), p = Number(to.slice(i + 1));
   let remote = null;
-  if (i <= 0 || !(p > 0 && p < 65536)) { sendText({ error: "address must be host:port" }); closeWs(); return; }
-  if (!permitted(host, p)) { sendText({ error: `destination not allowed by the relay: ${to}` }); closeWs(); return; }
-  const useTls = url.searchParams.get("tls") === "1";
+  if (i <= 0 || !(p > 0 && p < 65536)) { sendText({ error: "address must be host:port" }); closeWs(`adresse invalide « ${to} »`); return; }
+  if (!permitted(host, p)) {
+    sendText({ error: `destination not allowed by the relay: ${to}` });
+    closeWs(`destination non permise ; --allow ${host}:${p} ou --allow-any`);
+    return;
+  }
   const onOpen = () => {
-    let fp = "";
+    connected = true;
+    let fp = "", detail = "";
     if (useTls) {
       const c = remote.getPeerCertificate();
       fp = c && c.raw ? createHash("sha256").update(c.raw).digest("hex") : "";
+      detail = `, ${remote.getProtocol?.() ?? "TLS"}, sujet ${c?.subject?.CN ?? "?"}, empreinte ${fp || "(aucun certificat)"}`;
+      if (!remote.authorized) detail += ` (non vérifié par Node : ${remote.authorizationError} ; l'épingle de la VM décide)`;
     }
+    log(`${tag} connectée à ${to} (${remote.remoteAddress}:${remote.remotePort}) en ${Date.now() - t0} ms${detail}`);
     sendText({ fingerprint: fp });
   };
   remote = useTls
@@ -121,9 +170,13 @@ server.on("upgrade", (req, sock) => {
     : net.connect({ host, port: p }, onOpen);
   remote.setNoDelay?.(true);
   remote.on("data", (d) => sendBin(d));
-  remote.on("error", (e) => { sendText({ error: e.message }); closeWs(); });
-  remote.on("end", () => closeWs());
-  remote.on("close", () => closeWs());
+  remote.on("error", (e) => {
+    log(`${tag} erreur ${connected ? "" : "de connexion "}vers ${to} : ${e.code ? e.code + " " : ""}${e.message}`);
+    sendText({ error: e.message });
+    closeWs(`erreur ${e.code ?? e.message}`);
+  });
+  remote.on("end", () => { debug(`${tag} ${to} a fermé son côté`); closeWs(`${to} a fermé`); });
+  remote.on("close", () => closeWs(`${to} fermée`));
 
   // trames du client
   let buf = Buffer.alloc(0), frag = [];
@@ -135,25 +188,47 @@ server.on("upgrade", (req, sock) => {
       let n = buf[1] & 127, at = 2;
       if (n === 126) { if (buf.length < 4) return; n = buf.readUInt16BE(2); at = 4; }
       else if (n === 127) { if (buf.length < 10) return; n = Number(buf.readBigUInt64BE(2)); at = 10; }
+      if (!masked) debug(`${tag} trame non masquée de la page (op ${op})`);
       const mask = masked ? buf.subarray(at, at + 4) : null;
       if (masked) at += 4;
       if (buf.length < at + n) return;
       const data = Buffer.from(buf.subarray(at, at + n));
       if (mask) for (let k = 0; k < n; k++) data[k] ^= mask[k & 3];
       buf = buf.subarray(at + n);
-      if (op === 8) { closeWs(); remote.end(); return; }
-      if (op === 9) { sock.write(frame(10, data)); continue; }
+      if (op === 8) {
+        const code = data.length >= 2 ? data.readUInt16BE(0) : null;
+        const reason = data.length > 2 ? data.subarray(2).toString() : "";
+        closeWs(`la page a fermé${code !== null ? ` (code ${code}${reason ? " " + reason : ""})` : ""}`);
+        remote.end();
+        return;
+      }
+      if (op === 9) { debug(`${tag} ping de la page`); sock.write(frame(10, data)); continue; }
       if (op === 10) continue;
       frag.push(data);
-      if (fin) { const all = Buffer.concat(frag); frag = []; if (op !== 1) remote.write(all); }
+      if (fin) {
+        const all = Buffer.concat(frag);
+        frag = [];
+        if (op === 1) debug(`${tag} trame texte de la page ignorée : ${peek(all)}`);
+        else { up += all.length; debug(`${tag} → ${to} ${all.length} o ${peek(all)}`); remote.write(all); }
+      }
     }
   });
-  sock.on("close", () => { closed = true; remote.destroy(); });
-  sock.on("error", () => remote.destroy());
+  sock.on("close", () => { closed = true; summary("WebSocket fermée"); remote.destroy(); });
+  sock.on("error", (e) => { log(`${tag} erreur de la WebSocket : ${e.code ?? ""} ${e.message}`); summary(`erreur de la WebSocket ${e.code ?? e.message}`); remote.destroy(); });
+});
+
+server.on("clientError", (e, sock) => {
+  log(`requête HTTP invalide de ${sock.remoteAddress} : ${e.code ?? ""} ${e.message}`);
+  if (sock.writable) sock.end("HTTP/1.1 400 Bad Request\r\nConnection: close\r\n\r\n");
+});
+server.on("error", (e) => {
+  console.error(e.code === "EADDRINUSE" ? `port ${port} déjà pris (--port pour un autre)` : `serveur : ${e.message}`);
+  process.exit(1);
 });
 
 server.listen(port, () => {
   const a = server.address();
   console.log(`page et relais : http://localhost:${a.port}/ (relais ws://localhost:${a.port}/relay${allowAny ? ", toute destination" : ", destinations locales" + (allowed.size ? " et " + [...allowed].join(", ") : "")}`
     + `, origines : la même${allowedOrigins.size ? " et " + [...allowedOrigins].join(", ") : ""})`);
+  log(`fichiers de ${www}${verbose ? ", journal détaillé" : quiet ? "" : " (--verbose : journal détaillé)"}`);
 });

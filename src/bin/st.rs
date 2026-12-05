@@ -5,7 +5,35 @@ use std::process::ExitCode;
 
 use vm::fs::RealFs;
 use vm::lang::{CompileOptions, compile_named};
-use vm::term::StdIo;
+use vm::term::{Io, StdIo};
+
+/// Sortie d'un programme qui ne rend pas la main (`--chat-server`) : écrite sur stdout à chaque fin
+/// de ligne, au lieu d'être gardée par la VM jusqu'à la fin (jamais atteinte : le journal du
+/// serveur ne s'affichait pas, et le tampon grossissait sans fin). Pas d'entrée.
+struct LineOut(Vec<u8>);
+
+impl Io for LineOut {
+    fn read_key(&mut self) -> Option<u64> {
+        None
+    }
+    fn put(&mut self, byte: u8) {
+        self.0.push(byte);
+        if byte == b'\n' || self.0.len() >= 8192 {
+            self.flush();
+        }
+    }
+    fn flush(&mut self) {
+        if !self.0.is_empty() {
+            let mut o = std::io::stdout();
+            let _ = o.write_all(&self.0);
+            let _ = o.flush();
+            self.0.clear();
+        }
+    }
+    fn size(&self) -> (u16, u16) {
+        (80, 24)
+    }
+}
 
 // runtime (st/*.lisp) et noyau (st/kernel/*.st) embarqués à la compilation (build.rs)
 include!(concat!(env!("OUT_DIR"), "/embedded.rs"));
@@ -441,6 +469,8 @@ fn run() -> Result<ExitCode, String> {
             eprintln!("st: l'entrée standard n'est pas un terminal (mode brut ignoré)");
         }
         vm.set_io(Box::new(io));
+    } else if chat_server {
+        vm.set_io(Box::new(LineOut(Vec::new())));
     }
     let result = if let Some(path) = &callgrind {
         let start = compiled.symbols.iter().find(|s| s.0 == "profile-start!").map(|s| s.1);

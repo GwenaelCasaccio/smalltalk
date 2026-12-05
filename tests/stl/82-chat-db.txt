@@ -39,7 +39,9 @@ false
 'message deleted'
 ((1 'bonjour (corrigé)' true false ) (2 '' false true ) )
 'slow down'
-''
+'WireError : wire: unknown type 112'
+nil
+'DataError : invalid data: class not accepted: 'Fs''
 nil
 SPong
 ('alice' 'bob' )

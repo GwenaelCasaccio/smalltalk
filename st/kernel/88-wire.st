@@ -217,7 +217,7 @@ Object subclass: Framing [
  (envoi) et verified (réception) ; encodage et envoi sous sendLock (deux processus qui envoient :
  la trame qui annonce part avant celles qui s'en servent)"
 Object subclass: MessageChannel [
-  | socket registry root maxObjects announced verified sendLock |
+  | socket registry root maxObjects announced verified sendLock onInvalid |
   MessageChannel class >> on: aSocket registry: aDataRegistry root: aSymbol [ ^self new setSocket: aSocket registry: aDataRegistry root: aSymbol ]
   setSocket: aSocket registry: aDataRegistry root: aSymbol [
     socket := aSocket. registry := aDataRegistry. root := aSymbol. maxObjects := 1000.
@@ -225,6 +225,9 @@ Object subclass: MessageChannel [
   ]
   socket [ ^socket ]
   maxObjects: n [ maxObjects := n ]
+  "bloc d'un argument (l'erreur) appelé quand une donnée reçue est invalide, avant que la connexion
+   soit fermée : il peut encore envoyer un dernier message (la raison du refus)"
+  onInvalid: aBlock [ onInvalid := aBlock ]
   send: anObject [
     ^sendLock critical: [| data |
       data := DataEncoder new registry: registry; announced: announced; encode: anObject as: (registry rootNamed: root).
@@ -237,7 +240,10 @@ Object subclass: MessageChannel [
       f isNil ifTrue: [nil] ifFalse: [
         (DataDecoder new registry: registry; maxObjects: maxObjects; maxString: Framing limit; verified: verified; yourself)
           decode: (Wire decode: f) as: (registry rootNamed: root)]]
-      on: WireError , DataError do: [:e | socket close. e pass]
+      on: WireError , DataError do: [:e |
+        onInvalid isNil ifFalse: [[onInvalid value: e] on: Error do: [:x | nil]].
+        socket close.
+        e pass]
   ]
   close [ socket close ]
   isConnected [ ^socket isConnected and: [socket ended not] ]

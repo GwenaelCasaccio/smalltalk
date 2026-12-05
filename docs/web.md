@@ -17,6 +17,13 @@ node wasm/relay.mjs                 # page et relais réseau : http://localhost:
 réseau, n'importe quel serveur de fichiers convient (`python3 -m http.server -d web/www 8000`) :
 toute connexion échoue alors (« network relay unreachable »).
 
+Le relais tient un journal sur sa sortie standard : chaque WebSocket a un numéro (`[ws 3]`), avec
+son ouverture (origine, destination), sa connexion (durée, version TLS, empreinte du certificat),
+ses refus (origine ou destination non permise, avec l'option qui la permettrait), ses erreurs et sa
+fermeture (qui a fermé, octets dans chaque sens, durée) ; aussi les fichiers introuvables (404).
+`--verbose` (ou `RELAY_DEBUG=1`) ajoute chaque fichier servi et chaque bloc d'octets transmis (avec
+un aperçu) ; `--quiet` ne garde que la ligne de démarrage.
+
 L'archive publiée `vm-vX-web.tar.gz` (aussi sous le nom stable `vm-web.tar.gz` :
 `releases/latest/download/vm-web.tar.gz`) contient la page prête : `node relay.mjs` dans son
 répertoire. Le workflow `pages.yml` la déploie sur GitHub Pages à chaque version (Pages à activer
