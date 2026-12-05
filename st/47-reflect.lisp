@@ -520,8 +520,9 @@
        (if (and (bytes-obj? (arg! argc 1))
                 (or (= argc 2) (and (= argc 3) (view-array? (arg! argc 3)))
                     (and (= argc 4) (view-array? (arg! argc 3)) (vatsyms? (arg! argc 4))))
-                ; dans un processus d'un vat léger : seulement avec une table incluse dans la sienne
-                (or (not st-in-vat) (and (= argc 4) (vsym-may-use? (arg! argc 4)))))
+                ; dans un processus d'un vat léger : seulement avec une table incluse dans la sienne,
+                ; ou pour le code de l'hôte sous un grant: qui permet #compile (genre 3)
+                (or (not st-in-vat) (and (= argc 4) (vsym-may-use? (arg! argc 4))) (cap-granted? 3)))
            (begin
              (gc-ensure! (+ 65536 (* 64 (oop-size (arg! argc 1)))))
              (let ((e (parse-doit-source (oop-cstr (arg! argc 1)))))

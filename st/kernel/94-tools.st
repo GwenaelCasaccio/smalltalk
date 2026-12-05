@@ -95,6 +95,44 @@ Object subclass: ToolEval [
   ToolEval class >> print: anObject [ ^self print: anObject max: 100000 ]
 ]
 
+"Évaluation dans un bac à sable (plan des applications en vats légers, étape 6) : le texte est
+ compilé contre la vue d'un vat léger (sa table de symboles : code d'un vat, jamais servi par une
+ capacité) et exécuté dans un de ses tours ; la valeur est affichée dans le vat (son printOn: est
+ du code du vat) ; rend #(ok résultat sortie) comme ToolEval. Interrompre l'appelant arrête le vat
+ (une boucle sans fin n'y reste pas) : l'appelant en crée un autre."
+Object subclass: SandboxEval [
+  | text |
+  SandboxEval class >> text: aString [ ^self new setText: aString ]
+  setText: aString [ text := aString ]
+  printOn: aStream [ aStream nextPutAll: text ]
+  "vat neuf pour un bac à sable (vue standard), démarré : seulement depuis l'hôte (un vat ne crée
+   ni ne démarre de vat)"
+  SandboxEval class >> newVat [ | v | v := Vat light: 'bac à sable'. v run: [nil]. ^v ]
+  "arrête le vat : par l'hôte (le compositeur) si l'appelant est dans un vat"
+  SandboxEval class >> stopVat: aVat [
+    | app |
+    Processor activeProcess vat isNil ifTrue: [^aVat stop].
+    app := Application current.
+    (app notNil and: [app desktop notNil]) ifTrue: [app desktop deferUI: [aVat stop]]
+  ]
+  SandboxEval class >> evaluate: aString in: aVat [
+    | p r ok |
+    "compilé et exécuté dans un tour du vat (turn: : l'appelant peut être le calcul d'un Workspace
+     placé dans un vat ; compiler contre la table d'un vat n'est permis que dans ce vat) ; le bloc,
+     code de l'hôte, s'exécute dans le vat du bac à sable avec ses refus"
+    p := aVat turn: [| m v |
+      m := Compiler compile: aString for: nil view: aVat view bindings symbols: aVat symbols.
+      v := m valueWithReceiver: nil.
+      Array with: ([v printString] on: Error do: [:e | '<erreur d''affichage : ' , (ToolEval describe: e) , '>'])].
+    "(l'erreur est rattrapée à l'intérieur : un retour à travers ifCurtailed: arrêterait le vat)"
+    ok := true.
+    r := [[p wait] on: Error do: [:e | ok := false. e return: e]] ifCurtailed: [self stopVat: aVat].
+    ok ifFalse: [^Array with: false with: ((r isKindOf: BrokenPromise) ifTrue: [ToolEval describe: r reason] ifFalse: [ToolEval describe: r]) with: ''].
+    ^Array with: true with: (self text: r first) with: ''
+  ]
+
+]
+
 "Calcul lancé par un outil du bureau, dans un processus à part (priorité 4) : l'interface attend
  au plus `ToolJob grace` ms (un calcul court rend son résultat tout de suite, comme avant) puis
  reprend la main ; le résultat arrive alors par la file du bureau. `then:` est toujours exécuté
@@ -224,7 +262,7 @@ View subclass: WorkspaceFrame [
  l'évaluation tourne dans un processus à part (ToolJob) : Ctrl-C l'interrompt."
 Application subclass: Workspace [
   | window editor output job keep vars frame main side varPane session history evalKind draftVersion
-    histPane showVars showHist histAll forced private |
+    histPane showVars showHist histAll forced private sandbox inSandbox hostEval hostAllowed |
   Workspace class >> appDescription [ ^'évaluer du code Smalltalk (do it, print it, inspect it, profile it)' ]
   Workspace class >> appCategory [ ^'Développement' ]
   Workspace class >> defineActions: a [
@@ -249,7 +287,10 @@ Application subclass: Workspace [
       category: 'Affichage'; yourself) checked: [:w | w showsHistoryPane].
     ((a name: #historyScope label: 'Historique de toutes les sessions' do: [:w | w toggleHistoryScope])
       category: 'Affichage'; yourself) checked: [:w | w showsAllHistory].
-    (a name: #clearOutput label: 'Effacer la sortie' do: [:w | w output text: '']) category: 'Affichage'
+    (a name: #clearOutput label: 'Effacer la sortie' do: [:w | w output text: '']) category: 'Affichage'.
+    ((a name: #sandbox label: 'Bac à sable' do: [:w | w toggleSandbox]) category: 'Exécution'; yourself) checked: [:w | w isSandboxed].
+    ((a name: #hostEval label: 'Hôte : évaluer avec ses droits…' do: [:w | w allowHostEvaluation])
+      category: 'Exécution'; yourself) visible: [:w | w canAskHostEvaluation]
   ]
   Workspace class >> defineKeys: k [
     super defineKeys: k.
@@ -257,6 +298,56 @@ Application subclass: Workspace [
       #('Ctrl-C' #interrupt) #('Alt-V' #variablesPane) #('Alt-H' #historyPane)) do: [:p | k bind: (p at: 1) to: (p at: 2)]
   ]
   start [ self openIn: desktop text: '' ]
+  "--- bac à sable (plan des applications en vats légers, étape 6) : les évaluations vont dans un vat
+   léger à la fenêtre (vue standard : ni globales du système à écrire, ni fichiers, ni compilation de
+   classes ; ses objets restent d'un tour à l'autre dans le vat, pas ses variables de do-it) ; Print
+   it et Do it seulement. Un Workspace placé dans un vat (Workspace placement: #vat) y est par défaut ;
+   l'utilisateur peut lui rendre l'évaluation avec les droits de l'hôte (confirmation : capacité
+   prise dans l'hôte au rattachement, servie à ses seules évaluations)"
+  Workspace class >> sandboxIn: aDesktop [ ^self runNew: [:app | app openIn: aDesktop text: ''. app sandboxed: true. app] in: aDesktop ]
+  isSandboxed [ ^inSandbox == true or: [inSandbox isNil and: [self class placement == #vat and: [hostAllowed ~~ true]]] ]
+  sandboxed: aBoolean [
+    inSandbox := aBoolean.
+    aBoolean ifFalse: [self stopSandbox].
+    window isNil ifFalse: [self updateTitle]
+  ]
+  toggleSandbox [
+    (self isSandboxed not or: [self class placement ~~ #vat or: [hostAllowed == true]])
+      ifFalse: [^self allowHostEvaluation].
+    self sandboxed: self isSandboxed not.
+    desktop message: (self isSandboxed ifTrue: ['Bac à sable : les évaluations vont dans un vat léger'] ifFalse: ['Évaluations dans le système'])
+  ]
+  "le vat du bac à sable, créé par l'hôte (le compositeur, si la fenêtre est elle-même dans un vat)"
+  sandboxVat [
+    (sandbox isNil or: [sandbox isDead]) ifTrue: [
+      sandbox := (Processor activeProcess vat notNil and: [desktop notNil])
+        ifTrue: [desktop syncUI: [SandboxEval newVat]]
+        ifFalse: [SandboxEval newVat]].
+    ^sandbox
+  ]
+  stopSandbox [
+    | v |
+    v := sandbox.
+    sandbox := nil.
+    (v isNil or: [v isDead]) ifTrue: [^self].
+    (Processor activeProcess vat notNil and: [desktop notNil]) ifTrue: [^desktop deferUI: [v stop]].
+    v stop
+  ]
+  prepareForVat: rootCapability [ hostEval isNil ifTrue: [hostEval := rootCapability attenuateTo: Capability kindNames] ]
+  canAskHostEvaluation [ ^hostEval notNil and: [hostAllowed ~~ true] ]
+  "powerbox : l'utilisateur rend à cette fenêtre l'évaluation avec les droits de l'hôte"
+  allowHostEvaluation [
+    hostEval isNil ifTrue: [^desktop message: 'Le Workspace est déjà dans le système'].
+    desktop confirm: 'Évaluer dans le système, avec tous ses droits ?' then: [:ok |
+      ok ifTrue: [hostAllowed := true. self sandboxed: false. desktop message: 'Évaluations dans le système']]
+  ]
+  "évalue src (ToolEval ou bac à sable) : dans le processus du calcul"
+  runEvaluation: src [
+    self isSandboxed ifTrue: [^SandboxEval evaluate: src in: self sandboxVat].
+    (hostAllowed == true and: [hostEval notNil]) ifTrue: [^hostEval grant: [ToolEval evaluate: src for: self evaluationReceiver tee: true]].
+    ^ToolEval evaluate: src for: self evaluationReceiver tee: true
+  ]
+  updateTitle [ window title: (self isSandboxed ifTrue: ['Workspace (bac à sable)'] ifFalse: ['Workspace']) ]
   "--- historique des évaluations (89-evalhistory.st) : une session par fenêtre, créée à la première
    évaluation (ou au premier brouillon non vide) ; nil si l'historique est coupé ou inutilisable"
   history [ private == true ifTrue: [^nil]. ^history ifNil: [EvalHistory default] ]
@@ -469,8 +560,8 @@ Application subclass: Workspace [
     showVars := true.
     frame := WorkspaceFrame new.
     self rebuildBody.
-    window := self open: frame title: 'Workspace'.
-    window onClose: [:w | job isNil ifFalse: [job abort]. self saveDraft].
+    window := self open: frame title: (self isSandboxed ifTrue: ['Workspace (bac à sable)'] ifFalse: ['Workspace']).
+    window onClose: [:w | job isNil ifFalse: [job abort]. self stopSandbox. self saveDraft].
     draftVersion := editor version.
     window menuBlock: [self contextMenuEntries].
     window focusView: editor.
@@ -497,11 +588,11 @@ Application subclass: Workspace [
       self checkBeforeEvaluating: src from: (editor hasSelection ifTrue: [editor selectionRange at: 1] ifFalse: [editor row])].
     forced := nil.
     src := aTransform value: src.
-    window title: 'Workspace *'.
+    window title: (self isSandboxed ifTrue: ['Workspace (bac à sable) *'] ifFalse: ['Workspace *']).
     start := Delay clock.
-    job := ToolJob run: [ToolEval evaluate: src for: self evaluationReceiver tee: true] in: desktop keeping: keep then: [:r |
+    job := ToolJob run: [self runEvaluation: src] in: desktop keeping: keep then: [:r |
       job := nil.
-      window title: 'Workspace'.
+      self updateTitle.
       evalKind := kind.
       self recordEvaluation: text result: r micros: Delay clock - start.
       evalKind := nil.
@@ -530,17 +621,22 @@ Application subclass: Workspace [
     editor insert: s.
     editor startSelection
   ]
-  inspectIt [ evalKind := #inspectIt. self evaluate: [:r | (r at: 1) ifTrue: [Inspector inspect: (r at: 2) in: desktop]] ]
+  inspectIt [
+    self isSandboxed ifTrue: [^desktop message: 'Pas dans le bac à sable (Print it, Do it)'].
+    evalKind := #inspectIt. self evaluate: [:r | (r at: 1) ifTrue: [Inspector inspect: (r at: 2) in: desktop]]
+  ]
   "évalue la sélection (ou la ligne) sous le profileur : rapport dans la sortie, profil ouvert dans
    la visionneuse du bureau (ProfileViewer, 95-profiletool.st) s'il y en a une"
   "Déboguer : le texte démarre arrêté à sa première ligne dans le débogueur (99-debugger.st)"
   debugIt [
+    self isSandboxed ifTrue: [^desktop message: 'Pas dans le bac à sable (Print it, Do it)'].
     evalKind := #debugIt.
     self
       evaluate: [:r | ]
       transform: [:s | '(Smalltalk at: #Debugger) debug: [' , s , (String with: (Character value: 10)) , ']']
   ]
   profileIt [
+    self isSandboxed ifTrue: [^desktop message: 'Pas dans le bac à sable (Print it, Do it)'].
     evalKind := #profileIt.
     self
       evaluate: [:r | (r at: 1) ifTrue: [self showProfile: (r at: 2)]]

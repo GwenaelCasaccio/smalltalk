@@ -1,0 +1,30 @@
+--- SandboxEval
+(true '7' )
+(true '15' )
+(false ''line 1: link error: Smalltalk is not in the view'' )
+false
+(false ''line 1: link error: Fs is not in the view'' )
+(false ''doesNotUnderstand: subclass:'' )
+(false ''division by zero'' )
+(false ''line 1: expression expected'' )
+(false ''line 1: link error: NomInconnu is not in the view'' )
+(false ''line 1: link error: Workspace is not in the view'' )
+(true '(1 $a 'x' #sym (3/4) )' )
+false
+true
+(true '42' )
+--- compiler du code de l'hôte dans un vat : seulement sous un grant: qui permet #compile
+'cannot compile'
+7
+'cannot compile'
+--- Workspace
+(true 'Workspace (bac à sable)' )
+'3 + 4 7'
+true
+false
+(false 'Workspace' )
+'3 + 4 7'
+--- placé dans un vat
+(true true )
+true
+false

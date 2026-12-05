@@ -255,6 +255,12 @@ rattachement (`prepareForVat:`), ce qu'il lui faut : le Browser, un `LiveEnviron
 une capacité — complet, ou en lecture seule (`Browser readOnlyInVat: true` : compiler, définir,
 supprimer, ranger refusés, « Refusé : read-only environment » dans la barre d'état).
 
+Le Workspace a un **bac à sable** (action « Bac à sable », `Workspace sandboxIn: desktop`) : ses
+évaluations (Print it, Do it) sont compilées contre la vue d'un vat léger à la fenêtre et y
+tournent — pas de globales du système à écrire, ni fichiers, ni classes ; la valeur est affichée
+dans le vat. Placé dans un vat (`Workspace placement: #vat`), il y est par défaut ; l'action
+« Hôte : évaluer avec ses droits… », confirmée, rend à la fenêtre l'évaluation dans le système.
+
 Placées dans un vat par défaut : l'éditeur de texte, la galerie des composants, l'outil de la base
 objet, l'historique des évaluations, la discussion et l'agenda. Restent dans l'hôte les outils du
 système vivant (Workspace, Browser, inspecteur, débogueur, shell, plans, recette, conteneurs…), le

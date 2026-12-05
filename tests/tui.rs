@@ -329,6 +329,42 @@ fn workspace_print_it_and_globals() {
 }
 
 #[test]
+fn a_workspace_placed_in_a_vat_evaluates_in_a_sandbox() {
+    // Workspace placé dans un vat : bac à sable par défaut (vat léger, vue standard : 3 + 4 marche,
+    // Smalltalk n'est pas dans la vue) ; l'action « Hôte : évaluer avec ses droits… » confirmée rend
+    // l'évaluation dans le système (sa capacité prise dans l'hôte, servie à ses évaluations)
+    let setup = st_eval("Eval [ Workspace placement: #vat ]");
+    let check = st_eval(
+        "Eval [ ('HOST ' , (Smalltalk at: #TuiHost ifAbsent: [nil]) printString , ' ' , (Smalltalk includesKey: #TuiSandbox) printString) displayNl ]",
+    );
+    let mut now = tool('W');
+    now.extend(typed("3 + 4"));
+    now.extend([ctrl('p'), KEY_END, KEY_ENTER]);
+    now.extend(typed("Smalltalk at: #TuiSandbox put: 1"));
+    now.extend([ctrl('p'), KEY_END, KEY_ENTER]);
+    let mut vm = make_vm(&[setup, Step::Gui, check], now, 100, 24);
+    let mut host = vec![alt('x')];
+    host.extend(typed("Hôte"));
+    host.push(KEY_ENTER);
+    vm.feed_keys_at(30_000_000, host);
+    vm.feed_keys_at(35_000_000, typed("o"));
+    let mut eval = typed("Smalltalk at: #TuiHost put: 5");
+    eval.push(ctrl('p'));
+    vm.feed_keys_at(40_000_000, eval);
+    vm.feed_keys_at(50_000_000, [ctrl('q')]);
+    vm.run().unwrap_or_else(|e| panic!("{e}: {}", String::from_utf8_lossy(&vm.text())));
+    let out = String::from_utf8_lossy(&vm.text()).into_owned();
+    let all = strip_ansi(&out);
+    assert!(all.contains("Workspace (bac à sable)"), "{all:?}");
+    let mut t = Term::new(100, 24);
+    t.feed(&vm.text());
+    let s = show(&t.last_alt.unwrap());
+    assert!(s.contains("Smalltalk is not in the view"), "{s}");
+    assert!(s.contains("3 + 4 7") && s.contains("Smalltalk at: #TuiHost put: 5 5"), "{s}");
+    assert!(out.contains("HOST 5 false"), "{out:?}");
+}
+
+#[test]
 fn workspace_defines_a_class_and_a_method() {
     let (screen, _) = desktop(
         vec![
