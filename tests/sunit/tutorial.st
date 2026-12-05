@@ -47,7 +47,7 @@ TestCase subclass: TutorialTest [
     page examples do: [:example | | session vat path |
       session := TutorialSession for: example.
       vat := session at: #vat ifAbsent: [nil].
-      path := session at: #databasePath ifAbsent: [nil].
+      path := session at: #directory ifAbsent: [nil].
       [session check. session check.
        (self expect: (page markdown indexOfSubstring: example source) > 0) to beTrue.
        example targetSelector isNil ifFalse: [

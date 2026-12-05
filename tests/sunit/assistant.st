@@ -97,7 +97,9 @@ TestCase subclass: AssistantTest [
       'Then [OrderedCollection](cls:OrderedCollection) grows; a [Dictionary copy](cls:Dictionary>>copy) shares.'.
     (self expect: (linker link: 'See TutorialCounter class>>new and Object>>noSuchSelector.')) to equal:
       'See [TutorialCounter class>>new](meta:TutorialCounter>>new) and [Object](cls:Object)>>noSuchSelector.'.
-    (self expect: (linker link: 'NoSuchClassHere stays.')) to equal: 'NoSuchClassHere stays.'
+    (self expect: (linker link: 'NoSuchClassHere stays.')) to equal: 'NoSuchClassHere stays.'.
+    (self expect: (linker link: 'type ''String'', #Array, $A and Set<Array> stay.')) to equal:
+      'type ''String'', #Array, $A and [Set](cls:Set)<Array> stay.'
   ]
   testRunPageAndReferenceLinks [
     <timeout: 20000>

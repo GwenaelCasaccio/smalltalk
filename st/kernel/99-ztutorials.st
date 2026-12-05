@@ -27,7 +27,8 @@ TutorialSession extend [
     self onClose: [vat stop].
     self at: #vat put: vat
   ]
-  prepareDatabase [
+  "un répertoire neuf, propre à la session, sous tutorial-data ; supprimé à la fermeture"
+  prepareDirectory [
     | parent path status |
     parent := Platform current tutorialDataPath.
     parent isNil ifTrue: [^TutorialError signal: 'Tutorial data directory unavailable'].
@@ -38,8 +39,9 @@ TutorialSession extend [
      status = -17] whileTrue.
     status < 0 ifTrue: [^FileError code: status negated path: path].
     self onClose: [(Fs exists: path) ifTrue: [rm tree: path]].
-    self at: #databasePath put: path
+    self at: #directory put: path
   ]
+  prepareDatabase [ self prepareDirectory. self at: #databasePath put: (self at: #directory) ]
 ]
 
 Platform extend [
