@@ -45,7 +45,14 @@ Application subclass: DbTool [
   DbTool class >> launchIn: aDesktop [
     aDesktop chooseDirectory: 'Base objet (répertoire)' initial: Fs cwd then: [:p | self openIn: aDesktop dir: p]
   ]
-  DbTool class >> openIn: aDesktop dir: aPath [ ^self runNew: [:app | app openIn: aDesktop dir: (Fs absolute: aPath)] in: aDesktop ]
+  DbTool class >> openIn: aDesktop dir: aPath [
+    | p |
+    p := Fs absolute: aPath.
+    ^self runNew: [:app | app openIn: aDesktop dir: p] in: aDesktop granting: [:app :cap | app grantPath: p by: cap]
+  ]
+  "dans un vat léger par défaut : la base choisie dans le dialogue (ou donnée par celui qui l'ouvre),
+   et les répertoires choisis pour ses copies"
+  DbTool class >> defaultPlacement [ ^#vat ]
   openIn: aDesktop dir: aPath [
     self attachTo: aDesktop.
     dir := aPath.

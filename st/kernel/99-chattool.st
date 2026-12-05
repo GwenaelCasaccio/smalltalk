@@ -440,7 +440,14 @@ Application subclass: ChatTool [
     aDesktop promptSecret: 'Mot de passe :' then: [:pw |
       self openIn: aDesktop client: (ChatClient host: h port: p nick: n password: pw)]
   ]
-  ChatTool class >> openIn: aDesktop client: aChatClient [ ^self runNew: [:app | app openIn: aDesktop client: aChatClient] in: aDesktop ]
+  ChatTool class >> openIn: aDesktop client: aChatClient [
+    ^self runNew: [:app | app openIn: aDesktop client: aChatClient] in: aDesktop
+      granting: [:app :cap | app grantNetwork: aChatClient address by: cap]
+  ]
+  "dans un vat léger par défaut : le serveur choisi au lancement (réseau), ses réglages et les
+   empreintes des serveurs connus (~/.st/chat)"
+  ChatTool class >> defaultPlacement [ ^#vat ]
+  ChatTool class >> vatFiles [ ^{Fs dirname: self settingsPath} ]
   openIn: aDesktop client: aChatClient [
     | root |
     self attachTo: aDesktop.

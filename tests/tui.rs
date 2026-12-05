@@ -758,10 +758,14 @@ fn halt_opens_the_debugger_and_an_assignment_changes_the_frame() {
 #[test]
 fn the_text_editor_from_a_shell() {
     // edit file: depuis un shell du bureau ; frappe, Ctrl-S ; puis une modification non enregistrée :
-    // Ctrl-Q demande confirmation, o quitte
+    // Ctrl-Q demande confirmation, o quitte. L'éditeur est placé dans un vat léger : le shell (hôte)
+    // lui accorde le fichier (mémorisé pour sa classe), qu'il enregistre par son accès
+    let check = st_eval(
+        "Eval [ ('EDIT ' , (Fs read: '/notes.txt') , ' ' , TextEditor placement , ' ' , TextEditor grantedPaths printString) displayNl ]",
+    );
     let mut now = tool('S');
     now.extend(typed("edit file: 'notes.txt'\n"));
-    let mut vm = make_vm(&[Step::Gui], now, 90, 20);
+    let mut vm = make_vm(&[Step::Gui, check], now, 90, 20);
     let mut later = typed("bonjour");
     later.push(ctrl('s'));
     vm.feed_keys_at(30_000_000, later);
@@ -774,6 +778,7 @@ fn the_text_editor_from_a_shell() {
     assert!(out.contains("Nouveau fichier : /notes.txt"), "{out:?}");
     assert!(out.contains("Enregistré :"), "{out:?}");
     assert!(out.contains("Quitter") && out.contains("(o/n)"), "{out:?}");
+    assert!(out.contains("EDIT bonjour vat ('/notes.txt' )"), "{out:?}");
     let mut t = Term::new(90, 20);
     t.feed(&vm.text());
     let s = show(&t.last_alt.unwrap());

@@ -199,6 +199,11 @@ files revoke                                         "plus rien, ni pour ce qui 
 - un processus créé pendant un `grant:` n'en hérite pas ;
 - l'administration des vats (miroirs de structure, mémoire retenue) n'est jamais rendue.
 
+Un vat **pour du code de l'hôte** (`Vat forHostCode: 'nom'`) a les refus, les quotas et l'arrêt d'un
+vat léger, mais ni vue ni table de symboles : le code qu'on y fait tourner est compilé pour l'hôte
+(une application du bureau), et `asSymbol` doit y rendre les symboles de l'hôte (dans un vat qui a
+sa table, `'meta' asSymbol ~~ #meta` pour du code de l'hôte). Il n'évalue pas de texte.
+
 Pour les fichiers, les programmes et le réseau, une facette plus fine : **`FileAccess`** (racines en
 lecture ou en écriture, `allowExec:`, `allowNetwork:`), posée dans l'environnement d'un processus
 (`#fileAccess`, héritée par ceux qu'il crée) ; un appel système refusé dans un vat passe par elle

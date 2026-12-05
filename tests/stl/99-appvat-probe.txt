@@ -1,13 +1,14 @@
-Agenda — FileError : : Operation not permitted
-    prim 134 ×3  Fs class>>primSys:a:b:
+Agenda — ok
 Assistant — ok
-    prim 134 ×2  Fs class>>primSys:a:b:
+    fs (3 '/home/.st/tutorial-progress' )
 Conteneurs — ok
 Discussion — ok
-    prim 134 ×3  Fs class>>primSys:a:b:
 Editeur de texte — ok
-Forum (serveur de discussion) — FileError : : Operation not permitted
-    prim 134 ×7  Fs class>>primSys:a:b:
+Forum (serveur de discussion) — ok
+    fs (3 '/home' )
+    fs (3 '/home/.st/chat-server' )
+    fs (3 '/home/.st/chat/server' )
+    fs (7 '/home' )
 Galerie des composants — ok
     prim 148 ×1  SystemDictionary>>primAllClasses
 Historique des évaluations — ok
@@ -16,14 +17,12 @@ Lisp (runtime) — LispError : Lisp metadata unavailable
 Mise au point Lisp — ok
 Navigateur de classes — ok
     prim 148 ×2  SystemDictionary>>primAllClasses
-Objets (base) — FileError : : Operation not permitted
-    prim 134 ×1  Fs class>>primSys:a:b:
-Plans — FileError : : Operation not permitted
-    prim 134 ×3  Fs class>>primSys:a:b:
+Objets (base) — ok
+Plans — ok
+    fs (6 '/' )
 Recette (tests) — ok
     prim 148 ×1  SystemDictionary>>primAllClasses
 Shell — ok
-    prim 134 ×1  Fs class>>primSys:a:b:
 Transcript — ok
 Vats légers — ok
     prim 189 ×2  Behavior>>primAllInstances
@@ -33,9 +32,9 @@ Workspace : print it — Error : print it : '3 + 4'
     prim 82 ×2  SystemDictionary>>includesKey:
     prim 148 ×1  SystemDictionary>>primAllClasses
 Editeur : ouvrir un fichier — ok
-    prim 134 ×2  Fs class>>primSys:a:b:
+    fs (3 '/probe.txt' )
 Shell : ls — ok
-    prim 134 ×2  Fs class>>primSys:a:b:
+    fs (3 '/' )
 Navigateur : choisir une classe — ok
     prim 82 ×1  SystemDictionary>>includesKey:
     prim 148 ×2  SystemDictionary>>primAllClasses

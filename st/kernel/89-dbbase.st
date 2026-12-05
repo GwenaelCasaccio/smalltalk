@@ -541,6 +541,14 @@ Object subclass: ObjectDB [
 Object subclass: DbSession [
   | db process codec shells objects oids saved versionOf snapshot inTx dirty touched fullScan
     encodedCount loading loadTouched hooked loadSeq tick loadedN maxLoaded serializable |
+  "facette (plan des applications en vats légers, étape 4) : le chargement et l'éviction remplacent
+   des stubs par become (primitives du tas, refusées dans un vat) ; une capacité à la session, servie
+   seulement pour ses propres remplacements : la base marche dans une application placée dans un vat"
+  Granted := nil.
+  DbSession class >> initCapability [
+    (Granted isNil and: [Capability system notNil]) ifTrue: [Granted := Capability system attenuateTo: #heap]
+  ]
+  DbSession class >> granted: aBlock [ ^Granted isNil ifTrue: [aBlock value] ifFalse: [Granted grant: aBlock] ]
   DbSession class >> on: aDb process: aProcess [ ^self new setDb: aDb process: aProcess ]
   setDb: aDb process: aProcess [
     db := aDb.
@@ -596,7 +604,7 @@ Object subclass: DbSession [
       ifFalse: [
         (c refresh: anObject from: b resolve: [:r | self resolve: r]) ifFalse: [
           fresh := c decode: b resolve: [:r | self resolve: r].
-          anObject becomeForward: fresh]].
+          DbSession granted: [anObject becomeForward: fresh]]].
     "les écritures de la reprise elle-même (objet non surveillé) ne sont pas notées"
     self watch: (objects at: oid)
   ]
@@ -685,7 +693,7 @@ Object subclass: DbSession [
       fill fill: (reals at: k) from: (bytes at: o) resolve: [:r | self resolve: r].
       fill migrationData isNil ifFalse: [migrations at: o put: fill migrationData]].
     stubs := batch collect: [:o | objects at: o ifAbsent: [self stubFor: o]].
-    stubs asArray primBecomeForward: reals asArray.
+    DbSession granted: [stubs asArray primBecomeForward: reals asArray].
     "désormais objects, oids et toutes les références désignent les objets chargés ; formes
      dépassées migrées (avant les rehachages : une migration peut changer un hachage)"
     migrations keysAndValuesDo: [:o :d | (objects at: o) dbMigrateFrom: d].
@@ -746,7 +754,7 @@ Object subclass: DbSession [
     reals do: [:o | o primDbWatch: false. (hooked includes: o) ifTrue: [hooked remove: o]].
     anArray do: [:oid | saved removeKey: oid ifAbsent: [nil]. loadSeq removeKey: oid ifAbsent: [nil]].
     "objects, oids et toutes les références désignent désormais les stubs"
-    reals primBecomeForward: stubs.
+    DbSession granted: [reals primBecomeForward: stubs].
     loadedN := loadedN - anArray size.
     ^anArray size
   ]
@@ -843,7 +851,7 @@ Object subclass: DbSession [
     o primDbWatch: false.
     (c refresh: o from: b resolve: [:x | self resolve: x]) ifFalse: [
       fresh := c decode: b resolve: [:x | self resolve: x].
-      o becomeForward: fresh].
+      DbSession granted: [o becomeForward: fresh]].
     c migrationData isNil ifFalse: [(objects at: oid) dbMigrateFrom: c migrationData].
     versionOf at: oid put: r commit.
     ^objects at: oid
@@ -992,3 +1000,5 @@ Object subclass: DbSession [
     aStream nextPut: $)
   ]
 ]
+
+Eval [ DbSession initCapability ]

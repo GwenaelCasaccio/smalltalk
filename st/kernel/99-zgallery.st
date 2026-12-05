@@ -5,6 +5,18 @@
 Application subclass: WidgetGallery [
   | window tabs events log progress spinner table tree status |
   WidgetGallery class >> appName [ ^'Galerie des composants' ]
+  "dans un vat léger par défaut : ne demande rien"
+  WidgetGallery class >> defaultPlacement [ ^#vat ]
+  "classes montrées par la page des données : celles du système, ou dans un vat (où la liste est
+   refusée) l'instantané pris au chargement du noyau"
+  Snapshot := nil.
+  WidgetGallery class >> takeSnapshot [ Snapshot := Smalltalk allClasses ]
+  WidgetGallery class >> classes [
+    | l |
+    l := Smalltalk allClasses.
+    ^(l isEmpty and: [Snapshot notNil]) ifTrue: [Snapshot] ifFalse: [l]
+  ]
+  WidgetGallery class >> subclassesOf: aClass [ ^self classes select: [:c | c superclass == aClass] ]
   WidgetGallery class >> appDescription [ ^'boutons, cases, listes, tableaux, arbres, graphiques, dialogues : exemples' ]
   WidgetGallery class >> appCategory [ ^'Développement' ]
   WidgetGallery class >> isSingleInstance [ ^true ]
@@ -128,15 +140,15 @@ Application subclass: WidgetGallery [
   dataPage [
     | h classes |
     "allClasses et subclasses sont déjà triées par nom ; compter les méthodes sans trier les sélecteurs"
-    classes := Smalltalk allClasses.
+    classes := WidgetGallery classes.
     table := DataTable columns: #('Classe' 'Méthodes' 'Variables').
     (table columns at: 2) align: #right.
     (table columns at: 3) align: #right.
     table rowCount: [classes size] rowAt: [:i | | c n | c := classes at: i. n := 0. c selectorsAndMethodsDo: [:s :m | n := n + 1]. {c name. n. c instVarNames size}].
     table on: #selected do: [:m | self note: 'Tableau : ' , (m data at: 1)].
-    tree := Tree roots: {Object} children: [:c | c subclasses].
+    tree := Tree roots: {Object} children: [:c | WidgetGallery subclassesOf: c].
     tree labelBlock: [:c | c name].
-    tree leafBlock: [:c | c subclasses isEmpty].
+    tree leafBlock: [:c | (WidgetGallery subclassesOf: c) isEmpty].
     tree on: #selected do: [:m | self note: 'Arbre : ' , m data name].
     h := Horizontal new.
     h gap: 1.
@@ -229,5 +241,7 @@ Application register: MonApplication
       then: [:r | self note: 'Progression : ' , (r isNil ifTrue: ['annulée'] ifFalse: ['terminée'])]
   ]
 ]
+
+Eval [ WidgetGallery takeSnapshot ]
 
 Eval [ Application register: WidgetGallery ]

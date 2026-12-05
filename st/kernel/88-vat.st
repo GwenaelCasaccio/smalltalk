@@ -57,8 +57,22 @@ Object subclass: Vat [
   "vue par défaut : VatView standard depuis l'hôte ; depuis un vat, tout ce que sa vue exporte (un
    vat enfant n'a jamais plus que son parent)"
   Vat class >> light: aName [
-    ^self light: aName view: (Processor activeProcess vat ifNil: [VatView standard] ifNotNil: [:p | p view childView])
+    | p |
+    p := Processor activeProcess vat.
+    ^self light: aName view: ((p isNil or: [p view isNil]) ifTrue: [VatView standard] ifFalse: [p view childView])
   ]
+  "vat léger pour du code de l'hôte (une application du bureau placée dans un vat : plan des
+   applications en vats légers, étape 4) : primitives d'autorité refusées, quotas, arrêt, comme un
+   autre, mais ni vue ni table de symboles — son code est compilé pour l'hôte, asSymbol y rend les
+   symboles de l'hôte (sinon 'meta' asSymbol ~~ #meta : clés des dictionnaires lus par la base objet,
+   perform:) ; il n'évalue pas de texte (evaluate: : pas de vue)"
+  Vat class >> forHostCode: aName [
+    | v |
+    v := self new name: aName; yourself.
+    v propertyAt: #hostCode put: true.
+    ^v
+  ]
+  isForHostCode [ ^(self propertyAt: #hostCode) == true ]
   "vat léger dont le code (evaluate:, objet d'amorce) ne nomme que ce que la vue lui donne (étape 4) ;
    liée tout de suite. Créé par le code d'un vat (vues emboîtées) : la vue ne se lie qu'aux noms de la
    vue du parent et n'importe que des sélecteurs que le parent importe."
@@ -334,7 +348,7 @@ Object subclass: Vat [
   "--- vue (vats légers, étape 4 : vue = spécification de link)
    la vue de ce vat : liée au premier besoin (VatView standard si aucune n'a été donnée)"
   view [
-    self isLight ifFalse: [^nil].
+    (self isLight not or: [self isForHostCode]) ifTrue: [^nil].
     view isNil ifTrue: [self view: VatView standard].
     ^view
   ]
@@ -356,6 +370,7 @@ Object subclass: Vat [
   evaluate: aString [
     | m |
     self isLight ifFalse: [^VatError signal: 'evaluate: is for light vats'].
+    self isForHostCode ifTrue: [^VatError signal: 'a vat for host code evaluates no text'].
     m := Compiler compile: aString for: nil view: self view bindings symbols: symbols.
     ^self turn: [m valueWithReceiver: nil]
   ]

@@ -113,7 +113,12 @@ Application subclass: TextEditor [
     | p |
     p := Fs absolute: aPath.
     ^self runNew: [:app | (app openIn: aDesktop) loadFile: p; yourself] in: aDesktop
+      granting: [:app :cap | app grantPath: p by: cap]
   ]
+  "dans un vat léger par défaut (plan des applications en vats légers, étape 4) : les fichiers
+   ouverts par le dialogue ou donnés par celui qui l'ouvre (edit fichier) ; la vérification des
+   types d'un fichier .st enregistré, qui lit les globales du système, n'y marque rien"
+  TextEditor class >> defaultPlacement [ ^#vat ]
   start [ self openIn: desktop ]
   barMode [ ^barMode ]
   openIn: aDesktop [

@@ -246,8 +246,14 @@ tout processus qu'elle crée, en font partie.
 
 ```smalltalk
 Notes placement: #vat.                 "#host par défaut ; Application placement: #vat pour toutes"
+Notes class >> defaultPlacement [ ^#vat ]  "ou dans la classe (un réglage placement: l'emporte)"
 Notes class >> vatKinds [ ^#(#system) ]   "genres de capacité accordés (Capability kindNames)"
 ```
+
+Placées dans un vat par défaut : l'éditeur de texte, la galerie des composants, l'outil de la base
+objet, l'historique des évaluations, la discussion et l'agenda. Restent dans l'hôte les outils du
+système vivant (Workspace, Browser, inspecteur, débogueur, shell, plans, recette, conteneurs…), le
+serveur de discussion et l'assistant.
 
 - les primitives d'autorité lui sont refusées (fichiers, réseau, globales du système, compilation,
   tout le tas…), sauf les genres de `vatKinds`, accordés à chaque bloc de sa file et aux calculs
@@ -259,6 +265,13 @@ Notes class >> vatKinds [ ^#(#system) ]   "genres de capacité accordés (Capabi
   `chooseNewFile:…`, `chooseDirectory:…`) : le dialogue lit les répertoires lui-même (powerbox) et
   accorde le chemin choisi (lecture et écriture), mémorisé pour la classe (`grantedPaths`,
   `revokePath:`, `revokeAllPaths`) ; un refus est une `FileError` « Operation not permitted » ;
+- celui qui l'ouvre sur un fichier ou un serveur le lui accorde :
+  `self runNew: [:app | …] in: aDesktop granting: [:app :cap | app grantPath: p by: cap]`
+  (`grantNetwork: 'hôte:port' by:`) — il faut une capacité `#system` (la racine de l'hôte, celle du
+  dialogue), jamais l'application elle-même ;
+- son vat est un vat **pour du code de l'hôte** (`Vat forHostCode:`) : ni vue ni table de symboles
+  (`asSymbol` y rend les symboles de l'hôte), pas d'`evaluate:` ;
+- la base objet y marche (la session remplace ses stubs sous sa propre capacité) ;
 - presse-papiers et réveil du compositeur marchent (le bureau sert ses propres capacités) ;
 - quotas du vat : `vatMaxProcesses` (100), `vatMaxMemory` (nil : sans limite) ;
 - quand elle se termine, son vat est arrêté (avec les processus qu'elle a créés) et sa capacité

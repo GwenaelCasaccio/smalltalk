@@ -10,6 +10,9 @@ Application subclass: EvalHistoryTool [
   EvalHistoryTool class >> appDescription [ ^'évaluations du Workspace : par date, contenu, nombre ; sessions à rouvrir' ]
   EvalHistoryTool class >> appCategory [ ^'Développement' ]
   EvalHistoryTool class >> isSingleInstance [ ^true ]
+  "dans un vat léger par défaut : la base de l'historique seulement"
+  EvalHistoryTool class >> defaultPlacement [ ^#vat ]
+  EvalHistoryTool class >> vatFiles [ ^{EvalHistory defaultPath} ]
   "vues, dans l'ordre"
   EvalHistoryTool class >> viewNames [ ^#(#evals #texts #sessions) ]
   EvalHistoryTool class >> viewLabels [ ^#('Évaluations' 'Textes évalués' 'Sessions') ]

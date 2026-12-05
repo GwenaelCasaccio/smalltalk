@@ -409,6 +409,16 @@ Application subclass: AgendaTool [
     [PlanBase ensureDirectory: (Fs dirname: p). Fs write: p with: s contents] on: Error do: [:e | nil]
   ]
   AgendaTool class >> appName [ ^'Agenda' ]
+  "dans un vat léger par défaut : le registre des bases et le filtre (~/.st/plans), les répertoires
+   des bases inscrites (lus au lancement, dans l'hôte), ou le répertoire donné (sans base : le répertoire courant, en lecture)"
+  AgendaTool class >> defaultPlacement [ ^#vat ]
+  AgendaTool class >> vatFiles [
+    | bases |
+    bases := ([PlanBases current entries collect: [:a | a value]] on: Error do: [:e | #()]) asArray.
+    "sans base : les plans du répertoire courant (lus seulement)"
+    ^({Fs dirname: PlanBases current path. Fs dirname: self filterPath} , bases) asSet asArray
+      , (bases isEmpty ifTrue: [{{Fs absolute: Fs cwd. false}}] ifFalse: [#()])
+  ]
   AgendaTool class >> appDescription [ ^'tâches des plans du répertoire : semaine, à faire, fait, étiquettes' ]
   AgendaTool class >> appCategory [ ^'Organisation' ]
   AgendaTool class >> defineActions: a [
@@ -520,7 +530,8 @@ Application subclass: AgendaTool [
   AgendaTool class >> openIn: aDesktop directory: aDir [
     | d |
     d := Fs absolute: aDir.
-    ^self openIn: aDesktop source: [Agenda directory: d] title: 'Agenda : ' , d
+    ^self runNew: [:app | app openIn: aDesktop source: [Agenda directory: d] title: 'Agenda : ' , d] in: aDesktop
+      granting: [:app :cap | app grantPath: d by: cap]
   ]
   AgendaTool class >> openIn: aDesktop on: anOutline [
     ^self openIn: aDesktop source: [Agenda on: anOutline] title: 'Agenda : ' , anOutline title

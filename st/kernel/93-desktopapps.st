@@ -64,7 +64,7 @@ Object subclass: Application [
     | p |
     p := (Placements ifNil: [Placements := IdentityDictionary new]) at: self name ifAbsent: [nil].
     p isNil ifFalse: [^p].
-    ^self == Application ifTrue: [self defaultPlacement] ifFalse: [self superclass placement]
+    ^self defaultPlacement
   ]
   Application class >> placement: aSymbol [
     (#(#host #vat nil) includes: aSymbol) ifFalse: [^self error: 'placement: #host or #vat'].
@@ -72,7 +72,9 @@ Object subclass: Application [
     aSymbol isNil ifTrue: [^Placements removeKey: self name ifAbsent: [nil]].
     Placements at: self name put: aSymbol
   ]
-  Application class >> defaultPlacement [ ^#host ]
+  "sans réglage pour la classe : celui de la superclasse ; une classe redéfinit ceci pour se placer
+   (dans un vat : éditeur, galerie, base objet, historique, discussion, agenda)"
+  Application class >> defaultPlacement [ ^self == Application ifTrue: [#host] ifFalse: [self superclass placement] ]
   "genres de capacité (Capability kindNames) accordés en bloc à l'application placée dans un vat"
   Application class >> vatKinds [ ^#() ]
   "accès d'une application placée dans un vat (FileAccess, étape 3) : racines de fichiers
@@ -177,10 +179,16 @@ Object subclass: Application [
    aBlock (reçoit l'application) dans son processus et rend sa valeur : l'ouverture d'un outil, le
    chargement de son fichier, les calculs qu'elle lance appartiennent ainsi à l'outil, même quand
    l'ouverture est demandée par une autre application (commande d'un shell, Inspect it…)"
-  Application class >> runNew: aBlock in: aDesktop [
+  "comme runNew:in:, grantBlock évalué juste après le rattachement, dans l'appelant (l'hôte qui
+   ouvre l'application sur un fichier, un serveur : il lui accorde ce qu'il faut, avant que son
+   processus existe ; rien si elle n'est pas placée dans un vat ; la racine des capacités est nil si l'appelant est lui-même dans un vat)"
+  Application class >> runNew: aBlock in: aDesktop granting: grantBlock [ ^self runNew: aBlock in: aDesktop before: grantBlock ]
+  Application class >> runNew: aBlock in: aDesktop [ ^self runNew: aBlock in: aDesktop before: nil ]
+  Application class >> runNew: aBlock in: aDesktop before: grantBlock [
     | app |
     app := self new.
     app attachTo: aDesktop.
+    (grantBlock notNil and: [self placement == #vat and: [Capability system notNil]]) ifTrue: [grantBlock value: app value: Capability system].
     "depuis le compositeur (menu ≡, rappel d'une invite du bureau…) : jamais d'attente sur une
      application (elle lui demanderait d'ouvrir sa fenêtre : interblocage) ; le bloc lui est
      confié et l'application est rendue"
@@ -224,14 +232,14 @@ Object subclass: Application [
   newAppProcess: aBlock [
     | kinds |
     self class placement == #vat ifFalse: [^aBlock newProcess].
-    appVat := Vat light: self class appName.
+    appVat := Vat forHostCode: self class appName.
     appVat maxProcesses: self class vatMaxProcesses.
     self class vatMaxMemory isNil ifFalse: [appVat maxMemory: self class vatMaxMemory].
     "erreur non rattrapée d'un processus qu'elle a créé : barre d'état"
     appVat onError: [:e | desktop isNil ifFalse: [desktop message: self appName , ' : ' , e messageText]].
     kinds := self class vatKinds.
     appCapability := kinds isEmpty ifTrue: [nil] ifFalse: [Capability system attenuateTo: kinds].
-    appAccess := self newAppAccess.
+    appAccess isNil ifTrue: [appAccess := self newAppAccess].
     ^appVat newProcess: aBlock
   ]
   newAppAccess [
@@ -246,13 +254,29 @@ Object subclass: Application [
     acc allowNetwork: self class vatNetwork.
     ^acc
   ]
-  "chemin choisi dans un dialogue des fichiers (powerbox) : accordé (lecture et écriture) à
-   l'application placée dans un vat, et mémorisé pour sa classe ; élargir se fait dans l'hôte"
-  grantPath: aPath [
-    appAccess isNil ifTrue: [^self].
-    (Processor activeProcess vat notNil and: [desktop notNil]) ifTrue: [^desktop syncUI: [self grantPath: aPath]].
+  "chemin accordé (lecture et écriture) à l'application placée dans un vat, et mémorisé pour sa
+   classe : choisi dans un dialogue des fichiers (powerbox), ou donné par celui qui l'ouvre sur un
+   fichier ; il faut le prouver par une capacité #system (celle du dialogue, la racine de l'hôte) —
+   jamais par l'application elle-même. Élargir se fait dans l'hôte (compositeur)"
+  grantPath: aPath by: aCapability [
+    self class placement == #vat ifFalse: [^self].
+    self checkGrant: aCapability.
+    appAccess isNil ifTrue: [appAccess := self newAppAccess].
+    (Processor activeProcess vat notNil and: [desktop notNil]) ifTrue: [^desktop syncUI: [self grantPath: aPath by: aCapability]].
     appAccess addRoot: aPath writable: true.
     self class rememberPath: (Fs absolute: aPath) primNormalizePath
+  ]
+  "adresse (hôte:port) où se connecter, accordée par celui qui l'ouvre (serveur choisi au lancement)"
+  grantNetwork: aHostPort by: aCapability [
+    self class placement == #vat ifFalse: [^self].
+    self checkGrant: aCapability.
+    appAccess isNil ifTrue: [appAccess := self newAppAccess].
+    (Processor activeProcess vat notNil and: [desktop notNil]) ifTrue: [^desktop syncUI: [self grantNetwork: aHostPort by: aCapability]].
+    appAccess addNetwork: aHostPort
+  ]
+  checkGrant: aCapability [
+    ((aCapability isKindOf: Capability) and: [aCapability allows: #system])
+      ifFalse: [^CapabilityError new signal: 'a grant needs a #system capability']
   ]
   appAccess [ ^appAccess ]
   appVat [ ^appVat ]

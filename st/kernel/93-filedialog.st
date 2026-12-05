@@ -157,7 +157,7 @@ View subclass: FileDialog [
   ]
   close: answer [
     inBox == true ifTrue: [closing := {answer}. ^self].
-    (answer notNil and: [requester notNil]) ifTrue: [requester grantPath: answer].
+    (answer notNil and: [requester notNil]) ifTrue: [requester grantPath: answer by: Powerbox].
     onClose isNil ifFalse: [onClose value: answer]
   ]
   "complète le nom par le plus long préfixe commun des entrées qui commencent par lui"

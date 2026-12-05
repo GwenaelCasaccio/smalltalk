@@ -86,7 +86,7 @@ Object subclass: Fs [
     | acc |
     Processor activeProcess vat isNil ifTrue: [^-38].
     acc := Processor activeProcess environment at: #fileAccess ifAbsent: [nil].
-    (acc isNil or: [(acc permits: op a: a b: b) not]) ifTrue: [^-1].
+    (acc isNil or: [(acc permits: op a: a b: b) not]) ifTrue: [FileAccess noteRefusal: op a: a. ^-1].
     ^acc run: op a: a b: b dir: d env: e
   ]
   Fs class >> primFetch [ <primitive: 135> ^'' ]
@@ -926,6 +926,18 @@ Fs class extend [
  une primitive système est refusée. Seul l'hôte la crée et l'élargit ; revoke la vide."
 Object subclass: FileAccess [
   | capability roots exec network env owned |
+  "journal des refus (mise au point, inventaire) : nil, ou une collection de #(op chemin)"
+  Refusals := nil.
+  FileAccess class >> noteRefusal: op a: a [ Refusals isNil ifFalse: [Refusals add: {op. a}] ]
+  "aBlock évalué (depuis l'hôte) en notant les appels système refusés aux processus des vats :
+   rend les #(op chemin) dans l'ordre"
+  FileAccess class >> refusalsDuring: aBlock [
+    | old r |
+    old := Refusals.
+    Refusals := OrderedCollection new.
+    [aBlock value] ensure: [r := Refusals. Refusals := old].
+    ^r asArray
+  ]
   FileAccess class >> new [ ^self basicNew init ]
   init [
     | root |
@@ -950,6 +962,12 @@ Object subclass: FileAccess [
   isWritable: aPath [ | p | p := aPath primNormalizePath. ^roots anySatisfy: [:r | r first = p and: [r last]] ]
   allowExec: aBoolean [ self checkHost. exec := aBoolean == true ]
   allowNetwork: anyOrArray [ self checkHost. network := anyOrArray ]
+  "une adresse (hôte:port) de plus"
+  addNetwork: aHostPort [
+    self checkHost.
+    network == #any ifTrue: [^self].
+    (network includes: aHostPort) ifFalse: [network := network asArray , {aHostPort}]
+  ]
   allowEnv: aBoolean [ self checkHost. env := aBoolean == true ]
   allowsExec [ ^exec ]
   network [ ^network ]
@@ -964,9 +982,17 @@ Object subclass: FileAccess [
     ^roots anySatisfy: [:r | (aBoolean not or: [r last]) and: [
       p = r first or: [p startsWith: (r first = '/' ifTrue: ['/'] ifFalse: [r first , '/'])]]]
   ]
-  "opérations : sans autorité (longueur, heure, hachage, compte d'instructions, événements prêts),
+  isAncestorOfWritableRoot: aPath [
+    | p |
+    (aPath isString and: [aPath notEmpty and: [aPath first = $/]]) ifFalse: [^false].
+    p := aPath primNormalizePath.
+    p = '/' ifTrue: [^roots anySatisfy: [:r | r last]].
+    ^roots anySatisfy: [:r | r last and: [r first startsWith: p , '/']]
+  ]
+  "opérations : sans autorité (répertoire courant de la VM, longueur, heure, hachage, compte
+   d'instructions, événements prêts),
    environnement lu, chemins lus, chemins écrits, programmes et leurs jobs, réseau"
-  FileAccess class >> freeOps [ ^#(20 43 53 74 85) ]
+  FileAccess class >> freeOps [ ^#(1 20 43 53 74 85) ]
   FileAccess class >> envOps [ ^#(15 19) ]
   FileAccess class >> readOps [ ^#(3 4 5 6 11 16 23 27 28 29 44 72 73) ]
   FileAccess class >> writeOps [ ^#(7 8 9 12 13 24 25 55 56 57) ]
@@ -976,6 +1002,9 @@ Object subclass: FileAccess [
     capability isRevoked ifTrue: [^false].
     (FileAccess freeOps includes: op) ifTrue: [^true].
     (FileAccess envOps includes: op) ifTrue: [^env].
+    "nature d'un ancêtre d'une racine inscriptible, ou le créer : ce qu'il faut pour créer la racine
+     elle-même (Fs mkdirAll:)"
+    ((op = 3 or: [op = 16 or: [op = 7]]) and: [self isAncestorOfWritableRoot: a]) ifTrue: [^true].
     (FileAccess readOps includes: op) ifTrue: [^self covers: a write: false].
     (FileAccess writeOps includes: op) ifTrue: [^self covers: a write: true].
     "renommer : les deux chemins inscriptibles"

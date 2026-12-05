@@ -1,6 +1,7 @@
 "Inventaire (plan des applications en vats légers, étape 0) : chaque application inscrite est lancée
  et dessinée par un processus d'un vat léger (vue standard ; un processus du vat, pas un tour : il
- peut attendre, comme la boucle de blocs d'une application), journal des refus ouvert ; puis
+ peut attendre, comme la boucle de blocs d'une application), avec l'accès et les genres que sa
+ classe déclare (vatFiles…, vatKinds), journal des refus ouvert ; puis
  quelques usages typiques (évaluer, ouvrir un fichier, une commande du shell). Pour chacun : issue
  (erreur éventuelle) et primitives refusées (numéro, nombre, une méthode qui la porte). Ce fichier
  suit les étapes suivantes : une application migrée ne doit plus rien demander qu'on ne lui ait
@@ -10,23 +11,34 @@ Object subclass: ProbeCalc [
   loop [ n := (n ifNil: [0]) + 1. n < 3 ifTrue: [^self error: 'encore']. ^n ]
 ]
 Eval [
-  | names inVat report ctrl typeIn scenarios |
+  | names inVat inVatFor report ctrl typeIn scenarios both |
   names := Dictionary new.
+  "refus des primitives et refus de l'accès aux fichiers pendant aBlock"
+  both := [:aBlock | | fs pr | pr := Vat denialsDuring: [fs := FileAccess refusalsDuring: aBlock]. {pr. fs}].
   ctrl := [:c | Key withCtrl: c value].
   typeIn := [:view :str | (Utf8 decode: str) do: [:c | view handleKey: c]].
   "aBlock exécuté par un processus neuf du vat v ; son issue ('ok' ou l'erreur)"
-  inVat := [:v :aBlock | | done issue p |
+  inVat := [:v :aBlock | inVatFor value: v value: nil value: aBlock].
+  "comme une application placée dans un vat : son accès (FileAccess) et ses genres (vatKinds)"
+  inVatFor := [:v :appClass :aBlock | | done issue p cap |
     done := Semaphore new.
     issue := 'ok'.
+    cap := (appClass isNil or: [appClass vatKinds isEmpty]) ifTrue: [nil] ifFalse: [Capability system attenuateTo: appClass vatKinds].
     p := v newProcess: [
-      [aBlock value] on: Error do: [:e | issue := e class name , ' : ' , (e messageText ifNil: [''])].
+      [cap isNil ifTrue: [aBlock value] ifFalse: [cap grant: aBlock]]
+        on: Error do: [:e | issue := e class name , ' : ' , (e messageText ifNil: [''])].
       done signal].
+    appClass isNil ifFalse: [p environment at: #fileAccess put: appClass basicNew newAppAccess].
     p resume.
     done wait.
     issue].
-  report := [:title :issue :denials |
+  report := [:title :issue :both | | denials fs |
+    denials := both first. fs := both last.
     Transcript showCr: title , ' — ' , issue.
-    (denials keys asArray sort: [:a :b | a <= b]) do: [:n | | ms |
+    "appels système refusés par l'accès (opération, chemin) : les primitives système elles-mêmes sont
+     d'abord refusées puis rejouées si l'accès les couvre, donc pas comptées"
+    (fs collect: [:x | x printString]) asSet asArray sort do: [:x | Transcript showCr: '    fs ' , x].
+    ((denials keys reject: [:n | #(134 169 177) includes: n]) asArray sort: [:a :b | a <= b]) do: [:n | | ms |
       ms := names at: n ifAbsentPut: [Vat methodsWithPrimitive: n].
       Transcript showCr: '    prim ' , n printString , ' ×' , (denials at: n) printString , '  '
         , (ms isEmpty ifTrue: ['?'] ifFalse: [ms detect: [:x | (x includesSubstring: 'granted') not] ifNone: [ms first]])]].
@@ -34,8 +46,8 @@ Eval [
   "--- lancement et dessin de chaque application inscrite"
   (Application registry asArray sort: [:a :b | a name <= b name]) do: [:desc | | d v app issue denials |
     d := Desktop on: (Screen width: 100 height: 30).
-    v := Vat light: 'probe'.
-    denials := Vat denialsDuring: [issue := inVat value: v value: [app := desc launchIn: d. d draw]].
+    v := Vat forHostCode: 'probe'.
+    denials := both value: [issue := inVatFor value: v value: desc appClass value: [app := desc launchIn: d. d draw]].
     [app isNil ifFalse: [app quit]] on: Error do: [:e | nil].
     [d windows copy do: [:w | d forceClose: w]] on: Error do: [:e | nil].
     v stop.
@@ -72,8 +84,8 @@ Eval [
         ifFalse: [self error: 'restart']]}.
   scenarios do: [:sc | | d v issue denials |
     d := Desktop on: (Screen width: 100 height: 30).
-    v := Vat light: 'probe'.
-    denials := Vat denialsDuring: [issue := inVat value: v value: [sc value value: d]].
+    v := Vat forHostCode: 'probe'.
+    denials := both value: [issue := inVat value: v value: [sc value value: d]].
     [d windows copy do: [:w | d forceClose: w]] on: Error do: [:e | nil].
     v stop.
     report value: sc key value: issue value: denials]
