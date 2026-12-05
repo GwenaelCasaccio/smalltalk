@@ -5,32 +5,52 @@ import { loadVm } from "./wasi.js";
 import { ContainerHost } from "./containers.js";
 
 let vm = null;
-let timer = null;
-const SLICE = 2000000;
+
+// Ordonnancement. Une tranche = des morceaux de CHUNK instructions jusqu'à BUDGET ms de calcul (ou
+// la VM garée) : bornée en temps, quelle que soit la vitesse de la machine (≈ 0,5 ms par morceau
+// sous V8) ; entre deux tranches le Worker traite ses messages (touches, réseau, conteneurs), donc
+// une touche attend au plus une tranche. La tranche suivante est lancée par un message à soi-même :
+// un setTimeout(0) enchaîné est retardé à 4 ms par le navigateur (mesuré : 4,2 ms dans un Worker de
+// Chromium contre 0,02 ms), ce qui perdait la moitié du temps d'un calcul (tranches de ≈ 4 ms). Un
+// réveil (touche, réseau, conteneur) relance tout de suite, même si un délai de la VM garée court.
+const CHUNK = 250000;
+const BUDGET = 8;
+let timer = null;   // délai de la VM garée en cours
+let queued = false; // tranche demandée tout de suite
+const loop = new MessageChannel();
+loop.port1.onmessage = () => tick();
+
+function soon() {
+  if (!queued) { queued = true; loop.port2.postMessage(0); }
+}
 
 function flush() {
   const out = vm.output();
   if (out.length) postMessage({ output: out }, [out.buffer]);
 }
 
-// une tranche, puis la suivante (tout de suite, après le délai de la VM garée, ou à la prochaine
-// touche)
+// une tranche, puis la suivante (tout de suite, après le délai de la VM garée, ou au prochain
+// réveil)
 function tick() {
-  timer = null;
-  const r = vm.run(SLICE);
+  queued = false;
+  if (timer !== null) { clearTimeout(timer); timer = null; }
+  const end = performance.now() + BUDGET;
+  let r;
+  do r = vm.run(CHUNK); while (r === 0 && performance.now() < end);
   flush();
   if (r === 0) {
-    timer = setTimeout(tick, 0);
+    soon();
   } else if (r === 1) {
     const ms = vm.parkMs();
-    if (ms >= 0) timer = setTimeout(tick, Math.min(ms, 1000));
+    if (ms === 0) soon();
+    else if (ms > 0) timer = setTimeout(tick, Math.min(ms, 1000));
   } else {
     postMessage({ status: r === 2 ? "terminé" : "erreur" });
   }
 }
 
 function wake() {
-  if (vm && timer === null) timer = setTimeout(tick, 0);
+  if (vm) soon();
 }
 
 // fichiers de la VM gardés entre deux visites : OPFS (stockage privé de l'origine), fichier fs.bin ;

@@ -13,24 +13,45 @@ const newWorker = node
   ? async () => null
   : () => new Worker(new URL("./container.js", import.meta.url), { type: "module" });
 
-const SLICE = 2000000;
+// ordonnancement : comme la VM de la page (worker.js) — tranches de BUDGET ms en morceaux de CHUNK
+// instructions, la suivante sans délai (pas les 4 ms d'un setTimeout(0) enchaîné), un réveil relance
+// tout de suite même si un délai court. Sous Node : setImmediate ; un MessagePort qui s'écrit à
+// lui-même y passe jusqu'à 1000 messages avant de rendre la main, et parentPort (budgets, messages
+// du parent) attendait 8 s
+const CHUNK = 250000;
+const BUDGET = 8;
 let vm = null;
 let timer = null;
+let queued = false;
 const queue = [];
+let post;
+if (typeof setImmediate === "function") post = () => setImmediate(tick);
+else {
+  const loop = new MessageChannel();
+  loop.port1.onmessage = () => tick();
+  post = () => loop.port2.postMessage(0);
+}
 
+function soon() {
+  if (!queued) { queued = true; post(); }
+}
 function tick() {
-  timer = null;
-  const r = vm.childRun(SLICE);
+  queued = false;
+  if (timer !== null) { clearTimeout(timer); timer = null; }
+  const end = performance.now() + BUDGET;
+  let r;
+  do r = vm.childRun(CHUNK); while (r === 0 && performance.now() < end);
   vm.output();
-  if (r === 0) timer = setTimeout(tick, 0);
+  if (r === 0) soon();
   else if (r === 1) {
     const ms = vm.parkMs();
-    if (ms >= 0) timer = setTimeout(tick, Math.min(ms, 1000));
+    if (ms === 0) soon();
+    else if (ms > 0) timer = setTimeout(tick, Math.min(ms, 1000));
   }
   // 2 finie, 3 morte : le parent le sait ; 4 en pause : un budget viendra
 }
 function wake() {
-  if (vm && timer === null) timer = setTimeout(tick, 0);
+  if (vm) soon();
 }
 
 // module chargé et programme compilé d'avance (prepare), avant qu'un instantané n'arrive (boot) :
