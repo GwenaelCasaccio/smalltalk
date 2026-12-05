@@ -73,8 +73,8 @@ The first example records #body, #handled, then #cleanup: the handler comes firs
 A handler ends in one of several ways. Its value becomes the value of on:do: (or use return:).
 retry evaluates the protected block again, so change something first to avoid a loop. pass and
 signal hand the exception to an outer handler. resume: continues where the exception was signaled,
-with a value: only for resumable exceptions such as Warning. Never resume an Error; in this image
-that is a fatal runtime error, not an exception you can catch. Define your own class with
+with a value: only for resumable exceptions such as Warning. Resuming an Error signals
+IllegalResumeAttempt from the handler: use return: or retry instead. Define your own class with
 Error subclass: MyError [ ] and signal it with MyError signal: ''message''.
 
 Inside a block, ^ returns from the method that created the block (in a Workspace, from the

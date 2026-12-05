@@ -2,6 +2,17 @@
 
 Journal des travaux (historique, détails, mesures), tiré de l'ancien `AGENTS.md` ; les règles à garder en tête sont dans [`AGENTS.md`](../../AGENTS.md). Index : [README.md](README.md).
 
+## Reprise refusée : IllegalResumeAttempt (décembre 2026)
+
+`Exception>>resume:` sur une exception non reprenable (toute `Error` sauf les reprenables :
+MessageNotUnderstood, NonBooleanReceiver, BlockCannotReturn) appelait `primError:` : erreur fatale
+du runtime (trap 9) qu'aucun `on: Error do:` englobant ne rattrapait. Elle signale maintenant
+`IllegalResumeAttempt` (sous-classe d'`Error`, `exception` = celle qu'on voulait reprendre, même
+texte « Exception was not resumable ») depuis le gestionnaire : un gestionnaire englobant la
+rattrape (le gestionnaire courant reste désactivé), les `ensure:` du calcul protégé s'exécutent au
+déroulement ; sans gestionnaire elle suit le sort de toute erreur (fatale seulement dans le
+processus principal : `tests/stl/43-err-resume.err` inchangé). Test `tests/stl/43-err-resume-caught.st`.
+
 ## Smalltalk (runtime en Lisp)
 Runtime d'une VM Smalltalk-80 écrite en Lisp : interpréteur de bytecodes, contextes dans le tas, GC copiant (Cheney), SmallIntegers tagués, primitives numérotées, compilateur Smalltalk **écrit en Lisp** (auto-hébergé), syntaxe de classes GNU. **Retour non local** : un `^` dans un vrai bloc rend la valeur depuis la méthode englobante (voir Retour non local plus bas) ; exceptions (`on:do:`, `ensure:`) par déroulement géré par le runtime. La VM n'est pas modifiée.
 

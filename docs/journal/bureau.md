@@ -54,8 +54,8 @@ aux grands entiers, fractions réduites, flottants et tolérance, généralité,
 `do:separatedBy:`, ReadStream minimal — ni `upTo:` ni `next:`, d'où `peek`/`skip:` —,
 `printString`/`displayString`/`printOn:`), processus (priorités strictes, ordre rendu déterministe
 par `forkAt:` plus bas, Semaphore, SharedQueue, vats plutôt que verrous). Chaque comportement décrit
-a été relevé sur l'image. Relevé : `resume:` sur une exception non reprenable appelle `primError:`
-(erreur fatale, trap 9) au lieu d'un signal rattrapable : la page le dit, rien n'est changé ici.
+a été relevé sur l'image. Relevé : `resume:` sur une exception non reprenable appelait `primError:`
+(erreur fatale, trap 9) ; corrigé ensuite (IllegalResumeAttempt, voir `smalltalk.md`).
 Catalogue : 31 pages, 60 exemples. Validation : suite `tutorial` (aussi compilateur Smalltalk + JIT forcé).
 
 ## Assistant : liens, exécution sur place (décembre 2026)
