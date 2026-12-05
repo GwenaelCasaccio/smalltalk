@@ -403,6 +403,35 @@ fn errors_are_shown_without_leaving_the_desktop() {
 }
 
 #[test]
+fn an_inspector_placed_in_a_vat() {
+    // Inspect it ouvre un inspecteur placé dans un vat : en lecture seule par défaut (changer un
+    // champ refusé) ; en écriture (Inspector readOnly: false), « Changer la valeur du champ… »
+    // évalue l'expression par la capacité prise dans l'hôte et l'écrit par le miroir
+    let check = st_eval("Eval [ ('INSP ' , (Smalltalk at: #InspArr) printString) displayNl ]");
+    let run = |setup: &str| {
+        let mut now = tool('W');
+        now.extend(typed("Smalltalk at: #InspArr put: (Array with: 10 with: 20 with: 30)"));
+        now.push(ctrl('o'));
+        let mut vm = make_vm(&[st_eval(setup), Step::Gui, check.clone()], now, 100, 24);
+        // ↓ ↓ : la ligne « 1 » (après self) ; action, puis la nouvelle valeur
+        vm.feed_keys_at(30_000_000, [KEY_DOWN]);
+        let mut act = vec![alt('x')];
+        act.extend(typed("Changer"));
+        act.push(KEY_ENTER);
+        vm.feed_keys_at(32_000_000, act);
+        vm.feed_keys_at(36_000_000, typed("6 * 7\n"));
+        vm.feed_keys_at(50_000_000, [ctrl('q')]);
+        vm.run().unwrap_or_else(|e| panic!("{e}: {}", String::from_utf8_lossy(&vm.text())));
+        String::from_utf8_lossy(&vm.text()).into_owned()
+    };
+    let out = run("Eval [ Inspector placement: #vat ]");
+    assert!(strip_ansi(&out).contains("lecture seule"), "{out:?}");
+    assert!(out.contains("INSP (10 20 30 )"), "{out:?}");
+    let out = run("Eval [ Inspector placement: #vat. Inspector readOnly: false ]");
+    assert!(out.contains("INSP (42 20 30 )"), "{out:?}");
+}
+
+#[test]
 fn inspect_it_opens_an_inspector() {
     let (screen, _) = desktop(vec![tool('W'), typed("#(10 20 30)"), vec![ctrl('o')]], 90, 22);
     let s = show(&screen);

@@ -689,8 +689,20 @@ Application subclass: TranscriptTool [
 "--- Inspector : champs à gauche, valeur à droite, évaluation (self = l'objet) en bas.
  Entrée / clic sur le champ sélectionné = l'inspecter ; ← ou Backspace dans la liste = revenir."
 Application subclass: Inspector [
-  | window object stack fields valueView input job inferredIvars |
+  | window object stack fields valueView input job inferredIvars mirror slots evalCap |
   Inspector class >> appName [ ^'Inspecteur' ]
+  "--- miroirs (plan des applications en vats légers, étape 7) : l'inspecteur lit et écrit l'objet par
+   un miroir d'objet (LiveObjectMirror) ; en lecture seule (Inspector readOnly: true, ou placé dans
+   un vat sans Inspector readOnly: false), écrire un champ et évaluer sont refusés. Placé dans un
+   vat en écriture, ses évaluations passent par une capacité prise dans l'hôte au rattachement."
+  ReadOnly := nil.
+  Inspector class >> readOnly: aBooleanOrNil [ ReadOnly := aBooleanOrNil ]
+  isReadOnly [ ^ReadOnly == true or: [ReadOnly isNil and: [self class placement == #vat]] ]
+  prepareForVat: rootCapability [
+    (evalCap isNil and: [self isReadOnly not]) ifTrue: [evalCap := rootCapability attenuateTo: #(#compile #globals #output)]
+  ]
+  mirrorOn: anObject [ ^self isReadOnly ifTrue: [LiveObjectMirror readOnlyOn: anObject] ifFalse: [LiveObjectMirror on: anObject] ]
+  mirror [ ^mirror ]
   Inspector class >> appDescription [ ^'champs d''un objet, évaluation avec self = l''objet' ]
   Inspector class >> appCategory [ ^'Développement' ]
   Inspector class >> defineActions: a [
@@ -700,7 +712,8 @@ Application subclass: Inspector [
       enabled: [:i | i window focusView == i fields].
     ((a name: #inferredTypes label: 'Types inférés des variables' do: [:i | i toggleInferredTypes]) category: 'Objet'; yourself)
       enabled: [:i | i window focusView == i fields].
-    (a name: #browseClass label: 'Navigateur sur la classe' do: [:i | i browseClass]) category: 'Objet'
+    (a name: #browseClass label: 'Navigateur sur la classe' do: [:i | i browseClass]) category: 'Objet'.
+    (a name: #changeField label: 'Changer la valeur du champ…' do: [:i | i changeField]) category: 'Objet'
   ]
   Inspector class >> defineKeys: k [
     super defineKeys: k.
@@ -741,32 +754,73 @@ Application subclass: Inspector [
     window focusView: fields.
     ^self
   ]
-  "champs : self, variables d'instance nommées, éléments indexés (500 au plus) ; empreintes d'une classe"
+  "champs : self, variables d'instance nommées, éléments indexés (500 au plus) ; empreintes d'une
+   classe — lus par le miroir ; slots : pour chaque ligne, #(#field i) ou #(#indexed i) si elle
+   s'écrit, nil sinon"
   fieldsOf: o [
-    | r names n |
+    | r names n m s |
     r := OrderedCollection new.
-    r add: (Association key: 'self' value: o).
+    s := OrderedCollection new.
+    r add: (Association key: 'self' value: o). s add: nil.
     "mandataire (promesse, référence lointaine, membrane) : ses propres champs, sans rien envoyer à
      ce qu'il désigne ; nombres (flottant, grand entier) : leurs champs lisibles"
-    (o class canUnderstand: #inspectorFields) ifTrue: [r addAll: o inspectorFields. ^r].
-    names := o class allInstVarNames.
+    (o class canUnderstand: #inspectorFields) ifTrue: [
+      o inspectorFields do: [:a | r add: a. s add: nil].
+      o == object ifTrue: [slots := s].
+      ^r].
+    m := o == object ifTrue: [mirror ifNil: [mirror := self mirrorOn: o]] ifFalse: [self mirrorOn: o].
+    names := m fieldNames.
     1 to: o instSize do: [:i |
-      r add: (i <= names size ifTrue: [names at: i] ifFalse: ['slot ', i printString]) -> (o instVarAt: i)].
+      r add: (i <= names size ifTrue: [names at: i] ifFalse: ['slot ', i printString]) -> (m fieldAt: i).
+      s add: (Array with: #field with: i)].
     (o isString or: [o isKindOf: Integer]) ifFalse: [
-      n := o basicSize min: 500.
-      1 to: n do: [:i | r add: i printString -> (o basicAt: i)]].
+      n := m indexedSize min: 500.
+      1 to: n do: [:i | r add: i printString -> (m indexedAt: i). s add: (Array with: #indexed with: i)]].
     "classe : empreintes de sa forme et de son code (82-classhash.st)"
     (o isKindOf: Behavior) ifTrue: [
-      r add: 'shapeHash' -> o shapeHash; add: 'behaviorHash' -> o behaviorHash].
+      r add: 'shapeHash' -> o shapeHash; add: 'behaviorHash' -> o behaviorHash. s add: nil; add: nil].
+    o == object ifTrue: [slots := s].
     ^r
+  ]
+  "écrit v dans la ligne k (rang dans les champs) par le miroir ; nil si réussi, sinon le message"
+  setField: k to: v [
+    | sl |
+    sl := (slots notNil and: [k between: 1 and: slots size]) ifTrue: [slots at: k] ifFalse: [nil].
+    sl isNil ifTrue: [^'ce champ ne se modifie pas'].
+    ^[(sl first == #field) ifTrue: [mirror fieldAt: sl last put: v] ifFalse: [mirror indexedAt: sl last put: v]. nil]
+      on: Error do: [:e | ToolEval describe: e]
+  ]
+  "demande une expression (évaluée avec self = l'objet) et l'écrit dans le champ choisi"
+  changeField [
+    | k |
+    self isReadOnly ifTrue: [^desktop message: 'Inspecteur en lecture seule'].
+    k := fields selection.
+    (slots isNil or: [k isNil or: [k < 1 or: [k > slots size or: [(slots at: k) isNil]]]]) ifTrue: [^desktop message: 'Ce champ ne se modifie pas'].
+    desktop prompt: 'Nouvelle valeur de ' , (fields items at: k) key , ' :' initial: '' then: [:src |
+      (job notNil and: [job isRunning]) ifTrue: [^desktop message: 'Évaluation en cours'].
+      job := ToolJob run: [self runEvaluation: src] in: desktop then: [:r | | err |
+        job := nil.
+        (r at: 1)
+          ifTrue: [
+            err := self setField: k to: (r at: 2).
+            self refresh.
+            desktop message: (err isNil ifTrue: ['Champ modifié'] ifFalse: ['Refusé : ' , err])]
+          ifFalse: [desktop message: 'Erreur : ' , (r at: 2)]]]
+  ]
+  "évaluation avec self = l'objet (dans le processus du calcul) ; par la capacité prise dans l'hôte
+   si l'inspecteur est placé dans un vat"
+  runEvaluation: src [
+    evalCap notNil ifTrue: [^evalCap grant: [ToolEval evaluate: src for: object]].
+    ^ToolEval evaluate: src for: object
   ]
   show: anObject [
     object := anObject.
+    mirror := nil.
     inferredIvars := nil.
     fields items: (self fieldsOf: object).
     fields selection: 1.
     self showField: fields selectedItem.
-    window title: 'Inspecteur : ', (ToolEval print: object class max: 40).
+    window title: 'Inspecteur : ', (ToolEval print: object class max: 40) , (self isReadOnly ifTrue: [' (lecture seule)'] ifFalse: ['']).
     desktop invalidate
   ]
   showField: a [ a isNil ifFalse: [valueView text: (self fieldText: a)] ]
@@ -781,7 +835,8 @@ Application subclass: Inspector [
   ]
   evaluate: src [
     (job notNil and: [job isRunning]) ifTrue: [^desktop message: 'Évaluation en cours'].
-    job := ToolJob run: [ToolEval evaluate: src for: object] in: desktop then: [:r |
+    self isReadOnly ifTrue: [^desktop message: 'Inspecteur en lecture seule : pas d''évaluation'].
+    job := ToolJob run: [self runEvaluation: src] in: desktop then: [:r |
       job := nil.
       valueView text: ((r at: 3), ((r at: 1)
         ifTrue: [ToolEval print: (r at: 2)]

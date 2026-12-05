@@ -47,9 +47,15 @@ Object subclass: ObjectMirror [
 ]
 
 ObjectMirror subclass: LiveObjectMirror [
-  | reflectee names |
+  | reflectee names readOnly |
   LiveObjectMirror class >> on: anObject [ ^self new setReflectee: anObject ]
+  "miroir qui lit seulement (outil en lecture seule : inspecteur placé dans un vat…) ; une écriture
+   signale MirrorError"
+  LiveObjectMirror class >> readOnlyOn: anObject [ ^(self on: anObject) beReadOnly ]
   setReflectee: anObject [ reflectee := anObject ]
+  beReadOnly [ readOnly := true ]
+  isReadOnly [ ^readOnly == true ]
+  checkWritable [ readOnly == true ifTrue: [^MirrorError new signal: 'read-only mirror on ' , self className] ]
   reflectee [ ^reflectee ]
   objectClass [ ^reflectee class ]
   "noms des variables d'instance (héritées comprises, dans l'ordre des cases)"
@@ -61,12 +67,12 @@ ObjectMirror subclass: LiveObjectMirror [
     ^i
   ]
   fieldNamed: aName [ ^reflectee instVarAt: (self indexOfField: aName) ]
-  fieldNamed: aName put: aValue [ reflectee instVarAt: (self indexOfField: aName) put: aValue. ^aValue ]
+  fieldNamed: aName put: aValue [ self checkWritable. reflectee instVarAt: (self indexOfField: aName) put: aValue. ^aValue ]
   fieldAt: i [ ^reflectee instVarAt: i ]
-  fieldAt: i put: aValue [ reflectee instVarAt: i put: aValue. ^aValue ]
+  fieldAt: i put: aValue [ self checkWritable. reflectee instVarAt: i put: aValue. ^aValue ]
   "partie indexée (Array, OrderedCollection…) ; 0 pour un objet sans partie indexée"
   indexedSize [ ^reflectee basicSize ]
   indexedAt: i [ ^reflectee basicAt: i ]
-  indexedAt: i put: aValue [ ^reflectee basicAt: i put: aValue ]
+  indexedAt: i put: aValue [ self checkWritable. ^reflectee basicAt: i put: aValue ]
   printOn: aStream [ aStream nextPutAll: 'a mirror on '; print: reflectee ]
 ]

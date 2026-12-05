@@ -1,0 +1,23 @@
+--- miroirs
+(false true ('a' 'b' ) 'deux' 1 )
+MirrorError : read-only mirror on InspProbe
+MirrorError : read-only mirror on InspProbe
+MirrorError : read-only mirror on Array
+10
+--- inspecteur en écriture
+(false false 'Inspecteur : InspProbe' )
+('self' 'a' 'b' )
+nil
+#trois
+'ce champ ne se modifie pas'
+nil
+(#x 2 )
+true
+--- en lecture seule
+(true true 'Inspecteur : InspProbe (lecture seule)' )
+'read-only mirror on InspProbe'
+#trois
+10
+--- placé dans un vat
+(true true )
+(false false )

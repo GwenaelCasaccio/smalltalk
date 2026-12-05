@@ -261,6 +261,11 @@ tournent — pas de globales du système à écrire, ni fichiers, ni classes ; l
 dans le vat. Placé dans un vat (`Workspace placement: #vat`), il y est par défaut ; l'action
 « Hôte : évaluer avec ses droits… », confirmée, rend à la fenêtre l'évaluation dans le système.
 
+L'inspecteur lit et écrit l'objet par un miroir (`LiveObjectMirror`) ; action « Changer la valeur
+du champ… » (expression évaluée avec `self` = l'objet). En lecture seule (`Inspector readOnly:
+true`, ou placé dans un vat sans `Inspector readOnly: false`), écrire et évaluer sont refusés ;
+placé dans un vat en écriture, ses évaluations passent par une capacité prise dans l'hôte.
+
 Placées dans un vat par défaut : l'éditeur de texte, la galerie des composants, l'outil de la base
 objet, l'historique des évaluations, la discussion et l'agenda. Restent dans l'hôte les outils du
 système vivant (Workspace, Browser, inspecteur, débogueur, shell, plans, recette, conteneurs…), le
