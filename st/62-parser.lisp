@@ -44,6 +44,7 @@
 (define s-nil (intern "nil"))
 (define s-true (intern "true"))
 (define s-false (intern "false"))
+(define s-thisctx (intern "thisContext"))
 (define s-class (intern "class"))
 (define s-extend (intern "extend"))
 (define s-subclass (intern "subclass:"))

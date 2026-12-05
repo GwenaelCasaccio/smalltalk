@@ -1,0 +1,8 @@
+(Context #here true )
+#caller
+true
+(Context false )
+Context
+'line 1: cannot assign to a pseudo-variable'
+'refused'
+true

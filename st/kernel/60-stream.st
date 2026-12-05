@@ -18,13 +18,14 @@ Object subclass: Stream [
 
 Stream subclass: WriteStream [
   | buffer size |
+  "sur une chaîne : contents est une String ; sur toute autre collection : un Array"
   WriteStream class >> on: aString [ ^self basicNew setBuffer: aString ]
   WriteStream class >> with: aString [ ^(self on: aString) nextPutAll: aString; yourself ]
-  setBuffer: aString [ buffer := String new: (aString size max: 16). size := 0 ]
+  setBuffer: aString [ buffer := (aString isString ifTrue: [String] ifFalse: [Array]) new: (aString size max: 16). size := 0 ]
   nextPut: c [
     size = buffer size ifTrue: [
       | nb |
-      nb := String new: buffer size * 2.
+      nb := buffer class new: buffer size * 2.
       nb primReplaceFrom: 1 to: size with: buffer startingAt: 1.
       buffer := nb].
     size := size + 1.
@@ -33,10 +34,11 @@ Stream subclass: WriteStream [
   ]
   nextPutAll: aCollection [
     | n nb |
-    (aCollection isString) ifFalse: [aCollection do: [:c | self nextPut: c]. ^aCollection].
+    "copie en bloc : chaîne dans une chaîne (le cas courant, un seul test) ; sinon élément par élément"
+    (aCollection isString and: [buffer isString]) ifFalse: [aCollection do: [:c | self nextPut: c]. ^aCollection].
     n := aCollection size.
     size + n > buffer size ifTrue: [
-      nb := String new: (buffer size * 2 max: size + n).
+      nb := buffer class new: (buffer size * 2 max: size + n).
       nb primReplaceFrom: 1 to: size with: buffer startingAt: 1.
       buffer := nb].
     n > 0 ifTrue: [buffer primReplaceFrom: size + 1 to: size + n with: aCollection startingAt: 1].
@@ -58,8 +60,32 @@ Stream subclass: ReadStream [
   peek [ self atEnd ifTrue: [^nil]. ^coll at: pos + 1 ]
   skip: n [ pos := pos + n ]
   upToEnd [ | r | r := coll copyFrom: pos + 1 to: coll size. pos := coll size. ^r ]
+  "les n éléments suivants (moins à la fin)"
+  next: n [ | r | r := coll copyFrom: pos + 1 to: (pos + (n max: 0) min: coll size). pos := pos + r size. ^r ]
+  "les éléments jusqu'au premier égal à anObject, exclu (il est passé) ; tout le reste s'il n'y en a pas"
+  upTo: anObject [
+    | start |
+    start := pos + 1.
+    [self atEnd] whileFalse: [self next = anObject ifTrue: [^coll copyFrom: start to: pos - 1]].
+    ^coll copyFrom: start to: pos
+  ]
+  "passe jusqu'après le premier élément égal à anObject ; faux s'il n'y en a pas (le flux est au bout)"
+  skipTo: anObject [ [self atEnd] whileFalse: [self next = anObject ifTrue: [^true]]. ^false ]
+  "passe l'élément suivant s'il est égal à anObject"
+  peekFor: anObject [ (self atEnd not and: [self peek = anObject]) ifTrue: [pos := pos + 1. ^true]. ^false ]
+  position [ ^pos ]
+  position: n [ pos := (n max: 0) min: coll size ]
+  collection [ ^coll ]
   do: aBlock [ [self atEnd] whileFalse: [aBlock value: self next] ]
   reset [ pos := 0 ]
+]
+
+SequenceableCollection extend [ readStream [ ^ReadStream on: self ] ]
+
+ArrayedCollection class extend [
+  "String streamContents: [:s | s nextPutAll: 'a'; print: 3] → 'a3' (Array streamContents: → un Array)"
+  streamContents: aBlock [ ^self new: 16 streamContents: aBlock ]
+  new: n streamContents: aBlock [ | s | s := WriteStream on: (self new: n). aBlock value: s. ^s contents ]
 ]
 
 Stream subclass: TextCollector [

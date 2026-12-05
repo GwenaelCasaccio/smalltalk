@@ -16,6 +16,15 @@ Object extend [
   ]
   "nombre de variables d'instance nommées"
   instSize [ <primitive: 146> ^0 ]
+  "variable d'instance par son nom (héritées comprises) ; NotFound pour un nom inconnu"
+  instVarIndexFor: aName [
+    | i |
+    i := self class allInstVarNames indexOf: aName asString.
+    i = 0 ifTrue: [^NotFound new signal: 'no instance variable named ' , aName asString , ' in ' , self class name].
+    ^i
+  ]
+  instVarNamed: aName [ ^self instVarAt: (self instVarIndexFor: aName) ]
+  instVarNamed: aName put: aValue [ ^self instVarAt: (self instVarIndexFor: aName) put: aValue ]
 ]
 
 Behavior extend [

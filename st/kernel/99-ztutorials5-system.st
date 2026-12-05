@@ -143,9 +143,12 @@ perform: sends a message chosen at run time; perform:with:with: and perform:with
 arguments. Use it for dispatch tables, not to hide ordinary sends.
 
 compiledMethodAt: answers the CompiledMethod: selector, methodClass, numArgs and source.
+thisContext is the running context itself: thisContext sender method selector names the caller;
+the Debugger is built on these contexts. Code compiled for a vat cannot see it.
 Smalltalk implementorsOf: and sendersOf: search the whole image; the Browser builds its senders and
-implementors lists the same way. instVarAt: reads a field by index, bypassing encapsulation:
-keep it for tools, and prefer a mirror when the reader should not be able to write.
+implementors lists the same way. instVarAt: and instVarNamed: read a field by index or by name,
+bypassing encapsulation: keep them for tools, and prefer a mirror when the reader should not be
+able to write.
 
 become: swaps the identities of two objects everywhere: every reference to one now reaches the
 other, as holder shows. becomeForward: makes every reference to the receiver point to the argument
