@@ -137,6 +137,30 @@ Object subclass: Vat [
    deux vats compte pour le premier) — un marquage à part, à l'arrêt (prim 317, hôte seulement)"
   Vat class >> primRetained: anArray [ <primitive: 317> ^VatError signal: 'retained memory is measured by the host, for an Array of vats' ]
   Vat class >> retainedBytesOf: vats [ ^self primRetained: (vats asArray collect: [:v | v quotaBoundary]) ]
+  "journal des primitives refusées dans les vats légers (inventaire, mise au point : ce que du code
+   de l'hôte demande quand un vat l'exécute) : #(prim compte…) notés depuis la dernière lecture, puis
+   journal remis à zéro, ouvert (true) ou fermé (false) ; hôte seulement (prim 318)"
+  Vat class >> primDenialLog: aBoolean [ <primitive: 318> ^VatError signal: 'the denial log is read by the host' ]
+  "aBlock évalué (depuis l'hôte) avec le journal ouvert : Dictionary numéro de primitive -> nombre de refus"
+  Vat class >> denialsDuring: aBlock [
+    | d log |
+    self primDenialLog: true.
+    [aBlock value] ensure: [log := self primDenialLog: false].
+    d := Dictionary new.
+    1 to: log size by: 2 do: [:i | d at: (log at: i) put: (log at: i + 1)].
+    ^d
+  ]
+  "méthodes du système dont la primitive est n (Classe>>sélecteur, triées) : lire un journal de refus"
+  Vat class >> methodsWithPrimitive: n [
+    | r |
+    r := OrderedCollection new.
+    Smalltalk allClasses do: [:c |
+      {c. c class} do: [:b |
+        b selectors do: [:sel | | m |
+          m := b compiledMethodAt: sel.
+          (m notNil and: [m primitive = n]) ifTrue: [r add: b name asString , '>>' , sel]]]].
+    ^(r asArray sort: [:a :b | a <= b]) asArray
+  ]
   "le vat et ses objets propres (sa frontière pour la mesure : jamais traversés depuis l'hôte, qui les
    tient parfois un instant — il compile le code du vat contre sa vue —) : file, vue, liaisons
    privées, exportations, propriétés"
@@ -220,6 +244,19 @@ Object subclass: Vat [
     s := (self propertyAt: #processes) ifNil: [self propertyAt: #processes put: IdentitySet new].
     (s select: [:p | p isTerminated or: [p vat ~~ self]]) do: [:p | s remove: p].
     s add: aProcess
+  ]
+  "un processus neuf (suspendu) qui appartient à ce vat sans être celui de ses tours : il peut attendre
+   (E strict ne vaut que pendant un tour), ses refus et ses quotas sont ceux du vat, stop le termine.
+   Hôte seulement (une application du bureau dans un vat : sa boucle de blocs)"
+  newProcess: aBlock [
+    | p |
+    self checkHost.
+    dead == true ifTrue: [^VatError signal: 'the vat is stopped'].
+    p := aBlock newProcess.
+    p primSetVat: self.
+    self noteProcess: p.
+    (self propertyAt: #maxTurnBytes) ifNotNil: [:n | p primAllocBudget: n].
+    ^p
   ]
   "un message de plus dans la file ? sinon la promesse est rompue (VatQuotaError)"
   admitMessage: aResolver [

@@ -63,6 +63,8 @@ Context extend [
   ]
   "reprend le contexte depuis le début (temporaires remis à nil) ; les contextes au-dessus sont
    abandonnés (leurs blocs ensure: ont été exécutés par l'appelant)"
+  "la primitive de redémarrage est-elle permise au processus actif ? (refusée dans un vat léger)"
+  canBeRestarted [ ^Processor activeProcess vat isNil ]
   primRestart [ ^self primRestart: StructureMirror system ]
   primRestart: aMirror [
     <primitive: 176>
@@ -90,6 +92,9 @@ Exception extend [
   ]
   "redémarre aContext (un cadre de la pile de l'erreur) : les blocs ensure: au-dessus s'exécutent"
   restartFrom: aContext [
+    "vérifié avant de dérouler la pile : une primitive refusée après le déroulement laisserait le
+     calcul sur des cadres abandonnés (dans un vat léger, il bouclait jusqu'à remplir le tas)"
+    aContext canBeRestarted ifFalse: [^VatError signal: 'cannot restart a frame in a vat'].
     handler isNil ifFalse: [handler basicAt: 3 put: false].
     self primContext runUnwindBlocksTo: aContext.
     aContext primRestart

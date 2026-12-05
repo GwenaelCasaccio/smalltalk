@@ -242,6 +242,11 @@ ce qui est privé disparaît avec le vat.
   changer = la publier) ; une classe d'un module du vat se compile contre sa vue (méthodes privées
   au vat).
 - `VatReport of: vat` : la même description en texte.
+- `Vat denialsDuring: [ … ]` (hôte) : les primitives refusées aux processus des vats pendant le bloc
+  (numéro → nombre ; `Vat methodsWithPrimitive: n` dit quelles méthodes la portent) — pour savoir
+  pourquoi du code échoue dans un vat.
+- `vat newProcess: [ … ]` (hôte) : un processus du vat hors de ses tours (il peut attendre ; refus,
+  quotas et `stop` du vat).
 
 ## Pièges des vats légers
 

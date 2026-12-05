@@ -348,3 +348,30 @@
 (define (vat-denied? n)
   (if (= vat-deny 0) (vat-deny-init!))
   (and (> n 0) (< n prim-max) (aref u8 vat-deny n)))
+
+; --- journal des refus (inventaire : qu'est-ce qu'un code de l'hôte demande quand il tourne dans un
+; vat ?) : un compte par primitive refusée, tenu seulement quand le journal est ouvert (prim 318)
+(define vat-deny-counts 0)
+(define vat-deny-logging 0)
+(define (vat-deny-note! n)
+  (if vat-deny-logging (aset! vat-deny-counts n (+ (aref vat-deny-counts n) 1))))
+; Vat class>>primDenialLog: flag → #(prim compte prim compte…) des refus notés depuis la dernière
+; lecture, puis journal remis à zéro, ouvert (true) ou fermé (false) ; hôte seulement
+(define (vat-deny-log-prim! argc)
+  (let ((k 0) (i 0))
+    (if (= vat-deny-counts 0)
+        (begin (set! vat-deny-counts (xmalloc (* 8 prim-max))) (mem-fill! vat-deny-counts prim-max 0)))
+    (while (< i prim-max) (if (> (aref vat-deny-counts i) 0) (set! k (+ k 1))) (set! i (+ i 1)))
+    (gc-ensure! (+ 64 (* 16 k)))
+    (let ((a (array-new (* 2 k))) (j 0))
+      (set! i 0)
+      (while (< i prim-max)
+        (if (> (aref vat-deny-counts i) 0)
+            (begin
+              (ctx-at-put! a j (st-int i))
+              (ctx-at-put! a (+ j 1) (st-int (aref vat-deny-counts i)))
+              (set! j (+ j 2))))
+        (aset! vat-deny-counts i 0)
+        (set! i (+ i 1)))
+      (set! vat-deny-logging (= (arg! argc 1) st-true))
+      (prim-return! argc a))))

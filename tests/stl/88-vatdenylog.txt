@@ -1,0 +1,9 @@
+#refuse
+(52->1 81->1 )
+()
+true
+#VatError
+#VatError
+true
+'the vat is stopped'
+'cannot restart a frame in a vat'

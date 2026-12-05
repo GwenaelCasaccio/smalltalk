@@ -1,0 +1,52 @@
+Agenda — FileError : : Not supported
+    prim 134 ×3  Fs class>>primSys:a:b:
+Assistant — Error : bad key
+    prim 80 ×1  SystemDictionary>>at:put:
+    prim 82 ×1  SystemDictionary>>includesKey:
+    prim 134 ×2  Fs class>>primSys:a:b:
+Conteneurs — ok
+Discussion — ok
+    prim 134 ×3  Fs class>>primSys:a:b:
+Editeur de texte — ok
+Forum (serveur de discussion) — Error : bad key
+    prim 80 ×1  SystemDictionary>>at:put:
+    prim 82 ×1  SystemDictionary>>includesKey:
+    prim 134 ×3  Fs class>>primSys:a:b:
+Galerie des composants — Error : bad key
+    prim 80 ×1  SystemDictionary>>at:put:
+    prim 82 ×1  SystemDictionary>>includesKey:
+    prim 148 ×1  SystemDictionary>>primAllClasses
+Historique des évaluations — Error : bad key
+    prim 80 ×1  SystemDictionary>>at:put:
+    prim 82 ×1  SystemDictionary>>includesKey:
+Lisp (runtime) — LispError : Lisp metadata unavailable
+    prim 245 ×1  LispEnvironment class>>primQuery:with:
+Mise au point Lisp — ok
+Navigateur de classes — ok
+    prim 148 ×2  SystemDictionary>>primAllClasses
+Objets (base) — FileError : : Not supported
+    prim 134 ×1  Fs class>>primSys:a:b:
+Plans — FileError : : Not supported
+    prim 134 ×3  Fs class>>primSys:a:b:
+Recette (tests) — Error : bad key
+    prim 80 ×1  SystemDictionary>>at:put:
+    prim 82 ×1  SystemDictionary>>includesKey:
+Shell — ok
+    prim 134 ×1  Fs class>>primSys:a:b:
+Transcript — ok
+Vats légers — ok
+    prim 189 ×2  Behavior>>primAllInstances
+Workspace — ok
+Workspace : print it — Error : print it : '3 + 4'
+    prim 81 ×1  SystemDictionary>>at:
+    prim 82 ×2  SystemDictionary>>includesKey:
+    prim 148 ×1  SystemDictionary>>primAllClasses
+Editeur : ouvrir un fichier — ok
+    prim 134 ×2  Fs class>>primSys:a:b:
+Shell : ls — ok
+    prim 134 ×2  Fs class>>primSys:a:b:
+Navigateur : choisir une classe — ok
+    prim 82 ×1  SystemDictionary>>includesKey:
+    prim 148 ×2  SystemDictionary>>primAllClasses
+Inspecteur : un tableau — ok
+Débogueur (modèle) : cadres et redémarrage — VatError : cannot restart a frame in a vat
