@@ -26,4 +26,18 @@ Crate `vm` (edition 2024), dépendances : `memmap2`, `libc`, pour le réseau TLS
   - **Dependabot** : groupe `cranelift` (les `cranelift-*` montent ensemble). Les montées mineures et majeures de Cranelift sont ignorées (0.131 → 0.132 demanderait un Rust plus récent) : on les fait à la main avec `rust-version`.
   - **Chaîne d'approvisionnement** : actions épinglées par SHA de commit (version en commentaire, que Dependabot sait suivre) ; `permissions: contents: read` par défaut dans tous les workflows. Les droits d'écriture ne sont donnés qu'au job qui en a besoin : `publish` de `release.yml` (`contents: write`) et `deploy` de `pages.yml` (`pages`, `id-token`).
   - **Nouveau workflow `variantes.yml`** : le samedi, à la demande, et sur une PR qui touche au GC (`15-gc`, `47-reflect`), au JIT des méthodes (`31-stjit`) ou aux compilateurs (`st/6*`, `st/7*`, `st/80-*`, `84-st*.st`). Il lance la suite Smalltalk sous `ST_GC_VERIFY=1 ST_GC_YOUNG=65536`, `ST_GC_STEP=200 ST_GC_YOUNG=65536` et `STL_COMPILER=smalltalk`, variantes exigées par AGENTS.md mais jusque-là jamais lancées par la CI. S'y ajoutent `cargo check --all-targets` en Rust 1.92 (version minimale) et clippy sur la dernière stable, pour voir venir les lints avant de monter `RUST_TOOLCHAIN`.
-  - Restent proposés, non faits : publication conditionnée à une CI verte ; tests macOS/aarch64 bloquants ; corpus du fuzz hebdomadaire gardé en cache ; fusion des jobs `build` et `test` ; `taiki-e/install-action` pour cargo-fuzz ; `timeout-minutes` partout ; attestation de provenance des archives ; fichier `LICENSE` ; tableau des bancs dans `$GITHUB_STEP_SUMMARY`.
+  - **Suite** :
+    - **Publication conditionnée à la CI** : `ci.yml` est aussi `workflow_call`. `release.yml` l'appelle d'abord (job `ci`), et `build` et `web` en dépendent : une étiquette sur un commit dont la CI échoue ne produit rien.
+    - **Page en ligne** : `pages.yml` n'est plus déclenché par l'étiquette. `release.yml` l'appelle après `publish`, en lui donnant `pages: write` et `id-token: write`. Il reste lançable à la main.
+    - **Attestation de provenance** des archives (`actions/attest-build-provenance`, job `publish` : `id-token` et `attestations` en écriture), à vérifier par `gh attestation verify <archive> --repo <dépôt>`.
+    - **Job `build` de `ci.yml` supprimé** : il refaisait la compilation release des jobs `jit` et `test`. Ses étapes (binaires, démo, artefacts) passent dans `jit`, bloquant sur les trois systèmes. `jit` et `test` partagent un cache (`shared-key: release`).
+    - **Bancs** : le tableau de `bench/check.sh` est écrit dans `$GITHUB_STEP_SUMMARY`, même en cas de régression.
+    - **Fuzz hebdomadaire** :
+      - le corpus de cargo-fuzz est gardé en cache par cible (`actions/cache/restore` et `save`, sauvé même après un constat), donc la couverture s'accumule ;
+      - un constat ouvre une issue « Fuzz : constat de … sur <cible> », sauf si une issue de même titre est déjà ouverte (`issues: write` pour ces jobs) ;
+      - le commentaire de `fuzz/run.sh` désigne maintenant le bon répertoire des constats (`target/tmp/fuzz/<cible>/`).
+    - **`timeout-minutes`** sur tous les jobs.
+    - **Licence MIT** : fichier `LICENSE`, `license = "MIT"` dans les trois `Cargo.toml`, ajoutée aux archives (binaires et page), section du README.
+    - Non faits :
+      - tests macOS et aarch64 bloquants : il faut d'abord les voir passer sur GitHub ;
+      - `taiki-e/install-action` pour cargo-fuzz : l'action n'a pas de binaire de cargo-fuzz, et `rust-cache` garde déjà `~/.cargo/bin`, donc `cargo install` ne recompile que pour une nouvelle version.

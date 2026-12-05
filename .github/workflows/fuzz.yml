@@ -1,7 +1,9 @@
 # Campagnes de fuzz plus longues (plan du fuzz, docs/fuzz.md) : chaque semaine et à la demande.
 # cargo-fuzz (nightly) sur les décodeurs Rust, notre fuzzer (stable) sur les formats lus dans la
 # VM ; un constat n'échoue pas le dépôt (continue-on-error) mais ses entrées sont gardées en
-# artefacts (à rejouer, minimiser, puis à ajouter aux tests de non-régression).
+# artefacts (à rejouer, minimiser, puis à ajouter aux tests de non-régression) et une issue est
+# ouverte (une seule par cible tant qu'elle reste ouverte). Le corpus de cargo-fuzz est gardé en
+# cache d'une semaine à l'autre : la couverture s'accumule au lieu de repartir des entrées de départ.
 name: Fuzz
 
 on:
@@ -28,6 +30,9 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 60
     continue-on-error: true
+    permissions:
+      contents: read
+      issues: write
     strategy:
       fail-fast: false
       matrix:
@@ -44,7 +49,14 @@ jobs:
         run: cargo install cargo-fuzz --locked
       - name: entrées de départ (produites par le vrai code)
         run: cargo test --release --test fuzz_seeds -- --ignored
+      - name: corpus des campagnes précédentes
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+        with:
+          path: fuzz/corpus/${{ matrix.target }}
+          key: fuzz-corpus-${{ matrix.target }}-${{ github.run_id }}
+          restore-keys: fuzz-corpus-${{ matrix.target }}-
       - name: campagne
+        id: campagne
         run: |
           mkdir -p fuzz/corpus/${{ matrix.target }}
           cd fuzz && cargo fuzz run ${{ matrix.target }} corpus/${{ matrix.target }} -- \
@@ -54,12 +66,36 @@ jobs:
         with:
           name: cargo-fuzz-${{ matrix.target }}
           path: fuzz/artifacts/
+      - name: corpus gardé pour la prochaine campagne
+        if: always()
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+        with:
+          path: fuzz/corpus/${{ matrix.target }}
+          key: fuzz-corpus-${{ matrix.target }}-${{ github.run_id }}
+      - name: issue (constat)
+        # la campagne elle-même, pas une étape de préparation
+        if: failure() && steps.campagne.outcome == 'failure'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TITLE: "Fuzz : constat de cargo-fuzz sur ${{ matrix.target }}"
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          open=$(gh issue list --repo "$GITHUB_REPOSITORY" --state open --search "in:title \"$TITLE\"" --json number --jq length)
+          if [ "$open" = 0 ]; then
+            gh issue create --repo "$GITHUB_REPOSITORY" --title "$TITLE" \
+              --body "Campagne hebdomadaire : $RUN_URL (entrées dans les artefacts). À rejouer, minimiser, puis ajouter aux tests de non-régression (docs/fuzz.md)."
+          else
+            echo "issue déjà ouverte : $TITLE"
+          fi
 
   ours:
     name: notre fuzzer ${{ matrix.target }}
     runs-on: ubuntu-latest
     timeout-minutes: 60
     continue-on-error: true
+    permissions:
+      contents: read
+      issues: write
     strategy:
       fail-fast: false
       matrix:
@@ -71,9 +107,25 @@ jobs:
           toolchain: ${{ env.RUST_TOOLCHAIN }}
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
       - name: campagne (graine du jour)
+        id: campagne
         run: ./fuzz/run.sh ${{ matrix.target }} ${{ github.event.inputs.seconds || '300' }} ${{ github.run_number }}
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         if: failure()
         with:
           name: fuzz-${{ matrix.target }}
           path: target/tmp/fuzz/
+      - name: issue (constat)
+        # la campagne elle-même, pas une étape de préparation
+        if: failure() && steps.campagne.outcome == 'failure'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TITLE: "Fuzz : constat de notre fuzzer sur ${{ matrix.target }}"
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          open=$(gh issue list --repo "$GITHUB_REPOSITORY" --state open --search "in:title \"$TITLE\"" --json number --jq length)
+          if [ "$open" = 0 ]; then
+            gh issue create --repo "$GITHUB_REPOSITORY" --title "$TITLE" \
+              --body "Campagne hebdomadaire : $RUN_URL (entrées dans les artefacts). À rejouer, minimiser, puis ajouter aux tests de non-régression (docs/fuzz.md)."
+          else
+            echo "issue déjà ouverte : $TITLE"
+          fi
