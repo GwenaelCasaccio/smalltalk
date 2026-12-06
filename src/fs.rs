@@ -206,7 +206,8 @@ pub const STAT_ALL: u64 = 72;
 /// terminés par un octet nul ; une entrée disparue entre-temps est sautée.
 pub const READDIR_STAT: u64 = 73;
 /// Instructions de la VM exécutées depuis sa création (`Vm::instructions`, exact sous le JIT) :
-/// le statut lui-même (profileur Smalltalk, st/57-profile.lisp). Traitée par la VM.
+/// le statut lui-même ; `l1` = 1 : plus le travail facturé (`Vm::billed` : instructions par blocs,
+/// ops qui traitent beaucoup d'octets ; profileur Smalltalk, st/57-profile.lisp). Traitée par la VM.
 pub const INSTR_COUNT: u64 = 74;
 /// Code de sortie du programme (`p1` = nombre 0-255 en texte ; `-EINVAL` sinon), rendu par la CLI à
 /// la fin d'une exécution sans erreur (`Vm::exit_status` ; `st --test`). Traitée par la VM.

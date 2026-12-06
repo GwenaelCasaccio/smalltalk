@@ -1895,3 +1895,76 @@ fn floats_are_written_shortest_and_read_back() {
     }
     assert_eq!(run_err(vec![f(1.0), Push(0), FToText, Halt]), VmError::BadAddress(0));
 }
+
+/// VM de 8 Ko de mémoire (tests de la facturation des gros blocs).
+fn bulk_vm(code: Vec<Instr>) -> Vm {
+    Vm::with_memory(code, 9000).unwrap()
+}
+
+#[test]
+fn bulk_instructions_bill_virtual_time_without_changing_the_instruction_count() {
+    // 0 alloc 1000 | 1 clock | 2 push 0 | 3 push 1000 | 4 push 7 | 5 memfill | 6 clock | 7 halt
+    let code = vec![Alloc(1000), Clock, Push(0), Push(1000), Push(7), MemFill, Clock, Halt];
+    let mut v = bulk_vm(code);
+    v.set_virtual_clock();
+    v.run().unwrap();
+    // 8000 octets remplis = 125 instructions de temps
+    assert_eq!(v.billed(), 8000 / BULK_BYTES_PER_INSTR);
+    assert_eq!(v.instructions(), 8);
+    let s = v.stack();
+    assert_eq!(s[s.len() - 1] - s[s.len() - 2], (5 + 125) / VIRTUAL_IPS);
+    // moins de 64 octets : rien
+    let mut v = vm(vec![Alloc(8), Push(0), Push(7), Push(1), MemFill, Halt]);
+    v.run().unwrap();
+    assert_eq!(v.billed(), 0);
+}
+
+#[test]
+fn billed_work_shortens_the_current_slice() {
+    // tranche de 50 instructions ; un remplissage de 64 000 octets (1000 instructions de temps)
+    // l'épuise : TICK en attente juste après
+    let mut v = bulk_vm(vec![
+        Alloc(8000),
+        Push(50),
+        SetQuantum,
+        Push(0),
+        Push(8000),
+        Push(0),
+        MemFill,
+        Nop,
+        Halt,
+    ]);
+    v.run().unwrap();
+    assert_eq!(v.pending_interrupts(), 1 << TICK);
+    // sans le remplissage, la tranche n'est pas finie
+    let mut v = bulk_vm(vec![
+        Alloc(8000),
+        Push(50),
+        SetQuantum,
+        Push(0),
+        Push(8000),
+        Push(0),
+        Pop,
+        Pop,
+        Pop,
+        Nop,
+        Halt,
+    ]);
+    v.run().unwrap();
+    assert_eq!(v.pending_interrupts(), 0);
+}
+
+#[test]
+fn clock_hide_also_hides_billed_work() {
+    use crate::fs::CLOCK_HIDE;
+    let sys = |l1: u64| [Push(0), Push(l1), Push(0), Push(0), Push(CLOCK_HIDE), Sys, Pop];
+    let mut code = vec![Alloc(1000)];
+    code.extend(sys(1));
+    code.extend([Push(0), Push(1000), Push(7), MemFill]);
+    code.extend(sys(0));
+    code.push(Halt);
+    let mut v = bulk_vm(code);
+    v.set_virtual_clock();
+    v.run().unwrap();
+    assert_eq!(v.billed(), 0);
+}

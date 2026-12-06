@@ -1,0 +1,2 @@
+cargo:rerun-if-changed=/tmp/claude-1000/s/890006394562/scratchpad/mref/st
+cargo:rerun-if-changed=/tmp/claude-1000/s/890006394562/scratchpad/mref/st/kernel

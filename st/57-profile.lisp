@@ -30,7 +30,8 @@
 (define run-level 0)
 (define run-outer 0)
 
-(define (instr-count) (sys 74 0 0 0 0))
+; instructions exécutées plus le travail facturé (instructions par blocs, ops Sys : `Vm::bill`)
+(define (instr-count) (sys 74 0 1 0 0))
 
 ;  Comptes exacts (prof-counting) : chaque activation (activate!, stjit-activate!), méthode rapide
 ; et primitive réussie compte un arc (méthode appelante, ligne de l'envoi, méthode appelée) dans

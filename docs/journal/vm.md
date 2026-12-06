@@ -52,3 +52,16 @@ Journal des travaux (historique, détails, mesures), tiré de l'ancien `AGENTS.m
 
 ## Idées futures (non faites)
 Assembleur/désassembleur texte, `swap`/`over` (refusés pour l'instant), I/O réelle.
+- **Travail facturé : l'horloge virtuelle suit les gros blocs** (décembre 2026, chantier « primitives longues », étape 2). Avant, une instruction par blocs (`MemCopy`, `MemFill`, `MemCmp`, `StrLen`, `MemFind`, `MemHash`) et une op `Sys` comptaient pour une seule instruction, quelle que soit la taille traitée : copier 4 Mo coûtait 9 µs virtuelles, et un processus qui ne faisait que de grosses copies n'était presque jamais préempté.
+  - `Vm::bill(octets, par)` ajoute `octets / par` **instructions de temps** au compteur `billed` : 64 octets par instruction (`BULK_BYTES_PER_INSTR`) pour les blocs, `FETCH` et les entrées des ops du système de fichiers et du réseau ; 8 (`CRYPTO_BYTES_PER_INSTR`) pour `CRYPTO`. Moins de 64 octets : rien.
+  - `timed()` (horloge virtuelle, budgets, limites et partage des conteneurs, file déterministe) compte `billed` ; la tranche en cours (`SetQuantum`) en est entamée (`resync`, puis `quantum_left` réduit, au moins 1) : le `TICK` arrive à l'instruction suivante si elle est épuisée. Rien pendant `CLOCK_HIDE`. Copié avec l'état d'un enfant cloné.
+  - Le **compte d'instructions ne change pas** : le JIT garde l'interpréteur pour oracle, et les bancs (instructions par unité) ne bougent pas. Déterministe : le coût dépend de la taille, pas de la durée réelle.
+  - `INSTR_COUNT` avec `l1 = 1` ajoute le travail facturé : le profileur (`instr-count`) mesure ainsi le temps, y compris le plus long appel d'une primitive. `(String new: 4000000) copy` : `Object>>shallowCopy` passe de 906 à 126 055.
+  - Restent comptées pour une instruction : les ops traitées par la VM elle-même (compilation Lisp, messages des VM enfants, image).
+
+  Trouvé en chemin :
+  - `88-vatquota` sous `STL_COMPILER=smalltalk` était au bord du tas de 16 Mo (14,4 Mo vivants avant la dernière section) ; le rythme changé l'a fait déborder. Cause de fond, antérieure : ce qu'un tour de vat arrêté par son budget d'allocation a alloué reste vivant après `v stop` (37 tableaux, 3 Mo, tenus par une pile de contexte : aucun objet ordinaire ne les désigne). Le test prend un budget de 1,5 Mo au lieu de 3 Mo ; la fuite reste à corriger.
+  - `81-wire-prims` échoue déjà sur `master` sous `STL_COMPILER=smalltalk` (tas plein), sans lien avec ce changement.
+  - 25 allocations de 400 Ko dans le tas de 16 Mo du harnais coûtent 1,28 milliard d'instructions, dont 73 % en collectes complètes, avec ou sans facturation (étape 5 du chantier).
+
+  Tests : `src/vm/tests.rs` (`bulk_instructions_bill_virtual_time_without_changing_the_instruction_count`, `billed_work_shortens_the_current_slice`, `clock_hide_also_hides_billed_work`), `tests/stl/72-billed.st` (50 copies de 400 Ko = plus de 3 ms ; un processus plus prioritaire en attente d'un Delay de 3 ms se réveille au milieu de 200 copies, et non après), aussi sous les variantes GC, JIT et compilateur Smalltalk.

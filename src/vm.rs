@@ -31,6 +31,12 @@ pub const VECTORS: u64 = 32;
 const SIGNAL_POLL: u64 = 1024;
 /// Horloge virtuelle : instructions par µs (≈ vitesse réelle de la VM).
 pub const VIRTUAL_IPS: u64 = 100;
+/// Travail facturé (`Vm::bill`) : octets traités par une instruction par blocs (`MemCopy`,
+/// `MemFill`, `MemCmp`, `StrLen`, `MemFind`, `MemHash`) ou une op `Sys` qui déplace des octets
+/// (`FETCH`, entrées des ops du système de fichiers et du réseau) pour une instruction de temps.
+pub const BULK_BYTES_PER_INSTR: u64 = 64;
+/// Octets chiffrés ou hachés (`fs::CRYPTO`) pour une instruction de temps.
+pub const CRYPTO_BYTES_PER_INSTR: u64 = 8;
 /// Vecteur des tranches de temps (`SetQuantum`), sans signal POSIX.
 pub const TICK: u64 = 30;
 /// `SetHandler` avec cette adresse retire le handler.
@@ -148,6 +154,11 @@ pub struct Vm {
     /// depuis ce compte d'instructions (le temps virtuel est arrêté, même d'une tranche à l'autre).
     hidden: u64,
     hide_from: Option<u64>,
+    /// Travail facturé : instructions de temps ajoutées au temps virtuel (horloge, budgets et
+    /// partage des conteneurs) et retirées de la tranche en cours par les instructions par blocs
+    /// et les ops `Sys` qui traitent beaucoup d'octets d'un coup (`bill`) ; le compte
+    /// d'instructions, lui, ne change pas (le JIT garde l'interpréteur pour oracle).
+    billed: u64,
     /// Éléments de démarrage (`fs::BOOT_ITEM`) et image sur disque (`fs::IMAGE_LOAD`/`IMAGE_SAVE`).
     boot: Vec<Vec<u8>>,
     /// Métadonnées de débogage encodées (`fs::DEBUG_INFO`, `Vm::set_debug_info`).
@@ -324,6 +335,7 @@ impl Vm {
             vbase: 0,
             hidden: 0,
             hide_from: None,
+            billed: 0,
             boot: Vec::new(),
             debug_info: Vec::new(),
             image: None,
@@ -433,7 +445,29 @@ impl Vm {
     /// Instructions qui comptent dans le temps virtuel (toutes sauf celles de `fs::CLOCK_HIDE`).
     pub(crate) fn timed(&self) -> u64 {
         let n = self.instructions();
-        n - self.hidden - self.hide_from.map_or(0, |m| n - m)
+        n - self.hidden - self.hide_from.map_or(0, |m| n - m) + self.billed
+    }
+
+    /// Facture `bytes` octets traités d'un coup, à raison de `per` octets par instruction de temps :
+    /// le temps virtuel avance, et la tranche en cours (`SetQuantum`) est entamée d'autant (le
+    /// `TICK` arrive à l'instruction suivante si elle est épuisée). Rien pendant `CLOCK_HIDE`.
+    /// Déterministe : le coût dépend de la taille, pas de la durée réelle.
+    fn bill(&mut self, bytes: u64, per: u64) {
+        let cost = bytes / per;
+        if cost == 0 || self.hide_from.is_some() {
+            return;
+        }
+        self.billed = self.billed.saturating_add(cost);
+        if self.quantum != 0 {
+            self.resync();
+            self.quantum_left = self.quantum_left.saturating_sub(cost).max(1);
+            self.arm();
+        }
+    }
+
+    /// Instructions de temps facturées depuis la création de la VM (`bill`).
+    pub fn billed(&self) -> u64 {
+        self.billed
     }
 
     /// Instructions exécutées depuis la création de la VM.
@@ -1089,6 +1123,7 @@ impl Vm {
                 self.check_below_sp(src, n)?;
                 self.check_below_sp(dst, n)?;
                 self.mem.copy_within(src, dst, n)?;
+                self.bill(n, BULK_BYTES_PER_INSTR);
             }
             Instr::MemFill => {
                 let w = self.pop()?;
@@ -1096,6 +1131,7 @@ impl Vm {
                 let dst = self.pop()?;
                 self.check_below_sp(dst, n.checked_mul(8).ok_or(VmError::BadAddress(dst))?)?;
                 self.mem.fill_words(dst, n, w)?;
+                self.bill(n.saturating_mul(8), BULK_BYTES_PER_INSTR);
             }
             Instr::MemCmp => {
                 let n = self.pop()?;
@@ -1106,6 +1142,7 @@ impl Vm {
                 let (x, y) = (self.mem.bytes(a, n)?, self.mem.bytes(b, n)?);
                 let d = x.iter().zip(y).find(|(p, q)| p != q).map_or(0, |(&p, &q)| p as i64 - q as i64);
                 self.push(d as u64)?;
+                self.bill(n, BULK_BYTES_PER_INSTR);
             }
             Instr::StrLen => {
                 let a = self.pop()?;
@@ -1116,6 +1153,7 @@ impl Vm {
                 let zone = self.mem.bytes(a, limit - a)?;
                 let n = zone.iter().position(|&c| c == 0).ok_or(VmError::BadAddress(a))?;
                 self.push(n as u64)?;
+                self.bill(n as u64, BULK_BYTES_PER_INSTR);
             }
             Instr::MemFind => {
                 let m = self.pop()?;
@@ -1134,6 +1172,7 @@ impl Vm {
                     (0..=hay.len() - needle.len()).find(|&i| hay[i] == first && hay[i..i + needle.len()] == *needle)
                 };
                 self.push(i.map_or(-1, |i| i as i64) as u64)?;
+                self.bill(n, BULK_BYTES_PER_INSTR);
             }
             Instr::MemHash => {
                 let n = self.pop()?;
@@ -1145,6 +1184,7 @@ impl Vm {
                     .iter()
                     .fold(5381u32, |h, &c| h.wrapping_mul(33).wrapping_add(c as u32));
                 self.push(h as u64)?;
+                self.bill(n, BULK_BYTES_PER_INSTR);
             }
             Instr::Cas => {
                 let new = self.pop()?;
@@ -1954,7 +1994,8 @@ impl Vm {
                 Ok(pool::blocking(|| self.lisp_compile(&src, &args)))
             }
             fs::CODE_SIZE => Ok(self.code.len() as i64),
-            fs::INSTR_COUNT => Ok(self.instructions() as i64),
+            // l1 = 1 : avec le travail facturé (`bill` ; le profileur)
+            fs::INSTR_COUNT => Ok((self.instructions() + if l1 == 1 { self.billed } else { 0 }) as i64),
             fs::CLOCK_HIDE => {
                 let n = self.instructions();
                 match (l1, self.hide_from) {
@@ -2008,11 +2049,20 @@ impl Vm {
                 let n = (self.sys_result.len() as u64).min(l1);
                 let bytes = &self.sys_result[..n as usize];
                 self.mem.write_bytes(p1, bytes)?;
+                self.bill(n, BULK_BYTES_PER_INSTR);
                 Ok(n as i64)
             }
             _ => {
                 let a = self.mem.read_bytes(p1, l1)?;
                 let b = self.mem.read_bytes(p2, l2)?;
+                // entrées traitées (écritures de fichiers et du réseau, données chiffrées) ; les
+                // résultats sont facturés à leur lecture (`FETCH`)
+                let input = (a.len() + b.len()) as u64;
+                if op == fs::CRYPTO {
+                    self.bill(input, CRYPTO_BYTES_PER_INSTR);
+                } else {
+                    self.bill(input, BULK_BYTES_PER_INSTR);
+                }
                 let tty = op == fs::EXEC_TTY;
                 if let (true, Some(io)) = (tty, &mut self.io) {
                     io.suspend();

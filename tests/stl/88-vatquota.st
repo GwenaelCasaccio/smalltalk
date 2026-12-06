@@ -51,8 +51,10 @@ Eval [
   v stop.
   v pendingCount printNl.
   '--- budget d''allocation par tour' displayNl.
+  "1,5 Mo : ce qu'un tour arrêté a alloué reste tenu par sa pile (voir journal/vats.md) ; sous
+   STL_COMPILER=smalltalk, le tas de 16 Mo du harnais est presque plein à la fin de ce test"
   v := Vat light: 'alloc'.
-  v maxTurnBytes: 3000000.
+  v maxTurnBytes: 1500000.
   (r value: (v evaluate: '| c | c := OrderedCollection new. [c add: (Array new: 10000)] repeat')) printNl.
   (r value: (v evaluate: '(Array new: 1000) size')) printNl.
   "chaque tour a son budget"
@@ -63,7 +65,7 @@ Eval [
   "hérité par les processus du vat : seul le processus fautif s'arrête"
   view := VatView standard. view allow: #fork.
   v := Vat light: 'allocfork' view: view.
-  v maxTurnBytes: 3000000.
+  v maxTurnBytes: 1500000.
   n := OrderedCollection new.
   v onError: [:e | n add: e class name].
   (r value: (v evaluate: '[| c | c := OrderedCollection new. [c add: (Array new: 10000)] repeat] fork. #lance')) printNl.
