@@ -1,0 +1,24 @@
+Writing generated file: /home/gwenael/Projects/foo/Personnel/Projects/vm/.claude/worktrees/primitives-longues/target-ref/release/build/cranelift-codegen/639c73412aef98dc/out/settings.rs
+Writing generated file: /home/gwenael/Projects/foo/Personnel/Projects/vm/.claude/worktrees/primitives-longues/target-ref/release/build/cranelift-codegen/639c73412aef98dc/out/types.rs
+Writing generated file: /home/gwenael/Projects/foo/Personnel/Projects/vm/.claude/worktrees/primitives-longues/target-ref/release/build/cranelift-codegen/639c73412aef98dc/out/opcodes.rs
+Writing generated file: /home/gwenael/Projects/foo/Personnel/Projects/vm/.claude/worktrees/primitives-longues/target-ref/release/build/cranelift-codegen/639c73412aef98dc/out/inst_builder.rs
+Writing generated file: /home/gwenael/Projects/foo/Personnel/Projects/vm/.claude/worktrees/primitives-longues/target-ref/release/build/cranelift-codegen/639c73412aef98dc/out/settings-x86.rs
+Writing generated file: /home/gwenael/Projects/foo/Personnel/Projects/vm/.claude/worktrees/primitives-longues/target-ref/release/build/cranelift-codegen/639c73412aef98dc/out/settings-arm64.rs
+Writing generated file: /home/gwenael/Projects/foo/Personnel/Projects/vm/.claude/worktrees/primitives-longues/target-ref/release/build/cranelift-codegen/639c73412aef98dc/out/settings-x86.rs
+Writing generated file: /home/gwenael/Projects/foo/Personnel/Projects/vm/.claude/worktrees/primitives-longues/target-ref/release/build/cranelift-codegen/639c73412aef98dc/out/numerics.isle
+Writing generated file: /home/gwenael/Projects/foo/Personnel/Projects/vm/.claude/worktrees/primitives-longues/target-ref/release/build/cranelift-codegen/639c73412aef98dc/out/isle_numerics.rs
+Writing generated file: /home/gwenael/Projects/foo/Personnel/Projects/vm/.claude/worktrees/primitives-longues/target-ref/release/build/cranelift-codegen/639c73412aef98dc/out/clif_opt.isle
+Writing generated file: /home/gwenael/Projects/foo/Personnel/Projects/vm/.claude/worktrees/primitives-longues/target-ref/release/build/cranelift-codegen/639c73412aef98dc/out/clif_lower.isle
+Writing generated file: /home/gwenael/Projects/foo/Personnel/Projects/vm/.claude/worktrees/primitives-longues/target-ref/release/build/cranelift-codegen/639c73412aef98dc/out/assembler.isle
+Writing generated file: /home/gwenael/Projects/foo/Personnel/Projects/vm/.claude/worktrees/primitives-longues/target-ref/release/build/cranelift-codegen/639c73412aef98dc/out/assembler-isle-macro.rs
+Rebuilding /home/gwenael/Projects/foo/Personnel/Projects/vm/.claude/worktrees/primitives-longues/target-ref/release/build/cranelift-codegen/639c73412aef98dc/out/isle_opt.rs
+Writing ISLE-generated Rust code to /home/gwenael/Projects/foo/Personnel/Projects/vm/.claude/worktrees/primitives-longues/target-ref/release/build/cranelift-codegen/639c73412aef98dc/out/isle_opt.rs
+Rebuilding /home/gwenael/Projects/foo/Personnel/Projects/vm/.claude/worktrees/primitives-longues/target-ref/release/build/cranelift-codegen/639c73412aef98dc/out/isle_x64.rs
+Writing ISLE-generated Rust code to /home/gwenael/Projects/foo/Personnel/Projects/vm/.claude/worktrees/primitives-longues/target-ref/release/build/cranelift-codegen/639c73412aef98dc/out/isle_x64.rs
+Rebuilding /home/gwenael/Projects/foo/Personnel/Projects/vm/.claude/worktrees/primitives-longues/target-ref/release/build/cranelift-codegen/639c73412aef98dc/out/isle_aarch64.rs
+Writing ISLE-generated Rust code to /home/gwenael/Projects/foo/Personnel/Projects/vm/.claude/worktrees/primitives-longues/target-ref/release/build/cranelift-codegen/639c73412aef98dc/out/isle_aarch64.rs
+Rebuilding /home/gwenael/Projects/foo/Personnel/Projects/vm/.claude/worktrees/primitives-longues/target-ref/release/build/cranelift-codegen/639c73412aef98dc/out/isle_s390x.rs
+Writing ISLE-generated Rust code to /home/gwenael/Projects/foo/Personnel/Projects/vm/.claude/worktrees/primitives-longues/target-ref/release/build/cranelift-codegen/639c73412aef98dc/out/isle_s390x.rs
+Rebuilding /home/gwenael/Projects/foo/Personnel/Projects/vm/.claude/worktrees/primitives-longues/target-ref/release/build/cranelift-codegen/639c73412aef98dc/out/isle_riscv64.rs
+Writing ISLE-generated Rust code to /home/gwenael/Projects/foo/Personnel/Projects/vm/.claude/worktrees/primitives-longues/target-ref/release/build/cranelift-codegen/639c73412aef98dc/out/isle_riscv64.rs
+fatal: ni ceci ni aucun de ses répertoires parents n'est un dépôt git : .git

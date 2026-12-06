@@ -389,6 +389,7 @@ fn clone_vm(src: &Vm, zones: &[(u64, u64)], at_sys: bool) -> Option<Box<Vm>> {
     child.vbase = src.vbase;
     child.hidden = src.hidden;
     child.hide_from = src.hide_from;
+    child.billed = src.billed;
     child.foreign = src.foreign;
     child.term_size = src.term_size;
     // code : celui de la source (code ajouté et remplacements compris), même service de
