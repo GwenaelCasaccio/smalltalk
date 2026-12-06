@@ -184,7 +184,61 @@ Integer extend [
   isLarge [ ^false ]
   primDigitAdd: b negative: aBoolean [ <primitive: 337> ^self error: 'integer too large' ]
   primDigitSubtract: b negative: aBoolean [ <primitive: 338> ^self error: 'integer too large' ]
-  primDigitMultiply: b negative: aBoolean [ <primitive: 339> ^self error: 'integer too large' ]
+  "prim 339 : produit d'un coup si le travail est borné (lg-mul-work produits de chiffres de 16 bits,
+   ≈ une tranche de 10 ms : deux facteurs de 340 octets) ; au-delà, le repli découpe (Karatsuba) en appels bornés de la primitive,
+   entre lesquels le processus peut être préempté. Même résultat, même erreur au-delà de 32 Ko."
+  primDigitMultiply: b negative: aBoolean [
+    <primitive: 339>
+    | r |
+    (b isInteger and: [aBoolean == true or: [aBoolean == false]]) ifFalse: [^self error: 'integer too large'].
+    self byteSize + b byteSize > Integer maxBytes ifTrue: [^self error: 'integer too large'].
+    r := Integer karatsuba: self abs with: b abs.
+    ^r primDigitAdd: 0 negative: aBoolean
+  ]
+  "octets de la magnitude (sans octet nul en tête ; comme la lit le runtime)"
+  byteSize [
+    | v n |
+    v := self abs. n := 0.
+    [v > 0] whileTrue: [n := n + 1. v := v bitShift: -8].
+    ^n
+  ]
+  "magnitude modulo 256^m, magnitude divisée par 256^m, magnitude fois 256^m (receveur positif ;
+   par copies d'octets, en temps linéaire)"
+  lowBytes: m [ ^m >= self byteSize ifTrue: [self] ifFalse: [self bitAnd: (1 bitShift: 8 * m) - 1] ]
+  highBytes: m [ ^m >= self byteSize ifTrue: [0] ifFalse: [self bitShift: -8 * m] ]
+  shiftBytes: m [
+    | r v |
+    (self = 0 or: [m = 0]) ifTrue: [^self].
+    r := LargePositiveInteger basicNew: m + 8.
+    v := self.
+    1 to: 8 do: [:i | r basicAt: m + i put: (v bitAnd: 255). v := v bitShift: -8].
+    ^r primDigitAdd: 0 negative: false
+  ]
+  "taille d'un grand entier au plus (octets : lg-max de 51-largeint.lisp)"
+  Integer class >> maxBytes [ ^32768 ]
+  "seuil (octets du plus petit facteur) sous lequel Karatsuba multiplie par la primitive"
+  Integer class >> karatsubaBytes [ ^256 ]
+  "produit des magnitudes a, b (positives) : Karatsuba au-dessus du seuil, la primitive en dessous
+   (chaque appel borné : ses deux facteurs font au plus 2 seuils)"
+  Integer class >> karatsuba: a with: b [ ^self karatsuba: a with: b threshold: self karatsubaBytes ]
+  "seuil t (octets, au plus karatsubaBytes) : un seuil plus petit sert aux tests"
+  Integer class >> karatsuba: a with: b threshold: t [
+    | na nb m a0 a1 b0 b1 z0 z1 z2 |
+    na := a byteSize. nb := b byteSize.
+    na < nb ifTrue: [^self karatsuba: b with: a threshold: t].
+    nb = 0 ifTrue: [^0].
+    na <= t ifTrue: [^a primDigitMultiply: b negative: false].
+    m := na + 1 // 2.
+    a0 := a lowBytes: m. a1 := a highBytes: m.
+    "facteur court : a en deux moitiés, chacune fois b"
+    nb <= m ifTrue: [
+      ^((self karatsuba: a1 with: b threshold: t) shiftBytes: m) + (self karatsuba: a0 with: b threshold: t)].
+    b0 := b lowBytes: m. b1 := b highBytes: m.
+    z0 := self karatsuba: a0 with: b0 threshold: t.
+    z2 := self karatsuba: a1 with: b1 threshold: t.
+    z1 := (self karatsuba: a0 + a1 with: b0 + b1 threshold: t) - z0 - z2.
+    ^((z2 shiftBytes: m) + z1 shiftBytes: m) + z0
+  ]
   primDigitDivide: b negative: aBoolean [ <primitive: 340> ^self error: 'integer too large' ]
   primDigitCompare: b [ <primitive: 341> ^self error: 'not an integer' ]
   "division exacte : un entier ; sinon une fraction réduite (7 / 2 = (7/2))"
@@ -319,6 +373,39 @@ LargePositiveInteger extend [
   isLarge [ ^true ]
   digitLength [ ^self basicSize ]
   digitAt: i [ i > self basicSize ifTrue: [^0]. ^self basicAt: i ]
+  "magnitude : octets, découpe et décalage par copies d'octets (Karatsuba, Integer>>primDigitMultiply:)"
+  byteSize [ ^self basicSize ]
+  lowBytes: m [
+    | r |
+    m >= self basicSize ifTrue: [^self abs].
+    m <= 0 ifTrue: [^0].
+    r := LargePositiveInteger basicNew: m.
+    r primBytesFrom: 1 to: m with: self startingAt: 1.
+    ^r primDigitAdd: 0 negative: false
+  ]
+  highBytes: m [
+    | n r |
+    n := self basicSize - m.
+    n <= 0 ifTrue: [^0].
+    m <= 0 ifTrue: [^self abs].
+    r := LargePositiveInteger basicNew: n.
+    r primBytesFrom: 1 to: n with: self startingAt: m + 1.
+    ^r primDigitAdd: 0 negative: false
+  ]
+  shiftBytes: m [
+    | r |
+    m <= 0 ifTrue: [^self abs].
+    r := LargePositiveInteger basicNew: self basicSize + m.
+    r primBytesFrom: m + 1 to: m + self basicSize with: self startingAt: 1.
+    ^r primDigitAdd: 0 negative: false
+  ]
+  "copie d'octets dans un grand entier neuf (pas encore une valeur : jamais gelé), prim 96"
+  primBytesFrom: start to: stop with: src startingAt: srcStart [
+    <primitive: 96>
+    | j |
+    j := srcStart.
+    start to: stop do: [:i | self basicAt: i put: (src basicAt: j). j := j + 1]
+  ]
   hash [ ^self \\ 1073741789 ]
   "inspecteur : la valeur écrite, pas les octets"
   inspectorFields [
