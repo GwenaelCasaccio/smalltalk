@@ -147,3 +147,10 @@ classes anciennes vivantes dans l'image, aucune primitive.
   passait) ; `tui.rs workspace_defines_a_class_and_a_method` (sans marge depuis l'étape 1 : le
   premier Entrée n'est traité qu'à 28,9 s virtuelles même sans l'historique, qui ajoute ≈ 2 s ;
   Ctrl-Q à 45 s pour ce test, `desktop_quit_at`).
+- Étape 7, documentation : guide `docs/history.md` (empreintes et versions, sessions et lignée,
+  historique de l'utilisateur, différences et retour, migrations et leur emploi par la base objet
+  et le registre, outils) ; page du tutoriel du système `#classHistory` (« Class history and shape
+  migrations », `99-ztutorials5-system.st`, classe d'exemple `TutorialPerson` à deux anciennes
+  formes ; exemples sans effet de bord : migration, historique en mémoire ; exécutés par
+  `tests/sunit/tutorial.st`) ; AGENTS.md : ligne du tableau, guide, règle des crochets
+  (`muteDuring:`). Plan terminé (0-7).

@@ -1,1 +1,0 @@
-(518 302 nil '/home/.st_changes' )
