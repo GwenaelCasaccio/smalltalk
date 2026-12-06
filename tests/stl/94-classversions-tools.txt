@@ -1,0 +1,28 @@
+CvT : 1 migration(s)
+  ShapeMigration(('a' ) -> ('a' 'b' ))
+Versions de CvT (6)
+▸ C (a b)
+  C (a b)
+  F (a b)
+  C (a)
+  F (a)
+  F ()
+— migrations (1)
+ShapeMigration(('a' ) -> ('a' 'b' ))
+('a' )
+true
+(('a' ) false true )
+true
+CvT : 7 version(s)
+true
+true
+CvT back to its previous version
+('a' 'b' )
+revenu
+('a' )
+version key too short: 'ab'
+no version ffffffff of CvT
+history: no class 'PasDeTelleClasse'
+true
+history
+history: class history is off
