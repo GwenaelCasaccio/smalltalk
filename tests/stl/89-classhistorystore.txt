@@ -1,0 +1,11 @@
+(4 ('a' ) true )
+('ChS' () true )
+4
+(6 true false )
+(true true 6 )
+(true nil )
+'essai'
+6
+(true true 7 7 )
+2
+0

@@ -38,3 +38,25 @@ classes anciennes vivantes dans l'image, aucune primitive.
   `childOf:` (session fille). Test `tests/stl/89-classhistory.st` (session absente après le noyau,
   identifiant, versions et retour arrière, changement de forme, branches, deux classes sans rapport
   sous le même nom).
+- Étape 1, rangement et crochets (`89-classhistory.st`) : `ClassHistory` passe par quelques accès
+  (`versionAt:`, `storeVersion:`, `eventsNamed:` — événements par nom de classe —, `storeEvent:…`,
+  `sessionAt:`, `storeSession:`, `lastSeq`) ; `PersistentClassHistory` les range dans une base objet
+  (racine `#classVersions`, `#classEvents` : nom → `PersistentList`, `#classSessions`,
+  `#classLastSession` : journal des changements → dernière session, `#classNextSeq`), tout ce qui
+  sort est recopié ; `registerSession:changes:` rattache la session d'un lancement à la dernière qui a
+  écrit le même journal des changements, jusqu'au dernier événement d'alors (un second lancement
+  pendant que le premier tourne en hérite jusque-là : c'est ce que rejoue son journal).
+  `ClassHistoryStore` (`~/.st/history`, partagé entre processus `st`) : processus propriétaire comme
+  `EvalHistory`, chaque travail dans une transaction, la session du lancement rangée une fois la
+  première transaction validée ; coupé par défaut, activé par le REPL et le bureau après le rejeu du
+  journal (`st-replay-changes!`, comme `ChangeLog`) ; une panne n'atteint jamais une compilation.
+  Crochets dans `83-changes.st` (`compile:`, `compile:ifFail:`, `removeSelector:`, `subclass:` d'une
+  classe existante, `instanceVariableNames:`) : `willChange:` note la version d'avant si la classe
+  n'a rien dans la lignée (synchrone), `changed:` calcule la nouvelle version tout de suite (un
+  changement suivant ne doit pas la cacher : premier essai calculé par le magasin, l'étape
+  intermédiaire se perdait quand un fichier était chargé juste après) et la confie au magasin sans
+  attendre. Ce que les crochets ne voient pas (fichier chargé, Deployer, Lisp) : `lineageOf:`,
+  `headOf:`, `previousOf:` notent d'abord la version actuelle si elle a changé (`recordIfChanged:`).
+  `session:` (tests) : les événements d'un autre lancement. Test `tests/stl/89-classhistorystore.st`
+  (crochets, contenu identique sans événement, retrait, fichier chargé rattrapé, session et nom, un
+  second processus rattaché à la session précédente avec sa propre branche).
