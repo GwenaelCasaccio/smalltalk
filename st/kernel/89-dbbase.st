@@ -665,7 +665,7 @@ Object subclass: DbSession [
   ]
   noteLoaded: oid [ tick := tick + 1. loadSeq at: oid put: tick. loadedN := loadedN + 1 ]
   loadBatchFrom: oid [
-    | batch bytes recs queue must stubs reals fill migrations |
+    | batch bytes recs queue must stubs reals fill migrations migrators |
     batch := OrderedCollection new: ObjectDB faultBatch.
     "tables du lot à sa taille (petites : un Dictionary, plus rapide à créer qu'une page)"
     bytes := Dictionary new: ObjectDB faultBatch.
@@ -696,7 +696,8 @@ Object subclass: DbSession [
     DbSession granted: [stubs asArray primBecomeForward: reals asArray].
     "désormais objects, oids et toutes les références désignent les objets chargés ; formes
      dépassées migrées (avant les rehachages : une migration peut changer un hachage)"
-    migrations keysAndValuesDo: [:o :d | (objects at: o) dbMigrateFrom: d].
+    migrators := IdentityDictionary new.
+    migrations keysAndValuesDo: [:o :d | (objects at: o) dbMigrateLoaded: d migrators: migrators].
     reals do: [:o | o class dbLoadsReferences ifTrue: [hooked add: o]. o dbAfterLoad].
     batch do: [:o | | x |
       x := objects at: o.
@@ -852,7 +853,7 @@ Object subclass: DbSession [
     (c refresh: o from: b resolve: [:x | self resolve: x]) ifFalse: [
       fresh := c decode: b resolve: [:x | self resolve: x].
       DbSession granted: [o becomeForward: fresh]].
-    c migrationData isNil ifFalse: [(objects at: oid) dbMigrateFrom: c migrationData].
+    c migrationData isNil ifFalse: [(objects at: oid) dbMigrateLoaded: c migrationData migrators: nil].
     versionOf at: oid put: r commit.
     ^objects at: oid
   ]

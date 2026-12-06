@@ -74,3 +74,16 @@ classes anciennes vivantes dans l'image, aucune primitive.
   (`targetClass`, `migration`). Test `tests/stl/89-classmigrate.st` (forme actuelle, deux étapes sans
   le détour, symboles comme noms, départ par empreinte, pas de chemin, erreur d'un bloc, champ absent,
   déclarations refusées).
+- Étape 3, base objet (`89-db.st`, `89-dbbase.st`) : une forme dépassée, une fois le lot chargé (les
+  références ne sont plus des stubs), passe par `Object>>dbMigrateLoaded:migrators:` : s'il y a un
+  chemin de migrations déclarées de la forme enregistrée (noms des champs gardés par la base,
+  empreinte `DbClassInfo shapeHash`, désormais portée par `DbOldFields shapeHash`, avec `values`) à
+  l'actuelle, ses valeurs remplacent celles rapprochées par nom (renommages de `dbRenamedFields`
+  compris ; les champs transitoires restent nil), puis `dbMigrateFrom:` comme avant ; un
+  `ShapeMigrator` par classe et par lot ; une `MigrationError` devient une `DbError`. L'objet n'est
+  pas réécrit tant qu'on ne le modifie pas (l'état enregistré est pris après la migration) :
+  une base partagée par deux images ne bascule pas d'elle-même vers la forme de l'une ; `upgrade`
+  (existant, étape 12 de la base objet) réécrit tout. Pour un départ par empreinte, celle d'une forme
+  de la base est `Foo dbShapeHash` du temps de cette forme. Test `tests/stl/89-classmigrate-db.st`
+  (trois formes, deux étapes, départ par empreinte et `dbMigrateFrom:` ensuite, lu sans être
+  réécrit, réécrit quand on le modifie, une autre image sans migration, erreur, `upgrade`).
