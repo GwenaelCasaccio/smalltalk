@@ -71,6 +71,7 @@ Tout ce qui dépend de l'hôte est derrière la feature `native` (par défaut) :
 - Les contextes sont parcourus en entier (pile au-dessus de `sp` comprise) : une valeur restée sur une pile reste vivante ; `ctx-alloc` remet à nil un contexte recyclé ; un contexte échappé (`meta-escaped`) n'est jamais recyclé.
 - Le parcours du tas passe par `(heap-first)`/`(heap-after o)` (jamais `om-base`/`om-free` hors du GC) ; un objet alloué pendant un parcours peut être vu ou non.
 - Depuis le Smalltalk, le tas se parcourt par `HeapWalker` (pas bornés et préemptibles, ancien tas seulement, filtre par classe dans la primitive : aucun message aux objets parcourus) ; `allInstances` passe par lui. `nil` est un objet du tas : jamais une marque de « pas commencé ». `gc-shade!` pose la marque sans regarder la phase : ne l'appeler que pendant le marquage (`gc-marking`).
+- `Smalltalk gc` collecte par tranches (prim 349, préemptible : d'autres processus tournent pendant) ; `Smalltalk gcAtOnce` d'un bloc. Une valeur restée au-dessus de `sp` d'une pile vivante peut retenir un objet le temps d'une collecte : un test de libération fait deux collectes.
 - Après toute modification du GC : suite entière aussi sous `ST_GC_VERIFY=1 ST_GC_YOUNG=65536`, `ST_GC_STEP=200 ST_GC_YOUNG=65536` et `ST_JIT_THRESHOLD=1`.
 
 ## Noyau Smalltalk (`st/kernel/*.st`)

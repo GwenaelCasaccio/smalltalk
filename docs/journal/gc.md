@@ -64,8 +64,8 @@ Journal des travaux (historique, détails, mesures), tiré de l'ancien `AGENTS.m
   | `Association allInstances` (1 081 instances) | 56 ms | 74 ms |
   | `Symbol allInstances` (8 974 instances) | 44 ms | 131 ms |
 
-  C'est plus lent (un envoi par instance trouvée), mais préemptible. Reste d'un bloc : la collecte
-  complète du début (`gc-full!`).
+  C'est plus lent (un envoi par instance trouvée), mais préemptible. La collecte complète du début
+  est faite par tranches depuis l'étape 5 du chantier des primitives longues (voir plus bas).
 
   Test `tests/stl/93-heapwalk.st` :
   - instances et sous-classes ; mortes non rendues ;
@@ -78,3 +78,17 @@ Journal des travaux (historique, détails, mesures), tiré de l'ancien `AGENTS.m
   Suite entière sous `ST_GC_VERIFY=1 ST_GC_YOUNG=65536`, `ST_GC_STEP=200 ST_GC_YOUNG=65536` et
   `ST_JIT_THRESHOLD=1`. Attendus mis à jour : `38-typesprims` (la primitive déclarée est maintenant
   `HeapWalker>>primWalk:limit:`), `99-appvat-probe`.
+- **Collecte complète par tranches** (décembre 2026, chantier « primitives longues », étape 5). `Smalltalk gc` (prim 93) faisait `gc!` d'un bloc : 68 M instructions (680 ms virtuelles) dans le tas de 64 Mo de la CLI, pendant lesquelles rien d'autre ne tournait, et `allInstances` commençait par elle.
+  - Prim 349 `SystemDictionary>>primGcStep:` : une tranche bornée.
+    - État `nil` : un cycle en cours d'avant l'appel est d'abord fini par tranches, puis la nursery est vidée dans l'ancien tas (`gc-minor-inner! 2`).
+    - État `-1` : un cycle neuf commence (`gc-start-cycle!`). Un objet alloué entre ces deux tranches est neuf : il ne désigne aucun mort.
+    - Un entier : une tranche de marquage (`gc-full-mark-budget`, 2 500 objets) ou de balayage (`gc-full-sweep-budget`, 512 Ko) par `gc-full-step!`. `true` quand le cycle attendu est fini (ou fini autrement, par une collecte complète de l'allocateur).
+    - À la fin : statistiques comme `gc!` (la durée comptée est celle des tranches, `gc-full-steps-time`), finalisations (`gc-note-time!` → `weak-notify!`), `gc-after!`.
+  - `Smalltalk gc` boucle en Smalltalk sur cette primitive (`60-stream.st`), avec l'état gardé par l'appelant : deux processus peuvent collecter en même temps. Ce qui était mort à l'appel est libéré au retour. `Smalltalk gcAtOnce` garde la prim 93.
+  - Reste d'un bloc : la **remarque** (fin du marquage : collecte mineure, racines, ensemble mémorisé), et les collectes complètes de l'allocateur quand la place manque.
+
+  Mesures (CLI, tas de 64 Mo, instructions de la VM ; par tranche) : vider la nursery 1,4 M, démarrer le cycle 1,7 M, marquage ≈ 1 M, balayage ≈ 0,7 M, remarque 2,9 M ; total 69 M (68 M d'un bloc avant). `Symbol allInstances` : plus long appel 3,7 M au lieu de 68 M.
+
+  `81-weak` fait deux collectes avant la finalisation : sous `ST_JIT_THRESHOLD=1`, une valeur restée au-dessus de `sp` d'une pile vivante retenait l'objet une collecte de plus (même avec `gcAtOnce` : les cadres de la boucle déplacent les cases réutilisées).
+
+  Test : `tests/stl/15-gcsteps.st` : mort à l'appel libéré ; un processus plus prioritaire réveillé par un Delay passe pendant la collecte ; plus long appel de `primGcStep:` sous 4 millions d'instructions ; deux collectes en même temps ; `heap-verify` ; `gcAtOnce`. Suite entière sous `ST_GC_VERIFY=1 ST_GC_YOUNG=65536`, `ST_GC_STEP=200 ST_GC_YOUNG=65536`, `ST_JIT_THRESHOLD=1` et `STL_COMPILER=smalltalk`.

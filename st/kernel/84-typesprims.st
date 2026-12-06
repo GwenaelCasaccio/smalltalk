@@ -145,8 +145,8 @@ TypeDeclarations subclass: PrimitiveTypes [
   ]
   system: env [
     env class: 'SystemDictionary' sigs: #('at: any -> any' 'at: any put: any -> any' 'includesKey: any -> Boolean'
-      'classGeneration -> Integer | nil' 'compact -> self' 'gc -> self' 'globalNames -> Array' 'isInContainer -> Boolean' 'lispMemory -> Array'
-      'primAllClasses -> Array' 'primGcStats -> Dictionary' 'primInterrupt: Integer enable: Boolean -> self'
+      'classGeneration -> Integer | nil' 'compact -> self' 'gcAtOnce -> self' 'globalNames -> Array' 'isInContainer -> Boolean' 'lispMemory -> Array'
+      'primAllClasses -> Array' 'primGcStats -> Dictionary' 'primGcStep: any -> any' 'primInterrupt: Integer enable: Boolean -> self'
       'primInterruptKey: Integer | nil -> any' 'primInterruptMask: Boolean -> Boolean'
       'primLoadSource: String mirror: StructureMirror -> String | nil' 'primRaise: Integer -> self'
       'primRemoveKey: String mirror: StructureMirror -> any').
