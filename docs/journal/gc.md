@@ -27,3 +27,54 @@ Journal des travaux (historique, détails, mesures), tiré de l'ancien `AGENTS.m
 - **`ST_GC_VERIFY` hors du temps virtuel** (décembre 2026) : sous `ST_GC_VERIFY=1 ST_GC_YOUNG=65536`, `gc-verify-remembered!` parcourt tout l'ancien tas avant chaque collecte mineure (plusieurs Mo, des millions d'instructions, à chaque remplissage d'un eden de 64 Ko) ; l'horloge virtuelle des harnais compte les instructions de la VM : ce contrôle faisait dépasser les délais (`assistant.st` : 5 tests au-delà de 5 s ; `99-worldtool.st` : la requête `sendersOf:` du conteneur au-delà de `WorldSession maxMs`, 30 s, puis trap 9 par l'erreur non rattrapée ; `date.st` : 10 à 20 s). Nouvelle op `Sys` `CLOCK_HIDE` (89, traitée par la VM) : `l1` = 1 arrête le temps virtuel de la VM (`Vm::timed` = instructions moins `hidden` et le retrait en cours `hide_from`), `l1` = 0 le reprend ; le temps de l'arbre (`foreign` de la racine, `total` de la file déterministe : `det_add`, `run_det`, `det_round`) ne compte que `timed` ; le compte d'instructions, les budgets (`consume`, `charge`, tranches, limites) et le JIT n'en savent rien ; sans effet en horloge réelle. `gc-verify-remembered!` encadre son parcours (`gc-verify-scan!`) par 89/1 et 89/0. Une première version retirait après coup les instructions faites depuis un `INSTR_COUNT` : un parcours plus long qu'une tranche (10 millions d'instructions dans un conteneur de 16 Mo) avait déjà été compté dans le temps de l'arbre à la fin de la tranche précédente, et la requête de `99-worldtool` dépassait encore ses 30 s ; d'où l'arrêt / reprise. Refusée au Smalltalk (`st-sys-args-ok?`, prim 134 : repli -38) : un programme ne cache pas son temps. `date.st` revient au délai par défaut. Tests : `clock_hide_stops_the_virtual_clock_but_not_the_instruction_count` (`src/vm/tests.rs` : temps arrêté, instructions comptées, valeur refusée, tranche finie pendant le retrait), `tests/stl/50-fs-clockhide.st` (refus côté Smalltalk ; échoue sans la garde). Suite entière verte sous `ST_GC_VERIFY=1 ST_GC_YOUNG=65536`.
 - **Gros tableau refusé à temps** (décembre 2026, trouvé par le workflow `variantes.yml` sous `STL_COMPILER=smalltalk`). `88-vathostile`, section « dans un conteneur » : au lieu de l'erreur ordinaire « cannot instantiate with this size », le conteneur mourait (« tas plein »), avec le compilateur Smalltalk seulement, car ça dépendait de la disposition du tas. En changeant temporairement le code de trap, la mort vient d'`oop-alloc`. `new-too-big?` (prim 41) compare la taille à la place libre **totale** de l'ancien tas, alors qu'il faut un bloc **d'un seul tenant**. Quand `gc-ensure!` (collecte complète, compactage s'il peut suffire) n'en obtenait pas, la primitive allouait quand même, et `old-alloc` rendait 0 (trap 2). Désormais, après `gc-ensure!`, si un objet de l'ancien tas ne tient toujours pas dans la zone d'allocation (`ol-limit - ol-free`), la primitive échoue (repli : erreur ordinaire). Première tentative écartée : réserver la place d'une nursery entière dans `new-room` faisait refuser des allocations légitimes dans un tas de 16 Mo (`81-wire-prims` : gros message de 20 000 éléments, trap 9). `88-vathostile` et `81-wire-prims` passent avec les deux compilateurs.
 - **`CLOCK_HIDE` étendu aux budgets** (décembre 2026). Sous `ST_GC_VERIFY=1 ST_GC_YOUNG=65536`, `40-stswitch`, `99-vmworld-priority` et `99-vmworld-limits` échouaient à chaque fois. Le parcours de vérification était retiré du temps virtuel, mais il entamait encore les limites d'instructions des conteneurs (`limit=`), leurs budgets (`VM_BUDGET`, `consume`) et leur part du partage pondéré (`charge`), ce qui faussait rapports de priorité, pauses et compilations dans un conteneur. Désormais, tout ce qui est imputé se compte comme le temps virtuel (`Vm::timed`) : `Tick.executed` (la VM et sa file déterministe : `timed` de l'arbre rendu par `det_round`), `consume` et `charge` dans les deux boucles de `pool.rs`, la limite posée par `children.rs` (`child.timed() + budget`). Les tranches elles-mêmes (`run_slice`, `slice_limit`), le compte d'instructions et le JIT n'en savent toujours rien : une tranche peut finir pendant un retrait, et seul ce qui est compté change. Test : `spawn_options_limit_and_withhold_capabilities` (`tests/vmchildren.rs`, quatre placements) : une boucle cachée bien plus longue que `limit=100000` laisse l'enfant répondre, alors que la même boucle visible le fait mourir (l'assertion échoue sans la correction).
+- **Parcours du tas par pas, `allInstances` en Smalltalk** (décembre 2026). La prim 189 faisait une
+  collecte complète puis deux parcours du tas entier dans une seule primitive : toute la VM attendait,
+  compositeur compris. Elle devient un **pas** de parcours de l'ancien tas (`heap-walk-step!`,
+  `47-reflect.lisp`), piloté depuis le Smalltalk par `HeapWalker` (`93-modelpush.st`) :
+  `Behavior>>allInstances` = `Smalltalk gc`, puis `(HeapWalker on: self) do: [...]`.
+  - Le curseur est un objet `[position epoch done filter]`. La position est un objet de l'ancien
+    tas, qui ne bouge pas. L'époque vaut `gc-compactions` au départ et `nil` avant le premier pas.
+    Après un compactage, le pas échoue (`HeapWalkError`, et `allInstances` recommence, trois fois
+    au plus).
+  - Chaque pas examine au plus `HeapWalker step` objets (4096). Entre deux pas il y a des points
+    sûrs : préemption, collectes, interruptions.
+  - Le filtre par classe est fait **par la primitive**, sur le mot de classe : aucun message n'est
+    envoyé aux objets parcourus (mandataires, `DbStub`). Ce n'est pas une accélération : sans lui,
+    il faudrait envoyer `class` à chaque objet.
+  - Un objet rendu n'est jamais mort, puisque le cycle incrémental avance entre deux pas. En
+    balayage, sont sautés : un objet non marqué devant `sw-pos`, et la zone libre en cours
+    `[sw-run, sw-pos)`. Le curseur ne s'arrête jamais non plus sur un mort : le balayage le
+    libérerait dessous.
+  - Pendant le marquage, et seulement alors, l'objet rendu est grisé comme par la barrière. Hors
+    marquage, `gc-shade!` pose quand même la marque : l'objet passait pour déjà parcouru au cycle
+    suivant, ce qu'il désignait était libéré (plantage trouvé en test, d'où la condition `gc-marking`).
+  - Sont aussi sautés : les objets remplacés (`becomeForward:`) et les contextes (un contexte du
+    recyclage ne doit pas atteindre le Smalltalk).
+  - Seul l'ancien tas est parcouru (un objet jeune bouge à chaque collecte mineure), d'où la collecte
+    complète au début. Un objet promu pendant le parcours peut être vu ou non.
+  - Toujours refusée dans un vat léger (genre 5) : `allInstances` y rend `#()`.
+  - Piège rencontré : `nil` est un objet du tas comme un autre. Une position `nil` prise pour « pas
+    encore commencé » faisait repartir le parcours du début chaque fois qu'il atteignait `nil`,
+    d'où l'époque comme marque de départ.
+
+  Mesures, en temps virtuel, collecte complète comprise :
+
+  | Cas | Ancienne prim 189 | Parcours par pas |
+  |---|---|---|
+  | `Association allInstances` (1 081 instances) | 56 ms | 74 ms |
+  | `Symbol allInstances` (8 974 instances) | 44 ms | 131 ms |
+
+  C'est plus lent (un envoi par instance trouvée), mais préemptible. Reste d'un bloc : la collecte
+  complète du début (`gc-full!`).
+
+  Test `tests/stl/93-heapwalk.st` :
+  - instances et sous-classes ; mortes non rendues ;
+  - mandataire qui ne reçoit aucun message ; aucun contexte rendu ;
+  - pas de 3 objets ; fin du parcours ;
+  - erreurs, curseur forgé ;
+  - préemption par un processus plus prioritaire pendant `allInstances` ;
+  - allocations pendant le parcours, puis `heap-verify`.
+
+  Suite entière sous `ST_GC_VERIFY=1 ST_GC_YOUNG=65536`, `ST_GC_STEP=200 ST_GC_YOUNG=65536` et
+  `ST_JIT_THRESHOLD=1`. Attendus mis à jour : `38-typesprims` (la primitive déclarée est maintenant
+  `HeapWalker>>primWalk:limit:`), `99-appvat-probe`.

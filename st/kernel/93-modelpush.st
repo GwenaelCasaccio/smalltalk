@@ -12,6 +12,40 @@
  par nom, même hachage d'identité ; les anciens objets sont remplacés partout par une collecte).
  Le ChangeLog note chaque opération sous une forme rejouée au démarrage suivant."
 
+"parcours de l'ancien tas par pas (prim 189, heap-walk-step! de 47-reflect.lisp) : chaque pas
+ examine au plus Step objets et s'arrête sur le premier de la classe cherchée (tous si nil) ; le
+ filtre est fait par la primitive, sur le mot de classe : aucun message n'est envoyé aux objets
+ parcourus (mandataires, DbStub). Entre deux pas il y a des points sûrs : préemption, collectes,
+ interruptions. Seul l'ancien tas est parcouru : faire une collecte complète avant pour y trouver
+ tout ce qui vit (Behavior>>allInstances). Jamais rendus : objets morts, remplacés (becomeForward:),
+ contextes. Un compactage du tas pendant le parcours (clonage, image, fragmentation) le rend
+ invalide : HeapWalkError. Refusé dans un vat léger : rien n'est parcouru."
+Error subclass: HeapWalkError [
+]
+
+Object subclass: HeapWalker [
+  | position epoch done filter |
+  Step := 4096.
+  HeapWalker class >> on: aClassOrNil [ ^self new setFilter: aClassOrNil ]
+  HeapWalker class >> step [ ^Step ]
+  "objets examinés par pas (tests)"
+  HeapWalker class >> step: n [ Step := n ]
+  setFilter: aClassOrNil [ filter := aClassOrNil. done := false ]
+  primWalk: aClassOrNil limit: n [
+    <primitive: 189>
+    (aClassOrNil isNil or: [aClassOrNil isKindOf: Behavior]) ifFalse: [^self error: 'HeapWalker: a class or nil expected'].
+    "pas commencé : refusé (vat léger), rien n'est parcouru ; sinon le tas a été compacté"
+    epoch isNil ifTrue: [done := true. ^false].
+    ^HeapWalkError new signal: 'heap compacted during the walk'
+  ]
+  isDone [ ^done == true ]
+  "aBlock pour chaque objet trouvé"
+  do: aBlock [
+    [done == true] whileFalse: [
+      (self primWalk: filter limit: Step) ifTrue: [aBlock value: position]]
+  ]
+]
+
 Behavior extend [
   primClassVariables: anArray [ ^self primClassVariables: anArray mirror: StructureMirror system ]
   primClassVariables: anArray mirror: aMirror [
@@ -19,9 +53,18 @@ Behavior extend [
     (StructureMirror mirror: aMirror allows: self) ifFalse: [^StructureMirror denied: self].
     ^self error: 'bad class variables'
   ]
-  primAllInstances [ <primitive: 189> ^#() ]
-  "instances directes (après une collecte)"
-  allInstances [ ^self primAllInstances ]
+  "instances directes, trouvées après une collecte complète par un parcours du tas par pas
+   (HeapWalker : préemptible, le reste du système continue entre deux pas) ; un objet créé
+   pendant le parcours peut y être ou non ; aucune dans un vat léger (parcours refusé)"
+  allInstances [
+    | r |
+    3 timesRepeat: [
+      r := OrderedCollection new.
+      Smalltalk gc.
+      [(HeapWalker on: self) do: [:o | r add: o]. ^r asArray]
+        on: HeapWalkError do: [:e | e return: nil]].
+    ^HeapWalkError new signal: 'heap compacted during every walk'
+  ]
   "format des instances : 0 pointeurs, 1 octets, 2 mots bruts"
   instanceFormat [ ^self instVarAt: 3 ]
   Behavior class >> primReshape: specs [ ^self primReshape: specs mirror: StructureMirror system ]
