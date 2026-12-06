@@ -1,4 +1,4 @@
-(#graph (#ref 1 ) ((#obj 1 'Person' ('Ana' 30 (#arr (#ref 2 ) (#ref 3 ) ) (#ref 4 ) (#ref 5 ) ) ) (#obj 2 'Person' ('Cy' 7 (#arr (#ref 3 ) ) nil nil ) ) (#obj 3 'Person' ('Bo' nil (#arr (#ref 1 ) ) nil nil ) ) (#obj 4 'Date' (9620 ) ) (#obj 5 'Dog' ('Rex' ) ) ) ('Person' '791a8ea379cf8ec438f64bc272119a2d' 'Date' '64c706c810f817bfafc35218b97be8fc' 'Dog' 'b77f8095715ab4e06c58d56af72437da' ) )
+(#graph (#ref 1 ) ((#obj 1 'Person' ('Ana' 30 (#arr (#ref 2 ) (#ref 3 ) ) (#ref 4 ) (#ref 5 ) ) ) (#obj 2 'Person' ('Cy' 7 (#arr (#ref 3 ) ) nil nil ) ) (#obj 3 'Person' ('Bo' nil (#arr (#ref 1 ) ) nil nil ) ) (#obj 4 'Date' (9620 ) ) (#obj 5 'Dog' ('Rex' ) ) ) ('Person' '791a8ea379cf8ec438f64bc272119a2d' 'Date' '64c706c810f817bfafc35218b97be8fc' 'Dog' 'b77f8095715ab4e06c58d56af72437da' ) ('Person' ('name' 'age' 'friends' 'born' 'pet' ) 'Date' ('days' ) 'Dog' ('name' ) ) )
 Person(Ana)
 1996-05-04
 Dog
@@ -43,4 +43,4 @@ true
 100
 'cannot encode: string expected'
 'cannot encode: no alternative matches'
-(#graph 7 () () )
+(#graph 7 () () () )

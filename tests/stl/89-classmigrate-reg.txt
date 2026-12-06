@@ -1,0 +1,12 @@
+(5 ('RgPerson' ('nom' 'age' 'ami' ) ) )
+(() () )
+'invalid data: shape mismatch for RgPerson (declared differently by the producer)'
+(('Ana' 1996 false ) ('Bo' 2019 false ) true )
+'invalid data: integer below 1900'
+'true'
+'invalid data: shape mismatch for RgPerson (declared differently by the producer)'
+('Bo' 2019 false )
+'invalid data: bad descriptions'
+'invalid data: bad descriptions'
+'invalid data: bad value'
+(true true () )
