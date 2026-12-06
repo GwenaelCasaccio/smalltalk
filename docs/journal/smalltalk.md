@@ -134,3 +134,21 @@ Faites : 1 outillage Lisp, 2 modèle objet, 3 bytecodes, 4 interpréteur, 5 prim
   - `tests/stl/37-karatsuba.st` : découpe par octets ; Karatsuba avec des seuils de 1 à 16 octets contre la primitive d'un coup ; au-delà de la borne, vérification modulo deux premiers, signes, commutativité, `(x + 1)²`, factorielles ; même erreur au-delà de 32 Ko ; aucun appel d'une primitive `primDigit…` au-delà d'un million d'instructions pour un produit de 16 Ko.
   - `87-profile-longest` multiplie un nombre plein (une puissance de 2 est maintenant presque gratuite).
   - `80-shell-blocks` attend la fin de chaque commande avant la suivante : lancées d'affilée, les blocs gardés dépendaient de l'ordonnancement, qui a changé.
+- **Division, écriture et lecture de grands entiers bornées** (décembre 2026, chantier « primitives longues », étape 4). Même principe qu'à l'étape 3 : au-delà d'un travail borné (≈ 1 million d'instructions), la primitive échoue et son repli Smalltalk donne le même résultat par appels bornés.
+  - **Division** (prim 340) : algorithme D de Knuth en chiffres de 16 bits (`lg-knuth!`, `h16`) ; échoue quand le quotient aurait plus de max(2, `lg-div-work` / chiffres du diviseur) chiffres de 16 bits (`lg-div-too-long?`, 20 000 ; un diviseur de plus de 20 Ko dépasse un peu le million : deux chiffres passent toujours). Repli : division longue par tranches de c octets du dividende (`bytesFrom:count:`), le reste toujours sous le diviseur ; `Integer class>>divisionWork`.
+  - **Écriture** (prim 223) : échoue au-delà de `lg-print-max` (512 octets) ; repli `printMagnitude:` : divisions courtes répétées par base^c (base^c < 2^47 : un passage sur les octets par appel, le calcul de la primitive découpé), morceaux complétés de zéros, le reste écrit par la primitive. Diviser pour régner (division par base^k) était 2,3 fois plus lent avec une division quadratique.
+  - **Lecture** (prim 225) : échoue au-delà de `lg-read-max` (1 200 caractères) quand le nombre est grand ; repli : haut × base^k + bas, chaque moitié lue de même (texte invalide ou signe au milieu : nil, comme la primitive).
+  - **Karatsuba** : le cas de base dépend du travail (produits de chiffres de 16 bits ≤ celui d'un carré du seuil) et non plus de la taille du plus grand facteur : un facteur court ne fait plus découper l'autre jusqu'à 256 octets.
+  - Reste d'un bloc : un littéral entier très long dans un source (`lg-literal`, pendant la compilation).
+
+  Mesures (CLI, instructions de la VM) :
+
+  | Calcul | `master` (un appel) | Après : total | Après : plus long appel |
+  |---|---|---|---|
+  | `(2^100000 - 1) quoRem: (2^50000 + 7)` | 1,88 G | 873 M | 1,17 M |
+  | `3000 factorial printString` (écriture seule) | 44 M | 71 M | 0,88 M |
+  | `10000 factorial` | 7,1 G (total) | 2,24 G | 0,45 M |
+
+  L'écriture est 1,6 fois plus lente (une allocation par passage), mais préemptible.
+
+  Test : `tests/stl/37-largeint-steps.st` : tranches d'octets ; division (q × b + r = a, |r| < |b|, signe du reste) pour des tailles de 7 à 9 000 octets et les quatre signes, `//` et `\\` ; écriture et relecture en bases 2, 10, 16 et 36 jusqu'à 9 000 octets, négatifs compris ; `3000 factorial` ; zéros au milieu (10^5000 + 7) ; lecture d'un texte invalide après un long préfixe ; aucun appel d'une primitive d'`Integer` au-delà de 1,3 million d'instructions.
