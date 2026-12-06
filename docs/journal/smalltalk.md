@@ -116,3 +116,21 @@ Faites : 1 outillage Lisp, 2 modèle objet, 3 bytecodes, 4 interpréteur, 5 prim
 - Un processus forké n'hérite plus du débogueur de son créateur (`#debugger` retiré de l'environnement copié par `newProcess`) : il désigne le processus débogué.
 - Test : `tests/stl/30-process-error.st` (processus fautif terminé, `ensure:` exécuté, les autres continuent ; `ZeroDivide` dans un processus nommé ; débogueur non hérité ; débogueur simulé au bureau).
 - Suite (même jour) : les deux processus de l'exemple, sans erreur, n'écrivaient rien au Transcript du bureau. Le Workspace évalue sous `Transcript capture:` (`ToolEval evaluate:for:tee:`) et recopie la capture au Transcript à la fin ; un processus forké héritait du flux de la capture (`#transcript` de l'environnement copié) et y écrivait après, quand plus personne ne le lisait (défaut ancien, masqué par l'arrêt de la VM). `capture:` redirige maintenant vers un `TranscriptCapture` (82-reflect) : la sortie va dans son tampon tant que la capture est ouverte (un processus attendu dans la capture y écrit toujours, `75-process-env`), puis, une fois close, dans la sortie d'avant elle (un flux, une autre capture, ou le terminal). Une redirection ordinaire (`redirectTo:during:`, sortie en direct du shell) reste héritée telle quelle. Une première version (sortie d'avant donnée au processus dès sa création) cassait le cas du processus attendu. Test : `tests/stl/30-process-transcript.st` (terminal, captures imbriquées sous une redirection, redirection héritée, processus attendu, chemin du Workspace par `ToolEval`).
+- **Multiplication de grands entiers bornée** (décembre 2026, chantier « primitives longues », étape 3). Mesure (étape 1) : environ 38 instructions par produit d'octets, donc 6 ms pour 128 × 128 octets et près de 400 s d'un seul appel pour 32 Ko × 32 Ko, pendant lesquelles rien d'autre ne tournait dans la VM.
+  - `lg-mul!` (`51-largeint.lisp`) multiplie par **chiffres de 16 bits** (quatre fois moins de produits ; un octet nul posé après chaque magnitude) avec des pointeurs qui avancent ; `lg-add!` et `lg-sub!` par chiffres de 32 bits (un résultat d'addition est raccourci avant d'être comparé à `lg-max`).
+  - La prim 339 **échoue** au-delà de `lg-mul-work` (30 000 produits de chiffres de 16 bits, ≈ 1 million d'instructions : deux facteurs de 340 octets). Son **repli** (`Integer>>primDigitMultiply:negative:`) donne le même résultat : `Integer class>>karatsuba:with:` (seuil `karatsubaBytes` = 256 octets ; `karatsuba:with:threshold:` pour les tests), en Smalltalk, au-dessus de la primitive appelée sur des facteurs bornés ; un facteur court est multiplié par moitiés de l'autre. Même erreur qu'avant au-delà de 32 Ko (`Integer class>>maxBytes`).
+  - Découpe par octets sans primitive nouvelle : `byteSize`, `lowBytes:`, `highBytes:`, `shiftBytes:` (grands entiers : copie d'octets dans un grand entier neuf par la prim 96, déjà celle de `primReplaceFrom:to:with:startingAt:`, déclarée sous le nom `primBytesFrom:to:with:startingAt:` dans `84-typesprims.st`, puis normalisation par `primDigitAdd: 0`).
+
+  Mesures (CLI, instructions de la VM) :
+
+  | Produit | Avant | Après : total | Après : plus long appel |
+  |---|---|---|---|
+  | 600 × 600 octets | 3,4 M (un appel) | 2,2 M | 0,19 M |
+  | 16 Ko × 16 Ko | ≈ 9,7 G (un appel, estimé) | 449 M | 0,51 M |
+
+  Bancs : `numbers` −1,2 %.
+
+  Tests :
+  - `tests/stl/37-karatsuba.st` : découpe par octets ; Karatsuba avec des seuils de 1 à 16 octets contre la primitive d'un coup ; au-delà de la borne, vérification modulo deux premiers, signes, commutativité, `(x + 1)²`, factorielles ; même erreur au-delà de 32 Ko ; aucun appel d'une primitive `primDigit…` au-delà d'un million d'instructions pour un produit de 16 Ko.
+  - `87-profile-longest` multiplie un nombre plein (une puissance de 2 est maintenant presque gratuite).
+  - `80-shell-blocks` attend la fin de chaque commande avant la suivante : lancées d'affilée, les blocs gardés dépendaient de l'ordonnancement, qui a changé.

@@ -35,6 +35,7 @@ TypeDeclarations subclass: PrimitiveTypes [
     env class: 'Array' sigs: #('primAllStringsMax: Integer -> Boolean' 'primBSearch: any count: Integer inner: Boolean -> Integer'
       'primBecome: Array -> self' 'primBecomeForward: Array -> self' 'primFrom: Integer to: Integer put: any -> self').
     env class: 'SequenceableCollection' sigs: #('primReplaceFrom: Integer to: Integer with: any startingAt: Integer -> self').
+    env class: 'LargePositiveInteger' sigs: #('primBytesFrom: Integer to: Integer with: Integer startingAt: Integer -> self').
     "mandataires sans superclasse : seuls ces deux messages ne sont pas transmis"
     #('EventualRef' 'FarRef' 'LightRef' 'MembraneRef' 'Mock' 'Promise') do: [:n |
       env class: n sigs: #('class -> any' 'identityHash -> Integer')].

@@ -148,8 +148,9 @@ Eval [
   b1 pinned: false.
   "au-delà de maxBlocks : les plus anciens terminés sont oubliés"
   ShellTool maxBlocks: 3.
-  1 to: 5 do: [:i | t run: i printString].
-  t waitIdle.
+  "chaque commande finie avant la suivante : lancées d'affilée, celles qui tournent encore ne
+   peuvent pas être oubliées, et ce qui reste dépend de l'ordonnancement"
+  1 to: 5 do: [:i | t run: i printString. t waitIdle].
   "une commande de plus, toutes les autres finies : l'oubli ne dépend pas de l'ordonnancement"
   t run: '6'.
   t waitIdle.

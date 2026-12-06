@@ -2,9 +2,9 @@
  rapport) ; un grand appel unique domine de nombreux petits"
 Eval [ | r lp big text |
   r := Profiler spyOn: [
-      | a |
+      | a x |
       1 to: 200 do: [:i | a := Array new: 10].
-      (1 bitShift: 8000) * (1 bitShift: 8000).
+      x := (1 bitShift: 2400) - 1 // 3. x * x.
       a size]
     period: 5000.
   r value printNl.
