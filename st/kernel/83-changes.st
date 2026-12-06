@@ -242,22 +242,26 @@ Behavior extend [
   compile: aString [
     | r prev |
     prev := self journalPrevious: aString.
+    ClassHistoryStore willChange: self.
     r := self primCompile: aString.
-    (r isKindOf: CompiledMethod) ifTrue: [ChangeLog logMethod: r. self journalCompiled: r previous: prev. ^r].
+    (r isKindOf: CompiledMethod) ifTrue: [ChangeLog logMethod: r. self journalCompiled: r previous: prev. ClassHistoryStore changed: self. ^r].
     ^CompileError new line: (r at: 1); signal: (r at: 2)
   ]
   compile: aString ifFail: aBlock [
     | r prev |
     prev := self journalPrevious: aString.
+    ClassHistoryStore willChange: self.
     r := self primCompile: aString.
-    (r isKindOf: CompiledMethod) ifTrue: [ChangeLog logMethod: r. self journalCompiled: r previous: prev. ^r].
+    (r isKindOf: CompiledMethod) ifTrue: [ChangeLog logMethod: r. self journalCompiled: r previous: prev. ClassHistoryStore changed: self. ^r].
     ^aBlock numArgs = 0 ifTrue: [aBlock value] ifFalse: [aBlock value: (CompileError new line: (r at: 1); messageText: (r at: 2); yourself)]
   ]
   removeSelector: aSymbol [
     | old |
     old := CodeChanges guard: [(self ownMethodAt: aSymbol) ifNotNil: [:m | m source]].
+    (self includesSelector: aSymbol) ifTrue: [ClassHistoryStore willChange: self].
     (self primRemoveSelector: aSymbol) ifFalse: [^self error: 'no method ', aSymbol].
     ChangeLog logRemove: aSymbol in: self.
+    ClassHistoryStore changed: self.
     CodeChanges guard: [CodeChanges live noteRemove: self instanceClass name asString side: self isMeta selector: aSymbol old: old].
     ^aSymbol
   ]
@@ -289,16 +293,20 @@ Class extend [
   subclass: aSymbol [
     | c old |
     old := CodeChanges guard: [(Smalltalk at: aSymbol ifAbsent: [nil]) ifNotNil: [:k | (k isKindOf: Class) ifTrue: [k definitionString] ifFalse: [nil]]].
+    old isNil ifFalse: [ClassHistoryStore willChange: (Smalltalk at: aSymbol)].
     c := self primSubclass: aSymbol.
     ChangeLog logDefinition: c old: old.
+    ClassHistoryStore changed: c.
     ^c
   ]
   primSubclass: aSymbol [ ^self primSubclass: aSymbol mirror: StructureMirror system ]
   instanceVariableNames: aString [
     | old |
     old := CodeChanges guard: [self definitionString].
+    ClassHistoryStore willChange: self.
     self primInstanceVariableNames: aString.
-    ChangeLog logDefinition: self old: old
+    ChangeLog logDefinition: self old: old.
+    ClassHistoryStore changed: self
   ]
   primInstanceVariableNames: aString [ ^self primAddInstVarNames: aString mirror: StructureMirror system ]
 ]
