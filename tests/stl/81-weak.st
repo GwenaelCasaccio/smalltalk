@@ -78,6 +78,10 @@ Eval [
   "le même chemin une seconde fois (un autre registre) écrase les cases des cadres réutilisés
    (traduction du JIT comprise) où l'objet enregistré a pu rester au-dessus de sp"
   WkHelper registerGarbageIn: WeakRegistry new action: [nil].
+  "deux collectes : Smalltalk gc est une boucle Smalltalk (collecte par tranches), ses cadres
+   déplacent les cases réutilisées ; une valeur restée au-dessus de sp d'une pile vivante peut
+   retenir l'objet le temps d'une collecte"
+  Smalltalk gc.
   Smalltalk gc.
   reg finalize.
   log asArray printNl.
