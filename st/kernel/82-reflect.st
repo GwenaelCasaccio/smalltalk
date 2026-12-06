@@ -47,6 +47,8 @@ Behavior extend [
   compiledMethodAt: aSymbol [
     ^self compiledMethodAt: aSymbol ifAbsent: [self error: 'no method ', aSymbol]
   ]
+  "Point >> #x : la méthode compilée de ce sélecteur dans cette classe"
+  >> aSymbol [ ^self compiledMethodAt: aSymbol ]
   sourceCodeAt: aSymbol [ ^(self compiledMethodAt: aSymbol) sourceString ]
   "méthode aSymbol définie par la classe elle-même, nil sinon (recherche hachée, prim 184)"
   ownMethodAt: aSymbol [ <primitive: 184> ^self scanMethodAt: aSymbol ]

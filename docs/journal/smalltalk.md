@@ -2,6 +2,29 @@
 
 Journal des travaux (historique, détails, mesures), tiré de l'ancien `AGENTS.md` ; les règles à garder en tête sont dans [`AGENTS.md`](../../AGENTS.md). Index : [README.md](README.md).
 
+## Pas à pas : arrêt perdu de « Déboguer » (décembre 2026)
+
+`Debugger class>>debug:` arme le mode 4 (`primRunTo:`) avec son propre cadre comme plancher ; le
+piège (`step-trap`) n'est posé qu'au prochain `ctx-cache!`. Une interruption ou un changement de
+processus entre l'armement et `aBlock value` ramenait dans ce cadre par `ctx-cache!` : `step-decide`
+y voyait un contexte du plancher (« calcul fini ») et coupait le suivi avant d'entrer dans le bloc ;
+le do-it s'exécutait alors sans s'arrêter. Le rythme des tranches (donc tout changement du noyau)
+décidait : `tests/tui.rs` `stepping_into_a_method_shows_its_source` échouait après l'ajout de
+quelques méthodes de collections. `step-entered` (59-step) : sous le plancher, le suivi n'est coupé
+qu'après être passé au-dessus (un contexte d'un autre genre que 3, hors interruption) ; 0 pour
+`primRunTo:`, 1 pour `primStep:` (qui attend déjà son retour dans le cadre visé, `step-wait`).
+Test `tests/stl/59-step-runto.st` (un `Processor yield` vers un autre processus prêt entre
+l'armement et l'appel du bloc : 0 arrêt avant, 1 après).
+
+Relevé au passage : la première vérification de types d'une session (Workspace, avant d'évaluer)
+construit l'index des sélecteurs de `TypeEnvironment standard` (`definersOf:`, toutes les classes :
+≈ 0,6 s réelles, ≈ 10 s virtuelles dans les harnais), reconstruit après chaque compilation dans le
+Browser (`forgetAnnotationsOf:`). Le construire dans l'image serait faux (une classe chargée ensuite
+par un fichier n'y serait pas : seule la compilation du Browser l'invalide) ; mettre
+`TypeEnvironment standard` seul dans l'image alourdissait chaque collecte et décalait d'autres tests
+du bureau : abandonné. `the_process_tool_shows_the_processes_of_another_vat` construit l'index dans
+sa mise en place (sa touche `s` arrivait sinon avant que l'outil soit prêt).
+
 ## Streams, Interval, instVarNamed: (décembre 2026)
 
 `ReadStream` : `next:`, `upTo:`, `skipTo:`, `peekFor:`, `position`/`position:` (bornés), `collection` ;
@@ -11,7 +34,10 @@ Array (avant : toujours une String, `nextPut:` d'un entier échouait) ; le chemi
 inchangé. `Interval>>copyEmpty:` rend un Array : `copyFrom:to:`, `,` et `upToEnd` sur un intervalle
 échouaient (`at:put:` refusé). `Object>>instVarNamed:` / `instVarNamed:put:` par
 `allInstVarNames` (NotFound pour un nom inconnu). Tout en Smalltalk, sans primitive. Test
-`tests/stl/60-stream-protocol.st`.
+`tests/stl/60-stream-protocol.st`. Ensuite : `Collection class>>with:`… `withAll:` (par `add:` :
+Set, IdentitySet, Dictionary d'Associations ; `ArrayedCollection class>>withAll:`),
+`Dictionary>>add:` (une Association), `Behavior>>>>` (`Object >> #printString`, la méthode de la
+classe elle-même, comme `compiledMethodAt:`). Test `tests/stl/40-collection-with.st`.
 
 ## Reprise refusée : IllegalResumeAttempt (décembre 2026)
 
