@@ -31,7 +31,7 @@ Eval [
    ok value: #primSpawn: value: 'VmWorld class'. ok value: #activeProcess value: 'ProcessScheduler'.
    ok value: #ownMethodAt: value: 'Behavior'. ok value: #encode: value: 'Wire class'} printNl.
   "--- l'inférence des enveloppes : ^self primXxx"
-  {env inferredResultOf: #allInstances in: Behavior. env inferredResultOf: #allClasses in: Smalltalk class.
+  {env inferredResultOf: #primWalk:limit: in: HeapWalker. env inferredResultOf: #allClasses in: Smalltalk class.
    env inferredResultOf: #codePoints in: String. env inferredResultOf: #intern: in: VatSymbols. env inferredResultOf: #+ in: SmallInteger} printNl.
   (env inferredResultOf: #render in: Screen) printNl.
   (env inferredResultOf: #clear in: Screen) printNl.

@@ -2,6 +2,6 @@ true
 ()
 ()
 ('N' 'Boolean' 'Array<Integer>' 'Integer | nil' 'Process' 'CompiledMethod | nil' 'String' )
-(Array Array Array<Integer> Symbol Number )
+(Boolean Array Array<Integer> Symbol Number )
 any
 self

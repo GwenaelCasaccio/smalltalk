@@ -94,7 +94,8 @@ TypeDeclarations subclass: PrimitiveTypes [
       'primRender -> any' 'primText: String x: Integer y: Integer attr: Integer clip: Rect max: Integer pad: any -> any')
   ]
   classes: env [
-    env class: 'Behavior' sigs: #('ownMethodAt: Symbol -> CompiledMethod | nil' 'primAllInstances -> Array'
+    env class: 'HeapWalker' sigs: #('primWalk: any limit: Integer -> Boolean').
+    env class: 'Behavior' sigs: #('ownMethodAt: Symbol -> CompiledMethod | nil'
       'primAddInstVarNames: String mirror: StructureMirror -> self' 'primClassVariables: Array mirror: StructureMirror -> self'
       'primCompile: String mirror: StructureMirror -> CompiledMethod | Array'
       'primCompile: String view: Array symbols: VatSymbols mirror: StructureMirror -> CompiledMethod | Array'

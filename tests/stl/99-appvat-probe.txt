@@ -27,7 +27,7 @@ Recette (tests) — ok
 Shell — ok
 Transcript — ok
 Vats légers — ok
-    prim 189 ×2  Behavior>>primAllInstances
+    prim 189 ×2  HeapWalker>>primWalk:limit:
 Workspace — ok
 Workspace : print it — Error : print it : '3 + 4'
     prim 81 ×1  SystemDictionary>>at:

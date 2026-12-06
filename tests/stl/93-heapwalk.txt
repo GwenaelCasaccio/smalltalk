@@ -1,0 +1,12 @@
+(50 50 7 )
+(2 0 )
+(true 0 0 )
+(50 7 )
+(7 true )
+'HeapWalker: a class or nil expected'
+#HeapWalkError
+59
+(#debut #reveil 3000 )
+(true true 0 )
+(true 0 )
+2000
