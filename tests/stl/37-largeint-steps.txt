@@ -1,0 +1,9 @@
+(true true 0 1 )
+true
+(true true true )
+true
+(9131 '414935960343' '00000000' )
+(5001 $1 $7 4999 )
+(nil nil 3000 )
+true
+true

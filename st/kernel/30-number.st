@@ -60,12 +60,20 @@ Integer extend [
    prim 225 (repli : le même calcul en Smalltalk)"
   Integer class >> readFrom: aString radix: base [
     <primitive: 225>
-    | n neg start d |
+    | n neg start d hi lo k |
     (base between: 2 and: 36) ifFalse: [^nil].
     aString isEmpty ifTrue: [^nil].
     neg := (aString at: 1) = $-.
     start := neg ifTrue: [2] ifFalse: [1].
     start > aString size ifTrue: [^nil].
+    "long texte : la prim 225 n'en lit qu'une partie d'un coup ; haut * base^k + bas (k chiffres)"
+    (aString isString and: [aString size > self readChars]) ifTrue: [
+      k := aString size - start + 1 // 2.
+      hi := self readFrom: (aString copyFrom: start to: aString size - k) radix: base.
+      lo := self readFrom: (aString copyFrom: aString size - k + 1 to: aString size) radix: base.
+      (hi isNil or: [lo isNil or: [lo < 0]]) ifTrue: [^nil].
+      n := (hi * (base raisedTo: k)) + lo.
+      ^neg ifTrue: [n negated] ifFalse: [n]].
     n := 0.
     start to: aString size do: [:i |
       d := (aString at: i) radixDigitValue.
@@ -206,6 +214,8 @@ Integer extend [
    par copies d'octets, en temps linéaire)"
   lowBytes: m [ ^m >= self byteSize ifTrue: [self] ifFalse: [self bitAnd: (1 bitShift: 8 * m) - 1] ]
   highBytes: m [ ^m >= self byteSize ifTrue: [0] ifFalse: [self bitShift: -8 * m] ]
+  "k octets de la magnitude à partir de l'octet start (1 = le plus bas)"
+  bytesFrom: start count: k [ ^(self highBytes: start - 1) lowBytes: k ]
   shiftBytes: m [
     | r v |
     (self = 0 or: [m = 0]) ifTrue: [^self].
@@ -227,7 +237,8 @@ Integer extend [
     na := a byteSize. nb := b byteSize.
     na < nb ifTrue: [^self karatsuba: b with: a threshold: t].
     nb = 0 ifTrue: [^0].
-    na <= t ifTrue: [^a primDigitMultiply: b negative: false].
+    "assez petit pour un appel : le travail (produits de chiffres de 16 bits) d'un carré de t octets"
+    (na + 1 // 2) * (nb + 1 // 2) <= ((t + 1 // 2) * (t + 1 // 2)) ifTrue: [^a primDigitMultiply: b negative: false].
     m := na + 1 // 2.
     a0 := a lowBytes: m. a1 := a highBytes: m.
     "facteur court : a en deux moitiés, chacune fois b"
@@ -239,7 +250,33 @@ Integer extend [
     z1 := (self karatsuba: a0 + a1 with: b0 + b1 threshold: t) - z0 - z2.
     ^((z2 shiftBytes: m) + z1 shiftBytes: m) + z0
   ]
-  primDigitDivide: b negative: aBoolean [ <primitive: 340> ^self error: 'integer too large' ]
+  "prim 340 : {quotient du signe donné. reste du signe du receveur} d'un coup si le travail est borné
+   (lg-div-work : chiffres du quotient fois chiffres du diviseur, en 16 bits) ; au-delà, le repli
+   divise par tranches d'octets du dividende, chaque appel de la primitive borné (division longue :
+   le reste reste sous le diviseur, chaque tranche donne au plus ses octets de quotient)"
+  primDigitDivide: b negative: aBoolean [
+    <primitive: 340>
+    | a d nd c pos q r qr chunk |
+    (b isInteger and: [b ~= 0 and: [aBoolean == true or: [aBoolean == false]]])
+      ifFalse: [^self error: 'integer too large'].
+    a := self abs. d := b abs.
+    nd := d byteSize + 1 // 2.
+    "octets par tranche : c / 2 + 1 chiffres de quotient au plus (lg-div-too-long? de 51-largeint.lisp)"
+    c := 2 * (((Integer divisionWork // nd) max: 2) - 1).
+    q := 0. r := 0. pos := a byteSize.
+    [pos > 0] whileTrue: [
+      | k |
+      k := c min: pos.
+      chunk := a bytesFrom: pos - k + 1 count: k.
+      pos := pos - k.
+      r := (r shiftBytes: k) + chunk.
+      qr := r primDigitDivide: d negative: false.
+      q := (q shiftBytes: k) + (qr at: 1).
+      r := qr at: 2].
+    ^{q primDigitAdd: 0 negative: aBoolean. r primDigitAdd: 0 negative: self negative}
+  ]
+  "travail d'un appel de la prim 340 au plus (lg-div-work de 51-largeint.lisp)"
+  Integer class >> divisionWork [ ^20000 ]
   primDigitCompare: b [ <primitive: 341> ^self error: 'not an integer' ]
   "division exacte : un entier ; sinon une fraction réduite (7 / 2 = (7/2))"
   / other [
@@ -307,6 +344,8 @@ Integer extend [
   printString: base [
     <primitive: 223>
     | n s digits |
+    (self isLarge and: [base isInteger and: [base between: 2 and: 36]]) ifTrue: [
+      ^self negative ifTrue: ['-' , (self abs printMagnitude: base)] ifFalse: [self printMagnitude: base]].
     self = 0 ifTrue: [^'0'].
     n := self abs.
     s := WriteStream on: (String new: 8).
@@ -316,6 +355,32 @@ Integer extend [
     digits reverseDo: [:d | s nextPut: (Character value: (d < 10 ifTrue: [48 + d] ifFalse: [55 + d]))].
     ^s contents
   ]
+  "écriture d'une magnitude (receveur positif) au-delà de ce que la prim 223 écrit d'un coup : des
+   divisions courtes par base^c (c chiffres, base^c < 2^47 : un seul passage sur les octets par
+   appel, le calcul de la primitive découpé) jusqu'à ce que le reste soit assez court pour elle"
+  printMagnitude: base [
+    | c p n chunks qr s |
+    (self isLarge not or: [self byteSize <= Integer printBytes]) ifTrue: [^self printString: base].
+    c := 0. p := 1.
+    [p * base < 140737488355328] whileTrue: [p := p * base. c := c + 1].
+    chunks := OrderedCollection new.
+    n := self.
+    [n isLarge and: [n byteSize > Integer printBytes]] whileTrue: [
+      qr := n quoRem: p.
+      chunks add: (qr at: 2).
+      n := qr at: 1].
+    s := WriteStream on: (String new: chunks size + 2 * c).
+    s nextPutAll: (n printString: base).
+    chunks reverseDo: [:d | | t |
+      t := d printString: base.
+      c - t size timesRepeat: [s nextPut: $0].
+      s nextPutAll: t].
+    ^s contents
+  ]
+  "octets d'un grand entier que la prim 223 écrit d'un coup (lg-print-max de 51-largeint.lisp)"
+  Integer class >> printBytes [ ^512 ]
+  "caractères que la prim 225 lit d'un coup (lg-read-max)"
+  Integer class >> readChars [ ^1200 ]
   "16rFF (base 10 : sans préfixe)"
   printString: base radix: withPrefix [
     | s |
@@ -390,6 +455,14 @@ LargePositiveInteger extend [
     m <= 0 ifTrue: [^self abs].
     r := LargePositiveInteger basicNew: n.
     r primBytesFrom: 1 to: n with: self startingAt: m + 1.
+    ^r primDigitAdd: 0 negative: false
+  ]
+  bytesFrom: start count: k [
+    | n r |
+    n := (self basicSize - start + 1) min: k.
+    n <= 0 ifTrue: [^0].
+    r := LargePositiveInteger basicNew: n.
+    r primBytesFrom: 1 to: n with: self startingAt: start.
     ^r primDigitAdd: 0 negative: false
   ]
   shiftBytes: m [
