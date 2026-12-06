@@ -776,7 +776,10 @@ fn the_process_tool_shows_the_processes_of_another_vat() {
     let setup = st_eval(
         "Object subclass: Attente [ attendre: s [ | compte | compte := 7. [true] whileTrue: [s wait] ] ]
 Eval [ | lv p | lv := Vat light: 'calculs'. Smalltalk at: #LV put: lv.
-  p := lv newProcess: [Attente new attendre: Semaphore new]. p name: 'attente'. p resume ]",
+  p := lv newProcess: [Attente new attendre: Semaphore new]. p name: 'attente'. p resume ]
+\"index des sélecteurs du vérificateur de types construit d'avance : sinon la première évaluation
+ du Workspace le construit (≈ 10 s virtuelles), et s arrive avant que l'outil soit prêt\"
+Eval [ TypeEnvironment standard definersOf: #yourself ]",
     );
     let mut now = tool('W');
     now.extend(typed("VatProcessTool openIn: Desktop current on: LV"));
