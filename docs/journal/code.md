@@ -87,3 +87,23 @@ classes anciennes vivantes dans l'image, aucune primitive.
   de la base est `Foo dbShapeHash` du temps de cette forme. Test `tests/stl/89-classmigrate-db.st`
   (trois formes, deux étapes, départ par empreinte et `dbMigrateFrom:` ensuite, lu sans être
   réécrit, réécrit quand on le modifie, une autre image sans migration, erreur, `upgrade`).
+- Étape 4, registre de données (et donc Wire, vats, conteneurs, qui passent par lui ;
+  `82-datareg.st`) : le graphe a un cinquième élément, les descriptions `{'Classe'. {noms des champs
+  déclarés}. …}`, pour les mêmes classes que les formes (une fois par canal ordonné, comme elles).
+  Quand l'empreinte d'une classe diffère, le décodeur cherche un chemin de migrations
+  (`ShapeMigrator for: classe target: champsDéclarés`, nouveau constructeur : la forme du registre
+  est la liste des champs déclarés) de la liste décrite par le producteur vers sa déclaration ; s'il
+  y en a un (non vide : mêmes champs et types différents restent refusés, sinon un changement de type
+  passerait en silence), les valeurs sont décodées sans type (`decodeGeneric:` : valeurs simples,
+  références aux objets du graphe, tableaux ; mêmes plafonds), migrées, puis vérifiées par les types
+  du consommateur (`DataType>>checkValue:with:` : la vérification du décodage pour les types simples,
+  `DataObject` : classe acceptée, `DataArray` élément par élément, `DataUnion`, `DataOptional`) ; une
+  `MigrationError` devient une `DataError`. Sans chemin, ou sans descriptions (graphe à quatre
+  éléments), le refus « shape mismatch » reste. Sur un canal, la migration vaut pour les graphes
+  suivants (`verified` garde `{empreinte. noms}`). Descriptions bornées (1024 champs, 256 octets par
+  nom). Coût : les noms des champs une fois par classe et par graphe (un instantané de la discussion
+  passe de 130 à 213 octets) ; attendus mis à jour (`60-datareg`, `60-datareg-shapes`,
+  `82-chat-snapshot`). Test `tests/stl/89-classmigrate-reg.st` (descriptions, annonce unique sur un
+  canal, refus sans migration, migration avec références croisées, bornes des types du
+  consommateur, erreur de migration, graphe sans descriptions, canal, descriptions forgées, valeur
+  forgée, 400 graphes altérés au hasard : jamais d'autre erreur qu'une `DataError`).

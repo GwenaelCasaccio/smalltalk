@@ -89,11 +89,14 @@ Object subclass: ShapeMigrator [
   | targetClass migrations target |
   ShapeMigrator class >> for: aClass [ ^self new setClass: aClass migrations: aClass shapeMigrations ]
   ShapeMigrator class >> for: aClass migrations: anArray [ ^self new setClass: aClass migrations: anArray ]
+  "vers une autre forme que celle des instances (registre de données : les champs déclarés)"
+  ShapeMigrator class >> for: aClass target: names [ ^(self for: aClass) setTarget: names ]
   setClass: aClass migrations: anArray [
     targetClass := aClass.
     migrations := anArray asArray.
     target := (aClass allInstVarNames collect: [:n | n asString]) asArray
   ]
+  setTarget: names [ target := (names collect: [:n | n asString]) asArray ]
   target [ ^target ]
   migrations [ ^migrations ]
   "migrations à appliquer pour aller de la forme (noms, empreinte ou nil) à la forme actuelle : #()
