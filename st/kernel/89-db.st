@@ -200,15 +200,38 @@ Object extend [
    renommés, classe renommée) : oldFields (DbOldFields) donne toutes les valeurs enregistrées, sous
    leurs anciens noms ; les champs vivants sont déjà remplis par nom (renommages compris)"
   dbMigrateFrom: oldFields [ ^self ]
+  "forme dépassée, après le chargement du lot : migrations déclarées par la classe (shapeMigrations,
+   89-classmigrate.st) s'il y a un chemin de la forme enregistrée à l'actuelle (leurs valeurs
+   remplacent alors celles rapprochées par nom ; les champs transitoires restent nil), puis
+   dbMigrateFrom: ; migrators : cache classe -> ShapeMigrator du lot ; une erreur d'une migration
+   est une DbError"
+  dbMigrateLoaded: oldFields migrators: aDictionary [
+    | cls m vals transient |
+    cls := self class.
+    m := aDictionary isNil ifTrue: [ShapeMigrator for: cls] ifFalse: [aDictionary at: cls ifAbsentPut: [ShapeMigrator for: cls]].
+    vals := [m migrate: oldFields values names: oldFields fieldNames hash: oldFields shapeHash]
+      on: MigrationError do: [:e | ^DbError signal: 'db: ' , e messageText].
+    vals isNil ifFalse: [
+      transient := cls dbTransientFieldNames collect: [:n | n asString].
+      cls allInstVarNames doWithIndex: [:n :i | (transient includes: n asString) ifFalse: [self instVarAt: i put: (vals at: i)]]].
+    ^self dbMigrateFrom: oldFields
+  ]
 ]
 
 "valeurs d'un enregistrement sous leurs noms enregistrés (migrations)"
 Object subclass: DbOldFields [
-  | className names values |
+  | className names values shapeHash |
   DbOldFields class >> className: aString names: anArray values: vals [ ^self new setClassName: aString names: anArray values: vals ]
+  DbOldFields class >> className: aString names: anArray values: vals shapeHash: aHash [
+    ^(self className: aString names: anArray values: vals) setShapeHash: aHash
+  ]
   setClassName: aString names: anArray values: vals [ className := aString. names := anArray. values := vals ]
+  setShapeHash: aHash [ shapeHash := aHash ]
   className [ ^className ]
   fieldNames [ ^names ]
+  values [ ^values ]
+  "empreinte de la forme enregistrée (DbClassInfo shapeHash), ou nil"
+  shapeHash [ ^shapeHash ]
   includes: aName [ ^names includes: aName asString ]
   at: aName ifAbsent: aBlock [ | i | i := names indexOf: aName asString. ^i = 0 ifTrue: [aBlock value] ifFalse: [values at: i] ]
   at: aName [ ^self at: aName ifAbsent: [DbError signal: 'db: no stored field ' , aName asString , ' in ' , className] ]
@@ -624,7 +647,7 @@ Object subclass: DbCodec [
           vals at: i put: v.
           f := sl at: i.
           f = 0 ifFalse: [obj instVarAt: f put: v]].
-        old := DbOldFields className: info className names: info fieldNames values: vals]
+        old := DbOldFields className: info className names: info fieldNames values: vals shapeHash: info shapeHash]
       ifFalse: [
         1 to: sl size do: [:i |
           v := self value.
