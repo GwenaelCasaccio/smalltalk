@@ -152,6 +152,12 @@ fn click(x: u64, y: u64) -> Vec<u64> {
 /// Bureau avec ces événements, puis Ctrl-Q plus tard (temps virtuel : les commandes des shells, en
 /// arrière-plan, ont fini) ; renvoie (dernier écran du bureau, sortie brute).
 fn desktop(parts: Vec<Vec<u64>>, cols: u16, rows: u16) -> (Vec<String>, String) {
+    desktop_quit_at(parts, cols, rows, 30_000_000)
+}
+
+// même chose, Ctrl-Q à `quit_at` µs virtuelles (évaluations plus longues : crochets de
+// l'historique des classes, base des évaluations du Workspace)
+fn desktop_quit_at(parts: Vec<Vec<u64>>, cols: u16, rows: u16, quit_at: u64) -> (Vec<String>, String) {
     let keys: Vec<u64> = parts.into_iter().flatten().collect();
     let pre = Step::Load("Eval [ Desktop inputLog: OrderedCollection new ]".into());
     let post = Step::Load("Eval [ Desktop inputLog do: [:e | e printNl]. Desktop lastStats printNl. Delay clock printNl ]".into());
@@ -161,7 +167,7 @@ fn desktop(parts: Vec<Vec<u64>>, cols: u16, rows: u16) -> (Vec<String>, String) 
         vec![Step::Gui]
     };
     let mut vm = make_vm(&steps, keys, cols, rows);
-    vm.feed_keys_at(30_000_000, [ctrl('q')]);
+    vm.feed_keys_at(quit_at, [ctrl('q')]);
     let r = vm.run();
     let out = vm.text();
     if std::env::var_os("TUI_DEBUG").is_some() {
@@ -366,7 +372,7 @@ fn a_workspace_placed_in_a_vat_evaluates_in_a_sandbox() {
 
 #[test]
 fn workspace_defines_a_class_and_a_method() {
-    let (screen, _) = desktop(
+    let (screen, _) = desktop_quit_at(
         vec![
             tool('W'),
             typed("Object subclass: #Zork"),
@@ -378,6 +384,7 @@ fn workspace_defines_a_class_and_a_method() {
         ],
         80,
         20,
+        45_000_000,
     );
     let s = show(&screen);
     assert!(s.contains("Zork new hi #hello"), "{s}");

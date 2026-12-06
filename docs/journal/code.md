@@ -128,3 +128,22 @@ classes anciennes vivantes dans l'image, aucune primitive.
   retour avec changement de forme et méthodes des deux côtés, instance migrée, lignée, retour à la
   précédente, déjà à jour, refus, source des méthodes de classe) ; deux compilateurs, JIT, GC
   vérifié.
+- Étape 6, outils (`94-classversions.st`, `94-browser.st`) : volet **Versions** du Browser (menu
+  Affichage, Alt-V ; pas de bouton dans la barre, déjà pleine à 80 colonnes) : lignée de la classe
+  choisie, la plus récente d'abord, `▸` = la classe vivante, `F` / `C` = forme / code changés par
+  rapport à la version d'avant (`ClassVersion>>changeFrom:` : la clé compte pour le code des deux
+  côtés, `behaviorHash` ne couvrant que les instances), puis les migrations que la classe déclare ;
+  relu au dessin quand la classe ou son empreinte change ; Entrée ou « Différence avec la classe » :
+  ce qu'un retour changerait ; « Revenir à cette version… » (confirmation, Deployer, refus affiché).
+  Système vivant seulement ; « historique des classes coupé » sinon. Commande des shells `history`
+  (`HistoryCommand`, résultat `ClassHistoryReport`) : `class:`, `diff:`, `diff:to:` et
+  `restore:to:` (préfixe de clé d'au moins 4 caractères, sans ambiguïté :
+  `ClassHistoryStore>>versionOf:prefix:`), `previous:`, `migrations:`, `sessions`.
+  Tests `tests/stl/94-classversions-tools.st` (volet, différence, retour, commande, refus) ;
+  attendu du menu Affichage mis à jour (`69-browser-nav`). Deux tests rendus robustes, sans défaut
+  du code : `81-weak` (l'objet enregistré pouvait rester dans une case d'un cadre réutilisé de la
+  traduction du JIT selon le moment où une méthode du noyau devient chaude ; le même chemin repassé
+  avec un autre objet l'écrase, vérifié : sans JIT ou avec une génération jeune plus petite le test
+  passait) ; `tui.rs workspace_defines_a_class_and_a_method` (sans marge depuis l'étape 1 : le
+  premier Entrée n'est traité qu'à 28,9 s virtuelles même sans l'historique, qui ajoute ≈ 2 s ;
+  Ctrl-Q à 45 s pour ce test, `desktop_quit_at`).

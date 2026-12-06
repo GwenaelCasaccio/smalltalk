@@ -231,6 +231,7 @@ View subclass: BrowserBar [
   input [ ^input ]
   children [ ^Array with: input ]
   "boutons des volets : (nom libellé)"
+  "(le volet Versions n'y est pas : menu Affichage, Alt-V)"
   buttons [ ^#(#(#history 'Historique') #(#changes 'Modifications') #(#results 'Résultats') #(#types 'Types')) ]
   "zones cliquables (début fin action) et place du champ, d'après la largeur"
   layout [
@@ -272,7 +273,7 @@ View subclass: BrowserBar [
 ]
 
 "--- Browser : barre de navigation ; catégories | classes (hiérarchie, celles de la catégorie
- choisie) | côté instance/classe | sélecteurs, source en dessous ; volets repliables à droite (historique Alt-H, modifications Alt-C, résultats Alt-F).
+ choisie) | côté instance/classe | sélecteurs, source en dessous ; volets repliables à droite (historique Alt-H, modifications Alt-C, résultats Alt-F, types Alt-Y, versions Alt-V).
  Ctrl-S compile le texte dans la classe (côté) choisie ; Alt-, / Alt-. précédent / suivant ; Ctrl-L
  aller à une adresse ; Ctrl-F rechercher ; menu : supprimer, senders, implementors…
  Il travaille sur un environnement de miroirs (93-mirror.st) : le système vivant par défaut,
@@ -280,7 +281,7 @@ View subclass: BrowserBar [
 Application subclass: Browser [
   | window classList sideList selList source current isMeta env problemList changesTool lastBootstrap
     history navigating frame bar main panes shown lastSearch changesVersion address addressMode typeEdit
-    catList categoryFilter vatEnv |
+    catList categoryFilter vatEnv versionsStamp |
   "volets affichés à l'ouverture (#history #changes #results)"
   DefaultPanes := #().
   Browser class >> defaultPanes [ ^DefaultPanes ]
@@ -334,7 +335,7 @@ Application subclass: Browser [
     act value: #forward value: 'Suivant' value: 'Navigation' value: [:b | b forward].
     act value: #goTo value: 'Aller à…' value: 'Navigation' value: [:b | b promptAddress].
     act value: #search value: 'Rechercher…' value: 'Navigation' value: [:b | b promptSearch].
-    #(#(#history 'Historique') #(#changes 'Modifications') #(#results 'Résultats') #(#types 'Types')) do: [:p |
+    #(#(#history 'Historique') #(#changes 'Modifications') #(#results 'Résultats') #(#types 'Types') #(#versions 'Versions')) do: [:p |
       (act value: (#pane , (p at: 1)) asSymbol value: (p at: 2) value: 'Affichage' value: [:b | b paneKey: (p at: 1)])
         checked: [:b | b isPaneShown: (p at: 1)]].
     act value: #hidePanes value: 'Tout masquer' value: 'Affichage' value: [:b | b paneNames do: [:n | b hidePane: n]].
@@ -344,12 +345,16 @@ Application subclass: Browser [
       enabled: [:b | b changesPaneFocused].
     act value: #exportChanges value: 'Enregistrer en changeset…' value: 'Modifications' value: [:b | b exportChanges].
     act value: #clearChanges value: 'Vider le journal…' value: 'Modifications' value: [:b | b clearChanges].
+    ((act value: #versionDiff value: 'Différence avec la classe' value: 'Versions' value: [:b | b showVersionDiff])
+      enabled: [:b | b selectedVersion notNil]) visible: live.
+    ((act value: #restoreVersion value: 'Revenir à cette version…' value: 'Versions' value: [:b | b restoreSelectedVersion])
+      enabled: [:b | b selectedVersion notNil]) visible: live.
     act value: #help value: 'Aide du navigateur' value: 'Aide' value: [:b | b showHelp]
   ]
   Browser class >> defineKeys: k [
     super defineKeys: k.
     #(#('Ctrl-S' #accept) #('Ctrl-L' #goTo) #('Ctrl-F' #search) #('Alt-,' #back) #('Alt-.' #forward)
-      #('Alt-H' #panehistory) #('Alt-C' #panechanges) #('Alt-F' #paneresults) #('Alt-Y' #panetypes)
+      #('Alt-H' #panehistory) #('Alt-C' #panechanges) #('Alt-F' #paneresults) #('Alt-Y' #panetypes) #('Alt-V' #paneversions)
       #('d' #changeDiff)) do: [:p | k bind: (p at: 1) to: (p at: 2)]
   ]
   start [ self openIn: desktop on: LiveEnvironment default ]
@@ -545,7 +550,7 @@ Application subclass: Browser [
 
   "--- volets (à droite, empilés ; le panneau disparaît s'ils sont tous cachés)"
   makePanes [
-    | h c r t |
+    | h c r t v |
     shown := OrderedCollection new.
     panes := Dictionary new.
     h := BrowserPane named: #history title: 'Historique'.
@@ -558,10 +563,13 @@ Application subclass: Browser [
     t := BrowserPane named: #types title: 'Types'.
     t list onOpen: [:row | self typeRowOpened: row].
     t refresher: [self checkTypesPane].
-    panes at: #history put: h; at: #changes put: c; at: #results put: r; at: #types put: t
+    v := BrowserPane named: #versions title: 'Versions'.
+    v list onOpen: [:row | self versionRowOpened: row].
+    v refresher: [self checkVersionsPane].
+    panes at: #history put: h; at: #changes put: c; at: #results put: r; at: #types put: t; at: #versions put: v
   ]
   pane: aSymbol [ ^panes at: aSymbol ]
-  paneNames [ ^#(#history #changes #results #types) ]
+  paneNames [ ^#(#history #changes #results #types #versions) ]
   isPaneShown: aSymbol [ ^shown notNil and: [shown includes: aSymbol] ]
   shownPanes [ ^shown asArray ]
   togglePane: aSymbol [ (self isPaneShown: aSymbol) ifTrue: [self hidePane: aSymbol] ifFalse: [self showPane: aSymbol] ]
@@ -603,8 +611,16 @@ Application subclass: Browser [
     aSymbol == #history ifTrue: [^self refreshHistory].
     aSymbol == #changes ifTrue: [^self refreshChanges].
     aSymbol == #results ifTrue: [^self refreshResults].
-    aSymbol == #types ifTrue: [^self refreshTypes]
+    aSymbol == #types ifTrue: [^self refreshTypes].
+    aSymbol == #versions ifTrue: [^self refreshVersions]
   ]
+  "--- versions de la classe choisie (94-classversions.st : historique des classes) ; ici sans effet"
+  refreshVersions [ (self pane: #versions) list items: #() ]
+  checkVersionsPane [ ]
+  versionRowOpened: aRow [ ]
+  selectedVersion [ ^nil ]
+  showVersionDiff [ desktop message: 'Pas d''historique des classes' ]
+  restoreSelectedVersion [ desktop message: 'Pas d''historique des classes' ]
   "--- types de la méthode affichée (94-typestools.st : pragmas cachés, volet Types) ; ici sans effet"
   displayedSource: aString selector: aSymbol [ typeEdit := nil. ^aString ]
   sourceToCompile: aString [ ^aString ]
@@ -1182,6 +1198,9 @@ Volets à droite (clic sur leur nom dans la barre, ou menu Affichage)
   Alt-Y            types de la méthode : signature, arguments, temporaires, avec le type
                    déclaré ou l''inférence ; Entrée : typer (les pragmas sont cachés du source
                    et réécrits à la compilation) ; menu Types : accepter les types inférés
+  Alt-V            versions de la classe (historique des classes, la plus récente d''abord,
+                   ▸ = la classe telle qu''elle est) et ses migrations ; Entrée : différence
+                   avec la classe ; menu Versions : revenir à la version choisie
   Une touche de volet l''affiche et lui donne le focus ; de nouveau : le cache.
   Entrée ou clic sur un élément : y aller.
 
@@ -1203,7 +1222,7 @@ Recherche (Ctrl-F : le champ du haut, en mode recherche ⌕)
     t readOnly: true.
     ^desktop open: t title: 'Aide du navigateur'
   ]
-  "Alt-H / Alt-C / Alt-F : affiche le volet et le focalise, ou le cache s'il a déjà le focus"
+  "Alt-H / Alt-C / Alt-F / Alt-Y / Alt-V : affiche le volet et le focalise, ou le cache s'il a déjà le focus"
   paneKey: aSymbol [
     ((self isPaneShown: aSymbol) and: [window focusView == (self pane: aSymbol) list])
       ifTrue: [self hidePane: aSymbol]

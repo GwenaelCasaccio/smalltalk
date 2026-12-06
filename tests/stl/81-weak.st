@@ -75,6 +75,9 @@ Eval [
   WkHelper registerGarbageIn: reg action: [log add: #mort].
   reg add: h action: [log add: #vivant].
   reg size printNl.
+  "le même chemin une seconde fois (un autre registre) écrase les cases des cadres réutilisés
+   (traduction du JIT comprise) où l'objet enregistré a pu rester au-dessus de sp"
+  WkHelper registerGarbageIn: WeakRegistry new action: [nil].
   Smalltalk gc.
   reg finalize.
   log asArray printNl.
