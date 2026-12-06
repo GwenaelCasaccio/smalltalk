@@ -220,7 +220,7 @@ Object subclass: ProfileNode [
 "Résultat d'un profil : arbre (une racine par processus ; celle du processus profilé ramenée au
  bloc profilé), noms des fonctions, rapport texte, ProfileData (callgrind) et sources."
 Object subclass: ProfileResult [
-  | events objs roots samples total period value names homes sources cmd edges overhead data keys |
+  | events objs roots samples total period value names homes sources cmd edges overhead data keys maxima |
   ProfileResult class >> events [ ^#('Instr' 'Alloc') ]
   "données brutes de la prim 269 ; aBlock : bloc profilé (nil : tout garder) dans aProcess"
   ProfileResult class >> fromRaw: data block: aBlock process: aProcess [
@@ -231,6 +231,7 @@ Object subclass: ProfileResult [
     events := self class events.
     objs := data at: 1. samples := data at: 3. total := data at: 4. period := data at: 5.
     edges := data at: 6. overhead := data at: 7.
+    maxima := data size >= 8 ifTrue: [data at: 8] ifFalse: [Array new: edges size // 6 withAll: 0].
     names := Dictionary new. homes := IdentityDictionary new. cmd := 'st'.
     n := events size.
     nodes := data at: 2.
@@ -292,6 +293,23 @@ Object subclass: ProfileResult [
     n := 0.
     1 to: edges size by: 6 do: [:i | (self nameOf: (edges at: i + 2)) = aName ifTrue: [n := n + (edges at: i + 3)]].
     ^n
+  ]
+  "coût du plus long appel de chaque arc (un entier par arc ; 0 pour une activation)"
+  maxima [ ^maxima ]
+  "primitives par plus long appel décroissant : Associations nom -> instructions d'un seul appel
+   (collectes déclenchées comprises : temps pendant lequel rien d'autre n'a tourné dans la VM ;
+   comptes exacts seulement)"
+  longestPrimitives [
+    | d r |
+    d := Dictionary new.
+    1 to: maxima size do: [:i | | m name |
+      m := maxima at: i.
+      m > 0 ifTrue: [
+        name := self nameOf: (edges at: (i - 1) * 6 + 3).
+        m > (d at: name ifAbsent: [0]) ifTrue: [d at: name put: m]]].
+    r := OrderedCollection new.
+    d keysAndValuesDo: [:k :v | r add: k -> v].
+    ^r asArray sort: [:a :b | a value >= b value]; yourself
   ]
   samples [ ^samples ]
   period [ ^period ]
@@ -478,9 +496,19 @@ Object subclass: ProfileResult [
         c := self callsTo: a key.
         s nextPutAll: (self pad: (c isNil ifTrue: [''] ifFalse: [c printString , ' x']) to: 11).
         s nextPutAll: '  '; nextPutAll: a key; nl]].
+    self longestPrimitives isEmpty ifFalse: [
+      s nextPutAll: 'Primitives les plus longues (un appel) :'; nl.
+      (self longestPrimitives copyFrom: 1 to: (5 min: self longestPrimitives size)) do: [:a |
+        s nextPutAll: (self pad: (self microsOf: a value) to: 9); nextPutAll: (self pad: a value printString to: 12);
+          nextPutAll: '  '; nextPutAll: a key; nl]].
     s nextPutAll: 'Arbre :'; nl.
     roots do: [:r | self printNode: r on: s depth: 0 threshold: threshold].
     ^s contents
+  ]
+  "durée virtuelle d'un nombre d'instructions de la VM (100 par µs)"
+  microsOf: n [
+    n < 100000 ifTrue: [^(n // 100) printString , ' µs'].
+    ^(n // 100000) printString , ' ms'
   ]
   printNode: node on: s depth: d threshold: threshold [
     | t |
