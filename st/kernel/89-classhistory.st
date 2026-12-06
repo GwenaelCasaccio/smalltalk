@@ -322,6 +322,16 @@ Object subclass: ClassHistoryStore [
   Default := nil.
   Enabled := false.
   Problem := nil.
+  "processus dont les compilations ne sont pas notées une à une (retour à une version : un seul
+   événement, la version obtenue)"
+  Muted := nil.
+  ClassHistoryStore class >> muteDuring: aBlock [
+    | prev |
+    prev := Muted.
+    Muted := Processor activeProcess.
+    ^aBlock ensure: [Muted := prev]
+  ]
+  ClassHistoryStore class >> isMuted [ ^Muted notNil and: [Muted == Processor activeProcess] ]
   ClassHistoryStore class >> default [
     Enabled ifFalse: [^nil].
     Default isNil ifFalse: [^Default].
@@ -343,12 +353,12 @@ Object subclass: ClassHistoryStore [
   "--- crochets des compilations (rien si l'historique est coupé ; jamais d'erreur)"
   ClassHistoryStore class >> willChange: aBehavior [
     | s |
-    Enabled ifFalse: [^self].
+    (Enabled not or: [self isMuted]) ifTrue: [^self].
     [(s := self default) isNil ifFalse: [s noteBefore: aBehavior]] on: Error do: [:e | Problem := e messageText]
   ]
   ClassHistoryStore class >> changed: aBehavior [
     | s |
-    Enabled ifFalse: [^self].
+    (Enabled not or: [self isMuted]) ifTrue: [^self].
     [(s := self default) isNil ifFalse: [s noteAfter: aBehavior]] on: Error do: [:e | Problem := e messageText]
   ]
   setDir: aPath shared: aBoolean [

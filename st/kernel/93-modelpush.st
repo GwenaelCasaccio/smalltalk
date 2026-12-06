@@ -412,8 +412,11 @@ Object subclass: Deployer [
       log add: c label.
       ^self].
     k == #removeMethod ifTrue: [
-      b removeSelector: c selector.
-      c oldText isNil ifFalse: [undo add: [b compile: c oldText]].
+      "déjà partie si un changement de forme du même changeset l'a laissée tomber (recompile: saute
+       les méthodes que le changeset retire)"
+      (b includesSelector: c selector) ifTrue: [
+        b removeSelector: c selector.
+        c oldText isNil ifFalse: [undo add: [b compile: c oldText]]].
       log add: c label]
   ]
   "variables de classe d'un miroir (avec valeurs initiales du modèle s'il les connaît)"

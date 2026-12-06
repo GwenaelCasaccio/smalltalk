@@ -107,3 +107,24 @@ classes anciennes vivantes dans l'image, aucune primitive.
   canal, refus sans migration, migration avec références croisées, bornes des types du
   consommateur, erreur de migration, graphe sans descriptions, canal, descriptions forgées, valeur
   forgée, 400 graphes altérés au hasard : jamais d'autre erreur qu'une `DataError`).
+- Étape 5, versions du code (`94-classversions.st`) : `ClassVersion>>diffFrom:` (ligne à ligne,
+  `LineDiff`, sur le texte complet), `diffFromLive`, `isLive` (empreinte de la classe vivante =
+  clé), `changesToRestore` (ChangeList du système vivant vers un modèle chargé du source de la
+  version, plus le retrait des méthodes que la version n'a pas, des deux côtés : un modèle partiel ne
+  donne pas les retraits), `restore` (le Deployer : vérifié avant, tout ou rien, instances migrées
+  par nom ; DeployError sinon, rien n'a changé). `ClassHistoryStore>>restore:to:` (clé d'une version
+  de la classe), `restorePrevious:`, `lastDiffOf:` ; le retour est noté comme **un** événement (la
+  version d'avant, puis celle obtenue) : les crochets sont muets pendant le retour
+  (`ClassHistoryStore muteDuring:`, par processus), sinon les étapes du Deployer (définition puis
+  méthodes) entraient dans la lignée et « revenir à la précédente » ramenait à un état
+  intermédiaire. Deux défauts trouvés en chemin : le Deployer échouait (« no method bar ») sur le
+  retrait d'une méthode qu'un changement de forme du même changeset avait déjà laissée tomber (elle
+  est sautée par `recompile:sources:` puisque le changeset la retire) : le retrait d'une méthode
+  absente ne fait plus rien ; et les deux parseurs (`source-slice`, `StParser>>sliceFrom:to:`)
+  ramenaient une méthode `Foo class >> sel [` à la colonne du sélecteur, si bien que son source
+  relu d'un texte complet perdait toute son indentation (empreinte du code différente après un
+  aller-retour fileOut / chargement, donc aussi pour `syncClasses:`) : la marge est maintenant
+  l'indentation de la ligne. Test `tests/stl/94-classversions.st` (différences, changeset du retour,
+  retour avec changement de forme et méthodes des deux côtés, instance migrée, lignée, retour à la
+  précédente, déjà à jour, refus, source des méthodes de classe) ; deux compilateurs, JIT, GC
+  vérifié.
