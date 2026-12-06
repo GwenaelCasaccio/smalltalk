@@ -323,7 +323,7 @@
   ; 1 sortie (Transcript : caractère, entier, chaîne)
   (vat-deny-range! 50 52 1)
   ; 2 globales du système (Smalltalk at: at:put: includesKey: globalNames, allClasses)
-  (vat-deny-range! 80 82 2) (vat-deny-range! 133 133 2) (vat-deny-range! 148 148 2)
+  (vat-deny-range! 80 82 2) (vat-deny-range! 133 133 2) (vat-deny-range! 148 149 2)
   ; 3 compilation et structure (le miroir de structure reste exigé par les primitives de structure),
   ; globales du compilateur, Lisp compilé pour une classe, do-it avec receveur
   ; (237 et 241 : seulement en lecture dans un vat, vérifié par la primitive)

@@ -54,7 +54,7 @@
             (let ((s (oop-at d i)))
               (if (!= s st-nil)
                   (if (= s sel)
-                      (set! found 1)
+                      (begin (set! found 1) (class-gen-bump!))
                       (class-add-method! c s (oop-at d (+ i 1))))))
             (set! i (+ i 2)))))
     (mc-flush!)
@@ -226,6 +226,7 @@
                 (oop-at-put! c cls-fixed (st-int (oop-size (oop-at sp 1))))
                 (if (!= (oop-at sp 3) st-nil)
                     (begin
+                      (class-gen-bump!)
                       (oop-at-put! c cls-super (oop-at sp 3))
                       (oop-at-put! (oop-class c) cls-super (oop-class (oop-at sp 3)))))))
             (set! i (+ i 1)))
@@ -1189,6 +1190,8 @@
                (if (global-class? v) (begin (oop-at-put! arr j v) (set! j (+ j 1)))))
              (set! i (+ i 1)))
            (prim-return! argc arr))))
+      ; SystemDictionary>>classGeneration : compteur des changements de structure du code (class-gen)
+      ((= n 149) (prim-return! argc (st-int class-gen)))
       ((= n 299)
        ; SystemOrganizer class>>primTakeLoaded : classes chargées depuis le dernier appel (80-loader :
        ; cat-loaded), Array de (nom catégorie-ou-nil unité-ou-nil) à plat ; liste vidée

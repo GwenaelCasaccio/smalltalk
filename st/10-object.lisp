@@ -245,6 +245,7 @@
     (oop-at-put! c cls-format (st-int fmt))
     (oop-at-put! c cls-fixed (st-int fixed))
     (oop-at-put! c cls-name (st-symbol name))
+    (class-gen-bump!)
     (if (and (!= st-globals 0) (not class-private)) (global-define! name c))
     c))
 
@@ -303,6 +304,7 @@
 ; définit ou modifie la globale ; renvoie son Association
 (define (global-define! name value)
   (let ((a (global-find name)))
+    (if (or (class-like? value) (and a (class-like? (oop-at a 1)))) (class-gen-bump!))
     (if a
         (begin (oop-at-put! a 1 value) a)
         (begin
@@ -325,6 +327,7 @@
 (define (global-remove! name)
   (if (hash-has glob-index name)
       (let ((i (- (hash-get glob-index name) 1)) (last (- glob-count 1)))
+        (if (class-like? (oop-at (oop-at st-globals i) 1)) (class-gen-bump!))
         (hash-remove! glob-index name)
         (if (!= i last)
             (let ((a (oop-at st-globals last)) (lname (vec-get glob-names last)))
@@ -416,6 +419,7 @@
                 (begin
                   (oop-at-put! d (* i 2) sel)
                   (oop-at-put! d (+ (* i 2) 1) m)
+                  (class-gen-bump!)
                   (let ((mc (+ (int-val (oop-at c cls-mcount)) 1)))
                     (oop-at-put! c cls-mcount (st-int mc))
                     (if (> mc (>> cap 1))
@@ -468,6 +472,15 @@
 (define mc-epoch 1)
 
 (define (mc-flush!) (set! mc-epoch (+ mc-epoch 1)))
+
+; class-gen : compte les changements de la structure du code vue par la réflexion (sélecteur ajouté ou
+; retiré, classe créée, globale de classe posée ou retirée, superclasse changée) ; le remplacement
+; d'une méthode n'y compte pas. Lu par SystemDictionary>>classGeneration (prim 149) : l'index des
+; sélecteurs du vérificateur de types ne relit que les classes changées quand il a bougé.
+(define class-gen 0)
+(define (class-gen-bump!) (set! class-gen (+ class-gen 1)))
+(define (class-like? v)
+  (and (ptr? v) (!= v st-nil) (ptr? (oop-class v)) (!= (oop-class v) 0) (= (oop-class (oop-class v)) cls-metaclass)))
 
 (define (mc-probe class sel)
   (let ((base (+ mc-data (<< (& (>> (^ class sel) 4) (- mc-size 1)) 5))))

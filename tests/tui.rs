@@ -785,8 +785,8 @@ Eval [ TypeEnvironment standard definersOf: #yourself ]",
     now.extend(typed("VatProcessTool openIn: Desktop current on: LV"));
     now.push(ctrl('d'));
     let mut vm = make_vm(&[setup, Step::Gui], now, 120, 30);
-    vm.feed_keys_at(20_000_000, typed("s"));
-    vm.feed_keys_at(30_000_000, [ctrl('q')]);
+    vm.feed_keys_at(25_000_000, typed("s"));
+    vm.feed_keys_at(35_000_000, [ctrl('q')]);
     vm.run().unwrap_or_else(|e| panic!("{e}: {}", String::from_utf8_lossy(&vm.text())));
     let mut t = Term::new(120, 30);
     t.feed(&vm.text());

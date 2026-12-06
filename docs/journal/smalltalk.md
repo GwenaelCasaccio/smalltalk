@@ -19,7 +19,8 @@ l'armement et l'appel du bloc : 0 arrêt avant, 1 après).
 Relevé au passage : la première vérification de types d'une session (Workspace, avant d'évaluer)
 construit l'index des sélecteurs de `TypeEnvironment standard` (`definersOf:`, toutes les classes :
 ≈ 0,6 s réelles, ≈ 10 s virtuelles dans les harnais), reconstruit après chaque compilation dans le
-Browser (`forgetAnnotationsOf:`). Le construire dans l'image serait faux (une classe chargée ensuite
+Browser (`forgetAnnotationsOf:`) — depuis tenu à jour à chaque changement de classe, voir
+[types.md](types.md), « Index des sélecteurs tenu à jour ». Le construire dans l'image serait faux (une classe chargée ensuite
 par un fichier n'y serait pas : seule la compilation du Browser l'invalide) ; mettre
 `TypeEnvironment standard` seul dans l'image alourdissait chaque collecte et décalait d'autres tests
 du bureau : abandonné. `the_process_tool_shows_the_processes_of_another_vat` construit l'index dans

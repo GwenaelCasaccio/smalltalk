@@ -236,12 +236,10 @@ TypeEnvironment extend [
     (self annotationSigs removeKey: aClass name asString ifAbsent: [#()]) do: [:p |
       info isNil ifFalse: [(info sigs: (p at: 1)) removeKey: (p at: 2) ifAbsent: [nil]]].
     Standard == self ifTrue: [TypeDeclarations all do: [:d | d redeclare: aClass name asString in: self]].
+    "l'index des sélecteurs se tient à jour seul (syncIndex) ; les résultats gardés dépendent des
+     méthodes"
     inferred := nil.
-    implementors := nil.
-    selectorIndex := nil.
-    subclassIndex := nil.
-    classRank := nil.
-    subtreeSizes := nil
+    implementors := nil
   ]
   annotated [ ^annotated ifNil: [annotated := Set new] ]
   "--- inférence du résultat des méthodes sans signature (méthode -> {méthode compilée. type}) ;
@@ -249,7 +247,7 @@ TypeEnvironment extend [
   inferred [ ^inferred ifNil: [inferred := Dictionary new] ]
   inferring [ ^inferring ifNil: [inferring := OrderedCollection new] ]
   inferEnabled [ ^inferOff ~~ true ]
-  inferEnabled: aBoolean [ inferOff := aBoolean not. inferred := nil. implementors := nil. selectorIndex := nil. subclassIndex := nil. classRank := nil. subtreeSizes := nil ]
+  inferEnabled: aBoolean [ inferOff := aBoolean not. inferred := nil. implementors := nil ]
   "résultat de sel pour un receveur de la classe vivante c (classe ou métaclasse) : union de la
    méthode trouvée en remontant et de ses redéfinitions dans les sous-classes (subclasses : self
    d'une classe abstraite, compris par ses sous-classes) ; nil si rien n'est trouvé"
@@ -293,7 +291,7 @@ TypeEnvironment extend [
        comprendre : on part du sélecteur dont les définisseurs couvrent le moins de classes et on
        ne demande canUnderstand: qu'à elles, en profondeur, jusqu'à 65 trouvées (avant : à toutes
        les classes et métaclasses du système, triées, pour chaque ensemble de sélecteurs) ;
-       résultat dans l'ordre des classes (classRank)"
+       résultat dans l'ordre des classes (rankOf:before:)"
       sels do: [:s | | d k |
         d := self definersOf: s.
         k := d inject: 0 into: [:a :x | a + (self subtreeSize: x)].
@@ -304,7 +302,7 @@ TypeEnvironment extend [
         best do: [:k | r size <= 64 ifTrue: [self collect: k understanding: sels into: r seen: seen]]].
       r size > 64
         ifTrue: [nil]
-        ifFalse: [(r asArray sort: [:a :b | (classRank at: a ifAbsent: [0]) <= (classRank at: b ifAbsent: [0])]) yourself]]
+        ifFalse: [(r asArray sort: [:a :b | self rankOf: a before: b]) yourself]]
   ]
   "k et ses sous-classes (des deux côtés : celles d'une métaclasse sont des métaclasses) qui
    comprennent tous les sélecteurs, ajoutées à r ; arrêt au-delà de 64"
@@ -317,31 +315,120 @@ TypeEnvironment extend [
   "nombre de classes du sous-arbre de k (k compris)"
   subtreeSize: k [
     | n |
+    self syncIndex.
     subtreeSizes isNil ifTrue: [subtreeSizes := IdentityDictionary new].
     ^subtreeSizes at: k ifAbsent: [
       n := 1.
       (self subclassesOf: k) do: [:x | n := n + (self subtreeSize: x)].
       subtreeSizes at: k put: n]
   ]
-  "sous-classes directes (index construit avec celui des sélecteurs)"
+  "sous-classes directes (index tenu avec celui des sélecteurs)"
   subclassesOf: k [
-    self definersOf: #yourself.
+    self syncIndex.
     ^subclassIndex at: k ifAbsent: [#()]
   ]
-  "classes (et métaclasses) qui définissent sel : index construit une fois pour tout le système"
+  "classes (et métaclasses) qui définissent sel, dans l'ordre des classes (rankOf:before:)"
   definersOf: sel [
-    selectorIndex isNil ifTrue: [
-      selectorIndex := IdentityDictionary new.
-      subclassIndex := IdentityDictionary new.
-      classRank := IdentityDictionary new.
-      Smalltalk allClasses do: [:c |
-        {c. c class} do: [:side |
-          classRank at: side put: classRank size.
-          "sans trier (selectors trie) : l'ordre des définisseurs est celui des classes"
-          side selectorsAndMethodsDo: [:x :m | (selectorIndex at: x ifAbsentPut: [OrderedCollection new]) add: side].
-          side superclass isNil ifFalse: [
-            (subclassIndex at: side superclass ifAbsentPut: [OrderedCollection new]) add: side]]]].
+    self syncIndex.
     ^selectorIndex at: sel ifAbsent: [#()]
+  ]
+  "ordre des classes : par nom, la classe avant sa métaclasse (celui de Smalltalk allClasses)"
+  rankOf: a before: b [
+    | na nb |
+    na := a instanceClass name.
+    nb := b instanceClass name.
+    ^na = nb ifTrue: [a isMeta not or: [b isMeta]] ifFalse: [na <= nb]
+  ]
+  "--- index des sélecteurs (sélecteur -> définisseurs) et des sous-classes directes : construit une
+   fois pour tout le système (≈ 0,6 s), puis tenu à jour à chaque changement de la structure du code
+   (Smalltalk classGeneration : sélecteur ajouté ou retiré, classe créée, retirée, déplacée), d'où
+   qu'il vienne (Browser, fichier chargé, Deployer, Lisp) ; seules les classes dont la table des
+   méthodes ou la superclasse a changé sont relues (indexStamps : côté -> {table. nombre de méthodes.
+   superclasse}). Les résultats qui en dépendent (implementors, inferred, subtreeSizes)
+   sont alors oubliés."
+  syncIndex [
+    | g |
+    g := Smalltalk classGeneration.
+    "nil : compteur refusé (vat léger, sans les classes du système non plus) ; l'index reste tel quel"
+    (selectorIndex notNil and: [g isNil or: [g = indexGeneration]]) ifTrue: [^self].
+    "la génération lue avant la relecture : un changement pendant celle-ci la fera refaire"
+    selectorIndex isNil ifTrue: [self buildIndex] ifFalse: [self updateIndex].
+    indexGeneration := g
+  ]
+  buildIndex [
+    selectorIndex := IdentityDictionary new.
+    subclassIndex := IdentityDictionary new.
+    indexStamps := IdentityDictionary new.
+    subtreeSizes := nil.
+    "dans l'ordre des classes : les listes sont déjà triées"
+    Smalltalk allClasses do: [:c |
+      {c. c class} do: [:side |
+        side selectorsAndMethodsDo: [:x :m | (selectorIndex at: x ifAbsentPut: [OrderedCollection new]) add: side].
+        side superclass isNil ifFalse: [(subclassIndex at: side superclass ifAbsentPut: [OrderedCollection new]) add: side].
+        self stamp: side]]
+  ]
+  updateIndex [
+    | known changed sides |
+    known := 0.
+    changed := false.
+    sides := indexStamps size.
+    Smalltalk primAllClasses do: [:c |
+      self refreshSide: c known: [known := known + 1] changed: [changed := true].
+      self refreshSide: c class known: [known := known + 1] changed: [changed := true]].
+    "des côtés indexés n'ont pas été revus : classes retirées (ou remplacées sous leur nom)"
+    known < sides ifTrue: [| seen |
+      seen := IdentitySet new.
+      Smalltalk primAllClasses do: [:c | seen add: c; add: c class].
+      (indexStamps keys reject: [:k | seen includes: k]) do: [:k | self unindexSide: k].
+      changed := true].
+    changed ifTrue: [implementors := nil. inferred := nil. subtreeSizes := nil]
+  ]
+  refreshSide: side known: knownBlock changed: changedBlock [
+    | stamp |
+    stamp := indexStamps at: side ifAbsent: [nil].
+    stamp isNil ifFalse: [knownBlock value].
+    (self stampOf: side matches: stamp) ifTrue: [^self].
+    self unindexSide: side.
+    self indexSide: side.
+    changedBlock value
+  ]
+  "table des méthodes (champ 2 de la classe : remplacée quand un sélecteur est retiré ou qu'elle
+   grandit) et nombre de méthodes (champ 9 : change à chaque ajout) ; le remplacement d'une méthode
+   ne change ni l'un ni l'autre, ni les définisseurs"
+  stampOf: side matches: stamp [
+    ^stamp notNil and: [(stamp at: 1) == (side instVarAt: 2) and: [(stamp at: 2) = (side instVarAt: 9)
+      and: [(stamp at: 3) == side superclass]]]
+  ]
+  stamp: side [ indexStamps at: side put: {side instVarAt: 2. side instVarAt: 9. side superclass} ]
+  indexSide: side [
+    side selectorsAndMethodsDo: [:x :m | self add: side to: (selectorIndex at: x ifAbsentPut: [OrderedCollection new])].
+    side superclass isNil ifFalse: [self add: side to: (subclassIndex at: side superclass ifAbsentPut: [OrderedCollection new])].
+    self stamp: side
+  ]
+  "retire side de l'index d'après son ancienne table : les sélecteurs d'alors (une table n'est que
+   remplacée quand un sélecteur est retiré ; sinon elle a pu en gagner, absents des listes)"
+  unindexSide: side [
+    | stamp t l |
+    stamp := indexStamps removeKey: side ifAbsent: [^self].
+    t := stamp at: 1.
+    t isNil ifFalse: [
+      1 to: t size by: 2 do: [:i | | x |
+        x := t at: i.
+        x isNil ifFalse: [
+          l := selectorIndex at: x ifAbsent: [nil].
+          l isNil ifFalse: [
+            l remove: side ifAbsent: [nil].
+            l isEmpty ifTrue: [selectorIndex removeKey: x]]]]].
+    (stamp at: 3) isNil ifFalse: [
+      l := subclassIndex at: (stamp at: 3) ifAbsent: [nil].
+      l isNil ifFalse: [l remove: side ifAbsent: [nil]]]
+  ]
+  "à sa place dans l'ordre des classes"
+  add: side to: aList [
+    | i |
+    i := aList size.
+    [i > 0 and: [(self rankOf: (aList at: i) before: side) not]] whileTrue: [i := i - 1].
+    ^aList add: side beforeIndex: i + 1
   ]
   "résultat inféré de la méthode sel de la classe k (qui la définit) : gardé tant que la méthode est
    la même ; pour une primitive, le résultat déclaré sur k (PrimitiveTypes), sinon any ; any sans

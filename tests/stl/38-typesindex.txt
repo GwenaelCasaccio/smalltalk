@@ -1,0 +1,13 @@
+()
+true
+OrderedCollection (TixA TixA class )
+OrderedCollection (TixA TixA class TixB TixC )
+OrderedCollection (TixC )
+(TixB )
+true
+OrderedCollection (TixA class TixB TixC )
+OrderedCollection (TixD )
+OrderedCollection (TixD )
+OrderedCollection (TixA class TixC TixD )
+()
+true
