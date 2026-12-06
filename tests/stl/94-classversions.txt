@@ -1,0 +1,12 @@
+(11 false true )
+12
+()
+((#changeDefinition nil ) (#changeMethod #foo ) (#addMethod #make ) (#removeMethod #bar ) (#removeMethod #other ) )
+(true ('x' ) (#foo #x #x: ) (#make ) )
+(7 1 5 )
+(true true )
+(('x' 'y' ) 2 true )
+()
+'unknown version 'inconnue''
+'version of another class: CvA'
+(true 3 )

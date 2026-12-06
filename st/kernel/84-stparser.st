@@ -105,13 +105,15 @@ Object subclass: StParser [
   tokenNode: aNode [ aNode line: prevLine. aNode start: scanner start stop: scanner position. ^aNode ]
   variable: aSymbol at: start [ ^(StVariableNode named: aSymbol) line: prevLine; start: start stop: prevEnd; yourself ]
 
-  "source[from, to) ; les lignes suivantes perdent jusqu'à col blancs de tête (col = colonne de
-   from) : la méthode est ramenée à la marge (comme source-slice du runtime)"
+  "source[from, to) ; les lignes suivantes perdent jusqu'à col blancs de tête (col = blancs de
+   tête de la ligne de from) : la méthode est ramenée à la marge (comme source-slice du runtime)"
   sliceFrom: from to: to [
     | out col k i len nl n |
     k := from.
     [k > 0 and: [(source basicAt: k) ~= 10]] whileTrue: [k := k - 1].
-    col := from - k.
+    "marge = indentation de la ligne (pas la colonne de from : Foo class >> sel [)"
+    col := 0.
+    [k + col < from and: [(source basicAt: k + col + 1) = 32 or: [(source basicAt: k + col + 1) = 9]]] whileTrue: [col := col + 1].
     out := WriteStream on: (String new: to - from + 1).
     nl := String with: (Character value: 10).
     i := from.
