@@ -1,0 +1,13 @@
+('name' 'naissance' )
+(0 ('Ana' 1990 ) )
+2
+('Ana' 1996 )
+('Bob' 1986 )
+('Cy' 2026 )
+(nil false )
+(#MigrationError #Personne ('name' 'naissance' ) true )
+'no field zz in this shape'
+'a shape is an Array of field names'
+'a migration block takes two arguments (old new)'
+()
+ShapeRecord(a: 1 b: 'x' )

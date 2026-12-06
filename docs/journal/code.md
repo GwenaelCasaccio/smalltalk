@@ -60,3 +60,17 @@ classes anciennes vivantes dans l'image, aucune primitive.
   `session:` (tests) : les événements d'un autre lancement. Test `tests/stl/89-classhistorystore.st`
   (crochets, contenu identique sans événement, retrait, fichier chargé rattrapé, session et nom, un
   second processus rattaché à la session précédente avec sa propre branche).
+- Étape 2, migrations déclarées (`st/kernel/89-classmigrate.st`) : `Foo class >> shapeMigrations`
+  (défaut `#()`) rend des `ShapeMigration from: formeDeDépart to: noms do: [:old :new | …]` ; une
+  forme = la liste de tous les champs des instances, hérités compris, dans l'ordre (lisible, et ce
+  que gardent déjà les sérialiseurs) ; le départ peut aussi être une empreinte (32 chiffres
+  hexadécimaux : celle notée par le sérialiseur) ; bloc à deux arguments ou nil. `apply:` recopie les
+  champs de même nom puis appelle le bloc avec deux `ShapeRecord` (`at:`, `at:ifAbsent:`, `at:put:` —
+  un champ absent de la forme est une erreur —, `includes:`, `fieldNames`). `ShapeMigrator for:
+  aClass` : `pathFrom:hash:` (en largeur : le chemin le plus court ; les formes intermédiaires sont
+  celles des déclarations, sans recours à l'historique ; `#()` pour la forme actuelle, nil sans
+  chemin), `migrate:names:hash:` (valeurs dans l'ordre des champs actuels, nil sans chemin : le
+  sérialiseur garde son rapprochement par nom), une erreur d'un bloc devient une `MigrationError`
+  (`targetClass`, `migration`). Test `tests/stl/89-classmigrate.st` (forme actuelle, deux étapes sans
+  le détour, symboles comme noms, départ par empreinte, pas de chemin, erreur d'un bloc, champ absent,
+  déclarations refusées).
