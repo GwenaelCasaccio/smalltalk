@@ -152,18 +152,21 @@ Object subclass: CompositeLayout [
   ]
   "la méthode class d'une variante est engendrée : elle compte comme aplatie"
   noteVariantClass [ origins at: #class put: {nil. nil. #class} ]
-  "variante remontée sur place (un de ses composants a changé)"
-  remountVariant: cls [
+  "variante remontée sur place (un de ses composants a changé, ou le composite visible a été
+   remonté : aBlock y applique le même changement ; champs gardés par nom)"
+  remountVariant: cls [ ^self remountVariant: cls applying: [:l | ] ]
+  remountVariant: cls applying: aBlock [
     | l p vis |
     vis := visible.
     l := self copyForRemount.
+    aBlock value: l.
     l visible: vis.
     p := l problemsFor: cls.
     p isEmpty ifFalse: [^CompositeError new problems: p; signal: cls name , ' : ' , p first].
     l installIn: cls replacing: self.
     l compile: 'class [ ^' , vis name , ' ]' in: cls scope: l ownScope.
     l noteVariantClass.
-    vis layout variants at: l variantKey put: cls
+    l variantKey = vis layout variantKey ifFalse: [vis layout variants at: l variantKey put: cls]
   ]
   "ce composant est-il dans un emplacement ?"
   uses: aComponent [ ^slots anySatisfy: [:a | a value == aComponent] ]
@@ -656,15 +659,18 @@ Object subclass: Composite [
     ^self remount: [:l | l removeSlotNamed: aSlot asSymbol] migrating: nil
   ]
   Composite class >> remount: aBlock migrating: aSlot [
-    | old new p instances saved sel |
+    | old new p instances saved sel oldVariants |
     old := self layout.
     new := old copyForRemount.
     aBlock value: new.
     p := new problemsFor: self.
     p isEmpty ifFalse: [^CompositeError new problems: p; signal: self name , ' : ' , p first].
     instances := self allInstances.
-    saved := instances collect: [:o | | d | d := Dictionary new. o class allInstVarNames doWithIndex: [:n :i | d at: n put: (o instVarAt: i)]. d].
+    saved := instances collect: [:o | | d | d := Dictionary new. o basicClass allInstVarNames doWithIndex: [:n :i | d at: n put: (o instVarAt: i)]. d].
+    oldVariants := old variants values asArray.
     new mount.
+    "les variantes existantes reçoivent le même changement (sans migrateFrom:)"
+    oldVariants do: [:vc | [vc layout remountVariant: vc applying: aBlock] on: CompositeError do: [:e | nil]].
     (aSlot isNil or: [((new componentAt: aSlot) includesSelector: #migrateFrom:) not]) ifTrue: [^self].
     sel := new privateSelector: #migrateFrom: slot: aSlot.
     [1 to: instances size do: [:i |

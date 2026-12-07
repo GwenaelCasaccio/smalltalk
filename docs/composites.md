@@ -156,4 +156,7 @@ Pour les types, `local` a le type du composant, et un nom d'emplacement celui de
 - Empreintes (`shapeHash`, `behaviorHash`) : celles d'une classe ordinaire. Elles suivent les composants.
 - Vats légers : on y emploie les composites de l'hôte, mais on n'y monte pas de composite et on n'y change pas de composant.
 
-*Guide en cours de rédaction : il suit les étapes du chantier.*
+## Exemple complet et coût
+
+`bench/composite.st` contient `Rows`, une file à deux bouts composée de `Ring` (stockage), `Walking` (parcours) et `Showing` (affichage). Une fois montée, elle coûte autant qu'une `OrderedCollection` (+0,5 % d'instructions sur le banc), parce que tout est aplati : un envoi à un composant est un envoi ordinaire, et un champ de composant est un champ de l'objet. Le montage compile chaque méthode de composant, et se paie une seule fois.
+
