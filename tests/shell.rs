@@ -746,3 +746,21 @@ fn ctrl_c_interrupts_an_external_command() {
     assert!(!out.contains("=> 5"), "{out:?}");
     assert!(out.contains("=> 42"), "{out:?}");
 }
+
+#[test]
+fn repl_colors_external_commands_and_completes_programs() {
+    // la commande en cyan pendant la saisie ; Tab complète un programme du PATH puis un chemin
+    let fs = home_fs(&[("/home/me/gitx", ""), ("/home/me/notes.txt", "")]);
+    let mut keys = typed("env at: 'PATH' put: '/home/me'\n!gi");
+    keys.push(KEY_TAB);
+    keys.extend(typed(" /home/me/no"));
+    keys.push(KEY_TAB);
+    keys.extend(typed("!\n"));
+    keys.push(ctrl('d'));
+    let raw = shell_with(keys, Some(fs));
+    assert!(raw.contains("\x1b[36m!gitx /home/me/notes.txt!"), "{raw:?}");
+    let out = strip_ansi(&raw);
+    assert!(out.contains("!gitx /home/me/notes.txt!"), "{out:?}");
+    // gitx est dans le PATH mais MemFs ne sait pas le lancer : erreur du système
+    assert!(out.contains("gitx: No such file or directory"), "{out:?}");
+}

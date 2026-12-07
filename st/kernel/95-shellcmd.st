@@ -14,6 +14,9 @@ Error subclass: ShellSyntaxError [
 ]
 
 Grammar subclass: ShellLineGrammar [
+  "constructions ouvertes (#(genre début)) et fermées (#(genre début fin)), positions en caractères :
+   la grammaire est totale, une construction ouverte n'est jamais défaite par un retour arrière"
+  | opened spans |
   ShellLineGrammar class >> grammar [ ^'
 -- grammaire totale : toute ligne est lue, ou refusée par une ShellSyntaxError (commande ou
 -- interpolation non fermée) signalée par une action
@@ -29,15 +32,37 @@ close    = "}" | end                                    -> [self missing: ''}'']
 sstring  = <$'' ($'' $'' | ~$'' .)* ($'' | end)>
 comment  = <$" (~$" .)* ($" | end)>
 charlit  = <$$ .?>
-command  = "!" cpart*:ps (("!" | end -> [self missing: ''!''])) after:a -> [self command: ps launch: a isNil]
+-- ![self open: …] et close: notent les commandes et les interpolations (coloration, complétion)
+command  = "!" ![self open: #command at: pos - 1] cpart*:ps (("!" | end -> [self missing: ''!''])) after:a
+           -> [self close: pos - 1. self command: ps launch: a isNil]
 cpart    = "\\" ([!@\\]:c -> [String with: c] | -> [''\''])
-         | "@{" inner:x close                           -> [Array with: x]
+         | "@{" ![self open: #interp at: pos] inner:x close -> [self close: pos - 2. Array with: x]
          | <(~[!\\] ~"@{" .)+>
 -- message envoyé directement à la commande : l''un de ShellSyntax preLaunchSelectors, ou nil
 after    = &(blank* <letter (alnum | "_")* ":"?>):s ?[ShellSyntax preLaunchSelectors includes: s] -> [s]
          | -> [nil]
 blank    = [ \t\r\n]
 ' ]
+  init [ super init. opened := OrderedCollection new. spans := OrderedCollection new ]
+  open: kind at: p [ opened addLast: (Array with: kind with: p). ^nil ]
+  close: p [ | o | o := opened removeLast. spans add: (Array with: (o at: 1) with: (o at: 2) with: p). ^nil ]
+  "constructions fermées puis encore ouvertes (fin : celle du texte), en octets : #(genre début fin)
+   (une commande de son ! à son !, une interpolation de son intérieur)"
+  byteSpans [
+    | r |
+    r := OrderedCollection new.
+    spans do: [:sp | r add: (Array with: (sp at: 1) with: (self byteAt: (sp at: 2)) with: (self byteAt: (sp at: 3) + 1) - 1)].
+    opened do: [:o | r add: (Array with: (o at: 1) with: (self byteAt: (o at: 2)) with: source size)].
+    ^r
+  ]
+  "construction ouverte la plus intérieure à la fin du texte, en octets : #(genre début) ou nil"
+  innermostOpen [ opened isEmpty ifTrue: [^nil]. ^Array with: opened last first with: (self byteAt: opened last last) ]
+  "octet du caractère p (p = limit + 1 : après la fin)"
+  byteAt: p [
+    source size = limit ifTrue: [^p].
+    offsets isNil ifTrue: [self computeOffsets].
+    ^offsets at: (p min: limit + 1)
+  ]
   join: pieces [
     | w |
     w := WriteStream on: (String new: 64).
@@ -87,6 +112,44 @@ Object subclass: ShellSyntax [
   ShellSyntax class >> expand: aString [
     (aString includes: $!) ifFalse: [^aString].
     ^ShellLineGrammar parse: aString
+  ]
+  "grammaire après lecture de aString (rien n'est signalé : une construction non fermée reste ouverte)"
+  ShellSyntax class >> scanned: aString [
+    | g |
+    g := ShellLineGrammar new.
+    [g parse: aString rule: #line] on: ShellSyntaxError do: [:e | e return: nil].
+    ^g
+  ]
+  "commandes et interpolations de aString, en octets : #(genre début fin) (voir byteSpans)"
+  ShellSyntax class >> spansOf: aString [
+    (aString includes: $!) ifFalse: [^#()].
+    ^(self scanned: aString) byteSpans
+  ]
+  "construction non fermée la plus intérieure à la fin de aString : #(#command octet-du-!) ou
+   #(#interp premier-octet-intérieur), nil s'il n'y en a pas"
+  ShellSyntax class >> openAtEnd: aString [
+    (aString includes: $!) ifFalse: [^nil].
+    ^(self scanned: aString) innermostOpen
+  ]
+  "texte coloré pour le terminal : Smalltalk par Highlighter, commandes en cyan (leurs
+   interpolations en Smalltalk)"
+  ShellSyntax class >> highlight: s [
+    | kinds spans out i j |
+    spans := self spansOf: s.
+    spans isEmpty ifTrue: [^Highlighter highlight: s].
+    kinds := ByteArray new: s size.
+    (spans asArray sort: [:a :b | (a at: 2) <= (b at: 2)]) do: [:sp |
+      (sp at: 2) to: ((sp at: 3) min: s size) do: [:k | kinds at: k put: ((sp at: 1) == #command ifTrue: [1] ifFalse: [0])]].
+    out := WriteStream on: (String new: s size * 2).
+    i := 1.
+    [i <= s size] whileTrue: [
+      j := i.
+      [j < s size and: [(kinds at: j + 1) = (kinds at: i)]] whileTrue: [j := j + 1].
+      (kinds at: i) = 1
+        ifTrue: [out nextPutAll: (Ansi csi: '36m'); nextPutAll: (s copyFrom: i to: j); nextPutAll: Ansi reset]
+        ifFalse: [out nextPutAll: (Highlighter highlight: (s copyFrom: i to: j))].
+      i := j + 1].
+    ^out contents
   ]
   "la ligne est-elle incomplète : commande, interpolation, chaîne, commentaire ou crochet ouvert ?"
   ShellSyntax class >> isIncomplete: aString [

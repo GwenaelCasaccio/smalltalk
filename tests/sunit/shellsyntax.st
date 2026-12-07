@@ -93,6 +93,27 @@ x := @y'.
       t := self x: l.
       (self expect: (self x: t)) to equal: t]
   ]
+  "commandes et interpolations repérées (octets) : coloration et complétion"
+  testSpans [
+    (self expect: (ShellSyntax spansOf: 'abc')) to equal: #().
+    (self expect: (ShellSyntax spansOf: 'x := !ls @{a}! size') asArray) to equal: #(#(#interp 12 12) #(#command 6 14)).
+    (self expect: (ShellSyntax spansOf: '!é @{1}!') asArray) to equal: #(#(#interp 7 7) #(#command 1 9)).
+    (self expect: (ShellSyntax spansOf: '!echo @{x') asArray) to equal: #(#(#command 1 9) #(#interp 9 9)).
+    (self expect: (ShellSyntax openAtEnd: '!echo @{x')) to equal: #(#interp 9).
+    (self expect: (ShellSyntax openAtEnd: '!a! !b')) to equal: #(#command 5).
+    (self expect: (ShellSyntax openAtEnd: '!a!')) to beNil.
+    (self expect: (ShellSyntax openAtEnd: '''!a')) to beNil
+  ]
+  testHighlight [
+    | cyan |
+    cyan := Ansi csi: '36m'.
+    (self expect: (ShellSyntax highlight: '3 + 4')) to equal: (Highlighter highlight: '3 + 4').
+    (self expect: (ShellSyntax highlight: '!ls -l!')) to equal: cyan , '!ls -l!' , Ansi reset.
+    (self expect: (ShellSyntax highlight: '!echo @{''a''}!')) to equal:
+      cyan , '!echo @{' , Ansi reset , (Highlighter highlight: '''a''') , cyan , '}!' , Ansi reset.
+    (self expect: (ShellSyntax highlight: 'x := !a!')) to equal: (Highlighter highlight: 'x := ') , cyan , '!a!' , Ansi reset.
+    (self expect: (ShellSyntax highlight: '!git st')) to equal: cyan , '!git st' , Ansi reset
+  ]
   testIncomplete [
     #('!git' '!echo @{x' '!echo @{ {x }!' '[ !x!' '!a! [' '!a! @{' '''abc' '"abc' '(1 +') do: [:l |
       (self expect: (Shell isIncomplete: l)) to beTrue].

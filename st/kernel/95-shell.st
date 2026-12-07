@@ -245,7 +245,7 @@ Object subclass: LineEditor [
         b := self charOffset: first + avail.
         shown := line copyFrom: a + 1 to: b.
         col := promptWidth + curCol - first].
-    Transcript show: (Highlighter highlight: shown); show: Ansi clearToEnd; show: (Ansi column: col + 1).
+    Transcript show: (ShellSyntax highlight: shown); show: Ansi clearToEnd; show: (Ansi column: col + 1).
     Terminal flush
   ]
 ]
@@ -363,7 +363,7 @@ Object subclass: Shell [
     cmd = ':keys' ifTrue: [self keyTester. ^false].
     cmd = ':gui' ifTrue: [Desktop open. ^false].
     cmd = ':history' ifTrue: [
-      self editor history doWithIndex: [:h :i | Transcript show: (Ansi gray: i printString, ' '); show: (Highlighter highlight: h); nl].
+      self editor history doWithIndex: [:h :i | Transcript show: (Ansi gray: i printString, ' '); show: (ShellSyntax highlight: h); nl].
       ^false].
     Transcript show: (Ansi red: 'commande inconnue : ', cmd); nl.
     ^false
@@ -445,6 +445,9 @@ Object subclass: Shell [
       '  ↑ ↓ / Ctrl-P Ctrl-N historique · PageUp/PageDown premier/dernier · Ctrl-R recherche'
       '  Tab complète noms, messages et chemins · [ ( { ou '' non fermés : saisie sur plusieurs lignes'
       'Commandes : :help :quit :clear :history :keys :gui (bureau plein écran) :load fichier.st'
+      'Programmes : !git status! lance le programme (sans shell, motifs * ? [ ] et ~ développés) ;'
+      '  @{expr} passe des valeurs Smalltalk (!cp @{src} @{dest}/x!) · \! \@ \\ échappent · un statut non nul'
+      '  arrête la ligne (succeeded, result, ifFailed: : sans erreur) · !vim f! tty · !tail -f x! stream ==> first: 5'
       'Pipes : valeur ==> message ==> message (ex. cat file: ''app.log'' ==> grep: ''error'' ==> count) ;'
       '  étapes : grep: grepFixed: where: each: sortBy: first: last: count text exec: writeTo: appendTo:'
       '    head: tail: wc sortLines (sortLines: #(#reverse #numeric #ignoreCase #unique))'

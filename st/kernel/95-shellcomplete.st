@@ -85,7 +85,54 @@ Object subclass: ShellCompleter [
     | text |
     text := line copyFrom: 1 to: n.
     (commands notEmpty and: [text notEmpty and: [(text at: 1) = $:]]) ifTrue: [^self commandCompletion: text].
-    ^self codeCompletion: text
+    ^self shellCompletion: text ifNone: [self codeCompletion: text]
+  ]
+
+  "--- commandes !…! (ShellSyntax) : dans une commande ouverte, le premier mot est un programme du
+   PATH, les suivants des chemins (sans apostrophes) ; dans une interpolation @{…}, du Smalltalk"
+  shellCompletion: text ifNone: aBlock [
+    | open start rest ws word c |
+    open := ShellSyntax openAtEnd: text.
+    open isNil ifTrue: [^aBlock value].
+    start := open at: 2.
+    (open at: 1) == #interp ifTrue: [
+      c := self codeCompletion: (text copyFrom: start to: text size).
+      c isNil ifTrue: [^nil].
+      ^ShellCompletion start: c start + start - 1 stop: c stop + start - 1 word: c word candidates: c candidates].
+    rest := text copyFrom: start + 1 to: text size.
+    ws := rest size.
+    [ws > 0 and: [(rest at: ws) isSeparator not]] whileTrue: [ws := ws - 1].
+    word := rest copyFrom: ws + 1 to: rest size.
+    ((rest copyFrom: 1 to: ws) allSatisfy: [:ch | ch isSeparator]) ifTrue: [
+      ^self programCompletion: word start: start + ws stop: text size].
+    c := self pathCompletion: word start: start + ws stop: text size quoted: false.
+    ^ShellCompletion start: c start stop: c stop word: c word
+      candidates: (c candidates collect: [:a | (self shellWord: a key) -> a value])
+  ]
+  "chemin inséré dans une commande : tel quel, ou en interpolation s'il contient ce que la
+   commande découperait ou interpréterait (blanc, apostrophe, !, @, \)"
+  shellWord: p [
+    (p anySatisfy: [:ch | ch isSeparator or: ['''!@\' includes: ch]]) ifFalse: [^p].
+    ^'@{''' , (self quote: p) , '''}'
+  ]
+  "programmes du PATH qui commencent par word (au plus maxPaths)"
+  programCompletion: word start: s stop: e [
+    | path r seen dirs from |
+    (word includes: $/) ifTrue: [^self pathCompletion: word start: s stop: e quoted: false].
+    path := Fs getenv: 'PATH'.
+    r := OrderedCollection new. seen := Set new. dirs := OrderedCollection new.
+    path isNil ifFalse: [
+      from := 1.
+      1 to: path size + 1 do: [:i |
+        (i > path size or: [(path at: i) = $:]) ifTrue: [
+          dirs add: (i = from ifTrue: ['.'] ifFalse: [path copyFrom: from to: i - 1]).
+          from := i + 1]].
+      dirs do: [:d |
+        ([Fs names: (self resolve: d)] on: Error do: [:x | #()]) do: [:nm |
+          (r size < maxPaths and: [(nm startsWith: word) and: [(seen includes: nm) not]]) ifTrue: [
+            seen add: nm.
+            r add: nm -> nm]]]].
+    ^ShellCompletion start: s stop: e word: word candidates: r asArray
   ]
 
   "--- :commandes"

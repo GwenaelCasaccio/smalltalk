@@ -120,6 +120,14 @@ Audit : 44 méthodes du système contiennent un `!` (chaînes, commentaires, `$!
 - Aide (`:help`, `run help`), Assistant.
 - Tests : `tests/sunit/shellcomplete.st`, `tests/shell.rs`, `tests/tui.rs`.
 
+**Fait** (2026-12-07) :
+- `ShellLineGrammar` note les commandes et les interpolations (`![self open: …]`, `close:` : une construction ouverte n'est jamais défaite, la grammaire étant totale) ; `ShellSyntax spansOf:` (positions en octets, `#(genre début fin)`, constructions encore ouvertes jusqu'à la fin), `openAtEnd:` (la plus intérieure non fermée), `highlight:` (Smalltalk par `Highlighter`, commandes en cyan, leurs interpolations en Smalltalk).
+- REPL : la ligne en cours (`LineEditor>>redraw`) et `:history` sont colorées par `ShellSyntax highlight:`.
+- Complétion (`ShellCompleter>>shellCompletion:ifNone:`, commune au REPL et au shell du bureau) : dans une commande ouverte, premier mot = programmes du PATH (`programCompletion:start:stop:`), mots suivants = chemins sans apostrophes ; un chemin qui contient un blanc, `'`, `!`, `@` ou `\` est inséré en interpolation `@{'…'}` ; dans une interpolation, la complétion Smalltalk de son texte.
+- Aide : `:help` (ligne « Programmes ») et `run help` (`!prog a b!`).
+- Écart au plan : **pas de coloration dans le shell du bureau** : sa saisie (`LineInput`) n'a jamais été colorée (la coloration des `TextView` passe par la primitive 179 ligne par ligne) ; l'Assistant n'a pas d'entrée (`:help` suffit pour l'instant).
+- Tests : `tests/sunit/shellsyntax.st` (`testSpans`, `testHighlight`), `tests/sunit/shellcomplete.st` (`testExternalCommands`), `tests/shell.rs` (`repl_colors_external_commands_and_completes_programs`).
+
 ## Étape 6 : documentation, fuzz
 - Guide (section du shell dans `docs/`, avec la syntaxe, les échappements, le piège de git et les différences avec bash), entrée dans `shell.md` du journal, règle dans `AGENTS.md` (syntaxe réservée au shell ; `ShellSyntax expand:` seul point d'entrée).
 - Cibles du fuzzer Smalltalk (`99-zfuzz.st`) pour `ShellLine` (invariant d'identité, positions dans les bornes, seule erreur possible `ShellSyntaxError`) et `CommandWords` ; non-régression dans `tests/sunit/fuzzregressions.st`.
