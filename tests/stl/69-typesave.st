@@ -55,7 +55,11 @@ Eval [
   b [ ^3 , 4 ]
 ]
 Eval [ 1 foo ]'.
+  "la vérification tourne en arrière-plan (ToolJob) : attendre son résultat plutôt que la grâce
+   d'une seconde, que la durée de la vérification peut dépasser"
+  ToolJob grace: 100000.
   ed writeTo: 'tsq.st'.
+  ToolJob grace: 1000.
   d message displayNl.
   ed view problems do: [:p | p printNl].
   ed view problemRows asSortedCollection asArray printNl.

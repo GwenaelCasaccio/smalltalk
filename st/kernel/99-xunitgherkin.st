@@ -128,178 +128,162 @@ GhNode subclass: GhDataTable [
 ]
 
 "--- lecture"
-Object subclass: GherkinParser [
-  | lines pos document tags lastStep |
-  GherkinParser class >> parse: aString [ ^self new parse: aString ]
-  GherkinParser class >> parse: aString uri: aPath [ ^(self new parse: aString) uri: aPath; yourself ]
-  "mots-clés des étapes et leur genre"
-  GherkinParser class >> stepKeywords [ ^#(#('Given ' #context) #('When ' #action) #('Then ' #outcome) #('And ' #conjunction) #('But ' #conjunction) #('* ' #conjunction)) ]
+"lecture d'un fichier .feature : GherkinGrammar lit le tableau de ses lignes (entrée structurée : un
+ élément = une ligne, la position = le numéro de ligne). Grammaire totale : tout texte est lu, ou
+ refusé par une GherkinError signalée par une action, à la ligne fautive. Les vérifications qui
+ dépendent de ce qui précède (un seul Background, avant les scénarios) passent par les paramètres
+ de items (règle récursive : un élément puis la suite)."
+Grammar subclass: GherkinGrammar [
+  GherkinGrammar class >> grammar [ ^'
+document    = ign(true)*:ts
+              ( end -> [self document: nil]
+              | ![pos]:p ?[(self sectionAt: p) = ''Feature''] head(GhFeature, "Feature", ts):f items(false, nil, 0):cs
+                -> [self document: (self children: cs of: f)]
+              | ![pos]:p ![self failAt: p message: ''Feature: attendu''] )
+-- ligne vide, commentaire (langue vérifiée avant la Feature) ou tags : les tags de la ligne
+ign(before) = ![pos]:p :l ?[self isIgnorable: l] -> [self ignore: l before: before at: p]
+blank       = :l ?[self isBlankOrComment: l]
+comment     = :l ?[self isComment: l]
+-- en-tête d un élément nommé : mot-clé et nom, puis description (lignes jusqu au prochain mot-clé)
+head(cls, kw, ts) = ![pos]:p :l (:d ?[self isDescription: d] -> [d])*:ds
+              -> [self fill: cls new keyword: kw line: l at: p tags: ts description: ds]
+-- éléments d une Feature ou d une Rule : {background. éléments}
+items(r, bg, n) = ?[r] &(ign(false)* :l ?[(self sectionOf: l) = ''Rule'']) -> [{bg. OrderedCollection new}]
+            | ign(false)*:ts
+              ( end -> [{bg. OrderedCollection new}]
+              | ![pos]:p ![self sectionAt: p]:k item(r, bg, n, ts, k, p) )
+item(r, bg, n, ts, k, p) = ?[k isNil] ![self failAt: p message: ''mot-clé attendu (Scenario, Background, Rule…) : '' , (self trimmedAt: p)]
+            | ?[k = ''Feature''] ![self failAt: p message: ''une seule Feature par fichier'']
+            | ?[k = ''Rule''] head(GhRule, "Rule", ts):h items(true, nil, 0):cs items(r, bg, [n + 1]):rest
+              -> [self add: (self children: cs of: h) to: rest]
+            | ?[k = ''Background'']
+              ( ?[bg notNil] ![self failAt: p message: ''un seul Background'']
+              | ?[n > 0] ![self failAt: p message: ''Background doit précéder les scénarios'']
+              | ?[self hasTags: ts] ![self failAt: p message: ''pas de tags sur un Background'']
+              | head(GhBackground, "Background", ts):b steps:ss items(r, [self steps: ss of: b], n):rest -> [rest] )
+            | ?[k = ''Examples'' or: [k = ''Scenarios'']] ![self examplesOutside: k at: p]
+            | scenario(k, ts):s items(r, bg, [n + 1]):rest -> [self add: s to: rest]
+scenario(k, ts) = ![pos]:p head(GhScenario, k, ts):s steps:ss examples([self isOutline: k]):es
+              -> [self scenario: s keyword: k steps: ss examples: es at: p]
+examples(outline) = (ign(false)*:ts ![pos]:p ?[self isExamplesAt: p]
+                    ( ?[outline] head(GhExamples, [self sectionAt: p], ts):e blank* table?:t -> [self examples: e table: t]
+                    | ![self failAt: p message: ''Examples: seulement dans un Scenario Outline''] ))*
+-- étapes : mot-clé, texte, puis une table ou une doc string (après des lignes vides ou des commentaires)
+steps       = step*
+step        = blank* ![pos]:p :l ![self stepOf: l]:kw ?[kw notNil] blank* (table | docString)?:a
+              -> [self step: kw line: l at: p argument: a]
+table       = ![pos]:p (row:r comment* -> [r])+:rs -> [self table: rs at: p]
+row         = ![pos]:p :l ?[self isRow: l] -> [{self cellsOf: l trimSeparators at: p. p}]
+docString   = ![pos]:p :open ?[self isDocOpen: open] ![self delimiterOf: open]:dl (:l ?[l trimSeparators ~= dl] -> [l])*:ls
+              ( :c -> [self docString: open delimiter: dl lines: ls at: p]
+              | ![self failAt: p message: ''doc string non fermée''] )
+' ]
+  GherkinGrammar class >> stepKeywords [ ^#(#('Given ' #context) #('When ' #action) #('Then ' #outcome) #('And ' #conjunction) #('But ' #conjunction) #('* ' #conjunction)) ]
+  GherkinGrammar class >> sectionKeywords [ ^#('Feature' 'Rule' 'Background' 'Scenario Outline' 'Scenario Template' 'Scenario' 'Example' 'Examples' 'Scenarios') ]
 
-  parse: aString [
-    lines := (aString copyReplacing: (Character value: 13) with: (Character value: 32)) linesWithFinal asArray.
-    pos := 1.
-    document := GhDocument new.
-    document line: 1.
-    tags := OrderedCollection new.
-    self parseDocument.
-    ^document
+  failAt: n message: aString [ ^GherkinError new line: n; signal: aString ]
+  examplesOutside: k at: n [ ^self failAt: n message: k , ': hors d''un Scenario Outline' ]
+  trimmedAt: i [ ^(input at: i) trimSeparators ]
+  "--- lignes"
+  isIgnorable: l [ | t | t := l trimSeparators. ^t isEmpty or: [t first = $# or: [t first = $@]] ]
+  isBlankOrComment: l [ | t | t := l trimSeparators. ^t isEmpty or: [t first = $#] ]
+  isComment: l [ | t | t := l trimSeparators. ^t notEmpty and: [t first = $#] ]
+  isRow: l [ ^l trimSeparators startsWith: '|' ]
+  isDocOpen: l [ | t | t := l trimSeparators. ^(t startsWith: '"""') or: [t startsWith: '```'] ]
+  delimiterOf: l [ ^(l trimSeparators startsWith: '"""') ifTrue: ['"""'] ifFalse: ['```'] ]
+  "mot-clé de section en tête de la ligne (avec ses deux-points), ou nil"
+  sectionOf: l [
+    | t |
+    t := l trimSeparators.
+    self class sectionKeywords do: [:k | (t startsWith: k , ':') ifTrue: [^k]].
+    ^nil
   ]
-  fail: aString [ ^GherkinError new line: pos; signal: aString ]
-  fail: aString at: n [ ^GherkinError new line: n; signal: aString ]
-  atEnd [ ^pos > lines size ]
-  current [ ^lines at: pos ]
-  trimmed [ ^self current trimSeparators ]
-  "une ligne vide, un commentaire ou des tags : consommés (les tags sont gardés pour l'élément suivant)"
-  skipIgnorable [
-    [self atEnd not] whileTrue: [ | t |
-      t := self trimmed.
-      t isEmpty ifFalse: [
-        (t first = $#) ifTrue: [self noteComment: t] ifFalse: [
-          (t first = $@) ifTrue: [self readTags: t] ifFalse: [^self]]].
-      pos := pos + 1]
+  sectionAt: i [ ^i <= limit ifTrue: [self sectionOf: (input at: i)] ifFalse: [nil] ]
+  isExamplesAt: i [ | k | k := self sectionAt: i. ^k = 'Examples' or: [k = 'Scenarios'] ]
+  isOutline: k [ ^k = 'Scenario Outline' or: [k = 'Scenario Template'] ]
+  stepOf: l [
+    | t |
+    t := l trimSeparators.
+    self class stepKeywords do: [:p | (t startsWith: (p at: 1)) ifTrue: [^p]].
+    t = '*' ifTrue: [^#('* ' #conjunction)].
+    ^nil
   ]
-  noteComment: t [
-    | lang |
-    ((t indexOfSubstring: 'language:') > 0 and: [document feature isNil]) ifTrue: [
-      lang := (t copyFrom: (t indexOfSubstring: 'language:') + 9 to: t size) trimSeparators.
-      lang = 'en' ifFalse: [^self fail: 'langue non prise en charge : ' , lang , ' (seulement en)']]
+  isDescription: l [
+    | t |
+    (self sectionOf: l) isNil ifFalse: [^false].
+    (self stepOf: l) isNil ifFalse: [^false].
+    t := l trimSeparators.
+    ^((t startsWith: '@') or: [(t startsWith: '#') or: [t startsWith: '|']]) not
   ]
-  readTags: t [
-    | words |
+  "ligne ignorable : ses tags (rien pour une ligne vide ou un commentaire)"
+  ignore: l before: before at: n [
+    | t lang words |
+    t := l trimSeparators.
+    t isEmpty ifTrue: [^#()].
+    t first = $# ifTrue: [
+      (before and: [(t indexOfSubstring: 'language:') > 0]) ifTrue: [
+        lang := (t copyFrom: (t indexOfSubstring: 'language:') + 9 to: t size) trimSeparators.
+        lang = 'en' ifFalse: [^self failAt: n message: 'langue non prise en charge : ' , lang , ' (seulement en)']].
+      ^#()].
     words := (t copyFrom: 1 to: ((t indexOfSubstring: ' #') = 0 ifTrue: [t size] ifFalse: [(t indexOfSubstring: ' #') - 1])) substrings.
-    words do: [:w | (w first = $@ and: [w size > 1]) ifFalse: [^self fail: 'tag invalide : ' , w]. tags add: w].
+    words do: [:w | (w first = $@ and: [w size > 1]) ifFalse: [^self failAt: n message: 'tag invalide : ' , w]].
+    ^words asArray
   ]
-  takeTags [ | t | t := tags asArray. tags := OrderedCollection new. ^t ]
-  "mot-clé de section en tête de ligne (avec ses deux-points) → nom, ou nil"
-  keyword: aKeyword [
-    | t |
-    t := self trimmed.
-    (t startsWith: aKeyword , ':') ifFalse: [^nil].
-    ^(t copyFrom: aKeyword size + 2 to: t size) trimSeparators
-  ]
-  sectionKeyword [
-    #('Feature' 'Rule' 'Background' 'Scenario Outline' 'Scenario Template' 'Scenario' 'Example' 'Examples' 'Scenarios') do: [:k |
-      (self keyword: k) notNil ifTrue: [^k]].
-    ^nil
-  ]
-  stepKeyword [
-    | t |
-    t := self trimmed.
-    GherkinParser stepKeywords do: [:p | (t startsWith: (p at: 1)) ifTrue: [^p]].
-    (t = '*') ifTrue: [^#('* ' #conjunction)].
-    ^nil
-  ]
-
-  parseDocument [
-    | t f |
-    self skipIgnorable.
-    self atEnd ifTrue: [^self].
-    (self keyword: 'Feature') isNil ifTrue: [^self fail: 'Feature: attendu'].
-    f := GhFeature new.
-    self fillNamed: f keyword: 'Feature'.
-    document feature: f.
-    self parseChildrenOf: f inRule: false.
-    self skipIgnorable.
-    self atEnd ifFalse: [t := self trimmed. ^self fail: 'inattendu : ' , t]
-  ]
-  "nom, tags, ligne puis description (lignes jusqu'au prochain mot-clé)"
-  fillNamed: aNode keyword: aKeyword [
-    | d |
-    aNode keyword: aKeyword; name: (self keyword: aKeyword); tags: self takeTags; line: pos.
-    pos := pos + 1.
+  "--- arbre"
+  document: aFeature [ | d | d := GhDocument new. d line: 1. aFeature isNil ifFalse: [d feature: aFeature]. ^d ]
+  fill: aNode keyword: k line: l at: n tags: tagLists description: lines [
+    | d tags name |
+    name := (l trimSeparators copyFrom: k size + 2 to: l trimSeparators size) trimSeparators.
+    tags := OrderedCollection new.
+    tagLists do: [:ts | tags addAll: ts].
     d := WriteStream on: (String new: 64).
-    [self atEnd not and: [self sectionKeyword isNil and: [self stepKeyword isNil and: [(self trimmed startsWith: '@') not and: [(self trimmed startsWith: '#') not and: [(self trimmed startsWith: '|') not]]]]]] whileTrue: [
-      (self trimmed isEmpty and: [d contents isEmpty]) ifFalse: [d contents isEmpty ifFalse: [d nl]. d nextPutAll: self trimmed].
-      pos := pos + 1].
-    aNode description: d contents trimSeparators
+    lines do: [:x | | t |
+      t := x trimSeparators.
+      (t isEmpty and: [d contents isEmpty]) ifFalse: [d contents isEmpty ifFalse: [d nl]. d nextPutAll: t]].
+    aNode keyword: k; name: name; tags: tags asArray; line: n.
+    aNode description: d contents trimSeparators.
+    ^aNode
   ]
-  parseChildrenOf: aFeature inRule: inRule [
-    | k |
-    [self skipIgnorable. self atEnd] whileFalse: [
-      k := self sectionKeyword.
-      k isNil ifTrue: [^self fail: 'mot-clé attendu (Scenario, Background, Rule…) : ' , self trimmed].
-      k = 'Feature' ifTrue: [^self fail: 'une seule Feature par fichier'].
-      k = 'Rule' ifTrue: [
-        inRule ifTrue: [^self].
-        aFeature children add: (self parseRule)] ifFalse: [
-      k = 'Background' ifTrue: [
-        aFeature background notNil ifTrue: [^self fail: 'un seul Background'].
-        aFeature children isEmpty ifFalse: [^self fail: 'Background doit précéder les scénarios'].
-        aFeature background: self parseBackground] ifFalse: [
-      (k = 'Examples' or: [k = 'Scenarios']) ifTrue: [^self fail: k , ': hors d''un Scenario Outline'] ifFalse: [
-      aFeature children add: (self parseScenario: k)]]]]
+  children: pair of: aFeature [
+    "(la vérification d'un Background y créait children)"
+    (pair at: 1) isNil ifFalse: [aFeature children. aFeature background: (pair at: 1)].
+    "children et examples sont créés à la première écriture (comme le parseur d'avant)"
+    (pair at: 2) do: [:c | aFeature children add: c].
+    ^aFeature
   ]
-  parseRule [
-    | r |
-    r := GhRule new.
-    self fillNamed: r keyword: 'Rule'.
-    self parseChildrenOf: r inRule: true.
-    ^r
-  ]
-  parseBackground [
-    | b |
-    b := GhBackground new.
-    tags isEmpty ifFalse: [^self fail: 'pas de tags sur un Background'].
-    self fillNamed: b keyword: 'Background'.
-    self parseStepsInto: b steps.
-    ^b
-  ]
-  parseScenario: k [
-    | s |
-    s := GhScenario new.
-    self fillNamed: s keyword: k.
+  hasTags: tagLists [ ^tagLists anySatisfy: [:ts | ts notEmpty] ]
+  add: aNode to: pair [ (pair at: 2) addFirst: aNode. ^pair ]
+  steps: aCollection of: aNode [ aNode steps addAll: aCollection. ^aNode ]
+  scenario: s keyword: k steps: ss examples: es at: n [
     s keyword: (k = 'Example' ifTrue: ['Scenario'] ifFalse: [k = 'Scenario Template' ifTrue: ['Scenario Outline'] ifFalse: [k]]).
-    self parseStepsInto: s steps.
-    [self skipIgnorable. self atEnd not and: [(self keyword: 'Examples') notNil or: [(self keyword: 'Scenarios') notNil]]] whileTrue: [
-      s isOutline ifFalse: [^self fail: 'Examples: seulement dans un Scenario Outline'].
-      s examples add: self parseExamples].
-    (s isOutline and: [s examples isEmpty]) ifTrue: [^self fail: 'Scenario Outline sans Examples' at: s line].
+    s steps addAll: ss.
+    es do: [:e | s examples add: e].
+    (s isOutline and: [s examples isEmpty]) ifTrue: [^self failAt: n message: 'Scenario Outline sans Examples'].
     ^s
   ]
-  parseExamples [
-    | e k |
-    e := GhExamples new.
-    k := (self keyword: 'Examples') notNil ifTrue: ['Examples'] ifFalse: ['Scenarios'].
-    self fillNamed: e keyword: k.
-    self skipBlankAndComments.
-    (self atEnd not and: [self trimmed startsWith: '|']) ifTrue: [e table: self parseTable].
-    ^e
+  examples: e table: t [ t isNil ifFalse: [e table: t]. ^e ]
+  step: kw line: l at: n argument: a [
+    | st t |
+    t := l trimSeparators.
+    st := GhStep new.
+    st line: n; keyword: (kw at: 1) trimSeparators; keywordType: (kw at: 2).
+    st text: (t size < (kw at: 1) size ifTrue: [''] ifFalse: [(t copyFrom: (kw at: 1) size + 1 to: t size) trimSeparators]).
+    a isNil ifFalse: [st argument: a].
+    ^st
   ]
-  skipBlankAndComments [
-    [self atEnd not and: [self trimmed isEmpty or: [self trimmed first = $#]]] whileTrue: [pos := pos + 1]
-  ]
-  parseStepsInto: aCollection [
-    | p st |
-    [self skipBlankAndComments. self atEnd not and: [(p := self stepKeyword) notNil]] whileTrue: [
-      tags isEmpty ifFalse: [^self fail: 'pas de tags sur une étape'].
-      st := GhStep new.
-      st line: pos; keyword: (p at: 1) trimSeparators; keywordType: (p at: 2).
-      st text: (self trimmed size < (p at: 1) size ifTrue: [''] ifFalse: [(self trimmed copyFrom: (p at: 1) size + 1 to: self trimmed size) trimSeparators]).
-      pos := pos + 1.
-      self skipBlankAndComments.
-      self atEnd ifFalse: [
-        (self trimmed startsWith: '|') ifTrue: [st argument: self parseTable] ifFalse: [
-        ((self trimmed startsWith: '"""') or: [self trimmed startsWith: '```']) ifTrue: [st argument: self parseDocString]]].
-      aCollection add: st]
-  ]
-  parseTable [
-    | rows nlines width t |
-    rows := OrderedCollection new. nlines := OrderedCollection new.
+  table: rows at: n [
+    | t width |
     t := GhDataTable new.
-    t line: pos.
-    [self atEnd not and: [self trimmed startsWith: '|']] whileTrue: [
-      rows add: (self cellsOf: self trimmed).
-      nlines add: pos.
-      pos := pos + 1.
-      [self atEnd not and: [self trimmed notEmpty and: [self trimmed first = $#]]] whileTrue: [pos := pos + 1]].
-    width := rows first size.
-    rows doWithIndex: [:r :i | r size = width ifFalse: [^self fail: 'nombre de cellules différent (' , r size printString , ' au lieu de ' , width printString , ')' at: (nlines at: i)]].
-    ^t raw: rows asArray; lines: nlines asArray; yourself
+    t line: n.
+    width := (rows first at: 1) size.
+    rows do: [:r | (r at: 1) size = width ifFalse: [
+      ^self failAt: (r at: 2) message: 'nombre de cellules différent (' , (r at: 1) size printString , ' au lieu de ' , width printString , ')']].
+    ^t raw: (rows collect: [:r | r at: 1]) asArray; lines: (rows collect: [:r | r at: 2]) asArray; yourself
   ]
   "cellules d'une ligne | a | b | (échappements \| \\ \n), blancs retirés"
-  cellsOf: aLine [
+  cellsOf: aLine at: n [
     | cells cur i c |
-    (aLine last = $|) ifFalse: [^self fail: 'une rangée de table finit par |'].
+    (aLine last = $|) ifFalse: [^self failAt: n message: 'une rangée de table finit par |'].
     cells := OrderedCollection new. cur := nil. i := 1.
     [i <= aLine size] whileTrue: [
       c := aLine at: i.
@@ -311,28 +295,22 @@ Object subclass: GherkinParser [
       i := i + 1].
     ^cells asArray
   ]
-  parseDocString [
-    | d open indent delim out first line |
+  docString: open delimiter: delim lines: ls at: n [
+    | d indent out first line |
     d := GhDocString new.
-    d line: pos.
-    open := self current.
-    indent := (open indexOfSubstring: (delim := (open trimSeparators startsWith: '"""') ifTrue: ['"""'] ifFalse: ['```'])) - 1.
+    d line: n.
+    indent := (open indexOfSubstring: delim) - 1.
     d delimiter: delim.
     line := (open trimSeparators copyFrom: 4 to: open trimSeparators size) trimSeparators.
     d mediaType: (line isEmpty ifTrue: [nil] ifFalse: [line]).
-    pos := pos + 1.
     out := WriteStream on: (String new: 128). first := true.
-    [self atEnd ifTrue: [^self fail: 'doc string non fermée' at: d line].
-     self trimmed = delim] whileFalse: [
-      line := self current.
+    ls do: [:x |
       "indentation de l'ouverture retirée"
-      line := (line size >= indent and: [(line copyFrom: 1 to: indent) trimSeparators isEmpty])
-        ifTrue: [line copyFrom: indent + 1 to: line size] ifFalse: [line trimSeparators].
+      line := (x size >= indent and: [(x copyFrom: 1 to: indent) trimSeparators isEmpty])
+        ifTrue: [x copyFrom: indent + 1 to: x size] ifFalse: [x trimSeparators].
       delim = '"""' ifTrue: [line := self replace: '\"\"\"' with: '"""' in: line].
       first ifFalse: [out nl]. first := false.
-      out nextPutAll: line.
-      pos := pos + 1].
-    pos := pos + 1.
+      out nextPutAll: line].
     ^d content: out contents; yourself
   ]
   replace: old with: new in: aString [
@@ -341,6 +319,17 @@ Object subclass: GherkinParser [
     [i > 0] whileTrue: [r := (r copyFrom: 1 to: i - 1) , new , (r copyFrom: i + old size to: r size). i := r indexOfSubstring: old startingAt: i + new size].
     ^r
   ]
+]
+
+Eval [ GherkinGrammar compileGrammar ]
+
+Object subclass: GherkinParser [
+  GherkinParser class >> parse: aString [
+    ^GherkinGrammar parse: (aString copyReplacing: (Character value: 13) with: (Character value: 32)) linesWithFinal asArray
+  ]
+  GherkinParser class >> parse: aString uri: aPath [ ^(self parse: aString) uri: aPath; yourself ]
+  "mots-clés des étapes et leur genre"
+  GherkinParser class >> stepKeywords [ ^GherkinGrammar stepKeywords ]
 ]
 
 String extend [
@@ -440,7 +429,7 @@ Object subclass: GhPickler [
     | r |
     (values isNil or: [aString isNil]) ifTrue: [^aString].
     r := aString.
-    values keysAndValuesDo: [:k :v | r := GherkinParser new replace: '<' , k , '>' with: v in: r].
+    values keysAndValuesDo: [:k :v | r := GherkinGrammar new replace: '<' , k , '>' with: v in: r].
     ^r
   ]
 ]

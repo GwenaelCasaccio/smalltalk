@@ -255,182 +255,123 @@ TyType subclass: TyProtocol [
 ]
 
 "--- lecture des types écrits"
+"lecture des types : TypeGrammar (grammaire PEG, 83-grammar.st). Grammaire totale : tout texte est lu,
+ ou refusé par une TypeSyntaxError signalée par une action, à la position du jeton fautif (après les
+ blancs), avec les messages du parseur écrit à la main qu'elle remplace. Jetons : identificateur
+ (lettres, chiffres, _), mot-clé (identificateur collé à :), -> et caractères de ponctuation."
+Grammar subclass: TypeGrammar [
+  TypeGrammar class >> grammar [ ^'
+whole       = type:t eot("end of type expected") -> [t]
+wholeSig    = sig:s eot("end of signature expected") -> [s]
+wholeParams = params(nil):ps eot("end of type parameters expected") -> [ps]
+eot(m)      = spaces end | err(m)
+err(m)      = spaces ![pos]:p ![self typeError: m at: p]
+close(c)    = token(c) | spaces ![pos]:p ![self missing: c at: p]
+ident       = <[a-zA-Z_] [a-zA-Z0-9_]*>:s ~":" -> [s]
+-- union
+type        = prim:t (token($|) prim)*:ts -> [self union: t rest: ts]
+prim        = named
+            | token($() type:t close($)) -> [t]
+            | token($[) block
+            | token(${) protocol
+            | err("type expected")
+named       = spaces ![pos]:at ident:n
+              ( ?[self isReserved: n] -> [self reserved: n]
+              | ?[n first isUppercase or: [n first == $_]] targs:as meta(n, as)
+              | ![self unknownName: n at: at] )
+targs       = token($<) type:a (token($,) type)*:as close($>) -> [(OrderedCollection with: a) addAll: as; yourself]
+            | -> [OrderedCollection new]
+meta(n, as) = spaces "class" ~[a-zA-Z0-9_:] -> [TyMeta of: (TyRef name: n args: as)]
+            | -> [TyRef name: n args: as]
+-- [:A :B | R] ou [R]
+block       = (token($:) prim)*:as (?[as isEmpty] | close($|)) type:r close($]) -> [TyBlock args: as result: r]
+-- { sig ; sig } (une ; finale permise)
+protocol    = (~token($}) psig)*:ss token($}) spaces ![pos]:p -> [self protocol: ss at: p]
+psig        = spaces ![pos]:p end ![self missing: $} at: p]
+            | sig:s token($;)? -> [s]
+-- signature : <T> en tête (essayé, voir tryParams), sélecteur et arguments, -> résultat
+sig         = ![self tryParams]:ps head:h (token("->") type | -> [TyType any]):r
+              -> [TySig params: ps selector: (h at: 1) asSymbol args: (h at: 2) result: r]
+tparams     = token($<) params($>):ps ?[ps notEmpty] token($>) -> [ps]
+head        = spaces <[a-zA-Z_] [a-zA-Z0-9_]*>:w ( ":" type:a kwpart*:ks -> [self keyword: w arg: a rest: ks]
+                                                | -> [{w. OrderedCollection new}] )
+            | token("->") type:a -> [{''->''. OrderedCollection with: a}]
+            | binsel:s type:a -> [{s. OrderedCollection with: a}]
+kwpart      = spaces <[a-zA-Z_] [a-zA-Z0-9_]* ":">:k type:a -> [{k. a}]
+binsel      = spaces <[+\-*/\\<>=~@%&?,|]+>:s -> [s]
+            | err("selector expected")
+-- paramètres de type : T, K, V, T: Magnitude (séparés par des virgules ou des blancs)
+params(stop) = (~pstop(stop) param)*:ps -> [ps asArray]
+pstop(stop) = spaces end | ?[stop notNil] token(stop)
+param       = spaces ![pos]:p <[a-zA-Z_] [a-zA-Z0-9_]*>:n (":" -> [true] | -> [false]):kw
+              ( ?[n first isUppercase] (?[kw] prim | ?[kw not] token($:) prim | -> [nil]):b token($,)? -> [TyParam name: n bound: b]
+              | ![self typeError: ''type parameter expected'' at: p] )
+            | err("type parameter expected")
+' ]
+  TypeGrammar class >> read: aString rule: aSymbol [
+    | s |
+    s := aString asString.
+    ^[self parse: s rule: aSymbol] on: GrammarError do: [:e |
+      "ne devrait pas arriver (grammaire totale)"
+      e return: (self new setInput: s; typeError: 'syntax error' at: e position)]
+  ]
+  typeError: aString at: p [ ^(TypeSyntaxError new) position: p; signal: aString , ' (position ' , p printString , ' in ' , source printString , ')' ]
+  missing: aCharacter at: p [ ^self typeError: '''' , (String with: aCharacter) , ''' expected' at: p ]
+  unknownName: aString at: p [ ^self typeError: 'unknown type name ' , aString at: p ]
+  "les noms réservés sont en minuscules, les noms de types commencent par une majuscule ou _"
+  isReserved: aString [
+    | c |
+    c := aString at: 1.
+    (c >= $a and: [c <= $z]) ifFalse: [^false].
+    ^aString = 'any' or: [aString = 'nil' or: [aString = 'self' or: [aString = 'unknown' or: [aString = 'never' or: [aString = 'instance']]]]]
+  ]
+  reserved: aString [
+    aString = 'any' ifTrue: [^TyType any].
+    aString = 'unknown' ifTrue: [^TyType unknown].
+    aString = 'never' ifTrue: [^TyType never].
+    aString = 'nil' ifTrue: [^TyType nilType].
+    aString = 'self' ifTrue: [^TyType selfType].
+    ^TyType instanceType
+  ]
+  union: aType rest: types [ types isEmpty ifTrue: [^aType]. ^TyType union: ((OrderedCollection with: aType) addAll: types; yourself) ]
+  keyword: aString arg: aType rest: parts [
+    | sel args |
+    sel := WriteStream on: (String new: 32).
+    sel nextPutAll: aString; nextPut: $:.
+    args := OrderedCollection with: aType.
+    parts do: [:e | sel nextPutAll: (e at: 1). args add: (e at: 2)].
+    ^{sel contents. args}
+  ]
+  protocol: sigs at: p [
+    | dup |
+    sigs doWithIndex: [:s :i | (i + 1 to: sigs size) do: [:j | (sigs at: j) selector == s selector ifTrue: [dup := s selector]]].
+    dup isNil ifFalse: [^self typeError: 'selector declared twice: ' , dup at: p].
+    ^TyProtocol sigs: sigs
+  ]
+  "`<R, S>` en tête d'une signature, sinon (`< T -> Boolean` : sélecteur binaire) rien : la règle tparams
+   est essayée, une erreur signalée dedans (borne invalide) vaut un échec ; la position n'avance qu'en
+   cas de succès. Seule action qui touche à la position : la grammaire est totale, l'analyse n'est
+   jamais rejouée pour le diagnostic."
+  tryParams [
+    | p r |
+    p := pos.
+    r := [self r_tparams] on: TypeSyntaxError do: [:e | e return: fail].
+    r == fail ifTrue: [pos := p. ^#()].
+    ^r
+  ]
+]
+
+Eval [ TypeGrammar compileGrammar ]
+
+"interface des outils des types (signatures, paramètres, types)"
 Object subclass: TypeParser [
-  | src pos kind text start |
-  TypeParser class >> parse: aString [ ^self new setSource: aString; parseWhole ]
-  TypeParser class >> parseSignature: aString [ ^self new setSource: aString; parseWholeSignature ]
+  TypeParser class >> parse: aString [ ^TypeGrammar read: aString rule: #whole ]
+  TypeParser class >> parseSignature: aString [ ^TypeGrammar read: aString rule: #wholeSig ]
+  "paramètres de type : `T`, `K, V`, `T: Magnitude`"
+  TypeParser class >> parseParams: aString [ ^TypeGrammar read: aString rule: #wholeParams ]
   "nil si le texte est invalide"
   TypeParser class >> parseOrNil: aString [ ^[self parse: aString] on: TypeSyntaxError do: [:e | nil] ]
   TypeParser class >> reservedNames [ ^#('any' 'unknown' 'never' 'nil' 'self' 'instance') ]
-  setSource: aString [ src := aString asString. pos := 1. self next ]
-  fail: aString [ ^(TypeSyntaxError new) position: start; signal: aString , ' (position ' , start printString , ' in ' , src printString , ')' ]
-  binaryChars [ ^'+-*/\<>=~@%&?,|' ]
-  "--- jetons : #ident #keyword (at:) #arrow (->) #eof, ou le caractère de ponctuation lui-même"
-  next [
-    | c |
-    [pos <= src size and: [(src at: pos) isSeparator]] whileTrue: [pos := pos + 1].
-    start := pos.
-    pos > src size ifTrue: [kind := #eof. text := ''. ^self].
-    c := src at: pos.
-    (c isLetter or: [c = $_]) ifTrue: [
-      [pos <= src size and: [(src at: pos) isLetter or: [(src at: pos) isDigit or: [(src at: pos) = $_]]]] whileTrue: [pos := pos + 1].
-      (pos <= src size and: [(src at: pos) = $:])
-        ifTrue: [pos := pos + 1. kind := #keyword]
-        ifFalse: [kind := #ident].
-      text := src copyFrom: start to: pos - 1.
-      ^self].
-    (c = $- and: [pos < src size and: [(src at: pos + 1) = $>]]) ifTrue: [pos := pos + 2. kind := #arrow. text := '->'. ^self].
-    pos := pos + 1.
-    kind := c.
-    text := String with: c
-  ]
-  expect: aChar [ kind = aChar ifFalse: [^self fail: '''' , (String with: aChar) , ''' expected']. self next ]
-  parseWhole [
-    | t |
-    t := self parseType.
-    kind == #eof ifFalse: [^self fail: 'end of type expected'].
-    ^t
-  ]
-  parseWholeSignature [
-    | s |
-    s := self parseSignature.
-    kind == #eof ifFalse: [^self fail: 'end of signature expected'].
-    ^s
-  ]
-  "union"
-  parseType [
-    | ts |
-    ts := OrderedCollection with: self parsePrimary.
-    [kind = $|] whileTrue: [self next. ts add: self parsePrimary].
-    ^ts size = 1 ifTrue: [ts first] ifFalse: [TyType union: ts]
-  ]
-  parsePrimary [
-    | t |
-    kind = $( ifTrue: [self next. t := self parseType. self expect: $). ^t].
-    kind = $[ ifTrue: [self next. ^self parseBlockRest].
-    kind = ${ ifTrue: [self next. ^self parseProtocolRest].
-    kind == #ident ifTrue: [^self parseNamed].
-    kind == #eof ifTrue: [^self fail: 'type expected'].
-    ^self fail: 'type expected'
-  ]
-  parseNamed [
-    | name args at |
-    name := text.
-    at := start.
-    self next.
-    name = 'any' ifTrue: [^TyType any].
-    name = 'unknown' ifTrue: [^TyType unknown].
-    name = 'never' ifTrue: [^TyType never].
-    name = 'nil' ifTrue: [^TyType nilType].
-    name = 'self' ifTrue: [^TyType selfType].
-    name = 'instance' ifTrue: [^TyType instanceType].
-    (name first isUppercase or: [name first = $_]) ifFalse: [start := at. ^self fail: 'unknown type name ' , name].
-    args := OrderedCollection new.
-    kind = $< ifTrue: [
-      self next.
-      args add: self parseType.
-      [kind = $,] whileTrue: [self next. args add: self parseType].
-      self expect: $>].
-    (kind == #ident and: [text = 'class']) ifTrue: [self next. ^TyMeta of: (TyRef name: name args: args)].
-    ^TyRef name: name args: args
-  ]
-  "après [ : [:A :B | R] ou [R]"
-  parseBlockRest [
-    | args r |
-    args := OrderedCollection new.
-    [kind = $:] whileTrue: [self next. args add: self parsePrimary].
-    args isEmpty ifFalse: [self expect: $|].
-    r := self parseType.
-    self expect: $].
-    ^TyBlock args: args result: r
-  ]
-  "après { : signatures séparées par ; (une ; finale permise)"
-  parseProtocolRest [
-    | sigs dup |
-    sigs := OrderedCollection new.
-    [kind = $}] whileFalse: [
-      kind == #eof ifTrue: [^self fail: '''}'' expected'].
-      sigs add: (self parseSignatureUntil: #(#eof $; $})).
-      kind = $; ifTrue: [self next]].
-    self next.
-    sigs doWithIndex: [:s :i | (i + 1 to: sigs size) do: [:j | (sigs at: j) selector == s selector ifTrue: [dup := s selector]]].
-    dup isNil ifFalse: [^self fail: 'selector declared twice: ' , dup].
-    ^TyProtocol sigs: sigs
-  ]
-  parseSignature [ ^self parseSignatureUntil: #(#eof) ]
-  "paramètres de type : `T`, `K, V`, `T: Magnitude` (séparés par des virgules ou des blancs)"
-  TypeParser class >> parseParams: aString [ ^self new setSource: aString; parseWholeParams ]
-  parseWholeParams [
-    | ps |
-    ps := self parseParamsUntil: #eof.
-    kind == #eof ifFalse: [^self fail: 'end of type parameters expected'].
-    ^ps
-  ]
-  parseParamsUntil: stop [
-    | ps |
-    ps := OrderedCollection new.
-    [kind ~= stop and: [kind ~~ #eof]] whileTrue: [| name bound |
-      (kind == #ident or: [kind == #keyword]) ifFalse: [^self fail: 'type parameter expected'].
-      name := kind == #keyword ifTrue: [text copyFrom: 1 to: text size - 1] ifFalse: [text].
-      (name first isUppercase) ifFalse: [^self fail: 'type parameter expected'].
-      bound := nil.
-      kind == #keyword
-        ifTrue: [self next. bound := self parsePrimary]
-        ifFalse: [self next. kind = $: ifTrue: [self next. bound := self parsePrimary]].
-      ps add: (TyParam name: name bound: bound).
-      kind = $, ifTrue: [self next]].
-    ^ps asArray
-  ]
-  "`<R, S>` en tête d'une signature, sinon (`< T -> Boolean` : sélecteur binaire) retour en arrière"
-  tryParams [
-    | state ps |
-    state := {pos. kind. text. start}.
-    ps := [self next. self parseParamsUntil: $>] on: TypeSyntaxError do: [:e | nil].
-    (ps notNil and: [ps notEmpty and: [kind = $>]]) ifTrue: [self next. ^ps].
-    pos := state at: 1. kind := state at: 2. text := state at: 3. start := state at: 4.
-    ^#()
-  ]
-  parseSignatureUntil: stops [
-    | sel args r b params |
-    params := kind = $< ifTrue: [self tryParams] ifFalse: [#()].
-    args := OrderedCollection new.
-    kind == #keyword
-      ifTrue: [
-        b := WriteStream on: String new.
-        [kind == #keyword] whileTrue: [b nextPutAll: text. self next. args add: self parseSigArg].
-        sel := b contents]
-      ifFalse: [
-        kind == #ident
-          ifTrue: [sel := text. self next]
-          ifFalse: [
-            kind == #arrow
-              ifTrue: [sel := '->'. self next]
-              ifFalse: [sel := self readBinarySelector].
-            args add: self parseSigArg]].
-    kind == #arrow
-      ifTrue: [self next. r := self parseType]
-      ifFalse: [r := TyType any].
-    ^TySig params: params selector: sel asSymbol args: args result: r
-  ]
-  "type d'un argument de signature : une union s'arrête au mot-clé suivant ou à ->"
-  parseSigArg [
-    | ts |
-    ts := OrderedCollection with: self parsePrimary.
-    [kind = $|] whileTrue: [self next. ts add: self parsePrimary].
-    ^ts size = 1 ifTrue: [ts first] ifFalse: [TyType union: ts]
-  ]
-  "sélecteur binaire au début d'une signature (caractères binaires collés)"
-  readBinarySelector [
-    | p sel |
-    (kind isKindOf: Character) ifFalse: [^self fail: 'selector expected'].
-    (self binaryChars includes: kind) ifFalse: [^self fail: 'selector expected'].
-    p := start.
-    [p <= src size and: [self binaryChars includes: (src at: p)]] whileTrue: [p := p + 1].
-    pos := p.
-    sel := src copyFrom: start to: p - 1.
-    self next.
-    ^sel
-  ]
 ]
 
 String extend [

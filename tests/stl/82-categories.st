@@ -128,7 +128,9 @@ Eval [
   (ChangeList from: env to: m) applyToLive printNl.
   CatB category printNl.
   CatB category: 'Essai-Cat'.
-  "nouvelle classe du modèle : sa catégorie suit dans le changeset"
+  "nouvelle classe du modèle : sa catégorie suit dans le changeset (une copie du système à la fois :
+   le tas de 16 Mo des tests n'en tient pas deux avec le Browser)"
+  cl := nil. m := nil.
   m := ModelEnvironment fromLive.
   m defineClass: 'CatNeuve' superclass: 'Object' instVarNames: #() classVarNames: #() unit: 'CatNeuve.st'.
   m classify: 'CatNeuve' under: 'Essai-Neuve'.
@@ -154,6 +156,7 @@ Object subclass: CatSans [ c [ ^4 ] ]' unit: 'zoo.st'.
   (m removeClassNamed: 'F1').
   ((m categoryNamed: 'Fichier-Un') classNames) printNl.
 
+  m := nil.
   "--- Browser : volet des catégories"
   typeIn := [:str | (Utf8 decode: str) do: [:ch | d handleEvent: ch]].
   s := Screen width: 140 height: 40.

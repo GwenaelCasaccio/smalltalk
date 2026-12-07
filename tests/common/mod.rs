@@ -97,6 +97,10 @@ pub struct StImage {
     pub compiled: Compiled,
     image: PathBuf,
     fingerprint: [u8; 32],
+    /// horloge virtuelle (µs) enregistrée dans l'image : une VM qui en repart reprend de là ; le
+    /// temps du chargement du noyau grandit avec lui, d'où les instants des touches programmées
+    /// comptés depuis cette origine (`at`)
+    pub clock_us: u64,
 }
 
 /// STL_COMPILER=smalltalk : les textes chargés après le noyau (programmes, lignes tapées) sont
@@ -129,6 +133,13 @@ fn st_gc() -> String {
 }
 
 static IMAGE: OnceLock<StImage> = OnceLock::new();
+
+/// Instant `us` compté depuis le départ d'une VM qui repart de l'image (pour `feed_keys_at` : l'image
+/// garde l'horloge du chargement du noyau). Après `st_image`.
+#[allow(dead_code)]
+pub fn at(us: u64) -> u64 {
+    IMAGE.get().expect("image du noyau pas encore construite").clock_us + us
+}
 
 /// Runtime compilé et image du noyau, construits au premier appel (`heap_cells` : mémoire Lisp, la
 /// même pour tous les tests du binaire ; `boot_fs` : système de fichiers pendant le chargement du
@@ -167,11 +178,12 @@ pub fn st_image(heap_cells: u64, boot_fs: impl FnOnce() -> Option<Box<dyn vm::fs
         // nom fixe par binaire : réécrit à chaque lancement (deux lancements simultanés du même
         // binaire écrivent la même image ; écriture par renommage)
         let image = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("{name}.img"));
-        let img = StImage {
+        let mut img = StImage {
             heap_cells,
             compiled,
             image,
             fingerprint,
+            clock_us: 0,
         };
         let mut items = vec![format!("{} {} 0 {} {}", kernel.len(), compiler_after(), st_jit(), st_gc()).into_bytes()];
         for (n, k) in kernel {
@@ -191,6 +203,7 @@ pub fn st_image(heap_cells: u64, boot_fs: impl FnOnce() -> Option<Box<dyn vm::fs
             "{:?}",
             vm.image_notes()
         );
+        img.clock_us = vm.clock_us();
         img
     });
     assert_eq!(img.heap_cells, heap_cells, "une seule taille de mémoire par binaire");

@@ -3,7 +3,7 @@
  classes), erreurs, interruption ; Workspace placé dans un vat : bac à sable par défaut, droits de
  l'hôte rendus par l'utilisateur"
 Eval [
-  | v r d ws ctrl typeIn run |
+  | v r d ws ctrl typeIn run n |
   v := SandboxEval newVat.
   run := [:src | | x | x := SandboxEval evaluate: src in: v. {x first. (x at: 2) printString}].
   '--- SandboxEval' displayNl.
@@ -23,7 +23,10 @@ Eval [
   (run value: 'Transcript show: ''x''. 5') first printNl.
   "interrompre l'appelant arrête le vat"
   r := nil.
-  [:p | Processor yield. p terminate] value: [r := SandboxEval evaluate: '[true] whileTrue: []' in: v] fork.
+  "(pas un seul Processor yield : l'évaluation doit avoir commencé, et l'arrêt du vat a lieu ensuite)"
+  [:p | (Delay forMilliseconds: 50) wait. p terminate] value: [r := SandboxEval evaluate: '[true] whileTrue: []' in: v] fork.
+  n := 0.
+  [v isDead or: [n > 100]] whileFalse: [(Delay forMilliseconds: 10) wait. n := n + 1].
   v isDead printNl.
   v := SandboxEval newVat.
   (run value: '6 * 7') printNl.

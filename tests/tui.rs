@@ -3,7 +3,7 @@
 //! affiché juste avant la sortie de l'écran alternatif.
 mod common;
 
-use common::Step;
+use common::{Step, at};
 use vm::term::*;
 
 /// Fait ces étapes (après le noyau) avec ces événements sur un terminal cols x rows ; renvoie les
@@ -167,7 +167,7 @@ fn desktop_quit_at(parts: Vec<Vec<u64>>, cols: u16, rows: u16, quit_at: u64) -> 
         vec![Step::Gui]
     };
     let mut vm = make_vm(&steps, keys, cols, rows);
-    vm.feed_keys_at(quit_at, [ctrl('q')]);
+    vm.feed_keys_at(at(quit_at), [ctrl('q')]);
     let r = vm.run();
     let out = vm.text();
     if std::env::var_os("TUI_DEBUG").is_some() {
@@ -352,12 +352,12 @@ fn a_workspace_placed_in_a_vat_evaluates_in_a_sandbox() {
     let mut host = vec![alt('x')];
     host.extend(typed("Hôte"));
     host.push(KEY_ENTER);
-    vm.feed_keys_at(30_000_000, host);
-    vm.feed_keys_at(35_000_000, typed("o"));
+    vm.feed_keys_at(at(30_000_000), host);
+    vm.feed_keys_at(at(35_000_000), typed("o"));
     let mut eval = typed("Smalltalk at: #TuiHost put: 5");
     eval.push(ctrl('p'));
-    vm.feed_keys_at(40_000_000, eval);
-    vm.feed_keys_at(50_000_000, [ctrl('q')]);
+    vm.feed_keys_at(at(40_000_000), eval);
+    vm.feed_keys_at(at(50_000_000), [ctrl('q')]);
     vm.run().unwrap_or_else(|e| panic!("{e}: {}", String::from_utf8_lossy(&vm.text())));
     let out = String::from_utf8_lossy(&vm.text()).into_owned();
     let all = strip_ansi(&out);
@@ -400,8 +400,8 @@ fn errors_are_shown_without_leaving_the_desktop() {
     now.extend(typed("nil foo"));
     now.push(ctrl('d'));
     let mut vm = make_vm(&[Step::Gui], now, 80, 20);
-    vm.feed_keys_at(30_000_000, [KEY_ESC]);
-    vm.feed_keys_at(40_000_000, [ctrl('q')]);
+    vm.feed_keys_at(at(30_000_000), [KEY_ESC]);
+    vm.feed_keys_at(at(40_000_000), [ctrl('q')]);
     vm.run().unwrap();
     let mut t = Term::new(80, 20);
     t.feed(&vm.text());
@@ -423,13 +423,13 @@ fn an_inspector_placed_in_a_vat() {
         now.push(ctrl('o'));
         let mut vm = make_vm(&[st_eval(setup), Step::Gui, check.clone()], now, 100, 24);
         // ↓ ↓ : la ligne « 1 » (après self) ; action, puis la nouvelle valeur
-        vm.feed_keys_at(30_000_000, [KEY_DOWN]);
+        vm.feed_keys_at(at(30_000_000), [KEY_DOWN]);
         let mut act = vec![alt('x')];
         act.extend(typed("Changer"));
         act.push(KEY_ENTER);
-        vm.feed_keys_at(32_000_000, act);
-        vm.feed_keys_at(36_000_000, typed("6 * 7\n"));
-        vm.feed_keys_at(50_000_000, [ctrl('q')]);
+        vm.feed_keys_at(at(32_000_000), act);
+        vm.feed_keys_at(at(36_000_000), typed("6 * 7\n"));
+        vm.feed_keys_at(at(50_000_000), [ctrl('q')]);
         vm.run().unwrap_or_else(|e| panic!("{e}: {}", String::from_utf8_lossy(&vm.text())));
         String::from_utf8_lossy(&vm.text()).into_owned()
     };
@@ -516,7 +516,7 @@ fn ctrl_c_interrupts_a_workspace_do_it() {
     later.extend(typed("6 * 7"));
     later.extend([ctrl('p'), ctrl('q')]);
     let mut vm = make_vm(&[Step::Gui], now, 80, 20);
-    vm.feed_keys_at(30_000_000, later);
+    vm.feed_keys_at(at(30_000_000), later);
     vm.run().unwrap();
     let mut t = Term::new(80, 20);
     t.feed(&vm.text());
@@ -578,8 +578,8 @@ fn the_desktop_stays_responsive_during_a_long_computation() {
     later.extend(typed("X > 0"));
     later.push(ctrl('p'));
     let mut vm = make_vm(&[Step::Gui], now, 100, 24);
-    vm.feed_keys_at(5_000_000, later);
-    vm.feed_keys_at(8_000_000, [ctrl('q')]);
+    vm.feed_keys_at(at(5_000_000), later);
+    vm.feed_keys_at(at(8_000_000), [ctrl('q')]);
     vm.run().unwrap();
     let mut t = Term::new(100, 24);
     t.feed(&vm.text());
@@ -594,7 +594,10 @@ fn the_desktop_stays_responsive_during_long_primitives() {
     // un calcul fait de primitives longues (collecte complète, division et écriture de grands
     // entiers : d'un bloc, chacune bloquait la VM des centaines de ms virtuelles) ; un second Workspace
     // ouvert pendant qu'il tourne aboutit, et un Delay de 10 ms y réveille son processus en moins de
-    // 100 ms (préemption entre deux appels bornés ; chantier des primitives longues)
+    // 100 ms (préemption entre deux appels bornés ; chantier des primitives longues) ; mesuré après
+    // 300 ms : une image du compositeur (priorité 6) peut durer plus de 100 ms juste après
+    // l'ouverture de la fenêtre (107 à 109 ms mesurées, sur master aussi), et la mesure ne doit pas
+    // dépendre de ce que le rythme la fasse tomber dessus
     let mut now = tool('W');
     now.extend(typed(
         "X := 0. [Smalltalk gc. X := X + 1. ((1 bitShift: 40000) // ((1 bitShift: 20000) + 7)) printString size] repeat",
@@ -602,7 +605,7 @@ fn the_desktop_stays_responsive_during_long_primitives() {
     now.push(ctrl('d'));
     let mut later = tool('W');
     later.extend(typed(
-        "| t | t := Delay millisecondClock. (Delay forMilliseconds: 10) wait. {X > 0. (Delay millisecondClock - t) < 100}",
+        "| t | (Delay forMilliseconds: 300) wait. t := Delay millisecondClock. (Delay forMilliseconds: 10) wait. {X > 0. (Delay millisecondClock - t) < 100}",
     ));
     later.push(ctrl('p'));
     let mut vm = make_vm(&[Step::Gui], now, 100, 24);
@@ -623,7 +626,7 @@ fn shell_output_appears_while_the_command_runs() {
     let mut now = tool('S');
     now.extend(typed("Transcript showCr: 'premiere'. Semaphore new wait\n"));
     let mut vm = make_vm(&[Step::Gui], now, 80, 16);
-    vm.feed_keys_at(60_000_000, [ctrl('q')]);
+    vm.feed_keys_at(at(60_000_000), [ctrl('q')]);
     vm.run().unwrap();
     let mut t = Term::new(80, 16);
     t.feed(&vm.text());
@@ -643,7 +646,7 @@ fn language_menu_preserves_an_open_document() {
     keys.extend(typed("Fichier"));
     keys.extend([f(10), 'I' as u64, 'E' as u64]);
     let mut vm = make_vm(&[setup, Step::Gui], keys, 160, 24);
-    vm.feed_keys_at(30_000_000, [ctrl('q')]);
+    vm.feed_keys_at(at(30_000_000), [ctrl('q')]);
     vm.run().unwrap();
     let mut terminal = Term::new(160, 24);
     terminal.feed(&vm.text());
@@ -658,9 +661,9 @@ fn language_menu_preserves_an_open_document() {
 #[test]
 fn assistant_opens_an_example_in_a_real_workspace() {
     let mut vm = make_vm(&[Step::Gui], vec![KEY_F1 | SHIFT], 120, 30);
-    vm.feed_keys_at(20_000_000, [ctrl('o')]);
-    vm.feed_keys_at(40_000_000, [ctrl('p')]);
-    vm.feed_keys_at(60_000_000, [ctrl('q')]);
+    vm.feed_keys_at(at(20_000_000), [ctrl('o')]);
+    vm.feed_keys_at(at(40_000_000), [ctrl('p')]);
+    vm.feed_keys_at(at(60_000_000), [ctrl('q')]);
     vm.run().unwrap();
     let mut terminal = Term::new(120, 30);
     terminal.feed(&vm.text());
@@ -673,8 +676,8 @@ fn assistant_opens_an_example_in_a_real_workspace() {
 fn assistant_runs_an_example_from_its_link_by_keyboard_and_mouse() {
     // Tab : lien suivant du lecteur (Workspace, puis ▶ Exécuter), Entrée : l'exemple tourne sur place
     let mut vm = make_vm(&[Step::Gui], vec![KEY_F1 | SHIFT], 120, 30);
-    vm.feed_keys_at(20_000_000, [9, 9, KEY_ENTER]);
-    vm.feed_keys_at(40_000_000, [ctrl('q')]);
+    vm.feed_keys_at(at(20_000_000), [9, 9, KEY_ENTER]);
+    vm.feed_keys_at(at(40_000_000), [ctrl('q')]);
     vm.run().unwrap();
     let mut terminal = Term::new(120, 30);
     terminal.feed(&vm.text());
@@ -683,8 +686,8 @@ fn assistant_runs_an_example_from_its_link_by_keyboard_and_mouse() {
     // au clic sur le lien (le lecteur défile d'abord pour le faire voir)
     let down = [KEY_DOWN; 8];
     let mut vm = make_vm(&[Step::Gui], vec![KEY_F1 | SHIFT], 120, 30);
-    vm.feed_keys_at(20_000_000, down);
-    vm.feed_keys_at(40_000_000, [ctrl('q')]);
+    vm.feed_keys_at(at(20_000_000), down);
+    vm.feed_keys_at(at(40_000_000), [ctrl('q')]);
     vm.run().unwrap();
     let mut terminal = Term::new(120, 30);
     terminal.feed(&vm.text());
@@ -692,9 +695,9 @@ fn assistant_runs_an_example_from_its_link_by_keyboard_and_mouse() {
     let row = lines.iter().position(|l| l.contains("▶ Exécuter")).expect("lien affiché");
     let col = lines[row].chars().position(|c| c == '▶').unwrap();
     let mut vm = make_vm(&[Step::Gui], vec![KEY_F1 | SHIFT], 120, 30);
-    vm.feed_keys_at(20_000_000, down);
-    vm.feed_keys_at(30_000_000, click(col as u64 + 2, row as u64));
-    vm.feed_keys_at(40_000_000, [ctrl('q')]);
+    vm.feed_keys_at(at(20_000_000), down);
+    vm.feed_keys_at(at(30_000_000), click(col as u64 + 2, row as u64));
+    vm.feed_keys_at(at(40_000_000), [ctrl('q')]);
     vm.run().unwrap();
     let mut terminal = Term::new(120, 30);
     terminal.feed(&vm.text());
@@ -710,7 +713,7 @@ fn tutorial_debug_action_opens_the_real_debugger() {
             .into(),
     );
     let mut vm = make_vm(&[setup, Step::Gui], tool('K'), 120, 30);
-    vm.feed_keys_at(60_000_000, [ctrl('q')]);
+    vm.feed_keys_at(at(60_000_000), [ctrl('q')]);
     vm.run().unwrap();
     let mut terminal = Term::new(120, 30);
     terminal.feed(&vm.text());
@@ -726,7 +729,7 @@ fn an_error_in_a_do_it_opens_the_debugger() {
     now.extend(typed("3 zork"));
     now.push(ctrl('d'));
     let mut vm = make_vm(&[Step::Gui], now, 100, 24);
-    vm.feed_keys_at(30_000_000, [ctrl('q')]);
+    vm.feed_keys_at(at(30_000_000), [ctrl('q')]);
     vm.run().unwrap();
     let mut t = Term::new(100, 24);
     t.feed(&vm.text());
@@ -738,8 +741,8 @@ fn an_error_in_a_do_it_opens_the_debugger() {
     now.extend(typed("3 zork"));
     now.push(ctrl('d'));
     let mut vm = make_vm(&[Step::Gui], now, 100, 24);
-    vm.feed_keys_at(30_000_000, [KEY_ESC]);
-    vm.feed_keys_at(40_000_000, [ctrl('q')]);
+    vm.feed_keys_at(at(30_000_000), [KEY_ESC]);
+    vm.feed_keys_at(at(40_000_000), [ctrl('q')]);
     vm.run().unwrap();
     let mut t = Term::new(100, 24);
     t.feed(&vm.text());
@@ -758,9 +761,9 @@ fn the_debugger_restarts_a_frame() {
     now.push(ctrl('p'));
     let mut vm = make_vm(&[Step::Gui], now, 100, 24);
     // Ctrl-R redémarre le cadre et s'arrête à sa première ligne ; c continue
-    vm.feed_keys_at(30_000_000, [ctrl('r')]);
-    vm.feed_keys_at(35_000_000, typed("c"));
-    vm.feed_keys_at(40_000_000, [ctrl('q')]);
+    vm.feed_keys_at(at(30_000_000), [ctrl('r')]);
+    vm.feed_keys_at(at(35_000_000), typed("c"));
+    vm.feed_keys_at(at(40_000_000), [ctrl('q')]);
     vm.run().unwrap();
     let mut t = Term::new(100, 24);
     t.feed(&vm.text());
@@ -776,8 +779,8 @@ fn the_isolation_tool_moves_an_application_into_a_vat() {
     // (lignes par nom : Agenda, B — Assistant, Conteneurs, Discussion, Editeur de texte…)
     let setup = st_eval("Eval [ TextEditor placement: #host ]");
     let mut vm = make_vm(&[setup, Step::Gui], tool('I'), 100, 30);
-    vm.feed_keys_at(10_000_000, [KEY_DOWN, KEY_DOWN, KEY_DOWN, KEY_DOWN, ' ' as u64]);
-    vm.feed_keys_at(20_000_000, [ctrl('q')]);
+    vm.feed_keys_at(at(10_000_000), [KEY_DOWN, KEY_DOWN, KEY_DOWN, KEY_DOWN, ' ' as u64]);
+    vm.feed_keys_at(at(20_000_000), [ctrl('q')]);
     vm.run().unwrap();
     let mut t = Term::new(100, 30);
     t.feed(&vm.text());
@@ -797,7 +800,7 @@ fn code_navigation_from_an_editor_placed_in_a_vat() {
     now.extend(typed("cibleNavTui"));
     now.push(ctrl('n'));
     let mut vm = make_vm(&[setup, Step::Gui], now, 100, 24);
-    vm.feed_keys_at(20_000_000, [ctrl('q')]);
+    vm.feed_keys_at(at(20_000_000), [ctrl('q')]);
     vm.run().unwrap_or_else(|e| panic!("{e}: {}", String::from_utf8_lossy(&vm.text())));
     let mut t = Term::new(100, 24);
     t.feed(&vm.text());
@@ -822,8 +825,8 @@ Eval [ TypeEnvironment standard definersOf: #yourself ]",
     now.extend(typed("VatProcessTool openIn: Desktop current on: LV"));
     now.push(ctrl('d'));
     let mut vm = make_vm(&[setup, Step::Gui], now, 120, 30);
-    vm.feed_keys_at(25_000_000, typed("s"));
-    vm.feed_keys_at(35_000_000, [ctrl('q')]);
+    vm.feed_keys_at(at(25_000_000), typed("s"));
+    vm.feed_keys_at(at(35_000_000), [ctrl('q')]);
     vm.run().unwrap_or_else(|e| panic!("{e}: {}", String::from_utf8_lossy(&vm.text())));
     let mut t = Term::new(120, 30);
     t.feed(&vm.text());
@@ -846,15 +849,15 @@ fn the_debugger_restarts_a_frame_in_a_vat() {
     now.extend(typed("Hôte"));
     now.push(KEY_ENTER);
     let mut vm = make_vm(&[setup, Step::Gui], now, 100, 24);
-    vm.feed_keys_at(10_000_000, typed("o"));
+    vm.feed_keys_at(at(10_000_000), typed("o"));
     let mut first = typed("N := 0");
     first.extend([ctrl('d'), KEY_END, KEY_ENTER]);
     first.extend(typed("N := N + 1. N < 2 ifTrue: [self error: 'pas encore']. N * 10"));
     first.push(ctrl('p'));
-    vm.feed_keys_at(15_000_000, first);
-    vm.feed_keys_at(40_000_000, [ctrl('r')]);
-    vm.feed_keys_at(45_000_000, typed("c"));
-    vm.feed_keys_at(55_000_000, [ctrl('q')]);
+    vm.feed_keys_at(at(15_000_000), first);
+    vm.feed_keys_at(at(40_000_000), [ctrl('r')]);
+    vm.feed_keys_at(at(45_000_000), typed("c"));
+    vm.feed_keys_at(at(55_000_000), [ctrl('q')]);
     vm.run().unwrap_or_else(|e| panic!("{e}: {}", String::from_utf8_lossy(&vm.text())));
     let mut t = Term::new(100, 24);
     t.feed(&vm.text());
@@ -883,22 +886,22 @@ fn the_debugger_steps_through_a_do_it_and_evaluates_in_its_frame() {
         show(&t.last_alt.unwrap())
     };
     let mut vm = make_vm(&[Step::Gui], now.clone(), 110, 32);
-    vm.feed_keys_at(30_000_000, [ctrl('q')]);
+    vm.feed_keys_at(at(30_000_000), [ctrl('q')]);
     vm.run().unwrap();
     let s = shot(&mut vm, 110, 32);
     assert!(s.contains("Débogueur (pas à pas)"), "{s}");
     assert!(s.contains("Arrêté :") && s.contains("ligne 2"), "{s}");
     // deux lignes plus loin, puis une évaluation dans le cadre, puis continuer
     let mut vm = make_vm(&[Step::Gui], now, 110, 32);
-    vm.feed_keys_at(30_000_000, typed("n"));
-    vm.feed_keys_at(35_000_000, typed("n"));
+    vm.feed_keys_at(at(30_000_000), typed("n"));
+    vm.feed_keys_at(at(35_000_000), typed("n"));
     let mut ev = vec![alt('x')];
     ev.extend(typed("Évaluer"));
     ev.push(KEY_ENTER);
-    vm.feed_keys_at(40_000_000, ev);
-    vm.feed_keys_at(45_000_000, typed("a * 100 + b"));
-    vm.feed_keys_at(46_000_000, [KEY_ENTER]);
-    vm.feed_keys_at(50_000_000, [ctrl('q')]);
+    vm.feed_keys_at(at(40_000_000), ev);
+    vm.feed_keys_at(at(45_000_000), typed("a * 100 + b"));
+    vm.feed_keys_at(at(46_000_000), [KEY_ENTER]);
+    vm.feed_keys_at(at(50_000_000), [ctrl('q')]);
     vm.run().unwrap();
     let s = shot(&mut vm, 110, 32);
     assert!(s.contains("ligne 4"), "{s}");
@@ -915,8 +918,8 @@ fn stepping_into_a_method_shows_its_source() {
     now.push(alt('a'));
     now.push(alt('d'));
     let mut vm = make_vm(&[Step::Gui], now, 110, 32);
-    vm.feed_keys_at(30_000_000, typed("s"));
-    vm.feed_keys_at(40_000_000, [ctrl('q')]);
+    vm.feed_keys_at(at(30_000_000), typed("s"));
+    vm.feed_keys_at(at(40_000_000), [ctrl('q')]);
     vm.run().unwrap();
     let mut t = Term::new(110, 32);
     t.feed(&vm.text());
@@ -942,15 +945,15 @@ fn the_debugger_shows_session_variables_and_instance_variables() {
         show(&t.last_alt.unwrap())
     };
     let mut vm = make_vm(&[Step::Gui], now.clone(), 120, 36);
-    vm.feed_keys_at(30_000_000, typed("n"));
-    vm.feed_keys_at(40_000_000, [ctrl('q')]);
+    vm.feed_keys_at(at(30_000_000), typed("n"));
+    vm.feed_keys_at(at(40_000_000), [ctrl('q')]);
     vm.run().unwrap();
     let s = shot(&mut vm);
     assert!(s.contains("dbgC = OrderedCollection ()"), "{s}");
     let mut vm = make_vm(&[Step::Gui], now, 120, 36);
-    vm.feed_keys_at(30_000_000, typed("n"));
-    vm.feed_keys_at(35_000_000, typed("s"));
-    vm.feed_keys_at(45_000_000, [ctrl('q')]);
+    vm.feed_keys_at(at(30_000_000), typed("n"));
+    vm.feed_keys_at(at(35_000_000), typed("s"));
+    vm.feed_keys_at(at(45_000_000), [ctrl('q')]);
     vm.run().unwrap();
     let s = shot(&mut vm);
     assert!(s.contains("OrderedCollection>>add:"), "{s}");
@@ -973,12 +976,12 @@ fn halt_opens_the_debugger_and_an_assignment_changes_the_frame() {
     let mut ev = vec![alt('x')];
     ev.extend(typed("Évaluer"));
     ev.push(KEY_ENTER);
-    vm.feed_keys_at(30_000_000, ev);
-    vm.feed_keys_at(35_000_000, typed("x := 41"));
-    vm.feed_keys_at(36_000_000, [KEY_ENTER]);
-    vm.feed_keys_at(40_000_000, [KEY_TAB]);
-    vm.feed_keys_at(41_000_000, [ctrl('g')]);
-    vm.feed_keys_at(50_000_000, [ctrl('q')]);
+    vm.feed_keys_at(at(30_000_000), ev);
+    vm.feed_keys_at(at(35_000_000), typed("x := 41"));
+    vm.feed_keys_at(at(36_000_000), [KEY_ENTER]);
+    vm.feed_keys_at(at(40_000_000), [KEY_TAB]);
+    vm.feed_keys_at(at(41_000_000), [ctrl('g')]);
+    vm.feed_keys_at(at(50_000_000), [ctrl('q')]);
     vm.run().unwrap();
     let out = String::from_utf8_lossy(&vm.text()).into_owned();
     assert!(out.trim_end().ends_with("42"), "{}", &out[out.len().saturating_sub(300)..]);
@@ -997,10 +1000,10 @@ fn the_text_editor_from_a_shell() {
     let mut vm = make_vm(&[Step::Gui, check], now, 90, 20);
     let mut later = typed("bonjour");
     later.push(ctrl('s'));
-    vm.feed_keys_at(30_000_000, later);
-    vm.feed_keys_at(40_000_000, typed("!"));
-    vm.feed_keys_at(50_000_000, [ctrl('q')]);
-    vm.feed_keys_at(60_000_000, typed("o"));
+    vm.feed_keys_at(at(30_000_000), later);
+    vm.feed_keys_at(at(40_000_000), typed("!"));
+    vm.feed_keys_at(at(50_000_000), [ctrl('q')]);
+    vm.feed_keys_at(at(60_000_000), typed("o"));
     vm.run().unwrap();
     let out = String::from_utf8_lossy(&vm.text()).into_owned();
     // rendu différentiel : seules les cellules modifiées sont réécrites, on cherche des fragments
@@ -1020,16 +1023,16 @@ fn the_text_editor_indents_finds_and_replaces() {
     // remplacement d'un coup, Ctrl-L aller à la ligne ; Ctrl-Q puis o quitte malgré les modifications
     let now = tool('E');
     let mut vm = make_vm(&[Step::Gui], now, 90, 20);
-    vm.feed_keys_at(20_000_000, typed("  un chat\nchat"));
+    vm.feed_keys_at(at(20_000_000), typed("  un chat\nchat"));
     let mut replace = vec![ctrl('r')];
     replace.extend(typed("chat\n"));
-    vm.feed_keys_at(30_000_000, replace);
-    vm.feed_keys_at(40_000_000, typed("CHIEN\n"));
-    vm.feed_keys_at(50_000_000, typed("t"));
-    vm.feed_keys_at(60_000_000, [ctrl('l')]);
-    vm.feed_keys_at(70_000_000, typed("1\n!"));
-    vm.feed_keys_at(80_000_000, [ctrl('q')]);
-    vm.feed_keys_at(90_000_000, typed("o"));
+    vm.feed_keys_at(at(30_000_000), replace);
+    vm.feed_keys_at(at(40_000_000), typed("CHIEN\n"));
+    vm.feed_keys_at(at(50_000_000), typed("t"));
+    vm.feed_keys_at(at(60_000_000), [ctrl('l')]);
+    vm.feed_keys_at(at(70_000_000), typed("1\n!"));
+    vm.feed_keys_at(at(80_000_000), [ctrl('q')]);
+    vm.feed_keys_at(at(90_000_000), typed("o"));
     vm.run().unwrap();
     // rendu différentiel : seuls les caractères qui changent sont émis (ce qui est déjà à l'écran,
     // ex. le « t » de « (o/n/t) », ne l'est pas) : on cherche dans le texte sans séquences ni blancs
@@ -1083,14 +1086,14 @@ fn a_hostile_outline_cannot_reach_the_terminal_or_the_session() {
     now.extend(typed("outline file: '/piege.st'\n"));
     let mut vm = make_vm(&[setup, Step::Gui, check], now, 100, 24);
     // le plan est ouvert, l'arbre a le focus sur le premier nœud (le code Smalltalk) : Ctrl-D
-    vm.feed_keys_at(30_000_000, [ctrl('d')]);
+    vm.feed_keys_at(at(30_000_000), [ctrl('d')]);
     // bloc sh : Ctrl-D demande confirmation, n refuse
-    vm.feed_keys_at(40_000_000, [KEY_DOWN, ctrl('d')]);
-    vm.feed_keys_at(45_000_000, typed("n"));
+    vm.feed_keys_at(at(40_000_000), [KEY_DOWN, ctrl('d')]);
+    vm.feed_keys_at(at(45_000_000), typed("n"));
     // dernier bloc de code : lit la session ? (dans le conteneur : non)
-    vm.feed_keys_at(50_000_000, [KEY_DOWN, KEY_DOWN, KEY_DOWN, ctrl('d')]);
-    vm.feed_keys_at(60_000_000, [ctrl('q')]);
-    vm.feed_keys_at(70_000_000, typed("o"));
+    vm.feed_keys_at(at(50_000_000), [KEY_DOWN, KEY_DOWN, KEY_DOWN, ctrl('d')]);
+    vm.feed_keys_at(at(60_000_000), [ctrl('q')]);
+    vm.feed_keys_at(at(70_000_000), typed("o"));
     vm.run().unwrap_or_else(|e| panic!("{e}: {}", String::from_utf8_lossy(&vm.text())));
     let out = String::from_utf8_lossy(&vm.text()).into_owned();
     // rien d'injecté vers le terminal : aucune séquence OSC, ni BEL, ni contrôle C1
@@ -1130,7 +1133,7 @@ fn outlines_that_used_to_crash_the_session_are_refused() {
     let mut now = tool('S');
     now.extend(typed("outline file: '/profond.st'. outline file: '/tas.st'\n"));
     let mut vm = make_vm(&[setup, Step::Gui, check], now, 100, 24);
-    vm.feed_keys_at(60_000_000, [ctrl('q')]);
+    vm.feed_keys_at(at(60_000_000), [ctrl('q')]);
     vm.run().unwrap_or_else(|e| panic!("{e}: {}", String::from_utf8_lossy(&vm.text())));
     let out = String::from_utf8_lossy(&vm.text()).into_owned();
     // les deux fichiers sont refusés : chaque outil garde un plan vide sans fichier (message
@@ -1195,7 +1198,7 @@ Eval [ Browser placement: #vat ]",
     now.push(ctrl('l'));
     now.extend(typed("BrowserTuiProbe>>probe\n"));
     let mut vm = make_vm(&[setup, Step::Gui, check], now, 110, 26);
-    vm.feed_keys_at(30_000_000, [ctrl('q')]);
+    vm.feed_keys_at(at(30_000_000), [ctrl('q')]);
     vm.run().unwrap_or_else(|e| panic!("{e}: {}", String::from_utf8_lossy(&vm.text())));
     let out = String::from_utf8_lossy(&vm.text()).into_owned();
     let mut t = Term::new(110, 26);
@@ -1248,11 +1251,11 @@ fn shell_with_listing(extra: Vec<(u64, Vec<u64>)>) -> Vec<String> {
     let mut now = tool('S');
     now.extend(typed("Fs mkdir: '/t'. Fs write: '/t/n.txt' with: 'hi'. 1\n"));
     let mut vm = make_vm(&[Step::Gui], now, 90, 20);
-    vm.feed_keys_at(20_000_000, typed("ls of: '/t'\n"));
+    vm.feed_keys_at(at(20_000_000), typed("ls of: '/t'\n"));
     for (t, k) in extra {
-        vm.feed_keys_at(t, k);
+        vm.feed_keys_at(at(t), k);
     }
-    vm.feed_keys_at(90_000_000, [ctrl('q')]);
+    vm.feed_keys_at(at(90_000_000), [ctrl('q')]);
     vm.run().unwrap();
     let mut t = Term::new(90, 20);
     t.feed(&vm.text());
@@ -1356,19 +1359,19 @@ fn ctrl_click_on_a_channel_reference_in_the_chat() {
     )));
     let run = |extra: Option<(u64, u64)>| {
         let mut vm = make_vm(&[Step::Gui], now.clone(), 100, 24);
-        vm.feed_keys_at(10_000_000, typed("chat\n"));
-        vm.feed_keys_at(35_000_000, typed("\n7800\nalice\nsecret1\n"));
-        vm.feed_keys_at(55_000_000, typed("rendez-vous dans #dev\n"));
+        vm.feed_keys_at(at(10_000_000), typed("chat\n"));
+        vm.feed_keys_at(at(35_000_000), typed("\n7800\nalice\nsecret1\n"));
+        vm.feed_keys_at(at(55_000_000), typed("rendez-vous dans #dev\n"));
         if let Some((x, y)) = extra {
             vm.feed_keys_at(
-                65_000_000,
+                at(65_000_000),
                 [
                     mouse_event(MOUSE_LEFT, MOUSE_PRESS, x, y, vm::term::CTRL),
                     mouse_event(MOUSE_LEFT, MOUSE_RELEASE, x, y, vm::term::CTRL),
                 ],
             );
         }
-        vm.feed_keys_at(75_000_000, [ctrl('q')]);
+        vm.feed_keys_at(at(75_000_000), [ctrl('q')]);
         vm.run().unwrap();
         let mut t = Term::new(100, 24);
         t.feed(&vm.text());
@@ -1398,19 +1401,19 @@ fn chat_from_a_desktop_shell() {
     let mut vm = make_vm(&[Step::Gui], now, 100, 24);
     // la frappe de la longue commande ci-dessus n'est finie que vers 20 s (temps virtuel) : les
     // réponses aux invites de `chat` viennent largement après, sinon elles partent dans le shell
-    vm.feed_keys_at(10_000_000, typed("chat\n"));
+    vm.feed_keys_at(at(10_000_000), typed("chat\n"));
     // serveur (proposé : localhost), port, pseudo, mot de passe
-    vm.feed_keys_at(35_000_000, typed("\n7800\nalice\nsecret1\n"));
-    vm.feed_keys_at(55_000_000, typed("bonjour le monde\n"));
+    vm.feed_keys_at(at(35_000_000), typed("\n7800\nalice\nsecret1\n"));
+    vm.feed_keys_at(at(55_000_000), typed("bonjour le monde\n"));
     // un message de deux lignes : Alt-Entrée passe à la ligne, Entrée envoie
     let mut two = typed("ligne un");
     two.push(alt('\r'));
     two.extend(typed("ligne deux :)\n"));
-    vm.feed_keys_at(65_000_000, two);
+    vm.feed_keys_at(at(65_000_000), two);
     // Ctrl-T : le fil du dernier message dans le volet de droite ; sa saisie répond
-    vm.feed_keys_at(70_000_000, [ctrl('t')]);
-    vm.feed_keys_at(72_000_000, typed("dans le fil\n"));
-    vm.feed_keys_at(75_000_000, [ctrl('q')]);
+    vm.feed_keys_at(at(70_000_000), [ctrl('t')]);
+    vm.feed_keys_at(at(72_000_000), typed("dans le fil\n"));
+    vm.feed_keys_at(at(75_000_000), [ctrl('q')]);
     vm.run().unwrap();
     // invite du mot de passe, saisie masquée (rendu différentiel : texte sans séquences ni blancs)
     let out: String = strip_ansi(&String::from_utf8_lossy(&vm.text()))
@@ -1446,14 +1449,14 @@ fn the_chat_server_application_manages_users() {
     keys.push(KEY_TAB);
     keys.extend(typed("alice@example.org"));
     keys.push(KEY_ENTER);
-    vm.feed_keys_at(20_000_000, keys);
+    vm.feed_keys_at(at(20_000_000), keys);
     let mut ev = vec![alt('x')];
     ev.extend(typed("Démarrer"));
     ev.push(KEY_ENTER);
-    vm.feed_keys_at(30_000_000, ev);
-    vm.feed_keys_at(40_000_000, [ctrl('q')]);
-    vm.feed_keys_at(45_000_000, typed("o"));
-    vm.feed_keys_at(46_000_000, [KEY_ENTER]);
+    vm.feed_keys_at(at(30_000_000), ev);
+    vm.feed_keys_at(at(40_000_000), [ctrl('q')]);
+    vm.feed_keys_at(at(45_000_000), typed("o"));
+    vm.feed_keys_at(at(46_000_000), [KEY_ENTER]);
     vm.run().unwrap();
     let mut t = Term::new(110, 30);
     t.feed(&vm.text());
@@ -1474,9 +1477,9 @@ fn chat_without_a_server_does_not_freeze_the_desktop() {
     launcher.extend(typed("discu\n"));
     for start in [tool('D'), launcher] {
         let mut vm = make_vm(&[Step::Gui], start, 100, 24);
-        vm.feed_keys_at(20_000_000, typed("\n7801\nalice\nsecret1\n"));
-        vm.feed_keys_at(40_000_000, typed("x"));
-        vm.feed_keys_at(50_000_000, [ctrl('q')]);
+        vm.feed_keys_at(at(20_000_000), typed("\n7801\nalice\nsecret1\n"));
+        vm.feed_keys_at(at(40_000_000), typed("x"));
+        vm.feed_keys_at(at(50_000_000), [ctrl('q')]);
         vm.run().unwrap();
         let mut t = Term::new(100, 24);
         t.feed(&vm.text());
@@ -1493,9 +1496,9 @@ fn containers_from_the_main_menu() {
     let mut now = tool('C');
     now.extend(typed("n\n\n\n"));
     let mut vm = make_vm(&[Step::Gui], now, 120, 30);
-    vm.feed_keys_at(10_000_000, typed("\n6 * 7\n"));
-    vm.feed_keys_at(20_000_000, typed("nil foo\n"));
-    vm.feed_keys_at(30_000_000, [ctrl('q')]);
+    vm.feed_keys_at(at(10_000_000), typed("\n6 * 7\n"));
+    vm.feed_keys_at(at(20_000_000), typed("nil foo\n"));
+    vm.feed_keys_at(at(30_000_000), [ctrl('q')]);
     vm.run().unwrap();
     let mut t = Term::new(120, 30);
     t.feed(&vm.text());
@@ -1514,14 +1517,14 @@ fn the_workspace_history_reopens_a_session() {
     now.extend(typed("6 * 7"));
     now.push(ctrl('p'));
     let mut vm = make_vm(&[Step::Gui], now, 120, 30);
-    vm.feed_keys_at(5_000_000, [KEY_END, KEY_ENTER]);
-    vm.feed_keys_at(5_100_000, typed("20 factorial printString size"));
-    vm.feed_keys_at(5_500_000, [ctrl('d')]);
-    vm.feed_keys_at(10_000_000, tool('H'));
-    vm.feed_keys_at(15_000_000, [alt('3')]);
-    vm.feed_keys_at(16_000_000, [KEY_ENTER]);
-    vm.feed_keys_at(25_000_000, [ctrl('q')]);
-    vm.feed_keys_at(26_000_000, typed("n"));
+    vm.feed_keys_at(at(5_000_000), [KEY_END, KEY_ENTER]);
+    vm.feed_keys_at(at(5_100_000), typed("20 factorial printString size"));
+    vm.feed_keys_at(at(5_500_000), [ctrl('d')]);
+    vm.feed_keys_at(at(10_000_000), tool('H'));
+    vm.feed_keys_at(at(15_000_000), [alt('3')]);
+    vm.feed_keys_at(at(16_000_000), [KEY_ENTER]);
+    vm.feed_keys_at(at(25_000_000), [ctrl('q')]);
+    vm.feed_keys_at(at(26_000_000), typed("n"));
     vm.run().unwrap();
     let mut t = Term::new(120, 30);
     t.feed(&vm.text());
@@ -1543,13 +1546,13 @@ fn two_containers_evaluate_at_the_same_time() {
     let mut now = tool('C');
     now.extend(typed("n\n\n\n"));
     let mut vm = make_vm(&[load, Step::Gui], now, 120, 30);
-    vm.feed_keys_at(10_000_000, typed("\n[ true ] whileTrue\n"));
-    vm.feed_keys_at(11_000_000, [KEY_TAB]);
-    vm.feed_keys_at(11_500_000, typed("n\n\n\n"));
-    vm.feed_keys_at(20_000_000, typed("\n[ true ] whileTrue\n"));
+    vm.feed_keys_at(at(10_000_000), typed("\n[ true ] whileTrue\n"));
+    vm.feed_keys_at(at(11_000_000), [KEY_TAB]);
+    vm.feed_keys_at(at(11_500_000), typed("n\n\n\n"));
+    vm.feed_keys_at(at(20_000_000), typed("\n[ true ] whileTrue\n"));
     // ligne du conteneur 2 : son état ; puis le conteneur 1 choisi (clic dans la liste)
-    vm.feed_keys_at(40_000_000, click(5, 3));
-    vm.feed_keys_at(45_000_000, [ctrl('q')]);
+    vm.feed_keys_at(at(40_000_000), click(5, 3));
+    vm.feed_keys_at(at(45_000_000), [ctrl('q')]);
     vm.run().unwrap();
     let mut t = Term::new(120, 30);
     t.feed(&vm.text());
@@ -1574,8 +1577,8 @@ fn the_tests_application_runs_tests_in_the_background() {
     );
     let now = tool('R');
     let mut vm = make_vm(&[load, Step::Gui], now, 120, 30);
-    vm.feed_keys_at(5_000_000, [ctrl('r')]);
-    vm.feed_keys_at(40_000_000, [ctrl('q')]);
+    vm.feed_keys_at(at(5_000_000), [ctrl('r')]);
+    vm.feed_keys_at(at(40_000_000), [ctrl('q')]);
     vm.run().unwrap();
     let mut t = Term::new(120, 30);
     t.feed(&vm.text());
@@ -1602,12 +1605,16 @@ fn slow_view_setup() -> Step {
 
 #[test]
 fn a_burst_of_keys_on_a_slow_view_is_measured() {
-    // 20 flèches arrivées d'un coup sur une vue lente : nombre d'images dessinées, durées
+    // 20 flèches arrivées d'un coup sur une vue lente : nombre d'images dessinées, durées. Le
+    // regroupement s'arrête après maxBatchMicros de traitement (500 ms) : sans JIT des méthodes
+    // (ST_JIT_THRESHOLD=0), une touche de la vue lente en coûte ≈ 300 ; limite levée ici pour mesurer
+    // le regroupement lui-même, pas la vitesse de l'interpréteur
     let mut now = tool('Z');
     now.extend(std::iter::repeat_n(vm::term::KEY_DOWN, 20));
     let mut vm = make_vm(
         &[
             slow_view_setup(),
+            st_eval("Eval [ Desktop maxBatchMicros: 20000000 ]"),
             Step::Gui,
             Step::Load("Eval [ Desktop lastStats printNl ]".into()),
         ],
@@ -1615,7 +1622,7 @@ fn a_burst_of_keys_on_a_slow_view_is_measured() {
         100,
         30,
     );
-    vm.feed_keys_at(60_000_000, [ctrl('q')]);
+    vm.feed_keys_at(at(60_000_000), [ctrl('q')]);
     vm.run().unwrap();
     let text = String::from_utf8_lossy(&vm.text()).into_owned();
     let stats = text
@@ -1657,7 +1664,7 @@ fn a_process_forked_by_the_interface_does_not_compete_with_it() {
     let mut now = tool('Y');
     now.extend(typed("bonjour"));
     let mut vm = make_vm(&[setup, Step::Gui, check], now, 100, 30);
-    vm.feed_keys_at(20_000_000, [ctrl('q')]);
+    vm.feed_keys_at(at(20_000_000), [ctrl('q')]);
     vm.run().unwrap();
     let text = String::from_utf8_lossy(&vm.text()).into_owned();
     let mut t = Term::new(100, 30);
@@ -1688,7 +1695,7 @@ fn loop_app_screen(later: Vec<(u64, Vec<u64>)>) -> String {
     // échéances décalées : la mise en place prend déjà ≈ 13,5 s de temps virtuel (avec 15 s, la
     // boucle n'avait pas toujours dépassé le seuil d'une seconde plus un tour de la garde)
     for (t, keys) in later {
-        vm.feed_keys_at(t + 5_000_000, keys);
+        vm.feed_keys_at(at(t + 5_000_000), keys);
     }
     vm.run().unwrap();
     let mut t = Term::new(90, 24);
@@ -1778,14 +1785,14 @@ fn a_task_added_in_an_outline_appears_in_the_agenda_live() {
     now.extend(typed("AgendaTool openIn: Desktop forCommands bases: nil\n"));
     let mut vm = make_vm(&[setup, Step::Gui, check], now, 120, 30);
     // l'agenda a le focus sur « existante » : Entrée ouvre le plan sur la tâche
-    vm.feed_keys_at(20_000_000, [KEY_ENTER]);
+    vm.feed_keys_at(at(25_000_000), [KEY_ENTER]);
     // dans le plan : une tâche (t, titre), son échéance (e)
-    vm.feed_keys_at(30_000_000, typed("tnouvelle\n"));
-    vm.feed_keys_at(40_000_000, typed("e2026-11-12\n"));
+    vm.feed_keys_at(at(35_000_000), typed("tnouvelle\n"));
+    vm.feed_keys_at(at(45_000_000), typed("e2026-11-12\n"));
     // retour à l'agenda (fenêtre précédente) : Espace = état suivant de « existante »
-    vm.feed_keys_at(50_000_000, [f(8) | SHIFT]);
-    vm.feed_keys_at(55_000_000, [' ' as u64]);
-    vm.feed_keys_at(70_000_000, [ctrl('q')]);
+    vm.feed_keys_at(at(55_000_000), [f(8) | SHIFT]);
+    vm.feed_keys_at(at(60_000_000), [' ' as u64]);
+    vm.feed_keys_at(at(75_000_000), [ctrl('q')]);
     vm.run().unwrap_or_else(|e| panic!("{e}: {}", String::from_utf8_lossy(&vm.text())));
     let out = String::from_utf8_lossy(&vm.text()).into_owned();
     // (la première ligne affichée après le bureau suit les séquences de sortie de l'écran)
@@ -1828,7 +1835,7 @@ fn an_idle_desktop_does_not_redraw_for_a_quiet_timer() {
     );
     let report = Step::Load("Eval [ Transcript showCr: 'idle=' , (Smalltalk at: #IdleResult ifAbsent: [nil]) printString ]".into());
     let mut vm = make_vm(&[setup, Step::Gui, report], tool('W'), 80, 24);
-    vm.feed_keys_at(40_000_000, [ctrl('q')]);
+    vm.feed_keys_at(at(40_000_000), [ctrl('q')]);
     vm.run().unwrap();
     let out = String::from_utf8_lossy(&vm.text()).into_owned();
     assert!(
@@ -1873,7 +1880,7 @@ fn vat_app_screen(kinds: &str, keys: &str) -> (String, String) {
     let mut now = tool('K');
     now.extend(typed(keys));
     let mut vm = make_vm(&[setup, Step::Gui, check], now, 90, 24);
-    vm.feed_keys_at(20_000_000, [ctrl('q')]);
+    vm.feed_keys_at(at(20_000_000), [ctrl('q')]);
     vm.run().unwrap_or_else(|e| panic!("{e}: {}", String::from_utf8_lossy(&vm.text())));
     let out = String::from_utf8_lossy(&vm.text()).into_owned();
     let mut t = Term::new(90, 24);

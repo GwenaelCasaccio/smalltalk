@@ -58,3 +58,9 @@ Plan : A, notre fuzzer pour les formats lus par du code exécuté dans la VM (co
 - C3 : guide `docs/fuzz.md` (lancer, lire un constat, ajouter une cible, pièges), README, `AGENTS.md` (commandes, règle des octets non fiables).
 
 **Le plan du fuzz est terminé** (A0-A4, B0-B4, C). Défauts trouvés et corrigés : 10 (Wire : caractère hors d'Unicode ; base objet : forme 0, taille indexée démesurée, caractère, symbole vide d'une primitive, `basicNew:` démesuré fatal ; parser du runtime : pragma à tableau littéral ; LDBG1 : `source_of` ; image : longueur de segment), plus trois défauts du harnais lui-même.
+
+## Cible `grammar` (2026-12-06, plan des grammaires)
+
+- La notation des grammaires a deux lecteurs : `MetaGrammar` (écrite dans sa propre notation) et l'amorce écrite à la main `GrammarBootParser`. Oracle : même arbre (`printString`) ou refus des deux (`GrammarError` pour l'une, `GrammarDefinitionError` pour l'autre) ; l'écriture canonique d'un arbre se relit en lui-même ; compiler l'arbre dans une classe vide ne lève que `GrammarDefinitionError`. Sur un texte en UTF-8 invalide, seules les deux dernières vérifications : `MetaGrammar` garde les octets du texte dans une action, l'amorce réencode les points de code (un octet invalide vaut lui-même), aucune des deux lectures n'est « la bonne ».
+- Défauts trouvés (prototype sur des textes de grammaires du noyau abîmés, puis campagne) : positions fausses après un octet invalide (`Grammar>>computeOffsets` comptait 2 octets pour un octet invalide décodé en point de code 128..255 : les noms capturés perdaient leur première lettre) ; `nom(` collé suivi d'arguments invalides : `MetaGrammar` revenait à un appel sans arguments suivi d'un groupe, l'amorce refusait (`args` exige maintenant `~"("` pour l'absence d'arguments). Tests : `tests/sunit/fuzzregressions.st`.
+- Campagne de 5 minutes après correction : 4 476 exécutions, aucun constat. Courte campagne en CI : `grammar_smoke`.

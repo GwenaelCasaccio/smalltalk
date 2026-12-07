@@ -42,6 +42,55 @@ Object subclass: RxNode [
   ]
 ]
 
+"lecture d'un motif : OrderedCollection d'alternatives (OrderedCollection de RxNode). Le motif est lu
+ par caractères (un caractère UTF-8 = un élément, quantifiable). La grammaire est totale : tout motif
+ est lu, ou refusé par une RegexError (signalée par une action, là où aucune autre alternative ne peut
+ réussir)."
+Grammar subclass: RegexGrammar [
+  RegexGrammar class >> grammar [ ^'
+pattern   = alt:a ("|" alt)*:as -> [(OrderedCollection with: a) addAll: as; yourself]
+alt       = item*
+-- le cas le plus fréquent en premier : un caractère ordinaire
+item      = atom:n quant?:q -> [q isNil ifFalse: [n quantifyMin: (q at: 1) max: (q at: 2)]. n]
+          | "^" -> [RxNode kind: 4 arg: 0]
+          | "$" -> [RxNode kind: 5 arg: 0]
+          | ![pos]:p [*+?] -> [self nothingToRepeatAt: p]
+quant     = [*+?]:c -> [c == $* ifTrue: [#(0 1000000)] ifFalse: [c == $+ ifTrue: [#(1 1000000)] ifFalse: [#(0 1)]]]
+atom      = [^.[\\|^$*+?]:c -> [RxNode kind: 2 arg: c value]
+          | "." -> [RxNode kind: 1 arg: 0]
+          | set
+          | "\\" (:d -> [self escaped: d value] | end -> [self signal: ''trailing backslash in ''])
+-- ensemble : un ] en tête est un caractère ; \d \w \s \n \t ; a-z (pas a-])
+set       = "[" "^"?:neg (elem(true):e elem(false)*:es -> [(OrderedCollection with: e) addAll: es; yourself] | -> [#()]):els
+            ( "]" -> [| node | node := RxNode kind: 3 arg: 0. node negate: neg notNil.
+                      els do: [:r | (r at: 1) == #class ifTrue: [node addClass: (r at: 2)] ifFalse: [node addRangeFrom: (r at: 1) to: (r at: 2)]].
+                      node]
+            | end -> [self signal: ''unterminated [ in ''] )
+elem(first) = "\\" :c -> [self setEscape: c value]
+          | (?[first] . | ~"]" .):lo "-" ~"]" :hi -> [hi value < lo value ifTrue: [self signal: ''bad range in '']. {lo value. hi value}]
+          | (?[first] . | ~"]" .):c -> [{c value. c value}]
+' ]
+  signal: aString [ ^RegexError signal: aString , source ]
+  nothingToRepeatAt: p [ ^RegexError signal: 'nothing to repeat at ' , p printString , ' in ' , source ]
+  "nœud pour \d : classes, \n, \t ou caractère littéral"
+  escaped: d [
+    | node |
+    (d = 100 or: [d = 119 or: [d = 115]]) ifTrue: [node := RxNode kind: 3 arg: 0. node addClass: d. ^node].
+    (d = 68 or: [d = 87 or: [d = 83]]) ifTrue: [node := RxNode kind: 3 arg: 0. node addClass: d + 32. node negate: true. ^node].
+    d = 110 ifTrue: [^RxNode kind: 2 arg: 10].
+    d = 116 ifTrue: [^RxNode kind: 2 arg: 9].
+    ^RxNode kind: 2 arg: d
+  ]
+  "\x dans un ensemble : {#class. code} ou un intervalle d'un caractère"
+  setEscape: c [
+    (c = 100 or: [c = 119 or: [c = 115]]) ifTrue: [^{#class. c}].
+    c = 110 ifTrue: [^#(10 10)].
+    c = 116 ifTrue: [^#(9 9)].
+    ^{c. c}
+  ]
+]
+Eval [ RegexGrammar compileGrammar ]
+
 Object subclass: Regex [
   | source alts ignoreCase |
   Regex class >> on: pattern [ ^self on: pattern ignoreCase: false ]
@@ -51,81 +100,8 @@ Object subclass: Regex [
   ignoreCase [ ^ignoreCase ]
   printOn: aStream [ aStream nextPutAll: 'Regex('; nextPutAll: source; nextPut: $) ]
 
-  "--- analyse du motif"
-  "le motif est lu par points de code (un caractère UTF-8 = un élément, quantifiable)"
-  parse: pattern [
-    | p cur i n c d node |
-    p := pattern codePoints.
-    alts := OrderedCollection new. cur := OrderedCollection new. i := 1. n := p size.
-    [i <= n] whileTrue: [
-      c := p at: i.
-      c = 124 ifTrue: [alts add: cur. cur := OrderedCollection new]
-        ifFalse: [
-      c = 94 ifTrue: [cur add: (RxNode kind: 4 arg: 0)]
-        ifFalse: [
-      c = 36 ifTrue: [cur add: (RxNode kind: 5 arg: 0)]
-        ifFalse: [
-      c = 46 ifTrue: [cur add: (RxNode kind: 1 arg: 0)]
-        ifFalse: [
-      c = 91 ifTrue: [
-        node := RxNode kind: 3 arg: 0.
-        i := self parseSet: p from: i + 1 into: node.
-        cur add: node]
-        ifFalse: [
-      (c = 42 or: [c = 43 or: [c = 63]]) ifTrue: [
-        (cur notEmpty and: [cur last quantified not and: [cur last kind < 4]])
-          ifFalse: [^RegexError signal: 'nothing to repeat at ' , i printString , ' in ' , pattern].
-        c = 42 ifTrue: [cur last quantifyMin: 0 max: 1000000].
-        c = 43 ifTrue: [cur last quantifyMin: 1 max: 1000000].
-        c = 63 ifTrue: [cur last quantifyMin: 0 max: 1]]
-        ifFalse: [
-      c = 92 ifTrue: [
-        i = n ifTrue: [^RegexError signal: 'trailing backslash in ' , pattern].
-        i := i + 1.
-        d := p at: i.
-        cur add: (self escaped: d)]
-        ifFalse: [cur add: (RxNode kind: 2 arg: c)]]]]]]].
-      i := i + 1].
-    alts add: cur
-  ]
-  "noeud pour \d : classes, \n, \t ou caractère littéral"
-  escaped: d [
-    | node |
-    (d = 100 or: [d = 119 or: [d = 115]]) ifTrue: [node := RxNode kind: 3 arg: 0. node addClass: d. ^node].
-    (d = 68 or: [d = 87 or: [d = 83]]) ifTrue: [node := RxNode kind: 3 arg: 0. node addClass: d + 32. node negate: true. ^node].
-    d = 110 ifTrue: [^RxNode kind: 2 arg: 10].
-    d = 116 ifTrue: [^RxNode kind: 2 arg: 9].
-    ^RxNode kind: 2 arg: d
-  ]
-  "lit un ensemble après le [ ; renvoie l'indice du ] fermant"
-  parseSet: p from: start into: node [
-    | i n c lo hi first |
-    i := start. n := p size. first := true.
-    (i <= n and: [(p at: i) = 94]) ifTrue: [node negate: true. i := i + 1].
-    [i <= n and: [first or: [(p at: i) ~= 93]]] whileTrue: [
-      first := false.
-      c := (p at: i).
-      (c = 92 and: [i < n])
-        ifTrue: [
-          i := i + 1. c := (p at: i).
-          (c = 100 or: [c = 119 or: [c = 115]])
-            ifTrue: [node addClass: c]
-            ifFalse: [
-              c = 110 ifTrue: [c := 10].
-              c = 116 ifTrue: [c := 9].
-              node addRangeFrom: c to: c]]
-        ifFalse: [
-          (i + 2 <= n and: [(p at: i + 1) = 45 and: [(p at: i + 2) ~= 93]])
-            ifTrue: [
-              hi := (p at: i + 2).
-              hi < c ifTrue: [^RegexError signal: 'bad range in ' , source].
-              node addRangeFrom: c to: hi.
-              i := i + 2]
-            ifFalse: [node addRangeFrom: c to: c]].
-      i := i + 1].
-    i > n ifTrue: [^RegexError signal: 'unterminated [ in ' , source].
-    ^i
-  ]
+  "--- analyse du motif (RegexGrammar)"
+  parse: pattern [ alts := RegexGrammar parse: pattern ]
 
   "--- recherche (positions en octets ; chaque élément consomme un caractère UTF-8 entier)"
   "point de code à l'octet i de s et sa longueur en octets : code * 8 + longueur"

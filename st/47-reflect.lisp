@@ -861,8 +861,10 @@
        ; valeur nil si create est vrai et qu'elle n'existe pas, comme global-ref), ou nil
        (let ((c (arg! argc 2)))
          (if (and (bytes-obj? (arg! argc 1)) (> (oop-size (arg! argc 1)) 0) (or (= c st-true) (= c st-false))
-                  ; dans un vat léger : lecture seulement (StCompiler contre une vue : liaison partagée ?)
-                  (or (not st-in-vat) (= c st-false)))
+                  ; dans un vat léger : lecture seulement (StCompiler contre une vue : liaison partagée ?),
+                  ; sauf pour le code de l'hôte sous un grant: qui permet la compilation (genre 3 : celui
+                  ; du compilateur du runtime, dont global-ref crée la globale d'un do-it)
+                  (or (not st-in-vat) (= c st-false) (cap-granted? 3)))
              (begin
                (gc-ensure! (+ 4096 (* 16 (oop-size st-globals))))
                (let ((name (oop-cstr (arg! argc 1))))

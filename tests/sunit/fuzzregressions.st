@@ -54,4 +54,20 @@ TestCase subclass: FuzzRegressionTest [
     (self expect: (StCompiler compile: 'o <z: #(x >) > ^1' in: Object install: false) isCompileError) to beFalse.
     (self expect: (StCompiler primLispCompile: 'o <z: #(x >) > ^1' in: Object) isArray) to beFalse
   ]
+  "cible grammar : un texte en UTF-8 invalide décalait les positions (computeOffsets comptait 2 octets
+   pour un octet invalide décodé en lui-même) : les noms capturés perdaient leur première lettre"
+  testGrammarCaptureAfterInvalidUtf8 [
+    | b s |
+    b := #[45 45 32 255 10 103 114 97 109 32 61 32 34 120 34].
+    s := String new: b size.
+    1 to: b size do: [:i | s basicAt: i put: (b at: i)].
+    (self expect: (MetaGrammar parse: s) rules first name) to equal: 'gram'
+  ]
+  "cible grammar : un ( collé à un nom engage les arguments ; MetaGrammar revenait à un appel suivi
+   d'un groupe là où l'amorce refuse"
+  testGrammarGluedArgumentsAreCommitted [
+    (self expect: (MetaGrammar matches: 'a = token(st*op)')) to beFalse.
+    (self expect: [GrammarBootParser parse: 'a = token(st*op)']) to raise: GrammarDefinitionError.
+    (self expect: (MetaGrammar parse: 'a = token (st* op)') printString) to equal: (GrammarBootParser parse: 'a = token (st* op)') printString
+  ]
 ]

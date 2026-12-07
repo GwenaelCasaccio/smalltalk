@@ -30,7 +30,11 @@ Eval [
    après une première évaluation (mise en route) ; part = instructions de la VM faites (op
    INSTR_COUNT 74 : un tour de boucle Smalltalk n'a pas le même coût dans les deux)"
   a := VmWorld new. b := VmWorld new.
-  q := [:ms | '| i0 | i0 := Fs primSys: 74 a: '''' b: ''''. [Delay millisecondClock < ' , (Delay millisecondClock + ms) printString , '] whileTrue: []. (Fs primSys: 74 a: '''' b: '''') - i0'].
+  "le code de la mesure est compilé une fois dans chaque conteneur : une demande mesurée n'est plus
+   qu'un envoi (compiler une demande entière dans le conteneur le moins prioritaire lui prenait une
+   partie de sa fenêtre, d'autant plus que le noyau est gros : rapport 9/5 de 39 sous ST_GC_VERIFY)"
+  {a. b} do: [:x | (x evaluate: 'Smalltalk at: #Measure put: [:end | | i0 | i0 := Fs primSys: 74 a: '''' b: ''''. [Delay millisecondClock < end] whileTrue: []. (Fs primSys: 74 a: '''' b: '''') - i0]. 0')].
+  q := [:ms | 'Measure value: ' , (Delay millisecondClock + ms) printString].
   "mise en route : une première évaluation de chacun en même temps (sans elle, avec un petit eden
    (ST_GC_YOUNG), le premier servi perd jusqu'à 10 % de sa part)"
   ra := a evaluateLater: (q value: 20). rb := b evaluateLater: (q value: 20).

@@ -4,10 +4,12 @@
  survivants : l'objet survivait à la collecte complète (finalisation manquée selon la taille de
  l'eden, 81-weak.st)."
 Object subclass: NepHelper [
-  NepHelper class >> minors [ ^Smalltalk gcStats at: #minorCollections ]
-  "trois collectes mineures : ce qui vit (le contexte de l'appelant, ses temporaires) est promu
-   (un survivant est promu à sa deuxième mineure) ; borné (un test golden ne boucle jamais) : sans
-   assez de mineures, le porteur reste jeune et la première ligne le dit"
+  "collectes de toute sorte : quand l'ancien tas a peu de place (gros eden, noyau qui grossit), une
+   collecte est complète plutôt que mineure ; elle promeut aussi les survivants"
+  NepHelper class >> minors [ ^Smalltalk gcStats at: #collections ]
+  "trois collectes : ce qui vit (le contexte de l'appelant, ses temporaires) est promu
+   (un survivant est promu à sa deuxième mineure, tout de suite par une complète) ; borné (un test
+   golden ne boucle jamais) : sans assez de collectes, le porteur reste jeune et la première ligne le dit"
   NepHelper class >> age [
     | n k |
     n := self minors. k := 0.

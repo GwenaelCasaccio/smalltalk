@@ -65,6 +65,8 @@ Eval [
   "hérité par les processus du vat : seul le processus fautif s'arrête"
   view := VatView standard. view allow: #fork.
   v := Vat light: 'allocfork' view: view.
+  "1,5 Mo : ce qu'un vat arrêté a alloué reste vivant jusqu'au tour suivant d'un autre (piles des
+   contextes recyclés) ; le tas du harnais (16 Mo) n'a pas de marge pour plus"
   v maxTurnBytes: 1500000.
   n := OrderedCollection new.
   v onError: [:e | n add: e class name].

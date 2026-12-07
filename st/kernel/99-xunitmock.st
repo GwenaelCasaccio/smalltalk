@@ -120,6 +120,8 @@ Object subclass: Mock [
   setMockState: aState [ mockState := aState ]
   mockState [ ^mockState ]
   class [ <primitive: 21> ]
+  "vraie classe (miroirs, sérialiseurs : Object>>basicClass), sans transmission"
+  basicClass [ <primitive: 21> ]
   identityHash [ <primitive: 97> ]
   mustBeBoolean [ ^NonBooleanReceiver signalOn: self named: 'a Mock' ]
   ~~ anObject [ ^(self == anObject) == false ]

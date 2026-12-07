@@ -39,7 +39,7 @@ false
 9
 true
 false
-expression de tags incomplète
+expression de tags : line 1, column 7: expected " " or "not" or "(" or "@", found end of input
 1
 false
 true

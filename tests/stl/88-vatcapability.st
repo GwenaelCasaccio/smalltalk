@@ -50,6 +50,12 @@ Eval [
   (try value: [sys attenuateTo: #system]) displayNl.
   "l'hôte n'en a pas besoin"
   (root grant: [Fs read: '/cap.txt']) displayNl.
+  '--- globale d''un do-it créée par le compilateur Smalltalk (237) : sous un grant: de #compile' displayNl.
+  (inVat value: [StCompiler primGlobalAt: #CapNewGlobal create: true]) displayNl.
+  (inVat value: [(root attenuateTo: #output) grant: [StCompiler primGlobalAt: #CapNewGlobal create: true]]) displayNl.
+  (inVat value: [(StCompiler primGlobalAt: #CapNewGlobal create: false) printString]) displayNl.
+  (inVat value: [(root attenuateTo: #compile) grant: [(StCompiler primGlobalAt: #CapNewGlobal create: true) key]]) printNl.
+  (inVat value: [(StCompiler primGlobalAt: #CapNewGlobal create: false) key]) printNl.
   '--- le code d''un vat n''est jamais servi par un grant:' displayNl.
   view := VatView standard.
   view allow: #show:.

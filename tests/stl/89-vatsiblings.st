@@ -22,8 +22,9 @@ Eval [
   "identité : la référence revient à l'hôte telle qu'il l'a, et chez w2 c'est l'objet lui-même"
   ((w1 root evaluate: 'Vat named: #coll') wait == c2) printNl.
   (w2 root evaluate: '[:x | x == SibColl]' with: (w1 root evaluate: 'Vat named: #coll') wait) wait printNl.
-  "w1 donne à w2 un objet à lui (par l'hôte) : w2 le garde et l'appelle"
-  (w1 root evaluate: '(Vat named: #coll) add: (Smalltalk at: #SibW1 put: (OrderedCollection with: #w1)). 0') wait printNl.
+  "w1 donne à w2 un objet à lui (par l'hôte) : w2 le garde et l'appelle ; la réponse attend la fin
+   de l'add: (sinon la demande suivante de l'hôte à w2, par un autre chemin, peut le devancer)"
+  (w1 root evaluate: '((Vat named: #coll) add: (Smalltalk at: #SibW1 put: (OrderedCollection with: #w1))) then: [:x | 0]') wait printNl.
   (w2 root evaluate: 'SibColl last first') wait printNl.
   (w2 root evaluate: 'SibColl last add: #parW2') wait printNl.
   (w1 root evaluate: 'SibW1 asArray') wait printNl.

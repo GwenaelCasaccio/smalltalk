@@ -505,6 +505,8 @@ VmChannel extend [
     ^c
   ]
   vatMessage: aString [ self vatConnection handleRaw: aString ]
+  "la pompe (créée au premier besoin) remet les messages des vats dans l'ordre d'arrivée"
+  vatArrived [ self vatConnection wake ]
 ]
 
 VmWorld extend [
@@ -528,6 +530,8 @@ Object subclass: FarRef [
   farConnection [ ^farConnection ]
   farId [ ^farId ]
   class [ <primitive: 21> ]
+  "vraie classe (miroirs, sérialiseurs : Object>>basicClass), sans transmission"
+  basicClass [ <primitive: 21> ]
   identityHash [ <primitive: 97> ]
   mustBeBoolean [ ^NonBooleanReceiver signalOn: self named: 'a FarRef (a remote object: use then:)' ]
   ~~ x [ ^(self == x) == false ]
@@ -568,6 +572,8 @@ Object subclass: FarRef [
   farRoute [ ^farRoute ]
   farSetRoute: aFarRef [ farRoute := aFarRef ]
   farNeedsRoute [ ^farRoute isNil and: [farRouting ~~ true] ]
+  "messages relayés qui attendent encore leur réponse (la route directe ne sert qu'à 0)"
+  farInflightCount [ ^farInflight ifNil: [0] ]
   farRouting [ farRouting := true ]
   "envoi : par la route directe si elle est prête, sinon par ce lien (compté jusqu'à la réponse)"
   farDeliver: selector arguments: args [

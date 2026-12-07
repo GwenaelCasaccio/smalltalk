@@ -37,11 +37,28 @@ Object subclass: ProfileFunction [
     c := selfCosts at: l ifAbsent: [selfCosts at: l put: (Array new: nevents withAll: 0)].
     1 to: nevents do: [:i | c at: i put: (c at: i) + (anArray at: i)]
   ]
-  "coût propre de la ligne l diminué (sans descendre sous 0)"
+  "coût propre de la ligne l diminué (sans descendre sous 0) ; rend le reste des instructions (premier
+   événement) que la ligne n'a pas pu donner : l'échantillon qui contenait le coût exact a été rangé
+   ailleurs (autre ligne, appelant) ; les autres événements (octets alloués…) ne sont pris que sur la
+   ligne, comme avant"
   subtractSelf: anArray line: l [
-    | c |
-    c := selfCosts at: l ifAbsent: [^self].
-    1 to: nevents do: [:i | c at: i put: ((c at: i) - (anArray at: i) max: 0)]
+    | rest |
+    rest := anArray copy.
+    (selfCosts includesKey: l) ifTrue: [self take: rest from: (selfCosts at: l)].
+    2 to: nevents do: [:k | rest at: k put: 0].
+    ^self subtractRest: rest
+  ]
+  "retire rest (modifié) des coûts propres, dans l'ordre des lignes ; rend ce qui reste"
+  subtractRest: rest [
+    (selfCosts keys asSortedCollection: [:x :y | x <= y]) do: [:k | self take: rest from: (selfCosts at: k)].
+    ^rest
+  ]
+  take: rest from: c [
+    | m |
+    1 to: nevents do: [:i |
+      m := (c at: i) min: (rest at: i).
+      c at: i put: (c at: i) - m.
+      rest at: i put: (rest at: i) - m]
   ]
   "appel depuis la ligne l vers aFunction (créé au premier besoin)"
   callTo: aFunction line: l [
@@ -404,7 +421,21 @@ Object subclass: ProfileResult [
         (cost anySatisfy: [:v | v > 0]) ifTrue: [
           call addCosts: cost.
           callee addSelf: cost line: callee line.
-          caller subtractSelf: cost line: l]]]
+          self subtract: (caller subtractSelf: cost line: l) fromCallersOf: caller in: d]]]
+  ]
+  "ce que l'appelant n'a pas (méthode compilée par le JIT, échantillon rangé chez son appelant) :
+   retiré des fonctions qui l'appellent, en remontant (chaque fonction une fois)"
+  subtract: rest fromCallersOf: aFunction in: d [
+    | todo seen f |
+    todo := OrderedCollection with: aFunction.
+    seen := IdentitySet new. seen add: aFunction.
+    [(rest anySatisfy: [:v | v > 0]) and: [todo notEmpty]] whileTrue: [
+      f := todo removeFirst.
+      d functions do: [:g |
+        ((seen includes: g) not and: [g calls anySatisfy: [:c | c callee == f]]) ifTrue: [
+          seen add: g.
+          g subtractRest: rest.
+          todo add: g]]]
   ]
   functionKey: key in: d sources: aSources [ ^self functionFor: (ProfileNode key: key line: 0) in: d sources: aSources ]
   "clé d'une fonction des données (par son nom)"

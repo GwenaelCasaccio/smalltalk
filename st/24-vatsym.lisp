@@ -337,7 +337,8 @@
   (vat-deny-range! 80 82 2) (vat-deny-range! 133 133 2) (vat-deny-range! 148 149 2)
   ; 3 compilation et structure (le miroir de structure reste exigé par les primitives de structure),
   ; globales du compilateur, Lisp compilé pour une classe, do-it avec receveur
-  ; (237 et 241 : seulement en lecture dans un vat, vérifié par la primitive)
+  ; (237 et 241 : seulement en lecture dans un vat, vérifié par la primitive ; 237 crée une globale
+  ; sous un grant: du genre 3)
   (vat-deny-range! 74 74 3) (vat-deny-range! 77 77 3) (vat-deny-range! 142 143 3)
   (vat-deny-range! 185 186 3) (vat-deny-range! 188 188 3) (vat-deny-range! 205 205 3)
   (vat-deny-range! 238 239 3) (vat-deny-range! 242 242 3)

@@ -20,3 +20,7 @@ Journal des travaux (historique, détails, mesures), tiré de l'ancien `AGENTS.m
   La dernière ligne montre l'autre défaut : remplir ou copier 4 Mo ne coûte presque rien, parce qu'une instruction par blocs compte pour une seule instruction (étape 2 du chantier).
 
   Test : `tests/stl/87-profile-longest.st` (tri, un grand appel en tête, le maximum d'un appel et non la somme, section du rapport, rien sans comptes exacts), aussi sous `ST_JIT_THRESHOLD=1`, `ST_GC_STEP=200 ST_GC_YOUNG=65536` et `STL_COMPILER=smalltalk`.
+
+## Coût exact des primitives : pas de double compte (2026-12-06)
+
+`applyEdgesTo:` range le coût exact d'une primitive chez elle et le retire de la ligne de l'appelant ; quand l'échantillon qui contenait ce coût avait été rangé ailleurs (autre ligne de l'appelant, ou chez l'appelant de l'appelant : méthode compilée par le JIT, sans coût propre), le retrait s'arrêtait à 0 et le coût comptait deux fois (total des données > total du profil : `87-profiler` sous `ST_JIT_THRESHOLD=1`, 401 instructions de `Class>>basicNew` sous `Interval class>>from:to:by:`). Maintenant `ProfileFunction>>subtractSelf:line:` prend d'abord sur la ligne, puis (instructions seulement : les octets alloués par la collecte ne sont pas ceux de l'appelant, `87-profile-gc`) sur les autres lignes, et rend le reste ; `ProfileResult>>subtract:fromCallersOf:in:` le retire des fonctions appelantes en remontant. Totaux égaux dans toutes les variantes (défaut, JIT 0 et 1, compilateur Smalltalk, `ST_GC_VERIFY`).
