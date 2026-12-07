@@ -908,12 +908,14 @@ Object subclass: Grammar [
   Grammar class >> defaultRuleSelector [ ^self ruleSelector: self defaultRule ]
   "nombre de règles récursives à gauche (cases du mémo), superclasses comprises"
   Grammar class >> lrSlotCount [ ^0 ]
-  "méthode d'une règle (r_nom ; en cache : une analyse courte ne doit pas payer la concaténation)"
+  "méthode d'une règle (r_nom ; en cache : une analyse courte ne doit pas payer la concaténation) ;
+   symbole global, celui des méthodes générées : asSymbol rendrait, dans un vat qui a sa table de
+   symboles, un symbole du vat, gardé ensuite dans le cache partagé"
   Grammar class >> ruleSelector: aSymbol [
     | s |
     Selectors isNil ifTrue: [Selectors := IdentityDictionary new].
     s := Selectors at: aSymbol ifAbsent: [nil].
-    s isNil ifTrue: [s := Selectors at: aSymbol put: ('r_' , aSymbol) asSymbol].
+    s isNil ifTrue: [s := Selectors at: aSymbol put: (Symbol globalNamed: 'r_' , aSymbol)].
     ^s
   ]
 

@@ -61,7 +61,7 @@ Eval [
   ([Wire encode: {1. Object new}] on: WireError do: [:e | e messageText]) printNl.
   ([Wire encode: ((1 to: 70) inject: 0 into: [:a :i | {a}])] on: WireError do: [:e | e messageText]) printNl.
   "gros message (le noyau ne laisse qu'environ 6 Mo libres dans le tas du harnais : garder de la marge)"
-  w := (1 to: 15000) collect: [:i | {i. 'élément'. #k}].
+  w := (1 to: 10000) collect: [:i | {i. 'élément'. #k}].
   ((Wire decode: (Wire encode: w)) = w) printNl.
   ((Wire encode: w) = (Wire slowEncode: w)) printNl
 ]
