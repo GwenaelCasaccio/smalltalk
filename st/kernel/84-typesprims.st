@@ -21,6 +21,7 @@ TypeDeclarations subclass: PrimitiveTypes [
   ]
   objects: env [
     env class: 'Object' sigs: #(
+      'basicClass -> any'
       'basicAt: Integer compareAndSwap: any with: any -> Boolean' 'basicAt: Integer fetchAdd: Integer -> Integer'
       'basicAt: Integer swap: any -> any' 'instVarAt: Integer compareAndSwap: any with: any -> Boolean'
       'instVarAt: Integer fetchAdd: Integer -> Integer' 'instVarAt: Integer swap: any -> any'
@@ -100,6 +101,7 @@ TypeDeclarations subclass: PrimitiveTypes [
       'primAddInstVarNames: String mirror: StructureMirror -> self' 'primClassVariables: Array mirror: StructureMirror -> self'
       'primCompile: String mirror: StructureMirror -> CompiledMethod | Array'
       'primCompile: String view: Array symbols: VatSymbols mirror: StructureMirror -> CompiledMethod | Array'
+      'primCompile: String scope: Array mirror: StructureMirror -> CompiledMethod | Array'
       'primInstall: CompiledMethod selector: Symbol mirror: StructureMirror -> self'
       'primPrivateSubclass: Symbol mirror: StructureMirror -> Class' 'primSubclass: Symbol mirror: StructureMirror -> Class'
       'primRemoveSelector: Symbol mirror: StructureMirror -> Boolean').

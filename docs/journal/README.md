@@ -15,6 +15,8 @@ Historique des plans, détails de mise en œuvre et mesures, rangés par thème.
 | [smalltalk.md](smalltalk.md) | Runtime Smalltalk : organisation, conventions, noyau, processus, exceptions |
 | [compilateur.md](compilateur.md) | Compilateur Smalltalk écrit en Smalltalk, image, cache compilé |
 | [types.md](types.md) | Typage structurel graduel et types dans les outils |
+| [composites.md](composites.md) | Classes par composition (composants, composites, aplatissement) |
+| [domaines.md](domaines.md) | Plan des domaines, unités et bords (une notion pour conteneurs, vats, membranes, composites, modules) |
 | [tests-framework.md](tests-framework.md) | Framework de tests Smalltalk (SUnit fluent, mocks, Gherkin) |
 | [shell.md](shell.md) | Shell : REPL, programmes, fichiers, pipes, blocs, complétion, corbeille |
 | [bureau.md](bureau.md) | Bureau : écran, widgets, applications, compositeur, éditeur, outils |
@@ -29,4 +31,4 @@ Historique des plans, détails de mise en œuvre et mesures, rangés par thème.
 | [memoire.md](memoire.md) | Mémoire Lisp et code de la VM : mesures, libération, arène, code mort |
 | [langages.md](langages.md) | Grammaires PEG à la OMeta et petits langages |
 
-Guides : [jit.md](../jit.md), [grammars.md](../grammars.md), [vats.md](../vats.md), [types.md](../types.md), [tests.md](../tests.md), [numbers.md](../numbers.md), [applications.md](../applications.md), [bureau.md](../bureau.md), [web.md](../web.md).
+Guides : [jit.md](../jit.md), [grammars.md](../grammars.md), [vats.md](../vats.md), [types.md](../types.md), [tests.md](../tests.md), [numbers.md](../numbers.md), [applications.md](../applications.md), [bureau.md](../bureau.md), [web.md](../web.md), [composites.md](../composites.md).

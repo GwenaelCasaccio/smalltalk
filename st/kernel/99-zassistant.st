@@ -100,7 +100,7 @@ Application subclass: TutorialAssistant [
   selectedPage [ ^selectedPage ]
   progress [ ^learning ]
   statusText [ ^status text ]
-  isRunning [ ^job notNil and: [job isRunning] ]
+  isRunning [ | j | j := job. ^j notNil and: [j isRunning] ]
   canUseTools [ ^self isRunning not and: [exampleList notNil and: [exampleList selectedItem notNil]] ]
   canUseTool: selector [
     self canUseTools ifFalse: [^false].

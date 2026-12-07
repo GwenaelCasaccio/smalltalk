@@ -503,6 +503,36 @@
            (set! i (+ i 1)))
          ok)))
 
+; portée de composant (prim 143 à trois arguments, voir cg-scope dans 70-codegen) : Array
+; #(champs refs sélecteur sansSuper) ; champs nil ou Array de la taille des variables d'instance de
+; `c` (nil ou chaîne à chaque rang) ; refs nil ou Array plat nom/suffixe (nom : chaîne, suffixe : nil
+; ou chaîne) ; sélecteur nil ou Symbol ; sansSuper booléen ou nil
+(define (scope-names-ok? a n)
+  (and (!= a st-nil) (ptr-array? a) (= (oop-class a) cls-array) (= (oop-size a) n)
+       (let ((ok 1) (i 0))
+         (while (and ok (< i n))
+           (if (not (or (= (oop-at a i) st-nil) (bytes-obj? (oop-at a i)))) (set! ok 0))
+           (set! i (+ i 1)))
+         ok)))
+(define (scope-refs-ok? r)
+  (or (= r st-nil)
+      (and (ptr-array? r) (= (oop-class r) cls-array) (= (mod (oop-size r) 2) 0)
+           (scope-names-ok? r (oop-size r))
+           (let ((ok 1) (i 0))
+             (while (and ok (< i (oop-size r)))
+               (if (not (and (bytes-obj? (oop-at r i)) (> (oop-size (oop-at r i)) 0))) (set! ok 0))
+               (set! i (+ i 2)))
+             ok))))
+(define (scope-ok? c sc)
+  (and (!= sc st-nil) (ptr-array? sc) (= (oop-class sc) cls-array) (= (oop-size sc) 4)
+       (let ((f (oop-at sc 0)) (iv (if (= (oop-class c) cls-metaclass) st-nil (oop-at c cls-ivars))))
+         (or (= f st-nil)
+             (and (!= (oop-class c) cls-metaclass)
+                  (scope-names-ok? f (if (= iv st-nil) 0 (oop-size iv))))))
+       (scope-refs-ok? (oop-at sc 1))
+       (or (= (oop-at sc 2) st-nil) (and (ptr? (oop-at sc 2)) (= (oop-class (oop-at sc 2)) cls-symbol)))
+       (or (= (oop-at sc 3) st-nil) (= (oop-at sc 3) st-true) (= (oop-at sc 3) st-false))))
+
 ; primitives qui analysent ou compilent avec le compilateur du runtime : arbres et tampons dans
 ; une arène, rendue après la primitive (tout ce qui en sort est copié dans des objets)
 (define (prim-compiles? n)
@@ -1015,9 +1045,11 @@
       ((and (= n 143) (= st-compiler 1)) 0)
       ((= n 143)
        ; Behavior>>primCompile:mirror: ; primCompile:view:symbols:mirror: : contre la vue et la table
-       ; de symboles d'un vat (méthode d'une classe d'un module instancié dans ce vat)
+       ; de symboles d'un vat (méthode d'une classe d'un module instancié dans ce vat) ;
+       ; primCompile:scope:mirror: : avec la portée d'un composant (classes par composition)
        (if (and (class-obj? rcv) (bytes-obj? (arg! argc 1))
                 (or (smirror-ok? argc 2 rcv)
+                    (and (smirror-ok? argc 3 rcv) (scope-ok? rcv (arg! argc 2)))
                     (and (smirror-ok? argc 4 rcv) (view-array? (arg! argc 2)) (vatsyms? (arg! argc 3)))))
            (begin
              (gc-ensure! (+ 65536 (* 64 (oop-size (arg! argc 1)))))
@@ -1027,9 +1059,11 @@
                    (let ((m (begin
                               (set! cg-view (if (= argc 4) (arg! argc 2) 0))
                               (set! cg-syms (if (= argc 4) (arg! argc 3) 0))
+                              (set! cg-scope (if (= argc 3) (arg! argc 2) 0))
                               (let ((r (compile-method! (arg! argc 0) node)))
                                 (set! cg-view 0)
                                 (set! cg-syms 0)
+                                (set! cg-scope 0)
                                 r))))
                      (if (= m 0)
                          (prim-return! argc (compile-error-array cg-err-line cg-msg))

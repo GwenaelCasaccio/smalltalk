@@ -3,6 +3,7 @@ accessors 3175
 blocks 3573
 collection 5207
 compile 2037740
+composite 2668
 dbcodec 61327
 dbtree 55791
 desktop 2507139
@@ -14,5 +15,6 @@ gcpause 5467
 identity 19921
 loop 782
 numbers 61237
+ocollection 2442
 stcompile 10465658
 strings 9338

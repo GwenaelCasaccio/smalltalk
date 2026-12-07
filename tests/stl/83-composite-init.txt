@@ -1,0 +1,15 @@
+--- ordre des dépendances (emplacements donnés à l'envers)
+(#config #cache #front #plain )
+'initializeComponents [ config initialize. cache initialize. front initialize. ]'
+(#config #cache #front )
+('front of 3' 3 3 nil )
+--- initialize du composite
+CompositeError : Service : the composite initialize must send initializeComponents
+'front of 3'
+(#before #config #cache #front #after )
+--- sans initialize : rien à appeler
+'initializeComponents [ ]'
+2
+--- cycle
+('initialization cycle: a, b, a' )
+false

@@ -162,7 +162,18 @@
         (vec-push! cat-loaded (if cat (strdup cat) 0))
         (vec-push! cat-loaded unit))))
 
+; définition d'un composite (Composite subclass: X [ … ], texte gardé par le parser) : passée à
+; Composite class>>defineFromSource: (83-composite.st), qui rend nil ou le message d'erreur
+(define (composite-def? n)
+  (and (= (node-d n) 0) (= (node-a n) s-composite) (!= (node-g n) 0) (global-find "Composite")))
+(define (load-composite! n)
+  (let ((r (st-send1 (oop-at (global-find "Composite") 1) (st-symbol "defineFromSource:") (st-string (node-g n)))))
+    (if (bytes-obj? r) (load-error! (node-line n) (oop-cstr r)))))
+
 (define (load-class! n)
+  (if (composite-def? n) (load-composite! n) (load-class-plain! n)))
+
+(define (load-class-plain! n)
   (let ((name (node-b n)) (kind (node-d n)) (c 0))
     (if (= kind 0)
         (let ((super (find-class (node-a n))))

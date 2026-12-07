@@ -79,6 +79,11 @@ Object subclass: StLoader [
   ]
   loadItem: it [
     "enregistrement (cache) : un élément par élément du texte"
+    "définition d'un composite : Composite class>>defineFrom: (83-composite.st) ; le cache la relit
+     toujours depuis le texte"
+    ((it isKindOf: StClassNode) and: [it isDefinition and: [it superclassName == #Composite and: [(self findClass: #Composite) notNil]]]) ifTrue: [
+      record isNil ifFalse: [record add: {#doit. {#error}}].
+      ^(Composite defineFrom: it) ifNotNil: [:msg | self error: it line message: msg]].
     record isNil ifFalse: [
       item := (it isKindOf: StClassNode)
         ifTrue: [{#class. it kind. it name. it superclassName. it line. OrderedCollection new. OrderedCollection new. it categoryPragma}]

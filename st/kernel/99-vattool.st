@@ -266,7 +266,7 @@ Application subclass: VatTool [
     ^m
   ]
   "un calcul fini tout de suite appelle son bloc avant que job ne soit posé : tester s'il tourne"
-  isRunning [ ^job notNil and: [job isRunning] ]
+  isRunning [ | j | j := job. ^j notNil and: [j isRunning] ]
   needVat [
     self vat isNil ifTrue: [desktop message: 'Choisir un vat'. ^false].
     ^true

@@ -66,9 +66,9 @@ ObjectMirror subclass: LiveObjectMirror [
   isReadOnly [ ^readOnly == true ]
   checkWritable [ readOnly == true ifTrue: [^MirrorError new signal: 'read-only mirror on ' , self className] ]
   reflectee [ ^reflectee ]
-  objectClass [ ^reflectee class ]
+  objectClass [ ^reflectee basicClass ]
   "noms des variables d'instance (héritées comprises, dans l'ordre des cases)"
-  fieldNames [ ^names ifNil: [names := reflectee class allInstVarNames asArray] ]
+  fieldNames [ ^names ifNil: [names := reflectee basicClass allInstVarNames asArray] ]
   indexOfField: aName [
     | i |
     i := self fieldNames indexOf: aName asString.

@@ -570,7 +570,7 @@ Application subclass: Workspace [
   window [ ^window ]
   editor [ ^editor ]
   output [ ^output ]
-  isRunning [ ^job notNil and: [job isRunning] ]
+  isRunning [ | j | j := job. ^j notNil and: [j isRunning] ]
   evaluationReceiver [ ^nil ]
   "évalue la sélection (ou la ligne) dans un processus à part ; la sortie va dans le panneau du bas ;
    aBlock reçoit #(ok valeur sortie) dans l'interface"
