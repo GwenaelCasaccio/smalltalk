@@ -499,6 +499,8 @@ Object subclass: LightRef [
   lightTarget [ ^target ]
   lightOwner [ ^owner ]
   class [ <primitive: 21> ]
+  "vraie classe (miroirs, sérialiseurs : Object>>basicClass), sans transmission"
+  basicClass [ <primitive: 21> ]
   identityHash [ <primitive: 97> ]
   mustBeBoolean [ ^NonBooleanReceiver signalOn: self named: 'a LightRef (an object of another vat: use then:)' ]
   ~~ x [ ^(self == x) == false ]
@@ -642,6 +644,8 @@ Object subclass: Promise [
   setPromiseState [ promiseState := PromiseState for: self ]
   promiseState [ ^promiseState ]
   class [ <primitive: 21> ]
+  "vraie classe (miroirs, sérialiseurs : Object>>basicClass), sans transmission"
+  basicClass [ <primitive: 21> ]
   identityHash [ <primitive: 97> ]
   mustBeBoolean [ ^NonBooleanReceiver signalOn: self named: 'a Promise (use then:, or wait outside a turn)' ]
   ~~ x [ ^(self == x) == false ]
@@ -762,6 +766,8 @@ Object subclass: EventualRef [
   EventualRef class >> on: anObject [ ^self basicNew setTarget: anObject ]
   setTarget: anObject [ target := anObject ]
   class [ <primitive: 21> ]
+  "vraie classe (miroirs, sérialiseurs : Object>>basicClass), sans transmission"
+  basicClass [ <primitive: 21> ]
   identityHash [ <primitive: 97> ]
   mustBeBoolean [ ^NonBooleanReceiver signalOn: self named: 'an EventualRef (eventual send: use then:)' ]
   isKindOf: aClass [ ^self class == aClass ]

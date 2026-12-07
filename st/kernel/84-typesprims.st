@@ -39,7 +39,7 @@ TypeDeclarations subclass: PrimitiveTypes [
     env class: 'LargePositiveInteger' sigs: #('primBytesFrom: Integer to: Integer with: Integer startingAt: Integer -> self').
     "mandataires sans superclasse : seuls ces deux messages ne sont pas transmis"
     #('EventualRef' 'FarRef' 'LightRef' 'MembraneRef' 'Mock' 'Promise') do: [:n |
-      env class: n sigs: #('class -> any' 'identityHash -> Integer')].
+      env class: n sigs: #('class -> any' 'basicClass -> any' 'identityHash -> Integer')].
     env class: 'DbStub' sigs: #('identityHash -> Integer').
     env class: 'BlockClosure' sigs: #('onDo: any handler: [:Exception | any] -> any' 'primNewProcess -> Process'
       'value: any value: any value: any value: any -> any').
