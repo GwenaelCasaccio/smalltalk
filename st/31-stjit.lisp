@@ -56,11 +56,12 @@
 (define (op-h-jit)
   (set! ip-pc (- ip-pc 1))
   (if (= (call ip-jit) 0)
-      (let ((c ip-ctx))
+      (let ((c ip-ctx) (moves gc-moves))
         (set! ip-code (+ (oop-at (oop-at ip-ctx c-method) m-code) 24))
         (call (aref op-table (fetch!)))
-        ; même contexte (sans ctx-cache!) : la méthode reste compilée
-        (if (= ip-ctx c) (set! ip-code stjit-trap)))))
+        ; même contexte (sans ctx-cache!) : la méthode reste compilée ; si des objets ont bougé,
+        ; l'adresse de c a pu être reprise par un autre contexte : rien n'est supposé
+        (if (and (= gc-moves moves) (= ip-ctx c)) (set! ip-code stjit-trap)))))
 ; (après op-table-init! de 30-interp, chargé avant)
 (aset! op-table stjit-op op-h-jit)
 ; taille maximale du code d'une méthode compilée (octets de bytecodes)
@@ -128,7 +129,7 @@
   (set! ip-sp sp)
   ; le sélecteur est lu après le point sûr (une collecte le déplace)
   (gc-check!)
-  (let ((c ip-ctx) (sel (oop-at ip-lits lit)))
+  (let ((c ip-ctx) (moves gc-moves) (sel (oop-at ip-lits lit)))
     (if ic
         (let ((rcv (oop-at ip-ctx (- ip-sp (+ argc 1)))) (m 0))
           (let ((cls (oop-class rcv)))
@@ -150,16 +151,20 @@
               (let ((p (meth-prim m)))
                 (cond ((= p 0) (stjit-activate! m argc))
                       ((< p 0) (if prof-counting (prof-call! m)) (quick! p argc rcv m))
-                      ((if prof-counting (prof-prim! m p argc) (do-prim! p argc)) 0)
-                      (else (activate! m argc st-nil)))))))
+                      ((begin (set! prim-method m) (if prof-counting (prof-prim! m p argc) (do-prim! p argc))) 0)
+                      ; primitive en échec : elle a pu collecter, la méthode est relue dans sa racine
+                      (else (activate! prim-method argc st-nil)))))))
         (send! sel argc super))
+    ; c est comparé par adresse au champ sender du nouveau contexte, que la collecte tient à jour : si c
+    ; a bougé, ils diffèrent (pas d'appel direct) ; à la fin, une égalité de c avec ip-ctx ne vaut que
+    ; si aucun objet n'a bougé (son adresse a pu être reprise par un autre contexte : run! reprend)
     (if (and (!= ip-ctx c) (= ip-code stjit-trap) (not run-done) (< stjit-nest stjit-max-nest)
              (= (oop-at ip-ctx c-sender) c))
         (begin
           (set! stjit-nest (+ stjit-nest 1))
           (call ip-jit)
           (set! stjit-nest (- stjit-nest 1))))
-    (or run-done (!= ip-ctx c) (!= ip-pc pc))))
+    (or run-done (!= ip-ctx c) (!= ip-pc pc) (!= gc-moves moves))))
 
 ; SEND_SPECIAL depuis le code compilé : chemin rapide (30-interp : special-fast!), sinon comme
 ; stjit-send! ; après le chemin rapide, ip-pc est au point de reprise et le code continue

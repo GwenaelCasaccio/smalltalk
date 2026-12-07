@@ -262,8 +262,9 @@
           (let ((p (meth-prim m)))
             (cond ((= p 0) (activate! m argc st-nil))
                   ((< p 0) (if prof-counting (prof-call! m)) (quick! p argc rcv m))
-                  ((if prof-counting (prof-prim! m p argc) (do-prim! p argc)) 0)
-                  (else (activate! m argc st-nil)))))))))
+                  ((begin (set! prim-method m) (if prof-counting (prof-prim! m p argc) (do-prim! p argc))) 0)
+                  ; primitive en échec : elle a pu collecter, la méthode est relue dans sa racine
+                  (else (activate! prim-method argc st-nil)))))))))
 
 ; les n valeurs du sommet de la pile (receveur et arguments) : transférés remplacés par leur remplaçant
 (define (fwd-fix-stack! n)
@@ -302,6 +303,8 @@
   (set! st-abort v)
   (set! run-done 1))
 
+; retour du contexte en cours ; celui du contexte de départ du processus principal finit run! avec v
+; (do-return! ne rend 1 que dans ce cas, sans collecter : v est encore juste ; gc-guarded)
 (define (finish-return! v)
   (if (do-return! v) (begin (set! run-result v) (set! run-done 1))))
 

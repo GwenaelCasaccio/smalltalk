@@ -108,7 +108,7 @@
 (define lc-memop-sym-v 0)
 (define lc-reserved 0)
 
-(define lc-reserved-text "define set! if cond else while begin let and or not return load store aref aset! print putchar readkey frame-pointer flush termsize sti cli raise set-handler set-irq-key set-quantum clock idle idle-quiet input-ready sys mem-copy! mem-fill! mem-cmp str-len mem-find mem-hash +? -? *? atomic-cas atomic-cas! atomic-swap! atomic-add! atomic-and! atomic-or! atomic-xor! f+ f- f* f/ fneg f< f<= f= int->float float->int fmath fbin float->text text->float assert trap call sizeof offset heap-base heap-end globals-end spare-base spare-end struct + - * / mod = != < <= > >= & | ^ << >> >>>")
+(define lc-reserved-text "define set! if cond else while begin let and or not return load store aref aset! print putchar readkey frame-pointer flush termsize sti cli raise set-handler set-irq-key set-quantum clock idle idle-quiet input-ready sys mem-copy! mem-fill! mem-cmp str-len mem-find mem-hash +? -? *? atomic-cas atomic-cas! atomic-swap! atomic-add! atomic-and! atomic-or! atomic-xor! f+ f- f* f/ fneg f< f<= f= int->float float->int fmath fbin float->text text->float assert trap call sizeof offset heap-base heap-end globals-end spare-base spare-end struct declare + - * / mod = != < <= > >= & | ^ << >> >>>")
 
 (define (lc-tables-init!)
   (if (= lc-tables 0)
@@ -422,11 +422,28 @@
                                      (hash-put! lc-globals name cell)
                                      (vec-push! items (lc-item-new 2 cell form)))))))))))
             ((and l (> (vec-len l) 0) (lc-is (vec-get l 0) "struct")) (lc-declare-struct form))
+            ((and l (> (vec-len l) 0) (lc-is (vec-get l 0) "declare")) (lc-declaration form))
             (else (vec-push! items (lc-item-new 3 0 form))))
       (set! i (+ i 1)))
     items))
 
 (define (lc-next-multiple x a) (* (/ (+ x (- a 1)) a) a))
+
+; (declare (genre nom…)…) : pour les vérifications du compilateur Rust (lint) ; ici seulement la forme
+(define (lc-declaration form)
+  (let ((l (lc-list form)) (i 1) (d 0) (dl 0) (j 0))
+    (while (and (= lc-err 0) (< i (vec-len l)))
+      (set! d (vec-get l i))
+      (set! dl (lc-list d))
+      (if (or (= dl 0) (= (vec-len dl) 0))
+          (lc-err-at! "`declare` expects (kind name...) lists" d)
+          (begin
+            (set! j 0)
+            (while (< j (vec-len dl))
+              (if (= (lc-sym (vec-get dl j)) 0) (set! j (+ (vec-len dl) 1)) (set! j (+ j 1))))
+            (if (> j (vec-len dl)) (lc-err-at! "`declare` expects (kind name...) lists" d))))
+      (set! i (+ i 1)))
+    0))
 
 (define (lc-declare-struct form)
   (let ((l (lc-list form)) (name 0) (fields (vec-new)) (size 0) (align 1) (i 2) (f 0) (fl 0)
@@ -795,6 +812,7 @@
      ((= (strcmp name "spare-base") 0) (if (lc-expect items 0 name span) (lc-n0 lc-x-spare-base) 0))
      ((= (strcmp name "spare-end") 0) (if (lc-expect items 0 name span) (lc-n0 lc-x-spare-end) 0))
      ((= (strcmp name "struct") 0) (lc-err-at! "`struct` is only allowed at top level" span))
+     ((= (strcmp name "declare") 0) (lc-err-at! "`declare` is only allowed at top level" span))
      ((= (strcmp name "else") 0) (lc-err-at! "`else` outside of `cond`" span))
      ((or (= (strcmp name "+") 0) (= (strcmp name "*") 0) (= (strcmp name "&") 0) (= (strcmp name "|") 0)
           (= (strcmp name "^") 0) (= (strcmp name "-") 0))

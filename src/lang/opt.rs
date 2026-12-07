@@ -53,7 +53,7 @@ fn fold_and_inline(p: &mut Program) {
 
 // --- parcours
 
-fn children(e: &Expr) -> Vec<&Expr> {
+pub(crate) fn children(e: &Expr) -> Vec<&Expr> {
     use Expr::*;
     match e {
         Int(_) | Str(_) | HeapBase | HeapEnd | GlobalsEnd | SpareBase | SpareEnd | Var(_) | FuncAddr(_) | Trap(_) | ReadKey

@@ -177,6 +177,13 @@ fn programs() -> Vec<(String, Vec<(String, String)>)> {
         "(atomic-cas! 1 2)",
         "(mem-copy! 1 2)",
         "(aset! u8 1 2)",
+        "(declare x)",
+        "(declare ())",
+        "(declare (oop-result f 1))",
+        "(declare (a b) c)",
+        "(define (f) (declare (a b)))",
+        "(define (f declare) 1)",
+        "(declare (a b)) (+ 1 nope)",
     ];
     for (i, e) in errors.iter().enumerate() {
         v.push((format!("erreur {i}: {e}"), vec![("e.lisp".into(), e.to_string())]));
@@ -197,6 +204,7 @@ fn programs() -> Vec<(String, Vec<(String, String)>)> {
         // inlining : arguments évalués dans l'ordre, paramètre affecté, globales et appels, locaux de l'appelé, cycle, return, trop gros
         "(define (sq x) (* x x)) (define (f y) (sq (+ y 1))) (define n 0) (define (tick) (set! n (+ n 1)) n) (define (sub a b) (- a b)) (define (g) (sub (tick) (tick))) (define (pair a b) (+ (* a 10) b)) (define (h x) (pair x (begin (set! x 5) x))) (define gl 1) (define (bump) (set! gl 7) 0) (define (hh a) (+ (bump) a)) (define (i) (hh gl)) (define (acc a) (let ((t (* a 2))) (set! a (+ a t)) a)) (define (j) (let ((s 0) (i 0)) (while (< i 4) (set! s (+ s (acc i))) (set! i (+ i 1))) s))",
         "(define (r n) (if (= n 0) 0 (r (- n 1)))) (define (q n) (return n)) (define (a1 n) (b1 n)) (define (b1 n) (if n (a1 (- n 1)) 0)) (define (big x) (+ x 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30 31 32 33 34 35 36 37 38 39)) (define (seven a b c d e f g) (+ a b c d e f g)) (define (u) (+ (r 3) (q 1) (a1 2) (big 1) (seven 1 2 3 4 5 6 7)))",
+        "(declare) (declare (gc-safe-point f g) (oop-result h)) (define (f) 1) (declare (x))",
         "(define (inner x) (* x 3)) (define (mid x) (inner (+ x 1))) (define (outer x) (mid (mid x))) (define k 4) (define (uses-k) (+ k (mid k))) (define (wr) (set! k 5))",
     ];
     for (i, e) in ok.iter().enumerate() {

@@ -217,8 +217,8 @@
 ; processus idle : `[Processor primIdle] repeat` en priorité 0, créé au premier besoin
 (define st-idle-proc 0)
 (define (sched-idle-proc!)
-  (let ((pc (find-class "Process")) (g (global-find "Processor")))
-    (if (or (= pc 0) (= g 0))
+  (let ((g (global-find "Processor")))
+    (if (or (= (find-class "Process") 0) (= g 0))
         0
         (begin
           (gc-ensure! 4096)
@@ -228,7 +228,7 @@
             (asm-op! a op-pop 0 0)
             (asm-op! a op-jump 0 0)
             (let ((m (asm-finish! a (st-symbol "idle") cls-object)))
-              (let ((p (new-instance pc)))
+              (let ((p (new-instance (find-class "Process"))))
                 (oop-at-put! p 0 (new-context m (oop-at (global-find "Processor") 1) st-nil st-nil))
                 (oop-at-put! p 1 (st-int 0))
                 (oop-at-put! p 3 (st-string "idle"))

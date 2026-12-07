@@ -118,3 +118,82 @@ fn void_conditions() {
         ]
     );
 }
+
+/// Programme de base des points sûrs : `move!` déplace des objets, `get` en rend un.
+const SP: &str = "(declare (gc-safe-point move!) (oop-result get) (gc-stale-ok int?))
+(define (move!) 0)
+(define (get i) i)
+(define (int? x) (& x 1))
+(define (alloc!) (move!) 0)
+";
+
+fn lint_sp(src: &str) -> Vec<String> {
+    lint(&format!("{SP}{src}"))
+}
+
+#[test]
+fn objects_kept_in_locals_across_a_safe_point() {
+    assert_eq!(
+        lint_sp("(define (f) (let ((o (get 1)))\n (alloc!)\n o))"),
+        ["t.lisp:8: warning: `o` holds an object across the safe point of line 7 (alloc! → move!): reread it"]
+    );
+    // relu après le point sûr, entier sans objet : rien
+    assert!(lint_sp("(define (f) (let ((o (get 1)) (n 3)) (alloc!) (set! o (get 1)) (+ o n)))").is_empty());
+    // test d'entier tagué : accepte une valeur peut-être déplacée
+    assert!(lint_sp("(define (f) (let ((o (get 1))) (alloc!) (int? o)))").is_empty());
+    // une seule branche collecte : la lecture qui suit est signalée ; boucle : le tour suivant aussi
+    assert_eq!(lint_sp("(define (f x) (let ((o (get 1)))\n (if x (alloc!))\n o))").len(), 1);
+    assert_eq!(
+        lint_sp("(define (f) (let ((o (get 1)) (i 0))\n (while (< i 3)\n (print o)\n (alloc!)\n (set! i (+ i 1)))))"),
+        ["t.lisp:8: warning: `o` holds an object across the safe point of line 9 (alloc! → move!): reread it"]
+    );
+    // chemin terminé par return : pas de lecture après
+    assert!(lint_sp("(define (f x) (let ((o (get 1))) (if x (begin (alloc!) (return 0))) o))").is_empty());
+}
+
+#[test]
+fn inferred_results_and_parameters() {
+    // `wrap` rend un objet (inféré), `keep` reçoit un objet par son paramètre
+    assert_eq!(
+        lint_sp("(define (wrap) (get 2))\n(define (keep a)\n (alloc!)\n a)\n(keep (wrap))"),
+        ["t.lisp:9: warning: `a` holds an object across the safe point of line 8 (alloc! → move!): reread it"]
+    );
+    // un appel indirect peut collecter, sauf déclaré ; un appel de fonction qui ne collecte pas : rien
+    assert_eq!(lint_sp("(define (f g) (let ((o (get 1)))\n (call g)\n o))").len(), 1);
+    assert!(lint_sp("(declare (gc-indirect-safe f)) (define (f g) (let ((o (get 1))) (call g) o))").is_empty());
+    assert!(lint_sp("(define (pure) 1) (define (f) (let ((o (get 1))) (pure) o))").is_empty());
+    assert!(lint_sp("(declare (gc-no-collect alloc!)) (define (f) (let ((o (get 1))) (alloc!) o))").is_empty());
+}
+
+#[test]
+fn objects_on_the_vm_stack_across_a_safe_point() {
+    assert_eq!(
+        lint_sp("(define (put o v) 0)\n(define (f)\n (put (get 1) (begin (alloc!) 2)))"),
+        ["t.lisp:8: warning: an object stays on the VM stack across a safe point"]
+    );
+    // l'objet évalué après le point sûr : rien
+    assert!(lint_sp("(define (put v o) 0) (define (f) (put (begin (alloc!) 2) (get 1)))").is_empty());
+}
+
+#[test]
+fn roots_and_guards() {
+    // globale affectée dans une fonction de racines : un objet, relu sans risque
+    assert!(lint_sp("(define r 0) (declare (gc-roots roots!)) (define (roots!) (set! r (get 0))) (define (f) (alloc!) r)").is_empty());
+    let guarded = "(define moves 0) (define (f) (let ((c (get 1)) (m moves)) (alloc!) (and (= m moves) (= c 3))))";
+    assert_eq!(lint_sp(guarded).len(), 1);
+    assert!(lint_sp(&format!("(declare (gc-guarded f c)) {guarded}")).is_empty());
+}
+
+#[test]
+fn bad_declarations() {
+    assert_eq!(
+        lint_sp("(declare (gc-frob f) (oop-result nope) (gc-guarded alloc! zz))"),
+        [
+            "t.lisp:6:10: warning: unknown declaration `gc-frob`",
+            "t.lisp:6:22: warning: `nope` is not a function (declaration `oop-result`)",
+            "t.lisp:6:40: warning: `zz` is not a local of `alloc!` (declaration `gc-guarded`)"
+        ]
+    );
+    // sans gc-safe-point, rien n'est vérifié
+    assert!(lint("(define (get) 1) (define (f) (let ((o (get))) (f) o))").is_empty());
+}

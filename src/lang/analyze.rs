@@ -79,6 +79,7 @@ const RESERVED: &[&str] = &[
     "spare-base",
     "spare-end",
     "struct",
+    "declare",
     "+",
     "-",
     "*",
@@ -150,6 +151,7 @@ struct Analyzer {
     /// Liaison d'un `let` dont la valeur lit la variable masquée (`(let ((n (f n))) …)`) :
     /// voulue, pas d'avertissement.
     rebinding: bool,
+    declarations: Vec<Declaration>,
 }
 
 /// Environnement d'une unité compilée à l'exécution (voir `incremental`) : ce qui est déjà
@@ -204,6 +206,7 @@ fn analyze_in(forms: &[Sexp], env: Option<&UnitEnv>) -> Result<Program, LangErro
         local_spans: Vec::new(),
         local_reads: Vec::new(),
         rebinding: false,
+        declarations: Vec::new(),
     };
     if let Some(env) = env {
         for s in &env.structs {
@@ -274,6 +277,7 @@ fn analyze_in(forms: &[Sexp], env: Option<&UnitEnv>) -> Result<Program, LangErro
         main_folded: Vec::new(),
         global_base: a.global_base,
         warnings: a.warnings,
+        declarations: a.declarations,
     })
 }
 
@@ -369,10 +373,27 @@ impl Analyzer {
                     }
                 }
                 Some("struct") => self.declare_struct(form)?,
+                Some("declare") => self.declaration(form)?,
                 _ => items.push(Item::Expr(form)),
             }
         }
         Ok(items)
+    }
+
+    /// `(declare (genre nom…)…)` : déclarations pour les vérifications (`lint`), sans code.
+    fn declaration(&mut self, form: &Sexp) -> Result<(), LangError> {
+        for d in &form.list().unwrap()[1..] {
+            let names: Option<Vec<String>> = d
+                .list()
+                .filter(|l| !l.is_empty())
+                .and_then(|l| l.iter().map(|x| x.sym().map(str::to_string)).collect());
+            let Some(mut names) = names else {
+                return Err(LangError::new("`declare` expects (kind name...) lists", d.span));
+            };
+            let kind = names.remove(0);
+            self.declarations.push(Declaration { kind, names, span: d.span });
+        }
+        Ok(())
     }
 
     fn declare_struct(&mut self, form: &Sexp) -> Result<(), LangError> {
@@ -843,6 +864,7 @@ impl Analyzer {
                 Ok(Expr::SpareEnd)
             }
             "struct" => Err(LangError::new("`struct` is only allowed at top level", span)),
+            "declare" => Err(LangError::new("`declare` is only allowed at top level", span)),
             "else" => Err(LangError::new("`else` outside of `cond`", span)),
             "+" | "*" | "&" | "|" | "^" | "-" => {
                 let op = binop(name).unwrap();

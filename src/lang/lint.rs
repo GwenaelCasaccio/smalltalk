@@ -7,6 +7,8 @@
 
 use std::fmt;
 
+mod safepoints;
+
 use super::{CompileOptions, LangError, Span, analyze, read_sources, source_name};
 
 /// Un avertissement : source, ligne, colonne, message.
@@ -20,7 +22,10 @@ pub struct Warning {
 
 impl fmt::Display for Warning {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "{}:{}:{}: warning: {}", self.file, self.line, self.col, self.msg)
+        match self.col {
+            0 => write!(f, "{}:{}: warning: {}", self.file, self.line, self.msg),
+            c => write!(f, "{}:{}:{c}: warning: {}", self.file, self.line, self.msg),
+        }
     }
 }
 
@@ -32,6 +37,7 @@ pub fn lint_named(srcs: &[(&str, &str)], opts: &CompileOptions) -> Result<Vec<Wa
     let mut out: Vec<(Span, Warning)> = program
         .warnings
         .iter()
+        .chain(&safepoints::check(&program))
         .map(|w| {
             let s = w.span.unwrap_or(Span { line: 0, col: 0, file: 0 });
             let warning = Warning {
