@@ -117,7 +117,19 @@ Object subclass: SystemDictionary [
   at: key [ <primitive: 81> ^self error: 'key not found' ]
   at: key ifAbsent: aBlock [ ^(self includesKey: key) ifTrue: [self at: key] ifFalse: [aBlock value] ]
   includesKey: key [ <primitive: 82> ^false ]
-  gc [ <primitive: 93> ^self ]
+  "collecte complète par tranches bornées (prim 349) : le processus peut être préempté entre deux ;
+   tout ce qui était mort à l'appel est libéré au retour (cycle neuf, nursery vidée d'abord)"
+  gc [
+    | t |
+    t := nil.
+    [t == true] whileFalse: [t := self primGcStep: t].
+    ^self
+  ]
+  "cycle incrémental en cours (s'il y en a un) fini par tranches, sans collecte de plus"
+  finishGcCycle [ [(self primGcStep: -2) == true] whileFalse ]
+  "collecte complète d'un seul bloc (prim 93)"
+  gcAtOnce [ <primitive: 93> ^self ]
+  primGcStep: aCycleOrNil [ <primitive: 349> ^true ]
   "collecte complète puis compactage de l'ancien tas (place libre d'un seul tenant)"
   compact [ <primitive: 266> ^self ]
   primGcStats [ <primitive: 265> ^nil ]

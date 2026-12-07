@@ -327,7 +327,9 @@ ce qui est privé disparaît avec le vat.
   Le dépassement est une `VatQuotaError`. Le budget par tour est compté par le runtime (sans coût
   sur le chemin rapide de l'allocation) et refuse d'avance un gros objet ; la mémoire retenue est
   mesurée par un marquage à part (`vat retainedBytes`), par une garde de l'hôte toutes les
-  `Vat memoryCheckMs` ms : elle réagit avec retard, d'où le budget par tour contre une croissance
+  `Vat memoryCheckMs` ms au plus souvent (la mesure est d'un bloc, la garde ne prend pas plus de
+  `Vat memoryCheckShare` % du temps, 10 par défaut : pour un gros tas, une mesure toutes les
+  quelques secondes) : elle réagit avec retard, d'où le budget par tour contre une croissance
   rapide. Un quota borne une attaque sans isoler : le code vraiment non fiable va dans un
   `VmWorld`, où il meurt seul (« conteneur mort : tas plein »).
 - **`stop`** termine le processus des tours, **les processus que le code du vat a créés** et ses

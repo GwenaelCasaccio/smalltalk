@@ -213,7 +213,7 @@
 ; que l'hôte atteint, références passagères comprises (une pile garde ses vieilles valeurs) ; 2) depuis
 ; la frontière de chaque vat, sans entrer dans celle d'un autre ni dans une LightRef dont il n'est pas
 ; le propriétaire : les octets marqués alors sont ce que lui seul garde vivant (un objet atteint par
-; deux vats compte pour le premier) ; 3) marques effacées par un parcours du tas. Bit meta-mark : libre
+; deux vats compte pour le premier) ; 3) marques effacées (liste des objets marqués, rt-seen). Bit meta-mark : libre
 ; au repos du GC (cycle en cours fini d'abord ; pour un jeune, il ne sert que pendant une mineure)
 (define rt-stack 0)
 (define rt-out 0)
@@ -221,6 +221,12 @@
 (define rt-phase 1)
 (define rt-cur 0)
 (define rt-lref 0)
+; objets marqués par la mesure (leurs marques effacées à la fin, sans parcourir le tas)
+(define rt-seen 0)
+; filtre des frontières : un bit par (adresse >> 3) & 63 ; bit absent = pas une frontière (sans
+; consulter rt-bound)
+(define rt-mask 0)
+(define (rt-mask-bit x) (<< 1 (& (>> x 3) 63)))
 (define (rt-specs? a)
   (let ((i 0) (ok 1))
     (while (and ok (< i (oop-size a)))
@@ -235,7 +241,7 @@
     (while (& (load (+ x 16)) meta-replaced) (set! x (load x)))
     x))
 ; frontière d'un vat (rang + 1), 0 sinon
-(define (rt-owner x) (if (hash-has rt-bound x) (hash-get rt-bound x) 0))
+(define (rt-owner x) (if (and (& rt-mask (rt-mask-bit x)) (hash-has rt-bound x)) (hash-get rt-bound x) 0))
 (define (rt-blocked? x)
   (if (= rt-phase 1)
       (or (!= (rt-owner x) 0) (and (!= rt-lref 0) (= (oop-class x) rt-lref)))
@@ -248,7 +254,7 @@
       (let ((x (rt-follow v)))
         (let ((m (load (+ x 16))))
           (if (and (not (& m meta-mark)) (not (rt-blocked? x)))
-              (begin (store (+ x 16) (| m meta-mark)) (vec-push! rt-stack x)))))))
+              (begin (store (+ x 16) (| m meta-mark)) (vec-push! rt-stack x) (vec-push! rt-seen x)))))))
 (define (rt-root v) (rt-push! v) v)
 (define (rt-fields! o)
   (rt-push! (load o))
@@ -265,11 +271,15 @@
 (define (rt-vat-proc? p v)
   (and (ptr? p) (= (oop-class p) (process-class)) (> (oop-size p) proc-vat) (= (oop-at p proc-vat) v)))
 (define (rt-bound! x k)
-  (if (and (ptr? x) (!= x 0) (= (rt-owner (rt-follow x)) 0)) (hash-put! rt-bound (rt-follow x) k)))
+  (if (and (ptr? x) (!= x 0) (= (rt-owner (rt-follow x)) 0))
+      (begin (set! rt-mask (| rt-mask (rt-mask-bit (rt-follow x)))) (hash-put! rt-bound (rt-follow x) k))))
 ; `a` : lu après la fin du cycle du GC (prim 317), rien n'alloue ni ne collecte ici
 (define (rt-measure! a)
   (if (= rt-stack 0) (set! rt-stack (vec-new)))
   (if (= rt-out 0) (set! rt-out (vec-new)))
+  (if (= rt-seen 0) (set! rt-seen (vec-new)))
+  (set-vec-len! rt-seen 0)
+  (set! rt-mask 0)
   (set-vec-len! rt-stack 0)
   (set-vec-len! rt-out 0)
   (set! rt-bound (hash-new 0))
@@ -300,10 +310,11 @@
         (vec-push! rt-out (rt-drain!)))
       (set! i (+ i 1))))
   (set! rt-bound 0)
-  (let ((o (heap-first)))
-    (while o
-      (store (+ o 16) (& (load (+ o 16)) (- -1 meta-mark)))
-      (set! o (heap-after o)))))
+  (let ((i 0) (n (vec-len rt-seen)))
+    (while (< i n)
+      (let ((o (vec-get rt-seen i))) (store (+ o 16) (& (load (+ o 16)) (- -1 meta-mark))))
+      (set! i (+ i 1))))
+  (set-vec-len! rt-seen 0))
 
 ; --- primitives refusées dans un processus d'un vat léger (étape 4c) : ce qui atteint n'importe quel
 ; objet ou donne une autorité que la vue ne donne pas. Le refus vaut pour tout code exécuté par un

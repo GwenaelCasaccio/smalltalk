@@ -783,6 +783,17 @@
         (gc-remark!)))
   (if (= gc-phase 2) (gc-sweep-step! sth-end)))
 
+; tranche d'une collecte complète par étapes (prim 349, Smalltalk gc) : ≈ 1 million d'instructions
+; de marquage ou de balayage ; la remarque (fin du marquage) reste d'un bloc
+(define gc-full-mark-budget 2500)
+(define gc-full-sweep-budget 524288)
+; durée des tranches de la collecte par étapes en cours (statistiques : gc-note-time!)
+(define gc-full-steps-time 0)
+(define (gc-full-step-time! c0) (set! gc-full-steps-time (+ gc-full-steps-time (- (clock) c0))))
+(define (gc-full-step!)
+  (cond ((= gc-phase 1) (gc-mark-step! gc-full-mark-budget))
+        ((= gc-phase 2) (gc-sweep-step! gc-full-sweep-budget))))
+
 ; travail incrémental après une collecte mineure (et dans le processus idle)
 (define (gc-incremental-work!)
   (cond ((= gc-phase 0) (if (< (old-free-bytes) gc-trigger) (gc-start-cycle!)))

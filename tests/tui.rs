@@ -588,6 +588,34 @@ fn the_desktop_stays_responsive_during_a_long_computation() {
 }
 
 #[test]
+fn the_desktop_stays_responsive_during_long_primitives() {
+    // un calcul fait de primitives longues (collecte complète, division et écriture de grands
+    // entiers : d'un bloc, chacune bloquait la VM des centaines de ms virtuelles) ; un second Workspace
+    // ouvert pendant qu'il tourne aboutit, et un Delay de 10 ms y réveille son processus en moins de
+    // 100 ms (préemption entre deux appels bornés ; chantier des primitives longues)
+    let mut now = tool('W');
+    now.extend(typed(
+        "X := 0. [Smalltalk gc. X := X + 1. ((1 bitShift: 40000) // ((1 bitShift: 20000) + 7)) printString size] repeat",
+    ));
+    now.push(ctrl('d'));
+    let mut later = tool('W');
+    later.extend(typed(
+        "| t | t := Delay millisecondClock. (Delay forMilliseconds: 10) wait. {X > 0. (Delay millisecondClock - t) < 100}",
+    ));
+    later.push(ctrl('p'));
+    let mut vm = make_vm(&[Step::Gui], now, 100, 24);
+    vm.feed_keys_at(5_000_000, later);
+    vm.feed_keys_at(8_000_000, [ctrl('q')]);
+    vm.run().unwrap();
+    let mut t = Term::new(100, 24);
+    t.feed(&vm.text());
+    let screen = t.last_alt.unwrap();
+    let s = show(&screen);
+    assert!(screen[0].contains("1:Workspace *") && screen[0].contains("2:Workspace"), "{s}");
+    assert!(s.contains("(true true )"), "{s}");
+}
+
+#[test]
 fn shell_output_appears_while_the_command_runs() {
     // la commande affiche une ligne puis reste bloquée : la ligne est visible pendant qu'elle tourne
     let mut now = tool('S');

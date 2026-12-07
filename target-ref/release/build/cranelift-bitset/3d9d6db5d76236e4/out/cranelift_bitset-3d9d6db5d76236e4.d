@@ -1,0 +1,9 @@
+/home/gwenael/Projects/foo/Personnel/Projects/vm/.claude/worktrees/primitives-longues/target-ref/release/build/cranelift-bitset/3d9d6db5d76236e4/out/cranelift_bitset-3d9d6db5d76236e4.d: /home/gwenael/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/cranelift-bitset-0.131.3/src/lib.rs /home/gwenael/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/cranelift-bitset-0.131.3/src/compound.rs /home/gwenael/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/cranelift-bitset-0.131.3/src/scalar.rs
+
+/home/gwenael/Projects/foo/Personnel/Projects/vm/.claude/worktrees/primitives-longues/target-ref/release/build/cranelift-bitset/3d9d6db5d76236e4/out/libcranelift_bitset-3d9d6db5d76236e4.rlib: /home/gwenael/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/cranelift-bitset-0.131.3/src/lib.rs /home/gwenael/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/cranelift-bitset-0.131.3/src/compound.rs /home/gwenael/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/cranelift-bitset-0.131.3/src/scalar.rs
+
+/home/gwenael/Projects/foo/Personnel/Projects/vm/.claude/worktrees/primitives-longues/target-ref/release/build/cranelift-bitset/3d9d6db5d76236e4/out/libcranelift_bitset-3d9d6db5d76236e4.rmeta: /home/gwenael/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/cranelift-bitset-0.131.3/src/lib.rs /home/gwenael/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/cranelift-bitset-0.131.3/src/compound.rs /home/gwenael/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/cranelift-bitset-0.131.3/src/scalar.rs
+
+/home/gwenael/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/cranelift-bitset-0.131.3/src/lib.rs:
+/home/gwenael/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/cranelift-bitset-0.131.3/src/compound.rs:
+/home/gwenael/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/cranelift-bitset-0.131.3/src/scalar.rs:

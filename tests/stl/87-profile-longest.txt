@@ -1,0 +1,8 @@
+10
+true
+'Integer>>primDigitMultiply:negative:'
+true
+true
+true
+true
+true

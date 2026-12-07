@@ -51,8 +51,10 @@ Eval [
   v stop.
   v pendingCount printNl.
   '--- budget d''allocation par tour' displayNl.
+  "1,5 Mo : ce qu'un tour arrêté a alloué reste tenu par sa pile (voir journal/vats.md) ; sous
+   STL_COMPILER=smalltalk, le tas de 16 Mo du harnais est presque plein à la fin de ce test"
   v := Vat light: 'alloc'.
-  v maxTurnBytes: 3000000.
+  v maxTurnBytes: 1500000.
   (r value: (v evaluate: '| c | c := OrderedCollection new. [c add: (Array new: 10000)] repeat')) printNl.
   (r value: (v evaluate: '(Array new: 1000) size')) printNl.
   "chaque tour a son budget"
@@ -63,9 +65,9 @@ Eval [
   "hérité par les processus du vat : seul le processus fautif s'arrête"
   view := VatView standard. view allow: #fork.
   v := Vat light: 'allocfork' view: view.
-  "2 Mo : ce qu'un vat arrêté a alloué reste vivant jusqu'au tour suivant d'un autre (piles des
-   contextes recyclés) ; le tas du harnais (16 Mo) n'a pas de marge pour 3 Mo de plus"
-  v maxTurnBytes: 2000000.
+  "1,5 Mo : ce qu'un vat arrêté a alloué reste vivant jusqu'au tour suivant d'un autre (piles des
+   contextes recyclés) ; le tas du harnais (16 Mo) n'a pas de marge pour plus"
+  v maxTurnBytes: 1500000.
   n := OrderedCollection new.
   v onError: [:e | n add: e class name].
   (r value: (v evaluate: '[| c | c := OrderedCollection new. [c add: (Array new: 10000)] repeat] fork. #lance')) printNl.
@@ -102,12 +104,14 @@ Eval [
   (r value: (v evaluate: 'Holder drop. 0')) printNl.
   (v retainedBytes - base < 100000) printNl.
   "quota : la garde arrête le vat qui retient trop"
-  Vat memoryCheckMs: 50.
+  "une mesure toutes les 50 ms (la garde peut prendre tout le temps : 100 %)"
+  Vat memoryCheckMs: 50; memoryCheckShare: 100.
   n := OrderedCollection new.
   v onError: [:e | n add: e messageText].
   v maxMemory: base + 500000.
   1 to: 6 do: [:i | r value: (v evaluate: 'Holder keep: (Array new: 12500)')].
-  (Delay forMilliseconds: 200) wait.
+  "la garde attend au moins 9 fois la durée de sa dernière mesure : jusqu'à 3 s"
+  k := 0. [v isDead or: [k > 60]] whileFalse: [(Delay forMilliseconds: 50) wait. k := k + 1].
   {v isDead. n size} printNl.
   (v stopReason startsWith: 'memory quota of the vat exceeded') printNl.
   "les deux ensemble : le budget par tour arrête une croissance rapide, la garde l'accumulation"
@@ -118,12 +122,12 @@ Eval [
   (Delay forMilliseconds: 200) wait.
   v isDead printNl.
   1 to: 8 do: [:i | v isDead ifFalse: [r value: (v evaluate: 'Holder keep: (Array new: 12500)')]. (Delay forMilliseconds: 60) wait].
-  (Delay forMilliseconds: 200) wait.
+  k := 0. [v isDead or: [k > 60]] whileFalse: [(Delay forMilliseconds: 50) wait. k := k + 1].
   {v isDead. v stopReason notNil} printNl.
   "mesure refusée depuis un vat (elle parcourt tout le tas)"
   (try value: [(w2 run: [Vat retainedBytesOf: {w2}]) waitMs: 2000]) displayNl.
   w2 stop.
-  Vat memoryCheckMs: 500.
+  Vat memoryCheckMs: 500; memoryCheckShare: 10.
   '--- réglés par l''hôte seulement' displayNl.
   v := Vat light: 'x'.
   (try value: [(v run: [v maxPending: 3]) waitMs: 2000]) displayNl.

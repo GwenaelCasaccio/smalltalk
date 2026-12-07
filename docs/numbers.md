@@ -26,7 +26,9 @@ Tout le protocole des entiers marche pour les deux : `+ - * // \\ quo: rem: gcd:
 
 `//` et `\\` arrondissent vers −∞ (le reste a le signe du diviseur), `quo:` et `rem:` vers zéro (le reste a le signe du dividende). `raisedTo:` procède par carrés ; un exposant négatif donne une fraction.
 
-**Taille bornée.** Un grand entier tient en 32 Ko au plus, soit environ 79 000 chiffres décimaux : `10000 factorial` passe, `2 raisedTo: 300000` signale « integer too large ». Les primitives ne sont jamais interrompues et la multiplication est quadratique ; sans borne, une seule expression pourrait geler toute la VM, vats légers compris.
+**Taille bornée.** Un grand entier tient en 32 Ko au plus, soit environ 79 000 chiffres décimaux : `10000 factorial` passe, `2 raisedTo: 300000` signale « integer too large ».
+
+**Calculs longs préemptibles.** Une primitive n'est jamais interrompue. La multiplication de deux grands facteurs ne se fait donc pas d'un seul appel : au-delà d'environ 340 octets par facteur, la primitive échoue et son code de repli applique l'algorithme de Karatsuba en Smalltalk (`Integer class>>karatsuba:with:`), avec des appels bornés de la primitive (≈ 5 ms au plus). Le processus peut être préempté entre deux appels : un produit de 16 Ko prend environ 4,5 s virtuelles, pendant lesquelles le reste du système continue. Même chose pour la division (division longue par tranches d'octets du dividende), l'écriture (`printString:` au-delà de 512 octets : divisions courtes répétées) et la lecture (`readFrom:radix:` au-delà de 1 200 caractères : deux moitiés). Reste d'un bloc : un littéral entier très long dans un source, lu pendant la compilation.
 
 ## Flottants
 

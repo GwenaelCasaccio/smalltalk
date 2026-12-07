@@ -98,25 +98,33 @@
       0
       (begin (gc-ensure! (lg-room n)) (lg-make buf n neg))))
 
-; --- opérations sur les magnitudes
+; --- opérations sur les magnitudes. Addition et soustraction par chiffres de 32 bits (deux chiffres
+; et la retenue tiennent dans un mot) ; quatre octets nuls posés après chaque magnitude.
+(define (lg-pad! a na) (aset! u8 a na 0) (aset! u8 a (+ na 1) 0) (aset! u8 a (+ na 2) 0) (aset! u8 a (+ na 3) 0))
 (define (lg-add! a na b nb r)
+  (lg-pad! a na)
+  (lg-pad! b nb)
   (let ((n (max na nb)) (i 0) (c 0))
     (while (< i n)
-      (let ((s (+ c (if (< i na) (aref u8 a i) 0) (if (< i nb) (aref u8 b i) 0))))
-        (aset! u8 r i (& s 255))
-        (set! c (>> s 8)))
-      (set! i (+ i 1)))
-    (aset! u8 r n c)
-    (+ n 1)))
+      (let ((s (+ c (if (< i na) (load u32 (+ a i)) 0) (if (< i nb) (load u32 (+ b i)) 0))))
+        (store u32 (+ r i) (& s 4294967295))
+        (set! c (>> s 32)))
+      (set! i (+ i 4)))
+    ; i : n arrondi au chiffre suivant (les octets de n à i - 1 sont ceux de la somme) ; retenue
+    ; à l'octet i ; longueur sans octet nul en tête (lg-result compare à lg-max)
+    (store u32 (+ r i) c)
+    (lg-trim r (+ i 1))))
 
 ; a - b, a >= b
 (define (lg-sub! a na b nb r)
+  (lg-pad! a na)
+  (lg-pad! b nb)
   (let ((i 0) (br 0))
     (while (< i na)
-      (let ((s (- (aref u8 a i) (if (< i nb) (aref u8 b i) 0) br)))
-        (if (< s 0) (begin (set! s (+ s 256)) (set! br 1)) (set! br 0))
-        (aset! u8 r i s))
-      (set! i (+ i 1)))
+      (let ((s (- (load u32 (+ a i)) (if (< i nb) (load u32 (+ b i)) 0) br)))
+        (if (< s 0) (begin (set! s (+ s 4294967296)) (set! br 1)) (set! br 0))
+        (store u32 (+ r i) s))
+      (set! i (+ i 4)))
     na))
 
 (define (lg-cmp a na b nb)
@@ -129,21 +137,34 @@
           (set! i (- i 1)))
         r)))
 
+; produit des magnitudes par chiffres de 16 bits (un produit plus deux chiffres et la retenue
+; tiennent dans un mot) : quatre fois moins de produits qu'en octets. Un octet nul est posé après
+; chaque magnitude (un nombre impair d'octets lit un dernier chiffre complet).
 (define (lg-mul! a na b nb r)
-  (mem-fill! r (+ (/ (+ na nb) 8) 1) 0)
-  (let ((i 0))
-    (while (< i na)
-      (let ((x (aref u8 a i)))
+  (aset! u8 a na 0)
+  (aset! u8 b nb 0)
+  (let ((ae (+ a (* 2 (/ (+ na 1) 2)))) (be (+ b (* 2 (/ (+ nb 1) 2)))) (ap a) (p r))
+    (mem-fill! r (+ (/ (+ na nb) 8) 2) 0)
+    (while (< ap ae)
+      (let ((x (load u16 ap)))
         (if (!= x 0)
-            (let ((j 0) (c 0))
-              (while (< j nb)
-                (let ((t (+ (aref u8 r (+ i j)) (* x (aref u8 b j)) c)))
-                  (aset! u8 r (+ i j) (& t 255))
-                  (set! c (>> t 8)))
-                (set! j (+ j 1)))
-              (aset! u8 r (+ i nb) c))))
-      (set! i (+ i 1)))
+            (let ((q p) (bp b) (c 0))
+              (while (< bp be)
+                (let ((t (+ (load u16 q) (* x (load u16 bp)) c)))
+                  (store u16 q (& t 65535))
+                  (set! c (>> t 16)))
+                (set! q (+ q 2))
+                (set! bp (+ bp 2)))
+              (store u16 q c))))
+      (set! ap (+ ap 2))
+      (set! p (+ p 2)))
     (+ na nb)))
+
+; travail d'une multiplication en produits de chiffres de 16 bits : au-delà de lg-mul-work, la
+; primitive échoue et son code de repli découpe (Karatsuba, 30-number.st : même résultat, chaque
+; appel de la primitive borné) ; 30 000 produits ≈ 1 million d'instructions, une tranche de 10 ms
+(define lg-mul-work 30000)
+(define (lg-mul-cost na nb) (* (/ (+ na 1) 2) (/ (+ nb 1) 2)))
 
 ; a / b (b non nul) : quotient dans lg-q (lg-qn octets), reste dans lg-r (lg-rn octets) ;
 ; a (lg-a) et b (lg-b) sont abîmés
@@ -171,66 +192,86 @@
          (set! lg-rn n))))
     (else (lg-knuth! a na b nb))))
 
-; algorithme D de Knuth en base 256 (nb >= 2)
+; algorithme D de Knuth en base 65536 (chiffres de 16 bits : quatre fois moins d'opérations qu'en
+; octets ; nb > 6, donc au moins 4 chiffres). Octets nuls posés après les magnitudes.
+(define (h16 p i) (load u16 (+ p (* 2 i))))
+(define (h16! p i x) (store u16 (+ p (* 2 i)) x))
 (define (lg-knuth! u na v nb)
-  (let ((s 0) (t (aref u8 v (- nb 1))))
-    (while (< t 128) (set! t (* t 2)) (set! s (+ s 1)))
-    ; v et u décalés de s bits (en place, du haut vers le bas)
-    (let ((i (- nb 1)))
+  (aset! u8 u na 0) (aset! u8 u (+ na 1) 0) (aset! u8 u (+ na 2) 0) (aset! u8 u (+ na 3) 0)
+  (aset! u8 v nb 0)
+  (let ((m (/ (+ na 1) 2)) (n (/ (+ nb 1) 2)) (s 0))
+    (let ((t (h16 v (- n 1))))
+      (while (< t 32768) (set! t (* t 2)) (set! s (+ s 1))))
+    ; v et u décalés de s bits (en place, du haut vers le bas) ; u gagne un chiffre
+    (let ((i (- n 1)))
       (while (> i 0)
-        (aset! u8 v i (& (| (<< (aref u8 v i) s) (>> (aref u8 v (- i 1)) (- 8 s))) 255))
+        (h16! v i (& (| (<< (h16 v i) s) (>> (h16 v (- i 1)) (- 16 s))) 65535))
         (set! i (- i 1)))
-      (aset! u8 v 0 (& (<< (aref u8 v 0) s) 255)))
-    (aset! u8 u na (>> (aref u8 u (- na 1)) (- 8 s)))
-    (let ((i (- na 1)))
+      (h16! v 0 (& (<< (h16 v 0) s) 65535)))
+    (h16! u m (>> (h16 u (- m 1)) (- 16 s)))
+    (let ((i (- m 1)))
       (while (> i 0)
-        (aset! u8 u i (& (| (<< (aref u8 u i) s) (>> (aref u8 u (- i 1)) (- 8 s))) 255))
+        (h16! u i (& (| (<< (h16 u i) s) (>> (h16 u (- i 1)) (- 16 s))) 65535))
         (set! i (- i 1)))
-      (aset! u8 u 0 (& (<< (aref u8 u 0) s) 255)))
-    (let ((j (- na nb)) (v1 (aref u8 v (- nb 1))) (v2 (aref u8 v (- nb 2))))
-      (set! lg-qn (+ j 1))
+      (h16! u 0 (& (<< (h16 u 0) s) 65535)))
+    (let ((j (- m n)) (v1 (h16 v (- n 1))) (v2 (h16 v (- n 2))))
+      (set! lg-qn (* 2 (+ j 1)))
       (while (>= j 0)
-        (let ((num (+ (* (aref u8 u (+ j nb)) 256) (aref u8 u (+ j nb -1)))))
+        (let ((num (+ (* (h16 u (+ j n)) 65536) (h16 u (+ j n -1)))))
           (let ((qhat (/ num v1)) (go 1))
             (let ((rhat (- num (* qhat v1))))
               (while go
-                (if (or (>= qhat 256) (> (* qhat v2) (+ (* rhat 256) (aref u8 u (+ j nb -2)))))
+                (if (or (>= qhat 65536) (> (* qhat v2) (+ (* rhat 65536) (h16 u (+ j n -2)))))
                     (begin
                       (set! qhat (- qhat 1))
                       (set! rhat (+ rhat v1))
-                      (if (>= rhat 256) (set! go 0)))
+                      (if (>= rhat 65536) (set! go 0)))
                     (set! go 0))))
-            ; u[j .. j+nb] -= qhat * v
-            (let ((i 0) (carry 0) (br 0))
-              (while (< i nb)
-                (let ((p (+ (* qhat (aref u8 v i)) carry)))
-                  (set! carry (>> p 8))
-                  (let ((d (- (aref u8 u (+ i j)) (& p 255) br)))
-                    (if (< d 0) (begin (set! d (+ d 256)) (set! br 1)) (set! br 0))
-                    (aset! u8 u (+ i j) d)))
-                (set! i (+ i 1)))
-              (let ((d (- (aref u8 u (+ j nb)) carry br)))
+            ; u[j .. j+n] -= qhat * v
+            (let ((up (+ u (* 2 j))) (vp v) (ve (+ v (* 2 n))) (carry 0) (br 0))
+              (while (< vp ve)
+                (let ((p (+ (* qhat (load u16 vp)) carry)))
+                  (set! carry (>> p 16))
+                  (let ((d (- (load u16 up) (& p 65535) br)))
+                    (if (< d 0) (begin (set! d (+ d 65536)) (set! br 1)) (set! br 0))
+                    (store u16 up d)))
+                (set! up (+ up 2))
+                (set! vp (+ vp 2)))
+              (let ((d (- (load u16 up) carry br)))
                 (if (< d 0)
                     ; qhat était trop grand d'un : on rajoute v
                     (let ((k 0) (c 0))
-                      (aset! u8 u (+ j nb) (& (+ d 256) 255))
+                      (store u16 up (& (+ d 65536) 65535))
                       (set! qhat (- qhat 1))
-                      (while (< k nb)
-                        (let ((sm (+ (aref u8 u (+ k j)) (aref u8 v k) c)))
-                          (aset! u8 u (+ k j) (& sm 255))
-                          (set! c (>> sm 8)))
+                      (while (< k n)
+                        (let ((sm (+ (h16 u (+ k j)) (h16 v k) c)))
+                          (h16! u (+ k j) (& sm 65535))
+                          (set! c (>> sm 16)))
                         (set! k (+ k 1)))
-                      (aset! u8 u (+ j nb) (& (+ (aref u8 u (+ j nb)) c) 255)))
-                    (aset! u8 u (+ j nb) d))))
-            (aset! u8 lg-q j qhat)))
+                      (h16! u (+ j n) (& (+ (h16 u (+ j n)) c) 65535)))
+                    (store u16 up d))))
+            (h16! lg-q j qhat)))
         (set! j (- j 1))))
-    ; reste = u[0 .. nb-1] décalé de s bits vers la droite
+    ; reste = u[0 .. n-1] décalé de s bits vers la droite
     (let ((i 0))
-      (while (< i (- nb 1))
-        (aset! u8 lg-r i (& (| (>> (aref u8 u i) s) (<< (aref u8 u (+ i 1)) (- 8 s))) 255))
+      (while (< i (- n 1))
+        (h16! lg-r i (& (| (>> (h16 u i) s) (<< (h16 u (+ i 1)) (- 16 s))) 65535))
         (set! i (+ i 1)))
-      (aset! u8 lg-r (- nb 1) (>> (aref u8 u (- nb 1)) s)))
-    (set! lg-rn nb)))
+      (h16! lg-r (- n 1) (>> (h16 u (- n 1)) s)))
+    (set! lg-rn (* 2 n))))
+
+; travail d'une division : chiffres du quotient (en 16 bits) au plus max(2, lg-div-work / chiffres du
+; diviseur), ≈ 1 million d'instructions (un peu plus pour un diviseur de plus de 20 Ko : deux
+; chiffres de quotient passent toujours) ; au-delà, la primitive échoue et son repli divise par
+; tranches (30-number.st)
+(define lg-div-work 20000)
+(define (lg-div-too-long? na nb)
+  (let ((n (/ (+ nb 1) 2)))
+    (and (> nb 6) (> (+ (- (/ (+ na 1) 2) n) 1) (max 2 (/ lg-div-work n))))))
+; écriture : au-delà de lg-print-max octets, la primitive échoue et son repli divise pour régner
+(define lg-print-max 512)
+; lecture : au-delà de lg-read-max caractères, même chose
+(define lg-read-max 1200)
 
 ; --- texte. Les chiffres vont par paquets de lg-chunk-digits (base^c < 2^47 : un paquet fois un
 ; octet tient dans un mot) : lecture et écriture en O(n²/c) au lieu de O(n²).
@@ -353,6 +394,7 @@
           (let ((na (lg-load! a lg-a)) (nb (lg-load! b lg-b)))
             (cond
               ((and (or (= n 337) (= n 339)) (> (if (= n 337) (+ (max na nb) 1) (+ na nb)) lg-max)) 0)
+              ((and (= n 339) (> (lg-mul-cost na nb) lg-mul-work)) 0)
               ((= n 337)
                (let ((r (lg-result lg-r (lg-add! lg-a na lg-b nb lg-r) neg)))
                  (if r (prim-return! argc r) 0)))
@@ -365,7 +407,7 @@
                (let ((r (lg-result lg-r (lg-mul! lg-a na lg-b nb lg-r) neg)))
                  (if r (prim-return! argc r) 0)))
               ((= n 340)
-               (if (= nb 0)
+               (if (or (= nb 0) (lg-div-too-long? na nb))
                    0
                    (begin
                      (lg-divmod! lg-a na lg-b nb)

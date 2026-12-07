@@ -52,3 +52,37 @@ Journal des travaux (historique, détails, mesures), tiré de l'ancien `AGENTS.m
 
 ## Idées futures (non faites)
 Assembleur/désassembleur texte, `swap`/`over` (refusés pour l'instant), I/O réelle.
+- **Travail facturé : l'horloge virtuelle suit les gros blocs** (décembre 2026, chantier « primitives longues », étape 2). Avant, une instruction par blocs (`MemCopy`, `MemFill`, `MemCmp`, `StrLen`, `MemFind`, `MemHash`) et une op `Sys` comptaient pour une seule instruction, quelle que soit la taille traitée : copier 4 Mo coûtait 9 µs virtuelles, et un processus qui ne faisait que de grosses copies n'était presque jamais préempté.
+  - `Vm::bill(octets, par)` ajoute `octets / par` **instructions de temps** au compteur `billed` : 64 octets par instruction (`BULK_BYTES_PER_INSTR`) pour les blocs, `FETCH` et les entrées des ops du système de fichiers et du réseau ; 8 (`CRYPTO_BYTES_PER_INSTR`) pour `CRYPTO`. Moins de 64 octets : rien.
+  - `timed()` (horloge virtuelle, budgets, limites et partage des conteneurs, file déterministe) compte `billed` ; la tranche en cours (`SetQuantum`) en est entamée (`resync`, puis `quantum_left` réduit, au moins 1) : le `TICK` arrive à l'instruction suivante si elle est épuisée. Rien pendant `CLOCK_HIDE`. Copié avec l'état d'un enfant cloné.
+  - Le **compte d'instructions ne change pas** : le JIT garde l'interpréteur pour oracle, et les bancs (instructions par unité) ne bougent pas. Déterministe : le coût dépend de la taille, pas de la durée réelle.
+  - `INSTR_COUNT` avec `l1 = 1` ajoute le travail facturé : le profileur (`instr-count`) mesure ainsi le temps, y compris le plus long appel d'une primitive. `(String new: 4000000) copy` : `Object>>shallowCopy` passe de 906 à 126 055.
+  - Restent comptées pour une instruction : les ops traitées par la VM elle-même (compilation Lisp, messages des VM enfants, image).
+
+  Trouvé en chemin :
+  - `88-vatquota` sous `STL_COMPILER=smalltalk` était au bord du tas de 16 Mo (14,4 Mo vivants avant la dernière section) ; le rythme changé l'a fait déborder. Cause de fond, antérieure : ce qu'un tour de vat arrêté par son budget d'allocation a alloué reste vivant après `v stop` (37 tableaux, 3 Mo, tenus par une pile de contexte : aucun objet ordinaire ne les désigne). Le test prend un budget de 1,5 Mo au lieu de 3 Mo ; la fuite reste à corriger.
+  - `81-wire-prims` échoue déjà sur `master` sous `STL_COMPILER=smalltalk` (tas plein), sans lien avec ce changement.
+  - 25 allocations de 400 Ko dans le tas de 16 Mo du harnais coûtent 1,28 milliard d'instructions, dont 73 % en collectes complètes, avec ou sans facturation (étape 5 du chantier).
+
+  Tests : `src/vm/tests.rs` (`bulk_instructions_bill_virtual_time_without_changing_the_instruction_count`, `billed_work_shortens_the_current_slice`, `clock_hide_also_hides_billed_work`), `tests/stl/72-billed.st` (50 copies de 400 Ko = plus de 3 ms ; un processus plus prioritaire en attente d'un Delay de 3 ms se réveille au milieu de 200 copies, et non après), aussi sous les variantes GC, JIT et compilateur Smalltalk.
+- **Bilan du chantier « primitives longues »** (décembre 2026, étapes 1 à 7). Avant, une primitive pouvait bloquer la VM des secondes : pas de préemption, pas de Delay, pas de compositeur. Plus long appel d'une seule primitive (instructions de la VM, CLI, tas de 64 Mo ; 100 instructions = 1 µs virtuelle) :
+
+  | Opération | Avant | Après |
+  |---|---|---|
+  | 2^100000 // 2^50000 | 1,88 G | 1,17 M |
+  | `3000 factorial printString` | 44 M | 0,88 M |
+  | `10000 factorial` (total) | 7,1 G | 2,24 G (plus long appel 0,45 M) |
+  | 16 Ko × 16 Ko (multiplication) | un appel | 0,51 M (Karatsuba) |
+  | `Smalltalk gc` | 68 M | 2,9 M (la remarque) |
+  | `Vat retainedBytesOf:` (harnais) | 83 M | 66 M (garde à 10 % du temps) |
+
+  1) mesure (profileur, « Primitives les plus longues », [profileur](profileur.md)) ; 2) travail des instructions par blocs et des ops `Sys` facturé au temps virtuel ; 3-4) grands entiers ([smalltalk](smalltalk.md), `docs/numbers.md`) ; 5-6) collecte complète par tranches et autres parcours du tas ([gc](gc.md)) ; 7) test du bureau réel `the_desktop_stays_responsive_during_long_primitives` (`tests/tui.rs`) : pendant un calcul de collectes, divisions et écritures de grands entiers, un second Workspace aboutit et un Delay de 10 ms réveille son processus en moins de 100 ms (sur `master` : l'évaluation n'aboutit pas en 8 s), guide `docs/applications.md`.
+
+  Reste d'un bloc :
+  - les collectes complètes de l'allocateur quand la place manque (`gc-check-slow-run!` : 25 allocations de 400 Ko dans le tas de 16 Mo du harnais coûtent 1,28 G instructions) ;
+  - la remarque du GC incrémental ;
+  - la mesure mémoire des vats ;
+  - le compactage (`Smalltalk compact`, image, clonage d'un monde) ;
+  - les changements de forme.
+
+  Défauts antérieurs trouvés en chemin : un tour de vat arrêté par son budget d'allocation laisse ses allocations vivantes (tenues par une pile de contextes) ; `81-wire-prims` déborde du tas sous `STL_COMPILER=smalltalk` (déjà sur `master`).

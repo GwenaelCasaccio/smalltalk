@@ -936,6 +936,8 @@
                          (else (set! big 1))))
                  (set! i (+ i 1)))
                (cond ((not ok) (prim-return! argc st-nil))
+                     ; au-delà de lg-read-max caractères : le repli divise pour régner
+                     ((and big (> len lg-read-max)) 0)
                      (big (let ((r (lg-read (arg! argc 1) base))) (if r (prim-return! argc r) 0)))
                      (else (prim-return! argc (st-int (if neg (- 0 v) v))))))
              0)))
@@ -946,7 +948,8 @@
                ((int? rcv)
                 (gc-ensure! 128)
                 (prim-return! argc (int-string (int-val (arg! argc 0)) (int-val b))))
-               ((large? rcv) (prim-return! argc (lg-print-string rcv (int-val b))))
+               ; au-delà de lg-print-max octets : le repli divise pour régner (appels bornés)
+               ((and (large? rcv) (<= (oop-size rcv) lg-print-max)) (prim-return! argc (lg-print-string rcv (int-val b))))
                (else 0))))
       ((= n 224)
        ; Array>>primBSearch: key count: n inner: bool (B-arbres, 89-dbtree.st) :

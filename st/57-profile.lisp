@@ -30,7 +30,8 @@
 (define run-level 0)
 (define run-outer 0)
 
-(define (instr-count) (sys 74 0 0 0 0))
+; instructions exécutées plus le travail facturé (instructions par blocs, ops Sys : `Vm::bill`)
+(define (instr-count) (sys 74 0 1 0 0))
 
 ;  Comptes exacts (prof-counting) : chaque activation (activate!, stjit-activate!), méthode rapide
 ; et primitive réussie compte un arc (méthode appelante, ligne de l'envoi, méthode appelée) dans
@@ -43,6 +44,9 @@
 (define prof-nedges 0)
 (define prof-excl 0)
 (define prof-ovh 0)
+; par arc, le coût maximal d'un seul appel d'une primitive (instructions, collectes déclenchées
+; comprises : c'est le temps pendant lequel rien d'autre n'a tourné dans la VM)
+(define prof-emax 0)
 ; octets alloués : à la fin du dernier échantillon, et attribués aux échantillons au total
 (define prof-last-alloc 0)
 (define prof-total-alloc 0)
@@ -62,6 +66,7 @@
           (let ((e prof-nedges))
             (vec-push! prof-ev ck) (vec-push! prof-ev line) (vec-push! prof-ev mk)
             (vec-push! prof-ev 0) (vec-push! prof-ev 0) (vec-push! prof-ev 0)
+            (vec-push! prof-emax 0)
             (set! prof-nedges (+ e 1))
             (hash-put! prof-edges h (+ e 1))
             e)))))
@@ -92,6 +97,8 @@
                 (if r
                     (begin
                       (pe-add! e 3 1)
+                      (let ((d (- (- (- t2 t1) (- prof-total s0)) (- prof-ovh o0))))
+                        (if (> d (vec-get prof-emax e)) (vec-set! prof-emax e d)))
                       ; sans les échantillons pris dedans (run! imbriqué), le profileur, les collectes
                       (pe-add! e 4 (max 0 (- (- (- (- t2 t1) (- prof-total s0)) (- prof-ovh o0)) (- prof-gc-total g0))))
                       (pe-add! e 5 (max 0 (- (- (alloc-total) a1) (- prof-total-alloc sa0))))))
@@ -265,6 +272,8 @@
   (set! prof-period (max 100 period))
   (if (= prof-ev 0) (set! prof-ev (vec-new)))
   (set-vec-len! prof-ev 0)
+  (if (= prof-emax 0) (set! prof-emax (vec-new)))
+  (set-vec-len! prof-emax 0)
   (set! prof-nedges 0)
   (set! prof-edges (hash-new 0))
   (set! prof-excl 0)
@@ -291,15 +300,20 @@
   (set! prof-counting 0)
   (st-retune!))
 
-; prim 269 : #(objets nœuds échantillons total période arcs instructions-du-profileur), nœuds =
-; 6 entiers par nœud [clé ligne parent instructions octets 0], arcs = 6 entiers par arc [appelant
-; ligne appelé nombre instructions octets]
+; prim 269 : #(objets nœuds échantillons total période arcs instructions-du-profileur maxima),
+; nœuds = 6 entiers par nœud [clé ligne parent instructions octets 0], arcs = 6 entiers par arc
+; [appelant ligne appelé nombre instructions octets], maxima = un entier par arc (coût du plus long
+; appel d'une primitive, 0 pour une activation)
 (define (prof-data-array)
-  (gc-ensure! (+ 512 (* 8 (+ prof-nobjs (* 6 prof-nnodes) (* 6 prof-nedges)))))
-  (let ((r (array-new 7)) (objs (array-new prof-nobjs)) (nodes (array-new (* 6 prof-nnodes)))
-        (edges (array-new (* 6 prof-nedges))) (i 0))
+  (gc-ensure! (+ 512 (* 8 (+ prof-nobjs (* 6 prof-nnodes) (* 7 prof-nedges)))))
+  (let ((r (array-new 8)) (objs (array-new prof-nobjs)) (nodes (array-new (* 6 prof-nnodes)))
+        (edges (array-new (* 6 prof-nedges))) (maxes (array-new prof-nedges)) (i 0))
     (while (< i (* 6 prof-nedges))
       (ctx-at-put! edges i (st-int (vec-get prof-ev i)))
+      (set! i (+ i 1)))
+    (set! i 0)
+    (while (< i prof-nedges)
+      (ctx-at-put! maxes i (st-int (vec-get prof-emax i)))
       (set! i (+ i 1)))
     (set! i 0)
     (copy-elements! objs 0 prof-objs 0 prof-nobjs)
@@ -319,6 +333,7 @@
     (oop-at-put! r 4 (st-int prof-period))
     (oop-at-put! r 5 edges)
     (oop-at-put! r 6 (st-int prof-ovh))
+    (oop-at-put! r 7 maxes)
     r))
 
 (define (run-prim9! n argc)
