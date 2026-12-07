@@ -279,6 +279,12 @@ impl State {
             structs: self.info.structs.clone(),
             first_cell: self.next_cell,
             cell_limit: self.cell_limit,
+            // macros des sources déjà là (pas l'unité elle-même)
+            macros: self.info.files[..file as usize]
+                .iter()
+                .enumerate()
+                .flat_map(|(i, f)| super::macros::definitions_in(&f.text, i as u32))
+                .collect(),
         };
         let mut program = analyze_unit(&forms, &env).map_err(|e| self.message(&e))?;
         opt::optimize_unit(&mut program);

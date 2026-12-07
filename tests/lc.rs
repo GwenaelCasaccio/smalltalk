@@ -184,6 +184,30 @@ fn programs() -> Vec<(String, Vec<(String, String)>)> {
         "(define (f) (declare (a b)))",
         "(define (f declare) 1)",
         "(declare (a b)) (+ 1 nope)",
+        // macros : forme, motif, modèle, appel qui ne correspond pas, profondeur, noms
+        "(define-syntax m)",
+        "(define-syntax (m) 1 2)",
+        "(define-syntax (1 a) a)",
+        "(define-syntax () 1)",
+        "(+ 1 2) (define-syntax (m a) a)",
+        "(define-syntax (m ... a) a)",
+        "(define-syntax (m a ... b) a)",
+        "(define-syntax (m (a ...) ...) a)",
+        "(define-syntax (m a a) a)",
+        "(define-syntax (m 1) 1)",
+        "(define-syntax (m a ...) (a))",
+        "(define-syntax (m a) (a ...))",
+        "(define-syntax (m a) ...)",
+        "(define-syntax (m a b) a)\n(m 1)",
+        "(define-syntax (m (a b)) a)\n(m 1)",
+        "(define-syntax (m (a b)) a)\n(m (1 2 3))",
+        "(define-syntax (m a) (m a))\n(m 1)",
+        "(define (m) 1)\n(define-syntax (m) 1)",
+        "(define-syntax (m) 1)\n(define m 2)",
+        "(define-syntax (if a) a)",
+        "(define (f) (define-syntax (m) 1))",
+        "(define-syntax (m x) (+ x nope))\n(define (f) (m 1))",
+        "(define-syntax (m) 1)\n(print m)",
     ];
     for (i, e) in errors.iter().enumerate() {
         v.push((format!("erreur {i}: {e}"), vec![("e.lisp".into(), e.to_string())]));
@@ -205,6 +229,9 @@ fn programs() -> Vec<(String, Vec<(String, String)>)> {
         "(define (sq x) (* x x)) (define (f y) (sq (+ y 1))) (define n 0) (define (tick) (set! n (+ n 1)) n) (define (sub a b) (- a b)) (define (g) (sub (tick) (tick))) (define (pair a b) (+ (* a 10) b)) (define (h x) (pair x (begin (set! x 5) x))) (define gl 1) (define (bump) (set! gl 7) 0) (define (hh a) (+ (bump) a)) (define (i) (hh gl)) (define (acc a) (let ((t (* a 2))) (set! a (+ a t)) a)) (define (j) (let ((s 0) (i 0)) (while (< i 4) (set! s (+ s (acc i))) (set! i (+ i 1))) s))",
         "(define (r n) (if (= n 0) 0 (r (- n 1)))) (define (q n) (return n)) (define (a1 n) (b1 n)) (define (b1 n) (if n (a1 (- n 1)) 0)) (define (big x) (+ x 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30 31 32 33 34 35 36 37 38 39)) (define (seven a b c d e f g) (+ a b c d e f g)) (define (u) (+ (r 3) (q 1) (a1 2) (big 1) (seven 1 2 3 4 5 6 7)))",
         "(declare) (declare (gc-safe-point f g) (oop-result h)) (define (f) 1) (declare (x))",
+        // macros : utilisée avant sa définition, variables répétées (aucune, plusieurs), motifs
+        // imbriqués, modèle qui se développe en macro, introduit un local, position de l'appel
+        "(define (f x) (my-when (> x 1) (print x) (* x 2)) (my-when x))\n(define-syntax (my-when c body ...) (if c (begin body ...) 0))\n(define-syntax (rep-times (i n) body ...) (let ((i 0)) (while (< i n) body ... (set! i (+ i 1)))))\n(define-syntax (twice (a) b) (begin (my-when a b) (my-when a b)))\n(define-syntax (swap! a b) (let ((tmp a)) (set! a b) (set! b tmp)))\n(define (g) (let ((s 0) (p 1) (q 2)) (rep-times (k 4) (set! s (+ s k))) (twice (s) (print \"x\")) (swap! p q) (+ s p)))\n(rep-times (j 2) (print j))",
         "(define (inner x) (* x 3)) (define (mid x) (inner (+ x 1))) (define (outer x) (mid (mid x))) (define k 4) (define (uses-k) (+ k (mid k))) (define (wr) (set! k 5))",
     ];
     for (i, e) in ok.iter().enumerate() {
@@ -528,6 +555,16 @@ fn units_compile_like_the_rust_service() {
         ("driver.lisp", 9, "(define (two-b x) (* 3 x))"),
         // une fonction du prélude très inlinée (vec-get) : dépendants partout, compilateur compris
         ("v1", 1, "(define (vec-get v i) (aref (vec-data v) i))"),
+        // macros : définie par une unité, employée par une autre (retrouvée dans les sources),
+        // redéfinie, nom déjà pris
+        (
+            "m1",
+            1,
+            "(define-syntax (add3 a b c) (+ a (+ b c)))\n(define (m-use) (add3 1 2 3)) (m-use)",
+        ),
+        ("m2", 1, "(define (m-use2 x) (add3 x x x)) (m-use2 4)"),
+        ("m3", 1, "(define-syntax (add3 a b c) (* a (* b c)))\n(add3 2 3 4)"),
+        ("m4", 1, "(define-syntax (fact n) n)"),
         // réserve de globales épuisée
         (
             "g1",
@@ -549,7 +586,7 @@ fn units_compile_like_the_rust_service() {
     assert!(bad.is_empty(), "{out}");
     assert_eq!(out.lines().count(), units.len(), "{out}");
     // les erreurs attendues en sont vraiment
-    for name in ["e1", "e2", "e3", "e4", "g1"] {
+    for name in ["e1", "e2", "e3", "e4", "g1", "m4"] {
         assert!(
             out.lines()
                 .any(|l| l.starts_with(&format!("{name}: (")) && l.ends_with(" ok erreur")),

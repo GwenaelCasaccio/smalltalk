@@ -9,6 +9,7 @@ pub mod debugger;
 pub mod incremental;
 pub mod lexer;
 pub mod lint;
+pub mod macros;
 pub mod opt;
 pub mod reader;
 

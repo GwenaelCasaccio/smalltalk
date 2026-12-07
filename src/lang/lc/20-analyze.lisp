@@ -108,7 +108,7 @@
 (define lc-memop-sym-v 0)
 (define lc-reserved 0)
 
-(define lc-reserved-text "define set! if cond else while begin let and or not return load store aref aset! print putchar readkey frame-pointer flush termsize sti cli raise set-handler set-irq-key set-quantum clock idle idle-quiet input-ready sys mem-copy! mem-fill! mem-cmp str-len mem-find mem-hash +? -? *? atomic-cas atomic-cas! atomic-swap! atomic-add! atomic-and! atomic-or! atomic-xor! f+ f- f* f/ fneg f< f<= f= int->float float->int fmath fbin float->text text->float assert trap call sizeof offset heap-base heap-end globals-end spare-base spare-end struct declare + - * / mod = != < <= > >= & | ^ << >> >>>")
+(define lc-reserved-text "define set! if cond else while begin let and or not return load store aref aset! print putchar readkey frame-pointer flush termsize sti cli raise set-handler set-irq-key set-quantum clock idle idle-quiet input-ready sys mem-copy! mem-fill! mem-cmp str-len mem-find mem-hash +? -? *? atomic-cas atomic-cas! atomic-swap! atomic-add! atomic-and! atomic-or! atomic-xor! f+ f- f* f/ fneg f< f<= f= int->float float->int fmath fbin float->text text->float assert trap call sizeof offset heap-base heap-end globals-end spare-base spare-end struct declare define-syntax + - * / mod = != < <= > >= & | ^ << >> >>>")
 
 (define (lc-tables-init!)
   (if (= lc-tables 0)
@@ -168,6 +168,9 @@
 
 (define (lc-analyzer-init!)
   (lc-tables-init!)
+  (set! lc-macros (hash-new 1))
+  (set! lc-extern-macros (hash-new 1))
+  (set! lc-expanding 0)
   (set! lc-fn-names (vec-new))
   (set! lc-fn-arity (vec-new))
   (set! lc-fn-exts (vec-new))
@@ -237,7 +240,7 @@
 ; --- noms
 (define (lc-claim name sx)
   (cond ((lc-reserved? name) (lc-err-at! (lc-m "`" name "` is reserved") sx) 0)
-        ((or (hash-has lc-fn-ix name) (hash-has lc-globals name) (hash-has lc-accessors name))
+        ((or (hash-has lc-fn-ix name) (hash-has lc-globals name) (hash-has lc-accessors name) (hash-has lc-macros name))
          (lc-err-at! (lc-m "`" name "` is already defined") sx) 0)
         (else 1)))
 
@@ -256,7 +259,7 @@
 ; environnement d'une unité (comme UnitEnv) : fonctions déjà présentes (noms, arités, entrées),
 ; globales (noms, cellules ; dans l'ordre : la dernière d'un nom l'emporte), structures (lc-sdef),
 ; première cellule des nouvelles globales et limite (exclue)
-(struct lc-env fn-names fn-arity fn-entry g-names g-cells structs first-cell cell-limit)
+(struct lc-env fn-names fn-arity fn-entry g-names g-cells structs first-cell cell-limit macros)
 
 (define (lc-install-struct! sd)
   (let ((i 0) (fl 0) (get 0) (set 0) (acc 0))
@@ -280,7 +283,7 @@
     (hash-put! lc-structs (lc-sdef-name sd) sd)))
 
 (define (lc-install-env! env)
-  (let ((i 0))
+  (let ((i 0) (m 0))
     (while (< i (vec-len (lc-env-structs env)))
       (lc-install-struct! (vec-get (lc-env-structs env) i))
       (set! i (+ i 1)))
@@ -294,6 +297,14 @@
     (set! i 0)
     (while (< i (vec-len (lc-env-g-names env)))
       (hash-put! lc-globals (vec-get (lc-env-g-names env) i) (vec-get (lc-env-g-cells env) i))
+      (set! i (+ i 1)))
+    ; macros du programme (formes define-syntax de ses sources) : redéfinissables par l'unité
+    (set! i 0)
+    (while (< i (vec-len (lc-env-macros env)))
+      (set! m (lc-mac-parse (vec-get (lc-env-macros env) i)))
+      (if m
+          (begin (hash-put! lc-extern-macros (lc-mac-name m) 1) (hash-put! lc-macros (lc-mac-name m) m))
+          (set! lc-err 0))
       (set! i (+ i 1)))
     (set! lc-next-global (lc-env-first-cell env))
     (set! lc-global-base (lc-env-first-cell env))
@@ -423,11 +434,211 @@
                                      (vec-push! items (lc-item-new 2 cell form)))))))))))
             ((and l (> (vec-len l) 0) (lc-is (vec-get l 0) "struct")) (lc-declare-struct form))
             ((and l (> (vec-len l) 0) (lc-is (vec-get l 0) "declare")) (lc-declaration form))
+            ((and l (> (vec-len l) 0) (lc-is (vec-get l 0) "define-syntax")) (lc-define-syntax form))
             (else (vec-push! items (lc-item-new 3 0 form))))
       (set! i (+ i 1)))
     items))
 
 (define (lc-next-multiple x a) (* (/ (+ x (- a 1)) a) a))
+
+; --- macros par motifs (comme src/lang/macros.rs : mêmes développements, mêmes erreurs)
+; (define-syntax (nom motif…) modèle) ; motif : noms, listes, `nom ...` en dernier d'une liste
+(struct lc-mac name pattern template)
+; liaison d'une variable de motif : kind 1 une expression (val : lc-sx), 2 plusieurs (val : vecteur)
+(struct lc-bnd kind val)
+(define lc-macros 0)
+(define lc-extern-macros 0)
+(define lc-expanding 0)
+(define lc-mac-max-depth 64)
+
+(define (lc-ellipsis? sx) (lc-is sx "..."))
+
+; variables du motif items[from..] (many : nom → 1 si suivi de ...) ; 0 si erreur
+(define (lc-mac-pattern-vars items from many)
+  (let ((i from) (p 0) (k 0) (last 0))
+    (while (< i (vec-len items))
+      (set! p (vec-get items i))
+      (set! k (lc-sx-kind p))
+      (cond ((lc-ellipsis? p)
+             (if (or (not (and (> i from) (lc-sym (vec-get items (- i 1))) (not (lc-ellipsis? (vec-get items (- i 1))))))
+                     (!= (+ i 1) (vec-len items)))
+                 (return (lc-err-at! "misplaced `...` in macro pattern" p)))
+             (hash-put! many last 1))
+            ((= k lc-k-sym)
+             (if (hash-has many (lc-sx-text p))
+                 (return (lc-err-at! (lc-m "duplicate pattern variable `" (lc-sx-text p) "`") p)))
+             (hash-put! many (lc-sx-text p) 0)
+             (set! last (lc-sx-text p)))
+            ((= k lc-k-list) (if (= (lc-mac-pattern-vars (lc-sx-items p) 0 many) 0) (return 0)))
+            (else (return (lc-err-at! "macro patterns contain only names and lists" p))))
+      (set! i (+ i 1)))
+    1))
+
+(define (lc-mac-many? sx many)
+  (and (lc-sym sx) (hash-has many (lc-sx-text sx)) (= (hash-get many (lc-sx-text sx)) 1)))
+
+; modèle : `nom ...` seulement pour une variable répétée, toujours ainsi ; 0 si erreur
+(define (lc-mac-check-template t many)
+  (let ((items 0) (i 0) (x 0))
+    (if (!= (lc-sx-kind t) lc-k-list)
+        (begin
+          (if (lc-ellipsis? t) (return (lc-err-at! "misplaced `...` in macro template" t)))
+          (if (lc-mac-many? t many) (return (lc-err-at! (lc-m "`" (lc-sx-text t) "` must be followed by `...`") t)))
+          (return 1)))
+    (set! items (lc-sx-items t))
+    (while (< i (vec-len items))
+      (set! x (vec-get items i))
+      (if (and (lc-mac-many? x many) (< (+ i 1) (vec-len items)) (lc-ellipsis? (vec-get items (+ i 1))))
+          (set! i (+ i 2))
+          (begin
+            (if (= (lc-mac-check-template x many) 0) (return 0))
+            (set! i (+ i 1)))))
+    1))
+
+; (define-syntax (nom motif…) modèle) → lc-mac, ou 0 (lc-err)
+(define (lc-mac-parse form)
+  (let ((l (lc-list form)) (sig 0) (shape "`define-syntax` expects (name pattern...) and a template") (m 0) (many 0) (pat 0) (i 1))
+    (if (!= (vec-len l) 3) (return (lc-err-at! shape form)))
+    (set! sig (lc-list (vec-get l 1)))
+    (if (or (= sig 0) (= (vec-len sig) 0) (= (lc-sym (vec-get sig 0)) 0)) (return (lc-err-at! shape form)))
+    (if (!= (lc-sx-col form) 1) (return (lc-err-at! "`define-syntax` must start a line" form)))
+    (set! many (hash-new 1))
+    (if (= (lc-mac-pattern-vars sig 1 many) 0) (return 0))
+    (if (= (lc-mac-check-template (vec-get l 2) many) 0) (return 0))
+    (set! pat (vec-new))
+    (while (< i (vec-len sig)) (vec-push! pat (vec-get sig i)) (set! i (+ i 1)))
+    (set! m (xmalloc (sizeof lc-mac)))
+    (set-lc-mac-name! m (lc-sym (vec-get sig 0)))
+    (set-lc-mac-pattern! m pat)
+    (set-lc-mac-template! m (vec-get l 2))
+    m))
+
+; définition au niveau principal (une unité peut redéfinir une macro du programme)
+(define (lc-define-syntax form)
+  (let ((m (lc-mac-parse form)))
+    (if (and m (or (hash-has lc-extern-macros (lc-mac-name m))
+                   (lc-claim (lc-mac-name m) (vec-get (lc-list (vec-get (lc-list form) 1)) 0))))
+        (hash-put! lc-macros (lc-mac-name m) m))
+    0))
+
+(define (lc-bnd-new kind val)
+  (let ((b (xmalloc (sizeof lc-bnd)))) (set-lc-bnd-kind! b kind) (set-lc-bnd-val! b val) b))
+
+; motif pat contre args[af..] : 1 si l'appel correspond (liaisons dans b)
+(define (lc-mac-bind pat args af b)
+  (let ((i 0) (n (vec-len pat)) (na (- (vec-len args) af)) (p 0) (a 0) (rest 0) (j 0))
+    (while (< i n)
+      (set! p (vec-get pat i))
+      (if (and (< (+ i 1) n) (lc-ellipsis? (vec-get pat (+ i 1))))
+          (begin
+            (set! rest (vec-new))
+            (set! j i)
+            (while (< j na) (vec-push! rest (vec-get args (+ af j))) (set! j (+ j 1)))
+            (hash-put! b (lc-sx-text p) (lc-bnd-new 2 rest))
+            (return (>= na i))))
+      (if (>= i na) (return 0))
+      (set! a (vec-get args (+ af i)))
+      (cond ((= (lc-sx-kind p) lc-k-sym) (hash-put! b (lc-sx-text p) (lc-bnd-new 1 a)))
+            ((= (lc-sx-kind p) lc-k-list)
+             (if (or (!= (lc-sx-kind a) lc-k-list) (= (lc-mac-bind (lc-sx-items p) (lc-sx-items a) 0 b) 0)) (return 0)))
+            (else (return 0)))
+      (set! i (+ i 1)))
+    (= na n)))
+
+; copie de sx (éléments items) à la position de at
+(define (lc-sx-at sx items at)
+  (let ((s (xmalloc (sizeof lc-sx))))
+    (set-lc-sx-kind! s (lc-sx-kind sx))
+    (set-lc-sx-val! s (lc-sx-val sx))
+    (set-lc-sx-text! s (lc-sx-text sx))
+    (set-lc-sx-len! s (lc-sx-len sx))
+    (set-lc-sx-items! s items)
+    (set-lc-sx-line! s (lc-sx-line at))
+    (set-lc-sx-col! s (lc-sx-col at))
+    (set-lc-sx-file! s (lc-sx-file at))
+    (set-lc-sx-eline! s (lc-sx-line at))
+    (set-lc-sx-ecol! s (lc-sx-col at))
+    s))
+
+(define (lc-mac-bound b sx)
+  (if (and (lc-sym sx) (hash-has b (lc-sx-text sx))) (hash-get b (lc-sx-text sx)) 0))
+
+(define (lc-mac-subst t b at)
+  (let ((x 0) (items 0) (out 0) (i 0) (j 0) (xs 0))
+    (cond ((lc-sym t)
+           (set! x (lc-mac-bound b t))
+           (if (and x (= (lc-bnd-kind x) 1)) (lc-bnd-val x) (lc-sx-at t 0 at)))
+          ((= (lc-sx-kind t) lc-k-list)
+           (set! items (lc-sx-items t))
+           (set! out (vec-new))
+           (while (< i (vec-len items))
+             (set! x (lc-mac-bound b (vec-get items i)))
+             (if (and x (= (lc-bnd-kind x) 2) (< (+ i 1) (vec-len items)) (lc-ellipsis? (vec-get items (+ i 1))))
+                 (begin
+                   (set! xs (lc-bnd-val x))
+                   (set! j 0)
+                   (while (< j (vec-len xs)) (vec-push! out (vec-get xs j)) (set! j (+ j 1)))
+                   (set! i (+ i 2)))
+                 (begin
+                   (vec-push! out (lc-mac-subst (vec-get items i) b at))
+                   (set! i (+ i 1)))))
+           (lc-sx-at t out at))
+          (else (lc-sx-at t 0 at)))))
+
+; (nom arguments…) : développé puis analysé
+(define (lc-expand-call name items span)
+  (let ((m (hash-get lc-macros name)) (b (hash-new 1)) (r 0))
+    (if (>= lc-expanding lc-mac-max-depth) (return (lc-err-at! (lc-m "expansion of `" name "` is too deep") span)))
+    (if (= (lc-mac-bind (lc-mac-pattern m) items 1 b) 0) (return (lc-err-at! (lc-m "`" name "` does not match its pattern") span)))
+    (set! lc-expanding (+ lc-expanding 1))
+    (set! r (lc-expr (lc-mac-subst (lc-mac-template m) b span)))
+    (set! lc-expanding (- lc-expanding 1))
+    r))
+
+; fin (exclue) de la forme qui commence à text[start] (parenthèse ouvrante) : chaînes,
+; commentaires, caractères sautés ; 0 si elle ne finit pas
+(define (lc-form-end text start len)
+  (let ((depth 0) (i start) (c 0))
+    (while (< i len)
+      (set! c (load u8 (+ text i)))
+      (cond ((= c 40) (set! depth (+ depth 1)))
+            ((= c 41) (set! depth (- depth 1)) (if (= depth 0) (return (+ i 1))))
+            ((= c 34)
+             (set! i (+ i 1))
+             (while (and (< i len) (!= (load u8 (+ text i)) 34))
+               (if (= (load u8 (+ text i)) 92) (set! i (+ i 1)))
+               (set! i (+ i 1))))
+            ((= c 59) (while (and (< i len) (!= (load u8 (+ text i)) 10)) (set! i (+ i 1))))
+            ((and (= c 35) (< (+ i 1) len) (= (load u8 (+ text i 1)) 92)) (set! i (+ i 2))))
+      (set! i (+ i 1)))
+    0))
+
+(define (lc-ascii-space? c) (or (= c 32) (= c 9) (= c 10) (= c 12) (= c 13)))
+
+; formes define-syntax du texte (rang file) qui commencent une ligne, ajoutées à out (comme
+; macros::definitions_in) ; une forme illisible est ignorée
+(define (lc-macro-definitions! out text len file)
+  (let ((at 0) (k 0) (line 1) (counted 0) (end 0) (forms 0))
+    (while (< at len)
+      (set! k (mem-find (+ text at) (- len at) "(define-syntax" 14))
+      (if (< k 0)
+          (set! at len)
+          (begin
+            (set! at (+ at k))
+            (if (and (or (= at 0) (= (load u8 (+ text (- at 1))) 10))
+                     (< (+ at 14) len) (lc-ascii-space? (load u8 (+ text at 14))))
+                (begin
+                  (while (< counted at)
+                    (if (= (load u8 (+ text counted)) 10) (set! line (+ line 1)))
+                    (set! counted (+ counted 1)))
+                  (set! end (lc-form-end text at len))
+                  (if (> end 0)
+                      (begin
+                        (set! forms (lc-read (+ text at) (- end at) file line))
+                        (if (and forms (= (vec-len forms) 1)) (vec-push! out (vec-get forms 0)))
+                        (set! lc-err 0)))))
+            (set! at (+ at 1)))))
+    out))
 
 ; (declare (genre nom…)…) : pour les vérifications du compilateur Rust (lint) ; ici seulement la forme
 (define (lc-declaration form)
@@ -813,6 +1024,7 @@
      ((= (strcmp name "spare-end") 0) (if (lc-expect items 0 name span) (lc-n0 lc-x-spare-end) 0))
      ((= (strcmp name "struct") 0) (lc-err-at! "`struct` is only allowed at top level" span))
      ((= (strcmp name "declare") 0) (lc-err-at! "`declare` is only allowed at top level" span))
+     ((= (strcmp name "define-syntax") 0) (lc-err-at! "`define-syntax` is only allowed at top level" span))
      ((= (strcmp name "else") 0) (lc-err-at! "`else` outside of `cond`" span))
      ((or (= (strcmp name "+") 0) (= (strcmp name "*") 0) (= (strcmp name "&") 0) (= (strcmp name "|") 0)
           (= (strcmp name "^") 0) (= (strcmp name "-") 0))
@@ -847,6 +1059,7 @@
             (set! a (lc-expr (lc-arg items 1)))
             (lc-node lc-x-bin (lc-binop name) a (lc-expr (lc-arg items 2)) 0 0))
           0))
+     ((hash-has lc-macros name) (lc-expand-call name items span))
      (else (lc-call-by-name name items span)))))
 
 (define (lc-field-addr p off) (if (= off 0) p (lc-node lc-x-bin lc-op-add p (lc-int off) 0 0)))

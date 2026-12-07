@@ -1,6 +1,7 @@
 use std::collections::HashMap;
 
 use super::ast::*;
+use super::macros::{self, Macro};
 use super::reader::{Kind, Sexp};
 use super::{LangError, Span, opt};
 
@@ -80,6 +81,7 @@ const RESERVED: &[&str] = &[
     "spare-end",
     "struct",
     "declare",
+    "define-syntax",
     "+",
     "-",
     "*",
@@ -152,6 +154,11 @@ struct Analyzer {
     /// voulue, pas d'avertissement.
     rebinding: bool,
     declarations: Vec<Declaration>,
+    /// Macros (`define-syntax`), celles de l'environnement d'une unité (redéfinissables), profondeur
+    /// du développement en cours.
+    macros: HashMap<String, Macro>,
+    extern_macros: Vec<String>,
+    expanding: usize,
 }
 
 /// Environnement d'une unité compilée à l'exécution (voir `incremental`) : ce qui est déjà
@@ -165,6 +172,8 @@ pub struct UnitEnv {
     pub structs: Vec<StructDef>,
     pub first_cell: u64,
     pub cell_limit: u64,
+    /// Formes `define-syntax` du programme (`macros::definitions_in` sur ses sources).
+    pub macros: Vec<Sexp>,
 }
 
 fn loc(span: Span) -> Loc {
@@ -207,6 +216,9 @@ fn analyze_in(forms: &[Sexp], env: Option<&UnitEnv>) -> Result<Program, LangErro
         local_reads: Vec::new(),
         rebinding: false,
         declarations: Vec::new(),
+        macros: HashMap::new(),
+        extern_macros: Vec::new(),
+        expanding: 0,
     };
     if let Some(env) = env {
         for s in &env.structs {
@@ -220,6 +232,12 @@ fn analyze_in(forms: &[Sexp], env: Option<&UnitEnv>) -> Result<Program, LangErro
         }
         for (name, cell) in &env.globals {
             a.globals.insert(name.clone(), *cell);
+        }
+        for form in &env.macros {
+            if let Ok(m) = macros::parse(form) {
+                a.extern_macros.push(m.name.clone());
+                a.macros.insert(m.name.clone(), m);
+            }
         }
         a.next_global = env.first_cell;
         a.global_base = env.first_cell;
@@ -286,7 +304,11 @@ impl Analyzer {
         if RESERVED.contains(&name) {
             return Err(LangError::new(format!("`{name}` is reserved"), span));
         }
-        if self.func_ix.contains_key(name) || self.globals.contains_key(name) || self.accessors.contains_key(name) {
+        if self.func_ix.contains_key(name)
+            || self.globals.contains_key(name)
+            || self.accessors.contains_key(name)
+            || self.macros.contains_key(name)
+        {
             return Err(LangError::new(format!("`{name}` is already defined"), span));
         }
         Ok(())
@@ -374,6 +396,14 @@ impl Analyzer {
                 }
                 Some("struct") => self.declare_struct(form)?,
                 Some("declare") => self.declaration(form)?,
+                Some("define-syntax") => {
+                    let m = macros::parse(form)?;
+                    // une unité peut redéfinir une macro du programme
+                    if !self.extern_macros.contains(&m.name) {
+                        self.claim(&m.name, form.list().unwrap()[1].list().unwrap()[0].span)?;
+                    }
+                    self.macros.insert(m.name.clone(), m);
+                }
                 _ => items.push(Item::Expr(form)),
             }
         }
@@ -865,6 +895,7 @@ impl Analyzer {
             }
             "struct" => Err(LangError::new("`struct` is only allowed at top level", span)),
             "declare" => Err(LangError::new("`declare` is only allowed at top level", span)),
+            "define-syntax" => Err(LangError::new("`define-syntax` is only allowed at top level", span)),
             "else" => Err(LangError::new("`else` outside of `cond`", span)),
             "+" | "*" | "&" | "|" | "^" | "-" => {
                 let op = binop(name).unwrap();
@@ -895,6 +926,16 @@ impl Analyzer {
             _ if binop(name).is_some() => {
                 expect(args, 2, name, span)?;
                 Ok(Expr::Bin(binop(name).unwrap(), self.boxed(&args[0])?, self.boxed(&args[1])?))
+            }
+            _ if self.macros.contains_key(name) => {
+                if self.expanding >= macros::MAX_DEPTH {
+                    return Err(LangError::new(format!("expansion of `{name}` is too deep"), span));
+                }
+                let x = macros::expand(&self.macros[name], args, span)?;
+                self.expanding += 1;
+                let e = self.expr(&x);
+                self.expanding -= 1;
+                e
             }
             _ => self.call_by_name(name, args, span),
         }
