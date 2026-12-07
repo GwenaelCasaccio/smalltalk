@@ -24,7 +24,9 @@ Eval [
     (w1 introduce: c2 as: #coll) wait printNl.
     "messages envoyés tout de suite (relais pendant que la route se prépare), puis la route"
     (w1 root evaluate: '1 to: 10 do: [:i | (Vat named: #coll) add: i]. 0') wait printNl.
-    (VhHelper waitUntil: [(w1 root evaluate: '(Vat named: #coll) farRoute notNil') wait]) printNl.
+    "route prête et plus aucun message relayé en vol : avant, les envois suivent encore le relais
+     (ordre gardé) ; les réponses des messages relayés peuvent arriver après la route"
+    (VhHelper waitUntil: [(w1 root evaluate: '(Vat named: #coll) farRoute notNil and: [(Vat named: #coll) farInflightCount = 0]') wait]) printNl.
     before := w1 vatConnection relayedCount.
     (w1 root evaluate: '11 to: 20 do: [:i | (Vat named: #coll) add: i]. (Vat named: #coll) size') wait printNl.
     "plus rien par le parent, et l'ordre est gardé"
