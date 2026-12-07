@@ -471,6 +471,7 @@
 
 ; catégorie lue dans le corps de la classe en cours (`<category: '…'>`), 0 sinon
 (define pc-category 0)
+(define s-composite (intern "Composite"))
 ; corps d'une classe après `[` ; `cname` = nom de la classe (pour `Foo class >> sel`)
 (define (parse-class-body cname)
   (let ((items (rvec-new)))
@@ -599,6 +600,9 @@
            (if (= tok-kind t-lbrack)
                (let ((it (parse-top-header e)))
                  (if (and parse-keep-source (= (node-kind it) n-eval)) (set-node-g! it (source-slice start prev-end)))
+                 ; définition d'un composite : son texte, que le chargeur passe à Composite (83-composite.st)
+                 (if (and (= (node-kind it) n-class) (= (node-d it) 0) (= (node-a it) s-composite))
+                     (set-node-g! it (source-slice start prev-end)))
                  (vec-push! items it))
                (let ((it (mk n-doit e 0 0)))
                  (if parse-keep-source (set-node-g! it (source-slice start prev-end)))

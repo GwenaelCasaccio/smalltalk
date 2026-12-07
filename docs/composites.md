@@ -124,4 +124,24 @@ a realClass.                              "Badge[look=Loud,count=Counted], class
 
 L'instance garde son identité (`becomeForward:`) et son hachage ; ses champs sont recopiés par nom, et `migrateFrom:` du nouveau composant est appelé s'il existe. Une classe cachée est créée par combinaison, puis réutilisée ; elle reçoit les méthodes ajoutées ensuite au composite. Remettre le composant d'origine rend l'instance à la classe du composite.
 
+## Syntaxe
+
+```smalltalk
+Composite subclass: Basket [
+  | label |
+  <slot: #store is: #Store>
+  <slot: #walk is: #Walk>
+  <resolve: #describe with: #walk>
+  <alias: #storeDescription for: #describe from: #store>
+  <category: 'Exemples'>
+  Basket class >> labelled: s [ ^self new setLabel: s ]
+  setLabel: s [ label := s ]
+  total [ ^walk inject: 0 into: [:a :b | a + b] ]
+]
+```
+
+Les deux chargeurs (et le Browser) montent ou remontent le composite ; recharger la définition retire les méthodes et emplacements qu'elle n'a plus. `definitionString` et `fileOutString` rendent ce texte. Le Browser montre la provenance des méthodes aplaties (`size  <- store`).
+
+Pour les types, `local` a le type du composant, et un nom d'emplacement celui de son composant.
+
 *Guide en cours de rédaction : il suit les étapes du chantier.*
