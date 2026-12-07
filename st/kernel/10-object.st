@@ -15,6 +15,9 @@ Object extend [
   hash [ ^self identityHash ]
   identityHash [ <primitive: 97> ^0 ]
   class [ <primitive: 21> ]
+  "vraie classe, même si class est redéfinie (variante cachée d'un composite, mock) : ce que
+   lisent les miroirs et les sérialiseurs"
+  basicClass [ <primitive: 21> ]
   yourself [ ^self ]
   isNil [ ^false ]
   notNil [ ^true ]

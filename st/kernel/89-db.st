@@ -343,6 +343,8 @@ Object subclass: DbClassInfo [
     (liveClass notNil and: [liveIvars == (liveClass instVarAt: 7)]) ifTrue: [^liveClass].
     c := Smalltalk at: className asSymbol ifAbsent: [nil].
     (c notNil and: [c isClass]) ifFalse: [c := DbClassInfo classFormerlyNamed: className].
+    "variante cachée d'un composite (Nom[emplacement=Composant,…]) : recréée au besoin"
+    c isNil ifTrue: [c := (Smalltalk at: #Composite ifAbsent: [nil]) ifNotNil: [:k | k variantNamed: className]].
     c isNil ifTrue: [^nil].
     c dbFormat = format ifFalse: [^DbError signal: 'db: format of ' , className , ' changed'].
     self bindTo: c.
@@ -476,7 +478,7 @@ Object subclass: DbCodec [
   "forme de la classe de anObject (une entrée de cache : la dernière classe encodée)"
   infoOf: anObject [
     | cls |
-    cls := anObject class.
+    cls := anObject basicClass.
     (cls == lastClass and: [lastInfo matches: cls]) ifTrue: [^lastInfo].
     lastInfo := schema infoFor: cls.
     lastClass := cls.

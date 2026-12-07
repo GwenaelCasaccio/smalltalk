@@ -1,0 +1,23 @@
+--- basicClass
+(true false true true true )
+(true ('look.text' 'count.n' ) )
+--- composant modifié : composites remontés
+('<hi>' true false )
+('YO!YO!' false true )
+(0 -1 -1 ('look.text' 'count.n' 'count.total' ) false )
+(false false )
+CompositeError : Tag : conflict: #n is provided by look, count (Plain>>n not changed)
+(false 0 '<hi>' )
+Plain>>render
+CompositeError : Tag : look : local #nope is not defined by Plain (Plain>>render not changed)
+(false 'hi?' )
+--- base objet
+('hi?' 'YO!' '[box]' )
+(#Tag #Tag[look=Loud,count=Counted] #Tag[look=Boxed,count=Counted] )
+(2 true true 'box' )
+(true false )
+(Tag nil nil nil nil )
+--- registre
+(true true 'yo?' 'yo' )
+DataError : cannot encode: Tag[look=Boxed,count=Counted] has no field look.text
+DataError : class Tag[look=Loud,count=Counted] is a hidden variant (register Tag)

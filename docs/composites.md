@@ -144,4 +144,16 @@ Les deux chargeurs (et le Browser) montent ou remontent le composite ; recharger
 
 Pour les types, `local` a le type du composant, et un nom d'emplacement celui de son composant.
 
+## Modifier un composant
+
+`compile:`, `removeSelector:` et `instanceVariableNames:` sur un composant remontent tous les composites qui l'utilisent, variantes comprises. Si l'un d'eux refuse le changement (conflit, envoi local inconnu), la méthode n'est pas changée et une `CompositeError` le signale.
+
+## Persistance et échanges
+
+- `anObject basicClass` rend la vraie classe (la variante cachée), là où `class` rend le composite visible.
+- Base objet : les instances des variantes s'enregistrent et se relisent ; une variante absente du cache est recréée d'après son nom.
+- Registre de données : enregistrer le composite visible. Une instance d'une variante s'encode par noms de champs et se décode en instance du composite visible.
+- Empreintes (`shapeHash`, `behaviorHash`) : celles d'une classe ordinaire. Elles suivent les composants.
+- Vats légers : on y emploie les composites de l'hôte, mais on n'y monte pas de composite et on n'y change pas de composant.
+
 *Guide en cours de rédaction : il suit les étapes du chantier.*

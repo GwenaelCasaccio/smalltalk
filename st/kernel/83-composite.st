@@ -27,6 +27,40 @@ Object subclass: Component [
   Component class >> provides [ ^(self selectors reject: [:s | s == #initialize or: [s == #migrateFrom:]]) asArray ]
   "sélecteurs que self (le composite) doit comprendre"
   Component class >> requires [ ^#() ]
+  "--- un changement du composant remonte les composites qui l'utilisent (méthodes aplaties,
+   champs, empreintes) ; un composite que le changement rend incorrect le signale"
+  "tout ou rien : si un composite refuse le changement, l'ancienne méthode revient"
+  Component class >> primCompile: aString [
+    | r sel old |
+    sel := [(StParser parseMethod: aString) selector] on: Error do: [:e | nil].
+    old := sel isNil ifTrue: [nil] ifFalse: [self compiledMethodAt: sel ifAbsent: [nil]].
+    r := super primCompile: aString.
+    (r isKindOf: CompiledMethod) ifFalse: [^r].
+    [self remountComposites] on: CompositeError do: [:e |
+      old isNil ifTrue: [super primRemoveSelector: r selector] ifFalse: [self primInstall: old selector: r selector].
+      self remountComposites.
+      ^CompositeError new problems: e problems; signal: e messageText , ' (' , self name , '>>' , r selector , ' not changed)'].
+    ^r
+  ]
+  Component class >> primRemoveSelector: aSymbol [
+    | r |
+    r := super primRemoveSelector: aSymbol.
+    r == true ifTrue: [self remountComposites].
+    ^r
+  ]
+  Component class >> instanceVariableNames: aString [
+    super instanceVariableNames: aString.
+    self remountComposites
+  ]
+  Component class >> remountComposites [
+    | visibles variants |
+    self isComponentClass ifFalse: [^self].
+    visibles := OrderedCollection new. variants := OrderedCollection new.
+    Composite layouts keysAndValuesDo: [:cls :l |
+      (l uses: self) ifTrue: [l visible isNil ifTrue: [visibles add: cls] ifFalse: [variants add: cls]]].
+    visibles do: [:cls | cls remount: [:l | ] migrating: nil].
+    variants do: [:cls | cls layout remountVariant: cls]
+  ]
 ]
 
 "description d'un composite, et son montage (tout est vérifié avant que rien ne change)"
@@ -98,10 +132,11 @@ Object subclass: CompositeLayout [
     ^w contents
   ]
   "classe cachée de la combinaison où aSlot tient aComponent (créée au premier besoin)"
-  variantWith: aComponent at: aSlot for: visibleClass [
+  variantWith: aComponent at: aSlot for: visibleClass [ ^self variantWithSlots: {aSlot -> aComponent} for: visibleClass ]
+  variantWithSlots: assocs for: visibleClass [
     | l key cls p |
     l := self copyForRemount.
-    l setSlot: aSlot to: aComponent.
+    assocs do: [:a | l setSlot: a key to: a value].
     key := l variantKey.
     key = (visibleClass layout variantKey) ifTrue: [^visibleClass].
     ^visibleClass layout variants at: key ifAbsent: [
@@ -117,6 +152,21 @@ Object subclass: CompositeLayout [
   ]
   "la méthode class d'une variante est engendrée : elle compte comme aplatie"
   noteVariantClass [ origins at: #class put: {nil. nil. #class} ]
+  "variante remontée sur place (un de ses composants a changé)"
+  remountVariant: cls [
+    | l p vis |
+    vis := visible.
+    l := self copyForRemount.
+    l visible: vis.
+    p := l problemsFor: cls.
+    p isEmpty ifFalse: [^CompositeError new problems: p; signal: cls name , ' : ' , p first].
+    l installIn: cls replacing: self.
+    l compile: 'class [ ^' , vis name , ' ]' in: cls scope: l ownScope.
+    l noteVariantClass.
+    vis layout variants at: l variantKey put: cls
+  ]
+  "ce composant est-il dans un emplacement ?"
+  uses: aComponent [ ^slots anySatisfy: [:a | a value == aComponent] ]
 
   "--- remontage (remplacement, retrait) : copie de la description, règles comprises"
   copyForRemount [ ^self shallowCopy postCopyLayout ]
@@ -563,6 +613,30 @@ Object subclass: Composite [
     self selectorsAndMethodsDo: [:s :m | (aLayout isFlattened: s) ifFalse: [r add: m sourceString]].
     ^r
   ]
+  "classe d'un nom Nom[emplacement=Composant,…] (base objet) : la variante cachée, créée au
+   besoin ; nil si le nom n'a pas cette forme ou ne correspond à aucun composite"
+  Composite class >> variantNamed: aString [
+    | i vis key l assocs pairs |
+    (aString isString and: [aString notEmpty and: [aString last = $]]]) ifFalse: [^nil].
+    i := aString indexOf: $[.
+    i < 2 ifTrue: [^nil].
+    vis := Smalltalk at: (aString copyFrom: 1 to: i - 1) asSymbol ifAbsent: [nil].
+    ((vis isKindOf: Behavior) and: [vis isClass and: [(vis inheritsFrom: Composite) and: [vis isComposite and: [vis isVariant not]]]]) ifFalse: [^nil].
+    key := aString copyFrom: i + 1 to: aString size - 1.
+    l := vis layout.
+    key = l variantKey ifTrue: [^vis].
+    (l variants includesKey: key) ifTrue: [^l variants at: key].
+    pairs := (key splitOn: $,) asArray.
+    pairs size = l slots size ifFalse: [^nil].
+    assocs := OrderedCollection new.
+    pairs with: l slots do: [:p :a | | kv c |
+      kv := (p splitOn: $=) asArray.
+      (kv size = 2 and: [kv first = a key asString]) ifFalse: [^nil].
+      c := Smalltalk at: kv last asSymbol ifAbsent: [nil].
+      ((c isKindOf: Behavior) and: [(c respondsTo: #isComponentClass) and: [c isComponentClass]]) ifFalse: [^nil].
+      assocs add: a key -> c].
+    ^[l variantWithSlots: assocs for: vis] on: CompositeError do: [:e | e return: nil]
+  ]
   "composite visible d'une classe de composite (elle-même, ou celui d'une variante)"
   Composite class >> visibleComposite [ ^self layout visible ifNil: [self] ]
   Composite class >> isVariant [ ^self layout notNil and: [self layout visible notNil] ]
@@ -632,7 +706,7 @@ Object subclass: Composite [
   initialize [ self initializeComponents ]
   initializeComponents [ ]
   "classe réelle (une variante cachée redéfinit class pour rendre le composite visible)"
-  realClass [ <primitive: 21> ]
+  realClass [ ^self basicClass ]
   "composant de l'emplacement pour cette instance"
   componentAt: aSlot [ ^self realClass layout componentAt: aSlot asSymbol ]
   "cette instance seule passe à aComponent dans aSlot : elle devient instance d'une classe cachée

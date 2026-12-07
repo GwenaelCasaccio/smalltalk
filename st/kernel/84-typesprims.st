@@ -21,6 +21,7 @@ TypeDeclarations subclass: PrimitiveTypes [
   ]
   objects: env [
     env class: 'Object' sigs: #(
+      'basicClass -> any'
       'basicAt: Integer compareAndSwap: any with: any -> Boolean' 'basicAt: Integer fetchAdd: Integer -> Integer'
       'basicAt: Integer swap: any -> any' 'instVarAt: Integer compareAndSwap: any with: any -> Boolean'
       'instVarAt: Integer fetchAdd: Integer -> Integer' 'instVarAt: Integer swap: any -> any'
@@ -96,7 +97,6 @@ TypeDeclarations subclass: PrimitiveTypes [
   ]
   classes: env [
     env class: 'HeapWalker' sigs: #('primWalk: any limit: Integer -> Boolean').
-    env class: 'Composite' sigs: #('realClass -> Class').
     env class: 'Behavior' sigs: #('ownMethodAt: Symbol -> CompiledMethod | nil'
       'primAddInstVarNames: String mirror: StructureMirror -> self' 'primClassVariables: Array mirror: StructureMirror -> self'
       'primCompile: String mirror: StructureMirror -> CompiledMethod | Array'
