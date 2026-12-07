@@ -81,3 +81,33 @@ Eval [
   user closeInput; wait.
   user status printNl
 ]
+
+"mode écho borné : un programme bavard ne noie pas l'écran ; la suite reste dans le résultat"
+Eval [
+  | out r nl text |
+  nl := String with: (Character value: 10).
+  text := 'a' , nl , 'b' , nl , 'c' , nl , 'd' , nl , 'e' , nl.
+  Processor activeProcess environment at: #liveOutput put: true.
+  Job echoLines: 3.
+  out := Transcript capture: [r := run line: 'cat' stdin: text].
+  out withoutAnsi printNl.
+  (r output = text) printNl.
+  r hiddenSize printNl.
+  r isSilentResult printNl.
+  r shellString withoutAnsi printNl.
+  "limite atteinte pile à la fin d'un morceau : rien de plus à montrer, pas de note"
+  out := Transcript capture: [r := run line: 'cat' stdin: 'x' , nl , 'y' , nl , 'z' , nl].
+  out printNl.
+  r isSilentResult printNl.
+  "limite en octets (une sortie sans fin de ligne)"
+  Job echoLines: nil; echoBytes: 4.
+  out := Transcript capture: [r := run line: 'cat' stdin: 'abcdefgh'].
+  out withoutAnsi printNl.
+  r hiddenSize printNl.
+  "sans limite"
+  Job echoBytes: nil.
+  ((Transcript capture: [run line: 'cat' stdin: text]) = text) printNl.
+  Fs echoLines: 1000. Job echoBytes: 262144.
+  Fs echoLines printNl.
+  Processor activeProcess environment at: #liveOutput put: false
+]

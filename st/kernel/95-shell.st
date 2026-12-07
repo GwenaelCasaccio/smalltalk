@@ -415,8 +415,11 @@ Object subclass: Shell [
     first to: lines size do: [:i | s nextPutAll: (lines at: i); nextPut: (Character value: 10)].
     ^s contents
   ]
+  "sortie des programmes (run line:, run command:) au fil de l'eau : tail -f, builds longs ;
+   Fs echoing: false (dans ~/.strc par exemple) la capture en entier comme avant"
   Shell class >> startup [
     | rc |
+    Fs echoing: true.
     self loadHistory.
     rc := self homeFile: '.strc'.
     (rc notNil and: [(Fs exists: rc) and: [(Fs isDirectory: rc) not]]) ifTrue: [self load: rc]
@@ -443,6 +446,9 @@ Object subclass: Shell [
       'Pipes : valeur ==> message ==> message (ex. cat file: ''app.log'' ==> grep: ''error'' ==> count) ;'
       '  étapes : grep: grepFixed: where: each: sortBy: first: last: count text exec: writeTo: appendTo:'
       '    head: tail: wc sortLines (sortLines: #(#reverse #numeric #ignoreCase #unique))'
+      'Programmes : run line: ''make -j8'' montre la sortie au fil de l''eau (tail -f, builds ; Ctrl-C arrête,'
+      '  le ProcessResult garde la sortie) ; affichage arrêté après 1000 lignes (Fs echoLines: n, nil = sans limite) ;'
+      '  Fs echoing: false pour la capturer sans l''afficher'
       'Texte : wc file: · head file: (lines: n) · tail file: (lines: n) · sort file: (options: …) ; wc help…'
       'Fichiers : les noms affichés (ls, find, grep) sont des liens file:// que le terminal sait ouvrir'
       '  (ST_HYPERLINKS=0 pour les couper) ; open file: chemin ouvre avec l''application du système (xdg-open, open)'

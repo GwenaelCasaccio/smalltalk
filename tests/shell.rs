@@ -395,7 +395,9 @@ fn pipes_in_the_shell() {
 #[test]
 fn run_and_env_in_the_shell() {
     let out = fs_session("run line: 'echo salut'\nrun line: 'false'\nenv at: 'K' put: 'v'\nenv at: 'K'\n");
-    assert!(out.contains("=> salut\n"), "{out}");
+    // sortie montrée au fil de l'eau, pas répétée par une ligne de résultat
+    assert!(out.contains("run line: 'echo salut'\nsalut\n"), "{out}");
+    assert!(!out.contains("=> salut"), "{out}");
     assert!(out.contains("[exit 1]"), "{out}");
     assert!(out.contains("=> 'v'"), "{out}");
 }
@@ -457,6 +459,26 @@ fn ctrl_c_interrupts_a_running_evaluation() {
     keys.extend(typed("7 * 6\n"));
     let out = home_session(vm::fs::MemFs::new(), keys);
     assert!(out.contains("^C Interrupted") && out.contains("=> 42"), "{out:?}");
+}
+
+#[test]
+fn program_output_is_streamed_and_survives_ctrl_c() {
+    // `follow` (MemFs) écrit sa ligne puis tourne jusqu'au KILL, comme `tail -f` : la ligne est à
+    // l'écran avant Ctrl-C (tapé bien plus tard, en temps virtuel), qui arrête le programme et rend
+    // le prompt ; sans l'écho, la sortie capturée était perdue avec le programme
+    let now = typed("run line: 'follow ligne du journal'\n");
+    let mut later = vec![ctrl('c')];
+    later.extend(typed("6 * 7\n"));
+    later.push(ctrl('d'));
+    let out = strip_ansi(&shell_timed(now, vec![(4_500_000, later)], |_| {}));
+    assert!(
+        out.contains("'follow ligne du journal'\nligne du journal\n^C Interrupted"),
+        "{out:?}"
+    );
+    assert!(out.contains("^C Interrupted") && out.contains("=> 42"), "{out:?}");
+    // Fs echoing: false : capture en entier, montrée par la ligne de résultat
+    let out = fs_session("Fs echoing: false\nrun line: 'echo salut'\n");
+    assert!(out.contains("=> salut\n"), "{out}");
 }
 
 #[test]

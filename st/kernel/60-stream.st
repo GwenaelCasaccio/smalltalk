@@ -106,6 +106,8 @@ Stream subclass: TextCollector [
       ifFalse: [r nextPutAll: aString displayString]
   ]
   showCr: aString [ self show: aString. self nl ]
+  "envoie au terminal ce qui a été écrit (sans effet quand la sortie est redirigée)"
+  flush [ self redirect isNil ifTrue: [Terminal flush] ]
   display: x [ self show: x displayString ]
   displayNl: x [ self showCr: x displayString ]
   print: x [ self show: x printString ]

@@ -31,3 +31,23 @@ true
 '
 true
 0
+'a
+b
+c
+… affichage arrêté après 3 lignes : la suite est gardée dans le résultat (output) ; Ctrl-C arrête le programme
+'
+true
+4
+false
+'… 4B de sortie non affichés (output)'
+'x
+y
+z
+'
+true
+'abcd
+… affichage arrêté après 4B : la suite est gardée dans le résultat (output) ; Ctrl-C arrête le programme
+'
+4
+true
+1000
