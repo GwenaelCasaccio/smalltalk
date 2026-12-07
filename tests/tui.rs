@@ -594,7 +594,10 @@ fn the_desktop_stays_responsive_during_long_primitives() {
     // un calcul fait de primitives longues (collecte complète, division et écriture de grands
     // entiers : d'un bloc, chacune bloquait la VM des centaines de ms virtuelles) ; un second Workspace
     // ouvert pendant qu'il tourne aboutit, et un Delay de 10 ms y réveille son processus en moins de
-    // 100 ms (préemption entre deux appels bornés ; chantier des primitives longues)
+    // 100 ms (préemption entre deux appels bornés ; chantier des primitives longues) ; mesuré après
+    // 300 ms : une image du compositeur (priorité 6) peut durer plus de 100 ms juste après
+    // l'ouverture de la fenêtre (107 à 109 ms mesurées, sur master aussi), et la mesure ne doit pas
+    // dépendre de ce que le rythme la fasse tomber dessus
     let mut now = tool('W');
     now.extend(typed(
         "X := 0. [Smalltalk gc. X := X + 1. ((1 bitShift: 40000) // ((1 bitShift: 20000) + 7)) printString size] repeat",
@@ -602,7 +605,7 @@ fn the_desktop_stays_responsive_during_long_primitives() {
     now.push(ctrl('d'));
     let mut later = tool('W');
     later.extend(typed(
-        "| t | t := Delay millisecondClock. (Delay forMilliseconds: 10) wait. {X > 0. (Delay millisecondClock - t) < 100}",
+        "| t | (Delay forMilliseconds: 300) wait. t := Delay millisecondClock. (Delay forMilliseconds: 10) wait. {X > 0. (Delay millisecondClock - t) < 100}",
     ));
     later.push(ctrl('p'));
     let mut vm = make_vm(&[Step::Gui], now, 100, 24);
