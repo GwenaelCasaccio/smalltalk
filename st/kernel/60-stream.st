@@ -125,6 +125,8 @@ Object subclass: SystemDictionary [
     [t == true] whileFalse: [t := self primGcStep: t].
     ^self
   ]
+  "cycle incrémental en cours (s'il y en a un) fini par tranches, sans collecte de plus"
+  finishGcCycle [ [(self primGcStep: -2) == true] whileFalse ]
   "collecte complète d'un seul bloc (prim 93)"
   gcAtOnce [ <primitive: 93> ^self ]
   primGcStep: aCycleOrNil [ <primitive: 349> ^true ]

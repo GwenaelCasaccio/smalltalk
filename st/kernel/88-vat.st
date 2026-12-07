@@ -45,6 +45,8 @@ Object subclass: Vat [
   "vats dont la mémoire retenue est surveillée (maxMemory:), processus de la garde, période (ms)"
   Watched := nil.
   WatchProcess := nil.
+  LastCheckMs := nil.
+  MemoryCheckShare := 10.
   MemoryCheckMs := 500.
   Vat class >> remoteRefClass: aClass [ RemoteRefClass := aClass ]
   "le vat de cette VM (son processus des tours est lancé tout de suite : il appartient à l'hôte)"
@@ -153,7 +155,12 @@ Object subclass: Vat [
    processus, pas depuis l'hôte ni les autres vats mesurés en même temps ; un objet atteint par
    deux vats compte pour le premier) — un marquage à part, à l'arrêt (prim 317, hôte seulement)"
   Vat class >> primRetained: anArray [ <primitive: 317> ^VatError signal: 'retained memory is measured by the host, for an Array of vats' ]
-  Vat class >> retainedBytesOf: vats [ ^self primRetained: (vats asArray collect: [:v | v quotaBoundary]) ]
+  "la mesure marque tout ce que l'hôte atteint, d'un bloc ; le cycle du GC en cours (son bit de marque
+   sert aussi à la mesure) est d'abord fini par tranches"
+  Vat class >> retainedBytesOf: vats [
+    Smalltalk finishGcCycle.
+    ^self primRetained: (vats asArray collect: [:v | v quotaBoundary])
+  ]
   "journal des primitives refusées dans les vats légers (inventaire, mise au point : ce que du code
    de l'hôte demande quand un vat l'exécute) : #(prim compte…) notés depuis la dernière lecture, puis
    journal remis à zéro, ouvert (true) ou fermé (false) ; hôte seulement (prim 318)"
@@ -218,12 +225,27 @@ Object subclass: Vat [
       WatchProcess name: 'garde mémoire des vats'; priority: 6.
       WatchProcess resume]
   ]
+  "une mesure parcourt tout ce que l'hôte atteint, d'un bloc (des centaines de ms pour un gros tas) :
+   la garde ne prend pas plus de memoryCheckShare % du temps (10 : elle attend au moins 9 fois la
+   durée de la dernière mesure)"
   Vat class >> memoryWatchLoop [
     [Watched notNil and: [Watched notEmpty]] whileTrue: [
-      (Delay forMilliseconds: MemoryCheckMs) wait.
-      [self checkMemory] on: Error do: [:e | nil]].
+      | t0 |
+      (Delay forMilliseconds: self memoryCheckDelayMs) wait.
+      t0 := Delay millisecondClock.
+      [self checkMemory] on: Error do: [:e | nil].
+      LastCheckMs := Delay millisecondClock - t0].
     WatchProcess := nil
   ]
+  "attente avant la prochaine mesure de la garde (ms)"
+  Vat class >> memoryCheckDelayMs [
+    ^MemoryCheckMs max: (LastCheckMs ifNil: [0]) * (100 - MemoryCheckShare) // MemoryCheckShare
+  ]
+  "part du temps (%, 1-100) que la garde mémoire peut prendre ; 100 : une mesure toutes les memoryCheckMs"
+  Vat class >> memoryCheckShare [ ^MemoryCheckShare ]
+  Vat class >> memoryCheckShare: n [ MemoryCheckShare := (n max: 1) min: 100 ]
+  "durée de la dernière mesure de la garde (ms), ou nil"
+  Vat class >> lastMemoryCheckMs [ ^LastCheckMs ]
   "une mesure : les vats surveillés au-delà de leur quota sont arrêtés"
   Vat class >> checkMemory [
     | vs sizes |
