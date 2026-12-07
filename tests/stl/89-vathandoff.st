@@ -38,7 +38,9 @@ Eval [
     (w1 root evaluate: '1 + 1') wait printNl.
     "identité : chez w2, la référence de w1 est l'objet lui-même ; chez l'hôte, sa FarRef"
     (w1 root evaluate: '(Vat named: #coll) add: (Vat named: #coll). 0') wait printNl.
-    (w2 root evaluate: 'HoColl last == HoColl') wait printNl.
+    "l'ajout part de w1 par la route directe, la question de l'hôte par une autre connexion : rien
+     ne les ordonne (frère #pool sur un vrai fil), d'où l'attente"
+    (VhHelper waitUntil: [(w2 root evaluate: 'HoColl last == HoColl') wait]) printNl.
     ((w1 root evaluate: 'Vat named: #coll') wait == c2) printNl.
     "le frère meurt : la route et le relais rompent les promesses ; VatGone sur place si w1 a déjà vu
      le lien mort, sinon portée par une RemoteError (selon l'ordre d'arrivée)"
