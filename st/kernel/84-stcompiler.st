@@ -121,7 +121,7 @@ Object subclass: StFrame [
 ]
 
 StBytecodes subclass: StCompiler [
-  | frame binds theClass ivars failed message line errorLine isDoIt baseLine depth checking checkClassVars checkGlobals warnings curAsm view syms |
+  | frame binds theClass ivars failed message line errorLine isDoIt baseLine depth checking checkClassVars checkGlobals warnings curAsm view syms scope implicitComponent |
   MaxDepth := 1000.
   QuickSelf := -1. QuickGetter := -2. QuickSetter := -1000. QuickConst := -1000000.
 
@@ -142,6 +142,17 @@ StBytecodes subclass: StCompiler [
     c view: aView.
     c symbols: aVatSymbols.
     m := c compileMethod: node in: aClass install: aBoolean.
+    ^m isNil ifTrue: [StCompileError line: c errorLine message: c errorMessage] ifFalse: [m]
+  ]
+  "méthode compilée avec la portée d'un composant (classes par composition, 83-composite.st) :
+   #(champs refs sélecteur sansSuper), comme la prim 143 à trois arguments"
+  StCompiler class >> compile: aString in: aClass scope: aScope [
+    | node c m err |
+    node := [StParser parseMethod: aString] on: StParseError do: [:e | err := StCompileError line: e line message: e messageText. nil].
+    err isNil ifFalse: [^err].
+    c := self new.
+    c scope: aScope.
+    m := c compileMethod: node in: aClass install: true.
     ^m isNil ifTrue: [StCompileError line: c errorLine message: c errorMessage] ifFalse: [m]
   ]
   "do-it (| t | instructions) compilé dans aClass (accès aux variables d'instance du receveur) ;
@@ -196,6 +207,9 @@ StBytecodes subclass: StCompiler [
     depth := 0. failed := false. message := nil. line := 0. errorLine := 0.
     theClass := aClass.
     ivars := (aClass isNil or: [aClass class == Metaclass]) ifTrue: [nil] ifFalse: [aClass instVarAt: 7].
+    "portée d'un composant : seuls ses champs sont visibles (rang à nil : caché)"
+    (scope notNil and: [(scope at: 1) notNil]) ifTrue: [ivars := scope at: 1].
+    implicitComponent := scope isNil and: [self isComponentClass: aClass].
     binds := OrderedCollection new.
     checking := false. warnings := OrderedCollection new
   ]
@@ -232,7 +246,7 @@ StBytecodes subclass: StCompiler [
   ivarIndex: aSymbol [
     | found |
     found := -1.
-    ivars isNil ifFalse: [1 to: ivars size do: [:i | (self name: (ivars at: i) is: aSymbol) ifTrue: [found := i - 1]]].
+    ivars isNil ifFalse: [1 to: ivars size do: [:i | | n | n := ivars at: i. (n notNil and: [self name: n is: aSymbol]) ifTrue: [found := i - 1]]].
     ^found
   ]
   "classe dont dépendent les variables de classe (l'instance d'une métaclasse)"
@@ -262,6 +276,9 @@ StBytecodes subclass: StCompiler [
      cadres de l'hôte ; le nom y est résolu comme une variable (not in the view)"
     (aSymbol == #thisContext and: [syms isNil and: [view isNil]])
       ifTrue: [self emit: PushNil. ^self emitSend: #primContext argc: 0 sup: false].
+    (self refIndex: aSymbol) isNil ifFalse: [
+      self fail: 'component reference ' , aSymbol , ' is only a message receiver'.
+      ^self emit: PushNil].
     b isNil ifFalse: [
       (b at: 2) == frame ifTrue: [^self emit: PushTemp x: (b at: 3)].
       ^self emit: PushOuter x: (self frameDepth: (b at: 2)) y: (b at: 3)].
@@ -274,6 +291,7 @@ StBytecodes subclass: StCompiler [
     | b i |
     b := self findBind: aSymbol.
     (#(#self #super #nil #true #false #thisContext) includes: aSymbol) ifTrue: [^self fail: 'cannot assign to a pseudo-variable'].
+    (self refIndex: aSymbol) isNil ifFalse: [^self fail: 'cannot assign to a component reference'].
     b isNil ifFalse: [
       (b at: 2) == frame ifTrue: [^self emit: StoreTemp x: (b at: 3)].
       ^self emit: StoreOuter x: (self frameDepth: (b at: 2)) y: (b at: 3)].
@@ -297,6 +315,39 @@ StBytecodes subclass: StCompiler [
   ]
   view: anArray [ view := anArray ]
   symbols: aVatSymbols [ syms := aVatSymbols ]
+  "portée d'un composant (voir compile:in:scope:)"
+  scope: anArray [ scope := anArray ]
+  "classe d'un composant (hérite de la globale Component) : compilée seule, elle reçoit la portée
+   implicite — local = self, pas de super (comme component-class? du runtime)"
+  isComponentClass: aClass [
+    | a |
+    (aClass isNil or: [aClass class == Metaclass]) ifTrue: [^false].
+    a := StCompiler primGlobalAt: #Component create: false.
+    (a isNil or: [(a value isKindOf: Behavior) not]) ifTrue: [^false].
+    ^aClass ~~ a value and: [aClass inheritsFrom: a value]
+  ]
+  "références de composant (refs de la portée ; local d'un composant compilé seul) : noms qui ne
+   sont que des receveurs d'envois, compilés en PUSH_SELF + envoi de sélecteur , suffixe. Rang du nom
+   dans les refs (1, 3…), 0 pour local implicite (suffixe nil), nil si ce n'en est pas une (un
+   temporaire ou un argument de même nom l'emporte)"
+  refIndex: aSymbol [
+    | r |
+    (self findBind: aSymbol) isNil ifFalse: [^nil].
+    r := scope isNil ifTrue: [nil] ifFalse: [scope at: 2].
+    r isNil ifFalse: [
+      1 to: r size by: 2 do: [:i | (self name: (r at: i) is: aSymbol) ifTrue: [^i]].
+      ^nil].
+    (implicitComponent and: [aSymbol == #local]) ifTrue: [^0].
+    ^nil
+  ]
+  refIndexOf: aNode [ ^aNode isVariable ifTrue: [self refIndex: aNode name] ifFalse: [nil] ]
+  "sélecteur envoyé à la référence de rang k"
+  refSelector: k for: aSymbol [
+    | suffix |
+    suffix := k = 0 ifTrue: [nil] ifFalse: [(scope at: 2) at: k + 1].
+    ^suffix isNil ifTrue: [aSymbol] ifFalse: [(aSymbol , suffix) asSymbol]
+  ]
+  noSuper [ ^implicitComponent or: [scope notNil and: [(scope at: 4) == true]] ]
   "le symbole d'un sélecteur ou d'un littéral : celui du vat quand on compile pour lui"
   sym: aSymbol [ ^syms isNil ifTrue: [aSymbol] ifFalse: [syms intern: aSymbol] ]
   "méthode ou bloc compilé contre la table d'un vat : code d'un vat (comme cg-mark! du Lisp ; un grant:
@@ -368,11 +419,13 @@ StBytecodes subclass: StCompiler [
   genArguments: nodes [ nodes do: [:n | self genExpression: n] ]
   isSuper: aNode [ ^aNode isVariable and: [aNode name == #super] ]
   genSendTo: rcv selector: sel arguments: args [
-    | sup |
+    | sup k |
     sup := self isSuper: rcv.
-    sup ifTrue: [self emit: PushSelf] ifFalse: [self genExpression: rcv].
+    k := self refIndexOf: rcv.
+    (sup and: [self noSuper]) ifTrue: [self fail: 'super is not allowed in a component'].
+    (sup or: [k notNil]) ifTrue: [self emit: PushSelf] ifFalse: [self genExpression: rcv].
     self genArguments: args.
-    self emitSend: sel argc: args size sup: sup
+    self emitSend: (k isNil ifTrue: [sel] ifFalse: [self refSelector: k for: sel]) argc: args size sup: sup
   ]
   "SEND_ARITH pour les sélecteurs binaires à chemin rapide, SEND_SPECIAL pour les sélecteurs courants"
   emitSend: sel argc: argc sup: sup [
@@ -387,15 +440,19 @@ StBytecodes subclass: StCompiler [
     (self genInline: aNode) ifFalse: [self genSendTo: aNode receiver selector: aNode selector arguments: aNode arguments]
   ]
   genCascade: aNode [
-    | msgs rcv sup last |
+    | msgs rcv sup last k |
     msgs := aNode messages. rcv := aNode receiver.
     sup := self isSuper: rcv.
-    sup ifTrue: [self emit: PushSelf] ifFalse: [self genExpression: rcv].
+    k := self refIndexOf: rcv.
+    (sup and: [self noSuper]) ifTrue: [self fail: 'super is not allowed in a component'].
+    (sup or: [k notNil]) ifTrue: [self emit: PushSelf] ifFalse: [self genExpression: rcv].
     last := msgs size.
     msgs doWithIndex: [:m :i |
       i < last ifTrue: [self emit: Dup].
       self genArguments: m arguments.
-      self emit: (sup ifTrue: [SuperSend] ifFalse: [Send]) x: (self literal: (self sym: m selector)) y: m arguments size.
+      self emit: (sup ifTrue: [SuperSend] ifFalse: [Send])
+        x: (self literal: (self sym: (k isNil ifTrue: [m selector] ifFalse: [self refSelector: k for: m selector])))
+        y: m arguments size.
       i < last ifTrue: [self emit: Pop]]
   ]
   "{a. b} : Array basicNew: n puis basicAt:put:"
@@ -614,18 +671,19 @@ StBytecodes subclass: StCompiler [
   "compile la méthode dans aClass ; l'installe si install ; rend la CompiledMethod ou nil
    (errorMessage, errorLine)"
   compileMethod: aMethodNode in: aClass install: install [
-    | a cm |
+    | a cm sel |
     self reset: aClass.
     isDoIt := false.
     baseLine := aMethodNode line.
     a := self genMethodBody: aMethodNode.
     (view notNil and: [aMethodNode primitive ~= 0]) ifTrue: [self fail: 'primitive pragma not allowed in a vat'].
     failed ifTrue: [^nil].
-    cm := self markVatCode: (a finishSelector: (self sym: aMethodNode selector) class: aClass).
+    sel := (scope notNil and: [(scope at: 3) notNil]) ifTrue: [scope at: 3] ifFalse: [self sym: aMethodNode selector].
+    cm := self markVatCode: (a finishSelector: sel class: aClass).
     cm instVarAt: 8 put: aMethodNode primitive.
     aMethodNode primitive = 0 ifTrue: [cm instVarAt: 8 put: (self quickKindOf: cm)].
     aMethodNode source isNil ifFalse: [cm instVarAt: 9 put: aMethodNode source].
-    install ifTrue: [aClass primInstall: cm selector: (self sym: aMethodNode selector)].
+    install ifTrue: [aClass primInstall: cm selector: sel].
     ^cm
   ]
   "instructions d'un Eval ou d'un do-it comme méthode #doit de aClass qui rend la valeur de la

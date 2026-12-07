@@ -100,6 +100,7 @@ TypeDeclarations subclass: PrimitiveTypes [
       'primAddInstVarNames: String mirror: StructureMirror -> self' 'primClassVariables: Array mirror: StructureMirror -> self'
       'primCompile: String mirror: StructureMirror -> CompiledMethod | Array'
       'primCompile: String view: Array symbols: VatSymbols mirror: StructureMirror -> CompiledMethod | Array'
+      'primCompile: String scope: Array mirror: StructureMirror -> CompiledMethod | Array'
       'primInstall: CompiledMethod selector: Symbol mirror: StructureMirror -> self'
       'primPrivateSubclass: Symbol mirror: StructureMirror -> Class' 'primSubclass: Symbol mirror: StructureMirror -> Class'
       'primRemoveSelector: Symbol mirror: StructureMirror -> Boolean').

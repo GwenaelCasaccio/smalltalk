@@ -16,6 +16,7 @@ Historique des plans, détails de mise en œuvre et mesures, rangés par thème.
 | [compilateur.md](compilateur.md) | Compilateur Smalltalk écrit en Smalltalk, image, cache compilé |
 | [types.md](types.md) | Typage structurel graduel et types dans les outils |
 | [composites.md](composites.md) | Classes par composition (composants, composites, aplatissement) |
+| [domaines.md](domaines.md) | Plan des domaines, unités et bords (une notion pour conteneurs, vats, membranes, composites, modules) |
 | [tests-framework.md](tests-framework.md) | Framework de tests Smalltalk (SUnit fluent, mocks, Gherkin) |
 | [shell.md](shell.md) | Shell : REPL, programmes, fichiers, pipes, blocs, complétion, corbeille |
 | [bureau.md](bureau.md) | Bureau : écran, widgets, applications, compositeur, éditeur, outils |

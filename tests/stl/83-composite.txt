@@ -1,0 +1,48 @@
+--- composants
+(true false false )
+(#count )
+(#entries #note: #noted )
+CompositeError : a component is not instantiated (Counter) : put it in a composite
+--- aplatissement
+(#Tally #Composite true true )
+('label' 'counter.count' 'log.items' 'log.count' )
+(#current #current@counter #entries #entries@log #increment #increment@counter #initializeComponents #note: #note:@log #noted #noted@log #reset #reset@counter )
+true
+(#log Log #note: )
+(#log Log #noted )
+(2 3 ('a' 'b' 'c' ) )
+(2 3 )
+2
+--- méthodes du composite : seulement ses champs
+'tally'
+CompileError : line 1: undefined variable items
+CompileError : line 1: undefined variable count
+false
+--- refus
+CompositeError : Bad : conflict: #current is provided by a, b
+CompositeError : Bad : a : NotAComponent is not a component (a direct subclass of Component)
+CompositeError : Bad : a composite needs at least one component
+CompositeError : Bad : duplicate slot or field #a
+CompositeError : NotAComponent already exists and is not a composite
+CompositeError : a composite is not subclassed: compose its components
+false
+--- portées refusées (prim 143 et repli Smalltalk : mêmes règles)
+Error : primCompile:scope:mirror: needs a String and a component scope
+Error : primCompile:scope:mirror: needs a String and a component scope
+Error : primCompile:scope:mirror: needs a String and a component scope
+Error : primCompile:scope:mirror: needs a String and a component scope
+Error : primCompile:scope:mirror: needs a String and a component scope
+Error : primCompile:scope:mirror: needs a String and a component scope
+Error : primCompile:scope:mirror: needs a String and a component scope
+Error : primCompile:scope:mirror: needs a String and a component scope
+(1 'undefined variable count' )
+#zz2
+(false true )
+--- remontage : changement de forme par nom
+('label' 'counter.count' )
+(#current #current@counter #increment #increment@counter #initializeComponents #label #label: #reset #reset@counter )
+(2 1 'tally' false )
+3
+('label' 'extra' 'log.items' 'log.count' 'counter.count' )
+(3 0 'tally' () )
+(1 ('d' ) )
