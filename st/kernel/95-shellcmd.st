@@ -307,6 +307,26 @@ Command subclass: ExternalCommand [
   ]
   "lancement immédiat de la réécriture : CommandFailed si le statut n'est pas 0"
   run [ ^self check: self result ]
+  "programme interactif (vim, less, top) : hérite du terminal (EXEC_TTY) ; pas d'entrée donnée,
+   sortie vide ; CommandFailed si le statut n'est pas 0"
+  tty [
+    self checkNotLaunched.
+    stdin isEmpty ifFalse: [^RunError signal: 'stdin: est sans effet avec tty'].
+    result := self launchWith: [:argv | Fs execTty: argv].
+    launched := true.
+    ^self check: result
+  ]
+  "source de pipe au fil de l'eau (!tail -f x.log! stream ==> first: 10) : le statut n'est pas
+   vérifié (une étape qui s'arrête tôt arrête le programme, qui finit alors en échec)"
+  stream [
+    | j |
+    self checkNotLaunched.
+    j := self launchWith: [:argv | Job launch: argv options: 'merge'].
+    launched := true.
+    stdin isEmpty ifFalse: [j write: stdin].
+    j closeInput.
+    ^PipeStage on: j
+  ]
   value [ ^self run ]
   succeeded [ ^self result succeeded ]
   ifSucceeded: aBlock [ | r | r := self result. ^r succeeded ifTrue: [self call: aBlock with: r] ifFalse: [r] ]

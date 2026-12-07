@@ -64,6 +64,40 @@ TestCase subclass: ExternalCommandTest [
     (self expect: (Fs getenv: 'EC_A')) to beNil.
     (self expect: (self sh: '!echo a ~! argv')) to beKindOf: Array
   ]
+  testTty [
+    (self expect: (self sh: '!true! tty') status) to equal: 0.
+    (self expect: (self sh: '!echo a! tty') output) to equal: ''.
+    (self expect: [self sh: '!false! tty']) to raise: CommandFailed withMessage: 'false : statut 1'.
+    (self expect: [self sh: '!cat! stdin: ''x''; tty']) to raise: RunError withMessage: 'stdin: est sans effet avec tty'.
+    (self expect: [self sh: '!nulle-part! tty']) to raise: RunError withMessage: 'programme introuvable : nulle-part'
+  ]
+  testStream [
+    | c |
+    (self expect: (self sh: '!echo un deux! stream') output) to equal: 'un deux
+'.
+    (self expect: (self sh: '!cat! stdin: ''a
+b
+c''; stream ==> grep: ''[ac]'' ==> count')) to equal: 2.
+    (self expect: (self sh: '!echo x! stream ==> exec: ''cat''') output) to equal: 'x
+'.
+    (self expect: (self sh: '!false! stream') status) to equal: 1.
+    c := ExternalCommand parts: #('echo x').
+    c run.
+    (self expect: [c stream]) to raise: RunError withMessage: 'commande déjà lancée : echo x'.
+    (self expect: [c tty]) to raise: RunError
+  ]
+  "variables pour un seul lancement, combinées avec d'autres messages"
+  testCombinations [
+    (self expect: (self sh: '(!printenv EC_B! env: {''EC_B'' -> 42}) stdin: ''''; result') output) to equal: '42
+'.
+    (self expect: (self sh: '(!printenv EC_B! env: (Dictionary new at: ''EC_B'' put: ''d''; yourself)) run') output) to equal: 'd
+'.
+    env at: 'EC_C' put: 'avant'.
+    (self expect: (self sh: '(!printenv EC_C! env: {''EC_C'' -> nil}) succeeded')) to beFalse.
+    (self expect: (Fs getenv: 'EC_C')) to equal: 'avant'.
+    (self expect: [self sh: '!true! env: {''A-B'' -> ''x''}; run']) to raise: Error.
+    (self expect: (Fs getenv: 'A-B')) to beNil
+  ]
   testLaunchedOnce [
     | c |
     c := ExternalCommand parts: #('echo x').

@@ -734,3 +734,15 @@ fn repl_external_commands_run_in_the_background() {
     assert!(out.contains("fond"), "{out:?}");
     assert!(out.contains("=> 2"), "{out:?}");
 }
+
+#[test]
+fn ctrl_c_interrupts_an_external_command() {
+    // sleep (MemFs) ne finit qu'à son arrêt : Ctrl-C l'arrête et rend le prompt ; la ligne s'arrête
+    let mut keys = typed("!sleep 100!. 5\n");
+    keys.push(ctrl('c'));
+    keys.extend(typed("6 * 7\n"));
+    let out = home_session(home_fs(&[]), keys);
+    assert!(out.contains("^C Interrupted"), "{out:?}");
+    assert!(!out.contains("=> 5"), "{out:?}");
+    assert!(out.contains("=> 42"), "{out:?}");
+}
