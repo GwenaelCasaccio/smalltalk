@@ -58,6 +58,13 @@ Object subclass: ToolEval [
              on: UserInterrupt do: [:e | ok := false. e messageText]].
     ^Array with: ok with: r with: '' with: frames
   ]
+  "ligne d'un shell (REPL, shell du bureau) : les commandes !…! sont réécrites (ShellSyntax) avant
+   l'évaluation ; une commande non fermée est une erreur de la ligne"
+  ToolEval class >> evaluateShell: aLine for: anObject live: aStream [
+    | src |
+    src := [ShellSyntax expand: aLine] on: ShellSyntaxError do: [:e | ^Array with: false with: e messageText with: '' with: nil].
+    ^self evaluate: src for: anObject live: aStream
+  ]
   "message d'une erreur pour l'utilisateur (le nom de sa classe s'il n'en a pas)"
   ToolEval class >> describe: anError [
     | m |

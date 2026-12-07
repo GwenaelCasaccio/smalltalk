@@ -258,6 +258,8 @@ Object subclass: Shell [
   Started := false.
   Pending := nil.
   Quiet := false.
+  "ligne tapée de la dernière entrée (avant la réécriture des commandes !…!), nil après :load"
+  Typed := nil.
   Shell class >> editor [
     Editor isNil ifTrue: [Editor := LineEditor new].
     ^Editor
@@ -311,7 +313,7 @@ Object subclass: Shell [
     | text r done result ed first |
     ed := self editor.
     Started ifFalse: [Started := true. self startup].
-    Pending notNil ifTrue: [r := Pending. Pending := nil. ^r].
+    Pending notNil ifTrue: [r := Pending. Pending := nil. Typed := nil. ^r].
     Job reportFinished.
     self reportBlocks.
     text := ''. done := false. result := nil.
@@ -330,11 +332,27 @@ Object subclass: Shell [
                 (text at: 1) value = 58
                   ifTrue: [
                     (self command: (self trim: text)) ifTrue: [done := true].
-                    Pending notNil ifTrue: [result := Pending. Pending := nil. done := true].
+                    Pending notNil ifTrue: [result := Pending. Pending := nil. Typed := nil. done := true].
                     text := '']
-                  ifFalse: [result := text. done := true]]]]].
+                  ifFalse: [
+                    result := self expandTyped: text.
+                    result isNil ifTrue: [text := ''] ifFalse: [done := true]]]]]].
     ^result
   ]
+
+  "texte à évaluer pour la ligne tapée : commandes !…! réécrites (ShellSyntax) ; nil (erreur
+   affichée) si une commande n'est pas fermée. La sortie des programmes lancés est montrée au fur et à
+   mesure (#shellEcho, voir ExternalCommand>>echoing)"
+  Shell class >> expandTyped: text [
+    Typed := text.
+    Processor activeProcess environment at: #shellEcho put: true.
+    ^[ShellSyntax expand: text] on: ShellSyntaxError do: [:e |
+      Typed := nil.
+      Transcript show: (Ansi red: e messageText); nl.
+      Terminal flush.
+      nil]
+  ]
+  Shell class >> typed [ ^Typed ]
 
   "commandes ':xxx' ; renvoie vrai pour quitter"
   Shell class >> command: cmd [
@@ -472,7 +490,7 @@ Object subclass: Shell [
   "le bloc du résultat de la ligne _in (évaluée au premier plan)"
   Shell class >> recordResult: v [
     | b |
-    b := ShellBlock line: (Smalltalk at: '_in' ifAbsent: ['']) cwd: Fs cwdOrNil prompt: 'st> '.
+    b := ShellBlock line: (Typed ifNil: [Smalltalk at: '_in' ifAbsent: ['']]) cwd: Fs cwdOrNil prompt: 'st> '.
     b finishWith: v.
     ^b
   ]
@@ -518,7 +536,8 @@ Object subclass: Shell [
   "ligne finie par & : évaluée dans un processus à part ; le prompt revient tout de suite"
   Shell class >> runInBackground: aLine [
     | src b |
-    src := aLine trimSeparators.
+    "la ligne tapée : le bloc la réécrit lui-même (ToolEval evaluateShell:)"
+    src := (Typed ifNil: [aLine]) trimSeparators.
     src := (src copyFrom: 1 to: src size - 1) trimSeparators.
     b := ShellBlock line: src cwd: Fs cwdOrNil prompt: 'st> '.
     self background add: b.

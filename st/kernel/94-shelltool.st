@@ -162,7 +162,7 @@ Object subclass: ShellBlock [
   startInBackground [
     | p |
     p := [| r |
-      r := ToolEval evaluate: line for: nil live: (ShellOutput on: nil block: self).
+      r := ToolEval evaluateShell: line for: nil live: (ShellOutput on: nil block: self).
       ((r at: 1) and: [(r at: 2) isKindOf: Command]) ifTrue: [
         r := [Array with: true with: (r at: 2) value with: (r at: 3)] on: Error do: [:e | Array with: false with: (ToolEval describe: e) with: (r at: 3) with: (ToolEval framesTextOf: e)]].
       self finish: r preview: (ShellTool previewOf: r)] newProcess.
@@ -764,7 +764,7 @@ Application subclass: ShellTool [
         env at: #liveOutput put: true.
         env at: #desktop put: desktop.
         env at: #debugErrors put: b debugErrors.
-        r := ToolEval evaluate: b line for: nil live: (ShellOutput on: self block: b).
+        r := ToolEval evaluateShell: b line for: nil live: (ShellOutput on: self block: b).
         "une commande seule (pwd, ls…) s'évalue ici, dans le répertoire et avec les variables du bloc"
         ((r at: 1) and: [(r at: 2) isKindOf: Command]) ifTrue: [
           r := [Array with: true with: (r at: 2) value with: (r at: 3)] on: Error do: [:e | Array with: false with: (ToolEval describe: e) with: (r at: 3) with: (ToolEval framesTextOf: e)]].

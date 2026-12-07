@@ -214,3 +214,145 @@ blank    = :c ?[c isCharacter and: [c isSeparator]]
   unclosedQuote [ ^ShellSyntaxError signal: 'apostrophe non fermée dans la commande' ]
 ]
 Eval [ CommandWords compileGrammar ]
+
+"--- lancement"
+
+"commande externe terminée avec un statut non nul : les instructions suivantes de la ligne ne
+ tournent pas (set -e du shell) ; reprenable (le débogueur continue avec le résultat en échec)"
+RunError subclass: CommandFailed [
+  | result |
+  CommandFailed class >> result: aProcessResult [ ^self new setResult: aProcessResult ]
+  setResult: r [ result := r ]
+  "le ProcessResult en échec"
+  result [ ^result ]
+  isResumable [ ^true ]
+  description [ ^'Command failed' ]
+]
+
+"commande !…! du shell : parties (textes littéraux et tableaux des interpolations), découpées en
+ mots au lancement (CommandWords), motifs et ~ développés, puis programme lancé sans shell (EXEC).
+ La réécriture du shell ajoute run (lancement immédiat, CommandFailed si le statut n'est pas 0),
+ sauf si la commande reçoit directement un message de ShellSyntax preLaunchSelectors. Une commande
+ pas encore lancée qui est affichée au shell (Command) se lance alors."
+Command subclass: ExternalCommand [
+  | parts words stdin env result launched |
+  "programmes et commandes internes d'un shell Unix qui ne sont pas des programmes"
+  Builtins := nil.
+  ExternalCommand class >> parts: anArray [ ^self basicNew setParts: anArray ]
+  ExternalCommand class >> builtins [
+    Builtins isNil ifTrue: [Builtins := Dictionary new.
+      Builtins at: 'cd' put: 'cd to: ''…'''.
+      Builtins at: 'export' put: 'env at: ''NOM'' put: ''valeur'''.
+      Builtins at: 'unset' put: 'env remove: ''NOM'''.
+      Builtins at: 'source' put: ':load fichier.st'.
+      Builtins at: 'alias' put: 'alias name: ''x'' is: [ … ]'.
+      Builtins at: 'exit' put: ':quit'].
+    ^Builtins
+  ]
+  setParts: anArray [ parts := anArray. stdin := ''. env := OrderedCollection new. launched := false ]
+  parts [ ^parts ]
+  helpText [ ^'!programme arguments!     lance un programme (sans shell) ; voir :help' ]
+
+  "--- avant le lancement"
+  words [ words isNil ifTrue: [words := CommandWords wordsOf: parts]. ^words ]
+  "arguments du programme (le premier est le programme) : mots, ~ et motifs développés dans le
+   répertoire du processus ; rien n'est lancé"
+  argv [
+    | r |
+    r := OrderedCollection new.
+    self words do: [:w | r addAll: (self expand: w)].
+    r isEmpty ifTrue: [^RunError signal: 'commande vide'].
+    ^r asArray
+  ]
+  "~ en tête et motifs (* ? [ dans le dernier élément du chemin) d'un mot fait d'une seule partie nue"
+  expand: aWord [
+    | t home r |
+    t := aWord bareText.
+    t isNil ifTrue: [^aWord arguments].
+    (t = '~' or: [t startsWith: '~/']) ifTrue: [
+      home := Fs getenv: 'HOME'.
+      home isNil ifFalse: [t := home , (t copyFrom: 2 to: t size)]].
+    (self isPattern: t) ifFalse: [^Array with: t].
+    r := [Glob expand: t] on: FileError do: [:e | #()].
+    r isEmpty ifTrue: [^RunError signal: 'aucun fichier pour ' , t].
+    ^(r asArray sort: [:a :b | a <= b])
+  ]
+  isPattern: t [
+    | slash |
+    slash := t size.
+    [slash > 0 and: [(t at: slash) ~= $/]] whileTrue: [slash := slash - 1].
+    slash + 1 to: t size do: [:i | ('*?[' includes: (t at: i)) ifTrue: [^true]].
+    ^false
+  ]
+  "texte donné sur l'entrée standard"
+  stdin: aString [ self checkNotLaunched. stdin := aString. ^self ]
+  "variables pour ce seul lancement : Dictionary ou collection d'associations (valeur nil : retirée)"
+  env: aCollection [
+    self checkNotLaunched.
+    (aCollection isKindOf: Dictionary)
+      ifTrue: [aCollection keysAndValuesDo: [:k :v | env add: k -> v]]
+      ifFalse: [aCollection do: [:a | env add: a key -> a value]].
+    ^self
+  ]
+  checkNotLaunched [ launched ifTrue: [^RunError signal: 'commande déjà lancée : ' , self commandText] ]
+  isLaunched [ ^launched ]
+
+  "--- lancement"
+  "ProcessResult quel que soit le statut (une seule fois)"
+  result [
+    launched ifTrue: [^result].
+    result := self launchWith: [:argv | Fs exec: argv stdin: stdin echo: self echoing].
+    launched := true.
+    ^result
+  ]
+  "lancement immédiat de la réécriture : CommandFailed si le statut n'est pas 0"
+  run [ ^self check: self result ]
+  value [ ^self run ]
+  succeeded [ ^self result succeeded ]
+  ifSucceeded: aBlock [ | r | r := self result. ^r succeeded ifTrue: [self call: aBlock with: r] ifFalse: [r] ]
+  ifFailed: aBlock [ | r | r := self result. ^r succeeded ifTrue: [r] ifFalse: [self call: aBlock with: r] ]
+  call: aBlock with: r [ ^aBlock numArgs = 0 ifTrue: [aBlock value] ifFalse: [aBlock value: r] ]
+  check: r [
+    | out lines tail |
+    r succeeded ifTrue: [^r].
+    out := r isEchoed ifTrue: [''] ifFalse: [r output].
+    lines := out splitLines.
+    tail := lines size > 5 ifTrue: [lines copyFrom: lines size - 4 to: lines size] ifFalse: [lines].
+    "recommencer le cadre (débogueur) relance la commande"
+    launched := false.
+    (CommandFailed result: r) signal: r command , ' : statut ' , r status printString ,
+      (tail inject: '' into: [:acc :l | acc , (String with: (Character value: 10)) , l]).
+    ^r
+  ]
+  "sortie montrée au fur et à mesure : shell du bureau (Fs echoing) et REPL (#shellEcho)"
+  echoing [ ^Fs echoing or: [(Processor activeProcess environment at: #shellEcho ifAbsent: [false]) == true] ]
+  "lance aBlock sur les arguments, avec les variables de env: ; erreurs de lancement traduites"
+  launchWith: aBlock [
+    | argv old |
+    Platform current runsPrograms ifFalse: [^RunError signal: 'pas de programmes externes sur cette plateforme (' , Platform current name , ')'].
+    argv := self argv.
+    old := Fs envOverlay.
+    ^[env do: [:a | Fs setenv: a key asString to: (a value isNil ifTrue: [nil] ifFalse: [a value displayString])].
+      [aBlock value: argv] on: FileError do: [:e | self launchError: e argv: argv]]
+        ensure: [Fs envOverlay: old]
+  ]
+  launchError: e argv: argv [
+    | prog hint |
+    prog := argv first.
+    (e code = 2 and: [(prog includes: $/) not and: [(Run new which: prog) isNil]]) ifTrue: [
+      hint := self class builtins at: prog ifAbsent: [nil].
+      hint isNil ifFalse: [^e return: (RunError signal: prog , ' n''est pas un programme (commande d''un shell Unix) : ' , hint)].
+      ^e return: (RunError signal: 'programme introuvable : ' , prog)].
+    e code = 13 ifTrue: [^e return: (RunError signal: 'permission refusée : ' , prog)].
+    ^e pass
+  ]
+
+  "--- affichage (sans lancer)"
+  commandText [
+    | w |
+    w := WriteStream on: (String new: 32).
+    parts do: [:p | p isString ifTrue: [w nextPutAll: p] ifFalse: [w nextPutAll: '@{…}']].
+    ^w contents
+  ]
+  printOn: aStream [ aStream nextPut: $!; nextPutAll: self commandText; nextPut: $! ]
+]
