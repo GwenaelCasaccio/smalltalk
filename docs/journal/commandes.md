@@ -91,6 +91,8 @@ Audit : 44 méthodes du système contiennent un `!` (chaînes, commentaires, `$!
 - `CommandWords` (sous-classe de `Grammar`, entrée structurée) : rend une liste de mots, chaque mot étant une suite de parties (texte nu, texte entre apostrophes, valeur). Erreurs : apostrophe non fermée, valeur de plusieurs éléments collée à un mot, valeur non convertible.
 - Tests SUnit purs : blancs multiples, tabulations et sauts de ligne, mots vides `''`, apostrophes collées (`a'b c'd` = un mot), valeurs en tête, en fin et au milieu d'un mot, collections vides (aucun argument), `SmallInteger maxVal`, grands entiers, flottants.
 
+**Fait** (2026-12-07) : `CommandWords` (grammaire totale sur entrée structurée), `CommandWord` (`arguments` : étalement ou collage ; `bareText` : seul cas développé ensuite), `CommandPart` (`bare`, `quoted`, `value`). Une interpolation entre apostrophes reste une valeur (`--name='@{x}'`), conformément à la règle bête ; une fraction devient `3/4` (pas son `printString` `(3/4)`). Tests : `tests/sunit/commandwords.st`.
+
 ## Étape 3 : `ExternalCommand`
 - `parts:` (garde les morceaux), `argv` (développement par `Glob` et `~` au moment du lancement, dans le répertoire du processus), `run` (op `EXEC` avec la liste d'arguments ; statut non nul → `CommandFailed`, reprenable et recommençable), `succeeded`, `result`, `ifSucceeded:`, `ifFailed:`. Erreurs de lancement distinctes : programme introuvable (avec la suggestion pour `cd`, `export` et `source`), permission refusée, répertoire courant disparu ; plateforme web par `Platform`. Sortie bornée.
 - Branchement de `ShellSyntax expand:` dans le REPL et le ShellTool ; le REPL pose `#liveOutput` pendant l'évaluation ; sortie déjà affichée non répétée.

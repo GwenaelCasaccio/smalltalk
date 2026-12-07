@@ -111,3 +111,106 @@ Object subclass: ShellSyntax [
     ^depth > 0 or: [mode ~= 0]
   ]
 ]
+
+"--- mots d'une commande : découpés à l'exécution, sur une entrée structurée (les caractères des
+ morceaux littéraux, entrecoupés des tableaux des interpolations)"
+
+"partie d'un mot : texte nu (motifs et ~ développés au lancement), texte entre apostrophes, ou valeur
+ (tableau d'une interpolation @{…})"
+Object subclass: CommandPart [
+  | kind text |
+  CommandPart class >> bare: s [ ^self new setKind: #bare text: s ]
+  CommandPart class >> quoted: s [ ^self new setKind: #quoted text: s ]
+  CommandPart class >> value: anArray [ ^self new setKind: #value text: anArray ]
+  setKind: k text: t [ kind := k. text := t ]
+  kind [ ^kind ]
+  isBare [ ^kind == #bare ]
+  isQuoted [ ^kind == #quoted ]
+  isValue [ ^kind == #value ]
+  "texte (nu ou entre apostrophes) ou tableau des valeurs"
+  text [ ^text ]
+  printOn: aStream [ aStream nextPutAll: kind; nextPut: $(; print: text; nextPut: $) ]
+]
+
+"un mot de la commande : une suite de parties collées"
+Object subclass: CommandWord [
+  | parts |
+  CommandWord class >> parts: anArray [ ^self new setParts: anArray ]
+  setParts: anArray [ parts := anArray ]
+  parts [ ^parts ]
+  "texte d'un mot fait d'une seule partie nue (seul cas où ~ et les motifs sont développés), ou nil"
+  bareText [ ^(parts size = 1 and: [parts first isBare]) ifTrue: [parts first text] ifFalse: [nil] ]
+  "arguments du mot, sans développement : une interpolation seule est étalée (zéro, un ou plusieurs
+   arguments) ; collée à du texte, elle doit donner un seul argument"
+  arguments [
+    | w |
+    (parts size = 1 and: [parts first isValue]) ifTrue: [^CommandWord spread: parts first text].
+    w := WriteStream on: (String new: 32).
+    parts do: [:p |
+      p isValue
+        ifTrue: [ | a |
+          a := CommandWord spread: p text.
+          a size = 1 ifFalse: [^RunError signal: 'une interpolation collée à du texte doit donner un seul argument (ici ' , a size printString , ')'].
+          w nextPutAll: a first]
+        ifFalse: [w nextPutAll: p text]].
+    ^Array with: w contents
+  ]
+  printOn: aStream [ aStream nextPutAll: 'CommandWord'; print: parts asArray ]
+
+  "arguments donnés par les valeurs d'une interpolation : chaîne ou symbole, nombre, caractère,
+   FileEntry (son chemin), collection (ses éléments, un seul niveau) ; jamais redécoupés"
+  CommandWord class >> spread: anArray [
+    | r |
+    r := OrderedCollection new.
+    anArray do: [:e | self add: e to: r nested: true].
+    ^r asArray
+  ]
+  CommandWord class >> add: e to: r nested: aBoolean [
+    | p |
+    e isString ifTrue: [^r add: e asString].
+    e isNumber ifTrue: [
+      e isFraction ifTrue: [^r add: e numerator printString , '/' , e denominator printString].
+      ^r add: e printString].
+    e isCharacter ifTrue: [^r add: (String with: e)].
+    (e isKindOf: FileEntry) ifTrue: [^r add: e path].
+    (aBoolean and: [e isKindOf: Collection]) ifTrue: [^e do: [:x | self add: x to: r nested: false]].
+    p := e printString.
+    p size > 60 ifTrue: [p := (p copyFrom: 1 to: 60) , '…'].
+    ^RunError signal: 'valeur qui ne peut pas être un argument : ' , p
+  ]
+]
+
+Grammar subclass: CommandWords [
+  CommandWords class >> grammar [ ^'
+-- grammaire totale sur une entrée structurée : caractères et tableaux (interpolations)
+words    = blank* word*:ws end                         -> [ws asArray]
+word     = part+:ps blank*                             -> [CommandWord parts: (self flatten: ps)]
+part     = bare | quoted | value
+bare     = <(~$'' ~blank char)+>:s                     -> [CommandPart bare: (self text: s)]
+-- entre apostrophes : texte gardé tel quel, mais une interpolation reste une valeur (règle bête)
+quoted   = $'' qpart*:ps ($'' | end -> [self unclosedQuote]) -> [ps isEmpty ifTrue: [CommandPart quoted: ''''] ifFalse: [ps asArray]]
+qpart    = <(~$'' char)+>:s                            -> [CommandPart quoted: (self text: s)]
+         | value
+value    = :v ?[v isCharacter not]                     -> [CommandPart value: v]
+char     = :c ?[c isCharacter]                         -> [c]
+blank    = :c ?[c isCharacter and: [c isSeparator]]
+' ]
+  "entrée de la grammaire pour les parties d'une commande (chaînes et tableaux)"
+  CommandWords class >> input: parts [
+    | r |
+    r := OrderedCollection new.
+    parts do: [:p | p isString ifTrue: [r addAll: p characters] ifFalse: [r add: p]].
+    ^r asArray
+  ]
+  "mots (CommandWord) des parties d'une commande"
+  CommandWords class >> wordsOf: parts [ ^self parse: (self input: parts) ]
+  text: aCollection [ ^String fromCharacters: aCollection ]
+  flatten: parts [
+    | r |
+    r := OrderedCollection new.
+    parts do: [:p | p isArray ifTrue: [r addAll: p] ifFalse: [r add: p]].
+    ^r asArray
+  ]
+  unclosedQuote [ ^ShellSyntaxError signal: 'apostrophe non fermée dans la commande' ]
+]
+Eval [ CommandWords compileGrammar ]
