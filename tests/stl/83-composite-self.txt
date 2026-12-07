@@ -1,0 +1,35 @@
+--- conflits
+CompositeError : Bag : conflict: #describe is provided by store, walk
+('conflict: #describe is provided by store, walk' 'conflict: #size is provided by store, walk' )
+false
+--- résolus
+(#add: #at: #collectAll: #describe #do: #initItems #size #storeDescription )
+(4 4 (11 2 21 3 ) )
+('walker' 'store of 4' #walkSize 'store of 4' )
+(#store Store #describe )
+--- méthodes du composite : emplacements par leur nom
+6
+CompileError : line 1: component reference store is only a message receiver
+CompileError : line 1: cannot assign to a component reference
+true
+42
+#mine
+--- remontage : la méthode du composite reste et l'emporte
+(#mine 8 false true )
+--- composants : local, super
+CompileError : line 1: super is not allowed in a component
+CompileError : line 1: component reference local is only a message receiver
+CompileError : line 1: cannot assign to a component reference
+CompileError : line 1: super is not allowed in a component
+true
+--- vérifications du montage
+('walk requires #at:' )
+('walk requires #at:' )
+('b : local #missing is not defined by Broken' )
+('composite method: store #nothing is not defined by Store' )
+('resolve: store does not provide #nope' 'exclude: #a names no slot #zz' 'alias: store has no method #nope' )
+('alias: #size and #at: differ in arguments' )
+('reserved slot name #local' )
+false
+--- repli doesNotUnderstand:
+(1 (#fallback #frobnicate ) (#fallback #frob:nicate: ) )

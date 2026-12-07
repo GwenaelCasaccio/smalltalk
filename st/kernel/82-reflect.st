@@ -85,6 +85,18 @@ Behavior extend [
     r := StCompiler compile: aString in: self view: aView symbols: aVatSymbols.
     ^r isCompileError ifTrue: [{r line. r messageText}] ifFalse: [r]
   ]
+  "idem, avec la portée d'un composant (classes par composition, 83-composite.st) : #(champs refs
+   sélecteur sansSuper), voir StCompiler class>>compile:in:scope:"
+  primCompile: aString scope: aScope mirror: aMirror [
+    <primitive: 143>
+    | r |
+    (StructureMirror mirror: aMirror allows: self) ifFalse: [^StructureMirror denied: self].
+    (aString isString and: [Compiler isScope: aScope for: self])
+      ifFalse: [^self error: 'primCompile:scope:mirror: needs a String and a component scope'].
+    (Compiler useSmalltalkFor: aString) ifFalse: [^self error: 'cannot compile'].
+    r := StCompiler compile: aString in: self scope: aScope.
+    ^r isCompileError ifTrue: [{r line. r messageText}] ifFalse: [r]
+  ]
   "sous-classe sans globale (classe d'un module instancié dans un vat : seule la vue du vat la nomme ;
    prim 314)"
   primPrivateSubclass: aName mirror: aMirror [
@@ -271,6 +283,26 @@ Object subclass: Compiler [
     ^((r at: 2) startsWith: 'link error: ')
       ifTrue: [LinkError new line: (r at: 1); signal: (r at: 2)]
       ifFalse: [CompileError new line: (r at: 1); signal: (r at: 2)]
+  ]
+  "portée de composant valide pour aClass (mêmes règles que scope-ok? de la prim 143) : Array
+   #(champs refs sélecteur sansSuper) ; champs nil ou Array de la taille des variables d'instance
+   (nil ou chaîne à chaque rang) ; refs nil ou Array plat nom/suffixe (nom : chaîne non vide,
+   suffixe : nil ou chaîne) ; sélecteur nil ou Symbol ; sansSuper booléen ou nil"
+  Compiler class >> isScope: aScope for: aClass [
+    | f r |
+    (aScope class == Array and: [aScope size = 4]) ifFalse: [^false].
+    f := aScope at: 1.
+    f isNil ifFalse: [
+      aClass class == Metaclass ifTrue: [^false].
+      (f class == Array and: [f size = (aClass instVarAt: 7) size]) ifFalse: [^false].
+      (f allSatisfy: [:n | n isNil or: [n isString]]) ifFalse: [^false]].
+    r := aScope at: 2.
+    r isNil ifFalse: [
+      (r class == Array and: [r size even]) ifFalse: [^false].
+      1 to: r size by: 2 do: [:i |
+        (((r at: i) isString and: [(r at: i) notEmpty]) and: [(r at: i + 1) isNil or: [(r at: i + 1) isString]]) ifFalse: [^false]]].
+    ((aScope at: 3) isNil or: [(aScope at: 3) class == Symbol]) ifFalse: [^false].
+    ^(aScope at: 4) isNil or: [(aScope at: 4) == true or: [(aScope at: 4) == false]]
   ]
   Compiler class >> isView: aView [
     aView class == Array ifFalse: [^false].

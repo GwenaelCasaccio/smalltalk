@@ -131,14 +131,14 @@
       ((= n 41)
        (let ((k (arg! argc 1)))
          (if (and (int? k) (>= (int-val k) 0) (< (int-val k) 1000000000) (not (runtime-made-class? rcv)))
-             (if (and budgets-on (alloc-over? (+ 24 (* 8 (+ (class-fixed rcv) (int-val k))))))
+             (if (and budgets-on (alloc-over? (new-size-bytes rcv (int-val k))))
                  ; budget d'allocation d'un vat léger dépassé : refusée, VatQuotaError signalée
                  (begin (raise quota-vector) 0)
-                 (if (new-too-big? (+ 24 (* 8 (+ (class-fixed rcv) (int-val k)))))
+                 (if (new-too-big? (new-size-bytes rcv (int-val k)))
                      ; ne tiendrait pas dans le tas, même après une collecte complète : la primitive
                      ; échoue (repli : erreur ordinaire), au lieu du tas plein fatal (trap 2)
                      0
-                     (let ((bytes (+ 24 (* 8 (+ (class-fixed rcv) (int-val k))))))
+                     (let ((bytes (new-size-bytes rcv (int-val k))))
                        (gc-ensure! bytes)
                        ; assez de place au total, mais toujours aucun bloc d'un seul tenant dans
                        ; l'ancien tas, même après collecte et compactage : oop-alloc ferait le tas
@@ -157,6 +157,14 @@
 ; collecte complète : la prim 41 est un point sûr) ; plus de young-max octets, l'objet va dans l'ancien
 ; tas : seule sa place libre compte (celle de l'eden ne lui sert pas ; gc-ensure! en fait ensuite un
 ; bloc d'un seul tenant, par compactage s'il le faut)
+; taille en octets d'une instance de c à n éléments indexables (objet d'octets : n octets arrondis au
+; mot, sinon n mots) ; compter n mots pour une chaîne refusait une chaîne de 512 Ko quand 2 Mo d'un
+; seul tenant étaient libres
+(define (new-size-bytes c n)
+  (if (= (class-fmt c) fmt-bytes)
+      (+ 24 (* 8 (>> (+ (class-fixed c) n 7) 3)))
+      (+ 24 (* 8 (+ (class-fixed c) n)))))
+
 (define (new-too-big? bytes)
   ; seulement pour un gros objet (64 Ko et plus) : une petite allocation qui ne tient pas est un vrai
   ; tas plein, et le calcul de la place libre coûterait à chaque allocation

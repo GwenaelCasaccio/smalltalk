@@ -16,6 +16,10 @@
 (define cg-binds (vec-new))
 (define cg-class 0)
 (define cg-ivars 0)
+; portée de composant (voir scope-selector) ; composant compilé seul (voir component-class?)
+(define cg-scope 0)
+(define cg-comp-implicit 0)
+(define s-local (intern "local"))
 (define cg-failed 0)
 (define cg-msg 0)
 (define cg-line 0)
@@ -99,12 +103,13 @@
       (set! d (+ d 1)))
     d))
 
-; indice de la variable d'instance, ou -1
+; indice de la variable d'instance, ou -1 (un rang à nil, caché par la portée d'un composant, ne
+; correspond à aucun nom)
 (define (ivar-index name)
   (let ((i 0) (found -1))
     (if (!= cg-ivars st-nil)
         (while (< i (oop-size cg-ivars))
-          (if (st-str= (oop-at cg-ivars i) name) (set! found i))
+          (if (and (!= (oop-at cg-ivars i) st-nil) (st-str= (oop-at cg-ivars i) name)) (set! found i))
           (set! i (+ i 1))))
     found))
 
@@ -142,6 +147,7 @@
       ; code d'un vat (table de symboles ou vue) : la chaîne des expéditeurs mènerait aux cadres de
       ; l'hôte ; le nom y est résolu comme une variable (« not in the view »)
       ((and (= name s-thisctx) (= cg-syms 0) (= cg-view 0)) (emit! op-push-nil 0 0) (emit-send! "primContext" 0 0))
+      ((!= (ref-index name) -1) (cg-fail! (ref-msg name)) (emit! op-push-nil 0 0))
       (b (if (= (bind-frame b) cg-frame)
              (emit! op-push-temp (bind-idx b) 0)
              (emit! op-push-outer (frame-depth (bind-frame b)) (bind-idx b))))
@@ -244,6 +250,7 @@
     (cond
       ((or (= name s-self) (= name s-super) (= name s-nil) (= name s-true) (= name s-false) (= name s-thisctx))
        (cg-fail! "cannot assign to a pseudo-variable"))
+      ((!= (ref-index name) -1) (cg-fail! "cannot assign to a component reference"))
       (b (if (= (bind-frame b) cg-frame)
              (emit! op-store-temp (bind-idx b) 0)
              (emit! op-store-outer (frame-depth (bind-frame b)) (bind-idx b))))
@@ -315,10 +322,11 @@
 
 ; receveur puis envoi de `sel` avec `args`
 (define (gen-send-to! rcv sel args)
-  (let ((super (super-var? rcv)))
-    (if super (emit! op-push-self 0 0) (gen-expr! rcv))
+  (let ((super (super-var? rcv)) (k (ref-var-index rcv)))
+    (if (and super (scope-no-super?)) (cg-fail! "super is not allowed in a component"))
+    (if (or super (!= k -1)) (emit! op-push-self 0 0) (gen-expr! rcv))
     (gen-args! args)
-    (emit-send! sel (vec-len args) super)))
+    (emit-send! (if (!= k -1) (ref-selector k sel) sel) (vec-len args) super)))
 
 ; envoi de `sel` (chaîne) : SEND_ARITH pour les sélecteurs binaires à chemin rapide, SEND_SPECIAL
 ; pour les sélecteurs courants (special-sels)
@@ -335,13 +343,15 @@
 
 (define (gen-cascade! n)
   (let ((msgs (node-b n)) (i 0) (rcv (node-a n)))
-    (let ((super (super-var? rcv)))
-      (if super (emit! op-push-self 0 0) (gen-expr! rcv))
+    (let ((super (super-var? rcv)) (k (ref-var-index rcv)))
+      (if (and super (scope-no-super?)) (cg-fail! "super is not allowed in a component"))
+      (if (or super (!= k -1)) (emit! op-push-self 0 0) (gen-expr! rcv))
       (while (< i (vec-len msgs))
         (let ((m (vec-get msgs i)))
           (if (< i (- (vec-len msgs) 1)) (emit! op-dup 0 0))
           (gen-args! (node-c m))
-          (emit! (if super op-super-send op-send) (lit! (cg-sym (node-b m))) (vec-len (node-c m)))
+          (emit! (if super op-super-send op-send)
+                 (lit! (cg-sym (if (!= k -1) (ref-selector k (node-b m)) (node-b m)))) (vec-len (node-c m)))
           (if (< i (- (vec-len msgs) 1)) (emit! op-pop 0 0)))
         (set! i (+ i 1))))))
 
@@ -533,7 +543,57 @@
   (set! cg-line 0)
   (set! cg-class class)
   (set! cg-ivars (if (= (oop-class class) cls-metaclass) st-nil (oop-at class cls-ivars)))
+  ; portée d'un composant : seuls ses champs sont visibles
+  (if (and (!= cg-scope 0) (!= (oop-at cg-scope 0) st-nil)) (set! cg-ivars (oop-at cg-scope 0)))
+  (set! cg-comp-implicit (and (= cg-scope 0) (component-class? class)))
   (set-vec-len! cg-binds 0))
+
+; classe d'un composant (hérite de la globale Component) : compilée seule (chargeur, Browser), elle
+; reçoit la portée implicite — `local` = self, pas de super
+(define (component-class? c)
+  (let ((a (global-find "Component")))
+    (and (!= c 0) a (class-obj? (oop-at a 1)) (!= (oop-class c) cls-metaclass) (!= c (oop-at a 1))
+         (vf-inherits? c (oop-at a 1)))))
+
+; --- portée de composant (classes par composition, st/kernel/83-composite.st) : Array
+; #(champs refs sélecteur sansSuper) donné par la prim 143 à trois arguments, ou 0. champs : Array
+; de la taille des variables d'instance, nom visible ou nil à chaque rang (nil : celles de la
+; classe) ; sélecteur : Symbol sous lequel installer la méthode (nil : celui du texte)
+(define (scope-selector) (if (= cg-scope 0) st-nil (oop-at cg-scope 2)))
+(define (method-selector m) (if (!= (scope-selector) st-nil) (scope-selector) (cg-sym (node-a m))))
+
+; références de composant (refs de la portée ; `local` d'un composant compilé seul) : noms qui ne
+; sont que des receveurs d'envois, compilés en PUSH_SELF + envoi de `sélecteur , suffixe`. Rend le
+; rang du nom dans les refs (0, 2…), -2 pour `local` implicite (suffixe nil), -1 si ce n'en est pas
+; une (un temporaire ou un argument de même nom l'emporte)
+(define (scope-refs) (if (= cg-scope 0) st-nil (oop-at cg-scope 1)))
+(define (ref-index name)
+  (cond ((find-bind name) -1)
+        ((!= (scope-refs) st-nil)
+         (let ((r (scope-refs)) (i 0) (found -1))
+           (while (and (< found 0) (< i (oop-size r)))
+             (if (st-str= (oop-at r i) name) (set! found i))
+             (set! i (+ i 2)))
+           found))
+        ((and cg-comp-implicit (= name s-local)) -2)
+        (else -1)))
+(define (ref-var-index n) (if (= (node-kind n) n-var) (ref-index (node-a n)) -1))
+; sélecteur envoyé à la référence de rang k
+(define (ref-selector k sel)
+  (let ((suffix (if (= k -2) st-nil (oop-at (scope-refs) (+ k 1)))))
+    (if (= suffix st-nil)
+        sel
+        (let ((b (rsb-new)))
+          (sb-puts! b sel)
+          (sb-puts! b (oop-cstr suffix))
+          (sb-str b)))))
+(define (scope-no-super?) (or cg-comp-implicit (and (!= cg-scope 0) (= (oop-at cg-scope 3) st-true))))
+(define (ref-msg name)
+  (let ((b (rsb-new)))
+    (sb-puts! b "component reference ")
+    (sb-puts! b name)
+    (sb-puts! b " is only a message receiver")
+    (sb-str b)))
 
 ; méthode rapide (exécutée par l'interpréteur sans contexte, voir quick! dans 30-interp) : corps
 ; vide ou `^self` → quick-self ; `^ivar` → quick-getter - i ; `ivar := argument` (seule
@@ -615,13 +675,13 @@
       (set-asm-ntemps! a (- (frame-nslots cg-frame) (vec-len params)))
       (if cg-failed
           0
-          (let ((cm (cg-mark! (asm-finish! a (cg-sym (node-a m)) class))))
+          (let ((cm (cg-mark! (asm-finish! a (method-selector m) class))))
             (oop-at-put! cm m-prim (st-int (node-e m)))
             (if (= (node-e m) 0) (oop-at-put! cm m-prim (st-int (quick-kind cm))))
             (if (!= (node-g m) 0) (oop-at-put! cm m-source (st-string (node-g m))))
             ; installée seulement si le vérificateur l'accepte (22-verify) : un refus ici est une
             ; erreur du générateur
-            (if (and (not cg-no-install) (not (method-install! class (cg-sym (node-a m)) cm)))
+            (if (and (not cg-no-install) (not (method-install! class (method-selector m) cm)))
                 (cg-fail! vf-msg)
                 cm))))))
 
