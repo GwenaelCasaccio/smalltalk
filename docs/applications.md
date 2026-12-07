@@ -234,6 +234,13 @@ Règles :
 - Sans bureau qui tourne (tests sur `Desktop on: aScreen`), il n'y a pas de processus : tout est
   exécuté tout de suite, dans l'ordre.
 
+La préemption n'a jamais lieu dans une primitive. Les primitives qui pouvaient durer longtemps sont
+donc bornées : grands entiers (multiplication, division, écriture, lecture : au-delà d'une taille,
+le code Smalltalk de repli enchaîne des appels courts), `Smalltalk gc` (collecte par tranches), copies
+et ops système (leur travail compte dans le temps virtuel et raccourcit la tranche). Un calcul de
+priorité 4 qui fait ces opérations laisse passer l'application et le compositeur en quelques ms. La
+section « Primitives les plus longues » du profileur (`Alt-P`) montre ce qui reste d'un bloc.
+
 Les touches tapées d'avance restent dans l'ordre : tant que l'application occupée n'a pas fini (une
 fenêtre qu'elle ouvre comprise), les suivantes l'attendent, puis vont à la fenêtre alors active.
 Seuls les gestes du bureau (ses raccourcis, la barre du haut, les cadres, une autre fenêtre)

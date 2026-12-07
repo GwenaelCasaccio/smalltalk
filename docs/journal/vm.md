@@ -65,3 +65,24 @@ Assembleur/désassembleur texte, `swap`/`over` (refusés pour l'instant), I/O r�
   - 25 allocations de 400 Ko dans le tas de 16 Mo du harnais coûtent 1,28 milliard d'instructions, dont 73 % en collectes complètes, avec ou sans facturation (étape 5 du chantier).
 
   Tests : `src/vm/tests.rs` (`bulk_instructions_bill_virtual_time_without_changing_the_instruction_count`, `billed_work_shortens_the_current_slice`, `clock_hide_also_hides_billed_work`), `tests/stl/72-billed.st` (50 copies de 400 Ko = plus de 3 ms ; un processus plus prioritaire en attente d'un Delay de 3 ms se réveille au milieu de 200 copies, et non après), aussi sous les variantes GC, JIT et compilateur Smalltalk.
+- **Bilan du chantier « primitives longues »** (décembre 2026, étapes 1 à 7). Avant, une primitive pouvait bloquer la VM des secondes : pas de préemption, pas de Delay, pas de compositeur. Plus long appel d'une seule primitive (instructions de la VM, CLI, tas de 64 Mo ; 100 instructions = 1 µs virtuelle) :
+
+  | Opération | Avant | Après |
+  |---|---|---|
+  | 2^100000 // 2^50000 | 1,88 G | 1,17 M |
+  | `3000 factorial printString` | 44 M | 0,88 M |
+  | `10000 factorial` (total) | 7,1 G | 2,24 G (plus long appel 0,45 M) |
+  | 16 Ko × 16 Ko (multiplication) | un appel | 0,51 M (Karatsuba) |
+  | `Smalltalk gc` | 68 M | 2,9 M (la remarque) |
+  | `Vat retainedBytesOf:` (harnais) | 83 M | 66 M (garde à 10 % du temps) |
+
+  1) mesure (profileur, « Primitives les plus longues », [profileur](profileur.md)) ; 2) travail des instructions par blocs et des ops `Sys` facturé au temps virtuel ; 3-4) grands entiers ([smalltalk](smalltalk.md), `docs/numbers.md`) ; 5-6) collecte complète par tranches et autres parcours du tas ([gc](gc.md)) ; 7) test du bureau réel `the_desktop_stays_responsive_during_long_primitives` (`tests/tui.rs`) : pendant un calcul de collectes, divisions et écritures de grands entiers, un second Workspace aboutit et un Delay de 10 ms réveille son processus en moins de 100 ms (sur `master` : l'évaluation n'aboutit pas en 8 s), guide `docs/applications.md`.
+
+  Reste d'un bloc :
+  - les collectes complètes de l'allocateur quand la place manque (`gc-check-slow-run!` : 25 allocations de 400 Ko dans le tas de 16 Mo du harnais coûtent 1,28 G instructions) ;
+  - la remarque du GC incrémental ;
+  - la mesure mémoire des vats ;
+  - le compactage (`Smalltalk compact`, image, clonage d'un monde) ;
+  - les changements de forme.
+
+  Défauts antérieurs trouvés en chemin : un tour de vat arrêté par son budget d'allocation laisse ses allocations vivantes (tenues par une pile de contextes) ; `81-wire-prims` déborde du tas sous `STL_COMPILER=smalltalk` (déjà sur `master`).
