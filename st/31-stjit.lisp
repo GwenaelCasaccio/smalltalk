@@ -74,6 +74,7 @@
 (define stjit-args 0)
 (define stjit-strs 0)
 (define stjit-lits 0)
+(declare (gc-transient stjit-lits))
 (define stjit-depth 0)
 (define stjit-lead 0)
 (define stjit-cap 0)

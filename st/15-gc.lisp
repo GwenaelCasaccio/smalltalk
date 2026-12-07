@@ -26,6 +26,8 @@
 
 (define (root-add! o) (vec-push! st-roots o))
 (define (root-get i) (vec-get st-roots i))
+; retire et rend la dernière racine ajoutée
+(define (root-pop!) (vec-pop! st-roots))
 
 ; méthode de la dernière primitive appelée par un envoi (send!, stjit-send!) : racine, relue pour
 ; activer son code de repli quand la primitive échoue (elle a pu collecter avant). Un envoi fait par
@@ -1109,14 +1111,17 @@
 ; les tests qui acceptent une valeur peut-être déplacée
 (declare (gc-safe-point gc-minor-inner! gc-compact-inner!)
          (gc-no-collect roots-map! gc-map-roots!)
-         (oop-result oop-at oop-alloc root-get)
+         (oop-result oop-at oop-alloc root-get root-pop!)
          (gc-roots roots-map!)
          (gc-stale-ok int? int-val imm? float? ptr?)
          ; le code d'une traduction du JIT des méthodes, appelé une fois, ne fait que définir
          (gc-indirect-safe stjit-compile!)
          ; contexte comparé après un envoi, seulement si gc-moves n'a pas changé ; valeur relue sur le
          ; seul chemin où do-return! ne collecte pas
-         (gc-guarded op-h-jit c) (gc-guarded stjit-send! c) (gc-guarded op-h-step c) (gc-guarded finish-return! v))
+         (gc-guarded op-h-jit c) (gc-guarded stjit-send! c) (gc-guarded op-h-step c) (gc-guarded finish-return! v)
+         ; la barrière d'écriture elle-même, et les écritures qui s'en passent à bon droit (ctx-at-put! :
+         ; contextes, objets neufs, entiers)
+         (gc-barrier oop-at-put! set-oop-class! ctx-at-put! mark-replaced! gc-shade-at! wb!))
 
 ; point sûr : eden presque plein → collecte mineure, ou complète si l'ancien tas ne pourrait pas
 ; recevoir toute la nursery en gardant sa réserve

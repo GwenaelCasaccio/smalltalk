@@ -185,6 +185,47 @@ fn roots_and_guards() {
 }
 
 #[test]
+fn globals_that_hold_objects_are_roots() {
+    assert_eq!(
+        lint_sp("(define g 0)\n(define (f) (set! g (get 1)))"),
+        ["t.lisp:7: warning: global `g` receives an object but is not a root (roots function)"]
+    );
+    // racine (affectée par la fonction des racines), entier : rien
+    assert!(
+        lint_sp(
+            "(define g 0) (define n 0) (declare (gc-roots roots!)) (define (roots!) (set! g g)) (define (f) (set! g (get 1)) (set! n 3))"
+        )
+        .is_empty()
+    );
+    // transitoire : pas une racine, mais relue après un point sûr dans une même fonction
+    let t = "(define g 0) (declare (gc-transient g))";
+    assert!(lint_sp(&format!("{t} (define (f) (set! g (get 1)) g)")).is_empty());
+    assert_eq!(
+        lint_sp(&format!("{t}\n(define (f) (set! g (get 1))\n (alloc!)\n g)")),
+        ["t.lisp:9: warning: `g` holds an object across the safe point of line 8 (alloc! → move!): reread it"]
+    );
+    // à l'entrée d'une fonction, une transitoire peut désigner un objet
+    assert_eq!(lint_sp(&format!("{t}\n(define (f) (alloc!)\n g)")).len(), 1);
+    assert_eq!(
+        lint_sp("(declare (gc-transient nope))"),
+        ["t.lisp:6:10: warning: `nope` is not a global (declaration `gc-transient`)"]
+    );
+}
+
+#[test]
+fn objects_stored_without_the_write_barrier() {
+    assert_eq!(
+        lint_sp("(define (f o)\n (store (+ o 24) (get 2)))\n(f (get 1))"),
+        ["t.lisp:7: warning: an object is stored without the write barrier (oop-at-put!, wb!)"]
+    );
+    assert_eq!(lint_sp("(define (f o) (aset! o 3 (get 2))) (f (get 1))").len(), 1);
+    // fonction de barrière, entier écrit, mémoire Lisp (adresse qui ne vient pas d'un objet) : rien
+    assert!(lint_sp("(declare (gc-barrier f)) (define (f o) (store (+ o 24) (get 2))) (f (get 1))").is_empty());
+    assert!(lint_sp("(define (f o) (store (+ o 24) 7)) (f (get 1))").is_empty());
+    assert!(lint_sp("(define (f p) (store p (get 2)))").is_empty());
+}
+
+#[test]
 fn bad_declarations() {
     assert_eq!(
         lint_sp("(declare (gc-frob f) (oop-result nope) (gc-guarded alloc! zz))"),

@@ -15,7 +15,17 @@
 //! - `gc-indirect-safe f…` : les appels indirects de `f` ne collectent pas (code qui vient d'être
 //!   compilé : définitions seulement) ;
 //! - `gc-guarded f local…` : dans `f`, ces locaux ne sont relus après un point sûr que sous une
-//!   garde (compteur `gc-moves` inchangé) ; l'analyse, qui ne suit pas les chemins, ne les signale pas.
+//!   garde (compteur `gc-moves` inchangé) ; l'analyse, qui ne suit pas les chemins, ne les signale pas ;
+//! - `gc-barrier f…` : `f` écrit des objets en mémoire sans la barrière d'écriture, à bon droit
+//!   (la barrière elle-même, objets qu'on vient d'allouer, contextes).
+//!
+//! - `gc-transient g…` : les globales `g` ne gardent un objet que le temps d'une opération (registre
+//!   recalculé après chaque collecte, état d'un décodage, d'une compilation) : elles ne sont pas des
+//!   racines ; dans chaque fonction, une telle globale relue après un point sûr est signalée.
+//!
+//! Racines et barrière : une globale qui reçoit un objet doit être affectée par une fonction
+//! `gc-roots` (`roots-map!`) ou déclarée `gc-transient` ; un objet écrit par `store`/`aset!` hors d'une fonction `gc-barrier`
+//! ou `gc-unchecked` est signalé (passer par `oop-at-put!`, `wb!`).
 //!
 //! Inférence : une fonction rend un objet si l'une de ses valeurs de retour en est un ; un
 //! paramètre est un objet si un appel lui en passe un ; un local l'est après une affectation par
@@ -28,7 +38,7 @@ use super::super::ast::*;
 use super::super::opt::children;
 use super::super::{LangError, Span};
 
-const KINDS: [&str; 8] = [
+const KINDS: [&str; 10] = [
     "gc-safe-point",
     "gc-no-collect",
     "gc-unchecked",
@@ -37,6 +47,8 @@ const KINDS: [&str; 8] = [
     "gc-stale-ok",
     "gc-indirect-safe",
     "gc-guarded",
+    "gc-barrier",
+    "gc-transient",
 ];
 
 /// État d'un local : sans objet, objet, objet gardé à travers un point sûr (ligne de ce point).
@@ -71,6 +83,8 @@ impl State {
 }
 
 struct Info {
+    /// Globales `gc-transient` (cellules) : suivies comme des locaux, après ceux de la fonction.
+    transient: Vec<u64>,
     collects: Vec<bool>,
     /// Pourquoi une fonction peut collecter : déclarée (None), appelle `g` (Some(Some(g))), appel
     /// indirect (Some(None)).
@@ -97,6 +111,11 @@ struct Walker<'a> {
     fnames: &'a [String],
     indirect_safe: bool,
     guarded: &'a [&'a str],
+    /// Fonction qui écrit des objets sans barrière (déclarée `gc-barrier`, ou non vérifiée).
+    barrier: bool,
+    /// Première case des globales transitoires dans l'état.
+    tbase: usize,
+    p: &'a Program,
 }
 
 impl Walker<'_> {
@@ -108,6 +127,49 @@ impl Walker<'_> {
 
     fn slot(&self, k: i64) -> usize {
         (k + self.nparams) as usize
+    }
+
+    /// Valeur d'objet, sans réévaluer (variable, appel d'une fonction qui rend un objet).
+    fn oop_value(&self, e: &Expr, st: &State) -> bool {
+        match e {
+            Expr::Var(VarRef::Local(k)) => st.vars[self.slot(*k)] != V::Clean,
+            Expr::Var(VarRef::Global(g)) => match self.transient_slot(*g) {
+                Some(s) => st.vars[s] != V::Clean,
+                None => self.info.root_globals.contains(g),
+            },
+            Expr::Call(f, _) => self.info.ret_oop[*f],
+            Expr::Begin(xs) => xs.last().is_some_and(|x| self.oop_value(x, st)),
+            Expr::At(_, x) => self.oop_value(x, st),
+            Expr::If(_, t, f) => self.oop_value(t, st) || f.as_ref().is_some_and(|f| self.oop_value(f, st)),
+            _ => false,
+        }
+    }
+
+    fn transient_slot(&self, g: u64) -> Option<usize> {
+        self.info.transient.iter().position(|&t| t == g).map(|j| self.tbase + j)
+    }
+
+    /// Lecture d'une case (local ou globale transitoire) : objet ? (signalée si gardée à travers un
+    /// point sûr)
+    fn read_slot(&mut self, s: usize, st: &State) -> bool {
+        if let V::Stale(line, callee) = st.vars[s]
+            && !self.guarded.contains(&self.names[s].as_str())
+        {
+            let name = self.names[s].clone();
+            let chain = self.chain(callee);
+            self.warn(format!(
+                "`{name}` holds an object across the safe point of line {line} ({chain}): reread it"
+            ));
+        }
+        st.vars[s] != V::Clean
+    }
+
+    /// Adresse dans un objet : objet plus un décalage.
+    fn oop_address(&self, e: &Expr, st: &State) -> bool {
+        match e {
+            Expr::Bin(BinOp::Add | BinOp::Sub, a, b) => self.oop_address(a, st) || self.oop_address(b, st),
+            _ => self.oop_value(e, st),
+        }
     }
 
     /// Évalue les enfants dans l'ordre, chacun laissant sa valeur sur la pile : une valeur
@@ -171,23 +233,34 @@ impl Walker<'_> {
             }
             Expr::Var(VarRef::Local(k)) => {
                 let s = self.slot(*k);
-                if let V::Stale(line, callee) = st.vars[s]
-                    && !self.guarded.contains(&self.names[s].as_str())
-                {
-                    let name = self.names[s].clone();
-                    let chain = self.chain(callee);
-                    self.warn(format!(
-                        "`{name}` holds an object across the safe point of line {line} ({chain}): reread it"
-                    ));
-                }
-                (st.vars[s] != V::Clean, false)
+                (self.read_slot(s, st), false)
             }
-            Expr::Var(VarRef::Global(g)) => (self.info.root_globals.contains(g), false),
+            Expr::Var(VarRef::Global(g)) => match self.transient_slot(*g) {
+                Some(s) => (self.read_slot(s, st), false),
+                None => (self.info.root_globals.contains(g), false),
+            },
             Expr::Set(var, x) => {
                 let (o, c) = self.walk(x, st);
-                if let VarRef::Local(k) = var {
-                    let s = self.slot(*k);
-                    st.vars[s] = if o { V::Oop } else { V::Clean };
+                match var {
+                    VarRef::Local(k) => {
+                        let s = self.slot(*k);
+                        st.vars[s] = if o { V::Oop } else { V::Clean };
+                    }
+                    VarRef::Global(g) => {
+                        if let Some(s) = self.transient_slot(*g) {
+                            st.vars[s] = if o { V::Oop } else { V::Clean };
+                        } else if o && !self.info.root_globals.contains(g) {
+                            let name = &self.p.global_names[*g as usize].name;
+                            self.warn(format!("global `{name}` receives an object but is not a root (roots function)"));
+                        }
+                    }
+                }
+                (false, c)
+            }
+            Expr::Store(_, a, v) => {
+                let c = self.operands(&[a, v], st);
+                if !self.barrier && self.oop_value(v, st) && self.oop_address(a, st) {
+                    self.warn("an object is stored without the write barrier (oop-at-put!, wb!)".into());
                 }
                 (false, c)
             }
@@ -316,10 +389,10 @@ pub fn check(p: &Program) -> Vec<LangError> {
             out.push(LangError::new(format!("unknown declaration `{}`", d.kind), d.span));
             continue;
         }
-        let names = if d.kind == "gc-guarded" {
-            &d.names[..d.names.len().min(1)]
-        } else {
-            &d.names[..]
+        let names = match d.kind.as_str() {
+            "gc-guarded" => &d.names[..d.names.len().min(1)],
+            "gc-transient" => &[][..],
+            _ => &d.names[..],
         };
         for name in names {
             match fix.get(name.as_str()) {
@@ -342,6 +415,7 @@ pub fn check(p: &Program) -> Vec<LangError> {
     }
     let no_collect = flags("gc-no-collect");
     let indirect_safe = flags("gc-indirect-safe");
+    let barrier = flags("gc-barrier");
     // locaux gardés, par fonction
     let mut guarded: HashMap<usize, Vec<&str>> = HashMap::new();
     for d in p.declarations.iter().filter(|d| d.kind == "gc-guarded") {
@@ -390,6 +464,18 @@ pub fn check(p: &Program) -> Vec<LangError> {
             break;
         }
     }
+    let mut transient: Vec<u64> = Vec::new();
+    for d in p.declarations.iter().filter(|d| d.kind == "gc-transient") {
+        for g in &d.names {
+            match p.global_names.iter().position(|n| &n.name == g && !n.hidden) {
+                Some(c) => transient.push(c as u64),
+                None => out.push(LangError::new(
+                    format!("`{g}` is not a global (declaration `gc-transient`)"),
+                    d.span,
+                )),
+            }
+        }
+    }
     let mut root_globals = HashSet::new();
     for &i in declared.get("gc-roots").into_iter().flatten() {
         for e in &p.functions[i].body {
@@ -404,6 +490,7 @@ pub fn check(p: &Program) -> Vec<LangError> {
     }
     let fnames: Vec<String> = p.functions.iter().map(|f| f.name.clone()).collect();
     let mut info = Info {
+        transient,
         collects,
         why,
         ret_oop: flags("oop-result"),
@@ -435,7 +522,10 @@ pub fn check(p: &Program) -> Vec<LangError> {
                 };
                 let mut names: Vec<String> = f.map(|f| f.params.clone()).unwrap_or_default();
                 names.extend(f.map(|f| f.local_names.clone()).unwrap_or_default());
+                names.extend(info.transient.iter().map(|&g| p.global_names[g as usize].name.clone()));
+                // une globale transitoire peut désigner un objet à l'entrée
                 let mut vars = vec![V::Clean; nparams + nlocals];
+                vars.extend(info.transient.iter().map(|_| V::Oop));
                 if let Some(i) = i {
                     for (k, &o) in info.param_oop[i].iter().enumerate() {
                         if o {
@@ -454,6 +544,9 @@ pub fn check(p: &Program) -> Vec<LangError> {
                     names,
                     fnames: &fnames,
                     indirect_safe: i.is_some_and(|i| indirect_safe[i]),
+                    barrier: i.is_some_and(|i| barrier[i] || info.unchecked[i]),
+                    tbase: nparams + nlocals,
+                    p,
                     guarded: i.and_then(|i| guarded.get(&i)).map_or(&[], |v| v.as_slice()),
                 };
                 let mut st = State { vars, dead: false };

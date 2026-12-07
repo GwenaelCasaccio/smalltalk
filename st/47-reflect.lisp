@@ -307,6 +307,7 @@
 ; échangeable : pas un entier, nil, un booléen, ni un objet lu à même la mémoire par le runtime
 (define bec-proc 0)
 (define bec-sem 0)
+(declare (gc-transient bec-proc bec-sem))
 (define (become-swappable? o)
   (and (ptr? o) (!= o st-nil) (!= o st-true) (!= o st-false) (not (class-obj? o))
        (not (fwd-replaced? o)) (not (frozen? o))
