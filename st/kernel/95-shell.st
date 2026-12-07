@@ -293,22 +293,9 @@ Object subclass: Shell [
     Transcript show: (Ansi bold: 'Smalltalk'); show: ' - :help pour l''aide, Ctrl-D ou :quit pour quitter'; nl
   ]
 
-  "vrai si text laisse un crochet, une parenthèse, une accolade, une chaîne ou un commentaire ouvert"
-  Shell class >> isIncomplete: text [
-    | depth i n b mode |
-    depth := 0. i := 1. n := text size. mode := 0.
-    [i <= n] whileTrue: [
-      b := (text at: i) value.
-      mode = 1 ifTrue: [b = 39 ifTrue: [mode := 0]] ifFalse: [
-      mode = 2 ifTrue: [b = 34 ifTrue: [mode := 0]] ifFalse: [
-        b = 39 ifTrue: [mode := 1].
-        b = 34 ifTrue: [mode := 2].
-        b = 36 ifTrue: [i := i + 1].
-        (b = 91 or: [b = 40 or: [b = 123]]) ifTrue: [depth := depth + 1].
-        (b = 93 or: [b = 41 or: [b = 125]]) ifTrue: [depth := depth - 1]]].
-      i := i + 1].
-    ^depth > 0 or: [mode ~= 0]
-  ]
+  "vrai si text laisse un crochet, une parenthèse, une accolade, une chaîne, un commentaire, une
+   commande !…! ou une interpolation @{…} ouverts"
+  Shell class >> isIncomplete: text [ ^ShellSyntax isIncomplete: text ]
 
   "texte sans espaces de tête/queue"
   Shell class >> trim: s [

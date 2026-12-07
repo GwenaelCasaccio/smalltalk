@@ -80,6 +80,13 @@ Plan du 2026-12-07 (7 étapes, 0 à 6), pas commencé ; révisé le même jour d
   - plusieurs commandes sur une ligne, commande suivie de `==>`, d'une cascade, d'un des messages de la liste, de `&` ;
   - erreurs et positions rapportées sur la ligne tapée ; apostrophes et accolades déséquilibrées dans `!…!` (`it's`, `{`).
 
+**Fait** (2026-12-07) : `st/kernel/95-shellcmd.st` (`ShellSyntaxError`, `ShellLineGrammar`, `ShellSyntax`), `Shell isIncomplete:` délègue à `ShellSyntax isIncomplete:` (le décompte des crochets s'applique au texte réécrit). Écarts au plan :
+- la grammaire s'appelle `ShellLineGrammar` : `ShellLine` est déjà la ligne cliquable du shell (`96-shellactions.st`) ;
+- pas de table des positions : les erreurs de compilation sont données par ligne, et la réécriture garde les sauts de ligne (le texte d'une commande sur plusieurs lignes reste dans sa chaîne littérale) ; les erreurs de `ShellSyntax` donnent la ligne de la ligne tapée ;
+- une commande peut être imbriquée dans une interpolation (`!a @{!b!}!`).
+
+Audit : 44 méthodes du système contiennent un `!` (chaînes, commentaires, `$!`), toutes ressortent identiques (test `testKernelSourcesAreUnchanged`). Coût (temps réel, CLI) : ces 62 Ko sont réécrits en 1,5 s, autant que `StParser parseMethod:` sur les mêmes sources (1,2 s), soit quelques millisecondes pour une ligne tapée ; une ligne sans `!` ne passe pas par la grammaire. Tests : `tests/sunit/shellsyntax.st`.
+
 ## Étape 2 : grammaire des mots
 - `CommandWords` (sous-classe de `Grammar`, entrée structurée) : rend une liste de mots, chaque mot étant une suite de parties (texte nu, texte entre apostrophes, valeur). Erreurs : apostrophe non fermée, valeur de plusieurs éléments collée à un mot, valeur non convertible.
 - Tests SUnit purs : blancs multiples, tabulations et sauts de ligne, mots vides `''`, apostrophes collées (`a'b c'd` = un mot), valeurs en tête, en fin et au milieu d'un mot, collections vides (aucun argument), `SmallInteger maxVal`, grands entiers, flottants.
