@@ -342,7 +342,7 @@
 (define (alloc-attribute!)
   (let ((now (alloc-total)))
     (if (and (!= ip-proc 0) (> (oop-size ip-proc) proc-budget))
-        (let ((d (- now alloc-mark)) (a (oop-at ip-proc proc-alloc)) (b (oop-at ip-proc proc-budget)))
+        (let ((d (- now alloc-mark)) (a (oop-at ip-proc proc-alloc)))
           (if (> d 0) (oop-at-put! ip-proc proc-alloc (st-int (+ (if (int? a) (int-val a) 0) d))))))
     (set! alloc-mark now)))
 ; budget du processus actif dépassé : vecteur levé (livré à la prochaine fenêtre, dans ce processus :

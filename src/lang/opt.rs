@@ -126,7 +126,7 @@ fn walk(e: &Expr, f: &mut impl FnMut(&Expr)) {
     }
 }
 
-fn any(e: &Expr, p: &impl Fn(&Expr) -> bool) -> bool {
+pub(crate) fn any(e: &Expr, p: &impl Fn(&Expr) -> bool) -> bool {
     p(e) || children(e).into_iter().any(|c| any(c, p))
 }
 

@@ -611,10 +611,10 @@
         (begin
           ; mise au point : message du service après le texte refusé
           (if stjit-dump
-              (let ((len (sys 20 0 0 0 0)) (msg 0))
-                (set! msg (xmalloc (+ len 1)))
-                (sys 21 msg len 0 0)
-                (sys 13 stjit-dump (strlen stjit-dump) msg len)))
+              (let ((mlen (sys 20 0 0 0 0)) (msg 0))
+                (set! msg (xmalloc (+ mlen 1)))
+                (sys 21 msg mlen 0 0)
+                (sys 13 stjit-dump (strlen stjit-dump) msg mlen)))
           (return (stjit-fail! m))))
     (set! e (call e))
     (set! stjit-compiled (+ stjit-compiled 1))

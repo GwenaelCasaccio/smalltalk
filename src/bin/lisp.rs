@@ -19,6 +19,8 @@ Compile les FILE comme un seul programme (dans l'ordre) et l'exécute ; chaque `
   --no-jit       sans JIT (interpréteur seul ; aussi VM_JIT=0)
   --no-prelude   ne pas charger la bibliothèque standard
   --disasm       affiche le code généré (avec noms de fonctions) sans l'exécuter
+  --lint         vérifie le programme sans l'exécuter : avertissements sur stderr
+                 (`fichier:ligne:colonne: warning: …`), prélude compris ; code 3 s'il y en a
   --trace        écrit sur stderr chaque instruction exécutée (ip, instruction, haut de pile)
   --profile      compte les instructions par fonction (rapport sur stderr) ; si le programme
                  définit `profile-start!`, le comptage commence à son premier appel
@@ -31,7 +33,8 @@ Compile les FILE comme un seul programme (dans l'ordre) et l'exécute ; chaque `
   --debug-server même chose sans invite, chaque réponse terminée par une ligne `@end` (pour
                  un autre programme : débogueur du bureau Smalltalk)
 
-Codes de sortie : 0 succès, 1 erreur d'usage/lecture/compilation, 2 erreur d'exécution.";
+Codes de sortie : 0 succès, 1 erreur d'usage/lecture/compilation, 2 erreur d'exécution,
+3 avertissements (--lint).";
 
 fn number(flag: &str, v: Option<String>) -> Result<u64, String> {
     v.ok_or_else(|| format!("{flag} needs a value"))?
@@ -60,7 +63,7 @@ fn main() -> ExitCode {
         ..CompileOptions::default()
     };
     let mut stack: u64 = 1 << 22;
-    let (mut disasm, mut trace, mut profile) = (false, false, false);
+    let (mut disasm, mut trace, mut profile, mut lint) = (false, false, false, false);
     // 0 : exécution ; 1 : débogueur (invite) ; 2 : serveur de débogage
     let mut debug = 0u8;
     let mut lisp_compiler = false;
@@ -80,6 +83,10 @@ fn main() -> ExitCode {
             }
             "--disasm" => {
                 disasm = true;
+                Ok(())
+            }
+            "--lint" => {
+                lint = true;
                 Ok(())
             }
             "--trace" => {
@@ -160,6 +167,22 @@ fn main() -> ExitCode {
         v.extend(named);
         named = v;
         opts.heap_cells = opts.heap_cells.max(1 << 22);
+    }
+    if lint {
+        return match vm::lang::lint::lint_named(&named, &opts) {
+            Ok(ws) if ws.is_empty() => ExitCode::SUCCESS,
+            Ok(ws) => {
+                ws.iter().for_each(|w| eprintln!("{w}"));
+                ExitCode::from(3)
+            }
+            Err(e) => {
+                match e.span {
+                    Some(s) => eprintln!("{}:{e}", source_name(&named, &opts, s.file)),
+                    None => eprintln!("{}: {e}", files.join(" ")),
+                }
+                ExitCode::from(1)
+            }
+        };
     }
     let compiled = match compile_named(&named, &opts) {
         Ok(c) => c,

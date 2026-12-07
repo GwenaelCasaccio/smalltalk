@@ -87,7 +87,7 @@
 
 ; --- ensembles d'entiers triés sans doublon (vecteurs)
 (define (lc-add-sorted! v x)
-  (let ((i 0) (j 0) (found 0))
+  (let ((i 0) (j 0))
     (while (and (< i (vec-len v)) (< (vec-get v i) x)) (set! i (+ i 1)))
     (if (and (< i (vec-len v)) (= (vec-get v i) x))
         0
@@ -138,7 +138,7 @@
 (define (lc-op-in? op a b c d e f g) (or (= op a) (= op b) (= op c) (= op d) (= op e) (= op f) (= op g)))
 
 (define (lc-fold-bin e)
-  (let ((op (lc-e-a e)) (x (lc-e-b e)) (y (lc-e-c e)) (ia 0) (s 0))
+  (let ((op (lc-e-a e)) (x (lc-e-b e)) (y (lc-e-c e)) (ia 0))
     (cond ((and (lc-is-int x) (lc-is-int y))
            (if (lc-eval op (lc-e-a x) (lc-e-a y)) (lc-int lc-ev) 0))
           ; éléments neutres (l'autre opérande est évalué une fois, comme avant)
@@ -274,7 +274,7 @@
 (define (lc-constant-globals p)
   (let ((ng (lc-prog-globals p)) (fns (lc-prog-functions p)) (main (lc-prog-main p)) (sets 0) (i 0) (j 0) (f 0)
         (reads 0) (frefs 0) (per-reads (vec-new)) (per-fns (vec-new)) (maybe 0) (visited 0) (consts 0) (has 0) (any 0)
-        (item 0) (stmt 0) (v 0) (g 0) (stack 0) (ix 0) (used 0) (r 0) (fs 0))
+        (item 0) (stmt 0) (v 0) (g 0) (stack 0) (ix 0) (used 0) (fs 0))
     (set! sets (lc-zeros ng))
     (while (< i (vec-len fns))
       (set! f (vec-get fns i))
@@ -377,7 +377,7 @@
 (define lc-functions 0)
 
 (define (lc-rename e base np subst)
-  (let ((k (lc-e-kind e)) (n 0) (i 0) (s 0))
+  (let ((k (lc-e-kind e)) (n 0) (i 0))
     (cond ((and (= k lc-x-var) (= (lc-e-a e) 0))
            (set! n (lc-e-b e))
            (if (>= n 0)
@@ -412,7 +412,7 @@
 
 (define (lc-expand c args)
   (let ((np (lc-fn-nparams c)) (base lc-next-local) (body 0) (runs 0) (pre (vec-new)) (subst (vec-new)) (i 0) (j 0)
-        (a 0) (assigned 0) (direct 0) (t 0) (v 0) (later 0))
+        (a 0) (assigned 0) (direct 0) (t 0) (later 0))
     (set! body (lc-copy-vec (lc-fn-body c)))
     (set! lc-next-local (+ lc-next-local (lc-fn-nlocals c)))
     (while (< i (vec-len (lc-fn-locals c)))

@@ -8,6 +8,7 @@ pub mod debug;
 pub mod debugger;
 pub mod incremental;
 pub mod lexer;
+pub mod lint;
 pub mod opt;
 pub mod reader;
 
@@ -179,7 +180,9 @@ pub fn compile_for_debug(srcs: &[(&str, &str)], opts: &CompileOptions) -> Result
     compile_full(srcs, opts, false)
 }
 
-fn compile_full(srcs: &[(&str, &str)], opts: &CompileOptions, inline: bool) -> Result<Compiled, LangError> {
+/// Lit le prélude (selon `opts`) puis les sources : formes de premier niveau et fichiers des
+/// métadonnées.
+fn read_sources(srcs: &[(&str, &str)], opts: &CompileOptions) -> Result<(Vec<reader::Sexp>, Vec<debug::SourceFile>), LangError> {
     let mut forms = Vec::new();
     let mut files = Vec::new();
     if opts.prelude {
@@ -198,6 +201,11 @@ fn compile_full(srcs: &[(&str, &str)], opts: &CompileOptions, inline: bool) -> R
             text: src.to_string(),
         });
     }
+    Ok((forms, files))
+}
+
+fn compile_full(srcs: &[(&str, &str)], opts: &CompileOptions, inline: bool) -> Result<Compiled, LangError> {
+    let (forms, files) = read_sources(srcs, opts)?;
     let mut program = analyze::analyze(&forms)?;
     if inline {
         opt::optimize(&mut program);

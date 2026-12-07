@@ -273,4 +273,6 @@ pub struct Program {
     pub main_folded: Vec<u64>,
     /// Première cellule nommée par `global_names` (0 ; pour une unité : la première nouvelle).
     pub global_base: u64,
+    /// Avertissements de l'analyse (voir `lint`) : sans effet sur le code.
+    pub warnings: Vec<super::LangError>,
 }

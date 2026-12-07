@@ -57,7 +57,7 @@
     r))
 
 (define (run-prim7! n argc)
-  (let ((rcv (arg! argc 0)))
+  (begin
     (cond
       ((= n 210)
        ; SystemDictionary>>lispMemory → #(octets utilisés octets libres instructions-du-code
@@ -91,11 +91,11 @@
              0)))
       ((= n 208)
        ; World class>>primKernelNames → Array des noms des fichiers du noyau, dans l'ordre
-       (let ((n (if kernel-sources (/ (vec-len kernel-sources) 2) 0)))
-         (gc-ensure! (+ 64 (* 8 n) (* 64 n)))
-         (let ((a (array-new n)) (i 0))
+       (let ((count (if kernel-sources (/ (vec-len kernel-sources) 2) 0)))
+         (gc-ensure! (+ 64 (* 8 count) (* 64 count)))
+         (let ((a (array-new count)) (i 0))
            (root-add! a)
-           (while (< i n)
+           (while (< i count)
              (oop-at-put! (root-get (- (vec-len st-roots) 1)) i (st-string (vec-get kernel-sources (* 2 i))))
              (set! i (+ i 1)))
            (let ((r (root-get (- (vec-len st-roots) 1))))

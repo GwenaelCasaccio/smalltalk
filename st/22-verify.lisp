@@ -407,7 +407,7 @@
   (let ((ok 1) (i 0))
     (while (and ok (< i (oop-size specs)))
       (let ((sp (oop-at specs i)))
-        (let ((c (oop-at sp 0)) (s (if (= (oop-at sp 3) st-nil) (class-super (oop-at sp 0)) (oop-at sp 3))))
+        (let ((s (if (= (oop-at sp 3) st-nil) (class-super (oop-at sp 0)) (oop-at sp 3))))
           (if (and (!= s st-nil) (< (oop-size (oop-at sp 1)) (reshape-new-fixed specs s))) (set! ok 0))))
       (set! i (+ i 1)))
     (let ((o (heap-first)))

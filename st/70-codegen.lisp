@@ -407,7 +407,7 @@
 
 ; --- blocs réels
 (define (gen-block! n)
-  (let ((params (node-a n)) (outer (cg-asm)) (saved cg-frame) (mark (vec-len cg-binds)))
+  (let ((params (node-a n)) (saved cg-frame) (mark (vec-len cg-binds)))
     (let ((a (asm-new (vec-len params) 0)))
       (let ((f (frame-new a saved (vec-len params) 1)) (i 0))
         (set! cg-frame f)

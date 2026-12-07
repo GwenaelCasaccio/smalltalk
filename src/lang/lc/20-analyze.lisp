@@ -906,7 +906,7 @@
     (return (lc-nxs lc-x-begin out))))
 
 (define (lc-cond items span)
-  (let ((n (- (vec-len items) 1)) (tests (vec-new)) (bodies (vec-new)) (i 0) (c 0) (l 0) (acc 0) (has 0))
+  (let ((n (- (vec-len items) 1)) (tests (vec-new)) (bodies (vec-new)) (i 0) (c 0) (l 0) (acc 0))
     (while (and (= lc-err 0) (< i n))
       (set! c (lc-arg items (+ i 1)))
       (set! l (lc-list c))

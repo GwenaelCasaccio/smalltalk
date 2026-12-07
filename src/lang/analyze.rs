@@ -2,7 +2,7 @@ use std::collections::HashMap;
 
 use super::ast::*;
 use super::reader::{Kind, Sexp};
-use super::{LangError, Span};
+use super::{LangError, Span, opt};
 
 const RESERVED: &[&str] = &[
     "define",
@@ -142,6 +142,14 @@ struct Analyzer {
     func_ext: Vec<Option<u64>>,
     global_base: u64,
     cell_limit: u64,
+    /// Avertissements (`lint`) ; sans effet sur le code. Pour chaque local de la fonction en
+    /// cours : position de sa liaison et nombre de lectures.
+    warnings: Vec<LangError>,
+    local_spans: Vec<Span>,
+    local_reads: Vec<u32>,
+    /// Liaison d'un `let` dont la valeur lit la variable masquée (`(let ((n (f n))) …)`) :
+    /// voulue, pas d'avertissement.
+    rebinding: bool,
 }
 
 /// Environnement d'une unité compilée à l'exécution (voir `incremental`) : ce qui est déjà
@@ -192,6 +200,10 @@ fn analyze_in(forms: &[Sexp], env: Option<&UnitEnv>) -> Result<Program, LangErro
         func_ext: Vec::new(),
         global_base: 0,
         cell_limit: u64::MAX,
+        warnings: Vec::new(),
+        local_spans: Vec::new(),
+        local_reads: Vec::new(),
+        rebinding: false,
     };
     if let Some(env) = env {
         for s in &env.structs {
@@ -261,6 +273,7 @@ fn analyze_in(forms: &[Sexp], env: Option<&UnitEnv>) -> Result<Program, LangErro
         structs: a.struct_defs,
         main_folded: Vec::new(),
         global_base: a.global_base,
+        warnings: a.warnings,
     })
 }
 
@@ -464,9 +477,17 @@ impl Analyzer {
         self.scopes = vec![params, HashMap::new()];
         self.nlocals = Some(0);
         self.local_names.clear();
+        self.local_spans.clear();
+        self.local_reads.clear();
         let body = self.stmts(&l[2..])?;
         self.scopes.clear();
         let nlocals = self.nlocals.take().unwrap();
+        for (k, name) in self.local_names.iter().enumerate() {
+            if self.local_reads[k] == 0 && !name.starts_with(['_', ' ']) {
+                self.warnings
+                    .push(LangError::new(format!("local `{name}` is never read"), self.local_spans[k]));
+            }
+        }
         Ok(Function {
             name: self.func_names[ix].clone(),
             nparams: n,
@@ -501,7 +522,7 @@ impl Analyzer {
 
     /// Crée (ou réutilise, dans la même portée) la liaison `name`.
     /// Hors fonction, les liaisons locales deviennent des globales cachées.
-    fn bind(&mut self, name: &str) -> VarRef {
+    fn bind(&mut self, name: &str, span: Span) -> VarRef {
         if self.scopes.is_empty() {
             let addr = match self.globals.get(name) {
                 Some(&a) => a,
@@ -521,6 +542,13 @@ impl Analyzer {
                 *n += 1;
                 let k = *n - 1;
                 self.local_names.push(name.to_string());
+                self.local_spans.push(span);
+                self.local_reads.push(0);
+                let outer = self.scopes[..self.scopes.len() - 1].iter().rev().find_map(|s| s.get(name));
+                if matches!(outer, Some(VarRef::Local(_))) && !self.rebinding {
+                    self.warnings
+                        .push(LangError::new(format!("`{name}` shadows an enclosing local"), span));
+                }
                 VarRef::Local(k)
             }
             None => VarRef::Global(self.new_global(name, true)),
@@ -535,7 +563,17 @@ impl Analyzer {
 
     /// Suite d'instructions : chacune porte sa position (`Expr::At`).
     fn stmts(&mut self, xs: &[Sexp]) -> Result<Vec<Expr>, LangError> {
-        xs.iter().map(|x| Ok(Expr::At(loc(x.span), Box::new(self.expr(x)?)))).collect()
+        let out: Vec<Expr> = xs
+            .iter()
+            .map(|x| Ok(Expr::At(loc(x.span), Box::new(self.expr(x)?))))
+            .collect::<Result<_, _>>()?;
+        if let Some(i) = out[..out.len().saturating_sub(1)]
+            .iter()
+            .position(|e| matches!(e, Expr::At(_, e) if matches!(**e, Expr::Return(_) | Expr::Trap(_))))
+        {
+            self.warnings.push(LangError::new("unreachable code", xs[i + 1].span));
+        }
+        Ok(out)
     }
 
     fn boxed(&mut self, x: &Sexp) -> Result<Box<Expr>, LangError> {
@@ -548,6 +586,11 @@ impl Analyzer {
             Kind::Str(t) => Ok(Expr::Str(self.intern(t))),
             Kind::Sym(name) => {
                 if let Some(v) = self.lookup(name) {
+                    if let VarRef::Local(k) = v
+                        && k >= 0
+                    {
+                        self.local_reads[k as usize] += 1;
+                    }
                     Ok(Expr::Var(v))
                 } else if let Some(&ix) = self.func_ix.get(name.as_str()) {
                     Ok(Expr::FuncAddr(ix))
@@ -596,6 +639,7 @@ impl Analyzer {
                     return Err(LangError::new("`if` expects 2 or 3 arguments", span));
                 }
                 let c = self.boxed(&args[0])?;
+                self.check_test(&c, &args[0]);
                 let t = self.boxed(&args[1])?;
                 let e = args.get(2).map(|e| self.boxed(e)).transpose()?;
                 Ok(Expr::If(c, t, e))
@@ -605,7 +649,9 @@ impl Analyzer {
                 if args.is_empty() {
                     return Err(LangError::new("`while` needs a condition", span));
                 }
-                Ok(Expr::While(self.boxed(&args[0])?, self.stmts(&args[1..])?))
+                let c = self.boxed(&args[0])?;
+                self.check_test(&c, &args[0]);
+                Ok(Expr::While(c, self.stmts(&args[1..])?))
             }
             "begin" => Ok(Expr::Begin(self.stmts(args)?)),
             "let" => self.let_form(args, span),
@@ -685,7 +731,7 @@ impl Analyzer {
                 let a = self.expr(&args[1])?;
                 let n = self.expr(&args[2])?;
                 self.scopes.push(HashMap::new());
-                let t = self.bind(" atomic-cas-expected");
+                let t = self.bind(" atomic-cas-expected", span);
                 self.scopes.pop();
                 let saved = Expr::Begin(vec![Expr::Set(t, Box::new(a)), Expr::Var(t)]);
                 let cas = Expr::Mem(MemOp::Cas, vec![p, saved, n]);
@@ -903,6 +949,19 @@ impl Analyzer {
         Ok(Expr::Bin(BinOp::Add, base, i))
     }
 
+    /// Avertit d'une condition qui vaut toujours 0 (instruction : `set!`, `store`, `while`…).
+    fn check_test(&mut self, e: &Expr, s: &Sexp) {
+        let void = match e {
+            Expr::Set(..) | Expr::While(..) | Expr::Store(..) | Expr::Print(_) | Expr::PutChar(_) | Expr::Flush => true,
+            Expr::Sti | Expr::Cli | Expr::SetQuantum(_) | Expr::SetHandler(..) | Expr::SetIrqKey(_) => true,
+            Expr::Mem(op, _) => op.is_void(),
+            _ => false,
+        };
+        if void {
+            self.warnings.push(LangError::new("this condition is always false", s.span));
+        }
+    }
+
     fn struct_info(&self, s: &Sexp) -> Result<&StructInfo, LangError> {
         let name = self.name_of(s, "struct")?;
         self.structs
@@ -927,7 +986,7 @@ impl Analyzer {
             _ => return Err(LangError::new("`define` takes at most one value", span)),
         };
         // l'initialisation est analysée avant la liaison : `(define x (+ x 1))` voit l'ancien x
-        let var = self.bind(name);
+        let var = self.bind(name, target.span);
         Ok(Expr::Set(var, Box::new(init)))
     }
 
@@ -945,12 +1004,16 @@ impl Analyzer {
             if RESERVED.contains(&name) {
                 return Err(LangError::new(format!("`{name}` is reserved"), pair[0].span));
             }
-            inits.push((name, self.expr(&pair[1])?, loc(b.span)));
+            inits.push((name, self.expr(&pair[1])?, loc(b.span), pair[0].span));
         }
         self.scopes.push(HashMap::new());
         let mut out = Vec::new();
-        for (name, init, at) in inits {
-            let v = self.bind(name);
+        for (name, init, at, span) in inits {
+            let outer = self.lookup(name);
+            self.rebinding =
+                matches!(outer, Some(VarRef::Local(_))) && opt::any(&init, &|e| matches!(e, Expr::Var(v) if Some(*v) == outer));
+            let v = self.bind(name, span);
+            self.rebinding = false;
             out.push(Expr::At(at, Box::new(Expr::Set(v, Box::new(init)))));
         }
         out.extend(self.stmts(&args[1..])?);
@@ -972,6 +1035,7 @@ impl Analyzer {
                 parsed.push((None, Expr::Begin(self.stmts(&l[1..])?)));
             } else {
                 let test = self.expr(&l[0])?;
+                self.check_test(&test, &l[0]);
                 parsed.push((Some(test), Expr::Begin(self.stmts(&l[1..])?)));
             }
         }
