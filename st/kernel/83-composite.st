@@ -31,7 +31,7 @@ Object subclass: Component [
 
 "description d'un composite, et son montage (tout est vérifié avant que rien ne change)"
 Object subclass: CompositeLayout [
-  | name ownFields slots exports origins resolutions exclusions aliases hidden methods initOrder |
+  | name ownFields slots exports origins resolutions exclusions aliases hidden methods initOrder visible variants |
   CompositeLayout class >> name: aSymbol fields: names slots: anArray [
     ^self new setName: aSymbol fields: names slots: anArray
   ]
@@ -76,12 +76,47 @@ Object subclass: CompositeLayout [
   "méthode écrite dans le composite, compilée au montage (compte pour les requires)"
   method: aString [ methods add: aString ]
 
+  "--- variantes par instance : une classe cachée par combinaison d'emplacements, sous-classe
+   privée de Composite (prim 314, sans globale), mise en cache dans la description du composite
+   visible ; `class` y rend le composite visible"
+  "composite visible (nil : c'est lui)"
+  visible [ ^visible ]
+  visible: aClass [ visible := aClass ]
+  variants [ ^variants ifNil: [variants := Dictionary new] ]
+  "clé d'une combinaison : `emplacement=Composant` dans l'ordre des emplacements"
+  variantKey [
+    | w |
+    w := WriteStream on: String new.
+    slots do: [:a | w nextPutAll: a key; nextPut: $=; nextPutAll: a value name] separatedBy: [w nextPut: $,].
+    ^w contents
+  ]
+  "classe cachée de la combinaison où aSlot tient aComponent (créée au premier besoin)"
+  variantWith: aComponent at: aSlot for: visibleClass [
+    | l key cls p |
+    l := self copyForRemount.
+    l setSlot: aSlot to: aComponent.
+    key := l variantKey.
+    key = (visibleClass layout variantKey) ifTrue: [^visibleClass].
+    ^visibleClass layout variants at: key ifAbsent: [
+      l visible: visibleClass.
+      (visibleClass ownMethodSourcesFor: visibleClass layout) do: [:src | l method: src].
+      p := l problemsFor: nil.
+      p isEmpty ifFalse: [^CompositeError new problems: p; signal: name , ' : ' , p first].
+      cls := Composite primPrivateSubclass: (name , '[' , key , ']') mirror: StructureMirror system.
+      l installIn: cls replacing: nil.
+      l compile: 'class [ ^' , name , ' ]' in: cls scope: l ownScope.
+      l noteVariantClass.
+      visibleClass layout variants at: key put: cls]
+  ]
+  "la méthode class d'une variante est engendrée : elle compte comme aplatie"
+  noteVariantClass [ origins at: #class put: {nil. nil. #class} ]
+
   "--- remontage (remplacement, retrait) : copie de la description, règles comprises"
   copyForRemount [ ^self shallowCopy postCopyLayout ]
   postCopyLayout [
     slots := slots copy. resolutions := resolutions copy. exclusions := exclusions copy.
     aliases := aliases copy. hidden := hidden copy. methods := OrderedCollection new.
-    origins := Dictionary new. exports := nil. initOrder := nil
+    origins := Dictionary new. exports := nil. initOrder := nil. visible := nil. variants := nil
   ]
   setSlot: aSlot to: aComponent [ slots := slots collect: [:a | a key == aSlot ifTrue: [aSlot -> aComponent] ifFalse: [a]] ]
   "retire l'emplacement et les règles qui le nomment"
@@ -404,6 +439,16 @@ Object subclass: Composite [
   Composite class >> new [ ^self basicNew initialize ]
   Composite class >> layout [ ^self == Composite ifTrue: [nil] ifFalse: [Composite layouts at: self ifAbsent: [nil]] ]
   Composite class >> isComposite [ ^self layout notNil ]
+  "textes des méthodes écrites dans le composite (pas les méthodes aplaties)"
+  Composite class >> ownMethodSourcesFor: aLayout [
+    | r |
+    r := OrderedCollection new.
+    self selectorsAndMethodsDo: [:s :m | (aLayout isFlattened: s) ifFalse: [r add: m sourceString]].
+    ^r
+  ]
+  "composite visible d'une classe de composite (elle-même, ou celui d'une variante)"
+  Composite class >> visibleComposite [ ^self layout visible ifNil: [self] ]
+  Composite class >> isVariant [ ^self layout notNil and: [self layout visible notNil] ]
   "remplace le composant d'un emplacement : nouvelle forme par nom (champs de même nom gardés),
    puis, si le nouveau composant a migrateFrom:, chaque instance le reçoit avec les anciens champs
    de l'emplacement (Dictionary nom -> valeur) ; tout ou rien : si une migration échoue, l'ancienne
@@ -439,6 +484,12 @@ Object subclass: Composite [
         ^CompositeError new signal: self name , ' : migration failed (' , e messageText , '), nothing changed'].
     ^self
   ]
+  Composite class >> oldFieldsOf: anObject slot: aSlot [
+    | d |
+    d := Dictionary new.
+    anObject realClass allInstVarNames doWithIndex: [:n :i | d at: n put: (anObject instVarAt: i)].
+    ^self oldFields: d slot: aSlot
+  ]
   "champs de l'emplacement dans des valeurs sauvées (nom aplati -> valeur)"
   Composite class >> oldFields: aDictionary slot: aSlot [
     | d prefix |
@@ -453,11 +504,41 @@ Object subclass: Composite [
     l := self layout.
     l isNil ifTrue: [^super primCompile: aString].
     r := self primCompile: aString scope: l ownScope mirror: StructureMirror system.
-    (r isKindOf: CompiledMethod) ifTrue: [l noteOwn: r selector].
+    (r isKindOf: CompiledMethod) ifTrue: [
+      l noteOwn: r selector.
+      "les variantes cachées reçoivent aussi la méthode"
+      l variants do: [:v | v primCompile: aString]].
     ^r
   ]
   "par défaut : les composants, dans l'ordre des dépendances ; un composite qui écrit son
    initialize appelle self initializeComponents (vérifié au montage)"
   initialize [ self initializeComponents ]
   initializeComponents [ ]
+  "classe réelle (une variante cachée redéfinit class pour rendre le composite visible)"
+  realClass [ <primitive: 21> ]
+  "composant de l'emplacement pour cette instance"
+  componentAt: aSlot [ ^self realClass layout componentAt: aSlot asSymbol ]
+  "cette instance seule passe à aComponent dans aSlot : elle devient instance d'une classe cachée
+   (une par combinaison, mise en cache), champs recopiés par nom, migrateFrom: du nouveau
+   composant s'il en a un, puis becomeForward: (même identité, même hachage) ; tout ou rien"
+  replaceComponent: aSlot with: aComponent [
+    | cur vis target new l sel |
+    cur := self realClass.
+    l := cur layout.
+    (l notNil and: [(l componentAt: aSlot asSymbol) notNil])
+      ifFalse: [^CompositeError new signal: cur visibleComposite name , ' has no slot ' , aSlot printString].
+    vis := cur visibleComposite.
+    target := l variantWith: aComponent at: aSlot asSymbol for: vis.
+    target == cur ifTrue: [^self].
+    new := target basicNew.
+    target allInstVarNames doWithIndex: [:n :i | | j |
+      j := cur allInstVarNames indexOf: n.
+      j > 0 ifTrue: [new instVarAt: i put: (self instVarAt: j)]].
+    ((target layout componentAt: aSlot asSymbol) includesSelector: #migrateFrom:) ifTrue: [
+      sel := target layout privateSelector: #migrateFrom: slot: aSlot asSymbol.
+      [new perform: sel with: (Composite oldFieldsOf: self slot: aSlot asSymbol)]
+        on: Error do: [:e | ^CompositeError new signal: vis name , ' : migration failed (' , e messageText , '), nothing changed']].
+    self becomeForward: new.
+    ^new
+  ]
 ]

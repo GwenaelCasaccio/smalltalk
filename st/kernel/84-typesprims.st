@@ -96,6 +96,7 @@ TypeDeclarations subclass: PrimitiveTypes [
   ]
   classes: env [
     env class: 'HeapWalker' sigs: #('primWalk: any limit: Integer -> Boolean').
+    env class: 'Composite' sigs: #('realClass -> Class').
     env class: 'Behavior' sigs: #('ownMethodAt: Symbol -> CompiledMethod | nil'
       'primAddInstVarNames: String mirror: StructureMirror -> self' 'primClassVariables: Array mirror: StructureMirror -> self'
       'primCompile: String mirror: StructureMirror -> CompiledMethod | Array'

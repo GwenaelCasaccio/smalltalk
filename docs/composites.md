@@ -114,4 +114,14 @@ Component subclass: ListStore [
 
 C'est tout ou rien : si une migration échoue, le composite et toutes ses instances reviennent à l'état d'avant, et une `CompositeError` le signale.
 
+## Changer un composant pour une seule instance
+
+```smalltalk
+a replaceComponent: #look with: Loud.   "a seule ; les autres instances de Badge ne changent pas"
+a class.                                  "Badge"
+a realClass.                              "Badge[look=Loud,count=Counted], classe cachée"
+```
+
+L'instance garde son identité (`becomeForward:`) et son hachage ; ses champs sont recopiés par nom, et `migrateFrom:` du nouveau composant est appelé s'il existe. Une classe cachée est créée par combinaison, puis réutilisée ; elle reçoit les méthodes ajoutées ensuite au composite. Remettre le composant d'origine rend l'instance à la classe du composite.
+
 *Guide en cours de rédaction : il suit les étapes du chantier.*

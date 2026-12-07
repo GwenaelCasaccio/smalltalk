@@ -1,0 +1,19 @@
+--- une seule instance change
+('HI!' 'yo' 3 'hi' )
+(true false true true true )
+(true true 'a Badge' )
+Loud
+false
+#Badge[look=Loud,count=Counted]
+--- même combinaison : même classe cachée
+(true 1 )
+--- migrateFrom: et retour au composite visible
+('[box]' 'box' ('look.lines' 'count.n' ) )
+('hi' true 4 )
+--- échec : rien ne change
+CompositeError : Badge : migration failed (no), nothing changed
+('YO!' true )
+CompositeError : Badge has no slot #nope
+CompositeError : Badge : look : Object is not a component (a direct subclass of Component)
+--- les méthodes du composite suivent
+('YO!YO!' 'hihi' 'xx' )
