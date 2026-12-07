@@ -1581,8 +1581,9 @@ pub struct MemFs {
 
 /// Job simulé à entrées-sorties pilotées (`JOB_START`), déterministe (piloté par les événements, pas
 /// par le temps) : `cat` renvoie sur sa sortie ce qu'il reçoit et finit à la fermeture de son entrée ;
-/// `sleep` ne finit qu'au `KILL` (143) ; `warn MSG` écrit MSG sur stderr et finit (statut 3) ; les
-/// autres programmes simulés (`echo`…) finissent tout de suite.
+/// `sleep` ne finit qu'au `KILL` (143) ; `follow MSG` écrit MSG sur sa sortie puis attend le `KILL`
+/// (comme `tail -f` : sortie au fil de l'eau d'un programme qui ne finit pas) ; `warn MSG` écrit MSG
+/// sur stderr et finit (statut 3) ; les autres programmes simulés (`echo`…) finissent tout de suite.
 struct MemIoJob {
     cat: bool,
     /// `wl-copy` simulé : l'entrée devient le presse-papiers à sa fermeture.
@@ -2041,6 +2042,7 @@ impl MemFs {
         match argv[0] {
             "cat" => job.cat = true,
             "sleep" => {}
+            "follow" => job.out.data = format!("{}\n", argv[1..].join(" ")).into_bytes(),
             // presse-papiers simulé (Wayland) : wl-copy range son entrée, wl-paste la rend
             "wl-copy" => job.clip = Some(Vec::new()),
             "wl-paste" => match &self.clipboard {

@@ -11,6 +11,10 @@ Object subclass: Job [
   | id command status reported gone merged sem outAll errAll outFresh errFresh outEof errEof streamed |
   Table := OrderedCollection new.
   Keep := 20.
+  "affichage au fil de l'eau (echoUntilDone) : au plus EchoLines lignes et EchoBytes octets par
+   programme (nil = sans limite) ; au-delà, une note, et la suite n'est plus montrée"
+  EchoLines := 1000.
+  EchoBytes := 262144.
   "Table est partagée par tous les processus : toujours manipulée sous Lock (non réentrant)"
   Lock := Semaphore forMutualExclusion.
   Waiters := OrderedCollection new.
@@ -39,6 +43,10 @@ Object subclass: Job [
   "programme piloté : entrée ouverte (write:, closeInput), stdout et stderr séparés"
   Job class >> open: argv [ ^self launch: argv options: '' ]
   Job class >> openLine: aString [ ^self open: (Run new split: aString) ]
+  Job class >> echoLines [ ^EchoLines ]
+  Job class >> echoLines: n [ EchoLines := n ]
+  Job class >> echoBytes [ ^EchoBytes ]
+  Job class >> echoBytes: n [ EchoBytes := n ]
   "tout objet qui répond à wake (job, socket) peut attendre un événement du vecteur 19"
   Job class >> addWaiter: anObject [ Smalltalk withoutInterrupts: [Waiters add: anObject] ]
   Job class >> removeWaiter: anObject [ Smalltalk withoutInterrupts: [Waiters remove: anObject ifAbsent: [nil]] ]
@@ -216,10 +224,36 @@ Object subclass: Job [
   "source de pipe au fil de l'eau (voir Pipe exec:)"
   isStreamSource [ ^true ]
   "montre la sortie sur le Transcript au fur et à mesure, jusqu'à la fin"
-  echoUntilDone [
-    [Transcript show: self readAvailable. self isDone]
+  "(chaque morceau part tout de suite vers le terminal : tail -f, builds longs ; interrompu, ce
+   qui a été montré reste à l'écran). Au plus Job echoLines lignes et echoBytes octets : un
+   programme bavard ne noie pas l'écran, la suite reste dans le résultat. Rend le nombre d'octets
+   montrés"
+  echoUntilDone [ ^self echoUntilDone: EchoLines bytes: EchoBytes ]
+  echoUntilDone: maxLines bytes: maxBytes [
+    | shown lines cut nl show |
+    shown := 0. lines := 0. cut := false.
+    nl := String with: (Character value: 10).
+    show := [:s | | end i |
+      (cut or: [s isEmpty]) ifFalse: [
+        end := maxBytes isNil ifTrue: [s size] ifFalse: [s size min: maxBytes - shown].
+        maxLines isNil ifFalse: [
+          i := 0.
+          [lines < maxLines and: [(i := s indexOfSubstring: nl startingAt: i + 1) > 0 and: [i <= end]]]
+            whileTrue: [lines := lines + 1].
+          lines >= maxLines ifTrue: [end := end min: i]].
+        Transcript show: (end = s size ifTrue: [s] ifFalse: [s copyFrom: 1 to: end]).
+        shown := shown + end.
+        end < s size ifTrue: [
+          cut := true.
+          (end > 0 and: [(s at: end) value ~= 10]) ifTrue: [Transcript nl].
+          Transcript show: (Ansi gray: '… affichage arrêté après ' ,
+            ((maxLines notNil and: [lines >= maxLines]) ifTrue: [lines printString , ' lignes'] ifFalse: [shown humanSize]) ,
+            ' : la suite est gardée dans le résultat (output) ; Ctrl-C arrête le programme'); nl].
+        Transcript flush]].
+    [show value: self readAvailable. self isDone]
       whileFalse: [self waitUntil: [self pull. outFresh size > 0 or: [self isDone]]].
-    Transcript show: self readAvailable
+    show value: self readAvailable.
+    ^shown
   ]
   "affiche la sortie au fur et à mesure jusqu'à la fin (Ctrl-C interrompt)"
   follow [

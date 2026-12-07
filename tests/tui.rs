@@ -370,25 +370,57 @@ fn a_workspace_placed_in_a_vat_evaluates_in_a_sandbox() {
     assert!(out.contains("HOST 5 false"), "{out:?}");
 }
 
+/// Fait tourner le bureau jusqu'à ce que son écran vérifie `ready` (sans limite de temps virtuel :
+/// une étape n'est envoyée qu'une fois la précédente affichée, quel que soit le rythme).
+fn run_until_screen(vm: &mut vm::Vm, cols: u16, rows: u16, ready: impl Fn(&str) -> bool) {
+    for _ in 0..2_000 {
+        for _ in 0..2_000_000 {
+            if vm.step().unwrap() == vm::Status::Halted {
+                panic!("le bureau s'est arrêté : {}", strip_ansi(&String::from_utf8_lossy(&vm.text())));
+            }
+        }
+        let mut t = Term::new(cols as usize, rows as usize);
+        t.feed(&vm.text());
+        if t.in_alt && ready(&show(&Term::text_of(&t.alt))) {
+            return;
+        }
+    }
+    panic!(
+        "écran attendu jamais atteint : {}",
+        strip_ansi(&String::from_utf8_lossy(&vm.text()))
+    );
+}
+
 #[test]
 fn workspace_defines_a_class_and_a_method() {
-    // chaque évaluation programmée après la précédente : tapée d'avance, une évaluation est
-    // refusée tant que la précédente tourne (« Évaluation en cours »), et sa durée dépend du rythme
+    // chaque évaluation n'est tapée qu'une fois le résultat de la précédente affiché : tapée
+    // d'avance, elle serait refusée tant que la précédente tourne (« Évaluation en cours »), et la
+    // durée des évaluations (démarrage du bureau, historique des classes) dépend du rythme
     let mut first = tool('W');
     first.extend(typed("Object subclass: #Zork"));
-    first.extend([ctrl('d'), KEY_ENTER]);
+    first.extend([ctrl('p'), KEY_ENTER]);
     let mut vm = make_vm(&[Step::Gui], first, 80, 20);
+    // une touche programmée très tard garde l'entrée ouverte (sa fin quitterait le bureau)
+    vm.feed_keys_at(u64::MAX / 2, [0]);
+    run_until_screen(&mut vm, 80, 20, |s| s.contains("Object subclass: #Zork Zork"));
     let mut second = typed("Zork compile: 'hi [ ^#hello ]'");
-    second.extend([ctrl('d'), KEY_ENTER]);
-    vm.feed_keys_at(15_000_000, second);
+    second.extend([ctrl('p'), KEY_ENTER]);
+    vm.feed_keys(second);
+    run_until_screen(&mut vm, 80, 20, |s| {
+        s.lines().any(|l| l.contains("hello ]' ") && !l.contains("hello ]' ║"))
+    });
     let mut third = typed("Zork new hi");
     third.push(ctrl('p'));
-    vm.feed_keys_at(30_000_000, third);
-    vm.feed_keys_at(45_000_000, [ctrl('q')]);
+    vm.feed_keys(third);
+    run_until_screen(&mut vm, 80, 20, |s| s.contains("Zork new hi #hello"));
+    vm.clear_scheduled_keys();
+    vm.feed_keys([ctrl('q')]);
     vm.run().unwrap_or_else(|e| panic!("{e}: {}", String::from_utf8_lossy(&vm.text())));
     let mut t = Term::new(80, 20);
     t.feed(&vm.text());
     let s = show(&t.last_alt.unwrap());
+    // (un résultat affiché est sélectionné : l'Entrée qui suit le remplace)
+    assert!(s.contains("Zork compile: 'hi [ ^#hello ]'"), "{s}");
     assert!(s.contains("Zork new hi #hello"), "{s}");
 }
 

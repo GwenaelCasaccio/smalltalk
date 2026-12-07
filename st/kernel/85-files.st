@@ -340,18 +340,24 @@ Object subclass: Fs [
   Fs class >> exec: argv stdin: input echo: aBoolean [
     | j |
     j := Job launch: argv options: 'merge'.
-    ^[| r |
+    ^[| r shown |
       input isEmpty ifFalse: [j write: input].
       j closeInput.
-      aBoolean ifTrue: [j echoUntilDone].
+      aBoolean ifTrue: [shown := j echoUntilDone].
       r := j result.
       r setCommand: argv first.
-      aBoolean ifTrue: [r markEchoed].
+      aBoolean ifTrue: [r markEchoed: shown].
       r]
       ensure: [j kill; forget]
   ]
-  "sortie au fil de l'eau demandée par l'environnement du processus (ShellTool du bureau)"
+  "sortie au fil de l'eau demandée par l'environnement du processus (shell du bureau et REPL ;
+   héritée par les processus créés)"
   Fs class >> echoing [ ^Processor activeProcess environment at: #liveOutput ifAbsent: [false] ]
+  "montre (ou non) la sortie des programmes lancés par run au fur et à mesure"
+  Fs class >> echoing: aBoolean [ Processor activeProcess environment at: #liveOutput put: aBoolean ]
+  "limite de cet affichage : lignes par programme (nil = sans limite ; voir Job echoLines, echoBytes)"
+  Fs class >> echoLines [ ^Job echoLines ]
+  Fs class >> echoLines: n [ Job echoLines: n ]
 
   "programme interactif : hérite du terminal ; sortie vide, statut = code de sortie"
   Fs class >> execTty: argv [
@@ -761,12 +767,16 @@ Error subclass: RunError [
 "résultat d'un programme lancé : sortie (stderr fusionné), code de sortie"
 Object subclass: ProcessResult [
   | output status command errorOutput echoed |
+  "echoed : nil, ou le nombre d'octets de output déjà montrés au fil de l'eau"
   ProcessResult class >> output: o status: s command: c [ ^self basicNew setOutput: o status: s command: c ]
   setOutput: o status: s command: c [ output := o. status := s. command := c. errorOutput := '' ]
   setCommand: c [ command := c ]
-  "la sortie a déjà été montrée au fur et à mesure"
-  markEchoed [ echoed := true ]
-  isEchoed [ ^echoed == true ]
+  "la sortie a déjà été montrée au fur et à mesure (en entier, ou ses n premiers octets)"
+  markEchoed [ echoed := output size ]
+  markEchoed: n [ echoed := n ]
+  isEchoed [ ^echoed notNil ]
+  "octets de la sortie qui n'ont pas été montrés (affichage arrêté par la limite)"
+  hiddenSize [ ^echoed isNil ifTrue: [0] ifFalse: [output size - echoed max: 0] ]
   output [ ^output ]
   "erreurs (stderr) quand elles n'ont pas été fusionnées dans output"
   errorOutput [ ^errorOutput ]
@@ -782,12 +792,16 @@ Object subclass: ProcessResult [
   ]
   asPipeInput [ ^output ]
   "succès sans sortie (ex. run tty:) : le shell n'affiche rien"
-  isSilentResult [ ^(output isEmpty or: [self isEchoed]) and: [status = 0] ]
+  isSilentResult [ ^(output isEmpty or: [self isEchoed and: [self hiddenSize = 0]]) and: [status = 0] ]
   displayString [ ^output ]
   printOn: aStream [ aStream nextPutAll: 'ProcessResult('; nextPutAll: command; nextPutAll: ' -> '; print: status; nextPut: $) ]
   shellString [
     | text |
-    text := self isEchoed ifTrue: [''] ifFalse: [output].
+    text := self isEchoed
+      ifTrue: [self hiddenSize = 0
+        ifTrue: ['']
+        ifFalse: [Ansi gray: '… ' , self hiddenSize humanSize , ' de sortie non affichés (output)']]
+      ifFalse: [output].
     (text size > 0 and: [(text at: text size) value = 10]) ifTrue: [text := text copyFrom: 1 to: text size - 1].
     status = 0 ifFalse: [
       text := (text isEmpty ifTrue: [''] ifFalse: [text , (String new: 1 withAll: (Character value: 10))]) ,

@@ -1320,7 +1320,14 @@ impl Vm {
         }
         // un message d'un parent ou d'un enfant peut arriver
         let can_receive = self.can_receive();
+        // touche d'interruption armée (REPL pendant une évaluation) : une attente sans lecteur de
+        // touches (un processus attend un programme, `tail -f` muet) la guette aussi, sinon Ctrl-C
+        // n'était vu qu'au prochain calcul (sondage à `Sti`)
+        let watch_irq = !watch_input && self.irq_key != 0;
         loop {
+            if watch_irq && self.take_key(self.irq_key) {
+                self.pending |= 1 << signal::SIGINT;
+            }
             if self.deliverable() {
                 return Some(2);
             }
@@ -1334,7 +1341,7 @@ impl Vm {
                 }
             }
             let now = self.clock_us();
-            let arrival = if watch_input && self.io.is_none() {
+            let arrival = if (watch_input || watch_irq) && self.io.is_none() {
                 self.scheduled.front().map(|&(t, _)| t)
             } else {
                 None
@@ -1397,6 +1404,22 @@ impl Vm {
                 }
                 self.park_until = timeout.map(|t| if self.virtual_clock { since + t } else { Instant::now() + t });
                 return None;
+            }
+            if watch_irq
+                && self.signals
+                && let Some(w) = self.io.as_mut().and_then(|io| io.wait_raw(timeout))
+            {
+                // des octets arrivés : `take_key` les décode au tour suivant
+                match w {
+                    term::Wake::Input => {}
+                    term::Wake::Signal => signal::drain(),
+                    term::Wake::Timeout => {
+                        if self.virtual_clock {
+                            self.vclock += remaining.unwrap_or(0);
+                        }
+                    }
+                }
+                continue;
             }
             match &mut self.io {
                 Some(io) if watch_input => match io.wait_event(timeout) {

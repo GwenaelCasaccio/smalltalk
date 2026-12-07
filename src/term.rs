@@ -126,6 +126,13 @@ pub trait Io: Send {
     fn wait_event(&mut self, _timeout: Option<Duration>) -> Wake {
         Wake::Input
     }
+    /// Attend au plus `timeout` que de nouveaux octets arrivent sur l'entrée, ou un réveil par
+    /// signal, sans tenir compte des touches déjà en file (elles attendent leur lecteur) : sert à
+    /// guetter la touche d'interruption (`take_key`) pendant une attente sans lecteur de touches.
+    /// `None` : non pris en charge (ou entrée finie), l'appelant attend autrement.
+    fn wait_raw(&mut self, _timeout: Option<Duration>) -> Option<Wake> {
+        None
+    }
     /// Rend le terminal à un programme externe (sort du mode raw), puis le reprend.
     fn suspend(&mut self) {}
     fn resume(&mut self) {}
@@ -578,6 +585,13 @@ impl Io for StdIo {
             return Wake::Input;
         }
         poll_input(0, crate::signal::wake_fd(), timeout)
+    }
+
+    fn wait_raw(&mut self, timeout: Option<Duration>) -> Option<Wake> {
+        if self.eof {
+            return None;
+        }
+        Some(poll_input(0, crate::signal::wake_fd(), timeout))
     }
 
     fn take_key(&mut self, key: u64) -> bool {
