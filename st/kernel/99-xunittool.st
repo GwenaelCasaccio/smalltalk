@@ -362,7 +362,7 @@ Browser extend [
     | r cls o |
     r := TestRunner last.
     cls := self liveTargetClass.
-    (r isNil or: [cls isNil or: [(cls isKindOf: Behavior) not or: [(cls inheritsFrom: TestCase) not]]]) ifTrue: [^aSymbol displayString].
+    (r isNil or: [cls isNil or: [(cls isKindOf: Behavior) not or: [(cls inheritsFrom: TestCase) not]]]) ifTrue: [^self withProvenance: aSymbol displayString of: aSymbol].
     o := r outcomes detect: [:x | x className = cls name asString and: [x selector == aSymbol]] ifNone: [nil].
     ^o isNil ifTrue: [aSymbol displayString] ifFalse: [o statusMark , ' ' , aSymbol]
   ]

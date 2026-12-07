@@ -191,6 +191,8 @@ Behavior extend [
   definitionString [
     | c s |
     c := self instanceClass.
+    "composite (83-composite.st) : sa syntaxe"
+    c compositeDefinitionString ifNotNil: [:d | ^d].
     s := WriteStream on: (String new: 128).
     s nextPutAll: (c superclass isNil ifTrue: ['nil'] ifFalse: [c superclass name asString]);
       nextPutAll: ' subclass: '; nextPutAll: c name asString; nextPutAll: ' ['; nl.
@@ -207,6 +209,7 @@ Behavior extend [
   fileOutString [
     | c s |
     c := self instanceClass.
+    c compositeFileOutString ifNotNil: [:d | ^d].
     s := WriteStream on: (String new: 1024).
     s nextPutAll: (c superclass isNil ifTrue: ['nil'] ifFalse: [c superclass name asString]);
       nextPutAll: ' subclass: '; nextPutAll: c name asString; nextPutAll: ' ['; nl.

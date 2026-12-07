@@ -600,7 +600,8 @@ Object subclass: TypeChecker [
     anEnv loadAnnotationsOf: aClass.
     {aClass. aClass class} do: [:side |
       (side selectors asArray sort; yourself) do: [:sel | | src |
-        src := side sourceCodeAt: sel.
+        "méthode aplatie d'un composite : vérifiée dans son composant"
+        src := (side compositeProvenanceOf: sel) isNil ifTrue: [side sourceCodeAt: sel] ifFalse: [nil].
         src isNil ifFalse: [
           (self checkMethod: src in: side env: anEnv) do: [:p | p method: side name , '>>' , sel; methodClass: side selector: sel. r add: p]]]].
     ^r asArray
@@ -892,7 +893,21 @@ Object subclass: TypeChecker [
     (liveGlobals == true and: [n first isLowercase and: [Smalltalk includesKey: n asSymbol]]) ifTrue: [^TyType ofValue: (Smalltalk at: n asSymbol)].
     "une classe connue de l'environnement (vivante, ou déclarée par le texte vérifié)"
     (n first isUppercase and: [(env classInfo: n asString) notNil]) ifTrue: [^TyMeta of: (TyRef name: n asString args: #())].
+    (self componentRefType: n) ifNotNil: [:t | ^t].
     ^TyType any
+  ]
+  "composites (83-composite.st) : dans un composant, local est le composant ; dans un composite, un
+   nom d'emplacement est son composant (receveur seulement : ses envois vont aux méthodes du
+   composant) ; nil sinon"
+  componentRefType: n [
+    | c comp |
+    (className isNil or: [meta == true]) ifTrue: [^nil].
+    c := Smalltalk at: className asSymbol ifAbsent: [nil].
+    (c isKindOf: Behavior) ifFalse: [^nil].
+    (n == #local and: [(c respondsTo: #isComponentClass) and: [c isComponentClass]]) ifTrue: [^TyRef name: className args: #()].
+    ((c respondsTo: #isComposite) and: [c isComposite]) ifFalse: [^nil].
+    comp := c layout componentAt: n.
+    ^comp isNil ifTrue: [nil] ifFalse: [TyRef name: comp name asString args: #()]
   ]
   typeOfReturn: node [
     | t |
@@ -1478,6 +1493,7 @@ TypeChecker extend [
     (liveGlobals == true and: [n first isLowercase and: [Smalltalk includesKey: n asSymbol]]) ifTrue: [^'valeur de la session'].
     (n first isUppercase and: [(env classInfo: n asString) notNil]) ifTrue: [^'classe'].
     (self instVarNames includes: n asString) ifTrue: [^'variable d''instance non typée'].
+    (self componentRefType: n) isNil ifFalse: [^'composant'].
     ^'non typé'
   ]
   instVarNames [

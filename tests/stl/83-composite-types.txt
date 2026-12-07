@@ -1,0 +1,9 @@
+Store>>bad1 ligne 1 : Integer ne comprend pas #frobnicate
+---
+Basket>>bad2 ligne 1 : Integer ne comprend pas #frobnicate
+---
+(ligne 1 : String ne comprend pas #foo )
+(ligne 1 : String ne comprend pas #foo )
+()
+()
+(6 'doesNotUnderstand: frobnicate' )

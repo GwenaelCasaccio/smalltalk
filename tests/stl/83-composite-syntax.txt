@@ -1,0 +1,59 @@
+('fruits' 4 10 'walker' 'store of 4' )
+(true #Composite 'Tests-Composites' (#store #walk ) )
+(#add: #at: #describe #do: #inject:into: #size #storeDescription )
+--- outils
+Composite subclass: Basket [
+  <category: 'Tests-Composites'>
+  | label |
+  <slot: #store is: #Store>
+  <slot: #walk is: #Walk>
+  <resolve: #describe with: #walk>
+  <resolve: #size with: #store>
+  <alias: #storeDescription for: #describe from: #store>
+]
+
+(#size 'store' )
+(#storeDescription 'store (describe)' )
+(#add: 'store' )
+(#add:@store 'store (add:)' )
+(#describe@walk 'walk (describe)' )
+(#initializeComponents 'generated' )
+(#total nil )
+(#label nil )
+(nil nil true )
+(true 'store' nil )
+--- fileOut relu
+Composite subclass: Basket [
+  <category: 'Tests-Composites'>
+  | label |
+  <slot: #store is: #Store>
+  <slot: #walk is: #Walk>
+  <resolve: #describe with: #walk>
+  <resolve: #size with: #store>
+  <alias: #storeDescription for: #describe from: #store>
+
+  Basket class >> labelled: s [ ^self new setLabel: s ]
+
+  fill: n [ 1 to: n do: [:i | store add: i] ]
+
+  label [ ^label ]
+
+  setLabel: s [ label := s ]
+
+  total [ ^walk inject: 0 into: [:a :b | a + b] ]
+]
+
+nil
+(3 'store of 2' (#store #walk ) )
+--- erreurs
+'unknown component NoSuchThing'
+'unknown composite pragma frob:'
+'class variables are not supported in a composite'
+'Bad : conflict: #describe is provided by s, w'
+'composite pragma slot:is: expects symbols'
+'Bad : composite method peek : undefined variable items'
+false
+CompositeError : a composite is made with Composite build: or the composite syntax
+--- rechargement = remontage
+nil
+('x!' 2 false 'store of 2' )

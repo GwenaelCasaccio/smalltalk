@@ -372,21 +372,23 @@ fn a_workspace_placed_in_a_vat_evaluates_in_a_sandbox() {
 
 #[test]
 fn workspace_defines_a_class_and_a_method() {
-    let (screen, _) = desktop_quit_at(
-        vec![
-            tool('W'),
-            typed("Object subclass: #Zork"),
-            vec![ctrl('d'), KEY_ENTER],
-            typed("Zork compile: 'hi [ ^#hello ]'"),
-            vec![ctrl('d'), KEY_ENTER],
-            typed("Zork new hi"),
-            vec![ctrl('p')],
-        ],
-        80,
-        20,
-        45_000_000,
-    );
-    let s = show(&screen);
+    // chaque évaluation programmée après la précédente : tapée d'avance, une évaluation est
+    // refusée tant que la précédente tourne (« Évaluation en cours »), et sa durée dépend du rythme
+    let mut first = tool('W');
+    first.extend(typed("Object subclass: #Zork"));
+    first.extend([ctrl('d'), KEY_ENTER]);
+    let mut vm = make_vm(&[Step::Gui], first, 80, 20);
+    let mut second = typed("Zork compile: 'hi [ ^#hello ]'");
+    second.extend([ctrl('d'), KEY_ENTER]);
+    vm.feed_keys_at(15_000_000, second);
+    let mut third = typed("Zork new hi");
+    third.push(ctrl('p'));
+    vm.feed_keys_at(30_000_000, third);
+    vm.feed_keys_at(45_000_000, [ctrl('q')]);
+    vm.run().unwrap_or_else(|e| panic!("{e}: {}", String::from_utf8_lossy(&vm.text())));
+    let mut t = Term::new(80, 20);
+    t.feed(&vm.text());
+    let s = show(&t.last_alt.unwrap());
     assert!(s.contains("Zork new hi #hello"), "{s}");
 }
 

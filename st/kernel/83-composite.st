@@ -31,7 +31,7 @@ Object subclass: Component [
 
 "description d'un composite, et son montage (tout est vérifié avant que rien ne change)"
 Object subclass: CompositeLayout [
-  | name ownFields slots exports origins resolutions exclusions aliases hidden methods initOrder visible variants |
+  | name ownFields slots exports origins resolutions exclusions aliases hidden methods initOrder visible variants exactMethods |
   CompositeLayout class >> name: aSymbol fields: names slots: anArray [
     ^self new setName: aSymbol fields: names slots: anArray
   ]
@@ -54,6 +54,10 @@ Object subclass: CompositeLayout [
   componentAt: aSlot [ ^(slots detect: [:a | a key == aSlot] ifNone: [^nil]) value ]
   "Dictionary sélecteur public -> #(emplacement sélecteur du composant)"
   exports [ ^exports ]
+  resolutions [ ^resolutions ]
+  exclusions [ ^exclusions ]
+  aliases [ ^aliases ]
+  hidden [ ^hidden ]
   "provenance de chaque méthode aplatie : sélecteur installé -> #(emplacement composant sélecteur)"
   origins [ ^origins ]
   originOf: aSymbol [ ^origins at: aSymbol ifAbsent: [nil] ]
@@ -75,6 +79,9 @@ Object subclass: CompositeLayout [
   hide: aSelector [ hidden add: aSelector asSymbol ]
   "méthode écrite dans le composite, compilée au montage (compte pour les requires)"
   method: aString [ methods add: aString ]
+  "définition complète (syntaxe) : les méthodes de method: remplacent celles que le composite avait"
+  exactMethods [ exactMethods := true ]
+  keepsOldMethods [ ^exactMethods ~~ true ]
 
   "--- variantes par instance : une classe cachée par combinaison d'emplacements, sous-classe
    privée de Composite (prim 314, sans globale), mise en cache dans la description du composite
@@ -184,7 +191,8 @@ Object subclass: CompositeLayout [
       (seen includes: a key) ifTrue: [r add: 'duplicate slot or field ' , a key printString].
       seen add: a key.
       ((a value isKindOf: Behavior) and: [a value isMeta not and: [(a value respondsTo: #isComponentClass) and: [a value isComponentClass]]])
-        ifFalse: [r add: a key , ' : ' , a value printString , ' is not a component (a direct subclass of Component)']].
+        ifFalse: [r add: a key , ' : ' , a value printString , ' is not a component (a direct subclass of Component)']
+        ifTrue: [a value classVarNames isEmpty ifFalse: [r add: a key , ' : ' , a value name , ' has class variables (not supported in a component)']]].
     r isEmpty ifFalse: [^r asArray].
     self checkRules: r.
     r isEmpty ifFalse: [^r asArray].
@@ -194,6 +202,7 @@ Object subclass: CompositeLayout [
     self checkLocalSends: r for: cls.
     r isEmpty ifTrue: [self computeInitOrder: r].
     self checkOwnInitialize: r for: cls.
+    self checkOwnCompile: r for: cls.
     ^r asArray
   ]
   "--- initialisation synchronisée : l'initialize de chaque composant (initialize@emplacement),
@@ -223,6 +232,19 @@ Object subclass: CompositeLayout [
     slots do: [:a | visit value: a key value: #()].
     cycle isNil ifFalse: [^r add: 'initialization cycle: ' , (self joined: cycle)].
     initOrder := order asArray
+  ]
+  "chaque méthode du composite se compile avec ses champs et ses emplacements (vérifiée par le
+   compilateur Smalltalk en mode modèle : rien n'est installé)"
+  checkOwnCompile: r for: cls [
+    (self ownSourcesFor: cls) do: [:src | | node c |
+      node := [StParser parseMethod: src] on: StParseError do: [:e | nil].
+      node isNil
+        ifTrue: [r add: 'composite method: syntax error in ' , src printString]
+        ifFalse: [
+          c := StCompiler new.
+          c scope: {nil. self slotRefs. nil. false}.
+          (c checkMethod: node ivars: (ownFields collect: [:f | f asString]) classVars: #() globals: #())
+            ifFalse: [r add: 'composite method ' , node selector , ' : ' , c errorMessage]]]
   ]
   "une méthode initialize écrite dans le composite doit appeler initializeComponents"
   checkOwnInitialize: r for: cls [
@@ -272,7 +294,7 @@ Object subclass: CompositeLayout [
     | r old |
     r := Set new.
     methods do: [:src | r add: (self selectorOfSource: src)].
-    cls isNil ifFalse: [
+    (cls notNil and: [self keepsOldMethods]) ifTrue: [
       old := cls layout.
       cls selectorsAndMethodsDo: [:s :m | (old notNil and: [old isFlattened: s]) ifFalse: [r add: s]]].
     ^r
@@ -330,7 +352,7 @@ Object subclass: CompositeLayout [
   ownSourcesFor: cls [
     | r old |
     r := OrderedCollection withAll: methods.
-    cls isNil ifFalse: [
+    (cls notNil and: [self keepsOldMethods]) ifTrue: [
       old := cls layout.
       cls selectorsAndMethodsDo: [:s :m | (old notNil and: [old isFlattened: s]) ifFalse: [r add: m sourceString]]].
     ^r
@@ -363,7 +385,9 @@ Object subclass: CompositeLayout [
     | own |
     "méthodes écrites dans le composite lui-même (recompilées : champs et emplacements ont pu changer)"
     own := OrderedCollection new.
-    cls selectorsAndMethodsDo: [:s :m | (old notNil and: [old isFlattened: s]) ifFalse: [own add: m sourceString]].
+    cls selectorsAndMethodsDo: [:s :m | (old notNil and: [old isFlattened: s]) ifFalse: [own add: m]].
+    self keepsOldMethods ifFalse: [own do: [:m | cls primRemoveSelector: m selector]. own := OrderedCollection new].
+    own := own collect: [:m | m sourceString].
     self reshape: cls from: old.
     Composite layouts at: cls put: self.
     "méthodes aplaties de l'ancienne description qui ne le sont plus"
@@ -439,6 +463,99 @@ Object subclass: Composite [
   Composite class >> new [ ^self basicNew initialize ]
   Composite class >> layout [ ^self == Composite ifTrue: [nil] ifFalse: [Composite layouts at: self ifAbsent: [nil]] ]
   Composite class >> isComposite [ ^self layout notNil ]
+  "--- syntaxe (étape 6) : Composite subclass: Nom [ | champs | <slot: #store is: #Store>
+   <resolve: #sel with: #store> <exclude: #sel from: #store> <alias: #nouveau for: #sel from: #store>
+   <hide: #sel> <category: 'Cat'> méthodes… Nom class >> sel [ … ] ] ; les deux chargeurs passent la
+   définition ici (StLoader : le nœud ; chargeur du runtime : le texte de la définition). Rend nil,
+   ou le message d'erreur"
+  Composite class >> defineFromSource: aString [
+    | tree |
+    tree := [StParser parseProgram: aString] on: StParseError do: [:e | ^e messageText].
+    (tree items size = 1 and: [tree items first isKindOf: StClassNode]) ifFalse: [^'not a composite definition'].
+    ^self defineFrom: tree items first
+  ]
+  Composite class >> defineFrom: aClassNode [
+    | l cls classSide cat |
+    (aClassNode isDefinition and: [aClassNode superclassName == #Composite]) ifFalse: [^'not a composite definition'].
+    ^[l := self build: aClassNode name.
+      l exactMethods.
+      classSide := OrderedCollection new.
+      aClassNode items do: [:it |
+        (it isKindOf: StInstanceVariablesNode) ifTrue: [it names do: [:n | l field: n]].
+        (it isKindOf: StClassVariableNode) ifTrue: [^'class variables are not supported in a composite'].
+        it isMethod ifTrue: [it classSide ifTrue: [classSide add: it source] ifFalse: [l method: it source]]].
+      cat := nil.
+      aClassNode pragmas do: [:p | | a r |
+        a := p arguments.
+        r := self applyPragma: p selector arguments: a to: l.
+        r == #category ifTrue: [cat := a first].
+        (r ~~ #ok and: [r ~~ #category]) ifTrue: [^r]].
+      cls := l mount.
+      classSide do: [:src | cls class compile: src].
+      cat isNil ifFalse: [cls category: cat].
+      nil]
+      on: Error do: [:e | e return: e messageText]
+  ]
+  Composite class >> applyPragma: aSelector arguments: a to: aLayout [
+    | sym |
+    sym := [:x | x isSymbol ifTrue: [x] ifFalse: [^'composite pragma ' , aSelector , ' expects symbols']].
+    aSelector == #slot:is: ifTrue: [| c |
+      c := Smalltalk at: (sym value: (a at: 2)) ifAbsent: [^'unknown component ' , (a at: 2)].
+      aLayout slot: (sym value: (a at: 1)) is: c. ^#ok].
+    aSelector == #resolve:with: ifTrue: [aLayout resolve: (sym value: (a at: 1)) with: (sym value: (a at: 2)). ^#ok].
+    aSelector == #exclude:from: ifTrue: [aLayout exclude: (sym value: (a at: 1)) from: (sym value: (a at: 2)). ^#ok].
+    aSelector == #alias:for:from: ifTrue: [aLayout alias: (sym value: (a at: 1)) for: (sym value: (a at: 2)) from: (sym value: (a at: 3)). ^#ok].
+    aSelector == #hide: ifTrue: [aLayout hide: (sym value: (a at: 1)). ^#ok].
+    aSelector == #category: ifTrue: [^#category].
+    ^'unknown composite pragma ' , aSelector
+  ]
+  "Composite subclass: #Nom n'est pas une définition de composite"
+  Composite class >> subclass: aSymbol [ ^CompositeError new signal: 'a composite is made with Composite build: or the composite syntax' ]
+  "--- outils (étape 6) : définition en syntaxe de composite, provenance des méthodes aplaties"
+  Composite class >> compositeDefinitionString [ ^self compositeTextWithMethods: false ]
+  Composite class >> compositeFileOutString [ ^self compositeTextWithMethods: true ]
+  Composite class >> compositeTextWithMethods: withMethods [
+    | l s sym |
+    l := self layout.
+    l isNil ifTrue: [^nil].
+    sym := [:x | x asSymbol printString].
+    s := WriteStream on: (String new: 256).
+    s nextPutAll: 'Composite subclass: '; nextPutAll: self name asString; nextPutAll: ' ['; nl.
+    self category isNil ifFalse: [s nextPutAll: '  <category: '; nextPutAll: self category quotedLiteral; nextPutAll: '>'; nl].
+    l ownFields isEmpty ifFalse: [
+      s nextPutAll: '  |'.
+      l ownFields do: [:n | s space; nextPutAll: n].
+      s nextPutAll: ' |'; nl].
+    l slots do: [:a | s nextPutAll: '  <slot: '; nextPutAll: (sym value: a key); nextPutAll: ' is: '; nextPutAll: (sym value: a value name); nextPutAll: '>'; nl].
+    (l resolutions keys asSortedCollection: [:x :y | x <= y]) do: [:k |
+      s nextPutAll: '  <resolve: '; nextPutAll: (sym value: k); nextPutAll: ' with: '; nextPutAll: (sym value: (l resolutions at: k)); nextPutAll: '>'; nl].
+    l exclusions do: [:e | s nextPutAll: '  <exclude: '; nextPutAll: (sym value: (e at: 1)); nextPutAll: ' from: '; nextPutAll: (sym value: (e at: 2)); nextPutAll: '>'; nl].
+    l aliases do: [:e |
+      s nextPutAll: '  <alias: '; nextPutAll: (sym value: (e at: 1)); nextPutAll: ' for: '; nextPutAll: (sym value: (e at: 2));
+        nextPutAll: ' from: '; nextPutAll: (sym value: (e at: 3)); nextPutAll: '>'; nl].
+    l hidden do: [:h | s nextPutAll: '  <hide: '; nextPutAll: (sym value: h); nextPutAll: '>'; nl].
+    withMethods ifTrue: [
+      (self class selectors asSortedCollection: [:x :y | x <= y]) do: [:sel |
+        s nl; nextPutAll: '  '; nextPutAll: self name asString; nextPutAll: ' class >> ';
+          nextPutAll: ((self class sourceCodeAt: sel) indentedBy: '  ') allButFirstIndent; nl].
+      ((self selectors reject: [:sel | l isFlattened: sel]) asSortedCollection: [:x :y | x <= y]) do: [:sel |
+        s nl; nextPutAll: ((self sourceCodeAt: sel) indentedBy: '  '); nl]].
+    s nextPut: $]; nl.
+    ^s contents
+  ]
+  "d'où vient une méthode du composite : nom de l'emplacement (et sélecteur d'origine s'il diffère),
+   'generated' pour les méthodes engendrées, nil pour une méthode écrite dans le composite"
+  Composite class >> compositeProvenanceOf: aSymbol [
+    | l o |
+    l := self layout.
+    l isNil ifTrue: [^nil].
+    o := l originOf: aSymbol.
+    o isNil ifTrue: [^nil].
+    (o at: 1) isNil ifTrue: [^'generated'].
+    ^(o at: 3) == aSymbol
+      ifTrue: [(o at: 1) asString]
+      ifFalse: [(o at: 1) asString , ' (' , (o at: 3) asString , ')']
+  ]
   "textes des méthodes écrites dans le composite (pas les méthodes aplaties)"
   Composite class >> ownMethodSourcesFor: aLayout [
     | r |
@@ -541,4 +658,12 @@ Object subclass: Composite [
     self becomeForward: new.
     ^new
   ]
+]
+
+Behavior extend [
+  "provenance d'une méthode aplatie d'un composite (Browser) ; nil ailleurs"
+  compositeProvenanceOf: aSymbol [ ^nil ]
+  "définition en syntaxe de composite ; nil pour une classe ordinaire"
+  compositeDefinitionString [ ^nil ]
+  compositeFileOutString [ ^nil ]
 ]

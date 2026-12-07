@@ -922,6 +922,7 @@ Application subclass: Browser [
   definition [
     | s |
     current isNil ifTrue: [^''].
+    (current compositeDefinition) ifNotNil: [:d | ^d].
     s := WriteStream on: (String new: 64).
     s nextPutAll: (current superclass isNil ifTrue: ['nil'] ifFalse: [current superclass name]);
       nextPutAll: ' subclass: '; nextPutAll: current name; nextPutAll: ' ['; nl.
@@ -935,7 +936,15 @@ Application subclass: Browser [
     ^s contents
   ]
   "libellé d'un sélecteur dans la liste (redéfini par l'outil des tests : état du dernier lancement)"
-  selectorLabel: aSymbol [ ^aSymbol displayString ]
+  selectorLabel: aSymbol [ ^self withProvenance: aSymbol displayString of: aSymbol ]
+  "méthode aplatie d'un composite : libellé suivi de son emplacement d'origine"
+  withProvenance: aString of: aSymbol [
+    | t p |
+    t := self target.
+    t isNil ifTrue: [^aString].
+    p := [t compositeProvenanceOf: aSymbol] on: Error do: [:e | nil].
+    ^p isNil ifTrue: [aString] ifFalse: [aString , '  <- ' , p]
+  ]
   "tests de la classe affichée (l'outil des tests les lance ; sans lui : rien)"
   canRunTests [ ^false ]
   runTestsOfClass [ ]
@@ -980,6 +989,18 @@ Application subclass: Browser [
     self selectClass: (env classNamed: name).
     selList selection: 0.
     desktop message: (existed ifTrue: ['Classe modifiée : '] ifFalse: ['Classe créée : ']) , name.
+    ^env classNamed: name
+  ]
+  "définition d'un composite (Composite subclass: Nom [ … ]) : montée ou remontée par Composite"
+  acceptComposite: item [
+    | failed name |
+    name := item at: 4.
+    failed := Composite defineFromSource: source text.
+    failed isNil ifFalse: [desktop message: 'Erreur : ' , failed. ^nil].
+    self refreshClasses.
+    self selectClass: (env classNamed: name).
+    selList selection: 0.
+    desktop message: 'Composite monté : ' , name.
     ^env classNamed: name
   ]
   "nil si réussi, sinon le message"
@@ -1036,6 +1057,7 @@ Application subclass: Browser [
   accept [
     | t m err item |
     item := self definitionItem: source text.
+    (item notNil and: [(item at: 3) = 'Composite' and: [env isLive]]) ifTrue: [^self acceptComposite: item].
     item isNil ifFalse: [^self acceptDefinition: item].
     t := self target.
     t isNil ifTrue: [desktop message: 'Choisir une classe'. ^nil].

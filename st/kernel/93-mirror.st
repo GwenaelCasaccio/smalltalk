@@ -105,6 +105,10 @@ Object subclass: ClassMirror [
   classCategory [ ^environment organization categoryOf: self instanceSide name ]
   "range la classe dans la catégorie aString (créée si besoin)"
   category: aString [ ^environment classify: self instanceSide name under: aString ]
+  "composite (83-composite.st) : sa définition en syntaxe de composite, et d'où vient une méthode
+   aplatie ; nil pour une classe ordinaire ou hors du système vivant"
+  compositeDefinition [ ^nil ]
+  compositeProvenanceOf: aSymbol [ ^nil ]
   "texte complet de la classe en syntaxe GNU"
   fileOutString [ ^self subclassResponsibility ]
   "écrit la classe dans Nom.st (répertoire courant du processus) ; renvoie le chemin"
@@ -283,6 +287,8 @@ ClassMirror subclass: LiveClassMirror [
   ]
   removeSelector: aSymbol [ ^environment modify: [reflectee removeSelector: aSymbol] ]
   fileOutString [ ^environment run: [reflectee fileOutString] ]
+  compositeDefinition [ ^reflectee isMeta ifTrue: [nil] ifFalse: [reflectee compositeDefinitionString] ]
+  compositeProvenanceOf: aSymbol [ ^reflectee compositeProvenanceOf: aSymbol ]
   fileOut [ ^environment modify: [reflectee fileOut] ]
   = other [ ^(other isKindOf: LiveClassMirror) and: [reflectee == other reflectee and: [environment == other environment]] ]
   hash [ ^reflectee identityHash ]
