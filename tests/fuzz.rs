@@ -376,6 +376,55 @@ Eval [
     budget: 400_000_000,
 };
 
+const GRAMMAR: Target = Target {
+    name: "grammar",
+    // notation des grammaires (st/kernel/83-grammar*.st) : MetaGrammar (écrite dans sa propre
+    // notation) et l'amorce écrite à la main (GrammarBootParser) lisent le même arbre ou refusent
+    // toutes deux ; l'écriture canonique d'un arbre se relit en lui-même ; compiler un arbre lu ne
+    // lève que GrammarDefinitionError (règle inconnue, récursion gauche indirecte, action invalide…)
+    driver: r#"
+Grammar subclass: FzGrammar [ ]
+Object subclass: FzGrammarCheck [
+  FzGrammarCheck class >> tree: aString with: aBlock [
+    ^[aBlock value: aString] on: Error do: [:e | e return: 'refusé : ' , e class name]
+  ]
+  "UTF-8 invalide : MetaGrammar garde les octets du texte, l'amorce réencode les points de code (un
+   octet invalide vaut lui-même) ; les deux lectures ne sont comparées que sur un texte valide"
+  FzGrammarCheck class >> check: in [
+    | a b t |
+    a := self tree: in with: [:s | (MetaGrammar parse: s) printString].
+    (String fromCodePoints: in codePoints) = in ifTrue: [
+      b := self tree: in with: [:s | (GrammarBootParser parse: s) printString].
+      ((a startsWith: 'refusé') and: [b startsWith: 'refusé']) ifTrue: [
+        (a = 'refusé : GrammarError' and: [b = 'refusé : GrammarDefinitionError']) ifTrue: [^nil].
+        ^'refus différents : ' , a , ' / ' , b].
+      a = b ifFalse: [^'arbres différents : ' , a , ' / ' , b]].
+    (a startsWith: 'refusé') ifTrue: [^nil].
+    t := self tree: a with: [:s | (MetaGrammar parse: s) printString].
+    t = a ifFalse: [^'écriture canonique relue autrement : ' , t].
+    ^[GrammarCompiler compile: (MetaGrammar parse: in) into: FzGrammar. nil] on: GrammarDefinitionError do: [:e | e return: nil]
+  ]
+]
+Eval [
+  | nl |
+  nl := String with: (Character value: 10).
+  Fuzz seeds: {'expr = expr:a sp "+" term:b -> [a + b] | term', nl, 'term = sp <[0-9]+>:s -> [s asNumber]', nl, 'sp = [ \t]*'.
+    'a = b* c? ~d &e <f> . $x end', nl, 'b = "x"', nl, 'c = [^a-z]', nl, 'd = #sym 42', nl, 'e = {a b}', nl, 'f = :x ?[x isNil] ![x]'.
+    'kw(w) = spaces seq(w) ~letter', nl, 'x = kw("if") kw(#then) foreign(Grammar, #end) ^x'.
+    'r = (a | b):v -> [| t | t := v. t]', nl, 'a = "\n" -- commentaire', nl, 'b = token($;)'.
+    'a = b', nl, 'b = a "x"'. 'a = a'. 'a = zork'. 'a = "x" -> [1 +]'}.
+  Fuzz run: [:in | FzGrammarCheck check: in]
+]
+"#,
+    lisp: &[],
+    dictionary: &[
+        b" = ", b" | ", b"->", b" [", b"]", b"(", b")", b"{", b"}", b"<", b">", b"*", b"+", b"?", b"~", b"&", b":x", b"\"", b"$", b"#",
+        b"^", b"--", b"\n", b"[a-z]", b"?[", b"![",
+    ],
+    max_len: 1024,
+    budget: 400_000_000,
+};
+
 const OUTLINE: Target = Target {
     name: "outline",
     // frontière de confiance du bac à sable des plans : les données qu'un conteneur rend à l'hôte
@@ -818,7 +867,8 @@ fn target_named(n: &str) -> &'static Target {
         "parser" => &PARSER,
         "compiler" => &COMPILER,
         "outline" => &OUTLINE,
-        _ => panic!("cible inconnue : {n} (wire dbcodec dblog parser compiler outline)"),
+        "grammar" => &GRAMMAR,
+        _ => panic!("cible inconnue : {n} (wire dbcodec dblog parser compiler outline grammar)"),
     }
 }
 
@@ -868,6 +918,14 @@ fn compiler_smoke() {
 fn outline_smoke() {
     let (e, found) = campaign(&OUTLINE, 1, 300, 900);
     let r = report(&OUTLINE, &e, &found);
+    eprintln!("{r}");
+    assert!(found.is_empty(), "{r}");
+}
+
+#[test]
+fn grammar_smoke() {
+    let (e, found) = campaign(&GRAMMAR, 1, 150, 900);
+    let r = report(&GRAMMAR, &e, &found);
     eprintln!("{r}");
     assert!(found.is_empty(), "{r}");
 }

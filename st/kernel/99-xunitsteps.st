@@ -396,42 +396,41 @@ TestCase subclass: ScenarioTest [
   ]
 ]
 
-"expression de tags : @a, and, or, not, parenthèses"
+"expression de tags : @a, and, or, not, parenthèses ; lue par TagExpressionGrammar en un arbre
+ (#or a b), (#and a b), (#not a) ou un tag (chaîne commençant par @)"
+Grammar subclass: TagExpressionGrammar [
+  TagExpressionGrammar class >> grammar [ ^'
+expr    = or:e sp -> [e]
+or      = and:l (kw("or") and)*:rs -> [rs inject: l into: [:a :b | {#or. a. b}]]
+and     = not:l (kw("and") not)*:rs -> [rs inject: l into: [:a :b | {#and. a. b}]]
+not     = kw("not") not:e -> [{#not. e}]
+        | atom
+atom    = sp "(" or:e sp ")" -> [e]
+        | sp <"@" tokChar*>
+-- un mot-clé est un mot entier (les jetons sont séparés par des blancs et des parenthèses)
+kw(w)   = sp seq(w) ~tokChar
+tokChar = [^ ()]
+sp      = " "*
+' ]
+]
+Eval [ TagExpressionGrammar compileGrammar ]
+
 Object subclass: TagExpression [
-  | tokens pos tree |
+  | tree |
   TagExpression class >> parse: aString [ ^self new setSource: aString ]
   setSource: aString [
-    tokens := OrderedCollection new.
-    (self split: aString) do: [:t | tokens add: t].
-    pos := 1.
-    tree := self parseOr.
-    pos <= tokens size ifTrue: [^self error: 'expression de tags : ' , (tokens at: pos) , ' inattendu']
+    tree := [TagExpressionGrammar parse: aString] on: GrammarError do: [:e |
+      e return: (self error: 'expression de tags : ' , e messageText)]
   ]
-  split: aString [
-    | r w |
-    r := OrderedCollection new. w := WriteStream on: (String new: 16).
-    aString do: [:c |
-      ((c = $( or: [c = $)]) or: [c = $ ]) ifTrue: [w contents isEmpty ifFalse: [r add: w contents]. w reset. c = $  ifFalse: [r add: (String with: c)]]
-        ifFalse: [w nextPut: c]].
-    w contents isEmpty ifFalse: [r add: w contents].
-    ^r
-  ]
-  peek [ ^pos <= tokens size ifTrue: [tokens at: pos] ifFalse: [nil] ]
-  next [ pos := pos + 1. ^tokens at: pos - 1 ]
-  parseOr [ | l | l := self parseAnd. [self peek = 'or'] whileTrue: [ | a r | self next. a := l. r := self parseAnd. l := [:t | (a value: t) or: [r value: t]]]. ^l ]
-  parseAnd [ | l | l := self parseNot. [self peek = 'and'] whileTrue: [ | a r | self next. a := l. r := self parseNot. l := [:t | (a value: t) and: [r value: t]]]. ^l ]
-  parseNot [ | e | self peek = 'not' ifTrue: [self next. e := self parseNot. ^[:t | (e value: t) not]]. ^self parseAtom ]
-  parseAtom [
-    | t e |
-    t := self peek.
-    t isNil ifTrue: [^self error: 'expression de tags incomplète'].
-    t = '(' ifTrue: [self next. e := self parseOr. self peek = ')' ifFalse: [^self error: 'expression de tags : ) attendue']. self next. ^e].
-    (t first = $@) ifFalse: [^self error: 'expression de tags : ' , t , ' n''est pas un tag'].
-    self next.
-    ^[:tags | tags includes: t]
-  ]
+  tree [ ^tree ]
   "vrai si les tags (chaînes @x) vérifient l'expression"
-  matches: tagCollection [ ^(tree value: tagCollection) == true ]
+  matches: tagCollection [ ^self eval: tree tags: tagCollection ]
+  eval: t tags: tags [
+    t isString ifTrue: [^tags includes: t].
+    (t at: 1) == #not ifTrue: [^(self eval: (t at: 2) tags: tags) not].
+    (t at: 1) == #and ifTrue: [^(self eval: (t at: 2) tags: tags) and: [self eval: (t at: 3) tags: tags]].
+    ^(self eval: (t at: 2) tags: tags) or: [self eval: (t at: 3) tags: tags]
+  ]
 ]
 
 "lancement des fonctionnalités : textes ou fichiers .feature, registre d'étapes, filtre de tags"

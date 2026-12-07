@@ -620,7 +620,7 @@ Object subclass: CodeSyncReport [
  lien : tryReceive les remet à la connexion des vats (vatMessage:) et ne rend que les autres ; un
  autre lecteur (la pompe des vats) range ceux-ci dans inbox."
 Object subclass: VmChannel [
-  | id sem inbox connection |
+  | id sem inbox connection vatQueue |
   Channels := nil.
   VmChannel class >> id: n [
     Channels isNil ifTrue: [Channels := Dictionary new].
@@ -629,7 +629,7 @@ Object subclass: VmChannel [
   "copie de la VM : les canaux de l'hôte ne sont pas ceux de la copie"
   VmChannel class >> resetAfterCopy [ Channels := nil ]
   VmChannel class >> forget: n [ Channels isNil ifFalse: [Channels removeKey: n ifAbsent: [nil]] ]
-  setId: n [ id := n. sem := Semaphore new. inbox := OrderedCollection new ]
+  setId: n [ id := n. sem := Semaphore new. inbox := OrderedCollection new. vatQueue := OrderedCollection new ]
   id [ ^id ]
   send: aString [
     | r |
@@ -642,19 +642,30 @@ Object subclass: VmChannel [
     | r |
     r := Smalltalk withoutInterrupts: [inbox isEmpty ifTrue: [nil] ifFalse: [inbox removeFirst]].
     r isNil ifFalse: [^r].
-    [r := VmWorld primReceive: id. r isString] whileTrue: [
-      (r notEmpty and: [(r at: 1) == $V]) ifFalse: [^r].
-      self vatMessage: r].
-    ^nil
+    [(r := self receiveOne) == #vat] whileTrue: [self vatArrived].
+    ^r
   ]
-  "lit tout ce qui est arrivé : messages des vats remis, les autres gardés (et le lecteur réveillé)"
+  "un message lu : celui des vats est mis, sans préemption entre la lecture et l'ajout, dans la file
+   des vats (#vat), que seule la pompe vide : deux lecteurs du canal (un processus qui attend une
+   réponse, la pompe) ne peuvent plus remettre deux messages dans le désordre ; nil : rien"
+  receiveOne [
+    ^Smalltalk withoutInterrupts: [| r |
+      r := VmWorld primReceive: id.
+      (r isString and: [r notEmpty and: [(r at: 1) == $V]])
+        ifTrue: [vatQueue add: r. #vat]
+        ifFalse: [r isString ifTrue: [r] ifFalse: [nil]]]
+  ]
+  "lit tout ce qui est arrivé : les autres messages gardés (et le lecteur réveillé), puis ceux des
+   vats remis dans l'ordre d'arrivée (par la pompe seulement)"
   drain [
-    | r |
-    [r := VmWorld primReceive: id. r isString] whileTrue: [
-      (r notEmpty and: [(r at: 1) == $V])
-        ifTrue: [self vatMessage: r]
-        ifFalse: [Smalltalk withoutInterrupts: [inbox add: r]. self wake]]
+    | r m |
+    [(r := self receiveOne) notNil] whileTrue: [
+      r == #vat ifFalse: [Smalltalk withoutInterrupts: [inbox add: r]. self wake]].
+    [(m := Smalltalk withoutInterrupts: [vatQueue isEmpty ifTrue: [nil] ifFalse: [vatQueue removeFirst]]) notNil]
+      whileTrue: [self vatMessage: m]
   ]
+  "un message des vats attend dans la file (89-vatlink.st réveille la pompe de la connexion)"
+  vatArrived [ ]
   "message des vats (89-vatlink.st le remet à sa connexion)"
   vatMessage: aString [ ]
   connectionOrNil [ ^connection ]

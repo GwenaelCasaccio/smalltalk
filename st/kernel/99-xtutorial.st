@@ -26,7 +26,7 @@ Object subclass: TutorialExample [
   tools: selectors [ tools := selectors asArray ]
   check: aValue in: aSession [
     (assertion value: aValue value: aSession) == true ifFalse: [
-      ^TutorialError signal: 'Example failed: ' , id asString].
+      ^TutorialError signal: 'Example failed: ' , id asString , ' (got ' , ([aValue printString] on: Error do: [:e | 'an object']) , ')'].
     ^aValue
   ]
   markdown [ ^'## ' , title , String lf , '```smalltalk' , String lf , source , String lf , '```' , String lf ]

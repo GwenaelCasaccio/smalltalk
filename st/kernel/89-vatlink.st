@@ -505,6 +505,8 @@ VmChannel extend [
     ^c
   ]
   vatMessage: aString [ self vatConnection handleRaw: aString ]
+  "la pompe (créée au premier besoin) remet les messages des vats dans l'ordre d'arrivée"
+  vatArrived [ self vatConnection wake ]
 ]
 
 VmWorld extend [
