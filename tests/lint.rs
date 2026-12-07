@@ -18,6 +18,7 @@ fn runtime_warnings() -> Vec<Warning> {
         .collect();
     let mut srcs: Vec<(&str, &str)> = texts.iter().map(|(n, t)| (n.as_str(), t.as_str())).collect();
     srcs.extend(LISP_COMPILER);
+    srcs.push(vm::lang::TESTLIB);
     lint_named(&srcs, &CompileOptions::default()).unwrap()
 }
 

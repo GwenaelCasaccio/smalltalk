@@ -55,6 +55,10 @@ const DEBUGLIB: &str = include_str!("debug.lisp");
 
 /// Compilateur Lisp écrit en Lisp (plan du Lisp vivant, étape 8 ; `src/lang/lc/`), dans l'ordre :
 /// à ajouter aux sources d'un programme (avec le prélude) qui veut compiler du Lisp lui-même.
+/// Bibliothèque des tests Lisp (`lisp --test`) : à placer après le prélude, avant les fichiers de
+/// tests, puis `(test-run!)` ; la globale `test-failures` donne le nombre de tests en échec.
+pub const TESTLIB: (&str, &str) = ("<lisp-test>", include_str!("test.lisp"));
+
 pub const LISP_COMPILER: [(&str, &str); 5] = [
     ("lc/10-reader.lisp", include_str!("lc/10-reader.lisp")),
     ("lc/20-analyze.lisp", include_str!("lc/20-analyze.lisp")),

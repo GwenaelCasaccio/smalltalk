@@ -19,6 +19,9 @@ Compile les FILE comme un seul programme (dans l'ordre) et l'exécute ; chaque `
   --no-jit       sans JIT (interpréteur seul ; aussi VM_JIT=0)
   --no-prelude   ne pas charger la bibliothèque standard
   --disasm       affiche le code généré (avec noms de fonctions) sans l'exécuter
+  --test         lance les tests : fonctions sans paramètre `test-…` des FILE, dans l'ordre ;
+                 vérifications (expect c), (expect-eq obtenu attendu), (expect-str obtenu attendu) ;
+                 un échec donne source:ligne et le texte de la vérification ; code 4 s'il y en a
   --lint         vérifie le programme sans l'exécuter : avertissements sur stderr
                  (`fichier:ligne:colonne: warning: …`), prélude compris ; code 3 s'il y en a
   --trace        écrit sur stderr chaque instruction exécutée (ip, instruction, haut de pile)
@@ -34,7 +37,7 @@ Compile les FILE comme un seul programme (dans l'ordre) et l'exécute ; chaque `
                  un autre programme : débogueur du bureau Smalltalk)
 
 Codes de sortie : 0 succès, 1 erreur d'usage/lecture/compilation, 2 erreur d'exécution,
-3 avertissements (--lint).";
+3 avertissements (--lint), 4 tests en échec (--test).";
 
 fn number(flag: &str, v: Option<String>) -> Result<u64, String> {
     v.ok_or_else(|| format!("{flag} needs a value"))?
@@ -63,7 +66,7 @@ fn main() -> ExitCode {
         ..CompileOptions::default()
     };
     let mut stack: u64 = 1 << 22;
-    let (mut disasm, mut trace, mut profile, mut lint) = (false, false, false, false);
+    let (mut disasm, mut trace, mut profile, mut lint, mut test) = (false, false, false, false, false);
     // 0 : exécution ; 1 : débogueur (invite) ; 2 : serveur de débogage
     let mut debug = 0u8;
     let mut lisp_compiler = false;
@@ -87,6 +90,10 @@ fn main() -> ExitCode {
             }
             "--lint" => {
                 lint = true;
+                Ok(())
+            }
+            "--test" => {
+                test = true;
                 Ok(())
             }
             "--trace" => {
@@ -156,6 +163,14 @@ fn main() -> ExitCode {
         }
     }
     let mut named: Vec<(&str, &str)> = files.iter().map(String::as_str).zip(sources.iter().map(String::as_str)).collect();
+    if test {
+        if !opts.prelude {
+            eprintln!("error: --test needs the prelude");
+            return ExitCode::from(1);
+        }
+        named.insert(0, vm::lang::TESTLIB);
+        named.push(("<lisp-test-run>", "(test-run!)\n"));
+    }
     if lisp_compiler {
         if !opts.prelude {
             eprintln!("error: --lisp-compiler needs the prelude");
@@ -246,7 +261,12 @@ fn main() -> ExitCode {
     }
     let _ = stdout.flush();
     drop(stdout);
+    let failures = || {
+        let g = compiled.debug.globals.iter().rev().find(|g| g.name == "test-failures")?;
+        machine.cell(g.addr / 8).ok()
+    };
     match result {
+        Ok(()) if test && failures().is_some_and(|n| n > 0) => ExitCode::from(4),
         Ok(()) => ExitCode::SUCCESS,
         Err(e) => {
             eprintln!("runtime error: {e}");
