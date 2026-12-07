@@ -10,9 +10,15 @@
  Formes (hash des classes, 82-classhash.st) : {'Classe'. empreinte. …}, une fois par classe présente
  (pas par objet) ; empreinte de la déclaration de l'entrée (nom de la classe, format, champs dans
  l'ordre avec la signature de leur type, bornes exclues : elles ne changent pas l'interprétation).
- Le décodeur refuse un graphe dont une classe est déclarée autrement chez lui (DataError « shape
- mismatch ») : les valeurs, positionnelles, seraient mal rangées. Un graphe sans formes (ancien
- format, trois éléments) est accepté sans cette vérification. Sur un canal ordonné (MessageChannel,
+ Descriptions : {'Classe'. {noms des champs déclarés}. …}, cinquième élément, pour les mêmes classes
+ que les formes. Le décodeur refuse un graphe dont une classe est déclarée autrement chez lui
+ (DataError « shape mismatch ») : les valeurs, positionnelles, seraient mal rangées ; sauf si la
+ classe déclare des migrations (shapeMigrations, 89-classmigrate.st) qui mènent de la liste des
+ champs décrite par le producteur (ou de son empreinte) à celle de sa propre déclaration : les
+ valeurs sont alors décodées sans type (valeurs simples, références aux objets du graphe, tableaux ;
+ mêmes plafonds), migrées, puis vérifiées par les types du consommateur (checkValue:with:). Un graphe
+ sans formes (ancien format, trois éléments) est accepté sans cette vérification ; sans descriptions
+ (quatre éléments), sans migration. Sur un canal ordonné (MessageChannel,
  88-wire.st), une forme n'est annoncée qu'une fois : l'encodeur garde les classes déjà annoncées
  (announced:), le décodeur celles déjà vérifiées avec leur empreinte (verified:).
  DataEncoder (côté producteur, non fiable) : parcours du graphe selon les types. DataDecoder (côté
@@ -48,6 +54,9 @@ Object subclass: DataType [
   "description canonique du type pour l'empreinte des déclarations (structure seulement, sans les
    bornes)"
   signature [ ^self name ]
+  "vérifie une valeur déjà décodée (résultat d'une migration) : la valeur à ranger, ou codec fail:
+   (types simples : la même vérification qu'au décodage)"
+  checkValue: v with: codec [ ^self decode: v with: codec ]
 ]
 Array extend [
   "vrai si chaque élément est une String (classe exacte) d'au plus n octets (prim 297)"
@@ -129,6 +138,7 @@ DataType subclass: DataOptional [
   signature [ ^'optional(' , type signature , ')' ]
   encode: v with: codec [ ^v isNil ifTrue: [nil] ifFalse: [type encode: v with: codec] ]
   decode: d with: codec [ ^d isNil ifTrue: [nil] ifFalse: [type decode: d with: codec] ]
+  checkValue: v with: codec [ ^v isNil ifTrue: [nil] ifFalse: [type checkValue: v with: codec] ]
 ]
 DataType subclass: DataArray [
   | type collection max |
@@ -168,6 +178,15 @@ DataType subclass: DataArray [
     2 to: d size do: [:i | r add: (type decode: (d at: i) with: codec)].
     ^collection == Array ifTrue: [r asArray] ifFalse: [r]
   ]
+  checkValue: v with: codec [
+    | r |
+    ((v isKindOf: Collection) and: [v isString not]) ifFalse: [^codec fail: 'collection expected'].
+    v size > (max ifNil: [codec maxArray]) ifTrue: [^codec fail: 'array too long'].
+    codec countValues: v size.
+    r := OrderedCollection new.
+    v do: [:x | r add: (type checkValue: x with: codec)].
+    ^collection == Array ifTrue: [r asArray] ifFalse: [r]
+  ]
 ]
 DataType subclass: DataUnion [
   | types |
@@ -183,6 +202,7 @@ DataType subclass: DataUnion [
   ]
   encode: v with: codec [ ^self first: [:t | t encode: v with: codec] with: codec ]
   decode: d with: codec [ ^self first: [:t | t decode: d with: codec] with: codec ]
+  checkValue: v with: codec [ ^self first: [:t | t checkValue: v with: codec] with: codec ]
   first: aBlock with: codec [
     | r ok |
     ok := false.
@@ -211,6 +231,10 @@ DataType subclass: DataObject [
   ]
   encode: v with: codec [ ^codec encodeObject: v as: self ]
   decode: d with: codec [ ^codec decodeObject: d as: self ]
+  checkValue: v with: codec [
+    (v notNil and: [self accepts: v class]) ifFalse: [^codec fail: v class name , ' not accepted here'].
+    ^v
+  ]
 ]
 
 "--- registre"
@@ -238,6 +262,8 @@ Object subclass: DataClassEntry [
       fieldNames: (fields collect: [:a | a key asString , ':' , a value signature]) parentHash: nil
   ]
   shapeHash [ ^digest ifNil: [digest := self shape digest] ]
+  "noms des champs déclarés, dans l'ordre du format"
+  fieldNames [ ^(fields collect: [:a | a key asString]) asArray ]
 ]
 
 Object subclass: DataRegistry [
@@ -289,9 +315,17 @@ Object subclass: DataEncoder [
   maxArray [ ^SmallInteger maxVal ]
   countValues: n [ ]
   encode: anObject as: aType [
-    | root |
+    | root shapes |
     root := aType encode: anObject with: self.
-    ^Array with: #graph with: root with: records asArray with: self shapes
+    shapes := self shapes.
+    ^{#graph. root. records asArray. shapes. self descriptionsFor: shapes}
+  ]
+  "{'Classe'. noms des champs déclarés. …} des classes de shapes"
+  descriptionsFor: shapes [
+    | r |
+    r := OrderedCollection new.
+    1 to: shapes size by: 2 do: [:i | r add: (shapes at: i); add: (registry entryNamed: (shapes at: i)) fieldNames].
+    ^r asArray
   ]
   "classes déjà annoncées sur un canal ordonné (Set de noms, complété par cet encodage)"
   announced: aSet [ announced := aSet ]
@@ -335,7 +369,7 @@ Object subclass: DataEncoder [
 
 "--- décodage (consommateur) : la sécurité est ici"
 Object subclass: DataDecoder [
-  | registry objects records count maxObjects maxValues maxString maxArray shapes verified |
+  | registry objects records count maxObjects maxValues maxString maxArray shapes verified descriptions migrating |
   registry: r [
     registry := r. objects := Dictionary new. records := OrderedCollection new. count := 0.
     maxObjects := 100000. maxValues := 1000000. maxString := 1048576. maxArray := 100000
@@ -354,10 +388,12 @@ Object subclass: DataDecoder [
   "1 objets repérés et créés ; 2 champs décodés ; 3 crochets puis validateurs"
   decode: data as: aType [
     | root |
-    ((data isKindOf: Array) and: [(data size = 3 or: [data size = 4]) and: [(data at: 1) == #graph and: [(data at: 3) isKindOf: Array]]])
+    ((data isKindOf: Array) and: [(data size between: 3 and: 5) and: [(data at: 1) == #graph and: [(data at: 3) isKindOf: Array]]])
       ifFalse: [^self fail: 'graph expected'].
     (data at: 3) size > maxObjects ifTrue: [^self fail: 'too many objects'].
-    data size = 4 ifTrue: [self checkShapes: (data at: 4)].
+    migrating := Dictionary new.
+    data size = 5 ifTrue: [self checkDescriptions: (data at: 5)].
+    data size >= 4 ifTrue: [self checkShapes: (data at: 4)].
     (data at: 3) do: [:d | self collectRecord: d].
     records do: [:r | self fill: r].
     root := aType decode: (data at: 2) with: self.
@@ -382,14 +418,49 @@ Object subclass: DataDecoder [
       (n isString and: [h isString and: [n isSymbol not and: [h size = 32]]]) ifFalse: [^self fail: 'bad shapes'].
       e := registry entryNamed: n.
       e isNil ifTrue: [^self fail: 'class not accepted: ' , n printString].
-      e shapeHash = h ifFalse: [^self fail: 'shape mismatch for ' , n , ' (declared differently by the producer)'].
-      shapes add: n.
-      verified isNil ifFalse: [verified at: n put: h]]
+      e shapeHash = h
+        ifTrue: [verified isNil ifFalse: [verified at: n put: h]]
+        ifFalse: [| names |
+          names := descriptions isNil ifTrue: [nil] ifFalse: [descriptions at: n ifAbsent: [nil]].
+          (self migrate: n entry: e names: names hash: h)
+            ifFalse: [^self fail: 'shape mismatch for ' , n , ' (declared differently by the producer)'].
+          "sur un canal : la migration vaut pour les graphes suivants de cette classe"
+          verified isNil ifFalse: [verified at: n put: {h. names}]].
+      shapes add: n]
   ]
-  "classe annoncée par ce graphe, ou déjà vérifiée sur le canal (et toujours déclarée de même)"
+  "descriptions annoncées : {'Classe'. {noms}. …}, bornées"
+  checkDescriptions: anArray [
+    ((anArray isKindOf: Array) and: [anArray size even and: [anArray size // 2 <= maxObjects]])
+      ifFalse: [^self fail: 'bad descriptions'].
+    descriptions := Dictionary new.
+    1 to: anArray size by: 2 do: [:i | | n names |
+      n := anArray at: i. names := anArray at: i + 1.
+      ((n isString and: [n isSymbol not]) and: [(names isKindOf: Array) and: [names size <= 1024
+        and: [names allSatisfy: [:x | x class == String and: [x size <= 256]]]]])
+        ifFalse: [^self fail: 'bad descriptions'].
+      descriptions at: n put: names]
+  ]
+  "migrations de la classe de l'entrée e depuis la forme décrite (noms, empreinte h de la
+   déclaration du producteur) vers sa déclaration ; vrai s'il y en a un chemin (noté dans migrating)"
+  migrate: aName entry: e names: names hash: h [
+    | m |
+    "sans les noms, on ne saurait pas ranger les valeurs : il faut la description"
+    names isNil ifTrue: [^false].
+    m := ShapeMigrator for: e dataClass target: e fieldNames.
+    "mêmes champs, types différents : pas de migration implicite (le refus reste)"
+    ((m pathFrom: names hash: h) ifNil: [#()]) isEmpty ifTrue: [^false].
+    migrating at: aName put: {names. h. m}.
+    ^true
+  ]
+  "classe annoncée par ce graphe, ou déjà vérifiée sur le canal (et toujours déclarée de même, ou
+   migrée de même)"
   hasShape: aName entry: e [
+    | v |
     (shapes includes: aName) ifTrue: [^true].
-    ^verified notNil and: [(verified at: aName ifAbsent: [nil]) = e shapeHash]
+    verified isNil ifTrue: [^false].
+    v := verified at: aName ifAbsent: [nil].
+    v = e shapeHash ifTrue: [^true].
+    ^(v isKindOf: Array) and: [self migrate: aName entry: e names: (v at: 2) hash: (v at: 1)]
   ]
   "un enregistrement de la liste : objet créé (classe du registre seulement), champs remplis ensuite"
   collectRecord: d [
@@ -401,17 +472,44 @@ Object subclass: DataDecoder [
     e := registry entryNamed: (d at: 3).
     e isNil ifTrue: [^self fail: 'class not accepted: ' , (d at: 3) printString].
     (shapes isNil or: [self hasShape: (d at: 3) entry: e]) ifFalse: [^self fail: 'class without shape: ' , (d at: 3)].
-    (d at: 4) size = e fields size ifFalse: [^self fail: 'bad field count for ' , (d at: 3)].
+    (d at: 4) size = ((migrating at: (d at: 3) ifAbsent: [nil]) ifNil: [e fields size] ifNotNil: [:mg | (mg at: 1) size])
+      ifFalse: [^self fail: 'bad field count for ' , (d at: 3)].
     objects at: id put: (ObjectMirror newInstanceOf: e dataClass) reflectee.
     records add: (Array with: id with: d with: e with: (objects at: id))
   ]
   "champs d'un objet, décodés selon leurs types"
   fill: r [
-    | d e m |
+    | d e m mg |
     d := r at: 2. e := r at: 3.
+    mg := migrating at: (d at: 3) ifAbsent: [nil].
+    mg isNil ifFalse: [^self fill: r migrating: mg].
     self countValues: e fields size.
     m := ObjectMirror on: (r at: 4).
     e fields doWithIndex: [:a :i | m fieldAt: (e indices at: i) put: (a value decode: ((d at: 4) at: i) with: self)]
+  ]
+  "forme du producteur migrée : valeurs décodées sans type, migrées, vérifiées par nos types"
+  fill: r migrating: mg [
+    | d e m raw vals |
+    d := r at: 2. e := r at: 3.
+    raw := d at: 4.
+    self countValues: raw size.
+    vals := [(mg at: 3) migrate: (raw collect: [:x | self decodeGeneric: x]) names: (mg at: 1) hash: (mg at: 2)]
+      on: MigrationError do: [:ex | ^self fail: ex messageText].
+    vals isNil ifTrue: [^self fail: 'shape mismatch for ' , (d at: 3)].
+    m := ObjectMirror on: (r at: 4).
+    e fields doWithIndex: [:a :i | m fieldAt: (e indices at: i) put: (a value checkValue: (vals at: i) with: self)]
+  ]
+  "valeur d'un champ sans type (forme migrée) : valeurs simples, référence à un objet du graphe,
+   tableau ; mêmes plafonds"
+  decodeGeneric: x [
+    (x isNil or: [x == true or: [x == false or: [x isInteger or: [x isFloat or: [x isFraction]]]]]) ifTrue: [^x].
+    x isString ifTrue: [x size > maxString ifTrue: [^self fail: 'string too long']. ^x].
+    (x isKindOf: Array) ifFalse: [^self fail: 'bad value'].
+    (x size = 2 and: [(x at: 1) == #ref]) ifTrue: [^self decodeObject: x as: (DataType kindOf: Object)].
+    (x notEmpty and: [(x at: 1) == #arr]) ifFalse: [^self fail: 'bad value'].
+    x size - 1 > maxArray ifTrue: [^self fail: 'array too long'].
+    self countValues: x size - 1.
+    ^(2 to: x size) collect: [:i | self decodeGeneric: (x at: i)]
   ]
   "une référence {#ref id} à un objet de la liste ; classe acceptée par le type"
   decodeObject: d as: aType [

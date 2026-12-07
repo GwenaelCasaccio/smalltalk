@@ -152,7 +152,8 @@ able to write.
 
 become: swaps the identities of two objects everywhere: every reference to one now reaches the
 other, as holder shows. becomeForward: makes every reference to the receiver point to the argument
-instead. Both are tools for proxies, schema migration and debugging; the runtime makes them fast,
+instead; the argument takes over the receiver''s identityHash unless it is shared (a symbol or
+literal, nil, a class), so identity sets keep working. Both are tools for proxies, schema migration and debugging; the runtime makes them fast,
 but they are global operations, and the runtime freezes some structural objects that cannot change
 this way. Methods and classes can also be changed while the system runs: compile in the Browser.'
     examples: {example. other. third}.
@@ -186,4 +187,62 @@ time: they are deterministic. Sampling misses very short functions; rely on the 
 them.'
     examples: {example}.
   page prerequisites: #(#tools). TutorialLibrary register: page
+]
+
+"classe d'exemple du tutoriel de l'historique des classes : deux anciennes formes déclarées"
+Object subclass: TutorialPerson [
+  | name birthYear |
+  TutorialPerson class >> shapeMigrations [
+    ^{ShapeMigration from: #('nom' 'age') to: #('name' 'age') do: [:old :new | new at: 'name' put: (old at: 'nom')].
+      ShapeMigration from: #('name' 'age') to: #('name' 'birthYear') do: [:old :new |
+        new at: 'birthYear' put: 2026 - (old at: 'age')]}
+  ]
+  name [ ^name ]
+  birthYear [ ^birthYear ]
+]
+
+Eval [
+  | example other page |
+  example := TutorialExample id: #shapeMigrate title: 'Migrate values saved under an old shape'
+    source: '| migrator |
+migrator := ShapeMigrator for: TutorialPerson.
+{migrator migrate: #(''Ada'' 36) names: #(''nom'' ''age'') hash: nil.
+ migrator canMigrate: #(''nickname'') hash: nil}'
+    check: [:value :session | value = #(#('Ada' 1990) false)].
+  example browse: TutorialPerson class selector: #shapeMigrations.
+  other := TutorialExample id: #classVersions title: 'Record versions of a class and read its lineage'
+    source: '| history session first again |
+history := ClassHistory new.
+session := ImageSession id: ''tutorial'' parent: nil seq: 0.
+first := history recordIfChanged: TutorialPerson session: session.
+again := history recordIfChanged: TutorialPerson session: session.
+{first = again. (history lineageOf: TutorialPerson in: session) size.
+ first fieldNames. first isLive}'
+    check: [:value :session | value = #(true 1 #('name' 'birthYear') true)].
+  other browse: ClassHistory selector: #recordIfChanged:session:.
+  page := TutorialPage id: #classHistory title: 'Class history and shape migrations' topic: 'System'
+    text: 'Every class has a fingerprint, classHash, made of its shape (shapeHash: the fields of its
+instances, inherited ones included) and of its code. A ClassVersion keeps what a class was for one
+fingerprint: fields, definition and complete source. A ClassHistory records the versions a class
+goes through as an event log per ImageSession, one per launch of the VM, linked to the previous
+launch that wrote the same changes file, so two VMs never mix their lineages. The REPL and the
+desktop keep the history of your classes in ~/.st/history: every compilation, class definition and
+removed method is noted. A revert is just one more event.
+
+Saved data outlive shapes. A class declares how to read its old shapes with shapeMigrations:
+ShapeMigration from: the old list of field names (or the fingerprint a serializer noted) to: the
+next one, do: [:old :new | ...]. Fields with the same name are copied first, then the block fills
+the others. ShapeMigrator finds the shortest path to the current shape and answers the values in
+the order of the current fields, or nil when there is no path. The object database applies it when
+it loads an object of an outdated shape (the object is rewritten only when it is modified;
+db upgrade rewrites everything), and the data registry of vats and containers applies it when a
+peer declares a class differently, instead of refusing the data with shape mismatch.
+
+In the Browser, Alt-V shows the versions of the selected class (▸ marks the live class, F and C
+mark a changed shape or code) and its migrations; Enter shows what a revert would change and the
+menu Versions reverts through the Deployer, all or nothing. In a shell: history class: Foo,
+history diff: Foo, history restore: Foo to: ''1a2b'' (a key prefix), history previous: Foo,
+history migrations: Foo. The guide is docs/history.md.'
+    examples: {example. other}.
+  page prerequisites: #(#reflection). TutorialLibrary register: page
 ]

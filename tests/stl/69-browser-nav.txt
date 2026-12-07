@@ -87,7 +87,7 @@ true
   ]
 '
 true
-OrderedCollection ('  Historique (Alt-H)' '✓ Modifications (Alt-C)' '  Résultats (Alt-F)' '  Types (Alt-Y)' 'Tout masquer' )
+OrderedCollection ('  Historique (Alt-H)' '✓ Modifications (Alt-C)' '  Résultats (Alt-F)' '  Types (Alt-Y)' '  Versions (Alt-V)' 'Tout masquer' )
 OrderedCollection ('Aller à la modification' 'Différence (d)' 'Enregistrer en changeset…' 'Vider le journal…' )
 true
 ('Pt' 'Pt3' )

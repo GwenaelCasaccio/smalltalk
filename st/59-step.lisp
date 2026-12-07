@@ -33,6 +33,11 @@
 (define step-arrive 0)
 (define step-target 0)
 (define step-target-line 0)
+; passé au-dessus du plancher depuis l'armement : jusque-là, un contexte du plancher ou plus bas ne
+; coupe pas le suivi (primRunTo: depuis Debugger class>>debug:, dont le cadre est le plancher : une
+; interruption ou une préemption entre l'armement et `aBlock value` y fait revenir, ctx-cache! pose
+; le piège, et le suivi était coupé avant d'entrer dans le bloc — selon le rythme des tranches)
+(define step-entered 0)
 (define step-last 0)
 (define step-last-kind 0)
 (define step-block 0)
@@ -88,8 +93,9 @@
       ((and (= step-mode 3) (= c step-ctx)) 0)
       (else
        (let ((k (step-kind c)))
+         (if (!= k 3) (set! step-entered 1))
          (cond
-           ((= k 3) -1)
+           ((= k 3) (if step-entered -1 0))
            ((= step-mode 1) 1)
            ((= step-mode 4) (if (and (= k 1) (= (step-line-at (oop-at c c-method) ip-pc) step-target-line)) 1 0))
            ((= k 2) 1)
@@ -157,6 +163,7 @@
              (set! step-floor (step-depth-of fl))
              (set! step-wait (& (int-val f) 1))
              (set! step-arrive (>> (& (int-val f) 2) 1))
+             (set! step-entered 1)
              (set! step-last 0)
              (prim-return! argc st-true)))))
     ((= n 294)
@@ -173,6 +180,7 @@
              (set! step-floor (step-depth-of fl))
              (set! step-wait 0)
              (set! step-arrive 0)
+             (set! step-entered 0)
              (set! step-last 0)
              (prim-return! argc st-true)))))
     ((= n 295) (prim-return! argc (if step-stop-ctx step-stop-ctx st-nil)))

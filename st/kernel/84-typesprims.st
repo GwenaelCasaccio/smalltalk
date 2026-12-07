@@ -94,7 +94,8 @@ TypeDeclarations subclass: PrimitiveTypes [
       'primRender -> any' 'primText: String x: Integer y: Integer attr: Integer clip: Rect max: Integer pad: any -> any')
   ]
   classes: env [
-    env class: 'Behavior' sigs: #('ownMethodAt: Symbol -> CompiledMethod | nil' 'primAllInstances -> Array'
+    env class: 'HeapWalker' sigs: #('primWalk: any limit: Integer -> Boolean').
+    env class: 'Behavior' sigs: #('ownMethodAt: Symbol -> CompiledMethod | nil'
       'primAddInstVarNames: String mirror: StructureMirror -> self' 'primClassVariables: Array mirror: StructureMirror -> self'
       'primCompile: String mirror: StructureMirror -> CompiledMethod | Array'
       'primCompile: String view: Array symbols: VatSymbols mirror: StructureMirror -> CompiledMethod | Array'
@@ -143,7 +144,7 @@ TypeDeclarations subclass: PrimitiveTypes [
   ]
   system: env [
     env class: 'SystemDictionary' sigs: #('at: any -> any' 'at: any put: any -> any' 'includesKey: any -> Boolean'
-      'compact -> self' 'gc -> self' 'globalNames -> Array' 'isInContainer -> Boolean' 'lispMemory -> Array'
+      'classGeneration -> Integer | nil' 'compact -> self' 'gc -> self' 'globalNames -> Array' 'isInContainer -> Boolean' 'lispMemory -> Array'
       'primAllClasses -> Array' 'primGcStats -> Dictionary' 'primInterrupt: Integer enable: Boolean -> self'
       'primInterruptKey: Integer | nil -> any' 'primInterruptMask: Boolean -> Boolean'
       'primLoadSource: String mirror: StructureMirror -> String | nil' 'primRaise: Integer -> self'

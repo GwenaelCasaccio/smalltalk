@@ -418,6 +418,27 @@ fn spawn_options_limit_and_withhold_capabilities() {
         ));
         assert_eq!(out, vec![8], "{place}");
     }
+    // les instructions retirées du temps virtuel (CLOCK_HIDE, 89 : contrôles de mise au point comme
+    // ST_GC_VERIFY) ne comptent pas non plus dans la limite : une boucle cachée bien plus longue que
+    // la limite, puis une réponse ; la même boucle visible fait mourir l'enfant
+    for place in ["", "native ", "pool ", "det "] {
+        for (hide, expected) in [(1, vec![7]), (0, vec![8])] {
+            let out = check_outputs(&format!(
+                "{}
+(if (= id 0)
+    (begin
+      (sys 89 0 {hide} 0 0)
+      (let ((i 0)) (while (< i 100000) (set! i (+ i 1))))
+      (sys 89 0 0 0 0)
+      (send-int 0 7))
+    (begin
+      (while (and (= (& (vm-state id) 1) 1) (= (& (vm-state id) 16) 0)) (idle 1000))
+      (if (= (& (vm-state id) 16) 16) (print (recv-int id)) (print (vm-state id)))))",
+                spawn_with(&format!("{place}limit=100000"))
+            ));
+            assert_eq!(out, expected, "{place}, caché = {hide}");
+        }
+    }
     // nospawn : ni l'enfant ni ses descendants ne créent d'enfant ; nonative : pas d'enfant natif
     let out = check_outputs(&format!(
         "{}

@@ -1,5 +1,5 @@
 # Intégration continue : formatage (cargo fmt), lint (clippy sans avertissement, règle du projet),
-# compilation (Linux x86_64, Linux aarch64, macOS arm64 ; binaires en artefacts), JIT sur les trois
+# compilation (Linux x86_64, Linux aarch64, macOS arm64 ; binaires en artefacts, job jit), JIT sur les trois
 # (oracle : l'interpréteur ; code natif aarch64 exécuté sur Linux aarch64 et macOS arm64), tests
 # complets (unitaires, intégration, Smalltalk, bureau, REPL, réseau TLS réel sur 127.0.0.1), et suivi
 # des performances (bancs d'essai : instructions de la VM par unité, déterministes, comparées à
@@ -12,6 +12,11 @@ on:
     branches: [master]
   pull_request:
   workflow_dispatch:
+  # release.yml l'appelle : une étiquette n'est publiée que si la CI de son commit passe
+  workflow_call:
+
+permissions:
+  contents: read
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
@@ -20,15 +25,21 @@ concurrency:
 env:
   CARGO_TERM_COLOR: always
   RUST_BACKTRACE: 1
+  # Toolchain fixée (la même dans tous les workflows) : une nouvelle stable
+  # (lints de clippy) ne casse pas la CI sans changement du dépôt ; le workflow « Variantes »
+  # essaie chaque semaine la dernière stable. À monter à la main, ensemble dans tous les workflows.
+  RUST_TOOLCHAIN: "1.100"
 
 jobs:
   fmt:
     name: Formatage
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v7
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: dtolnay/rust-toolchain@df2a88e9fe4098bad09cb42c3dec7187f15861fc # master
         with:
+          toolchain: ${{ env.RUST_TOOLCHAIN }}
           components: rustfmt
       - name: cargo fmt --check
         run: cargo fmt --all --check
@@ -36,12 +47,14 @@ jobs:
   clippy:
     name: Clippy
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v7
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: dtolnay/rust-toolchain@df2a88e9fe4098bad09cb42c3dec7187f15861fc # master
         with:
+          toolchain: ${{ env.RUST_TOOLCHAIN }}
           components: clippy
-      - uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
       - name: clippy (aucun avertissement)
         run: cargo clippy --all-targets -- -D warnings
       - name: clippy avec la feature fuzz (tests/fuzz.rs, couverture de l'interpréteur)
@@ -50,18 +63,20 @@ jobs:
   wasm:
     name: wasm32 (sans la feature native)
     runs-on: ubuntu-latest
+    timeout-minutes: 45
     steps:
-      - uses: actions/checkout@v7
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: dtolnay/rust-toolchain@df2a88e9fe4098bad09cb42c3dec7187f15861fc # master
         with:
+          toolchain: ${{ env.RUST_TOOLCHAIN }}
           targets: wasm32-unknown-unknown
           components: clippy
-      - uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
       - name: cargo check
         run: cargo check --target wasm32-unknown-unknown --no-default-features
       - name: clippy (aucun avertissement)
         run: cargo clippy --target wasm32-unknown-unknown --no-default-features -- -D warnings
-      - uses: actions/setup-node@v6
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24
       - run: rustup target add wasm32-wasip1
@@ -79,30 +94,6 @@ jobs:
       - name: réseau de la page (relais, serveur de discussion natif)
         run: cargo build --release --bin st && node wasm/net-smoke.mjs web/www/vm_web.wasm web/www/st.img target/release/st
 
-  build:
-    name: Build (${{ matrix.os }})
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [ubuntu-latest, ubuntu-24.04-arm, macos-latest]
-    runs-on: ${{ matrix.os }}
-    steps:
-      - uses: actions/checkout@v7
-      - uses: dtolnay/rust-toolchain@stable
-      - uses: Swatinem/rust-cache@v2
-      - name: build
-        run: cargo build --release --bins
-      - name: démo (factorielle de 10)
-        run: ./target/release/vm
-      - uses: actions/upload-artifact@v7
-        with:
-          name: binaries-${{ matrix.os }}
-          path: |
-            target/release/vm
-            target/release/lisp
-            target/release/st
-          retention-days: 14
-
   # JIT (étape 6 du plan du JIT) : bloquant sur les trois plateformes. L'interpréteur est l'oracle
   # (mêmes sorties, mêmes erreurs, même compte d'instructions) ; sur aarch64 le code natif produit
   # par Cranelift est exécuté pour de vrai (tests/jit.rs compile aussi chaque région pour aarch64 et
@@ -116,9 +107,27 @@ jobs:
     runs-on: ${{ matrix.os }}
     timeout-minutes: 60
     steps:
-      - uses: actions/checkout@v7
-      - uses: dtolnay/rust-toolchain@stable
-      - uses: Swatinem/rust-cache@v2
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: dtolnay/rust-toolchain@df2a88e9fe4098bad09cb42c3dec7187f15861fc # master
+        with:
+          toolchain: ${{ env.RUST_TOOLCHAIN }}
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        with:
+          # jit et test compilent la même chose en release : un seul cache par système
+          shared-key: release
+      # binaires (ancien job build) : même compilation release que les tests ci-dessous
+      - name: build
+        run: cargo build --release --bins
+      - name: démo (factorielle de 10)
+        run: ./target/release/vm
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: binaries-${{ matrix.os }}
+          path: |
+            target/release/vm
+            target/release/lisp
+            target/release/st
+          retention-days: 14
       - name: oracle du JIT, portabilité, exécuteurs, VM enfants
         run: cargo test --release --test jit --test executor --test vmchildren
       - name: programmes Lisp sous JIT synchrone à seuil 2 (presque tout en natif)
@@ -133,15 +142,18 @@ jobs:
       matrix:
         os: [ubuntu-latest, ubuntu-24.04-arm, macos-latest]
     runs-on: ${{ matrix.os }}
-    # macOS et Linux aarch64 : la suite complète (terminal, signaux, sockets, fils) n'y est pas
-    # encore passée ; ne bloque pas la CI tant qu'elle n'a pas été vue passer (le JIT, lui, y est
-    # vérifié par le job jit, bloquant).
-    continue-on-error: ${{ matrix.os != 'ubuntu-latest' }}
+    # bloquant sur les trois systèmes : la suite complète (terminal, signaux, sockets, fils) passe
+    # sur macOS et Linux aarch64 depuis décembre 2026 (quatre exécutions de suite sur master)
     timeout-minutes: 60
     steps:
-      - uses: actions/checkout@v7
-      - uses: dtolnay/rust-toolchain@stable
-      - uses: Swatinem/rust-cache@v2
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: dtolnay/rust-toolchain@df2a88e9fe4098bad09cb42c3dec7187f15861fc # master
+        with:
+          toolchain: ${{ env.RUST_TOOLCHAIN }}
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        with:
+          # jit et test compilent la même chose en release : un seul cache par système
+          shared-key: release
       - name: build des tests
         run: cargo test --release --no-run
       - name: tests
@@ -155,19 +167,27 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v7
-      - uses: dtolnay/rust-toolchain@stable
-      - uses: Swatinem/rust-cache@v2
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: dtolnay/rust-toolchain@df2a88e9fe4098bad09cb42c3dec7187f15861fc # master
+        with:
+          toolchain: ${{ env.RUST_TOOLCHAIN }}
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
       - name: comparaison à bench/baseline.txt (seuil 3 %)
-        run: ./bench/check.sh
+        run: ./bench/check.sh 2>&1 | tee bench-check.txt
+      - name: résumé des bancs
+        if: always()
+        run: |
+          { echo '### Bancs (instructions de la VM par unité)'; echo '```'; cat bench-check.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
 
   fuzz:
     name: Fuzz (courtes campagnes, déterministes)
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v7
-      - uses: dtolnay/rust-toolchain@stable
-      - uses: Swatinem/rust-cache@v2
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: dtolnay/rust-toolchain@df2a88e9fe4098bad09cb42c3dec7187f15861fc # master
+        with:
+          toolchain: ${{ env.RUST_TOOLCHAIN }}
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
       - name: notre fuzzer, chaque cible exécutée dans la VM (graine fixe ; docs/fuzz.md)
         run: cargo test --release --features fuzz --test fuzz

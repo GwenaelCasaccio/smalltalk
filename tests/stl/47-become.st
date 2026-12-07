@@ -75,3 +75,21 @@ Eval [
   (Lisp evaluate: '(heap-verify)') printNl.
   (Lisp globalNamed: 'fwd-live') value printNl
 ]
+"remplaçant partagé (symbole gelé, nil, classe) : il garde son hachage ; les sélecteurs restent
+ trouvés (avant : #new prenait le hachage du remplacé, tout envoi de new échouait, tas plein)"
+Eval [
+  | a k s h |
+  #(#new #size nil) , {Object} do: [:target |
+    a := OrderedCollection with: 1. k := Array with: a.
+    h := target identityHash.
+    a becomeForward: target.
+    {k first == target. target identityHash = h} printNl].
+  1 to: 2000 do: [:i | OrderedCollection new add: i; yourself].
+  {#(3 1 2) asSortedCollection asArray. #(1 2) size. Object new class} printNl.
+  "remplaçant ordinaire : il prend le hachage du remplacé, la table par identité le trouve"
+  a := OrderedCollection new. s := IdentitySet new. s add: a. k := Object new.
+  a becomeForward: k.
+  (s includes: k) printNl.
+  Smalltalk gc.
+  (Lisp evaluate: '(heap-verify)') printNl
+]

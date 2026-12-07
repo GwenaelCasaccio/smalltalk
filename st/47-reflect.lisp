@@ -54,7 +54,7 @@
             (let ((s (oop-at d i)))
               (if (!= s st-nil)
                   (if (= s sel)
-                      (set! found 1)
+                      (begin (set! found 1) (class-gen-bump!))
                       (class-add-method! c s (oop-at d (+ i 1))))))
             (set! i (+ i 2)))))
     (mc-flush!)
@@ -226,6 +226,7 @@
                 (oop-at-put! c cls-fixed (st-int (oop-size (oop-at sp 1))))
                 (if (!= (oop-at sp 3) st-nil)
                     (begin
+                      (class-gen-bump!)
                       (oop-at-put! c cls-super (oop-at sp 3))
                       (oop-at-put! (oop-class c) cls-super (oop-class (oop-at sp 3)))))))
             (set! i (+ i 1)))
@@ -262,6 +263,8 @@
 ; collecte mineure (mn-fix) réécrit les références des racines, des contextes, des objets mémorisés
 ; et de la nursery, le reste est suivi par l'exécution tant que fwd-live (15-gc) et réécrit par le
 ; marquage suivant. Sinon (objets que le runtime lit à même la mémoire), une collecte complète.
+(define (hash-copyable? o)
+  (not (or (= o st-nil) (= o st-true) (= o st-false) (class-obj? o) (frozen? o))))
 (define (become-forward! olds news)
   (let ((i 0) (all-young 1) (lazy (fwd-lazy-ok? olds news)))
     (while (< i (oop-size olds))
@@ -269,8 +272,12 @@
           (begin
             (if (not (young? (oop-at olds i))) (set! all-young 0))
             ; le remplaçant prend l'identité de hachage (oid) de l'objet remplacé : les tables
-            ; par identité qui le contenaient restent valides (comme becomeForward: copyHash: true)
-            (store (+ (oop-at news i) 8) (load (+ (oop-at olds i) 8)))
+            ; par identité qui le contenaient restent valides (comme becomeForward: copyHash: true).
+            ; Sauf un remplaçant partagé (gelé : symbole, littéral, méthode ; nil, true, false, une
+            ; classe) : il garde le sien (copyHash: false), sinon les tables où il est déjà rangé
+            ; le perdraient (un sélecteur dans les dictionnaires de méthodes : tout envoi échoue)
+            (if (hash-copyable? (oop-at news i))
+                (store (+ (oop-at news i) 8) (load (+ (oop-at olds i) 8))))
             (mark-replaced! (oop-at olds i) (oop-at news i))))
       (set! i (+ i 1)))
     (cond (all-young (gc-minor!))
@@ -500,6 +507,51 @@
 ; une arène, rendue après la primitive (tout ce qui en sort est copié dans des objets)
 (define (prim-compiles? n)
   (or (= n 140) (= n 143) (= n 181) (= n 182) (= n 183) (= n 200) (= n 232) (= n 236) (= n 239)))
+
+;  --- parcours de l'ancien tas par pas (HeapWalker, 93-modelpush.st) : le curseur est un objet
+; du Smalltalk [position epoch done], la position un objet de l'ancien tas (qui ne bouge pas, sauf
+; compactage : epoch = gc-compactions au départ, nil avant le premier pas ; le pas échoue s'il a
+; changé). Seul l'ancien tas
+; est parcouru (un objet jeune bouge à chaque collecte mineure) : commencer par une collecte
+; complète pour y trouver tout ce qui vit. Entre deux pas il y a des points sûrs, donc le cycle
+; incrémental avance : un objet rendu ne doit jamais être mort (balayage : non marqué devant
+; sw-pos, ou dans la zone libre en cours [sw-run, sw-pos)) ; pendant le marquage, et seulement
+; alors (gc-shade! pose la marque sans regarder la phase : hors marquage, l'objet passerait pour
+; déjà parcouru au cycle suivant), il est grisé comme par la barrière, puisqu'il arrive sur une pile. Sautés : blocs libres, objets remplacés
+; (becomeForward:), contextes (un contexte du recyclage ne doit pas atteindre le Smalltalk).
+(define (heap-walk-dead? o)
+  (and (= gc-phase 2)
+       (or (and (>= o sw-pos) (not (& (load (+ o 16)) meta-mark)))
+           (and sw-run (>= o sw-run) (< o sw-pos)))))
+(define (heap-walk-skip? o)
+  (or (& (load (+ o 16)) meta-replaced) (gc-ctx? o) (heap-walk-dead? o)))
+; rend 1 (trouvé, position = l'objet), 0 (borne atteinte ou fin), -1 (curseur invalide)
+(define (heap-walk-step! w f lim)
+  (let ((pos (oop-at w 0)) (o 0) (k 0) (found 0))
+    ; pas encore commencé : epoch nil (la position ne le dit pas, nil est un objet du tas comme un
+    ; autre, que le parcours rencontre)
+    (cond ((= (oop-at w 1) st-nil)
+           (ctx-at-put! w 1 (st-int gc-compactions))
+           (set! o (old-skip sth-base)))
+          ((or (not (ptr? pos)) (< pos sth-base) (>= pos sth-end)) (set! o -1))
+          ((!= (oop-at w 1) (st-int gc-compactions)) (set! o -1))
+          (else (set! o (old-skip (heap-next pos)))))
+    (if (< o 0)
+        -1
+        (begin
+          ; la position avance même sans trouver (le pas suivant repart d'ici), mais jamais sur
+          ; un objet mort (le balayage le libérerait sous le curseur) : borne atteinte, on passe
+          ; encore les morts qui suivent
+          (while (and o (= found 0))
+            (cond ((and (not (heap-walk-skip? o)) (or (= f st-nil) (= (load o) f))) (set! found 1))
+                  ((and (>= k lim) (not (heap-walk-dead? o))) (set! found 2))
+                  (else (set! k (+ k 1)) (set! o (old-skip (heap-next o))))))
+          (if (= o 0)
+              (begin (ctx-at-put! w 2 st-true) 0)
+              (begin
+                ; position écrite par la barrière (grisée pendant le marquage)
+                (oop-at-put! w 0 o)
+                (if (= found 1) (begin (if gc-marking (gc-shade! o)) 1) 0)))))))
 
 (define (run-prim4! n argc)
   (if (prim-compiles? n)
@@ -1098,24 +1150,16 @@
            (prim-return! argc (st-bool (global-remove! (oop-cstr (arg! argc 1)))))
            0))
       ((= n 189)
-       ; Behavior>>primAllInstances : instances (directes) du receveur, après une collecte
-       (if (class-obj? rcv)
-           (begin
-             (gc-full!)
-             (let ((k 0) (o (heap-first)))
-               (while o
-                 (if (= (load o) (arg! argc 0)) (set! k (+ k 1)))
-                 (set! o (heap-after o)))
-               (gc-ensure! (+ 64 (* 8 k)))
-               ; le tableau rendu peut être alloué n'importe où : il n'est pas compté
-               (let ((c (arg! argc 0)))
-                 (let ((r (array-new k)) (j 0))
-                   (set! o (heap-first))
-                   (while (and o (< j k))
-                     (if (and (= (load o) c) (!= o r)) (begin (oop-at-put! r j o) (set! j (+ j 1))))
-                     (set! o (heap-after o)))
-                   (prim-return! argc r)))))
-           0))
+       ; HeapWalker>>primWalk: classeOuNil limit: n : un pas du parcours de l'ancien tas (voir
+       ; heap-walk-step!) ; vrai si le curseur est sur un objet trouvé, faux sinon (borne atteinte,
+       ; ou fin du tas : champ done) ; échoue sur des arguments invalides ou après un compactage
+       (let ((w rcv) (f (arg! argc 1)) (lim (arg! argc 2)))
+         (if (and (ptr? w) (= (oop-fmt w) 0) (>= (oop-size w) 3)
+                  (or (= f st-nil) (class-obj? f))
+                  (int? lim) (> (int-val lim) 0) (<= (int-val lim) 1000000))
+             (let ((r (heap-walk-step! w f (int-val lim))))
+               (if (< r 0) 0 (prim-return! argc (st-bool (= r 1)))))
+             0)))
       ((= n 190)
        ; Process class>>primAllProcesses : processus vivants (le principal s'il existe compris)
        (gc-ensure! (+ 64 (* 8 (if st-procs (oop-size st-procs) 0))))
@@ -1183,6 +1227,8 @@
                (if (global-class? v) (begin (oop-at-put! arr j v) (set! j (+ j 1)))))
              (set! i (+ i 1)))
            (prim-return! argc arr))))
+      ; SystemDictionary>>classGeneration : compteur des changements de structure du code (class-gen)
+      ((= n 149) (prim-return! argc (st-int class-gen)))
       ((= n 299)
        ; SystemOrganizer class>>primTakeLoaded : classes chargées depuis le dernier appel (80-loader :
        ; cat-loaded), Array de (nom catégorie-ou-nil unité-ou-nil) à plat ; liste vidée

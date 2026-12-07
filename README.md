@@ -404,7 +404,7 @@ Le système entier tourne aussi dans une page web (WebAssembly) : REPL ou bureau
 conteneurs dans des Web Workers, réseau par un relais WebSocket.
 
 - **Essayer sans rien installer** : [la page en ligne](https://gwenaelcasaccio.github.io/smalltalk/)
-  (GitHub Pages, déployée par [`pages.yml`](.github/workflows/pages.yml) à chaque version ; « bureau »
+  (GitHub Pages, déployée par [`pages.yml`](.github/workflows/pages.yml) après chaque release ; « bureau »
   puis « Démarrer »).
 - **Page, module WASM et image à servir soi-même** :
   [`vm-web.tar.gz`](https://github.com/GwenaelCasaccio/smalltalk/releases/latest/download/vm-web.tar.gz)
@@ -425,14 +425,17 @@ Voir [docs/web.md](docs/web.md).
 
 ## Intégration continue
 
-`.github/workflows/` contient trois workflows.
+`.github/workflows/` contient six workflows.
 
 - **`ci.yml`** :
   - formatage et clippy ;
-  - build et tests en release sur Linux et macOS ;
-  - bancs comparés à la référence.
+  - build et tests en release sur Linux (x86_64, aarch64) et macOS, JIT, page web sous Node ;
+  - bancs comparés à la référence (tableau dans le résumé de l'exécution), courte campagne de fuzz.
+- **`variantes.yml`** : suite Smalltalk sous les variantes du GC et avec le compilateur Smalltalk, Rust minimal (1.92), clippy de la dernière stable ; chaque semaine et sur les PR qui touchent au GC ou aux compilateurs.
+- **`fuzz.yml`** : campagnes plus longues chaque semaine (corpus gardé en cache, une issue par constat).
 - **`audit.yml`** : `cargo deny` (vulnérabilités RustSec, licences, sources), chaque semaine et à chaque changement de dépendances.
-- **`release.yml`** : une étiquette `v*` produit les archives `tar.gz` et leurs `SHA256SUMS`, attachées à une release GitHub.
+- **`release.yml`** : une étiquette `v*` relance la CI complète, puis produit les archives `tar.gz`, leurs `SHA256SUMS` et une attestation de provenance (`gh attestation verify archive.tar.gz --repo GwenaelCasaccio/smalltalk`), attachées à une release GitHub ; la page en ligne est déployée ensuite.
+- **`pages.yml`** : la page en ligne (appelée par `release.yml`, ou à la demande).
 
 ```sh
 git tag v0.1.0 && git push origin v0.1.0
@@ -464,3 +467,7 @@ Limites principales :
 - pas d'image sur disque pour les conteneurs ;
 - pas de pas à pas pour le Smalltalk (le débogueur reprend et redémarre des cadres), ni dans un conteneur ;
 - typage graduel et non sûr (comme TypeScript) : il signale, il n'empêche rien.
+
+## Licence
+
+MIT : voir [LICENSE](LICENSE).

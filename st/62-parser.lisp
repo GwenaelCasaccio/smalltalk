@@ -89,14 +89,16 @@
   (next-token!))
 
 ; copie de lx-src[from, to) ; les lignes suivantes perdent jusqu'à `col` blancs de tête,
-; `col` = colonne de `from` (la méthode est ramenée à la marge)
+; `col` = blancs de tête de la ligne de `from` (la méthode est ramenée à la marge)
 (define (source-slice from to)
   (if (and (not pe-failed) (< (lisp-memory-left) (+ lisp-low-margin (- to from))))
       (perr! "Lisp memory exhausted"))
   (let ((out (ralloc (+ (- to from) 1))) (col 0) (k from) (i from) (j 0))
     (while (and (> k 0) (!= (aref u8 lx-src (- k 1)) 10))
       (set! k (- k 1)))
-    (set! col (- from k))
+    ; marge = indentation de la ligne (pas la colonne de `from` : `Foo class >> sel [`)
+    (while (and (< (+ k col) from) (or (= (aref u8 lx-src (+ k col)) 32) (= (aref u8 lx-src (+ k col)) 9)))
+      (set! col (+ col 1)))
     (while (< i to)
       ; une ligne (saut de ligne compris) d'un coup
       (let ((k (mem-find (+ lx-src i) (- to i) "\n" 1)))

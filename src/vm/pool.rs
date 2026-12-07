@@ -726,16 +726,18 @@ fn run(p: &'static Pool, t: &Arc<Task>) {
     } else if allow == Some(0) {
         // en pause : un nouveau budget (`VM_BUDGET` réveille) ou l'arrêt
         After::Park(None)
-    } else if t.limit.is_some_and(|l| vm.instructions() > l) {
+    } else if t.limit.is_some_and(|l| vm.timed() > l) {
         After::End(Some(ChildState::Failed(LIMIT_MESSAGE.into())))
     } else {
-        let before = vm.instructions();
+        // budget, limite et partage comptent comme le temps virtuel : sans les instructions que
+        // CLOCK_HIDE retire (contrôles de mise au point, ST_GC_VERIFY)
+        let before_t = vm.timed();
         let r = vm.run_slice_counted(allow.map_or(DEFAULT_SLICE, |a| a.min(DEFAULT_SLICE)));
-        if consume(&t.link, vm.instructions() - before) {
+        if consume(&t.link, vm.timed() - before_t) {
             t.link.to_parent.notify(fs::JOBS_VECTOR);
         }
         // ses enfants green comptent pour elle
-        let executed = r.as_ref().map_or(vm.instructions() - before, |x| x.1);
+        let executed = r.as_ref().map_or(vm.timed() - before_t, |x| x.1);
         charge(&mut p.lock(), t, executed);
         match r.map(|x| x.0) {
             Ok(Status::Halted) => After::End(Some(ChildState::Halted)),
@@ -941,17 +943,17 @@ fn run_det(p: &Pool, t: &Arc<Task>, budget: u64) -> (u64, u64, bool) {
         After::End(None)
     } else if allow == Some(0) {
         After::Park(None)
-    } else if t.limit.is_some_and(|l| vm.instructions() > l) {
+    } else if t.limit.is_some_and(|l| vm.timed() > l) {
         After::End(Some(ChildState::Failed(LIMIT_MESSAGE.into())))
     } else {
-        let before = vm.instructions();
+        // budget, limite et partage : sans les instructions retirées par CLOCK_HIDE
         let before_t = vm.timed();
         let sent = t.link.lock().outbox.len();
         let r = vm.run_slice_counted(allow.map_or(budget, |a| a.min(budget)));
-        if consume(&t.link, vm.instructions() - before) {
+        if consume(&t.link, vm.timed() - before_t) {
             t.link.to_parent.notify(fs::JOBS_VECTOR);
         }
-        executed = r.as_ref().map_or(vm.instructions() - before, |x| x.1);
+        executed = r.as_ref().map_or(vm.timed() - before_t, |x| x.1);
         {
             let mut g = p.lock();
             charge(&mut g, t, executed);

@@ -121,6 +121,10 @@ Object subclass: SystemDictionary [
   "collecte complète puis compactage de l'ancien tas (place libre d'un seul tenant)"
   compact [ <primitive: 266> ^self ]
   primGcStats [ <primitive: 265> ^nil ]
+  "compteur des changements de la structure du code (sélecteur ajouté ou retiré, classe créée,
+   retirée ou déplacée ; pas le remplacement d'une méthode) : un index des classes se refait quand il
+   a bougé ; nil si elle est refusée (vat léger)"
+  classGeneration [ <primitive: 149> ^nil ]
   "statistiques du ramasse-miettes : nombre de collectes (toutes), durées (µs : total, plus longue,
    dernière), octets copiés ou marqués au total, octets vivants (ou recopiés) à la dernière, taille et
    place libre du tas ; collectes mineures (nombre, durée totale, plus longue), octets promus dans

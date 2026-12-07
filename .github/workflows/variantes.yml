@@ -1,0 +1,90 @@
+# Variantes de la suite Smalltalk exigées par AGENTS.md après une modification du GC ou des
+# compilateurs, trop lentes pour chaque push : vérification de la barrière d'écriture et petite
+# jeune génération, marquage incrémental à petits pas, compilateur Smalltalk (84-st*.st) au lieu
+# de celui du runtime. Chaque semaine, à la demande, et sur une PR qui touche au GC, aux
+# compilateurs ou au JIT des méthodes. Aussi : version minimale de Rust (rust-version) et dernière
+# stable (pour voir venir les nouveaux lints avant de monter RUST_TOOLCHAIN).
+name: Variantes
+
+on:
+  schedule:
+    - cron: "0 3 * * 6"
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - st/15-gc.lisp
+      - st/47-reflect.lisp
+      - st/31-stjit.lisp
+      - "st/6*.lisp"
+      - "st/7*.lisp"
+      - "st/80-*.lisp"
+      - "st/kernel/84-st*.st"
+      - .github/workflows/variantes.yml
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+  RUST_BACKTRACE: 1
+  # Toolchain fixée (la même dans tous les workflows), voir ci.yml.
+  RUST_TOOLCHAIN: "1.100"
+  # version minimale (rust-version du Cargo.toml : Cranelift 0.131)
+  RUST_MSRV: "1.92"
+
+jobs:
+  smalltalk:
+    name: Smalltalk (${{ matrix.name }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: GC vérifié, jeune génération de 64 Ko
+            env: ST_GC_VERIFY=1 ST_GC_YOUNG=65536
+          - name: marquage incrémental à petits pas
+            env: ST_GC_STEP=200 ST_GC_YOUNG=65536
+          - name: compilateur Smalltalk
+            env: STL_COMPILER=smalltalk
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: dtolnay/rust-toolchain@df2a88e9fe4098bad09cb42c3dec7187f15861fc # master
+        with:
+          toolchain: ${{ env.RUST_TOOLCHAIN }}
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+      - name: build des tests
+        run: cargo test --release --test smalltalk --no-run
+      - name: suite Smalltalk (${{ matrix.env }})
+        run: env ${{ matrix.env }} cargo test --release --no-fail-fast --test smalltalk
+
+  msrv:
+    name: Rust minimal (rust-version)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: dtolnay/rust-toolchain@df2a88e9fe4098bad09cb42c3dec7187f15861fc # master
+        with:
+          toolchain: ${{ env.RUST_MSRV }}
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+      - name: cargo check
+        run: cargo check --all-targets
+
+  latest:
+    name: Dernière stable (lints à venir)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: dtolnay/rust-toolchain@df2a88e9fe4098bad09cb42c3dec7187f15861fc # master
+        with:
+          toolchain: stable
+          components: clippy
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+      - name: clippy (aucun avertissement)
+        run: cargo clippy --all-targets -- -D warnings

@@ -138,9 +138,14 @@
                      ; ne tiendrait pas dans le tas, même après une collecte complète : la primitive
                      ; échoue (repli : erreur ordinaire), au lieu du tas plein fatal (trap 2)
                      0
-                     (begin
-                       (gc-ensure! (+ 24 (* 8 (+ (class-fixed rcv) (int-val k)))))
-                       (prim-return! argc (new-sized (arg! argc 0) (int-val (arg! argc 1)))))))
+                     (let ((bytes (+ 24 (* 8 (+ (class-fixed rcv) (int-val k))))))
+                       (gc-ensure! bytes)
+                       ; assez de place au total, mais toujours aucun bloc d'un seul tenant dans
+                       ; l'ancien tas, même après collecte et compactage : oop-alloc ferait le tas
+                       ; plein fatal (trap 2) ; la primitive échoue (repli : erreur ordinaire)
+                       (if (and (> bytes young-max) (< (- ol-limit ol-free) bytes))
+                           0
+                           (prim-return! argc (new-sized (arg! argc 0) (int-val (arg! argc 1))))))))
              0)))
       ((= n 50)
        (if (int? (arg! argc 1)) (begin (st-putc (int-val (arg! argc 1))) (prim-return! argc rcv)) 0))

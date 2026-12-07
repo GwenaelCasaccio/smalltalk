@@ -2,6 +2,9 @@
 
 Collection extend [
   do: aBlock [ ^self subclassResponsibility ]
+  "collections qui grandissent ; les autres le refusent (ArrayedCollection, Interval, persistantes)"
+  add: anObject [ ^self subclassResponsibility ]
+  addAll: aCollection [ aCollection do: [:e | self add: e]. ^aCollection ]
   isEmpty [ ^self size = 0 ]
   notEmpty [ ^self size > 0 ]
   size [ | n | n := 0. self do: [:e | n := n + 1]. ^n ]
@@ -178,7 +181,17 @@ ArrayedCollection class extend [
   with: a with: b [ ^(self new: 2) at: 1 put: a; at: 2 put: b; yourself ]
   with: a with: b with: c [ ^(self new: 3) at: 1 put: a; at: 2 put: b; at: 3 put: c; yourself ]
   with: a with: b with: c with: d [ ^(self new: 4) at: 1 put: a; at: 2 put: b; at: 3 put: c; at: 4 put: d; yourself ]
+  withAll: aCollection [ | r i | r := self new: aCollection size. i := 0. aCollection do: [:e | r at: (i := i + 1) put: e]. ^r ]
   new [ ^self new: 0 ]
+]
+
+"collections qui grandissent par add: (Set, IdentitySet, OrderedCollection, Dictionary d'Associations…)"
+Collection class extend [
+  with: a [ ^self new add: a; yourself ]
+  with: a with: b [ ^self new add: a; add: b; yourself ]
+  with: a with: b with: c [ ^self new add: a; add: b; add: c; yourself ]
+  with: a with: b with: c with: d [ ^self new add: a; add: b; add: c; add: d; yourself ]
+  withAll: aCollection [ ^self new addAll: aCollection; yourself ]
 ]
 
 Array extend [
@@ -466,6 +479,8 @@ Collection subclass: Dictionary [
     self init: ok size * 2.
     1 to: ok size do: [:i | (ok at: i) == Empty ifFalse: [self at: (ok at: i) put: (ov at: i)]]
   ]
+  "anAssociation : sa clé et sa valeur"
+  add: anAssociation [ self at: anAssociation key put: anAssociation value. ^anAssociation ]
   at: k put: v [
     | i |
     count * 2 >= keys size ifTrue: [self grow].
