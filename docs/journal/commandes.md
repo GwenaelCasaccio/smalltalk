@@ -132,3 +132,8 @@ Audit : 44 méthodes du système contiennent un `!` (chaînes, commentaires, `$!
 - Guide (section du shell dans `docs/`, avec la syntaxe, les échappements, le piège de git et les différences avec bash), entrée dans `shell.md` du journal, règle dans `AGENTS.md` (syntaxe réservée au shell ; `ShellSyntax expand:` seul point d'entrée).
 - Cibles du fuzzer Smalltalk (`99-zfuzz.st`) pour `ShellLine` (invariant d'identité, positions dans les bornes, seule erreur possible `ShellSyntaxError`) et `CommandWords` ; non-régression dans `tests/sunit/fuzzregressions.st`.
 - Variante `ST_JIT_THRESHOLD=1` des tests du shell ; `./bench/check.sh` inchangé (rien sur un chemin chronométré).
+
+**Fait** (2026-12-07) :
+- Guide [`docs/shell.md`](../shell.md) (règles, messages lus avant le lancement, pièges : `stash\@{0}`, `@{'it''s'}`, différences avec bash) ; entrée dans [shell.md](shell.md) du journal ; règle dans `AGENTS.md`.
+- Cible `shell` de notre fuzzer (`tests/fuzz.rs`, `shell_smoke` en CI ; `./fuzz/run.sh shell`) : la réécriture ne lève que `ShellSyntaxError` et seulement sur une ligne incomplète, une ligne sans commande ressort identique, une ligne avec commande change, la réécriture est idempotente, les positions repérées sont dans la ligne, les mots d'une commande ne lèvent que `ShellSyntaxError`. Écart au plan : la cible est dans `tests/fuzz.rs` comme les autres (pas dans `99-zfuzz.st`, qui n'est que le pilote). Campagne de 120 s : aucun constat, donc pas de non-régression à ajouter.
+- Variantes : suites `shell*`, `commandwords`, `externalcommand` sous `ST_JIT_THRESHOLD=1` et `STL_COMPILER=smalltalk`, `tests/shell.rs` sous `ST_JIT_THRESHOLD=1` ; `./bench/check.sh` sans régression.

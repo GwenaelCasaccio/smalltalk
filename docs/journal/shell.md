@@ -2,6 +2,13 @@
 
 Journal des travaux (historique, détails, mesures), tiré de l'ancien `AGENTS.md` ; les règles à garder en tête sont dans [`AGENTS.md`](../../AGENTS.md). Index : [README.md](README.md).
 
+- **Commandes externes `!…!` (décembre 2026)** : `!git status!`, `!cp @{src} @{dest}/x!` au shell
+  seulement (REPL et shell du bureau), réécrits avant la compilation par `ShellSyntax expand:`
+  (grammaire PEG `ShellLineGrammar`, mots par `CommandWords`, lancement par `ExternalCommand`,
+  échec `CommandFailed` qui arrête la ligne) ; coloration, complétion des programmes du PATH et des
+  chemins, aide ; cible `shell` du fuzzer. Plan et détails des étapes :
+  [commandes.md](commandes.md) ; guide : [`docs/shell.md`](../shell.md).
+
 - **Test des écritures après fermeture de l'entrée (décembre 2026)** : course dans
   `real_io_jobs_talk_to_a_program_without_blocking`, observée en CI Ubuntu ARM. Après `JOB_CLOSE`,
   `cat` pouvait déjà être terminé : `JOB_WRITE` rend alors légitimement `-EPIPE` et non `-EINVAL`.

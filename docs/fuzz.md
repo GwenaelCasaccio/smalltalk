@@ -24,7 +24,7 @@ cargo test --release --features fuzz --test fuzz      # courtes campagnes de tou
 FUZZ_TARGET=dbcodec FUZZ_REPLAY=06060705 cargo test --release --features fuzz --test fuzz campaign_from_env -- --nocapture
 ```
 
-Les cibles sont `wire`, `dbcodec`, `dblog`, `parser`, `compiler`, `outline` et `grammar` (notation des grammaires : `MetaGrammar` et l'amorce `GrammarBootParser` lisent le même arbre, l'écriture canonique se relit en elle-même, la compilation ne lève que `GrammarDefinitionError`). Une campagne affiche
+Les cibles sont `wire`, `dbcodec`, `dblog`, `parser`, `compiler`, `outline`, `grammar` (notation des grammaires : `MetaGrammar` et l'amorce `GrammarBootParser` lisent le même arbre, l'écriture canonique se relit en elle-même, la compilation ne lève que `GrammarDefinitionError`). et `shell` (ligne du shell `!…!` : réécriture qui ne lève que `ShellSyntaxError` et alors seulement sur une ligne incomplète, ligne sans commande inchangée, réécriture idempotente, positions repérées dans la ligne, mots d'une commande). Une campagne affiche
 le nombre d'exécutions, de transitions vues, d'entrées gardées et de constats. Chaque constat est
 minimisé et écrit dans `target/tmp/fuzz/<cible>/constat-N.{bin,txt}`. `FUZZ_REPLAY` rejoue une
 entrée : des octets en hexadécimal, ou le chemin d'un `.bin`.
