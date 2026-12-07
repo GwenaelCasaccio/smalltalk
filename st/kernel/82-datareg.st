@@ -285,6 +285,8 @@ Object subclass: DataRegistry [
   register: aClass fields: anArray [
     | e names |
     aClass isPrivateToVat ifTrue: [^DataError signal: 'class ' , aClass name , ' is private to a vat (not registrable)'].
+    "variante cachée d'un composite : ses instances s'encodent par le composite visible"
+    ((aClass respondsTo: #isVariant) and: [aClass isVariant]) ifTrue: [^DataError signal: 'class ' , aClass name , ' is a hidden variant (register ' , aClass visibleComposite name , ')'].
     names := aClass allInstVarNames.
     anArray do: [:a | (names includes: a key asString) ifFalse: [DataError signal: 'no field ' , a key asString , ' in ' , aClass name]].
     e := DataClassEntry new setClass: aClass fields: anArray.
@@ -361,8 +363,13 @@ Object subclass: DataEncoder [
     records add: (Array with: #obj with: id with: v class name asString with: vals).
     objects add: v.
     m := ObjectMirror on: v.
-    "les champs après l'enregistrement de l'identifiant : les cycles deviennent des références"
-    e fields doWithIndex: [:a :i | vals at: i put: (a value encode: (m fieldAt: (e indices at: i)) with: self)].
+    "les champs après l'enregistrement de l'identifiant : les cycles deviennent des références ;
+     variante cachée d'un composite (vraie classe différente de celle de l'entrée) : par nom"
+    v basicClass == e dataClass
+      ifTrue: [e fields doWithIndex: [:a :i | vals at: i put: (a value encode: (m fieldAt: (e indices at: i)) with: self)]]
+      ifFalse: [e fields doWithIndex: [:a :i |
+        (m hasField: a key) ifFalse: [^self fail: v basicClass name , ' has no field ' , a key asString].
+        vals at: i put: (a value encode: (m fieldNamed: a key) with: self)]].
     ^Array with: #ref with: id
   ]
 ]
