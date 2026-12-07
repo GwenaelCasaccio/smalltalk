@@ -1,0 +1,19 @@
+((1 2 3 ) (9 ) 3 )
+--- remplacement avec migration
+('store.list' 'tag.name' )
+ListStore
+((1 2 3 ) (9 ) 3 (1 2 ) 2 'a' )
+(5 6 )
+false
+--- remplacement sans migration : champs gardés par nom
+('A' 'B' )
+--- migration qui échoue : rien ne change
+CompositeError : Pile : migration failed (too many), nothing changed
+(#ListStore (1 2 ) (9 ) 2 ('store.list' 'tag.name' ) )
+--- refus
+CompositeError : Pile has no slot #nope
+CompositeError : Pile : store : Object is not a component (a direct subclass of Component)
+ListStore
+--- retrait
+(('store.list' ) false (1 2 ) )
+CompositeError : Pile : a composite needs at least one component

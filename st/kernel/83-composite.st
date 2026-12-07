@@ -22,8 +22,9 @@ Object subclass: Component [
   Component class >> isComponentClass [ ^self ~~ Component and: [self superclass == Component and: [self instanceFormat = 0]] ]
   "champs privés (noms, dans l'ordre)"
   Component class >> fieldNames [ ^self instVarNames collect: [:n | n asSymbol] ]
-  "sélecteurs offerts au composite (exportés par défaut) : toutes ses méthodes sauf initialize"
-  Component class >> provides [ ^(self selectors reject: [:s | s == #initialize]) asArray ]
+  "sélecteurs offerts au composite (exportés par défaut) : toutes ses méthodes sauf initialize et
+   migrateFrom: (appelé quand ce composant en remplace un autre dans un composite existant)"
+  Component class >> provides [ ^(self selectors reject: [:s | s == #initialize or: [s == #migrateFrom:]]) asArray ]
   "sélecteurs que self (le composite) doit comprendre"
   Component class >> requires [ ^#() ]
 ]
@@ -74,6 +75,22 @@ Object subclass: CompositeLayout [
   hide: aSelector [ hidden add: aSelector asSymbol ]
   "méthode écrite dans le composite, compilée au montage (compte pour les requires)"
   method: aString [ methods add: aString ]
+
+  "--- remontage (remplacement, retrait) : copie de la description, règles comprises"
+  copyForRemount [ ^self shallowCopy postCopyLayout ]
+  postCopyLayout [
+    slots := slots copy. resolutions := resolutions copy. exclusions := exclusions copy.
+    aliases := aliases copy. hidden := hidden copy. methods := OrderedCollection new.
+    origins := Dictionary new. exports := nil. initOrder := nil
+  ]
+  setSlot: aSlot to: aComponent [ slots := slots collect: [:a | a key == aSlot ifTrue: [aSlot -> aComponent] ifFalse: [a]] ]
+  "retire l'emplacement et les règles qui le nomment"
+  removeSlotNamed: aSlot [
+    slots := (slots reject: [:a | a key == aSlot]) asArray.
+    resolutions := resolutions reject: [:v | v == aSlot].
+    exclusions := exclusions reject: [:e | (e at: 2) == aSlot].
+    aliases := aliases reject: [:e | (e at: 3) == aSlot]
+  ]
 
   "--- champs"
   "nom aplati d'un champ de composant"
@@ -387,6 +404,49 @@ Object subclass: Composite [
   Composite class >> new [ ^self basicNew initialize ]
   Composite class >> layout [ ^self == Composite ifTrue: [nil] ifFalse: [Composite layouts at: self ifAbsent: [nil]] ]
   Composite class >> isComposite [ ^self layout notNil ]
+  "remplace le composant d'un emplacement : nouvelle forme par nom (champs de même nom gardés),
+   puis, si le nouveau composant a migrateFrom:, chaque instance le reçoit avec les anciens champs
+   de l'emplacement (Dictionary nom -> valeur) ; tout ou rien : si une migration échoue, l'ancienne
+   description et les anciennes valeurs reviennent et une CompositeError est signalée"
+  Composite class >> replace: aSlot with: aComponent [
+    (self layout notNil and: [(self layout componentAt: aSlot asSymbol) notNil])
+      ifFalse: [^CompositeError new signal: self name , ' has no slot ' , aSlot printString].
+    ^self remount: [:l | l setSlot: aSlot asSymbol to: aComponent] migrating: aSlot asSymbol
+  ]
+  "retire un emplacement (et les règles qui le nomment) ; ses champs disparaissent des instances"
+  Composite class >> removeSlot: aSlot [
+    (self layout notNil and: [(self layout componentAt: aSlot asSymbol) notNil])
+      ifFalse: [^CompositeError new signal: self name , ' has no slot ' , aSlot printString].
+    ^self remount: [:l | l removeSlotNamed: aSlot asSymbol] migrating: nil
+  ]
+  Composite class >> remount: aBlock migrating: aSlot [
+    | old new p instances saved sel |
+    old := self layout.
+    new := old copyForRemount.
+    aBlock value: new.
+    p := new problemsFor: self.
+    p isEmpty ifFalse: [^CompositeError new problems: p; signal: self name , ' : ' , p first].
+    instances := self allInstances.
+    saved := instances collect: [:o | | d | d := Dictionary new. o class allInstVarNames doWithIndex: [:n :i | d at: n put: (o instVarAt: i)]. d].
+    new mount.
+    (aSlot isNil or: [((new componentAt: aSlot) includesSelector: #migrateFrom:) not]) ifTrue: [^self].
+    sel := new privateSelector: #migrateFrom: slot: aSlot.
+    [1 to: instances size do: [:i |
+      (instances at: i) perform: sel with: (self oldFields: (saved at: i) slot: aSlot)]]
+      on: Error do: [:e |
+        old copyForRemount mount.
+        1 to: instances size do: [:i | (saved at: i) keysAndValuesDo: [:k :v | (instances at: i) instVarNamed: k put: v]].
+        ^CompositeError new signal: self name , ' : migration failed (' , e messageText , '), nothing changed'].
+    ^self
+  ]
+  "champs de l'emplacement dans des valeurs sauvées (nom aplati -> valeur)"
+  Composite class >> oldFields: aDictionary slot: aSlot [
+    | d prefix |
+    d := Dictionary new.
+    prefix := aSlot , '.'.
+    aDictionary keysAndValuesDo: [:k :v | (k startsWith: prefix) ifTrue: [d at: (k copyFrom: prefix size + 1 to: k size) asSymbol put: v]].
+    ^d
+  ]
   "les méthodes écrites dans le composite ne voient que ses champs, et ses emplacements par leur nom"
   Composite class >> primCompile: aString [
     | l r |

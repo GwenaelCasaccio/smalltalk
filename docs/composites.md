@@ -95,4 +95,23 @@ Un composite qui écrit son propre `initialize` doit y envoyer `self initializeC
 
 Rappeler `Composite named:…` avec le même nom remonte le composite : sa forme change **par nom** (les instances existantes gardent les valeurs des champs qui restent, les champs d'un emplacement retiré disparaissent), les méthodes aplaties sont refaites, les méthodes propres au composite recompilées. Le montage est vérifié en entier avant de toucher au système : en cas de problème, une `CompositeError` (`problems` : la liste) et rien n'a changé.
 
+## Remplacer ou retirer un composant
+
+```smalltalk
+Pile replace: #store with: ListStore.     "toutes les instances passent au nouveau composant"
+Pile removeSlot: #tag.                     "l'emplacement et ses champs disparaissent"
+```
+
+Les champs de même nom gardent leur valeur. Si le nouveau composant définit `migrateFrom: anciens` (un Dictionary nom du champ → valeur, pour l'ancien composant de l'emplacement), chaque instance existante le reçoit :
+
+```smalltalk
+Component subclass: ListStore [
+  | list |
+  migrateFrom: old [ list := OrderedCollection new. 1 to: (old at: #top) do: [:i | list add: ((old at: #array) at: i)] ]
+  ...
+]
+```
+
+C'est tout ou rien : si une migration échoue, le composite et toutes ses instances reviennent à l'état d'avant, et une `CompositeError` le signale.
+
 *Guide en cours de rédaction : il suit les étapes du chantier.*
