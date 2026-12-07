@@ -285,11 +285,17 @@
       (set! i (+ i 1)))
     a))
 
-; --- mémoire : objet Smalltalk qui commence à l'adresse `p` (parcours du tas), ou nil
+; --- mémoire : objet Smalltalk qui commence à l'adresse `p`, ou nil. Parcours de la seule région
+; qui contient p (ancien tas, eden ou survivants : chacune est parcourue par adresses croissantes),
+; arrêté dès qu'il dépasse p : un outil de mise au point (miroir Lisp), d'un bloc ; au pire un
+; parcours de l'ancien tas jusqu'à p, sans allocation ni message
 (define (lm-object-at p)
-  (let ((o (heap-first)) (r st-nil))
+  (let ((o (cond ((and (>= p sth-base) (< p sth-end)) (heap-first))
+                 ((and (>= p eden-base) (< p om-free)) (eden-first))
+                 (else (surv-first))))
+        (r st-nil))
     (if (and (= (& p 7) 0) (heap-contains? p))
-        (while (and o (= r st-nil))
+        (while (and o (= r st-nil) (<= o p))
           (if (= o p) (set! r o))
           (set! o (heap-after o))))
     r))

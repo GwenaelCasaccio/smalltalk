@@ -195,7 +195,7 @@
        ; nil : pas encore commencée ; un cycle en cours d'avant l'appel est d'abord fini par tranches,
        ; puis la nursery est vidée dans l'ancien tas (rend -1) ; -1 : un cycle neuf
        ; commence (comme gc! ; un objet alloué entre-temps est neuf, il ne désigne aucun mort) et le
-       ; nombre de cycles à dépasser est rendu. Un entier : une tranche de plus ; true quand ce cycle
+       ; nombre de cycles à dépasser est rendu. -2 : voir plus bas. Un entier : une tranche de plus ; true quand ce cycle
        ; est fini.
        (let ((t (arg! argc 1)) (c0 (clock)))
          (cond ((= t st-nil)
@@ -206,6 +206,11 @@
                       (gc-full-step-time! c0)
                       (prim-return! argc (st-int -1)))
                     (begin (gc-full-step!) (prim-return! argc st-nil))))
+               ; -2 : finir seulement le cycle en cours (Smalltalk finishGcCycle) ; true quand il n'y en a plus
+               ((= t (st-int -2))
+                (if (= gc-phase 0)
+                    (prim-return! argc st-true)
+                    (begin (gc-full-step!) (prim-return! argc t))))
                ((= t (st-int -1))
                 (if (= gc-phase 0)
                     (begin (gc-start-cycle!) (gc-full-step-time! c0) (prim-return! argc (st-int gc-cycles)))
