@@ -1159,11 +1159,31 @@
 ; directement dans l'ancien tas, même si l'eden a la place ; il y faut un bloc d'un seul tenant (la
 ; place libre totale ne suffit pas : ancien tas morcelé)
 (define (gc-ensure! bytes)
-  (if (or (> (+ om-free bytes) om-limit) (and (> bytes young-max) (< (- ol-limit ol-free) bytes)))
+  (if (and (> bytes young-max) (!= gc-phase 0)) (gc-assist! bytes))
+  (if (or (> (+ om-free bytes) om-limit)
+          (and (> bytes young-max) (or (< (- ol-limit ol-free) bytes) (gc-reserve-short? bytes))))
       (gc-ensure-slow! bytes)))
+; assistance : un gros objet alloué pendant un cycle (dans l'ancien tas, sans collecte mineure, donc
+; sans le travail incrémental qui la suit) fait avancer le cycle en proportion de sa taille ; sans
+; elle, des grands entiers alloués à la suite remplissent l'ancien tas avant la fin du marquage
+; (ST_GC_STEP petit), et le cycle doit finir d'un coup dans une primitive
+(define (gc-assist! bytes)
+  (if (= gc-phase 1)
+      (gc-mark-step! (max 1 (>> bytes 3)))
+      (gc-sweep-step! (<< bytes 3))))
+; un gros objet (alloué dans l'ancien tas) entamerait la réserve qui doit pouvoir recevoir la nursery :
+; la collecte mineure de la remarque (fin du marquage) ou d'une collecte complète n'aurait plus où
+; promouvoir ses survivants (tas plein alors que l'ancien tas est plein de morts pas encore balayés)
+; (seulement pendant un cycle : au repos, une collecte complète à chaque gros objet d'un petit tas
+; presque plein le ferait collecter sans fin ; le chemin habituel ci-dessous suffit)
+(define (gc-reserve-short? bytes)
+  (and (!= gc-phase 0) (< (- (old-free-bytes) bytes) (+ gc-want (- nur-hi nur-lo)))))
 (define (gc-ensure-slow-run! bytes)
   ; eden sans la place : collecte mineure (ou complète), pour ce qui peut y tenir
   (if (and (<= bytes (- eden-end eden-base)) (> (+ om-free bytes) om-limit)) (gc-check-slow!))
+  ; gros objet qui entamerait la réserve pendant un cycle : cycle fini pendant que la réserve existe
+  ; encore (sa remarque commence par une collecte mineure qui promeut)
+  (if (and (> bytes young-max) (gc-reserve-short? bytes)) (gc-finish-cycle!))
   ; gros objet : zone d'allocation de l'ancien tas assez grande, prise dans les listes, sinon après une
   ; collecte complète, sinon après un compactage s'il peut suffire (place libre totale assez grande,
   ; seulement morcelée ; sinon l'allocation échoue tout de suite : tas plein, sans compacter à chaque
