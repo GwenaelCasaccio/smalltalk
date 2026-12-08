@@ -31,7 +31,9 @@
 (define run-outer 0)
 
 ; instructions exécutées plus le travail facturé (instructions par blocs, ops Sys : `Vm::bill`)
-(define (instr-count) (sys 74 0 1 0 0))
+;  temps virtuel en instructions (travail facturé compris, sans ce que CLOCK_HIDE retire : les
+; contrôles de ST_GC_VERIFY ne comptent ni dans les durées ni dans les échantillons)
+(define (instr-count) (sys 74 0 2 0 0))
 
 ;  Comptes exacts (prof-counting) : chaque activation (activate!, stjit-activate!), méthode rapide
 ; et primitive réussie compte un arc (méthode appelante, ligne de l'envoi, méthode appelée) dans
