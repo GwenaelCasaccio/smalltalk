@@ -2,8 +2,9 @@
  30-interp et stjit-send! du code compilé : la primitive a pu collecter), son repli s'exécute, la
  pile des racines du runtime reste la même (collectes entre les envois)"
 Object subclass: PrimRoots [
-  fails [ <primitive: 9999> ^#repli ]
-  failsWith: x [ <primitive: 9999> ^x + 1 ]
+  "primitives déclarées qui échouent sur ce receveur (ni chaîne, ni SmallInteger)"
+  fails [ <primitive: #stringHash> ^#repli ]
+  failsWith: x [ <primitive: #smallIntegerBitAnd> ^x + 1 ]
   works [ ^3 + 4 ]
 ]
 Eval [
