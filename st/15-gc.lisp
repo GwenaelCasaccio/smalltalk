@@ -1247,8 +1247,13 @@
   (if (not rs-overflow)
       (let ((o (old-skip sth-base)) (bad 0))
         (while o
-          ; un mort pas encore balayé (devant le curseur, non marqué) n'est pas contrôlé
-          (if (not (and (= gc-phase 2) (>= o sw-pos) (not (& (load (+ o 16)) meta-mark))))
+          ; un mort pas encore balayé n'est pas contrôlé : devant le curseur et non marqué, ou dans la
+          ; suite de morts que la tranche de balayage a passée sans la libérer encore ([sw-run,
+          ; sw-pos) : libérée au prochain vivant ; un contexte mort y était pris pour un contexte
+          ; ancien non mémorisé)
+          (if (not (and (= gc-phase 2)
+                        (or (and (>= o sw-pos) (not (& (load (+ o 16)) meta-mark)))
+                            (and sw-run (>= o sw-run) (< o sw-pos)))))
               (begin
                 (if (and (gc-has-young? o) (not (remembered? o)) (not (gc-ctx? o)))
                     (begin
