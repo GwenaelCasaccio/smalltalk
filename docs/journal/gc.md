@@ -115,3 +115,7 @@ Journal des travaux (historique, détails, mesures), tiré de l'ancien `AGENTS.m
   Le délai de `TutorialTest>>testWorkspaceUsesTheOriginalSourceAndOwnReceiver` passe de 20 à 60 s : sous `ST_GC_STEP=200`, son do-it prend à lui seul 13,6 s virtuelles.
 
   Tests : suite entière, et sous `ST_GC_VERIFY=1 ST_GC_YOUNG=65536`, `ST_GC_STEP=200 ST_GC_YOUNG=65536`, `STL_COMPILER=smalltalk`, `ST_JIT_THRESHOLD=1`.
+
+  Deux tests qui dépendaient du rythme, mis en évidence par ces changements :
+  - `the_desktop_stays_responsive_during_long_primitives` (`tests/tui.rs`) programmait ses touches en temps absolu (5 s, 14 s) alors que l'image du noyau démarre à ≈ 30 s de son horloge : tout, Ctrl-Q compris, était dû dès le départ, et le test se jouait sur une course entre la fin de l'évaluation du second Workspace et la fermeture du bureau. Une sonde l'a montré : sur master comme sur la branche, le second Workspace n'évalue qu'≈ 20 s après le départ (frappe simulée des deux Workspaces), sans blocage. Instants maintenant comptés par `at()`, comme les autres tests du bureau. C'est le test qui « basculait selon la disposition du tas » pendant le plan « sans globales, primitives explicites ».
+  - `88-vatnavigation` lisait l'état d'un processus juste après l'avoir repris (`#ready` ou `#waiting` selon la fin de la tranche, sous `ST_JIT_THRESHOLD=1`) : il le laisse maintenant revenir à son `wait` (au plus 100 `Processor yield`).

@@ -641,8 +641,12 @@ fn the_desktop_stays_responsive_during_long_primitives() {
     ));
     later.push(ctrl('p'));
     let mut vm = make_vm(&[Step::Gui], now, 100, 24);
-    vm.feed_keys_at(5_000_000, later);
-    vm.feed_keys_at(14_000_000, [ctrl('q')]);
+    // instants comptés depuis le départ du bureau (`at` : l'image garde l'horloge du chargement du
+    // noyau, ≈ 30 s). En absolu (5 s, 14 s), toutes les touches, Ctrl-Q compris, étaient dues dès le
+    // départ : le test se jouait sur une course entre la fin de l'évaluation et la fermeture. La
+    // frappe simulée des deux Workspaces prend ≈ 20 s virtuelles avant que le second évalue
+    vm.feed_keys_at(at(5_000_000), later);
+    vm.feed_keys_at(at(60_000_000), [ctrl('q')]);
     vm.run().unwrap();
     let mut t = Term::new(100, 24);
     t.feed(&vm.text());
