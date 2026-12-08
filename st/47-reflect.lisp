@@ -307,6 +307,7 @@
 ; échangeable : pas un entier, nil, un booléen, ni un objet lu à même la mémoire par le runtime
 (define bec-proc 0)
 (define bec-sem 0)
+(declare (gc-transient bec-proc bec-sem))
 (define (become-swappable? o)
   (and (ptr? o) (!= o st-nil) (!= o st-true) (!= o st-false) (not (class-obj? o))
        (not (fwd-replaced? o)) (not (frozen? o))
@@ -628,9 +629,9 @@
        ; String>>indexOfSubstring: sub startingAt: i (1-based) → position de sub à partir de i, ou 0
        (let ((sub (arg! argc 1)) (from (arg! argc 2)))
          (if (and (bytes-obj? rcv) (bytes-obj? sub) (int? from) (> (oop-size sub) 0))
-             (let ((n (oop-size rcv)) (m (oop-size sub)) (i (max 0 (- (int-val from) 1))) (found 0))
-               (if (<= (+ i m) n)
-                   (let ((k (mem-find (+ rcv 24 i) (- n i) (+ sub 24) m)))
+             (let ((size (oop-size rcv)) (m (oop-size sub)) (i (max 0 (- (int-val from) 1))) (found 0))
+               (if (<= (+ i m) size)
+                   (let ((k (mem-find (+ rcv 24 i) (- size i) (+ sub 24) m)))
                      (if (>= k 0) (set! found (+ i k 1)))))
                (prim-return! argc (st-int found)))
              0)))

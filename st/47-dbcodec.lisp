@@ -20,6 +20,7 @@
 ; dernière valeur lue : db-kind 0 = valeur (db-val), 1 = référence (db-oid)
 (define db-kind 0)
 (define db-val 0)
+(declare (gc-transient db-val))
 (define db-oid 0)
 ; tampons réutilisés (la mémoire Lisp n'est jamais rendue : pas d'allocation par appel)
 (define db-sym 0)

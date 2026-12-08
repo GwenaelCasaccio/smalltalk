@@ -221,6 +221,7 @@
 (define rt-phase 1)
 (define rt-cur 0)
 (define rt-lref 0)
+(declare (gc-transient rt-lref))
 ; objets marqués par la mesure (leurs marques effacées à la fin, sans parcourir le tas)
 (define rt-seen 0)
 ; filtre des frontières : un bit par (adresse >> 3) & 63 ; bit absent = pas une frontière (sans

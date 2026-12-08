@@ -210,7 +210,7 @@
                ((= t (st-int -2))
                 (if (= gc-phase 0)
                     (prim-return! argc st-true)
-                    (begin (gc-full-step!) (prim-return! argc t))))
+                    (begin (gc-full-step!) (prim-return! argc (st-int -2)))))
                ((= t (st-int -1))
                 (if (= gc-phase 0)
                     (begin (gc-start-cycle!) (gc-full-step-time! c0) (prim-return! argc (st-int gc-cycles)))
@@ -223,7 +223,8 @@
                 (gc-note-time! (- (- sth-end sth-base) (old-free-bytes)))
                 (gc-after!)
                 (prim-return! argc st-true))
-               (else (gc-full-step!) (gc-full-step-time! c0) (prim-return! argc t)))))
+               ; t est un entier (ci-dessus), relu après la tranche
+               (else (gc-full-step!) (gc-full-step-time! c0) (prim-return! argc (arg! argc 1))))))
       ; Smalltalk compact : collecte complète et compactage de l'ancien tas (les objets anciens bougent)
       ((= n 266) (gc-compact-old!) (prim-return! argc (arg! argc 0)))
       ((= n 265)

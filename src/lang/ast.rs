@@ -273,4 +273,16 @@ pub struct Program {
     pub main_folded: Vec<u64>,
     /// Première cellule nommée par `global_names` (0 ; pour une unité : la première nouvelle).
     pub global_base: u64,
+    /// Avertissements de l'analyse (voir `lint`) : sans effet sur le code.
+    pub warnings: Vec<super::LangError>,
+    /// `(declare (genre nom…)…)` du niveau principal, dans l'ordre (voir `lint`).
+    pub declarations: Vec<Declaration>,
+}
+
+/// Une déclaration pour les vérifications (`lint`) : genre, noms, position. Sans effet sur le code.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Declaration {
+    pub kind: String,
+    pub names: Vec<String>,
+    pub span: super::Span,
 }

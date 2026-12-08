@@ -8,6 +8,8 @@ pub mod debug;
 pub mod debugger;
 pub mod incremental;
 pub mod lexer;
+pub mod lint;
+pub mod macros;
 pub mod opt;
 pub mod reader;
 
@@ -53,6 +55,10 @@ const DEBUGLIB: &str = include_str!("debug.lisp");
 
 /// Compilateur Lisp écrit en Lisp (plan du Lisp vivant, étape 8 ; `src/lang/lc/`), dans l'ordre :
 /// à ajouter aux sources d'un programme (avec le prélude) qui veut compiler du Lisp lui-même.
+/// Bibliothèque des tests Lisp (`lisp --test`) : à placer après le prélude, avant les fichiers de
+/// tests, puis `(test-run!)` ; la globale `test-failures` donne le nombre de tests en échec.
+pub const TESTLIB: (&str, &str) = ("<lisp-test>", include_str!("test.lisp"));
+
 pub const LISP_COMPILER: [(&str, &str); 5] = [
     ("lc/10-reader.lisp", include_str!("lc/10-reader.lisp")),
     ("lc/20-analyze.lisp", include_str!("lc/20-analyze.lisp")),
@@ -179,7 +185,9 @@ pub fn compile_for_debug(srcs: &[(&str, &str)], opts: &CompileOptions) -> Result
     compile_full(srcs, opts, false)
 }
 
-fn compile_full(srcs: &[(&str, &str)], opts: &CompileOptions, inline: bool) -> Result<Compiled, LangError> {
+/// Lit le prélude (selon `opts`) puis les sources : formes de premier niveau et fichiers des
+/// métadonnées.
+fn read_sources(srcs: &[(&str, &str)], opts: &CompileOptions) -> Result<(Vec<reader::Sexp>, Vec<debug::SourceFile>), LangError> {
     let mut forms = Vec::new();
     let mut files = Vec::new();
     if opts.prelude {
@@ -198,6 +206,11 @@ fn compile_full(srcs: &[(&str, &str)], opts: &CompileOptions, inline: bool) -> R
             text: src.to_string(),
         });
     }
+    Ok((forms, files))
+}
+
+fn compile_full(srcs: &[(&str, &str)], opts: &CompileOptions, inline: bool) -> Result<Compiled, LangError> {
+    let (forms, files) = read_sources(srcs, opts)?;
     let mut program = analyze::analyze(&forms)?;
     if inline {
         opt::optimize(&mut program);

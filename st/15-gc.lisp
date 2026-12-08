@@ -26,6 +26,18 @@
 
 (define (root-add! o) (vec-push! st-roots o))
 (define (root-get i) (vec-get st-roots i))
+; retire et rend la dernière racine ajoutée
+(define (root-pop!) (vec-pop! st-roots))
+
+; méthode de la dernière primitive appelée par un envoi (send!, stjit-send!) : racine, relue pour
+; activer son code de repli quand la primitive échoue (elle a pu collecter avant). Un envoi fait par
+; une primitive (perform:) la remplace, mais une telle primitive réussit toujours ensuite
+(define prim-method 0)
+
+; nombre de fois où des objets ont pu bouger (collecte mineure, compactage) : un code qui garde une
+; adresse à travers un point sûr pour la comparer ensuite (même contexte ?) ne s'y fie que si ce
+; compteur n'a pas changé (une adresse libérée peut être reprise par un autre objet)
+(define gc-moves 0)
 
 (define (copy-words dst src n)
   (if (> n 0) (mem-copy! dst src (* 8 n))))
@@ -550,6 +562,7 @@
 ; tenure : 0 survivants recopiés (promus à leur âge), 1 tout promu (nursery vidée, sinon tas plein),
 ; 2 tout promu si l'ancien tas a la place (sinon le survivant reste jeune)
 (define (gc-minor-inner! tenure)
+  (set! gc-moves (+ gc-moves 1))
   (if ctx-free (ctx-free-clear!))
   (if gc-verify (gc-verify-remembered!))
   (set! mn-tenure tenure)
@@ -1014,6 +1027,7 @@
   (set! st-chartab (call f st-chartab))
   (set! st-globals (call f st-globals))
   (if ip-ctx (set! ip-ctx (call f ip-ctx)))
+  (if prim-method (set! prim-method (call f prim-method)))
   (if st-result (set! st-result (call f st-result)))
   (if st-procs (set! st-procs (call f st-procs)))
   (if st-ready (set! st-ready (call f st-ready)))
@@ -1090,6 +1104,24 @@
   (if (< (old-free-bytes) gc-reserve) (set! gc-want (/ (old-free-bytes) 2)))
   ; registres de l'interpréteur (code et littéraux de la méthode active : le compactage les déplace)
   (if ip-ctx (ctx-cache!)))
+
+; vérification statique des points sûrs (`lisp --lint`, src/lang/lint/safepoints.rs) : ce qui déplace
+; des objets (copie de la nursery, compactage ; tout ce qui les appelle peut collecter), les parcours
+; des racines (la fonction appliquée ne déplace rien d'elle-même), ce qui rend un objet, les racines,
+; les tests qui acceptent une valeur peut-être déplacée
+(declare (gc-safe-point gc-minor-inner! gc-compact-inner!)
+         (gc-no-collect roots-map! gc-map-roots!)
+         (oop-result oop-at oop-alloc root-get root-pop!)
+         (gc-roots roots-map!)
+         (gc-stale-ok int? int-val imm? float? ptr?)
+         ; le code d'une traduction du JIT des méthodes, appelé une fois, ne fait que définir
+         (gc-indirect-safe stjit-compile!)
+         ; contexte comparé après un envoi, seulement si gc-moves n'a pas changé ; valeur relue sur le
+         ; seul chemin où do-return! ne collecte pas
+         (gc-guarded op-h-jit c) (gc-guarded stjit-send! c) (gc-guarded op-h-step c) (gc-guarded finish-return! v)
+         ; la barrière d'écriture elle-même, et les écritures qui s'en passent à bon droit (ctx-at-put! :
+         ; contextes, objets neufs, entiers)
+         (gc-barrier oop-at-put! set-oop-class! ctx-at-put! mark-replaced! gc-shade-at! wb!))
 
 ; point sûr : eden presque plein → collecte mineure, ou complète si l'ancien tas ne pourrait pas
 ; recevoir toute la nursery en gardant sa réserve

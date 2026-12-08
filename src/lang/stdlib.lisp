@@ -1,5 +1,13 @@
 ; Bibliothèque standard, chargée avant le programme.
 
+; --- macros (src/lang/macros.rs) : développées à l'appel, sans code à elles.
+; when/unless valent 0 si le corps n'est pas évalué ; dotimes réévalue n à chaque tour.
+(define-syntax (when c body ...) (if c (begin body ...)))
+(define-syntax (unless c body ...) (if c 0 (begin body ...)))
+(define-syntax (dotimes (i n) body ...) (let ((i 0)) (while (< i n) body ... (set! i (+ i 1)))))
+(define-syntax (inc! x) (set! x (+ x 1)))
+(define-syntax (dec! x) (set! x (- x 1)))
+
 ; --- allocation : chaque bloc est précédé d'un mot (sa taille en octets, multiple de 8, au moins 8).
 ; free le range dans une liste par classe de taille : taille exacte jusqu'à 256 octets (classes
 ; 0-31), puis par puissance de 2 (32-47). malloc prend d'abord dans sa classe (pour une grande

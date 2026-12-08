@@ -130,10 +130,11 @@
       ((= d 1) (step-stop!))
       (else
        (if (= d -1) (step-off!))
-       (let ((c ip-ctx))
+       (let ((c ip-ctx) (moves gc-moves))
          (call (aref op-table (fetch!)))
-         ; même contexte (sans ctx-cache!) : toujours suivi
-         (if (and step-proc (= ip-ctx c) (= ip-proc step-proc)) (set! ip-code step-trap)))))))
+         ; même contexte (sans ctx-cache!) : toujours suivi ; si des objets ont bougé, c n'est plus
+         ; comparable : suivi par précaution (un piège de trop repasse seulement par step-decide)
+         (if (and step-proc (or (!= gc-moves moves) (= ip-ctx c)) (= ip-proc step-proc)) (set! ip-code step-trap)))))))
 (aset! op-table step-op op-h-step)
 
 ; --- primitives 292-296 (DebugSession, 99-debugger.st)
