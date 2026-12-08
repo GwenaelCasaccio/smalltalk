@@ -1136,12 +1136,12 @@
   (alloc-check!)
   (if prof-on (prof-gc-ensure! bytes) (gc-ensure-slow-run! bytes)))
 (define (gc-check-slow-run!)
-  (if (and gc-assist-due (<= om-free (- eden-end (/ (- eden-end eden-base) 16))))
+  (if (and gc-reserve-due (<= om-free (- eden-end (/ (- eden-end eden-base) 16))))
       ; chemin lent demandé par un gros objet (om-mark abaissé), eden pas plein
-      (gc-assist-run!)
+      (gc-reserve-run!)
       (gc-check-slow-run-eden!)))
 (define (gc-check-slow-run-eden!)
-  (if gc-assist-due (begin (set! gc-assist-due 0) (gc-set-mark!)))
+  (if gc-reserve-due (begin (set! gc-reserve-due 0) (gc-set-mark!)))
   (if (or (< (old-free-bytes) (+ gc-want (- nur-hi nur-lo))) (gc-fragmented?))
       ; plus assez de place : cycle en cours fini, collecte complète si cela ne suffit pas ; ancien tas
       ; trop morcelé pour recevoir un objet promu : compactage
@@ -1165,35 +1165,28 @@
 ; directement dans l'ancien tas, même si l'eden a la place ; il y faut un bloc d'un seul tenant (la
 ; place libre totale ne suffit pas : ancien tas morcelé)
 (define (gc-ensure! bytes)
-  (if (> bytes young-max) (gc-assist-note! bytes))
+  (if (and (> bytes young-max) (!= gc-phase 0) (< (- (old-free-bytes) bytes) (* 2 (+ gc-want (- nur-hi nur-lo)))))
+      (gc-reserve-note!))
   (if (or (> (+ om-free bytes) om-limit) (and (> bytes young-max) (< (- ol-limit ol-free) bytes)))
       (gc-ensure-slow! bytes)))
-; travail dû par les gros objets : alloués directement dans l'ancien tas, ils ne remplissent pas
-; l'eden, donc ne déclenchent ni collecte mineure ni le travail incrémental qui la suit, ni le
-; contrôle de la réserve des points sûrs (gc-check-slow-run!). Sans lui, des grands entiers alloués à
-; la suite remplissaient l'ancien tas avant la fin du marquage (ST_GC_STEP petit) : la remarque
-; (collecte mineure qui promeut) n'avait plus de place, alors que l'ancien tas était plein de morts
-; pas encore balayés. Rien n'est fait dans la primitive (préemption jamais dans une primitive : elle
-; doit rester courte) : la taille est notée et le prochain point sûr prend le chemin lent
-; (om-mark abaissé), où le travail est fait (gc-assist-run!)
-(define gc-assist-due 0)
-(define (gc-assist-note! bytes)
-  (set! gc-assist-due (+ gc-assist-due bytes))
+; réserve entamée par un gros objet pendant un cycle. Alloués directement dans l'ancien tas, les gros
+; objets ne remplissent pas l'eden : ils échappent au contrôle de la réserve des points sûrs
+; (gc-check-slow-run!, seulement quand l'eden est plein). Des grands entiers alloués à la suite
+; entamaient la réserve avant la fin du marquage (ST_GC_STEP petit) ; la remarque (collecte mineure
+; qui promeut) n'avait plus de place, alors que l'ancien tas était plein de morts pas encore balayés.
+; Rien n'est fait dans la primitive (préemption jamais dans une primitive : elle doit rester courte) :
+; le prochain point sûr prend le chemin lent (om-mark abaissé) et finit le cycle tant que la réserve
+; existe. Seulement ce cas, rare : un chemin lent forcé à chaque gros objet perturbait le partage du
+; temps entre conteneurs (99-vmworld-priority), et du travail en plus (pas de marquage, départ d'un
+; cycle, collecte complète) les tests d'ordre et les petits tas presque pleins
+(define gc-reserve-due 0)
+(define (gc-reserve-note!)
+  (set! gc-reserve-due 1)
   (set! om-mark 0))
-; au point sûr, eden pas plein : pendant un cycle, réserve entamée → cycle fini tant qu'elle existe
-; (pas de collecte complète en plus : dans un petit tas presque plein, une à chaque gros objet le ferait
-; collecter sans fin ; la collecte mineure suivante s'en charge comme d'habitude) ; sinon le cycle
-; avance en proportion des octets dus (marquage : un objet par 8 octets ; balayage : 8 octets par
-; octet). Au repos, rien : le départ d'un cycle reste à la collecte mineure (dans un petit tas presque
-; plein, partir dès le gros objet suivant enchaînait les cycles sans fin)
-(define (gc-assist-run!)
-  (let ((due gc-assist-due))
-    (set! gc-assist-due 0)
-    (gc-set-mark!)
-    (cond ((= gc-phase 0) 0)
-          ((< (old-free-bytes) (+ gc-want (- nur-hi nur-lo))) (gc-finish-cycle!))
-          ((= gc-phase 1) (gc-mark-step! (max 1 (>> due 3))))
-          (else (gc-sweep-step! (<< due 3))))))
+(define (gc-reserve-run!)
+  (set! gc-reserve-due 0)
+  (gc-set-mark!)
+  (if (and (!= gc-phase 0) (< (old-free-bytes) (* 2 (+ gc-want (- nur-hi nur-lo))))) (gc-finish-cycle!)))
 (define (gc-ensure-slow-run! bytes)
   ; eden sans la place : collecte mineure (ou complète), pour ce qui peut y tenir
   (if (and (<= bytes (- eden-end eden-base)) (> (+ om-free bytes) om-limit)) (gc-check-slow!))

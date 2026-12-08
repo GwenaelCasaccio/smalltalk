@@ -99,10 +99,11 @@
                 (if r
                     (begin
                       (pe-add! e 3 1)
-                      (let ((d (- (- (- t2 t1) (- prof-total s0)) (- prof-ovh o0))))
-                        (if (> d (vec-get prof-emax e)) (vec-set! prof-emax e d)))
                       ; sans les échantillons pris dedans (run! imbriqué), le profileur, les collectes
-                      (pe-add! e 4 (max 0 (- (- (- (- t2 t1) (- prof-total s0)) (- prof-ovh o0)) (- prof-gc-total g0))))
+                      ; (comptées à part, arcs du GC) : pour le plus long appel comme pour le total
+                      (let ((d (max 0 (- (- (- (- t2 t1) (- prof-total s0)) (- prof-ovh o0)) (- prof-gc-total g0)))))
+                        (if (> d (vec-get prof-emax e)) (vec-set! prof-emax e d))
+                        (pe-add! e 4 d))
                       (pe-add! e 5 (max 0 (- (- (alloc-total) a1) (- prof-total-alloc sa0))))))
                 (prof-hook-end! t2)
                 r)))))))
