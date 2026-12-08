@@ -174,3 +174,19 @@ Pas fait : `Smalltalk` reste l'espace de noms des globales (les `Smalltalk at:` 
 Tests : `tests/sunit/undeclarednames.st` (refus et message, `compile:ifFail:`, noms connus, variables de classe et d'instance acceptés, do-it interactif, défaut, vat non interactif, noyau sans globale sans valeur), aussi sous `STL_COMPILER=smalltalk`.
 
 `#serviceMethods` passe de 760 à 764 et `#writtenClassVariables` de 198 à 199 (`UserInterrupt.Fallback`, ancienne globale, déclarée partagée) : les méthodes de `Compiler` qui lisent l'environnement du processus nomment `Processor`, et `LispExecutable` se cherche par `Smalltalk`. C'est le prix d'un domaine interactif lu dans le processus ; il disparaîtra quand l'environnement sera passé comme capacité.
+
+## Étape 8 : persistance et noms qualifiés (faite le 2026-12-08, minimale)
+
+**Noms canoniques inchangés** : les bases objet, images et messages existants gardent le nom simple d'une classe (`'Fs'`) ; rien de ce qui s'écrit ne change.
+
+**Un seul point où un nom devient une classe** pour la persistance : `ClassRegistry classNamed:` (`st/kernel/82-units.st`), employé par la base objet (`DbClassInfo>>liveClassOrNil`, décodage d'une valeur classe ou métaclasse) au lieu de `Smalltalk at:`. Il lit les deux formes :
+- le nom canonique, `'Fs'` ;
+- le nom **qualifié** par l'unité qui définit la classe, `'85-files.st::Fs'`. Il ne désigne la classe que si elle vient bien de cette unité (`'10-object.st::Fs'` ne désigne rien). C'est la forme qui servira hors de l'instance canonique du noyau, quand deux domaines pourront avoir des classes de même nom.
+
+L'unité d'une classe vient du chargeur (`SystemOrganizer>>unitOf:`, noté depuis les triplets nom-catégorie-fichier que le chargeur donnait déjà pour les catégories) : la première unité qui a chargé la classe, celle qui la définit. `ClassRegistry qualifiedNameOf:` écrit le nom qualifié.
+
+Pas fait (faute de domaines non canoniques pour l'exiger) : l'écriture des noms qualifiés dans la base objet, Wire, le registre de données, les changesets et le cache du compilateur ; Wire et le registre résolvent toujours les classes par leur propre chemin.
+
+Tests : `tests/sunit/classregistry.st` (nom canonique, globale qui n'est pas une classe, nom qualifié, mauvaise unité, base objet qui lit un nom qualifié), aussi sous `STL_COMPILER=smalltalk`.
+
+`#serviceMethods` passe de 764 à 765 : `ClassRegistry` nomme `Smalltalk` et `SystemOrganizer` (les deux `Smalltalk at:` de la base objet qu'il remplace sont dans la même méthode) ; c'est le point unique voulu pour la recherche par nom.

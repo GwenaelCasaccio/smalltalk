@@ -134,6 +134,39 @@ Object subclass: KernelUnit [
   printOn: aStream [ aStream nextPutAll: 'KernelUnit '; nextPutAll: name ]
 ]
 
+"Recherche d'une classe par son nom pour la persistance et les échanges (étape 8) : le seul endroit
+ où un nom lu dans une base objet devient une classe. Deux formes :
+ - le nom canonique, 'Foo' : celui que les bases, images et messages existants gardent, inchangé ;
+ - le nom qualifié par l'unité qui définit la classe, '85-files.st::Fs' : il ne désigne la classe que si
+   elle vient bien de cette unité. C'est le nom qui servira hors de l'instance canonique du noyau
+   (domaines liés autrement, plan des domaines) ; aujourd'hui il se lit partout où le nom se lit."
+Object subclass: ClassRegistry [
+  ClassRegistry class >> separator [ ^'::' ]
+  "la classe de ce nom (canonique ou qualifié), nil si aucune"
+  ClassRegistry class >> classNamed: aString [
+    | s i c |
+    s := aString asString.
+    i := s indexOfSubstring: self separator.
+    i = 0 ifTrue: [^self canonicalClassNamed: s].
+    c := self canonicalClassNamed: (s copyFrom: i + self separator size to: s size).
+    (c notNil and: [(self unitOf: c) = (s copyFrom: 1 to: i - 1)]) ifTrue: [^c].
+    ^nil
+  ]
+  ClassRegistry class >> canonicalClassNamed: aString [
+    | c |
+    c := Smalltalk at: aString asSymbol ifAbsent: [nil].
+    ^(c notNil and: [c isClass]) ifTrue: [c] ifFalse: [nil]
+  ]
+  "unité (nom du fichier chargé, '85-files.st') qui a défini la classe, nil si inconnue (classe créée par
+   le runtime ou par programme)"
+  ClassRegistry class >> unitOf: aClass [ ^SystemOrganizer live unitOf: aClass name ]
+  ClassRegistry class >> qualifiedNameOf: aClass [
+    | u |
+    u := self unitOf: aClass.
+    ^u isNil ifTrue: [aClass name asString] ifFalse: [u , self separator , aClass name]
+  ]
+]
+
 "unité du noyau : noms libres déclarés (82-units.st, vérifié par tests/sunit/kernelunits.st)"
 "requires: Array Association Character CompiledMethod ModelEnvironment Object OrderedCollection Set Smalltalk
-  StCompiler String UndefinedObject World WriteStream"
+  StCompiler String SystemOrganizer UndefinedObject World WriteStream"

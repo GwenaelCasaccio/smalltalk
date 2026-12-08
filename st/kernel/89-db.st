@@ -341,8 +341,8 @@ Object subclass: DbClassInfo [
   liveClassOrNil [
     | c |
     (liveClass notNil and: [liveIvars == (liveClass instVarAt: 7)]) ifTrue: [^liveClass].
-    c := Smalltalk at: className asSymbol ifAbsent: [nil].
-    (c notNil and: [c isClass]) ifFalse: [c := DbClassInfo classFormerlyNamed: className].
+    c := ClassRegistry classNamed: className.
+    c isNil ifTrue: [c := DbClassInfo classFormerlyNamed: className].
     "variante cachée d'un composite (Nom[emplacement=Composant,…]) : recréée au besoin"
     c isNil ifTrue: [c := (Smalltalk at: #Composite ifAbsent: [nil]) ifNotNil: [:k | k variantNamed: className]].
     c isNil ifTrue: [^nil].
@@ -743,15 +743,15 @@ Object subclass: DbCodec [
       b size > 32768 ifTrue: [^self fail: 'integer too large'].
       ^Integer fromBytes: b negative: t = 13].
     (t = 8 or: [t = 9]) ifTrue: [
-      c := Smalltalk at: self bytes asSymbol ifAbsent: [nil].
-      (c notNil and: [c isClass]) ifFalse: [^self fail: 'unknown class'].
+      c := ClassRegistry classNamed: self bytes asString.
+      c isNil ifTrue: [^self fail: 'unknown class'].
       ^t = 8 ifTrue: [c] ifFalse: [c class]].
     ^self fail: 'unknown value type ' , t printString
   ]
 ]
 
 "unité du noyau : noms libres déclarés (82-units.st, vérifié par tests/sunit/kernelunits.st)"
-"requires: Array ArrayedCollection Behavior BlockClosure ByteArray Character Class ClassShape Collection
-  CompiledMethod Context Dictionary EmptySlot Error False FileLock Float IdentityDictionary Integer
+"requires: Array ArrayedCollection Behavior BlockClosure ByteArray Character Class ClassRegistry ClassShape
+  Collection CompiledMethod Context Dictionary EmptySlot Error False FileLock Float IdentityDictionary Integer
   LargePositiveInteger Metaclass MigrationError Object OrderedCollection Process Semaphore ServerSocket
   ShapeMigrator SmallInteger Smalltalk Socket String Symbol True UndefinedObject"

@@ -46,7 +46,7 @@ Object subclass: ClassCategory [
 ]
 
 Object subclass: SystemOrganizer [
-  | categories byClass version environment absorbs |
+  | categories byClass version environment absorbs unitOf |
   Live := nil.
   "catégorie des fichiers du noyau : (préfixe du nom de fichier -> catégorie), le premier qui
    convient ; sinon le nom du fichier sans numéro ni extension"
@@ -111,7 +111,7 @@ Object subclass: SystemOrganizer [
     ^(String with: (stem at: 1) asUppercase) , (stem copyFrom: 2 to: stem size)
   ]
 
-  init [ categories := Dictionary new. byClass := Dictionary new. version := 0. absorbs := false ]
+  init [ categories := Dictionary new. byClass := Dictionary new. version := 0. absorbs := false. unitOf := Dictionary new ]
   "organisateur du système vivant : reprend les classes notées par le chargeur du runtime"
   beLive [ absorbs := true ]
   isLive [ ^absorbs == true ]
@@ -124,6 +124,8 @@ Object subclass: SystemOrganizer [
 
   "classes chargées depuis la dernière fois (80-loader.lisp) : catégorie du pragma, ou de leur
    fichier du noyau si elles n'en ont pas"
+  "unité (nom du fichier chargé, '85-files.st') qui a défini la classe nommée aName, nil si inconnue"
+  unitOf: aName [ self absorbLoaded. ^unitOf at: aName asSymbol ifAbsent: [nil] ]
   absorbLoaded [
     | a units |
     absorbs == true ifFalse: [^self].
@@ -132,6 +134,8 @@ Object subclass: SystemOrganizer [
     units := Dictionary new.
     1 to: a size by: 3 do: [:i | | n cat unit |
       n := (a at: i) asSymbol. cat := a at: i + 1. unit := a at: i + 2.
+      "l'unité (fichier) qui a chargé la classe la première : celle qui la définit"
+      (unit notNil and: [(unitOf includesKey: n) not]) ifTrue: [unitOf at: n put: unit].
       ((Smalltalk at: n ifAbsent: [nil]) isKindOf: Behavior) ifTrue: [
         cat notNil
           ifTrue: [self basicClassify: n under: cat]
