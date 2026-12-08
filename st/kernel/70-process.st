@@ -1,7 +1,7 @@
 "Noyau : processus, sémaphores, Processor"
 
 Object subclass: Process [
-  | ctx priority state name seq sem main mask env sysResult onTerminated vat allocated allocBudget |
+  | ctx priority state name seq sem main mask env sysResult onTerminated vat allocated allocBudget gcWork |
   "variables propres au processus (redirection du Transcript, répertoire courant, statut…) ;
    un processus créé par newProcess hérite d'une copie de celles de son créateur"
   environment [ ^env ifNil: [env := Dictionary new] ]
@@ -16,6 +16,9 @@ Object subclass: Process [
    pour le processus actif), budget (nil = aucun ; hérité à la création, posé par l'hôte)"
   allocatedBytes [ <primitive: #processAllocatedBytes> ^0 ]
   allocBudget [ ^allocBudget ]
+  "travail du GC fait par ce processus (instructions virtuelles : collectes et travail incrémental
+   payés à ses points sûrs et dans ses allocations ; écrit par le runtime, en lecture seule)"
+  gcInstructions [ ^gcWork ifNil: [0] ]
   primAllocBudget: n [ <primitive: #processAllocBudget> ^self error: 'the allocation budget is set by the host' ]
   vat [ ^vat ]
   "pose le vat d'un processus neuf (jamais lancé) ; seulement depuis l'hôte (prim 309)"

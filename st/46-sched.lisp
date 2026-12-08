@@ -343,6 +343,8 @@
 ; VatQuotaError dans le processus actif (88-vat.st)
 (define proc-alloc 12)
 (define proc-budget 13)
+; instructions virtuelles de GC faites par le processus (gc-work-note!, 15-gc.lisp)
+(define proc-gcwork 14)
 (define quota-vector 7)
 (define alloc-mark 0)
 ; un budget a-t-il jamais été posé ? (sinon aucun test sur l'allocation : prim 41)

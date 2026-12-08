@@ -230,9 +230,12 @@
       ((= n 265)
        ; Smalltalk primGcStats : #(collectes µs-total µs-max µs-dernière octets-copiés vivant taille-du-tas
        ; place-libre collectes-mineures µs-mineures µs-mineure-max octets-promus taille-de-l'eden
-       ; cycles-incrémentaux µs-remarque-max compactages plus-grand-bloc-libre)
-       (gc-ensure! 240)
-       (let ((a (array-new 17)))
+       ; cycles-incrémentaux µs-remarque-max compactages plus-grand-bloc-libre instructions-du-GC
+       ; octets-rendus-par-le-dernier-cycle)
+       (gc-ensure! 256)
+       (let ((a (array-new 19)))
+         (oop-at-put! a 17 (st-int gc-work-total))
+         (oop-at-put! a 18 (st-int gc-freed-last))
          (oop-at-put! a 15 (st-int gc-compactions))
          (oop-at-put! a 16 (st-int (max (fl-largest) (- om-limit om-free))))
          (oop-at-put! a 13 (st-int gc-cycles))

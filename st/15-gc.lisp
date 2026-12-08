@@ -775,13 +775,21 @@
                 (begin
                   (store (+ o 16) (^ (load (+ o 16)) meta-mark))
                   (sweep-flush! o))
-                (if (= sw-run 0) (set! sw-run o)))
+                (begin
+                  (if (= k 2) (set! gc-freed-cycle (+ gc-freed-cycle (- nx o))))
+                  (if (= sw-run 0) (set! sw-run o))))
             (set! o nx))))
     (set! sw-pos o)
     (if (>= o sth-end) (gc-sweep-done!))))
 
+; octets des morts rendus par le balayage du cycle en cours, et par le dernier cycle fini (Smalltalk
+; gcStats, #lastCycleFreedBytes : un cycle qui rend peu dans un tas presque plein = emballement)
+(define gc-freed-cycle 0)
+(define gc-freed-last 0)
 (define (gc-sweep-done!)
   (sweep-flush! sth-end)
+  (set! gc-freed-last gc-freed-cycle)
+  (set! gc-freed-cycle 0)
   (set! gc-phase 0)
   (set! sw-pos 0)
   (set! gc-cycles (+ gc-cycles 1))
@@ -1130,11 +1138,28 @@
 (define (gc-check-slow!)
   (alloc-attribute!)
   (alloc-check!)
-  (if prof-on (prof-gc-check!) (gc-check-slow-run!)))
+  (let ((t0 (instr-count)))
+    (if prof-on (prof-gc-check!) (gc-check-slow-run!))
+    (gc-work-note! t0)))
 (define (gc-ensure-slow! bytes)
   (alloc-attribute!)
   (alloc-check!)
-  (if prof-on (prof-gc-ensure! bytes) (gc-ensure-slow-run! bytes)))
+  (let ((t0 (instr-count)))
+    (if prof-on (prof-gc-ensure! bytes) (gc-ensure-slow-run! bytes))
+    (gc-work-note! t0)))
+; travail du GC fait par l'allocation (chemins lents des points sûrs et des primitives : collectes
+; mineures, travail incrémental qui les suit, fins de cycle, collectes complètes de l'allocateur), en
+; instructions virtuelles (op INSTR_COUNT, l1 = 2 : déterministe, sans le temps caché par CLOCK_HIDE) ;
+; au total (Smalltalk gcStats, #gcInstructions) et au processus qui l'a fait (Process>>gcInstructions,
+; champ gcWork) : la mesure du coût du GC par processus et par vat (plan « mémoire »). Pas les
+; collectes demandées (Smalltalk gc, gcAtOnce), comptées par leur appelant comme du calcul
+(define gc-work-total 0)
+(define (gc-work-note! t0)
+  (let ((d (- (instr-count) t0)))
+    (set! gc-work-total (+ gc-work-total d))
+    (if (and (!= ip-proc 0) (> (oop-size ip-proc) proc-gcwork))
+        (let ((w (oop-at ip-proc proc-gcwork)))
+          (oop-at-put! ip-proc proc-gcwork (st-int (+ (if (int? w) (int-val w) 0) d)))))))
 (define (gc-check-slow-run!)
   (if (and gc-reserve-due (<= om-free (- eden-end (/ (- eden-end eden-base) 16))))
       ; chemin lent demandé par un gros objet (om-mark abaissé), eden pas plein
@@ -1165,8 +1190,7 @@
 ; directement dans l'ancien tas, même si l'eden a la place ; il y faut un bloc d'un seul tenant (la
 ; place libre totale ne suffit pas : ancien tas morcelé)
 (define (gc-ensure! bytes)
-  (if (and (> bytes young-max) (!= gc-phase 0) (< (- (old-free-bytes) bytes) (* 2 (+ gc-want (- nur-hi nur-lo)))))
-      (gc-reserve-note!))
+  (if (> bytes young-max) (gc-reserve-check! bytes))
   (if (or (> (+ om-free bytes) om-limit) (and (> bytes young-max) (< (- ol-limit ol-free) bytes)))
       (gc-ensure-slow! bytes)))
 ; réserve entamée par un gros objet pendant un cycle. Alloués directement dans l'ancien tas, les gros
@@ -1178,13 +1202,20 @@
 ; le prochain point sûr prend le chemin lent (om-mark abaissé) et finit le cycle tant que la réserve
 ; existe. Seulement ce cas, rare : un chemin lent forcé à chaque gros objet perturbait le partage du
 ; temps entre conteneurs (99-vmworld-priority), et du travail en plus (pas de marquage, départ d'un
-; cycle, collecte complète) les tests d'ordre et les petits tas presque pleins
+; cycle, collecte complète) les tests d'ordre et les petits tas presque pleins. Au plus une fin de
+; cycle par réserve allouée en gros objets (gc-reserve-spent) : dans un tas qui reste près de la
+; réserve, plein de vivants, avec des cycles qui s'enchaînent (ST_GC_STEP petit), chaque gros objet
+; refaisait un marquage entier (82-chat-db : 35 requêtes au-delà des 10 s du contrôle du débit)
 (define gc-reserve-due 0)
-(define (gc-reserve-note!)
-  (set! gc-reserve-due 1)
-  (set! om-mark 0))
+(define gc-reserve-spent 0)
+(define (gc-reserve-check! bytes)
+  (set! gc-reserve-spent (+ gc-reserve-spent bytes))
+  (if (and (!= gc-phase 0) (>= gc-reserve-spent (+ gc-want (- nur-hi nur-lo)))
+           (< (- (old-free-bytes) bytes) (* 2 (+ gc-want (- nur-hi nur-lo)))))
+      (begin (set! gc-reserve-due 1) (set! om-mark 0))))
 (define (gc-reserve-run!)
   (set! gc-reserve-due 0)
+  (set! gc-reserve-spent 0)
   (gc-set-mark!)
   (if (and (!= gc-phase 0) (< (old-free-bytes) (* 2 (+ gc-want (- nur-hi nur-lo))))) (gc-finish-cycle!)))
 (define (gc-ensure-slow-run! bytes)

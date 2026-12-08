@@ -143,14 +143,16 @@ Object subclass: SystemDictionary [
    dernière), octets copiés ou marqués au total, octets vivants (ou recopiés) à la dernière, taille et
    place libre du tas ; collectes mineures (nombre, durée totale, plus longue), octets promus dans
    l'ancien tas, taille de l'eden ; cycles incrémentaux de l'ancien tas finis, plus longue remarque ;
-   compactages, plus grand bloc libre d'un seul tenant"
+   compactages, plus grand bloc libre d'un seul tenant ; travail du GC fait par l'allocation
+   (instructions virtuelles, comme Process>>gcInstructions), octets des morts rendus par le dernier
+   cycle de l'ancien tas"
   gcStats [
     | a d |
     a := self primGcStats.
     d := Dictionary new.
     #(#collections #totalMicroseconds #maxMicroseconds #lastMicroseconds #copiedBytes #liveBytes #heapBytes #freeBytes
       #minorCollections #minorMicroseconds #minorMaxMicroseconds #promotedBytes #edenBytes #cycles #remarkMaxMicroseconds
-      #compactions #largestFreeBytes)
+      #compactions #largestFreeBytes #gcInstructions #lastCycleFreedBytes)
       doWithIndex: [:k :i | d at: k put: (a at: i)].
     ^d
   ]
