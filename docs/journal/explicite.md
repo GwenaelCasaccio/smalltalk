@@ -1,0 +1,83 @@
+# Sans globales, primitives explicites
+
+Plan du 2026-12-08, validé (décisions ci-dessous), pas commencé. Il pousse jusqu'au bout les étapes 2b (liaisons), 4 (les requis sont des capacités) et 6 (modules) du [plan des domaines](domaines.md), et reprend le plan des miroirs des primitives. Différence avec le plan des domaines : la règle s'applique **au noyau lui-même**, pas seulement aux domaines autres que `host`.
+
+## Constat (grep du noyau, 141 fichiers, 2026-12-08)
+
+**Globales**
+- `Smalltalk` : 346 occurrences, dont ≈ 136 `Smalltalk at:` et 10 `Smalltalk at:put:` ; `Processor` 130, `Transcript` 111, `StructureMirror` 82, `Platform` 15.
+- ≈ 307 variables de classe : de l'état partagé caché (un vat léger partage celles des classes de l'hôte qu'il emploie).
+- Un nom inconnu crée une globale `nil` sans le dire (`global-lookup`, `st/10-object.lisp`).
+
+**Primitives**
+- 273 numéros employés ; une même primitive décrite à trois endroits : le numéro dans `<primitive: N>`, le groupe Lisp (`run-prim…!`), la signature dans `84-typesprims.st`.
+- Autorité **implicite** : écrire `<primitive: 134>` suffit dans l'hôte ; le refus se fait par un test ambiant « qui suis-je » (`vat-deny` par genre, `st-in-vat`, `vmw-sealed-denied?`, `Capability grant:`).
+- Chemins rapides implicites : `SEND_ARITH` et `==` ignorent sans le dire une redéfinition de `SmallInteger>>+` & co ; le JIT met des primitives en ligne.
+- Seul cas déjà explicite : `StructureMirror`, passé en dernier argument des primitives de structure et vérifié par elles. C'est le modèle à généraliser.
+
+## Principe
+
+> Un code n'atteint que ce que son unité a déclaré requérir, et ce que le domaine où on la lie lui a donné. Une primitive d'autorité ne marche que si on lui présente la capacité.
+
+| Genre de nom libre | Exemples | Devient |
+|---|---|---|
+| constante | classes | import, résolu au lien |
+| service | `Fs`, `Processor`, `Transcript`, `StructureMirror` | capacité requise |
+| état | `Smalltalk at:put:`, variables de classe | supprimé, ou déclaré (`<shared:>`, `DomainLocal`) |
+| dynamique | `#cwd`, `#fileAccess`, redirection du Transcript | par processus (déjà), valeurs = capacités |
+
+Rien à l'exécution : le lien met les bonnes Associations dans les littéraux (comme `ModuleLinker`) ; une primitive d'autorité vérifie son opérande (quelques instructions, primitives rares).
+
+## Étapes
+
+Chaque étape garde la suite verte (y compris sous `ST_JIT_THRESHOLD=1`, `ST_GC_VERIFY=1`, `ST_GC_STEP=200 ST_GC_YOUNG=65536`, `STL_COMPILER=smalltalk`), les bancs inchangés, et ajoute son entrée ici.
+
+**0. Inventaire et cliquets.** Outil qui liste les noms libres de chaque classe et fichier du noyau, rangés par genre. Table des primitives : genre (calcul, structure, autorité, runtime), méthodes qui les portent, contrôles ambiants, chemins implicites qui les contournent (`SEND_ARITH`, `SEND_SPECIAL`, JIT). Tests à cliquet (comme `lispmemory.st`) : le nombre de références globales et de contrôles ambiants ne peut que baisser.
+
+**1. Déclaration unique des primitives.** Une table : nom, numéro, genre, arité, signature, capacité exigée. `<primitive: #fsSys>` dans les deux compilateurs ; le numéro reste dans la CompiledMethod (encodage, images et JIT inchangés). `84-typesprims` dérivé de la table ; désassembleur et Browser affichent le nom.
+
+**2. Qui peut écrire `<primitive:>`.** Seulement les unités du runtime, vérifié à l'installation (`method-verify!`), comme déjà dans les vats.
+
+**3. Autorité par capacité tenue.** Généralisation de `StructureMirror` : une classe de capacité infalsifiable par genre de `vat-deny` (fichiers et programmes, réseau, terminal et interruptions, processus, tas entier, conteneurs, Lisp et profileur). La primitive vérifie son opérande : genre, révocation, atténuation (répertoire, lecture seule, hôtes). L'hôte reçoit les capacités racines au démarrage ; une capacité écrite en Smalltalk sert de double dans les tests (absorbe les miroirs des primitives). `vat-deny` reste en seconde défense jusqu'à l'étape 9. Découpage : 3a fichiers, programmes, réseau ; 3b terminal, processus ; 3c réflexion globale, conteneurs, Lisp.
+
+**4. Chemins rapides explicites.** Les méthodes contournées par `SEND_ARITH`, `==` ou le JIT sont marquées `<sealed>` : les redéfinir est une erreur claire au lieu d'être ignoré ; le Browser les montre.
+
+**5. Le noyau en unités canoniques.** Après l'extraction d'`UnitLinker` (étape 2 des domaines). Chaque fichier du noyau déclare ses requis et ce qu'il fournit ; listes générées une fois par l'outil de l'étape 0, puis maintenues dans le fichier ; un test vérifie noms libres ⊆ requis. L'instanciation canonique se lie aux mêmes Associations qu'aujourd'hui : image identique, coût nul.
+
+**6. Plus d'état caché.** Chaque variable de classe classée : constante (gelée), cache (`DomainLocal` : une case par domaine, payée seulement là où on s'en sert), registre (service requis : `ClassHistoryStore`, `Platform current`…). Une classe partagée n'a aucune variable de classe modifiable sauf déclarée par `<shared: #Var>` (canal entre domaines visible dans les outils).
+
+**7. `Smalltalk` n'est plus un espace de noms.** Nom libre = erreur de compilation ou `LinkError`, sauf dans un domaine interactif. Les `Smalltalk at:` du noyau deviennent des imports ou passent par `ClassRegistry`, capacité réservée à ce qui cherche vraiment par nom (Browser, base objet, Wire, registre). `Smalltalk` = la table du domaine interactif ; primitives du genre 2 gardées par cette capacité ou retirées.
+
+**8. Persistance et échanges.** Noms canoniques inchangés (bases et images existantes) ; noms qualifiés (unité + classe) hors canonique dans la base objet, Wire, le registre, les changesets, le cache compilé.
+
+**9. Retrait de l'autorité ambiante et bilan.** Retrait de `vat-deny`, `Capability grant:`, `vmw-sealed-denied?`, des tests `st-in-vat` (une vérification de mise au point reste, variable `ST_…`). Outils : requis d'une unité, capacités d'un domaine. Guides, `AGENTS.md`, bancs.
+
+**Ordre** : 0-4 sans dépendance, tout de suite ; puis les étapes 0-2 du plan des domaines (`UnitLinker`) ; puis 5-9. Les étapes 3-5 des composites se branchent sur le même lieur.
+
+## Décisions (validées le 2026-12-08)
+
+1. **Services** : les deux. Statiques au lien (`Fs`, `Processor`…), dynamiques par l'environnement du processus (`Transcript`, `#cwd`, `#fileAccess`) ; dans les deux cas les valeurs sont des capacités.
+2. **Numéros** : `<primitive: N>` accepté pendant la migration, refusé ensuite hors de la table du runtime.
+3. **Requis du noyau** : générés une fois par l'outil d'inventaire, puis écrits dans les fichiers et maintenus comme du code ; un test vérifie que tout nom employé est déclaré (un nouvel accès au réseau ou aux fichiers se voit dans le diff).
+4. **Code GNU venu d'ailleurs** (globales, `Smalltalk at:put:`) : chargé dans un domaine interactif, comme le REPL et le Workspace (noms libres résolus dans les exports de l'hôte, `at:put:` local à ce domaine, autorité de ce domaine seulement) ; on en fait une unité en y ajoutant ses requis générés.
+
+## Étape 0 : inventaire et cliquets (faite le 2026-12-08)
+
+`BindingInventory` (`st/kernel/82-inventory.st`, catégorie Noyau-Réflexion) parcourt les méthodes des classes du noyau (blocs compris) : Associations littérales qui sont des globales (identité avec `StCompiler primGlobalAt:create: false`), variables de classe et leurs affectations (décodage des `STORE_GLOBAL`, tailles d'instructions de `20-bytecode.lisp`), numéros de primitive (les méthodes rapides, numéros négatifs, ne comptent pas). Genre d'une globale : `#service` (liste `serviceNames` : `Smalltalk`, `Processor`, `Transcript`, `StructureMirror`, `Capability`, `Fs`, `Platform`, `SystemOrganizer`, `ClassHistoryStore`, `StCompiler`, `Compiler`, `Socket`, `Job`, `VmWorld`, `HeapWalker`, `Lisp`), `#constant` (classe ou valeur immuable), `#state` (le reste) ; variable de classe `#written` (affectée par une méthode), `#constant`, `#state`.
+
+Mesures du noyau (image de la CLI, 755 classes) :
+
+| Compte | Valeur |
+|---|---|
+| globales nommées | 678 : 653 constantes, 16 services, 9 états |
+| globales d'état | `DelayQueue`, `InputSemaphore`, `InterruptFallback`, `InterruptHandlers`, `LispExecutable`, `RetryToken`, et `mkdir`, `rm`, `run` (minuscules : créées par un do-it) |
+| méthodes qui nomment un service | 751 |
+| méthodes qui nomment une globale d'état | 18 |
+| variables de classe | 277 : 199 écrites par une méthode, 19 modifiables non écrites, 59 constantes |
+| primitives | 272 numéros, portés par 309 méthodes |
+
+Contrôles ambiants du runtime (occurrences dans `st/*.lisp`) : `st-in-vat` 10, `vat-denied?` 3, `cap-granted?` 6, `vmw-sealed-denied?` 3 ; `<primitive: N>` numérotées dans le noyau : 310.
+
+Cliquets : `tests/sunit/inventory.st` (comptes de l'inventaire, bornes = mesures) et `tests/explicit_ratchet.rs` (contrôles ambiants, primitives numérotées) ; une borne se resserre quand une étape fait baisser un compte.
+
+Piège vu en écrivant le test : une variable de classe déclarée **après** une méthode qui la nomme (`Foo class >> x [ ^X ] X := nil.`) n'est pas encore connue quand la méthode est compilée ; le nom devient une globale `nil` créée en silence (et la méthode garde cette globale). C'est le défaut que l'étape 7 ferme (nom libre = erreur).

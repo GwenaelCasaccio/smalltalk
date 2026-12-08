@@ -1,0 +1,44 @@
+"Cliquet du plan « sans globales, primitives explicites » (docs/journal/explicite.md) : les comptes
+ de l'inventaire du noyau ne peuvent que baisser. Quand une étape en fait baisser un, resserrer la
+ borne ici (jamais l'élargir sans une raison écrite dans le journal)."
+TestCase subclass: InventoryTest [
+  "déclarée avant les méthodes qui la nomment (sinon le nom serait une globale créée en silence)"
+  Inventory := nil.
+  InventoryTest class >> defaultTimeoutMs [ ^120000 ]
+  InventoryTest class >> inventory [ ^Inventory ifNil: [Inventory := BindingInventory on: (BindingInventory kernelClasses reject: [:c | c == self])] ]
+  inv [ ^self class inventory ]
+  "bornes : compte -> maximum"
+  InventoryTest class >> ceilings [
+    ^#(#(#service 16) #(#state 9) #(#serviceMethods 751) #(#stateMethods 18)
+       #(#writtenClassVariables 199) #(#stateClassVariables 19) #(#primitiveMethods 309))
+  ]
+  testCeilings [
+    | s |
+    s := self inv summary.
+    self class ceilings do: [:p |
+      self assert: (s at: (p at: 1)) <= (p at: 2)
+        description: (p at: 1) printString , ' = ' , (s at: (p at: 1)) printString , ' > ' , (p at: 2) printString]
+  ]
+  testFindsKnownReferences [
+    (self expect: ((self inv globalsOfKind: #service) includes: 'Smalltalk')) to beTrue.
+    (self expect: (self inv referencesTo: 'Processor') size > 10) to beTrue.
+    (self expect: (self inv kindOfGlobal: 'OrderedCollection')) to equal: #constant
+  ]
+  testPrimitivesAreScanned [
+    (self expect: ((self inv methodsWithPrimitive: 349) collect: [:m | m selector])) to equal: #(#primGcStep:).
+    (self expect: (self inv primitiveNumbers allSatisfy: [:n | n > 0])) to beTrue
+  ]
+  "les variables de classe écrites sont vues par les affectations, même dans un bloc"
+  testWrittenClassVariable [
+    | inv a |
+    inv := BindingInventory on: {InventoryTest}.
+    a := inv classVariables detect: [:x | x value key asString = 'Inventory'].
+    (self expect: (inv kindOfClassVariable: a)) to equal: #written
+  ]
+  testOpcodeSizes [
+    (self expect: (BindingInventory sizeOfOpcode: 0)) to equal: 1.
+    (self expect: (BindingInventory sizeOfOpcode: 11)) to equal: 2.
+    (self expect: (BindingInventory sizeOfOpcode: 15)) to equal: 3.
+    (self expect: (BindingInventory sizeOfOpcode: 20)) to equal: 3
+  ]
+]

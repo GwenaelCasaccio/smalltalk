@@ -1,0 +1,124 @@
+# Domaines, unités et bords : une notion pour les frontières
+
+Plan du 2026-12-07, pas commencé. But : arrêter la multiplication des notions voisines (conteneurs, mondes, `VmWorld`, vats, vats légers, membranes, facettes, talents, composites, modules, miroirs des primitives) et les ramener à **quatre notions** (unité, domaine, bord, liaison), dont les autres sont des réglages. On cherche une seule métaphore, au lieu d'une classe par cas.
+
+## Constat
+
+| Notion actuelle | Ce qu'elle règle en réalité |
+|---|---|
+| Conteneur / `VmWorld` / `World` | un espace d'objets à tas séparé, panne isolée, quotas ; échanges par copie (Wire) ou références lointaines |
+| Vat (sur un lien) | un espace d'objets à tours E stricts, bord lointain (`FarRef`, promesses) |
+| Vat léger | idem, mais dans le même tas (`LightRef`), avec table de symboles et autorité atténuée en option |
+| Globales, `Smalltalk`, variables de classe, `VatView` | ce qu'un nom désigne, et donc l'autorité ambiante et l'état partagé |
+| `VatModule` / `ModuleLinker` / `ModuleInstance` | une description de classes et d'extensions, liée dans un vat, tout ou rien, reliée à nouveau au rechargement |
+| `Membrane` / `MembraneRef` | une règle de bord transitive et révocable |
+| Facette, `DesktopFacet` | une règle de bord non transitive, autour d'un seul objet |
+| Talents (remplacés), composites (en cours) | une description (état privé, fournit/requiert) assemblée à l'échelle d'un objet, remplaçable |
+| Modules (plan) | une description (noms privés, exports/imports) assemblée à l'échelle du système, déchargeable |
+| `Capability`, `vat-deny`, miroirs des primitives (plan) | ce qu'un code peut atteindre en dehors de ses objets |
+
+Les composites et les modules ont presque la même structure : état ou noms privés, fournit/requiert, assemblage en ordre topologique tout ou rien, remplacement = nouveau lien + migration. Les vats, vats légers et conteneurs ne diffèrent que par quelques réglages. Une membrane et une facette ne diffèrent que par la transitivité.
+
+## Les quatre notions
+
+### 1. L'unité (ce qu'on assemble)
+
+Une **unité** est une description qui déclare ce qu'elle **fournit** et ce qu'elle **requiert**, plus un contenu (classes, méthodes, extensions, état privé). On l'**instancie par un lien** (link) : résolution des requis, détection des conflits, vérification, tout ou rien. Le lien peut se faire à blanc. **Remplacer** une unité liée, c'est refaire le lien à partir de l'instance précédente et migrer les données (`migrateFrom:`). **Retirer** une unité, c'est rétablir ce qu'elle avait remplacé.
+
+Échelles :
+- **composant** : unité à l'échelle d'un objet. Ses requis sont satisfaits par les autres composants du composite ; le composite est le lien.
+- **module** : unité à l'échelle du code. Ses requis sont satisfaits par d'autres modules et par la plateforme.
+- **paquet** : un module qu'on peut décharger (pile des définitions écrasées).
+
+### 2. Le domaine (où vivent les objets)
+
+Un **domaine** est un espace d'objets avec ses noms, son autorité et ses bords. On le décrit par des **réglages** :
+
+| Réglage | Valeurs |
+|---|---|
+| `memory` | `#shared` (même tas) / `#separate` (VM enfant) |
+| `edge` | `#direct` / `#wrapped` (révocable) / `#eventual` (asynchrone, promesses) / `#copy` (Wire) |
+| `names` | `#host` / `#own` (table de symboles propre) |
+| `authority` | ce qui est accordé : ensemble de capacités, rien par défaut hors du préréglage `host` |
+| `failure` | `#shared` / `#isolated` (budgets, quotas, `maxMemory:`) |
+| `turns` | `#sync` / `#strict` (E : `wait` interdit pendant un tour) |
+| `priority` | 1-9 (conteneurs, file déterministe) |
+
+Préréglages, construits sur les classes actuelles (qui restent en dessous) :
+
+| Préréglage | memory | edge | names | authority | failure | turns | Construit |
+|---|---|---|---|---|---|---|---|
+| `host` | shared | direct | host | toute | shared | sync | le système lui-même |
+| `module` | shared | direct | own | accordée au lien | shared | sync | table de symboles sans vat |
+| `lightVat` | shared | eventual | own ou host | accordée | isolated (mémoire) | strict | `Vat` |
+| `vat` | separate | eventual | own | accordée | isolated | strict | `Vat` sur un lien |
+| `container` | separate | copy | own | accordée, scellable | isolated | sync | `VmWorld` + `WorldSpec` |
+
+**Ce qui ne s'unifie pas et reste visible** : tas partagé ou séparé (coût des échanges, mémoire recopiée, isolement des pannes). L'unification porte sur le modèle, le protocole et les outils, pas sur le code d'exécution : `Vat`, `VmWorld`, les primitives des VM enfants restent.
+
+### 3. Le bord (comment une référence sort)
+
+Un **bord** est la règle appliquée à une référence qui franchit la frontière d'un domaine ou d'un objet : sélecteurs permis, transitivité (les arguments et résultats sont enveloppés aussi), révocation, mode (`direct`, `wrapped`, `eventual`, `copy`). Membrane = bord transitif ; facette = bord non transitif sur un objet ; `LightRef`, `FarRef`, Wire = bords des préréglages de vats et conteneurs ; les exports d'un composite ou d'un module = bord statique (par symboles), alors que la membrane est un bord dynamique (par référence, révocable).
+
+### 4. Les liaisons (ce qu'un nom désigne)
+
+Une **globale** n'est pas une notion à part : c'est une **liaison** (nom → case) que le domaine donne au code qu'il lie. Les globales sont aujourd'hui l'endroit où se cachent l'**autorité ambiante** (nommer `Smalltalk`, `Fs`, `Processor`, `Transcript`, `StructureMirror` suffit pour s'en servir) et l'**état partagé** (globales écrites, variables de classe, caches). `VatView` en est déjà l'ébauche (modes `#share`, `#module`, `#private`, `#absent` ; liaisons figées au lien, littéraux d'Associations par instanciation dans `ModuleLinker`).
+
+Genres de liaisons, chacun avec sa règle :
+
+| Genre | Exemples | Règle |
+|---|---|---|
+| **constante** | classes, symboles, `nil`/`true`/`false` | partagée en lecture seule, sans risque (déjà : tables gelées, structure par miroir) |
+| **service** | `Smalltalk`, `Fs`, `Processor`, `Transcript`, `Display`, `StructureMirror system` | c'est une **capacité** : un requis, accordé ou non, éventuellement atténué ou derrière un bord |
+| **état du domaine** | globales écrites (`Smalltalk at:put:`), variables de classe | **une case par domaine** par défaut ; partagée seulement si déclarée (`share:`), et alors c'est un canal entre domaines, visible dans l'outil |
+| **dynamique** | environnement du processus (`#cwd`, variables, redirection du Transcript, `#fileAccess`) | par processus, hérité par copie (déjà) ; le domaine en fixe les valeurs de départ |
+
+Conséquences :
+- **Variables de classe d'une classe partagée** : aujourd'hui un vat léger qui se sert d'une classe de l'hôte en partage les variables de classe (les caches déplacés de `Smalltalk` vers des variables de classe pour marcher dans un vat sont un état commun hôte/vat). Elles deviennent de l'état du domaine : une case par domaine, ou partage déclaré.
+- **`Smalltalk`** cesse d'être un dictionnaire universel : c'est la vue des liaisons du domaine courant (`Smalltalk at: #Foo` = résolution dans le domaine ; `at:put:` = état du domaine). Le préréglage `host` garde le comportement actuel.
+- **Le lien** résout chaque nom libre d'une unité en une liaison du domaine ; un nom absent est une `LinkError` (plus de globale `nil` créée en silence). Les services requis apparaissent dans la liste des requis : on voit l'autorité d'une unité en lisant ses liaisons.
+- Côté runtime, rien de neuf pour l'exécution : `PUSH_GLOBAL`/`STORE_GLOBAL` lisent déjà une Association littérale ; ce qui change, c'est quelle Association le lien met dans les littéraux (comme `ModuleLinker` le fait déjà pour les vats). Coût nul après le lien.
+
+### Le fil qui relie : les requis sont des capacités
+
+> Tout ce qu'une unité peut atteindre lui vient de ses requis, et c'est le domaine où on la lie qui les satisfait.
+
+Un requis peut être un **sélecteur** (fourni par une unité voisine), un **nom** (classe, globale importée) ou une **capacité** (genre de primitive de `vat-deny`, `DirectoryCapability`, facette du bureau, réseau). Le domaine les satisfait au lien ou refuse le lien (`LinkError`) ; il n'y a plus d'autorité implicite pour le code lié dans un domaine qui n'est pas `host`. Les miroirs des primitives (plan suspendu) deviennent un cas particulier : le requis est une primitive, satisfaite par un miroir.
+
+## Étapes
+
+Chaque étape garde le système entier vert (les classes actuelles restent, les nouvelles notions sont d'abord des façades) et ajoute ses tests, son entrée de journal, sa part du guide `docs/domaines.md`.
+
+**0. Conception et nomenclature.** Noms définitifs (`Unit`, `UnitLinker`, `Domain`, `Edge`, `LinkError`, `requires`/`provides`), table des réglages et des préréglages, correspondance exacte avec l'existant (quelles classes deviennent des façades, lesquelles restent des implémentations), règles pour les deux compilateurs (aucun changement prévu de la syntaxe ici : les déclarations passent par des pragmas ou des descriptions). Coordination avec le chantier des composites (voir plus bas). Ébauche du guide.
+
+**1. Le bord unifié.** `Edge` (ou `Membrane` généralisée) : `on:allowing:transitive:`, révocation, mode. `Membrane on:` = bord transitif ; facette = `transitive: false`. `DesktopFacet` réécrite comme bord non transitif plus sa vérification des arguments. `LightRef` et `FarRef` répondent à `edgeKind`. Tests de fuites (`self` rendu, blocs, exceptions, `==`, tables par identité), révocation, transitivité sur les arguments et les résultats.
+
+**2. Unité et lieur génériques.** Extraire de `ModuleLinker` un `UnitLinker` indépendant du vat : description (fournit, requiert, classes, extensions, état), lien à blanc, tout ou rien, rétablissement en cas d'échec, lien à partir de l'instance précédente + migration, retrait (pile des définitions écrasées). `ModuleLinker` devient le lieur des unités dans un vat (spécialisation : symboles du vat, miroir). Non-régression : suites des vats légers, modules instanciés, rechargement, publication.
+
+**2b. Liaisons.** `Binding` (genre, mode, case) et table de liaisons d'un domaine, généralisant `VatView` ; le lieur résout les noms libres d'une unité contre elle (`LinkError` pour un nom absent) ; inventaire des globales du noyau classées par genre (constante, service, état, dynamique) ; variables de classe d'une classe partagée = état du domaine (une case par domaine, `share:` explicite) ; `Smalltalk at:`/`at:put:` relus comme vue du domaine courant (`host` inchangé). Tests : un vat léger qui écrit une variable de classe d'une classe de l'hôte ne la change plus pour l'hôte ; partage déclaré ; nom absent au lien ; banc inchangé (rien à l'exécution).
+
+**3. Composites sur le lieur générique.** Le montage d'un `CompositeLayout` devient le lien d'unités : composant = unité, requis satisfaits par les autres emplacements, initialisation dans l'ordre du lien (étape 3 des composites), remplacement par classe = nouveau lien + `migrateFrom:` (étape 4), par instance = lien dans une classe cachée (étape 5). Les étapes 0-2 des composites (portée de composant dans les deux compilateurs, aplatissement, `local`, exports, conflits) ne changent pas.
+
+**4. Les requis sont des capacités.** Une unité déclare ses requis de capacité (liaisons de service de l'étape 2b, genres de primitives, répertoires, facettes, réseau). Le lien dans un domaine non `host` ne les satisfait que s'ils sont accordés ; sinon `LinkError` qui les énumère. Le `cap grant:` d'un vat se déduit des requis accordés (manifeste) ; `vat-deny` et `vmw-sealed-denied?` restent le mécanisme d'exécution, mais une autorité refusée se voit au lien plutôt qu'à la première primitive. Tests : requis manquant, accordé, atténué (répertoire restreint), révoqué en cours de route.
+
+**5. Le domaine.** `Domain` : réglages, préréglages `host`, `module`, `lightVat`, `vat`, `container`, et un protocole commun : `link: anUnit`, `unlink:`, `eval:`, `grant:`, `edge`, `report` (mémoire, instructions, budgets, processus), `revoke`, `close`. Construit `Vat`, `VmWorld`/`WorldSpec` en dessous ; un réglage incohérent (`memory: #separate` avec `edge: #direct`) est refusé. `Application class>>placement` rend un préréglage de domaine au lieu d'un symbole ad hoc. Tests : chaque préréglage, mêmes résultats que les classes actuelles sur les suites existantes.
+
+**6. Modules.** Le préréglage `module` : table de symboles sans vat (`VatSymbols` généralisée), symboles privés et exports (bord statique), imports = requis de noms, paquets déchargeables par le retrait de l'étape 2. Reprend les choix du plan des modules : global par défaut, privé déclaré, `asSymbol` global et `asSymbolIn:`, conflits d'extensions exportées refusés au lien (`<overrides>` pour les voulus). Les deux compilateurs : rien de neuf si la table est choisie au lien (comme pour les vats légers).
+
+**7. Persistance et échanges.** Noms qualifiés (instance de domaine ou d'unité + nom) dans la base objet, Wire, le registre, les changesets, le cache compilé et l'image ; hash des classes pour les composites et les classes de module (étape 7 des composites) ; un bord `#copy` se décrit par le registre de données.
+
+**8. Outils.** Un seul outil « Domaines » qui remplace l'entrée commune de `WorldTool`, `VatTool` et `VatProcessTool` (vues par préréglage, réglages affichés, autorité accordée, bords, mémoire) ; Browser : provenance d'une méthode (unité, emplacement, module) et homonymes ; inspecteur : bord d'une référence (révoquée, transitive, lointaine) ; types : un export ou une facette = protocole structurel (`TyProtocol`).
+
+**9. Ménage et bilan.** Vocabulaire unique dans les guides (`docs/vats.md`, `docs/composites.md`, `docs/applications.md` renvoient à `docs/domaines.md`), règles d'`AGENTS.md` regroupées, alias gardés pour la compatibilité (`Membrane`, `DesktopFacet`) ou retirés, journaux reliés. Mesures : bancs inchangés (`./bench/check.sh`), mémoire (`Smalltalk memoryReport`).
+
+## Coordination avec le chantier des composites
+
+Le chantier des composites est en cours (worktree `composites`, étape 0 faite, étape 1 commencée). Ses étapes 0-2 sont indépendantes de ce plan et peuvent continuer. Ses étapes 3-5 (initialisation, remplacement par classe et par instance) gagnent à attendre les étapes 1-2 ici, pour ne pas écrire un second lieur qui divergera de `ModuleLinker`. Proposition d'ordre : composites 0-2, puis domaines 0-2, puis domaines 3 (= composites 3-5 sur le lieur commun), puis la suite des deux plans.
+
+## Ce que ce plan absorbe
+
+- plan des facettes et talents : facettes et membranes → étape 1 ; talents et recettes → composites (déjà) ;
+- plan des modules → étapes 2, 6, 7 ;
+- plan des miroirs des primitives → étape 4 (requis de primitive satisfait par un miroir) ;
+- plan des applications en vats (en pause) → étape 5 (placement = préréglage) ;
+- FFI distant (plan) → un futur préréglage `process` (memory `#separate`, edge `#eventual`, hors de la VM).
