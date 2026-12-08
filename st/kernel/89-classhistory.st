@@ -325,6 +325,8 @@ Object subclass: ClassHistoryStore [
   "processus dont les compilations ne sont pas notées une à une (retour à une version : un seul
    événement, la version obtenue)"
   Muted := nil.
+  "variables partagées par tous les domaines (étape 6) : le magasin de l'historique des classes (un par lancement)"
+  ClassHistoryStore class >> sharedVariables [ ^#(#Default #Enabled #Muted #Problem) ]
   ClassHistoryStore class >> muteDuring: aBlock [
     | prev |
     prev := Muted.

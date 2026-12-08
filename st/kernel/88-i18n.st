@@ -6,7 +6,8 @@ Object subclass: I18n [
   Sources := nil.
   Current := #fr.
   Version := 0.
-  Missing := nil.
+  "clés demandées sans traduction : une liste par domaine (un vat ne remplit pas celle de l'hôte)"
+  Missing := DomainLocal new.
   ChangeHandler := nil.
   I18n class >> languages [ ^#(#fr #en) ]
   I18n class >> locale [ ^Current ]
@@ -29,13 +30,12 @@ Object subclass: I18n [
     self catalog at: key put: {en. fr}
   ]
   I18n class >> keys [ ^self catalog keys ]
-  I18n class >> missingKeys [ ^(Missing ifNil: [#()]) asArray ]
+  I18n class >> missingKeys [ ^(Missing value ifNil: [#()]) asArray ]
   I18n class >> text: key [ ^self text: key arguments: #() ]
   I18n class >> text: key arguments: associations [
     | pair template |
     pair := self catalog at: key ifAbsent: [
-      Missing isNil ifTrue: [Missing := Set new].
-      Missing add: key.
+      (Missing ifAbsentPut: [Set new]) add: key.
       ^'[missing: ' , key asString , ']'].
     template := pair at: (Current = #fr ifTrue: [2] ifFalse: [1]).
     template isNil ifTrue: [template := pair first].
@@ -98,4 +98,4 @@ Eval [
 ]
 
 "unité du noyau : noms libres déclarés (82-units.st, vérifié par tests/sunit/kernelunits.st)"
-"requires: Array Dictionary Error Fs Object Platform Set String WriteStream"
+"requires: Array Dictionary DomainLocal Error Fs Object Platform Set String WriteStream"

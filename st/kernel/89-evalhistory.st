@@ -20,6 +20,8 @@ Object subclass: EvalHistory [
   "coupé hors session interactive (REPL, bureau : st-replay-changes! l'active), comme ChangeLog"
   Enabled := false.
   Problem := nil.
+  "variables partagées par tous les domaines (étape 6) : l'historique des évaluations (un par lancement)"
+  EvalHistory class >> sharedVariables [ ^#(#Default #Enabled #Problem) ]
   "historique de l'utilisateur (~/.st/workspace), ouvert au premier besoin ; nil s'il est coupé ou
    inutilisable (raison : lastProblem)"
   EvalHistory class >> default [

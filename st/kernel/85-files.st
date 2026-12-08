@@ -993,6 +993,8 @@ Object subclass: FileAccess [
   | capability roots exec network env owned |
   "journal des refus (mise au point, inventaire) : nil, ou une collection de #(op chemin)"
   Refusals := nil.
+  "variables partagées par tous les domaines (étape 6) : le journal des refus (l'hôte y lit ce qui a été refusé aux vats)"
+  FileAccess class >> sharedVariables [ ^#(#Refusals) ]
   FileAccess class >> noteRefusal: op a: a [ Refusals isNil ifFalse: [Refusals add: {op. a}] ]
   "aBlock évalué (depuis l'hôte) en notant les appels système refusés aux processus des vats :
    rend les #(op chemin) dans l'ordre"

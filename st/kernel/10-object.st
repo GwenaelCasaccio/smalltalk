@@ -379,6 +379,8 @@ Eval [ StructureMirror takeSystem ]
 Object subclass: Capability [
   | parent kinds revoked |
   System := nil.
+  "variables partagées par tous les domaines (étape 6) : la capacité racine de l'hôte"
+  Capability class >> sharedVariables [ ^#(#System) ]
   Capability class >> primSystem [ <primitive: #capabilitySystem> ^nil ]
   Capability class >> takeSystem [ System isNil ifTrue: [System := self primSystem]. ^System ]
   "la racine ; nil dans un processus d'un vat (même pour du code de l'hôte qu'il exécute)"

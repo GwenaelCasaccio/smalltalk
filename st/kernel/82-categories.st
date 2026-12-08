@@ -51,6 +51,8 @@ Object subclass: SystemOrganizer [
   "catégorie des fichiers du noyau : (préfixe du nom de fichier -> catégorie), le premier qui
    convient ; sinon le nom du fichier sans numéro ni extension"
   KernelUnits := nil.
+  "variables partagées par tous les domaines (étape 6) : l'organisation du système vivant"
+  SystemOrganizer class >> sharedVariables [ ^#(#Live #KernelUnits) ]
   SystemOrganizer class >> new [ ^self basicNew init ]
   "l'organisateur du système vivant (aussi la globale SystemOrganization)"
   SystemOrganizer class >> live [ ^Live ifNil: [Live := self new beLive] ]
@@ -61,7 +63,7 @@ Object subclass: SystemOrganizer [
       #('50-string' 'Noyau-Texte') #('60-stream' 'Noyau-Flux') #('70-process' 'Noyau-Processus')
       #('80-exception' 'Noyau-Exceptions') #('81-atomic' 'Noyau-Processus') #('81-interrupt' 'Noyau-Processus')
       #('81-objectmirror' 'Noyau-Réflexion') #('81-weak' 'Noyau-Mémoire') #('82-categories' 'Noyau-Réflexion') #('82-classhash' 'Noyau-Réflexion')
-      #('82-datareg' 'Données-Registre') #('82-inventory' 'Noyau-Réflexion') #('82-units' 'Noyau-Réflexion') #('82-reflect' 'Noyau-Réflexion') #('83-changes' 'Code-Changements') #('83-composite' 'Code-Composition')
+      #('82-datareg' 'Données-Registre') #('82-inventory' 'Noyau-Réflexion') #('82-units' 'Noyau-Réflexion') #('82-domainlocal' 'Noyau-Réflexion') #('82-reflect' 'Noyau-Réflexion') #('83-changes' 'Code-Changements') #('83-composite' 'Code-Composition')
       #('83-delay' 'Noyau-Processus') #('83-grammar' 'Langages-Grammaires') #('84-regex' 'Texte-Regex') #('84-types' 'Types') #('84-st' 'Compilateur')
       #('85-files' 'Système-Fichiers') #('86-files2' 'Système-Fichiers') #('86-trash' 'Système-Fichiers') #('86-date' 'Noyau-Dates')
       #('87-alias' 'Shell') #('87-profile' 'Outils-Profileur') #('88-clipboard' 'Bureau-Presse-papiers') #('88-platform' 'Système-Plateforme')

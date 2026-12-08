@@ -12,6 +12,8 @@
 Object subclass: ChangeLog [
   Enabled := false.
   Path := nil.
+  "variables partagées par tous les domaines (étape 6) : le journal des changements du système"
+  ChangeLog class >> sharedVariables [ ^#(#Enabled #Path) ]
   ChangeLog class >> enabled [ ^Enabled ]
   ChangeLog class >> enabled: aBoolean [ Enabled := aBoolean ]
   ChangeLog class >> path [ ^Path isNil ifTrue: [Fs expand: '~/.st_changes'] ifFalse: [Path] ]

@@ -122,6 +122,22 @@ Object subclass: BindingInventory [
     ^(self isImmutableValue: anAssoc value value) ifTrue: [#constant] ifFalse: [#state]
   ]
   classVariablesOfKind: aSymbol [ ^(cvars select: [:a | (self kindOfClassVariable: a) == aSymbol]) asArray ]
+  "déclaration d'une variable de classe (étape 6) : #domainLocal (valeur DomainLocal : une case par
+   domaine), #shared (déclarée par la classe, sharedVariables), #constant (valeur immuable jamais
+   affectée par une méthode), #undeclared (état modifiable commun à tous les domaines sans le dire)"
+  declarationOfClassVariable: anAssoc [
+    | v |
+    v := anAssoc value value.
+    (v isKindOf: DomainLocal) ifTrue: [^#domainLocal].
+    (anAssoc key sharedVariables includes: anAssoc value key asSymbol) ifTrue: [^#shared].
+    ^(self kindOfClassVariable: anAssoc) == #constant ifTrue: [#constant] ifFalse: [#undeclared]
+  ]
+  classVariablesDeclared: aSymbol [ ^(cvars select: [:a | (self declarationOfClassVariable: a) == aSymbol]) asArray ]
+  "noms 'Classe.Var' des variables de classe modifiables non déclarées"
+  undeclaredClassVariableNames [
+    ^((self classVariablesDeclared: #undeclared) collect: [:a | a key name asString , '.' , a value key asString])
+      asSortedCollection asArray
+  ]
   primitiveNumbers [ ^prims keys asSortedCollection asArray ]
   methodsWithPrimitive: n [ ^(prims at: n ifAbsent: [#()]) asArray ]
   numberedPrimitiveMethods [ ^prims inject: 0 into: [:acc :c | acc + c size] ]
@@ -139,6 +155,9 @@ Object subclass: BindingInventory [
     d at: #classVariables put: cvars size.
     d at: #writtenClassVariables put: (self classVariablesOfKind: #written) size.
     d at: #stateClassVariables put: (self classVariablesOfKind: #state) size.
+    d at: #undeclaredClassVariables put: (self classVariablesDeclared: #undeclared) size.
+    d at: #sharedClassVariables put: (self classVariablesDeclared: #shared) size.
+    d at: #domainLocalClassVariables put: (self classVariablesDeclared: #domainLocal) size.
     d at: #primitiveNumbers put: prims size.
     d at: #primitiveMethods put: self numberedPrimitiveMethods.
     ^d
@@ -191,5 +210,5 @@ CompiledMethod extend [
 ]
 
 "unité du noyau : noms libres déclarés (82-units.st, vérifié par tests/sunit/kernelunits.st)"
-"requires: Array Association Behavior CompiledMethod Dictionary IdentitySet Object OrderedCollection Smalltalk
-  StCompiler SystemOrganizer"
+"requires: Array Association Behavior CompiledMethod Dictionary DomainLocal IdentitySet Object
+  OrderedCollection Smalltalk StCompiler SystemOrganizer"

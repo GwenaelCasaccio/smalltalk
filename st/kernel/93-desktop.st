@@ -553,6 +553,8 @@ View subclass: Desktop [
   "actions du bureau (cible : le bureau) et keymap partagée #desktop (~/.st/keys.st peut la
    changer : (Keymap shared: #desktop) bind: 'Alt-Q' to: #quit)"
   Actions := nil.
+  "variables partagées par tous les domaines (étape 6) : le bureau (un seul, dans l'hôte)"
+  Desktop class >> sharedVariables [ ^#(#Actions #Current #HoverDelay #InputLog #LastStats #MaxBatchMicros #Tools #UnresponsiveMicros #WakeCapability) ]
   Desktop class >> actions [ Actions isNil ifTrue: [Actions := self defaultActions]. ^Actions ]
   Desktop class >> defaultActions [
     | a |

@@ -48,6 +48,8 @@ Object subclass: Vat [
   LastCheckMs := nil.
   MemoryCheckShare := 10.
   MemoryCheckMs := 500.
+  "variables partagées par tous les domaines (étape 6) : les vats de l'hôte et leur surveillance"
+  Vat class >> sharedVariables [ ^#(#Local #Watched #WatchProcess #LastCheckMs #MemoryCheckMs #MemoryCheckShare #RemoteRefClass) ]
   Vat class >> remoteRefClass: aClass [ RemoteRefClass := aClass ]
   "le vat de cette VM (son processus des tours est lancé tout de suite : il appartient à l'hôte)"
   Vat class >> local [ Local isNil ifTrue: [Local := self new. Local startProcess]. ^Local ]

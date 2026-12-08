@@ -45,6 +45,8 @@ Object subclass: VmWorld [
   LispMark := 0.
   LispQuotaInChild := 0.
   Template := nil.
+  "variables partagées par tous les domaines (étape 6) : le lien avec le conteneur parent et le modèle des conteneurs"
+  VmWorld class >> sharedVariables [ ^#(#Template #ParentLink #LispMark #LispQuotaInChild) ]
 
   VmWorld class >> new [ ^self spawn: '' ]
   VmWorld class >> native [ ^self spawn: 'native' ]

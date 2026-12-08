@@ -17,11 +17,12 @@ Object subclass: KernelUnit [
   KernelUnit class >> all [ ^World kernelFileNames asArray collect: [:f | self named: f] ]
   "chaque unité à son tour (une seule à la fois en mémoire : textes et éléments sont gros)"
   KernelUnit class >> allDo: aBlock [ World kernelFileNames do: [:f | aBlock value: (self named: f)] ]
-  setName: aString [ name := aString. source := World kernelSource: aString ]
+  setName: aString [ name := aString ]
   name [ ^name ]
-  source [ ^source ]
+  "le texte, lu au premier besoin (les 143 textes ensemble pèsent plusieurs Mo)"
+  source [ ^source ifNil: [source := World kernelSource: name] ]
   "éléments de premier niveau (ModelEnvironment primParse:, sans rien exécuter)"
-  items [ ^items ifNil: [items := ModelEnvironment primParse: source] ]
+  items [ ^items ifNil: [items := ModelEnvironment primParse: self source] ]
   "textes qui n'ont pas pu être compilés pendant le calcul des noms libres"
   problems [ ^problems isNil ifTrue: [#()] ifFalse: [problems asArray] ]
   isClassItem: it [ ^(it at: 1) ~~ #eval and: [(it at: 1) ~~ #doit] ]
@@ -33,6 +34,7 @@ Object subclass: KernelUnit [
   declaredRequires [
     | key i j |
     key := '"requires:'.
+    self source.
     i := self lastIndexOf: key.
     i = 0 ifTrue: [^nil].
     j := i + key size.

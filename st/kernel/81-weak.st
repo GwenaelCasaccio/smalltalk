@@ -31,6 +31,8 @@ Object subclass: WeakRegistry [
   Default := nil.
   FinalProc := nil.
   FinalSem := nil.
+  "variables partagées par tous les domaines (étape 6) : le registre et le processus de finalisation du système"
+  WeakRegistry class >> sharedVariables [ ^#(#Default #FinalProc #FinalSem) ]
   "créé une seule fois : le processus de finalisation le demande aussi (sans masquer, deux registres
    pouvaient naître en même temps, et une inscription allait dans celui qui était perdu)"
   WeakRegistry class >> default [

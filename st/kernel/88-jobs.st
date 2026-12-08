@@ -21,6 +21,8 @@ Object subclass: Job [
   "attentes ciblées (sockets) : clé ('s12') -> objets qui attendent ; réveillés seulement quand
    la VM dit que cette socket a eu un événement (op 85), ou quand tout peut avoir changé"
   Keyed := Dictionary new.
+  "variables partagées par tous les domaines (étape 6) : la table des programmes externes lancés"
+  Job class >> sharedVariables [ ^#(#Table #Keyed #Lock #Waiters #EchoBytes #EchoLines) ]
 
   "lance argv ; options : 'merge' (stderr fusionné dans stdout) ou '' ; l'entrée reste ouverte"
   Job class >> launch: argv options: opts [
