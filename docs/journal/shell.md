@@ -2,6 +2,12 @@
 
 Journal des travaux (historique, détails, mesures), tiré de l'ancien `AGENTS.md` ; les règles à garder en tête sont dans [`AGENTS.md`](../../AGENTS.md). Index : [README.md](README.md).
 
+- **Commandes externes `!…!` (décembre 2026)** : `!git status!`, `!cp @{src} @{dest}/x!` au shell
+  seulement (REPL et shell du bureau), réécrits avant la compilation par `ShellSyntax expand:`
+  (grammaire PEG `ShellLineGrammar`, mots par `CommandWords`, lancement par `ExternalCommand`,
+  échec `CommandFailed` qui arrête la ligne) ; coloration, complétion des programmes du PATH et des
+  chemins, aide ; cible `shell` du fuzzer. Plan et détails des étapes :
+  [commandes.md](commandes.md) ; guide : [`docs/shell.md`](../shell.md).
 - **Sortie des programmes au fil de l'eau dans le REPL (décembre 2026)** : `run line:` /
   `run command:` capturaient toute la sortie dans le REPL (`st -i`) et ne montraient rien avant la
   fin : `run line: 'tail -f app.log'` n'affichait jamais rien, et Ctrl-C perdait ce qui avait été

@@ -245,7 +245,7 @@ Object subclass: LineEditor [
         b := self charOffset: first + avail.
         shown := line copyFrom: a + 1 to: b.
         col := promptWidth + curCol - first].
-    Transcript show: (Highlighter highlight: shown); show: Ansi clearToEnd; show: (Ansi column: col + 1).
+    Transcript show: (ShellSyntax highlight: shown); show: Ansi clearToEnd; show: (Ansi column: col + 1).
     Terminal flush
   ]
 ]
@@ -258,6 +258,8 @@ Object subclass: Shell [
   Started := false.
   Pending := nil.
   Quiet := false.
+  "ligne tapée de la dernière entrée (avant la réécriture des commandes !…!), nil après :load"
+  Typed := nil.
   Shell class >> editor [
     Editor isNil ifTrue: [Editor := LineEditor new].
     ^Editor
@@ -293,22 +295,9 @@ Object subclass: Shell [
     Transcript show: (Ansi bold: 'Smalltalk'); show: ' - :help pour l''aide, Ctrl-D ou :quit pour quitter'; nl
   ]
 
-  "vrai si text laisse un crochet, une parenthèse, une accolade, une chaîne ou un commentaire ouvert"
-  Shell class >> isIncomplete: text [
-    | depth i n b mode |
-    depth := 0. i := 1. n := text size. mode := 0.
-    [i <= n] whileTrue: [
-      b := (text at: i) value.
-      mode = 1 ifTrue: [b = 39 ifTrue: [mode := 0]] ifFalse: [
-      mode = 2 ifTrue: [b = 34 ifTrue: [mode := 0]] ifFalse: [
-        b = 39 ifTrue: [mode := 1].
-        b = 34 ifTrue: [mode := 2].
-        b = 36 ifTrue: [i := i + 1].
-        (b = 91 or: [b = 40 or: [b = 123]]) ifTrue: [depth := depth + 1].
-        (b = 93 or: [b = 41 or: [b = 125]]) ifTrue: [depth := depth - 1]]].
-      i := i + 1].
-    ^depth > 0 or: [mode ~= 0]
-  ]
+  "vrai si text laisse un crochet, une parenthèse, une accolade, une chaîne, un commentaire, une
+   commande !…! ou une interpolation @{…} ouverts"
+  Shell class >> isIncomplete: text [ ^ShellSyntax isIncomplete: text ]
 
   "texte sans espaces de tête/queue"
   Shell class >> trim: s [
@@ -324,7 +313,7 @@ Object subclass: Shell [
     | text r done result ed first |
     ed := self editor.
     Started ifFalse: [Started := true. self startup].
-    Pending notNil ifTrue: [r := Pending. Pending := nil. ^r].
+    Pending notNil ifTrue: [r := Pending. Pending := nil. Typed := nil. ^r].
     Job reportFinished.
     self reportBlocks.
     text := ''. done := false. result := nil.
@@ -343,11 +332,27 @@ Object subclass: Shell [
                 (text at: 1) value = 58
                   ifTrue: [
                     (self command: (self trim: text)) ifTrue: [done := true].
-                    Pending notNil ifTrue: [result := Pending. Pending := nil. done := true].
+                    Pending notNil ifTrue: [result := Pending. Pending := nil. Typed := nil. done := true].
                     text := '']
-                  ifFalse: [result := text. done := true]]]]].
+                  ifFalse: [
+                    result := self expandTyped: text.
+                    result isNil ifTrue: [text := ''] ifFalse: [done := true]]]]]].
     ^result
   ]
+
+  "texte à évaluer pour la ligne tapée : commandes !…! réécrites (ShellSyntax) ; nil (erreur
+   affichée) si une commande n'est pas fermée. La sortie des programmes lancés est montrée au fur et à
+   mesure (#shellEcho, voir ExternalCommand>>echoing)"
+  Shell class >> expandTyped: text [
+    Typed := text.
+    Processor activeProcess environment at: #shellEcho put: true.
+    ^[ShellSyntax expand: text] on: ShellSyntaxError do: [:e |
+      Typed := nil.
+      Transcript show: (Ansi red: e messageText); nl.
+      Terminal flush.
+      nil]
+  ]
+  Shell class >> typed [ ^Typed ]
 
   "commandes ':xxx' ; renvoie vrai pour quitter"
   Shell class >> command: cmd [
@@ -358,7 +363,7 @@ Object subclass: Shell [
     cmd = ':keys' ifTrue: [self keyTester. ^false].
     cmd = ':gui' ifTrue: [Desktop open. ^false].
     cmd = ':history' ifTrue: [
-      self editor history doWithIndex: [:h :i | Transcript show: (Ansi gray: i printString, ' '); show: (Highlighter highlight: h); nl].
+      self editor history doWithIndex: [:h :i | Transcript show: (Ansi gray: i printString, ' '); show: (ShellSyntax highlight: h); nl].
       ^false].
     Transcript show: (Ansi red: 'commande inconnue : ', cmd); nl.
     ^false
@@ -443,6 +448,9 @@ Object subclass: Shell [
       '  ↑ ↓ / Ctrl-P Ctrl-N historique · PageUp/PageDown premier/dernier · Ctrl-R recherche'
       '  Tab complète noms, messages et chemins · [ ( { ou '' non fermés : saisie sur plusieurs lignes'
       'Commandes : :help :quit :clear :history :keys :gui (bureau plein écran) :load fichier.st'
+      'Programmes : !git status! lance le programme (sans shell, motifs * ? [ ] et ~ développés) ;'
+      '  @{expr} passe des valeurs Smalltalk (!cp @{src} @{dest}/x!) · \! \@ \\ échappent · un statut non nul'
+      '  arrête la ligne (succeeded, result, ifFailed: : sans erreur) · !vim f! tty · !tail -f x! stream ==> first: 5'
       'Pipes : valeur ==> message ==> message (ex. cat file: ''app.log'' ==> grep: ''error'' ==> count) ;'
       '  étapes : grep: grepFixed: where: each: sortBy: first: last: count text exec: writeTo: appendTo:'
       '    head: tail: wc sortLines (sortLines: #(#reverse #numeric #ignoreCase #unique))'
@@ -491,7 +499,7 @@ Object subclass: Shell [
   "le bloc du résultat de la ligne _in (évaluée au premier plan)"
   Shell class >> recordResult: v [
     | b |
-    b := ShellBlock line: (Smalltalk at: '_in' ifAbsent: ['']) cwd: Fs cwdOrNil prompt: 'st> '.
+    b := ShellBlock line: (Typed ifNil: [Smalltalk at: '_in' ifAbsent: ['']]) cwd: Fs cwdOrNil prompt: 'st> '.
     b finishWith: v.
     ^b
   ]
@@ -537,7 +545,8 @@ Object subclass: Shell [
   "ligne finie par & : évaluée dans un processus à part ; le prompt revient tout de suite"
   Shell class >> runInBackground: aLine [
     | src b |
-    src := aLine trimSeparators.
+    "la ligne tapée : le bloc la réécrit lui-même (ToolEval evaluateShell:)"
+    src := (Typed ifNil: [aLine]) trimSeparators.
     src := (src copyFrom: 1 to: src size - 1) trimSeparators.
     b := ShellBlock line: src cwd: Fs cwdOrNil prompt: 'st> '.
     self background add: b.

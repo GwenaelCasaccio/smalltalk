@@ -827,6 +827,8 @@ Command subclass: Run [
   run stream: line                          start a program as a streaming pipe source
   run split: line                           the words of a line
   run which: name                           path of a program found in PATH (nil if none)
+  !prog a b!                                (shell only) run prog, *, ? and ~ expanded, @{expr} for values;
+                                            a non-zero status stops the line (see :help)
   Results: output status succeeded check lines (check fails when the status is not 0)' ]
   value [ ^self helpText ]
   command: c args: list [ ^self command: c args: list stdin: '' ]

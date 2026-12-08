@@ -19,6 +19,7 @@ Historique des plans, détails de mise en œuvre et mesures, rangés par thème.
 | [domaines.md](domaines.md) | Plan des domaines, unités et bords (une notion pour conteneurs, vats, membranes, composites, modules) |
 | [tests-framework.md](tests-framework.md) | Framework de tests Smalltalk (SUnit fluent, mocks, Gherkin) |
 | [shell.md](shell.md) | Shell : REPL, programmes, fichiers, pipes, blocs, complétion, corbeille |
+| [commandes.md](commandes.md) | Plan des commandes externes `!…!` (interpolation `@{…}`, grammaire des mots) |
 | [bureau.md](bureau.md) | Bureau : écran, widgets, applications, compositeur, éditeur, outils |
 | [code.md](code.md) | Outils du code : miroirs, modèles, différences, bootstrap, déploiement, catégories, changesets |
 | [conteneurs.md](conteneurs.md) | Conteneurs : mondes, VM enfants, ordonnancement, priorités, modèles, outil |

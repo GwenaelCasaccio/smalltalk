@@ -715,3 +715,74 @@ fn repl_lines_ending_with_ampersand_run_in_the_background() {
     let out = shell_timed(now, vec![(3_000_000, later)], |_| {});
     assert!(out.contains("[1] ■") && out.contains("Interrompu"), "{out:?}");
 }
+
+#[test]
+fn repl_runs_external_commands() {
+    // !…! lance le programme (sortie au fil de l'eau, pas répétée) ; @{…} passe des valeurs ; un
+    // échec arrête la ligne ; le bloc garde la ligne tapée
+    let out = home_session(
+        home_fs(&[]),
+        typed("!echo un   deux!\nx := 'a b'\n!echo @{x}!. 7\n!false!. 8\nout\n"),
+    );
+    assert!(out.contains("!echo un   deux!\nun deux\n"), "{out:?}");
+    assert!(!out.contains("=> un deux"), "{out:?}");
+    assert!(out.contains("a b\n=> 7"), "{out:?}");
+    assert!(out.contains("false : statut 1") && !out.contains("=> 8"), "{out:?}");
+    // la liste des blocs montre les lignes tapées, pas leur réécriture
+    assert!(out.contains("!echo @{x}!. 7"), "{out:?}");
+    assert!(!out.contains("ExternalCommand parts:"), "{out:?}");
+    // résultat réutilisable : la sortie, sans la relancer
+    let out = home_session(home_fs(&[]), typed("!echo a! output size\n!echo b! ==> count\n"));
+    assert!(out.contains("=> 2\n") && out.contains("=> 1\n"), "{out:?}");
+}
+
+#[test]
+fn repl_external_commands_continue_until_closed() {
+    // un ! non fermé passe en saisie sur plusieurs lignes ; une apostrophe du shell ne fait pas
+    // attendre la suite (elle n'est pas fermée : erreur au lancement) ; @{…} pour une apostrophe
+    let out = home_session(home_fs(&[]), typed("!echo a\nb!\n!echo it's!\n!echo @{'it''s'}!\n"));
+    assert!(out.contains("a b\n"), "{out:?}");
+    assert!(out.contains("apostrophe non fermée dans la commande"), "{out:?}");
+    assert!(out.contains("it's\n"), "{out:?}");
+}
+
+#[test]
+fn repl_external_commands_run_in_the_background() {
+    let now = typed("!echo fond! &\n");
+    let mut later = typed("1 + 1\n");
+    later.push(ctrl('d'));
+    let out = shell_timed(now, vec![(3_000_000, later)], |_| {});
+    assert!(out.contains("[1] en arrière-plan : !echo fond!"), "{out:?}");
+    assert!(out.contains("fond"), "{out:?}");
+    assert!(out.contains("=> 2"), "{out:?}");
+}
+
+#[test]
+fn ctrl_c_interrupts_an_external_command() {
+    // sleep (MemFs) ne finit qu'à son arrêt : Ctrl-C l'arrête et rend le prompt ; la ligne s'arrête
+    let mut keys = typed("!sleep 100!. 5\n");
+    keys.push(ctrl('c'));
+    keys.extend(typed("6 * 7\n"));
+    let out = home_session(home_fs(&[]), keys);
+    assert!(out.contains("^C Interrupted"), "{out:?}");
+    assert!(!out.contains("=> 5"), "{out:?}");
+    assert!(out.contains("=> 42"), "{out:?}");
+}
+
+#[test]
+fn repl_colors_external_commands_and_completes_programs() {
+    // la commande en cyan pendant la saisie ; Tab complète un programme du PATH puis un chemin
+    let fs = home_fs(&[("/home/me/gitx", ""), ("/home/me/notes.txt", "")]);
+    let mut keys = typed("env at: 'PATH' put: '/home/me'\n!gi");
+    keys.push(KEY_TAB);
+    keys.extend(typed(" /home/me/no"));
+    keys.push(KEY_TAB);
+    keys.extend(typed("!\n"));
+    keys.push(ctrl('d'));
+    let raw = shell_with(keys, Some(fs));
+    assert!(raw.contains("\x1b[36m!gitx /home/me/notes.txt!"), "{raw:?}");
+    let out = strip_ansi(&raw);
+    assert!(out.contains("!gitx /home/me/notes.txt!"), "{out:?}");
+    // gitx est dans le PATH mais MemFs ne sait pas le lancer : erreur du système
+    assert!(out.contains("gitx: No such file or directory"), "{out:?}");
+}

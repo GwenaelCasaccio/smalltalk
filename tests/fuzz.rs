@@ -859,6 +859,58 @@ fn report(t: &Target, e: &Engine, found: &[(Finding, Vec<u8>)]) -> String {
     s
 }
 
+const SHELL: Target = Target {
+    name: "shell",
+    // ligne du shell (st/kernel/95-shellcmd.st) : la réécriture ne lève que ShellSyntaxError, et
+    // alors la ligne est incomplète ; une ligne sans commande repérée ressort identique, une ligne
+    // avec commande change ; réécrire deux fois ne change plus rien ; les positions repérées sont
+    // dans la ligne ; les mots d'une commande ne lèvent que ShellSyntaxError (apostrophe)
+    driver: r#"
+Object subclass: FzShellCheck [
+  FzShellCheck class >> check: in [
+    | t spans t2 |
+    t := [ShellSyntax expand: in] on: ShellSyntaxError do: [:e |
+      ^(ShellSyntax isIncomplete: in) ifTrue: [nil] ifFalse: ['erreur sans ligne incomplète : ' , e messageText]].
+    spans := ShellSyntax spansOf: in.
+    spans do: [:sp |
+      ((sp at: 2) >= 1 and: [(sp at: 3) <= in size and: [(sp at: 2) <= ((sp at: 3) + 1)]])
+        ifFalse: [^'position hors de la ligne : ' , sp printString]].
+    (spans isEmpty and: [t ~= in]) ifTrue: [^'ligne sans commande changée : ' , t].
+    ((spans anySatisfy: [:sp | (sp at: 1) == #command]) and: [t = in]) ifTrue: [^'commande non réécrite'].
+    t2 := [ShellSyntax expand: t] on: ShellSyntaxError do: [:e | ^'texte réécrit refusé : ' , e messageText].
+    t2 = t ifFalse: [^'réécriture non idempotente : ' , t2].
+    [(CommandWords wordsOf: {in}) do: [:w | w arguments do: [:a | a isString ifFalse: [^'argument : ' , a printString]]]]
+      on: ShellSyntaxError do: [:e | e return: nil].
+    ^nil
+  ]
+]
+Eval [
+  Fuzz seeds: #('!git status!' 'x := !ls -l @{a , ''b''}! size' '!echo \! \@{x} \\ ''a b''!' '!a @{ {1. "}!" $} ''!''} }! tty'
+    '''it''''s !'' , $! printString "!"' '!echo @{x' '!cat! stdin: ''x''; result' '!é @{!b!}!').
+  Fuzz run: [:in | FzShellCheck check: in]
+]
+"#,
+    lisp: &[],
+    dictionary: &[
+        b"!",
+        b"@{",
+        b"}",
+        b"{",
+        b"\\",
+        b"'",
+        b"\"",
+        b"$",
+        b" ",
+        b"\n",
+        b" tty",
+        b" stdin: ",
+        b" run",
+        b"''",
+    ],
+    max_len: 512,
+    budget: 400_000_000,
+};
+
 fn target_named(n: &str) -> &'static Target {
     match n {
         "wire" => &WIRE,
@@ -868,7 +920,8 @@ fn target_named(n: &str) -> &'static Target {
         "compiler" => &COMPILER,
         "outline" => &OUTLINE,
         "grammar" => &GRAMMAR,
-        _ => panic!("cible inconnue : {n} (wire dbcodec dblog parser compiler outline grammar)"),
+        "shell" => &SHELL,
+        _ => panic!("cible inconnue : {n} (wire dbcodec dblog parser compiler outline grammar shell)"),
     }
 }
 
@@ -926,6 +979,14 @@ fn outline_smoke() {
 fn grammar_smoke() {
     let (e, found) = campaign(&GRAMMAR, 1, 150, 900);
     let r = report(&GRAMMAR, &e, &found);
+    eprintln!("{r}");
+    assert!(found.is_empty(), "{r}");
+}
+
+#[test]
+fn shell_smoke() {
+    let (e, found) = campaign(&SHELL, 1, 300, 900);
+    let r = report(&SHELL, &e, &found);
     eprintln!("{r}");
     assert!(found.is_empty(), "{r}");
 }

@@ -21,6 +21,22 @@ TestCase subclass: ShellCompleteTest [
   ]
   tearDown [ rm forever: '/cpl' ]
 
+  "commandes !…! : programmes du PATH, puis chemins sans apostrophes ; Smalltalk dans @{…}"
+  testExternalCommands [
+    Fs mkdir: '/cpl/bin'.
+    Fs write: '/cpl/bin/gitx' with: ''. Fs write: '/cpl/bin/grepx' with: ''.
+    env at: 'PATH' put: '/cpl/bin:/nulle/part'.
+    (self expect: (self complete: '!gi')) to equal: '!gitx'.
+    (self expect: (self labels: '!g')) to equal: #('gitx' 'grepx').
+    (self expect: (self complete: 'x := 1. !gr')) to equal: 'x := 1. !grepx'.
+    (self expect: (self complete: '!ls /cpl/no')) to equal: '!ls /cpl/notes.txt'.
+    (self expect: (self complete: '!ls -l src/ma' in: '/cpl')) to equal: '!ls -l src/main.st'.
+    (self expect: (self complete: '!cat /cpl/l')) to equal: '!cat @{''/cpl/l''''an.txt''}'.
+    (self expect: (self complete: '!echo @{OrderedColl')) to equal: '!echo @{OrderedCollection'.
+    (self expect: (self complete: '!a @{1}! . !echo @{Dictionary ne')) to equal: '!a @{1}! . !echo @{Dictionary new'.
+    (self expect: (self complete: '!ls src/ @{x} /cpl/no')) to equal: '!ls src/ @{x} /cpl/notes.txt'.
+    (self expect: (self complete: '''!gi')) to beNil
+  ]
   testNames [
     (self expect: (self complete: 'OrderedColl')) to equal: 'OrderedCollection'.
     (self expect: (self complete: 'x := Ordered')) to equal: 'x := OrderedCollection'.

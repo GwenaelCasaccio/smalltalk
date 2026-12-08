@@ -9,6 +9,8 @@ Object subclass: Platform [
   name [ ^self subclassResponsibility ]
   isWeb [ ^false ]
   isNative [ ^false ]
+  "des programmes externes peuvent-ils être lancés (commandes !…! du shell) ?"
+  runsPrograms [ ^true ]
   "moyen du presse-papiers du système (voir SystemClipboard)"
   clipboardBackend [ ^self subclassResponsibility ]
   uiPreferencesPath [
@@ -32,6 +34,7 @@ Platform subclass: NativePlatform [
 Platform subclass: WebPlatform [
   name [ ^#web ]
   isWeb [ ^true ]
+  runsPrograms [ ^false ]
   clipboardBackend [ ^#osc52 ]
   uiPreferencesPath [ ^'/.st/ui-language' ]
 ]

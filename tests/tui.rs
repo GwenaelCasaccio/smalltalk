@@ -1939,3 +1939,20 @@ fn an_application_placed_in_a_vat() {
     assert!(s.contains("P(true true 'lu' )") && s.contains("Jlu"), "{s}");
     assert!(out.contains("VATDEAD true true"), "{out:?}");
 }
+
+#[test]
+fn the_desktop_shell_runs_external_commands() {
+    // !…! dans le shell du bureau : sortie dans le bloc, ligne tapée dans l'en-tête ; un échec
+    // arrête la ligne (✗, message du statut), sans débogueur
+    let mut now = tool('S');
+    now.extend(typed("!echo bonjour @{6 * 7}!\n!false!. 3\n"));
+    let (screen, _) = desktop(vec![now], 90, 18);
+    let s = show(&screen);
+    assert!(s.contains("[1] st:/> !echo bonjour @{6 * 7}!"), "{s}");
+    assert!(s.contains("bonjour 42"), "{s}");
+    assert!(!s.contains("Débogueur"), "{s}");
+    let failed = screen.iter().find(|l| l.contains("[2] st:/> !false!. 3")).expect(&s);
+    assert!(failed.contains("✗"), "{s}");
+    assert!(s.contains("Erreur : false : statut 1"), "{s}");
+    assert!(!s.contains("=> 3"), "{s}");
+}
