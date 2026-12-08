@@ -255,3 +255,7 @@ Application subclass: FileTextViewer [
   ]
 ]
 
+
+"unité du noyau : noms libres déclarés (82-units.st, vérifié par tests/sunit/kernelunits.st)"
+"requires: Application Array BarFrame Character Fs InputBar Key Object OrderedCollection Regex ShellBlock
+  ShellLine SplitView StatusBar String View"

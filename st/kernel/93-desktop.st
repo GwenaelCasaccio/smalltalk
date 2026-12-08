@@ -1614,3 +1614,9 @@ Alt-R : tourner la découpe (pavage)   clic droit : menu contextuel'
 ]
 
 Eval [ Desktop initWakeCapability ]
+
+"unité du noyau : noms libres déclarés (82-units.st, vérifié par tests/sunit/kernelunits.st)"
+"requires: ActionSet Ansi Application Array Attr BlockClosure Canvas Capability Character Delay Error I18n
+  IdentitySet Key KeyChord KeyDispatcher KeyLayer Keymap LineInput MouseEvent Object OrderedCollection
+  PopupMenu Process Processor Rect Screen Semaphore SharedQueue Smalltalk String Terminal TextView Transcript
+  UserInterrupt Utf8 View WriteStream"

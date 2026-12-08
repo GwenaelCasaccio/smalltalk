@@ -528,3 +528,7 @@ Object subclass: DataDecoder [
     ^o
   ]
 ]
+
+"unité du noyau : noms libres déclarés (82-units.st, vérifié par tests/sunit/kernelunits.st)"
+"requires: Array ClassShape Collection Dictionary Error IdentityDictionary MigrationError Object ObjectMirror
+  OrderedCollection Set ShapeMigrator SmallInteger String Symbol WriteStream"

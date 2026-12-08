@@ -357,3 +357,8 @@ Object subclass: TranscriptCapture [
   ]
   nextPut: aCharacter [ ^self nextPutAll: (String with: aCharacter) ]
 ]
+
+"unité du noyau : noms libres déclarés (82-units.st, vérifié par tests/sunit/kernelunits.st)"
+"requires: Array Association Behavior CompiledMethod Error InvalidMethod Metaclass Object OrderedCollection
+  Processor Smalltalk StCompiler String StructureMirror Symbol SystemDictionary TextCollector Transcript
+  VatSymbols WriteStream"

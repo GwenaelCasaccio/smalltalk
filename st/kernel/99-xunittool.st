@@ -375,3 +375,9 @@ Browser extend [
 ]
 
 Eval [ Application register: TestRunnerTool ]
+
+"unité du noyau : noms libres déclarés (82-units.st, vérifié par tests/sunit/kernelunits.st)"
+"requires: Application Array Behavior Block Browser BrowserLocation Character CodeChanges Constraint Debugger
+  Desktop Dictionary Error FeatureRunner Fs Horizontal Input Label Object OrderedCollection ProgressBar
+  ScenarioTest String TestCase TestResult TestRunner TestSuite TextEditor TextView ToolJob Tree UserInterrupt
+  Vertical WriteStream"

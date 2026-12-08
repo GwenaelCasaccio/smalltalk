@@ -439,3 +439,8 @@ Command subclass: ExternalCommand [
   ]
   printOn: aStream [ aStream nextPut: $!; nextPutAll: self commandText; nextPut: $! ]
 ]
+
+"unité du noyau : noms libres déclarés (82-units.st, vérifié par tests/sunit/kernelunits.st)"
+"requires: Ansi Array ByteArray Character Collection Command Dictionary Error FileEntry FileError Fs Glob
+  Grammar Highlighter Job Object OrderedCollection PipeStage Platform Processor Run RunError String
+  WriteStream"

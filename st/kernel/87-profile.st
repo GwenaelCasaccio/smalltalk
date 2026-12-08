@@ -636,3 +636,7 @@ Object subclass: Profiler [
     ^r
   ]
 ]
+
+"unité du noyau : noms libres déclarés (82-units.st, vérifié par tests/sunit/kernelunits.st)"
+"requires: Array BlockClosure Character CompiledMethod Dictionary Fs IdentityDictionary IdentitySet Object
+  OrderedCollection Processor String UndefinedObject WriteStream"

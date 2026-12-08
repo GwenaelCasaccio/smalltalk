@@ -386,3 +386,6 @@ TextBuffer subclass: PieceTable [
     ^Array with: row with: p - (self offsetOfLine: row)
   ]
 ]
+
+"unité du noyau : noms libres déclarés (82-units.st, vérifié par tests/sunit/kernelunits.st)"
+"requires: Array Character Error FileText Fs Object OrderedCollection String TextBuffer WriteStream"

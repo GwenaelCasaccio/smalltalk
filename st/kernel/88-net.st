@@ -224,3 +224,6 @@ Object subclass: Crypto [
     ^d = 0
   ]
 ]
+
+"unité du noyau : noms libres déclarés (82-units.st, vérifié par tests/sunit/kernelunits.st)"
+"requires: Character Delay Error Fs Job Object Semaphore String"

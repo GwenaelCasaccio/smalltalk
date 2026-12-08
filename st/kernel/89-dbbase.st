@@ -1003,3 +1003,8 @@ Object subclass: DbSession [
 ]
 
 Eval [ DbSession initCapability ]
+
+"unité du noyau : noms libres déclarés (82-units.st, vérifié par tests/sunit/kernelunits.st)"
+"requires: Array Capability Character DbClassInfo DbCodec DbError DbFrame DbLog DbLogRecord DbOidTable
+  DbReader DbSchema DbWriter Dictionary Error FileError Fs IdentityDictionary IdentitySet Object
+  OrderedCollection Process Processor Semaphore Set Smalltalk String"

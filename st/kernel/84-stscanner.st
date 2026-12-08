@@ -303,3 +303,6 @@ String extend [
     ^(self copyFrom: i to: j) asSymbol
   ]
 ]
+
+"unité du noyau : noms libres déclarés (82-units.st, vérifié par tests/sunit/kernelunits.st)"
+"requires: Array ByteArray Float Object OrderedCollection SmallInteger String"

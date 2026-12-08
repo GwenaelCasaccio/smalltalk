@@ -285,3 +285,7 @@ Application subclass: EvalHistoryTool [
 ]
 
 Application register: EvalHistoryTool.
+
+"unité du noyau : noms libres déclarés (82-units.st, vérifié par tests/sunit/kernelunits.st)"
+"requires: Application Array Block Character Constraint DataColumn DataTable Dictionary Error EvalHistory
+  EvalSession EvalText Input Key StatusBar String TextView Vertical Workspace WriteStream"

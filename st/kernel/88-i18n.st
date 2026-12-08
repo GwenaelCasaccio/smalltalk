@@ -96,3 +96,6 @@ Eval [
   I18n register: #'ui.items.one' english: '{count} item' french: '{count} élément'.
   I18n register: #'ui.items.other' english: '{count} items' french: '{count} éléments'
 ]
+
+"unité du noyau : noms libres déclarés (82-units.st, vérifié par tests/sunit/kernelunits.st)"
+"requires: Array Dictionary Error Fs Object Platform Set String WriteStream"

@@ -958,3 +958,9 @@ Eval [
   Smalltalk at: 'chat' put: Chat new.
   Application register: ChatTool
 ]
+
+"unité du noyau : noms libres déclarés (82-units.st, vérifié par tests/sunit/kernelunits.st)"
+"requires: Application Array Attr BarFrame Character ChatClient ChatProtocol Command Date Desktop Dictionary
+  Error Fs IdentityDictionary Key Label Mkdir NavList Object OrderedCollection RunError SMention Semaphore
+  SequenceableCollection Set ShellSilent Smalltalk SplitView StatusBar String TextView Utf8 View Wire
+  WriteStream"

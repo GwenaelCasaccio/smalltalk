@@ -967,3 +967,9 @@ Object subclass: VatView [
     aStream nextPut: $)
   ]
 ]
+
+"unité du noyau : noms libres déclarés (82-units.st, vérifié par tests/sunit/kernelunits.st)"
+"requires: Array Association Behavior BoxedFloat64 ByteArray Character Compiler Delay Dictionary Error
+  Exception False Fraction IdentityDictionary IdentitySet LargeNegativeInteger LargePositiveInteger LinkError
+  NonBooleanReceiver Object OrderedCollection Process Processor Semaphore SharedQueue SmallFloat64
+  SmallInteger Smalltalk StCompiler String Symbol Transcript True UndefinedObject VatSymbols WriteStream"

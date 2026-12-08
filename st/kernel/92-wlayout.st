@@ -408,3 +408,6 @@ View subclass: Block [
     child isNil ifFalse: [child drawOn: (c sub: child bounds)]
   ]
 ]
+
+"unité du noyau : noms libres déclarés (82-units.st, vérifié par tests/sunit/kernelunits.st)"
+"requires: Array Attr Dictionary IdentityDictionary Key Object OrderedCollection Rect Theme View"

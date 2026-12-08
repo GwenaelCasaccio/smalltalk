@@ -360,3 +360,9 @@ Object subclass: ChatClient [
   ]
   printOn: aStream [ aStream nextPutAll: 'ChatClient('; nextPutAll: nick; nextPut: $@; nextPutAll: self address; space; print: state; nextPut: $) ]
 ]
+
+"unité du noyau : noms libres déclarés (82-units.st, vérifié par tests/sunit/kernelunits.st)"
+"requires: Array CDelete CEdit CHistory CJoin CLeave CList CLogin CPassword CPost CReact CTopic ChatError
+  ChatProtocol Delay Dictionary Error Fs Mkdir Object OrderedCollection SChannel SChannels SDeleted SEdited
+  SError SHistory SLeft SMention SMessage SOk SPresence SReactions SRefused SWelcome Set SmallInteger Socket
+  SortedCollection String WriteStream"

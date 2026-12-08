@@ -474,3 +474,7 @@ OutlineCommand extend [
   outline export: path as: #markdown           export (text: #text #markdown #html #org)
   outline export: path as: #html to: target    export to a file' ]
 ]
+
+"unité du noyau : noms libres déclarés (82-units.st, vérifié par tests/sunit/kernelunits.st)"
+"requires: Character Date Dictionary Error Fs Outline OutlineCommand OutlineError OutlineTool OutlineVisitor
+  Set String Utf8 WriteStream"

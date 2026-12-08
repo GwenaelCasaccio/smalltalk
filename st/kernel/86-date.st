@@ -158,3 +158,6 @@ Magnitude subclass: Date [
   printOn: aStream [ <args: #('Stream')> aStream nextPutAll: self isoString ]
   displayString [ <returns: 'String'> ^self isoString ]
 ]
+
+"unité du noyau : noms libres déclarés (82-units.st, vérifié par tests/sunit/kernelunits.st)"
+"requires: Array Fs Magnitude OrderedCollection String WriteStream"

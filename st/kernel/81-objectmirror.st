@@ -85,3 +85,6 @@ ObjectMirror subclass: LiveObjectMirror [
   indexedAt: i put: aValue [ self checkWritable. ^reflectee basicAt: i put: aValue ]
   printOn: aStream [ aStream nextPutAll: 'a mirror on '; print: reflectee ]
 ]
+
+"unité du noyau : noms libres déclarés (82-units.st, vérifié par tests/sunit/kernelunits.st)"
+"requires: Behavior Error IndexOutOfRange ModificationForbidden NotFound Object"

@@ -32,3 +32,6 @@ Object subclass: AtomicValue [
   ]
   printOn: aStream [ <args: #('Stream')> aStream nextPutAll: 'an AtomicValue('; print: value; nextPut: $) ]
 ]
+
+"unité du noyau : noms libres déclarés (82-units.st, vérifié par tests/sunit/kernelunits.st)"
+"requires: Object"

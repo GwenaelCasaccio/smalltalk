@@ -2003,3 +2003,7 @@ View subclass: PopupMenu [
     ^true
   ]
 ]
+
+"unité du noyau : noms libres déclarés (82-units.st, vérifié par tests/sunit/kernelunits.st)"
+"requires: Array Attr Canvas Character Delay Dictionary Error Highlighter I18n Key LineBuffer MouseEvent
+  Object OrderedCollection Rect String SystemClipboard Utf8 Window WriteStream"

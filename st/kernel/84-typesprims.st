@@ -186,3 +186,6 @@ TypeDeclarations subclass: PrimitiveTypes [
       'primCommand: Integer text: String -> String | nil' 'primClose: Integer -> Boolean')
   ]
 ]
+
+"unité du noyau : noms libres déclarés (82-units.st, vérifié par tests/sunit/kernelunits.st)"
+"requires: TypeDeclarations"

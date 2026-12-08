@@ -314,3 +314,7 @@ LispEnvironment extend [
   debugIn: aDesktop file: aPath [ ^LispDebugger openIn: aDesktop on: (self debugFile: aPath) title: 'Débogueur Lisp : ' , aPath ]
   debugIn: aDesktop remote: aPath [ ^LispDebugger openIn: aDesktop on: (self debugRemote: aPath) title: 'Débogueur Lisp (processus) : ' , aPath ]
 ]
+
+"unité du noyau : noms libres déclarés (82-units.st, vérifié par tests/sunit/kernelunits.st)"
+"requires: Application Array Character Error Fs Job LispEnvironment LispError LispExecutable ListView Object
+  OrderedCollection ResultViewer Smalltalk SplitView String TextView View"

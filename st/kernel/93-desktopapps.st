@@ -1017,3 +1017,9 @@ Desktop extend [
       y := y - 3]
   ]
 ]
+
+"unité du noyau : noms libres déclarés (82-units.st, vérifié par tests/sunit/kernelunits.st)"
+"requires: Action ActionSet Array Attr Behavior Capability CapabilityError CodeNavigation Delay Desktop Error
+  FileAccess Fs I18n IdentityDictionary Key KeyChord Keymap Label LineInput ListView Object OrderedCollection
+  Processor Rect Semaphore SharedQueue Smalltalk SplitView String Theme UserInterrupt Utf8 Vat View
+  WriteStream"

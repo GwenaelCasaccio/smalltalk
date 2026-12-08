@@ -433,3 +433,6 @@ Object subclass: GhPickler [
     ^r
   ]
 ]
+
+"unité du noyau : noms libres déclarés (82-units.st, vérifié par tests/sunit/kernelunits.st)"
+"requires: Character Dictionary Error Grammar Object OrderedCollection String WriteStream"

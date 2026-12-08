@@ -181,3 +181,7 @@ Eval [
   Smalltalk at: 'tail' put: Tail new.
   Smalltalk at: 'sort' put: Sort new
 ]
+
+"unité du noyau : noms libres déclarés (82-units.st, vérifié par tests/sunit/kernelunits.st)"
+"requires: Array Cat Collection Command FileText Ls Number Object OrderedCollection Pipe RunError Set
+  Smalltalk String"

@@ -651,3 +651,9 @@ Object subclass: StParser [
     ^c
   ]
 ]
+
+"unité du noyau : noms libres déclarés (82-units.st, vérifié par tests/sunit/kernelunits.st)"
+"requires: Array Character Error Object OrderedCollection Primitive StAssignmentNode StBlockNode StBraceNode
+  StCascadeNode StClassNode StClassVariableNode StDoItNode StEvalNode StInstanceVariablesNode StLispDumper
+  StLiteralArrayNode StLiteralValueNode StMessageNode StMethodNode StPragmaNode StProgramNode StReturnNode
+  StScanner StSequenceNode StVariableNode String WriteStream"

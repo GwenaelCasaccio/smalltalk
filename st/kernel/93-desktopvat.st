@@ -149,3 +149,7 @@ Application subclass: GrantsTool [
 ]
 
 "(inscrite dans le menu des applications après les vats légers : 99-vattool.st)"
+
+"unité du noyau : noms libres déclarés (82-units.st, vérifié par tests/sunit/kernelunits.st)"
+"requires: Application Array CapabilityError Desktop ListView Object OrderedCollection Processor TextEditor
+  Vat VatError VatModule VatView"

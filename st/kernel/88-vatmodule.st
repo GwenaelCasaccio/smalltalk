@@ -377,3 +377,8 @@ VatView extend [
   "les liaisons, complétées par les classes d'un module instancié (Vat>>instantiate:)"
   extendBindings: anArray [ bindings := anArray ]
 ]
+
+"unité du noyau : noms libres déclarés (82-units.st, vérifié par tests/sunit/kernelunits.st)"
+"requires: Array Association Behavior BrokenPromise CompileError CompiledMethod Compiler Error
+  IdentityDictionary IdentitySet LinkError Metaclass ModelEnvironment Object OrderedCollection Processor
+  Smalltalk StructureMirror Symbol Vat VatError VatView"

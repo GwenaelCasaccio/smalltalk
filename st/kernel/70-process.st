@@ -159,3 +159,6 @@ Eval [
   "pas de tranches de temps dans un conteneur (primitive refusée : il tourne par budget)"
   Smalltalk isInContainer ifFalse: [Processor timeSlice: Processor defaultTimeSlice]
 ]
+
+"unité du noyau : noms libres déclarés (82-units.st, vérifié par tests/sunit/kernelunits.st)"
+"requires: BlockClosure Dictionary Object OrderedCollection Processor Smalltalk SystemDictionary"

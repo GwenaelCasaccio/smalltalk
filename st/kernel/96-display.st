@@ -132,3 +132,6 @@ Collection extend [
     ^s contents
   ]
 ]
+
+"unité du noyau : noms libres déclarés (82-units.st, vérifié par tests/sunit/kernelunits.st)"
+"requires: Ansi Array Character Collection FileEntry Highlighter Integer Object String WriteStream"

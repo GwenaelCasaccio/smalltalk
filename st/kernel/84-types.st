@@ -378,3 +378,6 @@ String extend [
   "le type écrit dans la chaîne (TypeSyntaxError s'il est invalide)"
   asType [ ^TypeParser parse: self ]
 ]
+
+"unité du noyau : noms libres déclarés (82-units.st, vérifié par tests/sunit/kernelunits.st)"
+"requires: Array Error Grammar GrammarError Object OrderedCollection Set String WriteStream"

@@ -347,3 +347,7 @@ FileList extend [
   shellString [ ^self isEmpty ifTrue: [self emptyShellText] ifFalse: [super shellString] ]
   shellLines [ ^self isEmpty ifTrue: [Array with: (ShellLine text: self emptyShellText)] ifFalse: [super shellLines] ]
 ]
+
+"unité du noyau : noms libres déclarés (82-units.st, vérifié par tests/sunit/kernelunits.st)"
+"requires: Array Attr ByteArray Character Collection Command Dictionary Error FileEntry FileList Fs GrepMatch
+  Job Object OrderedCollection ProcessResult RunError Smalltalk String Symbol ToolEval WriteStream"

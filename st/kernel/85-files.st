@@ -1106,3 +1106,7 @@ Object subclass: FileAccess [
     self isRevoked ifTrue: [aStream nextPutAll: ' (revoked)']
   ]
 ]
+
+"unité du noyau : noms libres déclarés (82-units.st, vérifié par tests/sunit/kernelunits.st)"
+"requires: Ansi Array Capability CapabilityError Character Delay Dictionary Error FileText Glob Integer Job
+  Object OrderedCollection PipeStage Processor Set Smalltalk String WriteStream"

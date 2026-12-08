@@ -747,3 +747,8 @@ Behavior extend [
   compositeDefinitionString [ ^nil ]
   compositeFileOutString [ ^nil ]
 ]
+
+"unité du noyau : noms libres déclarés (82-units.st, vérifié par tests/sunit/kernelunits.st)"
+"requires: Array Behavior CompiledMethod Dictionary Error IdentityDictionary Object OrderedCollection Set
+  Smalltalk StClassNode StClassVariableNode StCompiler StInstanceVariablesNode StParseError StParser String
+  StructureMirror WriteStream"

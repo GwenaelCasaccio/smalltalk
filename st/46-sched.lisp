@@ -312,10 +312,18 @@
           (set! st-irq-pending (| st-irq-pending (<< 1 n)))
           (begin (set! st-slice-due 0) (sched-timeslice!)))))
 
+; masqué (handler d'interruption, withoutInterrupts:) : pas de bascule, notée pour le démasquage
+; (st-irq-unmask-preempt!, 49-irq). Sans cela, un handler injecté dans un processus de basse
+; priorité (le Delay du timer dans idle) qui réveille un processus plus prioritaire restait à
+; moitié fait tant que des processus de priorité moyenne tournaient : handleTimer ne
+; reprogrammait plus l'échéance et aucun Delay ne se réveillait plus
+(define st-preempt-due 0)
 (define (sched-preempt!)
-  (let ((p (sched-pick)))
-    (if (and (!= p 0) (> (proc-prio p) (cur-prio)))
-        (begin (proc-ready-front! ip-proc) (sched-switch! p)))))
+  (if st-irq-mask
+      (set! st-preempt-due 1)
+      (let ((p (sched-pick)))
+        (if (and (!= p 0) (> (proc-prio p) (cur-prio)))
+            (begin (proc-ready-front! ip-proc) (sched-switch! p))))))
 
 ; le contexte de base d'un processus secondaire vient de retourner
 (define (proc-finish-current!)

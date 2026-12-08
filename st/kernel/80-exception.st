@@ -312,3 +312,7 @@ BlockClosure extend [
     ^result
   ]
 ]
+
+"unité du noyau : noms libres déclarés (82-units.st, vérifié par tests/sunit/kernelunits.st)"
+"requires: BlockClosure CompiledMethod Context Integer Object OrderedCollection Process Processor RetryToken
+  Semaphore Smalltalk Transcript"

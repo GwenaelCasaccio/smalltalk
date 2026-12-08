@@ -444,3 +444,7 @@ View subclass: Footer [
       x := c text: ' ' , e value , '  ' x: x y: 0 attr: a]
   ]
 ]
+
+"unité du noyau : noms libres déclarés (82-units.st, vérifié par tests/sunit/kernelunits.st)"
+"requires: Action Array Attr Character Key LineInput Object OrderedCollection Rect String TextView Theme Utf8
+  View WriteStream"

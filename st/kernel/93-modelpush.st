@@ -473,3 +473,8 @@ ChangeList extend [
   "applique le changeset au système vivant (Deployer) ; renvoie le journal ou signale DeployError"
   applyToLive [ ^Deployer new applyChangeList: self ]
 ]
+
+"unité du noyau : noms libres déclarés (82-units.st, vérifié par tests/sunit/kernelunits.st)"
+"requires: Array Association Behavior ChangeList ChangeLog Changes Character CodeChanges CompiledMethod
+  Compiler Dictionary Error ModelClassMirror Object OrderedCollection Process Processor Set Smalltalk String
+  StructureMirror SystemDictionary SystemOrganizer WriteStream"

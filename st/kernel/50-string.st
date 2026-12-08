@@ -216,3 +216,6 @@ Symbol extend [
     ^'#' , self quotedLiteral
   ]
 ]
+
+"unité du noyau : noms libres déclarés (82-units.st, vérifié par tests/sunit/kernelunits.st)"
+"requires: Character Integer OrderedCollection String Symbol Transcript WriteStream"

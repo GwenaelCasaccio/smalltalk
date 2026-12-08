@@ -248,3 +248,7 @@ Object subclass: MessageChannel [
   close [ socket close ]
   isConnected [ ^socket isConnected and: [socket ended not] ]
 ]
+
+"unité du noyau : noms libres déclarés (82-units.st, vérifié par tests/sunit/kernelunits.st)"
+"requires: Array ByteArray Character DataDecoder DataEncoder DataError Dictionary Error Float Fraction Integer
+  Object Semaphore Set SmallInteger String WriteStream"

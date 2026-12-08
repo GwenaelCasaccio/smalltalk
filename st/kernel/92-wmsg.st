@@ -73,3 +73,6 @@ View extend [
     w isNil ifFalse: [w noteDirty: self]
   ]
 ]
+
+"unité du noyau : noms libres déclarés (82-units.st, vérifié par tests/sunit/kernelunits.st)"
+"requires: IdentityDictionary Object OrderedCollection View Window"

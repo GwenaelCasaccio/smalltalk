@@ -166,3 +166,7 @@ Object subclass: StCache [
     ^StCacheError signal: 'bad literal'
   ]
 ]
+
+"unité du noyau : noms libres déclarés (82-units.st, vérifié par tests/sunit/kernelunits.st)"
+"requires: Array Association ByteArray Character CompiledMethod Crypto Error Float Fs Integer Metaclass Object
+  SmallInteger StCompiler String Wire World WriteStream"

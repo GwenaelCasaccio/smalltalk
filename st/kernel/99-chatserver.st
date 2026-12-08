@@ -321,3 +321,7 @@ Application subclass: ChatServerTool [
 ]
 
 Application register: ChatServerTool
+
+"unité du noyau : noms libres déclarés (82-units.st, vérifié par tests/sunit/kernelunits.st)"
+"requires: Application Array Block Character ChatProtocol ChatServer Checkbox Constraint DataColumn DataTable
+  Dictionary Error FormDialog Fs Input Key Mkdir StatusBar String TextView Vertical Wire WriteStream"

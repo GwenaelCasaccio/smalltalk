@@ -616,3 +616,6 @@ Object subclass: PersistentList [
   asArray [ | r i | r := Array new: size. i := 0. self do: [:x | i := i + 1. r at: i put: x]. ^r ]
   printOn: aStream [ aStream nextPutAll: 'a PersistentList('; print: size; nextPut: $) ]
 ]
+
+"unité du noyau : noms libres déclarés (82-units.st, vérifié par tests/sunit/kernelunits.st)"
+"requires: Array IndexOutOfRange Object OrderedCollection"

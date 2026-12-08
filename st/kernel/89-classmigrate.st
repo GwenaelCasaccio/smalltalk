@@ -141,3 +141,6 @@ Behavior extend [
   "migrations entre les formes successives des instances (ShapeMigration) ; aucune par défaut"
   shapeMigrations [ ^#() ]
 ]
+
+"unité du noyau : noms libres déclarés (82-units.st, vérifié par tests/sunit/kernelunits.st)"
+"requires: Array Behavior Error Object OrderedCollection Set"

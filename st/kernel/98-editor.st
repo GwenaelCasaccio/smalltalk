@@ -407,3 +407,7 @@ Eval [
   Smalltalk at: 'edit' put: Edit new.
   Application register: TextEditor
 ]
+
+"unité du noyau : noms libres déclarés (82-units.st, vérifié par tests/sunit/kernelunits.st)"
+"requires: Application Array BarFrame Character Command Desktop Error Fs InputBar Key PieceTable RunError
+  Smalltalk SplitView String TextView ToolJob TypeChecker Utf8 View"

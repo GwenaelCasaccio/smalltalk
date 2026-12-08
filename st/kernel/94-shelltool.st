@@ -860,3 +860,9 @@ ShellBlock extend [
 ]
 
 Eval [ Smalltalk at: 'out' put: Out new ]
+
+"unité du noyau : noms libres déclarés (82-units.st, vérifié par tests/sunit/kernelunits.st)"
+"requires: Application Array AtomicValue Attr Character Collection Command Delay Dictionary Error FileEntry Fs
+  Inspector Key LineInput NavList Object OrderedCollection Processor Rect RunError Shell ShellCompleter
+  ShellLine Smalltalk SplitView String TextEditor TextView ToolEval ToolJob Transcript UndefinedObject
+  UserInterrupt Utf8 View WriteStream"

@@ -947,3 +947,9 @@ MethodList extend [
     ^list items anySatisfy: [:m | (m isKindOf: WorldMethodMirror) and: [m environment session == aSession]]
   ]
 ]
+
+"unité du noyau : noms libres déclarés (82-units.st, vérifié par tests/sunit/kernelunits.st)"
+"requires: Application Array Browser Character ClassMirror CompileError Delay Dictionary Environment FileError
+  Fs IdentityDictionary LineInput ListView MethodList MethodMirror Object OrderedCollection OutlineSandbox
+  Processor ResultViewer Semaphore SplitView String SystemOrganizer TextView ToolEval ToolJob UserInterrupt
+  View World WorldError WriteStream"

@@ -451,3 +451,8 @@ Object subclass: VatSymbols [
       print: count; nextPutAll: ' privés)'
   ]
 ]
+
+"unité du noyau : noms libres déclarés (82-units.st, vérifié par tests/sunit/kernelunits.st)"
+"requires: Array Association Behavior BlockClosure Boolean CapabilityError Class CompiledMethod False
+  Metaclass ModificationForbidden Object OrderedCollection Processor String StructureError Symbol Transcript
+  True UndefinedObject WriteStream"

@@ -189,3 +189,7 @@ CompiledMethod extend [
     ^(p isInteger and: [p > 0]) and: [Primitive isFastPath: p]
   ]
 ]
+
+"unité du noyau : noms libres déclarés (82-units.st, vérifié par tests/sunit/kernelunits.st)"
+"requires: Array Association Behavior CompiledMethod Dictionary IdentitySet Object OrderedCollection Smalltalk
+  StCompiler SystemOrganizer"

@@ -931,3 +931,10 @@ Eval [
   Application register: TranscriptTool.
   Application register: ShellTool
 ]
+
+"unité du noyau : noms libres déclarés (82-units.st, vérifié par tests/sunit/kernelunits.st)"
+"requires: Application Array Association Behavior BrokenPromise Browser Capability Character Compiler Delay
+  Desktop Dictionary Error EvalEntry EvalHistory EvalText Fs Input Integer Key LineInput ListView
+  LiveObjectMirror MirrorError NavList Object OrderedCollection Processor Rect Semaphore ShellSyntax
+  ShellSyntaxError ShellTool Smalltalk SplitView StParser String TextView Transcript UserInterrupt Vat View
+  WriteStream"

@@ -364,3 +364,7 @@ Application subclass: ChangesTool [
     failed ifFalse: [desktop message: 'Changeset enregistré : ' , p]
   ]
 ]
+
+"unité du noyau : noms libres déclarés (82-units.st, vérifié par tests/sunit/kernelunits.st)"
+"requires: Application Array Changes Character DeployError Error FileError Fs ListView Object
+  OrderedCollection SplitView String TextView WriteStream"

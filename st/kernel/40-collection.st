@@ -572,3 +572,6 @@ Dictionary subclass: IdentityDictionary [
 Set subclass: IdentitySet [
   dictionaryClass [ ^IdentityDictionary ]
 ]
+
+"unité du noyau : noms libres déclarés (82-units.st, vérifié par tests/sunit/kernelunits.st)"
+"requires: Array ArrayedCollection Collection Interval ModificationForbidden Object SequenceableCollection"

@@ -569,3 +569,10 @@ Application subclass: Debugger [
     ^r
   ]
 ]
+
+"unité du noyau : noms libres déclarés (82-units.st, vérifié par tests/sunit/kernelunits.st)"
+"requires: Application Array Association Capability Character CompiledMethod Compiler Context ContextMirror
+  Desktop Dictionary Error Exception IdentityDictionary Inspector Label LineInput ListView
+  MessageNotUnderstood Object OrderedCollection Processor Semaphore Set SplitView String StructureMirror
+  TextView Theme ToolEval ToolJob Transcript TyContext TyRef TyType TypeChecker TypeEnvironment VatError
+  WriteStream"

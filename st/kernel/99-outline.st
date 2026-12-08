@@ -372,3 +372,6 @@ Object subclass: OutlineVisitor [
   visitCode: n [ ^self visitNode: n ]
   visitLink: n [ ^self visitNode: n ]
 ]
+
+"unité du noyau : noms libres déclarés (82-units.st, vérifié par tests/sunit/kernelunits.st)"
+"requires: Array Object OrderedCollection"

@@ -195,3 +195,7 @@ Object subclass: Bootstrap [
     ^s contents
   ]
 ]
+
+"unité du noyau : noms libres déclarés (82-units.st, vérifié par tests/sunit/kernelunits.st)"
+"requires: Array Character Fs ModelEnvironment ModelError Object OrderedCollection Set Smalltalk String
+  WriteStream run"

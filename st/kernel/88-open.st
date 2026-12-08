@@ -58,3 +58,6 @@ Command subclass: Open [
 ]
 
 Eval [ Smalltalk at: 'open' put: Open new ]
+
+"unité du noyau : noms libres déclarés (82-units.st, vérifié par tests/sunit/kernelunits.st)"
+"requires: Array Command FileEntry FileError Fs Job Processor Run RunError Smalltalk"

@@ -428,3 +428,9 @@ Application subclass: VatProcessTool [
 ]
 
 Eval [ Application register: VatTool. Application register: GrantsTool ]
+
+"unité du noyau : noms libres déclarés (82-units.st, vérifié par tests/sunit/kernelunits.st)"
+"requires: Application Array Behavior Browser CompileError CompiledMethod Environment Error Fs GrantsTool
+  Inspector LineInput ListView LiveClassMirror LiveMethodMirror Object OrderedCollection Processor
+  ResultViewer Smalltalk SplitView String StructureMirror TextView ToolEval ToolJob Vat VatError VatModule
+  VatView View WriteStream"

@@ -160,3 +160,6 @@ Object subclass: Regex [
     ^out
   ]
 ]
+
+"unité du noyau : noms libres déclarés (82-units.st, vérifié par tests/sunit/kernelunits.st)"
+"requires: Array Character Error Grammar Object OrderedCollection"

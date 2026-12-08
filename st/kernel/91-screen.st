@@ -323,3 +323,6 @@ Object subclass: Canvas [
       ifTrue: [screen cursorX: x + ox y: y + oy; showCursor]
   ]
 ]
+
+"unité du noyau : noms libres déclarés (82-units.st, vérifié par tests/sunit/kernelunits.st)"
+"requires: Ansi Array Character Object OrderedCollection String Terminal Transcript Utf8 WriteStream"

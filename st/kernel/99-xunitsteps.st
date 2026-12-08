@@ -463,3 +463,8 @@ Object subclass: FeatureRunner [
   runFile: aPath [ ^TestRunner run: (self suiteForFile: aPath) ]
   runDirectory: aPath [ ^TestRunner run: (self suiteForDirectory: aPath) ]
 ]
+
+"unité du noyau : noms libres déclarés (82-units.st, vérifié par tests/sunit/kernelunits.st)"
+"requires: Array Character Dictionary Fs GherkinParser Grammar GrammarError IdentityDictionary Matcher Object
+  OrderedCollection Regex SequenceableCollection String TestCase TestOutcome TestRunner TestSkipped TestSuite
+  WriteStream"

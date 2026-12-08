@@ -66,12 +66,19 @@
           (set! n (+ n 1)))
         (set! st-irq-pending 0))))
 
+; démasquage par le processus lui-même (IRQ_RETURN, primInterruptMask: false) : la bascule vers un
+; processus plus prioritaire réveillé pendant le masquage (sched-preempt!, 46-sched) a lieu ici ;
+; pas dans st-irq-unmask!, appelé aussi par sched-switch!
+(define (st-irq-unmask-preempt!)
+  (st-irq-unmask!)
+  (if st-preempt-due
+      (begin (set! st-preempt-due 0) (sched-preempt!))))
 ; IRQ_RETURN : retour au contexte interrompu, sans valeur
 (define (st-irq-return!)
   (let ((sender (oop-at ip-ctx c-sender)))
     (oop-at-put! ip-ctx c-sender st-nil)
     (ctx-load! sender)
-    (st-irq-unmask!)))
+    (st-irq-unmask-preempt!)))
 
 ; déroulement de `from` jusqu'à `to` (exclu) : un trampoline abandonné lève le masque
 (define (st-irq-unwinding! from to)
@@ -99,7 +106,9 @@
          (if (or (= on st-true) (= on st-false))
              (begin
                (if (= on st-true) (set! st-irq-mask 1) (st-irq-unmask!))
-               (prim-return! argc (st-bool old)))
+               (prim-return! argc (st-bool old))
+               (if (= on st-false) (st-irq-unmask-preempt!))
+               1)
              0)))
       ((= n 160)
        (let ((k (arg! argc 1)) (old (if st-irq-key (st-int st-irq-key) st-nil)))

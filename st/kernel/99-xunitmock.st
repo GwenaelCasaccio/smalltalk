@@ -268,3 +268,7 @@ TestCase extend [
   ]
   invocationsOf: aMock [ ^(Mock stateOf: aMock) invocations copy ]
 ]
+
+"unité du noyau : noms libres déclarés (82-units.st, vérifié par tests/sunit/kernelunits.st)"
+"requires: Character Error Is Matcher NonBooleanReceiver Object OrderedCollection Processor Smalltalk String
+  TestCase TestFailure WriteStream"

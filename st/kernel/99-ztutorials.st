@@ -352,3 +352,8 @@ translated labels and use I18n for your own interface text.'
     examples: {example}.
   page prerequisites: #(#objects #tools). TutorialLibrary register: page
 ]
+
+"unité du noyau : noms libres déclarés (82-units.st, vérifié par tests/sunit/kernelunits.st)"
+"requires: Application Array BrokenPromise Collection Dictionary FileError Fs ModuleInstance Object ObjectDB
+  Platform Promise SmallInteger Smalltalk TextView True TutorialError TutorialExample TutorialLibrary
+  TutorialPage TutorialSession Vat VatModule VmWorld ZeroDivide mkdir rm"

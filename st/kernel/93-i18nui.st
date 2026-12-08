@@ -170,3 +170,6 @@ Eval [
   I18n registerMessage: #'dialog.cancel' english: 'Cancel' french: 'Annuler'.
   I18n onChange: [Desktop current isNil ifFalse: [Desktop current languageChanged]]
 ]
+
+"unité du noyau : noms libres déclarés (82-units.st, vérifié par tests/sunit/kernelunits.st)"
+"requires: Application Button Checkbox Desktop I18n LauncherApp PopupMenu Set String Window"

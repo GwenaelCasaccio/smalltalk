@@ -744,3 +744,7 @@ Behavior extend [
     ^self error: 'primInstall:selector: failed'
   ]
 ]
+
+"unité du noyau : noms libres déclarés (82-units.st, vérifié par tests/sunit/kernelunits.st)"
+"requires: Array Behavior ByteArray CompiledMethod Error InvalidMethod Metaclass Object OrderedCollection
+  Primitive StClassNode StParseError StParser StructureMirror World"

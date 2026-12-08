@@ -130,3 +130,7 @@ Object subclass: CodeNavigation [
 ]
 
 Eval [ CodeNavigation initCapability ]
+
+"unité du noyau : noms libres déclarés (82-units.st, vérifié par tests/sunit/kernelunits.st)"
+"requires: Application Browser Capability Error LiveEnvironment MethodList Object Processor StAssignmentNode
+  StCascadeNode StMessageNode StParser StReturnNode String TextView WriteStream"

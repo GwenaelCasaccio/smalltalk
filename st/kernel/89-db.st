@@ -749,3 +749,9 @@ Object subclass: DbCodec [
     ^self fail: 'unknown value type ' , t printString
   ]
 ]
+
+"unité du noyau : noms libres déclarés (82-units.st, vérifié par tests/sunit/kernelunits.st)"
+"requires: Array ArrayedCollection Behavior BlockClosure ByteArray Character Class ClassShape Collection
+  CompiledMethod Context Dictionary EmptySlot Error False FileLock Float IdentityDictionary Integer
+  LargePositiveInteger Metaclass MigrationError Object OrderedCollection Process Semaphore ServerSocket
+  ShapeMigrator SmallInteger Smalltalk Socket String Symbol True UndefinedObject"

@@ -276,3 +276,7 @@ Command subclass: TrashCommand [
 ]
 
 Eval [ Smalltalk at: 'trash' put: TrashCommand new ]
+
+"unité du noyau : noms libres déclarés (82-units.st, vérifié par tests/sunit/kernelunits.st)"
+"requires: Character Command Date Dictionary Error FileError Fs Glob Integer Mkdir Object OrderedCollection Rm
+  RunError Smalltalk String WriteStream"

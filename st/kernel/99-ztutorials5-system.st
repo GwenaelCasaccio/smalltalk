@@ -246,3 +246,8 @@ history migrations: Foo. The guide is docs/history.md.'
     examples: {example. other}.
   page prerequisites: #(#reflection). TutorialLibrary register: page
 ]
+
+"unité du noyau : noms libres déclarés (82-units.st, vérifié par tests/sunit/kernelunits.st)"
+"requires: Array Behavior Capability ClassHistory FarRef Integer LiveObjectMirror Object OrderedCollection
+  Profiler ShapeMigration SmallInteger TutorialCounter TutorialExample TutorialLibrary TutorialPage Vat
+  VmWorld"

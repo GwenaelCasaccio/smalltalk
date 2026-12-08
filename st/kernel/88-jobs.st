@@ -364,3 +364,7 @@ Eval [
   Smalltalk at: 'job' put: JobCmd new.
   Smalltalk onSignal: 19 do: [Job handleEvents]
 ]
+
+"unité du noyau : noms libres déclarés (82-units.st, vérifié par tests/sunit/kernelunits.st)"
+"requires: Ansi Character Command Delay Dictionary FileError Fs Object OrderedCollection ProcessResult
+  Processor Run RunError Semaphore Smalltalk String Terminal Transcript WriteStream"

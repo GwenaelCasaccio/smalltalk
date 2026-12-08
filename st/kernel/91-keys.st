@@ -345,3 +345,7 @@ Object subclass: KeyDispatcher [
     ^aLayer run: a
   ]
 ]
+
+"unité du noyau : noms libres déclarés (82-units.st, vérifié par tests/sunit/kernelunits.st)"
+"requires: Array Character Compiler Dictionary Error Fs I18n IdentityDictionary Key Object OrderedCollection
+  String Symbol"

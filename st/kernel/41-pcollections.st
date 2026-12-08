@@ -757,3 +757,6 @@ Dictionary extend [
   asPMap [ ^PMap withAll: self ]
   asPSortedMap [ ^PSortedMap withAll: self ]
 ]
+
+"unité du noyau : noms libres déclarés (82-units.st, vérifié par tests/sunit/kernelunits.st)"
+"requires: Array Association Collection Dictionary IndexOutOfRange Object OrderedCollection"

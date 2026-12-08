@@ -1384,3 +1384,7 @@ Object subclass: GrammarBootParser [
     ^GrammarArg kind: #name value: self name
   ]
 ]
+
+"unité du noyau : noms libres déclarés (82-units.st, vérifié par tests/sunit/kernelunits.st)"
+"requires: Array Character Class CompiledMethod Dictionary Error IdentityDictionary MetaGrammar Object
+  OrderedCollection SequenceableCollection Set SmallInteger Smalltalk String Symbol WriteStream"

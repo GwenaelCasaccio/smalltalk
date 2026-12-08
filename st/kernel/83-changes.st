@@ -313,3 +313,7 @@ Class extend [
   ]
   primInstanceVariableNames: aString [ ^self primAddInstVarNames: aString mirror: StructureMirror system ]
 ]
+
+"unité du noyau : noms libres déclarés (82-units.st, vérifié par tests/sunit/kernelunits.st)"
+"requires: Array Behavior Change Changes Character Class ClassHistoryStore CompileError CompiledMethod Error
+  Fs ModelEnvironment Object OrderedCollection Smalltalk String StructureMirror WriteStream"

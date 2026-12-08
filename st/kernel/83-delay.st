@@ -66,3 +66,6 @@ Eval [
   DelayQueue := OrderedCollection new.
   Smalltalk onSignal: 31 do: [Delay handleTimer]
 ]
+
+"unité du noyau : noms libres déclarés (82-units.st, vérifié par tests/sunit/kernelunits.st)"
+"requires: DelayQueue Object OrderedCollection Processor Semaphore Smalltalk"

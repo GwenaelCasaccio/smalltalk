@@ -376,3 +376,9 @@ Behavior extend [
   primSubclass: aString [ ^self primSubclass: aString mirror: StructureMirror system ]
   primAddInstVarNames: aString [ ^self primAddInstVarNames: aString mirror: StructureMirror system ]
 ]
+
+"unité du noyau : noms libres déclarés (82-units.st, vérifié par tests/sunit/kernelunits.st)"
+"requires: Array Association Behavior Character CompiledMethod Compiler Composite Metaclass Object
+  OrderedCollection Processor Smalltalk StCache StClassNode StClassVariableNode StCompiler StDoItNode
+  StEvalNode StInstanceVariablesNode StParseError StParser String StructureMirror Transcript UndefinedObject
+  WriteStream"

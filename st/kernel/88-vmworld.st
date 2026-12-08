@@ -725,3 +725,8 @@ Delay class extend [
   "copie de la VM (VmWorld) : les échéances des processus oubliés ne servent plus"
   resetAfterCopy [ DelayQueue := OrderedCollection new. self primSchedule: nil ]
 ]
+
+"unité du noyau : noms libres déclarés (82-units.st, vérifié par tests/sunit/kernelunits.st)"
+"requires: Array Character Delay DelayQueue Dictionary Error FileError Fs IdentityDictionary Integer Job
+  Object OrderedCollection Processor Semaphore Smalltalk String Transcript Vat VatConnection WeakRegistry Wire
+  World WriteStream"

@@ -239,3 +239,7 @@ Object subclass: WorldSpec [
   printOn: aStream [ aStream nextPutAll: 'WorldSpec('; print: base; nextPutAll: ' + '; print: extensions size; nextPutAll: ' extension(s))' ]
 ]
 
+
+"unité du noyau : noms libres déclarés (82-units.st, vérifié par tests/sunit/kernelunits.st)"
+"requires: Character Compiler DataError DataRegistry FileError Fs Object OrderedCollection Set Smalltalk
+  StLoader String StructureMirror SystemDictionary VmWorld WorldError"

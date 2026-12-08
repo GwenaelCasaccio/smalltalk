@@ -150,3 +150,6 @@ TestCase extend [
   "jour courant (Date today) le temps du test"
   stubToday: aDate [ ^self stub: Date class selector: #today answer: aDate ]
 ]
+
+"unité du noyau : noms libres déclarés (82-units.st, vérifié par tests/sunit/kernelunits.st)"
+"requires: Array Behavior Date IdentityDictionary Object OrderedCollection Smalltalk TestCase"

@@ -161,3 +161,7 @@ Eval [
   Smalltalk := SystemDictionary basicNew.
   Transcript := TextCollector basicNew
 ]
+
+"unité du noyau : noms libres déclarés (82-units.st, vérifié par tests/sunit/kernelunits.st)"
+"requires: Array ArrayedCollection Character Dictionary Object Processor SequenceableCollection Smalltalk
+  String Terminal Transcript"

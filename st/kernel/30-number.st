@@ -781,3 +781,8 @@ Character extend [
 Character class extend [
   value: n [ <primitive: #characterValue> ^self error: 'bad character code' ]
 ]
+
+"unité du noyau : noms libres déclarés (82-units.st, vérifié par tests/sunit/kernelunits.st)"
+"requires: Array BoxedFloat64 ByteArray Character Float Integer LargeNegativeInteger LargePositiveInteger
+  Magnitude Number OrderedCollection SequenceableCollection SmallFloat64 SmallInteger String Transcript
+  WriteStream ZeroDivide"

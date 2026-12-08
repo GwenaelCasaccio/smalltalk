@@ -465,3 +465,7 @@ Object subclass: ClassHistoryStore [
   with: aBlock [ ^self do: [aBlock value: history] ]
   printOn: aStream [ aStream nextPutAll: 'ClassHistoryStore('; nextPutAll: (dir ifNil: ['?']); nextPut: $) ]
 ]
+
+"unité du noyau : noms libres déclarés (82-units.st, vérifié par tests/sunit/kernelunits.st)"
+"requires: Array ChangeLog Crypto Date Delay Dictionary Error Fs Object ObjectDB OrderedCollection
+  PersistentDictionary PersistentList Processor Semaphore Set SharedQueue String WriteStream"

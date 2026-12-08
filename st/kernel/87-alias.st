@@ -22,3 +22,6 @@ Command subclass: Alias [
 ]
 
 Eval [ Smalltalk at: 'alias' put: Alias new ]
+
+"unité du noyau : noms libres déclarés (82-units.st, vérifié par tests/sunit/kernelunits.st)"
+"requires: Command OrderedCollection Smalltalk"

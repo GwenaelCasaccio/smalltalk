@@ -245,3 +245,8 @@ Application register: MonApplication
 Eval [ WidgetGallery takeSnapshot ]
 
 Eval [ Application register: WidgetGallery ]
+
+"unité du noyau : noms libres déclarés (82-units.st, vérifié par tests/sunit/kernelunits.st)"
+"requires: Application Array BarChart Block Button Calendar Checkbox Constraint DataTable Delay FormDialog
+  Gauge Grid Header Horizontal Input Label MarkdownViewer Object ProgressBar RadioSet RichLabel RichLog Select
+  Smalltalk Sparkline Spinner StatusBar Switch TabbedContent Tree Vertical"

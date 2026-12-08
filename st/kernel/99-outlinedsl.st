@@ -204,3 +204,8 @@ Object subclass: OutlineWriter [
     depth timesRepeat: [out nextPutAll: '  ']
   ]
 ]
+
+"unité du noyau : noms libres déclarés (82-units.st, vérifié par tests/sunit/kernelunits.st)"
+"requires: Array Boolean Character CheckItem Checklist CodeBlock Compiler Date Error Fs Integer Link Note
+  Object OrderedCollection Outline OutlineNode OutlineTable Section Set String Symbol Task TaskWorkflow
+  UndefinedObject WriteStream"

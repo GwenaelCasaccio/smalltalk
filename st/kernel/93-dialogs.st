@@ -338,3 +338,8 @@ Application extend [
   confirmDialog: aString then: aBlock [ ^self dialogWindow confirm: aString then: aBlock ]
   askDialog: aLabel initial: aString then: aBlock [ ^self dialogWindow ask: aLabel initial: aString then: aBlock ]
 ]
+
+"unité du noyau : noms libres déclarés (82-units.st, vérifié par tests/sunit/kernelunits.st)"
+"requires: Application Array Attr Button Checkbox Constraint Dictionary Error FileDialog Fs Grid Input Key
+  Label OrderedCollection Processor ProgressBar RadioSet Rect RichLabel Select Semaphore Theme Utf8 Vertical
+  View Window"

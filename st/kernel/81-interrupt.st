@@ -114,3 +114,6 @@ SystemDictionary extend [
     ^p priority = 0 ifTrue: [Processor mainProcess] ifFalse: [p]
   ]
 ]
+
+"unité du noyau : noms libres déclarés (82-units.st, vérifié par tests/sunit/kernelunits.st)"
+"requires: Array Exception InterruptFallback InterruptHandlers Object Processor SystemDictionary Terminal"

@@ -72,3 +72,6 @@ Object subclass: WeakRegistry [
     dead do: [:e | (e at: 1) release. [(e at: 2) value] on: Error do: [:x | nil]]
   ]
 ]
+
+"unité du noyau : noms libres déclarés (82-units.st, vérifié par tests/sunit/kernelunits.st)"
+"requires: Array Error Object OrderedCollection Processor Semaphore Smalltalk"

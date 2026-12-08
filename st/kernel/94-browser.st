@@ -1252,3 +1252,9 @@ Recherche (Ctrl-F : le champ du haut, en mode recherche ⌕)
   ]
 
 ]
+
+"unité du noyau : noms libres déclarés (82-units.st, vérifié par tests/sunit/kernelunits.st)"
+"requires: Application Array Attr BarFrame Bootstrap ChangeList ChangesTool Character ClassCategory CodeChange
+  Collection Composite DeployError Dictionary Error FileError Fs Glob InputBar ListView LiveEnvironment
+  MethodList MirrorError ModelEnvironment ModelError Object OrderedCollection Rect SplitView String TextView
+  ToolJob Utf8 View WriteStream"

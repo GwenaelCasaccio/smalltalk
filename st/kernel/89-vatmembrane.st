@@ -140,3 +140,8 @@ Object subclass: DirectoryCapability [
   read: aName [ ^Fs read: (self check: aName) ]
   names [ ^(Fs names: dir) asArray ]
 ]
+
+"unité du noyau : noms libres déclarés (82-units.st, vérifié par tests/sunit/kernelunits.st)"
+"requires: Array Association BoxedFloat64 ByteArray Character Error EventualRef False Fraction Fs
+  IdentityDictionary LargeNegativeInteger LargePositiveInteger NonBooleanReceiver Object SmallFloat64
+  SmallInteger String Symbol Transcript True UndefinedObject WriteStream"

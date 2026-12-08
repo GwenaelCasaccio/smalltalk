@@ -675,3 +675,6 @@ StNodeVisitor subclass: StFormatter [
     out nextPut: $]
   ]
 ]
+
+"unité du noyau : noms libres déclarés (82-units.st, vérifié par tests/sunit/kernelunits.st)"
+"requires: Array ByteArray Character Object OrderedCollection Primitive String WriteStream"

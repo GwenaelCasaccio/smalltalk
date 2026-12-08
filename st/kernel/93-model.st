@@ -601,3 +601,8 @@ MethodMirror subclass: ModelMethodMirror [
   = other [ ^(other isKindOf: ModelMethodMirror) and: [method == other modelMethod and: [environment == other environment]] ]
   hash [ ^method identityHash ]
 ]
+
+"unité du noyau : noms libres déclarés (82-units.st, vérifié par tests/sunit/kernelunits.st)"
+"requires: Array CategoryError Changes ClassMirror CompileError Compiler Dictionary Environment Error Fs
+  LiveEnvironment MethodMirror Object OrderedCollection Set Smalltalk StSourceItems String SystemOrganizer
+  WriteStream"
