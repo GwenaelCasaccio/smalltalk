@@ -11,6 +11,8 @@ Error subclass: CompileError [
 
 "nom libre absent de la vue d'un vat, ou liaison partagée affectée (vats légers, étape 4)"
 CompileError subclass: LinkError [ description [ ^'link error' ] ]
+"nom inconnu refusé hors d'un domaine interactif (Behavior>>compile:, étape 7 du plan « sans globales »)"
+CompileError subclass: UndeclaredNameError [ description [ ^'undeclared variable' ] ]
 
 "instVarAt:, instVarAt:put:, instSize, allInstVarNames : voir 81-objectmirror.st"
 
@@ -250,7 +252,26 @@ Object subclass: Compiler [
     ^CompileError new line: (r at: 1); signal: (r at: 2)
   ]
   Compiler class >> evaluate: aString for: anObject [
-    ^(self compile: aString for: anObject) valueWithReceiver: anObject
+    | m |
+    m := self compile: aString for: anObject.
+    ^self interactive: true during: [m valueWithReceiver: anObject]
+  ]
+  "domaine interactif (étape 7) : un do-it (REPL, Workspace, shell, Eval) et ce qu'il fait ; un nom
+   inconnu y devient une globale (nil) comme avant. Ailleurs (processus d'une application, d'un vat :
+   clé #interactive à false), Behavior>>compile: le refuse. Par défaut : interactif"
+  Compiler class >> isInteractive [ ^Processor activeProcess environment at: #interactive ifAbsent: [true] ]
+  Compiler class >> interactive: aBoolean during: aBlock [
+    | env had old |
+    env := Processor activeProcess environment.
+    had := env includesKey: #interactive.
+    old := env at: #interactive ifAbsent: [nil].
+    env at: #interactive put: aBoolean.
+    ^aBlock ensure: [had ifTrue: [env at: #interactive put: old] ifFalse: [env removeKey: #interactive ifAbsent: [nil]]]
+  ]
+  "refus d'un nom inconnu hors d'un domaine interactif : nil, ou #(ligne message)"
+  Compiler class >> undeclaredNameIn: aString for: aClass [
+    self isInteractive ifTrue: [^nil].
+    ^StCompiler undeclaredNameIn: aString for: aClass
   ]
   "do-it dont les noms libres se résolvent dans aView (Array d'Associations à clé Symbol : la vue d'un
    vat léger) au lieu des globales : un nom absent est une erreur de link, une liaison partagée

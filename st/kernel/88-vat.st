@@ -114,6 +114,7 @@ Object subclass: Vat [
       ^VatError signal: 'a vat can only be started by the host'].
     "la capacité explicite de l'hôte (Fs useCapability:during:) ne suit pas le processus dans le vat"
     process environment removeKey: #capability ifAbsent: [nil].
+    process environment at: #interactive put: false.
     process priority: Processor userSchedulingPriority.
     (self propertyAt: #maxTurnBytes) ifNotNil: [:n | [process primAllocBudget: n] on: Error do: [:e | nil]].
     process resume

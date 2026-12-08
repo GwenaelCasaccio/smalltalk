@@ -246,6 +246,7 @@ Behavior extend [
   ]
   compile: aString [
     | r prev |
+    (Compiler undeclaredNameIn: aString for: self) ifNotNil: [:e | ^UndeclaredNameError new line: (e at: 1); signal: (e at: 2)].
     prev := self journalPrevious: aString.
     ClassHistoryStore willChange: self.
     r := self primCompile: aString.
@@ -254,6 +255,8 @@ Behavior extend [
   ]
   compile: aString ifFail: aBlock [
     | r prev |
+    (Compiler undeclaredNameIn: aString for: self) ifNotNil: [:e |
+      ^aBlock numArgs = 0 ifTrue: [aBlock value] ifFalse: [aBlock value: (UndeclaredNameError new line: (e at: 1); messageText: (e at: 2); yourself)]].
     prev := self journalPrevious: aString.
     ClassHistoryStore willChange: self.
     r := self primCompile: aString.
@@ -317,5 +320,6 @@ Class extend [
 ]
 
 "unité du noyau : noms libres déclarés (82-units.st, vérifié par tests/sunit/kernelunits.st)"
-"requires: Array Behavior Change Changes Character Class ClassHistoryStore CompileError CompiledMethod Error
-  Fs ModelEnvironment Object OrderedCollection Smalltalk String StructureMirror WriteStream"
+"requires: Array Behavior Change Changes Character Class ClassHistoryStore CompileError CompiledMethod
+  Compiler Error Fs ModelEnvironment Object OrderedCollection Smalltalk String StructureMirror
+  UndeclaredNameError WriteStream"

@@ -31,16 +31,19 @@ Object subclass: Signal [
   ]
 ]
 
-Eval [ InterruptHandlers := Array new: 32. InterruptFallback := nil ]
+Eval [ InterruptHandlers := Array new: 32 ]
 
 "Ctrl-C (ou SIGINT) : levée au point exact où le code a été interrompu. Hérite d'Exception, pas
  d'Error : un `on: Error do:` ne l'attrape pas. Reprenable (`resume` continue le calcul)."
 Exception subclass: UserInterrupt [
+  Fallback := nil.
+  "variables partagées par tous les domaines (étape 6) : le repli des interruptions de l'hôte (bureau)"
+  UserInterrupt class >> sharedVariables [ ^#(#Fallback) ]
   "repli : bloc [:e | ] appelé quand l'interruption n'est pas traitée (le bureau affiche un message
    et continue) ; sa valeur est celle de `signal`. Renvoie l'ancien."
-  UserInterrupt class >> fallback: aBlock [ | old | old := InterruptFallback. InterruptFallback := aBlock. ^old ]
+  UserInterrupt class >> fallback: aBlock [ | old | old := Fallback. Fallback := aBlock. ^old ]
   description [ ^'Interrupted' ]
-  defaultAction [ InterruptFallback isNil ifTrue: [^self primInterrupted]. ^InterruptFallback value: self ]
+  defaultAction [ Fallback isNil ifTrue: [^self primInterrupted]. ^Fallback value: self ]
   primInterrupted [ <primitive: #userInterruptInterrupted> ^nil ]
 ]
 
@@ -116,4 +119,4 @@ SystemDictionary extend [
 ]
 
 "unité du noyau : noms libres déclarés (82-units.st, vérifié par tests/sunit/kernelunits.st)"
-"requires: Array Exception InterruptFallback InterruptHandlers Object Processor SystemDictionary Terminal"
+"requires: Array Exception InterruptHandlers Object Processor SystemDictionary Terminal"

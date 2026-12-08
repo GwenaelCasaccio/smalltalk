@@ -222,7 +222,7 @@ Object subclass: Application [
     queued := 0.
     process := self newAppProcess: [self appLoop].
     process priority: Processor userInterruptPriority.
-    process environment at: #interface put: true; at: #application put: self.
+    process environment at: #interface put: true; at: #application put: self; at: #interactive put: false.
     appAccess isNil ifFalse: [process environment at: #fileAccess put: appAccess].
     process name: self appName.
     process resume

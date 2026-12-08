@@ -106,6 +106,11 @@ Object subclass: BindingInventory [
     ^(self isImmutableValue: v) ifTrue: [#constant] ifFalse: [#state]
   ]
   globalNames [ ^globalRefs keys asSortedCollection asArray ]
+  "globales nommées par le code et sans valeur : créées en silence par un compilateur pour un nom
+   inconnu (faute de frappe, classe d'un autre paquet) ; étape 7 : le noyau n'en a aucune"
+  unboundGlobalNames [
+    ^(self globalNames select: [:n | (StCompiler primGlobalAt: n create: false) ifNil: [false] ifNotNil: [:a | a value isNil]]) asArray
+  ]
   globalsOfKind: aSymbol [ ^self globalNames select: [:n | (self kindOfGlobal: n) == aSymbol] ]
   referencesTo: aName [ ^(globalRefs at: aName ifAbsent: [#()]) asArray ]
   "nombre de méthodes qui nomment au moins une globale du genre"
