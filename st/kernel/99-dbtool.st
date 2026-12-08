@@ -112,3 +112,7 @@ Application subclass: DbTool [
 Eval [
   Application register: DbTool
 ]
+
+"unité du noyau : noms libres déclarés (82-units.st, vérifié par tests/sunit/kernelunits.st)"
+"requires: Application Array DbError DbReport Dictionary Fs Inspector ListView ObjectDB ResultViewer SplitView
+  ToolEval Utf8 View"

@@ -1,7 +1,7 @@
 ; Capacités qui gardent les primitives refusées dans un vat léger (plan des applications en vats
 ; légers, étape 1).
 ;
-; Un processus d'un vat léger n'a pas les primitives d'autorité (table `vat-deny`, 24-vatsym : sortie,
+; Un processus d'un vat léger n'a pas les primitives d'autorité (genre de la table des primitives, 21-primtable : sortie,
 ; globales, compilation, processus, tout le tas, appels système, terminal, Lisp, conteneurs). Une
 ; capacité les lui rend, par genre, pour le code de confiance qui s'exécute sous
 ; `cap grant: [ … ]` : le droit est de posséder la capacité, jamais un test « qui suis-je ».
@@ -32,7 +32,7 @@
   cls-capa)
 (define (capa? o) (and (ptr? o) (!= (capa-class) 0) (= (oop-class o) (capa-class))))
 
-; genres (numéros de la table vat-deny) ; capa-kind-never et au-delà : jamais rendus par une capacité
+; genres (colonne des genres de 21-primtable) ; capa-kind-never et au-delà : jamais rendus par une capacité
 ; (administration des vats et des miroirs : un vat reste subordonné à l'hôte)
 (define capa-kind-never 10)
 (define capa-all-kinds 1022)  ; bits 1 à 9

@@ -14,21 +14,21 @@ Object subclass: Process [
   "le vat auquel appartient le processus (nil = l'hôte) : hérité de son créateur, en lecture seule"
   "budget d'allocation (quotas des vats légers) : octets alloués depuis la dernière attente (à jour
    pour le processus actif), budget (nil = aucun ; hérité à la création, posé par l'hôte)"
-  allocatedBytes [ <primitive: 316> ^0 ]
+  allocatedBytes [ <primitive: #processAllocatedBytes> ^0 ]
   allocBudget [ ^allocBudget ]
-  primAllocBudget: n [ <primitive: 315> ^self error: 'the allocation budget is set by the host' ]
+  primAllocBudget: n [ <primitive: #processAllocBudget> ^self error: 'the allocation budget is set by the host' ]
   vat [ ^vat ]
   "pose le vat d'un processus neuf (jamais lancé) ; seulement depuis l'hôte (prim 309)"
-  primSetVat: aVat [ <primitive: 309> ^self error: 'cannot set the vat of this process' ]
+  primSetVat: aVat [ <primitive: #processSetVat> ^self error: 'cannot set the vat of this process' ]
   priority [ ^priority ]
-  priority: n [ <primitive: 115> ^self error: 'bad priority' ]
+  priority: n [ <primitive: #processPriority> ^self error: 'bad priority' ]
   name [ ^name ]
   name: aString [ name := aString ]
-  resume [ <primitive: 111> ^self error: 'cannot resume' ]
-  suspend [ <primitive: 112> ^self error: 'cannot suspend' ]
+  resume [ <primitive: #processResume> ^self error: 'cannot resume' ]
+  suspend [ <primitive: #processSuspend> ^self error: 'cannot suspend' ]
   "terminaison immédiate, sans exécuter les blocs ensure: (voir terminate, 80-exception)"
-  primTerminate [ <primitive: 113> ^self error: 'cannot terminate' ]
-  primPrepareTermination [ <primitive: 168> ^self error: 'cannot terminate' ]
+  primTerminate [ <primitive: #processTerminate> ^self error: 'cannot terminate' ]
+  primPrepareTermination [ <primitive: #processPrepareTermination> ^self error: 'cannot terminate' ]
   isMain [ ^main = 1 ]
   isReady [ ^state = 1 ]
   isRunning [ ^state = 2 ]
@@ -62,7 +62,7 @@ BlockClosure extend [
       p priority: Processor userSchedulingPriority].
     ^p
   ]
-  primNewProcess [ <primitive: 110> ^self error: 'a process block takes no argument' ]
+  primNewProcess [ <primitive: #blockClosureNewProcess> ^self error: 'a process block takes no argument' ]
   fork [ ^self newProcess resume; yourself ]
   forkAt: aPriority [ | p | p := self newProcess. p priority: aPriority. p resume. ^p ]
 ]
@@ -72,8 +72,8 @@ Object subclass: Semaphore [
   Semaphore class >> new [ ^self basicNew setSignals: 0 ]
   Semaphore class >> forMutualExclusion [ ^self basicNew setSignals: 1 ]
   setSignals: n [ signals := n ]
-  signal [ <primitive: 118> ^self error: 'cannot signal' ]
-  wait [ <primitive: 119> ^self error: 'cannot wait' ]
+  signal [ <primitive: #semaphoreSignal> ^self error: 'cannot signal' ]
+  wait [ <primitive: #semaphoreWait> ^self error: 'cannot wait' ]
   "le sémaphore est rendu même si aBlock se termine par une exception ou un terminate"
   critical: aBlock [
     self wait.
@@ -116,15 +116,15 @@ Object subclass: SharedQueue [
 ]
 
 Object subclass: ProcessScheduler [
-  yield [ <primitive: 116> ^self ]
+  yield [ <primitive: #processSchedulerYield> ^self ]
   "tranches de temps : n instructions de la VM (≈ 100 000 par ms), 0 = aucune ; renvoie l'ancienne"
-  timeSlice: n [ <primitive: 164> ^self error: 'bad time slice' ]
+  timeSlice: n [ <primitive: #processSchedulerTimeSlice> ^self error: 'bad time slice' ]
   timeSlice [ | n | n := self timeSlice: 0. self timeSlice: n. ^n ]
   defaultTimeSlice [ ^1000000 ]
   "boucle du processus idle (créé par le runtime)"
-  primIdle [ <primitive: 165> ^self ]
-  activeProcess [ <primitive: 117> ^nil ]
-  mainProcess [ <primitive: 174> ^nil ]
+  primIdle [ <primitive: #processSchedulerIdle> ^self ]
+  activeProcess [ <primitive: #processSchedulerActiveProcess> ^nil ]
+  mainProcess [ <primitive: #processSchedulerMainProcess> ^nil ]
   activePriority [ ^self activeProcess priority ]
   lowestPriority [ ^1 ]
   userBackgroundPriority [ ^3 ]
@@ -136,9 +136,9 @@ Object subclass: ProcessScheduler [
 
 SystemDictionary extend [
   "vrai dans un conteneur (World)"
-  isInContainer [ <primitive: 209> ^false ]
+  isInContainer [ <primitive: #systemDictionaryIsInContainer> ^false ]
   "mémoire Lisp (malloc, jamais rendue) : #(octets utilisés octets libres)"
-  lispMemory [ <primitive: 210> ^#(0 0 0 0) ]
+  lispMemory [ <primitive: #systemDictionaryLispMemory> ^#(0 0 0 0) ]
   "mémoire hors des objets : #lispUsed #lispFree (mémoire Lisp ; #lispFreeLists : la part des libres
    rendue par free, réutilisable mais déjà touchée), #codeInstructions
    (code de la VM, code ajouté compris), #heapBytes #liveBytes (tas Smalltalk, Smalltalk gcStats)"
@@ -159,3 +159,6 @@ Eval [
   "pas de tranches de temps dans un conteneur (primitive refusée : il tourne par budget)"
   Smalltalk isInContainer ifFalse: [Processor timeSlice: Processor defaultTimeSlice]
 ]
+
+"unité du noyau : noms libres déclarés (82-units.st, vérifié par tests/sunit/kernelunits.st)"
+"requires: BlockClosure Dictionary Object OrderedCollection Processor Smalltalk SystemDictionary"

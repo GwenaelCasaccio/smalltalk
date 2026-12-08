@@ -86,3 +86,7 @@ Object subclass: TutorialTools [
     [app sync: [app quit]] ensure: [self closeNext]
   ]
 ]
+
+"unité du noyau : noms libres déclarés (82-units.st, vérifié par tests/sunit/kernelunits.st)"
+"requires: Browser DbTool Inspector Object OrderedCollection TutorialError TutorialSession VatEnvironment
+  VatTool Workspace"

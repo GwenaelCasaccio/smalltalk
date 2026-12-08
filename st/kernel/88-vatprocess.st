@@ -102,3 +102,6 @@ Vat extend [
     ^(ps collect: [:p | ProcessMirror on: p vat: self capability: cap]) asArray
   ]
 ]
+
+"unité du noyau : noms libres déclarés (82-units.st, vérifié par tests/sunit/kernelunits.st)"
+"requires: Capability MirrorError Object OrderedCollection Processor UserInterrupt Vat VatError"

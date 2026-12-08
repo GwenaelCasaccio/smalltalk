@@ -309,3 +309,7 @@ FileDialog extend [
   preferredHeight [ ^nil ]
   dialogOpened: aWindow [ ]
 ]
+
+"unité du noyau : noms libres déclarés (82-units.st, vérifié par tests/sunit/kernelunits.st)"
+"requires: Application Array Attr Capability Desktop Error FileEntry Fs Glob Key LineInput ListView Rect
+  String Utf8 View"

@@ -187,3 +187,7 @@ StepDefinitions subclass: ContainerSteps [
     (self expect: (Smalltalk includesKey: aName asSymbol)) to beFalse
   ]
 ]
+
+"unité du noyau : noms libres déclarés (82-units.st, vérifié par tests/sunit/kernelunits.st)"
+"requires: Application Character Compiler Crypto Delay Desktop Error Fs KeySequence Matcher MouseEvent Screen
+  Smalltalk StepDefinitions String Transcript World WorldError WriteStream rm"

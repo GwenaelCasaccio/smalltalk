@@ -86,10 +86,10 @@ Object subclass: MembraneRef [
   membraneOf [ ^membraneOf ]
   membraneTarget [ ^membraneTarget ]
   membraneSide [ ^membraneSide ]
-  class [ <primitive: 21> ]
+  class [ <primitive: #objectClass> ]
   "vraie classe (miroirs, sérialiseurs : Object>>basicClass), sans transmission"
-  basicClass [ <primitive: 21> ]
-  identityHash [ <primitive: 97> ]
+  basicClass [ <primitive: #objectClass> ]
+  identityHash [ <primitive: #objectIdentityHash> ]
   mustBeBoolean [ ^NonBooleanReceiver signalOn: self named: 'a MembraneRef' ]
   ~~ x [ ^(self == x) == false ]
   = x [ ^self == x ]
@@ -140,3 +140,8 @@ Object subclass: DirectoryCapability [
   read: aName [ ^Fs read: (self check: aName) ]
   names [ ^(Fs names: dir) asArray ]
 ]
+
+"unité du noyau : noms libres déclarés (82-units.st, vérifié par tests/sunit/kernelunits.st)"
+"requires: Array Association BoxedFloat64 ByteArray Character Error EventualRef False Fraction Fs
+  IdentityDictionary LargeNegativeInteger LargePositiveInteger NonBooleanReceiver Object SmallFloat64
+  SmallInteger String Symbol Transcript True UndefinedObject WriteStream"

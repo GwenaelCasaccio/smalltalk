@@ -34,7 +34,7 @@ Error subclass: DbError [ ]
 
 String extend [
   "octets d'un texte hexadécimal (prim 218 ; repli : même résultat en Smalltalk)"
-  hexToBytes [ <primitive: 218> ^self hexToBytesSlow ]
+  hexToBytes [ <primitive: #stringHexToBytes> ^self hexToBytesSlow ]
   hexToBytesSlow [
     | r v |
     self size odd ifTrue: [^DbError signal: 'db: odd hexadecimal length'].
@@ -341,8 +341,8 @@ Object subclass: DbClassInfo [
   liveClassOrNil [
     | c |
     (liveClass notNil and: [liveIvars == (liveClass instVarAt: 7)]) ifTrue: [^liveClass].
-    c := Smalltalk at: className asSymbol ifAbsent: [nil].
-    (c notNil and: [c isClass]) ifFalse: [c := DbClassInfo classFormerlyNamed: className].
+    c := ClassRegistry classNamed: className.
+    c isNil ifTrue: [c := DbClassInfo classFormerlyNamed: className].
     "variante cachée d'un composite (Nom[emplacement=Composant,…]) : recréée au besoin"
     c isNil ifTrue: [c := (Smalltalk at: #Composite ifAbsent: [nil]) ifNotNil: [:k | k variantNamed: className]].
     c isNil ifTrue: [^nil].
@@ -473,8 +473,8 @@ Object subclass: DbCodec [
     r := self primEncode: anObject id: info id slots: sl format: info format oids: oids empty: marker.
     ^r isNil ifTrue: [self encodeSlow: anObject refs: refBlock] ifFalse: [r]
   ]
-  primRefsOf: obj slots: sl format: f empty: marker [ <primitive: 220> ^nil ]
-  primEncode: obj id: id slots: sl format: f oids: oids empty: marker [ <primitive: 221> ^nil ]
+  primRefsOf: obj slots: sl format: f empty: marker [ <primitive: #dbCodecRefsOfSlotsFormat> ^nil ]
+  primEncode: obj id: id slots: sl format: f oids: oids empty: marker [ <primitive: #dbCodecEncodeIdSlots> ^nil ]
   "forme de la classe de anObject (une entrée de cache : la dernière classe encodée)"
   infoOf: anObject [
     | cls |
@@ -607,7 +607,7 @@ Object subclass: DbCodec [
     r := self primRefsIn: aString at: pos fields: info fieldNames size size: k format: info format.
     ^r isNil ifTrue: [self refsInSlow: aString] ifFalse: [r]
   ]
-  primRefsIn: s at: p fields: nf size: k format: f [ <primitive: 222> ^nil ]
+  primRefsIn: s at: p fields: nf size: k format: f [ <primitive: #dbCodecRefsInAtFields> ^nil ]
   refsInSlow: aString [
     | info k r |
     r := OrderedCollection new.
@@ -688,7 +688,7 @@ Object subclass: DbCodec [
     obj setClassName: info className fields: (DbOldFields className: info className names: info fieldNames values: vals) indexed: ix.
     ^obj
   ]
-  primFill: obj bytes: s at: p size: k slots: sl format: f empty: marker [ <primitive: 219> ^nil ]
+  primFill: obj bytes: s at: p size: k slots: sl format: f empty: marker [ <primitive: #dbCodecFillBytesAt> ^nil ]
   fail: msg [ resolve := nil. ^DbError signal: 'db: bad record: ' , msg ]
   nextByte [
     | b |
@@ -743,9 +743,15 @@ Object subclass: DbCodec [
       b size > 32768 ifTrue: [^self fail: 'integer too large'].
       ^Integer fromBytes: b negative: t = 13].
     (t = 8 or: [t = 9]) ifTrue: [
-      c := Smalltalk at: self bytes asSymbol ifAbsent: [nil].
-      (c notNil and: [c isClass]) ifFalse: [^self fail: 'unknown class'].
+      c := ClassRegistry classNamed: self bytes asString.
+      c isNil ifTrue: [^self fail: 'unknown class'].
       ^t = 8 ifTrue: [c] ifFalse: [c class]].
     ^self fail: 'unknown value type ' , t printString
   ]
 ]
+
+"unité du noyau : noms libres déclarés (82-units.st, vérifié par tests/sunit/kernelunits.st)"
+"requires: Array ArrayedCollection Behavior BlockClosure ByteArray Character Class ClassRegistry ClassShape
+  Collection CompiledMethod Context Dictionary EmptySlot Error False FileLock Float IdentityDictionary Integer
+  LargePositiveInteger Metaclass MigrationError Object OrderedCollection Process Semaphore ServerSocket
+  ShapeMigrator SmallInteger Smalltalk Socket String Symbol True UndefinedObject"

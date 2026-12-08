@@ -121,7 +121,7 @@ Object subclass: StFrame [
 ]
 
 StBytecodes subclass: StCompiler [
-  | frame binds theClass ivars failed message line errorLine isDoIt baseLine depth checking checkClassVars checkGlobals warnings curAsm view syms scope implicitComponent |
+  | frame binds theClass ivars failed message line errorLine isDoIt baseLine depth checking checkClassVars checkGlobals warnings curAsm view syms scope implicitComponent strict |
   MaxDepth := 1000.
   QuickSelf := -1. QuickGetter := -2. QuickSetter := -1000. QuickConst := -1000000.
 
@@ -130,6 +130,20 @@ StBytecodes subclass: StCompiler [
    rend la CompiledMethod, ou un StCompileError (line, messageText) en cas d'erreur"
   StCompiler class >> compile: aString in: aClass [ ^self compile: aString in: aClass install: true ]
   StCompiler class >> compile: aString in: aClass install: aBoolean [ ^self compile: aString in: aClass install: aBoolean view: nil symbols: nil ]
+  "#(ligne message) si aString (une méthode de aClass) nomme une variable inconnue, sinon nil ;
+   rien n'est installé ni créé (les autres erreurs sont laissées au compilateur qui installera)"
+  StCompiler class >> undeclaredNameIn: aString for: aClass [
+    | node c m |
+    node := [StParser parseMethod: aString] on: StParseError do: [:e | nil].
+    node isNil ifTrue: [^nil].
+    c := self new.
+    c strict: true.
+    m := c compileMethod: node in: aClass install: false.
+    m isNil ifFalse: [^nil].
+    ^(c errorMessage notNil and: [c errorMessage startsWith: 'undeclared variable '])
+      ifTrue: [{c errorLine. c errorMessage}]
+      ifFalse: [nil]
+  ]
   "méthode d'une classe d'un module instancié dans un vat : contre sa vue et sa table de symboles"
   StCompiler class >> compile: aString in: aClass view: aView symbols: aVatSymbols [
     ^self compile: aString in: aClass install: true view: aView symbols: aVatSymbols
@@ -192,10 +206,10 @@ StBytecodes subclass: StCompiler [
             n := n + 1]]]].
     ^n
   ]
-  StCompiler class >> primGlobalAt: aName create: aBoolean [ <primitive: 237> ^self error: 'primGlobalAt:create: needs a name' ]
+  StCompiler class >> primGlobalAt: aName create: aBoolean [ <primitive: #stCompilerGlobalAtCreate> ^self error: 'primGlobalAt:create: needs a name' ]
   "oracle : la méthode compilée par le compilateur du runtime (st/70-codegen.lisp) sans être
    installée, ou #(ligne message)"
-  StCompiler class >> primLispCompile: aString in: aClass [ <primitive: 239> ^self error: 'primLispCompile:in: needs a String and a class' ]
+  StCompiler class >> primLispCompile: aString in: aClass [ <primitive: #stCompilerLispCompileIn> ^self error: 'primLispCompile:in: needs a String and a class' ]
 
   errorMessage [ ^message ]
   errorLine [ ^errorLine ]
@@ -310,9 +324,13 @@ StBytecodes subclass: StCompiler [
     a isNil ifFalse: [^a].
     a := StCompiler primGlobalAt: aSymbol create: false.
     a isNil ifFalse: [^a].
+    (strict == true and: [isDoIt not]) ifTrue: [^self fail: 'undeclared variable ' , aSymbol].
     ((self isUppercase: aSymbol) or: [isDoIt]) ifTrue: [^StCompiler primGlobalAt: aSymbol create: true].
     ^self fail: 'undefined variable ' , aSymbol
   ]
+  "mode strict (étape 7 du plan « sans globales ») : un nom inconnu est une erreur au lieu d'une
+   globale créée à nil"
+  strict: aBoolean [ strict := aBoolean ]
   view: anArray [ view := anArray ]
   symbols: aVatSymbols [ syms := aVatSymbols ]
   "portée d'un composant (voir compile:in:scope:)"
@@ -731,10 +749,20 @@ Behavior extend [
   "installe une méthode (table des méthodes, cache vidé) ; prim 238"
   primInstall: aMethod selector: aSymbol [ ^self primInstall: aMethod selector: aSymbol mirror: StructureMirror system ]
   primInstall: aMethod selector: aSymbol mirror: aMirror [
-    <primitive: 238>
+    <primitive: #behaviorInstallSelectorMirror>
     (StructureMirror mirror: aMirror allows: self) ifFalse: [^StructureMirror denied: self].
     ((aMethod isKindOf: CompiledMethod) and: [aSymbol isSymbol]) ifTrue: [
-      (aMethod primVerifyIn: self) ifNotNil: [:why | ^InvalidMethod new signal: 'invalid method: ' , why]].
+      (aMethod primVerifyIn: self) ifNotNil: [:why | ^InvalidMethod new signal: 'invalid method: ' , why].
+      "méthode scellée remplacée sans sa primitive (22-verify, sealed-conflict?)"
+      ((self whichClassIncludesSelector: aSymbol) ifNotNil: [:d | | old | old := d compiledMethodAt: aSymbol. old isSealed and: [old primitive ~= aMethod primitive]]) == true
+        ifTrue: [^InvalidMethod new signal: 'invalid method: sealed method (fast path): a redefinition must keep its primitive'].
+      "primitive d'autorité sous un miroir atténué (22-verify, vf-prim-ok?)"
+      ((aMethod primitive isInteger and: [aMethod primitive > 0]) and: [(Primitive genreOf: aMethod primitive) ~= 0])
+        ifTrue: [^InvalidMethod new signal: 'invalid method: authority primitive needs the root structure mirror']].
     ^self error: 'primInstall:selector: failed'
   ]
 ]
+
+"unité du noyau : noms libres déclarés (82-units.st, vérifié par tests/sunit/kernelunits.st)"
+"requires: Array Behavior ByteArray CompiledMethod Error InvalidMethod Metaclass Object OrderedCollection
+  Primitive StClassNode StParseError StParser StructureMirror World"

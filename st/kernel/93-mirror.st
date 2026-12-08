@@ -313,3 +313,7 @@ CompiledMethod extend [
   "miroir de la méthode dans le système vivant"
   asMethodMirror [ ^LiveEnvironment default mirrorOnMethod: self ]
 ]
+
+"unité du noyau : noms libres déclarés (82-units.st, vérifié par tests/sunit/kernelunits.st)"
+"requires: Behavior Capability CapabilityError CategoryError ChangeLog Changes CodeChanges CompiledMethod
+  DeployError Deployer Dictionary MirrorError Object ObjectMirror Smalltalk SystemOrganizer"

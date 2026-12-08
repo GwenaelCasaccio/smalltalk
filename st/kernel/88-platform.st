@@ -38,3 +38,6 @@ Platform subclass: WebPlatform [
   clipboardBackend [ ^#osc52 ]
   uiPreferencesPath [ ^'/.st/ui-language' ]
 ]
+
+"unité du noyau : noms libres déclarés (82-units.st, vérifié par tests/sunit/kernelunits.st)"
+"requires: Fs Object SystemClipboard"

@@ -11,11 +11,11 @@
  suite de la précédente allonge la même pièce."
 
 String extend [
-  primCommonPrefix: s [ <primitive: 262> | k | k := 0. [k < self size and: [k < s size and: [(self basicAt: k + 1) = (s basicAt: k + 1)]]] whileTrue: [k := k + 1]. ^k ]
-  primCommonSuffix: s [ <primitive: 263> | k | k := 0. [k < self size and: [k < s size and: [(self basicAt: self size - k) = (s basicAt: s size - k)]]] whileTrue: [k := k + 1]. ^k ]
+  primCommonPrefix: s [ <primitive: #stringCommonPrefix> | k | k := 0. [k < self size and: [k < s size and: [(self basicAt: k + 1) = (s basicAt: k + 1)]]] whileTrue: [k := k + 1]. ^k ]
+  primCommonSuffix: s [ <primitive: #stringCommonSuffix> | k | k := 0. [k < self size and: [k < s size and: [(self basicAt: self size - k) = (s basicAt: s size - k)]]] whileTrue: [k := k + 1]. ^k ]
   "positions (0..) des sauts de ligne des octets i..j"
   primNewlinesFrom: i to: j [
-    <primitive: 264>
+    <primitive: #stringNewlinesFromTo>
     | r |
     r := OrderedCollection new.
     i to: j do: [:k | (self basicAt: k) = 10 ifTrue: [r add: k - 1]].
@@ -386,3 +386,6 @@ TextBuffer subclass: PieceTable [
     ^Array with: row with: p - (self offsetOfLine: row)
   ]
 ]
+
+"unité du noyau : noms libres déclarés (82-units.st, vérifié par tests/sunit/kernelunits.st)"
+"requires: Array Character Error FileText Fs Object OrderedCollection String TextBuffer WriteStream"

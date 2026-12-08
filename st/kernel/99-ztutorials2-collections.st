@@ -613,3 +613,8 @@ Try adding 3 again: the size does not grow.'
     examples: {example. other}.
   page prerequisites: #(#collectionPSet #collectionPSortedMap). TutorialLibrary register: page.
 ]
+
+"unité du noyau : noms libres déclarés (82-units.st, vérifié par tests/sunit/kernelunits.st)"
+"requires: Array ByteArray Dictionary IdentityDictionary IdentitySet Interval OrderedCollection PList PMap
+  PSet PSortedMap PSortedSet PVector Set SortedCollection String Symbol TutorialExample TutorialLibrary
+  TutorialPage"

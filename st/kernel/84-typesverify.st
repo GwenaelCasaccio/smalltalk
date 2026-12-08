@@ -1542,3 +1542,9 @@ TyType class extend [
 SequenceableCollection extend [
   allButLastDo: aBlock [ 1 to: self size - 1 do: [:i | aBlock value: (self at: i)] ]
 ]
+
+"unité du noyau : noms libres déclarés (82-units.st, vérifié par tests/sunit/kernelunits.st)"
+"requires: Array Behavior BlockClosure Character CompiledMethod Dictionary Error IdentityDictionary
+  IdentitySet Object OrderedCollection SequenceableCollection Set Smalltalk StClassNode StEvalNode
+  StParseError StParser TyBlock TyClassInfo TyContext TyMeta TyNil TyRef TySig TyType TypeDeclarations
+  TypeEnvironment TypeParser TypeSyntaxError UndefinedObject"

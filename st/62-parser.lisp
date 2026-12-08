@@ -379,7 +379,7 @@
     stmts))
 
 ; --- méthodes (syntaxe de classes GNU)
-; `<primitive: N>` ou autre pragma (à mots-clés ou unaire) ignoré ; renvoie le numéro de primitive (0 sinon)
+; `<primitive: N>`, `<primitive: #nom>` ou autre pragma (à mots-clés ou unaire) ignoré ; renvoie le numéro de primitive (0 sinon)
 (define pr-was-primitive 0)
 (define (parse-pragma)
   (let ((prim 0))
@@ -391,7 +391,14 @@
               (begin
                 (set! pr-was-primitive 1)
                 (adv!)
-                (if (= tok-kind t-int) (begin (set! prim tok-val) (adv!)) (perr! "primitive number expected")))
+                ; numéro, ou nom déclaré dans la table des primitives (21-primtable)
+                (cond ((= tok-kind t-int)
+                       (set! prim tok-val)
+                       (if (= (prim-name-of prim) 0) (begin (set! prim 0) (perr! "undeclared primitive")) (adv!)))
+                      ((= tok-kind t-symbol)
+                       (set! prim (prim-number-of tok-text))
+                       (if (= prim 0) (perr! "unknown primitive name") (adv!)))
+                      (else (perr! "primitive number expected"))))
               ; arguments : jetons sautés jusqu'au `>`, sauf un tableau littéral, lu en entier (comme
               ; StParser : `<a: #(x >)>` est un pragma valide, `<a: #(>` une erreur)
               (while (and (!= tok-kind t-eof) (not (is-binary? s-gt)))

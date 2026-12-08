@@ -225,3 +225,7 @@ Use Print it to see a result, Inspect it to explore the object, or browse the im
 Examples run with a dedicated tutorial session as self. Reset closes its resources.'
     examples: {example})
 ]
+
+"unité du noyau : noms libres déclarés (82-units.st, vérifié par tests/sunit/kernelunits.st)"
+"requires: Array Compiler Dictionary Error MarkdownViewer Object OrderedCollection SmallInteger Smalltalk
+  String WriteStream"

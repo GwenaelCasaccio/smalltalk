@@ -163,3 +163,6 @@ Task extend [
 CheckItem extend [
   editToggle [ ^self editSet: #checked: get: #isChecked to: self isChecked not ]
 ]
+
+"unité du noyau : noms libres déclarés (82-units.st, vérifié par tests/sunit/kernelunits.st)"
+"requires: Array CheckItem Object OrderedCollection OutlineNode Task"

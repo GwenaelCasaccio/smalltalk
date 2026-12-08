@@ -222,3 +222,7 @@ ProfileCommand extend [
     ^ShellSilent new
   ]
 ]
+
+"unité du noyau : noms libres déclarés (82-units.st, vérifié par tests/sunit/kernelunits.st)"
+"requires: Application Array Command Desktop Dictionary Error FileError Fs Job ListView OrderedCollection
+  Processor ProfileResult Profiler Run RunError ShellSilent Smalltalk SplitView String TextView WriteStream"

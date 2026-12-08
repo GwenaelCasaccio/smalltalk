@@ -1116,3 +1116,9 @@ Eval [
   Smalltalk at: 'plans' put: PlansCommand new.
   Application register: OutlineTool
 ]
+
+"unité du noyau : noms libres déclarés (82-units.st, vérifié par tests/sunit/kernelunits.st)"
+"requires: Action Agenda Application Array Character CheckItem Checklist CodeBlock Collection Command
+  CommitConflict Date Desktop Dictionary EditorView Error Fs IdentitySet Key KeyChord Link ListView Note
+  OrderedCollection Outline OutlineHistory OutlineNode OutlineTable PlanBase PlanBaseError PlanBases Processor
+  RunError Section Smalltalk SplitView String TableView Task TextEditor TextView Utf8 View WriteStream"

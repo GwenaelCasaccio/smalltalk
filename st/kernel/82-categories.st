@@ -46,22 +46,24 @@ Object subclass: ClassCategory [
 ]
 
 Object subclass: SystemOrganizer [
-  | categories byClass version environment absorbs |
+  | categories byClass version environment absorbs unitOf |
   Live := nil.
   "catégorie des fichiers du noyau : (préfixe du nom de fichier -> catégorie), le premier qui
    convient ; sinon le nom du fichier sans numéro ni extension"
   KernelUnits := nil.
+  "variables partagées par tous les domaines (étape 6) : l'organisation du système vivant"
+  SystemOrganizer class >> sharedVariables [ ^#(#Live #KernelUnits) ]
   SystemOrganizer class >> new [ ^self basicNew init ]
   "l'organisateur du système vivant (aussi la globale SystemOrganization)"
   SystemOrganizer class >> live [ ^Live ifNil: [Live := self new beLive] ]
-  SystemOrganizer class >> primTakeLoaded [ <primitive: 299> ^#() ]
+  SystemOrganizer class >> primTakeLoaded [ <primitive: #systemOrganizerTakeLoaded> ^#() ]
   SystemOrganizer class >> kernelUnits [
     ^KernelUnits ifNil: [KernelUnits := #(
       #('10-object' 'Noyau-Objets') #('30-number' 'Noyau-Nombres') #('40-collection' 'Noyau-Collections') #('41-pcollections' 'Noyau-Collections')
       #('50-string' 'Noyau-Texte') #('60-stream' 'Noyau-Flux') #('70-process' 'Noyau-Processus')
       #('80-exception' 'Noyau-Exceptions') #('81-atomic' 'Noyau-Processus') #('81-interrupt' 'Noyau-Processus')
       #('81-objectmirror' 'Noyau-Réflexion') #('81-weak' 'Noyau-Mémoire') #('82-categories' 'Noyau-Réflexion') #('82-classhash' 'Noyau-Réflexion')
-      #('82-datareg' 'Données-Registre') #('82-reflect' 'Noyau-Réflexion') #('83-changes' 'Code-Changements') #('83-composite' 'Code-Composition')
+      #('82-datareg' 'Données-Registre') #('82-inventory' 'Noyau-Réflexion') #('82-units' 'Noyau-Réflexion') #('82-domainlocal' 'Noyau-Réflexion') #('82-reflect' 'Noyau-Réflexion') #('83-changes' 'Code-Changements') #('83-composite' 'Code-Composition')
       #('83-delay' 'Noyau-Processus') #('83-grammar' 'Langages-Grammaires') #('84-regex' 'Texte-Regex') #('84-types' 'Types') #('84-st' 'Compilateur')
       #('85-files' 'Système-Fichiers') #('86-files2' 'Système-Fichiers') #('86-trash' 'Système-Fichiers') #('86-date' 'Noyau-Dates')
       #('87-alias' 'Shell') #('87-profile' 'Outils-Profileur') #('88-clipboard' 'Bureau-Presse-papiers') #('88-platform' 'Système-Plateforme')
@@ -109,7 +111,7 @@ Object subclass: SystemOrganizer [
     ^(String with: (stem at: 1) asUppercase) , (stem copyFrom: 2 to: stem size)
   ]
 
-  init [ categories := Dictionary new. byClass := Dictionary new. version := 0. absorbs := false ]
+  init [ categories := Dictionary new. byClass := Dictionary new. version := 0. absorbs := false. unitOf := Dictionary new ]
   "organisateur du système vivant : reprend les classes notées par le chargeur du runtime"
   beLive [ absorbs := true ]
   isLive [ ^absorbs == true ]
@@ -122,6 +124,8 @@ Object subclass: SystemOrganizer [
 
   "classes chargées depuis la dernière fois (80-loader.lisp) : catégorie du pragma, ou de leur
    fichier du noyau si elles n'en ont pas"
+  "unité (nom du fichier chargé, '85-files.st') qui a défini la classe nommée aName, nil si inconnue"
+  unitOf: aName [ self absorbLoaded. ^unitOf at: aName asSymbol ifAbsent: [nil] ]
   absorbLoaded [
     | a units |
     absorbs == true ifFalse: [^self].
@@ -130,6 +134,8 @@ Object subclass: SystemOrganizer [
     units := Dictionary new.
     1 to: a size by: 3 do: [:i | | n cat unit |
       n := (a at: i) asSymbol. cat := a at: i + 1. unit := a at: i + 2.
+      "l'unité (fichier) qui a chargé la classe la première : celle qui la définit"
+      (unit notNil and: [(unitOf includesKey: n) not]) ifTrue: [unitOf at: n put: unit].
       ((Smalltalk at: n ifAbsent: [nil]) isKindOf: Behavior) ifTrue: [
         cat notNil
           ifTrue: [self basicClassify: n under: cat]
@@ -274,3 +280,7 @@ Eval [
   "créée par l'amorçage du runtime et jamais étendue par un fichier du noyau"
   ByteArray category isNil ifTrue: [ByteArray basicCategory: 'Noyau-Collections']
 ]
+
+"unité du noyau : noms libres déclarés (82-units.st, vérifié par tests/sunit/kernelunits.st)"
+"requires: Behavior ByteArray Dictionary Error Metaclass Object OrderedCollection Smalltalk SortedCollection
+  String"

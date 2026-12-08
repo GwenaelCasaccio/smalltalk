@@ -325,52 +325,11 @@
 (define st-in-vat 0)
 (define (proc-note-vat!) (set! st-in-vat (!= (proc-vat-of-active) st-nil)))
 
-(define vat-deny 0)
-; genre k (1 à 10) : la capacité qui rend ces primitives (25-capability) ; 10 = jamais rendues
-(define (vat-deny-range! lo hi k)
-  (while (<= lo hi) (aset! u8 vat-deny lo k) (set! lo (+ lo 1))))
-(define (vat-deny-init!)
-  (set! vat-deny (xmalloc prim-max))
-  (mem-fill! vat-deny (/ prim-max 8) 0)
-  ; 1 sortie (Transcript : caractère, entier, chaîne)
-  (vat-deny-range! 50 52 1)
-  ; 2 globales du système (Smalltalk at: at:put: includesKey: globalNames, allClasses)
-  (vat-deny-range! 80 82 2) (vat-deny-range! 133 133 2) (vat-deny-range! 148 149 2)
-  ; 3 compilation et structure (le miroir de structure reste exigé par les primitives de structure),
-  ; globales du compilateur, Lisp compilé pour une classe, do-it avec receveur
-  ; (237 et 241 : seulement en lecture dans un vat, vérifié par la primitive ; 237 crée une globale
-  ; sous un grant: du genre 3)
-  (vat-deny-range! 74 74 3) (vat-deny-range! 77 77 3) (vat-deny-range! 142 143 3)
-  (vat-deny-range! 185 186 3) (vat-deny-range! 188 188 3) (vat-deny-range! 205 205 3)
-  (vat-deny-range! 238 239 3) (vat-deny-range! 242 242 3)
-  ; 4 processus : redémarrer un cadre, tous les processus, injection dans un autre processus
-  (vat-deny-range! 176 176 4) (vat-deny-range! 190 190 4) (vat-deny-range! 171 171 4)
-  ; 5 tout le tas : become, toutes les instances, remplissage de la base objet (la réflexion sur un
-  ; objet qu'on tient, instVarAt: & co, reste : la table de symboles la contrôle, et StCompiler s'en sert)
-  (vat-deny-range! 187 187 5) (vat-deny-range! 298 298 5) (vat-deny-range! 189 189 5) (vat-deny-range! 219 219 5)
-  ; 6 appels système (fichiers, programmes, réseau)
-  (vat-deny-range! 134 134 6) (vat-deny-range! 169 169 6) (vat-deny-range! 177 177 6)
-  ; 7 terminal, interruptions, fin de session, tranches, attente de l'entrée, réveil
-  (vat-deny-range! 130 132 7) (vat-deny-range! 158 158 7) (vat-deny-range! 160 165 7)
-  (vat-deny-range! 173 173 7) (vat-deny-range! 175 175 7)
-  ; 8 Lisp du runtime, profileur
-  (vat-deny-range! 245 249 8) (vat-deny-range! 267 270 8)
-  ; 9 conteneurs : créer, démarrer, lier, sceller sa VM, compiler une demande, mourir (le lien d'un
-  ; conteneur déjà tenu reste utilisable : c'est une capacité) ; opérations de la VM
-  (vat-deny-range! 272 272 9) (vat-deny-range! 279 280 9) (vat-deny-range! 282 283 9)
-  (vat-deny-range! 291 291 9) (vat-deny-range! 300 300 9)
-  ; 10 (jamais rendues) : miroirs de structure, mémoire retenue des vats ; sauf 306 (allows: : une
-  ; question sur un miroir, posée par le repli des primitives de compilation quand le compilateur
-  ; Smalltalk compile : du genre 3, rendue au code de l'hôte sous un grant: qui permet #compile)
-  (vat-deny-range! 303 305 10) (vat-deny-range! 306 306 3) (vat-deny-range! 307 308 10) (vat-deny-range! 317 317 10)
-  ; (310 nouvelle table, 312 table d'un vat, 140 compilation contre une vue : permis dans un vat
-  ; seulement pour une table incluse dans la sienne, vérifié par la primitive)
-  )
-
-; genre de la primitive n si elle est refusée dans un vat (0 sinon)
-(define (vat-denied? n)
-  (if (= vat-deny 0) (vat-deny-init!))
-  (if (and (> n 0) (< n prim-max)) (aref u8 vat-deny n) 0))
+; genre de la primitive n si elle est refusée dans un vat (0 sinon) : colonne des genres de la table
+; des primitives (21-primtable). Quelques primitives refusées se vérifient elles-mêmes en plus (237 et
+; 241 : seulement en lecture dans un vat ; 310, 312 et 140 : permises pour une table incluse dans
+; celle du vat ; 306 est du genre 3 : une question sur un miroir posée par le compilateur Smalltalk).
+(define (vat-denied? n) (prim-genre-of n))
 
 ; --- journal des refus (inventaire : qu'est-ce qu'un code de l'hôte demande quand il tourne dans un
 ; vat ?) : un compte par primitive refusée, tenu seulement quand le journal est ouvert (prim 318)

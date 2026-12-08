@@ -20,7 +20,7 @@ Object subclass: Wire [
   "prim 284 (58-vmworld.lisp) : mêmes octets ; elle échoue dans tout cas inhabituel (classe
    dérivée, valeur non copiable, trop profond), traité ici"
   Wire class >> encode: anObject [
-    <primitive: 284>
+    <primitive: #wireEncode>
     | s |
     s := WriteStream on: (String new: 64).
     self put: anObject on: s depth: 0.
@@ -86,7 +86,7 @@ Object subclass: Wire [
   "prim 285 : mêmes valeurs ; elle échoue sur un texte invalide (ou une chaîne d'une autre classe,
    un symbole avec un octet nul), l'erreur vient d'ici"
   Wire class >> decode: aString [
-    <primitive: 285>
+    <primitive: #wireDecode>
     | r |
     r := WireReader on: aString.
     ^r finish: (r next: 0)
@@ -248,3 +248,7 @@ Object subclass: MessageChannel [
   close [ socket close ]
   isConnected [ ^socket isConnected and: [socket ended not] ]
 ]
+
+"unité du noyau : noms libres déclarés (82-units.st, vérifié par tests/sunit/kernelunits.st)"
+"requires: Array ByteArray Character DataDecoder DataEncoder DataError Dictionary Error Float Fraction Integer
+  Object Semaphore Set SmallInteger String WriteStream"

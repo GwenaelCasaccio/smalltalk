@@ -389,3 +389,8 @@ Eval [
   ) do: [:entry | I18n register: ('assistant.' , entry first asString) asSymbol english: (entry at: 3) french: (entry at: 2)].
   Application register: TutorialAssistant
 ]
+
+"unité du noyau : noms libres déclarés (82-units.st, vérifié par tests/sunit/kernelunits.st)"
+"requires: Application Array Browser Desktop Error Fs I18n IdentityDictionary Input Label ListView
+  MarkdownViewer Object OrderedCollection Platform Set SplitView String ToolJob TutorialError TutorialLibrary
+  TutorialLinks TutorialTools UserInterrupt WriteStream"

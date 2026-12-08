@@ -142,3 +142,7 @@ Object extend [
 Command extend [
   | stage [ ^self value | stage ]
 ]
+
+"unité du noyau : noms libres déclarés (82-units.st, vérifié par tests/sunit/kernelunits.st)"
+"requires: BlockClosure Boolean Character Command Error FileEntry Fs Job Object OrderedCollection PipeStage
+  Regex Run RunError String Symbol WriteStream"

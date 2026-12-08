@@ -696,3 +696,8 @@ Eval [
   Smalltalk at: 'agenda' put: AgendaCommand new.
   Application register: AgendaTool
 ]
+
+"unité du noyau : noms libres déclarés (82-units.st, vérifié par tests/sunit/kernelunits.st)"
+"requires: Application Array Character Checkbox Collection Command Date Error FileError FormDialog Fs ListView
+  Object OrderedCollection Outline OutlineNode OutlineTool PlanBase PlanBaseError PlanBases Smalltalk
+  SplitView String Task Utf8 View WriteStream"

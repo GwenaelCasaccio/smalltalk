@@ -119,10 +119,10 @@ Object subclass: Mock [
 
   setMockState: aState [ mockState := aState ]
   mockState [ ^mockState ]
-  class [ <primitive: 21> ]
+  class [ <primitive: #objectClass> ]
   "vraie classe (miroirs, sérialiseurs : Object>>basicClass), sans transmission"
-  basicClass [ <primitive: 21> ]
-  identityHash [ <primitive: 97> ]
+  basicClass [ <primitive: #objectClass> ]
+  identityHash [ <primitive: #objectIdentityHash> ]
   mustBeBoolean [ ^NonBooleanReceiver signalOn: self named: 'a Mock' ]
   ~~ anObject [ ^(self == anObject) == false ]
   doesNotUnderstand: aMessage [
@@ -268,3 +268,7 @@ TestCase extend [
   ]
   invocationsOf: aMock [ ^(Mock stateOf: aMock) invocations copy ]
 ]
+
+"unité du noyau : noms libres déclarés (82-units.st, vérifié par tests/sunit/kernelunits.st)"
+"requires: Character Error Is Matcher NonBooleanReceiver Object OrderedCollection Processor Smalltalk String
+  TestCase TestFailure WriteStream"

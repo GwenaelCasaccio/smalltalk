@@ -529,10 +529,10 @@ Object subclass: FarRef [
   setConnection: c id: n [ farConnection := c. farId := n ]
   farConnection [ ^farConnection ]
   farId [ ^farId ]
-  class [ <primitive: 21> ]
+  class [ <primitive: #objectClass> ]
   "vraie classe (miroirs, sérialiseurs : Object>>basicClass), sans transmission"
-  basicClass [ <primitive: 21> ]
-  identityHash [ <primitive: 97> ]
+  basicClass [ <primitive: #objectClass> ]
+  identityHash [ <primitive: #objectIdentityHash> ]
   mustBeBoolean [ ^NonBooleanReceiver signalOn: self named: 'a FarRef (a remote object: use then:)' ]
   ~~ x [ ^(self == x) == false ]
   = x [ ^self == x ]
@@ -602,3 +602,10 @@ Object subclass: FarRef [
   doesNotUnderstand: aMessage [ ^self farDeliver: aMessage selector arguments: aMessage arguments ]
 ]
 Eval [ FarRef instVarAt: 1 put: nil. Vat remoteRefClass: FarRef ]
+
+"unité du noyau : noms libres déclarés (82-units.st, vérifié par tests/sunit/kernelunits.st)"
+"requires: Array Association BoxedFloat64 ByteArray Character CompileError DataType Dictionary Error Exception
+  False Fraction IdentityDictionary Job LargeNegativeInteger LargePositiveInteger NonBooleanReceiver Object
+  OrderedCollection Processor Promise PromiseResolver Semaphore SmallFloat64 SmallInteger Smalltalk String
+  Symbol Transcript True UndefinedObject Vat VatError VatGone VmChannel VmWorld WeakRef WeakRegistry Wire
+  WorldError WriteStream"

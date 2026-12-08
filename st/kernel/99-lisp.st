@@ -14,11 +14,11 @@ Object subclass: LispEnvironment [
   Runtime := nil.
   LispEnvironment class >> runtime [ Runtime isNil ifTrue: [Runtime := self new]. ^Runtime ]
   LispEnvironment class >> primQuery: k with: x [
-    <primitive: 245>
+    <primitive: #lispEnvironmentQueryWith>
     ^LispError new signal: 'Lisp metadata unavailable'
   ]
   LispEnvironment class >> primCompile: aSource name: aName line: aLine [
-    <primitive: 246>
+    <primitive: #lispEnvironmentCompileNameLine>
     ^LispError new signal: 'Lisp compilation unavailable'
   ]
   query: k with: x [ ^LispEnvironment primQuery: k with: x ]
@@ -474,3 +474,7 @@ sont recompilés ; noté dans le journal en session interactive)'
 ]
 
 Eval [ Application register: LispBrowser ]
+
+"unité du noyau : noms libres déclarés (82-units.st, vérifié par tests/sunit/kernelunits.st)"
+"requires: Application Array ChangeLog Changes Character Dictionary Error Inspector ListView Object
+  ResultViewer Smalltalk SplitView String TextView ToolEval View WriteStream"

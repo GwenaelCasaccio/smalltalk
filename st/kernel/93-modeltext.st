@@ -15,7 +15,7 @@
 Object subclass: Changes [
   Target := nil.
   Changes class >> primParseCommands: aString [
-    <primitive: 200>
+    <primitive: #changesParseCommands>
     (Compiler useSmalltalkFor: aString) ifFalse: [^nil].
     ^StSourceItems commandsOf: aString
   ]
@@ -243,3 +243,7 @@ Change class extend [
     ^s contents
   ]
 ]
+
+"unité du noyau : noms libres déclarés (82-units.st, vérifié par tests/sunit/kernelunits.st)"
+"requires: Behavior CategoryError Change ChangeList Character Compiler DeployError Deployer Error
+  LiveEnvironment ModelEnvironment Object OrderedCollection Smalltalk StSourceItems String WriteStream"

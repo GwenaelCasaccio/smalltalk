@@ -1255,3 +1255,8 @@ Object subclass: ChatSession [
     ^true
   ]
 ]
+
+"unité du noyau : noms libres déclarés (82-units.st, vérifié par tests/sunit/kernelunits.st)"
+"requires: Array Character Crypto DataRegistry DataType Delay Dictionary Error Framing Fs MessageChannel Mkdir
+  Object ObjectDB OrderedCollection PersistentDictionary PersistentList Semaphore ServerSocket Set SharedQueue
+  SmallInteger SortedCollection String Transcript Wire WireError WriteStream"

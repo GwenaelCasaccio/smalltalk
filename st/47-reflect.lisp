@@ -884,6 +884,23 @@
       ((or (and (>= n 310) (<= n 314)) (= n 317)) (vsym-prim! n argc))
       ((= n 318) (if (= (proc-vat-of-active) st-nil) (vat-deny-log-prim! argc) 0))
       ((or (= n 319) (and (>= n 342) (<= n 348))) (capa-prim! n argc))
+      ((= n 350)
+       ; Primitive class>>primInfo: nomOuNuméro → #(numéro nom genre chemin-rapide) d'après la table (21-primtable),
+       ; nil si la primitive n'est pas déclarée
+       (let ((k (arg! argc 1)) (n2 0))
+         (cond ((int? k) (set! n2 (int-val k)))
+               ((bytes-obj? k) (set! n2 (prim-number-of (oop-cstr k)))))
+         (if (= (prim-name-of n2) 0)
+             (prim-return! argc st-nil)
+             (begin
+               (gc-ensure! 512)
+               ; gc-ensure! a fait la place des deux objets : pas de collecte entre eux
+               (let ((a (array-new 4)) (str (st-string (prim-name-of n2))))
+                 (ctx-at-put! a 0 (st-int n2))
+                 (ctx-at-put! a 1 str)
+                 (ctx-at-put! a 2 (st-int (prim-genre-of n2)))
+                 (ctx-at-put! a 3 (st-bool (prim-fast? n2)))
+                 (prim-return! argc a))))))
       ((= n 302)
        ; Object>>isReadOnlyObject : gelé (méthode vérifiée et ses tableaux)
        (prim-return! argc (st-bool (frozen? rcv))))
@@ -895,9 +912,10 @@
                   (ptr? sel) (= (oop-class sel) cls-symbol))
              (begin
                (gc-ensure! (+ 1024 (* 32 (if (= (oop-at rcv cls-methods) st-nil) 16 (oop-size (oop-at rcv cls-methods))))))
-               (if (method-install! (arg! argc 0) (arg! argc 2) (arg! argc 1))
-                   (prim-return! argc (arg! argc 1))
-                   0))
+               (set! install-authority (if (= (arg! argc 3) st-smirror) 1 0))
+               (let ((ok (method-install! (arg! argc 0) (arg! argc 2) (arg! argc 1))))
+                 (set! install-authority 1)
+                 (if ok (prim-return! argc (arg! argc 1)) 0)))
              0)))
       ((= n 239)
        ; StCompiler class>>primLispCompile: source in: classe → CompiledMethod compilée par le
@@ -1061,7 +1079,9 @@
                               (set! cg-view (if (= argc 4) (arg! argc 2) 0))
                               (set! cg-syms (if (= argc 4) (arg! argc 3) 0))
                               (set! cg-scope (if (= argc 3) (arg! argc 2) 0))
+                              (set! install-authority (if (= (arg! argc argc) st-smirror) 1 0))
                               (let ((r (compile-method! (arg! argc 0) node)))
+                                (set! install-authority 1)
                                 (set! cg-view 0)
                                 (set! cg-syms 0)
                                 (set! cg-scope 0)

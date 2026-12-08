@@ -45,6 +45,8 @@ Object subclass: VmWorld [
   LispMark := 0.
   LispQuotaInChild := 0.
   Template := nil.
+  "variables partagées par tous les domaines (étape 6) : le lien avec le conteneur parent et le modèle des conteneurs"
+  VmWorld class >> sharedVariables [ ^#(#Template #ParentLink #LispMark #LispQuotaInChild) ]
 
   VmWorld class >> new [ ^self spawn: '' ]
   VmWorld class >> native [ ^self spawn: 'native' ]
@@ -127,27 +129,27 @@ Object subclass: VmWorld [
           ifFalse: ['']) , 'chargement en erreur : ' , (t copyFrom: i + 1 to: t size) trimSeparators].
     ^w
   ]
-  VmWorld class >> primBoot: options sources: anArray size: n [ <primitive: 283> ^nil ]
+  VmWorld class >> primBoot: options sources: anArray size: n [ <primitive: #vmWorldBootSourcesSize> ^nil ]
 
   "--- primitives (st/58-vmworld.lisp)"
-  VmWorld class >> primSpawn: options [ <primitive: 272> ^nil ]
-  VmWorld class >> primSend: n bytes: aString [ <primitive: 273> ^-22 ]
-  VmWorld class >> primReceive: n [ <primitive: 274> ^-22 ]
-  VmWorld class >> primState: n [ <primitive: 275> ^-3 ]
+  VmWorld class >> primSpawn: options [ <primitive: #vmWorldSpawn> ^nil ]
+  VmWorld class >> primSend: n bytes: aString [ <primitive: #vmWorldSendBytes> ^-22 ]
+  VmWorld class >> primReceive: n [ <primitive: #vmWorldReceive> ^-22 ]
+  VmWorld class >> primState: n [ <primitive: #vmWorldState> ^-3 ]
   "aussi le placement : bit 64 = file déterministe de l'arbre"
-  VmWorld class >> primState: n detail: aBoolean [ <primitive: 275> ^-3 ]
-  VmWorld class >> primKill: n [ <primitive: 276> ^-3 ]
-  VmWorld class >> primFailure: n [ <primitive: 277> ^nil ]
-  VmWorld class >> primBudget: n n: k [ <primitive: 278> ^-22 ]
-  VmWorld class >> primSeal [ <primitive: 279> ^false ]
-  VmWorld class >> primCompileRequest: aString [ <primitive: 280> ^#(0 'compilation impossible') ]
-  VmWorld class >> primLispUsed [ <primitive: 281> ^0 ]
-  VmWorld class >> primDie: code [ <primitive: 282> ^nil ]
+  VmWorld class >> primState: n detail: aBoolean [ <primitive: #vmWorldState> ^-3 ]
+  VmWorld class >> primKill: n [ <primitive: #vmWorldKill> ^-3 ]
+  VmWorld class >> primFailure: n [ <primitive: #vmWorldFailure> ^nil ]
+  VmWorld class >> primBudget: n n: k [ <primitive: #vmWorldBudget> ^-22 ]
+  VmWorld class >> primSeal [ <primitive: #vmWorldSeal> ^false ]
+  VmWorld class >> primCompileRequest: aString [ <primitive: #vmWorldCompileRequest> ^#(0 'compilation impossible') ]
+  VmWorld class >> primLispUsed [ <primitive: #vmWorldLispUsed> ^0 ]
+  VmWorld class >> primDie: code [ <primitive: #vmWorldDie> ^nil ]
   "lien direct entre deux enfants (vats, étape 9) : 'pa pb' (numéro du canal vers l'autre dans
    chacun), ou nil"
-  VmWorld class >> primLink: a with: b [ <primitive: 291> ^nil ]
+  VmWorld class >> primLink: a with: b [ <primitive: #vmWorldLinkWith> ^nil ]
   "op des VM enfants à argument texte (86 VM_PRIORITY, 87 VM_MAXVMS) : son statut"
-  VmWorld class >> primVmOp: op args: aString [ <primitive: 300> ^-22 ]
+  VmWorld class >> primVmOp: op args: aString [ <primitive: #vmWorldVmOpArgs> ^-22 ]
   "priorité d'un enfant (VM_PRIORITY) : p nil = lecture, sinon l'ancienne et p posée ; statut
    négatif (-22 hors de 1-9, -3 inconnu, -1 pour soi-même)"
   VmWorld class >> primPriority: n set: p [
@@ -725,3 +727,8 @@ Delay class extend [
   "copie de la VM (VmWorld) : les échéances des processus oubliés ne servent plus"
   resetAfterCopy [ DelayQueue := OrderedCollection new. self primSchedule: nil ]
 ]
+
+"unité du noyau : noms libres déclarés (82-units.st, vérifié par tests/sunit/kernelunits.st)"
+"requires: Array Character Delay DelayQueue Dictionary Error FileError Fs IdentityDictionary Integer Job
+  Object OrderedCollection Processor Semaphore Smalltalk String Transcript Vat VatConnection WeakRegistry Wire
+  World WriteStream"

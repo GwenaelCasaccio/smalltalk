@@ -379,3 +379,7 @@ Object subclass: ShellLineScanner [
     self add: #binary value: op
   ]
 ]
+
+"unité du noyau : noms libres déclarés (82-units.st, vérifié par tests/sunit/kernelunits.st)"
+"requires: Array BlockClosure Character Error False Float Fs Object OrderedCollection Set ShellSyntax
+  SmallInteger Smalltalk String Symbol True UndefinedObject WriteStream"

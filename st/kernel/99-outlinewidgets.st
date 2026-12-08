@@ -309,3 +309,7 @@ OutlineTool extend [
         (skipped = 0 ifTrue: [''] ifFalse: [', ' , skipped printString , ' non exécuté(s) (plan non fiable)'])]
   ]
 ]
+
+"unité du noyau : noms libres déclarés (82-units.st, vérifié par tests/sunit/kernelunits.st)"
+"requires: Array Attr Character CodeBlock Dictionary EditorView Error Fs Key OutlineEdit OutlineSandbox
+  OutlineTable OutlineTool SplitView String TextView ToolEval ToolJob Utf8 View"

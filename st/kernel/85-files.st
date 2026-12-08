@@ -2,12 +2,12 @@
 
 Object extend [
   "erreur sans trace (voir prim 136)"
-  primFail: aString [ <primitive: 136> ^nil ]
+  primFail: aString [ <primitive: #objectFail> ^nil ]
 ]
 
 String extend [
   "chemin absolu sans `.`, `..` ni `/` en double (le receveur doit commencer par /)"
-  primNormalizePath [ <primitive: 170> ^self ]
+  primNormalizePath [ <primitive: #stringNormalizePath> ^self ]
 ]
 
 Error subclass: FileError [
@@ -68,17 +68,62 @@ Object subclass: FileLock [
 
 "Système d'exploitation : appels système (instruction Sys) ; toutes les erreurs lèvent FileError"
 Object subclass: Fs [
-  "(repli : la primitive a échoué ; dans un processus d'un vat léger, elle est refusée : l'accès du
-   processus, s'il en a un, peut la permettre — vatSys:…)"
-  Fs class >> primSys: op a: a b: b [ <primitive: 134> ^self vatSys: op a: a b: b dir: nil env: nil ]
-  "idem, le programme lancé (RUN, EXEC, EXEC_TTY, SPAWN) travaille dans le répertoire d"
-  Fs class >> primSys: op a: a b: b dir: d [ <primitive: 169> ^self vatSys: op a: a b: b dir: d env: nil ]
-  "idem avec les variables d'environnement propres au processus (EXEC_ENV)"
-  Fs class >> primSys: op a: a b: b dir: d env: e [ <primitive: 177> ^self vatSys: op a: a b: b dir: d env: e ]
-  "les mêmes, sous le grant: d'un FileAccess (sans repli : -38)"
-  Fs class >> grantedSys: op a: a b: b [ <primitive: 134> ^-38 ]
-  Fs class >> grantedSys: op a: a b: b dir: d [ <primitive: 169> ^-38 ]
-  Fs class >> grantedSys: op a: a b: b dir: d env: e [ <primitive: 177> ^-38 ]
+  "appel système (le programme lancé par RUN, EXEC, EXEC_TTY, SPAWN travaille dans le répertoire d ;
+   EXEC_ENV : avec les variables d'environnement e) sous la capacité du processus (Fs capability),
+   passée en dernier argument à la primitive (plan « sans globales, primitives explicites », étape 3) ;
+   sans capacité (processus d'un vat léger) : par le refus ambiant et l'accès du processus"
+  Fs class >> primSys: op a: a b: b [
+    ^self capability ifNil: [self ambientSys: op a: a b: b] ifNotNil: [:c | self primSys: op a: a b: b cap: c]
+  ]
+  Fs class >> primSys: op a: a b: b dir: d [
+    ^self capability ifNil: [self ambientSys: op a: a b: b dir: d] ifNotNil: [:c | self primSys: op a: a b: b dir: d cap: c]
+  ]
+  Fs class >> primSys: op a: a b: b dir: d env: e [
+    ^self capability
+      ifNil: [self ambientSys: op a: a b: b dir: d env: e]
+      ifNotNil: [:c | self primSys: op a: a b: b dir: d env: e cap: c]
+  ]
+  "capacité des appels système du processus : celle de son environnement (#capability, posée par
+   useCapability:during:), sinon la racine de l'hôte (Capability system ; nil dans un vat léger)"
+  Fs class >> capability [ ^Processor activeProcess environment at: #capability ifAbsent: [Capability system] ]
+  "aBlock évalué avec cette capacité pour les appels système du processus (et de ceux qu'il crée) :
+   une capacité atténuée ou révocable, ou un double (tout objet qui répond à sys:a:b:dir:env:)"
+  Fs class >> useCapability: aCapability during: aBlock [
+    | env had old |
+    env := Processor activeProcess environment.
+    had := env includesKey: #capability.
+    old := env at: #capability ifAbsent: [nil].
+    env at: #capability put: aCapability.
+    ^aBlock ensure: [had ifTrue: [env at: #capability put: old] ifFalse: [env removeKey: #capability ifAbsent: [nil]]]
+  ]
+  "sous la capacité c : un objet qui n'est pas une Capability du runtime est un double, qui reçoit
+   l'appel ; une Capability va en dernier argument de la primitive (capSys:…), vérifiée par le runtime
+   (genre #system, pas révoquée) et retirée avant l'appel ; repli : elle ne permet pas les appels
+   système (-1, EPERM), ou la primitive a échoué pour une autre raison (-38)"
+  Fs class >> primSys: op a: a b: b cap: c [
+    c class == Capability ifFalse: [^c sys: op a: a b: b dir: nil env: nil].
+    ^self capSys: op a: a b: b cap: c
+  ]
+  Fs class >> primSys: op a: a b: b dir: d cap: c [
+    c class == Capability ifFalse: [^c sys: op a: a b: b dir: d env: nil].
+    ^self capSys: op a: a b: b dir: d cap: c
+  ]
+  Fs class >> primSys: op a: a b: b dir: d env: e cap: c [
+    c class == Capability ifFalse: [^c sys: op a: a b: b dir: d env: e].
+    ^self capSys: op a: a b: b dir: d env: e cap: c
+  ]
+  Fs class >> capSys: op a: a b: b cap: c [ <primitive: #fsSys> ^self capability: c refused: op a: a ]
+  Fs class >> capSys: op a: a b: b dir: d cap: c [ <primitive: #fsSysDir> ^self capability: c refused: op a: a ]
+  Fs class >> capSys: op a: a b: b dir: d env: e cap: c [ <primitive: #fsSysDirEnv> ^self capability: c refused: op a: a ]
+  Fs class >> capability: c refused: op a: a [
+    (c allows: #system) ifFalse: [FileAccess noteRefusal: op a: a. ^-1].
+    ^-38
+  ]
+  "sans capacité explicite : refusée dans un processus d'un vat léger, où l'accès du processus, s'il
+   en a un, peut la permettre (vatSys:…)"
+  Fs class >> ambientSys: op a: a b: b [ <primitive: #fsSys> ^self vatSys: op a: a b: b dir: nil env: nil ]
+  Fs class >> ambientSys: op a: a b: b dir: d [ <primitive: #fsSysDir> ^self vatSys: op a: a b: b dir: d env: nil ]
+  Fs class >> ambientSys: op a: a b: b dir: d env: e [ <primitive: #fsSysDirEnv> ^self vatSys: op a: a b: b dir: d env: e ]
   "appel système refusé à un processus d'un vat léger : permis par son accès (FileAccess, clé
    #fileAccess de son environnement, héritée par ses processus) s'il couvre l'opération et ses
    chemins ; -1 (EPERM) sinon ; hors d'un vat (la primitive a échoué pour une autre raison) : -38"
@@ -89,7 +134,7 @@ Object subclass: Fs [
     (acc isNil or: [(acc permits: op a: a b: b) not]) ifTrue: [FileAccess noteRefusal: op a: a. ^-1].
     ^acc run: op a: a b: b dir: d env: e
   ]
-  Fs class >> primFetch [ <primitive: 135> ^'' ]
+  Fs class >> primFetch [ <primitive: #fsFetch> ^'' ]
 
   "chemin avec ~ remplacé par $HOME"
   Fs class >> expand: p [
@@ -944,6 +989,8 @@ Object subclass: FileAccess [
   | capability roots exec network env owned |
   "journal des refus (mise au point, inventaire) : nil, ou une collection de #(op chemin)"
   Refusals := nil.
+  "variables partagées par tous les domaines (étape 6) : le journal des refus (l'hôte y lit ce qui a été refusé aux vats)"
+  FileAccess class >> sharedVariables [ ^#(#Refusals) ]
   FileAccess class >> noteRefusal: op a: a [ Refusals isNil ifFalse: [Refusals add: {op. a}] ]
   "aBlock évalué (depuis l'hôte) en notant les appels système refusés aux processus des vats :
    rend les #(op chemin) dans l'ordre"
@@ -1043,10 +1090,10 @@ Object subclass: FileAccess [
     a := a0. b := b0.
     ((FileAccess readOps includes: op) or: [(FileAccess writeOps includes: op) or: [op = 10]]) ifTrue: [a := a0 primNormalizePath].
     op = 10 ifTrue: [b := b0 primNormalizePath].
-    r := capability grant: [
-      e notNil
-        ifTrue: [Fs grantedSys: op a: a b: b dir: d env: e]
-        ifFalse: [d notNil ifTrue: [Fs grantedSys: op a: a b: b dir: d] ifFalse: [Fs grantedSys: op a: a b: b]]].
+    "la capacité de l'accès, passée à la primitive (étape 9 : plus de grant: ambiant)"
+    r := e notNil
+      ifTrue: [Fs capSys: op a: a b: b dir: d env: e cap: capability]
+      ifFalse: [d notNil ifTrue: [Fs capSys: op a: a b: b dir: d cap: capability] ifFalse: [Fs capSys: op a: a b: b cap: capability]].
     ((op = 45 or: [op = 46 or: [op = 47]]) and: [r >= 0]) ifTrue: [owned add: r printString].
     ^r
   ]
@@ -1057,3 +1104,7 @@ Object subclass: FileAccess [
     self isRevoked ifTrue: [aStream nextPutAll: ' (revoked)']
   ]
 ]
+
+"unité du noyau : noms libres déclarés (82-units.st, vérifié par tests/sunit/kernelunits.st)"
+"requires: Ansi Array Capability CapabilityError Character Delay Dictionary Error FileText Glob Integer Job
+  Object OrderedCollection PipeStage Processor Set Smalltalk String WriteStream"

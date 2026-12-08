@@ -255,3 +255,8 @@ Outline class extend [
  de ses déclarations (82-datareg.st : calculées à l'enregistrement, coûteuses sans Crypto), que
  chaque chargement remis au modèle retrouve"
 Eval [ OutlineSandbox registry ]
+
+"unité du noyau : noms libres déclarés (82-units.st, vérifié par tests/sunit/kernelunits.st)"
+"requires: Array Character CheckItem Checklist CodeBlock Compiler DataDecoder DataError DataRegistry DataType
+  Date Delay Fs IdentitySet Link Note Object OrderedCollection Outline OutlineError OutlineNode OutlineTable
+  Processor Section Semaphore Set Smalltalk String Task TaskWorkflow World WorldError WorldSpec"

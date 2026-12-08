@@ -473,3 +473,6 @@ Object subclass: DbLog [
   ]
   printOn: aStream [ aStream nextPutAll: 'DbLog('; nextPutAll: dir; nextPutAll: ', commit '; print: lastCommit; nextPut: $) ]
 ]
+
+"unité du noyau : noms libres déclarés (82-units.st, vérifié par tests/sunit/kernelunits.st)"
+"requires: Array Character Crypto DbClassInfo DbError FileError Fs Object OrderedCollection String"

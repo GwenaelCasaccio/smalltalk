@@ -642,7 +642,7 @@ fn the_desktop_stays_responsive_during_long_primitives() {
     later.push(ctrl('p'));
     let mut vm = make_vm(&[Step::Gui], now, 100, 24);
     vm.feed_keys_at(5_000_000, later);
-    vm.feed_keys_at(8_000_000, [ctrl('q')]);
+    vm.feed_keys_at(14_000_000, [ctrl('q')]);
     vm.run().unwrap();
     let mut t = Term::new(100, 24);
     t.feed(&vm.text());

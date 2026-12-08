@@ -27,3 +27,6 @@ Object subclass: Fuzz [
     ^r = 0 ifTrue: [nil] ifFalse: ['heap-verify : ' , r printString]
   ]
 ]
+
+"unité du noyau : noms libres déclarés (82-units.st, vérifié par tests/sunit/kernelunits.st)"
+"requires: Error Fs Lisp Object"

@@ -473,3 +473,7 @@ Object subclass: TestSuite [
   ]
   printOn: aStream [ aStream nextPutAll: 'a TestSuite('; nextPutAll: name; nextPutAll: ', '; print: tests size; nextPutAll: ' tests)' ]
 ]
+
+"unité du noyau : noms libres déclarés (82-units.st, vérifié par tests/sunit/kernelunits.st)"
+"requires: Array Behavior Delay Error Exception Glob IdentityDictionary Object OrderedCollection Process
+  Processor Semaphore Set Smalltalk StParser String ToolEval Transcript World WorldError WriteStream"

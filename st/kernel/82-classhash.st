@@ -300,3 +300,6 @@ Behavior extend [
   "empreinte de la définition propre (superclasse par son nom) : synchronisation du code"
   localHash [ ^ClassCode localDigestOf: self ]
 ]
+
+"unité du noyau : noms libres déclarés (82-units.st, vérifié par tests/sunit/kernelunits.st)"
+"requires: Array Behavior Error IdentityDictionary Object OrderedCollection Smalltalk String WriteStream"

@@ -271,3 +271,7 @@ TestCase extend [
   expect: aValue [ ^Expectation on: aValue for: self ]
   assert: aValue matches: aMatcher [ ^(self expect: aValue) to match: aMatcher ]
 ]
+
+"unité du noyau : noms libres déclarés (82-units.st, vérifié par tests/sunit/kernelunits.st)"
+"requires: Array Character Collection Error LineDiff Object Regex String TestCase TestFailure ToolEval
+  WriteStream"

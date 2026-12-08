@@ -13,7 +13,7 @@
  une racine interne à un seul enfant est remplacée par lui. verify contrôle les invariants
  (tests)."
 
-Array extend [ primBSearch: key count: n inner: aBoolean [ <primitive: 224> ^nil ] ]
+Array extend [ primBSearch: key count: n inner: aBoolean [ <primitive: #arrayBSearchCountInner> ^nil ] ]
 
 "--- PersistentDictionary"
 Object subclass: BTreeLeaf [
@@ -616,3 +616,6 @@ Object subclass: PersistentList [
   asArray [ | r i | r := Array new: size. i := 0. self do: [:x | i := i + 1. r at: i put: x]. ^r ]
   printOn: aStream [ aStream nextPutAll: 'a PersistentList('; print: size; nextPut: $) ]
 ]
+
+"unité du noyau : noms libres déclarés (82-units.st, vérifié par tests/sunit/kernelunits.st)"
+"requires: Array IndexOutOfRange Object OrderedCollection"

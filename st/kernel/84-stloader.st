@@ -40,8 +40,8 @@ Object subclass: StLoader [
   "REPL : #(réussi valeur de la dernière instruction)"
   StLoader class >> evaluate: aString [ | l ok | l := self new. ok := l load: aString interactive: true. ^{ok. l result} ]
   "vrai après SystemExit : le chargement s'arrête (prim 243)"
-  StLoader class >> primQuitting [ <primitive: 243> ^false ]
-  StLoader class >> primLoadError: line message: aString [ <primitive: 240> Transcript showCr: 'error line ' , line printString , ': ' , aString ]
+  StLoader class >> primQuitting [ <primitive: #stLoaderQuitting> ^false ]
+  StLoader class >> primLoadError: line message: aString [ <primitive: #stLoaderLoadErrorMessage> Transcript showCr: 'error line ' , line printString , ': ' , aString ]
 
   result [ ^result ]
   captureErrors [ errors := WriteStream on: (String new: 64) ]
@@ -349,7 +349,7 @@ Compiler class extend [
    runtime ; rend l'ancien réglage"
   useSmalltalk: aBoolean [ ^self primUseSmalltalk: aBoolean ]
   usesSmalltalk [ ^self primUseSmalltalk: nil ]
-  primUseSmalltalk: aBooleanOrNil [ <primitive: 241> ^false ]
+  primUseSmalltalk: aBooleanOrNil [ <primitive: #compilerUseSmalltalk> ^false ]
   "repli Smalltalk d'une primitive de compilation : seulement avec ce compilateur, et pour un
    source que la primitive aurait accepté (limite des sources d'un monde)"
   compileGrantedHere [ ^StructureMirror mirror: StructureMirror system allows: nil ]
@@ -362,12 +362,12 @@ Compiler class extend [
     Processor activeProcess vat isNil ifFalse: [self compileGrantedHere ifFalse: [^false]].
     self usesSmalltalk ifFalse: [^false]. l := self primSourceLimit. ^l = 0 or: [aString size <= l]
   ]
-  primSourceLimit [ <primitive: 244> ^0 ]
+  primSourceLimit [ <primitive: #compilerSourceLimit> ^0 ]
 ]
 
 CompiledMethod extend [
   "valeur de la méthode (sans argument) pour rcv, dans un contexte de base neuf (prim 242)"
-  primRunWithReceiver: rcv [ <primitive: 242> ^self valueWithReceiver: rcv ]
+  primRunWithReceiver: rcv [ <primitive: #compiledMethodRunWithReceiver> ^self valueWithReceiver: rcv ]
 ]
 
 Behavior extend [
@@ -376,3 +376,9 @@ Behavior extend [
   primSubclass: aString [ ^self primSubclass: aString mirror: StructureMirror system ]
   primAddInstVarNames: aString [ ^self primAddInstVarNames: aString mirror: StructureMirror system ]
 ]
+
+"unité du noyau : noms libres déclarés (82-units.st, vérifié par tests/sunit/kernelunits.st)"
+"requires: Array Association Behavior Character CompiledMethod Compiler Composite Metaclass Object
+  OrderedCollection Processor Smalltalk StCache StClassNode StClassVariableNode StCompiler StDoItNode
+  StEvalNode StInstanceVariablesNode StParseError StParser String StructureMirror Transcript UndefinedObject
+  WriteStream"

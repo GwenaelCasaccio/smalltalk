@@ -217,3 +217,7 @@ is not trusted: its code runs in a sealed container until you choose to trust it
     examples: {example. other}.
   page prerequisites: #(#basics). TutorialLibrary register: page
 ]
+
+"unité du noyau : noms libres déclarés (82-units.st, vérifié par tests/sunit/kernelunits.st)"
+"requires: Array Cat Error FileError Fs Ls Object OrderedCollection Outline TestCase TutorialExample
+  TutorialLibrary TutorialPage TyType TypeChecker"

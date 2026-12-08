@@ -60,7 +60,7 @@ Object subclass: DataType [
 ]
 Array extend [
   "vrai si chaque élément est une String (classe exacte) d'au plus n octets (prim 297)"
-  primAllStringsMax: n [ <primitive: 297> ^self allSatisfy: [:e | e class == String and: [e size <= n]] ]
+  primAllStringsMax: n [ <primitive: #arrayAllStringsMax> ^self allSatisfy: [:e | e class == String and: [e size <= n]] ]
 ]
 DataType subclass: DataString [
   | max |
@@ -528,3 +528,7 @@ Object subclass: DataDecoder [
     ^o
   ]
 ]
+
+"unité du noyau : noms libres déclarés (82-units.st, vérifié par tests/sunit/kernelunits.st)"
+"requires: Array ClassShape Collection Dictionary Error IdentityDictionary MigrationError Object ObjectMirror
+  OrderedCollection Set ShapeMigrator SmallInteger String Symbol WriteStream"

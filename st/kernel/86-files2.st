@@ -199,3 +199,7 @@ Eval [
   Smalltalk at: 'du' put: Du new.
   Smalltalk at: 'df' put: Df new
 ]
+
+"unité du noyau : noms libres déclarés (82-units.st, vérifié par tests/sunit/kernelunits.st)"
+"requires: Character Command Cp FileEntry FileError FileList Fs Ls Mv Object OrderedCollection Rm Smalltalk
+  String"

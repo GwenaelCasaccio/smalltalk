@@ -222,7 +222,7 @@ Object subclass: Application [
     queued := 0.
     process := self newAppProcess: [self appLoop].
     process priority: Processor userInterruptPriority.
-    process environment at: #interface put: true; at: #application put: self.
+    process environment at: #interface put: true; at: #application put: self; at: #interactive put: false.
     appAccess isNil ifFalse: [process environment at: #fileAccess put: appAccess].
     process name: self appName.
     process resume
@@ -1017,3 +1017,9 @@ Desktop extend [
       y := y - 3]
   ]
 ]
+
+"unité du noyau : noms libres déclarés (82-units.st, vérifié par tests/sunit/kernelunits.st)"
+"requires: Action ActionSet Array Attr Behavior Capability CapabilityError CodeNavigation Delay Desktop Error
+  FileAccess Fs I18n IdentityDictionary Key KeyChord Keymap Label LineInput ListView Object OrderedCollection
+  Processor Rect Semaphore SharedQueue Smalltalk SplitView String Theme UserInterrupt Utf8 Vat View
+  WriteStream"

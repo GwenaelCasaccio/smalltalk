@@ -472,3 +472,7 @@ Object subclass: TypeEnvironment [
     ^self isAssignable: a result to: b result in: ctx
   ]
 ]
+
+"unité du noyau : noms libres déclarés (82-units.st, vérifié par tests/sunit/kernelunits.st)"
+"requires: Array Behavior Dictionary Object OrderedCollection Set Smalltalk TyBlock TyMeta TyParam TyProtocol
+  TyRef TySig TyType TypeParser TypeSyntaxError"

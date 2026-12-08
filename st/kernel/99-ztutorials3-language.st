@@ -166,3 +166,7 @@ isolated, message-based concurrency: a vat processes one message per turn and ne
     examples: {example. other}.
   page prerequisites: #(#basics). TutorialLibrary register: page
 ]
+
+"unité du noyau : noms libres déclarés (82-units.st, vérifié par tests/sunit/kernelunits.st)"
+"requires: Array BlockClosure Exception Float Integer LargePositiveInteger Object ReadStream SharedQueue
+  SmallInteger Stream TutorialExample TutorialLibrary TutorialPage"

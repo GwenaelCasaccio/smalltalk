@@ -760,3 +760,7 @@ Widget subclass: Calendar [
       c text: (n < 10 ifTrue: [' '] ifFalse: ['']) , n printString x: x y: y attr: a]
   ]
 ]
+
+"unité du noyau : noms libres déclarés (82-units.st, vérifié par tests/sunit/kernelunits.st)"
+"requires: Array Attr Character Collection Date Dictionary IdentityDictionary IdentitySet Key Magnitude Object
+  OrderedCollection ProgressBar Rect RichText SequenceableCollection String Theme Utf8 View Widget WriteStream"

@@ -163,3 +163,7 @@ Command subclass: TestCommand [
 ]
 
 Eval [ Smalltalk at: 'test' put: TestCommand new ]
+
+"unité du noyau : noms libres déclarés (82-units.st, vérifié par tests/sunit/kernelunits.st)"
+"requires: Behavior Command Error FeatureRunner Fs GherkinError IdentitySet Object OrderedCollection RunError
+  Smalltalk String TestCase TestResult TestSuite Transcript WriteStream"

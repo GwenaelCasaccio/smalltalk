@@ -97,11 +97,11 @@ Object subclass: LispDebuggee [
 LispDebuggee subclass: LispLocalDebuggee [
   | id |
   LispLocalDebuggee class >> primOpen: aSource name: aName heap: h stack: s [
-    <primitive: 247>
+    <primitive: #lispLocalDebuggeeOpenNameHeap>
     ^LispError new signal: 'Lisp debugger unavailable'
   ]
-  LispLocalDebuggee class >> primCommand: n text: aString [ <primitive: 248> ^nil ]
-  LispLocalDebuggee class >> primClose: n [ <primitive: 249> ^false ]
+  LispLocalDebuggee class >> primCommand: n text: aString [ <primitive: #lispLocalDebuggeeCommandText> ^nil ]
+  LispLocalDebuggee class >> primClose: n [ <primitive: #lispLocalDebuggeeClose> ^false ]
   "programme Lisp (source complète, prélude compris) dans une VM imbriquée"
   LispLocalDebuggee class >> open: aSource named: aName [ ^self new setSource: aSource name: aName ]
   setSource: aSource name: aName [
@@ -130,7 +130,7 @@ LispDebuggee subclass: LispRemoteDebuggee [
     self init.
     path := Fs absolute: aPath.
     (Smalltalk at: #LispExecutable ifAbsent: [nil]) isNil ifTrue: [^LispError new signal: 'lisp program not found (LispExecutable)'].
-    job := Job open: {LispExecutable. '--debug-server'. path}.
+    job := Job open: {Smalltalk at: #LispExecutable. '--debug-server'. path}.
     self absorb: self readReply
   ]
   path [ ^path ]
@@ -314,3 +314,7 @@ LispEnvironment extend [
   debugIn: aDesktop file: aPath [ ^LispDebugger openIn: aDesktop on: (self debugFile: aPath) title: 'Débogueur Lisp : ' , aPath ]
   debugIn: aDesktop remote: aPath [ ^LispDebugger openIn: aDesktop on: (self debugRemote: aPath) title: 'Débogueur Lisp (processus) : ' , aPath ]
 ]
+
+"unité du noyau : noms libres déclarés (82-units.st, vérifié par tests/sunit/kernelunits.st)"
+"requires: Application Array Character Error Fs Job LispEnvironment LispError ListView Object
+  OrderedCollection ResultViewer Smalltalk SplitView String TextView View"

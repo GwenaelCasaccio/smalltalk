@@ -230,3 +230,7 @@ Command subclass: OdbCommand [
 ]
 
 Eval [ Smalltalk at: 'odb' put: OdbCommand new ]
+
+"unité du noyau : noms libres déclarés (82-units.st, vérifié par tests/sunit/kernelunits.st)"
+"requires: Command DbCodec DbError DbLog DbTool Desktop Fs Object ObjectDB OrderedCollection RunError Set
+  ShellSilent Smalltalk String WriteStream"

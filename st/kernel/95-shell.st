@@ -1,7 +1,7 @@
 "Noyau : éditeur de ligne (LineEditor) et shell interactif (Shell)"
 
 SystemDictionary extend [
-  globalNames [ <primitive: 133> ^#() ]
+  globalNames [ <primitive: #systemDictionaryGlobalNames> ^#() ]
 ]
 
 Object subclass: LineEditor [
@@ -573,3 +573,8 @@ Object subclass: Shell [
   ]
   Shell class >> failed [ Terminal flush ]
 ]
+
+"unité du noyau : noms libres déclarés (82-units.st, vérifié par tests/sunit/kernelunits.st)"
+"requires: Ansi Character Collection Desktop Error FileEntry FileError Fs Highlighter Job Key Object
+  OrderedCollection Processor SequenceableCollection ShellBlock ShellCompleter ShellSyntax ShellSyntaxError
+  Smalltalk String SystemDictionary Terminal Transcript Utf8 WriteStream"

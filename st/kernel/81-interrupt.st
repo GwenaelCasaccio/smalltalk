@@ -31,17 +31,20 @@ Object subclass: Signal [
   ]
 ]
 
-Eval [ InterruptHandlers := Array new: 32. InterruptFallback := nil ]
+Eval [ InterruptHandlers := Array new: 32 ]
 
 "Ctrl-C (ou SIGINT) : levée au point exact où le code a été interrompu. Hérite d'Exception, pas
  d'Error : un `on: Error do:` ne l'attrape pas. Reprenable (`resume` continue le calcul)."
 Exception subclass: UserInterrupt [
+  Fallback := nil.
+  "variables partagées par tous les domaines (étape 6) : le repli des interruptions de l'hôte (bureau)"
+  UserInterrupt class >> sharedVariables [ ^#(#Fallback) ]
   "repli : bloc [:e | ] appelé quand l'interruption n'est pas traitée (le bureau affiche un message
    et continue) ; sa valeur est celle de `signal`. Renvoie l'ancien."
-  UserInterrupt class >> fallback: aBlock [ | old | old := InterruptFallback. InterruptFallback := aBlock. ^old ]
+  UserInterrupt class >> fallback: aBlock [ | old | old := Fallback. Fallback := aBlock. ^old ]
   description [ ^'Interrupted' ]
-  defaultAction [ InterruptFallback isNil ifTrue: [^self primInterrupted]. ^InterruptFallback value: self ]
-  primInterrupted [ <primitive: 162> ^nil ]
+  defaultAction [ Fallback isNil ifTrue: [^self primInterrupted]. ^Fallback value: self ]
+  primInterrupted [ <primitive: #userInterruptInterrupted> ^nil ]
 ]
 
 "SIGTERM / SIGHUP : sortie propre. Déroule toute la pile du processus (les blocs ensure:
@@ -56,15 +59,15 @@ Exception subclass: SystemExit [
     [c sender notNil] whileTrue: [c := c sender].
     ^self unwindTo: c value: nil
   ]
-  primQuit [ <primitive: 163> ^nil ]
+  primQuit [ <primitive: #systemExitQuit> ^nil ]
 ]
 
 
 SystemDictionary extend [
-  primInterrupt: n enable: aBoolean [ <primitive: 158> ^self error: 'bad interrupt vector' ]
-  primInterruptMask: aBoolean [ <primitive: 159> ^false ]
-  primInterruptKey: anEvent [ <primitive: 160> ^self error: 'bad interrupt key' ]
-  primRaise: n [ <primitive: 161> ^self error: 'bad interrupt vector' ]
+  primInterrupt: n enable: aBoolean [ <primitive: #systemDictionaryInterruptEnable> ^self error: 'bad interrupt vector' ]
+  primInterruptMask: aBoolean [ <primitive: #objectAtomicMask> ^false ]
+  primInterruptKey: anEvent [ <primitive: #systemDictionaryInterruptKey> ^self error: 'bad interrupt key' ]
+  primRaise: n [ <primitive: #systemDictionaryRaise> ^self error: 'bad interrupt vector' ]
 
   "aBlock (sans argument ou avec le n° de vecteur) remplace l'action par défaut du vecteur"
   onSignal: n do: aBlock [
@@ -114,3 +117,6 @@ SystemDictionary extend [
     ^p priority = 0 ifTrue: [Processor mainProcess] ifFalse: [p]
   ]
 ]
+
+"unité du noyau : noms libres déclarés (82-units.st, vérifié par tests/sunit/kernelunits.st)"
+"requires: Array Exception InterruptHandlers Object Processor SystemDictionary Terminal"

@@ -17,6 +17,7 @@ Historique des plans, détails de mise en œuvre et mesures, rangés par thème.
 | [types.md](types.md) | Typage structurel graduel et types dans les outils |
 | [composites.md](composites.md) | Classes par composition (composants, composites, aplatissement) |
 | [domaines.md](domaines.md) | Plan des domaines, unités et bords (une notion pour conteneurs, vats, membranes, composites, modules) |
+| [explicite.md](explicite.md) | Plan « sans globales, primitives explicites » (liaisons par unité, capacités tenues) |
 | [tests-framework.md](tests-framework.md) | Framework de tests Smalltalk (SUnit fluent, mocks, Gherkin) |
 | [shell.md](shell.md) | Shell : REPL, programmes, fichiers, pipes, blocs, complétion, corbeille |
 | [commandes.md](commandes.md) | Plan des commandes externes `!…!` (interpolation `@{…}`, grammaire des mots) |

@@ -157,3 +157,6 @@ Object subclass: Base64 [
     ^s contents
   ]
 ]
+
+"unité du noyau : noms libres déclarés (82-units.st, vérifié par tests/sunit/kernelunits.st)"
+"requires: Capability Character Desktop Error Fs Job Object Platform Processor Run String Terminal WriteStream"

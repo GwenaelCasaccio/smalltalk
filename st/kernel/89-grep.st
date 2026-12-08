@@ -122,3 +122,7 @@ Collection extend [
 ]
 
 Eval [ Smalltalk at: 'grep' put: Grep new ]
+
+"unité du noyau : noms libres déclarés (82-units.st, vérifié par tests/sunit/kernelunits.st)"
+"requires: Ansi Character Collection Command FileEntry FileError Fs Glob Object OrderedCollection Regex
+  RunError Smalltalk"

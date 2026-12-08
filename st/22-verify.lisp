@@ -166,6 +166,7 @@
     ((not (vf-array-or-nil? (oop-at m m-names))) (vf-fail! "tempNames must be an Array"))
     ((< (vf-fixed cls) 0) (vf-fail! "bad class"))
     ((not (vf-quick-ok? m cls)) 0)
+    ((not (vf-prim-ok? m)) 0)
     ((not (vf-code-ok? m cls block)) 0)
     ((not (vf-blocks-ok? m cls)) 0)
     (else
@@ -176,6 +177,20 @@
       (freeze! (oop-at m m-lines))
       (freeze! (oop-at m m-names))
       1)))
+
+; primitive (numéro positif) : déclarée dans la table des primitives (21-primtable) ; une primitive
+; d'autorité (genre non nul) seulement sous le miroir de structure racine : `install-authority`, posé
+; par les primitives d'installation (143, 238) d'après le miroir qu'on leur passe, vaut 1 pour les
+; installations du runtime lui-même (amorçage, chargeur du noyau). Plan « sans globales, primitives
+; explicites », étape 2.
+(define install-authority 1)
+(define (vf-prim-ok? m)
+  (let ((p (meth-prim m)))
+    (cond ((<= p 0) 1)
+          ((= (prim-name-of p) 0) (vf-fail! "undeclared primitive"))
+          ((and (!= (prim-genre-of p) 0) (= install-authority 0))
+           (vf-fail! "authority primitive needs the root structure mirror"))
+          (else 1))))
 
 ; méthode rapide (primitive négative, exécutée par quick! sans contexte)
 (define (vf-quick-ok? m cls)
@@ -336,11 +351,18 @@
   (set! vf-chain-n 0)
   (method-verify! m cls 0))
 
+; méthode scellée (plan « sans globales, primitives explicites », étape 4) : la méthode que la classe
+; trouve pour sel porte une primitive d'un chemin rapide (prim-fast?, 21-primtable) que la nouvelle ne
+; garde pas ; le chemin rapide l'ignorerait (SEND_ARITH ne cherche pas la méthode)
+(define (sealed-conflict? c sel m)
+  (let ((old (lookup c sel)))
+    (and (ptr? old) (= (oop-class old) cls-method) (prim-fast? (meth-prim old)) (!= (meth-prim m) (meth-prim old)))))
+
 ; installe m sous sel dans c après l'avoir vérifiée ; 1, ou 0 (vf-msg)
 (define (method-install! c sel m)
-  (if (method-verify-top! m c)
-      (begin (class-add-method! c sel m) 1)
-      0))
+  (cond ((sealed-conflict? c sel m) (vf-fail! "sealed method (fast path): a redefinition must keep its primitive"))
+        ((method-verify-top! m c) (class-add-method! c sel m) 1)
+        (else 0)))
 
 ; --- changements de forme sûrs (classes ordinaires)
 ; Une classe est « utilisée » (bit meta-used de sa méta) dès qu'elle a eu une instance (new-instance,

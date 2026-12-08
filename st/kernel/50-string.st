@@ -2,13 +2,13 @@
 
 String extend [
   "parties terminées chacune par un octet nul (Array de String), ou nil si la primitive échoue"
-  primSplitNul [ <primitive: 250> ^nil ]
+  primSplitNul [ <primitive: #stringSplitNul> ^nil ]
   "une entrée d'un résultat de Fs statAll: / namesAndStats: à l'octet i (voir FileEntry), ou nil"
-  primStatFieldsAt: i named: b [ <primitive: 251> ^nil ]
+  primStatFieldsAt: i named: b [ <primitive: #stringStatFieldsAtNamed> ^nil ]
   isString [ ^true ]
   "position (1-based) de aString à partir de i, 0 si absente (primitive)"
   indexOfSubstring: aString startingAt: i [
-    <primitive: 178>
+    <primitive: #stringIndexOfSubstringStartingAt>
     | n m |
     n := self size. m := aString size.
     m = 0 ifTrue: [^0].
@@ -19,7 +19,7 @@ String extend [
   indexOfSubstring: aString [ ^self indexOfSubstring: aString startingAt: 1 ]
   "position de aString sans tenir compte de la casse (lettres ASCII), 0 si absente (primitive)"
   indexOfSubstringIgnoringCase: aString [
-    <primitive: 212>
+    <primitive: #stringIndexOfSubstringIgnoringCase>
     ^aString isEmpty ifTrue: [0] ifFalse: [self asLowercase indexOfSubstring: aString asLowercase]
   ]
   "lignes séparées par des sauts de ligne (une ligne vide finale pour un saut de ligne final) :
@@ -38,13 +38,13 @@ String extend [
   at: i [ ^Character value: (self basicAt: i) ]
   at: i put: c [ self basicAt: i put: c value. ^c ]
   size [ ^self basicSize ]
-  hash [ <primitive: 30> ^0 ]
+  hash [ <primitive: #stringHash> ^0 ]
   = other [
-    <primitive: 31>
+    <primitive: #stringEq>
     ^false
   ]
   "comparaison des octets (primitive) ; repli caractère par caractère"
-  primCompare: other [ <primitive: 157> ^nil ]
+  primCompare: other [ <primitive: #stringCompare> ^nil ]
   < other [
     | n c |
     c := self primCompare: other.
@@ -57,13 +57,13 @@ String extend [
   <= other [ ^(other < self) not ]
   > other [ ^other < self ]
   >= other [ ^(self < other) not ]
-  asSymbol [ <primitive: 34> ^self error: 'cannot convert to symbol' ]
+  asSymbol [ <primitive: #stringAsSymbol> ^self error: 'cannot convert to symbol' ]
   "UTF-8 : largeur d'affichage des n premiers octets ; octet de début du caractère affiché en colonne c (0..)"
-  primColumnsUpTo: n [ <primitive: 155> ^self error: 'bad argument' ]
-  primByteIndexOfColumn: c [ <primitive: 156> ^self error: 'bad argument' ]
+  primColumnsUpTo: n [ <primitive: #stringColumnsUpTo> ^self error: 'bad argument' ]
+  primByteIndexOfColumn: c [ <primitive: #stringByteIndexOfColumn> ^self error: 'bad argument' ]
   "position (octet 0..size) du caractère suivant (d = 1 : après le caractère en i et ses marques
    combinantes) ou précédent (d = -1)"
-  primCharStep: i by: d [ <primitive: 261> ^nil ]
+  primCharStep: i by: d [ <primitive: #stringCharStepBy> ^nil ]
   "colonnes occupées à l'écran (caractères larges : 2, marques combinantes : 0)"
   displayWidth [ ^self primColumnsUpTo: self size ]
   asString [ ^self ]
@@ -120,13 +120,13 @@ String extend [
 
   "--- UTF-8 : une String est une suite d'octets (at:, size, do: : octets) ; les messages suivants
    travaillent sur ses points de code (un octet invalide compte pour un point de code, sa valeur)"
-  primUtf8Info: k [ <primitive: 252> ^nil ]
-  primCodePoints [ <primitive: 253> ^nil ]
-  primUtf8Case: k [ <primitive: 255> ^nil ]
-  primUtf8Reverse [ <primitive: 257> ^nil ]
-  primByteIndexOfCodePoint: k [ <primitive: 258> ^nil ]
+  primUtf8Info: k [ <primitive: #stringUtf8Info> ^nil ]
+  primCodePoints [ <primitive: #stringCodePoints> ^nil ]
+  primUtf8Case: k [ <primitive: #stringUtf8Case> ^nil ]
+  primUtf8Reverse [ <primitive: #stringUtf8Reverse> ^nil ]
+  primByteIndexOfCodePoint: k [ <primitive: #stringByteIndexOfCodePoint> ^nil ]
   "point de code qui commence à l'octet i (1..size) * 8 + nombre de ses octets"
-  primCodePointAt: i [ <primitive: 259> ^nil ]
+  primCodePointAt: i [ <primitive: #stringCodePointAt> ^nil ]
   "nombre de points de code"
   utf8Size [ ^self primUtf8Info: 1 ]
   isValidUtf8 [ ^self primUtf8Info: 2 ]
@@ -154,7 +154,7 @@ String extend [
 String class extend [
   new [ ^self new: 0 ]
   new: n withAll: c [ | s | s := self new: n. 1 to: n do: [:i | s at: i put: c]. ^s ]
-  primFromCodePoints: anArray [ <primitive: 254> ^nil ]
+  primFromCodePoints: anArray [ <primitive: #stringFromCodePoints> ^nil ]
   "chaîne UTF-8 des points de code (entiers) ou des caractères"
   fromCodePoints: aCollection [
     ^(self primFromCodePoints: aCollection asArray) ifNil: [self error: 'invalid code point']
@@ -172,13 +172,13 @@ String class extend [
 Symbol extend [
   "le symbole global de ce texte, quel que soit le processus (prim 313 ; dans un vat, asSymbol
    donne celui de sa table)"
-  Symbol class >> globalNamed: aString [ <primitive: 313> ^self error: 'globalNamed: needs a String' ]
+  Symbol class >> globalNamed: aString [ <primitive: #symbolGlobalNamed> ^self error: 'globalNamed: needs a String' ]
   isSymbol [ ^true ]
   isString [ ^true ]
   asSymbol [ ^self ]
-  asString [ <primitive: 35> ^self ]
+  asString [ <primitive: #symbolAsString> ^self ]
   = other [ ^self == other ]
-  hash [ <primitive: 30> ^0 ]
+  hash [ <primitive: #stringHash> ^0 ]
   copyEmpty: n [ ^String new: n ]
   printOn: aStream [ aStream nextPut: $#; nextPutAll: self ]
   displayString [ ^self asString ]
@@ -216,3 +216,6 @@ Symbol extend [
     ^'#' , self quotedLiteral
   ]
 ]
+
+"unité du noyau : noms libres déclarés (82-units.st, vérifié par tests/sunit/kernelunits.st)"
+"requires: Character Integer OrderedCollection String Symbol Transcript WriteStream"

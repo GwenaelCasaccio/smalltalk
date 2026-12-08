@@ -59,7 +59,7 @@ Integer extend [
   "entier écrit en base (2 à 36, chiffres 0-9 puis A-Z ou a-z, signe - en tête), nil si invalide ;
    prim 225 (repli : le même calcul en Smalltalk)"
   Integer class >> readFrom: aString radix: base [
-    <primitive: 225>
+    <primitive: #integerReadFromRadix>
     | n neg start d hi lo k |
     (base between: 2 and: 36) ifFalse: [^nil].
     aString isEmpty ifTrue: [^nil].
@@ -190,13 +190,13 @@ Integer extend [
     ^r primDigitAdd: 0 negative: aBoolean
   ]
   isLarge [ ^false ]
-  primDigitAdd: b negative: aBoolean [ <primitive: 337> ^self error: 'integer too large' ]
-  primDigitSubtract: b negative: aBoolean [ <primitive: 338> ^self error: 'integer too large' ]
+  primDigitAdd: b negative: aBoolean [ <primitive: #integerDigitAddNegative> ^self error: 'integer too large' ]
+  primDigitSubtract: b negative: aBoolean [ <primitive: #integerDigitSubtractNegative> ^self error: 'integer too large' ]
   "prim 339 : produit d'un coup si le travail est borné (lg-mul-work produits de chiffres de 16 bits,
    ≈ une tranche de 10 ms : deux facteurs de 340 octets) ; au-delà, le repli découpe (Karatsuba) en appels bornés de la primitive,
    entre lesquels le processus peut être préempté. Même résultat, même erreur au-delà de 32 Ko."
   primDigitMultiply: b negative: aBoolean [
-    <primitive: 339>
+    <primitive: #integerDigitMultiplyNegative>
     | r |
     (b isInteger and: [aBoolean == true or: [aBoolean == false]]) ifFalse: [^self error: 'integer too large'].
     self byteSize + b byteSize > Integer maxBytes ifTrue: [^self error: 'integer too large'].
@@ -255,7 +255,7 @@ Integer extend [
    divise par tranches d'octets du dividende, chaque appel de la primitive borné (division longue :
    le reste reste sous le diviseur, chaque tranche donne au plus ses octets de quotient)"
   primDigitDivide: b negative: aBoolean [
-    <primitive: 340>
+    <primitive: #integerDigitDivideNegative>
     | a d nd c pos q r qr chunk |
     (b isInteger and: [b ~= 0 and: [aBoolean == true or: [aBoolean == false]]])
       ifFalse: [^self error: 'integer too large'].
@@ -277,7 +277,7 @@ Integer extend [
   ]
   "travail d'un appel de la prim 340 au plus (lg-div-work de 51-largeint.lisp)"
   Integer class >> divisionWork [ ^20000 ]
-  primDigitCompare: b [ <primitive: 341> ^self error: 'not an integer' ]
+  primDigitCompare: b [ <primitive: #integerDigitCompare> ^self error: 'not an integer' ]
   "division exacte : un entier ; sinon une fraction réduite (7 / 2 = (7/2))"
   / other [
     other isInteger ifTrue: [^Fraction numerator: self denominator: other].
@@ -342,7 +342,7 @@ Integer extend [
   displayString [ ^self printString: 10 ]
   "prim 223 (repli : le même calcul en Smalltalk)"
   printString: base [
-    <primitive: 223>
+    <primitive: #integerPrintString>
     | n s digits |
     (self isLarge and: [base isInteger and: [base between: 2 and: 36]]) ifTrue: [
       ^self negative ifTrue: ['-' , (self abs printMagnitude: base)] ifFalse: [self printMagnitude: base]].
@@ -411,22 +411,22 @@ SmallInteger extend [
    primitive passe à l'arithmétique générale d'Integer (super)"
   SmallInteger class >> maxVal [ ^4611686018427387903 ]
   SmallInteger class >> minVal [ ^-4611686018427387904 ]
-  + other [ <primitive: 1> ^super + other ]
-  - other [ <primitive: 2> ^super - other ]
-  * other [ <primitive: 3> ^super * other ]
-  // other [ <primitive: 4> ^super // other ]
-  \\ other [ <primitive: 5> ^super \\ other ]
-  < other [ <primitive: 6> ^super < other ]
-  > other [ <primitive: 7> ^super > other ]
-  <= other [ <primitive: 8> ^super <= other ]
-  >= other [ <primitive: 9> ^super >= other ]
-  = other [ <primitive: 10> ^super = other ]
-  ~= other [ <primitive: 11> ^(self = other) not ]
-  bitAnd: other [ <primitive: 12> ^super bitAnd: other ]
-  bitOr: other [ <primitive: 13> ^super bitOr: other ]
-  bitXor: other [ <primitive: 14> ^super bitXor: other ]
-  bitShift: other [ <primitive: 15> ^super bitShift: other ]
-  quo: other [ <primitive: 16> ^super quo: other ]
+  + other [ <primitive: #smallIntegerAdd> <sealed> ^super + other ]
+  - other [ <primitive: #smallIntegerSub> <sealed> ^super - other ]
+  * other [ <primitive: #smallIntegerMul> <sealed> ^super * other ]
+  // other [ <primitive: #smallIntegerFloorDiv> ^super // other ]
+  \\ other [ <primitive: #smallIntegerRem> ^super \\ other ]
+  < other [ <primitive: #smallIntegerLt> <sealed> ^super < other ]
+  > other [ <primitive: #smallIntegerGt> <sealed> ^super > other ]
+  <= other [ <primitive: #smallIntegerLe> <sealed> ^super <= other ]
+  >= other [ <primitive: #smallIntegerGe> <sealed> ^super >= other ]
+  = other [ <primitive: #smallIntegerEq> <sealed> ^super = other ]
+  ~= other [ <primitive: #smallIntegerNe> <sealed> ^(self = other) not ]
+  bitAnd: other [ <primitive: #smallIntegerBitAnd> ^super bitAnd: other ]
+  bitOr: other [ <primitive: #smallIntegerBitOr> ^super bitOr: other ]
+  bitXor: other [ <primitive: #smallIntegerBitXor> ^super bitXor: other ]
+  bitShift: other [ <primitive: #smallIntegerBitShift> ^super bitShift: other ]
+  quo: other [ <primitive: #smallIntegerQuo> ^super quo: other ]
 ]
 
 "Grands entiers (plan des nombres, étape 5) : objets d'octets créés par le runtime (magnitude
@@ -474,7 +474,7 @@ LargePositiveInteger extend [
   ]
   "copie d'octets dans un grand entier neuf (pas encore une valeur : jamais gelé), prim 96"
   primBytesFrom: start to: stop with: src startingAt: srcStart [
-    <primitive: 96>
+    <primitive: #largePositiveIntegerBytesFromToWith>
     | j |
     j := srcStart.
     start to: stop do: [:i | self basicAt: i put: (src basicAt: j). j := j + 1]
@@ -503,22 +503,22 @@ LargeNegativeInteger extend [
  flottant donne un flottant ; Integer>>/ rend une Fraction quand la division n'est pas exacte."
 Float extend [
   isFloat [ ^true ]
-  + other [ <primitive: 320> ^self retry: #+ coercing: other ]
-  - other [ <primitive: 321> ^self retry: #- coercing: other ]
-  * other [ <primitive: 322> ^self retry: #* coercing: other ]
-  / other [ <primitive: 323> ^self retry: #/ coercing: other ]
-  < other [ <primitive: 324> ^self retry: #< coercing: other ]
-  > other [ <primitive: 325> ^self retry: #> coercing: other ]
-  <= other [ <primitive: 326> ^self retry: #<= coercing: other ]
-  >= other [ <primitive: 327> ^self retry: #>= coercing: other ]
-  = other [ <primitive: 328> ^self retryEqualityCoercing: other ]
-  ~= other [ <primitive: 329> ^(self = other) not ]
-  hash [ <primitive: 336> ^self truncated hash ]
+  + other [ <primitive: #floatAdd> ^self retry: #+ coercing: other ]
+  - other [ <primitive: #floatSub> ^self retry: #- coercing: other ]
+  * other [ <primitive: #floatMul> ^self retry: #* coercing: other ]
+  / other [ <primitive: #floatDiv> ^self retry: #/ coercing: other ]
+  < other [ <primitive: #floatLt> ^self retry: #< coercing: other ]
+  > other [ <primitive: #floatGt> ^self retry: #> coercing: other ]
+  <= other [ <primitive: #floatLe> ^self retry: #<= coercing: other ]
+  >= other [ <primitive: #floatGe> ^self retry: #>= coercing: other ]
+  = other [ <primitive: #floatEq> ^self retryEqualityCoercing: other ]
+  ~= other [ <primitive: #floatNe> ^(self = other) not ]
+  hash [ <primitive: #floatHash> ^self truncated hash ]
   generality [ ^30 ]
   coerce: aNumber [ ^aNumber asFloat ]
   "tronqué vers zéro ; hors des SmallIntegers (ou NaN, infini) : erreur"
   truncated [
-    <primitive: 330>
+    <primitive: #floatTruncated>
     self isNaN ifTrue: [^self error: 'cannot truncate NaN'].
     self isInfinite ifTrue: [^self error: 'cannot truncate an infinite float'].
     ^self truncatedLarge
@@ -571,19 +571,19 @@ Float extend [
   isFinite [ ^(self - self) = 0 ]
   "fonctions d'une variable (k : 0 sqrt 1 sin 2 cos 3 tan 4 asin 5 acos 6 atan 7 exp 8 ln 9 log10
    10 floor 11 ceil 12 round 13 trunc) et de deux (0 pow 1 atan2 2 reste)"
-  primMath: k [ <primitive: 333> ^self error: 'invalid float function' ]
+  primMath: k [ <primitive: #floatMath> ^self error: 'invalid float function' ]
   primBin: k with: other [
-    <primitive: 335>
+    <primitive: #floatBinWith>
     (other isKindOf: Number) ifTrue: [^self primBin: k with: other asFloat].
     ^self error: 'argument is not a number'
   ]
   "écriture la plus courte qui se relit à l'identique : 0.1, 1.0e16, -0.0, inf, NaN"
-  primPrintString [ <primitive: 332> ^'a Float' ]
+  primPrintString [ <primitive: #floatPrintString> ^'a Float' ]
   printOn: aStream [ aStream nextPutAll: self primPrintString ]
   printString [ ^self primPrintString ]
   displayString [ ^self primPrintString ]
   storeString [ ^self primPrintString ]
-  Float class >> readFrom: aString [ <primitive: 334> ^nil ]
+  Float class >> readFrom: aString [ <primitive: #floatReadFrom> ^nil ]
   Float class >> fromString: aString [ ^self readFrom: aString ]
   Float class >> pi [ ^self readFrom: '3.141592653589793' ]
   Float class >> e [ ^self readFrom: '2.718281828459045' ]
@@ -603,7 +603,7 @@ Integer extend [
   "grand entier : par son écriture décimale (40 chiffres significatifs au plus : erreur d'arrondi
    possible d'une unité du dernier rang pour un cas à mi-chemin) ; au-delà des doubles : infini"
   asFloat [
-    <primitive: 331>
+    <primitive: #integerAsFloat>
     | s e f |
     s := self abs printString.
     e := s size - 40 max: 0.
@@ -761,11 +761,11 @@ Character extend [
    leur valeur. Les tests isLetter, isUppercase, asUppercase… restent en ASCII (ils servent aussi
    aux octets rendus par String>>at:) ; les variantes isUnicode… / asUnicode… suivent la casse
    simple d'Unicode (latin, grec, cyrillique) et ses lettres (approximation par blocs)."
-  = other [ <primitive: 260> ^self == other or: [other isCharacter and: [value = other value]]]
+  = other [ <primitive: #characterEq> ^self == other or: [other isCharacter and: [value = other value]]]
   isAscii [ ^value < 128 ]
   "colonnes occupées à l'écran : 0 (marque combinante, largeur nulle), 1, ou 2 (caractère large)"
   displayWidth [ ^(self primUnicode: 6) ifNil: [1] ]
-  primUnicode: k [ <primitive: 256> ^nil ]
+  primUnicode: k [ <primitive: #characterUnicode> ^nil ]
   isUnicodeLetter [ ^(self primUnicode: 3) ifNil: [self isLetter] ]
   isUnicodeUppercase [ ^(self primUnicode: 4) ifNil: [self isUppercase] ]
   isUnicodeLowercase [ ^(self primUnicode: 5) ifNil: [self isLowercase] ]
@@ -779,5 +779,10 @@ Character extend [
 ]
 
 Character class extend [
-  value: n [ <primitive: 60> ^self error: 'bad character code' ]
+  value: n [ <primitive: #characterValue> ^self error: 'bad character code' ]
 ]
+
+"unité du noyau : noms libres déclarés (82-units.st, vérifié par tests/sunit/kernelunits.st)"
+"requires: Array BoxedFloat64 ByteArray Character Float Integer LargeNegativeInteger LargePositiveInteger
+  Magnitude Number OrderedCollection SequenceableCollection SmallFloat64 SmallInteger String Transcript
+  WriteStream ZeroDivide"

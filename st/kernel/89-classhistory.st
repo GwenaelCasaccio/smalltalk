@@ -325,6 +325,8 @@ Object subclass: ClassHistoryStore [
   "processus dont les compilations ne sont pas notées une à une (retour à une version : un seul
    événement, la version obtenue)"
   Muted := nil.
+  "variables partagées par tous les domaines (étape 6) : le magasin de l'historique des classes (un par lancement)"
+  ClassHistoryStore class >> sharedVariables [ ^#(#Default #Enabled #Muted #Problem) ]
   ClassHistoryStore class >> muteDuring: aBlock [
     | prev |
     prev := Muted.
@@ -465,3 +467,7 @@ Object subclass: ClassHistoryStore [
   with: aBlock [ ^self do: [aBlock value: history] ]
   printOn: aStream [ aStream nextPutAll: 'ClassHistoryStore('; nextPutAll: (dir ifNil: ['?']); nextPut: $) ]
 ]
+
+"unité du noyau : noms libres déclarés (82-units.st, vérifié par tests/sunit/kernelunits.st)"
+"requires: Array ChangeLog Crypto Date Delay Dictionary Error Fs Object ObjectDB OrderedCollection
+  PersistentDictionary PersistentList Processor Semaphore Set SharedQueue String WriteStream"

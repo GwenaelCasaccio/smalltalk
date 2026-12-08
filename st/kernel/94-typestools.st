@@ -598,3 +598,9 @@ Inspector extend [
     desktop invalidate
   ]
 ]
+
+"unité du noyau : noms libres déclarés (82-units.st, vérifié par tests/sunit/kernelunits.st)"
+"requires: Array Behavior Browser Change ChangesTool Character Command Dictionary Error Fs Inspector
+  LiveEnvironment MethodList Object OrderedCollection RunError Smalltalk StParseError StParser String ToolEval
+  ToolJob TyContext TyRef TySig TyType TypeChecker TypeEnvironment TypeParser TypeProblem TypeSyntaxError
+  Workspace WriteStream"

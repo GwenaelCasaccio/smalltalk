@@ -12,12 +12,12 @@
 Object subclass: WeakRef [
   | cell |
   WeakRef class >> on: anObject [ ^self basicNew setCell: (self primNew: anObject) ]
-  WeakRef class >> primNew: anObject [ <primitive: 286> ^self error: 'weak cell' ]
-  WeakRef class >> primGet: i [ <primitive: 287> ^nil ]
-  WeakRef class >> primFree: i [ <primitive: 288> ^nil ]
-  WeakRef class >> primFinalizer: aSemaphore [ <primitive: 289> ^nil ]
+  WeakRef class >> primNew: anObject [ <primitive: #weakRefNew> ^self error: 'weak cell' ]
+  WeakRef class >> primGet: i [ <primitive: #weakRefGet> ^nil ]
+  WeakRef class >> primFree: i [ <primitive: #weakRefFree> ^nil ]
+  WeakRef class >> primFinalizer: aSemaphore [ <primitive: #weakRefFinalizer> ^nil ]
   "cellules vidées depuis le démarrage"
-  WeakRef class >> clearedCount [ <primitive: 290> ^0 ]
+  WeakRef class >> clearedCount [ <primitive: #weakRefClearedCount> ^0 ]
   setCell: i [ cell := i ]
   "l'objet, ou nil s'il est mort (ou après release)"
   value [ ^cell isNil ifTrue: [nil] ifFalse: [WeakRef primGet: cell] ]
@@ -31,6 +31,8 @@ Object subclass: WeakRegistry [
   Default := nil.
   FinalProc := nil.
   FinalSem := nil.
+  "variables partagées par tous les domaines (étape 6) : le registre et le processus de finalisation du système"
+  WeakRegistry class >> sharedVariables [ ^#(#Default #FinalProc #FinalSem) ]
   "créé une seule fois : le processus de finalisation le demande aussi (sans masquer, deux registres
    pouvaient naître en même temps, et une inscription allait dans celui qui était perdu)"
   WeakRegistry class >> default [
@@ -72,3 +74,6 @@ Object subclass: WeakRegistry [
     dead do: [:e | (e at: 1) release. [(e at: 2) value] on: Error do: [:x | nil]]
   ]
 ]
+
+"unité du noyau : noms libres déclarés (82-units.st, vérifié par tests/sunit/kernelunits.st)"
+"requires: Array Error Object OrderedCollection Processor Semaphore Smalltalk"

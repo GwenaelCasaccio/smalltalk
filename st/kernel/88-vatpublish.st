@@ -252,3 +252,8 @@ Object subclass: ChangePublisher [
   publish: aString [ ^changes publish: aString asString for: self publisherVat ]
   preview: aString [ ^changes preview: aString asString for: self publisherVat ]
 ]
+
+"unité du noyau : noms libres déclarés (82-units.st, vérifié par tests/sunit/kernelunits.st)"
+"requires: Array Behavior ChangeList Changes Dictionary Error IdentitySet LinkError ModelClassMirror Object
+  OrderedCollection Set Smalltalk StLiteralArrayNode StLiteralValueNode StParser String StructureMirror Symbol
+  VatError VatModule VatView WriteStream"

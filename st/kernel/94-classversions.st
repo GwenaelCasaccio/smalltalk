@@ -295,3 +295,8 @@ Command subclass: HistoryCommand [
 ]
 
 Eval [ Smalltalk at: 'history' put: HistoryCommand new ]
+
+"unité du noyau : noms libres déclarés (82-units.st, vérifié par tests/sunit/kernelunits.st)"
+"requires: Array Behavior Browser Change ChangeList Changes Character ClassHistoryStore ClassVersion Command
+  Date DeployError Error LineDiff LiveEnvironment ModelEnvironment Object OrderedCollection RunError Smalltalk
+  String TextView WriteStream"

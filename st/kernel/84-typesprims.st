@@ -114,6 +114,7 @@ TypeDeclarations subclass: PrimitiveTypes [
     env classSide: 'StructureMirror' sigs: #('primSystem -> StructureMirror | nil' 'unsafeWriteCount -> Integer').
     env class: 'Capability' sigs: #('primAttenuate: Integer -> Capability' 'revoke -> self' 'primMask -> Integer' 'grant: [any] -> any').
     env classSide: 'Capability' sigs: #('primSystem -> Capability | nil' 'primGranted: Integer -> Boolean').
+    env classSide: 'Primitive' sigs: #('primInfo: any -> Array | nil').
     env class: 'VatSymbols' sigs: #('intern: String -> Symbol').
     env classSide: 'VatSymbols' sigs: #('imports: Array -> VatSymbols').
     env class: 'Vat' sigs: #('primSetSymbols: VatSymbols -> self').
@@ -154,8 +155,10 @@ TypeDeclarations subclass: PrimitiveTypes [
       'primRemoveKey: String mirror: StructureMirror -> any').
     env classSide: 'Fs' sigs: #('primFetch -> String' 'primSys: Integer a: any b: any -> Integer'
       'primSys: Integer a: any b: any dir: any -> Integer' 'primSys: Integer a: any b: any dir: any env: any -> Integer'
-      'grantedSys: Integer a: any b: any -> Integer' 'grantedSys: Integer a: any b: any dir: any -> Integer'
-      'grantedSys: Integer a: any b: any dir: any env: any -> Integer').
+      'capSys: Integer a: any b: any cap: Capability -> Integer' 'capSys: Integer a: any b: any dir: any cap: Capability -> Integer'
+      'capSys: Integer a: any b: any dir: any env: any cap: Capability -> Integer'
+      'ambientSys: Integer a: any b: any -> Integer' 'ambientSys: Integer a: any b: any dir: any -> Integer'
+      'ambientSys: Integer a: any b: any dir: any env: any -> Integer').
     env classSide: 'Terminal' sigs: #('flush -> self' 'primInputReady -> Boolean' 'primReadEvent -> Integer'
       'primWaitInput: Semaphore -> self' 'primWakeInput -> self' 'sizeCode -> Integer').
     env classSide: 'ObjectDB' sigs: #('primDirtyCapacity: Integer -> Integer' 'primDirtyRaise: Boolean -> Boolean'
@@ -181,3 +184,6 @@ TypeDeclarations subclass: PrimitiveTypes [
       'primCommand: Integer text: String -> String | nil' 'primClose: Integer -> Boolean')
   ]
 ]
+
+"unité du noyau : noms libres déclarés (82-units.st, vérifié par tests/sunit/kernelunits.st)"
+"requires: TypeDeclarations"

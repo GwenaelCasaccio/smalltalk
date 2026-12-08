@@ -217,3 +217,7 @@ TextEditor extend [
 Eval [
   Application register: LispSessionsTool
 ]
+
+"unité du noyau : noms libres déclarés (82-units.st, vérifié par tests/sunit/kernelunits.st)"
+"requires: Application Array Character Error Fs LispDebugger LispError LispLocalDebuggee LispRemoteDebuggee
+  ListView Object OrderedCollection ResultViewer SplitView String TextEditor TextView View WriteStream"

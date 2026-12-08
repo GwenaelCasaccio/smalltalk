@@ -3,7 +3,7 @@
  `unwindTo:value:` qui exécute les blocs ensure: puis rend la valeur au cadre cible (primitive 122)."
 
 Object extend [
-  primContext [ <primitive: 125> ^nil ]
+  primContext [ <primitive: #objectContext> ^nil ]
 ]
 
 Context extend [
@@ -19,14 +19,14 @@ Context extend [
   sender [ ^sender ]
   method [ ^method ]
   receiver [ ^receiver ]
-  primUnwindValue: v [ <primitive: 122> ^self error: 'cannot unwind' ]
+  primUnwindValue: v [ <primitive: #contextUnwindValue> ^self error: 'cannot unwind' ]
   "retour non local (opcode RETURN_HOME) quand des blocs ensure:/ifCurtailed: séparent le bloc de
    sa méthode (self) : ils sont exécutés, puis self rend aValue"
   nonLocalReturn: aValue [
     self primContext sender runUnwindBlocksTo: self.
     self primReturnValue: aValue
   ]
-  primReturnValue: v [ <primitive: 126> ^self error: 'cannot return' ]
+  primReturnValue: v [ <primitive: #contextReturnValue> ^self error: 'cannot return' ]
   "retour non local d'un bloc (self) dont la méthode a déjà rendu sa valeur (ou tourne dans un autre
    processus) : erreur ; reprise, sa valeur est rendue par le bloc"
   cannotReturn: aValue [ ^BlockCannotReturn new result: aValue; context: self; signal ]
@@ -240,7 +240,7 @@ Process extend [
     self == Processor activeProcess ifTrue: [^anException signal].
     self primInject: [anException signal]
   ]
-  primInject: aBlock [ <primitive: 171> ^self error: 'cannot inject into this process' ]
+  primInject: aBlock [ <primitive: #processInject> ^self error: 'cannot inject into this process' ]
   "exécuté par le processus lui-même"
   terminateActive [
     self primContext sender runUnwindBlocksTo: nil.
@@ -290,12 +290,12 @@ BlockClosure extend [
     ^r
   ]
   onDo: exceptionClass handler: handlerBlock [
-    <primitive: 120>
+    <primitive: #blockClosureOnDoHandler>
     | active |
     ^self value
   ]
   ensure: aBlock [
-    <primitive: 123>
+    <primitive: #blockClosureEnsure>
     | result done |
     done := false.
     result := self value.
@@ -304,7 +304,7 @@ BlockClosure extend [
     ^result
   ]
   ifCurtailed: aBlock [
-    <primitive: 124>
+    <primitive: #blockClosureIfCurtailed>
     | result done |
     done := false.
     result := self value.
@@ -312,3 +312,7 @@ BlockClosure extend [
     ^result
   ]
 ]
+
+"unité du noyau : noms libres déclarés (82-units.st, vérifié par tests/sunit/kernelunits.st)"
+"requires: BlockClosure CompiledMethod Context Integer Object OrderedCollection Process Processor RetryToken
+  Semaphore Smalltalk Transcript"

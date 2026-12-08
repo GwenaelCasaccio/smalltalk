@@ -63,6 +63,10 @@ Eval [
   Smalltalk at: #NepLog put: OrderedCollection new.
   Smalltalk at: #NepReg put: WeakRegistry new.
   NepHelper registerIn: NepReg action: [NepLog add: #mort].
+  "le même chemin une seconde fois (un autre registre) écrase les cases des cadres réutilisés
+   (traduction du JIT comprise) où l'objet enregistré a pu rester au-dessus de sp (81-weak.st) :
+   le test reste à une seule collecte sans dépendre du rythme"
+  NepHelper registerIn: WeakRegistry new action: [nil].
   nil
 ]
 Eval [

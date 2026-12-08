@@ -579,3 +579,7 @@ Object subclass: PlanSubscription [
     pending := true
   ]
 ]
+
+"unité du noyau : noms libres déclarés (82-units.st, vérifié par tests/sunit/kernelunits.st)"
+"requires: Agenda Array Character Date Dictionary Error Fs Integer Link Object ObjectDB OrderedCollection
+  Outline OutlineSandbox PersistentDictionary Processor String Wire WriteStream"

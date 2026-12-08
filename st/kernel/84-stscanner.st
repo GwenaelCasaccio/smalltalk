@@ -65,7 +65,7 @@ Object subclass: StScanner [
 
   "--- oracle : jetons du lexer du runtime, et les mêmes par StScanner, sous la même forme :
    Array de #(genre texte valeur ligne début) jusqu'à #eof ou la première #error comprise"
-  StScanner class >> primLispTokens: aString [ <primitive: 232> ^self error: 'primLispTokens: needs a String' ]
+  StScanner class >> primLispTokens: aString [ <primitive: #stScannerLispTokens> ^self error: 'primLispTokens: needs a String' ]
   StScanner class >> lispTokensOf: aString [
     ^(self primLispTokens: aString) collect: [:t |
       {LispKinds at: (t at: 1) + 1. t at: 2. t at: 3. t at: 4. t at: 5}]
@@ -283,7 +283,7 @@ String extend [
   "premier indice k (i <= k <= j) dont l'octet b vérifie ((table at: b + 1) bitAnd: mask) = 0,
    ou j + 1 (table : ByteArray de 256 classes) ; prim 233"
   primSpan: table mask: mask from: i to: j [
-    <primitive: 233>
+    <primitive: #stringSpanMaskFrom>
     | k |
     k := i.
     [k <= j and: [((table at: (self basicAt: k) + 1) bitAnd: mask) ~= 0]] whileTrue: [k := k + 1].
@@ -291,7 +291,7 @@ String extend [
   ]
   "nombre d'octets égaux à b entre i et j ; prim 234"
   primCount: b from: i to: j [
-    <primitive: 234>
+    <primitive: #stringCountFromTo>
     | n |
     n := 0.
     i to: j do: [:k | (self basicAt: k) = b ifTrue: [n := n + 1]].
@@ -299,7 +299,10 @@ String extend [
   ]
   "symbole des octets i..j ; prim 235"
   primSymbolFrom: i to: j [
-    <primitive: 235>
+    <primitive: #stringSymbolFromTo>
     ^(self copyFrom: i to: j) asSymbol
   ]
 ]
+
+"unité du noyau : noms libres déclarés (82-units.st, vérifié par tests/sunit/kernelunits.st)"
+"requires: Array ByteArray Float Object OrderedCollection SmallInteger String"
