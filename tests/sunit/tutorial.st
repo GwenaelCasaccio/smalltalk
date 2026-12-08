@@ -56,8 +56,10 @@ TestCase subclass: TutorialTest [
       vat isNil ifFalse: [(self expect: vat isDead) to beTrue].
       path isNil ifFalse: [(self expect: (Fs exists: path)) to beFalse]]
   ]
+  "sous ST_GC_STEP=200 ST_GC_YOUNG=65536, le do-it seul prend environ 13,6 s virtuelles (master
+   comme cette branche) : 20 s laissaient le test au bord de son délai"
   testWorkspaceUsesTheOriginalSourceAndOwnReceiver [
-    <timeout: 20000>
+    <timeout: 60000>
     | desktop tools workspace example |
     desktop := Desktop on: (Screen width: 80 height: 24).
     example := self sample: 'self at: #answer put: 42' check: [:v :s | v = 42].

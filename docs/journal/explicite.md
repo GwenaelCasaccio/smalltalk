@@ -210,3 +210,5 @@ Sous `ST_GC_VERIFY=1 ST_GC_YOUNG=65536`, quand les quatre harnais de `tests/smal
 ### Bancs
 
 Référence mise à jour (`./bench/check.sh --update`). Par rapport à master compilé à part : `gc` 2050 → 2070 (+1 %, plus de fichiers dans le noyau à marquer ; la référence d'avant était déjà dépassée de 2,35 % par master), `dictionary` 24448 → 21870, `identity` 18905 → 18062, le reste à moins de 1 %.
+
+Sous `ST_GC_STEP=200 ST_GC_YOUNG=65536`, `37-largeint-steps` et `37-karatsuba` finissent en tas plein (trap 2), **sur master aussi** (préexistant). `TutorialTest>>testWorkspaceUsesTheOriginalSourceAndOwnReceiver` dépassait son délai de 20 s : son do-it prend à lui seul ≈ 13,6 s virtuelles dans cette variante, sur master comme sur la branche ; délai porté à 60 s.
