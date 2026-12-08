@@ -668,7 +668,7 @@
 ; trace la fonction `name` (bavard : écrit chaque appel) ; 1, ou 0 (fonction ou source
 ; inconnue, compilation refusée : dbg-compile-message)
 (define (dbg-trace! name verbose)
-  (let ((f (dbg-function-named name)) (t (dbg-trace-of name)) (src 0) (cut 0) (b 0) (entry 0))
+  (let ((f (dbg-function-named name)) (t (dbg-trace-of name)) (src 0) (cut 0) (b 0))
     (if (and f (> (dbg-fn-line f) 0))
         (begin
           (if (= t 0)
@@ -690,7 +690,7 @@
           (dbg-sb-int! b t)
           (sb-puts! b " (frame-pointer)) (if dbg-never (return 0))")
           (sb-puts! b (+ src cut))
-          (set! entry (dbg-eval-at (dbg-trace-file t) (dbg-trace-line t) (sb-str b)))
+          (dbg-eval-at (dbg-trace-file t) (dbg-trace-line t) (sb-str b))
           (if dbg-eval-ok
               (begin (set-dbg-trace-entry! t (dbg-fn-entry (dbg-function-named name))) 1)
               0))

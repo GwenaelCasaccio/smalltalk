@@ -22,6 +22,9 @@
 ; 31-stjit), et son tableau de littéraux
 (define ip-code 0)
 (define ip-lits 0)
+; littéraux de la méthode active : recalculés par ctx-cache! à la fin de chaque collecte (lint : une
+; racine, comme les globales affectées par roots-map!)
+(declare (gc-roots ctx-cache!))
 
 (define (ctx-cache!)
   (let ((m (oop-at ip-ctx c-method)))
@@ -262,8 +265,9 @@
           (let ((p (meth-prim m)))
             (cond ((= p 0) (activate! m argc st-nil))
                   ((< p 0) (if prof-counting (prof-call! m)) (quick! p argc rcv m))
-                  ((if prof-counting (prof-prim! m p argc) (do-prim! p argc)) 0)
-                  (else (activate! m argc st-nil)))))))))
+                  ((begin (set! prim-method m) (if prof-counting (prof-prim! m p argc) (do-prim! p argc))) 0)
+                  ; primitive en échec : elle a pu collecter, la méthode est relue dans sa racine
+                  (else (activate! prim-method argc st-nil)))))))))
 
 ; les n valeurs du sommet de la pile (receveur et arguments) : transférés remplacés par leur remplaçant
 (define (fwd-fix-stack! n)
@@ -295,6 +299,7 @@
 ; état de la boucle : globales (les gestionnaires d'opcodes sont des fonctions séparées)
 (define run-done 0)
 (define run-result 0)
+(declare (gc-transient run-result))
 
 ; arrête run! (1 = erreur récupérable du REPL, 2 = contexte de base terminé par un déroulement) :
 ; la boucle ne teste que run-done
@@ -302,6 +307,8 @@
   (set! st-abort v)
   (set! run-done 1))
 
+; retour du contexte en cours ; celui du contexte de départ du processus principal finit run! avec v
+; (do-return! ne rend 1 que dans ce cas, sans collecter : v est encore juste ; gc-guarded)
 (define (finish-return! v)
   (if (do-return! v) (begin (set! run-result v) (set! run-done 1))))
 
@@ -553,7 +560,9 @@
 
 (define (run!)
   (set! run-level (+ run-level 1))
-  (let ((saved-done run-done) (saved-result run-result) (result 0))
+  ; résultat d'un run! englobant gardé en racine (des collectes ont lieu pendant celui-ci)
+  (root-add! run-result)
+  (let ((saved-done run-done) (result 0))
     (set! run-done (!= st-abort 0))
     (set! run-result 0)
     (while (not run-done)
@@ -564,7 +573,7 @@
     (set! result run-result)
     ; un abandon arrête aussi un run! englobant
     (set! run-done (or saved-done (!= st-abort 0)))
-    (set! run-result saved-result)
+    (set! run-result (root-pop!))
     (if (= st-abort 2) (begin (set! st-abort 0) (set! result st-nil)))
     (set! run-level (- run-level 1))
     result))

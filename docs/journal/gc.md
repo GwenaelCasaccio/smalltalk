@@ -102,3 +102,5 @@ Journal des travaux (historique, détails, mesures), tiré de l'ancien `AGENTS.m
   - Gardés d'un bloc, parce qu'un changement de structure doit voir un tas figé : `reshape-safe-scan?` et `class-some-subclass` (`22-verify.lisp`, changement de forme d'une classe et ajout de variables : le changement de forme migre ensuite toutes les instances d'un bloc), et la remise à zéro des traductions du JIT du fuzz (`59-fuzz.lisp`, mise au point).
 
   Test : `tests/stl/24-heapwalks.st` (objets de l'ancien tas, jeunes, adresse au milieu d'un objet, hors du tas ; `finishGcCycle` avec et sans cycle ; rythme de la garde).
+
+- **Points sûrs vérifiés statiquement** (plan Lisp outillé, étape 2, 2026-12-07 ; détails dans [lisp.md](lisp.md)) : `lisp --lint` signale un local d'objet relu après un appel qui peut collecter ; déclarations `(declare …)` en tête des points sûrs de `15-gc.lisp`. Ajouts : racine `prim-method` (méthode de la primitive en cours d'envoi, relue pour activer son repli après une collecte) ; compteur `gc-moves` (collecte mineure, compactage) pour une adresse gardée seulement pour une comparaison.

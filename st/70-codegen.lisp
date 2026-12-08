@@ -18,6 +18,9 @@
 (define cg-ivars 0)
 ; portée de composant (voir scope-selector) ; composant compilé seul (voir component-class?)
 (define cg-scope 0)
+; objets de la compilation en cours (classe, champs, portée) : pas des racines, posés à chaque
+; compilation (lint : gc-transient)
+(declare (gc-transient cg-class cg-ivars cg-scope))
 (define cg-comp-implicit 0)
 (define s-local (intern "local"))
 (define cg-failed 0)
@@ -161,6 +164,7 @@
 (define cg-check 0)
 (define cg-check-cvars 0)
 (define cg-check-globals 0)
+(declare (gc-transient cg-check-cvars cg-check-globals))
 (define cg-warnings (vec-new))
 
 ; « undefined variable nom »
@@ -200,6 +204,7 @@
 ; absent = erreur de link (rien n'est créé) ; une liaison partagée (l'Association même de la
 ; globale) ne s'affecte pas
 (define cg-view 0)
+(declare (gc-transient cg-view))
 
 (define (link-msg prefix name suffix)
   (let ((b (sb-new)))
@@ -225,6 +230,7 @@
 ; littéraux symboles y sont pris (un sélecteur non importé y devient un symbole privé). Les envois
 ; que le générateur ajoute lui-même pour {…} (basicNew:, basicAt:put: à Array) restent globaux.
 (define cg-syms 0)
+(declare (gc-transient cg-syms))
 (define (cg-sym s) (if (!= cg-syms 0) (vsym-intern cg-syms s) (st-symbol s)))
 ; méthode ou bloc compilé contre la table d'un vat : code d'un vat (25-capability : un grant: de
 ; l'hôte ne lui donne jamais de droits)
@@ -407,7 +413,7 @@
 
 ; --- blocs réels
 (define (gen-block! n)
-  (let ((params (node-a n)) (outer (cg-asm)) (saved cg-frame) (mark (vec-len cg-binds)))
+  (let ((params (node-a n)) (saved cg-frame) (mark (vec-len cg-binds)))
     (let ((a (asm-new (vec-len params) 0)))
       (let ((f (frame-new a saved (vec-len params) 1)) (i 0))
         (set! cg-frame f)

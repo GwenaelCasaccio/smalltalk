@@ -53,7 +53,7 @@ fn fold_and_inline(p: &mut Program) {
 
 // --- parcours
 
-fn children(e: &Expr) -> Vec<&Expr> {
+pub(crate) fn children(e: &Expr) -> Vec<&Expr> {
     use Expr::*;
     match e {
         Int(_) | Str(_) | HeapBase | HeapEnd | GlobalsEnd | SpareBase | SpareEnd | Var(_) | FuncAddr(_) | Trap(_) | ReadKey
@@ -126,7 +126,7 @@ fn walk(e: &Expr, f: &mut impl FnMut(&Expr)) {
     }
 }
 
-fn any(e: &Expr, p: &impl Fn(&Expr) -> bool) -> bool {
+pub(crate) fn any(e: &Expr, p: &impl Fn(&Expr) -> bool) -> bool {
     p(e) || children(e).into_iter().any(|c| any(c, p))
 }
 

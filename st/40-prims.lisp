@@ -131,21 +131,24 @@
       ((= n 41)
        (let ((k (arg! argc 1)))
          (if (and (int? k) (>= (int-val k) 0) (< (int-val k) 1000000000) (not (runtime-made-class? rcv)))
-             (if (and budgets-on (alloc-over? (new-size-bytes rcv (int-val k))))
-                 ; budget d'allocation d'un vat léger dépassé : refusée, VatQuotaError signalée
-                 (begin (raise quota-vector) 0)
-                 (if (new-too-big? (new-size-bytes rcv (int-val k)))
-                     ; ne tiendrait pas dans le tas, même après une collecte complète : la primitive
-                     ; échoue (repli : erreur ordinaire), au lieu du tas plein fatal (trap 2)
-                     0
-                     (let ((bytes (new-size-bytes rcv (int-val k))))
-                       (gc-ensure! bytes)
-                       ; assez de place au total, mais toujours aucun bloc d'un seul tenant dans
-                       ; l'ancien tas, même après collecte et compactage : oop-alloc ferait le tas
-                       ; plein fatal (trap 2) ; la primitive échoue (repli : erreur ordinaire)
-                       (if (and (> bytes young-max) (< (- ol-limit ol-free) bytes))
-                           0
-                           (prim-return! argc (new-sized (arg! argc 0) (int-val (arg! argc 1))))))))
+             ; taille calculée avant tout point sûr (new-too-big? et gc-ensure! peuvent collecter :
+             ; le receveur est relu ensuite)
+             (let ((bytes (new-size-bytes rcv (int-val k))))
+               (if (and budgets-on (alloc-over? bytes))
+                   ; budget d'allocation d'un vat léger dépassé : refusée, VatQuotaError signalée
+                   (begin (raise quota-vector) 0)
+                   (if (new-too-big? bytes)
+                       ; ne tiendrait pas dans le tas, même après une collecte complète : la primitive
+                       ; échoue (repli : erreur ordinaire), au lieu du tas plein fatal (trap 2)
+                       0
+                       (begin
+                         (gc-ensure! bytes)
+                         ; assez de place au total, mais toujours aucun bloc d'un seul tenant dans
+                         ; l'ancien tas, même après collecte et compactage : oop-alloc ferait le tas
+                         ; plein fatal (trap 2) ; la primitive échoue (repli : erreur ordinaire)
+                         (if (and (> bytes young-max) (< (- ol-limit ol-free) bytes))
+                             0
+                             (prim-return! argc (new-sized (arg! argc 0) (int-val (arg! argc 1)))))))))
              0)))
       ((= n 50)
        (if (int? (arg! argc 1)) (begin (st-putc (int-val (arg! argc 1))) (prim-return! argc rcv)) 0))

@@ -13,7 +13,7 @@ Eval [
   f params printNl.
   (f locals includes: 'rcv') printNl.
   (f source startsWith: '(define (send! sel argc super)') printNl.
-  (f source endsWith: '(else (activate! m argc st-nil)))))))))') printNl.
+  (f source endsWith: '(else (activate! prim-method argc st-nil)))))))))') printNl.
   (f disassembly startsWith: 'send!:') printNl.
   ((Lisp functionAt: f entry) = f) printNl.
   ((Lisp functionAt: f end - 1) = f) printNl.
