@@ -60,7 +60,7 @@ Object subclass: DataType [
 ]
 Array extend [
   "vrai si chaque élément est une String (classe exacte) d'au plus n octets (prim 297)"
-  primAllStringsMax: n [ <primitive: 297> ^self allSatisfy: [:e | e class == String and: [e size <= n]] ]
+  primAllStringsMax: n [ <primitive: #arrayAllStringsMax> ^self allSatisfy: [:e | e class == String and: [e size <= n]] ]
 ]
 DataType subclass: DataString [
   | max |

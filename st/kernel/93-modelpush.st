@@ -32,7 +32,7 @@ Object subclass: HeapWalker [
   HeapWalker class >> step: n [ Step := n ]
   setFilter: aClassOrNil [ filter := aClassOrNil. done := false ]
   primWalk: aClassOrNil limit: n [
-    <primitive: 189>
+    <primitive: #heapWalkerWalkLimit>
     (aClassOrNil isNil or: [aClassOrNil isKindOf: Behavior]) ifFalse: [^self error: 'HeapWalker: a class or nil expected'].
     "pas commencé : refusé (vat léger), rien n'est parcouru ; sinon le tas a été compacté"
     epoch isNil ifTrue: [done := true. ^false].
@@ -49,7 +49,7 @@ Object subclass: HeapWalker [
 Behavior extend [
   primClassVariables: anArray [ ^self primClassVariables: anArray mirror: StructureMirror system ]
   primClassVariables: anArray mirror: aMirror [
-    <primitive: 185>
+    <primitive: #behaviorClassVariablesMirror>
     (StructureMirror mirror: aMirror allows: self) ifFalse: [^StructureMirror denied: self].
     ^self error: 'bad class variables'
   ]
@@ -69,7 +69,7 @@ Behavior extend [
   instanceFormat [ ^self instVarAt: 3 ]
   Behavior class >> primReshape: specs [ ^self primReshape: specs mirror: StructureMirror system ]
   Behavior class >> primReshape: specs mirror: aMirror [
-    <primitive: 186>
+    <primitive: #behaviorReshapeMirror>
     (specs isArray and: [specs allSatisfy: [:sp | sp isArray and: [sp size >= 1 and: [StructureMirror mirror: aMirror allows: sp first]]]])
       ifFalse: [^StructureMirror denied: specs].
     ^self error: 'bad reshape specification'
@@ -77,13 +77,13 @@ Behavior extend [
 ]
 
 Array extend [
-  primBecomeForward: anArray [ <primitive: 187> ^self error: 'cannot become' ]
+  primBecomeForward: anArray [ <primitive: #arrayBecomeForward> ^self error: 'cannot become' ]
   "chaque élément est remplacé partout (références, piles, globales) par l'élément de même rang de
    anArray ; ni SmallInteger, ni nil/true/false, ni classe. Le remplaçant prend le hachage
    d'identité du remplacé (les tables par identité restent justes), sauf un objet partagé
    (gelé : symbole, littéral ; nil, true, false, une classe) qui garde le sien"
   becomeForward: anArray [ ^self primBecomeForward: anArray asArray ]
-  primBecome: anArray [ <primitive: 298> ^self error: 'cannot become' ]
+  primBecome: anArray [ <primitive: #arrayBecome> ^self error: 'cannot become' ]
   "chaque élément échange son identité avec l'élément de même rang de anArray : toute référence
    vers l'un désigne ensuite l'autre (le hachage d'identité reste à la référence) ; ni SmallInteger,
    ni nil/true/false, ni classe, ni objet du runtime (contexte, méthode, bloc, symbole, processus…),
@@ -100,7 +100,7 @@ Object extend [
 SystemDictionary extend [
   primRemoveKey: aString [ ^self primRemoveKey: aString mirror: StructureMirror system ]
   primRemoveKey: aString mirror: aMirror [
-    <primitive: 188>
+    <primitive: #systemDictionaryRemoveKeyMirror>
     | v |
     v := self at: aString asString ifAbsent: [nil].
     (StructureMirror mirror: aMirror allows: ((v isKindOf: Behavior) ifTrue: [v] ifFalse: [nil])) ifFalse: [^StructureMirror denied: aString].
@@ -112,7 +112,7 @@ SystemDictionary extend [
 ]
 
 Process class extend [
-  primAllProcesses [ <primitive: 190> ^#() ]
+  primAllProcesses [ <primitive: #processAllProcesses> ^#() ]
   "processus vivants"
   allProcesses [ ^self primAllProcesses ]
 ]

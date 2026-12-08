@@ -605,10 +605,10 @@ CompiledMethod extend [ profileLines [ ^lines ] ]
 
 "Profileur par échantillonnage : Profiler spyOn: [ … ] → ProfileResult"
 Object subclass: Profiler [
-  Profiler class >> primStart: n counts: aBoolean [ <primitive: 267> ^self error: 'profiler unavailable here' ]
-  Profiler class >> primStop [ <primitive: 268> ^self ]
-  Profiler class >> primData [ <primitive: 269> ^nil ]
-  Profiler class >> isRunning [ <primitive: 270> ^false ]
+  Profiler class >> primStart: n counts: aBoolean [ <primitive: #profilerStartCounts> ^self error: 'profiler unavailable here' ]
+  Profiler class >> primStop [ <primitive: #profilerStop> ^self ]
+  Profiler class >> primData [ <primitive: #profilerData> ^nil ]
+  Profiler class >> isRunning [ <primitive: #profilerIsRunning> ^false ]
   "période d'échantillonnage en instructions de la VM (≈ 100 µs)"
   Profiler class >> defaultPeriod [ ^10000 ]
   Profiler class >> spyOn: aBlock [ ^self spyOn: aBlock period: self defaultPeriod ]

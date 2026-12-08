@@ -192,10 +192,10 @@ StBytecodes subclass: StCompiler [
             n := n + 1]]]].
     ^n
   ]
-  StCompiler class >> primGlobalAt: aName create: aBoolean [ <primitive: 237> ^self error: 'primGlobalAt:create: needs a name' ]
+  StCompiler class >> primGlobalAt: aName create: aBoolean [ <primitive: #stCompilerGlobalAtCreate> ^self error: 'primGlobalAt:create: needs a name' ]
   "oracle : la méthode compilée par le compilateur du runtime (st/70-codegen.lisp) sans être
    installée, ou #(ligne message)"
-  StCompiler class >> primLispCompile: aString in: aClass [ <primitive: 239> ^self error: 'primLispCompile:in: needs a String and a class' ]
+  StCompiler class >> primLispCompile: aString in: aClass [ <primitive: #stCompilerLispCompileIn> ^self error: 'primLispCompile:in: needs a String and a class' ]
 
   errorMessage [ ^message ]
   errorLine [ ^errorLine ]
@@ -731,7 +731,7 @@ Behavior extend [
   "installe une méthode (table des méthodes, cache vidé) ; prim 238"
   primInstall: aMethod selector: aSymbol [ ^self primInstall: aMethod selector: aSymbol mirror: StructureMirror system ]
   primInstall: aMethod selector: aSymbol mirror: aMirror [
-    <primitive: 238>
+    <primitive: #behaviorInstallSelectorMirror>
     (StructureMirror mirror: aMirror allows: self) ifFalse: [^StructureMirror denied: self].
     ((aMethod isKindOf: CompiledMethod) and: [aSymbol isSymbol]) ifTrue: [
       (aMethod primVerifyIn: self) ifNotNil: [:why | ^InvalidMethod new signal: 'invalid method: ' , why]].

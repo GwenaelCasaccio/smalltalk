@@ -115,10 +115,10 @@ Stream subclass: TextCollector [
 ]
 
 Object subclass: SystemDictionary [
-  at: key put: value [ <primitive: 80> ^self error: 'bad key' ]
-  at: key [ <primitive: 81> ^self error: 'key not found' ]
+  at: key put: value [ <primitive: #systemDictionaryAtPut> ^self error: 'bad key' ]
+  at: key [ <primitive: #systemDictionaryAt> ^self error: 'key not found' ]
   at: key ifAbsent: aBlock [ ^(self includesKey: key) ifTrue: [self at: key] ifFalse: [aBlock value] ]
-  includesKey: key [ <primitive: 82> ^false ]
+  includesKey: key [ <primitive: #systemDictionaryIncludesKey> ^false ]
   "collecte complète par tranches bornées (prim 349) : le processus peut être préempté entre deux ;
    tout ce qui était mort à l'appel est libéré au retour (cycle neuf, nursery vidée d'abord)"
   gc [
@@ -130,15 +130,15 @@ Object subclass: SystemDictionary [
   "cycle incrémental en cours (s'il y en a un) fini par tranches, sans collecte de plus"
   finishGcCycle [ [(self primGcStep: -2) == true] whileFalse ]
   "collecte complète d'un seul bloc (prim 93)"
-  gcAtOnce [ <primitive: 93> ^self ]
-  primGcStep: aCycleOrNil [ <primitive: 349> ^true ]
+  gcAtOnce [ <primitive: #systemDictionaryGcAtOnce> ^self ]
+  primGcStep: aCycleOrNil [ <primitive: #systemDictionaryGcStep> ^true ]
   "collecte complète puis compactage de l'ancien tas (place libre d'un seul tenant)"
-  compact [ <primitive: 266> ^self ]
-  primGcStats [ <primitive: 265> ^nil ]
+  compact [ <primitive: #systemDictionaryCompact> ^self ]
+  primGcStats [ <primitive: #systemDictionaryGcStats> ^nil ]
   "compteur des changements de la structure du code (sélecteur ajouté ou retiré, classe créée,
    retirée ou déplacée ; pas le remplacement d'une méthode) : un index des classes se refait quand il
    a bougé ; nil si elle est refusée (vat léger)"
-  classGeneration [ <primitive: 149> ^nil ]
+  classGeneration [ <primitive: #systemDictionaryClassGeneration> ^nil ]
   "statistiques du ramasse-miettes : nombre de collectes (toutes), durées (µs : total, plus longue,
    dernière), octets copiés ou marqués au total, octets vivants (ou recopiés) à la dernière, taille et
    place libre du tas ; collectes mineures (nombre, durée totale, plus longue), octets promus dans

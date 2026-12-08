@@ -86,10 +86,10 @@ Object subclass: MembraneRef [
   membraneOf [ ^membraneOf ]
   membraneTarget [ ^membraneTarget ]
   membraneSide [ ^membraneSide ]
-  class [ <primitive: 21> ]
+  class [ <primitive: #objectClass> ]
   "vraie classe (miroirs, sérialiseurs : Object>>basicClass), sans transmission"
-  basicClass [ <primitive: 21> ]
-  identityHash [ <primitive: 97> ]
+  basicClass [ <primitive: #objectClass> ]
+  identityHash [ <primitive: #objectIdentityHash> ]
   mustBeBoolean [ ^NonBooleanReceiver signalOn: self named: 'a MembraneRef' ]
   ~~ x [ ^(self == x) == false ]
   = x [ ^self == x ]

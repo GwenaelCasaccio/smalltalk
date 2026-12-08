@@ -53,7 +53,7 @@ Object subclass: DbStub [
   dbStubDb [ ^dbStubDb ]
   dbStubOid [ ^dbStubOid ]
   dbIsStub [ ^true ]
-  identityHash [ <primitive: 97> ]
+  identityHash [ <primitive: #objectIdentityHash> ]
   dbPutOn: aCodec [ aCodec putRef: self ]
   doesNotUnderstand: aMessage [
     "après fault:, self est l'objet chargé : plus de variable d'instance du stub ici"
@@ -74,8 +74,8 @@ Object subclass: DbRoot [
 "barrière d'écriture (prims 213-217, 10-object.lisp)"
 Object extend [
   "pose (true) ou retire la surveillance ; rend l'ancien état (faux pour un SmallInteger)"
-  primDbWatch: aBoolean [ <primitive: 213> ^false ]
-  dbIsWatched [ <primitive: 214> ^false ]
+  primDbWatch: aBoolean [ <primitive: #objectDbWatch> ^false ]
+  dbIsWatched [ <primitive: #objectDbIsWatched> ^false ]
 ]
 
 "conflit au commit : des objets écrits ont été modifiés par un autre commit depuis l'instantané"
@@ -228,10 +228,10 @@ Object subclass: ObjectDB [
     self primDirtyRaise: true
   ]
   "écritures notées depuis le relevé précédent : Array de paires (objet, processus), ou -1"
-  ObjectDB class >> primTakeDirty [ <primitive: 215> ^-1 ]
-  ObjectDB class >> primDirtyCapacity: n [ <primitive: 216> ^0 ]
+  ObjectDB class >> primTakeDirty [ <primitive: #objectDBTakeDirty> ^-1 ]
+  ObjectDB class >> primDirtyCapacity: n [ <primitive: #objectDBDirtyCapacity> ^0 ]
   ObjectDB class >> primDirtyCapacity [ ^self primDirtyCapacity: -1 ]
-  ObjectDB class >> primDirtyRaise: aBoolean [ <primitive: 217> ^false ]
+  ObjectDB class >> primDirtyRaise: aBoolean [ <primitive: #objectDBDirtyRaise> ^false ]
   "capacité de la liste des écritures entre deux relevés (au-delà : comparaison complète)"
   ObjectDB class >> dirtyCapacity: n [ Capacity := n. self primDirtyCapacity: n ]
   ObjectDB class >> dirtyCapacity [ ^Capacity ]

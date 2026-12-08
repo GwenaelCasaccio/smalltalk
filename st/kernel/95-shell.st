@@ -1,7 +1,7 @@
 "Noyau : éditeur de ligne (LineEditor) et shell interactif (Shell)"
 
 SystemDictionary extend [
-  globalNames [ <primitive: 133> ^#() ]
+  globalNames [ <primitive: #systemDictionaryGlobalNames> ^#() ]
 ]
 
 Object subclass: LineEditor [

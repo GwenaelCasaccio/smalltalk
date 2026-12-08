@@ -154,7 +154,7 @@ Object subclass: Vat [
   "mémoire retenue en propre : octets que seul ce vat garde vivants (objets atteints depuis lui et ses
    processus, pas depuis l'hôte ni les autres vats mesurés en même temps ; un objet atteint par
    deux vats compte pour le premier) — un marquage à part, à l'arrêt (prim 317, hôte seulement)"
-  Vat class >> primRetained: anArray [ <primitive: 317> ^VatError signal: 'retained memory is measured by the host, for an Array of vats' ]
+  Vat class >> primRetained: anArray [ <primitive: #vatRetained> ^VatError signal: 'retained memory is measured by the host, for an Array of vats' ]
   "la mesure marque tout ce que l'hôte atteint, d'un bloc ; le cycle du GC en cours (son bit de marque
    sert aussi à la mesure) est d'abord fini par tranches"
   Vat class >> retainedBytesOf: vats [
@@ -164,7 +164,7 @@ Object subclass: Vat [
   "journal des primitives refusées dans les vats légers (inventaire, mise au point : ce que du code
    de l'hôte demande quand un vat l'exécute) : #(prim compte…) notés depuis la dernière lecture, puis
    journal remis à zéro, ouvert (true) ou fermé (false) ; hôte seulement (prim 318)"
-  Vat class >> primDenialLog: aBoolean [ <primitive: 318> ^VatError signal: 'the denial log is read by the host' ]
+  Vat class >> primDenialLog: aBoolean [ <primitive: #vatDenialLog> ^VatError signal: 'the denial log is read by the host' ]
   "aBlock évalué (depuis l'hôte) avec le journal ouvert : Dictionary numéro de primitive -> nombre de refus"
   Vat class >> denialsDuring: aBlock [
     | d log |
@@ -388,7 +388,7 @@ Object subclass: Vat [
   "la table de symboles du vat (champ 0, lu par le runtime : asSymbol dans un de ses processus,
    compilation contre sa vue) ; posée une fois par le runtime (prim 312), depuis l'hôte"
   symbols [ ^symbols ]
-  primSetSymbols: aVatSymbols [ <primitive: 312> ^VatError signal: 'cannot set the symbols of this vat' ]
+  primSetSymbols: aVatSymbols [ <primitive: #vatSetSymbols> ^VatError signal: 'cannot set the symbols of this vat' ]
   "le texte (do-it) compilé contre la vue du vat, puis évalué dans un de ses tours : promesse de sa
    valeur. Un nom absent de la vue (ou une liaison partagée affectée) signale LinkError tout de
    suite, avant toute exécution."
@@ -498,10 +498,10 @@ Object subclass: LightRef [
   setTarget: anObject owner: aVat [ target := anObject. owner := aVat ]
   lightTarget [ ^target ]
   lightOwner [ ^owner ]
-  class [ <primitive: 21> ]
+  class [ <primitive: #objectClass> ]
   "vraie classe (miroirs, sérialiseurs : Object>>basicClass), sans transmission"
-  basicClass [ <primitive: 21> ]
-  identityHash [ <primitive: 97> ]
+  basicClass [ <primitive: #objectClass> ]
+  identityHash [ <primitive: #objectIdentityHash> ]
   mustBeBoolean [ ^NonBooleanReceiver signalOn: self named: 'a LightRef (an object of another vat: use then:)' ]
   ~~ x [ ^(self == x) == false ]
   = x [ ^self == x ]
@@ -643,10 +643,10 @@ Object subclass: Promise [
   ]
   setPromiseState [ promiseState := PromiseState for: self ]
   promiseState [ ^promiseState ]
-  class [ <primitive: 21> ]
+  class [ <primitive: #objectClass> ]
   "vraie classe (miroirs, sérialiseurs : Object>>basicClass), sans transmission"
-  basicClass [ <primitive: 21> ]
-  identityHash [ <primitive: 97> ]
+  basicClass [ <primitive: #objectClass> ]
+  identityHash [ <primitive: #objectIdentityHash> ]
   mustBeBoolean [ ^NonBooleanReceiver signalOn: self named: 'a Promise (use then:, or wait outside a turn)' ]
   ~~ x [ ^(self == x) == false ]
   = x [ ^self == x ]
@@ -765,10 +765,10 @@ Object subclass: EventualRef [
   | target |
   EventualRef class >> on: anObject [ ^self basicNew setTarget: anObject ]
   setTarget: anObject [ target := anObject ]
-  class [ <primitive: 21> ]
+  class [ <primitive: #objectClass> ]
   "vraie classe (miroirs, sérialiseurs : Object>>basicClass), sans transmission"
-  basicClass [ <primitive: 21> ]
-  identityHash [ <primitive: 97> ]
+  basicClass [ <primitive: #objectClass> ]
+  identityHash [ <primitive: #objectIdentityHash> ]
   mustBeBoolean [ ^NonBooleanReceiver signalOn: self named: 'an EventualRef (eventual send: use then:)' ]
   isKindOf: aClass [ ^self class == aClass ]
   isNumber [ ^false ]

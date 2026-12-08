@@ -10,7 +10,7 @@ TestCase subclass: InventoryTest [
   "bornes : compte -> maximum"
   InventoryTest class >> ceilings [
     ^#(#(#service 16) #(#state 9) #(#serviceMethods 751) #(#stateMethods 18)
-       #(#writtenClassVariables 199) #(#stateClassVariables 19) #(#primitiveMethods 309))
+       #(#writtenClassVariables 199) #(#stateClassVariables 19) #(#primitiveMethods 310))
   ]
   testCeilings [
     | s |

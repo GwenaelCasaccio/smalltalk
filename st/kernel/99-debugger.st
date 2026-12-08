@@ -68,7 +68,7 @@ Context extend [
   canBeRestarted [ ^Processor activeProcess vat isNil or: [Capability isGranted: #processes] ]
   primRestart [ ^self primRestart: StructureMirror system ]
   primRestart: aMirror [
-    <primitive: 176>
+    <primitive: #contextRestart>
     (StructureMirror mirror: aMirror allows: self method methodClass) ifFalse: [^StructureMirror denied: self].
     ^self error: 'cannot restart this context'
   ]
@@ -118,11 +118,11 @@ Object extend [ halt [ ^Halt new signal ] ]
 
 "pas à pas : primitives de 59-step.lisp ; évaluation dans un cadre"
 Object subclass: DebugSession [
-  DebugSession class >> primStopBlock: aBlock [ <primitive: 292> ^nil ]
-  DebugSession class >> primStep: mode context: ctx floor: floorCtx flags: f [ <primitive: 293> ^false ]
-  DebugSession class >> primRunTo: line method: aMethod floor: floorCtx [ <primitive: 294> ^false ]
-  DebugSession class >> primStopContext [ <primitive: 295> ^nil ]
-  DebugSession class >> primStepOff [ <primitive: 296> ^0 ]
+  DebugSession class >> primStopBlock: aBlock [ <primitive: #debugSessionStopBlock> ^nil ]
+  DebugSession class >> primStep: mode context: ctx floor: floorCtx flags: f [ <primitive: #debugSessionStepContextFloor> ^false ]
+  DebugSession class >> primRunTo: line method: aMethod floor: floorCtx [ <primitive: #debugSessionRunToMethodFloor> ^false ]
+  DebugSession class >> primStopContext [ <primitive: #debugSessionStopContext> ^nil ]
+  DebugSession class >> primStepOff [ <primitive: #debugSessionStepOff> ^0 ]
   "bloc injecté dans le processus arrêté (son débogueur attend la commande suivante)"
   DebugSession class >> install [ self primStopBlock: [DebugSession stopped] ]
   DebugSession class >> stopped [

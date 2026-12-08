@@ -152,9 +152,9 @@ Object subclass: Screen [
   invalidate [ old := Array new: width * height withAll: -1 ]
 
   "--- cellules"
-  primText: s x: x y: y attr: a clip: r max: mw pad: p [ <primitive: 151> ^self error: 'bad text arguments' ]
-  primFill: r value: v [ <primitive: 153> ^self error: 'bad fill arguments' ]
-  primRender [ <primitive: 152> ^self error: 'bad screen' ]
+  primText: s x: x y: y attr: a clip: r max: mw pad: p [ <primitive: #screenTextAttrClip> ^self error: 'bad text arguments' ]
+  primFill: r value: v [ <primitive: #screenFillValue> ^self error: 'bad fill arguments' ]
+  primRender [ <primitive: #screenRender> ^self error: 'bad screen' ]
   inBoundsX: x y: y [ ^x >= 0 and: [y >= 0 and: [x < width and: [y < height]]] ]
   atX: x y: y put: code attr: a [
     (self inBoundsX: x y: y) ifTrue: [cells at: y * width + x + 1 put: code + (a bitShift: 24)]
@@ -165,19 +165,19 @@ Object subclass: Screen [
    colonnes (… final) et complété par des blancs si pad ; renvoie la colonne qui suit"
   text: aString x: x y: y attr: a clip: r max: mw pad: p [ ^self primText: aString x: x y: y attr: a clip: r max: mw pad: p ]
   primLines: arr from: first x: x y: y width: w height: h attr: a mark: mark markAttr: ma clip: r skip: skip ellipsis: e [
-    <primitive: 154> ^self error: 'bad lines arguments'
+    <primitive: #screenLinesFromWidth> ^self error: 'bad lines arguments'
   ]
   "attributs des cellules de la ligne y (caractères gardés) : spans = Highlighter primScan:state:
    de la ligne line, attrs = attribut de chaque genre (Theme>>syntaxAttrs) ; la colonne skip du
    texte est affichée en x"
-  primRecolor: spans line: line attrs: attrs x: x y: y skip: skip width: w clip: r [ <primitive: 180> ^self error: 'bad recolor arguments' ]
+  primRecolor: spans line: line attrs: attrs x: x y: y skip: skip width: w clip: r [ <primitive: #screenRecolorLineAttrs> ^self error: 'bad recolor arguments' ]
   clear [ self primFill: self bounds value: 32 ]
   fill: r code: code attr: a [ self primFill: r value: code + (a bitShift: 24) ]
 
   "--- composition (bureau) : cellules d'un autre écran (le tampon d'une fenêtre) recopiées en (x, y),
    seulement dans le rectangle clip ; une rangée = une copie de blocs"
   cells [ ^cells ]
-  blit: aScreen x: x y: y clip: aRect [ <primitive: 271> ^self blitSlow: aScreen x: x y: y clip: aRect ]
+  blit: aScreen x: x y: y clip: aRect [ <primitive: #screenBlitClip> ^self blitSlow: aScreen x: x y: y clip: aRect ]
   blitSlow: aScreen x: x y: y clip: aRect [
     | r src sw n |
     r := ((Rect x: x y: y width: aScreen width height: aScreen height) intersect: aRect) intersect: self bounds.

@@ -111,7 +111,7 @@ SequenceableCollection extend [
   copyFrom: start [ ^self copyFrom: start to: self size ]
   copyEmpty: n [ ^self class new: n ]
   primReplaceFrom: start to: stop with: src startingAt: srcStart [
-    <primitive: 96>
+    <primitive: #largePositiveIntegerBytesFromToWith>
     | j |
     j := srcStart.
     start to: stop do: [:i | self at: i put: (src at: j). j := j + 1]
@@ -203,7 +203,7 @@ Array extend [
       ifFalse: [aBlock value]
   ]
   primFrom: a to: b put: v [
-    <primitive: 150>
+    <primitive: #arrayFromToPut>
     self isReadOnlyObject ifTrue: [^ModificationForbidden new signal].
     ^self error: 'bad range'
   ]

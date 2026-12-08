@@ -529,10 +529,10 @@ Object subclass: FarRef [
   setConnection: c id: n [ farConnection := c. farId := n ]
   farConnection [ ^farConnection ]
   farId [ ^farId ]
-  class [ <primitive: 21> ]
+  class [ <primitive: #objectClass> ]
   "vraie classe (miroirs, sérialiseurs : Object>>basicClass), sans transmission"
-  basicClass [ <primitive: 21> ]
-  identityHash [ <primitive: 97> ]
+  basicClass [ <primitive: #objectClass> ]
+  identityHash [ <primitive: #objectIdentityHash> ]
   mustBeBoolean [ ^NonBooleanReceiver signalOn: self named: 'a FarRef (a remote object: use then:)' ]
   ~~ x [ ^(self == x) == false ]
   = x [ ^self == x ]

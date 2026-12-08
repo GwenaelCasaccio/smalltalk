@@ -51,10 +51,10 @@ Behavior extend [
   >> aSymbol [ ^self compiledMethodAt: aSymbol ]
   sourceCodeAt: aSymbol [ ^(self compiledMethodAt: aSymbol) sourceString ]
   "méthode aSymbol définie par la classe elle-même, nil sinon (recherche hachée, prim 184)"
-  ownMethodAt: aSymbol [ <primitive: 184> ^self scanMethodAt: aSymbol ]
+  ownMethodAt: aSymbol [ <primitive: #behaviorOwnMethodAt> ^self scanMethodAt: aSymbol ]
   primRemoveSelector: aSymbol [ ^self primRemoveSelector: aSymbol mirror: StructureMirror system ]
   primRemoveSelector: aSymbol mirror: aMirror [
-    <primitive: 142>
+    <primitive: #behaviorRemoveSelectorMirror>
     (StructureMirror mirror: aMirror allows: self) ifFalse: [^StructureMirror denied: self].
     ^false
   ]
@@ -66,7 +66,7 @@ Behavior extend [
    Smalltalk : repli, Compiler useSmalltalk:)"
   primCompile: aString [ ^self primCompile: aString mirror: StructureMirror system ]
   primCompile: aString mirror: aMirror [
-    <primitive: 143>
+    <primitive: #behaviorCompileMirror>
     | r |
     (StructureMirror mirror: aMirror allows: self) ifFalse: [^StructureMirror denied: self].
     (Compiler useSmalltalkFor: aString) ifFalse: [^self error: 'cannot compile'].
@@ -76,7 +76,7 @@ Behavior extend [
   "idem, contre la vue (Array d'Associations) et la table de symboles d'un vat : méthode d'une classe
    d'un module instancié dans ce vat (vats légers, étape 6) ; pas de <primitive:>"
   primCompile: aString view: aView symbols: aVatSymbols mirror: aMirror [
-    <primitive: 143>
+    <primitive: #behaviorCompileMirror>
     | r |
     (StructureMirror mirror: aMirror allows: self) ifFalse: [^StructureMirror denied: self].
     (aString isString and: [(Compiler isView: aView) and: [aVatSymbols class == VatSymbols]])
@@ -88,7 +88,7 @@ Behavior extend [
   "idem, avec la portée d'un composant (classes par composition, 83-composite.st) : #(champs refs
    sélecteur sansSuper), voir StCompiler class>>compile:in:scope:"
   primCompile: aString scope: aScope mirror: aMirror [
-    <primitive: 143>
+    <primitive: #behaviorCompileMirror>
     | r |
     (StructureMirror mirror: aMirror allows: self) ifFalse: [^StructureMirror denied: self].
     (aString isString and: [Compiler isScope: aScope for: self])
@@ -100,7 +100,7 @@ Behavior extend [
   "sous-classe sans globale (classe d'un module instancié dans un vat : seule la vue du vat la nomme ;
    prim 314)"
   primPrivateSubclass: aName mirror: aMirror [
-    <primitive: 314>
+    <primitive: #behaviorPrivateSubclassMirror>
     (StructureMirror mirror: aMirror allows: self) ifFalse: [^StructureMirror denied: self].
     ^self error: 'cannot create a private subclass of ' , self name
   ]
@@ -191,13 +191,13 @@ CompiledMethod extend [
     ^false
   ]
   valueWithReceiver: anObject [
-    <primitive: 141>
+    <primitive: #compiledMethodValueWithReceiver>
     (self primVerifyIn: self methodClass) ifNotNil: [:why | ^InvalidMethod new signal: 'invalid method: ' , why].
     ^self error: 'cannot run this method with this receiver'
   ]
   "nil si la méthode est correcte pour des receveurs de aClass (elle est alors gelée), sinon la
    raison du refus (vérificateur du runtime, 22-verify.lisp)"
-  primVerifyIn: aClass [ <primitive: 301> ^'not a method' ]
+  primVerifyIn: aClass [ <primitive: #compiledMethodVerifyIn> ^'not a method' ]
   printOn: aStream [
     aStream nextPutAll: (methodClass isNil ifTrue: ['?'] ifFalse: [methodClass name]); nextPutAll: '>>'.
     aStream nextPutAll: (selector isNil ifTrue: ['?'] ifFalse: [selector])
@@ -206,7 +206,7 @@ CompiledMethod extend [
 
 SystemDictionary extend [
   "toutes les classes globales (sans les métaclasses), triées par nom"
-  primAllClasses [ <primitive: 148> ^#() ]
+  primAllClasses [ <primitive: #systemDictionaryAllClasses> ^#() ]
   allClasses [ ^self primAllClasses sort: [:a :b | a name <= b name]; yourself ]
   "méthodes (de classe ou d'instance) qui définissent aSymbol"
   implementorsOf: aSymbol [
@@ -232,7 +232,7 @@ Object subclass: Compiler [
   "do-it compilé dans la classe de anObject : CompiledMethod ou #(ligne message) (prim 140 ;
    compilateur Smalltalk : repli)"
   Compiler class >> primCompile: aString for: anObject [
-    <primitive: 140>
+    <primitive: #compilerCompileFor>
     | r |
     (self useSmalltalkFor: aString) ifFalse: [^self error: 'cannot compile'].
     r := StCompiler compileDoIt: aString in: anObject class.
@@ -253,7 +253,7 @@ Object subclass: Compiler [
    vat léger) au lieu des globales : un nom absent est une erreur de link, une liaison partagée
    (l'Association même de la globale) ne s'affecte pas ; CompiledMethod ou #(ligne message)"
   Compiler class >> primCompile: aString for: anObject view: aView [
-    <primitive: 140>
+    <primitive: #compilerCompileFor>
     | r |
     (aString isString and: [self isView: aView]) ifFalse: [^self error: 'primCompile:for:view: needs a String and an Array of Associations'].
     (self useSmalltalkFor: aString) ifFalse: [^self error: 'cannot compile'].
@@ -264,7 +264,7 @@ Object subclass: Compiler [
    sélecteur qu'il n'a pas reçu y devient un symbole privé (le message ne trouvera aucune méthode du
    système)"
   Compiler class >> primCompile: aString for: anObject view: aView symbols: aVatSymbols [
-    <primitive: 140>
+    <primitive: #compilerCompileFor>
     | r |
     (aString isString and: [(self isView: aView) and: [aVatSymbols class == VatSymbols]])
       ifFalse: [^self error: 'primCompile:for:view:symbols: needs a String, an Array of Associations and a VatSymbols'].

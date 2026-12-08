@@ -5,9 +5,9 @@
  Contient aussi les primitives de réflexion sur l'état (déplacées de 82-reflect.st)."
 
 Object extend [
-  instVarAt: i [ <primitive: 144> ^IndexOutOfRange new signal: 'bad instance variable index' ]
+  instVarAt: i [ <primitive: #objectInstVarAt> ^IndexOutOfRange new signal: 'bad instance variable index' ]
   instVarAt: i put: v [
-    <primitive: 145>
+    <primitive: #objectInstVarAtPut>
     self isReadOnlyObject ifTrue: [^ModificationForbidden new signal].
     "index valide : champ que le runtime lit à sa place (classe, contexte, closure, caractère, processus)"
     (i isInteger and: [i between: 1 and: self instSize])
@@ -15,7 +15,7 @@ Object extend [
     ^IndexOutOfRange new signal: 'bad instance variable index'
   ]
   "nombre de variables d'instance nommées"
-  instSize [ <primitive: 146> ^0 ]
+  instSize [ <primitive: #objectInstSize> ^0 ]
   "variable d'instance par son nom (héritées comprises) ; NotFound pour un nom inconnu"
   instVarIndexFor: aName [
     | i |

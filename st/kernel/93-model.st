@@ -143,12 +143,12 @@ Environment subclass: ModelEnvironment [
     ^(self fromDirectory: d) name: 'noyau'; yourself
   ]
   ModelEnvironment class >> primParse: aString [
-    <primitive: 181>
+    <primitive: #modelEnvironmentParse>
     (Compiler useSmalltalkFor: aString) ifFalse: [^self error: 'cannot parse'].
     ^StSourceItems modelItemsOf: aString
   ]
   ModelEnvironment class >> primParseMethod: aString [
-    <primitive: 182>
+    <primitive: #modelEnvironmentParseMethod>
     (Compiler useSmalltalkFor: aString) ifFalse: [^self error: 'cannot parse'].
     ^StSourceItems methodOf: aString
   ]
@@ -491,7 +491,7 @@ ClassMirror subclass: ModelClassMirror [
   "définition avec les valeurs initiales du modèle"
   classVarInits [ ^model classVars ]
   ModelClassMirror class >> primCheck: aString ivars: ivars classVars: cvars globals: globals [
-    <primitive: 183>
+    <primitive: #modelClassMirrorCheckIvarsClassVars>
     (Compiler useSmalltalkFor: aString) ifFalse: [^self error: 'cannot check'].
     ^StSourceItems check: aString ivars: ivars classVars: cvars globals: globals
   ]

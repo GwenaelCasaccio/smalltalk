@@ -61,5 +61,5 @@ fn ambient_authority_checks_only_decrease() {
 
 #[test]
 fn numbered_primitives_only_decrease() {
-    check("<primitive: N> du noyau", numbered_primitives("st/kernel"), 310);
+    check("<primitive: N> du noyau", numbered_primitives("st/kernel"), 0);
 }

@@ -54,7 +54,7 @@ Object subclass: SystemOrganizer [
   SystemOrganizer class >> new [ ^self basicNew init ]
   "l'organisateur du système vivant (aussi la globale SystemOrganization)"
   SystemOrganizer class >> live [ ^Live ifNil: [Live := self new beLive] ]
-  SystemOrganizer class >> primTakeLoaded [ <primitive: 299> ^#() ]
+  SystemOrganizer class >> primTakeLoaded [ <primitive: #systemOrganizerTakeLoaded> ^#() ]
   SystemOrganizer class >> kernelUnits [
     ^KernelUnits ifNil: [KernelUnits := #(
       #('10-object' 'Noyau-Objets') #('30-number' 'Noyau-Nombres') #('40-collection' 'Noyau-Collections') #('41-pcollections' 'Noyau-Collections')

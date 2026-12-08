@@ -10,9 +10,9 @@ Object subclass: Delay [
   Delay class >> forMilliseconds: n [ ^self forMicroseconds: n * 1000 ]
   Delay class >> forSeconds: n [ ^self forMicroseconds: n * 1000000 ]
   "µs depuis le démarrage"
-  Delay class >> clock [ <primitive: 167> ^0 ]
+  Delay class >> clock [ <primitive: #delayClock> ^0 ]
   Delay class >> millisecondClock [ ^self clock // 1000 ]
-  Delay class >> primSchedule: aDeadline [ <primitive: 166> ^self error: 'bad deadline' ]
+  Delay class >> primSchedule: aDeadline [ <primitive: #delaySchedule> ^self error: 'bad deadline' ]
 
   "handler du vecteur TIMER (interruptions masquées) : réveille les Delay échus"
   Delay class >> handleTimer [

@@ -12,12 +12,12 @@
 Object subclass: WeakRef [
   | cell |
   WeakRef class >> on: anObject [ ^self basicNew setCell: (self primNew: anObject) ]
-  WeakRef class >> primNew: anObject [ <primitive: 286> ^self error: 'weak cell' ]
-  WeakRef class >> primGet: i [ <primitive: 287> ^nil ]
-  WeakRef class >> primFree: i [ <primitive: 288> ^nil ]
-  WeakRef class >> primFinalizer: aSemaphore [ <primitive: 289> ^nil ]
+  WeakRef class >> primNew: anObject [ <primitive: #weakRefNew> ^self error: 'weak cell' ]
+  WeakRef class >> primGet: i [ <primitive: #weakRefGet> ^nil ]
+  WeakRef class >> primFree: i [ <primitive: #weakRefFree> ^nil ]
+  WeakRef class >> primFinalizer: aSemaphore [ <primitive: #weakRefFinalizer> ^nil ]
   "cellules vidées depuis le démarrage"
-  WeakRef class >> clearedCount [ <primitive: 290> ^0 ]
+  WeakRef class >> clearedCount [ <primitive: #weakRefClearedCount> ^0 ]
   setCell: i [ cell := i ]
   "l'objet, ou nil s'il est mort (ou après release)"
   value [ ^cell isNil ifTrue: [nil] ifFalse: [WeakRef primGet: cell] ]

@@ -81,3 +81,14 @@ Contrôles ambiants du runtime (occurrences dans `st/*.lisp`) : `st-in-vat` 10, 
 Cliquets : `tests/sunit/inventory.st` (comptes de l'inventaire, bornes = mesures) et `tests/explicit_ratchet.rs` (contrôles ambiants, primitives numérotées) ; une borne se resserre quand une étape fait baisser un compte.
 
 Piège vu en écrivant le test : une variable de classe déclarée **après** une méthode qui la nomme (`Foo class >> x [ ^X ] X := nil.`) n'est pas encore connue quand la méthode est compilée ; le nom devient une globale `nil` créée en silence (et la méthode garde cette globale). C'est le défaut que l'étape 7 ferme (nom libre = erreur).
+
+## Étape 1 : déclaration unique des primitives (faite le 2026-12-08)
+
+`st/21-primtable.lisp` : une ligne par primitive, `(prim-def! numéro "nom" genre)`, 273 primitives (les 272 du noyau et `primitiveInfo`, 350). Les noms ont été tirés une fois de la méthode qui porte la primitive (classe en minuscule + mots du sélecteur sans `prim`, trois mots au plus, opérateurs binaires en mots : `smallIntegerAdd`, `fsSys`, `behaviorCompileMirror`), puis corrigés à la main pour les homonymes (`smallIntegerFloorDiv` / `smallIntegerQuo`, `classBasicNew` / `classBasicNewSized`, `blockValue0` … `blockValue4`). Le genre est celui des anciennes plages de `vat-deny` : `vat-denied?` lit désormais la colonne de la table (plus de table à part) ; la liste des conteneurs scellés reste à part (étape 9).
+
+- Les deux compilateurs acceptent `<primitive: #nom>` : le parser du runtime cherche le nom dans la table (`prim-number-of`), `StParser` par `Primitive numberOf:` ; un nom inconnu est la même erreur, `unknown primitive name`, à la même ligne. La CompiledMethod garde le numéro : encodage, images, JIT et cache compilé inchangés.
+- Les 310 `<primitive: N>` du noyau sont réécrites par nom (script) ; le cliquet `tests/explicit_ratchet.rs` exige maintenant **zéro** primitive numérotée dans `st/kernel`. Les tests gardent des numéros (encore acceptés : décision 2, refusés après la migration hors de la table du runtime).
+- `Primitive` (`82-inventory.st`) lit la table par une primitive (350, `primInfo:` : `#(numéro nom genre)` ou nil) : `numberOf:`, `nameOf:`, `genreOf:`, `genreNameOf:`, `all` ; `CompiledMethod>>primitiveName`. L'imprimeur de l'arbre (`StPrinter`) écrit le nom.
+- Ce qui reste à part : les signatures de types (84-typesprims) sont propres à chaque méthode (une même primitive sert plusieurs sélecteurs : `perform:with:…`, `class`/`basicClass` des mandataires) ; elles ne se tirent pas de la table. Le cliquet des méthodes à primitive passe de 309 à 310 (la primitive de lecture de la table, voulue).
+
+Tests : `tests/sunit/primitivetable.st` (lecture, bornes, genres = anciennes plages, noms uniques, toute primitive du noyau déclarée, mêmes méthodes et mêmes erreurs des deux compilateurs), aussi sous `STL_COMPILER=smalltalk` ; `37-stast.txt` mis à jour (nom écrit par l'imprimeur).

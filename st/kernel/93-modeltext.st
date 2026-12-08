@@ -15,7 +15,7 @@
 Object subclass: Changes [
   Target := nil.
   Changes class >> primParseCommands: aString [
-    <primitive: 200>
+    <primitive: #changesParseCommands>
     (Compiler useSmalltalkFor: aString) ifFalse: [^nil].
     ^StSourceItems commandsOf: aString
   ]

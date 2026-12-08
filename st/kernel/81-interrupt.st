@@ -41,7 +41,7 @@ Exception subclass: UserInterrupt [
   UserInterrupt class >> fallback: aBlock [ | old | old := InterruptFallback. InterruptFallback := aBlock. ^old ]
   description [ ^'Interrupted' ]
   defaultAction [ InterruptFallback isNil ifTrue: [^self primInterrupted]. ^InterruptFallback value: self ]
-  primInterrupted [ <primitive: 162> ^nil ]
+  primInterrupted [ <primitive: #userInterruptInterrupted> ^nil ]
 ]
 
 "SIGTERM / SIGHUP : sortie propre. Déroule toute la pile du processus (les blocs ensure:
@@ -56,15 +56,15 @@ Exception subclass: SystemExit [
     [c sender notNil] whileTrue: [c := c sender].
     ^self unwindTo: c value: nil
   ]
-  primQuit [ <primitive: 163> ^nil ]
+  primQuit [ <primitive: #systemExitQuit> ^nil ]
 ]
 
 
 SystemDictionary extend [
-  primInterrupt: n enable: aBoolean [ <primitive: 158> ^self error: 'bad interrupt vector' ]
-  primInterruptMask: aBoolean [ <primitive: 159> ^false ]
-  primInterruptKey: anEvent [ <primitive: 160> ^self error: 'bad interrupt key' ]
-  primRaise: n [ <primitive: 161> ^self error: 'bad interrupt vector' ]
+  primInterrupt: n enable: aBoolean [ <primitive: #systemDictionaryInterruptEnable> ^self error: 'bad interrupt vector' ]
+  primInterruptMask: aBoolean [ <primitive: #objectAtomicMask> ^false ]
+  primInterruptKey: anEvent [ <primitive: #systemDictionaryInterruptKey> ^self error: 'bad interrupt key' ]
+  primRaise: n [ <primitive: #systemDictionaryRaise> ^self error: 'bad interrupt vector' ]
 
   "aBlock (sans argument ou avec le n° de vecteur) remplace l'action par défaut du vecteur"
   onSignal: n do: aBlock [

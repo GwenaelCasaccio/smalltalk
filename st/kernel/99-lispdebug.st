@@ -97,11 +97,11 @@ Object subclass: LispDebuggee [
 LispDebuggee subclass: LispLocalDebuggee [
   | id |
   LispLocalDebuggee class >> primOpen: aSource name: aName heap: h stack: s [
-    <primitive: 247>
+    <primitive: #lispLocalDebuggeeOpenNameHeap>
     ^LispError new signal: 'Lisp debugger unavailable'
   ]
-  LispLocalDebuggee class >> primCommand: n text: aString [ <primitive: 248> ^nil ]
-  LispLocalDebuggee class >> primClose: n [ <primitive: 249> ^false ]
+  LispLocalDebuggee class >> primCommand: n text: aString [ <primitive: #lispLocalDebuggeeCommandText> ^nil ]
+  LispLocalDebuggee class >> primClose: n [ <primitive: #lispLocalDebuggeeClose> ^false ]
   "programme Lisp (source complète, prélude compris) dans une VM imbriquée"
   LispLocalDebuggee class >> open: aSource named: aName [ ^self new setSource: aSource name: aName ]
   setSource: aSource name: aName [

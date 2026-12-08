@@ -145,3 +145,38 @@ Object subclass: BindingInventory [
   ]
   printOn: aStream [ aStream nextPutAll: 'a BindingInventory ('; print: classes size; nextPutAll: ' classes)' ]
 ]
+
+"La table des primitives (21-primtable.lisp, plan « sans globales, primitives explicites », étape 1) :
+ la seule déclaration d'une primitive (numéro gardé par la méthode, nom écrit dans le source :
+ <primitive: #fsSys>, genre d'autorité). Lecture seule.
+   Primitive numberOf: #fsSys      -> 134
+   Primitive nameOf: 134           -> #fsSys
+   Primitive genreOf: 134          -> 6 (appels système ; 0 : sans autorité)
+   Primitive all                   -> #(#(1 #smallIntegerAdd 0) …)"
+Object subclass: Primitive [
+  "#(numéro nom genre) de la primitive (nom ou numéro), nil si elle n'est pas déclarée"
+  Primitive class >> primInfo: aNameOrNumber [ <primitive: #primitiveInfo> ^nil ]
+  Primitive class >> numberOf: aName [ ^(self primInfo: aName asString) ifNotNil: [:a | a at: 1] ]
+  Primitive class >> nameOf: anInteger [ ^(self primInfo: anInteger) ifNotNil: [:a | (a at: 2) asSymbol] ]
+  Primitive class >> genreOf: anInteger [ ^(self primInfo: anInteger) ifNil: [0] ifNotNil: [:a | a at: 3] ]
+  "noms des genres (indice = genre + 1)"
+  Primitive class >> genreNames [
+    ^#(#pure #output #globals #structure #processes #heap #system #terminal #lisp #containers #administration)
+  ]
+  Primitive class >> genreNameOf: anInteger [ ^self genreNames at: (self genreOf: anInteger) + 1 ]
+  Primitive class >> all [
+    | r |
+    r := OrderedCollection new.
+    1 to: 511 do: [:n | (self primInfo: n) ifNotNil: [:a | r add: {a at: 1. (a at: 2) asSymbol. a at: 3}]].
+    ^r asArray
+  ]
+]
+
+CompiledMethod extend [
+  "nom de la primitive de la méthode (table des primitives), nil sans primitive"
+  primitiveName [
+    | p |
+    p := self primitive.
+    ^(p isInteger and: [p > 0]) ifTrue: [Primitive nameOf: p] ifFalse: [nil]
+  ]
+]

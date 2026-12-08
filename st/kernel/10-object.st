@@ -8,16 +8,16 @@ Object subclass: Message [
 ]
 
 Object extend [
-  == other [ <primitive: 20> ]
+  == other [ <primitive: #objectIdentical> ]
   = other [ ^self == other ]
   ~= other [ ^(self = other) == false ]
   ~~ other [ ^(self == other) == false ]
   hash [ ^self identityHash ]
-  identityHash [ <primitive: 97> ^0 ]
-  class [ <primitive: 21> ]
+  identityHash [ <primitive: #objectIdentityHash> ^0 ]
+  class [ <primitive: #objectClass> ]
   "vraie classe, même si class est redéfinie (variante cachée d'un composite, mock) : ce que
    lisent les miroirs et les sérialiseurs"
-  basicClass [ <primitive: 21> ]
+  basicClass [ <primitive: #objectClass> ]
   yourself [ ^self ]
   isNil [ ^false ]
   notNil [ ^true ]
@@ -38,48 +38,48 @@ Object extend [
   isMemberOf: aClass [ ^self class == aClass ]
   respondsTo: aSymbol [ ^self class canUnderstand: aSymbol ]
   -> anObject [ ^Association key: self value: anObject ]
-  shallowCopy [ <primitive: 95> ^self ]
+  shallowCopy [ <primitive: #objectShallowCopy> ^self ]
   postCopy [ ^self ]
   copy [ ^self shallowCopy postCopy ]
-  basicSize [ <primitive: 22> ^0 ]
+  basicSize [ <primitive: #objectBasicSize> ^0 ]
   size [ ^self basicSize ]
-  basicAt: index [ <primitive: 23> ^self checkIndex: index ]
+  basicAt: index [ <primitive: #objectBasicAt> ^self checkIndex: index ]
   basicAt: index put: value [
-    <primitive: 24>
+    <primitive: #objectBasicAtPut>
     self isReadOnlyObject ifTrue: [^ModificationForbidden new signal].
     ^self checkIndex: index
   ]
   "gelé : une méthode vérifiée et installée, ses bytecodes, ses littéraux (22-verify.lisp) ; les
    primitives d'écriture le refusent (ModificationForbidden)"
-  isReadOnlyObject [ <primitive: 302> ^false ]
+  isReadOnlyObject [ <primitive: #objectIsReadOnlyObject> ^false ]
   "opérations atomiques sur une case : variable d'instance (instVarAt:…) ou case indexée
    (basicAt:…) ; jamais coupées par un changement de processus ni une interruption. Comparaison par
    identité (==). Prims 226-231 ; repli (octets, index invalide, valeur refusée) : le même calcul,
    interruptions masquées (atomically:)"
   instVarAt: i compareAndSwap: old with: new [
-    <primitive: 226>
+    <primitive: #objectInstVarAtCompareAndSwapWith>
     ^self atomically: [(self instVarAt: i) == old and: [self instVarAt: i put: new. true]]
   ]
   basicAt: i compareAndSwap: old with: new [
-    <primitive: 227>
+    <primitive: #objectBasicAtCompareAndSwapWith>
     ^self atomically: [(self basicAt: i) == old and: [self basicAt: i put: new. true]]
   ]
   "rend l'ancienne valeur"
   instVarAt: i swap: new [
-    <primitive: 228>
+    <primitive: #objectInstVarAtSwap>
     ^self atomically: [| o | o := self instVarAt: i. self instVarAt: i put: new. o]
   ]
   basicAt: i swap: new [
-    <primitive: 229>
+    <primitive: #objectBasicAtSwap>
     ^self atomically: [| o | o := self basicAt: i. self basicAt: i put: new. o]
   ]
   "ajoute delta (SmallIntegers ; débordement : erreur, case inchangée), rend l'ancienne valeur"
   instVarAt: i fetchAdd: delta [
-    <primitive: 230>
+    <primitive: #objectInstVarAtFetchAdd>
     ^self atomically: [| o | o := self instVarAt: i. self instVarAt: i put: o + delta. o]
   ]
   basicAt: i fetchAdd: delta [
-    <primitive: 231>
+    <primitive: #objectBasicAtFetchAdd>
     ^self atomically: [| o | o := self basicAt: i. self basicAt: i put: o + delta. o]
   ]
   "aBlock interruptions masquées (pas de changement de processus pendant son exécution)"
@@ -88,18 +88,18 @@ Object extend [
     old := self primAtomicMask: true.
     ^aBlock ensure: [self primAtomicMask: old]
   ]
-  primAtomicMask: aBoolean [ <primitive: 159> ^false ]
+  primAtomicMask: aBoolean [ <primitive: #objectAtomicMask> ^false ]
   checkIndex: index [
     ^self error: 'Index value ' , index printString , ' out of range: only ' , self basicSize printString , ' elements'
   ]
-  perform: aSymbol [ <primitive: 27> ^self error: 'perform: failed' ]
-  perform: aSymbol with: a [ <primitive: 28> ^self error: 'perform:with: failed' ]
-  perform: aSymbol with: a with: b [ <primitive: 29> ^self error: 'perform:with:with: failed' ]
+  perform: aSymbol [ <primitive: #objectPerform> ^self error: 'perform: failed' ]
+  perform: aSymbol with: a [ <primitive: #objectPerformWith> ^self error: 'perform:with: failed' ]
+  perform: aSymbol with: a with: b [ <primitive: #objectPerformWithWith> ^self error: 'perform:with:with: failed' ]
   "la primitive 29 retire le sélecteur et envoie avec tous les arguments qui suivent"
-  perform: aSymbol with: a with: b with: c [ <primitive: 29> ^self error: 'perform: failed' ]
-  perform: aSymbol with: a with: b with: c with: d [ <primitive: 29> ^self error: 'perform: failed' ]
-  perform: aSymbol with: a with: b with: c with: d with: e [ <primitive: 29> ^self error: 'perform: failed' ]
-  perform: aSymbol with: a with: b with: c with: d with: e with: f [ <primitive: 29> ^self error: 'perform: failed' ]
+  perform: aSymbol with: a with: b with: c [ <primitive: #objectPerformWithWith> ^self error: 'perform: failed' ]
+  perform: aSymbol with: a with: b with: c with: d [ <primitive: #objectPerformWithWith> ^self error: 'perform: failed' ]
+  perform: aSymbol with: a with: b with: c with: d with: e [ <primitive: #objectPerformWithWith> ^self error: 'perform: failed' ]
+  perform: aSymbol with: a with: b with: c with: d with: e with: f [ <primitive: #objectPerformWithWith> ^self error: 'perform: failed' ]
   perform: aSymbol withArguments: anArray [
     | n |
     n := anArray size.
@@ -112,12 +112,12 @@ Object extend [
     n = 6 ifTrue: [^self perform: aSymbol with: (anArray at: 1) with: (anArray at: 2) with: (anArray at: 3) with: (anArray at: 4) with: (anArray at: 5) with: (anArray at: 6)].
     ^self error: 'too many arguments'
   ]
-  primPutChar: anInteger [ <primitive: 50> ^self ]
-  primPrintInt: anInteger [ <primitive: 51> ^self ]
-  primPutString: aString [ <primitive: 52> ^self ]
-  primError: aString [ <primitive: 90> ]
-  primDnu: aMessage [ <primitive: 91> ]
-  primBacktrace [ <primitive: 92> ]
+  primPutChar: anInteger [ <primitive: #objectPutChar> ^self ]
+  primPrintInt: anInteger [ <primitive: #objectPrintInt> ^self ]
+  primPutString: aString [ <primitive: #objectPutString> ^self ]
+  primError: aString [ <primitive: #objectError> ]
+  primDnu: aMessage [ <primitive: #objectDnu> ]
+  primBacktrace [ <primitive: #objectBacktrace> ]
 
   printOn: aStream [
     aStream nextPutAll: self class article; space; nextPutAll: self class name
@@ -144,15 +144,15 @@ Object extend [
 ]
 
 Class extend [
-  superclass [ <primitive: 71> ]
-  name [ <primitive: 72> ]
+  superclass [ <primitive: #classSuperclass> ]
+  name [ <primitive: #className> ]
   isClass [ ^true ]
   printOn: aStream [ aStream nextPutAll: self name ]
   article [ ^(self name at: 1) isVowel ifTrue: ['an'] ifFalse: ['a'] ]
   new [ ^self basicNew ]
   new: size [ ^self basicNew: size ]
-  basicNew [ <primitive: 40> ^self error: 'cannot instantiate' ]
-  basicNew: size [ <primitive: 41> ^self error: 'cannot instantiate with this size' ]
+  basicNew [ <primitive: #classBasicNew> ^self error: 'cannot instantiate' ]
+  basicNew: size [ <primitive: #classBasicNewSized> ^self error: 'cannot instantiate with this size' ]
   subclass: aSymbol [ ^self primSubclass: aSymbol mirror: StructureMirror system ]
   subclass: aSymbol instanceVariableNames: iv classVariableNames: cv package: p [
     ^(self subclass: aSymbol) instanceVariableNames: iv
@@ -166,7 +166,7 @@ Class extend [
     ^k
   ]
   instanceVariableNames: aString [ ^self primAddInstVarNames: aString mirror: StructureMirror system ]
-  canUnderstand: aSymbol [ <primitive: 75> ^false ]
+  canUnderstand: aSymbol [ <primitive: #classCanUnderstand> ^false ]
   inheritsFrom: aClass [
     | c |
     c := self superclass.
@@ -185,8 +185,8 @@ Class extend [
 ]
 
 Metaclass extend [
-  superclass [ <primitive: 71> ]
-  soleInstance [ <primitive: 73> ]
+  superclass [ <primitive: #classSuperclass> ]
+  soleInstance [ <primitive: #metaclassSoleInstance> ]
   name [ ^self soleInstance name , ' class' ]
   printOn: aStream [ aStream nextPutAll: self name ]
   article [ ^'a' ]
@@ -198,7 +198,7 @@ Metaclass extend [
       c := c superclass].
     ^false
   ]
-  canUnderstand: aSymbol [ <primitive: 75> ^false ]
+  canUnderstand: aSymbol [ <primitive: #classCanUnderstand> ^false ]
 ]
 
 Boolean extend [
@@ -255,11 +255,11 @@ Association extend [
 
 BlockClosure extend [
   numArgs [ ^method numArgs ]
-  value [ <primitive: 100> ^self error: 'wrong argument count' ]
-  value: a [ <primitive: 101> ^self error: 'wrong argument count' ]
-  value: a value: b [ <primitive: 102> ^self error: 'wrong argument count' ]
-  value: a value: b value: c [ <primitive: 103> ^self error: 'wrong argument count' ]
-  value: a value: b value: c value: d [ <primitive: 104> ^self error: 'wrong argument count' ]
+  value [ <primitive: #blockValue0> ^self error: 'wrong argument count' ]
+  value: a [ <primitive: #blockValue1> ^self error: 'wrong argument count' ]
+  value: a value: b [ <primitive: #blockValue2> ^self error: 'wrong argument count' ]
+  value: a value: b value: c [ <primitive: #blockValue3> ^self error: 'wrong argument count' ]
+  value: a value: b value: c value: d [ <primitive: #blockValue4> ^self error: 'wrong argument count' ]
   valueWithArguments: anArray [
     anArray size = 0 ifTrue: [^self value].
     anArray size = 1 ifTrue: [^self value: (anArray at: 1)].
@@ -318,7 +318,7 @@ CompiledMethod extend [
 Object subclass: StructureMirror [
   | parent classes revoked |
   System := nil.
-  StructureMirror class >> primSystem [ <primitive: 303> ^nil ]
+  StructureMirror class >> primSystem [ <primitive: #structureMirrorSystem> ^nil ]
   "la racine (prise au chargement du noyau)"
   StructureMirror class >> system [ ^System ]
   StructureMirror class >> takeSystem [ System isNil ifTrue: [System := self primSystem]. ^System ]
@@ -327,16 +327,16 @@ Object subclass: StructureMirror [
   StructureMirror class >> mirror: aMirror allows: x [ ^aMirror class == self and: [aMirror allows: x] ]
   StructureMirror class >> denied: anObject [ ^StructureError new signal: 'no structure authority for ' , anObject printString ]
   "miroir qui ne permet de toucher qu'à ces classes (et leurs sous-classes) ; nil : les mêmes droits"
-  attenuateTo: anArrayOrNil [ <primitive: 304> ^StructureError new signal: 'cannot attenuate a revoked mirror' ]
+  attenuateTo: anArrayOrNil [ <primitive: #structureMirrorAttenuateTo> ^StructureError new signal: 'cannot attenuate a revoked mirror' ]
   "plus aucun droit, pour ce miroir et ceux qui en viennent (pas la racine)"
-  revoke [ <primitive: 305> ^StructureError new signal: 'the root mirror cannot be revoked' ]
+  revoke [ <primitive: #structureMirrorRevoke> ^StructureError new signal: 'the root mirror cannot be revoked' ]
   "permet de toucher à aClass (nil : opération sans classe, comme charger du code)"
-  allows: aClassOrNil [ <primitive: 306> ^false ]
+  allows: aClassOrNil [ <primitive: #structureMirrorAllows> ^false ]
   "miroir brut (mise au point du runtime) : écrit la case i (champs nommés puis indexés) de anObject
    sans contrôle de structure (objet gelé, champ du runtime) ; seulement la racine, dans un conteneur
    (une panne y reste contenue) ; rend heap-verify (0 : tas cohérent)"
-  unsafeAt: i of: anObject put: aValue [ <primitive: 307> ^StructureError new signal: 'unsafe write refused (root mirror, inside a container, index in bounds)' ]
-  StructureMirror class >> unsafeWriteCount [ <primitive: 308> ^0 ]
+  unsafeAt: i of: anObject put: aValue [ <primitive: #structureMirrorUnsafeAtOfPut> ^StructureError new signal: 'unsafe write refused (root mirror, inside a container, index in bounds)' ]
+  StructureMirror class >> unsafeWriteCount [ <primitive: #structureMirrorUnsafeWriteCount> ^0 ]
   isRoot [ ^self == System ]
   isRevoked [ ^revoked == true ]
   classes [ ^classes ]
@@ -355,12 +355,12 @@ Behavior extend [
   isPrivateToVat [ ^false ]
   "créer une sous-classe, lui ajouter des variables d'instance (prims 74 et 77) : miroir exigé"
   primSubclass: aSymbol mirror: aMirror [
-    <primitive: 74>
+    <primitive: #behaviorSubclassMirror>
     (StructureMirror mirror: aMirror allows: self) ifFalse: [^StructureMirror denied: self].
     ^self error: 'cannot create subclass'
   ]
   primAddInstVarNames: aString mirror: aMirror [
-    <primitive: 77>
+    <primitive: #behaviorAddInstVarNamesMirror>
     (StructureMirror mirror: aMirror allows: self) ifFalse: [^StructureMirror denied: self].
     ^self error: 'cannot add instance variables'
   ]
@@ -379,7 +379,7 @@ Eval [ StructureMirror takeSystem ]
 Object subclass: Capability [
   | parent kinds revoked |
   System := nil.
-  Capability class >> primSystem [ <primitive: 319> ^nil ]
+  Capability class >> primSystem [ <primitive: #capabilitySystem> ^nil ]
   Capability class >> takeSystem [ System isNil ifTrue: [System := self primSystem]. ^System ]
   "la racine ; nil dans un processus d'un vat (même pour du code de l'hôte qu'il exécute)"
   Capability class >> system [ Processor activeProcess vat isNil ifFalse: [^nil]. ^System ]
@@ -387,7 +387,7 @@ Object subclass: Capability [
    sous un grant: qui la permet, au-dessus de tout code d'un vat) ? Une question, pour vérifier avant
    d'agir (prim 348)"
   Capability class >> isGranted: kind [ ^self primGranted: (self kindNames indexOf: kind) ]
-  Capability class >> primGranted: k [ <primitive: 348> ^false ]
+  Capability class >> primGranted: k [ <primitive: #capabilityGranted> ^false ]
   "genres, dans l'ordre des bits (1 à 9) : la table vat-deny du runtime"
   Capability class >> kindNames [ ^#(#output #globals #compile #processes #heap #system #terminal #runtime #worlds) ]
   "masque des genres : un symbole ou une collection de symboles"
@@ -402,16 +402,16 @@ Object subclass: Capability [
   ]
   "capacité qui ne permet que ces genres (et seulement ceux que celle-ci permet)"
   attenuateTo: kindOrKinds [ ^self primAttenuate: (Capability maskFor: kindOrKinds) ]
-  primAttenuate: anInteger [ <primitive: 342> ^CapabilityError new signal: 'cannot attenuate a revoked capability' ]
+  primAttenuate: anInteger [ <primitive: #capabilityAttenuate> ^CapabilityError new signal: 'cannot attenuate a revoked capability' ]
   "plus aucun droit, pour elle et celles qui en viennent (pas la racine)"
-  revoke [ <primitive: 343> ^CapabilityError new signal: 'the root capability cannot be revoked' ]
-  primMask [ <primitive: 344> ^0 ]
+  revoke [ <primitive: #capabilityRevoke> ^CapabilityError new signal: 'the root capability cannot be revoked' ]
+  primMask [ <primitive: #capabilityMask> ^0 ]
   allows: kindOrKinds [ | m | m := Capability maskFor: kindOrKinds. ^(self primMask bitAnd: m) = m ]
   kinds [ ^Capability kindNames select: [:k | self allows: k] ]
   "aBlock évalué avec les droits de cette capacité (pour le code de confiance qu'il exécute, pas pour
    le code d'un vat) ; le cadre de cette méthode est le repère que cherche le runtime (prim 345, qui
    échoue toujours)"
-  grant: aBlock [ <primitive: 345> ^aBlock value ]
+  grant: aBlock [ <primitive: #capabilityGrant> ^aBlock value ]
   isRoot [ ^self == System ]
   isRevoked [ ^revoked == true or: [self primMask = 0] ]
   parent [ ^parent ]
@@ -425,8 +425,8 @@ Object subclass: Capability [
 
 CompiledMethod extend [
   "code compilé pour un vat (contre sa table de symboles) : un grant: ne lui donne aucun droit"
-  isVatCode [ <primitive: 347> ^false ]
-  primMarkVatCode [ <primitive: 346> ^self ]
+  isVatCode [ <primitive: #compiledMethodIsVatCode> ^false ]
+  primMarkVatCode [ <primitive: #compiledMethodMarkVatCode> ^self ]
 ]
 
 Eval [ Capability takeSystem ]
@@ -438,9 +438,9 @@ Eval [ Capability takeSystem ]
 Object subclass: VatSymbols [
   | imports privates count |
   "nouvelle table qui importe ces symboles globaux (prim 310)"
-  VatSymbols class >> imports: anArray [ <primitive: 310> ^self error: 'VatSymbols imports: needs an Array of global symbols' ]
+  VatSymbols class >> imports: anArray [ <primitive: #vatSymbolsImports> ^self error: 'VatSymbols imports: needs an Array of global symbols' ]
   "le symbole de ce texte pour le vat : importé, sinon privé (créé au premier besoin ; prim 311)"
-  intern: aString [ <primitive: 311> ^self error: 'VatSymbols intern: needs a String' ]
+  intern: aString [ <primitive: #vatSymbolsIntern> ^self error: 'VatSymbols intern: needs a String' ]
   imports [ ^imports copy ]
   privates [ ^privates copyFrom: 1 to: count ]
   isImported: aSymbol [ ^imports anySatisfy: [:s | s == aSymbol] ]

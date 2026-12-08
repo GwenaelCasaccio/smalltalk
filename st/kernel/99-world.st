@@ -47,9 +47,9 @@ VmWorld subclass: World [
   World class >> defaultBudget [ ^DefaultBudget ]
   World class >> defaultBudget: n [ DefaultBudget := n ]
   "le modèle peut-il être créé ? (st --no-world-template : non)"
-  World class >> bootTemplateWanted [ <primitive: 211> ^true ]
-  World class >> primKernelSource: aName [ <primitive: 207> ^nil ]
-  World class >> primKernelNames [ <primitive: 208> ^#() ]
+  World class >> bootTemplateWanted [ <primitive: #worldBootTemplateWanted> ^true ]
+  World class >> primKernelSource: aName [ <primitive: #worldKernelSource> ^nil ]
+  World class >> primKernelNames [ <primitive: #worldKernelNames> ^#() ]
   "fichiers du noyau chargés au démarrage (noms, dans l'ordre) et leurs sources gardées"
   World class >> kernelFileNames [ ^self primKernelNames ]
   World class >> kernelSource: aName [ ^self primKernelSource: aName ]
@@ -155,7 +155,7 @@ VmWorld subclass: World [
 SystemDictionary extend [
   primLoadSource: aString [ ^self primLoadSource: aString mirror: StructureMirror system ]
   primLoadSource: aString mirror: aMirror [
-    <primitive: 205>
+    <primitive: #systemDictionaryLoadSourceMirror>
     (StructureMirror mirror: aMirror allows: nil) ifFalse: [^StructureMirror denied: self].
     (Compiler useSmalltalkFor: aString) ifFalse: [^'loader unavailable here'].
     ^StLoader loadCapturing: aString

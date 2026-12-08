@@ -2,12 +2,12 @@
 
 Object extend [
   "erreur sans trace (voir prim 136)"
-  primFail: aString [ <primitive: 136> ^nil ]
+  primFail: aString [ <primitive: #objectFail> ^nil ]
 ]
 
 String extend [
   "chemin absolu sans `.`, `..` ni `/` en double (le receveur doit commencer par /)"
-  primNormalizePath [ <primitive: 170> ^self ]
+  primNormalizePath [ <primitive: #stringNormalizePath> ^self ]
 ]
 
 Error subclass: FileError [
@@ -70,15 +70,15 @@ Object subclass: FileLock [
 Object subclass: Fs [
   "(repli : la primitive a échoué ; dans un processus d'un vat léger, elle est refusée : l'accès du
    processus, s'il en a un, peut la permettre — vatSys:…)"
-  Fs class >> primSys: op a: a b: b [ <primitive: 134> ^self vatSys: op a: a b: b dir: nil env: nil ]
+  Fs class >> primSys: op a: a b: b [ <primitive: #fsSys> ^self vatSys: op a: a b: b dir: nil env: nil ]
   "idem, le programme lancé (RUN, EXEC, EXEC_TTY, SPAWN) travaille dans le répertoire d"
-  Fs class >> primSys: op a: a b: b dir: d [ <primitive: 169> ^self vatSys: op a: a b: b dir: d env: nil ]
+  Fs class >> primSys: op a: a b: b dir: d [ <primitive: #fsSysDir> ^self vatSys: op a: a b: b dir: d env: nil ]
   "idem avec les variables d'environnement propres au processus (EXEC_ENV)"
-  Fs class >> primSys: op a: a b: b dir: d env: e [ <primitive: 177> ^self vatSys: op a: a b: b dir: d env: e ]
+  Fs class >> primSys: op a: a b: b dir: d env: e [ <primitive: #fsSysDirEnv> ^self vatSys: op a: a b: b dir: d env: e ]
   "les mêmes, sous le grant: d'un FileAccess (sans repli : -38)"
-  Fs class >> grantedSys: op a: a b: b [ <primitive: 134> ^-38 ]
-  Fs class >> grantedSys: op a: a b: b dir: d [ <primitive: 169> ^-38 ]
-  Fs class >> grantedSys: op a: a b: b dir: d env: e [ <primitive: 177> ^-38 ]
+  Fs class >> grantedSys: op a: a b: b [ <primitive: #fsSys> ^-38 ]
+  Fs class >> grantedSys: op a: a b: b dir: d [ <primitive: #fsSysDir> ^-38 ]
+  Fs class >> grantedSys: op a: a b: b dir: d env: e [ <primitive: #fsSysDirEnv> ^-38 ]
   "appel système refusé à un processus d'un vat léger : permis par son accès (FileAccess, clé
    #fileAccess de son environnement, héritée par ses processus) s'il couvre l'opération et ses
    chemins ; -1 (EPERM) sinon ; hors d'un vat (la primitive a échoué pour une autre raison) : -38"
@@ -89,7 +89,7 @@ Object subclass: Fs [
     (acc isNil or: [(acc permits: op a: a b: b) not]) ifTrue: [FileAccess noteRefusal: op a: a. ^-1].
     ^acc run: op a: a b: b dir: d env: e
   ]
-  Fs class >> primFetch [ <primitive: 135> ^'' ]
+  Fs class >> primFetch [ <primitive: #fsFetch> ^'' ]
 
   "chemin avec ~ remplacé par $HOME"
   Fs class >> expand: p [

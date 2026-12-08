@@ -74,7 +74,7 @@ Eval [
   -> égal : true
 (60 (#primitive: #category: ) )
 at: i [
-  <primitive: 60>
+  <primitive: #characterValue>
   <category: 'accès'>
   ^self error: 'x'
 ]

@@ -17,16 +17,16 @@ Object subclass: Terminal [
       self primInputReady ifFalse: [^Key signal]].
     ^self primReadEvent
   ]
-  Terminal class >> primReadEvent [ <primitive: 130> ^-1 ]
-  Terminal class >> primInputReady [ <primitive: 172> ^true ]
-  Terminal class >> primWaitInput: aSemaphore [ <primitive: 173> ^self ]
-  Terminal class >> primWakeInput [ <primitive: 175> ^self ]
+  Terminal class >> primReadEvent [ <primitive: #terminalReadEvent> ^-1 ]
+  Terminal class >> primInputReady [ <primitive: #terminalInputReady> ^true ]
+  Terminal class >> primWaitInput: aSemaphore [ <primitive: #terminalWaitInput> ^self ]
+  Terminal class >> primWakeInput [ <primitive: #terminalWakeInput> ^self ]
   "réveille le processus qui attend l'entrée (son readEventOrSignal rend Key signal)"
   Terminal class >> wakeUp [ self primWakeInput ]
   "SIGWINCH (action par défaut) : réveille le lecteur ; le bureau relit alors la taille"
   Terminal class >> resized [ self wakeUp ]
-  Terminal class >> flush [ <primitive: 131> ^self ]
-  Terminal class >> sizeCode [ <primitive: 132> ^80 * 65536 + 24 ]
+  Terminal class >> flush [ <primitive: #terminalFlush> ^self ]
+  Terminal class >> sizeCode [ <primitive: #terminalSizeCode> ^80 * 65536 + 24 ]
   Terminal class >> columns [ ^self sizeCode // 65536 ]
   Terminal class >> rows [ ^self sizeCode \\ 65536 ]
   Terminal class >> show: aString [ Transcript show: aString ]
@@ -269,7 +269,7 @@ Object subclass: Highlighter [
   Highlighter class >> kinds [ ^#(#string #comment #char #symbol #number #keyword #pseudo #class #special #newline) ]
   "segments colorés de s : Array (état de fin, puis début fin genre…), genres numérotés comme kinds,
    états 0 aucun, 1 commentaire, 2 chaîne (st/48-screen.lisp) ; nil si la primitive échoue"
-  Highlighter class >> primScan: s state: n [ <primitive: 179> ^nil ]
+  Highlighter class >> primScan: s state: n [ <primitive: #highlighterScanState> ^nil ]
   "découpe s en segments colorés : aBlock value: début value: fin value: genre (octets, fin
    comprise ; le texte ordinaire n'a pas de segment) ; state = nil, #comment ou #string (ouvert à la
    ligne précédente) ; renvoie l'état en fin de s"

@@ -13,7 +13,7 @@
  une racine interne à un seul enfant est remplacée par lui. verify contrôle les invariants
  (tests)."
 
-Array extend [ primBSearch: key count: n inner: aBoolean [ <primitive: 224> ^nil ] ]
+Array extend [ primBSearch: key count: n inner: aBoolean [ <primitive: #arrayBSearchCountInner> ^nil ] ]
 
 "--- PersistentDictionary"
 Object subclass: BTreeLeaf [

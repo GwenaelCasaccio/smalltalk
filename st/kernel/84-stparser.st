@@ -23,7 +23,7 @@ Object subclass: StParser [
   StParser class >> parseDoIt: aString [ ^self new parseDoIt: aString ]
   "oracle : AST du parser du runtime en texte ; kind 0 programme, 1 méthode, 2 do-it ; flags :
    1 lignes et sources, 2 sources des éléments de premier niveau"
-  StParser class >> primLispDump: aString kind: k flags: f [ <primitive: 236> ^self error: 'primLispDump: needs a String' ]
+  StParser class >> primLispDump: aString kind: k flags: f [ <primitive: #stParserLispDumpKindFlags> ^self error: 'primLispDump: needs a String' ]
   StParser class >> lispDump: aString kind: k flags: f [ ^self primLispDump: aString kind: k flags: f ]
   "le même texte par StParser"
   StParser class >> dump: aString kind: k flags: f [
@@ -416,7 +416,7 @@ Object subclass: StParser [
   ]
 
   "--- méthodes (syntaxe de classes GNU)"
-  "<primitive: N> ou autre pragma (à mots-clés ou unaire <nom>) ; rend le StPragmaNode"
+  "<primitive: N>, <primitive: #nom> ou autre pragma (à mots-clés ou unaire <nom>) ; rend le StPragmaNode"
   parsePragma [
     | start |
     start := scanner start.
@@ -433,9 +433,17 @@ Object subclass: StParser [
         sel == #primitive:
           ifTrue: [
             self advance.
+            "numéro, ou nom déclaré dans la table des primitives (21-primtable.lisp)"
             tok == #int
               ifTrue: [args := {scanner value}. self advance]
-              ifFalse: [self fail: 'primitive number expected']]
+              ifFalse: [
+                tok == #symbol
+                  ifTrue: [| n |
+                    n := Primitive numberOf: self literalValue.
+                    n isNil ifTrue: [self fail: 'unknown primitive name'].
+                    args := {n}.
+                    self advance]
+                  ifFalse: [self fail: 'primitive number expected']]]
           ifFalse: [| b vals |
             "autre pragma : ignoré par le générateur, gardé dans l'arbre (mots-clés et littéraux)"
             b := WriteStream on: (String new: 16).

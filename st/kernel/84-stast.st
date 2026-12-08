@@ -229,7 +229,7 @@ StNode subclass: StReturnNode [
   acceptVisitor: aVisitor [ ^aVisitor visitReturnNode: self ]
 ]
 
-"<primitive: 12> ou autre pragma (arguments : littéraux)"
+"<primitive: #smallIntegerBitAnd> ou autre pragma (arguments : littéraux)"
 StNode subclass: StPragmaNode [
   | selector arguments |
   StPragmaNode class >> selector: aSymbol arguments: values [ ^self new setSelector: aSymbol arguments: values ]
@@ -641,7 +641,11 @@ StNodeVisitor subclass: StFormatter [
     self header: aNode.
     out nextPutAll: ' ['.
     self indented: [
-      aNode primitive ~= 0 ifTrue: [self newLine. out nextPutAll: '<primitive: '; print: aNode primitive; nextPut: $>].
+      aNode primitive ~= 0 ifTrue: [
+        "le nom de la table des primitives (21-primtable.lisp), le numéro pour une primitive non déclarée"
+        self newLine. out nextPutAll: '<primitive: '.
+        (Primitive nameOf: aNode primitive) ifNil: [out print: aNode primitive] ifNotNil: [:nm | out nextPut: $#; nextPutAll: nm].
+        out nextPut: $>].
       aNode pragmas do: [:p | p isPrimitive ifFalse: [self newLine. self visit: p]].
       (aNode temporaries isEmpty and: [aNode statements isEmpty]) ifFalse: [self newLine. self visit: aNode body]].
     self newLine.
