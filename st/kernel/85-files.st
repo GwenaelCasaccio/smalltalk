@@ -124,10 +124,6 @@ Object subclass: Fs [
   Fs class >> ambientSys: op a: a b: b [ <primitive: #fsSys> ^self vatSys: op a: a b: b dir: nil env: nil ]
   Fs class >> ambientSys: op a: a b: b dir: d [ <primitive: #fsSysDir> ^self vatSys: op a: a b: b dir: d env: nil ]
   Fs class >> ambientSys: op a: a b: b dir: d env: e [ <primitive: #fsSysDirEnv> ^self vatSys: op a: a b: b dir: d env: e ]
-  "les mêmes, sous le grant: d'un FileAccess (sans repli : -38)"
-  Fs class >> grantedSys: op a: a b: b [ <primitive: #fsSys> ^-38 ]
-  Fs class >> grantedSys: op a: a b: b dir: d [ <primitive: #fsSysDir> ^-38 ]
-  Fs class >> grantedSys: op a: a b: b dir: d env: e [ <primitive: #fsSysDirEnv> ^-38 ]
   "appel système refusé à un processus d'un vat léger : permis par son accès (FileAccess, clé
    #fileAccess de son environnement, héritée par ses processus) s'il couvre l'opération et ses
    chemins ; -1 (EPERM) sinon ; hors d'un vat (la primitive a échoué pour une autre raison) : -38"
@@ -1094,10 +1090,10 @@ Object subclass: FileAccess [
     a := a0. b := b0.
     ((FileAccess readOps includes: op) or: [(FileAccess writeOps includes: op) or: [op = 10]]) ifTrue: [a := a0 primNormalizePath].
     op = 10 ifTrue: [b := b0 primNormalizePath].
-    r := capability grant: [
-      e notNil
-        ifTrue: [Fs grantedSys: op a: a b: b dir: d env: e]
-        ifFalse: [d notNil ifTrue: [Fs grantedSys: op a: a b: b dir: d] ifFalse: [Fs grantedSys: op a: a b: b]]].
+    "la capacité de l'accès, passée à la primitive (étape 9 : plus de grant: ambiant)"
+    r := e notNil
+      ifTrue: [Fs capSys: op a: a b: b dir: d env: e cap: capability]
+      ifFalse: [d notNil ifTrue: [Fs capSys: op a: a b: b dir: d cap: capability] ifFalse: [Fs capSys: op a: a b: b cap: capability]].
     ((op = 45 or: [op = 46 or: [op = 47]]) and: [r >= 0]) ifTrue: [owned add: r printString].
     ^r
   ]

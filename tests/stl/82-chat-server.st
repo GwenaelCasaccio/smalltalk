@@ -29,8 +29,9 @@ Eval [
   (upTo value: b value: SWelcome) channels printNl.
   "présence : liste complète pour bob, seulement son arrivée pour alice"
   (upTo value: b value: SPresence) online printNl.
-  [(pr := upTo value: a value: SPresence) isFull] whileTrue.
-  {pr arrived. pr departed. pr online} printNl.
+  "l'arrivée de bob (selon le rythme, alice reçoit avant la sienne seule, ou les deux ensemble)"
+  [(pr := upTo value: a value: SPresence) isFull or: [(pr arrived includes: 'bob') not]] whileTrue.
+  {pr arrived includes: 'bob'. pr departed. pr online} printNl.
   "--- canal : les deux reçoivent, numéro et auteur"
   a send: (CPost new target: '#general'; text: 'bonjour à tous'; yourself).
   m := upTo value: b value: SMessage.

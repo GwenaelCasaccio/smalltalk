@@ -158,9 +158,7 @@ TypeDeclarations subclass: PrimitiveTypes [
       'capSys: Integer a: any b: any cap: Capability -> Integer' 'capSys: Integer a: any b: any dir: any cap: Capability -> Integer'
       'capSys: Integer a: any b: any dir: any env: any cap: Capability -> Integer'
       'ambientSys: Integer a: any b: any -> Integer' 'ambientSys: Integer a: any b: any dir: any -> Integer'
-      'ambientSys: Integer a: any b: any dir: any env: any -> Integer'
-      'grantedSys: Integer a: any b: any -> Integer' 'grantedSys: Integer a: any b: any dir: any -> Integer'
-      'grantedSys: Integer a: any b: any dir: any env: any -> Integer').
+      'ambientSys: Integer a: any b: any dir: any env: any -> Integer').
     env classSide: 'Terminal' sigs: #('flush -> self' 'primInputReady -> Boolean' 'primReadEvent -> Integer'
       'primWaitInput: Semaphore -> self' 'primWakeInput -> self' 'sizeCode -> Integer').
     env classSide: 'ObjectDB' sigs: #('primDirtyCapacity: Integer -> Integer' 'primDirtyRaise: Boolean -> Boolean'
