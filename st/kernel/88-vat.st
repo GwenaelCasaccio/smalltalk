@@ -110,6 +110,8 @@ Object subclass: Vat [
     [process primSetVat: (self isLight ifTrue: [self] ifFalse: [nil])] on: Error do: [:e |
       process := nil.
       ^VatError signal: 'a vat can only be started by the host'].
+    "la capacité explicite de l'hôte (Fs useCapability:during:) ne suit pas le processus dans le vat"
+    process environment removeKey: #capability ifAbsent: [nil].
     process priority: Processor userSchedulingPriority.
     (self propertyAt: #maxTurnBytes) ifNotNil: [:n | [process primAllocBudget: n] on: Error do: [:e | nil]].
     process resume
@@ -293,6 +295,7 @@ Object subclass: Vat [
     dead == true ifTrue: [^VatError signal: 'the vat is stopped'].
     p := aBlock newProcess.
     p primSetVat: self.
+    p environment removeKey: #capability ifAbsent: [nil].
     self noteProcess: p.
     (self propertyAt: #maxTurnBytes) ifNotNil: [:n | p primAllocBudget: n].
     ^p

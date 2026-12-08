@@ -151,6 +151,25 @@
 
 (prim-dispatch-init!)
 
+; primitive n dont le dernier des argc arguments est une capacité vérifiée : exécutée sans elle
+(define (run-prim-with-capa! n argc)
+  (set! ip-sp (- ip-sp 1))
+  (let ((r (run-prim-group! n (- argc 1))))
+    (if (= r 0) (set! ip-sp (+ ip-sp 1)))
+    r))
+
+; groupe de la primitive n (appris à sa première exécution)
+(define (run-prim-group! n argc)
+  (let ((g (if (and (> n 0) (< n prim-max)) (aref u8 prim-group n) 0)))
+    (if (> g 0)
+        (call (aref prim-groups g) n argc)
+        (let ((r prim-unknown) (k 1))
+          (while (and (= r prim-unknown) (<= k 11))
+            (set! r (call (aref prim-groups k) n argc))
+            (if (and (!= r prim-unknown) (> n 0) (< n prim-max)) (aset! u8 prim-group n k))
+            (set! k (+ k 1)))
+          (if (= r prim-unknown) 0 r)))))
+
 ; exécute la primitive n : 1 si réussie, 0 si elle échoue ou n'existe pas
 (define (run-prim-dispatch! n argc)
   ; transférés (becomeForward: paresseux) : receveur et arguments suivis avant la primitive
@@ -160,6 +179,12 @@
      ; conteneur : primitives refusées (terminal, interruptions, fichiers…) : la primitive échoue
      ; VmWorld scellé (st/58-vmworld.lisp) : mêmes refus qu'un monde scellé
      ((and vmw-sealed (vmw-sealed-denied? n)) 0)
+     ; capacité explicite (plan « sans globales, primitives explicites », étape 3) : une primitive
+     ; d'autorité appelée avec une Capability en dernier argument ne dépend que d'elle (genre permis,
+     ; pas révoquée) ; la capacité est retirée de la pile pendant la primitive, remise si elle échoue
+     ; (le repli de la méthode la retrouve)
+     ((and (> (prim-genre-of n) 0) (> argc 0) (capa? (arg! argc argc)))
+      (if (capa-allows? (arg! argc argc) (prim-genre-of n)) (run-prim-with-capa! n argc) 0))
      ; processus d'un vat léger : primitives d'autorité refusées (24-vatsym)
      ; sauf sous un grant: d'une capacité qui permet son genre (25-capability)
      ((and st-in-vat (vat-denied? n) (not (cap-granted? (vat-denied? n)))) (vat-deny-note! n) 0)

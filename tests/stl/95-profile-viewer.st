@@ -44,4 +44,6 @@ Eval [ | r d s v key lines ws idx |
   ws := Workspace openIn: d.
   ws editor text: 'PView new fib: 12'.
   d handleEvent: (Key withAlt: $p value).
+  "l'évaluation tourne dans un processus à part : attendre sa fin, pas un rythme"
+  [ws isRunning] whileTrue: [(Delay forMilliseconds: 10) wait].
   ((d windows collect: [:w | w title]) select: [:t | t startsWith: 'Profil (']) size printNl ]
