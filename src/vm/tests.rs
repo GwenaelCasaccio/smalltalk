@@ -1190,6 +1190,25 @@ fn readkey_waits_for_a_scheduled_key_and_idle_quiet_ignores_input() {
     assert_eq!(v.stack(), vec![0, 3]);
 }
 
+#[test]
+fn idle_quiet_watches_the_armed_irq_key() {
+    // un processus attend un programme muet (tail -f) : seule la touche d'interruption armée
+    // réveille l'attente (raison 2) ; la touche ordinaire arrivée avant reste en file
+    let ctrl_c = u64::from(b'c') | term::CTRL;
+    // 0-2 handler 11 | 3 push key | 4 set_irq_key | 5 push -1 | 6 idle_quiet | 7 clock | 8 sti
+    // 9 readkey | 10 halt | 11 handler
+    let mut code = set_handler(signal::SIGINT, 11);
+    code.extend([Push(ctrl_c), SetIrqKey, Push(NO_HANDLER), IdleQuiet, Clock, Sti, ReadKey, Halt]);
+    code.extend(PRINT_VECTOR);
+    let mut v = vm(code);
+    v.set_virtual_clock();
+    v.feed_keys_at(3000, [65]);
+    v.feed_keys_at(5000, [ctrl_c]);
+    v.run().unwrap();
+    assert_eq!(v.output(), &[signal::SIGINT as i64]);
+    assert_eq!(v.stack(), vec![2, 5000, 65]);
+}
+
 #[cfg(feature = "native")]
 #[test]
 fn job_events_wake_an_idle_vm() {

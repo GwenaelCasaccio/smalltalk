@@ -8,6 +8,54 @@ Journal des travaux (historique, détails, mesures), tiré de l'ancien `AGENTS.m
   échec `CommandFailed` qui arrête la ligne) ; coloration, complétion des programmes du PATH et des
   chemins, aide ; cible `shell` du fuzzer. Plan et détails des étapes :
   [commandes.md](commandes.md) ; guide : [`docs/shell.md`](../shell.md).
+- **Sortie des programmes au fil de l'eau dans le REPL (décembre 2026)** : `run line:` /
+  `run command:` capturaient toute la sortie dans le REPL (`st -i`) et ne montraient rien avant la
+  fin : `run line: 'tail -f app.log'` n'affichait jamais rien, et Ctrl-C perdait ce qui avait été
+  capturé ; un build long restait muet jusqu'au bout. Le mode écho du shell du bureau (`#liveOutput`,
+  `Fs echoing`) vaut maintenant aussi pour le REPL : `Shell startup` le pose (`Fs echoing: true`,
+  nouveau setter) avant `~/.strc`, où `Fs echoing: false` revient à la capture. Le `ProcessResult`
+  garde toute la sortie (`output`, `lines`) et, marqué `isEchoed`, ne la répète pas : rien pour un
+  statut 0, `[exit n]` sinon. Les lignes en arrière-plan (`&`) héritent du mode et écrivent dans leur
+  bloc (`live`), montré avant le prompt suivant. `Job>>echoUntilDone` vide le terminal à chaque
+  morceau (`TextCollector>>flush` : `Terminal flush` si la sortie n'est pas redirigée, sans effet
+  au bureau). `sh run:` (qui rend la sortie en chaîne) reste capturé : `run line:` est la forme au
+  fil de l'eau (`run line: 'sh -c "make 2>&1 | tee build.log"'` pour une ligne de shell).
+  **Ctrl-C pendant un programme muet** : en mode raw, Ctrl-C est une touche, guettée seulement par
+  le sondage de `Sti` (toutes les 512) pendant un calcul ; un processus qui attend un programme
+  silencieux (`tail -f` sans nouvelle ligne) laisse la VM dans `IdleQuiet`, qui ne regardait pas
+  l'entrée : Ctrl-C n'agissait qu'à la sortie suivante. `idle_at` (`src/vm.rs`) guette maintenant la
+  touche d'interruption armée pendant une attente sans lecteur de touches : `take_key` à chaque tour
+  (SIGINT en attente → raison 2), attente sur l'entrée et le tube de réveil par `Io::wait_raw`
+  (nouvelle méthode du trait, `None` par défaut et à la fin de l'entrée ; `StdIo` : `poll_input`
+  sans regarder les touches déjà en file, qui restent pour leur lecteur), et dans les harnais
+  (sans `Io`), les touches programmées comptent comme événement du temps virtuel (avant : « deadlock:
+  no runnable process »). MemFs : programme simulé `follow MSG` (écrit MSG puis tourne jusqu'au
+  `KILL`, comme `tail -f`). Tests : `tests/shell.rs` (`program_output_is_streamed_and_survives_ctrl_c` :
+  la ligne est à l'écran avant Ctrl-C, tapé 4,5 s plus tard en temps virtuel ; `Fs echoing: false` ;
+  `run_and_env_in_the_shell` : `salut` montré sans ligne `=>`), test VM
+  `idle_quiet_watches_the_armed_irq_key` ; vérifié dans un vrai pty (`tail -f` d'un fichier
+  complété après le lancement, puis Ctrl-C pendant que `tail` se tait).
+  **Affichage borné** : un programme bavard (`seq 100000`, `cat` d'un gros fichier) ne noie pas
+  l'écran. `Job>>echoUntilDone: maxLines bytes: maxBytes` montre au plus `Job echoLines` lignes
+  (1000) et `Job echoBytes` octets (256 Ko, pour une sortie sans fins de ligne) ; nil = sans limite ;
+  `Fs echoLines:` en raccourci. La coupe tombe sur une fin de ligne (limite en lignes) ; une note grise
+  « … affichage arrêté après 1000 lignes : la suite est gardée dans le résultat (output) ; Ctrl-C
+  arrête le programme » la suit, puis plus rien n'est montré (le programme continue, sa sortie est
+  toujours capturée). `echoUntilDone` rend le nombre d'octets montrés ; `ProcessResult markEchoed: n`,
+  `hiddenSize` (octets non montrés) : le résultat n'est plus silencieux s'il en reste, et son
+  `shellString` le dit (`[1] => … 571.2K de sortie non affichés (output)`). Limite atteinte pile à la
+  fin d'un morceau : pas de note. Test : `tests/stl/80-pipe-stream.st` (lignes, octets, fin pile, sans
+  limite) ; vérifié dans un vrai pty (`seq 100000` : 1 à 1000, la note, puis le résultat).
+  **Test du bureau `workspace_defines_a_class_and_a_method` rendu indépendant du rythme (pour de
+  bon)** : ses évaluations étaient programmées à 15 s et 30 s virtuelles, mais le démarrage du
+  bureau en prend déjà ≈ 27 : toutes les touches arrivaient pendant les premières évaluations, et
+  le test ne passait que si chaque évaluation finissait avant que la suivante soit demandée (sinon
+  « Évaluation en cours », Print it refusé). Le moindre décalage d'instructions du noyau le faisait
+  échouer : ce changement, ou seulement l'étape de mise au point `Desktop inputLog:` avec le noyau
+  d'avant. Nouvelle aide `run_until_screen` (`tests/tui.rs`) : la VM avance jusqu'à ce que l'écran
+  montre le résultat attendu, puis la touche suivante est envoyée (entrée gardée ouverte par une
+  touche programmée très tard) ; les trois évaluations passent par Print it pour avoir un résultat
+  visible à attendre.
 
 - **Test des écritures après fermeture de l'entrée (décembre 2026)** : course dans
   `real_io_jobs_talk_to_a_program_without_blocking`, observée en CI Ubuntu ARM. Après `JOB_CLOSE`,
