@@ -884,7 +884,7 @@
       ((= n 318) (if (= (proc-vat-of-active) st-nil) (vat-deny-log-prim! argc) 0))
       ((or (= n 319) (and (>= n 342) (<= n 348))) (capa-prim! n argc))
       ((= n 350)
-       ; Primitive class>>primInfo: nomOuNuméro → #(numéro nom genre) d'après la table (21-primtable),
+       ; Primitive class>>primInfo: nomOuNuméro → #(numéro nom genre chemin-rapide) d'après la table (21-primtable),
        ; nil si la primitive n'est pas déclarée
        (let ((k (arg! argc 1)) (n2 0))
          (cond ((int? k) (set! n2 (int-val k)))
@@ -894,10 +894,11 @@
              (begin
                (gc-ensure! 512)
                ; gc-ensure! a fait la place des deux objets : pas de collecte entre eux
-               (let ((a (array-new 3)) (str (st-string (prim-name-of n2))))
+               (let ((a (array-new 4)) (str (st-string (prim-name-of n2))))
                  (ctx-at-put! a 0 (st-int n2))
                  (ctx-at-put! a 1 str)
                  (ctx-at-put! a 2 (st-int (prim-genre-of n2)))
+                 (ctx-at-put! a 3 (st-bool (prim-fast? n2)))
                  (prim-return! argc a))))))
       ((= n 302)
        ; Object>>isReadOnlyObject : gelé (méthode vérifiée et ses tableaux)

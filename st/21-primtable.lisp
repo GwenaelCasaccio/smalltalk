@@ -39,7 +39,14 @@
 ; nom (chaîne C) de la primitive n, 0 si elle n'est pas déclarée
 (define (prim-name-of n) (if (and (> n 0) (< n prim-table-size)) (aref prim-names-tab n) 0))
 ; genre d'autorité de la primitive n (0 : sans autorité ou pas déclarée)
-(define (prim-genre-of n) (if (and (> n 0) (< n prim-table-size)) (aref u8 prim-genres-tab n) 0))
+(define (prim-genre-of n) (if (and (> n 0) (< n prim-table-size)) (& (aref u8 prim-genres-tab n) 127) 0))
+
+; primitives d'un chemin rapide qui ne fait pas de recherche (SEND_ARITH, 30-interp, et le JIT des
+; méthodes : `==` pour tout receveur, + - * < > <= >= = ~= pour deux SmallIntegers) : une méthode qui
+; les porte est scellée (22-verify : la remplacer ou la redéfinir dans une sous-classe sans la même
+; primitive est refusé, au lieu d'être ignoré par le chemin rapide)
+(define (prim-fast! n) (aset! u8 prim-genres-tab n (| (aref u8 prim-genres-tab n) 128)))
+(define (prim-fast? n) (and (> n 0) (< n prim-table-size) (!= (& (aref u8 prim-genres-tab n) 128) 0)))
 
 (prim-table-init!)
 (prim-def! 1 "smallIntegerAdd" 0)  ; SmallInteger>>+
@@ -315,3 +322,15 @@
 (prim-def! 348 "capabilityGranted" 0)  ; Capability class>>primGranted:
 (prim-def! 349 "systemDictionaryGcStep" 0)  ; SystemDictionary>>primGcStep:
 (prim-def! 350 "primitiveInfo" 0)  ; Primitive class>>primInfo:
+
+; chemins rapides de SEND_ARITH : SmallInteger + - * < > <= >= = ~=, Object ==
+(prim-fast! 1)
+(prim-fast! 2)
+(prim-fast! 3)
+(prim-fast! 6)
+(prim-fast! 7)
+(prim-fast! 8)
+(prim-fast! 9)
+(prim-fast! 10)
+(prim-fast! 11)
+(prim-fast! 20)

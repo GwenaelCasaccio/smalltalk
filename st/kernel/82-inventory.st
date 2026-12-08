@@ -154,11 +154,13 @@ Object subclass: BindingInventory [
    Primitive genreOf: 134          -> 6 (appels système ; 0 : sans autorité)
    Primitive all                   -> #(#(1 #smallIntegerAdd 0) …)"
 Object subclass: Primitive [
-  "#(numéro nom genre) de la primitive (nom ou numéro), nil si elle n'est pas déclarée"
+  "#(numéro nom genre chemin-rapide) de la primitive (nom ou numéro), nil si elle n'est pas déclarée"
   Primitive class >> primInfo: aNameOrNumber [ <primitive: #primitiveInfo> ^nil ]
   Primitive class >> numberOf: aName [ ^(self primInfo: aName asString) ifNotNil: [:a | a at: 1] ]
   Primitive class >> nameOf: anInteger [ ^(self primInfo: anInteger) ifNotNil: [:a | (a at: 2) asSymbol] ]
   Primitive class >> genreOf: anInteger [ ^(self primInfo: anInteger) ifNil: [0] ifNotNil: [:a | a at: 3] ]
+  "primitive d'un chemin rapide sans recherche (SEND_ARITH) : la méthode qui la porte est scellée"
+  Primitive class >> isFastPath: anInteger [ ^(self primInfo: anInteger) ifNil: [false] ifNotNil: [:a | a at: 4] ]
   "noms des genres (indice = genre + 1)"
   Primitive class >> genreNames [
     ^#(#pure #output #globals #structure #processes #heap #system #terminal #lisp #containers #administration)
@@ -178,5 +180,12 @@ CompiledMethod extend [
     | p |
     p := self primitive.
     ^(p isInteger and: [p > 0]) ifTrue: [Primitive nameOf: p] ifFalse: [nil]
+  ]
+  "scellée : le chemin rapide SEND_ARITH l'exécute sans la chercher ; la remplacer ou la redéfinir
+   dans une sous-classe sans garder sa primitive est refusé (22-verify, sealed-conflict?)"
+  isSealed [
+    | p |
+    p := self primitive.
+    ^(p isInteger and: [p > 0]) and: [Primitive isFastPath: p]
   ]
 ]

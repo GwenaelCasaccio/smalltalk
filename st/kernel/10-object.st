@@ -8,7 +8,7 @@ Object subclass: Message [
 ]
 
 Object extend [
-  == other [ <primitive: #objectIdentical> ]
+  == other [ <primitive: #objectIdentical> <sealed> ]
   = other [ ^self == other ]
   ~= other [ ^(self = other) == false ]
   ~~ other [ ^(self == other) == false ]

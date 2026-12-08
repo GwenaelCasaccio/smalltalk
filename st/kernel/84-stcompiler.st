@@ -735,6 +735,9 @@ Behavior extend [
     (StructureMirror mirror: aMirror allows: self) ifFalse: [^StructureMirror denied: self].
     ((aMethod isKindOf: CompiledMethod) and: [aSymbol isSymbol]) ifTrue: [
       (aMethod primVerifyIn: self) ifNotNil: [:why | ^InvalidMethod new signal: 'invalid method: ' , why].
+      "méthode scellée remplacée sans sa primitive (22-verify, sealed-conflict?)"
+      ((self whichClassIncludesSelector: aSymbol) ifNotNil: [:d | | old | old := d compiledMethodAt: aSymbol. old isSealed and: [old primitive ~= aMethod primitive]]) == true
+        ifTrue: [^InvalidMethod new signal: 'invalid method: sealed method (fast path): a redefinition must keep its primitive'].
       "primitive d'autorité sous un miroir atténué (22-verify, vf-prim-ok?)"
       ((aMethod primitive isInteger and: [aMethod primitive > 0]) and: [(Primitive genreOf: aMethod primitive) ~= 0])
         ifTrue: [^InvalidMethod new signal: 'invalid method: authority primitive needs the root structure mirror']].

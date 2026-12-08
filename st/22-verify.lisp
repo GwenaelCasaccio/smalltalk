@@ -351,11 +351,18 @@
   (set! vf-chain-n 0)
   (method-verify! m cls 0))
 
+; méthode scellée (plan « sans globales, primitives explicites », étape 4) : la méthode que la classe
+; trouve pour sel porte une primitive d'un chemin rapide (prim-fast?, 21-primtable) que la nouvelle ne
+; garde pas ; le chemin rapide l'ignorerait (SEND_ARITH ne cherche pas la méthode)
+(define (sealed-conflict? c sel m)
+  (let ((old (lookup c sel)))
+    (and (ptr? old) (= (oop-class old) cls-method) (prim-fast? (meth-prim old)) (!= (meth-prim m) (meth-prim old)))))
+
 ; installe m sous sel dans c après l'avoir vérifiée ; 1, ou 0 (vf-msg)
 (define (method-install! c sel m)
-  (if (method-verify-top! m c)
-      (begin (class-add-method! c sel m) 1)
-      0))
+  (cond ((sealed-conflict? c sel m) (vf-fail! "sealed method (fast path): a redefinition must keep its primitive"))
+        ((method-verify-top! m c) (class-add-method! c sel m) 1)
+        (else 0)))
 
 ; --- changements de forme sûrs (classes ordinaires)
 ; Une classe est « utilisée » (bit meta-used de sa méta) dès qu'elle a eu une instance (new-instance,
