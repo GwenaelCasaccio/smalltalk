@@ -46,5 +46,5 @@ nil
 nil
 3
 4
-#repli
-#repli
+'line 1: undeclared primitive'
+false

@@ -90,10 +90,10 @@ Eval [
   q b printNl.
   Q2 removeSelector: #b.
   q2 b printNl.
-  "primitives : la même deux fois (groupe appris), une primitive inconnue → code de repli"
+  "primitives : la même deux fois (groupe appris) ; une primitive qui n'est pas déclarée dans la table
+   (21-primtable) est refusée à la compilation"
   (Array new: 3) size printNl.
   (Array new: 4) size printNl.
-  Q compile: 'nope [ <primitive: 499> ^#repli ]'.
-  q nope printNl.
-  q nope printNl
+  ([Q compile: 'nope [ <primitive: 499> ^#repli ]'] on: CompileError do: [:e | e messageText]) printNl.
+  (q respondsTo: #nope) printNl
 ]

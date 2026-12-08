@@ -70,8 +70,11 @@ Behavior extend [
     | r |
     (StructureMirror mirror: aMirror allows: self) ifFalse: [^StructureMirror denied: self].
     (Compiler useSmalltalkFor: aString) ifFalse: [^self error: 'cannot compile'].
-    r := StCompiler compile: aString in: self.
-    ^r isCompileError ifTrue: [{r line. r messageText}] ifFalse: [r]
+    r := StCompiler compile: aString in: self install: false.
+    r isCompileError ifTrue: [^{r line. r messageText}].
+    "installée sous ce miroir, comme la primitive (une primitive d'autorité demande la racine)"
+    ^[self primInstall: r selector: r selector mirror: aMirror. r] on: InvalidMethod do: [:e |
+      {1. (e messageText startsWith: 'invalid method: ') ifTrue: [e messageText copyFrom: 17 to: e messageText size] ifFalse: [e messageText]}]
   ]
   "idem, contre la vue (Array d'Associations) et la table de symboles d'un vat : méthode d'une classe
    d'un module instancié dans ce vat (vats légers, étape 6) ; pas de <primitive:>"

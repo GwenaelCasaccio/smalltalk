@@ -435,7 +435,10 @@ Object subclass: StParser [
             self advance.
             "numéro, ou nom déclaré dans la table des primitives (21-primtable.lisp)"
             tok == #int
-              ifTrue: [args := {scanner value}. self advance]
+              ifTrue: [
+                (Primitive nameOf: scanner value) isNil ifTrue: [self fail: 'undeclared primitive'].
+                args := {scanner value}.
+                self advance]
               ifFalse: [
                 tok == #symbol
                   ifTrue: [| n |

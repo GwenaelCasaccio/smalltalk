@@ -910,9 +910,10 @@
                   (ptr? sel) (= (oop-class sel) cls-symbol))
              (begin
                (gc-ensure! (+ 1024 (* 32 (if (= (oop-at rcv cls-methods) st-nil) 16 (oop-size (oop-at rcv cls-methods))))))
-               (if (method-install! (arg! argc 0) (arg! argc 2) (arg! argc 1))
-                   (prim-return! argc (arg! argc 1))
-                   0))
+               (set! install-authority (if (= (arg! argc 3) st-smirror) 1 0))
+               (let ((ok (method-install! (arg! argc 0) (arg! argc 2) (arg! argc 1))))
+                 (set! install-authority 1)
+                 (if ok (prim-return! argc (arg! argc 1)) 0)))
              0)))
       ((= n 239)
        ; StCompiler class>>primLispCompile: source in: classe → CompiledMethod compilée par le
@@ -1076,7 +1077,9 @@
                               (set! cg-view (if (= argc 4) (arg! argc 2) 0))
                               (set! cg-syms (if (= argc 4) (arg! argc 3) 0))
                               (set! cg-scope (if (= argc 3) (arg! argc 2) 0))
+                              (set! install-authority (if (= (arg! argc argc) st-smirror) 1 0))
                               (let ((r (compile-method! (arg! argc 0) node)))
+                                (set! install-authority 1)
                                 (set! cg-view 0)
                                 (set! cg-syms 0)
                                 (set! cg-scope 0)

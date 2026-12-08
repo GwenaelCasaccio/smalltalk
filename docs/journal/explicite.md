@@ -92,3 +92,16 @@ Piège vu en écrivant le test : une variable de classe déclarée **après** un
 - Ce qui reste à part : les signatures de types (84-typesprims) sont propres à chaque méthode (une même primitive sert plusieurs sélecteurs : `perform:with:…`, `class`/`basicClass` des mandataires) ; elles ne se tirent pas de la table. Le cliquet des méthodes à primitive passe de 309 à 310 (la primitive de lecture de la table, voulue).
 
 Tests : `tests/sunit/primitivetable.st` (lecture, bornes, genres = anciennes plages, noms uniques, toute primitive du noyau déclarée, mêmes méthodes et mêmes erreurs des deux compilateurs), aussi sous `STL_COMPILER=smalltalk` ; `37-stast.txt` mis à jour (nom écrit par l'imprimeur).
+
+## Étape 2 : qui peut écrire `<primitive:>` (faite le 2026-12-08)
+
+Deux règles, vérifiées à l'installation par le vérificateur des méthodes (`vf-prim-ok?`, `st/22-verify.lisp`) et, pour la première, dès la compilation par les deux parsers :
+
+- **une primitive non déclarée dans la table est refusée** : `<primitive: 499>` est une erreur de compilation, `undeclared primitive` (même message, même ligne pour les deux compilateurs), et une CompiledMethod construite à la main avec un numéro hors de la table n'est pas installée (`InvalidMethod`) ;
+- **une primitive d'autorité (genre non nul) ne s'installe qu'avec le miroir de structure racine** : les primitives d'installation (143 `primCompile:…mirror:`, 238 `primInstall:selector:mirror:`) posent `install-authority` d'après le miroir qu'on leur passe ; sous un miroir atténué (`StructureMirror system attenuateTo: {Foo}`), `Foo` peut recevoir des méthodes, mais pas `<primitive: #fsSys>` (« authority primitive needs the root structure mirror » ; par le compilateur Smalltalk : `InvalidMethod`). Les primitives sans autorité (calcul, collections, chaînes) restent permises sous un miroir atténué ; le code compilé pour un vat n'a toujours aucune primitive.
+
+Écrire une primitive d'autorité devient donc un acte qui demande lui-même de l'autorité, visible dans le miroir passé. Dans l'hôte, la racine reste ambiante (`StructureMirror system`) : c'est l'étape 9 qui la retire du chemin par défaut.
+
+Le test `90-fastpaths` qui appelait une primitive inexistante (499) pour vérifier le repli vérifie maintenant le refus à la compilation.
+
+Tests : `tests/sunit/primitiverights.st` (numéro non déclaré refusé par les deux compilateurs, CompiledMethod forgée refusée à l'installation, primitive d'autorité refusée sous un miroir atténué et permise sous la racine, primitive de calcul permise sous un miroir atténué).
