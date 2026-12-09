@@ -854,16 +854,33 @@
 ; (vivants et objets alloués pendant le cycle) rapporté à sa taille maximale (pas à l'objectif : le tas
 ; grandit jusque-là sans danger) ; un seuil franchi en montant (niveau 1 : 75 %, 2 : 90 %) signale
 ; low-space-sem (racine, posé par la prim 349 : LowSpaceWatcher), sans préemption ; redescendu sous
-; 60 %, l'alerte est réarmée (sinon un tas qui oscille autour d'un seuil alerterait à chaque cycle)
+; 60 %, l'alerte est réarmée (sinon un tas qui oscille autour d'un seuil alerterait à chaque cycle).
+; Emballement (étape 5, « GC overhead limit » de la JVM) : le tas à sa taille maximale et, entre deux
+; fins de cycle, au moins la moitié des instructions passées au GC (allocation et son repli) pour
+; moins de 10 % du maximum rendus, deux cycles de suite : niveau 3, signalé de même, au lieu de
+; collecter sans fin ; réarmé dès qu'un cycle n'est plus dans ce cas
 (define low-space-sem 0)
 (define low-space-pct 0)
 (define low-space-level 0)
 (define low-space-signaled 0)
+(define runaway-t0 0)
+(define runaway-w0 0)
+(define runaway-count 0)
+(define (runaway-check! size)
+  (let ((now (instr-count)) (w (+ gc-work-total gc-fallback-work)))
+    (let ((di (- now runaway-t0)) (dw (- w runaway-w0)))
+      (set! runaway-t0 now)
+      (set! runaway-w0 w)
+      (if (and (>= sth-end sth-max) (> di 0) (>= (* 2 dw) di) (< (* 10 gc-freed-last) size))
+          (set! runaway-count (+ runaway-count 1))
+          (set! runaway-count 0)))))
 (define (low-space-check!)
   (let ((size (- sth-max sth-base)))
     (set! low-space-pct (if (> size 0) (/ (* 100 (- (- sth-end sth-base) (old-free-bytes))) size) 0))
-    (set! low-space-level (cond ((>= low-space-pct 90) 2) ((>= low-space-pct 75) 1) (else 0)))
+    (runaway-check! size)
+    (set! low-space-level (cond ((>= runaway-count 2) 3) ((>= low-space-pct 90) 2) ((>= low-space-pct 75) 1) (else 0)))
     (if (< low-space-pct 60) (set! low-space-signaled 0))
+    (if (and (= low-space-signaled 3) (< low-space-level 3)) (set! low-space-signaled low-space-level))
     (if (> low-space-level low-space-signaled)
         (begin
           (set! low-space-signaled low-space-level)
@@ -884,9 +901,15 @@
 ; durée des tranches de la collecte par étapes en cours (statistiques : gc-note-time!)
 (define gc-full-steps-time 0)
 (define (gc-full-step-time! c0) (set! gc-full-steps-time (+ gc-full-steps-time (- (clock) c0))))
+; instructions de ces tranches quand elles servent le repli d'une primitive d'allocation qui a échoué
+; (gc-alloc-retries), à part de gc-work-total (le GC fait par l'allocation) : pour l'emballement
+; (low-space-check!) ; une collecte demandée exprès (Smalltalk gc) n'en est pas un
+(define gc-fallback-work 0)
 (define (gc-full-step!)
-  (cond ((= gc-phase 1) (gc-mark-step! gc-full-mark-budget))
-        ((= gc-phase 2) (gc-sweep-step! gc-full-sweep-budget))))
+  (let ((t0 (if gc-alloc-retries (instr-count) 0)))
+    (cond ((= gc-phase 1) (gc-mark-step! gc-full-mark-budget))
+          ((= gc-phase 2) (gc-sweep-step! gc-full-sweep-budget)))
+    (if t0 (set! gc-fallback-work (+ gc-fallback-work (- (instr-count) t0))))))
 
 ; travail incrémental après une collecte mineure (et dans le processus idle)
 (define (gc-incremental-work!)

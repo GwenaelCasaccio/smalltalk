@@ -1,9 +1,10 @@
 "Noyau : alerte de mémoire basse (plan mémoire, étape 4). Après chaque cycle du GC, le runtime
  rapporte l'occupé de l'ancien tas à sa taille maximale (Smalltalk gcStats, #heapOccupancy) ; un
  seuil franchi en montant (niveau 1 : 75 %, 2 : 90 %) signale le sémaphore du veilleur ; redescendu
- sous 60 %, l'alerte est réarmée. LowSpaceWatcher start (sessions interactives : REPL, bureau) : un
+ sous 60 %, l'alerte est réarmée. Niveau 3, emballement : le tas à son maximum, et deux cycles de suite
+ où le GC a pris au moins la moitié des instructions pour moins de 10 % rendus. LowSpaceWatcher start (sessions interactives : REPL, bureau) : un
  processus de haute priorité attend ce sémaphore et prévient ses abonnés (when:, le bureau affiche
- une notification) ou, sans abonné, le Transcript. Au niveau 2, le processus qui a le plus alloué
+ une notification) ou, sans abonné, le Transcript. Aux niveaux 2 et 3, le processus qui a le plus alloué
  depuis l'alerte précédente reçoit une LowSpaceError (dans un vat léger : une VatQuotaError, son tour
  échoue), avant que le tas plein n'arrête la VM ; interrupting: false pour seulement prévenir."
 
@@ -33,13 +34,17 @@ Object subclass: LowSpaceWatcher [
   "aBlock [:level :percent | ] appelé à chaque alerte, dans le processus du veilleur"
   LowSpaceWatcher class >> when: aBlock [ ^self current when: aBlock ]
   LowSpaceWatcher class >> remove: aBlock [ ^self current remove: aBlock ]
-  "au niveau 2, le processus qui alloue le plus est-il interrompu ? (vrai par défaut)"
+  "au niveau 2 (90 %) et 3 (GC emballé), le processus qui alloue le plus est-il interrompu ? (vrai
+   par défaut)"
   LowSpaceWatcher class >> interrupting [ ^self current interrupting ]
   LowSpaceWatcher class >> interrupting: aBoolean [ ^self current interrupting: aBoolean ]
   "niveau et occupé (en % du maximum) du dernier cycle"
   LowSpaceWatcher class >> level [ ^self stats at: #lowSpaceLevel ]
   LowSpaceWatcher class >> occupancy [ ^self stats at: #heapOccupancy ]
-  LowSpaceWatcher class >> messageFor: pct [ ^'Mémoire basse : ' , pct printString , ' % du tas maximal occupé' ]
+  LowSpaceWatcher class >> messageFor: pct level: level [
+    level >= 3 ifTrue: [^'GC emballé : tas à son maximum (' , pct printString , ' % occupé), le GC prend le plus gros du temps pour presque rien'].
+    ^'Mémoire basse : ' , pct printString , ' % du tas maximal occupé'
+  ]
 
   init [ handlers := OrderedCollection new. interrupting := true ]
   start [
@@ -72,9 +77,9 @@ Object subclass: LowSpaceWatcher [
     pct := stats at: #heapOccupancy.
     level = 0 ifTrue: [^self].
     handlers isEmpty
-      ifTrue: [self class report: (self class messageFor: pct)]
+      ifTrue: [self class report: (self class messageFor: pct level: level)]
       ifFalse: [handlers copy do: [:h | [h value: level value: pct] on: Error do: [:e | nil]]].
-    (level >= 2 and: [interrupting]) ifTrue: [self interruptAllocator: pct].
+    (level >= 2 and: [interrupting]) ifTrue: [self interruptAllocator: pct level: level].
     seen := self allocationSnapshot
   ]
   "octets alloués par chaque processus vivant (Process>>allocatedBytes, cumulés)"
@@ -97,11 +102,11 @@ Object subclass: LowSpaceWatcher [
         n > most ifTrue: [most := n. best := p]]].
     ^best
   ]
-  interruptAllocator: pct [
+  interruptAllocator: pct level: level [
     | p text |
     p := self topAllocator.
     p isNil ifTrue: [^nil].
-    text := self class messageFor: pct.
+    text := self class messageFor: pct level: level.
     p vat isNil
       ifTrue: [p signal: (LowSpaceError new messageText: text; yourself)]
       ifFalse: [p signal: (VatQuotaError new messageText: text; yourself)].

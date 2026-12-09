@@ -157,7 +157,7 @@ Object subclass: SystemDictionary [
    cycle de l'ancien tas ; taille maximale de l'ancien tas (#heapBytes : sa taille actuelle, qui
    grandit vers un objectif souple) et nombre de fois où il a grandi ; occupé de l'ancien tas après le
    dernier cycle, en % de sa taille maximale, et niveau de l'alerte de mémoire basse (0, 1 : 75 %,
-   2 : 90 % ; LowSpaceWatcher)"
+   2 : 90 %, 3 : GC emballé ; LowSpaceWatcher)"
   gcStats [
     | a d |
     a := self primGcStats.

@@ -600,7 +600,7 @@ View subclass: Desktop [
     | d h |
     d := self on: Screen forTerminal.
     h := LowSpaceWatcher when: [:level :pct |
-      d notify: (LowSpaceWatcher messageFor: pct) severity: (level >= 2 ifTrue: [#error] ifFalse: [#warning]) ms: 10000].
+      d notify: (LowSpaceWatcher messageFor: pct level: level) severity: (level >= 2 ifTrue: [#error] ifFalse: [#warning]) ms: 10000].
     ^[d run] ensure: [LowSpaceWatcher remove: h]
   ]
   setScreen: aScreen [
