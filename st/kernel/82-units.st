@@ -10,15 +10,408 @@
  nouvel usage du réseau, des fichiers ou d'un service se voit dans le diff du fichier.
  Le lien reste celui d'aujourd'hui (mêmes Associations, image identique) ; l'unité est la
  déclaration que le lieur des domaines prendra."
-Object subclass: KernelUnit [
-  | name source items problems |
+"Unités et lieur génériques (plan des domaines, étape 2). Une unité (Unit) est une description :
+ un texte de définitions et d'extensions de classes (syntaxe GNU, analysé sans rien exécuter), ce
+ qu'elle fournit (les classes qu'elle définit) et ce qu'elle requiert (requis déclarés par un
+ commentaire requires:, sinon superclasses et classes étendues qu'elle ne définit pas). On
+ l'instancie par un lien (UnitLinker) : requis déclarés vérifiés d'abord (tous les absents dans une
+ seule LinkError), classes et méthodes compilées, tout ou rien (rétablissement à la première erreur).
+
+   u := Unit named: 'geo' source: 'Object subclass: Pt [ … ]  Integer extend [ … ]'.
+   u dryLink              à blanc : #() si le lien passerait, sinon les problèmes (rien n'est lié)
+   inst := u link.        dans l'hôte (instanciation canonique : classes globales) ; UnitInstance
+   inst reload: u2.       nouveau lien depuis l'instance : formes changées sur place, instances migrées
+   inst unlink.           retrait : extensions rétablies, classes retirées des globales
+
+ Spécialisations : VatModule (unité d'un vat) et ModuleLinker (lien dans un vat léger : table de
+ symboles et vue du vat, classes privées, valeurs initiales dans un tour du vat), 88-vatmodule.st ;
+ KernelUnit (un fichier du noyau, requis vérifiés par tests/sunit/kernelunits.st)."
+Object subclass: Unit [
+  | name source items |
+  Unit class >> named: aString source: aSource [ ^self new setName: aString source: aSource ]
+  setName: aString source: aSource [ name := aString. source := aSource ]
+  name [ ^name ]
+  source [ ^source ]
+  "éléments analysés (#(#class genre super nom ivars cvars méthodes catégorie), genre 0 définition,
+   1 extend, 2 extend côté classe) ; LinkError pour une erreur de syntaxe ou un Eval"
+  items [
+    | r |
+    items isNil ifFalse: [^items].
+    r := ModelEnvironment primParse: source.
+    (r size = 3 and: [(r at: 1) == #error]) ifTrue: [
+      ^LinkError new line: (r at: 2); signal: 'module ' , name , ': ' , (r at: 3)].
+    r do: [:it |
+      ((it at: 1) == #class and: [(it at: 2) between: 0 and: 2]) ifFalse: [
+        ^LinkError new line: 0; signal: 'module ' , name , ': only class definitions and extensions (no Eval)']].
+    ^items := r
+  ]
+  isClassItem: it [ ^(it at: 1) == #class ]
+  classItems [ ^self items select: [:it | (self isClassItem: it) and: [(it at: 2) = 0]] ]
+  extensionItems [ ^self items select: [:it | (self isClassItem: it) and: [(it at: 2) ~= 0]] ]
+  "noms (String) des classes définies par l'unité"
+  provides [ ^(self classItems collect: [:it | (it at: 4) asString]) asArray ]
+  "requis déclarés (Strings triées), nil si le texte n'a pas de commentaire requires:"
+  declaredRequires [
+    | key i j s |
+    key := '"requires:'.
+    s := self source.
+    i := self lastIndexOf: key.
+    i = 0 ifTrue: [^nil].
+    j := i + key size.
+    [j <= s size and: [(s at: j) ~= $"]] whileTrue: [j := j + 1].
+    ^(s copyFrom: i + key size to: j - 1) substrings asSortedCollection asArray
+  ]
+  lastIndexOf: aString [
+    | i s |
+    s := self source.
+    i := s size - aString size + 1.
+    [i >= 1] whileTrue: [
+      (s at: i) = $" ifTrue: [((s copyFrom: i to: i + aString size - 1) = aString) ifTrue: [^i]].
+      i := i - 1].
+    ^0
+  ]
+  "superclasses et classes étendues que l'unité ne définit pas (Strings triées)"
+  structuralRequires [
+    | own names |
+    own := self provides asSet.
+    names := Set new.
+    self items do: [:it | (self isClassItem: it) ifTrue: [
+      (it at: 2) = 0
+        ifTrue: [(it at: 3) isNil ifFalse: [names add: (it at: 3) asString]]
+        ifFalse: [names add: (it at: 4) asString]]].
+    ^(names reject: [:n | own includes: n]) asSortedCollection asArray
+  ]
+  requires [ ^self declaredRequires ifNil: [self structuralRequires] ]
+  "lien dans l'hôte (canonique) ; UnitInstance, ou LinkError / CompileError"
+  link [ ^(UnitLinker unit: self previous: nil) link ]
+  "à blanc : #() si le lien passerait, sinon les messages des problèmes"
+  dryLink [ ^(UnitLinker unit: self previous: nil) dryRun ]
+  printOn: aStream [ aStream nextPutAll: 'a Unit ('; nextPutAll: name; nextPut: $) ]
+]
+
+"une unité liée : ses classes par nom (Associations nom -> classe) et ses extensions
+ (#(comportement sélecteur méthode-d'avant)) ; domain : nil pour l'hôte"
+Object subclass: UnitInstance [
+  | unit domain classes extensions |
+  UnitInstance class >> unit: aUnit domain: aDomain classes: anArray extensions: exts [
+    ^self new setUnit: aUnit domain: aDomain classes: anArray extensions: exts
+  ]
+  setUnit: aUnit domain: aDomain classes: anArray extensions: exts [
+    unit := aUnit. domain := aDomain. classes := anArray. extensions := exts
+  ]
+  unit [ ^unit ]
+  domain [ ^domain ]
+  isCanonical [ ^true ]
+  classNames [ ^classes collect: [:a | a key] ]
+  classNamed: aName [
+    | n |
+    n := Symbol globalNamed: aName.
+    ^(classes detect: [:a | a key == n] ifNone: [^nil]) value
+  ]
+  classes [ ^classes collect: [:a | a value] ]
+  includesClass: aClass [ ^classes anySatisfy: [:a | a value == aClass or: [a value class == aClass]] ]
+  extensions [ ^extensions ]
+  extensionNames [
+    ^extensions collect: [:e | (e at: 1) name , '>>' , (e at: 2) asString]
+  ]
+  "extension (comportement, sélecteur) : la méthode d'avant l'unité, ou nil"
+  extensionBefore: aBehavior selector: aSymbol [
+    extensions do: [:e | ((e at: 1) == aBehavior and: [(e at: 2) == aSymbol]) ifTrue: [^e]].
+    ^nil
+  ]
+  "nouveau lien depuis cette instance ; rend l'instance (la même), ou signale LinkError"
+  reload: aUnit [ ^(UnitLinker unit: aUnit previous: self) link ]
+  "retire les extensions (la méthode d'avant revient)"
+  removeExtensions [
+    | mirror |
+    mirror := UnitLinker mirror.
+    extensions reverseDo: [:e | UnitLinker restore: e mirror: mirror].
+    extensions := #()
+  ]
+  "retrait : extensions rétablies ; canonique, classes retirées des globales (leurs instances
+   gardent leur classe)"
+  unlink [
+    | mirror g |
+    self removeExtensions.
+    self isCanonical ifTrue: [
+      mirror := UnitLinker mirror.
+      g := UnitLinker globals.
+      classes do: [:a |
+        (g at: a key ifAbsent: [nil]) == a value ifTrue: [g primRemoveKey: a key asString mirror: mirror]]].
+    classes := #()
+  ]
+  updateUnit: aUnit classes: anArray extensions: exts [
+    unit := aUnit. classes := anArray. extensions := exts
+  ]
+  printOn: aStream [ aStream nextPutAll: 'a UnitInstance ('; nextPutAll: unit name; nextPut: $) ]
+]
+
+"le lien d'une unité (canonique : dans l'hôte, classes globales) ; une instance par lien. Les
+ sous-classes (ModuleLinker) redéfinissent les points d'accroche : bindings, outside:, isBound:,
+ checkFree:, notePrivate:, noteBinding:, primCompile:in:, selectorFor:, ownsClass:,
+ isSharedSelector:, compileInit:, outsideOf:, registerAdded, runInit:, publish, removeAdded,
+ forgetAdded, newInstanceClasses:extensions:"
+Object subclass: UnitLinker [
+  | unit domain previous mirror classes inits exts added dry keep binds bindArray |
+  UnitLinker class >> unit: aUnit previous: anInstance [ ^self new setUnit: aUnit domain: nil previous: anInstance ]
+  "remet la méthode d'avant une extension (ou retire le sélecteur)"
+  UnitLinker class >> restore: e mirror: aMirror [
+    (e at: 3) isNil
+      ifTrue: [(e at: 1) primRemoveSelector: (e at: 2) mirror: aMirror]
+      ifFalse: [(e at: 1) primInstall: (e at: 3) selector: (e at: 2) mirror: aMirror]
+  ]
+  "les deux services du lieur canonique, nommés ici seulement : les globales de l'hôte et le miroir
+   de structure"
+  UnitLinker class >> globals [ ^Smalltalk ]
+  UnitLinker class >> mirror [ ^StructureMirror system ]
+  globals [ ^UnitLinker globals ]
+  setUnit: aUnit domain: aDomain previous: anInstance [
+    unit := aUnit. domain := aDomain. previous := anInstance.
+    mirror := UnitLinker mirror
+  ]
+  isCanonical [ ^true ]
+  fail: aString [ ^LinkError new line: 0; signal: 'link error: ' , aString ]
+
+  "--- lien"
+  link [
+    unit items.
+    self checkRequires.
+    previous isNil ifFalse: [
+      [self build: true] ensure: [self forgetAdded].
+      self reshape].
+    exts := OrderedCollection new.
+    [self build: false. self initialize. self publish]
+      ifCurtailed: [self rollback].
+    ^self finish
+  ]
+  "à blanc : tout compilé dans des classes de brouillon, rien n'est lié ; #() ou les problèmes"
+  dryRun [
+    ^[unit items. self checkRequires. [self build: true] ensure: [self forgetAdded]. #()]
+      on: Error do: [:e | e return: {e messageText}]
+  ]
+  "requis déclarés par l'unité : tous présents, sinon une seule LinkError qui les énumère"
+  checkRequires [
+    | missing |
+    missing := (unit declaredRequires ifNil: [#()]) reject: [:n | self isBound: (Symbol globalNamed: n)].
+    missing isEmpty ifTrue: [^self].
+    ^self fail: 'missing requires: ' , (missing inject: '' into: [:acc :n | acc isEmpty ifTrue: [n] ifFalse: [acc , ' ' , n]])
+  ]
+  "les classes, leurs méthodes et les extensions ; à blanc (dry) : dans des classes de brouillon
+   jamais liées, extensions comprises (rechargement : tout vérifié avant de changer une forme)"
+  build: isDry [
+    dry := isDry.
+    classes := OrderedCollection new. inits := OrderedCollection new. added := OrderedCollection new.
+    keep := IdentityDictionary new.
+    binds := self bindings.
+    unit classItems do: [:it | self defineClass: it].
+    bindArray := binds isNil ifTrue: [nil] ifFalse: [binds asArray].
+    unit classItems with: classes asArray do: [:it :a |
+      (it at: 7) do: [:md | self compileMethod: md of: it in: a value name: a key]].
+    unit extensionItems do: [:it | self extend: it].
+    inits := inits collect: [:i | i , {self compileInit: i}].
+    dry ifFalse: [self dropStaleMethods]
+  ]
+  defineClass: it [
+    | n old sup c cvars |
+    n := Symbol globalNamed: (it at: 4).
+    (classes anySatisfy: [:a | a key == n]) ifTrue: [^self fail: n , ' is defined twice in the module'].
+    old := previous isNil ifTrue: [nil] ifFalse: [previous classNamed: n].
+    old isNil ifTrue: [self checkFree: n].
+    sup := (it at: 3) isNil ifTrue: [nil] ifFalse: [self resolve: (it at: 3)].
+    (sup isKindOf: Behavior) ifFalse: [^self fail: 'superclass of ' , n , ' is not a class of the view'].
+    (old notNil and: [dry not])
+      ifTrue: [c := old]
+      ifFalse: [
+        c := sup primPrivateSubclass: n mirror: mirror.
+        (it at: 5) isEmpty ifFalse: [
+          c primAddInstVarNames: ((it at: 5) inject: '' into: [:acc :v | acc , v , ' ']) mirror: mirror].
+        old isNil ifTrue: [self notePrivate: c]].
+    "variables de classe : une variable qui existait garde son Association (donc sa valeur)"
+    cvars := (it at: 6) collect: [:p | | key a |
+      key := Symbol globalNamed: (p at: 1).
+      a := (old isNil or: [dry]) ifTrue: [nil] ifFalse: [self classVar: key of: old].
+      a isNil ifTrue: [
+        a := Association key: key value: nil.
+        (p at: 2) isNil ifFalse: [inits add: {c. a. p at: 2}]].
+      a].
+    (cvars notEmpty or: [old notNil and: [dry not]]) ifTrue: [c primClassVariables: cvars asArray mirror: mirror].
+    classes add: n -> c.
+    old isNil ifTrue: [self noteBinding: n class: c]
+  ]
+  classVar: aSymbol of: aClass [
+    | a |
+    a := aClass instVarAt: 8.
+    a isNil ifTrue: [^nil].
+    ^a detect: [:x | x key == aSymbol] ifNone: [nil]
+  ]
+  "la classe nommée : celles de l'unité d'abord, puis le domaine (canonique : les globales)"
+  resolve: aName [
+    | n |
+    n := Symbol globalNamed: aName.
+    classes do: [:a | a key == n ifTrue: [^a value]].
+    ^self outside: n
+  ]
+  compile: aSource in: aBehavior label: aString [
+    | r |
+    r := self primCompile: aSource in: aBehavior.
+    (r isKindOf: CompiledMethod) ifTrue: [(keep at: aBehavior ifAbsentPut: [IdentitySet new]) add: r selector. ^r].
+    ^((r at: 2) startsWith: 'link error: ')
+      ifTrue: [LinkError new line: (r at: 1); signal: aString , ': ' , (r at: 2)]
+      ifFalse: [CompileError new line: (r at: 1); signal: aString , ': ' , (r at: 2)]
+  ]
+  compileMethod: md of: it in: aClass name: n [
+    | b |
+    b := ((md at: 1) or: [(it at: 2) = 2]) ifTrue: [aClass class] ifFalse: [aClass].
+    ^self compile: (md at: 3) in: b label: n , (b isMeta ifTrue: [' class>>'] ifFalse: ['>>']) , (md at: 2)
+  ]
+  extend: it [
+    | n target own |
+    n := Symbol globalNamed: (it at: 4).
+    target := self resolve: (it at: 4).
+    (target isKindOf: Behavior) ifFalse: [^self fail: n , ' (extend) is not a class of the view'].
+    own := classes anySatisfy: [:a | a value == target].
+    (it at: 7) do: [:md | | b label |
+      b := ((md at: 1) or: [(it at: 2) = 2]) ifTrue: [target class] ifFalse: [target].
+      label := n , (b isMeta ifTrue: [' class>>'] ifFalse: ['>>']) , (md at: 2).
+      (own or: [self ownsClass: target]) ifFalse: [
+        (self isSharedSelector: (md at: 2)) ifTrue: [
+          ^self fail: label , ': a shared class is only extended under a private selector']].
+      own
+        ifTrue: [self compile: (md at: 3) in: b label: label]
+        ifFalse: [dry ifTrue: [self dryExtend: md in: b label: label] ifFalse: [self install: md in: b label: label]]]
+  ]
+  "compilée à blanc dans une sous-classe de brouillon de la cible (si elle en admet une)"
+  dryExtend: md in: aBehavior label: aString [
+    | base s |
+    base := aBehavior isMeta ifTrue: [aBehavior soleInstance] ifFalse: [aBehavior].
+    s := [base primPrivateSubclass: #ModuleScratch mirror: mirror] on: Error do: [:e | e return: nil].
+    s isNil ifTrue: [^self].
+    self compile: (md at: 3) in: (aBehavior isMeta ifTrue: [s class] ifFalse: [s]) label: aString
+  ]
+  install: md in: aBehavior label: aString [
+    | sel before entry r |
+    sel := self selectorFor: (md at: 2).
+    before := aBehavior ownMethodAt: sel.
+    entry := previous isNil ifTrue: [nil] ifFalse: [previous extensionBefore: aBehavior selector: sel].
+    r := self compile: (md at: 3) in: aBehavior label: aString.
+    "#(comportement sélecteur méthode-d'avant-l'unité méthode-d'avant-ce-lien)"
+    exts add: {aBehavior. r selector. entry isNil ifTrue: [before] ifFalse: [entry at: 3]. before}
+  ]
+  "classes rechargées : méthodes que l'unité n'a plus retirées (le test de classe vrai reste)"
+  dropStaleMethods [
+    previous isNil ifTrue: [^self].
+    classes do: [:a |
+      (previous classNamed: a key) isNil ifFalse: [
+        {a value. a value class} do: [:b | | k |
+          k := keep at: b ifAbsent: [IdentitySet new].
+          b selectors asArray do: [:sel |
+            ((k includes: sel) or: [b isMeta and: [sel == #isPrivateToVat]]) ifFalse: [
+              (exts anySatisfy: [:e | (e at: 1) == b and: [(e at: 2) == sel]]) ifFalse: [
+                b primRemoveSelector: sel mirror: mirror]]]]]]
+  ]
+  "rechargement : forme des classes existantes changée sur place (même identité)"
+  reshape [
+    | names specs changed outside inUnit |
+    names := IdentityDictionary new.
+    specs := OrderedCollection new.
+    changed := IdentitySet new.
+    unit classItems do: [:it | | old sup all |
+      old := previous classNamed: (it at: 4).
+      old isNil ifFalse: [
+        sup := previous classNamed: (it at: 3).
+        sup isNil ifTrue: [
+          (unit classItems anySatisfy: [:x | (x at: 4) = (it at: 3)]) ifTrue: [
+            ^self fail: (it at: 4) , ': new superclass ' , (it at: 3) , ' is new in the module (reload it in two steps)'].
+          sup := self outsideOf: (it at: 3)].
+        all := (names at: sup ifAbsent: [self namesOf: sup]) , ((it at: 5) collect: [:v | v asString]) asArray.
+        names at: old put: all.
+        (sup ~~ old superclass or: [all ~= (self namesOf: old)]) ifTrue: [ | oldAll |
+          oldAll := self namesOf: old.
+          changed add: old.
+          specs add: {old.
+            all collect: [:v | v asSymbol].
+            all collect: [:v | (oldAll indexOf: v) - 1].
+            sup ~~ old superclass ifTrue: [sup] ifFalse: [nil]}]]].
+    specs isEmpty ifTrue: [^self].
+    inUnit := IdentitySet new.
+    unit classItems do: [:it | (previous classNamed: (it at: 4)) ifNotNil: [:c | inUnit add: c]].
+    outside := (Metaclass allInstances collect: [:m | m soleInstance]) select: [:k |
+      (changed includes: k superclass) and: [(inUnit includes: k) not]].
+    outside isEmpty ifFalse: [
+      ^self fail: outside first superclass printString , ' has a subclass outside the module (' , outside first name , ')'].
+    [Smalltalk withoutInterrupts: [Behavior primReshape: specs asArray mirror: mirror]]
+      on: Error do: [:e | ^self fail: 'reload refused (a running method depends on the old shape)']
+  ]
+  namesOf: aClass [ ^(aClass allInstVarNames collect: [:v | v asString]) asArray ]
+  "valeurs initiales des nouvelles variables de classe"
+  initialize [
+    self registerAdded.
+    inits do: [:i | | m |
+      m := i at: 4.
+      self runInit: [(i at: 2) value: (m valueWithReceiver: (i at: 1)). nil] name: (i at: 2) key]
+  ]
+  rollback [
+    exts isNil ifFalse: [exts reverseDo: [:e | UnitLinker restore: {e at: 1. e at: 2. e at: 4} mirror: mirror]].
+    self removeAdded
+  ]
+  "l'instance (rechargement : la même, mise à jour) ; extensions que l'unité n'a plus retirées"
+  finish [
+    | newExts all |
+    newExts := (exts collect: [:e | {e at: 1. e at: 2. e at: 3}]) asArray.
+    previous isNil ifTrue: [^self newInstanceClasses: classes asArray extensions: newExts].
+    previous extensions do: [:e |
+      (newExts anySatisfy: [:x | (x at: 1) == (e at: 1) and: [(x at: 2) == (e at: 2)]])
+        ifFalse: [UnitLinker restore: e mirror: mirror]].
+    all := classes asOrderedCollection.
+    previous classNames do: [:n | (all anySatisfy: [:a | a key == n]) ifFalse: [all add: n -> (previous classNamed: n)]].
+    previous updateUnit: unit classes: all asArray extensions: newExts.
+    ^previous
+  ]
+
+  "--- points d'accroche (canonique : dans l'hôte)"
+  bindings [ ^nil ]
+  outside: n [ ^self globals at: n ifAbsent: [nil] ]
+  isBound: n [ ^self globals includesKey: n ]
+  checkFree: n [
+    (self globals includesKey: n) ifTrue: [^self fail: n , ' is already a global'].
+    added add: n
+  ]
+  notePrivate: aClass [ ]
+  noteBinding: n class: aClass [ ]
+  primCompile: aSource in: aBehavior [ ^aBehavior primCompile: aSource mirror: mirror ]
+  selectorFor: aString [ ^Symbol globalNamed: aString ]
+  ownsClass: aClass [ ^true ]
+  isSharedSelector: aString [ ^false ]
+  compileInit: i [ ^Compiler compile: (i at: 3) for: (i at: 1) ]
+  outsideOf: aName [ ^self globals at: (Symbol globalNamed: aName) ifAbsent: [nil] ]
+  "les classes deviennent globales (leur code les nomme)"
+  registerAdded [ added do: [:n | self globals at: n put: (self resolve: n)] ]
+  runInit: aBlock name: aKey [
+    [aBlock value] on: Error do: [:e | ^self fail: 'initial value of ' , aKey , ': ' , e messageText]
+  ]
+  publish [ ]
+  removeAdded [
+    added isNil ifTrue: [^self].
+    added do: [:n | (self globals includesKey: n) ifTrue: [self globals primRemoveKey: n asString mirror: mirror]]
+  ]
+  "à blanc : les globales nil créées par la compilation des nouveaux noms sont retirées"
+  forgetAdded [
+    added do: [:n | ((self globals includesKey: n) and: [(self globals at: n) isNil]) ifTrue: [
+      self globals primRemoveKey: n asString mirror: mirror]]
+  ]
+  newInstanceClasses: anArray extensions: exts [
+    ^UnitInstance unit: unit domain: domain classes: anArray extensions: exts
+  ]
+]
+
+Unit subclass: KernelUnit [
+  | problems |
   KernelUnit class >> named: aString [ ^self new setName: aString ]
   "les unités du noyau, dans l'ordre de chargement"
   KernelUnit class >> all [ ^World kernelFileNames asArray collect: [:f | self named: f] ]
   "chaque unité à son tour (une seule à la fois en mémoire : textes et éléments sont gros)"
   KernelUnit class >> allDo: aBlock [ World kernelFileNames do: [:f | aBlock value: (self named: f)] ]
   setName: aString [ name := aString ]
-  name [ ^name ]
   "le texte, lu au premier besoin (les 143 textes ensemble pèsent plusieurs Mo)"
   source [ ^source ifNil: [source := World kernelSource: name] ]
   "éléments de premier niveau (ModelEnvironment primParse:, sans rien exécuter)"
@@ -26,29 +419,6 @@ Object subclass: KernelUnit [
   "textes qui n'ont pas pu être compilés pendant le calcul des noms libres"
   problems [ ^problems isNil ifTrue: [#()] ifFalse: [problems asArray] ]
   isClassItem: it [ ^(it at: 1) ~~ #eval and: [(it at: 1) ~~ #doit] ]
-  "noms (String) des classes définies par l'unité"
-  provides [
-    ^(self items select: [:it | (self isClassItem: it) and: [(it at: 2) = 0]]) collect: [:it | (it at: 4) asString]
-  ]
-  "requis déclarés (Strings triées), nil si le fichier n'a pas de commentaire requires:"
-  declaredRequires [
-    | key i j |
-    key := '"requires:'.
-    self source.
-    i := self lastIndexOf: key.
-    i = 0 ifTrue: [^nil].
-    j := i + key size.
-    [j <= source size and: [(source at: j) ~= $"]] whileTrue: [j := j + 1].
-    ^(source copyFrom: i + key size to: j - 1) substrings asSortedCollection asArray
-  ]
-  lastIndexOf: aString [
-    | i |
-    i := source size - aString size + 1.
-    [i >= 1] whileTrue: [
-      (source at: i) = $" ifTrue: [((source copyFrom: i to: i + aString size - 1) = aString) ifTrue: [^i]].
-      i := i - 1].
-    ^0
-  ]
   "noms libres (Strings triées)"
   freeNames [
     | names own |
@@ -168,5 +538,6 @@ Object subclass: ClassRegistry [
 ]
 
 "unité du noyau : noms libres déclarés (82-units.st, vérifié par tests/sunit/kernelunits.st)"
-"requires: Array Association Character CompiledMethod ModelEnvironment Object OrderedCollection Set Smalltalk
-  StCompiler String SystemOrganizer UndefinedObject World WriteStream"
+"requires: Array Association Behavior Character CompileError CompiledMethod Compiler Error IdentityDictionary
+  IdentitySet LinkError Metaclass ModelEnvironment Object OrderedCollection Set Smalltalk StCompiler String
+  StructureMirror Symbol SystemOrganizer UndefinedObject World WriteStream"

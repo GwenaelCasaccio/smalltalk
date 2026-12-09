@@ -1,0 +1,27 @@
+--- description
+('UtPoint' 'UtPoint3' )
+('Integer' 'Object' )
+nil
+--- à blanc
+()
+(false false )
+('Object' 'UtAbsent1' 'UtAbsent2' )
+('line 0: link error: missing requires: UtAbsent1 UtAbsent2' )
+LinkError : line 0: link error: missing requires: UtAbsent1 UtAbsent2
+false
+1
+LinkError : line 0: module eval: only class definitions and extensions (no Eval)
+--- lien
+a UnitInstance (geo)
+(#UtPoint #UtPoint3 )
+('Integer>>utDouble' )
+(7 42 true )
+LinkError : line 0: link error: UtPoint is already a global
+--- rechargement : une variable de plus, une méthode retirée, une extension changée
+(true 7 nil false 420 )
+--- un rechargement qui échoue ne change rien
+LinkError : line 1: module geo: expression expected
+(7 420 true )
+--- retrait
+(false false false 7 )
+()

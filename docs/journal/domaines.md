@@ -205,3 +205,16 @@ Guide : ébauche de [`docs/domaines.md`](../domaines.md).
 - **Limite d'une facette** (montrée par le test) : un bloc passé à l'objet le reçoit tel quel ; c'est ce qui la distingue d'une membrane.
 - **Tests.** `tests/stl/89-edge.st` : facette (passage tel quel, `self` rendu, bloc, `==`, table par identité, erreur en texte, sélecteur refusé, vérification des arguments, révocation), membrane par la même classe, genres des références de vats. Suite entière ; tests touchés sous `STL_COMPILER=smalltalk`, `ST_GC_VERIFY=1 ST_GC_YOUNG=65536`, `ST_JIT_THRESHOLD=1`.
 
+## Étape 2 : unité et lieur génériques (faite le 2026-12-09)
+
+- **`Unit`** (`82-units.st`) : description `named:source:`, `items` (analyse sans exécution, `LinkError` pour un `Eval` ou une erreur de syntaxe), `classItems`, `extensionItems`, `provides`, `declaredRequires` (commentaire `"requires: …"`), `structuralRequires` (superclasses et classes étendues non définies), `requires`, `link` (dans l'hôte), `dryLink`.
+  - `KernelUnit` en devient une sous-classe (son analyse accepte les `Eval` du noyau) ; `VatModule` aussi (sans rien de plus).
+- **`UnitLinker`** : le lien de `ModuleLinker` sorti du vat, tel quel (à blanc dans des classes de brouillon, tout ou rien, rétablissement, rechargement depuis l'instance précédente avec changement de forme sur place et migration, méthodes périmées retirées). Ajouts :
+  - **requis déclarés vérifiés d'abord** : tous les absents dans une seule `LinkError` (« missing requires: A B ») ;
+  - **`dryRun`** : `#()` si le lien passerait, sinon les messages ;
+  - **points d'accroche** (bindings, `outside:`, `isBound:`, `checkFree:`, `notePrivate:`, `noteBinding:class:`, `primCompile:in:`, `selectorFor:`, `ownsClass:`, `isSharedSelector:`, `compileInit:`, `outsideOf:`, `registerAdded`, `runInit:name:`, `publish`, `removeAdded`, `forgetAdded`, `newInstanceClasses:extensions:`) ; leur version par défaut est le lien canonique dans l'hôte.
+  - Les deux services du lieur canonique (`Smalltalk`, `StructureMirror system`) ne sont nommés qu'en un endroit (`UnitLinker globals`, `mirror`) : le cliquet `#serviceMethods` de l'inventaire ne monte pas.
+- **`UnitInstance`** : classes et extensions d'une unité liée, `reload:`, `removeExtensions`, **`unlink`** (extensions rétablies, classes canoniques retirées des globales ; leurs instances gardent leur classe).
+- **`ModuleLinker`** devient `UnitLinker subclass:` qui ne redéfinit que les points d'accroche (table de symboles et vue du vat, classes privées, valeurs initiales dans un tour) ; `ModuleInstance` devient `UnitInstance subclass:` (`module` et `vat` = `unit` et `domain`). Rien ne change pour les vats : `88-vatmodule`, `88-vatreload`, `88-vatpublish`, `88-vatextensions` inchangés.
+- **Tests.** `tests/stl/82-unit.st` : description, à blanc sans effet, requis manquants énumérés, erreur de syntaxe et `Eval` refusés, lien, double lien refusé, rechargement (variable ajoutée et instance migrée, méthode retirée, extension changée), rechargement qui échoue sans effet, retrait. Suite entière ; tests touchés sous `STL_COMPILER=smalltalk` et `ST_GC_VERIFY=1 ST_GC_YOUNG=65536`.
+

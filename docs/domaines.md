@@ -56,7 +56,20 @@ Remplacer une unité, c'est refaire le lien depuis l'instance précédente et mi
 
 *Déjà là* : chaque fichier du noyau déclare ses noms libres (`"requires: …"`, `KernelUnit`) ; les
 modules d'un vat (`VatModule`, `ModuleLinker`) se lient tout ou rien et se rechargent.
-*À venir (étape 2)* : `Unit`, `UnitLinker` indépendants du vat.
+Le lien se fait aussi sans vat, dans l'hôte :
+
+```smalltalk
+u := Unit named: 'geo' source: 'Object subclass: Pt [ … ]  Integer extend [ … ]
+"requires: Object Integer"'.
+u provides.  u requires.         "ce qu'elle définit ; requis déclarés, sinon superclasses et classes étendues"
+u dryLink.                       "#() si le lien passerait, sinon les problèmes ; rien n'est lié"
+inst := u link.                  "UnitInstance ; LinkError énumère tous les requis absents"
+inst reload: u2.                 "même identité des classes, instances migrées, méthodes retirées"
+inst unlink.                     "extensions rétablies, classes retirées des globales"
+```
+
+Un module de vat (`VatModule`, `aVat instantiate:`) est une unité liée par `ModuleLinker`, la
+même mécanique avec la table de symboles et la vue du vat.
 
 ## Bords
 
