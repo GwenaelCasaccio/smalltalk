@@ -99,6 +99,11 @@ UnitLinker subclass: ModuleLinker [
     ^nil
   ]
   registerAdded [ syms isNil ifTrue: [super registerAdded] ]
+  "code compilé pour un vat léger : aucun genre de primitive ne lui est jamais accordé (un grant:
+   ne lui donne rien) ; qu'on lui donne un objet de sa vue à la place"
+  grants: aKind [ ^syms isNil and: [super grants: aKind] ]
+  "un module d'un vat léger s'instancie depuis l'hôte (instantiate:) : le lien n'exerce rien de plus"
+  linkKinds [ ^syms isNil ifTrue: [super linkKinds] ifFalse: [#()] ]
   "vat léger : dans un de ses tours"
   runInit: aBlock name: aKey [
     syms isNil ifTrue: [^super runInit: aBlock name: aKey].
@@ -109,7 +114,7 @@ UnitLinker subclass: ModuleLinker [
   removeAdded [ syms isNil ifTrue: [super removeAdded] ]
   forgetAdded [ syms isNil ifTrue: [super forgetAdded] ]
   newInstanceClasses: anArray extensions: exts [
-    ^ModuleInstance module: unit vat: domain classes: anArray extensions: exts
+    ^(ModuleInstance module: unit vat: domain classes: anArray extensions: exts) grantedKinds: unit declaredCapabilities
   ]
 ]
 

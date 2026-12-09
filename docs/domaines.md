@@ -76,6 +76,16 @@ Plusieurs unités se lient ensemble, dans l'ordre de leurs dépendances, tout ou
 `Assembly` (exports, conflits, requis, ordre, cycle), est la même que celle des composites, dont
 les parties sont les emplacements et les éléments des sélecteurs.
 
+### Capacités requises
+
+Une unité déclare aussi les genres de primitives d'autorité que son code exerce, par un commentaire
+`capabilities:` à côté de `requires:` (par exemple `capabilities: system`). Le lien les vérifie
+avant tout le reste et énumère ceux qui manquent : dans l'hôte tout est accordé ; du code de l'hôte
+qui tourne dans un vat ne les a que sous un `grant:` qui les permet (avec `#compile` et `#globals`,
+que le lien exerce lui-même) ; un module d'un vat léger n'en a jamais : qu'on lui donne un objet de
+sa vue à la place. `u authority` dit ce qu'une unité peut atteindre (genres, services nommés) ;
+`inst capability` est une capacité atténuée à ses genres, révoquée par `unlink`.
+
 ## Bords
 
 | Bord | Transitif | Révocable | Mode |

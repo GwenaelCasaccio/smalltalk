@@ -1,0 +1,21 @@
+--- déclaration
+(#system )
+('Fs' )
+((#system ) ('Fs' ) )
+--- dans l hôte : accordé
+()
+(#system )
+(true false false true )
+(true false )
+nil
+--- genre inconnu
+LinkError : line 0: link error: unknown capability kinds: magie reseau
+false
+--- code de l hôte dans un vat : seulement sous un grant: qui le permet
+'line 0: link error: capabilities not granted: compile globals system'
+'true'
+#lie
+--- module d un vat léger : aucun genre, jamais
+LinkError : line 0: link error: capabilities not granted: output
+()
+()

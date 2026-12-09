@@ -239,3 +239,15 @@ Guide : ébauche de [`docs/domaines.md`](../domaines.md).
 - **Écart avec le plan.** Le plan prévoyait les étapes 3-5 des composites sur le lieur commun ; elles ont été faites dans la PR #24 avec leur propre montage. Ce qui est commun aux deux, la vérification fournit/requiert, est maintenant partagé ; le montage reste propre aux composites (classe aplatie, champs mis bout à bout), le lien propre aux unités.
 - **Tests.** `tests/stl/82-assembly.st` : conflit, choix, requis manquant, ordre, cycle ; trois unités données dans le désordre et liées dans l'ordre, retirées ; conflit, requis absent, échec au milieu sans effet. Suite entière ; tests touchés sous `STL_COMPILER=smalltalk` et `ST_GC_VERIFY=1 ST_GC_YOUNG=65536`.
 
+## Étape 4 : les requis sont des capacités (faite le 2026-12-09)
+
+- **Déclaration.** Une unité déclare les genres de primitives d'autorité que son code exerce par un commentaire `capabilities:` (comme `requires:`, par exemple `capabilities: system worlds`) : `Unit>>declaredCapabilities`. `requiredServices` (requis qui sont des services selon `BindingInventory serviceNames`) et `authority` (`{genres. services}`) disent ce qu'elle peut atteindre hors de ses objets.
+- **Vérification au lien, avant tout le reste** (même l'analyse du texte, qui peut être refusée sans capacité ; vu sous `STL_COMPILER=smalltalk`) : genre inconnu → `LinkError` ; genres refusés → une seule `LinkError` qui les énumère (`capabilities not granted: compile globals system`).
+  - Le lien canonique exerce lui-même `#compile` et `#globals` (`linkKinds`) : ils sont vérifiés avec les autres.
+  - Dans l'hôte tout est accordé ; dans un processus d'un vat (code de l'hôte placé dans un vat), seulement sous un `grant:` qui le permet (`Capability isGranted:`, la question de la prim 348).
+  - Module d'un vat léger : **aucun genre, jamais** (un `grant:` ne donne rien au code compilé pour un vat) ; la faute se voit au lien au lieu de la première primitive. Instancier depuis l'hôte n'exerce rien de plus (`linkKinds` vide).
+- **Manifeste.** `UnitInstance grantedKinds` (les genres déclarés) et `capability` : une capacité atténuée à exactement ces genres, prise sur celle de l'hôte, à donner au code de confiance qui exécute l'unité hors de l'hôte (`cap grant: […]`) ; révoquée par `unlink`.
+- **Pas fait ici.** Le retrait de `vat-deny`, `grant:` ambiant et de la liste scellée reste celui du plan « explicite » (étape 9, en partie) : le mécanisme d'exécution ne change pas, la vérification au lien s'y ajoute.
+- **Inventaire.** Le lieur nomme `Capability` en un seul endroit (`UnitLinker capabilities`) : le cliquet `#serviceMethods` ne monte pas.
+- **Tests.** `tests/stl/82-unitcaps.st` : déclaration, services, lien dans l'hôte et capacité atténuée puis révoquée, genre inconnu, code de l'hôte dans un vat sans `grant:` (refus énuméré) et sous `grant:` (lié), module d'un vat léger refusé. Suite entière ; tests touchés sous `STL_COMPILER=smalltalk` et `ST_GC_VERIFY=1 ST_GC_YOUNG=65536`.
+

@@ -129,9 +129,10 @@ Object subclass: Unit [
   "noms (String) des classes définies par l'unité"
   provides [ ^(self classItems collect: [:it | (it at: 4) asString]) asArray ]
   "requis déclarés (Strings triées), nil si le texte n'a pas de commentaire requires:"
-  declaredRequires [
-    | key i j s |
-    key := '"requires:'.
+  declaredRequires [ ^self declared: '"requires:' ]
+  "mots (Strings triées) du dernier commentaire qui commence par key, nil s'il n'y en a pas"
+  declared: key [
+    | i j s |
     s := self source.
     i := self lastIndexOf: key.
     i = 0 ifTrue: [^nil].
@@ -139,6 +140,14 @@ Object subclass: Unit [
     [j <= s size and: [(s at: j) ~= $"]] whileTrue: [j := j + 1].
     ^(s copyFrom: i + key size to: j - 1) substrings asSortedCollection asArray
   ]
+  "requis de capacité (étape 4) : genres de primitives d'autorité (Capability kindNames) que le code
+   de l'unité exerce, déclarés par un commentaire qui commence par capabilities: (comme requires:,
+   par exemple capabilities: system worlds) ; #() sinon"
+  declaredCapabilities [ ^((self declared: '"capabilities:') ifNil: [#()]) collect: [:k | k asSymbol] ]
+  "requis qui sont des services (BindingInventory) : ce qui donne de l'autorité au code de l'unité"
+  requiredServices [ ^(self requires select: [:n | (BindingInventory serviceNames includes: n)]) asArray ]
+  "ce que l'unité peut atteindre hors de ses objets : genres de capacité et services nommés"
+  authority [ ^{self declaredCapabilities. self requiredServices} ]
   lastIndexOf: aString [
     | i s |
     s := self source.
@@ -193,7 +202,7 @@ Object subclass: Unit [
 "une unité liée : ses classes par nom (Associations nom -> classe) et ses extensions
  (#(comportement sélecteur méthode-d'avant)) ; domain : nil pour l'hôte"
 Object subclass: UnitInstance [
-  | unit domain classes extensions |
+  | unit domain classes extensions kinds capability |
   UnitInstance class >> unit: aUnit domain: aDomain classes: anArray extensions: exts [
     ^self new setUnit: aUnit domain: aDomain classes: anArray extensions: exts
   ]
@@ -203,6 +212,20 @@ Object subclass: UnitInstance [
   unit [ ^unit ]
   domain [ ^domain ]
   isCanonical [ ^true ]
+  grantedKinds: anArray [ kinds := anArray ]
+  "genres de capacité accordés au lien (le manifeste de l'unité)"
+  grantedKinds [ ^kinds ifNil: [#()] ]
+  "une capacité qui ne permet que ces genres (prise sur la capacité de celui qui la demande : la
+   racine dans l'hôte), à donner au code de confiance qui exécute l'unité hors de l'hôte
+   (cap grant: [ … ]) ; nil si l'unité n'en déclare pas. Révoquée par unlink"
+  capability [
+    | base |
+    capability isNil ifFalse: [^capability].
+    self grantedKinds isEmpty ifTrue: [^nil].
+    base := UnitLinker capabilities system.
+    base isNil ifTrue: [^nil].
+    ^capability := base attenuateTo: self grantedKinds
+  ]
   classNames [ ^classes collect: [:a | a key] ]
   classNamed: aName [
     | n |
@@ -233,6 +256,7 @@ Object subclass: UnitInstance [
    gardent leur classe)"
   unlink [
     | mirror g |
+    capability isNil ifFalse: [capability revoke. capability := nil].
     self removeExtensions.
     self isCanonical ifTrue: [
       mirror := UnitLinker mirror.
@@ -265,6 +289,7 @@ Object subclass: UnitLinker [
    de structure"
   UnitLinker class >> globals [ ^Smalltalk ]
   UnitLinker class >> mirror [ ^StructureMirror system ]
+  UnitLinker class >> capabilities [ ^Capability ]
   globals [ ^UnitLinker globals ]
   setUnit: aUnit domain: aDomain previous: anInstance [
     unit := aUnit. domain := aDomain. previous := anInstance.
@@ -275,6 +300,8 @@ Object subclass: UnitLinker [
 
   "--- lien"
   link [
+    "capacités d'abord : sans elles, même l'analyse du texte peut être refusée"
+    self checkCapabilities.
     unit items.
     self checkRequires.
     previous isNil ifFalse: [
@@ -287,7 +314,7 @@ Object subclass: UnitLinker [
   ]
   "à blanc : tout compilé dans des classes de brouillon, rien n'est lié ; #() ou les problèmes"
   dryRun [
-    ^[unit items. self checkRequires. [self build: true] ensure: [self forgetAdded]. #()]
+    ^[self checkCapabilities. unit items. self checkRequires. [self build: true] ensure: [self forgetAdded]. #()]
       on: Error do: [:e | e return: {e messageText}]
   ]
   "requis déclarés par l'unité : tous présents, sinon une seule LinkError qui les énumère"
@@ -297,6 +324,17 @@ Object subclass: UnitLinker [
     missing isEmpty ifTrue: [^self].
     ^self fail: 'missing requires: ' , (missing inject: '' into: [:acc :n | acc isEmpty ifTrue: [n] ifFalse: [acc , ' ' , n]])
   ]
+  "requis de capacité : genres connus, tous accordés dans ce domaine ; sinon une seule LinkError
+   qui énumère les refusés"
+  checkCapabilities [
+    | caps unknown refused |
+    caps := unit declaredCapabilities.
+    unknown := caps reject: [:k | UnitLinker capabilities kindNames includes: k].
+    unknown isEmpty ifFalse: [^self fail: 'unknown capability kinds: ' , (self joined: unknown)].
+    refused := (self linkKinds , (caps reject: [:k | self linkKinds includes: k])) reject: [:k | self grants: k].
+    refused isEmpty ifFalse: [^self fail: 'capabilities not granted: ' , (self joined: refused)]
+  ]
+  joined: aCollection [ ^aCollection inject: '' into: [:acc :k | acc isEmpty ifTrue: [k asString] ifFalse: [acc , ' ' , k]] ]
   "les classes, leurs méthodes et les extensions ; à blanc (dry) : dans des classes de brouillon
    jamais liées, extensions comprises (rechargement : tout vérifié avant de changer une forme)"
   build: isDry [
@@ -470,6 +508,11 @@ Object subclass: UnitLinker [
   ]
 
   "--- points d'accroche (canonique : dans l'hôte)"
+  "un genre est accordé au code lié ici : dans l'hôte, toujours ; dans un processus d'un vat (code
+   de l'hôte placé dans un vat), seulement sous un grant: qui le permet"
+  grants: aKind [ ^UnitLinker capabilities isGranted: aKind ]
+  "genres qu'exerce le lien lui-même : compiler et écrire les globales de l'hôte"
+  linkKinds [ ^#(#compile #globals) ]
   bindings [ ^nil ]
   outside: n [ ^self globals at: n ifAbsent: [nil] ]
   isBound: n [ ^self globals includesKey: n ]
@@ -501,7 +544,7 @@ Object subclass: UnitLinker [
       self globals primRemoveKey: n asString mirror: mirror]]
   ]
   newInstanceClasses: anArray extensions: exts [
-    ^UnitInstance unit: unit domain: domain classes: anArray extensions: exts
+    ^(UnitInstance unit: unit domain: domain classes: anArray extensions: exts) grantedKinds: unit declaredCapabilities
   ]
 ]
 
@@ -639,6 +682,7 @@ Object subclass: ClassRegistry [
 ]
 
 "unité du noyau : noms libres déclarés (82-units.st, vérifié par tests/sunit/kernelunits.st)"
-"requires: Array Association Behavior Character CompileError CompiledMethod Compiler Dictionary Error
-  IdentityDictionary IdentitySet LinkError Metaclass ModelEnvironment Object OrderedCollection Set Smalltalk
-  StCompiler String StructureMirror Symbol SystemOrganizer UndefinedObject World WriteStream"
+"requires: Array Association Behavior BindingInventory Capability Character CompileError CompiledMethod
+  Compiler Dictionary Error IdentityDictionary IdentitySet LinkError Metaclass ModelEnvironment Object
+  OrderedCollection Set Smalltalk StCompiler String StructureMirror Symbol SystemOrganizer UndefinedObject
+  World WriteStream"
