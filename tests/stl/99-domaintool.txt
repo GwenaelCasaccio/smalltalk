@@ -1,0 +1,28 @@
+--- découverte
+(#host true true true )
+(true true #container #host )
+--- application
+'Domaines'
+true
+true
+true
+Domaine outil-m : préréglage module
+Réglages : memory shared edge direct names own failure shared turns sync
+État : ready
+Sait faire : blocks symbols stop unlink
+true
+Domaine outil-lv : préréglage lightVat
+Réglages : memory shared edge eventual names own failure isolated turns strict
+Limites : maxProcesses=5
+État : ready
+Sait faire : evaluate blocks symbols stop
+true
+true
+'> 6 * 7
+42'
+'Ce domaine n'évalue pas de texte (module)'
+'Ce domaine ne s'arrête pas (host)'
+--- outil propre
+true
+--- arrêt
+false

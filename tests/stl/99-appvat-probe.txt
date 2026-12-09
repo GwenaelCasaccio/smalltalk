@@ -4,6 +4,8 @@ Assistant — ok
     prim 148 ×1  SystemDictionary>>primAllClasses
 Conteneurs — ok
 Discussion — ok
+Domaines — ok
+    prim 189 ×4  HeapWalker>>primWalk:limit:
 Editeur de texte — ok
 Forum (serveur de discussion) — ok
     fs (3 '/home' )

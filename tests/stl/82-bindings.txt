@@ -1,0 +1,23 @@
+--- table
+OrderedCollection (#OrderedCollection #Transcript #Compteur #Limite #Liste #Docs )
+OrderedCollection (#share #share #private #private #private #wrapped )
+OrderedCollection (#constant #service #state #constant #service #service )
+(#absent #absent )
+OrderedCollection (#Transcript #Liste #Docs )
+LinkError : line 0: a view name must be a Symbol
+--- lien dans l hôte
+true
+(#OrderedCollection #Transcript #Compteur #Limite #Liste #Docs )
+true
+(nil 10 )
+'contenu de x'
+NotAllowed : not allowed: #secret
+LinkError : line 0: the view is already linked
+LinkError : line 0: link error: PasUneGlobaleBt is not a global
+--- liaison #wrapped dans la vue d un vat
+(#wrapped #service #share #constant )
+true
+'contenu de a.txt'
+'not allowed: #secret'
+BrokenPromise : broken promise: 'not allowed: #secret'
+BrokenPromise : broken promise: 'revoked reference'

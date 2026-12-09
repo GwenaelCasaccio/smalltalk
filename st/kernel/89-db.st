@@ -52,6 +52,10 @@ String extend [
 ]
 
 Behavior extend [
+  "nom écrit dans une base pour cette classe (ClassRegistry persistentNameOf:)"
+  dbClassName [ ^ClassRegistry persistentNameOf: self ]
+]
+Behavior extend [
   "les instances peuvent-elles être enregistrées dans une base ?"
   dbStorable [ ^true ]
   "évolution du schéma (étape 12) : champs renommés depuis leur enregistrement ({'ancien' -> 'nouveau'})"
@@ -90,9 +94,20 @@ SmallInteger extend [
   ]
 ]
 Character extend [ dbPutOn: aCodec [ aCodec byte: 5. aCodec varint: self value ] ]
-Symbol extend [ dbPutOn: aCodec [ aCodec byte: 6. aCodec putBytes: self ] ]
-Class extend [ dbPutOn: aCodec [ aCodec byte: 8. aCodec putBytes: self name ] ]
-Metaclass extend [ dbPutOn: aCodec [ aCodec byte: 9. aCodec putBytes: self soleInstance name ] ]
+"un sélecteur privé d'un module lié n'a pas de nom hors du module : refusé (relu, il deviendrait le
+ symbole global du même texte) ; une classe s'écrit par son nom persistant (qualifié si elle est
+ privée à un module). La primitive de l'encodeur laisse ces deux cas au code Smalltalk."
+Symbol extend [
+  dbPutOn: aCodec [
+    | m |
+    (Symbol globalNamed: self) == self ifFalse: [
+      m := ClassRegistry moduleOfSymbol: self.
+      m isNil ifFalse: [^DbError signal: 'db: ' , self printString , ' is a private selector of module ' , m unit name , ' (not persistent)']].
+    aCodec byte: 6. aCodec putBytes: self
+  ]
+]
+Class extend [ dbPutOn: aCodec [ aCodec byte: 8. aCodec putBytes: self dbClassName ] ]
+Metaclass extend [ dbPutOn: aCodec [ aCodec byte: 9. aCodec putBytes: self soleInstance dbClassName ] ]
 EmptySlot extend [ dbPutOn: aCodec [ aCodec byte: 10 ] ]
 Float extend [ dbPutOn: aCodec [ aCodec byte: 11. aCodec putBytes: self printString ] ]
 LargePositiveInteger extend [
@@ -318,7 +333,7 @@ Object subclass: DbClassInfo [
     iv := aClass instVarAt: 7.
     "liée pour décoder ne veut pas dire identique : une forme dépassée est liée aussi"
     (liveClass == aClass and: [liveIvars == iv and: [outdated == false]]) ifTrue: [^true].
-    (className = aClass name asString and: [format = aClass dbFormat
+    (className = aClass dbClassName and: [format = aClass dbFormat
       and: [fieldNames = (DbClassInfo fieldNamesOf: aClass)]]) ifFalse: [^false].
     self bindTo: aClass.
     ^true
@@ -332,7 +347,7 @@ Object subclass: DbClassInfo [
     slots := fieldNames collect: [:n | | r |
       r := renames detect: [:a | a key asString = n] ifNone: [nil].
       live indexOf: (r isNil ifTrue: [n] ifFalse: [r value asString])].
-    outdated := className ~= aClass name asString or: [fieldNames ~= (DbClassInfo fieldNamesOf: aClass)].
+    outdated := className ~= aClass dbClassName or: [fieldNames ~= (DbClassInfo fieldNamesOf: aClass)].
     liveClass := aClass.
     liveIvars := aClass instVarAt: 7
   ]
@@ -409,7 +424,7 @@ Object subclass: DbSchema [
     ^Smalltalk withoutInterrupts: [| i |
       i := self infos detect: [:x | x matches: aClass] ifNone: [nil].
       i isNil ifTrue: [
-        i := self add: (DbClassInfo id: nextId className: aClass name fieldNames: (DbClassInfo fieldNamesOf: aClass) format: aClass dbFormat).
+        i := self add: (DbClassInfo id: nextId className: aClass dbClassName fieldNames: (DbClassInfo fieldNamesOf: aClass) format: aClass dbFormat).
         pending add: i].
       byClass at: aClass put: i.
       i]

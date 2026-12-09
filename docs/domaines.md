@@ -1,0 +1,188 @@
+# Domaines, unités et bords
+
+> Ébauche (plan des domaines, étape 0). Chaque section dit ce qui marche déjà et ce qui vient à
+> quelle étape ; le plan et son avancement sont dans [journal/domaines.md](journal/domaines.md).
+
+Le système a plusieurs façons d'isoler du code : vats légers, vats pour du code de l'hôte, VM
+enfants (conteneurs), membranes, facettes, modules, composites. Elles se ramènent à quatre notions :
+
+- une **unité** est ce qu'on assemble : elle dit ce qu'elle fournit et ce qu'elle requiert ;
+- un **domaine** est l'endroit où vivent des objets : ses réglages disent s'il partage le tas,
+  comment ses références sortent, quels noms il voit, quelle autorité il a ;
+- un **bord** est la règle qu'une référence subit en sortant d'un domaine ou d'un objet ;
+- une **liaison** est ce qu'un nom désigne dans un domaine.
+
+L'idée qui les relie : **tout ce qu'une unité peut atteindre lui vient de ses requis, et c'est le
+domaine où on la lie qui les satisfait.**
+
+## Domaines
+
+Un domaine se décrit par des réglages :
+
+| Réglage | Valeurs | Ce que ça change |
+|---|---|---|
+| `memory` | `#shared` / `#separate` | même tas (envoi sans copie, panne commune) ou VM enfant (copie, panne isolée) |
+| `edge` | `#direct` / `#wrapped` / `#eventual` / `#copy` | référence directe, enveloppée (révocable), lointaine (promesses), ou copie |
+| `names` | `#host` / `#own` | symboles et globales de l'hôte, ou table propre |
+| `authority` | capacités | rien par défaut hors de l'hôte |
+| `failure` | `#shared` / `#isolated` | quotas, budgets, arrêt séparé |
+| `turns` | `#sync` / `#strict` | E strict : `wait` interdit pendant un tour |
+| `priority` | 1-9 | part du processeur (VM enfants) |
+
+Et des préréglages, qui sont les façons de faire d'aujourd'hui :
+
+| Préréglage | Aujourd'hui | memory | edge | names |
+|---|---|---|---|---|
+| `host` | le système (`Vat local`) | shared | direct | host |
+| `module` | `ModuleUnitLinker` (unités dans l'hôte, table de symboles) | shared | direct | own |
+| `hostCode` | `Vat forHostCode:` | shared | eventual | host |
+| `lightVat` | `Vat light:view:` | shared | eventual | own |
+| `vat` | `VmWorld` + `root` / `offer:` | separate | eventual | own |
+| `container` | `VmWorld`, `World`, `WorldSession`, `OutlineSandbox` | separate | copy | own |
+
+**Ce qui ne s'unifie pas** : un tas partagé ou séparé n'a ni le même coût ni la même sûreté. Un
+domaine répond à `supports:` pour ce qui n'existe que d'un côté (`#suspend`, `#blocks`,
+`#exactMemory`, `#seal`).
+
+```smalltalk
+d := Domain spawn: (DomainSpec lightVat name: 'calc'; maxMemory: 1000000; yourself).
+(d evaluate: '3 + 4') wait.        "une promesse, quel que soit le préréglage"
+d run: [ … ].                      "un bloc de l'appelant : mémoire partagée seulement"
+d link: aUnit.                     "module du vat, lien dans l'hôte, ou texte chargé dans la VM enfant"
+d state.  d stopReason.  d report.  d stop.
+d supports: #blocks.               "#blocks #suspend #seal #exactMemory #priority #evaluate #offer #symbols #stop"
+Domain host.  Domain current.
+```
+
+Les limites ont un seul jeu de noms (`maxMemory:`, `maxGcInstructions:`, `maxProcesses:`,
+`maxPending:`, `maxTurnBytes:` en mémoire partagée ; `maxMs:`, `maxOutput:`, `maxResult:`,
+`lispQuota:`, `priority:` dans une VM enfant) ; une limite ou un réglage qui n'a pas de sens pour le
+préréglage est refusé (`DomainError`, dont `VatError`, `VatGone` et `WorldError` sont des
+sous-classes). Une application se place par préréglage : `MyApp placement: #hostCode`.
+
+L'état par domaine reste `DomainLocal` (une case pour l'hôte et pour chaque vat léger).
+
+`Domain all` rend tous les domaines vivants : l'hôte, les modules liés, les vats légers, les VM
+enfants. `Domain on: aVatOrWorld` donne le domaine d'un vat ou d'une VM qui existe déjà. Deux
+domaines sur le même vat sont égaux. L'application **Domaines** (lanceur, catégorie Conteneurs) les
+liste par préréglage, avec leur état, leurs réglages, leurs limites, leur rapport et ce qu'ils savent
+faire. Elle évalue du texte dans le domaine choisi (Entrée), l'arrête (`d`), et ouvre l'outil propre à
+sa sorte (`o` : Vats légers, Conteneurs, Navigateur).
+
+## Unités
+
+Une unité déclare ce qu'elle fournit et ce qu'elle requiert. On l'instancie par un **lien** : les
+requis sont résolus dans le domaine, les conflits détectés, tout est lié ou rien (`LinkError`).
+Remplacer une unité, c'est refaire le lien depuis l'instance précédente et migrer les instances.
+
+*Déjà là* : chaque fichier du noyau déclare ses noms libres (`"requires: …"`, `KernelUnit`) ; les
+modules d'un vat (`VatModule`, `ModuleLinker`) se lient tout ou rien et se rechargent.
+Le lien se fait aussi sans vat, dans l'hôte :
+
+```smalltalk
+u := Unit named: 'geo' source: 'Object subclass: Pt [ … ]  Integer extend [ … ]
+"requires: Object Integer"'.
+u provides.  u requires.         "ce qu'elle définit ; requis déclarés, sinon superclasses et classes étendues"
+u dryLink.                       "#() si le lien passerait, sinon les problèmes ; rien n'est lié"
+inst := u link.                  "UnitInstance ; LinkError énumère tous les requis absents"
+inst reload: u2.                 "même identité des classes, instances migrées, méthodes retirées"
+inst unlink.                     "extensions rétablies, classes retirées des globales"
+```
+
+Un module de vat (`VatModule`, `aVat instantiate:`) est une unité liée par `ModuleLinker`, la
+même mécanique avec la table de symboles et la vue du vat.
+
+### Modules dans l'hôte
+
+Le préréglage `module` lie des unités dans l'hôte, chacune avec sa table de symboles, sans vat :
+
+```smalltalk
+d := Domain spawn: (DomainSpec module name: 'net'; yourself).
+inst := d link: (Unit named: 'net' source: '…').
+d stop.                            "unités retirées, la dernière liée d'abord"
+```
+
+Dans le texte de l'unité, trois commentaires :
+
+- `requires:` (obligatoire) : les noms de l'hôte que le module voit, et seulement eux ;
+- `private:` : classes et sélecteurs propres au module. Une classe privée n'est pas une globale.
+  Un sélecteur privé est un symbole de la table du module : l'hôte ne peut ni l'envoyer ni le
+  définir par mégarde, et deux modules ont chacun le leur ;
+- `overrides:` : les sélecteurs d'extensions qui remplacent volontairement une méthode existante.
+  Sans cette déclaration, le lien est refusé.
+
+Les autres classes sont exportées (globales de l'hôte ; une globale encore nil, nommée d'avance par
+du code de l'hôte, prend leur valeur). `inst symbolFor: 'sel'` donne le symbole d'un sélecteur pour
+le module. C'est de l'encapsulation, pas une frontière de sûreté : le code du module tourne dans
+l'hôte avec l'autorité de l'hôte, et `asSymbol` reste global.
+
+Persistance : une classe privée d'un module s'écrit `unité::Classe` dans la base objet
+(`ClassRegistry persistentNameOf:`) et se relit tant que le module est lié (ensuite :
+`DbUnknown`, comme une classe retirée) ; deux modules aux mêmes noms privés restent distincts. Un
+sélecteur privé n'a pas de nom hors du module : la base objet le refuse (`DbError`). Deux modules
+liés ne portent pas le même nom d'unité.
+
+Plusieurs unités se lient ensemble, dans l'ordre de leurs dépendances, tout ou rien :
+`Unit linkAll: {u1. u2. u3}` (`Unit assemble:` pour seulement vérifier). La vérification,
+`Assembly` (exports, conflits, requis, ordre, cycle), est la même que celle des composites, dont
+les parties sont les emplacements et les éléments des sélecteurs.
+
+### Capacités requises
+
+Une unité déclare aussi les genres de primitives d'autorité que son code exerce, par un commentaire
+`capabilities:` à côté de `requires:` (par exemple `capabilities: system`). Le lien les vérifie
+avant tout le reste et énumère ceux qui manquent : dans l'hôte tout est accordé ; du code de l'hôte
+qui tourne dans un vat ne les a que sous un `grant:` qui les permet (avec `#compile` et `#globals`,
+que le lien exerce lui-même) ; un module d'un vat léger n'en a jamais : qu'on lui donne un objet de
+sa vue à la place. `u authority` dit ce qu'une unité peut atteindre (genres, services nommés) ;
+`inst capability` est une capacité atténuée à ses genres, révoquée par `unlink`.
+
+## Bords
+
+| Bord | Transitif | Révocable | Mode |
+|---|---|---|---|
+| membrane (`Membrane on:`) | oui | oui | wrapped |
+| facette (`DesktopFacet`) | non | oui | wrapped |
+| référence légère (`LightRef`) | — | — | eventual |
+| référence lointaine (`FarRef`) | — | lien coupé | eventual |
+| Wire | — | — | copy |
+
+Une seule classe construit les bords enveloppés :
+
+```smalltalk
+e := Edge on: obj allowing: #(#read: #names) transitive: true.   "membrane (= Membrane on:allowing:)"
+e := Edge facet: obj allowing: #(#message:).                     "facette : rien n'est enveloppé"
+e check: [:sel :args | args].     "vérifie ou corrige les arguments (côté de celui qui tient le mandataire)"
+p := e proxy.  e revoke.
+Edge kindOf: x                    "#direct, #wrapped ou #eventual, sans envoyer à x autre chose que class"
+```
+
+Une facette est plus légère qu'une membrane, mais un bloc passé à l'objet le reçoit tel quel :
+pour un objet qui rappelle du code de l'extérieur, prendre une membrane.
+
+## Liaisons
+
+| Genre | Exemples | Règle |
+|---|---|---|
+| constante | classes, symboles | partagée en lecture seule |
+| service | `Smalltalk`, `Fs`, `Processor`, `Transcript` | une capacité : un requis, accordé ou non |
+| état du domaine | globales écrites, variables de classe | une case par domaine (`DomainLocal`), partage déclaré (`sharedVariables`) |
+| dynamique | environnement du processus | par processus, hérité par copie |
+
+*Déjà là* : l'inventaire par genre (`BindingInventory`), la vue d'un vat (`VatView`), le refus
+d'un nom inconnu hors d'un domaine interactif.
+Une table de liaisons est le manifeste d'un domaine, liée une fois :
+
+```smalltalk
+t := BindingTable new.
+t share: #OrderedCollection.               "la globale de l'hôte (même Association)"
+t define: #Compteur.                       "une case propre, nil au départ"
+t at: #Limite put: 10.                     "un objet donné"
+e := t wrap: dir as: #Docs allowing: #(#read: #names).   "le mandataire d'un bord (révocable)"
+t modeOf: #Docs.  t kindOf: #Docs.         "#wrapped  #service"
+t services.                                "les noms qui donnent de l'autorité"
+t link.  t bindings.                       "une Association par nom ; ensuite la table ne change plus"
+```
+
+La vue d'un vat léger (`VatView`) est une table de liaisons, avec en plus les sélecteurs importés
+et la frontière du vat : `v wrap: obj as: #Docs allowing: …` donne au vat un objet atténué.

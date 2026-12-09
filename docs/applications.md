@@ -257,6 +257,11 @@ Notes class >> defaultPlacement [ ^#vat ]  "ou dans la classe (un réglage place
 Notes class >> vatKinds [ ^#(#system) ]   "genres de capacité accordés (Capability kindNames)"
 ```
 
+Le placement est un préréglage de domaine ([domaines.md](domaines.md)) : `#host`, ou `#vat`, qui
+s'écrit aussi `#hostCode` (du code de l'hôte dans un vat léger sans table de symboles) ; un
+`DomainSpec` de ces deux préréglages est accepté (`MyApp placement: DomainSpec hostCode`), et
+`MyApp domainPreset` rend le préréglage.
+
 Un outil du système vivant placé dans un vat (`Browser placement: #vat`) reçoit de l'hôte, au
 rattachement (`prepareForVat:`), ce qu'il lui faut : le Browser, un `LiveEnvironment` qui garde
 une capacité — complet, ou en lecture seule (`Browser readOnlyInVat: true` : compiler, définir,

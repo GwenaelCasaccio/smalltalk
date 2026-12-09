@@ -812,10 +812,10 @@ fn the_debugger_restarts_a_frame() {
 fn the_isolation_tool_moves_an_application_into_a_vat() {
     // Isolation des applications (menu des applications, I) : l'éditeur est dans l'hôte (réglé par le
     // test : son placement par défaut est le vat) ; Espace le place dans un vat
-    // (lignes par nom : Agenda, B — Assistant, Conteneurs, Discussion, Editeur de texte…)
+    // (lignes par nom : Agenda, B — Assistant, Conteneurs, Discussion, Domaines, Editeur de texte…)
     let setup = st_eval("Eval [ TextEditor placement: #host ]");
     let mut vm = make_vm(&[setup, Step::Gui], tool('I'), 100, 30);
-    vm.feed_keys_at(at(10_000_000), [KEY_DOWN, KEY_DOWN, KEY_DOWN, KEY_DOWN, ' ' as u64]);
+    vm.feed_keys_at(at(10_000_000), [KEY_DOWN, KEY_DOWN, KEY_DOWN, KEY_DOWN, KEY_DOWN, ' ' as u64]);
     vm.feed_keys_at(at(20_000_000), [ctrl('q')]);
     vm.run().unwrap();
     let mut t = Term::new(100, 30);

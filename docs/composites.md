@@ -2,6 +2,8 @@
 
 Un **composite** est une classe faite de **composants** rangés dans des emplacements nommés, au lieu d'hériter. Chaque composant garde son état pour lui ; le composite choisit ce qu'il expose et fait parler ses composants. Conception et historique : [journal/composites.md](journal/composites.md).
 
+Ses exports, ses requis, ses conflits et son ordre d'initialisation sont vérifiés par `Assembly`, la même vérification que celle des **unités** liées ensemble (`Unit linkAll:`) : voir [domaines.md](domaines.md).
+
 ## Composants
 
 Un composant est une sous-classe **directe** de `Component`, écrite comme une classe ordinaire : ses variables d'instance sont son état privé, ses méthodes son code.

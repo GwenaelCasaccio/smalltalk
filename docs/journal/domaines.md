@@ -1,6 +1,6 @@
 # Domaines, unités et bords : une notion pour les frontières
 
-Plan du 2026-12-07, pas commencé. But : arrêter la multiplication des notions voisines (conteneurs, mondes, `VmWorld`, vats, vats légers, membranes, facettes, talents, composites, modules, miroirs des primitives) et les ramener à **quatre notions** (unité, domaine, bord, liaison), dont les autres sont des réglages. On cherche une seule métaphore, au lieu d'une classe par cas.
+Plan du 2026-12-07, commencé le 2026-12-09 (branche `domaines`, un commit par étape ; état par étape à la fin de ce fichier). But : arrêter la multiplication des notions voisines (conteneurs, mondes, `VmWorld`, vats, vats légers, membranes, facettes, talents, composites, modules, miroirs des primitives) et les ramener à **quatre notions** (unité, domaine, bord, liaison), dont les autres sont des réglages. On cherche une seule métaphore, au lieu d'une classe par cas.
 
 ## Constat
 
@@ -122,3 +122,263 @@ Le chantier des composites est en cours (worktree `composites`, étape 0 faite, 
 - plan des miroirs des primitives → étape 4 (requis de primitive satisfait par un miroir) ;
 - plan des applications en vats (en pause) → étape 5 (placement = préréglage) ;
 - FFI distant (plan) → un futur préréglage `process` (memory `#separate`, edge `#eventual`, hors de la VM).
+
+## Étape 0 : conception et nomenclature (faite le 2026-12-09)
+
+### Ce qui existe déjà depuis le plan
+
+Le plan « sans globales, primitives explicites » (`explicite.md`, PR #28) et les composites (PR #24) ont posé une partie des fondations. On s'appuie dessus au lieu de les refaire :
+
+| Notion du plan | Déjà là | Où |
+|---|---|---|
+| Unité qui déclare ses requis | chaque fichier du noyau déclare ses noms libres (`"requires: …"`), vérifié par un test | `KernelUnit`, `82-units.st`, `tests/sunit/kernelunits.st` |
+| Lien tout ou rien, à blanc, rechargement + migration | pour les modules d'un vat | `ModuleLinker`, `ModuleInstance`, `VatModule` (`88-vatmodule.st`) |
+| Liaisons rangées par genre | inventaire constante / service / état, cliquet | `BindingInventory` (`82-inventory.st`), `tests/sunit/inventory.st` |
+| État du domaine | une case par domaine (hôte, chaque vat léger) ; partage déclaré | `DomainLocal`, `sharedVariables` (`82-domainlocal.st`) |
+| Table des liaisons d'un domaine | vue d'un vat léger, liée une fois | `VatView` (`88-vat.st`) |
+| Nom absent | `UndeclaredNameError` hors d'un domaine interactif ; `LinkError` dans un module | `Behavior>>compile:`, `82-reflect.st` |
+| Requis de capacité | primitives d'autorité par `Capability` tenue (dernier argument), `FileAccess` dans les vats | `10-object.st`, `25-capability.lisp` |
+| Un nom devient une classe (persistance) | un seul point | `ClassRegistry classNamed:` |
+| Assemblage d'objets | composites aplatis, exports, conflits | `CompositeLayout` (`83-composite.st`) |
+| Bords | membrane transitive, facette du bureau, références légères et lointaines | `Membrane`/`MembraneRef`, `DesktopFacet`, `LightRef`, `FarRef` |
+
+Ce qui manque : un **lieur indépendant du vat**, un **bord** commun, une **table de liaisons** qui ne soit pas propre aux vats, et surtout un **domaine** unique au-dessus de `Vat` et `VmWorld` (aujourd'hui quatre façons de créer, deux sortes de références, deux jeux de limites, deux outils).
+
+### Nomenclature retenue
+
+| Nom | Rôle | Remplace ou généralise |
+|---|---|---|
+| `Unit` | description : `provides`, `requires`, contenu (classes, extensions, état) | `VatModule` et `KernelUnit` en deviennent des sortes |
+| `UnitLinker` | lien générique : résolution, conflits, à blanc, tout ou rien, rétablissement, lien depuis l'instance précédente + migration, retrait | extrait de `ModuleLinker`, qui en devient la spécialisation pour un vat (symboles du vat) |
+| `UnitInstance` | une unité liée dans un domaine | `ModuleInstance` en devient la sorte des vats |
+| `LinkError` | échec d'un lien (existe : `82-reflect.st`) | gardé ; énumère les requis non satisfaits |
+| `Binding` | nom → case : genre (`#constant #service #state #dynamic`), mode (`#share #private #absent #far #wrapped`) | les entrées de `VatView`, les genres de `BindingInventory` |
+| `BindingTable` | les liaisons d'un domaine, liées une fois | `VatView` en devient une sorte |
+| `Edge` | bord : sélecteurs permis, transitivité, révocation, mode (`#direct #wrapped #eventual #copy`) | `Membrane` (transitive), facette (non transitive) |
+| `Domain` | espace d'objets : réglages, liaisons, autorité, protocole commun | façade sur `Vat` (hôte, léger, code de l'hôte) et `VmWorld` (+ lien CapTP) |
+| `DomainSpec` | réglages + préréglages, création unique (`Domain spawn: aSpec`) | `Vat light:view:`, `Vat forHostCode:`, `VmWorld spawn:`/`cloneOf:`/`fromTemplate`, `WorldSpec` |
+| `DomainLocal` | état par domaine (existe) | gardé tel quel : `currentDomain` rendra le domaine plutôt que le vat |
+
+Les classes actuelles restent l'implémentation ; les nouveaux noms sont d'abord des façades et des superclasses communes. Les anciens constructeurs restent comme raccourcis documentés (étape 9 : alias gardés ou retirés).
+
+### Préréglages, précisés
+
+Le préréglage `lightVat` du plan se dédouble, comme le code actuel (`Vat forHostCode:` n'a ni vue ni table de symboles) :
+
+| Préréglage | memory | edge | names | turns | Construit sur |
+|---|---|---|---|---|---|
+| `host` | shared | direct | host | sync | le système (`Vat local`) |
+| `module` | shared | direct | own | sync | table de symboles sans vat (étape 6) |
+| `hostCode` | shared | eventual | host | strict | `Vat forHostCode:` (applications placées dans un vat) |
+| `lightVat` | shared | eventual | own | strict | `Vat light:view:` |
+| `vat` | separate | eventual | own | strict | `VmWorld` + `VatConnection` (`root`, `offer:`) |
+| `container` | separate | copy | own | sync | `VmWorld` / `World` / `WorldSession` / `OutlineSandbox` |
+
+Ce qui reste différent se demande au domaine plutôt qu'à sa classe : `aDomain supports: #suspend` (budget suspendable : VM séparée seulement), `#blocks` (un bloc ne passe qu'en mémoire partagée), `#exactMemory` (mémoire exacte d'une VM séparée, estimée pour un vat léger), `#seal`. Un réglage incohérent (`memory: #separate` avec `edge: #direct`) est refusé (`DomainError`, sous-classe de `VatError`).
+
+### Protocole commun d'un domaine (étape 5)
+
+`name`, `spec`, `state` (`#ready #running #suspended #done #dead`), `stopReason`, `stop` ; `root`, `offer:` ; `evaluate:` (texte), `run:` (bloc : mémoire partagée seulement) ; `link:`/`unlink:` (unités) ; `grant:`/`revoke:` (capacités) ; `edge` ; `report` (mémoire, instructions, travail du GC, processus, tours, messages en attente) ; limites sous un seul jeu de noms (`maxMemory:`, `maxGcInstructions:`, `maxInstructions:`, `maxMs:`, `maxProcesses:`, `maxPending:`, `maxOutput:`, `priority:`). Erreurs : `VatGone` et `WorldError` deviennent des sous-classes de `DomainError`.
+
+### Règles
+
+- **Aucun changement de la syntaxe ni du code produit** : les deux compilateurs ne bougent pas ; les déclarations passent par des descriptions (`Unit`, `DomainSpec`) et les commentaires `requires:` déjà en place.
+- **Rien à l'exécution** : le lien choisit quelles Associations vont dans les littéraux (comme `ModuleLinker`) ; bancs inchangés à chaque étape.
+- **Le système reste vert à chaque étape** : façades d'abord, suites existantes rejouées par préréglage (tests paramétrés `<data:>`).
+- **Validation d'une étape** : tests touchés + une variante GC en local, suite entière une fois avant de pousser ; les variantes complètes dans la CI.
+
+### Ordre révisé
+
+Les composites sont terminés (PR #24) sans lieur commun : l'étape 3 se réduit à faire passer la vérification de `CompositeLayout` (fournit/requiert, conflits, tout ou rien) par le même vérificateur que `UnitLinker`, l'aplatissement restant le sien. Ordre : 1 (bord), 2 (unité et lieur), 2b (liaisons), 3 (composites, réduite), 4 (requis = capacités), 5 (domaine, qui unifie les vats), 6 (modules), 7 (persistance), 8 (outil unique), 9 (ménage).
+
+Guide : ébauche de [`docs/domaines.md`](../domaines.md).
+
+## Étape 1 : le bord unifié (faite le 2026-12-09)
+
+- **`Edge`** (`89-vatmembrane.st`) : la membrane généralisée.
+  - `Edge on:allowing:transitive:`, `Edge facet:allowing:` (non transitif), `check:` (bloc `[:sel :args | args]` qui vérifie ou corrige les arguments avant l'objet), `proxy`, `revoke`, `isTransitive`, `allowed`, `edgeKind` (`#wrapped`).
+  - Non transitif : seuls les sélecteurs permis, vers l'objet seulement ; arguments et résultats passent tels quels, sauf l'objet lui-même rendu (le mandataire) ; une erreur de l'objet ressort en texte (`MembraneError`).
+  - `Membrane` devient `Edge subclass: Membrane` (API inchangée) ; le mandataire reste `MembraneRef`.
+- **Genre d'une référence.** `Edge kindOf: x` (`#direct`, `#wrapped`, `#eventual`) ne lui envoie que `class`, auquel les mandataires répondent eux-mêmes ; `MembraneRef`, `LightRef`, `FarRef` répondent à `edgeKind`.
+- **Facette du bureau.** `DesktopFacet` devient un `Edge` non transitif sur un `DesktopService` (deux sélecteurs, `DesktopFacet selectors`) ; sa vérification des chaînes passe par `check:`. Le vat des extensions reçoit le mandataire (`facet proxy`), l'hôte garde la facette (`recent`, `revoke`).
+  - **Changé dans `88-vatextensions`** : une facette révoquée lève `RevokedReference` (avant : `CapabilityError` propre à la facette) ; `Bureau desktop` depuis le vat est refusé par la facette (`not allowed: #desktop`) au lieu d'un `doesNotUnderstand:`.
+- **Limite d'une facette** (montrée par le test) : un bloc passé à l'objet le reçoit tel quel ; c'est ce qui la distingue d'une membrane.
+- **Tests.** `tests/stl/89-edge.st` : facette (passage tel quel, `self` rendu, bloc, `==`, table par identité, erreur en texte, sélecteur refusé, vérification des arguments, révocation), membrane par la même classe, genres des références de vats. Suite entière ; tests touchés sous `STL_COMPILER=smalltalk`, `ST_GC_VERIFY=1 ST_GC_YOUNG=65536`, `ST_JIT_THRESHOLD=1`.
+
+## Étape 2 : unité et lieur génériques (faite le 2026-12-09)
+
+- **`Unit`** (`82-units.st`) : description `named:source:`, `items` (analyse sans exécution, `LinkError` pour un `Eval` ou une erreur de syntaxe), `classItems`, `extensionItems`, `provides`, `declaredRequires` (commentaire `"requires: …"`), `structuralRequires` (superclasses et classes étendues non définies), `requires`, `link` (dans l'hôte), `dryLink`.
+  - `KernelUnit` en devient une sous-classe (son analyse accepte les `Eval` du noyau) ; `VatModule` aussi (sans rien de plus).
+- **`UnitLinker`** : le lien de `ModuleLinker` sorti du vat, tel quel (à blanc dans des classes de brouillon, tout ou rien, rétablissement, rechargement depuis l'instance précédente avec changement de forme sur place et migration, méthodes périmées retirées). Ajouts :
+  - **requis déclarés vérifiés d'abord** : tous les absents dans une seule `LinkError` (« missing requires: A B ») ;
+  - **`dryRun`** : `#()` si le lien passerait, sinon les messages ;
+  - **points d'accroche** (bindings, `outside:`, `isBound:`, `checkFree:`, `notePrivate:`, `noteBinding:class:`, `primCompile:in:`, `selectorFor:`, `ownsClass:`, `isSharedSelector:`, `compileInit:`, `outsideOf:`, `registerAdded`, `runInit:name:`, `publish`, `removeAdded`, `forgetAdded`, `newInstanceClasses:extensions:`) ; leur version par défaut est le lien canonique dans l'hôte.
+  - Les deux services du lieur canonique (`Smalltalk`, `StructureMirror system`) ne sont nommés qu'en un endroit (`UnitLinker globals`, `mirror`) : le cliquet `#serviceMethods` de l'inventaire ne monte pas.
+- **`UnitInstance`** : classes et extensions d'une unité liée, `reload:`, `removeExtensions`, **`unlink`** (extensions rétablies, classes canoniques retirées des globales ; leurs instances gardent leur classe).
+- **`ModuleLinker`** devient `UnitLinker subclass:` qui ne redéfinit que les points d'accroche (table de symboles et vue du vat, classes privées, valeurs initiales dans un tour) ; `ModuleInstance` devient `UnitInstance subclass:` (`module` et `vat` = `unit` et `domain`). Rien ne change pour les vats : `88-vatmodule`, `88-vatreload`, `88-vatpublish`, `88-vatextensions` inchangés.
+- **Tests.** `tests/stl/82-unit.st` : description, à blanc sans effet, requis manquants énumérés, erreur de syntaxe et `Eval` refusés, lien, double lien refusé, rechargement (variable ajoutée et instance migrée, méthode retirée, extension changée), rechargement qui échoue sans effet, retrait. Suite entière ; tests touchés sous `STL_COMPILER=smalltalk` et `ST_GC_VERIFY=1 ST_GC_YOUNG=65536`.
+
+## Étape 2b : liaisons (faite le 2026-12-09)
+
+- **`Binding`** (`82-domainlocal.st`) : nom, mode (`#share #private #value #far #wrapped`), valeur ; `kind` rend le genre : une globale partagée selon `BindingInventory` (`#constant`, `#service`, `#state`), une case propre `#state`, un objet donné `#constant` s'il est immuable, `#service` sinon (il donne ce qu'il sait faire), une référence ou un bord `#service`.
+- **`BindingTable`** : le manifeste d'un domaine, hors de tout vat.
+  - Remplissage : `share:`, `define:`, `at:put:`, `far:as:`, **`wrap:as:allowing:`** et `wrap:as:allowing:transitive:` (mode nouveau : le mandataire d'un `Edge`, révocable par `revokeEdges`), `hide:`.
+  - Lecture : `names`, `entries`, `modeOf:`, **`kindOf:`**, **`services`** (les noms qui donnent de l'autorité : ce qu'un code lié ici peut atteindre).
+  - Lien une seule fois : `linkWith: [:binding | …]` (une Association par nom) ; `link` dans l'hôte (globale partagée absente : `LinkError`).
+- **`VatView`** devient `BindingTable subclass:` : elle garde les sélecteurs importés, la frontière du vat (`bindingOf:for:`, vues emboîtées) et le mode `#module` ; ses erreurs restent des `VatError`. `#wrapped` passe la frontière comme une référence légère vers le mandataire.
+- **Pas fait ici, et pourquoi.**
+  - *Variables de classe d'une classe partagée, une case par domaine* : rendre chaque variable de classe propre à un domaine demande une indirection à l'exécution (le code de l'hôte est partagé), contraire à la règle « rien à l'exécution ». Le mécanisme reste celui du plan « explicite » : `DomainLocal`, `sharedVariables` déclarés, cliquet des variables non déclarées (`tests/sunit/inventory.st`).
+  - *`Smalltalk` comme vue du domaine courant* : le code d'un vat ne nomme pas `Smalltalk` (absent de la vue standard) et l'hôte garde son comportement ; rien à changer tant qu'il n'y a pas de domaine `module` (étape 6).
+- **Tests.** `tests/stl/82-bindings.st` : modes et genres, services, nom non symbole refusé, lien dans l'hôte (même Association pour une globale partagée, case propre, valeur, bord atténué), table figée, globale absente ; liaison `#wrapped` dans la vue d'un vat léger (sélecteur permis, refusé, révocation). Suite entière ; tests touchés sous `STL_COMPILER=smalltalk` et `ST_GC_VERIFY=1 ST_GC_YOUNG=65536`.
+
+## Étape 3 : composites et unités sur la même vérification (faite le 2026-12-09)
+
+- **`Assembly`** (`82-units.st`) : la vérification de tout ce qui assemble des parties qui fournissent et requièrent, sans rien installer. `part:provides:requires:`, `resolve:to:` (choix pour un élément fourni par plusieurs), `ambient:` (requis satisfait hors de l'assemblage), `exports:` (exports donnés d'avance) ; `computeExports` (conflits), `checkRequires`, `computeOrder` (ordre des dépendances, cycle) ; `exports`, `problems`, `order`.
+- **Composites.** `CompositeLayout` y passe pour ses exports (après exclusions et méthodes du composite ; alias et `hide:` restent les siens), ses requis (méthodes du composite et `Composite` comme `ambient:`) et son ordre d'initialisation. Messages identiques : les dix tests `83-composite*` passent sans changement. L'aplatissement et la portée de composant ne changent pas.
+- **Unités.** `Unit assemble: units` (une classe définie par deux unités = conflit ; un requis fourni par une autre unité ou globale de l'hôte) et **`Unit linkAll: units`** : liées dans l'ordre des dépendances, quel que soit l'ordre donné, tout ou rien (celles déjà liées sont retirées à la première erreur).
+- **Écart avec le plan.** Le plan prévoyait les étapes 3-5 des composites sur le lieur commun ; elles ont été faites dans la PR #24 avec leur propre montage. Ce qui est commun aux deux, la vérification fournit/requiert, est maintenant partagé ; le montage reste propre aux composites (classe aplatie, champs mis bout à bout), le lien propre aux unités.
+- **Tests.** `tests/stl/82-assembly.st` : conflit, choix, requis manquant, ordre, cycle ; trois unités données dans le désordre et liées dans l'ordre, retirées ; conflit, requis absent, échec au milieu sans effet. Suite entière ; tests touchés sous `STL_COMPILER=smalltalk` et `ST_GC_VERIFY=1 ST_GC_YOUNG=65536`.
+
+## Étape 4 : les requis sont des capacités (faite le 2026-12-09)
+
+- **Déclaration.** Une unité déclare les genres de primitives d'autorité que son code exerce par un commentaire `capabilities:` (comme `requires:`, par exemple `capabilities: system worlds`) : `Unit>>declaredCapabilities`. `requiredServices` (requis qui sont des services selon `BindingInventory serviceNames`) et `authority` (`{genres. services}`) disent ce qu'elle peut atteindre hors de ses objets.
+- **Vérification au lien, avant tout le reste** (même l'analyse du texte, qui peut être refusée sans capacité ; vu sous `STL_COMPILER=smalltalk`) : genre inconnu → `LinkError` ; genres refusés → une seule `LinkError` qui les énumère (`capabilities not granted: compile globals system`).
+  - Le lien canonique exerce lui-même `#compile` et `#globals` (`linkKinds`) : ils sont vérifiés avec les autres.
+  - Dans l'hôte tout est accordé ; dans un processus d'un vat (code de l'hôte placé dans un vat), seulement sous un `grant:` qui le permet (`Capability isGranted:`, la question de la prim 348).
+  - Module d'un vat léger : **aucun genre, jamais** (un `grant:` ne donne rien au code compilé pour un vat) ; la faute se voit au lien au lieu de la première primitive. Instancier depuis l'hôte n'exerce rien de plus (`linkKinds` vide).
+- **Manifeste.** `UnitInstance grantedKinds` (les genres déclarés) et `capability` : une capacité atténuée à exactement ces genres, prise sur celle de l'hôte, à donner au code de confiance qui exécute l'unité hors de l'hôte (`cap grant: […]`) ; révoquée par `unlink`.
+- **Pas fait ici.** Le retrait de `vat-deny`, `grant:` ambiant et de la liste scellée reste celui du plan « explicite » (étape 9, en partie) : le mécanisme d'exécution ne change pas, la vérification au lien s'y ajoute.
+- **Inventaire.** Le lieur nomme `Capability` en un seul endroit (`UnitLinker capabilities`) : le cliquet `#serviceMethods` ne monte pas.
+- **Tests.** `tests/stl/82-unitcaps.st` : déclaration, services, lien dans l'hôte et capacité atténuée puis révoquée, genre inconnu, code de l'hôte dans un vat sans `grant:` (refus énuméré) et sous `grant:` (lié), module d'un vat léger refusé. Suite entière ; tests touchés sous `STL_COMPILER=smalltalk` et `ST_GC_VERIFY=1 ST_GC_YOUNG=65536`.
+
+## Étape 5 : le domaine (faite le 2026-12-09)
+
+Un seul concept au-dessus des vats et des conteneurs (`st/kernel/89-domain.st`), les classes d'en dessous inchangées.
+
+- **`DomainSpec`** : préréglages `host`, `hostCode`, `lightVat`, `vat`, `container` (`DomainSpec presets`, table des réglages `memory edge names failure turns`) ; `module` refusé jusqu'à l'étape 6.
+  - `at:put:` d'un réglage : refusé s'il devient incohérent (`memory #separate` avec un bord direct ou enveloppé, `#shared` avec la copie) ou si le préréglage ne sait pas le construire.
+  - Limites sous un seul jeu de noms, chacune refusée là où elle n'a pas de sens : `maxMemory: maxGcInstructions: maxProcesses: maxPending: maxTurnBytes:` (mémoire partagée), `maxMs: maxOutput: maxResult: lispQuota: priority:` (VM enfant). `view:` (vat léger seulement), `options:` (VM enfant seulement).
+- **`Domain`** : `spawn:` (construit `Vat forHostCode:`, `Vat light:view:` ou `VmWorld spawn:`), `host`, `current`.
+  - Protocole commun : `evaluate:` (toujours une promesse ; conteneur : valeur copiée, déjà résolue), `run:` (bloc : mémoire partagée seulement), `root`, `offer:`, `link:` (hôte : `Unit link` ; vat léger : `instantiate:` ; VM enfant : texte chargé), `state` (`#ready #running #suspended #done #dead`, normalisé depuis les deux mondes), `isDead`, `stopReason`, `stop`, `priority`, `report`.
+  - **`supports:`** dit ce qui n'existe que d'un côté : `#blocks` (mémoire partagée), `#suspend #seal #exactMemory #priority` (VM enfant), `#evaluate` (pas pour le code de l'hôte ni l'hôte), `#offer` (vat dans une VM enfant), `#symbols` (vat léger), `#stop` (pas l'hôte). Un appel non pris en charge lève `DomainError` au lieu d'une erreur propre à chaque classe.
+- **Erreurs.** `DomainError` (`82-domainlocal.st`) ; `VatError`, `VatGone` et `WorldError` en deviennent des sous-classes (un gestionnaire d'`Error` les attrape toujours).
+- **Applications.** `Application class>>placement:` accepte le préréglage (`#hostCode` = `#vat`) ou un `DomainSpec` de ces deux préréglages ; `domainPreset` rend `#host` ou `#hostCode`.
+- **Pas fait ici.** Une application placée dans une VM enfant (préréglage `vat` pour `placement:`, plan des applications en vats, en pause) ; les façades `World`, `WorldSession`, `OutlineSandbox` restent sur `VmWorld` (leur API est la leur, elles pourront passer par `Domain` sans changer).
+- **Tests.** `tests/stl/89-domain.st` : préréglages, réglages et limites refusés, le même protocole sur les quatre préréglages créables (évaluation, bloc, rapport, arrêt), vat arrêté (`VatGone`), hôte et domaine courant (dans un vat léger), unités liées dans un vat léger et dans un conteneur, placement des applications, hiérarchie des erreurs. Suite entière ; sous `STL_COMPILER=smalltalk`, `ST_GC_VERIFY=1 ST_GC_YOUNG=65536`, `ST_JIT_THRESHOLD=1`.
+
+## Étape 6 : les modules (faite le 2026-12-09)
+
+Le préréglage `module` : des unités liées **dans l'hôte**, chacune avec sa table de symboles (`VatSymbols`, la même que celle des vats légers), sans vat ni tours.
+
+- **`ModuleUnitLinker`** (`89-domain.st`) est une sous-classe de `UnitLinker` qui ne redéfinit que des points d'accroche : `bindings` (les requis déclarés, liés aux Associations de l'hôte), `checkFree:`, `primCompile:in:` et `compileInit:` (vue et table du module), `selectorFor:`, `registerAdded` (exports), `removeAdded`, `install:in:label:` (règle des extensions). Pas de nouvelle primitive : la compilation avec vue et table existait pour les vats légers.
+- **Déclarations du texte** :
+  - `requires:` est obligatoire : la vue du module est exactement ses requis.
+  - `private:` donne les classes (pas de globale) et les sélecteurs (symboles de la table du module) privés.
+  - `overrides:` déclare les extensions qui remplacent une méthode.
+- **Table du module.** Elle importe exactement les sélecteurs du texte : définis, envoyés, symboles littéraux (`StParser` sur chaque méthode), plus `VatView baseSelectors`, pour les sélecteurs que le générateur compile en ligne. Les privés n'en font pas partie. Deux modules ont donc chacun leur `secret` et leur classe `Helper`, sans conflit. L'hôte ne peut pas envoyer un sélecteur privé (`doesNotUnderstand:`).
+- **Extensions.**
+  - Une extension sous un sélecteur global qui remplacerait une méthode existante est refusée au lien (`replaces an existing method (declare it in overrides:)`). Avec `overrides:`, elle est acceptée, et `unlink` rétablit la méthode d'avant.
+  - Une extension sous un sélecteur privé n'est visible que du module.
+- **Globale nil.** Une globale encore nil est libre pour un export, et l'export lui donne sa valeur. C'est le cas d'un nom écrit d'avance par du code de l'hôte, comme un do-it qui nomme la classe avant le lien. Le lien canonique (`UnitLinker`) garde son refus.
+- **Domaine.**
+  - `Domain spawn: DomainSpec module` ne construit rien en dessous.
+  - `link:` rend l'`UnitInstance` et la garde : `units`, `report` (`#units`).
+  - `stop` retire les unités, la dernière liée d'abord : exports retirés, extensions rétablies. `state` passe à `#dead`.
+  - `supports:` : `#symbols #blocks #stop #unlink`, pas `#evaluate`.
+  - `UnitInstance` gagne `moduleSymbols` et `symbolFor:`.
+- **Inventaire.** `Compiler` est nommé par `UnitLinker compiler` (le cliquet `#serviceMethods` ne monte pas ; `ModuleLinker` y passe aussi).
+- **Pas fait.**
+  - Le rechargement d'un module (`reload:` reprend le lieur canonique) : retirer puis relier pour l'instant.
+  - Les symboles privés qualifiés dans les formats persistants : c'est l'étape 7.
+  - Les outils (homonymes dans le Browser, senders/implementors) : c'est l'étape 8.
+- **Tests.** `tests/stl/89-module.st` :
+  - exports et privés, et deux modules aux mêmes noms privés ;
+  - extensions refusées, déclarées puis rétablies, et privées ;
+  - requis absents, non déclarés, hors de la vue ;
+  - nom déjà pris, rapport et arrêt.
+
+  `89-domain` reblessé (préréglage `module`). Suite entière ; tests touchés sous `STL_COMPILER=smalltalk`, `ST_GC_VERIFY=1 ST_GC_YOUNG=65536`, `ST_JIT_THRESHOLD=1`.
+
+## Étape 7 : persistance des noms (faite le 2026-12-09)
+
+- **Ce qui manquait.** Une classe privée d'un module (étape 6) n'est pas une globale. La base objet l'écrivait par son nom nu : relue, elle devenait inconnue, ou pire, la globale homonyme. Un sélecteur privé, écrit par son texte, revenait comme le symbole global du même texte, sans erreur.
+- **`ClassRegistry`** (`82-units.st`) connaît les modules liés.
+  - `registerModule:` et `unregisterModule:` (appelés par `Domain link:`/`stop`), `modules`, `moduleNamed:`, `moduleOf:`, `moduleOfSymbol:`.
+  - La liste est par domaine : une propriété du vat courant (`#linkedModules`). Pas de variable de classe : les cliquets `#writtenClassVariables` et `#stateClassVariables` sont à leur plafond.
+  - `persistentNameOf: aClass` : le nom canonique si la classe est la globale de son nom, `unité::Classe` si elle est privée à un module lié, sinon son nom comme avant (formats existants inchangés).
+  - `classNamed:` lit aussi `unité::Classe` pour un module lié.
+  - Deux modules liés ne portent pas le même nom d'unité (`DomainError`).
+- **Base objet** (`89-db.st`).
+  - `Behavior>>dbClassName` (= `persistentNameOf:`) remplace `name` partout où une classe s'écrit ou se compare : valeurs classe et métaclasse, `DbClassInfo` (création, `matches:`, `bindTo:`).
+  - `Symbol>>dbPutOn:` refuse un sélecteur privé d'un module (`DbError … is a private selector of module …`).
+  - Un symbole privé d'un vat léger s'écrit par son texte, comme avant.
+- **Primitive du codec** (`47-dbcodec.lisp`).
+  - `db-plain-value?` laisse au code Smalltalk (`dbPutOn:`) un symbole qui n'est pas global et une classe qui n'est pas la globale de son nom.
+  - Mêmes octets qu'avant pour tout le reste, et pour ces deux cas quand ils ne viennent pas d'un module (fuzz `dbcodec` vert).
+  - Le coût est une recherche dans la table des symboles par symbole écrit : pas d'écart aux bancs (seul `gcpause` dépasse, comme sur master).
+- **Pas fait.**
+  - Wire et le registre de données : un symbole privé y passe encore par son texte. La primitive `wireEncode` écrit les symboles et les sélecteurs de chaque envoi CapTP ; un test de globalité y coûterait sur le chemin chaud. À reprendre si des modules envoient leurs sélecteurs privés à un autre conteneur.
+  - Changesets, cache compilé, image.
+  - Hash des classes pour les classes de module.
+- **Tests.** `tests/stl/89-modulepersist.st` :
+  - noms persistants, dont deux modules aux mêmes noms privés ;
+  - `classNamed:` qualifié, nom d'unité en double ;
+  - instances et classes écrites puis relues, sélecteur privé refusé ;
+  - module retiré : `DbUnknown`, et une valeur classe qui rend la racine illisible, comme pour une classe retirée.
+
+  Suite entière, fuzz court, `lint`, bancs ; tests touchés et `66-db*` sous `STL_COMPILER=smalltalk`, `ST_GC_VERIFY=1 ST_GC_YOUNG=65536`, `ST_JIT_THRESHOLD=1`.
+
+## Étape 8 : l'outil Domaines (faite le 2026-12-09, en partie)
+
+- **Découverte.**
+  - `Domain class>>all` : l'hôte, les domaines des modules liés (`ClassRegistry modules`, par leur `UnitInstance domain`), les vats légers vivants, les VM enfants vivantes. Le parcours se fait d'après le tas, comme `VatTool lightVats`.
+  - `Domain class>>on:` donne le domaine d'un vat ou d'une VM qui existe déjà. Préréglage : `hostCode` ou `lightVat` selon la table du vat ; `vat` si la VM a un lien CapTP, sinon `container`.
+  - `target`, `=`, `hash` : deux domaines sur le même vat ou la même VM sont égaux.
+  - `limits` : les limites en vigueur lues sur le vat (mémoire partagée), sinon celles du réglage.
+- **Application « Domaines »** (`99-domaintool.st`, `DomainTool`, catégorie Conteneurs).
+  - Liste : préréglage, nom, état. Description : réglages, limites, état et raison d'arrêt, `supports:`, rapport, unités avec leurs noms persistants (`unité::Classe` pour les privées), modules d'un vat léger.
+  - Évaluation dans le domaine choisi (Entrée, par un `ToolJob`), refusée avec un message s'il n'évalue pas de texte.
+  - `d` arrête le domaine (refusé pour l'hôte), `o` ouvre l'outil de sa sorte (`VatTool`, `WorldTool`, `Browser`), `i` l'inspecte, `g` relit.
+  - Les outils propres restent : `WorldTool` (sessions, fichiers, Browser sur un monde), `VatTool` (vue, modules, processus), `VatProcessTool`. L'outil unique en est l'entrée commune ; il ne les remplace pas.
+- **Inventaire.** `on:` teste `isKindOf: Vat` plutôt que de nommer `VmWorld` (un service) : le cliquet `#serviceMethods` ne monte pas.
+- **Pas fait** (laissé pour plus tard, hors du cœur du plan) :
+  - Browser : provenance d'une méthode (unité, module) et homonymes.
+  - Inspecteur : bord d'une référence.
+  - Types : un export ou une facette vus comme un protocole structurel.
+- **Tests.**
+  - `tests/stl/99-domaintool.st` : découverte, égalité, préréglage déduit ; puis dans l'application les libellés, la description d'un module et d'un vat léger (limites lues sur le vat), l'évaluation, les refus (module sans évaluation, hôte sans arrêt), l'outil propre et la liste relue après les arrêts.
+  - Listes d'applications reblessées (`69-tools`, `93-menubar`, `99-appvat-probe` : `Domain all` parcourt le tas, refusé dans un vat).
+  - `tests/tui.rs` : une ligne de plus dans l'outil d'isolation.
+  - Suite entière, `tui`, `shell` ; tests touchés sous `STL_COMPILER=smalltalk`, `ST_GC_VERIFY=1 ST_GC_YOUNG=65536`, `ST_JIT_THRESHOLD=1`.
+
+## Étape 9 : ménage et bilan (faite le 2026-12-09)
+
+- **Vocabulaire.** Les guides renvoient à `docs/domaines.md` :
+  - `docs/vats.md` : vats, conteneurs et modules sont des domaines, membrane et facette des bords ;
+  - `docs/composites.md` : `Assembly`, la vérification commune avec les unités ;
+  - `docs/applications.md` : le placement est un préréglage, `#hostCode` et un `DomainSpec` sont acceptés.
+- **`AGENTS.md`.** La ligne du tableau désigne les fichiers du plan terminé. Une règle regroupe ce qu'il faut savoir :
+  - une sorte nouvelle est un préréglage ;
+  - `supports:` dit ce qui n'existe que d'un côté ;
+  - déclarations d'une unité : `requires:`, `capabilities:`, `private:`, `overrides:` ;
+  - le lieur nomme chaque service en un seul endroit ;
+  - noms persistants des modules.
+- **Alias gardés.** `Membrane` (sous-classe d'`Edge`) et `DesktopFacet` (une facette), ainsi que `VatModule`, `ModuleLinker`, `ModuleInstance` et `KernelUnit` (sous-classes d'`Unit`, d'`UnitLinker`, d'`UnitInstance`). Les constructeurs d'avant (`Vat light:view:`, `Vat forHostCode:`, `VmWorld spawn:`) restent des raccourcis des préréglages. Rien n'est retiré : le code et les tests existants n'ont pas changé d'API.
+- **Mesures.**
+  - Bancs (`./bench/check.sh`) : tous sous le seuil sauf `gcpause` (+3 %), qui dépasse déjà sur master (+7,5 % mesuré au début du plan).
+  - Plus forts écarts ailleurs : `composite` +1,8 %, `ocollection` +1,7 %, `compile` +1,6 %, `dbcodec` +1,6 % (le test de globalité des symboles de l'encodeur, étape 7).
+  - Mémoire Lisp : `tests/sunit/lispmemory.st` vert, dans la suite entière.
+- **Bilan du plan.** Quatre notions au lieu d'une classe par cas :
+  - **unité** : `Unit`, `UnitLinker`, `Assembly`. Requis vérifiés et énumérés, capacités au lien, tout ou rien, plusieurs unités dans l'ordre de leurs dépendances. Les composites y passent pour leur vérification.
+  - **domaine** : `Domain`, `DomainSpec`, avec six préréglages sur les classes d'avant. Un protocole commun et `supports:`. Le préréglage `module` donne des modules dans l'hôte avec leur table de symboles, et leurs noms persistants.
+  - **bord** : `Edge`, membrane transitive, facette non transitive.
+  - **liaison** : `Binding`, `BindingTable` (`VatView` en est une).
+  - L'outil Domaines en est l'entrée commune.
+- **Restes, notés à chaque étape :**
+  - rechargement d'un module dans l'hôte ;
+  - symboles privés sur Wire et dans le registre de données ;
+  - changesets, cache compilé et image pour les classes de module ;
+  - hash des classes de module ;
+  - Browser (provenance, homonymes), inspecteur (bords), types (protocoles des exports) ;
+  - retrait de `vat-deny` et du `grant:` ambiant (plan « explicite »).
+

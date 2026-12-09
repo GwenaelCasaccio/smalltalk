@@ -1,4 +1,18 @@
-"Membranes (plan des vats, étape 7) : une membrane enveloppe un objet dans un mandataire ; tout ce
+"Bords (plan des domaines, étape 1) : un Edge enveloppe un objet dans un mandataire (MembraneRef) ;
+ réglages : sélecteurs permis (atténuation), transitivité, vérification des arguments, révocation.
+
+   e := Edge on: obj allowing: #(#a #b:) transitive: true.     bord transitif = membrane
+   e := Edge facet: obj allowing: #(#a #b:).                   bord non transitif = facette
+   e check: [:sel :args | args].                               vérifie ou corrige les arguments
+   e proxy.  e revoke.  e isTransitive.  e edgeKind (#wrapped)
+   Edge kindOf: x        #direct, #wrapped (mandataire d'un bord) ou #eventual (LightRef, FarRef,
+                         promesse, EventualRef), sans rien envoyer à x d'autre que class
+
+ Une facette ne laisse passer que les sélecteurs permis vers l'objet ; arguments et résultats
+ passent tels quels (sauf l'objet lui-même rendu : le mandataire), une erreur de l'objet ressort en
+ texte seulement (MembraneError). La facette du bureau (DesktopFacet, 93-desktopvat.st) en est une.
+
+ Membranes (plan des vats, étape 7) : une membrane enveloppe un objet dans un mandataire ; tout ce
  qui la traverse (arguments, résultats, blocs, objets rendus) est enveloppé à son tour, dans les
  deux sens, et un mandataire qui revient de l'autre côté redevient l'objet. revoke coupe d'un coup
  tous les mandataires de la membrane : plus aucun message ne passe (RevokedReference).
@@ -22,19 +36,41 @@ Error subclass: RevokedReference [ description [ ^'revoked reference' ] ]
 Error subclass: NotAllowed [ ]
 Error subclass: MembraneError [ ]
 
-Object subclass: Membrane [
-  | root outward inward revoked allowed |
-  Membrane class >> on: anObject [ ^self new setRoot: anObject allowed: nil ]
-  Membrane class >> on: anObject allowing: selectors [ ^self new setRoot: anObject allowed: selectors asSet ]
-  setRoot: anObject allowed: aSet [
+Object subclass: Edge [
+  | root outward inward revoked allowed transitive check |
+  "bord transitif (membrane), tout permis"
+  Edge class >> on: anObject [ ^self on: anObject allowing: nil transitive: true ]
+  Edge class >> on: anObject allowing: selectors [ ^self on: anObject allowing: selectors transitive: true ]
+  Edge class >> on: anObject allowing: selectors transitive: aBoolean [
+    ^self new setRoot: anObject allowed: (selectors isNil ifTrue: [nil] ifFalse: [selectors asSet]) transitive: aBoolean
+  ]
+  "bord non transitif : seuls ces sélecteurs, vers cet objet seulement"
+  Edge class >> facet: anObject allowing: selectors [ ^self on: anObject allowing: selectors transitive: false ]
+  "genre de bord d'une référence (seul class lui est envoyé : un mandataire y répond lui-même)"
+  Edge class >> kindOf: x [
+    | c |
+    c := x class.
+    c == MembraneRef ifTrue: [^#wrapped].
+    (c == LightRef or: [c == FarRef or: [c == Promise or: [c == EventualRef]]]) ifTrue: [^#eventual].
+    ^#direct
+  ]
+  setRoot: anObject allowed: aSet transitive: aBoolean [
     outward := IdentityDictionary new. inward := IdentityDictionary new.
-    revoked := false. allowed := aSet.
-    root := self wrap: anObject side: #out
+    revoked := false. allowed := aSet. transitive := aBoolean.
+    root := transitive
+      ifTrue: [self wrap: anObject side: #out]
+      ifFalse: [MembraneRef membrane: self target: anObject side: #out]
   ]
   "le mandataire de l'objet enveloppé"
   proxy [ ^root ]
   revoke [ revoked := true. outward := IdentityDictionary new. inward := IdentityDictionary new ]
   isRevoked [ ^revoked ]
+  isTransitive [ ^transitive ]
+  allowed [ ^allowed ]
+  edgeKind [ ^#wrapped ]
+  "bloc [:sélecteur :arguments | arguments] appelé avant chaque message vers l'objet (côté #out) :
+   rend les arguments à passer, ou signale une erreur (qui ressort telle quelle)"
+  check: aBlock [ check := aBlock ]
   "x traverse la membrane vers le côté side (#out : vers celui qui tient le mandataire de root,
    #in : vers l'objet enveloppé)"
   wrap: x side: side [ ^self wrap: x side: side depth: 0 ]
@@ -59,12 +95,19 @@ Object subclass: Membrane [
   "message reçu par un mandataire du côté side : l'objet le reçoit, arguments enveloppés vers lui,
    résultat vers l'appelant"
   forward: selector arguments: args target: target side: side [
-    | inner r |
+    | inner r a |
     revoked ifTrue: [^RevokedReference signal].
     (side == #out and: [allowed notNil and: [(allowed includes: selector) not]]) ifTrue: [
       ^NotAllowed new messageText: 'not allowed: ' , selector printString; signal].
+    a := (side == #out and: [check notNil]) ifTrue: [check value: selector value: args] ifFalse: [args].
+    transitive ifFalse: [
+      r := [target perform: selector withArguments: a asArray]
+        on: Error do: [:e |
+          (e isKindOf: RevokedReference) ifTrue: [e pass].
+          ^MembraneError new messageText: e messageText asString; signal].
+      ^r == target ifTrue: [root] ifFalse: [r]].
     inner := side == #out ifTrue: [#in] ifFalse: [#out].
-    r := [target perform: selector withArguments: (args collect: [:a | self wrap: a side: inner]) asArray]
+    r := [target perform: selector withArguments: (a collect: [:x | self wrap: x side: inner]) asArray]
       on: Error do: [:e |
         (e isKindOf: RevokedReference) ifTrue: [e pass].
         ^MembraneError new messageText: e messageText asString; signal].
@@ -72,7 +115,10 @@ Object subclass: Membrane [
   ]
 ]
 
-"mandataire d'une membrane (sans superclasse : tout message passe par la membrane)"
+"membrane : bord transitif (nom d'origine, gardé)"
+Edge subclass: Membrane [ ]
+
+"mandataire d'un bord (sans superclasse : tout message passe par le bord)"
 Object subclass: MembraneRef [
   | membraneOf membraneTarget membraneSide |
   MembraneRef class >> membrane: m target: t side: s [ ^self basicNew setMembrane: m target: t side: s ]
@@ -86,6 +132,7 @@ Object subclass: MembraneRef [
   membraneOf [ ^membraneOf ]
   membraneTarget [ ^membraneTarget ]
   membraneSide [ ^membraneSide ]
+  edgeKind [ ^#wrapped ]
   class [ <primitive: #objectClass> ]
   "vraie classe (miroirs, sérialiseurs : Object>>basicClass), sans transmission"
   basicClass [ <primitive: #objectClass> ]
@@ -142,6 +189,6 @@ Object subclass: DirectoryCapability [
 ]
 
 "unité du noyau : noms libres déclarés (82-units.st, vérifié par tests/sunit/kernelunits.st)"
-"requires: Array Association BoxedFloat64 ByteArray Character Error EventualRef False Fraction Fs
-  IdentityDictionary LargeNegativeInteger LargePositiveInteger NonBooleanReceiver Object SmallFloat64
-  SmallInteger String Symbol Transcript True UndefinedObject WriteStream"
+"requires: Array Association BoxedFloat64 ByteArray Character Error EventualRef False FarRef Fraction Fs
+  IdentityDictionary LargeNegativeInteger LargePositiveInteger LightRef NonBooleanReceiver Object Promise
+  SmallFloat64 SmallInteger String Symbol Transcript True UndefinedObject WriteStream"

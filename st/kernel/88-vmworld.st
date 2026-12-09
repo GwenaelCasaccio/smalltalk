@@ -36,7 +36,7 @@
  Modèle : VmWorld makeTemplate (enfant en pause, avant toute donnée de la session), puis
  VmWorld fromTemplate : copie du modèle (VM_SPAWN from=), sans repasser par l'hôte."
 
-Error subclass: WorldError [ ]
+DomainError subclass: WorldError [ ]
 
 Object subclass: VmWorld [
   | id sem lock lastOutput placement pending suspended reason timeLimit outputLimit resultLimit sourceLimit lispQuota sealed truncated options source raw bootSources heapSize priority maxVms |
@@ -730,6 +730,6 @@ Delay class extend [
 ]
 
 "unité du noyau : noms libres déclarés (82-units.st, vérifié par tests/sunit/kernelunits.st)"
-"requires: Array Character Delay DelayQueue Dictionary Error FileError Fs IdentityDictionary Integer Job
-  LowSpaceWatcher Object OrderedCollection Processor Semaphore Smalltalk String Transcript Vat VatConnection WeakRegistry Wire
-  World WriteStream"
+"requires: Array Character Delay DelayQueue Dictionary DomainError Error FileError Fs IdentityDictionary
+  Integer Job LowSpaceWatcher Object OrderedCollection Processor Semaphore Smalltalk String Transcript Vat
+  VatConnection WeakRegistry Wire World WriteStream"

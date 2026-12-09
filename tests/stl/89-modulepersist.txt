@@ -1,0 +1,15 @@
+--- noms
+('pm::PmPoint' 'pn::PmPoint' 'PmBox' 'OrderedCollection' )
+(true true nil nil )
+DomainError : a module named pm is already linked
+--- base objet
+DbError : db: #pmTag is a private selector of module pm (not persistent)
+(true 3 true 4 #pmTag )
+false
+(true true true )
+--- module retiré
+(nil nil true )
+DbUnknown
+4
+DbError : db: bad record: unknown class
+0
