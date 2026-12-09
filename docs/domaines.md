@@ -1,0 +1,85 @@
+# Domaines, unités et bords
+
+> Ébauche (plan des domaines, étape 0). Chaque section dit ce qui marche déjà et ce qui vient à
+> quelle étape ; le plan et son avancement sont dans [journal/domaines.md](journal/domaines.md).
+
+Le système a plusieurs façons d'isoler du code : vats légers, vats pour du code de l'hôte, VM
+enfants (conteneurs), membranes, facettes, modules, composites. Elles se ramènent à quatre notions :
+
+- une **unité** est ce qu'on assemble : elle dit ce qu'elle fournit et ce qu'elle requiert ;
+- un **domaine** est l'endroit où vivent des objets : ses réglages disent s'il partage le tas,
+  comment ses références sortent, quels noms il voit, quelle autorité il a ;
+- un **bord** est la règle qu'une référence subit en sortant d'un domaine ou d'un objet ;
+- une **liaison** est ce qu'un nom désigne dans un domaine.
+
+L'idée qui les relie : **tout ce qu'une unité peut atteindre lui vient de ses requis, et c'est le
+domaine où on la lie qui les satisfait.**
+
+## Domaines
+
+Un domaine se décrit par des réglages :
+
+| Réglage | Valeurs | Ce que ça change |
+|---|---|---|
+| `memory` | `#shared` / `#separate` | même tas (envoi sans copie, panne commune) ou VM enfant (copie, panne isolée) |
+| `edge` | `#direct` / `#wrapped` / `#eventual` / `#copy` | référence directe, enveloppée (révocable), lointaine (promesses), ou copie |
+| `names` | `#host` / `#own` | symboles et globales de l'hôte, ou table propre |
+| `authority` | capacités | rien par défaut hors de l'hôte |
+| `failure` | `#shared` / `#isolated` | quotas, budgets, arrêt séparé |
+| `turns` | `#sync` / `#strict` | E strict : `wait` interdit pendant un tour |
+| `priority` | 1-9 | part du processeur (VM enfants) |
+
+Et des préréglages, qui sont les façons de faire d'aujourd'hui :
+
+| Préréglage | Aujourd'hui | memory | edge | names |
+|---|---|---|---|---|
+| `host` | le système (`Vat local`) | shared | direct | host |
+| `module` | (étape 6) | shared | direct | own |
+| `hostCode` | `Vat forHostCode:` | shared | eventual | host |
+| `lightVat` | `Vat light:view:` | shared | eventual | own |
+| `vat` | `VmWorld` + `root` / `offer:` | separate | eventual | own |
+| `container` | `VmWorld`, `World`, `WorldSession`, `OutlineSandbox` | separate | copy | own |
+
+**Ce qui ne s'unifie pas** : un tas partagé ou séparé n'a ni le même coût ni la même sûreté. Un
+domaine répond à `supports:` pour ce qui n'existe que d'un côté (`#suspend`, `#blocks`,
+`#exactMemory`, `#seal`).
+
+*À venir (étape 5)* : `Domain spawn: aDomainSpec`, protocole commun (`state`, `stop`, `root`,
+`offer:`, `evaluate:`, `run:`, `link:`, `grant:`, `report`, limites sous un seul jeu de noms).
+*Déjà là* : l'état par domaine, `DomainLocal` (une case pour l'hôte et pour chaque vat léger).
+
+## Unités
+
+Une unité déclare ce qu'elle fournit et ce qu'elle requiert. On l'instancie par un **lien** : les
+requis sont résolus dans le domaine, les conflits détectés, tout est lié ou rien (`LinkError`).
+Remplacer une unité, c'est refaire le lien depuis l'instance précédente et migrer les instances.
+
+*Déjà là* : chaque fichier du noyau déclare ses noms libres (`"requires: …"`, `KernelUnit`) ; les
+modules d'un vat (`VatModule`, `ModuleLinker`) se lient tout ou rien et se rechargent.
+*À venir (étape 2)* : `Unit`, `UnitLinker` indépendants du vat.
+
+## Bords
+
+| Bord | Transitif | Révocable | Mode |
+|---|---|---|---|
+| membrane (`Membrane on:`) | oui | oui | wrapped |
+| facette (`DesktopFacet`) | non | oui | wrapped |
+| référence légère (`LightRef`) | — | — | eventual |
+| référence lointaine (`FarRef`) | — | lien coupé | eventual |
+| Wire | — | — | copy |
+
+*À venir (étape 1)* : `Edge`, une seule façon de les construire (`on:allowing:transitive:`) et de
+les interroger (`edgeKind`).
+
+## Liaisons
+
+| Genre | Exemples | Règle |
+|---|---|---|
+| constante | classes, symboles | partagée en lecture seule |
+| service | `Smalltalk`, `Fs`, `Processor`, `Transcript` | une capacité : un requis, accordé ou non |
+| état du domaine | globales écrites, variables de classe | une case par domaine (`DomainLocal`), partage déclaré (`sharedVariables`) |
+| dynamique | environnement du processus | par processus, hérité par copie |
+
+*Déjà là* : l'inventaire par genre (`BindingInventory`), la vue d'un vat (`VatView`), le refus
+d'un nom inconnu hors d'un domaine interactif.
+*À venir (étape 2b)* : `Binding`, `BindingTable`.

@@ -1,6 +1,6 @@
 # Domaines, unités et bords : une notion pour les frontières
 
-Plan du 2026-12-07, pas commencé. But : arrêter la multiplication des notions voisines (conteneurs, mondes, `VmWorld`, vats, vats légers, membranes, facettes, talents, composites, modules, miroirs des primitives) et les ramener à **quatre notions** (unité, domaine, bord, liaison), dont les autres sont des réglages. On cherche une seule métaphore, au lieu d'une classe par cas.
+Plan du 2026-12-07, commencé le 2026-12-09 (branche `domaines`, un commit par étape ; état par étape à la fin de ce fichier). But : arrêter la multiplication des notions voisines (conteneurs, mondes, `VmWorld`, vats, vats légers, membranes, facettes, talents, composites, modules, miroirs des primitives) et les ramener à **quatre notions** (unité, domaine, bord, liaison), dont les autres sont des réglages. On cherche une seule métaphore, au lieu d'une classe par cas.
 
 ## Constat
 
@@ -122,3 +122,74 @@ Le chantier des composites est en cours (worktree `composites`, étape 0 faite, 
 - plan des miroirs des primitives → étape 4 (requis de primitive satisfait par un miroir) ;
 - plan des applications en vats (en pause) → étape 5 (placement = préréglage) ;
 - FFI distant (plan) → un futur préréglage `process` (memory `#separate`, edge `#eventual`, hors de la VM).
+
+## Étape 0 : conception et nomenclature (faite le 2026-12-09)
+
+### Ce qui existe déjà depuis le plan
+
+Le plan « sans globales, primitives explicites » (`explicite.md`, PR #28) et les composites (PR #24) ont posé une partie des fondations. On s'appuie dessus au lieu de les refaire :
+
+| Notion du plan | Déjà là | Où |
+|---|---|---|
+| Unité qui déclare ses requis | chaque fichier du noyau déclare ses noms libres (`"requires: …"`), vérifié par un test | `KernelUnit`, `82-units.st`, `tests/sunit/kernelunits.st` |
+| Lien tout ou rien, à blanc, rechargement + migration | pour les modules d'un vat | `ModuleLinker`, `ModuleInstance`, `VatModule` (`88-vatmodule.st`) |
+| Liaisons rangées par genre | inventaire constante / service / état, cliquet | `BindingInventory` (`82-inventory.st`), `tests/sunit/inventory.st` |
+| État du domaine | une case par domaine (hôte, chaque vat léger) ; partage déclaré | `DomainLocal`, `sharedVariables` (`82-domainlocal.st`) |
+| Table des liaisons d'un domaine | vue d'un vat léger, liée une fois | `VatView` (`88-vat.st`) |
+| Nom absent | `UndeclaredNameError` hors d'un domaine interactif ; `LinkError` dans un module | `Behavior>>compile:`, `82-reflect.st` |
+| Requis de capacité | primitives d'autorité par `Capability` tenue (dernier argument), `FileAccess` dans les vats | `10-object.st`, `25-capability.lisp` |
+| Un nom devient une classe (persistance) | un seul point | `ClassRegistry classNamed:` |
+| Assemblage d'objets | composites aplatis, exports, conflits | `CompositeLayout` (`83-composite.st`) |
+| Bords | membrane transitive, facette du bureau, références légères et lointaines | `Membrane`/`MembraneRef`, `DesktopFacet`, `LightRef`, `FarRef` |
+
+Ce qui manque : un **lieur indépendant du vat**, un **bord** commun, une **table de liaisons** qui ne soit pas propre aux vats, et surtout un **domaine** unique au-dessus de `Vat` et `VmWorld` (aujourd'hui quatre façons de créer, deux sortes de références, deux jeux de limites, deux outils).
+
+### Nomenclature retenue
+
+| Nom | Rôle | Remplace ou généralise |
+|---|---|---|
+| `Unit` | description : `provides`, `requires`, contenu (classes, extensions, état) | `VatModule` et `KernelUnit` en deviennent des sortes |
+| `UnitLinker` | lien générique : résolution, conflits, à blanc, tout ou rien, rétablissement, lien depuis l'instance précédente + migration, retrait | extrait de `ModuleLinker`, qui en devient la spécialisation pour un vat (symboles du vat) |
+| `UnitInstance` | une unité liée dans un domaine | `ModuleInstance` en devient la sorte des vats |
+| `LinkError` | échec d'un lien (existe : `82-reflect.st`) | gardé ; énumère les requis non satisfaits |
+| `Binding` | nom → case : genre (`#constant #service #state #dynamic`), mode (`#share #private #absent #far #wrapped`) | les entrées de `VatView`, les genres de `BindingInventory` |
+| `BindingTable` | les liaisons d'un domaine, liées une fois | `VatView` en devient une sorte |
+| `Edge` | bord : sélecteurs permis, transitivité, révocation, mode (`#direct #wrapped #eventual #copy`) | `Membrane` (transitive), facette (non transitive) |
+| `Domain` | espace d'objets : réglages, liaisons, autorité, protocole commun | façade sur `Vat` (hôte, léger, code de l'hôte) et `VmWorld` (+ lien CapTP) |
+| `DomainSpec` | réglages + préréglages, création unique (`Domain spawn: aSpec`) | `Vat light:view:`, `Vat forHostCode:`, `VmWorld spawn:`/`cloneOf:`/`fromTemplate`, `WorldSpec` |
+| `DomainLocal` | état par domaine (existe) | gardé tel quel : `currentDomain` rendra le domaine plutôt que le vat |
+
+Les classes actuelles restent l'implémentation ; les nouveaux noms sont d'abord des façades et des superclasses communes. Les anciens constructeurs restent comme raccourcis documentés (étape 9 : alias gardés ou retirés).
+
+### Préréglages, précisés
+
+Le préréglage `lightVat` du plan se dédouble, comme le code actuel (`Vat forHostCode:` n'a ni vue ni table de symboles) :
+
+| Préréglage | memory | edge | names | turns | Construit sur |
+|---|---|---|---|---|---|
+| `host` | shared | direct | host | sync | le système (`Vat local`) |
+| `module` | shared | direct | own | sync | table de symboles sans vat (étape 6) |
+| `hostCode` | shared | eventual | host | strict | `Vat forHostCode:` (applications placées dans un vat) |
+| `lightVat` | shared | eventual | own | strict | `Vat light:view:` |
+| `vat` | separate | eventual | own | strict | `VmWorld` + `VatConnection` (`root`, `offer:`) |
+| `container` | separate | copy | own | sync | `VmWorld` / `World` / `WorldSession` / `OutlineSandbox` |
+
+Ce qui reste différent se demande au domaine plutôt qu'à sa classe : `aDomain supports: #suspend` (budget suspendable : VM séparée seulement), `#blocks` (un bloc ne passe qu'en mémoire partagée), `#exactMemory` (mémoire exacte d'une VM séparée, estimée pour un vat léger), `#seal`. Un réglage incohérent (`memory: #separate` avec `edge: #direct`) est refusé (`DomainError`, sous-classe de `VatError`).
+
+### Protocole commun d'un domaine (étape 5)
+
+`name`, `spec`, `state` (`#ready #running #suspended #done #dead`), `stopReason`, `stop` ; `root`, `offer:` ; `evaluate:` (texte), `run:` (bloc : mémoire partagée seulement) ; `link:`/`unlink:` (unités) ; `grant:`/`revoke:` (capacités) ; `edge` ; `report` (mémoire, instructions, travail du GC, processus, tours, messages en attente) ; limites sous un seul jeu de noms (`maxMemory:`, `maxGcInstructions:`, `maxInstructions:`, `maxMs:`, `maxProcesses:`, `maxPending:`, `maxOutput:`, `priority:`). Erreurs : `VatGone` et `WorldError` deviennent des sous-classes de `DomainError`.
+
+### Règles
+
+- **Aucun changement de la syntaxe ni du code produit** : les deux compilateurs ne bougent pas ; les déclarations passent par des descriptions (`Unit`, `DomainSpec`) et les commentaires `requires:` déjà en place.
+- **Rien à l'exécution** : le lien choisit quelles Associations vont dans les littéraux (comme `ModuleLinker`) ; bancs inchangés à chaque étape.
+- **Le système reste vert à chaque étape** : façades d'abord, suites existantes rejouées par préréglage (tests paramétrés `<data:>`).
+- **Validation d'une étape** : tests touchés + une variante GC en local, suite entière une fois avant de pousser ; les variantes complètes dans la CI.
+
+### Ordre révisé
+
+Les composites sont terminés (PR #24) sans lieur commun : l'étape 3 se réduit à faire passer la vérification de `CompositeLayout` (fournit/requiert, conflits, tout ou rien) par le même vérificateur que `UnitLinker`, l'aplatissement restant le sien. Ordre : 1 (bord), 2 (unité et lieur), 2b (liaisons), 3 (composites, réduite), 4 (requis = capacités), 5 (domaine, qui unifie les vats), 6 (modules), 7 (persistance), 8 (outil unique), 9 (ménage).
+
+Guide : ébauche de [`docs/domaines.md`](../domaines.md).
+
