@@ -725,6 +725,246 @@
     (sb-str b)))
 
 ; le nom du test contient `tr-only` (tous si 0)
+; --- propriétés (étape 6b) : une propriété est une fonction d'un argument qui rend non nul si elle
+; tient. `expect-property` la vérifie sur `tr-cases` valeurs tirées d'un générateur, des plus petites
+; aux plus grandes ; la graine (`tr-seed`, `--seed`) est mêlée au nom du test : chaque test a sa
+; suite de valeurs, la même à chaque lancement. Le premier contre-exemple est réduit : tant qu'une
+; valeur plus simple (plus près de 0 ou de la borne, vecteur ou chaîne plus courts, éléments plus
+; simples) met encore la propriété en défaut, elle le remplace. Une erreur de la VM dans la
+; propriété fait échouer le test comme ailleurs (sans réduction).
+(struct tr-gen kind lo hi elem)
+(define tr-seed 1)
+(define tr-cases 100)
+(define tr-rand 0)
+; évaluations au plus pendant une réduction
+(define tr-shrink-max 2000)
+
+(define (tr-gen-new kind lo hi elem)
+  (let ((g (xmalloc (sizeof tr-gen))))
+    (set-tr-gen-kind! g kind)
+    (set-tr-gen-lo! g lo)
+    (set-tr-gen-hi! g hi)
+    (set-tr-gen-elem! g elem)
+    g))
+
+; entiers de [lo, hi] (les bornes, et 0 s'il en est, plus souvent)
+(define (gen-int lo hi) (tr-gen-new 1 lo hi 0))
+; vecteurs (vec) de 0 à `max` valeurs tirées de `elem`
+(define (gen-vec elem max) (tr-gen-new 2 0 max elem))
+; chaînes de 0 à `max` lettres minuscules
+(define (gen-string max) (tr-gen-new 3 0 max 0))
+
+; générateur pseudo-aléatoire (congruence linéaire, 31 bits : pas de dépassement)
+(define (tr-rand31!)
+  (set! tr-rand (& (+ (* tr-rand 1103515245) 12345) 2147483647))
+  tr-rand)
+(define (tr-rand64!)
+  (| (<< (tr-rand31!) 33) (| (<< (tr-rand31!) 2) (& (tr-rand31!) 3))))
+(define (tr-rand-seed! name)
+  (set! tr-rand (& (+ (& tr-seed 2147483647) (mem-hash name (str-len name))) 2147483647)))
+
+; entier de [lo, hi] ; un intervalle plus large que i64 se tire par rejet
+(define (tr-rand-in lo hi)
+  (let ((d (-? hi lo -1)) (span 0) (v 0))
+    (set! span (if (< d 0) -1 (+? d 1 -1)))
+    (if (< span 0)
+        (begin
+          (set! v (tr-rand64!))
+          (while (or (< v lo) (> v hi)) (set! v (tr-rand64!)))
+          v)
+        (+ lo (mod (>>> (tr-rand64!) 1) span)))))
+
+; cible de la réduction d'un entier : 0 s'il est dans l'intervalle, sinon la borne la plus proche
+(define (tr-int-target g)
+  (cond ((> (tr-gen-lo g) 0) (tr-gen-lo g))
+        ((< (tr-gen-hi g) 0) (tr-gen-hi g))
+        (else 0)))
+
+; valeur de `g` pour la taille `size` (1 à 100 : longueurs au plus max * size / 100)
+(define (tr-gen-value g size)
+  (let ((k (tr-gen-kind g)) (n 0) (r 0))
+    (cond
+      ((= k 1)
+       (set! r (mod (tr-rand31!) 8))
+       (cond ((= r 0) (tr-gen-lo g))
+             ((= r 1) (tr-gen-hi g))
+             ((= r 2) (tr-int-target g))
+             (else (tr-rand-in (tr-gen-lo g) (tr-gen-hi g)))))
+      ((= k 2)
+       (set! r (rvec-new))
+       (set! n (tr-rand-in 0 (/ (* (tr-gen-hi g) size) 100)))
+       (dotimes (_i n) (vec-push! r (tr-gen-value (tr-gen-elem g) size)))
+       r)
+      (else
+       (set! n (tr-rand-in 0 (/ (* (tr-gen-hi g) size) 100)))
+       (set! r (ralloc (+ n 1)))
+       (dotimes (i n) (store u8 (+ r i) (+ 97 (tr-rand-in 0 25))))
+       (store u8 (+ r n) 0)
+       r))))
+
+; copie de `v` (dans l'arène ouverte)
+(define (tr-copy-value g v)
+  (let ((k (tr-gen-kind g)) (r 0) (n 0))
+    (cond ((= k 1) v)
+          ((= k 2)
+           (set! r (rvec-new))
+           (dotimes (i (vec-len v)) (vec-push! r (tr-copy-value (tr-gen-elem g) (vec-get v i))))
+           r)
+          (else
+           (set! n (str-len v))
+           (set! r (ralloc (+ n 1)))
+           (mem-copy! r v (+ n 1))
+           r))))
+
+; --- réduction : candidats plus simples qu'une valeur (vec de valeurs, les plus simples d'abord)
+(define (tr-int-candidates! out g v)
+  (let ((t (tr-int-target g)) (d 0) (k 0))
+    (if (!= v t)
+        (begin
+          (vec-push! out t)
+          ; vers la cible de d/2, d/4… jusqu'à un pas (recherche dichotomique de la plus petite
+          ; valeur en défaut) ; un écart qui dépasse i64 : la moitié de chaque côté
+          (set! d (-? v t 0))
+          (set! k (if (= d 0) (- (/ v 2) (/ t 2)) (/ d 2)))
+          (while (!= k 0)
+            (vec-push! out (- v k))
+            (set! k (/ k 2)))
+          (if (> v t) (vec-push! out (- v 1)) (vec-push! out (+ v 1)))))
+    out))
+
+; copie des éléments [a, b) de `v`, sans l'élément `skip` (-1 : aucun), `i` remplacé par `x`
+(define (tr-vec-copy v a b skip i x)
+  (let ((r (rvec-new)) (j a))
+    (while (< j b)
+      (if (!= j skip) (vec-push! r (if (= j i) x (vec-get v j))))
+      (set! j (+ j 1)))
+    r))
+
+(define (tr-vec-candidates! out g v)
+  (let ((n (vec-len v)) (sub 0) (j 0) (k 0))
+    (if (> n 0) (vec-push! out (rvec-new)))
+    (if (> n 1)
+        (begin
+          (vec-push! out (tr-vec-copy v 0 (/ n 2) -1 -1 0))
+          (vec-push! out (tr-vec-copy v (/ n 2) n -1 -1 0))))
+    (while (< j (min n 32))
+      (vec-push! out (tr-vec-copy v 0 n j -1 0))
+      (set! j (+ j 1)))
+    (set! j 0)
+    (while (< j (min n 16))
+      (set! sub (tr-candidates (tr-gen-elem g) (vec-get v j)))
+      (set! k 0)
+      (while (< k (min (vec-len sub) 4))
+        (vec-push! out (tr-vec-copy v 0 n -1 j (vec-get sub k)))
+        (set! k (+ k 1)))
+      (set! j (+ j 1)))
+    out))
+
+; chaîne `s` de longueur n, sans l'octet `skip`, octet `i` remplacé par `c`, de [a, b)
+(define (tr-str-copy s a b skip i c)
+  (let ((r (ralloc (+ (- b a) 1))) (j a) (n 0))
+    (while (< j b)
+      (if (!= j skip)
+          (begin
+            (store u8 (+ r n) (if (= j i) c (load u8 (+ s j))))
+            (set! n (+ n 1))))
+      (set! j (+ j 1)))
+    (store u8 (+ r n) 0)
+    r))
+
+(define (tr-str-candidates! out s)
+  (let ((n (str-len s)) (j 0) (c 0))
+    (if (> n 0) (vec-push! out (tr-str-copy s 0 0 -1 -1 0)))
+    (if (> n 1)
+        (begin
+          (vec-push! out (tr-str-copy s 0 (/ n 2) -1 -1 0))
+          (vec-push! out (tr-str-copy s (/ n 2) n -1 -1 0))))
+    (while (< j (min n 32))
+      (vec-push! out (tr-str-copy s 0 n j -1 0))
+      (set! j (+ j 1)))
+    (set! j 0)
+    (while (< j (min n 16))
+      (set! c (load u8 (+ s j)))
+      (if (> c 97) (vec-push! out (tr-str-copy s 0 n -1 j 97)))
+      (set! j (+ j 1)))
+    out))
+
+(define (tr-candidates g v)
+  (let ((out (rvec-new)) (k (tr-gen-kind g)))
+    (cond ((= k 1) (tr-int-candidates! out g v))
+          ((= k 2) (tr-vec-candidates! out g v))
+          (else (tr-str-candidates! out v)))))
+
+; texte d'une valeur : entier, [a b c], "chaîne"
+(define (tr-value-into! b g v)
+  (let ((k (tr-gen-kind g)) (j 0))
+    (cond ((= k 1) (dbg-sb-int! b v))
+          ((= k 2)
+           (sb-putc! b 91)
+           (while (< j (vec-len v))
+             (if (> j 0) (sb-putc! b 32))
+             (tr-value-into! b (tr-gen-elem g) (vec-get v j))
+             (set! j (+ j 1)))
+           (sb-putc! b 93))
+          (else (tr-sb-quoted! b v)))
+    b))
+
+; `prop` tient pour `tr-cases` valeurs de `g` ; rend 1 si oui. Sinon : le plus petit contre-exemple
+; trouvé, le numéro du cas, les pas de réduction et la graine
+; Les valeurs tirées vivent dans une arène, le temps de leur cas (une propriété ne doit pas en
+; garder une) : une arène par cas, rendue s'il passe ; pendant la réduction, une par tour, dont seul
+; le contre-exemple retenu est copié dans celle du cas.
+(define (expect-property g prop)
+  (let ((i 0) (bad 0) (found 0) (cands 0) (j 0) (steps 0) (evals 0) (more 1) (b 0) (v 0)
+        (outer 0) (case-r 0) (round 0) (keep 0))
+    (set! tr-checks (+ tr-checks 1))
+    (if (= tr-rand 0) (tr-rand-seed! (if tr-current tr-current "(hors d'un test)")))
+    (set! outer cur-region)
+    (while (and (= found 0) (< i tr-cases))
+      (region-enter!)
+      (set! v (tr-gen-value g (+ 1 (/ (* i 100) tr-cases))))
+      (if (= (call prop v) 0)
+          (begin (set! found 1) (set! bad v))
+          (region-leave! outer))
+      (set! i (+ i 1)))
+    (if found
+        (begin
+          (set! case-r cur-region)
+          (while (and more (< evals tr-shrink-max))
+            (set! more 0)
+            (region-enter!)
+            (set! round cur-region)
+            (set! cands (tr-candidates g bad))
+            (set! j 0)
+            (while (and (= more 0) (< j (vec-len cands)) (< evals tr-shrink-max))
+              (set! evals (+ evals 1))
+              (if (= (call prop (vec-get cands j)) 0)
+                  (begin
+                    ; copié dans l'arène du cas avant de rendre celle du tour
+                    (set! cur-region case-r)
+                    (set! keep (tr-copy-value g (vec-get cands j)))
+                    (set! cur-region round)
+                    (set! bad keep)
+                    (set! steps (+ steps 1))
+                    (set! more 1)))
+              (set! j (+ j 1)))
+            (region-leave! case-r))
+          (set! b (tr-fail-into! (frame-pointer)))
+          (sb-puts! b "falsified by ")
+          (tr-value-into! b g bad)
+          (sb-puts! b " (case ")
+          (dbg-sb-int! b i)
+          (sb-puts! b " of ")
+          (dbg-sb-int! b tr-cases)
+          (sb-puts! b ", ")
+          (dbg-sb-int! b steps)
+          (sb-puts! b " shrinks, seed ")
+          (dbg-sb-int! b tr-seed)
+          (sb-putc! b 41)
+          (tr-report! b)
+          (region-leave! outer)))
+    (return (= found 0))))
+
 (define (tr-selected? name)
   (and (or (= tr-exact 0) (= (strcmp name tr-exact) 0))
        (or (= tr-only 0)
@@ -741,6 +981,7 @@
       (if (and (tr-function? f) (tr-selected? (dbg-fn-name f)))
           (begin
             (set! tr-current (dbg-fn-name f))
+            (set! tr-rand 0)
             (set! tr-failed 0)
             (set! tr-status 0)
             (set! tr-message 0)

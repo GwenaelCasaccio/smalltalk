@@ -137,6 +137,41 @@ fn without_isolation_a_vm_error_stops_the_run_in_its_test() {
 }
 
 #[test]
+fn properties_are_shrunk_and_seeded() {
+    // contre-exemple réduit, numéro du cas, pas de réduction et graine ; la même graine redonne la
+    // même sortie, une autre graine d'autres valeurs (mais le même minimum pour un entier)
+    let run = |seed: Option<&str>| {
+        let mut c = Command::new(env!("CARGO_BIN_EXE_lisp"));
+        c.current_dir(env!("CARGO_MANIFEST_DIR")).arg("--test");
+        if let Some(s) = seed {
+            c.args(["--seed", s]);
+        }
+        let o = c.arg("tests/lisptest/failing/properties.lisp").output().unwrap();
+        assert_eq!(o.status.code(), Some(4), "{}", text(&o.stderr));
+        text(&o.stdout)
+    };
+    let f = "tests/lisptest/failing/properties.lisp";
+    assert_eq!(
+        run(None),
+        format!(
+            "FAIL test-shrinks
+  {f}:10: (expect-property (gen-int 0 100000) small)
+    falsified by 1000 (case 2 of 100, 9 shrinks, seed 1)
+  {f}:11: (expect-property (gen-string 30) no-q)
+    falsified by \"q\" (case 25 of 100, 2 shrinks, seed 1)
+  {f}:12: (expect-property (gen-vec (gen-int 0 50) 20) sum-small))
+    falsified by [43 7 50] (case 17 of 100, 3 shrinks, seed 1)
+2 tests, 4 expectations: 1 failed
+"
+        )
+    );
+    assert_eq!(run(Some("1")), run(None));
+    let other = run(Some("7"));
+    assert!(other.contains("falsified by 1000 (case 2 of 100, 12 shrinks, seed 7)"), "{other}");
+    assert_ne!(other, run(None));
+}
+
+#[test]
 fn more_expectations_and_skips() {
     let o = Command::new(env!("CARGO_BIN_EXE_lisp"))
         .current_dir(env!("CARGO_MANIFEST_DIR"))

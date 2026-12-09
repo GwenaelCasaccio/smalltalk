@@ -1667,9 +1667,10 @@ impl Vm {
             let iso = if isolate { "" } else { "(set! tr-isolate 0)" };
             format!("(set! tr-verbose 1)(set! tr-budget {budget}){iso}{only}(test-run!)\n")
         });
+        // comme `lisp --test` : le lanceur d'abord (ses globales sont prêtes pour le niveau principal)
         let mut srcs = vec![(name, src)];
         if let Some(r) = &run {
-            srcs.push(crate::lang::TESTLIB);
+            srcs.insert(0, crate::lang::TESTLIB);
             srcs.push(("<lisp-test-run>", r.as_str()));
         }
         let Some(service) = &self.code_service else { return -fs::ENOSYS };

@@ -57,3 +57,24 @@
     (expect-eq (oop-at a2 49) one)
     (expect-eq (float-imm-bits (oop-at a2 7)) (<< 1 63))
     (expect-eq (float-imm-bits (oop-at a2 8)) 0)))
+
+; propriétés (étape 6b des tests Lisp) : n'importe quels bits d'un flottant dont l'exposant est
+; immédiat (ou ±0.0, trouvé par la propriété) font l'aller-retour, sont un flottant (ni entier ni
+; pointeur) ; les autres sont refusés
+(define (float-bits-ok w)
+  (let ((e (& (>>> w 52) 2047)) (zero (= (& w 9223372036854775807) 0)))
+    (if (float-imm-ok? w)
+        (and (or zero (and (>= e 897) (<= e 1151)))
+             (= (float-imm-bits (float-imm w)) w)
+             (float? (float-imm w)) (not (int? (float-imm w))) (not (ptr? (float-imm w))))
+        (and (not zero) (or (< e 897) (> e 1151))))))
+(define (test-float-tag-property)
+  (expect-property (gen-int -9223372036854775808 9223372036854775807) float-bits-ok)
+  ; exposants près des bornes : des bits bas au hasard, l'exposant dans [890, 1160]
+  (expect-property (gen-int (<< 890 52) (- (<< 1161 52) 1)) float-bits-ok))
+
+; SmallInteger : tout entier de 63 bits fait l'aller-retour et reste un entier
+(define (small-int-ok n)
+  (and (= (int-val (st-int n)) n) (int? (st-int n)) (not (float? (st-int n))) (not (ptr? (st-int n)))))
+(define (test-small-int-tag-property)
+  (expect-property (gen-int -4611686018427387904 4611686018427387903) small-int-ok))

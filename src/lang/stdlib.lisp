@@ -303,7 +303,11 @@
 ; ajoute l'écriture décimale de `n`
 (define (sb-int! b n)
   (if (< n 0)
-      (begin (sb-putc! b 45) (sb-uint! b (- n)))
+      (begin
+        (sb-putc! b 45)
+        ; (- n) déborde pour le plus petit entier : les chiffres de -(n / 10), puis le dernier
+        (if (<= n -10) (sb-uint! b (- (/ n 10))))
+        (sb-putc! b (- 48 (mod n 10))))
       (sb-uint! b n)))
 
 (define (sb-uint! b n)

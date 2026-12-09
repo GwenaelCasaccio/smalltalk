@@ -412,6 +412,40 @@ l'avaient inlinée sont recompilées) ; elles disparaissent avec la copie du tes
 seulement avec `--no-isolate`). `lisp --test` compile **sans inlining** pour qu'une doublure atteigne
 aussi les appels écrits dans le test lui-même ; `--inline` compile comme sans `--test`.
 
+### Propriétés
+
+Une propriété est une fonction d'un argument qui rend non nul si elle tient ; `expect-property` la
+vérifie sur 100 valeurs tirées d'un générateur, des plus petites aux plus grandes, puis **réduit** le
+premier contre-exemple (la valeur la plus simple qui la met encore en défaut) :
+
+```lisp
+(define (sum-small v) (< (sum v) 100))
+(define (test-sums)
+  (expect-property (gen-vec (gen-int 0 50) 20) sum-small))
+```
+
+```
+  props.lisp:3: (expect-property (gen-vec (gen-int 0 50) 20) sum-small))
+    falsified by [43 7 50] (case 17 of 100, 3 shrinks, seed 1)
+```
+
+| Générateur | Valeurs | Réduites vers |
+|---|---|---|
+| `(gen-int lo hi)` | entiers de `[lo, hi]`, les bornes et 0 plus souvent | 0 (ou la borne la plus proche), par moitiés |
+| `(gen-vec g max)` | `vec` de 0 à `max` valeurs de `g` | moins d'éléments, éléments réduits |
+| `(gen-string max)` | chaînes de 0 à `max` lettres minuscules | plus courtes, lettres vers `a` |
+
+Les tirages sont déterministes : la graine (`--seed N`, 1 par défaut) est mêlée au nom du test,
+chaque test a sa suite de valeurs, la même à chaque lancement ; `--cases N` change le nombre de
+valeurs. Les valeurs tirées vivent dans une arène le temps de leur cas : une propriété ne doit pas en
+garder une, et doit rendre ce qu'elle alloue (elle tourne des centaines de fois). Une erreur de la VM
+dans la propriété fait échouer le test sans réduction. La réduction est gloutonne : elle s'arrête sur
+un minimum local (`[43 7 50]` plutôt que `[50 50]`).
+
+Exemples : `tests/lisptest/properties.lisp` (vec, table de hachage comparée à un modèle, tampons,
+écriture des entiers : elle a trouvé que `sb-int!` débordait pour le plus petit entier),
+`tests/st/12-floattag.lisp` (étiquettes des flottants et des entiers du runtime).
+
 ### Tests du runtime Smalltalk
 
 `tests/st/*.lisp` sont des suites lancées **dans le runtime** (`st/*.lisp` chargé) par le harnais

@@ -30,6 +30,9 @@ Compile les FILE comme un seul programme (dans l'ordre) et l'exécute ; chaque `
   --test-budget N
                  avec --test : au plus N instructions par test isolé (défaut : 2000000000 ;
                  0 = sans limite)
+  --seed N       avec --test : graine des propriétés (expect-property ; défaut : 1), mêlée au nom
+                 de chaque test
+  --cases N      avec --test : valeurs essayées par propriété (défaut : 100)
   --only TEXTE   avec --test : seulement les tests dont le nom contient TEXTE
   --inline       avec --test : compiler avec l'inlining, comme sans --test (par défaut, les
                  tests sont compilés sans : une doublure, stub! ou spy!, atteint alors tous les
@@ -121,6 +124,8 @@ fn main() -> ExitCode {
     let (mut disasm, mut trace, mut profile, mut lint, mut test) = (false, false, false, false, false);
     let mut isolate = true;
     let mut test_budget: Option<u64> = None;
+    let mut seed: Option<u64> = None;
+    let mut cases: Option<u64> = None;
     let mut only: Option<String> = None;
     let mut inline_tests = false;
     let mut junit: Option<String> = None;
@@ -158,6 +163,8 @@ fn main() -> ExitCode {
                 Ok(())
             }
             "--test-budget" => number("--test-budget", args.next()).map(|n| test_budget = Some(n)),
+            "--seed" => number("--seed", args.next()).map(|n| seed = Some(n)),
+            "--cases" => number("--cases", args.next()).map(|n| cases = Some(n.max(1))),
             "--inline" => {
                 inline_tests = true;
                 Ok(())
@@ -256,6 +263,12 @@ fn main() -> ExitCode {
         }
         if let Some(n) = test_budget {
             run.push_str(&format!("(set! tr-budget {n})\n"));
+        }
+        if let Some(n) = seed {
+            run.push_str(&format!("(set! tr-seed {n})\n"));
+        }
+        if let Some(n) = cases {
+            run.push_str(&format!("(set! tr-cases {n})\n"));
         }
         if let Some(t) = &only {
             run.push_str(&format!("(set! tr-only {})\n", lisp_string(t)));
