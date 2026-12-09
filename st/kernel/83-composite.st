@@ -263,28 +263,23 @@ Object subclass: CompositeLayout [
    des emplacements), appelé par la méthode engendrée initializeComponents"
   initOrder [ ^initOrder ]
   computeInitOrder: r [
-    | deps done order visit cycle |
-    deps := Dictionary new.
-    slots do: [:a | | d |
-      d := OrderedCollection new.
-      a value requires do: [:s | | from |
-        from := exports at: s ifAbsent: [nil].
-        (from notNil and: [(from at: 1) ~~ a key and: [(d includes: (from at: 1)) not]]) ifTrue: [d add: (from at: 1)]].
-      deps at: a key put: d].
-    done := Dictionary new.
-    order := OrderedCollection new.
-    cycle := nil.
-    visit := nil.
-    visit := [:slot :path |
-      (done at: slot ifAbsent: [nil]) == #doing ifTrue: [cycle isNil ifTrue: [cycle := path , {slot}]].
-      (done includesKey: slot) ifFalse: [
-        done at: slot put: #doing.
-        (deps at: slot) do: [:d | visit value: d value: (path , {slot})].
-        done at: slot put: #done.
-        order add: slot]].
-    slots do: [:a | visit value: a key value: #()].
-    cycle isNil ifFalse: [^r add: 'initialization cycle: ' , (self joined: cycle)].
-    initOrder := order asArray
+    | a |
+    a := self assemblyFor: #().
+    a computeOrder.
+    a problems isEmpty ifFalse: [^r addAll: a problems].
+    initOrder := a order
+  ]
+  "l'assemblage des emplacements (Assembly, 82-units.st) : requis de chaque composant, exports
+   déjà calculés (sélecteur -> emplacement)"
+  assemblyFor: own [
+    | a ex |
+    a := Assembly new.
+    slots do: [:sl | a part: sl key provides: #() requires: sl value requires].
+    ex := Dictionary new.
+    exports keysAndValuesDo: [:s :e | ex at: s put: (e at: 1)].
+    a exports: ex.
+    a ambient: [:s | (own includes: s) or: [Composite canUnderstand: s]].
+    ^a
   ]
   "chaque méthode du composite se compile avec ses champs et ses emplacements (vérifiée par le
    compilateur Smalltalk en mode modèle : rien n'est installé)"
@@ -357,20 +352,18 @@ Object subclass: CompositeLayout [
    plusieurs : celui de resolve:, sinon conflit ; puis les alias ; moins hide: et les méthodes du
    composite"
   computeExports: r for: cls [
-    | by own |
+    | own a |
     own := self ownSelectorsFor: cls.
-    by := Dictionary new.
-    slots do: [:a |
-      a value provides do: [:s |
-        ((self isExcluded: s from: a key) or: [own includes: s])
-          ifFalse: [(by at: s ifAbsentPut: [OrderedCollection new]) add: a key]]].
+    a := Assembly new.
+    slots do: [:sl |
+      a part: sl key
+        provides: (sl value provides reject: [:s | (self isExcluded: s from: sl key) or: [own includes: s]])
+        requires: #()].
+    resolutions keysAndValuesDo: [:s :slot | a resolve: s to: slot].
+    a computeExports.
+    r addAll: a problems.
     exports := Dictionary new.
-    (by keys asArray sort: [:x :y | x <= y]) do: [:s | | who pick |
-      who := by at: s.
-      pick := who size = 1 ifTrue: [who first] ifFalse: [resolutions at: s ifAbsent: [nil]].
-      (pick notNil and: [who includes: pick])
-        ifTrue: [exports at: s put: {pick. s}]
-        ifFalse: [r add: 'conflict: ' , s printString , ' is provided by ' , (self joined: who)]].
+    a exports keysAndValuesDo: [:s :slot | exports at: s put: {slot. s}].
     aliases do: [:e |
       (exports includesKey: (e at: 1))
         ifTrue: [r add: 'alias: ' , (e at: 1) printString , ' is already exported by ' , ((exports at: (e at: 1)) at: 1)]
@@ -383,12 +376,10 @@ Object subclass: CompositeLayout [
   "chaque sélecteur requis est compris par le composite : exporté, écrit dans le composite, ou
    hérité de Composite"
   checkRequires: r for: cls [
-    | own |
-    own := self ownSelectorsFor: cls.
-    slots do: [:a |
-      a value requires do: [:s |
-        ((exports includesKey: s) or: [(own includes: s) or: [Composite canUnderstand: s]])
-          ifFalse: [r add: a key , ' requires ' , s printString]]]
+    | a |
+    a := self assemblyFor: (self ownSelectorsFor: cls).
+    a checkRequires.
+    r addAll: a problems
   ]
   "chaque envoi à local (méthodes des composants) ou à un emplacement (méthodes du composite)
    vise une méthode du composant"
@@ -749,6 +740,6 @@ Behavior extend [
 ]
 
 "unité du noyau : noms libres déclarés (82-units.st, vérifié par tests/sunit/kernelunits.st)"
-"requires: Array Behavior CompiledMethod Dictionary Error IdentityDictionary Object OrderedCollection Set
-  Smalltalk StClassNode StClassVariableNode StCompiler StInstanceVariablesNode StParseError StParser String
-  StructureMirror WriteStream"
+"requires: Array Assembly Behavior CompiledMethod Dictionary Error IdentityDictionary Object OrderedCollection
+  Set Smalltalk StClassNode StClassVariableNode StCompiler StInstanceVariablesNode StParseError StParser
+  String StructureMirror WriteStream"

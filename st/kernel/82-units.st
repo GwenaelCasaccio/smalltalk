@@ -26,6 +26,84 @@
  Spécialisations : VatModule (unité d'un vat) et ModuleLinker (lien dans un vat léger : table de
  symboles et vue du vat, classes privées, valeurs initiales dans un tour du vat), 88-vatmodule.st ;
  KernelUnit (un fichier du noyau, requis vérifiés par tests/sunit/kernelunits.st)."
+"Assemblage (plan des domaines, étape 3) : la vérification commune à tout ce qui assemble des
+ parties qui fournissent et requièrent — emplacements d'un composite (sélecteurs), unités liées
+ ensemble (noms de classes). Rien n'est installé : on obtient les exports, les problèmes (conflits,
+ requis non satisfaits, cycle) et l'ordre des dépendances.
+
+   a := Assembly new.
+   a part: #store provides: #(#add: #size) requires: #().
+   a part: #log provides: #(#note:) requires: #(#size).
+   a resolve: #size to: #store.                 un élément fourni par plusieurs : le choix
+   a ambient: [:item | …].                      un requis satisfait hors de l'assemblage
+   a computeExports; checkRequires; computeOrder.
+   a exports.  a problems.  a order"
+Object subclass: Assembly [
+  | parts resolutions ambient exports problems order |
+  Assembly class >> new [ ^self basicNew initAssembly ]
+  initAssembly [
+    parts := OrderedCollection new. resolutions := Dictionary new.
+    ambient := [:item | false]. problems := OrderedCollection new
+  ]
+  part: aName provides: provided requires: required [ parts add: aName -> {provided. required} ]
+  resolve: anItem to: aName [ resolutions at: anItem put: aName ]
+  ambient: aBlock [ ambient := aBlock ]
+  "exports donnés d'avance (élément -> partie), au lieu de computeExports"
+  exports: aDictionary [ exports := aDictionary ]
+  exports [ ^exports ]
+  problems [ ^problems asArray ]
+  order [ ^order ]
+  partNames [ ^parts collect: [:a | a key] ]
+  providesOf: aName [ ^((parts detect: [:a | a key = aName] ifNone: [^#()]) value) at: 1 ]
+  "chaque élément fourni par une seule partie ; par plusieurs : celle de resolve:, sinon conflit"
+  computeExports [
+    | by |
+    by := Dictionary new.
+    parts do: [:a | (a value at: 1) do: [:s | (by at: s ifAbsentPut: [OrderedCollection new]) add: a key]].
+    exports := Dictionary new.
+    (by keys asArray sort: [:x :y | x <= y]) do: [:s | | who pick |
+      who := by at: s.
+      pick := who size = 1 ifTrue: [who first] ifFalse: [resolutions at: s ifAbsent: [nil]].
+      (pick notNil and: [who includes: pick])
+        ifTrue: [exports at: s put: pick]
+        ifFalse: [problems add: 'conflict: ' , s printString , ' is provided by ' , (self joined: who)]]
+  ]
+  "chaque requis est exporté par l'assemblage ou satisfait hors de lui (ambient)"
+  checkRequires [
+    parts do: [:a |
+      (a value at: 2) do: [:s |
+        ((exports includesKey: s) or: [ambient value: s])
+          ifFalse: [problems add: a key , ' requires ' , s printString]]]
+  ]
+  "ordre des dépendances (A requiert ce qu'exporte B : B d'abord ; sinon l'ordre des parties) ;
+   un cycle est un problème (order reste nil)"
+  computeOrder [
+    | deps done out visit cycle |
+    deps := Dictionary new.
+    parts do: [:a | | d |
+      d := OrderedCollection new.
+      (a value at: 2) do: [:s | | from |
+        from := exports at: s ifAbsent: [nil].
+        (from notNil and: [from ~= a key and: [(d includes: from) not]]) ifTrue: [d add: from]].
+      deps at: a key put: d].
+    done := Dictionary new.
+    out := OrderedCollection new.
+    cycle := nil.
+    visit := nil.
+    visit := [:p :path |
+      (done at: p ifAbsent: [nil]) == #doing ifTrue: [cycle isNil ifTrue: [cycle := path , {p}]].
+      (done includesKey: p) ifFalse: [
+        done at: p put: #doing.
+        (deps at: p) do: [:d | visit value: d value: (path , {p})].
+        done at: p put: #done.
+        out add: p]].
+    parts do: [:a | visit value: a key value: #()].
+    cycle isNil ifFalse: [^problems add: 'initialization cycle: ' , (self joined: cycle)].
+    order := out asArray
+  ]
+  joined: aCollection [ ^aCollection inject: '' into: [:acc :w | acc isEmpty ifTrue: [w asString] ifFalse: [acc , ', ' , w]] ]
+]
+
 Object subclass: Unit [
   | name source items |
   Unit class >> named: aString source: aSource [ ^self new setName: aString source: aSource ]
@@ -86,6 +164,29 @@ Object subclass: Unit [
   link [ ^(UnitLinker unit: self previous: nil) link ]
   "à blanc : #() si le lien passerait, sinon les messages des problèmes"
   dryLink [ ^(UnitLinker unit: self previous: nil) dryRun ]
+  "assemblage de plusieurs unités (Assembly) : une classe définie par deux unités est un conflit,
+   un requis doit être fourni par une autre unité ou être une globale de l'hôte ; liées dans l'ordre
+   de leurs dépendances, tout ou rien (celles déjà liées sont retirées à la première erreur) ; rend
+   les instances dans l'ordre du lien"
+  Unit class >> assemble: units [
+    | a |
+    a := Assembly new.
+    units do: [:u | a part: u name provides: u provides requires: u requires].
+    a ambient: [:n | UnitLinker globals includesKey: (Symbol globalNamed: n)].
+    a computeExports.
+    a problems isEmpty ifTrue: [a checkRequires. a computeOrder].
+    ^a
+  ]
+  Unit class >> linkAll: units [
+    | a done |
+    a := self assemble: units.
+    a problems isEmpty ifFalse: [
+      ^LinkError new line: 0; signal: 'link error: ' , (a joined: a problems)].
+    done := OrderedCollection new.
+    [a order do: [:n | done add: (units detect: [:u | u name = n]) link]]
+      ifCurtailed: [done reverseDo: [:inst | inst unlink]].
+    ^done asArray
+  ]
   printOn: aStream [ aStream nextPutAll: 'a Unit ('; nextPutAll: name; nextPut: $) ]
 ]
 
@@ -538,6 +639,6 @@ Object subclass: ClassRegistry [
 ]
 
 "unité du noyau : noms libres déclarés (82-units.st, vérifié par tests/sunit/kernelunits.st)"
-"requires: Array Association Behavior Character CompileError CompiledMethod Compiler Error IdentityDictionary
-  IdentitySet LinkError Metaclass ModelEnvironment Object OrderedCollection Set Smalltalk StCompiler String
-  StructureMirror Symbol SystemOrganizer UndefinedObject World WriteStream"
+"requires: Array Association Behavior Character CompileError CompiledMethod Compiler Dictionary Error
+  IdentityDictionary IdentitySet LinkError Metaclass ModelEnvironment Object OrderedCollection Set Smalltalk
+  StCompiler String StructureMirror Symbol SystemOrganizer UndefinedObject World WriteStream"

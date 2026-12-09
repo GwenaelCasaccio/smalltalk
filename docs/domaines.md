@@ -71,6 +71,11 @@ inst unlink.                     "extensions rétablies, classes retirées des g
 Un module de vat (`VatModule`, `aVat instantiate:`) est une unité liée par `ModuleLinker`, la
 même mécanique avec la table de symboles et la vue du vat.
 
+Plusieurs unités se lient ensemble, dans l'ordre de leurs dépendances, tout ou rien :
+`Unit linkAll: {u1. u2. u3}` (`Unit assemble:` pour seulement vérifier). La vérification,
+`Assembly` (exports, conflits, requis, ordre, cycle), est la même que celle des composites, dont
+les parties sont les emplacements et les éléments des sélecteurs.
+
 ## Bords
 
 | Bord | Transitif | Révocable | Mode |

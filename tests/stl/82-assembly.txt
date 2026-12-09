@@ -1,0 +1,16 @@
+--- Assembly
+('conflict: #size is provided by store, log' )
+#store
+('log requires #now' )
+(() (#store #log #ui ) )
+(('initialization cycle: p, q, p' ) nil )
+--- unités liées ensemble
+('a' 'b' 'c' )
+('a' 'b' 'c' )
+(#a #c )
+false
+--- conflit, requis absent, tout ou rien
+LinkError : line 0: link error: conflict: 'UaA' is provided by a, a2
+LinkError : line 0: link error: b requires 'UaA'
+LinkError : line 1: module bad: expression expected
+(false false )
