@@ -59,3 +59,18 @@ Suite de l'étape 5 du plan précédent et du framework de tests Smalltalk : iso
 
     Une copie par test reste donc acceptable même dans le runtime ; une centaine de tests coûte moins d'une demi-seconde.
   - Manque pour l'étape 1 : la mort d'un enfant ne donne pas sa pile d'appels Lisp. La CLI la calcule pour la VM principale (`Compiled::detailed_backtrace`), mais l'enfant mort ne laisse que son erreur.
+- **Étape 1, isolation par test** (`src/lang/test.lisp`, `src/bin/lisp.rs`, `src/vm/children.rs`).
+  - Chaque test tourne dans une copie de la VM (`test-spawn!` : `VM_SPAWN` de `[0, heap-ptr)` et de la pile, `limit=` le budget). Ce qu'il change (globales, mémoire) ne touche pas les suivants.
+  - Une erreur de la VM ne fait échouer que son test. Le rapport donne `runtime error: …` et la pile d'appels de la copie jusqu'au premier cadre du lanceur (source `<lisp-test>`), qui n'apprend rien.
+  - Protocole : la copie envoie chaque rapport au parent dès qu'il est écrit (message `R` + texte), puis ses comptes (`E` + vérifications et échec). Les messages d'un enfant restent lisibles après sa mort : un test qui meurt après des échecs garde leurs rapports, dans l'ordre. Le parent attend la fin de la copie (`VM_STATE`, réveil par le vecteur 19), lit ses messages, son message de mort s'il y en a un, puis la détruit (`VM_KILL`).
+  - La copie qui a fait son test sort du lanceur (`test-run!` rend -1) : la fin du programme l'arrête. Le Lisp n'a pas de forme `halt`, et ajouter une forme au langage voulait dire les deux compilateurs.
+  - **`(expect-error motif fonction)`** : la fonction sans paramètre tourne dans une copie, qui doit mourir d'une erreur dont la première ligne contient le motif (`division by zero`, `arithmetic overflow`, `trap 2`, `stack overflow`…). Si la fonction revient, la copie s'arrête par un `trap 7357` sentinelle, et le rapport dit `no error`.
+  - **Budget** : 2 milliards d'instructions par test par défaut (`--test-budget N`, 0 = sans limite). Au-delà, le test échoue avec `instruction limit exceeded` et l'endroit où il en était.
+  - `--no-isolate` : l'ancien comportement (tout dans la VM, une erreur arrête la suite, code 2), pour voir ce qu'un test écrit lui-même. Dans une copie, `print` et `putchar` ne sortent pas.
+  - Limite : les vérifications faites par un test mort avant son erreur ne sont pas comptées dans le bilan (ses comptes partent avec le message `E`, jamais envoyé).
+- **Pile d'appels des enfants morts** (`children::failure_message`, `limit_message`) : le message de mort d'une VM enfant donne maintenant, après la ligne de l'erreur, sa pile d'appels Lisp (`  #n fonction+k (source:ligne) variables`), d'après les métadonnées de débogage de la VM (celles du service de compilation : code ajouté compris). Au plus 20 cadres internes et les 3 derniers, une ligne `… N cadres` entre les deux (récursion sans fin). Même chose pour un enfant tué par sa limite d'instructions. La première ligne reste l'erreur seule : `VmWorld>>deathReason` ne change pas, `deathDetail` y gagne la pile Lisp du conteneur.
+- **Tests.**
+  - `tests/lisptest/isolation.lisp` : deux tests qui changent la même globale et la même mémoire, `expect-error` sur division, dépassement, décalage, trap et récursion sans fin, une copie de `expect-error` qui ne change rien au test.
+  - `tests/lisptest/failing/crashes.lisp` : sortie exacte (erreur et pile, budget épuisé avec l'endroit, `expect-error` sans erreur ou avec une autre).
+  - `tests/lisptest.rs` : l'erreur sous `--no-isolate` arrête la suite (code 2) ; isolée, la suite continue (code 4).
+  - Mesures : la suite du prélude et celle de l'isolation (11 tests, 5 copies de `expect-error`) en 0,4 s au total dans `cargo test`.

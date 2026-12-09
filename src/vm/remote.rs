@@ -273,7 +273,7 @@ pub fn child_run(vm: &mut Vm, budget: u64) -> i32 {
         Ok(_) => 0,
     };
     if limit.is_some_and(|l| vm.instructions() >= l) {
-        finish(EV_FAILED, super::children::LIMIT_MESSAGE);
+        finish(EV_FAILED, &super::children::limit_message(vm));
         return 3;
     }
     if allow.is_some() && super::children::consume(&link, n) {

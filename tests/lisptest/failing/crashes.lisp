@@ -1,0 +1,15 @@
+; Échecs attendus de l'isolation (tests/lisptest.rs) : une erreur de la VM, le budget épuisé et
+; expect-error ne font échouer que leur test ; les tests suivants tournent
+(define (helper x) (/ 100 x))
+(define (test-crash)
+  (expect-eq 1 2)
+  (expect-eq (helper 0) 0)
+  (expect-eq 3 4))
+(define (spin) (while 1 0))
+(define (test-endless) (spin))
+(define (returns) 3)
+(define (divides) (helper 0))
+(define (test-expect-error)
+  (expect-error "division" returns)
+  (expect-error "overflow" divides))
+(define (test-after) (expect 1))

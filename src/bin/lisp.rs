@@ -21,7 +21,15 @@ Compile les FILE comme un seul programme (dans l'ordre) et l'exécute ; chaque `
   --disasm       affiche le code généré (avec noms de fonctions) sans l'exécuter
   --test         lance les tests : fonctions sans paramètre `test-…` des FILE, dans l'ordre ;
                  vérifications (expect c), (expect-eq obtenu attendu), (expect-str obtenu attendu) ;
-                 un échec donne source:ligne et le texte de la vérification ; code 4 s'il y en a
+                 un échec donne source:ligne et le texte de la vérification ; code 4 s'il y en a.
+                 Chaque test tourne dans une copie de la VM : une erreur (dépassement, division
+                 par zéro…) ne fait échouer que lui (erreur et pile d'appels), ce qu'il change ne
+                 touche pas les suivants ; (expect-error \"motif\" fonction) attend une erreur
+  --no-isolate   avec --test : tous les tests dans la même VM (ce qu'ils écrivent sort ; une
+                 erreur de la VM arrête tout)
+  --test-budget N
+                 avec --test : au plus N instructions par test isolé (défaut : 2000000000 ;
+                 0 = sans limite)
   --lint         vérifie le programme sans l'exécuter : avertissements sur stderr
                  (`fichier:ligne:colonne: warning: …`), prélude compris ; code 3 s'il y en a
   --trace        écrit sur stderr chaque instruction exécutée (ip, instruction, haut de pile)
@@ -67,6 +75,8 @@ fn main() -> ExitCode {
     };
     let mut stack: u64 = 1 << 22;
     let (mut disasm, mut trace, mut profile, mut lint, mut test) = (false, false, false, false, false);
+    let mut isolate = true;
+    let mut test_budget: Option<u64> = None;
     // 0 : exécution ; 1 : débogueur (invite) ; 2 : serveur de débogage
     let mut debug = 0u8;
     let mut lisp_compiler = false;
@@ -96,6 +106,11 @@ fn main() -> ExitCode {
                 test = true;
                 Ok(())
             }
+            "--no-isolate" => {
+                isolate = false;
+                Ok(())
+            }
+            "--test-budget" => number("--test-budget", args.next()).map(|n| test_budget = Some(n)),
             "--trace" => {
                 trace = true;
                 Ok(())
@@ -162,6 +177,7 @@ fn main() -> ExitCode {
             return ExitCode::from(1);
         }
     }
+    let test_run: String;
     let mut named: Vec<(&str, &str)> = files.iter().map(String::as_str).zip(sources.iter().map(String::as_str)).collect();
     if test {
         if !opts.prelude {
@@ -169,7 +185,16 @@ fn main() -> ExitCode {
             return ExitCode::from(1);
         }
         named.insert(0, vm::lang::TESTLIB);
-        named.push(("<lisp-test-run>", "(test-run!)\n"));
+        let mut run = String::new();
+        if !isolate {
+            run.push_str("(set! test-isolate 0)\n");
+        }
+        if let Some(n) = test_budget {
+            run.push_str(&format!("(set! test-budget {n})\n"));
+        }
+        run.push_str("(test-run!)\n");
+        test_run = run;
+        named.push(("<lisp-test-run>", test_run.as_str()));
     }
     if lisp_compiler {
         if !opts.prelude {
