@@ -233,4 +233,9 @@ Journal des travaux (historique, détails, mesures), tiré de l'ancien `AGENTS.m
 
     - **Test.** `88-vatview` attendait un processus par un seul `Processor yield` (échec sous `ST_GC_VERIFY` avec ce rythme) : il attend le drapeau que pose le processus.
     - **Référence.** `bench/baseline.txt` (gc 2070, gcpause 5401) était déjà dépassée sur master : gcpause +7,46 % dans la CI de la PR #30 (le job des bancs ne bloque pas). Elle n'est pas mise à jour ici.
+  - **Étape 8.6, plafonds des pauses.** `tests/stl/15-gcpauses.st` : quatre scénarios (objets courts, graphe ancien de 40 000 tableaux qui reçoit des objets neufs, 300 gros tableaux morts jeunes, récursion de 5 000 appels), chacun après `Smalltalk finishGcCycle` et `resetGcPauses`.
+    - **Mesures** (plus longue pause, instructions, identiques sous `VM_JIT`, `ST_GC_STEP`, `ST_GC_VERIFY` ; un peu plus sous `ST_JIT_THRESHOLD=1` et `STL_COMPILER=smalltalk`) : small 1,2-1,4 M, mutate 45 M, big 1,4 M, deep 7,0-7,3 M ; remarque 0 (cycle fini avant).
+    - **Vérifié** : pause sous environ deux fois la mesure (3 M, 100 M, 3 M, 15 M), remarque sous 20 M, aucune collecte complète ni compactage d'un bloc.
+    - **Guide.** `docs/memoire.md`, section « Pauses du GC ».
+    - **Non fait.** 8.1 (gros objets dans un espace à part) : la mineure les rend déjà (8.2), pas de mesure qui le demande. 8.4 (barrière de Yuasa, plus de remarque) : la remarque mesurée reste sous 12 M instructions ; reportée.
 

@@ -29,6 +29,31 @@ un maximum de 64 Mo.
 | `#lowSpaceSpareBytes` | réserve de secours gardée (0 : entamée, ou tas fixe) |
 | `#gcInstructions` | travail du GC fait par l'allocation, en instructions virtuelles |
 
+## Pauses du GC
+
+Le GC travaille par petits morceaux pris sur l'allocation : collecte mineure de la nursery, pas du
+cycle de l'ancien tas (marquage incrémental, cadencé sur la place prise depuis le pas précédent),
+remarque courte à la fin du marquage. Un gros objet est marqué par morceaux de 4 096 champs ; un
+gros objet mort jeune est rendu par la mineure suivante ; un contexte ancien n'est reparcouru que
+s'il redevient actif. Une collecte complète d'un bloc n'a lieu qu'au maximum du tas.
+
+`Smalltalk gcStats` donne la plus longue pause de chaque genre, en instructions virtuelles :
+
+| Clé | Pause |
+|---|---|
+| `#maxPauseInstructions` | la plus longue, tous genres confondus |
+| `#minorMaxInstructions` | collecte mineure |
+| `#remarkMaxInstructions` | remarque de fin de marquage |
+| `#stepMaxInstructions` | pas du cycle incrémental |
+| `#fullMaxInstructions` / `#compactMaxInstructions` | collecte complète / compactage d'un bloc |
+| `#sliceMaxInstructions` | tranche de `Smalltalk gc` |
+| `#rememberedMax` | plus grand ensemble mémorisé (anciens qui désignent des jeunes) |
+| `#youngBigFreedBytes` | octets de gros objets rendus par la mineure |
+
+`Smalltalk resetGcPauses` remet ces maxima à zéro, pour mesurer une seule phase d'un programme.
+Mesures : `bench/realtime/gcpauses.st` (`GCPAUSE=small|old|big|bigint|deep|mutate`) ; plafonds
+vérifiés par `tests/stl/15-gcpauses.st`.
+
 ## Allocations qui échouent
 
 `basicNew`, `basicNew:` et `shallowCopy` ne font jamais de collecte complète dans leur primitive.
