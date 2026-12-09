@@ -659,9 +659,36 @@ Unit subclass: KernelUnit [
  - le nom canonique, 'Foo' : celui que les bases, images et messages existants gardent, inchangé ;
  - le nom qualifié par l'unité qui définit la classe, '85-files.st::Fs' : il ne désigne la classe que si
    elle vient bien de cette unité. C'est le nom qui servira hors de l'instance canonique du noyau
-   (domaines liés autrement, plan des domaines) ; aujourd'hui il se lit partout où le nom se lit."
+   (domaines liés autrement, plan des domaines) ; aujourd'hui il se lit partout où le nom se lit.
+ Une classe privée d'un module lié (préréglage module, plan des domaines, étape 7) n'a pas de nom
+ canonique : elle s'écrit 'unité::Classe' (persistentNameOf:) et se relit tant que le module est lié."
 Object subclass: ClassRegistry [
   ClassRegistry class >> separator [ ^'::' ]
+  "--- modules liés (Domain link: d'un domaine module) ; un nom d'unité par module"
+  "modules liés, par domaine : une propriété du vat courant (l'hôte ou le vat léger)"
+  ClassRegistry class >> modules [ ^(Vat current propertyAt: #linkedModules) ifNil: [#()] ]
+  ClassRegistry class >> registerModule: anInstance [
+    Vat current propertyAt: #linkedModules put: self modules , {anInstance}
+  ]
+  ClassRegistry class >> unregisterModule: anInstance [
+    Vat current propertyAt: #linkedModules put: (self modules reject: [:m | m == anInstance])
+  ]
+  ClassRegistry class >> moduleNamed: aString [ ^self modules detect: [:m | m unit name = aString] ifNone: [nil] ]
+  ClassRegistry class >> moduleOf: aClass [ ^self modules detect: [:m | m includesClass: aClass] ifNone: [nil] ]
+  "le module dont aSymbol est un sélecteur privé, nil sinon (symbole global ou d'un vat)"
+  ClassRegistry class >> moduleOfSymbol: aSymbol [
+    ^self modules detect: [:m | m moduleSymbols notNil and: [m moduleSymbols privates anySatisfy: [:s | s == aSymbol]]]
+      ifNone: [nil]
+  ]
+  "nom à écrire pour aClass : canonique si c'est la globale de son nom, qualifié par son module si
+   elle est privée à un module lié, sinon son nom (comme avant)"
+  ClassRegistry class >> persistentNameOf: aClass [
+    | m |
+    (self canonicalClassNamed: aClass name) == aClass ifTrue: [^aClass name asString].
+    m := self moduleOf: aClass.
+    m isNil ifTrue: [^aClass name asString].
+    ^m unit name , self separator , aClass name
+  ]
   "la classe de ce nom (canonique ou qualifié), nil si aucune"
   ClassRegistry class >> classNamed: aString [
     | s i c |
@@ -670,6 +697,9 @@ Object subclass: ClassRegistry [
     i = 0 ifTrue: [^self canonicalClassNamed: s].
     c := self canonicalClassNamed: (s copyFrom: i + self separator size to: s size).
     (c notNil and: [(self unitOf: c) = (s copyFrom: 1 to: i - 1)]) ifTrue: [^c].
+    "classe d'un module lié"
+    c := self moduleNamed: (s copyFrom: 1 to: i - 1).
+    c isNil ifFalse: [^c classNamed: (s copyFrom: i + self separator size to: s size)].
     ^nil
   ]
   ClassRegistry class >> canonicalClassNamed: aString [
@@ -690,5 +720,5 @@ Object subclass: ClassRegistry [
 "unité du noyau : noms libres déclarés (82-units.st, vérifié par tests/sunit/kernelunits.st)"
 "requires: Array Association Behavior BindingInventory Capability Character CompileError CompiledMethod
   Compiler Dictionary Error IdentityDictionary IdentitySet LinkError Metaclass ModelEnvironment Object
-  OrderedCollection Set Smalltalk StCompiler String StructureMirror Symbol SystemOrganizer UndefinedObject
+  OrderedCollection Set Smalltalk StCompiler String StructureMirror Symbol SystemOrganizer UndefinedObject Vat
   World WriteStream"

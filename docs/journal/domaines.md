@@ -299,3 +299,32 @@ Le préréglage `module` : des unités liées **dans l'hôte**, chacune avec sa 
 
   `89-domain` reblessé (préréglage `module`). Suite entière ; tests touchés sous `STL_COMPILER=smalltalk`, `ST_GC_VERIFY=1 ST_GC_YOUNG=65536`, `ST_JIT_THRESHOLD=1`.
 
+## Étape 7 : persistance des noms (faite le 2026-12-09)
+
+- **Ce qui manquait.** Une classe privée d'un module (étape 6) n'est pas une globale. La base objet l'écrivait par son nom nu : relue, elle devenait inconnue, ou pire, la globale homonyme. Un sélecteur privé, écrit par son texte, revenait comme le symbole global du même texte, sans erreur.
+- **`ClassRegistry`** (`82-units.st`) connaît les modules liés.
+  - `registerModule:` et `unregisterModule:` (appelés par `Domain link:`/`stop`), `modules`, `moduleNamed:`, `moduleOf:`, `moduleOfSymbol:`.
+  - La liste est par domaine : une propriété du vat courant (`#linkedModules`). Pas de variable de classe : les cliquets `#writtenClassVariables` et `#stateClassVariables` sont à leur plafond.
+  - `persistentNameOf: aClass` : le nom canonique si la classe est la globale de son nom, `unité::Classe` si elle est privée à un module lié, sinon son nom comme avant (formats existants inchangés).
+  - `classNamed:` lit aussi `unité::Classe` pour un module lié.
+  - Deux modules liés ne portent pas le même nom d'unité (`DomainError`).
+- **Base objet** (`89-db.st`).
+  - `Behavior>>dbClassName` (= `persistentNameOf:`) remplace `name` partout où une classe s'écrit ou se compare : valeurs classe et métaclasse, `DbClassInfo` (création, `matches:`, `bindTo:`).
+  - `Symbol>>dbPutOn:` refuse un sélecteur privé d'un module (`DbError … is a private selector of module …`).
+  - Un symbole privé d'un vat léger s'écrit par son texte, comme avant.
+- **Primitive du codec** (`47-dbcodec.lisp`).
+  - `db-plain-value?` laisse au code Smalltalk (`dbPutOn:`) un symbole qui n'est pas global et une classe qui n'est pas la globale de son nom.
+  - Mêmes octets qu'avant pour tout le reste, et pour ces deux cas quand ils ne viennent pas d'un module (fuzz `dbcodec` vert).
+  - Le coût est une recherche dans la table des symboles par symbole écrit : pas d'écart aux bancs (seul `gcpause` dépasse, comme sur master).
+- **Pas fait.**
+  - Wire et le registre de données : un symbole privé y passe encore par son texte. La primitive `wireEncode` écrit les symboles et les sélecteurs de chaque envoi CapTP ; un test de globalité y coûterait sur le chemin chaud. À reprendre si des modules envoient leurs sélecteurs privés à un autre conteneur.
+  - Changesets, cache compilé, image.
+  - Hash des classes pour les classes de module.
+- **Tests.** `tests/stl/89-modulepersist.st` :
+  - noms persistants, dont deux modules aux mêmes noms privés ;
+  - `classNamed:` qualifié, nom d'unité en double ;
+  - instances et classes écrites puis relues, sélecteur privé refusé ;
+  - module retiré : `DbUnknown`, et une valeur classe qui rend la racine illisible, comme pour une classe retirée.
+
+  Suite entière, fuzz court, `lint`, bancs ; tests touchés et `66-db*` sous `STL_COMPILER=smalltalk`, `ST_GC_VERIFY=1 ST_GC_YOUNG=65536`, `ST_JIT_THRESHOLD=1`.
+

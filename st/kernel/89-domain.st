@@ -206,7 +206,11 @@ Object subclass: Domain [
     | p |
     p := spec preset.
     p == #host ifTrue: [^aUnit link].
-    p == #module ifTrue: [^self noteUnit: (ModuleUnitLinker unit: aUnit domain: self) link].
+    p == #module ifTrue: [| inst |
+      (ClassRegistry moduleNamed: aUnit name) isNil ifFalse: [^DomainError signal: 'a module named ' , aUnit name , ' is already linked'].
+      inst := (ModuleUnitLinker unit: aUnit domain: self) link.
+      ClassRegistry registerModule: inst.
+      ^self noteUnit: inst].
     p == #lightVat ifTrue: [^vat instantiate: aUnit].
     self isSeparate ifTrue: [^world load: aUnit source].
     ^self refuse: #link
@@ -233,7 +237,9 @@ Object subclass: Domain [
   stop [
     (self supports: #stop) ifFalse: [^self refuse: #stop].
     "module : ses unités retirées, la dernière liée d'abord"
-    spec preset == #module ifTrue: [self units reverseDo: [:u | u unlink]. units := nil. dead := true. ^self].
+    spec preset == #module ifTrue: [
+      self units reverseDo: [:u | u unlink. ClassRegistry unregisterModule: u].
+      units := nil. dead := true. ^self].
     vat notNil ifTrue: [^vat stop].
     ^world kill
   ]
@@ -342,5 +348,6 @@ UnitLinker subclass: ModuleUnitLinker [
 ]
 
 "unité du noyau : noms libres déclarés (82-units.st, vérifié par tests/sunit/kernelunits.st)"
-"requires: Association Dictionary DomainError Error IdentityDictionary Object OrderedCollection Processor
-  PromiseResolver Set StCompiler StLiteralValueNode StParser Symbol UnitLinker Vat VatSymbols VatView VmWorld"
+"requires: Association ClassRegistry Dictionary DomainError Error IdentityDictionary Object OrderedCollection
+  Processor PromiseResolver Set StCompiler StLiteralValueNode StParser Symbol UnitLinker Vat VatSymbols
+  VatView VmWorld"

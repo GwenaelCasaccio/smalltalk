@@ -109,6 +109,12 @@ du code de l'hôte, prend leur valeur). `inst symbolFor: 'sel'` donne le symbole
 le module. C'est de l'encapsulation, pas une frontière de sûreté : le code du module tourne dans
 l'hôte avec l'autorité de l'hôte, et `asSymbol` reste global.
 
+Persistance : une classe privée d'un module s'écrit `unité::Classe` dans la base objet
+(`ClassRegistry persistentNameOf:`) et se relit tant que le module est lié (ensuite :
+`DbUnknown`, comme une classe retirée) ; deux modules aux mêmes noms privés restent distincts. Un
+sélecteur privé n'a pas de nom hors du module : la base objet le refuse (`DbError`). Deux modules
+liés ne portent pas le même nom d'unité.
+
 Plusieurs unités se lient ensemble, dans l'ordre de leurs dépendances, tout ou rien :
 `Unit linkAll: {u1. u2. u3}` (`Unit assemble:` pour seulement vérifier). La vérification,
 `Assembly` (exports, conflits, requis, ordre, cycle), est la même que celle des composites, dont
