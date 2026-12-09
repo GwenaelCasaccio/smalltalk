@@ -253,6 +253,7 @@
       0
       (let ((o ol-free))
         (set! ol-free (+ o n))
+        (set! gc-old-alloc (+ gc-old-alloc n))
         o)))
 
 ; objet o (en-tête écrit) arrivé dans l'ancien tas pendant un cycle : gris pendant le marquage (il
@@ -744,13 +745,26 @@
 (define (gc-mark-fields! o)
   (let ((c (load o)))
     (let ((c2 (gc-mark-val c))) (if (!= c2 c) (begin (store o c2) (wb! o c2)))))
-  (if (= (oop-fmt o) fmt-ptr)
-      (let ((i 0) (n (oop-size o)))
-        (while (< i n)
-          (let ((v (oop-at o i)))
-            (if (ptr? v)
-                (let ((v2 (gc-mark-val v))) (if (!= v2 v) (begin (aset! o (+ i 3) v2) (wb-at! o (+ o 24 (* 8 i)) v2))))))
-          (set! i (+ i 1))))))
+  (if (= (oop-fmt o) fmt-ptr) (gc-mark-range! o 0) 1))
+; champs [i, i + gc-mark-chunk) de o ; le reste d'un gros objet repoussé sur la pile (o puis l'indice
+; de reprise, entier impair : 2i + 1), parcouru par un pas suivant (étape 8.5 : un tableau de 400 000
+; cases marqué d'un bloc faisait un pas de 87 M d'instructions) ; rend le travail fait, en objets
+; (un pour 8 champs : le budget des pas reste en objets)
+(define gc-mark-chunk 4096)
+(define (gc-mark-range! o i)
+  (let ((n (oop-size o)) (k i))
+    (let ((e (min n (+ i gc-mark-chunk))))
+      (while (< k e)
+        (let ((v (oop-at o k)))
+          (if (ptr? v)
+              (let ((v2 (gc-mark-val v))) (if (!= v2 v) (begin (aset! o (+ k 3) v2) (wb-at! o (+ o 24 (* 8 k)) v2))))))
+        (set! k (+ k 1)))
+      (if (< e n) (begin (vec-push! gc-stack o) (vec-push! gc-stack (+ (* 2 e) 1))))
+      (+ 1 (/ (- e i) 8)))))
+; objet gris suivant de la pile (ou la suite d'un gros objet) parcouru ; rend le travail fait
+(define (gc-mark-pop!)
+  (let ((e (vec-pop! gc-stack)))
+    (if (& e 1) (gc-mark-range! (vec-pop! gc-stack) (/ (- e 1) 2)) (gc-mark-fields! e))))
 
 ; racines, puis survivants de la nursery (supposés vivants, non marqués : leurs champs le sont)
 (define (gc-mark-all!)
@@ -762,7 +776,7 @@
       (gc-mark-fields! o)
       (set! o (let ((n (heap-next o))) (if (< n surv-free) n 0)))))
   (while (> (vec-len gc-stack) 0)
-    (gc-mark-fields! (vec-pop! gc-stack))))
+    (gc-mark-pop!)))
 
 ; ensemble mémorisé après le marquage : restent les objets vivants qui sont des contextes ou qui
 ; désignent encore un jeune
@@ -792,6 +806,7 @@
 
 ;  --- cycle incrémental de l'ancien tas
 (define (gc-start-cycle!)
+  (gc-pace-start!)
   (if (= gc-stack 0) (set! gc-stack (vec-new)))
   (set-vec-len! gc-stack 0)
   (set! gc-phase 1)
@@ -807,8 +822,8 @@
 (define (gc-mark-step! budget)
   (let ((k 0))
     (while (and (< k budget) (> (vec-len gc-stack) 0))
-      (gc-mark-fields! (vec-pop! gc-stack))
-      (set! k (+ k 1))))
+      (set! k (+ k (gc-mark-pop!))))
+    (set! gc-marked-cycle (+ gc-marked-cycle k)))
   (if (= (vec-len gc-stack) 0) (gc-remark!)))
 
 ; fin du marquage, à l'arrêt : nursery vidée dans les survivants, puis ce qui ne passe pas par la
@@ -841,7 +856,7 @@
         (gc-mark-fields! o)
         (set! o (let ((n (heap-next o))) (if (< n surv-free) n 0)))))
     (while (> (vec-len gc-stack) 0)
-      (gc-mark-fields! (vec-pop! gc-stack)))
+      (gc-mark-pop!))
     (weak-old!)
     (rs-keep-marked!)
     ; les morts vont être libérés et leur place réutilisée : plus aucune entrée du cache ne doit en
@@ -884,6 +899,8 @@
 (define gc-freed-last 0)
 (define (gc-sweep-done!)
   (sweep-flush! sth-end)
+  (set! gc-marked-last gc-marked-cycle)
+  (set! gc-marked-cycle 0)
   (set! gc-freed-last gc-freed-cycle)
   (set! gc-freed-cycle 0)
   (set! gc-phase 0)
@@ -988,7 +1005,7 @@
 (define (gc-finish-cycle!)
   (if (= gc-phase 1)
       (begin
-        (while (> (vec-len gc-stack) 0) (gc-mark-fields! (vec-pop! gc-stack)))
+        (while (> (vec-len gc-stack) 0) (gc-mark-pop!))
         (gc-remark!)))
   (if (= gc-phase 2) (gc-sweep-step! sth-end)))
 
@@ -1013,11 +1030,34 @@
     (low-space-notify!)))
 
 ; travail incrémental après une collecte mineure (et dans le processus idle)
+;  Cadence (étape 8.5, l'« assist » de Go) : un pas fait au moins le travail de base, et plus si
+; l'ancien tas se remplit vite. Au départ du cycle, la place qu'il peut prendre avant de devoir finir
+; (gc-pace-room : la moitié de la place libre et de la croissance possible) ; à chaque pas, la part de
+; cette place prise depuis le pas précédent (octets alloués dans l'ancien tas : promotions, gros
+; objets ; gc-old-alloc) fait la même part, deux fois, du travail du cycle : objets marqués par le
+; cycle précédent (gc-marked-last ; au premier, un objet par 64 octets occupés), octets du tas à
+; balayer. Le cycle finit ainsi avant que la
+; place manque, sans fin de cycle d'un bloc (mutate dans bench/realtime/gcpauses.st : 2,2 G
+; d'instructions de pause sans cadence)
+(define gc-old-alloc 0)
+(define gc-pace-mark 0)
+(define gc-pace-room 1)
+(define gc-marked-cycle 0)
+(define gc-marked-last 0)
+(define (gc-pace-start!)
+  (set! gc-pace-mark gc-old-alloc)
+  (set! gc-pace-room (max (* 4 (- nur-hi nur-lo))
+                          (/ (+ (old-free-bytes) (max 0 (- (- sth-max (low-space-spare)) sth-end))) 2))))
+(define (gc-pace-budget base work)
+  (let ((d (- gc-old-alloc gc-pace-mark)))
+    (set! gc-pace-mark gc-old-alloc)
+    (max base (/ (* 2 work) (max 1 (/ gc-pace-room (max 1 d)))))))
 (define (gc-incremental-work!)
   (let ((t0 (instr-count)))
     (cond ((= gc-phase 0) (if (< (old-free-bytes) gc-trigger) (gc-start-cycle!)))
-          ((= gc-phase 1) (gc-mark-step! gc-mark-budget))
-          (else (gc-sweep-step! gc-sweep-budget)))
+          ((= gc-phase 1)
+           (gc-mark-step! (gc-pace-budget gc-mark-budget (max gc-marked-last (/ (- (- sth-end sth-base) (old-free-bytes)) 64)))))
+          (else (gc-sweep-step! (gc-pace-budget gc-sweep-budget (- sth-end sth-base)))))
     (gc-pause! 3 t0)))
 
 ; tranche faite par le processus idle : le marquage (rien ne bouge) ou le balayage ; la remarque
@@ -1026,8 +1066,7 @@
   (cond ((= gc-phase 1)
          (let ((k 0))
            (while (and (< k gc-mark-budget) (> (vec-len gc-stack) 0))
-             (gc-mark-fields! (vec-pop! gc-stack))
-             (set! k (+ k 1)))))
+             (set! k (+ k (gc-mark-pop!))))))
         ((= gc-phase 2) (gc-sweep-step! gc-sweep-budget))))
 
 
@@ -1380,6 +1419,14 @@
       (gc-check-slow-run-eden!)))
 (define (gc-check-slow-run-eden!)
   (if gc-reserve-due (begin (set! gc-reserve-due 0) (gc-set-mark!)))
+  ; étape 8.5 : l'ancien tas grandit d'abord (rien ne bouge, travail borné), à la Go : un cycle en
+  ; cours continue par pas au lieu d'être fini d'un bloc (276 M à 945 M d'instructions de pause dans
+  ; bench/realtime/gcpauses.st) ; la fin de cycle d'un bloc et la collecte complète ne restent qu'au
+  ; maximum du tas. Le tas dépasse son objectif le temps du cycle ; pendant un cycle, l'allocation qui
+  ; a fait grandir le tas en paie un pas de plus (assistance), pour que le cycle finisse
+  (if (< (old-free-bytes) (+ gc-want (- nur-hi nur-lo)))
+      (if (heap-grow! (+ (- (+ gc-want (- nur-hi nur-lo)) (old-free-bytes)) (/ (- sth-end sth-base) 8) (* 4 (- nur-hi nur-lo))))
+          (if (!= gc-phase 0) (gc-incremental-work!))))
   (if (or (< (old-free-bytes) (+ gc-want (- nur-hi nur-lo))) (gc-fragmented?))
       ; plus assez de place : cycle en cours fini, collecte complète si cela ne suffit pas ; ancien tas
       ; trop morcelé pour recevoir un objet promu : compactage

@@ -181,4 +181,18 @@ Journal des travaux (historique, détails, mesures), tiré de l'ancien `AGENTS.m
       - Une récursion profonde multiplie par 13 chaque mineure : tous les contextes anciens sont reparcourus (sous-étape 8.3).
       - Les gros objets morts jeunes coûtent surtout des cycles (19 pour 11 mineures), pas des pauses (sous-étapes 8.1 et 8.2).
     - **Test.** `tests/stl/15-gcstats.st` : chaque genre a une pause après une mineure, une tranche, une collecte complète et un compactage ; le chemin lent contient la mineure.
+  - **Étape 8.5, pauses du chemin lent** (faite avant 8.1-8.4 : la pire pause mesurée en 8.0). Trois changements :
+    - **Croissance avant la fin de cycle.** Quand l'ancien tas manque de place pour la promotion, `gc-check-slow-run-eden!` le fait d'abord grandir (rien ne bouge), avec de la marge (un huitième du tas et quatre nurseries) : sinon le pas d'assistance, qui peut finir le marquage par la remarque et donc promouvoir, reprenait aussitôt la place gagnée et le cycle était quand même fini d'un bloc. La fin de cycle d'un bloc et la collecte complète ne restent qu'au maximum du tas.
+    - **Cadence, l'« assist » de Go** (`gc-pace-start!`, `gc-pace-budget`).
+      - Au départ d'un cycle, il retient la place qu'il peut prendre : la moitié de la place libre et de la croissance possible.
+      - À chaque pas, la part de cette place prise depuis le pas précédent (octets alloués dans l'ancien tas, `gc-old-alloc` : promotions, gros objets) fait deux fois la même part du travail du cycle : objets marqués par le cycle précédent (au premier, un par 64 octets occupés), octets à balayer.
+      - Le pas de base reste le minimum.
+    - **Marquage d'un gros objet par morceaux** de 4 096 champs. La suite est repoussée sur la pile de marquage (l'objet, puis l'indice de reprise en entier impair), et un morceau compte pour un objet par 8 champs dans le budget du pas.
+    - **Mesures** (`bench/realtime/gcpauses.st`, plus longue pause en instructions) :
+      - old : 276 M → 82 M (pas : 87 M → 48 M) ;
+      - mutate : 945 M → 535 M, remarque 85 M → 12 M, plus de collecte complète, mais des pas de cadence jusqu'à 315 M (le tas près de son maximum, le programme promeut 1,7 Mo par mineure) ;
+      - small, bigint, deep : inchangés ;
+      - big : 69 M → 75 M. La même croissance dans `gc-reserve-run!` (gros objets qui entament la réserve) faisait un pas de cadence de 182 M et un tas de 248 Mo au lieu de 80 : laissé pour les sous-étapes des gros objets (8.1, 8.2).
+    - **Reste.** Au maximum du tas, la fin de cycle d'un bloc (mutate : 535 M) ; le coût par mineure d'une pile profonde (8.3) ; la remarque (8.4).
+    - **Test.** `tests/stl/15-gcmarkchunk.st` : un tableau ancien de 20 000 cases parcouru en plusieurs pas pendant que le programme y écrit et alloue ; rien n'est perdu (sous `ST_GC_STEP`, `ST_GC_VERIFY`, `ST_JIT_THRESHOLD=1`).
 
