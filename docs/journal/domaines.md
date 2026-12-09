@@ -351,3 +351,34 @@ Le préréglage `module` : des unités liées **dans l'hôte**, chacune avec sa 
   - `tests/tui.rs` : une ligne de plus dans l'outil d'isolation.
   - Suite entière, `tui`, `shell` ; tests touchés sous `STL_COMPILER=smalltalk`, `ST_GC_VERIFY=1 ST_GC_YOUNG=65536`, `ST_JIT_THRESHOLD=1`.
 
+## Étape 9 : ménage et bilan (faite le 2026-12-09)
+
+- **Vocabulaire.** Les guides renvoient à `docs/domaines.md` :
+  - `docs/vats.md` : vats, conteneurs et modules sont des domaines, membrane et facette des bords ;
+  - `docs/composites.md` : `Assembly`, la vérification commune avec les unités ;
+  - `docs/applications.md` : le placement est un préréglage, `#hostCode` et un `DomainSpec` sont acceptés.
+- **`AGENTS.md`.** La ligne du tableau désigne les fichiers du plan terminé. Une règle regroupe ce qu'il faut savoir :
+  - une sorte nouvelle est un préréglage ;
+  - `supports:` dit ce qui n'existe que d'un côté ;
+  - déclarations d'une unité : `requires:`, `capabilities:`, `private:`, `overrides:` ;
+  - le lieur nomme chaque service en un seul endroit ;
+  - noms persistants des modules.
+- **Alias gardés.** `Membrane` (sous-classe d'`Edge`) et `DesktopFacet` (une facette), ainsi que `VatModule`, `ModuleLinker`, `ModuleInstance` et `KernelUnit` (sous-classes d'`Unit`, d'`UnitLinker`, d'`UnitInstance`). Les constructeurs d'avant (`Vat light:view:`, `Vat forHostCode:`, `VmWorld spawn:`) restent des raccourcis des préréglages. Rien n'est retiré : le code et les tests existants n'ont pas changé d'API.
+- **Mesures.**
+  - Bancs (`./bench/check.sh`) : tous sous le seuil sauf `gcpause` (+3 %), qui dépasse déjà sur master (+7,5 % mesuré au début du plan).
+  - Plus forts écarts ailleurs : `composite` +1,8 %, `ocollection` +1,7 %, `compile` +1,6 %, `dbcodec` +1,6 % (le test de globalité des symboles de l'encodeur, étape 7).
+  - Mémoire Lisp : `tests/sunit/lispmemory.st` vert, dans la suite entière.
+- **Bilan du plan.** Quatre notions au lieu d'une classe par cas :
+  - **unité** : `Unit`, `UnitLinker`, `Assembly`. Requis vérifiés et énumérés, capacités au lien, tout ou rien, plusieurs unités dans l'ordre de leurs dépendances. Les composites y passent pour leur vérification.
+  - **domaine** : `Domain`, `DomainSpec`, avec six préréglages sur les classes d'avant. Un protocole commun et `supports:`. Le préréglage `module` donne des modules dans l'hôte avec leur table de symboles, et leurs noms persistants.
+  - **bord** : `Edge`, membrane transitive, facette non transitive.
+  - **liaison** : `Binding`, `BindingTable` (`VatView` en est une).
+  - L'outil Domaines en est l'entrée commune.
+- **Restes, notés à chaque étape :**
+  - rechargement d'un module dans l'hôte ;
+  - symboles privés sur Wire et dans le registre de données ;
+  - changesets, cache compilé et image pour les classes de module ;
+  - hash des classes de module ;
+  - Browser (provenance, homonymes), inspecteur (bords), types (protocoles des exports) ;
+  - retrait de `vat-deny` et du `grant:` ambiant (plan « explicite »).
+

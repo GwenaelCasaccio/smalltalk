@@ -5,6 +5,12 @@ un seul processus, qui les traite **un par un, jusqu'au bout** : un *tour*. Ici,
 vat (`Vat local`) ; un conteneur (`VmWorld`) est une VM à part, donc un vat à part. Les vats ne
 partagent aucun objet : ils échangent des messages copiés et des **références lointaines**.
 
+Vocabulaire commun : un vat léger, un vat dans une VM enfant, un conteneur et un module sont des
+**domaines** de préréglages différents (`Domain spawn: DomainSpec lightVat`, `vat`, `container`,
+`module`), avec un même protocole (`evaluate:`, `run:`, `link:`, `state`, `stop`, `supports:`) ;
+une membrane est un **bord** transitif, une facette un bord non transitif ; voir
+[domaines.md](domaines.md). Les classes décrites ici restent celles d'en dessous.
+
 Ce guide suit le plan des vats (étapes 0 à 10) ; les détails d'implémentation sont dans
 [`docs/journal/vats.md`](journal/vats.md).
 
