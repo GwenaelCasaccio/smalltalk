@@ -927,7 +927,15 @@
 ; (gc-note-time!), à la fin des chemins lents (gc-work-note!) et des tranches de Smalltalk gc
 (define (low-space-notify!)
   (if low-space-due
-      (begin (set! low-space-due 0) (if low-space-sem (sem-signal! low-space-sem)))))
+      (begin
+        (set! low-space-due 0)
+        ; conteneur (étape 7) : ni veilleur ni croissance ; un emballement y est la fin, comme le tas
+        ; plein (l'hôte le voit à la mort du conteneur), au lieu de collecter sans fin jusqu'au délai
+        (if (and gc-runaway-fatal (= low-space-level 3))
+            (begin (st-puts "GC : emballement (tas au maximum, le GC prend presque tout pour presque rien)") (putchar 10)
+                   (gc-heap-full!)))
+        (if low-space-sem (sem-signal! low-space-sem)))))
+(define gc-runaway-fatal 0)
 ; réserve de secours (étape 6) : la fin de la réservation de l'ancien tas, gardée pour le code qui
 ; réagit à l'alerte ; la croissance ordinaire s'arrête avant (heap-grow!) ; seul le dernier recours
 ; (old-grow-for! : promotion ou allocation sans plus aucune place, juste avant le tas plein) l'entame,
