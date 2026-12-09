@@ -33,6 +33,11 @@ Compile les FILE comme un seul programme (dans l'ordre) et l'exécute ; chaque `
   --seed N       avec --test : graine des propriétés (expect-property ; défaut : 1), mêlée au nom
                  de chaque test
   --cases N      avec --test : valeurs essayées par propriété (défaut : 100)
+  --coverage     lignes exécutées de chaque source (prélude compris, sans le lanceur), copies des
+                 tests comprises : total, puis par source le compte et les lignes jamais
+                 exécutées ; sans JIT (l'interpréteur note chaque instruction : plus lent)
+  --coverage-lcov FICHIER
+                 --coverage, et le détail au format LCOV dans FICHIER (éditeurs, genhtml)
   --only TEXTE   avec --test : seulement les tests dont le nom contient TEXTE
   --inline       avec --test : compiler avec l'inlining, comme sans --test (par défaut, les
                  tests sont compilés sans : une doublure, stub! ou spy!, atteint alors tous les
@@ -115,6 +120,64 @@ fn run_traced(vm: &mut Vm, compiled: &Compiled) -> Result<(), VmError> {
     }
 }
 
+/// Couverture des sources du programme, prélude compris (sans le lanceur de tests) : résumé (total,
+/// puis par source : lignes exécutées et lignes jamais exécutées) et texte LCOV.
+fn coverage_report(info: &vm::lang::debug::DebugInfo, hits: &[bool]) -> (String, String) {
+    use std::fmt::Write as _;
+    let skip = [vm::lang::TESTLIB.0, "<lisp-test-run>"];
+    let per_file = info.line_coverage(hits);
+    let (mut summary, mut lcov) = (String::new(), String::new());
+    let (mut all, mut all_hit) = (0usize, 0usize);
+    let mut lines_out = String::new();
+    for (f, lines) in info.files.iter().zip(&per_file) {
+        if skip.contains(&f.name.as_str()) || lines.is_empty() {
+            continue;
+        }
+        let hit = lines.iter().filter(|l| l.1).count();
+        all += lines.len();
+        all_hit += hit;
+        let _ = write!(lines_out, "  {}: {}", f.name, percent(hit, lines.len()));
+        // lignes jamais exécutées, en plages de lignes de code consécutives
+        let mut runs: Vec<(u32, u32)> = Vec::new();
+        let mut open = false;
+        for &(line, h) in lines {
+            match (h, open, runs.last_mut()) {
+                (false, true, Some(r)) => r.1 = line,
+                (false, _, _) => {
+                    runs.push((line, line));
+                    open = true;
+                }
+                (true, _, _) => open = false,
+            }
+        }
+        if !runs.is_empty() {
+            lines_out.push_str(", not run:");
+            for (a, b) in runs {
+                let _ = if a == b {
+                    write!(lines_out, " {a}")
+                } else {
+                    write!(lines_out, " {a}-{b}")
+                };
+            }
+        }
+        lines_out.push('\n');
+        let _ = writeln!(lcov, "TN:\nSF:{}", f.name);
+        for (line, h) in lines {
+            let _ = writeln!(lcov, "DA:{line},{}", u8::from(*h));
+        }
+        let _ = writeln!(lcov, "LF:{}\nLH:{hit}\nend_of_record", lines.len());
+    }
+    let _ = writeln!(summary, "coverage: {}", percent(all_hit, all));
+    summary.push_str(&lines_out);
+    (summary, lcov)
+}
+
+/// `k/n lines (p %)`, une décimale.
+fn percent(k: usize, n: usize) -> String {
+    let p = (k * 1000).checked_div(n).unwrap_or(1000);
+    format!("{k}/{n} lines ({}.{}%)", p / 10, p % 10)
+}
+
 fn main() -> ExitCode {
     let mut opts = CompileOptions {
         spare_globals: 256,
@@ -125,6 +188,8 @@ fn main() -> ExitCode {
     let mut isolate = true;
     let mut test_budget: Option<u64> = None;
     let mut seed: Option<u64> = None;
+    let mut coverage = false;
+    let mut lcov: Option<String> = None;
     let mut cases: Option<u64> = None;
     let mut only: Option<String> = None;
     let mut inline_tests = false;
@@ -164,6 +229,18 @@ fn main() -> ExitCode {
             }
             "--test-budget" => number("--test-budget", args.next()).map(|n| test_budget = Some(n)),
             "--seed" => number("--seed", args.next()).map(|n| seed = Some(n)),
+            "--coverage" => {
+                coverage = true;
+                Ok(())
+            }
+            "--coverage-lcov" => match args.next() {
+                Some(f) => {
+                    coverage = true;
+                    lcov = Some(f);
+                    Ok(())
+                }
+                None => Err("--coverage-lcov expects a file".to_string()),
+            },
             "--cases" => number("--cases", args.next()).map(|n| cases = Some(n.max(1))),
             "--inline" => {
                 inline_tests = true;
@@ -339,6 +416,9 @@ fn main() -> ExitCode {
     if no_jit {
         machine.set_jit(false);
     }
+    if coverage {
+        machine.enable_coverage();
+    }
     if debug > 0 {
         // sans inlining : chaque fonction a son code, ses points d'arrêt et ses cadres
         let c = match vm::lang::compile_for_debug(&named, &opts) {
@@ -381,6 +461,16 @@ fn main() -> ExitCode {
         let g = compiled.debug.globals.iter().rev().find(|g| g.name == "tr-failures")?;
         machine.cell(g.addr / 8).ok()
     };
+    if coverage && let Some(hits) = machine.coverage() {
+        let (summary, lcov_text) = coverage_report(&compiled.debug, &hits);
+        print!("{summary}");
+        if let Some(path) = &lcov
+            && let Err(e) = std::fs::write(path, lcov_text)
+        {
+            eprintln!("lisp: {path}: {e}");
+            return ExitCode::from(1);
+        }
+    }
     if let (Ok(()), Some(path)) = (&result, &junit) {
         let text = global_text(&compiled, &machine, "tr-junit-text").unwrap_or_default();
         if let Err(e) = std::fs::write(path, text) {

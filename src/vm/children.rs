@@ -453,6 +453,7 @@ fn clone_vm(src: &Vm, zones: &[(u64, u64)], at_sys: bool) -> Option<Box<Vm>> {
     child.debug_info = src.debug_info.clone();
     child.code_service = src.code_service.as_ref().and_then(|s| s.fork());
     child.jit = src.jit.as_ref().and_then(|j| j.fork());
+    child.coverage = src.coverage.clone();
     child.deny_spawn = src.deny_spawn;
     child.deny_native = src.deny_native;
     if !at_sys {
@@ -597,6 +598,7 @@ impl Vm {
             child.debug_info = self.debug_info.clone();
             child.code_service = self.code_service.as_ref().and_then(|s| s.fork());
             child.jit = self.jit.as_ref().and_then(|j| j.fork());
+            child.coverage = self.coverage.clone();
             child.deny_spawn = self.deny_spawn;
             child.deny_native = self.deny_native;
             child

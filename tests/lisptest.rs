@@ -172,6 +172,36 @@ fn properties_are_shrunk_and_seeded() {
 }
 
 #[test]
+fn coverage_counts_the_lines_run_by_the_isolated_tests() {
+    // les corps des tests tournent dans des copies de la VM : leurs lignes comptent ; la fonction
+    // qui n'est pas un test (un paramètre) n'est jamais exécutée ; LCOV ligne par ligne
+    let dir = std::env::temp_dir().join(format!("vm-lisptest-cov-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let lcov = dir.join("t.lcov");
+    let o = Command::new(env!("CARGO_BIN_EXE_lisp"))
+        .current_dir(env!("CARGO_MANIFEST_DIR"))
+        .args(["--test", "--coverage-lcov"])
+        .arg(&lcov)
+        .arg("tests/lisptest/failing/expectations.lisp")
+        .output()
+        .unwrap();
+    assert_eq!(o.status.code(), Some(4), "{}", text(&o.stderr));
+    let out = text(&o.stdout);
+    let f = "tests/lisptest/failing/expectations.lisp";
+    assert!(out.contains(&format!("\n  {f}: 10/11 lines (90.9%), not run: 20\n")), "{out}");
+    assert!(out.contains("\n  stdlib.lisp: "), "{out}");
+    assert!(!out.contains("<lisp-test>"), "{out}");
+    let l = std::fs::read_to_string(&lcov).unwrap();
+    let mine = &l[l.find(&format!("SF:{f}")).unwrap()..];
+    assert!(mine.starts_with(&format!("SF:{f}\nDA:2,1\n")), "{mine}");
+    assert!(
+        mine.contains("DA:16,1\n") && mine.contains("DA:20,0\nLF:11\nLH:10\nend_of_record"),
+        "{mine}"
+    );
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
 fn more_expectations_and_skips() {
     let o = Command::new(env!("CARGO_BIN_EXE_lisp"))
         .current_dir(env!("CARGO_MANIFEST_DIR"))

@@ -114,6 +114,9 @@ pub struct Vm {
     fuzz: Option<Box<FuzzState>>,
     /// code de sortie demandé par le programme (op `EXIT_STATUS`), lu par les CLI
     exit_status: Option<u8>,
+    /// Couverture (`enable_coverage`) : instructions exécutées, par `ip`, partagée avec les VM
+    /// enfants (même code) ; notée par le chemin lent, armé à chaque instruction.
+    coverage: Option<std::sync::Arc<[std::sync::atomic::AtomicBool]>>,
     poll_count: u32,
     /// Drapeau IF : les interruptions ne sont livrées que s'il est vrai.
     if_flag: bool,
@@ -315,6 +318,7 @@ impl Vm {
             #[cfg(feature = "fuzz")]
             fuzz: None,
             exit_status: None,
+            coverage: None,
             poll_count: 0,
             if_flag: false,
             watch: false,
@@ -1267,11 +1271,20 @@ impl Vm {
             }
         }
         self.arm();
+        if let Some(c) = &self.coverage
+            && let Some(b) = usize::try_from(self.ip).ok().and_then(|i| c.get(i))
+        {
+            b.store(true, std::sync::atomic::Ordering::Relaxed);
+        }
         Ok(())
     }
 
     fn arm(&mut self) {
         let mut n = self.quantum_left;
+        // couverture : le chemin lent à chaque instruction (rien de plus dans la boucle sinon)
+        if self.coverage.is_some() {
+            n = 1;
+        }
         if self.watch {
             n = if self.pending & self.handled != 0 || (self.signals && signal::any()) || self.notifier.any() {
                 1
@@ -1743,6 +1756,21 @@ impl Vm {
                 -fs::EINVAL
             }
         }
+    }
+
+    /// Couverture : chaque instruction exécutée est notée (sans JIT : l'interpréteur seul), par
+    /// cette VM et les VM enfants créées ensuite. Le code ajouté plus tard n'est pas suivi.
+    pub fn enable_coverage(&mut self) {
+        self.set_jit(false);
+        self.coverage = Some((0..self.code.len()).map(|_| std::sync::atomic::AtomicBool::new(false)).collect());
+        self.resync();
+    }
+
+    /// Instructions exécutées (par `ip`) depuis `enable_coverage`.
+    pub fn coverage(&self) -> Option<Vec<bool>> {
+        self.coverage
+            .as_ref()
+            .map(|c| c.iter().map(|b| b.load(std::sync::atomic::Ordering::Relaxed)).collect())
     }
 
     /// Image sur disque utilisée par `fs::IMAGE_LOAD` / `fs::IMAGE_SAVE`.

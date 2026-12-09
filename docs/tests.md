@@ -446,6 +446,23 @@ Exemples : `tests/lisptest/properties.lisp` (vec, table de hachage comparée à 
 écriture des entiers : elle a trouvé que `sb-int!` débordait pour le plus petit entier),
 `tests/st/12-floattag.lisp` (étiquettes des flottants et des entiers du runtime).
 
+### Couverture
+
+`lisp --test --coverage` ajoute les lignes exécutées de chaque source, prélude compris (sans le
+lanceur), copies des tests comprises :
+
+```
+coverage: 417/858 lines (48.6%)
+  stdlib.lisp: 203/280 lines (72.5%), not run: 64-65 98 109-137 …
+  tests/lisptest/stdlib.lisp: 54/54 lines (100.0%)
+```
+
+Une ligne compte si l'une de ses instructions a tourné ; les plages « not run » sont des lignes de
+code consécutives. `--coverage-lcov fichier` écrit le détail au format LCOV (éditeurs, `genhtml`).
+La couverture coupe le JIT : l'interpréteur note chaque instruction (environ 1,4 fois le temps de
+l'interpréteur seul, 10 fois celui du JIT) ; sans l'option, rien ne change. Elle vaut pour tout le
+lancement, pas test par test.
+
 ### Tests du runtime Smalltalk
 
 `tests/st/*.lisp` sont des suites lancées **dans le runtime** (`st/*.lisp` chargé) par le harnais
