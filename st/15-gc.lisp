@@ -320,6 +320,44 @@
   (mem-fill! ct-base (>> ct-len 3) 0))
 (define (young? v) (and (>= v nur-lo) (< v nur-hi) (ptr? v)))
 (define (gc-ctx? o) (= (load o) cls-context))
+; Étape 8.3 : un contexte ancien n'est plus mémorisé pour toujours (une pile profonde promue était
+; reparcourue par chaque collecte mineure : ×13 pour une récursion de 20 000 appels). Il est écrit
+; sans barrière seulement quand il est le contexte actif, et par STORE_OUTER (variable d'un bloc
+; englobant) : il est mémorisé quand il le devient (ctx-cache!, activation du JIT des méthodes) et à
+; chaque STORE_OUTER ; la collecte mineure l'oublie quand il ne désigne plus de jeune et n'est pas
+; le contexte actif, sauf pendant le marquage : la remarque relit les contextes mémorisés (écrits
+; sans barrière pendant le marquage : un contexte actif puis devenu appelant garde ce qu'on y a
+; empilé)
+(define (ctx-touch! c)
+  (if (< c sth-end) (if (>= c sth-base) (rs-add! c))))
+(define (gc-ctx-keep? o) (and (gc-ctx? o) (or gc-marking (= o ip-ctx))))
+; contextes de l'ancien tas, à part de l'ensemble mémorisé (vecteur Lisp d'adresses, pas une racine :
+; ajoutés à leur promotion, gardés s'ils sont marqués à la fin du marquage, refaits au compactage) :
+; le transfert paresseux (become, fwd-forward-lazily!) les mémorise tous pour que sa collecte
+; mineure réécrive leurs références (l'interpréteur lit le receveur d'un contexte sans suivre les
+; transférés)
+(define ctx-old 0)
+(define (ctx-old-add! c)
+  (if (= ctx-old 0) (set! ctx-old (vec-new)))
+  (vec-push! ctx-old c))
+(define (ctx-old-rebuild!)
+  (if ctx-old (set-vec-len! ctx-old 0))
+  (let ((o (old-skip sth-base)))
+    (while o
+      (if (gc-ctx? o) (ctx-old-add! o))
+      (set! o (old-skip (heap-next o))))))
+(define (ctx-old-keep-marked!)
+  (if ctx-old
+      (let ((i 0) (j 0) (n (vec-len ctx-old)))
+        (while (< i n)
+          (let ((c (vec-get ctx-old i)))
+            (if (& (load (+ c 16)) meta-mark) (begin (vec-set! ctx-old j c) (set! j (+ j 1)))))
+          (set! i (+ i 1)))
+        (set-vec-len! ctx-old j))))
+(define (ctx-old-remember!)
+  (if ctx-old
+      (let ((i 0) (n (vec-len ctx-old)))
+        (while (< i n) (rs-add! (vec-get ctx-old i)) (set! i (+ i 1))))))
 
 ; --- tas [base, base + size) dont les objets occupent [base, top) sans trou ; nursery vide
 (define (heap-setup! base size top)
@@ -462,10 +500,8 @@
         (if (> goal (- sth-end sth-base)) (heap-grow! (- goal (- sth-end sth-base)))))))
 ; tous les contextes de l'ancien tas mémorisés (tas recopié : clonage d'un monde)
 (define (rs-remember-contexts!)
-  (let ((o (old-skip sth-base)))
-    (while o
-      (if (gc-ctx? o) (remember! o))
-      (set! o (old-skip (heap-next o))))))
+  (ctx-old-rebuild!)
+  (ctx-old-remember!))
 
 ; --- collecte mineure (copie de la nursery)
 (define mn-tenure 0)
@@ -678,14 +714,14 @@
           (set! n0 0)
           (while o
             (mn-scan! o)
-            (if (or mn-young (gc-ctx? o)) (remember! o))
+            (if (or mn-young (gc-ctx-keep? o)) (remember! o))
             (set! o (old-skip (heap-next o)))))
         ; chaque entrée : gardée si elle désigne encore un jeune ou si c'est un contexte, sinon oubliée
         (let ((i 0))
           (while (< i n0)
             (let ((e (rs-at i)))
               (if (ct-big? e) (mn-scan-cards! e) (mn-scan! e))
-              (if (not (or mn-young (gc-ctx? e)))
+              (if (not (or mn-young (gc-ctx-keep? e)))
                   (begin (forget! e) (store (+ rs-data (* 8 i)) 0))))
             (set! i (+ i 1)))))
     ; survivants recopiés (Cheney) et promus, jusqu'à ce que tout soit parcouru
@@ -697,7 +733,8 @@
         (while (> (vec-len mn-promoted) 0)
           (let ((p (vec-pop! mn-promoted)))
             (mn-scan! p)
-            (if (or mn-young (gc-ctx? p)) (remember! p))))))
+            (if (gc-ctx? p) (ctx-old-add! p))
+            (if (or mn-young (gc-ctx-keep? p)) (remember! p))))))
     ; entrées oubliées retirées
     (let ((i 0) (j 0) (n rs-len))
       (while (< i n)
@@ -781,10 +818,11 @@
 ; ensemble mémorisé après le marquage : restent les objets vivants qui sont des contextes ou qui
 ; désignent encore un jeune
 (define (rs-keep-marked!)
+  (ctx-old-keep-marked!)
   (let ((i 0) (j 0))
     (while (< i rs-len)
       (let ((e (rs-at i)))
-        (if (and (& (load (+ e 16)) meta-mark) (or (gc-ctx? e) (gc-has-young-any? e)))
+        (if (and (& (load (+ e 16)) meta-mark) (or (gc-ctx-keep? e) (gc-has-young-any? e)))
             (begin (store (+ rs-data (* 8 j)) e) (set! j (+ j 1)))
             (forget! e)))
       (set! i (+ i 1)))
@@ -1220,8 +1258,9 @@
     (fl-clear!)
     (set! ol-free (+ sth-base live))
     (set! ol-limit sth-end)
-    ; bits de l'ensemble mémorisé refaits aux nouvelles adresses
+    ; bits de l'ensemble mémorisé refaits aux nouvelles adresses ; contextes anciens retrouvés
     (rs-clear-bits!)
+    (ctx-old-rebuild!)
     (if rs-overflow
         ; débordé : nursery vide, les contextes (seuls objets à mémoriser) retrouvés ; sinon le
         ; débordement reste (la collecte mineure suivante parcourt tout l'ancien tas)
@@ -1566,7 +1605,7 @@
             (if (and (ptr? v) (not (hash-has starts v)))
                 (begin (print o) (print i) (print v) (set! bad (+ bad 1)))))
           (set! i (+ i 1)))
-        (if (and (< o nur-lo) (not rs-overflow) (or (gc-has-young? o) (gc-ctx? o)) (not (remembered? o)))
+        (if (and (< o nur-lo) (not rs-overflow) (or (gc-has-young? o) (and (= o ip-ctx) (gc-ctx? o))) (not (remembered? o)))
             (begin (print -6) (print o) (set! bad (+ bad 1))))
         (if (and (< o nur-lo) (not rs-overflow) (ct-missing? o))
             (begin (print -7) (print o) (set! bad (+ bad 1)))))
@@ -1601,7 +1640,7 @@
                         (or (and (>= o sw-pos) (not (& (load (+ o 16)) meta-mark)))
                             (and sw-run (>= o sw-run) (< o sw-pos)))))
               (begin
-                (if (and (gc-has-young? o) (not (remembered? o)) (not (gc-ctx? o)))
+                (if (and (gc-has-young? o) (not (remembered? o)))
                     (begin
                       (set! bad (+ bad 1))
                       (st-puts "GC : barrière manquante, objet de classe ")
@@ -1616,8 +1655,8 @@
                 (if (ct-missing? o)
                     (begin (set! bad (+ bad 1)) (st-puts "GC : carte non marquée, objet de classe ")
                            (gc-verify-name! (load o)) (st-putc 10)))
-                (if (and (gc-ctx? o) (not (remembered? o)))
-                    (begin (set! bad (+ bad 1)) (st-puts "GC : contexte ancien non mémorisé") (st-putc 10)))))
+                (if (and (= o ip-ctx) (gc-ctx? o) (not (remembered? o)))
+                    (begin (set! bad (+ bad 1)) (st-puts "GC : contexte actif non mémorisé") (st-putc 10)))))
           (set! o (old-skip (heap-next o))))
         (if (> bad 0) (trap 9)))))
 (define (gc-verify-name! c)

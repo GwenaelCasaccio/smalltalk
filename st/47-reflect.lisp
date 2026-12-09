@@ -288,6 +288,8 @@
 ; objets marqués remplacés : collecte mineure qui réécrit aussi les références vers les transférés
 ; anciens (racines, objets mémorisés, nursery) ; le reste est suivi par l'exécution (fwd-live)
 (define (fwd-forward-lazily!)
+  ; tous les contextes anciens réécrits (ils ne sont plus tous mémorisés : 15-gc, ctx-old)
+  (ctx-old-remember!)
   (set! fwd-live 1)
   (set! fwd-count (+ fwd-count 1))
   (set! mn-fix 1)

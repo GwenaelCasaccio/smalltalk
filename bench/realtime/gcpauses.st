@@ -42,6 +42,6 @@ Object subclass: GcPauseBench [
       , ' complète ' , (s at: #fullMaxInstructions) printString , ' compactage ' , (s at: #compactMaxInstructions) printString
       , ' tranche ' , (s at: #sliceMaxInstructions) printString , ' ; mémorisés ' , (s at: #rememberedMax) printString
       , ' ; mineures ' , (s at: #minorCollections) printString , ' cycles ' , (s at: #cycles) printString
-      , ' complètes ' , (s at: #collections) printString , ' tas ' , ((s at: #heapBytes) // 1048576) printString , ' Mo' ]
+      , ' ; GC total ' , (s at: #gcInstructions) printString , ' complètes ' , (s at: #collections) printString , ' tas ' , ((s at: #heapBytes) // 1048576) printString , ' Mo' ]
 ]
 Eval [ GcPauseBench run: (Fs getenv: 'GCPAUSE') ]

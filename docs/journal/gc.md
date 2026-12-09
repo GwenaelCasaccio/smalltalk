@@ -195,4 +195,14 @@ Journal des travaux (historique, détails, mesures), tiré de l'ancien `AGENTS.m
       - big : 69 M → 75 M. La même croissance dans `gc-reserve-run!` (gros objets qui entament la réserve) faisait un pas de cadence de 182 M et un tas de 248 Mo au lieu de 80 : laissé pour les sous-étapes des gros objets (8.1, 8.2).
     - **Reste.** Au maximum du tas, la fin de cycle d'un bloc (mutate : 535 M) ; le coût par mineure d'une pile profonde (8.3) ; la remarque (8.4).
     - **Test.** `tests/stl/15-gcmarkchunk.st` : un tableau ancien de 20 000 cases parcouru en plusieurs pas pendant que le programme y écrit et alloue ; rien n'est perdu (sous `ST_GC_STEP`, `ST_GC_VERIFY`, `ST_JIT_THRESHOLD=1`).
+  - **Étape 8.3, contextes anciens oubliés.** Un contexte ancien était mémorisé pour toujours, parce qu'on y écrit sans barrière : chaque collecte mineure reparcourait toute pile profonde promue.
+    - **Règle.** On écrit sans barrière dans un contexte seulement quand il est le contexte actif, et par STORE_OUTER (variable d'un bloc englobant, interpréteur et JIT des méthodes).
+      - Il est donc mémorisé quand il devient actif : `ctx-cache!`, par où passent tous les changements de contexte, et l'activation du JIT des méthodes.
+      - Il est aussi mémorisé à chaque STORE_OUTER (`ctx-touch!`).
+      - La collecte mineure l'oublie quand il ne désigne plus de jeune et n'est pas le contexte actif (`gc-ctx-keep?`).
+    - **Sauf pendant le marquage.** La remarque relit les contextes mémorisés écrits sans barrière ; un contexte actif qui reçoit un objet blanc, puis devient appelant avant une mineure, serait sinon oublié et l'objet perdu. Ce cas est trouvé par `tests/st/52-gc-incremental.lisp`, et vérifié par les contrôles 98 à 103.
+    - **Become paresseux.** Il réécrivait les références des contextes parce qu'ils étaient tous mémorisés : l'interpréteur lit le receveur d'un contexte sans suivre les transférés (`47-become` sous `ST_GC_VERIFY` : un processus suspendu lisait l'ancien receveur). Une liste à part des contextes anciens (`ctx-old` : ajoutés à leur promotion, gardés s'ils sont marqués à la fin du marquage, refaits au compactage) est mémorisée en entier par `fwd-forward-lazily!`.
+    - **Contrôles.** `gc-verify-remembered!` et `heap-verify` exigent maintenant : tout ancien qui désigne un jeune est mémorisé, contextes compris, ainsi que le contexte actif.
+    - **Mesure** (`gcpauses.st`, deep) : travail total du GC 1 053 M → 212 M instructions (÷ 5), ensemble mémorisé 20 200 → 7 322 entrées au plus. La plus longue mineure (20 M) est la promotion unique de la pile, qui reste ; small : ensemble mémorisé 202 → 8.
+    - **Test.** `tests/stl/15-gcoldctx.st` : récursion de 3 000 appels promue par les collectes, objets neufs rangés dans des contextes anciens au retour et dans une variable englobante par un bloc appelé au fond ; rien n'est perdu (sous `ST_GC_VERIFY`, `ST_GC_STEP`, `ST_JIT_THRESHOLD=1`, compilateur Smalltalk).
 
