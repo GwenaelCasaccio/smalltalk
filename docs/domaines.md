@@ -62,6 +62,13 @@ sous-classes). Une application se place par préréglage : `MyApp placement: #ho
 
 L'état par domaine reste `DomainLocal` (une case pour l'hôte et pour chaque vat léger).
 
+`Domain all` rend tous les domaines vivants : l'hôte, les modules liés, les vats légers, les VM
+enfants. `Domain on: aVatOrWorld` donne le domaine d'un vat ou d'une VM qui existe déjà. Deux
+domaines sur le même vat sont égaux. L'application **Domaines** (lanceur, catégorie Conteneurs) les
+liste par préréglage, avec leur état, leurs réglages, leurs limites, leur rapport et ce qu'ils savent
+faire. Elle évalue du texte dans le domaine choisi (Entrée), l'arrête (`d`), et ouvre l'outil propre à
+sa sorte (`o` : Vats légers, Conteneurs, Navigateur).
+
 ## Unités
 
 Une unité déclare ce qu'elle fournit et ce qu'elle requiert. On l'instancie par un **lien** : les

@@ -328,3 +328,26 @@ Le préréglage `module` : des unités liées **dans l'hôte**, chacune avec sa 
 
   Suite entière, fuzz court, `lint`, bancs ; tests touchés et `66-db*` sous `STL_COMPILER=smalltalk`, `ST_GC_VERIFY=1 ST_GC_YOUNG=65536`, `ST_JIT_THRESHOLD=1`.
 
+## Étape 8 : l'outil Domaines (faite le 2026-12-09, en partie)
+
+- **Découverte.**
+  - `Domain class>>all` : l'hôte, les domaines des modules liés (`ClassRegistry modules`, par leur `UnitInstance domain`), les vats légers vivants, les VM enfants vivantes. Le parcours se fait d'après le tas, comme `VatTool lightVats`.
+  - `Domain class>>on:` donne le domaine d'un vat ou d'une VM qui existe déjà. Préréglage : `hostCode` ou `lightVat` selon la table du vat ; `vat` si la VM a un lien CapTP, sinon `container`.
+  - `target`, `=`, `hash` : deux domaines sur le même vat ou la même VM sont égaux.
+  - `limits` : les limites en vigueur lues sur le vat (mémoire partagée), sinon celles du réglage.
+- **Application « Domaines »** (`99-domaintool.st`, `DomainTool`, catégorie Conteneurs).
+  - Liste : préréglage, nom, état. Description : réglages, limites, état et raison d'arrêt, `supports:`, rapport, unités avec leurs noms persistants (`unité::Classe` pour les privées), modules d'un vat léger.
+  - Évaluation dans le domaine choisi (Entrée, par un `ToolJob`), refusée avec un message s'il n'évalue pas de texte.
+  - `d` arrête le domaine (refusé pour l'hôte), `o` ouvre l'outil de sa sorte (`VatTool`, `WorldTool`, `Browser`), `i` l'inspecte, `g` relit.
+  - Les outils propres restent : `WorldTool` (sessions, fichiers, Browser sur un monde), `VatTool` (vue, modules, processus), `VatProcessTool`. L'outil unique en est l'entrée commune ; il ne les remplace pas.
+- **Inventaire.** `on:` teste `isKindOf: Vat` plutôt que de nommer `VmWorld` (un service) : le cliquet `#serviceMethods` ne monte pas.
+- **Pas fait** (laissé pour plus tard, hors du cœur du plan) :
+  - Browser : provenance d'une méthode (unité, module) et homonymes.
+  - Inspecteur : bord d'une référence.
+  - Types : un export ou une facette vus comme un protocole structurel.
+- **Tests.**
+  - `tests/stl/99-domaintool.st` : découverte, égalité, préréglage déduit ; puis dans l'application les libellés, la description d'un module et d'un vat léger (limites lues sur le vat), l'évaluation, les refus (module sans évaluation, hôte sans arrêt), l'outil propre et la liste relue après les arrêts.
+  - Listes d'applications reblessées (`69-tools`, `93-menubar`, `99-appvat-probe` : `Domain all` parcourt le tas, refusé dans un vat).
+  - `tests/tui.rs` : une ligne de plus dans l'outil d'isolation.
+  - Suite entière, `tui`, `shell` ; tests touchés sous `STL_COMPILER=smalltalk`, `ST_GC_VERIFY=1 ST_GC_YOUNG=65536`, `ST_JIT_THRESHOLD=1`.
+

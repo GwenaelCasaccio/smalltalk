@@ -137,6 +137,29 @@ Object subclass: Domain [
   ]
   "un domaine neuf selon aSpec (DomainSpec) ; l'hôte ne se crée pas"
   Domain class >> spawn: aSpec [ ^self basicNew spawn: aSpec ]
+  "le domaine d'un vat ou d'une VM enfant qui existe déjà (préréglage d'après ce qu'il est : un vat
+   léger avec ou sans table, une VM enfant avec ou sans lien de vats)"
+  Domain class >> on: aVatOrWorld [
+    | p |
+    (aVatOrWorld isKindOf: Vat) ifFalse: [
+      p := aVatOrWorld channel connectionOrNil isNil ifTrue: [#container] ifFalse: [#vat].
+      ^self basicNew setSpec: (DomainSpec preset: p) vat: nil world: aVatOrWorld].
+    aVatOrWorld isLight ifFalse: [^self host].
+    ^self basicNew setSpec: (aVatOrWorld isForHostCode ifTrue: [DomainSpec hostCode] ifFalse: [DomainSpec lightVat])
+      vat: aVatOrWorld world: nil
+  ]
+  "tous les domaines vivants : l'hôte, les modules liés, les vats légers, les VM enfants (d'après le
+   tas : après une collecte, ceux que plus rien ne retient ont disparu)"
+  Domain class >> all [
+    | r |
+    r := OrderedCollection with: self host.
+    ClassRegistry modules do: [:m | | d |
+      d := m domain.
+      ((d isKindOf: Domain) and: [(r includes: d) not]) ifTrue: [r add: d]].
+    (Vat allInstances select: [:v | v isLight and: [v isDead not]]) do: [:v | r add: (self on: v)].
+    (VmWorld allInstances select: [:w | w isAlive]) do: [:w | r add: (self on: w)].
+    ^r asArray
+  ]
   setSpec: aSpec vat: aVat world: aWorld [ spec := aSpec. vat := aVat. world := aWorld ]
   spawn: aSpec [
     | p n |
@@ -161,7 +184,26 @@ Object subclass: Domain [
   ]
   spec [ ^spec ]
   preset [ ^spec preset ]
-  name [ ^spec name ifNil: [vat isNil ifTrue: [nil] ifFalse: [vat name]] ]
+  name [
+    spec name isNil ifFalse: [^spec name].
+    vat notNil ifTrue: [^vat name].
+    world notNil ifTrue: [^'vm ' , world id printString].
+    ^nil
+  ]
+  "ce que le domaine désigne : son vat, sa VM enfant, ou lui-même (hôte, module) ; deux domaines sur
+   le même vat ou la même VM sont égaux"
+  target [ ^vat ifNil: [world ifNil: [self]] ]
+  "limites en vigueur : lues sur le vat (mémoire partagée), sinon celles du réglage"
+  limits [
+    | d |
+    vat isNil ifTrue: [^spec limits].
+    d := IdentityDictionary new.
+    DomainSpec limitTable do: [:r | ((r includes: spec preset) and: [r first ~~ #priority]) ifTrue: [
+      (vat perform: r first) ifNotNil: [:v | d at: r first put: v]]].
+    ^d
+  ]
+  = other [ ^(other isKindOf: Domain) and: [self target == other target] ]
+  hash [ ^self target identityHash ]
   "ce qui est construit en dessous"
   vat [ ^vat ]
   world [ ^world ]

@@ -78,7 +78,7 @@ Object subclass: SystemOrganizer [
       #('95-codenav' 'Outils-Navigateur') #('95-evalhistory' 'Outils-Workspace') #('95-profiletool' 'Outils-Profileur') #('95-shell' 'Shell')
       #('96-filetext' 'Texte-Tampons') #('96-piecetable' 'Texte-Tampons') #('96-' 'Shell') #('97-pipe' 'Shell')
       #('98-editor' 'Outils-Éditeur') #('99-chat' 'Discussion') #('99-db' 'Base objet')
-      #('99-debugger' 'Outils-Débogueur') #('99-lisp' 'Lisp') #('99-outline' 'Plans') #('99-world' 'Conteneurs')
+      #('99-debugger' 'Outils-Débogueur') #('99-lisp' 'Lisp') #('99-outline' 'Plans') #('99-world' 'Conteneurs') #('99-domain' 'Conteneurs')
       #('99-xtutorial' 'Bureau-Tutoriels') #('99-xunit' 'Tests') #('99-zassistant' 'Bureau-Tutoriels')
       #('99-zgallery' 'Bureau-Galerie') #('99-zfuzz' 'Tests') #('99-ztutorials' 'Bureau-Tutoriels'))]
   ]
