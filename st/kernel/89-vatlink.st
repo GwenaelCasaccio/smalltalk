@@ -529,6 +529,7 @@ Object subclass: FarRef [
   setConnection: c id: n [ farConnection := c. farId := n ]
   farConnection [ ^farConnection ]
   farId [ ^farId ]
+  edgeKind [ ^#eventual ]
   class [ <primitive: #objectClass> ]
   "vraie classe (miroirs, sérialiseurs : Object>>basicClass), sans transmission"
   basicClass [ <primitive: #objectClass> ]

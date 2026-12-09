@@ -193,3 +193,15 @@ Les composites sont terminés (PR #24) sans lieur commun : l'étape 3 se réduit
 
 Guide : ébauche de [`docs/domaines.md`](../domaines.md).
 
+## Étape 1 : le bord unifié (faite le 2026-12-09)
+
+- **`Edge`** (`89-vatmembrane.st`) : la membrane généralisée.
+  - `Edge on:allowing:transitive:`, `Edge facet:allowing:` (non transitif), `check:` (bloc `[:sel :args | args]` qui vérifie ou corrige les arguments avant l'objet), `proxy`, `revoke`, `isTransitive`, `allowed`, `edgeKind` (`#wrapped`).
+  - Non transitif : seuls les sélecteurs permis, vers l'objet seulement ; arguments et résultats passent tels quels, sauf l'objet lui-même rendu (le mandataire) ; une erreur de l'objet ressort en texte (`MembraneError`).
+  - `Membrane` devient `Edge subclass: Membrane` (API inchangée) ; le mandataire reste `MembraneRef`.
+- **Genre d'une référence.** `Edge kindOf: x` (`#direct`, `#wrapped`, `#eventual`) ne lui envoie que `class`, auquel les mandataires répondent eux-mêmes ; `MembraneRef`, `LightRef`, `FarRef` répondent à `edgeKind`.
+- **Facette du bureau.** `DesktopFacet` devient un `Edge` non transitif sur un `DesktopService` (deux sélecteurs, `DesktopFacet selectors`) ; sa vérification des chaînes passe par `check:`. Le vat des extensions reçoit le mandataire (`facet proxy`), l'hôte garde la facette (`recent`, `revoke`).
+  - **Changé dans `88-vatextensions`** : une facette révoquée lève `RevokedReference` (avant : `CapabilityError` propre à la facette) ; `Bureau desktop` depuis le vat est refusé par la facette (`not allowed: #desktop`) au lieu d'un `doesNotUnderstand:`.
+- **Limite d'une facette** (montrée par le test) : un bloc passé à l'objet le reçoit tel quel ; c'est ce qui la distingue d'une membrane.
+- **Tests.** `tests/stl/89-edge.st` : facette (passage tel quel, `self` rendu, bloc, `==`, table par identité, erreur en texte, sélecteur refusé, vérification des arguments, révocation), membrane par la même classe, genres des références de vats. Suite entière ; tests touchés sous `STL_COMPILER=smalltalk`, `ST_GC_VERIFY=1 ST_GC_YOUNG=65536`, `ST_JIT_THRESHOLD=1`.
+

@@ -11,42 +11,53 @@
    globales du système, ni compilation de classes de l'hôte.
  - GrantsTool : application « Isolation des applications » (initiale libre dans le menu des applications) : placement des applications (hôte ou vat) et
    chemins accordés par le dialogue des fichiers (révocables)."
-Object subclass: DesktopFacet [
-  | label revoked recent |
-  DesktopFacet class >> label: aString [ ^self new setLabel: aString ]
+"service du bureau derrière la facette (jamais donné tel quel à un vat)"
+Object subclass: DesktopService [
+  | label recent |
+  DesktopService class >> label: aString [ ^self new setLabel: aString ]
   setLabel: aString [ label := aString. recent := OrderedCollection new ]
   "derniers textes reçus (20 au plus : mise au point, tests)"
   recent [ ^recent asArray ]
   note: aString [ recent add: aString. recent size > 20 ifTrue: [recent removeFirst] ]
-  revoke [ revoked := true ]
-  isRevoked [ ^revoked == true ]
-  "les arguments viennent d'un vat (copiés à la frontière) : vérifiés, bornés"
-  checkText: x [
-    revoked == true ifTrue: [^CapabilityError new signal: 'revoked desktop facet'].
-    x isString ifFalse: [^CapabilityError new signal: 'a desktop facet takes strings'].
-    ^x size > 100000 ifTrue: [x copyFrom: 1 to: 100000] ifFalse: [x]
-  ]
   desktop [ ^Desktop current ]
   "message dans la barre d'état du bureau (rien sans bureau)"
-  message: aString [
-    | t d |
-    t := self checkText: aString.
+  message: t [
+    | d |
     self note: t.
     d := self desktop.
     d isNil ifFalse: [d deferUI: [d message: label , ' : ' , t]].
     ^nil
   ]
   "texte dans une fenêtre (éditeur, document sans fichier)"
-  show: aString title: aTitle [
-    | t n d |
-    t := self checkText: aString.
-    n := self checkText: aTitle.
+  show: t title: n [
+    | d |
     self note: n , ' : ' , t.
     d := self desktop.
     d isNil ifFalse: [d deferUI: [| e | e := TextEditor openIn: d. e sync: [e setText: t name: label , ' : ' , n]]].
     ^nil
   ]
-  printOn: aStream [ aStream nextPutAll: 'a DesktopFacet('; nextPutAll: label; nextPut: $) ]
+]
+
+"facette du bureau (plan des domaines, étape 1) : bord non transitif sur le service, deux
+ sélecteurs, arguments vérifiés (des chaînes, bornées) ; le vat reçoit son mandataire (proxy)"
+Edge subclass: DesktopFacet [
+  | service |
+  DesktopFacet class >> selectors [ ^#(#message: #show:title:) ]
+  DesktopFacet class >> label: aString [
+    | s |
+    s := DesktopService label: aString.
+    ^(self facet: s allowing: self selectors) setService: s
+  ]
+  setService: s [ service := s. self check: [:sel :args | args collect: [:x | self checkText: x]] ]
+  "les arguments viennent d'un vat (copiés à la frontière) : vérifiés, bornés"
+  checkText: x [
+    x isString ifFalse: [^CapabilityError new signal: 'a desktop facet takes strings'].
+    ^x size > 100000 ifTrue: [x copyFrom: 1 to: 100000] ifFalse: [x]
+  ]
+  recent [ ^service recent ]
+  message: aString [ ^self proxy message: aString ]
+  show: aString title: aTitle [ ^self proxy show: aString title: aTitle ]
+  printOn: aStream [ aStream nextPutAll: 'a DesktopFacet('; print: service recent size; nextPut: $) ]
 ]
 
 Object subclass: VatExtensions [
@@ -54,7 +65,7 @@ Object subclass: VatExtensions [
   Facet := nil.
   Loaded := nil.
   "sélecteurs de la facette que le code des extensions peut envoyer"
-  VatExtensions class >> facetSelectors [ ^#(#message: #show:title:) ]
+  VatExtensions class >> facetSelectors [ ^DesktopFacet selectors ]
   VatExtensions class >> facet [ ^Facet ifNil: [Facet := DesktopFacet label: 'extension'] ]
   "le vat des extensions (créé par l'hôte au premier chargement)"
   VatExtensions class >> vat [
@@ -63,7 +74,7 @@ Object subclass: VatExtensions [
       Processor activeProcess vat isNil ifFalse: [^VatError signal: 'extensions are loaded by the host'].
       view := VatView standard.
       view allowAll: self facetSelectors.
-      view at: #Bureau put: self facet.
+      view at: #Bureau put: self facet proxy.
       TheVat := Vat light: 'extensions' view: view.
       Loaded := OrderedCollection new].
     ^TheVat
@@ -151,5 +162,5 @@ Application subclass: GrantsTool [
 "(inscrite dans le menu des applications après les vats légers : 99-vattool.st)"
 
 "unité du noyau : noms libres déclarés (82-units.st, vérifié par tests/sunit/kernelunits.st)"
-"requires: Application Array CapabilityError Desktop ListView Object OrderedCollection Processor TextEditor
-  Vat VatError VatModule VatView"
+"requires: Application Array CapabilityError Desktop Edge ListView Object OrderedCollection Processor
+  TextEditor Vat VatError VatModule VatView"

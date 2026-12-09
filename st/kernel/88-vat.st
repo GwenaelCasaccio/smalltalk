@@ -520,6 +520,7 @@ Object subclass: LightRef [
   setTarget: anObject owner: aVat [ target := anObject. owner := aVat ]
   lightTarget [ ^target ]
   lightOwner [ ^owner ]
+  edgeKind [ ^#eventual ]
   class [ <primitive: #objectClass> ]
   "vraie classe (miroirs, sérialiseurs : Object>>basicClass), sans transmission"
   basicClass [ <primitive: #objectClass> ]

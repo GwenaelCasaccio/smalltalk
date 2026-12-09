@@ -1,0 +1,19 @@
+--- facette
+(false #wrapped #wrapped #direct #wrapped )
+(true true true )
+(true false )
+true
+false
+MembraneError : secret interne
+NotAllowed : not allowed: #init
+2
+NotAllowed : strings only
+'ok'
+RevokedReference : revoked reference
+--- membrane (transitive) par la même classe
+(true #wrapped true )
+#wrapped
+true
+true
+--- références des vats
+(#eventual #eventual #eventual #direct #direct )

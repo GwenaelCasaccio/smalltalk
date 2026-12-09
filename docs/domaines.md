@@ -68,8 +68,18 @@ modules d'un vat (`VatModule`, `ModuleLinker`) se lient tout ou rien et se recha
 | référence lointaine (`FarRef`) | — | lien coupé | eventual |
 | Wire | — | — | copy |
 
-*À venir (étape 1)* : `Edge`, une seule façon de les construire (`on:allowing:transitive:`) et de
-les interroger (`edgeKind`).
+Une seule classe construit les bords enveloppés :
+
+```smalltalk
+e := Edge on: obj allowing: #(#read: #names) transitive: true.   "membrane (= Membrane on:allowing:)"
+e := Edge facet: obj allowing: #(#message:).                     "facette : rien n'est enveloppé"
+e check: [:sel :args | args].     "vérifie ou corrige les arguments (côté de celui qui tient le mandataire)"
+p := e proxy.  e revoke.
+Edge kindOf: x                    "#direct, #wrapped ou #eventual, sans envoyer à x autre chose que class"
+```
+
+Une facette est plus légère qu'une membrane, mais un bloc passé à l'objet le reçoit tel quel :
+pour un objet qui rappelle du code de l'extérieur, prendre une membrane.
 
 ## Liaisons
 

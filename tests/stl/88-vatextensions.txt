@@ -1,7 +1,7 @@
 --- facette
 ('bonjour' 'titre : texte' )
 CapabilityError : a desktop facet takes strings
-CapabilityError : revoked desktop facet
+RevokedReference : revoked reference
 --- extension dans un vat
 (#Salut )
 ('salut' )
@@ -9,7 +9,7 @@ CapabilityError : revoked desktop facet
 #ok
 '3'
 BrokenPromise : broken promise: 'a desktop facet takes strings'
-BrokenPromise : broken promise: 'doesNotUnderstand: desktop'
+BrokenPromise : broken promise: 'not allowed: #desktop'
 LinkError : line 1: Dehors class>>x: link error: Fs is not in the view
 LinkError : line 1: Evasion class>>x: link error: Smalltalk is not in the view
 LinkError : line 0: module eval: only class definitions and extensions (no Eval)
