@@ -720,6 +720,13 @@ Object subclass: ClassRegistry [
   ]
 ]
 
+"noms hors du domaine : le nom persistant d'une classe (ClassRegistry persistentNameOf:), le module
+ dont un symbole est un sélecteur privé (nil : symbole global ou d'un vat)"
+Behavior extend [ persistentName [ ^ClassRegistry persistentNameOf: self ] ]
+Symbol extend [
+  privateModule [ ^(Symbol globalNamed: self) == self ifTrue: [nil] ifFalse: [ClassRegistry moduleOfSymbol: self] ]
+]
+
 "unité du noyau : noms libres déclarés (82-units.st, vérifié par tests/sunit/kernelunits.st)"
 "requires: Array Association Behavior BindingInventory Capability Character CompileError CompiledMethod
   Compiler Dictionary Error IdentityDictionary IdentitySet LinkError Metaclass ModelEnvironment Object

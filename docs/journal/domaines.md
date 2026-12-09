@@ -396,3 +396,17 @@ Les restes du bilan, un commit par étape : rechargement d'un module, symboles p
   - le refus d'une extension sans `overrides:` se vérifie aussi à blanc. Avant, il n'arrivait qu'au lien réel, après le changement des formes : un refus laissait des instances amputées (trap 3 dans le test). Une extension que le module avait déjà se remplace sans déclaration.
 - **Refus.** Un autre nom d'unité ; une classe qui passe d'exportée à privée ou l'inverse (retirer puis lier) ; un domaine arrêté ; le préréglage `host` renvoie à `inst reload:`.
 - **Tests.** `tests/stl/89-modulereload.st` : instance et classes gardées, migration d'une instance (champ ajouté), méthode ajoutée puis retirée, classe nouvelle exportée, extension remplacée, retour à la première version par l'instance, refus sans changement, arrêt. Aussi sous `STL_COMPILER=smalltalk`, `ST_GC_VERIFY=1 ST_GC_YOUNG=65536`, `ST_JIT_THRESHOLD=1` ; `89-module`, `89-modulepersist`, `82-unit`, `88-vatreload`, `kernelunits`.
+
+### Suite 2 : noms privés sur Wire et dans le registre de données
+
+- **Ce qui a été fait.**
+  - Wire refuse un sélecteur privé d'un module lié (`WireError`). Relu de l'autre côté, il deviendrait le symbole global du même texte, comme dans la base objet (étape 7).
+  - La primitive d'encodage (`vmw-wire!`) n'écrit plus que les symboles globaux (`global-symbol?`) et laisse les autres au code Smalltalk (`Wire class>>checkSymbol:`). Pour un symbole global, les octets sont les mêmes ; un symbole privé d'un vat s'écrit comme avant, par le repli.
+  - Registre de données :
+    - le type `symbol` refuse un sélecteur privé (`DataError`) ;
+    - une classe s'enregistre et s'écrit sous son nom persistant (`DataClassEntry key` : canonique, ou `unité::Classe` pour une classe privée d'un module), ce nom servant aussi au nom de la forme et aux signatures `object(…)` ;
+    - `entryFor:` cherche par le nom (cas courant, même coût), puis par le nom persistant. Une classe privée et une homonyme exportée ont chacune leur entrée ;
+    - les objets copiés entre vats (`#g`) portent le même nom.
+- **Noyau réduit.** `82-datareg.st` fait partie du noyau des bacs à sable, sans `82-units.st` : il passe par `Behavior>>persistentName` et `Symbol>>privateModule` (définis dans `82-units.st`) seulement si on y répond. La base objet utilise aussi `privateModule`.
+- **Limite.** Le refus ne vaut que tant que le module est lié. Après son retrait, le symbole n'est plus connu comme privé et s'écrit par son texte.
+- **Tests.** `tests/stl/89-modulewire.st` : Wire (primitive et code Smalltalk, valeur imbriquée), registre (privée et homonyme exportée, décodage refusé de l'une pour l'autre, signature, empreintes différentes, `unregister:`), type `symbol`. Aussi sous les trois variantes ; `60-datareg*`, `81-wire*`, `89-vatlink`, `89-modulepersist`, les bacs à sable (`54`, `57`, `58`), `inventory`, `kernelunits`, fuzz court.

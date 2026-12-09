@@ -132,6 +132,11 @@ Persistance : une classe privée d'un module s'écrit `unité::Classe` dans la b
 sélecteur privé n'a pas de nom hors du module : la base objet le refuse (`DbError`). Deux modules
 liés ne portent pas le même nom d'unité.
 
+Échanges : de même, Wire refuse un sélecteur privé d'un module lié (`WireError`), et le registre de
+données aussi (type `symbol` : `DataError`). Une classe privée s'y déclare et s'y écrit sous son
+nom persistant (`unité::Classe`, `DataClassEntry key`) : elle ne se confond pas avec une homonyme
+exportée ou d'un autre module, et les deux bouts d'un registre doivent l'avoir sous le même nom.
+
 Plusieurs unités se lient ensemble, dans l'ordre de leurs dépendances, tout ou rien :
 `Unit linkAll: {u1. u2. u3}` (`Unit assemble:` pour seulement vérifier). La vérification,
 `Assembly` (exports, conflits, requis, ordre, cycle), est la même que celle des composites, dont

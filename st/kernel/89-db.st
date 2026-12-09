@@ -100,9 +100,8 @@ Character extend [ dbPutOn: aCodec [ aCodec byte: 5. aCodec varint: self value ]
 Symbol extend [
   dbPutOn: aCodec [
     | m |
-    (Symbol globalNamed: self) == self ifFalse: [
-      m := ClassRegistry moduleOfSymbol: self.
-      m isNil ifFalse: [^DbError signal: 'db: ' , self printString , ' is a private selector of module ' , m unit name , ' (not persistent)']].
+    m := self privateModule.
+    m isNil ifFalse: [^DbError signal: 'db: ' , self printString , ' is a private selector of module ' , m unit name , ' (not persistent)'].
     aCodec byte: 6. aCodec putBytes: self
   ]
 ]
