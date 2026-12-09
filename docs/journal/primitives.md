@@ -89,3 +89,37 @@ Conséquences pour le plan :
   granularité d'un minuteur) : la réduire profite à tous les transports, conteneurs compris.
 - Les sockets Unix n'existent pas encore (`NET_LISTEN` et `NET_CONNECT` ne prennent que TCP) :
   l'étape 3 les ajoute comme options de ces ops (`RealFs` et `MemFs`).
+
+## Étape 1 : primitives first class
+
+`Primitive` (`st/kernel/82-inventory.st`) n'était qu'un protocole de classe sur la table
+(`numberOf:`, `nameOf:`, `genreOf:`…, gardé tel quel). Elle a maintenant des instances `[number
+name genre]`, créées seulement depuis la table : `Primitive named: #fsSys`, `Primitive number:
+134` (`PrimitiveError` pour un nom ou un numéro inconnu, et pour `Primitive new`), `Primitive
+declared` (toutes), `Primitive authority` (genre > 0). Égales par numéro.
+
+- **Appliquer** : `p value: receveur withArguments: args` cherche, en remontant les classes du
+  receveur, la méthode qui porte la primitive avec ce nombre d'arguments, puis **envoie son
+  message**. Pas de primitive réflexive nouvelle (règle : pas de nouvelle primitive) : le chemin
+  est exactement celui de l'appel direct — refus dans un vat, capacité en dernier argument,
+  conteneur scellé, repli de la méthode quand la primitive échoue (`add value: 3 value: 1/2` rend
+  `7/2` par le repli de `SmallInteger>>+`). Si une sous-classe du receveur redéfinit le sélecteur
+  sans la primitive, `methodFor:arguments:` rend nil et l'application est refusée
+  (`PrimitiveError`) : envoyer le message exécuterait autre chose que la primitive.
+- **`p methods`** : les méthodes qui la portent, dans toutes les classes et métaclasses, triées
+  par `Classe>>sélecteur`. `Vat class>>methodsWithPrimitive:` (journal des refus des vats) délègue
+  maintenant à elle : le nombre de méthodes qui nomment un service (cliquet `#serviceMethods`,
+  770) ne bouge pas. Premier essai par `Object allSubclasses` : 2 s pour 781 classes, parce que
+  `Behavior>>subclasses` parcourt toutes les classes à chaque appel (quadratique ; laissé tel
+  quel, noté ici).
+- **`BoundPrimitive`** (`p boundTo: aCapability`) : une primitive et une capacité, le droit
+  d'appeler cette primitive-là et rien d'autre. Chaque appel vérifie que la capacité permet
+  encore le genre (genre k = k-ième nom de `Capability kindNames` ; révoquée : `PrimitiveError`),
+  puis applique la primitive sous `capability grant: […]`, ce qui la rend dans un vat léger. Le
+  genre 10 (administration) n'est jamais lié. Une primitive sans autorité se lie à toute capacité.
+
+Tests : `tests/sunit/primitives.st` (12 tests) — nom et numéro, inconnus refusés, `declared` et
+`authority`, méthodes qui la portent, application, repli (fraction, `SmallInteger maxVal + 1`),
+receveur qui ne la porte pas, sélecteur redéfini dans une sous-classe, `BoundPrimitive` (genre
+permis ou non, révocation, genre 10), dans un vat léger (l'objet seul ne donne rien de plus que
+l'appel direct ; la `BoundPrimitive` rend le droit).
