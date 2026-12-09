@@ -1,0 +1,61 @@
+--- préréglages
+(#host #hostCode #lightVat #vat #container )
+(#shared #shared #shared #separate #separate )
+DomainError : the module preset comes with step 6 of the domains plan
+DomainError : unknown domain preset: #autre
+--- réglages et limites
+DomainError : incoherent setting: edge #direct for a vat domain
+DomainError : incoherent setting: memory #separate for a lightVat domain
+DomainError : unknown setting: #couleur
+DomainError : maxMemory has no meaning for a container domain
+DomainError : maxMs has no meaning for a lightVat domain
+DomainError : spawn options are for a separate memory
+DomainError : a view is for a lightVat domain
+IdentityDictionary (#maxMemory->1000000 )
+--- un même protocole
+a Domain (hostCode hc)
+  supports OrderedCollection (#blocks #stop )
+  état #ready
+  DomainError : a hostCode domain does not support evaluate
+  bloc 42
+  rapport (#gcInstructions #name #pending #preset #processes #retainedBytes #state #turns )
+  arrêté true
+a Domain (lightVat lv)
+  supports OrderedCollection (#blocks #evaluate #symbols #stop )
+  état #ready
+  3 + 4 = 7
+  bloc 42
+  rapport (#gcInstructions #name #pending #preset #processes #retainedBytes #state #turns )
+  arrêté true
+a Domain (vat v)
+  supports OrderedCollection (#evaluate #offer #suspend #priority #stop )
+  état #ready
+  3 + 4 = 7
+  DomainError : a vat domain does not support blocks
+  rapport (#name #preset #priority #state #vms )
+  arrêté true
+a Domain (container c)
+  supports OrderedCollection (#evaluate #suspend #priority #stop )
+  état #ready
+  3 + 4 = 7
+  DomainError : a container domain does not support blocks
+  rapport (#name #preset #priority #state #vms )
+  arrêté true
+--- erreurs du vat après l arrêt
+#VatGone
+--- hôte et domaine courant
+a Domain (host)
+(#host false )
+DomainError : a host domain does not support stop
+DomainError : the host domain is not spawned (Domain host)
+#lightVat
+--- unités liées dans un domaine
+((#DmPt ) 3 false )
+(6 false )
+DomainError : a hostCode domain does not support link
+--- placement des applications
+(#vat #hostCode )
+(#host #host )
+Error : placement: #host or #vat (domain presets #host, #hostCode)
+--- hiérarchie des erreurs
+(DomainError DomainError DomainError Error )

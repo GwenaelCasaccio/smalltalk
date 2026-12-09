@@ -19,7 +19,7 @@
  lui envoyer de message : Promise isPromise: x. Ordre : les messages envoyés par une même référence
  (objet, EventualRef ou promesse) sont remis dans l'ordre d'envoi."
 
-Error subclass: VatError [ ]
+DomainError subclass: VatError [ ]
 "un quota d'un vat léger dépassé (processus, messages en attente, mémoire)"
 VatError subclass: VatQuotaError [ ]
 
@@ -36,7 +36,7 @@ Error subclass: BrokenPromise [
 Error subclass: PromiseTimeout [ ]
 
 "le vat d'une référence n'existe plus (lien fermé, vat léger arrêté)"
-Error subclass: VatGone [ description [ ^'vat gone (link closed)' ] ]
+DomainError subclass: VatGone [ description [ ^'vat gone (link closed)' ] ]
 
 Object subclass: Vat [
   | symbols queue process turns running errorHandler props name exports dead brokenWatchers view gcWork |
@@ -961,6 +961,7 @@ BindingTable subclass: VatView [
 
 "unité du noyau : noms libres déclarés (82-units.st, vérifié par tests/sunit/kernelunits.st)"
 "requires: Array Association Behavior BindingTable BoxedFloat64 ByteArray Character Compiler Delay Dictionary
-  Error Exception False Fraction IdentityDictionary IdentitySet LargeNegativeInteger LargePositiveInteger
-  LinkError NonBooleanReceiver Object OrderedCollection Process Processor Semaphore SharedQueue SmallFloat64
-  SmallInteger Smalltalk StCompiler String Symbol Transcript True UndefinedObject VatSymbols WriteStream"
+  DomainError Error Exception False Fraction IdentityDictionary IdentitySet LargeNegativeInteger
+  LargePositiveInteger LinkError NonBooleanReceiver Object OrderedCollection Process Processor Semaphore
+  SharedQueue SmallFloat64 SmallInteger Smalltalk StCompiler String Symbol Transcript True UndefinedObject
+  VatSymbols WriteStream"

@@ -44,9 +44,23 @@ Et des préréglages, qui sont les façons de faire d'aujourd'hui :
 domaine répond à `supports:` pour ce qui n'existe que d'un côté (`#suspend`, `#blocks`,
 `#exactMemory`, `#seal`).
 
-*À venir (étape 5)* : `Domain spawn: aDomainSpec`, protocole commun (`state`, `stop`, `root`,
-`offer:`, `evaluate:`, `run:`, `link:`, `grant:`, `report`, limites sous un seul jeu de noms).
-*Déjà là* : l'état par domaine, `DomainLocal` (une case pour l'hôte et pour chaque vat léger).
+```smalltalk
+d := Domain spawn: (DomainSpec lightVat name: 'calc'; maxMemory: 1000000; yourself).
+(d evaluate: '3 + 4') wait.        "une promesse, quel que soit le préréglage"
+d run: [ … ].                      "un bloc de l'appelant : mémoire partagée seulement"
+d link: aUnit.                     "module du vat, lien dans l'hôte, ou texte chargé dans la VM enfant"
+d state.  d stopReason.  d report.  d stop.
+d supports: #blocks.               "#blocks #suspend #seal #exactMemory #priority #evaluate #offer #symbols #stop"
+Domain host.  Domain current.
+```
+
+Les limites ont un seul jeu de noms (`maxMemory:`, `maxGcInstructions:`, `maxProcesses:`,
+`maxPending:`, `maxTurnBytes:` en mémoire partagée ; `maxMs:`, `maxOutput:`, `maxResult:`,
+`lispQuota:`, `priority:` dans une VM enfant) ; une limite ou un réglage qui n'a pas de sens pour le
+préréglage est refusé (`DomainError`, dont `VatError`, `VatGone` et `WorldError` sont des
+sous-classes). Une application se place par préréglage : `MyApp placement: #hostCode`.
+
+L'état par domaine reste `DomainLocal` (une case pour l'hôte et pour chaque vat léger).
 
 ## Unités
 

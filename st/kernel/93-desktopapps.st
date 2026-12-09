@@ -66,12 +66,19 @@ Object subclass: Application [
     p isNil ifFalse: [^p].
     ^self defaultPlacement
   ]
-  Application class >> placement: aSymbol [
-    (#(#host #vat nil) includes: aSymbol) ifFalse: [^self error: 'placement: #host or #vat'].
+  "aussi par le préréglage de domaine (plan des domaines, étape 5) : #hostCode = #vat ; un
+   DomainSpec de ces deux préréglages"
+  Application class >> placement: aSymbolOrSpec [
+    | p |
+    p := (aSymbolOrSpec isKindOf: DomainSpec) ifTrue: [aSymbolOrSpec preset] ifFalse: [aSymbolOrSpec].
+    p == #hostCode ifTrue: [p := #vat].
+    (#(#host #vat nil) includes: p) ifFalse: [^self error: 'placement: #host or #vat (domain presets #host, #hostCode)'].
     Placements isNil ifTrue: [Placements := IdentityDictionary new].
-    aSymbol isNil ifTrue: [^Placements removeKey: self name ifAbsent: [nil]].
-    Placements at: self name put: aSymbol
+    p isNil ifTrue: [^Placements removeKey: self name ifAbsent: [nil]].
+    Placements at: self name put: p
   ]
+  "le préréglage de domaine du placement : #host ou #hostCode"
+  Application class >> domainPreset [ ^self placement == #vat ifTrue: [#hostCode] ifFalse: [#host] ]
   "sans réglage pour la classe : celui de la superclasse ; une classe redéfinit ceci pour se placer
    (dans un vat : éditeur, galerie, base objet, historique, discussion, agenda)"
   Application class >> defaultPlacement [ ^self == Application ifTrue: [#host] ifFalse: [self superclass placement] ]
@@ -1019,7 +1026,7 @@ Desktop extend [
 ]
 
 "unité du noyau : noms libres déclarés (82-units.st, vérifié par tests/sunit/kernelunits.st)"
-"requires: Action ActionSet Array Attr Behavior Capability CapabilityError CodeNavigation Delay Desktop Error
-  FileAccess Fs I18n IdentityDictionary Key KeyChord Keymap Label LineInput ListView Object OrderedCollection
-  Processor Rect Semaphore SharedQueue Smalltalk SplitView String Theme UserInterrupt Utf8 Vat View
-  WriteStream"
+"requires: Action ActionSet Array Attr Behavior Capability CapabilityError CodeNavigation Delay Desktop
+  DomainSpec Error FileAccess Fs I18n IdentityDictionary Key KeyChord Keymap Label LineInput ListView Object
+  OrderedCollection Processor Rect Semaphore SharedQueue Smalltalk SplitView String Theme UserInterrupt Utf8
+  Vat View WriteStream"

@@ -11,6 +11,9 @@
  entre domaines se voit alors dans le code et dans les outils (BindingInventory sharedClassVariables).
  tests/sunit/inventory.st borne le nombre de variables de classe modifiables qui ne sont ni l'un
  ni l'autre (cliquet : il ne peut que baisser)."
+"erreur d'un domaine (plan des domaines, étape 5) : VatError, VatGone et WorldError en sont"
+Error subclass: DomainError [ ]
+
 Object subclass: DomainLocal [
   | host vats lock |
   DomainLocal class >> new [ ^self basicNew init ]
@@ -179,5 +182,5 @@ Behavior extend [
 ]
 
 "unité du noyau : noms libres déclarés (82-units.st, vérifié par tests/sunit/kernelunits.st)"
-"requires: Association Behavior BindingInventory Edge LinkError Object OrderedCollection Processor Semaphore
-  StCompiler Symbol WeakRef"
+"requires: Association Behavior BindingInventory Edge Error LinkError Object OrderedCollection Processor
+  Semaphore StCompiler Symbol WeakRef"

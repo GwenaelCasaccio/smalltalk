@@ -251,3 +251,18 @@ Guide : ébauche de [`docs/domaines.md`](../domaines.md).
 - **Inventaire.** Le lieur nomme `Capability` en un seul endroit (`UnitLinker capabilities`) : le cliquet `#serviceMethods` ne monte pas.
 - **Tests.** `tests/stl/82-unitcaps.st` : déclaration, services, lien dans l'hôte et capacité atténuée puis révoquée, genre inconnu, code de l'hôte dans un vat sans `grant:` (refus énuméré) et sous `grant:` (lié), module d'un vat léger refusé. Suite entière ; tests touchés sous `STL_COMPILER=smalltalk` et `ST_GC_VERIFY=1 ST_GC_YOUNG=65536`.
 
+## Étape 5 : le domaine (faite le 2026-12-09)
+
+Un seul concept au-dessus des vats et des conteneurs (`st/kernel/89-domain.st`), les classes d'en dessous inchangées.
+
+- **`DomainSpec`** : préréglages `host`, `hostCode`, `lightVat`, `vat`, `container` (`DomainSpec presets`, table des réglages `memory edge names failure turns`) ; `module` refusé jusqu'à l'étape 6.
+  - `at:put:` d'un réglage : refusé s'il devient incohérent (`memory #separate` avec un bord direct ou enveloppé, `#shared` avec la copie) ou si le préréglage ne sait pas le construire.
+  - Limites sous un seul jeu de noms, chacune refusée là où elle n'a pas de sens : `maxMemory: maxGcInstructions: maxProcesses: maxPending: maxTurnBytes:` (mémoire partagée), `maxMs: maxOutput: maxResult: lispQuota: priority:` (VM enfant). `view:` (vat léger seulement), `options:` (VM enfant seulement).
+- **`Domain`** : `spawn:` (construit `Vat forHostCode:`, `Vat light:view:` ou `VmWorld spawn:`), `host`, `current`.
+  - Protocole commun : `evaluate:` (toujours une promesse ; conteneur : valeur copiée, déjà résolue), `run:` (bloc : mémoire partagée seulement), `root`, `offer:`, `link:` (hôte : `Unit link` ; vat léger : `instantiate:` ; VM enfant : texte chargé), `state` (`#ready #running #suspended #done #dead`, normalisé depuis les deux mondes), `isDead`, `stopReason`, `stop`, `priority`, `report`.
+  - **`supports:`** dit ce qui n'existe que d'un côté : `#blocks` (mémoire partagée), `#suspend #seal #exactMemory #priority` (VM enfant), `#evaluate` (pas pour le code de l'hôte ni l'hôte), `#offer` (vat dans une VM enfant), `#symbols` (vat léger), `#stop` (pas l'hôte). Un appel non pris en charge lève `DomainError` au lieu d'une erreur propre à chaque classe.
+- **Erreurs.** `DomainError` (`82-domainlocal.st`) ; `VatError`, `VatGone` et `WorldError` en deviennent des sous-classes (un gestionnaire d'`Error` les attrape toujours).
+- **Applications.** `Application class>>placement:` accepte le préréglage (`#hostCode` = `#vat`) ou un `DomainSpec` de ces deux préréglages ; `domainPreset` rend `#host` ou `#hostCode`.
+- **Pas fait ici.** Une application placée dans une VM enfant (préréglage `vat` pour `placement:`, plan des applications en vats, en pause) ; les façades `World`, `WorldSession`, `OutlineSandbox` restent sur `VmWorld` (leur API est la leur, elles pourront passer par `Domain` sans changer).
+- **Tests.** `tests/stl/89-domain.st` : préréglages, réglages et limites refusés, le même protocole sur les quatre préréglages créables (évaluation, bloc, rapport, arrêt), vat arrêté (`VatGone`), hôte et domaine courant (dans un vat léger), unités liées dans un vat léger et dans un conteneur, placement des applications, hiérarchie des erreurs. Suite entière ; sous `STL_COMPILER=smalltalk`, `ST_GC_VERIFY=1 ST_GC_YOUNG=65536`, `ST_JIT_THRESHOLD=1`.
+
