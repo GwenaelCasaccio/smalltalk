@@ -382,3 +382,81 @@ Le préréglage `module` : des unités liées **dans l'hôte**, chacune avec sa 
   - Browser (provenance, homonymes), inspecteur (bords), types (protocoles des exports) ;
   - retrait de `vat-deny` et du `grant:` ambiant (plan « explicite »).
 
+
+## Suite : les restes (branche `domaines-suite`, 2026-12-09)
+
+Les restes du bilan, un commit par étape : rechargement d'un module, symboles privés sur Wire et dans le registre, changesets, image et hash des classes de module, outils.
+
+### Suite 1 : rechargement d'un module dans l'hôte
+
+- **Ce qui a été fait.** `Domain>>reload: aUnit` retrouve dans le domaine l'unité du même nom et la relie depuis son instance. Pour une instance de module, `UnitInstance>>reload:` passe par son domaine (`reloadInstance:with:`). `supports: #reload` est vrai pour `host`, `module` et `lightVat`.
+- **Comment.** `ModuleUnitLinker` part de l'instance d'avant, avec le mécanisme de rechargement du lieur générique : lien à blanc, formes changées sur place, instances migrées, méthodes retirées, extensions rendues. Trois points propres aux modules :
+  - les classes déjà liées restent dans la vue du module (les privées ne sont pas des globales) ;
+  - la table de symboles est refaite d'après le nouveau texte, et l'instance la reprend (`finish`). Une table ne peut pas importer après coup sans primitive nouvelle : un sélecteur privé change donc d'objet, ce qui est sans effet puisque tout le code du module est recompilé ;
+  - le refus d'une extension sans `overrides:` se vérifie aussi à blanc. Avant, il n'arrivait qu'au lien réel, après le changement des formes : un refus laissait des instances amputées (trap 3 dans le test). Une extension que le module avait déjà se remplace sans déclaration.
+- **Refus.** Un autre nom d'unité ; une classe qui passe d'exportée à privée ou l'inverse (retirer puis lier) ; un domaine arrêté ; le préréglage `host` renvoie à `inst reload:`.
+- **Tests.** `tests/stl/89-modulereload.st` : instance et classes gardées, migration d'une instance (champ ajouté), méthode ajoutée puis retirée, classe nouvelle exportée, extension remplacée, retour à la première version par l'instance, refus sans changement, arrêt. Aussi sous `STL_COMPILER=smalltalk`, `ST_GC_VERIFY=1 ST_GC_YOUNG=65536`, `ST_JIT_THRESHOLD=1` ; `89-module`, `89-modulepersist`, `82-unit`, `88-vatreload`, `kernelunits`.
+
+### Suite 2 : noms privés sur Wire et dans le registre de données
+
+- **Ce qui a été fait.**
+  - Wire refuse un sélecteur privé d'un module lié (`WireError`). Relu de l'autre côté, il deviendrait le symbole global du même texte, comme dans la base objet (étape 7).
+  - La primitive d'encodage (`vmw-wire!`) n'écrit plus que les symboles globaux (`global-symbol?`) et laisse les autres au code Smalltalk (`Wire class>>checkSymbol:`). Pour un symbole global, les octets sont les mêmes ; un symbole privé d'un vat s'écrit comme avant, par le repli.
+  - Registre de données :
+    - le type `symbol` refuse un sélecteur privé (`DataError`) ;
+    - une classe s'enregistre et s'écrit sous son nom persistant (`DataClassEntry key` : canonique, ou `unité::Classe` pour une classe privée d'un module), ce nom servant aussi au nom de la forme et aux signatures `object(…)` ;
+    - `entryFor:` cherche par le nom (cas courant, même coût), puis par le nom persistant. Une classe privée et une homonyme exportée ont chacune leur entrée ;
+    - les objets copiés entre vats (`#g`) portent le même nom.
+- **Noyau réduit.** `82-datareg.st` fait partie du noyau des bacs à sable, sans `82-units.st` : il passe par `Behavior>>persistentName` et `Symbol>>privateModule` (définis dans `82-units.st`) seulement si on y répond. La base objet utilise aussi `privateModule`.
+- **Coût.** La primitive teste la globalité de chaque symbole écrit : encoder 40 000 sélecteurs globaux passe de 24,3 à 34,7 millions d'instructions (≈ 260 par symbole, petit devant un envoi CapTP). `global-symbol?` ne fait plus qu'une recherche dans la table (`hash-get` rend 0 pour une clé absente), ce qui sert aussi au codec de la base objet. Commité avec l'étape suivante.
+- **Limite.** Le refus ne vaut que tant que le module est lié. Après son retrait, le symbole n'est plus connu comme privé et s'écrit par son texte.
+- **Tests.** `tests/stl/89-modulewire.st` : Wire (primitive et code Smalltalk, valeur imbriquée), registre (privée et homonyme exportée, décodage refusé de l'une pour l'autre, signature, empreintes différentes, `unregister:`), type `symbol`. Aussi sous les trois variantes ; `60-datareg*`, `81-wire*`, `89-vatlink`, `89-modulepersist`, les bacs à sable (`54`, `57`, `58`), `inventory`, `kernelunits`, fuzz court.
+
+### Suite 3 : journaux, empreintes, cache et image des classes de module
+
+- **Compiler dans une classe d'un module.** Avant, `compile:` (Browser) dans une classe privée la compilait comme une classe de l'hôte : les noms privés devenaient des globales inconnues. Compiler dans la vue et la table du module ne suffit pas : la table n'importe que les sélecteurs du texte au lien, et ne peut pas en importer d'autres sans primitive nouvelle. Un sélecteur nouveau (`go`) deviendrait donc privé, et l'hôte ne le trouverait plus.
+  - Choix : un module est son texte. `Behavior>>primCompile:` d'une classe d'un module lié (`Behavior>>linkedModule`) ajoute la méthode au texte, comme extension de sa propre classe, et recharge le module (`UnitInstance>>primCompile:in:`). Les règles sont celles du lien : vue, global par défaut, privé déclaré, refus d'un nom hors de la vue (`CompileError … is not in the view`).
+  - `compile:` ne vérifie pas les noms inconnus d'une classe de module (sa vue décide), et calcule le module une seule fois (`primCompile:module:`).
+- **Journal des changements.**
+  - Les classes s'y nomment par `changeLogName` (nom persistant, `unité::Classe`). `Changes liveBehavior:` résout par `ClassRegistry classNamed:`, et le journal des modifications (`CodeChanges`) note le nom persistant.
+  - `Domain link:` et `reload:` d'un module notent `Changes linkModule:named:domain:`, avec le texte entier : au rejeu, le module déjà lié est rechargé, sinon il est lié dans le domaine module de ce nom (créé au besoin). L'arrêt note `Changes unlinkModules:`. Une méthode d'une classe de module n'est pas notée à part : le rechargement la porte.
+  - `ChangeList fromCommands:` relit les deux commandes (changements `#module`) et les applique. Les modules ne se rejouent que dans le système vivant, pas dans un modèle.
+  - `ChangeLog logMethod:` regarde d'abord si le journal est actif. Avant, il construisait toute la commande puis l'abandonnait dans `append:` : le banc `compile` passe de 1 919 644 à 1 308 075 instructions par unité (−32 %). La référence n'est pas mise à jour : `bench/check.sh` ne signale que les hausses.
+- **Empreintes.** `ClassShape` et `ClassCode` hachent le nom persistant (`ClassShape hashNameOf:`, métaclasses comprises ; le noyau réduit garde le nom). Une classe privée n'a pas l'empreinte de son homonyme exportée ; les autres classes gardent leurs empreintes.
+- **Coût.** `ClassRegistry persistentNameOf:` regarde d'abord les modules liés : sans module, il ne cherche plus dans les globales. Pendant le chargement du noyau, avant `88-vat.st`, il n'y a aucun module (`ClassRegistry modules`).
+- **`tests/stl/15-gcpauses.st` rendu indépendant de la taille du noyau.** Avec ce code en plus, le scénario `big` mesurait une pause de 106 M d'instructions (plafond : 3 M). Ce n'est pas une fuite : `measure:` finissait le cycle en cours (`finishGcCycle`), qui pouvait avoir commencé avant que `mutate` lâche ses 40 000 tableaux. Leurs déchets passaient donc dans `big`, qui faisait grandir le tas jusqu'à son maximum utile, puis finissait le cycle d'un bloc (le comportement prévu au maximum). Chaque scénario part maintenant d'un tas collecté (`Smalltalk gcAtOnce` avant la remise à zéro des pauses) : `big` revient à 1,4 M, `mutate` reste à 45 M, comme sur master, sous toutes les variantes.
+- **Cache compilé et image : sans objet.** Le lien d'une unité ne passe pas par `StLoader` (donc pas par `StCache`), et l'image est prise juste après le noyau, avant tout module. Un module d'une session revient par le journal.
+- **Tests.** `tests/stl/89-modulechanges.st` :
+  - compilation dans une classe privée et dans une exportée, sélecteur nouveau global, nom hors de la vue refusé, retrait ;
+  - empreintes ;
+  - texte du journal, puis rejeu (`loadSource:` et `ChangeList`) après l'arrêt, et classe inconnue une fois le module retiré.
+
+  Aussi sous les trois variantes. Suite entière ; `81-fileout`, `82-classhash*`, `89-classhistory*`, `94-*`, `97-deploy`, `98-deploy-ui`, `41-stcache`, `inventory`, `kernelunits`.
+
+### Suite 4 : outils (Browser, inspecteur, types)
+
+- **Browser.**
+  - `LiveEnvironment classes` et `uncategorizedClasses` comptent les classes privées des modules liés (`ClassRegistry privateModuleClasses`). `classNamed:` et `classify:under:` résolvent par `ClassRegistry classNamed:`.
+  - `LiveClassMirror name` rend le nom persistant (`changeLogName`) : une classe privée s'affiche `unité::Classe`, à côté de son homonyme.
+  - Les catégories se rangent sous ce nom (`Behavior>>categoryClassName`) : une classe privée n'a pas la catégorie de son homonyme. Pour cela, `Behavior>>persistentName` est défini dans `82-categories.st`, car les catégories servent pendant le chargement du noyau, avant `ClassRegistry` (qui ne rend alors que le nom).
+  - Provenance d'une méthode (`moduleProvenanceOf:`, après celle des composites dans `withProvenance:of:`) :
+    - `module m` pour une classe du module ;
+    - `module m (extension)` ou `(remplace)` pour une extension ;
+    - `privé de m` pour un sélecteur privé, qui a le même texte qu'un sélecteur global (homonymes dans la liste).
+- **Inspecteur.** Une ligne « bord » pour une référence qui n'est pas directe : `Edge describe:` donne le genre, membrane ou facette, les sélecteurs permis et la révocation, sans rien envoyer à la référence que `class` et les messages propres du mandataire.
+- **Types.**
+  - `TyProtocol selectors:of:` donne le protocole d'un ensemble de sélecteurs, avec les signatures déclarées ou inférées de la classe dans le système vivant, et `any` sinon. Une classe qui n'est pas la globale de son nom n'est pas cherchée par ce nom (son homonyme aurait d'autres signatures).
+  - `Edge>>protocol` : ce qu'un bord laisse passer (nil : tout).
+  - `UnitInstance>>protocolOf:` : le protocole public d'une classe d'un module, sans ses sélecteurs privés ; `exports` donne les classes exportées.
+  - Un objet se vérifie contre ce protocole par `isAssignable:to:`.
+- **Effets de seuil.** `tests/stl/81-lowspacerunaway.st` remplissait le tas jusqu'à 90 % par blocs de 400 Ko, avec une base en pourcentage entier arrondie vers le bas. Avec le noyau un peu plus gros, il restait juste sous le seuil du niveau 2. L'arrondi se fait maintenant au bloc supérieur (0,6 % du tas, loin de la réserve vers 94 %).
+- **Mesures.** Bancs : seul `gcpause` dépasse (+3,09 %), comme sur master. `compile` −31 % (étape 3) et `stcompile` −7 % ; la référence n'est pas mise à jour.
+- **Tests.** `tests/stl/99-moduletools.st` : classes du Browser et homonymes, catégories, provenance (classe privée, exportée, extension, remplacement, sélecteur privé), exports, lignes « bord » de l'inspecteur (facette, révoquée, membrane, promesse, valeur directe), protocoles d'une facette, d'une membrane sans restriction et des classes de deux modules, vérification de types, retrait. `89-vattools` réenregistré (ligne « bord »).
+
+  Suite entière, `tui` (66), `shell` (49), variantes sur les tests touchés ; `15-gcpauses` et `81-lowspacerunaway` sous les cinq variantes.
+
+### Bilan de la suite
+
+Les restes du plan sont faits, sauf le retrait de `vat-deny` et du `grant:` ambiant, qui relève du plan « explicite ». Restent aussi deux limites :
+- un module retiré n'a plus de noms privés à défendre : ses symboles s'écrivent alors par leur texte ;
+- un module qu'on modifie par le Browser grandit d'une extension par méthode compilée, puisque son texte est l'autorité.

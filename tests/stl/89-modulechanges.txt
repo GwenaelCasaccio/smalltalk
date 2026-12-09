@@ -1,0 +1,25 @@
+--- compilation dans une classe du module
+(10 true true true nil )
+CompileError : line 1: McBox>>bad: link error: PasLa is not in the view
+('mc::McBox' 'mc::McBox class' 'McPub' )
+--- empreintes
+(false 'mc::McBox' false )
+('Object' 'mc::McBox class' )
+--- journal
+Eval [ Changes linkModule: 'Object subclas
+Eval [ Changes linkModule: 'Object subclas
+Eval [ Changes linkModule: 'Object subclas
+Eval [ Changes linkModule: 'Object subclas
+Eval [ Changes removeSelector: #twice from
+Eval [ Changes linkModule: 'Object subclas
+true
+true
+(false nil )
+--- rejeu
+('journal' #module 15 true )
+(false nil )
+--- changeset relu
+('+ module mc' '+ module mc' '+ module mc' '+ module mc' '- mc::McBox>>twice' '+ module mc' '- modules mc' )
+6
+(15 'journal' )
+DeployError : classe inconnue : mc::McBox

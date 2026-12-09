@@ -80,7 +80,8 @@
 (define (global-symbol? o)
   (and (ptr? o) (= (oop-class o) cls-symbol) (!= sym-table 0)
        (let ((s (oop-cstr o)))
-         (and (= (strlen s) (oop-size o)) (hash-has sym-table s) (= (hash-get sym-table s) o)))))
+         ; hash-get rend 0 pour une clé absente (jamais un objet) : une seule recherche
+         (and (= (strlen s) (oop-size o)) (= (hash-get sym-table s) o)))))
 
 ; nouvelle table : imports = copie triée et sans doublon de `a` (Array de symboles globaux), ou 0
 (define (vsym-new a)

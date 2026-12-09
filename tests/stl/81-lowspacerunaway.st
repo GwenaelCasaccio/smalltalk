@@ -14,8 +14,10 @@ Eval [ | seen keep junk unit max base n ring |
   Smalltalk gc.
   base := LowSpaceWatcher occupancy.
   "90 % du maximum vivants : niveau 2 ; chaque cycle rend moins de 10 %, sans entamer la réserve
-   de secours (niveau 4, étape 6 : elle l'est vers 94 %)"
-  keep := (1 to: max * (90 - base) // 100 // unit) collect: [:i | Array new: 50000].
+   de secours (niveau 4, étape 6 : elle l'est vers 94 %) ; arrondi au tableau supérieur (base est
+   un pourcentage entier, arrondi vers le bas : sans cela, selon la taille du noyau, on restait
+   juste sous 90 %)"
+  keep := (1 to: max * (90 - base) + (100 * unit) - 1 // (100 * unit)) collect: [:i | Array new: 50000].
   Smalltalk gc.
   Processor yield.
   seen printNl.

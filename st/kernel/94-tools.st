@@ -772,6 +772,8 @@ Application subclass: Inspector [
     "mandataire (promesse, référence lointaine, membrane) : ses propres champs, sans rien envoyer à
      ce qu'il désigne ; nombres (flottant, grand entier) : leurs champs lisibles"
     (o class canUnderstand: #inspectorFields) ifTrue: [
+      "bord de la référence (89-vatmembrane.st) : genre et règle"
+      (Edge kindOf: o) == #direct ifFalse: [r add: (Association key: 'bord' value: (Edge describe: o)). s add: nil].
       o inspectorFields do: [:a | r add: a. s add: nil].
       o == object ifTrue: [slots := s].
       ^r].
@@ -934,7 +936,7 @@ Eval [
 
 "unité du noyau : noms libres déclarés (82-units.st, vérifié par tests/sunit/kernelunits.st)"
 "requires: Application Array Association Behavior BrokenPromise Browser Capability Character Compiler Delay
-  Desktop Dictionary Error EvalEntry EvalHistory EvalText Fs Input Integer Key LineInput ListView
+  Desktop Dictionary Edge Error EvalEntry EvalHistory EvalText Fs Input Integer Key LineInput ListView
   LiveObjectMirror MirrorError NavList Object OrderedCollection Processor Rect Semaphore ShellSyntax
   ShellSyntaxError ShellTool Smalltalk SplitView StParser String TextView Transcript UserInterrupt Vat View
   WriteStream"

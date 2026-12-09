@@ -219,6 +219,7 @@ Object subclass: Domain [
     aSymbol == #symbols ifTrue: [^p == #lightVat or: [p == #module]].
     aSymbol == #stop ifTrue: [^p ~~ #host].
     aSymbol == #unlink ifTrue: [^p == #module or: [p == #host]].
+    aSymbol == #reload ifTrue: [^p == #module or: [p == #host or: [p == #lightVat]]].
     ^false
   ]
   refuse: aSymbol [ ^DomainError signal: 'a ' , spec preset , ' domain does not support ' , aSymbol ]
@@ -252,10 +253,29 @@ Object subclass: Domain [
       (ClassRegistry moduleNamed: aUnit name) isNil ifFalse: [^DomainError signal: 'a module named ' , aUnit name , ' is already linked'].
       inst := (ModuleUnitLinker unit: aUnit domain: self) link.
       ClassRegistry registerModule: inst.
+      ChangeLog logModule: aUnit domain: self name.
       ^self noteUnit: inst].
     p == #lightVat ifTrue: [^vat instantiate: aUnit].
     self isSeparate ifTrue: [^world load: aUnit source].
     ^self refuse: #link
+  ]
+  "nouvelle version d'une unité déjà liée dans ce domaine (même nom) : mêmes classes, formes
+   changées sur place, instances migrées (module : sa table de symboles refaite)"
+  reload: aUnit [
+    | inst |
+    (self supports: #reload) ifFalse: [^self refuse: #reload].
+    spec preset == #module ifFalse: [^DomainError signal: 'reload the unit instance itself (inst reload: aUnit)'].
+    dead == true ifTrue: [^DomainError signal: 'the module domain is stopped'].
+    inst := self units detect: [:u | u unit name = aUnit name] ifNone: [
+      ^DomainError signal: 'no unit named ' , aUnit name , ' in this domain'].
+    ^self reloadInstance: inst with: aUnit
+  ]
+  reloadInstance: anInstance with: aUnit [
+    (self units includes: anInstance) ifFalse: [^DomainError signal: 'this unit is not linked in this domain'].
+    anInstance unit name = aUnit name ifFalse: [^DomainError signal: 'a reloaded module keeps its name (' , anInstance unit name , ')'].
+    (ModuleUnitLinker unit: aUnit domain: self previous: anInstance) link.
+    ChangeLog logModule: aUnit domain: self name.
+    ^anInstance
   ]
   "unités liées dans un domaine module (dans l'ordre)"
   units [ ^units ifNil: [#()] ]
@@ -280,6 +300,7 @@ Object subclass: Domain [
     (self supports: #stop) ifFalse: [^self refuse: #stop].
     "module : ses unités retirées, la dernière liée d'abord"
     spec preset == #module ifTrue: [
+      self units isEmpty ifFalse: [ChangeLog logUnlinkModules: (self units collect: [:u | u unit name]) asArray].
       self units reverseDo: [:u | u unlink. ClassRegistry unregisterModule: u].
       units := nil. dead := true. ^self].
     vat notNil ifTrue: [^vat stop].
@@ -324,6 +345,10 @@ Object subclass: Domain [
 UnitLinker subclass: ModuleUnitLinker [
   | syms privates overrides exported |
   ModuleUnitLinker class >> unit: aUnit domain: aDomain [ ^self new setUnit: aUnit domain: aDomain previous: nil ]
+  "rechargement : depuis l'instance liée"
+  ModuleUnitLinker class >> unit: aUnit domain: aDomain previous: anInstance [
+    ^self new setUnit: aUnit domain: aDomain previous: anInstance
+  ]
   setUnit: aUnit domain: aDomain previous: anInstance [
     super setUnit: aUnit domain: aDomain previous: anInstance.
     privates := (aUnit declared: '"private:') ifNil: [#()].
@@ -346,13 +371,27 @@ UnitLinker subclass: ModuleUnitLinker [
     ^(set reject: [:s | self isPrivateName: s]) asArray
   ]
   symbols [ ^syms ]
+  "rechargement : une classe qui reste garde son statut (exportée ou privée)"
+  checkSamePrivacy [
+    | before |
+    before := (previous unit declared: '"private:') ifNil: [#()].
+    previous classNames do: [:n |
+      (unit classItems anySatisfy: [:it | (it at: 4) asString = n asString]) ifTrue: [
+        (before includes: n asString) = (self isPrivateName: n) ifFalse: [
+          ^self fail: n , ' changes between exported and private (unlink the module, then link it)']]]
+  ]
   "les requis déclarés, liés aux globales de l'hôte (même Association) ; puis les classes du module"
   bindings [
-    | names |
+    | names r |
     syms isNil ifTrue: [syms := VatSymbols imports: self globalSelectors].
     names := unit declaredRequires.
     names isNil ifTrue: [^self fail: 'module ' , unit name , ': a module declares its requires (requires: comment)'].
-    ^(names collect: [:n | StCompiler primGlobalAt: (Symbol globalNamed: n) create: false]) asOrderedCollection
+    previous isNil ifFalse: [self checkSamePrivacy].
+    r := (names collect: [:n | StCompiler primGlobalAt: (Symbol globalNamed: n) create: false]) asOrderedCollection.
+    "rechargement : les classes déjà liées restent nommées par le code du module"
+    previous isNil ifFalse: [previous classNames do: [:n |
+      (r anySatisfy: [:x | x key == n]) ifFalse: [r add: (Association key: n value: (previous classNamed: n))]]].
+    ^r
   ]
   outside: n [ binds do: [:a | a key == n ifTrue: [^a value]]. ^nil ]
   outsideOf: aName [ ^self outside: (Symbol globalNamed: aName) ]
@@ -367,13 +406,22 @@ UnitLinker subclass: ModuleUnitLinker [
   primCompile: aSource in: aBehavior [ ^aBehavior primCompile: aSource view: bindArray symbols: syms mirror: mirror ]
   selectorFor: aString [ ^syms intern: aString ]
   compileInit: i [ ^UnitLinker compiler compile: (i at: 3) for: (i at: 1) view: bindArray symbols: syms ]
-  "une extension sous un sélecteur global qui remplacerait une méthode : seulement déclarée"
-  install: md in: aBehavior label: aString [
+  "une extension sous un sélecteur global qui remplacerait une méthode : seulement déclarée ;
+   vérifié aussi à blanc (rechargement : avant que les formes changent)"
+  checkOverride: md in: aBehavior label: aString [
     | sel |
     sel := self selectorFor: (md at: 2).
-    (dry not and: [(self isPrivateName: (md at: 2)) not and: [(aBehavior ownMethodAt: sel) notNil
-      and: [(overrides includes: sel) not and: [previous isNil]]]])
-      ifTrue: [^self fail: aString , ' replaces an existing method (declare it in overrides:)'].
+    ((self isPrivateName: (md at: 2)) not and: [(aBehavior ownMethodAt: sel) notNil
+      and: [(overrides includes: sel) not
+      and: [previous isNil or: [(previous extensionBefore: aBehavior selector: sel) isNil]]]])
+      ifTrue: [^self fail: aString , ' replaces an existing method (declare it in overrides:)']
+  ]
+  dryExtend: md in: aBehavior label: aString [
+    self checkOverride: md in: aBehavior label: aString.
+    ^super dryExtend: md in: aBehavior label: aString
+  ]
+  install: md in: aBehavior label: aString [
+    self checkOverride: md in: aBehavior label: aString.
     ^super install: md in: aBehavior label: aString
   ]
   "les classes exportées deviennent des globales de l'hôte"
@@ -385,11 +433,13 @@ UnitLinker subclass: ModuleUnitLinker [
   removeAdded [ exported do: [:n | (self globals includesKey: n) ifTrue: [self globals primRemoveKey: n asString mirror: mirror]] ]
   forgetAdded [ ]
   newInstanceClasses: anArray extensions: exts [
-    ^(super newInstanceClasses: anArray extensions: exts) moduleSymbols: syms
+    ^(super newInstanceClasses: anArray extensions: exts) moduleSymbols: syms; yourself
   ]
+  "rechargement : l'instance (la même) prend la nouvelle table de symboles"
+  finish [ ^super finish moduleSymbols: syms; yourself ]
 ]
 
 "unité du noyau : noms libres déclarés (82-units.st, vérifié par tests/sunit/kernelunits.st)"
-"requires: Association ClassRegistry Dictionary DomainError Error IdentityDictionary Object OrderedCollection
-  Processor PromiseResolver Set StCompiler StLiteralValueNode StParser Symbol UnitLinker Vat VatSymbols
-  VatView VmWorld"
+"requires: Association ChangeLog ClassRegistry Dictionary DomainError Error IdentityDictionary Object
+  OrderedCollection Processor PromiseResolver Set StCompiler StLiteralValueNode StParser Symbol UnitLinker Vat
+  VatSymbols VatView VmWorld"

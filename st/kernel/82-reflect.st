@@ -66,7 +66,12 @@ Behavior extend [
   ]
   "compile et installe ; rend la CompiledMethod ou #(ligne message) (prim 143 ; compilateur
    Smalltalk : repli, Compiler useSmalltalk:)"
-  primCompile: aString [ ^self primCompile: aString mirror: StructureMirror system ]
+  "une classe d'un module lié (82-units.st) se compile dans la vue et la table de symboles du module"
+  primCompile: aString [ ^self primCompile: aString module: self linkedModule ]
+  primCompile: aString module: aModuleOrNil [
+    aModuleOrNil isNil ifFalse: [^aModuleOrNil primCompile: aString in: self].
+    ^self primCompile: aString mirror: StructureMirror system
+  ]
   primCompile: aString mirror: aMirror [
     <primitive: #behaviorCompileMirror>
     | r |

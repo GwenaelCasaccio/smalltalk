@@ -39,9 +39,10 @@ Object subclass: Changes [
       ifFalse: [ownerName]
   ]
   Changes class >> isClassSide: ownerName [ ^ownerName endsWith: ' class' ]
+  "nom canonique, ou unité::Classe (classe privée d'un module lié)"
   Changes class >> liveBehavior: ownerName [
     | c |
-    c := Smalltalk at: (self baseName: ownerName) ifAbsent: [nil].
+    c := ClassRegistry classNamed: (self baseName: ownerName).
     (c isKindOf: Behavior) ifFalse: [^self fail: 'classe inconnue : ' , (self baseName: ownerName)].
     ^(self isClassSide: ownerName) ifTrue: [c class] ifFalse: [c]
   ]
@@ -130,6 +131,33 @@ Object subclass: Changes [
       ' superclass: ' , (self literal: superName asString) ,
       ' instVarNames: ' , (self namesLiteral: ivars) ,
       ' classVars: ' , (self classVarsLiteral: cvars) , ' ]' , self nl
+  ]
+  "--- modules (89-domain.st) : système vivant seulement"
+  "lie l'unité dans le domaine module de ce nom (créé au besoin) ; déjà liée : rechargée"
+  Changes class >> linkModule: source named: unitName domain: domainName [
+    | m d |
+    self isLive ifFalse: [^self fail: 'modules are linked in the live system only'].
+    m := ClassRegistry moduleNamed: unitName.
+    m isNil ifFalse: [^m domain reload: (Unit named: unitName source: source)].
+    d := ClassRegistry modules
+      detect: [:x | x domain name = domainName and: [x domain isDead not]]
+      ifNone: [nil].
+    d := d isNil
+      ifTrue: [Domain spawn: (DomainSpec module name: domainName; yourself)]
+      ifFalse: [d domain].
+    ^d link: (Unit named: unitName source: source)
+  ]
+  "arrête les domaines de ces unités (leurs unités retirées)"
+  Changes class >> unlinkModules: names [
+    self isLive ifFalse: [^self fail: 'modules are linked in the live system only'].
+    names do: [:n | (ClassRegistry moduleNamed: n) ifNotNil: [:m | m domain isDead ifFalse: [m domain stop]]]
+  ]
+  Changes class >> linkModuleCommand: source named: unitName domain: domainName [
+    ^'Eval [ Changes linkModule: ' , (self literal: source) , ' named: ' , (self literal: unitName) ,
+      ' domain: ' , (domainName isNil ifTrue: ['nil'] ifFalse: [self literal: domainName]) , ' ]' , self nl
+  ]
+  Changes class >> unlinkModulesCommand: names [
+    ^'Eval [ Changes unlinkModules: ' , (self namesLiteral: names) , ' ]' , self nl
   ]
   Changes class >> compileCommand: source in: ownerName [
     ^'Eval [ Changes compile: ' , (self literal: source) , ' in: ' , (self literal: ownerName asString) , ' ]' , self nl
@@ -227,6 +255,11 @@ Change class extend [
     sel == #renameCategory:to: ifTrue: [
       ch := (self kind: #category class: nil side: false selector: nil old: nil new: '~ catégorie ' , (cmd at: 2) , ' → ' , (cmd at: 3))
         categoryName: (cmd at: 3); yourself].
+    sel == #linkModule:named:domain: ifTrue: [
+      ch := self kind: #module class: nil side: false selector: nil old: nil new: '+ module ' , (cmd at: 3)].
+    sel == #unlinkModules: ifTrue: [
+      ch := self kind: #module class: nil side: false selector: nil old: nil
+        new: ((cmd at: 2) inject: '- modules' into: [:acc :n | acc , ' ' , n])].
     ch isNil ifTrue: [^DeployError signal: 'commande inconnue : ' , sel].
     ^ch commandArray: cmd; yourself
   ]
@@ -245,5 +278,6 @@ Change class extend [
 ]
 
 "unité du noyau : noms libres déclarés (82-units.st, vérifié par tests/sunit/kernelunits.st)"
-"requires: Behavior CategoryError Change ChangeList Character Compiler DeployError Deployer Error
-  LiveEnvironment ModelEnvironment Object OrderedCollection Smalltalk StSourceItems String WriteStream"
+"requires: Behavior CategoryError Change ChangeList Character ClassRegistry Compiler DeployError Deployer
+  Domain DomainSpec Error LiveEnvironment ModelEnvironment Object OrderedCollection Smalltalk StSourceItems
+  String Unit WriteStream"

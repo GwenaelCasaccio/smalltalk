@@ -1,0 +1,19 @@
+(false false )
+--- Wire
+(#secret 'x' 3 )
+WireError : wire: #secret is a private selector of module mwa
+WireError : wire: #secret is a private selector of module mwa
+WireError : wire: #secret is a private selector of module mwa
+--- registre
+('mwa::MwBox' 'MwBox' false )
+object(MwBox,mwa::MwBox)
+(#graph (#ref 1 ) ((#obj 1 'mwa::MwBox' (7 ) ) ) ('mwa::MwBox' '9c122357d64878820c01970b7ad7d737' ) ('mwa::MwBox' ('v' ) ) )
+(true 7 )
+(true 'sept' )
+DataError : invalid data: MwBox not accepted here
+(false )
+--- symboles
+(#graph #secret () () () )
+DataError : cannot encode: #secret is a private selector of module mwa
+(false true )
+#secret

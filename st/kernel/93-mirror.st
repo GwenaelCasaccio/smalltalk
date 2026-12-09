@@ -109,6 +109,8 @@ Object subclass: ClassMirror [
    aplatie ; nil pour une classe ordinaire ou hors du système vivant"
   compositeDefinition [ ^nil ]
   compositeProvenanceOf: aSymbol [ ^nil ]
+  "module lié (82-units.st) : d'où vient la méthode, et si son sélecteur est privé ; nil sinon"
+  moduleProvenanceOf: aSymbol [ ^nil ]
   "texte complet de la classe en syntaxe GNU"
   fileOutString [ ^self subclassResponsibility ]
   "écrit la classe dans Nom.st (répertoire courant du processus) ; renvoie le chemin"
@@ -177,10 +179,11 @@ Environment subclass: LiveEnvironment [
   ]
   isLive [ ^true ]
   journal [ ^CodeChanges live ]
-  classes [ ^self run: [Smalltalk allClasses collect: [:c | self mirrorOn: c]] ]
+  "les classes, et les classes privées des modules liés (nommées unité::Classe)"
+  classes [ ^self run: [(Smalltalk allClasses , ClassRegistry privateModuleClasses) collect: [:c | self mirrorOn: c]] ]
   classNamed: aString [
     | c |
-    c := self run: [Smalltalk at: aString asString ifAbsent: [nil]].
+    c := self run: [ClassRegistry classNamed: aString asString].
     ^(c notNil and: [c isKindOf: Behavior]) ifTrue: [self mirrorOn: c] ifFalse: [nil]
   ]
   implementorsOf: aSymbol [ ^self run: [(Smalltalk implementorsOf: aSymbol) collect: [:m | self mirrorOnMethod: m]] ]
@@ -192,11 +195,13 @@ Environment subclass: LiveEnvironment [
   "catégories : celles du système (SystemOrganization) ; chaque modification est journalisée"
   organization [ ^self run: [SystemOrganizer live] ]
   classesInCategory: aCategoryOrName [ ^self run: [(SystemOrganizer live classesIn: aCategoryOrName) collect: [:c | self mirrorOn: c]] ]
-  uncategorizedClasses [ ^self run: [(Smalltalk allClasses select: [:c | c category isNil]) collect: [:c | self mirrorOn: c]] ]
+  uncategorizedClasses [
+    ^self run: [((Smalltalk allClasses , ClassRegistry privateModuleClasses) select: [:c | c category isNil]) collect: [:c | self mirrorOn: c]]
+  ]
   canOrganize [ ^self canModify ]
   classify: aName under: aCategoryName [
     | c |
-    c := self run: [Smalltalk at: aName asString ifAbsent: [nil]].
+    c := self run: [ClassRegistry classNamed: aName asString].
     (c isKindOf: Behavior) ifFalse: [^CategoryError signal: 'classe inconnue : ' , aName asString].
     ^self modify: [c category: aCategoryName]
   ]
@@ -250,7 +255,9 @@ ClassMirror subclass: LiveClassMirror [
   "la classe reflétée (seulement pour le système vivant)"
   reflectee [ ^reflectee ]
   mirror: aBehavior [ ^aBehavior isNil ifTrue: [nil] ifFalse: [environment mirrorOn: aBehavior] ]
-  name [ ^reflectee name asString ]
+  "nom persistant : unité::Classe pour une classe privée d'un module (son homonyme global garde
+   le nom nu)"
+  name [ ^reflectee changeLogName ]
   isMeta [ ^reflectee isMeta ]
   instanceSide [ ^self mirror: reflectee instanceClass ]
   classSide [ ^self mirror: reflectee classSide ]
@@ -289,6 +296,7 @@ ClassMirror subclass: LiveClassMirror [
   fileOutString [ ^environment run: [reflectee fileOutString] ]
   compositeDefinition [ ^reflectee isMeta ifTrue: [nil] ifFalse: [reflectee compositeDefinitionString] ]
   compositeProvenanceOf: aSymbol [ ^reflectee compositeProvenanceOf: aSymbol ]
+  moduleProvenanceOf: aSymbol [ ^reflectee moduleProvenanceOf: aSymbol ]
   fileOut [ ^environment modify: [reflectee fileOut] ]
   = other [ ^(other isKindOf: LiveClassMirror) and: [reflectee == other reflectee and: [environment == other environment]] ]
   hash [ ^reflectee identityHash ]
@@ -315,5 +323,5 @@ CompiledMethod extend [
 ]
 
 "unité du noyau : noms libres déclarés (82-units.st, vérifié par tests/sunit/kernelunits.st)"
-"requires: Behavior Capability CapabilityError CategoryError ChangeLog Changes CodeChanges CompiledMethod
-  DeployError Deployer Dictionary MirrorError Object ObjectMirror Smalltalk SystemOrganizer"
+"requires: Behavior Capability CapabilityError CategoryError ChangeLog Changes ClassRegistry CodeChanges
+  CompiledMethod DeployError Deployer Dictionary MirrorError Object ObjectMirror Smalltalk SystemOrganizer"

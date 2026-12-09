@@ -125,7 +125,14 @@ Object subclass: ClassShape [
     sup := aClass superclass.
     all := aClass allInstVarNames.
     n := sup isNil ifTrue: [0] ifFalse: [sup allInstVarNames size].
-    ^self name: aClass name format: (aClass instVarAt: 3) fieldNames: (all copyFrom: n + 1 to: all size) parentHash: aHashOrNil
+    ^self name: (self hashNameOf: aClass) format: (aClass instVarAt: 3) fieldNames: (all copyFrom: n + 1 to: all size) parentHash: aHashOrNil
+  ]
+  "nom haché : persistant (unité::Classe pour une classe privée d'un module, 82-units.st) ; le
+   noyau réduit des bacs à sable n'a pas de modules : le nom"
+  ClassShape class >> hashNameOf: aBehavior [
+    (aBehavior respondsTo: #persistentName) ifFalse: [^aBehavior name asString].
+    aBehavior isMeta ifTrue: [^(self hashNameOf: aBehavior instanceClass) , ' class'].
+    ^aBehavior persistentName
   ]
   "--- cache des empreintes"
   "sans être interrompu (le noyau réduit des conteneurs n'a pas withoutInterrupts: : un seul
@@ -228,7 +235,7 @@ Object subclass: ClassCode [
     s := WriteStream on: (String new: 1024).
     put := [:str | s nextPutAll: str size printString; nextPutAll: ':'; nextPutAll: str; nextPutAll: ','].
     put value: Version.
-    put value: aBehavior name asString.
+    put value: (ClassShape hashNameOf: aBehavior).
     put value: (pairs size // 2) printString.
     1 to: pairs size by: 2 do: [:i | | m |
       m := pairs at: i + 1.
@@ -268,7 +275,7 @@ Object subclass: ClassCode [
     s := WriteStream on: (String new: 1024).
     put := [:str | s nextPutAll: str size printString; nextPutAll: ':'; nextPutAll: str; nextPutAll: ','].
     put value: 'class-local/1'.
-    put value: (ClassShape of: c parentHash: (c superclass isNil ifTrue: [nil] ifFalse: ['super:' , c superclass name asString])) canonicalBytes.
+    put value: (ClassShape of: c parentHash: (c superclass isNil ifTrue: [nil] ifFalse: ['super:' , (ClassShape hashNameOf: c superclass)])) canonicalBytes.
     cvars := c classVarNames asArray sort; yourself.
     put value: cvars size printString.
     cvars do: [:n | put value: n asString].

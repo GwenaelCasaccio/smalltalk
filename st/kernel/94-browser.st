@@ -943,6 +943,8 @@ Application subclass: Browser [
     t := self target.
     t isNil ifTrue: [^aString].
     p := [t compositeProvenanceOf: aSymbol] on: Error do: [:e | nil].
+    "méthode venue d'un module lié, sélecteur privé (homonyme d'un global possible)"
+    p isNil ifTrue: [p := [t moduleProvenanceOf: aSymbol] on: Error do: [:e | nil]].
     ^p isNil ifTrue: [aString] ifFalse: [aString , '  <- ' , p]
   ]
   "tests de la classe affichée (l'outil des tests les lance ; sans lui : rien)"

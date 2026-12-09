@@ -222,7 +222,7 @@ Object subclass: VatConnection [
       or: [cls == LargeNegativeInteger or: [cls == Fraction]]]]) ifTrue: [^v].
     (cls == Array and: [d < 50]) ifTrue: [^({#a} , (v collect: [:x | self encode: x depth: d + 1])) asArray].
     reg := Vat local copyRegistry.
-    (reg notNil and: [reg includes: cls]) ifTrue: [^{#g. cls name asString. reg encode: v as: (DataType object: cls)}].
+    (reg notNil and: [reg includes: cls]) ifTrue: [^{#g. (reg entryFor: cls) key. reg encode: v as: (DataType object: cls)}].
     ^self exportRef: v
   ]
   "promesse en argument : une réponse de ce lien qui attend → {#q n} (chez l'autre, sa réponse) ;
