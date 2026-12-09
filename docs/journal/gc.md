@@ -158,4 +158,9 @@ Journal des travaux (historique, détails, mesures), tiré de l'ancien `AGENTS.m
     - **Emballement mortel.** Un conteneur n'a ni veilleur ni réserve de secours : un emballement (niveau 3) y est mortel comme le tas plein (`gc-runaway-fatal`, au moment du signal différé, hors d'une collecte). L'hôte le voit à la mort du conteneur, sans collecter sans fin jusqu'au délai.
     - **Reste à faire.** Une alerte remontée à l'hôte par le lien avant la mort, un objectif et un maximum réglables par conteneur.
     - **Test.** `tests/stl/99-vmworld-heap.st` : l'hôte grandi au-delà de 32 Mo, un conteneur cloné garde au moins 16 Mo, moins que l'hôte et sans croissance, sans réserve ni veilleur ; rempli de vivants, il meurt de tas plein et l'hôte continue. Tous les programmes passent sous `ST_GC_STEP=200 ST_GC_YOUNG=65536`, `ST_GC_VERIFY=1 ST_GC_YOUNG=65536` et `ST_JIT_THRESHOLD=1`.
+  - **Étape 9, outils et guide.**
+    - `Smalltalk memoryReport` donne aussi `#heapMaxBytes`, `#heapOccupancy`, `#lowSpaceLevel`, `#lowSpaceSpareBytes` et `#gcInstructions` (vérifié par `tests/sunit/lispmemory.st`).
+    - Nouveau guide `docs/memoire.md` : `--heap` et `--heap-max`, clés de `gcStats`, allocations qui échouent et leur repli, niveaux de l'alerte et `LowSpaceWatcher`, quota de GC des vats, tas des conteneurs.
+    - Dans `AGENTS.md` : le guide, et le piège du cache du JIT partagé par les programmes d'un même lancement.
+    - L'étape 8 (pauses bornées : région des gros objets sans déplacement, barrière de Yuasa, test de la plus longue pause) reste à faire plus tard, mesures à l'appui, comme prévu par le plan.
 

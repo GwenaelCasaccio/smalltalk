@@ -144,14 +144,19 @@ SystemDictionary extend [
   lispMemory [ <primitive: #systemDictionaryLispMemory> ^#(0 0 0 0) ]
   "mémoire hors des objets : #lispUsed #lispFree (mémoire Lisp ; #lispFreeLists : la part des libres
    rendue par free, réutilisable mais déjà touchée), #codeInstructions
-   (code de la VM, code ajouté compris), #heapBytes #liveBytes (tas Smalltalk, Smalltalk gcStats)"
+   (code de la VM, code ajouté compris), #heapBytes #liveBytes (tas Smalltalk, Smalltalk gcStats) ;
+   #heapMaxBytes (taille maximale de l'ancien tas), #heapOccupancy (% du maximum occupé après le
+   dernier cycle), #lowSpaceLevel (alerte de mémoire basse : 0, 1 75 %, 2 90 %, 3 GC emballé, 4
+   réserve de secours entamée ; LowSpaceWatcher), #lowSpaceSpareBytes (réserve gardée),
+   #gcInstructions (travail du GC fait par l'allocation)"
   memoryReport [
     | m g d |
     m := self lispMemory.
     g := self gcStats.
     d := Dictionary new.
     d at: #lispUsed put: (m at: 1); at: #lispFree put: (m at: 2); at: #codeInstructions put: (m at: 3); at: #lispFreeLists put: (m at: 4).
-    d at: #heapBytes put: (g at: #heapBytes ifAbsent: [0]); at: #liveBytes put: (g at: #liveBytes ifAbsent: [0]).
+    #(#heapBytes #liveBytes #heapMaxBytes #heapOccupancy #lowSpaceLevel #lowSpaceSpareBytes #gcInstructions)
+      do: [:k | d at: k put: (g at: k ifAbsent: [0])].
     ^d
   ]
 ]

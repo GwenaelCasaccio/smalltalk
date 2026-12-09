@@ -19,7 +19,7 @@ Crate `vm` (edition 2024, `publish = false`) ; dépendances : `memmap2`, `libc`,
 | VM enfants, groupe de fils, files déterministes | `src/vm/children.rs`, `src/vm/pool.rs`, `src/executor.rs` | [conteneurs](docs/journal/conteneurs.md) |
 | Lisp : compilateur, débogueur, compilation à chaud | `src/lang/*.rs`, `src/lang/stdlib.lisp`, `debug.lisp`, `src/lang/lc/*.lisp` | [lisp](docs/journal/lisp.md) |
 | Runtime Smalltalk (en Lisp) | `st/NN-*.lisp` (ordre alphabétique) | [smalltalk](docs/journal/smalltalk.md), [performance](docs/journal/performance.md) |
-| GC, become, changement de forme | `st/15-gc.lisp`, `st/47-reflect.lisp` | [gc](docs/journal/gc.md) |
+| GC, become, changement de forme, alerte de mémoire basse | `st/15-gc.lisp`, `st/47-reflect.lisp`, `st/kernel/81-lowspace.st` | [gc](docs/journal/gc.md), `docs/memoire.md` |
 | JIT des méthodes Smalltalk | `st/31-stjit.lisp` | [jit](docs/journal/jit.md) |
 | Hash des classes (forme, code, synchronisation) | `st/kernel/82-classhash.st`, `82-datareg.st`, `89-db.st`, `88-vmworld.st` | [registre](docs/journal/registre.md) |
 | Historique des classes, migrations entre formes | `st/kernel/89-classhistory.st`, `89-classmigrate.st`, `94-classversions.st` | [code](docs/journal/code.md), `docs/history.md` |
@@ -32,7 +32,7 @@ Crate `vm` (edition 2024, `publish = false`) ; dépendances : `memmap2`, `libc`,
 | Outillage, CI, publication | `.github/`, `bench/`, `deny.toml` | [outillage](docs/journal/outillage.md) |
 | Fuzz | `src/fuzz.rs`, `tests/fuzz.rs`, `fuzz/`, `st/59-fuzz.lisp`, `st/kernel/99-zfuzz.st` | [fuzz](docs/journal/fuzz.md), `docs/fuzz.md` |
 
-Guides : `docs/fuzz.md`, `docs/bureau.md`, `docs/applications.md`, `docs/types.md`, `docs/tests.md`, `docs/vats.md`, `docs/numbers.md`, `docs/jit.md`, `docs/web.md`, `docs/history.md`, `docs/composites.md`, `docs/shell.md`, `docs/explicite.md`. **Quand on ajoute ou change une fonctionnalité** : une entrée dans le fichier du journal du thème (ce qui a été fait, pourquoi, mesures, tests), le guide concerné s'il y en a un ; ici seulement une règle, un piège ou une commande nouvelle.
+Guides : `docs/fuzz.md`, `docs/bureau.md`, `docs/applications.md`, `docs/types.md`, `docs/tests.md`, `docs/vats.md`, `docs/numbers.md`, `docs/jit.md`, `docs/web.md`, `docs/history.md`, `docs/composites.md`, `docs/shell.md`, `docs/explicite.md`, `docs/memoire.md`. **Quand on ajoute ou change une fonctionnalité** : une entrée dans le fichier du journal du thème (ce qui a été fait, pourquoi, mesures, tests), le guide concerné s'il y en a un ; ici seulement une règle, un piège ou une commande nouvelle.
 
 ## Feature `native` et wasm32
 Tout ce qui dépend de l'hôte est derrière la feature `native` (par défaut) : mmap, signaux POSIX, terminal réel, `RealFs`/réseau réel, JIT Cranelift, binaires. Sans elle : mémoire `Vec`, `signal_none.rs`, `MemFs`, JIT WASM (`wasmjit.rs`) ou aucun (`nojit.rs`). Garder la bibliothèque compilable pour `wasm32-unknown-unknown` et `wasm32-wasip1` (sous WASI : pas de fils, une panique arrête tout).
@@ -93,6 +93,7 @@ Tout ce qui dépend de l'hôte est derrière la feature `native` (par défaut) :
 
 ## Tests
 - Harnais : `tests/smalltalk.rs` — `runtime_programs` (`tests/st/*.lisp`, `check-eq`), `smalltalk_programs` (`tests/stl/*.st` + `.txt` texte exact ou `.err`), `smalltalk_suites` (`tests/sunit/*.st`, framework `TestCase`), `smalltalk_features` (`tests/features/*.feature`) ; `tests/shell.rs` (REPL), `tests/tui.rs` (bureau réel, émulateur VT) ; `tests/common` = image du noyau partagée par les tests d'un binaire.
+- Le cache du JIT est partagé par les programmes d'un même lancement : un test sensible au rythme peut passer seul (`STL_ONLY`) et échouer dans la suite entière sous une variante ; reproduire en lançant tous les programmes sous la variante.
 - Variables : `STL_ONLY=nom`, `STL_BLESS=1` (écrit le `.txt` obtenu : relire le diff), `STL_TIMES=1`, `SUNIT_ONLY=nom`, `SUNIT_VERBOSE=1`, `FEATURE_ONLY`, `STL_COMPILER=smalltalk`, `ST_JIT_THRESHOLD=1`, `ST_GC_VERIFY=1`, `ST_GC_YOUNG=octets`, `ST_GC_STEP=n`, `VM_JIT=0`, `TUI_DEBUG=1`.
 - Les harnais utilisent **`MemFs`** et l'**horloge virtuelle** (déterministe ; tas de 16 Mo, conteneurs dans la file déterministe). **Ne jamais lancer avec la CLI `st` un test qui touche aux fichiers** (elle prend le vrai système de fichiers) : passer par le harnais.
 - Chaque fonctionnalité est testée : cas nominal, bornes (`i64::MIN/MAX`, `SmallInteger maxVal`), pile, erreurs ; pour le JIT, le GC, les deux compilateurs : sous les variantes ci-dessus. Un test du framework a 5 s (virtuelles) par défaut (`defaultTimeoutMs`, `<timeout: ms>`).

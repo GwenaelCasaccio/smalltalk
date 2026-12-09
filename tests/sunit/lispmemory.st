@@ -14,7 +14,7 @@ TestCase subclass: LispMemoryTest [
   testReport [
     | r |
     r := Smalltalk memoryReport.
-    (self expect: (#(#lispUsed #lispFree #codeInstructions #heapBytes #liveBytes) allSatisfy: [:k | (r at: k) isInteger])) to beTrue.
+    (self expect: (#(#lispUsed #lispFree #codeInstructions #heapBytes #liveBytes #heapMaxBytes #heapOccupancy #lowSpaceLevel #lowSpaceSpareBytes #gcInstructions) allSatisfy: [:k | (r at: k) isInteger])) to beTrue.
     (self expect: (r at: #lispUsed) > 0 & ((r at: #codeInstructions) > 1000)) to beTrue
   ]
   "rien ne doit consommer de mémoire Lisp en régime établi"

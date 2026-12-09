@@ -1,0 +1,88 @@
+# Mémoire du tas Smalltalk : taille, alerte, quotas
+
+Ce guide décrit ce qu'un programme ou un utilisateur voit de la gestion de la mémoire du tas
+Smalltalk. Pour le fonctionnement du ramasse-miettes, voir [journal/gc.md](journal/gc.md).
+
+## Taille du tas
+
+L'ancien tas est réservé à sa **taille maximale**, mais n'en occupe qu'une partie, qui grandit sans
+rien déplacer. Après chaque cycle du GC, il vise 4 fois ce qui est occupé (objectif souple, à la Go).
+
+```
+st --heap 33554432 --heap-max 268435456 programme.st   # départ 32 Mo, jusqu'à 256 Mo
+st programme.st                                        # départ 64 Mo, maximum par défaut 4 × --heap
+```
+
+Les tailles sont en octets.
+
+Seules les pages touchées coûtent de la mémoire réelle. Les harnais de test partent de 16 Mo, avec
+un maximum de 64 Mo.
+
+`Smalltalk gcStats` (et `Smalltalk memoryReport`) donnent notamment :
+
+| Clé | Sens |
+|---|---|
+| `#heapBytes` / `#heapMaxBytes` | taille actuelle et taille maximale de l'ancien tas |
+| `#heapGrowths` | nombre de fois où il a grandi |
+| `#heapOccupancy` | occupé après le dernier cycle, en % du maximum |
+| `#lowSpaceLevel` | niveau de l'alerte de mémoire basse (voir plus bas) |
+| `#lowSpaceSpareBytes` | réserve de secours gardée (0 : entamée, ou tas fixe) |
+| `#gcInstructions` | travail du GC fait par l'allocation, en instructions virtuelles |
+
+## Allocations qui échouent
+
+`basicNew`, `basicNew:` et `shallowCopy` ne font jamais de collecte complète dans leur primitive.
+Faute de place, elles échouent, et leur repli procède ainsi :
+
+1. Il collecte par tranches préemptibles (`Smalltalk gc`), puis refait l'essai, deux fois au plus.
+2. Il entame ensuite la réserve de secours, ce qui lève l'alerte de niveau 4, et fait un dernier essai.
+3. Si l'essai échoue encore, il lève une erreur ordinaire (`cannot instantiate with this size`), que le
+   programme peut rattraper.
+
+Le tas plein fatal (trap 2) ne survient plus que lorsqu'une collecte n'a plus du tout de place pour
+promouvoir les objets jeunes.
+
+## Alerte de mémoire basse
+
+Après chaque cycle, le runtime compare l'occupé à la taille **maximale** :
+
+| Niveau | Quand |
+|---|---|
+| 1 | 75 % du maximum occupé |
+| 2 | 90 % du maximum occupé |
+| 3 | **emballement** : le tas à son maximum et, trois fenêtres de suite, au moins la moitié des instructions passées au GC pour moins de 10 % rendus, alors que le programme alloue (collectes demandées exprès non comptées) |
+| 4 | **réserve de secours entamée** : la dernière place avant le tas plein, gardée pour le code qui réagit |
+
+Chaque niveau n'alerte qu'une fois en montant. Sous 60 %, l'alerte est réarmée, et la réserve aussi.
+
+`LowSpaceWatcher` reçoit l'alerte. Il est lancé avec le REPL et le bureau, et un programme peut le
+lancer lui-même (`LowSpaceWatcher start`). C'est un processus de priorité 7 qui :
+
+- appelle ses abonnés : `LowSpaceWatcher when: [:level :percent | …]`, retiré par `remove:` ;
+- sans abonné, écrit au Transcript ;
+- au bureau, affiche une notification (`#warning`, ou `#error` à partir du niveau 2) ;
+- aux niveaux 2 à 4, interrompt le processus qui a le plus alloué depuis l'alerte précédente, parmi
+  les priorités 1 à 5. Celui-ci reçoit une `LowSpaceError`, une erreur reprenable, ou une
+  `VatQuotaError` s'il est dans un vat léger : son tour échoue. `LowSpaceWatcher interrupting: false`
+  pour seulement prévenir.
+
+```smalltalk
+LowSpaceWatcher when: [:level :pct |
+  level >= 2 ifTrue: [MonCache vider]].
+```
+
+## Vats légers : quota de GC
+
+Le travail du GC que provoquent les allocations d'un vat lui est facturé : `aVat gcInstructions`.
+L'hôte peut poser un plafond, `aVat maxGcInstructions: n`, vérifié après chaque tour. Au-delà, le
+vat est arrêté comme pour ses autres quotas (`stopReason` : « GC quota of the vat exceeded »). Le
+code du vat ne peut pas changer son propre plafond.
+
+## Conteneurs
+
+Un conteneur cloné (`VmWorld new`) ne grandit pas. Il part du plus grand de deux tailles : la
+taille de départ de l'hôte, ou deux fois son occupé. Il ne reprend pas la taille que l'hôte a
+atteinte en grandissant.
+
+Il n'a ni veilleur ni réserve de secours. Rempli de vivants, il meurt (`deathReason` : « tas
+plein »), y compris quand le GC s'emballe, et l'hôte continue.
