@@ -28,7 +28,7 @@ pub fn files(dir: &str, ext: &str) -> Vec<PathBuf> {
 
 /// Noms des sources pour les métadonnées de débogage : `st/NOM.lisp` pour les fichiers du
 /// runtime (en tête, triés), puis `last` pour les suivantes.
-fn source_names(n: usize, last: &str) -> Vec<String> {
+pub fn source_names(n: usize, last: &str) -> Vec<String> {
     let mut v: Vec<String> = files("st", "lisp")
         .iter()
         .map(|p| format!("st/{}", p.file_name().unwrap().to_string_lossy()))

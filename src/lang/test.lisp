@@ -45,6 +45,8 @@
 ; non nul : rapport JUnit XML fait à la fin dans `tr-junit-text` (`--junit`, écrit par la CLI)
 (define tr-junit 0)
 (define tr-junit-text 0)
+; vérifications en échec hors d'un test (avant le lanceur) : comptées comme des tests en échec
+(define tr-outside 0)
 
 ; texte de la ligne `line` (à partir de 1) de la source de rang `file`, sans l'indentation
 (define (tr-line-into! b file line)
@@ -150,6 +152,8 @@
 (define (tr-report! b)
   (sb-putc! b 10)
   (if (= tr-status 0) (set! tr-status 1))
+  ; hors d'un test (formes du niveau principal, aides qu'elles appellent) : un échec de la suite
+  (if (= tr-current 0) (set! tr-outside (+ tr-outside 1)))
   (if tr-child
       (let ((m (sb-new)))
         (sb-putc! m 82)
@@ -752,6 +756,7 @@
         -1
         (begin
           (set! tr-current 0)
+          (set! tr-failures (+ tr-failures tr-outside))
           (dbg-sb-int! b (+ tr-count (+ tr-failures tr-skipped)))
           (sb-puts! b " tests, ")
           (dbg-sb-int! b tr-checks)
