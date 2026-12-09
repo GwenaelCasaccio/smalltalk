@@ -34,7 +34,7 @@ Et des préréglages, qui sont les façons de faire d'aujourd'hui :
 | Préréglage | Aujourd'hui | memory | edge | names |
 |---|---|---|---|---|
 | `host` | le système (`Vat local`) | shared | direct | host |
-| `module` | (étape 6) | shared | direct | own |
+| `module` | `ModuleUnitLinker` (unités dans l'hôte, table de symboles) | shared | direct | own |
 | `hostCode` | `Vat forHostCode:` | shared | eventual | host |
 | `lightVat` | `Vat light:view:` | shared | eventual | own |
 | `vat` | `VmWorld` + `root` / `offer:` | separate | eventual | own |
@@ -84,6 +84,30 @@ inst unlink.                     "extensions rétablies, classes retirées des g
 
 Un module de vat (`VatModule`, `aVat instantiate:`) est une unité liée par `ModuleLinker`, la
 même mécanique avec la table de symboles et la vue du vat.
+
+### Modules dans l'hôte
+
+Le préréglage `module` lie des unités dans l'hôte, chacune avec sa table de symboles, sans vat :
+
+```smalltalk
+d := Domain spawn: (DomainSpec module name: 'net'; yourself).
+inst := d link: (Unit named: 'net' source: '…').
+d stop.                            "unités retirées, la dernière liée d'abord"
+```
+
+Dans le texte de l'unité, trois commentaires :
+
+- `requires:` (obligatoire) : les noms de l'hôte que le module voit, et seulement eux ;
+- `private:` : classes et sélecteurs propres au module. Une classe privée n'est pas une globale.
+  Un sélecteur privé est un symbole de la table du module : l'hôte ne peut ni l'envoyer ni le
+  définir par mégarde, et deux modules ont chacun le leur ;
+- `overrides:` : les sélecteurs d'extensions qui remplacent volontairement une méthode existante.
+  Sans cette déclaration, le lien est refusé.
+
+Les autres classes sont exportées (globales de l'hôte ; une globale encore nil, nommée d'avance par
+du code de l'hôte, prend leur valeur). `inst symbolFor: 'sel'` donne le symbole d'un sélecteur pour
+le module. C'est de l'encapsulation, pas une frontière de sûreté : le code du module tourne dans
+l'hôte avec l'autorité de l'hôte, et `asSymbol` reste global.
 
 Plusieurs unités se lient ensemble, dans l'ordre de leurs dépendances, tout ou rien :
 `Unit linkAll: {u1. u2. u3}` (`Unit assemble:` pour seulement vérifier). La vérification,

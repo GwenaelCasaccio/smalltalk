@@ -27,6 +27,7 @@ Object subclass: DomainSpec [
   DomainSpec class >> presetTable [
     ^#(#(#host #shared #direct #host #shared #sync)
        #(#hostCode #shared #eventual #host #isolated #strict)
+       #(#module #shared #direct #own #shared #sync)
        #(#lightVat #shared #eventual #own #isolated #strict)
        #(#vat #separate #eventual #own #isolated #strict)
        #(#container #separate #copy #own #isolated #sync))
@@ -36,12 +37,12 @@ Object subclass: DomainSpec [
   DomainSpec class >> preset: aSymbol [
     | row |
     row := self presetTable detect: [:r | r first == aSymbol] ifNone: [
-      aSymbol == #module ifTrue: [^DomainError signal: 'the module preset comes with step 6 of the domains plan'].
       ^DomainError signal: 'unknown domain preset: ' , aSymbol printString].
     ^self new setPreset: aSymbol row: row
   ]
   DomainSpec class >> host [ ^self preset: #host ]
   DomainSpec class >> hostCode [ ^self preset: #hostCode ]
+  DomainSpec class >> module [ ^self preset: #module ]
   DomainSpec class >> lightVat [ ^self preset: #lightVat ]
   DomainSpec class >> vat [ ^self preset: #vat ]
   DomainSpec class >> container [ ^self preset: #container ]
@@ -124,7 +125,7 @@ Object subclass: DomainSpec [
 ]
 
 Object subclass: Domain [
-  | spec vat world |
+  | spec vat world units dead |
   "le domaine de l'hôte"
   Domain class >> host [ ^self basicNew setSpec: DomainSpec host vat: Vat local world: nil ]
   "le domaine du processus actif : son vat léger, sinon l'hôte"
@@ -143,6 +144,7 @@ Object subclass: Domain [
     p := aSpec preset.
     n := aSpec name.
     p == #host ifTrue: [^DomainError signal: 'the host domain is not spawned (Domain host)'].
+    p == #module ifTrue: [^self].
     p == #hostCode ifTrue: [vat := Vat forHostCode: n].
     p == #lightVat ifTrue: [vat := Vat light: n view: (aSpec view ifNil: [VatView standard])].
     (p == #vat or: [p == #container]) ifTrue: [world := VmWorld spawn: aSpec options].
@@ -170,10 +172,11 @@ Object subclass: Domain [
     p := spec preset.
     aSymbol == #blocks ifTrue: [^self isSeparate not].
     (aSymbol == #suspend or: [aSymbol == #seal or: [aSymbol == #exactMemory or: [aSymbol == #priority]]]) ifTrue: [^self isSeparate].
-    aSymbol == #evaluate ifTrue: [^p ~~ #hostCode and: [p ~~ #host]].
+    aSymbol == #evaluate ifTrue: [^p ~~ #hostCode and: [p ~~ #host and: [p ~~ #module]]].
     aSymbol == #offer ifTrue: [^p == #vat].
-    aSymbol == #symbols ifTrue: [^p == #lightVat].
+    aSymbol == #symbols ifTrue: [^p == #lightVat or: [p == #module]].
     aSymbol == #stop ifTrue: [^p ~~ #host].
+    aSymbol == #unlink ifTrue: [^p == #module or: [p == #host]].
     ^false
   ]
   refuse: aSymbol [ ^DomainError signal: 'a ' , spec preset , ' domain does not support ' , aSymbol ]
@@ -203,13 +206,18 @@ Object subclass: Domain [
     | p |
     p := spec preset.
     p == #host ifTrue: [^aUnit link].
+    p == #module ifTrue: [^self noteUnit: (ModuleUnitLinker unit: aUnit domain: self) link].
     p == #lightVat ifTrue: [^vat instantiate: aUnit].
     self isSeparate ifTrue: [^world load: aUnit source].
     ^self refuse: #link
   ]
+  "unités liées dans un domaine module (dans l'ordre)"
+  units [ ^units ifNil: [#()] ]
+  noteUnit: anInstance [ (units ifNil: [units := OrderedCollection new]) add: anInstance. ^anInstance ]
   "#ready #running #suspended #done #dead"
   state [
     | s |
+    spec preset == #module ifTrue: [^dead == true ifTrue: [#dead] ifFalse: [#ready]].
     vat notNil ifTrue: [^vat isDead ifTrue: [#dead] ifFalse: [vat isInTurn ifTrue: [#running] ifFalse: [#ready]]].
     s := world state.
     (s == #dead or: [s == #gone]) ifTrue: [^#dead].
@@ -218,9 +226,14 @@ Object subclass: Domain [
     ^s
   ]
   isDead [ ^self state == #dead ]
-  stopReason [ ^vat notNil ifTrue: [vat stopReason] ifFalse: [world deathReason] ]
+  stopReason [
+    spec preset == #module ifTrue: [^dead == true ifTrue: ['stopped'] ifFalse: [nil]].
+    ^vat notNil ifTrue: [vat stopReason] ifFalse: [world deathReason]
+  ]
   stop [
     (self supports: #stop) ifFalse: [^self refuse: #stop].
+    "module : ses unités retirées, la dernière liée d'abord"
+    spec preset == #module ifTrue: [self units reverseDo: [:u | u unlink]. units := nil. dead := true. ^self].
     vat notNil ifTrue: [^vat stop].
     ^world kill
   ]
@@ -237,6 +250,7 @@ Object subclass: Domain [
         d at: #processes put: vat processCount; at: #retainedBytes put: vat retainedBytes;
           at: #gcInstructions put: vat gcInstructions]].
     world notNil ifTrue: [d at: #priority put: world priority; at: #vms put: world vmCount].
+    spec preset == #module ifTrue: [d at: #units put: (self units collect: [:u | u unit name]) asArray].
     ^d
   ]
   printOn: aStream [
@@ -246,6 +260,87 @@ Object subclass: Domain [
   ]
 ]
 
+
+"Modules (plan des domaines, étape 6 ; préréglage module) : une unité liée dans l'hôte avec sa
+ propre table de symboles. Global par défaut, privé déclaré :
+   requires:   les noms de l'hôte que le module voit (obligatoire : ses imports)
+   private:    classes (nom en majuscule) et sélecteurs qui restent au module
+   overrides:  sélecteurs d'extensions qui remplacent volontairement une méthode existante
+ Les classes non privées deviennent des globales de l'hôte (exports) ; les privées ne sont nommées
+ que par le code du module. Un sélecteur privé est un symbole de la table du module : l'hôte ne
+ peut ni l'envoyer ni le définir par mégarde (deux modules ont chacun le leur, sans conflit). Une
+ extension sous un sélecteur global qui remplacerait une méthode existante est refusée au lien,
+ sauf déclarée (overrides:). La table importe exactement les sélecteurs du texte (définis, envoyés,
+ symboles littéraux) moins les privés ; asSymbol reste global (le code tourne dans l'hôte).
+ Retrait (unlink) : exports retirés, extensions rétablies."
+UnitLinker subclass: ModuleUnitLinker [
+  | syms privates overrides exported |
+  ModuleUnitLinker class >> unit: aUnit domain: aDomain [ ^self new setUnit: aUnit domain: aDomain previous: nil ]
+  setUnit: aUnit domain: aDomain previous: anInstance [
+    super setUnit: aUnit domain: aDomain previous: anInstance.
+    privates := (aUnit declared: '"private:') ifNil: [#()].
+    overrides := ((aUnit declared: '"overrides:') ifNil: [#()]) collect: [:s | s asSymbol].
+    exported := OrderedCollection new
+  ]
+  isPrivateName: aString [ ^privates includes: aString asString ]
+  "sélecteurs du texte : définis, envoyés, symboles littéraux (et ceux que le générateur compile
+   en ligne), moins les privés"
+  globalSelectors [
+    | set |
+    set := Set new.
+    set addAll: VatView baseSelectors.
+    unit items do: [:it | (it at: 7) do: [:md | | node |
+      set add: (md at: 2) asSymbol.
+      node := [StParser parseMethod: (md at: 3)] on: Error do: [:e | nil].
+      node isNil ifFalse: [node nodesDo: [:n |
+        n isMessage ifTrue: [set add: n selector].
+        ((n isKindOf: StLiteralValueNode) and: [n value isSymbol]) ifTrue: [set add: n value]]]]].
+    ^(set reject: [:s | self isPrivateName: s]) asArray
+  ]
+  symbols [ ^syms ]
+  "les requis déclarés, liés aux globales de l'hôte (même Association) ; puis les classes du module"
+  bindings [
+    | names |
+    syms isNil ifTrue: [syms := VatSymbols imports: self globalSelectors].
+    names := unit declaredRequires.
+    names isNil ifTrue: [^self fail: 'module ' , unit name , ': a module declares its requires (requires: comment)'].
+    ^(names collect: [:n | StCompiler primGlobalAt: (Symbol globalNamed: n) create: false]) asOrderedCollection
+  ]
+  outside: n [ binds do: [:a | a key == n ifTrue: [^a value]]. ^nil ]
+  outsideOf: aName [ ^self outside: (Symbol globalNamed: aName) ]
+  "une globale nil (nom déjà écrit par du code de l'hôte) est libre : l'export lui donne sa valeur"
+  checkFree: n [
+    (self isPrivateName: n)
+      ifFalse: [((self globals includesKey: n) and: [(self globals at: n) notNil]) ifTrue: [^self fail: n , ' is already a global']]
+      ifTrue: [(binds anySatisfy: [:a | a key == n]) ifTrue: [^self fail: n , ' is already in the module view']].
+    added add: n
+  ]
+  noteBinding: n class: aClass [ binds add: (Association key: n value: aClass) ]
+  primCompile: aSource in: aBehavior [ ^aBehavior primCompile: aSource view: bindArray symbols: syms mirror: mirror ]
+  selectorFor: aString [ ^syms intern: aString ]
+  compileInit: i [ ^UnitLinker compiler compile: (i at: 3) for: (i at: 1) view: bindArray symbols: syms ]
+  "une extension sous un sélecteur global qui remplacerait une méthode : seulement déclarée"
+  install: md in: aBehavior label: aString [
+    | sel |
+    sel := self selectorFor: (md at: 2).
+    (dry not and: [(self isPrivateName: (md at: 2)) not and: [(aBehavior ownMethodAt: sel) notNil
+      and: [(overrides includes: sel) not and: [previous isNil]]]])
+      ifTrue: [^self fail: aString , ' replaces an existing method (declare it in overrides:)'].
+    ^super install: md in: aBehavior label: aString
+  ]
+  "les classes exportées deviennent des globales de l'hôte"
+  registerAdded [
+    added do: [:n | (self isPrivateName: n) ifFalse: [
+      self globals at: n put: (self resolve: n).
+      exported add: n]]
+  ]
+  removeAdded [ exported do: [:n | (self globals includesKey: n) ifTrue: [self globals primRemoveKey: n asString mirror: mirror]] ]
+  forgetAdded [ ]
+  newInstanceClasses: anArray extensions: exts [
+    ^(super newInstanceClasses: anArray extensions: exts) moduleSymbols: syms
+  ]
+]
+
 "unité du noyau : noms libres déclarés (82-units.st, vérifié par tests/sunit/kernelunits.st)"
-"requires: Dictionary DomainError Error IdentityDictionary Object Processor PromiseResolver Vat VatView
-  VmWorld"
+"requires: Association Dictionary DomainError Error IdentityDictionary Object OrderedCollection Processor
+  PromiseResolver Set StCompiler StLiteralValueNode StParser Symbol UnitLinker Vat VatSymbols VatView VmWorld"

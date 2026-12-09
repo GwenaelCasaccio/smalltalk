@@ -89,7 +89,7 @@ UnitLinker subclass: ModuleLinker [
   isSharedSelector: aString [ ^syms isImported: (syms intern: aString) ]
   compileInit: i [
     syms isNil ifTrue: [^super compileInit: i].
-    ^Compiler compile: (i at: 3) for: (i at: 1) view: bindArray symbols: syms
+    ^UnitLinker compiler compile: (i at: 3) for: (i at: 1) view: bindArray symbols: syms
   ]
   outsideOf: aName [
     | n |
@@ -152,5 +152,5 @@ VatView extend [
 ]
 
 "unité du noyau : noms libres déclarés (82-units.st, vérifié par tests/sunit/kernelunits.st)"
-"requires: Association BrokenPromise Compiler OrderedCollection Processor Symbol Unit UnitInstance UnitLinker
-  Vat VatError VatView"
+"requires: Association BrokenPromise OrderedCollection Processor Symbol Unit UnitInstance UnitLinker Vat
+  VatError VatView"

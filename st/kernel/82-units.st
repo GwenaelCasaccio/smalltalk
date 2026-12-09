@@ -202,7 +202,7 @@ Object subclass: Unit [
 "une unité liée : ses classes par nom (Associations nom -> classe) et ses extensions
  (#(comportement sélecteur méthode-d'avant)) ; domain : nil pour l'hôte"
 Object subclass: UnitInstance [
-  | unit domain classes extensions kinds capability |
+  | unit domain classes extensions kinds capability symbols |
   UnitInstance class >> unit: aUnit domain: aDomain classes: anArray extensions: exts [
     ^self new setUnit: aUnit domain: aDomain classes: anArray extensions: exts
   ]
@@ -213,6 +213,11 @@ Object subclass: UnitInstance [
   domain [ ^domain ]
   isCanonical [ ^true ]
   grantedKinds: anArray [ kinds := anArray ]
+  "table de symboles d'un module (préréglage module) : sélecteurs privés"
+  moduleSymbols: aVatSymbols [ symbols := aVatSymbols ]
+  moduleSymbols [ ^symbols ]
+  "le symbole de ce texte pour l'unité : privé si elle l'a déclaré, sinon le global"
+  symbolFor: aString [ ^symbols isNil ifTrue: [Symbol globalNamed: aString] ifFalse: [symbols intern: aString] ]
   "genres de capacité accordés au lien (le manifeste de l'unité)"
   grantedKinds [ ^kinds ifNil: [#()] ]
   "une capacité qui ne permet que ces genres (prise sur la capacité de celui qui la demande : la
@@ -290,6 +295,7 @@ Object subclass: UnitLinker [
   UnitLinker class >> globals [ ^Smalltalk ]
   UnitLinker class >> mirror [ ^StructureMirror system ]
   UnitLinker class >> capabilities [ ^Capability ]
+  UnitLinker class >> compiler [ ^Compiler ]
   globals [ ^UnitLinker globals ]
   setUnit: aUnit domain: aDomain previous: anInstance [
     unit := aUnit. domain := aDomain. previous := anInstance.
@@ -526,7 +532,7 @@ Object subclass: UnitLinker [
   selectorFor: aString [ ^Symbol globalNamed: aString ]
   ownsClass: aClass [ ^true ]
   isSharedSelector: aString [ ^false ]
-  compileInit: i [ ^Compiler compile: (i at: 3) for: (i at: 1) ]
+  compileInit: i [ ^UnitLinker compiler compile: (i at: 3) for: (i at: 1) ]
   outsideOf: aName [ ^self globals at: (Symbol globalNamed: aName) ifAbsent: [nil] ]
   "les classes deviennent globales (leur code les nomme)"
   registerAdded [ added do: [:n | self globals at: n put: (self resolve: n)] ]

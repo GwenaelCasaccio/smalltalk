@@ -1,7 +1,7 @@
 --- préréglages
-(#host #hostCode #lightVat #vat #container )
-(#shared #shared #shared #separate #separate )
-DomainError : the module preset comes with step 6 of the domains plan
+(#host #hostCode #module #lightVat #vat #container )
+(#shared #shared #shared #shared #separate #separate )
+a DomainSpec (module)
 DomainError : unknown domain preset: #autre
 --- réglages et limites
 DomainError : incoherent setting: edge #direct for a vat domain

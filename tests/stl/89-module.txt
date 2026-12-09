@@ -1,0 +1,25 @@
+--- un module, des privés
+(#module #ready true true false )
+(#MaHelper #MaPublic )
+(true false 42 )
+(false false true )
+MessageNotUnderstood : doesNotUnderstand: secret
+--- deux modules, mêmes noms privés
+(42 99 false )
+--- extensions
+42
+LinkError : line 0: link error: Integer>>domTwice replaces an existing method (declare it in overrides:)
+42
+63
+42
+('ABC' false )
+--- requis
+LinkError : line 0: link error: module mg: a module declares its requires (requires: comment)
+LinkError : line 0: link error: missing requires: PasLa
+LinkError : line 1: MiX>>go: link error: Transcript is not in the view
+LinkError : line 0: link error: MaPublic is already a global
+--- rapport et arrêt
+('ma' 'mc' )
+(#dead 'stopped' false false )
+DomainError : a module domain does not support evaluate
+(false false )

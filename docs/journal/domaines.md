@@ -266,3 +266,36 @@ Un seul concept au-dessus des vats et des conteneurs (`st/kernel/89-domain.st`),
 - **Pas fait ici.** Une application placée dans une VM enfant (préréglage `vat` pour `placement:`, plan des applications en vats, en pause) ; les façades `World`, `WorldSession`, `OutlineSandbox` restent sur `VmWorld` (leur API est la leur, elles pourront passer par `Domain` sans changer).
 - **Tests.** `tests/stl/89-domain.st` : préréglages, réglages et limites refusés, le même protocole sur les quatre préréglages créables (évaluation, bloc, rapport, arrêt), vat arrêté (`VatGone`), hôte et domaine courant (dans un vat léger), unités liées dans un vat léger et dans un conteneur, placement des applications, hiérarchie des erreurs. Suite entière ; sous `STL_COMPILER=smalltalk`, `ST_GC_VERIFY=1 ST_GC_YOUNG=65536`, `ST_JIT_THRESHOLD=1`.
 
+## Étape 6 : les modules (faite le 2026-12-09)
+
+Le préréglage `module` : des unités liées **dans l'hôte**, chacune avec sa table de symboles (`VatSymbols`, la même que celle des vats légers), sans vat ni tours.
+
+- **`ModuleUnitLinker`** (`89-domain.st`) est une sous-classe de `UnitLinker` qui ne redéfinit que des points d'accroche : `bindings` (les requis déclarés, liés aux Associations de l'hôte), `checkFree:`, `primCompile:in:` et `compileInit:` (vue et table du module), `selectorFor:`, `registerAdded` (exports), `removeAdded`, `install:in:label:` (règle des extensions). Pas de nouvelle primitive : la compilation avec vue et table existait pour les vats légers.
+- **Déclarations du texte** :
+  - `requires:` est obligatoire : la vue du module est exactement ses requis.
+  - `private:` donne les classes (pas de globale) et les sélecteurs (symboles de la table du module) privés.
+  - `overrides:` déclare les extensions qui remplacent une méthode.
+- **Table du module.** Elle importe exactement les sélecteurs du texte : définis, envoyés, symboles littéraux (`StParser` sur chaque méthode), plus `VatView baseSelectors`, pour les sélecteurs que le générateur compile en ligne. Les privés n'en font pas partie. Deux modules ont donc chacun leur `secret` et leur classe `Helper`, sans conflit. L'hôte ne peut pas envoyer un sélecteur privé (`doesNotUnderstand:`).
+- **Extensions.**
+  - Une extension sous un sélecteur global qui remplacerait une méthode existante est refusée au lien (`replaces an existing method (declare it in overrides:)`). Avec `overrides:`, elle est acceptée, et `unlink` rétablit la méthode d'avant.
+  - Une extension sous un sélecteur privé n'est visible que du module.
+- **Globale nil.** Une globale encore nil est libre pour un export, et l'export lui donne sa valeur. C'est le cas d'un nom écrit d'avance par du code de l'hôte, comme un do-it qui nomme la classe avant le lien. Le lien canonique (`UnitLinker`) garde son refus.
+- **Domaine.**
+  - `Domain spawn: DomainSpec module` ne construit rien en dessous.
+  - `link:` rend l'`UnitInstance` et la garde : `units`, `report` (`#units`).
+  - `stop` retire les unités, la dernière liée d'abord : exports retirés, extensions rétablies. `state` passe à `#dead`.
+  - `supports:` : `#symbols #blocks #stop #unlink`, pas `#evaluate`.
+  - `UnitInstance` gagne `moduleSymbols` et `symbolFor:`.
+- **Inventaire.** `Compiler` est nommé par `UnitLinker compiler` (le cliquet `#serviceMethods` ne monte pas ; `ModuleLinker` y passe aussi).
+- **Pas fait.**
+  - Le rechargement d'un module (`reload:` reprend le lieur canonique) : retirer puis relier pour l'instant.
+  - Les symboles privés qualifiés dans les formats persistants : c'est l'étape 7.
+  - Les outils (homonymes dans le Browser, senders/implementors) : c'est l'étape 8.
+- **Tests.** `tests/stl/89-module.st` :
+  - exports et privés, et deux modules aux mêmes noms privés ;
+  - extensions refusées, déclarées puis rétablies, et privées ;
+  - requis absents, non déclarés, hors de la vue ;
+  - nom déjà pris, rapport et arrêt.
+
+  `89-domain` reblessé (préréglage `module`). Suite entière ; tests touchés sous `STL_COMPILER=smalltalk`, `ST_GC_VERIFY=1 ST_GC_YOUNG=65536`, `ST_JIT_THRESHOLD=1`.
+
