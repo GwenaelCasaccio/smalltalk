@@ -60,6 +60,8 @@
   ; un conteneur cloné garde la taille de l'ancien tas de l'hôte au moment du clonage, sans grandir
   ; (la place réservée au-delà n'a pas été copiée)
   (set! sth-max sth-end)
+  ; l'alerte de mémoire basse n'est pas celle de l'hôte (LowSpaceWatcher resetAfterCopy)
+  (set! low-space-sem 0)
   (if st-procs
       (let ((i 0))
         (while (< i (oop-size st-procs))

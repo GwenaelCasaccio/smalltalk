@@ -172,6 +172,7 @@ Object subclass: VmWorld [
     Vat resetAfterCopy.
     VmChannel resetAfterCopy.
     WeakRegistry resetAfterCopy.
+    LowSpaceWatcher resetAfterCopy.
     VatConnection resetAfterCopy.
     ParentLink := VmChannel id: 0.
     [true] whileTrue: [
@@ -730,5 +731,5 @@ Delay class extend [
 
 "unité du noyau : noms libres déclarés (82-units.st, vérifié par tests/sunit/kernelunits.st)"
 "requires: Array Character Delay DelayQueue Dictionary Error FileError Fs IdentityDictionary Integer Job
-  Object OrderedCollection Processor Semaphore Smalltalk String Transcript Vat VatConnection WeakRegistry Wire
+  LowSpaceWatcher Object OrderedCollection Processor Semaphore Smalltalk String Transcript Vat VatConnection WeakRegistry Wire
   World WriteStream"

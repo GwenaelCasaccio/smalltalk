@@ -846,8 +846,28 @@
   (set! sw-pos 0)
   (set! gc-cycles (+ gc-cycles 1))
   (heap-grow-to-goal!)
+  (low-space-check!)
   ; cycle suivant quand la moitié de la place libre est prise (assez tôt pour finir avant la réserve)
   (set! gc-trigger (if gc-eager sth-end (max (+ gc-want (* 2 (- nur-hi nur-lo))) (/ (old-free-bytes) 2)))))
+
+; --- alerte de mémoire basse (plan mémoire, étape 4). Après chaque cycle, l'occupé de l'ancien tas
+; (vivants et objets alloués pendant le cycle) rapporté à sa taille maximale (pas à l'objectif : le tas
+; grandit jusque-là sans danger) ; un seuil franchi en montant (niveau 1 : 75 %, 2 : 90 %) signale
+; low-space-sem (racine, posé par la prim 349 : LowSpaceWatcher), sans préemption ; redescendu sous
+; 60 %, l'alerte est réarmée (sinon un tas qui oscille autour d'un seuil alerterait à chaque cycle)
+(define low-space-sem 0)
+(define low-space-pct 0)
+(define low-space-level 0)
+(define low-space-signaled 0)
+(define (low-space-check!)
+  (let ((size (- sth-max sth-base)))
+    (set! low-space-pct (if (> size 0) (/ (* 100 (- (- sth-end sth-base) (old-free-bytes))) size) 0))
+    (set! low-space-level (cond ((>= low-space-pct 90) 2) ((>= low-space-pct 75) 1) (else 0)))
+    (if (< low-space-pct 60) (set! low-space-signaled 0))
+    (if (> low-space-level low-space-signaled)
+        (begin
+          (set! low-space-signaled low-space-level)
+          (if low-space-sem (sem-signal! low-space-sem))))))
 
 ; cycle en cours terminé d'un coup (collecte complète, compactage, vérification)
 (define (gc-finish-cycle!)
@@ -1093,6 +1113,7 @@
   (if st-procs (set! st-procs (call f st-procs)))
   (if st-ready (set! st-ready (call f st-ready)))
   (if weak-sem (set! weak-sem (call f weak-sem)))
+  (if low-space-sem (set! low-space-sem (call f low-space-sem)))
   ; pas à pas du débogueur (59-step)
   (if step-proc (set! step-proc (call f step-proc)))
   (if step-ctx (set! step-ctx (call f step-ctx)))

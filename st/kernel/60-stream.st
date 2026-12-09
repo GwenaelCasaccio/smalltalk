@@ -155,14 +155,17 @@ Object subclass: SystemDictionary [
    compactages, plus grand bloc libre d'un seul tenant ; travail du GC fait par l'allocation
    (instructions virtuelles, comme Process>>gcInstructions), octets des morts rendus par le dernier
    cycle de l'ancien tas ; taille maximale de l'ancien tas (#heapBytes : sa taille actuelle, qui
-   grandit vers un objectif souple) et nombre de fois où il a grandi"
+   grandit vers un objectif souple) et nombre de fois où il a grandi ; occupé de l'ancien tas après le
+   dernier cycle, en % de sa taille maximale, et niveau de l'alerte de mémoire basse (0, 1 : 75 %,
+   2 : 90 % ; LowSpaceWatcher)"
   gcStats [
     | a d |
     a := self primGcStats.
     d := Dictionary new.
     #(#collections #totalMicroseconds #maxMicroseconds #lastMicroseconds #copiedBytes #liveBytes #heapBytes #freeBytes
       #minorCollections #minorMicroseconds #minorMaxMicroseconds #promotedBytes #edenBytes #cycles #remarkMaxMicroseconds
-      #compactions #largestFreeBytes #gcInstructions #lastCycleFreedBytes #heapMaxBytes #heapGrowths)
+      #compactions #largestFreeBytes #gcInstructions #lastCycleFreedBytes #heapMaxBytes #heapGrowths
+      #heapOccupancy #lowSpaceLevel)
       doWithIndex: [:k :i | d at: k put: (a at: i)].
     ^d
   ]

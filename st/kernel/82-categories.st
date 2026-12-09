@@ -61,7 +61,7 @@ Object subclass: SystemOrganizer [
     ^KernelUnits ifNil: [KernelUnits := #(
       #('10-object' 'Noyau-Objets') #('30-number' 'Noyau-Nombres') #('40-collection' 'Noyau-Collections') #('41-pcollections' 'Noyau-Collections')
       #('50-string' 'Noyau-Texte') #('60-stream' 'Noyau-Flux') #('70-process' 'Noyau-Processus')
-      #('80-exception' 'Noyau-Exceptions') #('81-atomic' 'Noyau-Processus') #('81-interrupt' 'Noyau-Processus')
+      #('80-exception' 'Noyau-Exceptions') #('81-atomic' 'Noyau-Processus') #('81-interrupt' 'Noyau-Processus') #('81-lowspace' 'Noyau-Mémoire')
       #('81-objectmirror' 'Noyau-Réflexion') #('81-weak' 'Noyau-Mémoire') #('82-categories' 'Noyau-Réflexion') #('82-classhash' 'Noyau-Réflexion')
       #('82-datareg' 'Données-Registre') #('82-inventory' 'Noyau-Réflexion') #('82-units' 'Noyau-Réflexion') #('82-domainlocal' 'Noyau-Réflexion') #('82-reflect' 'Noyau-Réflexion') #('83-changes' 'Code-Changements') #('83-composite' 'Code-Composition')
       #('83-delay' 'Noyau-Processus') #('83-grammar' 'Langages-Grammaires') #('84-regex' 'Texte-Regex') #('84-types' 'Types') #('84-st' 'Compilateur')

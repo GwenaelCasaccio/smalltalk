@@ -219,6 +219,12 @@
                   (if (and f (< gc-alloc-retries 2))
                       (begin (set! gc-alloc-retries (+ gc-alloc-retries 1)) (prim-return! argc st-true))
                       (begin (set! gc-alloc-retries 0) (prim-return! argc st-false)))))
+               ; un Semaphore : signalé quand l'occupé franchit un seuil (alerte de mémoire basse,
+               ; LowSpaceWatcher) ; -4 : plus aucun ; rend l'ancien (ou nil)
+               ((or (= t (st-int -4)) (and (ptr? t) (= (oop-class t) (find-class "Semaphore"))))
+                (let ((old low-space-sem))
+                  (set! low-space-sem (if (= t (st-int -4)) 0 t))
+                  (prim-return! argc (if old old st-nil))))
                ; -2 : finir seulement le cycle en cours (Smalltalk finishGcCycle) ; true quand il n'y en a plus
                ((= t (st-int -2))
                 (if (= gc-phase 0)
@@ -244,9 +250,12 @@
        ; Smalltalk primGcStats : #(collectes µs-total µs-max µs-dernière octets-copiés vivant taille-du-tas
        ; place-libre collectes-mineures µs-mineures µs-mineure-max octets-promus taille-de-l'eden
        ; cycles-incrémentaux µs-remarque-max compactages plus-grand-bloc-libre instructions-du-GC
-       ; octets-rendus-par-le-dernier-cycle taille-maximale-de-l'ancien-tas croissances-de-l'ancien-tas)
+       ; octets-rendus-par-le-dernier-cycle taille-maximale-de-l'ancien-tas croissances-de-l'ancien-tas
+       ; occupé-en-%-du-maximum-après-le-dernier-cycle niveau-d'alerte)
        (gc-ensure! 256)
-       (let ((a (array-new 21)))
+       (let ((a (array-new 23)))
+         (oop-at-put! a 21 (st-int low-space-pct))
+         (oop-at-put! a 22 (st-int low-space-level))
          (oop-at-put! a 17 (st-int gc-work-total))
          (oop-at-put! a 18 (st-int gc-freed-last))
          (oop-at-put! a 19 (st-int (- sth-max sth-base)))
