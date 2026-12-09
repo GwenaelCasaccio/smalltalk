@@ -1,0 +1,7 @@
+true
+true
+true
+(0 false )
+'conteneur mort : tas plein'
+(false 'tas plein' )
+7

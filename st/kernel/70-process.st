@@ -1,7 +1,7 @@
 "Noyau : processus, sémaphores, Processor"
 
 Object subclass: Process [
-  | ctx priority state name seq sem main mask env sysResult onTerminated vat allocated allocBudget |
+  | ctx priority state name seq sem main mask env sysResult onTerminated vat allocated allocBudget gcWork |
   "variables propres au processus (redirection du Transcript, répertoire courant, statut…) ;
    un processus créé par newProcess hérite d'une copie de celles de son créateur"
   environment [ ^env ifNil: [env := Dictionary new] ]
@@ -16,6 +16,9 @@ Object subclass: Process [
    pour le processus actif), budget (nil = aucun ; hérité à la création, posé par l'hôte)"
   allocatedBytes [ <primitive: #processAllocatedBytes> ^0 ]
   allocBudget [ ^allocBudget ]
+  "travail du GC fait par ce processus (instructions virtuelles : collectes et travail incrémental
+   payés à ses points sûrs et dans ses allocations ; écrit par le runtime, en lecture seule)"
+  gcInstructions [ ^gcWork ifNil: [0] ]
   primAllocBudget: n [ <primitive: #processAllocBudget> ^self error: 'the allocation budget is set by the host' ]
   vat [ ^vat ]
   "pose le vat d'un processus neuf (jamais lancé) ; seulement depuis l'hôte (prim 309)"
@@ -141,14 +144,19 @@ SystemDictionary extend [
   lispMemory [ <primitive: #systemDictionaryLispMemory> ^#(0 0 0 0) ]
   "mémoire hors des objets : #lispUsed #lispFree (mémoire Lisp ; #lispFreeLists : la part des libres
    rendue par free, réutilisable mais déjà touchée), #codeInstructions
-   (code de la VM, code ajouté compris), #heapBytes #liveBytes (tas Smalltalk, Smalltalk gcStats)"
+   (code de la VM, code ajouté compris), #heapBytes #liveBytes (tas Smalltalk, Smalltalk gcStats) ;
+   #heapMaxBytes (taille maximale de l'ancien tas), #heapOccupancy (% du maximum occupé après le
+   dernier cycle), #lowSpaceLevel (alerte de mémoire basse : 0, 1 75 %, 2 90 %, 3 GC emballé, 4
+   réserve de secours entamée ; LowSpaceWatcher), #lowSpaceSpareBytes (réserve gardée),
+   #gcInstructions (travail du GC fait par l'allocation)"
   memoryReport [
     | m g d |
     m := self lispMemory.
     g := self gcStats.
     d := Dictionary new.
     d at: #lispUsed put: (m at: 1); at: #lispFree put: (m at: 2); at: #codeInstructions put: (m at: 3); at: #lispFreeLists put: (m at: 4).
-    d at: #heapBytes put: (g at: #heapBytes ifAbsent: [0]); at: #liveBytes put: (g at: #liveBytes ifAbsent: [0]).
+    #(#heapBytes #liveBytes #heapMaxBytes #heapOccupancy #lowSpaceLevel #lowSpaceSpareBytes #gcInstructions)
+      do: [:k | d at: k put: (g at: k ifAbsent: [0])].
     ^d
   ]
 ]

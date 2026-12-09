@@ -132,6 +132,15 @@ Object subclass: SystemDictionary [
   "collecte complète d'un seul bloc (prim 93)"
   gcAtOnce [ <primitive: #systemDictionaryGcAtOnce> ^self ]
   primGcStep: aCycleOrNil [ <primitive: #systemDictionaryGcStep> ^true ]
+  "repli des primitives d'allocation (basicNew, basicNew:, shallowCopy), qui ne font que du travail
+   borné du GC : si la dernière a échoué faute de place, collecte complète par tranches (préemptible)
+   et true (le repli refait l'essai ; deux fois de suite au plus) ; sinon false (autre échec, ou
+   toujours pas de place : erreur)"
+  collectAfterFailedAllocation [
+    (self primGcStep: -3) == true ifFalse: [^false].
+    self gc.
+    ^true
+  ]
   "collecte complète puis compactage de l'ancien tas (place libre d'un seul tenant)"
   compact [ <primitive: #systemDictionaryCompact> ^self ]
   primGcStats [ <primitive: #systemDictionaryGcStats> ^nil ]
@@ -143,14 +152,21 @@ Object subclass: SystemDictionary [
    dernière), octets copiés ou marqués au total, octets vivants (ou recopiés) à la dernière, taille et
    place libre du tas ; collectes mineures (nombre, durée totale, plus longue), octets promus dans
    l'ancien tas, taille de l'eden ; cycles incrémentaux de l'ancien tas finis, plus longue remarque ;
-   compactages, plus grand bloc libre d'un seul tenant"
+   compactages, plus grand bloc libre d'un seul tenant ; travail du GC fait par l'allocation
+   (instructions virtuelles, comme Process>>gcInstructions), octets des morts rendus par le dernier
+   cycle de l'ancien tas ; taille maximale de l'ancien tas (#heapBytes : sa taille actuelle, qui
+   grandit vers un objectif souple) et nombre de fois où il a grandi ; occupé de l'ancien tas après le
+   dernier cycle, en % de sa taille maximale, et niveau de l'alerte de mémoire basse (0, 1 : 75 %,
+   2 : 90 %, 3 : GC emballé, 4 : réserve de secours entamée ; LowSpaceWatcher) ; réserve de secours
+   gardée (0 : entamée, ou tas fixe)"
   gcStats [
     | a d |
     a := self primGcStats.
     d := Dictionary new.
     #(#collections #totalMicroseconds #maxMicroseconds #lastMicroseconds #copiedBytes #liveBytes #heapBytes #freeBytes
       #minorCollections #minorMicroseconds #minorMaxMicroseconds #promotedBytes #edenBytes #cycles #remarkMaxMicroseconds
-      #compactions #largestFreeBytes)
+      #compactions #largestFreeBytes #gcInstructions #lastCycleFreedBytes #heapMaxBytes #heapGrowths
+      #heapOccupancy #lowSpaceLevel #lowSpaceSpareBytes)
       doWithIndex: [:k :i | d at: k put: (a at: i)].
     ^d
   ]

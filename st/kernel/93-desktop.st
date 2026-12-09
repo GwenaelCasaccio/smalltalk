@@ -595,7 +595,14 @@ View subclass: Desktop [
     ^k
   ]
   "plein écran sur le terminal jusqu'à Ctrl-Q"
-  Desktop class >> open [ ^(self on: Screen forTerminal) run ]
+  "l'alerte de mémoire basse (LowSpaceWatcher) en notification, le temps que le bureau tourne"
+  Desktop class >> open [
+    | d h |
+    d := self on: Screen forTerminal.
+    h := LowSpaceWatcher when: [:level :pct |
+      d notify: (LowSpaceWatcher messageFor: pct level: level) severity: (level >= 2 ifTrue: [#error] ifFalse: [#warning]) ms: 10000].
+    ^[d run] ensure: [LowSpaceWatcher remove: h]
+  ]
   setScreen: aScreen [
     screen := aScreen.
     windows := OrderedCollection new.
@@ -1619,6 +1626,6 @@ Eval [ Desktop initWakeCapability ]
 
 "unité du noyau : noms libres déclarés (82-units.st, vérifié par tests/sunit/kernelunits.st)"
 "requires: ActionSet Ansi Application Array Attr BlockClosure Canvas Capability Character Delay Error I18n
-  IdentitySet Key KeyChord KeyDispatcher KeyLayer Keymap LineInput MouseEvent Object OrderedCollection
+  IdentitySet Key KeyChord KeyDispatcher KeyLayer Keymap LineInput LowSpaceWatcher MouseEvent Object OrderedCollection
   PopupMenu Process Processor Rect Screen Semaphore SharedQueue Smalltalk String Terminal TextView Transcript
   UserInterrupt Utf8 View WriteStream"

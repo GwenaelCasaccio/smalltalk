@@ -39,7 +39,7 @@ Error subclass: PromiseTimeout [ ]
 Error subclass: VatGone [ description [ ^'vat gone (link closed)' ] ]
 
 Object subclass: Vat [
-  | symbols queue process turns running errorHandler props name exports dead brokenWatchers view |
+  | symbols queue process turns running errorHandler props name exports dead brokenWatchers view gcWork |
   Local := nil.
   RemoteRefClass := nil.
   "vats dont la mémoire retenue est surveillée (maxMemory:), processus de la garde, période (ms)"
@@ -126,7 +126,8 @@ Object subclass: Vat [
       [self runTurns] on: Error do: [:e |
         running := false.
         turns := turns + 1.
-        self noteError: e]]
+        self noteError: e.
+        self checkGcQuota]]
   ]
   runTurns [
     | b |
@@ -135,7 +136,8 @@ Object subclass: Vat [
       running := true.
       b value.
       running := false.
-      turns := turns + 1]
+      turns := turns + 1.
+      self checkGcQuota]
   ]
   "--- quotas (vats légers ; posés par l'hôte, nil = sans limite) : processus créés par le code du
    vat et encore vivants, messages en attente dans sa file (une réponse attendue par un autre vat
@@ -212,6 +214,20 @@ Object subclass: Vat [
     self checkHost.
     self propertyAt: #maxMemory put: n.
     n isNil ifFalse: [Vat watchMemory: self]
+  ]
+  "travail du GC payé par les processus du vat (instructions virtuelles : collectes et travail
+   incrémental faits à leurs points sûrs et dans leurs allocations, comme Process>>gcInstructions ;
+   écrit par le runtime, en lecture seule) : le coût mémoire d'un vat qui alloue beaucoup, facturé
+   à lui et non à l'hôte ou aux autres vats"
+  gcInstructions [ ^gcWork ifNil: [0] ]
+  "au-delà de maxGcInstructions, le vat est arrêté à la fin du tour (stopReason dit pourquoi)"
+  maxGcInstructions [ ^self propertyAt: #maxGcInstructions ]
+  maxGcInstructions: n [ self checkHost. self propertyAt: #maxGcInstructions put: n ]
+  checkGcQuota [
+    | n |
+    n := self propertyAt: #maxGcInstructions.
+    (n notNil and: [self gcInstructions > n]) ifTrue: [
+      self stopForQuota: 'GC quota of the vat exceeded (' , self gcInstructions printString , ' > ' , n printString , ' instructions)']
   ]
   stopReason [ ^self propertyAt: #stopReason ]
   stopForQuota: aString [

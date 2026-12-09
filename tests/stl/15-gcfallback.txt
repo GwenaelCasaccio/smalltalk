@@ -1,0 +1,6 @@
+100000
+true
+'cannot instantiate with this size'
+'cannot instantiate with this size'
+3000000
+true

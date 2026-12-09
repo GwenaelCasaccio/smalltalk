@@ -126,8 +126,10 @@
        (if (runtime-made-class? rcv)
            0
            (begin
-             (gc-ensure! (+ 24 (* 8 (class-fixed rcv))))
-             (prim-return! argc (new-instance (arg! argc 0))))))
+             ; travail borné du GC seulement : sans place, échec (repli : collecte en Smalltalk)
+             (if (gc-ensure-bounded! (+ 24 (* 8 (class-fixed rcv))))
+                 (prim-return! argc (new-instance (arg! argc 0)))
+                 0))))
       ((= n 41)
        (let ((k (arg! argc 1)))
          (if (and (int? k) (>= (int-val k) 0) (< (int-val k) 1000000000) (not (runtime-made-class? rcv)))
@@ -137,18 +139,15 @@
                (if (and budgets-on (alloc-over? bytes))
                    ; budget d'allocation d'un vat léger dépassé : refusée, VatQuotaError signalée
                    (begin (raise quota-vector) 0)
-                   (if (new-too-big? bytes)
-                       ; ne tiendrait pas dans le tas, même après une collecte complète : la primitive
-                       ; échoue (repli : erreur ordinaire), au lieu du tas plein fatal (trap 2)
-                       0
-                       (begin
-                         (gc-ensure! bytes)
-                         ; assez de place au total, mais toujours aucun bloc d'un seul tenant dans
-                         ; l'ancien tas, même après collecte et compactage : oop-alloc ferait le tas
-                         ; plein fatal (trap 2) ; la primitive échoue (repli : erreur ordinaire)
-                         (if (and (> bytes young-max) (< (- ol-limit ol-free) bytes))
-                             0
-                             (prim-return! argc (new-sized (arg! argc 0) (int-val (arg! argc 1)))))))))
+                   (cond ((new-too-big? bytes)
+                          ; ne tiendrait pas dans le tas, même à sa taille maximale vide : la
+                          ; primitive échoue (repli : erreur ordinaire), au lieu du tas plein fatal
+                          0)
+                         ; travail borné du GC seulement : sans place (ou sans bloc d'un seul tenant
+                         ; pour un gros objet), échec ; le repli collecte en Smalltalk et refait l'essai
+                         ((= (gc-ensure-bounded! bytes) 0) 0)
+                         ((and (> bytes young-max) (< (- ol-limit ol-free) bytes)) (set! gc-alloc-failed 1) 0)
+                         (else (prim-return! argc (new-sized (arg! argc 0) (int-val (arg! argc 1))))))))
              0)))
       ((= n 50)
        (if (int? (arg! argc 1)) (begin (st-putc (int-val (arg! argc 1))) (prim-return! argc rcv)) 0))
@@ -169,14 +168,9 @@
       (+ 24 (* 8 (+ (class-fixed c) n)))))
 
 (define (new-too-big? bytes)
-  ; seulement pour un gros objet (64 Ko et plus) : une petite allocation qui ne tient pas est un vrai
-  ; tas plein, et le calcul de la place libre coûterait à chaque allocation
-  (if (or (< bytes 65536) (<= bytes (new-room bytes)))
-      0
-      (begin
-        (gc!)
-        (> bytes (new-room bytes)))))
-(define (new-room bytes) (if (> bytes young-max) (old-free-bytes) (gc-free-bytes)))
+  ; plus grand que l'ancien tas à sa taille maximale (sans collecte : la primitive n'en fait plus ;
+  ; un objet qui tiendrait après une collecte passe par l'échec de gc-ensure-bounded! et le repli)
+  (> bytes (- sth-max sth-base)))
 
 (define (def-prim! c sel nargs n)
   (method-install! c (st-symbol sel) (make-prim-method nargs n (st-symbol sel) c)))

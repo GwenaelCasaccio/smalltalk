@@ -59,6 +59,9 @@ Eval [
   {p status. d message} printNl.
   "(repris, son wait se termine sans signal : il boucle et attend de nouveau)"
   app resumeProcess.
+  "le processus repris doit tourner jusqu'à son wait : l'état lu juste après dépend de la fin de la
+   tranche (#ready ou #waiting)"
+  1 to: 100 do: [:k | p status == #waiting ifFalse: [Processor yield]].
   p status printNl.
   app interruptProcess.
   Processor yield.

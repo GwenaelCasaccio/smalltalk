@@ -97,7 +97,7 @@
         ((= kind 4) (< i 3))
         ((= kind 5) (< i 1))
         ((= kind 7) 1)
-        ((= kind 8) (= i 0))
+        ((= kind 8) (or (= i 0) (= i vat-gcwork)))
         (else (or (and (< i 8) (!= i 3)) (>= i 11)))))
 
 ; Champ nommé i (à partir de 0) de l'objet o que le runtime lit à sa place fixe sans le vérifier :
@@ -105,7 +105,7 @@
 ; objet). Les 9 cases d'une classe ou d'une métaclasse (sauf superclasse := nil : fin de la chaîne
 ; de recherche, comme Object ; `v` = valeur écrite, -1 si inconnue), `sender pc sp method receiver
 ; outer` d'un contexte, `outerContext method receiver` d'une closure (pas le sélecteur), la valeur
-; d'un caractère, et d'un processus `ctx priority state seq sem main mask vat allocated allocBudget` (pas `name`, `env`,
+; d'un caractère, et d'un processus `ctx priority state seq sem main mask vat allocated allocBudget gcWork` (pas `name`, `env`,
 ; `sysResult`, `onTerminated`, que le noyau écrit). Une CompiledMethod non gelée reste modifiable :
 ; elle est vérifiée avant de servir (et gelée, donc refusée ensuite). Un Semaphore aussi : le runtime
 ; tient un compte qui n'est pas un entier pour 0 (sem-signals).

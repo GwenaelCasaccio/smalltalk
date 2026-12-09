@@ -2018,7 +2018,11 @@ impl Vm {
             }
             fs::CODE_SIZE => Ok(self.code.len() as i64),
             // l1 = 1 : avec le travail facturé (`bill` ; le profileur)
-            fs::INSTR_COUNT => Ok((self.instructions() + if l1 == 1 { self.billed } else { 0 }) as i64),
+            fs::INSTR_COUNT => Ok(match l1 {
+                1 => self.instructions() + self.billed,
+                2 => self.timed(),
+                _ => self.instructions(),
+            } as i64),
             fs::CLOCK_HIDE => {
                 let n = self.instructions();
                 match (l1, self.hide_from) {

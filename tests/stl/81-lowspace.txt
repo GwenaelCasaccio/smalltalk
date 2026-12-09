@@ -1,0 +1,12 @@
+0
+true
+true
+OrderedCollection (1->true )
+1
+1
+'Mémoire basse'
+2->true
+0
+true
+3
+false

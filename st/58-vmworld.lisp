@@ -55,8 +55,37 @@
 ; l'enfant : seul le processus actif reste, et devient le principal
 ; vrai dans une VM enfant (copiée ou démarrée depuis des fichiers) : miroir brut permis (23-structure)
 (define vmw-child 0)
+; l'ancien tas de l'enfant ramené à la taille de départ de l'hôte (gc-heap-initial, celle d'avant le
+; tas extensible), ou à deux fois son occupé et deux nurseries (objectif à la Go, plus serré que
+; celui de l'hôte : le noyau seul prend déjà les deux tiers de 16 Mo) : seulement si sa zone
+; d'allocation (non copiée) est à la fin et qu'aucun balayage n'est déjà passé au-delà de son début ;
+; sinon il garde la taille héritée. Un tas trois fois plus grand rendait la récursion sans fin d'un
+; conteneur trois fois plus profonde, et sa mort (tas plein) neuf fois plus lente : chaque collecte
+; mineure reparcourt les contextes anciens (88-vathostile au-delà de son délai)
+(define (vmw-child-shrink!)
+  (if (> gc-heap-initial 0)
+      (let ((ne (max (max (+ sth-base gc-heap-initial)
+                          (+ sth-base (+ (* 2 (- (- ol-free sth-base) fl-total)) (* 2 (- nur-hi nur-lo)))))
+                     (+ ol-free (* 2 (- nur-hi nur-lo))))))
+        (set! ne (+ sth-base (* 65536 (/ (+ (- ne sth-base) 65535) 65536))))
+        (if (and (= ol-limit sth-end) (< ne sth-end) (<= ol-free ne) (or (!= gc-phase 2) (<= sw-pos ol-free)))
+            (begin
+              (set! sth-end ne)
+              (set! ol-limit ne)
+              (gc-reserve-setup!)
+              (set! gc-trigger (if gc-eager sth-end (max (+ gc-want (* 2 (- nur-hi nur-lo))) (/ (old-free-bytes) 2)))))))))
 (define (vmw-child-reset!)
   (set! vmw-child 1)
+  ; un conteneur cloné ne grandit pas (la place réservée au-delà n'a pas été copiée) ; il repart de
+  ; la taille de départ de l'hôte, pas de celle que l'hôte a atteinte (étape 7 du plan mémoire)
+  (vmw-child-shrink!)
+  (set! sth-max sth-end)
+  ; l'alerte de mémoire basse n'est pas celle de l'hôte (LowSpaceWatcher resetAfterCopy)
+  (set! low-space-sem 0)
+  ; ni réserve de secours : le clone ne grandit pas
+  (set! low-space-spare-on 0)
+  ; un emballement y est mortel (low-space-notify!)
+  (set! gc-runaway-fatal 1)
   (if st-procs
       (let ((i 0))
         (while (< i (oop-size st-procs))
@@ -83,6 +112,7 @@
     (sb-putc! b 32) (sb-int! b om-free) (sb-putc! b 32) (sb-int! b om-limit)
     (if (< ol-free ol-limit)
         (begin (sb-putc! b 32) (sb-int! b ol-free) (sb-putc! b 32) (sb-int! b ol-limit)))
+    (heap-reserved-skip! b)
     (let ((r (sys vmw-op-spawn (sb-str b) (sb-len b) 0 0)))
       (sb-free! b)
       (if (= r 0) (vmw-child-reset!))

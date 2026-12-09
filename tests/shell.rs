@@ -7,7 +7,7 @@ use vm::term::*;
 /// Runtime et image du noyau partagés par tous les tests du binaire (tests/common) ; 64 Mo de
 /// mémoire Lisp.
 fn image() -> &'static common::StImage {
-    common::st_image(1 << 24, || None)
+    common::st_image(1 << 25, || None)
 }
 
 /// VM du REPL, repartie de l'image du noyau.
