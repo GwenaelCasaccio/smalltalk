@@ -827,13 +827,11 @@ Eval [ Smalltalk onSignal: 7 do: [Vat allocQuotaExceeded] ]
  plus ensuite. VatView standard partage un jeu de classes de base sans autorité (ni Smalltalk, ni
  Transcript, ni fichiers). Limite (étapes suivantes) : les messages ne sont pas encore restreints — une
  classe partagée donne encore sa réflexion (table de symboles par vat : étape 4b)."
-Object subclass: VatView [
-  | entries bindings vat selectors selectorSet sharedSelectors |
+BindingTable subclass: VatView [
+  | vat selectors selectorSet sharedSelectors |
   "modèle de la vue standard, construit une fois (VatView resetStandard après un changement de
    standardNames ou de standardSelectors)"
   Standard := nil.
-  VatView class >> new [ ^self basicNew initView ]
-  initView [ entries := OrderedCollection new ]
   VatView class >> standard [
     Standard isNil ifTrue: [Standard := self new shareAll: self standardNames; allowAll: self standardSelectors; yourself].
     ^Standard copyOpen
@@ -899,54 +897,31 @@ Object subclass: VatView [
   allowedSelectors [ ^selectors isNil ifTrue: [#()] ifFalse: [selectors asArray] ]
   "symboles globaux importés au link : la base, puis ceux permis"
   importedSymbols [ ^self class baseSelectors , self allowedSelectors ]
-  share: aSymbol [ ^self note: #share name: aSymbol value: nil ]
-  shareAll: names [ names do: [:n | self share: n] ]
-  define: aSymbol [ ^self note: #private name: aSymbol value: nil ]
-  at: aSymbol put: aValue [ self note: #value name: aSymbol value: (Association key: aValue value: Vat current). ^aValue ]
-  far: anObject as: aSymbol [ ^self note: #far name: aSymbol value: (Association key: anObject value: Vat current) ]
-  hide: aSymbol [
-    | n |
-    self checkOpen.
-    n := self nameOf: aSymbol.
-    entries := entries reject: [:e | (e at: 2) == n]
-  ]
-  note: mode name: aSymbol value: v [
-    | n |
-    self checkOpen.
-    aSymbol isSymbol ifFalse: [^VatError signal: 'a view name must be a Symbol'].
-    n := self nameOf: aSymbol.
-    (entries anySatisfy: [:e | (e at: 2) == n]) ifTrue: [self hide: n].
-    entries add: {mode. n. v}
-  ]
-  "un nom de la vue est un nom, pas un sélecteur : le symbole global de ce texte (écrit par le code
-   d'un vat, #Nom y est un symbole privé). Les sélecteurs (allow:) ne sont pas ramenés : un vat
-   n'importe pour un enfant que ce qu'il a lui-même."
-  nameOf: aSymbol [ ^Symbol globalNamed: aSymbol ]
-  checkOpen [ bindings isNil ifFalse: [^VatError signal: 'the view is already linked'] ]
-  names [ ^entries collect: [:e | e at: 2] ]
-  includes: aSymbol [ | n | n := self nameOf: aSymbol. ^entries anySatisfy: [:e | (e at: 2) == n] ]
+  "manifeste : share: define: at:put: far:as: wrap:as:allowing: hide: (BindingTable) ; les valeurs
+   viennent du vat qui remplit la vue. Un nom de la vue est un nom, pas un sélecteur : le symbole
+   global de ce texte (écrit par le code d'un vat, #Nom y est un symbole privé). Les sélecteurs
+   (allow:) ne sont pas ramenés : un vat n'importe pour un enfant que ce qu'il a lui-même."
+  owner [ ^Vat current ]
+  refuse: aString [ ^VatError signal: aString ]
   modeOf: aSymbol [
-    | n |
-    n := self nameOf: aSymbol.
-    entries do: [:e | (e at: 2) == n ifTrue: [^(e at: 1) == #value ifTrue: [#private] ifFalse: [e at: 1]]].
+    | m n |
+    m := super modeOf: aSymbol.
+    m == #absent ifFalse: [^m].
     "classe d'un module instancié dans le vat (88-vatmodule.st)"
+    n := self nameOf: aSymbol.
     (bindings notNil and: [bindings anySatisfy: [:a | a key == n]]) ifTrue: [^#module].
     ^#absent
   ]
-  isLinked [ ^bindings notNil ]
   vat [ ^vat ]
   "--- link : la table de liaison (Array d'Associations) pour aVat ; un nom partagé qui n'est pas une
    globale est une erreur de link"
   linkFor: aVat [
-    | out |
-    self checkOpen.
-    out := entries collect: [:e | self bindingOf: e for: aVat].
-    vat := aVat.
-    bindings := out asArray
+    self linkWith: [:b | self bindingOf: b for: aVat].
+    vat := aVat
   ]
   bindingOf: e for: aVat [
     | mode n v a p |
-    mode := e at: 1. n := e at: 2. v := e at: 3.
+    mode := e mode. n := e name. v := e value.
     mode == #share ifTrue: [
       "lié par le code d'un vat (vat enfant) : seulement à un nom de la vue de ce vat"
       p := Processor activeProcess vat.
@@ -956,6 +931,8 @@ Object subclass: VatView [
       ^a].
     mode == #private ifTrue: [^Association key: n value: nil].
     mode == #value ifTrue: [^Association key: n value: (Vat wrap: v key from: v value to: aVat)].
+    "#wrapped : le mandataire du bord, passé par la frontière (une référence vers lui)"
+    mode == #wrapped ifTrue: [^Association key: n value: (Vat wrap: v key proxy from: v value to: aVat)].
     "#far : toujours une référence vers l'objet de celui qui la donne (une référence déjà en main
      passe telle quelle, ou redevient l'objet chez son propriétaire)"
     (LightRef isLightRef: v key) ifTrue: [^Association key: n value: (Vat wrap: v key from: v value to: aVat)].
@@ -980,16 +957,10 @@ Object subclass: VatView [
     v allowAll: vat symbols imports.
     ^v
   ]
-  bindings [ bindings isNil ifTrue: [^VatError signal: 'the view is not linked']. ^bindings ]
-  printOn: aStream [
-    aStream nextPutAll: 'a VatView ('; print: entries size; nextPutAll: ' noms'.
-    bindings isNil ifFalse: [aStream nextPutAll: ', liée'].
-    aStream nextPut: $)
-  ]
 ]
 
 "unité du noyau : noms libres déclarés (82-units.st, vérifié par tests/sunit/kernelunits.st)"
-"requires: Array Association Behavior BoxedFloat64 ByteArray Character Compiler Delay Dictionary Error
-  Exception False Fraction IdentityDictionary IdentitySet LargeNegativeInteger LargePositiveInteger LinkError
-  NonBooleanReceiver Object OrderedCollection Process Processor Semaphore SharedQueue SmallFloat64
+"requires: Array Association Behavior BindingTable BoxedFloat64 ByteArray Character Compiler Delay Dictionary
+  Error Exception False Fraction IdentityDictionary IdentitySet LargeNegativeInteger LargePositiveInteger
+  LinkError NonBooleanReceiver Object OrderedCollection Process Processor Semaphore SharedQueue SmallFloat64
   SmallInteger Smalltalk StCompiler String Symbol Transcript True UndefinedObject VatSymbols WriteStream"

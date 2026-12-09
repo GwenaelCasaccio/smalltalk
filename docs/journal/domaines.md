@@ -218,3 +218,16 @@ Guide : ébauche de [`docs/domaines.md`](../domaines.md).
 - **`ModuleLinker`** devient `UnitLinker subclass:` qui ne redéfinit que les points d'accroche (table de symboles et vue du vat, classes privées, valeurs initiales dans un tour) ; `ModuleInstance` devient `UnitInstance subclass:` (`module` et `vat` = `unit` et `domain`). Rien ne change pour les vats : `88-vatmodule`, `88-vatreload`, `88-vatpublish`, `88-vatextensions` inchangés.
 - **Tests.** `tests/stl/82-unit.st` : description, à blanc sans effet, requis manquants énumérés, erreur de syntaxe et `Eval` refusés, lien, double lien refusé, rechargement (variable ajoutée et instance migrée, méthode retirée, extension changée), rechargement qui échoue sans effet, retrait. Suite entière ; tests touchés sous `STL_COMPILER=smalltalk` et `ST_GC_VERIFY=1 ST_GC_YOUNG=65536`.
 
+## Étape 2b : liaisons (faite le 2026-12-09)
+
+- **`Binding`** (`82-domainlocal.st`) : nom, mode (`#share #private #value #far #wrapped`), valeur ; `kind` rend le genre : une globale partagée selon `BindingInventory` (`#constant`, `#service`, `#state`), une case propre `#state`, un objet donné `#constant` s'il est immuable, `#service` sinon (il donne ce qu'il sait faire), une référence ou un bord `#service`.
+- **`BindingTable`** : le manifeste d'un domaine, hors de tout vat.
+  - Remplissage : `share:`, `define:`, `at:put:`, `far:as:`, **`wrap:as:allowing:`** et `wrap:as:allowing:transitive:` (mode nouveau : le mandataire d'un `Edge`, révocable par `revokeEdges`), `hide:`.
+  - Lecture : `names`, `entries`, `modeOf:`, **`kindOf:`**, **`services`** (les noms qui donnent de l'autorité : ce qu'un code lié ici peut atteindre).
+  - Lien une seule fois : `linkWith: [:binding | …]` (une Association par nom) ; `link` dans l'hôte (globale partagée absente : `LinkError`).
+- **`VatView`** devient `BindingTable subclass:` : elle garde les sélecteurs importés, la frontière du vat (`bindingOf:for:`, vues emboîtées) et le mode `#module` ; ses erreurs restent des `VatError`. `#wrapped` passe la frontière comme une référence légère vers le mandataire.
+- **Pas fait ici, et pourquoi.**
+  - *Variables de classe d'une classe partagée, une case par domaine* : rendre chaque variable de classe propre à un domaine demande une indirection à l'exécution (le code de l'hôte est partagé), contraire à la règle « rien à l'exécution ». Le mécanisme reste celui du plan « explicite » : `DomainLocal`, `sharedVariables` déclarés, cliquet des variables non déclarées (`tests/sunit/inventory.st`).
+  - *`Smalltalk` comme vue du domaine courant* : le code d'un vat ne nomme pas `Smalltalk` (absent de la vue standard) et l'hôte garde son comportement ; rien à changer tant qu'il n'y a pas de domaine `module` (étape 6).
+- **Tests.** `tests/stl/82-bindings.st` : modes et genres, services, nom non symbole refusé, lien dans l'hôte (même Association pour une globale partagée, case propre, valeur, bord atténué), table figée, globale absente ; liaison `#wrapped` dans la vue d'un vat léger (sélecteur permis, refusé, révocation). Suite entière ; tests touchés sous `STL_COMPILER=smalltalk` et `ST_GC_VERIFY=1 ST_GC_YOUNG=65536`.
+

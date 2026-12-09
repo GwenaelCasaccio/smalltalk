@@ -105,4 +105,18 @@ pour un objet qui rappelle du code de l'extérieur, prendre une membrane.
 
 *Déjà là* : l'inventaire par genre (`BindingInventory`), la vue d'un vat (`VatView`), le refus
 d'un nom inconnu hors d'un domaine interactif.
-*À venir (étape 2b)* : `Binding`, `BindingTable`.
+Une table de liaisons est le manifeste d'un domaine, liée une fois :
+
+```smalltalk
+t := BindingTable new.
+t share: #OrderedCollection.               "la globale de l'hôte (même Association)"
+t define: #Compteur.                       "une case propre, nil au départ"
+t at: #Limite put: 10.                     "un objet donné"
+e := t wrap: dir as: #Docs allowing: #(#read: #names).   "le mandataire d'un bord (révocable)"
+t modeOf: #Docs.  t kindOf: #Docs.         "#wrapped  #service"
+t services.                                "les noms qui donnent de l'autorité"
+t link.  t bindings.                       "une Association par nom ; ensuite la table ne change plus"
+```
+
+La vue d'un vat léger (`VatView`) est une table de liaisons, avec en plus les sélecteurs importés
+et la frontière du vat : `v wrap: obj as: #Docs allowing: …` donne au vat un objet atténué.
