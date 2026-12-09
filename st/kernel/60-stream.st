@@ -164,7 +164,8 @@ Object subclass: SystemDictionary [
    gardée (0 : entamée, ou tas fixe) ; plus longues pauses, en instructions virtuelles (déterministes
    dans les harnais) : chemin lent de l'allocation (ce que voit le processus qui alloue), collecte
    mineure, remarque (fin du marquage), pas du cycle, collecte complète, compactage, tranche de
-   Smalltalk gc ; plus grand ensemble mémorisé parcouru par une collecte mineure (entrées)"
+   Smalltalk gc ; plus grand ensemble mémorisé parcouru par une collecte mineure (entrées) ; octets
+   des gros objets morts jeunes rendus par les collectes mineures"
   gcStats [
     | a d |
     a := self primGcStats.
@@ -174,7 +175,7 @@ Object subclass: SystemDictionary [
       #compactions #largestFreeBytes #gcInstructions #lastCycleFreedBytes #heapMaxBytes #heapGrowths
       #heapOccupancy #lowSpaceLevel #lowSpaceSpareBytes
       #maxPauseInstructions #minorMaxInstructions #remarkMaxInstructions #stepMaxInstructions
-      #fullMaxInstructions #compactMaxInstructions #sliceMaxInstructions #rememberedMax)
+      #fullMaxInstructions #compactMaxInstructions #sliceMaxInstructions #rememberedMax #youngBigFreedBytes)
       doWithIndex: [:k :i | d at: k put: (a at: i)].
     ^d
   ]

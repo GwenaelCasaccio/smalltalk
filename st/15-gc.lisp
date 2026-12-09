@@ -320,6 +320,81 @@
   (mem-fill! ct-base (>> ct-len 3) 0))
 (define (young? v) (and (>= v nur-lo) (< v nur-hi) (ptr? v)))
 (define (gc-ctx? o) (= (load o) cls-context))
+;  Étape 8.2 : gros objets jeunes. Un gros objet (plus de young-max octets) va directement dans
+; l'ancien tas ; mort jeune, seul un cycle entier le rendait (bench/realtime/gcpauses.st, big : 19
+; cycles pour 11 mineures). Alloué hors d'un cycle (gc-phase 0), il est « jeune » jusqu'à la
+; collecte mineure suivante : bit meta-escaped (128, sinon seulement pour les contextes et les
+; méthodes), dans by-vec. La barrière mémorise un ancien qui le désigne (wb!, wb-at!) ; la collecte
+; mineure le garde s'il est atteint (mn-fwd : racines, nursery, objets mémorisés, autres gros objets
+; gardés ; un objet mémorisé qui le désigne le reste jusque-là), sans le déplacer, et rend la place
+; des autres (by-sweep!). Un gros objet qui ne trouve pas de bloc fait d'abord une collecte mineure
+; s'il y en a (gc-big-room!), avant un pas du cycle et la croissance du tas (des mineures forcées par
+; ce qu'ils allouent faisaient passer le programme pour emballé : 81-lowspace). Un cycle qui commence,
+; un become, un compactage les rendent ordinaires d'abord (by-settle!)
+(define by-vec 0)
+(define by-n 0)
+(define by-bytes 0)
+(define by-freed 0)
+; octets de gros objets jeunes qu'il faut avant qu'un gros objet sans bloc fasse une collecte
+; mineure (gc-big-room!) : la taille de l'eden, doublée tant que la mineure d'avant n'en a pas rendu
+; la moitié (gros objets vivants : des mineures pour rien ralentissaient un conteneur qui se remplit,
+; 99-worldtool), jusqu'au quart de l'ancien tas
+(define by-threshold 0)
+(define (by? v)
+  (and (ptr? v) (>= v sth-base) (< v sth-end) (& (load (+ v 16)) meta-escaped)
+       (!= (load v) cls-context) (!= (load v) cls-method)))
+(define (by-new! o total)
+  (if (and (= gc-phase 0) (!= (load o) cls-context) (!= (load o) cls-method))
+      (begin
+        (if (= by-vec 0) (set! by-vec (vec-new)))
+        (store (+ o 16) (| (load (+ o 16)) meta-escaped))
+        (vec-push! by-vec o)
+        (set! by-n (+ by-n 1))
+        (set! by-bytes (+ by-bytes total)))))
+; gardé par la collecte mineure : ancien ordinaire, parcouru comme un promu
+(define by-kept 0)
+(define (by-keep! v)
+  (store (+ v 16) (& (load (+ v 16)) (^ -1 meta-escaped)))
+  (if (= by-kept 0) (set! by-kept (vec-new)))
+  (vec-push! by-kept v))
+; gardés parcourus (collecte mineure) : un gros objet à pointeurs seulement dans ses cartes marquées
+; (rempli de nil, il n'a reçu de jeunes que par la barrière, qui marque la carte) ; mémorisé s'il
+; désigne encore un jeune
+(define (by-scan-kept!)
+  (while (> (vec-len by-kept) 0)
+    (let ((p (vec-pop! by-kept)))
+      (if (ct-big? p) (mn-scan-cards! p) (mn-scan! p))
+      (if mn-young (remember! p)))))
+; tous rendus ordinaires (sans rien libérer)
+(define (by-settle!)
+  (if by-n
+      (let ((i 0) (n (vec-len by-vec)))
+        (while (< i n)
+          (let ((v (vec-get by-vec i)))
+            (if (by? v) (store (+ v 16) (& (load (+ v 16)) (^ -1 meta-escaped)))))
+          (set! i (+ i 1)))
+        (by-reset!))))
+(define (by-reset!)
+  (set-vec-len! by-vec 0)
+  (set! by-n 0)
+  (set! by-bytes 0))
+; fin de la collecte mineure : ceux qui n'ont pas été atteints sont rendus (cellules faibles vidées,
+; ensemble mémorisé déjà nettoyé)
+(define (by-sweep!)
+  (if by-n
+      (let ((i 0) (n (vec-len by-vec)) (f0 by-freed) (total by-bytes))
+        (while (< i n)
+          (let ((v (vec-get by-vec i)))
+            (if (by? v)
+                (let ((size (* 8 (+ 3 (data-words (oop-fmt v) (oop-size v))))))
+                  (forget! v)
+                  (set! by-freed (+ by-freed size))
+                  (fl-free! v size))))
+          (set! i (+ i 1)))
+        (set! by-threshold (if (< (* 2 (- by-freed f0)) total)
+                               (min (/ (- sth-end sth-base) 4) (* 2 (max by-threshold (- eden-end eden-base))))
+                               (- eden-end eden-base)))
+        (by-reset!))))
 ; Étape 8.3 : un contexte ancien n'est plus mémorisé pour toujours (une pile profonde promue était
 ; reparcourue par chaque collecte mineure : ×13 pour une récursion de 20 000 appels). Il est écrit
 ; sans barrière seulement quand il est le contexte actif, et par STORE_OUTER (variable d'un bloc
@@ -519,7 +594,7 @@
       (mn-copy v)
       (if (and mn-fix (ptr? v) (>= v sth-base) (< v sth-end) (& (load (+ v 16)) meta-replaced))
           (mn-fwd (load v))
-          v)))
+          (begin (if by-n (if (by? v) (by-keep! v))) v))))
 
 (define (mn-copy o)
   (let ((meta (load (+ o 16))))
@@ -648,7 +723,7 @@
     (if (= (oop-fmt o) fmt-ptr)
         (let ((i 0) (n (oop-size o)))
           (while (and (not r) (< i n))
-            (if (young? (oop-at o i)) (set! r 1))
+            (if (or (young? (oop-at o i)) (and by-n (by? (oop-at o i)))) (set! r 1))
             (set! i (+ i 1)))))
     r))
 
@@ -720,13 +795,17 @@
         (let ((i 0))
           (while (< i n0)
             (let ((e (rs-at i)))
-              (if (ct-big? e) (mn-scan-cards! e) (mn-scan! e))
-              (if (not (or mn-young (gc-ctx-keep? e)))
-                  (begin (forget! e) (store (+ rs-data (* 8 i)) 0))))
+              (if (not (and by-n (by? e)))
+                  (begin
+                    (if (ct-big? e) (mn-scan-cards! e) (mn-scan! e))
+                    (if (not (or mn-young (gc-ctx-keep? e)))
+                        (begin (forget! e) (store (+ rs-data (* 8 i)) 0))))))
             (set! i (+ i 1)))))
     ; survivants recopiés (Cheney) et promus, jusqu'à ce que tout soit parcouru
+    (if (= by-kept 0) (set! by-kept (vec-new)))
     (let ((scan mn-to))
-      (while (or (< scan mn-to-free) (> (vec-len mn-promoted) 0))
+      (while (or (< scan mn-to-free) (> (vec-len mn-promoted) 0) (> (vec-len by-kept) 0))
+        (by-scan-kept!)
         (while (< scan mn-to-free)
           (mn-scan! scan)
           (set! scan (heap-next scan)))
@@ -735,14 +814,15 @@
             (mn-scan! p)
             (if (gc-ctx? p) (ctx-old-add! p))
             (if (or mn-young (gc-ctx-keep? p)) (remember! p))))))
-    ; entrées oubliées retirées
+    ; entrées oubliées retirées (et les gros objets jeunes qui n'ont pas été gardés : rendus plus loin)
     (let ((i 0) (j 0) (n rs-len))
       (while (< i n)
         (let ((e (rs-at i)))
-          (if e (begin (store (+ rs-data (* 8 j)) e) (set! j (+ j 1)))))
+          (if (and e (not (and by-n (by? e)))) (begin (store (+ rs-data (* 8 j)) e) (set! j (+ j 1)))))
         (set! i (+ i 1)))
       (set! rs-len j)))
   (weak-minor!)
+  (by-sweep!)
   (set! surv-from mn-to)
   (set! surv-free mn-to-free)
   ; octets alloués dans l'eden depuis la collecte précédente (profileur : alloc-total)
@@ -844,6 +924,7 @@
 
 ;  --- cycle incrémental de l'ancien tas
 (define (gc-start-cycle!)
+  (by-settle!)
   (gc-pace-start!)
   (if (= gc-stack 0) (set! gc-stack (vec-new)))
   (set-vec-len! gc-stack 0)
@@ -969,14 +1050,19 @@
 (define runaway-w0 0)
 (define runaway-a0 0)
 (define runaway-count 0)
+(define runaway-b0 0)
 (define (runaway-check! size)
-  (let ((now (instr-count)) (w (+ gc-work-total gc-fallback-work)) (a (alloc-total)))
+  (let ((now (instr-count)) (w (+ gc-work-total gc-fallback-work)) (a (alloc-total))
+        ; rendu : par le cycle, et par les collectes mineures depuis la fenêtre d'avant (gros objets
+        ; morts jeunes, étape 8.2)
+        (freed (+ gc-freed-last (- by-freed runaway-b0))))
+    (set! runaway-b0 by-freed)
     (let ((di (- now runaway-t0)) (dw (- w runaway-w0)) (da (- a runaway-a0)))
       ; au maximum (plus de croissance ordinaire, jusqu'à la réserve de secours, étape 6) et moins de
       ; 10 % rendus, sinon plus d'emballement ; moins de 1 % alloué depuis la fenêtre d'avant : ni
       ; pour ni contre, elle continue jusqu'au cycle suivant (Smalltalk gc finit le cycle en cours
       ; puis en fait un neuf : un sur deux sans allocation)
-      (cond ((or (< sth-end (- sth-max (low-space-spare))) (>= (* 10 gc-freed-last) size))
+      (cond ((or (< sth-end (- sth-max (low-space-spare))) (>= (* 10 freed) size))
              (set! runaway-count 0))
             ((>= (* 100 da) size)
              (set! runaway-t0 now)
@@ -1152,7 +1238,8 @@
                          (if (not (or (and (>= x eden-base) (< x eden-end)) (and (>= x surv-from) (< x mn-from-end))))
                              (set! done 1)))
                         (else (set! x 0) (set! done 1)))))
-                  (if (= x 0) (weak-dead! i) (vec-set! weak-cells i x)))))
+                  (if (= x 0) (weak-dead! i) (vec-set! weak-cells i x)))
+                (if (and by-n (by? v)) (weak-dead! i))))
           (set! i (+ i 1))))))
 ; marquage de l'ancien tas fini : un ancien non marqué est mort (un remplacé : son remplaçant) ; les
 ; jeunes (survivants) sont vivants
@@ -1208,6 +1295,7 @@
             (if (ptr? v) (aset! o (+ i 3) (cg-new v))))
           (set! i (+ i 1))))))
 (define (gc-compact-inner! tenure)
+  (by-settle!)
   (set! gc-pt-compact (instr-count))
   (set! gc-t0 (clock))
   (gc-finish-cycle!)
@@ -1554,6 +1642,11 @@
 ; gros objet sans bloc : un pas du cycle (ou son départ), puis l'ancien tas grandit de sa taille ;
 ; 1 si le bloc est trouvé
 (define (gc-big-room! bytes)
+  ; gros objets morts jeunes rendus d'abord (étape 8.2) : une collecte mineure, bornée
+  ; (seulement si tout le contenu de la nursery, promu au pire, a sa place sans faire grandir le tas)
+  (if (and by-n (= gc-phase 0) (>= by-bytes (max by-threshold (- eden-end eden-base)))
+           (>= (old-free-bytes) (+ (- om-free eden-base) (- surv-free surv-from))))
+      (begin (gc-minor!) (if (or (>= (- ol-limit ol-free) bytes) (old-refill! bytes)) (return 1))))
   (if (= gc-phase 0) (gc-start-cycle!) (gc-incremental-work!))
   (if (or (>= (- ol-limit ol-free) bytes) (old-refill! bytes)) 1
       (if (and (heap-grow! bytes) (old-refill! bytes)) 1 0)))

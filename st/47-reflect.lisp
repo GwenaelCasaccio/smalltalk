@@ -266,6 +266,8 @@
 (define (hash-copyable? o)
   (not (or (= o st-nil) (= o st-true) (= o st-false) (class-obj? o) (frozen? o))))
 (define (become-forward! olds news)
+  ; gros objets jeunes rendus ordinaires (15-gc, by-settle!)
+  (by-settle!)
   (let ((i 0) (all-young 1) (lazy (fwd-lazy-ok? olds news)))
     (while (< i (oop-size olds))
       (if (not (& (load (+ (oop-at olds i) 16)) meta-replaced))
@@ -351,6 +353,8 @@
 ; bit meta-escaped, qui ne sert qu'aux contextes, exclus ici) ; rend le nombre de paires de formes
 ; différentes, -1 si refusé
 (define (become-check as bs)
+  ; marque provisoire meta-escaped ci-dessous : gros objets jeunes rendus ordinaires d'abord (15-gc)
+  (by-settle!)
   (set! bec-proc (find-class "Process"))
   (set! bec-sem (find-class "Semaphore"))
   (let ((i 0) (n (oop-size as)) (k 0) (ok 1))

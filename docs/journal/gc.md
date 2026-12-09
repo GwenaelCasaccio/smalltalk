@@ -205,4 +205,22 @@ Journal des travaux (historique, détails, mesures), tiré de l'ancien `AGENTS.m
     - **Contrôles.** `gc-verify-remembered!` et `heap-verify` exigent maintenant : tout ancien qui désigne un jeune est mémorisé, contextes compris, ainsi que le contexte actif.
     - **Mesure** (`gcpauses.st`, deep) : travail total du GC 1 053 M → 212 M instructions (÷ 5), ensemble mémorisé 20 200 → 7 322 entrées au plus. La plus longue mineure (20 M) est la promotion unique de la pile, qui reste ; small : ensemble mémorisé 202 → 8.
     - **Test.** `tests/stl/15-gcoldctx.st` : récursion de 3 000 appels promue par les collectes, objets neufs rangés dans des contextes anciens au retour et dans une variable englobante par un bloc appelé au fond ; rien n'est perdu (sous `ST_GC_VERIFY`, `ST_GC_STEP`, `ST_JIT_THRESHOLD=1`, compilateur Smalltalk).
+  - **Étape 8.2, gros objets rendus par la collecte mineure.** Un gros objet (plus de `young-max` octets) va directement dans l'ancien tas, et mort jeune, seul un cycle entier le rendait.
+    - **Le mécanisme.**
+      - Alloué hors d'un cycle (`gc-phase` 0), un gros objet est « jeune » jusqu'à la mineure suivante : bit `meta-escaped` (sinon réservé aux contextes et aux méthodes, exclus) et vecteur `by-vec`.
+      - La barrière (`wb!`, `wb-at!`) mémorise un ancien qui le désigne : un second test, seulement quand il y en a (`by-n`).
+      - La mineure le garde s'il est atteint (`mn-fwd` : racines, nursery, objets mémorisés, autres gros objets gardés), sans le déplacer : il devient un ancien ordinaire, parcouru comme un promu. Elle rend la place des autres (`by-sweep!`, après les cellules faibles, qui sont vidées).
+      - Un gros objet jeune mémorisé n'est parcouru que s'il est gardé, et ses entrées de l'ensemble mémorisé sont retirées s'il meurt.
+      - Un gros objet qui ne trouve pas de bloc fait d'abord une mineure s'il y a des gros objets jeunes et que tout le contenu de la nursery, promu au pire, a sa place sans faire grandir le tas (`gc-big-room!`) ; ensuite seulement un pas du cycle et la croissance. Des mineures forcées dès qu'ils avaient pris un eden faisaient passer `81-lowspace` pour un emballement (le GC dominait, des chaînes vivantes de 400 Ko) ; `gc-promote-room!` comme condition faisait grandir le tas avant même la mineure (236 Mo).
+      - Un gros objet gardé est parcouru seulement dans ses cartes marquées (il n'a reçu de jeunes que par la barrière).
+      - Recul : il faut au moins la taille de l'eden en gros objets jeunes avant cette mineure, seuil doublé tant que la précédente n'en a pas rendu la moitié (jusqu'au quart du tas) ; des mineures pour rien ralentissaient un conteneur qui se remplit de gros objets vivants.
+      - L'emballement compte aussi ce que rendent les mineures (`runaway-check!`, `by-freed`).
+      - Un cycle qui commence, un become (qui utilise ce bit comme marque provisoire), un compactage les rendent d'abord ordinaires (`by-settle!`).
+    - **Pas de région à part (8.1).** Les gros objets ne bougent déjà pas dans l'ancien tas (hors compactage), et rendus par la mineure, ils ne s'y accumulent plus jusqu'au cycle suivant. La région sans déplacement reste à faire si le morcellement se montre dans les mesures.
+    - **Mesure** (`gcpauses.st`, big : 3 000 tableaux de 400 Ko morts aussitôt) : travail total du GC 1 670 M → 232 M instructions, 19 cycles → 1, tas 80 → 64 Mo, 0,78 → 0,17 s. La plus longue pause (74 M) reste celle de l'unique cycle, déjà en cours au départ : un gros objet alloué pendant un cycle est un ancien ordinaire. Les autres scénarios sont inchangés.
+    - **Statistique.** `#youngBigFreedBytes` dans `Smalltalk gcStats`.
+    - **Tests ajustés.**
+      - `81-lowspacerunaway` : ses déchets mouraient jeunes et étaient rendus à peu de frais par la mineure, ce qui n'est plus un emballement ; chacun survit maintenant à sa mineure (anneau de 3 cases dans un tableau ancien).
+      - `99-worldtool` : le conteneur qu'on remplit jusqu'à sa mort frôlait la limite de 30 s virtuelles de la session sous `ST_GC_STEP` ; ce seul `run:` a 300 s.
+    - **Test.** `tests/stl/15-gcbigyoung.st` : un gros objet jeune survit quand il est désigné par un ancien, par un autre gros objet gardé, par une variable d'un contexte appelant, par une variable englobante écrite par un bloc, ou copié en bloc dans un ancien ; les morts sont rendus ; become et become: sur des gros objets jeunes ; cellule faible vidée. Passé sous toutes les variantes.
 

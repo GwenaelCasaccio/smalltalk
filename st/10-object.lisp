@@ -130,9 +130,11 @@
 ; wb! : mot de classe (ou petit objet) ; wb-at! : case p de o (gros objets : sa carte est marquée)
 (define (wb! o v)
   (if (>= v nur-lo) (if (< v nur-hi) (if (< o sth-end) (if (>= o sth-base) (rs-add! o)))))
+  (if by-n (if (by? v) (if (< o sth-end) (if (>= o sth-base) (rs-add! o)))))
   (if gc-marking (gc-shade! v)))
 (define (wb-at! o p v)
   (if (>= v nur-lo) (if (< v nur-hi) (if (< o sth-end) (if (>= o sth-base) (remember-at! o p)))))
+  (if by-n (if (by? v) (if (< o sth-end) (if (>= o sth-base) (remember-at! o p)))))
   (if gc-marking (gc-shade-at! o p v)))
 (define (oop-at-put! o i v) (let ((p (+ o 24 (* 8 i)))) (store p v) (wb-at! o p v)))
 ; écriture sans barrière : seulement dans un contexte (un contexte ancien reste mémorisé), dans un
@@ -201,7 +203,8 @@
       (if (< o nur-lo)
           (begin
             (if (or (not (ct-big? o)) (young? class) (young? st-nil)) (remember! o))
-            (gc-color-new! o)))
+            (gc-color-new! o)
+            (if (> total young-max) (by-new! o total))))
       o)))
 
 ; remplit les mots de [p, end) avec v (chemin chaud de toute allocation)

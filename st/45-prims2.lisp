@@ -258,9 +258,11 @@
        ; cycles-incrémentaux µs-remarque-max compactages plus-grand-bloc-libre instructions-du-GC
        ; octets-rendus-par-le-dernier-cycle taille-maximale-de-l'ancien-tas croissances-de-l'ancien-tas
        ; occupé-en-%-du-maximum-après-le-dernier-cycle niveau-d'alerte réserve-de-secours-gardée
-       ; plus-longues-pauses-en-instructions (7 genres, gc-pause!) plus-grand-ensemble-mémorisé)
+       ; plus-longues-pauses-en-instructions (7 genres, gc-pause!) plus-grand-ensemble-mémorisé
+       ; octets-des-gros-objets-jeunes-rendus-par-la-mineure)
        (gc-ensure! 512)
-       (let ((a (array-new 32)))
+       (let ((a (array-new 33)))
+         (oop-at-put! a 32 (st-int by-freed))
          (let ((k 0))
            (while (< k gc-pause-kinds)
              (oop-at-put! a (+ 24 k) (st-int (gc-pause-max-at k)))
