@@ -157,7 +157,8 @@ Object subclass: SystemDictionary [
    cycle de l'ancien tas ; taille maximale de l'ancien tas (#heapBytes : sa taille actuelle, qui
    grandit vers un objectif souple) et nombre de fois où il a grandi ; occupé de l'ancien tas après le
    dernier cycle, en % de sa taille maximale, et niveau de l'alerte de mémoire basse (0, 1 : 75 %,
-   2 : 90 %, 3 : GC emballé ; LowSpaceWatcher)"
+   2 : 90 %, 3 : GC emballé, 4 : réserve de secours entamée ; LowSpaceWatcher) ; réserve de secours
+   gardée (0 : entamée, ou tas fixe)"
   gcStats [
     | a d |
     a := self primGcStats.
@@ -165,7 +166,7 @@ Object subclass: SystemDictionary [
     #(#collections #totalMicroseconds #maxMicroseconds #lastMicroseconds #copiedBytes #liveBytes #heapBytes #freeBytes
       #minorCollections #minorMicroseconds #minorMaxMicroseconds #promotedBytes #edenBytes #cycles #remarkMaxMicroseconds
       #compactions #largestFreeBytes #gcInstructions #lastCycleFreedBytes #heapMaxBytes #heapGrowths
-      #heapOccupancy #lowSpaceLevel)
+      #heapOccupancy #lowSpaceLevel #lowSpaceSpareBytes)
       doWithIndex: [:k :i | d at: k put: (a at: i)].
     ^d
   ]

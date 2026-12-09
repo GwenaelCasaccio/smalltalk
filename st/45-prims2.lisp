@@ -216,9 +216,13 @@
                ((= t (st-int -3))
                 (let ((f gc-alloc-failed))
                   (set! gc-alloc-failed 0)
-                  (if (and f (< gc-alloc-retries 2))
-                      (begin (set! gc-alloc-retries (+ gc-alloc-retries 1)) (prim-return! argc st-true))
-                      (begin (set! gc-alloc-retries 0) (prim-return! argc st-false)))))
+                  ; essais épuisés : la réserve de secours est entamée (alerte de niveau 4, étape 6)
+                  ; et un dernier essai est fait, le tas pouvant grandir jusqu'au bout
+                  (cond ((and f (< gc-alloc-retries 2))
+                         (set! gc-alloc-retries (+ gc-alloc-retries 1)) (prim-return! argc st-true))
+                        ((and f (low-space-spare-take!))
+                         (low-space-notify!) (set! gc-alloc-retries (+ gc-alloc-retries 1)) (prim-return! argc st-true))
+                        (else (set! gc-alloc-retries 0) (prim-return! argc st-false)))))
                ; un Semaphore : signalé quand l'occupé franchit un seuil (alerte de mémoire basse,
                ; LowSpaceWatcher) ; -4 : plus aucun ; rend l'ancien (ou nil)
                ((or (= t (st-int -4)) (and (ptr? t) (= (oop-class t) (find-class "Semaphore"))))
@@ -251,9 +255,10 @@
        ; place-libre collectes-mineures µs-mineures µs-mineure-max octets-promus taille-de-l'eden
        ; cycles-incrémentaux µs-remarque-max compactages plus-grand-bloc-libre instructions-du-GC
        ; octets-rendus-par-le-dernier-cycle taille-maximale-de-l'ancien-tas croissances-de-l'ancien-tas
-       ; occupé-en-%-du-maximum-après-le-dernier-cycle niveau-d'alerte)
+       ; occupé-en-%-du-maximum-après-le-dernier-cycle niveau-d'alerte réserve-de-secours-gardée)
        (gc-ensure! 256)
-       (let ((a (array-new 23)))
+       (let ((a (array-new 24)))
+         (oop-at-put! a 23 (st-int (low-space-spare)))
          (oop-at-put! a 21 (st-int low-space-pct))
          (oop-at-put! a 22 (st-int low-space-level))
          (oop-at-put! a 17 (st-int gc-work-total))

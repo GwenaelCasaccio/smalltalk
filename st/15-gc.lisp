@@ -237,14 +237,19 @@
           (set! ol-free b)
           (set! ol-limit (+ b (* 8 (+ 3 (oop-size b)))))
           1))))
+; dernier recours : l'ancien tas grandit (un quart de plus, au moins n), puis, s'il est au bout,
+; en entamant la réserve de secours (niveau 4 de l'alerte) ; 1 si n octets sont pris
+(define (old-grow-for! n)
+  (if (and (heap-grow! (max n (/ (- sth-end sth-base) 4))) (old-refill! n))
+      1
+      (if (and (low-space-spare-take!) (heap-grow! n) (old-refill! n)) 1 0)))
 ; n octets dans l'ancien tas (pas d'en-tête écrit), ou 0 ; pendant un balayage, les listes ne
 ; contiennent que ce qui est déjà balayé : faute de place, le balayage est fini d'abord (il ne
 ; déplace rien : possible hors d'un point sûr)
 (define (old-alloc-raw n)
   (if (and (> (+ ol-free n) ol-limit) (= (old-refill! n) 0)
            (or (!= gc-phase 2) (begin (gc-sweep-step! sth-end) (= (old-refill! n) 0)))
-           ; dernier recours : l'ancien tas grandit (un quart de plus, au moins n)
-           (or (= (heap-grow! (max n (/ (- sth-end sth-base) 4))) 0) (= (old-refill! n) 0)))
+           (= (old-grow-for! n) 0))
       0
       (let ((o ol-free))
         (set! ol-free (+ o n))
@@ -429,10 +434,10 @@
 (define (heap-reserved-skip! b)
   (if (< sth-end sth-max) (begin (sb-putc! b 32) (sb-int! b sth-end) (sb-putc! b 32) (sb-int! b sth-max))))
 
-; l'ancien tas grandit d'au moins n octets (par 64 Ko, jusqu'à sth-max) ; rien ne bouge : possible
-; hors d'un point sûr ; 1 si la place a grandi
+; l'ancien tas grandit d'au moins n octets (par 64 Ko, jusqu'à sth-max moins la réserve de secours) ;
+; rien ne bouge : possible hors d'un point sûr ; 1 si la place a grandi
 (define (heap-grow! n)
-  (let ((o sth-end) (ne (min sth-max (+ sth-end (* 65536 (/ (+ n 65535) 65536))))))
+  (let ((o sth-end) (ne (min (- sth-max (low-space-spare)) (+ sth-end (* 65536 (/ (+ n 65535) 65536))))))
     (if (<= ne o)
         0
         (begin
@@ -613,7 +618,21 @@
 ; tenure = 1 : tout ce qui survit est promu (avant une collecte complète)
 ; tenure : 0 survivants recopiés (promus à leur âge), 1 tout promu (nursery vidée, sinon tas plein),
 ; 2 tout promu si l'ancien tas a la place (sinon le survivant reste jeune)
+; avant une collecte mineure : de quoi promouvoir toute la nursery hors de la réserve de secours,
+; sinon elle est entamée (étape 6 ; sinon le tas plein en pleine promotion, sans que l'alerte ait pu
+; partir)
+(define (gc-minor-room!)
+  ; ce que la mineure peut promouvoir au plus : l'eden utilisé et les survivants
+  (let ((need (+ (- om-free eden-base) (- surv-free surv-from))))
+    ; place libre hors de la réserve, croissance possible comprise (le tas a pu grandir jusqu'au bout
+    ; avant que la réserve soit réarmée : elle est alors une part de sa place libre) ; entamée, le tas
+    ; grandit de toute la nursery d'un seul tenant (la place libre comptée peut être morcelée)
+    (if (and low-space-spare-on
+             (< (- (+ (old-free-bytes) (- sth-max sth-end)) (low-space-spare-size)) need)
+             (low-space-spare-take!))
+        (heap-grow! (- nur-hi nur-lo)))))
 (define (gc-minor-inner! tenure)
+  (gc-minor-room!)
   (set! gc-moves (+ gc-moves 1))
   (if ctx-free (ctx-free-clear!))
   (if gc-verify (gc-verify-remembered!))
@@ -856,35 +875,81 @@
 ; low-space-sem (racine, posé par la prim 349 : LowSpaceWatcher), sans préemption ; redescendu sous
 ; 60 %, l'alerte est réarmée (sinon un tas qui oscille autour d'un seuil alerterait à chaque cycle).
 ; Emballement (étape 5, « GC overhead limit » de la JVM) : le tas à sa taille maximale et, entre deux
-; fins de cycle, au moins la moitié des instructions passées au GC (allocation et son repli) pour
-; moins de 10 % du maximum rendus, deux cycles de suite : niveau 3, signalé de même, au lieu de
-; collecter sans fin ; réarmé dès qu'un cycle n'est plus dans ce cas
+; fins de cycle, au moins la moitié des instructions passées au GC (fait par l'allocation, et par le
+; repli d'une primitive d'allocation qui a échoué ; pas une collecte demandée exprès) pour moins de 10 % du maximum rendus, alors que le programme a alloué au
+; moins 1 % du maximum (des collectes demandées à la suite sans rien allouer ne sont pas un
+; emballement), trois fenêtres de suite : niveau 3, signalé de même, au lieu de collecter sans fin ;
+; réarmé dès qu'un cycle n'est plus dans ce cas
 (define low-space-sem 0)
+(define low-space-due 0)
 (define low-space-pct 0)
 (define low-space-level 0)
 (define low-space-signaled 0)
 (define runaway-t0 0)
 (define runaway-w0 0)
+(define runaway-a0 0)
 (define runaway-count 0)
 (define (runaway-check! size)
-  (let ((now (instr-count)) (w (+ gc-work-total gc-fallback-work)))
-    (let ((di (- now runaway-t0)) (dw (- w runaway-w0)))
-      (set! runaway-t0 now)
-      (set! runaway-w0 w)
-      (if (and (>= sth-end sth-max) (> di 0) (>= (* 2 dw) di) (< (* 10 gc-freed-last) size))
-          (set! runaway-count (+ runaway-count 1))
-          (set! runaway-count 0)))))
+  (let ((now (instr-count)) (w (+ gc-work-total gc-fallback-work)) (a (alloc-total)))
+    (let ((di (- now runaway-t0)) (dw (- w runaway-w0)) (da (- a runaway-a0)))
+      ; au maximum (plus de croissance ordinaire, jusqu'à la réserve de secours, étape 6) et moins de
+      ; 10 % rendus, sinon plus d'emballement ; moins de 1 % alloué depuis la fenêtre d'avant : ni
+      ; pour ni contre, elle continue jusqu'au cycle suivant (Smalltalk gc finit le cycle en cours
+      ; puis en fait un neuf : un sur deux sans allocation)
+      (cond ((or (< sth-end (- sth-max (low-space-spare))) (>= (* 10 gc-freed-last) size))
+             (set! runaway-count 0))
+            ((>= (* 100 da) size)
+             (set! runaway-t0 now)
+             (set! runaway-w0 w)
+             (set! runaway-a0 a)
+             (if (and (> di 0) (>= (* 2 dw) di))
+                 (set! runaway-count (+ runaway-count 1))
+                 (set! runaway-count 0)))))))
 (define (low-space-check!)
   (let ((size (- sth-max sth-base)))
     (set! low-space-pct (if (> size 0) (/ (* 100 (- (- sth-end sth-base) (old-free-bytes))) size) 0))
     (runaway-check! size)
-    (set! low-space-level (cond ((>= runaway-count 2) 3) ((>= low-space-pct 90) 2) ((>= low-space-pct 75) 1) (else 0)))
+    (set! low-space-level (cond (low-space-spare-taken 4) ((>= runaway-count 3) 3) ((>= low-space-pct 90) 2) ((>= low-space-pct 75) 1) (else 0)))
     (if (< low-space-pct 60) (set! low-space-signaled 0))
     (if (and (= low-space-signaled 3) (< low-space-level 3)) (set! low-space-signaled low-space-level))
     (if (> low-space-level low-space-signaled)
         (begin
           (set! low-space-signaled low-space-level)
-          (if low-space-sem (sem-signal! low-space-sem))))))
+          (set! low-space-due 1)))
+    ; réserve réarmée (et niveau 4 quitté) : sous 60 %
+    (if (and low-space-spare-taken (< low-space-pct 60))
+        (begin
+          (set! low-space-spare-taken 0)
+          (set! low-space-spare-on 1)
+          (set! low-space-level (cond ((>= runaway-count 3) 3) ((>= low-space-pct 90) 2) ((>= low-space-pct 75) 1) (else 0)))))))
+; le signal attend la fin de la collecte en cours (une fin de cycle peut tomber au milieu d'une
+; promotion : rien n'est écrit dans un objet ni dans l'ordonnanceur à ce moment) : après une collecte
+; (gc-note-time!), à la fin des chemins lents (gc-work-note!) et des tranches de Smalltalk gc
+(define (low-space-notify!)
+  (if low-space-due
+      (begin (set! low-space-due 0) (if low-space-sem (sem-signal! low-space-sem)))))
+; réserve de secours (étape 6) : la fin de la réservation de l'ancien tas, gardée pour le code qui
+; réagit à l'alerte ; la croissance ordinaire s'arrête avant (heap-grow!) ; seul le dernier recours
+; (old-grow-for! : promotion ou allocation sans plus aucune place, juste avant le tas plein) l'entame,
+; et signale le niveau 4 : l'alerte part avant le point de non-retour ; une collecte mineure qui
+; n'aurait pas de quoi promouvoir toute la nursery l'entame avant de commencer (gc-minor-room!) : en
+; pleine promotion, il serait trop tard (une collecte complète commence par une mineure). Réarmée sous 60 %. Seulement
+; pour un tas qui grandit (pas de taille de départ : tas fixe, conteneur, rien à garder)
+(define low-space-spare-on 1)
+(define low-space-spare-taken 0)
+(define (low-space-spare-size)
+  (if gc-heap-initial (max (max 1048576 (/ (- sth-max sth-base) 32)) (* 2 (- nur-hi nur-lo))) 0))
+(define (low-space-spare) (if low-space-spare-on (low-space-spare-size) 0))
+(define (low-space-spare-take!)
+  (if (and low-space-spare-on (> (low-space-spare-size) 0))
+      (begin
+        (set! low-space-spare-on 0)
+        (set! low-space-spare-taken 1)
+        (set! low-space-level 4)
+        (set! low-space-signaled 4)
+        (set! low-space-due 1)
+        1)
+      0))
 
 ; cycle en cours terminé d'un coup (collecte complète, compactage, vérification)
 (define (gc-finish-cycle!)
@@ -903,13 +968,15 @@
 (define (gc-full-step-time! c0) (set! gc-full-steps-time (+ gc-full-steps-time (- (clock) c0))))
 ; instructions de ces tranches quand elles servent le repli d'une primitive d'allocation qui a échoué
 ; (gc-alloc-retries), à part de gc-work-total (le GC fait par l'allocation) : pour l'emballement
-; (low-space-check!) ; une collecte demandée exprès (Smalltalk gc) n'en est pas un
+; (low-space-check!) ; une collecte demandée exprès (Smalltalk gc) n'en est pas un : le GC y domine
+; par construction (il marque tout le noyau pour un programme qui a peu fait)
 (define gc-fallback-work 0)
 (define (gc-full-step!)
   (let ((t0 (if gc-alloc-retries (instr-count) 0)))
     (cond ((= gc-phase 1) (gc-mark-step! gc-full-mark-budget))
           ((= gc-phase 2) (gc-sweep-step! gc-full-sweep-budget)))
-    (if t0 (set! gc-fallback-work (+ gc-fallback-work (- (instr-count) t0))))))
+    (if t0 (set! gc-fallback-work (+ gc-fallback-work (- (instr-count) t0))))
+    (low-space-notify!)))
 
 ; travail incrémental après une collecte mineure (et dans le processus idle)
 (define (gc-incremental-work!)
@@ -1178,7 +1245,8 @@
     (set! gc-bytes-total (+ gc-bytes-total live))
     (set! gc-live-last live))
   ; cellules faibles vidées par cette collecte (ou par une remarque d'avant) : finalisation
-  (weak-notify!))
+  (weak-notify!)
+  (low-space-notify!))
 
 ; collecte complète : à n'appeler qu'à un point sûr (toute valeur vivante accessible depuis les
 ; racines) ; collecte mineure, puis l'ancien tas est marqué (racines et survivants) et balayé (ses
@@ -1252,6 +1320,7 @@
 ; collectes demandées (Smalltalk gc, gcAtOnce), comptées par leur appelant comme du calcul
 (define gc-work-total 0)
 (define (gc-work-note! t0)
+  (low-space-notify!)
   (let ((d (- (instr-count) t0)))
     (set! gc-work-total (+ gc-work-total d))
     (if (and (!= ip-proc 0) (> (oop-size ip-proc) proc-gcwork))
@@ -1337,8 +1406,12 @@
 (define gc-alloc-retries 0)
 (define (gc-ensure-bounded! bytes)
   (set! gc-bounded 1)
-  (set! gc-ensure-ok 1)
-  (gc-ensure! bytes)
+  ; un gros objet ne prend pas la réserve de secours (étape 6), même quand le tas, grandi jusqu'au
+  ; bout, la garde dans sa place libre : échec, le repli collecte puis l'entame (alerte)
+  (set! gc-ensure-ok (if (and (> bytes young-max) low-space-spare-on
+                              (< (- (+ (old-free-bytes) (- sth-max sth-end)) (low-space-spare-size)) bytes))
+                         0 1))
+  (if gc-ensure-ok (gc-ensure! bytes))
   (set! gc-bounded 0)
   ; gc-ensure-ok remis à 1 : hors du mode borné, gc-ensure! cherche toujours la place d'un gros objet
   (if gc-ensure-ok

@@ -12,15 +12,18 @@ Eval [ | seen keep junk unit max base n |
   unit := 400016.
   Smalltalk gc.
   base := LowSpaceWatcher occupancy.
-  "93 % du maximum vivants : niveau 2"
-  keep := (1 to: max * (93 - base) // 100 // unit) collect: [:i | Array new: 50000].
+  "90 % du maximum vivants : niveau 2 ; chaque cycle rend moins de 10 %, sans entamer la réserve
+   de secours (niveau 4, étape 6 : elle l'est vers 94 %)"
+  keep := (1 to: max * (90 - base) // 100 // unit) collect: [:i | Array new: 50000].
   Smalltalk gc.
   Processor yield.
   seen printNl.
-  "des déchets à la suite : le GC tourne sans rien rendre ou presque"
+  "des déchets de 400 Ko à la suite : au bout du tas, chacun échoue faute de place et son repli
+   collecte (Smalltalk gc) ; le GC prend presque tout le temps et ne rend presque rien"
   n := 0.
   [(seen includes: 3) or: [n >= 400]] whileFalse: [junk := Array new: 50000. n := n + 1. Processor yield].
-  seen printNl.
+  (seen includes: 3) printNl.
+  (seen includes: 4) printNl.
   (n < 400) printNl.
   LowSpaceWatcher level printNl.
   "tout rendu : plus d'emballement, sous 60 %"

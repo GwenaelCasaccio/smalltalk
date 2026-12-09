@@ -10,14 +10,15 @@ Eval [ | seen keep more r unit max base |
   seen := OrderedCollection new.
   LowSpaceWatcher when: [:level :pct | seen add: level -> (pct >= 75)].
   LowSpaceWatcher interrupting: false.
-  "tableaux de 400 Ko ; 80 % du maximum vivants : niveau 1"
+  "chaînes de 400 Ko (rien à marquer dedans : pas d'emballement, étape 5) ; 80 % du maximum
+   vivants : niveau 1"
   "(le noyau occupe déjà une part : base)"
   max := Smalltalk gcStats at: #heapMaxBytes.
-  unit := 400016.
+  unit := 400024.
   Smalltalk gc.
   base := LowSpaceWatcher occupancy.
   (base between: 1 and: 40) printNl.
-  keep := (1 to: max * (80 - base) // 100 // unit) collect: [:i | Array new: 50000].
+  keep := (1 to: max * (80 - base) // 100 // unit) collect: [:i | String new: 400000].
   Smalltalk gc.
   Processor yield.
   seen printNl.
@@ -28,7 +29,7 @@ Eval [ | seen keep more r unit max base |
   seen size printNl.
   "92 % : niveau 2, le processus qui alloue (celui-ci) est interrompu"
   LowSpaceWatcher interrupting: true.
-  r := [more := (1 to: max * 12 // 100 // unit) collect: [:i | Array new: 50000]. Smalltalk gc. Processor yield. #pasInterrompu]
+  r := [more := (1 to: max * 12 // 100 // unit) collect: [:i | String new: 400000]. Smalltalk gc. Processor yield. #pasInterrompu]
     on: LowSpaceError do: [:e | e messageText copyFrom: 1 to: 14].
   r printNl.
   seen last printNl.
@@ -37,7 +38,7 @@ Eval [ | seen keep more r unit max base |
   Smalltalk gc.
   LowSpaceWatcher level printNl.
   (LowSpaceWatcher occupancy < 60) printNl.
-  keep := (1 to: max * (80 - base) // 100 // unit) collect: [:i | Array new: 50000].
+  keep := (1 to: max * (80 - base) // 100 // unit) collect: [:i | String new: 400000].
   Smalltalk gc.
   Processor yield.
   seen size printNl.

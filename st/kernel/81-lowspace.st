@@ -2,9 +2,11 @@
  rapporte l'occupé de l'ancien tas à sa taille maximale (Smalltalk gcStats, #heapOccupancy) ; un
  seuil franchi en montant (niveau 1 : 75 %, 2 : 90 %) signale le sémaphore du veilleur ; redescendu
  sous 60 %, l'alerte est réarmée. Niveau 3, emballement : le tas à son maximum, et deux cycles de suite
- où le GC a pris au moins la moitié des instructions pour moins de 10 % rendus. LowSpaceWatcher start (sessions interactives : REPL, bureau) : un
+ où le GC a pris au moins la moitié des instructions pour moins de 10 % rendus. Niveau 4 : la
+ réserve de secours (la fin de la réservation du tas, que la croissance ordinaire ne prend pas) vient
+ d'être entamée, juste avant le tas plein ; elle donne au code qui réagit la place de le faire. LowSpaceWatcher start (sessions interactives : REPL, bureau) : un
  processus de haute priorité attend ce sémaphore et prévient ses abonnés (when:, le bureau affiche
- une notification) ou, sans abonné, le Transcript. Aux niveaux 2 et 3, le processus qui a le plus alloué
+ une notification) ou, sans abonné, le Transcript. Aux niveaux 2 à 4, le processus qui a le plus alloué
  depuis l'alerte précédente reçoit une LowSpaceError (dans un vat léger : une VatQuotaError, son tour
  échoue), avant que le tas plein n'arrête la VM ; interrupting: false pour seulement prévenir."
 
@@ -34,7 +36,7 @@ Object subclass: LowSpaceWatcher [
   "aBlock [:level :percent | ] appelé à chaque alerte, dans le processus du veilleur"
   LowSpaceWatcher class >> when: aBlock [ ^self current when: aBlock ]
   LowSpaceWatcher class >> remove: aBlock [ ^self current remove: aBlock ]
-  "au niveau 2 (90 %) et 3 (GC emballé), le processus qui alloue le plus est-il interrompu ? (vrai
+  "aux niveaux 2 (90 %), 3 (GC emballé) et 4 (réserve entamée), le processus qui alloue le plus est-il interrompu ? (vrai
    par défaut)"
   LowSpaceWatcher class >> interrupting [ ^self current interrupting ]
   LowSpaceWatcher class >> interrupting: aBoolean [ ^self current interrupting: aBoolean ]
@@ -42,6 +44,7 @@ Object subclass: LowSpaceWatcher [
   LowSpaceWatcher class >> level [ ^self stats at: #lowSpaceLevel ]
   LowSpaceWatcher class >> occupancy [ ^self stats at: #heapOccupancy ]
   LowSpaceWatcher class >> messageFor: pct level: level [
+    level >= 4 ifTrue: [^'Mémoire épuisée : réserve de secours entamée (' , pct printString , ' % occupé), libérez de la place'].
     level >= 3 ifTrue: [^'GC emballé : tas à son maximum (' , pct printString , ' % occupé), le GC prend le plus gros du temps pour presque rien'].
     ^'Mémoire basse : ' , pct printString , ' % du tas maximal occupé'
   ]

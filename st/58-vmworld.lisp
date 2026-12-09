@@ -62,6 +62,8 @@
   (set! sth-max sth-end)
   ; l'alerte de mémoire basse n'est pas celle de l'hôte (LowSpaceWatcher resetAfterCopy)
   (set! low-space-sem 0)
+  ; ni réserve de secours : le clone ne grandit pas
+  (set! low-space-spare-on 0)
   (if st-procs
       (let ((i 0))
         (while (< i (oop-size st-procs))
