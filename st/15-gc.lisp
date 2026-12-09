@@ -403,6 +403,7 @@
 ; le contexte actif, sauf pendant le marquage : la remarque relit les contextes mémorisés (écrits
 ; sans barrière pendant le marquage : un contexte actif puis devenu appelant garde ce qu'on y a
 ; empilé)
+(define ctx-touched 0)
 (define (ctx-touch! c)
   (if (< c sth-end) (if (>= c sth-base) (rs-add! c))))
 (define (gc-ctx-keep? o) (and (gc-ctx? o) (or gc-marking (= o ip-ctx))))
@@ -765,6 +766,7 @@
 (define gc-pt-compact 0)
 (define (gc-minor-inner! tenure)
   (set! gc-pt-minor (instr-count))
+  (set! ctx-touched 0)
   (if (> rs-len gc-rs-max) (set! gc-rs-max rs-len))
   (gc-minor-room!)
   (set! gc-moves (+ gc-moves 1))
@@ -1296,6 +1298,7 @@
           (set! i (+ i 1))))))
 (define (gc-compact-inner! tenure)
   (by-settle!)
+  (set! ctx-touched 0)
   (set! gc-pt-compact (instr-count))
   (set! gc-t0 (clock))
   (gc-finish-cycle!)

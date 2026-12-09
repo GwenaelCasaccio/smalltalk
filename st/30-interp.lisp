@@ -27,8 +27,10 @@
 (declare (gc-roots ctx-cache!))
 
 (define (ctx-cache!)
-  ; contexte ancien qui devient actif : mémorisé (écrit sans barrière ; 15-gc, ctx-touch!)
-  (if (< ip-ctx sth-end) (if (>= ip-ctx sth-base) (rs-add! ip-ctx)))
+  ; contexte ancien qui devient actif : mémorisé (écrit sans barrière ; 15-gc, ctx-touch!) ; le
+  ; dernier mémorisé ainsi n'est pas refait (retours répétés dans un même contexte ancien : -2 % sur
+  ; bench/gc) ; ctx-touched remis à 0 par chaque collecte mineure et chaque compactage
+  (if (< ip-ctx nur-lo) (if (!= ip-ctx ctx-touched) (begin (rs-add! ip-ctx) (set! ctx-touched ip-ctx))))
   (let ((m (oop-at ip-ctx c-method)))
     (set! ip-code (+ (oop-at m m-code) 24))
     (set! ip-lits (oop-at m m-lits))

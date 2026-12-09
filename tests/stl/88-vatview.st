@@ -85,7 +85,9 @@ Eval [
   '--- appartenance : le champ vat du processus' displayNl.
   vat := Vat light: 'own'.
   ((vat run: [Processor activeProcess vat == vat]) wait) printNl.
-  ((vat run: [| p r | r := nil. p := [r := Vat current] newProcess. p resume. Processor yield. {p vat == vat. r == vat}]) wait) printNl.
+  "attente du processus par le drapeau qu'il pose (un seul yield dépend du rythme)"
+  ((vat run: [| p r n | r := nil. n := 0. p := [r := Vat current] newProcess. p resume.
+      [r isNil and: [n < 1000]] whileTrue: [Processor yield. n := n + 1]. {p vat == vat. r == vat}]) wait) printNl.
   ((vat run: [[Processor activeProcess instVarAt: 12 put: nil. #ecrit] on: Error do: [:e | e class name]]) wait) printNl.
   ((vat run: [[Processor activeProcess primSetVat: nil. #pose] on: Error do: [:e | #refuse]]) wait) printNl.
   ((vat run: [[[nil] newProcess primSetVat: nil. #pose] on: Error do: [:e | #refuse]]) wait) printNl.

@@ -223,4 +223,14 @@ Journal des travaux (historique, détails, mesures), tiré de l'ancien `AGENTS.m
       - `81-lowspacerunaway` : ses déchets mouraient jeunes et étaient rendus à peu de frais par la mineure, ce qui n'est plus un emballement ; chacun survit maintenant à sa mineure (anneau de 3 cases dans un tableau ancien).
       - `99-worldtool` : le conteneur qu'on remplit jusqu'à sa mort frôlait la limite de 30 s virtuelles de la session sous `ST_GC_STEP` ; ce seul `run:` a 300 s.
     - **Test.** `tests/stl/15-gcbigyoung.st` : un gros objet jeune survit quand il est désigné par un ancien, par un autre gros objet gardé, par une variable d'un contexte appelant, par une variable englobante écrite par un bloc, ou copié en bloc dans un ancien ; les morts sont rendus ; become et become: sur des gros objets jeunes ; cellule faible vidée. Passé sous toutes les variantes.
+  - **Étape 8.3, coût de la remémorisation.** `ctx-cache!` appelait `rs-add!` à chaque retour dans un contexte ancien (le do-it d'un banc, promu, reçoit tous les retours de sa boucle) : +44 instructions par unité sur `bench/gc`. Maintenant une seule comparaison (la nursery est au-dessus de l'ancien tas) et le dernier contexte mémorisé ainsi n'est pas refait (`ctx-touched`, remis à 0 à chaque collecte mineure et chaque compactage).
+    - **Bancs, par commit** (instructions par unité) :
+
+      | Banc | master | 8.0 | 8.5 | 8.3 | 8.2 | maintenant |
+      |---|---|---|---|---|---|---|
+      | gc | 2097 | 2097 | 2097 | 2126 | 2133 | 2100 |
+      | gcpause | 5804 | 5455 | 5456 | 5523 | 5614 | 5570 |
+
+    - **Test.** `88-vatview` attendait un processus par un seul `Processor yield` (échec sous `ST_GC_VERIFY` avec ce rythme) : il attend le drapeau que pose le processus.
+    - **Référence.** `bench/baseline.txt` (gc 2070, gcpause 5401) était déjà dépassée sur master : gcpause +7,46 % dans la CI de la PR #30 (le job des bancs ne bloque pas). Elle n'est pas mise à jour ici.
 
