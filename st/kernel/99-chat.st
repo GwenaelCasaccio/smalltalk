@@ -917,10 +917,13 @@ Object subclass: ChatServer [
         frames at: t put: (self frameOf: (retarget ifTrue: [aMsg copy target: t; yourself] ifFalse: [aMsg]))].
       self sendFrame: f to: a value channel]
   ]
+  "copie prise sous le verrou (jamais appelé en le tenant) : un autre processus qui rejoint le canal
+   ajoute à ses membres pendant la copie, qui pouvait garder un nil (DataError à l'encodage, la
+   session fermée)"
   channelInfo: k [
-    | c |
-    c := self channel: k.
-    ^SChannel new name: '#' , k; topic: (c at: 1); members: (c at: 2) asArray; yourself
+    ^lock critical: [ | c |
+      c := self channel: k.
+      SChannel new name: '#' , k; topic: (c at: 1); members: (c at: 2) asArray; yourself]
   ]
   "--- requêtes"
   handle: msg from: nick on: ch [

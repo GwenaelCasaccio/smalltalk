@@ -1211,8 +1211,14 @@
   (let ((d (- (instr-count) t0)))
     (set! gc-work-total (+ gc-work-total d))
     (if (and (!= ip-proc 0) (> (oop-size ip-proc) proc-gcwork))
-        (let ((w (oop-at ip-proc proc-gcwork)))
-          (oop-at-put! ip-proc proc-gcwork (st-int (+ (if (int? w) (int-val w) 0) d)))))))
+        (let ((w (oop-at ip-proc proc-gcwork)) (v (oop-at ip-proc proc-vat)))
+          (oop-at-put! ip-proc proc-gcwork (st-int (+ (if (int? w) (int-val w) 0) d)))
+          ; et au vat du processus (étape 3 : facturation par vat, Vat>>gcInstructions)
+          (if (and (ptr? v) (!= v st-nil) (= (oop-fmt v) fmt-ptr) (> (oop-size v) vat-gcwork))
+              (let ((x (oop-at v vat-gcwork)))
+                (oop-at-put! v vat-gcwork (st-int (+ (if (int? x) (int-val x) 0) d)))))))))
+; champ gcWork d'un Vat (le dernier de ses variables, 88-vat.st)
+(define vat-gcwork 12)
 (define (gc-check-slow-run!)
   (if (and gc-reserve-due (<= om-free (- eden-end (/ (- eden-end eden-base) 16))))
       ; chemin lent demandé par un gros objet (om-mark abaissé), eden pas plein
@@ -1290,9 +1296,10 @@
   (set! gc-ensure-ok 1)
   (gc-ensure! bytes)
   (set! gc-bounded 0)
+  ; gc-ensure-ok remis à 1 : hors du mode borné, gc-ensure! cherche toujours la place d'un gros objet
   (if gc-ensure-ok
       (begin (if gc-alloc-retries (set! gc-alloc-retries 0)) 1)
-      (begin (set! gc-alloc-failed 1) 0)))
+      (begin (set! gc-ensure-ok 1) (set! gc-alloc-failed 1) 0)))
 ; place pour promouvoir la nursery : l'ancien tas grandit s'il manque de quoi garder sa réserve, ou
 ; d'un bloc d'un seul tenant s'il est trop morcelé ; 1 si une collecte mineure est sûre
 (define (gc-promote-room!)

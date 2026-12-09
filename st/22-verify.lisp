@@ -97,7 +97,7 @@
         ((= kind 4) (< i 3))
         ((= kind 5) (< i 1))
         ((= kind 7) 1)
-        ((= kind 8) (= i 0))
+        ((= kind 8) (or (= i 0) (= i vat-gcwork)))
         (else (or (and (< i 8) (!= i 3)) (>= i 11)))))
 
 ; Champ nommé i (à partir de 0) de l'objet o que le runtime lit à sa place fixe sans le vérifier :
