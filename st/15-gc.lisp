@@ -1271,20 +1271,62 @@
   (set! gc-reserve-spent 0)
   (gc-set-mark!)
   (if (and (!= gc-phase 0) (< (old-free-bytes) (* 2 (+ gc-want (- nur-hi nur-lo))))) (gc-finish-cycle!)))
+; Plan « mémoire », étape 2 : dans une primitive, seulement du travail borné du GC (collecte mineure,
+; un pas du cycle, départ d'un cycle, croissance de l'ancien tas). Le travail sans borne (fin d'un
+; cycle entier, collecte complète, compactage) n'est plus fait que lorsque l'ancien tas a atteint sa
+; taille maximale ; les trois primitives d'allocation (basicNew, basicNew:, shallowCopy :
+; gc-ensure-bounded!) ne le font jamais : elles échouent (gc-alloc-failed) et leur repli Smalltalk
+; collecte par tranches préemptibles (Smalltalk gc) puis refait l'essai (à la Squeak,
+; handleFailingBasicNew:). Un gros objet sans bloc fait avancer le cycle d'un pas (ou le fait partir)
+; et l'ancien tas grandit de sa taille, à la Go : le tas dépasse son objectif le temps d'un cycle, au
+; lieu d'une collecte complète d'un bloc dans la primitive (400 tableaux de 400 Ko : 4 collectes
+; complètes, chacune de tout le vivant)
+(define gc-bounded 0)
+(define gc-ensure-ok 1)
+(define gc-alloc-failed 0)
+(define gc-alloc-retries 0)
+(define (gc-ensure-bounded! bytes)
+  (set! gc-bounded 1)
+  (set! gc-ensure-ok 1)
+  (gc-ensure! bytes)
+  (set! gc-bounded 0)
+  (if gc-ensure-ok
+      (begin (if gc-alloc-retries (set! gc-alloc-retries 0)) 1)
+      (begin (set! gc-alloc-failed 1) 0)))
+; place pour promouvoir la nursery : l'ancien tas grandit s'il manque de quoi garder sa réserve, ou
+; d'un bloc d'un seul tenant s'il est trop morcelé ; 1 si une collecte mineure est sûre
+(define (gc-promote-room!)
+  (let ((need (+ gc-want (- nur-hi nur-lo))))
+    (if (< (old-free-bytes) need) (heap-grow! (- need (old-free-bytes))))
+    (if (gc-fragmented?) (heap-grow! (+ young-max 24)))
+    (and (>= (old-free-bytes) (- nur-hi nur-lo)) (not (gc-fragmented?)))))
+; gros objet sans bloc : un pas du cycle (ou son départ), puis l'ancien tas grandit de sa taille ;
+; 1 si le bloc est trouvé
+(define (gc-big-room! bytes)
+  (if (= gc-phase 0) (gc-start-cycle!) (gc-incremental-work!))
+  (if (or (>= (- ol-limit ol-free) bytes) (old-refill! bytes)) 1
+      (if (and (heap-grow! bytes) (old-refill! bytes)) 1 0)))
 (define (gc-ensure-slow-run! bytes)
-  ; eden sans la place : collecte mineure (ou complète), pour ce qui peut y tenir
-  (if (and (<= bytes (- eden-end eden-base)) (> (+ om-free bytes) om-limit)) (gc-check-slow!))
-  ; gros objet : zone d'allocation de l'ancien tas assez grande, prise dans les listes, sinon après une
-  ; collecte complète, sinon après un compactage s'il peut suffire (place libre totale assez grande,
-  ; seulement morcelée ; sinon l'allocation échoue tout de suite : tas plein, sans compacter à chaque
-  ; objet un tas qui se remplit)
-  (if (and (> bytes young-max) (< (- ol-limit ol-free) bytes) (= (old-refill! bytes) 0))
-      (begin
-        (gc!)
-        ; toujours pas de bloc : l'ancien tas grandit s'il le peut, sinon compactage
-        (if (and (= (old-refill! bytes) 0) (or (= (heap-grow! bytes) 0) (= (old-refill! bytes) 0))
-                 (>= (old-free-bytes) bytes))
-            (begin (gc-compact-old!) (if (< (- ol-limit ol-free) bytes) (old-refill! bytes)))))))
+  ; eden sans la place : collecte mineure, pour ce qui peut y tenir (l'ancien tas grandit d'abord s'il
+  ; le faut pour la promotion ; sinon, hors des primitives d'allocation, le chemin lent des points
+  ; sûrs : fin de cycle ou collecte complète)
+  (if (and (<= bytes (- eden-end eden-base)) (> (+ om-free bytes) om-limit))
+      (if (gc-promote-room!)
+          (begin (gc-minor!) (gc-incremental-work!))
+          (if gc-bounded (set! gc-ensure-ok 0) (gc-check-slow!))))
+  ; gros objet : zone d'allocation de l'ancien tas assez grande, prise dans les listes, sinon un pas du
+  ; cycle et la croissance du tas ; au maximum : échec des primitives d'allocation, sinon collecte
+  ; complète puis compactage s'il peut suffire (place libre totale assez grande, seulement morcelée ;
+  ; sinon l'allocation échoue tout de suite : tas plein, sans compacter à chaque objet un tas qui se
+  ; remplit)
+  (if (and gc-ensure-ok (> bytes young-max) (< (- ol-limit ol-free) bytes) (= (old-refill! bytes) 0)
+           (= (gc-big-room! bytes) 0))
+      (if gc-bounded
+          (set! gc-ensure-ok 0)
+          (begin
+            (gc!)
+            (if (and (= (old-refill! bytes) 0) (>= (old-free-bytes) bytes))
+                (begin (gc-compact-old!) (if (< (- ol-limit ol-free) bytes) (old-refill! bytes))))))))
 ;  --- vérifications (débogage, tests)
 ; tout l'ancien tas parcouru jusqu'à sa fin exacte, la nursery aussi ; chaque classe et chaque champ
 ; pointeur vise un début d'objet ; aucun objet marqué ; listes = fl-total ; tout ancien objet qui

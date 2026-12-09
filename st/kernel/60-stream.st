@@ -132,6 +132,15 @@ Object subclass: SystemDictionary [
   "collecte complète d'un seul bloc (prim 93)"
   gcAtOnce [ <primitive: #systemDictionaryGcAtOnce> ^self ]
   primGcStep: aCycleOrNil [ <primitive: #systemDictionaryGcStep> ^true ]
+  "repli des primitives d'allocation (basicNew, basicNew:, shallowCopy), qui ne font que du travail
+   borné du GC : si la dernière a échoué faute de place, collecte complète par tranches (préemptible)
+   et true (le repli refait l'essai ; deux fois de suite au plus) ; sinon false (autre échec, ou
+   toujours pas de place : erreur)"
+  collectAfterFailedAllocation [
+    (self primGcStep: -3) == true ifFalse: [^false].
+    self gc.
+    ^true
+  ]
   "collecte complète puis compactage de l'ancien tas (place libre d'un seul tenant)"
   compact [ <primitive: #systemDictionaryCompact> ^self ]
   primGcStats [ <primitive: #systemDictionaryGcStats> ^nil ]

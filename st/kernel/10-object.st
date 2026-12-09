@@ -38,7 +38,11 @@ Object extend [
   isMemberOf: aClass [ ^self class == aClass ]
   respondsTo: aSymbol [ ^self class canUnderstand: aSymbol ]
   -> anObject [ ^Association key: self value: anObject ]
-  shallowCopy [ <primitive: #objectShallowCopy> ^self ]
+  "les primitives d'allocation (basicNew, basicNew:, shallowCopy) ne font que du travail borné du
+   GC : sans place, elles échouent et leur repli collecte par tranches préemptibles, puis refait
+   l'essai (une seule méthode qui nomme le service Smalltalk)"
+  collectAfterFailedAllocation [ ^Smalltalk collectAfterFailedAllocation ]
+  shallowCopy [ <primitive: #objectShallowCopy> ^self collectAfterFailedAllocation ifTrue: [self shallowCopy] ifFalse: [self] ]
   postCopy [ ^self ]
   copy [ ^self shallowCopy postCopy ]
   basicSize [ <primitive: #objectBasicSize> ^0 ]
@@ -151,8 +155,16 @@ Class extend [
   article [ ^(self name at: 1) isVowel ifTrue: ['an'] ifFalse: ['a'] ]
   new [ ^self basicNew ]
   new: size [ ^self basicNew: size ]
-  basicNew [ <primitive: #classBasicNew> ^self error: 'cannot instantiate' ]
-  basicNew: size [ <primitive: #classBasicNewSized> ^self error: 'cannot instantiate with this size' ]
+  basicNew [
+    <primitive: #classBasicNew>
+    ^self collectAfterFailedAllocation ifTrue: [self basicNew] ifFalse: [self error: 'cannot instantiate']
+  ]
+  basicNew: size [
+    <primitive: #classBasicNewSized>
+    ^self collectAfterFailedAllocation
+      ifTrue: [self basicNew: size]
+      ifFalse: [self error: 'cannot instantiate with this size']
+  ]
   subclass: aSymbol [ ^self primSubclass: aSymbol mirror: StructureMirror system ]
   subclass: aSymbol instanceVariableNames: iv classVariableNames: cv package: p [
     ^(self subclass: aSymbol) instanceVariableNames: iv
@@ -456,5 +468,5 @@ Object subclass: VatSymbols [
 
 "unité du noyau : noms libres déclarés (82-units.st, vérifié par tests/sunit/kernelunits.st)"
 "requires: Array Association Behavior BlockClosure Boolean CapabilityError Class CompiledMethod False
-  Metaclass ModificationForbidden Object OrderedCollection Processor String StructureError Symbol Transcript
-  True UndefinedObject WriteStream"
+  Metaclass ModificationForbidden Object OrderedCollection Processor Smalltalk String StructureError Symbol
+  Transcript True UndefinedObject WriteStream"
