@@ -42,6 +42,10 @@
 (define tr-case-text 0)
 ; seulement les tests dont le nom contient ce texte (`--only` ; 0 : tous)
 (define tr-only 0)
+; non nul : seulement le test de ce nom exact (VM imbriquée de `Lisp runTests:`)
+(define tr-exact 0)
+; non nul : une ligne `PASS nom` pour chaque test passé (outils : arbre des tests)
+(define tr-verbose 0)
 ; non nul : rapport JUnit XML fait à la fin dans `tr-junit-text` (`--junit`, écrit par la CLI)
 (define tr-junit 0)
 (define tr-junit-text 0)
@@ -722,8 +726,9 @@
 
 ; le nom du test contient `tr-only` (tous si 0)
 (define (tr-selected? name)
-  (or (= tr-only 0)
-      (>= (mem-find name (str-len name) tr-only (str-len tr-only)) 0)))
+  (and (or (= tr-exact 0) (= (strcmp name tr-exact) 0))
+       (or (= tr-only 0)
+           (>= (mem-find name (str-len name) tr-only (str-len tr-only)) 0))))
 
 ; lance les tests ; une ligne de bilan : `N tests, M expectations: ok` ou `…: K failed`, puis
 ; `, S skipped` s'il y en a ; dans une copie qui a fait son test, rend -1 sans bilan ; `tr-junit`
@@ -749,7 +754,9 @@
                   (cond
                     ((= tr-status 3) (set! tr-skipped (+ tr-skipped 1)))
                     ((> tr-status 0) (set! tr-failures (+ tr-failures 1)))
-                    (else (set! tr-count (+ tr-count 1))))
+                    (else
+                      (set! tr-count (+ tr-count 1))
+                      (if tr-verbose (begin (put-str "PASS ") (put-str (dbg-fn-name f)) (putchar 10)))))
                   (if tr-junit (tr-record! f (- (clock) t0)))))))
       (set! i (+ i 1)))
     (if stop

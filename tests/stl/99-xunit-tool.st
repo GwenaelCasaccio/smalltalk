@@ -61,6 +61,26 @@ Eval [ | s d t wait has line |
   d handleEvent: $r value.
   wait value.
   (t labelOf: (t tree rows detect: [:r | (r at: 1) kind == #feature]) first) printNl.
+  "tests Lisp : un fichier .lisp, chaque test dans une VM imbriquée ; issue, code, débogage"
+  Fs write: '/w/t.lisp' with: '(define (test-ok) (expect-eq (+ 1 2) 3))
+(define (test-ko)
+  (expect-eq (* 2 2) 5))
+'.
+  t addFeaturePath: '/w/t.lisp'.
+  (has value: 't.lisp  (/w/t.lisp)') printNl.
+  t tree moveTo: (t tree rows findFirstIndex: [:r | (r at: 1) label = 't.lisp  (/w/t.lisp)']).
+  t tree expand: t tree selectedNode.
+  d handleEvent: $r value.
+  wait value.
+  ((t tree rows select: [:r | (r at: 1) isTest and: [(r at: 1) object isKindOf: LispTest]]) collect: [:r | t labelOf: (r at: 1)]) asArray printNl.
+  t tree moveTo: (t tree rows findFirstIndex: [:r | (r at: 1) label = 'test-ko']).
+  t showDetail.
+  "durée exclue : elle dépend du rythme"
+  (t detail text splitLines reject: [:l | l startsWith: '(']) do: [:l | l displayNl].
+  d handleEvent: $b value.
+  d draw.
+  (d applications detect: [:a | a class == TextEditor]) view row printNl.
+  d activate: t window.
   "surveillance : un changement de code relance"
   d handleEvent: $w value.
   t isWatching printNl.

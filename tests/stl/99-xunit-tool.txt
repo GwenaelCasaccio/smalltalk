@@ -15,6 +15,13 @@ true
 true
 '✓ Mini  (/w/x.feature)'
 true
+('✓ test-ok' '✗ test-ko' )
+✗ /w/t.lisp>>test-ko : échec (/w/t.lisp:3)
+    vérification en échec
+    /w/t.lisp:3: (expect-eq (* 2 2) 5))
+      got 4, expected 5
+2
+true
 true
 false
 ('✗ testBroken' '✓ testFine' )
