@@ -127,6 +127,9 @@ Object subclass: SystemDictionary [
     [t == true] whileFalse: [t := self primGcStep: t].
     ^self
   ]
+  "plus longues pauses (gcStats, #…MaxInstructions, #rememberedMax) remises à zéro : mesurer un
+   programme sans le démarrage (chargement du noyau, compactage de l'image)"
+  resetGcPauses [ self primGcStep: -5 ]
   "cycle incrémental en cours (s'il y en a un) fini par tranches, sans collecte de plus"
   finishGcCycle [ [(self primGcStep: -2) == true] whileFalse ]
   "collecte complète d'un seul bloc (prim 93)"
@@ -158,7 +161,10 @@ Object subclass: SystemDictionary [
    grandit vers un objectif souple) et nombre de fois où il a grandi ; occupé de l'ancien tas après le
    dernier cycle, en % de sa taille maximale, et niveau de l'alerte de mémoire basse (0, 1 : 75 %,
    2 : 90 %, 3 : GC emballé, 4 : réserve de secours entamée ; LowSpaceWatcher) ; réserve de secours
-   gardée (0 : entamée, ou tas fixe)"
+   gardée (0 : entamée, ou tas fixe) ; plus longues pauses, en instructions virtuelles (déterministes
+   dans les harnais) : chemin lent de l'allocation (ce que voit le processus qui alloue), collecte
+   mineure, remarque (fin du marquage), pas du cycle, collecte complète, compactage, tranche de
+   Smalltalk gc ; plus grand ensemble mémorisé parcouru par une collecte mineure (entrées)"
   gcStats [
     | a d |
     a := self primGcStats.
@@ -166,7 +172,9 @@ Object subclass: SystemDictionary [
     #(#collections #totalMicroseconds #maxMicroseconds #lastMicroseconds #copiedBytes #liveBytes #heapBytes #freeBytes
       #minorCollections #minorMicroseconds #minorMaxMicroseconds #promotedBytes #edenBytes #cycles #remarkMaxMicroseconds
       #compactions #largestFreeBytes #gcInstructions #lastCycleFreedBytes #heapMaxBytes #heapGrowths
-      #heapOccupancy #lowSpaceLevel #lowSpaceSpareBytes)
+      #heapOccupancy #lowSpaceLevel #lowSpaceSpareBytes
+      #maxPauseInstructions #minorMaxInstructions #remarkMaxInstructions #stepMaxInstructions
+      #fullMaxInstructions #compactMaxInstructions #sliceMaxInstructions #rememberedMax)
       doWithIndex: [:k :i | d at: k put: (a at: i)].
     ^d
   ]

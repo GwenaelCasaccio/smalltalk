@@ -631,7 +631,29 @@
              (< (- (+ (old-free-bytes) (- sth-max sth-end)) (low-space-spare-size)) need)
              (low-space-spare-take!))
         (heap-grow! (- nur-hi nur-lo)))))
+;  Plan « mémoire », étape 8.0 : plus longue pause de chaque genre, en instructions virtuelles
+; (instr-count : déterministe dans les harnais, sans le temps caché par CLOCK_HIDE), Smalltalk gcStats :
+; 0 chemin lent de l'allocation (ce que voit le processus qui alloue : collecte mineure, pas du cycle,
+; fin de cycle, collecte complète, compactage), 1 collecte mineure, 2 remarque (fin du marquage, d'un
+; bloc), 3 pas du cycle après une mineure, 4 collecte complète (gc!), 5 compactage, 6 tranche de
+; Smalltalk gc (prim 349) ; et le plus grand ensemble mémorisé parcouru par une mineure (entrées)
+(define gc-pause-kinds 7)
+(define gc-pause-max (xmalloc (* 8 gc-pause-kinds)))
+(define gc-rs-max 0)
+(define (gc-pause! k t0)
+  (let ((d (- (instr-count) t0)) (a (+ gc-pause-max (* 8 k))))
+    (if (> d (load a)) (store a d))))
+(define (gc-pause-max-at k) (load (+ gc-pause-max (* 8 k))))
+(define (gc-pause-reset!)
+  (let ((k 0)) (while (< k gc-pause-kinds) (store (+ gc-pause-max (* 8 k)) 0) (set! k (+ k 1))))
+  (set! gc-rs-max 0))
+(define gc-pt-minor 0)
+(define gc-pt-remark 0)
+(define gc-pt-full 0)
+(define gc-pt-compact 0)
 (define (gc-minor-inner! tenure)
+  (set! gc-pt-minor (instr-count))
+  (if (> rs-len gc-rs-max) (set! gc-rs-max rs-len))
   (gc-minor-room!)
   (set! gc-moves (+ gc-moves 1))
   (if ctx-free (ctx-free-clear!))
@@ -690,6 +712,7 @@
   (set! om-free eden-base)
   (set! om-limit eden-end)
   (if mc-young (begin (set! mc-young 0) (mc-flush!)))
+  (gc-pause! 1 gc-pt-minor)
   (if ip-ctx (ctx-cache!)))
 
 (define (gc-minor!)
@@ -792,6 +815,7 @@
 ; barrière (racines, contextes et autres objets mémorisés, survivants) reparcouru, jusqu'à ce que
 ; plus rien ne soit gris ; ensemble mémorisé filtré ; le balayage commence
 (define (gc-remark!)
+  (set! gc-pt-remark (instr-count))
   (let ((t (clock)))
     (gc-minor-inner! 0)
     (gc-map-roots! gc-mark-val)
@@ -830,7 +854,8 @@
     (fl-clear!)
     (set! sw-pos sth-base)
     (set! sw-run 0)
-    (let ((d (- (clock) t))) (if (> d gc-remark-max) (set! gc-remark-max d)))))
+    (let ((d (- (clock) t))) (if (> d gc-remark-max) (set! gc-remark-max d))))
+  (gc-pause! 2 gc-pt-remark))
 
 (define (sweep-flush! p)
   (if sw-run (begin (fl-free! sw-run (- p sw-run)) (set! sw-run 0))))
@@ -980,17 +1005,20 @@
 ; par construction (il marque tout le noyau pour un programme qui a peu fait)
 (define gc-fallback-work 0)
 (define (gc-full-step!)
-  (let ((t0 (if gc-alloc-retries (instr-count) 0)))
+  (let ((t0 (instr-count)))
     (cond ((= gc-phase 1) (gc-mark-step! gc-full-mark-budget))
           ((= gc-phase 2) (gc-sweep-step! gc-full-sweep-budget)))
-    (if t0 (set! gc-fallback-work (+ gc-fallback-work (- (instr-count) t0))))
+    (gc-pause! 6 t0)
+    (if gc-alloc-retries (set! gc-fallback-work (+ gc-fallback-work (- (instr-count) t0))))
     (low-space-notify!)))
 
 ; travail incrémental après une collecte mineure (et dans le processus idle)
 (define (gc-incremental-work!)
-  (cond ((= gc-phase 0) (if (< (old-free-bytes) gc-trigger) (gc-start-cycle!)))
-        ((= gc-phase 1) (gc-mark-step! gc-mark-budget))
-        (else (gc-sweep-step! gc-sweep-budget))))
+  (let ((t0 (instr-count)))
+    (cond ((= gc-phase 0) (if (< (old-free-bytes) gc-trigger) (gc-start-cycle!)))
+          ((= gc-phase 1) (gc-mark-step! gc-mark-budget))
+          (else (gc-sweep-step! gc-sweep-budget)))
+    (gc-pause! 3 t0)))
 
 ; tranche faite par le processus idle : le marquage (rien ne bouge) ou le balayage ; la remarque
 ; (collecte mineure : les objets jeunes bougent) attend un point sûr
@@ -1103,6 +1131,7 @@
             (if (ptr? v) (aset! o (+ i 3) (cg-new v))))
           (set! i (+ i 1))))))
 (define (gc-compact-inner! tenure)
+  (set! gc-pt-compact (instr-count))
   (set! gc-t0 (clock))
   (gc-finish-cycle!)
   (gc-minor-inner! tenure)
@@ -1165,6 +1194,7 @@
     (set! gc-compactions (+ gc-compactions 1))
     (gc-note-time! live)
     (gc-after!)
+    (gc-pause! 5 gc-pt-compact)
     gc-count))
 
 ; globales Lisp qui désignent des objets Smalltalk (racines du GC) : f appliquée à chacune ; sert au
@@ -1262,6 +1292,7 @@
 (define (gc!)
   ; un monde invité mort ne collecte plus (son second bloc sert d'objets de secours)
   (set! gc-t0 (clock))
+  (set! gc-pt-full (instr-count))
   ; cycle en cours fini, puis un cycle complet d'un coup (marquage, remarque, balayage)
   (gc-finish-cycle!)
   ; nursery vidée dans l'ancien tas (tenure 2) : le marquage part des survivants, supposés vivants ;
@@ -1274,6 +1305,7 @@
   (gc-note-time! (- (- sth-end sth-base) (old-free-bytes)))
   (gc-after!)
   (set! gc-trigger (if gc-eager sth-end (max (+ gc-want (* 2 (- nur-hi nur-lo))) (/ (old-free-bytes) 2))))
+  (gc-pause! 4 gc-pt-full)
   gc-count)
 
 ; après une collecte complète : caches, place visée, registres de l'interpréteur
@@ -1329,6 +1361,7 @@
 (define gc-work-total 0)
 (define (gc-work-note! t0)
   (low-space-notify!)
+  (gc-pause! 0 t0)
   (let ((d (- (instr-count) t0)))
     (set! gc-work-total (+ gc-work-total d))
     (if (and (!= ip-proc 0) (> (oop-size ip-proc) proc-gcwork))

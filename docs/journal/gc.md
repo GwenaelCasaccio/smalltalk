@@ -163,4 +163,22 @@ Journal des travaux (historique, détails, mesures), tiré de l'ancien `AGENTS.m
     - Nouveau guide `docs/memoire.md` : `--heap` et `--heap-max`, clés de `gcStats`, allocations qui échouent et leur repli, niveaux de l'alerte et `LowSpaceWatcher`, quota de GC des vats, tas des conteneurs.
     - Dans `AGENTS.md` : le guide, et le piège du cache du JIT partagé par les programmes d'un même lancement.
     - L'étape 8 (pauses bornées : région des gros objets sans déplacement, barrière de Yuasa, test de la plus longue pause) reste à faire plus tard, mesures à l'appui, comme prévu par le plan.
+  - **Étape 8.0, mesure des pauses.** Plus longue pause de chaque genre, en instructions virtuelles (`instr-count`, déterministes dans les harnais), dans `Smalltalk gcStats` : `#maxPauseInstructions` (chemin lent de l'allocation, ce que voit le processus qui alloue), `#minorMaxInstructions`, `#remarkMaxInstructions`, `#stepMaxInstructions` (pas du cycle après une mineure, remarque comprise), `#fullMaxInstructions` (`gc!`), `#compactMaxInstructions`, `#sliceMaxInstructions` (tranche de `Smalltalk gc`), et `#rememberedMax` (plus grand ensemble mémorisé parcouru par une mineure). `Smalltalk resetGcPauses` (prim 349, code -5, pas de primitive nouvelle) les remet à zéro pour mesurer sans le démarrage.
+    - **Banc** `bench/realtime/gcpauses.st` (un scénario par lancement, `GCPAUSE=…`, CLI, tas de départ 64 Mo). Plus longues pauses en instructions :
+
+      | Scénario | chemin lent | mineure | remarque | pas | mémorisés | durée |
+      |---|---|---|---|---|---|---|
+      | small (objets courts) | 1,6 M | 1,6 M | – | 25 | 202 | 4,1 s |
+      | old (40 Mo vivants, puis objets courts) | 276 M | 34 M | 39 M | 87 M | 226 | 10,2 s |
+      | big (gros objets morts jeunes) | 69 M | 1,4 M | 3,0 M | 10,9 M | 199 | 0,8 s |
+      | bigint (Karatsuba) | 1,4 M | 1,4 M | – | 25 | 321 | 1,9 s |
+      | deep (allocation au fond de 20 000 appels) | 21 M | 21 M | – | 25 | 20 200 | 3,1 s |
+      | mutate (graphe ancien modifié pendant le marquage) | 945 M | 64 M | 85 M | 15 M | 55 912 | 15,7 s |
+
+    - **Lecture des chiffres.**
+      - La pire pause, de loin, est la fin d'un cycle faite d'un bloc dans le chemin lent quand l'ancien tas manque de place (`gc-check-slow-run-eden!` → `gc-finish-cycle!`) : 276 M et 945 M (sous-étape 8.5).
+      - Viennent ensuite la remarque (39 à 85 M, sous-étape 8.4) et des pas du cycle trop gros (87 M).
+      - Une récursion profonde multiplie par 13 chaque mineure : tous les contextes anciens sont reparcourus (sous-étape 8.3).
+      - Les gros objets morts jeunes coûtent surtout des cycles (19 pour 11 mineures), pas des pauses (sous-étapes 8.1 et 8.2).
+    - **Test.** `tests/stl/15-gcstats.st` : chaque genre a une pause après une mineure, une tranche, une collecte complète et un compactage ; le chemin lent contient la mineure.
 
