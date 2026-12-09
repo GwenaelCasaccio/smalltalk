@@ -182,7 +182,8 @@
                 (not (vf-inherits? rcv cls-context)) (not (vf-inherits? rcv (process-class)))
                 (not (and (!= (smirror-class) 0) (vf-inherits? rcv (smirror-class))))
                 (not (and (!= (vatsyms-class) 0) (vf-inherits? rcv (vatsyms-class))))
-                (not (and (!= (capa-class) 0) (vf-inherits? rcv (capa-class)))))
+                (not (and (!= (capa-class) 0) (vf-inherits? rcv (capa-class))))
+                (not (and (!= (pcell-class) 0) (vf-inherits? rcv (pcell-class)))))
            (begin
              (gc-ensure! 4096)
              (set! class-private 1)

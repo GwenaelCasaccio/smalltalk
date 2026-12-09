@@ -322,6 +322,11 @@
 (prim-def! 348 "capabilityGranted" 0)  ; Capability class>>primGranted:
 (prim-def! 349 "systemDictionaryGcStep" 0)  ; SystemDictionary>>primGcStep:
 (prim-def! 350 "primitiveInfo" 0)  ; Primitive class>>primInfo:
+; ports de primitives (26-ports, plan des primitives distantes, étape 2)
+(prim-def! 351 "portCellDispatch" 0)  ; PortCell>>dispatch: (échoue toujours : repère du port qui répond)
+(prim-def! 352 "portCellPush" 0)  ; PortCell class>>primPush:on:
+(prim-def! 353 "portCellPop" 0)  ; PortCell class>>primPop:
+(prim-def! 354 "portCellCurrent" 0)  ; PortCell class>>primCurrent
 
 ; chemins rapides de SEND_ARITH : SmallInteger + - * < > <= >= = ~=, Object ==
 (prim-fast! 1)

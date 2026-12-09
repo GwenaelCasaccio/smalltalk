@@ -123,3 +123,76 @@ Tests : `tests/sunit/primitives.st` (12 tests) — nom et numéro, inconnus refu
 receveur qui ne la porte pas, sélecteur redéfini dans une sous-classe, `BoundPrimitive` (genre
 permis ou non, révocation, genre 10), dans un vat léger (l'objet seul ne donne rien de plus que
 l'appel direct ; la `BoundPrimitive` rend le droit).
+
+## Étape 2 : ports par processus, imposés par le runtime
+
+Runtime : `st/26-ports.lisp` ; noyau : `st/kernel/82-ports.st` ; champ `port` (15) ajouté à la fin
+de `Process` (en lecture seule pour le Smalltalk, comme les champs à partir de 11).
+
+- **Le crochet.** Dans `run-prim-dispatch!` (`49-irq.lisp`), après le refus d'un conteneur scellé
+  et avant les capacités et le refus d'un vat : une primitive d'autorité (genres 1 à 9) d'un
+  processus qui a un port n'est pas exécutée. Le runtime remplace la pile `[rcv a1 … ak]` par
+  `[cellule #(n méthode rcv #(a1 … ak))]` et envoie `dispatch:` à la cellule du port, comme
+  `perform:` réécrit sa pile (une case de plus au plus, quand k = 0, comme pour
+  `doesNotUnderstand:`). Interpréteur, JIT des méthodes et profileur passent tous par `do-prim!`.
+  La réponse du port devient le résultat de la primitive. Coût sans port : la lecture du champ du
+  processus, pour les seules primitives d'autorité (bancs ci-dessous).
+- **Les cellules.** Le champ `port` tient une chaîne de `PortCell [port outer imposed]`, créées par
+  le runtime seul et gardées comme `Capability` : `basicNew` et sous-classe refusés, champs en
+  lecture seule, racine du GC (`cls-pcell`), forme fixée. `PortCell class>>primPush: aPort on: nil`
+  empile un port pour le processus actif (`Primitive usePort:during:`) ; `on: aProcess` l'impose à
+  un processus neuf (`imposePrimitivePort:`), qui ne peut plus le retirer ; `primPop: aPort` ne
+  dépile que le port du haut, s'il est celui qu'on nomme et qu'il n'est pas imposé. Un processus créé
+  hérite de la chaîne de son créateur (primitive de création, `46-sched.lisp`, comme le vat et le
+  budget).
+- **Pas de boucle.** `PortCell>>dispatch:` porte la primitive 351, qui échoue toujours : son repli
+  demande au port de répondre, et son cadre reste sur la pile pendant ce temps. Pour choisir le port
+  en vigueur, le runtime remonte les cadres (comme pour `grant:`) à la recherche d'un cadre de
+  `dispatch:` dont le receveur est une cellule de la chaîne du processus : sous un tel cadre, c'est la
+  cellule d'en dessous qui compte (`outer`, ou l'exécution directe). Le code du port (son
+  `Transcript`, son `forward:` qui renvoie le message de la méthode) ne lui revient donc jamais. Une
+  cellule forgée ne sert à rien : il faudrait qu'elle soit dans la chaîne du processus, que seul le
+  runtime construit.
+- **Refus.** Un port qui refuse répond *à la place* de la primitive : une valeur (ce que la primitive
+  rendrait en refusant, comme -1 pour un appel système) ou une erreur. Le plan prévoyait d'exécuter
+  le repli de la méthode : l'activer depuis le cadre de `dispatch:` empilerait les arguments de la
+  méthode sur un contexte dimensionné pour `dispatch:` (débordement), et le repli tournerait sous le
+  port d'en dessous. Laissé de côté : le port connaît le sens de ce qu'il remplace.
+- **Droits.** Un port n'ajoute aucun droit : ce qu'il fait exécuter passe par les contrôles
+  habituels (refus d'un vat, capacité, conteneur scellé), comme un appel direct. D'où l'avertissement
+  du code : un port ne doit pas rappeler, pendant qu'il répond, du code auquel il ne fait pas
+  confiance (ce code aurait les droits du port d'en dessous).
+- **Ports du noyau** : `PrimitivePort` (fait suivre : `forward:receiver:arguments:` = exécution
+  directe ou par le port d'en dessous), `RecordingPort` (`Primitive record: [ … ]` rend les
+  `#(nom receveur arguments)`), `StubPort` (`Primitive stub: #nom with: [:r :args | …] during: [ … ]`,
+  nom inconnu refusé), `FilterPort` (noms ou genres permis, bloc de refus).
+- **Primitives nouvelles** : 351-354 (`portCellDispatch`, `portCellPush`, `portCellPop`,
+  `portCellCurrent`), genre 0. C'est le mécanisme, pas une accélération. Empiler et imposer passent
+  par la même primitive (`primPush:on:`) pour que le cliquet `#primitiveMethods` (310) ne bouge pas ;
+  `on: nil` (le processus actif) évite de nommer `Processor` : le cliquet `#serviceMethods` reste à
+  770.
+- **Pas fait à cette étape** : réécrire `FileAccess` et `Fs useCapability:during:` sur un port. Les
+  deux marchent par le chemin existant (capacité en dernier argument, double, repli dans un vat) et
+  leurs tests passent ; les déplacer changerait le code des vats sans rien apporter aux étapes
+  suivantes, qui ne s'appuient que sur le port.
+
+Tests : `tests/sunit/ports.st` (15 tests) — seulement les primitives d'autorité, appel direct (sans
+`Fs`) confié au port, résultat transmis, doublures, code du port qui ne lui revient pas, ports
+emboîtés (celui du haut répond, ce qu'il fait exécuter va à celui d'en dessous), port retiré à une
+sortie non locale, seul le dernier port dépilé, héritage par les processus créés, port imposé qu'on
+ne peut pas retirer, refus sur un processus déjà lancé, `FilterPort`, cellules créées par le runtime
+seul, aucun droit ajouté dans un vat léger.
+
+Mesures (bancs `bench/run.sh`, instructions de la VM par unité, contre le commit de l'étape 0, qui
+est master) : `gc` +1,1 %, `gcpause` +0,6 %, `dbcodec` +0,5 %, `desktop` +0,4 %, `compile` +0,2 %,
+`fib` inchangé. Premier essai sans garde : `gc` +3,5 %, `gcpause` +4,2 % (le genre de la primitive
+était lu à chaque primitive, allocations comprises) ; depuis, une globale `ports-used`, posée à la
+création de la première cellule, est le seul test fait tant qu'aucun port n'a servi. La référence
+des bancs (`bench/baseline.txt`) est en retard sur master (`compile` −30 %, `stcompile` −6,5 %, `gc`
+et `gcpause` au-dessus du seuil) : pas mise à jour ici.
+
+Au passage : `tests/stl/88-vatsymbols.st` attendait un processus par un seul `Processor yield`
+(interdit par les règles des tests) et échouait sous `ST_JIT_THRESHOLD=1` avec le rythme changé ;
+il attend maintenant que la valeur soit posée. `tests/sunit/lispmemory.st`
+(`testDesktopWorkDoesNotGrow`) échoue sous `STL_COMPILER=smalltalk` déjà sur master (512/5 octets
+par opération) : pas traité ici.

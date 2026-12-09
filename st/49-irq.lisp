@@ -188,6 +188,8 @@
      ; conteneur : primitives refusées (terminal, interruptions, fichiers…) : la primitive échoue
      ; VmWorld scellé (st/58-vmworld.lisp) : mêmes refus qu'un monde scellé
      ((and vmw-sealed (vmw-sealed-denied? n)) 0)
+     ; port de primitives du processus (26-ports) : il répond à la place d'une primitive d'autorité
+     ((port-wanted? n) (port-dispatch! n argc))
      ; capacité explicite (plan « sans globales, primitives explicites », étape 3) : une primitive
      ; d'autorité appelée avec une Capability en dernier argument ne dépend que d'elle (genre permis,
      ; pas révoquée) ; la capacité est retirée de la pile pendant la primitive, remise si elle échoue

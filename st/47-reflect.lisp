@@ -890,6 +890,7 @@
       ((or (and (>= n 310) (<= n 314)) (= n 317)) (vsym-prim! n argc))
       ((= n 318) (if (= (proc-vat-of-active) st-nil) (vat-deny-log-prim! argc) 0))
       ((or (= n 319) (and (>= n 342) (<= n 348))) (capa-prim! n argc))
+      ((and (>= n 351) (<= n 354)) (port-prim! n argc))
       ((= n 350)
        ; Primitive class>>primInfo: nomOuNuméro → #(numéro nom genre chemin-rapide) d'après la table (21-primtable),
        ; nil si la primitive n'est pas déclarée
