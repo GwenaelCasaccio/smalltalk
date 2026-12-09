@@ -138,9 +138,12 @@ WtHost new foo: a'.
   (s run: 'Smalltalk includesKey: #WtLoaded') text printNl.
   (s run: 'WtHost new value') text printNl.
   s lastResult index printNl.
-  "--- conteneur mort"
+  "--- conteneur mort (le remplir prend plus de 30 s virtuelles sous ST_GC_STEP : le temps de la
+   session n'est pas ce qu'on vérifie ici)"
   s applyLimits: 'lisp=0'.
+  WorldSession maxMs: 300000.
   r := s run: '| a | a := OrderedCollection new. [true] whileTrue: [a add: (Array new: 1000)]'.
+  WorldSession maxMs: 30000.
   r isError printNl.
   s isDead printNl.
   ((s run: '1') text startsWith: 'conteneur mort') printNl.

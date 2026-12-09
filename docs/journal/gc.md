@@ -163,4 +163,79 @@ Journal des travaux (historique, détails, mesures), tiré de l'ancien `AGENTS.m
     - Nouveau guide `docs/memoire.md` : `--heap` et `--heap-max`, clés de `gcStats`, allocations qui échouent et leur repli, niveaux de l'alerte et `LowSpaceWatcher`, quota de GC des vats, tas des conteneurs.
     - Dans `AGENTS.md` : le guide, et le piège du cache du JIT partagé par les programmes d'un même lancement.
     - L'étape 8 (pauses bornées : région des gros objets sans déplacement, barrière de Yuasa, test de la plus longue pause) reste à faire plus tard, mesures à l'appui, comme prévu par le plan.
+  - **Étape 8.0, mesure des pauses.** Plus longue pause de chaque genre, en instructions virtuelles (`instr-count`, déterministes dans les harnais), dans `Smalltalk gcStats` : `#maxPauseInstructions` (chemin lent de l'allocation, ce que voit le processus qui alloue), `#minorMaxInstructions`, `#remarkMaxInstructions`, `#stepMaxInstructions` (pas du cycle après une mineure, remarque comprise), `#fullMaxInstructions` (`gc!`), `#compactMaxInstructions`, `#sliceMaxInstructions` (tranche de `Smalltalk gc`), et `#rememberedMax` (plus grand ensemble mémorisé parcouru par une mineure). `Smalltalk resetGcPauses` (prim 349, code -5, pas de primitive nouvelle) les remet à zéro pour mesurer sans le démarrage.
+    - **Banc** `bench/realtime/gcpauses.st` (un scénario par lancement, `GCPAUSE=…`, CLI, tas de départ 64 Mo). Plus longues pauses en instructions :
+
+      | Scénario | chemin lent | mineure | remarque | pas | mémorisés | durée |
+      |---|---|---|---|---|---|---|
+      | small (objets courts) | 1,6 M | 1,6 M | – | 25 | 202 | 4,1 s |
+      | old (40 Mo vivants, puis objets courts) | 276 M | 34 M | 39 M | 87 M | 226 | 10,2 s |
+      | big (gros objets morts jeunes) | 69 M | 1,4 M | 3,0 M | 10,9 M | 199 | 0,8 s |
+      | bigint (Karatsuba) | 1,4 M | 1,4 M | – | 25 | 321 | 1,9 s |
+      | deep (allocation au fond de 20 000 appels) | 21 M | 21 M | – | 25 | 20 200 | 3,1 s |
+      | mutate (graphe ancien modifié pendant le marquage) | 945 M | 64 M | 85 M | 15 M | 55 912 | 15,7 s |
+
+    - **Lecture des chiffres.**
+      - La pire pause, de loin, est la fin d'un cycle faite d'un bloc dans le chemin lent quand l'ancien tas manque de place (`gc-check-slow-run-eden!` → `gc-finish-cycle!`) : 276 M et 945 M (sous-étape 8.5).
+      - Viennent ensuite la remarque (39 à 85 M, sous-étape 8.4) et des pas du cycle trop gros (87 M).
+      - Une récursion profonde multiplie par 13 chaque mineure : tous les contextes anciens sont reparcourus (sous-étape 8.3).
+      - Les gros objets morts jeunes coûtent surtout des cycles (19 pour 11 mineures), pas des pauses (sous-étapes 8.1 et 8.2).
+    - **Test.** `tests/stl/15-gcstats.st` : chaque genre a une pause après une mineure, une tranche, une collecte complète et un compactage ; le chemin lent contient la mineure.
+  - **Étape 8.5, pauses du chemin lent** (faite avant 8.1-8.4 : la pire pause mesurée en 8.0). Trois changements :
+    - **Croissance avant la fin de cycle.** Quand l'ancien tas manque de place pour la promotion, `gc-check-slow-run-eden!` le fait d'abord grandir (rien ne bouge), avec de la marge (un huitième du tas et quatre nurseries) : sinon le pas d'assistance, qui peut finir le marquage par la remarque et donc promouvoir, reprenait aussitôt la place gagnée et le cycle était quand même fini d'un bloc. La fin de cycle d'un bloc et la collecte complète ne restent qu'au maximum du tas.
+    - **Cadence, l'« assist » de Go** (`gc-pace-start!`, `gc-pace-budget`).
+      - Au départ d'un cycle, il retient la place qu'il peut prendre : la moitié de la place libre et de la croissance possible.
+      - À chaque pas, la part de cette place prise depuis le pas précédent (octets alloués dans l'ancien tas, `gc-old-alloc` : promotions, gros objets) fait deux fois la même part du travail du cycle : objets marqués par le cycle précédent (au premier, un par 64 octets occupés), octets à balayer.
+      - Le pas de base reste le minimum.
+    - **Marquage d'un gros objet par morceaux** de 4 096 champs. La suite est repoussée sur la pile de marquage (l'objet, puis l'indice de reprise en entier impair), et un morceau compte pour un objet par 8 champs dans le budget du pas.
+    - **Mesures** (`bench/realtime/gcpauses.st`, plus longue pause en instructions) :
+      - old : 276 M → 82 M (pas : 87 M → 48 M) ;
+      - mutate : 945 M → 535 M, remarque 85 M → 12 M, plus de collecte complète, mais des pas de cadence jusqu'à 315 M (le tas près de son maximum, le programme promeut 1,7 Mo par mineure) ;
+      - small, bigint, deep : inchangés ;
+      - big : 69 M → 75 M. La même croissance dans `gc-reserve-run!` (gros objets qui entament la réserve) faisait un pas de cadence de 182 M et un tas de 248 Mo au lieu de 80 : laissé pour les sous-étapes des gros objets (8.1, 8.2).
+    - **Reste.** Au maximum du tas, la fin de cycle d'un bloc (mutate : 535 M) ; le coût par mineure d'une pile profonde (8.3) ; la remarque (8.4).
+    - **Test.** `tests/stl/15-gcmarkchunk.st` : un tableau ancien de 20 000 cases parcouru en plusieurs pas pendant que le programme y écrit et alloue ; rien n'est perdu (sous `ST_GC_STEP`, `ST_GC_VERIFY`, `ST_JIT_THRESHOLD=1`).
+  - **Étape 8.3, contextes anciens oubliés.** Un contexte ancien était mémorisé pour toujours, parce qu'on y écrit sans barrière : chaque collecte mineure reparcourait toute pile profonde promue.
+    - **Règle.** On écrit sans barrière dans un contexte seulement quand il est le contexte actif, et par STORE_OUTER (variable d'un bloc englobant, interpréteur et JIT des méthodes).
+      - Il est donc mémorisé quand il devient actif : `ctx-cache!`, par où passent tous les changements de contexte, et l'activation du JIT des méthodes.
+      - Il est aussi mémorisé à chaque STORE_OUTER (`ctx-touch!`).
+      - La collecte mineure l'oublie quand il ne désigne plus de jeune et n'est pas le contexte actif (`gc-ctx-keep?`).
+    - **Sauf pendant le marquage.** La remarque relit les contextes mémorisés écrits sans barrière ; un contexte actif qui reçoit un objet blanc, puis devient appelant avant une mineure, serait sinon oublié et l'objet perdu. Ce cas est trouvé par `tests/st/52-gc-incremental.lisp`, et vérifié par les contrôles 98 à 103.
+    - **Become paresseux.** Il réécrivait les références des contextes parce qu'ils étaient tous mémorisés : l'interpréteur lit le receveur d'un contexte sans suivre les transférés (`47-become` sous `ST_GC_VERIFY` : un processus suspendu lisait l'ancien receveur). Une liste à part des contextes anciens (`ctx-old` : ajoutés à leur promotion, gardés s'ils sont marqués à la fin du marquage, refaits au compactage) est mémorisée en entier par `fwd-forward-lazily!`.
+    - **Contrôles.** `gc-verify-remembered!` et `heap-verify` exigent maintenant : tout ancien qui désigne un jeune est mémorisé, contextes compris, ainsi que le contexte actif.
+    - **Mesure** (`gcpauses.st`, deep) : travail total du GC 1 053 M → 212 M instructions (÷ 5), ensemble mémorisé 20 200 → 7 322 entrées au plus. La plus longue mineure (20 M) est la promotion unique de la pile, qui reste ; small : ensemble mémorisé 202 → 8.
+    - **Test.** `tests/stl/15-gcoldctx.st` : récursion de 3 000 appels promue par les collectes, objets neufs rangés dans des contextes anciens au retour et dans une variable englobante par un bloc appelé au fond ; rien n'est perdu (sous `ST_GC_VERIFY`, `ST_GC_STEP`, `ST_JIT_THRESHOLD=1`, compilateur Smalltalk).
+  - **Étape 8.2, gros objets rendus par la collecte mineure.** Un gros objet (plus de `young-max` octets) va directement dans l'ancien tas, et mort jeune, seul un cycle entier le rendait.
+    - **Le mécanisme.**
+      - Alloué hors d'un cycle (`gc-phase` 0), un gros objet est « jeune » jusqu'à la mineure suivante : bit `meta-escaped` (sinon réservé aux contextes et aux méthodes, exclus) et vecteur `by-vec`.
+      - La barrière (`wb!`, `wb-at!`) mémorise un ancien qui le désigne : un second test, seulement quand il y en a (`by-n`).
+      - La mineure le garde s'il est atteint (`mn-fwd` : racines, nursery, objets mémorisés, autres gros objets gardés), sans le déplacer : il devient un ancien ordinaire, parcouru comme un promu. Elle rend la place des autres (`by-sweep!`, après les cellules faibles, qui sont vidées).
+      - Un gros objet jeune mémorisé n'est parcouru que s'il est gardé, et ses entrées de l'ensemble mémorisé sont retirées s'il meurt.
+      - Un gros objet qui ne trouve pas de bloc fait d'abord une mineure s'il y a des gros objets jeunes et que tout le contenu de la nursery, promu au pire, a sa place sans faire grandir le tas (`gc-big-room!`) ; ensuite seulement un pas du cycle et la croissance. Des mineures forcées dès qu'ils avaient pris un eden faisaient passer `81-lowspace` pour un emballement (le GC dominait, des chaînes vivantes de 400 Ko) ; `gc-promote-room!` comme condition faisait grandir le tas avant même la mineure (236 Mo).
+      - Un gros objet gardé est parcouru seulement dans ses cartes marquées (il n'a reçu de jeunes que par la barrière).
+      - Recul : il faut au moins la taille de l'eden en gros objets jeunes avant cette mineure, seuil doublé tant que la précédente n'en a pas rendu la moitié (jusqu'au quart du tas) ; des mineures pour rien ralentissaient un conteneur qui se remplit de gros objets vivants.
+      - L'emballement compte aussi ce que rendent les mineures (`runaway-check!`, `by-freed`).
+      - Un cycle qui commence, un become (qui utilise ce bit comme marque provisoire), un compactage les rendent d'abord ordinaires (`by-settle!`).
+    - **Pas de région à part (8.1).** Les gros objets ne bougent déjà pas dans l'ancien tas (hors compactage), et rendus par la mineure, ils ne s'y accumulent plus jusqu'au cycle suivant. La région sans déplacement reste à faire si le morcellement se montre dans les mesures.
+    - **Mesure** (`gcpauses.st`, big : 3 000 tableaux de 400 Ko morts aussitôt) : travail total du GC 1 670 M → 232 M instructions, 19 cycles → 1, tas 80 → 64 Mo, 0,78 → 0,17 s. La plus longue pause (74 M) reste celle de l'unique cycle, déjà en cours au départ : un gros objet alloué pendant un cycle est un ancien ordinaire. Les autres scénarios sont inchangés.
+    - **Statistique.** `#youngBigFreedBytes` dans `Smalltalk gcStats`.
+    - **Tests ajustés.**
+      - `81-lowspacerunaway` : ses déchets mouraient jeunes et étaient rendus à peu de frais par la mineure, ce qui n'est plus un emballement ; chacun survit maintenant à sa mineure (anneau de 3 cases dans un tableau ancien).
+      - `99-worldtool` : le conteneur qu'on remplit jusqu'à sa mort frôlait la limite de 30 s virtuelles de la session sous `ST_GC_STEP` ; ce seul `run:` a 300 s.
+    - **Test.** `tests/stl/15-gcbigyoung.st` : un gros objet jeune survit quand il est désigné par un ancien, par un autre gros objet gardé, par une variable d'un contexte appelant, par une variable englobante écrite par un bloc, ou copié en bloc dans un ancien ; les morts sont rendus ; become et become: sur des gros objets jeunes ; cellule faible vidée. Passé sous toutes les variantes.
+  - **Étape 8.3, coût de la remémorisation.** `ctx-cache!` appelait `rs-add!` à chaque retour dans un contexte ancien (le do-it d'un banc, promu, reçoit tous les retours de sa boucle) : +44 instructions par unité sur `bench/gc`. Maintenant une seule comparaison (la nursery est au-dessus de l'ancien tas) et le dernier contexte mémorisé ainsi n'est pas refait (`ctx-touched`, remis à 0 à chaque collecte mineure et chaque compactage).
+    - **Bancs, par commit** (instructions par unité) :
+
+      | Banc | master | 8.0 | 8.5 | 8.3 | 8.2 | maintenant |
+      |---|---|---|---|---|---|---|
+      | gc | 2097 | 2097 | 2097 | 2126 | 2133 | 2100 |
+      | gcpause | 5804 | 5455 | 5456 | 5523 | 5614 | 5570 |
+
+    - **Test.** `88-vatview` attendait un processus par un seul `Processor yield` (échec sous `ST_GC_VERIFY` avec ce rythme) : il attend le drapeau que pose le processus.
+    - **Référence.** `bench/baseline.txt` (gc 2070, gcpause 5401) était déjà dépassée sur master : gcpause +7,46 % dans la CI de la PR #30 (le job des bancs ne bloque pas). Elle n'est pas mise à jour ici.
+  - **Étape 8.6, plafonds des pauses.** `tests/stl/15-gcpauses.st` : quatre scénarios (objets courts, graphe ancien de 40 000 tableaux qui reçoit des objets neufs, 300 gros tableaux morts jeunes, récursion de 5 000 appels), chacun après `Smalltalk finishGcCycle` et `resetGcPauses`.
+    - **Mesures** (plus longue pause, instructions, identiques sous `VM_JIT`, `ST_GC_STEP`, `ST_GC_VERIFY` ; un peu plus sous `ST_JIT_THRESHOLD=1` et `STL_COMPILER=smalltalk`) : small 1,2-1,4 M, mutate 45 M, big 1,4 M, deep 7,0-7,3 M ; remarque 0 (cycle fini avant).
+    - **Vérifié** : pause sous environ deux fois la mesure (3 M, 100 M, 3 M, 15 M), remarque sous 20 M, aucune collecte complète ni compactage d'un bloc.
+    - **Guide.** `docs/memoire.md`, section « Pauses du GC ».
+    - **Non fait.** 8.1 (gros objets dans un espace à part) : la mineure les rend déjà (8.2), pas de mesure qui le demande. 8.4 (barrière de Yuasa, plus de remarque) : la remarque mesurée reste sous 12 M instructions ; reportée.
 

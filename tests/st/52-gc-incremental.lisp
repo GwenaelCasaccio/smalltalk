@@ -78,13 +78,16 @@
 (check 43 (heap-verify) 0)
 (oop-at-put! b 1 st-nil)
 
-; --- contexte ancien (toujours mémorisé) déjà parcouru, qui reçoit sans barrière une valeur blanche
-; (empilement, ctx-at-put!) : la remarque relit les objets mémorisés déjà marqués
+; --- contexte ancien (mémorisé quand il devient actif : ctx-touch!) déjà parcouru, qui reçoit sans
+; barrière une valeur blanche (empilement, ctx-at-put!) : la remarque relit les objets mémorisés
+; déjà marqués
 (define cxr (root-add! (oop-alloc cls-context fmt-ptr 12)))
 (define cx (aged cxr))
 (check 45 (young? cx) 0)
-(check 46 (remembered? cx) 1)
 (define wi (old-weak "empilé sans barrière"))
+; contexte qui devient actif (les collectes mineures de old-weak ont oublié le contexte propre)
+(ctx-touch! cx)
+(check 46 (remembered? cx) 1)
 (gc-start-cycle!)
 (drain!)
 (check 47 (marked? cx) 1)
@@ -207,4 +210,27 @@
   (check 96 (alive? (vec-get dead-cells j)) 0)
   (set! j (+ j 1)))
 (check 97 (> (vec-len dead-cells) 20) 1)
+
+; --- étape 8.3 : contexte ancien actif pendant le marquage, qui reçoit sans barrière une valeur
+; blanche, puis devient appelant (plus le contexte actif) avant une collecte mineure : il n'est pas
+; oublié tant que le marquage dure, la remarque le relit. Hors du marquage, propre et inactif, une
+; collecte mineure l'oublie
+(gc-finish-cycle!)
+(define cyr (root-add! (oop-alloc cls-context fmt-ptr 12)))
+(define cy (aged cyr))
+(check 98 (remembered? cy) 0)
+(define wj (old-weak "empilé puis appelant"))
+(ctx-touch! cy)
+(gc-start-cycle!)
+(drain!)
+(ctx-at-put! cy 10 (vec-get weak-cells wj))
+(gc-minor!)
+(check 99 (remembered? cy) 1)
+(gc-finish-cycle!)
+(check 100 (alive? wj) 1)
+(check 101 (st-str= (oop-at (oop-at cy 10) 0) "empilé puis appelant") 1)
+(gc-finish-cycle!)
+(gc-minor!)
+(check 102 (remembered? cy) 0)
+(check 103 (heap-verify) 0)
 (print 1)

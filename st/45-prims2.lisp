@@ -229,6 +229,8 @@
                 (let ((old low-space-sem))
                   (set! low-space-sem (if (= t (st-int -4)) 0 t))
                   (prim-return! argc (if old old st-nil))))
+               ; -5 : plus longues pauses remises à zéro (Smalltalk resetGcPauses, étape 8.0)
+               ((= t (st-int -5)) (gc-pause-reset!) (prim-return! argc st-true))
                ; -2 : finir seulement le cycle en cours (Smalltalk finishGcCycle) ; true quand il n'y en a plus
                ((= t (st-int -2))
                 (if (= gc-phase 0)
@@ -255,9 +257,17 @@
        ; place-libre collectes-mineures µs-mineures µs-mineure-max octets-promus taille-de-l'eden
        ; cycles-incrémentaux µs-remarque-max compactages plus-grand-bloc-libre instructions-du-GC
        ; octets-rendus-par-le-dernier-cycle taille-maximale-de-l'ancien-tas croissances-de-l'ancien-tas
-       ; occupé-en-%-du-maximum-après-le-dernier-cycle niveau-d'alerte réserve-de-secours-gardée)
-       (gc-ensure! 256)
-       (let ((a (array-new 24)))
+       ; occupé-en-%-du-maximum-après-le-dernier-cycle niveau-d'alerte réserve-de-secours-gardée
+       ; plus-longues-pauses-en-instructions (7 genres, gc-pause!) plus-grand-ensemble-mémorisé
+       ; octets-des-gros-objets-jeunes-rendus-par-la-mineure)
+       (gc-ensure! 512)
+       (let ((a (array-new 33)))
+         (oop-at-put! a 32 (st-int by-freed))
+         (let ((k 0))
+           (while (< k gc-pause-kinds)
+             (oop-at-put! a (+ 24 k) (st-int (gc-pause-max-at k)))
+             (set! k (+ k 1))))
+         (oop-at-put! a 31 (st-int gc-rs-max))
          (oop-at-put! a 23 (st-int (low-space-spare)))
          (oop-at-put! a 21 (st-int low-space-pct))
          (oop-at-put! a 22 (st-int low-space-level))

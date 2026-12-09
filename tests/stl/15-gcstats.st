@@ -41,5 +41,14 @@ Eval [ | s0 s1 keys w0 w1 junk |
   Smalltalk gc.
   ((Smalltalk gcStats at: #lastCycleFreedBytes) >= (20 * 10000 * 8)) printNl.
   "le champ est en lecture seule pour le Smalltalk"
-  ([Processor activeProcess instVarAt: 15 put: 0. false] on: Error do: [:e | true]) printNl
+  ([Processor activeProcess instVarAt: 15 put: 0. false] on: Error do: [:e | true]) printNl.
+  "plus longues pauses, en instructions virtuelles (plan « mémoire », étape 8.0) : une collecte
+   mineure, une collecte complète, une tranche, un compactage en ont fait ; la pause du chemin lent
+   contient celle d'une collecte mineure ; ensemble mémorisé parcouru"
+  Smalltalk gcAtOnce.
+  s1 := Smalltalk gcStats.
+  (#(#maxPauseInstructions #minorMaxInstructions #remarkMaxInstructions #stepMaxInstructions
+     #fullMaxInstructions #compactMaxInstructions #sliceMaxInstructions #rememberedMax)
+    collect: [:k | (s1 at: k) > 0]) printNl.
+  ((s1 at: #maxPauseInstructions) >= (s1 at: #minorMaxInstructions)) printNl
 ]
