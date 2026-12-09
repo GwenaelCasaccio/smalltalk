@@ -46,6 +46,22 @@ Object subclass: Edge [
   ]
   "bord non transitif : seuls ces sélecteurs, vers cet objet seulement"
   Edge class >> facet: anObject allowing: selectors [ ^self on: anObject allowing: selectors transitive: false ]
+  "le bord d'une référence en clair (inspecteur) : genre, membrane ou facette, permis, révocation ;
+   seuls class et les messages propres au mandataire lui sont envoyés"
+  Edge class >> describe: x [
+    | k m s |
+    k := self kindOf: x.
+    k == #eventual ifTrue: [^'eventual (' , x class name , ')'].
+    k == #direct ifTrue: [^'direct'].
+    m := x membraneOf.
+    s := WriteStream on: String new.
+    s nextPutAll: 'wrapped, '; nextPutAll: (m isTransitive ifTrue: ['membrane'] ifFalse: ['facette']).
+    m allowed isNil ifFalse: [
+      s nextPutAll: ', permis :'.
+      (m allowed asArray sort: [:a :b | a <= b]) do: [:sel | s space; nextPutAll: sel]].
+    m isRevoked ifTrue: [s nextPutAll: ', révoqué'].
+    ^s contents
+  ]
   "genre de bord d'une référence (seul class lui est envoyé : un mandataire y répond lui-même)"
   Edge class >> kindOf: x [
     | c |
@@ -68,6 +84,11 @@ Object subclass: Edge [
   isTransitive [ ^transitive ]
   allowed [ ^allowed ]
   edgeKind [ ^#wrapped ]
+  "ce que le bord laisse passer, vu comme un protocole structurel (types) ; nil : tout"
+  protocol [
+    allowed isNil ifTrue: [^nil].
+    ^TyProtocol selectors: (allowed asArray sort: [:a :b | a <= b]) of: root membraneTarget class
+  ]
   "bloc [:sélecteur :arguments | arguments] appelé avant chaque message vers l'objet (côté #out) :
    rend les arguments à passer, ou signale une erreur (qui ressort telle quelle)"
   check: aBlock [ check := aBlock ]
@@ -191,4 +212,4 @@ Object subclass: DirectoryCapability [
 "unité du noyau : noms libres déclarés (82-units.st, vérifié par tests/sunit/kernelunits.st)"
 "requires: Array Association BoxedFloat64 ByteArray Character Error EventualRef False FarRef Fraction Fs
   IdentityDictionary LargeNegativeInteger LargePositiveInteger LightRef NonBooleanReceiver Object Promise
-  SmallFloat64 SmallInteger String Symbol Transcript True UndefinedObject WriteStream"
+  SmallFloat64 SmallInteger String Symbol Transcript True TyProtocol UndefinedObject WriteStream"

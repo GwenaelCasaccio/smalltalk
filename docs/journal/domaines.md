@@ -432,3 +432,31 @@ Les restes du bilan, un commit par étape : rechargement d'un module, symboles p
   - texte du journal, puis rejeu (`loadSource:` et `ChangeList`) après l'arrêt, et classe inconnue une fois le module retiré.
 
   Aussi sous les trois variantes. Suite entière ; `81-fileout`, `82-classhash*`, `89-classhistory*`, `94-*`, `97-deploy`, `98-deploy-ui`, `41-stcache`, `inventory`, `kernelunits`.
+
+### Suite 4 : outils (Browser, inspecteur, types)
+
+- **Browser.**
+  - `LiveEnvironment classes` et `uncategorizedClasses` comptent les classes privées des modules liés (`ClassRegistry privateModuleClasses`). `classNamed:` et `classify:under:` résolvent par `ClassRegistry classNamed:`.
+  - `LiveClassMirror name` rend le nom persistant (`changeLogName`) : une classe privée s'affiche `unité::Classe`, à côté de son homonyme.
+  - Les catégories se rangent sous ce nom (`Behavior>>categoryClassName`) : une classe privée n'a pas la catégorie de son homonyme. Pour cela, `Behavior>>persistentName` est défini dans `82-categories.st`, car les catégories servent pendant le chargement du noyau, avant `ClassRegistry` (qui ne rend alors que le nom).
+  - Provenance d'une méthode (`moduleProvenanceOf:`, après celle des composites dans `withProvenance:of:`) :
+    - `module m` pour une classe du module ;
+    - `module m (extension)` ou `(remplace)` pour une extension ;
+    - `privé de m` pour un sélecteur privé, qui a le même texte qu'un sélecteur global (homonymes dans la liste).
+- **Inspecteur.** Une ligne « bord » pour une référence qui n'est pas directe : `Edge describe:` donne le genre, membrane ou facette, les sélecteurs permis et la révocation, sans rien envoyer à la référence que `class` et les messages propres du mandataire.
+- **Types.**
+  - `TyProtocol selectors:of:` donne le protocole d'un ensemble de sélecteurs, avec les signatures déclarées ou inférées de la classe dans le système vivant, et `any` sinon. Une classe qui n'est pas la globale de son nom n'est pas cherchée par ce nom (son homonyme aurait d'autres signatures).
+  - `Edge>>protocol` : ce qu'un bord laisse passer (nil : tout).
+  - `UnitInstance>>protocolOf:` : le protocole public d'une classe d'un module, sans ses sélecteurs privés ; `exports` donne les classes exportées.
+  - Un objet se vérifie contre ce protocole par `isAssignable:to:`.
+- **Effets de seuil.** `tests/stl/81-lowspacerunaway.st` remplissait le tas jusqu'à 90 % par blocs de 400 Ko, avec une base en pourcentage entier arrondie vers le bas. Avec le noyau un peu plus gros, il restait juste sous le seuil du niveau 2. L'arrondi se fait maintenant au bloc supérieur (0,6 % du tas, loin de la réserve vers 94 %).
+- **Mesures.** Bancs : seul `gcpause` dépasse (+3,09 %), comme sur master. `compile` −31 % (étape 3) et `stcompile` −7 % ; la référence n'est pas mise à jour.
+- **Tests.** `tests/stl/99-moduletools.st` : classes du Browser et homonymes, catégories, provenance (classe privée, exportée, extension, remplacement, sélecteur privé), exports, lignes « bord » de l'inspecteur (facette, révoquée, membrane, promesse, valeur directe), protocoles d'une facette, d'une membrane sans restriction et des classes de deux modules, vérification de types, retrait. `89-vattools` réenregistré (ligne « bord »).
+
+  Suite entière, `tui` (66), `shell` (49), variantes sur les tests touchés ; `15-gcpauses` et `81-lowspacerunaway` sous les cinq variantes.
+
+### Bilan de la suite
+
+Les restes du plan sont faits, sauf le retrait de `vat-deny` et du `grant:` ambiant, qui relève du plan « explicite ». Restent aussi deux limites :
+- un module retiré n'a plus de noms privés à défendre : ses symboles s'écrivent alors par leur texte ;
+- un module qu'on modifie par le Browser grandit d'une extension par méthode compilée, puisque son texte est l'autorité.

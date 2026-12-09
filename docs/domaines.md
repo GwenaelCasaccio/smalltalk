@@ -145,6 +145,12 @@ privée et son homonyme exportée n'ont pas la même. Le cache compilé (`StCach
 sont pas concernés : le lien d'une unité ne passe pas par `StLoader`, et l'image est prise après
 le noyau, avant tout module.
 
+Outils : le Browser montre les classes privées des modules sous `unité::Classe`, à côté de leur
+homonyme exportée (catégories et journaux par ce nom), et la provenance d'une méthode venue d'un
+module (`<- module net`, `(extension)`, `(remplace)`, `privé de net` pour un sélecteur privé).
+`inst exports` donne les classes exportées, `inst protocolOf: #Classe` le protocole public d'une
+classe du module (ses sélecteurs moins les privés), pour les types.
+
 Échanges : de même, Wire refuse un sélecteur privé d'un module lié (`WireError`), et le registre de
 données aussi (type `symbol` : `DataError`). Une classe privée s'y déclare et s'y écrit sous son
 nom persistant (`unité::Classe`, `DataClassEntry key`) : elle ne se confond pas avec une homonyme
@@ -187,6 +193,12 @@ Edge kindOf: x                    "#direct, #wrapped ou #eventual, sans envoyer 
 
 Une facette est plus légère qu'une membrane, mais un bloc passé à l'objet le reçoit tel quel :
 pour un objet qui rappelle du code de l'extérieur, prendre une membrane.
+
+`Edge describe: x` dit le bord d'une référence en clair (`'wrapped, facette, permis : w'`,
+`'eventual (Promise)'`, `'direct'`) ; l'inspecteur le montre (ligne « bord ») pour tout ce qui
+n'est pas direct. `e protocol` voit ce qu'un bord laisse passer comme un protocole structurel
+(`{ add: any -> any; size -> any }`, signatures déclarées de la classe de l'objet quand elle en a ;
+nil : tout passe), à vérifier par les types (`TypeEnvironment live isAssignable: … to: e protocol`).
 
 ## Liaisons
 

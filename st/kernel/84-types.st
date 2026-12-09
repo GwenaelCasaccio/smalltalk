@@ -242,6 +242,17 @@ Object subclass: TySig [
 TyType subclass: TyProtocol [
   | sigs |
   TyProtocol class >> sigs: aCollection [ ^self new setSigs: aCollection ]
+  "protocole de ces sélecteurs (facette, export d'un module) : signatures déclarées ou inférées de
+   aClass dans le système vivant, sinon any. Une classe qui n'est pas la globale de son nom (privée
+   d'un module) n'est pas cherchée par son nom : any"
+  TyProtocol class >> selectors: aCollection of: aClassOrNil [
+    | env ref |
+    (aClassOrNil notNil and: [(aClassOrNil respondsTo: #persistentName) and: [aClassOrNil persistentName = aClassOrNil name asString]])
+      ifTrue: [env := TypeEnvironment live. ref := TyRef name: aClassOrNil name asString args: #()].
+    ^self sigs: (aCollection asArray collect: [:s | | sig |
+      sig := env isNil ifTrue: [nil] ifFalse: [env sigFor: s asSymbol onClass: ref].
+      sig ifNil: [TySig selector: s asSymbol args: ((1 to: s numArgs) collect: [:i | TyType any]) result: TyType any]])
+  ]
   setSigs: aCollection [ sigs := (aCollection asArray copy sort: [:a :b | a selector <= b selector]; yourself) ]
   sigs [ ^sigs ]
   sigFor: aSymbol [ ^sigs detect: [:s | s selector == aSymbol] ifNone: [nil] ]
@@ -380,4 +391,4 @@ String extend [
 ]
 
 "unité du noyau : noms libres déclarés (82-units.st, vérifié par tests/sunit/kernelunits.st)"
-"requires: Array Error Grammar GrammarError Object OrderedCollection Set String WriteStream"
+"requires: Array Error Grammar GrammarError Object OrderedCollection Set String TypeEnvironment WriteStream"
