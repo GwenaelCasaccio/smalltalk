@@ -23,8 +23,9 @@ fn the_lisp_suites_pass() {
             let o = lisp_test(&[&p]);
             let out = text(&o.stdout);
             assert!(o.status.success(), "{}:\n{out}{}", p.display(), text(&o.stderr));
+            let last = out.lines().last().unwrap_or("");
             assert!(
-                out.ends_with("expectations: ok\n") && !out.starts_with("0 tests"),
+                (last.ends_with("expectations: ok") || last.contains("expectations: ok, ")) && !out.starts_with("0 tests"),
                 "{}: {out}",
                 p.display()
             );
@@ -131,4 +132,131 @@ fn without_isolation_a_vm_error_stops_the_run_in_its_test() {
     std::fs::remove_dir_all(&dir).unwrap();
     assert_eq!(o.status.code(), Some(1));
     assert!(text(&o.stderr).contains("--test needs the prelude"));
+}
+
+#[test]
+fn more_expectations_and_skips() {
+    let o = Command::new(env!("CARGO_BIN_EXE_lisp"))
+        .current_dir(env!("CARGO_MANIFEST_DIR"))
+        .args(["--test", "tests/lisptest/failing/more.lisp"])
+        .output()
+        .unwrap();
+    assert_eq!(o.status.code(), Some(4), "{}", text(&o.stderr));
+    let f = "tests/lisptest/failing/more.lisp";
+    assert_eq!(
+        text(&o.stdout),
+        format!(
+            "FAIL test-ne-in
+  {f}:3: (expect-ne 3 3)
+    got 3, expected something else
+  {f}:4: (expect-in 7 0 5)
+    got 7, expected between 0 and 5
+  {f}:5: (expect-in -1 0 5))
+    got -1, expected between 0 and 5
+FAIL test-bytes
+  {f}:8: (expect-bytes a b 27)
+    bytes differ at offset 5: got 66 67 68 69 6a 6b 6c 6d 6e 6f 70 71 72 73 74 75 …, expected 46 67 68 69 6a 6b 6c 6d 6e 6f 70 71 72 73 74 75 …
+  {f}:10: (expect-bytes a b 8)))
+    bytes differ at offset 5: got 66 67 68, expected 46 67 68
+SKIP test-skipped: raison \"citée\"
+3 tests, 6 expectations: 2 failed, 1 skipped
+"
+        )
+    );
+}
+
+#[test]
+fn only_selects_tests_by_name() {
+    let o = Command::new(env!("CARGO_BIN_EXE_lisp"))
+        .current_dir(env!("CARGO_MANIFEST_DIR"))
+        .args(["--test", "--only", "bytes", "tests/lisptest/failing/more.lisp"])
+        .output()
+        .unwrap();
+    assert_eq!(o.status.code(), Some(4));
+    let out = text(&o.stdout);
+    assert!(
+        out.starts_with("FAIL test-bytes\n") && out.ends_with("1 tests, 3 expectations: 1 failed\n"),
+        "{out}"
+    );
+    // un texte avec guillemets : un littéral Lisp échappé ; aucun test
+    let o = Command::new(env!("CARGO_BIN_EXE_lisp"))
+        .current_dir(env!("CARGO_MANIFEST_DIR"))
+        .args(["--test", "--only", "\"\\x", "tests/lisptest/failing/more.lisp"])
+        .output()
+        .unwrap();
+    assert_eq!(o.status.code(), Some(0), "{}", text(&o.stderr));
+    assert_eq!(text(&o.stdout), "0 tests, 0 expectations: ok\n");
+}
+
+#[test]
+fn junit_report() {
+    let dir = std::env::temp_dir().join(format!("lisptest-junit-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let xml = dir.join("report.xml");
+    let o = Command::new(env!("CARGO_BIN_EXE_lisp"))
+        .current_dir(env!("CARGO_MANIFEST_DIR"))
+        .args(["--test", "--test-budget", "100000", "--junit"])
+        .arg(&xml)
+        .args(["tests/lisptest/failing/crashes.lisp", "tests/lisptest/organisation.lisp"])
+        .output()
+        .unwrap();
+    assert_eq!(o.status.code(), Some(4), "{}", text(&o.stderr));
+    let report = std::fs::read_to_string(&xml).unwrap();
+    std::fs::remove_dir_all(&dir).unwrap();
+    // durées masquées (temps réel)
+    let mut masked = String::new();
+    let mut rest = report.as_str();
+    while let Some(i) = rest.find("time=\"") {
+        masked.push_str(&rest[..i + 6]);
+        rest = &rest[i + 6..];
+        let j = rest.find('"').unwrap();
+        assert!(rest[..j].chars().all(|c| c.is_ascii_digit() || c == '.'), "{report}");
+        masked.push('T');
+        rest = &rest[j..];
+    }
+    masked.push_str(rest);
+    let c = "tests/lisptest/failing/crashes.lisp";
+    let g = "tests/lisptest/organisation.lisp";
+    assert_eq!(
+        masked,
+        format!(
+            r#"<?xml version="1.0" encoding="UTF-8"?>
+<testsuites tests="8" failures="1" errors="2" skipped="1" time="T">
+  <testsuite name="{c}" tests="4" failures="1" errors="2" skipped="0" time="T">
+    <testcase classname="{c}" name="test-crash" time="T">
+      <error message="runtime error: division by zero">FAIL test-crash
+  {c}:5: (expect-eq 1 2)
+    got 1, expected 2
+  runtime error: division by zero
+    #0 test-crash+6 ({c}:6)
+</error>
+    </testcase>
+    <testcase classname="{c}" name="test-endless" time="T">
+      <error message="runtime error: instruction limit exceeded">FAIL test-endless
+  runtime error: instruction limit exceeded
+    #0 spin+2 ({c}:8)
+</error>
+    </testcase>
+    <testcase classname="{c}" name="test-expect-error" time="T">
+      <failure message="expectation failed">FAIL test-expect-error
+  {c}:13: (expect-error &quot;division&quot; returns)
+    no error, expected an error with &quot;division&quot;
+  {c}:14: (expect-error &quot;overflow&quot; divides))
+    error &quot;division by zero&quot;, expected an error with &quot;overflow&quot;
+</failure>
+    </testcase>
+    <testcase classname="{c}" name="test-after" time="T"/>
+  </testsuite>
+  <testsuite name="{g}" tests="4" failures="0" errors="0" skipped="1" time="T">
+    <testcase classname="{g}" name="test-setup-runs-before-each-test" time="T"/>
+    <testcase classname="{g}" name="test-setup-gives-a-fresh-state" time="T"/>
+    <testcase classname="{g}" name="test-skipped-in-the-middle" time="T">
+      <skipped message="pas ici"/>
+    </testcase>
+    <testcase classname="{g}" name="test-more-expectations" time="T"/>
+  </testsuite>
+</testsuites>
+"#
+        )
+    );
 }

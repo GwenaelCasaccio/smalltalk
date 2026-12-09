@@ -30,6 +30,10 @@ Compile les FILE comme un seul programme (dans l'ordre) et l'exécute ; chaque `
   --test-budget N
                  avec --test : au plus N instructions par test isolé (défaut : 2000000000 ;
                  0 = sans limite)
+  --only TEXTE   avec --test : seulement les tests dont le nom contient TEXTE
+  --junit FICHIER
+                 avec --test : rapport JUnit XML (une suite par source ; échecs, erreurs de la
+                 VM, tests ignorés par test-skip)
   --lint         vérifie le programme sans l'exécuter : avertissements sur stderr
                  (`fichier:ligne:colonne: warning: …`), prélude compris ; code 3 s'il y en a
   --trace        écrit sur stderr chaque instruction exécutée (ip, instruction, haut de pile)
@@ -51,6 +55,43 @@ fn number(flag: &str, v: Option<String>) -> Result<u64, String> {
     v.ok_or_else(|| format!("{flag} needs a value"))?
         .parse()
         .map_err(|_| format!("{flag} expects a positive integer"))
+}
+
+/// Littéral de chaîne Lisp de `s` (guillemets et barres obliques inverses échappés).
+fn lisp_string(s: &str) -> String {
+    let mut out = String::from("\"");
+    for c in s.chars() {
+        match c {
+            '"' => out.push_str("\\\""),
+            '\\' => out.push_str("\\\\"),
+            '\n' => out.push_str("\\n"),
+            _ => out.push(c),
+        }
+    }
+    out.push('"');
+    out
+}
+
+/// Chaîne (terminée par 0) désignée par la globale `name` du programme, ou `None` (globale absente
+/// ou nulle, adresse hors de la mémoire).
+fn global_text(compiled: &Compiled, vm: &Vm, name: &str) -> Option<Vec<u8>> {
+    let g = compiled.debug.globals.iter().rev().find(|g| g.name == name)?;
+    let addr = vm.cell(g.addr / 8).ok()?;
+    if addr == 0 {
+        return None;
+    }
+    let mut out = Vec::new();
+    let mut a = addr;
+    loop {
+        let cell = vm.cell(a / 8).ok()?.to_le_bytes();
+        for &b in &cell[(a % 8) as usize..] {
+            if b == 0 {
+                return Some(out);
+            }
+            out.push(b);
+        }
+        a = (a / 8 + 1) * 8;
+    }
 }
 
 fn run_traced(vm: &mut Vm, compiled: &Compiled) -> Result<(), VmError> {
@@ -77,6 +118,8 @@ fn main() -> ExitCode {
     let (mut disasm, mut trace, mut profile, mut lint, mut test) = (false, false, false, false, false);
     let mut isolate = true;
     let mut test_budget: Option<u64> = None;
+    let mut only: Option<String> = None;
+    let mut junit: Option<String> = None;
     // 0 : exécution ; 1 : débogueur (invite) ; 2 : serveur de débogage
     let mut debug = 0u8;
     let mut lisp_compiler = false;
@@ -111,6 +154,20 @@ fn main() -> ExitCode {
                 Ok(())
             }
             "--test-budget" => number("--test-budget", args.next()).map(|n| test_budget = Some(n)),
+            "--only" => match args.next() {
+                Some(t) => {
+                    only = Some(t);
+                    Ok(())
+                }
+                None => Err("--only expects a text".to_string()),
+            },
+            "--junit" => match args.next() {
+                Some(f) => {
+                    junit = Some(f);
+                    Ok(())
+                }
+                None => Err("--junit expects a file".to_string()),
+            },
             "--trace" => {
                 trace = true;
                 Ok(())
@@ -187,10 +244,16 @@ fn main() -> ExitCode {
         named.insert(0, vm::lang::TESTLIB);
         let mut run = String::new();
         if !isolate {
-            run.push_str("(set! test-isolate 0)\n");
+            run.push_str("(set! tr-isolate 0)\n");
         }
         if let Some(n) = test_budget {
-            run.push_str(&format!("(set! test-budget {n})\n"));
+            run.push_str(&format!("(set! tr-budget {n})\n"));
+        }
+        if let Some(t) = &only {
+            run.push_str(&format!("(set! tr-only {})\n", lisp_string(t)));
+        }
+        if junit.is_some() {
+            run.push_str("(set! tr-junit 1)\n");
         }
         run.push_str("(test-run!)\n");
         test_run = run;
@@ -287,9 +350,16 @@ fn main() -> ExitCode {
     let _ = stdout.flush();
     drop(stdout);
     let failures = || {
-        let g = compiled.debug.globals.iter().rev().find(|g| g.name == "test-failures")?;
+        let g = compiled.debug.globals.iter().rev().find(|g| g.name == "tr-failures")?;
         machine.cell(g.addr / 8).ok()
     };
+    if let (Ok(()), Some(path)) = (&result, &junit) {
+        let text = global_text(&compiled, &machine, "tr-junit-text").unwrap_or_default();
+        if let Err(e) = std::fs::write(path, text) {
+            eprintln!("lisp: {path}: {e}");
+            return ExitCode::from(1);
+        }
+    }
     match result {
         Ok(()) if test && failures().is_some_and(|n| n > 0) => ExitCode::from(4),
         Ok(()) => ExitCode::SUCCESS,

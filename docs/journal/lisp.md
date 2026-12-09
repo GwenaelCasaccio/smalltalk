@@ -74,3 +74,18 @@ Suite de l'étape 5 du plan précédent et du framework de tests Smalltalk : iso
   - `tests/lisptest/failing/crashes.lisp` : sortie exacte (erreur et pile, budget épuisé avec l'endroit, `expect-error` sans erreur ou avec une autre).
   - `tests/lisptest.rs` : l'erreur sous `--no-isolate` arrête la suite (code 2) ; isolée, la suite continue (code 4).
   - Mesures : la suite du prélude et celle de l'isolation (11 tests, 5 copies de `expect-error`) en 0,4 s au total dans `cargo test`.
+- **Étape 2, organisation des suites** (`src/lang/test.lisp`, `src/bin/lisp.rs`).
+  - `test-setup` et `test-teardown` (sans paramètre) d'une source entourent chacun de ses tests, dans la copie du test. On les cherche par source (la dernière définition de ce nom dans le même fichier) : deux fichiers peuvent avoir chacun les leurs. Ce ne sont pas des tests.
+  - `(test-skip "raison")` : `SKIP nom: raison`, le test compte comme ignoré. Dans une copie, il s'arrête là (message `S` puis `trap 7358`, que le parent ne prend pas pour une erreur). Sans isolation, il continue : écrire `test-skip` en dernier.
+  - Vérifications nouvelles :
+    - `expect-ne a b` ;
+    - `expect-in v bas haut` (bornes comprises) ;
+    - `expect-bytes obtenu attendu n` : le premier décalage qui diffère, puis au plus 16 octets en hexadécimal de chaque côté.
+  - Bilan : `…: ok, K skipped` ou `…: N failed, K skipped`.
+  - `--only TEXTE` : seulement les tests dont le nom contient le texte (passé au lanceur comme un littéral Lisp échappé).
+  - `--junit FICHIER` : rapport JUnit XML fait par le lanceur Lisp, avec une suite par source comme `st --test --junit` : `failure` (vérifications), `error` (erreur de la VM, message = sa première ligne), `skipped`, durées en temps réel (`clock`). La CLI lit la chaîne désignée par `tr-junit-text` dans la mémoire de la VM et l'écrit : la copie qui fait un test n'a pas de fichiers, et le lanceur n'a pas à en ouvrir.
+  - **Noms du lanceur** : ses fonctions et globales passent de `test-…` à `tr-…`. Un test s'appelle `test-…`, donc un test `test-skipped` ou `test-count` entrait en conflit avec une globale du lanceur (« already defined »). Seuls `test-run!`, `test-skip`, `test-setup` et `test-teardown` restent en `test-`.
+  - Tests :
+    - `tests/lisptest/organisation.lisp` : préparation avant chaque test, état neuf, nettoyage invisible du test suivant, `test-skip` au milieu, nouvelles vérifications aux bornes de i64 ;
+    - `tests/lisptest/failing/more.lisp` : sortie exacte des échecs de `expect-ne`, `expect-in`, `expect-bytes` (court et long) et d'une raison entre guillemets ;
+    - `tests/lisptest.rs` : `--only` (avec un texte à échapper), rapport JUnit exact (durées masquées) sur les échecs et l'organisation.
