@@ -81,10 +81,12 @@ fn a_vm_error_fails_only_its_test() {
   {f}:5: (expect-eq 1 2)
     got 1, expected 2
   runtime error: division by zero
-    #0 test-crash+6 ({f}:6)
+    #0 helper+2 ({f}:3) x=0
+    #1 test-crash+5 ({f}:6)
 FAIL test-endless
   runtime error: instruction limit exceeded
-    #0 spin+2 ({f}:8)
+    #0 spin+0 ({f}:8)
+    #1 test-endless+0 ({f}:9)
 FAIL test-expect-error
   {f}:13: (expect-error \"division\" returns)
     no error, expected an error with \"division\"
@@ -147,19 +149,24 @@ fn more_expectations_and_skips() {
         text(&o.stdout),
         format!(
             "FAIL test-ne-in
-  {f}:3: (expect-ne 3 3)
+  {f}:4: (expect-ne 3 3)
     got 3, expected something else
-  {f}:4: (expect-in 7 0 5)
+  {f}:5: (expect-in 7 0 5)
     got 7, expected between 0 and 5
-  {f}:5: (expect-in -1 0 5))
+  {f}:6: (expect-in -1 0 5))
     got -1, expected between 0 and 5
 FAIL test-bytes
-  {f}:8: (expect-bytes a b 27)
+  {f}:9: (expect-bytes a b 27)
     bytes differ at offset 5: got 66 67 68 69 6a 6b 6c 6d 6e 6f 70 71 72 73 74 75 …, expected 46 67 68 69 6a 6b 6c 6d 6e 6f 70 71 72 73 74 75 …
-  {f}:10: (expect-bytes a b 8)))
+  {f}:11: (expect-bytes a b 8)))
     bytes differ at offset 5: got 66 67 68, expected 46 67 68
 SKIP test-skipped: raison \"citée\"
-3 tests, 6 expectations: 2 failed, 1 skipped
+FAIL test-bad-doubles
+  {f}:15: (stub! \"nope\" \"price\")
+    no function \"nope\" with a source
+  {f}:16: (stub! \"price\" \"no-such-function\")
+    double refused: {f}:13:45: unknown function `no-such-function` (use `call` for function values)
+4 tests, 7 expectations: 3 failed, 1 skipped
 "
         )
     );
@@ -228,13 +235,15 @@ fn junit_report() {
   {c}:5: (expect-eq 1 2)
     got 1, expected 2
   runtime error: division by zero
-    #0 test-crash+6 ({c}:6)
+    #0 helper+2 ({c}:3) x=0
+    #1 test-crash+5 ({c}:6)
 </error>
     </testcase>
     <testcase classname="{c}" name="test-endless" time="T">
       <error message="runtime error: instruction limit exceeded">FAIL test-endless
   runtime error: instruction limit exceeded
-    #0 spin+2 ({c}:8)
+    #0 spin+0 ({c}:8)
+    #1 test-endless+0 ({c}:9)
 </error>
     </testcase>
     <testcase classname="{c}" name="test-expect-error" time="T">
@@ -259,4 +268,24 @@ fn junit_report() {
 "#
         )
     );
+}
+
+#[test]
+fn doubles_without_isolation_and_with_inlining() {
+    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/lisptest/doubles.lisp");
+    // sans isolation : le lanceur rend les sources d'origine après chaque test
+    let o = Command::new(env!("CARGO_BIN_EXE_lisp"))
+        .args(["--test", "--no-isolate"])
+        .arg(&dir)
+        .output()
+        .unwrap();
+    assert!(o.status.success(), "{}{}", text(&o.stdout), text(&o.stderr));
+    // avec l'inlining : les appels déjà inlinés dans le test en cours ne voient pas la doublure
+    let o = Command::new(env!("CARGO_BIN_EXE_lisp"))
+        .args(["--test", "--inline"])
+        .arg(&dir)
+        .output()
+        .unwrap();
+    assert_eq!(o.status.code(), Some(4), "{}", text(&o.stderr));
+    assert!(text(&o.stdout).contains("FAIL test-stub-replaces-and-reaches-inlined-callers"));
 }

@@ -1,4 +1,5 @@
-; Échecs attendus des vérifications expect-ne, expect-in, expect-bytes (tests/lisptest.rs)
+; Échecs attendus des vérifications expect-ne, expect-in, expect-bytes, des doublures refusées
+; (tests/lisptest.rs)
 (define (test-ne-in)
   (expect-ne 3 3)
   (expect-in 7 0 5)
@@ -9,3 +10,8 @@
     (expect-bytes a b 5)
     (expect-bytes a b 8)))
 (define (test-skipped) (test-skip "raison \"citée\""))
+(define (price n) (* n 3))
+(define (test-bad-doubles)
+  (stub! "nope" "price")
+  (stub! "price" "no-such-function")
+  (expect-eq (price 2) 6))

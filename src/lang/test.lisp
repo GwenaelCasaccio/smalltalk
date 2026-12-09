@@ -4,7 +4,8 @@
 ; et `test-teardown` de leur source s'il y en a. Vérifications : `expect`, `expect-eq`,
 ; `expect-ne`, `expect-in`, `expect-str`, `expect-bytes`, `expect-error` ; un échec affiche la
 ; position de la vérification (source, ligne, texte de la ligne), les valeurs, et le test
-; continue. `test-skip` ignore le test. Les vérifications lisent leur propre cadre (position de
+; continue. `test-skip` ignore le test. Doublures : `stub!`, `stub-value!`, `spy!` (`spy-count`,
+; `spy-arg`), `unstub!`, `unstub-all!`. Les vérifications lisent leur propre cadre (position de
 ; l'appel) : jamais inlinées (`return`). Les fonctions et globales du lanceur commencent par
 ; `tr-` (un test peut s'appeler `test-count`) ; seuls `test-run!`, `test-skip`, `test-setup` et
 ; `test-teardown` sont en `test-` (et `expect…`).
@@ -361,6 +362,8 @@
     (if setup (call (dbg-fn-entry setup)))
     (call (dbg-fn-entry f))
     (if teardown (call (dbg-fn-entry teardown)))
+    ; sans isolation, les doublures du test ne restent pas pour les suivants
+    (if (= tr-child 0) (unstub-all!))
     0))
 
 ; lignes de la pile d'une copie morte (`  #n nom+k …`) jusqu'au premier cadre du lanceur (source
@@ -445,6 +448,170 @@
              (free t)))
        (tr-sys-id 80 id 0 0)
        0))))
+
+; --- doublures : une fonction remplacée (`stub!`, `stub-value!`) ou espionnée (`spy!`) est
+; recompilée à l'exécution (`dbg-eval-at`, même source et même ligne), et ses dépendants
+; (fonctions qui l'avaient inlinée) avec elle : tous les appels passent par la doublure. Dans une
+; copie (tests isolés), elle disparaît avec la copie ; sans isolation, le lanceur rend les sources
+; d'origine après chaque test (`unstub-all!`). Une fonction a au plus une doublure à la fois.
+(struct tr-double name source file line count calls)
+(define tr-doubles 0)
+; les doublures dans l'ordre de création (retirées ou non)
+(define tr-double-list 0)
+; toujours 0 : `(if tr-never (return 0))` rend une doublure non inlinable (son cadre est le sien)
+(define tr-never 0)
+
+(define (tr-double-of name)
+  (if (= tr-doubles 0) (begin (set! tr-doubles (hash-new 1)) (set! tr-double-list (vec-new))))
+  (if (hash-has tr-doubles name) (hash-get tr-doubles name) 0))
+
+; la doublure de `name` (créée : source d'origine gardée), ou 0 si la fonction est inconnue ou n'a
+; pas de source
+(define (tr-double-for name)
+  (let ((f (dbg-function-named name)) (d (tr-double-of name)))
+    (if (and (= d 0) f (> (dbg-fn-line f) 0))
+        (begin
+          (set! d (xmalloc (sizeof tr-double)))
+          (set-tr-double-name! d (strdup name))
+          (set-tr-double-source! d (strdup (sb-str (dbg-source-into! (sb-new) f))))
+          (set-tr-double-file! d (dbg-file-name (vec-get dbg-files (dbg-fn-file f))))
+          (set-tr-double-line! d (dbg-fn-line f))
+          (set-tr-double-calls! d (vec-new))
+          (hash-put! tr-doubles (tr-double-name d) d)
+          (vec-push! tr-double-list d)))
+    d))
+
+; `(define (name a0 … an-1)` : la signature d'une doublure de `f`
+(define (tr-signature-into! b name f)
+  (let ((i 0))
+    (sb-puts! b "(define (")
+    (sb-puts! b name)
+    (while (< i (vec-len (dbg-fn-params f)))
+      (sb-puts! b " a")
+      (dbg-sb-int! b i)
+      (set! i (+ i 1)))
+    (sb-puts! b ") (if tr-never (return 0)) ")
+    b))
+
+; compile la source `src` de la doublure `d` ; 1, ou rapport d'échec à la position de l'appel `fp`
+(define (tr-double-compile! d src fp)
+  (dbg-eval-at (tr-double-file d) (tr-double-line d) src)
+  (if dbg-eval-ok
+      1
+      (let ((b (tr-fail-into! fp)))
+        (sb-puts! b "double refused: ")
+        (sb-puts! b dbg-compile-message)
+        (tr-report! b)
+        0)))
+
+(define (tr-unknown-function! fp name)
+  (let ((b (tr-fail-into! fp)))
+    (sb-puts! b "no function ")
+    (tr-sb-quoted! b name)
+    (sb-puts! b " with a source")
+    (tr-report! b)
+    0))
+
+; la fonction `name` appelle à la place `replacement` (nom d'une fonction de même arité) ; 1 si oui
+(define (stub! name replacement)
+  (let ((f (dbg-function-named name)) (d (tr-double-for name)) (b 0) (i 0) (r 0))
+    (if (= d 0) (return (tr-unknown-function! (frame-pointer) name)))
+    (set! b (tr-signature-into! (sb-new) name f))
+    (sb-putc! b 40)
+    (sb-puts! b replacement)
+    (while (< i (vec-len (dbg-fn-params f)))
+      (sb-puts! b " a")
+      (dbg-sb-int! b i)
+      (set! i (+ i 1)))
+    (sb-puts! b "))")
+    (set! r (tr-double-compile! d (sb-str b) (frame-pointer)))
+    (sb-free! b)
+    (return r)))
+
+; la fonction `name` rend toujours `v` (ses arguments ignorés) ; 1 si oui
+(define (stub-value! name v)
+  (let ((f (dbg-function-named name)) (d (tr-double-for name)) (b 0) (r 0))
+    (if (= d 0) (return (tr-unknown-function! (frame-pointer) name)))
+    (set! b (tr-signature-into! (sb-new) name f))
+    (dbg-sb-int! b v)
+    (sb-putc! b 41)
+    (set! r (tr-double-compile! d (sb-str b) (frame-pointer)))
+    (sb-free! b)
+    (return r)))
+
+; crochet d'un espion : un appel de plus, ses arguments (copie de [fp - 3 - n, fp - 3)) gardés
+(define tr-in-spy 0)
+(define (tr-spy-hit! d fp)
+  (if (= tr-in-spy 0)
+      (let ((f (dbg-function-named (tr-double-name d))) (n 0) (args 0) (i 0))
+        (set! tr-in-spy 1)
+        (set! n (vec-len (dbg-fn-params f)))
+        (set! args (xmalloc (* 8 (+ n 1))))
+        (store args n)
+        (while (< i n)
+          (store (+ args (* 8 (+ i 1))) (load (* 8 (+ (- fp (+ 3 n)) i))))
+          (set! i (+ i 1)))
+        (vec-push! (tr-double-calls d) args)
+        (set-tr-double-count! d (+ (tr-double-count d) 1))
+        (set! tr-in-spy 0)))
+  0)
+
+; la fonction `name` garde son comportement ; ses appels sont comptés et leurs arguments gardés
+; (`spy-count`, `spy-arg`) ; 1 si oui
+(define (spy! name)
+  (let ((d (tr-double-for name)) (src 0) (cut 0) (b 0) (r 0))
+    (if (= d 0) (return (tr-unknown-function! (frame-pointer) name)))
+    (set-tr-double-count! d 0)
+    (set-tr-double-calls! d (vec-new))
+    ; l'appel au crochet juste après la signature
+    (set! src (tr-double-source d))
+    (set! cut (+ (mem-find src (strlen src) ")" 1) 1))
+    (set! b (sb-new))
+    (sb-putn! b src cut)
+    (sb-puts! b " (tr-spy-hit! ")
+    (dbg-sb-int! b d)
+    (sb-puts! b " (frame-pointer)) (if tr-never (return 0))")
+    (sb-puts! b (+ src cut))
+    (set! r (tr-double-compile! d (sb-str b) (frame-pointer)))
+    (sb-free! b)
+    (return r)))
+
+; appels comptés par l'espion de `name` depuis `spy!`, ou -1 s'il n'y en a pas
+(define (spy-count name)
+  (let ((d (tr-double-of name)))
+    (if d (tr-double-count d) -1)))
+
+; argument `i` (à partir de 0) de l'appel `k` (à partir de 0 ; -1 : le dernier) espionné de `name` ;
+; 0 s'il n'y en a pas
+(define (spy-arg name k i)
+  (let ((d (tr-double-of name)) (calls 0) (args 0))
+    (if (= d 0) (return 0))
+    (set! calls (tr-double-calls d))
+    (if (< k 0) (set! k (+ (vec-len calls) k)))
+    (if (or (< k 0) (>= k (vec-len calls))) (return 0))
+    (set! args (vec-get calls k))
+    (if (or (< i 0) (>= i (load args))) 0 (load (+ args (* 8 (+ i 1)))))))
+
+; la source d'origine de `name` recompilée ; 1, ou 0 si elle n'avait pas de doublure
+(define (unstub! name)
+  (let ((d (tr-double-of name)))
+    (if d
+        (begin
+          (dbg-eval-at (tr-double-file d) (tr-double-line d) (tr-double-source d))
+          (hash-remove! tr-doubles name)
+          dbg-eval-ok)
+        0)))
+
+; toutes les doublures retirées ; leur nombre
+(define (unstub-all!)
+  (let ((i 0) (n 0) (d 0))
+    (if tr-double-list
+        (while (< i (vec-len tr-double-list))
+          (set! d (vec-get tr-double-list i))
+          (if (= (tr-double-of (tr-double-name d)) d)
+              (begin (unstub! (tr-double-name d)) (set! n (+ n 1))))
+          (set! i (+ i 1))))
+    n))
 
 ; --- résultats (rapport JUnit) : un bloc par test [nom source statut message texte microsecondes]
 (define tr-results 0)

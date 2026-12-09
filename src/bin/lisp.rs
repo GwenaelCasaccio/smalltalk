@@ -31,6 +31,9 @@ Compile les FILE comme un seul programme (dans l'ordre) et l'exécute ; chaque `
                  avec --test : au plus N instructions par test isolé (défaut : 2000000000 ;
                  0 = sans limite)
   --only TEXTE   avec --test : seulement les tests dont le nom contient TEXTE
+  --inline       avec --test : compiler avec l'inlining, comme sans --test (par défaut, les
+                 tests sont compilés sans : une doublure, stub! ou spy!, atteint alors tous les
+                 appels de la fonction, même ceux déjà écrits dans le test en cours)
   --junit FICHIER
                  avec --test : rapport JUnit XML (une suite par source ; échecs, erreurs de la
                  VM, tests ignorés par test-skip)
@@ -119,6 +122,7 @@ fn main() -> ExitCode {
     let mut isolate = true;
     let mut test_budget: Option<u64> = None;
     let mut only: Option<String> = None;
+    let mut inline_tests = false;
     let mut junit: Option<String> = None;
     // 0 : exécution ; 1 : débogueur (invite) ; 2 : serveur de débogage
     let mut debug = 0u8;
@@ -154,6 +158,10 @@ fn main() -> ExitCode {
                 Ok(())
             }
             "--test-budget" => number("--test-budget", args.next()).map(|n| test_budget = Some(n)),
+            "--inline" => {
+                inline_tests = true;
+                Ok(())
+            }
             "--only" => match args.next() {
                 Some(t) => {
                     only = Some(t);
@@ -287,7 +295,14 @@ fn main() -> ExitCode {
             }
         };
     }
-    let compiled = match compile_named(&named, &opts) {
+    // tests : sans inlining, chaque appel passe par l'entrée de sa fonction (une doublure les
+    // atteint tous, même ceux du test en cours ; piles d'appels complètes), sauf --inline
+    let compiled = if test && !inline_tests {
+        vm::lang::compile_for_debug(&named, &opts)
+    } else {
+        compile_named(&named, &opts)
+    };
+    let compiled = match compiled {
         Ok(c) => c,
         Err(e) => {
             match e.span {

@@ -319,7 +319,7 @@ const COPY_CHUNK: usize = 4096;
 /// l'erreur seule (`VmWorld>>deathReason`).
 pub(crate) fn failure_message(vm: &Vm, e: &crate::error::VmError) -> String {
     let mut s = e.to_string();
-    for line in backtrace_lines(vm) {
+    for line in backtrace_lines(vm, false) {
         s.push('\n');
         s.push_str(&line);
     }
@@ -338,7 +338,7 @@ pub(crate) fn failure_message(vm: &Vm, e: &crate::error::VmError) -> String {
 /// puis, comme pour une erreur, sa pile d'appels Lisp (où il en était).
 pub(crate) fn limit_message(vm: &Vm) -> String {
     let mut s = LIMIT_MESSAGE.to_string();
-    for line in backtrace_lines(vm) {
+    for line in backtrace_lines(vm, true) {
         s.push('\n');
         s.push_str(&line);
     }
@@ -350,9 +350,12 @@ pub(crate) fn limit_message(vm: &Vm) -> String {
 const FAILURE_FRAMES_HEAD: usize = 20;
 const FAILURE_FRAMES_TAIL: usize = 3;
 
-/// Pile d'appels Lisp d'une VM arrêtée par une erreur, d'après ses métadonnées de débogage
-/// (aucune ligne sans elles).
-fn backtrace_lines(vm: &Vm) -> Vec<String> {
+/// Pile d'appels Lisp d'une VM arrêtée, d'après ses métadonnées de débogage (aucune ligne sans
+/// elles). `between` : arrêtée entre deux instructions (limite d'instructions) : le cadre le plus
+/// interne est décrit à la prochaine instruction (`ip`), pas à celle qui la précède dans le code
+/// (`ip - 1`, juste après une erreur), qui peut être d'une autre fonction (saut en arrière d'une
+/// boucle au début d'une fonction).
+fn backtrace_lines(vm: &Vm, between: bool) -> Vec<String> {
     let data = vm.current_debug_info();
     if data.is_empty() {
         return Vec::new();
@@ -360,7 +363,7 @@ fn backtrace_lines(vm: &Vm) -> Vec<String> {
     let Ok(info) = crate::lang::debug::DebugInfo::decode(&data) else {
         return Vec::new();
     };
-    let frames = info.frames(vm);
+    let frames = info.frames_at(vm, between.then(|| vm.ip()));
     let n = frames.len();
     let mut out = Vec::new();
     for (depth, f) in frames.iter().enumerate() {
