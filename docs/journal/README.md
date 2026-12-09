@@ -32,5 +32,6 @@ Historique des plans, détails de mise en œuvre et mesures, rangés par thème.
 | [fuzz.md](fuzz.md) | Fuzz : notre fuzzer (couverture du Lisp et des bytecodes) et cargo-fuzz |
 | [memoire.md](memoire.md) | Mémoire Lisp et code de la VM : mesures, libération, arène, code mort |
 | [langages.md](langages.md) | Grammaires PEG à la OMeta et petits langages |
+| [primitives.md](primitives.md) | Primitives first class, ports par processus, primitives distantes, FFI distant |
 
 Guides : [jit.md](../jit.md), [grammars.md](../grammars.md), [vats.md](../vats.md), [types.md](../types.md), [tests.md](../tests.md), [numbers.md](../numbers.md), [applications.md](../applications.md), [bureau.md](../bureau.md), [web.md](../web.md), [composites.md](../composites.md).
