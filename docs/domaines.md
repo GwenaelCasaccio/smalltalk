@@ -50,7 +50,7 @@ d := Domain spawn: (DomainSpec lightVat name: 'calc'; maxMemory: 1000000; yourse
 d run: [ … ].                      "un bloc de l'appelant : mémoire partagée seulement"
 d link: aUnit.                     "module du vat, lien dans l'hôte, ou texte chargé dans la VM enfant"
 d state.  d stopReason.  d report.  d stop.
-d supports: #blocks.               "#blocks #suspend #seal #exactMemory #priority #evaluate #offer #symbols #stop"
+d supports: #blocks.               "#blocks #suspend #seal #exactMemory #priority #evaluate #offer #symbols #stop #reload"
 Domain host.  Domain current.
 ```
 
@@ -99,8 +99,18 @@ Le préréglage `module` lie des unités dans l'hôte, chacune avec sa table de 
 ```smalltalk
 d := Domain spawn: (DomainSpec module name: 'net'; yourself).
 inst := d link: (Unit named: 'net' source: '…').
+d reload: (Unit named: 'net' source: '…').   "nouvelle version (inst reload: … aussi)"
 d stop.                            "unités retirées, la dernière liée d'abord"
 ```
+
+Recharger un module garde l'instance et ses classes (exportées et privées) : les formes changent
+sur place et les instances sont migrées, les méthodes et les extensions retirées du texte
+disparaissent, une classe nouvelle est exportée ou privée selon `private:`. La table de symboles
+est refaite : un sélecteur privé est un autre objet qu'avant (un processus qui tourne encore dans
+l'ancien code ne le trouve plus). Tout est compilé à blanc avant de changer une forme : un refus
+laisse le module tel qu'il était. Refusés : un autre nom d'unité, une classe qui passe d'exportée à
+privée ou l'inverse (retirer le module puis le lier), une extension qui remplace une méthode qui
+n'était pas déjà au module, sans `overrides:`.
 
 Dans le texte de l'unité, trois commentaires :
 

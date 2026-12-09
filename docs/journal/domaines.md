@@ -382,3 +382,17 @@ Le préréglage `module` : des unités liées **dans l'hôte**, chacune avec sa 
   - Browser (provenance, homonymes), inspecteur (bords), types (protocoles des exports) ;
   - retrait de `vat-deny` et du `grant:` ambiant (plan « explicite »).
 
+
+## Suite : les restes (branche `domaines-suite`, 2026-12-09)
+
+Les restes du bilan, un commit par étape : rechargement d'un module, symboles privés sur Wire et dans le registre, changesets, image et hash des classes de module, outils.
+
+### Suite 1 : rechargement d'un module dans l'hôte
+
+- **Ce qui a été fait.** `Domain>>reload: aUnit` retrouve dans le domaine l'unité du même nom et la relie depuis son instance. Pour une instance de module, `UnitInstance>>reload:` passe par son domaine (`reloadInstance:with:`). `supports: #reload` est vrai pour `host`, `module` et `lightVat`.
+- **Comment.** `ModuleUnitLinker` part de l'instance d'avant, avec le mécanisme de rechargement du lieur générique : lien à blanc, formes changées sur place, instances migrées, méthodes retirées, extensions rendues. Trois points propres aux modules :
+  - les classes déjà liées restent dans la vue du module (les privées ne sont pas des globales) ;
+  - la table de symboles est refaite d'après le nouveau texte, et l'instance la reprend (`finish`). Une table ne peut pas importer après coup sans primitive nouvelle : un sélecteur privé change donc d'objet, ce qui est sans effet puisque tout le code du module est recompilé ;
+  - le refus d'une extension sans `overrides:` se vérifie aussi à blanc. Avant, il n'arrivait qu'au lien réel, après le changement des formes : un refus laissait des instances amputées (trap 3 dans le test). Une extension que le module avait déjà se remplace sans déclaration.
+- **Refus.** Un autre nom d'unité ; une classe qui passe d'exportée à privée ou l'inverse (retirer puis lier) ; un domaine arrêté ; le préréglage `host` renvoie à `inst reload:`.
+- **Tests.** `tests/stl/89-modulereload.st` : instance et classes gardées, migration d'une instance (champ ajouté), méthode ajoutée puis retirée, classe nouvelle exportée, extension remplacée, retour à la première version par l'instance, refus sans changement, arrêt. Aussi sous `STL_COMPILER=smalltalk`, `ST_GC_VERIFY=1 ST_GC_YOUNG=65536`, `ST_JIT_THRESHOLD=1` ; `89-module`, `89-modulepersist`, `82-unit`, `88-vatreload`, `kernelunits`.

@@ -1,0 +1,18 @@
+(true true )
+(6 6 false )
+--- nouvelle version
+même instance
+(true RlPublic 115 nil 9 )
+(10 false (#RlHelper #RlPublic #RlNew ) )
+(false false true )
+--- par l'instance, retour à v1
+(6 6 false )
+--- refus
+DomainError : no unit named autre in this domain
+LinkError : line 0: link error: RlHelper changes between exported and private (unlink the module, then link it)
+LinkError : line 0: link error: Integer>>printString replaces an existing method (declare it in overrides:)
+(6 6 '3' )
+DomainError : reload the unit instance itself (inst reload: aUnit)
+--- arrêt
+(false false false )
+DomainError : the module domain is stopped

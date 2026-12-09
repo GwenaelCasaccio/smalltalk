@@ -249,7 +249,10 @@ Object subclass: UnitInstance [
     ^nil
   ]
   "nouveau lien depuis cette instance ; rend l'instance (la même), ou signale LinkError"
-  reload: aUnit [ ^(UnitLinker unit: aUnit previous: self) link ]
+  reload: aUnit [
+    symbols isNil ifFalse: [^domain reloadInstance: self with: aUnit].
+    ^(UnitLinker unit: aUnit previous: self) link
+  ]
   "retire les extensions (la méthode d'avant revient)"
   removeExtensions [
     | mirror |
