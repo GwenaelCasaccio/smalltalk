@@ -31,21 +31,29 @@ Object subclass: ChangeLog [
     [Fs append: self path with: aString] on: Error do: [:e | Enabled := false]
   ]
   "--- entrées"
+  "méthode d'une classe d'un module : notée par le rechargement du module (son texte)"
   ChangeLog class >> logMethod: aCompiledMethod [
-    aCompiledMethod source isNil ifTrue: [^self].
-    self append: (Changes compileCommand: aCompiledMethod source in: aCompiledMethod methodClass changeName)
+    (Enabled not or: [aCompiledMethod source isNil]) ifTrue: [^self].
+    aCompiledMethod methodClass linkedModule isNil ifFalse: [^self].
+    self append: (Changes compileCommand: aCompiledMethod source in: aCompiledMethod methodClass changeLogName)
   ]
   ChangeLog class >> logSource: aString in: aBehavior [
-    self append: (Changes compileCommand: aString in: aBehavior changeName).
+    self append: (Changes compileCommand: aString in: aBehavior changeLogName).
     "méthode d'une classe tapée au REPL : déjà installée, ancien source inconnu"
     CodeChanges guard: [ | p |
       p := ModelEnvironment primParseMethod: aString.
-      p size = 2 ifTrue: [CodeChanges live noteMethod: aBehavior instanceClass name asString side: aBehavior isMeta
+      p size = 2 ifTrue: [CodeChanges live noteMethod: aBehavior instanceClass persistentName side: aBehavior isMeta
         selector: (p at: 1) old: nil new: aString existed: nil]]
   ]
   ChangeLog class >> logRemove: aSymbol in: aBehavior [
-    self append: (Changes removeSelectorCommand: aSymbol from: aBehavior changeName)
+    self append: (Changes removeSelectorCommand: aSymbol from: aBehavior changeLogName)
   ]
+  "modules (préréglage module, 89-domain.st) : lien ou rechargement d'une unité dans le domaine de
+   ce nom, retrait des unités d'un domaine ; rejoués dans le même ordre"
+  ChangeLog class >> logModule: aUnit domain: aName [
+    self append: (Changes linkModuleCommand: aUnit source named: aUnit name domain: aName)
+  ]
+  ChangeLog class >> logUnlinkModules: names [ self append: (Changes unlinkModulesCommand: names) ]
   "catégorie d'une classe changée (Behavior>>category:) ; old = ancienne catégorie (nom ou nil)"
   ChangeLog class >> logCategoryOf: aClass old: oldName [
     | cmd |
@@ -188,6 +196,8 @@ String extend [
 Behavior extend [
   "nom à utiliser dans le code (Foo, ou Foo class)"
   changeName [ ^self isMeta ifTrue: [self instanceClass name asString , ' class'] ifFalse: [self name asString] ]
+  "nom dans les journaux (relu par Changes) : persistant, unité::Classe pour une classe privée d'un module"
+  changeLogName [ ^self isMeta ifTrue: [self instanceClass persistentName , ' class'] ifFalse: [self persistentName] ]
   extendHeader [ ^self changeName , ' extend [' ]
   "définition seule (superclasse, variables d'instance et de classe) en syntaxe GNU"
   definitionString [
@@ -245,21 +255,28 @@ Behavior extend [
     ^self classCategory
   ]
   compile: aString [
-    | r prev |
-    (Compiler undeclaredNameIn: aString for: self) ifNotNil: [:e | ^UndeclaredNameError new line: (e at: 1); signal: (e at: 2)].
+    | r prev m |
+    "classe d'un module : sa vue décide (un nom absent y est une erreur de lien)"
+    m := self linkedModule.
+    m isNil ifTrue: [
+      (Compiler undeclaredNameIn: aString for: self) ifNotNil: [:e | ^UndeclaredNameError new line: (e at: 1); signal: (e at: 2)]].
     prev := self journalPrevious: aString.
     ClassHistoryStore willChange: self.
-    r := self primCompile: aString.
+    "primCompile: (redéfini par les composites), sauf pour une classe de module"
+    r := m isNil ifTrue: [self primCompile: aString] ifFalse: [m primCompile: aString in: self].
     (r isKindOf: CompiledMethod) ifTrue: [ChangeLog logMethod: r. self journalCompiled: r previous: prev. ClassHistoryStore changed: self. ^r].
     ^CompileError new line: (r at: 1); signal: (r at: 2)
   ]
   compile: aString ifFail: aBlock [
-    | r prev |
-    (Compiler undeclaredNameIn: aString for: self) ifNotNil: [:e |
-      ^aBlock numArgs = 0 ifTrue: [aBlock value] ifFalse: [aBlock value: (UndeclaredNameError new line: (e at: 1); messageText: (e at: 2); yourself)]].
+    | r prev m |
+    m := self linkedModule.
+    m isNil ifTrue: [
+      (Compiler undeclaredNameIn: aString for: self) ifNotNil: [:e |
+        ^aBlock numArgs = 0 ifTrue: [aBlock value] ifFalse: [aBlock value: (UndeclaredNameError new line: (e at: 1); messageText: (e at: 2); yourself)]]].
     prev := self journalPrevious: aString.
     ClassHistoryStore willChange: self.
-    r := self primCompile: aString.
+    "primCompile: (redéfini par les composites), sauf pour une classe de module"
+    r := m isNil ifTrue: [self primCompile: aString] ifFalse: [m primCompile: aString in: self].
     (r isKindOf: CompiledMethod) ifTrue: [ChangeLog logMethod: r. self journalCompiled: r previous: prev. ClassHistoryStore changed: self. ^r].
     ^aBlock numArgs = 0 ifTrue: [aBlock value] ifFalse: [aBlock value: (CompileError new line: (r at: 1); messageText: (r at: 2); yourself)]
   ]
@@ -270,7 +287,7 @@ Behavior extend [
     (self primRemoveSelector: aSymbol) ifFalse: [^self error: 'no method ', aSymbol].
     ChangeLog logRemove: aSymbol in: self.
     ClassHistoryStore changed: self.
-    CodeChanges guard: [CodeChanges live noteRemove: self instanceClass name asString side: self isMeta selector: aSymbol old: old].
+    CodeChanges guard: [CodeChanges live noteRemove: self instanceClass persistentName side: self isMeta selector: aSymbol old: old].
     ^aSymbol
   ]
   "journal des modifications : (sélecteur, ancien source, existait) avant la compilation, nil si le
@@ -287,7 +304,7 @@ Behavior extend [
     CodeChanges guard: [ | old existed |
       old := nil. existed := nil.
       (prev notNil and: [(prev at: 1) == aMethod selector]) ifTrue: [old := prev at: 2. existed := prev at: 3].
-      CodeChanges live noteMethod: self instanceClass name asString side: self isMeta selector: aMethod selector
+      CodeChanges live noteMethod: self instanceClass persistentName side: self isMeta selector: aMethod selector
         old: old new: aMethod source existed: existed]
   ]
 ]

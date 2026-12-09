@@ -253,6 +253,7 @@ Object subclass: Domain [
       (ClassRegistry moduleNamed: aUnit name) isNil ifFalse: [^DomainError signal: 'a module named ' , aUnit name , ' is already linked'].
       inst := (ModuleUnitLinker unit: aUnit domain: self) link.
       ClassRegistry registerModule: inst.
+      ChangeLog logModule: aUnit domain: self name.
       ^self noteUnit: inst].
     p == #lightVat ifTrue: [^vat instantiate: aUnit].
     self isSeparate ifTrue: [^world load: aUnit source].
@@ -272,7 +273,9 @@ Object subclass: Domain [
   reloadInstance: anInstance with: aUnit [
     (self units includes: anInstance) ifFalse: [^DomainError signal: 'this unit is not linked in this domain'].
     anInstance unit name = aUnit name ifFalse: [^DomainError signal: 'a reloaded module keeps its name (' , anInstance unit name , ')'].
-    ^(ModuleUnitLinker unit: aUnit domain: self previous: anInstance) link
+    (ModuleUnitLinker unit: aUnit domain: self previous: anInstance) link.
+    ChangeLog logModule: aUnit domain: self name.
+    ^anInstance
   ]
   "unités liées dans un domaine module (dans l'ordre)"
   units [ ^units ifNil: [#()] ]
@@ -297,6 +300,7 @@ Object subclass: Domain [
     (self supports: #stop) ifFalse: [^self refuse: #stop].
     "module : ses unités retirées, la dernière liée d'abord"
     spec preset == #module ifTrue: [
+      self units isEmpty ifFalse: [ChangeLog logUnlinkModules: (self units collect: [:u | u unit name]) asArray].
       self units reverseDo: [:u | u unlink. ClassRegistry unregisterModule: u].
       units := nil. dead := true. ^self].
     vat notNil ifTrue: [^vat stop].
@@ -429,13 +433,13 @@ UnitLinker subclass: ModuleUnitLinker [
   removeAdded [ exported do: [:n | (self globals includesKey: n) ifTrue: [self globals primRemoveKey: n asString mirror: mirror]] ]
   forgetAdded [ ]
   newInstanceClasses: anArray extensions: exts [
-    ^(super newInstanceClasses: anArray extensions: exts) moduleSymbols: syms
+    ^(super newInstanceClasses: anArray extensions: exts) moduleSymbols: syms; yourself
   ]
   "rechargement : l'instance (la même) prend la nouvelle table de symboles"
   finish [ ^super finish moduleSymbols: syms; yourself ]
 ]
 
 "unité du noyau : noms libres déclarés (82-units.st, vérifié par tests/sunit/kernelunits.st)"
-"requires: Association ClassRegistry Dictionary DomainError Error IdentityDictionary Object OrderedCollection
-  Processor PromiseResolver Set StCompiler StLiteralValueNode StParser Symbol UnitLinker Vat VatSymbols
-  VatView VmWorld"
+"requires: Association ChangeLog ClassRegistry Dictionary DomainError Error IdentityDictionary Object
+  OrderedCollection Processor PromiseResolver Set StCompiler StLiteralValueNode StParser Symbol UnitLinker Vat
+  VatSymbols VatView VmWorld"

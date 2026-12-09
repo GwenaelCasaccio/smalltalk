@@ -3,8 +3,12 @@
  neufs pendant les cycles, gros objets morts jeunes, récursion profonde ; chaque scénario part de
  pauses remises à zéro (Smalltalk resetGcPauses)"
 Object subclass: GcPauses [
+  "chaque scénario part d'un tas collecté : sans gcAtOnce, le cycle fini par finishGcCycle a pu
+   commencer avant que le scénario précédent lâche ses objets, et ses déchets passaient dans le
+   suivant selon la taille du noyau (big au maximum du tas, fin de cycle d'un bloc : 106 M)"
   GcPauses class >> measure: aBlock [ | s |
     Smalltalk finishGcCycle.
+    Smalltalk gcAtOnce.
     Smalltalk resetGcPauses.
     aBlock value.
     s := Smalltalk gcStats.

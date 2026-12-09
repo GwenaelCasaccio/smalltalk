@@ -132,6 +132,19 @@ Persistance : une classe privée d'un module s'écrit `unité::Classe` dans la b
 sélecteur privé n'a pas de nom hors du module : la base objet le refuse (`DbError`). Deux modules
 liés ne portent pas le même nom d'unité.
 
+Une méthode compilée plus tard dans une classe d'un module (Browser, `compile:`) est ajoutée à son
+texte (une extension de sa propre classe) et le module est rechargé : un module est son texte, et
+la méthode suit les mêmes règles qu'au lien (sa vue, global par défaut, privé déclaré).
+
+Journal des changements (`ChangeLog`) : les liens et rechargements de modules y sont notés avec
+leur texte (`Changes linkModule:named:domain:`), l'arrêt d'un domaine module aussi
+(`Changes unlinkModules:`) ; une classe privée y est nommée `unité::Classe`. Le journal rejoue
+donc les modules dans l'ordre, et `ChangeList fromCommands:` les relit (changements `#module`).
+Les empreintes des classes (`ClassShape`, `ClassCode`) hachent le nom persistant : une classe
+privée et son homonyme exportée n'ont pas la même. Le cache compilé (`StCache`) et l'image ne
+sont pas concernés : le lien d'une unité ne passe pas par `StLoader`, et l'image est prise après
+le noyau, avant tout module.
+
 Échanges : de même, Wire refuse un sélecteur privé d'un module lié (`WireError`), et le registre de
 données aussi (type `symbol` : `DataError`). Une classe privée s'y déclare et s'y écrit sous son
 nom persistant (`unité::Classe`, `DataClassEntry key`) : elle ne se confond pas avec une homonyme
