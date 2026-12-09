@@ -22,7 +22,7 @@ fn make_vm(entry: &[Step], keys: Vec<u64>, cols: u16, rows: u16) -> vm::Vm {
     // de la réactivité le règlent eux-mêmes)
     let mut steps = vec![Step::Load("Eval [ Desktop unresponsiveMicros: 1000000000000000 ]".into())];
     steps.extend(entry.iter().cloned());
-    let mut vm = common::st_image(1 << 24, || Some(Box::new(vm::fs::MemFs::new().with_env("HOME", "/home")))).vm(&steps);
+    let mut vm = common::st_image(1 << 25, || Some(Box::new(vm::fs::MemFs::new().with_env("HOME", "/home")))).vm(&steps);
     vm.set_fs(Box::new(vm::fs::MemFs::new().with_env("HOME", "/home")));
     vm.set_term_size(cols, rows);
     // horloge virtuelle : délai de grâce des do-it, Delay et touches programmées déterministes

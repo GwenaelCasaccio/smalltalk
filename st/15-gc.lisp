@@ -80,6 +80,17 @@
 
 (define sth-base 0)
 (define sth-end 0)
+; tas extensible (plan « mémoire », étape 1) : [sth-base, sth-max) est réservé (seules les pages
+; touchées coûtent), l'ancien tas n'en occupe que [sth-base, sth-end) ; sth-end recule (heap-grow!,
+; rien ne bouge) vers un objectif souple, gc-goal-factor fois le vivant après un cycle, au moins la
+; taille de départ (gc-heap-initial, 0 : toute la place réservée, le tas ne grandit pas) ; en dernier
+; recours quand une allocation de l'ancien tas échoue, au lieu du tas plein. Un petit tas fixe faisait
+; travailler le GC sans fin (travail par octet alloué ≈ vivant ÷ place libre : 400 tableaux de 400 Ko,
+; 36 collectes complètes dans 16 Mo, 2 dans 64 Mo), un grand tas fixe multiplie la mémoire prise
+(define sth-max 0)
+(define gc-heap-initial 0)
+(define gc-goal-factor 4)
+(define gc-grows 0)
 (define fl-nbins 40)
 (define fl-bins 0)
 (define fl-total 0)
@@ -231,7 +242,9 @@
 ; déplace rien : possible hors d'un point sûr)
 (define (old-alloc-raw n)
   (if (and (> (+ ol-free n) ol-limit) (= (old-refill! n) 0)
-           (or (!= gc-phase 2) (begin (gc-sweep-step! sth-end) (= (old-refill! n) 0))))
+           (or (!= gc-phase 2) (begin (gc-sweep-step! sth-end) (= (old-refill! n) 0)))
+           ; dernier recours : l'ancien tas grandit (un quart de plus, au moins n)
+           (or (= (heap-grow! (max n (/ (- sth-end sth-base) 4))) 0) (= (old-refill! n) 0)))
       0
       (let ((o ol-free))
         (set! ol-free (+ o n))
@@ -305,15 +318,17 @@
 ; --- tas [base, base + size) dont les objets occupent [base, top) sans trou ; nursery vide
 (define (heap-setup! base size top)
   (set! sth-base base)
-  (set! sth-end (+ base size))
+  (set! sth-max (+ base size))
+  (set! sth-end (if (and (> gc-heap-initial 0) (< gc-heap-initial size))
+                    (max (+ base (* 8 (/ gc-heap-initial 8))) top)
+                    sth-max))
   (set! fl-bins om-other)
   (fl-clear!)
   (set! ol-free top)
   (set! ol-limit sth-end)
-  (set! gc-reserve (max 8192 (/ size 8)))
-  (set! gc-want gc-reserve)
+  (gc-reserve-setup!)
   ; premier cycle incrémental quand la moitié du tas est prise
-  (set! gc-trigger (/ size 2))
+  (set! gc-trigger (/ (- sth-end sth-base) 2))
   (set! gc-phase 0)
   (set! gc-marking 0)
   (let ((p (+ om-other (* 8 fl-nbins))) (bits (* 8 (>> (+ (>> size 6) 7) 3))))
@@ -330,12 +345,19 @@
     (rs-clear-bits!)
     (nursery-setup! p)))
 
+; réserve d'après la taille actuelle de l'ancien tas
+(define (gc-reserve-setup!)
+  (set! gc-reserve (max 8192 (/ (- sth-end sth-base) 8)))
+  (set! gc-want gc-reserve))
+
 ; eden et survivants à partir de p (dans om-other) ; nursery vide
 (define (nursery-setup! p)
-  ; défaut : un seizième du tas, 2 Mo au plus ; un petit tas (moins de 512 Ko) garde jusqu'à la moitié
-  ; de sa taille (256 Ko au plus : il ne collecte pas plus tôt qu'avant)
+  ; défaut : un seizième du tas (de sa taille de départ), 2 Mo au plus ; un petit tas (moins de
+  ; 512 Ko) garde jusqu'à la moitié de sa taille (256 Ko au plus : il ne collecte pas plus tôt
+  ; qu'avant)
   (let ((e (if (> gc-young-size 0) gc-young-size
-               (max 4096 (min 2097152 (max (/ om-size 16) (min (/ om-size 2) 262144)))))))
+               (let ((h (if (> gc-heap-initial 0) (min gc-heap-initial om-size) om-size)))
+                 (max 4096 (min 2097152 (max (/ h 16) (min (/ h 2) 262144))))))))
     (set! e (* 8 (/ (min e (/ om-size 2)) 8)))
     (set! surv-size (* 8 (/ (max 1024 (/ e 8)) 8)))
     (set! eden-base p)
@@ -401,7 +423,37 @@
 ; la place libre de l'ancien tas ; listes et ensemble mémorisé (contextes anciens) sont gardés
 (define (gc-image-skips! b)
   (sb-putc! b 32) (sb-int! b nur-lo) (sb-putc! b 32) (sb-int! b (+ om-other om-size))
-  (sb-putc! b 32) (sb-int! b ol-free) (sb-putc! b 32) (sb-int! b ol-limit))
+  (sb-putc! b 32) (sb-int! b ol-free) (sb-putc! b 32) (sb-int! b ol-limit)
+  (heap-reserved-skip! b))
+; place réservée au-delà de l'ancien tas (rien à copier : image, clonage d'un monde)
+(define (heap-reserved-skip! b)
+  (if (< sth-end sth-max) (begin (sb-putc! b 32) (sb-int! b sth-end) (sb-putc! b 32) (sb-int! b sth-max))))
+
+; l'ancien tas grandit d'au moins n octets (par 64 Ko, jusqu'à sth-max) ; rien ne bouge : possible
+; hors d'un point sûr ; 1 si la place a grandi
+(define (heap-grow! n)
+  (let ((o sth-end) (ne (min sth-max (+ sth-end (* 65536 (/ (+ n 65535) 65536))))))
+    (if (<= ne o)
+        0
+        (begin
+          (set! sth-end ne)
+          (cond ((= ol-limit o) (set! ol-limit ne))
+                ; balayage en cours (il va jusqu'à sth-end, relu) : bloc libre hors des listes, qu'il
+                ; reprendra ; sinon dans les listes
+                ((= gc-phase 2) (fl-format! o (- ne o)))
+                (else (fl-free! o (- ne o))))
+          (set! gc-grows (+ gc-grows 1))
+          (let ((w gc-want) (r gc-reserve))
+            (gc-reserve-setup!)
+            ; place visée réduite (vivant qui entamait la réserve) : gardée telle quelle
+            (if (< w r) (set! gc-want w)))
+          1))))
+; après un cycle : objectif souple, gc-goal-factor fois l'occupé (vivants et objets alloués pendant
+; le cycle), au moins la taille de départ
+(define (heap-grow-to-goal!)
+  (if (< sth-end sth-max)
+      (let ((goal (* gc-goal-factor (- (- sth-end sth-base) (old-free-bytes)))))
+        (if (> goal (- sth-end sth-base)) (heap-grow! (- goal (- sth-end sth-base)))))))
 ; tous les contextes de l'ancien tas mémorisés (tas recopié : clonage d'un monde)
 (define (rs-remember-contexts!)
   (let ((o (old-skip sth-base)))
@@ -793,6 +845,7 @@
   (set! gc-phase 0)
   (set! sw-pos 0)
   (set! gc-cycles (+ gc-cycles 1))
+  (heap-grow-to-goal!)
   ; cycle suivant quand la moitié de la place libre est prise (assez tôt pour finir avant la réserve)
   (set! gc-trigger (if gc-eager sth-end (max (+ gc-want (* 2 (- nur-hi nur-lo))) (/ (old-free-bytes) 2)))))
 
@@ -1228,7 +1281,9 @@
   (if (and (> bytes young-max) (< (- ol-limit ol-free) bytes) (= (old-refill! bytes) 0))
       (begin
         (gc!)
-        (if (and (= (old-refill! bytes) 0) (>= (old-free-bytes) bytes))
+        ; toujours pas de bloc : l'ancien tas grandit s'il le peut, sinon compactage
+        (if (and (= (old-refill! bytes) 0) (or (= (heap-grow! bytes) 0) (= (old-refill! bytes) 0))
+                 (>= (old-free-bytes) bytes))
             (begin (gc-compact-old!) (if (< (- ol-limit ol-free) bytes) (old-refill! bytes)))))))
 ;  --- vérifications (débogage, tests)
 ; tout l'ancien tas parcouru jusqu'à sa fin exacte, la nursery aussi ; chaque classe et chaque champ

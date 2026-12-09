@@ -41,9 +41,12 @@ include!(concat!(env!("OUT_DIR"), "/embedded.rs"));
 const USAGE: &str = "usage: st [OPTIONS] FILE.st...
 
 Charge le noyau Smalltalk (st/kernel/*.st) puis les FILE dans l'ordre, et exécute leurs instructions.
-  --heap BYTES   taille de chacun des deux demi-espaces du tas Smalltalk, en octets (défaut :
-                 67108864 ; le noyau vivant occupe environ 1,4 Mo ; la mémoire n'est prise qu'à
-                 l'usage ; un tas plus petit multiplie les GC)
+  --heap BYTES   taille de départ de l'ancien tas Smalltalk, en octets (défaut : 67108864 ; le
+                 noyau vivant occupe environ 1,4 Mo ; un tas plus petit multiplie les GC) ; il
+                 grandit ensuite vers quatre fois ce qui y vit, jusqu'à --heap-max
+  --heap-max BYTES
+                 taille maximale de l'ancien tas (défaut : 4 × --heap ; réservée, la mémoire
+                 n'est prise qu'à l'usage)
   -i             shell interactif (touches spéciales, couleurs) après le chargement des FILE
   --gui          bureau plein écran (fenêtres, souris) après le chargement des FILE
   --no-kitty     n'active pas le protocole clavier kitty (⌘ non détecté)
@@ -132,6 +135,7 @@ fn st_string(s: &str) -> String {
 fn image_file(
     compiled: &vm::lang::Compiled,
     heap: u64,
+    heap_max: u64,
     template: bool,
     bootstrap: bool,
     st_jit: Option<u64>,
@@ -145,7 +149,7 @@ fn image_file(
     compiled.code.hash(&mut h);
     let code = h.finish().to_le_bytes();
     let cfg = format!(
-        "{} {} {heap} {} {} {}",
+        "{} {} {heap} {heap_max} {} {} {}",
         env!("CARGO_PKG_VERSION"),
         compiled.memory_cells,
         template as u8,
@@ -183,6 +187,7 @@ fn read(p: &Path) -> Result<String, String> {
 
 fn run() -> Result<ExitCode, String> {
     let mut heap: u64 = 1 << 26;
+    let mut heap_max: Option<u64> = None;
     let mut files: Vec<String> = Vec::new();
     let mut interactive = false;
     let mut gui = false;
@@ -263,6 +268,13 @@ fn run() -> Result<ExitCode, String> {
                     .next()
                     .and_then(|v| v.parse().ok())
                     .ok_or("--heap expects a positive integer")?;
+            }
+            "--heap-max" => {
+                heap_max = Some(
+                    args.next()
+                        .and_then(|v| v.parse().ok())
+                        .ok_or("--heap-max expects a positive integer")?,
+                );
             }
             f if f.starts_with('-') => return Err(format!("unknown option {f}\n{USAGE}")),
             f => files.push(f.to_string()),
@@ -409,6 +421,8 @@ fn run() -> Result<ExitCode, String> {
         file_texts.push("Eval [ ChatServer runFromEnvironment ]\n".to_string());
     }
     let late = sources.len() - kernel.len() + file_texts.len();
+    // taille maximale de l'ancien tas : quatre fois sa taille de départ, au moins celle-ci
+    let heap_max = heap_max.unwrap_or(heap.saturating_mul(4)).max(heap);
     let mode = if gui {
         2
     } else if interactive {
@@ -418,7 +432,7 @@ fn run() -> Result<ExitCode, String> {
     };
     let mut boot: Vec<Vec<u8>> = vec![
         format!(
-            "{heap} {} {mode} {} {late} {} {} {}",
+            "{heap} {} {mode} {} {late} {} {} {} {heap_max}",
             world_template as u8,
             kernel.len(),
             after_smalltalk as u8,
@@ -442,11 +456,11 @@ fn run() -> Result<ExitCode, String> {
     // compilateur Lisp écrit en Lisp (Lisp useLispCompiler:)
     srcs.extend(vm::lang::LISP_COMPILER);
     srcs.push(("(pilote)", &driver));
-    // mémoire Lisp (cellules) : `heap` (les deux demi-espaces du tas Smalltalk, en octets, tiennent
-    // dans `heap` cellules) plus une marge de 24 Mo (runtime, conteneurs, zone des caches en ligne
+    // mémoire Lisp (cellules) : `heap_max` (les deux blocs du tas Smalltalk, réservés à leur taille
+    // maximale, en octets, tiennent dans `heap_max` cellules) plus une marge de 24 Mo (runtime, conteneurs, zone des caches en ligne
     // du JIT des méthodes ; 16 Mo ne suffisaient plus pour World fromTemplate: 8388608 sous
     // --heap 8388608 une fois le noyau grossi) ; allouée paresseusement
-    let cells = (heap + (3 << 20)).max(1 << 23);
+    let cells = (heap_max + (3 << 20)).max(1 << 23);
     let opts = CompileOptions {
         heap_cells: cells,
         prelude: true,
@@ -464,7 +478,7 @@ fn run() -> Result<ExitCode, String> {
     vm.set_boot_items(boot);
     // image : seulement pour le noyau embarqué (un noyau --kernel sert aux essais de bootstrap)
     let image_path = if image && kernel_dir_given.is_none() {
-        image_file(&compiled, heap, world_template, bootstrap_smalltalk, st_jit)
+        image_file(&compiled, heap, heap_max, world_template, bootstrap_smalltalk, st_jit)
     } else {
         None
     };

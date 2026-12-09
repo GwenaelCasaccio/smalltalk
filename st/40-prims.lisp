@@ -176,7 +176,8 @@
       (begin
         (gc!)
         (> bytes (new-room bytes)))))
-(define (new-room bytes) (if (> bytes young-max) (old-free-bytes) (gc-free-bytes)))
+; place que l'ancien tas peut encore prendre en grandissant comprise
+(define (new-room bytes) (+ (- sth-max sth-end) (if (> bytes young-max) (old-free-bytes) (gc-free-bytes))))
 
 (define (def-prim! c sel nargs n)
   (method-install! c (st-symbol sel) (make-prim-method nargs n (st-symbol sel) c)))

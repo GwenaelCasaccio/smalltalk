@@ -145,14 +145,15 @@ Object subclass: SystemDictionary [
    l'ancien tas, taille de l'eden ; cycles incrémentaux de l'ancien tas finis, plus longue remarque ;
    compactages, plus grand bloc libre d'un seul tenant ; travail du GC fait par l'allocation
    (instructions virtuelles, comme Process>>gcInstructions), octets des morts rendus par le dernier
-   cycle de l'ancien tas"
+   cycle de l'ancien tas ; taille maximale de l'ancien tas (#heapBytes : sa taille actuelle, qui
+   grandit vers un objectif souple) et nombre de fois où il a grandi"
   gcStats [
     | a d |
     a := self primGcStats.
     d := Dictionary new.
     #(#collections #totalMicroseconds #maxMicroseconds #lastMicroseconds #copiedBytes #liveBytes #heapBytes #freeBytes
       #minorCollections #minorMicroseconds #minorMaxMicroseconds #promotedBytes #edenBytes #cycles #remarkMaxMicroseconds
-      #compactions #largestFreeBytes #gcInstructions #lastCycleFreedBytes)
+      #compactions #largestFreeBytes #gcInstructions #lastCycleFreedBytes #heapMaxBytes #heapGrowths)
       doWithIndex: [:k :i | d at: k put: (a at: i)].
     ^d
   ]

@@ -57,6 +57,9 @@
 (define vmw-child 0)
 (define (vmw-child-reset!)
   (set! vmw-child 1)
+  ; un conteneur cloné garde la taille de l'ancien tas de l'hôte au moment du clonage, sans grandir
+  ; (la place réservée au-delà n'a pas été copiée)
+  (set! sth-max sth-end)
   (if st-procs
       (let ((i 0))
         (while (< i (oop-size st-procs))
@@ -83,6 +86,7 @@
     (sb-putc! b 32) (sb-int! b om-free) (sb-putc! b 32) (sb-int! b om-limit)
     (if (< ol-free ol-limit)
         (begin (sb-putc! b 32) (sb-int! b ol-free) (sb-putc! b 32) (sb-int! b ol-limit)))
+    (heap-reserved-skip! b)
     (let ((r (sys vmw-op-spawn (sb-str b) (sb-len b) 0 0)))
       (sb-free! b)
       (if (= r 0) (vmw-child-reset!))

@@ -71,7 +71,8 @@ const DRIVER: &str = "
       (stjit-configure! stjit)
       (if (= (boot-image-load!) 0)
           (begin
-            (om-init! 16777216)
+            (set! gc-heap-initial 16777216)
+            (om-init! 67108864)
             (let ((i 0))
               (while (< i nk)
                 (if (= (st-load-kernel! (boot-item (+ 1 (* 2 i))) (boot-item (+ 2 (* 2 i)))) 0) (trap 9))

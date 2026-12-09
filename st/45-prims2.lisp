@@ -231,11 +231,13 @@
        ; Smalltalk primGcStats : #(collectes µs-total µs-max µs-dernière octets-copiés vivant taille-du-tas
        ; place-libre collectes-mineures µs-mineures µs-mineure-max octets-promus taille-de-l'eden
        ; cycles-incrémentaux µs-remarque-max compactages plus-grand-bloc-libre instructions-du-GC
-       ; octets-rendus-par-le-dernier-cycle)
+       ; octets-rendus-par-le-dernier-cycle taille-maximale-de-l'ancien-tas croissances-de-l'ancien-tas)
        (gc-ensure! 256)
-       (let ((a (array-new 19)))
+       (let ((a (array-new 21)))
          (oop-at-put! a 17 (st-int gc-work-total))
          (oop-at-put! a 18 (st-int gc-freed-last))
+         (oop-at-put! a 19 (st-int (- sth-max sth-base)))
+         (oop-at-put! a 20 (st-int gc-grows))
          (oop-at-put! a 15 (st-int gc-compactions))
          (oop-at-put! a 16 (st-int (max (fl-largest) (- om-limit om-free))))
          (oop-at-put! a 13 (st-int gc-cycles))
@@ -251,7 +253,7 @@
          (oop-at-put! a 3 (st-int gc-time-last))
          (oop-at-put! a 4 (st-int gc-bytes-total))
          (oop-at-put! a 5 (st-int gc-live-last))
-         (oop-at-put! a 6 (st-int om-size))
+         (oop-at-put! a 6 (st-int (- sth-end sth-base)))
          (oop-at-put! a 7 (st-int (gc-free-bytes)))
          (prim-return! argc a)))
       (else prim-unknown))))
