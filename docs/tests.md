@@ -1,7 +1,8 @@
 # Écrire des tests en Smalltalk
 
 Le framework de tests fait partie du noyau : il est disponible partout (CLI, shell, bureau).
-Un test est une méthode `test…` d'une sous-classe de `TestCase`.
+Un test est une méthode `test…` d'une sous-classe de `TestCase`. Les tests Lisp (`lisp --test`,
+runtime Smalltalk, depuis le bureau) : voir [Tests Lisp](#tests-lisp).
 
 ```smalltalk
 TestCase subclass: StackTest [
@@ -329,6 +330,114 @@ qu'il fait (globales, classes, méthodes, objets) ne reste après lui. Toute une
 `isolated` côté classe → `true` ; une méthode : `<isolated>` (ou `<tag: #isolated>`) ; un scénario : `@isolated`. Coût : environ 0,1 s par test.
 Dans un conteneur, pas de `Delay` ni de tranches de temps : le délai est la limite de temps du
 conteneur.
+
+## Tests Lisp
+
+Les programmes Lisp (`src/lang`, le runtime Smalltalk `st/*.lisp`) ont leur propre lanceur,
+`lisp --test` (`src/lang/test.lisp`). Un test est une fonction sans paramètre dont le nom commence
+par `test-` :
+
+```lisp
+(define (sq x) (* x x))
+
+(define (test-squares)
+  (expect-eq (sq 3) 9)
+  (expect (> (sq 2) 3)))
+```
+
+```
+$ lisp --test carres.lisp
+1 tests, 2 expectations: ok
+```
+
+Un échec donne `source:ligne`, la forme et les valeurs ; toutes les vérifications d'un test sont
+faites, même après un échec. Avec `(expect-eq (sq 3) 10)` à la ligne 5 :
+
+```
+FAIL test-squares
+  carres.lisp:5: (expect-eq (sq 3) 10)
+    got 9, expected 10
+1 tests, 2 expectations: 1 failed
+```
+
+Code de sortie : 0 si tout passe, 4 s'il y a un échec.
+
+### Vérifications
+
+| Forme | Vérifie |
+|---|---|
+| `(expect c)` | `c` non nul |
+| `(expect-eq obtenu attendu)` / `(expect-ne a b)` | égalité (ou différence) de mots |
+| `(expect-in v bas haut)` | `bas <= v <= haut` |
+| `(expect-str obtenu attendu)` | chaînes (les deux sont montrées) |
+| `(expect-bytes p q n)` | `n` octets en mémoire (en hexadécimal, 16 au plus) |
+| `(expect-error "motif" f)` | appeler `f` lève une erreur de la VM qui contient `motif` (`"division"`, `"trap 2"`…) |
+
+### Isolation
+
+Chaque test tourne dans une **copie de la VM** prise après le niveau principal du programme. Une
+erreur de la VM (division par zéro, dépassement, `trap`, adresse hors limites) ne fait échouer que
+son test, avec l'erreur et la pile d'appels ; ce qu'un test change (globales, mémoire) ne touche pas
+les suivants. Un budget d'instructions par test (`--test-budget N`, 2 milliards par défaut) arrête une
+boucle sans fin. Ce qu'un test écrit ne sort pas ; `--no-isolate` lance tout dans la même VM
+(sorties visibles, mais une erreur arrête la suite).
+
+### Organisation
+
+- `test-setup` et `test-teardown` (sans paramètre) : appelées autour de chaque test de la même source.
+- `(test-skip "raison")` : le test s'arrête, compté comme ignoré (`SKIP test-x: raison`).
+- `--only TEXTE` : seulement les tests dont le nom contient `TEXTE`.
+- `--junit fichier.xml` : rapport JUnit (une suite par source).
+- Les noms du lanceur sont `test-run!`, `test-skip`, `test-setup`, `test-teardown`, `expect…` et
+  `tr-…` : ne pas en définir d'autres sous ces noms.
+
+### Doublures
+
+Elles remplacent une fonction le temps d'un test, par compilation à chaud (les fonctions qui
+l'avaient inlinée sont recompilées) ; elles disparaissent avec la copie du test.
+
+```lisp
+(define (test-out-of-memory)
+  (stub-value! "malloc" 0)              ; malloc rend toujours 0
+  (expect-error "trap 2" make-big-table))
+
+(define (test-counts-calls)
+  (spy! "helper")                       ; compte et garde les arguments
+  (run-something)
+  (expect-eq (spy-count "helper") 2)
+  (expect-eq (spy-arg "helper" -1 0) 42)) ; premier argument du dernier appel
+```
+
+`(stub! "f" "g")` fait appeler `g` à la place de `f` ; `unstub!`, `unstub-all!` les retirent (utile
+seulement avec `--no-isolate`). `lisp --test` compile **sans inlining** pour qu'une doublure atteigne
+aussi les appels écrits dans le test lui-même ; `--inline` compile comme sans `--test`.
+
+### Tests du runtime Smalltalk
+
+`tests/st/*.lisp` sont des suites lancées **dans le runtime** (`st/*.lisp` chargé) par le harnais
+`runtime_programs` (`cargo test --release --test smalltalk runtime_programs`). Le niveau principal
+(`(om-init! …)`, classes, objets de départ) tourne une fois, puis chaque test dans une copie : il part
+de cet état. Un test qui dépend de ce qu'un autre a fait (un même graphe suivi à travers plusieurs
+collectes) doit les réunir en un seul test. Le runtime y est compilé avec l'inlining, comme `st`. Un
+`.txt` à côté donne le début attendu du texte écrit par le niveau principal. Lancer aussi sous les
+variantes du GC et du JIT (`ST_GC_VERIFY=1 ST_GC_YOUNG=65536`, `ST_GC_STEP=200 ST_GC_YOUNG=65536`,
+`ST_JIT_THRESHOLD=1`).
+
+Les doublures y servent à atteindre les chemins d'erreur : `tests/st/55-gc-doubles.lisp` empêche
+l'ancien tas de grandir (`stub-value! "heap-grow!" 0`) et attend le tas plein (`trap 2`).
+
+### Depuis Smalltalk et le bureau
+
+```smalltalk
+(Lisp runTests: 'tests/lisptest/stdlib.lisp') summary.
+Lisp runTests: '(define (test-a) (expect-eq 1 1))' named: 'essai.lisp'.
+```
+
+Chaque test devient un `LispTest` (un test du framework) qui tourne dans une VM imbriquée ; son issue
+vient du rapport : passé, échec (endroit `fichier:ligne`, détails), erreur de la VM (message, pile
+Lisp), ignoré. Dans **Recette (tests)**, « Lisp : fichier de tests… » ajoute un fichier `.lisp` à
+l'arbre ; « Aller au code » ouvre l'éditeur à la ligne de l'échec ; « Déboguer » ouvre la session Lisp
+du test, lancé sans copie et arrêté sur son erreur (Mise au point Lisp).
 
 ## Tests golden ou framework ?
 
