@@ -26,6 +26,7 @@ View subclass: RemoteProbeView [
     c = $h value ifTrue: [self desktop choose: 'Remplacer ?' keys: 'ont' then: [:k | last := k]. ^true].
     c = $f value ifTrue: [self desktop chooseFile: 'Ouvrir' in: '/' filter: nil then: [:f | last := f]. ^true].
     c = $k value ifTrue: [TextView clipboard: 'de l''enfant'. ^true].
+    c = $l value ifTrue: [[true] whileTrue. ^true].
     c = $v value ifTrue: [last := TextView clipboard. ^true].
     c = $r value ifTrue: [last := self read: '/box/a.txt'. ^true].
     c = $s value ifTrue: [last := self read: '/secret.txt'. ^true].
@@ -158,6 +159,22 @@ TestCase subclass: RemoteAppTest [
     (self expect: (self screenText includesSubstring: 'Application arrêtée')) to beTrue.
     (self expect: (self window title includesSubstring: '(arrêtée)')) to beTrue.
     (self expect: 3 + 4) to equal: 7
+  ]
+  "étape 6 : l'enfant boucle sur un événement (ne répond pas) ; interrompre arrête sa VM, la
+   fenêtre le dit, r la relance"
+  testInterruptStopsTheVm [
+    | t |
+    desktop handleKey: $l value.
+    t := 0.
+    [app isBusy or: [t > 100]] whileFalse: [(Delay forMilliseconds: 10) wait. t := t + 1].
+    (self expect: app isBusy) to beTrue.
+    desktop interruptApplication: app.
+    t := 0.
+    [(desktop windows anySatisfy: [:w | w isDead]) or: [t > 1000]] whileFalse: [(Delay forMilliseconds: 10) wait. t := t + 1].
+    (self expect: self window isDead) to beTrue.
+    (self expect: app isBusy) to beFalse.
+    (self expect: (self screenText includesSubstring: 'interrompue')) to beTrue.
+    (self expect: (desktop message includesSubstring: 'interrompue')) to beTrue
   ]
   kill [
     | t |

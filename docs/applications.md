@@ -378,8 +378,12 @@ base, agenda) ou sont des outils ouverts sur un objet du système : elles resten
   dialogue des fichiers, mémorisés pour la classe). Réseau, programmes et conteneurs lui sont
   refusés ; la base objet ne s'ouvre pas depuis deux VM : ces applications restent dans un vat léger.
 - Sa sortie (Transcript) est gardée par l'application (`RemoteApplication>>output`).
-- Si sa VM meurt, sa fenêtre principale reste, « Application arrêtée » avec la raison : `r` la
-  relance (même document), une autre touche la ferme. Le reste du bureau continue.
+- Si sa VM meurt (erreur fatale du runtime, tas plein, même une panique de la VM elle-même), sa
+  fenêtre principale reste, « Application arrêtée » avec la raison : `r` la relance (même
+  document), une autre touche la ferme. Le reste du bureau continue.
+- Si elle ne répond plus, Ctrl-C (ou « Interrompre » du clic droit) arrête sa VM : un événement en
+  cours dans l'enfant ne s'interrompt pas. Fenêtre « Application arrêtée : interrompue », `r` la
+  relance ; ce qui n'était pas enregistré est perdu.
 - L'outil **Isolation des applications** fait passer une application de l'hôte à un vat léger puis
   à sa VM (Espace).
 - `RemoteApplication launch: #MaClasse in: unBureau` la lance sans changer son placement.

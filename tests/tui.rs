@@ -2003,6 +2003,52 @@ Application subclass: SondeVm [ | v | SondeVm class >> appName [ ^'Sonde VM' ]
 }
 
 #[test]
+fn an_application_whose_vm_dies_can_be_relaunched() {
+    // plan des applications en VM séparée, étape 6 : une erreur fatale du runtime dans la VM de
+    // l'application (trap 9, qui arrêterait toute la session dans l'hôte ou un vat léger) ; la VM
+    // meurt, le bureau continue : la fenêtre dit « Application arrêtée » et la raison ; r relance
+    // l'application dans une VM neuve, qui reçoit les touches
+    let setup = st_eval(
+        "View subclass: CrashVue [ | n | initView [ super initView. n := 0 ] canFocus [ ^true ]
+  handleKey: ev [ (Key code: ev) = $x value ifTrue: [Lisp evaluate: '(trap 9)']. n := n + 1. ^true ]
+  drawOn: c [ c fill: c bounds attr: 0. c text: 'frappes=' , n printString x: 0 y: 0 attr: 0 ] ]
+Application subclass: CrashVm [ CrashVm class >> appName [ ^'Fragile' ]
+  CrashVm class >> defaultPlacement [ ^#vm ]
+  start [ super start. self open: CrashVue new title: 'Fragile' ] ]",
+    );
+    let launch = || {
+        let mut now = tool('W');
+        now.extend(typed("CrashVm launchIn: Desktop current"));
+        now.push(ctrl('d'));
+        let mut vm = make_vm(&[setup.clone(), Step::Gui], now, 90, 24);
+        vm.feed_keys_at(at(80_000_000), typed("a"));
+        vm.feed_keys_at(at(85_000_000), typed("x"));
+        vm
+    };
+    let screen = |mut vm: vm::Vm| {
+        vm.run().unwrap_or_else(|e| panic!("{e}: {}", String::from_utf8_lossy(&vm.text())));
+        let mut t = Term::new(90, 24);
+        t.feed(&vm.text());
+        show(&t.last_alt.unwrap())
+    };
+    // la fenêtre arrêtée
+    let mut vm = launch();
+    vm.feed_keys_at(at(105_000_000), [ctrl('q')]);
+    let s = screen(vm);
+    assert!(s.contains("Fragile (arrêtée)") && s.contains("Application arrêtée"), "{s}");
+    assert!(s.contains("erreur fatale") && s.contains("r : relancer"), "{s}");
+    assert!(s.contains("Fragile arrêtée : erreur fatale"), "{s}");
+    // relancée dans une VM neuve : elle repart de zéro et reçoit les touches
+    let mut vm = launch();
+    vm.feed_keys_at(at(110_000_000), typed("r"));
+    vm.feed_keys_at(at(150_000_000), typed("bc"));
+    vm.feed_keys_at(at(170_000_000), [ctrl('q')]);
+    let s = screen(vm);
+    assert!(s.contains("Fragile") && s.contains("frappes=2"), "{s}");
+    assert!(!s.contains("arrêtée"), "{s}");
+}
+
+#[test]
 fn the_text_editor_placed_in_its_own_vm() {
     // plan des applications en VM séparée, étape 4 : TextEditor placement: #vm ; ouvert sur un
     // fichier depuis un Workspace, l'éditeur tourne dans sa VM (fichier accordé à son accès) ; la

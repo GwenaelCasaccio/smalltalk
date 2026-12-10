@@ -66,7 +66,7 @@ une liste de rangées de 80 caractères (ce qu'enverrait la fenêtre distante ap
 Après les quatre, un nouvel enfant répond (`3 + 4` → 7). Les mêmes pannes dans un vat léger
 arrêtent la session : c'est ce que le plan apporte.
 
-**Une panique Rust n'est pas couverte.** Aucun `catch_unwind` dans `src/` : une panique pendant
+**Une panique Rust n'est pas couverte** (gardée depuis l'étape 6). Aucun `catch_unwind` dans `src/` : une panique pendant
 la tranche d'une VM enfant (`run` dans `src/vm/pool.rs`) termine le fil du groupe qui la faisait
 tourner, la tâche reste `RUNNING` (jamais rendue à la file, jamais morte) et un parent qui
 l'attend sans délai attend toujours. Garde prévue à l'étape 6 : la tranche sous `catch_unwind`, la
@@ -333,3 +333,45 @@ inconnue dont la fenêtre se ferme ; aussi sous les quatre variantes) ; les test
 utilisent l'éditeur (`tests/tui.rs` : shell, plusieurs curseurs, barres de recherche, navigation dans
 le code, chaque application dans son processus) passent avec l'éditeur dans sa VM, sans changement
 du rythme des touches ; `88-appvats`, `88-vatextensions` : placement de l'éditeur `#vm`.
+
+## Étape 6 : robustesse
+
+- **Panique de la VM.** Une panique Rust pendant la tranche d'une VM enfant (un défaut de la VM,
+  jamais du programme qu'elle exécute) n'est plus perdue avec son fil : `pool::slice` passe la
+  tranche sous `catch_unwind` dans le groupe de fils et dans la file déterministe (où la tranche
+  tourne dans le fil de la racine : c'était la session entière). La VM est jetée (son état n'est
+  plus sûr ; sa destruction est elle-même gardée), l'enfant meurt avec `panique de la VM :
+  message`, sa tâche est morte, le parent est prévenu comme pour toute mort ; le fil prend la
+  tâche suivante. Le message de la panique est aussi écrit sur la sortie d'erreur par le crochet
+  de Rust (laissé : c'est un défaut à signaler). Tests : `pool::tests` (une tranche qui panique,
+  dans les deux files ; un frère continue, un autre enfant tourne ensuite ; déclencheur réservé
+  aux tests, `Task::panic_next`).
+- **Interrompre.** Ctrl-C (ou « Interrompre ») sur une application dans sa VM qui ne répond pas
+  arrête sa VM (`RemoteApplication>>interrupt`) : un événement de l'enfant ne s'interrompt pas
+  (le conteneur tourne sans tranches de temps, son lecteur attend la fin de l'événement). La
+  fenêtre dit « interrompue », `r` relance. Une vraie interruption de l'événement demanderait des
+  tranches dans l'enfant : laissé.
+- **Raison lisible** : la fenêtre arrêtée et la barre d'état affichent la raison telle quelle
+  (`displayString`, sans guillemets).
+- **Mort sur le bureau réel** (`tests/tui.rs`,
+  `an_application_whose_vm_dies_can_be_relaunched`) : une application placée `#vm`, une touche
+  qui fait une erreur fatale du runtime dans sa VM (`trap 9` : la session entière s'arrêterait
+  dans l'hôte ou un vat léger) ; la fenêtre « Fragile (arrêtée) » avec « erreur fatale » et
+  « r : relancer », la barre d'état le dit ; relancée, la nouvelle VM repart de zéro et reçoit
+  les touches.
+
+Tests : `tests/sunit/remoteapp.st` (29, dont l'interruption d'un enfant qui boucle ; aussi sous
+les quatre variantes), `pool::tests` (2), `tests/tui.rs` (69).
+
+## Bilan du plan
+
+Une application du bureau peut tourner dans sa VM (`placement: #vm`, préréglage `container` des
+domaines) : ses pannes — erreur fatale, tas plein, boucle, panique — n'arrêtent que sa VM, sa
+fenêtre le dit et la relance. L'hôte lui offre le bureau (fenêtres, menus, invites, dialogues,
+presse-papiers) et ses fichiers sous son accès ; elle n'a ni réseau, ni programmes, ni base
+objet, ni conteneurs. L'éditeur de texte y est par défaut ; les autres applications isolées
+restent dans un vat léger. Coût : ≈ 130 ms et 36 Mo par application (étape 0).
+
+Restes : interruption d'un événement de l'enfant (tranches dans le conteneur) ; base objet et
+réseau dans l'enfant (par le canal, comme les fichiers) ; une application ouverte par un outil qui
+la configure tourne dans l'hôte (en vat léger) ; image sur disque pour démarrer plus vite.

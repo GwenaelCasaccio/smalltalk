@@ -152,7 +152,7 @@ Window subclass: RemoteWindow [
 ]
 
 Application subclass: RemoteApplication [
-  | domain channel remoteName byId sent acked waitingSince ackSem lock stopping uiSpec remoteActions remoteKeymap remoteMenuBar uiVersion remoteClass output document placeholder early |
+  | domain channel remoteName byId sent acked waitingSince ackSem lock stopping uiSpec remoteActions remoteKeymap remoteMenuBar uiVersion remoteClass output document placeholder early interrupted |
   RemoteApplication class >> appName [ ^'Application dans une VM' ]
   "lance l'application de classe aClassOrName (la classe, ou son nom) dans une VM à elle,
    rattachée à aDesktop ; une application à instance unique déjà lancée revient au premier plan"
@@ -271,8 +271,14 @@ Application subclass: RemoteApplication [
    du délai du bureau, comme une application de l'hôte"
   isBusy [ ^super isBusy or: [waitingSince notNil] ]
   busyMicros [ ^waitingSince isNil ifTrue: [super busyMicros] ifFalse: [(Delay clock - waitingSince) max: super busyMicros] ]
-  "(pas d'interruption d'un événement de l'enfant : un conteneur tourne sans tranches de temps,
-   son lecteur attend la fin de l'événement ; « fermer de force » arrête la VM)"
+  "interrompre (Ctrl-C sur l'application qui ne répond pas) : un événement de l'enfant ne
+   s'interrompt pas (un conteneur tourne sans tranches de temps, son lecteur attend la fin de
+   l'événement) ; sa VM est arrêtée : fenêtre « Application arrêtée : interrompue », r la relance"
+  interrupt [
+    (domain isNil or: [stopping == true or: [domain isDead]]) ifTrue: [^self].
+    interrupted := true.
+    [domain stop] on: Error do: [:e | nil]
+  ]
   "--- de l'enfant : traité par le processus de l'application"
   rpcNotification: aMethod arguments: args [ self post: [self remote: aMethod arguments: args] ]
   "coller dans l'enfant : le presse-papiers de l'hôte (dans le processus de la requête : le
@@ -413,12 +419,14 @@ Application subclass: RemoteApplication [
     placeholder isNil ifFalse: [ws := {placeholder} , ws. placeholder := nil].
     byId := Dictionary new.
     (desktop isNil or: [stopping == true]) ifTrue: [^self].
-    reason := [domain stopReason] on: Error do: [:e | nil].
-    desktop message: self appName , ' arrêtée' , (reason isNil ifTrue: [''] ifFalse: [' : ' , reason printString]).
+    reason := interrupted == true
+      ifTrue: ['interrompue']
+      ifFalse: [[domain stopReason] on: Error do: [:e | nil]].
+    desktop message: self appName , ' arrêtée' , (reason isNil ifTrue: [''] ifFalse: [' : ' , reason displayString]).
     ws isEmpty ifTrue: [^self quit].
     main := ws first.
     (ws copyFrom: 2 to: ws size) do: [:w | desktop forceClose: w].
-    main showDead: (reason isNil ifTrue: [nil] ifFalse: [reason printString]).
+    main showDead: (reason isNil ifTrue: [nil] ifFalse: [reason displayString]).
     desktop deferUI: [desktop invalidate]
   ]
   isRemoteDead [ ^byId isEmpty and: [windows anySatisfy: [:w | w isDead]] ]
