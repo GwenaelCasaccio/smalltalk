@@ -52,16 +52,33 @@ Object subclass: Job [
   "tout objet qui répond à wake (job, socket) peut attendre un événement du vecteur 19"
   Job class >> addWaiter: anObject [ Smalltalk withoutInterrupts: [Waiters add: anObject] ]
   Job class >> removeWaiter: anObject [ Smalltalk withoutInterrupts: [Waiters remove: anObject ifAbsent: [nil]] ]
-  "attente ciblée : seuls les événements de la clé (ou « tout ») réveillent anObject"
+  "attente ciblée : seuls les événements de la clé (ou « tout ») réveillent anObject. Keyed : clé →
+   l'inscrit seul (le cas courant : une socket attendue par un processus), ou une OrderedCollection
+   des inscrits (une même socket attendue par plusieurs processus y est plusieurs fois)"
   Job class >> addWaiter: anObject key: aKey [
-    Smalltalk withoutInterrupts: [(Keyed at: aKey ifAbsentPut: [OrderedCollection new]) add: anObject]
+    Smalltalk withoutInterrupts: [ | cur |
+      cur := Keyed at: aKey ifAbsent: [nil].
+      cur isNil
+        ifTrue: [Keyed at: aKey put: anObject]
+        ifFalse: [
+          cur class == OrderedCollection
+            ifTrue: [cur add: anObject]
+            ifFalse: [Keyed at: aKey put: (OrderedCollection new add: cur; add: anObject; yourself)]]]
   ]
   Job class >> removeWaiter: anObject key: aKey [
-    Smalltalk withoutInterrupts: [ | l |
-      l := Keyed at: aKey ifAbsent: [nil].
-      l isNil ifFalse: [
-        l remove: anObject ifAbsent: [nil].
-        l isEmpty ifTrue: [Keyed removeKey: aKey]]]
+    Smalltalk withoutInterrupts: [ | cur |
+      cur := Keyed at: aKey ifAbsent: [nil].
+      cur == anObject
+        ifTrue: [Keyed removeKey: aKey]
+        ifFalse: [
+          (cur notNil and: [cur class == OrderedCollection]) ifTrue: [
+            cur remove: anObject ifAbsent: [nil].
+            cur isEmpty ifTrue: [Keyed removeKey: aKey]]]]
+  ]
+  "réveille l'inscrit d'une clé, ou chacun"
+  Job class >> wakeKeyed: anEntry [
+    anEntry class == OrderedCollection ifTrue: [^anEntry do: [:j | j wake]].
+    anEntry wake
   ]
   "ce qui est prêt depuis le dernier appel (op 85) : #('s12' …), avec '*' si tout peut avoir
    changé. Le gestionnaire tourne dans le processus interrompu : son résultat système en attente
@@ -73,6 +90,9 @@ Object subclass: Job [
     n := Fs primSys: 85 a: nil b: nil.
     t := n > 0 ifTrue: [Fs primFetch] ifFalse: [n < 0 ifTrue: ['*'] ifFalse: ['']].
     p instVarAt: 10 put: saved.
+    "le plus souvent une seule socket : pas de découpage"
+    t isEmpty ifTrue: [^#()].
+    (t indexOfSubstring: ' ' startingAt: 1) = 0 ifTrue: [^Array with: t].
     ^t substrings
   ]
   "handler du vecteur 19 (interruptions masquées) : réveille les processus concernés — les
@@ -88,8 +108,8 @@ Object subclass: Job [
       w do: [:j | j wake].
       w := Keyed.
       Keyed := Dictionary new.
-      ^w do: [:l | l do: [:j | j wake]]].
-    r do: [:k | (Keyed removeKey: k ifAbsent: [nil]) ifNotNil: [:l | l do: [:j | j wake]]]
+      ^w do: [:l | self wakeKeyed: l]].
+    r do: [:k | | l | l := Keyed removeKey: k ifAbsent: [nil]. l isNil ifFalse: [self wakeKeyed: l]]
   ]
   "le job numéro n, ou RunError"
   Job class >> at: n [
@@ -183,9 +203,11 @@ Object subclass: Job [
 
   "--- attente : seul le processus appelant attend (Ctrl-C l'interrompt). La condition de waitUntil:
    doit commencer par interroger le système (pull, isDone…) : elle est évaluée après l'inscription
-   dans Waiters, donc aucun événement n'est perdu"
+   dans Waiters, donc aucun événement n'est perdu ; les signaux restés d'avant sont oubliés avant
+   l'inscription (sinon chacun fait un tour de plus et une inscription de plus : voir Socket>>waitUntil:)"
   waitUntil: aBlock [
-    [Smalltalk withoutInterrupts: [Waiters add: self].
+    [sem setSignals: 0.
+     Smalltalk withoutInterrupts: [Waiters add: self].
      aBlock value] whileFalse: [sem wait].
     Smalltalk withoutInterrupts: [Waiters remove: self ifAbsent: [nil]]
   ]
@@ -194,7 +216,8 @@ Object subclass: Job [
   wait: ms [
     | end |
     end := Delay millisecondClock + ms.
-    [Smalltalk withoutInterrupts: [Waiters add: self].
+    [sem setSignals: 0.
+     Smalltalk withoutInterrupts: [Waiters add: self].
      self isDone or: [Delay millisecondClock >= end]]
       whileFalse: [sem waitTimeoutMs: (end - Delay millisecondClock max: 1)].
     Smalltalk withoutInterrupts: [Waiters remove: self ifAbsent: [nil]].
@@ -368,5 +391,5 @@ Eval [
 ]
 
 "unité du noyau : noms libres déclarés (82-units.st, vérifié par tests/sunit/kernelunits.st)"
-"requires: Ansi Character Command Delay Dictionary FileError Fs Object OrderedCollection ProcessResult
+"requires: Ansi Array Character Command Delay Dictionary FileError Fs Object OrderedCollection ProcessResult
   Processor Run RunError Semaphore Smalltalk String Terminal Transcript WriteStream"

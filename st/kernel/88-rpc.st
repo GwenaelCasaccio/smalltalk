@@ -225,6 +225,7 @@ Object subclass: RpcVmTransport [
   receive [
     | m |
     [closed ifTrue: [^nil].
+     sem setSignals: 0.
      Job addWaiter: self.
      (m := channel takeRpc) isNil ifTrue: [channel drain. m := channel takeRpc].
      m isNil and: [channel isGone not]]

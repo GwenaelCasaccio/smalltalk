@@ -45,6 +45,48 @@ TestCase subclass: RpcTransportTest [
     (self expect: [sch call: 'add' arguments: #(1 1)]) to raise: RpcDied.
     srv close
   ]
+  "une attente de socket ne refait pas de tours pour rien : un signal resté d'une attente précédente
+   faisait un tour de plus et réinscrivait la socket, d'où deux signaux au prochain événement, etc.
+   (Socket>>waitUntil:) ; compté par les primitives d'autorité du client (port d'enregistrement)"
+  testSocketWaitsDoNotSpin [
+    | srv server client done nl calls |
+    nl := String with: (Character value: 10).
+    srv := ServerSocket listenOn: 47401.
+    done := Semaphore new.
+    [server := srv accept. done signal] fork.
+    client := Socket connectTo: 'localhost' port: 47401.
+    client waitConnected.
+    done wait.
+    [| l | [(l := server nextLine) notNil] whileTrue: [server send: l , nl]] fork.
+    "un signal en trop (sous l'horloge virtuelle, les événements arrivent à des points exacts : il
+     n'y en aurait pas) : avant la correction, il se perpétuait d'aller-retour en aller-retour"
+    client wake. server wake.
+    calls := Primitive record: [
+      50 timesRepeat: [client send: 'ligne' , nl. (self expect: client nextLine) to equal: 'ligne']].
+    (self expect: calls size) to beAtMost: 50 * 6.
+    client close. server close. srv close
+  ]
+  "un signal resté (réveil d'avant, sans attente) est oublié avant l'inscription : sinon l'attente
+   faisait un tour pour rien et inscrivait la socket deux fois, et le prochain événement laissait à
+   son tour un signal en trop — de quoi se perpétuer (Socket>>waitUntil:)"
+  testStaleSignalIsForgotten [
+    | srv server client done finished p |
+    srv := ServerSocket listenOn: 47402.
+    done := Semaphore new.
+    [server := srv accept. done signal] fork.
+    client := Socket connectTo: 'localhost' port: 47402.
+    client waitConnected.
+    done wait.
+    client wake.
+    finished := Semaphore new.
+    p := [client waitUntil: [client pull. client buffered > 0]. finished signal] fork.
+    [p isWaiting] whileFalse: [Processor yield].
+    server send: 'x'.
+    finished wait.
+    "le sémaphore de la socket (2e champ) n'a plus de signal"
+    (self expect: ((client instVarAt: 2) instVarAt: 1)) to equal: 0.
+    client close. server close. srv close
+  ]
   "socket Unix (chemin relatif au répertoire du processus)"
   testUnixSocket [
     | srv server client done sch cch |

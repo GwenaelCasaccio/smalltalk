@@ -8,7 +8,7 @@
 Error subclass: NetError [ ]
 
 Object subclass: Socket [
-  | id sem buf pos closed |
+  | id sem buf pos closed ids wkey |
   "connexion (asynchrone : waitConnected) ; options : 'tls', 'tls pin=EMPREINTE'"
   "opérations des sockets (46-52) : directement la primitive (pas de traitement des chemins de
    Fs class>>sys:a:b:, qui comptait pour une bonne part d'une diffusion à des centaines de
@@ -41,25 +41,27 @@ Object subclass: Socket [
     t := Fs primFetch.
     ^(t notNil and: [t notEmpty]) ifTrue: [t] ifFalse: ['error ' , (0 - st) printString]
   ]
-  setId: n [ id := n. sem := Semaphore new. buf := ''. pos := 1. closed := false ]
+  "ids : le numéro en texte (argument de chaque opération), wkey : la clé des attentes ciblées ;
+   calculés une fois"
+  setId: n [ id := n. ids := n printString. wkey := 's' , ids. sem := Semaphore new. buf := ''. pos := 1. closed := false ]
   id [ ^id ]
   "clé des attentes ciblées (réveil seulement par un événement de cette socket : op 85)"
-  waitKey [ ^'s' , id printString ]
+  waitKey [ ^wkey ]
   wake [ sem signal ]
   "--- état"
-  state [ closed ifTrue: [^0]. ^(Socket sys: 50 a: id printString b: nil) max: 0 ]
+  state [ closed ifTrue: [^0]. ^(Socket sys: 50 a: ids b: nil) max: 0 ]
   isConnected [ ^self state \\ 2 = 1 ]
   isConnecting [ ^self state // 16 \\ 2 = 1 ]
   hasError [ ^self state // 8 \\ 2 = 1 ]
   isClosed [ ^closed ]
   "plus rien n'arrivera : le pair a fermé (tout reçu), erreur, ou fermée par nous"
-  ended [ ^closed or: [self state // 4 \\ 2 = 1 or: [self hasError]] ]
+  ended [ ^closed or: [(self state bitAnd: 12) > 0] ]
   "fin : plus rien n'arrivera et tout a été lu"
   atEnd [ self pull. ^self buffered = 0 and: [self ended] ]
   info: key [
     | st |
     closed ifTrue: [^nil].
-    st := Socket sys: 52 a: id printString b: key.
+    st := Socket sys: 52 a: ids b: key.
     st < 0 ifTrue: [^nil].
     ^Fs primFetch
   ]
@@ -68,18 +70,26 @@ Object subclass: Socket [
   localAddress [ ^self info: 'local' ]
   "TLS : empreinte SHA-256 du certificat du serveur (nil en clair)"
   fingerprint [ ^self info: 'fingerprint' ]
-  "--- attente : seul le processus appelant attend ; la condition commence par interroger le système"
+  "--- attente : seul le processus appelant attend ; la condition commence par interroger le système.
+   À chaque tour : signaux restés d'avant oubliés (setSignals: 0), puis inscription, puis condition —
+   un événement arrivé entre la condition et l'attente n'est pas perdu (son signal vient après).
+   Sans cet oubli, un signal en trop faisait un tour de plus, qui réinscrivait la socket une
+   deuxième fois, d'où deux signaux au prochain événement, et ainsi de suite (quatre tours par
+   attente, trente opérations système par aller-retour au lieu de huit). Réveillé par le
+   gestionnaire, qui a retiré l'inscription : la condition vraie, rien à retirer"
   waitUntil: aBlock [
-    [Job addWaiter: self key: self waitKey. aBlock value] whileFalse: [sem wait].
-    Job removeWaiter: self key: self waitKey
+    [sem setSignals: 0. Job addWaiter: self key: wkey. aBlock value] whileFalse: [
+      sem wait.
+      aBlock value ifTrue: [^self]].
+    Job removeWaiter: self key: wkey
   ]
   "attend au plus ms millisecondes ; rend la valeur de la condition"
   waitUntil: aBlock timeoutMs: ms [
     | end ok |
     end := Delay millisecondClock + ms.
-    [Job addWaiter: self key: self waitKey. (ok := aBlock value) or: [Delay millisecondClock >= end]]
+    [sem setSignals: 0. Job addWaiter: self key: wkey. (ok := aBlock value) or: [Delay millisecondClock >= end]]
       whileFalse: [sem waitTimeoutMs: (end - Delay millisecondClock max: 1)].
-    Job removeWaiter: self key: self waitKey.
+    Job removeWaiter: self key: wkey.
     ^ok
   ]
   waitConnected [ ^self waitConnectedMs: 30000 ]
@@ -94,9 +104,11 @@ Object subclass: Socket [
   pull [
     | st |
     closed ifTrue: [^self].
-    [(st := Socket sys: 49 a: id printString b: '65536') > 0] whileTrue: [
+    "une lecture qui rend moins que le maximum a tout pris : pas d'appel de plus pour l'apprendre"
+    [(st := Socket sys: 49 a: ids b: '65536') > 0] whileTrue: [
       pos > (buf size // 2) ifTrue: [buf := buf copyFrom: pos to: buf size. pos := 1].
-      buf := buf , Fs primFetch]
+      buf := buf , Fs primFetch.
+      st < 65536 ifTrue: [^self]]
   ]
   take: n [
     | r |
@@ -132,20 +144,20 @@ Object subclass: Socket [
   send: aString [
     | st |
     closed ifTrue: [^NetError signal: 'send: socket closed'].
-    st := Socket sys: 48 a: id printString b: aString.
+    st := Socket sys: 48 a: ids b: aString.
     st < 0 ifTrue: [^NetError signal: 'send: socket closed'].
     ^aString
   ]
   sendLine: aString [ ^self send: aString , (String with: (Character value: 10)) ]
   close [
-    closed ifFalse: [Socket sys: 51 a: id printString b: nil. closed := true].
+    closed ifFalse: [Socket sys: 51 a: ids b: nil. closed := true].
     sem signal
   ]
   printOn: aStream [ aStream nextPutAll: 'Socket('; print: id; nextPutAll: (closed ifTrue: [' closed'] ifFalse: [' ' , (self peer ifNil: ['?'])]); nextPut: $) ]
 ]
 
 Object subclass: ServerSocket [
-  | id sem closed |
+  | id sem closed ids wkey |
   "écoute sur port (0 : choisi par le système, voir port) ; host : '0.0.0.0', '127.0.0.1'…"
   ServerSocket class >> listenOn: port [ ^self listenOn: port host: '0.0.0.0' options: '' ]
   ServerSocket class >> listenOn: port host: host options: opts [ ^self listenAddress: host , ':' , port printString options: opts ]
@@ -162,17 +174,17 @@ Object subclass: ServerSocket [
   ServerSocket class >> tlsOn: port host: host cert: certPath key: keyPath [
     ^self listenOn: port host: host options: 'tls cert=' , (Fs absolute: certPath) , ' key=' , (Fs absolute: keyPath)
   ]
-  setId: n [ id := n. sem := Semaphore new. closed := false ]
+  setId: n [ id := n. ids := n printString. wkey := 's' , ids. sem := Semaphore new. closed := false ]
   id [ ^id ]
   "clé des attentes ciblées (réveil seulement par un événement de cette socket : op 85)"
-  waitKey [ ^'s' , id printString ]
+  waitKey [ ^wkey ]
   wake [ sem signal ]
-  state [ closed ifTrue: [^0]. ^(Socket sys: 50 a: id printString b: nil) max: 0 ]
+  state [ closed ifTrue: [^0]. ^(Socket sys: 50 a: ids b: nil) max: 0 ]
   hasPending [ ^self state // 32 \\ 2 = 1 ]
   info: key [
     | st |
     closed ifTrue: [^nil].
-    st := Socket sys: 52 a: id printString b: key.
+    st := Socket sys: 52 a: ids b: key.
     st < 0 ifTrue: [^nil].
     ^Fs primFetch
   ]
@@ -190,19 +202,19 @@ Object subclass: ServerSocket [
   acceptNow [
     | st |
     closed ifTrue: [^nil].
-    st := Socket sys: 46 a: id printString b: nil.
+    st := Socket sys: 46 a: ids b: nil.
     st < 0 ifTrue: [^nil].
     ^Socket basicNew setId: st
   ]
   "attend une connexion entrante (nil si le serveur est fermé)"
   accept [
     | s |
-    [Job addWaiter: self key: self waitKey. closed or: [(s := self acceptNow) notNil]] whileFalse: [sem wait].
-    Job removeWaiter: self key: self waitKey.
+    [sem setSignals: 0. Job addWaiter: self key: wkey. closed or: [(s := self acceptNow) notNil]] whileFalse: [sem wait].
+    Job removeWaiter: self key: wkey.
     ^s
   ]
   close [
-    closed ifFalse: [Socket sys: 51 a: id printString b: nil. closed := true].
+    closed ifFalse: [Socket sys: 51 a: ids b: nil. closed := true].
     sem signal
   ]
   isClosed [ ^closed ]

@@ -252,3 +252,48 @@ Tests : `tests/sunit/rpctransports.st` (tubes de `cat` : le canal se parle à lu
 programme ; sockets ; socket Unix ; VM enfant : appels dans les deux sens, demandes ordinaires qui
 passent toujours, mort de l'enfant pendant un appel), Rust `realfs_unix_sockets` (vraie socket Unix :
 dialogue, fichier retiré, chemin occupé, sans serveur, chemin vide) et `memfs_unix_sockets`.
+
+## Étape 3d : le temps d'un aller-retour
+
+Question de l'étape 0 : une ligne aller-retour coûtait ≈ 1 ms quel que soit le transport (tubes,
+TCP, VM enfant), alors qu'un aller-retour entre deux processus de la VM coûte 9 µs. Ce n'était
+**pas le réveil** : le fil de la VM est à 100 % du processeur pendant les allers-retours, et les
+instructions de la VM par aller-retour (op `INSTR_COUNT`, sans le profileur, qui fausse les coûts
+sous le JIT) variaient d'un lancement à l'autre (1,2 à 1,8 million) avec le temps mesuré.
+
+Cause, trouvée en comptant (événements, tours d'attente, opérations système par aller-retour) :
+2 événements et 2 réveils par aller-retour, comme attendu, mais **8 tours d'attente et 30 opérations
+système** au lieu de 3 et 8. Un **signal en trop** sur le sémaphore d'une socket (un réveil arrivé
+pendant que la condition était évaluée, sans processus en attente) faisait faire à
+`Socket>>waitUntil:` un tour de plus, qui **réinscrivait la socket une deuxième fois** dans les
+attentes ciblées (`Job addWaiter:key:`) ; au prochain événement, le gestionnaire la réveillait deux
+fois, d'où un nouveau signal en trop : le défaut s'entretenait lui-même, à un rythme qui dépendait
+de l'ordre d'arrivée des événements (d'où les variations). Les attentes de `Job` (`waitUntil:`,
+`wait:`) et le transport de VM enfant (`RpcVmTransport>>receive`) avaient la même forme.
+
+Correction : à chaque tour, les signaux restés sont oubliés (`sem setSignals: 0`) **avant**
+l'inscription et la condition — un événement arrivé entre la condition et l'attente n'est pas
+perdu, son signal vient après l'oubli. Une même socket attendue par deux processus est toujours
+inscrite deux fois (deux signaux, deux réveils). Au passage : `Socket>>waitUntil:` ne retire plus
+son inscription après un réveil (le gestionnaire l'a retirée) ; une attente ciblée seule est rangée
+telle quelle dans `Keyed` (sans `OrderedCollection` créée à chaque attente ; une collection dès
+qu'il y en a deux : `Job class>>wakeKeyed:`) ; `readyEvents` ne découpe plus une liste d'une seule
+socket ; `ended` ne lit l'état qu'une fois, `pull` s'arrête sur une lecture incomplète (au lieu d'une
+lecture de plus pour apprendre qu'il n'y a plus rien) ; numéro en texte et clé d'attente calculés
+une fois par socket.
+
+Mesures (`bench/realtime/roundtrip.st`, CLI, ns par aller-retour) : socket TCP locale 1 200 000 →
+524 000, socket Unix 1 018 000 → 458 000, tubes d'un Job 609 000 → 513 000 ; instructions de la VM
+par aller-retour d'une ligne sur socket Unix 1,2-1,8 million → 427 000, stables ; opérations système
+30 → 7,5. Restent, sans tour perdu : une demande à une VM enfant (`at:`) 1,3 ms ; un appel du canal
+RPC 1,47 ms sur socket Unix et 1,15 ms vers une VM enfant (10 opérations système et 2 réveils par
+appel, comme prévu ; le reste est le travail du Smalltalk : codage Wire, trames de `Framing` octet
+par octet, un processus par requête — 1,2 million d'instructions par appel). Bancs (`bench/check.sh`)
+identiques à ceux de l'étape 3b (`gc`, `gcpause` au-dessus du seuil depuis master, voir l'étape 2).
+
+Tests (`tests/sunit/rpctransports.st`) : `testStaleSignalIsForgotten` (un réveil sans attente, puis
+une attente réveillée par un événement : plus aucun signal en trop sur le sémaphore — échoue sans la
+correction ; sous l'horloge virtuelle, les événements arrivent à des points exacts et le défaut ne se
+produit pas de lui-même, d'où le signal provoqué), `testSocketWaitsDoNotSpin` (50 allers-retours :
+au plus 6 primitives d'autorité par aller-retour côté client, comptées par un port d'enregistrement
+de l'étape 2).
