@@ -362,6 +362,7 @@ Object subclass: Shell [
     (cmd startsWith: ':load ') ifTrue: [self load: (self trim: (cmd copyFrom: 7 to: cmd size)). ^false].
     cmd = ':keys' ifTrue: [self keyTester. ^false].
     cmd = ':gui' ifTrue: [Desktop open. ^false].
+    cmd = ':gui native' ifTrue: [NativeScreenDemo run. ^false].
     cmd = ':history' ifTrue: [
       self editor history doWithIndex: [:h :i | Transcript show: (Ansi gray: i printString, ' '); show: (ShellSyntax highlight: h); nl].
       ^false].
@@ -447,7 +448,7 @@ Object subclass: Shell [
       '  Ctrl-K Ctrl-U supprime fin/début · Ctrl-Y colle · Ctrl-T échange · Ctrl-L efface l''écran'
       '  ↑ ↓ / Ctrl-P Ctrl-N historique · PageUp/PageDown premier/dernier · Ctrl-R recherche'
       '  Tab complète noms, messages et chemins · [ ( { ou '' non fermés : saisie sur plusieurs lignes'
-      'Commandes : :help :quit :clear :history :keys :gui (bureau plein écran) :load fichier.st'
+      'Commandes : :help :quit :clear :history :keys :gui (bureau plein écran) :gui native (écran natif) :load fichier.st'
       'Programmes : !git status! lance le programme (sans shell, motifs * ? [ ] et ~ développés) ;'
       '  @{expr} passe des valeurs Smalltalk (!cp @{src} @{dest}/x!) · \! \@ \\ échappent · un statut non nul'
       '  arrête la ligne (succeeded, result, ifFailed: : sans erreur) · !vim f! tty · !tail -f x! stream ==> first: 5'
@@ -575,6 +576,6 @@ Object subclass: Shell [
 ]
 
 "unité du noyau : noms libres déclarés (82-units.st, vérifié par tests/sunit/kernelunits.st)"
-"requires: Ansi Character Collection Desktop Error FileEntry FileError Fs Highlighter Job Key Object
+"requires: Ansi Character Collection Desktop Error FileEntry FileError Fs Highlighter Job Key NativeScreenDemo Object
   OrderedCollection Processor SequenceableCollection ShellBlock ShellCompleter ShellSyntax ShellSyntaxError
   Smalltalk String SystemDictionary Terminal Transcript Utf8 WriteStream"

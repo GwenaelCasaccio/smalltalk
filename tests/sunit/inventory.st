@@ -9,9 +9,10 @@ TestCase subclass: InventoryTest [
   inv [ ^self class inventory ]
   "bornes : compte -> maximum. #stateClassVariables 20 -> 21 (2026-12-10) : le cache unique du rendu
    en pixels (Color caches, un PixelCache ; journal ihm-native.md, étape 1). #serviceMethods 759 ->
-   760 (2026-12-10) : Fonts class >> resource:, lecture des polices embarquées par Fs (étape 3)"
+   760 (2026-12-10) : Fonts class >> resource:, lecture des polices embarquées par Fs (étape 3) ;
+   760 -> 761 : DisplaySession class >> open:, qui cherche et lance l'assistant d'affichage (étape 5)"
   InventoryTest class >> ceilings [
-    ^#(#(#service 16) #(#state 9) #(#serviceMethods 760) #(#stateMethods 18)
+    ^#(#(#service 16) #(#state 9) #(#serviceMethods 761) #(#stateMethods 18)
        #(#writtenClassVariables 200) #(#stateClassVariables 21) #(#undeclaredClassVariables 174) #(#primitiveMethods 310))
   ]
   testCeilings [

@@ -49,6 +49,8 @@ Charge le noyau Smalltalk (st/kernel/*.st) puis les FILE dans l'ordre, et exécu
                  n'est prise qu'à l'usage)
   -i             shell interactif (touches spéciales, couleurs) après le chargement des FILE
   --gui          bureau plein écran (fenêtres, souris) après le chargement des FILE
+  --gui=native   écran natif (IHM native : fenêtre GTK 4 par l'assistant ffi/st-display, ou
+                 ST_DISPLAY) après le chargement des FILE ; démonstration avant le bureau natif
   --no-kitty     n'active pas le protocole clavier kitty (⌘ non détecté)
   --no-jit       sans JIT (interpréteur seul ; aussi VM_JIT=0) : le JIT compile en code natif les
                  fonctions chaudes du runtime, dans un fil à part ; mêmes résultats
@@ -207,6 +209,7 @@ fn run() -> Result<ExitCode, String> {
     let mut st_jit: Option<u64> = None;
     let mut test = false;
     let mut chat_server = false;
+    let mut native_gui = false;
     let mut test_filter: Option<String> = None;
     let mut junit: Option<String> = None;
     let mut args = std::env::args().skip(1);
@@ -257,6 +260,7 @@ fn run() -> Result<ExitCode, String> {
             "--rebuild-image" => rebuild_image = true,
             "--test" => test = true,
             "--chat-server" => chat_server = true,
+            "--gui=native" => native_gui = true,
             "--test-filter" => test_filter = Some(args.next().ok_or("--test-filter expects a pattern")?),
             "--junit" => junit = Some(args.next().ok_or("--junit expects a file")?),
             "--profile" => profile = true,
@@ -280,7 +284,7 @@ fn run() -> Result<ExitCode, String> {
             f => files.push(f.to_string()),
         }
     }
-    if files.is_empty() && !interactive && !test && !chat_server {
+    if files.is_empty() && !interactive && !test && !chat_server && !native_gui {
         return Err(USAGE.to_string());
     }
     let runtime: Vec<(String, String)> = RUNTIME.iter().map(|(n, s)| (format!("st/{n}"), s.to_string())).collect();
@@ -419,6 +423,9 @@ fn run() -> Result<ExitCode, String> {
     // serveur de discussion sans interface : après les fichiers (qui peuvent le préparer)
     if chat_server {
         file_texts.push("Eval [ ChatServer runFromEnvironment ]\n".to_string());
+    }
+    if native_gui {
+        file_texts.push("Eval [ NativeScreenDemo run ]\n".to_string());
     }
     let late = sources.len() - kernel.len() + file_texts.len();
     // taille maximale de l'ancien tas : quatre fois sa taille de départ, au moins celle-ci

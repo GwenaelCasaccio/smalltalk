@@ -223,3 +223,54 @@ Tests : `tests/sunit/icons.st`, 9 tests.
 - SVG : absolu, relatif, couples implicites, courbes ; erreurs et bornes.
 
 La galerie des icônes ira dans l'outil « Galerie des composants » quand il aura un rendu en pixels (étape 7) : en cellules, il ne peut pas les montrer.
+
+## Étape 5 : l'écran natif, un assistant d'affichage
+
+`ffi/st-display.c`, assistant en C de la même famille que `st-ffi` : tubes, trames Wire, décodeur partagé `wire.c` (déjà fuzzé par `fuzz-wire`). Construit par `make -C ffi st-display`, hors de cargo.
+
+- **GTK 4 par `dlopen`** (`libgtk-4.so.1`), sans en-têtes ni pkg-config : les fonctions utiles (GTK, GDK, GLib, Cairo) sont prises par `dlsym`. Il se construit donc partout ; seule l'exécution demande GTK.
+- **`--headless`** : l'image est gardée sans fenêtre. Les tests de l'assistant tournent sans écran.
+- L'assistant garde une image de l'écran (B G R x, ce qu'attend Cairo en `RGB24`). Une surface Cairo neuve l'enveloppe à chaque dessin : GTK garde un instantané de la surface peinte, et marquer modifiée une surface gardée déclenchait une assertion de Cairo.
+- Messages :
+  - `hello`, `open` (titre, taille), `title` ;
+  - `damage` (rectangle et pixels), `scroll` (le contenu d'un rectangle bouge sans en sortir, comme `Form>>scroll:dx:dy:`), `present` ;
+  - `sync` (aller-retour), `checksum` (FNV-1a de l'image, pour les tests) ;
+  - `clipboardSet`, `clipboardGet`, `echo` (renvoie un événement : tests), `close`.
+- Événements : `size` (pixels et facteur d'échelle), `key` (nom, point de code, modificateurs, appui), `mouse` (appui, relâchement, mouvement), `wheel`, `focus`, `close`, `clipboard`.
+- Bornes : côtés au plus 16 384, pixels exactement de la taille annoncée ; un message inconnu ou mal formé est ignoré.
+
+`st/kernel/91-display.st` :
+
+- **`DisplaySession`** : `open` (fenêtre) et `open: #('--headless')`. L'assistant est cherché dans `ST_DISPLAY`, à côté de `st`, puis dans `ffi/st-display` du dépôt.
+  - `show:rect:` envoie un rectangle d'une `Form` en bandes d'au plus 192 Ko ; `showAll:`, `scroll:dx:dy:`, `present`, `sync` (rend les µs).
+  - Les événements arrivent dans une file lue par un processus. `nextEvent` et `pollEvent` rendent les `Key` et `MouseEvent` existants (coordonnées en pixels) ou un tableau (`#size`, `#focus`, `#close`…).
+  - Touches de modificateur seules ignorées ; Maj retirée pour une touche imprimable, comme au terminal. Le glisser vient du bouton tenu ; la molette donne un événement par cran.
+- **`DisplaySimulator`** : le même protocole en mémoire, pour le harnais (déterministe, sans assistant).
+- **`NativeScreenDemo`** : une fenêtre qui montre texte, icônes et une ligne d'état, en attendant le bureau natif de l'étape 8. Lancée par `st --gui=native` ou `:gui native` au REPL ; `--gui` seul reste le bureau du terminal.
+- Aucune primitive nouvelle : `Job` et les tubes suffisent. Le plafond `#serviceMethods` passe de 760 à 761 (`DisplaySession class >> open:`, qui lit `Fs` et `Smalltalk` pour trouver l'assistant).
+
+Mesures, réelles, GTK 4.22 sur Wayland (XWayland), fenêtre de 1280 × 763 :
+
+| Opération | Temps |
+|---|---|
+| aller-retour `sync` | 2,6 ms |
+| un caractère (9 × 15) envoyé et affiché | 2,9 ms |
+| une ligne de texte (1280 × 18) | 3,1 ms |
+| défilement d'une ligne (`scroll` + une bande) | 2,0 ms |
+| écran entier envoyé et affiché | 22 ms |
+
+La latence d'une touche à l'écran est donc dominée par l'aller-retour, bien sous une image à 60 Hz. L'écran entier n'est envoyé qu'à l'ouverture et au redimensionnement.
+
+Tests :
+
+- `tests/sunit/display.st`, 9 tests contre le simulateur : taille, dommages et défilement au même checksum que la `Form`, découpage en bandes, traduction des touches, de la souris et des autres événements, presse-papiers sans écran.
+- `ffi/tests/display.st`, 5 tests contre le vrai assistant en `--headless` : mêmes checksums que la `Form` après dommages et défilements, grand dommage, événements renvoyés, messages mal formés ignorés.
+- `ffi/tests/display-gtk.st` (avec `FFI_GTK=1`) : une vraie fenêtre GTK, checksum, et les mesures au Transcript.
+- `ffi/test.sh` lance les deux ; le job CI `ffi` les passe sous `xvfb-run`.
+
+Le premier essai réel a trouvé deux défauts, que le simulateur ne pouvait pas voir :
+
+- le défilement de l'assistant laissait le contenu sortir du rectangle, contrairement à la `Form` ;
+- l'assertion de Cairo sur la surface gardée.
+
+Sur la machine de mesure, le compositeur cessait d'envoyer des images aux fenêtres après les premières : un programme GTK 4 minimal en Python ne redessine pas plus, probablement un écran verrouillé ou une fenêtre cachée. Le contenu de l'image est vérifié par checksum ; le rendu à l'écran reste à voir à l'œil.
