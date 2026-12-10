@@ -1,0 +1,79 @@
+# Bords et vues
+
+Plan du 2026-12-10 (étapes 0 à 8). Il reprend ce qui restait de l'idée « facettes, membranes et talents » du 2026-11-17 : les talents et les recettes sont devenus les composites ([composites.md](composites.md)), les facettes et les membranes existent depuis les vats et les domaines (`Edge`, `89-vatmembrane.st`).
+
+**Décision (avec l'utilisateur) : une seule approche.** La facette à un seul niveau est soit trop faible (l'état interne rendu, `self` dans une structure et les blocs la contournent sans la percer), soit superflue (pour ne montrer que certaines méthodes à du code qui coopère, il y a déjà les exports des composites et les noms privés des modules, statiques et gratuits). Il ne reste qu'un mécanisme, le **bord** (la membrane), toujours transitif. Ce qu'on appelait facette devient une **vue déclarée par pragma** (`<view: #lecteur>` sur les méthodes) : un protocole nommé d'une classe. À chaque traversée, le bord laisse passer ou copie une **valeur** (classes déclarées immuables), enveloppe un objet avec la vue que sa classe déclare pour ce bord, enveloppe les blocs, refuse le reste.
+
+Étapes :
+
+0. mesures, inventaire des usages, catalogue des perçages ;
+1. vues déclarées (pragma, composites, protocoles de types) et classes valeurs ;
+2. le bord unique : vue par classe à chaque traversée, blocs enveloppés, plus de `transitive:` ;
+3. mandataires compilés (performance, sans primitive nouvelle) ;
+4. identité et mémoire (tables faibles) ;
+5. perçages corrigés, sécurité réelle dans les vats et les modules (miroirs) ;
+6. migration de `DesktopFacet`, des vats et des domaines ; retrait de `facet:` ;
+7. traversées (base objet, Wire, vats, VM), outils et types ;
+8. démonstration, guide, bancs.
+
+## Étape 0 : mesures, inventaire, catalogue
+
+### Coût d'un envoi
+
+Instructions de la VM par envoi (`st --profile`, 10 000 envois, boucle vide retirée ; `BenchBox` : `bump` incrémente un champ, `same` rend `self`, `fresh` rend un objet neuf, `pass:` rend son argument) :
+
+| Envoi | Instructions | × direct |
+|---|---:|---:|
+| direct (`b bump`) | 1 307 | 1 |
+| facette, `bump` | 25 820 | 20 |
+| membrane, `bump` (entier rendu) | 28 263 | 22 |
+| membrane, `same` (le mandataire rendu) | 39 024 | 30 |
+| membrane, `pass:` d'un objet (enveloppé à l'aller, rendu au retour) | 55 091 | 42 |
+| membrane, `fresh` (objet neuf enveloppé) | 64 412 | 49 |
+| création d'une membrane et de son mandataire | 53 697 | — |
+
+Le prix d'un passage : `doesNotUnderstand:` (un `Message` alloué), `perform:withArguments:`, un gestionnaire `on:do:` posé à chaque envoi (traduction des erreurs en `MembraneError`), `collect:` des arguments, la recherche dans la table par identité pour chaque objet qui traverse. Nouveau banc `bench/edge.st` (8 000 unités : 2 000 directs, 2 000 `bump`, 2 000 `same`, 2 000 `fresh` à travers une membrane restreinte) : 40 523 instructions par unité ; pas encore dans `bench/baseline.txt` (référence posée à la fin du plan, après les mandataires compilés).
+
+### Inventaire des usages
+
+| Où | Quoi |
+|---|---|
+| `89-vatmembrane.st` | `Edge` (réglages : sélecteurs permis, `transitive:`, `check:`, `revoke`), `Membrane` (alias), `MembraneRef` (mandataire sans superclasse), `DirectoryCapability` (capacité d'exemple), `Edge kindOf:` / `describe:` |
+| `93-desktopvat.st` | `DesktopFacet` : facette (non transitive) sur `DesktopService`, deux sélecteurs (`message:`, `show:title:`), arguments vérifiés (chaînes bornées) ; `VatExtensions facet` la donne au vat des extensions |
+| `82-domainlocal.st` | `BindingTable wrap:as:allowing:transitive:` : liaison `#wrapped` d'un domaine (le bord est rendu pour être révoqué) |
+| `94-tools.st` | inspecteur : ligne « bord » (`Edge describe:`) |
+| `84-typesprims.st`, `88-vat.st` | `MembraneRef` parmi les mandataires sans superclasse (types, références des vats) |
+| `Edge>>protocol` | ce que le bord laisse passer comme `TyProtocol` (vérificateur de types) |
+| tests | `89-edge`, `89-vatmembrane`, `82-bindings`, `99-moduletools`, `89-vattools`, `37-numbers-io` |
+| guides | `docs/domaines.md` (bords), `docs/vats.md` (membranes) |
+
+Aucune membrane n'est posée implicitement : les vats légers échangent des `LightRef` (références à terme), les conteneurs copient ; un bord n'existe que là où le code en crée un.
+
+### Catalogue des perçages
+
+`tests/stl/89-edge-catalog.st` essaie chaque cas sous trois bords : facette, membrane restreinte au protocole de l'objet, membrane qui permet tout. Les étapes suivantes font passer les « perce » à « tient » ; ce fichier en garde la trace.
+
+| Cas | Facette | Membrane (protocole) | Membrane (tout) |
+|---|---|---|---|
+| état interne rendu (`items`), modifié | perce | refusé | perce |
+| objet rendu dans une structure (`{self. 1}`) | perce | tient | tient |
+| bloc gardé par l'objet, appelé après révocation | perce | tient | tient |
+| receveur d'un bloc reçu (le détenteur) | perce | tient | tient |
+| exception qui porte l'objet | tient | tient | tient |
+| champ lu par `instVarAt:` | refusé | refusé | perce |
+| `becomeForward:` sur le mandataire | refusé | refusé | perce |
+| `perform:` d'un sélecteur non déclaré | refusé | refusé | perce |
+| **cible lue par `membraneTarget`** | perce | perce | perce |
+| **bord lu par `membraneOf`** (révocable par le détenteur) | perce | perce | perce |
+| `class`, `printString` | tient | tient | tient |
+
+Identité et mémoire : un même objet rendu deux fois donne le même mandataire (table par identité) ; le mandataire n'est pas `==` à l'objet ; après 1 000 objets neufs rendus puis collectés, la membrane garde **1 002** mandataires (tables fortes : rien n'est jamais rendu tant que la membrane vit).
+
+Ce qui ressort :
+
+- **Le trou le plus grave** : `membraneTarget` et `membraneOf` sont des méthodes du mandataire lui-même (pour le bord et l'inspecteur) ; tout détenteur obtient la cible, ou le bord et donc `revoke`. À fermer en premier (étape 5, mais le correctif est simple : le bord lit les champs du mandataire par la réflexion, le mandataire ne les expose plus).
+- **La membrane qui permet tout** n'atténue rien : réflexion (`instVarAt:`, `becomeForward:`), `perform:`. Les vues règlent ça : un objet n'est jamais enveloppé sans vue, la vue par défaut d'un bord n'est pas « tout ».
+- **Même restreinte, la liste de sélecteurs s'applique à tout ce qui sort** : la collection rendue par `items` ne répond qu'au protocole de la boîte (d'où « refusé » pour `add:`, mais aussi pour `size` ou `do:`). C'est pourquoi `DesktopFacet` est une facette : une membrane rendrait inutilisable ce que le bureau rend. Les vues par classe (étape 2) règlent ça.
+- **Mémoire** : tables par identité fortes. Étape 4.
+
+Le cas « réflexion depuis un vat léger » (miroirs) sera ajouté à l'étape 5.

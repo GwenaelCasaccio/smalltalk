@@ -1,0 +1,16 @@
+--- perçages : facette | membrane (protocole) | membrane (tout permis)
+état interne rendu, modifié : | perce | refusé (NotAllowed) | perce
+objet rendu dans une structure : | perce | tient | tient
+bloc gardé, appelé après révocation : | perce | tient | tient
+receveur d'un bloc reçu : | perce | tient | tient
+exception qui porte l'objet : | tient | tient | tient
+champ lu par instVarAt: : | refusé (NotAllowed) | refusé (NotAllowed) | perce
+becomeForward: sur le mandataire : | refusé (NotAllowed) | refusé (NotAllowed) | perce
+perform: d'un sélecteur non déclaré : | refusé (NotAllowed) | refusé (NotAllowed) | perce
+cible lue par membraneTarget : | perce | perce | perce
+bord lu par membraneOf (révocable par le détenteur) : | perce | perce | perce
+class, printString : | tient | tient | tient
+--- identité et mémoire
+('même objet rendu deux fois, même mandataire' true )
+('mandataire == objet' false )
+('mandataires gardés par la membrane après 1000 objets neufs rendus, collectés' 1002 )
