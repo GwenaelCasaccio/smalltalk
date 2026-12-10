@@ -59,7 +59,8 @@ Object subclass: Change [
   "#addClass #removeClass #changeDefinition #addMethod #changeMethod #removeMethod, #classify
    (catégorie d'une classe : oldText / newText = noms des catégories), #category (catégorie créée,
    renommée ou retirée : newText = libellé, categoryName) ; relus d'un changeset (ChangeList
-   fromCommands:) : #defineClass #compile #removeMethod #removeClass #classify #category"
+   fromCommands:) : #defineClass #compile #removeMethod #removeClass #classify #category, #module
+   (lien, rechargement ou retrait de modules : newText = libellé)"
   kind [ ^kind ]
   "catégorie visée par un changement #category"
   categoryName [ ^categoryName ]
@@ -84,6 +85,8 @@ Object subclass: Change [
     sel == #addCategory: ifTrue: [^Changes addCategory: (c at: 2)].
     sel == #removeCategory: ifTrue: [^Changes removeCategory: (c at: 2)].
     sel == #renameCategory:to: ifTrue: [^Changes renameCategory: (c at: 2) to: (c at: 3)].
+    sel == #linkModule:named:domain: ifTrue: [^Changes linkModule: (c at: 2) named: (c at: 3) domain: (c at: 4)].
+    sel == #unlinkModules: ifTrue: [^Changes unlinkModules: (c at: 2)].
     ^DeployError signal: 'commande inconnue : ' , sel
   ]
   className [ ^className ]
@@ -98,7 +101,7 @@ Object subclass: Change [
     kind == #removeClass ifTrue: [^'- classe ' , className].
     (kind == #changeDefinition or: [kind == #defineClass]) ifTrue: [^'~ définition ' , className].
     kind == #classify ifTrue: [^'~ catégorie de ' , className , ' : ' , (newText ifNil: ['?'])].
-    kind == #category ifTrue: [^newText].
+    (kind == #category or: [kind == #module]) ifTrue: [^newText].
     ^(kind == #addMethod ifTrue: ['+ '] ifFalse: [(kind == #changeMethod or: [kind == #compile]) ifTrue: ['~ '] ifFalse: ['- ']]) ,
       self ownerName , '>>' , selector
   ]
@@ -120,7 +123,7 @@ Object subclass: Change [
   "texte affiché : différence ligne à ligne pour une modification, sinon le texte ajouté ou retiré"
   displayText [
     kind == #classify ifTrue: [^className , ' : ' , (oldText ifNil: ['(aucune)']) , ' → ' , (newText ifNil: ['(aucune)'])].
-    kind == #category ifTrue: [^newText , LineDiff nl , (command ifNil: [''])].
+    (kind == #category or: [kind == #module]) ifTrue: [^newText , LineDiff nl , (command ifNil: [''])].
     (kind == #changeMethod or: [kind == #changeDefinition]) ifTrue: [^LineDiff old: oldText new: newText].
     (kind == #removeMethod or: [kind == #removeClass]) ifTrue: [^oldText ifNil: [command ifNil: ['']]].
     ^(kind == #addMethod or: [kind == #compile]) ifTrue: [self methodText: newText] ifFalse: [newText]

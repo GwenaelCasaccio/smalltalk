@@ -1,0 +1,24 @@
+--- Browser : classes
+('MtBox' 'mt::MtBox' )
+(true true 'mt::MtBox class' )
+true
+('Essais-Outils' nil 'mt::MtBox' )
+--- provenance
+('module mt, privé de mt' 'module mt' 'module mt2' 'module mt (extension)' 'module mt2 (remplace)' nil nil )
+(() (#MtBox ) )
+--- inspecteur : bords
+('self'->a MembraneRef 'bord'->'wrapped, facette, permis : w' 'côté'->#out 'révoquée'->false )
+'wrapped, facette, permis : w, révoqué'
+'wrapped, membrane'
+'eventual (Promise)'
+false
+('direct' 'eventual (Promise)' )
+--- types : protocoles
+{ add: any -> any; size -> any }
+nil
+{ w -> any }
+(true false )
+{ v -> any }
+{ w -> any; w: any -> MtBox }
+nil
+(false nil '3' )

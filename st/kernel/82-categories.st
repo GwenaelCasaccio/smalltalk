@@ -265,15 +265,22 @@ Behavior extend [
   "catégorie (ClassCategory) de la classe dans le système vivant, nil si elle n'est pas rangée ;
    le côté classe a celle de sa classe"
   classCategory [ ^SystemOrganizer live categoryOfClassNamed: self categoryClassName ]
-  "nom de la classe (côté instance)"
-  categoryClassName [ ^self name asString ]
+  "nom de la classe (côté instance) : persistant (une classe privée d'un module, unité::Classe, n'a
+   pas la catégorie de son homonyme)"
+  categoryClassName [ ^self persistentName ]
+  "nom persistant (ClassRegistry persistentNameOf:, 82-units.st) ; pendant le chargement du noyau,
+   avant ClassRegistry, le nom"
+  persistentName [
+    ClassRegistry isNil ifTrue: [^self name asString].
+    ^ClassRegistry persistentNameOf: self
+  ]
   "nom de la catégorie, nil si elle n'est pas rangée"
   category [ ^self classCategory ifNotNil: [:c | c name] ]
   "sans journal (voir category: dans 83-changes.st)"
   basicCategory: aString [ ^SystemOrganizer live classify: self categoryClassName under: aString ]
 ]
 
-Metaclass extend [ categoryClassName [ ^self soleInstance name asString ] ]
+Metaclass extend [ categoryClassName [ ^self soleInstance persistentName ] ]
 
 Eval [
   Smalltalk at: #SystemOrganization put: SystemOrganizer live.
@@ -282,5 +289,5 @@ Eval [
 ]
 
 "unité du noyau : noms libres déclarés (82-units.st, vérifié par tests/sunit/kernelunits.st)"
-"requires: Behavior ByteArray Dictionary Error Metaclass Object OrderedCollection Smalltalk SortedCollection
-  String"
+"requires: Behavior ByteArray ClassRegistry Dictionary Error Metaclass Object OrderedCollection Smalltalk
+  SortedCollection String"

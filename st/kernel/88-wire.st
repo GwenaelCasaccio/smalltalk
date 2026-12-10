@@ -63,7 +63,9 @@ Object subclass: Wire [
     v == true ifTrue: [^self byte: 1 on: s].
     v == false ifTrue: [^self byte: 2 on: s].
     v class == SmallInteger ifTrue: [self byte: 3 on: s. ^self zigzag: v on: s].
-    v isSymbol ifTrue: [self byte: 5 on: s. self varint: v size on: s. ^s nextPutAll: v].
+    v isSymbol ifTrue: [
+      self checkSymbol: v.
+      self byte: 5 on: s. self varint: v size on: s. ^s nextPutAll: v].
     v isString ifTrue: [self byte: 4 on: s. self varint: v size on: s. ^s nextPutAll: v].
     v isCharacter ifTrue: [self byte: 7 on: s. ^self varint: v value on: s].
     v isFloat ifTrue: [| t | t := v printString. self byte: 9 on: s. self varint: t size on: s. ^s nextPutAll: t].
@@ -81,6 +83,13 @@ Object subclass: Wire [
       self byte: 6 on: s. self varint: v size on: s.
       ^v do: [:x | self put: x on: s depth: d + 1]].
     ^WireError signal: 'wire: cannot encode ' , v class name
+  ]
+  "un sélecteur privé d'un module lié n'a pas de nom hors du module : refusé (relu, il deviendrait
+   le symbole global du même texte) ; la primitive laisse tout symbole non global à ce code"
+  Wire class >> checkSymbol: v [
+    | m |
+    m := v privateModule.
+    m isNil ifFalse: [^WireError signal: 'wire: ' , v printString , ' is a private selector of module ' , m unit name]
   ]
   "--- décodage (borné)"
   "prim 285 : mêmes valeurs ; elle échoue sur un texte invalide (ou une chaîne d'une autre classe,

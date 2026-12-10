@@ -50,7 +50,7 @@ d := Domain spawn: (DomainSpec lightVat name: 'calc'; maxMemory: 1000000; yourse
 d run: [ … ].                      "un bloc de l'appelant : mémoire partagée seulement"
 d link: aUnit.                     "module du vat, lien dans l'hôte, ou texte chargé dans la VM enfant"
 d state.  d stopReason.  d report.  d stop.
-d supports: #blocks.               "#blocks #suspend #seal #exactMemory #priority #evaluate #offer #symbols #stop"
+d supports: #blocks.               "#blocks #suspend #seal #exactMemory #priority #evaluate #offer #symbols #stop #reload"
 Domain host.  Domain current.
 ```
 
@@ -99,8 +99,18 @@ Le préréglage `module` lie des unités dans l'hôte, chacune avec sa table de 
 ```smalltalk
 d := Domain spawn: (DomainSpec module name: 'net'; yourself).
 inst := d link: (Unit named: 'net' source: '…').
+d reload: (Unit named: 'net' source: '…').   "nouvelle version (inst reload: … aussi)"
 d stop.                            "unités retirées, la dernière liée d'abord"
 ```
+
+Recharger un module garde l'instance et ses classes (exportées et privées) : les formes changent
+sur place et les instances sont migrées, les méthodes et les extensions retirées du texte
+disparaissent, une classe nouvelle est exportée ou privée selon `private:`. La table de symboles
+est refaite : un sélecteur privé est un autre objet qu'avant (un processus qui tourne encore dans
+l'ancien code ne le trouve plus). Tout est compilé à blanc avant de changer une forme : un refus
+laisse le module tel qu'il était. Refusés : un autre nom d'unité, une classe qui passe d'exportée à
+privée ou l'inverse (retirer le module puis le lier), une extension qui remplace une méthode qui
+n'était pas déjà au module, sans `overrides:`.
 
 Dans le texte de l'unité, trois commentaires :
 
@@ -121,6 +131,30 @@ Persistance : une classe privée d'un module s'écrit `unité::Classe` dans la b
 `DbUnknown`, comme une classe retirée) ; deux modules aux mêmes noms privés restent distincts. Un
 sélecteur privé n'a pas de nom hors du module : la base objet le refuse (`DbError`). Deux modules
 liés ne portent pas le même nom d'unité.
+
+Une méthode compilée plus tard dans une classe d'un module (Browser, `compile:`) est ajoutée à son
+texte (une extension de sa propre classe) et le module est rechargé : un module est son texte, et
+la méthode suit les mêmes règles qu'au lien (sa vue, global par défaut, privé déclaré).
+
+Journal des changements (`ChangeLog`) : les liens et rechargements de modules y sont notés avec
+leur texte (`Changes linkModule:named:domain:`), l'arrêt d'un domaine module aussi
+(`Changes unlinkModules:`) ; une classe privée y est nommée `unité::Classe`. Le journal rejoue
+donc les modules dans l'ordre, et `ChangeList fromCommands:` les relit (changements `#module`).
+Les empreintes des classes (`ClassShape`, `ClassCode`) hachent le nom persistant : une classe
+privée et son homonyme exportée n'ont pas la même. Le cache compilé (`StCache`) et l'image ne
+sont pas concernés : le lien d'une unité ne passe pas par `StLoader`, et l'image est prise après
+le noyau, avant tout module.
+
+Outils : le Browser montre les classes privées des modules sous `unité::Classe`, à côté de leur
+homonyme exportée (catégories et journaux par ce nom), et la provenance d'une méthode venue d'un
+module (`<- module net`, `(extension)`, `(remplace)`, `privé de net` pour un sélecteur privé).
+`inst exports` donne les classes exportées, `inst protocolOf: #Classe` le protocole public d'une
+classe du module (ses sélecteurs moins les privés), pour les types.
+
+Échanges : de même, Wire refuse un sélecteur privé d'un module lié (`WireError`), et le registre de
+données aussi (type `symbol` : `DataError`). Une classe privée s'y déclare et s'y écrit sous son
+nom persistant (`unité::Classe`, `DataClassEntry key`) : elle ne se confond pas avec une homonyme
+exportée ou d'un autre module, et les deux bouts d'un registre doivent l'avoir sous le même nom.
 
 Plusieurs unités se lient ensemble, dans l'ordre de leurs dépendances, tout ou rien :
 `Unit linkAll: {u1. u2. u3}` (`Unit assemble:` pour seulement vérifier). La vérification,
@@ -159,6 +193,12 @@ Edge kindOf: x                    "#direct, #wrapped ou #eventual, sans envoyer 
 
 Une facette est plus légère qu'une membrane, mais un bloc passé à l'objet le reçoit tel quel :
 pour un objet qui rappelle du code de l'extérieur, prendre une membrane.
+
+`Edge describe: x` dit le bord d'une référence en clair (`'wrapped, facette, permis : w'`,
+`'eventual (Promise)'`, `'direct'`) ; l'inspecteur le montre (ligne « bord ») pour tout ce qui
+n'est pas direct. `e protocol` voit ce qu'un bord laisse passer comme un protocole structurel
+(`{ add: any -> any; size -> any }`, signatures déclarées de la classe de l'objet quand elle en a ;
+nil : tout passe), à vérifier par les types (`TypeEnvironment live isAssignable: … to: e protocol`).
 
 ## Liaisons
 

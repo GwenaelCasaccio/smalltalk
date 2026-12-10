@@ -78,7 +78,15 @@ DataType subclass: DataString [
 DataType subclass: DataSymbol [
   signature [ ^'symbol' ]
   "même vérification qu'au décodage : une union passe à l'alternative suivante"
-  encode: v with: codec [ ^self decode: v with: codec ]
+  "un sélecteur privé d'un module n'a pas de nom hors du module (relu, il deviendrait le symbole
+   global du même texte)"
+  encode: v with: codec [
+    | m |
+    ((v isKindOf: Symbol) and: [(Symbol globalNamed: v) ~~ v]) ifTrue: [
+      m := (v respondsTo: #privateModule) ifTrue: [v privateModule] ifFalse: [nil].
+      m isNil ifFalse: [^codec fail: v printString , ' is a private selector of module ' , m unit name]].
+    ^self decode: v with: codec
+  ]
   decode: d with: codec [
     (d isKindOf: Symbol) ifFalse: [^codec fail: 'symbol expected'].
     d size > codec maxString ifTrue: [^codec fail: 'symbol too long'].
@@ -219,7 +227,7 @@ DataType subclass: DataObject [
   "classes acceptées par leur nom (triées : un ensemble)"
   signature [
     | s names |
-    names := (classes collect: [:c | c name asString]) asArray sort; yourself.
+    names := (classes collect: [:c | DataClassEntry nameOf: c]) asArray sort; yourself.
     s := WriteStream on: (String new: 64).
     s nextPutAll: (subclasses ifTrue: ['kindOf('] ifFalse: ['object(']).
     names doWithIndex: [:n :i | i > 1 ifTrue: [s nextPutAll: ',']. s nextPutAll: n].
@@ -239,8 +247,14 @@ DataType subclass: DataObject [
 
 "--- registre"
 Object subclass: DataClassEntry [
-  | dataClass fields indices validator after digest |
+  | dataClass fields indices validator after digest key |
   dataClass [ ^dataClass ]
+  "nom persistant (82-units.st) ; le noyau réduit des bacs à sable n'a pas de modules : le nom"
+  DataClassEntry class >> nameOf: aClass [
+    ^(aClass respondsTo: #persistentName) ifTrue: [aClass persistentName] ifFalse: [aClass name asString]
+  ]
+  "nom de la classe dans les données : canonique, ou unité::Classe pour une classe privée d'un module"
+  key [ ^key ]
   "Array d'Associations nom de champ -> type, dans l'ordre du format"
   fields [ ^fields ]
   validator [ ^validator ]
@@ -250,6 +264,7 @@ Object subclass: DataClassEntry [
   setClass: aClass fields: anArray [
     | names |
     dataClass := aClass. fields := anArray asArray.
+    key := DataClassEntry nameOf: aClass.
     names := aClass allInstVarNames asArray.
     indices := fields collect: [:a | names indexOf: a key asString]
   ]
@@ -258,7 +273,7 @@ Object subclass: DataClassEntry [
   "forme de la déclaration (ClassShape à plat : champs « nom:signature » dans l'ordre du format)
    et son empreinte (calculée une fois : une entrée ne change pas après register:fields:)"
   shape [
-    ^ClassShape name: dataClass name format: (dataClass instVarAt: 3)
+    ^ClassShape name: key format: (dataClass instVarAt: 3)
       fieldNames: (fields collect: [:a | a key asString , ':' , a value signature]) parentHash: nil
   ]
   shapeHash [ ^digest ifNil: [digest := self shape digest] ]
@@ -293,14 +308,21 @@ Object subclass: DataRegistry [
     "empreinte calculée tout de suite : un registre bâti dans le modèle d'un conteneur l'emporte
      calculée (le conteneur est remis au modèle à chaque usage)"
     e shapeHash.
-    entries at: aClass name asString put: e.
+    entries at: e key put: e.
     ^e
   ]
   register: aClass fields: anArray validate: aBlock [ ^(self register: aClass fields: anArray) validate: aBlock; yourself ]
-  unregister: aClass [ entries removeKey: aClass name asString ifAbsent: [nil] ]
+  unregister: aClass [ (self entryFor: aClass) ifNotNil: [:e | entries removeKey: e key] ]
   "entrée par nom de classe (le format ne nomme que des classes du registre), nil sinon"
   entryNamed: aString [ ^aString isString ifTrue: [entries at: aString ifAbsent: [nil]] ifFalse: [nil] ]
-  entryFor: aClass [ ^entries at: aClass name asString ifAbsent: [nil] ]
+  "par le nom d'abord (le cas courant), puis par le nom persistant (classe privée d'un module,
+   homonyme d'une autre)"
+  entryFor: aClass [
+    | e |
+    e := entries at: aClass name asString ifAbsent: [nil].
+    (e notNil and: [e dataClass == aClass]) ifTrue: [^e].
+    ^entries at: (DataClassEntry nameOf: aClass) ifAbsent: [nil]
+  ]
   includes: aClass [ ^(self entryFor: aClass) notNil ]
   classes [ ^entries values collect: [:e | e dataClass] ]
   "codage : objet → données ; données → objet (vérifié)"
@@ -360,7 +382,7 @@ Object subclass: DataEncoder [
     id := next.
     ids at: v put: id.
     vals := Array new: e fields size.
-    records add: (Array with: #obj with: id with: v class name asString with: vals).
+    records add: (Array with: #obj with: id with: e key with: vals).
     objects add: v.
     m := ObjectMirror on: v.
     "les champs après l'enregistrement de l'identifiant : les cycles deviennent des références ;

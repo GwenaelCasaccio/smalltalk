@@ -216,6 +216,24 @@ Object subclass: UnitInstance [
   "table de symboles d'un module (préréglage module) : sélecteurs privés"
   moduleSymbols: aVatSymbols [ symbols := aVatSymbols ]
   moduleSymbols [ ^symbols ]
+  "méthode compilée plus tard dans une classe d'un module (Browser, journal) : un module est son
+   texte, la méthode y est ajoutée (extension de sa propre classe) et le module rechargé ; mêmes
+   règles qu'au lien (vue, global par défaut, privé déclaré). CompiledMethod ou #(ligne message)"
+  primCompile: aString in: aBehavior [
+    | p nl src |
+    p := [ModelEnvironment primParseMethod: aString] on: Error do: [:e | nil].
+    (p isNil or: [p size ~= 2]) ifTrue: [^{1. 'cannot parse the method'}].
+    nl := String with: (Character value: 10).
+    src := unit source , nl , aBehavior instanceClass name , (aBehavior isMeta ifTrue: [' class'] ifFalse: ['']) ,
+      ' extend [' , nl , aString , nl , ']' , nl.
+    [domain reloadInstance: self with: (Unit named: unit name source: src)]
+      on: Error do: [:e | | t pre |
+        t := e messageText.
+        pre := (e isKindOf: CompileError) ifTrue: ['line ' , e line printString , ': '] ifFalse: [''].
+        (t startsWith: pre) ifTrue: [t := t copyFrom: pre size + 1 to: t size].
+        ^{(e isKindOf: CompileError) ifTrue: [e line] ifFalse: [0]. t}].
+    ^aBehavior ownMethodAt: (self symbolFor: (p at: 1))
+  ]
   "le symbole de ce texte pour l'unité : privé si elle l'a déclaré, sinon le global"
   symbolFor: aString [ ^symbols isNil ifTrue: [Symbol globalNamed: aString] ifFalse: [symbols intern: aString] ]
   "genres de capacité accordés au lien (le manifeste de l'unité)"
@@ -232,6 +250,26 @@ Object subclass: UnitInstance [
     ^capability := base attenuateTo: self grantedKinds
   ]
   classNames [ ^classes collect: [:a | a key] ]
+  "noms des classes exportées (globales de l'hôte)"
+  exports [ ^(self classNames select: [:n | (UnitLinker globals at: n ifAbsent: [nil]) == (self classNamed: n)]) asArray ]
+  "protocole public d'une classe de l'unité (types) : ses sélecteurs moins les privés"
+  protocolOf: aName [
+    | c |
+    c := self classNamed: aName.
+    c isNil ifTrue: [^nil].
+    ^TyProtocol selectors: (c selectors reject: [:s | s privateModule notNil]) asArray of: c
+  ]
+  "d'où vient la méthode aSymbol de aBehavior : une classe de l'unité, ou une extension (qui
+   remplace une méthode d'avant ou non) ; nil si l'unité ne l'a pas définie"
+  provenanceOf: aSymbol in: aBehavior [
+    | e |
+    (self includesClass: aBehavior instanceClass) ifTrue: [
+      (aBehavior ownMethodAt: aSymbol) isNil ifTrue: [^nil].
+      ^'module ' , unit name].
+    e := self extensionBefore: aBehavior selector: aSymbol.
+    e isNil ifTrue: [^nil].
+    ^'module ' , unit name , ((e at: 3) isNil ifTrue: [' (extension)'] ifFalse: [' (remplace)'])
+  ]
   classNamed: aName [
     | n |
     n := Symbol globalNamed: aName.
@@ -249,7 +287,10 @@ Object subclass: UnitInstance [
     ^nil
   ]
   "nouveau lien depuis cette instance ; rend l'instance (la même), ou signale LinkError"
-  reload: aUnit [ ^(UnitLinker unit: aUnit previous: self) link ]
+  reload: aUnit [
+    symbols isNil ifFalse: [^domain reloadInstance: self with: aUnit].
+    ^(UnitLinker unit: aUnit previous: self) link
+  ]
   "retire les extensions (la méthode d'avant revient)"
   removeExtensions [
     | mirror |
@@ -666,7 +707,11 @@ Object subclass: ClassRegistry [
   ClassRegistry class >> separator [ ^'::' ]
   "--- modules liés (Domain link: d'un domaine module) ; un nom d'unité par module"
   "modules liés, par domaine : une propriété du vat courant (l'hôte ou le vat léger)"
-  ClassRegistry class >> modules [ ^(Vat current propertyAt: #linkedModules) ifNil: [#()] ]
+  "pendant le chargement du noyau, avant 88-vat.st (compilations du noyau), aucun module"
+  ClassRegistry class >> modules [
+    Vat isNil ifTrue: [^#()].
+    ^(Vat current propertyAt: #linkedModules) ifNil: [#()]
+  ]
   ClassRegistry class >> registerModule: anInstance [
     Vat current propertyAt: #linkedModules put: self modules , {anInstance}
   ]
@@ -675,6 +720,13 @@ Object subclass: ClassRegistry [
   ]
   ClassRegistry class >> moduleNamed: aString [ ^self modules detect: [:m | m unit name = aString] ifNone: [nil] ]
   ClassRegistry class >> moduleOf: aClass [ ^self modules detect: [:m | m includesClass: aClass] ifNone: [nil] ]
+  "classes privées des modules liés (pas des globales : le Browser les montre sous unité::Classe)"
+  ClassRegistry class >> privateModuleClasses [
+    | r |
+    r := OrderedCollection new.
+    self modules do: [:m | m classes do: [:c | (self canonicalClassNamed: c name) == c ifFalse: [r add: c]]].
+    ^r asArray
+  ]
   "le module dont aSymbol est un sélecteur privé, nil sinon (symbole global ou d'un vat)"
   ClassRegistry class >> moduleOfSymbol: aSymbol [
     ^self modules detect: [:m | m moduleSymbols notNil and: [m moduleSymbols privates anySatisfy: [:s | s == aSymbol]]]
@@ -684,9 +736,10 @@ Object subclass: ClassRegistry [
    elle est privée à un module lié, sinon son nom (comme avant)"
   ClassRegistry class >> persistentNameOf: aClass [
     | m |
-    (self canonicalClassNamed: aClass name) == aClass ifTrue: [^aClass name asString].
+    "les modules d'abord : sans module (le cas courant), pas de recherche dans les globales"
     m := self moduleOf: aClass.
     m isNil ifTrue: [^aClass name asString].
+    (self canonicalClassNamed: aClass name) == aClass ifTrue: [^aClass name asString].
     ^m unit name , self separator , aClass name
   ]
   "la classe de ce nom (canonique ou qualifié), nil si aucune"
@@ -717,8 +770,27 @@ Object subclass: ClassRegistry [
   ]
 ]
 
+"noms hors du domaine : le nom persistant d'une classe (ClassRegistry persistentNameOf:), le module
+ dont un symbole est un sélecteur privé (nil : symbole global ou d'un vat)"
+Behavior extend [
+  "le module lié dont c'est une classe (ou la métaclasse d'une classe), nil sinon"
+  linkedModule [ ^ClassRegistry moduleOf: self instanceClass ]
+  "provenance d'une méthode venue d'un module lié (Browser) ; privée : notée (un homonyme global
+   peut exister) ; nil sinon"
+  moduleProvenanceOf: aSymbol [
+    | p m |
+    ClassRegistry modules do: [:x | p isNil ifTrue: [p := x provenanceOf: aSymbol in: self]].
+    m := aSymbol privateModule.
+    m isNil ifTrue: [^p].
+    ^(p ifNil: ['']) , (p isNil ifTrue: [''] ifFalse: [', ']) , 'privé de ' , m unit name
+  ]
+]
+Symbol extend [
+  privateModule [ ^(Symbol globalNamed: self) == self ifTrue: [nil] ifFalse: [ClassRegistry moduleOfSymbol: self] ]
+]
+
 "unité du noyau : noms libres déclarés (82-units.st, vérifié par tests/sunit/kernelunits.st)"
 "requires: Array Association Behavior BindingInventory Capability Character CompileError CompiledMethod
   Compiler Dictionary Error IdentityDictionary IdentitySet LinkError Metaclass ModelEnvironment Object
-  OrderedCollection Set Smalltalk StCompiler String StructureMirror Symbol SystemOrganizer UndefinedObject Vat
-  World WriteStream"
+  OrderedCollection Set Smalltalk StCompiler String StructureMirror Symbol SystemOrganizer TyProtocol
+  UndefinedObject Vat World WriteStream"
