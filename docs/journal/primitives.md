@@ -196,3 +196,29 @@ Au passage : `tests/stl/88-vatsymbols.st` attendait un processus par un seul `Pr
 il attend maintenant que la valeur soit posée. `tests/sunit/lispmemory.st`
 (`testDesktopWorkDoesNotGrow`) échoue sous `STL_COMPILER=smalltalk` déjà sur master (512/5 octets
 par opération) : pas traité ici.
+
+## Étape 3a : canal RPC sur Wire
+
+`st/kernel/88-rpc.st` : `RpcChannel on: aTransport handler: anObject`, la forme du msgpack-RPC de
+Neovim codée par Wire — requête `{0 id méthode arguments}`, réponse `{1 id erreur résultat}`,
+notification `{2 méthode arguments}` ; méthode en chaîne, valeurs du « Wire de base » (nil,
+booléens, entiers, flottants, fractions, chaînes, symboles, `ByteArray`, `Array`). Pas de type
+« handle » à cette étape : il viendra avec le FFI (étape 6), seul à en avoir besoin.
+
+- Un processus lecteur par canal ; chaque requête et chaque notification reçue est traitée dans un
+  processus à elle : un gestionnaire peut rappeler l'autre bout pendant qu'il répond (appels
+  emboîtés dans les deux sens), et les réponses arrivent dans n'importe quel ordre.
+- `call:arguments:` attend sa réponse (`RpcPending`, un sémaphore) ; `timeoutMs:` lève
+  `RpcTimeout` ; une erreur du gestionnaire de l'autre bout revient en `RpcError` (son texte) ; un
+  résultat que Wire ne sait pas coder devient une erreur ; l'autre bout fermé ou mort : `RpcDied`
+  pour les appels en attente et les suivants. (Noms en `Rpc…` : `RemoteError` est déjà celle des
+  vats, 89-vatlink.)
+- Octets non fiables : un message illisible ou d'une forme inconnue ferme le canal (comme une trame
+  invalide de `Framing`) ; une réponse à un appel inconnu est ignorée.
+- Transport : `send:`, `receive` (nil à la fin, ne bloque que le lecteur), `close`.
+  `RpcMemoryTransport pair` : deux bouts dans la même VM, pour les tests.
+
+Tests : `tests/sunit/rpc.st` (11 tests, aussi sous `ST_JIT_THRESHOLD=1`, `ST_GC_VERIFY=1` et
+`STL_COMPILER=smalltalk`) — appel, valeurs du Wire de base, erreur distante, résultat non codable,
+notification, appels emboîtés, réponses dans le désordre, fermeture pendant un appel, délai,
+messages invalides, octets au hasard (graine fixe), réponse inconnue ignorée.
