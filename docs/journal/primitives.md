@@ -418,3 +418,59 @@ l'enfant, port impossible à retirer et hérité par les processus de l'enfant, 
 refusés, compte d'instructions permis, pas de conteneur imbriqué, remise à neuf qui garde le
 confinement, scellé et confiné, serveur sur socket Unix. Suite entière, `shell`, `tui` ; `rpcprims`
 sous les quatre variantes (JIT, compilateur Smalltalk, deux variantes du GC).
+
+## Étape 6 : FFI distant, protocole et assistant simulé
+
+`st/kernel/88-ffi.st` : `FfiSession` (un canal RPC vers l'assistant), `FfiObject` (mandataire d'un
+objet de l'assistant), `FfiType` (un type : constructeurs, fonctions), `FfiError`.
+
+```smalltalk
+ffi := FfiSession on: (RpcStreamTransport on: (JobByteStream on: (Job open: #('ffi/st-ffi')))).
+ffi require: 'Gtk' version: '4.0'.
+win := ffi new: 'Gtk.Window' props: {'title' -> 'Bonjour'}.
+win setDefaultSize: 400 height: 300.        "méthode set_default_size"
+win on: 'close-request' do: [:w | false].
+```
+
+- **Protocole** (en tête de `88-ffi.st`, version 1) : requêtes `hello`, `require`, `new`, `call`,
+  `get`, `set`, `connect`, `disconnect`, `describe`, `typeOf` ; notification `release` ; requête
+  `signal` de l'assistant vers la VM (la réponse du bloc est celle du signal : `close-request` qui
+  rend true garde la fenêtre). Les valeurs sont celles du Wire de base ; un objet est `{#obj. id.
+  'Type'}` dans une réponse, `{#obj. id}` dans un argument ; un type est son nom `'Espace.Type'`
+  (cible d'un `call` : fonction du type ou constructeur). Une erreur de l'assistant revient en
+  `FfiError` ; l'assistant mort, en `RpcDied`.
+- **Noms** : un message inconnu d'un mandataire devient l'appel de la méthode nommée par son premier
+  mot-clé en snake_case (`setTitle:` → `set_title`, `attach:left:top:width:height:` → `attach`) ;
+  `call:with:…`, `get:`, `set:to:`, `on:do:` pour le reste (et pour les noms qu'`Object` comprend).
+- **Handles comptés** (comme les références d'un vat) : l'assistant garde un objet tant que la VM
+  n'a pas rendu tous les envois de son handle ; `release {id. n}` rend les n réceptions comptées ici.
+  Un handle reçu de nouveau pendant qu'un `release` voyage reste donc bon. Un mandataire par handle
+  (le même tant qu'il vit : identité gardée) ; mort, son handle est rendu par `WeakRegistry`, sauf si
+  un nouveau mandataire a été fait entre-temps pour le même handle (la cellule faible est comparée).
+- **Bloc de fin** : il est créé dans une méthode qui ne reçoit pas le mandataire. Premier essai : le
+  bloc créé dans `watch:id:` tenait le contexte de cette méthode, donc le mandataire en argument, et
+  rien n'était jamais rendu.
+- **`WeakRegistry`** : le processus de finalisation, créé à la première inscription, était terminé
+  par le framework de tests (qui termine les processus créés pendant un test) et jamais refait ; plus
+  rien n'était finalisé dans les tests suivants. `ensureProcess` le refait s'il est terminé.
+- **Assistant simulé** (`FfiSimulator`, dans `tests/sunit/ffi.st`) : le même protocole en Smalltalk,
+  espace `Sim` (`Widget`, `Button`, `Window` : propriétés, méthodes, constructeur `new_with_label`,
+  signaux `clicked` et `close-request` émis par des requêtes emboîtées, handles comptés). Il sert de
+  référence à l'assistant en C (étape 7) et permet d'écrire le côté Smalltalk sans bibliothèque
+  native.
+
+`tests/sunit/lispmemory.st` (`testDesktopWorkDoesNotGrow`) échouait avec le noyau de cette étape
+(102,4 octets par tour = 2 048 octets une fois dans la fenêtre de 20 tours ; la même valeur que
+l'échec connu sous `STL_COMPILER=smalltalk` sur master). Ce n'était pas une fuite : en CLI, 400 tours
+ne prennent rien après le premier. Un coût ponctuel (une traduction du JIT quand une méthode devient
+chaude, à un moment qui dépend des comptes d'exécution, donc de la taille du noyau) tombait dans la
+fenêtre ; la mise en route ne passait aussi que par la branche paire du travail. `perRound:do:` fait
+maintenant deux tours de mise en route (pair et impair) et rend la plus petite moyenne de deux
+fenêtres : un coût ponctuel ne tombe que dans une, une fuite dans les deux. Le test passe dans la
+configuration normale et sous les quatre variantes, `STL_COMPILER=smalltalk` compris.
+
+Tests (`tests/sunit/ffi.st`, 11) : noms des méthodes, `hello` et `require` (espace inconnu refusé),
+objets, méthodes et propriétés, objets passés puis rendus (même mandataire), signaux (émetteur,
+rappel de l'assistant pendant le signal, déconnexion), réponse d'un signal, erreurs (méthode, type,
+propriété, signal inconnus), `describe`, handles rendus quand les mandataires meurent, rendu
+explicite, assistant parti. Suite entière ; `ffi` et `lispmemory` sous les quatre variantes.
