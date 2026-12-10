@@ -50,6 +50,11 @@ Eval [
   {v printString. v owner == VuCompte. v name. v includes: #solde. v includes: #depose:} printNl.
   (try value: [VuCompte viewNamed: #inconnue]) displayNl.
   {VuCompte hasView: #gerant. VuCompte hasView: #inconnue} printNl.
+  '--- une méthode compilée ensuite : la vue se relit' displayNl.
+  VuCompte compile: 'plafond [ <view: #lecteur> ^1000 ]'.
+  (VuCompte viewSelectors: #lecteur) printNl.
+  VuCompte removeSelector: #plafond.
+  (VuCompte viewSelectors: #lecteur) printNl.
   '--- héritage et redéfinition' displayNl.
   VuCompteBloque viewNames printNl.
   (VuCompteBloque viewSelectors: #gerant) printNl.

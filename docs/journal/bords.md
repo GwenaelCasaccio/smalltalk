@@ -94,3 +94,20 @@ Le cas « réflexion depuis un vat léger » (miroirs) sera ajouté à l'étape 
 - `facet:` et `transitive:` restent jusqu'à la migration de leurs usages (étape 6).
 - Catalogue : colonne « bord par vues » ; tout tient sauf `membraneTarget` et `membraneOf` (étape 5). La membrane ouverte (`Edge on:` sans rien) perce toujours (réflexion, `perform:`) : c'est le réglage « tout permis ».
 - Tests : `tests/stl/89-edge-views.st` (objet de départ, vue d'un objet rendu, opaque, refus, tout permis, sélecteurs explicites, valeurs et copies, blocs dans les deux sens, révocation, describe, protocole).
+
+## Étape 3 : mandataires compilés
+
+- Un bord par vues crée, pour une classe et les noms de vues du bord, une **sous-classe privée de `MembraneRef`** (`MembraneRef[EvCompte]`, `primPrivateSubclass:mirror:` comme les composites, aucune primitive nouvelle) dont chaque sélecteur permis est une vraie méthode : révocation vérifiée, arguments enveloppés vers l'objet, erreur traduite (`Edge>>failed:` : `MembraneError` avec le texte seulement, une révocation ressort telle quelle), résultat enveloppé vers le détenteur. Un sélecteur non permis tombe dans `doesNotUnderstand:` du générique (`NotAllowed`). La classe répond `class` → `MembraneRef` (`Edge kindOf:`, retour d'un mandataire de l'autre côté) ; `basicClass` donne la vraie.
+- Seulement côté `#out`, bord par vues, sans vérification d'arguments, transitif, ensemble fini et non vide, sans sélecteurs explicites pour la classe (`allowing:for:` : générique) ; un sélecteur que `MembraneRef` définit lui-même n'est pas compilé. Sans miroir de structure (processus d'un vat léger) ou si la compilation échoue : le générique (`#none` gardé).
+- **Cache des vues par classe** (`View`, variable de classe partagée `Cache`) : vues déclarées (lire les pragmas analyse les sources : la création d'un bord par vues coûtait 500 000 instructions, toutes passées à relire les sources), sélecteurs triés de chaque vue, et par liste de noms de vues d'un bord : les sélecteurs permis et la classe compilée. Jeté pour la classe et ses sous-classes à `ClassHistoryStore changed:` (compile:, removeSelector:…) et au montage d'un composite ; `View flush` après une installation brute. Un bord déjà créé garde ses permis (comme à l'étape 2) ; les bords suivants voient la vue nouvelle. Le cliquet `#writtenClassVariables` (200) tient : un seul cache, celui de `View`.
+- Mesures (instructions de la VM par envoi, à chaud, `--compiler lisp`) :
+
+| Envoi | membrane (`Edge on:`) | bord par vues, étape 2 | bord par vues, compilé |
+|---|---:|---:|---:|
+| `bump` (rend un entier) | 29 047 | 22 750 | 12 280 |
+| `same` (rend l'objet : son mandataire) | 36 808 | 30 219 | 20 040 |
+| `pass: o` (argument enveloppé puis rendu) | 48 596 | 36 591 | 27 704 |
+| `fresh` (objet neuf sans vue : opaque) | 68 573 | 79 617 | 84 481 |
+
+  Un envoi direct coûte 1 307. Le reste du coût compilé : `on:do:` (≈ 6 500, la traduction des erreurs) et `wrap:side:` du résultat (≈ 3 000 pour un entier). Un objet neuf paie la table de l'identité (`IdentityDictionary`, qui grandit sans fin : étape 4) et, pour un bord par vues, une recherche de plus (permis de sa classe). Créer un bord par vues : ≈ 190 000 (contre 58 000 pour une membrane : `ViewError` sur l'objet de départ, tables).
+- Tests : `tests/stl/89-edge-views.st` (classe privée par classe et vues, `class`, mots-clés et binaires, erreur traduite, sélecteur refusé, objet rendu compilé ou générique, sélecteurs explicites, vue changée puis relue, révocation) ; `tests/stl/89-views.st` (méthode compilée ensuite : la vue se relit).

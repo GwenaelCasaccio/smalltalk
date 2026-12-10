@@ -6,6 +6,9 @@
 ('VuCompte@lecteur' true #lecteur true false )
 ViewError : no view #inconnue in VuCompte
 (true false )
+--- une méthode compilée ensuite : la vue se relit
+(#historique #plafond #solde )
+(#historique #solde )
 --- héritage et redéfinition
 (#gerant #guichet #lecteur )
 (#depose: )

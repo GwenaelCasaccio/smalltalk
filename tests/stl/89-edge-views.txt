@@ -4,7 +4,7 @@ NotAllowed : not allowed: #depose:
 NotAllowed : not allowed: #vider
 ViewError : no view (#lecteur ) in Object
 wrapped, membrane, vues : lecteur
-{ agence -> any; meme: any -> any; ops -> any; opsCopie -> any; plusTard -> BlockClosure; solde -> any; surChaqueOp: any -> EvCompte }
+{ % any -> any; agence -> any; ajoute: any et: any -> any; echoue -> any; meme: any -> any; ops -> any; opsCopie -> any; plusTard -> BlockClosure; solde -> any; surChaqueOp: any -> EvCompte }
 --- objets qui sortent : leur propre vue
 (#wrapped 'centre' )
 NotAllowed : not allowed: #fermer
@@ -28,5 +28,15 @@ ViewError : otherwise: #opaque, #refuse or #all
 NotAllowed : not allowed: #add:
 wrapped, membrane, vues : lecteur guichet
 --- révocation
+RevokedReference : revoked reference
+RevokedReference : revoked reference
+--- mandataires compilés (étape 3)
+(#MembraneRef[EvCompte] #MembraneRef #wrapped true )
+(5 0 true false )
+MembraneError : en panne
+NotAllowed : not allowed: #depose:
+(#MembraneRef[EvAgence] #MembraneRef true )
+(#MembraneRef[EvCompte] #MembraneRef 'fermée' )
+(#vide )
 RevokedReference : revoked reference
 RevokedReference : revoked reference

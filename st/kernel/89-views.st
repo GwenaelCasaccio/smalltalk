@@ -24,6 +24,49 @@ Error subclass: ViewError [ ]
 
 Object subclass: View [
   | owner name selectors set |
+  Cache := nil.
+  "par classe, une entrée {vues déclarées (sélecteur -> noms). sélecteurs triés de chaque vue (nom
+   -> tableau). par liste de noms de vues d'un bord (Dictionary, clé comparée par =) : {sélecteurs
+   permis (Set). mandataire compilé, #none ou nil}} ; tout se calcule au premier besoin (lire les
+   pragmas demande d'analyser le source des méthodes). L'entrée de la classe et de ses
+   sous-classes est jetée quand la classe change par les outils (ClassHistoryStore changed:,
+   montage d'un composite) : vues, permis et mandataires compilés (qui transmettraient sinon un
+   sélecteur retiré de la vue). View flush après une installation brute (primCompile:)."
+  View class >> sharedVariables [ ^#(#Cache) ]
+  View class >> entryOf: aClass [
+    Cache isNil ifTrue: [Cache := IdentityDictionary new].
+    ^Cache at: aClass ifAbsent: [Cache at: aClass put: (Array with: aClass computeDeclaredViews with: IdentityDictionary new with: Dictionary new)]
+  ]
+  View class >> declaredViewsOf: aClass [ ^(self entryOf: aClass) at: 1 ]
+  View class >> selectorsOf: aClass view: aSymbol [
+    | e |
+    e := self entryOf: aClass.
+    ^(e at: 2) at: aSymbol ifAbsent: [| r |
+      r := OrderedCollection new.
+      (e at: 1) keysAndValuesDo: [:s :v | (v includes: aSymbol) ifTrue: [r add: s]].
+      (e at: 2) at: aSymbol put: (r asArray sort; yourself)]
+  ]
+  "{sélecteurs permis. mandataire compilé} d'un bord à ces vues pour les instances de aClass (un
+   bloc : value…) ; partagé par les bords aux mêmes noms de vues : ne pas modifier"
+  View class >> edgeEntryOf: aClass views: names [
+    | d |
+    d := (self entryOf: aClass) at: 3.
+    ^d at: names ifAbsent: [| r |
+      r := Set new.
+      aClass == BlockClosure
+        ifTrue: [r addAll: #(#value #value: #value:value: #value:value:value: #value:value:value:value: #valueWithArguments: #numArgs)]
+        ifFalse: [names do: [:v | r addAll: (self selectorsOf: aClass view: v)]].
+      d at: names copy put: (Array with: r with: nil)]
+  ]
+  View class >> permittedOf: aClass views: names [ ^(self edgeEntryOf: aClass views: names) at: 1 ]
+  "les vues de aBehavior et de ses sous-classes se relisent"
+  View class >> flush: aBehavior [
+    | gone |
+    Cache isNil ifTrue: [^self].
+    gone := Cache keys select: [:c | c == aBehavior or: [c inheritsFrom: aBehavior]].
+    gone do: [:c | Cache removeKey: c]
+  ]
+  View class >> flush [ Cache := nil ]
   View class >> of: aClass named: aSymbol [
     | sels |
     sels := aClass viewSelectors: aSymbol.
@@ -56,8 +99,9 @@ Behavior extend [
       on: Error do: [:e | ^#()].
     ^names asArray
   ]
-  "sélecteur -> noms des vues, pour la méthode que la recherche trouve (héritées comprises)"
-  declaredViews [
+  "sélecteur -> noms des vues, pour la méthode que la recherche trouve (héritées comprises ; en cache)"
+  declaredViews [ ^View declaredViewsOf: self ]
+  computeDeclaredViews [
     | d chain |
     d := IdentityDictionary new.
     chain := OrderedCollection new.
@@ -80,12 +124,8 @@ Behavior extend [
     self declaredViews do: [:v | s addAll: v].
     ^s asArray sort; yourself
   ]
-  viewSelectors: aSymbol [
-    | r |
-    r := OrderedCollection new.
-    self declaredViews keysAndValuesDo: [:s :v | (v includes: aSymbol) ifTrue: [r add: s]].
-    ^r asArray sort; yourself
-  ]
+  "sélecteurs triés de la vue (en cache : ne pas modifier le tableau rendu)"
+  viewSelectors: aSymbol [ ^View selectorsOf: self view: aSymbol ]
   hasView: aSymbol [ ^(self viewSelectors: aSymbol) notEmpty ]
   viewNamed: aSymbol [ ^View of: self named: aSymbol ]
   "ce que devient une instance qui traverse un bord : #value, #copy ou #wrap"
@@ -108,6 +148,6 @@ Array class extend [ edgeCrossing [ ^#copy ] ]
 Fraction class extend [ edgeCrossing [ ^#copy ] ]
 
 "unité du noyau : noms libres déclarés (82-units.st, vérifié par tests/sunit/kernelunits.st)"
-"requires: Array Behavior BoxedFloat64 ByteArray Character Error False Fraction IdentityDictionary
-  LargeNegativeInteger LargePositiveInteger Object OrderedCollection Set SmallFloat64 SmallInteger
-  StParser String Symbol True TyProtocol UndefinedObject"
+"requires: Array Behavior BlockClosure BoxedFloat64 ByteArray Character Dictionary Error False
+  Fraction IdentityDictionary LargeNegativeInteger LargePositiveInteger Object OrderedCollection Set
+  SmallFloat64 SmallInteger StParser String Symbol True TyProtocol UndefinedObject"

@@ -234,7 +234,10 @@ Un objet opaque peut être rendu, comparé et repassé de l'autre côté (il red
 qui sort reste appelable (`value`…) tant que le bord vit. Ce qui entre (arguments, blocs de celui
 qui tient le mandataire) est enveloppé dans l'autre sens, sans restriction : l'objet peut appeler
 ce qu'on lui donne, jusqu'à la révocation. Les vues d'une classe sont lues à la première traversée
-d'une de ses instances. Le mieux, pour un état interne : le rendre comme valeur
+d'une de ses instances et gardées jusqu'au prochain changement de la classe par les outils (un bord
+déjà créé garde ce qu'il a lu). Le mandataire d'une classe à vues est compilé : une classe privée
+(`p basicClass` → `MembraneRef[Compte]`, `p class` → `MembraneRef`) dont chaque sélecteur permis
+est une méthode, deux fois plus rapide que la membrane générique. Le mieux, pour un état interne : le rendre comme valeur
 (`^ops asArray`, copié) plutôt que l'objet.
 
 Ce que devient une instance qui traverse un bord, la classe le déclare

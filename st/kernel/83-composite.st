@@ -427,6 +427,8 @@ Object subclass: CompositeLayout [
   ]
   installIn: cls replacing: old [
     | own |
+    "ses vues déclarées (89-views.st) se relisent"
+    View flush: cls.
     "méthodes écrites dans le composite lui-même (recompilées : champs et emplacements ont pu changer)"
     own := OrderedCollection new.
     cls selectorsAndMethodsDo: [:s :m | (old notNil and: [old isFlattened: s]) ifFalse: [own add: m]].
@@ -742,4 +744,4 @@ Behavior extend [
 "unité du noyau : noms libres déclarés (82-units.st, vérifié par tests/sunit/kernelunits.st)"
 "requires: Array Assembly Behavior CompiledMethod Dictionary Error IdentityDictionary Object OrderedCollection
   Set Smalltalk StClassNode StClassVariableNode StCompiler StInstanceVariablesNode StParseError StParser
-  String StructureMirror WriteStream"
+  String StructureMirror View WriteStream"

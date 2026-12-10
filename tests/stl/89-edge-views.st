@@ -1,7 +1,7 @@
 "Bord par vues (plan des bords et des vues, étape 2) : chaque objet qui sort est enveloppé avec les
  vues que sa classe déclare parmi celles du bord ; sans vue : opaque (défaut), refusé ou tout
  permis ; sélecteurs explicites pour une classe sans pragma ; blocs ; valeurs et copies ; retour
- d'un mandataire ; révocation ; describe et protocole"
+ d'un mandataire ; révocation ; describe et protocole ; mandataires compilés (étape 3)"
 Object subclass: EvCompte [
   | solde ops agence |
   EvCompte class >> new [ ^self basicNew init ]
@@ -14,6 +14,9 @@ Object subclass: EvCompte [
   surChaqueOp: aBlock [ <view: #lecteur> ops do: aBlock ]
   plusTard [ <view: #lecteur> ^[:x | solde + x] ]
   meme: x [ <view: #lecteur> ^x == self ]
+  echoue [ <view: #lecteur> ^self error: 'en panne' ]
+  ajoute: a et: b [ <view: #lecteur> ^a + b ]
+  % n [ <view: #lecteur> ^solde \\ n ]
   vider [ solde := 0 ]
 ]
 Object subclass: EvAgence [
@@ -76,5 +79,28 @@ Eval [
   a := e proxy agence.
   e revoke.
   (try value: [r value: 1]) displayNl.
-  (try value: [a nom]) displayNl
+  (try value: [a nom]) displayNl.
+  '--- mandataires compilés (étape 3)' displayNl.
+  e := Edge on: EvCompte new view: #lecteur.
+  p := e proxy.
+  "une classe privée par classe et vues, qui se présente comme MembraneRef"
+  {p basicClass name. p class name. Edge kindOf: p. p basicClass == (Edge on: EvCompte new view: #lecteur) proxy basicClass} printNl.
+  {p ajoute: 2 et: 3. p % 7. p meme: p. (p meme: Object new)} printNl.
+  (try value: [p echoue]) displayNl.
+  (try value: [p depose: 1]) displayNl.
+  "objet qui sort : sa propre vue, compilée aussi ; un objet sans vue reste le mandataire générique"
+  {p agence basicClass name. p ops basicClass name. p agence == p agence} printNl.
+  "facettes à sélecteurs explicites : générique"
+  e := Edge on: EvCompte new views: #(#lecteur).
+  e allowing: #(#nom #fermer) for: EvAgence.
+  {e proxy basicClass name. e proxy agence basicClass name. e proxy agence fermer} printNl.
+  "une vue qui change : la classe se recompile pour les bords suivants"
+  EvCompte compile: 'vider [ <view: #lecteur> solde := 0. ^#vide ]'.
+  {(Edge on: EvCompte new view: #lecteur) proxy vider} printNl.
+  "révocation"
+  e := Edge on: EvCompte new view: #lecteur.
+  p := e proxy.
+  e revoke.
+  (try value: [p solde]) displayNl.
+  (try value: [p ajoute: 1 et: 2]) displayNl
 ]

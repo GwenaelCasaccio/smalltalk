@@ -117,10 +117,9 @@ Object subclass: Edge [
   permittedFor: aClass [ ^perClass at: aClass ifAbsent: [perClass at: aClass put: (self computePermitted: aClass)] ]
   computePermitted: aClass [
     | r |
-    aClass == BlockClosure ifTrue: [^#(#value #value: #value:value: #value:value:value: #value:value:value:value: #valueWithArguments: #numArgs) asSet].
-    r := Set new.
-    views do: [:v | r addAll: (aClass viewSelectors: v)].
-    r addAll: (explicit at: aClass ifAbsent: [#()]).
+    "les vues seules : en cache pour la classe et ces noms de vues (partagé : jamais modifié)"
+    r := View permittedOf: aClass views: views.
+    (explicit includesKey: aClass) ifTrue: [r := r copy addAll: (explicit at: aClass); yourself].
     (r isEmpty and: [otherwise == #all]) ifTrue: [^#all].
     ^r
   ]
@@ -173,7 +172,7 @@ Object subclass: Edge [
       "bord par vues, #refuse : un objet sans vue ne sort pas"
       (side == #out and: [views notNil and: [otherwise == #refuse and: [(self hasViewFor: cls) not]]])
         ifTrue: [^NotAllowed new messageText: 'no view for ' , cls name; signal].
-      table at: x put: (MembraneRef membrane: self target: x side: side)]
+      table at: x put: (self newProxy: x side: side)]
   ]
   "copie d'un objet à pointeurs dont la classe se déclare #copy : chaque champ traverse"
   copy: x side: side depth: d [
@@ -182,6 +181,23 @@ Object subclass: Edge [
     1 to: c instSize do: [:i | c instVarAt: i put: (self wrap: (c instVarAt: i) side: side depth: d + 1)].
     1 to: c basicSize do: [:i | c basicAt: i put: (self wrap: (c basicAt: i) side: side depth: d + 1)].
     ^c
+  ]
+  "erreur de l'objet pendant un message transmis : son texte seulement (MembraneError) ; une
+   révocation ressort telle quelle"
+  failed: e [
+    (e isKindOf: RevokedReference) ifTrue: [^e pass].
+    ^MembraneError new messageText: e messageText asString; signal
+  ]
+  "nouveau mandataire de x du côté side : compilé quand le bord a des vues, pas de vérification
+   d'arguments, et un ensemble fini de sélecteurs pour la classe de x"
+  newProxy: x side: side [
+    | p c |
+    (side == #out and: [views notNil and: [check isNil and: [transitive]]]) ifTrue: [
+      p := self permittedFor: x class.
+      (p ~~ #all and: [p notEmpty and: [(explicit includesKey: x class) not]]) ifTrue: [
+        c := MembraneRef compiledFor: x class views: views selectors: p.
+        c isNil ifFalse: [^c basicNew setMembrane: self target: x side: side]]].
+    ^MembraneRef membrane: self target: x side: side
   ]
   "message reçu par un mandataire du côté side : l'objet le reçoit, arguments enveloppés vers lui,
    résultat vers l'appelant"
@@ -213,6 +229,58 @@ Edge subclass: Membrane [ ]
 Object subclass: MembraneRef [
   | membraneOf membraneTarget membraneSide |
   MembraneRef class >> membrane: m target: t side: s [ ^self basicNew setMembrane: m target: t side: s ]
+  "mandataire compilé (plan des bords et des vues, étape 3) : sous-classe privée de MembraneRef
+   dont chaque sélecteur permis est une vraie méthode qui transmet à l'objet (révocation vérifiée,
+   arguments enveloppés vers l'objet, erreur traduite, résultat enveloppé vers le détenteur) ; un
+   sélecteur non permis tombe dans doesNotUnderstand: (NotAllowed). Créée au premier besoin pour
+   une classe et un ensemble de sélecteurs, gardée ; nil si elle ne peut pas l'être (pas de miroir
+   de structure : processus d'un vat léger) : le mandataire générique sert alors. Gardée dans le
+   cache des vues de la classe (View edgeEntryOf:views:)."
+  MembraneRef class >> compiledFor: aClass views: viewNames selectors: aSet [
+    | e c |
+    e := View edgeEntryOf: aClass views: viewNames.
+    c := e at: 2.
+    c isNil ifFalse: [^c == #none ifTrue: [nil] ifFalse: [c]].
+    c := [self compileFor: aClass selectors: aSet] on: Error do: [:x | nil].
+    e at: 2 put: (c ifNil: [#none]).
+    ^c
+  ]
+  MembraneRef class >> compileFor: aClass selectors: aSet [
+    | c m |
+    m := UnitLinker mirror.
+    m isNil ifTrue: [^nil].
+    c := self primPrivateSubclass: 'MembraneRef[' , aClass name , ']' mirror: m.
+    (c primCompile: 'class [ ^MembraneRef ]' mirror: m) isArray ifTrue: [^nil].
+    aSet do: [:sel |
+      ((self includesSelector: sel) or: [sel == #== or: [sel == #doesNotUnderstand:]]) ifFalse: [
+        (c primCompile: (self forwarderSource: sel) mirror: m) isArray ifTrue: [^nil]]].
+    ^c
+  ]
+  "source d'une méthode qui transmet sel"
+  MembraneRef class >> forwarderSource: sel [
+    | w kws n call call2 |
+    w := WriteStream on: String new.
+    call := WriteStream on: String new.
+    n := sel numArgs.
+    n = 0 ifTrue: [w nextPutAll: sel. call nextPutAll: sel].
+    (n = 1 and: [sel last ~= $:]) ifTrue: [
+      w nextPutAll: sel; nextPutAll: ' a1'.
+      call nextPutAll: sel; nextPutAll: ' (membraneOf wrap: a1 side: #in)'].
+    (n >= 1 and: [sel last = $:]) ifTrue: [
+      kws := OrderedCollection new.
+      call2 := WriteStream on: String new.
+      sel do: [:ch | call2 nextPut: ch. ch = $: ifTrue: [kws add: call2 contents. call2 := WriteStream on: String new]].
+      kws doWithIndex: [:k :i |
+        w nextPutAll: k; nextPutAll: ' a'; print: i; space.
+        call nextPutAll: k; nextPutAll: ' (membraneOf wrap: a'; print: i; nextPutAll: ' side: #in) ']].
+    w nextPutAll: ' [
+  | r |
+  membraneOf isRevoked ifTrue: [^RevokedReference signal].
+  r := [membraneTarget '; nextPutAll: call contents; nextPutAll: '] on: Error do: [:e | ^membraneOf failed: e].
+  ^membraneOf wrap: r side: #out
+]'.
+    ^w contents
+  ]
   MembraneRef class >> isMembraneRef: x [ ^x class == MembraneRef ]
   setMembrane: m target: t side: s [ membraneOf := m. membraneTarget := t. membraneSide := s ]
   "champs pour l'inspecteur (l'objet enveloppé n'est pas montré : il est de l'autre côté)"
@@ -280,5 +348,5 @@ Object subclass: DirectoryCapability [
 ]
 
 "unité du noyau : noms libres déclarés (82-units.st, vérifié par tests/sunit/kernelunits.st)"
-"requires: Array Association BlockClosure Error EventualRef FarRef Fs IdentityDictionary LightRef
-  NonBooleanReceiver Object Promise Set String Transcript TyProtocol ViewError WriteStream"
+"requires: Array Association Error EventualRef FarRef Fs IdentityDictionary LightRef NonBooleanReceiver
+  Object OrderedCollection Promise String Transcript TyProtocol UnitLinker View ViewError WriteStream"

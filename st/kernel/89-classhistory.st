@@ -360,6 +360,8 @@ Object subclass: ClassHistoryStore [
   ]
   ClassHistoryStore class >> changed: aBehavior [
     | s |
+    "les vues déclarées (89-views.st) se relisent"
+    View flush: aBehavior.
     (Enabled not or: [self isMuted]) ifTrue: [^self].
     [(s := self default) isNil ifFalse: [s noteAfter: aBehavior]] on: Error do: [:e | Problem := e messageText]
   ]
@@ -470,4 +472,4 @@ Object subclass: ClassHistoryStore [
 
 "unité du noyau : noms libres déclarés (82-units.st, vérifié par tests/sunit/kernelunits.st)"
 "requires: Array ChangeLog Crypto Date Delay Dictionary Error Fs Object ObjectDB OrderedCollection
-  PersistentDictionary PersistentList Processor Semaphore Set SharedQueue String WriteStream"
+  PersistentDictionary PersistentList Processor Semaphore Set SharedQueue String View WriteStream"
