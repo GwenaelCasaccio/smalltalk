@@ -7,30 +7,45 @@
 
 "Les caches du rendu (lignes préparées, glyphes, icônes…), en un seul objet : une table par sorte,
  bornée. Les valeurs ne dépendent que de leur clé (des données pures) : le même cache sert l'hôte et
- les vats. Un ajout remplace la table par une copie augmentée (un processus préempté au milieu ne
- laisse jamais une table à moitié agrandie ; au pire une valeur est calculée deux fois)."
+ les vats. Une sorte = deux tables : une petite table récente, remplacée à chaque ajout par une
+ copie augmentée, et une grande, refaite (fusion) quand la récente a 64 entrées : un processus
+ préempté au milieu ne laisse jamais une table à moitié agrandie (au pire une valeur est calculée
+ deux fois), et remplir n entrées coûte n²/128 copies, pas n²/2."
 Object subclass: PixelCache [
   | tables limits |
+  Recent := 64.
   PixelCache class >> new [ ^self basicNew init ]
   init [ tables := Dictionary new. limits := Dictionary new ]
   "nombre d'entrées au-delà duquel une sorte est vidée (256 par défaut)"
   limit: n for: kind [ | d | d := Dictionary new. limits keysAndValuesDo: [:k :v | d at: k put: v]. d at: kind put: n. limits := d ]
   limitFor: kind [ ^limits at: kind ifAbsent: [256] ]
-  at: key in: kind [ ^(tables at: kind ifAbsent: [^nil]) at: key ifAbsent: [nil] ]
+  at: key in: kind [
+    | t |
+    t := tables at: kind ifAbsent: [^nil].
+    ^(t at: 2) at: key ifAbsent: [(t at: 1) at: key ifAbsent: [nil]]
+  ]
   at: key in: kind put: value [
-    | old t d |
-    old := tables at: kind ifAbsent: [Dictionary new].
-    t := Dictionary new.
-    old size < (self limitFor: kind) ifTrue: [old keysAndValuesDo: [:k :v | t at: k put: v]].
-    t at: key put: value.
-    d := Dictionary new.
-    tables keysAndValuesDo: [:k :v | d at: k put: v].
-    d at: kind put: t.
+    | t main recent d |
+    t := tables at: kind ifAbsent: [{Dictionary new. Dictionary new}].
+    main := t at: 1. recent := t at: 2.
+    main size + recent size >= (self limitFor: kind)
+      ifTrue: [main := Dictionary new. recent := Dictionary new]
+      ifFalse: [
+        recent size < Recent
+          ifTrue: [recent := self copyOf: recent]
+          ifFalse: [
+            main := self copyOf: main.
+            recent keysAndValuesDo: [:k :v | main at: k put: v].
+            recent := Dictionary new]].
+    recent at: key put: value.
+    d := self copyOf: tables.
+    d at: kind put: {main. recent}.
     tables := d.
     ^value
   ]
+  copyOf: aDictionary [ | d | d := Dictionary new. aDictionary keysAndValuesDo: [:k :v | d at: k put: v]. ^d ]
   at: key in: kind ifAbsentPut: aBlock [ ^(self at: key in: kind) ifNil: [self at: key in: kind put: aBlock value] ]
-  sizeOf: kind [ ^(tables at: kind ifAbsent: [^0]) size ]
+  sizeOf: kind [ | t | t := tables at: kind ifAbsent: [^0]. ^(t at: 1) size + (t at: 2) size ]
   kinds [ ^tables keys asSortedCollection: [:a :b | a <= b] ]
   flush: kind [ | d | d := Dictionary new. tables keysAndValuesDo: [:k :v | k = kind ifFalse: [d at: k put: v]]. tables := d ]
   flushAll [ tables := Dictionary new ]
@@ -40,7 +55,7 @@ Object subclass: PixelCache [
  méthodes de classe préparent les lignes d'octets BGRA d'une couleur ou d'un motif, en cache."
 Object subclass: Color [
   "le cache du rendu (constante : l'objet ne change pas, son contenu si)"
-  Caches := PixelCache new.
+  Caches := PixelCache new limit: 64 for: #fonts; limit: 2048 for: #lines; limit: 16 for: #faces; yourself.
   "pixels d'une ligne préparée"
   RowPixels := 2048.
   "partagée par tous les domaines : des données pures, calculées de leur clé"
@@ -307,6 +322,10 @@ Object subclass: PixelCanvas [
   hline: x y: y width: w color: c [ self fill: (Rect x: x y: y width: w height: 1) color: c ]
   vline: x y: y height: h color: c [ self fill: (Rect x: x y: y width: 1 height: h) color: c ]
   "trait pointillé horizontal : on pixels en c, off pixels sautés (séparateurs du GEM)"
+  "souligné ondulé (erreurs) : zigzag de 2 pixels de haut, période de 4"
+  wavyX: x y: y width: w color: c [
+    0 to: w - 1 do: [:i | self fillX: x + i y: y + ((i \\ 4) // 2) width: 1 height: 1 color: c]
+  ]
   dashX: x y: y width: w on: on off: off color: c [
     | xx |
     xx := x.

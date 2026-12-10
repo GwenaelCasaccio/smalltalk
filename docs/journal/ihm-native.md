@@ -130,3 +130,68 @@ Tests : `tests/sunit/raster.st`, 15 tests.
 - Composition (le fond déjà là reste sous les pixels vides), découpe à la pose, table en cache.
 
 Mesures : un anneau de 12 px en 4,3 ms, 24 px en 8,6 ms (temps réel) ; banc `bench/raster` : 8,8 millions d'instructions par anneau rastérisé et composé.
+
+## Étape 3 : polices vectorielles
+
+Polices embarquées, avec leurs licences, dans `st/fonts/` (≈ 990 Ko) :
+
+| Rôle | Police | Format | Licence |
+|---|---|---|---|
+| `#sans`, `#sansBold` | TeX Gyre Heros | CFF | GUST |
+| `#system` | IBM Plex Mono | TrueType | OFL |
+| `#code`, `#codeBold` | JetBrains Mono | TrueType | OFL |
+
+`build.rs` les met dans la bibliothèque (`src/resources.rs`). La VM les sert par l'op `Sys` **`RESOURCE` (90)** qu'elle traite elle-même : même réponse en natif, dans la page web et dans les harnais (`MemFs`). Côté Smalltalk : `Fs resource: 'fonts/x.ttf'`.
+
+`st/kernel/91-fonts.st` :
+
+- **`FontBytes`** : lectures big-endian bornées. Tout décalage hors du fichier lève `FontError`.
+- **`FontFace`** :
+  - répertoire des tables, `head`, `hhea`, `maxp`, `cmap` (formats 12 puis 4, recherche dichotomique, sans table construite), `hmtx`, `OS/2` (hauteur d'x et des capitales), `post` (chasse fixe), `kern` (format 0) ;
+  - `glyf` et `loca` : points implicites des quadratiques, glyphes composés (déplacement, échelle, matrice 2 × 2), profondeur ≤ 8, 64 composants au plus ;
+  - contours lus à la demande, gardés par glyphe.
+- **`CffOutlines`** et **`CffCharString`** : INDEX, DICT, sous-routines locales et globales (biais), charstrings Type 2 (tous les tracés, `hintmask`, les quatre `flex`). Profondeur d'appel ≤ 10, 20 000 opérations au plus par glyphe. Pas de polices CID (refusées par une `FontError`).
+- **`Font`** = une face à une taille en pixels.
+  - Calage léger : la hauteur d'x tombe sur un pixel (échelle verticale ajustée à part), la ligne de base sur une rangée. Avances entières pour une police à chasse fixe (grille des caractères).
+  - Glyphes rastérisés une fois, dans une case de la fonte par numéro de glyphe ; Latin-1 gardé, avances gardées.
+  - `widthOf:`, `fit:width:` (points de suspension), tabulations tous les 8 espaces, crénage `kern`.
+  - **Cache de ligne** : `draw:on:atX:y:ink:paper:` pose une `Form` par (fonte, texte, encre, fond), marges comprises (approche négative, débord des lissages). `drawGlyphs:` dessine glyphe par glyphe, pour un texte long ou un fond qui n'est pas uni.
+- **`Fonts`** : `named: #sans size: 13`, faces et fontes dans `Color caches`, `flushGlyphs`.
+- **`FontBuilder`** : petites polices TrueType (glyphes simples, composés, quadratiques, cmap 4), pour les tests et le fuzz.
+- `PixelCanvas>>wavyX:y:width:color:` : souligné ondulé des erreurs.
+
+`PixelCache` (étape 1) passe à deux tables par sorte : une petite table récente recopiée à chaque ajout, fusionnée par paquets de 64 dans la grande. Remplir n entrées coûte n²/128 copies au lieu de n²/2.
+
+Mesures, en temps réel :
+
+| Opération | Temps |
+|---|---|
+| ouvrir Plex Mono (TrueType) | 1,8 ms |
+| ouvrir Heros (CFF : les INDEX sont lus d'un coup) | 66 ms |
+| rastériser un glyphe à 13 px | ≈ 7 ms |
+| rastériser un glyphe à 32 px | 20 à 40 ms |
+| première pose d'une ligne de 47 caractères | 13,7 ms |
+| ligne en cache | **0,35 ms** |
+
+- Une ligne de 47 caractères coûtait 48 ms avec des clés-tableaux dans le cache, 13,7 ms avec les glyphes dans la fonte.
+- Poser un glyphe en cache coûte une copie par rangée (≈ 7 µs l'appel de primitive) ; d'où le cache de ligne.
+- La rastérisation à froid reste lente : les glyphes courants iront dans l'image (préchauffage), à l'étape 6.
+
+Banc `bench/fonts` : 86 millions d'instructions par tour (9 glyphes rastérisés et une ligne posée ; l'ouverture de la face compte pour un dixième).
+
+Fuzz : cible **`font`** (`tests/fuzz.rs`, `font_smoke` en CI, entrées de `FontBuilder`).
+
+- Premier constat : un glyphe démesuré (coordonnées 16 bits, petit `unitsPerEm`) se rastérisait jusqu'à 4 Mpx, soit plus de 400 millions d'instructions. Un glyphe de plus de 4 em de côté est maintenant refusé, et une `RasterError` devient une `FontError`. Non-régression : `testFontHugeGlyphIsRefused` dans `tests/sunit/fuzzregressions.st`.
+- Deuxième campagne de 3 minutes : aucun constat.
+- Reste à faire : une entrée de départ CFF. Le CFF est exercé pour l'instant par les tests de Heros abîmée.
+
+Tests : `tests/sunit/fonts.st`, 12 tests.
+
+- Faces embarquées ; avances connues (Heros « a » = 556, « W » = 944 ; Plex Mono 600) ; caractère absent → `.notdef`.
+- Métriques calées ; empreintes des lignes rastérisées des trois polices.
+- Largeurs (texte mixte, tabulations, `.notdef`) ; points de suspension.
+- Ligne en cache identique au dessin glyphe par glyphe ; souligné ondulé.
+- Police construite : simple, composée, quadratique.
+- Polices tronquées à chaque longueur, en-tête et répertoire forgés, composé récursif ; vraies polices tronquées et table CFF abîmée : jamais d'autre erreur que `FontError`.
+
+Cliquet de l'inventaire : `#serviceMethods` passe de 759 à 760 pour `Fonts class >> resource:`, qui nomme `Fs`.

@@ -20,5 +20,6 @@ numbers 60746
 ocollection 2408
 pixels 1378891
 raster 8787731
+fonts 85979198
 stcompile 9976225
 strings 7642

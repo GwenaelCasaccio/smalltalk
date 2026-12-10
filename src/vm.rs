@@ -2095,6 +2095,22 @@ impl Vm {
                 2 => self.timed(),
                 _ => self.instructions(),
             } as i64),
+            fs::RESOURCE => {
+                let name = self.mem.read_bytes(p1, l1)?;
+                let name = String::from_utf8_lossy(&name);
+                Ok(if name.is_empty() {
+                    self.sys_result = crate::resources::names().into_bytes();
+                    self.sys_result.len() as i64
+                } else {
+                    match crate::resources::get(&name) {
+                        Some(b) => {
+                            self.sys_result = b.to_vec();
+                            b.len() as i64
+                        }
+                        None => -fs::ENOENT,
+                    }
+                })
+            }
             fs::CLOCK_HIDE => {
                 let n = self.instructions();
                 match (l1, self.hide_from) {

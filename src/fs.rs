@@ -293,6 +293,10 @@ pub const FUZZ_NEXT: u64 = 88;
 /// d'instructions et les budgets les gardent ; sans effet en horloge réelle. Pour les contrôles de mise au point coûteux (`ST_GC_VERIFY`, st/15-gc.lisp), qui ne
 /// doivent pas faire dépasser les délais des tests. Refusée au Smalltalk (prim 134). Traitée par la VM.
 pub const CLOCK_HIDE: u64 = 89;
+/// Ressource embarquée dans la bibliothèque (`crate::resources`, polices de `st/fonts/`) : `p1` = nom
+/// (`fonts/x.ttf`) → taille, octets par `FETCH` ; `-ENOENT` si inconnue ; `p1` vide → les noms, chacun
+/// suivi de `\n`. Traitée par la VM (même réponse en natif, dans la page web et dans les harnais).
+pub const RESOURCE: u64 = 90;
 /// Champs de `STAT_ALL` pour `path`, ajoutés à `out` ; statut négatif si `path` n'existe pas.
 fn stat_fields<F: Fs + ?Sized>(fs: &mut F, path: &str, out: &mut Vec<u8>) -> i64 {
     let p = path.as_bytes();
