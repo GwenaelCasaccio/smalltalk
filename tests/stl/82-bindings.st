@@ -33,7 +33,7 @@ Eval [
   '--- liaison #wrapped dans la vue d un vat' displayNl.
   v := VatView standard.
   v allowAll: #(#read: #names #secret).
-  e := v wrap: d as: #Docs allowing: #(#read: #names) transitive: false.
+  e := v wrap: d as: #Docs allowing: #(#read: #names).
   {v modeOf: #Docs. v kindOf: #Docs. v modeOf: #OrderedCollection. v kindOf: #OrderedCollection} printNl.
   (v services includes: #Docs) printNl.
   r := Vat light: 'liaisons' view: v.

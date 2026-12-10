@@ -1,6 +1,7 @@
-"Bords (plan des domaines, étape 1) : facette (non transitive) et membrane (transitive) par la
- même classe Edge ; fuites (self rendu, blocs, exceptions, ==, tables par identité), vérification
- des arguments, révocation, genre d'une référence (Edge kindOf:, edgeKind)"
+"Bords (plan des domaines, étape 1 ; un seul genre de bord depuis l'étape 6 du plan des bords et
+ des vues) : sélecteurs explicites, tout permis ; fuites (self rendu, blocs, exceptions, ==, tables
+ par identité), vérification des arguments, révocation, genre d'une référence (Edge kindOf:,
+ edgeKind)"
 Object subclass: EdgeBox [
   | items |
   EdgeBox class >> new [ ^self basicNew init ]
@@ -15,19 +16,20 @@ Object subclass: EdgeBox [
 Eval [
   | box f p e m r o d v try |
   try := [:blk | [blk value] on: Error do: [:x | x class name , ' : ' , x messageText]].
-  '--- facette' displayNl.
+  '--- sélecteurs explicites' displayNl.
   box := EdgeBox new.
-  f := Edge facet: box allowing: #(#add: #items #me #call: #fail #same:).
+  f := Edge on: box allowing: #(#add: #items #me #call: #fail #same:).
   p := f proxy.
-  {f isTransitive. f edgeKind. Edge kindOf: p. Edge kindOf: box. p edgeKind} printNl.
-  "arguments et résultats passent tels quels (non transitif)"
+  {f edgeKind. Edge kindOf: p. Edge kindOf: box. p edgeKind} printNl.
+  "arguments et résultats enveloppés : l'objet reçoit un mandataire de o, qui redevient o au retour ;
+   la collection rendue est opaque"
   o := Object new.
-  {(p add: o) == o. box items last == o. p items == box items} printNl.
+  {(p add: o) == o. box items last == o. Edge kindOf: box items last. Edge kindOf: p items} printNl.
   "l'objet lui-même rendu : le mandataire, jamais l'objet"
   {p me == p. p me == box} printNl.
-  "un bloc reçoit l'objet : non transitif, il le voit (c'est la limite d'une facette)"
-  (p call: [:x | x == box]) printNl.
-  "l'objet ne reconnaît pas le mandataire comme lui-même"
+  "un bloc reçoit le mandataire de l'objet, pas l'objet"
+  (p call: [:x | {x == box. x == p}]) printNl.
+  "le mandataire repassé à l'objet redevient l'objet"
   (p same: p) printNl.
   "erreur : texte seulement"
   (try value: [p fail]) displayNl.
@@ -40,17 +42,18 @@ Eval [
   "vérification des arguments"
   f check: [:sel :args | (args allSatisfy: [:x | x isString]) ifFalse: [NotAllowed new signal: 'strings only']. args].
   (try value: [p add: 3]) displayNl.
+  (try value: [p me add: 3]) displayNl.
   (p add: 'ok') printNl.
   f revoke.
   (try value: [p items]) displayNl.
-  '--- membrane (transitive) par la même classe' displayNl.
+  '--- tout permis' displayNl.
   box := EdgeBox new.
-  m := Edge on: box allowing: nil transitive: true.
+  m := Edge on: box.
   p := m proxy.
-  {m isTransitive. Edge kindOf: p items. p me == p} printNl.
+  {Edge kindOf: p items. p me == p. p items size} printNl.
   r := p call: [:x | Edge kindOf: x].
   r printNl.
-  (Membrane on: box) isTransitive printNl.
+  (Edge describe: p) displayNl.
   ((Membrane on: box) isKindOf: Edge) printNl.
   '--- références des vats' displayNl.
   v := Vat light: 'bord'.

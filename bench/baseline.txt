@@ -8,6 +8,7 @@ dbcodec 61637
 dbtree 56078
 desktop 2425383
 dictionary 21870
+edge 32180
 editor 122817
 fib 3134
 gc 2070

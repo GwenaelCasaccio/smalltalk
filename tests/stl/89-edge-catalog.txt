@@ -1,0 +1,18 @@
+--- perçages : sélecteurs explicites | tout permis | vues
+état interne rendu, modifié : | refusé (NotAllowed) | perce | refusé (NotAllowed)
+objet rendu dans une structure : | tient | tient | tient
+bloc gardé, appelé après révocation : | tient | tient | tient
+receveur d'un bloc reçu : | tient | tient | tient
+exception qui porte l'objet : | tient | tient | tient
+champ lu par instVarAt: : | refusé (NotAllowed) | perce | refusé (NotAllowed)
+becomeForward: sur le mandataire : | refusé (NotAllowed) | perce | refusé (NotAllowed)
+perform: d'un sélecteur non déclaré : | refusé (NotAllowed) | perce | refusé (NotAllowed)
+cible lue par membraneTarget : | refusé (NotAllowed) | refusé (MembraneError) | refusé (NotAllowed)
+bord lu par membraneOf (révocable par le détenteur) : | refusé (NotAllowed) | refusé (MembraneError) | refusé (NotAllowed)
+cible demandée avec un autre bord : | refusé (NotAllowed) | refusé (NotAllowed) | refusé (NotAllowed)
+méthode d'Object appliquée au mandataire : | refusé (Error) | refusé (Error) | refusé (Error)
+class, printString : | tient | tient | tient
+--- identité et mémoire
+('même objet rendu deux fois, même mandataire' true )
+('mandataire == objet' false )
+('mandataires gardés par la membrane après 1000 objets neufs rendus, collectés' 2 )

@@ -34,5 +34,6 @@ Historique des plans, détails de mise en œuvre et mesures, rangés par thème.
 | [langages.md](langages.md) | Grammaires PEG à la OMeta et petits langages |
 | [primitives.md](primitives.md) | Primitives first class, ports par processus, primitives distantes, FFI distant |
 | [applications-vm.md](applications-vm.md) | Applications du bureau dans leur propre VM (fenêtre distante, facette du bureau, pannes isolées) |
+| [bords.md](bords.md) | Bords et vues : un seul bord (membrane), vues déclarées par pragma, valeurs, mandataires compilés |
 
 Guides : [jit.md](../jit.md), [grammars.md](../grammars.md), [vats.md](../vats.md), [types.md](../types.md), [tests.md](../tests.md), [numbers.md](../numbers.md), [applications.md](../applications.md), [bureau.md](../bureau.md), [web.md](../web.md), [composites.md](../composites.md).

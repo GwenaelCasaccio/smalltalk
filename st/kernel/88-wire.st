@@ -59,6 +59,9 @@ Object subclass: Wire [
   ]
   Wire class >> put: v on: s depth: d [
     d > MaxDepth ifTrue: [^WireError signal: 'wire: too deep'].
+    "le mandataire d'un bord (89-vatmembrane.st) ne se copie pas : il passe par référence (FarRef) ;
+     on ne lui envoie que class, qui ne traverse pas le bord"
+    v class == MembraneRef ifTrue: [^WireError signal: 'wire: a membrane reference does not copy'].
     v isNil ifTrue: [^self byte: 0 on: s].
     v == true ifTrue: [^self byte: 1 on: s].
     v == false ifTrue: [^self byte: 2 on: s].
@@ -260,4 +263,4 @@ Object subclass: MessageChannel [
 
 "unité du noyau : noms libres déclarés (82-units.st, vérifié par tests/sunit/kernelunits.st)"
 "requires: Array ByteArray Character DataDecoder DataEncoder DataError Dictionary Error Float Fraction Integer
-  Object Semaphore Set SmallInteger String WriteStream"
+  MembraneRef Object Semaphore Set SmallInteger String WriteStream"

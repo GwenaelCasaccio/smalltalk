@@ -920,7 +920,7 @@ Application subclass: Browser [
     self noteLocation
   ]
   definition [
-    | s |
+    | s c |
     current isNil ifTrue: [^''].
     (current compositeDefinition) ifNotNil: [:d | ^d].
     s := WriteStream on: (String new: 64).
@@ -932,6 +932,9 @@ Application subclass: Browser [
       current instVarNames do: [:n | s space; nextPutAll: n].
       s nextPutAll: ' |'; nl].
     current classVarNames do: [:n | s nextPutAll: '  '; nextPutAll: n; nextPutAll: ' := nil.'; nl].
+    "vues déclarées (89-views.st), en commentaire ; une classe vue par un miroir n'en dit rien"
+    c := [current viewsComment] on: Error do: [:e | ''].
+    c isEmpty ifFalse: [s nextPutAll: '  '; nextPutAll: c; nl].
     s nextPut: $].
     ^s contents
   ]

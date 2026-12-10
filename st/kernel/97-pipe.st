@@ -13,9 +13,10 @@
  en texte (une ligne par élément) lorsque l'entrée était un String."
 
 String extend [
+  "par la recherche du noyau (primitive) ; une chaîne vide est dans toute chaîne"
   includesSubstring: s [
-    1 to: self size - s size + 1 do: [:i | (self copyFrom: i to: i + s size - 1) = s ifTrue: [^true]].
-    ^false
+    s isEmpty ifTrue: [^true].
+    ^(self indexOfSubstring: s) > 0
   ]
   joinLines: aCollection [
     | s |

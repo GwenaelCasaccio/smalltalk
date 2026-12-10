@@ -1,0 +1,16 @@
+--- permis
+1
+'interne'
+--- refusé
+BrokenPromise : a NotAllowed
+BrokenPromise : a NotAllowed
+BrokenPromise : a NotAllowed
+BrokenPromise : a NotAllowed
+BrokenPromise : a MessageNotUnderstood
+LinkError : line 1: link error: thisContext is not in the view
+LinkError : line 1: link error: MembraneRef is not in the view
+BrokenPromise : a MessageNotUnderstood
+--- réflexion des contextes importée : la pile est visible, bord et objet compris
+(true true )
+--- révocation par l'hôte
+BrokenPromise : a RevokedReference

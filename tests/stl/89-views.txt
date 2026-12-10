@@ -1,0 +1,47 @@
+--- vues d'une classe
+(#gerant #guichet #lecteur )
+(#historique #solde )
+(#depose: )
+(#depose: #retire: )
+('VuCompte@lecteur' true #lecteur true false )
+ViewError : no view #inconnue in VuCompte
+(true false )
+--- Browser : les vues dans la définition
+"vues : gerant (depose: retire:) ; guichet (depose:) ; lecteur (historique solde)"
+''
+Object subclass: VuCompte [
+  | solde historique |
+  "vues : gerant (depose: retire:) ; guichet (depose:) ; lecteur (historique solde)"
+]
+--- une méthode compilée ensuite : la vue se relit
+(#historique #plafond #solde )
+(#historique #solde )
+--- héritage et redéfinition
+(#gerant #guichet #lecteur )
+(#depose: )
+(#historique #motif #solde )
+--- protocole de types
+{ historique -> any; solde -> any }
+--- composite
+(#caisse #lecteur )
+(#ajoute #total )
+(#total )
+--- traversée déclarée
+UndefinedObject value
+True value
+SmallInteger value
+Character value
+Symbol value
+SmallFloat64 value
+LargePositiveInteger value
+String copy
+ByteArray copy
+Array copy
+Fraction copy
+Object wrap
+VuPoint copy
+--- copie par le bord (champs qui traversent)
+(#VuPoint #direct #wrapped 3 )
+('source' #String #direct )
+(#Array '(1 'deux' #trois (4/5) )' #wrapped )
+(7 true )

@@ -973,6 +973,10 @@ Object subclass: DbSession [
         "stub d'une autre base : son objet, copié ici comme objet nouveau"
         x := x dbStubDb fault: x]].
     (oids includesKey: x) ifTrue: [^oids at: x].
+    "le mandataire d'un bord (89-vatmembrane.st) ne s'écrit pas : l'écrire emporterait son objet
+     entier ; on ne lui envoie que dbIsStub (qu'il traite lui-même) et class (après : un stub
+     se chargerait)"
+    x class == MembraneRef ifTrue: [^DbError signal: 'db: a membrane reference is not stored'].
     (db sessionOwning: x) isNil ifFalse: [^DbError signal: 'db: object of another session'].
     assigned add: x.
     oids at: x put: db allocateOid.
@@ -1006,5 +1010,5 @@ Eval [ DbSession initCapability ]
 
 "unité du noyau : noms libres déclarés (82-units.st, vérifié par tests/sunit/kernelunits.st)"
 "requires: Array Capability Character DbClassInfo DbCodec DbError DbFrame DbLog DbLogRecord DbOidTable
-  DbReader DbSchema DbWriter Dictionary Error FileError Fs IdentityDictionary IdentitySet Object
+  DbReader DbSchema DbWriter Dictionary Error FileError Fs IdentityDictionary IdentitySet MembraneRef Object
   OrderedCollection Process Processor Semaphore Set Smalltalk String"

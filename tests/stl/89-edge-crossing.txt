@@ -1,0 +1,12 @@
+--- Wire
+WireError : wire: a membrane reference does not copy
+WireError : wire: a membrane reference does not copy
+WireError : wire: a membrane reference does not copy
+--- registre de données
+DataError : cannot encode: MembraneRef not accepted here
+--- base objet
+DbError : db: a membrane reference is not stored
+--- conteneur
+1
+BrokenPromise : broken promise: 'not allowed: #membraneTarget'
+BrokenPromise : broken promise: 'revoked reference'

@@ -1,0 +1,19 @@
+--- les vues du compte
+"vues : guichet (depose: solde) ; lecteur (derniere montants solde)"
+('wrapped, membrane, vues : guichet' 'wrapped, membrane, vues : lecteur' )
+--- le guichet dépose, ne lit pas l'historique
+120
+BrokenPromise : NotAllowed
+BrokenPromise : NotAllowed
+BrokenPromise : MembraneError
+--- l'auditeur lit, ne dépose pas
+(120 (100 20 ) )
+BrokenPromise : NotAllowed
+--- ce que le compte rend suit la vue de sa classe
+20
+BrokenPromise : NotAllowed
+((#montant ) #MembraneRef[DemoOp] )
+--- l'hôte révoque le guichet
+BrokenPromise : RevokedReference
+120
+120

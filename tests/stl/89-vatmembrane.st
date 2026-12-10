@@ -45,7 +45,9 @@ Eval [
   e := [p fail] on: MembraneError do: [:x | x messageText].
   e printNl.
   "atténuation"
-  m := Membrane on: box allowing: #(#name #items #size).
+  "les sélecteurs explicites valent pour la classe de l'objet ; la collection rendue : les siens"
+  m := Membrane on: box allowing: #(#name #items).
+  m allowing: #(#size) for: OrderedCollection.
   (m proxy name) printNl.
   m proxy items size printNl.
   ([m proxy add: 5] on: NotAllowed do: [:x | x messageText]) printNl.

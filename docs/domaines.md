@@ -175,30 +175,94 @@ sa vue à la place. `u authority` dit ce qu'une unité peut atteindre (genres, s
 
 | Bord | Transitif | Révocable | Mode |
 |---|---|---|---|
-| membrane (`Membrane on:`) | oui | oui | wrapped |
-| facette (`DesktopFacet`) | non | oui | wrapped |
+| bord (`Edge on:`, `Membrane on:`, `DesktopFacet`) | oui | oui | wrapped |
 | référence légère (`LightRef`) | — | — | eventual |
 | référence lointaine (`FarRef`) | — | lien coupé | eventual |
 | Wire | — | — | copy |
 
-Une seule classe construit les bords enveloppés :
+Une seule classe construit les bords enveloppés, et un seul genre : toujours transitif (ce qui
+traverse est enveloppé à son tour, dans les deux sens). Ce qui change d'un bord à l'autre, c'est ce
+qu'il permet, classe par classe :
 
 ```smalltalk
-e := Edge on: obj allowing: #(#read: #names) transitive: true.   "membrane (= Membrane on:allowing:)"
-e := Edge facet: obj allowing: #(#message:).                     "facette : rien n'est enveloppé"
+e := Edge on: obj view: #lecteur.               "les vues déclarées (voir plus bas) : le réglage ordinaire"
+e := Edge on: obj allowing: #(#read: #names).   "ces sélecteurs pour la classe de obj ; le reste : opaque"
+e := Edge on: obj.                              "tout permis"
+e allowing: #(#size) for: OrderedCollection.    "sélecteurs pour une classe sans pragma"
 e check: [:sel :args | args].     "vérifie ou corrige les arguments (côté de celui qui tient le mandataire)"
 p := e proxy.  e revoke.
 Edge kindOf: x                    "#direct, #wrapped ou #eventual, sans envoyer à x autre chose que class"
 ```
 
-Une facette est plus légère qu'une membrane, mais un bloc passé à l'objet le reçoit tel quel :
-pour un objet qui rappelle du code de l'extérieur, prendre une membrane.
+L'ancienne facette (non transitive : arguments et résultats passaient tels quels) et
+`transitive:` n'existent plus : `Edge on: obj allowing: sélecteurs` en tient lieu, en enveloppant
+ce qui sort (une collection rendue est opaque, sauf sélecteurs déclarés pour sa classe) et ce qui
+entre (un bloc passé à l'objet reçoit le mandataire, pas l'objet). Dans une table de liaisons :
+`wrap: obj as: #Nom allowing: sélecteurs` ou `wrap: obj as: #Nom views: #(#lecteur)`.
 
-`Edge describe: x` dit le bord d'une référence en clair (`'wrapped, facette, permis : w'`,
+`Edge describe: x` dit le bord d'une référence en clair (`'wrapped, membrane, permis : w'`,
 `'eventual (Promise)'`, `'direct'`) ; l'inspecteur le montre (ligne « bord ») pour tout ce qui
 n'est pas direct. `e protocol` voit ce qu'un bord laisse passer comme un protocole structurel
 (`{ add: any -> any; size -> any }`, signatures déclarées de la classe de l'objet quand elle en a ;
 nil : tout passe), à vérifier par les types (`TypeEnvironment live isAssignable: … to: e protocol`).
+
+### Vues et traversée
+
+Une **vue** est un protocole nommé d'une classe, déclaré par un pragma sur ses méthodes
+(`st/kernel/89-views.st`) :
+
+```smalltalk
+Object subclass: Compte [
+  solde [ <view: #lecteur> ^solde ]
+  depose: n [ <view: #(#guichet #gerant)> solde := solde + n ]
+]
+Compte viewNames                 "#(#gerant #guichet #lecteur)"
+Compte viewNamed: #lecteur       "Compte@lecteur : selectors, includes:, protocol (TyProtocol)"
+```
+
+Les vues s'héritent : un sélecteur est dans une vue si la méthode que la recherche trouve porte le
+pragma (une sous-classe qui redéfinit sans pragma retire le sélecteur de la vue). Un composite a les
+vues de ses composants, sur ses sélecteurs exportés. Une vue inconnue lève `ViewError`.
+
+Un **bord par vues** n'enveloppe un objet qu'avec les vues que sa classe déclare parmi celles du
+bord :
+
+```smalltalk
+e := Edge on: compte view: #lecteur.          "ou views: #(#lecteur #guichet) ; ViewError si compte n'en a aucune"
+e proxy solde.                                 "permis"
+e proxy agence nom.                            "l'agence rendue, enveloppée avec sa propre vue #lecteur"
+e proxy ops                                    "une OrderedCollection, sans vue : opaque (aucun message)"
+e otherwise: #refuse.                          "un objet sans vue ne sort pas (NotAllowed) ; #all : tout permis"
+e allowing: #(#size #isEmpty) for: OrderedCollection.   "pour une classe sans pragma"
+```
+
+Un objet opaque peut être rendu, comparé et repassé de l'autre côté (il redevient l'objet). Un bloc
+qui sort reste appelable (`value`…) tant que le bord vit. Ce qui entre (arguments, blocs de celui
+qui tient le mandataire) est enveloppé dans l'autre sens, sans restriction : l'objet peut appeler
+ce qu'on lui donne, jusqu'à la révocation. Les vues d'une classe sont lues à la première traversée
+d'une de ses instances et gardées jusqu'au prochain changement de la classe par les outils (un bord
+déjà créé garde ce qu'il a lu). Le mandataire d'une classe à vues est compilé : une classe privée
+(`p basicClass` → `MembraneRef[Compte]`, `p class` → `MembraneRef`) dont chaque sélecteur permis
+est une méthode, deux fois plus rapide que la membrane générique. Un même objet rendu deux fois
+donne le même mandataire tant que celui qui le reçoit le garde ; le bord ne retient ni les objets
+qui ont traversé ni leurs mandataires (`proxyCount` : ceux qui vivent encore).
+
+Le mandataire ne rend ni son objet ni son bord à qui le tient : seul le bord lit l'objet
+(`membraneTargetFor: unBord`, comparé par identité). C'est une frontière contre le code d'un vat
+léger ou d'un module sans miroir de structure ; dans l'hôte, la réflexion (miroir racine,
+contextes) passe outre. Ne pas importer dans un vat les sélecteurs des contextes
+(`signalerContext`, `sender`, `receiver`) : ils lui donnent la pile, comme `thisContext`.
+
+Un mandataire traverse par référence (vat léger, conteneur : `w offer: p`), jamais par copie :
+Wire, le registre de données et la base objet le refusent (une copie emporterait l'objet entier).
+Le Browser montre les vues d'une classe dans sa définition (`Compte viewsComment`). Le mieux, pour un état interne : le rendre comme valeur
+(`^ops asArray`, copié) plutôt que l'objet.
+
+Ce que devient une instance qui traverse un bord, la classe le déclare
+(`Behavior>>edgeCrossing`) : `#value` (passe telle quelle : nil, booléens, entiers, caractères,
+symboles, flottants, grands entiers), `#copy` (une copie dont chaque champ traverse à son tour :
+`String`, `ByteArray`, `Array`, `Fraction`), `#wrap` (enveloppée, par défaut). Une classe
+immuable sans autorité peut se déclarer `#copy` (`MonPoint class >> edgeCrossing [ ^#copy ]`).
 
 ## Liaisons
 

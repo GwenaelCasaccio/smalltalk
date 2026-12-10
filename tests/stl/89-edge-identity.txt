@@ -1,0 +1,15 @@
+--- même objet, même mandataire
+(true true )
+('après deux collectes' true )
+--- côté entrant : le même objet donné deux fois
+(true false )
+--- mandataires lâchés : collectés et oubliés
+1
+301
+(300 true )
+2
+--- même identityHash : chacun son mandataire
+(false 1 2 )
+(1 3 )
+--- révocation : tout est oublié
+0
