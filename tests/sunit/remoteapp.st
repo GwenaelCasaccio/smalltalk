@@ -192,6 +192,9 @@ TestCase subclass: RemoteAppTest [
   testPlacementVm [
     | other |
     RemoteProbeApp placement: (DomainSpec container).
+    "un bureau qui ne tourne pas lance tout ici, sauf demande"
+    (self expect: desktop hostsVms) to beFalse.
+    desktop hostsVms: true.
     [(self expect: RemoteProbeApp placement) to equal: #vm.
      (self expect: RemoteProbeApp domainPreset) to equal: #container.
      other := (AppDescriptor forClass: RemoteProbeApp) launchIn: desktop.
@@ -366,11 +369,25 @@ TestCase subclass: RemoteAppTest [
      (self expect: (other mainWindow buffer text includesSubstring: 'n=1')) to beTrue.
      (self expect: (app mainWindow buffer text includesSubstring: 'n=0')) to beTrue] ensure: [other forceQuit]
   ]
-  "application inconnue de l'enfant : un message, aucune fenêtre"
+  "application inconnue de l'enfant : sa fenêtre, ouverte au lancement, se ferme ; un message"
   testUnknownApplication [
     | other |
     other := RemoteApplication launch: #NoSuchApplication in: desktop.
-    [(Delay forMilliseconds: 200) wait.
-     (self expect: desktop windows size) to equal: 1] ensure: [other forceQuit]
+    [(self expect: desktop windows size) to equal: 2.
+     self waitWindows: 1.
+     (self expect: desktop windows size) to equal: 1.
+     (self expect: other appState) to equal: #quit.
+     (self expect: (desktop message includesSubstring: 'inconnue')) to beTrue] ensure: [other forceQuit]
+  ]
+  "touches tapées avant que la VM ait démarré : gardées, rejouées dans l'ordre"
+  testTypeAhead [
+    | other |
+    other := RemoteApplication launch: #RemoteProbeApp in: desktop.
+    [(self expect: other isStarting) to beTrue.
+     desktop handleKey: $a value.
+     desktop handleKey: $b value.
+     (self expect: (other waitIdle: 10000)) to beTrue.
+     (self expect: (other mainWindow buffer text includesSubstring: 'n=2')) to beTrue.
+     (self expect: (other mainWindow buffer text includesSubstring: 'dernier=98')) to beTrue] ensure: [other forceQuit]
   ]
 ]

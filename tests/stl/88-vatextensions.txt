@@ -17,7 +17,7 @@ LinkError : line 0: module eval: only class definitions and extensions (no Eval)
 false
 ()
 --- outil Isolation des applications
-OrderedCollection (('[vat]   Editeur de texte' #placement TextEditor ) ('          ↳ /notes/a.txt' #path TextEditor '/notes/a.txt' ) )
-#vm
+OrderedCollection (('[VM]    Editeur de texte' #placement TextEditor ) ('          ↳ /notes/a.txt' #path TextEditor '/notes/a.txt' ) )
 #host
+#vat
 ()

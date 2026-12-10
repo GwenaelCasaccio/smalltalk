@@ -63,7 +63,8 @@ Object subclass: Application [
    #vm (plan des applications en VM séparée, 93-remoteapp.st) : l'application tourne dans une VM à
    elle (conteneur confiné : ses pannes, son tas, les fichiers de son accès) ; lancée par
    launchIn: (lanceur, menus) ou sur un document (openDocument:) ; ouverte autrement (runNew: et un
-   bloc à exécuter dans l'application), elle tourne ici."
+   bloc à exécuter dans l'application : un outil qui la configure), elle tourne ici dans un vat
+   léger, comme #vat."
   Application class >> placement [
     | p |
     p := (Placements ifNil: [Placements := IdentityDictionary new]) at: self name ifAbsent: [nil].
@@ -88,6 +89,8 @@ Object subclass: Application [
     self placement == #vm ifTrue: [^#container].
     ^#host
   ]
+  "dans un vat léger quand elle tourne dans cette VM : #vat, ou #vm ouverte autrement que dans sa VM"
+  Application class >> isIsolatedHere [ ^#(#vat #vm) includes: self placement ]
   "lancée dans sa VM sur aDesktop ? (pas dans une VM d'application : elle y tourne)"
   Application class >> runsInVmOn: aDesktop [ ^self placement == #vm and: [aDesktop notNil and: [aDesktop hostsVms]] ]
   "sans réglage pour la classe : celui de la superclasse ; une classe redéfinit ceci pour se placer
@@ -207,7 +210,7 @@ Object subclass: Application [
     | app |
     app := self new.
     app attachTo: aDesktop.
-    (grantBlock notNil and: [self placement == #vat and: [Capability system notNil]]) ifTrue: [grantBlock value: app value: Capability system].
+    (grantBlock notNil and: [self isIsolatedHere and: [Capability system notNil]]) ifTrue: [grantBlock value: app value: Capability system].
     "depuis le compositeur (menu ≡, rappel d'une invite du bureau…) : jamais d'attente sur une
      application (elle lui demanderait d'ouvrir sa fenêtre : interblocage) ; le bloc lui est
      confié et l'application est rendue"
@@ -254,7 +257,7 @@ Object subclass: Application [
    compositeur, dans l'hôte)"
   newAppProcess: aBlock [
     | kinds |
-    self class placement == #vat ifFalse: [^aBlock newProcess].
+    self class isIsolatedHere ifFalse: [^aBlock newProcess].
     appVat := Vat forHostCode: self class appName.
     appVat maxProcesses: self class vatMaxProcesses.
     self class vatMaxMemory isNil ifFalse: [appVat maxMemory: self class vatMaxMemory].
@@ -285,7 +288,7 @@ Object subclass: Application [
    fichier ; il faut le prouver par une capacité #system (celle du dialogue, la racine de l'hôte) —
    jamais par l'application elle-même. Élargir se fait dans l'hôte (compositeur)"
   grantPath: aPath by: aCapability [
-    self class placement == #vat ifFalse: [^self].
+    self class isIsolatedHere ifFalse: [^self].
     self checkGrant: aCapability.
     appAccess isNil ifTrue: [appAccess := self newAppAccess].
     (Processor activeProcess vat notNil and: [desktop notNil]) ifTrue: [^desktop syncUI: [self grantPath: aPath by: aCapability]].
@@ -294,7 +297,7 @@ Object subclass: Application [
   ]
   "adresse (hôte:port) où se connecter, accordée par celui qui l'ouvre (serveur choisi au lancement)"
   grantNetwork: aHostPort by: aCapability [
-    self class placement == #vat ifFalse: [^self].
+    self class isIsolatedHere ifFalse: [^self].
     self checkGrant: aCapability.
     appAccess isNil ifTrue: [appAccess := self newAppAccess].
     (Processor activeProcess vat notNil and: [desktop notNil]) ifTrue: [^desktop syncUI: [self grantNetwork: aHostPort by: aCapability]].
@@ -419,7 +422,7 @@ Object subclass: Application [
     (desktop == aDesktop and: [windows notNil]) ifTrue: [^self].
     self setDesktop: aDesktop.
     "placée dans un vat, rattachée par l'hôte (avant son processus) : ce qu'elle reçoit de lui"
-    (self class placement == #vat and: [Capability system notNil]) ifTrue: [self prepareForVat: Capability system].
+    (self class isIsolatedHere and: [Capability system notNil]) ifTrue: [self prepareForVat: Capability system].
     "sans bureau (tests de modèle) : rien à inscrire"
     aDesktop isNil ifFalse: [aDesktop addApplication: self]
   ]
@@ -513,9 +516,11 @@ Desktop extend [
     foreground == anApp ifTrue: [foreground := nil]
   ]
   applicationOfClass: aClass [ ^self applications detect: [:a | a appClass == aClass] ifNone: [nil] ]
-  "une application placée dans sa VM (#vm) y est lancée depuis ce bureau (pas depuis celui d'une VM
-   d'application : 93-remoteapp.st)"
-  hostsVms [ ^true ]
+  "une application placée dans sa VM (#vm) y est-elle lancée depuis ce bureau ? Oui s'il tourne (le
+   bureau du terminal) ; un bureau qui ne tourne pas (tests, Desktop on:) lance tout ici, dans un vat
+   léger, sauf hostsVms: true ; jamais depuis celui d'une VM d'application (93-remoteapp.st)"
+  hostsVms [ | v | v := self propertyAt: #hostsVms. ^v isNil ifTrue: [self isRunning] ifFalse: [v] ]
+  hostsVms: aBoolean [ self propertyAt: #hostsVms put: aBoolean ]
   "application au premier plan : celle de la fenêtre active (nil pour une fenêtre sans application)"
   activeApplication [ | w | w := self active. ^w isNil ifTrue: [nil] ifFalse: [w application] ]
   "prévient les applications quand le premier plan change (après chaque activation)"

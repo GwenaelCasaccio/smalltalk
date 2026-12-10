@@ -279,8 +279,8 @@ du champ… » (expression évaluée avec `self` = l'objet). En lecture seule (`
 true`, ou placé dans un vat sans `Inspector readOnly: false`), écrire et évaluer sont refusés ;
 placé dans un vat en écriture, ses évaluations passent par une capacité prise dans l'hôte.
 
-Placées dans un vat par défaut : l'éditeur de texte, la galerie des composants, l'outil de la base
-objet, l'historique des évaluations, la discussion et l'agenda. Restent dans l'hôte les outils du
+Placées dans un vat par défaut : la galerie des composants, l'outil de la base objet, l'historique
+des évaluations, la discussion et l'agenda (l'éditeur de texte est dans sa VM : section suivante). Restent dans l'hôte les outils du
 système vivant (Workspace, Browser, inspecteur, débogueur, shell, plans, recette, conteneurs…), le
 serveur de discussion et l'assistant.
 
@@ -352,11 +352,18 @@ du runtime y arrête toute la session. Placée **dans sa VM** (`#vm`), une appli
 VM enfant à elle : son tas, ses pannes, ses fichiers.
 
 ```smalltalk
-TextEditor placement: #vm.            "ou DomainSpec container"
-TextEditor launchIn: Desktop current. "lanceur, menus : une VM neuve (≈ 130 ms, 36 Mo)"
+MonApp placement: #vm.            "ou DomainSpec container"
+MonApp launchIn: Desktop current. "lanceur, menus : une VM neuve (≈ 130 ms, 36 Mo)"
 TextEditor openIn: Desktop current file: '/notes/a.txt'.   "sur un document, accordé"
 ```
 
+Placé dans sa VM par défaut : l'éditeur de texte (`TextEditor defaultPlacement`). Les autres
+applications isolées ont besoin du réseau (discussion), de la base objet (historique, outil de la
+base, agenda) ou sont des outils ouverts sur un objet du système : elles restent dans un vat léger.
+
+- La fenêtre s'ouvre tout de suite ; ce qu'on y tape avant que la VM ait démarré est rejoué
+  ensuite. Le bureau qui ne tourne pas (tests, `Desktop on:`) lance tout dans l'hôte, dans un vat
+  léger, sauf `hostsVms: true`.
 - Lancée par `launchIn:` (lanceur, menus, `Desktop>>launch:`) ou sur un document
   (`Application>>openDocument:`, à redéfinir : l'éditeur ouvre le fichier). Ouverte autrement
   (`runNew:` et un bloc à exécuter dans l'application), elle tourne dans l'hôte.

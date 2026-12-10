@@ -116,10 +116,12 @@ Application subclass: TextEditor [
     ^self runNew: [:app | (app openIn: aDesktop) loadFile: p; yourself] in: aDesktop
       granting: [:app :cap | app grantPath: p by: cap]
   ]
-  "dans un vat léger par défaut (plan des applications en vats légers, étape 4) : les fichiers
-   ouverts par le dialogue ou donnés par celui qui l'ouvre (edit fichier) ; la vérification des
-   types d'un fichier .st enregistré, qui lit les globales du système, n'y marque rien"
-  TextEditor class >> defaultPlacement [ ^#vat ]
+  "dans sa VM par défaut (plan des applications en VM séparée, étape 5 ; avant : un vat léger) :
+   ses pannes (tas plein, gros fichier) n'arrêtent pas la session ; les fichiers ouverts par le
+   dialogue ou donnés par celui qui l'ouvre (edit fichier). Ouvert par un outil qui le configure
+   (openIn: puis setText:…), il tourne dans l'hôte, dans un vat léger. La vérification des types
+   d'un fichier .st enregistré, qui lit les globales du système, n'y marque rien"
+  TextEditor class >> defaultPlacement [ ^#vm ]
   start [ self openIn: desktop ]
   openDocument: aPath [ self loadFile: aPath ]
   barMode [ ^barMode ]

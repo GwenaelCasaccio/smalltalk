@@ -299,3 +299,37 @@ par l'hôte) : le fichier est enregistré par l'hôte sous l'accès de l'applica
 `tests/stl/81-lowspacerunaway` : avec le noyau un peu plus gros, l'occupation de départ tombe juste
 au seuil de 90 % et le niveau 2 est signalé deux fois ; le programme affiche maintenant les niveaux
 vus (sans leur nombre), ce qu'il voulait vérifier.
+
+## Étape 5 : migration
+
+- **Choix.** Seul l'éditeur de texte passe dans sa VM par défaut (`TextEditor defaultPlacement`
+  → `#vm`) : c'est l'application qui ouvre des données de taille arbitraire (gros fichiers) et ne
+  demande que des fichiers. Les autres applications isolées restent dans un vat léger : la
+  discussion veut le réseau, l'historique, l'outil de la base et l'agenda la base objet (refusés
+  dans l'enfant, étape 3), la galerie n'a rien à isoler ; les outils du système vivant (Browser,
+  inspecteur, débogueur…) travaillent sur les objets de l'hôte.
+- **`#vm` ouvert autrement : vat léger.** Un outil qui ouvre l'éditeur pour le configurer (`openIn:`
+  puis `setText:` : texte d'un appel système, d'un bloc du shell, d'un nœud d'un plan) le fait
+  tourner dans l'hôte ; il y est maintenant isolé comme `#vat` (`Application class >>
+  isIsolatedHere` : accès aux fichiers, environnement en lecture seule, accords), pas avec tous les
+  droits de l'hôte.
+- **Bureau qui ne tourne pas.** `Desktop>>hostsVms` vaut maintenant `isRunning` (sauf
+  `hostsVms:`) : un bureau de test (`Desktop on:`, features Gherkin, programmes) lance l'éditeur
+  dans l'hôte, en vat léger, comme avant ; seul le vrai bureau lance des VM.
+- **Fenêtre ouverte au lancement, touches d'avance.** Démarrer une VM prend du temps (≈ 130 ms
+  réels) : les tests du bureau réel tapaient dans l'éditeur juste après l'avoir ouvert, et leurs
+  touches partaient vers la fenêtre précédente. La fenêtre distante s'ouvre maintenant dans
+  l'appelant (`RemoteApplication class >> start:in:document:`, comme une application de l'hôte qui
+  ouvre la sienne dans `launchIn:`), la VM démarre ensuite dans le processus de l'application ; ce
+  que reçoit la fenêtre avant que l'enfant ait ouvert la sienne (touches, collage) est gardé et
+  rejoué dans l'ordre, puis ses bornes et son focus sont envoyés. L'enfant qui ne peut pas lancer
+  l'application (inconnue, erreur au lancement, aucune fenêtre) répond `failed` : la fenêtre se
+  ferme, un message le dit.
+- **Document mémorisé pour la classe**, comme dans un vat léger : l'éditeur ouvert par le shell
+  (`edit file:`) se voit accorder le fichier pour la session.
+
+Tests : `tests/sunit/remoteapp.st` (30 : touches tapées avant le démarrage rejouées, application
+inconnue dont la fenêtre se ferme ; aussi sous les quatre variantes) ; les tests du bureau réel qui
+utilisent l'éditeur (`tests/tui.rs` : shell, plusieurs curseurs, barres de recherche, navigation dans
+le code, chaque application dans son processus) passent avec l'éditeur dans sa VM, sans changement
+du rythme des touches ; `88-appvats`, `88-vatextensions` : placement de l'éditeur `#vm`.

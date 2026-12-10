@@ -36,6 +36,10 @@
  le disent à l'hôte (quitter le bureau demande confirmation). Si la VM meurt, la fenêtre principale
  reste, « application arrêtée » avec la raison : r la relance (même document), une autre touche la
  ferme.
+ Démarrage : la fenêtre de l'application est ouverte dans l'hôte dès le lancement (une VM prend un
+ peu de temps à démarrer) ; ce qui lui est envoyé avant que l'enfant ait ouvert la sienne (touches
+ tapées d'avance, bornes) est gardé et rejoué ensuite. L'enfant qui ne peut pas lancer
+ l'application (inconnue, erreur, aucune fenêtre) répond failed : la fenêtre se ferme.
 
    app := RemoteApplication launch: #TextEditor in: aDesktop.
    app domain                         la VM de l'application (Domain)
@@ -51,6 +55,7 @@
    enfant → hôte   hello {nom de l'application}
                    opened {w. titre}   closed {w}   title {w. titre}   message {texte}
                    dirty {w. booléen}  (modifications non enregistrées)
+                   failed {texte}  (l'application n'a pas démarré)
                    rows {w. largeur. hauteur. rangées. curseur. accusé}
                      rangées = {{y. cellules}…} (cellules de Screen : point de code + attribut << 24),
                      curseur = {x. y. affiché}
@@ -86,6 +91,7 @@ Window subclass: RemoteWindow [
     needsFull := true
   ]
   remoteId [ ^remoteId ]
+  setRemoteId: n [ remoteId := n ]
   "rangées reçues au dernier envoi (tests, mise au point)"
   rowsApplied [ ^rowsApplied ]
   remote [ ^remote ]
@@ -146,7 +152,7 @@ Window subclass: RemoteWindow [
 ]
 
 Application subclass: RemoteApplication [
-  | domain channel remoteName byId sent acked waitingSince ackSem lock stopping uiSpec remoteActions remoteKeymap remoteMenuBar uiVersion remoteClass output document |
+  | domain channel remoteName byId sent acked waitingSince ackSem lock stopping uiSpec remoteActions remoteKeymap remoteMenuBar uiVersion remoteClass output document placeholder early |
   RemoteApplication class >> appName [ ^'Application dans une VM' ]
   "lance l'application de classe aClassOrName (la classe, ou son nom) dans une VM à elle,
    rattachée à aDesktop ; une application à instance unique déjà lancée revient au premier plan"
@@ -159,7 +165,20 @@ Application subclass: RemoteApplication [
     (c notNil and: [c isSingleInstance and: [aDesktop notNil]]) ifTrue: [
       old := aDesktop applicationOfClass: c.
       old isNil ifFalse: [old bringToFront. ^old]].
-    ^self runNew: [:app | app startRemote: name document: aPath. app] in: aDesktop
+    ^self start: name in: aDesktop document: aPath
+  ]
+  "une nouvelle, sans regarder les autres : sa fenêtre est ouverte tout de suite, dans l'appelant
+   (le compositeur, depuis un menu : comme une application de l'hôte qui ouvre la sienne dans
+   launchIn: ; une touche tapée juste après la trouve), puis la VM démarre dans son processus"
+  RemoteApplication class >> start: aName in: aDesktop document: aPath [
+    | app |
+    app := self new.
+    app attachTo: aDesktop.
+    app prepareRemote: aName document: aPath.
+    (aDesktop notNil and: [aDesktop isRunning and: [aDesktop isCompositor and: [app isAsync]]])
+      ifTrue: [app post: [app startRemote]]
+      ifFalse: [app sync: [app startRemote]].
+    ^app
   ]
   appName [ ^remoteName ifNil: [self class appName] ]
   domain [ ^domain ]
@@ -177,18 +196,27 @@ Application subclass: RemoteApplication [
     output := o
   ]
   startRemote: aName [ ^self startRemote: aName document: nil ]
+  startRemote: aName document: aPath [ self prepareRemote: aName document: aPath. ^self startRemote ]
   document [ ^document ]
   appClass [ ^remoteClass ifNil: [self class] ]
-  startRemote: aName document: aPath [
-    | a w port |
+  prepareRemote: aName document: aPath [
     byId := Dictionary new.
     sent := 0. acked := 0.
     ackSem := Semaphore new.
     lock := Semaphore forMutualExclusion.
     remoteName := aName asString.
     remoteClass := Application allSubclasses detect: [:k | k name asString = remoteName] ifNone: [nil].
-    appAccess := remoteClass isNil ifTrue: [FileAccess new] ifFalse: [remoteClass newAppAccess].
+    early := OrderedCollection new.
     document := aPath.
+    "le document donné par celui qui l'ouvre : mémorisé pour la classe, comme dans un vat léger"
+    (aPath notNil and: [remoteClass notNil]) ifTrue: [remoteClass rememberPath: aPath].
+    self openPlaceholder
+  ]
+  "la VM : créée, confinée, le serveur de l'application lancé dedans"
+  startRemote [
+    | a w port aPath |
+    aPath := document.
+    appAccess := remoteClass isNil ifTrue: [FileAccess new] ifFalse: [remoteClass newAppAccess].
     aPath isNil ifFalse: [appAccess addRoot: aPath writable: true].
     domain := Domain spawn: (DomainSpec container name: remoteName; yourself).
     w := domain world.
@@ -203,8 +231,20 @@ Application subclass: RemoteApplication [
     a := desktop isNil ifTrue: [Rect x: 0 y: 0 width: 80 height: 24] ifFalse: [desktop area].
     channel notify: 'start' arguments: {remoteName. a width. a height. aPath}
   ]
-  "--- vers l'enfant : notifications comptées (l'accusé de l'enfant dit le dernier traité)"
-  send: anEvent window: aWindow with: args [ ^self send: anEvent id: aWindow remoteId with: args ]
+  "la fenêtre, ouverte avant que la VM ait démarré : elle devient la première de l'enfant"
+  openPlaceholder [
+    desktop isNil ifTrue: [^self].
+    placeholder := RemoteWindow id: nil remote: self title: (remoteClass isNil ifTrue: [remoteName] ifFalse: [remoteClass appName]).
+    desktop syncUI: [desktop addWindow: placeholder].
+    self adopt: placeholder
+  ]
+  isStarting [ ^placeholder notNil ]
+  "--- vers l'enfant : notifications comptées (l'accusé de l'enfant dit le dernier traité) ; à la
+   fenêtre qui attend l'enfant : gardées, rejouées quand il l'a ouverte"
+  send: anEvent window: aWindow with: args [
+    aWindow remoteId isNil ifTrue: [lock critical: [early add: {anEvent. args}]. ^nil].
+    ^self send: anEvent id: aWindow remoteId with: args
+  ]
   "événement qui ne vise pas une fenêtre (action, réponse) : numéro 0"
   sendEvent: anEvent with: args [ ^self send: anEvent id: 0 with: args ]
   send: anEvent id: n with: args [
@@ -217,7 +257,7 @@ Application subclass: RemoteApplication [
   ]
   "tous les événements envoyés ont été traités par l'enfant et chaque fenêtre a reçu ses rangées
    (tests, mise au point) ; faux après ms"
-  isIdle [ ^acked >= sent and: [byId allSatisfy: [:w | w rowsApplied notNil]] ]
+  isIdle [ ^placeholder isNil and: [acked >= sent and: [byId allSatisfy: [:w | w rowsApplied notNil]]] ]
   waitIdle: ms [
     | t |
     t := Delay clock + (ms * 1000).
@@ -260,6 +300,7 @@ Application subclass: RemoteApplication [
       w := byId removeKey: a first ifAbsent: [nil].
       ^(w isNil or: [desktop isNil]) ifFalse: [desktop forceClose: w]].
     aMethod = 'message' ifTrue: [^desktop isNil ifFalse: [desktop message: a first]].
+    aMethod = 'failed' ifTrue: [desktop isNil ifFalse: [desktop message: a first]. ^self quit].
     aMethod = 'dirty' ifTrue: [w := self windowAt: (a at: 1). ^w isNil ifFalse: [w dirty: (a at: 2) == true]].
     aMethod = 'ui' ifTrue: [^self remoteUi: a].
     aMethod = 'ask' ifTrue: [^self remoteAsk: (a at: 1) kind: (a at: 2) spec: (a at: 3)].
@@ -341,7 +382,20 @@ Application subclass: RemoteApplication [
     ackSem signal
   ]
   remoteOpened: n title: aString [
-    | w |
+    | w evs |
+    placeholder isNil ifFalse: [
+      "la première : la fenêtre déjà ouverte ; ses bornes, son focus, puis ce qu'elle a reçu"
+      w := placeholder.
+      placeholder := nil.
+      w setRemoteId: n.
+      w title: aString.
+      byId at: n put: w.
+      w bounds isNil ifFalse: [w bounds: w bounds].
+      w isActive ifTrue: [w active: true].
+      evs := lock critical: [| e | e := early. early := OrderedCollection new. e].
+      evs do: [:e | (#('bounds' 'active') includes: e first) ifFalse: [self send: e first window: w with: e last]].
+      desktop isNil ifFalse: [desktop deferUI: [desktop invalidate]].
+      ^w].
     w := RemoteWindow id: n remote: self title: aString.
     byId at: n put: w.
     desktop isNil ifTrue: [^w].
@@ -356,6 +410,7 @@ Application subclass: RemoteApplication [
     waitingSince := nil.
     ackSem signal.
     ws := (byId values asSortedCollection: [:x :y | x remoteId <= y remoteId]) asArray.
+    placeholder isNil ifFalse: [ws := {placeholder} , ws. placeholder := nil].
     byId := Dictionary new.
     (desktop isNil or: [stopping == true]) ifTrue: [^self].
     reason := [domain stopReason] on: Error do: [:e | nil].
@@ -372,7 +427,7 @@ Application subclass: RemoteApplication [
     | new |
     "la nouvelle d'abord : quitter arrête le processus de celle-ci, qui exécute peut-être ceci"
     "la classe (remoteName devient le nom affiché de l'application)"
-    new := self class runNew: [:app | app startRemote: (remoteClass isNil ifTrue: [remoteName] ifFalse: [remoteClass name asString]) document: document. app] in: desktop.
+    new := self class start: (remoteClass isNil ifTrue: [remoteName] ifFalse: [remoteClass name asString]) in: desktop document: document.
     self quit.
     ^new
   ]
@@ -445,11 +500,12 @@ Object subclass: RemoteAppServer [
     Process active environment removeKey: #transcript ifAbsent: [nil].
     SystemClipboard backend: (RemoteClipboard on: channel).
     c := Application allSubclasses detect: [:k | k name asString = aName asString] ifNone: [nil].
-    c isNil ifTrue: [^channel notify: 'message' arguments: {'application inconnue : ' , aName asString}].
+    c isNil ifTrue: [^channel notify: 'failed' arguments: {'application inconnue : ' , aName asString}].
     channel notify: 'hello' arguments: {c appName}.
     [app := c launchIn: desktop.
      (aPath notNil and: [app notNil]) ifTrue: [app openDocument: aPath]]
-      on: Error do: [:e | desktop message: 'Erreur : ' , e messageText].
+      on: Error do: [:e | ^channel notify: 'failed' arguments: {c appName , ' : ' , e messageText}].
+    desktop windows isEmpty ifTrue: [^channel notify: 'failed' arguments: {c appName , ' : aucune fenêtre'}].
     self flush
   ]
   windowAt: n [ ids keysAndValuesDo: [:w :k | k = n ifTrue: [^w]]. ^nil ]

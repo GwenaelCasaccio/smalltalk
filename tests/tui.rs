@@ -811,7 +811,7 @@ fn the_debugger_restarts_a_frame() {
 #[test]
 fn the_isolation_tool_moves_an_application_into_a_vat() {
     // Isolation des applications (menu des applications, I) : l'éditeur est dans l'hôte (réglé par le
-    // test : son placement par défaut est le vat) ; Espace le place dans un vat
+    // test : son placement par défaut est sa VM) ; Espace le place dans un vat
     // (lignes par nom : Agenda, B — Assistant, Conteneurs, Discussion, Domaines, Editeur de texte…)
     let setup = st_eval("Eval [ TextEditor placement: #host ]");
     let mut vm = make_vm(&[setup, Step::Gui], tool('I'), 100, 30);
@@ -829,7 +829,7 @@ fn the_isolation_tool_moves_an_application_into_a_vat() {
 
 #[test]
 fn code_navigation_from_an_editor_placed_in_a_vat() {
-    // l'éditeur est placé dans un vat par défaut : Ctrl-N sur un sélecteur cherche ses senders par
+    // l'éditeur est isolé par défaut (vat léger, puis sa VM) : Ctrl-N sur un sélecteur cherche ses senders par
     // l'environnement en lecture seule (avant : la liste des classes refusée, aucun sender)
     let setup = st_eval("Object subclass: NavTui [ appelant [ ^self cibleNavTui ] cibleNavTui [ ^1 ] ]");
     let mut now = tool('E');
@@ -1026,8 +1026,8 @@ fn halt_opens_the_debugger_and_an_assignment_changes_the_frame() {
 #[test]
 fn the_text_editor_from_a_shell() {
     // edit file: depuis un shell du bureau ; frappe, Ctrl-S ; puis une modification non enregistrée :
-    // Ctrl-Q demande confirmation, o quitte. L'éditeur est placé dans un vat léger : le shell (hôte)
-    // lui accorde le fichier (mémorisé pour sa classe), qu'il enregistre par son accès
+    // Ctrl-Q demande confirmation, o quitte. L'éditeur est placé dans sa VM : le shell (hôte) lui
+    // accorde le fichier (mémorisé pour sa classe), que l'hôte enregistre sous son accès
     let check = st_eval(
         "Eval [ ('EDIT ' , (Fs read: '/notes.txt') , ' ' , TextEditor placement , ' ' , TextEditor grantedPaths printString) displayNl ]",
     );
@@ -1046,7 +1046,7 @@ fn the_text_editor_from_a_shell() {
     assert!(out.contains("Nouveau fichier : /notes.txt"), "{out:?}");
     assert!(out.contains("Enregistré :"), "{out:?}");
     assert!(out.contains("Quitter") && out.contains("(o/n)"), "{out:?}");
-    assert!(out.contains("EDIT bonjour vat ('/notes.txt' )"), "{out:?}");
+    assert!(out.contains("EDIT bonjour vm ('/notes.txt' )"), "{out:?}");
     let mut t = Term::new(90, 20);
     t.feed(&vm.text());
     let s = show(&t.last_alt.unwrap());
