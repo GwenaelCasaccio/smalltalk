@@ -1113,6 +1113,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg(panic = "unwind")]
     fn a_panic_in_a_pool_slice_kills_only_that_vm() {
         // enfant qui boucle (même code, ip copié) ; sa prochaine tranche panique : il meurt avec le
         // message de la panique, sa tâche est morte (pas RUNNING à jamais), le groupe continue
@@ -1136,7 +1137,9 @@ mod tests {
         assert_eq!(ended(&halts, other), ChildState::Halted);
     }
 
+    // catch_unwind ne rattrape rien quand une panique arrête le processus (wasm32-wasip1)
     #[test]
+    #[cfg(panic = "unwind")]
     fn a_panic_in_a_deterministic_slice_kills_only_that_vm() {
         // file déterministe : la tranche de l'enfant tourne dans le fil de la racine, qui continue
         let mut parent = Vm::with_memory(vec![Instr::Jump(0)], 64).unwrap();

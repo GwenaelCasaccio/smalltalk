@@ -1050,7 +1050,9 @@ int main(int argc, char **argv) {
     fprintf(stderr, "usage: st-ffi [--echo]\n");
     return 2;
   }
-  repo = gi_repository_dup_default();
+  /* un dépôt à soi (gi_repository_dup_default n'existe pas dans GLib 2.80, le minimum) : tout passe
+     par repo (require, find_by_name, find_by_gtype) */
+  repo = gi_repository_new();
   by_id = g_hash_table_new(g_int64_hash, g_int64_equal);
   by_obj = g_hash_table_new(g_direct_hash, g_direct_equal);
   conns = g_hash_table_new_full(g_int64_hash, g_int64_equal, g_free, g_free);
