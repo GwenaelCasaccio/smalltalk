@@ -34,9 +34,13 @@
  sous-ensemble, RecordingPort pour un journal, StubPort pour un double, ou tout autre port ; un
  refus de la politique revient au client comme une erreur (ou comme sa réponse : -1 pour un appel
  système). Les appels système passent par Fs primSys:… du serveur : sa capacité (Fs capability), ou
- son accès dans un vat léger."
+ son accès dans un vat léger.
+
+ Un canal par lien : le RemotePort et le PrimitiveServer passent à leur pair (peer:), s'ils en ont
+ un, les requêtes et notifications qui ne sont pas les leurs, et la fermeture du canal (une
+ application dans sa VM, 93-remoteapp.st, parle sur le canal du conteneur confiné)."
 PrimitivePort subclass: RemotePort [
-  | channel remoteOps waiters nextToken lock localOps |
+  | channel remoteOps waiters nextToken lock localOps peer |
   RemotePort class >> on: aTransport [ ^self new connect: aTransport ]
   "sans canal : connect: plus tard (un port imposé à un processus neuf qui crée lui-même le canal :
    son lecteur hérite du port)"
@@ -112,11 +116,18 @@ PrimitivePort subclass: RemotePort [
       on: Error do: [:e | lock critical: [waiters removeKey: t ifAbsent: [nil]]. ^e pass].
     ^anObject
   ]
+  "le reste du protocole du canal (requêtes, notifications, fermeture) : nil, ignoré"
+  peer: anObject [ peer := anObject ]
+  peer [ ^peer ]
   "--- ce que le serveur envoie"
-  rpcRequest: aMethod arguments: args [ ^self error: 'a remote port serves nothing' ]
+  rpcRequest: aMethod arguments: args [
+    peer isNil ifTrue: [^self error: 'a remote port serves nothing'].
+    ^peer rpcRequest: aMethod arguments: args
+  ]
+  rpcChannelClosed: aChannel [ (peer notNil and: [peer respondsTo: #rpcChannelClosed:]) ifTrue: [peer rpcChannelClosed: aChannel] ]
   rpcNotification: aMethod arguments: args [
     | s |
-    (aMethod = 'signal' and: [args size = 1]) ifFalse: [^self].
+    (aMethod = 'signal' and: [args size = 1]) ifFalse: [^peer isNil ifFalse: [peer rpcNotification: aMethod arguments: args]].
     s := lock critical: [waiters removeKey: args first ifAbsent: [nil]].
     s isNil ifFalse: [s signal]
   ]
@@ -125,7 +136,7 @@ PrimitivePort subclass: RemotePort [
 
 "l'autre bout : exécute les primitives qu'un RemotePort lui envoie, sous sa politique"
 Object subclass: PrimitiveServer [
-  | channel policy |
+  | channel policy peer |
   "politique : un port (FilterPort, RecordingPort, StubPort…) ; PrimitivePort new : les droits du
    serveur, sans restriction"
   PrimitiveServer class >> on: aTransport policy: aPort [ ^self basicNew setTransport: aTransport policy: aPort ]
@@ -147,10 +158,16 @@ Object subclass: PrimitiveServer [
   channel [ ^channel ]
   policy [ ^policy ]
   close [ channel close ]
+  "le reste du protocole du canal (requêtes, notifications, fermeture) : nil, refusé ou ignoré"
+  peer: anObject [ peer := anObject ]
+  peer [ ^peer ]
+  rpcChannelClosed: aChannel [ (peer notNil and: [peer respondsTo: #rpcChannelClosed:]) ifTrue: [peer rpcChannelClosed: aChannel] ]
   "--- requêtes : #(nom receveur arguments), octets non fiables"
   rpcRequest: aMethod arguments: args [
     | p rcv a |
-    (aMethod = 'prim' and: [args size = 3]) ifFalse: [^self error: 'unknown request ' , aMethod printString].
+    (aMethod = 'prim' and: [args size = 3]) ifFalse: [
+      (aMethod ~= 'prim' and: [peer notNil]) ifTrue: [^peer rpcRequest: aMethod arguments: args].
+      ^self error: 'unknown request ' , aMethod printString].
     p := self primitiveNamed: (args at: 1).
     rcv := args at: 2.
     a := args at: 3.
@@ -169,7 +186,7 @@ Object subclass: PrimitiveServer [
   "la sortie : sans réponse"
   rpcNotification: aMethod arguments: args [
     | p |
-    (aMethod = 'out' and: [args size = 2]) ifFalse: [^self].
+    (aMethod = 'out' and: [args size = 2]) ifFalse: [^peer isNil ifFalse: [peer rpcNotification: aMethod arguments: args]].
     p := self primitiveNamed: (args at: 1).
     p genre = 1 ifTrue: [self apply: p to: nil arguments: {args at: 2}]
   ]
@@ -221,23 +238,35 @@ Object subclass: PrimitiveServer [
  un appel système n'est exécuté que si l'accès le couvre (chemins sous ses racines, écriture
  seulement sous une racine inscriptible, programmes, réseau), avec la capacité de l'accès ; sinon
  -1 (EPERM), noté dans le journal des refus (FileAccess refusalsDuring:). La sortie passe ; le
- terminal est refusé (PrimitiveError)."
+ terminal est refusé (PrimitiveError). outputTo: aBlock : la sortie va au bloc (un texte) au lieu
+ d'être faite ici."
 PrimitivePort subclass: FileAccessPort [
-  | access |
+  | access output |
   FileAccessPort class >> on: aFileAccess [ ^self basicNew setAccess: aFileAccess ]
   setAccess: aFileAccess [ access := aFileAccess ]
   access [ ^access ]
+  outputTo: aBlock [ output := aBlock ]
   primitiveCall: aPrimitive receiver: anObject arguments: anArray [
     | n op a b |
-    aPrimitive genre = 1 ifTrue: [^self forward: aPrimitive receiver: anObject arguments: anArray].
+    aPrimitive genre = 1 ifTrue: [
+      output isNil ifTrue: [^self forward: aPrimitive receiver: anObject arguments: anArray].
+      output value: (self textOf: anArray first).
+      ^anObject].
     aPrimitive genre = 6 ifFalse: [^PrimitiveError new signal: aPrimitive name , ' refused by the file access'].
     n := PrimitiveServer systemArity: aPrimitive name.
     op := anArray at: 1. a := anArray at: 2. b := anArray at: 3.
     (access permits: op a: a b: b) ifFalse: [FileAccess noteRefusal: op a: a. ^-1].
     ^access run: op a: a b: b dir: (n >= 4 ifTrue: [anArray at: 4] ifFalse: [nil]) env: (n >= 5 ifTrue: [anArray at: 5] ifFalse: [nil])
   ]
+  "argument d'une primitive de sortie (caractère, entier, chaîne) en texte"
+  textOf: x [
+    (x isKindOf: Character) ifTrue: [^String with: x].
+    x isString ifTrue: [^x].
+    ^x printString
+  ]
   printOn: aStream [ aStream nextPutAll: 'a FileAccessPort('; print: access; nextPut: $) ]
 ]
 
 "unité du noyau : noms libres déclarés (82-units.st, vérifié par tests/sunit/kernelunits.st)"
-"requires: Array Dictionary Error FileAccess Fs Object Primitive PrimitiveError PrimitivePort Process RpcChannel RpcStreamTransport Semaphore Terminal"
+"requires: Array Dictionary Error FileAccess Fs Object Primitive PrimitiveError PrimitivePort Process RpcChannel RpcStreamTransport Semaphore Terminal
+  Character String"

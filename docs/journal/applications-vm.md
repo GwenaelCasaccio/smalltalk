@@ -213,3 +213,47 @@ avec sous-menu et entrée inactive, presse-papiers dans les deux sens, dialogue 
 sous les quatre variantes. `tests/tui.rs` : le même test du bureau réel vérifie aussi les menus de
 l'application dans la barre du haut, son raccourci (Alt-C) et une invite de l'enfant répondue dans
 la barre du bas de l'hôte.
+
+## Étape 3 : fichiers et autorité
+
+La VM d'une application est un **conteneur confiné** (`VmWorld>>confineFiles:`, étape 5 des
+primitives distantes) : ses appels système de fichiers et d'environnement sont exécutés par l'hôte,
+sous l'accès de l'application ; les autres sont refusés dans l'enfant.
+
+- **Accès.** Les mêmes déclarations que pour une application placée dans un vat léger :
+  `Application class>>vatFiles` (racines, inscriptibles ou non), `vatExec`, `vatNetwork`, plus les
+  chemins accordés par la powerbox et mémorisés pour la classe (`grantedPaths`). La construction de
+  l'accès passe côté classe (`Application class>>newAppAccess`), pour servir aux deux placements.
+  `RemoteApplication` le donne à un `FileAccessPort`, politique du serveur des fichiers de la VM.
+- **Un canal par lien.** Le lien d'une VM enfant ne porte qu'un flux RPC, et celui-ci sert déjà les
+  fichiers du conteneur confiné. Plutôt qu'un second flux, le serveur des fichiers de l'hôte
+  (`PrimitiveServer`) et le port de l'enfant (`RemotePort`) ont un **pair** (`peer:`) à qui ils
+  passent les requêtes et notifications qui ne sont pas les leurs, et la fermeture du canal :
+  `RemoteApplication` est le pair du serveur, `RemoteAppServer` celui du port (il prend le canal du
+  port imposé, `Primitive currentPort channel`, s'il y en a un ; sinon il ouvre le sien). Le
+  protocole de l'application est inchangé.
+- **Powerbox.** Le dialogue des fichiers ouvert par l'hôte pour l'enfant a l'application distante
+  pour demandeur (`FileDialog>>requester:`) : le chemin choisi lui est accordé
+  (`RemoteApplication>>grantPath:by:`, preuve par la capacité du dialogue, comme pour un vat léger),
+  ajouté à l'accès en cours (effet immédiat dans l'enfant) et mémorisé pour sa classe (repris au
+  prochain lancement).
+- **Sortie.** La sortie de l'enfant (Transcript, `printNl`) ne doit pas être écrite au terminal du
+  bureau : `FileAccessPort>>outputTo:` la passe à un bloc ; l'application en garde les 10 000
+  derniers caractères (`output`). Le serveur de l'enfant retire la redirection `#transcript`
+  héritée de la copie du processus de l'hôte (elle visait une copie d'un flux de l'hôte, où la sortie
+  se perdait).
+- **Refusé dans l'enfant** (`RemotePort containerLocalOps`) : réseau, programmes, conteneurs
+  imbriqués, image. Les servir depuis l'hôte demanderait aussi de faire suivre leurs événements
+  (vecteur 19 : sockets, fin d'un programme), que `RemotePort` ne fait pas encore : une application
+  qui a besoin du réseau ou de programmes (discussion, shell) reste dans un vat léger. `vatExec` et
+  `vatNetwork` sont gardés dans l'accès pour le jour où ils seront servis.
+- **Base objet.** Pas traitée ici : deux VM qui ouvrent les mêmes fichiers d'une `ObjectDB` auraient
+  chacune leurs tables en mémoire (la base suppose un seul processus Unix et une seule VM). Les
+  applications qui s'en servent (historique du Workspace, plans, base objet, discussion) restent
+  dans un vat léger ; à revoir avec la migration (étape 5) si l'une d'elles doit passer dans sa VM.
+
+Tests : `tests/sunit/remoteapp.st` (22, 4 nouveaux) — fichier lu sous la racine déclarée, refus
+hors d'elle, powerbox (fichier choisi lu ensuite, mémorisé, repris par un nouvel accès), sortie
+gardée par l'application, pas de conteneur dans l'enfant ; le dialogue des fichiers de l'étape 2 est
+maintenant une powerbox (chemins retirés à la fin de chaque test). Suites `rpcprims`, `rpc`,
+`ports` inchangées ; `remoteapp` sous les quatre variantes ; test du bureau réel.

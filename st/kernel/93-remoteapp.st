@@ -22,6 +22,14 @@
  après chaque événement, si elles ont changé : l'hôte en fait les menus de la barre, la palette, le
  pied de page, l'aide et la keymap de l'application ; une action choisie part à l'enfant. Le
  presse-papiers de l'enfant est celui de l'hôte (copier : notification, coller : appel).
+ Fichiers et autorité (étape 3) : la VM est un conteneur confiné (VmWorld>>confineFiles:) ; ses
+ appels système de fichiers sont exécutés par l'hôte sous l'accès de l'application (FileAccess :
+ Application class>>vatFiles, chemins accordés par la powerbox — les mêmes déclarations que pour un
+ vat léger), les autres (réseau, programmes, conteneurs) sont refusés dans l'enfant. Un fichier
+ choisi dans le dialogue des fichiers est accordé à l'application (grantPath:by:) et mémorisé pour sa
+ classe. La sortie de l'enfant (Transcript, printNl) est gardée par l'application (output), pas
+ écrite au terminal du bureau. Le protocole de l'application passe par le même canal que les
+ fichiers (un canal par lien : le serveur des fichiers et le port de l'enfant le lui passent).
 
    app := RemoteApplication launch: #TextEditor in: aDesktop.
    app domain                         la VM de l'application (Domain)
@@ -107,7 +115,7 @@ Window subclass: RemoteWindow [
 ]
 
 Application subclass: RemoteApplication [
-  | domain channel remoteName byId sent acked waitingSince ackSem lock stopping uiSpec remoteActions remoteKeymap remoteMenuBar uiVersion |
+  | domain channel remoteName byId sent acked waitingSince ackSem lock stopping uiSpec remoteActions remoteKeymap remoteMenuBar uiVersion remoteClass output |
   RemoteApplication class >> appName [ ^'Application dans une VM' ]
   "lance l'application de classe aName (son nom) dans une VM à elle, rattachée à aDesktop"
   RemoteApplication class >> launch: aName in: aDesktop [
@@ -118,16 +126,35 @@ Application subclass: RemoteApplication [
   channel [ ^channel ]
   windowAt: n [ ^byId at: n ifAbsent: [nil] ]
   isRemoteAlive [ ^channel notNil and: [channel isClosed not] ]
+  "classe de l'application dans l'enfant (la même ici : l'enfant est une copie de l'hôte)"
+  remoteClass [ ^remoteClass ]
+  "ce que l'enfant a écrit sur sa sortie (les derniers caractères)"
+  output [ ^output ifNil: [''] ]
+  noteOutput: aString [
+    | o |
+    o := self output , aString.
+    o size > 10000 ifTrue: [o := o copyFrom: o size - 9999 to: o size].
+    output := o
+  ]
   startRemote: aName [
-    | a |
+    | a w port |
     byId := Dictionary new.
     sent := 0. acked := 0.
     ackSem := Semaphore new.
     lock := Semaphore forMutualExclusion.
     remoteName := aName asString.
+    remoteClass := Application allSubclasses detect: [:k | k name asString = remoteName] ifNone: [nil].
+    appAccess := remoteClass isNil ifTrue: [FileAccess new] ifFalse: [remoteClass newAppAccess].
     domain := Domain spawn: (DomainSpec container name: remoteName; yourself).
-    domain world evaluate: 'RemoteAppServer serveParent. nil'.
-    channel := RpcChannel on: (RpcVmTransport toWorld: domain world) handler: self.
+    w := domain world.
+    "fichiers servis ici sous l'accès de l'application ; le canal des fichiers porte aussi le
+     protocole de l'application (pair du serveur)"
+    port := FileAccessPort on: appAccess.
+    port outputTo: [:t | self noteOutput: t].
+    w confineFiles: port.
+    w fileServer peer: self.
+    channel := w fileServer channel.
+    w evaluate: 'RemoteAppServer serveParent. nil'.
     a := desktop isNil ifTrue: [Rect x: 0 y: 0 width: 80 height: 24] ifFalse: [desktop area].
     channel notify: 'start' arguments: {remoteName. a width. a height}
   ]
@@ -228,6 +255,14 @@ Application subclass: RemoteApplication [
     (a at: 7) == true ifTrue: [act checked: [:app | checked]].
     ^act
   ]
+  "powerbox : un fichier choisi dans le dialogue des fichiers (ou donné par qui l'ouvre) est accordé
+   à la VM, et mémorisé pour la classe de l'application ; il faut le prouver par une capacité #system"
+  grantPath: aPath by: aCapability [
+    self checkGrant: aCapability.
+    appAccess isNil ifTrue: [^self].
+    appAccess addRoot: aPath writable: true.
+    remoteClass isNil ifFalse: [remoteClass rememberPath: aPath]
+  ]
   "--- bureau offert : invite, menu, dialogue des fichiers ouverts par l'hôte ; la réponse revient
    à l'enfant (nil : annulée)"
   answer: id value: v [ self sendEvent: 'answer' with: {id. v} ]
@@ -238,7 +273,7 @@ Application subclass: RemoteApplication [
         then: [:v | self answer: id value: ((v isKindOf: Character) ifTrue: [String with: v] ifFalse: [v])]
         else: [self answer: id value: nil]].
     k = 'menu' ifTrue: [^desktop openMenu: (self menuEntries: (s at: 3) ask: id path: #()) atX: (s at: 1) y: (s at: 2)].
-    k = 'file' ifTrue: [^desktop openFileDialog: (FileDialog fromRemoteSpec: s) then: [:p | self answer: id value: p]].
+    k = 'file' ifTrue: [^desktop openFileDialog: ((FileDialog fromRemoteSpec: s) requester: self; yourself) then: [:p | self answer: id value: p]].
     ^self answer: id value: nil
   ]
   "entrées d'un menu de l'enfant : chacune renvoie son chemin (indices) dans le menu"
@@ -309,6 +344,7 @@ Object subclass: RemoteAppServer [
   "dans l'enfant (appelé par l'hôte dans une évaluation) : le canal vers le parent"
   RemoteAppServer class >> serveParent [ ^self new connect ]
   connect [
+    | port |
     ids := IdentityDictionary new.
     nextId := 0.
     sentCells := Dictionary new.
@@ -316,7 +352,11 @@ Object subclass: RemoteAppServer [
     seq := 0.
     asks := Dictionary new.
     nextAsk := 0.
-    channel := RpcChannel on: RpcVmTransport toParent handler: self
+    port := Primitive currentPort.
+    "conteneur confiné : le canal de son port (un canal par lien) ; sinon un canal à soi"
+    ((port isKindOf: RemotePort) and: [port channel notNil])
+      ifTrue: [port peer: self. channel := port channel]
+      ifFalse: [channel := RpcChannel on: RpcVmTransport toParent handler: self]
   ]
   desktop [ ^desktop ]
   application [ ^app ]
@@ -334,6 +374,9 @@ Object subclass: RemoteAppServer [
     desktop := ChildDesktop on: (Screen width: w height: h).
     desktop server: self.
     Desktop current: desktop.
+    "la sortie de l'application va à sa VM (et de là à l'hôte), pas à une copie d'un flux de
+     l'hôte restée dans l'environnement du processus copié"
+    Process active environment removeKey: #transcript ifAbsent: [nil].
     SystemClipboard backend: (RemoteClipboard on: channel).
     c := Application allSubclasses detect: [:k | k name asString = aName asString] ifNone: [nil].
     c isNil ifTrue: [^channel notify: 'message' arguments: {'application inconnue : ' , aName asString}].
@@ -502,6 +545,8 @@ PromptBox class extend [
 ]
 FileDialog extend [
   remoteSpec [ ^{mode asString. title. dir. name text. filter. mustExist} ]
+  "l'application à qui le chemin choisi est accordé"
+  requester: anApplication [ requester := anApplication ]
 ]
 FileDialog class extend [
   fromRemoteSpec: s [
@@ -515,4 +560,5 @@ FileDialog class extend [
 "unité du noyau : noms libres déclarés (82-units.st, vérifié par tests/sunit/kernelunits.st)"
 "requires: Application Array Delay Desktop Dictionary Domain DomainSpec Error IdentityDictionary MouseEvent
   Object OrderedCollection Rect RpcChannel RpcVmTransport Screen Semaphore View Window Action ActionSet
-  BlockClosure Character FileDialog Keymap PromptBox String SystemClipboard TextView"
+  BlockClosure Character FileDialog Keymap PromptBox String SystemClipboard TextView FileAccess FileAccessPort
+  Primitive Process RemotePort"

@@ -249,16 +249,19 @@ Object subclass: Application [
     appAccess isNil ifTrue: [appAccess := self newAppAccess].
     ^appVat newProcess: aBlock
   ]
-  newAppAccess [
+  newAppAccess [ ^self class newAppAccess ]
+  "accès déclaré par la classe (fichiers, programmes, réseau) plus les chemins accordés par la
+   powerbox : celui d'une application placée dans un vat léger ou dans sa VM (93-remoteapp.st)"
+  Application class >> newAppAccess [
     | acc |
     acc := FileAccess new.
-    self class vatFiles do: [:f |
+    self vatFiles do: [:f |
       f isString
         ifTrue: [acc addRoot: f writable: true]
         ifFalse: [acc addRoot: f first writable: f last]].
-    self class grantedPaths do: [:p | acc addRoot: p writable: true].
-    acc allowExec: self class vatExec.
-    acc allowNetwork: self class vatNetwork.
+    self grantedPaths do: [:p | acc addRoot: p writable: true].
+    acc allowExec: self vatExec.
+    acc allowNetwork: self vatNetwork.
     ^acc
   ]
   "chemin accordé (lecture et écriture) à l'application placée dans un vat, et mémorisé pour sa

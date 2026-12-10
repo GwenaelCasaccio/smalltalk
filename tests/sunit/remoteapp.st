@@ -1,4 +1,5 @@
-"Applications dans leur propre VM, étapes 1 et 2 : fenêtre distante, bureau offert (93-remoteapp.st).
+"Applications dans leur propre VM, étapes 1 à 3 : fenêtre distante, bureau offert, fichiers et
+ autorité (93-remoteapp.st).
  Le bureau de l'hôte ne tourne pas (Desktop on:) ; l'application tourne dans une VM enfant, copie de
  l'hôte (elle a donc les classes de ce fichier)."
 View subclass: RemoteProbeView [
@@ -12,7 +13,8 @@ View subclass: RemoteProbeView [
   toggle [ flag := flag not ]
   desktop [ ^self enclosingWindow desktop ]
   "q ferme ; p, y, h : invite, confirmation, choix d'une touche ; f : dialogue des fichiers ;
-   k, v : copier, coller (presse-papiers de l'hôte)"
+   k, v : copier, coller (presse-papiers de l'hôte) ; r, s : lire un fichier sous /box, hors de
+   /box ; o : choisir un fichier puis le lire ; t : écrire sur le Transcript"
   handleKey: ev [
     | c |
     c := Key code: ev.
@@ -23,8 +25,13 @@ View subclass: RemoteProbeView [
     c = $f value ifTrue: [self desktop chooseFile: 'Ouvrir' in: '/' filter: nil then: [:f | last := f]. ^true].
     c = $k value ifTrue: [TextView clipboard: 'de l''enfant'. ^true].
     c = $v value ifTrue: [last := TextView clipboard. ^true].
+    c = $r value ifTrue: [last := self read: '/box/a.txt'. ^true].
+    c = $s value ifTrue: [last := self read: '/secret.txt'. ^true].
+    c = $o value ifTrue: [self desktop chooseFile: 'Ouvrir' in: '/' filter: nil then: [:f | last := self read: f]. ^true].
+    c = $t value ifTrue: [Transcript showCr: 'trace de l''enfant'. ^true].
     n := n + 1. last := c. ^true
   ]
+  read: aPath [ ^[Fs read: aPath] on: FileError do: [:e | #refuse] ]
   handleMouse: m [ n := n + 100. last := m x * 1000 + m y. ^true ]
   pasteText: aString [ last := aString. ^true ]
   drawOn: c [
@@ -37,6 +44,8 @@ View subclass: RemoteProbeView [
 Application subclass: RemoteProbeApp [
   | view |
   RemoteProbeApp class >> appName [ ^'Sonde' ]
+  "fichiers déclarés (comme pour un vat léger)"
+  RemoteProbeApp class >> vatFiles [ ^#('/box') ]
   RemoteProbeApp class >> defineActions: a [
     super defineActions: a.
     ((a name: #compter label: 'Compter' do: [:app | app view bump]) category: 'Sonde'; yourself)
@@ -58,12 +67,15 @@ TestCase subclass: RemoteAppTest [
   | desktop app |
   RemoteAppTest class >> defaultTimeoutMs [ ^60000 ]
   setUp [
+    (Fs isDirectory: '/box') ifFalse: [Fs mkdir: '/box'].
+    Fs write: '/box/a.txt' with: 'boîte'.
+    Fs write: '/secret.txt' with: 'secret'.
     desktop := Desktop on: (Screen width: 80 height: 24).
     app := RemoteApplication launch: #RemoteProbeApp in: desktop.
     self waitWindows: 1.
     app waitIdle: 10000
   ]
-  tearDown [ app forceQuit ]
+  tearDown [ app forceQuit. RemoteProbeApp revokeAllPaths ]
   waitWindows: n [
     | t |
     t := 0.
@@ -232,6 +244,39 @@ TestCase subclass: RemoteAppTest [
     desktop overlay close: '/choisi.txt'.
     (self expect: (app waitIdle: 10000)) to beTrue.
     (self expect: (self screenText includesSubstring: 'dernier=''/choisi.txt''')) to beTrue
+  ]
+  "--- étape 3 : fichiers et autorité"
+  "fichiers servis par l'hôte sous l'accès déclaré par la classe ; le reste refusé"
+  testFilesUnderTheDeclaredRoot [
+    (self expect: app domain world isConfined) to beTrue.
+    (self expect: app appAccess roots) to equal: #('/box').
+    desktop handleKey: $r value.
+    (self expect: (app waitIdle: 10000)) to beTrue.
+    (self expect: (self screenText includesSubstring: 'dernier=''boîte''')) to beTrue.
+    desktop handleKey: $s value.
+    (self expect: (app waitIdle: 10000)) to beTrue.
+    (self expect: (self screenText includesSubstring: 'dernier=#refuse')) to beTrue
+  ]
+  "powerbox : le fichier choisi dans le dialogue de l'hôte est accordé à la VM, et mémorisé"
+  testPowerbox [
+    desktop handleKey: $o value.
+    (self expect: (app waitIdle: 10000)) to beTrue.
+    desktop overlay close: '/secret.txt'.
+    (self expect: (app waitIdle: 10000)) to beTrue.
+    (self expect: (self screenText includesSubstring: 'dernier=''secret''')) to beTrue.
+    (self expect: (RemoteProbeApp grantedPaths includes: '/secret.txt')) to beTrue.
+    "relancée : l'accès reprend le chemin mémorisé"
+    (self expect: (RemoteProbeApp newAppAccess roots includes: '/secret.txt')) to beTrue
+  ]
+  "la sortie de l'enfant est gardée par l'application, pas écrite au terminal"
+  testOutput [
+    desktop handleKey: $t value.
+    (self expect: (app waitIdle: 10000)) to beTrue.
+    (self expect: (app output includesSubstring: 'trace de l''enfant')) to beTrue
+  ]
+  "pas de conteneur dans l'enfant confiné"
+  testNoNestedContainer [
+    (self expect: (app domain world evaluate: '[Domain spawn: DomainSpec container. #cree] on: Error do: [:e | #refuse]')) to equal: #refuse
   ]
   "deux applications, deux VM"
   testTwoApplications [
