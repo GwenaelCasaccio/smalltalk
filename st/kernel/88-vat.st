@@ -183,14 +183,8 @@ Object subclass: Vat [
   ]
   "méthodes du système dont la primitive est n (Classe>>sélecteur, triées) : lire un journal de refus"
   Vat class >> methodsWithPrimitive: n [
-    | r |
-    r := OrderedCollection new.
-    Smalltalk allClasses do: [:c |
-      {c. c class} do: [:b |
-        b selectors do: [:sel | | m |
-          m := b compiledMethodAt: sel.
-          (m notNil and: [m primitive = n]) ifTrue: [r add: b name asString , '>>' , sel]]]].
-    ^(r asArray sort: [:a :b | a <= b]) asArray
+    (Primitive primInfo: n) isNil ifTrue: [^#()].
+    ^((Primitive number: n) methods collect: [:m | m methodClass name asString , '>>' , m selector]) asArray
   ]
   "le vat et ses objets propres (sa frontière pour la mesure : jamais traversés depuis l'hôte, qui les
    tient parfois un instant — il compile le code du vat contre sa vue —) : file, vue, liaisons
@@ -962,6 +956,6 @@ BindingTable subclass: VatView [
 "unité du noyau : noms libres déclarés (82-units.st, vérifié par tests/sunit/kernelunits.st)"
 "requires: Array Association Behavior BindingTable BoxedFloat64 ByteArray Character Compiler Delay Dictionary
   DomainError Error Exception False Fraction IdentityDictionary IdentitySet LargeNegativeInteger
-  LargePositiveInteger LinkError NonBooleanReceiver Object OrderedCollection Process Processor Semaphore
+  LargePositiveInteger LinkError NonBooleanReceiver Object OrderedCollection Primitive Process Processor Semaphore
   SharedQueue SmallFloat64 SmallInteger Smalltalk StCompiler String Symbol Transcript True UndefinedObject
   VatSymbols WriteStream"

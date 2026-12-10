@@ -179,6 +179,23 @@ jobs:
         run: |
           { echo '### Bancs (instructions de la VM par unité)'; echo '```'; cat bench-check.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
 
+  ffi:
+    name: Assistant du FFI (C, GObject Introspection)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: dtolnay/rust-toolchain@df2a88e9fe4098bad09cb42c3dec7187f15861fc # master
+        with:
+          toolchain: ${{ env.RUST_TOOLCHAIN }}
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+      - name: dépendances (GLib >= 2.80 : girepository-2.0 ; GTK 4 et un écran virtuel)
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libgirepository-2.0-dev gir1.2-glib-2.0 gir1.2-gtk-4.0 clang xvfb xauth
+      - name: codec, protocole, GTK 4, fuzz du décodeur (60 s)
+        run: FFI_GTK=1 FFI_FUZZ_SECONDS=60 xvfb-run -a ffi/test.sh
+
   fuzz:
     name: Fuzz (courtes campagnes, déterministes)
     runs-on: ubuntu-latest

@@ -1,7 +1,12 @@
 "Noyau : processus, sémaphores, Processor"
 
 Object subclass: Process [
-  | ctx priority state name seq sem main mask env sysResult onTerminated vat allocated allocBudget gcWork |
+  | ctx priority state name seq sem main mask env sysResult onTerminated vat allocated allocBudget gcWork port |
+  "le processus actif (sans nommer Processor là où l'on n'a besoin que de lui)"
+  Process class >> active [ ^Processor activeProcess ]
+  "résultat de longueur variable du dernier appel système (Fs primFetch) : posé par un port qui a
+   fait l'appel ailleurs (88-rpcprims.st)"
+  sysResult: aString [ sysResult := aString ]
   "variables propres au processus (redirection du Transcript, répertoire courant, statut…) ;
    un processus créé par newProcess hérite d'une copie de celles de son créateur"
   environment [ ^env ifNil: [env := Dictionary new] ]

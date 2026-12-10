@@ -451,6 +451,9 @@
                ; et son budget d'allocation
                (if (and (!= ip-proc 0) (> (oop-size p) proc-budget) (> (oop-size ip-proc) proc-budget))
                    (oop-at-put! p proc-budget (oop-at ip-proc proc-budget)))
+               ; et ses ports de primitives (26-ports)
+               (if (and (!= ip-proc 0) (> (oop-size p) proc-port) (> (oop-size ip-proc) proc-port))
+                   (oop-at-put! p proc-port (oop-at ip-proc proc-port)))
                (procs-add! p)
                (prim-return! argc p))
              0)))

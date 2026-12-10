@@ -115,6 +115,8 @@ TypeDeclarations subclass: PrimitiveTypes [
     env class: 'Capability' sigs: #('primAttenuate: Integer -> Capability' 'revoke -> self' 'primMask -> Integer' 'grant: [any] -> any').
     env classSide: 'Capability' sigs: #('primSystem -> Capability | nil' 'primGranted: Integer -> Boolean').
     env classSide: 'Primitive' sigs: #('primInfo: any -> Array | nil').
+    env class: 'PortCell' sigs: #('dispatch: Array -> any').
+    env classSide: 'PortCell' sigs: #('primPush: any on: Process | nil -> any' 'primPop: any -> any' 'primCurrent -> any').
     env class: 'VatSymbols' sigs: #('intern: String -> Symbol').
     env classSide: 'VatSymbols' sigs: #('imports: Array -> VatSymbols').
     env class: 'Vat' sigs: #('primSetSymbols: VatSymbols -> self').

@@ -45,8 +45,10 @@ Object subclass: WeakRegistry [
     FinalProc := nil. FinalSem := nil. WeakRef primFinalizer: nil.
     (Default notNil and: [Default size > 0]) ifTrue: [self ensureProcess]
   ]
+  "refait aussi s'il a été terminé (le framework de tests termine les processus créés pendant un
+   test : celui créé par la première inscription l'était, et plus rien n'était finalisé ensuite)"
   WeakRegistry class >> ensureProcess [
-    FinalProc isNil ifFalse: [^self].
+    (FinalProc isNil or: [FinalProc isTerminated]) ifFalse: [^self].
     FinalSem := Semaphore new.
     WeakRef primFinalizer: FinalSem.
     FinalProc := [[true] whileTrue: [FinalSem wait. self default finalize]] newProcess.

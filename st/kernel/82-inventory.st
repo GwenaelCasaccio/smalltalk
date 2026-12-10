@@ -176,8 +176,19 @@ Object subclass: BindingInventory [
    Primitive numberOf: #fsSys      -> 134
    Primitive nameOf: 134           -> #fsSys
    Primitive genreOf: 134          -> 6 (appels système ; 0 : sans autorité)
-   Primitive all                   -> #(#(1 #smallIntegerAdd 0) …)"
+   Primitive all                   -> #(#(1 #smallIntegerAdd 0) …)
+ Une primitive est aussi un objet (plan des primitives distantes, étape 1), qu'on tient, compare et
+ applique ; l'appliquer envoie le message de la méthode qui la porte : mêmes contrôles (refus dans un
+ vat, capacité, conteneur scellé), même repli quand elle échoue que l'appel direct, et aucune
+ primitive de plus.
+   p := Primitive named: #fsSys.   p number. p name. p genre. p genreName. p isAuthority
+   p methods                       méthodes qui la portent
+   p value: Fs withArguments: {…}  la méthode qui la porte, de même nombre d'arguments
+   p boundTo: aCapability          BoundPrimitive : le droit d'appeler celle-ci seulement"
+Error subclass: PrimitiveError [ ]
+
 Object subclass: Primitive [
+  | number name genre |
   "#(numéro nom genre chemin-rapide) de la primitive (nom ou numéro), nil si elle n'est pas déclarée"
   Primitive class >> primInfo: aNameOrNumber [ <primitive: #primitiveInfo> ^nil ]
   Primitive class >> numberOf: aName [ ^(self primInfo: aName asString) ifNotNil: [:a | a at: 1] ]
@@ -196,6 +207,97 @@ Object subclass: Primitive [
     1 to: 511 do: [:n | (self primInfo: n) ifNotNil: [:a | r add: {a at: 1. (a at: 2) asSymbol. a at: 3}]].
     ^r asArray
   ]
+  "--- primitives en objets"
+  "la primitive déclarée sous ce nom (symbole ou chaîne) ; PrimitiveError si aucune"
+  Primitive class >> named: aName [
+    ^(self primInfo: aName asString)
+      ifNil: [PrimitiveError new signal: 'undeclared primitive: ' , aName printString]
+      ifNotNil: [:a | self basicNew setInfo: a]
+  ]
+  "la primitive de ce numéro ; PrimitiveError si aucune"
+  Primitive class >> number: anInteger [
+    (anInteger isInteger and: [anInteger > 0]) ifFalse: [^PrimitiveError new signal: 'undeclared primitive: ' , anInteger printString].
+    ^(self primInfo: anInteger)
+      ifNil: [PrimitiveError new signal: 'undeclared primitive: ' , anInteger printString]
+      ifNotNil: [:a | self basicNew setInfo: a]
+  ]
+  "toutes les primitives déclarées, en objets, par numéro"
+  Primitive class >> declared [ ^self all collect: [:a | self number: (a at: 1)] ]
+  "celles d'autorité (genre > 0)"
+  Primitive class >> authority [ ^self declared select: [:p | p isAuthority] ]
+  Primitive class >> new [ ^PrimitiveError new signal: 'a primitive comes from the table: Primitive named:' ]
+  setInfo: anArray [ number := anArray at: 1. name := (anArray at: 2) asSymbol. genre := anArray at: 3 ]
+  number [ ^number ]
+  name [ ^name ]
+  genre [ ^genre ]
+  genreName [ ^Primitive genreNames at: genre + 1 ]
+  isAuthority [ ^genre > 0 ]
+  isFastPath [ ^Primitive isFastPath: number ]
+  = other [ ^(other isKindOf: Primitive) and: [other number = number] ]
+  hash [ ^number hash ]
+  "méthodes qui la portent, dans les classes du système et leurs métaclasses (par Classe>>sélecteur)"
+  methods [
+    | r |
+    r := OrderedCollection new.
+    Smalltalk allClasses do: [:c |
+      {c. c class} do: [:b | b selectorsAndMethodsDo: [:s :m | m primitive = number ifTrue: [r add: b name , '>>' , s -> m]]]].
+    ^((r asArray sort: [:a :b | a key <= b key]) collect: [:a | a value]) asArray
+  ]
+  "la méthode qui la porte pour ce receveur et nArgs arguments : la première de la chaîne de ses
+   classes ; nil si aucune ou si une sous-classe en redéfinit le sélecteur sans elle"
+  methodFor: anObject arguments: nArgs [
+    | c |
+    c := anObject class.
+    [c isNil] whileFalse: [
+      c selectorsAndMethodsDo: [:s :m |
+        (m primitive = number and: [m numArgs = nArgs]) ifTrue: [
+          ^(anObject class whichClassIncludesSelector: s) == c ifTrue: [m] ifFalse: [nil]]].
+      c := c superclass].
+    ^nil
+  ]
+  "appliquée à anObject : le message de la méthode qui la porte (mêmes contrôles, même repli)"
+  value: anObject withArguments: anArray [
+    | m |
+    m := self methodFor: anObject arguments: anArray size.
+    m isNil ifTrue: [^PrimitiveError new signal: name , ' is not carried by ' , anObject class name , ' with ' ,
+      anArray size printString , ' arguments'].
+    ^anObject perform: m selector withArguments: anArray
+  ]
+  value: anObject [ ^self value: anObject withArguments: #() ]
+  value: anObject value: a [ ^self value: anObject withArguments: {a} ]
+  value: anObject value: a value: b [ ^self value: anObject withArguments: {a. b} ]
+  "le droit d'appeler celle-ci seulement, avec les droits de aCapability (qui doit en permettre le
+   genre ; une primitive sans autorité n'en demande pas, le genre 10 n'est jamais rendu)"
+  boundTo: aCapability [ ^BoundPrimitive primitive: self capability: aCapability ]
+  printOn: aStream [
+    aStream nextPutAll: 'a Primitive('; print: name; space; print: number; nextPutAll: ', '; nextPutAll: self genreName; nextPut: $)
+  ]
+]
+
+"Une primitive et une capacité : le droit d'appeler cette primitive-là, et rien d'autre (facette).
+ L'appel se fait sous grant: de la capacité (les droits rendus dans un vat léger), qui doit permettre
+ le genre de la primitive au moment de l'appel (révoquée : refus)."
+Object subclass: BoundPrimitive [
+  | primitive capability |
+  BoundPrimitive class >> primitive: aPrimitive capability: aCapability [
+    aPrimitive genre >= 10 ifTrue: [^PrimitiveError new signal: aPrimitive name , ' is never granted'].
+    ^self basicNew setPrimitive: aPrimitive capability: aCapability
+  ]
+  setPrimitive: aPrimitive capability: aCapability [ primitive := aPrimitive. capability := aCapability ]
+  primitive [ ^primitive ]
+  "la capacité en permet-elle encore le genre ?"
+  isAllowed [
+    primitive isAuthority ifFalse: [^true].
+    ^capability allows: (capability class kindNames at: primitive genre)
+  ]
+  value: anObject withArguments: anArray [
+    self isAllowed ifFalse: [^PrimitiveError new signal: primitive name , ' not allowed by ' , capability printString].
+    ^capability grant: [primitive value: anObject withArguments: anArray]
+  ]
+  value: anObject [ ^self value: anObject withArguments: #() ]
+  value: anObject value: a [ ^self value: anObject withArguments: {a} ]
+  value: anObject value: a value: b [ ^self value: anObject withArguments: {a. b} ]
+  printOn: aStream [ aStream nextPutAll: 'a BoundPrimitive('; print: primitive name; nextPut: $) ]
 ]
 
 CompiledMethod extend [
@@ -215,5 +317,5 @@ CompiledMethod extend [
 ]
 
 "unité du noyau : noms libres déclarés (82-units.st, vérifié par tests/sunit/kernelunits.st)"
-"requires: Array Association Behavior CompiledMethod Dictionary DomainLocal IdentitySet Object
+"requires: Array Association Behavior CompiledMethod Dictionary DomainLocal Error IdentitySet Object
   OrderedCollection Smalltalk StCompiler SystemOrganizer"

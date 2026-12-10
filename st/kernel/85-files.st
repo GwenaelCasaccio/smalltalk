@@ -85,12 +85,12 @@ Object subclass: Fs [
   ]
   "capacité des appels système du processus : celle de son environnement (#capability, posée par
    useCapability:during:), sinon la racine de l'hôte (Capability system ; nil dans un vat léger)"
-  Fs class >> capability [ ^Processor activeProcess environment at: #capability ifAbsent: [Capability system] ]
+  Fs class >> capability [ ^Process active environment at: #capability ifAbsent: [Capability system] ]
   "aBlock évalué avec cette capacité pour les appels système du processus (et de ceux qu'il crée) :
    une capacité atténuée ou révocable, ou un double (tout objet qui répond à sys:a:b:dir:env:)"
   Fs class >> useCapability: aCapability during: aBlock [
     | env had old |
-    env := Processor activeProcess environment.
+    env := Process active environment.
     had := env includesKey: #capability.
     old := env at: #capability ifAbsent: [nil].
     env at: #capability put: aCapability.
@@ -129,8 +129,8 @@ Object subclass: Fs [
    chemins ; -1 (EPERM) sinon ; hors d'un vat (la primitive a échoué pour une autre raison) : -38"
   Fs class >> vatSys: op a: a b: b dir: d env: e [
     | acc |
-    Processor activeProcess vat isNil ifTrue: [^-38].
-    acc := Processor activeProcess environment at: #fileAccess ifAbsent: [nil].
+    Process active vat isNil ifTrue: [^-38].
+    acc := Process active environment at: #fileAccess ifAbsent: [nil].
     (acc isNil or: [(acc permits: op a: a b: b) not]) ifTrue: [FileAccess noteRefusal: op a: a. ^-1].
     ^acc run: op a: a b: b dir: d env: e
   ]
@@ -181,7 +181,7 @@ Object subclass: Fs [
   "répertoire courant du processus (hérité à sa création ; au départ, celui du système)"
   Fs class >> cwd [
     | env d |
-    env := Processor activeProcess environment.
+    env := Process active environment.
     d := env at: #cwd ifAbsent: [nil].
     d isNil ifTrue: [d := self data: 1 a: nil b: nil. env at: #cwd put: d].
     ^d
@@ -189,7 +189,7 @@ Object subclass: Fs [
   "répertoire courant, ou nil si le système n'en fournit pas"
   Fs class >> cwdOrNil [
     | d |
-    d := Processor activeProcess environment at: #cwd ifAbsent: [nil].
+    d := Process active environment at: #cwd ifAbsent: [nil].
     d isNil ifFalse: [^d].
     ^(self primSys: 1 a: nil b: nil) < 0 ifTrue: [nil] ifFalse: [self cwd]
   ]
@@ -198,7 +198,7 @@ Object subclass: Fs [
     | d |
     d := self absolute: p.
     (self kind: d) = 1 ifFalse: [^FileError code: 20 path: p].
-    Processor activeProcess environment at: #cwd put: d.
+    Process active environment at: #cwd put: d.
     ^0
   ]
   "0 fichier, 1 répertoire"
@@ -309,18 +309,18 @@ Object subclass: Fs [
   Fs class >> run: cmd [
     | r |
     r := self exec: (Array with: 'sh' with: '-c' with: cmd) stdin: ''.
-    Processor activeProcess environment at: #fsStatus put: r status.
+    Process active environment at: #fsStatus put: r status.
     ^r output
   ]
   "code de sortie du dernier `run:` de ce processus"
-  Fs class >> status [ ^Processor activeProcess environment at: #fsStatus ifAbsent: [0] ]
+  Fs class >> status [ ^Process active environment at: #fsStatus ifAbsent: [0] ]
   "valeur d'une variable d'environnement, ou nil"
 "Variables d'environnement propres à chaque processus : surcouche #envOverlay de son environnement
  (Dictionary nom -> valeur, nil = supprimée), par-dessus celles du système ; héritée par les
  processus créés ; recopiée à chaque modification (un enfant ne change pas son parent) ; transmise
  aux programmes lancés (EXEC_ENV)."
-  Fs class >> envOverlay [ ^Processor activeProcess environment at: #envOverlay ifAbsent: [nil] ]
-  Fs class >> envOverlay: aDictionary [ Processor activeProcess environment at: #envOverlay put: aDictionary ]
+  Fs class >> envOverlay [ ^Process active environment at: #envOverlay ifAbsent: [nil] ]
+  Fs class >> envOverlay: aDictionary [ Process active environment at: #envOverlay put: aDictionary ]
   "variable du système, sans la surcouche"
   Fs class >> systemGetenv: name [ ^(self sys: 15 a: name b: nil) < 0 ifTrue: [nil] ifFalse: [self primFetch] ]
   Fs class >> getenv: name [
@@ -397,9 +397,9 @@ Object subclass: Fs [
   ]
   "sortie au fil de l'eau demandée par l'environnement du processus (shell du bureau et REPL ;
    héritée par les processus créés)"
-  Fs class >> echoing [ ^Processor activeProcess environment at: #liveOutput ifAbsent: [false] ]
+  Fs class >> echoing [ ^Process active environment at: #liveOutput ifAbsent: [false] ]
   "montre (ou non) la sortie des programmes lancés par run au fur et à mesure"
-  Fs class >> echoing: aBoolean [ Processor activeProcess environment at: #liveOutput put: aBoolean ]
+  Fs class >> echoing: aBoolean [ Process active environment at: #liveOutput put: aBoolean ]
   "limite de cet affichage : lignes par programme (nil = sans limite ; voir Job echoLines, echoBytes)"
   Fs class >> echoLines [ ^Job echoLines ]
   Fs class >> echoLines: n [ Job echoLines: n ]
@@ -1011,7 +1011,7 @@ Object subclass: FileAccess [
     exec := false. network := #(). env := true.
     owned := Set new
   ]
-  checkHost [ Processor activeProcess vat isNil ifFalse: [^CapabilityError new signal: 'only the host widens a FileAccess'] ]
+  checkHost [ Process active vat isNil ifFalse: [^CapabilityError new signal: 'only the host widens a FileAccess'] ]
   "--- réglage (hôte)"
   addRoot: aPath writable: aBoolean [
     | p |
@@ -1107,4 +1107,4 @@ Object subclass: FileAccess [
 
 "unité du noyau : noms libres déclarés (82-units.st, vérifié par tests/sunit/kernelunits.st)"
 "requires: Ansi Array Capability CapabilityError Character Delay Dictionary Error FileText Glob Integer Job
-  Object OrderedCollection PipeStage Processor Set Smalltalk String WriteStream"
+  Object OrderedCollection PipeStage Process Set Smalltalk String WriteStream"

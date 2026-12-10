@@ -1,0 +1,133 @@
+"Transports du canal RPC (plan des primitives distantes, étape 3b) : trames sur les tubes d'un
+ programme (cat renvoie ce qu'on lui écrit : le canal se parle à lui-même), sur une socket, et sur
+ le lien d'une VM enfant (appels dans les deux sens, mort de l'enfant)."
+Object subclass: RpcSideHandler [
+  rpcRequest: aMethod arguments: args [
+    aMethod = 'add' ifTrue: [^(args at: 1) + (args at: 2)].
+    aMethod = 'where' ifTrue: [^VmWorld isChild].
+    aMethod = 'never' ifTrue: [Semaphore new wait].
+    ^self error: 'unknown method ' , aMethod
+  ]
+  rpcNotification: aMethod arguments: args [ ]
+]
+
+TestCase subclass: RpcTransportTest [
+  testJobPipes [
+    | job ch |
+    job := Job open: #('cat').
+    ch := RpcChannel on: (RpcStreamTransport on: (JobByteStream on: job)) handler: RpcSideHandler new.
+    (self expect: (ch call: 'add' arguments: #(3 4))) to equal: 7.
+    (self expect: (ch call: 'add' arguments: {SmallInteger maxVal. 1})) to equal: SmallInteger maxVal + 1.
+    ch close.
+    (self expect: [ch call: 'add' arguments: #(1 1)]) to raise: RpcDied
+  ]
+  "le programme finit : les appels en attente meurent"
+  testJobEndKillsTheChannel [
+    | job ch |
+    job := Job open: #('cat').
+    ch := RpcChannel on: (RpcStreamTransport on: (JobByteStream on: job)) handler: RpcSideHandler new.
+    job closeInput.
+    (self expect: [ch call: 'add' arguments: #(1 1)]) to raise: RpcDied
+  ]
+  testSockets [
+    | srv server client done sch cch |
+    srv := ServerSocket listenOn: 47400.
+    done := Semaphore new.
+    [server := srv accept. done signal] fork.
+    client := Socket connectTo: 'localhost' port: 47400.
+    client waitConnected.
+    done wait.
+    sch := RpcChannel on: (RpcStreamTransport on: server) handler: RpcSideHandler new.
+    cch := RpcChannel on: (RpcStreamTransport on: client) handler: RpcSideHandler new.
+    (self expect: (cch call: 'add' arguments: #(20 22))) to equal: 42.
+    (self expect: (sch call: 'add' arguments: #(1 2))) to equal: 3.
+    cch close.
+    (self expect: [sch call: 'add' arguments: #(1 1)]) to raise: RpcDied.
+    srv close
+  ]
+  "une attente de socket ne refait pas de tours pour rien : un signal resté d'une attente précédente
+   faisait un tour de plus et réinscrivait la socket, d'où deux signaux au prochain événement, etc.
+   (Socket>>waitUntil:) ; compté par les primitives d'autorité du client (port d'enregistrement)"
+  testSocketWaitsDoNotSpin [
+    | srv server client done nl calls |
+    nl := String with: (Character value: 10).
+    srv := ServerSocket listenOn: 47401.
+    done := Semaphore new.
+    [server := srv accept. done signal] fork.
+    client := Socket connectTo: 'localhost' port: 47401.
+    client waitConnected.
+    done wait.
+    [| l | [(l := server nextLine) notNil] whileTrue: [server send: l , nl]] fork.
+    "un signal en trop (sous l'horloge virtuelle, les événements arrivent à des points exacts : il
+     n'y en aurait pas) : avant la correction, il se perpétuait d'aller-retour en aller-retour"
+    client wake. server wake.
+    calls := Primitive record: [
+      50 timesRepeat: [client send: 'ligne' , nl. (self expect: client nextLine) to equal: 'ligne']].
+    (self expect: calls size) to beAtMost: 50 * 6.
+    client close. server close. srv close
+  ]
+  "un signal resté (réveil d'avant, sans attente) est oublié avant l'inscription : sinon l'attente
+   faisait un tour pour rien et inscrivait la socket deux fois, et le prochain événement laissait à
+   son tour un signal en trop — de quoi se perpétuer (Socket>>waitUntil:)"
+  testStaleSignalIsForgotten [
+    | srv server client done finished p |
+    srv := ServerSocket listenOn: 47402.
+    done := Semaphore new.
+    [server := srv accept. done signal] fork.
+    client := Socket connectTo: 'localhost' port: 47402.
+    client waitConnected.
+    done wait.
+    client wake.
+    finished := Semaphore new.
+    p := [client waitUntil: [client pull. client buffered > 0]. finished signal] fork.
+    [p isWaiting] whileFalse: [Processor yield].
+    server send: 'x'.
+    finished wait.
+    "le sémaphore de la socket (2e champ) n'a plus de signal"
+    (self expect: ((client instVarAt: 2) instVarAt: 1)) to equal: 0.
+    client close. server close. srv close
+  ]
+  "socket Unix (chemin relatif au répertoire du processus)"
+  testUnixSocket [
+    | srv server client done sch cch |
+    srv := ServerSocket listenOnUnix: '/tmp/rpc.sock'.
+    (self expect: (srv info: 'local')) to equal: 'unix:/tmp/rpc.sock'.
+    done := Semaphore new.
+    [server := srv accept. done signal] fork.
+    client := Socket connectToUnix: '/tmp/rpc.sock'.
+    client waitConnected.
+    done wait.
+    sch := RpcChannel on: (RpcStreamTransport on: server) handler: RpcSideHandler new.
+    cch := RpcChannel on: (RpcStreamTransport on: client) handler: RpcSideHandler new.
+    (self expect: (cch call: 'add' arguments: #(40 2))) to equal: 42.
+    (self expect: (sch call: 'add' arguments: #(2 40))) to equal: 42.
+    (self expect: [ServerSocket listenOnUnix: '/tmp/rpc.sock']) to raise: NetError.
+    cch close. sch close. srv close
+  ]
+  "parent et enfant s'appellent l'un l'autre"
+  testChildVm [
+    | w ch |
+    w := VmWorld new.
+    [w evaluate: 'Smalltalk at: #RpcSide put: (RpcChannel on: RpcVmTransport toParent handler: RpcSideHandler new). 1'.
+     ch := RpcChannel on: (RpcVmTransport toWorld: w) handler: RpcSideHandler new.
+     (self expect: (ch call: 'add' arguments: #(5 6))) to equal: 11.
+     (self expect: (ch call: 'where' arguments: #())) to beTrue.
+     (self expect: (w evaluate: '(Smalltalk at: #RpcSide) call: ''where'' arguments: #()')) to beFalse.
+     (self expect: (w evaluate: '(Smalltalk at: #RpcSide) call: ''add'' arguments: #(7 8)')) to equal: 15.
+     "les autres demandes au conteneur passent toujours"
+     (self expect: (w evaluate: '3 + 4')) to equal: 7]
+      ensure: [w kill]
+  ]
+  testChildDeathKillsPendingCalls [
+    | w ch r done |
+    w := VmWorld new.
+    w evaluate: 'Smalltalk at: #RpcSide put: (RpcChannel on: RpcVmTransport toParent handler: RpcSideHandler new). 1'.
+    ch := RpcChannel on: (RpcVmTransport toWorld: w) handler: RpcSideHandler new.
+    done := Semaphore new.
+    [r := [ch call: 'never' arguments: #()] on: RpcDied do: [:e | #died]. done signal] fork.
+    (self expect: (ch call: 'add' arguments: #(1 1))) to equal: 2.
+    w kill.
+    done wait.
+    (self expect: r) to equal: #died
+  ]
+]

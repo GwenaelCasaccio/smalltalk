@@ -25,7 +25,7 @@ Eval [
   '--- un processus du vat interne dans sa table, même pour du code de l''hôte' displayNl.
   (r value: (vat run: ['subclass:' asSymbol == #subclass:])) printNl.
   (r value: (vat run: ['size' asSymbol == #size])) printNl.
-  (r value: (vat run: [| p v | p := [v := 'collect:' asSymbol] newProcess. p resume. Processor yield. v == #collect:])) printNl.
+  (r value: (vat run: [| p v | p := [v := 'collect:' asSymbol] newProcess. p resume. [v isNil] whileTrue: [Processor yield]. v == #collect:])) printNl.
   (r value: (vat run: [('zz' , 'top') asSymbol == ('zz' , 'top') asSymbol])) printNl.
   '--- la table' displayNl.
   syms := vat symbols.

@@ -1,10 +1,11 @@
-//! Vrai réseau (feature `native`) : sockets TCP en clair ou TLS (rustls), un fil par connexion ;
-//! voir `net.rs`.
+//! Vrai réseau (feature `native`) : sockets TCP ou Unix (`unix:CHEMIN`), en clair ou TLS (rustls),
+//! un fil par connexion ; voir `net.rs`.
 
 use super::*;
 use std::io::{ErrorKind, Read, Write};
 use std::net::{Shutdown, TcpListener, TcpStream, ToSocketAddrs};
 use std::os::fd::AsRawFd;
+use std::os::unix::net::{UnixListener, UnixStream};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -169,7 +170,64 @@ fn provider() -> Arc<rustls::crypto::CryptoProvider> {
 
 /// Boucle d'une connexion établie : envoie la file, lit dans `inbound`, gère TLS ; jusqu'à la
 /// fermeture par nous (`closed`) ou une erreur. La fin du pair n'arrête pas l'envoi.
-fn run(sock: Arc<Sock>, mut tcp: TcpStream, mut tls: Option<rustls::Connection>, seen: Option<Arc<Mutex<Option<String>>>>, n: Notifier) {
+/// Flot d'une connexion : TCP ou socket Unix.
+trait Conn: Read + Write + AsRawFd + Send + 'static {
+    fn set_nonblocking(&self, nb: bool) -> std::io::Result<()>;
+    fn set_write_timeout(&self, d: Option<Duration>) -> std::io::Result<()>;
+    fn shutdown(&self, how: Shutdown) -> std::io::Result<()>;
+}
+impl Conn for TcpStream {
+    fn set_nonblocking(&self, nb: bool) -> std::io::Result<()> {
+        TcpStream::set_nonblocking(self, nb)
+    }
+    fn set_write_timeout(&self, d: Option<Duration>) -> std::io::Result<()> {
+        TcpStream::set_write_timeout(self, d)
+    }
+    fn shutdown(&self, how: Shutdown) -> std::io::Result<()> {
+        TcpStream::shutdown(self, how)
+    }
+}
+impl Conn for UnixStream {
+    fn set_nonblocking(&self, nb: bool) -> std::io::Result<()> {
+        UnixStream::set_nonblocking(self, nb)
+    }
+    fn set_write_timeout(&self, d: Option<Duration>) -> std::io::Result<()> {
+        UnixStream::set_write_timeout(self, d)
+    }
+    fn shutdown(&self, how: Shutdown) -> std::io::Result<()> {
+        UnixStream::shutdown(self, how)
+    }
+}
+
+/// Serveur : TCP ou socket Unix ; `accept` rend la connexion et le nom de l'autre bout.
+trait Accept: AsRawFd + Send + 'static {
+    type C: Conn;
+    fn accept_conn(&self) -> std::io::Result<(Self::C, String)>;
+    fn local(&self) -> String;
+}
+impl Accept for TcpListener {
+    type C = TcpStream;
+    fn accept_conn(&self) -> std::io::Result<(TcpStream, String)> {
+        self.accept().map(|(s, a)| (s, a.to_string()))
+    }
+    fn local(&self) -> String {
+        self.local_addr().map(|a| a.to_string()).unwrap_or_default()
+    }
+}
+impl Accept for UnixListener {
+    type C = UnixStream;
+    fn accept_conn(&self) -> std::io::Result<(UnixStream, String)> {
+        self.accept().map(|(s, _)| (s, "unix".to_string()))
+    }
+    fn local(&self) -> String {
+        self.local_addr()
+            .ok()
+            .and_then(|a| a.as_pathname().map(|p| format!("unix:{}", p.display())))
+            .unwrap_or_default()
+    }
+}
+
+fn run<S: Conn>(sock: Arc<Sock>, mut tcp: S, mut tls: Option<rustls::Connection>, seen: Option<Arc<Mutex<Option<String>>>>, n: Notifier) {
     let fd = tcp.as_raw_fd();
     let _ = tcp.set_nonblocking(true);
     if tls.is_none() {
@@ -391,11 +449,30 @@ impl Net {
         } else {
             None
         };
-        let listener = match TcpListener::bind(addr) {
-            Ok(l) => l,
-            Err(e) => return (-(e.raw_os_error().unwrap_or(5) as i64), e.to_string().into_bytes()),
-        };
-        let _ = listener.set_nonblocking(true);
+        if addr == "unix:" {
+            return fail("address must be host:port or unix:PATH");
+        }
+        match unix_path(addr) {
+            Some(path) => match UnixListener::bind(path) {
+                Ok(l) => {
+                    let _ = l.set_nonblocking(true);
+                    self.serve(l, tls, Some(path.to_string()))
+                }
+                Err(e) => (-(e.raw_os_error().unwrap_or(5) as i64), e.to_string().into_bytes()),
+            },
+            None => match TcpListener::bind(addr) {
+                Ok(l) => {
+                    let _ = l.set_nonblocking(true);
+                    self.serve(l, tls, None)
+                }
+                Err(e) => (-(e.raw_os_error().unwrap_or(5) as i64), e.to_string().into_bytes()),
+            },
+        }
+    }
+
+    /// Fil d'un serveur : accepte les connexions, un fil chacune ; une socket Unix est retirée du
+    /// système de fichiers à la fermeture du serveur.
+    fn serve<L: Accept>(&mut self, listener: L, tls: Option<(Arc<rustls::ServerConfig>, String)>, unix: Option<String>) -> R {
         let Some(wake) = Wake::new() else { return err(5) };
         let l = Arc::new(Listener {
             st: Mutex::new(ListenState::default()),
@@ -403,7 +480,7 @@ impl Net {
         });
         {
             let mut st = l.st.lock().unwrap();
-            st.local = listener.local_addr().map(|a| a.to_string()).unwrap_or_default();
+            st.local = listener.local();
             st.fingerprint = tls.as_ref().map(|(_, fp)| fp.clone());
         }
         let id = self.next_id();
@@ -416,6 +493,9 @@ impl Net {
             let fd = listener.as_raw_fd();
             loop {
                 if l.st.lock().unwrap().closed {
+                    if let Some(path) = &unix {
+                        let _ = std::fs::remove_file(path);
+                    }
                     break;
                 }
                 let (re, _) = wait(fd, libc::POLLIN, &l.wake);
@@ -423,14 +503,14 @@ impl Net {
                     continue;
                 }
                 loop {
-                    match listener.accept() {
+                    match listener.accept_conn() {
                         Ok((tcp, peer)) => {
                             let Some(sock) = Sock::new() else { break };
                             let sid = next.fetch_add(1, Ordering::SeqCst) + 1;
                             {
                                 let mut st = sock.st.lock().unwrap();
-                                st.peer = peer.to_string();
-                                st.local = tcp.local_addr().map(|a| a.to_string()).unwrap_or_default();
+                                st.peer = peer;
+                                st.local = listener.local();
                                 st.connecting = true;
                                 st.fingerprint = tls.as_ref().map(|(_, fp)| fp.clone());
                             }
@@ -473,8 +553,14 @@ impl Net {
 
     /// Connexion (asynchrone) à `hôte:port` ; options `tls`, `pin=EMPREINTE`.
     pub fn connect(&mut self, addr: &str, opts: &str) -> R {
+        if let Some(path) = unix_path(addr) {
+            return self.connect_unix(path.to_string());
+        }
+        if addr == "unix:" {
+            return fail("address must be host:port or unix:PATH");
+        }
         let Some((host, port)) = split_addr(addr) else {
-            return fail("address must be host:port");
+            return fail("address must be host:port or unix:PATH");
         };
         let Some(sock) = Sock::new() else { return err(5) };
         sock.st.lock().unwrap().connecting = true;
@@ -533,6 +619,30 @@ impl Net {
             match rustls::ClientConnection::new(Arc::new(config), name) {
                 Ok(c) => run(sock, tcp, Some(rustls::Connection::Client(c)), Some(seen), n),
                 Err(e) => sock.set_error(e.to_string(), &n),
+            }
+        });
+        (id as i64, Vec::new())
+    }
+
+    /// Connexion (asynchrone) à une socket Unix, en clair.
+    fn connect_unix(&mut self, path: String) -> R {
+        let Some(sock) = Sock::new() else { return err(5) };
+        sock.st.lock().unwrap().connecting = true;
+        let id = self.next_id();
+        self.socks.lock().unwrap().insert(id, sock.clone());
+        let n = self.notifier.tagged(crate::fs::sock_tag(id));
+        std::thread::spawn(move || match UnixStream::connect(&path) {
+            Ok(s) => {
+                {
+                    let mut st = sock.st.lock().unwrap();
+                    st.peer = format!("unix:{path}");
+                    st.local = "unix".to_string();
+                }
+                run(sock, s, None, None, n)
+            }
+            Err(e) => {
+                sock.set_error(e.to_string(), &n);
+                sock.st.lock().unwrap().done = true;
             }
         });
         (id as i64, Vec::new())

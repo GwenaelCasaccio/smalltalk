@@ -39,7 +39,7 @@
 DomainError subclass: WorldError [ ]
 
 Object subclass: VmWorld [
-  | id sem lock lastOutput placement pending suspended reason timeLimit outputLimit resultLimit sourceLimit lispQuota sealed truncated options source raw bootSources heapSize priority maxVms |
+  | id sem lock lastOutput placement pending suspended reason timeLimit outputLimit resultLimit sourceLimit lispQuota sealed truncated options source raw bootSources heapSize priority maxVms fileServer |
   "dans un enfant : le lien vers le parent, la marque de mémoire Lisp et le quota"
   ParentLink := nil.
   LispMark := 0.
@@ -175,11 +175,31 @@ Object subclass: VmWorld [
     LowSpaceWatcher resetAfterCopy.
     VatConnection resetAfterCopy.
     ParentLink := VmChannel id: 0.
+    self serveRequests
+  ]
+  VmWorld class >> serveRequests [
+    | req |
     [true] whileTrue: [
       req := [Wire decode: ParentLink receive] on: Error do: [:e | nil].
       ((req isKindOf: Array) and: [req notEmpty and: [req first = #eval]])
         ifTrue: [self serveEval: req]
-        ifFalse: [self reply: (self handle: req)]]
+        ifFalse: [
+          (req = #(#confine) and: [(Primitive currentPort isKindOf: RemotePort) not]) ifTrue: [self confine].
+          self reply: (self handle: req)]]
+  ]
+  "confiné (pour toujours) : un RemotePort vers le parent, imposé à un processus neuf qui reprend le
+   service ; tout ce qui tourne ensuite dans l'enfant (évaluations, chargements, leurs processus, le
+   lecteur du canal) en hérite et ne peut pas le retirer ; celui-ci n'a plus rien à faire"
+  VmWorld class >> confine [
+    | port p |
+    port := RemotePort new.
+    port confine.
+    p := [port connect: RpcVmTransport toParent.
+          self reply: {#ok. true. 'true'. ''}.
+          self serveRequests] newProcess.
+    p imposePrimitivePort: port.
+    p resume.
+    Semaphore new wait
   ]
   VmWorld class >> reply: anArray [
     (LispQuotaInChild > 0 and: [self primLispUsed - LispMark > LispQuotaInChild]) ifTrue: [self primDie: 4].
@@ -203,6 +223,8 @@ Object subclass: VmWorld [
     ((req isKindOf: Array) and: [req notEmpty]) ifFalse: [^{#error. 'demande invalide'. ''}].
     kind := req first.
     kind = #seal ifTrue: [self primSeal. ^{#ok. true. 'true'. ''}].
+    "déjà confiné (une copie d'un conteneur confiné l'est)"
+    kind = #confine ifTrue: [^{#ok. true. 'true'. ''}].
     kind = #quota ifTrue: [LispMark := self primLispUsed. LispQuotaInChild := req at: 2. ^{#ok. true. 'true'. ''}].
     kind = #at ifTrue: [value := Smalltalk at: (req at: 2) asSymbol ifAbsent: [nil].
       ^{#ok. value. ([value printString] on: Error do: [:e | 'an object']). ''}].
@@ -250,7 +272,9 @@ Object subclass: VmWorld [
   "copie d'un monde : même genre (démarré depuis des sources ou copie du système)"
   inheritKindFrom: aVmWorld [
     raw := aVmWorld isRaw. bootSources := aVmWorld bootSourcesOrNil. heapSize := aVmWorld heapSizeOrNil.
-    source := aVmWorld
+    source := aVmWorld.
+    "copie d'un conteneur confiné : confinée aussi, ses fichiers servis ici sous la même politique"
+    aVmWorld isConfined ifTrue: [self serveFiles: aVmWorld fileServer policy]
   ]
   id [ ^id ]
   "#pool (groupe de fils du processus, temps réel) ou #det (file déterministe de l'arbre, servie
@@ -302,7 +326,9 @@ Object subclass: VmWorld [
     | c |
     VmWorld primKill: id.
     c := self channel connectionOrNil.
-    c isNil ifFalse: [c breakAll]
+    c isNil ifFalse: [c breakAll].
+    "un canal RPC sur ce lien apprend la fin (88-rpc.st)"
+    self channel rpcArrived
   ]
   "--- priorité (1 à 9) : part du processeur parmi les conteneurs frères"
   priority [
@@ -361,6 +387,19 @@ Object subclass: VmWorld [
       ifFalse: [sealed ifTrue: [^WorldError signal: 'un conteneur scellé le reste']]
   ]
   isSealed [ ^sealed ]
+  "confiné pour toujours : les appels système de l'enfant (fichiers, environnement, sortie,
+   terminal) sont servis par ce VmWorld sous la politique aPort (un port : FilterPort,
+   RecordingPort, FileAccessPort…), les autres refusés sauf ceux propres à la VM ; l'enfant ne crée
+   pas de conteneur (88-rpcprims.st, RemotePort>>confine)"
+  confineFiles: aPort [
+    raw == true ifTrue: [^WorldError signal: 'un conteneur démarré depuis des sources ne se confine pas'].
+    fileServer isNil ifFalse: [^WorldError signal: 'conteneur déjà confiné'].
+    self serveFiles: aPort.
+    self setting: #(#confine)
+  ]
+  serveFiles: aPort [ fileServer := PrimitiveServer on: (RpcVmTransport toWorld: self) policy: aPort ]
+  isConfined [ ^fileServer notNil ]
+  fileServer [ ^fileServer ]
   "remis à neuf depuis sa source, sans scellé (le seul moyen de desceller : l'état est perdu)"
   resetUnsealed [ sealed := false. ^self reset ]
   "même conteneur, remis à neuf depuis sa source (l'hôte, ou le modèle dont il est copié) ; ses
@@ -384,6 +423,10 @@ Object subclass: VmWorld [
     self restorePriority.
     lispQuota > 0 ifTrue: [self direct: {#quota. lispQuota}].
     sealed ifTrue: [self direct: #(#seal)].
+    fileServer isNil ifFalse: [
+      fileServer close.
+      self serveFiles: fileServer policy.
+      self direct: #(#confine)].
     ^self
   ]
   "demande, le verrou déjà pris"
@@ -623,7 +666,7 @@ Object subclass: CodeSyncReport [
  lien : tryReceive les remet à la connexion des vats (vatMessage:) et ne rend que les autres ; un
  autre lecteur (la pompe des vats) range ceux-ci dans inbox."
 Object subclass: VmChannel [
-  | id sem inbox connection vatQueue vatLock vatOwner |
+  | id sem inbox connection vatQueue vatLock vatOwner rpcQueue rpcWaiter |
   Channels := nil.
   VmChannel class >> id: n [
     Channels isNil ifTrue: [Channels := Dictionary new].
@@ -645,7 +688,7 @@ Object subclass: VmChannel [
   tryReceive [
     | r |
     r := Smalltalk withoutInterrupts: [inbox isEmpty ifTrue: [nil] ifFalse: [inbox removeFirst]].
-    r isNil ifTrue: [[(r := self receiveOne) == #vat] whileTrue: [self vatArrived]].
+    r isNil ifTrue: [[(r := self receiveOne) == #vat or: [r == #rpc]] whileTrue: [r == #vat ifTrue: [self vatArrived] ifFalse: [self rpcArrived]]].
     "les messages des vats arrivés avant la réponse sont remis avant qu'elle soit rendue (ordre E :
      la réponse d'une évaluation ne devance pas ce que le conteneur a envoyé avant elle)"
     r isNil ifFalse: [self runVatQueue].
@@ -659,14 +702,18 @@ Object subclass: VmChannel [
       r := VmWorld primReceive: id.
       (r isString and: [r notEmpty and: [(r at: 1) == $V]])
         ifTrue: [self vatQueue add: r. #vat]
-        ifFalse: [r isString ifTrue: [r] ifFalse: [nil]]]
+        ifFalse: [
+          (r isString and: [r notEmpty and: [(r at: 1) == $R]])
+            ifTrue: [self rpcQueue add: r. #rpc]
+            ifFalse: [r isString ifTrue: [r] ifFalse: [nil]]]]
   ]
   "lit tout ce qui est arrivé : les autres messages gardés (et le lecteur réveillé), puis ceux des
    vats remis dans l'ordre d'arrivée (par la pompe seulement)"
   drain [
     | r m |
     [(r := self receiveOne) notNil] whileTrue: [
-      r == #vat ifFalse: [Smalltalk withoutInterrupts: [inbox add: r]. self wake]].
+      r == #rpc ifTrue: [self rpcArrived].
+      (r == #vat or: [r == #rpc]) ifFalse: [Smalltalk withoutInterrupts: [inbox add: r]. self wake]].
     self runVatQueue
   ]
   "remet les messages des vats en attente, dans l'ordre d'arrivée : un seul processus à la fois les
@@ -684,6 +731,13 @@ Object subclass: VmChannel [
   ]
   "file créée au besoin (canal d'avant un rechargement de ce fichier)"
   vatQueue [ ^vatQueue ifNil: [vatQueue := OrderedCollection new] ]
+  "messages des canaux RPC (premier octet $R, 88-rpc.st : RpcVmTransport), dans l'ordre d'arrivée"
+  rpcQueue [ ^rpcQueue ifNil: [rpcQueue := OrderedCollection new] ]
+  takeRpc [ ^Smalltalk withoutInterrupts: [self rpcQueue isEmpty ifTrue: [nil] ifFalse: [rpcQueue removeFirst]] ]
+  rpcWaiter: anObject [ rpcWaiter := anObject ]
+  rpcArrived [ rpcWaiter isNil ifFalse: [rpcWaiter wake] ]
+  "le conteneur de ce canal est-il fini (toujours faux pour le parent) ?"
+  isGone [ ^id > 0 and: [| b | b := VmWorld primState: id. b < 0 or: [(b bitAnd: 1) = 0]] ]
   "un message des vats attend dans la file (89-vatlink.st réveille la pompe de la connexion)"
   vatArrived [ ]
   "message des vats (89-vatlink.st le remet à sa connexion)"
@@ -731,5 +785,5 @@ Delay class extend [
 
 "unité du noyau : noms libres déclarés (82-units.st, vérifié par tests/sunit/kernelunits.st)"
 "requires: Array Character Delay DelayQueue Dictionary DomainError Error FileError Fs IdentityDictionary
-  Integer Job LowSpaceWatcher Object OrderedCollection Processor Semaphore Smalltalk String Transcript Vat
-  VatConnection WeakRegistry Wire World WriteStream"
+  Integer Job LowSpaceWatcher Object OrderedCollection Primitive PrimitiveServer Processor RemotePort
+  RpcVmTransport Semaphore Smalltalk String Transcript Vat VatConnection WeakRegistry Wire World WriteStream"

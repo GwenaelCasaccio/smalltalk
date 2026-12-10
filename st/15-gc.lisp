@@ -1401,6 +1401,7 @@
   (if cls-vat (set! cls-vat (call f cls-vat)))
   (if st-smirror (set! st-smirror (call f st-smirror)))
   (if cls-capa (set! cls-capa (call f cls-capa)))
+  (if cls-pcell (set! cls-pcell (call f cls-pcell)))
   (if st-capa (set! st-capa (call f st-capa)))
   (set! st-chartab (call f st-chartab))
   (set! st-globals (call f st-globals))
