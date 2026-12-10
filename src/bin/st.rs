@@ -49,8 +49,8 @@ Charge le noyau Smalltalk (st/kernel/*.st) puis les FILE dans l'ordre, et exécu
                  n'est prise qu'à l'usage)
   -i             shell interactif (touches spéciales, couleurs) après le chargement des FILE
   --gui          bureau plein écran (fenêtres, souris) après le chargement des FILE
-  --gui=native   écran natif (IHM native : fenêtre GTK 4 par l'assistant ffi/st-display, ou
-                 ST_DISPLAY) après le chargement des FILE ; démonstration avant le bureau natif
+  --gui=native   le bureau dans une fenêtre native (IHM native : GTK 4 par l'assistant ffi/st-display, ou
+                 ST_DISPLAY) après le chargement des FILE ; réglages dans ~/.st/ui-settings
   --no-kitty     n'active pas le protocole clavier kitty (⌘ non détecté)
   --no-jit       sans JIT (interpréteur seul ; aussi VM_JIT=0) : le JIT compile en code natif les
                  fonctions chaudes du runtime, dans un fil à part ; mêmes résultats
@@ -425,7 +425,7 @@ fn run() -> Result<ExitCode, String> {
         file_texts.push("Eval [ ChatServer runFromEnvironment ]\n".to_string());
     }
     if native_gui {
-        file_texts.push("Eval [ NativeScreenDemo run ]\n".to_string());
+        file_texts.push("Eval [ Desktop openNative ]\n".to_string());
     }
     let late = sources.len() - kernel.len() + file_texts.len();
     // taille maximale de l'ancien tas : quatre fois sa taille de départ, au moins celle-ci

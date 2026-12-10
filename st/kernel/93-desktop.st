@@ -9,6 +9,25 @@ Terminal class extend [
   write: aString [ self primPutString: aString ]
 ]
 
+"L'écran où tourne le bureau : le terminal (TerminalDevice, ce que faisait le bureau avant) ou une
+ fenêtre native (NativeCellDevice, 93-desktopnative.st). Taille en cellules, événements codés comme
+ ceux du terminal (Key, MouseEvent en cellules), envoi d'une image de l'écran de cellules."
+Object subclass: TerminalDevice [
+  | terminal |
+  TerminalDevice class >> new [ ^self basicNew setTerminal: Terminal ]
+  setTerminal: t [ terminal := t ]
+  columns [ ^terminal columns ]
+  rows [ ^terminal rows ]
+  inputReady [ ^terminal primInputReady ]
+  readEvent [ ^terminal primReadEvent ]
+  readEventOrSignal [ ^terminal readEventOrSignal ]
+  wakeUp [ terminal wakeUp ]
+  isNative [ ^false ]
+  enter [ terminal write: Ansi altScreenOn, Ansi mouseOn, Ansi clearScreen ]
+  present: aScreen [ terminal write: aScreen render. terminal flush ]
+  leave [ terminal write: Ansi mouseOff, Ansi showCursor, Ansi altScreenOff. terminal flush ]
+]
+
 View subclass: Window [
   | title content floatBounds focusView capture onKey onClose active desktop menuBlock closeGuard dirtyBlock keymap actions application buffer bufferCanvas needsFull |
   Window class >> on: aView title: aString [ ^self new setContent: aView title: aString ]
@@ -501,7 +520,7 @@ Object subclass: DesktopStats [
 ]
 
 View subclass: Desktop [
-  | screen windows opened tiles mode zoomed overlay quit drag message transcript damage seen deferred uiProcess tipView hoverPending hoverArmed hoverSem hoverProc keys applications foreground stats pendingEvent held lastTarget inputEnded watchdog pasting watchdogSem watchdogSleeping |
+  | screen windows opened tiles mode zoomed overlay quit drag message transcript damage seen deferred uiProcess tipView hoverPending hoverArmed hoverSem hoverProc keys applications foreground stats pendingEvent held lastTarget inputEnded watchdog pasting watchdogSem watchdogSleeping device |
   Current := nil.
   LastStats := nil.
   "durée maximale (µs) d'une suite d'événements traités sans redessiner"
@@ -518,6 +537,8 @@ View subclass: Desktop [
     (WakeCapability isNil and: [Capability system notNil]) ifTrue: [WakeCapability := Capability system attenuateTo: #terminal]
   ]
   Desktop class >> wakeCompositor [
+    "écran natif : le réveil est une file en mémoire, sans autorité"
+    (Current notNil and: [Current device isNative]) ifTrue: [^Current device wakeUp].
     WakeCapability isNil ifTrue: [^Terminal wakeUp].
     WakeCapability grant: [Terminal wakeUp]
   ]
@@ -599,9 +620,17 @@ View subclass: Desktop [
   ]
   "plein écran sur le terminal jusqu'à Ctrl-Q"
   "l'alerte de mémoire basse (LowSpaceWatcher) en notification, le temps que le bureau tourne"
-  Desktop class >> open [
+  Desktop class >> open [ ^self openOn: TerminalDevice new ]
+  "le bureau dans une fenêtre native (IHM native : cellules peintes aux couleurs du thème)"
+  Desktop class >> openNative [
+    | dev |
+    dev := NativeCellDevice open.
+    ^[self openOn: dev] ensure: [dev close]
+  ]
+  Desktop class >> openOn: aDevice [
     | d h |
-    d := self on: Screen forTerminal.
+    d := self on: (Screen width: aDevice columns height: aDevice rows).
+    d device: aDevice.
     h := LowSpaceWatcher when: [:level :pct |
       d notify: (LowSpaceWatcher messageFor: pct level: level) severity: (level >= 2 ifTrue: [#error] ifFalse: [#warning]) ms: 10000].
     ^[d run] ensure: [LowSpaceWatcher remove: h]
@@ -623,8 +652,11 @@ View subclass: Desktop [
     applications := OrderedCollection new.
     stats := DesktopStats new.
     held := OrderedCollection new.
+    device := TerminalDevice new.
     bounds := aScreen bounds
   ]
+  device [ ^device ]
+  device: aDevice [ device := aDevice ]
   stats [ ^stats ]
   "--- raccourcis : couches du dispatcher (vue focalisée, fenêtre active, bureau)"
   keymap [ ^self class keymap ]
@@ -1121,8 +1153,7 @@ Alt-R : tourner la découpe (pavage)   clic droit : menu contextuel'
   "dessine et envoie au terminal"
   refresh [
     self drawDamaged.
-    Terminal write: screen render.
-    Terminal flush
+    device present: screen
   ]
   "redessine tout, ou seulement la fenêtre active si elle seule a pu changer"
   drawDamaged [
@@ -1387,7 +1418,7 @@ Alt-R : tourner la découpe (pavage)   clic droit : menu contextuel'
   "suit la taille du terminal"
   checkResize [
     | w h |
-    w := Terminal columns. h := Terminal rows.
+    w := device columns. h := device rows.
     (w = screen width and: [h = screen height]) ifFalse: [
       screen resizeTo: w height: h.
       damage := #all.
@@ -1415,13 +1446,13 @@ Alt-R : tourner la découpe (pavage)   clic droit : menu contextuel'
     first < 0 ifTrue: [^self endOfInput: first].
     ev := first.
     start := Delay clock.
-    [(self isPlainMove: ev) and: [Terminal primInputReady]] whileTrue: [
-      next := Terminal primReadEvent.
+    [(self isPlainMove: ev) and: [device inputReady]] whileTrue: [
+      next := device readEvent.
       (next >= 0 and: [next ~= Key signal and: [self isPlainMove: next]]) ifFalse: [pendingEvent := next. ^self dispatchOne: ev].
       ev := next].
     [self dispatchOne: ev.
-     (quit or: [(Delay clock - start) >= MaxBatchMicros or: [Terminal primInputReady not]]) ifTrue: [^self].
-     next := Terminal primReadEvent.
+     (quit or: [(Delay clock - start) >= MaxBatchMicros or: [device inputReady not]]) ifTrue: [^self].
+     next := device readEvent.
      next = ev] whileTrue.
     next < 0 ifTrue: [^self endOfInput: next].
     pendingEvent := next
@@ -1552,7 +1583,7 @@ Alt-R : tourner la découpe (pavage)   clic droit : menu contextuel'
        processeur avec eux au lieu de le prendre"
       applications do: [:a | (a isBusy and: [a busyMicros >= UnresponsiveMicros]) ifTrue: [a demote]].
       self noteUnresponsiveChange.
-      held isEmpty ifFalse: [Terminal wakeUp]]
+      held isEmpty ifFalse: [device wakeUp]]
   ]
   isPlainMove: ev [ ^(Key isMouse: ev) and: [(MouseEvent from: ev) isMove] ]
   run [
@@ -1596,7 +1627,7 @@ Alt-R : tourner la découpe (pavage)   clic droit : menu contextuel'
     | key |
     "Ctrl-C est une touche du bureau (copier), pas une interruption"
     key := Smalltalk interruptKey: nil.
-    Terminal write: Ansi altScreenOn, Ansi mouseOn, Ansi clearScreen.
+    device enter.
     [screen invalidate.
      damage := #all.
      [quit] whileFalse: [| ev t |
@@ -1615,13 +1646,12 @@ Alt-R : tourner la découpe (pavage)   clic droit : menu contextuel'
          ifTrue: [quit ifFalse: [(Delay forMilliseconds: 10) wait]]
          ifFalse: [
            pendingEvent isNil
-             ifTrue: [ev := Terminal readEventOrSignal]
+             ifTrue: [ev := device readEventOrSignal]
              ifFalse: [ev := pendingEvent. pendingEvent := nil].
            ev = Key signal ifFalse: [self dispatchPending: ev]]]]]
       ensure: [
         hoverProc isNil ifFalse: [hoverProc terminate. hoverProc := nil].
-        Terminal write: Ansi mouseOff, Ansi showCursor, Ansi altScreenOff.
-        Terminal flush.
+        device leave.
         Smalltalk interruptKey: key]
   ]
 ]
@@ -1631,5 +1661,5 @@ Eval [ Desktop initWakeCapability ]
 "unité du noyau : noms libres déclarés (82-units.st, vérifié par tests/sunit/kernelunits.st)"
 "requires: ActionSet Ansi Application Array Attr BlockClosure Canvas Capability Character Delay Error I18n
   IdentitySet Key KeyChord KeyDispatcher KeyLayer Keymap LineInput LowSpaceWatcher MouseEvent Object OrderedCollection
-  PopupMenu Process Processor Rect Screen Semaphore SharedQueue Smalltalk String Terminal TextView Transcript
+  NativeCellDevice PopupMenu Process Processor Rect Screen Semaphore SharedQueue Smalltalk String Terminal TextView Transcript
   UserInterrupt Utf8 View WriteStream"

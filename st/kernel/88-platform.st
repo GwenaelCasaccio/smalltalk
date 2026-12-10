@@ -13,10 +13,28 @@ Object subclass: Platform [
   runsPrograms [ ^true ]
   "moyen du presse-papiers du système (voir SystemClipboard)"
   clipboardBackend [ ^self subclassResponsibility ]
-  uiPreferencesPath [
+  "répertoire des préférences de l'interface (~/.st), nil sans HOME"
+  preferencesDirectory [
     | home |
     home := Fs getenv: 'HOME'.
-    ^home isNil ifTrue: [nil] ifFalse: [home , '/.st/ui-language']
+    ^home isNil ifTrue: [nil] ifFalse: [home , '/.st']
+  ]
+  uiPreferencesPath [ ^self preferencePath: 'ui-language' ]
+  preferencePath: aName [ | d | d := self preferencesDirectory. ^d isNil ifTrue: [nil] ifFalse: [d , '/' , aName] ]
+  "contenu d'un fichier de préférences (texte), nil s'il n'existe pas ou sans répertoire"
+  readPreference: aName [
+    | p |
+    p := self preferencePath: aName.
+    ^(p notNil and: [Fs exists: p]) ifTrue: [Fs read: p] ifFalse: [nil]
+  ]
+  "écrit un fichier de préférences (le répertoire est créé au besoin) ; faux sans répertoire"
+  writePreference: aName with: aString [
+    | d |
+    d := self preferencesDirectory.
+    d isNil ifTrue: [^false].
+    (Fs exists: d) ifFalse: [Fs mkdir: d].
+    Fs write: d , '/' , aName with: aString.
+    ^true
   ]
   printOn: aStream [ aStream nextPutAll: 'Platform('; print: self name; nextPut: $) ]
 ]
@@ -36,7 +54,7 @@ Platform subclass: WebPlatform [
   isWeb [ ^true ]
   runsPrograms [ ^false ]
   clipboardBackend [ ^#osc52 ]
-  uiPreferencesPath [ ^'/.st/ui-language' ]
+  preferencesDirectory [ ^'/.st' ]
 ]
 
 "unité du noyau : noms libres déclarés (82-units.st, vérifié par tests/sunit/kernelunits.st)"

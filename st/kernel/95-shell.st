@@ -362,7 +362,7 @@ Object subclass: Shell [
     (cmd startsWith: ':load ') ifTrue: [self load: (self trim: (cmd copyFrom: 7 to: cmd size)). ^false].
     cmd = ':keys' ifTrue: [self keyTester. ^false].
     cmd = ':gui' ifTrue: [Desktop open. ^false].
-    cmd = ':gui native' ifTrue: [NativeScreenDemo run. ^false].
+    cmd = ':gui native' ifTrue: [Desktop openNative. ^false].
     cmd = ':history' ifTrue: [
       self editor history doWithIndex: [:h :i | Transcript show: (Ansi gray: i printString, ' '); show: (ShellSyntax highlight: h); nl].
       ^false].
@@ -576,6 +576,6 @@ Object subclass: Shell [
 ]
 
 "unité du noyau : noms libres déclarés (82-units.st, vérifié par tests/sunit/kernelunits.st)"
-"requires: Ansi Character Collection Desktop Error FileEntry FileError Fs Highlighter Job Key NativeScreenDemo Object
+"requires: Ansi Character Collection Desktop Error FileEntry FileError Fs Highlighter Job Key Object
   OrderedCollection Processor SequenceableCollection ShellBlock ShellCompleter ShellSyntax ShellSyntaxError
   Smalltalk String SystemDictionary Terminal Transcript Utf8 WriteStream"

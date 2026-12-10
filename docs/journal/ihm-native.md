@@ -274,3 +274,72 @@ Le premier essai réel a trouvé deux défauts, que le simulateur ne pouvait pas
 - l'assertion de Cairo sur la surface gardée.
 
 Sur la machine de mesure, le compositeur cessait d'envoyer des images aux fenêtres après les premières : un programme GTK 4 minimal en Python ne redessine pas plus, probablement un écran verrouillé ou une fenêtre cachée. Le contenu de l'image est vérifié par checksum ; le rendu à l'écran reste à voir à l'œil.
+
+## Étape 6 : thème Monolithe, le bureau peint en pixels
+
+Le plan prévoyait que chaque widget délègue son dessin à un *look*. La transition retenue est plus simple et garde tout le code d'aujourd'hui : les vues dessinent toujours sur l'écran de cellules (`Screen`, `Canvas`), et c'est **l'écran de cellules qui est peint en pixels**. Le bureau entier et toutes ses applications s'ouvrent donc tout de suite dans la fenêtre native ; `tests/tui.rs` passe à l'identique (69 tests). Le dessin des widgets en pixels (onglets, reliefs, barres de défilement) vient à l'étape 7, par-dessus leurs rectangles de cellules.
+
+`st/kernel/91-theme.st` :
+
+- **`UiSettings`** : variante (`platine`, `nuit`, `gem`), fond du bureau (`gris`, `vert`, `ardoise`), côté du défilement, mode des menus, échelle (1 à 4, valeurs proposées), taille du code (8 à 48 px).
+  - Gardés dans `~/.st/ui-settings`, en texte « clé valeur ». Le plan disait `~/.st/ui.st`, mais ces réglages ne sont pas du Smalltalk et ne sont jamais évalués.
+  - Lus comme un texte non fiable : au plus 64 Ko et 256 lignes ; une ligne inconnue ou une valeur invalide est ignorée. Les modificateurs refusent une valeur invalide (`UiSettingsError`).
+- **`Platform>>readPreference:` / `writePreference:with:`** : les fichiers de préférences de `~/.st` (`/.st` dans la page web). `I18n` passe aussi par eux. Plafond `#serviceMethods` de 761 à 765 : ces deux méthodes, plus `UiSettings load` et `save`.
+- **`MonolitheTheme`** : les jetons de `theme.css` pour les trois variantes et les fonds du bureau.
+  - Métrique et tailles de police en pixels CSS, mises à l'échelle (`px:`, `metric:`, `font:`) : échelle des réglages × échelle de l'écran (annoncée par l'assistant).
+  - Couleurs des attributs de cellule (`cellColors:`) :
+    - palette ANSI lisible sur le papier de la variante ;
+    - fonds des barres et des sélections pris aux gris de NeXT et à l'inversion du GEM ;
+    - une encre trop proche de son papier (blanc vif pensé pour un terminal sombre) devient noire ou blanche ;
+    - en 1 bit, tout est noir ou blanc.
+- **`BoxGlyphs`** : filets (U+2500-U+257F : fins, gras, doubles, coins arrondis tracés droits) et pavés (U+2580-U+2595) dessinés dans la cellule. Ils se raccordent d'une cellule à l'autre quelle que soit la police.
+- **`CellPainter`** : peint un `Screen` dans une `Form`, les cellules changées seulement.
+  - La différence avec l'image précédente est faite par la primitive du rendu (`Screen>>render`). Ses déplacements `ESC[y;xH` donnent les plages changées (`spansIn:`, avec `indexOfSubstring:startingAt:`) : aucune primitive nouvelle.
+  - Une plage se reconnaît à ses cellules (copie d'un bloc du tableau). Une plage déjà vue est reposée de son cache en une copie par rangée de pixels. Le cache pèse au plus 4 images de l'écran (2 Mo au moins), puis repart de rien.
+  - Sinon la plage se fait suite par suite de même attribut : fond, texte par les glyphes de la police, ou cellule par cellule pour les filets, les caractères larges (deux cellules) et ce qui sort du latin.
+  - Curseur : barre de deux pixels à l'échelle ; la cellule qu'il quitte est repeinte.
+
+`st/kernel/93-desktop.st` et `93-desktopnative.st` :
+
+- **`TerminalDevice`** : les appels du bureau au terminal d'avant (taille, entrée, réveil, image), réunis dans un objet. `Desktop` passe par `self device`.
+- **`NativeCellDevice`** : la fenêtre native.
+  - Taille en cellules d'après la taille en pixels.
+  - Les touches passent telles quelles ; la souris est convertie en cellules, et un mouvement qui reste dans la même cellule est ignoré.
+  - Un changement de taille réveille le bureau (`Key signal`) ; la fermeture de la fenêtre finit l'entrée.
+  - Un processus au-dessus du compositeur lit les événements, pour que la saisie n'attende pas une application occupée.
+  - Les glyphes du code sont rastérisés d'avance, sous les calculs (priorité 3).
+- `Desktop openNative` : lancé par `st --gui=native` et `:gui native`. Le réveil du compositeur depuis une application (`wakeCompositor`) passe par la file du périphérique natif, sans autorité.
+
+Captures (assistant simulé, 110 × 34 cellules, code à 13 px) : `design/ihm-native/captures/etape6-platine.png`, `etape6-nuit.png`, `etape6-gem.png`.
+
+Mesures (temps réel, 100 × 32 cellules, code à 12 px, cellule de 7 × 17) :
+
+| Opération | Temps |
+|---|---|
+| premier dessin, glyphes à rastériser | ≈ 0,9 s |
+| écran entier redessiné, rangées connues | ≈ 17 ms |
+| écran entier, rangées nouvelles | ≈ 58 ms |
+| rendu et lecture des plages changées (écran entier) | 0,7 + 5,6 ms |
+| rien de changé | 0,1 ms |
+
+Avant le cache des plages, le redessin de l'écran entier coûtait 144 ms. Le parcours des suites cellule par cellule (≈ 4 µs par cellule) et la construction du texte de chaque suite dominaient. Banc `bench/cells` (un tour = écran entier plus une rangée changée) : 151 millions d'instructions au départ, 47 millions ensuite.
+
+Tests : `tests/sunit/theme.st`, 34 tests.
+
+- Réglages : défauts, aller-retour, lignes invalides ignorées, bornes, fichier.
+- Jetons des variantes, 1 bit, fonds, échelles.
+- Couleurs des attributs, y compris en 1 bit et en 256 couleurs.
+- Peintre :
+  - première image entière, cellules changées seulement ;
+  - texte au pixel près de la police ;
+  - filets raccordés, pavés, caractères larges ;
+  - curseur, couleurs du thème, changement de taille ;
+  - redessin depuis le cache identique, budget du cache.
+- Périphérique : taille, touches, souris en cellules, mouvements groupés, changement de taille, fermeture, réveil, image de l'assistant au même checksum.
+- Le bureau entier lancé dans la fenêtre simulée, puis fermé par Ctrl-Q.
+
+Restes :
+
+- en GEM 1 bit, le texte est encore lissé (gris) : les glyphes en 1 bit viendront avec les widgets natifs ;
+- le cache des glyphes n'est pas gardé d'un lancement à l'autre (0,9 s au premier dessin) ;
+- les réglages ne se changent pas encore depuis le bureau.

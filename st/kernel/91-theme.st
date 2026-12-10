@@ -1,0 +1,456 @@
+"Noyau : thème Monolithe de l'IHM native (maquettes design/ihm-native/, jetons de theme.css) et
+ peintre des cellules. Les vues gardent leur protocole de cellules (Canvas, Screen) : en terminal,
+ l'écran de cellules part en ANSI ; en natif, CellPainter peint les cellules changées en pixels
+ aux couleurs du thème (polices vectorielles, filets dessinés). Réglages de l'interface :
+ UiSettings, gardés dans ~/.st/ui-settings (texte « clé valeur », jamais évalué)."
+
+Error subclass: UiSettingsError [
+  messageText [ ^super messageText ifNil: ['réglage invalide'] ]
+]
+
+"Réglages de l'interface native : variante du thème, fond du bureau, côté des barres de défilement,
+ mode des menus, échelle, taille du code. Lus d'un texte non fiable : une ligne inconnue ou une
+ valeur invalide est ignorée (la valeur par défaut reste)."
+Object subclass: UiSettings [
+  | variant desk scrollSide menus scale codeSize |
+  UiSettings class >> new [ ^self basicNew setDefaults ]
+  UiSettings class >> fromString: aString [ ^self new readFrom: aString ]
+  "réglages du fichier de préférences (défauts s'il n'existe pas)"
+  UiSettings class >> load [ ^self fromString: ((Platform current readPreference: 'ui-settings') ifNil: ['']) ]
+  UiSettings class >> variants [ ^#(#platine #nuit #gem) ]
+  UiSettings class >> desks [ ^#(#gris #vert #ardoise) ]
+  UiSettings class >> scrollSides [ ^#(#right #left) ]
+  UiSettings class >> menuModes [ ^#(#both #bar #vertical) ]
+  "échelles proposées : {texte. valeur}"
+  UiSettings class >> scales [ ^{{'1'. 1}. {'1.25'. 5 / 4}. {'1.5'. 3 / 2}. {'1.75'. 7 / 4}. {'2'. 2}. {'2.5'. 5 / 2}. {'3'. 3}. {'4'. 4}} ]
+  UiSettings class >> keys [ ^#('variant' 'desk' 'scrollSide' 'menus' 'scale' 'codeSize') ]
+  setDefaults [ variant := #platine. desk := #gris. scrollSide := #right. menus := #both. scale := 1. codeSize := 12 ]
+  variant [ ^variant ]
+  desk [ ^desk ]
+  scrollSide [ ^scrollSide ]
+  menus [ ^menus ]
+  scale [ ^scale ]
+  codeSize [ ^codeSize ]
+  variant: aSymbol [ variant := self pick: aSymbol in: self class variants ]
+  desk: aSymbol [ desk := self pick: aSymbol in: self class desks ]
+  scrollSide: aSymbol [ scrollSide := self pick: aSymbol in: self class scrollSides ]
+  menus: aSymbol [ menus := self pick: aSymbol in: self class menuModes ]
+  scale: aNumber [
+    (self class scales anySatisfy: [:e | e last = aNumber]) ifFalse: [^UiSettingsError signal: 'échelle : ' , aNumber printString].
+    scale := aNumber
+  ]
+  codeSize: n [
+    (n isInteger and: [n >= 8 and: [n <= 48]]) ifFalse: [^UiSettingsError signal: 'taille du code : ' , n printString].
+    codeSize := n
+  ]
+  pick: aValue in: choices [
+    ^choices detect: [:c | c = aValue or: [c asString = aValue]] ifNone: [UiSettingsError signal: 'valeur : ' , aValue printString]
+  ]
+  "un réglage par son nom et sa valeur écrite (fichier)"
+  set: key to: text [
+    key = 'variant' ifTrue: [^self variant: text].
+    key = 'desk' ifTrue: [^self desk: text].
+    key = 'scrollSide' ifTrue: [^self scrollSide: text].
+    key = 'menus' ifTrue: [^self menus: text].
+    key = 'scale' ifTrue: [^self scale: ((self class scales detect: [:e | e first = text] ifNone: [{nil. nil}]) last)].
+    key = 'codeSize' ifTrue: [^self codeSize: ((text size between: 1 and: 2) & (text allSatisfy: [:c | c isDigit]) ifTrue: [text asInteger] ifFalse: [nil])].
+    ^UiSettingsError signal: 'réglage inconnu : ' , key
+  ]
+  "lit « clé valeur » par ligne ; # commence un commentaire ; au plus 64 Ko et 256 lignes lus"
+  readFrom: aString [
+    | lines |
+    lines := (aString copyFrom: 1 to: (aString size min: 65536)) splitLines.
+    (lines copyFrom: 1 to: (lines size min: 256)) do: [:line | | w |
+      w := line substrings.
+      (w size = 2 and: [(w first startsWith: '#') not]) ifTrue: [
+        [self set: w first to: w last] on: UiSettingsError do: [:e | e return: nil]]].
+    ^self
+  ]
+  asText [
+    | s |
+    s := WriteStream on: String new.
+    s nextPutAll: 'variant '; nextPutAll: variant; nl.
+    s nextPutAll: 'desk '; nextPutAll: desk; nl.
+    s nextPutAll: 'scrollSide '; nextPutAll: scrollSide; nl.
+    s nextPutAll: 'menus '; nextPutAll: menus; nl.
+    s nextPutAll: 'scale '; nextPutAll: (self class scales detect: [:e | e last = scale]) first; nl.
+    s nextPutAll: 'codeSize '; print: codeSize; nl.
+    ^s contents
+  ]
+  "écrit le fichier de préférences ; faux sans répertoire de préférences"
+  save [ ^Platform current writePreference: 'ui-settings' with: self asText ]
+  copy [ ^self class fromString: self asText ]
+  = other [ ^(other isKindOf: UiSettings) and: [self asText = other asText] ]
+  hash [ ^self asText hash ]
+  printOn: aStream [ aStream nextPutAll: 'UiSettings('; print: variant; space; print: desk; nextPutAll: ' ×'; print: scale; nextPut: $) ]
+]
+
+"Le thème Monolithe pour des réglages et une échelle d'écran : jetons de couleur des trois variantes
+ (Platine, Nuit, GEM 1 bit), métrique et tailles de police en pixels CSS mises à l'échelle, polices
+ par rôle, et couleurs des attributs de cellule (Attr) pour le peintre des cellules."
+Object subclass: MonolitheTheme [
+  | settings deviceScale tokens ansiFg ansiBg cellCache |
+  MonolitheTheme class >> settings: aUiSettings [ ^self settings: aUiSettings deviceScale: 1 ]
+  MonolitheTheme class >> settings: aUiSettings deviceScale: k [ ^self basicNew setSettings: aUiSettings deviceScale: k ]
+  MonolitheTheme class >> default [ ^self settings: UiSettings new ]
+  "jetons de la variante Platine (theme.css :root), en RRGGBB"
+  MonolitheTheme class >> platine [
+    ^#(#ink 0 #shade 16r555555 #mid 16r8C8C8C #face 16rBDBDBD #light 16rD9D9D9 #hi 16rFFFFFF
+      #paper 16rFFFFFF #text 0 #textDim 16r555555 #textOff 16r8C8C8C
+      #focus 16rFFCB00 #focusHi 16rFFE680 #focusLo 16rA88000 #focusText 0 #tabOff 16rCFCFCF #tabOffText 16r555555 #stripe 0
+      #deskA 16r7D8085 #deskB 16r74777C #deskLabel 16rFFFFFF #deskLabelText 0
+      #menu 16rFFFFFF #menuText 0 #menuSel 0 #menuSelText 16rFFFFFF
+      #sel 0 #selText 16rFFFFFF #selOff 16rAAAAAA #selOffText 0 #textSel 16rFFE680
+      #infoBg 16rE9E9E9 #tip 16rFFFFE1 #danger 16rC8102E #ok 16r1D7A3A #link 16r1F3FA8 #trackA 16rA6A6A6 #trackB 16rC4C4C4
+      #synString 16r0B6B2A #synComment 16r707070 #synSymbol 16r7A2AA0 #synNumber 16r9A4600 #synKeyword 16r1F3FA8
+      #synPseudo 16rA8005A #synClass 0 #synSpecial 16rC00000
+      #iconInk 0 #iconPaper 16rFFFFFF #iconFace 16rBDBDBD #iconShade 16r555555 #iconLight 16rD9D9D9 #iconMid 16r8C8C8C
+      #iconHi 16rFFFFFF #iconYellow 16rFFCB00 #iconRed 16rC8102E)
+  ]
+  MonolitheTheme class >> nuit [
+    ^#(#ink 0 #shade 16r161616 #mid 16r5C5C5C #face 16r3C3C3C #light 16r4A4A4A #hi 16r6E6E6E
+      #paper 16r1C1C1C #text 16rECECEC #textDim 16rA8A8A8 #textOff 16r6A6A6A #tabOff 16r4A4A4A #tabOffText 16rB0B0B0
+      #deskA 16r34363A #deskB 16r2F3135 #menu 16r262626 #menuText 16rECECEC #menuSel 16rECECEC #menuSelText 0
+      #sel 16rECECEC #selText 0 #selOff 16r555555 #selOffText 16rECECEC #textSel 16r6B5800
+      #infoBg 16r2C2C2C #tip 16r2A2A1C #danger 16rFF5A5A #ok 16r5CCF7A #link 16r8FB0FF #trackA 16r2A2A2A #trackB 16r333333
+      #synString 16r8FD18F #synComment 16r8A8A8A #synSymbol 16rD39CF0 #synNumber 16rF0B070 #synKeyword 16r8FB0FF
+      #synPseudo 16rFF8AC0 #synClass 16rFFFFFF #synSpecial 16rFF6A6A)
+  ]
+  MonolitheTheme class >> gem [
+    ^#(#ink 0 #shade 0 #mid 0 #face 16rFFFFFF #light 16rFFFFFF #hi 16rFFFFFF #paper 16rFFFFFF #text 0 #textDim 0 #textOff 0
+      #focus 16rFFFFFF #focusHi 16rFFFFFF #focusLo 0 #focusText 0 #tabOff 16rFFFFFF #tabOffText 0 #deskA 16rFFFFFF #deskB 0
+      #menuSel 0 #menuSelText 16rFFFFFF #selOff 16rFFFFFF #selOffText 0 #textSel 0 #infoBg 16rFFFFFF #tip 16rFFFFFF
+      #danger 0 #ok 0 #link 0 #trackA 0 #trackB 16rFFFFFF #synString 0 #synComment 0 #synSymbol 0 #synNumber 0
+      #synKeyword 0 #synPseudo 0 #synClass 0 #synSpecial 0
+      #iconFace 16rFFFFFF #iconShade 0 #iconLight 16rFFFFFF #iconMid 0 #iconYellow 16rFFFFFF #iconRed 0)
+  ]
+  "fonds du bureau au choix (sauf en 1 bit)"
+  MonolitheTheme class >> deskVert [ ^#(#deskA 16r3B8A58 #deskB 16r2E7048) ]
+  MonolitheTheme class >> deskArdoise [ ^#(#deskA 16r545476 #deskB 16r4A4A6A) ]
+  "métrique en pixels CSS (échelle 1)"
+  MonolitheTheme class >> metrics [
+    ^#(#u 4 #menubarH 20 #tabH 22 #infoH 16 #resizeH 9 #scrollW 16 #btnH 24 #fieldH 22 #rowH 17 #tile 64 #drop 3)
+  ]
+  "couleurs ANSI 0-15 en encre, lisibles sur le papier de la variante (Platine, puis Nuit)"
+  MonolitheTheme class >> ansiLight [
+    ^#(0 16rC8102E 16r1D7A3A 16r9A4600 16r1F3FA8 16rA8005A 16r0E6E7E 16rBDBDBD
+       16r8C8C8C 16rE0283C 16r2A9A4A 16rA88000 16r3F5FD0 16rC02080 0 16rFFFFFF)
+  ]
+  MonolitheTheme class >> ansiDark [
+    ^#(0 16rFF5A5A 16r5CCF7A 16rF0B070 16r8FB0FF 16rFF8AC0 16r6ACFDF 16rBDBDBD
+       16r6A6A6A 16rFF7A7A 16r8FE0A0 16rFFCB00 16rAFC8FF 16rFFA8D8 16r9AE8F0 16rFFFFFF)
+  ]
+  setSettings: s deviceScale: k [
+    | v |
+    settings := s. deviceScale := k.
+    tokens := IdentityDictionary new.
+    self put: self class platine.
+    v := s variant.
+    v == #nuit ifTrue: [self put: self class nuit].
+    v == #gem ifTrue: [self put: self class gem].
+    v == #gem ifFalse: [
+      s desk == #vert ifTrue: [self put: self class deskVert].
+      s desk == #ardoise ifTrue: [self put: self class deskArdoise]].
+    ansiFg := (v == #nuit ifTrue: [self class ansiDark] ifFalse: [self class ansiLight]) copy.
+    ansiBg := ansiFg copy.
+    "fonds des barres et des sélections : les gris de NeXT, l'inversion du GEM"
+    ansiBg at: 1 put: (self color: #ink); at: 5 put: (self color: #sel); at: 8 put: (self color: #light).
+    ansiBg at: 16 put: (self color: #hi).
+    cellCache := Dictionary new
+  ]
+  put: pairs [ 1 to: pairs size by: 2 do: [:i | tokens at: (pairs at: i) put: (pairs at: i + 1)] ]
+  settings [ ^settings ]
+  variant [ ^settings variant ]
+  isMono [ ^settings variant == #gem ]
+  deviceScale [ ^deviceScale ]
+  "le même thème pour une autre échelle d'écran"
+  withDeviceScale: k [ ^k = deviceScale ifTrue: [self] ifFalse: [self class settings: settings deviceScale: k] ]
+  tokenNames [ ^tokens keys asSortedCollection asArray ]
+  color: aToken [ ^tokens at: aToken ifAbsent: [UiSettingsError signal: 'jeton inconnu : ' , aToken printString] ]
+  "pixels CSS -> pixels de l'écran (échelle des réglages × échelle de l'écran)"
+  px: n [ ^(n * settings scale * deviceScale) rounded max: 1 ]
+  metric: aToken [ ^self px: (self class metrics at: (self class metrics indexOf: aToken) + 1) ]
+  "taille en pixels CSS d'un rôle de police (jetons --fs-*)"
+  fontSizeOf: role [
+    (role == #code or: [role == #codeBold]) ifTrue: [^settings codeSize].
+    role == #small ifTrue: [^11].
+    ^12
+  ]
+  font: role [ ^Fonts named: (role == #small ifTrue: [#sans] ifFalse: [role]) size: (self px: (self fontSizeOf: role)) ]
+
+  "--- couleurs des cellules : un attribut (Attr) -> {encre. papier. gras?. souligné?}"
+  cellColors: attr [ ^cellCache at: attr ifAbsent: [cellCache size > 4096 ifTrue: [cellCache := Dictionary new]. cellCache at: attr put: (self computeCellColors: attr)] ]
+  computeCellColors: attr [
+    | fg bg st ink paper t |
+    fg := Attr fgOf: attr. bg := Attr bgOf: attr. st := Attr styleOf: attr.
+    ink := fg < 0 ifTrue: [self color: #text] ifFalse: [self ansi: fg in: ansiFg].
+    paper := bg < 0 ifTrue: [self color: #paper] ifFalse: [self ansi: bg in: ansiBg].
+    (st bitAnd: 8) ~= 0 ifTrue: [
+      (fg < 0 and: [bg < 0])
+        ifTrue: [ink := self color: #selOffText. paper := self color: #selOff]
+        ifFalse: [t := ink. ink := paper. paper := t]].
+    ink := self legible: ink on: paper.
+    (st bitAnd: 2) ~= 0 ifTrue: [ink := Color mix: ink with: paper alpha: 110].
+    self isMono ifTrue: [
+      paper := (Color luminance: paper) >= 128 ifTrue: [16rFFFFFF] ifFalse: [0].
+      ink := paper = 0 ifTrue: [16rFFFFFF] ifFalse: [0]].
+    ^{ink. paper. (st bitAnd: 1) ~= 0. (st bitAnd: 4) ~= 0}
+  ]
+  "couleur d'indice 0-255 : 16 de la palette, cube 6 × 6 × 6, gris"
+  ansi: i in: palette [
+    | k levels |
+    i < 16 ifTrue: [^palette at: i + 1].
+    i >= 232 ifTrue: [k := (i - 232) * 10 + 8. ^Color r: k g: k b: k].
+    levels := #(0 95 135 175 215 255).
+    k := i - 16.
+    ^Color r: (levels at: k // 36 + 1) g: (levels at: k // 6 \\ 6 + 1) b: (levels at: k \\ 6 + 1)
+  ]
+  "une encre trop proche du papier (couleurs pensées pour un terminal sombre) devient lisible"
+  legible: ink on: paper [
+    ((Color luminance: ink) - (Color luminance: paper)) abs >= 56 ifTrue: [^ink].
+    ^(Color luminance: paper) >= 128 ifTrue: [0] ifFalse: [16rFFFFFF]
+  ]
+  printOn: aStream [ aStream nextPutAll: 'MonolitheTheme('; print: settings variant; nextPutAll: ' ×'; print: deviceScale; nextPut: $) ]
+]
+
+"Filets et pavés (U+2500-U+259F) dessinés dans la cellule : ils se raccordent d'une cellule à
+ l'autre quelle que soit la police. Un filet : {gauche. droite. haut. bas}, 0 rien, 1 fin, 2 gras,
+ 3 double ; un pavé : {#block. x0. y0. x1. y1} en huitièmes, ou {#shade. alpha}."
+Object subclass: BoxGlyphs [
+  "bras des filets U+2500-U+257F (indice cp - 16r2500 + 1) : {gauche. droite. haut. bas}, 0 sans filet connu"
+  BoxGlyphs class >> arms [
+    ^#(
+      #(1 1 0 0) #(2 2 0 0) #(0 0 1 1) #(0 0 2 2) #(1 1 0 0) #(2 2 0 0) #(0 0 1 1) #(0 0 2 2)
+      #(1 1 0 0) #(2 2 0 0) #(0 0 1 1) #(0 0 2 2) #(0 1 0 1) #(0 2 0 1) #(0 1 0 2) #(0 2 0 2)
+      #(1 0 0 1) #(2 0 0 1) #(1 0 0 2) #(2 0 0 2) #(0 1 1 0) #(0 2 1 0) #(0 1 2 0) #(0 2 2 0)
+      #(1 0 1 0) #(2 0 1 0) #(1 0 2 0) #(2 0 2 0) #(0 1 1 1) 0 0 0
+      0 0 0 #(0 2 2 2) #(1 0 1 1) 0 0 0
+      0 0 0 #(2 0 2 2) #(1 1 0 1) 0 0 0
+      0 0 0 #(2 2 0 2) #(1 1 1 0) 0 0 0
+      0 0 0 #(2 2 2 0) #(1 1 1 1) 0 0 0
+      0 0 0 0 0 0 0 0
+      0 0 0 #(2 2 2 2) #(1 1 0 0) #(2 2 0 0) #(0 0 1 1) #(0 0 2 2)
+      #(3 3 0 0) #(0 0 3 3) 0 0 #(0 3 0 3) 0 0 #(3 0 0 3)
+      0 0 #(0 3 3 0) 0 0 #(3 0 3 0) 0 0
+      #(0 3 3 3) 0 0 #(3 0 3 3) 0 0 #(3 3 0 3) 0
+      0 #(3 3 3 0) 0 0 #(3 3 3 3) #(0 1 0 1) #(1 0 0 1) #(1 0 1 0)
+      #(0 1 1 0) 0 0 0 #(1 0 0 0) #(0 0 1 0) #(0 1 0 0) #(0 0 0 1)
+      #(2 0 0 0) #(0 0 2 0) #(0 2 0 0) #(0 0 0 2) 0 0 0 0)
+  ]
+  "pavé U+2580-U+2595 : {x0. y0. x1. y1} en huitièmes de la cellule, ou {alpha} pour une trame ; nil sinon"
+  BoxGlyphs class >> blockOf: cp [
+    cp = 16r2580 ifTrue: [^#(0 0 8 4)].
+    (cp between: 16r2581 and: 16r2588) ifTrue: [^{0. 16r2588 - cp. 8. 8}].
+    (cp between: 16r2589 and: 16r258F) ifTrue: [^{0. 0. 16r2590 - cp. 8}].
+    cp = 16r2590 ifTrue: [^#(4 0 8 8)].
+    cp = 16r2591 ifTrue: [^#(64)].
+    cp = 16r2592 ifTrue: [^#(128)].
+    cp = 16r2593 ifTrue: [^#(192)].
+    cp = 16r2594 ifTrue: [^#(0 0 8 1)].
+    cp = 16r2595 ifTrue: [^#(7 0 8 8)].
+    ^nil
+  ]
+  BoxGlyphs class >> includes: cp [
+    (cp between: 16r2500 and: 16r257F) ifTrue: [^(self arms at: cp - 16r24FF) ~= 0].
+    ^(cp between: 16r2580 and: 16r2595)
+  ]
+  "dessine le caractère cp dans la cellule (canevas réduit à la cellule, w × h, déjà au papier)"
+  BoxGlyphs class >> draw: cp on: c width: w height: h ink: ink paper: paper [
+    | e t cx cy |
+    cp >= 16r2580 ifTrue: [
+      e := self blockOf: cp.
+      e size = 1 ifTrue: [^c fill: c bounds color: (Color mix: paper with: ink alpha: e first)].
+      ^c fill: (Rect left: (e at: 1) * w // 8 top: (e at: 2) * h // 8 right: (e at: 3) * w // 8 bottom: (e at: 4) * h // 8) color: ink].
+    e := self arms at: cp - 16r24FF.
+    t := h // 18 max: 1.
+    cx := w - t // 2. cy := h - t // 2.
+    self arm: (e at: 1) on: c from: 0 to: cx + t horizontal: true at: cy t: t ink: ink.
+    self arm: (e at: 2) on: c from: cx to: w horizontal: true at: cy t: t ink: ink.
+    self arm: (e at: 3) on: c from: 0 to: cy + t horizontal: false at: cx t: t ink: ink.
+    self arm: (e at: 4) on: c from: cy to: h horizontal: false at: cx t: t ink: ink
+  ]
+  "un bras du centre au bord : fin (t), gras (2 t), double (deux traits t de part et d'autre)"
+  BoxGlyphs class >> arm: kind on: c from: a to: b horizontal: isH at: p t: t ink: ink [
+    | strokes |
+    kind = 0 ifTrue: [^self].
+    strokes := kind = 1
+      ifTrue: [{{p. t}}]
+      ifFalse: [kind = 2 ifTrue: [{{p - (t + 1 // 2). 2 * t}}] ifFalse: [{{p - (2 * t). t}. {p + t. t}}]].
+    strokes do: [:st |
+      c fill: (isH
+        ifTrue: [Rect x: a y: st first width: b - a height: st last]
+        ifFalse: [Rect x: st first y: a width: st last height: b - a]) color: ink]
+  ]
+]
+
+"Peint un écran de cellules (Screen) dans une Form aux couleurs d'un MonolitheTheme. Les cellules
+ changées viennent du rendu de l'écran (Screen>>render : la différence avec l'image précédente est
+ faite par la primitive ; ses déplacements donnent les plages à repeindre). Une plage déjà vue est
+ reposée de son cache (une copie par rangée de pixels) ; sinon elle se découpe en suites de même
+ attribut : fond, puis texte par les glyphes de la police, ou cellule par cellule (filets,
+ caractères larges ou hors du latin). Rend les rectangles changés, en pixels."
+Object subclass: CellPainter [
+  | theme font boldFont cellW cellH form columns rows cursor rowCache rowBytes |
+  CellPainter class >> theme: aTheme [ ^self basicNew setTheme: aTheme ]
+  setTheme: t [
+    theme := t.
+    font := t font: #code. boldFont := t font: #codeBold.
+    cellW := font cellWidth. cellH := font height.
+    columns := 0. rows := 0. cursor := nil.
+    rowCache := Dictionary new. rowBytes := 0
+  ]
+  theme [ ^theme ]
+  form [ ^form ]
+  cellWidth [ ^cellW ]
+  cellHeight [ ^cellH ]
+  columnsFor: pixels [ ^pixels // cellW max: 1 ]
+  rowsFor: pixels [ ^pixels // cellH max: 1 ]
+  "rectangle en pixels des cellules (x, y) sur n colonnes"
+  rectX: x y: y columns: n [ ^Rect x: x * cellW y: y * cellH width: n * cellW height: cellH ]
+
+  "peint ce qui a changé dans aScreen depuis le rendu précédent (tout, la première fois ou après un
+   changement de taille) ; rend les rectangles changés (pixels)"
+  paint: aScreen [
+    | out spans damage |
+    (form isNil or: [aScreen width ~= columns or: [aScreen height ~= rows]]) ifTrue: [
+      columns := aScreen width. rows := aScreen height.
+      form := Form width: columns * cellW height: rows * cellH color: (theme color: #paper).
+      cursor := nil.
+      aScreen invalidate].
+    out := aScreen render.
+    spans := self spansIn: out.
+    cursor isNil ifFalse: [self addSpan: {cursor first. cursor last. cursor first + 1} to: spans].
+    damage := OrderedCollection new.
+    spans keysAndValuesDo: [:y :span | | x0 x1 |
+      x0 := span first. x1 := span last min: columns.
+      x0 < x1 ifTrue: [
+        self paintRow: y from: x0 to: x1 of: aScreen.
+        damage add: (self rectX: x0 y: y columns: x1 - x0)]].
+    cursor := nil.
+    aScreen isCursorShown ifTrue: [
+      (aScreen cursorX between: 0 and: columns - 1) & (aScreen cursorY between: 0 and: rows - 1) ifTrue: [
+        cursor := {aScreen cursorX. aScreen cursorY}.
+        self drawCursorOn: aScreen.
+        damage add: (self rectX: cursor first y: cursor last columns: 1)]].
+    ^self merge: damage
+  ]
+  "plages changées d'après la sortie du rendu : y -> {x0. x1} (x1 exclu). La position suit les
+   déplacements ESC[y;xH ; un texte avance d'au plus autant de cellules qu'il a d'octets (un caractère
+   large en a trois ou quatre) : l'estimation peut déborder, jamais manquer. Les autres séquences
+   (SGR, curseur) ne déplacent rien."
+  spansIn: out [
+    | spans i n esc x y |
+    spans := Dictionary new.
+    esc := String with: (Character value: 27).
+    n := out size. i := 1. x := nil. y := nil.
+    [i <= n] whileTrue: [ | j |
+      j := out indexOfSubstring: esc startingAt: i.
+      j = 0 ifTrue: [j := n + 1].
+      (j > i and: [x notNil]) ifTrue: [self addSpan: {x. y. x + (j - i)} to: spans. x := x + (j - i)].
+      i := j + 1.
+      (i <= n and: [(out at: i) = $[]) ifTrue: [ | k params |
+        k := i + 1.
+        [k <= n and: [((out at: k) value between: 64 and: 126) not]] whileTrue: [k := k + 1].
+        params := out copyFrom: i + 1 to: k - 1.
+        (k <= n and: [(out at: k) = $H]) ifTrue: [ | sep |
+          sep := params indexOf: $;.
+          y := (params copyFrom: 1 to: sep - 1) asInteger - 1.
+          x := (params copyFrom: sep + 1 to: params size) asInteger - 1].
+        i := k + 1]].
+    ^spans
+  ]
+  addSpan: xyEnd to: spans [
+    | y old |
+    y := xyEnd at: 2.
+    (y between: 0 and: rows - 1) ifFalse: [^self].
+    old := spans at: y ifAbsent: [nil].
+    spans at: y put: (old isNil
+      ifTrue: [{xyEnd first max: 0. xyEnd last}]
+      ifFalse: [{old first min: (xyEnd first max: 0). old last max: xyEnd last}])
+  ]
+  "rangée y, colonnes x0 à x1 (exclu). La plage se reconnaît à ses cellules (copie d'un bloc du
+   tableau) : déjà peinte, elle est reposée d'une copie par rangée de pixels (écran redessiné,
+   défilement, fenêtres qui reviennent) ; sinon elle est faite suite par suite"
+  paintRow: y from: x0 to: x1 of: aScreen [
+    | cells w base x e slice f |
+    cells := aScreen cells. w := aScreen width. base := y * w.
+    x := x0. e := x1.
+    "un caractère large se repeint avec sa seconde moitié"
+    [x > 0 and: [((cells at: base + x + 1) bitAnd: 16777215) = 0]] whileTrue: [x := x - 1].
+    [e < w and: [((cells at: base + e + 1) bitAnd: 16777215) = 0]] whileTrue: [e := e + 1].
+    slice := cells copyFrom: base + x + 1 to: base + e.
+    f := rowCache at: slice ifAbsent: [nil].
+    f isNil ifTrue: [
+      f := self rowForm: slice.
+      rowBytes := rowBytes + f bits size.
+      rowBytes > self rowBudget ifTrue: [rowCache := Dictionary new. rowBytes := f bits size].
+      rowCache at: slice put: f].
+    form copy: f rect: f bounds toX: x * cellW y: y * cellH
+  ]
+  "les plages gardées pèsent au plus quatre images de l'écran (2 Mo au moins), puis repartent de rien"
+  rowBudget [ ^form bits size * 4 max: 2097152 ]
+  rowCacheBytes [ ^rowBytes ]
+  "la Form d'une plage de cellules : une suite par attribut"
+  rowForm: slice [
+    | r c i n |
+    r := Form width: slice size * cellW height: cellH.
+    c := PixelCanvas on: r.
+    n := slice size. i := 1.
+    [i <= n] whileTrue: [ | a j |
+      a := (slice at: i) bitShift: -24.
+      j := i + 1.
+      [j <= n and: [((slice at: j) bitShift: -24) = a]] whileTrue: [j := j + 1].
+      self paintRun: (slice copyFrom: i to: j - 1) attr: a on: (c sub: (Rect x: (i - 1) * cellW y: 0 width: (j - i) * cellW height: cellH)).
+      i := j].
+    ^r
+  ]
+  "une suite de cellules de même attribut : fond, texte sans ses blancs de fin (chemin des glyphes
+   de la police, ou cellule par cellule : filets, caractères larges, hors du latin), soulignement"
+  paintRun: run attr: a on: c [
+    | colors ink paper f codes n |
+    colors := theme cellColors: a.
+    ink := colors first. paper := colors at: 2.
+    f := (colors at: 3) ifTrue: [boldFont] ifFalse: [font].
+    c fill: c bounds color: paper.
+    codes := run collect: [:v | v bitAnd: 16777215].
+    n := codes size.
+    [n > 0 and: [(codes at: n) = 32]] whileTrue: [n := n - 1].
+    codes := codes copyFrom: 1 to: n.
+    (codes allSatisfy: [:cp | (cp between: 32 and: 126) or: [cp between: 160 and: 767]])
+      ifTrue: [n > 0 ifTrue: [f drawGlyphs: (String fromCodePoints: codes) on: c atX: 0 y: 0 ink: ink paper: paper]]
+      ifFalse: [codes doWithIndex: [:cp :k | self paintCell: cp at: k - 1 on: c font: f ink: ink paper: paper]].
+    (colors at: 4) ifTrue: [c fill: (Rect x: 0 y: (f ascent + 1 min: cellH - 1) width: c width height: 1) color: ink]
+  ]
+  "une cellule hors du chemin des lignes : filet, caractère large (deux cellules), glyphe seul"
+  paintCell: cp at: i on: c font: f ink: ink paper: paper [
+    | cell wide |
+    (cp = 0 or: [cp < 32]) ifTrue: [^self].
+    (BoxGlyphs includes: cp) ifTrue: [
+      cell := c sub: (Rect x: i * cellW y: 0 width: cellW height: cellH).
+      ^BoxGlyphs draw: cp on: cell width: cellW height: cellH ink: ink paper: paper].
+    wide := cp >= 4352 and: [(Utf8 columnsOf: (String fromCodePoints: {cp})) = 2].
+    cell := c sub: (Rect x: i * cellW y: 0 width: (wide ifTrue: [2] ifFalse: [1]) * cellW height: cellH).
+    f drawGlyphs: (String fromCodePoints: {cp}) on: cell atX: 0 y: 0 ink: ink paper: paper
+  ]
+  "curseur : barre de deux pixels (à l'échelle) à gauche de la cellule, à l'encre de la cellule"
+  drawCursorOn: aScreen [
+    | a colors |
+    a := (aScreen attrAtX: cursor first y: cursor last).
+    colors := theme cellColors: a.
+    form fill: ((self rectX: cursor first y: cursor last columns: 1) withWidth: (theme px: 2)) color: colors first
+  ]
+  "rectangles de même largeur l'un sous l'autre réunis"
+  merge: rects [
+    | out |
+    out := OrderedCollection new.
+    (rects asArray sort: [:p :q | p top < q top or: [p top = q top and: [p left <= q left]]]) do: [:r |
+      (out notEmpty and: [out last left = r left and: [out last width = r width and: [out last bottom = r top]]])
+        ifTrue: [out at: out size put: (out last merge: r)]
+        ifFalse: [out add: r]].
+    ^out
+  ]
+  printOn: aStream [ aStream nextPutAll: 'CellPainter('; print: columns; nextPut: $×; print: rows; space; print: cellW; nextPut: $×; print: cellH; nextPut: $) ]
+]
+
+"unité du noyau : noms libres déclarés (82-units.st, vérifié par tests/sunit/kernelunits.st)"
+"requires: Array Attr Character Color Dictionary Error Fonts Form IdentityDictionary Object OrderedCollection PixelCanvas Platform Rect String Utf8 WriteStream"

@@ -2,7 +2,7 @@
 
 Validé le 2026-12-10 avec les choix proposés : A, GTK 4 ; B, TrueType puis CFF ; C, une arborescence à deux rendus. Le thème est fixé par les maquettes de ce répertoire (`README.md`). Suivi et mesures : [`docs/journal/ihm-native.md`](../../docs/journal/ihm-native.md).
 
-État : étapes 0 (mesures), 1 (`91-pixels.st`), 2 (`91-raster.st`), 3 (`91-fonts.st`), 4 (`91-icons.st`) et 5 (`91-display.st`, `ffi/st-display`) faites.
+État : étapes 0 (mesures), 1 (`91-pixels.st`), 2 (`91-raster.st`), 3 (`91-fonts.st`), 4 (`91-icons.st`), 5 (`91-display.st`, `ffi/st-display`) et 6 (`91-theme.st`, `93-desktopnative.st` : le bureau en cellules peint dans la fenêtre native) faites.
 
 Les mesures ajoutent au plan :
 
@@ -130,6 +130,14 @@ Le rendu étant en Smalltalk, il est **déterministe** : le même sur tous les h
   - en natif, des pixels ;
   - `Constraint fixed: n` se lit en largeurs moyennes de caractère (largeur) ou en lignes (hauteur) de la police du widget, ce qui garde le sens des tailles des applications existantes.
 - Les widgets à grille de texte (éditeur, listes, tables, journaux) gardent leurs coordonnées en lignes et colonnes, converties par les métriques de leur police (le code est en chasse fixe).
+
+Fait (2026-12-11), par une transition plus simple que la délégation widget par widget :
+
+- les vues gardent leur protocole de cellules ; l'écran de cellules est **peint en pixels** par `CellPainter` (`91-theme.st`), aux couleurs du thème, cellules changées seulement (la différence vient du rendu existant) ;
+- le bureau passe par un **périphérique** : `TerminalDevice` (les appels d'avant) ou `NativeCellDevice` (`93-desktopnative.st`) ; `st --gui=native` ouvre le bureau entier, toutes ses applications, dans la fenêtre native ;
+- les réglages sont dans `~/.st/ui-settings` (texte « clé valeur », jamais évalué : pas un `.st`) ;
+- les unités de mise en page restent des cellules (cellule = avance et hauteur de la police du code) ;
+- le dessin des widgets en pixels (le *look* Monolithe : onglets, reliefs, barres de défilement) vient à l'étape 7, par-dessus leurs rectangles de cellules.
 
 ### 7. Widgets natifs
 

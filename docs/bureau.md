@@ -151,6 +151,30 @@ Les outils qui ouvrent ou écrivent un fichier (éditeur de texte, plans, change
 
 À la souris : un clic choisit une entrée (son nom passe dans le champ), un second clic l'ouvre ; la molette fait défiler. Ouvrir un fichier absent, ou enregistrer dans un répertoire absent, est refusé avec un message sur l'avant-dernière ligne ; enregistrer sur un fichier existant demande confirmation (o/n). Pour un répertoire (base objet, nouveau noyau du bootstrap, copie d'une base), Entrée sur un nom vide choisit le dossier affiché.
 
+## Dans une fenêtre native
+
+`st --gui=native` (ou `:gui native` au REPL) ouvre le même bureau dans une fenêtre GTK 4, au thème Monolithe. Les cellules y sont peintes en pixels avec les polices vectorielles embarquées, et les filets sont dessinés. Les touches et la souris marchent comme au terminal.
+
+- Il faut l'assistant d'affichage : `make -C ffi st-display` ; la variable `ST_DISPLAY` donne un autre chemin.
+- Les réglages sont dans `~/.st/ui-settings`, une ligne « clé valeur » par réglage :
+  - `variant` : `platine`, `nuit` ou `gem` (1 bit) ;
+  - `desk` : `gris`, `vert` ou `ardoise` ;
+  - `scrollSide` : `right` ou `left` ;
+  - `menus` : `both`, `bar` ou `vertical` ;
+  - `scale` : `1`, `1.25`, `1.5`, `1.75`, `2`, `2.5`, `3` ou `4` ;
+  - `codeSize` : taille du code en pixels, de 8 à 48.
+- Une ligne invalide est ignorée.
+
+Exemple :
+
+```
+variant nuit
+scale 1.5
+codeSize 14
+```
+
+Les widgets dessinés en pixels (onglets, reliefs, barres de défilement à gauche ou à droite) et le bureau natif viendront ensuite (`design/ihm-native/PLAN.md`).
+
 ## Assistant et langue de l'interface
 
 **Maj-F1** ou **≡ → Tutoriels** ouvre l'Assistant hors ligne : des pages en anglais sur Smalltalk,
