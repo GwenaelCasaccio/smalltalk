@@ -20,7 +20,9 @@ Eval [ | seen keep junk unit max base n ring |
   keep := (1 to: max * (90 - base) + (100 * unit) - 1 // (100 * unit)) collect: [:i | Array new: 50000].
   Smalltalk gc.
   Processor yield.
-  seen printNl.
+  "les niveaux vus (un niveau peut être signalé deux fois : l'occupation est juste au seuil, elle
+   repasse dessous puis dessus selon la taille du noyau)"
+  seen asSet asArray printNl.
   "des déchets de 400 Ko à la suite : au bout du tas, chacun échoue faute de place et son repli
    collecte (Smalltalk gc) ; le GC prend presque tout le temps et ne rend presque rien. Chacun
    survit à sa collecte mineure (dans un anneau d'un tableau ancien) : seul un cycle le rend (un

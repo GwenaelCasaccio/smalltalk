@@ -67,6 +67,9 @@ pub(crate) struct Task {
     group: Arc<Group>,
     /// File déterministe de son arbre (`None` : le groupe de fils du processus).
     det: Option<Arc<Pool>>,
+    /// Tests : la prochaine tranche panique (garde de `slice`).
+    #[cfg(test)]
+    panic_next: AtomicBool,
 }
 
 impl Task {
@@ -621,6 +624,8 @@ pub(crate) fn submit(
             vwait: Mutex::new(None),
             group,
             det: det.clone(),
+            #[cfg(test)]
+            panic_next: AtomicBool::new(false),
         }
     });
     let p = task.pool();
@@ -664,6 +669,40 @@ pub(crate) fn kill(t: &Arc<Task>) {
         let vm = t.vm.lock().unwrap_or_else(|e| e.into_inner()).take();
         drop(vm);
     }
+}
+
+/// Une tranche sous garde : une panique Rust pendant la tranche (un défaut de la VM, jamais du
+/// programme qu'elle exécute) ne tue que cette VM, morte avec le message de la panique, au lieu du
+/// fil qui la faisait tourner (la tâche restait `RUNNING` : jamais rendue à la file ni morte, son
+/// parent l'attendait sans fin) ou de la racine (file déterministe). La VM est jetée : son état
+/// n'est plus sûr.
+fn slice(t: &Task, vm: &mut Vm, budget: u64) -> Result<Result<(Status, u64), crate::error::VmError>, String> {
+    #[cfg(not(test))]
+    let _ = t;
+    std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        #[cfg(test)]
+        if t.panic_next.swap(false, Ordering::SeqCst) {
+            panic!("panique de test");
+        }
+        vm.run_slice_counted(budget)
+    }))
+    .map_err(|e| {
+        let m = e
+            .downcast_ref::<&str>()
+            .map(|m| m.to_string())
+            .or_else(|| e.downcast_ref::<String>().cloned())
+            .unwrap_or_else(|| "?".into());
+        format!("{PANIC_MESSAGE} : {m}")
+    })
+}
+
+/// Raison de la mort d'une VM dont la tranche a paniqué.
+pub(crate) const PANIC_MESSAGE: &str = "panique de la VM";
+
+/// VM jetée hors de tout verrou ; une panique en la détruisant (après une panique de sa tranche)
+/// ne perd pas le fil non plus.
+fn drop_vm(vm: Box<Vm>) {
+    let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(move || drop(vm)));
 }
 
 /// Fil du groupe : prend une VM, lui fait faire une tranche, recommence ; s'en va s'il est en trop.
@@ -732,30 +771,19 @@ fn run(p: &'static Pool, t: &Arc<Task>) {
         // budget, limite et partage comptent comme le temps virtuel : sans les instructions que
         // CLOCK_HIDE retire (contrôles de mise au point, ST_GC_VERIFY)
         let before_t = vm.timed();
-        let r = vm.run_slice_counted(allow.map_or(DEFAULT_SLICE, |a| a.min(DEFAULT_SLICE)));
+        let r = slice(t, &mut vm, allow.map_or(DEFAULT_SLICE, |a| a.min(DEFAULT_SLICE)));
         if consume(&t.link, vm.timed() - before_t) {
             t.link.to_parent.notify(fs::JOBS_VECTOR);
         }
         // ses enfants green comptent pour elle
-        let executed = r.as_ref().map_or(vm.timed() - before_t, |x| x.1);
+        let executed = match &r {
+            Ok(Ok(x)) => x.1,
+            _ => vm.timed() - before_t,
+        };
         charge(&mut p.lock(), t, executed);
-        match r.map(|x| x.0) {
-            Ok(Status::Halted) => After::End(Some(ChildState::Halted)),
-            Err(e) => After::End(Some(ChildState::Failed(super::children::failure_message(&vm, &e)))),
-            Ok(Status::Parked) => {
-                let timeout = vm.park_timeout();
-                match vm.wait_plan(timeout) {
-                    None => After::Requeue,
-                    Some((timeout, vremaining)) => {
-                        let now = Instant::now();
-                        if let Some(r) = vremaining {
-                            *t.vwait.lock().unwrap_or_else(|e| e.into_inner()) = Some((now, r));
-                        }
-                        After::Park(timeout.map(|d| now + d))
-                    }
-                }
-            }
-            Ok(_) => After::Requeue,
+        match r {
+            Err(m) => After::End(Some(ChildState::Failed(m))),
+            Ok(r) => after_slice(t, &mut vm, r),
         }
     };
     if !matches!(after, After::End(_)) && t.link.lock().kill {
@@ -767,7 +795,7 @@ fn run(p: &'static Pool, t: &Arc<Task>) {
                 set_state(&t.link, s);
                 t.link.to_parent.notify(fs::JOBS_VECTOR);
             }
-            drop(vm);
+            drop_vm(vm);
             t.state.store(DEAD, Ordering::SeqCst);
         }
         After::Requeue => {
@@ -777,32 +805,59 @@ fn run(p: &'static Pool, t: &Arc<Task>) {
         }
         After::Park(deadline) => {
             t.put_vm(vm);
-            // jamais le verrou du lien sous celui du groupe (le réveil prend celui du groupe)
-            t.link.lock().parked = true;
-            let mut g = p.lock();
-            if t.state.load(Ordering::SeqCst) == NOTIFIED {
-                // réveillée pendant la tranche : pas d'attente
-                enqueue(p, &mut g, t.clone());
-                drop(g);
-                t.link.lock().parked = false;
-                return;
-            }
-            t.state.store(PARKED, Ordering::SeqCst);
-            let epoch = t.epoch.fetch_add(1, Ordering::SeqCst) + 1;
-            if let Some(at) = deadline {
-                g.seq += 1;
-                let seq = g.seq;
-                let first = g.timers.peek().is_none_or(|Reverse(x)| at < x.at);
-                g.timers.push(Reverse(Timer {
-                    at,
-                    seq,
-                    epoch,
-                    task: t.clone(),
-                }));
-                if first {
-                    p.mon.notify_one();
+            park(p, t, deadline);
+        }
+    }
+}
+
+/// Suite d'une tranche finie sans panique (groupe de fils).
+fn after_slice(t: &Task, vm: &mut Vm, r: Result<(Status, u64), crate::error::VmError>) -> After {
+    match r.map(|x| x.0) {
+        Ok(Status::Halted) => After::End(Some(ChildState::Halted)),
+        Err(e) => After::End(Some(ChildState::Failed(super::children::failure_message(vm, &e)))),
+        Ok(Status::Parked) => {
+            let timeout = vm.park_timeout();
+            match vm.wait_plan(timeout) {
+                None => After::Requeue,
+                Some((timeout, vremaining)) => {
+                    let now = Instant::now();
+                    if let Some(r) = vremaining {
+                        *t.vwait.lock().unwrap_or_else(|e| e.into_inner()) = Some((now, r));
+                    }
+                    After::Park(timeout.map(|d| now + d))
                 }
             }
+        }
+        Ok(_) => After::Requeue,
+    }
+}
+
+/// Tâche garée après sa tranche (VM rendue), jusqu'à une échéance éventuelle.
+fn park(p: &'static Pool, t: &Arc<Task>, deadline: Option<Instant>) {
+    // jamais le verrou du lien sous celui du groupe (le réveil prend celui du groupe)
+    t.link.lock().parked = true;
+    let mut g = p.lock();
+    if t.state.load(Ordering::SeqCst) == NOTIFIED {
+        // réveillée pendant la tranche : pas d'attente
+        enqueue(p, &mut g, t.clone());
+        drop(g);
+        t.link.lock().parked = false;
+        return;
+    }
+    t.state.store(PARKED, Ordering::SeqCst);
+    let epoch = t.epoch.fetch_add(1, Ordering::SeqCst) + 1;
+    if let Some(at) = deadline {
+        g.seq += 1;
+        let seq = g.seq;
+        let first = g.timers.peek().is_none_or(|Reverse(x)| at < x.at);
+        g.timers.push(Reverse(Timer {
+            at,
+            seq,
+            epoch,
+            task: t.clone(),
+        }));
+        if first {
+            p.mon.notify_one();
         }
     }
 }
@@ -949,11 +1004,14 @@ fn run_det(p: &Pool, t: &Arc<Task>, budget: u64) -> (u64, u64, bool) {
         // budget, limite et partage : sans les instructions retirées par CLOCK_HIDE
         let before_t = vm.timed();
         let sent = t.link.lock().outbox.len();
-        let r = vm.run_slice_counted(allow.map_or(budget, |a| a.min(budget)));
+        let r = slice(t, &mut vm, allow.map_or(budget, |a| a.min(budget)));
         if consume(&t.link, vm.timed() - before_t) {
             t.link.to_parent.notify(fs::JOBS_VECTOR);
         }
-        executed = r.as_ref().map_or(vm.timed() - before_t, |x| x.1);
+        executed = match &r {
+            Ok(Ok(x)) => x.1,
+            _ => vm.timed() - before_t,
+        };
         {
             let mut g = p.lock();
             charge(&mut g, t, executed);
@@ -963,11 +1021,12 @@ fn run_det(p: &Pool, t: &Arc<Task>, budget: u64) -> (u64, u64, bool) {
             vm.det_seen = g.total;
         }
         let progressed = t.link.lock().outbox.len() > sent;
-        match r.map(|x| x.0) {
-            Ok(Status::Halted) => After::End(Some(ChildState::Halted)),
-            Err(e) => After::End(Some(ChildState::Failed(super::children::failure_message(&vm, &e)))),
-            Ok(Status::Parked) if !progressed => After::Park(None),
-            Ok(_) => After::Requeue,
+        match r.map(|r| r.map(|x| x.0)) {
+            Err(m) => After::End(Some(ChildState::Failed(m))),
+            Ok(Ok(Status::Halted)) => After::End(Some(ChildState::Halted)),
+            Ok(Err(e)) => After::End(Some(ChildState::Failed(super::children::failure_message(&vm, &e)))),
+            Ok(Ok(Status::Parked)) if !progressed => After::Park(None),
+            Ok(Ok(_)) => After::Requeue,
         }
     };
     if !matches!(after, After::End(_)) && t.link.lock().kill {
@@ -986,7 +1045,7 @@ fn run_det(p: &Pool, t: &Arc<Task>, budget: u64) -> (u64, u64, bool) {
             t.state.store(DEAD, Ordering::SeqCst);
             p.lock().list.retain(|x| !Arc::ptr_eq(x, t));
             // hors du verrou : la VM détruit ses propres enfants
-            drop(vm);
+            drop_vm(vm);
         }
         After::Requeue => {
             t.put_vm(vm);
@@ -1038,5 +1097,62 @@ mod tests {
         let vm = task.vm.lock().unwrap().take().unwrap();
         task.put_vm(vm);
         assert_eq!(parent.notifier.take() & (1 << fs::JOBS_VECTOR), 0);
+    }
+
+    /// État publié de l'enfant `id` quand il n'est plus vivant (attente bornée, groupe de fils).
+    fn ended(parent: &Vm, id: i64) -> ChildState {
+        let link = parent.children[&(id as u64)].link.clone();
+        let until = Instant::now() + Duration::from_secs(20);
+        loop {
+            let s = link.lock().state.clone();
+            if s != ChildState::Alive || Instant::now() > until {
+                return s;
+            }
+            std::thread::sleep(Duration::from_millis(1));
+        }
+    }
+
+    #[test]
+    fn a_panic_in_a_pool_slice_kills_only_that_vm() {
+        // enfant qui boucle (même code, ip copié) ; sa prochaine tranche panique : il meurt avec le
+        // message de la panique, sa tâche est morte (pas RUNNING à jamais), le groupe continue
+        let mut parent = Vm::with_memory(vec![Instr::Jump(0)], 64).unwrap();
+        let id = parent.spawn("pool 0 0");
+        assert!(id > 0);
+        let task = parent.children[&(id as u64)].task.as_ref().unwrap().clone();
+        task.panic_next.store(true, Ordering::SeqCst);
+        match ended(&parent, id) {
+            ChildState::Failed(m) => assert_eq!(m, format!("{PANIC_MESSAGE} : panique de test")),
+            s => panic!("{s:?}"),
+        }
+        let until = Instant::now() + Duration::from_secs(20);
+        while task.state.load(Ordering::SeqCst) != DEAD {
+            assert!(Instant::now() < until, "tâche jamais morte");
+            std::thread::sleep(Duration::from_millis(1));
+        }
+        // un autre enfant tourne et s'arrête normalement
+        let mut halts = Vm::with_memory(vec![Instr::Halt], 64).unwrap();
+        let other = halts.spawn("pool 0 0");
+        assert_eq!(ended(&halts, other), ChildState::Halted);
+    }
+
+    #[test]
+    fn a_panic_in_a_deterministic_slice_kills_only_that_vm() {
+        // file déterministe : la tranche de l'enfant tourne dans le fil de la racine, qui continue
+        let mut parent = Vm::with_memory(vec![Instr::Jump(0)], 64).unwrap();
+        let id = parent.spawn("det 0 0");
+        let sibling = parent.spawn("det 0 0");
+        assert!(id > 0 && sibling > 0);
+        let task = parent.children[&(id as u64)].task.as_ref().unwrap().clone();
+        task.panic_next.store(true, Ordering::SeqCst);
+        for _ in 0..4 {
+            parent.tick(1000).unwrap();
+        }
+        match parent.children[&(id as u64)].link.lock().state.clone() {
+            ChildState::Failed(m) => assert_eq!(m, format!("{PANIC_MESSAGE} : panique de test")),
+            s => panic!("{s:?}"),
+        }
+        assert_eq!(task.state.load(Ordering::SeqCst), DEAD);
+        assert_eq!(parent.children[&(sibling as u64)].link.lock().state, ChildState::Alive);
     }
 }

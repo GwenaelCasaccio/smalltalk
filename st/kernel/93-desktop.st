@@ -536,6 +536,9 @@ View subclass: Desktop [
   Desktop class >> hoverDelay: ms [ HoverDelay := ms ]
   Tools := nil.
   Desktop class >> current [ ^Current ]
+  "le bureau de cette VM : celui d'une application dans sa propre VM (93-remoteapp.st), qui ne
+   tourne pas (Desktop>>run le pose pour le bureau du terminal)"
+  Desktop class >> current: aDesktop [ Current := aDesktop ]
   "priorité du compositeur (au-dessus des applications, userInterruptPriority, et de leurs calculs)"
   Desktop class >> compositorPriority [ ^6 ]
   "bureau des commandes du shell (edit, outline…) : celui du ShellTool qui les exécute (variable
@@ -1246,11 +1249,12 @@ Alt-R : tourner la découpe (pavage)   clic droit : menu contextuel'
             w handleMouse: (m translatedX: w bounds x negated y: w bounds y negated).
             w releaseCapture.
             e := self entries: w menuEntries forApp: app.
-            self deferUI: [self openMenu: e atX: m x y: m y]].
+            "pas de menu vide (fenêtre distante : l'enfant ouvre le sien)"
+            e isEmpty ifFalse: [self deferUI: [self openMenu: e atX: m x y: m y]]].
           ^true].
         w handleMouse: (m translatedX: w bounds x negated y: w bounds y negated).
         w releaseCapture.
-        self openMenu: w menuEntries atX: m x y: m y. ^true].
+        w menuEntries isEmpty ifFalse: [self openMenu: w menuEntries atX: m x y: m y]. ^true].
       (m isLeft and: [w isCloseX: lx y: ly]) ifTrue: [self close: w. ^true].
       (m isLeft and: [w isTitleX: lx y: ly]) ifTrue: [
         drag := Array with: #move with: w with: lx with: ly. ^true].

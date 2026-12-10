@@ -105,12 +105,24 @@ Object subclass: VatExtensions [
 Application subclass: GrantsTool [
   | window list rows |
   GrantsTool class >> appName [ ^'Isolation des applications' ]
-  GrantsTool class >> appDescription [ ^'applications dans un vat ou dans l''hôte ; fichiers accordés par le dialogue' ]
+  GrantsTool class >> appDescription [ ^'applications dans l''hôte, un vat ou leur VM ; fichiers accordés par le dialogue' ]
+  "libellé d'un placement (colonne de la liste)"
+  GrantsTool class >> labelOf: aPlacement [
+    aPlacement == #vat ifTrue: [^'[vat]   '].
+    aPlacement == #vm ifTrue: [^'[VM]    '].
+    ^'[hôte]  '
+  ]
+  "placement suivant (Espace) : hôte, vat léger, VM à part"
+  GrantsTool class >> nextPlacement: aPlacement [
+    aPlacement == #host ifTrue: [^#vat].
+    aPlacement == #vat ifTrue: [^#vm].
+    ^#host
+  ]
   GrantsTool class >> appCategory [ ^'Système' ]
   GrantsTool class >> isSingleInstance [ ^true ]
   GrantsTool class >> defineActions: a [
     super defineActions: a.
-    (a name: #toggle label: 'Placer dans un vat / dans l''hôte' do: [:t | t toggleSelected]) category: 'Autorisations'.
+    (a name: #toggle label: 'Placer dans l''hôte, un vat ou sa VM' do: [:t | t toggleSelected]) category: 'Autorisations'.
     (a name: #revoke label: 'Retirer le chemin accordé' do: [:t | t revokeSelected]) category: 'Autorisations'.
     (a name: #refresh label: 'Actualiser' do: [:t | t refresh]) category: 'Autorisations'
   ]
@@ -129,7 +141,7 @@ Application subclass: GrantsTool [
     r := OrderedCollection new.
     (Application registry asArray sort: [:a :b | a name <= b name]) do: [:desc | | c |
       c := desc appClass.
-      r add: {(c placement == #vat ifTrue: ['[vat]   '] ifFalse: ['[hôte]  ']) , desc name. #placement. c}.
+      r add: {(GrantsTool labelOf: c placement) , desc name. #placement. c}.
       c grantedPaths do: [:p | r add: {'          ↳ ' , p. #path. c. p}]].
     ^r asArray
   ]
@@ -145,9 +157,11 @@ Application subclass: GrantsTool [
     r := list selectedItem.
     (r isNil or: [(r at: 2) ~~ #placement]) ifTrue: [^desktop message: 'Choisir une application'].
     c := r at: 3.
-    c placement: (c placement == #vat ifTrue: [#host] ifFalse: [#vat]).
+    c placement: (GrantsTool nextPlacement: c placement).
     self refresh.
-    desktop message: c appName , ' : ' , (c placement == #vat ifTrue: ['dans un vat (au prochain lancement)'] ifFalse: ['dans l''hôte (au prochain lancement)'])
+    desktop message: c appName , ' : ' , (c placement == #vat
+      ifTrue: ['dans un vat (au prochain lancement)']
+      ifFalse: [c placement == #vm ifTrue: ['dans sa VM (au prochain lancement)'] ifFalse: ['dans l''hôte (au prochain lancement)']])
   ]
   revokeSelected [
     | r |
