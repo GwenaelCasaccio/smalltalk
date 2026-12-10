@@ -63,7 +63,7 @@ Object subclass: DomainLocal [
  modifiable).
 
  Une table de liaisons (BindingTable) est le manifeste d'un domaine : on la remplit (share:,
- define:, at:put:, far:as:, wrap:as:allowing:, hide:), puis elle est liée une fois (linkWith: :
+ define:, at:put:, far:as:, wrap:as:allowing:, wrap:as:views:, hide:), puis elle est liée une fois (linkWith: :
  une Association par nom, dans l'ordre) ; ensuite elle ne change plus. La vue d'un vat léger
  (VatView, 88-vat.st) en est une sorte : elle y ajoute les sélecteurs importés et la frontière du vat.
 
@@ -101,12 +101,11 @@ Object subclass: BindingTable [
   define: aSymbol [ ^self note: #private name: aSymbol value: nil ]
   at: aSymbol put: aValue [ self note: #value name: aSymbol value: (Association key: aValue value: self owner). ^aValue ]
   far: anObject as: aSymbol [ ^self note: #far name: aSymbol value: (Association key: anObject value: self owner) ]
-  "le mandataire d'un bord sur anObject : seuls ces sélecteurs (nil : tous), transitif (membrane) ;
-   rend le bord (à révoquer)"
-  wrap: anObject as: aSymbol allowing: selectors [ ^self wrap: anObject as: aSymbol allowing: selectors transitive: true ]
-  wrap: anObject as: aSymbol allowing: selectors transitive: aBoolean [
-    | e |
-    e := Edge on: anObject allowing: selectors transitive: aBoolean.
+  "le mandataire d'un bord sur anObject : seuls ces sélecteurs pour lui (nil : tout permis), ou
+   ces vues (89-views.st) ; rend le bord (à révoquer)"
+  wrap: anObject as: aSymbol allowing: selectors [ ^self wrap: anObject as: aSymbol edge: (Edge on: anObject allowing: selectors) ]
+  wrap: anObject as: aSymbol views: names [ ^self wrap: anObject as: aSymbol edge: (Edge on: anObject views: names) ]
+  wrap: anObject as: aSymbol edge: e [
     self note: #wrapped name: aSymbol value: (Association key: e value: self owner).
     ^e
   ]

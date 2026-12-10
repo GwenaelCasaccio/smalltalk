@@ -36,7 +36,7 @@ RevokedReference : revoked reference
 MembraneError : en panne
 NotAllowed : not allowed: #depose:
 (#MembraneRef[EvAgence] #MembraneRef true )
-(#MembraneRef[EvCompte] #MembraneRef 'fermée' )
+(#MembraneRef[EvCompte] #MembraneRef[EvAgence] 'fermée' )
 (#vide )
 RevokedReference : revoked reference
 RevokedReference : revoked reference

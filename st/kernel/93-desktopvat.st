@@ -38,15 +38,16 @@ Object subclass: DesktopService [
   ]
 ]
 
-"facette du bureau (plan des domaines, étape 1) : bord non transitif sur le service, deux
- sélecteurs, arguments vérifiés (des chaînes, bornées) ; le vat reçoit son mandataire (proxy)"
+"facette du bureau (plan des domaines, étape 1) : un bord sur le service, deux sélecteurs (ceux
+ de DesktopService), arguments vérifiés (des chaînes, bornées) ; le vat reçoit son mandataire
+ (proxy)"
 Edge subclass: DesktopFacet [
   | service |
   DesktopFacet class >> selectors [ ^#(#message: #show:title:) ]
   DesktopFacet class >> label: aString [
     | s |
     s := DesktopService label: aString.
-    ^(self facet: s allowing: self selectors) setService: s
+    ^(self on: s allowing: self selectors) setService: s
   ]
   setService: s [ service := s. self check: [:sel :args | args collect: [:x | self checkText: x]] ]
   "les arguments viennent d'un vat (copiés à la frontière) : vérifiés, bornés"

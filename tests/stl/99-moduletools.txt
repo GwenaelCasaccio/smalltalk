@@ -7,8 +7,8 @@ true
 ('module mt, privé de mt' 'module mt' 'module mt2' 'module mt (extension)' 'module mt2 (remplace)' nil nil )
 (() (#MtBox ) )
 --- inspecteur : bords
-('self'->a MembraneRef 'bord'->'wrapped, facette, permis : w' 'côté'->#out 'révoquée'->false )
-'wrapped, facette, permis : w, révoqué'
+('self'->a MembraneRef 'bord'->'wrapped, membrane, permis : w' 'côté'->#out 'révoquée'->false )
+'wrapped, membrane, permis : w, révoqué'
 'wrapped, membrane'
 'eventual (Promise)'
 false

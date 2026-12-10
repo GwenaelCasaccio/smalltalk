@@ -33,7 +33,7 @@ Integer extend [ printString [ ^''n'' , self printOn: '''' ] ]
   {a exports. b exports} printNl.
   '--- inspecteur : bords' displayNl.
   i := Inspector new.
-  e := Edge facet: (pub new w: 3; yourself) allowing: #(#w).
+  e := Edge on: (pub new w: 3; yourself) allowing: #(#w).
   ((i fieldsOf: e proxy) collect: [:x | x key -> x value]) asArray printNl.
   e revoke.
   ((i fieldsOf: e proxy) detect: [:x | x key = 'bord']) value printNl.
@@ -42,10 +42,10 @@ Integer extend [ printString [ ^''n'' , self printOn: '''' ] ]
   ((i fieldsOf: 3) anySatisfy: [:x | x key = 'bord']) printNl.
   {Edge describe: 3. Edge describe: (Promise fulfilled: 3)} printNl.
   '--- types : protocoles' displayNl.
-  fac := Edge facet: (OrderedCollection new) allowing: #(#size #add:).
+  fac := Edge on: (OrderedCollection new) allowing: #(#size #add:).
   fac protocol printNl.
   (Edge on: 3) protocol printNl.
-  p := (Edge facet: (pub new w: 3; yourself) allowing: #(#w)) protocol.
+  p := (Edge on: (pub new w: 3; yourself) allowing: #(#w)) protocol.
   p printNl.
   t := TypeEnvironment live.
   {t isAssignable: (TypeParser parse: 'MtBox') to: p. t isAssignable: (TypeParser parse: 'Integer') to: p} printNl.

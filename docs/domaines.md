@@ -175,26 +175,32 @@ sa vue à la place. `u authority` dit ce qu'une unité peut atteindre (genres, s
 
 | Bord | Transitif | Révocable | Mode |
 |---|---|---|---|
-| membrane (`Membrane on:`) | oui | oui | wrapped |
-| facette (`DesktopFacet`) | non | oui | wrapped |
+| bord (`Edge on:`, `Membrane on:`, `DesktopFacet`) | oui | oui | wrapped |
 | référence légère (`LightRef`) | — | — | eventual |
 | référence lointaine (`FarRef`) | — | lien coupé | eventual |
 | Wire | — | — | copy |
 
-Une seule classe construit les bords enveloppés :
+Une seule classe construit les bords enveloppés, et un seul genre : toujours transitif (ce qui
+traverse est enveloppé à son tour, dans les deux sens). Ce qui change d'un bord à l'autre, c'est ce
+qu'il permet, classe par classe :
 
 ```smalltalk
-e := Edge on: obj allowing: #(#read: #names) transitive: true.   "membrane (= Membrane on:allowing:)"
-e := Edge facet: obj allowing: #(#message:).                     "facette : rien n'est enveloppé"
+e := Edge on: obj view: #lecteur.               "les vues déclarées (voir plus bas) : le réglage ordinaire"
+e := Edge on: obj allowing: #(#read: #names).   "ces sélecteurs pour la classe de obj ; le reste : opaque"
+e := Edge on: obj.                              "tout permis"
+e allowing: #(#size) for: OrderedCollection.    "sélecteurs pour une classe sans pragma"
 e check: [:sel :args | args].     "vérifie ou corrige les arguments (côté de celui qui tient le mandataire)"
 p := e proxy.  e revoke.
 Edge kindOf: x                    "#direct, #wrapped ou #eventual, sans envoyer à x autre chose que class"
 ```
 
-Une facette est plus légère qu'une membrane, mais un bloc passé à l'objet le reçoit tel quel :
-pour un objet qui rappelle du code de l'extérieur, prendre une membrane.
+L'ancienne facette (non transitive : arguments et résultats passaient tels quels) et
+`transitive:` n'existent plus : `Edge on: obj allowing: sélecteurs` en tient lieu, en enveloppant
+ce qui sort (une collection rendue est opaque, sauf sélecteurs déclarés pour sa classe) et ce qui
+entre (un bloc passé à l'objet reçoit le mandataire, pas l'objet). Dans une table de liaisons :
+`wrap: obj as: #Nom allowing: sélecteurs` ou `wrap: obj as: #Nom views: #(#lecteur)`.
 
-`Edge describe: x` dit le bord d'une référence en clair (`'wrapped, facette, permis : w'`,
+`Edge describe: x` dit le bord d'une référence en clair (`'wrapped, membrane, permis : w'`,
 `'eventual (Promise)'`, `'direct'`) ; l'inspecteur le montre (ligne « bord ») pour tout ce qui
 n'est pas direct. `e protocol` voit ce qu'un bord laisse passer comme un protocole structurel
 (`{ add: any -> any; size -> any }`, signatures déclarées de la classe de l'objet quand elle en a ;

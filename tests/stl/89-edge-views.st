@@ -90,7 +90,7 @@ Eval [
   (try value: [p depose: 1]) displayNl.
   "objet qui sort : sa propre vue, compilée aussi ; un objet sans vue reste le mandataire générique"
   {p agence basicClass name. p ops basicClass name. p agence == p agence} printNl.
-  "facettes à sélecteurs explicites : générique"
+  "sélecteurs explicites (étape 6) : compilés aussi"
   e := Edge on: EvCompte new views: #(#lecteur).
   e allowing: #(#nom #fermer) for: EvAgence.
   {e proxy basicClass name. e proxy agence basicClass name. e proxy agence fermer} printNl.

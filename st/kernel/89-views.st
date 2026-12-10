@@ -46,19 +46,25 @@ Object subclass: View [
       (e at: 1) keysAndValuesDo: [:s :v | (v includes: aSymbol) ifTrue: [r add: s]].
       (e at: 2) at: aSymbol put: (r asArray sort; yourself)]
   ]
-  "{sélecteurs permis. mandataire compilé} d'un bord à ces vues pour les instances de aClass (un
-   bloc : value…) ; partagé par les bords aux mêmes noms de vues : ne pas modifier"
-  View class >> edgeEntryOf: aClass views: names [
-    | d |
+  "{sélecteurs permis. mandataire compilé} d'un bord à ces vues et ces sélecteurs explicites (ou nil)
+   pour les instances de aClass (un bloc : value…) ; partagé par les bords aux mêmes réglages : ne
+   pas modifier"
+  View class >> edgeEntryOf: aClass views: names extra: selectors [
+    | d key |
     d := (self entryOf: aClass) at: 3.
-    ^d at: names ifAbsent: [| r |
+    "clé : les noms des vues, puis | et les sélecteurs explicites triés (comparée par =)"
+    key := selectors isNil
+      ifTrue: [names]
+      ifFalse: [names , #(#|) , (selectors asArray sort: [:a :b | a <= b])].
+    ^d at: key ifAbsent: [| r |
       r := Set new.
       aClass == BlockClosure
         ifTrue: [r addAll: #(#value #value: #value:value: #value:value:value: #value:value:value:value: #valueWithArguments: #numArgs)]
         ifFalse: [names do: [:v | r addAll: (self selectorsOf: aClass view: v)]].
-      d at: names copy put: (Array with: r with: nil)]
+      selectors isNil ifFalse: [r addAll: selectors].
+      d at: key copy put: (Array with: r with: nil)]
   ]
-  View class >> permittedOf: aClass views: names [ ^(self edgeEntryOf: aClass views: names) at: 1 ]
+  View class >> permittedOf: aClass views: names extra: selectors [ ^(self edgeEntryOf: aClass views: names extra: selectors) at: 1 ]
   "les vues de aBehavior et de ses sous-classes se relisent"
   View class >> flush: aBehavior [
     | gone |

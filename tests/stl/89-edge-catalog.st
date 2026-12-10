@@ -1,10 +1,10 @@
 "Catalogue des perçages des bords (plan des bords et des vues, étape 0) : chaque cas sous trois
- bords — facette (non transitive), membrane restreinte au protocole de l'objet, membrane qui permet
- tout, bord par vues (étape 2 : la vue #cat de l'objet, rien pour les objets sans vue). « perce » : le détenteur du mandataire (ou l'objet, pour les blocs) obtient ce qu'il ne
- devait pas avoir ; « tient » : non ; « refusé (classe) » : le bord l'a refusé par une erreur.
- Les étapes suivantes font passer des « perce » à « tient » : ce fichier en garde la trace. Étape 5 :
- le mandataire ne rend plus ni son objet ni son bord ; la membrane ouverte perce encore par
- instVarAt:, becomeForward: et perform: (c'est le réglage « tout permis »)."
+ bords — sélecteurs explicites (le protocole de la boîte, pour sa classe), tout permis, vues (la vue
+ #cat de la boîte). « perce » : le détenteur du mandataire (ou l'objet, pour les blocs) obtient ce
+ qu'il ne devait pas avoir ; « tient » : non ; « refusé (classe) » : le bord l'a refusé par une
+ erreur. Les étapes font passer des « perce » à « tient » : ce fichier en garde la trace (l'historique
+ des colonnes, dont la facette retirée à l'étape 6, est dans docs/journal/bords.md). Le réglage
+ « tout permis » perce par instVarAt:, becomeForward: et perform: : ces messages vont à l'objet."
 Error subclass: CatError [
   | box |
   box: b [ box := b ]
@@ -38,9 +38,7 @@ Object subclass: CatHolder [
     box := CatBox new.
     edge := k == #vues
       ifTrue: [Edge on: box view: #cat]
-      ifFalse: [k == #facette
-        ifTrue: [Edge facet: box allowing: CatBox protocol]
-        ifFalse: [Edge on: box allowing: (k == #membrane ifTrue: [CatBox protocol] ifFalse: [nil]) transitive: true]].
+      ifFalse: [Edge on: box allowing: (k == #membrane ifTrue: [CatBox protocol] ifFalse: [nil])].
     proxy := edge proxy
   ]
   edge [ ^edge ]
@@ -74,11 +72,11 @@ Eval [
   cases add: 'cible demandée avec un autre bord' -> [:h | (h proxy membraneTargetFor: (Edge on: Object new)) == h box].
   cases add: 'méthode d''Object appliquée au mandataire' -> [:h | ((Object >> #yourself) valueWithReceiver: h proxy) == h box].
   cases add: 'class, printString' -> [:h | (h proxy class == CatBox) or: [h proxy printString ~= 'a MembraneRef']].
-  '--- perçages : facette | membrane (protocole) | membrane (tout permis) | bord par vues' displayNl.
+  '--- perçages : sélecteurs explicites | tout permis | vues' displayNl.
   cases do: [:c |
     line := WriteStream on: String new.
     line nextPutAll: c key; nextPutAll: ' :'.
-    #(#facette #membrane #ouverte #vues) do: [:k | line nextPutAll: ' | '; nextPutAll: (CatHolder run: c value kind: k)].
+    #(#membrane #ouverte #vues) do: [:k | line nextPutAll: ' | '; nextPutAll: (CatHolder run: c value kind: k)].
     line contents displayNl].
   '--- identité et mémoire' displayNl.
   [| box e p a b |
