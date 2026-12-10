@@ -55,7 +55,7 @@ Object subclass: PixelCache [
  méthodes de classe préparent les lignes d'octets BGRA d'une couleur ou d'un motif, en cache."
 Object subclass: Color [
   "le cache du rendu (constante : l'objet ne change pas, son contenu si)"
-  Caches := PixelCache new limit: 64 for: #fonts; limit: 2048 for: #lines; limit: 16 for: #faces; yourself.
+  Caches := PixelCache new limit: 64 for: #fonts; limit: 2048 for: #lines; limit: 1024 for: #icons; limit: 16 for: #faces; yourself.
   "pixels d'une ligne préparée"
   RowPixels := 2048.
   "partagée par tous les domaines : des données pures, calculées de leur clé"

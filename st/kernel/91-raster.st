@@ -183,6 +183,27 @@ Object subclass: Coverage [
               ifFalse: [l to: rr - 1 do: [:px | bits primReplaceFrom: b + (px * 4) + 1 to: b + (px * 4) + 4 with: lut startingAt: a * 4 + 1]]]]]].
     aForm damaged: (Rect x: x y: y width: width height: height)
   ]
+  "pose la couverture en couleur c sur ce qui est déjà dans aForm (couches d'une icône) : encre
+   pleine par copies de ligne, bords mélangés pixel par pixel avec la couleur déjà là"
+  blendOn: aForm atX: x y: y color: c [
+    | row bits stride fw fh |
+    row := Color row: c.
+    bits := aForm bits. stride := aForm width * 4. fw := aForm width. fh := aForm height.
+    self runs doWithIndex: [:r :i | | yy b |
+      yy := y + i - 1.
+      (yy >= 0 and: [yy < fh]) ifTrue: [
+        b := yy * stride.
+        1 to: r size by: 3 do: [:k | | sx n a l rr |
+          sx := x + (r at: k). n := r at: k + 1. a := r at: k + 2.
+          l := sx max: 0. rr := (sx + n) min: fw.
+          l < rr ifTrue: [
+            a = 255
+              ifTrue: [bits primReplaceFrom: b + (l * 4) + 1 to: b + (rr * 4) with: row startingAt: 1]
+              ifFalse: [l to: rr - 1 do: [:px | aForm pixelAtX: px y: yy put: (Color mix: (aForm pixelAtX: px y: yy) with: c alpha: a)]]]]]].
+    aForm damaged: (Rect x: x y: y width: width height: height)
+  ]
+  "seuil à mi-hauteur : 0 ou 255 (rendu 1 bit, sans gris)"
+  thresholded [ ^Coverage width: width height: height alphas: (alphas collect: [:a | a >= 128 ifTrue: [255] ifFalse: [0]]) ]
   "nouvelle Form : fond paper, couverture en ink"
   formInk: ink paper: paper [
     | f |

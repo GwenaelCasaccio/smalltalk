@@ -195,3 +195,31 @@ Tests : `tests/sunit/fonts.st`, 12 tests.
 - Polices tronquées à chaque longueur, en-tête et répertoire forgés, composé récursif ; vraies polices tronquées et table CFF abîmée : jamais d'autre erreur que `FontError`.
 
 Cliquet de l'inventaire : `#serviceMethods` passe de 759 à 760 pour `Fonts class >> resource:`, qui nomme `Fs`.
+
+## Étape 4 : icônes vectorielles
+
+`st/kernel/91-icons.st` :
+
+- **`Icon`** : des couches peintes dans l'ordre. Chaque couche est un contour sur une grille de 16 unités et un rôle de couleur.
+  - Rôles : `#ink #paper #face #shade #light #mid #hi #yellow #red`, les jetons `--icon-*` des maquettes.
+  - Une couche **nette** a ses points arrondis au pixel après mise à l'échelle : rectangles et droites francs à toute taille (16, 24, 40 px sans pixel mélangé). Les courbes (disques, bulles, insecte) restent lissées.
+  - DSL : `rect:`, `frame:` (cadre percé), `circle:`, `ring:`, `line:` (trait épais), `polygon:`, `fill:svg:` et `fill:smoothSvg:`.
+- **`IconPath`** : sous-ensemble du `d` de SVG (`M L H V Q C Z`, absolus et relatifs, couples implicites après `M`, nombres collés). Lecture bornée : 4 096 caractères, 12 chiffres par nombre ; une erreur est une `IconError`.
+  - Les nombres sont lus à la main : `asNumber` ne lit pas `10.5` comme attendu.
+- **`IconPalette`** : `color` (Platine, Nuit), `mono` (GEM 1 bit : couvertures au seuil de 128, ni gris ni lissage) et `inverted` (icône choisie sur le bureau).
+- **`Icons`** : le premier jeu, repris des maquettes. Logo, application, Workspace, navigateur, Transcript, Shell, inspecteur, débogueur, base objet, conteneurs, disque, dossier, corbeille, alertes (attention, question, arrêt).
+  - `Icons form: #folder size: 32 palette: … background: …` : en cache par (icône, taille, palette, fond), 1 024 entrées.
+- `Coverage>>blendOn:atX:y:color:` : composition sur ce qui est déjà peint. Encre pleine par copies de ligne, bords mélangés avec la couleur de la couche d'en dessous (pas avec le fond). `thresholded` donne le rendu 1 bit.
+
+Mesures : ≈ 50 ms par icône rendue à froid en temps réel (96 rendus en 4,8 s). Banc `bench/icons` : 56 millions d'instructions par icône à 32 px. Comme pour les glyphes, le cache se remplit une fois ; l'image et le préchauffage viendront à l'étape 6.
+
+Tests : `tests/sunit/icons.st`, 9 tests.
+
+- Toutes les icônes à 16, 24 et 32 px.
+- Icônes en rectangles sans pixel mélangé, à 16, 24 et 40 px.
+- Variante 1 bit en noir et blanc seulement.
+- Caches par taille, palette et fond ; palettes, rôle et nom inconnus.
+- Couches composées sur la couche d'en dessous.
+- SVG : absolu, relatif, couples implicites, courbes ; erreurs et bornes.
+
+La galerie des icônes ira dans l'outil « Galerie des composants » quand il aura un rendu en pixels (étape 7) : en cellules, il ne peut pas les montrer.
