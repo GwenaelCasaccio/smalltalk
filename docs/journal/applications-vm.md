@@ -110,3 +110,55 @@ promesse. Les fichiers passeront par `confineFiles:` (étape 5 des primitives di
 `Application class>>placement:` appelle déjà `#vat` le **vat léger** (préréglage `hostCode`), alors
 que le préréglage `vat` de `DomainSpec` est un vat **dans une VM**. Le nouveau placement prendra un
 nom distinct (`#vm`, ou un `DomainSpec` complet) sans changer le sens de `#vat`.
+
+## Étape 1 : fenêtre distante
+
+`st/kernel/93-remoteapp.st`. Le compositeur ne change pas : une application dans sa VM est, pour le
+bureau de l'hôte, une application comme les autres (`RemoteApplication`, avec son processus) dont
+les fenêtres (`RemoteWindow`) ont un tampon rempli par l'enfant.
+
+- **Hôte.** `RemoteApplication launch: #Classe in: aDesktop` crée la VM (`Domain spawn:` avec le
+  préréglage `container` : pas de `VmWorld` nommé, le cliquet des services ne bouge pas), y crée le
+  serveur (`RemoteAppServer serveParent`), ouvre le canal RPC sur le lien et envoie `start`. Ce que
+  l'enfant envoie est traité dans le processus de l'application (`post:`) : fenêtre ouverte
+  (`RemoteWindow` ajoutée au bureau), rangées, titre, message, fenêtre fermée.
+- **`RemoteWindow`.** Bornes, focus, touches, souris, collage et fermeture partent en notifications,
+  sans attendre la réponse : le compositeur poste l'événement au processus de l'application
+  distante, qui l'envoie et rend la main. Fermer passe par la garde de la fenêtre : l'enfant décide
+  (sa propre garde) et répond `closed`. `renderDirty` / `renderBuffer` ne dessinent rien : le tampon
+  est à la taille de la fenêtre, blanc en attendant les rangées.
+- **Enfant.** `ChildDesktop` : un bureau sans terminal qui ne tourne pas (tout y est synchrone,
+  comme les bureaux des tests), dont les bornes des fenêtres viennent de l'hôte (`relayout` ne fait
+  que donner des bornes de départ) et qui devient `Desktop current` de la VM (`Desktop class >>
+  current:`, nouveau). `RemoteAppServer` applique chaque événement (une touche passe par
+  `ChildDesktop>>handleKey:` : les raccourcis de l'application y sont servis), redessine toutes les
+  fenêtres (comme `renderWindows` après chaque bloc), compare chaque rangée à la dernière envoyée
+  et n'envoie que celles qui ont changé, avec le curseur et le numéro du dernier événement traité.
+  Le message de la barre d'état de l'enfant part à l'hôte.
+- **Accusés et « ne répond pas ».** Chaque événement envoyé est compté ; `rows` ou `ack` portent le
+  numéro du dernier traité. Tant que l'enfant n'a pas tout traité, l'application est occupée
+  (`isBusy`, `busyMicros`) : le bureau garde la saisie suivante pour elle et la marque « ne répond
+  pas » au-delà du délai, comme une application de l'hôte. Les rangées sont appliquées avant que
+  l'accusé ne réveille qui attend (`waitIdle:` : un test lisait la fenêtre entre les deux).
+- **Mort de l'enfant.** `RpcChannel` prévient maintenant son gestionnaire de la fermeture
+  (`rpcChannelClosed:`, facultatif, après la dernière notification) : l'application ferme ses
+  fenêtres. Quand l'hôte arrête l'application (`stopProcess`, fermeture de force, fin du bureau), la
+  VM est arrêtée et la fermeture du canal ne déclenche plus rien (une course fermait les fenêtres
+  deux fois).
+- **Pas d'interruption** d'un événement de l'enfant : un conteneur tourne sans tranches de temps, son
+  lecteur attend la fin de l'événement en cours. « Fermer de force » arrête la VM. À revoir à
+  l'étape 6.
+- Ce que l'étape 1 ne fait pas encore (étape 2) : dialogues et invites de l'enfant (ils s'ouvrent sur
+  son bureau, qu'on ne voit pas), menus et actions de l'application dans les menus de l'hôte, menu
+  contextuel, presse-papiers.
+
+Tests : `tests/sunit/remoteapp.st` (10, bureau de l'hôte qui ne tourne pas, VM enfant réelle) —
+fenêtre ouverte et premier rendu, touches (seules les rangées modifiées reviennent), souris aux
+coordonnées de la fenêtre, collage, redimensionnement (tout revient à la nouvelle taille), fermeture
+par l'hôte et par l'application (la dernière fenêtre termine l'application et arrête la VM), mort
+de l'enfant (`trap 9` : fenêtres fermées, l'hôte continue), deux applications dans deux VM,
+application inconnue ; aussi sous `ST_JIT_THRESHOLD=1`, `STL_COMPILER=smalltalk`, `ST_GC_VERIFY=1`,
+`ST_GC_STEP=200`. `tests/tui.rs` `an_application_in_its_own_vm_on_the_real_desktop` : bureau réel
+(compositeur, processus par application), lancée depuis un Workspace, trois touches qui reviennent
+à l'écran. Dans le harnais, la copie de la VM prend environ 11 s virtuelles (mémoire copiée
+facturée) : les touches du test viennent après.

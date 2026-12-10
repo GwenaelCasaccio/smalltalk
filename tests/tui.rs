@@ -1960,3 +1960,32 @@ fn the_desktop_shell_runs_external_commands() {
     assert!(s.contains("Erreur : false : statut 1"), "{s}");
     assert!(!s.contains("=> 3"), "{s}");
 }
+
+#[test]
+fn an_application_in_its_own_vm_on_the_real_desktop() {
+    // plan des applications en VM séparée, étape 1 : lancée depuis un Workspace, l'application tourne
+    // dans une VM enfant ; le bureau n'en voit qu'une fenêtre distante (tampon rempli par les rangées
+    // de l'enfant) ; les touches passent par le compositeur, le processus de l'application distante
+    // et la VM enfant, sans que le compositeur l'attende
+    let setup = st_eval(
+        "View subclass: SondeVue [ | n | initView [ super initView. n := 0 ] canFocus [ ^true ]
+  handleKey: ev [ n := n + 1. ^true ]
+  drawOn: c [ c fill: c bounds attr: 0. c text: 'touches=' , n printString x: 0 y: 0 attr: 0 ] ]
+Application subclass: SondeVm [ SondeVm class >> appName [ ^'Sonde VM' ]
+  start [ super start. self open: SondeVue new title: 'Sonde VM' ] ]",
+    );
+    let mut now = tool('W');
+    now.extend(typed("RemoteApplication launch: #SondeVm in: Desktop current"));
+    now.push(ctrl('d'));
+    // la copie de la VM prend du temps virtuel (la fenêtre distante paraît vers 50 s) : les touches
+    // après, sinon elles vont au Workspace
+    let mut vm = make_vm(&[setup, Step::Gui], now, 90, 24);
+    vm.feed_keys_at(at(80_000_000), typed("abc"));
+    vm.feed_keys_at(at(100_000_000), [ctrl('q')]);
+    vm.run().unwrap_or_else(|e| panic!("{e}: {}", String::from_utf8_lossy(&vm.text())));
+    let mut t = Term::new(90, 24);
+    t.feed(&vm.text());
+    let s = show(&t.last_alt.unwrap());
+    assert!(s.contains("Sonde VM"), "{s}");
+    assert!(s.contains("touches=3"), "{s}");
+}

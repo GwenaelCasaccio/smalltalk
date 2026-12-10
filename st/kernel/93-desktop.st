@@ -536,6 +536,9 @@ View subclass: Desktop [
   Desktop class >> hoverDelay: ms [ HoverDelay := ms ]
   Tools := nil.
   Desktop class >> current [ ^Current ]
+  "le bureau de cette VM : celui d'une application dans sa propre VM (93-remoteapp.st), qui ne
+   tourne pas (Desktop>>run le pose pour le bureau du terminal)"
+  Desktop class >> current: aDesktop [ Current := aDesktop ]
   "priorité du compositeur (au-dessus des applications, userInterruptPriority, et de leurs calculs)"
   Desktop class >> compositorPriority [ ^6 ]
   "bureau des commandes du shell (edit, outline…) : celui du ShellTool qui les exécute (variable

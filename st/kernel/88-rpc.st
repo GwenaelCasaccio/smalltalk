@@ -16,7 +16,8 @@
    ch close.
 
  Le gestionnaire (handler) reçoit rpcRequest: méthode arguments: args (sa réponse est le résultat)
- et rpcNotification: méthode arguments: args. Chaque requête reçue est traitée dans un processus à
+ et rpcNotification: méthode arguments: args ; s'il y répond, rpcChannelClosed: canal une fois le
+ canal fermé (après la dernière notification). Chaque requête reçue est traitée dans un processus à
  elle : un gestionnaire peut appeler l'autre bout pendant qu'il répond (appels emboîtés dans les
  deux sens, rappels). Les notifications sont traitées dans l'ordre d'arrivée, par un seul
  processus du canal (une sortie envoyée caractère par caractère reste dans l'ordre). Un message invalide (octets illisibles, forme inconnue) ferme le canal ;
@@ -103,7 +104,8 @@ Object subclass: RpcChannel [
       waiting := pending values.
       pending := Dictionary new].
     waiting do: [:p | p die].
-    notes isNil ifFalse: [notes nextPut: nil].
+    "la fin passe par la file des notifications (après la dernière) ; sans elle, tout de suite"
+    notes isNil ifTrue: [[self noteClosed] fork] ifFalse: [notes nextPut: nil].
     "le lecteur reçoit la fin (nil) et s'arrête"
     [transport close] on: Error do: [:e | nil]
   ]
@@ -140,11 +142,15 @@ Object subclass: RpcChannel [
     notes nextPut: msg
   ]
   "les notifications, une à la fois dans l'ordre ; une erreur du gestionnaire n'arrête pas les suivantes"
+  "notifications dans l'ordre ; à la fermeture, après la dernière, rpcChannelClosed: au gestionnaire
+   qui y répond (l'autre bout est mort, ou le canal fermé ici)"
   notifyLoop [
     | m |
     [(m := notes next) isNil] whileFalse: [
-      [handler rpcNotification: (m at: 2) arguments: (m at: 3)] on: Error do: [:e | nil]]
+      [handler rpcNotification: (m at: 2) arguments: (m at: 3)] on: Error do: [:e | nil]].
+    self noteClosed
   ]
+  noteClosed [ (handler respondsTo: #rpcChannelClosed:) ifTrue: [[handler rpcChannelClosed: self] on: Error do: [:e | nil]] ]
   "une requête : la réponse du gestionnaire, ou le texte de son erreur ; une réponse qui ne se code
    pas par Wire devient une erreur"
   serve: msg [
