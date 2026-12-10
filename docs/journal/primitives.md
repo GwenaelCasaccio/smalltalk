@@ -546,3 +546,17 @@ l'assistant pendant le signal, `close-request` dont la valeur est celle du bloc,
 d'arguments vérifié, `Gtk.Entry` (méthode d'interface `Gtk.Editable`, signal `changed`),
 propriétés à la construction (énumération, booléen, objet), erreurs (objet d'un mauvais type,
 type abstrait).
+
+## Étape 9 : guide
+
+`docs/primitives.md` : primitives objets, ports (prêts à l'emploi, doubles, règles), canal RPC et
+transports, primitives distantes et conteneurs confinés, FFI distant (construire l'assistant,
+utilisation, valeurs, signaux, limites, simulateur). `AGENTS.md` : ligne de la table « où trouver
+quoi », guide dans la liste, règle des ports pour une primitive nouvelle de genre 1 à 9, commandes
+de `ffi/`.
+
+Restes du plan, non faits : rappels, tableaux, arguments entrée-sortie et structures dans
+l'assistant ; appels de fonctions C sans introspection ; sessions Lisp et conteneurs servis à
+distance (genres 8 et 9, possibles d'après l'inventaire, pas prévus) ; `dbcodec` à +3,2 % de
+`bench/baseline.txt` (le coût par unité suit la taille du noyau : 62 855 → 63 606 sur la branche),
+base non mise à jour.
