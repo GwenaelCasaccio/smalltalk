@@ -189,7 +189,7 @@ jobs:
         with:
           toolchain: ${{ env.RUST_TOOLCHAIN }}
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
-      - name: dépendances (GLib >= 2.80 : girepository-2.0 ; GTK 4 et un écran virtuel)
+      - name: "dépendances (GLib >= 2.80 : girepository-2.0 ; GTK 4 et un écran virtuel)"
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends libgirepository-2.0-dev gir1.2-glib-2.0 gir1.2-gtk-4.0 clang xvfb xauth
