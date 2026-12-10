@@ -474,3 +474,49 @@ objets, méthodes et propriétés, objets passés puis rendus (même mandataire)
 rappel de l'assistant pendant le signal, déconnexion), réponse d'un signal, erreurs (méthode, type,
 propriété, signal inconnus), `describe`, handles rendus quand les mandataires meurent, rendu
 explicite, assistant parti. Suite entière ; `ffi` et `lispmemory` sous les quatre variantes.
+
+## Étape 7 : l'assistant en C
+
+`ffi/` (hors de cargo) : `st-ffi`, l'assistant ; `wire.c` / `wire.h`, le Wire de base en C (sans
+GLib) ; `fuzz-wire.c`, cible libFuzzer ; `Makefile` ; `test.sh` ; `tests/assistant.st`.
+
+- **Un seul fil.** La boucle de GLib (`g_main_context_iteration`) surveille l'entrée standard ; une
+  trame lue est servie aussitôt. Un signal (émis pendant un appel ou par la boucle) appelle la VM
+  par une requête `signal` et attend sa réponse en servant, pendant ce temps, ce qu'elle demande :
+  appels emboîtés dans les deux sens sans fil ni verrou. La sortie standard ne porte que des trames
+  (messages de GTK et de l'assistant sur l'erreur standard, gardée à part par `Job`).
+- **Appels** par GObject Introspection (`girepository-2.0`, GLib ≥ 2.80) : méthode cherchée dans
+  la classe, ses interfaces puis ses parents ; fonction d'un type (constructeurs) ou d'un espace
+  (cible `'GLib'`) ; arguments d'entrée convertis selon leur type (booléens, entiers bornés,
+  flottants, chaînes, GType, objets vérifiés par `g_type_is_a`, énumérations, pointeur facultatif
+  à nil), arguments de sortie rendus avec le résultat (`{résultat. sortie…}`), propriété des
+  valeurs selon le transfert (chaînes libérées, objets pris en compte, structures rendues).
+  Pas faits : rappels en argument (un signal à la place), tableaux en argument, arguments
+  entrée-sortie, structures (une valeur nil).
+- **Handles.** Un objet reçu est pris (`g_object_ref_sink` s'il est flottant, sinon une référence
+  sauf s'il nous est donné) et compté à chaque envoi ; `release {id. n}` décompte et rend la
+  référence à zéro. Un même objet a toujours le même numéro.
+- **Signaux** : une `GClosure` par connexion, dont le marshal envoie `signal {connexion. émetteur.
+  arguments}` ; la réponse devient la valeur de retour du signal (convertie au type attendu).
+- **Codec** : lecture bornée comme celle de la VM (profondeur 64, 100 000 valeurs, toute taille au
+  plus ce qui reste), grands entiers et fractions seulement sur 64 bits (au-delà : erreur de
+  l'assistant), flottants lus comme la VM (ni hexadécimal, ni `nan(…)`), écrits par l'écriture la
+  plus courte qui se relit à l'identique. `st-ffi --echo` relit chaque trame et la renvoie
+  réencodée : le test le compare à la VM, valeur pour valeur, et sur des octets abîmés (l'assistant
+  refuse exactement ce que la VM refuse).
+- **Fuzz** : `make -C ffi fuzz` (clang, libFuzzer, ASan, UBSan) ; un texte lu se réencode et se
+  relit à l'identique. 6,5 millions d'entrées en 2 minutes, rien trouvé. Les tests passent aussi avec
+  l'assistant compilé sous ASan et UBSan.
+- **CI** : job `ffi` (Ubuntu 24.04 : `libgirepository-2.0-dev`, `gir1.2-glib-2.0`, clang) :
+  `FFI_FUZZ_SECONDS=60 ffi/test.sh`. Localement, sans les paquets de développement de GLib :
+  `make GI_CFLAGS=… GI_LIBS=…` (en-têtes extraits des paquets `libglib2.0-dev`,
+  `libgio-2.0-dev`, `libgirepository-2.0-dev` de la même version que la bibliothèque installée).
+
+Tests (`ffi/tests/assistant.st`, `st --test`, 14) : codec (valeurs aux bornes, `SmallInteger
+maxVal + 1`, entiers 64 bits, UTF-8, flottants dont infinis et NaN, fractions, caractères,
+imbrication ; 300 valeurs au hasard ; 400 textes abîmés comparés à la VM) ; protocole sur Gio et
+GObject, sans écran : objets et propriétés, constructeur d'un type, fonction d'un espace,
+arguments de sortie, identité d'un objet rendu, signaux (émetteur, argument, rappel pendant le
+signal, déconnexion, `notify::enabled`), erreurs (méthode, type d'argument, nombre d'arguments,
+type, propriété, signal, objet d'un mauvais type — l'assistant sert encore ensuite), `describe`,
+références rendues quand les mandataires meurent, assistant tué (`RpcDied`).

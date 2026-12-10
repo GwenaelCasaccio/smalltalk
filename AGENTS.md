@@ -10,6 +10,7 @@ Crate `vm` (edition 2024, `publish = false`) ; dépendances : `memmap2`, `libc`,
 - Binaires : `vm` (démo), `lisp`, `st` (`cargo run --release --bin st -- [-i] [--gui] fichiers.st`, `st --help`). **`st` embarque le runtime et le noyau à la compilation** (`build.rs`) : recompiler après un changement d'un `.st` ou d'un `.lisp` du runtime.
 - Page web : `./wasm/build-web.sh` (`VM_RELAY_URL=wss://…` : relais d'un autre domaine, variable du dépôt pour Pages), `node wasm/relay.mjs` (`--allow-origin` pour une page d'une autre origine, `--verbose` : journal détaillé) ; tests sous Node : voir [journal/wasm.md](docs/journal/wasm.md) et `docs/web.md`.
 - Fuzz (`docs/fuzz.md`) : `./fuzz/run.sh cible [secondes]` (notre fuzzer, formats lus dans la VM : `wire dbcodec dblog parser compiler outline grammar shell`), `cargo test --release --features fuzz --test fuzz` (courtes campagnes, CI) ; `cd fuzz && cargo +nightly fuzz run <cible>` (cargo-fuzz, décodeurs Rust ; entrées de départ : `cargo test --release --test fuzz_seeds -- --ignored`). Un défaut trouvé devient un test de non-régression : `tests/sunit/fuzzregressions.st` ou `tests/fuzz_regressions.rs`.
+- Assistant du FFI distant (C, hors de cargo : `ffi/`, GObject Introspection, GLib ≥ 2.80) : `make -C ffi`, `ffi/test.sh` (`FFI_GTK=1` : aussi GTK 4, avec un écran ; `FFI_FUZZ_SECONDS=n` : fuzz du décodeur, clang), job CI `ffi`. Sa sortie standard ne porte que des trames du canal.
 
 ## Où trouver quoi
 | Sujet | Code | Journal / guide |

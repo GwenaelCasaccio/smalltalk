@@ -1,2 +1,4 @@
 /target
 *.swp
+/ffi/st-ffi
+/ffi/fuzz-wire
