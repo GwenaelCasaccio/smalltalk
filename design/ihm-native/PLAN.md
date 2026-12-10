@@ -2,7 +2,7 @@
 
 Validé le 2026-12-10 avec les choix proposés : A, GTK 4 ; B, TrueType puis CFF ; C, une arborescence à deux rendus. Le thème est fixé par les maquettes de ce répertoire (`README.md`). Suivi et mesures : [`docs/journal/ihm-native.md`](../../docs/journal/ihm-native.md).
 
-État : **étape 0 faite** (mesures, `bench/realtime/pixels.st`).
+État : étapes 0 (mesures) et 1 (`st/kernel/91-pixels.st`) faites.
 
 Les mesures ajoutent au plan :
 

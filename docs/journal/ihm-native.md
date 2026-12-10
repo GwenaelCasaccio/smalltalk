@@ -71,3 +71,32 @@ Objectifs retenus pour la suite :
 - défilement d'une page en moins de 30 ms ;
 - ouverture d'une fenêtre de code en moins de 300 ms avec les caches de l'image ;
 - aucune attente au-delà d'une tranche pour le préchauffage, qui est préemptible.
+
+## Étape 1 : images et canevas en pixels
+
+`st/kernel/91-pixels.st` (catégorie Bureau-Pixels) :
+
+- **`Color`** : entier `16rRRGGBB`, toujours opaque (`r:g:b:`, `hex:`, `mix:with:alpha:`, `luminance:`, `bytes:`). La classe prépare les **lignes d'octets** d'une couleur ou d'un motif répété (`patternRow:`, 2048 pixels + le motif), qui servent à tous les remplissages.
+- **`Form`** : `width × height`, BGRx dans un `ByteArray`.
+  - Remplissages découpés aux bords : `fill:color:`, `fill:pattern:phaseX:phaseY:`, `dither:color:color:` (damier aligné sur l'image), `stripes:color:every:`.
+  - Copies entre images, et dans la même image dans les deux sens : `copy:rect:toX:y:`, `scroll:dx:dy:`. La copie par blocs de la VM se comporte comme `memmove`.
+  - `copyRect:`, `digest` (SHA-256), `asciiWith:` et `histogram` pour les tests ; dommages notés sur demande (`trackDamage`).
+- **`PixelCanvas`** : origine et découpe, protocole voisin de `Canvas` (`sub:`, `fill:color:`, `hline`/`vline`, `frame:`, `bevel:light:dark:`, `dither:`, `stripes:`, `dashX:…`, `draw:atX:y:`, `scroll:`).
+- **`DamageList`** : fusionne les rectangles qui se touchent ; au-delà d'une limite, garde l'enveloppe.
+- **`PixelCache`** : **les** caches du rendu (lignes, puis glyphes et icônes aux étapes suivantes) dans un seul objet, une table bornée par sorte. Un ajout remplace la table par une copie augmentée, sans section critique.
+
+Cliquet de l'inventaire : `#stateClassVariables` passe de 20 à 21 pour ce cache unique (`Color caches`, déclaré partagé : des données pures, calculées de leur clé). Les deux premières versions s'en passaient, mais coûtaient plus cher :
+
+- `Smalltalk withoutInterrupts:` faisait monter `#serviceMethods` ;
+- une variable de classe réaffectée faisait monter `#writtenClassVariables`.
+
+Tests : `tests/sunit/pixels.st`, 24 tests.
+
+- Couleurs, lignes en cache.
+- Découpe sur tous les bords, remplissage plus large qu'une ligne préparée.
+- Phase de la trame et des rayures, y compris sous un sous-canevas coupé.
+- Copies découpées des deux côtés ; défilements chevauchants dans les quatre sens.
+- Dommages : fusion, pont, limite.
+- Sous-canevas, relief, contour, pointillés, empreinte.
+
+Banc `bench/pixels` : 1,38 million d'instructions par tour (bouton, trame, image 16 × 16, défilement de 100 lignes ; ≈ 8 000 instructions par ligne copiée, surtout des envois).
