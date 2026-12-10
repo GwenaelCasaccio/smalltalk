@@ -86,5 +86,5 @@ Eval [
     {'mandataire == objet'. p == box} printNl.
     1 to: 1000 do: [:i | p fresh].
     Smalltalk gc. Smalltalk gc.
-    {'mandataires gardés par la membrane après 1000 objets neufs rendus, collectés'. (e instVarAt: 2) size} printNl] value
+    {'mandataires gardés par la membrane après 1000 objets neufs rendus, collectés'. e proxyCount} printNl] value
 ]

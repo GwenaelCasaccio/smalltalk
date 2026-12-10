@@ -13,4 +13,4 @@ class, printString : | tient | tient | tient | tient
 --- identité et mémoire
 ('même objet rendu deux fois, même mandataire' true )
 ('mandataire == objet' false )
-('mandataires gardés par la membrane après 1000 objets neufs rendus, collectés' 1002 )
+('mandataires gardés par la membrane après 1000 objets neufs rendus, collectés' 2 )

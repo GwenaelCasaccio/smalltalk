@@ -83,14 +83,14 @@ Object subclass: Edge [
     ^#direct
   ]
   setRoot: anObject allowed: aSet transitive: aBoolean [
-    outward := IdentityDictionary new. inward := IdentityDictionary new.
+    outward := EdgeTable new. inward := EdgeTable new.
     revoked := false. allowed := aSet. transitive := aBoolean.
     root := transitive
       ifTrue: [self wrap: anObject side: #out]
       ifFalse: [MembraneRef membrane: self target: anObject side: #out]
   ]
   setRoot: anObject views: names [
-    outward := IdentityDictionary new. inward := IdentityDictionary new.
+    outward := EdgeTable new. inward := EdgeTable new.
     revoked := false. transitive := true.
     views := names asArray. otherwise := #opaque.
     explicit := IdentityDictionary new. perClass := IdentityDictionary new.
@@ -133,7 +133,9 @@ Object subclass: Edge [
   ]
   "le mandataire de l'objet enveloppé"
   proxy [ ^root ]
-  revoke [ revoked := true. outward := IdentityDictionary new. inward := IdentityDictionary new ]
+  revoke [ revoked := true. outward releaseAll. inward releaseAll ]
+  "mandataires vivants que le bord connaît (des deux côtés)"
+  proxyCount [ ^outward size + inward size ]
   isRevoked [ ^revoked ]
   isTransitive [ ^transitive ]
   allowed [ ^allowed ]
@@ -226,6 +228,74 @@ Object subclass: Edge [
 Edge subclass: Membrane [ ]
 
 "mandataire d'un bord (sans superclasse : tout message passe par le bord)"
+"Table d'identité d'un bord (plan des bords et des vues, étape 4) : objet -> son mandataire d'un
+ côté, pour qu'un même objet rendu deux fois donne le même mandataire. Ne retient ni l'objet ni le
+ mandataire : clé = identityHash de l'objet (stable : oid), valeur = WeakRef du mandataire (ou un
+ tableau de WeakRef quand deux objets ont la même clé) ; une entrée vaut tant que le mandataire vit
+ (lui tient l'objet). Un mandataire que plus rien ne tient meurt à la collecte : l'objet en aura un
+ neuf la fois suivante, ce que personne ne peut distinguer (plus personne ne tient l'ancien). Les
+ WeakRef mortes sont rendues (release) par un balayage quand la table a doublé depuis le précédent."
+Object subclass: EdgeTable [
+  | buckets count limit cleared |
+  EdgeTable class >> new [ ^self basicNew init ]
+  init [ buckets := Dictionary new. count := 0. limit := 64. cleared := WeakRef clearedCount ]
+  at: x ifAbsent: aBlock [
+    | b p |
+    b := buckets at: x identityHash ifAbsent: [^aBlock value].
+    (b class == WeakRef)
+      ifTrue: [p := b value. (p notNil and: [p membraneTarget == x]) ifTrue: [^p]]
+      ifFalse: [b do: [:w | p := w value. (p notNil and: [p membraneTarget == x]) ifTrue: [^p]]].
+    ^aBlock value
+  ]
+  at: x put: aProxy [
+    | h b w |
+    h := x identityHash.
+    w := WeakRef on: aProxy.
+    b := buckets at: h ifAbsent: [nil].
+    b isNil
+      ifTrue: [buckets at: h put: w]
+      ifFalse: [
+        "une entrée morte à cette clé est remplacée"
+        (b class == WeakRef)
+          ifTrue: [b value isNil
+            ifTrue: [b release. buckets at: h put: w. count := count - 1]
+            ifFalse: [buckets at: h put: (Array with: b with: w)]]
+          ifFalse: [buckets at: h put: b , (Array with: w)]].
+    count := count + 1.
+    count > limit ifTrue: [
+      "rien n'est mort depuis le dernier balayage (aucune cellule faible vidée, ici ou ailleurs) :
+       la table grandit sans balayer"
+      WeakRef clearedCount = cleared ifTrue: [limit := limit * 2] ifFalse: [self sweep]].
+    ^aProxy
+  ]
+  "les entrées mortes rendues"
+  sweep [
+    | keep |
+    cleared := WeakRef clearedCount.
+    keep := Dictionary new.
+    count := 0.
+    buckets keysAndValuesDo: [:h :b |
+      (b class == WeakRef)
+        ifTrue: [b value isNil
+          ifTrue: [b release]
+          ifFalse: [keep at: h put: b. count := count + 1]]
+        ifFalse: [| live |
+          live := b select: [:w | w value notNil].
+          b do: [:w | w value isNil ifTrue: [w release]].
+          live isEmpty ifFalse: [
+            keep at: h put: (live size = 1 ifTrue: [live first] ifFalse: [live]).
+            count := count + live size]]].
+    buckets := keep.
+    limit := count * 2 max: 64
+  ]
+  "nombre de mandataires vivants (balaie)"
+  size [ self sweep. ^count ]
+  releaseAll [
+    buckets do: [:b | ((b class == WeakRef) ifTrue: [Array with: b] ifFalse: [b]) do: [:w | w release]].
+    self init
+  ]
+]
+
 Object subclass: MembraneRef [
   | membraneOf membraneTarget membraneSide |
   MembraneRef class >> membrane: m target: t side: s [ ^self basicNew setMembrane: m target: t side: s ]
@@ -348,5 +418,6 @@ Object subclass: DirectoryCapability [
 ]
 
 "unité du noyau : noms libres déclarés (82-units.st, vérifié par tests/sunit/kernelunits.st)"
-"requires: Array Association Error EventualRef FarRef Fs IdentityDictionary LightRef NonBooleanReceiver
-  Object OrderedCollection Promise String Transcript TyProtocol UnitLinker View ViewError WriteStream"
+"requires: Array Association Dictionary Error EventualRef FarRef Fs IdentityDictionary LightRef
+  NonBooleanReceiver Object OrderedCollection Promise String Transcript TyProtocol UnitLinker View
+  ViewError WeakRef WriteStream"
