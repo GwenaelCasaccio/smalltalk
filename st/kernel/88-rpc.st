@@ -84,7 +84,15 @@ Object subclass: RpcChannel [
     closed ifTrue: [^RpcDied new signal: 'rpc: channel closed'].
     self send: {2. aMethod asString. anArray asArray}
   ]
-  send: anArray [ transport send: (Wire encode: anArray) ]
+  "codé d'abord (une valeur que Wire ne code pas : WireError), puis envoyé (le transport refuse :
+   le canal se ferme, RpcDied)"
+  send: anArray [
+    | bytes |
+    bytes := Wire encode: anArray.
+    [transport send: bytes] on: Error do: [:e |
+      self close.
+      ^RpcDied new signal: 'rpc: the other end is gone (' , (e messageText ifNil: [e class name]) , ')']
+  ]
   "--- fermeture : les appels en attente lèvent RpcDied"
   close [
     | waiting |
@@ -167,5 +175,67 @@ Object subclass: RpcMemoryTransport [
   ]
 ]
 
+"messages entiers sur un flot d'octets (socket, tubes d'un programme) : trames de Framing
+ (longueur sur 4 octets puis contenu, au plus Framing limit) ; une trame invalide = la fin"
+Object subclass: RpcStreamTransport [
+  | stream |
+  RpcStreamTransport class >> on: aByteStream [ ^self basicNew setStream: aByteStream ]
+  setStream: aByteStream [ stream := aByteStream ]
+  stream [ ^stream ]
+  send: aString [ Framing send: aString on: stream ]
+  receive [ ^[Framing receiveFrom: stream] on: WireError do: [:e | nil] ]
+  close [ stream close ]
+]
+
+"les tubes d'un programme (Job) vus comme un flot d'octets : send: écrit sur son entrée, receive: n
+ rend n octets de sa sortie (moins à la fin), close ferme son entrée"
+Object subclass: JobByteStream [
+  | job buffer |
+  JobByteStream class >> on: aJob [ ^self basicNew setJob: aJob ]
+  setJob: aJob [ job := aJob. buffer := '' ]
+  job [ ^job ]
+  fill [ buffer := buffer , job readAvailable ]
+  receive: n [
+    | r |
+    job waitUntil: [self fill. buffer size >= n or: [job isDone]].
+    self fill.
+    r := buffer copyFrom: 1 to: (n min: buffer size).
+    buffer := buffer copyFrom: r size + 1 to: buffer size.
+    ^r
+  ]
+  send: aString [ job write: aString ]
+  close [ [job closeInput] on: Error do: [:e | nil] ]
+]
+
+"le lien d'une VM enfant (VmChannel id: n, côté parent) ou avec le parent (id: 0, côté enfant) :
+ les messages du canal RPC portent le premier octet $R, rangés à part par le canal (rpcQueue) ;
+ la fin : le conteneur est fini, ou close"
+Object subclass: RpcVmTransport [
+  | channel sem closed |
+  RpcVmTransport class >> on: aVmChannel [ ^self basicNew setChannel: aVmChannel ]
+  "vers la VM enfant d'un VmWorld"
+  RpcVmTransport class >> toWorld: aVmWorld [ ^self on: aVmWorld channel ]
+  "vers le parent (dans une VM enfant)"
+  RpcVmTransport class >> toParent [ ^self on: (VmChannel id: 0) ]
+  setChannel: aVmChannel [ channel := aVmChannel. sem := Semaphore new. closed := false. channel rpcWaiter: self ]
+  send: aString [
+    closed ifTrue: [^RpcDied new signal: 'rpc: transport closed'].
+    [channel send: 'R' , aString] on: Error do: [:e | ^RpcDied new signal: 'rpc: ' , e messageText]
+  ]
+  receive [
+    | m |
+    [closed ifTrue: [^nil].
+     Job addWaiter: self.
+     (m := channel takeRpc) isNil ifTrue: [channel drain. m := channel takeRpc].
+     m isNil and: [channel isGone not]]
+      whileTrue: [sem wait].
+    Job removeWaiter: self.
+    m isNil ifTrue: [^nil].
+    ^m copyFrom: 2 to: m size
+  ]
+  wake [ sem signal ]
+  close [ closed := true. channel rpcWaiter: nil. sem signal ]
+]
+
 "unité du noyau : noms libres déclarés (82-units.st, vérifié par tests/sunit/kernelunits.st)"
-"requires: Array Dictionary Error Object Semaphore SharedQueue Wire WireError"
+"requires: Array Dictionary Error Framing Job Object Semaphore SharedQueue VmChannel Wire WireError"

@@ -15,11 +15,21 @@ Object subclass: Socket [
    connexions)"
   Socket class >> sys: op a: a b: b [ ^Fs primSys: op a: a b: b ]
   Socket class >> connectTo: host port: port [ ^self connectTo: host port: port options: '' ]
-  Socket class >> connectTo: host port: port options: opts [
+  Socket class >> connectTo: host port: port options: opts [ ^self connectAddress: host , ':' , port printString options: opts ]
+  "connexion à une socket Unix (fichier aPath, relatif au répertoire du processus)"
+  Socket class >> connectToUnix: aPath [ ^self connectAddress: 'unix:' , aPath options: '' ]
+  "adresse 'hôte:port' ou 'unix:chemin' (rendu absolu)"
+  Socket class >> connectAddress: anAddress options: opts [
     | st |
-    st := Socket sys: 47 a: host , ':' , port printString b: opts.
+    st := self sys: 47 a: (Socket absoluteAddress: anAddress) b: opts.
     st < 0 ifTrue: [^NetError signal: 'connect: ' , (self errorText: st)].
     ^self basicNew setId: st
+  ]
+  "une socket Unix : chemin rendu absolu par rapport au répertoire du processus"
+  Socket class >> absoluteAddress: anAddress [
+    ^(anAddress startsWith: 'unix:')
+      ifTrue: ['unix:' , (Fs absolute: (anAddress copyFrom: 6 to: anAddress size))]
+      ifFalse: [anAddress]
   ]
   "TLS ; pin : empreinte attendue du certificat du serveur (nil : acceptée et rendue par fingerprint)"
   Socket class >> tlsTo: host port: port pin: aStringOrNil [
@@ -138,12 +148,16 @@ Object subclass: ServerSocket [
   | id sem closed |
   "écoute sur port (0 : choisi par le système, voir port) ; host : '0.0.0.0', '127.0.0.1'…"
   ServerSocket class >> listenOn: port [ ^self listenOn: port host: '0.0.0.0' options: '' ]
-  ServerSocket class >> listenOn: port host: host options: opts [
+  ServerSocket class >> listenOn: port host: host options: opts [ ^self listenAddress: host , ':' , port printString options: opts ]
+  "adresse 'hôte:port' ou 'unix:chemin' (rendu absolu)"
+  ServerSocket class >> listenAddress: anAddress options: opts [
     | st |
-    st := Fs sys: 45 a: host , ':' , port printString b: opts.
+    st := Socket sys: 45 a: (Socket absoluteAddress: anAddress) b: opts.
     st < 0 ifTrue: [^NetError signal: 'listen: ' , (Socket errorText: st)].
     ^self basicNew setId: st
   ]
+  "socket Unix (fichier aPath, relatif au répertoire du processus ; retiré à la fermeture du serveur)"
+  ServerSocket class >> listenOnUnix: aPath [ ^self listenAddress: 'unix:' , aPath options: '' ]
   "TLS avec un certificat et sa clé (fichiers PEM)"
   ServerSocket class >> tlsOn: port host: host cert: certPath key: keyPath [
     ^self listenOn: port host: host options: 'tls cert=' , (Fs absolute: certPath) , ' key=' , (Fs absolute: keyPath)

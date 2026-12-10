@@ -222,3 +222,33 @@ Tests : `tests/sunit/rpc.st` (11 tests, aussi sous `ST_JIT_THRESHOLD=1`, `ST_GC_
 `STL_COMPILER=smalltalk`) — appel, valeurs du Wire de base, erreur distante, résultat non codable,
 notification, appels emboîtés, réponses dans le désordre, fermeture pendant un appel, délai,
 messages invalides, octets au hasard (graine fixe), réponse inconnue ignorée.
+
+## Étape 3b : transports, sockets Unix
+
+- **`RpcStreamTransport on: aByteStream`** : trames de `Framing` (longueur sur 4 octets, au plus
+  `Framing limit`) sur tout objet qui répond à `send:`, `receive: n` et `close` — une `Socket`, ou
+  **`JobByteStream on: aJob`** (les tubes d'un programme : `send:` écrit sur son entrée,
+  `receive: n` attend n octets de sa sortie ou la fin du programme). Une trame invalide = la fin.
+- **`RpcVmTransport`** (`toWorld: aVmWorld` côté parent, `toParent` dans l'enfant) : le lien d'une
+  VM enfant. Les messages du canal RPC portent le premier octet `$R` ; `VmChannel>>receiveOne` les
+  range à part (`rpcQueue`) comme ceux des vats (`$V`), si bien qu'ils ne se mêlent jamais aux
+  réponses des demandes (`evaluate:`, `at:`), quel que soit le processus qui lit le lien
+  (`serveParent` dans l'enfant, une attente de réponse chez le parent, le lecteur RPC lui-même) ;
+  le canal réveille le lecteur RPC (`rpcWaiter`, `rpcArrived`), qui attend aussi les événements
+  des VM enfants (`Job addWaiter:`). Fin : le conteneur est fini (`isGone`), ou tué (`VmWorld>>kill`
+  réveille le lecteur).
+- Le canal : une erreur du transport à l'envoi (programme fini, socket fermée) ferme le canal et lève
+  `RpcDied` ; une valeur que Wire ne code pas lève `WireError` sans fermer.
+- **Sockets Unix** (adresses `unix:CHEMIN` des ops `NET_LISTEN` et `NET_CONNECT`) : `RealFs` —
+  le fil d'une connexion (`run`) et celui d'un serveur (`serve`) sont génériques sur le flot (trait
+  `Conn` : `TcpStream`, `UnixStream`) et le serveur (trait `Accept` : `TcpListener`,
+  `UnixListener`) ; le fichier de la socket est retiré à la fermeture du serveur ; `info local`
+  rend `unix:CHEMIN`. `MemFs` — un point d'écoute a une clé (le port, ou `unix:CHEMIN`).
+  Smalltalk : `ServerSocket listenOnUnix: chemin`, `Socket connectToUnix: chemin` (chemins rendus
+  absolus par rapport au répertoire du processus). Mesure (`bench/realtime/roundtrip.st`) : une ligne
+  aller-retour par socket Unix ≈ 1,0 ms, comme TCP : le temps est dans le réveil (étape 3d).
+
+Tests : `tests/sunit/rpctransports.st` (tubes de `cat` : le canal se parle à lui-même ; fin du
+programme ; sockets ; socket Unix ; VM enfant : appels dans les deux sens, demandes ordinaires qui
+passent toujours, mort de l'enfant pendant un appel), Rust `realfs_unix_sockets` (vraie socket Unix :
+dialogue, fichier retiré, chemin occupé, sans serveur, chemin vide) et `memfs_unix_sockets`.

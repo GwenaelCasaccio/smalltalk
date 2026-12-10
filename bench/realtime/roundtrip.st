@@ -3,7 +3,7 @@
  d'un appel et de sa réponse, deux processus de la VM (sémaphores), demande à une VM enfant, ligne
  renvoyée par un programme (tubes d'un Job), ligne renvoyée par une socket TCP locale.
  Lancer : ./target/release/st --compiler lisp bench/realtime/roundtrip.st
- (ne touche à aucun fichier ; lance cat et écoute sur 127.0.0.1:47321)."
+ (lance cat, écoute sur 127.0.0.1:47321 et sur la socket /tmp/roundtrip-bench.sock, retirée à la fin)."
 Eval [
   | us nl call reply a b w job line srv cli |
   us := [:blk :k | | t0 | t0 := Delay clock. k timesRepeat: blk. (Delay clock - t0) * 1000 // k].
@@ -35,6 +35,13 @@ Eval [
   cli := Socket connectTo: '127.0.0.1' port: 47321.
   cli waitConnected.
   Transcript showCr: 'socket TCP locale, une ligne : ' ,
+    (us value: [cli send: 'ligne de test' , nl. line := cli nextLine] value: 500) printString.
+  cli close. srv close.
+  srv := ServerSocket listenOnUnix: '/tmp/roundtrip-bench.sock'.
+  [| c l | c := srv accept. [(l := c nextLine) notNil] whileTrue: [c send: l , nl]. c close] fork.
+  cli := Socket connectToUnix: '/tmp/roundtrip-bench.sock'.
+  cli waitConnected.
+  Transcript showCr: 'socket Unix, une ligne : ' ,
     (us value: [cli send: 'ligne de test' , nl. line := cli nextLine] value: 500) printString.
   cli close. srv close
 ]

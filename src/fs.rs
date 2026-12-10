@@ -2868,8 +2868,12 @@ mod tests {
     }
 
     fn echo_round_trip(f: &mut dyn Fs, listen_opts: &[u8], connect_opts: &[u8]) -> (i64, i64) {
+        echo_round_trip_at(f, b"127.0.0.1:0", listen_opts, connect_opts)
+    }
+
+    fn echo_round_trip_at(f: &mut dyn Fs, addr: &[u8], listen_opts: &[u8], connect_opts: &[u8]) -> (i64, i64) {
         use crate::net::*;
-        let srv = f.call(NET_LISTEN, b"127.0.0.1:0", listen_opts).0;
+        let srv = f.call(NET_LISTEN, addr, listen_opts).0;
         assert!(srv > 0);
         let local = String::from_utf8(f.call(NET_INFO, srv.to_string().as_bytes(), b"local").1).unwrap();
         let c = f.call(NET_CONNECT, local.as_bytes(), connect_opts).0;
@@ -2927,6 +2931,56 @@ mod tests {
         assert_eq!(f.call(NET_LISTEN, b"127.0.0.1:0", b"tls cert=/absent key=/absent").0, -EINVAL);
         assert!(f.busy());
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// Sockets Unix (`unix:CHEMIN`) : même dialogue que TCP ; le fichier disparaît à la fermeture du
+    /// serveur ; chemin occupé, sans serveur, vide.
+    #[cfg(feature = "native")]
+    #[test]
+    fn realfs_unix_sockets() {
+        use crate::net::*;
+        let mut f = RealFs::default();
+        let dir = std::env::temp_dir().join(format!("vmunix-{}", std::process::id()));
+        let _ = std::fs::create_dir_all(&dir);
+        let path = dir.join("s.sock");
+        let addr = format!("unix:{}", path.display());
+        echo_round_trip_at(&mut f, addr.as_bytes(), b"", b"");
+        // le serveur fermé a retiré son fichier (le fil le fait en sortant)
+        for _ in 0..200 {
+            if !path.exists() {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+        assert!(!path.exists());
+        let srv = f.call(NET_LISTEN, addr.as_bytes(), b"").0;
+        assert!(srv > 0);
+        assert_eq!(
+            s(f.call(NET_INFO, srv.to_string().as_bytes(), b"local")).1,
+            format!("unix:{}", path.display())
+        );
+        assert!(f.call(NET_LISTEN, addr.as_bytes(), b"").0 < 0);
+        f.call(NET_CLOSE, srv.to_string().as_bytes(), b"");
+        let missing = format!("unix:{}", dir.join("absent.sock").display());
+        let c = f.call(NET_CONNECT, missing.as_bytes(), b"").0;
+        assert_eq!(wait_net(&mut f, c, ERROR) & ERROR, ERROR);
+        assert_eq!(f.call(NET_LISTEN, b"unix:", b"").0, -EINVAL);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[cfg(feature = "native")]
+    #[test]
+    fn memfs_unix_sockets() {
+        use crate::net::*;
+        let mut m = MemFs::default();
+        echo_round_trip_at(&mut m, b"unix:/run/a.sock", b"", b"");
+        let srv = m.call(NET_LISTEN, b"unix:/run/b.sock", b"").0;
+        assert!(srv > 0);
+        assert_eq!(m.call(NET_LISTEN, b"unix:/run/b.sock", b"").0, -98);
+        // un chemin n'est pas un port : une écoute TCP n'occupe pas un chemin et inversement
+        assert!(m.call(NET_LISTEN, b"0.0.0.0:7001", b"").0 > 0);
+        let c = m.call(NET_CONNECT, b"unix:/run/absent.sock", b"").0;
+        assert_eq!(wait_net(&mut m, c, ERROR) & ERROR, ERROR);
     }
 
     #[cfg(feature = "native")]

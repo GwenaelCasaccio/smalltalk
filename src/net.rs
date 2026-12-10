@@ -60,6 +60,11 @@ fn option<'a>(opts: &'a str, key: &str) -> Option<&'a str> {
     })
 }
 
+/// Socket Unix : `unix:CHEMIN` → le chemin (non vide).
+fn unix_path(addr: &str) -> Option<&str> {
+    addr.strip_prefix("unix:").filter(|p| !p.is_empty())
+}
+
 /// `hôte:port` (IPv6 entre crochets) → (hôte, port).
 fn split_addr(addr: &str) -> Option<(String, u16)> {
     let i = addr.rfind(':')?;
@@ -116,6 +121,8 @@ struct MemSock {
 
 #[derive(Default)]
 struct MemListener {
+    /// le port (TCP), ou `unix:CHEMIN`
+    key: String,
     port: u16,
     pending: VecDeque<u64>,
     fingerprint: Option<String>,
@@ -134,6 +141,13 @@ impl MemNet {
     pub fn set_notifier(&mut self, n: Notifier) {
         self.notifier = n;
     }
+    /// clé d'un point d'écoute : le port (TCP), ou `unix:CHEMIN` (port 0)
+    fn endpoint(addr: &str) -> Option<(String, u16)> {
+        match unix_path(addr) {
+            Some(path) => Some((format!("unix:{path}"), 0)),
+            None => split_addr(addr).map(|(_, port)| (port.to_string(), port)),
+        }
+    }
     pub fn fingerprint_of(port: u16) -> String {
         sha256_hex(format!("memfs:{port}").as_bytes())
     }
@@ -142,21 +156,23 @@ impl MemNet {
         self.next
     }
     pub fn listen(&mut self, addr: &str, opts: &str) -> R {
-        let Some((_, port)) = split_addr(addr) else {
-            return fail("address must be host:port");
+        let Some((key, port)) = Self::endpoint(addr) else {
+            return fail("address must be host:port or unix:PATH");
         };
-        if self.listeners.values().any(|l| l.port == port) {
+        if self.listeners.values().any(|l| l.key == key) {
             return (-98, b"address in use".to_vec());
         }
         // empreinte stable pour un même certificat (redémarrage sur un autre port), sinon par port
         let fp = option(opts, "tls").map(|_| match option(opts, "cert") {
             Some(c) if !c.is_empty() => sha256_hex(format!("memfs-cert-file:{c}").as_bytes()),
+            _ if key.starts_with("unix:") => sha256_hex(format!("memfs:{key}").as_bytes()),
             _ => Self::fingerprint_of(port),
         });
         let id = self.next_id();
         self.listeners.insert(
             id,
             MemListener {
+                key,
                 port,
                 pending: VecDeque::new(),
                 fingerprint: fp,
@@ -169,11 +185,11 @@ impl MemNet {
         l.pending.pop_front().map_or_else(|| err(EAGAIN), |s| (s as i64, Vec::new()))
     }
     pub fn connect(&mut self, addr: &str, opts: &str) -> R {
-        let Some((_, port)) = split_addr(addr) else {
-            return fail("address must be host:port");
+        let Some((key, port)) = Self::endpoint(addr) else {
+            return fail("address must be host:port or unix:PATH");
         };
         let c = self.next_id();
-        let lid = self.listeners.iter().find(|(_, l)| l.port == port).map(|(k, _)| *k);
+        let lid = self.listeners.iter().find(|(_, l)| l.key == key).map(|(k, _)| *k);
         let mut sock = MemSock {
             port,
             ..Default::default()
@@ -267,6 +283,7 @@ impl MemNet {
     pub fn info(&self, id: u64, key: &str) -> R {
         if let Some(l) = self.listeners.get(&id) {
             return match key {
+                "local" if l.key.starts_with("unix:") => data(l.key.clone().into_bytes()),
                 "local" => data(format!("127.0.0.1:{}", l.port).into_bytes()),
                 "fingerprint" => l.fingerprint.clone().map_or_else(|| err(ENOENT), |f| data(f.into_bytes())),
                 _ => err(ENOENT),

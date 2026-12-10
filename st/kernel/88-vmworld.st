@@ -302,7 +302,9 @@ Object subclass: VmWorld [
     | c |
     VmWorld primKill: id.
     c := self channel connectionOrNil.
-    c isNil ifFalse: [c breakAll]
+    c isNil ifFalse: [c breakAll].
+    "un canal RPC sur ce lien apprend la fin (88-rpc.st)"
+    self channel rpcArrived
   ]
   "--- priorité (1 à 9) : part du processeur parmi les conteneurs frères"
   priority [
@@ -623,7 +625,7 @@ Object subclass: CodeSyncReport [
  lien : tryReceive les remet à la connexion des vats (vatMessage:) et ne rend que les autres ; un
  autre lecteur (la pompe des vats) range ceux-ci dans inbox."
 Object subclass: VmChannel [
-  | id sem inbox connection vatQueue vatLock vatOwner |
+  | id sem inbox connection vatQueue vatLock vatOwner rpcQueue rpcWaiter |
   Channels := nil.
   VmChannel class >> id: n [
     Channels isNil ifTrue: [Channels := Dictionary new].
@@ -645,7 +647,7 @@ Object subclass: VmChannel [
   tryReceive [
     | r |
     r := Smalltalk withoutInterrupts: [inbox isEmpty ifTrue: [nil] ifFalse: [inbox removeFirst]].
-    r isNil ifTrue: [[(r := self receiveOne) == #vat] whileTrue: [self vatArrived]].
+    r isNil ifTrue: [[(r := self receiveOne) == #vat or: [r == #rpc]] whileTrue: [r == #vat ifTrue: [self vatArrived] ifFalse: [self rpcArrived]]].
     "les messages des vats arrivés avant la réponse sont remis avant qu'elle soit rendue (ordre E :
      la réponse d'une évaluation ne devance pas ce que le conteneur a envoyé avant elle)"
     r isNil ifFalse: [self runVatQueue].
@@ -659,14 +661,18 @@ Object subclass: VmChannel [
       r := VmWorld primReceive: id.
       (r isString and: [r notEmpty and: [(r at: 1) == $V]])
         ifTrue: [self vatQueue add: r. #vat]
-        ifFalse: [r isString ifTrue: [r] ifFalse: [nil]]]
+        ifFalse: [
+          (r isString and: [r notEmpty and: [(r at: 1) == $R]])
+            ifTrue: [self rpcQueue add: r. #rpc]
+            ifFalse: [r isString ifTrue: [r] ifFalse: [nil]]]]
   ]
   "lit tout ce qui est arrivé : les autres messages gardés (et le lecteur réveillé), puis ceux des
    vats remis dans l'ordre d'arrivée (par la pompe seulement)"
   drain [
     | r m |
     [(r := self receiveOne) notNil] whileTrue: [
-      r == #vat ifFalse: [Smalltalk withoutInterrupts: [inbox add: r]. self wake]].
+      r == #rpc ifTrue: [self rpcArrived].
+      (r == #vat or: [r == #rpc]) ifFalse: [Smalltalk withoutInterrupts: [inbox add: r]. self wake]].
     self runVatQueue
   ]
   "remet les messages des vats en attente, dans l'ordre d'arrivée : un seul processus à la fois les
@@ -684,6 +690,13 @@ Object subclass: VmChannel [
   ]
   "file créée au besoin (canal d'avant un rechargement de ce fichier)"
   vatQueue [ ^vatQueue ifNil: [vatQueue := OrderedCollection new] ]
+  "messages des canaux RPC (premier octet $R, 88-rpc.st : RpcVmTransport), dans l'ordre d'arrivée"
+  rpcQueue [ ^rpcQueue ifNil: [rpcQueue := OrderedCollection new] ]
+  takeRpc [ ^Smalltalk withoutInterrupts: [self rpcQueue isEmpty ifTrue: [nil] ifFalse: [rpcQueue removeFirst]] ]
+  rpcWaiter: anObject [ rpcWaiter := anObject ]
+  rpcArrived [ rpcWaiter isNil ifFalse: [rpcWaiter wake] ]
+  "le conteneur de ce canal est-il fini (toujours faux pour le parent) ?"
+  isGone [ ^id > 0 and: [| b | b := VmWorld primState: id. b < 0 or: [(b bitAnd: 1) = 0]] ]
   "un message des vats attend dans la file (89-vatlink.st réveille la pompe de la connexion)"
   vatArrived [ ]
   "message des vats (89-vatlink.st le remet à sa connexion)"
