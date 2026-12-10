@@ -13,6 +13,15 @@
  - RemoteAppServer : lance l'application dans un ChildDesktop (un bureau sans terminal, qui ne tourne
    pas : tout y est synchrone), applique chaque événement, redessine les fenêtres et n'envoie que
    les rangées modifiées, avec le numéro du dernier événement traité (accusé).
+ Bureau offert (étape 2) : ce que l'application demande au bureau lui-même (invite de la barre du
+ bas, confirmation, choix d'une touche, menu contextuel ou ouvert par l'application, dialogue des
+ fichiers, zoom) est ouvert par l'hôte, et la réponse revient à l'enfant, qui exécute le bloc
+ attendu (une promesse : l'enfant n'attend pas). Les dialogues d'une fenêtre (Window>>alert:,
+ confirm:then:, ask:…) sont dessinés dans la fenêtre : ils passent déjà par les rangées. Les
+ actions de l'application (libellés, menus, active, cochée, raccourcis) sont annoncées par l'enfant
+ après chaque événement, si elles ont changé : l'hôte en fait les menus de la barre, la palette, le
+ pied de page, l'aide et la keymap de l'application ; une action choisie part à l'enfant. Le
+ presse-papiers de l'enfant est celui de l'hôte (copier : notification, coller : appel).
 
    app := RemoteApplication launch: #TextEditor in: aDesktop.
    app domain                         la VM de l'application (Domain)
@@ -23,6 +32,7 @@
    hôte → enfant   start {classe. largeur. hauteur}
                    key {w. événement}   mouse {w. bouton. action. x. y. mods}   paste {w. texte}
                    bounds {w. x. y. largeur. hauteur}   active {w. booléen}   close {w}
+                   action {0. nom}   answer {0. demande. valeur}  (valeur nil : annulée)
                    (chacun compté : l'accusé de l'enfant dit le dernier traité)
    enfant → hôte   hello {nom de l'application}
                    opened {w. titre}   closed {w}   title {w. titre}   message {texte}
@@ -30,6 +40,11 @@
                      rangées = {{y. cellules}…} (cellules de Screen : point de code + attribut << 24),
                      curseur = {x. y. affiché}
                    ack {accusé}  (rien n'a changé)
+                   ui {nom. menus. actions}  actions = {{nom. libellé. menu. raccourci affiché.
+                     visible. active. cochable. cochée. séquences}…} (menu nil : cachée)
+                   ask {demande. genre. description}  genre : prompt, menu, file
+                   clip {texte}   zoom {}
+                   appel paste → texte du presse-papiers de l'hôte
  Les rangées d'une taille qui n'est plus celle de la fenêtre (un redimensionnement en route) sont
  ignorées : l'enfant renvoie tout après les nouvelles bornes."
 
@@ -60,6 +75,8 @@ Window subclass: RemoteWindow [
   handleKey: ev [ remote send: 'key' window: self with: {ev}. ^true ]
   handleMouse: m [ remote send: 'mouse' window: self with: {m button. m action. m x. m y. m mods}. ^true ]
   releaseCapture [ ]
+  "le menu contextuel est celui de l'enfant (il l'ouvre au clic droit) : rien ici"
+  menuEntries [ ^#() ]
   pasteText: aString [ remote send: 'paste' window: self with: {aString}. ^true ]
   "rien à dessiner ici : le tampon est celui que l'enfant envoie (à la taille de la fenêtre, blanc
    en attendant)"
@@ -90,7 +107,7 @@ Window subclass: RemoteWindow [
 ]
 
 Application subclass: RemoteApplication [
-  | domain channel remoteName byId sent acked waitingSince ackSem lock stopping |
+  | domain channel remoteName byId sent acked waitingSince ackSem lock stopping uiSpec remoteActions remoteKeymap remoteMenuBar uiVersion |
   RemoteApplication class >> appName [ ^'Application dans une VM' ]
   "lance l'application de classe aName (son nom) dans une VM à elle, rattachée à aDesktop"
   RemoteApplication class >> launch: aName in: aDesktop [
@@ -115,12 +132,15 @@ Application subclass: RemoteApplication [
     channel notify: 'start' arguments: {remoteName. a width. a height}
   ]
   "--- vers l'enfant : notifications comptées (l'accusé de l'enfant dit le dernier traité)"
-  send: anEvent window: aWindow with: args [
+  send: anEvent window: aWindow with: args [ ^self send: anEvent id: aWindow remoteId with: args ]
+  "événement qui ne vise pas une fenêtre (action, réponse) : numéro 0"
+  sendEvent: anEvent with: args [ ^self send: anEvent id: 0 with: args ]
+  send: anEvent id: n with: args [
     (channel isNil or: [channel isClosed]) ifTrue: [^nil].
     lock critical: [
       sent := sent + 1.
       waitingSince isNil ifTrue: [waitingSince := Delay clock]].
-    [channel notify: anEvent arguments: {aWindow remoteId} , args] on: Error do: [:e | nil].
+    [channel notify: anEvent arguments: {n} , args] on: Error do: [:e | nil].
     ^nil
   ]
   "tous les événements envoyés ont été traités par l'enfant et chaque fenêtre a reçu ses rangées
@@ -143,7 +163,12 @@ Application subclass: RemoteApplication [
    son lecteur attend la fin de l'événement ; « fermer de force » arrête la VM)"
   "--- de l'enfant : traité par le processus de l'application"
   rpcNotification: aMethod arguments: args [ self post: [self remote: aMethod arguments: args] ]
-  rpcRequest: aMethod arguments: args [ ^nil ]
+  "coller dans l'enfant : le presse-papiers de l'hôte (dans le processus de la requête : le
+   programme du presse-papiers peut prendre un peu de temps)"
+  rpcRequest: aMethod arguments: args [
+    aMethod = 'paste' ifTrue: [^TextView clipboard].
+    ^nil
+  ]
   rpcChannelClosed: aChannel [ stopping == true ifFalse: [self post: [self remoteDied]] ]
   remote: aMethod arguments: a [
     | w |
@@ -163,7 +188,70 @@ Application subclass: RemoteApplication [
       w := byId removeKey: a first ifAbsent: [nil].
       ^(w isNil or: [desktop isNil]) ifFalse: [desktop forceClose: w]].
     aMethod = 'message' ifTrue: [^desktop isNil ifFalse: [desktop message: a first]].
+    aMethod = 'ui' ifTrue: [^self remoteUi: a].
+    aMethod = 'ask' ifTrue: [^self remoteAsk: (a at: 1) kind: (a at: 2) spec: (a at: 3)].
+    aMethod = 'clip' ifTrue: [^TextView clipboard: a first].
+    aMethod = 'zoom' ifTrue: [^desktop isNil ifFalse: [desktop toggleZoom]].
     ^nil
+  ]
+  "--- bureau offert : actions de l'application (annoncées par l'enfant)"
+  actions [ ^remoteActions ifNil: [super actions] ]
+  keymap [ ^remoteKeymap ifNil: [super keymap] ]
+  menuBar [ ^remoteMenuBar ifNil: [#()] ]
+  uiVersion [ ^uiVersion ifNil: [0] ]
+  uiSpec [ ^uiSpec ]
+  remoteUi: spec [
+    | as k |
+    uiSpec := spec.
+    as := ActionSet new.
+    k := Keymap new.
+    (spec at: 3) do: [:a |
+      as add: (self actionFrom: a).
+      (a at: 9) do: [:q | [k bind: q to: (a at: 1) asSymbol] on: Error do: [:e | nil]]].
+    remoteName := spec at: 1.
+    remoteActions := as.
+    remoteKeymap := k.
+    remoteMenuBar := (spec at: 2) asArray.
+    uiVersion := self uiVersion + 1.
+    desktop isNil ifFalse: [desktop deferUI: [desktop invalidate]]
+  ]
+  "une action de l'hôte qui envoie son nom à l'enfant ; état tel que l'enfant l'a annoncé"
+  actionFrom: a [
+    | n act visible enabled checked |
+    n := a at: 1.
+    visible := a at: 5. enabled := a at: 6. checked := a at: 8.
+    act := Action name: n asSymbol label: (a at: 2) do: [:app | app sendEvent: 'action' with: {n}].
+    act category: ((a at: 3) isNil ifTrue: [#hidden] ifFalse: [a at: 3]).
+    act shortcutText: (a at: 4).
+    act visible: [:app | visible].
+    act enabled: [:app | enabled].
+    (a at: 7) == true ifTrue: [act checked: [:app | checked]].
+    ^act
+  ]
+  "--- bureau offert : invite, menu, dialogue des fichiers ouverts par l'hôte ; la réponse revient
+   à l'enfant (nil : annulée)"
+  answer: id value: v [ self sendEvent: 'answer' with: {id. v} ]
+  remoteAsk: id kind: k spec: s [
+    desktop isNil ifTrue: [^self answer: id value: nil].
+    k = 'prompt' ifTrue: [
+      ^desktop openPrompt: (PromptBox fromRemoteSpec: s)
+        then: [:v | self answer: id value: ((v isKindOf: Character) ifTrue: [String with: v] ifFalse: [v])]
+        else: [self answer: id value: nil]].
+    k = 'menu' ifTrue: [^desktop openMenu: (self menuEntries: (s at: 3) ask: id path: #()) atX: (s at: 1) y: (s at: 2)].
+    k = 'file' ifTrue: [^desktop openFileDialog: (FileDialog fromRemoteSpec: s) then: [:p | self answer: id value: p]].
+    ^self answer: id value: nil
+  ]
+  "entrées d'un menu de l'enfant : chacune renvoie son chemin (indices) dans le menu"
+  menuEntries: spec ask: id path: path [
+    | r |
+    r := OrderedCollection new.
+    spec doWithIndex: [:e :i | r add: (self menuEntry: e ask: id path: path , {i})].
+    ^r asArray
+  ]
+  menuEntry: e ask: id path: p [
+    (e at: 2) isArray ifTrue: [^(e at: 1) -> (self menuEntries: (e at: 2) ask: id path: p)].
+    (e at: 2) = 'disabled' ifTrue: [^(e at: 1) -> #disabled].
+    ^(e at: 1) -> [self answer: id value: p]
   ]
   noteAck: n [
     lock critical: [
@@ -207,10 +295,17 @@ Desktop subclass: ChildDesktop [
   "la géométrie vient de l'hôte : une fenêtre ouverte garde ses bornes de départ jusque-là"
   relayout [ windows do: [:w | (w bounds isNil or: [w bounds isEmpty]) ifTrue: [w bounds: w floatBounds]] ]
   message: aString [ message := aString. server isNil ifFalse: [server noteMessage: aString] ]
+  "bureau offert : invites, menus, dialogues des fichiers et zoom sont ceux de l'hôte"
+  openPrompt: aPromptBox then: aBlock else: aCancelBlock [
+    ^server ask: (aPromptBox choices isNil ifTrue: [#prompt] ifFalse: [#choose]) kind: 'prompt' spec: aPromptBox remoteSpec then: aBlock else: aCancelBlock
+  ]
+  openMenu: entries atX: x y: y [ ^server ask: #menu kind: 'menu' spec: {x. y. server menuSpec: entries} then: entries asArray else: nil ]
+  openFileDialog: aDialog then: aBlock [ ^server ask: #file kind: 'file' spec: aDialog remoteSpec then: aBlock else: nil ]
+  toggleZoom [ ^server notifyHost: 'zoom' with: #() ]
 ]
 
 Object subclass: RemoteAppServer [
-  | channel desktop app ids nextId sentCells titles seq lastMessage |
+  | channel desktop app ids nextId sentCells titles seq lastMessage asks nextAsk lastUi |
   "dans l'enfant (appelé par l'hôte dans une évaluation) : le canal vers le parent"
   RemoteAppServer class >> serveParent [ ^self new connect ]
   connect [
@@ -219,6 +314,8 @@ Object subclass: RemoteAppServer [
     sentCells := Dictionary new.
     titles := Dictionary new.
     seq := 0.
+    asks := Dictionary new.
+    nextAsk := 0.
     channel := RpcChannel on: RpcVmTransport toParent handler: self
   ]
   desktop [ ^desktop ]
@@ -237,6 +334,7 @@ Object subclass: RemoteAppServer [
     desktop := ChildDesktop on: (Screen width: w height: h).
     desktop server: self.
     Desktop current: desktop.
+    SystemClipboard backend: (RemoteClipboard on: channel).
     c := Application allSubclasses detect: [:k | k name asString = aName asString] ifNone: [nil].
     c isNil ifTrue: [^channel notify: 'message' arguments: {'application inconnue : ' , aName asString}].
     channel notify: 'hello' arguments: {c appName}.
@@ -245,22 +343,93 @@ Object subclass: RemoteAppServer [
   ]
   windowAt: n [ ids keysAndValuesDo: [:w :k | k = n ifTrue: [^w]]. ^nil ]
   event: aMethod window: w arguments: a [
+    aMethod = 'action' ifTrue: [^self runAction: a first].
+    aMethod = 'answer' ifTrue: [^self answer: (a at: 1) value: (a at: 2)].
     w isNil ifTrue: [^nil].
     aMethod = 'bounds' ifTrue: [^w bounds: (Rect x: (a at: 1) y: (a at: 2) width: (a at: 3) height: (a at: 4))].
     aMethod = 'active' ifTrue: [^a first == true ifTrue: [desktop activate: w] ifFalse: [w active: false]].
     aMethod = 'close' ifTrue: [^desktop close: w].
     w == desktop active ifFalse: [desktop activate: w].
     aMethod = 'key' ifTrue: [^desktop handleKey: a first].
-    aMethod = 'mouse' ifTrue: [^w handleMouse: (MouseEvent basicNew setButton: (a at: 1) action: (a at: 2) x: (a at: 3) y: (a at: 4) mods: (a at: 5))].
+    aMethod = 'mouse' ifTrue: [^self mouse: (MouseEvent basicNew setButton: (a at: 1) action: (a at: 2) x: (a at: 3) y: (a at: 4) mods: (a at: 5)) window: w].
     aMethod = 'paste' ifTrue: [^w pasteText: a first].
     ^nil
+  ]
+  "clic droit : la vue le reçoit d'abord, puis le menu contextuel de la fenêtre (ouvert par l'hôte)"
+  mouse: m window: w [
+    w handleMouse: m.
+    (m isPress and: [m isRight]) ifTrue: [
+      w releaseCapture.
+      desktop openMenu: w menuEntries atX: w bounds x + m x y: w bounds y + m y]
+  ]
+  runAction: aName [
+    | a |
+    app isNil ifTrue: [^nil].
+    a := app actionNamed: aName asSymbol.
+    ^a isNil ifFalse: [a runFor: app]
+  ]
+  "--- bureau offert : une demande à l'hôte ; sa réponse (answer) exécute le bloc"
+  ask: aKind kind: k spec: spec then: aBlock else: aCancelBlock [
+    | id |
+    id := nextAsk := nextAsk + 1.
+    "un seul menu ouvert à la fois : un menu refermé sans choix ne répond pas"
+    aKind == #menu ifTrue: [asks keys asArray do: [:i | ((asks at: i) at: 1) == #menu ifTrue: [asks removeKey: i]]].
+    asks at: id put: {aKind. aBlock. aCancelBlock}.
+    channel notify: 'ask' arguments: {id. k. spec}.
+    ^nil
+  ]
+  answer: id value: v [
+    | a cancel |
+    a := asks removeKey: id ifAbsent: [^nil].
+    (a at: 1) == #menu ifTrue: [^v isNil ifFalse: [self runMenu: (a at: 2) path: v]].
+    v isNil ifTrue: [
+      cancel := a at: 3.
+      ^cancel isNil ifFalse: [cancel numArgs = 0 ifTrue: [cancel value] ifFalse: [cancel value: nil]]].
+    ^(a at: 2) value: (((a at: 1) == #choose and: [v isString and: [v notEmpty]]) ifTrue: [v first] ifFalse: [v])
+  ]
+  runMenu: entries path: path [
+    | es e |
+    es := entries.
+    path do: [:i |
+      (es isArray and: [i between: 1 and: es size]) ifFalse: [^nil].
+      e := es at: i.
+      es := e value].
+    ^(e notNil and: [e value isKindOf: BlockClosure]) ifTrue: [e value value] ifFalse: [nil]
+  ]
+  menuSpec: entries [
+    ^entries asArray collect: [:e |
+      {e key displayString.
+       e value isArray ifTrue: [self menuSpec: e value] ifFalse: [e value == #disabled ifTrue: ['disabled'] ifFalse: ['run']]}]
+  ]
+  notifyHost: aMethod with: args [ channel notify: aMethod arguments: args ]
+  "actions de l'application, telles que l'hôte les montre"
+  uiSpec [
+    app isNil ifTrue: [^nil].
+    ^{app appName.
+      app menuBar asArray collect: [:m | m asString].
+      app actions asArray collect: [:a | self specOf: a]}
+  ]
+  specOf: a [
+    | test |
+    test := [:b | [b value == true] on: Error do: [:e | false]].
+    ^{a name asString.
+      a label.
+      a hidden ifTrue: [nil] ifFalse: [a menuName asString].
+      a shortcutText.
+      test value: [a isVisibleFor: app].
+      test value: [a isEnabledFor: app].
+      a isCheckable.
+      test value: [a isCheckedFor: app].
+      (app keymap sequencesFor: a name) asArray collect: [:q | q printString]}
   ]
   "un message posé hors d'un événement (minuterie…) part au prochain envoi"
   noteMessage: aString [ ]
   "fenêtres ouvertes et fermées, titres, rangées modifiées ; un accusé au moins"
   flush [
-    | any |
+    | any ui |
     any := false.
+    ui := self uiSpec.
+    (ui notNil and: [ui ~= lastUi]) ifTrue: [lastUi := ui. channel notify: 'ui' arguments: ui].
     desktop windows do: [:w |
       (ids includesKey: w) ifFalse: [
         ids at: w put: (nextId := nextId + 1).
@@ -303,6 +472,47 @@ Object subclass: RemoteAppServer [
   ]
 ]
 
+"presse-papiers de l'enfant : celui de l'hôte, par le canal (SystemClipboard backend:)"
+Object subclass: RemoteClipboard [
+  | channel |
+  RemoteClipboard class >> on: aChannel [ ^self new setChannel: aChannel ]
+  setChannel: aChannel [ channel := aChannel ]
+  name [ ^'bureau de l''hôte' ]
+  copyArgv [ ^#('hôte') ]
+  copy: aString [ channel notify: 'clip' arguments: {aString}. ^self ]
+  "(SystemClipboard attend la copie précédente avant de coller : déjà partie)"
+  wait: ms [ ^true ]
+  paste: ms [ ^[channel call: 'paste' arguments: #() timeoutMs: ms] on: Error do: [:e | nil] ]
+]
+
+"descriptions des invites et des dialogues des fichiers, pour les ouvrir dans l'hôte"
+PromptBox extend [
+  choices [ ^choices ]
+  remoteSpec [ ^{label. input text. confirm. choices. input isMasked} ]
+  setRemoteLabel: aString confirm: aBoolean choices: keys [ label := aString. confirm := aBoolean. choices := keys ]
+]
+PromptBox class extend [
+  fromRemoteSpec: s [
+    | p |
+    p := self label: '' initial: ((s at: 2) ifNil: ['']).
+    p setRemoteLabel: (s at: 1) asString confirm: (s at: 3) == true choices: (s at: 4).
+    p input masked: (s at: 5) == true.
+    ^p
+  ]
+]
+FileDialog extend [
+  remoteSpec [ ^{mode asString. title. dir. name text. filter. mustExist} ]
+]
+FileDialog class extend [
+  fromRemoteSpec: s [
+    | d |
+    d := self mode: (s at: 1) asSymbol title: (s at: 2) dir: (s at: 3) name: (s at: 4) filter: (s at: 5).
+    d mustExist: (s at: 6) == true.
+    ^d
+  ]
+]
+
 "unité du noyau : noms libres déclarés (82-units.st, vérifié par tests/sunit/kernelunits.st)"
 "requires: Application Array Delay Desktop Dictionary Domain DomainSpec Error IdentityDictionary MouseEvent
-  Object OrderedCollection Rect RpcChannel RpcVmTransport Screen Semaphore View Window"
+  Object OrderedCollection Rect RpcChannel RpcVmTransport Screen Semaphore View Window Action ActionSet
+  BlockClosure Character FileDialog Keymap PromptBox String SystemClipboard TextView"

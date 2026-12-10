@@ -148,9 +148,9 @@ les fenêtres (`RemoteWindow`) ont un tampon rempli par l'enfant.
 - **Pas d'interruption** d'un événement de l'enfant : un conteneur tourne sans tranches de temps, son
   lecteur attend la fin de l'événement en cours. « Fermer de force » arrête la VM. À revoir à
   l'étape 6.
-- Ce que l'étape 1 ne fait pas encore (étape 2) : dialogues et invites de l'enfant (ils s'ouvrent sur
-  son bureau, qu'on ne voit pas), menus et actions de l'application dans les menus de l'hôte, menu
-  contextuel, presse-papiers.
+- Ce que l'étape 1 ne fait pas encore (étape 2) : invites et menus que l'application demande au
+  bureau (ils s'ouvrent sur celui de l'enfant, qu'on ne voit pas), actions de l'application dans les
+  menus de l'hôte, presse-papiers.
 
 Tests : `tests/sunit/remoteapp.st` (10, bureau de l'hôte qui ne tourne pas, VM enfant réelle) —
 fenêtre ouverte et premier rendu, touches (seules les rangées modifiées reviennent), souris aux
@@ -162,3 +162,54 @@ application inconnue ; aussi sous `ST_JIT_THRESHOLD=1`, `STL_COMPILER=smalltalk`
 (compositeur, processus par application), lancée depuis un Workspace, trois touches qui reviennent
 à l'écran. Dans le harnais, la copie de la VM prend environ 11 s virtuelles (mémoire copiée
 facturée) : les touches du test viennent après.
+
+
+## Étape 2 : bureau offert
+
+Correction de l'étape 1 : les dialogues **d'une fenêtre** (`Window>>alert:`, `confirm:then:`,
+`ask:initial:then:`, dialogues des fichiers de la fenêtre) sont dessinés dans la fenêtre elle-même ;
+ils passaient déjà par les rangées. Ce qui restait invisible, c'est ce que l'application demande au
+**bureau** : l'invite de la barre du bas, ses menus, la palette et le pied de page (actions de
+l'application), le menu contextuel, le dialogue des fichiers du bureau, le presse-papiers.
+
+- **Demandes au bureau = promesses.** `ChildDesktop` redéfinit `openPrompt:then:else:` (invite,
+  confirmation, choix d'une touche, saisie masquée), `openMenu:atX:y:` et `openFileDialog:then:` :
+  le serveur garde les blocs sous un numéro et envoie `ask {demande. genre. description}` ; l'hôte
+  ouvre la vraie invite (`PromptBox fromRemoteSpec:`), le menu ou le dialogue (`FileDialog
+  fromRemoteSpec:`) sur son bureau, et la réponse revient en événement compté (`answer {0. demande.
+  valeur}`, nil si annulée). L'enfant n'attend jamais : il exécute le bloc à l'arrivée de la
+  réponse, puis redessine. Un menu porte ses entrées par libellés et état (actif, inactif,
+  sous-menu) ; l'hôte renvoie le chemin de l'entrée choisie (indices), l'enfant exécute son bloc.
+  Un menu refermé sans choix ne répond pas : l'enfant ne garde que le dernier. Le choix d'une touche
+  (Character) voyage en chaîne d'un caractère (le Wire de base n'a pas de caractères). Le zoom
+  (entrée « Zoom » du menu d'une fenêtre) est demandé à l'hôte.
+- **Menu contextuel.** Au clic droit, l'hôte transmet la souris et n'ouvre pas de menu
+  (`RemoteWindow>>menuEntries` est vide ; le bureau n'ouvre plus de menu vide) ; l'enfant donne le
+  clic à la vue puis ouvre le menu de sa fenêtre (`Window>>menuEntries` : presse-papiers, menu de
+  l'application, Zoom, Fermer), ce qui passe par la demande `menu`.
+- **Actions annoncées.** Après chaque événement, l'enfant compare la description des actions de
+  l'application (`ui {nom. menus. actions}` : nom, libellé, menu, raccourci affiché, visible,
+  active, cochable, cochée, séquences de touches) à la dernière envoyée, et ne l'envoie que si elle
+  a changé (avant les rangées : l'hôte l'a quand l'accusé arrive). L'hôte en fait un `ActionSet` et
+  une `Keymap` : le code commun du bureau s'en sert tel quel (barre des menus, F9, palette, pied de
+  page, aide, raccourcis de l'application traduits par la keymap de l'hôte). Une action choisie
+  envoie `action {0. nom}` ; l'enfant l'exécute (`runFor:`, qui revérifie qu'elle est active).
+  Deux changements dans le bureau : les menus passent par `Application>>menuBar` (instance ; la
+  classe par défaut) et le cache du pied de page par `Application>>uiVersion`.
+- **Presse-papiers.** Dans l'enfant, `SystemClipboard backend:` est un `RemoteClipboard` : copier
+  envoie `clip {texte}` (l'hôte fait `TextView clipboard:` : son presse-papiers interne et celui du
+  système), coller est un appel `paste` qui rend `TextView clipboard` de l'hôte (dans le processus de
+  la requête : le programme du presse-papiers peut prendre un peu de temps ; délai
+  `SystemClipboard pasteTimeout`).
+- **Limite (étape 3).** Le dialogue des fichiers du bureau liste les fichiers **de l'hôte** et rend un
+  chemin ; ceux d'un dialogue dans une fenêtre listent ceux de l'enfant. Les deux disent la même
+  chose tant que l'enfant voit les fichiers de l'hôte ; la powerbox (accorder le fichier choisi à la
+  VM) est l'étape 3.
+
+Tests : `tests/sunit/remoteapp.st` (18, 8 nouveaux) — actions et menus annoncés, action exécutée par
+l'enfant, raccourci de l'application traduit par l'hôte, état coché et pied de page, action qui
+devient inactive, invite (réponse, annulation), confirmation et choix d'une touche, menu contextuel
+avec sous-menu et entrée inactive, presse-papiers dans les deux sens, dialogue des fichiers ; aussi
+sous les quatre variantes. `tests/tui.rs` : le même test du bureau réel vérifie aussi les menus de
+l'application dans la barre du haut, son raccourci (Alt-C) et une invite de l'enfant répondue dans
+la barre du bas de l'hôte.

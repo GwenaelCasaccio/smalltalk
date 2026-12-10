@@ -541,6 +541,11 @@ Application class extend [
 ]
 
 Application extend [
+  "noms des menus de l'application (ceux de sa classe ; une application dans une VM à part : ceux
+   que l'enfant annonce)"
+  menuBar [ ^self class menuBar ]
+  "change quand ses raccourcis changent (cache du pied de page)"
+  uiVersion [ ^self keymap version ]
   "entrées du menu aName (Associations libellé -> bloc, ou #disabled)"
   menuEntriesFor: aName [ ^self menuEntriesFor: aName except: #() ]
   menuEntriesFor: aName except: names [
@@ -587,7 +592,7 @@ Application extend [
     | r common |
     r := OrderedCollection new. common := OrderedCollection new.
     "le presse-papiers est déjà en tête du menu de la fenêtre (Window>>editEntries)"
-    self class menuBar do: [:m | (self menuEntriesFor: m except: self class clipboardActionNames) do: [:e |
+    self menuBar do: [:m | (self menuEntriesFor: m except: self class clipboardActionNames) do: [:e |
       ((e key startsWith: (I18n ui: 'Quitter l''application')) or: [e key startsWith: (I18n ui: 'Fermer la fenêtre')])
         ifTrue: [common add: e] ifFalse: [r add: e]]].
     ^(r , common) asArray
@@ -616,7 +621,7 @@ Desktop extend [
       r add: {x. w. kind. obj. text}.
       x := x + w].
     app := self activeApplication.
-    menus := app isNil ifTrue: [#()] ifFalse: [app class menuBar].
+    menus := app isNil ifTrue: [#()] ifFalse: [app menuBar].
     wins := OrderedCollection new.
     opened doWithIndex: [:w :i | wins add: ' ' , i printString , ':' , w title , ' '].
     fixed := 3 + (app isNil ifTrue: [0] ifFalse: [(Utf8 columnsOf: app appName) + 3]).
@@ -654,7 +659,7 @@ Desktop extend [
     | s app key cache footers |
     app := self activeApplication.
     "gardé tant que l'application active et les keymaps ne changent pas"
-    key := {app. app isNil ifTrue: [0] ifFalse: [app keymap version]. self keymap version. I18n version}.
+    key := {app. app isNil ifTrue: [0] ifFalse: [app uiVersion]. self keymap version. I18n version}.
     footers := self propertyAt: #footer.
     footers isNil ifTrue: [footers := IdentityDictionary new. self propertyAt: #footer put: footers].
     cache := footers at: app ifAbsent: [nil].
@@ -671,8 +676,8 @@ Desktop extend [
   openMenuBar [
     | app |
     app := self activeApplication.
-    (app isNil or: [app class menuBar isEmpty]) ifTrue: [^self openMainMenu].
-    self openAppMenu: app class menuBar first
+    (app isNil or: [app menuBar isEmpty]) ifTrue: [^self openMainMenu].
+    self openAppMenu: app menuBar first
   ]
   openAppMenu: aName [
     | app seg names i |
@@ -680,7 +685,7 @@ Desktop extend [
     app isNil ifTrue: [^self].
     seg := self topBarSegments detect: [:s | (s at: 3) == #menu and: [(s at: 4) = aName]] ifNone: [nil].
     self openMenu: (app menuEntriesFor: aName) atX: (seg isNil ifTrue: [0] ifFalse: [seg at: 1]) y: 1.
-    names := app class menuBar.
+    names := app menuBar.
     i := names indexOf: aName.
     overlay onSide: [:dir | self openAppMenu: (names at: (i - 1 + dir) \\ names size + 1)]
   ]

@@ -1963,16 +1963,24 @@ fn the_desktop_shell_runs_external_commands() {
 
 #[test]
 fn an_application_in_its_own_vm_on_the_real_desktop() {
-    // plan des applications en VM séparée, étape 1 : lancée depuis un Workspace, l'application tourne
-    // dans une VM enfant ; le bureau n'en voit qu'une fenêtre distante (tampon rempli par les rangées
-    // de l'enfant) ; les touches passent par le compositeur, le processus de l'application distante
-    // et la VM enfant, sans que le compositeur l'attende
+    // plan des applications en VM séparée, étapes 1 et 2 : lancée depuis un Workspace, l'application
+    // tourne dans une VM enfant ; le bureau n'en voit qu'une fenêtre distante (tampon rempli par les
+    // rangées de l'enfant) ; les touches passent par le compositeur, le processus de l'application
+    // distante et la VM enfant, sans que le compositeur l'attende. Bureau offert : les menus de
+    // l'application sont dans la barre du haut, son raccourci (Alt-C) est traduit par l'hôte, son
+    // invite s'ouvre dans la barre du bas de l'hôte et la réponse revient à l'enfant
     let setup = st_eval(
-        "View subclass: SondeVue [ | n | initView [ super initView. n := 0 ] canFocus [ ^true ]
-  handleKey: ev [ n := n + 1. ^true ]
-  drawOn: c [ c fill: c bounds attr: 0. c text: 'touches=' , n printString x: 0 y: 0 attr: 0 ] ]
-Application subclass: SondeVm [ SondeVm class >> appName [ ^'Sonde VM' ]
-  start [ super start. self open: SondeVue new title: 'Sonde VM' ] ]",
+        "View subclass: SondeVue [ | n r | initView [ super initView. n := 0. r := '' ] canFocus [ ^true ]
+  bump [ n := n + 1 ]
+  handleKey: ev [ (Key code: ev) = $p value ifTrue: [self enclosingWindow desktop prompt: 'Nom ?' initial: '' then: [:t | r := t]. ^true].
+    n := n + 1. ^true ]
+  drawOn: c [ c fill: c bounds attr: 0. c text: 'touches=' , n printString , ' réponse=' , r x: 0 y: 0 attr: 0 ] ]
+Application subclass: SondeVm [ | v | SondeVm class >> appName [ ^'Sonde VM' ]
+  SondeVm class >> defineActions: a [ super defineActions: a.
+    (a name: #compter label: 'Compter' do: [:app | app vue bump]) category: 'Sonde' ]
+  SondeVm class >> defineKeys: k [ super defineKeys: k. k bind: 'Alt-C' to: #compter ]
+  vue [ ^v ]
+  start [ super start. v := SondeVue new. self open: v title: 'Sonde VM' ] ]",
     );
     let mut now = tool('W');
     now.extend(typed("RemoteApplication launch: #SondeVm in: Desktop current"));
@@ -1981,11 +1989,15 @@ Application subclass: SondeVm [ SondeVm class >> appName [ ^'Sonde VM' ]
     // après, sinon elles vont au Workspace
     let mut vm = make_vm(&[setup, Step::Gui], now, 90, 24);
     vm.feed_keys_at(at(80_000_000), typed("abc"));
-    vm.feed_keys_at(at(100_000_000), [ctrl('q')]);
+    vm.feed_keys_at(at(85_000_000), [alt('c')]);
+    vm.feed_keys_at(at(90_000_000), typed("p"));
+    vm.feed_keys_at(at(95_000_000), typed("ok\n"));
+    vm.feed_keys_at(at(110_000_000), [ctrl('q')]);
     vm.run().unwrap_or_else(|e| panic!("{e}: {}", String::from_utf8_lossy(&vm.text())));
     let mut t = Term::new(90, 24);
     t.feed(&vm.text());
     let s = show(&t.last_alt.unwrap());
     assert!(s.contains("Sonde VM"), "{s}");
-    assert!(s.contains("touches=3"), "{s}");
+    assert!(s.contains("Fichier  Édition  Sonde │"), "{s}");
+    assert!(s.contains("touches=4 réponse=ok"), "{s}");
 }

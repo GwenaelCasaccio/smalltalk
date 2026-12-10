@@ -1249,11 +1249,12 @@ Alt-R : tourner la découpe (pavage)   clic droit : menu contextuel'
             w handleMouse: (m translatedX: w bounds x negated y: w bounds y negated).
             w releaseCapture.
             e := self entries: w menuEntries forApp: app.
-            self deferUI: [self openMenu: e atX: m x y: m y]].
+            "pas de menu vide (fenêtre distante : l'enfant ouvre le sien)"
+            e isEmpty ifFalse: [self deferUI: [self openMenu: e atX: m x y: m y]]].
           ^true].
         w handleMouse: (m translatedX: w bounds x negated y: w bounds y negated).
         w releaseCapture.
-        self openMenu: w menuEntries atX: m x y: m y. ^true].
+        w menuEntries isEmpty ifFalse: [self openMenu: w menuEntries atX: m x y: m y]. ^true].
       (m isLeft and: [w isCloseX: lx y: ly]) ifTrue: [self close: w. ^true].
       (m isLeft and: [w isTitleX: lx y: ly]) ifTrue: [
         drag := Array with: #move with: w with: lx with: ly. ^true].
