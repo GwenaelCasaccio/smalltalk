@@ -18,6 +18,6 @@ false
 ()
 --- outil Isolation des applications
 OrderedCollection (('[vat]   Editeur de texte' #placement TextEditor ) ('          ↳ /notes/a.txt' #path TextEditor '/notes/a.txt' ) )
+#vm
 #host
-#vat
 ()

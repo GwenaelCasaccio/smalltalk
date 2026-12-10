@@ -59,26 +59,37 @@ Object subclass: Application [
    sa file et à ses calculs (ToolJob) ; quotas du vat ; le vat (et tout processus qu'elle a créé)
    s'arrête avec elle. Le code de l'application reste du code de l'hôte : le vat borne ses erreurs,
    pas une malveillance (le code non fiable se compile pour un vat). Réglé par classe, hérité ;
-   Application placement: #vat règle le défaut de toutes."
+   Application placement: #vat règle le défaut de toutes.
+   #vm (plan des applications en VM séparée, 93-remoteapp.st) : l'application tourne dans une VM à
+   elle (conteneur confiné : ses pannes, son tas, les fichiers de son accès) ; lancée par
+   launchIn: (lanceur, menus) ou sur un document (openDocument:) ; ouverte autrement (runNew: et un
+   bloc à exécuter dans l'application), elle tourne ici."
   Application class >> placement [
     | p |
     p := (Placements ifNil: [Placements := IdentityDictionary new]) at: self name ifAbsent: [nil].
     p isNil ifFalse: [^p].
     ^self defaultPlacement
   ]
-  "aussi par le préréglage de domaine (plan des domaines, étape 5) : #hostCode = #vat ; un
-   DomainSpec de ces deux préréglages"
+  "aussi par le préréglage de domaine (plan des domaines, étape 5) : #hostCode = #vat, #container
+   = #vm ; un DomainSpec de ces préréglages"
   Application class >> placement: aSymbolOrSpec [
     | p |
     p := (aSymbolOrSpec isKindOf: DomainSpec) ifTrue: [aSymbolOrSpec preset] ifFalse: [aSymbolOrSpec].
     p == #hostCode ifTrue: [p := #vat].
-    (#(#host #vat nil) includes: p) ifFalse: [^self error: 'placement: #host or #vat (domain presets #host, #hostCode)'].
+    p == #container ifTrue: [p := #vm].
+    (#(#host #vat #vm nil) includes: p) ifFalse: [^self error: 'placement: #host, #vat or #vm (domain presets #host, #hostCode, #container)'].
     Placements isNil ifTrue: [Placements := IdentityDictionary new].
     p isNil ifTrue: [^Placements removeKey: self name ifAbsent: [nil]].
     Placements at: self name put: p
   ]
-  "le préréglage de domaine du placement : #host ou #hostCode"
-  Application class >> domainPreset [ ^self placement == #vat ifTrue: [#hostCode] ifFalse: [#host] ]
+  "le préréglage de domaine du placement : #host, #hostCode ou #container"
+  Application class >> domainPreset [
+    self placement == #vat ifTrue: [^#hostCode].
+    self placement == #vm ifTrue: [^#container].
+    ^#host
+  ]
+  "lancée dans sa VM sur aDesktop ? (pas dans une VM d'application : elle y tourne)"
+  Application class >> runsInVmOn: aDesktop [ ^self placement == #vm and: [aDesktop notNil and: [aDesktop hostsVms]] ]
   "sans réglage pour la classe : celui de la superclasse ; une classe redéfinit ceci pour se placer
    (dans un vat : éditeur, galerie, base objet, historique, discussion, agenda)"
   Application class >> defaultPlacement [ ^self == Application ifTrue: [#host] ifFalse: [self superclass placement] ]
@@ -102,7 +113,7 @@ Object subclass: Application [
   Application class >> revokePath: aPath [
     Grants isNil ifFalse: [(Grants at: self name ifAbsent: [OrderedCollection new]) remove: aPath ifAbsent: [nil]].
     Desktop current isNil ifFalse: [
-      (Desktop current applications select: [:a | a class == self and: [a appAccess notNil]])
+      (Desktop current applications select: [:a | a appClass == self and: [a appAccess notNil]])
         do: [:a | a appAccess removeRoot: aPath]]
   ]
   Application class >> revokeAllPaths [ self grantedPaths do: [:p | self revokePath: p] ]
@@ -175,6 +186,7 @@ Object subclass: Application [
   "lance l'application sur aDesktop (ou ramène l'instance existante d'une application à instance
    unique) ; rend l'application"
   Application class >> launchIn: aDesktop [
+    (self runsInVmOn: aDesktop) ifTrue: [^RemoteApplication launch: self in: aDesktop].
     ^aDesktop syncUI: [| app |
       app := self isSingleInstance ifTrue: [aDesktop applicationOfClass: self] ifFalse: [nil].
       app isNil
@@ -212,6 +224,10 @@ Object subclass: Application [
    ne bloque qu'elle-même. Sans bureau qui tourne (tests : Desktop on:), pas de processus : tout
    est exécuté tout de suite, comme avant."
   isAsync [ ^process notNil ]
+  "la classe de l'application (celle qui tourne dans la VM pour une application distante)"
+  appClass [ ^self class ]
+  "ouvrir un document (fichier) dans l'application lancée : rien par défaut"
+  openDocument: aPath [ ^nil ]
   process [ ^process ]
   "début (µs, Delay clock) du bloc en cours, nil au repos"
   busySince [ ^busySince ]
@@ -496,7 +512,10 @@ Desktop extend [
     Smalltalk withoutInterrupts: [applications remove: anApp ifAbsent: [nil]].
     foreground == anApp ifTrue: [foreground := nil]
   ]
-  applicationOfClass: aClass [ ^self applications detect: [:a | a class == aClass] ifNone: [nil] ]
+  applicationOfClass: aClass [ ^self applications detect: [:a | a appClass == aClass] ifNone: [nil] ]
+  "une application placée dans sa VM (#vm) y est lancée depuis ce bureau (pas depuis celui d'une VM
+   d'application : 93-remoteapp.st)"
+  hostsVms [ ^true ]
   "application au premier plan : celle de la fenêtre active (nil pour une fenêtre sans application)"
   activeApplication [ | w | w := self active. ^w isNil ifTrue: [nil] ifFalse: [w application] ]
   "prévient les applications quand le premier plan change (après chaque activation)"
@@ -880,7 +899,7 @@ Application subclass: LauncherApp [
     ^found asArray sort: [:a :b | (rank value: a) <= (rank value: b)]
   ]
   runningFor: aDescriptor [
-    ^desktop applications detect: [:a | a class == aDescriptor appClass and: [a ~~ self]] ifNone: [nil]
+    ^desktop applications detect: [:a | a appClass == aDescriptor appClass and: [a ~~ self]] ifNone: [nil]
   ]
   labelOf: d [
     | n |
@@ -1036,5 +1055,5 @@ Desktop extend [
 "unité du noyau : noms libres déclarés (82-units.st, vérifié par tests/sunit/kernelunits.st)"
 "requires: Action ActionSet Array Attr Behavior Capability CapabilityError CodeNavigation Delay Desktop
   DomainSpec Error FileAccess Fs I18n IdentityDictionary Key KeyChord Keymap Label LineInput ListView Object
-  OrderedCollection Processor Rect Semaphore SharedQueue Smalltalk SplitView String Theme UserInterrupt Utf8
+  OrderedCollection Processor Rect RemoteApplication Semaphore SharedQueue Smalltalk SplitView String Theme UserInterrupt Utf8
   Vat View WriteStream"

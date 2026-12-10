@@ -112,6 +112,7 @@ Application subclass: TextEditor [
   TextEditor class >> openIn: aDesktop file: aPath [
     | p |
     p := Fs absolute: aPath.
+    (self runsInVmOn: aDesktop) ifTrue: [^RemoteApplication launch: self in: aDesktop document: p].
     ^self runNew: [:app | (app openIn: aDesktop) loadFile: p; yourself] in: aDesktop
       granting: [:app :cap | app grantPath: p by: cap]
   ]
@@ -120,6 +121,7 @@ Application subclass: TextEditor [
    types d'un fichier .st enregistré, qui lit les globales du système, n'y marque rien"
   TextEditor class >> defaultPlacement [ ^#vat ]
   start [ self openIn: desktop ]
+  openDocument: aPath [ self loadFile: aPath ]
   barMode [ ^barMode ]
   openIn: aDesktop [
     self attachTo: aDesktop.
@@ -409,5 +411,5 @@ Eval [
 ]
 
 "unité du noyau : noms libres déclarés (82-units.st, vérifié par tests/sunit/kernelunits.st)"
-"requires: Application Array BarFrame Character Command Desktop Error Fs InputBar Key PieceTable RunError
+"requires: Application Array BarFrame Character Command Desktop Error Fs InputBar Key PieceTable RemoteApplication RunError
   Smalltalk SplitView String TextView ToolJob TypeChecker Utf8 View"

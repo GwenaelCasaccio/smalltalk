@@ -3,7 +3,7 @@
  Le bureau de l'hôte ne tourne pas (Desktop on:) ; l'application tourne dans une VM enfant, copie de
  l'hôte (elle a donc les classes de ce fichier)."
 View subclass: RemoteProbeView [
-  | n last flag |
+  | n last flag modified |
   initView [ super initView. n := 0. flag := false ]
   canFocus [ ^true ]
   count [ ^n ]
@@ -11,6 +11,8 @@ View subclass: RemoteProbeView [
   bump [ n := n + 1 ]
   flag [ ^flag ]
   toggle [ flag := flag not ]
+  isModified [ ^modified == true ]
+  show: anObject [ last := anObject ]
   desktop [ ^self enclosingWindow desktop ]
   "q ferme ; p, y, h : invite, confirmation, choix d'une touche ; f : dialogue des fichiers ;
    k, v : copier, coller (presse-papiers de l'hôte) ; r, s : lire un fichier sous /box, hors de
@@ -29,6 +31,7 @@ View subclass: RemoteProbeView [
     c = $s value ifTrue: [last := self read: '/secret.txt'. ^true].
     c = $o value ifTrue: [self desktop chooseFile: 'Ouvrir' in: '/' filter: nil then: [:f | last := self read: f]. ^true].
     c = $t value ifTrue: [Transcript showCr: 'trace de l''enfant'. ^true].
+    c = $m value ifTrue: [modified := self isModified not. ^true].
     n := n + 1. last := c. ^true
   ]
   read: aPath [ ^[Fs read: aPath] on: FileError do: [:e | #refuse] ]
@@ -58,9 +61,11 @@ Application subclass: RemoteProbeApp [
   start [
     super start.
     view := RemoteProbeView new.
-    (self open: view title: 'Sonde') menuBlock: [
-      {'Mettre à 7' -> [view setN: 7]. 'Sous' -> {'Mettre à 9' -> [view setN: 9]}. 'Inactif' -> #disabled}]
+    ((self open: view title: 'Sonde') menuBlock: [
+      {'Mettre à 7' -> [view setN: 7]. 'Sous' -> {'Mettre à 9' -> [view setN: 9]}. 'Inactif' -> #disabled}];
+      yourself) dirtyBlock: [view isModified]
   ]
+  openDocument: aPath [ view show: (view read: aPath) ]
 ]
 
 TestCase subclass: RemoteAppTest [
@@ -143,12 +148,81 @@ TestCase subclass: RemoteAppTest [
     (self expect: app appState) to equal: #quit
   ]
   "l'enfant meurt (erreur fatale du runtime) : ses fenêtres se ferment, l'hôte continue"
+  "l'enfant meurt (erreur fatale du runtime) : la fenêtre principale reste, « application arrêtée »
+   avec la raison ; l'hôte continue"
   testChildDies [
-    [app domain world evaluate: 'Lisp evaluate: ''(trap 9)'''] on: Error do: [:e | nil].
-    self waitWindows: 0.
-    (self expect: desktop windows) to beEmpty.
+    self kill.
+    (self expect: desktop windows size) to equal: 1.
+    (self expect: self window isDead) to beTrue.
     (self expect: app isRemoteAlive) to beFalse.
+    (self expect: (self screenText includesSubstring: 'Application arrêtée')) to beTrue.
+    (self expect: (self window title includesSubstring: '(arrêtée)')) to beTrue.
     (self expect: 3 + 4) to equal: 7
+  ]
+  kill [
+    | t |
+    [app domain world evaluate: 'Lisp evaluate: ''(trap 9)'''] on: Error do: [:e | nil].
+    t := 0.
+    [(desktop windows anySatisfy: [:w | w isDead]) or: [t > 1000]] whileFalse: [(Delay forMilliseconds: 10) wait. t := t + 1]
+  ]
+  "--- étape 4 : placement, cycle de vie"
+  "une autre touche ferme la fenêtre arrêtée, et l'application"
+  testDeadWindowCloses [
+    self kill.
+    desktop handleKey: $x value.
+    (self expect: desktop windows) to beEmpty.
+    (self expect: app appState) to equal: #quit
+  ]
+  "r relance l'application dans une VM neuve"
+  testRelaunch [
+    | t other |
+    self kill.
+    desktop handleKey: $r value.
+    t := 0.
+    [(desktop windows anySatisfy: [:w | w application ~~ app]) or: [t > 1000]] whileFalse: [(Delay forMilliseconds: 10) wait. t := t + 1].
+    other := self window application.
+    [(self expect: app appState) to equal: #quit.
+     (self expect: desktop windows size) to equal: 1.
+     (self expect: other == app) to beFalse.
+     (self expect: other isRemoteAlive) to beTrue.
+     (self expect: (other waitIdle: 10000)) to beTrue.
+     (self expect: (self screenText includesSubstring: 'n=0')) to beTrue] ensure: [other forceQuit]
+  ]
+  "placement #vm (ou préréglage container) : launchIn: (lanceur, menus) lance dans une VM"
+  testPlacementVm [
+    | other |
+    RemoteProbeApp placement: (DomainSpec container).
+    [(self expect: RemoteProbeApp placement) to equal: #vm.
+     (self expect: RemoteProbeApp domainPreset) to equal: #container.
+     other := (AppDescriptor forClass: RemoteProbeApp) launchIn: desktop.
+     (self expect: (other isKindOf: RemoteApplication)) to beTrue.
+     (self expect: other appClass) to equal: RemoteProbeApp.
+     (self expect: (desktop applicationOfClass: RemoteProbeApp) notNil) to beTrue.
+     self waitWindows: 2.
+     (self expect: desktop windows size) to equal: 2] ensure: [
+      RemoteProbeApp placement: nil.
+      other isNil ifFalse: [other forceQuit]]
+  ]
+  "lancée sur un document : accordé à son accès, ouvert par l'application"
+  testOpenDocument [
+    | other |
+    Fs write: '/doc.txt' with: 'document'.
+    other := RemoteApplication launch: RemoteProbeApp in: desktop document: '/doc.txt'.
+    [self waitWindows: 2.
+     (self expect: (other waitIdle: 10000)) to beTrue.
+     (self expect: (other appAccess roots includes: '/doc.txt')) to beTrue.
+     (self expect: (other mainWindow buffer text includesSubstring: 'dernier=''document''')) to beTrue] ensure: [other forceQuit]
+  ]
+  "modifications non enregistrées : dites à l'hôte (quitter le bureau demande confirmation)"
+  testDirty [
+    (self expect: self window isDirty) to beFalse.
+    desktop handleKey: $m value.
+    (self expect: (app waitIdle: 10000)) to beTrue.
+    (self expect: self window isDirty) to beTrue.
+    (self expect: app canQuit) to beFalse.
+    desktop handleKey: $m value.
+    (self expect: (app waitIdle: 10000)) to beTrue.
+    (self expect: self window isDirty) to beFalse
   ]
   "--- étape 2 : bureau offert"
   "les actions de l'application, annoncées par l'enfant : menus de la barre, état, raccourcis ; une

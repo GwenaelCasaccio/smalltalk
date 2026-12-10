@@ -30,6 +30,12 @@
  classe. La sortie de l'enfant (Transcript, printNl) est gardée par l'application (output), pas
  écrite au terminal du bureau. Le protocole de l'application passe par le même canal que les
  fichiers (un canal par lien : le serveur des fichiers et le port de l'enfant le lui passent).
+ Placement (étape 4) : Application placement: #vm (ou un DomainSpec container) ; launchIn: (lanceur,
+ menus, Desktop>>launch:) et l'ouverture sur un document (openDocument:, TextEditor openIn:file:)
+ lancent alors l'application dans sa VM, le document accordé à son accès. Les fenêtres modifiées
+ le disent à l'hôte (quitter le bureau demande confirmation). Si la VM meurt, la fenêtre principale
+ reste, « application arrêtée » avec la raison : r la relance (même document), une autre touche la
+ ferme.
 
    app := RemoteApplication launch: #TextEditor in: aDesktop.
    app domain                         la VM de l'application (Domain)
@@ -37,13 +43,14 @@
 
  Protocole (notifications sur le canal RPC, valeurs du Wire de base ; w = numéro de fenêtre donné
  par l'enfant) :
-   hôte → enfant   start {classe. largeur. hauteur}
+   hôte → enfant   start {classe. largeur. hauteur. document ou nil}
                    key {w. événement}   mouse {w. bouton. action. x. y. mods}   paste {w. texte}
                    bounds {w. x. y. largeur. hauteur}   active {w. booléen}   close {w}
                    action {0. nom}   answer {0. demande. valeur}  (valeur nil : annulée)
                    (chacun compté : l'accusé de l'enfant dit le dernier traité)
    enfant → hôte   hello {nom de l'application}
                    opened {w. titre}   closed {w}   title {w. titre}   message {texte}
+                   dirty {w. booléen}  (modifications non enregistrées)
                    rows {w. largeur. hauteur. rangées. curseur. accusé}
                      rangées = {{y. cellules}…} (cellules de Screen : point de code + attribut << 24),
                      curseur = {x. y. affiché}
@@ -58,13 +65,25 @@
 
 "--- hôte"
 Window subclass: RemoteWindow [
-  | remoteId remote rowsApplied |
+  | remoteId remote rowsApplied dirty dead |
   RemoteWindow class >> id: n remote: anApp title: aString [ ^(self on: View new title: aString) setId: n remote: anApp ]
   setId: n remote: anApp [
     remoteId := n.
     remote := anApp.
     "fermer : l'enfant décide (sa garde, une confirmation…) et répond closed"
-    self closeGuard: [:close | remote send: 'close' window: self with: #()]
+    self closeGuard: [:close | dead isNil ifTrue: [remote send: 'close' window: self with: #()] ifFalse: [close value]]
+  ]
+  isDirty [ ^dirty == true and: [dead isNil] ]
+  dirty: aBoolean [ dirty := aBoolean ]
+  "la VM est morte : la fenêtre le dit (raison), r relance l'application, une autre touche ferme"
+  isDead [ ^dead notNil ]
+  showDead: aReason [
+    dead := aReason ifNil: ['arrêtée'].
+    content := RemoteDeadView new reason: dead.
+    content parent: self.
+    self title: title , ' (arrêtée)'.
+    bounds isNil ifFalse: [self layout].
+    needsFull := true
   ]
   remoteId [ ^remoteId ]
   "rangées reçues au dernier envoi (tests, mise au point)"
@@ -74,23 +93,35 @@ Window subclass: RemoteWindow [
   bounds: aRect [
     bounds := aRect.
     self layout.
+    dead isNil ifFalse: [^needsFull := true].
     remote send: 'bounds' window: self with: {aRect x. aRect y. aRect width. aRect height}
   ]
   active: aBoolean [
     active := aBoolean.
+    dead isNil ifFalse: [^self].
     remote send: 'active' window: self with: {aBoolean}
   ]
-  handleKey: ev [ remote send: 'key' window: self with: {ev}. ^true ]
-  handleMouse: m [ remote send: 'mouse' window: self with: {m button. m action. m x. m y. m mods}. ^true ]
+  handleKey: ev [
+    dead isNil ifFalse: [
+      (Key code: ev) = $r value ifTrue: [remote relaunch] ifFalse: [desktop close: self].
+      ^true].
+    remote send: 'key' window: self with: {ev}.
+    ^true
+  ]
+  handleMouse: m [
+    dead isNil ifFalse: [^true].
+    remote send: 'mouse' window: self with: {m button. m action. m x. m y. m mods}.
+    ^true
+  ]
   releaseCapture [ ]
   "le menu contextuel est celui de l'enfant (il l'ouvre au clic droit) : rien ici"
   menuEntries [ ^#() ]
   pasteText: aString [ remote send: 'paste' window: self with: {aString}. ^true ]
   "rien à dessiner ici : le tampon est celui que l'enfant envoie (à la taille de la fenêtre, blanc
    en attendant)"
-  renderBuffer [ self ensureBuffer ]
-  renderDirty [ self ensureBuffer ]
-  hasDamage [ ^false ]
+  renderBuffer [ dead isNil ifTrue: [self ensureBuffer] ifFalse: [super renderBuffer] ]
+  renderDirty [ dead isNil ifTrue: [self ensureBuffer] ifFalse: [super renderDirty] ]
+  hasDamage [ ^dead notNil and: [super hasDamage] ]
   ensureBuffer [
     (bounds isNil or: [self hasBufferOfSize]) ifTrue: [^self].
     buffer := Screen width: (bounds width max: 1) height: (bounds height max: 1).
@@ -99,7 +130,7 @@ Window subclass: RemoteWindow [
   "rangées de l'enfant : seulement si elles sont à la taille de la fenêtre"
   applyRows: rows width: w height: h cursor: c [
     | cells |
-    (bounds notNil and: [bounds width = w and: [bounds height = h]]) ifFalse: [^false].
+    (dead isNil and: [bounds notNil and: [bounds width = w and: [bounds height = h]]]) ifFalse: [^false].
     self ensureBuffer.
     cells := buffer cells.
     rows do: [:r | | y line d |
@@ -115,11 +146,20 @@ Window subclass: RemoteWindow [
 ]
 
 Application subclass: RemoteApplication [
-  | domain channel remoteName byId sent acked waitingSince ackSem lock stopping uiSpec remoteActions remoteKeymap remoteMenuBar uiVersion remoteClass output |
+  | domain channel remoteName byId sent acked waitingSince ackSem lock stopping uiSpec remoteActions remoteKeymap remoteMenuBar uiVersion remoteClass output document |
   RemoteApplication class >> appName [ ^'Application dans une VM' ]
-  "lance l'application de classe aName (son nom) dans une VM à elle, rattachée à aDesktop"
-  RemoteApplication class >> launch: aName in: aDesktop [
-    ^self runNew: [:app | app startRemote: aName. app] in: aDesktop
+  "lance l'application de classe aClassOrName (la classe, ou son nom) dans une VM à elle,
+   rattachée à aDesktop ; une application à instance unique déjà lancée revient au premier plan"
+  RemoteApplication class >> launch: aClassOrName in: aDesktop [ ^self launch: aClassOrName in: aDesktop document: nil ]
+  "et l'ouvre sur un document (chemin absolu, accordé à son accès)"
+  RemoteApplication class >> launch: aClassOrName in: aDesktop document: aPath [
+    | name c old |
+    name := aClassOrName isString ifTrue: [aClassOrName asString] ifFalse: [aClassOrName name asString].
+    c := Application allSubclasses detect: [:k | k name asString = name] ifNone: [nil].
+    (c notNil and: [c isSingleInstance and: [aDesktop notNil]]) ifTrue: [
+      old := aDesktop applicationOfClass: c.
+      old isNil ifFalse: [old bringToFront. ^old]].
+    ^self runNew: [:app | app startRemote: name document: aPath. app] in: aDesktop
   ]
   appName [ ^remoteName ifNil: [self class appName] ]
   domain [ ^domain ]
@@ -136,7 +176,10 @@ Application subclass: RemoteApplication [
     o size > 10000 ifTrue: [o := o copyFrom: o size - 9999 to: o size].
     output := o
   ]
-  startRemote: aName [
+  startRemote: aName [ ^self startRemote: aName document: nil ]
+  document [ ^document ]
+  appClass [ ^remoteClass ifNil: [self class] ]
+  startRemote: aName document: aPath [
     | a w port |
     byId := Dictionary new.
     sent := 0. acked := 0.
@@ -145,6 +188,8 @@ Application subclass: RemoteApplication [
     remoteName := aName asString.
     remoteClass := Application allSubclasses detect: [:k | k name asString = remoteName] ifNone: [nil].
     appAccess := remoteClass isNil ifTrue: [FileAccess new] ifFalse: [remoteClass newAppAccess].
+    document := aPath.
+    aPath isNil ifFalse: [appAccess addRoot: aPath writable: true].
     domain := Domain spawn: (DomainSpec container name: remoteName; yourself).
     w := domain world.
     "fichiers servis ici sous l'accès de l'application ; le canal des fichiers porte aussi le
@@ -156,7 +201,7 @@ Application subclass: RemoteApplication [
     channel := w fileServer channel.
     w evaluate: 'RemoteAppServer serveParent. nil'.
     a := desktop isNil ifTrue: [Rect x: 0 y: 0 width: 80 height: 24] ifFalse: [desktop area].
-    channel notify: 'start' arguments: {remoteName. a width. a height}
+    channel notify: 'start' arguments: {remoteName. a width. a height. aPath}
   ]
   "--- vers l'enfant : notifications comptées (l'accusé de l'enfant dit le dernier traité)"
   send: anEvent window: aWindow with: args [ ^self send: anEvent id: aWindow remoteId with: args ]
@@ -215,6 +260,7 @@ Application subclass: RemoteApplication [
       w := byId removeKey: a first ifAbsent: [nil].
       ^(w isNil or: [desktop isNil]) ifFalse: [desktop forceClose: w]].
     aMethod = 'message' ifTrue: [^desktop isNil ifFalse: [desktop message: a first]].
+    aMethod = 'dirty' ifTrue: [w := self windowAt: (a at: 1). ^w isNil ifFalse: [w dirty: (a at: 2) == true]].
     aMethod = 'ui' ifTrue: [^self remoteUi: a].
     aMethod = 'ask' ifTrue: [^self remoteAsk: (a at: 1) kind: (a at: 2) spec: (a at: 3)].
     aMethod = 'clip' ifTrue: [^TextView clipboard: a first].
@@ -304,14 +350,31 @@ Application subclass: RemoteApplication [
     ^w
   ]
   "l'enfant est mort (ou le canal fermé) : ses fenêtres se ferment"
+  "l'enfant est mort (ou le canal fermé) : la fenêtre principale le dit, les autres se ferment"
   remoteDied [
-    | ws |
+    | ws main reason |
     waitingSince := nil.
     ackSem signal.
-    ws := byId values.
+    ws := (byId values asSortedCollection: [:x :y | x remoteId <= y remoteId]) asArray.
     byId := Dictionary new.
     (desktop isNil or: [stopping == true]) ifTrue: [^self].
-    ws do: [:w | desktop forceClose: w]
+    reason := [domain stopReason] on: Error do: [:e | nil].
+    desktop message: self appName , ' arrêtée' , (reason isNil ifTrue: [''] ifFalse: [' : ' , reason printString]).
+    ws isEmpty ifTrue: [^self quit].
+    main := ws first.
+    (ws copyFrom: 2 to: ws size) do: [:w | desktop forceClose: w].
+    main showDead: (reason isNil ifTrue: [nil] ifFalse: [reason printString]).
+    desktop deferUI: [desktop invalidate]
+  ]
+  isRemoteDead [ ^byId isEmpty and: [windows anySatisfy: [:w | w isDead]] ]
+  "relance l'application arrêtée (même classe, même document) dans une VM neuve"
+  relaunch [
+    | new |
+    "la nouvelle d'abord : quitter arrête le processus de celle-ci, qui exécute peut-être ceci"
+    "la classe (remoteName devient le nom affiché de l'application)"
+    new := self class runNew: [:app | app startRemote: (remoteClass isNil ifTrue: [remoteName] ifFalse: [remoteClass name asString]) document: document. app] in: desktop.
+    self quit.
+    ^new
   ]
   "la VM s'arrête avec l'application"
   stopProcess [
@@ -337,10 +400,12 @@ Desktop subclass: ChildDesktop [
   openMenu: entries atX: x y: y [ ^server ask: #menu kind: 'menu' spec: {x. y. server menuSpec: entries} then: entries asArray else: nil ]
   openFileDialog: aDialog then: aBlock [ ^server ask: #file kind: 'file' spec: aDialog remoteSpec then: aBlock else: nil ]
   toggleZoom [ ^server notifyHost: 'zoom' with: #() ]
+  "une application placée dans sa VM tourne ici (pas de VM dans la VM)"
+  hostsVms [ ^false ]
 ]
 
 Object subclass: RemoteAppServer [
-  | channel desktop app ids nextId sentCells titles seq lastMessage asks nextAsk lastUi |
+  | channel desktop app ids nextId sentCells titles seq lastMessage asks nextAsk lastUi dirties |
   "dans l'enfant (appelé par l'hôte dans une évaluation) : le canal vers le parent"
   RemoteAppServer class >> serveParent [ ^self new connect ]
   connect [
@@ -349,6 +414,7 @@ Object subclass: RemoteAppServer [
     nextId := 0.
     sentCells := Dictionary new.
     titles := Dictionary new.
+    dirties := Dictionary new.
     seq := 0.
     asks := Dictionary new.
     nextAsk := 0.
@@ -362,14 +428,14 @@ Object subclass: RemoteAppServer [
   application [ ^app ]
   rpcRequest: aMethod arguments: args [ ^nil ]
   rpcNotification: aMethod arguments: args [
-    aMethod = 'start' ifTrue: [^self start: (args at: 1) width: (args at: 2) height: (args at: 3)].
+    aMethod = 'start' ifTrue: [^self start: (args at: 1) width: (args at: 2) height: (args at: 3) document: (args size >= 4 ifTrue: [args at: 4] ifFalse: [nil])].
     desktop isNil ifTrue: [^nil].
     seq := seq + 1.
     [self event: aMethod window: (self windowAt: args first) arguments: (args copyFrom: 2 to: args size)]
       on: Error do: [:e | desktop message: 'Erreur : ' , e messageText. e return: nil].
     self flush
   ]
-  start: aName width: w height: h [
+  start: aName width: w height: h document: aPath [
     | c |
     desktop := ChildDesktop on: (Screen width: w height: h).
     desktop server: self.
@@ -381,7 +447,9 @@ Object subclass: RemoteAppServer [
     c := Application allSubclasses detect: [:k | k name asString = aName asString] ifNone: [nil].
     c isNil ifTrue: [^channel notify: 'message' arguments: {'application inconnue : ' , aName asString}].
     channel notify: 'hello' arguments: {c appName}.
-    [app := c launchIn: desktop] on: Error do: [:e | desktop message: 'Erreur : ' , e messageText].
+    [app := c launchIn: desktop.
+     (aPath notNil and: [app notNil]) ifTrue: [app openDocument: aPath]]
+      on: Error do: [:e | desktop message: 'Erreur : ' , e messageText].
     self flush
   ]
   windowAt: n [ ids keysAndValuesDo: [:w :k | k = n ifTrue: [^w]]. ^nil ]
@@ -482,12 +550,16 @@ Object subclass: RemoteAppServer [
         n := ids removeKey: w.
         sentCells removeKey: n ifAbsent: [nil].
         titles removeKey: n ifAbsent: [nil].
+        dirties removeKey: n ifAbsent: [nil].
         channel notify: 'closed' arguments: {n}]].
     desktop windows do: [:w | | n |
       n := ids at: w.
       (titles at: n ifAbsent: [nil]) = w title ifFalse: [
         titles at: n put: w title.
         channel notify: 'title' arguments: {n. w title}].
+      (dirties at: n ifAbsent: [false]) = w isDirty ifFalse: [
+        dirties at: n put: w isDirty.
+        channel notify: 'dirty' arguments: {n. w isDirty}].
       w renderDirty.
       (self sendRowsOf: w id: n) ifTrue: [any := true]].
     (desktop statusMessage notNil and: [desktop statusMessage notEmpty and: [desktop statusMessage ~= lastMessage]]) ifTrue: [
@@ -512,6 +584,18 @@ Object subclass: RemoteAppServer [
     sentCells at: n put: cells copy.
     channel notify: 'rows' arguments: {n. width. b height. rows asArray. {b cursorX. b cursorY. b isCursorShown}. seq}.
     ^true
+  ]
+]
+
+"contenu d'une fenêtre dont la VM est morte"
+View subclass: RemoteDeadView [
+  | reason |
+  reason: aString [ reason := aString ]
+  drawOn: c [
+    c fill: c bounds attr: 0.
+    c text: 'Application arrêtée' x: 1 y: 1 attr: 0.
+    c text: reason x: 1 y: 2 attr: 0.
+    c text: 'r : relancer   autre touche : fermer' x: 1 y: 4 attr: 0
   ]
 ]
 
@@ -561,4 +645,4 @@ FileDialog class extend [
 "requires: Application Array Delay Desktop Dictionary Domain DomainSpec Error IdentityDictionary MouseEvent
   Object OrderedCollection Rect RpcChannel RpcVmTransport Screen Semaphore View Window Action ActionSet
   BlockClosure Character FileDialog Keymap PromptBox String SystemClipboard TextView FileAccess FileAccessPort
-  Primitive Process RemotePort"
+  Primitive Process RemotePort Key"

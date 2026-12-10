@@ -2001,3 +2001,27 @@ Application subclass: SondeVm [ | v | SondeVm class >> appName [ ^'Sonde VM' ]
     assert!(s.contains("Fichier  Édition  Sonde │"), "{s}");
     assert!(s.contains("touches=4 réponse=ok"), "{s}");
 }
+
+#[test]
+fn the_text_editor_placed_in_its_own_vm() {
+    // plan des applications en VM séparée, étape 4 : TextEditor placement: #vm ; ouvert sur un
+    // fichier depuis un Workspace, l'éditeur tourne dans sa VM (fichier accordé à son accès) ; la
+    // frappe et Ctrl-S (raccourci de l'application, traduit par l'hôte) enregistrent par l'hôte
+    let setup = st_eval("Eval [ TextEditor placement: #vm. Fs write: '/note.txt' with: 'bonjour' ]");
+    let mut now = tool('W');
+    now.extend(typed("TextEditor openIn: Desktop current file: '/note.txt'"));
+    now.push(ctrl('d'));
+    let after = st_eval("Eval [ Transcript showCr: 'FICHIER=' , (Fs read: '/note.txt') ]");
+    let mut vm = make_vm(&[setup, Step::Gui, after], now, 90, 24);
+    vm.feed_keys_at(at(80_000_000), typed("ab"));
+    vm.feed_keys_at(at(85_000_000), [ctrl('s')]);
+    vm.feed_keys_at(at(100_000_000), [ctrl('q')]);
+    vm.run().unwrap_or_else(|e| panic!("{e}: {}", String::from_utf8_lossy(&vm.text())));
+    let out = String::from_utf8_lossy(&vm.text()).into_owned();
+    let mut t = Term::new(90, 24);
+    t.feed(&vm.text());
+    let s = show(&t.last_alt.unwrap());
+    assert!(s.contains("note.txt"), "{s}");
+    assert!(s.contains("abbonjour"), "{s}");
+    assert!(out.contains("FICHIER=abbonjour"), "{s}\n{}", &out[out.len().saturating_sub(300)..]);
+}

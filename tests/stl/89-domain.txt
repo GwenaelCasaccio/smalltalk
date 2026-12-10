@@ -56,6 +56,6 @@ DomainError : a hostCode domain does not support link
 --- placement des applications
 (#vat #hostCode )
 (#host #host )
-Error : placement: #host or #vat (domain presets #host, #hostCode)
+Error : placement: #host, #vat or #vm (domain presets #host, #hostCode, #container)
 --- hiérarchie des erreurs
 (DomainError DomainError DomainError Error )

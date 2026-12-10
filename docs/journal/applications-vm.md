@@ -257,3 +257,45 @@ hors d'elle, powerbox (fichier choisi lu ensuite, mémorisé, repris par un nouv
 gardée par l'application, pas de conteneur dans l'enfant ; le dialogue des fichiers de l'étape 2 est
 maintenant une powerbox (chemins retirés à la fin de chaque test). Suites `rpcprims`, `rpc`,
 `ports` inchangées ; `remoteapp` sous les quatre variantes ; test du bureau réel.
+
+## Étape 4 : placement, cycle de vie
+
+- **Placement `#vm`.** `Application placement: #vm` (ou `DomainSpec container`, préréglage
+  `#container` : `domainPreset`). `launchIn:` — lanceur, menus, `Desktop>>launch:`, descripteurs —
+  lance alors `RemoteApplication launch: laClasse in: unBureau`. Pas de VM dans la VM : l'enfant est
+  une copie de l'hôte (les réglages de placement aussi), et son bureau (`ChildDesktop>>hostsVms`,
+  faux) y lance l'application ; sans cela, l'éditeur placé `#vm` relancerait une VM depuis la
+  sienne (refusé : conteneur confiné). Une application ouverte autrement (`runNew:` et un bloc à
+  exécuter dans l'application : un outil ouvert sur un objet) tourne dans l'hôte : un bloc ne
+  traverse pas le lien.
+- **Document.** `RemoteApplication launch:in:document:` accorde le chemin à l'accès de l'application
+  avant le démarrage et le passe à l'enfant (`start`), qui l'ouvre par `Application>>openDocument:`
+  (nouveau, rien par défaut ; `TextEditor` ouvre le fichier). `TextEditor openIn:file:` (commande
+  `edit`, ouverture d'un fichier par un outil) passe par là quand l'éditeur est placé `#vm`.
+- **Instance unique, applications par classe.** `Application>>appClass` (la classe de l'enfant pour
+  une application distante) sert à `Desktop>>applicationOfClass:`, au lanceur (application déjà
+  lancée) et au retrait d'un chemin accordé ; une application à instance unique déjà lancée revient
+  au premier plan.
+- **Modifications non enregistrées.** L'enfant dit quand une fenêtre change d'état (`dirty {w.
+  booléen}`) ; `RemoteWindow>>isDirty` le rend : quitter le bureau demande confirmation, comme
+  pour une fenêtre de l'hôte.
+- **Application arrêtée.** Quand la VM meurt (erreur fatale, tas plein…), la fenêtre principale reste
+  avec « Application arrêtée » et la raison (`Domain>>stopReason`) ; les autres se ferment, la barre
+  d'état le dit. `r` relance l'application dans une VM neuve (même classe, même document : la
+  nouvelle d'abord, puis l'ancienne quitte — quitter arrête le processus qui exécute la relance),
+  une autre touche ferme la fenêtre et l'application. (Erreur trouvée en chemin : `allButFirst`
+  n'existe pas dans le noyau ; l'erreur d'un bloc posté par la fermeture du canal était avalée.)
+- **Outil Isolation des applications** : Espace fait passer une application de l'hôte à un vat
+  léger, puis à sa VM (`[hôte]`, `[vat]`, `[VM]`).
+- Guide : `docs/applications.md`, « Dans sa VM ».
+
+Tests : `tests/sunit/remoteapp.st` (28, 6 nouveaux ; la mort de l'enfant vérifie maintenant la
+fenêtre arrêtée) — fenêtre arrêtée fermée par une touche, relance dans une VM neuve, placement par
+`DomainSpec container` et lancement par un descripteur (comme le lanceur), ouverture sur un document
+accordé, état modifié dit à l'hôte ; `tests/stl/88-vatextensions` (le cycle de l'outil passe par
+`#vm`) ; `tests/tui.rs` `the_text_editor_placed_in_its_own_vm` : le vrai éditeur placé `#vm`, ouvert
+sur un fichier depuis un Workspace, deux lettres tapées puis Ctrl-S (raccourci de l'éditeur traduit
+par l'hôte) : le fichier est enregistré par l'hôte sous l'accès de l'application.
+`tests/stl/81-lowspacerunaway` : avec le noyau un peu plus gros, l'occupation de départ tombe juste
+au seuil de 90 % et le niveau 2 est signalé deux fois ; le programme affiche maintenant les niveaux
+vus (sans leur nombre), ce qu'il voulait vérifier.

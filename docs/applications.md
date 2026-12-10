@@ -19,6 +19,7 @@ Sommaire :
 - [Styles](#styles)
 - [Calculs longs](#calculs-longs)
 - [Dans un vat léger](#dans-un-vat-léger)
+- [Dans sa VM](#dans-sa-vm)
 - [Tester une application](#tester-une-application)
 - [Pièges](#pièges)
 
@@ -311,7 +312,7 @@ serveur de discussion et l'assistant.
 - `Vat denialsDuring: [ … ]` dit ce qui lui est refusé.
 
 L'application **Isolation des applications** (menu des applications, `GrantsTool`) montre le
-placement de chaque application (`[vat]` / `[hôte]`, Espace le change pour les lancements suivants)
+placement de chaque application (`[hôte]` / `[vat]` / `[VM]`, Espace le change pour les lancements suivants)
 et les chemins accordés par le dialogue des fichiers (Suppr les retire).
 
 Outils de développement placés dans un vat : le Browser y prend son environnement de l'hôte
@@ -343,6 +344,38 @@ Object subclass: Rappel [
   Rappel class >> startExtension [ Bureau message: 'extension chargée' ]
 ]
 ```
+
+## Dans sa VM
+
+Un vat léger borne l'autorité d'une application, pas ses pannes : un tas plein ou une erreur fatale
+du runtime y arrête toute la session. Placée **dans sa VM** (`#vm`), une application tourne dans une
+VM enfant à elle : son tas, ses pannes, ses fichiers.
+
+```smalltalk
+TextEditor placement: #vm.            "ou DomainSpec container"
+TextEditor launchIn: Desktop current. "lanceur, menus : une VM neuve (≈ 130 ms, 36 Mo)"
+TextEditor openIn: Desktop current file: '/notes/a.txt'.   "sur un document, accordé"
+```
+
+- Lancée par `launchIn:` (lanceur, menus, `Desktop>>launch:`) ou sur un document
+  (`Application>>openDocument:`, à redéfinir : l'éditeur ouvre le fichier). Ouverte autrement
+  (`runNew:` et un bloc à exécuter dans l'application), elle tourne dans l'hôte.
+- L'hôte n'en voit que des fenêtres (`RemoteWindow`) : l'enfant dessine tout et n'envoie que les
+  rangées modifiées. Les touches, la souris et le collage partent sans attendre ; une application
+  qui tarde est marquée « ne répond pas » comme une autre.
+- Ce qu'elle demande au bureau s'ouvre dans l'hôte : invites de la barre du bas, menus, menu
+  contextuel, dialogue des fichiers. Ses actions (menus de la barre, palette, pied de page,
+  raccourcis) sont celles de sa classe, annoncées par l'enfant. Le presse-papiers est celui de
+  l'hôte.
+- Fichiers : les mêmes déclarations que dans un vat léger (`vatFiles`, chemins choisis dans le
+  dialogue des fichiers, mémorisés pour la classe). Réseau, programmes et conteneurs lui sont
+  refusés ; la base objet ne s'ouvre pas depuis deux VM : ces applications restent dans un vat léger.
+- Sa sortie (Transcript) est gardée par l'application (`RemoteApplication>>output`).
+- Si sa VM meurt, sa fenêtre principale reste, « Application arrêtée » avec la raison : `r` la
+  relance (même document), une autre touche la ferme. Le reste du bureau continue.
+- L'outil **Isolation des applications** fait passer une application de l'hôte à un vat léger puis
+  à sa VM (Espace).
+- `RemoteApplication launch: #MaClasse in: unBureau` la lance sans changer son placement.
 
 ## Tester une application
 
