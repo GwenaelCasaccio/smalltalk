@@ -292,7 +292,11 @@ Object subclass: MembraneRef [
    de structure : processus d'un vat léger) : le mandataire générique sert alors. Gardée dans le
    cache des vues de la classe (View edgeEntryOf:views:)."
   MembraneRef class >> compiledFor: aClass views: viewNames extra: selectors selectors: aSet [
-    | e c |
+    | e c m |
+    "un processus sans le droit de créer une sous-classe de MembraneRef (vat léger) : le générique,
+     sans rien garder (un autre processus le pourra)"
+    m := UnitLinker mirror.
+    (m notNil and: [m allows: MembraneRef]) ifFalse: [^nil].
     e := View edgeEntryOf: aClass views: viewNames extra: selectors.
     c := e at: 2.
     c isNil ifFalse: [^c == #none ifTrue: [nil] ifFalse: [c]].

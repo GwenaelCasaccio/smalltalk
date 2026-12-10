@@ -97,26 +97,29 @@ Behavior extend [
     src := aMethod source.
     (src isNil or: [(src includesSubstring: '<view:') not]) ifTrue: [^#()].
     names := OrderedCollection new.
+    "dans un processus d'un vat à table de symboles, le parseur rend des symboles du vat : comparés
+     par leur texte, rendus en symboles globaux (le résultat va dans le cache partagé)"
     [(StParser parseMethod: src) pragmas do: [:p |
-      p selector == #view: ifTrue: [| a |
+      p selector asString = 'view:' ifTrue: [| a |
         a := p arguments first.
-        a isSymbol ifTrue: [names add: a].
-        (a isArray and: [a allSatisfy: [:x | x isSymbol]]) ifTrue: [names addAll: a]]]]
+        a isSymbol ifTrue: [names add: (Symbol globalNamed: a asString)].
+        (a isArray and: [a allSatisfy: [:x | x isSymbol]]) ifTrue: [
+          a do: [:x | names add: (Symbol globalNamed: x asString)]]]]]
       on: Error do: [:e | ^#()].
     ^names asArray
   ]
   "sélecteur -> noms des vues, pour la méthode que la recherche trouve (héritées comprises ; en cache)"
   declaredViews [ ^View declaredViewsOf: self ]
+  "celles de la superclasse (en cache : chaque classe ne relit que ses propres méthodes), puis les
+   siennes, qui les remplacent (une redéfinition sans pragma retire le sélecteur)"
   computeDeclaredViews [
-    | d chain |
+    | d |
     d := IdentityDictionary new.
-    chain := OrderedCollection new.
-    self withAllSuperclassesDo: [:c | chain addFirst: c].
-    chain do: [:c |
-      c selectorsAndMethodsDo: [:s :m |
-        (s includes: $@) ifFalse: [| v |
-          v := c viewsOfMethod: m.
-          v isEmpty ifTrue: [d removeKey: s ifAbsent: [nil]] ifFalse: [d at: s put: v]]]].
+    self superclass isNil ifFalse: [(View declaredViewsOf: self superclass) keysAndValuesDo: [:s :v | d at: s put: v]].
+    self selectorsAndMethodsDo: [:s :m |
+      (s includes: $@) ifFalse: [| v |
+        v := self viewsOfMethod: m.
+        v isEmpty ifTrue: [d removeKey: s ifAbsent: [nil]] ifFalse: [d at: s put: v]]].
     ^d
   ]
   withAllSuperclassesDo: aBlock [

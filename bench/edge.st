@@ -1,4 +1,4 @@
-"unités: 8000 — envois à travers un bord (plan des bords et des vues) : 2000 envois directs, 2000 à travers une membrane restreinte (résultat entier), 2000 qui rendent l'objet lui-même, 2000 qui rendent un objet neuf (enveloppé)"
+"unités: 8000 — envois à travers un bord (plan des bords et des vues) : 2000 envois directs, 2000 à travers un bord à sélecteurs explicites (mandataire compilé, résultat entier), 2000 qui rendent l'objet lui-même (son mandataire), 2000 qui rendent un objet neuf (opaque, table faible)"
 Object subclass: EdgeBenchBox [
   | n |
   EdgeBenchBox class >> new [ ^self basicNew setN ]
