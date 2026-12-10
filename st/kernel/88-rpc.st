@@ -16,9 +16,10 @@
    ch close.
 
  Le gestionnaire (handler) reçoit rpcRequest: méthode arguments: args (sa réponse est le résultat)
- et rpcNotification: méthode arguments: args. Chaque message reçu est traité dans un processus à
- lui : un gestionnaire peut appeler l'autre bout pendant qu'il répond (appels emboîtés dans les
- deux sens, rappels). Un message invalide (octets illisibles, forme inconnue) ferme le canal ;
+ et rpcNotification: méthode arguments: args. Chaque requête reçue est traitée dans un processus à
+ elle : un gestionnaire peut appeler l'autre bout pendant qu'il répond (appels emboîtés dans les
+ deux sens, rappels). Les notifications sont traitées dans l'ordre d'arrivée, par un seul
+ processus du canal (une sortie envoyée caractère par caractère reste dans l'ordre). Un message invalide (octets illisibles, forme inconnue) ferme le canal ;
  l'autre bout fermé ou mort : les appels en attente lèvent RpcDied.
 
  Transport : tout objet qui répond à send: aString (un message), receive (le message suivant, nil à
@@ -46,7 +47,7 @@ Object subclass: RpcPending [
 ]
 
 Object subclass: RpcChannel [
-  | transport handler pending nextId lock reader closed |
+  | transport handler pending nextId lock reader closed notes |
   RpcChannel class >> on: aTransport handler: anObject [ ^self basicNew setTransport: aTransport handler: anObject ]
   setTransport: aTransport handler: anObject [
     transport := aTransport.
@@ -102,6 +103,7 @@ Object subclass: RpcChannel [
       waiting := pending values.
       pending := Dictionary new].
     waiting do: [:p | p die].
+    notes isNil ifFalse: [notes nextPut: nil].
     "le lecteur reçoit la fin (nil) et s'arrête"
     [transport close] on: Error do: [:e | nil]
   ]
@@ -132,7 +134,16 @@ Object subclass: RpcChannel [
       p := lock critical: [pending removeKey: (msg at: 2) ifAbsent: [nil]].
       ^p isNil ifFalse: [p resolve: (msg at: 4) error: (msg at: 3)]].
     k = 0 ifTrue: [^[self serve: msg] fork].
-    [handler rpcNotification: (msg at: 2) arguments: (msg at: 3)] fork
+    notes isNil ifTrue: [
+      notes := SharedQueue new.
+      [self notifyLoop] fork].
+    notes nextPut: msg
+  ]
+  "les notifications, une à la fois dans l'ordre ; une erreur du gestionnaire n'arrête pas les suivantes"
+  notifyLoop [
+    | m |
+    [(m := notes next) isNil] whileFalse: [
+      [handler rpcNotification: (m at: 2) arguments: (m at: 3)] on: Error do: [:e | nil]]
   ]
   "une requête : la réponse du gestionnaire, ou le texte de son erreur ; une réponse qui ne se code
    pas par Wire devient une erreur"

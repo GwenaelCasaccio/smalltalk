@@ -2,7 +2,7 @@
  primitive exécutée ailleurs, par transport : appel direct d'une primitive d'autorité, codage Wire
  d'un appel et de sa réponse, deux processus de la VM (sémaphores), demande à une VM enfant, ligne
  renvoyée par un programme (tubes d'un Job), par une socket TCP locale, par une socket Unix ; appel
- du canal RPC sur une socket Unix et vers une VM enfant.
+ du canal RPC sur une socket Unix et vers une VM enfant ; appel système distant (RemotePort).
  Lancer : ./target/release/st --compiler lisp bench/realtime/roundtrip.st
  (lance cat, écoute sur 127.0.0.1:47321 et sur la socket /tmp/roundtrip-bench.sock, retirée à la fin)."
 Object subclass: RoundTripHandler [
@@ -57,6 +57,17 @@ Eval [
   b := RpcChannel on: (RpcStreamTransport on: cli) handler: RoundTripHandler new.
   Transcript showCr: 'canal RPC sur socket Unix, un appel : ' ,
     (us value: [b call: 'add' arguments: #(1 2)] value: 500) printString.
+  b close. srv close.
+  "primitive distante (étape 4) : un appel système (Fs exists:) servi par un PrimitiveServer sur une
+   socket Unix, contre l'appel direct"
+  srv := ServerSocket listenOnUnix: '/tmp/roundtrip-bench.sock'.
+  [| c | c := srv accept. a := PrimitiveServer on: (RpcStreamTransport on: c) policy: PrimitivePort new] fork.
+  cli := Socket connectToUnix: '/tmp/roundtrip-bench.sock'.
+  cli waitConnected.
+  b := RemotePort on: (RpcStreamTransport on: cli).
+  Transcript showCr: 'appel système direct (Fs exists:) : ' , (us value: [Fs exists: '/tmp'] value: 2000) printString.
+  Transcript showCr: 'appel système distant (Fs exists:, socket Unix) : ' ,
+    (us value: [Primitive usePort: b during: [Fs exists: '/tmp']] value: 500) printString.
   b close. srv close.
   w := VmWorld new.
   w evaluate: 'Smalltalk at: #RoundTripSide put: (RpcChannel on: RpcVmTransport toParent handler: RoundTripHandler new). 1'.

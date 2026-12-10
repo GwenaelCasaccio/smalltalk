@@ -297,3 +297,69 @@ correction ; sous l'horloge virtuelle, les événements arrivent à des points e
 produit pas de lui-même, d'où le signal provoqué), `testSocketWaitsDoNotSpin` (50 allers-retours :
 au plus 6 primitives d'autorité par aller-retour côté client, comptées par un port d'enregistrement
 de l'étape 2).
+
+## Étape 4 : primitives distantes
+
+`st/kernel/88-rpcprims.st` : `RemotePort` (un port de l'étape 2 dont les réponses viennent d'un
+canal RPC de l'étape 3) et `PrimitiveServer` (l'autre bout, qui exécute sous une politique qui est
+elle-même un port).
+
+```smalltalk
+port := RemotePort on: aTransport.          "créé hors du port : son lecteur n'en hérite pas"
+Primitive usePort: port during: [Fs read: '/etc/hostname'].
+server := PrimitiveServer on: aTransport policy: (FilterPort new allowGenres: #(#system); yourself).
+```
+
+- **Ce qui part** (l'inventaire de l'étape 0) : la sortie (genre 1) par une notification, sans
+  attendre ; les appels système (`fsSys`, `fsSysDir`, `fsSysDirEnv`) dont l'opération est dans
+  `remoteOps` (par défaut `RemotePort fileOps` : fichiers et environnement ; `execOps` pour lancer
+  des programmes chez le serveur) ; le terminal (genre 7 : lire, vider, taille, réveil, attente).
+  Tout le reste s'exécute ici, par le port d'en dessous : les opérations qui ne sont pas dans
+  `remoteOps` (événements du réseau — le gestionnaire du vecteur 19 tourne dans le processus
+  interrompu, qui a le port —, horloge, compte d'instructions) et tout ce qui agit sur cette VM.
+- **Le résultat de longueur variable.** `Fs primFetch` (genre 0) lit le résultat du dernier appel
+  système dans le processus (`sysResult`). Le serveur le lit dans le processus qui a fait l'appel et
+  le renvoie avec le statut ; le port le pose dans le processus appelant (`Process>>sysResult:`,
+  champ que le noyau écrit déjà). Pas de genre changé, pas de primitive nouvelle.
+- **La capacité.** Le crochet du runtime passe avant la vérification de la capacité en dernier
+  argument (`capSys:…`) : le port la trouve dans les arguments (un de plus que l'arité de l'appel
+  système). Elle ne se copie pas et ne part pas ; si elle ne permet plus les appels système
+  (révoquée, atténuée), l'appel est refusé ici (-1, comme le repli) et rien ne part. Sinon l'appel
+  s'exécute chez le serveur avec ses droits à lui (`Fs primSys:…` du serveur : sa capacité, ou son
+  accès dans un vat léger). Tenir un canal vers un serveur est le droit ; un port ne donne rien
+  qu'il n'ait.
+- **Le terminal.** L'attente de l'entrée prend un sémaphore, qui ne se copie pas : le port envoie un
+  jeton, le serveur attend sur un sémaphore à lui et renvoie la notification `signal` avec le jeton ;
+  le port signale alors celui du processus.
+- **Le serveur** ne sert que ces primitives, sur leurs receveurs (`Fs`, `Terminal` ; nil pour la
+  sortie) ; nom, receveur, nombre et forme des arguments venus du canal sont vérifiés (octets non
+  fiables) et une erreur revient au client en `RpcError`. La politique répond comme pour un appel
+  local : `FilterPort` avec un bloc de refus qui rend -1 donne au client un refus ordinaire, sans
+  bloc une `RpcError`.
+- **Ordre de la sortie.** Le canal traitait chaque notification dans un processus à elle : rien ne
+  garantissait l'ordre de caractères envoyés un par un. Les notifications sont maintenant traitées
+  dans l'ordre d'arrivée par un seul processus du canal (une erreur du gestionnaire n'arrête pas les
+  suivantes) ; les requêtes gardent un processus chacune.
+- **Pas fait** : attendre un programme ou une socket du serveur (ses événements arrivent chez lui) ;
+  les numéros rendus par le serveur (fichiers ouverts, programmes) sont les siens et ne valent que
+  pour lui.
+
+Cliquet : nommer `Processor`, `Fs` ou `Capability` dans une méthode nouvelle augmente
+`#serviceMethods`. Le port n'en nomme aucun (arité au lieu de `Capability`, `Process active` au lieu
+de `Processor activeProcess`) ; le serveur nomme `Fs` (une méthode). `Process class>>active` est
+nouveau, et les méthodes de `Fs` qui ne nommaient `Processor` que pour le processus actif passent par
+lui : le compte baisse de 770 à **759** (borne resserrée).
+
+Mesures (instructions de la VM, CLI ; la machine était chargée pendant ces essais, les temps sont
+donc pessimistes) : `Fs exists:` direct 42 600 instructions ; distant sur socket Unix, les deux bouts
+dans la même VM, 1,32 million — le coût d'un appel du canal RPC (étape 3d), rien de plus. En temps :
+≈ 50 µs direct, ≈ 4,5 ms distant sous charge (l'appel RPC seul : ≈ 3,5 ms dans le même essai, 1,47
+ms sur machine calme à l'étape 3d).
+
+Tests (`tests/sunit/rpcprims.st`, 11) : fichiers écrits et lus chez le serveur, résultat rendu par
+`primFetch`, refus de la politique (valeur ou `RpcError`), primitives qui restent ici (port local en
+dessous), capacité révoquée refusée ici sans envoi, sortie dans l'ordre, terminal (taille, vider,
+attente traduite), le serveur ne sert que le monde extérieur (nom, receveur, arité, type refusés),
+serveur parti (`RpcDied`), héritage par les processus créés, VM enfant dont les fichiers sont servis
+par le parent. Suite entière ; `rpcprims`, `rpc`, `ports` sous `ST_JIT_THRESHOLD=1`,
+`STL_COMPILER=smalltalk` et `ST_GC_VERIFY=1 ST_GC_YOUNG=65536`.
