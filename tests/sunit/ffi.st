@@ -64,8 +64,9 @@ Object subclass: FfiSimulator [
   emit: o signal: aName arguments: args [
     | r |
     r := nil.
-    (conns select: [:c | c first == o and: [c last = aName]]) keysAndValuesDo: [:n :c |
-      r := channel call: 'signal' arguments: {n. self ref: o. args}].
+    (conns keys asSortedCollection: [:x :y | x <= y]) do: [:n | | c |
+      c := conns at: n.
+      (c first == o and: [c last = aName]) ifTrue: [r := channel call: 'signal' arguments: {n. self ref: o. args}]].
     ^r
   ]
   invoke: o method: m arguments: a [
@@ -111,6 +112,10 @@ Object subclass: FfiSimulator [
       conns at: nextConn put: {o. a at: 2}.
       ^nextConn].
     aMethod = 'disconnect' ifTrue: [conns removeKey: (a at: 2) ifAbsent: [nil]. ^nil].
+    aMethod = 'emit' ifTrue: [
+      o := self objectOf: (a at: 1).
+      (self type: (o at: #type) has: 4 named: (a at: 2)) ifFalse: [^self error: 'no signal ' , (a at: 2) printString].
+      ^self out: (self emit: o signal: (a at: 2) arguments: (a at: 3))].
     aMethod = 'describe' ifTrue: [^self info: (a at: 1)].
     aMethod = 'typeOf' ifTrue: [^(self objectOf: (a at: 1)) at: #type].
     ^self error: 'unknown request ' , aMethod
@@ -183,6 +188,19 @@ TestCase subclass: FfiTest [
     b disconnect: c.
     b clicked.
     (self expect: n) to equal: 2
+  ]
+  "signal émis par l'assistant à la demande ; sa valeur est celle du bloc"
+  testEmit [
+    | win b n |
+    win := ffi new: 'Sim.Window'.
+    b := (ffi type: 'Sim.Button') newWithLabel: 'OK'.
+    n := 0.
+    b on: 'clicked' do: [:btn | n := n + 1].
+    win on: 'close-request' do: [:w | #garde].
+    b emit: 'clicked'.
+    (self expect: n) to equal: 1.
+    (self expect: (win emit: 'close-request')) to equal: #garde.
+    (self expect: [b emit: 'nothing']) to raise: FfiError
   ]
   "la réponse du bloc est celle du signal"
   testSignalAnswer [

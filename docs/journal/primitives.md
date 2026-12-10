@@ -520,3 +520,29 @@ arguments de sortie, identité d'un objet rendu, signaux (émetteur, argument, r
 signal, déconnexion, `notify::enabled`), erreurs (méthode, type d'argument, nombre d'arguments,
 type, propriété, signal, objet d'un mauvais type — l'assistant sert encore ensuite), `describe`,
 références rendues quand les mandataires meurent, assistant tué (`RpcDied`).
+
+## Étape 8 : GTK 4
+
+GTK 4 passe par le même assistant, sans code propre à GTK : `require: 'Gtk' version: '4.0'`, puis
+`ffi call: 'Gtk' method: 'init' arguments: #()`. La boucle de GTK est celle de GLib que l'assistant
+fait déjà tourner : une fenêtre présentée (`present`) vit et répond aux clics pendant que la VM
+attend ; chaque clic est un signal qui appelle le bloc dans la VM.
+
+- **`emit`** (requête nouvelle, protocole inchangé en version) : `{objet. signal. arguments}`, émis
+  par l'assistant (`g_signal_emitv`, arguments vérifiés en nombre et convertis à leur type), la
+  valeur rendue par les gestionnaires. Côté Smalltalk : `obj emit: 'clicked'`, `emit:with:`,
+  `emit:withArguments:`. Sert à piloter une interface sans écran réel et dans les tests :
+  `gtk_widget_activate` d'un bouton ne fait qu'armer une minuterie de GTK, le signal vient plus tard.
+  Aussi dans `FfiSimulator` (`tests/sunit/ffi.st`, `testEmit` ; le simulateur appelait les
+  connexions par un `select:` de `Dictionary` qui perd les clés : corrigé, par ordre de connexion).
+- **Pointeur facultatif à nil** dans l'assistant (objet, structure ou rappel `nullable` : NULL),
+  et requête `stats` (handles et connexions tenus, pour les tests).
+- `ffi/examples/compteur.st` : une fenêtre, un libellé, deux boutons ; fermer la fenêtre rend la
+  main (le bloc de `close-request` signale un sémaphore et rend false).
+
+Tests (`ffi/tests/gtk.st`, 7, `FFI_GTK=1 ffi/test.sh`, un écran ; CI sous `xvfb-run`) : arbre de
+widgets (identité des objets rendus : enfant, parent, frère), `clicked` émis qui rappelle
+l'assistant pendant le signal, `close-request` dont la valeur est celle du bloc, nombre
+d'arguments vérifié, `Gtk.Entry` (méthode d'interface `Gtk.Editable`, signal `changed`),
+propriétés à la construction (énumération, booléen, objet), erreurs (objet d'un mauvais type,
+type abstrait).

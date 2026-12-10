@@ -10,6 +10,7 @@
    win call: 'set_default_size' with: 400 with: 300.
    win get: 'title'.   win set: 'title' to: 'x'.
    win on: 'close-request' do: [:w | false].        le bloc reçoit l'émetteur puis les arguments
+   button emit: 'clicked'.                          signal émis par l'assistant
    ffi release: win.                                ou rien : le handle est rendu quand le mandataire meurt
 
  Protocole (requêtes de la VM à l'assistant ; valeurs du Wire de base ; objet = {#obj. id. 'Type'}
@@ -21,6 +22,8 @@
                                         du type, constructeur)
    get {objet. propriété}             → valeur        set {objet. propriété. valeur} → nil
    connect {objet. signal}            → numéro de connexion   disconnect {objet. numéro} → nil
+   emit {objet. signal. arguments}    → la valeur rendue par les gestionnaires (le signal émis par
+                                        l'assistant : piloter une interface, tests)
    describe {type}                    → {parent|nil. méthodes. propriétés. signaux} (noms)
    typeOf {objet}                     → type
    release {id. n}                    notification : la VM a reçu n fois ce handle et n'en veut plus ;
@@ -87,6 +90,7 @@ Object subclass: FfiSession [
     lock critical: [handlers at: n put: aBlock].
     ^n
   ]
+  emit: anObject signal: aName arguments: anArray [ ^self request: 'emit' arguments: {anObject. aName asString. anArray asArray} ]
   disconnect: anObject connection: n [
     lock critical: [handlers removeKey: n ifAbsent: [nil]].
     ^self request: 'disconnect' arguments: {anObject. n}
@@ -190,6 +194,9 @@ Object subclass: FfiObject [
   set: aProperty to: aValue [ ^session set: self property: aProperty to: aValue ]
   on: aSignal do: aBlock [ ^session connect: self signal: aSignal do: aBlock ]
   disconnect: aConnection [ ^session disconnect: self connection: aConnection ]
+  emit: aSignal [ ^session emit: self signal: aSignal arguments: #() ]
+  emit: aSignal with: a [ ^session emit: self signal: aSignal arguments: {a} ]
+  emit: aSignal withArguments: anArray [ ^session emit: self signal: aSignal arguments: anArray ]
   doesNotUnderstand: aMessage [
     ^session call: self method: (FfiSession methodNameFor: aMessage selector) arguments: aMessage arguments
   ]

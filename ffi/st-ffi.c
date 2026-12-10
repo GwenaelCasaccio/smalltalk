@@ -900,6 +900,42 @@ static int handle(const char *m, const wval *a, wbuf *r, err_t *e) {
     wire_int(r, c->conn);
     return 0;
   }
+  if (strcmp(m, "emit") == 0) {
+    /* {objet. signal. arguments} : émis ici, la valeur rendue par ses gestionnaires */
+    guint sig;
+    GQuark detail;
+    GSignalQuery q;
+    if (a->n != 3 || get_object(&a->items[0], &o, FALSE, e) || get_string(&a->items[1], &s, e) || a->items[2].type != WV_ARR)
+      return set_err(e, "emit: {object. signal. arguments} expected");
+    if (!g_signal_parse_name(s, G_OBJECT_TYPE(o), &sig, &detail, TRUE))
+      return set_err(e, "%s has no signal %s", G_OBJECT_TYPE_NAME(o), s);
+    g_signal_query(sig, &q);
+    if (a->items[2].n != q.n_params) return set_err(e, "%s: %u arguments expected", s, q.n_params);
+    GValue *params = g_new0(GValue, q.n_params + 1);
+    GValue ret = G_VALUE_INIT;
+    int rc = 0;
+    guint set = 1;
+    g_value_init(&params[0], G_OBJECT_TYPE(o));
+    g_value_set_object(&params[0], o);
+    for (guint k = 0; k < q.n_params && rc == 0; k++) {
+      rc = gvalue_from_wire(&params[k + 1], q.param_types[k] & ~G_SIGNAL_TYPE_STATIC_SCOPE, &a->items[2].items[k], e);
+      set = k + 2;
+    }
+    if (rc == 0) {
+      GType rt = q.return_type & ~G_SIGNAL_TYPE_STATIC_SCOPE;
+      if (rt != G_TYPE_NONE) g_value_init(&ret, rt);
+      g_signal_emitv(params, sig, detail, rt != G_TYPE_NONE ? &ret : NULL);
+      if (rt != G_TYPE_NONE) {
+        gvalue_to_wire(r, &ret);
+        g_value_unset(&ret);
+      } else
+        wire_nil(r);
+    }
+    for (guint k = 0; k < set; k++)
+      if (G_IS_VALUE(&params[k])) g_value_unset(&params[k]);
+    g_free(params);
+    return rc;
+  }
   if (strcmp(m, "disconnect") == 0) {
     if (a->n != 2 || get_object(&a->items[0], &o, FALSE, e) || a->items[1].type != WV_INT)
       return set_err(e, "disconnect: {object. connection} expected");
