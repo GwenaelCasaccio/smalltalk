@@ -37,9 +37,17 @@ Error subclass: NotAllowed [ ]
 Error subclass: MembraneError [ ]
 
 Object subclass: Edge [
-  | root outward inward revoked allowed transitive check |
+  | root outward inward revoked allowed transitive check views otherwise explicit perClass |
   "bord transitif (membrane), tout permis"
   Edge class >> on: anObject [ ^self on: anObject allowing: nil transitive: true ]
+  "bord par vues (plan des bords et des vues, étape 2) : chaque objet qui sort est enveloppé avec
+   les sélecteurs des vues nommées que sa classe déclare (<view: #nom>, 89-views.st) ; l'objet de
+   départ doit en avoir une (ViewError). Un objet sans vue : opaque (rendu, comparé, repassé de
+   l'autre côté, mais aucun message), sauf otherwise: #refuse (il ne sort pas : NotAllowed) ou
+   #all (tout permis). allowing: sélecteurs for: classe ajoute des sélecteurs pour une classe sans
+   pragma (classes du noyau). Un bloc qui sort reste appelable (value…) tant que le bord vit."
+  Edge class >> on: anObject view: aSymbol [ ^self on: anObject views: {aSymbol} ]
+  Edge class >> on: anObject views: names [ ^self new setRoot: anObject views: names ]
   Edge class >> on: anObject allowing: selectors [ ^self on: anObject allowing: selectors transitive: true ]
   Edge class >> on: anObject allowing: selectors transitive: aBoolean [
     ^self new setRoot: anObject allowed: (selectors isNil ifTrue: [nil] ifFalse: [selectors asSet]) transitive: aBoolean
@@ -56,6 +64,10 @@ Object subclass: Edge [
     m := x membraneOf.
     s := WriteStream on: String new.
     s nextPutAll: 'wrapped, '; nextPutAll: (m isTransitive ifTrue: ['membrane'] ifFalse: ['facette']).
+    m views isNil ifFalse: [
+      s nextPutAll: ', vues :'.
+      m views do: [:v | s space; nextPutAll: v].
+      m otherwise == #opaque ifFalse: [s nextPutAll: ', sinon '; nextPutAll: m otherwise]].
     m allowed isNil ifFalse: [
       s nextPutAll: ', permis :'.
       (m allowed asArray sort: [:a :b | a <= b]) do: [:sel | s space; nextPutAll: sel]].
@@ -77,6 +89,49 @@ Object subclass: Edge [
       ifTrue: [self wrap: anObject side: #out]
       ifFalse: [MembraneRef membrane: self target: anObject side: #out]
   ]
+  setRoot: anObject views: names [
+    outward := IdentityDictionary new. inward := IdentityDictionary new.
+    revoked := false. transitive := true.
+    views := names asArray. otherwise := #opaque.
+    explicit := IdentityDictionary new. perClass := IdentityDictionary new.
+    (self hasViewFor: anObject class) ifFalse: [
+      ^ViewError new signal: 'no view ' , views printString , ' in ' , anObject class name].
+    root := self wrap: anObject side: #out
+  ]
+  "un objet sans vue : #opaque (défaut), #refuse ou #all"
+  otherwise: aSymbol [
+    (#(#opaque #refuse #all) includes: aSymbol) ifFalse: [^ViewError new signal: 'otherwise: #opaque, #refuse or #all'].
+    otherwise := aSymbol.
+    perClass := IdentityDictionary new
+  ]
+  "sélecteurs permis pour les instances d'une classe qui ne déclare pas de vue"
+  allowing: selectors for: aClass [
+    explicit at: aClass put: selectors asSet.
+    perClass removeKey: aClass ifAbsent: [nil]
+  ]
+  views [ ^views ]
+  otherwise [ ^otherwise ]
+  "ce que le bord permet aux instances d'une classe, côté de celui qui tient le mandataire : un
+   ensemble de sélecteurs, ou #all ; calculé à la première traversée (les vues d'une classe
+   modifiée ensuite ne sont pas relues)"
+  permittedFor: aClass [ ^perClass at: aClass ifAbsent: [perClass at: aClass put: (self computePermitted: aClass)] ]
+  computePermitted: aClass [
+    | r |
+    aClass == BlockClosure ifTrue: [^#(#value #value: #value:value: #value:value:value: #value:value:value:value: #valueWithArguments: #numArgs) asSet].
+    r := Set new.
+    views do: [:v | r addAll: (aClass viewSelectors: v)].
+    r addAll: (explicit at: aClass ifAbsent: [#()]).
+    (r isEmpty and: [otherwise == #all]) ifTrue: [^#all].
+    ^r
+  ]
+  hasViewFor: aClass [ | p | p := self permittedFor: aClass. ^p == #all or: [p notEmpty] ]
+  "le message peut-il aller vers target (côté #out) ?"
+  permits: aSelector to: target [
+    | p |
+    views isNil ifTrue: [^allowed isNil or: [allowed includes: aSelector]].
+    p := self permittedFor: target class.
+    ^p == #all or: [p includes: aSelector]
+  ]
   "le mandataire de l'objet enveloppé"
   proxy [ ^root ]
   revoke [ revoked := true. outward := IdentityDictionary new. inward := IdentityDictionary new ]
@@ -86,6 +141,11 @@ Object subclass: Edge [
   edgeKind [ ^#wrapped ]
   "ce que le bord laisse passer, vu comme un protocole structurel (types) ; nil : tout"
   protocol [
+    | p |
+    views notNil ifTrue: [
+      p := self permittedFor: root membraneTarget class.
+      p == #all ifTrue: [^nil].
+      ^TyProtocol selectors: (p asArray sort: [:a :b | a <= b]) of: root membraneTarget class].
     allowed isNil ifTrue: [^nil].
     ^TyProtocol selectors: (allowed asArray sort: [:a :b | a <= b]) of: root membraneTarget class
   ]
@@ -109,7 +169,11 @@ Object subclass: Edge [
       "un de nos mandataires qui revient de l'autre côté : l'objet lui-même"
       (x membraneOf == self and: [x membraneSide ~~ side]) ifTrue: [^x membraneTarget]].
     table := side == #out ifTrue: [outward] ifFalse: [inward].
-    ^table at: x ifAbsent: [table at: x put: (MembraneRef membrane: self target: x side: side)]
+    ^table at: x ifAbsent: [
+      "bord par vues, #refuse : un objet sans vue ne sort pas"
+      (side == #out and: [views notNil and: [otherwise == #refuse and: [(self hasViewFor: cls) not]]])
+        ifTrue: [^NotAllowed new messageText: 'no view for ' , cls name; signal].
+      table at: x put: (MembraneRef membrane: self target: x side: side)]
   ]
   "copie d'un objet à pointeurs dont la classe se déclare #copy : chaque champ traverse"
   copy: x side: side depth: d [
@@ -124,7 +188,7 @@ Object subclass: Edge [
   forward: selector arguments: args target: target side: side [
     | inner r a |
     revoked ifTrue: [^RevokedReference signal].
-    (side == #out and: [allowed notNil and: [(allowed includes: selector) not]]) ifTrue: [
+    (side == #out and: [(self permits: selector to: target) not]) ifTrue: [
       ^NotAllowed new messageText: 'not allowed: ' , selector printString; signal].
     a := (side == #out and: [check notNil]) ifTrue: [check value: selector value: args] ifFalse: [args].
     transitive ifFalse: [
@@ -216,5 +280,5 @@ Object subclass: DirectoryCapability [
 ]
 
 "unité du noyau : noms libres déclarés (82-units.st, vérifié par tests/sunit/kernelunits.st)"
-"requires: Array Association Error EventualRef FarRef Fs IdentityDictionary LightRef NonBooleanReceiver
-  Object Promise String Transcript TyProtocol WriteStream"
+"requires: Array Association BlockClosure Error EventualRef FarRef Fs IdentityDictionary LightRef
+  NonBooleanReceiver Object Promise Set String Transcript TyProtocol ViewError WriteStream"

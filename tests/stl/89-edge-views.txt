@@ -1,0 +1,32 @@
+--- objet de départ
+(#wrapped 0 (#lecteur ) )
+NotAllowed : not allowed: #depose:
+NotAllowed : not allowed: #vider
+ViewError : no view (#lecteur ) in Object
+wrapped, membrane, vues : lecteur
+{ agence -> any; meme: any -> any; ops -> any; opsCopie -> any; plusTard -> BlockClosure; solde -> any; surChaqueOp: any -> EvCompte }
+--- objets qui sortent : leur propre vue
+(#wrapped 'centre' )
+NotAllowed : not allowed: #fermer
+--- sans vue : opaque
+(#wrapped true )
+NotAllowed : not allowed: #add:
+NotAllowed : not allowed: #size
+true
+--- valeurs et copies
+((2 3 ) #direct )
+--- blocs
+5
+(#wrapped 15 )
+NotAllowed : not allowed: #method
+--- sinon : refus, ou tout
+NotAllowed : no view for OrderedCollection
+1
+ViewError : otherwise: #opaque, #refuse or #all
+--- sélecteurs explicites pour une classe sans pragma
+(1 false )
+NotAllowed : not allowed: #add:
+wrapped, membrane, vues : lecteur guichet
+--- révocation
+RevokedReference : revoked reference
+RevokedReference : revoked reference

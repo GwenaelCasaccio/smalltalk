@@ -218,6 +218,25 @@ Les vues s'héritent : un sélecteur est dans une vue si la méthode que la rech
 pragma (une sous-classe qui redéfinit sans pragma retire le sélecteur de la vue). Un composite a les
 vues de ses composants, sur ses sélecteurs exportés. Une vue inconnue lève `ViewError`.
 
+Un **bord par vues** n'enveloppe un objet qu'avec les vues que sa classe déclare parmi celles du
+bord :
+
+```smalltalk
+e := Edge on: compte view: #lecteur.          "ou views: #(#lecteur #guichet) ; ViewError si compte n'en a aucune"
+e proxy solde.                                 "permis"
+e proxy agence nom.                            "l'agence rendue, enveloppée avec sa propre vue #lecteur"
+e proxy ops                                    "une OrderedCollection, sans vue : opaque (aucun message)"
+e otherwise: #refuse.                          "un objet sans vue ne sort pas (NotAllowed) ; #all : tout permis"
+e allowing: #(#size #isEmpty) for: OrderedCollection.   "pour une classe sans pragma"
+```
+
+Un objet opaque peut être rendu, comparé et repassé de l'autre côté (il redevient l'objet). Un bloc
+qui sort reste appelable (`value`…) tant que le bord vit. Ce qui entre (arguments, blocs de celui
+qui tient le mandataire) est enveloppé dans l'autre sens, sans restriction : l'objet peut appeler
+ce qu'on lui donne, jusqu'à la révocation. Les vues d'une classe sont lues à la première traversée
+d'une de ses instances. Le mieux, pour un état interne : le rendre comme valeur
+(`^ops asArray`, copié) plutôt que l'objet.
+
 Ce que devient une instance qui traverse un bord, la classe le déclare
 (`Behavior>>edgeCrossing`) : `#value` (passe telle quelle : nil, booléens, entiers, caractères,
 symboles, flottants, grands entiers), `#copy` (une copie dont chaque champ traverse à son tour :
