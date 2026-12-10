@@ -36,23 +36,44 @@
  système). Les appels système passent par Fs primSys:… du serveur : sa capacité (Fs capability), ou
  son accès dans un vat léger."
 PrimitivePort subclass: RemotePort [
-  | channel remoteOps waiters nextToken lock |
-  RemotePort class >> on: aTransport [ ^self basicNew setTransport: aTransport ]
+  | channel remoteOps waiters nextToken lock localOps |
+  RemotePort class >> on: aTransport [ ^self new connect: aTransport ]
+  "sans canal : connect: plus tard (un port imposé à un processus neuf qui crée lui-même le canal :
+   son lecteur hérite du port)"
+  RemotePort class >> new [ ^self basicNew init ]
   "opérations système des fichiers et de l'environnement (numéros de src/fs.rs)"
   RemotePort class >> fileOps [ ^#(1 2 3 4 5 6 7 8 9 10 11 12 13 15 16 17 18 19 23 24 25 26 27 28 29 44 55 56 57 72 73) ]
   "lancer des programmes chez le serveur (RUN, EXEC, EXEC_ENV par fsSysDirEnv)"
   RemotePort class >> execOps [ ^#(14 22) ]
-  setTransport: aTransport [
+  "opérations propres à la VM, permises ici à un conteneur confiné : résultat (20, 21), heure,
+   empreintes, éléments de démarrage, code et JIT, compte d'instructions, lien avec le parent et
+   les frères (77-82, 84-87), événements, horloge cachée ; pas de copie de conteneur (76, 83)"
+  RemotePort class >> containerLocalOps [ ^#(20 21 36 43 53 60 61 62 63 64 65 66 70 71 74 75 77 78 79 80 81 82 84 85 86 87 89) ]
+  init [
     waiters := Dictionary new.
     nextToken := 0.
     lock := Semaphore forMutualExclusion.
-    remoteOps := RemotePort fileOps asSet.
-    channel := RpcChannel on: aTransport handler: self
+    remoteOps := RemotePort fileOps asSet
   ]
+  connect: aTransport [ channel := RpcChannel on: aTransport handler: self ]
   channel [ ^channel ]
   remoteOps [ ^remoteOps ]
   remoteOps: aCollection [ remoteOps := aCollection asSet ]
+  "appels système qui ne partent pas : nil, tous exécutés ici ; une collection, seuls ceux-là, les
+   autres refusés (-1, comme le refus d'une capacité) ; un conteneur confiné ne crée pas non plus de
+   conteneur (ses enfants, copies de lui, n'auraient personne pour servir leurs fichiers)"
+  localOps: aCollectionOrNil [ localOps := aCollectionOrNil ifNotNil: [:c | c asSet] ]
+  localOps [ ^localOps ]
+  confine [ self localOps: RemotePort containerLocalOps ]
+  isConfined [ ^localOps notNil ]
   close [ channel close ]
+  "--- ce qui ne part pas"
+  local: aPrimitive receiver: anObject arguments: anArray [
+    localOps isNil ifTrue: [^self forward: aPrimitive receiver: anObject arguments: anArray].
+    (aPrimitive genre = 6 and: [anArray isEmpty or: [(localOps includes: anArray first) not]]) ifTrue: [^-1].
+    aPrimitive name == #vmWorldSpawn ifTrue: [^nil].
+    ^self forward: aPrimitive receiver: anObject arguments: anArray
+  ]
   "--- ce qui part"
   isRemote: aPrimitive receiver: anObject arguments: anArray [
     | g |
@@ -65,7 +86,7 @@ PrimitivePort subclass: RemotePort [
   primitiveCall: aPrimitive receiver: anObject arguments: anArray [
     | args c reply |
     (self isRemote: aPrimitive receiver: anObject arguments: anArray)
-      ifFalse: [^self forward: aPrimitive receiver: anObject arguments: anArray].
+      ifFalse: [^self local: aPrimitive receiver: anObject arguments: anArray].
     aPrimitive genre = 1 ifTrue: [
       channel notify: 'out' arguments: {aPrimitive name. anArray first}.
       ^anObject].
@@ -108,6 +129,11 @@ Object subclass: PrimitiveServer [
   "politique : un port (FilterPort, RecordingPort, StubPort…) ; PrimitivePort new : les droits du
    serveur, sans restriction"
   PrimitiveServer class >> on: aTransport policy: aPort [ ^self basicNew setTransport: aTransport policy: aPort ]
+  "un serveur par connexion acceptée sur aServerSocket (un autre st, par une socket Unix), tous sous
+   la même politique ; rend le processus qui accepte (il s'arrête quand la socket est fermée)"
+  PrimitiveServer class >> acceptOn: aServerSocket policy: aPort [
+    ^[| c | [(c := aServerSocket accept) isNil] whileFalse: [self on: (RpcStreamTransport on: c) policy: aPort]] fork
+  ]
   PrimitiveServer class >> terminalNames [
     ^#(#terminalReadEvent #terminalFlush #terminalSizeCode #terminalWakeInput #terminalWaitInput)
   ]
@@ -191,5 +217,27 @@ Object subclass: PrimitiveServer [
   printOn: aStream [ aStream nextPutAll: 'a PrimitiveServer('; print: channel; nextPut: $) ]
 ]
 
+"politique d'un serveur (ou port local) qui atténue les fichiers par un FileAccess (85-files.st) :
+ un appel système n'est exécuté que si l'accès le couvre (chemins sous ses racines, écriture
+ seulement sous une racine inscriptible, programmes, réseau), avec la capacité de l'accès ; sinon
+ -1 (EPERM), noté dans le journal des refus (FileAccess refusalsDuring:). La sortie passe ; le
+ terminal est refusé (PrimitiveError)."
+PrimitivePort subclass: FileAccessPort [
+  | access |
+  FileAccessPort class >> on: aFileAccess [ ^self basicNew setAccess: aFileAccess ]
+  setAccess: aFileAccess [ access := aFileAccess ]
+  access [ ^access ]
+  primitiveCall: aPrimitive receiver: anObject arguments: anArray [
+    | n op a b |
+    aPrimitive genre = 1 ifTrue: [^self forward: aPrimitive receiver: anObject arguments: anArray].
+    aPrimitive genre = 6 ifFalse: [^PrimitiveError new signal: aPrimitive name , ' refused by the file access'].
+    n := PrimitiveServer systemArity: aPrimitive name.
+    op := anArray at: 1. a := anArray at: 2. b := anArray at: 3.
+    (access permits: op a: a b: b) ifFalse: [FileAccess noteRefusal: op a: a. ^-1].
+    ^access run: op a: a b: b dir: (n >= 4 ifTrue: [anArray at: 4] ifFalse: [nil]) env: (n >= 5 ifTrue: [anArray at: 5] ifFalse: [nil])
+  ]
+  printOn: aStream [ aStream nextPutAll: 'a FileAccessPort('; print: access; nextPut: $) ]
+]
+
 "unité du noyau : noms libres déclarés (82-units.st, vérifié par tests/sunit/kernelunits.st)"
-"requires: Array Dictionary Error Fs Object Primitive PrimitivePort Process RpcChannel Semaphore Terminal"
+"requires: Array Dictionary Error FileAccess Fs Object Primitive PrimitiveError PrimitivePort Process RpcChannel RpcStreamTransport Semaphore Terminal"

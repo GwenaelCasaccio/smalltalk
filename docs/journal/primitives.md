@@ -363,3 +363,58 @@ attente traduite), le serveur ne sert que le monde extérieur (nom, receveur, ar
 serveur parti (`RpcDied`), héritage par les processus créés, VM enfant dont les fichiers sont servis
 par le parent. Suite entière ; `rpcprims`, `rpc`, `ports` sous `ST_JIT_THRESHOLD=1`,
 `STL_COMPILER=smalltalk` et `ST_GC_VERIFY=1 ST_GC_YOUNG=65536`.
+
+## Étape 5 : usages — conteneurs confinés, autre `st`
+
+**Conteneur confiné** (`VmWorld>>confineFiles: aPort`, `st/kernel/88-vmworld.st`) : les appels
+système de la VM enfant sont servis par le parent, sous la politique `aPort`.
+
+```smalltalk
+acc := FileAccess new.  acc addRoot: '/data/projet' writable: true.
+w := VmWorld new.
+w confineFiles: (FileAccessPort on: acc).
+w evaluate: 'Fs read: ''/data/projet/notes.txt'''.   "servi par le parent"
+w evaluate: 'Fs read: ''/etc/passwd'''.              "FileError : refusé (-1)"
+```
+
+- Côté parent : un `PrimitiveServer` sur le lien de l'enfant (`RpcVmTransport toWorld:`), gardé
+  par le `VmWorld` (`fileServer`). Côté enfant, la demande `#confine` (une fois, pour toujours) :
+  l'enfant crée un `RemotePort` sans canal, l'**impose** à un processus neuf qui crée lui-même le
+  canal vers le parent (le lecteur du canal hérite du port), répond, et reprend la boucle de
+  service ; l'ancien processus de service attend pour toujours. Tout ce qui tourne ensuite dans
+  l'enfant (évaluations, chargements, leurs processus, les réglages) hérite du port imposé et ne
+  peut pas le retirer (`PortCell primPop:` refuse un port imposé). Il fallait confiner le
+  processus de service lui-même : dans un conteneur non scellé, le code chargé peut redéfinir des
+  méthodes que la boucle de service exécute.
+- `RemotePort>>confine` (`localOps:`) : les appels système qui ne partent pas ne sont permis ici que
+  s'ils sont propres à la VM (`containerLocalOps` : résultat, heure, empreintes, code, compte
+  d'instructions, lien avec le parent et les frères, événements) ; les autres (réseau, programmes,
+  image…) sont refusés par -1, comme le refus d'une capacité. Pas de conteneur dans un conteneur
+  confiné (`vmWorldSpawn` rend nil, copie 76 refusée) : ses enfants, copies de lui, n'auraient
+  personne pour servir leurs fichiers.
+- `FileAccessPort on: aFileAccess` : politique qui reprend la décision de `FileAccess` (plan des
+  applications en vats légers) — chemins sous ses racines, écriture sous une racine inscriptible,
+  programmes et réseau si permis — et exécute avec la capacité de l'accès ; refus : -1, noté dans
+  `FileAccess refusalsDuring:`. La sortie passe ; le terminal est refusé.
+- Remise à neuf (`reset`) : un nouveau serveur, même politique, et `#confine` de nouveau. Copie
+  d'un conteneur confiné (`cloneOf:`, modèle) : la copie l'est déjà (mémoire copiée), le parent lui
+  sert ses fichiers sous la même politique ; un `#confine` de plus est sans effet.
+- Scellé et confiné se combinent ; un conteneur démarré depuis des sources ne se confine pas.
+
+**Autre `st`** : `PrimitiveServer acceptOn: aServerSocket policy: aPort` sert chaque connexion
+acceptée (un serveur par client, même politique) ; le client :
+`RemotePort on: (RpcStreamTransport on: (Socket connectToUnix: chemin))`. Essayé avec deux
+processus `st` réels sur une socket Unix d'un répertoire de travail : écriture et lecture sous la
+racine permise, lecture et écriture hors d'elle refusées, socket retirée à la fermeture. Pas
+d'option de la CLI : un script de quelques lignes suffit (guide, étape 9).
+
+Bancs : `dbcodec` +0,5 % à l'étape 4 et +0,7 % ici (62 855 → 63 181 → 63 606 par unité, en
+recompilant le noyau de chaque étape), au-dessus du seuil contre la référence en retard. Le banc
+est un calcul pur (codage de la base objet) : la hausse suit la taille du noyau chargé (classes et
+méthodes de plus), pas un chemin changé. Référence pas mise à jour.
+
+Tests (`tests/sunit/rpcprims.st`, `ConfinedWorldTest`, 6) : fichiers permis et refusés dans
+l'enfant, port impossible à retirer et hérité par les processus de l'enfant, réseau et programmes
+refusés, compte d'instructions permis, pas de conteneur imbriqué, remise à neuf qui garde le
+confinement, scellé et confiné, serveur sur socket Unix. Suite entière, `shell`, `tui` ; `rpcprims`
+sous les quatre variantes (JIT, compilateur Smalltalk, deux variantes du GC).

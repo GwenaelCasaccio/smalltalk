@@ -142,3 +142,79 @@ TestCase subclass: RemotePrimitiveTest [
       ensure: [w kill]
   ]
 ]
+
+"Usages (étape 5) : conteneur confiné dont les fichiers sont servis par le parent sous un FileAccess,
+ serveur de primitives pour un autre st sur une socket Unix."
+TestCase subclass: ConfinedWorldTest [
+  | w |
+  tearDown [ w isNil ifFalse: [w kill] ]
+  "/box lisible et inscriptible par le conteneur, rien d'autre"
+  access [
+    | acc |
+    (Fs exists: '/box') ifFalse: [Fs mkdir: '/box'].
+    Fs write: '/box/a.txt' with: 'dedans'.
+    Fs write: '/secret.txt' with: 'dehors'.
+    acc := FileAccess new.
+    acc addRoot: '/box' writable: true.
+    ^acc
+  ]
+  confined [
+    w := VmWorld new.
+    w confineFiles: (FileAccessPort on: self access).
+    ^w
+  ]
+  testFilesUnderTheAccessOnly [
+    self confined.
+    (self expect: w isConfined) to beTrue.
+    (self expect: (w evaluate: 'Fs read: ''/box/a.txt''')) to equal: 'dedans'.
+    (self expect: (w evaluate: 'Fs write: ''/box/b.txt'' with: ''écrit''. 1')) to equal: 1.
+    (self expect: (Fs read: '/box/b.txt')) to equal: 'écrit'.
+    (self expect: (w evaluate: '[Fs read: ''/secret.txt''. #lu] on: FileError do: [:e | #refuse]')) to equal: #refuse.
+    (self expect: (w evaluate: '[Fs write: ''/secret.txt'' with: ''x''. #ecrit] on: FileError do: [:e | #refuse]')) to equal: #refuse.
+    (self expect: (Fs read: '/secret.txt')) to equal: 'dehors'
+  ]
+  "le port est imposé : le code du conteneur ne peut pas le retirer, ses processus en héritent"
+  testConfinementCannotBeRemoved [
+    self confined.
+    (self expect: (w evaluate: 'Primitive currentPort class name')) to equal: #RemotePort.
+    (self expect: (w evaluate: '[PortCell primPop: Primitive currentPort. #retire] on: Error do: [:e | #refuse]')) to equal: #refuse.
+    (self expect: (w evaluate: '| s r | s := Semaphore new. [r := [Fs read: ''/secret.txt''. #lu] on: FileError do: [:e | #refuse]. s signal] fork. s wait. r')) to equal: #refuse
+  ]
+  "le reste des appels système est refusé, sauf ce qui est propre à la VM ; pas de conteneur"
+  testOtherSystemCallsRefused [
+    self confined.
+    (self expect: (w evaluate: 'Fs primSys: 47 a: ''localhost:1'' b: nil')) to equal: -1.
+    (self expect: (w evaluate: 'Fs primSys: 14 a: ''ls'' b: nil dir: ''/'' ')) to equal: -1.
+    (self expect: (w evaluate: '(Fs primSys: 74 a: nil b: nil) > 0')) to beTrue.
+    (self expect: (w evaluate: '[VmWorld new. #cree] on: WorldError do: [:e | #refuse]')) to equal: #refuse
+  ]
+  "remis à neuf : toujours confiné, sous la même politique"
+  testResetKeepsConfinement [
+    self confined.
+    w evaluate: 'Smalltalk at: #Zz put: 3'.
+    w reset.
+    (self expect: w isConfined) to beTrue.
+    (self expect: (w at: 'Zz')) to beNil.
+    (self expect: (w evaluate: 'Fs read: ''/box/a.txt''')) to equal: 'dedans'.
+    (self expect: (w evaluate: '[Fs read: ''/secret.txt''. #lu] on: FileError do: [:e | #refuse]')) to equal: #refuse
+  ]
+  testSealedAndConfined [
+    self confined.
+    w sealed: true.
+    (self expect: (w evaluate: 'Fs read: ''/box/a.txt''')) to equal: 'dedans'.
+    (self expect: [w load: 'Object subclass: Zz [ ]']) to raise: WorldError.
+    (self expect: [w confineFiles: PrimitivePort new]) to raise: WorldError
+  ]
+  "un autre st : un serveur de primitives sur une socket Unix, un client par connexion"
+  testServerOnUnixSocket [
+    | srv client r |
+    srv := ServerSocket listenOnUnix: '/prims.sock'.
+    PrimitiveServer acceptOn: srv policy: (FileAccessPort on: self access).
+    client := RemotePort on: (RpcStreamTransport on: (Socket connectToUnix: '/prims.sock')).
+    r := Primitive usePort: client during: [
+      {Fs read: '/box/a.txt'. [Fs read: '/secret.txt'] on: FileError do: [:e | #refuse]}].
+    (self expect: r) to equal: #('dedans' #refuse).
+    client close.
+    srv close
+  ]
+]

@@ -39,7 +39,7 @@
 DomainError subclass: WorldError [ ]
 
 Object subclass: VmWorld [
-  | id sem lock lastOutput placement pending suspended reason timeLimit outputLimit resultLimit sourceLimit lispQuota sealed truncated options source raw bootSources heapSize priority maxVms |
+  | id sem lock lastOutput placement pending suspended reason timeLimit outputLimit resultLimit sourceLimit lispQuota sealed truncated options source raw bootSources heapSize priority maxVms fileServer |
   "dans un enfant : le lien vers le parent, la marque de mémoire Lisp et le quota"
   ParentLink := nil.
   LispMark := 0.
@@ -175,11 +175,31 @@ Object subclass: VmWorld [
     LowSpaceWatcher resetAfterCopy.
     VatConnection resetAfterCopy.
     ParentLink := VmChannel id: 0.
+    self serveRequests
+  ]
+  VmWorld class >> serveRequests [
+    | req |
     [true] whileTrue: [
       req := [Wire decode: ParentLink receive] on: Error do: [:e | nil].
       ((req isKindOf: Array) and: [req notEmpty and: [req first = #eval]])
         ifTrue: [self serveEval: req]
-        ifFalse: [self reply: (self handle: req)]]
+        ifFalse: [
+          (req = #(#confine) and: [(Primitive currentPort isKindOf: RemotePort) not]) ifTrue: [self confine].
+          self reply: (self handle: req)]]
+  ]
+  "confiné (pour toujours) : un RemotePort vers le parent, imposé à un processus neuf qui reprend le
+   service ; tout ce qui tourne ensuite dans l'enfant (évaluations, chargements, leurs processus, le
+   lecteur du canal) en hérite et ne peut pas le retirer ; celui-ci n'a plus rien à faire"
+  VmWorld class >> confine [
+    | port p |
+    port := RemotePort new.
+    port confine.
+    p := [port connect: RpcVmTransport toParent.
+          self reply: {#ok. true. 'true'. ''}.
+          self serveRequests] newProcess.
+    p imposePrimitivePort: port.
+    p resume.
+    Semaphore new wait
   ]
   VmWorld class >> reply: anArray [
     (LispQuotaInChild > 0 and: [self primLispUsed - LispMark > LispQuotaInChild]) ifTrue: [self primDie: 4].
@@ -203,6 +223,8 @@ Object subclass: VmWorld [
     ((req isKindOf: Array) and: [req notEmpty]) ifFalse: [^{#error. 'demande invalide'. ''}].
     kind := req first.
     kind = #seal ifTrue: [self primSeal. ^{#ok. true. 'true'. ''}].
+    "déjà confiné (une copie d'un conteneur confiné l'est)"
+    kind = #confine ifTrue: [^{#ok. true. 'true'. ''}].
     kind = #quota ifTrue: [LispMark := self primLispUsed. LispQuotaInChild := req at: 2. ^{#ok. true. 'true'. ''}].
     kind = #at ifTrue: [value := Smalltalk at: (req at: 2) asSymbol ifAbsent: [nil].
       ^{#ok. value. ([value printString] on: Error do: [:e | 'an object']). ''}].
@@ -250,7 +272,9 @@ Object subclass: VmWorld [
   "copie d'un monde : même genre (démarré depuis des sources ou copie du système)"
   inheritKindFrom: aVmWorld [
     raw := aVmWorld isRaw. bootSources := aVmWorld bootSourcesOrNil. heapSize := aVmWorld heapSizeOrNil.
-    source := aVmWorld
+    source := aVmWorld.
+    "copie d'un conteneur confiné : confinée aussi, ses fichiers servis ici sous la même politique"
+    aVmWorld isConfined ifTrue: [self serveFiles: aVmWorld fileServer policy]
   ]
   id [ ^id ]
   "#pool (groupe de fils du processus, temps réel) ou #det (file déterministe de l'arbre, servie
@@ -363,6 +387,19 @@ Object subclass: VmWorld [
       ifFalse: [sealed ifTrue: [^WorldError signal: 'un conteneur scellé le reste']]
   ]
   isSealed [ ^sealed ]
+  "confiné pour toujours : les appels système de l'enfant (fichiers, environnement, sortie,
+   terminal) sont servis par ce VmWorld sous la politique aPort (un port : FilterPort,
+   RecordingPort, FileAccessPort…), les autres refusés sauf ceux propres à la VM ; l'enfant ne crée
+   pas de conteneur (88-rpcprims.st, RemotePort>>confine)"
+  confineFiles: aPort [
+    raw == true ifTrue: [^WorldError signal: 'un conteneur démarré depuis des sources ne se confine pas'].
+    fileServer isNil ifFalse: [^WorldError signal: 'conteneur déjà confiné'].
+    self serveFiles: aPort.
+    self setting: #(#confine)
+  ]
+  serveFiles: aPort [ fileServer := PrimitiveServer on: (RpcVmTransport toWorld: self) policy: aPort ]
+  isConfined [ ^fileServer notNil ]
+  fileServer [ ^fileServer ]
   "remis à neuf depuis sa source, sans scellé (le seul moyen de desceller : l'état est perdu)"
   resetUnsealed [ sealed := false. ^self reset ]
   "même conteneur, remis à neuf depuis sa source (l'hôte, ou le modèle dont il est copié) ; ses
@@ -386,6 +423,10 @@ Object subclass: VmWorld [
     self restorePriority.
     lispQuota > 0 ifTrue: [self direct: {#quota. lispQuota}].
     sealed ifTrue: [self direct: #(#seal)].
+    fileServer isNil ifFalse: [
+      fileServer close.
+      self serveFiles: fileServer policy.
+      self direct: #(#confine)].
     ^self
   ]
   "demande, le verrou déjà pris"
@@ -744,5 +785,5 @@ Delay class extend [
 
 "unité du noyau : noms libres déclarés (82-units.st, vérifié par tests/sunit/kernelunits.st)"
 "requires: Array Character Delay DelayQueue Dictionary DomainError Error FileError Fs IdentityDictionary
-  Integer Job LowSpaceWatcher Object OrderedCollection Processor Semaphore Smalltalk String Transcript Vat
-  VatConnection WeakRegistry Wire World WriteStream"
+  Integer Job LowSpaceWatcher Object OrderedCollection Primitive PrimitiveServer Processor RemotePort
+  RpcVmTransport Semaphore Smalltalk String Transcript Vat VatConnection WeakRegistry Wire World WriteStream"
