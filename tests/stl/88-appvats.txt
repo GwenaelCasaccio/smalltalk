@@ -1,8 +1,8 @@
 --- placements
-('TextEditor=vat' 'WidgetGallery=vat' 'DbTool=vat' 'EvalHistoryTool=vat' 'ChatTool=vat' 'AgendaTool=vat' 'Workspace=host' 'Browser=host' 'ShellTool=host' 'OutlineTool=host' 'TestRunnerTool=host' )
+('TextEditor=vm' 'WidgetGallery=vat' 'DbTool=vat' 'EvalHistoryTool=vat' 'ChatTool=vat' 'AgendaTool=vat' 'Workspace=host' 'Browser=host' 'ShellTool=host' 'OutlineTool=host' 'TestRunnerTool=host' )
 (('/home/.st/workspace' ) ('/home/.st/chat' ) )
 #host
-#vat
+#vm
 --- vat pour du code de l'hôte
 (true true nil nil )
 VatError : a vat for host code evaluates no text

@@ -126,6 +126,13 @@ service : tout ce qui tourne ensuite en hérite, et rien ne peut le retirer. Dan
 
 Le confinement est gardé par `reset` et par les copies du conteneur.
 
+Le lien avec l'enfant ne porte qu'un canal RPC. Pour y faire passer un autre protocole, donner un
+pair au serveur des fichiers (`w fileServer peer: unObjet`) et au port de l'enfant
+(`Primitive currentPort peer: unObjet`) : chacun passe à son pair les requêtes, les notifications
+et la fermeture du canal qui ne sont pas les siennes. C'est ainsi que parle une application dans
+sa VM (`93-remoteapp.st`). `FileAccessPort>>outputTo: aBlock` envoie la sortie de l'enfant au bloc
+au lieu de l'écrire ici.
+
 ```smalltalk
 acc := FileAccess new.
 acc addRoot: '/box' writable: true.

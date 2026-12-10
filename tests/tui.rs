@@ -811,7 +811,7 @@ fn the_debugger_restarts_a_frame() {
 #[test]
 fn the_isolation_tool_moves_an_application_into_a_vat() {
     // Isolation des applications (menu des applications, I) : l'éditeur est dans l'hôte (réglé par le
-    // test : son placement par défaut est le vat) ; Espace le place dans un vat
+    // test : son placement par défaut est sa VM) ; Espace le place dans un vat
     // (lignes par nom : Agenda, B — Assistant, Conteneurs, Discussion, Domaines, Editeur de texte…)
     let setup = st_eval("Eval [ TextEditor placement: #host ]");
     let mut vm = make_vm(&[setup, Step::Gui], tool('I'), 100, 30);
@@ -829,7 +829,7 @@ fn the_isolation_tool_moves_an_application_into_a_vat() {
 
 #[test]
 fn code_navigation_from_an_editor_placed_in_a_vat() {
-    // l'éditeur est placé dans un vat par défaut : Ctrl-N sur un sélecteur cherche ses senders par
+    // l'éditeur est isolé par défaut (vat léger, puis sa VM) : Ctrl-N sur un sélecteur cherche ses senders par
     // l'environnement en lecture seule (avant : la liste des classes refusée, aucun sender)
     let setup = st_eval("Object subclass: NavTui [ appelant [ ^self cibleNavTui ] cibleNavTui [ ^1 ] ]");
     let mut now = tool('E');
@@ -1026,8 +1026,8 @@ fn halt_opens_the_debugger_and_an_assignment_changes_the_frame() {
 #[test]
 fn the_text_editor_from_a_shell() {
     // edit file: depuis un shell du bureau ; frappe, Ctrl-S ; puis une modification non enregistrée :
-    // Ctrl-Q demande confirmation, o quitte. L'éditeur est placé dans un vat léger : le shell (hôte)
-    // lui accorde le fichier (mémorisé pour sa classe), qu'il enregistre par son accès
+    // Ctrl-Q demande confirmation, o quitte. L'éditeur est placé dans sa VM : le shell (hôte) lui
+    // accorde le fichier (mémorisé pour sa classe), que l'hôte enregistre sous son accès
     let check = st_eval(
         "Eval [ ('EDIT ' , (Fs read: '/notes.txt') , ' ' , TextEditor placement , ' ' , TextEditor grantedPaths printString) displayNl ]",
     );
@@ -1046,7 +1046,7 @@ fn the_text_editor_from_a_shell() {
     assert!(out.contains("Nouveau fichier : /notes.txt"), "{out:?}");
     assert!(out.contains("Enregistré :"), "{out:?}");
     assert!(out.contains("Quitter") && out.contains("(o/n)"), "{out:?}");
-    assert!(out.contains("EDIT bonjour vat ('/notes.txt' )"), "{out:?}");
+    assert!(out.contains("EDIT bonjour vm ('/notes.txt' )"), "{out:?}");
     let mut t = Term::new(90, 20);
     t.feed(&vm.text());
     let s = show(&t.last_alt.unwrap());
@@ -1959,4 +1959,115 @@ fn the_desktop_shell_runs_external_commands() {
     assert!(failed.contains("✗"), "{s}");
     assert!(s.contains("Erreur : false : statut 1"), "{s}");
     assert!(!s.contains("=> 3"), "{s}");
+}
+
+#[test]
+fn an_application_in_its_own_vm_on_the_real_desktop() {
+    // plan des applications en VM séparée, étapes 1 et 2 : lancée depuis un Workspace, l'application
+    // tourne dans une VM enfant ; le bureau n'en voit qu'une fenêtre distante (tampon rempli par les
+    // rangées de l'enfant) ; les touches passent par le compositeur, le processus de l'application
+    // distante et la VM enfant, sans que le compositeur l'attende. Bureau offert : les menus de
+    // l'application sont dans la barre du haut, son raccourci (Alt-C) est traduit par l'hôte, son
+    // invite s'ouvre dans la barre du bas de l'hôte et la réponse revient à l'enfant
+    let setup = st_eval(
+        "View subclass: SondeVue [ | n r | initView [ super initView. n := 0. r := '' ] canFocus [ ^true ]
+  bump [ n := n + 1 ]
+  handleKey: ev [ (Key code: ev) = $p value ifTrue: [self enclosingWindow desktop prompt: 'Nom ?' initial: '' then: [:t | r := t]. ^true].
+    n := n + 1. ^true ]
+  drawOn: c [ c fill: c bounds attr: 0. c text: 'touches=' , n printString , ' réponse=' , r x: 0 y: 0 attr: 0 ] ]
+Application subclass: SondeVm [ | v | SondeVm class >> appName [ ^'Sonde VM' ]
+  SondeVm class >> defineActions: a [ super defineActions: a.
+    (a name: #compter label: 'Compter' do: [:app | app vue bump]) category: 'Sonde' ]
+  SondeVm class >> defineKeys: k [ super defineKeys: k. k bind: 'Alt-C' to: #compter ]
+  vue [ ^v ]
+  start [ super start. v := SondeVue new. self open: v title: 'Sonde VM' ] ]",
+    );
+    let mut now = tool('W');
+    now.extend(typed("RemoteApplication launch: #SondeVm in: Desktop current"));
+    now.push(ctrl('d'));
+    // la copie de la VM prend du temps virtuel (la fenêtre distante paraît vers 50 s) : les touches
+    // après, sinon elles vont au Workspace
+    let mut vm = make_vm(&[setup, Step::Gui], now, 90, 24);
+    vm.feed_keys_at(at(80_000_000), typed("abc"));
+    vm.feed_keys_at(at(85_000_000), [alt('c')]);
+    vm.feed_keys_at(at(90_000_000), typed("p"));
+    vm.feed_keys_at(at(95_000_000), typed("ok\n"));
+    vm.feed_keys_at(at(110_000_000), [ctrl('q')]);
+    vm.run().unwrap_or_else(|e| panic!("{e}: {}", String::from_utf8_lossy(&vm.text())));
+    let mut t = Term::new(90, 24);
+    t.feed(&vm.text());
+    let s = show(&t.last_alt.unwrap());
+    assert!(s.contains("Sonde VM"), "{s}");
+    assert!(s.contains("Fichier  Édition  Sonde │"), "{s}");
+    assert!(s.contains("touches=4 réponse=ok"), "{s}");
+}
+
+#[test]
+fn an_application_whose_vm_dies_can_be_relaunched() {
+    // plan des applications en VM séparée, étape 6 : une erreur fatale du runtime dans la VM de
+    // l'application (trap 9, qui arrêterait toute la session dans l'hôte ou un vat léger) ; la VM
+    // meurt, le bureau continue : la fenêtre dit « Application arrêtée » et la raison ; r relance
+    // l'application dans une VM neuve, qui reçoit les touches
+    let setup = st_eval(
+        "View subclass: CrashVue [ | n | initView [ super initView. n := 0 ] canFocus [ ^true ]
+  handleKey: ev [ (Key code: ev) = $x value ifTrue: [Lisp evaluate: '(trap 9)']. n := n + 1. ^true ]
+  drawOn: c [ c fill: c bounds attr: 0. c text: 'frappes=' , n printString x: 0 y: 0 attr: 0 ] ]
+Application subclass: CrashVm [ CrashVm class >> appName [ ^'Fragile' ]
+  CrashVm class >> defaultPlacement [ ^#vm ]
+  start [ super start. self open: CrashVue new title: 'Fragile' ] ]",
+    );
+    let launch = || {
+        let mut now = tool('W');
+        now.extend(typed("CrashVm launchIn: Desktop current"));
+        now.push(ctrl('d'));
+        let mut vm = make_vm(&[setup.clone(), Step::Gui], now, 90, 24);
+        vm.feed_keys_at(at(80_000_000), typed("a"));
+        vm.feed_keys_at(at(85_000_000), typed("x"));
+        vm
+    };
+    let screen = |mut vm: vm::Vm| {
+        vm.run().unwrap_or_else(|e| panic!("{e}: {}", String::from_utf8_lossy(&vm.text())));
+        let mut t = Term::new(90, 24);
+        t.feed(&vm.text());
+        show(&t.last_alt.unwrap())
+    };
+    // la fenêtre arrêtée
+    let mut vm = launch();
+    vm.feed_keys_at(at(105_000_000), [ctrl('q')]);
+    let s = screen(vm);
+    assert!(s.contains("Fragile (arrêtée)") && s.contains("Application arrêtée"), "{s}");
+    assert!(s.contains("erreur fatale") && s.contains("r : relancer"), "{s}");
+    assert!(s.contains("Fragile arrêtée : erreur fatale"), "{s}");
+    // relancée dans une VM neuve : elle repart de zéro et reçoit les touches
+    let mut vm = launch();
+    vm.feed_keys_at(at(110_000_000), typed("r"));
+    vm.feed_keys_at(at(150_000_000), typed("bc"));
+    vm.feed_keys_at(at(170_000_000), [ctrl('q')]);
+    let s = screen(vm);
+    assert!(s.contains("Fragile") && s.contains("frappes=2"), "{s}");
+    assert!(!s.contains("arrêtée"), "{s}");
+}
+
+#[test]
+fn the_text_editor_placed_in_its_own_vm() {
+    // plan des applications en VM séparée, étape 4 : TextEditor placement: #vm ; ouvert sur un
+    // fichier depuis un Workspace, l'éditeur tourne dans sa VM (fichier accordé à son accès) ; la
+    // frappe et Ctrl-S (raccourci de l'application, traduit par l'hôte) enregistrent par l'hôte
+    let setup = st_eval("Eval [ TextEditor placement: #vm. Fs write: '/note.txt' with: 'bonjour' ]");
+    let mut now = tool('W');
+    now.extend(typed("TextEditor openIn: Desktop current file: '/note.txt'"));
+    now.push(ctrl('d'));
+    let after = st_eval("Eval [ Transcript showCr: 'FICHIER=' , (Fs read: '/note.txt') ]");
+    let mut vm = make_vm(&[setup, Step::Gui, after], now, 90, 24);
+    vm.feed_keys_at(at(80_000_000), typed("ab"));
+    vm.feed_keys_at(at(85_000_000), [ctrl('s')]);
+    vm.feed_keys_at(at(100_000_000), [ctrl('q')]);
+    vm.run().unwrap_or_else(|e| panic!("{e}: {}", String::from_utf8_lossy(&vm.text())));
+    let out = String::from_utf8_lossy(&vm.text()).into_owned();
+    let mut t = Term::new(90, 24);
+    t.feed(&vm.text());
+    let s = show(&t.last_alt.unwrap());
+    assert!(s.contains("note.txt"), "{s}");
+    assert!(s.contains("abbonjour"), "{s}");
+    assert!(out.contains("FICHIER=abbonjour"), "{s}\n{}", &out[out.len().saturating_sub(300)..]);
 }

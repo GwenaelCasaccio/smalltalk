@@ -312,7 +312,7 @@ Application subclass: Workspace [
    l'utilisateur peut lui rendre l'évaluation avec les droits de l'hôte (confirmation : capacité
    prise dans l'hôte au rattachement, servie à ses seules évaluations)"
   Workspace class >> sandboxIn: aDesktop [ ^self runNew: [:app | app openIn: aDesktop text: ''. app sandboxed: true. app] in: aDesktop ]
-  isSandboxed [ ^inSandbox == true or: [inSandbox isNil and: [self class placement == #vat and: [hostAllowed ~~ true]]] ]
+  isSandboxed [ ^inSandbox == true or: [inSandbox isNil and: [self class isIsolatedHere and: [hostAllowed ~~ true]]] ]
   sandboxed: aBoolean [
     inSandbox := aBoolean.
     aBoolean ifFalse: [self stopSandbox].
@@ -704,7 +704,7 @@ Application subclass: Inspector [
    vat en écriture, ses évaluations passent par une capacité prise dans l'hôte au rattachement."
   ReadOnly := nil.
   Inspector class >> readOnly: aBooleanOrNil [ ReadOnly := aBooleanOrNil ]
-  isReadOnly [ ^ReadOnly == true or: [ReadOnly isNil and: [self class placement == #vat]] ]
+  isReadOnly [ ^ReadOnly == true or: [ReadOnly isNil and: [self class isIsolatedHere]] ]
   prepareForVat: rootCapability [
     (evalCap isNil and: [self isReadOnly not]) ifTrue: [evalCap := rootCapability attenuateTo: #(#compile #globals #output)]
   ]

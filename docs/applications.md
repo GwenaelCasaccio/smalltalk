@@ -19,6 +19,7 @@ Sommaire :
 - [Styles](#styles)
 - [Calculs longs](#calculs-longs)
 - [Dans un vat léger](#dans-un-vat-léger)
+- [Dans sa VM](#dans-sa-vm)
 - [Tester une application](#tester-une-application)
 - [Pièges](#pièges)
 
@@ -278,8 +279,8 @@ du champ… » (expression évaluée avec `self` = l'objet). En lecture seule (`
 true`, ou placé dans un vat sans `Inspector readOnly: false`), écrire et évaluer sont refusés ;
 placé dans un vat en écriture, ses évaluations passent par une capacité prise dans l'hôte.
 
-Placées dans un vat par défaut : l'éditeur de texte, la galerie des composants, l'outil de la base
-objet, l'historique des évaluations, la discussion et l'agenda. Restent dans l'hôte les outils du
+Placées dans un vat par défaut : la galerie des composants, l'outil de la base objet, l'historique
+des évaluations, la discussion et l'agenda (l'éditeur de texte est dans sa VM : section suivante). Restent dans l'hôte les outils du
 système vivant (Workspace, Browser, inspecteur, débogueur, shell, plans, recette, conteneurs…), le
 serveur de discussion et l'assistant.
 
@@ -311,7 +312,7 @@ serveur de discussion et l'assistant.
 - `Vat denialsDuring: [ … ]` dit ce qui lui est refusé.
 
 L'application **Isolation des applications** (menu des applications, `GrantsTool`) montre le
-placement de chaque application (`[vat]` / `[hôte]`, Espace le change pour les lancements suivants)
+placement de chaque application (`[hôte]` / `[vat]` / `[VM]`, Espace le change pour les lancements suivants)
 et les chemins accordés par le dialogue des fichiers (Suppr les retire).
 
 Outils de développement placés dans un vat : le Browser y prend son environnement de l'hôte
@@ -343,6 +344,49 @@ Object subclass: Rappel [
   Rappel class >> startExtension [ Bureau message: 'extension chargée' ]
 ]
 ```
+
+## Dans sa VM
+
+Un vat léger borne l'autorité d'une application, pas ses pannes : un tas plein ou une erreur fatale
+du runtime y arrête toute la session. Placée **dans sa VM** (`#vm`), une application tourne dans une
+VM enfant à elle : son tas, ses pannes, ses fichiers.
+
+```smalltalk
+MonApp placement: #vm.            "ou DomainSpec container"
+MonApp launchIn: Desktop current. "lanceur, menus : une VM neuve (≈ 130 ms, 36 Mo)"
+TextEditor openIn: Desktop current file: '/notes/a.txt'.   "sur un document, accordé"
+```
+
+Placé dans sa VM par défaut : l'éditeur de texte (`TextEditor defaultPlacement`). Les autres
+applications isolées ont besoin du réseau (discussion), de la base objet (historique, outil de la
+base, agenda) ou sont des outils ouverts sur un objet du système : elles restent dans un vat léger.
+
+- La fenêtre s'ouvre tout de suite ; ce qu'on y tape avant que la VM ait démarré est rejoué
+  ensuite. Le bureau qui ne tourne pas (tests, `Desktop on:`) lance tout dans l'hôte, dans un vat
+  léger, sauf `hostsVms: true`.
+- Lancée par `launchIn:` (lanceur, menus, `Desktop>>launch:`) ou sur un document
+  (`Application>>openDocument:`, à redéfinir : l'éditeur ouvre le fichier). Ouverte autrement
+  (`runNew:` et un bloc à exécuter dans l'application), elle tourne dans l'hôte.
+- L'hôte n'en voit que des fenêtres (`RemoteWindow`) : l'enfant dessine tout et n'envoie que les
+  rangées modifiées. Les touches, la souris et le collage partent sans attendre ; une application
+  qui tarde est marquée « ne répond pas » comme une autre.
+- Ce qu'elle demande au bureau s'ouvre dans l'hôte : invites de la barre du bas, menus, menu
+  contextuel, dialogue des fichiers. Ses actions (menus de la barre, palette, pied de page,
+  raccourcis) sont celles de sa classe, annoncées par l'enfant. Le presse-papiers est celui de
+  l'hôte.
+- Fichiers : les mêmes déclarations que dans un vat léger (`vatFiles`, chemins choisis dans le
+  dialogue des fichiers, mémorisés pour la classe). Réseau, programmes et conteneurs lui sont
+  refusés ; la base objet ne s'ouvre pas depuis deux VM : ces applications restent dans un vat léger.
+- Sa sortie (Transcript) est gardée par l'application (`RemoteApplication>>output`).
+- Si sa VM meurt (erreur fatale du runtime, tas plein, même une panique de la VM elle-même), sa
+  fenêtre principale reste, « Application arrêtée » avec la raison : `r` la relance (même
+  document), une autre touche la ferme. Le reste du bureau continue.
+- Si elle ne répond plus, Ctrl-C (ou « Interrompre » du clic droit) arrête sa VM : un événement en
+  cours dans l'enfant ne s'interrompt pas. Fenêtre « Application arrêtée : interrompue », `r` la
+  relance ; ce qui n'était pas enregistré est perdu.
+- L'outil **Isolation des applications** fait passer une application de l'hôte à un vat léger puis
+  à sa VM (Espace).
+- `RemoteApplication launch: #MaClasse in: unBureau` la lance sans changer son placement.
 
 ## Tester une application
 
