@@ -6,6 +6,13 @@
 ('VuCompte@lecteur' true #lecteur true false )
 ViewError : no view #inconnue in VuCompte
 (true false )
+--- Browser : les vues dans la définition
+"vues : gerant (depose: retire:) ; guichet (depose:) ; lecteur (historique solde)"
+''
+Object subclass: VuCompte [
+  | solde historique |
+  "vues : gerant (depose: retire:) ; guichet (depose:) ; lecteur (historique solde)"
+]
 --- une méthode compilée ensuite : la vue se relit
 (#historique #plafond #solde )
 (#historique #solde )

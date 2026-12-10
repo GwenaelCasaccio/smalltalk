@@ -50,6 +50,10 @@ Eval [
   {v printString. v owner == VuCompte. v name. v includes: #solde. v includes: #depose:} printNl.
   (try value: [VuCompte viewNamed: #inconnue]) displayNl.
   {VuCompte hasView: #gerant. VuCompte hasView: #inconnue} printNl.
+  '--- Browser : les vues dans la définition' displayNl.
+  VuCompte viewsComment displayNl.
+  Object viewsComment printNl.
+  ((Browser openIn: (Desktop on: (Screen width: 100 height: 30))) selectClass: VuCompte; definition) displayNl.
   '--- une méthode compilée ensuite : la vue se relit' displayNl.
   VuCompte compile: 'plafond [ <view: #lecteur> ^1000 ]'.
   (VuCompte viewSelectors: #lecteur) printNl.

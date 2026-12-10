@@ -108,6 +108,8 @@ Object subclass: ClassMirror [
   "composite (83-composite.st) : sa définition en syntaxe de composite, et d'où vient une méthode
    aplatie ; nil pour une classe ordinaire ou hors du système vivant"
   compositeDefinition [ ^nil ]
+  "vues déclarées (89-views.st), en commentaire ; vide : aucune, ou classe d'un autre monde"
+  viewsComment [ ^'' ]
   compositeProvenanceOf: aSymbol [ ^nil ]
   "module lié (82-units.st) : d'où vient la méthode, et si son sélecteur est privé ; nil sinon"
   moduleProvenanceOf: aSymbol [ ^nil ]
@@ -295,6 +297,7 @@ ClassMirror subclass: LiveClassMirror [
   removeSelector: aSymbol [ ^environment modify: [reflectee removeSelector: aSymbol] ]
   fileOutString [ ^environment run: [reflectee fileOutString] ]
   compositeDefinition [ ^reflectee isMeta ifTrue: [nil] ifFalse: [reflectee compositeDefinitionString] ]
+  viewsComment [ ^reflectee isMeta ifTrue: [''] ifFalse: [reflectee viewsComment] ]
   compositeProvenanceOf: aSymbol [ ^reflectee compositeProvenanceOf: aSymbol ]
   moduleProvenanceOf: aSymbol [ ^reflectee moduleProvenanceOf: aSymbol ]
   fileOut [ ^environment modify: [reflectee fileOut] ]

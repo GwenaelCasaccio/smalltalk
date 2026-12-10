@@ -251,7 +251,11 @@ Le mandataire ne rend ni son objet ni son bord à qui le tient : seul le bord li
 (`membraneTargetFor: unBord`, comparé par identité). C'est une frontière contre le code d'un vat
 léger ou d'un module sans miroir de structure ; dans l'hôte, la réflexion (miroir racine,
 contextes) passe outre. Ne pas importer dans un vat les sélecteurs des contextes
-(`signalerContext`, `sender`, `receiver`) : ils lui donnent la pile, comme `thisContext`. Le mieux, pour un état interne : le rendre comme valeur
+(`signalerContext`, `sender`, `receiver`) : ils lui donnent la pile, comme `thisContext`.
+
+Un mandataire traverse par référence (vat léger, conteneur : `w offer: p`), jamais par copie :
+Wire, le registre de données et la base objet le refusent (une copie emporterait l'objet entier).
+Le Browser montre les vues d'une classe dans sa définition (`Compte viewsComment`). Le mieux, pour un état interne : le rendre comme valeur
 (`^ops asArray`, copié) plutôt que l'objet.
 
 Ce que devient une instance qui traverse un bord, la classe le déclare

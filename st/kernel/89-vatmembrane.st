@@ -355,6 +355,8 @@ Object subclass: MembraneRef [
   "texte de Edge describe: (le bord ne sort pas)"
   membraneDescription [ ^membraneOf describeProxy ]
   edgeKind [ ^#wrapped ]
+  "la base objet le demande à toute valeur (89-dbbase.st) : répondu ici, sans traverser"
+  dbIsStub [ ^false ]
   class [ <primitive: #objectClass> ]
   "vraie classe (miroirs, sérialiseurs : Object>>basicClass), sans transmission"
   basicClass [ <primitive: #objectClass> ]

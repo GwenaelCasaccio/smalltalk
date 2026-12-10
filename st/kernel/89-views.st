@@ -130,6 +130,21 @@ Behavior extend [
     self declaredViews do: [:v | s addAll: v].
     ^s asArray sort; yourself
   ]
+  "commentaire qui décrit les vues de la classe (Browser : définition de la classe), vide sans vue :
+   vues : lecteur (ops solde) ; guichet (depose:), entre guillemets doubles"
+  viewsComment [
+    | names s |
+    names := self viewNames.
+    names isEmpty ifTrue: [^''].
+    s := WriteStream on: String new.
+    s nextPutAll: '"vues :'.
+    names do: [:v |
+      s space; nextPutAll: v; nextPutAll: ' ('.
+      (self viewSelectors: v) do: [:sel | s nextPutAll: sel] separatedBy: [s space].
+      s nextPut: $)] separatedBy: [s nextPutAll: ' ;'].
+    s nextPut: $".
+    ^s contents
+  ]
   "sélecteurs triés de la vue (en cache : ne pas modifier le tableau rendu)"
   viewSelectors: aSymbol [ ^View selectorsOf: self view: aSymbol ]
   hasView: aSymbol [ ^(self viewSelectors: aSymbol) notEmpty ]
@@ -156,4 +171,4 @@ Fraction class extend [ edgeCrossing [ ^#copy ] ]
 "unité du noyau : noms libres déclarés (82-units.st, vérifié par tests/sunit/kernelunits.st)"
 "requires: Array Behavior BlockClosure BoxedFloat64 ByteArray Character Dictionary Error False
   Fraction IdentityDictionary LargeNegativeInteger LargePositiveInteger Object OrderedCollection Set
-  SmallFloat64 SmallInteger StParser String Symbol True TyProtocol UndefinedObject"
+  SmallFloat64 SmallInteger StParser String Symbol True TyProtocol UndefinedObject WriteStream"
