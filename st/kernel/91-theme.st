@@ -138,7 +138,7 @@ Object subclass: MonolitheTheme [
   ]
   MonolitheTheme class >> ansiDark [
     ^#(0 16rFF5A5A 16r5CCF7A 16rF0B070 16r8FB0FF 16rFF8AC0 16r6ACFDF 16rBDBDBD
-       16r6A6A6A 16rFF7A7A 16r8FE0A0 16rFFCB00 16rAFC8FF 16rFFA8D8 16r9AE8F0 16rFFFFFF)
+       16r6A6A6A 16rFF7A7A 16r8FE0A0 16rFFCB00 16rAFC8FF 16rFFA8D8 16rECECEC 16rFFFFFF)
   ]
   setSettings: s deviceScale: k [
     | v |
@@ -290,14 +290,16 @@ Object subclass: BoxGlyphs [
  attribut : fond, puis texte par les glyphes de la police, ou cellule par cellule (filets,
  caractères larges ou hors du latin). Rend les rectangles changés, en pixels."
 Object subclass: CellPainter [
-  | theme font boldFont cellW cellH form columns rows cursor rowCache rowBytes |
+  | theme font boldFont cellW cellH form columns rows cursor rowCache rowBytes look lastDecorations |
   CellPainter class >> theme: aTheme [ ^self basicNew setTheme: aTheme ]
   setTheme: t [
     theme := t.
     font := t font: #code. boldFont := t font: #codeBold.
     cellW := font cellWidth. cellH := font height.
     columns := 0. rows := 0. cursor := nil.
-    rowCache := Dictionary new. rowBytes := 0
+    rowCache := Dictionary new. rowBytes := 0.
+    look := PixelLook theme: t cellWidth: cellW height: cellH.
+    lastDecorations := #()
   ]
   theme [ ^theme ]
   form [ ^form ]
@@ -307,25 +309,41 @@ Object subclass: CellPainter [
   rowsFor: pixels [ ^pixels // cellH max: 1 ]
   "rectangle en pixels des cellules (x, y) sur n colonnes"
   rectX: x y: y columns: n [ ^Rect x: x * cellW y: y * cellH width: n * cellW height: cellH ]
+  pixelsOf: r [ ^Rect x: r x * cellW y: r y * cellH width: r width * cellW height: r height * cellH ]
+  look [ ^look ]
 
   "peint ce qui a changé dans aScreen depuis le rendu précédent (tout, la première fois ou après un
    changement de taille) ; rend les rectangles changés (pixels)"
   paint: aScreen [
-    | out spans damage |
+    | out spans damage decos changed |
     (form isNil or: [aScreen width ~= columns or: [aScreen height ~= rows]]) ifTrue: [
       columns := aScreen width. rows := aScreen height.
       form := Form width: columns * cellW height: rows * cellH color: (theme color: #paper).
-      cursor := nil.
+      cursor := nil. lastDecorations := #().
+      look form: form.
       aScreen invalidate].
     out := aScreen render.
     spans := self spansIn: out.
     cursor isNil ifFalse: [self addSpan: {cursor first. cursor last. cursor first + 1} to: spans].
+    "décorations apparues, changées ou disparues : leurs cellules sont repeintes"
+    decos := aScreen isDecorating ifTrue: [aScreen decorations asArray] ifFalse: [#()].
+    changed := (decos reject: [:d | lastDecorations includes: d]) , (lastDecorations reject: [:d | decos includes: d]).
+    changed do: [:d | | k |
+      k := d at: 3.
+      k top to: k bottom - 1 do: [:y | self addSpan: {k left. y. k right} to: spans]].
     damage := OrderedCollection new.
     spans keysAndValuesDo: [:y :span | | x0 x1 |
       x0 := span first. x1 := span last min: columns.
       x0 < x1 ifTrue: [
         self paintRow: y from: x0 to: x1 of: aScreen.
         damage add: (self rectX: x0 y: y columns: x1 - x0)]].
+    "puis les décorations sur ce qui a été repeint"
+    decos do: [:d | | k |
+      k := self pixelsOf: (d at: 3).
+      ((changed includes: d) or: [damage anySatisfy: [:r | r intersects: k]]) ifTrue: [
+        look draw: d paper: ((theme cellColors: (aScreen attrAtX: (d at: 3) left y: (d at: 3) top)) at: 2).
+        damage add: k]].
+    lastDecorations := decos.
     cursor := nil.
     aScreen isCursorShown ifTrue: [
       (aScreen cursorX between: 0 and: columns - 1) & (aScreen cursorY between: 0 and: rows - 1) ifTrue: [
@@ -453,4 +471,4 @@ Object subclass: CellPainter [
 ]
 
 "unité du noyau : noms libres déclarés (82-units.st, vérifié par tests/sunit/kernelunits.st)"
-"requires: Array Attr Character Color Dictionary Error Fonts Form IdentityDictionary Object OrderedCollection PixelCanvas Platform Rect String Utf8 WriteStream"
+"requires: Array Attr Character Color Dictionary Error Fonts Form IdentityDictionary Object OrderedCollection PixelCanvas PixelLook Platform Rect String Utf8 WriteStream"

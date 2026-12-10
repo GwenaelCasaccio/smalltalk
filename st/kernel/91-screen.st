@@ -134,7 +134,7 @@ Object subclass: Rect [
 "Cellule = point de code + attribut * 2^24 (SmallInteger). Les boucles sur les cellules sont des
  primitives (st/48-screen.lisp) : l'ordre des variables d'instance est fixé."
 Object subclass: Screen [
-  | width height cells old cursorX cursorY cursorOn lastCells |
+  | width height cells old cursorX cursorY cursorOn lastCells decorations |
   Screen class >> width: w height: h [ ^self basicNew setWidth: w height: h ]
   "taille du terminal"
   Screen class >> forTerminal [ ^self width: Terminal columns height: Terminal rows ]
@@ -142,6 +142,7 @@ Object subclass: Screen [
     width := w. height := h.
     cells := Array new: w * h withAll: 32.
     cursorX := 0. cursorY := 0. cursorOn := false. lastCells := 0.
+    decorations isNil ifFalse: [decorations := OrderedCollection new].
     self invalidate
   ]
   width [ ^width ]
@@ -172,12 +173,50 @@ Object subclass: Screen [
    texte est affichée en x"
   primRecolor: spans line: line attrs: attrs x: x y: y skip: skip width: w clip: r [ <primitive: #screenRecolorLineAttrs> ^self error: 'bad recolor arguments' ]
   clear [ self primFill: self bounds value: 32 ]
-  fill: r code: code attr: a [ self primFill: r value: code + (a bitShift: 24) ]
+  fill: r code: code attr: a [
+    self primFill: r value: code + (a bitShift: 24).
+    decorations isNil ifFalse: [self clearDecorationsIn: r]
+  ]
+
+  "--- décorations : dessins en pixels d'un composant (bouton en relief, case en croix…) notés par
+   les vues sur leurs cellules, que seul l'écran natif peint (CellPainter). Un terminal n'en garde
+   aucune (decorations à nil : rien n'est noté). Une décoration est {genre. rectangle. clip.
+   données}, en cellules ; un remplissage ou une composition qui la touche l'efface (elle serait
+   dessinée par-dessus ce qui la recouvre) : la vue la renote en se redessinant."
+  collectDecorations [ decorations isNil ifTrue: [decorations := OrderedCollection new] ]
+  isDecorating [ ^decorations notNil ]
+  decorations [ ^decorations ]
+  decorate: kind rect: r clip: c data: d [
+    | k |
+    decorations isNil ifTrue: [^self].
+    k := (c intersect: r) intersect: self bounds.
+    k isEmpty ifTrue: [^self].
+    self clearDecorationsIn: k.
+    decorations add: {kind. r. k. d}
+  ]
+  clearDecorationsIn: r [
+    decorations isEmpty ifTrue: [^self].
+    decorations := decorations reject: [:e | (e at: 3) intersects: r]
+  ]
 
   "--- composition (bureau) : cellules d'un autre écran (le tampon d'une fenêtre) recopiées en (x, y),
    seulement dans le rectangle clip ; une rangée = une copie de blocs"
   cells [ ^cells ]
-  blit: aScreen x: x y: y clip: aRect [ <primitive: #screenBlitClip> ^self blitSlow: aScreen x: x y: y clip: aRect ]
+  blit: aScreen x: x y: y clip: aRect [
+    self primBlit: aScreen x: x y: y clip: aRect.
+    decorations isNil ifFalse: [self blitDecorations: aScreen x: x y: y clip: aRect]
+  ]
+  primBlit: aScreen x: x y: y clip: aRect [ <primitive: #screenBlitClip> ^self blitSlow: aScreen x: x y: y clip: aRect ]
+  "les décorations suivent les cellules recopiées"
+  blitDecorations: aScreen x: x y: y clip: aRect [
+    | r |
+    r := ((Rect x: x y: y width: aScreen width height: aScreen height) intersect: aRect) intersect: self bounds.
+    r isEmpty ifTrue: [^self].
+    self clearDecorationsIn: r.
+    aScreen isDecorating ifFalse: [^self].
+    aScreen decorations do: [:e |
+      self decorate: e first rect: ((e at: 2) translateX: x y: y) clip: (((e at: 3) translateX: x y: y) intersect: r) data: (e at: 4)]
+  ]
   blitSlow: aScreen x: x y: y clip: aRect [
     | r src sw n |
     r := ((Rect x: x y: y width: aScreen width height: aScreen height) intersect: aRect) intersect: self bounds.
@@ -258,6 +297,10 @@ Object subclass: Canvas [
     ^(screen text: aString x: x + ox y: y + oy attr: a clip: clip max: -1 pad: false) - ox
   ]
   text: aString x: x y: y [ ^self text: aString x: x y: y attr: 0 ]
+  "dessin en pixels du composant sur le rectangle r (local), pour l'écran natif ; rien au terminal"
+  decorate: kind rect: r data: d [
+    screen isDecorating ifTrue: [screen decorate: kind rect: (r translateX: ox y: oy) clip: clip data: d]
+  ]
   "texte tronqué (… final) / complété par des blancs sur w colonnes"
   text: aString x: x y: y width: w attr: a [
     w > 0 ifTrue: [screen text: aString x: x + ox y: y + oy attr: a clip: clip max: w pad: true]

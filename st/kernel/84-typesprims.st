@@ -90,7 +90,7 @@ TypeDeclarations subclass: PrimitiveTypes [
     env class: 'Symbol' sigs: #('hash -> Integer').
     env classSide: 'Symbol' sigs: #('globalNamed: String -> Symbol').
     env classSide: 'Highlighter' sigs: #('primScan: String state: any -> Array').
-    env class: 'Screen' sigs: #('blit: Screen x: Integer y: Integer clip: Rect -> self' 'primFill: Rect value: Integer -> self'
+    env class: 'Screen' sigs: #('primBlit: Screen x: Integer y: Integer clip: Rect -> self' 'primFill: Rect value: Integer -> self'
       'primLines: any from: Integer x: Integer y: Integer width: Integer height: Integer attr: Integer mark: any markAttr: any clip: Rect skip: Integer ellipsis: any -> self'
       'primRecolor: any line: String attrs: any x: Integer y: Integer skip: Integer width: Integer clip: Rect -> self'
       'primRender -> any' 'primText: String x: Integer y: Integer attr: Integer clip: Rect max: Integer pad: any -> any')

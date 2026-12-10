@@ -343,3 +343,46 @@ Restes :
 - en GEM 1 bit, le texte est encore lissé (gris) : les glyphes en 1 bit viendront avec les widgets natifs ;
 - le cache des glyphes n'est pas gardé d'un lancement à l'autre (0,9 s au premier dessin) ;
 - les réglages ne se changent pas encore depuis le bureau.
+
+## Étape 7 : composants dessinés en pixels (décorations)
+
+Les composants restent des vues en cellules. Chacun **note une décoration** sur son canevas : `Canvas>>decorate: genre rect: r data: d`.
+
+- Au terminal, l'écran ne garde aucune décoration : `Screen` a une case de plus, `decorations`, ajoutée en dernier car le runtime lit les autres à place fixe. Elle reste à nil, donc rien n'est noté et rien ne coûte. `tests/tui.rs` passe à l'identique.
+- L'écran du bureau natif et les tampons de ses fenêtres les collectent (`collectDecorations`).
+- Une décoration est `{genre. rectangle. clip. données}`, en cellules.
+  - Un remplissage (`fill:code:attr:`) ou une composition (`blit:x:y:clip:`, tampon de fenêtre) qui la touche l'efface comme ses cellules. Sinon elle serait dessinée par-dessus la fenêtre qui la recouvre.
+  - La composition emporte les décorations du tampon, décalées et coupées.
+  - La méthode à primitive devient `Screen>>primBlit:x:y:clip:` ; elle est déclarée dans `84-typesprims.st`.
+
+`CellPainter` repeint les cellules des décorations apparues, changées ou disparues. Il dessine ensuite, opaques, les décorations qui touchent ce qui a été repeint.
+
+`st/kernel/91-widgetlook.st`, **`PixelLook`** (look Monolithe) :
+
+- **bouton** : cadre noir et face grise en relief de NeXT. Le bouton par défaut (`#default`, `#primary`) a un second cadre ; le focus, un filet jaune dans la face ; un bouton inactif a un libellé éteint. Le libellé est centré en TeX Gyre Heros (voix de l'interface) ;
+- **case** du GEM : carré cerné, croix lissée quand elle est cochée, cadre jaune au focus ;
+- **interrupteur** : piste cernée (jaune en marche), curseur en relief à gauche ou à droite ;
+- **radio en losange** : losange cerné, losange plein quand il est choisi ;
+- **progression** : piste en creux, part faite en jaune bordée de noir ; sans total, un bloc qui avance.
+- En GEM 1 bit, les contours sont rastérisés au seuil : rien que du noir et du blanc.
+
+Widgets qui notent leur décoration (`92-wparts.st`) : `Button`, `Checkbox`, `Switch`, `RadioSet` (une par option), `ProgressBar`. La galerie des composants les montre dans le bureau natif : captures `design/ihm-native/captures/etape7-*.png`.
+
+Tests : `tests/sunit/widgetlook.st`, 12 tests.
+
+- Rien n'est noté au terminal.
+- Translation et clip par le canevas ; effacement par un remplissage qui touche, pas par un remplissage à côté ; remplacement au même endroit ; transfert par la composition.
+- Décorations et états notés par chaque widget.
+- Face et libellé du bouton ; chaque état visible (focus, inactif, par défaut, coché, choisi, marche, progression, bloc qui avance).
+- Noir et blanc seuls en 1 bit.
+- Retour aux cellules quand une décoration disparaît ; décoration redessinée après un repeint des cellules.
+- Une empreinte de toutes les décorations, dans tous les états et les trois variantes : à reprendre si le look change exprès.
+
+Le reste du plan de l'étape va avec le bureau natif (étape 8), car il touche les fenêtres :
+
+- barres de défilement (dessinées aujourd'hui en caractères par les listes et les textes) ;
+- onglets, menus déroulants, dialogues ;
+- sélection jaune pâle du texte ;
+- souris au pixel près.
+
+La bordure de la fenêtre active (ANSI 14, cyan au terminal) prend l'encre du thème (noir en Platine, blanc cassé en Nuit).

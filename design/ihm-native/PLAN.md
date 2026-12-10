@@ -2,7 +2,7 @@
 
 Validé le 2026-12-10 avec les choix proposés : A, GTK 4 ; B, TrueType puis CFF ; C, une arborescence à deux rendus. Le thème est fixé par les maquettes de ce répertoire (`README.md`). Suivi et mesures : [`docs/journal/ihm-native.md`](../../docs/journal/ihm-native.md).
 
-État : étapes 0 (mesures), 1 (`91-pixels.st`), 2 (`91-raster.st`), 3 (`91-fonts.st`), 4 (`91-icons.st`), 5 (`91-display.st`, `ffi/st-display`) et 6 (`91-theme.st`, `93-desktopnative.st` : le bureau en cellules peint dans la fenêtre native) faites.
+État : étapes 0 (mesures), 1 (`91-pixels.st`), 2 (`91-raster.st`), 3 (`91-fonts.st`), 4 (`91-icons.st`), 5 (`91-display.st`, `ffi/st-display`) 6 (`91-theme.st`, `93-desktopnative.st` : le bureau en cellules peint dans la fenêtre native) et 7 (`91-widgetlook.st` : décorations en pixels des boutons, cases, radios, interrupteurs, progressions) faites.
 
 Les mesures ajoutent au plan :
 
@@ -151,6 +151,8 @@ Fait (2026-12-11), par une transition plus simple que la délégation widget par
 - Éditeur de texte en pixels : sélection jaune pâle, curseur, coloration, défilement fluide par lignes.
 - Souris en pixels : appui, glisser, double clic, molette.
 - Tests : empreintes par composant et par état, dans les trois variantes ; navigation au clavier.
+
+Fait (2026-12-11) : les composants notent une **décoration** sur leurs cellules (`Canvas>>decorate:rect:data:`), que seul l'écran natif peint, opaque, par-dessus (`PixelLook`) : bouton, case, interrupteur, radio, progression. Barres de défilement, onglets, menus, dialogues, sélection du texte et souris au pixel passent à l'étape 8 avec les fenêtres.
 
 ### 8. Bureau natif
 

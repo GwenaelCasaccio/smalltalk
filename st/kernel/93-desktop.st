@@ -152,7 +152,9 @@ View subclass: Window [
   hasBufferOfSize [ ^buffer notNil and: [buffer width = bounds width and: [buffer height = bounds height]] ]
   "redessine toute la fenêtre dans son tampon (refait à la taille de la fenêtre si besoin)"
   renderBuffer [
-    self hasBufferOfSize ifFalse: [buffer := Screen width: (bounds width max: 1) height: (bounds height max: 1)].
+    self hasBufferOfSize ifFalse: [
+      buffer := Screen width: (bounds width max: 1) height: (bounds height max: 1).
+      (desktop notNil and: [desktop screen isDecorating]) ifTrue: [buffer collectDecorations]].
     buffer hideCursor.
     needsFull := false.
     "tout est redessiné : les vues marquées aussi"
@@ -656,7 +658,7 @@ View subclass: Desktop [
     bounds := aScreen bounds
   ]
   device [ ^device ]
-  device: aDevice [ device := aDevice ]
+  device: aDevice [ device := aDevice. aDevice isNative ifTrue: [screen collectDecorations] ]
   stats [ ^stats ]
   "--- raccourcis : couches du dispatcher (vue focalisée, fenêtre active, bureau)"
   keymap [ ^self class keymap ]
