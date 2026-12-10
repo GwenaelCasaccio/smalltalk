@@ -9,8 +9,6 @@
 ; petite nursery (beaucoup de collectes mineures), petites tranches, cycles enchaînés
 (gc-configure! 0 8192 4)
 
-(define (check tag actual expected)
-  (if (!= actual expected) (begin (print tag) (print actual) (print expected) (trap 1))))
 
 ; --- hasard déterministe (31 bits : le produit tient dans un i64)
 (define seed 1)
@@ -71,28 +69,28 @@
   (while (> (vec-len hstack) 0)
     (let ((id (vec-pop! hstack)) (o (vec-pop! hstack)))
       (if (< id 0)
-          (check 100 o st-nil)
+          (expect-eq o st-nil)
           (begin
-            (check 101 (ptr? o) 1)
-            (check 102 (obj-id o) id)
+            (expect-eq (ptr? o) 1)
+            (expect-eq (obj-id o) id)
             (if (!= (vec-get seen id) pass)
                 (begin
                   (vec-set! seen id pass)
-                  (check 103 (vec-get weak-cells (vec-get m-weak id)) o)
+                  (expect-eq (vec-get weak-cells (vec-get m-weak id)) o)
                   (push-pair! (oop-at o 1) (edge id 1))
                   (push-pair! (oop-at o 2) (edge id 2)))))))))
 
 ; --- après une collecte complète : morts exactement les inatteignables ; leurs cellules rendues
 (define n-dead 0)
 (define (exact-check!)
-  (check 110 gc-phase 0)
-  (check 111 (heap-verify) 0)
+  (expect-eq gc-phase 0)
+  (expect-eq (heap-verify) 0)
   (m-reach!)
   (let ((id 0))
     (while (< id n-ids)
       (if (not (vec-get m-gone id))
           (let ((alive (!= (vec-get weak-cells (vec-get m-weak id)) st-nil)))
-            (check 112 alive (= (vec-get seen id) pass))
+            (expect-eq alive (= (vec-get seen id) pass))
             (if (not alive)
                 (begin
                   (weak-free! (vec-get m-weak id))
@@ -169,10 +167,10 @@
 (run-seed! 2 10000)
 (run-seed! 12345 10000)
 
-(check 120 (< n-ids max-ids) 1)
-; le test a bien travaillé : des collectes de chaque sorte, des morts, des cycles finis
-(check 121 (> n-full 30) 1)
-(check 122 (> gc-cycles 30) 1)
-(check 123 (> n-dead 1000) 1)
-(check 124 (> n-minor 10) 1)
-(print 1)
+(define (test-racine-s2-src-f-descente-dans)
+  (expect-eq (< n-ids max-ids) 1)
+  ; le test a bien travaillé : des collectes de chaque sorte, des morts, des cycles finis
+  (expect-eq (> n-full 30) 1)
+  (expect-eq (> gc-cycles 30) 1)
+  (expect-eq (> n-dead 1000) 1)
+  (expect-eq (> n-minor 10) 1))

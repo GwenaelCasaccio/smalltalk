@@ -312,15 +312,69 @@ pub(crate) struct Tick {
 /// toutes les pages à zéro d'un morceau qui avait un seul octet non nul.
 const COPY_CHUNK: usize = 4096;
 
-/// Message de mort d'un enfant : l'erreur de la VM, puis la fin de son texte (sans terminal, ce
-/// qu'il a écrit est gardé : le runtime y met le message et la pile d'une erreur fatale), lisible
-/// par le parent (`VM_STATE` puis `FETCH`).
+/// Message de mort d'un enfant : l'erreur de la VM, sa pile d'appels Lisp (lignes `  #n …`, si
+/// le programme a ses métadonnées de débogage : celles de la CLI `lisp`), puis la fin de son texte
+/// (sans terminal, ce qu'il a écrit est gardé : le runtime y met le message et la pile d'une
+/// erreur fatale), lisible par le parent (`VM_STATE` puis `FETCH`). La première ligne reste
+/// l'erreur seule (`VmWorld>>deathReason`).
 pub(crate) fn failure_message(vm: &Vm, e: &crate::error::VmError) -> String {
+    let mut s = e.to_string();
+    for line in backtrace_lines(vm, false) {
+        s.push('\n');
+        s.push_str(&line);
+    }
     let text = vm.text();
     let tail = &text[text.len().saturating_sub(2000)..];
     let tail = String::from_utf8_lossy(tail);
     let tail = tail.trim();
-    if tail.is_empty() { e.to_string() } else { format!("{e}\n{tail}") }
+    if !tail.is_empty() {
+        s.push('\n');
+        s.push_str(tail);
+    }
+    s
+}
+
+/// Message de mort d'un enfant tué par sa limite d'instructions (`limit=N`) : `LIMIT_MESSAGE`
+/// puis, comme pour une erreur, sa pile d'appels Lisp (où il en était).
+pub(crate) fn limit_message(vm: &Vm) -> String {
+    let mut s = LIMIT_MESSAGE.to_string();
+    for line in backtrace_lines(vm, true) {
+        s.push('\n');
+        s.push_str(&line);
+    }
+    s
+}
+
+/// Cadres montrés au plus dans un message de mort : les plus internes, puis les derniers (une
+/// récursion sans fin en a des milliers).
+const FAILURE_FRAMES_HEAD: usize = 20;
+const FAILURE_FRAMES_TAIL: usize = 3;
+
+/// Pile d'appels Lisp d'une VM arrêtée, d'après ses métadonnées de débogage (aucune ligne sans
+/// elles). `between` : arrêtée entre deux instructions (limite d'instructions) : le cadre le plus
+/// interne est décrit à la prochaine instruction (`ip`), pas à celle qui la précède dans le code
+/// (`ip - 1`, juste après une erreur), qui peut être d'une autre fonction (saut en arrière d'une
+/// boucle au début d'une fonction).
+fn backtrace_lines(vm: &Vm, between: bool) -> Vec<String> {
+    let data = vm.current_debug_info();
+    if data.is_empty() {
+        return Vec::new();
+    }
+    let Ok(info) = crate::lang::debug::DebugInfo::decode(&data) else {
+        return Vec::new();
+    };
+    let frames = info.frames_at(vm, between.then(|| vm.ip()));
+    let n = frames.len();
+    let mut out = Vec::new();
+    for (depth, f) in frames.iter().enumerate() {
+        if depth == FAILURE_FRAMES_HEAD && n > FAILURE_FRAMES_HEAD + FAILURE_FRAMES_TAIL {
+            out.push(format!("  … {} cadres", n - FAILURE_FRAMES_HEAD - FAILURE_FRAMES_TAIL));
+        }
+        if depth < FAILURE_FRAMES_HEAD || depth >= n.saturating_sub(FAILURE_FRAMES_TAIL) {
+            out.push(format!("  #{depth} {}", info.frame_line(f)));
+        }
+    }
+    out
 }
 
 /// Budget de l'enfant diminué de `n` : vrai s'il vient de s'épuiser (pause ; le vecteur est
@@ -399,6 +453,7 @@ fn clone_vm(src: &Vm, zones: &[(u64, u64)], at_sys: bool) -> Option<Box<Vm>> {
     child.debug_info = src.debug_info.clone();
     child.code_service = src.code_service.as_ref().and_then(|s| s.fork());
     child.jit = src.jit.as_ref().and_then(|j| j.fork());
+    child.coverage = src.coverage.clone();
     child.deny_spawn = src.deny_spawn;
     child.deny_native = src.deny_native;
     if !at_sys {
@@ -543,6 +598,7 @@ impl Vm {
             child.debug_info = self.debug_info.clone();
             child.code_service = self.code_service.as_ref().and_then(|s| s.fork());
             child.jit = self.jit.as_ref().and_then(|j| j.fork());
+            child.coverage = self.coverage.clone();
             child.deny_spawn = self.deny_spawn;
             child.deny_native = self.deny_native;
             child

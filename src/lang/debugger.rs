@@ -10,7 +10,9 @@
 //! `break source:ligne` / `break fonction`, `clear source:ligne` / `clear fonction` / `clear`,
 //! `breaks`, `bt`, `locals [n]` (variables du cadre n, 0 = le plus interne), `print nom`
 //! (variable du cadre 0, sinon globale), `list [n]` (source de la fonction en cours, ou autour de
-//! la ligne n), `state`, `budget n`, `restart` (depuis le début, points d'arrêt gardés). Le
+//! la ligne n), `state`, `budget n`, `restart` (depuis le début, points d'arrêt gardés), `run [n]`
+//! (exécution libre par tranches, VM enfants comprises : tests isolés ; `state budget` tant que ce
+//! n'est pas fini). Le
 //! programme est compilé sans inlining (`compile_for_debug`).
 //!
 //! Réponse : lignes `state raison` (`start`, `step`, `break`, `finish`, `halt`, `budget`,
@@ -29,6 +31,8 @@ use crate::Out;
 use crate::vm::{Status, Vm};
 
 pub const DEFAULT_BUDGET: u64 = 10_000_000;
+/// Attente réelle au plus d'une commande `run` dont la VM est garée.
+const PARK_WAIT: std::time::Duration = std::time::Duration::from_millis(20);
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 enum State {
@@ -145,6 +149,7 @@ impl Session {
             "finish" | "f" => self.run(|_, fp, start_fp, _, _| fp < start_fp),
             "continue" | "c" => self.run(|_, _, _, _, _| false),
             "stepi" | "si" => self.run(|_, _, _, _, _| true),
+            "run" => self.run_free(arg),
             "break" | "b" => self.set_break(arg),
             "clear" => self.clear_break(arg),
             "breaks" => self.list_breaks(),
@@ -285,6 +290,45 @@ impl Session {
             Stop::Halt => "halt".to_string(),
             Stop::Budget => "budget".to_string(),
             Stop::Error(m) => format!("error {m}"),
+        };
+        self.status_lines(&reason)
+    }
+
+    /// `run [n]` : exécution libre, sans points d'arrêt ni pas à pas, par tranches de la VM et de
+    /// ses VM enfants (une copie `fs::VM_SPAWN` y tourne : tests isolés), au plus `n`
+    /// instructions (défaut : le budget) ; rend `state budget` s'il reste à faire, aussi quand la
+    /// VM attend (attente réelle courte : la commande ne bloque jamais longtemps).
+    fn run_free(&mut self, arg: &str) -> Vec<String> {
+        match &self.state {
+            State::Halted => return self.status_lines("halt"),
+            State::Failed(m) => {
+                let m = m.clone();
+                return self.status_lines(&format!("error {m}"));
+            }
+            State::Ready => {}
+        }
+        let limit = arg.parse::<u64>().ok().filter(|&n| n > 0).unwrap_or(self.budget);
+        let mut n = 0u64;
+        let reason = loop {
+            match self.vm.run_slice_counted(crate::vm::DEFAULT_SLICE.min(limit - n)) {
+                Ok((Status::Halted, _)) => {
+                    self.state = State::Halted;
+                    break "halt".to_string();
+                }
+                Err(e) => {
+                    self.state = State::Failed(e.to_string());
+                    break format!("error {e}");
+                }
+                Ok((Status::Parked, _)) => {
+                    let t = self.vm.park_timeout().map_or(PARK_WAIT, |t| t.min(PARK_WAIT));
+                    self.vm.wait_parked(Some(t));
+                    break "budget".to_string();
+                }
+                Ok((_, k)) => n = n.saturating_add(k.max(1)),
+            }
+            if n >= limit {
+                break "budget".to_string();
+            }
         };
         self.status_lines(&reason)
     }
@@ -610,5 +654,43 @@ mod tests {
         assert_eq!(s.command("continue"), ["state halt", "> 1"]);
         assert_eq!(s.command("bt"), ["ok"]);
         assert_eq!(s.command("state"), ["state halt"]);
+    }
+
+    #[test]
+    fn run_serves_child_vms_so_tests_are_isolated() {
+        // `run` : par tranches, copies de la VM comprises ; une erreur ne fait échouer que son test
+        let src = "(define (test-a) (expect-eq 1 1))
+(define (test-b) (expect-eq (/ 1 0) 2))
+(define (f) (/ 1 0))
+(define (test-c)
+  (expect-error \"division\" f))
+";
+        let run = (
+            "<run>",
+            "(set! tr-verbose 1)(test-run!)
+",
+        );
+        let mut s = Session::open(&[("t.lisp", src), crate::lang::TESTLIB, run], 1 << 16, 1 << 16).unwrap();
+        let mut out = Vec::new();
+        for _ in 0..1000 {
+            let r = s.command("run 100000");
+            let done = r[0] != "state budget";
+            out.extend(r.into_iter().filter(|l| l.starts_with("> ")));
+            if done {
+                break;
+            }
+        }
+        assert_eq!(
+            out,
+            [
+                "> PASS test-a",
+                "> FAIL test-b",
+                ">   runtime error: division by zero",
+                ">     #0 test-b+2 (t.lisp:2)",
+                "> PASS test-c",
+                "> 3 tests, 2 expectations: 1 failed"
+            ]
+        );
+        assert_eq!(s.command("run"), ["state halt"]);
     }
 }

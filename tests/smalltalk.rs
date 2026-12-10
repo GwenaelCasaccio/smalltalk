@@ -45,8 +45,12 @@ fn runtime_programs() {
 
 fn run_runtime_test(t: &Path, runtime: &[String]) -> Result<(), String> {
     let name = t.file_name().unwrap().to_string_lossy().into_owned();
+    let source = fs::read_to_string(t).unwrap();
+    if source.contains("(define (test-") {
+        return run_runtime_suite(t, &name, runtime, &source);
+    }
     let mut srcs: Vec<String> = runtime.to_vec();
-    srcs.push(fs::read_to_string(t).unwrap());
+    srcs.push(source);
     let refs: Vec<&str> = srcs.iter().map(String::as_str).collect();
     let opts = CompileOptions {
         heap_cells: 1 << 22,
@@ -88,6 +92,45 @@ fn run_runtime_test(t: &Path, runtime: &[String]) -> Result<(), String> {
         && String::from_utf8_lossy(&vm.text()) != text
     {
         return Err(format!("{name}: texte"));
+    }
+    Ok(())
+}
+
+/// Suite de tests Lisp dans le runtime (`tests/st/*.lisp` qui définit des `test-…`) : le runtime,
+/// le compilateur Lisp, le lanceur (`lang::TESTLIB`), le fichier, puis `(test-run!)` ; chaque test
+/// tourne dans une copie de la VM (état du programme après ses formes du niveau principal) ; le
+/// bilan (dernière ligne du texte) doit être `… expectations: ok`. Compilé avec l'inlining (le
+/// runtime tel qu'il tourne) : une doublure n'atteint pas ce que le test lui-même a inliné.
+fn run_runtime_suite(t: &Path, name: &str, runtime: &[String], source: &str) -> Result<(), String> {
+    let names = common::source_names(runtime.len(), name);
+    let mut named: Vec<(&str, &str)> = names.iter().map(String::as_str).zip(runtime.iter().map(String::as_str)).collect();
+    named.extend(vm::lang::LISP_COMPILER);
+    named.push(vm::lang::TESTLIB);
+    let shown = format!("tests/st/{name}");
+    named.push((&shown, source));
+    named.push(("<lisp-test-run>", "(test-run!)\n"));
+    let opts = CompileOptions {
+        heap_cells: 1 << 22,
+        prelude: true,
+        spare_globals: 1024,
+    };
+    let compiled = vm::lang::compile_named(&named, &opts).map_err(|e| format!("{name}: {e}"))?;
+    let mut vm = compiled.vm(1 << 16).unwrap();
+    let r = vm.run();
+    let text = String::from_utf8_lossy(&vm.text()).into_owned();
+    if let Err(e) = r {
+        return Err(format!("{name}: {e}\ntext {text}\n{}", compiled.backtrace(&vm).join("\n")));
+    }
+    let last = text.lines().last().unwrap_or("");
+    let ok = last.ends_with("expectations: ok") || last.contains("expectations: ok, ");
+    if !ok || last.starts_with("0 tests") {
+        return Err(format!("{name}:\n{text}"));
+    }
+    // ce que les formes du niveau principal écrivent (avant le lanceur)
+    if let Ok(before) = fs::read_to_string(t.with_extension("txt"))
+        && !text.starts_with(&before)
+    {
+        return Err(format!("{name}: texte {text:?}, attendu au début {before:?}"));
     }
     Ok(())
 }

@@ -552,8 +552,8 @@ impl CodeService for Service {
         }))
     }
 
-    fn open_debuggee(&self, name: &str, src: &str, heap_cells: u64, stack_cells: usize) -> Result<Box<dyn Debuggee>, String> {
-        let s = super::debugger::Session::open(&[(name, src)], heap_cells, stack_cells)?;
+    fn open_debuggee(&self, srcs: &[(&str, &str)], heap_cells: u64, stack_cells: usize) -> Result<Box<dyn Debuggee>, String> {
+        let s = super::debugger::Session::open(srcs, heap_cells, stack_cells)?;
         Ok(Box::new(s))
     }
 

@@ -75,6 +75,21 @@ impl DebugInfo {
         (ip < self.functions[f].end).then_some(f)
     }
 
+    /// Couverture par ligne (`Vm::coverage`) : pour chaque source, ses lignes qui ont du code
+    /// (table des lignes), triées, et si l'une de leurs instructions a été exécutée. Une entrée
+    /// de la table couvre les adresses jusqu'à la suivante.
+    pub fn line_coverage(&self, hits: &[bool]) -> Vec<Vec<(u32, bool)>> {
+        let mut files: Vec<std::collections::BTreeMap<u32, bool>> = vec![Default::default(); self.files.len()];
+        for (k, (a, loc)) in self.lines.iter().enumerate() {
+            let end = self.lines.get(k + 1).map_or(hits.len() as u64, |(b, _)| *b);
+            let run = (*a..end).any(|ip| usize::try_from(ip).ok().and_then(|i| hits.get(i)).is_some_and(|h| *h));
+            if let Some(f) = files.get_mut(loc.file as usize) {
+                *f.entry(loc.line).or_insert(false) |= run;
+            }
+        }
+        files.into_iter().map(|m| m.into_iter().collect()).collect()
+    }
+
     /// Position de l'instruction en cours à l'adresse `ip` (la dernière commencée avant elle
     /// dans la même fonction).
     pub fn loc_at(&self, ip: u64) -> Option<Loc> {

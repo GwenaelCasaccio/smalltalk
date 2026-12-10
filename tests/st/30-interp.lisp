@@ -13,18 +13,21 @@
 ; A>>answer ^42
 (method-install! A (st-symbol "answer") (method-ret-lit 0 (st-int 42) A "answer"))
 (define a (new-instance A))
-(check-eq (int-val (st-send0 a (st-symbol "answer"))) 42)
+(define (test-a-answer-42)
+  (expect-eq (int-val (st-send0 a (st-symbol "answer"))) 42))
 
 ; A>>self ^self ; A>>nothing (RETURN_SELF)
 (define sa (asm-new 0 0))
 (asm-op! sa op-push-self 0 0)
 (asm-op! sa op-return-top 0 0)
 (method-install! A (st-symbol "self") (asm-finish! sa (st-symbol "self") A))
-(check-eq (st-send0 a (st-symbol "self")) a)
+(define (test-a-self-self-a-nothing-return)
+  (expect-eq (st-send0 a (st-symbol "self")) a))
 (define rs (asm-new 0 0))
 (asm-op! rs op-return-self 0 0)
 (method-install! A (st-symbol "me") (asm-finish! rs (st-symbol "me") A))
-(check-eq (st-send0 a (st-symbol "me")) a)
+(define (test-a-self-self-a-nothing-return-2)
+  (expect-eq (st-send0 a (st-symbol "me")) a))
 
 ; variables d'instance : A>>x ^x ; A>>x: v x := v. ^self
 (define gx (asm-new 0 0))
@@ -37,16 +40,18 @@
 (asm-op! sx op-pop 0 0)
 (asm-op! sx op-return-self 0 0)
 (method-install! A (st-symbol "y:") (asm-finish! sx (st-symbol "y:") A))
-(check-eq (st-send0 a (st-symbol "y")) st-nil)
-(check-eq (st-send1 a (st-symbol "y:") (st-int 5)) a)
-(check-eq (int-val (st-send0 a (st-symbol "y"))) 5)
+(define (test-variables-d-instance-a-x-x)
+  (expect-eq (st-send0 a (st-symbol "y")) st-nil)
+  (expect-eq (st-send1 a (st-symbol "y:") (st-int 5)) a)
+  (expect-eq (int-val (st-send0 a (st-symbol "y"))) 5))
 
 ; arguments et temporaires : A>>second:with: a b ^b ; A>>tmp: v | t | t := v. ^t
 (define sw (asm-new 2 0))
 (asm-op! sw op-push-temp 1 0)
 (asm-op! sw op-return-top 0 0)
 (method-install! A (st-symbol "second:with:") (asm-finish! sw (st-symbol "second:with:") A))
-(check-eq (int-val (st-send2 a (st-symbol "second:with:") (st-int 1) (st-int 2))) 2)
+(define (test-arguments-et-temporaires-a-second-with)
+  (expect-eq (int-val (st-send2 a (st-symbol "second:with:") (st-int 1) (st-int 2))) 2))
 (define tm (asm-new 1 1))
 (asm-op! tm op-push-temp 0 0)
 (asm-op! tm op-store-temp 1 0)
@@ -54,7 +59,8 @@
 (asm-op! tm op-push-temp 1 0)
 (asm-op! tm op-return-top 0 0)
 (method-install! A (st-symbol "tmp:") (asm-finish! tm (st-symbol "tmp:") A))
-(check-eq (int-val (st-send1 a (st-symbol "tmp:") (st-int 9))) 9)
+(define (test-arguments-et-temporaires-a-second-with-2)
+  (expect-eq (int-val (st-send1 a (st-symbol "tmp:") (st-int 9))) 9))
 
 ; envois imbriqués, polymorphisme, super : A>>foo ^self bar ; A>>bar ^7 ; B>>bar ^8 ; B>>baz ^super bar
 (define fo (asm-new 0 0))
@@ -70,10 +76,11 @@
 (asm-op! bz op-return-top 0 0)
 (method-install! B (st-symbol "baz") (asm-finish! bz (st-symbol "baz") B))
 (define b (new-instance B))
-(check-eq (int-val (st-send0 a (st-symbol "foo"))) 7)
-(check-eq (int-val (st-send0 b (st-symbol "foo"))) 8)
-(check-eq (int-val (st-send0 b (st-symbol "baz"))) 7)
-(check-eq (oop-class (st-send0 b (st-symbol "self"))) B)
+(define (test-envois-imbriques-polymorphisme-super-a-foo)
+  (expect-eq (int-val (st-send0 a (st-symbol "foo"))) 7)
+  (expect-eq (int-val (st-send0 b (st-symbol "foo"))) 8)
+  (expect-eq (int-val (st-send0 b (st-symbol "baz"))) 7)
+  (expect-eq (oop-class (st-send0 b (st-symbol "self"))) B))
 
 ; sauts : A>>pick: c ^c ifTrue: [1] ifFalse: [2]
 (define pk (asm-new 1 0))
@@ -86,8 +93,9 @@
 (asm-patch! pk p-end)
 (asm-op! pk op-return-top 0 0)
 (method-install! A (st-symbol "pick:") (asm-finish! pk (st-symbol "pick:") A))
-(check-eq (int-val (st-send1 a (st-symbol "pick:") st-true)) 1)
-(check-eq (int-val (st-send1 a (st-symbol "pick:") st-false)) 2)
+(define (test-sauts-a-pick-c-c-iftrue)
+  (expect-eq (int-val (st-send1 a (st-symbol "pick:") st-true)) 1)
+  (expect-eq (int-val (st-send1 a (st-symbol "pick:") st-false)) 2))
 
 ; variables globales via association
 (define g (st-assoc (st-symbol "G") (st-int 11)))
@@ -98,8 +106,9 @@
 (asm-op! gl op-store-global (asm-lit! gl g) 0)
 (asm-op! gl op-return-top 0 0)
 (method-install! A (st-symbol "glob") (asm-finish! gl (st-symbol "glob") A))
-(check-eq (int-val (st-send0 a (st-symbol "glob"))) 99)
-(check-eq (int-val (oop-at g 1)) 99)
+(define (test-variables-globales-via-association)
+  (expect-eq (int-val (st-send0 a (st-symbol "glob"))) 99)
+  (expect-eq (int-val (oop-at g 1)) 99))
 
 ; blocs : A>>blk ^[:x | x] value: 9
 (define bb (asm-new 1 0))
@@ -111,7 +120,8 @@
 (asm-op! blk op-send (asm-lit! blk (st-symbol "value:")) 1)
 (asm-op! blk op-return-top 0 0)
 (method-install! A (st-symbol "blk") (asm-finish! blk (st-symbol "blk") A))
-(check-eq (int-val (st-send0 a (st-symbol "blk"))) 9)
+(define (test-blocs-a-blk-x-x-value)
+  (expect-eq (int-val (st-send0 a (st-symbol "blk"))) 9))
 
 ; capture : A>>cap: v | t | t := v. [t := 7. self] value. ^t   (le bloc voit et modifie t)
 (define cb (asm-new 0 0))
@@ -127,7 +137,8 @@
 (asm-op! cp op-push-temp 1 0)
 (asm-op! cp op-return-top 0 0)
 (method-install! A (st-symbol "cap:") (asm-finish! cp (st-symbol "cap:") A))
-(check-eq (int-val (st-send1 a (st-symbol "cap:") (st-int 1))) 7)
+(define (test-capture-a-cap-v-t-t)
+  (expect-eq (int-val (st-send1 a (st-symbol "cap:") (st-int 1))) 7))
 
 ; le receveur d'un bloc est celui de la méthode : A>>me2 ^[self] value
 (define sb1 (asm-new 0 0))
@@ -138,7 +149,8 @@
 (asm-op! me2 op-send (asm-lit! me2 (st-symbol "value")) 0)
 (asm-op! me2 op-return-top 0 0)
 (method-install! A (st-symbol "me2") (asm-finish! me2 (st-symbol "me2") A))
-(check-eq (st-send0 b (st-symbol "me2")) b)
+(define (test-le-receveur-d-un-bloc-est)
+  (expect-eq (st-send0 b (st-symbol "me2")) b))
 
 ; récursion profonde : A>>down: n  n ifTrue: [^self] ... (compteur via pile de contextes)
 (define dp (asm-new 1 0))
@@ -152,5 +164,5 @@
 (asm-op! dp op-push-lit (asm-lit! dp (st-int 5)) 0)
 (asm-op! dp op-return-top 0 0)
 (method-install! A (st-symbol "down:") (asm-finish! dp (st-symbol "down:") A))
-(check-eq (int-val (st-send1 a (st-symbol "down:") st-true)) 5)
-(print 1)
+(define (test-recursion-profonde-a-down-n-n)
+  (expect-eq (int-val (st-send1 a (st-symbol "down:") st-true)) 5))

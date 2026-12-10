@@ -28,7 +28,7 @@
 //! cours, en cours et réveillée (elle repart au lieu de se garer), morte. Invariant : garée ou en
 //! file ⇒ la VM est dans `Task::vm`.
 
-use super::children::{ChildState, LIMIT_MESSAGE, Link, consume, set_state};
+use super::children::{ChildState, Link, consume, set_state};
 use super::{DEFAULT_SLICE, Status, Vm};
 use crate::fs;
 use std::cell::RefCell;
@@ -727,7 +727,7 @@ fn run(p: &'static Pool, t: &Arc<Task>) {
         // en pause : un nouveau budget (`VM_BUDGET` réveille) ou l'arrêt
         After::Park(None)
     } else if t.limit.is_some_and(|l| vm.timed() > l) {
-        After::End(Some(ChildState::Failed(LIMIT_MESSAGE.into())))
+        After::End(Some(ChildState::Failed(super::children::limit_message(&vm))))
     } else {
         // budget, limite et partage comptent comme le temps virtuel : sans les instructions que
         // CLOCK_HIDE retire (contrôles de mise au point, ST_GC_VERIFY)
@@ -944,7 +944,7 @@ fn run_det(p: &Pool, t: &Arc<Task>, budget: u64) -> (u64, u64, bool) {
     } else if allow == Some(0) {
         After::Park(None)
     } else if t.limit.is_some_and(|l| vm.timed() > l) {
-        After::End(Some(ChildState::Failed(LIMIT_MESSAGE.into())))
+        After::End(Some(ChildState::Failed(super::children::limit_message(&vm))))
     } else {
         // budget, limite et partage : sans les instructions retirées par CLOCK_HIDE
         let before_t = vm.timed();

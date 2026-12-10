@@ -21,7 +21,30 @@ Compile les FILE comme un seul programme (dans l'ordre) et l'exécute ; chaque `
   --disasm       affiche le code généré (avec noms de fonctions) sans l'exécuter
   --test         lance les tests : fonctions sans paramètre `test-…` des FILE, dans l'ordre ;
                  vérifications (expect c), (expect-eq obtenu attendu), (expect-str obtenu attendu) ;
-                 un échec donne source:ligne et le texte de la vérification ; code 4 s'il y en a
+                 un échec donne source:ligne et le texte de la vérification ; code 4 s'il y en a.
+                 Chaque test tourne dans une copie de la VM : une erreur (dépassement, division
+                 par zéro…) ne fait échouer que lui (erreur et pile d'appels), ce qu'il change ne
+                 touche pas les suivants ; (expect-error \"motif\" fonction) attend une erreur
+  --no-isolate   avec --test : tous les tests dans la même VM (ce qu'ils écrivent sort ; une
+                 erreur de la VM arrête tout)
+  --test-budget N
+                 avec --test : au plus N instructions par test isolé (défaut : 2000000000 ;
+                 0 = sans limite)
+  --seed N       avec --test : graine des propriétés (expect-property ; défaut : 1), mêlée au nom
+                 de chaque test
+  --cases N      avec --test : valeurs essayées par propriété (défaut : 100)
+  --coverage     lignes exécutées de chaque source (prélude compris, sans le lanceur), copies des
+                 tests comprises : total, puis par source le compte et les lignes jamais
+                 exécutées ; sans JIT (l'interpréteur note chaque instruction : plus lent)
+  --coverage-lcov FICHIER
+                 --coverage, et le détail au format LCOV dans FICHIER (éditeurs, genhtml)
+  --only TEXTE   avec --test : seulement les tests dont le nom contient TEXTE
+  --inline       avec --test : compiler avec l'inlining, comme sans --test (par défaut, les
+                 tests sont compilés sans : une doublure, stub! ou spy!, atteint alors tous les
+                 appels de la fonction, même ceux déjà écrits dans le test en cours)
+  --junit FICHIER
+                 avec --test : rapport JUnit XML (une suite par source ; échecs, erreurs de la
+                 VM, tests ignorés par test-skip)
   --lint         vérifie le programme sans l'exécuter : avertissements sur stderr
                  (`fichier:ligne:colonne: warning: …`), prélude compris ; code 3 s'il y en a
   --trace        écrit sur stderr chaque instruction exécutée (ip, instruction, haut de pile)
@@ -45,6 +68,43 @@ fn number(flag: &str, v: Option<String>) -> Result<u64, String> {
         .map_err(|_| format!("{flag} expects a positive integer"))
 }
 
+/// Littéral de chaîne Lisp de `s` (guillemets et barres obliques inverses échappés).
+fn lisp_string(s: &str) -> String {
+    let mut out = String::from("\"");
+    for c in s.chars() {
+        match c {
+            '"' => out.push_str("\\\""),
+            '\\' => out.push_str("\\\\"),
+            '\n' => out.push_str("\\n"),
+            _ => out.push(c),
+        }
+    }
+    out.push('"');
+    out
+}
+
+/// Chaîne (terminée par 0) désignée par la globale `name` du programme, ou `None` (globale absente
+/// ou nulle, adresse hors de la mémoire).
+fn global_text(compiled: &Compiled, vm: &Vm, name: &str) -> Option<Vec<u8>> {
+    let g = compiled.debug.globals.iter().rev().find(|g| g.name == name)?;
+    let addr = vm.cell(g.addr / 8).ok()?;
+    if addr == 0 {
+        return None;
+    }
+    let mut out = Vec::new();
+    let mut a = addr;
+    loop {
+        let cell = vm.cell(a / 8).ok()?.to_le_bytes();
+        for &b in &cell[(a % 8) as usize..] {
+            if b == 0 {
+                return Some(out);
+            }
+            out.push(b);
+        }
+        a = (a / 8 + 1) * 8;
+    }
+}
+
 fn run_traced(vm: &mut Vm, compiled: &Compiled) -> Result<(), VmError> {
     loop {
         let ip = vm.ip();
@@ -60,6 +120,64 @@ fn run_traced(vm: &mut Vm, compiled: &Compiled) -> Result<(), VmError> {
     }
 }
 
+/// Couverture des sources du programme, prélude compris (sans le lanceur de tests) : résumé (total,
+/// puis par source : lignes exécutées et lignes jamais exécutées) et texte LCOV.
+fn coverage_report(info: &vm::lang::debug::DebugInfo, hits: &[bool]) -> (String, String) {
+    use std::fmt::Write as _;
+    let skip = [vm::lang::TESTLIB.0, "<lisp-test-run>"];
+    let per_file = info.line_coverage(hits);
+    let (mut summary, mut lcov) = (String::new(), String::new());
+    let (mut all, mut all_hit) = (0usize, 0usize);
+    let mut lines_out = String::new();
+    for (f, lines) in info.files.iter().zip(&per_file) {
+        if skip.contains(&f.name.as_str()) || lines.is_empty() {
+            continue;
+        }
+        let hit = lines.iter().filter(|l| l.1).count();
+        all += lines.len();
+        all_hit += hit;
+        let _ = write!(lines_out, "  {}: {}", f.name, percent(hit, lines.len()));
+        // lignes jamais exécutées, en plages de lignes de code consécutives
+        let mut runs: Vec<(u32, u32)> = Vec::new();
+        let mut open = false;
+        for &(line, h) in lines {
+            match (h, open, runs.last_mut()) {
+                (false, true, Some(r)) => r.1 = line,
+                (false, _, _) => {
+                    runs.push((line, line));
+                    open = true;
+                }
+                (true, _, _) => open = false,
+            }
+        }
+        if !runs.is_empty() {
+            lines_out.push_str(", not run:");
+            for (a, b) in runs {
+                let _ = if a == b {
+                    write!(lines_out, " {a}")
+                } else {
+                    write!(lines_out, " {a}-{b}")
+                };
+            }
+        }
+        lines_out.push('\n');
+        let _ = writeln!(lcov, "TN:\nSF:{}", f.name);
+        for (line, h) in lines {
+            let _ = writeln!(lcov, "DA:{line},{}", u8::from(*h));
+        }
+        let _ = writeln!(lcov, "LF:{}\nLH:{hit}\nend_of_record", lines.len());
+    }
+    let _ = writeln!(summary, "coverage: {}", percent(all_hit, all));
+    summary.push_str(&lines_out);
+    (summary, lcov)
+}
+
+/// `k/n lines (p %)`, une décimale.
+fn percent(k: usize, n: usize) -> String {
+    let p = (k * 1000).checked_div(n).unwrap_or(1000);
+    format!("{k}/{n} lines ({}.{}%)", p / 10, p % 10)
+}
+
 fn main() -> ExitCode {
     let mut opts = CompileOptions {
         spare_globals: 256,
@@ -67,6 +185,15 @@ fn main() -> ExitCode {
     };
     let mut stack: u64 = 1 << 22;
     let (mut disasm, mut trace, mut profile, mut lint, mut test) = (false, false, false, false, false);
+    let mut isolate = true;
+    let mut test_budget: Option<u64> = None;
+    let mut seed: Option<u64> = None;
+    let mut coverage = false;
+    let mut lcov: Option<String> = None;
+    let mut cases: Option<u64> = None;
+    let mut only: Option<String> = None;
+    let mut inline_tests = false;
+    let mut junit: Option<String> = None;
     // 0 : exécution ; 1 : débogueur (invite) ; 2 : serveur de débogage
     let mut debug = 0u8;
     let mut lisp_compiler = false;
@@ -96,6 +223,43 @@ fn main() -> ExitCode {
                 test = true;
                 Ok(())
             }
+            "--no-isolate" => {
+                isolate = false;
+                Ok(())
+            }
+            "--test-budget" => number("--test-budget", args.next()).map(|n| test_budget = Some(n)),
+            "--seed" => number("--seed", args.next()).map(|n| seed = Some(n)),
+            "--coverage" => {
+                coverage = true;
+                Ok(())
+            }
+            "--coverage-lcov" => match args.next() {
+                Some(f) => {
+                    coverage = true;
+                    lcov = Some(f);
+                    Ok(())
+                }
+                None => Err("--coverage-lcov expects a file".to_string()),
+            },
+            "--cases" => number("--cases", args.next()).map(|n| cases = Some(n.max(1))),
+            "--inline" => {
+                inline_tests = true;
+                Ok(())
+            }
+            "--only" => match args.next() {
+                Some(t) => {
+                    only = Some(t);
+                    Ok(())
+                }
+                None => Err("--only expects a text".to_string()),
+            },
+            "--junit" => match args.next() {
+                Some(f) => {
+                    junit = Some(f);
+                    Ok(())
+                }
+                None => Err("--junit expects a file".to_string()),
+            },
             "--trace" => {
                 trace = true;
                 Ok(())
@@ -162,6 +326,7 @@ fn main() -> ExitCode {
             return ExitCode::from(1);
         }
     }
+    let test_run: String;
     let mut named: Vec<(&str, &str)> = files.iter().map(String::as_str).zip(sources.iter().map(String::as_str)).collect();
     if test {
         if !opts.prelude {
@@ -169,7 +334,28 @@ fn main() -> ExitCode {
             return ExitCode::from(1);
         }
         named.insert(0, vm::lang::TESTLIB);
-        named.push(("<lisp-test-run>", "(test-run!)\n"));
+        let mut run = String::new();
+        if !isolate {
+            run.push_str("(set! tr-isolate 0)\n");
+        }
+        if let Some(n) = test_budget {
+            run.push_str(&format!("(set! tr-budget {n})\n"));
+        }
+        if let Some(n) = seed {
+            run.push_str(&format!("(set! tr-seed {n})\n"));
+        }
+        if let Some(n) = cases {
+            run.push_str(&format!("(set! tr-cases {n})\n"));
+        }
+        if let Some(t) = &only {
+            run.push_str(&format!("(set! tr-only {})\n", lisp_string(t)));
+        }
+        if junit.is_some() {
+            run.push_str("(set! tr-junit 1)\n");
+        }
+        run.push_str("(test-run!)\n");
+        test_run = run;
+        named.push(("<lisp-test-run>", test_run.as_str()));
     }
     if lisp_compiler {
         if !opts.prelude {
@@ -199,7 +385,14 @@ fn main() -> ExitCode {
             }
         };
     }
-    let compiled = match compile_named(&named, &opts) {
+    // tests : sans inlining, chaque appel passe par l'entrée de sa fonction (une doublure les
+    // atteint tous, même ceux du test en cours ; piles d'appels complètes), sauf --inline
+    let compiled = if test && !inline_tests {
+        vm::lang::compile_for_debug(&named, &opts)
+    } else {
+        compile_named(&named, &opts)
+    };
+    let compiled = match compiled {
         Ok(c) => c,
         Err(e) => {
             match e.span {
@@ -222,6 +415,9 @@ fn main() -> ExitCode {
     };
     if no_jit {
         machine.set_jit(false);
+    }
+    if coverage {
+        machine.enable_coverage();
     }
     if debug > 0 {
         // sans inlining : chaque fonction a son code, ses points d'arrêt et ses cadres
@@ -262,9 +458,26 @@ fn main() -> ExitCode {
     let _ = stdout.flush();
     drop(stdout);
     let failures = || {
-        let g = compiled.debug.globals.iter().rev().find(|g| g.name == "test-failures")?;
+        let g = compiled.debug.globals.iter().rev().find(|g| g.name == "tr-failures")?;
         machine.cell(g.addr / 8).ok()
     };
+    if coverage && let Some(hits) = machine.coverage() {
+        let (summary, lcov_text) = coverage_report(&compiled.debug, &hits);
+        print!("{summary}");
+        if let Some(path) = &lcov
+            && let Err(e) = std::fs::write(path, lcov_text)
+        {
+            eprintln!("lisp: {path}: {e}");
+            return ExitCode::from(1);
+        }
+    }
+    if let (Ok(()), Some(path)) = (&result, &junit) {
+        let text = global_text(&compiled, &machine, "tr-junit-text").unwrap_or_default();
+        if let Err(e) = std::fs::write(path, text) {
+            eprintln!("lisp: {path}: {e}");
+            return ExitCode::from(1);
+        }
+    }
     match result {
         Ok(()) if test && failures().is_some_and(|n| n > 0) => ExitCode::from(4),
         Ok(()) => ExitCode::SUCCESS,
