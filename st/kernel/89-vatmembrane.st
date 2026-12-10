@@ -96,22 +96,28 @@ Object subclass: Edge [
    #in : vers l'objet enveloppé)"
   wrap: x side: side [ ^self wrap: x side: side depth: 0 ]
   wrap: x side: side depth: d [
-    | cls table |
+    | cls table how |
     cls := x class.
-    "un tableau : copié, élément par élément (au-delà de 32 niveaux, enveloppé)"
-    (cls == Array and: [d < 32]) ifTrue: [^x collect: [:e | self wrap: e side: side depth: d + 1]].
-    (cls == UndefinedObject or: [cls == True or: [cls == False or: [cls == SmallInteger or: [cls == Character or: [cls == Symbol]]]]])
-      ifTrue: [^x].
-    (cls == String or: [cls == ByteArray]) ifTrue: [^x copy].
-    "nombres : flottants et grands entiers gelés passent tels quels, une fraction est recopiée"
-    (cls == SmallFloat64 or: [cls == BoxedFloat64 or: [cls == LargePositiveInteger or: [cls == LargeNegativeInteger]]])
-      ifTrue: [^x].
-    cls == Fraction ifTrue: [^Fraction numerator: x numerator denominator: x denominator].
+    "ce que la classe déclare (89-views.st) : valeur, copie (champs qui traversent à leur tour ; au
+     delà de 32 niveaux, enveloppée), sinon enveloppée"
+    how := cls edgeCrossing.
+    how == #value ifTrue: [^x].
+    how == #copy ifTrue: [
+      cls instanceFormat = 0 ifFalse: [^x shallowCopy].
+      d < 32 ifTrue: [^self copy: x side: side depth: d]].
     cls == MembraneRef ifTrue: [
       "un de nos mandataires qui revient de l'autre côté : l'objet lui-même"
       (x membraneOf == self and: [x membraneSide ~~ side]) ifTrue: [^x membraneTarget]].
     table := side == #out ifTrue: [outward] ifFalse: [inward].
     ^table at: x ifAbsent: [table at: x put: (MembraneRef membrane: self target: x side: side)]
+  ]
+  "copie d'un objet à pointeurs dont la classe se déclare #copy : chaque champ traverse"
+  copy: x side: side depth: d [
+    | c |
+    c := x shallowCopy.
+    1 to: c instSize do: [:i | c instVarAt: i put: (self wrap: (c instVarAt: i) side: side depth: d + 1)].
+    1 to: c basicSize do: [:i | c basicAt: i put: (self wrap: (c basicAt: i) side: side depth: d + 1)].
+    ^c
   ]
   "message reçu par un mandataire du côté side : l'objet le reçoit, arguments enveloppés vers lui,
    résultat vers l'appelant"
@@ -210,6 +216,5 @@ Object subclass: DirectoryCapability [
 ]
 
 "unité du noyau : noms libres déclarés (82-units.st, vérifié par tests/sunit/kernelunits.st)"
-"requires: Array Association BoxedFloat64 ByteArray Character Error EventualRef False FarRef Fraction Fs
-  IdentityDictionary LargeNegativeInteger LargePositiveInteger LightRef NonBooleanReceiver Object Promise
-  SmallFloat64 SmallInteger String Symbol Transcript True TyProtocol UndefinedObject WriteStream"
+"requires: Array Association Error EventualRef FarRef Fs IdentityDictionary LightRef NonBooleanReceiver
+  Object Promise String Transcript TyProtocol WriteStream"

@@ -200,6 +200,30 @@ n'est pas direct. `e protocol` voit ce qu'un bord laisse passer comme un protoco
 (`{ add: any -> any; size -> any }`, signatures déclarées de la classe de l'objet quand elle en a ;
 nil : tout passe), à vérifier par les types (`TypeEnvironment live isAssignable: … to: e protocol`).
 
+### Vues et traversée
+
+Une **vue** est un protocole nommé d'une classe, déclaré par un pragma sur ses méthodes
+(`st/kernel/89-views.st`) :
+
+```smalltalk
+Object subclass: Compte [
+  solde [ <view: #lecteur> ^solde ]
+  depose: n [ <view: #(#guichet #gerant)> solde := solde + n ]
+]
+Compte viewNames                 "#(#gerant #guichet #lecteur)"
+Compte viewNamed: #lecteur       "Compte@lecteur : selectors, includes:, protocol (TyProtocol)"
+```
+
+Les vues s'héritent : un sélecteur est dans une vue si la méthode que la recherche trouve porte le
+pragma (une sous-classe qui redéfinit sans pragma retire le sélecteur de la vue). Un composite a les
+vues de ses composants, sur ses sélecteurs exportés. Une vue inconnue lève `ViewError`.
+
+Ce que devient une instance qui traverse un bord, la classe le déclare
+(`Behavior>>edgeCrossing`) : `#value` (passe telle quelle : nil, booléens, entiers, caractères,
+symboles, flottants, grands entiers), `#copy` (une copie dont chaque champ traverse à son tour :
+`String`, `ByteArray`, `Array`, `Fraction`), `#wrap` (enveloppée, par défaut). Une classe
+immuable sans autorité peut se déclarer `#copy` (`MonPoint class >> edgeCrossing [ ^#copy ]`).
+
 ## Liaisons
 
 | Genre | Exemples | Règle |

@@ -77,3 +77,10 @@ Ce qui ressort :
 - **Mémoire** : tables par identité fortes. Étape 4.
 
 Le cas « réflexion depuis un vat léger » (miroirs) sera ajouté à l'étape 5.
+
+## Étape 1 : vues déclarées et traversée
+
+- **Vues** (`st/kernel/89-views.st`) : pragma `<view: #nom>` ou `<view: #(#a #b)>` sur une méthode ; `Behavior>>viewNames`, `viewSelectors:`, `hasView:`, `viewNamed:` (une `View` : `owner`, `name`, `selectors` triés, `includes:`, `protocol` en `TyProtocol`, écrite `Compte@lecteur`), `ViewError` pour une vue inconnue. Les pragmas sont lus dans le source des méthodes (`StParser`, comme les pragmas des tests ; seulement les méthodes dont le source contient `<view:`), pas de cache : une vue se calcule quand un bord la demande (le cache viendra avec les mandataires compilés, étape 3).
+- **Héritage** : la vue suit la recherche ; une sous-classe qui redéfinit une méthode sans pragma la retire de la vue ; les sélecteurs privés des composites (`sel@emplacement`) n'y entrent jamais ; un composite a les vues de ses composants sur ses sélecteurs exportés (le source recompilé garde le pragma).
+- **Traversée déclarée** : `Behavior>>edgeCrossing` (`#wrap` par défaut ; `#value` pour nil, booléens, `SmallInteger`, `Character`, `Symbol`, flottants, grands entiers ; `#copy` pour `String`, `ByteArray`, `Array`, `Fraction`). `Edge>>wrap:side:depth:` lit la déclaration au lieu de sa liste de classes : une copie d'octets est une `shallowCopy`, une copie à pointeurs fait traverser chaque champ (`Edge>>copy:side:depth:`, au-delà de 32 niveaux l'objet est enveloppé, comme les tableaux avant). Même résultat qu'avant pour les classes de la liste ; une sous-classe d'une classe copiée est maintenant copiée elle aussi (ses champs traversent : rien ne fuit), et une classe de l'utilisateur peut se déclarer copiée (`VuPoint` dans le test).
+- Tests : `tests/stl/89-views.st` (vues, héritage et redéfinition, plusieurs vues, vue inconnue, protocole, composite, traversée déclarée, copie champ par champ dans les deux sens) ; `89-edge`, `89-vatmembrane`, `89-edge-catalog`, `82-bindings` inchangés.
