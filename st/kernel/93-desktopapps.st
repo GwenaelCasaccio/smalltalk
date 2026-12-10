@@ -59,26 +59,40 @@ Object subclass: Application [
    sa file et à ses calculs (ToolJob) ; quotas du vat ; le vat (et tout processus qu'elle a créé)
    s'arrête avec elle. Le code de l'application reste du code de l'hôte : le vat borne ses erreurs,
    pas une malveillance (le code non fiable se compile pour un vat). Réglé par classe, hérité ;
-   Application placement: #vat règle le défaut de toutes."
+   Application placement: #vat règle le défaut de toutes.
+   #vm (plan des applications en VM séparée, 93-remoteapp.st) : l'application tourne dans une VM à
+   elle (conteneur confiné : ses pannes, son tas, les fichiers de son accès) ; lancée par
+   launchIn: (lanceur, menus) ou sur un document (openDocument:) ; ouverte autrement (runNew: et un
+   bloc à exécuter dans l'application : un outil qui la configure), elle tourne ici dans un vat
+   léger, comme #vat."
   Application class >> placement [
     | p |
     p := (Placements ifNil: [Placements := IdentityDictionary new]) at: self name ifAbsent: [nil].
     p isNil ifFalse: [^p].
     ^self defaultPlacement
   ]
-  "aussi par le préréglage de domaine (plan des domaines, étape 5) : #hostCode = #vat ; un
-   DomainSpec de ces deux préréglages"
+  "aussi par le préréglage de domaine (plan des domaines, étape 5) : #hostCode = #vat, #container
+   = #vm ; un DomainSpec de ces préréglages"
   Application class >> placement: aSymbolOrSpec [
     | p |
     p := (aSymbolOrSpec isKindOf: DomainSpec) ifTrue: [aSymbolOrSpec preset] ifFalse: [aSymbolOrSpec].
     p == #hostCode ifTrue: [p := #vat].
-    (#(#host #vat nil) includes: p) ifFalse: [^self error: 'placement: #host or #vat (domain presets #host, #hostCode)'].
+    p == #container ifTrue: [p := #vm].
+    (#(#host #vat #vm nil) includes: p) ifFalse: [^self error: 'placement: #host, #vat or #vm (domain presets #host, #hostCode, #container)'].
     Placements isNil ifTrue: [Placements := IdentityDictionary new].
     p isNil ifTrue: [^Placements removeKey: self name ifAbsent: [nil]].
     Placements at: self name put: p
   ]
-  "le préréglage de domaine du placement : #host ou #hostCode"
-  Application class >> domainPreset [ ^self placement == #vat ifTrue: [#hostCode] ifFalse: [#host] ]
+  "le préréglage de domaine du placement : #host, #hostCode ou #container"
+  Application class >> domainPreset [
+    self placement == #vat ifTrue: [^#hostCode].
+    self placement == #vm ifTrue: [^#container].
+    ^#host
+  ]
+  "dans un vat léger quand elle tourne dans cette VM : #vat, ou #vm ouverte autrement que dans sa VM"
+  Application class >> isIsolatedHere [ ^#(#vat #vm) includes: self placement ]
+  "lancée dans sa VM sur aDesktop ? (pas dans une VM d'application : elle y tourne)"
+  Application class >> runsInVmOn: aDesktop [ ^self placement == #vm and: [aDesktop notNil and: [aDesktop hostsVms]] ]
   "sans réglage pour la classe : celui de la superclasse ; une classe redéfinit ceci pour se placer
    (dans un vat : éditeur, galerie, base objet, historique, discussion, agenda)"
   Application class >> defaultPlacement [ ^self == Application ifTrue: [#host] ifFalse: [self superclass placement] ]
@@ -102,7 +116,7 @@ Object subclass: Application [
   Application class >> revokePath: aPath [
     Grants isNil ifFalse: [(Grants at: self name ifAbsent: [OrderedCollection new]) remove: aPath ifAbsent: [nil]].
     Desktop current isNil ifFalse: [
-      (Desktop current applications select: [:a | a class == self and: [a appAccess notNil]])
+      (Desktop current applications select: [:a | a appClass == self and: [a appAccess notNil]])
         do: [:a | a appAccess removeRoot: aPath]]
   ]
   Application class >> revokeAllPaths [ self grantedPaths do: [:p | self revokePath: p] ]
@@ -175,6 +189,7 @@ Object subclass: Application [
   "lance l'application sur aDesktop (ou ramène l'instance existante d'une application à instance
    unique) ; rend l'application"
   Application class >> launchIn: aDesktop [
+    (self runsInVmOn: aDesktop) ifTrue: [^RemoteApplication launch: self in: aDesktop].
     ^aDesktop syncUI: [| app |
       app := self isSingleInstance ifTrue: [aDesktop applicationOfClass: self] ifFalse: [nil].
       app isNil
@@ -195,7 +210,7 @@ Object subclass: Application [
     | app |
     app := self new.
     app attachTo: aDesktop.
-    (grantBlock notNil and: [self placement == #vat and: [Capability system notNil]]) ifTrue: [grantBlock value: app value: Capability system].
+    (grantBlock notNil and: [self isIsolatedHere and: [Capability system notNil]]) ifTrue: [grantBlock value: app value: Capability system].
     "depuis le compositeur (menu ≡, rappel d'une invite du bureau…) : jamais d'attente sur une
      application (elle lui demanderait d'ouvrir sa fenêtre : interblocage) ; le bloc lui est
      confié et l'application est rendue"
@@ -212,6 +227,10 @@ Object subclass: Application [
    ne bloque qu'elle-même. Sans bureau qui tourne (tests : Desktop on:), pas de processus : tout
    est exécuté tout de suite, comme avant."
   isAsync [ ^process notNil ]
+  "la classe de l'application (celle qui tourne dans la VM pour une application distante)"
+  appClass [ ^self class ]
+  "ouvrir un document (fichier) dans l'application lancée : rien par défaut"
+  openDocument: aPath [ ^nil ]
   process [ ^process ]
   "début (µs, Delay clock) du bloc en cours, nil au repos"
   busySince [ ^busySince ]
@@ -238,7 +257,7 @@ Object subclass: Application [
    compositeur, dans l'hôte)"
   newAppProcess: aBlock [
     | kinds |
-    self class placement == #vat ifFalse: [^aBlock newProcess].
+    self class isIsolatedHere ifFalse: [^aBlock newProcess].
     appVat := Vat forHostCode: self class appName.
     appVat maxProcesses: self class vatMaxProcesses.
     self class vatMaxMemory isNil ifFalse: [appVat maxMemory: self class vatMaxMemory].
@@ -249,16 +268,19 @@ Object subclass: Application [
     appAccess isNil ifTrue: [appAccess := self newAppAccess].
     ^appVat newProcess: aBlock
   ]
-  newAppAccess [
+  newAppAccess [ ^self class newAppAccess ]
+  "accès déclaré par la classe (fichiers, programmes, réseau) plus les chemins accordés par la
+   powerbox : celui d'une application placée dans un vat léger ou dans sa VM (93-remoteapp.st)"
+  Application class >> newAppAccess [
     | acc |
     acc := FileAccess new.
-    self class vatFiles do: [:f |
+    self vatFiles do: [:f |
       f isString
         ifTrue: [acc addRoot: f writable: true]
         ifFalse: [acc addRoot: f first writable: f last]].
-    self class grantedPaths do: [:p | acc addRoot: p writable: true].
-    acc allowExec: self class vatExec.
-    acc allowNetwork: self class vatNetwork.
+    self grantedPaths do: [:p | acc addRoot: p writable: true].
+    acc allowExec: self vatExec.
+    acc allowNetwork: self vatNetwork.
     ^acc
   ]
   "chemin accordé (lecture et écriture) à l'application placée dans un vat, et mémorisé pour sa
@@ -266,7 +288,7 @@ Object subclass: Application [
    fichier ; il faut le prouver par une capacité #system (celle du dialogue, la racine de l'hôte) —
    jamais par l'application elle-même. Élargir se fait dans l'hôte (compositeur)"
   grantPath: aPath by: aCapability [
-    self class placement == #vat ifFalse: [^self].
+    self class isIsolatedHere ifFalse: [^self].
     self checkGrant: aCapability.
     appAccess isNil ifTrue: [appAccess := self newAppAccess].
     (Processor activeProcess vat notNil and: [desktop notNil]) ifTrue: [^desktop syncUI: [self grantPath: aPath by: aCapability]].
@@ -275,7 +297,7 @@ Object subclass: Application [
   ]
   "adresse (hôte:port) où se connecter, accordée par celui qui l'ouvre (serveur choisi au lancement)"
   grantNetwork: aHostPort by: aCapability [
-    self class placement == #vat ifFalse: [^self].
+    self class isIsolatedHere ifFalse: [^self].
     self checkGrant: aCapability.
     appAccess isNil ifTrue: [appAccess := self newAppAccess].
     (Processor activeProcess vat notNil and: [desktop notNil]) ifTrue: [^desktop syncUI: [self grantNetwork: aHostPort by: aCapability]].
@@ -400,7 +422,7 @@ Object subclass: Application [
     (desktop == aDesktop and: [windows notNil]) ifTrue: [^self].
     self setDesktop: aDesktop.
     "placée dans un vat, rattachée par l'hôte (avant son processus) : ce qu'elle reçoit de lui"
-    (self class placement == #vat and: [Capability system notNil]) ifTrue: [self prepareForVat: Capability system].
+    (self class isIsolatedHere and: [Capability system notNil]) ifTrue: [self prepareForVat: Capability system].
     "sans bureau (tests de modèle) : rien à inscrire"
     aDesktop isNil ifFalse: [aDesktop addApplication: self]
   ]
@@ -493,7 +515,12 @@ Desktop extend [
     Smalltalk withoutInterrupts: [applications remove: anApp ifAbsent: [nil]].
     foreground == anApp ifTrue: [foreground := nil]
   ]
-  applicationOfClass: aClass [ ^self applications detect: [:a | a class == aClass] ifNone: [nil] ]
+  applicationOfClass: aClass [ ^self applications detect: [:a | a appClass == aClass] ifNone: [nil] ]
+  "une application placée dans sa VM (#vm) y est-elle lancée depuis ce bureau ? Oui s'il tourne (le
+   bureau du terminal) ; un bureau qui ne tourne pas (tests, Desktop on:) lance tout ici, dans un vat
+   léger, sauf hostsVms: true ; jamais depuis celui d'une VM d'application (93-remoteapp.st)"
+  hostsVms [ | v | v := self propertyAt: #hostsVms. ^v isNil ifTrue: [self isRunning] ifFalse: [v] ]
+  hostsVms: aBoolean [ self propertyAt: #hostsVms put: aBoolean ]
   "application au premier plan : celle de la fenêtre active (nil pour une fenêtre sans application)"
   activeApplication [ | w | w := self active. ^w isNil ifTrue: [nil] ifFalse: [w application] ]
   "prévient les applications quand le premier plan change (après chaque activation)"
@@ -541,6 +568,11 @@ Application class extend [
 ]
 
 Application extend [
+  "noms des menus de l'application (ceux de sa classe ; une application dans une VM à part : ceux
+   que l'enfant annonce)"
+  menuBar [ ^self class menuBar ]
+  "change quand ses raccourcis changent (cache du pied de page)"
+  uiVersion [ ^self keymap version ]
   "entrées du menu aName (Associations libellé -> bloc, ou #disabled)"
   menuEntriesFor: aName [ ^self menuEntriesFor: aName except: #() ]
   menuEntriesFor: aName except: names [
@@ -587,7 +619,7 @@ Application extend [
     | r common |
     r := OrderedCollection new. common := OrderedCollection new.
     "le presse-papiers est déjà en tête du menu de la fenêtre (Window>>editEntries)"
-    self class menuBar do: [:m | (self menuEntriesFor: m except: self class clipboardActionNames) do: [:e |
+    self menuBar do: [:m | (self menuEntriesFor: m except: self class clipboardActionNames) do: [:e |
       ((e key startsWith: (I18n ui: 'Quitter l''application')) or: [e key startsWith: (I18n ui: 'Fermer la fenêtre')])
         ifTrue: [common add: e] ifFalse: [r add: e]]].
     ^(r , common) asArray
@@ -616,7 +648,7 @@ Desktop extend [
       r add: {x. w. kind. obj. text}.
       x := x + w].
     app := self activeApplication.
-    menus := app isNil ifTrue: [#()] ifFalse: [app class menuBar].
+    menus := app isNil ifTrue: [#()] ifFalse: [app menuBar].
     wins := OrderedCollection new.
     opened doWithIndex: [:w :i | wins add: ' ' , i printString , ':' , w title , ' '].
     fixed := 3 + (app isNil ifTrue: [0] ifFalse: [(Utf8 columnsOf: app appName) + 3]).
@@ -654,7 +686,7 @@ Desktop extend [
     | s app key cache footers |
     app := self activeApplication.
     "gardé tant que l'application active et les keymaps ne changent pas"
-    key := {app. app isNil ifTrue: [0] ifFalse: [app keymap version]. self keymap version. I18n version}.
+    key := {app. app isNil ifTrue: [0] ifFalse: [app uiVersion]. self keymap version. I18n version}.
     footers := self propertyAt: #footer.
     footers isNil ifTrue: [footers := IdentityDictionary new. self propertyAt: #footer put: footers].
     cache := footers at: app ifAbsent: [nil].
@@ -671,8 +703,8 @@ Desktop extend [
   openMenuBar [
     | app |
     app := self activeApplication.
-    (app isNil or: [app class menuBar isEmpty]) ifTrue: [^self openMainMenu].
-    self openAppMenu: app class menuBar first
+    (app isNil or: [app menuBar isEmpty]) ifTrue: [^self openMainMenu].
+    self openAppMenu: app menuBar first
   ]
   openAppMenu: aName [
     | app seg names i |
@@ -680,7 +712,7 @@ Desktop extend [
     app isNil ifTrue: [^self].
     seg := self topBarSegments detect: [:s | (s at: 3) == #menu and: [(s at: 4) = aName]] ifNone: [nil].
     self openMenu: (app menuEntriesFor: aName) atX: (seg isNil ifTrue: [0] ifFalse: [seg at: 1]) y: 1.
-    names := app class menuBar.
+    names := app menuBar.
     i := names indexOf: aName.
     overlay onSide: [:dir | self openAppMenu: (names at: (i - 1 + dir) \\ names size + 1)]
   ]
@@ -872,7 +904,7 @@ Application subclass: LauncherApp [
     ^found asArray sort: [:a :b | (rank value: a) <= (rank value: b)]
   ]
   runningFor: aDescriptor [
-    ^desktop applications detect: [:a | a class == aDescriptor appClass and: [a ~~ self]] ifNone: [nil]
+    ^desktop applications detect: [:a | a appClass == aDescriptor appClass and: [a ~~ self]] ifNone: [nil]
   ]
   labelOf: d [
     | n |
@@ -1028,5 +1060,5 @@ Desktop extend [
 "unité du noyau : noms libres déclarés (82-units.st, vérifié par tests/sunit/kernelunits.st)"
 "requires: Action ActionSet Array Attr Behavior Capability CapabilityError CodeNavigation Delay Desktop
   DomainSpec Error FileAccess Fs I18n IdentityDictionary Key KeyChord Keymap Label LineInput ListView Object
-  OrderedCollection Processor Rect Semaphore SharedQueue Smalltalk SplitView String Theme UserInterrupt Utf8
+  OrderedCollection Processor Rect RemoteApplication Semaphore SharedQueue Smalltalk SplitView String Theme UserInterrupt Utf8
   Vat View WriteStream"
