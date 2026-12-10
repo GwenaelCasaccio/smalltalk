@@ -1,0 +1,728 @@
+/* Thème « Monolithe » — NeXTSTEP × Atari ST (GEM) × BeOS.
+   Maquettes seulement : tout est au pixel (1 px CSS = 1 pixel de l'écran natif à l'échelle 1).
+   Les variables sont les jetons du thème ; voir README.md pour leur rôle. */
+
+/* ---------- Jetons : variante Platine (claire, par défaut) ---------- */
+:root,
+[data-theme="platine"] {
+  /* les quatre gris de NeXT, plus deux intermédiaires */
+  --ink: #000000;
+  --shade: #555555;
+  --mid: #8c8c8c;
+  --face: #bdbdbd;
+  --light: #d9d9d9;
+  --hi: #ffffff;
+
+  --paper: #ffffff;
+  --text: #000000;
+  --text-dim: #555555;
+  --text-off: #8c8c8c;
+
+  /* l'onglet de BeOS : le jaune ne veut dire qu'une chose, « le clavier est ici » */
+  --focus: #ffcb00;
+  --focus-hi: #ffe680;
+  --focus-lo: #a88000;
+  --focus-text: #000000;
+  --tab-off: #cfcfcf;
+  --tab-off-text: #555555;
+  --stripe: #000000;
+
+  /* bureau : gris neutre tramé (sobre) ; vert du GEM et ardoise de NeXT au choix (data-desk) */
+  --desk-a: #7d8085;
+  --desk-b: #74777c;
+  --desk-label: #ffffff;
+  --desk-label-text: #000000;
+
+  /* barre de menus du GEM : blanche, inversion pour la sélection */
+  --menu: #ffffff;
+  --menu-text: #000000;
+  --menu-sel: #000000;
+  --menu-sel-text: #ffffff;
+
+  /* sélection : inversion (focus) ou gris (sans focus) */
+  --sel: #000000;
+  --sel-text: #ffffff;
+  --sel-off: #aaaaaa;
+  --sel-off-text: #000000;
+  --text-sel: #ffe680;
+
+  --info-bg: #e9e9e9;
+  --tip: #ffffe1;
+  --danger: #c8102e;
+  --ok: #1d7a3a;
+  --link: #1f3fa8;
+  --shadow: rgba(0, 0, 0, 0.55);
+
+  /* piste des barres de défilement : trame GEM */
+  --track-a: #a6a6a6;
+  --track-b: #c4c4c4;
+
+  /* coloration syntaxique (palette de l'Atari ST, assourdie) */
+  --syn-string: #0b6b2a;
+  --syn-comment: #707070;
+  --syn-symbol: #7a2aa0;
+  --syn-number: #9a4600;
+  --syn-keyword: #1f3fa8;
+  --syn-pseudo: #a8005a;
+  --syn-class: #000000;
+  --syn-special: #c00000;
+
+  /* typographie : trois voix */
+  /* polices vectorielles libres, embarquées dans l'IHM native (voir README) */
+  --font-ui: "TeX Gyre Heros", "Nimbus Sans", "Helvetica Neue", Helvetica, "Liberation Sans", Arial, sans-serif;
+  --font-sys: "IBM Plex Mono", "JetBrains Mono", "DejaVu Sans Mono", "Menlo", monospace;
+  --font-code: "JetBrains Mono", "DejaVu Sans Mono", "Menlo", "Consolas", monospace;
+  --fs-ui: 12px;
+  --fs-small: 11px;
+  --fs-sys: 12px;
+  --fs-code: 12px;
+
+  /* icônes : leurs couleurs ne suivent pas les panneaux (sauf en 1 bit) */
+  --icon-ink: #000000;
+  --icon-paper: #ffffff;
+  --icon-face: #bdbdbd;
+  --icon-shade: #555555;
+  --icon-light: #d9d9d9;
+  --icon-mid: #8c8c8c;
+  --icon-hi: #ffffff;
+  --icon-yellow: #ffcb00;
+  --icon-red: #c8102e;
+
+  /* métrique */
+  --u: 4px;
+  --menubar-h: 20px;
+  --tab-h: 22px;
+  --info-h: 16px;
+  --resize-h: 9px;
+  --scroll-w: 16px;
+  --btn-h: 24px;
+  --field-h: 22px;
+  --row-h: 17px;
+  --tile: 64px;
+  --drop: 3px;
+}
+
+/* ---------- Variante Nuit (NeXT sombre) ---------- */
+[data-theme="nuit"] {
+  --ink: #000000;
+  --shade: #161616;
+  --mid: #5c5c5c;
+  --face: #3c3c3c;
+  --light: #4a4a4a;
+  --hi: #6e6e6e;
+
+  --paper: #1c1c1c;
+  --text: #ececec;
+  --text-dim: #a8a8a8;
+  --text-off: #6a6a6a;
+
+  --tab-off: #4a4a4a;
+  --tab-off-text: #b0b0b0;
+
+  --desk-a: #34363a;
+  --desk-b: #2f3135;
+
+  --menu: #262626;
+  --menu-text: #ececec;
+  --menu-sel: #ececec;
+  --menu-sel-text: #000000;
+
+  --sel: #ececec;
+  --sel-text: #000000;
+  --sel-off: #555555;
+  --sel-off-text: #ececec;
+  --text-sel: #6b5800;
+
+  --info-bg: #2c2c2c;
+  --tip: #2a2a1c;
+  --danger: #ff5a5a;
+  --ok: #5ccf7a;
+  --link: #8fb0ff;
+  --shadow: rgba(0, 0, 0, 0.7);
+
+  --track-a: #2a2a2a;
+  --track-b: #333333;
+
+  --syn-string: #8fd18f;
+  --syn-comment: #8a8a8a;
+  --syn-symbol: #d39cf0;
+  --syn-number: #f0b070;
+  --syn-keyword: #8fb0ff;
+  --syn-pseudo: #ff8ac0;
+  --syn-class: #ffffff;
+  --syn-special: #ff6a6a;
+}
+
+/* ---------- Variante GEM 1 bit (noir et blanc pur, tout en trames) ---------- */
+[data-theme="gem"] {
+  --ink: #000000;
+  --shade: #000000;
+  --mid: #000000;
+  --face: #ffffff;
+  --light: #ffffff;
+  --hi: #ffffff;
+
+  --paper: #ffffff;
+  --text: #000000;
+  --text-dim: #000000;
+  --text-off: #000000;
+
+  --focus: #ffffff;
+  --focus-hi: #ffffff;
+  --focus-lo: #000000;
+  --focus-text: #000000;
+  --tab-off: #ffffff;
+  --tab-off-text: #000000;
+
+  --desk-a: #ffffff;
+  --desk-b: #000000;
+
+  --menu-sel: #000000;
+  --menu-sel-text: #ffffff;
+  --sel-off: #ffffff;
+  --sel-off-text: #000000;
+  --text-sel: #000000;
+
+  --info-bg: #ffffff;
+  --tip: #ffffff;
+  --danger: #000000;
+  --ok: #000000;
+  --link: #000000;
+  --shadow: #000000;
+
+  --track-a: #000000;
+  --track-b: #ffffff;
+
+  --syn-string: #000000;
+  --syn-comment: #000000;
+  --syn-symbol: #000000;
+  --syn-number: #000000;
+  --syn-keyword: #000000;
+  --syn-pseudo: #000000;
+  --syn-class: #000000;
+  --syn-special: #000000;
+
+  --icon-face: #ffffff;
+  --icon-shade: #000000;
+  --icon-light: #ffffff;
+  --icon-mid: #000000;
+  --icon-yellow: #ffffff;
+  --icon-red: #000000;
+}
+
+/* ---------- Fond du bureau, au choix (sauf en 1 bit) ---------- */
+[data-desk="vert"]:not([data-theme="gem"]) { --desk-a: #3b8a58; --desk-b: #2e7048; }
+[data-desk="ardoise"]:not([data-theme="gem"]) { --desk-a: #545476; --desk-b: #4a4a6a; }
+[data-desk="gris"][data-theme="nuit"] { --desk-a: #34363a; --desk-b: #2f3135; }
+
+/* ---------- Base ---------- */
+* { box-sizing: border-box; }
+html { background: #1a1a1a; }
+body {
+  margin: 0;
+  font: var(--fs-ui)/1.35 var(--font-ui);
+  color: var(--text);
+}
+.pixel, svg.icon { image-rendering: pixelated; shape-rendering: crispEdges; }
+
+/* trames : 1 px sur 1 px, comme le GEM */
+.dither {
+  background-color: var(--desk-a);
+  background-image: conic-gradient(var(--desk-a) 25%, var(--desk-b) 0 50%, var(--desk-a) 0 75%, var(--desk-b) 0);
+  background-size: 2px 2px;
+}
+
+/* ---------- Bordures en relief (NeXT) ---------- */
+.raised {
+  background: var(--face);
+  border: 1px solid var(--ink);
+  box-shadow: inset 1px 1px 0 var(--hi), inset -1px -1px 0 var(--shade);
+}
+.sunken {
+  border: 1px solid var(--shade);
+  border-right-color: var(--hi);
+  border-bottom-color: var(--hi);
+  box-shadow: inset 1px 1px 0 var(--ink);
+}
+[data-theme="gem"] .sunken { border: 1px solid var(--ink); box-shadow: none; }
+
+/* ---------- Barre de menus (GEM) ---------- */
+.menubar {
+  height: var(--menubar-h);
+  display: flex;
+  align-items: stretch;
+  background: var(--menu);
+  color: var(--menu-text);
+  border-bottom: 1px solid var(--ink);
+  font: bold var(--fs-sys)/var(--menubar-h) var(--font-sys);
+  position: relative;
+  z-index: 50;
+}
+.menubar .m { padding: 0 8px; white-space: nowrap; cursor: default; }
+.menubar .m.app { font-family: var(--font-ui); font-weight: bold; }
+.menubar .m.open { background: var(--menu-sel); color: var(--menu-sel-text); }
+.menubar .logo { padding: 0 6px 0 8px; display: flex; align-items: center; }
+.menubar .spacer { flex: 1; }
+.menubar .status { padding: 0 8px; font-weight: normal; display: flex; align-items: center; gap: 6px; }
+.menubar .status + .status { border-left: 1px solid var(--ink); }
+.gauge { width: 40px; height: 8px; border: 1px solid var(--menu-text); position: relative; }
+.gauge i { position: absolute; inset: 0 auto 0 0; background-image: repeating-linear-gradient(90deg, var(--menu-text) 0 1px, transparent 1px 2px); }
+
+.dropdown {
+  position: absolute;
+  min-width: 190px;
+  background: var(--menu);
+  color: var(--menu-text);
+  border: 1px solid var(--ink);
+  box-shadow: 2px 2px 0 var(--ink);
+  font: var(--fs-sys)/1 var(--font-sys);
+  padding: 2px 0;
+  z-index: 60;
+}
+.dropdown .it { display: flex; justify-content: space-between; gap: 24px; padding: 3px 10px 3px 20px; line-height: 14px; white-space: nowrap; position: relative; }
+.dropdown .it.sel { background: var(--menu-sel); color: var(--menu-sel-text); }
+.dropdown .it.off { color: var(--text-off); }
+/* GEM 1 bit : un texte désactivé est tramé, faute de gris */
+[data-theme="gem"] .dropdown .it.off span, [data-theme="gem"] .btn.off, [data-theme="gem"] .check.off span, [data-theme="gem"] .radio.off span {
+  color: transparent;
+  background-image: conic-gradient(#000 25%, #fff 0 50%, #000 0 75%, #fff 0);
+  background-size: 2px 2px;
+  -webkit-background-clip: text;
+  background-clip: text;
+}
+.dropdown .it.check::before { content: "✓"; position: absolute; left: 6px; }
+.dropdown .it.sub::after { content: "▸"; position: absolute; right: 6px; }
+.dropdown .sep { height: 0; margin: 4px 0; border-top: 1px dashed var(--text-off); }
+.kbd { font-family: var(--font-sys); opacity: 0.85; }
+
+/* ---------- Fenêtres ---------- */
+.win { position: absolute; display: flex; flex-direction: column; }
+.win > .frame {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  border: 1px solid var(--ink);
+  background: var(--face);
+  box-shadow: var(--drop) var(--drop) 0 var(--shadow);
+  min-height: 0;
+}
+.win.inactive > .frame { box-shadow: 2px 2px 0 var(--shadow); }
+
+/* onglet de titre (BeOS) : aussi large que son titre, déplaçable le long du bord */
+.tab {
+  align-self: flex-start;
+  height: var(--tab-h);
+  margin-bottom: -1px;
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  padding: 0 4px;
+  border: 1px solid var(--ink);
+  border-bottom: none;
+  background: var(--focus);
+  color: var(--focus-text);
+  box-shadow: inset 1px 1px 0 var(--focus-hi), inset -1px 0 0 var(--focus-lo);
+  font: bold var(--fs-ui)/1 var(--font-ui);
+  position: relative;
+  z-index: 1;
+  white-space: nowrap;
+}
+.win.inactive .tab {
+  background: var(--tab-off);
+  color: var(--tab-off-text);
+  box-shadow: inset 1px 1px 0 var(--hi), inset -1px 0 0 var(--mid);
+  font-weight: normal;
+}
+[data-theme="gem"] .win.inactive .tab { box-shadow: none; }
+/* rayures d'activité (GEM) de part et d'autre du titre */
+.tab .stripes {
+  flex: 1 1 14px;
+  min-width: 14px;
+  height: 11px;
+  background-image: repeating-linear-gradient(to bottom, var(--stripe) 0 1px, transparent 1px 2px);
+  opacity: 0.9;
+}
+.win.inactive .tab .stripes { visibility: hidden; flex-basis: 4px; min-width: 4px; }
+.tab .title { padding: 0 2px; }
+.tab .box {
+  width: 13px;
+  height: 13px;
+  flex: none;
+  border: 1px solid var(--ink);
+  background: var(--focus);
+  box-shadow: inset 1px 1px 0 var(--focus-hi), inset -1px -1px 0 var(--focus-lo);
+  position: relative;
+}
+.win.inactive .tab .box { visibility: hidden; }
+/* case de fermeture : une croix (GEM) */
+.tab .close::before, .tab .close::after {
+  content: ""; position: absolute; left: 5px; top: 1px; width: 1px; height: 9px; background: var(--ink);
+}
+.tab .close::before { transform: rotate(45deg); }
+.tab .close::after { transform: rotate(-45deg); }
+/* case de plein écran (le « fuller » du GEM) */
+.tab .zoom::before { content: ""; position: absolute; left: 2px; top: 2px; width: 7px; height: 7px; border: 1px solid var(--ink); }
+.tab .zoom::after { content: ""; position: absolute; left: 2px; top: 2px; width: 4px; height: 4px; border-right: 1px solid var(--ink); border-bottom: 1px solid var(--ink); }
+/* case de réduction en tuile (miniwindow NeXT) */
+.tab .mini::before { content: ""; position: absolute; left: 3px; top: 6px; width: 5px; height: 1px; background: var(--ink); }
+
+/* ligne d'info (GEM) */
+.info {
+  height: var(--info-h);
+  padding: 0 6px;
+  background: var(--info-bg);
+  border-bottom: 1px solid var(--ink);
+  font: var(--fs-sys)/var(--info-h) var(--font-sys);
+  color: var(--text-dim);
+  display: flex;
+  gap: 12px;
+  white-space: nowrap;
+  overflow: hidden;
+}
+.info .right { margin-left: auto; }
+
+.content { flex: 1; display: flex; min-height: 0; background: var(--face); position: relative; }
+.pane { flex: 1; min-width: 0; background: var(--paper); overflow: hidden; position: relative; }
+
+/* barre de redimensionnement (NeXT) : coins à part pour le diagonal */
+.resize {
+  height: var(--resize-h);
+  display: flex;
+  border-top: 1px solid var(--ink);
+  background: var(--face);
+}
+.resize i { border-right: 1px solid var(--ink); box-shadow: inset 1px 1px 0 var(--hi), inset -1px -1px 0 var(--mid); }
+.resize i:nth-child(1), .resize i:nth-child(3) { width: 24px; flex: none; }
+.resize i:nth-child(2) { flex: 1; }
+.resize i:last-child { border-right: none; }
+
+/* ---------- Barre de défilement : trame, poignée en relief, flèches groupées (NeXT) ---------- */
+.vscroll {
+  width: var(--scroll-w);
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  border-left: 1px solid var(--ink);
+  background: var(--face);
+}
+.vscroll .track {
+  flex: 1;
+  position: relative;
+  background-color: var(--track-a);
+  background-image: conic-gradient(var(--track-a) 25%, var(--track-b) 0 50%, var(--track-a) 0 75%, var(--track-b) 0);
+  background-size: 2px 2px;
+}
+.vscroll .thumb {
+  position: absolute;
+  left: 0;
+  right: 0;
+  border-top: 1px solid var(--ink);
+  border-bottom: 1px solid var(--ink);
+  background: var(--face);
+  box-shadow: inset 1px 1px 0 var(--hi), inset -1px -1px 0 var(--shade);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.vscroll .thumb::after {
+  content: "";
+  width: 6px;
+  height: 5px;
+  background-image: repeating-linear-gradient(to bottom, var(--shade) 0 1px, var(--hi) 1px 2px);
+}
+.vscroll .arrow {
+  height: 16px;
+  border-top: 1px solid var(--ink);
+  background: var(--face);
+  box-shadow: inset 1px 1px 0 var(--hi), inset -1px -1px 0 var(--shade);
+  position: relative;
+}
+.vscroll .arrow::after {
+  content: "";
+  position: absolute;
+  left: 4px;
+  top: 5px;
+  border: 4px solid transparent;
+}
+.vscroll .arrow.up::after { border-bottom: 4px solid var(--ink); top: 2px; }
+.vscroll .arrow.down::after { border-top: 4px solid var(--ink); top: 6px; }
+.vscroll .arrow.pressed { box-shadow: inset 1px 1px 0 var(--shade), inset -1px -1px 0 var(--hi); background: var(--mid); }
+
+/* ---------- Boutons ---------- */
+.btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  height: var(--btn-h);
+  min-width: 72px;
+  padding: 0 12px;
+  font: var(--fs-ui)/1 var(--font-ui);
+  color: var(--text);
+  background: var(--face);
+  border: 1px solid var(--ink);
+  box-shadow: inset 1px 1px 0 var(--hi), inset -1px -1px 0 var(--shade), inset -2px -2px 0 var(--mid);
+  cursor: default;
+  user-select: none;
+}
+.btn.pressed, .btn:active {
+  background: var(--mid);
+  color: var(--hi);
+  box-shadow: inset 1px 1px 0 var(--shade), inset -1px -1px 0 var(--light);
+}
+[data-theme="gem"] .btn.pressed, [data-theme="gem"] .btn:active { background: #000; color: #fff; }
+/* bouton par défaut : cadre épais du GEM + glyphe Retour de NeXT */
+.btn.default { outline: 2px solid var(--ink); outline-offset: 0; font-weight: bold; }
+.btn.default::after { content: "↵"; font-weight: normal; }
+.btn.off { color: var(--text-off); box-shadow: inset 1px 1px 0 var(--hi), inset -1px -1px 0 var(--mid); }
+.btn.focus { box-shadow: inset 1px 1px 0 var(--hi), inset -1px -1px 0 var(--shade), 0 0 0 2px var(--focus), 0 0 0 3px var(--ink); }
+[data-theme="gem"] .btn.focus { box-shadow: 0 0 0 1px #fff, 0 0 0 2px #000; outline: 1px dotted #000; outline-offset: -4px; }
+.btn.icon-only { min-width: 24px; width: 24px; padding: 0; }
+.btn.danger { color: var(--danger); }
+
+/* ---------- Cases à cocher (croix du GEM) et boutons radio (losange NeXT) ---------- */
+.check, .radio { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
+.check i {
+  width: 13px; height: 13px; flex: none; position: relative;
+  background: var(--paper);
+  border: 1px solid var(--ink);
+  box-shadow: inset 1px 1px 0 var(--mid);
+}
+.check.on i::before, .check.on i::after {
+  content: ""; position: absolute; left: 5px; top: 0; width: 1px; height: 11px; background: var(--ink);
+}
+.check.on i::before { transform: rotate(45deg); }
+.check.on i::after { transform: rotate(-45deg); }
+.check.mixed i::before { content: ""; position: absolute; left: 2px; right: 2px; top: 5px; height: 1px; background: var(--ink); }
+.radio i {
+  width: 13px; height: 13px; flex: none; position: relative;
+  transform: rotate(45deg) scale(0.78);
+  background: var(--face);
+  border: 1px solid var(--ink);
+  box-shadow: inset 1px 1px 0 var(--hi), inset -1px -1px 0 var(--shade);
+}
+.radio.on i::after { content: ""; position: absolute; inset: 3px; background: var(--ink); }
+.check.off, .radio.off { color: var(--text-off); }
+.check.focus span, .radio.focus span { outline: 1px dotted var(--text); outline-offset: 1px; }
+
+/* ---------- Champs de texte ---------- */
+.field {
+  display: inline-flex;
+  align-items: center;
+  height: var(--field-h);
+  padding: 0 5px;
+  min-width: 160px;
+  background: var(--paper);
+  color: var(--text);
+  font: var(--fs-ui)/1 var(--font-ui);
+  border: 1px solid var(--shade);
+  border-right-color: var(--hi);
+  border-bottom-color: var(--hi);
+  box-shadow: inset 1px 1px 0 var(--ink);
+  white-space: nowrap;
+  overflow: hidden;
+}
+[data-theme="gem"] .field { border: 1px solid #000; box-shadow: none; }
+.field.focus { box-shadow: inset 1px 1px 0 var(--ink), 0 0 0 2px var(--focus), 0 0 0 3px var(--ink); }
+[data-theme="gem"] .field.focus { box-shadow: inset 0 0 0 1px #000; }
+.field.off { background: var(--face); color: var(--text-off); }
+.field.error { box-shadow: inset 1px 1px 0 var(--ink), 0 0 0 2px var(--danger); }
+.field .ph { color: var(--text-off); }
+.caret { display: inline-block; width: 2px; height: 14px; background: var(--text); vertical-align: middle; margin: 0 -1px; animation: blink 1.06s steps(1) infinite; }
+@keyframes blink { 50% { opacity: 0; } }
+.field .sel { background: var(--text-sel); }
+
+/* ---------- Listes et navigateur en colonnes (NeXT) ---------- */
+.list { background: var(--paper); font: var(--fs-ui)/var(--row-h) var(--font-ui); overflow: hidden; }
+.list .row { height: var(--row-h); padding: 0 6px; display: flex; justify-content: space-between; white-space: nowrap; overflow: hidden; }
+.list .row.sel { background: var(--sel); color: var(--sel-text); }
+.list.blur .row.sel { background: var(--sel-off); color: var(--sel-off-text); }
+.list .row.branch::after { content: "▸"; padding-left: 8px; font-size: 10px; }
+.list .row.dim { color: var(--text-dim); font-style: italic; }
+.list .row .note { color: var(--text-dim); font-size: var(--fs-small); }
+.list .row.sel .note { color: inherit; opacity: 0.8; }
+.list .head { height: 18px; padding: 0 6px; font: bold var(--fs-small)/18px var(--font-ui); background: var(--face); border-bottom: 1px solid var(--ink); box-shadow: inset 1px 1px 0 var(--hi); color: var(--text); }
+
+.columns { display: flex; border-bottom: 1px solid var(--ink); background: var(--face); }
+.columns .col { flex: 1; min-width: 0; display: flex; border-right: 1px solid var(--ink); }
+.columns .col:last-child { border-right: none; }
+.columns .col .list { flex: 1; }
+
+/* ---------- Onglets de vue ---------- */
+.tabs { display: flex; gap: 0; align-items: flex-end; padding: 0 6px; border-bottom: 1px solid var(--ink); height: 24px; }
+.tabs .t {
+  height: 20px; padding: 0 12px; margin-right: -1px;
+  border: 1px solid var(--ink); border-bottom: none;
+  background: var(--light); color: var(--text-dim);
+  font: var(--fs-ui)/19px var(--font-ui);
+  box-shadow: inset 1px 1px 0 var(--hi);
+}
+.tabs .t.on { height: 23px; margin-bottom: -1px; background: var(--face); color: var(--text); font-weight: bold; line-height: 22px; position: relative; z-index: 1; }
+.tabs .t.on::before { content: ""; display: block; height: 3px; margin: 0 -12px -3px; background: var(--focus); border-bottom: 1px solid var(--ink); }
+[data-theme="gem"] .tabs .t.on::before { background-image: repeating-linear-gradient(to bottom, #000 0 1px, #fff 1px 2px); }
+.tabs .t.on { line-height: 18px; }
+
+/* ---------- Curseurs, progression, jauges ---------- */
+.slider { position: relative; height: 18px; width: 200px; }
+.slider .rail { position: absolute; left: 0; right: 0; top: 7px; height: 5px; background: var(--paper); border: 1px solid var(--shade); border-right-color: var(--hi); border-bottom-color: var(--hi); box-shadow: inset 1px 1px 0 var(--ink); }
+.slider .fill { position: absolute; left: 1px; top: 8px; height: 3px; background: var(--ink); }
+.slider .knob { position: absolute; top: 0; width: 12px; height: 18px; background: var(--face); border: 1px solid var(--ink); box-shadow: inset 1px 1px 0 var(--hi), inset -1px -1px 0 var(--shade); }
+.slider .knob::after { content: ""; position: absolute; left: 4px; top: 4px; width: 2px; height: 8px; border-left: 1px solid var(--shade); border-right: 1px solid var(--hi); }
+.slider .ticks { position: absolute; left: 6px; right: 6px; top: 15px; height: 3px; background-image: repeating-linear-gradient(90deg, var(--shade) 0 1px, transparent 1px 25%); }
+
+.progress { width: 200px; height: 14px; padding: 2px; background: var(--paper); border: 1px solid var(--shade); border-right-color: var(--hi); border-bottom-color: var(--hi); box-shadow: inset 1px 1px 0 var(--ink); }
+.progress i {
+  display: block; height: 100%;
+  background-color: var(--ink);
+  background-image: repeating-linear-gradient(135deg, var(--ink) 0 4px, var(--focus) 4px 8px);
+  background-size: 11.3px 11.3px;
+}
+[data-theme="gem"] .progress i { background-image: repeating-linear-gradient(135deg, #000 0 4px, #fff 4px 8px); }
+.progress.busy i { animation: march 0.6s linear infinite; }
+@keyframes march { to { background-position: 11.3px 0; } }
+
+/* ---------- Bulles ---------- */
+.tip {
+  position: absolute;
+  padding: 3px 6px;
+  background: var(--tip);
+  color: var(--text);
+  border: 1px solid var(--ink);
+  box-shadow: 2px 2px 0 var(--ink);
+  font: var(--fs-small)/1.35 var(--font-ui);
+  white-space: nowrap;
+  z-index: 70;
+}
+.tip b { font-family: var(--font-code); font-weight: normal; }
+
+/* ---------- Alertes (form_alert du GEM) ---------- */
+.alert { display: flex; gap: 14px; padding: 14px 14px 12px; background: var(--face); }
+.alert .glyph { width: 40px; height: 40px; flex: none; }
+.alert .msg { flex: 1; }
+.alert .msg b { display: block; font-size: 13px; margin-bottom: 4px; }
+.alert .actions { display: flex; gap: 10px; justify-content: flex-end; margin-top: 14px; }
+
+/* ---------- Dock (NeXT) ---------- */
+.dock { position: absolute; top: var(--menubar-h); right: 0; width: var(--tile); display: flex; flex-direction: column; }
+.tile {
+  width: var(--tile);
+  height: var(--tile);
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--face);
+  border: 1px solid var(--ink);
+  margin-top: -1px;
+  box-shadow: inset 1px 1px 0 var(--hi), inset -1px -1px 0 var(--shade), inset 2px 2px 0 var(--light);
+}
+.tile.logo { background: var(--mid); box-shadow: inset 1px 1px 0 var(--light), inset -1px -1px 0 var(--shade); }
+/* NeXT : « … » sous une application qui ne tourne pas ; ici une pastille pour celle qui tourne */
+.tile .run { position: absolute; left: 4px; bottom: 4px; width: 5px; height: 5px; background: var(--ink); border: 1px solid var(--hi); box-sizing: content-box; }
+.tile.front .run { background: var(--focus); outline: 1px solid var(--ink); }
+.tile.idle::after { content: "…"; position: absolute; left: 5px; bottom: 0; font: bold 12px/1 var(--font-ui); color: var(--ink); }
+.tile.mini { background: var(--paper); }
+.tile.mini .mtitle { position: absolute; left: 2px; right: 2px; top: 2px; height: 11px; background: var(--ink); color: var(--hi); font: bold 9px/11px var(--font-ui); text-align: center; overflow: hidden; white-space: nowrap; }
+.tile .badge { position: absolute; top: 4px; right: 4px; min-width: 16px; height: 14px; padding: 0 3px; background: var(--danger); color: #fff; border: 1px solid var(--ink); font: bold 10px/12px var(--font-ui); text-align: center; }
+[data-theme="gem"] .tile .badge { background: #000; }
+.tile.clock { flex-direction: column; font: bold 18px/1 var(--font-sys); gap: 4px; }
+.tile.clock small { font: var(--fs-small)/1 var(--font-ui); color: var(--text-dim); }
+
+/* ---------- Icônes du bureau (GEM : étiquette blanche, inversée si choisie) ---------- */
+.dicon { position: absolute; width: 72px; display: flex; flex-direction: column; align-items: center; gap: 2px; }
+.dicon .lbl { padding: 0 3px; background: var(--desk-label); color: var(--desk-label-text); border: 1px solid var(--ink); font: var(--fs-sys)/14px var(--font-sys); white-space: nowrap; }
+.dicon.sel .lbl { background: var(--sel); color: var(--sel-text); border-color: var(--ink); }
+.dicon.sel svg { filter: invert(1); }
+
+/* ---------- Code ---------- */
+.code { font: var(--fs-code)/16px var(--font-code); white-space: pre; padding: 4px 6px; color: var(--text); tab-size: 4; }
+.code .str { color: var(--syn-string); }
+.code .com { color: var(--syn-comment); font-style: italic; }
+.code .sym { color: var(--syn-symbol); }
+.code .num { color: var(--syn-number); }
+.code .kw { color: var(--syn-keyword); }
+.code .ps { color: var(--syn-pseudo); font-weight: bold; }
+.code .cls { color: var(--syn-class); font-weight: bold; }
+.code .sp { color: var(--syn-special); }
+.code .hl { background: var(--text-sel); }
+[data-theme="gem"] .code .hl, [data-theme="gem"] .code .hl * { color: #fff; }
+[data-theme="gem"] .field .sel { color: #fff; }
+.code .res { color: var(--text-dim); }
+.code .err { text-decoration: underline wavy var(--danger); text-underline-offset: 2px; }
+.code .gut { color: var(--text-off); user-select: none; }
+
+/* ---------- Pages de maquettes ---------- */
+.page { max-width: 1180px; margin: 0 auto; padding: 0 24px 60px; background: transparent; color: #e6e6e6; font: 14px/1.5 var(--font-ui); }
+.page h1 { font-size: 22px; margin: 28px 0 4px; letter-spacing: 0.02em; }
+.page h2 { font-size: 15px; margin: 34px 0 10px; text-transform: uppercase; letter-spacing: 0.12em; color: #ffcb00; }
+.page p.lead { color: #b8b8b8; max-width: 760px; margin-top: 4px; }
+.page a { color: #ffcb00; }
+.page code { font-family: var(--font-code); font-size: 12px; background: #2a2a2a; padding: 1px 4px; }
+.topnav { position: sticky; top: 0; z-index: 100; display: flex; gap: 18px; align-items: center; padding: 10px 24px; background: #000; border-bottom: 1px solid #333; font: 13px var(--font-ui); color: #ccc; }
+.topnav a { color: #ddd; text-decoration: none; }
+.topnav a.here { color: #ffcb00; font-weight: bold; }
+.topnav .sp { flex: 1; }
+.topnav select, .topnav button { font: 12px var(--font-ui); background: #222; color: #eee; border: 1px solid #555; padding: 2px 6px; }
+.win, .screen, .dock, .dicon { color: var(--text); }
+.stage code, .screen code, .win code { background: none; color: inherit; padding: 0; font: inherit; font-family: var(--font-code); }
+.stage { background: var(--face); color: var(--text); border: 1px solid #000; padding: 20px; position: relative; }
+.stage.desk { background: transparent; }
+.grid { display: grid; gap: 20px; }
+.specimen { display: flex; flex-wrap: wrap; gap: 18px; align-items: center; }
+.cap { font: 11px/1.3 var(--font-ui); color: var(--text-dim); margin-top: 6px; }
+.note { color: #9a9a9a; font-size: 12px; }
+.callout {
+  position: absolute; width: 20px; height: 20px; border-radius: 50%;
+  background: #ffcb00; color: #000; border: 1px solid #000;
+  font: bold 11px/18px var(--font-ui); text-align: center; z-index: 80;
+}
+table.spec { border-collapse: collapse; font-size: 13px; width: 100%; }
+table.spec td, table.spec th { border-bottom: 1px solid #333; padding: 5px 10px 5px 0; text-align: left; vertical-align: top; }
+table.spec th { color: #999; font-weight: normal; font-size: 12px; }
+
+/* ---------- Barre de défilement à gauche (réglage, comme NeXT) ---------- */
+[data-scroll="left"] .vscroll { order: -1; border-left: none; border-right: 1px solid var(--ink); }
+
+/* ---------- Menus verticaux (NeXT) et menus détachés ---------- */
+.vmenu {
+  position: absolute;
+  width: 152px;
+  background: var(--face);
+  border: 1px solid var(--ink);
+  box-shadow: 2px 2px 0 var(--ink);
+  z-index: 60;
+  font: var(--fs-ui)/1 var(--font-ui);
+}
+.vmenu .vt {
+  height: 20px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0 6px;
+  background: var(--ink);
+  color: var(--hi);
+  font-weight: bold;
+}
+[data-theme="nuit"] .vmenu .vt { background: #000; color: #ececec; }
+.vmenu .vt .box { width: 11px; height: 11px; border: 1px solid var(--hi); position: relative; flex: none; }
+.vmenu .vt .box::before, .vmenu .vt .box::after { content: ""; position: absolute; left: 4px; top: 0; width: 1px; height: 9px; background: var(--hi); }
+.vmenu .vt .box::before { transform: rotate(45deg); }
+.vmenu .vt .box::after { transform: rotate(-45deg); }
+.vmenu .vi {
+  height: 20px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 6px;
+  border-top: 1px solid var(--ink);
+  box-shadow: inset 1px 1px 0 var(--hi), inset -1px -1px 0 var(--mid);
+  white-space: nowrap;
+}
+.vmenu .vi .k { font: var(--fs-small)/1 var(--font-sys); color: var(--text-dim); }
+.vmenu .vi.sub::after { content: "▸"; font-size: 10px; }
+.vmenu .vi.sel { background: var(--sel); color: var(--sel-text); box-shadow: none; }
+.vmenu .vi.sel .k { color: inherit; }
+.vmenu .vi.off { color: var(--text-off); }
+/* ce qui ne se montre que dans un mode de menus */
+[data-menus="next"] .only-bar, :root:not([data-menus="next"]) .only-next { display: none !important; }
+[data-menus="next"] .menubar .m:not(.app) { display: none; }

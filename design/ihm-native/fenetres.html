@@ -1,0 +1,128 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<title>Monolithe — fenêtres</title>
+<link rel="stylesheet" href="theme.css">
+<script src="ui.js"></script>
+<style>
+  .legend { display: grid; grid-template-columns: 28px 1fr; gap: 6px 8px; font-size: 13px; color: #ccc; align-items: start; }
+  .legend .n { width: 20px; height: 20px; border-radius: 50%; background: #ffcb00; color: #000; font: bold 11px/20px var(--font-ui); text-align: center; }
+  .legend b { color: #fff; }
+  .two { display: grid; grid-template-columns: 560px 1fr; gap: 28px; align-items: start; }
+  .sheet { position: absolute; left: 50%; transform: translateX(-50%); top: -1px; width: 340px; background: var(--face); border: 1px solid var(--ink); border-top: none; box-shadow: 3px 3px 0 var(--shadow); }
+  .scrim { position: absolute; inset: 0; background-image: conic-gradient(rgba(0,0,0,.35) 25%, transparent 0 50%, rgba(0,0,0,.35) 0 75%, transparent 0); background-size: 2px 2px; }
+</style>
+</head>
+<body>
+<div class="page">
+  <h1>Fenêtres</h1>
+  <p class="lead">L'onglet de BeOS porte les cases du GEM ; le cadre et le bas viennent de NeXT. Une fenêtre inactive perd
+  son jaune, ses rayures et ses cases : il ne reste qu'un titre gris, on la reconnaît d'un coup d'œil même en 1 bit.</p>
+
+  <main class="zoomable">
+
+  <h2>Anatomie</h2>
+  <div class="two">
+    <div class="stage desk dither" style="height:420px;border:1px solid #000">
+      <div class="win" style="left:40px;top:40px;width:460px;height:340px">
+        <div class="tab"><span class="box close"></span><span class="stripes"></span><span class="title">Inspecteur — an OrderedCollection</span><span class="stripes"></span><span class="box mini"></span><span class="box zoom"></span></div>
+        <div class="frame">
+          <div class="info"><span>3 éléments</span><span>firstIndex 1 · lastIndex 3</span><span class="right">jeune</span></div>
+          <div class="content">
+            <div class="list blur" style="width:140px;border-right:1px solid var(--ink)">
+              <div class="row">self</div>
+              <div class="row">firstIndex</div>
+              <div class="row">lastIndex</div>
+              <div class="row sel">1</div>
+              <div class="row">2</div>
+              <div class="row">3</div>
+            </div>
+            <div class="content">
+            <div class="pane"><div class="code"><span class="num">3</span> <span class="kw">@</span> <span class="num">4</span>
+<span class="res">→ 3@4</span></div></div>
+            <div class="vscroll"><div class="track"><div class="thumb" style="top:10px;height:90px"></div></div><div class="arrow up"></div><div class="arrow down pressed"></div></div>
+            </div>
+          </div>
+          <div class="resize"><i></i><i></i><i></i></div>
+        </div>
+      </div>
+      <span class="callout" style="left:30px;top:30px">1</span>
+      <span class="callout" style="left:52px;top:14px">2</span>
+      <span class="callout" style="left:90px;top:14px">3</span>
+      <span class="callout" style="left:330px;top:14px">4</span>
+      <span class="callout" style="left:362px;top:14px">5</span>
+      <span class="callout" style="left:500px;top:66px">6</span>
+      <span class="callout" style="left:500px;top:300px">7</span>
+      <span class="callout" style="left:250px;top:388px">8</span>
+      <span class="callout" style="left:506px;top:384px">9</span>
+    </div>
+    <div class="legend">
+      <span class="n">1</span><span><b>Onglet</b> (BeOS) — aussi large que son contenu ; se glisse le long du bord supérieur (Maj + glisser). Jaune = la fenêtre reçoit le clavier.</span>
+      <span class="n">2</span><span><b>Case de fermeture</b> (GEM) — en haut à gauche, une croix.</span>
+      <span class="n">3</span><span><b>Rayures d'activité</b> (GEM) — de part et d'autre du titre, seulement sur la fenêtre active ; c'est aussi la zone à saisir pour déplacer.</span>
+      <span class="n">4</span><span><b>Réduire en tuile</b> (NeXT) — la fenêtre devient une tuile de 64 px dans le Dock.</span>
+      <span class="n">5</span><span><b>Plein écran</b> (le « fuller » du GEM) — bascule entre taille courante et zone de travail entière.</span>
+      <span class="n">6</span><span><b>Ligne d'info</b> (GEM) — police système, état de l'outil (nombre d'objets, ligne et colonne, mode). Facultative par application.</span>
+      <span class="n">7</span><span><b>Défilement</b> (NeXT) — piste tramée, poignée en relief, les deux flèches groupées en bas : la main ne traverse pas la fenêtre.</span>
+      <span class="n">8</span><span><b>Barre de redimensionnement</b> (NeXT) — tout le bas de la fenêtre ; les coins de 24 px redimensionnent en diagonale.</span>
+      <span class="n">9</span><span><b>Ombre dure</b> — 3 px pleins pour l'active, 2 px pour les autres ; aucun flou.</span>
+    </div>
+  </div>
+
+  <h2>Active, inactive, onglets empilés</h2>
+  <div class="stage desk dither" style="height:330px;border:1px solid #000">
+    <div class="win inactive" style="left:30px;top:30px;width:420px;height:200px">
+      <div class="tab"><span class="box close"></span><span class="stripes"></span><span class="title">Transcript</span><span class="stripes"></span><span class="box zoom"></span></div>
+      <div class="frame"><div class="content"><div class="pane"><div class="code">Chargement de 89-db.st… fait (412 ms)
+Vat #3 démarré
+<span class="res">GC : mineure 1,2 ms</span></div></div></div><div class="resize"><i></i><i></i><i></i></div></div>
+    </div>
+    <div class="win inactive" style="left:30px;top:56px;width:420px;height:200px">
+      <div class="tab" style="margin-left:110px"><span class="box close"></span><span class="stripes"></span><span class="title">Shell</span><span class="stripes"></span><span class="box zoom"></span></div>
+      <div class="frame"><div class="content"><div class="pane"><div class="code">st&gt; <span class="sp">!</span>git status<span class="sp">!</span>
+Sur la branche master
+rien à valider</div></div></div><div class="resize"><i></i><i></i><i></i></div></div>
+    </div>
+    <div class="win" style="left:30px;top:82px;width:420px;height:200px">
+      <div class="tab" style="margin-left:196px"><span class="box close"></span><span class="stripes"></span><span class="title">Workspace</span><span class="stripes"></span><span class="box zoom"></span></div>
+      <div class="frame"><div class="info"><span>ligne 1, col 24</span><span class="right">Smalltalk</span></div><div class="content"><div class="pane"><div class="code"><span class="num">100</span> <span class="kw">factorial</span> <span class="kw">printString</span> <span class="kw">size</span><span class="caret"></span>
+<span class="res">→ 158</span></div></div></div><div class="resize"><i></i><i></i><i></i></div></div>
+    </div>
+    <div style="position:absolute;left:490px;top:40px;width:360px;color:var(--desk-label);background:var(--ink);padding:10px 12px;font-size:12px;border:1px solid var(--hi)">
+      Les onglets décalés (BeOS) laissent voir le titre de chaque fenêtre d'une pile : un clic sur un titre l'amène devant.
+      Le bureau pourra proposer « Empiler » (aligne les fenêtres et étale leurs onglets) en plus du pavage actuel.
+    </div>
+  </div>
+
+  <h2>Dialogue attaché, fenêtres réduites</h2>
+  <div class="stage desk dither" style="height:300px;border:1px solid #000">
+    <div class="win" style="left:30px;top:30px;width:500px;height:240px">
+      <div class="tab"><span class="box close"></span><span class="stripes"></span><span class="title">Éditeur — notes.txt</span><span class="stripes"></span><span class="box zoom"></span></div>
+      <div class="frame" style="position:relative">
+        <div class="content"><div class="pane"><div class="code">Idées pour l'IHM native
+- polices bitmap embarquées
+- rendu par rectangles
+</div></div></div>
+        <div class="resize"><i></i><i></i><i></i></div>
+        <div class="scrim"></div>
+        <div class="sheet">
+          <div class="alert" style="padding:12px"><span class="glyph" data-icon="ask" data-size="32"></span><div class="msg"><b>Fermer « notes.txt » ?</b>Les modifications seront perdues.
+            <div class="actions"><span class="btn" style="min-width:64px">Garder</span><span class="btn default" style="min-width:64px">Fermer</span></div></div></div>
+        </div>
+      </div>
+    </div>
+    <div style="position:absolute;left:580px;top:40px;display:flex;gap:12px">
+      <div><div class="tile mini"><span class="mtitle">Browser</span><span data-icon="browser" data-size="32" style="margin-top:10px"></span></div><div class="cap" style="color:#fff">réduite</div></div>
+      <div><div class="tile mini"><span class="mtitle">Transcript</span><span data-icon="transcript" data-size="32" style="margin-top:10px"></span></div><div class="cap" style="color:#fff">réduite</div></div>
+    </div>
+    <div style="position:absolute;left:580px;top:150px;width:290px;color:var(--desk-label);background:var(--ink);padding:10px 12px;font-size:12px;border:1px solid var(--hi)">
+      Le dialogue d'une application s'ouvre <i>dans sa fenêtre</i> (comme aujourd'hui au bureau) : il descend du haut et tramé
+      le reste de la fenêtre ; les autres fenêtres restent utilisables.
+    </div>
+  </div>
+
+  </main>
+</div>
+</body>
+</html>

@@ -1,0 +1,167 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<title>Monolithe — principes du thème</title>
+<link rel="stylesheet" href="theme.css">
+<script src="ui.js"></script>
+<style>
+  .principles { grid-template-columns: repeat(3, 1fr); }
+  .principle { background: #222; border: 1px solid #000; padding: 14px 16px; }
+  .principle h3 { margin: 0 0 6px; font-size: 14px; color: #fff; }
+  .principle p { margin: 0; color: #b4b4b4; font-size: 13px; }
+  .principle .from { font-size: 11px; color: #ffcb00; text-transform: uppercase; letter-spacing: .1em; }
+  .heritage { grid-template-columns: repeat(3, 1fr); }
+  .heritage div { background: #1f1f1f; padding: 12px 14px; border-top: 3px solid #ffcb00; }
+  .heritage h3 { margin: 0 0 6px; font-size: 14px; }
+  .heritage ul { margin: 0; padding-left: 18px; color: #bbb; font-size: 13px; }
+  .swatches { display: grid; grid-template-columns: repeat(auto-fill, minmax(160px, 1fr)); gap: 10px; }
+  .sw { display: flex; gap: 8px; align-items: center; font-size: 12px; color: #ccc; }
+  .sw .chip { width: 36px; height: 36px; border: 1px solid #000; outline: 1px solid #444; flex: none; }
+  .sw .chip.dith { background-size: 2px 2px !important; }
+  .sw .val { font-family: var(--font-code); color: #888; font-size: 11px; display: block; }
+  .typo .stage { display: grid; grid-template-columns: 160px 1fr; gap: 14px 20px; align-items: baseline; }
+  .typo .lbl { font: 11px var(--font-ui); color: var(--text-dim); }
+  .bevels { display: flex; gap: 24px; flex-wrap: wrap; align-items: flex-end; }
+  .bevels .b { width: 96px; height: 56px; }
+  .zoom8 { image-rendering: pixelated; zoom: 8; }
+</style>
+</head>
+<body>
+<div class="page">
+  <h1>Monolithe — un thème d'IHM native</h1>
+  <p class="lead">NeXTSTEP pour la gravité (gris, reliefs d'un pixel, Helvetica, Dock), Atari ST / GEM pour la franchise
+  (barre de menus blanche, trames d'un pixel, cases de fenêtre, police système), BeOS pour la chaleur (l'onglet jaune
+  aussi large que son titre). Le but n'est pas la nostalgie : un bureau dense, lisible, entièrement dessinable avec des
+  rectangles, des traits et des trames, calés sur les pixels de l'écran, plus du texte vectoriel. Facile à rendre par une VM à toute échelle. Sobre par
+  défaut (gris, un seul jaune), le vert du GEM et l'ardoise de NeXT au choix ; défilement à gauche ou à droite, barre de
+  menus ou menus verticaux : ce sont des réglages.</p>
+
+  <main class="zoomable">
+
+  <h2>Ce qu'on prend à chacun</h2>
+  <div class="grid heritage">
+    <div><h3>NeXTSTEP</h3><ul>
+      <li>quatre gris + blanc, reliefs d'1 px (blanc en haut à gauche, ombre en bas à droite)</li>
+      <li>Helvetica pour les titres et contrôles</li>
+      <li>Dock de tuiles 64×64, fenêtres réduites en tuiles</li>
+      <li>navigateur en colonnes (idéal pour classes / protocoles / méthodes)</li>
+      <li>barre de redimensionnement en bas, flèches de défilement groupées</li>
+      <li>glyphe ↵ sur le bouton par défaut</li>
+    </ul></div>
+    <div><h3>Atari ST / GEM</h3><ul>
+      <li>barre de menus blanche, titres inversés, séparateurs en tirets</li>
+      <li>rayures horizontales = fenêtre active</li>
+      <li>case de fermeture et case « plein écran » dans le titre</li>
+      <li>ligne d'information sous le titre</li>
+      <li>trames 1 px (bureau, pistes de défilement), ombres dures</li>
+      <li>cases à cocher en croix, alertes avec icône à gauche</li>
+      <li>police système à chasse fixe (8×16) pour les menus</li>
+    </ul></div>
+    <div><h3>BeOS</h3><ul>
+      <li>onglet de titre jaune, aussi large que le titre</li>
+      <li>onglet déplaçable le long du bord : on empile des fenêtres en gardant tous les titres visibles</li>
+      <li>bulles et sélection de texte jaune pâle</li>
+      <li>la « Deskbar » devient le coin droit de la barre de menus (mémoire, horloge)</li>
+    </ul></div>
+  </div>
+
+  <h2>Six règles</h2>
+  <div class="grid principles">
+    <div class="principle"><span class="from">BeOS</span><h3>Le jaune = le clavier</h3><p>Une seule couleur vive dans l'interface, et un seul sens : là où va la frappe. Onglet de la fenêtre active, anneau du champ actif, onglet de vue courant. Jamais décoratif.</p></div>
+    <div class="principle"><span class="from">GEM</span><h3>Le noir = l'état</h3><p>Sélection avec focus, titre de menu ouvert, entrée choisie : inversion noir/blanc. Sans focus, la sélection passe au gris. Les rayures noires disent « fenêtre active » même en 1 bit.</p></div>
+    <div class="principle"><span class="from">NeXT</span><h3>Le relief = ce qu'on peut presser</h3><p>Tout ce qui est en relief se clique ; ce qui est en creux se remplit (champs, listes, pistes). Le papier blanc n'a jamais de relief.</p></div>
+    <div class="principle"><span class="from">les trois</span><h3>Formes au pixel, texte vectoriel</h3><p>Pas de dégradés, de flous, d'arrondis ni de transparence : les formes se dessinent avec <i>fill</i>, <i>line</i> et une trame 2×2, calées sur les pixels de l'écran. Seul le texte est vectoriel (contours lissés), donc net à toute échelle.</p></div>
+    <div class="principle"><span class="from">GEM</span><h3>Trois voix typographiques</h3><p>Trois polices vectorielles libres, embarquées : une grotesque façon Helvetica pour titres et contrôles ; une chasse fixe « système » pour menus, lignes d'info et barre d'état ; une monospace pour le code.</p></div>
+    <div class="principle"><span class="from">les trois</span><h3>Dense mais aéré au pas de 4</h3><p>Grille de 4 px ; lignes de liste de 17 px, boutons de 24, onglet de 22. Un outil de développement doit montrer beaucoup de code sans paraître tassé.</p></div>
+  </div>
+
+  <h2>Palette</h2>
+  <p class="note">Les valeurs suivent la variante choisie en haut (touches 1, 2, 3 ; « z » pour l'échelle ×2).</p>
+  <div class="swatches">
+    <div class="sw" data-swatch="--ink"><span class="chip"></span><span>encre<span class="val"></span></span></div>
+    <div class="sw" data-swatch="--shade"><span class="chip"></span><span>ombre<span class="val"></span></span></div>
+    <div class="sw" data-swatch="--mid"><span class="chip"></span><span>gris moyen<span class="val"></span></span></div>
+    <div class="sw" data-swatch="--face"><span class="chip"></span><span>face (panneaux)<span class="val"></span></span></div>
+    <div class="sw" data-swatch="--light"><span class="chip"></span><span>clair<span class="val"></span></span></div>
+    <div class="sw" data-swatch="--hi"><span class="chip"></span><span>reflet<span class="val"></span></span></div>
+    <div class="sw" data-swatch="--paper"><span class="chip"></span><span>papier<span class="val"></span></span></div>
+    <div class="sw" data-swatch="--focus"><span class="chip"></span><span>focus (onglet)<span class="val"></span></span></div>
+    <div class="sw" data-swatch="--focus-lo"><span class="chip"></span><span>focus, ombre<span class="val"></span></span></div>
+    <div class="sw" data-swatch="--text-sel"><span class="chip"></span><span>sélection de texte<span class="val"></span></span></div>
+    <div class="sw" data-swatch="--desk-a"><span class="chip"></span><span>bureau (trame a)<span class="val"></span></span></div>
+    <div class="sw" data-swatch="--desk-b"><span class="chip"></span><span>bureau (trame b)<span class="val"></span></span></div>
+    <div class="sw" data-swatch="--danger"><span class="chip"></span><span>danger / erreur<span class="val"></span></span></div>
+    <div class="sw" data-swatch="--ok"><span class="chip"></span><span>succès<span class="val"></span></span></div>
+    <div class="sw" data-swatch="--link"><span class="chip"></span><span>lien<span class="val"></span></span></div>
+    <div class="sw" data-swatch="--tip"><span class="chip"></span><span>bulle<span class="val"></span></span></div>
+  </div>
+  <p class="note" style="margin-top:14px">Coloration syntaxique (dérivée des 16 couleurs de l'Atari ST, assourdies pour le papier blanc) :</p>
+  <div class="swatches">
+    <div class="sw" data-swatch="--syn-keyword"><span class="chip"></span><span>mot-clé<span class="val"></span></span></div>
+    <div class="sw" data-swatch="--syn-string"><span class="chip"></span><span>chaîne<span class="val"></span></span></div>
+    <div class="sw" data-swatch="--syn-symbol"><span class="chip"></span><span>symbole<span class="val"></span></span></div>
+    <div class="sw" data-swatch="--syn-number"><span class="chip"></span><span>nombre<span class="val"></span></span></div>
+    <div class="sw" data-swatch="--syn-pseudo"><span class="chip"></span><span>self / super…<span class="val"></span></span></div>
+    <div class="sw" data-swatch="--syn-comment"><span class="chip"></span><span>commentaire<span class="val"></span></span></div>
+    <div class="sw" data-swatch="--syn-special"><span class="chip"></span><span>^ := (spécial)<span class="val"></span></span></div>
+  </div>
+
+  <h2>Reliefs et trames</h2>
+  <div class="stage">
+    <div class="bevels">
+      <div><div class="b raised"></div><div class="cap">relief : se presse</div></div>
+      <div><div class="b sunken" style="background:var(--paper)"></div><div class="cap">creux : se remplit</div></div>
+      <div><div class="b dither" style="border:1px solid var(--ink)"></div><div class="cap">trame du bureau 2×2</div></div>
+      <div><div class="b" style="border:1px solid var(--ink);background-image:conic-gradient(var(--track-a) 25%, var(--track-b) 0 50%, var(--track-a) 0 75%, var(--track-b) 0);background-size:2px 2px"></div><div class="cap">trame des pistes</div></div>
+      <div><div class="b" style="border:1px solid var(--ink);background:var(--focus);background-image:repeating-linear-gradient(to bottom,var(--stripe) 0 1px,transparent 1px 2px)"></div><div class="cap">rayures d'activité</div></div>
+      <div><div class="b" style="border:1px solid var(--ink);background:var(--paper);box-shadow:3px 3px 0 var(--shadow)"></div><div class="cap">ombre dure 3 px</div></div>
+      <div><div class="zoom8"><div class="raised" style="width:6px;height:5px"></div></div><div class="cap">un relief ×8 : 1 px blanc, 1 px ombre, 1 px encre</div></div>
+    </div>
+  </div>
+
+  <h2>Typographie</h2>
+  <div class="typo"><div class="stage">
+    <span class="lbl">Titre de fenêtre<br>UI gras 12 px</span>
+    <span style="font:bold 12px var(--font-ui)">Navigateur de classes — Collections</span>
+    <span class="lbl">Contrôles<br>UI 12 px</span>
+    <span style="font:12px var(--font-ui)">Accepter · Annuler · Afficher les méthodes héritées</span>
+    <span class="lbl">Menus, ligne d'info<br>système 12 px (8×16)</span>
+    <span style="font:bold 12px var(--font-sys)">Fichier  Édition  Évaluer  Fenêtre</span>
+    <span class="lbl">Code<br>mono 12 px / 16 px</span>
+    <span class="code" style="padding:0;background:transparent"><span class="cls">OrderedCollection</span> <span class="kw">new</span> <span class="kw">add:</span> <span class="num">42</span>; <span class="kw">yourself</span> <span class="com">"une cascade"</span></span>
+    <span class="lbl">Petit<br>UI 11 px</span>
+    <span style="font:11px var(--font-ui);color:var(--text-dim)">3 instances · 12 méthodes · catégorie Kernel-Collections</span>
+  </div></div>
+  <p class="note">Dans l'IHM native, les trois voix sont des polices vectorielles libres embarquées (aucune dépendance au système) :
+  TeX Gyre Heros (grotesque façon Helvetica), IBM Plex Mono (système), JetBrains Mono (code). Les maquettes les utilisent
+  si elles sont installées, sinon une police voisine.</p>
+
+  <h2>Échelle</h2>
+  <div class="grid principles">
+    <div class="principle"><span class="from">règle</span><h3>Toute échelle, arrondie au pixel</h3><p>Les métriques sont en points logiques ; à l'échelle <i>s</i>, chaque position et chaque taille est multipliée puis arrondie au pixel de l'écran. ×1, ×1,25, ×1,5, ×2… sont toutes permises.</p></div>
+    <div class="principle"><span class="from">règle</span><h3>Traits d'épaisseur entière</h3><p>Un trait de 1 point fait <code>max(1, ⌊s⌋)</code> pixels : 1 px jusqu'à ×1,99, 2 px à ×2. Un relief reste « 1 reflet + 1 ombre + 1 encre », jamais un demi-pixel flou.</p></div>
+    <div class="principle"><span class="from">règle</span><h3>Pas d'image dans le thème</h3><p>Le texte est vectoriel ; les icônes sont des rectangles sur une grille 16×16 (comme ici), donc vectorielles elles aussi, bords arrondis au pixel. Les trames gardent un motif de 1 pixel <i>de l'écran</i> à toute échelle.</p></div>
+  </div>
+  <p class="note">Le sélecteur « Échelle » des maquettes agrandit la page avec le zoom du navigateur, qui n'arrondit pas comme le fera l'IHM : à ×1,25 et ×1,5, certains traits y paraissent flous.</p>
+
+  <h2>Métrique</h2>
+  <table class="spec">
+    <tr><th>Élément</th><th>Taille</th><th>Origine</th></tr>
+    <tr><td>Grille</td><td>4 px</td><td>—</td></tr>
+    <tr><td>Barre de menus</td><td>20 px, police système grasse</td><td>GEM</td></tr>
+    <tr><td>Onglet de titre</td><td>22 px, largeur = titre + cases + rayures</td><td>BeOS + GEM</td></tr>
+    <tr><td>Ligne d'info</td><td>16 px</td><td>GEM</td></tr>
+    <tr><td>Barre de redimensionnement</td><td>9 px, coins de 24 px</td><td>NeXT</td></tr>
+    <tr><td>Barre de défilement</td><td>16 px, flèches groupées en bas</td><td>NeXT</td></tr>
+    <tr><td>Bouton</td><td>24 px de haut, 72 px minimum</td><td>NeXT</td></tr>
+    <tr><td>Champ</td><td>22 px</td><td>NeXT</td></tr>
+    <tr><td>Ligne de liste</td><td>17 px</td><td>—</td></tr>
+    <tr><td>Tuile du Dock, fenêtre réduite</td><td>64 × 64 px, icône 32 px</td><td>NeXT</td></tr>
+    <tr><td>Ombre des fenêtres</td><td>3 px active, 2 px inactive, dure</td><td>GEM</td></tr>
+  </table>
+
+  </main>
+</div>
+</body>
+</html>
