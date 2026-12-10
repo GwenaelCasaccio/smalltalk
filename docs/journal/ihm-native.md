@@ -100,3 +100,33 @@ Tests : `tests/sunit/pixels.st`, 24 tests.
 - Sous-canevas, relief, contour, pointillés, empreinte.
 
 Banc `bench/pixels` : 1,38 million d'instructions par tour (bouton, trame, image 16 × 16, défilement de 100 lignes ; ≈ 8 000 instructions par ligne copiée, surtout des envois).
+
+## Étape 2 : rastérisation des contours
+
+`st/kernel/91-raster.st` :
+
+- **`Path`** :
+  - sous-chemins de points flottants : `moveTo:`, `lineTo:`, `quadTo:…`, `curveTo:…`, `close` ;
+  - formes toutes faites : rectangle, ellipse (4 cubiques), trait épais en quadrilatère ;
+  - `scaleX:y:translateX:y:`, `snapped` (points arrondis au pixel, pour des icônes nettes), `bounds`.
+  - Les courbes sont aplaties à la construction (tolérance 0,2 px). Le nombre de pas est borné (64 pour une quadratique, 128 pour une cubique), et un contour de plus de 200 000 segments lève `RasterError` : des points forgés (police non fiable) ne font jamais boucler.
+- **`Rasterizer`** : accumulation d'aire signée en **virgule fixe** (1/256 px, unités de 1/65536), règle non nulle ou pair-impair, taille bornée (4 Mpx).
+  - Par rapport au prototype de l'étape 0 : la somme courante repart à zéro à chaque rangée, et le dernier morceau d'un segment coupé aux colonnes reçoit le reste de la division. Une erreur d'arrondi ne glisse donc plus d'une rangée à l'autre (le prototype laissait une traînée en bas de l'anneau).
+  - Ce qui sort à gauche de l'image compte dans la première colonne, ce qui sort à droite est ignoré.
+- **`Coverage`** : alphas 8 bits et leurs **plages** par rangée (alpha 0 omis).
+  - `drawOn:atX:y:ink:paper:` pose l'encre pleine par copies de ligne et les bords par la table de composition (256 pixels, en cache par couple encre/fond dans `Color caches`).
+  - Les pixels à 0 ne sont pas touchés, puisque le fond est déjà peint (pas de transparence).
+  - `formInk:paper:` donne une `Form` en cache pour les couleurs courantes.
+
+Tests : `tests/sunit/raster.st`, 15 tests.
+
+- Rectangle entier exact, demi-pixels à 64/128.
+- Indépendance du sens de parcours.
+- Aire d'un cercle à moins de 2 %, symétrie.
+- Trous en non nul et en pair-impair, recouvrement plafonné à 255.
+- Découpe des quatre côtés, y compris un bord en biais hors de l'image.
+- Formes dégénérées, limites (taille, segments d'une courbe démesurée).
+- Trait épais, transformations et calage, plages.
+- Composition (le fond déjà là reste sous les pixels vides), découpe à la pose, table en cache.
+
+Mesures : un anneau de 12 px en 4,3 ms, 24 px en 8,6 ms (temps réel) ; banc `bench/raster` : 8,8 millions d'instructions par anneau rastérisé et composé.
