@@ -7,8 +7,10 @@ exception qui porte l'objet : | tient | tient | tient | tient
 champ lu par instVarAt: : | refusé (NotAllowed) | refusé (NotAllowed) | perce | refusé (NotAllowed)
 becomeForward: sur le mandataire : | refusé (NotAllowed) | refusé (NotAllowed) | perce | refusé (NotAllowed)
 perform: d'un sélecteur non déclaré : | refusé (NotAllowed) | refusé (NotAllowed) | perce | refusé (NotAllowed)
-cible lue par membraneTarget : | perce | perce | perce | perce
-bord lu par membraneOf (révocable par le détenteur) : | perce | perce | perce | perce
+cible lue par membraneTarget : | refusé (NotAllowed) | refusé (NotAllowed) | refusé (MembraneError) | refusé (NotAllowed)
+bord lu par membraneOf (révocable par le détenteur) : | refusé (NotAllowed) | refusé (NotAllowed) | refusé (MembraneError) | refusé (NotAllowed)
+cible demandée avec un autre bord : | refusé (NotAllowed) | refusé (NotAllowed) | refusé (NotAllowed) | refusé (NotAllowed)
+méthode d'Object appliquée au mandataire : | refusé (Error) | refusé (Error) | refusé (Error) | refusé (Error)
 class, printString : | tient | tient | tient | tient
 --- identité et mémoire
 ('même objet rendu deux fois, même mandataire' true )

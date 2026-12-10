@@ -57,22 +57,11 @@ Object subclass: Edge [
   "le bord d'une référence en clair (inspecteur) : genre, membrane ou facette, permis, révocation ;
    seuls class et les messages propres au mandataire lui sont envoyés"
   Edge class >> describe: x [
-    | k m s |
+    | k |
     k := self kindOf: x.
     k == #eventual ifTrue: [^'eventual (' , x class name , ')'].
     k == #direct ifTrue: [^'direct'].
-    m := x membraneOf.
-    s := WriteStream on: String new.
-    s nextPutAll: 'wrapped, '; nextPutAll: (m isTransitive ifTrue: ['membrane'] ifFalse: ['facette']).
-    m views isNil ifFalse: [
-      s nextPutAll: ', vues :'.
-      m views do: [:v | s space; nextPutAll: v].
-      m otherwise == #opaque ifFalse: [s nextPutAll: ', sinon '; nextPutAll: m otherwise]].
-    m allowed isNil ifFalse: [
-      s nextPutAll: ', permis :'.
-      (m allowed asArray sort: [:a :b | a <= b]) do: [:sel | s space; nextPutAll: sel]].
-    m isRevoked ifTrue: [s nextPutAll: ', révoqué'].
-    ^s contents
+    ^x membraneDescription
   ]
   "genre de bord d'une référence (seul class lui est envoyé : un mandataire y répond lui-même)"
   Edge class >> kindOf: x [
@@ -83,14 +72,14 @@ Object subclass: Edge [
     ^#direct
   ]
   setRoot: anObject allowed: aSet transitive: aBoolean [
-    outward := EdgeTable new. inward := EdgeTable new.
+    outward := EdgeTable on: self. inward := EdgeTable on: self.
     revoked := false. allowed := aSet. transitive := aBoolean.
     root := transitive
       ifTrue: [self wrap: anObject side: #out]
       ifFalse: [MembraneRef membrane: self target: anObject side: #out]
   ]
   setRoot: anObject views: names [
-    outward := EdgeTable new. inward := EdgeTable new.
+    outward := EdgeTable on: self. inward := EdgeTable on: self.
     revoked := false. transitive := true.
     views := names asArray. otherwise := #opaque.
     explicit := IdentityDictionary new. perClass := IdentityDictionary new.
@@ -140,15 +129,30 @@ Object subclass: Edge [
   isTransitive [ ^transitive ]
   allowed [ ^allowed ]
   edgeKind [ ^#wrapped ]
+  "texte de Edge describe: pour un de ses mandataires"
+  describeProxy [
+    | s |
+    s := WriteStream on: String new.
+    s nextPutAll: 'wrapped, '; nextPutAll: (self isTransitive ifTrue: ['membrane'] ifFalse: ['facette']).
+    views isNil ifFalse: [
+      s nextPutAll: ', vues :'.
+      views do: [:v | s space; nextPutAll: v].
+      otherwise == #opaque ifFalse: [s nextPutAll: ', sinon '; nextPutAll: otherwise]].
+    allowed isNil ifFalse: [
+      s nextPutAll: ', permis :'.
+      (allowed asArray sort: [:a :b | a <= b]) do: [:sel | s space; nextPutAll: sel]].
+    revoked ifTrue: [s nextPutAll: ', révoqué'].
+    ^s contents
+  ]
   "ce que le bord laisse passer, vu comme un protocole structurel (types) ; nil : tout"
   protocol [
     | p |
     views notNil ifTrue: [
-      p := self permittedFor: root membraneTarget class.
+      p := self permittedFor: (root membraneTargetFor: self) class.
       p == #all ifTrue: [^nil].
-      ^TyProtocol selectors: (p asArray sort: [:a :b | a <= b]) of: root membraneTarget class].
+      ^TyProtocol selectors: (p asArray sort: [:a :b | a <= b]) of: (root membraneTargetFor: self) class].
     allowed isNil ifTrue: [^nil].
-    ^TyProtocol selectors: (allowed asArray sort: [:a :b | a <= b]) of: root membraneTarget class
+    ^TyProtocol selectors: (allowed asArray sort: [:a :b | a <= b]) of: (root membraneTargetFor: self) class
   ]
   "bloc [:sélecteur :arguments | arguments] appelé avant chaque message vers l'objet (côté #out) :
    rend les arguments à passer, ou signale une erreur (qui ressort telle quelle)"
@@ -168,7 +172,7 @@ Object subclass: Edge [
       d < 32 ifTrue: [^self copy: x side: side depth: d]].
     cls == MembraneRef ifTrue: [
       "un de nos mandataires qui revient de l'autre côté : l'objet lui-même"
-      (x membraneOf == self and: [x membraneSide ~~ side]) ifTrue: [^x membraneTarget]].
+      ((x membraneIsOf: self) and: [(x membraneSideFor: self) ~~ side]) ifTrue: [^x membraneTargetFor: self]].
     table := side == #out ifTrue: [outward] ifFalse: [inward].
     ^table at: x ifAbsent: [
       "bord par vues, #refuse : un objet sans vue ne sort pas"
@@ -227,7 +231,6 @@ Object subclass: Edge [
 "membrane : bord transitif (nom d'origine, gardé)"
 Edge subclass: Membrane [ ]
 
-"mandataire d'un bord (sans superclasse : tout message passe par le bord)"
 "Table d'identité d'un bord (plan des bords et des vues, étape 4) : objet -> son mandataire d'un
  côté, pour qu'un même objet rendu deux fois donne le même mandataire. Ne retient ni l'objet ni le
  mandataire : clé = identityHash de l'objet (stable : oid), valeur = WeakRef du mandataire (ou un
@@ -236,15 +239,16 @@ Edge subclass: Membrane [ ]
  neuf la fois suivante, ce que personne ne peut distinguer (plus personne ne tient l'ancien). Les
  WeakRef mortes sont rendues (release) par un balayage quand la table a doublé depuis le précédent."
 Object subclass: EdgeTable [
-  | buckets count limit cleared |
-  EdgeTable class >> new [ ^self basicNew init ]
+  | edge buckets count limit cleared |
+  EdgeTable class >> on: anEdge [ ^self basicNew setEdge: anEdge ]
+  setEdge: anEdge [ edge := anEdge. self init ]
   init [ buckets := Dictionary new. count := 0. limit := 64. cleared := WeakRef clearedCount ]
   at: x ifAbsent: aBlock [
     | b p |
     b := buckets at: x identityHash ifAbsent: [^aBlock value].
     (b class == WeakRef)
-      ifTrue: [p := b value. (p notNil and: [p membraneTarget == x]) ifTrue: [^p]]
-      ifFalse: [b do: [:w | p := w value. (p notNil and: [p membraneTarget == x]) ifTrue: [^p]]].
+      ifTrue: [p := b value. (p notNil and: [(p membraneTargetFor: edge) == x]) ifTrue: [^p]]
+      ifFalse: [b do: [:w | p := w value. (p notNil and: [(p membraneTargetFor: edge) == x]) ifTrue: [^p]]].
     ^aBlock value
   ]
   at: x put: aProxy [
@@ -296,6 +300,10 @@ Object subclass: EdgeTable [
   ]
 ]
 
+"mandataire d'un bord (sans superclasse : tout message passe par le bord). Il ne rend ni son objet
+ ni son bord à qui le tient (étape 5) : le bord lit l'objet par membraneTargetFor: lui-même
+ (comparé par identité : seul celui qui tient le bord le peut) ; describe et le genre passent par
+ des messages qui ne rendent que du texte ou un symbole."
 Object subclass: MembraneRef [
   | membraneOf membraneTarget membraneSide |
   MembraneRef class >> membrane: m target: t side: s [ ^self basicNew setMembrane: m target: t side: s ]
@@ -358,9 +366,13 @@ Object subclass: MembraneRef [
     ^{Association key: 'côté' value: membraneSide.
       Association key: 'révoquée' value: membraneOf isRevoked}
   ]
-  membraneOf [ ^membraneOf ]
-  membraneTarget [ ^membraneTarget ]
-  membraneSide [ ^membraneSide ]
+  "l'objet et le côté, pour le bord seulement (anEdge comparé par identité : rien à forger)"
+  membraneTargetFor: anEdge [ anEdge == membraneOf ifFalse: [^self membraneRefused]. ^membraneTarget ]
+  membraneSideFor: anEdge [ anEdge == membraneOf ifFalse: [^self membraneRefused]. ^membraneSide ]
+  membraneIsOf: anEdge [ ^anEdge == membraneOf ]
+  membraneRefused [ ^NotAllowed new messageText: 'not this edge'; signal ]
+  "texte de Edge describe: (le bord ne sort pas)"
+  membraneDescription [ ^membraneOf describeProxy ]
   edgeKind [ ^#wrapped ]
   class [ <primitive: #objectClass> ]
   "vraie classe (miroirs, sérialiseurs : Object>>basicClass), sans transmission"

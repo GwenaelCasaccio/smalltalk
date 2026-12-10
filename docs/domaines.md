@@ -239,7 +239,13 @@ déjà créé garde ce qu'il a lu). Le mandataire d'une classe à vues est compi
 (`p basicClass` → `MembraneRef[Compte]`, `p class` → `MembraneRef`) dont chaque sélecteur permis
 est une méthode, deux fois plus rapide que la membrane générique. Un même objet rendu deux fois
 donne le même mandataire tant que celui qui le reçoit le garde ; le bord ne retient ni les objets
-qui ont traversé ni leurs mandataires (`proxyCount` : ceux qui vivent encore). Le mieux, pour un état interne : le rendre comme valeur
+qui ont traversé ni leurs mandataires (`proxyCount` : ceux qui vivent encore).
+
+Le mandataire ne rend ni son objet ni son bord à qui le tient : seul le bord lit l'objet
+(`membraneTargetFor: unBord`, comparé par identité). C'est une frontière contre le code d'un vat
+léger ou d'un module sans miroir de structure ; dans l'hôte, la réflexion (miroir racine,
+contextes) passe outre. Ne pas importer dans un vat les sélecteurs des contextes
+(`signalerContext`, `sender`, `receiver`) : ils lui donnent la pile, comme `thisContext`. Le mieux, pour un état interne : le rendre comme valeur
 (`^ops asArray`, copié) plutôt que l'objet.
 
 Ce que devient une instance qui traverse un bord, la classe le déclare

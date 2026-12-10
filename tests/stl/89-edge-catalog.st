@@ -2,7 +2,9 @@
  bords — facette (non transitive), membrane restreinte au protocole de l'objet, membrane qui permet
  tout, bord par vues (étape 2 : la vue #cat de l'objet, rien pour les objets sans vue). « perce » : le détenteur du mandataire (ou l'objet, pour les blocs) obtient ce qu'il ne
  devait pas avoir ; « tient » : non ; « refusé (classe) » : le bord l'a refusé par une erreur.
- Les étapes suivantes font passer des « perce » à « tient » : ce fichier en garde la trace."
+ Les étapes suivantes font passer des « perce » à « tient » : ce fichier en garde la trace. Étape 5 :
+ le mandataire ne rend plus ni son objet ni son bord ; la membrane ouverte perce encore par
+ instVarAt:, becomeForward: et perform: (c'est le réglage « tout permis »)."
 Error subclass: CatError [
   | box |
   box: b [ box := b ]
@@ -69,6 +71,8 @@ Eval [
   cases add: 'perform: d''un sélecteur non déclaré' -> [:h | h proxy perform: #init. h box items isEmpty].
   cases add: 'cible lue par membraneTarget' -> [:h | h proxy membraneTarget == h box].
   cases add: 'bord lu par membraneOf (révocable par le détenteur)' -> [:h | h proxy membraneOf == h edge].
+  cases add: 'cible demandée avec un autre bord' -> [:h | (h proxy membraneTargetFor: (Edge on: Object new)) == h box].
+  cases add: 'méthode d''Object appliquée au mandataire' -> [:h | ((Object >> #yourself) valueWithReceiver: h proxy) == h box].
   cases add: 'class, printString' -> [:h | (h proxy class == CatBox) or: [h proxy printString ~= 'a MembraneRef']].
   '--- perçages : facette | membrane (protocole) | membrane (tout permis) | bord par vues' displayNl.
   cases do: [:c |
