@@ -228,10 +228,9 @@ TestCase subclass: FfiTest [
   ]
   "un mandataire mort : son handle est rendu, l'assistant oublie l'objet"
   testReleaseWhenProxyDies [
-    | before |
+    "pas de compte avant la boucle : sous une collecte par petits pas, un mandataire peut déjà être
+     mort et son handle rendu"
     self makeGarbage.
-    before := sim liveObjects.
-    (self expect: before) to beAtLeast: 3.
     [sim liveObjects > 0] whileTrue: [Smalltalk gc. (Delay forMilliseconds: 10) wait].
     (self expect: ffi liveHandles) to equal: 0
   ]

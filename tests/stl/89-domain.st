@@ -27,13 +27,14 @@ Eval [
     d := Domain spawn: s.
     Transcript showCr: d printString.
     Transcript showCr: '  supports ' , (#(#blocks #evaluate #offer #suspend #symbols #priority #stop) select: [:k | d supports: k]) printString.
-    Transcript showCr: '  état ' , d state printString.
     (d supports: #evaluate)
       ifTrue: [Transcript showCr: '  3 + 4 = ' , (d evaluate: '3 + 4') wait printString]
       ifFalse: [Transcript showCr: '  ' , (try value: [d evaluate: '3 + 4'])].
     (d supports: #blocks)
       ifTrue: [Transcript showCr: '  bloc ' , (d run: [6 * 7]) wait printString]
       ifFalse: [Transcript showCr: '  ' , (try value: [d run: [6 * 7]])].
+    "#ready ou #running selon le rythme (une VM à part peut encore démarrer ou répondre)"
+    Transcript showCr: '  vivant ' , (#(#ready #running) includes: d state) printString.
     Transcript showCr: '  rapport ' , (d report keys asSortedCollection: [:a :b | a <= b]) asArray printString.
     d stop.
     Transcript showCr: '  arrêté ' , d isDead printString].
