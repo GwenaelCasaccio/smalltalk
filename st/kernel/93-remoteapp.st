@@ -261,6 +261,9 @@ Application subclass: RemoteApplication [
   ]
   "événement qui ne vise pas une fenêtre (action, réponse) : numéro 0"
   sendEvent: anEvent with: args [ ^self send: anEvent id: 0 with: args ]
+  "réglages changés sur l'hôte : le côté des barres de défilement passe à l'enfant (son thème est à
+   lui), qui redessine ses fenêtres"
+  uiSettingsChanged: aUiSettings [ ^self sendEvent: 'settings' with: {aUiSettings scrollSide} ]
   send: anEvent id: n with: args [
     (channel isNil or: [channel isClosed]) ifTrue: [^nil].
     lock critical: [
@@ -543,6 +546,7 @@ Object subclass: RemoteAppServer [
   event: aMethod window: w arguments: a [
     aMethod = 'action' ifTrue: [^self runAction: a first].
     aMethod = 'answer' ifTrue: [^self answer: (a at: 1) value: (a at: 2)].
+    aMethod = 'settings' ifTrue: [^self applySettings: a].
     w isNil ifTrue: [^nil].
     aMethod = 'bounds' ifTrue: [^w bounds: (Rect x: (a at: 1) y: (a at: 2) width: (a at: 3) height: (a at: 4))].
     aMethod = 'active' ifTrue: [^a first == true ifTrue: [desktop activate: w] ifFalse: [w active: false]].
@@ -552,6 +556,13 @@ Object subclass: RemoteAppServer [
     aMethod = 'mouse' ifTrue: [^self mouse: (MouseEvent basicNew setButton: (a at: 1) action: (a at: 2) x: (a at: 3) y: (a at: 4) mods: (a at: 5)) window: w].
     aMethod = 'paste' ifTrue: [^w pasteText: a first].
     ^nil
+  ]
+  "réglages de l'hôte : {côté des barres de défilement} ; une valeur inconnue est ignorée"
+  applySettings: a [
+    (a notEmpty and: [#(#left #right) includes: a first]) ifFalse: [^nil].
+    Theme current scrollSide: a first.
+    desktop windows do: [:w | w invalidate].
+    desktop relayout
   ]
   "clic droit : la vue le reçoit d'abord, puis le menu contextuel de la fenêtre (ouvert par l'hôte)"
   mouse: m window: w [

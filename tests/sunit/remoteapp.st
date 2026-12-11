@@ -446,3 +446,55 @@ TestCase subclass: RemoteDecorationsTest [
     (self expect: (desktop screen decorations anySatisfy: [:d | d first == #button])) to beTrue
   ]
 ]
+
+"une liste plus haute que sa fenêtre : barre de défilement"
+Application subclass: RemoteScrollApp [
+  RemoteScrollApp class >> appName [ ^'Défilement' ]
+  start [
+    | v |
+    super start.
+    v := Vertical new.
+    1 to: 40 do: [:i | v add: (Label text: 'ligne ' , i printString) size: (Constraint fixed: 1)].
+    self open: (ScrollView on: v) title: 'Défilement'
+  ]
+]
+
+"le côté des barres de défilement, changé sur l'hôte (Préférences), passe à l'application dans sa VM"
+TestCase subclass: RemoteScrollSideTest [
+  | desktop app |
+  RemoteScrollSideTest class >> defaultTimeoutMs [ ^60000 ]
+  setUp [
+    desktop := Desktop on: (Screen width: 80 height: 24).
+    desktop screen collectDecorations.
+    app := RemoteApplication launch: #RemoteScrollApp in: desktop.
+    [desktop windows size = 1] whileFalse: [(Delay forMilliseconds: 10) wait].
+    app waitIdle: 10000
+  ]
+  tearDown [ app forceQuit. Theme current scrollSide: #right ]
+  barX [
+    | d |
+    d := desktop windows first buffer decorations detect: [:e | e first == #scroll] ifNone: [^nil].
+    ^(d at: 2) x
+  ]
+  testScrollSideFollowsTheHost [
+    | right left |
+    right := self barX.
+    (self expect: right notNil) to beTrue.
+    desktop applyUiSettings: (UiSettings new scrollSide: #left; yourself).
+    (self expect: (app waitIdle: 10000)) to beTrue.
+    left := self barX.
+    (self expect: left < right) to beTrue.
+    "et retour à droite"
+    desktop applyUiSettings: UiSettings new.
+    (self expect: (app waitIdle: 10000)) to beTrue.
+    (self expect: self barX) to equal: right
+  ]
+  "une valeur inconnue venue de l'hôte est ignorée par l'enfant"
+  testUnknownSideIsIgnored [
+    | right |
+    right := self barX.
+    app sendEvent: 'settings' with: #(#middle).
+    (self expect: (app waitIdle: 10000)) to beTrue.
+    (self expect: self barX) to equal: right
+  ]
+]

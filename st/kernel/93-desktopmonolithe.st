@@ -102,7 +102,9 @@ Desktop extend [
     self isNative ifTrue: [device useSettings: aUiSettings. self alignIconsIfGrid].
     windows do: [:w | w invalidate].
     self relayout.
-    damage := #all
+    damage := #all.
+    "les applications qui dessinent ailleurs (dans leur VM) suivent"
+    applications do: [:a | a uiSettingsChanged: aUiSettings]
   ]
 
   "--- barre des menus du GEM"

@@ -568,6 +568,9 @@ Application class extend [
 ]
 
 Application extend [
+  "réglages de l'interface changés (Préférences) : rien pour une application de l'hôte, qui dessine
+   avec le thème courant ; RemoteApplication les envoie à sa VM"
+  uiSettingsChanged: aUiSettings [ ^self ]
   "noms des menus de l'application (ceux de sa classe ; une application dans une VM à part : ceux
    que l'enfant annonce)"
   menuBar [ ^self class menuBar ]

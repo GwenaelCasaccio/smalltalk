@@ -566,3 +566,12 @@ Un bloc déplié plus long que sa place défile seul, avec une barre dessinée �
 - **Côté** : la barre suit le réglage `scrollSide` du thème. À gauche, elle prend la colonne 0, laissée libre par le corps du bloc, qui commence à la colonne 2.
 - **Souris** : un clic ou un glissé sur la barre fait défiler le corps jusqu'au point touché, comme `ScrollView`. Relâcher le bouton sur la barre ne déclenche pas de clic sur la ligne.
 - **Test** : `tests/stl/80-shell-blocks.st` vérifie la décoration (colonne, hauteur), le clic en bas (fin du corps), le relâchement et le clic en haut (début du corps).
+
+### Côté des barres de défilement d'une application dans sa VM
+
+L'enfant recevait `scrollSide` une seule fois, au démarrage (`start`). Si l'utilisateur changeait le réglage dans Préférences, l'application qui tournait dans sa VM gardait l'ancien côté.
+
+- `Desktop>>applyUiSettings:` prévient chaque application (`Application>>uiSettingsChanged:`). Le point d'accroche ne fait rien pour une application de l'hôte, qui dessine déjà avec le thème courant.
+- `RemoteApplication` envoie à l'enfant la notification `settings` : `{scrollSide}`, comptée comme les autres événements, avec le numéro 0 (sans fenêtre).
+- `RemoteAppServer>>applySettings:` change le thème de l'enfant, invalide et redispose ses fenêtres. Leurs rangées et décorations repartent vers l'hôte. Une valeur inconnue est ignorée.
+- **Test** : `tests/sunit/remoteapp.st`, `RemoteScrollSideTest`. Une vraie VM enfant (`RemoteScrollApp`, une liste de 40 lignes) : la barre passe à gauche puis revient à droite, et un côté inconnu ne change rien. Avec 80 lignes, la première image de l'enfant dépassait les 10 s (virtuelles) d'attente du test.
