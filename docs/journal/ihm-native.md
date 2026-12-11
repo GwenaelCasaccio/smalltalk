@@ -447,3 +447,48 @@ Laissé pour plus tard :
 - les dialogues attachés à leur fenêtre ;
 - la trame du bureau en GEM 1 bit (le cache des rangées de cellules ne connaît pas leur position) ;
 - la place des icônes gardée d'une session à l'autre.
+
+## Étape 9 : applications dans leur VM, coût des décorations
+
+**Fenêtres distantes** (`93-remoteapp.st`). La VM d'une application envoie déjà les rangées de cellules modifiées. Elle envoie maintenant aussi ses **décorations**, et l'hôte les peint comme celles d'une fenêtre locale. Le plan prévoyait autre chose : une `Form` dessinée dans l'enfant et des dommages en pixels. Ce chemin-ci n'a pas d'image à transporter et garde le thème et l'échelle de l'hôte.
+
+- `start` porte deux valeurs de plus : « décorer ? » (l'écran de l'hôte est natif) et le côté des barres de défilement. Un hôte au terminal ne reçoit rien de plus.
+- `rows` porte un septième argument : nil si les décorations n'ont pas changé depuis le dernier envoi, sinon la liste, avec les rectangles en tableaux pour le Wire (`PixelLook class>>encode:`).
+- L'hôte vérifie la liste (`PixelLook class>>decode:in:`, `isValid:data:`), puisqu'elle vient d'une autre VM :
+  - seulement les genres qu'une fenêtre note (pas la barre des menus, le Dock ni les icônes du bureau) ;
+  - des données de la forme attendue, avec des chaînes, des nombres et des listes bornés ;
+  - des rectangles dans le tampon, au plus 4096.
+
+  Une liste mal formée est ignorée en entier ; le peintre de l'hôte ne reçoit jamais une donnée qu'il ne sait pas dessiner.
+- La case plein écran d'une fenêtre distante marche à l'hôte (`isZoomX:y:` : tampon décoré).
+
+**Outils existants** : ce sont des vues en cellules et des composants qui notent leurs décorations, ils passent en natif sans changement. Le navigateur de classes est déjà en colonnes (catégories, classes, côtés, sélecteurs, source dessous) : rien à refaire.
+
+**Coût** : nouveau banc `bench/decorations.st`. Un tour repeint un bureau de 100 × 32 cellules et ses décorations (barre des menus, Dock, six icônes, cadre, six boutons, quatre cases, barre de défilement), puis un bouton qui change d'état, puis un caractère. Trois corrections :
+
+- **Une décoration inchangée** est redessinée une seule fois, sur l'englobant des parties repeintes, et non une fois par rangée : un côté de fenêtre de 24 rangées était dessiné 24 fois à chaque repeint complet.
+- **Images gardées** (`PixelLook>>imageOf:width:height:data:paper:`, cache `#decorations` de 128 images) : une décoration est dessinée une fois pour un thème, un genre, une taille, des données et un fond. La redessiner n'est plus qu'une copie. Les petites marques (croix, losange, cases du GEM) le sont aussi (cache `#looks`).
+- **Rien au terminal** : les vues ne calculent les données d'une décoration que si l'écran les note (`Canvas>>isDecorating`). Le banc `desktop` était à +6 % sans cela ; il est à +2 %, sous le seuil.
+
+Mesures en temps réel (100 × 32, Platine), après la première image (glyphes et icônes rastérisés) :
+
+| Cas | Avant | Après |
+|---|---|---|
+| Repeint complet avec les décorations | 110 à 160 ms | ≈ 60 ms (le coût des cellules seules) |
+| Un bouton qui change | 8 ms | 6 ms |
+| Un caractère | 5 à 14 ms | 5 à 14 ms |
+
+Banc `decorations` : 340 220 489 instructions par unité, ajouté à `bench/baseline.txt` ; la première image compte pour beaucoup.
+
+`gcpause` (+3,8 %) : une collecte complète recopie tout le tas vivant, qui grandit avec le noyau (étapes 7 à 9). Sa référence est mise à jour à la main (5 401 → 5 604), sans `--update` : celui-ci aurait aussi changé `compile` et `stcompile`, qui ne relèvent pas de ce travail.
+
+Corrections de l'étape 8 :
+
+- `tests/stl/69-browser-nav` échouait : la recherche `/x // 2` trouvait `px // 2` dans le look, et les implémenteurs de `x` comptaient `DeskIcon>>x`. Les expressions sont réécrites, et `DeskIcon` a `column` et `row`.
+- `93-menubar` et `99-appvat-probe` voient l'application Préférences, qui lit `~/.st/ui-settings`.
+- Le harnais ne montre que le premier programme en échec : il faut relancer tous les programmes après une correction, pas seulement celui-là.
+
+Tests :
+
+- `tests/sunit/remoteapp.st` : une vraie VM enfant, dont les boutons, la case et le cadre arrivent à l'hôte, sont composés avec la fenêtre et passent sur l'écran du bureau.
+- `tests/sunit/monolithe.st` : aller-retour encode/décode ; huit listes mal formées refusées.

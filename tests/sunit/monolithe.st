@@ -74,14 +74,14 @@ TestCase subclass: NativeDesktopTest [
     | i slots |
     desktop draw.
     slots := desktop gridSlots.
-    desktop deskIcons doWithIndex: [:k :n | (self expect: {k x. k y}) to equal: (slots at: n)].
+    desktop deskIcons doWithIndex: [:k :n | (self expect: {k column. k row}) to equal: (slots at: n)].
     i := desktop deskIcons first.
-    desktop handleMouse: (MouseEvent from: (MouseEvent encode: 0 action: 0 x: i x y: i y mods: 0)).
+    desktop handleMouse: (MouseEvent from: (MouseEvent encode: 0 action: 0 x: i column y: i row mods: 0)).
     desktop handleMouse: (MouseEvent from: (MouseEvent encode: 0 action: 2 x: 20 y: 9 mods: 0)).
-    (self expect: i x) to equal: 20.
+    (self expect: i column) to equal: 20.
     desktop handleMouse: (MouseEvent from: (MouseEvent encode: 0 action: 1 x: 20 y: 9 mods: 0)).
-    (self expect: (slots includes: {i x. i y})) to beTrue.
-    (self expect: ((desktop deskIcons reject: [:o | o == i]) allSatisfy: [:o | o x ~= i x or: [o y ~= i y]])) to beTrue
+    (self expect: (slots includes: {i column. i row})) to beTrue.
+    (self expect: ((desktop deskIcons reject: [:o | o == i]) allSatisfy: [:o | o column ~= i column or: [o row ~= i row]])) to beTrue
   ]
   "icônes libres : l'icône reste où on la lâche ; « Aligner » la remet sur la grille"
   testFreeIcons [
@@ -89,19 +89,19 @@ TestCase subclass: NativeDesktopTest [
     device useSettings: (UiSettings new icons: #free; yourself).
     desktop draw.
     i := desktop deskIcons first.
-    desktop handleMouse: (MouseEvent from: (MouseEvent encode: 0 action: 0 x: i x y: i y mods: 0)).
+    desktop handleMouse: (MouseEvent from: (MouseEvent encode: 0 action: 0 x: i column y: i row mods: 0)).
     desktop handleMouse: (MouseEvent from: (MouseEvent encode: 0 action: 2 x: 21 y: 9 mods: 0)).
     desktop handleMouse: (MouseEvent from: (MouseEvent encode: 0 action: 1 x: 21 y: 9 mods: 0)).
-    (self expect: {i x. i y}) to equal: #(21 9).
+    (self expect: {i column. i row}) to equal: #(21 9).
     desktop alignIcons.
-    (self expect: {i x. i y}) to equal: desktop gridSlots first
+    (self expect: {i column. i row}) to equal: desktop gridSlots first
   ]
   "un clic sur une icône l'ouvre (la corbeille le dit)"
   testClickOpensIcon [
     | t |
     desktop draw.
     t := desktop deskIcons detect: [:i | i target isNil].
-    self click: t x + 1 y: t y + 1.
+    self click: t column + 1 y: t row + 1.
     (self expect: desktop message) to equal: (I18n ui: 'La corbeille est vide')
   ]
   "Dock : le lanceur puis une tuile par fenêtre ; un clic ramène la fenêtre"
@@ -235,5 +235,32 @@ TestCase subclass: DesktopLookTest [
         p paint: s.
         h := (h * 31 + (DisplaySimulator checksumOf: (p form copyRect: (p pixelsOf: (e at: 2))))) \\ 4294967296]].
     (self expect: h) to equal: 1073458771
+  ]
+]
+
+"décorations venues d'une autre VM : vérifiées, refusées en entier si une seule est mal formée"
+TestCase subclass: RemoteDecorationCheckTest [
+  bounds [ ^Rect x: 0 y: 0 width: 20 height: 5 ]
+  good [ ^{#button. #(1 1 6 1). #(1 1 6 1). #('OK' #normal #button)} ]
+  testRoundTrip [
+    | s list |
+    s := Screen width: 20 height: 5. s collectDecorations.
+    (Canvas on: s) decorate: #button rect: (Rect x: 1 y: 1 width: 6 height: 1) data: #('OK' #normal #button).
+    (Canvas on: s) decorate: #menu rect: (Rect x: 8 y: 0 width: 10 height: 4) data: {{{'Un (F1)'. #item. true}}. false. false}.
+    list := PixelLook encode: s decorations.
+    (self expect: (PixelLook decode: list in: self bounds) asArray) to equal: s decorations asArray
+  ]
+  testRejected [
+    #( #(#button #(1 1 6 1) #(1 1 6 1) #(42 #normal #button))
+       #(#dock #(0 0 20 1) #(0 0 20 1) #(#() 'x'))
+       #(#button #(1 1 6 1) #(15 1 6 1) #('OK' #normal #button))
+       #(#check #(1 1 3 1) #(1 1 3 1) #(1 #normal))
+       #(#progress #(0 0 9 1) #(0 0 9 1) #(2000 0))
+       #(#wframe #(0 0 1 4) #(0 0 1 4) #(#top true))
+       #(#menu #(0 0 9 4) #(0 0 9 4) #(#(#('a' #autre false)) false false))
+       #(#button #(1 1 6 1)) ) do: [:bad |
+      (self expect: (PixelLook decode: {self good. bad} in: self bounds)) to beNil].
+    (self expect: (PixelLook decode: 'pas une liste' in: self bounds)) to beNil.
+    (self expect: (PixelLook decode: {self good} in: self bounds) size) to equal: 1
   ]
 ]

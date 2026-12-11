@@ -349,13 +349,15 @@ View subclass: ScrollView [
     | h t x |
     c fill: c bounds attr: self style attr.
     child isNil ifFalse: [
-      child drawOn: ((c sub: (Rect x: self contentX y: 0 width: bounds width - 1 height: bounds height))
-        sub: (Rect x: child bounds x - self contentX y: child bounds y width: child bounds width height: child bounds height))].
+      child bounds x > 0
+        ifTrue: [child drawOn: ((c sub: (Rect x: 1 y: 0 width: bounds width - 1 height: bounds height))
+          sub: (child bounds translateX: -1 y: 0))]
+        ifFalse: [child drawOn: (c sub: child bounds)]].
     t := self thumb.
     t isNil ifTrue: [^self].
     h := bounds height. x := self barX.
     0 to: h - 1 do: [:i | c text: ((i >= t first and: [i < (t first + t last)]) ifTrue: ['█'] ifFalse: ['│']) x: x y: i attr: (Attr fg: 8)].
-    c decorate: #scroll rect: (Rect x: x y: 0 width: 1 height: h) data: t
+    c isDecorating ifTrue: [c decorate: #scroll rect: (Rect x: x y: 0 width: 1 height: h) data: t]
   ]
   handleKey: ev [
     | k |

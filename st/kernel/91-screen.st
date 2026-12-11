@@ -198,6 +198,8 @@ Object subclass: Screen [
   collectDecorations [ decorations isNil ifTrue: [decorations := OrderedCollection new] ]
   isDecorating [ ^decorations notNil ]
   decorations [ ^decorations ]
+  "remplace les décorations (fenêtre distante : celles que l'enfant a notées)"
+  decorations: aCollection [ decorations := aCollection asOrderedCollection ]
   decorate: kind rect: r clip: c data: d [
     | k |
     decorations isNil ifTrue: [^self].
@@ -316,6 +318,8 @@ Object subclass: Canvas [
     ^(screen text: aString x: x + ox y: y + oy attr: a clip: clip max: -1 pad: false) - ox
   ]
   text: aString x: x y: y [ ^self text: aString x: x y: y attr: 0 ]
+  "vrai si l'écran note les décorations (écran natif) : les vues ne calculent leurs données qu'alors"
+  isDecorating [ ^screen isDecorating ]
   "dessin en pixels du composant sur le rectangle r (local), pour l'écran natif ; rien au terminal"
   decorate: kind rect: r data: d [
     screen isDecorating ifTrue: [screen decorate: kind rect: (r translateX: ox y: oy) clip: clip data: d]

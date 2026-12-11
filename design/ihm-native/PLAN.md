@@ -2,7 +2,7 @@
 
 Validé le 2026-12-10 avec les choix proposés : A, GTK 4 ; B, TrueType puis CFF ; C, une arborescence à deux rendus. Le thème est fixé par les maquettes de ce répertoire (`README.md`). Suivi et mesures : [`docs/journal/ihm-native.md`](../../docs/journal/ihm-native.md).
 
-État : étapes 0 (mesures), 1 (`91-pixels.st`), 2 (`91-raster.st`), 3 (`91-fonts.st`), 4 (`91-icons.st`), 5 (`91-display.st`, `ffi/st-display`) 6 (`91-theme.st`, `93-desktopnative.st` : le bureau en cellules peint dans la fenêtre native) 7 (`91-widgetlook.st` : décorations en pixels des boutons, cases, radios, interrupteurs, progressions) et 8 (`93-desktopmonolithe.st` : cadre des fenêtres, barre des menus, menus verticaux et détachés, Dock, icônes du bureau, barres de défilement, Préférences) faites.
+État : étapes 0 (mesures), 1 (`91-pixels.st`), 2 (`91-raster.st`), 3 (`91-fonts.st`), 4 (`91-icons.st`), 5 (`91-display.st`, `ffi/st-display`) 6 (`91-theme.st`, `93-desktopnative.st` : le bureau en cellules peint dans la fenêtre native) 7 (`91-widgetlook.st` : décorations en pixels des boutons, cases, radios, interrupteurs, progressions) 8 (`93-desktopmonolithe.st` : cadre des fenêtres, barre des menus, menus verticaux et détachés, Dock, icônes du bureau, barres de défilement, Préférences) et 9 (décorations des applications dans leur VM, cache des images des décorations, banc `decorations`) faites.
 
 Les mesures ajoutent au plan :
 
@@ -196,6 +196,17 @@ Restent :
 - Applications dans un vat léger : rien de spécial, même VM.
 - Applications dans leur VM (`RemoteWindow`) : la VM de l'application dessine dans sa propre `Form` et envoie ses **dommages** au compositeur, par le même format que vers l'assistant d'affichage.
 - Mesure du coût.
+
+Fait (2026-12-11), autrement que prévu ci-dessus : l'enfant n'envoie pas de pixels. Il envoie ses **décorations** avec ses rangées de cellules, et l'hôte les peint avec son propre peintre. C'est le même chemin que pour une fenêtre locale, sans image à transporter, et le thème reste celui de l'hôte.
+
+- Les outils existants passent en natif sans changement : ce sont des vues en cellules et des composants qui notent leurs décorations.
+- Le navigateur de classes est déjà en colonnes (catégories, classes, côtés, sélecteurs, source dessous).
+- Coût : banc `decorations` ; les images des décorations sont gardées.
+
+Restent :
+
+- la barre de défilement dessinée à la main par le shell (blocs dépliés) ;
+- un changement de `scrollSide` pendant qu'une application tourne dans sa VM.
 
 ### 10. Page web
 

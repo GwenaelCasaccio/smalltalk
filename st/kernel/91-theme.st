@@ -360,7 +360,11 @@ Object subclass: CellPainter [
       paper := (theme cellColors: (aScreen attrAtX: (d at: 3) left y: (d at: 3) top)) at: 2.
       (changed includes: d)
         ifTrue: [look draw: d clip: k paper: paper. damage add: k]
-        ifFalse: [damage asArray do: [:r | (r intersects: k) ifTrue: [look draw: d clip: (r intersect: k) paper: paper]]]].
+        ifFalse: [ | box |
+          "une seule fois, sur l'englobant des parties repeintes (dessin opaque : peindre un peu
+           plus de son rectangle redonne les mêmes pixels)"
+          damage do: [:r | (r intersects: k) ifTrue: [box := box isNil ifTrue: [r intersect: k] ifFalse: [box merge: (r intersect: k)]]].
+          box isNil ifFalse: [look draw: d clip: box paper: paper]]].
     lastDecorations := decos.
     ^self merge: damage
   ]

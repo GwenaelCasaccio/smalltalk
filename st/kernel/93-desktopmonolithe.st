@@ -8,6 +8,7 @@
 Window extend [
   "le cadre en pixels (rien au terminal) : titre, côtés, barre de redimensionnement"
   decorateFrameOn: c title: caption [
+    c isDecorating ifFalse: [^self].
     c decorate: #wtitle rect: (Rect x: 0 y: 0 width: c width height: 1) data: {caption. active. self canZoom}.
     c height > 2 ifTrue: [
       c decorate: #wframe rect: (Rect x: 0 y: 1 width: 1 height: c height - 2) data: {#left. active}.
@@ -24,18 +25,18 @@ Window extend [
 "une icône du bureau : image (Icons), nom, ce qu'elle ouvre (nom d'application, nil : corbeille),
  place en cellules"
 Object subclass: DeskIcon [
-  | icon label target x y |
+  | icon label target column row |
   DeskIcon class >> icon: i label: l target: t [ ^self basicNew setIcon: i label: l target: t ]
-  setIcon: i label: l target: t [ icon := i. label := l. target := t. x := 0. y := 0 ]
+  setIcon: i label: l target: t [ icon := i. label := l. target := t. column := 0. row := 0 ]
   icon [ ^icon ]
   label [ ^label ]
   target [ ^target ]
-  x [ ^x ]
-  y [ ^y ]
-  moveToX: ax y: ay [ x := ax. y := ay ]
+  column [ ^column ]
+  row [ ^row ]
+  moveToX: ax y: ay [ column := ax. row := ay ]
   DeskIcon class >> width [ ^10 ]
   DeskIcon class >> height [ ^3 ]
-  bounds [ ^Rect x: x y: y width: self class width height: self class height ]
+  bounds [ ^Rect x: column y: row width: self class width height: self class height ]
   printOn: aStream [ aStream nextPutAll: 'DeskIcon('; nextPutAll: label; nextPut: $) ]
 ]
 
@@ -58,6 +59,7 @@ View subclass: TornMenu [
       a := (i = selection and: [self hasFocus]) ifTrue: [t menuSelected] ifFalse: [t menu].
       (e value == #disabled and: [a == t menu]) ifTrue: [a := Attr fg: 8 bg: 7].
       c text: ' ' , e key x: 0 y: i - 1 width: c width attr: a].
+    c isDecorating ifFalse: [^self].
     c decorate: #menu rect: (Rect x: 0 y: -1 width: c width height: c height + 2) data: {
       ((1 to: es size) collect: [:i | | e | e := es at: i. {e key. e value == #disabled ifTrue: [#disabled] ifFalse: [#item]. i = selection and: [self hasFocus]}]) asArray.
       false. false}
@@ -203,7 +205,7 @@ Desktop extend [
     sel := self propertyAt: #deskSelected.
     self deskIcons do: [:i | | t |
       t := i label.
-      c text: t x: i x + (DeskIcon width - (Utf8 columnsOf: t) // 2 max: 0) y: i y + 2 width: ((Utf8 columnsOf: t) min: DeskIcon width) attr: self deskAttr.
+      c text: t x: i column + (DeskIcon width - (Utf8 columnsOf: t) // 2 max: 0) y: i row + 2 width: ((Utf8 columnsOf: t) min: DeskIcon width) attr: self deskAttr.
       c decorate: #deskicon rect: i bounds data: {i icon. t. i == sel}]
   ]
   "grille : colonnes de 11 cellules depuis la droite de la zone, rangées de 4"
@@ -230,10 +232,10 @@ Desktop extend [
     | slots free best |
     (self isNative and: [self uiSettings icons == #grid]) ifFalse: [^self].
     slots := self gridSlots.
-    free := slots reject: [:p | self deskIcons anySatisfy: [:o | o ~~ anIcon and: [o x = p first and: [o y = p last]]]].
+    free := slots reject: [:p | self deskIcons anySatisfy: [:o | o ~~ anIcon and: [o column = p first and: [o row = p last]]]].
     free isEmpty ifTrue: [^self].
     best := free inject: free first into: [:b :p |
-      ((p first - anIcon x) abs + ((p last - anIcon y) abs * 2)) < ((b first - anIcon x) abs + ((b last - anIcon y) abs * 2)) ifTrue: [p] ifFalse: [b]].
+      ((p first - anIcon column) abs + ((p last - anIcon row) abs * 2)) < ((b first - anIcon column) abs + ((b last - anIcon row) abs * 2)) ifTrue: [p] ifFalse: [b]].
     anIcon moveToX: best first y: best last
   ]
   deskMouse: m [
@@ -245,7 +247,7 @@ Desktop extend [
     i := self deskIconAtX: m x y: m y.
     self propertyAt: #deskSelected put: i.
     i isNil ifTrue: [^true].
-    drag := {#icon. i. m x - i x. m y - i y. false}.
+    drag := {#icon. i. m x - i column. m y - i row. false}.
     ^true
   ]
   "glisser une icône ; un clic sans glisser l'ouvre"

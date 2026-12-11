@@ -7,13 +7,14 @@ compile 1919644
 composite 2641
 dbcodec 61637
 dbtree 56078
+decorations 340220489
 desktop 2425383
 dictionary 21870
 edge 32180
 editor 122817
 fib 3134
 gc 2070
-gcpause 5401
+gcpause 5604
 grammar 554373
 identity 18062
 loop 782

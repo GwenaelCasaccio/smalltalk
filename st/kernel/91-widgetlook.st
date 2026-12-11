@@ -8,6 +8,51 @@ Object subclass: PixelLook [
   PixelLook class >> theme: t cellWidth: w height: h [ ^self basicNew setTheme: t cellWidth: w height: h ]
   PixelLook class >> kinds [ ^#(#button #check #switch #radio #progress #scroll #menu #wtitle #wframe #menubar #dock #deskicon) ]
   setTheme: t cellWidth: w height: h [ theme := t. cellW := w. cellH := h ]
+
+  "--- décorations d'une autre VM (fenêtre distante) : rectangles en tableaux pour le Wire, puis
+   vérifiées à l'arrivée — genre que dessine une fenêtre, données de la forme attendue, rectangles
+   dans le tampon, au plus 4096 — sinon refusées en entier (nil)"
+  PixelLook class >> encode: decorations [
+    ^(decorations collect: [:d | {d first. self rectArray: (d at: 2). self rectArray: (d at: 3). d at: 4}]) asArray
+  ]
+  PixelLook class >> rectArray: r [ ^{r x. r y. r width. r height} ]
+  PixelLook class >> decode: list in: bounds [
+    | out |
+    (list isArray and: [list size <= 4096]) ifFalse: [^nil].
+    out := OrderedCollection new.
+    list do: [:e | | r k |
+      (e isArray and: [e size = 4]) ifFalse: [^nil].
+      r := self rectFrom: (e at: 2). k := self rectFrom: (e at: 3).
+      (r isNil or: [k isNil]) ifTrue: [^nil].
+      (r width <= 1000 and: [r height <= 1000 and: [(k intersect: bounds) = k and: [k isEmpty not]]]) ifFalse: [^nil].
+      (self isValid: e first data: (e at: 4)) ifFalse: [^nil].
+      out add: {e first. r. k. e at: 4}].
+    ^out
+  ]
+  PixelLook class >> rectFrom: a [
+    (a isArray and: [a size = 4 and: [a allSatisfy: [:n | n isInteger and: [n between: -10000 and: 10000]]]]) ifFalse: [^nil].
+    ((a at: 3) >= 0 and: [(a at: 4) >= 0]) ifFalse: [^nil].
+    ^Rect x: (a at: 1) y: (a at: 2) width: (a at: 3) height: (a at: 4)
+  ]
+  "données d'un genre qu'une fenêtre peut noter (pas le bureau : barre des menus, Dock, icônes)"
+  PixelLook class >> isValid: kind data: d [
+    | str sym bool int |
+    str := [:x | x isString and: [x size <= 1000]].
+    sym := [:x | x isSymbol].
+    bool := [:x | x == true or: [x == false]].
+    int := [:x | x isInteger and: [x between: -100000 and: 100000]].
+    d isArray ifFalse: [^false].
+    kind == #button ifTrue: [^d size = 3 and: [(str value: d first) and: [(sym value: (d at: 2)) and: [sym value: (d at: 3)]]]].
+    (#(#check #switch #radio) includes: kind) ifTrue: [^d size = 2 and: [(bool value: d first) and: [sym value: (d at: 2)]]].
+    kind == #progress ifTrue: [^d size = 2 and: [(d first isNil or: [(int value: d first) and: [d first between: 0 and: 1000]]) and: [int value: (d at: 2)]]].
+    kind == #scroll ifTrue: [^d size = 2 and: [(int value: d first) and: [int value: (d at: 2)]]].
+    kind == #wtitle ifTrue: [^d size = 3 and: [(str value: d first) and: [(bool value: (d at: 2)) and: [bool value: (d at: 3)]]]].
+    kind == #wframe ifTrue: [^d size = 2 and: [(#(#left #right #bottom) includes: d first) and: [bool value: (d at: 2)]]].
+    kind == #menu ifTrue: [
+      ^d size = 3 and: [(bool value: (d at: 2)) and: [(bool value: (d at: 3)) and: [d first isArray and: [d first size <= 1000 and: [
+        d first allSatisfy: [:row | row isArray and: [row size = 3 and: [(str value: row first) and: [(#(#item #sub #disabled) includes: (row at: 2)) and: [bool value: (row at: 3)]]]]]]]]]]].
+    ^false
+  ]
   theme [ ^theme ]
   form: aForm [ form := aForm ]
   "rectangle de cellules -> pixels"
@@ -16,24 +61,32 @@ Object subclass: PixelLook [
   draw: deco paper: paper [ ^self draw: deco clip: (self pixels: (deco at: 3)) paper: paper ]
   "… coupée à pixelClip (en pixels : une part de son clip, la partie à repeindre)"
   draw: deco clip: pixelClip paper: paper [
-    | r c kind d w h |
-    kind := deco first. d := deco at: 4.
+    | r img |
     r := self pixels: (deco at: 2).
-    c := PixelCanvas basicNew setForm: form x: r x y: r y clip: (pixelClip intersect: form bounds).
-    w := r width. h := r height.
+    img := self imageOf: deco first width: r width height: r height data: (deco at: 4) paper: paper.
+    (PixelCanvas basicNew setForm: form x: r x y: r y clip: (pixelClip intersect: form bounds)) draw: img atX: 0 y: 0
+  ]
+  "l'image d'une décoration, dessinée une fois pour un genre, une taille, des données, un fond et un
+   thème : la redessiner n'est plus qu'une copie (cache #decorations, 128 images)"
+  imageOf: kind width: w height: h data: d paper: paper [
+    ^Color caches at: {theme. kind. w. h. d. paper} in: #decorations ifAbsentPut: [ | f |
+      f := Form width: (w max: 1) height: (h max: 1) color: paper.
+      self render: kind data: d on: (PixelCanvas on: f) width: w height: h paper: paper.
+      f]
+  ]
+  render: kind data: d on: c width: w height: h paper: paper [
     kind == #deskicon ifTrue: [^self deskIcon: c width: w height: h icon: d first label: (d at: 2) selected: (d at: 3)].
-    c fill: (Rect x: 0 y: 0 width: w height: h) color: paper.
     kind == #scroll ifTrue: [^self scroll: c width: w height: h position: d first size: (d at: 2)].
     kind == #menu ifTrue: [^self menu: c width: w height: h rows: d first top: (d at: 2) more: (d at: 3)].
     kind == #wtitle ifTrue: [^self windowTitle: c width: w height: h title: d first active: (d at: 2) zoom: (d at: 3)].
     kind == #wframe ifTrue: [^self windowFrame: c width: w height: h part: d first active: (d at: 2)].
     kind == #menubar ifTrue: [^self menuBar: c width: w height: h segments: d first right: (d at: 2)].
     kind == #dock ifTrue: [^self dock: c width: w height: h tiles: d first message: (d at: 2)].
-    kind == #button ifTrue: [^self button: c width: r width height: r height label: d first state: (d at: 2) kind: (d at: 3)].
-    kind == #check ifTrue: [^self check: c width: r width height: r height on: d first state: (d at: 2) paper: paper].
-    kind == #switch ifTrue: [^self switch: c width: r width height: r height on: d first state: (d at: 2) paper: paper].
-    kind == #radio ifTrue: [^self radio: c width: r width height: r height on: d first state: (d at: 2) paper: paper].
-    kind == #progress ifTrue: [^self progress: c width: r width height: r height fraction: d first phase: (d at: 2)]
+    kind == #button ifTrue: [^self button: c width: w height: h label: d first state: (d at: 2) kind: (d at: 3)].
+    kind == #check ifTrue: [^self check: c width: w height: h on: d first state: (d at: 2) paper: paper].
+    kind == #switch ifTrue: [^self switch: c width: w height: h on: d first state: (d at: 2) paper: paper].
+    kind == #radio ifTrue: [^self radio: c width: w height: h on: d first state: (d at: 2) paper: paper].
+    kind == #progress ifTrue: [^self progress: c width: w height: h fraction: d first phase: (d at: 2)]
   ]
   ink: state [ ^state == #disabled ifTrue: [theme color: #textOff] ifFalse: [theme color: #text] ]
   "côté de la marque d'une case (cellule de code : un peu moins que sa hauteur)"
@@ -62,13 +115,13 @@ Object subclass: PixelLook [
     s := self markSize.
     x := 1. y := h - s // 2.
     state == #focus ifTrue: [c frame: (Rect x: x - 1 y: y - 1 width: s + 2 height: s + 2) color: (theme color: #focus)].
-    tmp := Form width: s height: s color: (state == #disabled ifTrue: [theme color: #face] ifFalse: [theme color: #paper]).
-    (PixelCanvas on: tmp) frame: tmp bounds color: (self ink: state).
-    on ifTrue: [
-      p := Path new.
-      p lineFromX: 2.5 y: 2.5 toX: s - 2.5 y: s - 2.5 width: 1.5.
-      p lineFromX: s - 2.5 y: 2.5 toX: 2.5 y: s - 2.5 width: 1.5.
-      self blend: p on: tmp color: (self ink: state)].
+    tmp := self mark: {#check. on. state} size: s background: (state == #disabled ifTrue: [theme color: #face] ifFalse: [theme color: #paper]) build: [:f |
+      (PixelCanvas on: f) frame: f bounds color: (self ink: state).
+      on ifTrue: [
+        p := Path new.
+        p lineFromX: 2.5 y: 2.5 toX: s - 2.5 y: s - 2.5 width: 1.5.
+        p lineFromX: s - 2.5 y: 2.5 toX: 2.5 y: s - 2.5 width: 1.5.
+        self blend: p on: f color: (self ink: state)]].
     c draw: tmp atX: x y: y
   ]
   "interrupteur : piste cernée, curseur en relief à gauche (arrêt) ou à droite (marche, piste jaune)"
@@ -88,11 +141,11 @@ Object subclass: PixelLook [
   radio: c width: w height: h on: on state: state paper: paper [
     | s tmp half |
     s := self markSize.
-    tmp := Form width: s height: s color: paper.
     half := s / 2.
-    self blend: (self diamond: half inset: 0) on: tmp color: (self ink: state).
-    self blend: (self diamond: half inset: 1.5) on: tmp color: (state == #disabled ifTrue: [theme color: #face] ifFalse: [theme color: #paper]).
-    on ifTrue: [self blend: (self diamond: half inset: 3.5) on: tmp color: (self ink: state)].
+    tmp := self mark: {#radio. on. state} size: s background: paper build: [:f |
+      self blend: (self diamond: half inset: 0) on: f color: (self ink: state).
+      self blend: (self diamond: half inset: 1.5) on: f color: (state == #disabled ifTrue: [theme color: #face] ifFalse: [theme color: #paper]).
+      on ifTrue: [self blend: (self diamond: half inset: 3.5) on: f color: (self ink: state)]].
     c draw: tmp atX: 1 y: h - s // 2
   ]
   diamond: half inset: k [
@@ -198,15 +251,15 @@ Object subclass: PixelLook [
     | s r tmp |
     s := (h - 6 min: cw + 4) max: 7.
     r := Rect x: x + (cw - s // 2) y: h - s // 2 width: s height: s.
-    tmp := Form width: s height: s color: (theme color: #paper).
-    (PixelCanvas on: tmp) frame: tmp bounds color: (theme color: #ink).
-    kind == #close
-      ifTrue: [ | p |
-        p := Path new.
-        p lineFromX: 2.5 y: 2.5 toX: s - 2.5 y: s - 2.5 width: 1.2.
-        p lineFromX: s - 2.5 y: 2.5 toX: 2.5 y: s - 2.5 width: 1.2.
-        self blend: p on: tmp color: (theme color: #ink)]
-      ifFalse: [(PixelCanvas on: tmp) frame: (Rect x: 2 y: 2 width: (s - 6 max: 2) height: (s - 6 max: 2)) color: (theme color: #ink)].
+    tmp := self mark: {#gemBox. kind} size: s background: (theme color: #paper) build: [:f |
+      (PixelCanvas on: f) frame: f bounds color: (theme color: #ink).
+      kind == #close
+        ifTrue: [ | p |
+          p := Path new.
+          p lineFromX: 2.5 y: 2.5 toX: s - 2.5 y: s - 2.5 width: 1.2.
+          p lineFromX: s - 2.5 y: 2.5 toX: 2.5 y: s - 2.5 width: 1.2.
+          self blend: p on: f color: (theme color: #ink)]
+        ifFalse: [(PixelCanvas on: f) frame: (Rect x: 2 y: 2 width: (s - 6 max: 2) height: (s - 6 max: 2)) color: (theme color: #ink)]].
     c draw: tmp atX: r left y: r top
   ]
   "bords : côtés gris cernés de noir ; bas : barre de redimensionnement de NeXT, coupée près des coins"
@@ -245,7 +298,7 @@ Object subclass: PixelLook [
       (s at: 3) == #main
         ifTrue: [ | px |
           px := h - 4 max: 8.
-          c draw: (Icons form: #logo size: px palette: self iconPalette background: p) atX: r left + (r width - px // 2) y: 2]
+          c draw: (Icons form: #logo size: px palette: self iconPalette background: p) atX: r left + ((r width - px) // 2) y: 2]
         ifFalse: [(s at: 3) == #sep
           ifTrue: [c fill: (Rect x: r left + (r width // 2) y: 3 width: 1 height: h - 7) color: (theme color: #mid)]
           ifFalse: [
@@ -286,7 +339,7 @@ Object subclass: PixelLook [
     c fill: (Rect x: 0 y: 0 width: w height: h) color: desk.
     px := (h - cellH - 2) max: 8.
     pal := sel ifTrue: [self iconPalette inverted] ifFalse: [self iconPalette].
-    c draw: (Icons form: name size: px palette: pal background: desk) atX: w - px // 2 y: 1.
+    c draw: (Icons form: name size: px palette: pal background: desk) atX: (w - px) // 2 y: 1.
     f := theme font: #sans.
     t := f fit: label width: w - 4.
     lw := (f widthOf: t) + 6.
@@ -297,6 +350,13 @@ Object subclass: PixelLook [
       paper: (sel ifTrue: [theme color: #sel] ifFalse: [theme color: #deskLabel])
   ]
 
+  "petite image d'une marque (croix, losange, case), rastérisée une fois par variante, taille et fond"
+  mark: key size: s background: bg build: aBlock [
+    ^Color caches at: {key. theme variant. s. bg} in: #looks ifAbsentPut: [ | f |
+      f := Form width: s height: s color: bg.
+      aBlock value: f.
+      f]
+  ]
   "pose un contour à l'encre sur une petite Form (bords lissés ; en 1 bit, au seuil)"
   blend: aPath on: aForm color: ink [
     | cov |
@@ -307,4 +367,4 @@ Object subclass: PixelLook [
 ]
 
 "unité du noyau : noms libres déclarés (82-units.st, vérifié par tests/sunit/kernelunits.st)"
-"requires: Array Form IconPalette Icons Object Path PixelCanvas Rasterizer Rect"
+"requires: Array Color Form IconPalette Icons Object OrderedCollection Path PixelCanvas Rasterizer Rect"

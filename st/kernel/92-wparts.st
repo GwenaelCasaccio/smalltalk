@@ -61,7 +61,7 @@ Widget subclass: Button [
     t := ' ' , self label , ' '.
     x := (c width - (Utf8 columnsOf: t)) // 2 max: 0.
     c text: t x: x y: c height // 2 width: c width - x attr: a.
-    c decorate: #button rect: c bounds data: {self label. self styleState. self styleKind}
+    c isDecorating ifTrue: [c decorate: #button rect: c bounds data: {self label. self styleState. self styleKind}]
   ]
 ]
 
@@ -89,7 +89,7 @@ Widget subclass: Checkbox [
     a := self style attr.
     c fill: c bounds attr: a.
     c text: self mark , self label x: 0 y: 0 width: c width attr: a.
-    c decorate: #check rect: (Rect x: 0 y: 0 width: 3 height: 1) data: {self value. self styleState}
+    c isDecorating ifTrue: [c decorate: #check rect: (Rect x: 0 y: 0 width: 3 height: 1) data: {self value. self styleState}]
   ]
 ]
 
@@ -104,7 +104,7 @@ Checkbox subclass: Switch [
     on := (self value and: [self disabled not]) ifTrue: [(Theme current styleFor: #success state: #normal) attr] ifFalse: [a].
     c text: self mark x: 0 y: 0 attr: on.
     c text: self label x: 4 y: 0 width: c width - 4 attr: a.
-    c decorate: #switch rect: (Rect x: 0 y: 0 width: 3 height: 1) data: {self value. self styleState}
+    c isDecorating ifTrue: [c decorate: #switch rect: (Rect x: 0 y: 0 width: 3 height: 1) data: {self value. self styleState}]
   ]
 ]
 
@@ -144,7 +144,7 @@ Widget subclass: RadioSet [
         ifTrue: [(Theme current styleFor: #selected state: #focus) attr]
         ifFalse: [self style attr].
       c text: ((i = selected) ifTrue: ['(•) '] ifFalse: ['( ) ']) , o displayString x: 0 y: i - 1 width: c width attr: a.
-      c decorate: #radio rect: (Rect x: 0 y: i - 1 width: 3 height: 1) data: {i = selected. self disabled ifTrue: [#disabled] ifFalse: [#normal]}]
+      c isDecorating ifTrue: [c decorate: #radio rect: (Rect x: 0 y: i - 1 width: 3 height: 1) data: {i = selected. self disabled ifTrue: [#disabled] ifFalse: [#normal]}]]
   ]
 ]
 
@@ -351,7 +351,7 @@ Widget subclass: ProgressBar [
       ifFalse: [n := w * self fraction // 1000. n timesRepeat: [s nextPutAll: '█']. (w - n) timesRepeat: [s nextPutAll: '░']].
     c text: s contents x: 0 y: 0 attr: (Theme current styleFor: #accent state: #normal) attr.
     self isIndeterminate ifFalse: [c text: self percentText x: w + 1 y: 0 attr: self theme normal].
-    c decorate: #progress rect: (Rect x: 0 y: 0 width: w height: 1) data: {self isIndeterminate ifTrue: [nil] ifFalse: [self fraction]. phase ifNil: [0]}
+    c isDecorating ifTrue: [c decorate: #progress rect: (Rect x: 0 y: 0 width: w height: 1) data: {self isIndeterminate ifTrue: [nil] ifFalse: [self fraction]. phase ifNil: [0]}]
   ]
 ]
 

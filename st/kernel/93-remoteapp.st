@@ -47,7 +47,7 @@
 
  Protocole (notifications sur le canal RPC, valeurs du Wire de base ; w = numéro de fenêtre donné
  par l'enfant) :
-   hôte → enfant   start {classe. largeur. hauteur. document ou nil}
+   hôte → enfant   start {classe. largeur. hauteur. document ou nil. décorer?. côté du défilement}
                    key {w. événement}   mouse {w. bouton. action. x. y. mods}   paste {w. texte}
                    bounds {w. x. y. largeur. hauteur}   active {w. booléen}   close {w}
                    action {0. nom}   answer {0. demande. valeur}  (valeur nil : annulée)
@@ -56,9 +56,11 @@
                    opened {w. titre}   closed {w}   title {w. titre}   message {texte}
                    dirty {w. booléen}  (modifications non enregistrées)
                    failed {texte}  (l'application n'a pas démarré)
-                   rows {w. largeur. hauteur. rangées. curseur. accusé}
+                   rows {w. largeur. hauteur. rangées. curseur. accusé. décorations}
                      rangées = {{y. cellules}…} (cellules de Screen : point de code + attribut << 24),
-                     curseur = {x. y. affiché}
+                     curseur = {x. y. affiché}, décorations (IHM native, étape 9) : nil si elles
+                     n'ont pas changé, sinon {{genre. {x. y. l. h}. {x. y. l. h}. données}…}
+                     (Screen>>decorate:… ; vérifiées par l'hôte : PixelLook class>>isValid:in:)
                    ack {accusé}  (rien n'a changé)
                    ui {nom. menus. actions}  actions = {{nom. libellé. menu. raccourci affiché.
                      visible. active. cochable. cochée. séquences}…} (menu nil : cachée)
@@ -131,7 +133,18 @@ Window subclass: RemoteWindow [
   ensureBuffer [
     (bounds isNil or: [self hasBufferOfSize]) ifTrue: [^self].
     buffer := Screen width: (bounds width max: 1) height: (bounds height max: 1).
+    (desktop notNil and: [desktop screen isDecorating]) ifTrue: [buffer collectDecorations].
     buffer hideCursor
+  ]
+  "décorations de l'enfant (nil : inchangées) ; une liste mal formée est ignorée en entier : elle
+   vient d'une autre VM"
+  applyDecorations: list [
+    | decoded |
+    (list isNil or: [dead notNil or: [buffer isNil or: [buffer isDecorating not]]]) ifTrue: [^false].
+    decoded := PixelLook decode: list in: buffer bounds.
+    decoded isNil ifTrue: [^false].
+    buffer decorations: decoded.
+    ^true
   ]
   "rangées de l'enfant : seulement si elles sont à la taille de la fenêtre"
   applyRows: rows width: w height: h cursor: c [
@@ -229,7 +242,8 @@ Application subclass: RemoteApplication [
     channel := w fileServer channel.
     w evaluate: 'RemoteAppServer serveParent. nil'.
     a := desktop isNil ifTrue: [Rect x: 0 y: 0 width: 80 height: 24] ifFalse: [desktop area].
-    channel notify: 'start' arguments: {remoteName. a width. a height. aPath}
+    channel notify: 'start' arguments: {remoteName. a width. a height. aPath.
+      desktop notNil and: [desktop screen isDecorating]. Theme current scrollSide}
   ]
   "la fenêtre, ouverte avant que la VM ait démarré : elle devient la première de l'enfant"
   openPlaceholder [
@@ -295,7 +309,9 @@ Application subclass: RemoteApplication [
     aMethod = 'rows' ifTrue: [
       "les rangées d'abord : l'accusé réveille qui attend (waitIdle:)"
       w := self windowAt: (a at: 1).
-      w isNil ifFalse: [w applyRows: (a at: 4) width: (a at: 2) height: (a at: 3) cursor: (a at: 5)].
+      w isNil ifFalse: [
+        w applyRows: (a at: 4) width: (a at: 2) height: (a at: 3) cursor: (a at: 5).
+        a size >= 7 ifTrue: [w applyDecorations: (a at: 7)]].
       ^self noteAck: (a at: 6)].
     aMethod = 'ack' ifTrue: [^self noteAck: a first].
     aMethod = 'title' ifTrue: [
@@ -468,7 +484,7 @@ Desktop subclass: ChildDesktop [
 ]
 
 Object subclass: RemoteAppServer [
-  | channel desktop app ids nextId sentCells titles seq lastMessage asks nextAsk lastUi dirties |
+  | channel desktop app ids nextId sentCells titles seq lastMessage asks nextAsk lastUi dirties sentDecorations options |
   "dans l'enfant (appelé par l'hôte dans une évaluation) : le canal vers le parent"
   RemoteAppServer class >> serveParent [ ^self new connect ]
   connect [
@@ -491,7 +507,9 @@ Object subclass: RemoteAppServer [
   application [ ^app ]
   rpcRequest: aMethod arguments: args [ ^nil ]
   rpcNotification: aMethod arguments: args [
-    aMethod = 'start' ifTrue: [^self start: (args at: 1) width: (args at: 2) height: (args at: 3) document: (args size >= 4 ifTrue: [args at: 4] ifFalse: [nil])].
+    aMethod = 'start' ifTrue: [
+      options := args size >= 6 ifTrue: [args copyFrom: 5 to: 6] ifFalse: [{false. #right}].
+      ^self start: (args at: 1) width: (args at: 2) height: (args at: 3) document: (args size >= 4 ifTrue: [args at: 4] ifFalse: [nil])].
     desktop isNil ifTrue: [^nil].
     seq := seq + 1.
     [self event: aMethod window: (self windowAt: args first) arguments: (args copyFrom: 2 to: args size)]
@@ -502,6 +520,11 @@ Object subclass: RemoteAppServer [
     | c |
     desktop := ChildDesktop on: (Screen width: w height: h).
     desktop server: self.
+    "l'hôte a un écran natif : les fenêtres notent leurs décorations, envoyées avec les rangées"
+    (options notNil and: [options first == true]) ifTrue: [
+      desktop screen collectDecorations.
+      sentDecorations := Dictionary new.
+      (#(#left #right) includes: options last) ifTrue: [Theme current scrollSide: options last]].
     Desktop current: desktop.
     "la sortie de l'application va à sa VM (et de là à l'hôte), pas à une copie d'un flux de
      l'hôte restée dans l'environnement du processus copié"
@@ -646,8 +669,17 @@ Object subclass: RemoteAppServer [
       same ifTrue: [| i | i := 1. [same and: [i <= width]] whileTrue: [(cells at: d + i) = (old at: d + i) ifFalse: [same := false]. i := i + 1]].
       same ifFalse: [rows add: {y. cells copyFrom: d + 1 to: d + width}]].
     sentCells at: n put: cells copy.
-    channel notify: 'rows' arguments: {n. width. b height. rows asArray. {b cursorX. b cursorY. b isCursorShown}. seq}.
+    channel notify: 'rows' arguments: {n. width. b height. rows asArray. {b cursorX. b cursorY. b isCursorShown}. seq. self decorationsOf: b id: n}.
     ^true
+  ]
+  "décorations du tampon pour l'hôte, nil si elles n'ont pas changé depuis le dernier envoi"
+  decorationsOf: aScreen id: n [
+    | list |
+    (sentDecorations isNil or: [aScreen isDecorating not]) ifTrue: [^nil].
+    list := PixelLook encode: aScreen decorations.
+    (sentDecorations at: n ifAbsent: [nil]) = list ifTrue: [^nil].
+    sentDecorations at: n put: list.
+    ^list
   ]
 ]
 
@@ -709,4 +741,4 @@ FileDialog class extend [
 "requires: Application Array Delay Desktop Dictionary Domain DomainSpec Error IdentityDictionary MouseEvent
   Object OrderedCollection Rect RpcChannel RpcVmTransport Screen Semaphore View Window Action ActionSet
   BlockClosure Character FileDialog Keymap PromptBox String SystemClipboard TextView FileAccess FileAccessPort
-  Primitive Process RemotePort Key"
+  Primitive Process RemotePort Key PixelLook Theme"

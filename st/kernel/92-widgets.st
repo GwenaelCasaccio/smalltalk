@@ -1945,6 +1945,7 @@ View subclass: PopupMenu [
       c text: ' ', (self labelOf: (entries at: k + top)) x: 1 y: k width: c width - 2 attr: a].
     top > 0 ifTrue: [c text: '▴' x: c width - 2 y: 0 attr: t menu].
     top + n < entries size ifTrue: [c text: '▾' x: c width - 2 y: c height - 1 attr: t menu].
+    c isDecorating ifFalse: [^self].
     c decorate: #menu rect: c bounds data: {
       ((1 to: (n min: entries size - top)) collect: [:k | | e |
         e := entries at: k + top.

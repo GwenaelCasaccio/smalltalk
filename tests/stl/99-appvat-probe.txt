@@ -24,6 +24,8 @@ Navigateur de classes — ok
 Objets (base) — ok
 Plans — ok
     fs (6 '/' )
+Préférences — ok
+    fs (3 '/home/.st/ui-settings' )
 Recette (tests) — ok
     prim 148 ×1  SystemDictionary>>primAllClasses
 Shell — ok

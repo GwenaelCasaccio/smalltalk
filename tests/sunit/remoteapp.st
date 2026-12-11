@@ -408,3 +408,41 @@ TestCase subclass: RemoteAppTest [
      (self expect: (other mainWindow buffer text includesSubstring: 'dernier=98')) to beTrue] ensure: [other forceQuit]
   ]
 ]
+
+"IHM native, étape 9 : un hôte à l'écran natif reçoit les décorations des fenêtres de l'enfant"
+Application subclass: RemoteButtonApp [
+  RemoteButtonApp class >> appName [ ^'Boutons' ]
+  start [
+    | v |
+    super start.
+    v := Vertical new.
+    v add: (Button label: 'OK' do: [nil]) size: (Constraint fixed: 1).
+    v add: (Checkbox label: 'Case' value: true) size: (Constraint fixed: 1).
+    self open: v title: 'Boutons'
+  ]
+]
+
+TestCase subclass: RemoteDecorationsTest [
+  | desktop app |
+  RemoteDecorationsTest class >> defaultTimeoutMs [ ^60000 ]
+  setUp [
+    desktop := Desktop on: (Screen width: 80 height: 24).
+    desktop screen collectDecorations.
+    app := RemoteApplication launch: #RemoteButtonApp in: desktop.
+    [desktop windows size = 1] whileFalse: [(Delay forMilliseconds: 10) wait].
+    app waitIdle: 10000
+  ]
+  tearDown [ app forceQuit ]
+  testChildDecorationsReachTheHost [
+    | kinds b |
+    b := desktop windows first buffer.
+    (self expect: b isDecorating) to beTrue.
+    kinds := (b decorations collect: [:d | d first]) asArray.
+    (self expect: (#(#wtitle #wframe #button #check) allSatisfy: [:k | kinds includes: k])) to beTrue.
+    (self expect: ((b decorations detect: [:d | d first == #button]) at: 4) first) to equal: 'OK'.
+    (self expect: ((b decorations detect: [:d | d first == #wtitle]) at: 4) first) to equal: 'Boutons'.
+    "composées avec la fenêtre sur l'écran du bureau"
+    desktop invalidate. desktop drawDamaged.
+    (self expect: (desktop screen decorations anySatisfy: [:d | d first == #button])) to beTrue
+  ]
+]
