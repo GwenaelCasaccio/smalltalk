@@ -1,0 +1,607 @@
+# IHM native « Monolithe »
+
+Bureau en pixels, à côté du bureau en terminal. Thème et maquettes : [`design/ihm-native/`](../../design/ihm-native/README.md) ; plan : [`design/ihm-native/PLAN.md`](../../design/ihm-native/PLAN.md).
+
+## Plan (2026-12-10)
+
+Plan validé le 2026-12-10, avec ces choix :
+
+- rendu entièrement en Smalltalk, sans primitive d'accélération ;
+- polices et icônes vectorielles ;
+- fenêtre de l'hôte en GTK 4, par un assistant C `ffi/st-display` ;
+- TrueType d'abord, puis CFF ;
+- une seule arborescence de vues avec deux rendus.
+
+Étapes :
+
+0. mesures ;
+1. `Form` et canevas en pixels ;
+2. rastériseur ;
+3. polices ;
+4. icônes ;
+5. assistant d'affichage ;
+6. thème et rendus ;
+7. widgets ;
+8. bureau ;
+9. applications et VM séparées ;
+10. page web ;
+11. documentation.
+
+## Étape 0 : mesures
+
+Programme : `bench/realtime/pixels.st`, en temps réel, binaire `st --release`, x86_64. Les valeurs varient d'environ 20 % d'un lancement à l'autre.
+
+| Opération | Temps |
+|---|---|
+| copie d'une ligne de 1280 pixels (5 Ko, `primReplaceFrom:to:with:startingAt:`) | 3 à 7 µs |
+| remplissage d'un écran 1280 × 800 (800 lignes copiées) | 3,3 à 4,3 ms |
+| rectangle 80 × 24 (bouton) | 30 µs |
+| boucle Smalltalk par octet (`at:put:`), 100 × 100 pixels | 19 ms, soit 2 s pour un écran |
+| rastérisation d'un « o » (2 contours de 24 segments), flottants, 8 / 12 / 24 px | 6 / 17 / 45 ms |
+| même chose en virgule fixe (1/256 px, entiers) | 7 / 6 à 7 / 14 ms |
+| composition d'un glyphe en BGRA, calcul par canal, 8 × 8 | 1,8 à 3 ms |
+| composition par plages (copies d'encre et de fond, table pour les bords), 12 × 12 | 2 ms |
+| table de composition d'un couple de couleurs (256 × 4 octets) | 6 à 10 ms, une fois |
+| pose d'un glyphe 8 × 16 déjà composé (16 copies de ligne) | 30 à 40 µs |
+| écran de code plein, 50 × 100 glyphes en cache | 95 ms |
+| tube vers un processus fils (`cat`), 16 Mo | 9 à 12 ms, soit 2,3 à 3 ms par image de 4 Mo |
+
+Profil Lisp de la rastérisation (`st --profile`) : l'interpréteur domine (`run!`, envois arithmétiques, contextes), le code traduit par le JIT des méthodes ne fait que 14 % des instructions. Le seuil du JIT (`--st-jit 1`) ne change presque rien. Le code Smalltalk fait environ un million d'opérations élémentaires par seconde ; accélérer l'interpréteur sort du cadre de ce plan.
+
+Avec environ 600 appels de dessin en cellules dans 90 `drawOn:`, dont 16 applications qui dessinent elles-mêmes, une arborescence unique à deux rendus reste faisable, à condition d'une transition (ci-dessous).
+
+### Conclusions
+
+1. **Les copies sont bon marché, le calcul par pixel est hors de prix** (≈ 1 µs par opération). Le rendu ne calcule un pixel qu'en remplissant un cache. Dessiner, c'est copier des lignes.
+2. **Les caches doivent survivre au démarrage**, parce qu'un glyphe coûte 5 à 15 ms à rastériser et environ 2 ms par couple de couleurs à composer, donc une fenêtre de code à froid coûterait 1 à 2 s. Trois moyens :
+   - les couvertures (une par police, taille et échelle) et les compositions courantes (couleurs du thème) sont rangées dans l'**image** du noyau ;
+   - un processus de basse priorité **préchauffe** le reste ;
+   - une couleur rare se dessine directement depuis la **liste des plages** du glyphe, environ 60 copies, sans composition gardée.
+3. **Pas de redessin complet** : un écran de code plein coûte 95 ms même en cache.
+   - Chaque fenêtre garde son image.
+   - On ne redessine que les dommages : une ligne tapée, environ 2 ms.
+   - Le défilement décale l'image par des copies de lignes (environ 4 ms pour un écran), puis dessine les lignes nouvelles.
+4. **Le tube vers l'assistant suffit** : une image complète en 2 à 3 ms, des dommages ordinaires bien moins.
+5. **La rastérisation se fait en virgule fixe** (entiers), plus régulière que les flottants à partir de 12 px.
+6. **Transition pour les applications** : le canevas en pixels accepte d'abord le protocole des cellules (`text:x:y:attr:`, `fill:`, `box:`…) sur une grille à chasse fixe. Toute application tourne en natif tout de suite ; ses vues passent ensuite au vrai rendu une à une.
+
+Objectifs retenus pour la suite :
+
+- écho d'une frappe en moins de 16 ms ;
+- défilement d'une page en moins de 30 ms ;
+- ouverture d'une fenêtre de code en moins de 300 ms avec les caches de l'image ;
+- aucune attente au-delà d'une tranche pour le préchauffage, qui est préemptible.
+
+## Étape 1 : images et canevas en pixels
+
+`st/kernel/91-pixels.st` (catégorie Bureau-Pixels) :
+
+- **`Color`** : entier `16rRRGGBB`, toujours opaque (`r:g:b:`, `hex:`, `mix:with:alpha:`, `luminance:`, `bytes:`). La classe prépare les **lignes d'octets** d'une couleur ou d'un motif répété (`patternRow:`, 2048 pixels + le motif), qui servent à tous les remplissages.
+- **`Form`** : `width × height`, BGRx dans un `ByteArray`.
+  - Remplissages découpés aux bords : `fill:color:`, `fill:pattern:phaseX:phaseY:`, `dither:color:color:` (damier aligné sur l'image), `stripes:color:every:`.
+  - Copies entre images, et dans la même image dans les deux sens : `copy:rect:toX:y:`, `scroll:dx:dy:`. La copie par blocs de la VM se comporte comme `memmove`.
+  - `copyRect:`, `digest` (SHA-256), `asciiWith:` et `histogram` pour les tests ; dommages notés sur demande (`trackDamage`).
+- **`PixelCanvas`** : origine et découpe, protocole voisin de `Canvas` (`sub:`, `fill:color:`, `hline`/`vline`, `frame:`, `bevel:light:dark:`, `dither:`, `stripes:`, `dashX:…`, `draw:atX:y:`, `scroll:`).
+- **`DamageList`** : fusionne les rectangles qui se touchent ; au-delà d'une limite, garde l'enveloppe.
+- **`PixelCache`** : **les** caches du rendu (lignes, puis glyphes et icônes aux étapes suivantes) dans un seul objet, une table bornée par sorte. Un ajout remplace la table par une copie augmentée, sans section critique.
+
+Cliquet de l'inventaire : `#stateClassVariables` passe de 20 à 21 pour ce cache unique (`Color caches`, déclaré partagé : des données pures, calculées de leur clé). Les deux premières versions s'en passaient, mais coûtaient plus cher :
+
+- `Smalltalk withoutInterrupts:` faisait monter `#serviceMethods` ;
+- une variable de classe réaffectée faisait monter `#writtenClassVariables`.
+
+Tests : `tests/sunit/pixels.st`, 24 tests.
+
+- Couleurs, lignes en cache.
+- Découpe sur tous les bords, remplissage plus large qu'une ligne préparée.
+- Phase de la trame et des rayures, y compris sous un sous-canevas coupé.
+- Copies découpées des deux côtés ; défilements chevauchants dans les quatre sens.
+- Dommages : fusion, pont, limite.
+- Sous-canevas, relief, contour, pointillés, empreinte.
+
+Banc `bench/pixels` : 1,38 million d'instructions par tour (bouton, trame, image 16 × 16, défilement de 100 lignes ; ≈ 8 000 instructions par ligne copiée, surtout des envois).
+
+## Étape 2 : rastérisation des contours
+
+`st/kernel/91-raster.st` :
+
+- **`Path`** :
+  - sous-chemins de points flottants : `moveTo:`, `lineTo:`, `quadTo:…`, `curveTo:…`, `close` ;
+  - formes toutes faites : rectangle, ellipse (4 cubiques), trait épais en quadrilatère ;
+  - `scaleX:y:translateX:y:`, `snapped` (points arrondis au pixel, pour des icônes nettes), `bounds`.
+  - Les courbes sont aplaties à la construction (tolérance 0,2 px). Le nombre de pas est borné (64 pour une quadratique, 128 pour une cubique), et un contour de plus de 200 000 segments lève `RasterError` : des points forgés (police non fiable) ne font jamais boucler.
+- **`Rasterizer`** : accumulation d'aire signée en **virgule fixe** (1/256 px, unités de 1/65536), règle non nulle ou pair-impair, taille bornée (4 Mpx).
+  - Par rapport au prototype de l'étape 0 : la somme courante repart à zéro à chaque rangée, et le dernier morceau d'un segment coupé aux colonnes reçoit le reste de la division. Une erreur d'arrondi ne glisse donc plus d'une rangée à l'autre (le prototype laissait une traînée en bas de l'anneau).
+  - Ce qui sort à gauche de l'image compte dans la première colonne, ce qui sort à droite est ignoré.
+- **`Coverage`** : alphas 8 bits et leurs **plages** par rangée (alpha 0 omis).
+  - `drawOn:atX:y:ink:paper:` pose l'encre pleine par copies de ligne et les bords par la table de composition (256 pixels, en cache par couple encre/fond dans `Color caches`).
+  - Les pixels à 0 ne sont pas touchés, puisque le fond est déjà peint (pas de transparence).
+  - `formInk:paper:` donne une `Form` en cache pour les couleurs courantes.
+
+Tests : `tests/sunit/raster.st`, 15 tests.
+
+- Rectangle entier exact, demi-pixels à 64/128.
+- Indépendance du sens de parcours.
+- Aire d'un cercle à moins de 2 %, symétrie.
+- Trous en non nul et en pair-impair, recouvrement plafonné à 255.
+- Découpe des quatre côtés, y compris un bord en biais hors de l'image.
+- Formes dégénérées, limites (taille, segments d'une courbe démesurée).
+- Trait épais, transformations et calage, plages.
+- Composition (le fond déjà là reste sous les pixels vides), découpe à la pose, table en cache.
+
+Mesures : un anneau de 12 px en 4,3 ms, 24 px en 8,6 ms (temps réel) ; banc `bench/raster` : 8,8 millions d'instructions par anneau rastérisé et composé.
+
+## Étape 3 : polices vectorielles
+
+Polices embarquées, avec leurs licences, dans `st/fonts/` (≈ 990 Ko) :
+
+| Rôle | Police | Format | Licence |
+|---|---|---|---|
+| `#sans`, `#sansBold` | TeX Gyre Heros | CFF | GUST |
+| `#system` | IBM Plex Mono | TrueType | OFL |
+| `#code`, `#codeBold` | JetBrains Mono | TrueType | OFL |
+
+`build.rs` les met dans la bibliothèque (`src/resources.rs`). La VM les sert par l'op `Sys` **`RESOURCE` (90)** qu'elle traite elle-même : même réponse en natif, dans la page web et dans les harnais (`MemFs`). Côté Smalltalk : `Fs resource: 'fonts/x.ttf'`.
+
+`st/kernel/91-fonts.st` :
+
+- **`FontBytes`** : lectures big-endian bornées. Tout décalage hors du fichier lève `FontError`.
+- **`FontFace`** :
+  - répertoire des tables, `head`, `hhea`, `maxp`, `cmap` (formats 12 puis 4, recherche dichotomique, sans table construite), `hmtx`, `OS/2` (hauteur d'x et des capitales), `post` (chasse fixe), `kern` (format 0) ;
+  - `glyf` et `loca` : points implicites des quadratiques, glyphes composés (déplacement, échelle, matrice 2 × 2), profondeur ≤ 8, 64 composants au plus ;
+  - contours lus à la demande, gardés par glyphe.
+- **`CffOutlines`** et **`CffCharString`** : INDEX, DICT, sous-routines locales et globales (biais), charstrings Type 2 (tous les tracés, `hintmask`, les quatre `flex`). Profondeur d'appel ≤ 10, 20 000 opérations au plus par glyphe. Pas de polices CID (refusées par une `FontError`).
+- **`Font`** = une face à une taille en pixels.
+  - Calage léger : la hauteur d'x tombe sur un pixel (échelle verticale ajustée à part), la ligne de base sur une rangée. Avances entières pour une police à chasse fixe (grille des caractères).
+  - Glyphes rastérisés une fois, dans une case de la fonte par numéro de glyphe ; Latin-1 gardé, avances gardées.
+  - `widthOf:`, `fit:width:` (points de suspension), tabulations tous les 8 espaces, crénage `kern`.
+  - **Cache de ligne** : `draw:on:atX:y:ink:paper:` pose une `Form` par (fonte, texte, encre, fond), marges comprises (approche négative, débord des lissages). `drawGlyphs:` dessine glyphe par glyphe, pour un texte long ou un fond qui n'est pas uni.
+- **`Fonts`** : `named: #sans size: 13`, faces et fontes dans `Color caches`, `flushGlyphs`.
+- **`FontBuilder`** : petites polices TrueType (glyphes simples, composés, quadratiques, cmap 4), pour les tests et le fuzz.
+- `PixelCanvas>>wavyX:y:width:color:` : souligné ondulé des erreurs.
+
+`PixelCache` (étape 1) passe à deux tables par sorte : une petite table récente recopiée à chaque ajout, fusionnée par paquets de 64 dans la grande. Remplir n entrées coûte n²/128 copies au lieu de n²/2.
+
+Mesures, en temps réel :
+
+| Opération | Temps |
+|---|---|
+| ouvrir Plex Mono (TrueType) | 1,8 ms |
+| ouvrir Heros (CFF : les INDEX sont lus d'un coup) | 66 ms |
+| rastériser un glyphe à 13 px | ≈ 7 ms |
+| rastériser un glyphe à 32 px | 20 à 40 ms |
+| première pose d'une ligne de 47 caractères | 13,7 ms |
+| ligne en cache | **0,35 ms** |
+
+- Une ligne de 47 caractères coûtait 48 ms avec des clés-tableaux dans le cache, 13,7 ms avec les glyphes dans la fonte.
+- Poser un glyphe en cache coûte une copie par rangée (≈ 7 µs l'appel de primitive) ; d'où le cache de ligne.
+- La rastérisation à froid reste lente : les glyphes courants iront dans l'image (préchauffage), à l'étape 6.
+
+Banc `bench/fonts` : 86 millions d'instructions par tour (9 glyphes rastérisés et une ligne posée ; l'ouverture de la face compte pour un dixième).
+
+Fuzz : cible **`font`** (`tests/fuzz.rs`, `font_smoke` en CI, entrées de `FontBuilder`).
+
+- Premier constat : un glyphe démesuré (coordonnées 16 bits, petit `unitsPerEm`) se rastérisait jusqu'à 4 Mpx, soit plus de 400 millions d'instructions. Un glyphe de plus de 4 em de côté est maintenant refusé, et une `RasterError` devient une `FontError`. Non-régression : `testFontHugeGlyphIsRefused` dans `tests/sunit/fuzzregressions.st`.
+- Deuxième campagne de 3 minutes : aucun constat.
+- Reste à faire : une entrée de départ CFF. Le CFF est exercé pour l'instant par les tests de Heros abîmée.
+
+Tests : `tests/sunit/fonts.st`, 12 tests.
+
+- Faces embarquées ; avances connues (Heros « a » = 556, « W » = 944 ; Plex Mono 600) ; caractère absent → `.notdef`.
+- Métriques calées ; empreintes des lignes rastérisées des trois polices.
+- Largeurs (texte mixte, tabulations, `.notdef`) ; points de suspension.
+- Ligne en cache identique au dessin glyphe par glyphe ; souligné ondulé.
+- Police construite : simple, composée, quadratique.
+- Polices tronquées à chaque longueur, en-tête et répertoire forgés, composé récursif ; vraies polices tronquées et table CFF abîmée : jamais d'autre erreur que `FontError`.
+
+Cliquet de l'inventaire : `#serviceMethods` passe de 759 à 760 pour `Fonts class >> resource:`, qui nomme `Fs`.
+
+## Étape 4 : icônes vectorielles
+
+`st/kernel/91-icons.st` :
+
+- **`Icon`** : des couches peintes dans l'ordre. Chaque couche est un contour sur une grille de 16 unités et un rôle de couleur.
+  - Rôles : `#ink #paper #face #shade #light #mid #hi #yellow #red`, les jetons `--icon-*` des maquettes.
+  - Une couche **nette** a ses points arrondis au pixel après mise à l'échelle : rectangles et droites francs à toute taille (16, 24, 40 px sans pixel mélangé). Les courbes (disques, bulles, insecte) restent lissées.
+  - DSL : `rect:`, `frame:` (cadre percé), `circle:`, `ring:`, `line:` (trait épais), `polygon:`, `fill:svg:` et `fill:smoothSvg:`.
+- **`IconPath`** : sous-ensemble du `d` de SVG (`M L H V Q C Z`, absolus et relatifs, couples implicites après `M`, nombres collés). Lecture bornée : 4 096 caractères, 12 chiffres par nombre ; une erreur est une `IconError`.
+  - Les nombres sont lus à la main : `asNumber` ne lit pas `10.5` comme attendu.
+- **`IconPalette`** : `color` (Platine, Nuit), `mono` (GEM 1 bit : couvertures au seuil de 128, ni gris ni lissage) et `inverted` (icône choisie sur le bureau).
+- **`Icons`** : le premier jeu, repris des maquettes. Logo, application, Workspace, navigateur, Transcript, Shell, inspecteur, débogueur, base objet, conteneurs, disque, dossier, corbeille, alertes (attention, question, arrêt).
+  - `Icons form: #folder size: 32 palette: … background: …` : en cache par (icône, taille, palette, fond), 1 024 entrées.
+- `Coverage>>blendOn:atX:y:color:` : composition sur ce qui est déjà peint. Encre pleine par copies de ligne, bords mélangés avec la couleur de la couche d'en dessous (pas avec le fond). `thresholded` donne le rendu 1 bit.
+
+Mesures : ≈ 50 ms par icône rendue à froid en temps réel (96 rendus en 4,8 s). Banc `bench/icons` : 56 millions d'instructions par icône à 32 px. Comme pour les glyphes, le cache se remplit une fois ; l'image et le préchauffage viendront à l'étape 6.
+
+Tests : `tests/sunit/icons.st`, 9 tests.
+
+- Toutes les icônes à 16, 24 et 32 px.
+- Icônes en rectangles sans pixel mélangé, à 16, 24 et 40 px.
+- Variante 1 bit en noir et blanc seulement.
+- Caches par taille, palette et fond ; palettes, rôle et nom inconnus.
+- Couches composées sur la couche d'en dessous.
+- SVG : absolu, relatif, couples implicites, courbes ; erreurs et bornes.
+
+La galerie des icônes ira dans l'outil « Galerie des composants » quand il aura un rendu en pixels (étape 7) : en cellules, il ne peut pas les montrer.
+
+## Étape 5 : l'écran natif, un assistant d'affichage
+
+`ffi/st-display.c`, assistant en C de la même famille que `st-ffi` : tubes, trames Wire, décodeur partagé `wire.c` (déjà fuzzé par `fuzz-wire`). Construit par `make -C ffi st-display`, hors de cargo.
+
+- **GTK 4 par `dlopen`** (`libgtk-4.so.1`), sans en-têtes ni pkg-config : les fonctions utiles (GTK, GDK, GLib, Cairo) sont prises par `dlsym`. Il se construit donc partout ; seule l'exécution demande GTK.
+- **`--headless`** : l'image est gardée sans fenêtre. Les tests de l'assistant tournent sans écran.
+- L'assistant garde une image de l'écran (B G R x, ce qu'attend Cairo en `RGB24`). Une surface Cairo neuve l'enveloppe à chaque dessin : GTK garde un instantané de la surface peinte, et marquer modifiée une surface gardée déclenchait une assertion de Cairo.
+- Messages :
+  - `hello`, `open` (titre, taille), `title` ;
+  - `damage` (rectangle et pixels), `scroll` (le contenu d'un rectangle bouge sans en sortir, comme `Form>>scroll:dx:dy:`), `present` ;
+  - `sync` (aller-retour), `checksum` (FNV-1a de l'image, pour les tests) ;
+  - `clipboardSet`, `clipboardGet`, `echo` (renvoie un événement : tests), `close`.
+- Événements : `size` (pixels et facteur d'échelle), `key` (nom, point de code, modificateurs, appui), `mouse` (appui, relâchement, mouvement), `wheel`, `focus`, `close`, `clipboard`.
+- Bornes : côtés au plus 16 384, pixels exactement de la taille annoncée ; un message inconnu ou mal formé est ignoré.
+
+`st/kernel/91-display.st` :
+
+- **`DisplaySession`** : `open` (fenêtre) et `open: #('--headless')`. L'assistant est cherché dans `ST_DISPLAY`, à côté de `st`, puis dans `ffi/st-display` du dépôt.
+  - `show:rect:` envoie un rectangle d'une `Form` en bandes d'au plus 192 Ko ; `showAll:`, `scroll:dx:dy:`, `present`, `sync` (rend les µs).
+  - Les événements arrivent dans une file lue par un processus. `nextEvent` et `pollEvent` rendent les `Key` et `MouseEvent` existants (coordonnées en pixels) ou un tableau (`#size`, `#focus`, `#close`…).
+  - Touches de modificateur seules ignorées ; Maj retirée pour une touche imprimable, comme au terminal. Le glisser vient du bouton tenu ; la molette donne un événement par cran.
+- **`DisplaySimulator`** : le même protocole en mémoire, pour le harnais (déterministe, sans assistant).
+- **`NativeScreenDemo`** : une fenêtre qui montre texte, icônes et une ligne d'état, en attendant le bureau natif de l'étape 8. Lancée par `st --gui=native` ou `:gui native` au REPL ; `--gui` seul reste le bureau du terminal.
+- Aucune primitive nouvelle : `Job` et les tubes suffisent. Le plafond `#serviceMethods` passe de 760 à 761 (`DisplaySession class >> open:`, qui lit `Fs` et `Smalltalk` pour trouver l'assistant).
+
+Mesures, réelles, GTK 4.22 sur Wayland (XWayland), fenêtre de 1280 × 763 :
+
+| Opération | Temps |
+|---|---|
+| aller-retour `sync` | 2,6 ms |
+| un caractère (9 × 15) envoyé et affiché | 2,9 ms |
+| une ligne de texte (1280 × 18) | 3,1 ms |
+| défilement d'une ligne (`scroll` + une bande) | 2,0 ms |
+| écran entier envoyé et affiché | 22 ms |
+
+La latence d'une touche à l'écran est donc dominée par l'aller-retour, bien sous une image à 60 Hz. L'écran entier n'est envoyé qu'à l'ouverture et au redimensionnement.
+
+Tests :
+
+- `tests/sunit/display.st`, 9 tests contre le simulateur : taille, dommages et défilement au même checksum que la `Form`, découpage en bandes, traduction des touches, de la souris et des autres événements, presse-papiers sans écran.
+- `ffi/tests/display.st`, 5 tests contre le vrai assistant en `--headless` : mêmes checksums que la `Form` après dommages et défilements, grand dommage, événements renvoyés, messages mal formés ignorés.
+- `ffi/tests/display-gtk.st` (avec `FFI_GTK=1`) : une vraie fenêtre GTK, checksum, et les mesures au Transcript.
+- `ffi/test.sh` lance les deux ; le job CI `ffi` les passe sous `xvfb-run`.
+
+Le premier essai réel a trouvé deux défauts, que le simulateur ne pouvait pas voir :
+
+- le défilement de l'assistant laissait le contenu sortir du rectangle, contrairement à la `Form` ;
+- l'assertion de Cairo sur la surface gardée.
+
+Sur la machine de mesure, le compositeur cessait d'envoyer des images aux fenêtres après les premières : un programme GTK 4 minimal en Python ne redessine pas plus, probablement un écran verrouillé ou une fenêtre cachée. Le contenu de l'image est vérifié par checksum ; le rendu à l'écran reste à voir à l'œil.
+
+## Étape 6 : thème Monolithe, le bureau peint en pixels
+
+Le plan prévoyait que chaque widget délègue son dessin à un *look*. La transition retenue est plus simple et garde tout le code d'aujourd'hui : les vues dessinent toujours sur l'écran de cellules (`Screen`, `Canvas`), et c'est **l'écran de cellules qui est peint en pixels**. Le bureau entier et toutes ses applications s'ouvrent donc tout de suite dans la fenêtre native ; `tests/tui.rs` passe à l'identique (69 tests). Le dessin des widgets en pixels (onglets, reliefs, barres de défilement) vient à l'étape 7, par-dessus leurs rectangles de cellules.
+
+`st/kernel/91-theme.st` :
+
+- **`UiSettings`** : variante (`platine`, `nuit`, `gem`), fond du bureau (`gris`, `vert`, `ardoise`), côté du défilement, mode des menus, échelle (1 à 4, valeurs proposées), taille du code (8 à 48 px).
+  - Gardés dans `~/.st/ui-settings`, en texte « clé valeur ». Le plan disait `~/.st/ui.st`, mais ces réglages ne sont pas du Smalltalk et ne sont jamais évalués.
+  - Lus comme un texte non fiable : au plus 64 Ko et 256 lignes ; une ligne inconnue ou une valeur invalide est ignorée. Les modificateurs refusent une valeur invalide (`UiSettingsError`).
+- **`Platform>>readPreference:` / `writePreference:with:`** : les fichiers de préférences de `~/.st` (`/.st` dans la page web). `I18n` passe aussi par eux. Plafond `#serviceMethods` de 761 à 765 : ces deux méthodes, plus `UiSettings load` et `save`.
+- **`MonolitheTheme`** : les jetons de `theme.css` pour les trois variantes et les fonds du bureau.
+  - Métrique et tailles de police en pixels CSS, mises à l'échelle (`px:`, `metric:`, `font:`) : échelle des réglages × échelle de l'écran (annoncée par l'assistant).
+  - Couleurs des attributs de cellule (`cellColors:`) :
+    - palette ANSI lisible sur le papier de la variante ;
+    - fonds des barres et des sélections pris aux gris de NeXT et à l'inversion du GEM ;
+    - une encre trop proche de son papier (blanc vif pensé pour un terminal sombre) devient noire ou blanche ;
+    - en 1 bit, tout est noir ou blanc.
+- **`BoxGlyphs`** : filets (U+2500-U+257F : fins, gras, doubles, coins arrondis tracés droits) et pavés (U+2580-U+2595) dessinés dans la cellule. Ils se raccordent d'une cellule à l'autre quelle que soit la police.
+- **`CellPainter`** : peint un `Screen` dans une `Form`, les cellules changées seulement.
+  - La différence avec l'image précédente est faite par la primitive du rendu (`Screen>>render`). Ses déplacements `ESC[y;xH` donnent les plages changées (`spansIn:`, avec `indexOfSubstring:startingAt:`) : aucune primitive nouvelle.
+  - Une plage se reconnaît à ses cellules (copie d'un bloc du tableau). Une plage déjà vue est reposée de son cache en une copie par rangée de pixels. Le cache pèse au plus 4 images de l'écran (2 Mo au moins), puis repart de rien.
+  - Sinon la plage se fait suite par suite de même attribut : fond, texte par les glyphes de la police, ou cellule par cellule pour les filets, les caractères larges (deux cellules) et ce qui sort du latin.
+  - Curseur : barre de deux pixels à l'échelle ; la cellule qu'il quitte est repeinte.
+
+`st/kernel/93-desktop.st` et `93-desktopnative.st` :
+
+- **`TerminalDevice`** : les appels du bureau au terminal d'avant (taille, entrée, réveil, image), réunis dans un objet. `Desktop` passe par `self device`.
+- **`NativeCellDevice`** : la fenêtre native.
+  - Taille en cellules d'après la taille en pixels.
+  - Les touches passent telles quelles ; la souris est convertie en cellules, et un mouvement qui reste dans la même cellule est ignoré.
+  - Un changement de taille réveille le bureau (`Key signal`) ; la fermeture de la fenêtre finit l'entrée.
+  - Un processus au-dessus du compositeur lit les événements, pour que la saisie n'attende pas une application occupée.
+  - Les glyphes du code sont rastérisés d'avance, sous les calculs (priorité 3).
+- `Desktop openNative` : lancé par `st --gui=native` et `:gui native`. Le réveil du compositeur depuis une application (`wakeCompositor`) passe par la file du périphérique natif, sans autorité.
+
+Captures (assistant simulé, 110 × 34 cellules, code à 13 px) : `design/ihm-native/captures/etape6-platine.png`, `etape6-nuit.png`, `etape6-gem.png`.
+
+Mesures (temps réel, 100 × 32 cellules, code à 12 px, cellule de 7 × 17) :
+
+| Opération | Temps |
+|---|---|
+| premier dessin, glyphes à rastériser | ≈ 0,9 s |
+| écran entier redessiné, rangées connues | ≈ 17 ms |
+| écran entier, rangées nouvelles | ≈ 58 ms |
+| rendu et lecture des plages changées (écran entier) | 0,7 + 5,6 ms |
+| rien de changé | 0,1 ms |
+
+Avant le cache des plages, le redessin de l'écran entier coûtait 144 ms. Le parcours des suites cellule par cellule (≈ 4 µs par cellule) et la construction du texte de chaque suite dominaient. Banc `bench/cells` (un tour = écran entier plus une rangée changée) : 151 millions d'instructions au départ, 47 millions ensuite.
+
+Tests : `tests/sunit/theme.st`, 34 tests.
+
+- Réglages : défauts, aller-retour, lignes invalides ignorées, bornes, fichier.
+- Jetons des variantes, 1 bit, fonds, échelles.
+- Couleurs des attributs, y compris en 1 bit et en 256 couleurs.
+- Peintre :
+  - première image entière, cellules changées seulement ;
+  - texte au pixel près de la police ;
+  - filets raccordés, pavés, caractères larges ;
+  - curseur, couleurs du thème, changement de taille ;
+  - redessin depuis le cache identique, budget du cache.
+- Périphérique : taille, touches, souris en cellules, mouvements groupés, changement de taille, fermeture, réveil, image de l'assistant au même checksum.
+- Le bureau entier lancé dans la fenêtre simulée, puis fermé par Ctrl-Q.
+
+Restes :
+
+- en GEM 1 bit, le texte est encore lissé (gris) : les glyphes en 1 bit viendront avec les widgets natifs ;
+- le cache des glyphes n'est pas gardé d'un lancement à l'autre (0,9 s au premier dessin) ;
+- les réglages ne se changent pas encore depuis le bureau.
+
+## Étape 7 : composants dessinés en pixels (décorations)
+
+Les composants restent des vues en cellules. Chacun **note une décoration** sur son canevas : `Canvas>>decorate: genre rect: r data: d`.
+
+- Au terminal, l'écran ne garde aucune décoration : `Screen` a une case de plus, `decorations`, ajoutée en dernier car le runtime lit les autres à place fixe. Elle reste à nil, donc rien n'est noté et rien ne coûte. `tests/tui.rs` passe à l'identique.
+- L'écran du bureau natif et les tampons de ses fenêtres les collectent (`collectDecorations`).
+- Une décoration est `{genre. rectangle. clip. données}`, en cellules.
+  - Un remplissage (`fill:code:attr:`) ou une composition (`blit:x:y:clip:`, tampon de fenêtre) qui la touche l'efface comme ses cellules. Sinon elle serait dessinée par-dessus la fenêtre qui la recouvre.
+  - La composition emporte les décorations du tampon, décalées et coupées.
+  - La méthode à primitive devient `Screen>>primBlit:x:y:clip:` ; elle est déclarée dans `84-typesprims.st`.
+
+`CellPainter` repeint les cellules des décorations apparues, changées ou disparues. Il dessine ensuite, opaques, les décorations qui touchent ce qui a été repeint.
+
+`st/kernel/91-widgetlook.st`, **`PixelLook`** (look Monolithe) :
+
+- **bouton** : cadre noir et face grise en relief de NeXT. Le bouton par défaut (`#default`, `#primary`) a un second cadre ; le focus, un filet jaune dans la face ; un bouton inactif a un libellé éteint. Le libellé est centré en TeX Gyre Heros (voix de l'interface) ;
+- **case** du GEM : carré cerné, croix lissée quand elle est cochée, cadre jaune au focus ;
+- **interrupteur** : piste cernée (jaune en marche), curseur en relief à gauche ou à droite ;
+- **radio en losange** : losange cerné, losange plein quand il est choisi ;
+- **progression** : piste en creux, part faite en jaune bordée de noir ; sans total, un bloc qui avance.
+- En GEM 1 bit, les contours sont rastérisés au seuil : rien que du noir et du blanc.
+
+Widgets qui notent leur décoration (`92-wparts.st`) : `Button`, `Checkbox`, `Switch`, `RadioSet` (une par option), `ProgressBar`. La galerie des composants les montre dans le bureau natif : captures `design/ihm-native/captures/etape7-*.png`.
+
+Tests : `tests/sunit/widgetlook.st`, 12 tests.
+
+- Rien n'est noté au terminal.
+- Translation et clip par le canevas ; effacement par un remplissage qui touche, pas par un remplissage à côté ; remplacement au même endroit ; transfert par la composition.
+- Décorations et états notés par chaque widget.
+- Face et libellé du bouton ; chaque état visible (focus, inactif, par défaut, coché, choisi, marche, progression, bloc qui avance).
+- Noir et blanc seuls en 1 bit.
+- Retour aux cellules quand une décoration disparaît ; décoration redessinée après un repeint des cellules.
+- Une empreinte de toutes les décorations, dans tous les états et les trois variantes : à reprendre si le look change exprès.
+
+Le reste du plan de l'étape va avec le bureau natif (étape 8), car il touche les fenêtres :
+
+- barres de défilement (dessinées aujourd'hui en caractères par les listes et les textes) ;
+- onglets, menus déroulants, dialogues ;
+- sélection jaune pâle du texte ;
+- souris au pixel près.
+
+La bordure de la fenêtre active (ANSI 14, cyan au terminal) prend l'encre du thème (noir en Platine, blanc cassé en Nuit).
+
+## Étape 8 : le bureau natif
+
+Le bureau et ses fenêtres notent des **décorations**, comme les composants de l'étape 7. Le peintre les dessine en pixels ; au terminal, rien ne change (`tests/tui.rs` passe à l'identique). Fichier : `st/kernel/93-desktopmonolithe.st`.
+
+- **Fenêtres** (`Window>>decorateFrameOn:title:`) :
+  - titre : onglet jaune de BeOS (gris quand la fenêtre est inactive) et rayures de la fenêtre active ;
+  - cases du GEM : la fermeture, toujours à la place du `×` des cellules, et le plein écran (`isZoomX:y:`, seulement à l'écran natif) ;
+  - côtés cernés et barre de redimensionnement de NeXT, coupée près des coins ;
+  - une application qui ne répond pas garde son titre dans l'onglet.
+- **Barre des menus** du GEM (`#menubar`) : logo, application en gras, menus, fenêtres (l'active inversée), mode à droite.
+- **Menus** (`PopupMenu`) : panneau de NeXT, raccourci séparé à droite (« Zoom (F3) » devient « Zoom … F3 »), triangle des sous-menus, flèches de défilement.
+- **Menus verticaux** (réglage `menus vertical`) : la barre ne montre plus les menus. F9 ou un clic sur le nom de l'application ouvre un menu vertical, avec un sous-menu par menu de l'application. Avec `both`, on a les deux.
+- **Menus détachés** : à l'écran natif, chaque menu d'application finit par « » Détacher ». L'initiale « » » ne cache aucune entrée : une entrée de menu se choisit par sa première lettre. L'entrée ouvre une fenêtre `TornMenu`, qui relit les entrées à chaque dessin pour suivre l'état des actions.
+- **Dock** : la barre du bas, à l'écran natif. Il montre la tuile du lanceur, puis une tuile par fenêtre, avec une icône d'après le nom de l'application. Le message s'affiche à droite des tuiles. Un clic ramène la fenêtre ; un clic droit propose plein écran ou fermer.
+- **Icônes du bureau** (`DeskIcon`, mode flottant hors zoom) : Shell, Workspace, Classes, Objets, Conteneurs, Corbeille.
+  - Elles sont dessinées sur le fond du bureau, entre le fond et les fenêtres.
+  - Un clic ouvre l'application ; la corbeille dit qu'elle est vide.
+  - Glisser déplace l'icône. Sur la grille (réglage `icons grid`), elle se pose sur la case libre la plus proche ; en mode libre, là où on la lâche.
+  - Clic droit sur le bureau : « Aligner les icônes », « Préférences… ».
+- **Fond du bureau** : à l'écran natif, l'attribut du fond est le fond 8, que le thème peint en `deskA` (`Desktop>>deskAttr`).
+- **Barres de défilement** (`ScrollView`) : rainure tramée et ascenseur en relief avec sa prise.
+  - Le côté vient de `Theme current scrollSide` (réglage `scrollSide`), et le contenu laisse la colonne libre.
+  - Un clic ou un glisser sur la barre amène le contenu à cet endroit.
+  - Le point de la barre n'est plus pris par l'enfant décalé (`viewAtX:y:`).
+- **Préférences** (`PreferencesTool`, inscrite au lanceur) : une liste de choix par réglage.
+  - Chaque choix s'applique tout de suite (`Desktop>>applyUiSettings:`) : `NativeCellDevice>>useSettings:` refait le thème et le peintre, recalcule la grille pour la taille de la fenêtre et réveille le bureau.
+  - **Enregistrer** écrit `~/.st/ui-settings` ; **Défauts** revient aux défauts.
+  - Nouveau réglage `icons` (`grid` / `free`).
+
+Ce qui a changé dans le mécanisme :
+
+- **Recouvrement** : un remplissage ou une composition qui recouvre une partie d'une décoration la **coupe** (`Rect>>without:`, au plus quatre morceaux qui gardent le même rectangle de dessin) au lieu de l'effacer. Une fenêtre posée sur une autre laisse voir le reste de sa barre de titre.
+- **Peintre** : une décoration inchangée n'est redessinée que là où ses cellules ont été repeintes, morceau par morceau. Une décoration nouvelle ou changée l'est en entier.
+- **Curseur** : il est dessiné avant les décorations ; un menu ouvert sur une saisie le cache.
+
+Captures : `design/ihm-native/captures/etape8-{platine,nuit,gem,menu}.png`.
+
+Tests : `tests/sunit/monolithe.st`, 18 tests.
+
+- Rectangles moins un rectangle ; recouvrement partiel.
+- Bureau au terminal inchangé.
+- Barres, Dock et icônes ; cadre et case plein écran.
+- Grille et pose sur la case libre ; icônes libres et « Aligner » ; clic sur une icône.
+- Dock ; menus verticaux et « Détacher » ; menu détaché.
+- Préférences appliquées ; taille du code et grille.
+- Barre de défilement à droite, à gauche et au clic ; décoration d'un menu.
+- Empreinte des décorations du bureau dans les trois variantes.
+
+Les tests de l'étape 7 suivent la nouvelle règle : coupe au lieu d'effacement. `tests/stl/69-tools.txt` a une application de plus.
+
+Banc `cells` : inchangé (47 387 784 instructions par unité, contre 47 374 852).
+
+Laissé pour plus tard :
+
+- l'onglet déplaçable le long du titre et l'empilement des onglets (« Empiler ») ;
+- les fenêtres réduites dans le Dock, pastilles et badges ;
+- les ombres dures, qui tomberaient hors des cellules de la fenêtre ;
+- les dialogues attachés à leur fenêtre ;
+- la trame du bureau en GEM 1 bit (le cache des rangées de cellules ne connaît pas leur position) ;
+- la place des icônes gardée d'une session à l'autre.
+
+## Étape 9 : applications dans leur VM, coût des décorations
+
+**Fenêtres distantes** (`93-remoteapp.st`). La VM d'une application envoie déjà les rangées de cellules modifiées. Elle envoie maintenant aussi ses **décorations**, et l'hôte les peint comme celles d'une fenêtre locale. Le plan prévoyait autre chose : une `Form` dessinée dans l'enfant et des dommages en pixels. Ce chemin-ci n'a pas d'image à transporter et garde le thème et l'échelle de l'hôte.
+
+- `start` porte deux valeurs de plus : « décorer ? » (l'écran de l'hôte est natif) et le côté des barres de défilement. Un hôte au terminal ne reçoit rien de plus.
+- `rows` porte un septième argument : nil si les décorations n'ont pas changé depuis le dernier envoi, sinon la liste, avec les rectangles en tableaux pour le Wire (`PixelLook class>>encode:`).
+- L'hôte vérifie la liste (`PixelLook class>>decode:in:`, `isValid:data:`), puisqu'elle vient d'une autre VM :
+  - seulement les genres qu'une fenêtre note (pas la barre des menus, le Dock ni les icônes du bureau) ;
+  - des données de la forme attendue, avec des chaînes, des nombres et des listes bornés ;
+  - des rectangles dans le tampon, au plus 4096.
+
+  Une liste mal formée est ignorée en entier ; le peintre de l'hôte ne reçoit jamais une donnée qu'il ne sait pas dessiner.
+- La case plein écran d'une fenêtre distante marche à l'hôte (`isZoomX:y:` : tampon décoré).
+
+**Outils existants** : ce sont des vues en cellules et des composants qui notent leurs décorations, ils passent en natif sans changement. Le navigateur de classes est déjà en colonnes (catégories, classes, côtés, sélecteurs, source dessous) : rien à refaire.
+
+**Coût** : nouveau banc `bench/decorations.st`. Un tour repeint un bureau de 100 × 32 cellules et ses décorations (barre des menus, Dock, six icônes, cadre, six boutons, quatre cases, barre de défilement), puis un bouton qui change d'état, puis un caractère. Trois corrections :
+
+- **Une décoration inchangée** est redessinée une seule fois, sur l'englobant des parties repeintes, et non une fois par rangée : un côté de fenêtre de 24 rangées était dessiné 24 fois à chaque repeint complet.
+- **Images gardées** (`PixelLook>>imageOf:width:height:data:paper:`, cache `#decorations` de 128 images) : une décoration est dessinée une fois pour un thème, un genre, une taille, des données et un fond. La redessiner n'est plus qu'une copie. Les petites marques (croix, losange, cases du GEM) le sont aussi (cache `#looks`).
+- **Rien au terminal** : les vues ne calculent les données d'une décoration que si l'écran les note (`Canvas>>isDecorating`). Le banc `desktop` était à +6 % sans cela ; il est à +2 %, sous le seuil.
+
+Mesures en temps réel (100 × 32, Platine), après la première image (glyphes et icônes rastérisés) :
+
+| Cas | Avant | Après |
+|---|---|---|
+| Repeint complet avec les décorations | 110 à 160 ms | ≈ 60 ms (le coût des cellules seules) |
+| Un bouton qui change | 8 ms | 6 ms |
+| Un caractère | 5 à 14 ms | 5 à 14 ms |
+
+Banc `decorations` : 340 220 489 instructions par unité, ajouté à `bench/baseline.txt` ; la première image compte pour beaucoup.
+
+`gcpause` (+3,8 %) : une collecte complète recopie tout le tas vivant, qui grandit avec le noyau (étapes 7 à 9). Sa référence est mise à jour à la main (5 401 → 5 604), sans `--update` : celui-ci aurait aussi changé `compile` et `stcompile`, qui ne relèvent pas de ce travail.
+
+Corrections de l'étape 8 :
+
+- `tests/stl/69-browser-nav` échouait : la recherche `/x // 2` trouvait `px // 2` dans le look, et les implémenteurs de `x` comptaient `DeskIcon>>x`. Les expressions sont réécrites, et `DeskIcon` a `column` et `row`.
+- `93-menubar` et `99-appvat-probe` voient l'application Préférences, qui lit `~/.st/ui-settings`.
+- Le harnais ne montre que le premier programme en échec : il faut relancer tous les programmes après une correction, pas seulement celui-là.
+
+Tests :
+
+- `tests/sunit/remoteapp.st` : une vraie VM enfant, dont les boutons, la case et le cadre arrivent à l'hôte, sont composés avec la fenêtre et passent sur l'écran du bureau.
+- `tests/sunit/monolithe.st` : aller-retour encode/décode ; huit listes mal formées refusées.
+
+## Étape 10 : la page web
+
+**But** : le bureau natif dans la page, rendu par la même VM (WASM) et le même code Smalltalk, donc les mêmes pixels.
+
+**Transport** : `DisplaySession class >> open:` demande son transport à la plateforme (`Platform current displayTransport:`), au lieu de chercher l'assistant lui-même.
+
+- `NativePlatform` lance `ffi/st-display`, comme avant.
+- `WebPlatform` ouvre une socket vers l'adresse réservée `st-display:0`. `web/www/net.js` la reconnaît à la connexion et ne l'envoie pas au relais : les octets écrits vont à la page par le Worker (`{display: {id, data}}`), et ce que la page renvoie arrive comme des données de la socket (`web_net_event`).
+
+Pas de primitive ni d'op `Sys` nouvelle : la socket de la page (`WebNet`) sert telle quelle, avec ses trames `Framing`.
+
+**La page** : `web/www/display.js` refait en JavaScript ce que fait l'assistant.
+
+- Wire de base, trames, image gardée en B G R x avec la même empreinte FNV-1a, dommages, défilement.
+- `putImageData` du rectangle englobant à `#present`.
+- Événements : touches (noms de GTK d'après `KeyboardEvent.key`), souris en pixels de l'écran (`devicePixelRatio` arrondi), molette en crans, focus, taille.
+- Collage du navigateur : nouvel événement `{#paste. texte}`, que `NativeCellDevice` change en collage du terminal (`Key pasteStart` … `pasteEnd`, 1 Mo au plus).
+- `index.html` cache le terminal pendant que le canvas est ouvert, et le rend à la fermeture (Ctrl-Q).
+- `?gui=native` fait taper `:gui native` par le Worker après le démarrage. Les octets passent toujours de façon asynchrone : jamais un appel de la VM depuis un import de la VM.
+
+**Tas** : l'image de l'écran du peintre est un objet du tas : 1280 × 800 pixels font 4 Mo. Avec le tas de 16 Mo de la page, l'ouverture échouait (« cannot instantiate with this size »). La page prend donc 64 Mo pour `?gui=native` ; `?heap=N` choisit. Les conteneurs gardent 16 Mo.
+
+**Mesures** : sans le JIT des méthodes (coupé dans la page), la première image du bureau prend ≈ 10 s sous Node pour 1280 × 800 pixels, et ≈ 5 s dans Chromium sans tête pour 1100 × 700 : glyphes et icônes rastérisés, décorations. Ensuite, seul ce qui change est repeint.
+
+**Tests** :
+
+- `wasm/display-smoke.mjs` (CI, job `wasm`) : la VM de la page et `display.js` sur un canvas simulé.
+  - Taille annoncée (160 × 100 CSS à l'échelle 2 → 320 × 200 2).
+  - Dommages et défilement : l'empreinte de la page égale celle que la VM calcule sur la même `Form`.
+  - Touche, flèche, clic, molette traduits par `DisplaySession`, collage, fermeture.
+  - Le bureau natif entier, peint puis fermé par Ctrl-Q depuis le canvas.
+  - `DISPLAY_CAPTURE=f.ppm` écrit l'image.
+- `tests/sunit/theme.st` : collage de la page (`testPasteFromThePage`), transport des deux plateformes.
+- Vérifié aussi dans Chromium sans tête, par le protocole DevTools : bureau peint dans le canvas, Ctrl-Q rend le terminal (`design/ihm-native/captures/etape10-page.png`).
+
+Cliquet `#serviceMethods` 765 → 767 : les deux `displayTransport:`.
+
+## Étape 11 : documentation et règles
+
+- Guide `docs/ihm-native.md`. Il couvre :
+  - l'ouverture (binaire, page, code) et l'assistant ;
+  - les réglages de `ui-settings` et l'application Préférences ;
+  - le fonctionnement : cellules, décorations, pas de transparence, VM enfants, protocole de l'écran et son transport par plateforme ;
+  - comment écrire une décoration ou une icône ;
+  - les bancs et les tests.
+- `AGENTS.md` :
+  - une ligne du tableau « Où trouver quoi » et le guide dans la liste ;
+  - les règles des décorations : notées seulement sous `isDecorating`, genre déclaré et vérifié dans `PixelLook`, pas de transparence ni de primitive de rendu, empreintes plutôt que captures ;
+  - les polices et les décorations d'une VM enfant parmi les octets non fiables ;
+  - le piège du harnais, qui ne signale que le premier programme en échec ;
+  - la commande et le tas de l'écran de la page.
+- Bancs : ils ont été ajoutés au fil des étapes, rien de nouveau ici. La CI les compare à `bench/baseline.txt` :
+  - `pixels` (étape 1), `raster` (2), `fonts` (3), `icons` (4) ;
+  - `cells` (6) ;
+  - `decorations` (9).
+
+Bilan du plan (étapes 0 à 11) : le même bureau, les mêmes applications et les mêmes vues, en cellules au terminal et en pixels au thème Monolithe, dans une fenêtre GTK 4 ou dans la page. Le rendu est entièrement en Smalltalk ; aucune primitive de rendu n'a été ajoutée.
+
+Restes connus :
+- la barre de défilement dessinée à la main par le shell (blocs dépliés) ;
+- un changement de `scrollSide` pendant qu'une application tourne dans sa VM ;
+- la première image dans la page, lente sans le JIT des méthodes.
+
+## Après le plan : les trois restes
+
+### Barre de défilement des blocs du shell
+
+Un bloc déplié plus long que sa place défile seul, avec une barre dessinée à la main en caractères (`│` et un pouce inversé).
+
+- **En natif** : la barre est la décoration `#scroll` de `ScrollView` (`{position. taille}` en rangées), notée une seule fois, à la première rangée visible de la barre. Au terminal, le dessin est inchangé.
+- **Côté** : la barre suit le réglage `scrollSide` du thème. À gauche, elle prend la colonne 0, laissée libre par le corps du bloc, qui commence à la colonne 2.
+- **Souris** : un clic ou un glissé sur la barre fait défiler le corps jusqu'au point touché, comme `ScrollView`. Relâcher le bouton sur la barre ne déclenche pas de clic sur la ligne.
+- **Test** : `tests/stl/80-shell-blocks.st` vérifie la décoration (colonne, hauteur), le clic en bas (fin du corps), le relâchement et le clic en haut (début du corps).
+
+### Côté des barres de défilement d'une application dans sa VM
+
+L'enfant recevait `scrollSide` une seule fois, au démarrage (`start`). Si l'utilisateur changeait le réglage dans Préférences, l'application qui tournait dans sa VM gardait l'ancien côté.
+
+- `Desktop>>applyUiSettings:` prévient chaque application (`Application>>uiSettingsChanged:`). Le point d'accroche ne fait rien pour une application de l'hôte, qui dessine déjà avec le thème courant.
+- `RemoteApplication` envoie à l'enfant la notification `settings` : `{scrollSide}`, comptée comme les autres événements, avec le numéro 0 (sans fenêtre).
+- `RemoteAppServer>>applySettings:` change le thème de l'enfant, invalide et redispose ses fenêtres. Leurs rangées et décorations repartent vers l'hôte. Une valeur inconnue est ignorée.
+- **Test** : `tests/sunit/remoteapp.st`, `RemoteScrollSideTest`. Une vraie VM enfant (`RemoteScrollApp`, une liste de 40 lignes) : la barre passe à gauche puis revient à droite, et un côté inconnu ne change rien. Avec 80 lignes, la première image de l'enfant dépassait les 10 s (virtuelles) d'attente du test.
+
+### Première image du bureau natif dans la page
+
+**Mesure** : sous Node, on ouvre le bureau natif trois fois de suite dans la VM de la page. La première image prend 10,0 s, les suivantes 0,99 s et 0,85 s. Les caches du rendu (glyphes, icônes, décorations) font 90 % du coût, parce que la page n'a pas de JIT des méthodes.
+
+**Préchauffage dans l'image** :
+
+- Le dernier fichier du noyau, `99-zzwarmup.st`, appelle `Platform current warmUpImage` juste avant que l'image soit écrite.
+- `NativePlatform` ne fait rien : le binaire a son JIT, et son image sert aussi au terminal.
+- `WebPlatform` appelle `NativeCellDevice prewarmScales: #(1 2)` : un bureau natif rendu une fois sur l'écran simulé, à chaque échelle, sur une grille de 40 × 22 cellules. L'image de l'écran est dans le tas, et les décorations de taille fixe servent à toute taille de fenêtre.
+
+**Tas** :
+
+- Les caches ajoutent ≈ 3 Mo au noyau vivant, qui passe de ≈ 13 à ≈ 16 Mo. Il ne tient plus dans 16 Mo.
+- L'image de la page est écrite dans un tas de 32 Mo : une image ne se reprend pas dans un tas plus petit que celui où elle a été écrite ; sinon, le noyau est rechargé depuis ses sources, en ≈ 22 s.
+- La page prend 32 Mo par défaut, et 64 Mo pour `?gui=native`. Le Worker en prend au moins 32.
+- Les conteneurs prennent le tas de la page. C'était un défaut de l'étape 10 : avec `?gui=native`, un conteneur de 16 Mo ne pouvait pas reprendre l'instantané d'une VM de 64 Mo (« instantané d'une mémoire plus grande »).
+- Coût mémoire sous Node, pour un processus avec une VM : ≈ 440 Mo à 16 Mo de tas, ≈ 560 Mo à 32, ≈ 800 Mo à 64.
+
+**Résultat** :
+
+| | Avant | Après |
+|---|---|---|
+| Première image, Node, 1280 × 800 | 10,0 s | 0,9 s |
+| Chromium, du clic sur Démarrer au bureau peint (`?gui=native`) | ≈ 12 s | ≈ 2 s |
+| Démarrage de la page | 0,9 s | 0,7 s |
+| Image compressée | 5,6 Mo | 6,4 Mo |
+| Construction de l'image | 7 s | 23 s |
+
+Tests sous Node : `web-smoke`, `worker-smoke` et `display-smoke` passent avec le tas de la page (32 Mo, et 64 Mo pour l'écran). Le binaire `st` et les harnais ne changent pas : ils tournent sur `NativePlatform`.

@@ -73,18 +73,11 @@ Object subclass: I18n [
   ]
   I18n class >> preferencesPath [ ^Platform current uiPreferencesPath ]
   I18n class >> loadPreferences [
-    | path |
-    path := self preferencesPath.
-    (path isNil or: [(Fs exists: path) not]) ifTrue: [^self].
-    self locale: (Fs read: path) trimSeparators asSymbol
+    (Platform current readPreference: 'ui-language') ifNotNil: [:text | self locale: text trimSeparators asSymbol]
   ]
   I18n class >> savePreferences [
-    | path dir |
-    path := self preferencesPath.
-    path isNil ifTrue: [^TranslationError signal: 'UI preferences path unavailable'].
-    dir := Fs dirname: path.
-    (Fs exists: dir) ifFalse: [Fs mkdir: dir].
-    Fs write: path with: Current asString
+    (Platform current writePreference: 'ui-language' with: Current asString)
+      ifFalse: [^TranslationError signal: 'UI preferences path unavailable']
   ]
 ]
 
@@ -98,4 +91,4 @@ Eval [
 ]
 
 "unité du noyau : noms libres déclarés (82-units.st, vérifié par tests/sunit/kernelunits.st)"
-"requires: Array Dictionary DomainLocal Error Fs Object Platform Set String WriteStream"
+"requires: Array Dictionary DomainLocal Error Object Platform Set String WriteStream"

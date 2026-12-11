@@ -1,0 +1,80 @@
+"IHM native, étape 5 : session de l'écran natif, avec l'assistant simulé (st/kernel/91-display.st)"
+TestCase subclass: DisplayTest [
+  | session |
+  setUp [ session := DisplaySession simulated ]
+  tearDown [ session close ]
+  pattern: w height: h [
+    | f |
+    f := Form width: w height: h color: 16rE6E6E1.
+    f fill: (Rect x: 3 y: 2 width: 10 height: 5) color: 16rFFCB00.
+    f dither: (Rect x: 20 y: 10 width: 30 height: 20) color: 0 color: 16rFFFFFF.
+    ^f
+  ]
+
+  testOpenAnnouncesSize [
+    session openTitle: 'essai' width: 64 height: 40.
+    (self expect: session nextEvent) to equal: #(#size 64 40 1).
+    (self expect: session screenSize) to equal: #(64 40 1)
+  ]
+  "l'image de l'assistant suit les dommages envoyés : même empreinte que la Form"
+  testDamageKeepsRemoteImageInStep [
+    | f |
+    session openTitle: 'essai' width: 64 height: 40.
+    f := self pattern: 64 height: 40.
+    session showAll: f; present.
+    session sync.
+    (self expect: session remoteChecksum) to equal: (DisplaySimulator checksumOf: f).
+    f fill: (Rect x: 30 y: 30 width: 4 height: 4) color: 16rC8102E.
+    session show: f rect: (Rect x: 30 y: 30 width: 4 height: 4).
+    (self expect: session remoteChecksum) to equal: (DisplaySimulator checksumOf: f)
+  ]
+  "un grand rectangle part en bandes sous la limite d'une trame"
+  testLargeDamageIsSplitIntoBands [
+    <timeout: 60000>
+    | f |
+    session openTitle: 'grand' width: 400 height: 300.
+    f := self pattern: 400 height: 300.
+    session showAll: f.
+    (self expect: session remoteChecksum) to equal: (DisplaySimulator checksumOf: f).
+    (self expect: 400 * 300 * 4) to beGreaterThan: Framing limit
+  ]
+  testScrollIsDoneRemotely [
+    | f |
+    session openTitle: 'défile' width: 60 height: 40.
+    f := self pattern: 60 height: 40.
+    session showAll: f.
+    f scroll: (Rect x: 0 y: 0 width: 60 height: 40) dx: 0 dy: -7.
+    session scroll: (Rect x: 0 y: 0 width: 60 height: 40) dx: 0 dy: -7.
+    (self expect: session remoteChecksum) to equal: (DisplaySimulator checksumOf: f)
+  ]
+  testSyncMeasuresARoundTrip [ (self expect: session sync) to beAtLeast: 0 ]
+
+  "touches de l'assistant -> entiers du terminal"
+  testKeysAreTranslated [
+    | keys |
+    keys := OrderedCollection new.
+    #(#(#key 'a' 97 0 true) #(#key 'A' 65 1 true) #(#key 'a' 97 2 true) #(#key 'Return' 13 0 true)
+      #(#key 'Left' 0 1 true) #(#key 'F5' 0 0 true) #(#key 'Shift_L' 0 0 true) #(#key 'a' 97 0 false)
+      #(#key 'eacute' 233 0 true) #(#key 'Tab' 9 4 true)) do: [:e | session echo: e].
+    session sync.
+    [session hasEvents] whileTrue: [keys add: session nextEvent].
+    (self expect: (keys collect: [:k | Key describe: k]) asArray) to equal: #('a' 'A' 'ctrl+a' 'enter' 'shift+left' 'F5' 'é' 'alt+tab')
+  ]
+  "souris en pixels : appui, glisser avec le bouton tenu, relâche, survol, molette"
+  testMouseIsTranslated [
+    | evs |
+    #(#(#mouse #down 300 200 1 0) #(#mouse #move 310 205 0 0) #(#mouse #up 311 206 1 0) #(#mouse #move 5 6 0 2)
+      #(#mouse #down 7 8 3 1) #(#wheel 0 200 40 50 0) #(#wheel 0 -100 40 50 0)) do: [:e | session echo: e].
+    session sync.
+    evs := OrderedCollection new.
+    [session hasEvents] whileTrue: [evs add: (MouseEvent from: session nextEvent) describe].
+    (self expect: evs asArray) to equal: #('mouse-left-press@300,200' 'mouse-left-drag@310,205' 'mouse-left-release@311,206' 'mouse-none-drag@5,6' 'mouse-right-press@7,8' 'mouse-wheeldown@40,50' 'mouse-wheeldown@40,50' 'mouse-wheelup@40,50')
+  ]
+  testOtherEventsPassThrough [
+    session echo: #(#focus true); echo: #(#close).
+    session sync.
+    (self expect: session nextEvent) to equal: #(#focus true).
+    (self expect: session nextEvent) to equal: #(#close)
+  ]
+  testClipboardWithoutScreenIsNil [ (self expect: session clipboardText) to beNil ]
+]

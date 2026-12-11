@@ -9,6 +9,8 @@
   header { padding: 6px 12px; display: flex; gap: 16px; align-items: center; }
   #term { position: absolute; top: 36px; left: 0; right: 0; bottom: 0; padding: 4px; }
   #status { color: #9cf; }
+  /* écran natif (IHM native) : un canvas à la place du terminal, le temps que la VM l'ouvre */
+  #screen { position: absolute; top: 36px; left: 0; right: 0; bottom: 0; width: 100%; height: calc(100% - 36px); display: none; outline: none; }
 </style>
 </head>
 <body>
@@ -20,6 +22,7 @@
   <span id="status"></span>
 </header>
 <div id="term"></div>
+<canvas id="screen" tabindex="0"></canvas>
 <script type="module">
 import "https://cdn.jsdelivr.net/npm/@xterm/xterm@5.5.0/lib/xterm.min.js";
 import "https://cdn.jsdelivr.net/npm/@xterm/addon-fit@0.10.0/lib/addon-fit.min.js";
@@ -32,9 +35,25 @@ term.open(document.getElementById("term"));
 fit.fit();
 const status = document.getElementById("status");
 const worker = new Worker("worker.js", { type: "module" });
+// écran natif (:gui native, ?gui=native) : display.js dessine dans le canvas ce que la VM envoie
+// sur la socket réservée « st-display:0 »
+const { CanvasDisplay } = await import("./display.js");
+const screenEl = document.getElementById("screen");
+let screenId = null;
+const display = new CanvasDisplay(screenEl,
+  (bytes) => worker.postMessage({ displayIn: { id: screenId, data: bytes } }, [bytes.buffer]),
+  () => { document.getElementById("term").style.visibility = "hidden"; screenEl.style.display = "block"; },
+  () => { screenEl.style.display = "none"; document.getElementById("term").style.visibility = ""; term.focus(); });
 worker.onmessage = (e) => {
   if (e.data.output) term.write(e.data.output);
   if (e.data.status !== undefined) status.textContent = e.data.status;
+  const d = e.data.display;
+  if (d) {
+    if (d.open) screenId = d.id;
+    if (d.id !== screenId) return;
+    if (d.data) display.receive(d.data);
+    if (d.close) { display.close(); screenId = null; }
+  }
 };
 term.onData((d) => worker.postMessage({ input: d }));
 const termEl = document.getElementById("term");
@@ -78,7 +97,12 @@ document.getElementById("start").onclick = (ev) => {
   const params = new URLSearchParams(location.search);
   const relay = params.get("relay")
     ?? (builtRelay !== undefined ? builtRelay : `${location.protocol === "https:" ? "wss" : "ws"}://${location.host}/relay`);
-  worker.postMessage({ boot: { cols: term.cols, rows: term.rows, mode, relay } });
+  // tas de la VM (Mo) : ?heap=, 64 pour l'écran natif (son image est dans le tas), sinon 32 (le
+  // Worker en prend 32 au moins : le noyau vivant en occupe ≈ 16)
+  const heapMb = Number(params.get("heap")) || (params.get("gui") === "native" ? 64 : 32);
+  // ?gui=native : le bureau dans l'écran natif dès le démarrage (le Worker tape :gui native au REPL)
+  const native = params.get("gui") === "native" && mode === 1;
+  worker.postMessage({ boot: { cols: term.cols, rows: term.rows, mode, relay, heapMb, native } });
   term.focus();
 };
 </script>

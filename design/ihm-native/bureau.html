@@ -1,0 +1,228 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<title>Monolithe — bureau</title>
+<link rel="stylesheet" href="theme.css">
+<script src="ui.js"></script>
+<style>
+  .screen { width: 1280px; height: 800px; position: relative; overflow: hidden; border: 1px solid #000; margin: 0 auto; }
+  .screen .work { position: absolute; inset: var(--menubar-h) var(--tile) 0 0; }
+  .page { max-width: 1340px; }
+  .desk-icons { position: absolute; inset: 0; pointer-events: none; }
+  /* menus verticaux : le menu principal prend le coin haut gauche, les icônes descendent */
+  [data-menus="next"] .desk-icons { transform: translateY(250px); }
+</style>
+</head>
+<body>
+<div class="page">
+  <h1>Bureau</h1>
+  <p class="lead">Un écran de 1280 × 800 à l'échelle 1 : le Workspace a le clavier (onglet jaune), le menu « Évaluer » est
+  ouvert, le navigateur de classes et le Transcript sont derrière. Le Dock de NeXT occupe le bord droit, la barre de
+  menus du GEM le haut, les icônes du GEM le bord gauche.</p>
+
+  <main class="zoomable">
+  <div class="screen dither">
+    <!-- barre de menus -->
+    <div class="menubar">
+      <span class="logo" data-icon="logo" data-size="16"></span>
+      <span class="m app">Workspace</span>
+      <span class="m">Fichier</span>
+      <span class="m">Édition</span>
+      <span class="m open" id="open-menu">Évaluer</span>
+      <span class="m">Fenêtre</span>
+      <span class="m">Aide</span>
+      <span class="spacer"></span>
+      <span class="status">vat hôte · 4 processus</span>
+      <span class="status">Mém <span class="gauge"><i style="width:42%"></i></span> 27/64 Mo</span>
+      <span class="status">jeu. 10 déc. 14:07</span>
+    </div>
+    <!-- mode « verticaux (NeXT) » : menu principal en haut à gauche, sous-menu attaché, menu détaché -->
+    <div class="vmenu only-next" style="left:4px;top:24px">
+      <div class="vt">Workspace</div>
+      <div class="vi sub">Infos</div>
+      <div class="vi sub">Fichier</div>
+      <div class="vi sub">Édition</div>
+      <div class="vi sub sel">Évaluer</div>
+      <div class="vi sub">Fenêtre</div>
+      <div class="vi sub">Aide</div>
+      <div class="vi">Cacher <span class="k">h</span></div>
+      <div class="vi">Quitter <span class="k">q</span></div>
+    </div>
+    <div class="vmenu only-next" style="left:157px;top:108px">
+      <div class="vt">Évaluer</div>
+      <div class="vi">Faire <span class="k">d</span></div>
+      <div class="vi sel">Afficher <span class="k">p</span></div>
+      <div class="vi">Inspecter <span class="k">i</span></div>
+      <div class="vi">Déboguer <span class="k">D</span></div>
+      <div class="vi">Types sous le curseur <span class="k">t</span></div>
+      <div class="vi sub">Historique</div>
+    </div>
+    <div class="vmenu only-next" style="left:860px;top:676px">
+      <div class="vt"><span class="box"></span>Fenêtre</div>
+      <div class="vi">Paver</div>
+      <div class="vi">Empiler les onglets</div>
+      <div class="vi">Plein écran <span class="k">=</span></div>
+      <div class="vi">Réduire en tuile <span class="k">m</span></div>
+    </div>
+
+    <div class="dropdown only-bar" id="dropdown" style="top:20px">
+      <div class="it"><span>Faire</span><span class="kbd">^D</span></div>
+      <div class="it sel"><span>Afficher</span><span class="kbd">^P</span></div>
+      <div class="it"><span>Inspecter</span><span class="kbd">^I</span></div>
+      <div class="it"><span>Déboguer</span><span class="kbd">⇧^D</span></div>
+      <div class="sep"></div>
+      <div class="it"><span>Types sous le curseur</span><span class="kbd">◆T</span></div>
+      <div class="it check"><span>Compilateur Smalltalk</span><span class="kbd"></span></div>
+      <div class="sep"></div>
+      <div class="it sub"><span>Historique</span><span class="kbd"></span></div>
+      <div class="it off"><span>Rejouer la session</span><span class="kbd"></span></div>
+    </div>
+
+    <div class="work">
+      <!-- icônes du bureau -->
+      <div class="desk-icons">
+      <div class="dicon" style="left:12px;top:16px"><span data-icon="disk" data-size="32"></span><span class="lbl">Disque A</span></div>
+      <div class="dicon sel" style="left:12px;top:86px"><span data-icon="objects" data-size="32"></span><span class="lbl">Base objet</span></div>
+      <div class="dicon" style="left:12px;top:156px"><span data-icon="folder" data-size="32"></span><span class="lbl">Projets</span></div>
+      <div class="dicon" style="left:12px;top:226px"><span data-icon="worlds" data-size="32"></span><span class="lbl">Conteneurs</span></div>
+      </div>
+      <div class="dicon" style="left:12px;top:694px"><span data-icon="trash" data-size="32"></span><span class="lbl">Corbeille</span></div>
+
+      <!-- navigateur de classes (inactif) -->
+      <div class="win inactive" style="left:100px;top:22px;width:720px;height:470px">
+        <div class="tab"><span class="box close"></span><span class="stripes"></span><span class="title">Navigateur de classes</span><span class="stripes"></span><span class="box mini"></span><span class="box zoom"></span></div>
+        <div class="frame">
+          <div class="info"><span>Kernel-Collections ▸ OrderedCollection ▸ adding</span><span class="right">12 méthodes</span></div>
+          <div class="columns" style="height:178px">
+            <div class="col"><div class="list blur">
+              <div class="row branch">Kernel-Objects</div>
+              <div class="row branch sel">Kernel-Collections</div>
+              <div class="row branch">Kernel-Numbers</div>
+              <div class="row branch">Kernel-Processes</div>
+              <div class="row branch">Desktop-Widgets</div>
+              <div class="row branch">Desktop-Apps</div>
+              <div class="row branch">Vats</div>
+              <div class="row branch">ObjectDB</div>
+              <div class="row branch">Domaines</div>
+              <div class="row branch">Grammaires</div>
+            </div><div class="vscroll"><div class="track"><div class="thumb" style="top:0;height:70px"></div></div><div class="arrow up"></div><div class="arrow down"></div></div></div>
+            <div class="col"><div class="list blur">
+              <div class="row branch">Array</div>
+              <div class="row branch">Bag</div>
+              <div class="row branch">ByteArray</div>
+              <div class="row branch">Dictionary</div>
+              <div class="row branch">IdentitySet</div>
+              <div class="row branch">Interval</div>
+              <div class="row branch sel">OrderedCollection</div>
+              <div class="row branch">Set</div>
+              <div class="row branch">SortedCollection</div>
+              <div class="row branch">String</div>
+            </div><div class="vscroll"><div class="track"><div class="thumb" style="top:30px;height:60px"></div></div><div class="arrow up"></div><div class="arrow down"></div></div></div>
+            <div class="col"><div class="list blur">
+              <div class="row dim">-- tous --</div>
+              <div class="row branch">accessing</div>
+              <div class="row branch sel">adding</div>
+              <div class="row branch">copying</div>
+              <div class="row branch">enumerating</div>
+              <div class="row branch">removing</div>
+              <div class="row branch">private</div>
+            </div></div>
+            <div class="col"><div class="list blur">
+              <div class="row">add:</div>
+              <div class="row sel">addAll:</div>
+              <div class="row">addAllFirst:</div>
+              <div class="row">addFirst:</div>
+              <div class="row">addLast:</div>
+              <div class="row">add:beforeIndex:</div>
+            </div></div>
+          </div>
+          <div class="tabs"><span class="t on">Instance</span><span class="t">Classe</span><span class="t">Commentaire</span><span class="t">Historique</span></div>
+          <div class="content">
+            <div class="pane"><div class="code"><span class="kw">addAll:</span> aCollection
+	<span class="com">"Ajoute chaque élément de aCollection à la fin ; rend aCollection"</span>
+	&lt;<span class="kw">category:</span> <span class="sym">#adding</span>&gt;
+	aCollection <span class="kw">do:</span> [:each | <span class="ps">self</span> <span class="kw">addLast:</span> each].
+	<span class="sp">^</span>aCollection</div></div>
+            <div class="vscroll"><div class="track"><div class="thumb" style="top:0;height:100%"></div></div><div class="arrow up"></div><div class="arrow down"></div></div>
+          </div>
+          <div class="resize"><i></i><i></i><i></i></div>
+        </div>
+      </div>
+
+      <!-- Transcript (inactif, onglet décalé) -->
+      <div class="win inactive" style="left:100px;top:520px;width:600px;height:240px">
+        <div class="tab" style="margin-left:24px"><span class="box close"></span><span class="stripes"></span><span class="title">Transcript</span><span class="stripes"></span><span class="box zoom"></span></div>
+        <div class="frame">
+          <div class="content">
+            <div class="pane"><div class="code"><span class="res">14:02:11</span> Noyau chargé (231 fichiers, 0,1 s)
+<span class="res">14:02:11</span> Bureau prêt — 1280×800, échelle 1
+<span class="res">14:03:40</span> Vat #2 « éditeur » démarré (vat léger)
+<span class="res">14:05:02</span> ObjectDB ouverte : plans.odb (1 842 objets)
+<span class="res">14:06:57</span> <span style="color:var(--danger)">Avertissement</span> : addAll: redéfinie dans OrderedCollection
+<span class="res">14:07:03</span> GC : mineure 0,8 ms, ancien tas 27 Mo</div></div>
+            <div class="vscroll"><div class="track"><div class="thumb" style="top:90px;height:60px"></div></div><div class="arrow up"></div><div class="arrow down"></div></div>
+          </div>
+          <div class="resize"><i></i><i></i><i></i></div>
+        </div>
+      </div>
+
+      <!-- Workspace (actif) -->
+      <div class="win" style="left:560px;top:250px;width:600px;height:400px">
+        <div class="tab"><span class="box close"></span><span class="stripes"></span><span class="title">Workspace</span><span class="stripes"></span><span class="box mini"></span><span class="box zoom"></span></div>
+        <div class="frame">
+          <div class="info"><span>ligne 4, col 31</span><span>compilateur Smalltalk</span><span class="right">non enregistré</span></div>
+          <div class="content">
+            <div class="pane"><div class="code"><span class="com">"Quelques essais"</span>
+| items total |
+items <span class="sp">:=</span> <span class="cls">OrderedCollection</span> <span class="kw">new</span>.
+items <span class="kw">addAll:</span> (<span class="num">1</span> <span class="kw">to:</span> <span class="num">10</span>); <span class="kw">yourself</span>.
+<span class="hl">total <span class="sp">:=</span> items <span class="kw">inject:</span> <span class="num">0</span> <span class="kw">into:</span> [:a :b | a + b]</span><span class="caret"></span>
+<span class="res">→ 55</span>
+
+(items <span class="kw">select:</span> [:x | x <span class="kw">even</span>]) <span class="kw">collect:</span> [:x | x <span class="kw">squared</span>]
+<span class="res">→ an OrderedCollection(4 16 36 64 100)</span>
+
+<span class="sym">#(#vat #lightVat #container)</span> <span class="kw">collect:</span> [:k | <span class="cls">DomainSpec</span> <span class="kw">preset:</span> k]
+items <span class="err">fooo</span></div></div>
+            <div class="vscroll"><div class="track"><div class="thumb" style="top:0;height:220px"></div></div><div class="arrow up"></div><div class="arrow down"></div></div>
+          </div>
+          <div class="resize"><i></i><i></i><i></i></div>
+        </div>
+      </div>
+      <span class="tip" style="left:646px;top:362px"><b>total : Integer</b> — inféré : <code>inject:into:</code> sur des Integer</span>
+    </div>
+
+    <!-- Dock -->
+    <div class="dock">
+      <div class="tile logo"><span data-icon="logo" data-size="48"></span></div>
+      <div class="tile front"><span data-icon="workspace"></span><span class="run"></span></div>
+      <div class="tile"><span data-icon="browser"></span><span class="run"></span></div>
+      <div class="tile"><span data-icon="transcript"></span><span class="run"></span></div>
+      <div class="tile idle"><span data-icon="shell"></span></div>
+      <div class="tile idle"><span data-icon="inspector"></span></div>
+      <div class="tile"><span data-icon="debugger"></span><span class="run"></span><span class="badge">1</span></div>
+      <div class="tile idle"><span data-icon="objects"></span></div>
+      <div class="tile idle"><span data-icon="worlds"></span></div>
+      <div class="tile mini" style="margin-top:auto"><span class="mtitle">notes.txt</span><span data-icon="workspace" data-size="32" style="margin-top:10px"></span></div>
+    </div>
+  </div>
+  </main>
+
+  <h2>Ce qu'on voit</h2>
+  <ul class="note" style="font-size:13px;color:#bbb">
+    <li>Une seule tache jaune à l'écran : l'onglet du Workspace (et la sélection de texte pâle dans le même Workspace).</li>
+    <li>Le navigateur est inactif : sélections grises, pas de rayures, onglet gris.</li>
+    <li>Dock : pastille = l'application tourne (jaune pour celle de premier plan), « … » = lançable ; badge rouge = une erreur attend dans le débogueur ; en bas, une fenêtre réduite.</li>
+    <li>Le coin droit de la barre de menus reprend la Deskbar de BeOS : domaine courant, jauge de mémoire (alerte de mémoire basse), date.</li>
+  </ul>
+</div>
+<script>
+  // place le menu ouvert sous son titre
+  document.addEventListener("DOMContentLoaded", () => {
+    const m = document.getElementById("open-menu");
+    document.getElementById("dropdown").style.left = m.offsetLeft + "px";
+  });
+</script>
+</body>
+</html>

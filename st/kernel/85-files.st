@@ -135,6 +135,8 @@ Object subclass: Fs [
     ^acc run: op a: a b: b dir: d env: e
   ]
   Fs class >> primFetch [ <primitive: #fsFetch> ^'' ]
+  "ressource embarquée dans la VM (op RESOURCE, 90 : polices de st/fonts/) : ses octets, ou nil"
+  Fs class >> resource: aName [ ^(self sys: 90 a: aName b: '') < 0 ifTrue: [nil] ifFalse: [self primFetch] ]
 
   "chemin avec ~ remplacé par $HOME"
   Fs class >> expand: p [

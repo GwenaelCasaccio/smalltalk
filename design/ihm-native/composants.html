@@ -1,0 +1,218 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<title>Monolithe — composants</title>
+<link rel="stylesheet" href="theme.css">
+<script src="ui.js"></script>
+<style>
+  .row2 { grid-template-columns: 1fr 1fr; }
+  .stack { display: flex; flex-direction: column; gap: 10px; }
+  .lbl { font: 11px var(--font-ui); color: var(--text-dim); width: 92px; display: inline-block; }
+  .win.static { position: relative; }
+</style>
+</head>
+<body>
+<div class="page">
+  <h1>Composants</h1>
+  <p class="lead">Chaque composant dans ses états. Pas d'état « survol » : comme sur les trois systèmes d'origine, seul l'appui
+  change le dessin (le survol ne fait qu'ouvrir une bulle après un délai). Le focus clavier est toujours jaune.</p>
+
+  <main class="zoomable">
+
+  <h2>Boutons</h2>
+  <div class="stage">
+    <div class="specimen">
+      <div><span class="btn">Annuler</span><div class="cap">normal</div></div>
+      <div><span class="btn pressed">Annuler</span><div class="cap">pressé (creux, inversé)</div></div>
+      <div><span class="btn focus">Appliquer</span><div class="cap">focus clavier</div></div>
+      <div><span class="btn default">Accepter</span><div class="cap">par défaut (cadre GEM + ↵ NeXT)</div></div>
+      <div><span class="btn off">Déboguer</span><div class="cap">désactivé</div></div>
+      <div><span class="btn danger">Supprimer…</span><div class="cap">destructif</div></div>
+      <div><span class="btn icon-only" data-icon="inspector" data-size="16"></span><div class="cap">icône seule</div></div>
+    </div>
+  </div>
+
+  <h2>Cases, boutons radio</h2>
+  <div class="grid row2">
+    <div class="stage stack">
+      <span class="check on"><i></i><span>Afficher les méthodes héritées</span></span>
+      <span class="check"><i></i><span>Côté classe</span></span>
+      <span class="check mixed"><i></i><span>Catégories (certaines)</span></span>
+      <span class="check on focus"><i></i><span>Avec focus</span></span>
+      <span class="check off"><i></i><span>Désactivée</span></span>
+      <div class="cap">Croix du GEM plutôt que coche : lisible en 1 bit, dessinée en deux diagonales.</div>
+    </div>
+    <div class="stage stack">
+      <span class="radio on"><i></i><span>Compilateur Smalltalk</span></span>
+      <span class="radio"><i></i><span>Compilateur du runtime (Lisp)</span></span>
+      <span class="radio focus"><i></i><span>Avec focus</span></span>
+      <span class="radio off"><i></i><span>Désactivé</span></span>
+      <div class="cap">Losange en relief (NeXT) : se distingue de la case au premier coup d'œil.</div>
+    </div>
+  </div>
+
+  <h2>Champs de texte</h2>
+  <div class="stage stack">
+    <div><span class="lbl">normal</span><span class="field">OrderedCollection</span></div>
+    <div><span class="lbl">focus</span><span class="field focus">Ordered<span class="caret"></span></span></div>
+    <div><span class="lbl">sélection</span><span class="field focus"><span class="sel">Collection</span><span class="caret"></span></span></div>
+    <div><span class="lbl">vide</span><span class="field"><span class="ph">Filtrer les classes…</span></span></div>
+    <div><span class="lbl">erreur</span><span class="field error">Ordred</span> <span style="color:var(--danger);font-size:11px">&nbsp;classe inconnue</span></div>
+    <div><span class="lbl">désactivé</span><span class="field off">lecture seule</span></div>
+    <div class="cap">Creux de NeXT. L'anneau de focus : 2 px jaunes puis 1 px d'encre, pour rester visible sur le jaune comme sur le gris.</div>
+  </div>
+
+  <h2>Listes et navigateur en colonnes</h2>
+  <div class="stage">
+    <div class="win static" style="width:100%;height:auto">
+      <div class="frame" style="box-shadow:none">
+        <div class="columns" style="height:156px">
+          <div class="col"><div class="list blur">
+            <div class="head">Catégories</div>
+            <div class="row branch">Kernel-Objects</div>
+            <div class="row branch sel">Kernel-Collections</div>
+            <div class="row branch">Kernel-Numbers</div>
+            <div class="row branch">Desktop-Widgets</div>
+            <div class="row branch">Vats</div>
+            <div class="row branch">ObjectDB</div>
+          </div><div class="vscroll"><div class="track"><div class="thumb" style="top:0;height:60%"></div></div><div class="arrow up"></div><div class="arrow down"></div></div></div>
+          <div class="col"><div class="list blur">
+            <div class="head">Classes</div>
+            <div class="row branch">Array</div>
+            <div class="row branch">Bag</div>
+            <div class="row branch">Dictionary</div>
+            <div class="row branch sel">OrderedCollection</div>
+            <div class="row branch">Set</div>
+            <div class="row branch">SortedCollection</div>
+          </div><div class="vscroll"><div class="track"><div class="thumb" style="top:20%;height:40%"></div></div><div class="arrow up"></div><div class="arrow down"></div></div></div>
+          <div class="col"><div class="list blur">
+            <div class="head">Protocoles</div>
+            <div class="row dim">-- tous --</div>
+            <div class="row branch">accessing</div>
+            <div class="row branch sel">adding</div>
+            <div class="row branch">enumerating</div>
+            <div class="row branch">removing</div>
+          </div></div>
+          <div class="col"><div class="list">
+            <div class="head">Méthodes</div>
+            <div class="row">add:</div>
+            <div class="row sel">addAll: <span class="note">↑ Collection</span></div>
+            <div class="row">addFirst:</div>
+            <div class="row">addLast:</div>
+            <div class="row">add:beforeIndex:</div>
+          </div></div>
+        </div>
+        <div class="pane"><div class="code"><span class="kw">addAll:</span> aCollection
+	<span class="com">"Ajoute chaque élément ; rend l'argument"</span>
+	aCollection <span class="kw">do:</span> [:each | <span class="ps">self</span> <span class="kw">addLast:</span> each].
+	<span class="sp">^</span>aCollection</div></div>
+      </div>
+    </div>
+    <div class="cap">Le navigateur de classes en colonnes de NeXT : la sélection est noire dans la colonne qui a le focus, grise dans les autres. « ▸ » : la ligne ouvre une colonne.</div>
+  </div>
+
+  <h2>Onglets de vue</h2>
+  <div class="stage">
+    <div style="background:var(--face);border:1px solid var(--ink)">
+      <div class="tabs"><span class="t">Instance</span><span class="t on">Classe</span><span class="t">Commentaire</span><span class="t">Historique</span></div>
+      <div style="height:48px;padding:8px;font-size:12px">L'onglet courant reprend le jaune (c'est là que va le clavier) sous forme d'un liseré de 3 px.</div>
+    </div>
+  </div>
+
+  <h2>Curseurs, progression</h2>
+  <div class="stage specimen">
+    <div><div class="slider"><div class="rail"></div><div class="fill" style="width:120px"></div><div class="knob" style="left:114px"></div><div class="ticks"></div></div><div class="cap">curseur, graduations</div></div>
+    <div><div class="progress"><i style="width:62%"></i></div><div class="cap">progression (62 %)</div></div>
+    <div><div class="progress busy"><i style="width:100%"></i></div><div class="cap">indéterminée (bandes qui défilent)</div></div>
+  </div>
+
+  <h2>Menus</h2>
+  <div class="stage" style="padding:0;height:250px;background:var(--face)">
+    <div class="menubar">
+      <span class="logo" data-icon="logo" data-size="16"></span>
+      <span class="m app">Workspace</span>
+      <span class="m">Fichier</span>
+      <span class="m open">Édition</span>
+      <span class="m">Évaluer</span>
+      <span class="m">Fenêtre</span>
+      <span class="spacer"></span>
+      <span class="status">Mém <span class="gauge"><i style="width:42%"></i></span></span>
+      <span class="status">14:07</span>
+    </div>
+    <div class="dropdown" style="left:158px;top:20px">
+      <div class="it"><span>Annuler</span><span class="kbd">^Z</span></div>
+      <div class="it off"><span>Refaire</span><span class="kbd">⇧^Z</span></div>
+      <div class="sep"></div>
+      <div class="it"><span>Couper</span><span class="kbd">^X</span></div>
+      <div class="it sel"><span>Copier</span><span class="kbd">^C</span></div>
+      <div class="it"><span>Presse-papiers</span><span class="kbd">^V</span></div>
+      <div class="sep"></div>
+      <div class="it check"><span>Retour à la ligne</span><span class="kbd"></span></div>
+      <div class="it sub"><span>Indentation</span><span class="kbd"></span></div>
+      <div class="it"><span>Rechercher…</span><span class="kbd">^F</span></div>
+    </div>
+    <div class="cap" style="position:absolute;left:380px;top:60px;width:300px;color:var(--text-dim)">
+      Barre blanche du GEM, titre ouvert inversé, ombre d'un trait plein, séparateurs en tirets.
+      Raccourcis notés à l'Atari (^ = Ctrl, ⇧, ◆ = Alt). Le premier titre en Helvetica grasse est l'application au premier plan.
+      Une entrée se choisit aussi par son initiale (règle du bureau actuel), d'où « Presse-papiers » pour Coller.
+    </div>
+  </div>
+
+  <h2>Menus verticaux (NeXT), menu détaché</h2>
+  <div class="stage" style="height:250px">
+    <div class="vmenu" style="left:20px;top:20px">
+      <div class="vt">Workspace</div>
+      <div class="vi sub">Infos</div>
+      <div class="vi sub">Fichier</div>
+      <div class="vi sub sel">Édition</div>
+      <div class="vi sub">Évaluer</div>
+      <div class="vi">Cacher <span class="k">h</span></div>
+      <div class="vi">Quitter <span class="k">q</span></div>
+    </div>
+    <div class="vmenu" style="left:173px;top:62px">
+      <div class="vt">Édition</div>
+      <div class="vi">Annuler <span class="k">z</span></div>
+      <div class="vi">Couper <span class="k">x</span></div>
+      <div class="vi sel">Copier <span class="k">c</span></div>
+      <div class="vi">Presse-papiers <span class="k">v</span></div>
+      <div class="vi off">Refaire <span class="k">Z</span></div>
+    </div>
+    <div class="vmenu" style="left:400px;top:20px">
+      <div class="vt"><span class="box"></span>Évaluer</div>
+      <div class="vi">Faire <span class="k">d</span></div>
+      <div class="vi">Afficher <span class="k">p</span></div>
+      <div class="vi">Inspecter <span class="k">i</span></div>
+    </div>
+    <div class="cap" style="position:absolute;left:580px;top:24px;width:330px">
+      Réglage « Menus : verticaux » : le menu de l'application est une colonne de boutons en haut à gauche, les sous-menus
+      s'attachent à droite de leur entrée. Dans les deux modes, un sous-menu (ou un menu déroulant de la barre) se
+      <b>détache</b> en le tirant : il devient un petit menu flottant avec une case de fermeture, qui reste ouvert.
+      Équivalents clavier à droite, à la NeXT (lettre seule = Commande ; majuscule = avec Maj).
+    </div>
+  </div>
+
+  <h2>Bulles</h2>
+  <div class="stage" style="height:80px">
+    <span class="code" style="position:absolute;left:20px;top:20px;padding:0;background:transparent">total <span class="kw">:=</span> items <span class="kw">inject:</span> <span class="num">0</span> <span class="kw">into:</span> [:a :b | a + b]</span>
+    <span class="tip" style="left:30px;top:42px"><b>total : Integer</b> — inféré : fixé par la première affectation (ligne 3)</span>
+  </div>
+
+  <h2>Alertes</h2>
+  <div class="grid" style="grid-template-columns:repeat(3,1fr)">
+    <div class="win static"><div class="tab"><span class="box close"></span><span class="stripes"></span><span class="title">Question</span><span class="stripes"></span></div>
+      <div class="frame"><div class="alert"><span class="glyph" data-icon="ask" data-size="40"></span><div class="msg"><b>Enregistrer les modifications ?</b>La méthode <code style="font:11px var(--font-code)">addAll:</code> a été changée et n'est pas acceptée.
+        <div class="actions"><span class="btn" style="min-width:60px">Ignorer</span><span class="btn" style="min-width:60px">Annuler</span><span class="btn default" style="min-width:60px">Accepter</span></div></div></div></div></div>
+    <div class="win static"><div class="tab"><span class="box close"></span><span class="stripes"></span><span class="title">Attention</span><span class="stripes"></span></div>
+      <div class="frame"><div class="alert"><span class="glyph" data-icon="warn" data-size="40"></span><div class="msg"><b>Mémoire basse</b>Le tas atteint 92 % de son maximum (64 Mo). Fermez des outils ou augmentez <code style="font:11px var(--font-code)">--heap-max</code>.
+        <div class="actions"><span class="btn">Rapport…</span><span class="btn default">OK</span></div></div></div></div></div>
+    <div class="win static"><div class="tab"><span class="box close"></span><span class="stripes"></span><span class="title">Erreur</span><span class="stripes"></span></div>
+      <div class="frame"><div class="alert"><span class="glyph" data-icon="stop" data-size="40"></span><div class="msg"><b>doesNotUnderstand: #fooo</b>Envoyé à <i>an OrderedCollection</i> dans Workspace, ligne 2.
+        <div class="actions"><span class="btn">Abandonner</span><span class="btn default">Déboguer</span></div></div></div></div></div>
+  </div>
+  <p class="note">form_alert du GEM : l'icône à gauche (question, attention, arrêt), boutons à droite, le défaut encadré. Les initiales des boutons sont distinctes (choix au clavier).</p>
+
+  </main>
+</div>
+</body>
+</html>

@@ -425,6 +425,60 @@ Eval [
     budget: 400_000_000,
 };
 
+const FONT: Target = Target {
+    name: "font",
+    // polices (st/kernel/91-fonts.st) : une police forgée (TrueType glyf, OpenType CFF) est lue,
+    // ses premiers glyphes contournés et rastérisés, un texte mesuré ; seule FontError est permise
+    // (jamais une autre Error, ni un trap, ni une boucle sans fin)
+    driver: r#"
+Object subclass: FzFont [
+  FzFont class >> asString: aByteArray [ | s | s := String new: aByteArray size. s primReplaceFrom: 1 to: s size with: aByteArray startingAt: 1. ^s ]
+  FzFont class >> check: in [
+    ^[ | f font |
+      f := FontFace fromBytes: in.
+      font := Font face: f size: 11.
+      0 to: (f numGlyphs min: 5) - 1 do: [:g | font glyph: g].
+      font widthOf: 'AB C'.
+      nil] on: FontError do: [:e | e return: nil]
+  ]
+]
+Eval [
+  | fb two |
+  fb := FontBuilder new.
+  fb glyph: #() advance: 500.
+  fb map: 65 to: (fb glyph: {FontBuilder boxX: 100 y: 0 width: 500 height: 500} advance: 700).
+  fb map: 66 to: (fb composite: #(#(1 0 0) #(1 0 600)) advance: 700).
+  fb map: 67 to: (fb glyph: {{{0. 0. true}. {0. 500. false}. {500. 500. true}}} advance: 600).
+  two := FontBuilder new.
+  two fixedPitch: true; unitsPerEm: 2048; xHeight: 1000.
+  two glyph: {FontBuilder boxX: 0 y: 0 width: 10 height: 10} advance: 1229.
+  two map: 32 to: (two glyph: #() advance: 1229).
+  Fuzz seeds: {FzFont asString: fb bytes. FzFont asString: two bytes}.
+  Fuzz run: [:in | FzFont check: in]
+]
+"#,
+    lisp: &[],
+    dictionary: &[
+        b"\x00\x01\x00\x00",
+        b"OTTO",
+        b"glyf",
+        b"loca",
+        b"cmap",
+        b"head",
+        b"hhea",
+        b"hmtx",
+        b"maxp",
+        b"CFF ",
+        b"kern",
+        b"OS/2",
+        b"\xff\xff",
+        b"\x80\x00",
+        b"\x00\x00\x00\x00",
+    ],
+    max_len: 2048,
+    budget: 400_000_000,
+};
+
 const OUTLINE: Target = Target {
     name: "outline",
     // frontière de confiance du bac à sable des plans : les données qu'un conteneur rend à l'hôte
@@ -921,7 +975,8 @@ fn target_named(n: &str) -> &'static Target {
         "outline" => &OUTLINE,
         "grammar" => &GRAMMAR,
         "shell" => &SHELL,
-        _ => panic!("cible inconnue : {n} (wire dbcodec dblog parser compiler outline grammar shell)"),
+        "font" => &FONT,
+        _ => panic!("cible inconnue : {n} (wire dbcodec dblog parser compiler outline grammar shell font)"),
     }
 }
 
@@ -979,6 +1034,14 @@ fn outline_smoke() {
 fn grammar_smoke() {
     let (e, found) = campaign(&GRAMMAR, 1, 150, 900);
     let r = report(&GRAMMAR, &e, &found);
+    eprintln!("{r}");
+    assert!(found.is_empty(), "{r}");
+}
+
+#[test]
+fn font_smoke() {
+    let (e, found) = campaign(&FONT, 1, 200, 900);
+    let r = report(&FONT, &e, &found);
     eprintln!("{r}");
     assert!(found.is_empty(), "{r}");
 }

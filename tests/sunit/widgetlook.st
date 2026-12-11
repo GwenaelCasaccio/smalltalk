@@ -1,0 +1,156 @@
+"IHM native, étape 7 : décorations des composants (Screen>>decorate:…, Canvas>>decorate:rect:data:)
+ et look Monolithe en pixels (st/kernel/91-widgetlook.st)"
+TestCase subclass: DecorationTest [
+  | screen |
+  setUp [ screen := Screen width: 20 height: 6. screen collectDecorations ]
+  "un écran de terminal ne note rien : aucun coût pour le bureau en cellules"
+  testTerminalScreenKeepsNothing [
+    | s |
+    s := Screen width: 10 height: 2.
+    (Canvas on: s) decorate: #button rect: (Rect x: 0 y: 0 width: 4 height: 1) data: #().
+    (self expect: s isDecorating) to beFalse.
+    (self expect: s decorations) to beNil
+  ]
+  testCanvasTranslatesAndClips [
+    | c d |
+    c := (Canvas on: screen) sub: (Rect x: 5 y: 2 width: 4 height: 3).
+    c decorate: #check rect: (Rect x: 1 y: 1 width: 6 height: 1) data: #(true #normal).
+    d := screen decorations first.
+    (self expect: (d at: 2)) to equal: (Rect x: 6 y: 3 width: 6 height: 1).
+    (self expect: (d at: 3)) to equal: (Rect x: 6 y: 3 width: 3 height: 1).
+    (self expect: (d at: 4)) to equal: #(true #normal)
+  ]
+  "un remplissage à côté garde une décoration, un remplissage qui en couvre une partie la coupe, un
+   remplissage qui la couvre l'efface"
+  testFillCutsOrRemoves [
+    (Canvas on: screen) decorate: #button rect: (Rect x: 2 y: 1 width: 6 height: 1) data: #('OK' #normal #button).
+    (Canvas on: screen) fill: (Rect x: 0 y: 1 width: 2 height: 1) attr: Attr plain.
+    (self expect: (screen decorations first at: 3)) to equal: (Rect x: 2 y: 1 width: 6 height: 1).
+    (Canvas on: screen) fill: (Rect x: 0 y: 1 width: 3 height: 1) attr: Attr plain.
+    (self expect: (screen decorations first at: 3)) to equal: (Rect x: 3 y: 1 width: 5 height: 1).
+    (self expect: (screen decorations first at: 2)) to equal: (Rect x: 2 y: 1 width: 6 height: 1).
+    (Canvas on: screen) fill: (Rect x: 0 y: 0 width: 20 height: 2) attr: Attr plain.
+    (self expect: screen decorations isEmpty) to beTrue
+  ]
+  "une nouvelle décoration au même endroit remplace l'ancienne"
+  testRedecorationReplaces [
+    (Canvas on: screen) decorate: #check rect: (Rect x: 0 y: 0 width: 3 height: 1) data: #(false #normal).
+    (Canvas on: screen) decorate: #check rect: (Rect x: 0 y: 0 width: 3 height: 1) data: #(true #normal).
+    (self expect: screen decorations size) to equal: 1.
+    (self expect: (screen decorations first at: 4)) to equal: #(true #normal)
+  ]
+  "la composition d'un tampon de fenêtre emporte ses décorations, décalées et coupées"
+  testBlitCarriesDecorations [
+    | buf |
+    buf := Screen width: 8 height: 3. buf collectDecorations.
+    (Canvas on: buf) decorate: #radio rect: (Rect x: 1 y: 1 width: 3 height: 1) data: #(true #normal).
+    (Canvas on: screen) decorate: #check rect: (Rect x: 11 y: 2 width: 3 height: 1) data: #(false #normal).
+    screen blit: buf x: 10 y: 1 clip: (Rect x: 0 y: 0 width: 13 height: 6).
+    (self expect: screen decorations size) to equal: 2.
+    "la case de l'écran ne garde que sa colonne hors de la fenêtre"
+    (self expect: (screen decorations first at: 3)) to equal: (Rect x: 13 y: 2 width: 1 height: 1).
+    (self expect: (screen decorations last at: 2)) to equal: (Rect x: 11 y: 2 width: 3 height: 1).
+    (self expect: (screen decorations last at: 3)) to equal: (Rect x: 11 y: 2 width: 2 height: 1).
+    (self expect: screen decorations last first) to equal: #radio
+  ]
+  "chaque composant note sa décoration et son état"
+  testWidgetsDecorate [
+    | b k r p kinds |
+    b := Button label: 'OK'. b x: 0 y: 0 width: 8 height: 1. b focused: true.
+    k := Checkbox label: 'Activer' value: true. k x: 0 y: 1 width: 12 height: 1.
+    r := RadioSet options: #('a' 'b'). r x: 0 y: 2 width: 8 height: 2. r select: 2.
+    p := ProgressBar new total: 10; value: 5; yourself. p x: 0 y: 4 width: 20 height: 1.
+    {b. k. r. p} do: [:v | v drawOn: ((Canvas on: screen) sub: v bounds)].
+    kinds := screen decorations collect: [:d | d first].
+    (self expect: kinds asArray) to equal: #(#button #check #radio #radio #progress).
+    (self expect: ((screen decorations at: 1) at: 4)) to equal: #('OK' #focus #button).
+    (self expect: ((screen decorations at: 2) at: 4)) to equal: #(true #normal).
+    (self expect: ((screen decorations at: 4) at: 4) first) to beTrue.
+    (self expect: ((screen decorations at: 5) at: 4) first) to equal: 500
+  ]
+]
+
+TestCase subclass: PixelLookTest [
+  PixelLookTest class >> defaultTimeoutMs [ ^600000 ]
+  painter: variant [ ^CellPainter theme: (MonolitheTheme settings: (UiSettings new variant: variant; yourself)) ]
+  "un écran de 16 × 2 avec une décoration, peint ; rend le peintre"
+  paint: kind data: d variant: v [
+    | s p |
+    s := Screen width: 16 height: 2. s collectDecorations.
+    (Canvas on: s) fill: s bounds attr: Attr plain.
+    (Canvas on: s) decorate: kind rect: (Rect x: 1 y: 0 width: (kind == #button | (kind == #progress) ifTrue: [10] ifFalse: [3]) height: 1) data: d.
+    p := self painter: v.
+    p paint: s.
+    ^p
+  ]
+  region: p [ ^p form copyRect: (p pixelsOf: (Rect x: 1 y: 0 width: 10 height: 1)) ]
+  testButtonHasTheFaceAndTheLabel [
+    | p f |
+    p := self paint: #button data: #('OK' #normal #button) variant: #platine.
+    f := self region: p.
+    (self expect: (f bits includes: 16rBD)) to beTrue.
+    (self expect: (f pixelAtX: 1 y: 0)) to equal: 0
+  ]
+  "les états se voient : focus, désactivé, par défaut ; coché ou non ; choisi ou non"
+  testStatesDiffer [
+    #(#(#button #('OK' #normal #button) #('OK' #focus #button))
+      #(#button #('OK' #normal #button) #('OK' #disabled #button))
+      #(#button #('OK' #normal #button) #('OK' #normal #default))
+      #(#check #(false #normal) #(true #normal))
+      #(#check #(false #normal) #(false #focus))
+      #(#radio #(false #normal) #(true #normal))
+      #(#switch #(false #normal) #(true #normal))
+      #(#progress #(0 0) #(600 0))
+      #(#progress #(nil 0) #(nil 3))) do: [:e |
+        (self expect: (self region: (self paint: e first data: (e at: 2) variant: #platine)) bits
+          = (self region: (self paint: e first data: (e at: 3) variant: #platine)) bits) to beFalse]
+  ]
+  "en GEM 1 bit, les marques n'ont que du noir et du blanc"
+  testMonoMarksAreBlackAndWhite [
+    #(#(#check #(true #normal)) #(#radio #(true #normal)) #(#switch #(true #focus)) #(#progress #(500 0))) do: [:e | | f |
+      f := self region: (self paint: e first data: (e at: 2) variant: #gem).
+      0 to: f height - 1 do: [:y | 0 to: f width - 1 do: [:x | | c |
+        c := f pixelAtX: x y: y.
+        (self expect: (c = 0 or: [c = 16rFFFFFF])) to beTrue]]]
+  ]
+  "une décoration effacée (remplissage) rend ses cellules"
+  testRemovedDecorationIsRepainted [
+    | s p before |
+    s := Screen width: 16 height: 2. s collectDecorations.
+    (Canvas on: s) fill: s bounds attr: Attr plain.
+    p := self painter: #platine.
+    p paint: s.
+    before := p form bits copy.
+    (Canvas on: s) decorate: #button rect: (Rect x: 1 y: 0 width: 10 height: 1) data: #('OK' #normal #button).
+    (self expect: (p paint: s) isEmpty) to beFalse.
+    (self expect: p form bits = before) to beFalse.
+    (Canvas on: s) fill: s bounds attr: Attr plain.
+    p paint: s.
+    (self expect: p form bits) to equal: before
+  ]
+  "repeindre les cellules sous une décoration la redessine"
+  testDecorationSurvivesCellRepaint [
+    | s p with |
+    s := Screen width: 16 height: 2. s collectDecorations.
+    (Canvas on: s) fill: s bounds attr: Attr plain.
+    (Canvas on: s) decorate: #check rect: (Rect x: 1 y: 0 width: 3 height: 1) data: #(true #normal).
+    p := self painter: #platine.
+    p paint: s.
+    with := p form bits copy.
+    s invalidate.
+    p paint: s.
+    (self expect: p form bits) to equal: with
+  ]
+  "empreinte de toutes les décorations, dans tous les états et les trois variantes (à revoir et à
+   reprendre si le look change exprès)"
+  testFingerprint [
+    | h |
+    h := 0.
+    #(#platine #nuit #gem) do: [:v |
+      #(#(#button #('Annuler' #normal #button)) #(#button #('OK' #focus #default)) #(#button #('Inactif' #disabled #button))
+        #(#check #(true #normal)) #(#check #(false #focus)) #(#radio #(true #normal)) #(#radio #(false #disabled))
+        #(#switch #(true #normal)) #(#switch #(false #normal)) #(#progress #(250 0)) #(#progress #(nil 2))) do: [:e |
+          h := (h * 31 + (DisplaySimulator checksumOf: (self region: (self paint: e first data: (e at: 2) variant: v)))) \\ 4294967296]].
+    (self expect: h) to equal: 1140402012
+  ]
+]

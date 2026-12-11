@@ -328,21 +328,36 @@ View subclass: ScrollView [
   scrollBy: n [ self scrollTo: offsetY + n ]
   "fait voir la rangée y (de l'enfant)"
   reveal: y [ y < offsetY ifTrue: [^self scrollTo: y]. y >= (offsetY + bounds height) ifTrue: [self scrollTo: y - bounds height + 1] ]
+  "colonne de la barre de défilement : à droite, ou à gauche (réglage scrollSide du thème) ; le
+   contenu laisse cette colonne libre"
+  barX [ ^self theme scrollSide == #left ifTrue: [0] ifFalse: [bounds width - 1] ]
+  contentX [ ^self theme scrollSide == #left ifTrue: [1] ifFalse: [0] ]
   layout [
     child isNil ifTrue: [^self].
-    child bounds: (Rect x: offsetX negated y: offsetY negated width: self contentWidth height: self contentHeight)
+    child bounds: (Rect x: self contentX - offsetX y: offsetY negated width: self contentWidth height: self contentHeight)
   ]
-  drawOn: c [
-    | h total pos |
-    c fill: c bounds attr: self style attr.
-    child isNil ifFalse: [child drawOn: (c sub: (Rect x: child bounds x y: child bounds y width: child bounds width height: child bounds height))].
-    "barre de défilement à droite"
+  "{position. taille} de l'ascenseur en rangées, nil si tout le contenu se voit"
+  thumb [
+    | h total size |
     total := self contentHeight.
     h := bounds height.
-    total > h ifTrue: [| size |
-      size := (h * h // total) max: 1.
-      pos := (h - size) * offsetY // (self maxOffsetY max: 1).
-      0 to: h - 1 do: [:i | c text: ((i >= pos and: [i < (pos + size)]) ifTrue: ['█'] ifFalse: ['│']) x: c width - 1 y: i attr: (Attr fg: 8)]]
+    total > h ifFalse: [^nil].
+    size := (h * h // total) max: 1.
+    ^{(h - size) * offsetY // (self maxOffsetY max: 1). size}
+  ]
+  drawOn: c [
+    | h t x |
+    c fill: c bounds attr: self style attr.
+    child isNil ifFalse: [
+      child bounds x > 0
+        ifTrue: [child drawOn: ((c sub: (Rect x: 1 y: 0 width: bounds width - 1 height: bounds height))
+          sub: (child bounds translateX: -1 y: 0))]
+        ifFalse: [child drawOn: (c sub: child bounds)]].
+    t := self thumb.
+    t isNil ifTrue: [^self].
+    h := bounds height. x := self barX.
+    0 to: h - 1 do: [:i | c text: ((i >= t first and: [i < (t first + t last)]) ifTrue: ['█'] ifFalse: ['│']) x: x y: i attr: (Attr fg: 8)].
+    c isDecorating ifTrue: [c decorate: #scroll rect: (Rect x: x y: 0 width: 1 height: h) data: t]
   ]
   handleKey: ev [
     | k |
@@ -360,11 +375,15 @@ View subclass: ScrollView [
   handleMouse: m [
     m isWheelUp ifTrue: [self scrollBy: -3. ^true].
     m isWheelDown ifTrue: [self scrollBy: 3. ^true].
+    "clic ou glisser sur la barre : la position suit le pointeur"
+    ((m isPress or: [m isDrag]) and: [m x = self barX and: [self thumb notNil]]) ifTrue: [
+      self scrollTo: self maxOffsetY * m y // (bounds height - 1 max: 1). ^true].
     ^false
   ]
   "la vue sous le point est cherchée dans l'enfant décalé"
   viewAtX: x y: y [
     child isNil ifTrue: [^self].
+    (x = self barX and: [self thumb notNil]) ifTrue: [^self].
     (child bounds containsX: x y: y) ifTrue: [^child viewAtX: x - child bounds x y: y - child bounds y].
     ^self
   ]

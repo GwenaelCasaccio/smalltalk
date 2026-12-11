@@ -70,4 +70,18 @@ TestCase subclass: FuzzRegressionTest [
     (self expect: [GrammarBootParser parse: 'a = token(st*op)']) to raise: GrammarDefinitionError.
     (self expect: (MetaGrammar parse: 'a = token (st* op)') printString) to equal: (GrammarBootParser parse: 'a = token (st* op)') printString
   ]
+
+  "police (91-fonts.st) : glyphe démesuré (coordonnées 16 bits, petit unitsPerEm) rastérisé jusqu'à
+   4 Mpx : plus de 400 millions d'instructions. Entrée : 576 octets, ceux qui ne sont pas nuls en
+   couples position (depuis 0) valeur"
+  testFontHugeGlyphIsRefused [
+    | b sparse |
+    sparse := #(1 1 5 9 28 99 29 109 30 97 31 112 39 252 44 103 45 108 46 121 47 102 54 1 55 56 59 96 60 104 61 101 62 97 63 100 70 1 71 152 76 104 77 104 78 101 79 97 86 1 87 208 92 104 93 109 94 116 95 120 107 16 108 108 109 111 110 99 111 97 118 2 119 4 124 109 125 97 126 120 127 112 255 1 263 12 265 4 267 48 313 1 348 255 359 35 361 1 367 3 369 1 370 109 372 120 427 232 459 1 499 4 527 36 531 64).
+    b := ByteArray new: 576.
+    1 to: sparse size by: 2 do: [:i | b at: (sparse at: i) + 1 put: (sparse at: i + 1)].
+    (self expect: [ | f font |
+      f := FontFace fromBytes: b.
+      font := Font face: f size: 11.
+      0 to: (f numGlyphs min: 5) - 1 do: [:g | font glyph: g]]) to raise: FontError
+  ]
 ]

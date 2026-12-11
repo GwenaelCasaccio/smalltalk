@@ -2,7 +2,7 @@
  dépliage avec défilement), résultats réutilisables (_n, out at:, _), règle d'état (cd, env),
  file d'attente, interruption, menu du bloc, visionneuses"
 Eval [
-  | s d t b b1 b2 nl big lines v |
+  | s d t b b1 b2 nl big lines v s2 |
   nl := String with: (Character value: 10).
   s := Screen width: 80 height: 30.
   d := Desktop on: s.
@@ -93,6 +93,18 @@ Eval [
   ((v rowsOf: b) at: 2) printNl.
   d draw.
   (s lines anySatisfy: [:l | l includesSubstring: '│║']) printNl.
+  "en natif : la barre est une décoration #scroll ({position. taille}) ; un clic en bas de la barre
+   amène le corps à la fin, un clic en haut au début ; relâcher sur la barre ne fait rien d'autre"
+  b scroll: 0.
+  s2 := Screen width: v bounds width height: v bounds height.
+  s2 collectDecorations.
+  v drawOn: (Canvas on: s2).
+  ((s2 decorations select: [:e | e first == #scroll]) collect: [:e | {e last. (e at: 2) x = v barX. (e at: 2) height = v maxExpanded}]) asArray printNl.
+  (v handleMouse: (MouseEvent from: (MouseEvent encode: 0 action: 0 x: v barX y: (v rowOfBlock: b) - v top + v maxExpanded mods: 0))) printNl.
+  (b scroll = (b bodyLines size - v maxExpanded)) printNl.
+  (v handleMouse: (MouseEvent from: (MouseEvent encode: 0 action: 1 x: v barX y: (v rowOfBlock: b) - v top + 1 mods: 0))) printNl.
+  (v handleMouse: (MouseEvent from: (MouseEvent encode: 0 action: 0 x: v barX y: (v rowOfBlock: b) - v top + 1 mods: 0))) printNl.
+  b scroll printNl.
   "pliage"
   b toggleFold.
   (v heightOf: b) printNl.

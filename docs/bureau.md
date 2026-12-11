@@ -151,6 +151,49 @@ Les outils qui ouvrent ou écrivent un fichier (éditeur de texte, plans, change
 
 À la souris : un clic choisit une entrée (son nom passe dans le champ), un second clic l'ouvre ; la molette fait défiler. Ouvrir un fichier absent, ou enregistrer dans un répertoire absent, est refusé avec un message sur l'avant-dernière ligne ; enregistrer sur un fichier existant demande confirmation (o/n). Pour un répertoire (base objet, nouveau noyau du bootstrap, copie d'une base), Entrée sur un nom vide choisit le dossier affiché.
 
+## Dans une fenêtre native
+
+`st --gui=native` (ou `:gui native` au REPL) ouvre le même bureau dans une fenêtre GTK 4, au thème Monolithe. Les cellules y sont peintes en pixels avec les polices vectorielles embarquées, et les filets sont dessinés. Les touches et la souris marchent comme au terminal.
+
+- Il faut l'assistant d'affichage : `make -C ffi st-display` ; la variable `ST_DISPLAY` donne un autre chemin.
+- Dans la page web, pas d'assistant : `?gui=native` dans l'URL (ou `:gui native` au REPL) peint le même bureau dans un `<canvas>` (voir `docs/web.md`, « Écran natif »).
+- Les réglages sont dans `~/.st/ui-settings`, une ligne « clé valeur » par réglage :
+  - `variant` : `platine`, `nuit` ou `gem` (1 bit) ;
+  - `desk` : `gris`, `vert` ou `ardoise` ;
+  - `scrollSide` : `right` ou `left` ;
+  - `menus` : `both`, `bar` ou `vertical` ;
+  - `icons` : `grid` (icônes du bureau sur une grille) ou `free` ;
+  - `scale` : `1`, `1.25`, `1.5`, `1.75`, `2`, `2.5`, `3` ou `4` ;
+  - `codeSize` : taille du code en pixels, de 8 à 48.
+- Une ligne invalide est ignorée.
+
+Exemple :
+
+```
+variant nuit
+scale 1.5
+codeSize 14
+```
+
+L'application **Préférences** (lanceur, ou clic droit sur le bureau) change ces réglages : ils s'appliquent tout de suite, et **Enregistrer** les écrit.
+
+Ce que le bureau natif ajoute au bureau en cellules :
+
+- **Fenêtres** : l'onglet jaune porte le titre, et la fenêtre active est rayée. La case de droite ferme la fenêtre, celle d'avant la met en plein écran. Le bas de la fenêtre est la barre de redimensionnement.
+- **Barre des menus** du GEM en haut. Avec `menus vertical`, les menus de l'application sont dans un menu vertical de NeXT : clic sur le nom de l'application, ou F9. Avec `both`, on a les deux.
+- **Menus** : le raccourci est à droite de chaque entrée. « » Détacher », en fin de menu, garde le menu ouvert dans une petite fenêtre.
+- **Dock** en bas : le lanceur, puis une tuile par fenêtre.
+  - Clic sur une tuile : ramène la fenêtre.
+  - Clic droit : plein écran ou fermer.
+  - Les messages s'affichent à droite des tuiles.
+- **Icônes du bureau** (mode flottant) : Shell, Workspace, Classes, Objets, Conteneurs, Corbeille.
+  - Un clic ouvre l'application.
+  - Glisser déplace l'icône. Sur la grille, elle se pose sur la case libre la plus proche.
+  - Clic droit sur le bureau : « Aligner les icônes », « Préférences… ».
+- **Barres de défilement** de NeXT, à droite ou à gauche (`scrollSide`) : un clic ou un glisser sur la barre déplace le contenu.
+
+Au terminal, rien de tout cela ne change.
+
 ## Assistant et langue de l'interface
 
 **Maj-F1** ou **≡ → Tutoriels** ouvre l'Assistant hors ligne : des pages en anglais sur Smalltalk,

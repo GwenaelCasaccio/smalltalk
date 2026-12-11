@@ -1,0 +1,237 @@
+"IHM native (design/ihm-native/PLAN.md, étape 5) : l'écran natif. L'assistant ffi/st-display (un
+ autre processus Unix : GTK 4) garde l'image de l'écran ; la VM lui envoie des rectangles de
+ dommages (pixels B G R x des Form) et reçoit ses événements, en trames Wire sur ses tubes (Job).
+ Pas de primitive nouvelle. Protocole : voir l'en-tête de ffi/st-display.c.
+
+   s := DisplaySession open.                       l'assistant (ST_DISPLAY, sinon ffi/st-display)
+   s openTitle: 'Monolithe' width: 800 height: 500.
+   s show: aForm rects: aForm damage takeAll.      les rectangles touchés, découpés en bandes
+   s present.  s sync.                             affiche ; sync attend que tout soit affiché
+   s nextEvent                                     Key (entier, comme le terminal, souris en pixels)
+                                                   ou {#size. l. h. échelle} {#focus. b} {#close}
+                                                   {#paste. texte} (page web : collage du navigateur)…
+ DisplaySimulator joue l'assistant en mémoire (harnais, déterministe) : DisplaySession simulated."
+
+"L'assistant d'affichage manque, ou ne répond pas comme prévu"
+Error subclass: DisplayError [ ]
+
+Object subclass: DisplaySession [
+  | transport events reader syncs syncCount sizeInfo clipboard checksums buttons |
+  "octets de pixels par message de dommages (sous la limite d'une trame)"
+  ChunkBytes := 196608.
+  DisplaySession class >> on: aTransport [ ^self basicNew setTransport: aTransport ]
+  "l'écran de la plateforme : l'assistant ffi/st-display (binaire st), le canvas de la page (web)"
+  DisplaySession class >> open [ ^self open: #() ]
+  DisplaySession class >> open: options [ ^self on: (Platform current displayTransport: options) ]
+  "un assistant simulé en mémoire"
+  DisplaySession class >> simulated [ | pair | pair := RpcMemoryTransport pair. DisplaySimulator serve: pair last. ^self on: pair first ]
+
+  setTransport: t [
+    transport := t. events := SharedQueue new. syncs := Dictionary new. syncCount := 0.
+    checksums := SharedQueue new. clipboard := SharedQueue new. buttons := 0.
+    reader := [self readLoop] fork.
+    self send: #(#hello 1)
+  ]
+  send: anArray [ transport send: (Wire encode: anArray) ]
+
+  "--- fenêtre et image"
+  openTitle: aString width: w height: h [ self send: {#open. aString. w. h} ]
+  title: aString [ self send: {#title. aString} ]
+  "rectangles de aForm (Rect) envoyés tels quels, en bandes de ChunkBytes octets au plus"
+  show: aForm rects: aCollection [ aCollection do: [:r | self show: aForm rect: r] ]
+  show: aForm rect: aRect [
+    | r rows |
+    r := aRect intersect: aForm bounds.
+    r isEmpty ifTrue: [^self].
+    rows := ChunkBytes // (r width * 4) max: 1.
+    r top to: r bottom - 1 by: rows do: [:y | | band |
+      band := Rect x: r left y: y width: r width height: (rows min: r bottom - y).
+      self send: {#damage. band left. band top. band width. band height. (aForm copyRect: band) bits}]
+  ]
+  "toute l'image"
+  showAll: aForm [ self show: aForm rect: aForm bounds ]
+  "défilement fait par l'assistant dans son image (sans renvoyer les pixels)"
+  scroll: aRect dx: dx dy: dy [ self send: {#scroll. aRect left. aRect top. aRect width. aRect height. dx. dy} ]
+  present [ self send: #(#present) ]
+  "attend que l'assistant ait affiché tout ce qui précède ; rend le temps de l'aller-retour (µs)"
+  sync [
+    | n sem t0 |
+    syncCount := syncCount + 1. n := syncCount.
+    sem := Semaphore new.
+    syncs at: n put: sem.
+    t0 := Delay clock.
+    self send: {#sync. n}.
+    sem wait.
+    ^Delay clock - t0
+  ]
+  "empreinte (FNV-1a 32 bits) de l'image que garde l'assistant"
+  remoteChecksum [ self send: #(#checksum). ^checksums next ]
+  clipboardText: aString [ self send: {#clipboardSet. aString} ]
+  clipboardText [ self send: #(#clipboardGet). ^clipboard next ]
+  "événement renvoyé tel quel par l'assistant (tests du chemin retour)"
+  echo: anEvent [ self send: {#echo. anEvent} ]
+  close [ [self send: #(#close)] on: Error do: [:e | nil]. transport close ]
+
+  "--- événements"
+  nextEvent [ ^events next ]
+  pollEvent [ ^events isEmpty ifTrue: [nil] ifFalse: [events next] ]
+  hasEvents [ ^events isEmpty not ]
+  "dernière taille annoncée {largeur. hauteur. échelle}"
+  screenSize [ ^sizeInfo ]
+  readLoop [
+    | m |
+    [(m := transport receive) notNil] whileTrue: [
+      [self dispatch: (Wire decode: m)] on: Error do: [:e | nil]].
+    events nextPut: #(#close)
+  ]
+  dispatch: msg [
+    | k |
+    (msg isArray and: [msg notEmpty]) ifFalse: [^self].
+    k := msg first.
+    k == #synced ifTrue: [^(syncs removeKey: (msg at: 2) ifAbsent: [nil]) ifNotNil: [:s | s signal]].
+    k == #checksum ifTrue: [^checksums nextPut: (msg at: 2)].
+    k == #clipboard ifTrue: [^clipboard nextPut: (msg at: 2)].
+    k == #hello ifTrue: [^self].
+    k == #size ifTrue: [sizeInfo := msg copyFrom: 2 to: 4. ^events nextPut: msg].
+    k == #key ifTrue: [^(self keyEvent: msg) ifNotNil: [:ev | events nextPut: ev]].
+    k == #mouse ifTrue: [^events nextPut: (self mouseEvent: msg)].
+    k == #wheel ifTrue: [^(self wheelEvents: msg) do: [:ev | events nextPut: ev]].
+    events nextPut: msg
+  ]
+  "{#key. nom. point de code. modificateurs. appuyée?} -> entier du terminal (Key), nil pour un
+   relâchement ou une touche de modificateur seule"
+  keyEvent: msg [
+    | name cp mods code special |
+    (msg at: 5) ifFalse: [^nil].
+    name := msg at: 2. cp := msg at: 3. mods := msg at: 4.
+    (#('Shift_L' 'Shift_R' 'Control_L' 'Control_R' 'Alt_L' 'Alt_R' 'Super_L' 'Super_R' 'Meta_L' 'Meta_R' 'ISO_Level3_Shift' 'Caps_Lock' 'Num_Lock') includes: name) ifTrue: [^nil].
+    special := self class specialKeys at: name ifAbsent: [nil].
+    code := special ifNil: [cp].
+    code = 0 ifTrue: [^nil].
+    "une touche imprimable porte déjà Maj dans son caractère"
+    (special isNil and: [cp > 32]) ifTrue: [mods := mods bitAnd: 14].
+    ^code + ((mods bitAnd: 1) * 16777216) + ((mods // 2 bitAnd: 1) * 67108864) + ((mods // 4 bitAnd: 1) * 33554432) + ((mods // 8 bitAnd: 1) * 134217728)
+  ]
+  DisplaySession class >> specialKeys [
+    | d |
+    d := Dictionary new.
+    d at: 'Return' put: 13; at: 'KP_Enter' put: 13; at: 'Tab' put: 9; at: 'ISO_Left_Tab' put: 9; at: 'Escape' put: 27; at: 'BackSpace' put: 127.
+    d at: 'Up' put: Key up; at: 'Down' put: Key down; at: 'Right' put: Key right; at: 'Left' put: Key left.
+    d at: 'Home' put: Key home; at: 'End' put: Key end; at: 'Page_Up' put: Key pageUp; at: 'Page_Down' put: Key pageDown.
+    d at: 'Insert' put: Key insert; at: 'Delete' put: Key delete.
+    1 to: 12 do: [:i | d at: 'F' , i printString put: (Key function: i)].
+    ^d
+  ]
+  "modificateurs de l'assistant (1 Maj, 2 Ctrl, 4 Alt) -> ceux de MouseEvent (1 Maj, 2 Alt, 4 Ctrl)"
+  mouseMods: m [ ^(m bitAnd: 1) + ((m // 4 bitAnd: 1) * 2) + ((m // 2 bitAnd: 1) * 4) ]
+  "{#mouse. quoi. x. y. bouton. mods} -> entier du terminal (MouseEvent), en pixels"
+  mouseEvent: msg [
+    | what b x y |
+    what := msg at: 2. x := (msg at: 3) max: 0. y := (msg at: 4) max: 0.
+    b := #(0 1 2) at: (((msg at: 5) max: 1) min: 3).
+    what == #down ifTrue: [buttons := b + 1. ^MouseEvent encode: b action: 0 x: x y: y mods: (self mouseMods: (msg at: 6))].
+    what == #up ifTrue: [buttons := 0. ^MouseEvent encode: b action: 1 x: x y: y mods: (self mouseMods: (msg at: 6))].
+    ^MouseEvent encode: (buttons = 0 ifTrue: [3] ifFalse: [buttons - 1]) action: 2 x: x y: y mods: (self mouseMods: (msg at: 6))
+  ]
+  "{#wheel. dx. dy. x. y. mods} (crans × 100) -> un événement par cran (boutons 4 à 7)"
+  wheelEvents: msg [
+    | r dx dy |
+    r := OrderedCollection new. dx := msg at: 2. dy := msg at: 3.
+    (dy abs + 50 // 100 max: (dy = 0 ifTrue: [0] ifFalse: [1])) timesRepeat: [
+      r add: (MouseEvent encode: (dy > 0 ifTrue: [5] ifFalse: [4]) action: 0 x: ((msg at: 4) max: 0) y: ((msg at: 5) max: 0) mods: (self mouseMods: (msg at: 6)))].
+    (dx abs + 50 // 100 max: (dx = 0 ifTrue: [0] ifFalse: [1])) timesRepeat: [
+      r add: (MouseEvent encode: (dx > 0 ifTrue: [7] ifFalse: [6]) action: 0 x: ((msg at: 4) max: 0) y: ((msg at: 5) max: 0) mods: (self mouseMods: (msg at: 6)))].
+    ^r
+  ]
+]
+
+"L'assistant en mémoire, pour le harnais : même protocole que ffi/st-display --headless (image
+ gardée, empreinte FNV-1a, écho), sans fenêtre. Les événements se jouent par echo:."
+Object subclass: DisplaySimulator [
+  | transport image |
+  DisplaySimulator class >> serve: aTransport [ | s | s := self basicNew setTransport: aTransport. [s loop] fork. ^s ]
+  setTransport: t [ transport := t ]
+  image [ ^image ]
+  loop [
+    | m |
+    [(m := transport receive) notNil] whileTrue: [ | msg |
+      msg := Wire decode: m.
+      msg first == #close ifTrue: [^transport close].
+      self serve: msg]
+  ]
+  reply: anArray [ transport send: (Wire encode: anArray) ]
+  serve: msg [
+    | k |
+    k := msg first.
+    k == #hello ifTrue: [^self reply: #(#hello 1 'st-display (simulé)')].
+    k == #open ifTrue: [image := Form width: (msg at: 3) height: (msg at: 4). ^self reply: {#size. msg at: 3. msg at: 4. 1}].
+    k == #damage ifTrue: [ | f |
+      f := Form width: (msg at: 4) height: (msg at: 5).
+      f bits primReplaceFrom: 1 to: f bits size with: (msg at: 6) startingAt: 1.
+      ^image draw: f atX: (msg at: 2) y: (msg at: 3)].
+    k == #scroll ifTrue: [^image scroll: (Rect x: (msg at: 2) y: (msg at: 3) width: (msg at: 4) height: (msg at: 5)) dx: (msg at: 6) dy: (msg at: 7)].
+    k == #sync ifTrue: [^self reply: {#synced. msg at: 2}].
+    k == #checksum ifTrue: [^self reply: {#checksum. DisplaySimulator checksumOf: image}].
+    k == #clipboardGet ifTrue: [^self reply: #(#clipboard nil)].
+    k == #echo ifTrue: [^self reply: (msg at: 2)]
+  ]
+  "FNV-1a 32 bits des octets B G R de chaque pixel (comme l'assistant)"
+  DisplaySimulator class >> checksumOf: aForm [
+    | h bits |
+    h := 2166136261.
+    aForm isNil ifTrue: [^h].
+    bits := aForm bits.
+    1 to: bits size do: [:i | i \\ 4 = 0 ifFalse: [h := ((h bitXor: (bits at: i)) * 16777619) bitAnd: 4294967295]].
+    ^h
+  ]
+]
+
+"Démonstration de l'écran natif (st --gui=native, avant le bureau natif de l'étape 8) : une fenêtre
+ aux couleurs du thème, du texte, les icônes ; la dernière touche et la souris s'affichent."
+Object subclass: NativeScreenDemo [
+  | session form font last |
+  NativeScreenDemo class >> run [ ^self new runOn: DisplaySession open ]
+  runOn: aSession [
+    | ev |
+    session := aSession.
+    font := Fonts named: #sans size: 15.
+    session openTitle: 'Monolithe' width: 720 height: 360.
+    form := Form width: 720 height: 360 color: 16rE6E6E1.
+    last := 'appuyer sur une touche'.
+    [ev := session nextEvent.
+     ev = #(#close) or: [ev isArray and: [ev first == #close]]] whileFalse: [self handle: ev].
+    session close
+  ]
+  handle: ev [
+    ev isArray ifTrue: [
+      ev first == #size ifTrue: [form := Form width: (ev at: 2) height: (ev at: 3) color: 16rE6E6E1. self paint].
+      ^self].
+    (Key isMouse: ev)
+      ifTrue: [last := (MouseEvent from: ev) describe]
+      ifFalse: [last := 'touche ' , (Key describe: ev)].
+    self paintStatus
+  ]
+  paint [
+    | c x |
+    c := PixelCanvas on: form.
+    c fill: (Rect x: 0 y: 0 width: form width height: 28) color: 16rFFFFFF.
+    c hline: 0 y: 28 width: form width color: 0.
+    (Fonts named: #sansBold size: 15) draw: 'Monolithe — écran natif' on: c atX: 12 y: 5 ink: 0 paper: 16rFFFFFF.
+    font draw: 'Polices vectorielles et icônes rendues en Smalltalk, affichées par st-display.' on: c atX: 12 y: 48 ink: 16r1A1A1A paper: 16rE6E6E1.
+    x := 12.
+    Icons names do: [:n | c draw: (Icons form: n size: 32 palette: IconPalette color background: 16rE6E6E1) atX: x y: 90. x := x + 42].
+    session showAll: form.
+    self paintStatus
+  ]
+  paintStatus [
+    | c r |
+    c := PixelCanvas on: form.
+    r := Rect x: 0 y: form height - 30 width: form width height: 30.
+    c fill: r color: 16rD0D0CA.
+    (Fonts named: #system size: 13) draw: last on: c atX: 12 y: form height - 24 ink: 0 paper: 16rD0D0CA.
+    session show: form rect: r; present
+  ]
+]
+
+"unité du noyau : noms libres déclarés (82-units.st, vérifié par tests/sunit/kernelunits.st)"
+"requires: Array Delay Dictionary Error Fonts Form IconPalette Icons Key MouseEvent Object OrderedCollection PixelCanvas Platform Rect RpcMemoryTransport Semaphore SharedQueue Wire"

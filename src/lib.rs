@@ -14,6 +14,7 @@ pub mod lang;
 pub mod memory;
 pub mod net;
 pub mod profile;
+pub mod resources;
 pub mod sha256;
 pub mod signal;
 pub mod term;

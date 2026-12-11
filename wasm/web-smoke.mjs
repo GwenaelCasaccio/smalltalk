@@ -11,7 +11,7 @@ const vm = await loadVm(await readFile(file), () => {});
 const dec = new TextDecoder();
 let screen = "";
 const t0 = Date.now();
-if (vm.boot(80, 24, 1, 16, image) !== 0) {
+if (vm.boot(80, 24, 1, 32, image) !== 0) {
   console.error(dec.decode(vm.output()));
   process.exit(1);
 }
@@ -65,7 +65,7 @@ vm.feed("Fs write: '/note.txt' with: 'bonjour du navigateur'\r");
 until((s) => /\n[^\n]*st:\/> $/.test(s), 30000);
 const files = vm.files();
 const vm2 = await loadVm(await readFile(file), () => {});
-vm2.boot(80, 24, 1, 16, image);
+vm2.boot(80, 24, 1, 32, image);
 if (!vm2.loadFiles(files)) { console.error("fichiers non relus"); process.exit(1); }
 let screen2 = "";
 const end2 = Date.now() + 120000;

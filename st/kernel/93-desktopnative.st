@@ -1,0 +1,127 @@
+"Noyau : le bureau dans une fenêtre native (IHM native, étape 6 : transition). Le bureau et ses
+ applications gardent leurs vues en cellules ; NativeCellDevice tient l'assistant d'affichage
+ (DisplaySession), peint l'écran de cellules aux couleurs du thème Monolithe (CellPainter) et
+ traduit les événements en ceux du terminal : touches telles quelles, souris en cellules."
+Object subclass: NativeCellDevice [
+  | session settings theme painter columns rows queue pump lastCell prewarm pixelSize |
+  "fenêtre de 100 × 32 cellules aux réglages de ~/.st/ui-settings"
+  NativeCellDevice class >> open [
+    | d |
+    d := self on: DisplaySession open settings: UiSettings load.
+    d openTitle: 'Monolithe' columns: 100 rows: 32.
+    ^d
+  ]
+  "caches du rendu (glyphes, icônes, décorations) remplis d'avance pour chaque échelle d'écran de
+   scales : un bureau natif rendu une fois sur l'écran simulé, aux réglages par défaut (une petite
+   grille : l'image de l'écran est dans le tas). Les décorations de taille fixe (icônes du bureau,
+   cases, boutons du cadre) servent ensuite à toute taille de fenêtre"
+  NativeCellDevice class >> prewarmScales: scales [
+    scales do: [:s | | dev d |
+      dev := self on: DisplaySession simulated settings: UiSettings new.
+      dev openTitle: 'Monolithe' columns: 1 rows: 1.
+      dev resize: {#size. 1. 1. s}.
+      dev resize: {#size. 40 * dev painter cellWidth. 22 * dev painter cellHeight. s}.
+      [d := Desktop on: (Screen width: dev columns height: dev rows).
+       d device: dev.
+       d invalidate.
+       d refresh.
+       dev prewarmGlyphs]
+        ensure: [dev close]]
+  ]
+  NativeCellDevice class >> on: aSession settings: aUiSettings [ ^self basicNew setSession: aSession settings: aUiSettings ]
+  setSession: s settings: u [
+    session := s. settings := u.
+    queue := SharedQueue new.
+    self useTheme: (MonolitheTheme settings: u).
+    columns := 1. rows := 1
+  ]
+  useTheme: aTheme [ theme := aTheme. painter := CellPainter theme: aTheme ]
+  settings [ ^settings ]
+  "nouveaux réglages (Préférences) : thème et peintre refaits, grille recalculée pour la taille de
+   la fenêtre (l'échelle et la taille du code changent celle des cellules) ; le bureau suit par le
+   signal de taille"
+  useSettings: aUiSettings [
+    settings := aUiSettings.
+    self useTheme: (MonolitheTheme settings: aUiSettings deviceScale: theme deviceScale).
+    pixelSize isNil ifFalse: [
+      columns := painter columnsFor: pixelSize first.
+      rows := painter rowsFor: pixelSize last].
+    queue nextPut: Key signal
+  ]
+  session [ ^session ]
+  theme [ ^theme ]
+  painter [ ^painter ]
+  "ouvre la fenêtre, attend sa taille réelle, puis lit les événements (processus au-dessus du
+   compositeur : la saisie n'attend pas une application occupée)"
+  openTitle: aString columns: c rows: r [
+    | ev |
+    session openTitle: aString width: c * painter cellWidth height: r * painter cellHeight.
+    [ev := session nextEvent. ev isArray and: [ev first == #size]] whileFalse.
+    self resize: ev.
+    pump := [self pumpLoop] forkAt: Desktop compositorPriority + 1.
+    pump name: 'écran natif'.
+    "glyphes du code rastérisés d'avance, sous les calculs : la première image va plus vite"
+    prewarm := [self prewarmGlyphs] forkAt: 3
+  ]
+  prewarmGlyphs [
+    #(#code #codeBold) do: [:role | | f |
+      f := theme font: role.
+      32 to: 126 do: [:cp | f glyphFor: cp]]
+  ]
+  pumpLoop [ [self handle: session nextEvent] whileTrue. pump := nil ]
+  "un événement de l'assistant -> la file du bureau (codage du terminal) ; faux à la fermeture"
+  handle: ev [
+    | m cx cy |
+    ev isInteger ifTrue: [
+      (Key isMouse: ev) ifFalse: [queue nextPut: ev. ^true].
+      m := MouseEvent from: ev.
+      cx := m x // painter cellWidth min: columns - 1. cy := m y // painter cellHeight min: rows - 1.
+      "un mouvement qui reste dans la même cellule ne dit rien de plus au bureau"
+      (m action = 2 and: [lastCell = {cx. cy. m button}]) ifTrue: [^true].
+      lastCell := {cx. cy. m button}.
+      queue nextPut: (MouseEvent encode: m button action: m action x: cx y: cy mods: m mods).
+      ^true].
+    ev isArray ifFalse: [^true].
+    ev first == #size ifTrue: [self resize: ev. queue nextPut: Key signal].
+    ev first == #close ifTrue: [queue nextPut: -1. ^false].
+    "page web : le texte collé, comme un collage du terminal (au plus 1 Mo)"
+    (ev first == #paste and: [(ev at: 2) isString]) ifTrue: [
+      queue nextPut: Key pasteStart.
+      ((ev at: 2) copyFrom: 1 to: ((ev at: 2) size min: 1048576)) codePoints do: [:cp | queue nextPut: cp].
+      queue nextPut: Key pasteEnd].
+    ^true
+  ]
+  "{#size. largeur. hauteur. échelle} : nouvelle grille ; le thème suit l'échelle de l'écran"
+  resize: ev [
+    (ev at: 4) = theme deviceScale ifFalse: [self useTheme: (theme withDeviceScale: (ev at: 4))].
+    pixelSize := {ev at: 2. ev at: 3}.
+    columns := painter columnsFor: (ev at: 2).
+    rows := painter rowsFor: (ev at: 3)
+  ]
+
+  "--- protocole du bureau (comme TerminalDevice)"
+  columns [ ^columns ]
+  rows [ ^rows ]
+  inputReady [ ^queue isEmpty not ]
+  readEvent [ ^queue next ]
+  readEventOrSignal [ ^queue next ]
+  wakeUp [ queue nextPut: Key signal ]
+  isNative [ ^true ]
+  enter [ ]
+  present: aScreen [
+    | rects |
+    rects := painter paint: aScreen.
+    rects isEmpty ifTrue: [^self].
+    session show: painter form rects: rects.
+    session present
+  ]
+  leave [ ]
+  close [
+    pump isNil ifFalse: [pump terminate. pump := nil].
+    prewarm isNil ifFalse: [prewarm terminate. prewarm := nil].
+    session close
+  ]
+]
+
+"unité du noyau : noms libres déclarés (82-units.st, vérifié par tests/sunit/kernelunits.st)"
+"requires: Array CellPainter Desktop DisplaySession Key MonolitheTheme MouseEvent Object Screen SharedQueue UiSettings"

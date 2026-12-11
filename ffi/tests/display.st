@@ -1,0 +1,57 @@
+"Assistant d'affichage en C contre la VM (IHM native, étape 5) : st --test ffi/tests/display.st
+ (ffi/test.sh ; l'assistant : $ST_DISPLAY, sinon ffi/st-display). Mode --headless : l'image est
+ gardée sans fenêtre, sans écran. Ne touche à aucun fichier : lance l'assistant et lui parle par ses
+ tubes. Les mêmes vérifications que tests/sunit/display.st (assistant simulé), sur le vrai."
+TestCase subclass: DisplayHelperTest [
+  | session |
+  DisplayHelperTest class >> defaultTimeoutMs [ ^120000 ]
+  setUp [ session := DisplaySession open: #('--headless') ]
+  tearDown [ session close ]
+  pattern: w height: h [
+    | f |
+    f := Form width: w height: h color: 16rE6E6E1.
+    f fill: (Rect x: 3 y: 2 width: 10 height: 5) color: 16rFFCB00.
+    f dither: (Rect x: 20 y: 10 width: 30 height: 20) color: 0 color: 16rFFFFFF.
+    ^f
+  ]
+  testOpenAnnouncesSize [
+    session openTitle: 'essai' width: 64 height: 40.
+    (self expect: session nextEvent) to equal: #(#size 64 40 1)
+  ]
+  testDamageAndScrollKeepTheImageInStep [
+    | f |
+    session openTitle: 'essai' width: 300 height: 200.
+    session nextEvent.
+    f := self pattern: 300 height: 200.
+    session showAll: f.
+    (self expect: session remoteChecksum) to equal: (DisplaySimulator checksumOf: f).
+    f scroll: (Rect x: 10 y: 10 width: 200 height: 150) dx: 3 dy: -9.
+    session scroll: (Rect x: 10 y: 10 width: 200 height: 150) dx: 3 dy: -9.
+    (self expect: session remoteChecksum) to equal: (DisplaySimulator checksumOf: f).
+    f scroll: (Rect x: 0 y: 0 width: 300 height: 200) dx: -5 dy: 12.
+    session scroll: (Rect x: 0 y: 0 width: 300 height: 200) dx: -5 dy: 12.
+    f fill: (Rect x: -5 y: 190 width: 400 height: 40) color: 16rC8102E.
+    session show: f rect: (Rect x: 0 y: 190 width: 300 height: 10).
+    (self expect: session remoteChecksum) to equal: (DisplaySimulator checksumOf: f)
+  ]
+  testLargeDamage [
+    | f |
+    session openTitle: 'grand' width: 1280 height: 800.
+    session nextEvent.
+    f := self pattern: 1280 height: 800.
+    session showAll: f.
+    (self expect: session remoteChecksum) to equal: (DisplaySimulator checksumOf: f)
+  ]
+  testEventsComeBackTranslated [
+    session echo: #(#key 'a' 97 2 true); echo: #(#mouse #down 300 200 1 0); echo: #(#focus false).
+    session sync.
+    (self expect: (Key describe: session nextEvent)) to equal: 'ctrl+a'.
+    (self expect: (MouseEvent from: session nextEvent) describe) to equal: 'mouse-left-press@300,200'.
+    (self expect: session nextEvent) to equal: #(#focus false)
+  ]
+  "un message inconnu ou mal formé est ignoré, l'assistant continue"
+  testBadMessagesAreIgnored [
+    session send: #(#zorglub 1 2); send: #(#damage 0 0 10 10 'pas des pixels'); send: #(#damage 0 0 -1 99999999 #[1 2 3]); send: #(#scroll 1 2).
+    (self expect: session sync) to beAtLeast: 0
+  ]
+]

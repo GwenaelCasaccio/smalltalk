@@ -126,7 +126,8 @@ export function vmworkerImports(getInstance, host) {
 // La VM : module instancié (octets ou WebAssembly.Module déjà compilé), appels des fonctions
 // exportées (web/src/lib.rs) ; `host` : conteneurs dans des Workers (containers.js) ; `relay` :
 // URL du relais réseau (net.js), `onNet` : appelé après chaque événement réseau (réveil).
-export async function loadVm(wasm, log, host = null, relay = null, onNet = () => {}) {
+// `display` : l'écran de la page pour la socket réservée (net.js), ou null.
+export async function loadVm(wasm, log, host = null, relay = null, onNet = () => {}, display = null) {
   let memory;
   let inst = null;
   let api = null;
@@ -135,7 +136,7 @@ export async function loadVm(wasm, log, host = null, relay = null, onNet = () =>
     wasi_snapshot_preview1: wasiImports(() => memory, log),
     vmjit: vmjitImports(() => inst),
     vmworker: vmworkerImports(() => inst, host),
-    vmnet: vmnetImports(() => inst, relay, netEvent),
+    vmnet: vmnetImports(() => inst, relay, netEvent, display),
   };
   const r = await WebAssembly.instantiate(wasm, imports);
   const instance = r.instance ?? r;

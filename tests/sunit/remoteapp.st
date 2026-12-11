@@ -408,3 +408,93 @@ TestCase subclass: RemoteAppTest [
      (self expect: (other mainWindow buffer text includesSubstring: 'dernier=98')) to beTrue] ensure: [other forceQuit]
   ]
 ]
+
+"IHM native, étape 9 : un hôte à l'écran natif reçoit les décorations des fenêtres de l'enfant"
+Application subclass: RemoteButtonApp [
+  RemoteButtonApp class >> appName [ ^'Boutons' ]
+  start [
+    | v |
+    super start.
+    v := Vertical new.
+    v add: (Button label: 'OK' do: [nil]) size: (Constraint fixed: 1).
+    v add: (Checkbox label: 'Case' value: true) size: (Constraint fixed: 1).
+    self open: v title: 'Boutons'
+  ]
+]
+
+TestCase subclass: RemoteDecorationsTest [
+  | desktop app |
+  RemoteDecorationsTest class >> defaultTimeoutMs [ ^60000 ]
+  setUp [
+    desktop := Desktop on: (Screen width: 80 height: 24).
+    desktop screen collectDecorations.
+    app := RemoteApplication launch: #RemoteButtonApp in: desktop.
+    [desktop windows size = 1] whileFalse: [(Delay forMilliseconds: 10) wait].
+    app waitIdle: 10000
+  ]
+  tearDown [ app forceQuit ]
+  testChildDecorationsReachTheHost [
+    | kinds b |
+    b := desktop windows first buffer.
+    (self expect: b isDecorating) to beTrue.
+    kinds := (b decorations collect: [:d | d first]) asArray.
+    (self expect: (#(#wtitle #wframe #button #check) allSatisfy: [:k | kinds includes: k])) to beTrue.
+    (self expect: ((b decorations detect: [:d | d first == #button]) at: 4) first) to equal: 'OK'.
+    (self expect: ((b decorations detect: [:d | d first == #wtitle]) at: 4) first) to equal: 'Boutons'.
+    "composées avec la fenêtre sur l'écran du bureau"
+    desktop invalidate. desktop drawDamaged.
+    (self expect: (desktop screen decorations anySatisfy: [:d | d first == #button])) to beTrue
+  ]
+]
+
+"une liste plus haute que sa fenêtre : barre de défilement"
+Application subclass: RemoteScrollApp [
+  RemoteScrollApp class >> appName [ ^'Défilement' ]
+  start [
+    | v |
+    super start.
+    v := Vertical new.
+    1 to: 40 do: [:i | v add: (Label text: 'ligne ' , i printString) size: (Constraint fixed: 1)].
+    self open: (ScrollView on: v) title: 'Défilement'
+  ]
+]
+
+"le côté des barres de défilement, changé sur l'hôte (Préférences), passe à l'application dans sa VM"
+TestCase subclass: RemoteScrollSideTest [
+  | desktop app |
+  RemoteScrollSideTest class >> defaultTimeoutMs [ ^60000 ]
+  setUp [
+    desktop := Desktop on: (Screen width: 80 height: 24).
+    desktop screen collectDecorations.
+    app := RemoteApplication launch: #RemoteScrollApp in: desktop.
+    [desktop windows size = 1] whileFalse: [(Delay forMilliseconds: 10) wait].
+    app waitIdle: 10000
+  ]
+  tearDown [ app forceQuit. Theme current scrollSide: #right ]
+  barX [
+    | d |
+    d := desktop windows first buffer decorations detect: [:e | e first == #scroll] ifNone: [^nil].
+    ^(d at: 2) x
+  ]
+  testScrollSideFollowsTheHost [
+    | right left |
+    right := self barX.
+    (self expect: right notNil) to beTrue.
+    desktop applyUiSettings: (UiSettings new scrollSide: #left; yourself).
+    (self expect: (app waitIdle: 10000)) to beTrue.
+    left := self barX.
+    (self expect: left < right) to beTrue.
+    "et retour à droite"
+    desktop applyUiSettings: UiSettings new.
+    (self expect: (app waitIdle: 10000)) to beTrue.
+    (self expect: self barX) to equal: right
+  ]
+  "une valeur inconnue venue de l'hôte est ignorée par l'enfant"
+  testUnknownSideIsIgnored [
+    | right |
+    right := self barX.
+    app sendEvent: 'settings' with: #(#middle).
+    (self expect: (app waitIdle: 10000)) to beTrue.
+    (self expect: self barX) to equal: right
+  ]
+]

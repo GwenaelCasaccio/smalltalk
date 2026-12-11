@@ -22,6 +22,7 @@ Historique des plans, détails de mise en œuvre et mesures, rangés par thème.
 | [shell.md](shell.md) | Shell : REPL, programmes, fichiers, pipes, blocs, complétion, corbeille |
 | [commandes.md](commandes.md) | Plan des commandes externes `!…!` (interpolation `@{…}`, grammaire des mots) |
 | [bureau.md](bureau.md) | Bureau : écran, widgets, applications, compositeur, éditeur, outils |
+| [ihm-native.md](ihm-native.md) | IHM native « Monolithe » : bureau en pixels, rendu en Smalltalk, polices et icônes vectorielles |
 | [code.md](code.md) | Outils du code : miroirs, modèles, différences, bootstrap, déploiement, catégories, changesets |
 | [conteneurs.md](conteneurs.md) | Conteneurs : mondes, VM enfants, ordonnancement, priorités, modèles, outil |
 | [vats.md](vats.md) | Vats et vats légers |

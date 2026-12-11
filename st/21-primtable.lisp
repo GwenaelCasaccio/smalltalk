@@ -242,7 +242,7 @@
 (prim-def! 268 "profilerStop" 8)  ; Profiler class>>primStop
 (prim-def! 269 "profilerData" 8)  ; Profiler class>>primData
 (prim-def! 270 "profilerIsRunning" 8)  ; Profiler class>>isRunning
-(prim-def! 271 "screenBlitClip" 0)  ; Screen>>blit:x:y:clip:
+(prim-def! 271 "screenBlitClip" 0)  ; Screen>>primBlit:x:y:clip:
 (prim-def! 272 "vmWorldSpawn" 9)  ; VmWorld class>>primSpawn:
 (prim-def! 273 "vmWorldSendBytes" 0)  ; VmWorld class>>primSend:bytes:
 (prim-def! 274 "vmWorldReceive" 0)  ; VmWorld class>>primReceive:

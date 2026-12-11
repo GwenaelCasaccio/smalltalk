@@ -112,6 +112,27 @@ Pas de serveur dans une page (`ServerSocket listenOn:` échoue) : le serveur de 
 ailleurs (`st --chat-server`). L'aléa (sels, mots de passe) est celui du navigateur
 (`crypto.getRandomValues`).
 
+## Écran natif (IHM native)
+
+Le bureau natif (thème Monolithe, `docs/bureau.md`) tourne aussi dans la page : `?gui=native` dans
+l'URL (mode REPL : la page tape `:gui native`), ou `:gui native` au REPL. La page cache le terminal
+et montre un `<canvas>` ; Ctrl-Q le referme et rend le terminal.
+
+C'est le même protocole que l'assistant `ffi/st-display` du binaire `st`, sur un autre transport :
+`Platform current displayTransport:` rend, dans une `WebPlatform`, une socket vers l'adresse
+réservée `st-display:0`, que `web/www/net.js` ne fait pas passer par le relais : ses octets vont
+à la page (`display.js`, par le Worker), qui garde l'image en B G R x, copie les rectangles de
+dommages et les montre par `putImageData`, et renvoie touches, souris, molette, focus, taille et
+collage (`{#paste. texte}`, que le bureau natif fait collage du terminal). Le rendu reste en
+Smalltalk dans la VM WASM : mêmes pixels que la fenêtre native (empreintes égales).
+
+Mesures et limites :
+
+- **Tas** : l'image de l'écran est un objet du tas (1280 × 800 pixels : 4 Mo), d'où un tas de 64 Mo pour `?gui=native`. Ailleurs la page prend 32 Mo ; `?heap=N` choisit, 32 au moins.
+- **Pixels** : la page compte en pixels de l'écran (`devicePixelRatio` arrondi).
+- **Première image** : l'image de la page emporte les caches du rendu natif (glyphes, icônes, décorations), remplis aux échelles 1 et 2 avant d'être écrite (`Platform>>warmUpImage`, `st/kernel/99-zzwarmup.st`). Sans eux, la première image du bureau prenait ≈ 10 s sous Node à 1280 × 800, faute de JIT des méthodes ; avec eux, ≈ 0,9 s, et ≈ 2 s dans Chromium entre le clic sur Démarrer et le bureau peint. Les images suivantes ne repeignent que ce qui change.
+- **Coût** : l'image passe de 5,6 à 6,4 Mo compressée, et le noyau vivant de ≈ 13 à ≈ 16 Mo. Il ne tient donc plus dans 16 Mo, d'où le tas de 32 Mo.
+
 ## Tests sous Node
 
 | test | ce qu'il vérifie |
@@ -121,6 +142,7 @@ ailleurs (`st --chat-server`). L'aléa (sels, mots de passe) est celui du naviga
 | `node wasm/web-smoke.mjs web/www/vm_web.wasm [web/www/st.img]` | démarrage, tous les exemples de tutoriels, fichiers, langue et progression gardés |
 | `node wasm/worker-smoke.mjs web/www/vm_web.wasm web/www/st.img` | conteneurs dans des Workers (`worker_threads`) : mémoire à part, deux à la fois, budget, copie, bac à sable |
 | `node wasm/net-smoke.mjs web/www/vm_web.wasm web/www/st.img target/release/st` | réseau par le relais vers un vrai `st --chat-server` en TLS épinglé ; message relu par un client natif |
+| `node wasm/display-smoke.mjs web/www/vm_web.wasm web/www/st.img` | écran natif de la page sur un canvas simulé : taille, dommages et défilement (empreinte de la page = celle de la VM), touche, souris, molette, collage, fermeture, bureau natif entier (`DISPLAY_CAPTURE=f.ppm` : son image) |
 
 Exécuteur des tests : `CARGO_TARGET_WASM32_WASIP1_RUNNER="node --no-warnings $PWD/wasm/wasi-run.mjs"`.
 
@@ -145,4 +167,4 @@ Exécuteur des tests : `CARGO_TARGET_WASM32_WASIP1_RUNNER="node --no-warnings $P
 - Une primitive longue bloque son Worker (comme la CLI bloque sa VM).
 - Pas de programmes (`run`, jobs) ni de vrai système de fichiers : ceux de `MemFs` (simulés).
 - Le menu « Coller » du bureau ne lit pas le presse-papiers du navigateur (Ctrl-V, si).
-- Mémoire : chaque conteneur réserve la mémoire de la VM copiée (≈ 150 Mo pour un tas de 16 Mo).
+- Mémoire : chaque conteneur réserve la mémoire de la VM copiée, avec le même tas que la page (il part d'un instantané de sa mémoire). Sous Node, un processus avec une VM occupe ≈ 440 Mo à 16 Mo de tas, ≈ 560 à 32, ≈ 800 à 64.

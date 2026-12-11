@@ -36,4 +36,17 @@ fn main() {
     out.push_str(&table("KERNEL", &list(&kernel, "st")));
     let dest = Path::new(&std::env::var("OUT_DIR").unwrap()).join("embedded.rs");
     std::fs::write(dest, out).unwrap();
+    // ressources de la bibliothèque (op Sys RESOURCE) : polices de st/fonts/ et leurs licences
+    let fonts = st.join("fonts");
+    println!("cargo:rerun-if-changed={}", fonts.display());
+    let mut res = String::from("// généré par build.rs : ressources embarquées\npub static RESOURCES: &[(&str, &[u8])] = &[\n");
+    let mut files: Vec<_> = ["ttf", "otf", "txt"].iter().flat_map(|e| list(&fonts, e)).collect();
+    files.sort();
+    for p in files {
+        let file = p.file_name().unwrap().to_string_lossy();
+        let path = p.canonicalize().unwrap();
+        writeln!(res, "    (\"fonts/{file}\", include_bytes!({:?})),", path.display().to_string()).unwrap();
+    }
+    res.push_str("];\n");
+    std::fs::write(Path::new(&std::env::var("OUT_DIR").unwrap()).join("resources.rs"), res).unwrap();
 }

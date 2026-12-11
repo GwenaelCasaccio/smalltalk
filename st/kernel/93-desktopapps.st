@@ -568,6 +568,9 @@ Application class extend [
 ]
 
 Application extend [
+  "réglages de l'interface changés (Préférences) : rien pour une application de l'hôte, qui dessine
+   avec le thème courant ; RemoteApplication les envoie à sa VM"
+  uiSettingsChanged: aUiSettings [ ^self ]
   "noms des menus de l'application (ceux de sa classe ; une application dans une VM à part : ceux
    que l'enfant annonce)"
   menuBar [ ^self class menuBar ]
@@ -648,7 +651,7 @@ Desktop extend [
       r add: {x. w. kind. obj. text}.
       x := x + w].
     app := self activeApplication.
-    menus := app isNil ifTrue: [#()] ifFalse: [app menuBar].
+    menus := (app isNil or: [self menuStyle == #vertical]) ifTrue: [#()] ifFalse: [app menuBar].
     wins := OrderedCollection new.
     opened doWithIndex: [:w :i | wins add: ' ' , i printString , ':' , w title , ' '].
     fixed := 3 + (app isNil ifTrue: [0] ifFalse: [(Utf8 columnsOf: app appName) + 3]).
@@ -679,7 +682,8 @@ Desktop extend [
       (s at: 3) == #appName ifTrue: [a := t status + Attr bold].
       ((s at: 3) == #window and: [(s at: 4) isActive]) ifTrue: [a := t menuSelected].
       (s at: 1) < (screen width - 10) ifTrue: [c text: (s at: 5) x: (s at: 1) y: 0 width: (screen width - 10 - (s at: 1) max: 0) attr: a]].
-    c text: (I18n ui: (mode == #floating ifTrue: [' flottant '] ifFalse: [' pavage '])) x: screen width - 10 y: 0 attr: t status
+    c text: (I18n ui: (mode == #floating ifTrue: [' flottant '] ifFalse: [' pavage '])) x: screen width - 10 y: 0 attr: t status.
+    screen isDecorating ifTrue: [self decorateTopBarOn: c]
   ]
   "pied de page : raccourcis de l'application active (et quelques-uns du bureau)"
   footerText [
@@ -704,6 +708,7 @@ Desktop extend [
     | app |
     app := self activeApplication.
     (app isNil or: [app menuBar isEmpty]) ifTrue: [^self openMainMenu].
+    self menuStyle == #vertical ifTrue: [^self openVerticalMenu].
     self openAppMenu: app menuBar first
   ]
   openAppMenu: aName [
@@ -711,7 +716,7 @@ Desktop extend [
     app := self activeApplication.
     app isNil ifTrue: [^self].
     seg := self topBarSegments detect: [:s | (s at: 3) == #menu and: [(s at: 4) = aName]] ifNone: [nil].
-    self openMenu: (app menuEntriesFor: aName) atX: (seg isNil ifTrue: [0] ifFalse: [seg at: 1]) y: 1.
+    self openMenu: (self tearOffEntries: (app menuEntriesFor: aName) named: aName for: app) atX: (seg isNil ifTrue: [0] ifFalse: [seg at: 1]) y: 1.
     names := app menuBar.
     i := names indexOf: aName.
     overlay onSide: [:dir | self openAppMenu: (names at: (i - 1 + dir) \\ names size + 1)]
