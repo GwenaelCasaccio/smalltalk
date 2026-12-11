@@ -348,15 +348,30 @@ Object subclass: FontFace [
   ]
 
   "contour du glyphe g en pixels : x' = ox + x * sx, y' = oy - y * sy (y vers le bas)"
+  "contour du glyphe g à l'échelle sx sy (entiers ou fractions : taille / unités par em), origine
+   ox oy. Path prend chaque coordonnée en flottant (asFloat) : pour une coordonnée entière, la valeur
+   exacte ox + c × sx est calculée en une division flottante d'entiers, (ox × d + c × n) / d, qui
+   rend le même flottant que la Fraction réduite convertie (la division flottante est correctement
+   arrondie, la fraction est la même) sans l'arithmétique des fractions (pgcd à chaque opération) :
+   les pixels ne changent pas"
   pathOf: g scaleX: sx y: sy originX: ox y: oy [
-    | p |
+    | p fx fy |
     p := Path new.
+    ((sx isInteger or: [sx isFraction]) and: [(sy isInteger or: [sy isFraction]) and: [ox isInteger and: [oy isInteger]]])
+      ifTrue: [ | nx dx ny dy ax ay dxf dyf |
+        nx := sx numerator. dx := sx denominator. ny := sy numerator. dy := sy denominator.
+        ax := ox * dx. ay := oy * dy. dxf := dx asFloat. dyf := dy asFloat.
+        fx := [:c | c isInteger ifTrue: [(ax + (c * nx)) asFloat / dxf] ifFalse: [ox + (c * sx)]].
+        fy := [:c | c isInteger ifTrue: [(ay - (c * ny)) asFloat / dyf] ifFalse: [oy - (c * sy)]]]
+      ifFalse: [
+        fx := [:c | ox + (c * sx)].
+        fy := [:c | oy - (c * sy)]].
     (self outlineOf: g) do: [:cmd | | k |
       k := cmd first.
-      k == #m ifTrue: [p moveTo: ox + ((cmd at: 2) * sx) y: oy - ((cmd at: 3) * sy)].
-      k == #l ifTrue: [p lineTo: ox + ((cmd at: 2) * sx) y: oy - ((cmd at: 3) * sy)].
-      k == #q ifTrue: [p quadTo: ox + ((cmd at: 2) * sx) y: oy - ((cmd at: 3) * sy) x: ox + ((cmd at: 4) * sx) y: oy - ((cmd at: 5) * sy)].
-      k == #c ifTrue: [p curveTo: ox + ((cmd at: 2) * sx) y: oy - ((cmd at: 3) * sy) c2x: ox + ((cmd at: 4) * sx) y: oy - ((cmd at: 5) * sy) x: ox + ((cmd at: 6) * sx) y: oy - ((cmd at: 7) * sy)]].
+      k == #m ifTrue: [p moveTo: (fx value: (cmd at: 2)) y: (fy value: (cmd at: 3))].
+      k == #l ifTrue: [p lineTo: (fx value: (cmd at: 2)) y: (fy value: (cmd at: 3))].
+      k == #q ifTrue: [p quadTo: (fx value: (cmd at: 2)) y: (fy value: (cmd at: 3)) x: (fx value: (cmd at: 4)) y: (fy value: (cmd at: 5))].
+      k == #c ifTrue: [p curveTo: (fx value: (cmd at: 2)) y: (fy value: (cmd at: 3)) c2x: (fx value: (cmd at: 4)) y: (fy value: (cmd at: 5)) x: (fx value: (cmd at: 6)) y: (fy value: (cmd at: 7))]].
     ^p
   ]
   printOn: aStream [ aStream nextPutAll: 'FontFace('; nextPutAll: name; nextPutAll: (cff isNil ifTrue: [', glyf, '] ifFalse: [', CFF, ']); print: numGlyphs; nextPutAll: ' glyphes)' ]

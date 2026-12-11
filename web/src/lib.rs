@@ -166,8 +166,13 @@ fn compile_program(heap: u64) -> Result<vm::lang::Compiled, String> {
     let mut srcs: Vec<(&str, &str)> = runtime.iter().map(|(n, s)| (n.as_str(), *s)).collect();
     srcs.extend(vm::lang::LISP_COMPILER);
     srcs.push(("(pilote)", driver));
+    // mémoire Lisp, en cellules : les deux blocs du tas Smalltalk (om-init!, `heap` octets chacun : le
+    // tas de la page ne grandit pas) et 32 Mo pour le reste (runtime, unités Lisp, piece tables de
+    // l'éditeur ; ≈ 8 Mo après le démarrage). La CLI réserve `heap_max` cellules (8 fois plus) par
+    // un mmap paresseux ; ici la mémoire WASM est un Vec, et toute la réserve compte dans la
+    // mémoire du processus (≈ 190 Mo de trop pour un tas de 32 Mo).
     let opts = CompileOptions {
-        heap_cells: (heap + (3 << 20)).max(1 << 23),
+        heap_cells: (2 * heap + (32 << 20)) / 8,
         prelude: true,
         spare_globals: 1024,
     };

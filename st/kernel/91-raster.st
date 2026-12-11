@@ -144,6 +144,8 @@ Object subclass: Coverage [
   | width height alphas runs |
   Coverage class >> width: w height: h alphas: aByteArray [ ^self basicNew setWidth: w height: h alphas: aByteArray ]
   setWidth: w height: h alphas: a [ width := w. height := h. alphas := a ]
+  "plages déjà calculées (Rasterizer, au passage qui écrit les alphas) : mêmes valeurs que runs"
+  setRuns: anArray [ runs := anArray ]
   width [ ^width ]
   height [ ^height ]
   alphas [ ^alphas ]
@@ -237,7 +239,7 @@ Object subclass: Rasterizer [
   MaxPixels := 4194304.
   Rasterizer class >> coverageOf: aPath width: w height: h [ ^self coverageOf: aPath width: w height: h rule: #nonzero ]
   Rasterizer class >> coverageOf: aPath width: w height: h rule: rule [
-    | acc out |
+    | acc out even rows |
     (w < 0 or: [h < 0]) ifTrue: [^RasterError signal: 'raster : taille négative'].
     w * h > MaxPixels ifTrue: [^RasterError signal: 'raster : trop grand'].
     acc := Array new: (w + 2) * h withAll: 0.
@@ -250,16 +252,31 @@ Object subclass: Rasterizer [
           self accumulate: acc w: w h: h
             x0: ((c at: 2 * i - 1) * 256.0) rounded y0: ((c at: 2 * i) * 256.0) rounded
             x1: ((c at: 2 * j - 1) * 256.0) rounded y1: ((c at: 2 * j) * 256.0) rounded]]].
+    "somme des cases de chaque rangée : la plupart sont à 0 (seules les cellules des bords reçoivent
+     quelque chose), la valeur ne change alors pas ; les pixels à 0 restent ceux du ByteArray neuf.
+     Contrôles en ligne (ifTrue:), sans envoi par pixel : c'est la boucle la plus chaude du rendu"
     out := ByteArray new: w * h.
-    0 to: h - 1 do: [:y | | sum base |
-      sum := 0. base := y * (w + 2).
-      0 to: w - 1 do: [:x | | a |
-        sum := sum + (acc at: base + x + 1).
-        a := rule == #evenOdd
-          ifTrue: [ | m | m := sum abs \\ 131072. m > 65536 ifTrue: [131072 - m] ifFalse: [m]]
-          ifFalse: [sum abs min: 65536].
-        out at: y * w + x + 1 put: (a * 255 + 32768 bitShift: -16)]].
-    ^Coverage width: w height: h alphas: out
+    rows := Array new: h.
+    even := rule == #evenOdd.
+    "les plages (Coverage>>runs) viennent au même passage : une plage ne change qu'avec la somme"
+    0 to: h - 1 do: [:y | | sum base o a r start |
+      sum := 0. a := 0. base := y * (w + 2). o := y * w. r := OrderedCollection new. start := 0.
+      1 to: w do: [:x | | d |
+        d := acc at: base + x.
+        d = 0 ifFalse: [ | m n |
+          sum := sum + d.
+          m := sum < 0 ifTrue: [0 - sum] ifFalse: [sum].
+          even
+            ifTrue: [m := m \\ 131072. m > 65536 ifTrue: [m := 131072 - m]]
+            ifFalse: [m > 65536 ifTrue: [m := 65536]].
+          n := m * 255 + 32768 bitShift: -16.
+          n = a ifFalse: [
+            a = 0 ifFalse: [r add: start; add: x - 1 - start; add: a].
+            start := x - 1. a := n]].
+        a = 0 ifFalse: [out at: o + x put: a]].
+      a = 0 ifFalse: [r add: start; add: w - start; add: a].
+      rows at: y + 1 put: r asArray].
+    ^(Coverage width: w height: h alphas: out) setRuns: rows
   ]
   "segment en 1/256 de pixel ; seules les rangées 0..h-1 comptent"
   Rasterizer class >> accumulate: acc w: w h: h x0: ax0 y0: ay0 x1: ax1 y1: ay1 [
