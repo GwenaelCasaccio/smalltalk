@@ -629,7 +629,10 @@ fn the_desktop_stays_responsive_during_long_primitives() {
     // 100 ms (préemption entre deux appels bornés ; chantier des primitives longues) ; mesuré après
     // 300 ms : une image du compositeur (priorité 6) peut durer plus de 100 ms juste après
     // l'ouverture de la fenêtre (107 à 109 ms mesurées, sur master aussi), et la mesure ne doit pas
-    // dépendre de ce que le rythme la fasse tomber dessus
+    // dépendre de ce que le rythme la fasse tomber dessus. Médiane de cinq réveils : une seule mesure
+    // pouvait encore tomber sur une telle image (un changement du GC sans effet sur les pauses l'y a
+    // fait tomber : 20 réveils mesurés, de 19 à 67 ms, contre 20 à 70 ms avant) ; des primitives
+    // longues retarderaient tous les réveils
     let mut now = tool('W');
     now.extend(typed(
         "X := 0. [Smalltalk gc. X := X + 1. ((1 bitShift: 40000) // ((1 bitShift: 20000) + 7)) printString size] repeat",
@@ -637,7 +640,7 @@ fn the_desktop_stays_responsive_during_long_primitives() {
     now.push(ctrl('d'));
     let mut later = tool('W');
     later.extend(typed(
-        "| t | (Delay forMilliseconds: 300) wait. t := Delay millisecondClock. (Delay forMilliseconds: 10) wait. {X > 0. (Delay millisecondClock - t) < 100}",
+        "| t m | (Delay forMilliseconds: 300) wait. m := OrderedCollection new. 5 timesRepeat: [t := Delay millisecondClock. (Delay forMilliseconds: 10) wait. m add: Delay millisecondClock - t]. {X > 0. (m asSortedCollection asArray at: 3) < 100}",
     ));
     later.push(ctrl('p'));
     let mut vm = make_vm(&[Step::Gui], now, 100, 24);
