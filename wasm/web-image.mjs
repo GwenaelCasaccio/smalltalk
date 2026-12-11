@@ -8,7 +8,10 @@ import { loadVm } from "../web/www/wasi.js";
 
 const [wasm = "web/www/vm_web.wasm", out = "web/www/st.img"] = process.argv.slice(2);
 const vm = await loadVm(await readFile(wasm), (s) => console.error(s));
-if (vm.boot(80, 24, 1, 16, null) !== 0) {
+// tas de 32 Mo, le plus petit de la page (une image ne se reprend pas dans un tas plus petit que
+// celui où elle a été écrite) : le noyau vivant en occupe ≈ 13, les caches du rendu natif remplis
+// avant l'écriture de l'image (st/kernel/99-zzwarmup.st, échelles d'écran 1 et 2) ≈ 3 de plus
+if (vm.boot(80, 24, 1, 32, null) !== 0) {
   console.error(new TextDecoder().decode(vm.output()));
   process.exit(1);
 }

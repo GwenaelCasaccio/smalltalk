@@ -42,6 +42,9 @@ Object subclass: Platform [
 "binaire st : session graphique (Wayland, X11, macOS) ou SSH"
 Platform subclass: NativePlatform [
   name [ ^#native ]
+  "rien d'avance : l'image du binaire sert au terminal comme à la fenêtre native, ses caches se
+   remplissent à l'usage (et le JIT des méthodes rend la première image rapide)"
+  warmUpImage [ ^self ]
   "écran natif (IHM native) : l'assistant ST_DISPLAY, sinon st-display à côté de st, sinon
    ffi/st-display du dépôt, lancé comme un programme ; trames sur ses tubes"
   displayTransport: options [
@@ -67,6 +70,10 @@ Platform subclass: WebPlatform [
   runsPrograms [ ^false ]
   clipboardBackend [ ^#osc52 ]
   preferencesDirectory [ ^'/.st' ]
+  "avant l'écriture de l'image de la page (99-zzwarmup.st) : caches du rendu natif remplis aux
+   échelles d'écran courantes (pas de JIT des méthodes dans la page : la première image du bureau
+   natif passe de ≈ 10 s à ≈ 1 s)"
+  warmUpImage [ NativeCellDevice prewarmScales: #(1 2) ]
   "écran natif : le canvas de la page, par la socket réservée st-display:0 (web/www/net.js et
    display.js : même protocole que l'assistant)"
   displayTransport: options [
@@ -78,4 +85,4 @@ Platform subclass: WebPlatform [
 ]
 
 "unité du noyau : noms libres déclarés (82-units.st, vérifié par tests/sunit/kernelunits.st)"
-"requires: Array DisplayError Fs Job JobByteStream Object OrderedCollection RpcStreamTransport Smalltalk Socket SystemClipboard"
+"requires: Array DisplayError Fs Job JobByteStream NativeCellDevice Object OrderedCollection RpcStreamTransport Smalltalk Socket SystemClipboard"

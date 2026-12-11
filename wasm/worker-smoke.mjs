@@ -12,14 +12,14 @@ const image = process.argv[3] ? new Uint8Array(await readFile(process.argv[3])) 
 const module = await WebAssembly.compile(await readFile(file));
 let woken = false;
 const host = new ContainerHost({
-  module, heapMb: 16, wake: () => { woken = true; }, keepSpare: true,
+  module, heapMb: 32, wake: () => { woken = true; }, keepSpare: true,
   newWorker: () => new Worker(new URL("../web/www/container.js", import.meta.url)),
 });
 const vm = await loadVm(module, () => {}, host);
 host.attach(vm);
 const dec = new TextDecoder();
 const strip = (s) => s.replace(/\x1b\[[0-9;?]*[A-Za-z]/g, "");
-if (vm.boot(100, 30, 1, 16, image) !== 0) { console.error(dec.decode(vm.output())); process.exit(1); }
+if (vm.boot(100, 30, 1, 32, image) !== 0) { console.error(dec.decode(vm.output())); process.exit(1); }
 vm.enableWorkers(true);
 host.prewarm();
 let screen = "";

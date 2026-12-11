@@ -91,10 +91,14 @@ onmessage = async (e) => {
   if (m.boot) {
     postMessage({ status: "chargement de la VM…" });
     const module = await WebAssembly.compileStreaming(fetch("vm_web.wasm"));
-    // conteneurs (VmWorld) : chacun dans son Worker, sur le même module (même programme, tas de
-    // 16 Mo comme la VM de la page)
+    // tas : 32 Mo au moins (choisi par la page : 64 pour l'écran natif, dont l'image est un objet
+    // du tas, 1280 × 800 pixels : 4 Mo) : le noyau vivant en occupe ≈ 16, caches du rendu natif
+    // compris (emportés par l'image, st/kernel/99-zzwarmup.st)
+    const heapMb = Math.max(32, m.boot.heapMb ?? 32);
+    // conteneurs (VmWorld) : chacun dans son Worker, sur le même module (même programme, même tas
+    // que la VM de la page : un conteneur part d'un instantané de sa mémoire)
     const host = new ContainerHost({
-      module, heapMb: 16, wake: () => wake(), keepSpare: true,
+      module, heapMb, wake: () => wake(), keepSpare: true,
       newWorker: () => new Worker(new URL("./container.js", import.meta.url), { type: "module" }),
     });
     // réseau : par le relais (wasm/relay.mjs) choisi par la page (?relay=, build, même origine)
@@ -122,9 +126,7 @@ onmessage = async (e) => {
       }
     } catch (_) { image = null; /* pas d'image : depuis les sources */ }
     postMessage({ status: image ? "démarrage sur l'image…" : "chargement du noyau Smalltalk (≈ 20 s sans image)…" });
-    // tas : 16 Mo, plus pour l'écran natif (?gui=native, ?heap=) dont l'image de l'écran est un
-    // objet du tas (1280 × 800 pixels : 4 Mo)
-    if (vm.boot(m.boot.cols, m.boot.rows, m.boot.mode, m.boot.heapMb ?? 16, image) !== 0) {
+    if (vm.boot(m.boot.cols, m.boot.rows, m.boot.mode, heapMb, image) !== 0) {
       flush();
       postMessage({ status: "échec du démarrage" });
       return;

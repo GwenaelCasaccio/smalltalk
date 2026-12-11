@@ -126,11 +126,12 @@ dommages et les montre par `putImageData`, et renvoie touches, souris, molette, 
 collage (`{#paste. texte}`, que le bureau natif fait collage du terminal). Le rendu reste en
 Smalltalk dans la VM WASM : mêmes pixels que la fenêtre native (empreintes égales).
 
-Mesures et limites : l'image de l'écran est un objet du tas (1280 × 800 pixels : 4 Mo), d'où un tas
-de 64 Mo pour `?gui=native` (`?heap=N` pour choisir ; à 16 Mo l'ouverture échoue : « cannot
-instantiate with this size ») ; la page compte en pixels de l'écran (`devicePixelRatio` arrondi) ;
-sans JIT des méthodes, la première image du bureau (polices rastérisées, décorations) prend ≈ 10 s
-sous Node pour 1280 × 800, les suivantes ne repeignent que ce qui change.
+Mesures et limites :
+
+- **Tas** : l'image de l'écran est un objet du tas (1280 × 800 pixels : 4 Mo), d'où un tas de 64 Mo pour `?gui=native`. Ailleurs la page prend 32 Mo ; `?heap=N` choisit, 32 au moins.
+- **Pixels** : la page compte en pixels de l'écran (`devicePixelRatio` arrondi).
+- **Première image** : l'image de la page emporte les caches du rendu natif (glyphes, icônes, décorations), remplis aux échelles 1 et 2 avant d'être écrite (`Platform>>warmUpImage`, `st/kernel/99-zzwarmup.st`). Sans eux, la première image du bureau prenait ≈ 10 s sous Node à 1280 × 800, faute de JIT des méthodes ; avec eux, ≈ 0,9 s, et ≈ 2 s dans Chromium entre le clic sur Démarrer et le bureau peint. Les images suivantes ne repeignent que ce qui change.
+- **Coût** : l'image passe de 5,6 à 6,4 Mo compressée, et le noyau vivant de ≈ 13 à ≈ 16 Mo. Il ne tient donc plus dans 16 Mo, d'où le tas de 32 Mo.
 
 ## Tests sous Node
 
@@ -166,4 +167,4 @@ Exécuteur des tests : `CARGO_TARGET_WASM32_WASIP1_RUNNER="node --no-warnings $P
 - Une primitive longue bloque son Worker (comme la CLI bloque sa VM).
 - Pas de programmes (`run`, jobs) ni de vrai système de fichiers : ceux de `MemFs` (simulés).
 - Le menu « Coller » du bureau ne lit pas le presse-papiers du navigateur (Ctrl-V, si).
-- Mémoire : chaque conteneur réserve la mémoire de la VM copiée (≈ 150 Mo pour un tas de 16 Mo).
+- Mémoire : chaque conteneur réserve la mémoire de la VM copiée, avec le même tas que la page (il part d'un instantané de sa mémoire). Sous Node, un processus avec une VM occupe ≈ 440 Mo à 16 Mo de tas, ≈ 560 à 32, ≈ 800 à 64.

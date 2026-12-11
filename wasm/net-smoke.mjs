@@ -42,7 +42,7 @@ let woken = false;
 const vm = await loadVm(await readFile(file), () => {}, null, `ws://localhost:${relayPort}/relay`, () => { woken = true; });
 const dec = new TextDecoder();
 const strip = (s) => s.replace(/\x1b\[[0-9;?]*[A-Za-z]/g, "");
-if (vm.boot(100, 30, 1, 16, image) !== 0) await quit(1, dec.decode(vm.output()));
+if (vm.boot(100, 30, 1, 32, image) !== 0) await quit(1, dec.decode(vm.output()));
 let screen = "";
 async function until(pred, ms) {
   const end = Date.now() + ms;

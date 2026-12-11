@@ -97,8 +97,9 @@ document.getElementById("start").onclick = (ev) => {
   const params = new URLSearchParams(location.search);
   const relay = params.get("relay")
     ?? (builtRelay !== undefined ? builtRelay : `${location.protocol === "https:" ? "wss" : "ws"}://${location.host}/relay`);
-  // tas de la VM (Mo) : ?heap=, 64 pour l'écran natif (son image est dans le tas), sinon 16
-  const heapMb = Number(params.get("heap")) || (params.get("gui") === "native" ? 64 : 16);
+  // tas de la VM (Mo) : ?heap=, 64 pour l'écran natif (son image est dans le tas), sinon 32 (le
+  // Worker en prend 32 au moins : le noyau vivant en occupe ≈ 16)
+  const heapMb = Number(params.get("heap")) || (params.get("gui") === "native" ? 64 : 32);
   // ?gui=native : le bureau dans l'écran natif dès le démarrage (le Worker tape :gui native au REPL)
   const native = params.get("gui") === "native" && mode === 1;
   worker.postMessage({ boot: { cols: term.cols, rows: term.rows, mode, relay, heapMb, native } });

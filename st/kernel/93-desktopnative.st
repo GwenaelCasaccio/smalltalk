@@ -11,6 +11,23 @@ Object subclass: NativeCellDevice [
     d openTitle: 'Monolithe' columns: 100 rows: 32.
     ^d
   ]
+  "caches du rendu (glyphes, icônes, décorations) remplis d'avance pour chaque échelle d'écran de
+   scales : un bureau natif rendu une fois sur l'écran simulé, aux réglages par défaut (une petite
+   grille : l'image de l'écran est dans le tas). Les décorations de taille fixe (icônes du bureau,
+   cases, boutons du cadre) servent ensuite à toute taille de fenêtre"
+  NativeCellDevice class >> prewarmScales: scales [
+    scales do: [:s | | dev d |
+      dev := self on: DisplaySession simulated settings: UiSettings new.
+      dev openTitle: 'Monolithe' columns: 1 rows: 1.
+      dev resize: {#size. 1. 1. s}.
+      dev resize: {#size. 40 * dev painter cellWidth. 22 * dev painter cellHeight. s}.
+      [d := Desktop on: (Screen width: dev columns height: dev rows).
+       d device: dev.
+       d invalidate.
+       d refresh.
+       dev prewarmGlyphs]
+        ensure: [dev close]]
+  ]
   NativeCellDevice class >> on: aSession settings: aUiSettings [ ^self basicNew setSession: aSession settings: aUiSettings ]
   setSession: s settings: u [
     session := s. settings := u.
@@ -107,4 +124,4 @@ Object subclass: NativeCellDevice [
 ]
 
 "unité du noyau : noms libres déclarés (82-units.st, vérifié par tests/sunit/kernelunits.st)"
-"requires: Array CellPainter Desktop DisplaySession Key MonolitheTheme MouseEvent Object SharedQueue UiSettings"
+"requires: Array CellPainter Desktop DisplaySession Key MonolitheTheme MouseEvent Object Screen SharedQueue UiSettings"

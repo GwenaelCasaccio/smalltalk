@@ -102,7 +102,8 @@ Bancs déterministes (`./bench/check.sh`) : `pixels` (remplissage, trame, copie,
 `raster` (rastérisation), `fonts` (texte), `icons`, `cells` (écran de cellules peint),
 `decorations` (bureau complet avec ses décorations). Temps réel : `bench/realtime/pixels.st`.
 Ordres de grandeur (natif, 100 × 32 cellules) : repeint complet ≈ 60 ms après la première image,
-un caractère 5 à 14 ms ; dans la page (sans JIT des méthodes), première image ≈ 5 à 10 s.
+un caractère 5 à 14 ms. Dans la page, il n'y a pas de JIT des méthodes ; la première image prend ≈ 1 s, parce que l'image de la page
+emporte les caches du rendu (`Platform>>warmUpImage`). Sans eux, elle prenait ≈ 10 s.
 
 ## Tests
 

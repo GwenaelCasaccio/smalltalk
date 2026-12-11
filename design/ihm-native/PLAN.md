@@ -2,6 +2,8 @@
 
 Validé le 2026-12-10 avec les choix proposés : A, GTK 4 ; B, TrueType puis CFF ; C, une arborescence à deux rendus. Le thème est fixé par les maquettes de ce répertoire (`README.md`). Suivi et mesures : [`docs/journal/ihm-native.md`](../../docs/journal/ihm-native.md).
 
+Restes faits après le plan (2026-12-11) : barre des blocs du shell en décoration, `scrollSide` transmis aux applications dans leur VM, première image du bureau natif dans la page ≈ 1 s (caches du rendu dans l'image de la page).
+
 État : étapes 0 (mesures), 1 (`91-pixels.st`), 2 (`91-raster.st`), 3 (`91-fonts.st`), 4 (`91-icons.st`), 5 (`91-display.st`, `ffi/st-display`) 6 (`91-theme.st`, `93-desktopnative.st` : le bureau en cellules peint dans la fenêtre native) 7 (`91-widgetlook.st` : décorations en pixels des boutons, cases, radios, interrupteurs, progressions) 8 (`93-desktopmonolithe.st` : cadre des fenêtres, barre des menus, menus verticaux et détachés, Dock, icônes du bureau, barres de défilement, Préférences) 9 (décorations des applications dans leur VM, cache des images des décorations, banc `decorations`) 10 (écran natif de la page web : `display.js`, socket réservée `st-display:0`) et 11 (guide `docs/ihm-native.md`, règles d'`AGENTS.md`) faites : **plan terminé**.
 
 Les mesures ajoutent au plan :

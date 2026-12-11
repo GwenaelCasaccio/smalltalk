@@ -575,3 +575,33 @@ L'enfant recevait `scrollSide` une seule fois, au démarrage (`start`). Si l'uti
 - `RemoteApplication` envoie à l'enfant la notification `settings` : `{scrollSide}`, comptée comme les autres événements, avec le numéro 0 (sans fenêtre).
 - `RemoteAppServer>>applySettings:` change le thème de l'enfant, invalide et redispose ses fenêtres. Leurs rangées et décorations repartent vers l'hôte. Une valeur inconnue est ignorée.
 - **Test** : `tests/sunit/remoteapp.st`, `RemoteScrollSideTest`. Une vraie VM enfant (`RemoteScrollApp`, une liste de 40 lignes) : la barre passe à gauche puis revient à droite, et un côté inconnu ne change rien. Avec 80 lignes, la première image de l'enfant dépassait les 10 s (virtuelles) d'attente du test.
+
+### Première image du bureau natif dans la page
+
+**Mesure** : sous Node, on ouvre le bureau natif trois fois de suite dans la VM de la page. La première image prend 10,0 s, les suivantes 0,99 s et 0,85 s. Les caches du rendu (glyphes, icônes, décorations) font 90 % du coût, parce que la page n'a pas de JIT des méthodes.
+
+**Préchauffage dans l'image** :
+
+- Le dernier fichier du noyau, `99-zzwarmup.st`, appelle `Platform current warmUpImage` juste avant que l'image soit écrite.
+- `NativePlatform` ne fait rien : le binaire a son JIT, et son image sert aussi au terminal.
+- `WebPlatform` appelle `NativeCellDevice prewarmScales: #(1 2)` : un bureau natif rendu une fois sur l'écran simulé, à chaque échelle, sur une grille de 40 × 22 cellules. L'image de l'écran est dans le tas, et les décorations de taille fixe servent à toute taille de fenêtre.
+
+**Tas** :
+
+- Les caches ajoutent ≈ 3 Mo au noyau vivant, qui passe de ≈ 13 à ≈ 16 Mo. Il ne tient plus dans 16 Mo.
+- L'image de la page est écrite dans un tas de 32 Mo : une image ne se reprend pas dans un tas plus petit que celui où elle a été écrite ; sinon, le noyau est rechargé depuis ses sources, en ≈ 22 s.
+- La page prend 32 Mo par défaut, et 64 Mo pour `?gui=native`. Le Worker en prend au moins 32.
+- Les conteneurs prennent le tas de la page. C'était un défaut de l'étape 10 : avec `?gui=native`, un conteneur de 16 Mo ne pouvait pas reprendre l'instantané d'une VM de 64 Mo (« instantané d'une mémoire plus grande »).
+- Coût mémoire sous Node, pour un processus avec une VM : ≈ 440 Mo à 16 Mo de tas, ≈ 560 Mo à 32, ≈ 800 Mo à 64.
+
+**Résultat** :
+
+| | Avant | Après |
+|---|---|---|
+| Première image, Node, 1280 × 800 | 10,0 s | 0,9 s |
+| Chromium, du clic sur Démarrer au bureau peint (`?gui=native`) | ≈ 12 s | ≈ 2 s |
+| Démarrage de la page | 0,9 s | 0,7 s |
+| Image compressée | 5,6 Mo | 6,4 Mo |
+| Construction de l'image | 7 s | 23 s |
+
+Tests sous Node : `web-smoke`, `worker-smoke` et `display-smoke` passent avec le tas de la page (32 Mo, et 64 Mo pour l'écran). Le binaire `st` et les harnais ne changent pas : ils tournent sur `NativePlatform`.
