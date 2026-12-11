@@ -70,7 +70,7 @@ Object subclass: SystemOrganizer [
       #('88-i18n' 'Bureau-Traductions') #('88-jobs' 'Système-Programmes') #('88-open' 'Système-Programmes') #('88-net' 'Réseau')
       #('88-vmworld' 'Conteneurs') #('88-vat' 'Vats') #('88-wire' 'Données-Wire') #('89-db' 'Base objet')
       #('89-classhistory' 'Code-Changements') #('89-classmigrate' 'Code-Changements') #('89-evalhistory' 'Outils-Workspace')
-      #('89-grep' 'Shell') #('89-vat' 'Vats') #('89-domain' 'Vats') #('90-terminal' 'Terminal') #('91-keys' 'Bureau-Actions')
+      #('89-grep' 'Shell') #('89-vatnode' 'Distribution') #('89-vat' 'Vats') #('89-domain' 'Vats') #('90-terminal' 'Terminal') #('91-keys' 'Bureau-Actions')
       #('91-display' 'Bureau-Pixels') #('91-fonts' 'Bureau-Pixels') #('91-icons' 'Bureau-Pixels') #('91-pixels' 'Bureau-Pixels') #('91-raster' 'Bureau-Pixels') #('91-theme' 'Bureau-Pixels') #('91-widgetlook' 'Bureau-Pixels')
       #('91-screen' 'Bureau-Écran') #('91-textbuffer' 'Texte-Tampons') #('92-' 'Bureau-Composants')
       #('93-dialogs' 'Bureau-Dialogues') #('93-filedialog' 'Bureau-Dialogues') #('93-i18nui' 'Bureau-Traductions') #('93-desktop' 'Bureau')

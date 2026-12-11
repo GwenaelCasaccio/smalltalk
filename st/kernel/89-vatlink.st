@@ -143,12 +143,8 @@ Object subclass: VatConnection [
     Job removeWaiter: self
   ]
   wake [ pumpSem signal ]
-  checkAlive [
-    | b |
-    channel id = 0 ifTrue: [^self].
-    b := VmWorld primState: channel id.
-    (b < 0 or: [(b bitAnd: 1) = 0]) ifTrue: [self breakAll]
-  ]
+  "le canal le dit : conteneur fini (VmChannel), transport fermé (VatTransportChannel, 89-vatnode.st)"
+  checkAlive [ channel isGone ifTrue: [self breakAll] ]
   "lien mort : questions rompues, références rompues"
   breakAll [
     | qs |
@@ -184,7 +180,8 @@ Object subclass: VatConnection [
     q := lock critical: [nextQuestion := nextQuestion + 1. questions at: nextQuestion put: r. nextQuestion].
     msg at: 2 put: q.
     r promise promiseState remote: {self. q}.
-    [self send: msg] on: VatGone do: [:e | r break: e]
+    "lien mort, ou message refusé par le transport (trop grand) : la question n'attend plus"
+    [self send: msg] on: Error do: [:e | lock critical: [questions removeKey: q ifAbsent: [nil]]. r break: e]
   ]
   "message à une réponse qui n'est pas encore arrivée (PromiseState>>pipe:…) : envoyé à la réponse
    lointaine ; si elle vient d'arriver (sous pipeLock : la résolution et l'oubli {#f} se font sous
