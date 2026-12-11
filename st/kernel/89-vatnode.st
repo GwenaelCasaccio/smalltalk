@@ -442,10 +442,79 @@ Object subclass: RemoteVm [
   output [ ^world output ]
   "{nom. état} des classes envoyées au lancement (#same, #sameCode, #sent, #failed)"
   codeReport [ ^report ]
+  "étape 4 : aCallback vmDown: raison (envoi lointain) quand la VM meurt"
+  monitor: aCallback [ VmMonitor whenDead: world do: [:r | aCallback vmDown: r]. ^true ]
   printOn: aStream [ aStream nextPutAll: 'a RemoteVm('; print: world; nextPut: $) ]
 ]
 
+"--- Étape 4 : moniteurs et liens, pour une VM locale (VmWorld) ou lancée chez un pair (FarRef
+ vers un RemoteVm), comme monitor et link d'Erlang.
+
+   m := VmMonitor on: vm do: [:raison | …].      une fois, dans un tour du vat ; m cancel
+   l := VmLink link: a with: b.                  la mort de l'un tue l'autre ; l unlink
+   l := VmLink link: a with: b trapExit: [:mort :raison | …]
+                                                 au lieu de tuer, prévient (trap_exit)
+
+ Raisons : celle de la VM (deathReason : 'tas plein', 'temps dépassé'…, 'détruit' si elle a été
+ tuée), ou #nodedown quand le lien avec le nœud qui la porte est perdu (on ne sait plus rien
+ d'elle : ce nœud la tue de son côté, NodeService>>forPeer:). Une VM déjà morte : tout de suite."
+Object subclass: VmMonitor [
+  | target block fired lock |
+  VmMonitor class >> on: aVm do: aBlock [ ^self basicNew setTarget: aVm block: aBlock ]
+  "aBlock value: raison quand la VM locale aVmWorld meurt (dans un tour du vat)"
+  VmMonitor class >> whenDead: aVmWorld do: aBlock [
+    aVmWorld isAlive ifFalse: [^Vat local enqueue: [aBlock value: (self reasonOf: aVmWorld)]].
+    aVmWorld root whenBroken: [:ref | aBlock value: (self reasonOf: aVmWorld)]
+  ]
+  VmMonitor class >> reasonOf: aVmWorld [ ^aVmWorld deathReason ifNil: ['détruit'] ]
+  "tue une VM locale ou lointaine (envoi lointain : sans attendre)"
+  VmMonitor class >> kill: aVm [ aVm kill ]
+  setTarget: aVm block: aBlock [
+    target := aVm. block := aBlock. fired := false.
+    lock := Semaphore forMutualExclusion.
+    (FarRef isFarRef: aVm)
+      ifTrue: [
+        aVm whenBroken: [:ref | self fire: #nodedown].
+        aVm monitor: (VmDownCallback on: self)]
+      ifFalse: [VmMonitor whenDead: aVm do: [:r | self fire: r]]
+  ]
+  target [ ^target ]
+  hasFired [ ^fired ]
+  fire: aReason [
+    | go |
+    go := lock critical: [fired ifTrue: [false] ifFalse: [fired := true. true]].
+    go ifTrue: [block value: aReason]
+  ]
+  cancel [ lock critical: [fired := true] ]
+]
+
+"rappel exporté vers le nœud qui porte une VM surveillée (RemoteVm>>monitor:)"
+Object subclass: VmDownCallback [
+  | monitor |
+  VmDownCallback class >> on: aMonitor [ ^self basicNew setMonitor: aMonitor ]
+  setMonitor: aMonitor [ monitor := aMonitor ]
+  vmDown: aReason [ monitor fire: aReason. ^true ]
+]
+
+Object subclass: VmLink [
+  | a b trap ma mb |
+  VmLink class >> link: a with: b [ ^self link: a with: b trapExit: nil ]
+  VmLink class >> link: a with: b trapExit: aBlockOrNil [ ^self basicNew setA: a b: b trap: aBlockOrNil ]
+  setA: x b: y trap: aBlock [
+    a := x. b := y. trap := aBlock.
+    ma := VmMonitor on: a do: [:r | self died: a reason: r other: b].
+    mb := VmMonitor on: b do: [:r | self died: b reason: r other: a]
+  ]
+  died: dead reason: r other: other [
+    ma cancel. mb cancel.
+    trap isNil
+      ifTrue: [[VmMonitor kill: other] on: Error do: [:e | nil]]
+      ifFalse: [trap value: dead value: r]
+  ]
+  unlink [ ma cancel. mb cancel ]
+]
+
 "unité du noyau : noms libres déclarés (82-units.st, vérifié par tests/sunit/kernelunits.st)"
-"requires: Array BlockClosure Crypto Delay Error Framing NetError Object OrderedCollection Promise
+"requires: Array BlockClosure Crypto Delay Error FarRef Framing NetError Object OrderedCollection Promise
   PromiseResolver RpcStreamTransport Semaphore ServerSocket Socket Vat VatConnection VatError VmWorld Wire
   WorldError"
