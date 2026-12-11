@@ -692,7 +692,126 @@ Object subclass: Supervisor [
   printOn: aStream [ aStream nextPutAll: 'a Supervisor('; print: strategy; nextPutAll: ' '; print: state; nextPut: $) ]
 ]
 
+"--- Étape 7 : réseau simulé (tests des pannes, déterministe sous l'horloge virtuelle des
+ harnais). Il reproduit ce qu'un flux TCP peut subir : retard, coupure (les messages attendent,
+ comme des retransmissions, et passent à la réparation ; assez longue, les battements de cœur
+ tiennent le pair pour mort), réinitialisation (fin des deux côtés). Ni perte ni désordre : TCP
+ les masque, et CapTP compte sur un flux ordonné et fiable.
+
+   net := SimNetwork new.
+   p := net connect: alpha to: beta.          poignée de main faite des deux côtés : le NodePeer d'alpha
+   net delay: 200 between: alpha and: beta.   (ms, chaque sens)
+   net partition: alpha from: beta.   net heal: alpha with: beta.
+   net reset: alpha with: beta.
+   net log                                    {#send. de. vers. sorte} … dans l'ordre (#hello, #d…)"
+Object subclass: SimLink [
+  | delayMs held queues log |
+  SimLink class >> log: aCollection [ ^self basicNew setLog: aCollection ]
+  setLog: aCollection [ delayMs := 0. held := false. log := aCollection ]
+  delayMs [ ^delayMs ]
+  delayMs: n [ delayMs := n ]
+  isHeld [ ^held ]
+  held: aBoolean [ held := aBoolean ]
+  log [ ^log ]
+]
+
+"un bout d'une liaison simulée : send: met le message dans la file de l'autre sens, qu'un seul
+ processus livre dans l'ordre, à l'heure (retard) et quand la liaison n'est pas coupée ; la fin
+ (close) suit le même chemin, comme un FIN de TCP ; reset coupe tout de suite (RST)"
+Object subclass: SimTransport [
+  | inbox peer link name outbox courier closed dead |
+  SimTransport class >> pairOn: aSimLink names: a and: b [
+    | x y |
+    x := self basicNew setLink: aSimLink name: a.
+    y := self basicNew setLink: aSimLink name: b.
+    x peer: y. y peer: x.
+    x startCourier. y startCourier.
+    ^{x. y}
+  ]
+  setLink: aSimLink name: aName [
+    link := aSimLink. name := aName.
+    inbox := SharedQueue new. outbox := SharedQueue new. closed := false. dead := false
+  ]
+  peer: aTransport [ peer := aTransport ]
+  inbox [ ^inbox ]
+  name [ ^name ]
+  send: aString [
+    closed ifTrue: [^NodeError signal: 'liaison simulée fermée'].
+    link log add: {#send. name. peer name. self kindOf: aString}.
+    outbox nextPut: {Delay millisecondClock + link delayMs. aString}
+  ]
+  receive [ ^dead ifTrue: [nil] ifFalse: [inbox next] ]
+  "sorte d'un message pour le journal : #hello, #ping… (canal), #d, #r, #f, #rel… (CapTP)"
+  kindOf: aString [
+    | m |
+    aString isEmpty ifTrue: [^#vide].
+    m := [Wire decode: (aString copyFrom: 2 to: aString size)] on: Error do: [:e | ^#illisible].
+    ^((m isKindOf: Array) and: [m notEmpty and: [m first isSymbol]]) ifTrue: [m first] ifFalse: [m]
+  ]
+  "le facteur de ce sens : à l'heure, et pas tant que la liaison est coupée"
+  startCourier [
+    courier := [| e go wait |
+      go := true.
+      [go and: [(e := outbox next) notNil]] whileTrue: [
+        [(wait := (e at: 1) - Delay millisecondClock) > 0] whileTrue: [(Delay forMilliseconds: wait) wait].
+        [link isHeld and: [dead not]] whileTrue: [(Delay forMilliseconds: 10) wait].
+        dead
+          ifTrue: [go := false]
+          ifFalse: [(e at: 2) == #end
+            ifTrue: [peer endFromPeer. go := false]
+            ifFalse: [peer inbox nextPut: (e at: 2)]]]] newProcess.
+    courier name: 'sim courier ' , name.
+    courier resume
+  ]
+  "fermé de ce côté : la fin part vers l'autre côté par la file (elle attend une coupure)"
+  close [
+    closed ifTrue: [^self].
+    closed := true.
+    link log add: {#close. name. peer name}.
+    outbox nextPut: {Delay millisecondClock + link delayMs. #end}.
+    inbox nextPut: nil
+  ]
+  endFromPeer [ closed := true. inbox nextPut: nil ]
+  "réinitialisation : les deux côtés finissent tout de suite, ce qui était en route est perdu"
+  reset [ self hardEnd. peer hardEnd ]
+  hardEnd [
+    dead ifTrue: [^self].
+    dead := true. closed := true.
+    outbox nextPut: nil.
+    inbox nextPut: nil
+  ]
+]
+
+Object subclass: SimNetwork [
+  | links log |
+  SimNetwork class >> new [ ^self basicNew init ]
+  init [ links := Dictionary new. log := OrderedCollection new ]
+  log [ ^log ]
+  keyOf: a and: b [ ^a name <= b name ifTrue: [{a name. b name}] ifFalse: [{b name. a name}] ]
+  linkBetween: a and: b [ ^links at: (self keyOf: a and: b) ifAbsent: [links at: (self keyOf: a and: b) put: (SimLink log: log)] ]
+  "connexion d'alpha à beta (le service de beta est offert à alpha et inversement) : le NodePeer d'alpha"
+  connect: a to: b [
+    | pair done failure peer |
+    pair := SimTransport pairOn: (self linkBetween: a and: b) names: a name and: b name.
+    done := Semaphore new.
+    [[b handshakeOn: (pair at: 2) address: 'sim:' , a name] on: NodeError do: [:e | failure := e messageText].
+     done signal] fork.
+    peer := [a handshakeOn: (pair at: 1) address: 'sim:' , b name] on: NodeError do: [:e | done wait. ^NodeError signal: e messageText].
+    done wait.
+    failure isNil ifFalse: [^NodeError signal: failure].
+    ^peer
+  ]
+  delay: ms between: a and: b [ (self linkBetween: a and: b) delayMs: ms ]
+  partition: a from: b [ log add: {#partition. a name. b name}. (self linkBetween: a and: b) held: true ]
+  heal: a with: b [ log add: {#heal. a name. b name}. (self linkBetween: a and: b) held: false ]
+  "réinitialisation (RST) : les deux côtés voient la fin"
+  reset: a with: b [
+    log add: {#reset. a name. b name}.
+    (a peers select: [:p | p remoteName = b name]) do: [:p | p channel transport reset]
+  ]
+]
+
 "unité du noyau : noms libres déclarés (82-units.st, vérifié par tests/sunit/kernelunits.st)"
-"requires: Array BlockClosure Crypto Delay Error Exception FarRef Framing NetError Object OrderedCollection
-  Dictionary Promise PromiseResolver RpcStreamTransport Semaphore ServerSocket Socket Vat VatConnection VatError VmWorld Wire
-  WorldError"
+"requires: Array BlockClosure Crypto Delay Dictionary Error Exception FarRef Framing NetError Object
+  OrderedCollection Promise PromiseResolver RpcStreamTransport Semaphore ServerSocket SharedQueue
+  Socket Vat VatConnection VatError VmWorld Wire WorldError"
