@@ -17,7 +17,7 @@
  une trame invalide, trop grande ou la fin du transport ferment le canal."
 
 Object subclass: VatTransportChannel [
-  | id transport connection reader closed lock controlHandler |
+  | id transport connection reader closed lock controlHandler endHandler lastHeard |
   VatTransportChannel class >> on: aTransport [ ^self basicNew setTransport: aTransport ]
   "une socket connectée : trames de Framing"
   VatTransportChannel class >> onSocket: aSocket [ ^self on: (RpcStreamTransport on: aSocket) ]
@@ -25,6 +25,7 @@ Object subclass: VatTransportChannel [
     transport := aTransport.
     closed := false.
     lock := Semaphore forMutualExclusion.
+    lastHeard := Delay millisecondClock.
     "négatif : ni le parent (0), ni un enfant de cette VM (VatConnection>>isChildLink)"
     id := 0 - self identityHash - 1
   ]
@@ -47,6 +48,10 @@ Object subclass: VatTransportChannel [
   remoteRoot [ ^self vatConnection importAt: 0 ]
   "messages du canal lui-même (premier octet autre que $V) : aBlock value: message"
   controlHandler: aBlock [ controlHandler := aBlock ]
+  "aBlock value une fois, à la fin du transport (dans le processus lecteur)"
+  endHandler: aBlock [ endHandler := aBlock ]
+  "horloge (Delay millisecondClock) du dernier message reçu : battements de cœur des nœuds"
+  lastHeard [ ^lastHeard ]
   "--- envoi (VatConnection>>send: : WorldError = lien mort)"
   send: aString [
     closed ifTrue: [^WorldError signal: 'transport fermé'].
@@ -62,12 +67,12 @@ Object subclass: VatTransportChannel [
   startReader [
     reader := [self readLoop] newProcess.
     reader name: 'vat transport ' , id printString.
-    reader priority: Processor userSchedulingPriority.
     reader resume
   ]
   readLoop [
     | m |
     [[closed not and: [(m := [transport receive] on: Error do: [:e | nil]) notNil]] whileTrue: [
+      lastHeard := Delay millisecondClock.
       (m notEmpty and: [(m at: 1) == $V])
         ifTrue: [connection handleRaw: m]
         ifFalse: [self handleControl: m]]]
@@ -79,8 +84,12 @@ Object subclass: VatTransportChannel [
   ]
   "fin du transport (l'autre bout fermé, trame invalide, close) : références rompues"
   ended [
+    | h |
     closed := true.
-    connection isNil ifFalse: [connection breakAll]
+    connection isNil ifFalse: [connection breakAll].
+    h := endHandler.
+    endHandler := nil.
+    h isNil ifFalse: [[h value] on: Error do: [:e | nil]]
   ]
   closeQuietly [
     closed ifTrue: [^self].
@@ -97,5 +106,224 @@ Object subclass: VatTransportChannel [
   ]
 ]
 
+"--- Étape 2 : nœuds.
+
+   n := Node named: 'alpha'.
+   n service: anObject.                    offert à chaque pair (ou un bloc [:peer | objet])
+   n secret: 'cookie'.                     authentification mutuelle (facultative)
+   srv := n listenOn: 7000.                (listenOn:host:options: — 'tls cert=… key=…')
+   p := n connect: 'hôte:7000'.            (connect:options: — 'tls pin=EMPREINTE') : un NodePeer
+   p root                                  FarRef vers le service du pair
+   p remoteName   p isAlive   p downReason   p whenDown: [:raison | …]   p close
+   n peers   n peerNamed: 'beta'   n close
+
+ Poignée de main (messages du canal, premier octet $H puis Wire) : chacun envoie {#hello. 1. nom.
+ aléa. secret?} ; avec un secret (les deux côtés doivent en avoir un), chacun prouve qu'il le
+ connaît par {#auth. preuve} (HMAC-SHA256 du secret sur les deux aléas et son nom : Crypto
+ pbkdf2:…iterations: 1), puis {#ready}. Aucun message des vats n'est lu avant. Ensuite, {#ping}
+ toutes les heartbeatMs ; rien reçu depuis timeoutMs : le pair est tenu pour mort (#timeout).
+ Raisons de la fin : #closed (le pair a fermé, ou {#bye}), #timeout, #local (close de ce côté).
+ Un pair n'obtient que le service offert : pas d'accès au nœud au-delà (capacités)."
+Error subclass: NodeError [ ]
+
+Object subclass: Node [
+  | name secret service servers peers lock heartbeatMs timeoutMs handshakeMs |
+  Node class >> named: aString [ ^self basicNew setName: aString ]
+  setName: aString [
+    name := aString.
+    servers := OrderedCollection new.
+    peers := OrderedCollection new.
+    lock := Semaphore forMutualExclusion.
+    heartbeatMs := 1000.
+    timeoutMs := 5000.
+    handshakeMs := 10000
+  ]
+  name [ ^name ]
+  secret: aStringOrNil [ secret := aStringOrNil ]
+  hasSecret [ ^secret notNil ]
+  "preuve de la connaissance du secret (le secret ne sort pas du nœud)"
+  proofFor: aPeer first: n1 second: n2 name: aName [ ^aPeer proofOf: secret first: n1 second: n2 name: aName ]
+  "l'objet offert à chaque pair, ou un bloc [:peer | objet] (nil : rien d'offert)"
+  service: anObjectOrBlock [ service := anObjectOrBlock ]
+  serviceFor: aPeer [ ^(service isKindOf: BlockClosure) ifTrue: [service value: aPeer] ifFalse: [service] ]
+  heartbeatMs [ ^heartbeatMs ]
+  heartbeatMs: n [ heartbeatMs := n ]
+  timeoutMs [ ^timeoutMs ]
+  timeoutMs: n [ timeoutMs := n ]
+  handshakeMs [ ^handshakeMs ]
+  handshakeMs: n [ handshakeMs := n ]
+  peers [ ^lock critical: [peers asArray] ]
+  peerNamed: aString [ ^self peers detect: [:p | p remoteName = aString] ifNone: [nil] ]
+  addPeer: aPeer [ lock critical: [peers add: aPeer] ]
+  removePeer: aPeer [ lock critical: [peers remove: aPeer ifAbsent: [nil]] ]
+  "--- écoute"
+  listenOn: port [ ^self listenOn: port host: '0.0.0.0' options: '' ]
+  listenOn: port host: host options: opts [ ^self listenAddress: host , ':' , port printString options: opts ]
+  listenAddress: anAddress options: opts [
+    | srv |
+    srv := NodeServer node: self socket: (ServerSocket listenAddress: anAddress options: opts).
+    lock critical: [servers add: srv].
+    srv start.
+    ^srv
+  ]
+  servers [ ^lock critical: [servers asArray] ]
+  "--- connexion (attend la poignée de main ; NodeError si elle échoue)"
+  connect: anAddress [ ^self connect: anAddress options: '' ]
+  connect: anAddress options: opts [
+    | s |
+    s := [(Socket connectAddress: anAddress options: opts) waitConnected]
+      on: NetError do: [:e | ^NodeError signal: 'connexion à ' , anAddress , ' : ' , e messageText].
+    ^self handshakeOn: (RpcStreamTransport on: s) address: anAddress
+  ]
+  "un transport déjà ouvert (RpcMemoryTransport pair dans les tests) : poignée de main puis pair"
+  handshakeOn: aTransport address: anAddress [
+    | p |
+    p := NodePeer node: self transport: aTransport address: anAddress.
+    p handshake.
+    self addPeer: p.
+    p start.
+    ^p
+  ]
+  close [
+    self servers do: [:s | s close].
+    self peers do: [:p | p close]
+  ]
+  printOn: aStream [ aStream nextPutAll: 'Node('; nextPutAll: name printString; nextPut: $) ]
+]
+
+"serveur d'un nœud : chaque connexion acceptée fait sa poignée de main dans un processus à elle"
+Object subclass: NodeServer [
+  | node socket process refused |
+  NodeServer class >> node: aNode socket: aServerSocket [ ^self basicNew setNode: aNode socket: aServerSocket ]
+  setNode: aNode socket: aServerSocket [ node := aNode. socket := aServerSocket. refused := 0 ]
+  socket [ ^socket ]
+  port [ ^socket port ]
+  "connexions dont la poignée de main a échoué (secret faux, version, délai)"
+  refusedCount [ ^refused ]
+  start [
+    process := [| s | [(s := socket accept) notNil] whileTrue: [self serve: s]] newProcess.
+    process name: 'node server ' , node name.
+    process resume
+  ]
+  serve: aSocket [
+    [[node handshakeOn: (RpcStreamTransport on: aSocket) address: aSocket peer]
+      on: NodeError do: [:e | refused := refused + 1. aSocket close]] fork
+  ]
+  close [ socket close ]
+  printOn: aStream [ aStream nextPutAll: 'NodeServer('; print: node name; nextPutAll: ' '; nextPutAll: (socket localAddress ifNil: ['fermé']); nextPut: $) ]
+]
+
+"connexion d'un nœud à un autre (les deux côtés en ont une)"
+Object subclass: NodePeer [
+  | node transport address channel remoteName nonce remoteNonce downReason downBlocks heart plock |
+  NodePeer class >> node: aNode transport: aTransport address: anAddress [ ^self basicNew setNode: aNode transport: aTransport address: anAddress ]
+  setNode: aNode transport: aTransport address: anAddress [
+    node := aNode. transport := aTransport. address := anAddress.
+    downBlocks := OrderedCollection new.
+    plock := Semaphore forMutualExclusion
+  ]
+  node [ ^node ]
+  address [ ^address ]
+  remoteName [ ^remoteName ]
+  channel [ ^channel ]
+  "--- poignée de main (sur le transport, avant tout message des vats)"
+  sendControl: anArray [ transport send: 'H' , (Wire encode: anArray) ]
+  "message de contrôle suivant ; NodeError à la fin du transport ou si ce n'est pas le message attendu"
+  receiveControl: aSymbol [
+    | m |
+    m := [transport receive] on: Error do: [:e | nil].
+    m isNil ifTrue: [^NodeError signal: 'poignée de main : connexion fermée'].
+    (m notEmpty and: [(m at: 1) == $H]) ifFalse: [^NodeError signal: 'poignée de main : message inattendu'].
+    m := [Wire decode: (m copyFrom: 2 to: m size)] on: Error do: [:e | ^NodeError signal: 'poignée de main : message illisible'].
+    ((m isKindOf: Array) and: [m notEmpty and: [m first == aSymbol]]) ifFalse: [
+      ((m isKindOf: Array) and: [m notEmpty and: [m first == #refused]]) ifTrue: [^NodeError signal: 'refusé par le pair'].
+      ^NodeError signal: 'poignée de main : ' , aSymbol printString , ' attendu'].
+    ^m
+  ]
+  proofOf: aSecret first: n1 second: n2 name: aName [
+    ^Crypto pbkdf2: aSecret salt: n1 , n2 , (Crypto sha256: aName) iterations: 1
+  ]
+  handshake [
+    | done timer m ok |
+    done := false.
+    timer := [(Delay forMilliseconds: node handshakeMs) wait. done ifFalse: [[transport close] on: Error do: [:e | nil]]] fork.
+    ok := false.
+    [nonce := Crypto randomHex: 16.
+     self sendControl: {#hello. 1. node name. nonce. node hasSecret}.
+     m := self receiveControl: #hello.
+     (m size >= 5 and: [(m at: 2) = 1 and: [(m at: 3) isString and: [(m at: 4) isString and: [(m at: 4) size = 32]]]])
+       ifFalse: [self refuse. ^NodeError signal: 'poignée de main : version ou forme inconnue'].
+     remoteName := m at: 3. remoteNonce := m at: 4.
+     (m at: 5) == node hasSecret ifFalse: [self refuse. ^NodeError signal: 'poignée de main : secret d''un seul côté'].
+     node hasSecret ifTrue: [
+       self sendControl: {#auth. node proofFor: self first: remoteNonce second: nonce name: node name}.
+       m := self receiveControl: #auth.
+       (m size = 2 and: [(m at: 2) isString and: [Crypto constantTimeEquals: (m at: 2)
+           with: (node proofFor: self first: nonce second: remoteNonce name: remoteName)]])
+         ifFalse: [self refuse. ^NodeError signal: 'poignée de main : secret faux']].
+     self sendControl: #(#ready).
+     self receiveControl: #ready.
+     ok := true]
+      ensure: [done := true. timer terminate. ok ifFalse: [[transport close] on: Error do: [:e | nil]]]
+  ]
+  refuse [ [self sendControl: #(#refused)] on: Error do: [:e | nil] ]
+  "--- après la poignée de main : canal des vats, service offert, battements de cœur"
+  start [
+    channel := VatTransportChannel on: transport.
+    channel controlHandler: [:m | self handleControl: m].
+    channel endHandler: [self down: #closed].
+    channel offer: (node serviceFor: self).
+    heart := [self heartLoop] newProcess.
+    heart name: 'node heart ' , remoteName printString.
+    heart resume
+  ]
+  handleControl: aString [
+    | m |
+    m := [Wire decode: (aString copyFrom: 2 to: aString size)] on: Error do: [:e | ^self].
+    ((m isKindOf: Array) and: [m notEmpty]) ifFalse: [^self].
+    m first == #bye ifTrue: [^self down: #closed]
+  ]
+  heartLoop [
+    [downReason isNil] whileTrue: [
+      (Delay forMilliseconds: node heartbeatMs) wait.
+      downReason isNil ifTrue: [
+        Delay millisecondClock - channel lastHeard > node timeoutMs
+          ifTrue: [self closeWith: #timeout]
+          ifFalse: [[channel send: 'H' , (Wire encode: #(#ping))] on: Error do: [:e | self down: #closed]]]]
+  ]
+  "FarRef vers le service offert par le pair"
+  root [ ^channel remoteRoot ]
+  isAlive [ ^downReason isNil ]
+  downReason [ ^downReason ]
+  "aBlock value: raison quand le pair est perdu (dans un tour du vat ; tout de suite s'il l'est déjà)"
+  whenDown: aBlock [
+    | now |
+    now := plock critical: [downReason isNil ifTrue: [downBlocks add: aBlock. false] ifFalse: [true]].
+    now ifTrue: [Vat local enqueue: [aBlock value: downReason]]
+  ]
+  down: aReason [
+    | bs |
+    bs := plock critical: [
+      downReason isNil
+        ifTrue: [downReason := aReason. downBlocks]
+        ifFalse: [nil]].
+    bs isNil ifTrue: [^self].
+    node removePeer: self.
+    channel isNil ifFalse: [channel close].
+    bs do: [:b | Vat local enqueue: [b value: aReason]]
+  ]
+  closeWith: aReason [
+    downReason isNil ifFalse: [^self].
+    aReason == #local ifTrue: [[channel send: 'H' , (Wire encode: #(#bye))] on: Error do: [:e | nil]].
+    self down: aReason
+  ]
+  close [ self closeWith: #local ]
+  printOn: aStream [
+    aStream nextPutAll: 'NodePeer('; print: node name; nextPutAll: ' -> '; print: remoteName.
+    downReason isNil ifFalse: [aStream nextPutAll: ' down: '; print: downReason].
+    aStream nextPut: $)
+  ]
+]
 "unité du noyau : noms libres déclarés (82-units.st, vérifié par tests/sunit/kernelunits.st)"
-"requires: Error Framing Object Processor RpcStreamTransport Semaphore VatConnection VatError WorldError"
+"requires: Array BlockClosure Crypto Delay Error Framing NetError Object OrderedCollection
+  RpcStreamTransport Semaphore ServerSocket Socket Vat VatConnection VatError Wire WorldError"
