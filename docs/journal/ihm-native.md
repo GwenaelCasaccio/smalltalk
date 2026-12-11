@@ -642,3 +642,28 @@ Références mises à jour pour ces cinq bancs seulement.
 **Page** : le bureau entier à froid passe de 5,7 à 3,9 s, une fois les glyphes ASCII en cache. Les glyphes eux-mêmes restent lents : ≈ 25 ms chacun, dont ≈ 1,3 s pour le parcours des segments et ≈ 0,6 s pour la boucle finale sur 95 glyphes. Dans la page, une boucle Smalltalk vide de 114 000 tours prend déjà 0,6 s, parce que le code est interprété deux fois : le Smalltalk par le runtime Lisp, et le Lisp par la VM WASM. L'image préchauffée reste donc utile.
 
 **Essai, non retenu ici : le JIT des méthodes dans la page**, qui est coupé (`stjit` = 1). Avec le seuil par défaut (10 000 appels), le rendu à froid gagne 25 à 30 % : bureau 3,9 → 2,9 s, glyphes de code 5,9 → 4,1 s, boucle vide 0,58 → 0,15 s. Mais l'image n'est plus écrite à la construction : la cause reste à chercher. Il faudrait l'activer seulement après la reprise de l'image, et suivre la mémoire de code ajoutée.
+
+### Écran natif sous macOS sans GTK : assistant Cocoa (2026-12-11)
+
+**Pourquoi** : sous macOS, l'assistant GTK demandait d'installer GTK 4. Il ne se chargeait même pas, puisqu'il cherchait `libgtk-4.so.1`, un nom de Linux. La VM, elle, ne connaît pas GTK : elle lance `st-display` et lui parle par le protocole Wire.
+
+**Séparation** : le protocole, l'image de l'écran, les dommages, le défilement, l'empreinte et `--headless` passent dans `ffi/display-core.c`. Le dorsal y ajoute une fenêtre par cinq fonctions : `backend_open`, `backend_title`, `backend_present`, `backend_clipboard_set` et `backend_clipboard_get`. Il remonte les événements par `display_send_*`. `st-display.c` devient le dorsal GTK, et son comportement ne change pas : tests `--headless` et vraie fenêtre GTK passés.
+
+**Dorsal Cocoa** (`ffi/st-display-mac.m`) :
+
+- **Fenêtre et dessin** : une `NSWindow` et une vue qui dessine l'image par CoreGraphics. Le format B G R x correspond directement à `kCGBitmapByteOrder32Little | kCGImageAlphaNoneSkipFirst`, sans conversion. Le dessin se fait sans lissage, à l'échelle Retina (`backingScaleFactor`).
+- **Lecture des messages** : l'entrée standard est lue par un `dispatch_source` sur la file principale, servie par la boucle d'AppKit.
+- **Touches** : les touches spéciales portent leurs noms GDK (codes virtuels Apple → `Return`, `BackSpace`, `Left`, `Page_Up`, `F1`…), les autres leur point de code.
+  - ⌘ arrive comme Ctrl ; `ST_DISPLAY_CMD=super` en fait une touche Super à part. ⌘ + touche passe par `performKeyEquivalent:` et arrive donc à la VM ; le menu Quitter n'a pas de raccourci, pour que ⌘Q soit le Ctrl-Q du bureau.
+  - Avec ⌘ ou Ctrl, on envoie la touche ignorant les modificateurs, pas le caractère de contrôle.
+  - Une touche ⌥ qui compose un caractère envoie ce caractère, sans Alt.
+  - Les touches mortes sont ignorées : pas de méthode de saisie (`NSTextInputClient`), à faire si besoin.
+- **Souris** : les boutons sont numérotés comme dans GTK (1 gauche, 2 milieu, 3 droit).
+- **Molette et pavé tactile** : en crans × 100, 10 points de défilement précis valant un cran ; le reste est gardé pour l'événement suivant.
+- **Le reste** : focus par la fenêtre clé, fermeture décidée par la VM, presse-papiers par `NSPasteboard`.
+
+**Construction** : `ffi/Makefile` construit le dorsal Cocoa sous Darwin (`-fobjc-arc -framework Cocoa`), sous le nom `st-display`. `make st-display-gtk` force le dorsal GTK, qui cherche aussi `libgtk-4.1.dylib` de Homebrew.
+
+**Tests** : `ffi/tests/display-gtk.st` devient `display-window.st`, puisque le test ne dépend pas du dorsal. `ffi/test.sh` gagne `FFI_DISPLAY_ONLY=1` (seulement `st-display` : sous macOS, `st-ffi` demanderait GLib) et `FFI_WINDOW=1`. Le nouveau job CI `ffi-macos` construit le dorsal Cocoa, vérifie le protocole en `--headless`, puis une vraie fenêtre dans la session graphique de l'exécuteur.
+
+Le fichier `.m` n'a pas pu être compilé ici, faute d'en-têtes Cocoa sous Linux : c'est la CI macOS qui le compile et le vérifie. L'essai à l'écran sur un Mac reste à faire.

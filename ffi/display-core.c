@@ -1,0 +1,270 @@
+/* Cœur de l'assistant d'affichage (display-core.h) : protocole et image, sans fenêtre. */
+#include "display-core.h"
+
+#include "wire.h"
+
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <unistd.h>
+
+#define IN_FD 0
+#define OUT_FD 1
+
+uint8_t *display_image;
+int display_iw, display_ih, display_scale = 1;
+int display_headless;
+static int opened;
+static uint8_t frame[WIRE_FRAME_LIMIT];
+
+/* --- envoi d'un message */
+
+static void send_buf(wbuf *b) {
+  if (b->failed || wire_write_frame(OUT_FD, b->p, b->len) != 0) exit(0);
+}
+
+void display_send_event(const char *kind, int n, const int64_t *ints) {
+  wbuf b;
+  wbuf_init(&b);
+  wire_array(&b, (size_t)n + 1);
+  wire_sym(&b, kind);
+  for (int i = 0; i < n; i++) wire_int(&b, ints[i]);
+  send_buf(&b);
+  wbuf_free(&b);
+}
+
+void display_send_size(void) {
+  int64_t v[3] = {display_iw, display_ih, display_scale};
+  display_send_event("size", 3, v);
+}
+
+void display_send_key(const char *name, int64_t codepoint, int mods, int down) {
+  wbuf b;
+  wbuf_init(&b);
+  wire_array(&b, 5);
+  wire_sym(&b, "key");
+  wire_str(&b, name ? name : "");
+  wire_int(&b, codepoint);
+  wire_int(&b, mods);
+  wire_bool(&b, down);
+  send_buf(&b);
+  wbuf_free(&b);
+}
+
+void display_send_mouse(const char *what, int64_t x, int64_t y, int button, int mods) {
+  wbuf b;
+  wbuf_init(&b);
+  wire_array(&b, 6);
+  wire_sym(&b, "mouse");
+  wire_sym(&b, what);
+  wire_int(&b, x);
+  wire_int(&b, y);
+  wire_int(&b, button);
+  wire_int(&b, mods);
+  send_buf(&b);
+  wbuf_free(&b);
+}
+
+void display_send_focus(int in) {
+  wbuf b;
+  wbuf_init(&b);
+  wire_array(&b, 2);
+  wire_sym(&b, "focus");
+  wire_bool(&b, in);
+  send_buf(&b);
+  wbuf_free(&b);
+}
+
+void display_send_clipboard(const char *text) {
+  wbuf b;
+  wbuf_init(&b);
+  wire_array(&b, 2);
+  wire_sym(&b, "clipboard");
+  if (text) wire_str(&b, text);
+  else wire_nil(&b);
+  send_buf(&b);
+  wbuf_free(&b);
+}
+
+/* --- l'image de l'écran */
+
+void display_resize_image(int w, int h) {
+  if (w < 1) w = 1;
+  if (h < 1) h = 1;
+  if (w > DISPLAY_MAX_SIDE) w = DISPLAY_MAX_SIDE;
+  if (h > DISPLAY_MAX_SIDE) h = DISPLAY_MAX_SIDE;
+  if (w == display_iw && h == display_ih && display_image) return;
+  uint8_t *n = calloc((size_t)w * (size_t)h, 4);
+  if (!n) {
+    fprintf(stderr, "st-display: no memory\n");
+    exit(1);
+  }
+  if (display_image) {
+    int cw = w < display_iw ? w : display_iw, chh = h < display_ih ? h : display_ih;
+    for (int y = 0; y < chh; y++) memcpy(n + (size_t)y * w * 4, display_image + (size_t)y * display_iw * 4, (size_t)cw * 4);
+  }
+  free(display_image);
+  display_image = n;
+  display_iw = w;
+  display_ih = h;
+}
+
+/* copie d'un rectangle reçu, coupé aux bords de l'image */
+static void damage(int64_t x, int64_t y, int64_t w, int64_t h, const uint8_t *p, size_t len) {
+  if (w <= 0 || h <= 0 || w > DISPLAY_MAX_SIDE || h > DISPLAY_MAX_SIDE || (size_t)(w * h * 4) != len) return;
+  for (int64_t r = 0; r < h; r++) {
+    int64_t yy = y + r;
+    if (yy < 0 || yy >= display_ih) continue;
+    int64_t l = x < 0 ? 0 : x, rr = x + w > display_iw ? display_iw : x + w;
+    if (l >= rr) continue;
+    memcpy(display_image + ((size_t)yy * display_iw + (size_t)l) * 4, p + ((size_t)r * w + (size_t)(l - x)) * 4, (size_t)(rr - l) * 4);
+  }
+}
+
+/* déplace le contenu du rectangle de (dx, dy) sans sortir du rectangle (comme Form>>scroll:dx:dy:) ;
+ * la bande découverte garde l'ancien contenu (la VM la redessine). Lignes dans le bon ordre : memmove */
+static void scroll(int64_t x, int64_t y, int64_t w, int64_t h, int64_t dx, int64_t dy) {
+  const int64_t M = DISPLAY_MAX_SIDE;
+  if (w <= 0 || h <= 0 || w > M || h > M || dx < -M || dx > M || dy < -M || dy > M) return;
+  /* r = rectangle coupé à l'image ; source = r décalé de (-dx, -dy), coupé à r */
+  int64_t rx0 = x < 0 ? 0 : x, ry0 = y < 0 ? 0 : y;
+  int64_t rx1 = x + w > display_iw ? display_iw : x + w, ry1 = y + h > display_ih ? display_ih : y + h;
+  int64_t sx0 = rx0 - dx > rx0 ? rx0 - dx : rx0, sy0 = ry0 - dy > ry0 ? ry0 - dy : ry0;
+  int64_t sx1 = rx1 - dx < rx1 ? rx1 - dx : rx1, sy1 = ry1 - dy < ry1 ? ry1 - dy : ry1;
+  if (sx0 >= sx1 || sy0 >= sy1) return;
+  size_t n = (size_t)(sx1 - sx0) * 4;
+  size_t iw = (size_t)display_iw;
+  if (dy > 0)
+    for (int64_t r = sy1 - 1; r >= sy0; r--)
+      memmove(display_image + ((size_t)(r + dy) * iw + (size_t)(sx0 + dx)) * 4, display_image + ((size_t)r * iw + (size_t)sx0) * 4, n);
+  else
+    for (int64_t r = sy0; r < sy1; r++)
+      memmove(display_image + ((size_t)(r + dy) * iw + (size_t)(sx0 + dx)) * 4, display_image + ((size_t)r * iw + (size_t)sx0) * 4, n);
+}
+
+static uint32_t checksum(void) {
+  uint32_t h = 2166136261u;
+  for (size_t i = 0; i < (size_t)display_iw * display_ih * 4; i++) {
+    if (i % 4 == 3) continue; /* l'octet x n'est pas une couleur */
+    h = (h ^ display_image[i]) * 16777619u;
+  }
+  return h;
+}
+
+static void present(void) {
+  if (!display_headless && opened) backend_present();
+}
+
+/* --- messages de la VM */
+
+static const wval *arg(const wval *m, size_t i, int type) {
+  if (m->type != WV_ARR || i >= m->n || m->items[i].type != type) return NULL;
+  return &m->items[i];
+}
+
+static int64_t int_arg(const wval *m, size_t i, int *ok) {
+  const wval *v = arg(m, i, WV_INT);
+  if (!v) {
+    *ok = 0;
+    return 0;
+  }
+  return v->i;
+}
+
+static void serve(const wval *m) {
+  const wval *k = arg(m, 0, WV_SYM);
+  int ok = 1;
+  if (!k) {
+    fprintf(stderr, "st-display: message without a name, ignored\n");
+    return;
+  }
+  const char *s = k->s;
+  if (strcmp(s, "hello") == 0) {
+    wbuf b;
+    wbuf_init(&b);
+    wire_array(&b, 3);
+    wire_sym(&b, "hello");
+    wire_int(&b, 1);
+    wire_str(&b, "st-display");
+    send_buf(&b);
+    wbuf_free(&b);
+  } else if (strcmp(s, "open") == 0) {
+    const wval *t = arg(m, 1, WV_STR);
+    int64_t w = int_arg(m, 2, &ok), h = int_arg(m, 3, &ok);
+    if (!ok || !t || w <= 0 || h <= 0 || w > DISPLAY_MAX_SIDE || h > DISPLAY_MAX_SIDE) return;
+    if (display_headless) {
+      display_scale = 1;
+      display_resize_image((int)w, (int)h);
+      display_send_size();
+    } else if (!opened) {
+      opened = 1;
+      backend_open(t->s, (int)w, (int)h);
+    }
+  } else if (strcmp(s, "title") == 0) {
+    const wval *t = arg(m, 1, WV_STR);
+    if (t && !display_headless && opened) backend_title(t->s);
+  } else if (strcmp(s, "damage") == 0) {
+    int64_t x = int_arg(m, 1, &ok), y = int_arg(m, 2, &ok), w = int_arg(m, 3, &ok), h = int_arg(m, 4, &ok);
+    const wval *p = arg(m, 5, WV_BYTES);
+    if (ok && p && display_image) damage(x, y, w, h, (const uint8_t *)p->s, p->len);
+  } else if (strcmp(s, "scroll") == 0) {
+    int64_t x = int_arg(m, 1, &ok), y = int_arg(m, 2, &ok), w = int_arg(m, 3, &ok), h = int_arg(m, 4, &ok);
+    int64_t dx = int_arg(m, 5, &ok), dy = int_arg(m, 6, &ok);
+    if (ok && display_image) scroll(x, y, w, h, dx, dy);
+  } else if (strcmp(s, "present") == 0) {
+    present();
+  } else if (strcmp(s, "sync") == 0) {
+    int64_t n = int_arg(m, 1, &ok);
+    present();
+    int64_t v[1] = {n};
+    display_send_event("synced", 1, v);
+  } else if (strcmp(s, "checksum") == 0) {
+    int64_t v[1] = {checksum()};
+    display_send_event("checksum", 1, v);
+  } else if (strcmp(s, "clipboardSet") == 0) {
+    const wval *t = arg(m, 1, WV_STR);
+    if (t && !display_headless && opened) backend_clipboard_set(t->s);
+  } else if (strcmp(s, "clipboardGet") == 0) {
+    if (display_headless || !opened) display_send_clipboard(NULL);
+    else backend_clipboard_get();
+  } else if (strcmp(s, "echo") == 0) {
+    if (m->n == 2) {
+      wbuf b;
+      wbuf_init(&b);
+      wire_value(&b, &m->items[1]);
+      send_buf(&b);
+      wbuf_free(&b);
+    }
+  } else if (strcmp(s, "close") == 0) {
+    exit(0);
+  } else {
+    fprintf(stderr, "st-display: unknown message %s, ignored\n", s);
+  }
+}
+
+int display_serve_next(void) {
+  size_t len;
+  warena a;
+  wval msg;
+  char err[128];
+  int r = wire_read_frame(IN_FD, frame, &len);
+  if (r <= 0) return r;
+  warena_init(&a);
+  if (wire_decode(frame, len, &a, &msg, err, sizeof err) != 0) {
+    fprintf(stderr, "st-display: %s\n", err);
+    warena_free(&a);
+    return -1;
+  }
+  serve(&msg);
+  warena_free(&a);
+  return 1;
+}
+
+int display_run_headless(void) {
+  display_headless = 1;
+  for (;;) {
+    int r = display_serve_next();
+    if (r == 0) return 0;
+    if (r < 0) return 1;
+  }
+}

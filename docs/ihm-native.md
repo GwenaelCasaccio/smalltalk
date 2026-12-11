@@ -14,10 +14,16 @@ pas le code. Plan et maquettes : `design/ihm-native/` ; journal : `docs/journal/
 | page web | `?gui=native` dans l'URL, ou `:gui native` au REPL de la page (`docs/web.md`, « Écran natif ») |
 | code | `Desktop openNative` (rend la main à la fermeture) |
 
-Le binaire a besoin de l'**assistant d'affichage** `ffi/st-display` (C, GTK 4 chargé par `dlopen`,
-sans en-têtes) : `make -C ffi st-display`. Il est cherché dans `ST_DISPLAY`, à côté de `st`, puis
-dans `ffi/` du dépôt. `st-display --headless` garde l'image sans fenêtre (tests). La page n'en a pas
-besoin : elle dessine dans un `<canvas>`.
+Le binaire a besoin de l'**assistant d'affichage** `ffi/st-display` : `make -C ffi st-display`. Il est cherché dans `ST_DISPLAY`, à côté de `st`, puis dans `ffi/` du dépôt. `st-display --headless` garde l'image sans fenêtre (tests). La page n'en a pas besoin : elle dessine dans un `<canvas>`.
+
+L'assistant existe en deux versions, qui parlent le même protocole et partagent le même cœur (`ffi/display-core.c`) :
+
+- **Linux, BSD** : GTK 4, chargé par `dlopen`, sans ses en-têtes (`st-display.c`).
+- **macOS** : Cocoa (`st-display-mac.m`, AppKit), sans GTK ni rien à installer, Retina compris. Particularités :
+  - ⌘ arrive comme Ctrl, donc ⌘C, ⌘V et ⌘Q font ce qu'on attend sur Mac. `ST_DISPLAY_CMD=super` en fait une touche Super à part.
+  - Une touche ⌥ qui compose un caractère envoie ce caractère.
+  - Le pavé tactile défile d'un cran par 10 points.
+  - Pour garder GTK sous macOS : `make -C ffi st-display-gtk`, avec GTK 4 de Homebrew.
 
 Ctrl-Q ferme le bureau ; tout le reste se fait comme au terminal (`docs/bureau.md`) : touches,
 souris, menus, raccourcis, applications.
@@ -110,5 +116,5 @@ emporte les caches du rendu (`Platform>>warmUpImage`). Sans eux, elle prenait �
 - `tests/sunit/display.st` (protocole, simulateur, événements), `theme.st` (réglages, peintre,
   périphérique natif), `widgetlook.st` et `monolithe.st` (décorations, bureau natif, Préférences),
   `remoteapp.st` (décorations d'une VM enfant).
-- `ffi/test.sh` : l'assistant réel, `--headless` (et GTK avec `FFI_GTK=1`).
+- `ffi/test.sh` : l'assistant réel, `--headless`. Avec `FFI_GTK=1`, aussi GTK ; avec `FFI_WINDOW=1`, la fenêtre de l'assistant, GTK ou Cocoa. `FFI_DISPLAY_ONLY=1` ne construit que `st-display`, ce qui convient à macOS. Le job CI `ffi-macos` construit l'assistant Cocoa et le vérifie, en `--headless` puis avec une vraie fenêtre (`ffi/tests/display-window.st`).
 - `node wasm/display-smoke.mjs web/www/vm_web.wasm web/www/st.img` : l'écran de la page.

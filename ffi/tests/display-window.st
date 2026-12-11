@@ -1,9 +1,10 @@
-"Assistant d'affichage avec une vraie fenêtre GTK 4 (un écran : DISPLAY ou WAYLAND_DISPLAY,
- xvfb-run en CI) : st --test ffi/tests/display-gtk.st (FFI_GTK=1 ffi/test.sh). Vérifie l'image de
- l'assistant et mesure le débit (écran entier) et la latence d'un aller-retour."
-TestCase subclass: DisplayGtkTest [
+"Assistant d'affichage avec une vraie fenêtre : GTK 4 (un écran : DISPLAY ou WAYLAND_DISPLAY,
+ xvfb-run en CI) ou Cocoa sous macOS. st --test ffi/tests/display-window.st (FFI_GTK=1 ou
+ FFI_WINDOW=1 ffi/test.sh). Vérifie l'image de l'assistant et mesure le débit (écran entier) et la
+ latence d'un aller-retour."
+TestCase subclass: DisplayWindowTest [
   | session |
-  DisplayGtkTest class >> defaultTimeoutMs [ ^120000 ]
+  DisplayWindowTest class >> defaultTimeoutMs [ ^120000 ]
   setUp [ session := DisplaySession open ]
   tearDown [ session close ]
   "la taille annoncée par la fenêtre (le gestionnaire de fenêtres peut en donner une autre)"

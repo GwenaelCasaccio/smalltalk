@@ -5,17 +5,27 @@
 #                                  d'affichage st-display en --headless
 #   FFI_GTK=1 ffi/test.sh          aussi GTK 4 (un écran : DISPLAY ou WAYLAND_DISPLAY, xvfb-run en CI),
 #                                  pour st-ffi et pour la fenêtre de st-display
+#   FFI_DISPLAY_ONLY=1 ffi/test.sh seulement st-display (macOS : dorsal Cocoa, sans GLib pour st-ffi)
+#   FFI_WINDOW=1 ffi/test.sh       aussi la fenêtre de st-display (GTK ou Cocoa ; un écran)
 #   FFI_FUZZ_SECONDS=60 ffi/test.sh   aussi le fuzz du décodeur (clang avec libFuzzer)
 # GI_CFLAGS / GI_LIBS : sans pkg-config pour GLib (voir ffi/Makefile).
 set -e
 cd "$(dirname "$0")/.."
-make -C ffi st-ffi st-display
+if [ "${FFI_DISPLAY_ONLY:-0}" = 1 ]; then
+  make -C ffi st-display
+else
+  make -C ffi st-ffi st-display
+fi
 cargo build -q --release --bin st
-ST_FFI=ffi/st-ffi ./target/release/st --test ffi/tests/assistant.st
+if [ "${FFI_DISPLAY_ONLY:-0}" != 1 ]; then
+  ST_FFI=ffi/st-ffi ./target/release/st --test ffi/tests/assistant.st
+fi
 ST_DISPLAY=ffi/st-display ./target/release/st --test ffi/tests/display.st
 if [ "${FFI_GTK:-0}" = 1 ]; then
   ST_FFI=ffi/st-ffi ./target/release/st --test ffi/tests/gtk.st
-  ST_DISPLAY=ffi/st-display ./target/release/st --test ffi/tests/display-gtk.st
+fi
+if [ "${FFI_GTK:-0}" = 1 ] || [ "${FFI_WINDOW:-0}" = 1 ]; then
+  ST_DISPLAY=ffi/st-display ./target/release/st --test ffi/tests/display-window.st
 fi
 if [ "${FFI_FUZZ_SECONDS:-0}" -gt 0 ]; then
   make -C ffi fuzz-wire
