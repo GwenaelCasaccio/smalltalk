@@ -71,3 +71,10 @@ Différence voulue avec Erlang : pas de pid global ni d'accès total au nœud d'
 - Chaque enfant a un numéro de génération : un événement d'une génération passée (mort d'une VM qu'on vient d'arrêter, promesse de lancement arrivée après un arrêt) est ignoré, et une VM arrivée trop tard est tuée. Tout se passe dans des tours du vat (rappels des moniteurs et des promesses).
 - `VmMonitor` surveille aussi tout objet local qui répond à `whenDead:` (sans nommer `VmWorld` : cliquet `#serviceMethods` inchangé).
 - Test : `tests/stl/89-node-supervisor.st` (un pour un sur des VM distantes, tous pour un et le reste pour un sur des VM locales, temporaire et transitoire, échec au lancement et intensité dépassée, sous-superviseur relancé par son parent, arrêt).
+
+### Étape 6 : noms
+
+- **`NodeRegistry`** (`89-vatnode.st`, `Node>>registry`) : `register:as:` (nom déjà pris : `NodeError`), `unregister:`, `whereis:` (chaîne ou symbole), `names`. Comme en Erlang, une VM nommée (ou une FarRef, ou un superviseur : tout ce que `VmMonitor` sait surveiller) perd son nom à sa mort ou quand le lien avec son nœud est perdu ; un objet ordinaire garde le sien jusqu'à `unregister:`.
+- **Publication** : les noms d'un nœud sont visibles des pairs à qui il offre un `NodeService` (`whereis:`, `names` ; `forPeer:` lui donne le nœud, `node:` sinon). Un pair à qui on offre autre chose ne les voit pas : le registre reste une capacité.
+- **Recherche globale simple** : `Node>>globalWhereis:` (promesse) cherche d'abord ici, puis chez chaque pair dans l'ordre ; un pair dont le service ne répond pas à `whereis:` est passé ; nil si personne ne connaît le nom. Pas de registre global partagé ni de résolution de conflits (`global` d'Erlang) : à reprendre si le besoin vient.
+- Test : `tests/stl/89-node-names.st`.

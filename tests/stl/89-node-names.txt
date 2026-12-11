@@ -1,0 +1,18 @@
+true
+true
+nil
+'nom déjà pris : compteur'
+('compteur' )
+5
+6
+nil
+('calcul' )
+true
+2
+7
+nil
+true
+true
+nil
+true
+fin

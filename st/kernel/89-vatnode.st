@@ -127,7 +127,7 @@ Object subclass: VatTransportChannel [
 Error subclass: NodeError [ ]
 
 Object subclass: Node [
-  | name secret service servers peers lock heartbeatMs timeoutMs handshakeMs |
+  | name secret service servers peers lock heartbeatMs timeoutMs handshakeMs registry |
   Node class >> named: aString [ ^self basicNew setName: aString ]
   setName: aString [
     name := aString.
@@ -188,7 +188,55 @@ Object subclass: Node [
     self servers do: [:s | s close].
     self peers do: [:p | p close]
   ]
+  "--- noms (étape 6)"
+  registry [ ^registry ifNil: [registry := NodeRegistry new] ]
+  register: anObject as: aName [ ^self registry register: anObject as: aName ]
+  unregister: aName [ ^self registry unregister: aName ]
+  whereis: aName [ ^self registry whereis: aName ]
+  "promesse : l'objet nommé ici, sinon chez le premier pair qui le connaît (dans l'ordre des
+   pairs ; un pair dont le service ne répond pas à whereis: est passé), sinon nil"
+  globalWhereis: aName [
+    | r local |
+    local := self whereis: aName.
+    local isNil ifFalse: [^Promise fulfilled: local].
+    r := PromiseResolver new.
+    self ask: self peers asOrderedCollection for: aName resolver: r.
+    ^r promise
+  ]
+  ask: somePeers for: aName resolver: r [
+    | p |
+    somePeers isEmpty ifTrue: [^r resolve: nil].
+    p := somePeers removeFirst.
+    (p root whereis: aName)
+      then: [:x | x isNil ifTrue: [self ask: somePeers for: aName resolver: r] ifFalse: [r resolve: x]. nil]
+      catch: [:e | self ask: somePeers for: aName resolver: r. nil]
+  ]
   printOn: aStream [ aStream nextPutAll: 'Node('; nextPutAll: name printString; nextPut: $) ]
+]
+
+"noms d'un nœud (Erlang register / whereis) : un objet par nom ; une VM nommée (ou une FarRef,
+ un superviseur) perd son nom à sa mort, ou quand le lien avec son nœud est perdu. Les noms sont
+ publiés aux pairs à qui le nœud offre un NodeService (whereis:, names)."
+Object subclass: NodeRegistry [
+  | names lock |
+  NodeRegistry class >> new [ ^self basicNew init ]
+  init [ names := Dictionary new. lock := Semaphore forMutualExclusion ]
+  register: anObject as: aName [
+    | k |
+    k := aName asString.
+    lock critical: [
+      (names includesKey: k) ifTrue: [^NodeError signal: 'nom déjà pris : ' , k].
+      names at: k put: anObject].
+    ((FarRef isFarRef: anObject) or: [(anObject respondsTo: #isAlive) and: [anObject respondsTo: #kill]])
+      ifTrue: [VmMonitor on: anObject do: [:r | self unregister: k ifSame: anObject]].
+    ^anObject
+  ]
+  unregister: aName [ ^lock critical: [names removeKey: aName asString ifAbsent: [nil]] ]
+  unregister: k ifSame: anObject [
+    lock critical: [((names at: k ifAbsent: [nil]) == anObject) ifTrue: [names removeKey: k]]
+  ]
+  whereis: aName [ ^lock critical: [names at: aName asString ifAbsent: [nil]] ]
+  names [ ^lock critical: [names keys asSortedCollection asArray] ]
 ]
 
 "serveur d'un nœud : chaque connexion acceptée fait sa poignée de main dans un processus à elle"
@@ -351,7 +399,7 @@ Object subclass: NodePeer [
  VM). Tout ce qui attend (copie, évaluation) se fait dans un processus à part : le service rend
  une promesse, un tour du vat ne bloque jamais."
 Object subclass: NodeService [
-  | peer factory worlds maxVms timeLimitMs lispQuota sealed lock |
+  | peer factory worlds maxVms timeLimitMs lispQuota sealed lock node |
   NodeService class >> new [ ^self basicNew init ]
   "service d'un pair : ses VM sont tuées quand il est perdu"
   NodeService class >> forPeer: aPeer [ | s | s := self new. s setPeer: aPeer. ^s ]
@@ -361,7 +409,11 @@ Object subclass: NodeService [
     maxVms := 4. timeLimitMs := 10000. lispQuota := 64 * 1024 * 1024. sealed := true.
     lock := Semaphore forMutualExclusion
   ]
-  setPeer: aPeer [ peer := aPeer. aPeer whenDown: [:r | self killAll] ]
+  setPeer: aPeer [ peer := aPeer. node := aPeer node. aPeer whenDown: [:r | self killAll] ]
+  "le nœud dont les noms sont publiés (whereis:, names) ; posé par forPeer:"
+  node: aNode [ node := aNode ]
+  whereis: aName [ node isNil ifTrue: [^nil]. ^node whereis: aName ]
+  names [ node isNil ifTrue: [^#()]. ^node registry names ]
   "bloc qui crée le VmWorld (par défaut : copie du modèle)"
   factory: aBlock [ factory := aBlock ]
   maxVms: n [ maxVms := n ]
@@ -642,5 +694,5 @@ Object subclass: Supervisor [
 
 "unité du noyau : noms libres déclarés (82-units.st, vérifié par tests/sunit/kernelunits.st)"
 "requires: Array BlockClosure Crypto Delay Error Exception FarRef Framing NetError Object OrderedCollection
-  Promise PromiseResolver RpcStreamTransport Semaphore ServerSocket Socket Vat VatConnection VatError VmWorld Wire
+  Dictionary Promise PromiseResolver RpcStreamTransport Semaphore ServerSocket Socket Vat VatConnection VatError VmWorld Wire
   WorldError"
