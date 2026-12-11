@@ -529,3 +529,29 @@ Pas de primitive ni d'op `Sys` nouvelle : la socket de la page (`WebNet`) sert t
 - Vérifié aussi dans Chromium sans tête, par le protocole DevTools : bureau peint dans le canvas, Ctrl-Q rend le terminal (`design/ihm-native/captures/etape10-page.png`).
 
 Cliquet `#serviceMethods` 765 → 767 : les deux `displayTransport:`.
+
+## Étape 11 : documentation et règles
+
+- Guide `docs/ihm-native.md`. Il couvre :
+  - l'ouverture (binaire, page, code) et l'assistant ;
+  - les réglages de `ui-settings` et l'application Préférences ;
+  - le fonctionnement : cellules, décorations, pas de transparence, VM enfants, protocole de l'écran et son transport par plateforme ;
+  - comment écrire une décoration ou une icône ;
+  - les bancs et les tests.
+- `AGENTS.md` :
+  - une ligne du tableau « Où trouver quoi » et le guide dans la liste ;
+  - les règles des décorations : notées seulement sous `isDecorating`, genre déclaré et vérifié dans `PixelLook`, pas de transparence ni de primitive de rendu, empreintes plutôt que captures ;
+  - les polices et les décorations d'une VM enfant parmi les octets non fiables ;
+  - le piège du harnais, qui ne signale que le premier programme en échec ;
+  - la commande et le tas de l'écran de la page.
+- Bancs : ils ont été ajoutés au fil des étapes, rien de nouveau ici. La CI les compare à `bench/baseline.txt` :
+  - `pixels` (étape 1), `raster` (2), `fonts` (3), `icons` (4) ;
+  - `cells` (6) ;
+  - `decorations` (9).
+
+Bilan du plan (étapes 0 à 11) : le même bureau, les mêmes applications et les mêmes vues, en cellules au terminal et en pixels au thème Monolithe, dans une fenêtre GTK 4 ou dans la page. Le rendu est entièrement en Smalltalk ; aucune primitive de rendu n'a été ajoutée.
+
+Restes connus :
+- la barre de défilement dessinée à la main par le shell (blocs dépliés) ;
+- un changement de `scrollSide` pendant qu'une application tourne dans sa VM ;
+- la première image dans la page, lente sans le JIT des méthodes.

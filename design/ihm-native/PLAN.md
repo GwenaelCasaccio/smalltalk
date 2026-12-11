@@ -2,7 +2,7 @@
 
 Validé le 2026-12-10 avec les choix proposés : A, GTK 4 ; B, TrueType puis CFF ; C, une arborescence à deux rendus. Le thème est fixé par les maquettes de ce répertoire (`README.md`). Suivi et mesures : [`docs/journal/ihm-native.md`](../../docs/journal/ihm-native.md).
 
-État : étapes 0 (mesures), 1 (`91-pixels.st`), 2 (`91-raster.st`), 3 (`91-fonts.st`), 4 (`91-icons.st`), 5 (`91-display.st`, `ffi/st-display`) 6 (`91-theme.st`, `93-desktopnative.st` : le bureau en cellules peint dans la fenêtre native) 7 (`91-widgetlook.st` : décorations en pixels des boutons, cases, radios, interrupteurs, progressions) 8 (`93-desktopmonolithe.st` : cadre des fenêtres, barre des menus, menus verticaux et détachés, Dock, icônes du bureau, barres de défilement, Préférences) 9 (décorations des applications dans leur VM, cache des images des décorations, banc `decorations`) et 10 (écran natif de la page web : `display.js`, socket réservée `st-display:0`) faites.
+État : étapes 0 (mesures), 1 (`91-pixels.st`), 2 (`91-raster.st`), 3 (`91-fonts.st`), 4 (`91-icons.st`), 5 (`91-display.st`, `ffi/st-display`) 6 (`91-theme.st`, `93-desktopnative.st` : le bureau en cellules peint dans la fenêtre native) 7 (`91-widgetlook.st` : décorations en pixels des boutons, cases, radios, interrupteurs, progressions) 8 (`93-desktopmonolithe.st` : cadre des fenêtres, barre des menus, menus verticaux et détachés, Dock, icônes du bureau, barres de défilement, Préférences) 9 (décorations des applications dans leur VM, cache des images des décorations, banc `decorations`) 10 (écran natif de la page web : `display.js`, socket réservée `st-display:0`) et 11 (guide `docs/ihm-native.md`, règles d'`AGENTS.md`) faites : **plan terminé**.
 
 Les mesures ajoutent au plan :
 
@@ -220,6 +220,8 @@ Fait (2026-12-11) : `Platform current displayTransport:` donne le transport de l
 - Guide `docs/ihm-native.md` (utilisation, réglages, écrire un look ou une icône), entrée de journal par étape (mesures).
 - `AGENTS.md` : règles nouvelles (pas de transparence, dessin par copies de lignes, octets de police non fiables, empreintes des tests).
 - Bancs dans `bench/` (instructions par unité) : remplissage, texte chaud et froid, composition d'une fenêtre.
+
+Fait (2026-12-11) : guide `docs/ihm-native.md` (ouvrir, réglages, fonctionnement, écrire une décoration ou une icône, bancs, tests) ; `AGENTS.md` : ligne du tableau, règles des décorations (seulement sous `isDecorating`, genre déclaré et vérifié dans `PixelLook`, pas de transparence ni de primitive de rendu, empreintes plutôt que captures), polices et décorations parmi les octets non fiables, piège du premier programme en échec, commande de l'écran de la page. Les bancs étaient faits au fil des étapes (`pixels`, `raster`, `fonts`, `icons`, `cells`, `decorations`).
 
 ## Choix à trancher (étape 0)
 

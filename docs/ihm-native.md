@@ -1,0 +1,113 @@
+# IHM native : le bureau en pixels (thème Monolithe)
+
+Le bureau du terminal (`docs/bureau.md`) existe aussi en pixels, dans une fenêtre à lui : le thème
+**Monolithe**, un mélange de NeXTSTEP (barre de redimensionnement, boutons en relief, menus
+verticaux), de GEM (barre des menus, cases de fermeture et de plein écran, rayures, variante
+1 bit) et de BeOS (onglet jaune du titre). Les mêmes applications, les mêmes vues : le look change,
+pas le code. Plan et maquettes : `design/ihm-native/` ; journal : `docs/journal/ihm-native.md`.
+
+## Ouvrir
+
+| Où | Comment |
+|---|---|
+| binaire `st` | `st --gui=native`, ou `:gui native` au REPL |
+| page web | `?gui=native` dans l'URL, ou `:gui native` au REPL de la page (`docs/web.md`, « Écran natif ») |
+| code | `Desktop openNative` (rend la main à la fermeture) |
+
+Le binaire a besoin de l'**assistant d'affichage** `ffi/st-display` (C, GTK 4 chargé par `dlopen`,
+sans en-têtes) : `make -C ffi st-display`. Il est cherché dans `ST_DISPLAY`, à côté de `st`, puis
+dans `ffi/` du dépôt. `st-display --headless` garde l'image sans fenêtre (tests). La page n'en a pas
+besoin : elle dessine dans un `<canvas>`.
+
+Ctrl-Q ferme le bureau ; tout le reste se fait comme au terminal (`docs/bureau.md`) : touches,
+souris, menus, raccourcis, applications.
+
+## Réglages
+
+`~/.st/ui-settings` (dans la page : `/.st/ui-settings`), une ligne `clé valeur` par réglage ; on
+les change aussi dans l'application **Préférences** (catégorie Système, ou clic droit sur le bureau),
+qui les applique tout de suite et les enregistre.
+
+| Clé | Valeurs (la première est le défaut) | Effet |
+|---|---|---|
+| `variant` | `platine`, `nuit`, `gem` | gris clair sobre, sombre, GEM 1 bit (noir et blanc, trames) |
+| `desk` | `gris`, `vert`, `ardoise` | couleur du bureau |
+| `scrollSide` | `right`, `left` | côté des barres de défilement |
+| `menus` | `both`, `bar`, `vertical` | barre des menus GEM, menus verticaux NeXT (clic sur le nom de l'application), ou les deux |
+| `icons` | `grid`, `free` | icônes du bureau alignées sur une grille ou posées librement |
+| `scale` | `1` `1.25` `1.5` `1.75` `2` `2.5` `3` `4` | échelle de l'interface (arrondie au pixel, traits d'épaisseur entière) |
+| `codeSize` | 8 à 48 pixels (12) | taille de la police du code, donc des cellules |
+
+L'échelle de l'écran (HiDPI) s'ajoute à `scale`. Un menu se **détache** par son entrée
+« » Détacher » : il reste ouvert dans sa propre petite fenêtre.
+
+## Comment c'est fait
+
+- **Le bureau reste en cellules.** Les vues dessinent des caractères dans un `Screen` ; le
+  périphérique natif (`NativeCellDevice`, `93-desktopnative.st`) peint les cellules changées en
+  pixels (`CellPainter`, `91-theme.st`) avec les polices vectorielles embarquées
+  (`91-fonts.st` : TrueType et CFF, en Smalltalk) et envoie les rectangles changés à l'écran.
+- **Les décorations** portent ce qui ne tient pas dans des cellules : boutons, cases, radios,
+  interrupteurs, progressions, barres de défilement, menus, cadre et titre des fenêtres, barre des
+  menus, Dock, icônes du bureau. Une vue les note sur ses cellules
+  (`c isDecorating ifTrue: [c decorate: #button rect: r data: {…}]`) ; au terminal l'écran ne les
+  collecte pas (rien ne coûte), en natif `PixelLook` (`91-widgetlook.st`) les peint par-dessus les
+  cellules. Ce qui recouvre une décoration la coupe ; une fenêtre (`blit`) emporte les siennes.
+- **Pas de transparence** : glyphes, icônes et décorations sont composés une fois sur un fond
+  connu, gardés en cache (`Color caches`), puis copiés par lignes. Tout le rendu est en Smalltalk,
+  sans primitive propre (seulement les copies d'octets générales).
+- **Applications dans leur VM** (`93-remoteapp.st`) : l'enfant envoie ses rangées de cellules et
+  ses décorations ; l'hôte les vérifie (`PixelLook isValid:data:`) et les peint avec son thème.
+- **L'écran** est un protocole de messages Wire (`91-display.st`, en-tête de `ffi/st-display.c`) :
+  dommages en B G R x, défilement, présentation, synchronisation, empreinte FNV-1a de l'image,
+  presse-papiers ; événements en retour (touches, souris, molette, taille, focus, fermeture,
+  collage). Le transport vient de la plateforme (`Platform current displayTransport:`) :
+  l'assistant pour `st`, la socket réservée `st-display:0` pour la page. `DisplaySession simulated`
+  (avec `DisplaySimulator`) le joue en mémoire, pour les tests.
+
+## Écrire un look : une décoration nouvelle
+
+1. Un genre dans `PixelLook class >> kinds`, ses données (tableaux de nombres, chaînes, symboles,
+   booléens) dans `encode:`/`decode:in:` et leur vérification dans `isValid:data:` : elles viennent
+   aussi des VM enfants, donc **non fiables** (tailles bornées, rien d'autre que ce qui est attendu).
+2. Son dessin dans `render:data:on:width:height:paper:` : une méthode qui peint sur un
+   `PixelCanvas` de la taille des cellules couvertes, avec les couleurs du thème
+   (`theme color: #face`) ; le résultat est gardé par (thème, genre, taille, données, fond).
+3. La vue qui la note, seulement sous `c isDecorating` (le terminal ne doit rien payer).
+4. Un test dans `tests/sunit/widgetlook.st` ou `monolithe.st` : empreinte de l'image
+   (`DisplaySimulator checksumOf:`), pas une capture.
+
+## Une icône nouvelle
+
+Les icônes sont vectorielles, sur une grille de 16 unités, en couches de rôles de couleur
+(`#ink #paper #face #shade #light #mid #hi #yellow #red`), que chaque variante colore
+(`IconPalette` ; GEM : noir et blanc). Ajouter le nom à `Icons class >> names` et une méthode du
+même nom :
+
+```smalltalk
+Icons class >> printer: i [
+  i rect: #ink x: 1 y: 1 width: 14 height: 14.
+  i rect: #face x: 2 y: 2 width: 12 height: 12.
+  i fill: #paper svg: 'M4 2 H12 V7 H4 Z'.   "sous-ensemble du d de SVG : M L H V Q C Z"
+  i circle: #ink x: 8 y: 11 radius: 1.5
+]
+```
+
+`Icons form: #printer size: 32 palette: IconPalette color background: 16rE6E6E1` la rend (en cache).
+Une application prend son icône du Dock par `Desktop class >> iconForAppNamed:`.
+
+## Mesures et bancs
+
+Bancs déterministes (`./bench/check.sh`) : `pixels` (remplissage, trame, copie, défilement),
+`raster` (rastérisation), `fonts` (texte), `icons`, `cells` (écran de cellules peint),
+`decorations` (bureau complet avec ses décorations). Temps réel : `bench/realtime/pixels.st`.
+Ordres de grandeur (natif, 100 × 32 cellules) : repeint complet ≈ 60 ms après la première image,
+un caractère 5 à 14 ms ; dans la page (sans JIT des méthodes), première image ≈ 5 à 10 s.
+
+## Tests
+
+- `tests/sunit/display.st` (protocole, simulateur, événements), `theme.st` (réglages, peintre,
+  périphérique natif), `widgetlook.st` et `monolithe.st` (décorations, bureau natif, Préférences),
+  `remoteapp.st` (décorations d'une VM enfant).
+- `ffi/test.sh` : l'assistant réel, `--headless` (et GTK avec `FFI_GTK=1`).
+- `node wasm/display-smoke.mjs web/www/vm_web.wasm web/www/st.img` : l'écran de la page.
