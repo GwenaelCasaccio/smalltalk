@@ -928,6 +928,23 @@
                  (else 2))))))
 
 ;  --- cycle incrémental de l'ancien tas
+; table des symboles marquée par tranches pendant le marquage, pas au début du cycle : marquée d'un
+; bloc, elle faisait du début d'un cycle une pause qui grandit avec le nombre de symboles (1,8 M
+; d'instructions avec le noyau de l'IHM native ; tests/stl/15-gcpauses.st, ST_GC_STEP). Sûr : la
+; remarque relit toutes les racines, table comprise. gc-sym-pos = prochaine case, -1 = parcourue
+(define gc-sym-pos -1)
+; au plus n cases de la table ; rend le travail fait, en objets (une case vide pour 8)
+(define (gc-sym-step! n)
+  (if (< gc-sym-pos 0)
+      0
+      (let ((i gc-sym-pos) (e (min (htab-cap sym-table) (+ gc-sym-pos n))) (k 0))
+        (while (< i e)
+          (if (aref (htab-keys sym-table) i)
+              (begin (aset! (htab-vals sym-table) i (gc-mark-val (aref (htab-vals sym-table) i))) (set! k (+ k 1))))
+          (set! i (+ i 1)))
+        (let ((cases (- e gc-sym-pos)))
+          (set! gc-sym-pos (if (>= e (htab-cap sym-table)) -1 e))
+          (+ 1 k (/ cases 8))))))
 (define (gc-start-cycle!)
   (by-settle!)
   (gc-pace-start!)
@@ -936,7 +953,8 @@
   (set! gc-phase 1)
   (set! gc-marking 1)
   (set! fwd-cycle-base fwd-count)
-  (gc-map-roots! gc-mark-val)
+  (gc-map-roots-but-symbols! gc-mark-val)
+  (set! gc-sym-pos (if sym-table 0 -1))
   (let ((o (surv-first)))
     (while o
       (gc-mark-fields! o)
@@ -944,17 +962,18 @@
 
 ; tranche de marquage : au plus budget objets gris parcourus ; plus rien de gris : remarque
 (define (gc-mark-step! budget)
-  (let ((k 0))
+  (let ((k (gc-sym-step! (* 8 budget))))
     (while (and (< k budget) (> (vec-len gc-stack) 0))
       (set! k (+ k (gc-mark-pop!))))
     (set! gc-marked-cycle (+ gc-marked-cycle k)))
-  (if (= (vec-len gc-stack) 0) (gc-remark!)))
+  (if (and (= (vec-len gc-stack) 0) (< gc-sym-pos 0)) (gc-remark!)))
 
 ; fin du marquage, à l'arrêt : nursery vidée dans les survivants, puis ce qui ne passe pas par la
 ; barrière (racines, contextes et autres objets mémorisés, survivants) reparcouru, jusqu'à ce que
 ; plus rien ne soit gris ; ensemble mémorisé filtré ; le balayage commence
 (define (gc-remark!)
   (set! gc-pt-remark (instr-count))
+  (set! gc-sym-pos -1)
   (let ((t (clock)))
     (gc-minor-inner! 0)
     (gc-map-roots! gc-mark-val)
@@ -1193,7 +1212,7 @@
 ; (collecte mineure : les objets jeunes bougent) attend un point sûr
 (define (gc-idle-work!)
   (cond ((= gc-phase 1)
-         (let ((k 0))
+         (let ((k (gc-sym-step! (* 8 gc-mark-budget))))
            (while (and (< k gc-mark-budget) (> (vec-len gc-stack) 0))
              (set! k (+ k (gc-mark-pop!))))))
         ((= gc-phase 2) (gc-sweep-step! gc-sweep-budget))))
@@ -1435,17 +1454,21 @@
 
 ; f appliquée à toutes les racines : globales Lisp (roots-map!), st-roots, symboles
 (define (gc-map-roots! f)
-  (roots-map! f)
-  (let ((i 0))
-    (while (< i (vec-len st-roots))
-      (vec-set! st-roots i (call f (vec-get st-roots i)))
-      (set! i (+ i 1))))
+  (gc-map-roots-but-symbols! f)
   (if sym-table
       (let ((i 0))
         (while (< i (htab-cap sym-table))
           (if (aref (htab-keys sym-table) i)
               (aset! (htab-vals sym-table) i (call f (aref (htab-vals sym-table) i))))
           (set! i (+ i 1))))))
+
+; racines sauf la table des symboles (début d'un cycle : elle est marquée par tranches, gc-sym-step!)
+(define (gc-map-roots-but-symbols! f)
+  (roots-map! f)
+  (let ((i 0))
+    (while (< i (vec-len st-roots))
+      (vec-set! st-roots i (call f (vec-get st-roots i)))
+      (set! i (+ i 1)))))
 
 (define gc-t0 0)
 (define (gc-note-time! live)
@@ -1496,7 +1519,7 @@
 ; des racines (la fonction appliquée ne déplace rien d'elle-même), ce qui rend un objet, les racines,
 ; les tests qui acceptent une valeur peut-être déplacée
 (declare (gc-safe-point gc-minor-inner! gc-compact-inner!)
-         (gc-no-collect roots-map! gc-map-roots!)
+         (gc-no-collect roots-map! gc-map-roots! gc-map-roots-but-symbols!)
          (oop-result oop-at oop-alloc root-get root-pop!)
          (gc-roots roots-map!)
          (gc-stale-ok int? int-val imm? float? ptr?)

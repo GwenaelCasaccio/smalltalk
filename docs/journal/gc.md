@@ -255,3 +255,18 @@ Journal des travaux (historique, détails, mesures), tiré de l'ancien `AGENTS.m
 - trace des gros objets poussés sur la pile : c'était un objet jeune.
 
 **Test.** `tests/st/52-gc-incremental.lisp`, `test-survivant-jeune-marque-d-un-bloc`. La tranche est réduite à 16 champs, pour qu'un petit tableau survivant soit découpé quelle que soit la taille de la nursery. Le test vérifie qu'aucune entrée jeune ne reste sur la pile après le début du cycle, déplace le tableau par une mineure, finit le cycle, puis contrôle `heap-verify`. Il échoue sans la correction.
+
+## Table des symboles marquée par tranches (2026-12-11)
+
+**Symptôme.** La variante « marquage incrémental à petits pas » (`ST_GC_STEP=200 ST_GC_YOUNG=65536`, workflow `variantes.yml`) échouait sur `tests/stl/15-gcpauses.st` depuis #41 (IHM native) : la plus longue pause du scénario « small » valait 3,04 M d'instructions, pour un plafond de 3 M. Elle se reproduit en lançant ce programme seul ; dans la suite entière, le cache partagé du JIT la masquait en local.
+
+**Cause.** Cette pause est une collecte mineure (1,2 M), suivie dans la même pause du début d'un cycle (1,83 M). `gc-start-cycle!` marquait d'un bloc toutes les racines, y compris chaque case de la table des symboles (`gc-map-roots!`). Son coût grandit donc avec le nombre de symboles, et le noyau de l'IHM native en a ajouté assez pour passer le plafond.
+
+**Correction.** Le début du cycle ne marque plus que les autres racines (`gc-map-roots-but-symbols!`). La table est parcourue par les pas du marquage (`gc-sym-step!`, curseur `gc-sym-pos`, huit cases par objet de budget, y compris dans les pas du processus idle). La remarque n'a lieu qu'une fois la pile vide et la table parcourue. C'est sûr parce que la remarque relit toutes les racines, table comprise : un symbole ajouté pendant le marquage, ou une case sautée par un agrandissement de la table, est marqué à ce moment-là. Le coût de la remarque ne change pas, puisqu'elle parcourait déjà toute la table.
+
+**Test.** `tests/st/52-gc-incremental.lisp`, `test-table-des-symboles-marquee-par-tranches` :
+- un symbole ancien que seule la table désigne n'est pas marqué au début du cycle ;
+- la table demande plusieurs pas, et la remarque attend la fin du parcours ;
+- le symbole survit au cycle, et `heap-verify` est à 0.
+
+`15-gcpauses.st` repasse sous la variante.
