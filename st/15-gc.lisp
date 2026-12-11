@@ -868,11 +868,14 @@
 ; champs [i, i + gc-mark-chunk) de o ; le reste d'un gros objet repoussé sur la pile (o puis l'indice
 ; de reprise, entier impair : 2i + 1), parcouru par un pas suivant (étape 8.5 : un tableau de 400 000
 ; cases marqué d'un bloc faisait un pas de 87 M d'instructions) ; rend le travail fait, en objets
-; (un pour 8 champs : le budget des pas reste en objets)
+; (un pour 8 champs : le budget des pas reste en objets). Un jeune (survivant parcouru par le début
+; du cycle ou la remarque) l'est d'un bloc : il bouge à la collecte mineure suivante, et sa suite
+; sur la pile aurait désigné son ancienne place (réutilisée : faux pointeurs, plantage au compactage
+; de l'image de la page) ; sa taille est bornée par young-max
 (define gc-mark-chunk 4096)
 (define (gc-mark-range! o i)
   (let ((n (oop-size o)) (k i))
-    (let ((e (min n (+ i gc-mark-chunk))))
+    (let ((e (if (young? o) n (min n (+ i gc-mark-chunk)))))
       (while (< k e)
         (let ((v (oop-at o k)))
           (if (ptr? v)

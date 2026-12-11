@@ -239,3 +239,19 @@ Journal des travaux (historique, détails, mesures), tiré de l'ancien `AGENTS.m
     - **Guide.** `docs/memoire.md`, section « Pauses du GC ».
     - **Non fait.** 8.1 (gros objets dans un espace à part) : la mineure les rend déjà (8.2), pas de mesure qui le demande. 8.4 (barrière de Yuasa, plus de remarque) : la remarque mesurée reste sous 12 M instructions ; reportée.
 
+
+## Survivant jeune découpé par le marquage (2026-12-11)
+
+**Symptôme.** La page web ne construisait plus son image (`wasm/build-web.sh` : « pas d'image écrite », job CI `wasm32` rouge sur master après #43). Le compactage qui précède l'écriture de l'image s'arrêtait sur `bad address`. La même erreur se reproduit en natif, dans les conditions de la page : `ST_PLATFORM=web st --from-sources --no-jit --st-jit 1 --compiler lisp --heap 33554432 --heap-max 33554432`. Avec un tas de 40 Mo, tout passait : le défaut dépendait du moment des collectes, et #43 n'a fait que déplacer ce moment. Le code d'avant #42 échouait aussi la plupart du temps en local.
+
+**Cause.** `gc-mark-range!` découpe tout objet de plus de `gc-mark-chunk` champs (4 096), et pousse la suite (objet, indice de reprise) sur la pile du marquage (étape 8.5). Le début d'un cycle (`gc-start-cycle!`) et la remarque parcourent aussi les champs des survivants de la nursery. Un tableau jeune de 4 224 cases (34 Ko, sous `young-max`) y était donc découpé, et sa suite gardait son adresse jeune. La collecte mineure suivante le déplaçait, puis la fin du marquage relisait son ancienne place, réutilisée par d'autres objets : des mots bruts y étaient pris pour des pointeurs.
+
+**Correction.** Un jeune est parcouru d'un bloc, sans suite sur la pile. Sa taille est bornée par `young-max` (un huitième de l'eden), donc le pas reste borné.
+
+**Recherche.** Il a fallu des sondes temporaires dans le runtime :
+- vérification de la santé du tas à chaque étape du compactage : le tas était sain, c'est la fin du marquage en cours qui plantait ;
+- inspection de la pile du marquage : une suite y désignait une adresse qui n'était plus le début d'un objet ;
+- aucune libération ni allocation de l'ancien tas ne touchait cette adresse ;
+- trace des gros objets poussés sur la pile : c'était un objet jeune.
+
+**Test.** `tests/st/52-gc-incremental.lisp`, `test-survivant-jeune-marque-d-un-bloc`. La tranche est réduite à 16 champs, pour qu'un petit tableau survivant soit découpé quelle que soit la taille de la nursery. Le test vérifie qu'aucune entrée jeune ne reste sur la pile après le début du cycle, déplace le tableau par une mineure, finit le cycle, puis contrôle `heap-verify`. Il échoue sans la correction.
