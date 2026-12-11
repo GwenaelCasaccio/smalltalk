@@ -1,13 +1,13 @@
 # instructions de la VM par unité (./bench/check.sh --update)
 accessors 3177
 blocks 3574
-cells 47374852
+cells 44177465
 collection 5066
 compile 1919644
 composite 2641
 dbcodec 61637
 dbtree 56078
-decorations 340220489
+decorations 286598417
 desktop 2425383
 dictionary 21870
 edge 32180
@@ -21,8 +21,8 @@ loop 782
 numbers 60746
 ocollection 2408
 pixels 1378891
-raster 8787731
-fonts 85979198
-icons 56166099
+raster 7844346
+fonts 60089474
+icons 38678063
 stcompile 9976225
 strings 7642

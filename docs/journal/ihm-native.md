@@ -605,3 +605,40 @@ L'enfant recevait `scrollSide` une seule fois, au démarrage (`start`). Si l'uti
 | Construction de l'image | 7 s | 23 s |
 
 Tests sous Node : `web-smoke`, `worker-smoke` et `display-smoke` passent avec le tas de la page (32 Mo, et 64 Mo pour l'écran). Le binaire `st` et les harnais ne changent pas : ils tournent sur `NativePlatform`.
+
+### Rastérisation plus rapide, pixels identiques (2026-12-11)
+
+**Mesure** : on vide les caches du rendu, puis on mesure à froid dans la VM de la page, sous Node, à l'échelle 2.
+
+| Étape | Temps |
+|---|---|
+| Faces des polices | 0,2 s, 1,3 Mo vivants |
+| 95 glyphes ASCII des deux polices de code | 6,0 s |
+| 95 glyphes de la police sans empattement | 3,3 s |
+| Reste du bureau | 5,7 s, dont ≈ 4,2 s pour les 8 icônes du bureau |
+
+Caches remplis, en octets vivants : faces 1 290 000, décorations 486 000, glyphes 465 000, lignes 108 000, icônes 106 000, rangées 66 000.
+
+Profiler ce rendu demande une précaution : quand le profileur compte les appels, il coupe les chemins rapides (`special-fast!` : `at:`, `size`…). Ces envois apparaissent alors comme de vrais appels et faussent les proportions. Les décisions viennent donc de mesures de temps étape par étape.
+
+**Changements** (aucun pixel ne change : empreintes des suites et de `display-smoke` identiques) :
+
+- **`Rasterizer class>>coverageOf:…`, boucle finale** : la plupart des cases sont à 0, car seules les cellules des bords reçoivent une part. La somme et l'alpha ne sont recalculés que sur une case non nulle, avec des contrôles en ligne au lieu d'un `abs` et d'un `min:` envoyés à chaque pixel. Un pixel à 0 n'est pas écrit, puisque le `ByteArray` est neuf.
+- **Plages de `Coverage>>runs`** : elles sont calculées au même passage (`setRuns:`) au lieu d'être tirées des alphas au premier dessin. Test `testRunsFromTheRasterizerMatchTheAlphas`, sur des formes, des trous, le pair-impair, des formes coupées et des glyphes.
+- **`FontFace>>pathOf:…`** : l'échelle d'une police est une fraction (taille / unités par em), et chaque coordonnée passait par l'arithmétique des fractions, avec un pgcd à chaque opération. `Path` ne garde que `asFloat` de chaque coordonnée. Pour une coordonnée entière, on calcule donc directement `(ox × d + c × n) asFloat / d asFloat` : c'est le même flottant que la fraction réduite convertie, car la division flottante est correctement arrondie et la fraction est la même.
+
+**Bancs** :
+
+| Banc | Gain |
+|---|---|
+| `icons` | −31 % |
+| `fonts` | −30 % |
+| `decorations` | −16 % |
+| `raster` | −11 % |
+| `cells` | −7 % |
+
+Références mises à jour pour ces cinq bancs seulement.
+
+**Page** : le bureau entier à froid passe de 5,7 à 3,9 s, une fois les glyphes ASCII en cache. Les glyphes eux-mêmes restent lents : ≈ 25 ms chacun, dont ≈ 1,3 s pour le parcours des segments et ≈ 0,6 s pour la boucle finale sur 95 glyphes. Dans la page, une boucle Smalltalk vide de 114 000 tours prend déjà 0,6 s, parce que le code est interprété deux fois : le Smalltalk par le runtime Lisp, et le Lisp par la VM WASM. L'image préchauffée reste donc utile.
+
+**Essai, non retenu ici : le JIT des méthodes dans la page**, qui est coupé (`stjit` = 1). Avec le seuil par défaut (10 000 appels), le rendu à froid gagne 25 à 30 % : bureau 3,9 → 2,9 s, glyphes de code 5,9 → 4,1 s, boucle vide 0,58 → 0,15 s. Mais l'image n'est plus écrite à la construction : la cause reste à chercher. Il faudrait l'activer seulement après la reprise de l'image, et suivre la mémoire de code ajoutée.

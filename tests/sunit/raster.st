@@ -94,6 +94,25 @@ TestCase subclass: RasterTest [
     (self expect: c runs first) to equal: #(0 1 128 1 1 255 2 1 128).
     (self expect: (c runs at: 2)) to equal: #()
   ]
+  "les plages calculées par le rastériseur au passage sont celles que Coverage>>runs tire des alphas
+   (formes pleines, trous, pair-impair, coupées aux bords, glyphes)"
+  testRunsFromTheRasterizerMatchTheAlphas [
+    | shapes face |
+    shapes := OrderedCollection new.
+    shapes add: {Path ellipseX: 1 y: 1 width: 20 height: 20. 22. 22. #nonzero}.
+    shapes add: {Path new ellipseX: 0 y: 0 width: 10 height: 10; ellipseX: 3 y: 3 width: 4 height: 4; yourself. 10. 10. #evenOdd}.
+    shapes add: {Path new ellipseX: -3 y: -2 width: 12 height: 9; rectX: 2.3 y: 1.7 width: 9 height: 3; yourself. 7. 6. #nonzero}.
+    shapes add: {Path new rectX: 0 y: 0 width: 3 height: 1; rectX: 1 y: 0 width: 3 height: 1; yourself. 5. 1. #nonzero}.
+    shapes add: {Path rectX: 0.5 y: 0 width: 2 height: 1. 5. 2. #nonzero}.
+    shapes add: {Path new lineFromX: 0.2 y: 7.5 toX: 13.9 y: 0.4 width: 1.3; yourself. 14. 8. #evenOdd}.
+    face := Fonts face: #sans.
+    #(65 103 38 64 233) do: [:cp |
+      shapes add: {face pathOf: (face glyphFor: cp) scaleX: 30 / face unitsPerEm y: 30 / face unitsPerEm originX: 2 y: 26. 34. 34. #nonzero}].
+    shapes do: [:t | | c fresh |
+      c := Rasterizer coverageOf: (t at: 1) width: (t at: 2) height: (t at: 3) rule: (t at: 4).
+      fresh := Coverage width: c width height: c height alphas: c alphas.
+      (self expect: c runs) to equal: fresh runs]
+  ]
   testDrawOnFormComposesAndKeepsTheBackground [
     | c f |
     c := self cov: (Path rectX: 0.5 y: 0 width: 1 height: 1) w: 3 h: 1.
