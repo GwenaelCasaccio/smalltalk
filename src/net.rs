@@ -65,6 +65,11 @@ fn unix_path(addr: &str) -> Option<&str> {
     addr.strip_prefix("unix:").filter(|p| !p.is_empty())
 }
 
+/// `rendezvous:SALLE` (réseau simulé et relais de la page) → la salle (1 à 128 octets).
+pub fn rendezvous_room(addr: &str) -> Option<&str> {
+    addr.strip_prefix("rendezvous:").filter(|r| !r.is_empty() && r.len() <= 128)
+}
+
 /// `hôte:port` (IPv6 entre crochets) → (hôte, port).
 fn split_addr(addr: &str) -> Option<(String, u16)> {
     let i = addr.rfind(':')?;
@@ -132,6 +137,8 @@ struct MemListener {
 pub struct MemNet {
     socks: BTreeMap<u64, MemSock>,
     listeners: BTreeMap<u64, MemListener>,
+    /// `rendezvous:SALLE` : la connexion qui attend son pair dans chaque salle
+    rendezvous: BTreeMap<String, u64>,
     next: u64,
     notifier: Notifier,
     counter: u64,
@@ -185,6 +192,9 @@ impl MemNet {
         l.pending.pop_front().map_or_else(|| err(EAGAIN), |s| (s as i64, Vec::new()))
     }
     pub fn connect(&mut self, addr: &str, opts: &str) -> R {
+        if let Some(room) = rendezvous_room(addr) {
+            return self.connect_rendezvous(room.to_string());
+        }
         let Some((key, port)) = Self::endpoint(addr) else {
             return fail("address must be host:port or unix:PATH");
         };
@@ -224,6 +234,30 @@ impl MemNet {
         self.socks.insert(c, sock);
         let mut tags = vec![crate::fs::sock_tag(c)];
         tags.extend(lid.map(crate::fs::sock_tag));
+        self.notifier.notify_tags(&tags);
+        (c as i64, Vec::new())
+    }
+    /// Rendez-vous (comme le relais de la page, `wasm/relay.mjs`) : la première connexion d'une
+    /// salle attend, la deuxième la rejoint ; les deux sont alors connectées l'une à l'autre et la
+    /// salle est libre pour la paire suivante.
+    fn connect_rendezvous(&mut self, room: String) -> R {
+        let c = self.next_id();
+        let mut sock = MemSock::default();
+        let mut tags = vec![crate::fs::sock_tag(c)];
+        match self.rendezvous.remove(&room) {
+            Some(w) if self.socks.contains_key(&w) => {
+                sock.connected = true;
+                sock.peer = Some(w);
+                let other = self.socks.get_mut(&w).unwrap();
+                other.connected = true;
+                other.peer = Some(c);
+                tags.push(crate::fs::sock_tag(w));
+            }
+            _ => {
+                self.rendezvous.insert(room, c);
+            }
+        }
+        self.socks.insert(c, sock);
         self.notifier.notify_tags(&tags);
         (c as i64, Vec::new())
     }
@@ -270,6 +304,7 @@ impl MemNet {
             return (0, Vec::new());
         }
         let Some(s) = self.socks.remove(&id) else { return err(ENOENT) };
+        self.rendezvous.retain(|_, w| *w != id);
         if let Some(p) = s.peer
             && let Some(peer) = self.socks.get_mut(&p)
         {

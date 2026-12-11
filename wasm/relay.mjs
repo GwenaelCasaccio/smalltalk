@@ -3,7 +3,8 @@
 // WebSocket par socket (web/www/net.js). `GET /relay?to=hôte:port[&tls=1]` (WebSocket) ouvre la
 // connexion TCP ou TLS, répond {"fingerprint": "…"} (TLS : SHA-256 du certificat du serveur, que la
 // VM compare à son épingle) ou {"error": "…"}, puis transmet les octets dans les deux sens. Le
-// relais voit les données en clair : à faire tourner chez soi.
+// relais voit les données en clair : à faire tourner chez soi. `to=rendezvous:SALLE` : deux pages
+// qui entrent dans la même salle sont reliées l'une à l'autre (nœuds, docs/distribution.md).
 //   node wasm/relay.mjs [--port 8000] [--www RÉP] [--allow hôte:port,…] [--allow-any]
 //                       [--allow-origin https://page.example.org,…] [--verbose] [--quiet]
 // Par défaut seules les destinations locales (localhost, 127.0.0.1, ::1) sont permises.
@@ -109,6 +110,102 @@ function frame(op, data) {
   return Buffer.concat([head, data]);
 }
 
+// trames du client (masquées) : onData(octets) pour chaque message binaire complet, onClose(code,
+// raison) à la trame de fermeture ; pings répondus, trames texte ignorées
+function readFrames(sock, tag, { onData, onClose }) {
+  let buf = Buffer.alloc(0), frag = [], done = false;
+  sock.on("data", (chunk) => {
+    if (done) return;
+    buf = Buffer.concat([buf, chunk]);
+    for (;;) {
+      if (buf.length < 2) return;
+      const fin = buf[0] & 0x80, op = buf[0] & 15, masked = buf[1] & 0x80;
+      let n = buf[1] & 127, at = 2;
+      if (n === 126) { if (buf.length < 4) return; n = buf.readUInt16BE(2); at = 4; }
+      else if (n === 127) { if (buf.length < 10) return; n = Number(buf.readBigUInt64BE(2)); at = 10; }
+      if (!masked) debug(`${tag} trame non masquée de la page (op ${op})`);
+      const mask = masked ? buf.subarray(at, at + 4) : null;
+      if (masked) at += 4;
+      if (buf.length < at + n) return;
+      const data = Buffer.from(buf.subarray(at, at + n));
+      if (mask) for (let k = 0; k < n; k++) data[k] ^= mask[k & 3];
+      buf = buf.subarray(at + n);
+      if (op === 8) {
+        done = true;
+        onClose(data.length >= 2 ? data.readUInt16BE(0) : null, data.length > 2 ? data.subarray(2).toString() : "");
+        return;
+      }
+      if (op === 9) { debug(`${tag} ping de la page`); sock.write(frame(10, data)); continue; }
+      if (op === 10) continue;
+      frag.push(data);
+      if (fin) {
+        const all = Buffer.concat(frag);
+        frag = [];
+        if (op === 1) debug(`${tag} trame texte de la page ignorée : ${peek(all)}`);
+        else onData(all);
+      }
+    }
+  });
+}
+
+// --- rendez-vous (plan des nœuds, étape 8) : `to=rendezvous:SALLE` ; la première WebSocket d'une
+// salle attend, la deuxième la rejoint : chacune reçoit alors {"fingerprint": ""} (connectée), et
+// les octets de l'une vont à l'autre. La salle est ensuite libre pour la paire suivante. Rien ne
+// part vers le réseau ; le relais voit les octets (les nœuds peuvent poser un secret, la salle se
+// devine). Au plus MAX_ROOMS salles en attente.
+const MAX_ROOMS = 1000;
+const rooms = new Map();
+function rendezvous(sock, tag, room, t0) {
+  let other = null, closed = false, up = 0;
+  const sendText = (o) => { debug(`${tag} → page ${JSON.stringify(o)}`); sock.write(frame(1, Buffer.from(JSON.stringify(o)))); };
+  const me = {
+    tag,
+    isClosed: () => closed,
+    deliver: (b) => { if (!closed) sock.write(frame(2, b)); },
+    paired: (o) => { other = o; log(`${tag} rendez-vous « ${room} » avec ${o.tag} après ${Date.now() - t0} ms`); sendText({ fingerprint: "" }); },
+    end: (why) => {
+      if (closed) return;
+      closed = true;
+      log(`${tag} rendez-vous « ${room} » fermé (${why}) : ${size(up)} envoyés, ${((Date.now() - t0) / 1000).toFixed(1)} s`);
+      try { sock.end(frame(8, Buffer.alloc(0))); } catch (_) { /* */ }
+    },
+  };
+  if (!room || room.length > 128) {
+    sendText({ error: "rendezvous: room of 1 to 128 characters" });
+    me.end("salle invalide");
+    return;
+  }
+  const waiting = rooms.get(room);
+  if (waiting && !waiting.isClosed()) {
+    rooms.delete(room);
+    waiting.paired(me);
+    me.paired(waiting);
+  } else if (rooms.size >= MAX_ROOMS) {
+    sendText({ error: "rendezvous: too many rooms waiting" });
+    me.end("trop de salles en attente");
+    return;
+  } else {
+    rooms.set(room, me);
+    log(`${tag} attend dans la salle « ${room} »`);
+  }
+  const leave = (why) => {
+    if (rooms.get(room) === me) rooms.delete(room);
+    me.end(why);
+    if (other) other.end(`${tag} est parti`);
+  };
+  readFrames(sock, tag, {
+    onClose: () => leave("la page a fermé"),
+    onData: (b) => {
+      if (!other) { debug(`${tag} octets avant le rendez-vous ignorés`); return; }
+      up += b.length;
+      debug(`${tag} → ${other.tag} ${b.length} o ${peek(b)}`);
+      other.deliver(b);
+    },
+  });
+  sock.on("close", () => leave("WebSocket fermée"));
+  sock.on("error", (e) => leave(`erreur de la WebSocket ${e.code ?? e.message}`));
+}
+
 server.on("upgrade", (req, sock) => {
   const url = new URL(req.url, "http://x");
   const key = req.headers["sec-websocket-key"];
@@ -127,6 +224,11 @@ server.on("upgrade", (req, sock) => {
   sock.write(`HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: ${accept}\r\n\r\n`);
   sock.setNoDelay(true);
   const to = url.searchParams.get("to") ?? "";
+  if (to.startsWith("rendezvous:")) {
+    log(`${tag} rendez-vous — ${who(req)}`);
+    rendezvous(sock, tag, to.slice("rendezvous:".length), t0);
+    return;
+  }
   const useTls = url.searchParams.get("tls") === "1";
   log(`${tag} ouverte vers ${to || "(to absent)"}${useTls ? " en TLS" : ""} — ${who(req)}`);
   let up = 0, down = 0, connected = false, summarized = false;
@@ -179,39 +281,12 @@ server.on("upgrade", (req, sock) => {
   remote.on("close", () => closeWs(`${to} fermée`));
 
   // trames du client
-  let buf = Buffer.alloc(0), frag = [];
-  sock.on("data", (chunk) => {
-    buf = Buffer.concat([buf, chunk]);
-    for (;;) {
-      if (buf.length < 2) return;
-      const fin = buf[0] & 0x80, op = buf[0] & 15, masked = buf[1] & 0x80;
-      let n = buf[1] & 127, at = 2;
-      if (n === 126) { if (buf.length < 4) return; n = buf.readUInt16BE(2); at = 4; }
-      else if (n === 127) { if (buf.length < 10) return; n = Number(buf.readBigUInt64BE(2)); at = 10; }
-      if (!masked) debug(`${tag} trame non masquée de la page (op ${op})`);
-      const mask = masked ? buf.subarray(at, at + 4) : null;
-      if (masked) at += 4;
-      if (buf.length < at + n) return;
-      const data = Buffer.from(buf.subarray(at, at + n));
-      if (mask) for (let k = 0; k < n; k++) data[k] ^= mask[k & 3];
-      buf = buf.subarray(at + n);
-      if (op === 8) {
-        const code = data.length >= 2 ? data.readUInt16BE(0) : null;
-        const reason = data.length > 2 ? data.subarray(2).toString() : "";
-        closeWs(`la page a fermé${code !== null ? ` (code ${code}${reason ? " " + reason : ""})` : ""}`);
-        remote.end();
-        return;
-      }
-      if (op === 9) { debug(`${tag} ping de la page`); sock.write(frame(10, data)); continue; }
-      if (op === 10) continue;
-      frag.push(data);
-      if (fin) {
-        const all = Buffer.concat(frag);
-        frag = [];
-        if (op === 1) debug(`${tag} trame texte de la page ignorée : ${peek(all)}`);
-        else { up += all.length; debug(`${tag} → ${to} ${all.length} o ${peek(all)}`); remote.write(all); }
-      }
-    }
+  readFrames(sock, tag, {
+    onClose: (code, reason) => {
+      closeWs(`la page a fermé${code !== null ? ` (code ${code}${reason ? " " + reason : ""})` : ""}`);
+      remote.end();
+    },
+    onData: (all) => { up += all.length; debug(`${tag} → ${to} ${all.length} o ${peek(all)}`); remote.write(all); },
   });
   sock.on("close", () => { closed = true; summary("WebSocket fermée"); remote.destroy(); });
   sock.on("error", (e) => { log(`${tag} erreur de la WebSocket : ${e.code ?? ""} ${e.message}`); summary(`erreur de la WebSocket ${e.code ?? e.message}`); remote.destroy(); });

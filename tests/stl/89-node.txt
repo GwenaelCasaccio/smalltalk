@@ -35,4 +35,9 @@ true
 true
 7
 true
+('page-a' 'page-b' )
+'b'
+3
+true
+#personne
 fin

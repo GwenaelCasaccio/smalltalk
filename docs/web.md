@@ -112,6 +112,11 @@ Pas de serveur dans une page (`ServerSocket listenOn:` échoue) : le serveur de 
 ailleurs (`st --chat-server`). L'aléa (sels, mots de passe) est celui du navigateur
 (`crypto.getRandomValues`).
 
+**Rendez-vous** : deux pages se rejoignent par une salle du relais (`to=rendezvous:SALLE` : la
+première attend, la deuxième la rejoint, puis les octets de l'une vont à l'autre) ; c'est ainsi
+qu'une page devient un nœud (`Node>>rendezvous:`, voir `docs/distribution.md`). Rien ne part vers
+le réseau, mais le relais voit les octets et une salle se devine : poser un secret aux deux nœuds.
+
 ## Écran natif (IHM native)
 
 Le bureau natif (thème Monolithe, `docs/bureau.md`) tourne aussi dans la page : `?gui=native` dans

@@ -113,6 +113,7 @@ Object subclass: VatTransportChannel [
    n secret: 'cookie'.                     authentification mutuelle (facultative)
    srv := n listenOn: 7000.                (listenOn:host:options: — 'tls cert=… key=…')
    p := n connect: 'hôte:7000'.            (connect:options: — 'tls pin=EMPREINTE') : un NodePeer
+   p := n rendezvous: 'salle'.             (page web) deux nœuds se rejoignent par le relais
    p root                                  FarRef vers le service du pair
    p remoteName   p isAlive   p downReason   p whenDown: [:raison | …]   p close
    n peers   n peerNamed: 'beta'   n close
@@ -169,12 +170,18 @@ Object subclass: Node [
   servers [ ^lock critical: [servers asArray] ]
   "--- connexion (attend la poignée de main ; NodeError si elle échoue)"
   connect: anAddress [ ^self connect: anAddress options: '' ]
-  connect: anAddress options: opts [
+  connect: anAddress options: opts [ ^self connect: anAddress options: opts timeoutMs: 30000 ]
+  connect: anAddress options: opts timeoutMs: ms [
     | s |
-    s := [(Socket connectAddress: anAddress options: opts) waitConnected]
+    s := [(Socket connectAddress: anAddress options: opts) waitConnectedMs: ms]
       on: NetError do: [:e | ^NodeError signal: 'connexion à ' , anAddress , ' : ' , e messageText].
     ^self handshakeOn: (RpcStreamTransport on: s) address: anAddress
   ]
+  "étape 8 : rendez-vous dans une salle (page web : par le relais, wasm/relay.mjs ; tests : réseau
+   simulé) : le premier nœud entré attend le deuxième, au plus ms millisecondes ; la poignée de
+   main est symétrique. Une salle se devine : y mettre un secret (secret:)"
+  rendezvous: aRoom [ ^self rendezvous: aRoom timeoutMs: 60000 ]
+  rendezvous: aRoom timeoutMs: ms [ ^self connect: 'rendezvous:' , aRoom options: '' timeoutMs: ms ]
   "un transport déjà ouvert (RpcMemoryTransport pair dans les tests) : poignée de main puis pair"
   handshakeOn: aTransport address: anAddress [
     | p |
