@@ -1,0 +1,239 @@
+"IHM native, étape 8 : le bureau natif Monolithe (st/kernel/93-desktopmonolithe.st) : cadre des
+ fenêtres, barre des menus, Dock, icônes du bureau, barres de défilement, menus verticaux et détachés,
+ Préférences ; décorations coupées par ce qui les recouvre"
+TestCase subclass: DecorationCoverTest [
+  testRectWithout [
+    | r |
+    r := Rect x: 0 y: 0 width: 10 height: 10.
+    (self expect: (r without: (Rect x: 20 y: 0 width: 2 height: 2)) asArray) to equal: {r}.
+    (self expect: (r without: (Rect x: -1 y: -1 width: 12 height: 12)) isEmpty) to beTrue.
+    (self expect: (r without: (Rect x: 4 y: 4 width: 2 height: 2)) size) to equal: 4.
+    (self expect: ((r without: (Rect x: 4 y: 4 width: 2 height: 2)) inject: 0 into: [:a :k | a + k area])) to equal: 96.
+    (self expect: (r without: (Rect x: 0 y: 0 width: 10 height: 3)) asArray) to equal: {Rect x: 0 y: 3 width: 10 height: 7}
+  ]
+  "une fenêtre posée sur une décoration n'en laisse que la partie visible"
+  testCoverKeepsTheVisiblePart [
+    | s buf |
+    s := Screen width: 20 height: 4. s collectDecorations.
+    (Canvas on: s) decorate: #wtitle rect: (Rect x: 0 y: 1 width: 20 height: 1) data: #('a' true true).
+    buf := Screen width: 4 height: 3. buf collectDecorations.
+    s blit: buf x: 8 y: 0 clip: s bounds.
+    (self expect: (s decorations collect: [:d | d at: 3]) asArray)
+      to equal: {Rect x: 0 y: 1 width: 8 height: 1. Rect x: 12 y: 1 width: 8 height: 1}.
+    (self expect: (s decorations allSatisfy: [:d | (d at: 2) = (Rect x: 0 y: 1 width: 20 height: 1)])) to beTrue
+  ]
+]
+
+TestCase subclass: NativeDesktopTest [
+  | device desktop |
+  NativeDesktopTest class >> defaultTimeoutMs [ ^600000 ]
+  setUp [
+    device := NativeCellDevice on: DisplaySession simulated settings: UiSettings new.
+    device openTitle: 'essai' columns: 70 rows: 24.
+    desktop := Desktop on: (Screen width: 70 height: 24).
+    desktop device: device
+  ]
+  tearDown [ device close. Theme current scrollSide: #right ]
+  kinds [ ^(desktop screen decorations collect: [:d | d first]) asSet ]
+  click: x y: y [
+    desktop handleMouse: (MouseEvent from: (MouseEvent encode: 0 action: 0 x: x y: y mods: 0)).
+    desktop handleMouse: (MouseEvent from: (MouseEvent encode: 0 action: 1 x: x y: y mods: 0))
+  ]
+  "au terminal, aucune décoration et ni Dock ni icônes"
+  testTerminalDesktopIsUnchanged [
+    | d |
+    d := Desktop on: (Screen width: 70 height: 24).
+    d draw.
+    (self expect: d screen isDecorating) to beFalse.
+    (self expect: d isNative) to beFalse.
+    (self expect: d menuStyle) to equal: #bar.
+    (self expect: d deskAttr) to equal: (Attr fg: 8)
+  ]
+  testBarsDockAndIcons [
+    desktop draw.
+    (self expect: (#(#menubar #dock #deskicon) allSatisfy: [:k | self kinds includes: k])) to beTrue.
+    (self expect: (desktop screen decorations select: [:d | d first == #deskicon]) size) to equal: Desktop defaultDeskIcons size.
+    "le fond du bureau : le fond 8, aux couleurs du bureau"
+    (self expect: ((device theme cellColors: desktop deskAttr) at: 2)) to equal: (device theme color: #deskA)
+  ]
+  "une fenêtre : titre, deux côtés, barre de redimensionnement ; case plein écran seulement ici"
+  testWindowFrame [
+    | w ds |
+    w := desktop open: (TextView new text: 'bonjour'; yourself) title: 'Essai'.
+    desktop draw.
+    ds := desktop screen decorations select: [:d | #(#wtitle #wframe) includes: d first].
+    (self expect: (ds collect: [:d | d first]) asArray) to equal: #(#wtitle #wframe #wframe #wframe).
+    (self expect: (ds first at: 4)) to equal: #('Essai' true true).
+    (self expect: (w isZoomX: w bounds width - 5 y: 0)) to beTrue.
+    (self expect: (w isTitleX: w bounds width - 5 y: 0)) to beFalse.
+    self click: w bounds x + w bounds width - 5 y: w bounds y.
+    (self expect: desktop isZoomed) to beTrue
+  ]
+  "les icônes sont sur la grille ; une icône glissée se pose sur la case libre la plus proche"
+  testIconsOnTheGrid [
+    | i slots |
+    desktop draw.
+    slots := desktop gridSlots.
+    desktop deskIcons doWithIndex: [:k :n | (self expect: {k x. k y}) to equal: (slots at: n)].
+    i := desktop deskIcons first.
+    desktop handleMouse: (MouseEvent from: (MouseEvent encode: 0 action: 0 x: i x y: i y mods: 0)).
+    desktop handleMouse: (MouseEvent from: (MouseEvent encode: 0 action: 2 x: 20 y: 9 mods: 0)).
+    (self expect: i x) to equal: 20.
+    desktop handleMouse: (MouseEvent from: (MouseEvent encode: 0 action: 1 x: 20 y: 9 mods: 0)).
+    (self expect: (slots includes: {i x. i y})) to beTrue.
+    (self expect: ((desktop deskIcons reject: [:o | o == i]) allSatisfy: [:o | o x ~= i x or: [o y ~= i y]])) to beTrue
+  ]
+  "icônes libres : l'icône reste où on la lâche ; « Aligner » la remet sur la grille"
+  testFreeIcons [
+    | i |
+    device useSettings: (UiSettings new icons: #free; yourself).
+    desktop draw.
+    i := desktop deskIcons first.
+    desktop handleMouse: (MouseEvent from: (MouseEvent encode: 0 action: 0 x: i x y: i y mods: 0)).
+    desktop handleMouse: (MouseEvent from: (MouseEvent encode: 0 action: 2 x: 21 y: 9 mods: 0)).
+    desktop handleMouse: (MouseEvent from: (MouseEvent encode: 0 action: 1 x: 21 y: 9 mods: 0)).
+    (self expect: {i x. i y}) to equal: #(21 9).
+    desktop alignIcons.
+    (self expect: {i x. i y}) to equal: desktop gridSlots first
+  ]
+  "un clic sur une icône l'ouvre (la corbeille le dit)"
+  testClickOpensIcon [
+    | t |
+    desktop draw.
+    t := desktop deskIcons detect: [:i | i target isNil].
+    self click: t x + 1 y: t y + 1.
+    (self expect: desktop message) to equal: (I18n ui: 'La corbeille est vide')
+  ]
+  "Dock : le lanceur puis une tuile par fenêtre ; un clic ramène la fenêtre"
+  testDock [
+    | a b tiles |
+    a := desktop open: TextView new title: 'Un'.
+    b := desktop open: TextView new title: 'Deux'.
+    tiles := desktop dockTiles.
+    (self expect: (tiles collect: [:t | t at: 6]) asArray) to equal: {#launcher. a. b}.
+    (self expect: (tiles last at: 5)) to beTrue.
+    self click: (tiles at: 2) first + 1 y: 23.
+    (self expect: desktop active) to beIdenticalTo: a
+  ]
+  "menus verticaux : plus de menus dans la barre ; Détacher à la fin de chaque menu"
+  testVerticalMenusAndTearOff [
+    | w es |
+    device useSettings: (UiSettings new menus: #vertical; yourself).
+    (self expect: desktop menuStyle) to equal: #vertical.
+    (self expect: (desktop topBarSegments anySatisfy: [:s | (s at: 3) == #menu])) to beFalse.
+    es := desktop tearOffEntries: {'Copier' -> [nil]} named: 'Edit' for: nil.
+    (self expect: es size) to equal: 2.
+    (self expect: es last key) to equal: (I18n ui: '» Détacher')
+  ]
+  "un menu détaché : une fenêtre dont les entrées agissent"
+  testTornMenu [
+    | n w v |
+    n := 0.
+    w := desktop open: (TornMenu on: [{'Un' -> [n := n + 1]. 'Deux' -> #disabled}]) title: 'Menu'.
+    v := w content.
+    (self expect: v preferredHeight) to equal: 2.
+    v run: 1. v run: 2.
+    (self expect: n) to equal: 1.
+    (self expect: (v handleKey: $U value)) to beTrue.
+    (self expect: n) to equal: 2.
+    desktop draw.
+    (self expect: (self kinds includes: #menu)) to beTrue
+  ]
+  "les Préférences s'appliquent : nouveau thème, barres de défilement à gauche"
+  testApplySettings [
+    | s |
+    s := UiSettings new variant: #nuit; scrollSide: #left; yourself.
+    desktop applyUiSettings: s.
+    (self expect: device settings variant) to equal: #nuit.
+    (self expect: device theme variant) to equal: #nuit.
+    (self expect: Theme current scrollSide) to equal: #left.
+    (self expect: device readEvent) to equal: Key signal
+  ]
+  "un plus grand code : des cellules plus grandes, moins de colonnes"
+  testCodeSizeChangesTheGrid [
+    | c |
+    c := device columns.
+    device useSettings: (UiSettings new codeSize: 24; yourself).
+    (self expect: device columns) to beLessThan: c
+  ]
+]
+
+TestCase subclass: ScrollSideTest [
+  tearDown [ Theme current scrollSide: #right ]
+  scroller [
+    | v sv |
+    v := Vertical new.
+    1 to: 30 do: [:i | v add: (Label text: 'ligne ' , i printString) size: (Constraint fixed: 1)].
+    sv := ScrollView on: v.
+    sv bounds: (Rect x: 0 y: 0 width: 20 height: 6).
+    ^sv
+  ]
+  draw: sv [ | s | s := Screen width: 20 height: 6. s collectDecorations. sv drawOn: (Canvas on: s). ^s ]
+  testRightByDefault [
+    | sv s |
+    sv := self scroller.
+    s := self draw: sv.
+    (self expect: sv barX) to equal: 19.
+    (self expect: (s decorations first at: 2)) to equal: (Rect x: 19 y: 0 width: 1 height: 6).
+    (self expect: (s decorations first at: 4)) to equal: sv thumb
+  ]
+  testLeftSide [
+    | sv s |
+    Theme current scrollSide: #left.
+    sv := self scroller.
+    sv layout.
+    s := self draw: sv.
+    (self expect: sv barX) to equal: 0.
+    (self expect: sv child bounds x) to equal: 1.
+    (self expect: (s decorations first at: 2)) to equal: (Rect x: 0 y: 0 width: 1 height: 6).
+    (self expect: ((s lineAt: 0) startsWith: '█')) to beTrue
+  ]
+  "un clic sur la barre amène le contenu à cet endroit"
+  testClickOnTheBar [
+    | sv |
+    sv := self scroller.
+    sv handleMouse: (MouseEvent from: (MouseEvent encode: 0 action: 0 x: 19 y: 5 mods: 0)).
+    (self expect: sv offsetY) to equal: sv maxOffsetY.
+    (self expect: (sv viewAtX: 19 y: 2)) to beIdenticalTo: sv
+  ]
+  testMenuDecoration [
+    | m s d |
+    m := PopupMenu entries: {'Ouvrir (F3)' -> [nil]. 'Plus' -> {'a' -> [nil]}. 'Rien' -> #disabled}.
+    m select: 2.
+    s := Screen width: 30 height: 8. s collectDecorations.
+    m drawOn: ((Canvas on: s) sub: m bounds).
+    d := s decorations first.
+    (self expect: d first) to equal: #menu.
+    (self expect: (d at: 4) first) to equal: {{'Ouvrir (F3)'. #item. false}. {'Plus'. #sub. true}. {'Rien'. #disabled. false}}
+  ]
+]
+
+TestCase subclass: DesktopLookTest [
+  DesktopLookTest class >> defaultTimeoutMs [ ^600000 ]
+  "empreinte des décorations du bureau dans les trois variantes (à reprendre si le look change exprès)"
+  testFingerprint [
+    | h decos |
+    h := 0.
+    decos := {
+      {#wtitle. Rect x: 0 y: 0 width: 30 height: 1. #('Fenêtre' true true)}.
+      {#wtitle. Rect x: 0 y: 0 width: 30 height: 1. #('Fenêtre' false false)}.
+      {#wframe. Rect x: 0 y: 0 width: 30 height: 1. #(#bottom true)}.
+      {#wframe. Rect x: 0 y: 0 width: 1 height: 4. #(#left true)}.
+      {#wframe. Rect x: 0 y: 0 width: 1 height: 4. #(#right true)}.
+      {#scroll. Rect x: 0 y: 0 width: 1 height: 4. #(1 2)}.
+      {#menu. Rect x: 0 y: 0 width: 20 height: 4. {{{'Ouvrir (F3)'. #item. false}. {'Plus'. #sub. true}}. false. false}}.
+      {#menubar. Rect x: 0 y: 0 width: 30 height: 1. {{{0. 3. #main. ' ≡ '. false}. {3. 8. #appName. ' Shell '. false}. {11. 7. #menu. ' File '. false}. {18. 12. #window. ' 1:Shell '. true}}. 'flottant'}}.
+      {#dock. Rect x: 0 y: 0 width: 30 height: 1. {{{0. 10. #logo. 'Lanceur'. false}. {10. 9. #shell. 'Shell'. true}}. 'message'}}.
+      {#deskicon. Rect x: 0 y: 0 width: 10 height: 3. #(#trash 'Corbeille' false)}.
+      {#deskicon. Rect x: 0 y: 0 width: 10 height: 3. #(#disk 'Disque' true)}}.
+    #(#platine #nuit #gem) do: [:v | | p |
+      p := CellPainter theme: (MonolitheTheme settings: (UiSettings new variant: v; yourself)).
+      decos do: [:e | | s |
+        s := Screen width: 30 height: 4. s collectDecorations.
+        (Canvas on: s) fill: s bounds attr: Attr plain.
+        (Canvas on: s) decorate: e first rect: (e at: 2) data: (e at: 3).
+        p paint: s.
+        h := (h * 31 + (DisplaySimulator checksumOf: (p form copyRect: (p pixelsOf: (e at: 2))))) \\ 4294967296]].
+    (self expect: h) to equal: 1073458771
+  ]
+]

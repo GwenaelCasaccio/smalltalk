@@ -20,12 +20,16 @@ TestCase subclass: DecorationTest [
     (self expect: (d at: 3)) to equal: (Rect x: 6 y: 3 width: 3 height: 1).
     (self expect: (d at: 4)) to equal: #(true #normal)
   ]
-  "un remplissage qui touche une décoration l'efface ; un remplissage à côté la garde"
-  testFillTouchingRemoves [
+  "un remplissage à côté garde une décoration, un remplissage qui en couvre une partie la coupe, un
+   remplissage qui la couvre l'efface"
+  testFillCutsOrRemoves [
     (Canvas on: screen) decorate: #button rect: (Rect x: 2 y: 1 width: 6 height: 1) data: #('OK' #normal #button).
     (Canvas on: screen) fill: (Rect x: 0 y: 1 width: 2 height: 1) attr: Attr plain.
-    (self expect: screen decorations size) to equal: 1.
+    (self expect: (screen decorations first at: 3)) to equal: (Rect x: 2 y: 1 width: 6 height: 1).
     (Canvas on: screen) fill: (Rect x: 0 y: 1 width: 3 height: 1) attr: Attr plain.
+    (self expect: (screen decorations first at: 3)) to equal: (Rect x: 3 y: 1 width: 5 height: 1).
+    (self expect: (screen decorations first at: 2)) to equal: (Rect x: 2 y: 1 width: 6 height: 1).
+    (Canvas on: screen) fill: (Rect x: 0 y: 0 width: 20 height: 2) attr: Attr plain.
     (self expect: screen decorations isEmpty) to beTrue
   ]
   "une nouvelle décoration au même endroit remplace l'ancienne"
@@ -42,10 +46,12 @@ TestCase subclass: DecorationTest [
     (Canvas on: buf) decorate: #radio rect: (Rect x: 1 y: 1 width: 3 height: 1) data: #(true #normal).
     (Canvas on: screen) decorate: #check rect: (Rect x: 11 y: 2 width: 3 height: 1) data: #(false #normal).
     screen blit: buf x: 10 y: 1 clip: (Rect x: 0 y: 0 width: 13 height: 6).
-    (self expect: screen decorations size) to equal: 1.
-    (self expect: (screen decorations first at: 2)) to equal: (Rect x: 11 y: 2 width: 3 height: 1).
-    (self expect: (screen decorations first at: 3)) to equal: (Rect x: 11 y: 2 width: 2 height: 1).
-    (self expect: screen decorations first first) to equal: #radio
+    (self expect: screen decorations size) to equal: 2.
+    "la case de l'écran ne garde que sa colonne hors de la fenêtre"
+    (self expect: (screen decorations first at: 3)) to equal: (Rect x: 13 y: 2 width: 1 height: 1).
+    (self expect: (screen decorations last at: 2)) to equal: (Rect x: 11 y: 2 width: 3 height: 1).
+    (self expect: (screen decorations last at: 3)) to equal: (Rect x: 11 y: 2 width: 2 height: 1).
+    (self expect: screen decorations last first) to equal: #radio
   ]
   "chaque composant note sa décoration et son état"
   testWidgetsDecorate [

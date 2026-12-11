@@ -27,7 +27,7 @@ MouseEvent extend [
 
 "Couleurs de l'interface (attributs Attr) ; Theme current peut être remplacé"
 Object subclass: Theme [
-  | normal selected selectedFocus border borderFocus title titleFocus status menu menuSelected error dim accent syntax syntaxAttrs |
+  | normal selected selectedFocus border borderFocus title titleFocus status menu menuSelected error dim accent syntax syntaxAttrs scrollSide |
   Current := nil.
   "styles par thème (92-wlayout.st : styleTable)"
   StyleTable := nil.
@@ -73,6 +73,9 @@ Object subclass: Theme [
   error [ ^error ]
   dim [ ^dim ]
   accent [ ^accent ]
+  "côté des barres de défilement : #right (défaut) ou #left (réglage de l'IHM native)"
+  scrollSide [ ^scrollSide ifNil: [#right] ]
+  scrollSide: aSymbol [ scrollSide := aSymbol ]
 ]
 
 Object subclass: View [
@@ -1941,7 +1944,12 @@ View subclass: PopupMenu [
       ((self isDisabled: (entries at: k + top)) and: [k + top ~= selection]) ifTrue: [a := (Attr fg: 8 bg: 7)].
       c text: ' ', (self labelOf: (entries at: k + top)) x: 1 y: k width: c width - 2 attr: a].
     top > 0 ifTrue: [c text: '▴' x: c width - 2 y: 0 attr: t menu].
-    top + n < entries size ifTrue: [c text: '▾' x: c width - 2 y: c height - 1 attr: t menu]
+    top + n < entries size ifTrue: [c text: '▾' x: c width - 2 y: c height - 1 attr: t menu].
+    c decorate: #menu rect: c bounds data: {
+      ((1 to: (n min: entries size - top)) collect: [:k | | e |
+        e := entries at: k + top.
+        {e key. (self isSubmenu: e) ifTrue: [#sub] ifFalse: [(self isDisabled: e) ifTrue: [#disabled] ifFalse: [#item]]. k + top = selection}]) asArray.
+      top > 0. top + n < entries size}
   ]
   "ouvre le sous-menu (les entrées remplacent celles du menu)"
   enter: subEntries [

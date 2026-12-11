@@ -106,6 +106,18 @@ Object subclass: Rect [
     ^Rect left: (x max: r left) top: (y max: r top) right: (self right min: r right) bottom: (self bottom min: r bottom)
   ]
   intersects: r [ ^(self intersect: r) isEmpty not ]
+  "ce qui reste de self hors de r : au plus quatre rectangles (bandes du haut et du bas, côtés)"
+  without: r [
+    | k out |
+    k := self intersect: r.
+    k isEmpty ifTrue: [^{self}].
+    out := OrderedCollection new.
+    k top > y ifTrue: [out add: (Rect left: x top: y right: self right bottom: k top)].
+    k bottom < self bottom ifTrue: [out add: (Rect left: x top: k bottom right: self right bottom: self bottom)].
+    k left > x ifTrue: [out add: (Rect left: x top: k top right: k left bottom: k bottom)].
+    k right < self right ifTrue: [out add: (Rect left: k right top: k top right: self right bottom: k bottom)].
+    ^out
+  ]
   "union englobante"
   merge: r [
     ^Rect left: (x min: r left) top: (y min: r top) right: (self right max: r right) bottom: (self bottom max: r bottom)
@@ -181,8 +193,8 @@ Object subclass: Screen [
   "--- décorations : dessins en pixels d'un composant (bouton en relief, case en croix…) notés par
    les vues sur leurs cellules, que seul l'écran natif peint (CellPainter). Un terminal n'en garde
    aucune (decorations à nil : rien n'est noté). Une décoration est {genre. rectangle. clip.
-   données}, en cellules ; un remplissage ou une composition qui la touche l'efface (elle serait
-   dessinée par-dessus ce qui la recouvre) : la vue la renote en se redessinant."
+   données}, en cellules ; un remplissage ou une composition qui la recouvre en partie la coupe (son
+   clip perd la partie recouverte, en morceaux rectangulaires), en entier l'efface."
   collectDecorations [ decorations isNil ifTrue: [decorations := OrderedCollection new] ]
   isDecorating [ ^decorations notNil ]
   decorations [ ^decorations ]
@@ -195,8 +207,15 @@ Object subclass: Screen [
     decorations add: {kind. r. k. d}
   ]
   clearDecorationsIn: r [
+    | out |
     decorations isEmpty ifTrue: [^self].
-    decorations := decorations reject: [:e | (e at: 3) intersects: r]
+    (decorations anySatisfy: [:e | (e at: 3) intersects: r]) ifFalse: [^self].
+    out := OrderedCollection new.
+    decorations do: [:e |
+      ((e at: 3) intersects: r)
+        ifTrue: [((e at: 3) without: r) do: [:k | out add: {e first. e at: 2. k. e at: 4}]]
+        ifFalse: [out add: e]].
+    decorations := out
   ]
 
   "--- composition (bureau) : cellules d'un autre écran (le tampon d'une fenêtre) recopiées en (x, y),

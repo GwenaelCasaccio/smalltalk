@@ -386,3 +386,64 @@ Le reste du plan de l'étape va avec le bureau natif (étape 8), car il touche l
 - souris au pixel près.
 
 La bordure de la fenêtre active (ANSI 14, cyan au terminal) prend l'encre du thème (noir en Platine, blanc cassé en Nuit).
+
+## Étape 8 : le bureau natif
+
+Le bureau et ses fenêtres notent des **décorations**, comme les composants de l'étape 7. Le peintre les dessine en pixels ; au terminal, rien ne change (`tests/tui.rs` passe à l'identique). Fichier : `st/kernel/93-desktopmonolithe.st`.
+
+- **Fenêtres** (`Window>>decorateFrameOn:title:`) :
+  - titre : onglet jaune de BeOS (gris quand la fenêtre est inactive) et rayures de la fenêtre active ;
+  - cases du GEM : la fermeture, toujours à la place du `×` des cellules, et le plein écran (`isZoomX:y:`, seulement à l'écran natif) ;
+  - côtés cernés et barre de redimensionnement de NeXT, coupée près des coins ;
+  - une application qui ne répond pas garde son titre dans l'onglet.
+- **Barre des menus** du GEM (`#menubar`) : logo, application en gras, menus, fenêtres (l'active inversée), mode à droite.
+- **Menus** (`PopupMenu`) : panneau de NeXT, raccourci séparé à droite (« Zoom (F3) » devient « Zoom … F3 »), triangle des sous-menus, flèches de défilement.
+- **Menus verticaux** (réglage `menus vertical`) : la barre ne montre plus les menus. F9 ou un clic sur le nom de l'application ouvre un menu vertical, avec un sous-menu par menu de l'application. Avec `both`, on a les deux.
+- **Menus détachés** : à l'écran natif, chaque menu d'application finit par « » Détacher ». L'initiale « » » ne cache aucune entrée : une entrée de menu se choisit par sa première lettre. L'entrée ouvre une fenêtre `TornMenu`, qui relit les entrées à chaque dessin pour suivre l'état des actions.
+- **Dock** : la barre du bas, à l'écran natif. Il montre la tuile du lanceur, puis une tuile par fenêtre, avec une icône d'après le nom de l'application. Le message s'affiche à droite des tuiles. Un clic ramène la fenêtre ; un clic droit propose plein écran ou fermer.
+- **Icônes du bureau** (`DeskIcon`, mode flottant hors zoom) : Shell, Workspace, Classes, Objets, Conteneurs, Corbeille.
+  - Elles sont dessinées sur le fond du bureau, entre le fond et les fenêtres.
+  - Un clic ouvre l'application ; la corbeille dit qu'elle est vide.
+  - Glisser déplace l'icône. Sur la grille (réglage `icons grid`), elle se pose sur la case libre la plus proche ; en mode libre, là où on la lâche.
+  - Clic droit sur le bureau : « Aligner les icônes », « Préférences… ».
+- **Fond du bureau** : à l'écran natif, l'attribut du fond est le fond 8, que le thème peint en `deskA` (`Desktop>>deskAttr`).
+- **Barres de défilement** (`ScrollView`) : rainure tramée et ascenseur en relief avec sa prise.
+  - Le côté vient de `Theme current scrollSide` (réglage `scrollSide`), et le contenu laisse la colonne libre.
+  - Un clic ou un glisser sur la barre amène le contenu à cet endroit.
+  - Le point de la barre n'est plus pris par l'enfant décalé (`viewAtX:y:`).
+- **Préférences** (`PreferencesTool`, inscrite au lanceur) : une liste de choix par réglage.
+  - Chaque choix s'applique tout de suite (`Desktop>>applyUiSettings:`) : `NativeCellDevice>>useSettings:` refait le thème et le peintre, recalcule la grille pour la taille de la fenêtre et réveille le bureau.
+  - **Enregistrer** écrit `~/.st/ui-settings` ; **Défauts** revient aux défauts.
+  - Nouveau réglage `icons` (`grid` / `free`).
+
+Ce qui a changé dans le mécanisme :
+
+- **Recouvrement** : un remplissage ou une composition qui recouvre une partie d'une décoration la **coupe** (`Rect>>without:`, au plus quatre morceaux qui gardent le même rectangle de dessin) au lieu de l'effacer. Une fenêtre posée sur une autre laisse voir le reste de sa barre de titre.
+- **Peintre** : une décoration inchangée n'est redessinée que là où ses cellules ont été repeintes, morceau par morceau. Une décoration nouvelle ou changée l'est en entier.
+- **Curseur** : il est dessiné avant les décorations ; un menu ouvert sur une saisie le cache.
+
+Captures : `design/ihm-native/captures/etape8-{platine,nuit,gem,menu}.png`.
+
+Tests : `tests/sunit/monolithe.st`, 18 tests.
+
+- Rectangles moins un rectangle ; recouvrement partiel.
+- Bureau au terminal inchangé.
+- Barres, Dock et icônes ; cadre et case plein écran.
+- Grille et pose sur la case libre ; icônes libres et « Aligner » ; clic sur une icône.
+- Dock ; menus verticaux et « Détacher » ; menu détaché.
+- Préférences appliquées ; taille du code et grille.
+- Barre de défilement à droite, à gauche et au clic ; décoration d'un menu.
+- Empreinte des décorations du bureau dans les trois variantes.
+
+Les tests de l'étape 7 suivent la nouvelle règle : coupe au lieu d'effacement. `tests/stl/69-tools.txt` a une application de plus.
+
+Banc `cells` : inchangé (47 387 784 instructions par unité, contre 47 374 852).
+
+Laissé pour plus tard :
+
+- l'onglet déplaçable le long du titre et l'empilement des onglets (« Empiler ») ;
+- les fenêtres réduites dans le Dock, pastilles et badges ;
+- les ombres dures, qui tomberaient hors des cellules de la fenêtre ;
+- les dialogues attachés à leur fenêtre ;
+- la trame du bureau en GEM 1 bit (le cache des rangées de cellules ne connaît pas leur position) ;
+- la place des icônes gardée d'une session à l'autre.

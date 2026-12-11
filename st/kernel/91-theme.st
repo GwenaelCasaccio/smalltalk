@@ -12,7 +12,7 @@ Error subclass: UiSettingsError [
  mode des menus, échelle, taille du code. Lus d'un texte non fiable : une ligne inconnue ou une
  valeur invalide est ignorée (la valeur par défaut reste)."
 Object subclass: UiSettings [
-  | variant desk scrollSide menus scale codeSize |
+  | variant desk scrollSide menus scale codeSize icons |
   UiSettings class >> new [ ^self basicNew setDefaults ]
   UiSettings class >> fromString: aString [ ^self new readFrom: aString ]
   "réglages du fichier de préférences (défauts s'il n'existe pas)"
@@ -21,14 +21,18 @@ Object subclass: UiSettings [
   UiSettings class >> desks [ ^#(#gris #vert #ardoise) ]
   UiSettings class >> scrollSides [ ^#(#right #left) ]
   UiSettings class >> menuModes [ ^#(#both #bar #vertical) ]
+  UiSettings class >> iconModes [ ^#(#grid #free) ]
   "échelles proposées : {texte. valeur}"
   UiSettings class >> scales [ ^{{'1'. 1}. {'1.25'. 5 / 4}. {'1.5'. 3 / 2}. {'1.75'. 7 / 4}. {'2'. 2}. {'2.5'. 5 / 2}. {'3'. 3}. {'4'. 4}} ]
-  UiSettings class >> keys [ ^#('variant' 'desk' 'scrollSide' 'menus' 'scale' 'codeSize') ]
-  setDefaults [ variant := #platine. desk := #gris. scrollSide := #right. menus := #both. scale := 1. codeSize := 12 ]
+  UiSettings class >> keys [ ^#('variant' 'desk' 'scrollSide' 'menus' 'icons' 'scale' 'codeSize') ]
+  setDefaults [ variant := #platine. desk := #gris. scrollSide := #right. menus := #both. icons := #grid. scale := 1. codeSize := 12 ]
   variant [ ^variant ]
   desk [ ^desk ]
   scrollSide [ ^scrollSide ]
   menus [ ^menus ]
+  "icônes du bureau : sur une grille ou posées librement"
+  icons [ ^icons ]
+  icons: aSymbol [ icons := self pick: aSymbol in: self class iconModes ]
   scale [ ^scale ]
   codeSize [ ^codeSize ]
   variant: aSymbol [ variant := self pick: aSymbol in: self class variants ]
@@ -52,6 +56,7 @@ Object subclass: UiSettings [
     key = 'desk' ifTrue: [^self desk: text].
     key = 'scrollSide' ifTrue: [^self scrollSide: text].
     key = 'menus' ifTrue: [^self menus: text].
+    key = 'icons' ifTrue: [^self icons: text].
     key = 'scale' ifTrue: [^self scale: ((self class scales detect: [:e | e first = text] ifNone: [{nil. nil}]) last)].
     key = 'codeSize' ifTrue: [^self codeSize: ((text size between: 1 and: 2) & (text allSatisfy: [:c | c isDigit]) ifTrue: [text asInteger] ifFalse: [nil])].
     ^UiSettingsError signal: 'réglage inconnu : ' , key
@@ -73,6 +78,7 @@ Object subclass: UiSettings [
     s nextPutAll: 'desk '; nextPutAll: desk; nl.
     s nextPutAll: 'scrollSide '; nextPutAll: scrollSide; nl.
     s nextPutAll: 'menus '; nextPutAll: menus; nl.
+    s nextPutAll: 'icons '; nextPutAll: icons; nl.
     s nextPutAll: 'scale '; nextPutAll: (self class scales detect: [:e | e last = scale]) first; nl.
     s nextPutAll: 'codeSize '; print: codeSize; nl.
     ^s contents
@@ -156,6 +162,8 @@ Object subclass: MonolitheTheme [
     "fonds des barres et des sélections : les gris de NeXT, l'inversion du GEM"
     ansiBg at: 1 put: (self color: #ink); at: 5 put: (self color: #sel); at: 8 put: (self color: #light).
     ansiBg at: 16 put: (self color: #hi).
+    "fond 8 : le bureau (Desktop deskAttr à l'écran natif)"
+    ansiBg at: 9 put: (self color: #deskA).
     cellCache := Dictionary new
   ]
   put: pairs [ 1 to: pairs size by: 2 do: [:i | tokens at: (pairs at: i) put: (pairs at: i + 1)] ]
@@ -337,19 +345,23 @@ Object subclass: CellPainter [
       x0 < x1 ifTrue: [
         self paintRow: y from: x0 to: x1 of: aScreen.
         damage add: (self rectX: x0 y: y columns: x1 - x0)]].
-    "puis les décorations sur ce qui a été repeint"
-    decos do: [:d | | k |
-      k := self pixelsOf: (d at: 3).
-      ((changed includes: d) or: [damage anySatisfy: [:r | r intersects: k]]) ifTrue: [
-        look draw: d paper: ((theme cellColors: (aScreen attrAtX: (d at: 3) left y: (d at: 3) top)) at: 2).
-        damage add: k]].
-    lastDecorations := decos.
+    "le curseur, puis les décorations : un menu ouvert par-dessus une saisie cache son curseur"
     cursor := nil.
     aScreen isCursorShown ifTrue: [
       (aScreen cursorX between: 0 and: columns - 1) & (aScreen cursorY between: 0 and: rows - 1) ifTrue: [
         cursor := {aScreen cursorX. aScreen cursorY}.
         self drawCursorOn: aScreen.
         damage add: (self rectX: cursor first y: cursor last columns: 1)]].
+    "puis les décorations sur ce qui a été repeint"
+    "(une décoration inchangée, seulement là où les cellules l'ont été : le fond du bureau ne se
+     repeint pas en entier pour un caractère)"
+    decos do: [:d | | k paper |
+      k := self pixelsOf: (d at: 3).
+      paper := (theme cellColors: (aScreen attrAtX: (d at: 3) left y: (d at: 3) top)) at: 2.
+      (changed includes: d)
+        ifTrue: [look draw: d clip: k paper: paper. damage add: k]
+        ifFalse: [damage asArray do: [:r | (r intersects: k) ifTrue: [look draw: d clip: (r intersect: k) paper: paper]]]].
+    lastDecorations := decos.
     ^self merge: damage
   ]
   "plages changées d'après la sortie du rendu : y -> {x0. x1} (x1 exclu). La position suit les

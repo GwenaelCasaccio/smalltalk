@@ -3,7 +3,7 @@
  (DisplaySession), peint l'écran de cellules aux couleurs du thème Monolithe (CellPainter) et
  traduit les événements en ceux du terminal : touches telles quelles, souris en cellules."
 Object subclass: NativeCellDevice [
-  | session settings theme painter columns rows queue pump lastCell prewarm |
+  | session settings theme painter columns rows queue pump lastCell prewarm pixelSize |
   "fenêtre de 100 × 32 cellules aux réglages de ~/.st/ui-settings"
   NativeCellDevice class >> open [
     | d |
@@ -19,6 +19,18 @@ Object subclass: NativeCellDevice [
     columns := 1. rows := 1
   ]
   useTheme: aTheme [ theme := aTheme. painter := CellPainter theme: aTheme ]
+  settings [ ^settings ]
+  "nouveaux réglages (Préférences) : thème et peintre refaits, grille recalculée pour la taille de
+   la fenêtre (l'échelle et la taille du code changent celle des cellules) ; le bureau suit par le
+   signal de taille"
+  useSettings: aUiSettings [
+    settings := aUiSettings.
+    self useTheme: (MonolitheTheme settings: aUiSettings deviceScale: theme deviceScale).
+    pixelSize isNil ifFalse: [
+      columns := painter columnsFor: pixelSize first.
+      rows := painter rowsFor: pixelSize last].
+    queue nextPut: Key signal
+  ]
   session [ ^session ]
   theme [ ^theme ]
   painter [ ^painter ]
@@ -60,6 +72,7 @@ Object subclass: NativeCellDevice [
   "{#size. largeur. hauteur. échelle} : nouvelle grille ; le thème suit l'échelle de l'écran"
   resize: ev [
     (ev at: 4) = theme deviceScale ifFalse: [self useTheme: (theme withDeviceScale: (ev at: 4))].
+    pixelSize := {ev at: 2. ev at: 3}.
     columns := painter columnsFor: (ev at: 2).
     rows := painter rowsFor: (ev at: 3)
   ]

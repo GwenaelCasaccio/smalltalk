@@ -136,6 +136,7 @@ View subclass: Window [
     caption isEmpty ifFalse: [
       c text: ' ', caption, ' ' x: 2 y: 0 width: ((Utf8 columnsOf: caption) + 2 min: c width - 6) attr: titleAttr].
     c width >= 8 ifTrue: [c text: '×' x: c width - 3 y: 0 attr: frame].
+    self decorateFrameOn: c title: caption.
     self drawChildrenOn: c.
     self dialog isNil ifFalse: [self drawDialogOn: c]
   ]
@@ -185,7 +186,7 @@ View subclass: Window [
         aScreen cursorX: buffer cursorX + bounds x y: buffer cursorY + bounds y; showCursor]]
   ]
   isCloseX: x y: y [ ^y = 0 and: [x = (bounds width - 3)] ]
-  isTitleX: x y: y [ ^y = 0 and: [(self isCloseX: x y: y) not] ]
+  isTitleX: x y: y [ ^y = 0 and: [(self isCloseX: x y: y) not and: [(self isZoomX: x y: y) not]] ]
   isCornerX: x y: y [ ^x >= (bounds width - 2) and: [y = (bounds height - 1)] ]
   isFrameX: x y: y [ ^x = 0 or: [y = 0 or: [x = (bounds width - 1) or: [y = (bounds height - 1)]]] ]
 
@@ -658,7 +659,10 @@ View subclass: Desktop [
     bounds := aScreen bounds
   ]
   device [ ^device ]
-  device: aDevice [ device := aDevice. aDevice isNative ifTrue: [screen collectDecorations] ]
+  device: aDevice [
+    device := aDevice.
+    aDevice isNative ifTrue: [screen collectDecorations. Theme current scrollSide: aDevice settings scrollSide]
+  ]
   stats [ ^stats ]
   "--- raccourcis : couches du dispatcher (vue focalisée, fenêtre active, bureau)"
   keymap [ ^self class keymap ]
@@ -1115,7 +1119,7 @@ Alt-R : tourner la découpe (pavage)   clic droit : menu contextuel'
     c := Canvas on: screen.
     "fond : inutile si les fenêtres couvrent toute la zone"
     ((mode == #tiling and: [windows notEmpty]) or: [zoomed and: [windows notEmpty]])
-      ifFalse: [c fill: screen bounds code: 32 attr: (Attr fg: 8)].
+      ifFalse: [c fill: screen bounds code: 32 attr: self deskAttr. self drawDeskIconsOn: c].
     self drawTopBarOn: c.
     self drawWindowsOn: c.
     self drawTooltipOn: c.
@@ -1124,6 +1128,7 @@ Alt-R : tourner la découpe (pavage)   clic droit : menu contextuel'
     c text: (message isEmpty ifTrue: [self unresponsiveActive isNil ifTrue: [self footerText] ifFalse: [
         ' ' , self unresponsiveActive appName , ' ne répond pas — Ctrl-C : l''interrompre, clic droit : la fermer de force']] ifFalse: [' ', message])
       x: 0 y: screen height - 1 width: screen width attr: t status.
+    screen isDecorating ifTrue: [self drawDockOn: c].
     overlay isNil ifFalse: [overlay drawOn: (c sub: overlay bounds)]
   ]
   "composition : chaque fenêtre (re)dessinée dans son tampon, puis recopiée, de l'arrière vers
@@ -1141,7 +1146,8 @@ Alt-R : tourner la découpe (pavage)   clic droit : menu contextuel'
     (w application notNil and: [w application isUnresponsive]) ifFalse: [^self].
     c := (Canvas on: screen) sub: (w bounds intersect: anArea).
     t := ' ' , w title , ' (ne répond pas) '.
-    c text: t x: 2 y: 0 width: ((Utf8 columnsOf: t) min: w bounds width - 6) attr: (self theme styleFor: #warning state: #normal) attr + Attr bold
+    c text: t x: 2 y: 0 width: ((Utf8 columnsOf: t) min: w bounds width - 6) attr: (self theme styleFor: #warning state: #normal) attr + Attr bold.
+    c decorate: #wtitle rect: (Rect x: 0 y: 0 width: w bounds width height: 1) data: {t trimSeparators. w isActive. w canZoom}
   ]
   composite: w in: anArea [
     "une fenêtre d'une application qui a son processus : son dernier tampon (elle le redessine
@@ -1264,8 +1270,9 @@ Alt-R : tourner la découpe (pavage)   clic droit : menu contextuel'
       (m isPress and: [(overlay bounds containsX: m x y: m y) not]) ifTrue: [overlay := nil. ^true].
       ^overlay handleMouse: (m translatedX: overlay bounds x negated y: overlay bounds y negated)].
     m y = 0 ifTrue: [damage := #all. ^self topBarMouse: m].
+    (m y = (screen height - 1) and: [screen isDecorating]) ifTrue: [^self dockMouse: m].
     w := self windowAtX: m x y: m y.
-    w isNil ifTrue: [^false].
+    w isNil ifTrue: [^self deskMouse: m].
     w == self active ifFalse: [damage := #all].
     (damage isNil and: [w == self active]) ifTrue: [damage := #active].
     m isWheel ifTrue: [^self deliverMouse: m to: w].
@@ -1289,6 +1296,7 @@ Alt-R : tourner la découpe (pavage)   clic droit : menu contextuel'
         w releaseCapture.
         w menuEntries isEmpty ifFalse: [self openMenu: w menuEntries atX: m x y: m y]. ^true].
       (m isLeft and: [w isCloseX: lx y: ly]) ifTrue: [self close: w. ^true].
+      (m isLeft and: [w isZoomX: lx y: ly]) ifTrue: [self toggleZoom. ^true].
       (m isLeft and: [w isTitleX: lx y: ly]) ifTrue: [
         drag := Array with: #move with: w with: lx with: ly. ^true].
       (m isLeft and: [mode == #floating and: [zoomed not and: [w isCornerX: lx y: ly]]]) ifTrue: [
@@ -1385,6 +1393,7 @@ Alt-R : tourner la découpe (pavage)   clic droit : menu contextuel'
   dragMouse: m [
     | kind w r t |
     kind := drag at: 1. w := drag at: 2.
+    kind == #icon ifTrue: [^self dragIcon: m].
     m isRelease ifTrue: [
       (kind == #move and: [mode == #tiling]) ifTrue: [
         t := self windowAtX: m x y: m y.
@@ -1412,6 +1421,7 @@ Alt-R : tourner la découpe (pavage)   clic droit : menu contextuel'
     self topBarSegments do: [:s |
       (m x >= (s at: 1) and: [m x < ((s at: 1) + (s at: 2))]) ifTrue: [
         (s at: 3) == #main ifTrue: [self openMainMenu].
+        ((s at: 3) == #appName and: [self menuStyle ~~ #bar]) ifTrue: [self openVerticalMenu].
         (s at: 3) == #menu ifTrue: [self openAppMenu: (s at: 4)].
         (s at: 3) == #window ifTrue: [self activate: (s at: 4)].
         ^true]].
@@ -1663,5 +1673,5 @@ Eval [ Desktop initWakeCapability ]
 "unité du noyau : noms libres déclarés (82-units.st, vérifié par tests/sunit/kernelunits.st)"
 "requires: ActionSet Ansi Application Array Attr BlockClosure Canvas Capability Character Delay Error I18n
   IdentitySet Key KeyChord KeyDispatcher KeyLayer Keymap LineInput LowSpaceWatcher MouseEvent Object OrderedCollection
-  NativeCellDevice PopupMenu Process Processor Rect Screen Semaphore SharedQueue Smalltalk String Terminal TextView Transcript
+  NativeCellDevice PopupMenu Process Processor Rect Screen Semaphore SharedQueue Smalltalk String Terminal TextView Theme Transcript
   UserInterrupt Utf8 View WriteStream"

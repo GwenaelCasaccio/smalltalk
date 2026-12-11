@@ -2,7 +2,7 @@
 
 Validé le 2026-12-10 avec les choix proposés : A, GTK 4 ; B, TrueType puis CFF ; C, une arborescence à deux rendus. Le thème est fixé par les maquettes de ce répertoire (`README.md`). Suivi et mesures : [`docs/journal/ihm-native.md`](../../docs/journal/ihm-native.md).
 
-État : étapes 0 (mesures), 1 (`91-pixels.st`), 2 (`91-raster.st`), 3 (`91-fonts.st`), 4 (`91-icons.st`), 5 (`91-display.st`, `ffi/st-display`) 6 (`91-theme.st`, `93-desktopnative.st` : le bureau en cellules peint dans la fenêtre native) et 7 (`91-widgetlook.st` : décorations en pixels des boutons, cases, radios, interrupteurs, progressions) faites.
+État : étapes 0 (mesures), 1 (`91-pixels.st`), 2 (`91-raster.st`), 3 (`91-fonts.st`), 4 (`91-icons.st`), 5 (`91-display.st`, `ffi/st-display`) 6 (`91-theme.st`, `93-desktopnative.st` : le bureau en cellules peint dans la fenêtre native) 7 (`91-widgetlook.st` : décorations en pixels des boutons, cases, radios, interrupteurs, progressions) et 8 (`93-desktopmonolithe.st` : cadre des fenêtres, barre des menus, menus verticaux et détachés, Dock, icônes du bureau, barres de défilement, Préférences) faites.
 
 Les mesures ajoutent au plan :
 
@@ -170,6 +170,24 @@ Fait (2026-12-11) : les composants notent une **décoration** sur leurs cellules
 - Dock : tuiles des applications (lancer, ramener, pastille, badge), fenêtres réduites, menu de chaque tuile.
 - Icônes du bureau : disques, base objet, conteneurs, dossiers, corbeille ; placement **libre ou sur une grille** (réglage, commande « Aligner »).
 - Application « Préférences » pour les réglages du thème.
+
+Fait (2026-12-11), par décorations comme l'étape 7 :
+
+- cadre des fenêtres : onglet, rayures, cases du GEM, barre de NeXT ;
+- barre des menus, menus verticaux (réglage `menus`) et détachés ;
+- Dock : lanceur et fenêtres ;
+- icônes du bureau, sur une grille ou libres (réglage `icons`, « Aligner ») ;
+- barres de défilement à droite ou à gauche ;
+- application Préférences.
+
+Restent :
+
+- l'onglet déplaçable le long du titre et l'empilement des onglets ;
+- les fenêtres réduites dans le Dock, pastilles et badges ;
+- les ombres dures ;
+- les dialogues attachés ;
+- la trame du bureau en 1 bit ;
+- la place des icônes gardée d'une session à l'autre.
 
 ### 9. Applications et VM séparées
 
