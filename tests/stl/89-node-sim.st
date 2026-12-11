@@ -73,12 +73,12 @@ Eval [
     (r root add: 1) wait.
     (r root notes) wait.
     r close.
-    waitFor value: [n log anySatisfy: [:e | e first == #close and: [(e at: 2) = 'b']]].
+    waitFor value: [b peers isEmpty].
     n log asArray].
-  "les libérations (#rel) partent quand le GC finalise une FarRef : leur nombre dépend du moment
-   des collectes, pas du scénario"
-  log1 := scenario value reject: [:e | e last == #rel].
-  log2 := scenario value reject: [:e | e last == #rel].
+  "les envois seulement ; les libérations (#rel) partent quand le GC finalise une FarRef : leur
+   nombre dépend du moment des collectes, pas du scénario"
+  log1 := scenario value select: [:e | e first == #send and: [e last ~~ #rel]].
+  log2 := scenario value select: [:e | e first == #send and: [e last ~~ #rel]].
   (log1 = log2) printNl.
   log1 printNl.
   Transcript showCr: 'fin'

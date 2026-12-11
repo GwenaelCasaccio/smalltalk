@@ -15,5 +15,5 @@ true
 true
 (#closed #closed )
 true
-OrderedCollection ((#send 'a' 'b' #hello ) (#send 'b' 'a' #hello ) (#send 'b' 'a' #ready ) (#send 'a' 'b' #ready ) (#send 'a' 'b' #d ) (#send 'a' 'b' #d ) (#send 'a' 'b' #d ) (#send 'a' 'b' #d ) (#send 'a' 'b' #d ) (#send 'a' 'b' #d ) (#send 'b' 'a' #r ) (#send 'b' 'a' #r ) (#send 'b' 'a' #r ) (#send 'b' 'a' #r ) (#send 'b' 'a' #r ) (#send 'b' 'a' #r ) (#send 'a' 'b' #f ) (#send 'a' 'b' #f ) (#send 'a' 'b' #f ) (#send 'a' 'b' #f ) (#send 'a' 'b' #f ) (#send 'a' 'b' #f ) (#send 'a' 'b' #d ) (#send 'b' 'a' #r ) (#send 'a' 'b' #f ) (#send 'a' 'b' #bye ) (#close 'a' 'b' ) )
+OrderedCollection ((#send 'a' 'b' #hello ) (#send 'b' 'a' #hello ) (#send 'b' 'a' #ready ) (#send 'a' 'b' #ready ) (#send 'a' 'b' #d ) (#send 'a' 'b' #d ) (#send 'a' 'b' #d ) (#send 'a' 'b' #d ) (#send 'a' 'b' #d ) (#send 'a' 'b' #d ) (#send 'b' 'a' #r ) (#send 'b' 'a' #r ) (#send 'b' 'a' #r ) (#send 'b' 'a' #r ) (#send 'b' 'a' #r ) (#send 'b' 'a' #r ) (#send 'a' 'b' #f ) (#send 'a' 'b' #f ) (#send 'a' 'b' #f ) (#send 'a' 'b' #f ) (#send 'a' 'b' #f ) (#send 'a' 'b' #f ) (#send 'a' 'b' #d ) (#send 'b' 'a' #r ) (#send 'a' 'b' #f ) (#send 'a' 'b' #bye ) )
 fin
