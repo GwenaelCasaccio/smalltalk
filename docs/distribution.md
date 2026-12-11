@@ -1,0 +1,123 @@
+# Distribution : nœuds, VM à distance, supervision
+
+Plusieurs `st` (ou pages web) se lancent et se contrôlent des VM les uns chez les autres, comme
+les nœuds d'Erlang. Les messages sont ceux des vats (CapTP : `FarRef`, promesses, pipelining,
+erreurs lointaines, voir `docs/vats.md`), transportés par TCP, TLS ou le relais de la page. Le
+code est dans `st/kernel/89-vatnode.st` (et `99-nodetool.st` pour l'outil) ; l'historique et
+les détails sont dans [journal/distribution.md](journal/distribution.md).
+
+**Différence avec Erlang** : pas d'accès total au nœud d'en face. Un nœud offre à chaque pair un
+objet (son *service*) ; un pair n'a que cet objet et ce qu'il en obtient. Le secret partagé ne
+sert qu'à refuser les inconnus.
+
+## Nœuds
+
+```smalltalk
+"au démarrage d'un nœud qui lancera des VM pour ses pairs : le modèle, avant toute donnée"
+VmWorld makeTemplate.
+
+beta := Node named: 'beta'.
+beta secret: 'sésame'.                                  "facultatif, les deux côtés ou aucun"
+beta service: [:peer | NodeService forPeer: peer].      "ou un objet, le même pour tous"
+beta listenOn: 7000.                                    "listenOn:host:options: 'tls cert=… key=…'"
+
+alpha := (Node named: 'alpha') secret: 'sésame'; yourself.
+p := alpha connect: 'machine:7000'.                     "connect:options: 'tls pin=EMPREINTE'"
+p remoteName.                                           "'beta'"
+(p root names) wait.                                    "envoi lointain : une promesse"
+p whenDown: [:raison | Transcript showCr: raison printString].
+p close.
+```
+
+- `Node` : `named:`, `service:` (objet, ou bloc `[:peer | objet]`), `secret:`, `listenOn:`,
+  `connect:`, `rendezvous:` (page web), `peers`, `peerNamed:`, `close` ; réglages
+  `heartbeatMs:` (1 000), `timeoutMs:` (5 000), `handshakeMs:` (10 000).
+- `NodePeer` : `root` (FarRef vers le service du pair), `remoteName`, `isAlive`, `downReason`
+  (`#closed`, `#timeout`, `#local`), `whenDown:`, `close`, `spawnWith:`.
+- Poignée de main : version, nom, preuve du secret (HMAC-SHA-256 sur deux aléas : le secret ne
+  circule pas). Puis battements de cœur : rien reçu pendant `timeoutMs`, le pair est tenu pour
+  mort et ses références sont rompues (`VatGone`).
+- En TLS, le client épingle l'empreinte du certificat du serveur (`Crypto newCertificateIn:hosts:`
+  pour en faire un, `Socket` pour l'empreinte), comme pour la discussion.
+
+## VM lancées à distance
+
+Avec un `NodeService`, un pair lance des VM chez le nœud :
+
+```smalltalk
+vm := p root spawn wait.                       "FarRef vers un RemoteVm"
+(vm evaluate: '3 + 4') wait.                   "7"
+vm root ping wait.                             "objet d'amorce de la VM, joint à travers le nœud"
+vm := (p spawnWith: {MaClasse}) wait.          "le code part en sources s'il diffère"
+vm codeReport wait.                            "(('MaClasse' #sent ))"
+vm kill.
+```
+
+Chaque VM est une copie du **modèle** des conteneurs, **scellée** (ni fichiers, ni réseau, ni
+conteneurs) et bornée : `NodeService new maxVms: 4; timeLimitMs: 10000; lispQuota: 64 * 1024 *
+1024`. Faire le modèle (`VmWorld makeTemplate`) au démarrage, avant de poser le secret ou de charger
+des données : une copie de l'hôte les emporterait. Le code envoyé n'est chargé que si sa définition
+diffère (`localHash`), puis vérifié (`#same`, `#sameCode`, `#sent`, `#failed`). Avec `forPeer:`,
+les VM d'un pair meurent avec lui.
+
+## Moniteurs, liens, superviseurs
+
+```smalltalk
+VmMonitor on: vm do: [:raison | …].            "une fois ; 'détruit', 'tas plein'… ou #nodedown"
+VmLink link: vm with: autre.                   "la mort de l'une tue l'autre"
+VmLink link: vm with: autre trapExit: [:morte :raison | …].
+
+sup := Supervisor strategy: #oneForOne maxRestarts: 3 inMs: 5000.
+sup child: #calcul start: [p root spawn].                      "#permanent"
+sup child: #cache start: [VmWorld fromTemplate] restart: #transient.
+sup start.
+sup childAt: #calcul.
+sup whenDead: [:raison | …].                   "#shutdown : intensité dépassée ; #normal : stop"
+```
+
+Stratégies `#oneForOne`, `#oneForAll`, `#restForOne` ; un `Supervisor` peut être l'enfant d'un
+autre (arbres). Tout se passe dans des tours du vat : un rappel ne doit pas attendre (`wait`).
+
+## Noms
+
+```smalltalk
+beta register: unObjet as: 'compteur'.         "une VM nommée perd son nom à sa mort"
+(p root whereis: 'compteur') wait.             "publié aux pairs qui ont un NodeService"
+(alpha globalWhereis: 'compteur') wait.        "ici, puis chez chaque pair"
+```
+
+## Pages web
+
+Une page ne peut pas écouter : deux pages se rejoignent dans une **salle** du relais
+(`wasm/relay.mjs`) :
+
+```smalltalk
+n := (Node named: 'page-a') secret: 'sésame'; yourself.
+p := n rendezvous: 'salle'.                    "attend l'autre page (60 s)"
+```
+
+Le relais voit les octets et une salle se devine : poser un secret. Une page peut aussi se
+connecter à un nœud natif (`connect: 'hôte:port'`, destination permise par le relais).
+
+## Tester sans réseau
+
+Sous le harnais (`MemFs` : réseau simulé, horloge virtuelle), deux nœuds d'une même VM se parlent
+par des sockets simulées. Pour les pannes, `SimNetwork` :
+
+```smalltalk
+net := SimNetwork new.
+p := net connect: alpha to: beta.
+net delay: 200 between: alpha and: beta.       "ms, chaque sens"
+net partition: alpha from: beta.               "les messages attendent ; au-delà de timeoutMs : #timeout"
+net heal: alpha with: beta.
+net reset: alpha with: beta.                   "fin immédiate des deux côtés"
+net log.                                       "{#send. de. vers. sorte}…"
+```
+
+Pas de perte ni de désordre de messages : TCP les masque, et CapTP compte sur un flux ordonné.
+
+## Outil
+
+Application « Nœuds » (catégorie Conteneurs) : nœuds de la VM, et pour chacun ses écoutes, ses
+pairs (vivants ou perdus, et pourquoi) et ses noms ; `c` connecter, `r` rendez-vous, `e` écouter,
+`f` fermer un pair, `x` tout fermer, `g` relire, `?` aide.

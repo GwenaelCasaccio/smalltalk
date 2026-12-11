@@ -93,3 +93,10 @@ Différence voulue avec Erlang : pas de pid global ni d'accès total au nœud d'
 - `relay.mjs` : lecture des trames du client sortie dans `readFrames` (commune au relais TCP et au rendez-vous) ; journal : attente, appariement (avec le numéro de l'autre WebSocket et la durée), fermeture.
 - Tests : `src/fs.rs` `memfs_rendezvous` (appariement, salles séparées, salle libérée, fin vue de l'autre côté, salles invalides) ; `tests/stl/89-node.st` (rendez-vous avec secret, personne dans la salle : `NodeError` après le délai) ; **`wasm/node-smoke.mjs`** (CI, job `wasm`) : deux VM de la page sous Node, un relais, rendez-vous avec secret (≈ 1,3 s), envois dans les deux sens, fermeture vue de l'autre côté, secret faux refusé des deux côtés ; `net-smoke` passe toujours.
 - Le rendez-vous est le premier morceau du futur réflecteur de Croquet (une salle, des participants) ; il ne fait encore que relier deux pages.
+
+### Étape 9 : outil et guide
+
+- **Application « Nœuds »** (`st/kernel/99-nodetool.st`, `NodeTool`, catégorie Conteneurs, une seule instance) : les nœuds de la VM (d'après le tas) | description du nœud choisi (`NodeReport` : secret, battements et délai, écoutes et poignées de main refusées, pairs vivants ou perdus avec la raison et l'adresse, noms publiés) ; `c` connecter à une adresse, `r` rendez-vous dans une salle, `e` écouter sur un port (la connexion et la poignée de main se font dans un calcul : `ToolJob`, le bureau ne bloque pas), `f` fermer un pair par son nom, `x` tout fermer (confirmation), `g` relire, `?` aide. Test `tests/stl/99-nodetool.st`.
+- Guide **`docs/distribution.md`** ; `AGENTS.md` : la ligne du thème et la règle des nœuds (service offert seulement, promesses dans un service, modèle des conteneurs avant toute donnée) ; `docs/web.md` : le rendez-vous.
+
+**Le plan des nœuds est terminé** (étapes 0 à 9). Suite prévue : les VM répliquées à la Croquet (déterminisme mesuré, mathématiques identiques bit à bit, conteneur répliqué, réflecteur qui ordonne les entrées d'une salle), qui reprendront le transport, les salles du relais, l'envoi d'instantanés et la détection des pannes.
