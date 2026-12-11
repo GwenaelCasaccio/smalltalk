@@ -30,6 +30,12 @@ deux
 (#line 10 'ligne 10' ShellLine('ligne 10') )
 (#line 92 'ligne 92' ShellLine('ligne 92') )
 true
+(((0 1 ) true true ) )
+true
+true
+true
+true
+0
 1
 true
 101

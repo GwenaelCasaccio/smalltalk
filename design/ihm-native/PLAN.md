@@ -205,7 +205,7 @@ Fait (2026-12-11), autrement que prévu ci-dessus : l'enfant n'envoie pas de pix
 
 Restent :
 
-- la barre de défilement dessinée à la main par le shell (blocs dépliés) ;
+- ~~la barre de défilement dessinée à la main par le shell (blocs dépliés)~~ : faite après le plan (décoration `#scroll`, côté du thème, clic sur la barre) ;
 - un changement de `scrollSide` pendant qu'une application tourne dans sa VM.
 
 ### 10. Page web

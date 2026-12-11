@@ -555,3 +555,14 @@ Restes connus :
 - la barre de défilement dessinée à la main par le shell (blocs dépliés) ;
 - un changement de `scrollSide` pendant qu'une application tourne dans sa VM ;
 - la première image dans la page, lente sans le JIT des méthodes.
+
+## Après le plan : les trois restes
+
+### Barre de défilement des blocs du shell
+
+Un bloc déplié plus long que sa place défile seul, avec une barre dessinée à la main en caractères (`│` et un pouce inversé).
+
+- **En natif** : la barre est la décoration `#scroll` de `ScrollView` (`{position. taille}` en rangées), notée une seule fois, à la première rangée visible de la barre. Au terminal, le dessin est inchangé.
+- **Côté** : la barre suit le réglage `scrollSide` du thème. À gauche, elle prend la colonne 0, laissée libre par le corps du bloc, qui commence à la colonne 2.
+- **Souris** : un clic ou un glissé sur la barre fait défiler le corps jusqu'au point touché, comme `ScrollView`. Relâcher le bouton sur la barre ne déclenche pas de clic sur la ligne.
+- **Test** : `tests/stl/80-shell-blocks.st` vérifie la décoration (colonne, hauteur), le clic en bas (fin du corps), le relâchement et le clic en haut (début du corps).

@@ -405,14 +405,39 @@ View subclass: ShellBlocksView [
         kind == #more ifTrue: [
           c text: (e at: 3) x: 2 y: y width: (c width - 3 max: 0) attr: (sel ifTrue: [t selectedFocus] ifFalse: [Attr fg: 8])]]]
   ]
-  "barre de défilement d'un bloc déplié (colonne de droite) : rangée i (1..) du corps visible"
-  drawScrollbarFor: b row: i at: y on: c [
-    | n h a thumb len |
+  "colonne de la barre de défilement d'un bloc déplié : à droite, ou à gauche (réglage scrollSide du
+   thème ; le corps commence à la colonne 2, la colonne 0 est libre)"
+  barX [ ^self theme scrollSide == #left ifTrue: [0] ifFalse: [bounds width - 1] ]
+  "{position. taille} de l'ascenseur d'un bloc déplié, en rangées du corps visible"
+  thumbOf: b [
+    | n h len |
     n := b bodyLines size. h := self maxExpanded.
     len := (h * h // n) max: 1.
-    thumb := (b scroll * (h - len)) // ((n - h) max: 1).
-    a := (i - 1 between: thumb and: thumb + len - 1) ifTrue: [Attr inverse] ifFalse: [Attr fg: 8].
-    c text: ((i - 1 between: thumb and: thumb + len - 1) ifTrue: [' '] ifFalse: ['│']) x: c width - 1 y: y attr: a
+    ^{(b scroll * (h - len)) // ((n - h) max: 1). len}
+  ]
+  "barre de défilement d'un bloc déplié : rangée i (1..) du corps visible ; en natif, la décoration
+   #scroll (comme ScrollView), notée une fois, à la première rangée visible de la barre"
+  drawScrollbarFor: b row: i at: y on: c [
+    | t in x |
+    t := self thumbOf: b.
+    x := self barX.
+    in := i - 1 between: t first and: t first + t last - 1.
+    c text: (in ifTrue: [' '] ifFalse: ['│']) x: x y: y attr: (in ifTrue: [Attr inverse] ifFalse: [Attr fg: 8]).
+    (c isDecorating and: [i = 1 or: [y = 0]]) ifTrue: [
+      c decorate: #scroll rect: (Rect x: x y: y - i + 1 width: 1 height: self maxExpanded) data: t]
+  ]
+  "clic ou tirer sur la barre d'un bloc déplié : le corps défile à la position du point ; h : la
+   rangée touchée (hitAt:) ; true si l'événement était pour la barre"
+  scrollBarMouse: m hit: h [
+    | b n i rows |
+    b := h at: 1.
+    (m x = self barX and: [(h at: 2) == #line and: [b isExpanded and: [(n := b bodyLines size) > self maxExpanded]]]) ifFalse: [^false].
+    "relâché sur la barre : rien d'autre (pas de clic sur la ligne)"
+    m isRelease ifTrue: [^true].
+    rows := self maxExpanded.
+    i := (h at: 3) - b scroll.
+    b scroll: (n - rows) * (i - 1) // (rows - 1 max: 1).
+    ^true
   ]
   handleMouse: m [
     | h b |
@@ -423,6 +448,9 @@ View subclass: ShellBlocksView [
         ifTrue: [b scroll: (b scroll + (m isWheelUp ifTrue: [-3] ifFalse: [3]) min: b bodyLines size - self maxExpanded)]
         ifFalse: [self scrollBy: (m isWheelUp ifTrue: [-3] ifFalse: [3])].
       ^true].
+    m isLeft ifTrue: [
+      h := self hitAt: m y.
+      (h notNil and: [self scrollBarMouse: m hit: h]) ifTrue: [^true]].
     (m isLeft and: [m isRelease]) ifTrue: [
       h := self hitAt: m y.
       h isNil ifFalse: [tool clicked: h atX: self absoluteX + m x y: self absoluteY + m y]].
