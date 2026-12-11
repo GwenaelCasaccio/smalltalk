@@ -42,6 +42,18 @@ Object subclass: Platform [
 "binaire st : session graphique (Wayland, X11, macOS) ou SSH"
 Platform subclass: NativePlatform [
   name [ ^#native ]
+  "écran natif (IHM native) : l'assistant ST_DISPLAY, sinon st-display à côté de st, sinon
+   ffi/st-display du dépôt, lancé comme un programme ; trames sur ses tubes"
+  displayTransport: options [
+    | candidates path |
+    candidates := OrderedCollection new.
+    (Fs getenv: 'ST_DISPLAY') ifNotNil: [:p | candidates add: p].
+    (Smalltalk at: #StExecutable ifAbsent: [nil]) ifNotNil: [:exe | candidates add: (Fs dirname: exe) , '/st-display'].
+    (Smalltalk at: #KernelDirectory ifAbsent: [nil]) ifNotNil: [:k | candidates add: k , '/../../ffi/st-display'].
+    candidates add: 'ffi/st-display'.
+    path := candidates detect: [:c | Fs exists: c] ifNone: [^DisplayError signal: 'st-display introuvable (make -C ffi st-display, ou ST_DISPLAY)'].
+    ^RpcStreamTransport on: (JobByteStream on: (Job open: {path} , options))
+  ]
   isNative [ ^true ]
   clipboardBackend [ ^SystemClipboard detectNative ]
 ]
@@ -55,7 +67,15 @@ Platform subclass: WebPlatform [
   runsPrograms [ ^false ]
   clipboardBackend [ ^#osc52 ]
   preferencesDirectory [ ^'/.st' ]
+  "écran natif : le canvas de la page, par la socket réservée st-display:0 (web/www/net.js et
+   display.js : même protocole que l'assistant)"
+  displayTransport: options [
+    | s |
+    s := Socket connectAddress: 'st-display:0' options: ''.
+    s waitConnected.
+    ^RpcStreamTransport on: s
+  ]
 ]
 
 "unité du noyau : noms libres déclarés (82-units.st, vérifié par tests/sunit/kernelunits.st)"
-"requires: Fs Object SystemClipboard"
+"requires: Array DisplayError Fs Job JobByteStream Object OrderedCollection RpcStreamTransport Smalltalk Socket SystemClipboard"

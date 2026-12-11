@@ -156,6 +156,7 @@ Les outils qui ouvrent ou écrivent un fichier (éditeur de texte, plans, change
 `st --gui=native` (ou `:gui native` au REPL) ouvre le même bureau dans une fenêtre GTK 4, au thème Monolithe. Les cellules y sont peintes en pixels avec les polices vectorielles embarquées, et les filets sont dessinés. Les touches et la souris marchent comme au terminal.
 
 - Il faut l'assistant d'affichage : `make -C ffi st-display` ; la variable `ST_DISPLAY` donne un autre chemin.
+- Dans la page web, pas d'assistant : `?gui=native` dans l'URL (ou `:gui native` au REPL) peint le même bureau dans un `<canvas>` (voir `docs/web.md`, « Écran natif »).
 - Les réglages sont dans `~/.st/ui-settings`, une ligne « clé valeur » par réglage :
   - `variant` : `platine`, `nuit` ou `gem` (1 bit) ;
   - `desk` : `gris`, `vert` ou `ardoise` ;

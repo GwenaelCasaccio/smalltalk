@@ -2,7 +2,7 @@
 
 Validé le 2026-12-10 avec les choix proposés : A, GTK 4 ; B, TrueType puis CFF ; C, une arborescence à deux rendus. Le thème est fixé par les maquettes de ce répertoire (`README.md`). Suivi et mesures : [`docs/journal/ihm-native.md`](../../docs/journal/ihm-native.md).
 
-État : étapes 0 (mesures), 1 (`91-pixels.st`), 2 (`91-raster.st`), 3 (`91-fonts.st`), 4 (`91-icons.st`), 5 (`91-display.st`, `ffi/st-display`) 6 (`91-theme.st`, `93-desktopnative.st` : le bureau en cellules peint dans la fenêtre native) 7 (`91-widgetlook.st` : décorations en pixels des boutons, cases, radios, interrupteurs, progressions) 8 (`93-desktopmonolithe.st` : cadre des fenêtres, barre des menus, menus verticaux et détachés, Dock, icônes du bureau, barres de défilement, Préférences) et 9 (décorations des applications dans leur VM, cache des images des décorations, banc `decorations`) faites.
+État : étapes 0 (mesures), 1 (`91-pixels.st`), 2 (`91-raster.st`), 3 (`91-fonts.st`), 4 (`91-icons.st`), 5 (`91-display.st`, `ffi/st-display`) 6 (`91-theme.st`, `93-desktopnative.st` : le bureau en cellules peint dans la fenêtre native) 7 (`91-widgetlook.st` : décorations en pixels des boutons, cases, radios, interrupteurs, progressions) 8 (`93-desktopmonolithe.st` : cadre des fenêtres, barre des menus, menus verticaux et détachés, Dock, icônes du bureau, barres de défilement, Préférences) 9 (décorations des applications dans leur VM, cache des images des décorations, banc `decorations`) et 10 (écran natif de la page web : `display.js`, socket réservée `st-display:0`) faites.
 
 Les mesures ajoutent au plan :
 
@@ -212,6 +212,8 @@ Restent :
 
 - `WebPlatform` : un `<canvas>` dans la page reçoit les mêmes rectangles de dommages (`putImageData`) et renvoie les événements.
 - Le rendu reste en Smalltalk dans la VM WASM, donc le même pixel pour pixel.
+
+Fait (2026-12-11) : `Platform current displayTransport:` donne le transport de l'écran. Le binaire lance l'assistant ; la page ouvre une socket vers l'adresse réservée `st-display:0`, que `web/www/net.js` envoie à la page au lieu du relais. `web/www/display.js` parle le protocole de `ffi/st-display` sur un `<canvas>`. Aucune primitive, aucune op `Sys` nouvelle. `?gui=native` ouvre le bureau natif au démarrage, avec un tas de 64 Mo. Test `wasm/display-smoke.mjs` (CI, job `wasm`) ; capture `captures/etape10-page.png`, prise dans Chromium.
 
 ### 11. Documentation, journal, cliquets
 

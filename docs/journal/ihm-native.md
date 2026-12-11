@@ -492,3 +492,40 @@ Tests :
 
 - `tests/sunit/remoteapp.st` : une vraie VM enfant, dont les boutons, la case et le cadre arrivent à l'hôte, sont composés avec la fenêtre et passent sur l'écran du bureau.
 - `tests/sunit/monolithe.st` : aller-retour encode/décode ; huit listes mal formées refusées.
+
+## Étape 10 : la page web
+
+**But** : le bureau natif dans la page, rendu par la même VM (WASM) et le même code Smalltalk, donc les mêmes pixels.
+
+**Transport** : `DisplaySession class >> open:` demande son transport à la plateforme (`Platform current displayTransport:`), au lieu de chercher l'assistant lui-même.
+
+- `NativePlatform` lance `ffi/st-display`, comme avant.
+- `WebPlatform` ouvre une socket vers l'adresse réservée `st-display:0`. `web/www/net.js` la reconnaît à la connexion et ne l'envoie pas au relais : les octets écrits vont à la page par le Worker (`{display: {id, data}}`), et ce que la page renvoie arrive comme des données de la socket (`web_net_event`).
+
+Pas de primitive ni d'op `Sys` nouvelle : la socket de la page (`WebNet`) sert telle quelle, avec ses trames `Framing`.
+
+**La page** : `web/www/display.js` refait en JavaScript ce que fait l'assistant.
+
+- Wire de base, trames, image gardée en B G R x avec la même empreinte FNV-1a, dommages, défilement.
+- `putImageData` du rectangle englobant à `#present`.
+- Événements : touches (noms de GTK d'après `KeyboardEvent.key`), souris en pixels de l'écran (`devicePixelRatio` arrondi), molette en crans, focus, taille.
+- Collage du navigateur : nouvel événement `{#paste. texte}`, que `NativeCellDevice` change en collage du terminal (`Key pasteStart` … `pasteEnd`, 1 Mo au plus).
+- `index.html` cache le terminal pendant que le canvas est ouvert, et le rend à la fermeture (Ctrl-Q).
+- `?gui=native` fait taper `:gui native` par le Worker après le démarrage. Les octets passent toujours de façon asynchrone : jamais un appel de la VM depuis un import de la VM.
+
+**Tas** : l'image de l'écran du peintre est un objet du tas : 1280 × 800 pixels font 4 Mo. Avec le tas de 16 Mo de la page, l'ouverture échouait (« cannot instantiate with this size »). La page prend donc 64 Mo pour `?gui=native` ; `?heap=N` choisit. Les conteneurs gardent 16 Mo.
+
+**Mesures** : sans le JIT des méthodes (coupé dans la page), la première image du bureau prend ≈ 10 s sous Node pour 1280 × 800 pixels, et ≈ 5 s dans Chromium sans tête pour 1100 × 700 : glyphes et icônes rastérisés, décorations. Ensuite, seul ce qui change est repeint.
+
+**Tests** :
+
+- `wasm/display-smoke.mjs` (CI, job `wasm`) : la VM de la page et `display.js` sur un canvas simulé.
+  - Taille annoncée (160 × 100 CSS à l'échelle 2 → 320 × 200 2).
+  - Dommages et défilement : l'empreinte de la page égale celle que la VM calcule sur la même `Form`.
+  - Touche, flèche, clic, molette traduits par `DisplaySession`, collage, fermeture.
+  - Le bureau natif entier, peint puis fermé par Ctrl-Q depuis le canvas.
+  - `DISPLAY_CAPTURE=f.ppm` écrit l'image.
+- `tests/sunit/theme.st` : collage de la page (`testPasteFromThePage`), transport des deux plateformes.
+- Vérifié aussi dans Chromium sans tête, par le protocole DevTools : bureau peint dans le canvas, Ctrl-Q rend le terminal (`design/ihm-native/captures/etape10-page.png`).
+
+Cliquet `#serviceMethods` 765 → 767 : les deux `displayTransport:`.

@@ -1,0 +1,303 @@
+// Écran natif de la page (IHM native, étape 10) : ce que fait ffi/st-display pour le binaire st,
+// dans un <canvas>. La VM (dans le Worker) ouvre une socket vers l'adresse réservée
+// « st-display:0 » (net.js) ; ses octets arrivent ici : trames de Framing (longueur sur 4 octets,
+// gros-boutiste), contenu en Wire de base. Même protocole que l'assistant (voir l'en-tête de
+// ffi/st-display.c) : image gardée en B G R x comme les Form de la VM, rectangles de dommages
+// copiés puis montrés par putImageData à #present, événements renvoyés en trames.
+const FRAME_LIMIT = 262144;
+const MAX_VALUES = 100000;
+
+// symbole du Wire (type 5), distinct d'une chaîne (type 4)
+export class Sym {
+  constructor(name) { this.name = name; }
+}
+const sym = (n) => new Sym(n);
+
+const enc = new TextEncoder();
+const dec = new TextDecoder();
+
+// --- Wire de base : nil, true, false, entier (zigzag), chaîne, symbole, tableau, octets
+export function wireEncode(v) {
+  const out = [];
+  const varint = (n) => { while (n >= 128) { out.push((n % 128) + 128); n = Math.floor(n / 128); } out.push(n); };
+  const put = (x) => {
+    if (x === null || x === undefined) out.push(0);
+    else if (x === true) out.push(1);
+    else if (x === false) out.push(2);
+    else if (typeof x === "number") {
+      const n = Math.trunc(x);
+      out.push(3);
+      // zigzag puis LEB128 (les valeurs d'ici restent bien en deçà de 2^53)
+      varint(n < 0 ? -2 * n - 1 : 2 * n);
+    } else if (x instanceof Sym) { const b = enc.encode(x.name); out.push(5); varint(b.length); out.push(...b); }
+    else if (typeof x === "string") { const b = enc.encode(x); out.push(4); varint(b.length); for (const c of b) out.push(c); }
+    else if (x instanceof Uint8Array) { out.push(8); varint(x.length); for (const c of x) out.push(c); }
+    else if (Array.isArray(x)) { out.push(6); varint(x.length); x.forEach(put); }
+    else throw new Error("wire: valeur inconnue");
+  };
+  put(v);
+  return Uint8Array.from(out);
+}
+
+export function wireDecode(b) {
+  let pos = 0, count = 0;
+  const byte = () => { if (pos >= b.length) throw new Error("wire: truncated"); return b[pos++]; };
+  const varint = () => {
+    let n = 0, m = 1;
+    for (let k = 0; ; k++) {
+      if (k >= 5) throw new Error("wire: integer too long");
+      const c = byte();
+      n += (c & 127) * m; m *= 128;
+      if (c < 128) return n;
+    }
+  };
+  const zigzag = () => {
+    let n = 0, m = 1;
+    for (let k = 0; ; k++) {
+      if (k >= 9) throw new Error("wire: integer too long");
+      const c = byte();
+      n += (c & 127) * m; m *= 128;
+      if (c < 128) break;
+    }
+    return n % 2 ? -(n + 1) / 2 : n / 2;
+  };
+  const bytes = (n) => {
+    if (pos + n > b.length) throw new Error("wire: truncated");
+    const s = b.subarray(pos, pos + n);
+    pos += n;
+    return s;
+  };
+  const next = (depth) => {
+    if (depth > 64) throw new Error("wire: too deep");
+    if (++count > MAX_VALUES) throw new Error("wire: too many values");
+    const t = byte();
+    switch (t) {
+      case 0: return null;
+      case 1: return true;
+      case 2: return false;
+      case 3: return zigzag();
+      case 4: return dec.decode(bytes(varint()));
+      case 5: return sym(dec.decode(bytes(varint())));
+      case 6: {
+        const n = varint();
+        if (n > b.length - pos) throw new Error("wire: truncated");
+        const a = [];
+        for (let i = 0; i < n; i++) a.push(next(depth + 1));
+        return a;
+      }
+      case 8: return bytes(varint()).slice();
+      default: throw new Error(`wire: type ${t}`);
+    }
+  };
+  const v = next(0);
+  if (pos !== b.length) throw new Error("wire: trailing bytes");
+  return v;
+}
+
+// une trame : longueur sur 4 octets puis le contenu
+export function frame(payload) {
+  const n = payload.length;
+  const f = new Uint8Array(n + 4);
+  f[0] = (n >>> 24) & 255; f[1] = (n >>> 16) & 255; f[2] = (n >>> 8) & 255; f[3] = n & 255;
+  f.set(payload, 4);
+  return f;
+}
+
+// découpe un flot d'octets en trames
+export class Deframer {
+  constructor() { this.buf = new Uint8Array(0); }
+  push(bytes) {
+    const all = new Uint8Array(this.buf.length + bytes.length);
+    all.set(this.buf); all.set(bytes, this.buf.length);
+    this.buf = all;
+    const frames = [];
+    for (;;) {
+      if (this.buf.length < 4) break;
+      const n = ((this.buf[0] << 24) >>> 0) + (this.buf[1] << 16) + (this.buf[2] << 8) + this.buf[3];
+      if (n > FRAME_LIMIT) throw new Error("wire: frame too large");
+      if (this.buf.length < 4 + n) break;
+      frames.push(this.buf.slice(4, 4 + n));
+      this.buf = this.buf.slice(4 + n);
+    }
+    return frames;
+  }
+}
+
+// noms des touches de GTK (DisplaySession class>>specialKeys) d'après KeyboardEvent.key
+const KEY_NAMES = {
+  Enter: "Return", Tab: "Tab", Escape: "Escape", Backspace: "BackSpace",
+  ArrowUp: "Up", ArrowDown: "Down", ArrowLeft: "Left", ArrowRight: "Right",
+  Home: "Home", End: "End", PageUp: "Page_Up", PageDown: "Page_Down", Insert: "Insert", Delete: "Delete",
+  Shift: "Shift_L", Control: "Control_L", Alt: "Alt_L", Meta: "Meta_L", AltGraph: "ISO_Level3_Shift", CapsLock: "Caps_Lock",
+};
+const mods = (e) => (e.shiftKey ? 1 : 0) | (e.ctrlKey ? 2 : 0) | (e.altKey ? 4 : 0) | (e.metaKey ? 8 : 0);
+
+// L'écran : un <canvas> (pixels de l'écran : taille CSS × devicePixelRatio arrondi), l'image en
+// B G R x (empreinte comme l'assistant), les événements vers la VM par send(octets d'une trame).
+export class CanvasDisplay {
+  constructor(canvas, send, onOpen = () => {}, onClose = () => {}) {
+    this.canvas = canvas;
+    this.ctx = canvas.getContext("2d");
+    this.sendBytes = send;
+    this.onOpen = onOpen;
+    this.onClose = onClose;
+    this.deframer = new Deframer();
+    this.w = 0; this.h = 0; this.scale = 1;
+    this.bgrx = null;      // image gardée (B G R x)
+    this.rgba = null;      // ImageData affichée
+    this.dirty = null;     // [x0, y0, x1, y1] depuis le dernier present
+    this.open = false;
+    this.listen();
+  }
+  reply(v) { this.sendBytes(frame(wireEncode(v))); }
+  // octets venus de la VM
+  receive(bytes) {
+    let frames;
+    try { frames = this.deframer.push(bytes); } catch (_) { return this.close(); }
+    for (const f of frames) {
+      let m;
+      try { m = wireDecode(f); } catch (_) { continue; }
+      if (Array.isArray(m) && m.length && m[0] instanceof Sym) this.serve(m);
+    }
+  }
+  // taille de l'écran : la place du canvas en pixels de l'écran
+  measure() {
+    this.scale = Math.max(1, Math.round(globalThis.devicePixelRatio || 1));
+    const r = this.canvas.getBoundingClientRect();
+    return [Math.max(1, Math.floor(r.width * this.scale)), Math.max(1, Math.floor(r.height * this.scale))];
+  }
+  resize() {
+    if (!this.open) return;
+    const [w, h] = this.measure();
+    if (w === this.w && h === this.h) return;
+    const old = this.bgrx, ow = this.w, oh = this.h;
+    this.w = w; this.h = h;
+    this.canvas.width = w; this.canvas.height = h;
+    this.bgrx = new Uint8Array(w * h * 4);
+    this.rgba = this.ctx.createImageData(w, h);
+    if (old) for (let y = 0; y < Math.min(oh, h); y++) this.bgrx.set(old.subarray(y * ow * 4, y * ow * 4 + Math.min(ow, w) * 4), y * w * 4);
+    this.touch(0, 0, w, h);
+    this.present();
+    this.reply([sym("size"), w, h, this.scale]);
+  }
+  touch(x, y, w, h) {
+    const d = this.dirty;
+    this.dirty = d ? [Math.min(d[0], x), Math.min(d[1], y), Math.max(d[2], x + w), Math.max(d[3], y + h)] : [x, y, x + w, y + h];
+  }
+  damage(x, y, w, h, px) {
+    if (w <= 0 || h <= 0 || px.length < w * h * 4) return;
+    for (let row = 0; row < h; row++) {
+      const yy = y + row;
+      if (yy < 0 || yy >= this.h) continue;
+      const x0 = Math.max(0, x), x1 = Math.min(this.w, x + w);
+      if (x1 <= x0) continue;
+      const src = (row * w + (x0 - x)) * 4;
+      this.bgrx.set(px.subarray(src, src + (x1 - x0) * 4), (yy * this.w + x0) * 4);
+    }
+    this.touch(x, y, w, h);
+  }
+  // le contenu du rectangle bouge de (dx, dy) sans en sortir
+  scroll(x, y, w, h, dx, dy) {
+    const x0 = Math.max(0, x), y0 = Math.max(0, y), x1 = Math.min(this.w, x + w), y1 = Math.min(this.h, y + h);
+    if (x1 <= x0 || y1 <= y0) return;
+    const copy = this.bgrx.slice();
+    for (let yy = y0; yy < y1; yy++) {
+      const sy = yy - dy;
+      if (sy < y0 || sy >= y1) continue;
+      const a = Math.max(x0, x0 + dx), b = Math.min(x1, x1 + dx);
+      if (b <= a) continue;
+      this.bgrx.set(copy.subarray((sy * this.w + a - dx) * 4, (sy * this.w + b - dx) * 4), (yy * this.w + a) * 4);
+    }
+    this.touch(x0, y0, x1 - x0, y1 - y0);
+  }
+  present() {
+    const d = this.dirty;
+    if (!d || !this.rgba) return;
+    this.dirty = null;
+    const x0 = Math.max(0, d[0]), y0 = Math.max(0, d[1]), x1 = Math.min(this.w, d[2]), y1 = Math.min(this.h, d[3]);
+    const s = this.bgrx, t = this.rgba.data;
+    for (let y = y0; y < y1; y++) {
+      for (let i = (y * this.w + x0) * 4, e = (y * this.w + x1) * 4; i < e; i += 4) {
+        t[i] = s[i + 2]; t[i + 1] = s[i + 1]; t[i + 2] = s[i]; t[i + 3] = 255;
+      }
+    }
+    if (x1 > x0 && y1 > y0) this.ctx.putImageData(this.rgba, 0, 0, x0, y0, x1 - x0, y1 - y0);
+  }
+  // FNV-1a 32 bits des octets B G R de chaque pixel
+  checksum() {
+    let h = 2166136261;
+    const s = this.bgrx;
+    if (!s) return h;
+    for (let i = 0; i < s.length; i++) {
+      if ((i & 3) === 3) continue;
+      h = Math.imul(h ^ s[i], 16777619) >>> 0;
+    }
+    return h;
+  }
+  serve(m) {
+    const k = m[0].name;
+    if (k === "hello") return this.reply([sym("hello"), 1, "st-display (page)"]);
+    if (k === "open") {
+      this.open = true;
+      this.onOpen(String(m[1] ?? ""));
+      this.w = 0; this.h = 0;
+      return requestAnimationFrame(() => { this.resize(); this.canvas.focus(); });
+    }
+    if (k === "title") return void (document.title = String(m[1] ?? ""));
+    if (k === "damage") return this.damage(m[1], m[2], m[3], m[4], m[5]);
+    if (k === "scroll") return this.scroll(m[1], m[2], m[3], m[4], m[5], m[6]);
+    if (k === "present") return this.present();
+    if (k === "sync") { this.present(); return this.reply([sym("synced"), m[1]]); }
+    if (k === "checksum") return this.reply([sym("checksum"), this.checksum()]);
+    if (k === "clipboardSet") { navigator.clipboard?.writeText(String(m[1] ?? "")).catch(() => {}); return; }
+    if (k === "clipboardGet") {
+      const p = navigator.clipboard?.readText ? navigator.clipboard.readText() : Promise.reject();
+      return p.then((t) => this.reply([sym("clipboard"), t]), () => this.reply([sym("clipboard"), null]));
+    }
+    if (k === "echo") return this.reply(m[1]);
+    if (k === "close") return this.close();
+  }
+  close() {
+    if (!this.open) return;
+    this.open = false;
+    this.onClose();
+  }
+  // événements du canvas -> la VM (pixels de l'écran)
+  listen() {
+    const c = this.canvas;
+    const pos = (e) => {
+      const r = c.getBoundingClientRect();
+      return [Math.floor((e.clientX - r.left) * this.scale), Math.floor((e.clientY - r.top) * this.scale)];
+    };
+    const key = (e, down) => {
+      if (!this.open) return;
+      const name = KEY_NAMES[e.key] ?? e.key;
+      const cp = [...e.key].length === 1 ? e.key.codePointAt(0) : 0;
+      // Ctrl-V / Cmd-V : laissé au navigateur (événement paste)
+      if ((e.ctrlKey || e.metaKey) && !e.altKey && e.key.toLowerCase() === "v") return;
+      e.preventDefault();
+      this.reply([sym("key"), e.key === "Tab" && e.shiftKey ? "ISO_Left_Tab" : name, cp, mods(e), down]);
+    };
+    c.addEventListener("keydown", (e) => key(e, true));
+    c.addEventListener("keyup", (e) => key(e, false));
+    c.addEventListener("mousedown", (e) => { if (!this.open) return; c.focus(); e.preventDefault(); this.reply([sym("mouse"), sym("down"), ...pos(e), e.button + 1, mods(e)]); });
+    c.addEventListener("mouseup", (e) => { if (this.open) this.reply([sym("mouse"), sym("up"), ...pos(e), e.button + 1, mods(e)]); });
+    c.addEventListener("mousemove", (e) => { if (this.open) this.reply([sym("mouse"), sym("move"), ...pos(e), 0, mods(e)]); });
+    c.addEventListener("wheel", (e) => {
+      if (!this.open) return;
+      e.preventDefault();
+      this.reply([sym("wheel"), Math.sign(e.deltaX) * 100, Math.sign(e.deltaY) * 100, ...pos(e), mods(e)]);
+    }, { passive: false });
+    c.addEventListener("contextmenu", (e) => e.preventDefault());
+    c.addEventListener("focus", () => { if (this.open) this.reply([sym("focus"), true]); });
+    c.addEventListener("blur", () => { if (this.open) this.reply([sym("focus"), false]); });
+    // coller : le texte du navigateur part comme un collage du terminal (Key pasteStart … pasteEnd)
+    c.addEventListener("paste", (e) => {
+      if (!this.open) return;
+      e.preventDefault();
+      const text = e.clipboardData?.getData("text/plain") ?? "";
+      this.reply([sym("paste"), text]);
+    });
+    addEventListener("resize", () => this.resize());
+  }
+}

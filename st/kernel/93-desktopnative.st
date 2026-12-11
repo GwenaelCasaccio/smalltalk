@@ -67,6 +67,11 @@ Object subclass: NativeCellDevice [
     ev isArray ifFalse: [^true].
     ev first == #size ifTrue: [self resize: ev. queue nextPut: Key signal].
     ev first == #close ifTrue: [queue nextPut: -1. ^false].
+    "page web : le texte collé, comme un collage du terminal (au plus 1 Mo)"
+    (ev first == #paste and: [(ev at: 2) isString]) ifTrue: [
+      queue nextPut: Key pasteStart.
+      ((ev at: 2) copyFrom: 1 to: ((ev at: 2) size min: 1048576)) codePoints do: [:cp | queue nextPut: cp].
+      queue nextPut: Key pasteEnd].
     ^true
   ]
   "{#size. largeur. hauteur. échelle} : nouvelle grille ; le thème suit l'échelle de l'écran"

@@ -1,0 +1,116 @@
+// Écran natif de la page (IHM native, étape 10) sous Node : la VM de la page ouvre l'écran par la
+// socket réservée « st-display:0 » (web/www/net.js) ; web/www/display.js le tient sur un canvas
+// simulé (getContext, getBoundingClientRect, écouteurs). On vérifie le protocole de bout en bout :
+// taille annoncée, dommages et défilement (empreinte de l'image de la page = celle que calcule la
+// VM sur la même Form), touche et souris du canvas reçues par la VM, collage, fermeture ; puis le
+// bureau natif entier (Desktop openNative), peint dans le canvas et fermé par Ctrl-Q.
+//   node wasm/display-smoke.mjs web/www/vm_web.wasm web/www/st.img
+import { readFile } from "node:fs/promises";
+import { loadVm } from "../web/www/wasi.js";
+import { CanvasDisplay } from "../web/www/display.js";
+
+const [file, imgFile] = process.argv.slice(2);
+const quit = (code, msg) => { if (msg) console.error(msg); process.exit(code); };
+const pause = (ms) => new Promise((r) => setTimeout(r, ms));
+
+// le navigateur, en tout petit
+globalThis.devicePixelRatio = 2;
+globalThis.requestAnimationFrame = (f) => setTimeout(f, 0);
+globalThis.addEventListener = () => {};
+globalThis.document = { title: "" };
+const listeners = {};
+let size = { left: 0, top: 0, width: 160, height: 100 };
+let painted = 0;
+const canvas = {
+  width: 0, height: 0,
+  addEventListener: (t, f) => { listeners[t] = f; },
+  getBoundingClientRect: () => size,
+  focus() {},
+  getContext: () => ({
+    createImageData: (w, h) => ({ width: w, height: h, data: new Uint8ClampedArray(w * h * 4) }),
+    putImageData: () => { painted++; },
+  }),
+};
+const fire = (t, e) => listeners[t]({ preventDefault() {}, shiftKey: false, ctrlKey: false, altKey: false, metaKey: false, ...e });
+
+let vm = null, screenId = null, woken = false, opened = 0, closed = 0;
+// comme le Worker : les octets passent de façon asynchrone (jamais d'appel de la VM depuis un
+// import de la VM)
+const display = new CanvasDisplay(canvas,
+  (bytes) => setTimeout(() => { vm.netEvent(screenId, 1, bytes); woken = true; }, 0),
+  () => { opened++; }, () => { closed++; });
+const page = {
+  open: (id) => { screenId = id; },
+  send: (id, data) => setTimeout(() => display.receive(data), 0),
+  close: () => setTimeout(() => display.close(), 0),
+};
+const image = imgFile ? new Uint8Array(await readFile(imgFile)) : null;
+vm = await loadVm(await readFile(file), () => {}, null, null, () => { woken = true; }, page);
+const dec = new TextDecoder();
+const strip = (s) => s.replace(/\x1b\[[0-9;?]*[A-Za-z]/g, "");
+if (vm.boot(100, 30, 1, Number(process.env.DISPLAY_HEAP_MB ?? 64), image) !== 0) quit(1, dec.decode(vm.output()));
+let screen = "";
+async function until(pred, ms) {
+  const end = Date.now() + ms;
+  while (Date.now() < end) {
+    const r = vm.run(1000000);
+    screen += dec.decode(vm.output());
+    if (pred(strip(screen))) return true;
+    if (r >= 2) quit(1, `fin inattendue (${r}) :\n${screen}`);
+    if (r === 1 && !woken) await pause(Math.max(1, Math.min(vm.parkMs() < 0 ? 5 : vm.parkMs(), 5)));
+    else await pause(0);
+    woken = false;
+  }
+  return false;
+}
+if (!(await until((s) => s.includes("st:/> "), 120000))) quit(1, `pas d'invite :\n${screen}`);
+const ask = async (line, expect, ms = 60000) => {
+  screen = "";
+  vm.feed(line + "\r");
+  if (!(await until((s) => expect.test(s), ms))) quit(1, `${line} :\n${strip(screen).slice(-1500)}`);
+};
+
+// ouverture : la page annonce la taille du canvas en pixels de l'écran (160 × 100 à l'échelle 2)
+await ask("d := DisplaySession open. d openTitle: 'essai' width: 64 height: 48. n := 0. [d screenSize notNil or: [n > 500]] whileFalse: [(Delay forMilliseconds: 10) wait. n := n + 1]. d screenSize", /=> \(320 200 2 \)/);
+if (opened !== 1 || canvas.width !== 320 || canvas.height !== 200) quit(1, `ouverture : ${opened} ${canvas.width}×${canvas.height}`);
+// dommages : l'image de la page a l'empreinte de la Form de la VM
+await ask("f := Form width: 320 height: 200. f fill: (Rect x: 0 y: 0 width: 320 height: 200) color: 16r203040. f fill: (Rect x: 10 y: 20 width: 100 height: 30) color: 16rF0C020. f fill: (Rect x: 200 y: 150 width: 7 height: 41) color: 16r40A0E0. d showAll: f. d present. d sync. d remoteChecksum = (DisplaySimulator checksumOf: f)", /=> true/);
+if (painted < 1) quit(1, "rien de peint");
+// défilement : même chose que Form>>scroll:dx:dy:
+await ask("r := Rect x: 0 y: 10 width: 300 height: 180. d scroll: r dx: 5 dy: -7. f scroll: r dx: 5 dy: -7. d present. d sync. d remoteChecksum = (DisplaySimulator checksumOf: f)", /=> true/);
+// événements du canvas : une touche, un clic (pixels de l'écran), une molette
+fire("keydown", { key: "a" });
+fire("keydown", { key: "ArrowUp" });
+fire("mousedown", { clientX: 12, clientY: 7, button: 0 });
+fire("wheel", { clientX: 1, clientY: 1, deltaX: 0, deltaY: 3 });
+// (traduits par DisplaySession : Key, MouseEvent ; l'annonce de taille passe avant)
+await ask("evs := OrderedCollection new. n := 0. [evs size >= 4 or: [n > 500]] whileFalse: [d hasEvents ifTrue: [| e | e := d nextEvent. e isArray ifFalse: [evs add: e]] ifFalse: [(Delay forMilliseconds: 10) wait. n := n + 1]]. evs asArray = {97. Key up. MouseEvent encode: 0 action: 0 x: 24 y: 14 mods: 0. MouseEvent encode: 5 action: 0 x: 2 y: 2 mods: 0}", /=> true/);
+// collage du navigateur : un événement à part, que le bureau natif fait collage du terminal
+fire("paste", { clipboardData: { getData: () => "été" } });
+await ask("n := 0. [d hasEvents or: [n > 500]] whileFalse: [(Delay forMilliseconds: 10) wait. n := n + 1]. d nextEvent printString", /=> '\(#paste 'été' \)'/);
+// fermeture
+await ask("d close. 1", /=> 1/);
+await until(() => closed === 1, 5000);
+if (closed !== 1) quit(1, "fermeture non reçue");
+// le bureau natif entier dans la page (:gui native) : peint, puis fermé par Ctrl-Q du canvas
+const before = painted;
+// fenêtre plus grande pour le bureau (la page annonce la nouvelle taille)
+size = { left: 0, top: 0, width: 640, height: 400 };
+await ask("done := false. err := nil. [[Desktop openNative] on: Error do: [:e | err := e messageText , ' ' , e signalerContext printString]. done := true] fork. 1", /=> 1/);
+const t1 = Date.now();
+await until(() => { if (process.env.DISPLAY_TRACE) console.error(Date.now() - t1, painted - before); return opened === 2 && painted >= before + 2; }, Number(process.env.DISPLAY_WAIT_MS ?? 120000));
+if (opened !== 2 || painted < before + 2) { await ask("err printString", /=> (nil|')[^\n]*\n/); quit(1, `bureau natif : ouvert ${opened}, peint ${painted - before}\n${strip(screen).slice(-600)}`); }
+const desk = display.checksum();
+// DISPLAY_CAPTURE=fichier.ppm : l'image du canvas, pour la regarder
+if (process.env.DISPLAY_CAPTURE) {
+  const { writeFile } = await import("node:fs/promises");
+  const px = new Uint8Array(display.w * display.h * 3);
+  for (let i = 0, j = 0; i < display.bgrx.length; i += 4, j += 3) { px[j] = display.bgrx[i + 2]; px[j + 1] = display.bgrx[i + 1]; px[j + 2] = display.bgrx[i]; }
+  await writeFile(process.env.DISPLAY_CAPTURE, Buffer.concat([Buffer.from(`P6 ${display.w} ${display.h} 255\n`), px]));
+}
+fire("keydown", { key: "q", ctrlKey: true });
+await ask("n := 0. [done or: [n > 3000]] whileFalse: [(Delay forMilliseconds: 10) wait. n := n + 1]. done", /=> true/, 120000);
+await until(() => closed === 2, 5000);
+if (closed !== 2) quit(1, "bureau natif : fermeture non reçue");
+console.log(`écran natif de la page : taille, dommages et défilement (empreintes égales), touche, souris, molette, collage, fermeture ; bureau natif peint (empreinte ${desk}) et fermé par Ctrl-Q : ok`);
+quit(0);

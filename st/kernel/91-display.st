@@ -8,7 +8,8 @@
    s show: aForm rects: aForm damage takeAll.      les rectangles touchés, découpés en bandes
    s present.  s sync.                             affiche ; sync attend que tout soit affiché
    s nextEvent                                     Key (entier, comme le terminal, souris en pixels)
-                                                   ou {#size. l. h. échelle} {#focus. b} {#close}…
+                                                   ou {#size. l. h. échelle} {#focus. b} {#close}
+                                                   {#paste. texte} (page web : collage du navigateur)…
  DisplaySimulator joue l'assistant en mémoire (harnais, déterministe) : DisplaySession simulated."
 
 "L'assistant d'affichage manque, ou ne répond pas comme prévu"
@@ -19,19 +20,9 @@ Object subclass: DisplaySession [
   "octets de pixels par message de dommages (sous la limite d'une trame)"
   ChunkBytes := 196608.
   DisplaySession class >> on: aTransport [ ^self basicNew setTransport: aTransport ]
-  "l'assistant réel : ST_DISPLAY, sinon st-display à côté de st, sinon ffi/st-display du dépôt"
+  "l'écran de la plateforme : l'assistant ffi/st-display (binaire st), le canvas de la page (web)"
   DisplaySession class >> open [ ^self open: #() ]
-  "cherche l'assistant (ST_DISPLAY, st-display à côté de st, ffi/st-display du dépôt) et le lance"
-  DisplaySession class >> open: options [
-    | candidates path |
-    candidates := OrderedCollection new.
-    (Fs getenv: 'ST_DISPLAY') ifNotNil: [:p | candidates add: p].
-    (Smalltalk at: #StExecutable ifAbsent: [nil]) ifNotNil: [:exe | candidates add: (Fs dirname: exe) , '/st-display'].
-    (Smalltalk at: #KernelDirectory ifAbsent: [nil]) ifNotNil: [:k | candidates add: k , '/../../ffi/st-display'].
-    candidates add: 'ffi/st-display'.
-    path := candidates detect: [:c | Fs exists: c] ifNone: [^DisplayError signal: 'st-display introuvable (make -C ffi st-display, ou ST_DISPLAY)'].
-    ^self on: (RpcStreamTransport on: (JobByteStream on: (Job open: {path} , options)))
-  ]
+  DisplaySession class >> open: options [ ^self on: (Platform current displayTransport: options) ]
   "un assistant simulé en mémoire"
   DisplaySession class >> simulated [ | pair | pair := RpcMemoryTransport pair. DisplaySimulator serve: pair last. ^self on: pair first ]
 
@@ -243,4 +234,4 @@ Object subclass: NativeScreenDemo [
 ]
 
 "unité du noyau : noms libres déclarés (82-units.st, vérifié par tests/sunit/kernelunits.st)"
-"requires: Array Delay Dictionary Error Fonts Form Fs IconPalette Icons Job JobByteStream Key MouseEvent Object OrderedCollection PixelCanvas Rect RpcMemoryTransport RpcStreamTransport Semaphore SharedQueue Smalltalk Wire"
+"requires: Array Delay Dictionary Error Fonts Form IconPalette Icons Key MouseEvent Object OrderedCollection PixelCanvas Platform Rect RpcMemoryTransport Semaphore SharedQueue Wire"

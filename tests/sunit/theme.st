@@ -307,6 +307,20 @@ TestCase subclass: NativeCellDeviceTest [
     (self expect: device columns) to equal: 30.
     (self expect: device rows) to equal: 10
   ]
+  "page web : le collage du navigateur devient un collage du terminal ; un texte qui n'en est pas un est ignoré"
+  testPasteFromThePage [
+    self echo: #(#paste 42); echo: {#paste. 'é', (String with: (Character value: 10)), 'x'}.
+    (self expect: device readEvent) to equal: Key pasteStart.
+    (self expect: device readEvent) to equal: 233.
+    (self expect: device readEvent) to equal: 10.
+    (self expect: device readEvent) to equal: 120.
+    (self expect: device readEvent) to equal: Key pasteEnd
+  ]
+  "l'écran de la plateforme : la page web passe par la socket réservée, le binaire par l'assistant"
+  testPlatformsKnowTheirDisplay [
+    (self expect: (WebPlatform canUnderstand: #displayTransport:)) to beTrue.
+    (self expect: (NativePlatform canUnderstand: #displayTransport:)) to beTrue
+  ]
   testCloseEndsInput [
     self echo: #(#close).
     (self expect: device readEvent) to equal: -1
