@@ -199,6 +199,21 @@ jobs:
       - name: codec, protocole, GTK 4, fuzz du décodeur (60 s)
         run: FFI_GTK=1 FFI_FUZZ_SECONDS=60 xvfb-run -a ffi/test.sh
 
+  ffi-macos:
+    name: Écran natif sous macOS (assistant Cocoa)
+    runs-on: macos-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: dtolnay/rust-toolchain@df2a88e9fe4098bad09cb42c3dec7187f15861fc # master
+        with:
+          toolchain: ${{ env.RUST_TOOLCHAIN }}
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+      - name: st-display (Cocoa), protocole en --headless
+        run: FFI_DISPLAY_ONLY=1 ffi/test.sh
+      - name: fenêtre Cocoa (session graphique de l'exécuteur)
+        run: ST_DISPLAY=ffi/st-display ./target/release/st --test ffi/tests/display-window.st
+
   fuzz:
     name: Fuzz (courtes campagnes, déterministes)
     runs-on: ubuntu-latest

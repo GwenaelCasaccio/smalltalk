@@ -1,0 +1,41 @@
+/* Cœur de l'assistant d'affichage st-display, commun aux dorsaux (GTK 4 : st-display.c ; Cocoa :
+ * st-display-mac.m) : protocole (messages de la VM, événements vers elle), image de l'écran
+ * (B G R x), dommages, défilement, empreinte, mode --headless. Le protocole est décrit en tête de
+ * st-display.c. Un dorsal fournit la fenêtre (backend_*) et appelle display_* pour l'image et les
+ * événements. */
+#ifndef DISPLAY_CORE_H
+#define DISPLAY_CORE_H
+
+#include <stdint.h>
+
+#define DISPLAY_MAX_SIDE 16384
+
+/* l'image de l'écran, B G R x, iw × ih pixels (échelle de l'écran comprise) */
+extern uint8_t *display_image;
+extern int display_iw, display_ih, display_scale;
+extern int display_headless;
+
+void display_resize_image(int w, int h);
+
+/* événements vers la VM (modificateurs : 1 Maj, 2 Ctrl, 4 Alt, 8 Super) */
+void display_send_event(const char *kind, int n, const int64_t *ints);
+void display_send_size(void);
+void display_send_key(const char *name, int64_t codepoint, int mods, int down);
+void display_send_mouse(const char *what, int64_t x, int64_t y, int button, int mods);
+void display_send_focus(int in);
+void display_send_clipboard(const char *text); /* NULL : rien */
+
+/* une trame lue sur l'entrée standard et servie : 1 servie, 0 fin, -1 invalide */
+int display_serve_next(void);
+/* boucle du mode --headless (sans fenêtre) : rend le code de sortie */
+int display_run_headless(void);
+
+/* fournis par le dorsal (jamais appelés en --headless) */
+void backend_open(const char *title, int w, int h);
+void backend_title(const char *title);
+void backend_present(void);
+void backend_clipboard_set(const char *text);
+/* répond plus tard par display_send_clipboard */
+void backend_clipboard_get(void);
+
+#endif

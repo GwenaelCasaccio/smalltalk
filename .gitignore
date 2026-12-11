@@ -2,4 +2,5 @@
 *.swp
 /ffi/st-ffi
 /ffi/st-display
+/ffi/st-display-gtk
 /ffi/fuzz-wire

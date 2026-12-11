@@ -1,0 +1,349 @@
+/* Écran natif de l'IHM native sous macOS : dorsal Cocoa (AppKit) de st-display, sans GTK ni rien à
+ * installer. Même protocole et même cœur que le dorsal GTK (display-core.c ; protocole en tête de
+ * st-display.c) : la VM lance ce programme sous le nom st-display et ne voit pas la différence.
+ *
+ * - Fenêtre : une NSWindow dont la vue dessine l'image de l'écran (B G R x, l'ordre de
+ *   kCGBitmapByteOrder32Little | kCGImageAlphaNoneSkipFirst : aucune conversion), sans lissage,
+ *   à l'échelle Retina (backingScaleFactor : l'image est en pixels de l'écran).
+ * - Entrée de la VM : un dispatch_source sur l'entrée standard, servi par la boucle d'AppKit.
+ * - Touches : les noms de GDK que la VM connaît (Return, BackSpace, Left, Page_Up, F1…) pour les
+ *   touches spéciales, sinon le point de code. ⌘ arrive comme Ctrl (⌘C, ⌘V, ⌘Q font ce qu'on
+ *   attend sur Mac) ; ST_DISPLAY_CMD=super en fait une touche Super à part. Une touche ⌥ qui
+ *   compose un caractère (⌥e…) envoie ce caractère, sans Alt.
+ * - Souris : boutons numérotés comme GTK (1 gauche, 2 milieu, 3 droit) ; molette et pavé tactile
+ *   en crans × 100 (10 points de défilement précis = un cran), le reste gardé pour la suite.
+ * - Presse-papiers : NSPasteboard. Fermeture : la VM décide (elle répond par #close). */
+#import <Cocoa/Cocoa.h>
+
+#include "display-core.h"
+
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+static int cmd_is_super;
+
+@interface StView : NSView
+@end
+
+@interface StDelegate : NSObject <NSWindowDelegate>
+@end
+
+static NSWindow *window;
+static StView *view;
+static StDelegate *delegate;
+static double wheel_x, wheel_y;
+
+static int mods_of(NSEventModifierFlags f) {
+  int m = 0;
+  if (f & NSEventModifierFlagShift) m |= 1;
+  if (f & NSEventModifierFlagControl) m |= 2;
+  if (f & NSEventModifierFlagOption) m |= 4;
+  if (f & NSEventModifierFlagCommand) m |= cmd_is_super ? 8 : 2;
+  return m;
+}
+
+/* nom GDK d'une touche spéciale (codes virtuels du clavier Apple), NULL sinon */
+static const char *special_name(unsigned short code, NSEventModifierFlags f) {
+  switch (code) {
+    case 36: return "Return";
+    case 76: return "KP_Enter";
+    case 48: return (f & NSEventModifierFlagShift) ? "ISO_Left_Tab" : "Tab";
+    case 53: return "Escape";
+    case 51: return "BackSpace";
+    case 117: return "Delete";
+    case 114: return "Insert"; /* Help */
+    case 126: return "Up";
+    case 125: return "Down";
+    case 123: return "Left";
+    case 124: return "Right";
+    case 115: return "Home";
+    case 119: return "End";
+    case 116: return "Page_Up";
+    case 121: return "Page_Down";
+    case 122: return "F1";
+    case 120: return "F2";
+    case 99: return "F3";
+    case 118: return "F4";
+    case 96: return "F5";
+    case 97: return "F6";
+    case 98: return "F7";
+    case 100: return "F8";
+    case 101: return "F9";
+    case 109: return "F10";
+    case 103: return "F11";
+    case 111: return "F12";
+    default: return NULL;
+  }
+}
+
+/* premier point de code d'une chaîne (paire de substitution comprise), 0 si vide */
+static int64_t first_codepoint(NSString *s) {
+  if (s.length == 0) return 0;
+  unichar c = [s characterAtIndex:0];
+  if (c >= 0xD800 && c < 0xDC00 && s.length > 1) {
+    unichar d = [s characterAtIndex:1];
+    if (d >= 0xDC00 && d < 0xE000) return 0x10000 + (((int64_t)c - 0xD800) << 10) + (d - 0xDC00);
+  }
+  return c;
+}
+
+static void send_key(NSEvent *e, int down) {
+  NSEventModifierFlags f = e.modifierFlags;
+  int mods = mods_of(f);
+  const char *name = special_name(e.keyCode, f);
+  if (name) {
+    display_send_key(name, 0, mods, down);
+    return;
+  }
+  int64_t cp;
+  if (f & (NSEventModifierFlagControl | NSEventModifierFlagCommand)) {
+    /* raccourci : la touche elle-même, pas le caractère de contrôle */
+    cp = first_codepoint(e.charactersIgnoringModifiers);
+  } else {
+    cp = first_codepoint(e.characters);
+    /* ⌥ a composé un autre caractère : c'est une saisie, pas Alt + touche */
+    if ((f & NSEventModifierFlagOption) && cp != first_codepoint(e.charactersIgnoringModifiers)) mods &= ~4;
+  }
+  /* touche morte (rien encore), ou touche de fonction d'Apple sans nom GDK (zone privée F700) */
+  if (cp == 0 || (cp >= 0xF700 && cp <= 0xF8FF)) return;
+  display_send_key("", cp, mods, down);
+}
+
+static void update_size(void) {
+  if (!view) return;
+  int s = (int)(window.backingScaleFactor + 0.5);
+  if (s < 1) s = 1;
+  NSSize b = view.bounds.size;
+  int w = (int)(b.width * s + 0.5), h = (int)(b.height * s + 0.5);
+  if (s == display_scale && w == display_iw && h == display_ih && display_image) return;
+  display_scale = s;
+  display_resize_image(w, h);
+  display_send_size();
+}
+
+@implementation StView
+
+- (BOOL)acceptsFirstResponder {
+  return YES;
+}
+
+- (BOOL)acceptsFirstMouse:(NSEvent *)e {
+  return YES;
+}
+
+- (BOOL)isOpaque {
+  return YES;
+}
+
+- (void)setFrameSize:(NSSize)size {
+  [super setFrameSize:size];
+  update_size();
+}
+
+- (void)viewDidChangeBackingProperties {
+  [super viewDidChangeBackingProperties];
+  update_size();
+}
+
+- (void)drawRect:(NSRect)dirty {
+  if (!display_image) return;
+  CGContextRef ctx = [NSGraphicsContext currentContext].CGContext;
+  CGColorSpaceRef cs = CGColorSpaceCreateWithName(kCGColorSpaceSRGB);
+  CGContextRef bm = CGBitmapContextCreate(display_image, (size_t)display_iw, (size_t)display_ih, 8, (size_t)display_iw * 4, cs,
+                                          kCGImageAlphaNoneSkipFirst | kCGBitmapByteOrder32Little);
+  CGImageRef img = bm ? CGBitmapContextCreateImage(bm) : NULL;
+  if (img) {
+    double w = (double)display_iw / display_scale, h = (double)display_ih / display_scale;
+    CGContextSetInterpolationQuality(ctx, kCGInterpolationNone);
+    /* vue non retournée : origine en bas ; le haut de l'image au haut de la vue */
+    CGContextDrawImage(ctx, CGRectMake(0, self.bounds.size.height - h, w, h), img);
+    CGImageRelease(img);
+  }
+  if (bm) CGContextRelease(bm);
+  CGColorSpaceRelease(cs);
+}
+
+/* position du pointeur en pixels de l'image (origine en haut à gauche) */
+- (NSPoint)pixelOf:(NSEvent *)e {
+  NSPoint p = [self convertPoint:e.locationInWindow fromView:nil];
+  return NSMakePoint(p.x * display_scale, (self.bounds.size.height - p.y) * display_scale);
+}
+
+- (void)mouse:(const char *)what event:(NSEvent *)e button:(int)button {
+  NSPoint p = [self pixelOf:e];
+  display_send_mouse(what, (int64_t)p.x, (int64_t)p.y, button, mods_of(e.modifierFlags));
+}
+
+/* boutons de GTK : 1 gauche, 2 milieu, 3 droit (NSEvent : 0 gauche, 1 droit, 2 milieu) */
+static int gtk_button(NSEvent *e) {
+  NSInteger b = e.buttonNumber;
+  return b == 0 ? 1 : b == 1 ? 3 : b == 2 ? 2 : (int)b + 1;
+}
+
+- (void)mouseDown:(NSEvent *)e {
+  [self.window makeFirstResponder:self];
+  [self mouse:"down" event:e button:1];
+}
+- (void)mouseUp:(NSEvent *)e {
+  [self mouse:"up" event:e button:1];
+}
+- (void)rightMouseDown:(NSEvent *)e {
+  [self mouse:"down" event:e button:3];
+}
+- (void)rightMouseUp:(NSEvent *)e {
+  [self mouse:"up" event:e button:3];
+}
+- (void)otherMouseDown:(NSEvent *)e {
+  [self mouse:"down" event:e button:gtk_button(e)];
+}
+- (void)otherMouseUp:(NSEvent *)e {
+  [self mouse:"up" event:e button:gtk_button(e)];
+}
+- (void)mouseMoved:(NSEvent *)e {
+  [self mouse:"move" event:e button:0];
+}
+- (void)mouseDragged:(NSEvent *)e {
+  [self mouse:"move" event:e button:0];
+}
+- (void)rightMouseDragged:(NSEvent *)e {
+  [self mouse:"move" event:e button:0];
+}
+- (void)otherMouseDragged:(NSEvent *)e {
+  [self mouse:"move" event:e button:0];
+}
+
+/* crans × 100 ; défilement précis (pavé tactile) : 10 points = un cran. Le reste attend l'événement
+ * suivant : la VM compte au moins un cran par message non nul */
+- (void)scrollWheel:(NSEvent *)e {
+  double k = e.hasPreciseScrollingDeltas ? 10 : 100;
+  wheel_x -= e.scrollingDeltaX * k;
+  wheel_y -= e.scrollingDeltaY * k;
+  int64_t dx = (int64_t)(wheel_x / 100) * 100, dy = (int64_t)(wheel_y / 100) * 100;
+  if (dx == 0 && dy == 0) return;
+  wheel_x -= (double)dx;
+  wheel_y -= (double)dy;
+  NSPoint p = [self pixelOf:e];
+  int64_t v[5] = {dx, dy, (int64_t)p.x, (int64_t)p.y, mods_of(e.modifierFlags)};
+  display_send_event("wheel", 5, v);
+}
+
+- (void)keyDown:(NSEvent *)e {
+  send_key(e, 1);
+}
+
+- (void)keyUp:(NSEvent *)e {
+  send_key(e, 0);
+}
+
+/* ⌘ + touche passe d'abord par ici (équivalents de menu) : la VM la reçoit comme une touche */
+- (BOOL)performKeyEquivalent:(NSEvent *)e {
+  if (self.window.isKeyWindow && self.window.firstResponder == self && (e.modifierFlags & NSEventModifierFlagCommand)) {
+    send_key(e, 1);
+    return YES;
+  }
+  return [super performKeyEquivalent:e];
+}
+
+@end
+
+@implementation StDelegate
+
+- (BOOL)windowShouldClose:(NSWindow *)w {
+  display_send_event("close", 0, NULL);
+  return NO; /* la VM décide : elle répond par #close */
+}
+
+- (void)windowDidBecomeKey:(NSNotification *)n {
+  display_send_focus(1);
+}
+
+- (void)windowDidResignKey:(NSNotification *)n {
+  display_send_focus(0);
+}
+
+- (void)windowDidChangeBackingProperties:(NSNotification *)n {
+  update_size();
+}
+
+/* menu de l'application : Quitter demande la fermeture à la VM, comme le bouton de la fenêtre */
+- (void)quit:(id)sender {
+  display_send_event("close", 0, NULL);
+}
+
+@end
+
+/* --- le dorsal (display-core.h) */
+
+void backend_open(const char *title, int w, int h) {
+  NSRect r = NSMakeRect(0, 0, w, h);
+  NSWindowStyleMask style =
+      NSWindowStyleMaskTitled | NSWindowStyleMaskClosable | NSWindowStyleMaskMiniaturizable | NSWindowStyleMaskResizable;
+  window = [[NSWindow alloc] initWithContentRect:r styleMask:style backing:NSBackingStoreBuffered defer:NO];
+  window.releasedWhenClosed = NO;
+  window.title = [NSString stringWithUTF8String:title] ?: @"";
+  window.acceptsMouseMovedEvents = YES;
+  window.delegate = delegate;
+  view = [[StView alloc] initWithFrame:r];
+  window.contentView = view;
+  [window center];
+  [window makeKeyAndOrderFront:nil];
+  [window makeFirstResponder:view];
+  [NSApp activateIgnoringOtherApps:YES];
+  update_size();
+}
+
+void backend_title(const char *title) { window.title = [NSString stringWithUTF8String:title] ?: @""; }
+
+void backend_present(void) { view.needsDisplay = YES; }
+
+void backend_clipboard_set(const char *text) {
+  NSString *s = [NSString stringWithUTF8String:text];
+  if (!s) return;
+  NSPasteboard *pb = [NSPasteboard generalPasteboard];
+  [pb clearContents];
+  [pb setString:s forType:NSPasteboardTypeString];
+}
+
+void backend_clipboard_get(void) {
+  NSString *s = [[NSPasteboard generalPasteboard] stringForType:NSPasteboardTypeString];
+  display_send_clipboard(s ? s.UTF8String : NULL);
+}
+
+static void make_menu(void) {
+  NSMenu *bar = [[NSMenu alloc] init];
+  NSMenuItem *appItem = [[NSMenuItem alloc] init];
+  [bar addItem:appItem];
+  NSMenu *appMenu = [[NSMenu alloc] init];
+  /* sans équivalent clavier : ⌘Q va à la VM (Ctrl-Q du bureau) */
+  NSMenuItem *quit = [[NSMenuItem alloc] initWithTitle:@"Quitter" action:@selector(quit:) keyEquivalent:@""];
+  quit.target = delegate;
+  [appMenu addItem:quit];
+  appItem.submenu = appMenu;
+  NSApp.mainMenu = bar;
+}
+
+int main(int argc, char **argv) {
+  if (argc > 1 && strcmp(argv[1], "--headless") == 0) return display_run_headless();
+  if (argc > 1) {
+    fprintf(stderr, "usage: st-display [--headless]\n");
+    return 2;
+  }
+  const char *cmd = getenv("ST_DISPLAY_CMD");
+  cmd_is_super = cmd && strcmp(cmd, "super") == 0;
+  @autoreleasepool {
+    [NSApplication sharedApplication];
+    [NSApp setActivationPolicy:NSApplicationActivationPolicyRegular];
+    delegate = [[StDelegate alloc] init];
+    make_menu();
+    dispatch_source_t input = dispatch_source_create(DISPATCH_SOURCE_TYPE_READ, 0, 0, dispatch_get_main_queue());
+    dispatch_source_set_event_handler(input, ^{
+      int r = display_serve_next();
+      if (r == 0) exit(0);
+      if (r < 0) exit(1);
+    });
+    dispatch_resume(input);
+    [NSApp run];
+  }
+  return 0;
+}
