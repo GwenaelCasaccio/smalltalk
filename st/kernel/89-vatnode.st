@@ -293,6 +293,17 @@ Object subclass: NodePeer [
   ]
   "FarRef vers le service offert par le pair"
   root [ ^channel remoteRoot ]
+  "promesse d'une VM lancée chez le pair (son service : NodeService) avec ces classes"
+  spawnWith: classes [ ^self root spawnWithCode: (NodePeer codeOf: classes) ]
+  "{nom. classHash. localHash. source} de chaque classe, superclasses d'abord"
+  NodePeer class >> codeOf: classes [
+    | cs |
+    cs := (classes collect: [:c | c instanceClass]) asArray.
+    cs := cs sort: [:a :b | | da db |
+      da := a allSuperclasses size. db := b allSuperclasses size.
+      da < db or: [da = db and: [a name <= b name]]]; yourself.
+    ^(cs collect: [:c | {c name asString. c classHash. c localHash. c fileOutString}]) asArray
+  ]
   isAlive [ ^downReason isNil ]
   downReason [ ^downReason ]
   "aBlock value: raison quand le pair est perdu (dans un tour du vat ; tout de suite s'il l'est déjà)"
@@ -324,6 +335,117 @@ Object subclass: NodePeer [
     aStream nextPut: $)
   ]
 ]
+"--- Étape 3 : VM lancées à distance.
+
+   n service: [:peer | NodeService forPeer: peer].     un service par pair (ses VM meurent avec lui)
+   vm := (p root spawn) wait.                          (chez le pair) FarRef vers un RemoteVm
+   (vm evaluate: '3 + 4') wait                         → 7
+   vm root                                             FarRef vers l'objet d'amorce de la VM
+   vm kill   vm state   vm isAlive   vm deathReason   vm output
+   vm := (p spawnWith: {MaClasse}) wait.               le code part en sources, n'est chargé que
+                                                       s'il diffère (localHash), puis vérifié
+
+ Chaque VM est une copie du modèle des conteneurs (VmWorld makeTemplate, à faire au démarrage du
+ nœud, avant toute donnée de la session : une copie de l'hôte emporterait ses secrets), scellée
+ (ni fichiers, ni réseau, ni conteneurs) et bornée (temps par évaluation, mémoire Lisp, nombre de
+ VM). Tout ce qui attend (copie, évaluation) se fait dans un processus à part : le service rend
+ une promesse, un tour du vat ne bloque jamais."
+Object subclass: NodeService [
+  | peer factory worlds maxVms timeLimitMs lispQuota sealed lock |
+  NodeService class >> new [ ^self basicNew init ]
+  "service d'un pair : ses VM sont tuées quand il est perdu"
+  NodeService class >> forPeer: aPeer [ | s | s := self new. s setPeer: aPeer. ^s ]
+  init [
+    factory := [VmWorld fromTemplate].
+    worlds := OrderedCollection new.
+    maxVms := 4. timeLimitMs := 10000. lispQuota := 64 * 1024 * 1024. sealed := true.
+    lock := Semaphore forMutualExclusion
+  ]
+  setPeer: aPeer [ peer := aPeer. aPeer whenDown: [:r | self killAll] ]
+  "bloc qui crée le VmWorld (par défaut : copie du modèle)"
+  factory: aBlock [ factory := aBlock ]
+  maxVms: n [ maxVms := n ]
+  timeLimitMs: n [ timeLimitMs := n ]
+  lispQuota: n [ lispQuota := n ]
+  sealed: aBoolean [ sealed := aBoolean ]
+  "VM vivantes lancées par ce service"
+  liveWorlds [ ^lock critical: [(worlds select: [:w | w isAlive]) asArray] ]
+  killAll [ self liveWorlds do: [:w | w kill] ]
+  "promesse résolue par aBlock value, calculé dans un processus à part"
+  later: aBlock [
+    | r |
+    r := PromiseResolver new.
+    [r resolveBy: aBlock] fork.
+    ^r promise
+  ]
+  spawn [ ^self spawnWithCode: #() ]
+  "code : {{nom. classHash. localHash. source}…}, superclasses d'abord (NodePeer>>codeOf:)"
+  spawnWithCode: anArray [ ^self later: [| r | r := self newWorldWithCode: anArray. RemoteVm on: (r at: 1) service: self report: (r at: 2)] ]
+  newWorldWithCode: anArray [
+    | w report |
+    (anArray isKindOf: Array) ifFalse: [^NodeError signal: 'code : un tableau attendu'].
+    lock critical: [
+      worlds := worlds select: [:x | x isAlive].
+      worlds size >= maxVms ifTrue: [^NodeError signal: 'trop de VM pour ce pair'].
+      w := factory value.
+      worlds add: w].
+    [report := self load: anArray in: w.
+     "pas de conteneur à l'intérieur (le scellé ne le retire pas)"
+     w maxVms: 0.
+     timeLimitMs > 0 ifTrue: [w timeLimit: timeLimitMs].
+     lispQuota > 0 ifTrue: [w lispQuota: lispQuota].
+     sealed ifTrue: [w sealed: true]]
+      on: Error do: [:e | w kill. ^NodeError signal: e messageText].
+    ^{w. report}
+  ]
+  "charge les classes absentes ou dont la définition propre diffère, puis vérifie : {nom. état}"
+  load: anArray in: w [
+    | hashes states |
+    anArray isEmpty ifTrue: [^#()].
+    (anArray allSatisfy: [:e | (e isKindOf: Array) and: [e size = 4 and: [e allSatisfy: [:x | x isString]]]])
+      ifFalse: [^NodeError signal: 'code : {nom. classHash. localHash. source} attendus'].
+    hashes := w codeHashesOf: (anArray collect: [:e | e at: 1]).
+    states := OrderedCollection new.
+    anArray with: hashes do: [:e :h |
+      (h at: 2) = (e at: 2)
+        ifTrue: [states add: {e at: 1. #same}]
+        ifFalse: [(h at: 3) = (e at: 3)
+          ifTrue: [states add: {e at: 1. #sameCode}]
+          ifFalse: [
+            [w load: (e at: 4). states add: {e at: 1. #sent}]
+              on: WorldError do: [:x | states add: {e at: 1. #failed}]]]].
+    hashes := w codeHashesOf: (anArray collect: [:e | e at: 1]).
+    "vérification : une classe envoyée doit avoir maintenant la définition propre attendue"
+    ^(1 to: states size) collect: [:i | | st |
+      st := states at: i.
+      ((st at: 2) == #sent and: [((hashes at: i) at: 3) ~= ((anArray at: i) at: 3)])
+        ifTrue: [{st at: 1. #failed}] ifFalse: [st]]
+  ]
+]
+
+"une VM lancée pour un pair (exportée vers lui : il n'en a qu'une FarRef) ; chaque opération qui
+ attend rend une promesse"
+Object subclass: RemoteVm [
+  | world service report |
+  RemoteVm class >> on: aVmWorld service: aService report: anArray [ ^self basicNew setWorld: aVmWorld service: aService report: anArray ]
+  setWorld: w service: s report: anArray [ world := w. service := s. report := anArray ]
+  evaluate: aString [
+    aString isString ifFalse: [^Promise broken: (NodeError new messageText: 'source : une chaîne attendue')].
+    ^service later: [world evaluate: aString]
+  ]
+  "FarRef vers l'objet d'amorce de la VM (ses messages passent par ce nœud)"
+  root [ ^world root ]
+  kill [ world kill. ^true ]
+  state [ ^world state ]
+  isAlive [ ^world isAlive ]
+  deathReason [ ^world deathReason ]
+  output [ ^world output ]
+  "{nom. état} des classes envoyées au lancement (#same, #sameCode, #sent, #failed)"
+  codeReport [ ^report ]
+  printOn: aStream [ aStream nextPutAll: 'a RemoteVm('; print: world; nextPut: $) ]
+]
+
 "unité du noyau : noms libres déclarés (82-units.st, vérifié par tests/sunit/kernelunits.st)"
-"requires: Array BlockClosure Crypto Delay Error Framing NetError Object OrderedCollection
-  RpcStreamTransport Semaphore ServerSocket Socket Vat VatConnection VatError Wire WorldError"
+"requires: Array BlockClosure Crypto Delay Error Framing NetError Object OrderedCollection Promise
+  PromiseResolver RpcStreamTransport Semaphore ServerSocket Socket Vat VatConnection VatError VmWorld Wire
+  WorldError"

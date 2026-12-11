@@ -1,0 +1,24 @@
+true
+7
+(1 #a 'b' )
+#waiting
+true
+#refuse
+#pong
+42
+#RemoteError
+#RemoteError
+'source : une chaîne attendue'
+(('NsGreeter' #sent ) ('NsLate' #sent ) ('NsSame' #same ) )
+'bonjour'
+2
+'salut'
+'trop de VM pour ce pair'
+true
+false
+#RemoteError
+2
+1
+2
+true
+fin
