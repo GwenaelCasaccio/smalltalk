@@ -167,4 +167,4 @@ Exécuteur des tests : `CARGO_TARGET_WASM32_WASIP1_RUNNER="node --no-warnings $P
 - Une primitive longue bloque son Worker (comme la CLI bloque sa VM).
 - Pas de programmes (`run`, jobs) ni de vrai système de fichiers : ceux de `MemFs` (simulés).
 - Le menu « Coller » du bureau ne lit pas le presse-papiers du navigateur (Ctrl-V, si).
-- Mémoire : chaque conteneur réserve la mémoire de la VM copiée, avec le même tas que la page (il part d'un instantané de sa mémoire). Sous Node, un processus avec une VM occupe ≈ 440 Mo à 16 Mo de tas, ≈ 560 à 32, ≈ 800 à 64.
+- Mémoire : chaque conteneur réserve la mémoire de la VM copiée, avec le même tas que la page (il part d'un instantané de sa mémoire). La mémoire WASM d'une VM est ≈ 2 fois son tas plus ≈ 130 Mo (32 Mo de mémoire Lisp en plus des deux blocs du tas, plus le pic du démarrage : compilation du programme, copie de l'image). Sous Node, un processus avec une VM occupe ≈ 360 Mo à 32 Mo de tas, et ≈ 430 Mo à 64.
