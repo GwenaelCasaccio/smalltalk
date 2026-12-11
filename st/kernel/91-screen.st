@@ -163,6 +163,28 @@ Object subclass: Screen [
   resizeTo: w height: h [ (w = width and: [h = height]) ifFalse: [self setWidth: w height: h] ]
   "la prochaine trame est entièrement émise"
   invalidate [ old := Array new: width * height withAll: -1 ]
+  "le rendu précédent (old) décalé comme l'image qui le montre : cellules de aRect déplacées de dx dy
+   sans sortir de aRect (même découpe que Form>>scroll:dx:dy:) ; la bande découverte garde
+   l'ancienne valeur, que le rendu suivant compare comme les autres"
+  scrollRendered: aRect dx: dx dy: dy [
+    | r src rows |
+    r := aRect intersect: self bounds.
+    src := (r translateX: 0 - dx y: 0 - dy) intersect: r.
+    src isEmpty ifTrue: [^self].
+    rows := (0 to: src height - 1) collect: [:i | | a |
+      a := (src top + i) * width + src left + 1.
+      old copyFrom: a to: a + src width - 1].
+    rows doWithIndex: [:row :i | | a |
+      a := (src top + dy + i - 1) * width + src left + dx + 1.
+      old primReplaceFrom: a to: a + src width - 1 with: row startingAt: 1]
+  ]
+  "la cellule x y sera émise au prochain rendu"
+  invalidateX: x y: y [ (self inBoundsX: x y: y) ifTrue: [old at: y * width + x + 1 put: -1] ]
+  invalidateRect: aRect [
+    | r |
+    r := aRect intersect: self bounds.
+    r top to: r bottom - 1 do: [:yy | r left to: r right - 1 do: [:xx | old at: yy * width + xx + 1 put: -1]]
+  ]
 
   "--- cellules"
   primText: s x: x y: y attr: a clip: r max: mw pad: p [ <primitive: #screenTextAttrClip> ^self error: 'bad text arguments' ]

@@ -667,3 +667,45 @@ Références mises à jour pour ces cinq bancs seulement.
 **Tests** : `ffi/tests/display-gtk.st` devient `display-window.st`, puisque le test ne dépend pas du dorsal. `ffi/test.sh` gagne `FFI_DISPLAY_ONLY=1` (seulement `st-display` : sous macOS, `st-ffi` demanderait GLib) et `FFI_WINDOW=1`. Le nouveau job CI `ffi-macos` construit le dorsal Cocoa, vérifie le protocole en `--headless`, puis une vraie fenêtre dans la session graphique de l'exécuteur.
 
 Le fichier `.m` n'a pas pu être compilé ici, faute d'en-têtes Cocoa sous Linux : c'est la CI macOS qui le compile et le vérifie. L'essai à l'écran sur un Mac reste à faire.
+
+### Déplacement des fenêtres par bitblt (2026-12-11)
+
+**Constat** : déplacer une fenêtre dans le bureau natif était lent. Un bitblt existait, `Form>>copy:rect:toX:y:`, mais le déplacement ne s'en servait pas.
+
+À chaque pas, le bureau recompose ses cellules. Le peintre repeint alors toutes celles qui ont changé, c'est-à-dire presque toute la fenêtre pour un décalage d'une cellule. De plus, chaque cellule franchie produisait une image : les glissés n'étaient pas fusionnés, seuls les survols l'étaient. La fenêtre prenait donc du retard sur le pointeur.
+
+Mesure en natif, avec JIT, sur un écran simulé de 1280 × 800 (182 × 47 cellules) et une fenêtre de texte de 70 × 30 cellules : composition 7 ms, peinture 49 ms, envoi 12 ms, soit ≈ 68 ms par pas et 1 883 cellules repeintes.
+
+**Changements** :
+
+- **Glissés fusionnés** : `Desktop>>dispatchPending:` ne traite que le dernier des mouvements déjà arrivés, survol ou glissé, pourvu qu'ils aient le même bouton et les mêmes modificateurs (`isMotion:`, `motion:continues:`).
+- **Bitblt au déplacement** : `Desktop>>moved:from:` est appelé après le `relayout` d'un glissé de titre, en mode flottant, et seulement sur l'écran natif. On décale de (dx, dy) l'englobant des deux positions, à trois endroits :
+  - dans la `Form` du peintre (`Form>>scroll:dx:dy:`) ;
+  - dans l'image de l'écran, par le message `#scroll` que l'assistant GTK et `display.js` savaient déjà faire, sans renvoyer de pixels ;
+  - dans le rendu précédent des cellules (`Screen>>scrollRendered:dx:dy:`, le tableau `old` lu par `screenRender`).
+- **Ce qui reste repeint** : la comparaison suivante ne repeint que les cellules qui diffèrent (bande découverte, fenêtres qui se recouvrent).
+  - Les décorations entièrement dans la partie déplacée sont décalées dans `lastDecorations`. Celles qui la coupent font repeindre leurs cellules aux deux places, puisque leurs pixels n'ont bougé qu'en partie.
+  - Le curseur déplacé est effacé au rendu suivant.
+- **Pourquoi c'est exact** : les pixels et le souvenir des cellules sont décalés ensemble, et la comparaison corrige tout le reste.
+- **Grands sauts** : quand l'englobant dépasse deux fois la surface de la fenêtre, on repeint comme avant.
+
+**Résultat**, même mesure :
+
+| | Avant | Après |
+|---|---|---|
+| Cellules repeintes par pas | 1 883 | 31 |
+| Peinture | 49 ms | 26 ms |
+| Envoi | 12 ms | 3 ms |
+| Total par pas | ≈ 68 ms | ≈ 36 ms |
+| Instructions par pas (banc) | 105 millions | 36 millions |
+
+Le reste est un coût fixe par image : composition, comparaison des décorations, plages, recomposition après `relayout`. C'est le même pour une seule touche frappée, et la prochaine piste si on veut aller plus loin.
+
+**Banc** : `windowmove`, 60 pas en aller-retour sur un bureau de 150 × 40.
+
+**Tests** (`tests/sunit/monolithe.st`) :
+
+- `testWindowMoveByBitBltEqualsFullRepaint` : une fenêtre au-dessus d'une autre, puis celle de dessous, en pas de toutes les directions, curseur du texte visible. À chaque pas, l'image de l'assistant doit avoir la même empreinte que celle du peintre ; à la fin, l'image doit avoir la même empreinte qu'après un repeint complet ; et un pas d'une cellule doit repeindre moins du quart de la fenêtre. Sans le bitblt, ce test échoue.
+- `testWindowMoveOnTheTerminalRepaints` : au terminal, rien n'est décalé.
+
+Suites `smalltalk`, `tui` et `shell` passées ; `display-smoke` passé.

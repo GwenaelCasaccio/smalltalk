@@ -906,6 +906,21 @@ View subclass: Desktop [
       ifTrue: [tiles isNil ifFalse: [tiles layoutIn: a]]
       ifFalse: [windows do: [:w | w floatBounds: (self clampFloat: w floatBounds). w bounds: w floatBounds]]
   ]
+  "fenêtre w déplacée depuis before (cellules) : sur l'écran natif, l'image déjà peinte est décalée
+   (copie de pixels, faite aussi par l'assistant dans la sienne) au lieu d'être repeinte. Le
+   décalage porte sur l'englobant des deux positions ; la comparaison des cellules repeint ensuite
+   ce qui diffère (zone découverte, fenêtres qui recouvrent). Seulement quand la copie couvre surtout
+   la fenêtre (englobant d'au plus deux fois sa surface) : un grand saut se repeint"
+  moved: w from: before [
+    | after u |
+    (device notNil and: [device isNative]) ifFalse: [^self].
+    after := w bounds.
+    (before isEmpty or: [before = after]) ifTrue: [^self].
+    (before width = after width and: [before height = after height]) ifFalse: [^self].
+    u := before merge: after.
+    u area <= (2 * before area) ifFalse: [^self].
+    device scroll: u dx: after left - before left dy: after top - before top on: screen
+  ]
   mode: aSymbol [ self isCompositor ifFalse: [^self syncUI: [self mode: aSymbol]]. mode := aSymbol. zoomed := false. self relayout ]
   toggleMode [ self mode: (mode == #floating ifTrue: [#tiling] ifFalse: [#floating]) ]
   toggleZoom [ self isCompositor ifFalse: [^self syncUI: [self toggleZoom]]. zoomed := zoomed not. self relayout ]
@@ -1401,9 +1416,11 @@ Alt-R : tourner la découpe (pavage)   clic droit : menu contextuel'
       drag := nil. ^true].
     m isDrag ifFalse: [^true].
     kind == #move ifTrue: [
-      mode == #floating ifTrue: [
+      mode == #floating ifTrue: [ | before |
+        before := w bounds.
         w floatBounds: (self clampFloat: (w floatBounds moveToX: m x - (drag at: 3) y: m y - (drag at: 4))).
-        self relayout].
+        self relayout.
+        self moved: w from: before].
       ^true].
     kind == #resize ifTrue: [
       r := w floatBounds.
@@ -1448,7 +1465,9 @@ Alt-R : tourner la découpe (pavage)   clic droit : menu contextuel'
       e return: false]
   ]
   "traite ev puis, avant de redessiner, les répétitions déjà arrivées du même événement (touche
-   maintenue : une rafale = une image ; mouvements de souris : seul le dernier compte) ; au plus
+   maintenue : une rafale = une image ; mouvements de souris, survol ou glissé du même bouton avec
+   les mêmes modificateurs : seul le dernier compte, la fenêtre déplacée suit le pointeur au lieu
+   de prendre du retard) ; au plus
    MaxBatchMicros de traitement d'affilée, pour que l'écran suive quand même. Un autre événement lu
    d'avance attend l'image suivante (pendingEvent) : une suite de touches différentes garde une
    image par touche. Rien n'est lu d'avance après un événement qui fait quitter le bureau (les
@@ -1458,9 +1477,9 @@ Alt-R : tourner la découpe (pavage)   clic droit : menu contextuel'
     first < 0 ifTrue: [^self endOfInput: first].
     ev := first.
     start := Delay clock.
-    [(self isPlainMove: ev) and: [device inputReady]] whileTrue: [
+    [(self isMotion: ev) and: [device inputReady]] whileTrue: [
       next := device readEvent.
-      (next >= 0 and: [next ~= Key signal and: [self isPlainMove: next]]) ifFalse: [pendingEvent := next. ^self dispatchOne: ev].
+      (next >= 0 and: [next ~= Key signal and: [self motion: next continues: ev]]) ifFalse: [pendingEvent := next. ^self dispatchOne: ev].
       ev := next].
     [self dispatchOne: ev.
      (quit or: [(Delay clock - start) >= MaxBatchMicros or: [device inputReady not]]) ifTrue: [^self].
@@ -1598,6 +1617,15 @@ Alt-R : tourner la découpe (pavage)   clic droit : menu contextuel'
       held isEmpty ifFalse: [device wakeUp]]
   ]
   isPlainMove: ev [ ^(Key isMouse: ev) and: [(MouseEvent from: ev) isMove] ]
+  "mouvement de la souris : survol, ou glissé bouton enfoncé"
+  isMotion: ev [ ^(Key isMouse: ev) and: [(MouseEvent from: ev) isDrag] ]
+  "next prend la suite du mouvement ev : même bouton (ou aucun), mêmes modificateurs"
+  motion: next continues: ev [
+    | m n |
+    (self isMotion: next) ifFalse: [^false].
+    m := MouseEvent from: ev. n := MouseEvent from: next.
+    ^m button = n button and: [m mods = n mods]
+  ]
   run [
     | old ev fallback prio slice |
     old := Current.

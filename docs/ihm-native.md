@@ -59,6 +59,13 @@ L'échelle de l'écran (HiDPI) s'ajoute à `scale`. Un menu se **détache** par 
   (`c isDecorating ifTrue: [c decorate: #button rect: r data: {…}]`) ; au terminal l'écran ne les
   collecte pas (rien ne coûte), en natif `PixelLook` (`91-widgetlook.st`) les peint par-dessus les
   cellules. Ce qui recouvre une décoration la coupe ; une fenêtre (`blit`) emporte les siennes.
+- **Déplacer une fenêtre ne la repeint pas** : `Desktop>>moved:from:` décale l'image déjà peinte
+  (`CellPainter>>scroll:dx:dy:on:` : `Form>>scroll:dx:dy:` sur l'englobant des deux positions, le
+  même `#scroll` dans l'image de l'écran, sans renvoyer de pixels) et le rendu précédent des cellules
+  (`Screen>>scrollRendered:dx:dy:`) avec les décorations entièrement déplacées ; la comparaison des
+  cellules repeint le reste (bande découverte, fenêtres qui recouvrent, décorations coupées). Un
+  grand saut (englobant de plus de deux fois la fenêtre) est repeint. Les glissés en retard sont
+  fusionnés (`Desktop>>dispatchPending:`) : la fenêtre suit le pointeur.
 - **Pas de transparence** : glyphes, icônes et décorations sont composés une fois sur un fond
   connu, gardés en cache (`Color caches`), puis copiés par lignes. Tout le rendu est en Smalltalk,
   sans primitive propre (seulement les copies d'octets générales).
@@ -106,9 +113,10 @@ Une application prend son icône du Dock par `Desktop class >> iconForAppNamed:`
 
 Bancs déterministes (`./bench/check.sh`) : `pixels` (remplissage, trame, copie, défilement),
 `raster` (rastérisation), `fonts` (texte), `icons`, `cells` (écran de cellules peint),
-`decorations` (bureau complet avec ses décorations). Temps réel : `bench/realtime/pixels.st`.
+`decorations` (bureau complet avec ses décorations), `windowmove` (fenêtre déplacée pas à pas). Temps réel : `bench/realtime/pixels.st`.
 Ordres de grandeur (natif, 100 × 32 cellules) : repeint complet ≈ 60 ms après la première image,
-un caractère 5 à 14 ms. Dans la page, il n'y a pas de JIT des méthodes ; la première image prend ≈ 1 s, parce que l'image de la page
+un caractère 5 à 14 ms ; un pas de fenêtre (70 × 30 cellules, écran de 182 × 47) ≈ 36 ms au lieu de
+≈ 68 ms en la repeignant. Dans la page, il n'y a pas de JIT des méthodes ; la première image prend ≈ 1 s, parce que l'image de la page
 emporte les caches du rendu (`Platform>>warmUpImage`). Sans eux, elle prenait ≈ 10 s.
 
 ## Tests

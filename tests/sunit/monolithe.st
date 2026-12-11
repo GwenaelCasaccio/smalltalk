@@ -69,6 +69,55 @@ TestCase subclass: NativeDesktopTest [
     self click: w bounds x + w bounds width - 5 y: w bounds y.
     (self expect: desktop isZoomed) to beTrue
   ]
+  mouse: action x: x y: y [ desktop handleMouse: (MouseEvent from: (MouseEvent encode: 0 action: action x: x y: y mods: 0)) ]
+  "image complète repeinte (toutes les cellules, puis les décorations dessus) : son empreinte"
+  fullRepaintChecksum [
+    desktop screen invalidate. desktop invalidate. desktop refresh.
+    ^DisplaySimulator checksumOf: device painter form
+  ]
+  texte: n [ | s | s := WriteStream on: String new. 1 to: n do: [:i | s nextPutAll: 'ligne ' , i printString , ' du texte'; nl]. ^s contents ]
+  "déplacement d'une fenêtre : l'image déjà peinte est décalée (bitblt, ici et dans l'assistant) ;
+   le résultat est celui d'un repeint complet, fenêtre au-dessus d'une autre, sous une autre, avec
+   le curseur du texte, en pas de toutes les directions ; un pas d'une cellule ne repeint qu'une
+   bande"
+  testWindowMoveByBitBltEqualsFullRepaint [
+    | dessous dessus moves x y |
+    desktop mode: #floating.
+    dessous := desktop open: (TextView new text: (self texte: 30); yourself) title: 'Dessous'.
+    dessous floatBounds: (Rect x: 4 y: 3 width: 30 height: 12).
+    dessus := desktop open: (TextView new text: (self texte: 30); yourself) title: 'Dessus'.
+    dessus floatBounds: (Rect x: 20 y: 6 width: 28 height: 10).
+    desktop relayout. desktop refresh.
+    moves := #(#(1 0) #(1 1) #(0 1) #(-2 0) #(3 -1) #(-1 -1) #(0 -2) #(5 0)).
+    x := dessus bounds x + 3. y := dessus bounds y.
+    self mouse: 0 x: x y: y. desktop refresh.
+    moves do: [:d |
+      x := x + d first. y := y + d last.
+      self mouse: 2 x: x y: y.
+      desktop refresh.
+      (d first abs + d last abs) = 1 ifTrue: [(self expect: desktop screen lastCells < (dessus bounds area // 4)) to beTrue].
+      (self expect: device session remoteChecksum) to equal: (DisplaySimulator checksumOf: device painter form)].
+    self mouse: 1 x: x y: y. desktop refresh.
+    "la fenêtre de dessous, glissée sous l'autre (elle passe devant en étant activée)"
+    x := dessous bounds x + 3. y := dessous bounds y.
+    self mouse: 0 x: x y: y. desktop refresh.
+    #(#(2 0) #(0 1) #(1 1)) do: [:d | x := x + d first. y := y + d last. self mouse: 2 x: x y: y. desktop refresh].
+    self mouse: 1 x: x y: y. desktop refresh.
+    (self expect: device session remoteChecksum) to equal: (DisplaySimulator checksumOf: device painter form).
+    (self expect: (DisplaySimulator checksumOf: device painter form)) to equal: self fullRepaintChecksum.
+    (self expect: device session remoteChecksum) to equal: (DisplaySimulator checksumOf: device painter form)
+  ]
+  "au terminal (pas d'image), le déplacement ne décale rien"
+  testWindowMoveOnTheTerminalRepaints [
+    | d w |
+    d := Desktop on: (Screen width: 70 height: 24).
+    d mode: #floating.
+    w := d open: (TextView new text: 'bonjour'; yourself) title: 'Essai'.
+    d draw. d screen render.
+    d moved: w from: (w bounds translateX: -1 y: 0).
+    d screen render.
+    (self expect: d screen lastCells) to equal: 0
+  ]
   "les icônes sont sur la grille ; une icône glissée se pose sur la case libre la plus proche"
   testIconsOnTheGrid [
     | i slots |
