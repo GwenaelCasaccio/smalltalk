@@ -108,6 +108,14 @@ Object subclass: NativeCellDevice [
   wakeUp [ queue nextPut: Key signal ]
   isNative [ ^true ]
   enter [ ]
+  "décale les cellules aRect de aScreen de dx dy dans l'image déjà peinte, puis dans celle de
+   l'assistant (#scroll : sans renvoyer les pixels) ; le rendu suivant ne repeint que ce qui diffère"
+  scroll: aRect dx: dx dy: dy on: aScreen [
+    | px |
+    px := painter scroll: aRect dx: dx dy: dy on: aScreen.
+    px isNil ifTrue: [^self].
+    session scroll: px dx: dx * painter cellWidth dy: dy * painter cellHeight
+  ]
   present: aScreen [
     | rects |
     rects := painter paint: aScreen.

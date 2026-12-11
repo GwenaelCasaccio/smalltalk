@@ -318,6 +318,34 @@ Object subclass: CellPainter [
   "rectangle en pixels des cellules (x, y) sur n colonnes"
   rectX: x y: y columns: n [ ^Rect x: x * cellW y: y * cellH width: n * cellW height: cellH ]
   pixelsOf: r [ ^Rect x: r x * cellW y: r y * cellH width: r width * cellW height: r height * cellH ]
+  "les cellules aRect décalées de dx dy dans l'image déjà peinte (Form>>scroll:dx:dy: : sans sortir
+   de aRect), avec le rendu précédent de aScreen, pour que la comparaison suivante ne repeigne que ce
+   qui diffère. Une décoration entièrement dans la partie déplacée l'est avec elle ; une décoration
+   qui la coupe (pixels en partie déplacés) fait repeindre ses cellules, aux deux places. Rend le
+   rectangle décalé en pixels, ou nil si rien n'a été fait (rien de peint, autre taille)"
+  scroll: aRect dx: dx dy: dy on: aScreen [
+    | r src kept |
+    (form isNil or: [aScreen width ~= columns or: [aScreen height ~= rows]]) ifTrue: [^nil].
+    r := aRect intersect: aScreen bounds.
+    src := (r translateX: 0 - dx y: 0 - dy) intersect: r.
+    src isEmpty ifTrue: [^nil].
+    form scroll: (self pixelsOf: r) dx: dx * cellW dy: dy * cellH.
+    aScreen scrollRendered: r dx: dx dy: dy.
+    kept := lastDecorations collect: [:d | | k |
+      k := d at: 3.
+      (k isEmpty not and: [(k intersect: src) = k])
+        ifTrue: [{d at: 1. (d at: 2) translateX: dx y: dy. k translateX: dx y: dy. d at: 4}]
+        ifFalse: [
+          (k intersects: r) ifTrue: [
+            aScreen invalidateRect: (k intersect: r).
+            aScreen invalidateRect: ((k translateX: dx y: dy) intersect: r)].
+          d]].
+    lastDecorations := kept asArray.
+    "le curseur dessiné dans la partie déplacée : effacé au prochain rendu"
+    (cursor notNil and: [src containsX: cursor first y: cursor last]) ifTrue: [
+      aScreen invalidateX: cursor first + dx y: cursor last + dy].
+    ^self pixelsOf: r
+  ]
   look [ ^look ]
 
   "peint ce qui a changé dans aScreen depuis le rendu précédent (tout, la première fois ou après un

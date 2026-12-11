@@ -26,3 +26,4 @@ fonts 60089474
 icons 38678063
 stcompile 9976225
 strings 7642
+windowmove 72736359
