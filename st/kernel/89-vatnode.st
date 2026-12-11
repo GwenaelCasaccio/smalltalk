@@ -448,7 +448,8 @@ Object subclass: RemoteVm [
 ]
 
 "--- Étape 4 : moniteurs et liens, pour une VM locale (VmWorld) ou lancée chez un pair (FarRef
- vers un RemoteVm), comme monitor et link d'Erlang.
+ vers un RemoteVm), comme monitor et link d'Erlang ; aussi tout objet local qui répond à whenDead:
+ et kill (un Supervisor : arbres de supervision).
 
    m := VmMonitor on: vm do: [:raison | …].      une fois, dans un tour du vat ; m cancel
    l := VmLink link: a with: b.                  la mort de l'un tue l'autre ; l unlink
@@ -476,7 +477,10 @@ Object subclass: VmMonitor [
       ifTrue: [
         aVm whenBroken: [:ref | self fire: #nodedown].
         aVm monitor: (VmDownCallback on: self)]
-      ifFalse: [VmMonitor whenDead: aVm do: [:r | self fire: r]]
+      ifFalse: [
+        (aVm respondsTo: #whenDead:)
+          ifTrue: [aVm whenDead: [:r | self fire: r]]
+          ifFalse: [VmMonitor whenDead: aVm do: [:r | self fire: r]]]
   ]
   target [ ^target ]
   hasFired [ ^fired ]
@@ -514,7 +518,129 @@ Object subclass: VmLink [
   unlink [ ma cancel. mb cancel ]
 ]
 
+"--- Étape 5 : superviseurs (OTP). Chaque enfant est lancé par un bloc qui rend une VM (VmWorld,
+ FarRef vers un RemoteVm, Supervisor) ou une promesse d'une VM (p root spawn) ; sa mort est vue par
+ un VmMonitor.
+
+   sup := Supervisor strategy: #oneForOne maxRestarts: 3 inMs: 5000.
+   sup child: #a start: [p root spawn].                          #permanent : toujours relancé
+   sup child: #b start: [VmWorld fromTemplate] restart: #transient.   sauf fin #normal
+   sup child: #c start: [...] restart: #temporary.               jamais relancé
+   sup start.   sup childAt: #a   sup restartCount   sup whenDead: [:raison | …]   sup stop
+
+ Stratégies : #oneForOne (seul l'enfant mort est relancé), #oneForAll (tous, dans l'ordre),
+ #restForOne (lui et ceux d'après). Plus de maxRestarts relances en inMs millisecondes : le
+ superviseur arrête ses enfants (ordre inverse) et meurt (#shutdown), ce que voit son propre
+ superviseur. stop : enfants arrêtés, fin #normal. Tout se passe dans des tours du vat."
+Object subclass: SupervisorChild [
+  | id startBlock restart vm monitor generation lastReason |
+  SupervisorChild class >> id: anId start: aBlock restart: aSymbol [ ^self basicNew setId: anId start: aBlock restart: aSymbol ]
+  setId: anId start: aBlock restart: aSymbol [ id := anId. startBlock := aBlock. restart := aSymbol. generation := 0 ]
+  id [ ^id ]
+  startBlock [ ^startBlock ]
+  restart [ ^restart ]
+  vm [ ^vm ]
+  vm: x [ vm := x ]
+  monitor [ ^monitor ]
+  monitor: m [ monitor := m ]
+  generation [ ^generation ]
+  bump [ generation := generation + 1. ^generation ]
+  lastReason [ ^lastReason ]
+  lastReason: r [ lastReason := r ]
+]
+
+Object subclass: Supervisor [
+  | strategy maxRestarts periodMs specs restarts restartCount state deathReason deadBlocks |
+  Supervisor class >> strategy: aSymbol maxRestarts: n inMs: ms [ ^self basicNew setStrategy: aSymbol maxRestarts: n inMs: ms ]
+  setStrategy: aSymbol maxRestarts: n inMs: ms [
+    (#(#oneForOne #oneForAll #restForOne) includes: aSymbol) ifFalse: [^NodeError signal: 'stratégie inconnue : ' , aSymbol printString].
+    strategy := aSymbol. maxRestarts := n. periodMs := ms.
+    specs := OrderedCollection new. restarts := OrderedCollection new. restartCount := 0.
+    state := #new. deadBlocks := OrderedCollection new
+  ]
+  child: anId start: aBlock [ ^self child: anId start: aBlock restart: #permanent ]
+  child: anId start: aBlock restart: aSymbol [
+    (#(#permanent #transient #temporary) includes: aSymbol) ifFalse: [^NodeError signal: 'relance inconnue : ' , aSymbol printString].
+    specs add: (SupervisorChild id: anId start: aBlock restart: aSymbol)
+  ]
+  start [
+    state == #new ifFalse: [^NodeError signal: 'superviseur déjà lancé'].
+    state := #running.
+    specs do: [:c | self startChild: c]
+  ]
+  isAlive [ ^state == #running ]
+  state [ ^state ]
+  deathReason [ ^deathReason ]
+  restartCount [ ^restartCount ]
+  children [ ^(specs collect: [:c | c id]) asArray ]
+  childAt: anId [ ^(specs detect: [:c | c id = anId] ifNone: [^nil]) vm ]
+  "--- enfants"
+  startChild: c [
+    | g v |
+    g := c bump.
+    c vm: nil. c monitor: nil.
+    v := [c startBlock value] on: Error do: [:e | ^Vat local enqueue: [self child: c died: e messageText generation: g]].
+    (Promise isPromise: v)
+      ifTrue: [v then: [:x | self child: c started: x generation: g. nil]
+        catch: [:e | self child: c died: ((e isKindOf: Exception) ifTrue: [e messageText] ifFalse: [e]) generation: g. nil]]
+      ifFalse: [self child: c started: v generation: g]
+  ]
+  child: c started: aVm generation: g [
+    (state ~~ #running or: [g ~= c generation]) ifTrue: [^[VmMonitor kill: aVm] on: Error do: [:e | nil]].
+    c vm: aVm.
+    c monitor: (VmMonitor on: aVm do: [:r | self child: c died: r generation: g])
+  ]
+  stopChild: c [
+    | v |
+    c bump.
+    c monitor isNil ifFalse: [c monitor cancel].
+    v := c vm.
+    c vm: nil. c monitor: nil.
+    v isNil ifFalse: [[VmMonitor kill: v] on: Error do: [:e | nil]]
+  ]
+  child: c died: aReason generation: g [
+    | affected |
+    (state ~~ #running or: [g ~= c generation]) ifTrue: [^self].
+    c vm: nil. c monitor: nil. c lastReason: aReason.
+    (c restart == #temporary or: [c restart == #transient and: [aReason == #normal]]) ifTrue: [^self].
+    self noteRestart ifFalse: [^self die: #shutdown].
+    strategy == #oneForOne ifTrue: [^self startChild: c].
+    affected := strategy == #oneForAll
+      ifTrue: [specs asArray]
+      ifFalse: [(specs copyFrom: (specs indexOf: c) to: specs size) asArray].
+    affected reverse do: [:x | x == c ifFalse: [self stopChild: x]].
+    affected do: [:x | self startChild: x]
+  ]
+  "intensité : faux si la relance dépasse maxRestarts dans la fenêtre"
+  noteRestart [
+    | now |
+    now := Delay millisecondClock.
+    restarts := restarts select: [:t | now - t < periodMs].
+    restarts add: now.
+    restartCount := restartCount + 1.
+    ^restarts size <= maxRestarts
+  ]
+  "--- fin"
+  die: aReason [
+    | bs |
+    state == #running ifFalse: [^self].
+    state := #stopped.
+    deathReason := aReason.
+    specs reverse do: [:c | self stopChild: c].
+    bs := deadBlocks. deadBlocks := OrderedCollection new.
+    bs do: [:b | Vat local enqueue: [b value: aReason]]
+  ]
+  stop [ self die: #normal ]
+  kill [ self die: 'détruit' ]
+  "aBlock value: raison à la mort du superviseur (dans un tour ; tout de suite s'il est mort)"
+  whenDead: aBlock [
+    state == #stopped ifTrue: [^Vat local enqueue: [aBlock value: deathReason]].
+    deadBlocks add: aBlock
+  ]
+  printOn: aStream [ aStream nextPutAll: 'a Supervisor('; print: strategy; nextPutAll: ' '; print: state; nextPut: $) ]
+]
+
 "unité du noyau : noms libres déclarés (82-units.st, vérifié par tests/sunit/kernelunits.st)"
-"requires: Array BlockClosure Crypto Delay Error FarRef Framing NetError Object OrderedCollection Promise
-  PromiseResolver RpcStreamTransport Semaphore ServerSocket Socket Vat VatConnection VatError VmWorld Wire
+"requires: Array BlockClosure Crypto Delay Error Exception FarRef Framing NetError Object OrderedCollection
+  Promise PromiseResolver RpcStreamTransport Semaphore ServerSocket Socket Vat VatConnection VatError VmWorld Wire
   WorldError"
