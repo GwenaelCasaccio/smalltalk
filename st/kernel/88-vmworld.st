@@ -150,6 +150,11 @@ Object subclass: VmWorld [
   VmWorld class >> primLink: a with: b [ <primitive: #vmWorldLinkWith> ^nil ]
   "op des VM enfants à argument texte (86 VM_PRIORITY, 87 VM_MAXVMS) : son statut"
   VmWorld class >> primVmOp: op args: aString [ <primitive: #vmWorldVmOpArgs> ^-22 ]
+  "empreinte de la mémoire de cette VM (62 bits ; op MEM_DIGEST) : deux répliques qui ont reçu les
+   mêmes entrées ont la même (plan Croquet, docs/journal/croquet.md)"
+  VmWorld class >> memoryDigest [ ^self primVmOp: 91 args: '' ]
+  "empreinte de la mémoire de l'enfant, calculée par lui"
+  digest [ ^self evaluate: 'VmWorld memoryDigest' ]
   "priorité d'un enfant (VM_PRIORITY) : p nil = lecture, sinon l'ancienne et p posée ; statut
    négatif (-22 hors de 1-9, -3 inconnu, -1 pour soi-même)"
   VmWorld class >> primPriority: n set: p [

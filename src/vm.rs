@@ -2095,6 +2095,10 @@ impl Vm {
                 2 => self.timed(),
                 _ => self.instructions(),
             } as i64),
+            fs::MEM_DIGEST => {
+                let args = String::from_utf8_lossy(&self.mem.read_bytes(p1, l1)?).into_owned();
+                Ok(self.memory_digest(&args))
+            }
             fs::RESOURCE => {
                 let name = self.mem.read_bytes(p1, l1)?;
                 let name = String::from_utf8_lossy(&name);

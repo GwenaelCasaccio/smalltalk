@@ -1987,3 +1987,31 @@ fn clock_hide_also_hides_billed_work() {
     v.run().unwrap();
     assert_eq!(v.billed(), 0);
 }
+
+#[test]
+fn mem_digest_covers_the_live_zones_only() {
+    // 40 cellules de pile ; zones : [0, 128) sans [64, 96), puis la pile depuis 256
+    let mut v = vm([vec![Push(0); 40], vec![Halt]].concat());
+    v.run().unwrap();
+    let d = v.memory_digest("128 256 64 96");
+    assert!(d > 0);
+    assert_eq!(v.memory_digest("128 256 64 96"), d);
+    v.mem.write(9, 5).unwrap(); // zone sautée
+    v.mem.write(20, 5).unwrap(); // entre la fin et la pile
+    assert_eq!(v.memory_digest("128 256 64 96"), d);
+    v.mem.write(35, 5).unwrap(); // pile
+    let d2 = v.memory_digest("128 256 64 96");
+    assert_ne!(d2, d);
+    v.mem.write(3, 5).unwrap(); // [0, fin)
+    assert_ne!(v.memory_digest("128 256 64 96"), d2);
+    assert_ne!(v.memory_digest("128 256"), v.memory_digest("128 256 64 96"));
+    for bad in ["", "128", "128 100", "128 256 100 200", "128 999999", "99999999 99999999"] {
+        assert_eq!(v.memory_digest(bad), -fs::EINVAL, "{bad}");
+    }
+    // par l'op : statut positif (la pile s'arrête sous les arguments de l'op)
+    let mut v = vm([vec![Push(0); 40], sys(fs::MEM_DIGEST, 400, 6, 0, 0), vec![Halt]].concat());
+    v.mem.write_bytes(400, b"64 128").unwrap();
+    v.run().unwrap();
+    let r = *v.stack().last().unwrap() as i64;
+    assert!(r > 0);
+}

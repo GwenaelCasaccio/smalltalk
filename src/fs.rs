@@ -297,6 +297,12 @@ pub const CLOCK_HIDE: u64 = 89;
 /// (`fonts/x.ttf`) → taille, octets par `FETCH` ; `-ENOENT` si inconnue ; `p1` vide → les noms, chacun
 /// suivi de `\n`. Traitée par la VM (même réponse en natif, dans la page web et dans les harnais).
 pub const RESOURCE: u64 = 90;
+/// Empreinte de la mémoire de cette VM (plan Croquet, étape 0 : deux répliques qui ont reçu les
+/// mêmes entrées doivent avoir la même) : `p1` = zones vivantes comme `VM_SPAWN`
+/// (`fin début-de-pile [début fin]…` : `[0, fin)` sans les zones sautées, puis la pile jusqu'à
+/// `8 sp`) → 62 bits (statut positif), `-EINVAL` si les zones sont fausses. Empreinte rapide, pas
+/// cryptographique ; travail facturé (64 octets pour une instruction). Traitée par la VM.
+pub const MEM_DIGEST: u64 = 91;
 /// Champs de `STAT_ALL` pour `path`, ajoutés à `out` ; statut négatif si `path` n'existe pas.
 fn stat_fields<F: Fs + ?Sized>(fs: &mut F, path: &str, out: &mut Vec<u8>) -> i64 {
     let p = path.as_bytes();

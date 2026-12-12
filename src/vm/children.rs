@@ -508,17 +508,10 @@ impl Vm {
             Ok(p) => p.unwrap_or(DEFAULT_PRIORITY),
             Err(e) => return e,
         };
-        let nums: Vec<u64> = args.split_whitespace().filter_map(|w| w.parse().ok()).collect();
-        let (Some(&end), Some(&stack_start)) = (nums.first(), nums.get(1)) else {
+        let Some(zones) = self.parse_zones(args) else {
             return -fs::EINVAL;
         };
-        let skips: Vec<(u64, u64)> = nums[2..].chunks(2).filter(|c| c.len() == 2).map(|c| (c[0], c[1])).collect();
-        let top = self.sp * 8;
-        let size = self.mem.len() as u64 * 8;
-        if end > size || stack_start > top || end > stack_start || skips.iter().any(|&(a, b)| a > b || b > end) {
-            return -fs::EINVAL;
-        }
-        let Some(child) = self.copy_for_child(end, stack_start, &skips) else {
+        let Some(child) = clone_vm(self, &zones, true) else {
             return -fs::EINVAL;
         };
         self.adopt(child, &words, kind, budget, priority)
@@ -711,24 +704,41 @@ impl Vm {
         id as i64
     }
 
-    /// Copie de cette VM (mémoire `[0, end)` sans `skips`, pile depuis `stack_start`) qui revient
-    /// du `Sys` en cours avec 0.
-    fn copy_for_child(&self, end: u64, stack_start: u64, skips: &[(u64, u64)]) -> Option<Box<Vm>> {
-        let mut zones = Vec::new();
-        let mut a = 0;
-        let mut sorted = skips.to_vec();
-        sorted.sort_unstable();
-        for (s, e) in sorted {
-            if s > a {
-                zones.push((a, s));
+    /// Zones vivantes décrites par `fin début-de-pile [début fin]…` (comme `VM_SPAWN`), validées.
+    pub(crate) fn parse_zones(&self, args: &str) -> Option<Vec<(u64, u64)>> {
+        let nums: Vec<u64> = args.split_whitespace().filter_map(|w| w.parse().ok()).collect();
+        let (Some(&end), Some(&stack_start)) = (nums.first(), nums.get(1)) else {
+            return None;
+        };
+        let skips: Vec<(u64, u64)> = nums[2..].chunks(2).filter(|c| c.len() == 2).map(|c| (c[0], c[1])).collect();
+        let top = self.sp * 8;
+        let size = self.mem.len() as u64 * 8;
+        if end > size || stack_start > top || end > stack_start || skips.iter().any(|&(a, b)| a > b || b > end) {
+            return None;
+        }
+        Some(live_zones(end, stack_start, skips.as_slice(), top))
+    }
+
+    /// `MEM_DIGEST` : empreinte des zones vivantes de cette mémoire (62 bits), travail facturé.
+    pub(crate) fn memory_digest(&mut self, args: &str) -> i64 {
+        let Some(zones) = self.parse_zones(args) else {
+            return -fs::EINVAL;
+        };
+        let mut h = Digest::new();
+        let mut total = 0;
+        for &(a, b) in &zones {
+            let (a, b) = (a & !7, b & !7);
+            if b <= a {
+                continue;
             }
-            a = a.max(e);
+            match self.mem.bytes(a, b - a) {
+                Ok(bytes) => h.words(bytes),
+                Err(_) => return -fs::EINVAL,
+            }
+            total += b - a;
         }
-        if end > a {
-            zones.push((a, end));
-        }
-        zones.push((stack_start, self.sp * 8));
-        clone_vm(self, &zones, true)
+        self.bill(total, 64);
+        h.finish()
     }
 
     fn child_id(&mut self, p1: u64, l1: u64) -> Result<u64, VmError> {
@@ -1225,4 +1235,62 @@ impl Vm {
 fn assert_send() {
     fn f<T: Send>() {}
     f::<Vm>();
+}
+
+/// Zones `[0, fin)` sans les `skips`, puis la pile `[début-de-pile, top)`.
+fn live_zones(end: u64, stack_start: u64, skips: &[(u64, u64)], top: u64) -> Vec<(u64, u64)> {
+    let mut zones = Vec::new();
+    let mut a = 0;
+    let mut sorted = skips.to_vec();
+    sorted.sort_unstable();
+    for (s, e) in sorted {
+        if s > a {
+            zones.push((a, s));
+        }
+        a = a.max(e);
+    }
+    if end > a {
+        zones.push((a, end));
+    }
+    zones.push((stack_start, top));
+    zones
+}
+
+/// Empreinte rapide de mots de 64 bits (deux voies multiplier-tourner, mélange final) : détecte
+/// qu'une mémoire diffère d'une autre ; pas une empreinte cryptographique.
+pub(crate) struct Digest {
+    a: u64,
+    b: u64,
+    n: u64,
+}
+
+impl Digest {
+    const K1: u64 = 0x9E37_79B9_7F4A_7C15;
+    const K2: u64 = 0xC2B2_AE3D_27D4_EB4F;
+
+    pub(crate) fn new() -> Self {
+        Digest {
+            a: 0x243F_6A88_85A3_08D3,
+            b: 0x1319_8A2E_0370_7344,
+            n: 0,
+        }
+    }
+
+    pub(crate) fn words(&mut self, bytes: &[u8]) {
+        for w in bytes.as_chunks::<8>().0 {
+            let v = u64::from_le_bytes(*w);
+            self.a = (self.a ^ v).wrapping_mul(Self::K1).rotate_left(31);
+            self.b = (self.b.wrapping_add(v)).wrapping_mul(Self::K2).rotate_left(27);
+        }
+        self.n = self.n.wrapping_add(bytes.len() as u64);
+    }
+
+    /// 62 bits (un SmallInteger positif).
+    pub(crate) fn finish(&self) -> i64 {
+        let mut x = self.a ^ self.b.rotate_left(17) ^ self.n.wrapping_mul(Self::K1);
+        x ^= x >> 33;
+        x = x.wrapping_mul(0xFF51_AFD7_ED55_8CCD);
+        x ^= x >> 33;
+        (x >> 2) as i64
+    }
 }
