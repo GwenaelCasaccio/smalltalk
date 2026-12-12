@@ -86,3 +86,8 @@ Assembleur/désassembleur texte, `swap`/`over` (refusés pour l'instant), I/O r�
   - les changements de forme.
 
   Défauts antérieurs trouvés en chemin : un tour de vat arrêté par son budget d'allocation laisse ses allocations vivantes (tenues par une pile de contextes) ; `81-wire-prims` déborde du tas sous `STL_COMPILER=smalltalk` (déjà sur `master`).
+- **`Alloc` d'une grande plage sans lire ses pages** (2026-12-12). `Alloc(n)` met la plage à zéro (`Memory::zero_cells`) en ne réécrivant que les pages qui ne le sont pas, mais il les lisait toutes. Au démarrage, la réservation du tas en lit des centaines de Mo de pages neuves : 57 % du temps du fil principal de `st` (profil `perf`).
+  - Une plage d'au moins 1 Mo de pages entières est maintenant remplacée par un `mmap` anonyme `MAP_FIXED`, au même endroit et avec les mêmes droits : les pages repartent à zéro, allouées paresseusement, sans être lues. Les bords sont parcourus comme avant. Sans la feature `native`, ou si `mmap` refuse, tout est parcouru.
+  - L'adresse de base ne change pas, donc le code du JIT garde un pointeur valable. La taille de page vient de `sysconf` (16 Ko sous macOS arm64).
+  - Mesures (CLI, image déjà écrite) : démarrage de `st` sur un script vide de 0,94 s à 0,30 s ; `--no-image` (noyau rechargé) de 10,3 s à 3,9 s.
+  - Test : `zero_cells_large_range_remaps_pages` (`src/memory.rs`).
