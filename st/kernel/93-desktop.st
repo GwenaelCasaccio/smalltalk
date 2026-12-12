@@ -523,7 +523,7 @@ Object subclass: DesktopStats [
 ]
 
 View subclass: Desktop [
-  | screen windows opened tiles mode zoomed overlay quit drag message transcript damage seen deferred uiProcess tipView hoverPending hoverArmed hoverSem hoverProc keys applications foreground stats pendingEvent held lastTarget inputEnded watchdog pasting watchdogSem watchdogSleeping device |
+  | screen windows opened tiles mode zoomed overlay quit drag message transcript damage seen deferred uiProcess tipView hoverPending hoverArmed hoverSem hoverProc keys applications foreground stats pendingEvent held lastTarget inputEnded watchdog pasting watchdogSem watchdogSleeping device lifted |
   Current := nil.
   LastStats := nil.
   "durée maximale (µs) d'une suite d'événements traités sans redessiner"
@@ -1152,7 +1152,7 @@ Alt-R : tourner la découpe (pavage)   clic droit : menu contextuel'
     | a |
     a := self area.
     (zoomed and: [self active notNil]) ifTrue: [^self composite: self active in: a].
-    windows do: [:w | self composite: w in: a]
+    windows do: [:w | w == lifted ifFalse: [self composite: w in: a]]
   ]
   "une application qui ne répond pas : son titre le dit (dessiné par le compositeur sur son dernier
    tampon)"
@@ -1279,7 +1279,8 @@ Alt-R : tourner la découpe (pavage)   clic droit : menu contextuel'
     | w lx ly b |
     (m isMove and: [drag isNil]) ifTrue: [^self hoverMouse: m].
     self hideHoverTip.
-    drag notNil ifTrue: [damage := #all. ^self dragMouse: m].
+    "une fenêtre soulevée suit le pointeur dans l'assistant : rien à redessiner avant le lâcher"
+    drag notNil ifTrue: [(drag at: 1) == #lift ifFalse: [damage := #all]. ^self dragMouse: m].
     overlay notNil ifTrue: [
       damage := #all.
       (m isPress and: [(overlay bounds containsX: m x y: m y) not]) ifTrue: [overlay := nil. ^true].
@@ -1313,6 +1314,7 @@ Alt-R : tourner la découpe (pavage)   clic droit : menu contextuel'
       (m isLeft and: [w isCloseX: lx y: ly]) ifTrue: [self close: w. ^true].
       (m isLeft and: [w isZoomX: lx y: ly]) ifTrue: [self toggleZoom. ^true].
       (m isLeft and: [w isTitleX: lx y: ly]) ifTrue: [
+        (self canLift: w) ifTrue: [self lift: w. ^true].
         drag := Array with: #move with: w with: lx with: ly. ^true].
       (m isLeft and: [mode == #floating and: [zoomed not and: [w isCornerX: lx y: ly]]]) ifTrue: [
         drag := Array with: #resize with: w with: 0 with: 0. ^true].
@@ -1405,10 +1407,35 @@ Alt-R : tourner la découpe (pavage)   clic droit : menu contextuel'
         r isNil ifFalse: [^r]]].
     ^nil
   ]
+  "glissé au pixel près (écran natif, mode flottant, assistant de version 2) : l'assistant garde les
+   pixels de la fenêtre et les déplace lui-même avec le pointeur ; le bureau se peint sans elle
+   jusqu'au lâcher, où elle est posée à la case la plus proche de l'endroit montré"
+  canLift: w [
+    ^mode == #floating and: [zoomed not and: [device notNil and: [device isNative and: [device canLift]]]]
+  ]
+  liftedWindow [ ^lifted ]
+  lift: w [
+    drag := Array with: #lift with: w with: w floatBounds with: 0.
+    device lift: w bounds.
+    lifted := w.
+    damage := #all
+  ]
+  dropLifted [
+    | w r d |
+    w := lifted. r := drag at: 3.
+    lifted := nil. drag := nil.
+    device drop.
+    (windows includes: w) ifTrue: [
+      d := device liftDelta.
+      w floatBounds: (self clampFloat: (r moveToX: r x + d first y: r y + d last))].
+    self relayout.
+    damage := #all
+  ]
   dragMouse: m [
     | kind w r t |
     kind := drag at: 1. w := drag at: 2.
     kind == #icon ifTrue: [^self dragIcon: m].
+    kind == #lift ifTrue: [m isRelease ifTrue: [self dropLifted]. ^true].
     m isRelease ifTrue: [
       (kind == #move and: [mode == #tiling]) ifTrue: [
         t := self windowAtX: m x y: m y.

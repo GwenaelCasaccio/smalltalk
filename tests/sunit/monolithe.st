@@ -69,6 +69,69 @@ TestCase subclass: NativeDesktopTest [
     self click: w bounds x + w bounds width - 5 y: w bounds y.
     (self expect: desktop isZoomed) to beTrue
   ]
+  useAssistantVersion: v [
+    device close.
+    device := NativeCellDevice on: (DisplaySession simulated: v) settings: UiSettings new.
+    device openTitle: 'essai' columns: 70 rows: 24.
+    desktop := Desktop on: (Screen width: 70 height: 24).
+    desktop device: device
+  ]
+  "un événement de souris en pixels, passé par le périphérique (qui note appui et relâchement en
+   pixels) puis donné au bureau en cellules"
+  pixelMouse: action x: px y: py [
+    | ev |
+    device handle: (MouseEvent encode: 0 action: action x: px y: py mods: 0).
+    [device inputReady] whileTrue: [ev := device readEvent. (Key isMouse: ev) ifTrue: [desktop handleMouse: (MouseEvent from: ev)]]
+  ]
+  "glissé au pixel près (assistant de version 2) : la fenêtre saisie par son titre est soulevée, le
+   bureau se peint sans elle et ne repeint rien pendant le glissé ; au lâcher, elle est posée à la
+   case la plus proche du déplacement en pixels, et l'image est celle d'un repeint complet"
+  testWindowLiftFollowsThePointerAndDrops [
+    | w r cw ch px py before during |
+    desktop mode: #floating.
+    w := desktop open: (TextView new text: (self texte: 30); yourself) title: 'Soulevée'.
+    w floatBounds: (Rect x: 10 y: 5 width: 30 height: 10).
+    desktop relayout. desktop refresh.
+    (self expect: device canLift) to beTrue.
+    before := DisplaySimulator checksumOf: device painter form.
+    cw := device painter cellWidth. ch := device painter cellHeight.
+    px := (w bounds x + 4) * cw + 2. py := w bounds y * ch + 3.
+    self pixelMouse: 0 x: px y: py.
+    (self expect: desktop liftedWindow) to beIdenticalTo: w.
+    desktop refresh.
+    during := DisplaySimulator checksumOf: device painter form.
+    (self expect: during = before) to beFalse.
+    (self expect: device session remoteChecksum) to equal: during.
+    "le glissé : ni composition ni peinture (le bureau sans la fenêtre ne change pas)"
+    {{5. 3}. {17. 9}. {31. 25}. {2 * cw + 2. 3 * ch + 4}} do: [:d |
+      self pixelMouse: 2 x: px + d first y: py + d last.
+      desktop refresh.
+      (self expect: (DisplaySimulator checksumOf: device painter form)) to equal: during].
+    self pixelMouse: 1 x: px + (2 * cw) + 2 y: py + (3 * ch) + 4.
+    (self expect: desktop liftedWindow) to beNil.
+    desktop refresh.
+    r := w floatBounds.
+    (self expect: {r x. r y}) to equal: #(12 8).
+    (self expect: device session remoteChecksum) to equal: (DisplaySimulator checksumOf: device painter form).
+    (self expect: (DisplaySimulator checksumOf: device painter form)) to equal: self fullRepaintChecksum
+  ]
+  "un déplacement de moins d'une demi-cellule ne bouge pas la fenêtre ; au terminal, rien n'est soulevé"
+  testWindowLiftRoundsToTheNearestCell [
+    | w d |
+    desktop mode: #floating.
+    w := desktop open: (TextView new text: 'bonjour'; yourself) title: 'Essai'.
+    w floatBounds: (Rect x: 10 y: 5 width: 20 height: 6).
+    desktop relayout. desktop refresh.
+    self pixelMouse: 0 x: (w bounds x + 3) * device painter cellWidth y: w bounds y * device painter cellHeight + 1.
+    self pixelMouse: 1 x: (w bounds x + 3) * device painter cellWidth + (device painter cellWidth // 2 - 1) y: w bounds y * device painter cellHeight + 1.
+    (self expect: {w floatBounds x. w floatBounds y}) to equal: #(10 5).
+    d := Desktop on: (Screen width: 70 height: 24).
+    d mode: #floating.
+    w := d open: (TextView new text: 'bonjour'; yourself) title: 'Essai'.
+    d draw.
+    d handleMouse: (MouseEvent from: (MouseEvent encode: 0 action: 0 x: w bounds x + 3 y: w bounds y mods: 0)).
+    (self expect: d liftedWindow) to beNil
+  ]
   mouse: action x: x y: y [ desktop handleMouse: (MouseEvent from: (MouseEvent encode: 0 action: action x: x y: y mods: 0)) ]
   "image complète repeinte (toutes les cellules, puis les décorations dessus) : son empreinte"
   fullRepaintChecksum [
@@ -82,6 +145,8 @@ TestCase subclass: NativeDesktopTest [
    bande"
   testWindowMoveByBitBltEqualsFullRepaint [
     | dessous dessus moves x y |
+    "un assistant de version 1 (sans lift) : la fenêtre glissée suit les cellules, par bitblt"
+    self useAssistantVersion: 1.
     desktop mode: #floating.
     dessous := desktop open: (TextView new text: (self texte: 30); yourself) title: 'Dessous'.
     dessous floatBounds: (Rect x: 4 y: 3 width: 30 height: 12).

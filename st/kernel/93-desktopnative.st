@@ -3,7 +3,7 @@
  (DisplaySession), peint l'écran de cellules aux couleurs du thème Monolithe (CellPainter) et
  traduit les événements en ceux du terminal : touches telles quelles, souris en cellules."
 Object subclass: NativeCellDevice [
-  | session settings theme painter columns rows queue pump lastCell prewarm pixelSize |
+  | session settings theme painter columns rows queue pump lastCell prewarm pixelSize pressAt releaseAt |
   "fenêtre de 100 × 32 cellules aux réglages de ~/.st/ui-settings"
   NativeCellDevice class >> open [
     | d |
@@ -75,6 +75,9 @@ Object subclass: NativeCellDevice [
     ev isInteger ifTrue: [
       (Key isMouse: ev) ifFalse: [queue nextPut: ev. ^true].
       m := MouseEvent from: ev.
+      "appui et relâchement en pixels : le glissé au pixel près pose la fenêtre où l'assistant l'a montrée"
+      m action = 0 ifTrue: [pressAt := {m x. m y}].
+      m action = 1 ifTrue: [releaseAt := {m x. m y}].
       cx := m x // painter cellWidth min: columns - 1. cy := m y // painter cellHeight min: rows - 1.
       "un mouvement qui reste dans la même cellule ne dit rien de plus au bureau"
       (m action = 2 and: [lastCell = {cx. cy. m button}]) ifTrue: [^true].
@@ -107,6 +110,16 @@ Object subclass: NativeCellDevice [
   readEventOrSignal [ ^queue next ]
   wakeUp [ queue nextPut: Key signal ]
   isNative [ ^true ]
+  "glissé au pixel près : l'assistant montre les cellules aRect soulevées et les déplace avec le
+   pointeur ; drop les repose. liftDelta : le déplacement du dernier appui au dernier relâchement, en
+   cellules arrondies (là où l'assistant montrait la fenêtre, à moins d'une demi-cellule près)"
+  canLift [ ^session canLift ]
+  lift: aRect [ session lift: (painter pixelsOf: aRect) ]
+  drop [ session drop ]
+  liftDelta [
+    (pressAt isNil or: [releaseAt isNil]) ifTrue: [^#(0 0)].
+    ^{((releaseAt first - pressAt first) / painter cellWidth) rounded. ((releaseAt last - pressAt last) / painter cellHeight) rounded}
+  ]
   enter [ ]
   "décale les cellules aRect de aScreen de dx dy dans l'image déjà peinte, puis dans celle de
    l'assistant (#scroll : sans renvoyer les pixels) ; le rendu suivant ne repeint que ce qui diffère"

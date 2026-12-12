@@ -16,7 +16,7 @@
 Error subclass: DisplayError [ ]
 
 Object subclass: DisplaySession [
-  | transport events reader syncs syncCount sizeInfo clipboard checksums buttons |
+  | transport events reader syncs syncCount sizeInfo clipboard checksums buttons version |
   "octets de pixels par message de dommages (sous la limite d'une trame)"
   ChunkBytes := 196608.
   DisplaySession class >> on: aTransport [ ^self basicNew setTransport: aTransport ]
@@ -24,7 +24,14 @@ Object subclass: DisplaySession [
   DisplaySession class >> open [ ^self open: #() ]
   DisplaySession class >> open: options [ ^self on: (Platform current displayTransport: options) ]
   "un assistant simulé en mémoire"
-  DisplaySession class >> simulated [ | pair | pair := RpcMemoryTransport pair. DisplaySimulator serve: pair last. ^self on: pair first ]
+  DisplaySession class >> simulated [ ^self simulated: 2 ]
+  "un assistant simulé qui se dit de cette version (1 : sans lift ni drop)"
+  DisplaySession class >> simulated: version [
+    | pair |
+    pair := RpcMemoryTransport pair.
+    DisplaySimulator serve: pair last version: version.
+    ^self on: pair first
+  ]
 
   setTransport: t [
     transport := t. events := SharedQueue new. syncs := Dictionary new. syncCount := 0.
@@ -50,6 +57,13 @@ Object subclass: DisplaySession [
   ]
   "toute l'image"
   showAll: aForm [ self show: aForm rect: aForm bounds ]
+  "version de l'assistant (sa réponse à hello), 0 avant elle"
+  version [ ^version ifNil: [0] ]
+  "glissé au pixel près (version 2) : l'assistant garde les pixels de aRect et les dessine lui-même
+   au-dessus de son image en suivant le pointeur, sans aller-retour avec la VM, jusqu'à drop"
+  canLift [ ^self version >= 2 ]
+  lift: aRect [ self send: {#lift. aRect left. aRect top. aRect width. aRect height} ]
+  drop [ self send: #(#drop) ]
   "défilement fait par l'assistant dans son image (sans renvoyer les pixels)"
   scroll: aRect dx: dx dy: dy [ self send: {#scroll. aRect left. aRect top. aRect width. aRect height. dx. dy} ]
   present [ self send: #(#present) ]
@@ -91,7 +105,7 @@ Object subclass: DisplaySession [
     k == #synced ifTrue: [^(syncs removeKey: (msg at: 2) ifAbsent: [nil]) ifNotNil: [:s | s signal]].
     k == #checksum ifTrue: [^checksums nextPut: (msg at: 2)].
     k == #clipboard ifTrue: [^clipboard nextPut: (msg at: 2)].
-    k == #hello ifTrue: [^self].
+    k == #hello ifTrue: [version := msg at: 2. ^self].
     k == #size ifTrue: [sizeInfo := msg copyFrom: 2 to: 4. ^events nextPut: msg].
     k == #key ifTrue: [^(self keyEvent: msg) ifNotNil: [:ev | events nextPut: ev]].
     k == #mouse ifTrue: [^events nextPut: (self mouseEvent: msg)].
@@ -148,9 +162,10 @@ Object subclass: DisplaySession [
 "L'assistant en mémoire, pour le harnais : même protocole que ffi/st-display --headless (image
  gardée, empreinte FNV-1a, écho), sans fenêtre. Les événements se jouent par echo:."
 Object subclass: DisplaySimulator [
-  | transport image |
-  DisplaySimulator class >> serve: aTransport [ | s | s := self basicNew setTransport: aTransport. [s loop] fork. ^s ]
-  setTransport: t [ transport := t ]
+  | transport image version |
+  DisplaySimulator class >> serve: aTransport [ ^self serve: aTransport version: 2 ]
+  DisplaySimulator class >> serve: aTransport version: v [ | s | s := self basicNew setTransport: aTransport version: v. [s loop] fork. ^s ]
+  setTransport: t version: v [ transport := t. version := v ]
   image [ ^image ]
   loop [
     | m |
@@ -163,7 +178,7 @@ Object subclass: DisplaySimulator [
   serve: msg [
     | k |
     k := msg first.
-    k == #hello ifTrue: [^self reply: #(#hello 1 'st-display (simulé)')].
+    k == #hello ifTrue: [^self reply: {#hello. version. 'st-display (simulé)'}].
     k == #open ifTrue: [image := Form width: (msg at: 3) height: (msg at: 4). ^self reply: {#size. msg at: 3. msg at: 4. 1}].
     k == #damage ifTrue: [ | f |
       f := Form width: (msg at: 4) height: (msg at: 5).
@@ -174,6 +189,7 @@ Object subclass: DisplaySimulator [
     k == #checksum ifTrue: [^self reply: {#checksum. DisplaySimulator checksumOf: image}].
     k == #clipboardGet ifTrue: [^self reply: #(#clipboard nil)].
     k == #echo ifTrue: [^self reply: (msg at: 2)]
+    "lift, drop, pointer : la fenêtre soulevée n'est pas dans l'image (ni dans l'empreinte)"
   ]
   "FNV-1a 32 bits des octets B G R de chaque pixel (comme l'assistant)"
   DisplaySimulator class >> checksumOf: aForm [

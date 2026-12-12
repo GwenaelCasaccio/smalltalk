@@ -7,7 +7,7 @@
 //   node wasm/display-smoke.mjs web/www/vm_web.wasm web/www/st.img
 import { readFile } from "node:fs/promises";
 import { loadVm } from "../web/www/wasi.js";
-import { CanvasDisplay } from "../web/www/display.js";
+import { CanvasDisplay, Sym } from "../web/www/display.js";
 
 const [file, imgFile] = process.argv.slice(2);
 const quit = (code, msg) => { if (msg) console.error(msg); process.exit(code); };
@@ -32,6 +32,49 @@ const canvas = {
   }),
 };
 const fire = (t, e) => listeners[t]({ preventDefault() {}, shiftKey: false, ctrlKey: false, altKey: false, metaKey: false, ...e });
+
+// glissé au pixel près (lift, version 2), sans la VM : la fenêtre soulevée est dessinée par-dessus
+// l'image, mais l'empreinte reste celle de l'image de la VM, à travers dommages, défilements,
+// mouvements du pointeur et lâcher
+{
+  const S = (n) => new Sym(n);
+  const replies = [];
+  const d = new CanvasDisplay({ ...canvas, addEventListener: () => {} }, () => {}, () => {}, () => {});
+  d.reply = (v) => replies.push(v);
+  d.open = true;
+  d.w = 0; d.h = 0;
+  d.resize();
+  const W = d.w, H = d.h;
+  const vmImage = new Uint8Array(W * H * 4);
+  const fill = (x, y, w, h, b) => {
+    const px = new Uint8Array(w * h * 4).fill(b);
+    for (let r = 0; r < h; r++) vmImage.set(px.subarray(0, w * 4), ((y + r) * W + x) * 4);
+    d.serve([S("damage"), x, y, w, h, px]);
+  };
+  const sum = () => { d.serve([S("checksum")]); return replies.pop()[1]; };
+  const expected = () => {
+    let h = 2166136261;
+    for (let i = 0; i < vmImage.length; i++) if ((i & 3) !== 3) h = Math.imul(h ^ vmImage[i], 16777619) >>> 0;
+    return h;
+  };
+  const check = (what) => { if (sum() !== expected()) quit(1, `lift : empreinte fausse après ${what}`); };
+  d.serve([S("hello"), 2]);
+  if (replies.pop()[1] !== 2) quit(1, "lift : l'écran de la page n'annonce pas la version 2");
+  fill(0, 0, W, H, 40); fill(10, 10, 60, 40, 200);
+  d.serve([S("lift"), 10, 10, 60, 40, 15, 12]);
+  check("lift");
+  fill(0, 0, 90, 60, 90);
+  check("un dommage sous la fenêtre");
+  for (const [x, y] of [[30, 20], [-50, -40], [W + 20, 5], [100, 70]]) d.pointer(x, y);
+  if (d.lifted.x !== 10 + 100 - 15 || d.lifted.y !== 10 + 70 - 12) quit(1, "lift : la fenêtre ne suit pas le pointeur");
+  check("des mouvements");
+  d.serve([S("drop")]);
+  check("drop");
+  if (d.lifted) quit(1, "lift : drop n'a pas reposé la fenêtre");
+  d.serve([S("lift"), 0, 0, -5, 10]);
+  if (d.lifted) quit(1, "lift : un rectangle mal formé est accepté");
+  console.log("lift : ok");
+}
 
 let vm = null, screenId = null, woken = false, opened = 0, closed = 0;
 // comme le Worker : les octets passent de façon asynchrone (jamais d'appel de la VM depuis un

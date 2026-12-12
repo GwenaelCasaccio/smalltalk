@@ -59,7 +59,16 @@ L'échelle de l'écran (HiDPI) s'ajoute à `scale`. Un menu se **détache** par 
   (`c isDecorating ifTrue: [c decorate: #button rect: r data: {…}]`) ; au terminal l'écran ne les
   collecte pas (rien ne coûte), en natif `PixelLook` (`91-widgetlook.st`) les peint par-dessus les
   cellules. Ce qui recouvre une décoration la coupe ; une fenêtre (`blit`) emporte les siennes.
-- **Déplacer une fenêtre ne la repeint pas** : `Desktop>>moved:from:` décale l'image déjà peinte
+- **Glisser une fenêtre se fait au pixel près, dans l'assistant** (protocole version 2 : `lift`,
+  `drop`) : quand on saisit le titre (mode flottant), `Desktop>>lift:` demande à l'assistant de garder
+  les pixels de la fenêtre. L'assistant les dessine lui-même par-dessus son image, décalés comme le
+  pointeur, à chaque mouvement de la souris, sans aller-retour avec la VM. Pendant ce temps, le bureau
+  se peint sans la fenêtre, et rien d'autre pendant le glissé. Au lâcher, `Desktop>>dropLifted` la pose
+  à la case la plus proche du déplacement en pixels (`NativeCellDevice>>liftDelta`). L'image de
+  l'assistant et son empreinte restent celles de la VM (ce que la fenêtre soulevée recouvre est gardé
+  et remis avant chaque dommage, défilement ou empreinte). La fenêtre glissée montre son contenu tel
+  qu'il était quand on l'a saisie.
+- **Avec un assistant de version 1, déplacer une fenêtre ne la repeint pas** : `Desktop>>moved:from:` décale l'image déjà peinte
   (`CellPainter>>scroll:dx:dy:on:` : `Form>>scroll:dx:dy:` sur l'englobant des deux positions, le
   même `#scroll` dans l'image de l'écran, sans renvoyer de pixels) et le rendu précédent des cellules
   (`Screen>>scrollRendered:dx:dy:`) avec les décorations entièrement déplacées ; la comparaison des
@@ -73,7 +82,7 @@ L'échelle de l'écran (HiDPI) s'ajoute à `scale`. Un menu se **détache** par 
   ses décorations ; l'hôte les vérifie (`PixelLook isValid:data:`) et les peint avec son thème.
 - **L'écran** est un protocole de messages Wire (`91-display.st`, en-tête de `ffi/st-display.c`) :
   dommages en B G R x, défilement, présentation, synchronisation, empreinte FNV-1a de l'image,
-  presse-papiers ; événements en retour (touches, souris, molette, taille, focus, fermeture,
+  presse-papiers, fenêtre soulevée (version 2, `DisplaySession>>canLift`) ; événements en retour (touches, souris, molette, taille, focus, fermeture,
   collage). Le transport vient de la plateforme (`Platform current displayTransport:`) :
   l'assistant pour `st`, la socket réservée `st-display:0` pour la page. `DisplaySession simulated`
   (avec `DisplaySimulator`) le joue en mémoire, pour les tests.

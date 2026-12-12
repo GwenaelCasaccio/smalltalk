@@ -147,6 +147,8 @@ export class CanvasDisplay {
     this.rgba = null;      // ImageData affichée
     this.dirty = null;     // [x0, y0, x1, y1] depuis le dernier present
     this.open = false;
+    this.lifted = null;    // fenêtre soulevée (lift), ou null
+    this.pressAt = [0, 0]; // dernier appui de bouton (point saisi d'un lift sans gx, gy)
     this.listen();
   }
   reply(v) { this.sendBytes(frame(wireEncode(v))); }
@@ -170,6 +172,7 @@ export class CanvasDisplay {
     if (!this.open) return;
     const [w, h] = this.measure();
     if (w === this.w && h === this.h) return;
+    this.drop(); // la VM repeint tout à la nouvelle taille
     const old = this.bgrx, ow = this.w, oh = this.h;
     this.w = w; this.h = h;
     this.canvas.width = w; this.canvas.height = h;
@@ -223,6 +226,54 @@ export class CanvasDisplay {
     }
     if (x1 > x0 && y1 > y0) this.ctx.putImageData(this.rgba, 0, 0, x0, y0, x1 - x0, y1 - y0);
   }
+  // Fenêtre soulevée (glissé au pixel près, version 2 du protocole) : une copie de ses pixels,
+  // dessinée par-dessus l'image à chaque mouvement du pointeur, sans aller-retour avec la VM. Ce
+  // qu'elle recouvre est gardé et remis avant tout message qui lit ou change l'image : l'image et son
+  // empreinte restent celles de la VM (comme ffi/display-core.c).
+  liftRows(restore) {
+    const L = this.lifted;
+    for (let r = 0; r < L.h; r++) {
+      const yy = L.y + r;
+      if (yy < 0 || yy >= this.h) continue;
+      const x0 = Math.max(0, L.x), x1 = Math.min(this.w, L.x + L.w);
+      if (x1 <= x0) continue;
+      const img = (yy * this.w + x0) * 4, off = (r * L.w + (x0 - L.x)) * 4, n = (x1 - x0) * 4;
+      if (restore) this.bgrx.set(L.under.subarray(off, off + n), img);
+      else {
+        L.under.set(this.bgrx.subarray(img, img + n), off);
+        this.bgrx.set(L.px.subarray(off, off + n), img);
+      }
+    }
+    this.touch(L.x, L.y, L.w, L.h);
+  }
+  liftUndraw() { if (this.lifted && this.lifted.drawn) { this.liftRows(true); this.lifted.drawn = false; } }
+  liftDraw() { if (this.lifted && !this.lifted.drawn && this.bgrx) { this.liftRows(false); this.lifted.drawn = true; } }
+  lift(x, y, w, h, gx, gy) {
+    this.drop();
+    if (!this.bgrx || !(w > 0 && h > 0 && w <= 16384 && h <= 16384)) return;
+    const px = new Uint8Array(w * h * 4);
+    for (let r = 0; r < h; r++) {
+      const yy = y + r;
+      if (yy < 0 || yy >= this.h) continue;
+      const x0 = Math.max(0, x), x1 = Math.min(this.w, x + w);
+      if (x1 <= x0) continue;
+      px.set(this.bgrx.subarray((yy * this.w + x0) * 4, (yy * this.w + x1) * 4), (r * w + (x0 - x)) * 4);
+    }
+    const g = Number.isInteger(gx) && Number.isInteger(gy) ? [gx, gy] : this.pressAt;
+    this.lifted = { x, y, x0: x, y0: y, w, h, gx: g[0], gy: g[1], px, under: new Uint8Array(w * h * 4), drawn: false };
+    this.liftDraw();
+  }
+  drop() { this.liftUndraw(); this.lifted = null; }
+  pointer(x, y) {
+    const L = this.lifted;
+    if (!L) return;
+    const nx = L.x0 + (x - L.gx), ny = L.y0 + (y - L.gy);
+    if (nx === L.x && ny === L.y) return;
+    this.liftUndraw();
+    L.x = nx; L.y = ny;
+    this.liftDraw();
+    this.present();
+  }
   // FNV-1a 32 bits des octets B G R de chaque pixel
   checksum() {
     let h = 2166136261;
@@ -236,7 +287,7 @@ export class CanvasDisplay {
   }
   serve(m) {
     const k = m[0].name;
-    if (k === "hello") return this.reply([sym("hello"), 1, "st-display (page)"]);
+    if (k === "hello") return this.reply([sym("hello"), 2, "st-display (page)"]);
     if (k === "open") {
       this.open = true;
       this.onOpen(String(m[1] ?? ""));
@@ -244,11 +295,14 @@ export class CanvasDisplay {
       return requestAnimationFrame(() => { this.resize(); this.canvas.focus(); });
     }
     if (k === "title") return void (document.title = String(m[1] ?? ""));
-    if (k === "damage") return this.damage(m[1], m[2], m[3], m[4], m[5]);
-    if (k === "scroll") return this.scroll(m[1], m[2], m[3], m[4], m[5], m[6]);
+    if (k === "damage") { this.liftUndraw(); this.damage(m[1], m[2], m[3], m[4], m[5]); return this.liftDraw(); }
+    if (k === "scroll") { this.liftUndraw(); this.scroll(m[1], m[2], m[3], m[4], m[5], m[6]); return this.liftDraw(); }
+    if (k === "lift") return this.lift(m[1], m[2], m[3], m[4], m[5], m[6]);
+    if (k === "drop") return this.drop();
+    if (k === "pointer") return this.pointer(m[1], m[2]);
     if (k === "present") return this.present();
     if (k === "sync") { this.present(); return this.reply([sym("synced"), m[1]]); }
-    if (k === "checksum") return this.reply([sym("checksum"), this.checksum()]);
+    if (k === "checksum") { this.liftUndraw(); const c = this.checksum(); this.liftDraw(); return this.reply([sym("checksum"), c]); }
     if (k === "clipboardSet") { navigator.clipboard?.writeText(String(m[1] ?? "")).catch(() => {}); return; }
     if (k === "clipboardGet") {
       const p = navigator.clipboard?.readText ? navigator.clipboard.readText() : Promise.reject();
@@ -280,9 +334,9 @@ export class CanvasDisplay {
     };
     c.addEventListener("keydown", (e) => key(e, true));
     c.addEventListener("keyup", (e) => key(e, false));
-    c.addEventListener("mousedown", (e) => { if (!this.open) return; c.focus(); e.preventDefault(); this.reply([sym("mouse"), sym("down"), ...pos(e), e.button + 1, mods(e)]); });
+    c.addEventListener("mousedown", (e) => { if (!this.open) return; c.focus(); e.preventDefault(); this.pressAt = pos(e); this.reply([sym("mouse"), sym("down"), ...pos(e), e.button + 1, mods(e)]); });
     c.addEventListener("mouseup", (e) => { if (this.open) this.reply([sym("mouse"), sym("up"), ...pos(e), e.button + 1, mods(e)]); });
-    c.addEventListener("mousemove", (e) => { if (this.open) this.reply([sym("mouse"), sym("move"), ...pos(e), 0, mods(e)]); });
+    c.addEventListener("mousemove", (e) => { if (!this.open) return; this.pointer(...pos(e)); this.reply([sym("mouse"), sym("move"), ...pos(e), 0, mods(e)]); });
     c.addEventListener("wheel", (e) => {
       if (!this.open) return;
       e.preventDefault();
