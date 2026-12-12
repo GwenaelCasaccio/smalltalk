@@ -316,12 +316,12 @@ pub const MEM_DIGEST: u64 = 91;
 pub const REPLICA_CLOCK: u64 = 92;
 /// Instantané d'une réplique, pour un arrivant d'une session répliquée (plan Croquet, étape 4) :
 /// `p1` = `take ID` (enfant ID au repos : garé, tous ses messages lus, sinon `-EAGAIN` → taille ;
-/// gardé jusqu'à `drop ID`),
+/// compressé par `crate::lz`, gardé jusqu'à `drop ID`),
 /// `read ID DÉBUT N` (N ≤ 1 Mio → octets à lire par `FETCH`), `drop ID` ; `new` (→ n° K d'un
 /// instantané reçu), `append K` (`p2` = octets suivants → taille reçue ; `-EFBIG` au-delà de la
 /// mémoire plus 64 Mio, l'instantané est alors oublié), `forget K`. Un instantané reçu se reprend
-/// par `VM_SPAWN snap=K` (seulement celui d'une réplique : la VM reprise est toujours scellée et
-/// sans enfants). Traitée par la VM.
+/// par `VM_SPAWN snap=K` (décompressé ; seulement celui d'une réplique : la VM reprise est
+/// toujours scellée et sans enfants ; flot invalide : `-EINVAL`). Traitée par la VM.
 pub const VM_SNAPSHOT: u64 = 93;
 /// Champs de `STAT_ALL` pour `path`, ajoutés à `out` ; statut négatif si `path` n'existe pas.
 fn stat_fields<F: Fs + ?Sized>(fs: &mut F, path: &str, out: &mut Vec<u8>) -> i64 {

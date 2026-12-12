@@ -601,9 +601,13 @@ impl Vm {
         if kind == Kind::Worker {
             return -fs::EINVAL;
         }
-        let Some(data) = self.snapshots_in.remove(&k) else {
+        let Some(packed) = self.snapshots_in.remove(&k) else {
             return -fs::ENOENT;
         };
+        let Some(data) = crate::lz::decompress(&packed, self.mem.len() * 8 + (64 << 20)) else {
+            return -fs::EINVAL;
+        };
+        self.bill(data.len() as u64, super::BULK_BYTES_PER_INSTR);
         let Ok(mut child) = Vm::with_memory(self.pristine_code(), self.mem.len()) else {
             return -fs::EINVAL;
         };
@@ -645,8 +649,10 @@ impl Vm {
                     _ => Err(-fs::ESRCH),
                 };
                 match snap {
-                    Ok(b) => {
-                        self.bill(b.len() as u64, super::BULK_BYTES_PER_INSTR);
+                    Ok(raw) => {
+                        // compressé (≈ 2,8× sur la mémoire d'une copie du système : 26 → 9 Mo)
+                        let b = crate::lz::compress(&raw);
+                        self.bill(raw.len() as u64 * 2, super::BULK_BYTES_PER_INSTR);
                         let n = b.len() as i64;
                         self.snapshots_out.insert(id, b);
                         n

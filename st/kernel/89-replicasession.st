@@ -19,23 +19,40 @@
 
  Flot : une entrée (message, Wire de {#in. entrée}) va à la réplique à l'heure du réflecteur ;
  un top, une arrivée, un départ font seulement avancer l'heure. Envois directs : $w (demande),
- $b (occupé), $s numéro début total octets (morceau de l'instantané)."
+ $b (occupé), $s numéro début total octets (morceau de l'instantané, compressé par la VM).
+
+ Empreintes périodiques (étape 5) : après chaque événement dont le numéro est un multiple de
+ digestEvery (600 par défaut, 0 : jamais), chaque participant demande l'empreinte de sa réplique
+ (au même point du flot partout) et la met dans le flot (Wire de {#digest. numéro. empreinte} :
+ la réplique n'y voit qu'un top). La référence est le plus ancien présent : un participant dont
+ l'empreinte diffère de la sienne a divergé (divergences, lastError) ; il jette sa réplique et
+ reprend l'instantané d'un autre, comme un arrivant."
 
 Object subclass: ReplicatedSession [
-  | client replica lock state lastSeq buffer candidates snapKey snapFrom snapGot chunk lastError |
+  | client replica lock state lastSeq buffer candidates snapKey snapFrom snapGot chunk lastError
+    others digestEvery digests divergences |
   ReplicatedSession class >> join: aRoom at: anAddress [ ^self on: (ReflectorClient connect: anAddress room: aRoom) ]
   ReplicatedSession class >> on: aReflectorClient [ ^self new setClient: aReflectorClient ]
+  "période des empreintes posée avant le premier événement (la même pour tous les participants)"
+  ReplicatedSession class >> join: aRoom at: anAddress digestEvery: n [
+    ^self new digestEvery: n; setClient: (ReflectorClient connect: anAddress room: aRoom)
+  ]
   setClient: aClient [
     client := aClient.
     lock := Semaphore forMutualExclusion.
     buffer := OrderedCollection new.
     chunk := 200000.
+    digestEvery isNil ifTrue: [digestEvery := 600].
+    digests := Dictionary new.
+    divergences := 0.
     lastSeq := client nextSeq - 1.
+    "les autres présents, du plus ancien au plus récent"
+    others := (client members reject: [:p | p = client id]) asOrderedCollection.
     client members size = 1
       ifTrue: [replica := ReplicaWorld at: client time seed: client time. state := #ready]
       ifFalse: [
         state := #joining.
-        candidates := (client members copyFrom: 1 to: client members size - 1) asOrderedCollection.
+        candidates := others copy.
         self askNext].
     "chaque événement traité par le lecteur du flot lui-même, dans l'ordre : ce qui n'est pas encore
      lu attend dans le système (un instantané de plusieurs Mo ne s'entasse pas dans le tas)"
@@ -50,6 +67,12 @@ Object subclass: ReplicatedSession [
   lastSeq [ ^lastSeq ]
   "taille des morceaux de l'instantané (octets)"
   chunkSize: n [ chunk := n ]
+  "période des empreintes, en événements du flot (0 : aucune ; la même pour tous les participants)"
+  digestEvery: n [ digestEvery := n ]
+  "nombre de divergences constatées (chacune suivie d'une reprise)"
+  divergences [ ^divergences ]
+  "empreintes de la réplique : numéro -> empreinte (les dernières)"
+  digests [ ^digests ]
   "--- entrées"
   submit: anInput [ client submit: (Wire encode: {#in. anInput}) ]
   load: aString [ self submit: {#load. aString} ]
@@ -83,6 +106,7 @@ Object subclass: ReplicatedSession [
     k := e first.
     k = #direct ifTrue: [^self direct: (e at: 3) from: (e at: 2)].
     (#(#message #tick #arrived #departed) includes: k) ifFalse: [^self].
+    k = #arrived ifTrue: [(e at: 4) = client id ifFalse: [others addLast: (e at: 4)]].
     k = #departed ifTrue: [self departed: (e at: 4)].
     state = #joining ifTrue: [^buffer add: e].
     self apply: e
@@ -92,13 +116,49 @@ Object subclass: ReplicatedSession [
     | m |
     (e at: 2) <= lastSeq ifTrue: [^self].
     lastSeq := e at: 2.
-    e first = #message ifFalse: [^replica tick: (e at: 3)].
+    e first = #message ifFalse: [replica tick: (e at: 3). ^self checkpoint].
     m := [Wire decode: (e at: 5)] on: WireError do: [:x | nil].
     ((m isKindOf: Array) and: [m size = 2 and: [m first = #in]])
       ifTrue: [replica input: (m at: 2) at: (e at: 3)]
-      ifFalse: [replica tick: (e at: 3)]
+      ifFalse: [replica tick: (e at: 3)].
+    "une divergence reprend la réplique : plus d'empreinte à prendre"
+    ((m isKindOf: Array) and: [m size = 3 and: [m first = #digest]])
+      ifTrue: [(self compare: (m at: 3) at: (m at: 2) from: (e at: 4)) ifFalse: [^self]].
+    self checkpoint
+  ]
+  "après l'événement lastSeq : empreinte si c'est un multiple de la période"
+  checkpoint [
+    | d |
+    (digestEvery > 0 and: [lastSeq \\ digestEvery = 0]) ifFalse: [^self].
+    d := replica digest.
+    digests at: lastSeq put: d.
+    digests keys do: [:k | k < (lastSeq - (8 * digestEvery)) ifTrue: [digests removeKey: k]].
+    client submit: (Wire encode: {#digest. lastSeq. d})
+  ]
+  "empreinte d du participant p au numéro k : comparée à la nôtre si p est la référence (le plus
+   ancien présent, les numéros croissant avec l'arrivée ; la référence ne se compare à personne) ;
+   faux après une divergence (la réplique est alors reprise)"
+  compare: d at: k from: p [
+    | mine |
+    (others notEmpty and: [others first = p and: [p < client id]]) ifFalse: [^true].
+    mine := digests at: k ifAbsent: [^true].
+    mine = d ifTrue: [^true].
+    divergences := divergences + 1.
+    lastError := 'divergence au numéro ' , k printString.
+    self resync.
+    ^false
+  ]
+  "réplique jetée ; instantané demandé aux autres, comme un arrivant"
+  resync [
+    replica isNil ifFalse: [replica kill. replica := nil].
+    digests := Dictionary new.
+    buffer := OrderedCollection new.
+    state := #joining.
+    candidates := others copy.
+    self askNext
   ]
   departed: p [
+    others remove: p ifAbsent: [nil].
     candidates isNil ifFalse: [candidates remove: p ifAbsent: [nil]].
     (state = #joining and: [snapFrom = p]) ifTrue: [self abandonSnapshot. self askNext]
   ]
@@ -147,6 +207,7 @@ Object subclass: ReplicatedSession [
     replica := ReplicaWorld fromSnapshot: snapKey.
     snapKey := nil.
     lastSeq := seq.
+    digests := Dictionary new.
     state := #ready.
     buffer do: [:e | self apply: e].
     buffer := OrderedCollection new
@@ -154,5 +215,5 @@ Object subclass: ReplicatedSession [
 ]
 
 "unité du noyau : noms libres déclarés (82-units.st, vérifié par tests/sunit/kernelunits.st)"
-"requires: Array Delay Error Object OrderedCollection ReflectorClient ReflectorFrame ReplicaWorld
-  Semaphore Wire WireError"
+"requires: Array Delay Dictionary Error Object OrderedCollection ReflectorClient ReflectorFrame
+  ReplicaWorld Semaphore Wire WireError"

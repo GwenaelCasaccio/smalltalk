@@ -9,7 +9,8 @@ Deux outils, selon l'endroit où les octets non fiables sont lus :
   verrait que les branches de l'interpréteur Rust, les mêmes pour tout le code Lisp.
 - **cargo-fuzz** (libFuzzer, nightly, crate `fuzz/` à part) pour les décodeurs écrits en Rust : les
   instructions, l'interpréteur, les métadonnées LDBG1, l'image STIMAGE2, les instantanés, les
-  fichiers de la page, le terminal et le compilateur Lisp.
+  fichiers de la page, le terminal, le compilateur Lisp et la compression des instantanés des
+  répliques (`lz`).
 
 L'historique (ce que chaque cible a trouvé, et les corrections) est dans
 [journal/fuzz.md](journal/fuzz.md).
