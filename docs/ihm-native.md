@@ -117,7 +117,9 @@ Bancs déterministes (`./bench/check.sh`) : `pixels` (remplissage, trame, copie,
 Ordres de grandeur (natif, 100 × 32 cellules) : repeint complet ≈ 60 ms après la première image,
 un caractère 5 à 14 ms ; un pas de fenêtre (70 × 30 cellules, écran de 182 × 47) ≈ 36 ms au lieu de
 ≈ 68 ms en la repeignant. Dans la page, il n'y a pas de JIT des méthodes ; la première image prend ≈ 1 s, parce que l'image de la page
-emporte les caches du rendu (`Platform>>warmUpImage`). Sans eux, elle prenait ≈ 10 s.
+emporte les caches du rendu (`Platform>>warmUpImage`). Sans eux, elle prenait ≈ 10 s. L'image du
+binaire `st` les emporte aussi (`Platform class>>warmUpBinaryImage`, appelé seulement quand une
+image est écrite) : première image du bureau natif ≈ 0,2 s au lieu de 2,5 s, plus 1,8 s de glyphes.
 
 ## Tests
 

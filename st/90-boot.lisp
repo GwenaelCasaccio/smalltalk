@@ -7,7 +7,8 @@
 ;       conteneurs, mode 0 fichiers / 1 REPL / 2 bureau, nk fichiers du noyau, nl textes chargés
 ;       ensuite, compilateur après le démarrage 1 Smalltalk / 0 runtime, amorce 1 : méthodes du
 ;       noyau recompilées par le compilateur Smalltalk avant l'image), seuil du JIT des méthodes
-;       Smalltalk + 1 (0 = défaut)
+;       Smalltalk + 1 (0 = défaut), taille maximale du tas, 1 : une image sera écrite (ses caches
+;       de l'écran natif sont préparés avant, Platform class>>warmUpBinaryImage)
 ;   1 .. 2nk : nom puis source de chaque fichier du noyau
 ;   2nk+1 .. : textes chargés après le noyau (globales du système, extensions, fichiers)
 ; Image (Sys IMAGE_LOAD) : si une image valide de ce programme existe, la mémoire et l'état de la
@@ -76,7 +77,7 @@
   (let ((cfg (boot-item 0)))
     (let ((heap (boot-int cfg 0)) (tmpl (boot-int cfg 1)) (mode (boot-int cfg 2))
           (nk (boot-int cfg 3)) (nl (boot-int cfg 4)) (after (boot-int cfg 5)) (amorce (boot-int cfg 6))
-          (stjit (boot-int cfg 7)) (heap-max (boot-int cfg 8)))
+          (stjit (boot-int cfg 7)) (heap-max (boot-int cfg 8)) (warm (boot-int cfg 9)))
       (stjit-configure! stjit)
       (if (= (boot-image-load!) 0)
           (begin
@@ -89,6 +90,9 @@
                 (set! i (+ i 1))))
             (st-kernel-loaded!)
             (if (= amorce 1) (st-send0 (oop-at (global-find "StCompiler") 1) (st-symbol "recompileKernel")))
+            ; caches de l'écran natif emportés par l'image du binaire (Platform class>>warmUpBinaryImage) :
+            ; seulement pour une image écrite (≈ 4 s), jamais au chargement du noyau des harnais
+            (if (= warm 1) (st-send0 (oop-at (global-find "Platform") 1) (st-symbol "warmUpBinaryImage")))
             (boot-image-save!)))
       ; seuil du JIT des méthodes Smalltalk (31-stjit) : n + 1, 0 = défaut
       (stjit-configure! stjit)

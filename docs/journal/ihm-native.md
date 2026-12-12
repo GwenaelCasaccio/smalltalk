@@ -709,3 +709,27 @@ Le reste est un coût fixe par image : composition, comparaison des décorations
 - `testWindowMoveOnTheTerminalRepaints` : au terminal, rien n'est décalé.
 
 Suites `smalltalk`, `tui` et `shell` passées ; `display-smoke` passé.
+
+### Image du binaire préchauffée, démarrage plus rapide (2026-12-12)
+
+**Constat** : au démarrage, le bureau natif était lent. Mesure sur un écran simulé de 1280 × 800, en natif avec JIT : première image 2,5 s caches vides, 0,5 s caches remplis ; et les glyphes du code, rastérisés d'avance en tâche de fond, 1,8 s de plus, qui ralentissaient la première image. L'image de la page emportait déjà ces caches, celle du binaire non (`NativePlatform>>warmUpImage [ ^self ]`).
+
+**Ce qui est fait** :
+- `Platform class>>warmUpBinaryImage` → `NativePlatform>>warmUpBinaryImage` : `NativeCellDevice prewarmScales: #(1 2)`, comme la page (glyphes du code, icônes, décorations, aux échelles 1 et 2).
+- Il est appelé par le pilote du binaire (`st-cli-main!`, `st/90-boot.lisp`) juste avant d'écrire l'image, et seulement si une image sera écrite : nouvel entier de l'élément de démarrage 0 (`src/bin/st.rs`). `--no-image`, `--kernel` et les harnais des tests ne le paient pas : `warmUpImage`, appelé au chargement du noyau, reste vide en natif.
+
+**Mesures** (même écran simulé) :
+
+| | Avant | Après |
+|---|---|---|
+| Première image du bureau | 2 540 ms | 217 à 266 ms |
+| Glyphes du code d'avance | 1 802 ms | 1 ms |
+| Image sur disque | 25,3 Mo | 32,6 Mo |
+| Construction de l'image (une fois par version) | ≈ 10 s | ≈ 8,7 s, dont ≈ 4,8 s de préchauffage (le reste a baissé de 10,3 à 3,9 s avec le changement de la VM ci-dessous) |
+| Démarrage de `st` avec l'image | 0,30 s | 0,30 s |
+
+**Bancs** : sur l'image préchauffée, les méthodes du rendu sont déjà traduites par le JIT des méthodes, et les bancs comptaient deux fois moins d'instructions (`raster` 3,9 M au lieu de 7,85 M par unité, `decorations` 146 M au lieu de 285 M). Ils dépendraient alors du préchauffage. `ST_NO_WARMUP=1` donne une image sans les caches, à part, puisque le réglage entre dans l'empreinte de l'image ; `bench/run.sh` le pose. Les bancs retrouvent leurs références.
+
+Le démarrage lui-même passe de 0,94 s à 0,30 s par un autre changement, dans la VM : `Alloc` ne lit plus les pages neuves du tas qu'il réserve ([vm](vm.md)).
+
+**Tests** : `tests/image.rs` (image écrite, relue, refaite), `tests/sunit/kernelunits.st`.

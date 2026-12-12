@@ -99,7 +99,9 @@ Charge le noyau Smalltalk (st/kernel/*.st) puis les FILE dans l'ordre, et exécu
 Image : le noyau chargé est gardé dans une image sur disque ($ST_IMAGE_DIR, sinon
 $HOME/.st/images ; une par version du programme et de ses réglages) et relu aux démarrages
 suivants au lieu d'être recompilé (pas pour un noyau --kernel). ST_IMAGE_VERBOSE=1 : dit sur
-stderr si l'image a été lue, écrite ou ignorée.
+stderr si l'image a été lue, écrite ou ignorée. L'image emporte les caches de l'écran natif
+(glyphes, icônes, décorations) ; ST_NO_WARMUP=1 : une image sans eux, à part (bancs : leurs
+méthodes ne sont pas déjà traduites par le JIT).
 
 Le runtime et le noyau sont embarqués dans le programme (il fonctionne hors du dépôt). Après le
 noyau, les globales StExecutable (chemin de ce programme) et KernelDirectory (répertoire du noyau
@@ -141,6 +143,7 @@ fn image_file(
     template: bool,
     bootstrap: bool,
     st_jit: Option<u64>,
+    warm: bool,
 ) -> Option<(PathBuf, [u8; 32])> {
     use std::hash::{Hash, Hasher};
     let dir = match std::env::var_os("ST_IMAGE_DIR") {
@@ -151,12 +154,13 @@ fn image_file(
     compiled.code.hash(&mut h);
     let code = h.finish().to_le_bytes();
     let cfg = format!(
-        "{} {} {heap} {heap_max} {} {} {}",
+        "{} {} {heap} {heap_max} {} {} {} {}",
         env!("CARGO_PKG_VERSION"),
         compiled.memory_cells,
         template as u8,
         bootstrap as u8,
-        st_jit.map_or(0, |t| t + 1)
+        st_jit.map_or(0, |t| t + 1),
+        warm as u8
     );
     let mut parts: Vec<&[u8]> = vec![&code, cfg.as_bytes()];
     for (n, s) in KERNEL {
@@ -437,14 +441,18 @@ fn run() -> Result<ExitCode, String> {
     } else {
         0
     };
+    // caches de l'écran natif dans l'image (ST_NO_WARMUP=1 : sans, image à part)
+    let warm = !std::env::var("ST_NO_WARMUP").is_ok_and(|v| v == "1");
     let mut boot: Vec<Vec<u8>> = vec![
         format!(
-            "{heap} {} {mode} {} {late} {} {} {} {heap_max}",
+            "{heap} {} {mode} {} {late} {} {} {} {heap_max} {}",
             world_template as u8,
             kernel.len(),
             after_smalltalk as u8,
             bootstrap_smalltalk as u8,
-            st_jit.map_or(0, |t| t + 1)
+            st_jit.map_or(0, |t| t + 1),
+            // image à écrire : ses caches de l'écran natif sont préparés avant (st/90-boot.lisp)
+            (image && kernel_dir_given.is_none() && warm) as u8
         )
         .into_bytes(),
     ];
@@ -485,7 +493,7 @@ fn run() -> Result<ExitCode, String> {
     vm.set_boot_items(boot);
     // image : seulement pour le noyau embarqué (un noyau --kernel sert aux essais de bootstrap)
     let image_path = if image && kernel_dir_given.is_none() {
-        image_file(&compiled, heap, heap_max, world_template, bootstrap_smalltalk, st_jit)
+        image_file(&compiled, heap, heap_max, world_template, bootstrap_smalltalk, st_jit, warm)
     } else {
         None
     };
