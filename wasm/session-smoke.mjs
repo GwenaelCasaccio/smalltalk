@@ -67,12 +67,12 @@ const t0 = Date.now();
 const model = "'Object subclass: PgCounter [ | n | replicaInput: m [ n := (n ifNil: [0]) + (m at: 2). Replica publish: {#n. n. Replica random between: 1 and: 1000} ] ]'";
 const waitOut = (s, v) => `n := 0. got := OrderedCollection new. [got addAll: ${s} outputs. (got anySatisfy: [:o | (o at: 2) = ${v}]) or: [n > 1000]] whileFalse: [(Delay forMilliseconds: 10) wait. n := n + 1]. n < 1000`;
 await ask([
-  `VmWorld makeTemplate. sa := ReplicatedSession join: 'salle' at: 'reflector:'. sa load: ${model}. sa model: 'PgCounter'. 1 to: 5 do: [:i | sa submit: {#add. i}]. sa state`,
+  `VmWorld makeTemplate. sa := ReplicatedSession join: 'salle' at: 'reflector:' digestEvery: 20. sa load: ${model}. sa model: 'PgCounter'. 1 to: 5 do: [:i | sa submit: {#add. i}]. sa state`,
   null,
 ], [/=> #ready/, null], 120000);
 await ask([waitOut("sa", 15), null], [/=> true/, null]);
 const t1 = Date.now();
-await ask([null, "VmWorld makeTemplate. sb := ReplicatedSession join: 'salle' at: 'reflector:'. (sb waitReadyMs: 300000) printString , ' ' , sb lastError printString"], [null, /=> 'true nil'/], 360000);
+await ask([null, "VmWorld makeTemplate. sb := ReplicatedSession join: 'salle' at: 'reflector:' digestEvery: 20. (sb waitReadyMs: 300000) printString , ' ' , sb lastError printString"], [null, /=> 'true nil'/], 360000);
 const joined = (Date.now() - t1) / 1000;
 await ask([null, "sb submit: #(#add 100). " + waitOut("sb", 115)], [null, /=> true/]);
 await ask([waitOut("sa", 115), null], [/=> true/, null]);
@@ -80,9 +80,14 @@ await ask([waitOut("sa", 115), null], [/=> true/, null]);
 const q = "(ReplicaWorld model instVarNamed: #n) printString";
 const evalOut = (s) => `${s} eval: '${q.replaceAll("'", "''")}'. n := 0. r := nil. [${s} outputs do: [:o | o first = #result ifTrue: [r := o]]. r notNil or: [n > 1000]] whileFalse: [(Delay forMilliseconds: 10) wait. n := n + 1]. r`;
 await ask([evalOut("sa"), evalOut("sb")], [/=> \(#result '+115'+ \)/, /=> \(#result '+115'+ \)/]);
-await ask(["sa replica digest", "sb replica digest"], [/=> \S+/, /=> \S+/]);
-const da = /=> (.*)/.exec(strip(pages[0].screen))[1];
-const db = /=> (.*)/.exec(strip(pages[1].screen))[1];
-if (da !== db) quit(1, `mémoires différentes : ${da} / ${db}`);
-console.log(`deux pages, une session répliquée par le réflecteur du relais : arrivée par instantané en ${joined.toFixed(1)} s (total ${((Date.now() - t0) / 1000).toFixed(1)} s), même valeur, même mémoire : ok`);
+// même mémoire : les empreintes périodiques (prises au même numéro du flot dans chaque réplique) ;
+// B compare déjà les siennes à celles de A (la référence) : aucune divergence
+await ask([null, "n := 0. [(sb digests size >= 3) or: [n > 3000]] whileFalse: [(Delay forMilliseconds: 10) wait. n := n + 1]. (sb digests keys inject: 0 into: [:a :b | a max: b]) printString"], [null, /=> '\d+'/]);
+const k = /=> '(\d+)'/.exec(strip(pages[1].screen))[1];
+const dig = (s) => `n := 0. [(${s} digests includesKey: ${k}) or: [n > 3000]] whileFalse: [(Delay forMilliseconds: 10) wait. n := n + 1]. (${s} digests at: ${k} ifAbsent: [nil]) printString , ' ' , ${s} divergences printString`;
+await ask([dig("sa"), dig("sb")], [/=> '\d+ 0'/, /=> '\d+ 0'/]);
+const da = /=> '(\d+) 0'/.exec(strip(pages[0].screen))[1];
+const db = /=> '(\d+) 0'/.exec(strip(pages[1].screen))[1];
+if (da !== db) quit(1, `mémoires différentes au numéro ${k} : ${da} / ${db}`);
+console.log(`deux pages, une session répliquée par le réflecteur du relais : arrivée par instantané en ${joined.toFixed(1)} s (total ${((Date.now() - t0) / 1000).toFixed(1)} s), même valeur, même mémoire (empreintes au numéro ${k}) : ok`);
 quit(0);

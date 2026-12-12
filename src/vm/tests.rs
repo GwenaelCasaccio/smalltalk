@@ -2154,4 +2154,19 @@ fn replica_is_sealed_from_the_host() {
     let mut w = vm(vec![Nop, Halt]);
     w.restore_snapshot(&v.snapshot().unwrap()).unwrap();
     assert_eq!(w.replica_rng, 0xDEAD_BEEF);
+    // et le temps virtuel (travail facturé, instructions cachées) : le GC règle son rythme dessus
+    let mut v = vm(vec![Nop, Nop, Nop, Halt]);
+    v.enter_replica(77);
+    v.run().unwrap();
+    v.bill(64 * 1000, 64);
+    v.hidden = 2;
+    let mut w = vm(vec![Nop, Nop, Nop, Halt]);
+    w.restore_snapshot(&v.snapshot().unwrap()).unwrap();
+    assert_eq!((w.timed(), w.billed(), w.instructions()), (v.timed(), v.billed(), v.instructions()));
+    assert_eq!(v.timed(), v.instructions() - 2 + 1000);
+    // des instructions cachées au-delà des instructions exécutées : refusé (jamais de soustraction qui déborde)
+    let mut snap = v.snapshot().unwrap();
+    let k = snap.len() - 8;
+    snap[k..].copy_from_slice(&u64::MAX.to_le_bytes());
+    assert!(vm(vec![Nop, Halt]).restore_snapshot(&snap).is_err());
 }

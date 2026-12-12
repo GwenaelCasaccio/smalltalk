@@ -64,7 +64,7 @@ Object subclass: ReplicaState [
 ]
 
 VmWorld subclass: ReplicaWorld [
-  | outbox |
+  | outbox digests readLock |
 
   "--- chez l'hôte : copie du modèle des conteneurs, réplique à l'heure us (µs), aléa amorcé"
   ReplicaWorld class >> at: us seed: seed [
@@ -90,7 +90,10 @@ VmWorld subclass: ReplicaWorld [
   ReplicaWorld class >> fromSnapshot: k [
     ^(self spawn: 'snap=' , k printString , ' nospawn ' , self replicaPlacement) resumeReplica
   ]
-  resumeReplica [ outbox := OrderedCollection new ]
+  resumeReplica [ self initReader ]
+  "ce que la réplique envoie est lu sous un verrou et trié : réponses aux empreintes d'un côté,
+   publications de l'autre (la vue et la session lisent depuis des processus différents)"
+  initReader [ outbox := OrderedCollection new. digests := OrderedCollection new. readLock := Semaphore forMutualExclusion ]
   "instantané de cette réplique, au repos (après tous les messages envoyés) : sa taille ; à lire
    par snapshotAt:size:, à rendre par dropSnapshot"
   takeSnapshot [
@@ -104,7 +107,7 @@ VmWorld subclass: ReplicaWorld [
   snapshotAt: offset size: n [ ^self class primVmOp: 93 args: 'read ' , self id printString , ' ' , offset printString , ' ' , n printString ]
   dropSnapshot [ ^self class primVmOp: 93 args: 'drop ' , self id printString ]
   startReplica: seed at: us [
-    outbox := OrderedCollection new.
+    self initReader.
     self setting: #(#replica).
     self input: {#seed. seed} at: us
   ]
@@ -114,33 +117,48 @@ VmWorld subclass: ReplicaWorld [
   load: aString at: us [ self input: {#load. aString} at: us ]
   model: aClassName at: us [ self input: {#model. aClassName} at: us ]
   eval: aString at: us [ self input: {#eval. aString} at: us ]
+  "un message reçu (au plus ms ; 0 : sans attendre), trié ; faux s'il n'y en avait pas"
+  pullTimeoutMs: ms [
+    | m v |
+    m := ms = 0 ifTrue: [self channel tryReceive] ifFalse: [self channel receiveTimeoutMs: ms].
+    m isNil ifTrue: [^false].
+    v := (Wire decode: m) last.
+    ((v isKindOf: Array) and: [v size = 2 and: [v first = #digest]])
+      ifTrue: [digests add: (v at: 2)]
+      ifFalse: [outbox add: v].
+    ^true
+  ]
   "ce que la réplique a publié depuis le dernier appel (sans attendre)"
   outputs [
-    | m r |
-    [(m := self channel tryReceive) notNil] whileTrue: [outbox add: (Wire decode: m) last].
-    r := outbox asArray.
-    outbox := OrderedCollection new.
-    ^r
+    ^readLock critical: [| r |
+      [self pullTimeoutMs: 0] whileTrue.
+      r := outbox asArray.
+      outbox := OrderedCollection new.
+      r]
   ]
   "la prochaine publication (au plus ms), ou nil"
   nextOutputTimeoutMs: ms [
-    | m |
-    outbox isEmpty ifFalse: [^outbox removeFirst].
-    m := self channel receiveTimeoutMs: ms.
-    ^m isNil ifTrue: [nil] ifFalse: [(Wire decode: m) last]
+    | end |
+    end := Delay millisecondClock + ms.
+    [readLock critical: [
+      outbox isEmpty ifTrue: [self pullTimeoutMs: 0].
+      outbox isEmpty ifFalse: [^outbox removeFirst]].
+     Delay millisecondClock < end] whileTrue: [
+      readLock critical: [self pullTimeoutMs: ((end - Delay millisecondClock min: 20) max: 1)]].
+    ^nil
   ]
   "empreinte de la mémoire de la réplique, demandée comme une entrée (toutes les répliques doivent
-   la demander au même endroit du flot) ; les publications reçues avant sont gardées"
+   la demander au même endroit du flot) ; les publications reçues entre-temps restent pour outputs"
   digest [
-    | m kept |
-    kept := OrderedCollection new.
+    | end |
+    end := Delay millisecondClock + 60000.
     self send: #(#digest).
-    [m := self channel receiveTimeoutMs: 60000.
-     m isNil ifTrue: [outbox addAll: kept. ^WorldError signal: 'empreinte : pas de réponse de la réplique'].
-     m := (Wire decode: m) last.
-     (m isKindOf: Array) and: [m notEmpty and: [m first = #digest]]] whileFalse: [kept add: m].
-    outbox addAll: kept.
-    ^m at: 2
+    [readLock critical: [
+      digests isEmpty ifTrue: [self pullTimeoutMs: 0].
+      digests isEmpty ifFalse: [^digests removeFirst]].
+     Delay millisecondClock < end] whileTrue: [
+      readLock critical: [self pullTimeoutMs: 20]].
+    ^WorldError signal: 'empreinte : pas de réponse de la réplique'
   ]
 
   "--- dans la réplique"
@@ -209,4 +227,4 @@ Object subclass: Replica [
 ]
 
 "unité du noyau : noms libres déclarés (82-units.st, vérifié par tests/sunit/kernelunits.st)"
-"requires: Array Delay Error Object OrderedCollection VmWorld Wire WorldError"
+"requires: Array Delay Error Object OrderedCollection Semaphore VmWorld Wire WorldError"

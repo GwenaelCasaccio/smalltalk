@@ -30,7 +30,7 @@
 
 Object subclass: ReplicatedSession [
   | client replica lock state lastSeq buffer candidates snapKey snapFrom snapGot chunk lastError
-    others digestEvery digests divergences |
+    others digestEvery digests divergences sending |
   ReplicatedSession class >> join: aRoom at: anAddress [ ^self on: (ReflectorClient connect: anAddress room: aRoom) ]
   ReplicatedSession class >> on: aReflectorClient [ ^self new setClient: aReflectorClient ]
   "période des empreintes posée avant le premier événement (la même pour tous les participants)"
@@ -140,8 +140,11 @@ Object subclass: ReplicatedSession [
     d := replica digest.
     digests at: lastSeq put: d.
     digests keys do: [:k | k < (lastSeq - (8 * digestEvery)) ifTrue: [digests removeKey: k]].
-    client submit: (Wire encode: {#digest. lastSeq. d})
+    self post: (Wire encode: {#digest. lastSeq. d})
   ]
+  "le lecteur du flot n'attend jamais un envoi : un autre processus envoie (sinon, sous une forte
+   charge, il attendrait que le réflecteur lise, le réflecteur qu'il lise, et rien n'avancerait)"
+  post: aString [ [client submit: aString] fork ]
   "empreinte d du participant p au numéro k : comparée à la nôtre si p est la référence (le plus
    ancien présent, les numéros croissant avec l'arrivée ; la référence ne se compare à personne) ;
    faux après une divergence (la réplique est alors reprise)"
@@ -188,16 +191,22 @@ Object subclass: ReplicatedSession [
       ^[(Delay forMilliseconds: 20) wait. lock critical: [state = #joining ifTrue: [self askNext]]] fork].
     (aString first = $s and: [state = #joining and: [p = snapFrom]]) ifTrue: [^self chunk: aString]
   ]
+  "l'instantané est pris ici, entre deux événements (au numéro lastSeq) ; ses morceaux partent d'un
+   autre processus (le lecteur n'attend pas un envoi), un seul envoi à la fois (sinon : occupé)"
   sendSnapshotTo: p [
-    | n off |
-    state = #ready ifFalse: [^client send: 'b' to: p].
+    | n seq r |
+    (state = #ready and: [sending ~~ true]) ifFalse: [^[client send: 'b' to: p] fork].
     n := replica takeSnapshot.
-    off := 0.
-    [[off < n] whileTrue: [| bytes |
-      bytes := replica snapshotAt: off size: chunk.
-      client send: 's' , (ReflectorFrame u64: lastSeq) , (ReflectorFrame u64: off) , (ReflectorFrame u64: n) , bytes to: p.
-      off := off + bytes size]]
-      ensure: [replica dropSnapshot]
+    seq := lastSeq.
+    r := replica.
+    sending := true.
+    [| off |
+     off := 0.
+     [[off < n] whileTrue: [| bytes |
+       bytes := r snapshotAt: off size: chunk.
+       client send: 's' , (ReflectorFrame u64: seq) , (ReflectorFrame u64: off) , (ReflectorFrame u64: n) , bytes to: p.
+       off := off + bytes size]]
+       ensure: [[r dropSnapshot] on: Error do: [:e | nil]. sending := false]] fork
   ]
   chunk: aString [
     | seq off total |

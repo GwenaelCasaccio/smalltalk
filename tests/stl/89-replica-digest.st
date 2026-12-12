@@ -3,7 +3,7 @@
  empreintes s'accordent ; une réplique faussée hors du flot est vue au point suivant, jetée et
  reprise de l'instantané du plus ancien présent ; ensuite tout s'accorde de nouveau"
 Eval [
-  | waitFor r s1 s2 src common same v1 v2 |
+  | waitFor r s1 s2 src common same v1 v2 target |
   Processor timeSlice: 0.
   waitFor := [:blk | | n | n := 0. [blk value or: [n >= 1000]] whileFalse: [(Delay forMilliseconds: 10) wait. n := n + 1]. blk value].
   common := [| ks | ks := s1 digests keys select: [:k | s2 digests includesKey: k]. ks asSortedCollection asArray].
@@ -44,6 +44,15 @@ Eval [
   waitFor value: [s1 outputs do: [:o | o first = #result ifTrue: [v1 := o]]. s2 outputs do: [:o | o first = #result ifTrue: [v2 := o]]. v1 notNil and: [v2 notNil]].
   {v1. v2} printNl.
   s2 divergences printNl.
+  "longtemps après la reprise (au-delà des premières étapes du GC : une réplique reprise d'un
+   instantané qui n'avait pas son temps virtuel divergeait vers le numéro 160)"
+  target := s1 lastSeq + 300.
+  1 to: 300 do: [:i | (i \\ 2 = 0 ifTrue: [s1] ifFalse: [s2]) submit: {#add. 1}].
+  (waitFor value: [s1 lastSeq >= target and: [s2 lastSeq >= target]]) printNl.
+  (waitFor value: [(common value select: [:k | k >= (target - 100)]) size >= 2]) printNl.
+  (target > 200) printNl.
+  same value printNl.
+  {s1 divergences. s2 divergences} printNl.
   r close. s1 close. s2 close.
   'fin' displayNl
 ]

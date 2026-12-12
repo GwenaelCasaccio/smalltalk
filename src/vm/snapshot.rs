@@ -95,7 +95,12 @@ impl Vm {
             Some(t) => (1 + u64::from(self.replica_raised), t),
             None => (0, 0),
         };
-        for v in [on, t, self.replica_rng] {
+        // temps virtuel (`timed`) : travail facturé et instructions cachées, sinon la VM reprise
+        // aurait un autre temps que l'originale (le GC règle son rythme dessus : une réplique reprise
+        // divergeait de l'originale à la première étape du marquage)
+        let n = self.instructions();
+        let hidden = self.hidden + self.hide_from.map_or(0, |m| n - m);
+        for v in [on, t, self.replica_rng, self.billed, hidden] {
             put_u64(&mut out, v);
         }
         Ok(out)
@@ -140,6 +145,10 @@ impl Vm {
             _ => return Err("instantané invalide".into()),
         };
         let rng = r.u64()?;
+        let (billed, hidden) = (r.u64()?, r.u64()?);
+        if hidden > w[6] {
+            return Err("instantané invalide".into());
+        }
         let (end, state, segs) = crate::image::decode_with(image, &[0; 32], false)?;
         if end > self.mem.len() as u64 * 8 {
             return Err("instantané d'une mémoire plus grande".into());
@@ -173,6 +182,9 @@ impl Vm {
         self.retired = retired;
         self.armed = 0;
         self.countdown = 0;
+        self.billed = billed;
+        self.hidden = hidden;
+        self.hide_from = None;
         self.irq_fps = irq;
         self.deny_spawn = deny_spawn != 0;
         self.deny_native = deny_native != 0;
