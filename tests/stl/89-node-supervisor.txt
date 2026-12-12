@@ -1,0 +1,33 @@
+true
+21
+true
+22
+true
+1
+#stopped
+true
+true
+true
+(#oneForAll (false false false ) )
+0
+true
+true
+(#restForOne (true false false ) )
+1
+nil
+0
+0
+true
+#shutdown
+3
+#stopped
+#shutdown
+nil
+true
+true
+#stopped
+#shutdown
+true
+9
+#stopped
+fin

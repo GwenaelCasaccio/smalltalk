@@ -1,0 +1,25 @@
+--- description
+Nœud nt-beta — sans secret ; battements 1000 ms, délai 5000 ms
+Écoute 127.0.0.1:47590 ; poignées de main refusées : 0
+Pairs (0)
+Noms : réponse
+
+--- application
+'Nœuds'
+true
+true
+true
+true
+true
+true
+true
+'Port invalide : abc'
+true
+'Pas de pair personne'
+'Pair fermé : nt-beta'
+true
+true
+'nt-gamma'
+true
+true
+fin

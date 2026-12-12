@@ -553,6 +553,9 @@ impl Net {
 
     /// Connexion (asynchrone) à `hôte:port` ; options `tls`, `pin=EMPREINTE`.
     pub fn connect(&mut self, addr: &str, opts: &str) -> R {
+        if addr.starts_with("rendezvous:") {
+            return fail("rendezvous: only through the relay of a web page (wasm/relay.mjs)");
+        }
         if let Some(path) = unix_path(addr) {
             return self.connect_unix(path.to_string());
         }

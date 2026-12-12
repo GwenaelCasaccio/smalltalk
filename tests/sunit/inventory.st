@@ -14,9 +14,11 @@ TestCase subclass: InventoryTest [
    761 -> 765 : Platform >> readPreference: et writePreference:with: (fichiers de préférences
    communs, I18n les prend aussi), UiSettings class >> load et UiSettings >> save (étape 6) ;
    765 -> 767 : NativePlatform >> displayTransport: (l'assistant, qui quitte DisplaySession class >>
-   open:) et WebPlatform >> displayTransport: (la socket réservée de la page, étape 10)"
+   open:) et WebPlatform >> displayTransport: (la socket réservée de la page, étape 10) ; 767 -> 768
+   (2026-12-12) : Node >> connect:options:, la connexion d'un nœud à un autre (Socket ; journal
+   distribution.md, étape 2)"
   InventoryTest class >> ceilings [
-    ^#(#(#service 16) #(#state 9) #(#serviceMethods 767) #(#stateMethods 18)
+    ^#(#(#service 16) #(#state 9) #(#serviceMethods 768) #(#stateMethods 18)
        #(#writtenClassVariables 200) #(#stateClassVariables 21) #(#undeclaredClassVariables 174) #(#primitiveMethods 310))
   ]
   testCeilings [

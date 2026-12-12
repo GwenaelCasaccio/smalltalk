@@ -1,0 +1,19 @@
+'beta'
+2
+true
+3
+true
+20
+(1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 )
+false
+6
+true
+true
+true
+(#timeout #timeout )
+true
+true
+(#closed #closed )
+true
+OrderedCollection ((#send 'a' 'b' #hello ) (#send 'b' 'a' #hello ) (#send 'b' 'a' #ready ) (#send 'a' 'b' #ready ) (#send 'a' 'b' #d ) (#send 'a' 'b' #d ) (#send 'a' 'b' #d ) (#send 'a' 'b' #d ) (#send 'a' 'b' #d ) (#send 'a' 'b' #d ) (#send 'b' 'a' #r ) (#send 'b' 'a' #r ) (#send 'b' 'a' #r ) (#send 'b' 'a' #r ) (#send 'b' 'a' #r ) (#send 'b' 'a' #r ) (#send 'a' 'b' #f ) (#send 'a' 'b' #f ) (#send 'a' 'b' #f ) (#send 'a' 'b' #f ) (#send 'a' 'b' #f ) (#send 'a' 'b' #f ) (#send 'a' 'b' #d ) (#send 'b' 'a' #r ) (#send 'a' 'b' #f ) (#send 'a' 'b' #bye ) )
+fin

@@ -26,6 +26,7 @@ Historique des plans, détails de mise en œuvre et mesures, rangés par thème.
 | [code.md](code.md) | Outils du code : miroirs, modèles, différences, bootstrap, déploiement, catégories, changesets |
 | [conteneurs.md](conteneurs.md) | Conteneurs : mondes, VM enfants, ordonnancement, priorités, modèles, outil |
 | [vats.md](vats.md) | Vats et vats légers |
+| [distribution.md](distribution.md) | Distribution : nœuds à la Erlang (CapTP par le réseau, VM lancées à distance, liens, superviseurs) |
 | [registre.md](registre.md) | Miroirs d'objets et registre de données |
 | [plans.md](plans.md) | Plans (outline), agenda, sécurité des plans, bases de plans |
 | [odb.md](odb.md) | Base objet transactionnelle |

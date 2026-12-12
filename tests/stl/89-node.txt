@@ -1,0 +1,43 @@
+47510
+'beta'
+true
+2
+5
+true
+'alpha'
+('beta' )
+'no object offered to this vat'
+#local
+true
+#closed
+true
+('alpha voit local' 'beta voit closed' )
+true
+0
+true
+true
+'alpha'
+'gamma'
+1
+10
+'poignée de main : secret d'un seul côté'
+'poignée de main : secret faux'
+5
+true
+#refusee
+true
+true
+true
+1
+1
+true
+#timeout
+true
+7
+true
+('page-a' 'page-b' )
+'b'
+3
+true
+#personne
+fin

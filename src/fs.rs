@@ -2987,6 +2987,43 @@ mod tests {
         assert_eq!(wait_net(&mut m, c, ERROR) & ERROR, ERROR);
     }
 
+    /// `rendezvous:SALLE` (réseau simulé, comme le relais de la page) : la première connexion
+    /// attend, la deuxième la rejoint ; la salle sert ensuite à la paire suivante ; une connexion
+    /// qui attend et se ferme libère la salle ; une salle vide ou trop longue est refusée.
+    #[test]
+    fn memfs_rendezvous() {
+        use crate::net::*;
+        let mut m = MemFs::new();
+        let st = |m: &mut MemFs, id: i64| m.call(NET_STATE, id.to_string().as_bytes(), b"").0;
+        let a = m.call(NET_CONNECT, b"rendezvous:salle", b"").0;
+        assert!(a > 0);
+        assert_eq!(st(&mut m, a) & CONNECTED, 0);
+        let b = m.call(NET_CONNECT, b"rendezvous:salle", b"").0;
+        assert_eq!(st(&mut m, a) & CONNECTED, CONNECTED);
+        assert_eq!(st(&mut m, b) & CONNECTED, CONNECTED);
+        assert_eq!(m.call(NET_WRITE, a.to_string().as_bytes(), b"ping").0, 4);
+        assert_eq!(s(m.call(NET_READ, b.to_string().as_bytes(), b"100")).1, "ping");
+        assert_eq!(m.call(NET_WRITE, b.to_string().as_bytes(), b"pong").0, 4);
+        assert_eq!(s(m.call(NET_READ, a.to_string().as_bytes(), b"100")).1, "pong");
+        // une autre salle ne rejoint pas
+        let c = m.call(NET_CONNECT, b"rendezvous:autre", b"").0;
+        let d = m.call(NET_CONNECT, b"rendezvous:salle", b"").0;
+        assert_eq!(st(&mut m, c) & CONNECTED, 0);
+        assert_eq!(st(&mut m, d) & CONNECTED, 0);
+        // celle qui attend se ferme : la suivante attend à son tour
+        m.call(NET_CLOSE, d.to_string().as_bytes(), b"");
+        let e = m.call(NET_CONNECT, b"rendezvous:salle", b"").0;
+        assert_eq!(st(&mut m, e) & CONNECTED, 0);
+        let f = m.call(NET_CONNECT, b"rendezvous:salle", b"").0;
+        assert_eq!(st(&mut m, e) & CONNECTED, CONNECTED);
+        assert_eq!(st(&mut m, f) & CONNECTED, CONNECTED);
+        // fin d'un côté : l'autre voit la fin
+        m.call(NET_CLOSE, a.to_string().as_bytes(), b"");
+        assert_eq!(st(&mut m, b) & EOF, EOF);
+        assert!(m.call(NET_CONNECT, b"rendezvous:", b"").0 < 0);
+        assert!(m.call(NET_CONNECT, format!("rendezvous:{}", "x".repeat(129)).as_bytes(), b"").0 < 0);
+    }
+
     #[cfg(feature = "native")]
     #[test]
     fn memfs_network_and_crypto() {

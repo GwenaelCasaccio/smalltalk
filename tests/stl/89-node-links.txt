@@ -1,0 +1,21 @@
+1
+true
+'vm : 'détruit''
+true
+true
+'fatale : 'temps dépassé''
+true
+'déjà : 'temps dépassé''
+true
+'locale : 'détruit''
+true
+true
+true
+(true 'détruit' )
+true
+true
+true
+'nœud : #nodedown'
+true
+false
+fin
