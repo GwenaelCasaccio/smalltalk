@@ -1,6 +1,6 @@
-('reflector: empty frame' 'reflector: bad room' 'reflector: bad tick' 'reflector: bad welcome' 'reflector: bad message' 'reflector: bad member event' 'reflector: unknown frame' 'reflector: bad room' )
+('reflector: empty frame' 'reflector: bad room' 'reflector: bad tick' 'reflector: bad welcome' 'reflector: bad message' 'reflector: bad member event' 'reflector: unknown frame' 'reflector: bad room' 'reflector: bad direct' 'reflector: bad welcome' )
 (1 1 )
-(2 2 2 )
+(2 2 (1 2 ) )
 (1 1 )
 true
 true
@@ -10,13 +10,16 @@ true
 true
 ('1:un1' '1:un2' '1:un3' '1:un4' '1:un5' '2:deux1' '2:deux2' '2:deux3' '2:deux4' '2:deux5' )
 (#arrived #message )
+true
+true
+true
+true
+true
+(#direct 2 'pour un' )
+false
+true
 2
 true
-true
-true
-true
-2
-13
 true
 (#error 'join expected' )
 nil
@@ -25,7 +28,7 @@ nil
 'reflector: bad room'
 3
 true
-(#arrived #departed )
+(#departed )
 true
 true
 true

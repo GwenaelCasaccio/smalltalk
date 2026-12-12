@@ -101,11 +101,15 @@ Object subclass: Socket [
   ]
   "--- lecture : données reçues mises en tampon"
   buffered [ ^buf size - pos + 1 ]
-  pull [
+  pull [ ^self pull: 65536 ]
+  "lit ce qui est arrivé, jusqu'à avoir n octets en tampon : une lecture qui rend moins que le
+   maximum a tout pris (pas d'appel de plus pour l'apprendre) ; pas plus d'avance que demandé,
+   car chaque ajout recopie le tampon (un flot de plusieurs Mo déjà arrivé coûterait sinon le carré
+   de sa taille, et des collectes dans un petit tas) : le reste attend dans le système"
+  pull: n [
     | st |
     closed ifTrue: [^self].
-    "une lecture qui rend moins que le maximum a tout pris : pas d'appel de plus pour l'apprendre"
-    [(st := Socket sys: 49 a: ids b: '65536') > 0] whileTrue: [
+    [self buffered < n and: [(st := Socket sys: 49 a: ids b: '65536') > 0]] whileTrue: [
       pos > (buf size // 2) ifTrue: [buf := buf copyFrom: pos to: buf size. pos := 1].
       buf := buf , Fs primFetch.
       st < 65536 ifTrue: [^self]]
@@ -125,14 +129,14 @@ Object subclass: Socket [
   ]
   "exactement n octets (moins à la fin)"
   receive: n [
-    self waitUntil: [self pull. self buffered >= n or: [self ended]].
+    self waitUntil: [self pull: n. self buffered >= n or: [self ended]].
     ^self take: (n min: self buffered)
   ]
   "ligne suivante (sans le saut de ligne ni le retour chariot), nil à la fin"
   nextLine [
     | i l nl |
     nl := String with: (Character value: 10).
-    self waitUntil: [self pull. (buf indexOfSubstring: nl startingAt: pos) > 0 or: [self ended]].
+    self waitUntil: [self pull: self buffered + 65536. (buf indexOfSubstring: nl startingAt: pos) > 0 or: [self ended]].
     i := buf indexOfSubstring: nl startingAt: pos.
     i = 0 ifTrue: [^self buffered > 0 ifTrue: [self take: self buffered] ifFalse: [nil]].
     l := self take: i - pos + 1.

@@ -92,7 +92,7 @@ Object subclass: VmWorld [
    gardé en pause"
   VmWorld class >> makeTemplate [
     | t |
-    t := self new.
+    t := self spawn: Platform current templatePlacement.
     t evaluate: 'nil'.
     t pause.
     Template := t.
@@ -159,7 +159,9 @@ Object subclass: VmWorld [
    chacun), ou nil"
   VmWorld class >> primLink: a with: b [ <primitive: #vmWorldLinkWith> ^nil ]
   "op des VM enfants à argument texte (86 VM_PRIORITY, 87 VM_MAXVMS) : son statut"
-  VmWorld class >> primVmOp: op args: aString [ <primitive: #vmWorldVmOpArgs> ^-22 ]
+  VmWorld class >> primVmOp: op args: aString [ ^self primVmOp: op args: aString data: nil ]
+  "bytes : octets de l'op (VM_SNAPSHOT append), nil sinon"
+  VmWorld class >> primVmOp: op args: aString data: bytes [ <primitive: #vmWorldVmOpArgs> ^-22 ]
   "empreinte de la mémoire de cette VM (62 bits ; op MEM_DIGEST) : deux répliques qui ont reçu les
    mêmes entrées ont la même (plan Croquet, docs/journal/croquet.md)"
   VmWorld class >> memoryDigest [ ^self primVmOp: 91 args: '' ]
@@ -807,6 +809,6 @@ Delay class extend [
 
 "unité du noyau : noms libres déclarés (82-units.st, vérifié par tests/sunit/kernelunits.st)"
 "requires: Array Character Delay DelayQueue Dictionary DomainError Error FileError Fs IdentityDictionary
-  Integer Job LowSpaceWatcher Object OrderedCollection Primitive PrimitiveServer Processor RemotePort
-  ReplicaWorld RpcVmTransport Semaphore Smalltalk String Transcript Vat VatConnection WeakRegistry Wire World
-  WriteStream"
+  Integer Job LowSpaceWatcher Object OrderedCollection Platform Primitive PrimitiveServer Processor
+  RemotePort ReplicaWorld RpcVmTransport Semaphore Smalltalk String Transcript Vat VatConnection WeakRegistry
+  Wire World WriteStream"

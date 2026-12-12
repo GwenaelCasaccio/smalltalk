@@ -55,5 +55,14 @@ Eval [
   {(ReplicaRandom seed: 7) next = (ReplicaRandom seed: 7) next. (ReplicaRandom seed: 7) next = (ReplicaRandom seed: 8) next.
    ((1 to: 1000) collect: [:i | (ReplicaRandom seed: 3) between: 1 and: 6]) asSet size.
    [:g | ((1 to: 2000) collect: [:i | g between: 1 and: 6]) asSet size] value: (ReplicaRandom seed: 3)} printNl.
+  '--- réplique scellée : heure murale de la réplique, aléa amorcé, hôte refusé' displayNl.
+  {r1. r2} do: [:r | r eval: '{Fs wallClock. Crypto randomHex: 8}' at: t0 + 700000].
+  ((r1 nextOutputTimeoutMs: 5000) = (r2 nextOutputTimeoutMs: 5000)) printNl.
+  r1 eval: 'Fs wallClock' at: t0 + 700000.
+  (r1 nextOutputTimeoutMs: 5000) printNl.
+  #('Fs readFile: ''/etc/passwd''' 'Fs writeFile: ''/x'' contents: ''y''' 'Smalltalk getenv: ''HOME''' 'Fs cwd'
+    '(Socket connectAddress: ''localhost:1'' options: '''') waitConnectedMs: 10') do: [:src |
+      r1 eval: '[' , src , '. #permis] on: Error do: [:e | #refuse]' at: t0 + 700000.
+      (r1 nextOutputTimeoutMs: 5000) printNl].
   r1 kill. r2 kill. r3 kill
 ]

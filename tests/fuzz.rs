@@ -972,8 +972,8 @@ const REFLECTOR: Target = Target {
     // qui se réécrit octet pour octet ; même liste de refus que wasm/reflector.mjs (test sous Node)
     driver: r#"
 Eval [
-  Fuzz seeds: ({#(#join 'salle'). #(#submit 'x'). #(#submit ''). #(#welcome 7 3 2 1). #(#message 1 99 2 'abc').
-    #(#arrived 1 2 3). #(#departed 4 5 6). #(#tick 1234567). #(#error 'non')} collect: [:e | ReflectorFrame encode: e]).
+  Fuzz seeds: ({#(#join 'salle'). #(#submit 'x'). #(#submit ''). #(#welcome 7 3 2 2 #(1 2)). #(#direct 3 'abc'). #(#message 1 99 2 'abc').
+    #(#arrived 1 2 3). #(#departed 4 5 6). #(#tick 8 1234567). #(#error 'non')} collect: [:e | ReflectorFrame encode: e]).
   Fuzz run: [:in | | e |
     e := [ReflectorFrame decode: in] on: ReflectorError do: [:x | nil].
     e isNil
@@ -984,7 +984,21 @@ Eval [
 ]
 "#,
     lisp: &[],
-    dictionary: &[b"J", b"S", b"E", b"T", b"W", b"A", b"D", b"M", &[0; 8], &[0xff; 8], &[0; 4]],
+    dictionary: &[
+        b"J",
+        b"S",
+        b"E",
+        b"T",
+        b"W",
+        b"A",
+        b"D",
+        b"M",
+        b"P",
+        &[0; 8],
+        &[0xff; 8],
+        &[0; 4],
+        &[0, 0, 0, 1],
+    ],
     max_len: 160,
     budget: 50_000_000,
 };

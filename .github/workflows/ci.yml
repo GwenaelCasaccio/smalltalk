@@ -109,6 +109,9 @@ jobs:
       # nœuds (plan des nœuds, étape 8) : deux pages se rejoignent par le rendez-vous du relais
       - name: deux pages, deux nœuds (rendez-vous du relais)
         run: node wasm/node-smoke.mjs web/www/vm_web.wasm web/www/st.img
+      # session répliquée (plan Croquet, étape 4) : la seconde page arrive par instantané
+      - name: deux pages, une session répliquée (réflecteur du relais)
+        run: node wasm/session-smoke.mjs web/www/vm_web.wasm web/www/st.img
 
   # JIT (étape 6 du plan du JIT) : bloquant sur les trois plateformes. L'interpréteur est l'oracle
   # (mêmes sorties, mêmes erreurs, même compte d'instructions) ; sur aarch64 le code natif produit

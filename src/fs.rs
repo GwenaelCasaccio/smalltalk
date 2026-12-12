@@ -220,7 +220,10 @@ pub const EXIT_STATUS: u64 = 75;
 /// hérité), ses éléments de démarrage = `p2` coupé aux octets nuls ;
 /// ou `from=ID [native] [clock=T] …` : copie de l'enfant green ID, qui doit attendre (garé ou en
 /// pause) ; la copie reprend son attente ; `clock=T` : elle est en mode réplique, heure T µs, voir
-/// `REPLICA_CLOCK` ; pas pour un enfant d'un Web Worker) = fork de la VM : l'enfant est une copie
+/// `REPLICA_CLOCK` ; pas pour un enfant d'un Web Worker) ; ou `snap=K [native|pool] …` : reprise
+/// de l'instantané reçu K (`VM_SNAPSHOT`) d'une réplique, dans une VM du même programme (code de
+/// départ d'origine), scellée et sans enfants ; `-EINVAL` si ce n'est pas l'instantané valide
+/// d'une réplique de la même taille de mémoire ; sinon = fork de la VM : l'enfant est une copie
 /// exacte (mémoire `[0, fin)` sauf les zones sautées, pile `[début-de-pile, 8 sp)`, registres,
 /// code, interruptions, horloge) qui revient du même `Sys` avec 0 ; le parent reçoit son numéro
 /// (≥ 1), `-EINVAL` si les zones sont fausses. L'enfant n'a ni terminal, ni système de fichiers,
@@ -311,6 +314,15 @@ pub const MEM_DIGEST: u64 = 91;
 /// après les échéances, et `VM_RECV` ne rend un message qu'une fois vu ainsi. Hors de ce mode :
 /// `-EPERM` ; texte invalide : `-EINVAL`. Traitée par la VM.
 pub const REPLICA_CLOCK: u64 = 92;
+/// Instantané d'une réplique, pour un arrivant d'une session répliquée (plan Croquet, étape 4) :
+/// `p1` = `take ID` (enfant ID au repos : garé, tous ses messages lus, sinon `-EAGAIN` → taille ;
+/// gardé jusqu'à `drop ID`),
+/// `read ID DÉBUT N` (N ≤ 1 Mio → octets à lire par `FETCH`), `drop ID` ; `new` (→ n° K d'un
+/// instantané reçu), `append K` (`p2` = octets suivants → taille reçue ; `-EFBIG` au-delà de la
+/// mémoire plus 64 Mio, l'instantané est alors oublié), `forget K`. Un instantané reçu se reprend
+/// par `VM_SPAWN snap=K` (seulement celui d'une réplique : la VM reprise est toujours scellée et
+/// sans enfants). Traitée par la VM.
+pub const VM_SNAPSHOT: u64 = 93;
 /// Champs de `STAT_ALL` pour `path`, ajoutés à `out` ; statut négatif si `path` n'existe pas.
 fn stat_fields<F: Fs + ?Sized>(fs: &mut F, path: &str, out: &mut Vec<u8>) -> i64 {
     let p = path.as_bytes();
@@ -480,6 +492,7 @@ pub const EAGAIN: i64 = 11;
 pub const EPIPE: i64 = 32;
 pub const ENOSYS: i64 = 38;
 pub const ENOTEMPTY: i64 = 39;
+pub const EFBIG: i64 = 27;
 
 /// Système d'exploitation vu par la VM. Renvoie `(statut, données)` : pour les opérations qui produisent
 /// des octets, le statut est leur nombre.

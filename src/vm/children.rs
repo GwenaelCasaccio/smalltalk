@@ -447,11 +447,13 @@ fn clone_vm(src: &Vm, zones: &[(u64, u64)], at_sys: bool) -> Option<Box<Vm>> {
     child.foreign = src.foreign;
     child.replica = src.replica;
     child.replica_raised = src.replica_raised;
+    child.replica_rng = src.replica_rng;
     child.term_size = src.term_size;
     // code : celui de la source (code ajouté et remplacements compris), même service de
     // compilation, même JIT (cache partagé : même code, mêmes régions)
     child.code_base = src.code_base;
     child.patched = src.patched.clone();
+    child.set_originals(src.originals());
     child.debug_info = src.debug_info.clone();
     child.code_service = src.code_service.as_ref().and_then(|s| s.fork());
     child.jit = src.jit.as_ref().and_then(|j| j.fork());
@@ -490,6 +492,12 @@ impl Vm {
     /// `VM_SPAWN` : copie de cette VM (`args` = `[native] fin début-de-pile [début fin]…`, octets).
     pub(crate) fn spawn(&mut self, args: &str) -> i64 {
         let words: Vec<&str> = args.split_whitespace().collect();
+        if let Some(k) = words.iter().find_map(|w| w.strip_prefix("snap=")) {
+            return match k.parse::<u64>() {
+                Ok(k) => self.spawn_snapshot(k, &words),
+                Err(_) => -fs::EINVAL,
+            };
+        }
         if let Some(src) = words.iter().find_map(|w| w.strip_prefix("from=")) {
             return match src.parse::<u64>() {
                 Ok(id) => self.spawn_from(id, &words),
@@ -578,6 +586,119 @@ impl Vm {
         self.adopt(child, words, kind, None, priority)
     }
 
+    /// `VM_SPAWN snap=K` : reprise de l'instantané reçu K (d'un autre participant : non fiable)
+    /// dans une VM du même programme ; seulement une réplique, toujours scellée et sans enfants ;
+    /// pas de JIT (son cache est celui de notre code, pas du code ajouté de l'instantané).
+    fn spawn_snapshot(&mut self, k: u64, words: &[&str]) -> i64 {
+        let kind = match placement(self, words) {
+            Ok(k) => k,
+            Err(e) => return e,
+        };
+        let priority = match priority_word(words) {
+            Ok(p) => p.unwrap_or(DEFAULT_PRIORITY),
+            Err(e) => return e,
+        };
+        if kind == Kind::Worker {
+            return -fs::EINVAL;
+        }
+        let Some(data) = self.snapshots_in.remove(&k) else {
+            return -fs::ENOENT;
+        };
+        let Ok(mut child) = Vm::with_memory(self.pristine_code(), self.mem.len()) else {
+            return -fs::EINVAL;
+        };
+        child.code_base = self.code_base;
+        child.code_service = self.code_service.as_ref().and_then(|s| s.fork());
+        child.coverage = self.coverage.clone();
+        if child.restore_snapshot(&data).is_err() || child.replica.is_none() {
+            return -fs::EINVAL;
+        }
+        child.deny_spawn = true;
+        child.deny_native = true;
+        self.adopt(Box::new(child), words, kind, None, priority)
+    }
+
+    /// `VM_SNAPSHOT` (voir `fs::VM_SNAPSHOT`).
+    fn snapshot_op(&mut self, args: &str, data: &[u8]) -> i64 {
+        let w: Vec<&str> = args.split_whitespace().collect();
+        let num = |i: usize| w.get(i).and_then(|x| x.parse::<u64>().ok());
+        match (w.first().copied(), w.len()) {
+            (Some("take"), 2) => {
+                let Some(id) = num(1) else { return -fs::EINVAL };
+                let snap = match self.children.get(&id) {
+                    Some(Child {
+                        task: Some(task), link, ..
+                    }) if link.lock().state == ChildState::Alive => task
+                        .with_vm(|vm| {
+                            // au repos : garée (rien à faire), tout message reçu déjà lu ; l'instantané
+                            // est alors l'état après le dernier message envoyé, sans rien y changer
+                            let idle = vm.park.is_some() && !link.has_inbox() && !vm.replica_raised;
+                            if idle {
+                                vm.snapshot().map_err(|_| -fs::EIO)
+                            } else {
+                                Err(-fs::EAGAIN)
+                            }
+                        })
+                        // en pleine tranche dans le groupe de fils : à redemander
+                        .map_err(|e| if e == -fs::EINVAL { -fs::EAGAIN } else { e }),
+                    Some(Child { remote: Some(_), .. }) => Err(-fs::ENOSYS),
+                    _ => Err(-fs::ESRCH),
+                };
+                match snap {
+                    Ok(b) => {
+                        self.bill(b.len() as u64, super::BULK_BYTES_PER_INSTR);
+                        let n = b.len() as i64;
+                        self.snapshots_out.insert(id, b);
+                        n
+                    }
+                    Err(e) => e,
+                }
+            }
+            (Some("read"), 4) => {
+                let (Some(id), Some(off), Some(n)) = (num(1), num(2), num(3)) else {
+                    return -fs::EINVAL;
+                };
+                if n > 1 << 20 {
+                    return -fs::EINVAL;
+                }
+                let Some(b) = self.snapshots_out.get(&id) else { return -fs::ENOENT };
+                let off = (off as usize).min(b.len());
+                let end = off.saturating_add(n as usize).min(b.len());
+                self.sys_result = b[off..end].to_vec();
+                (end - off) as i64
+            }
+            (Some("drop"), 2) => match num(1).and_then(|id| self.snapshots_out.remove(&id)) {
+                Some(_) => 0,
+                None => -fs::ENOENT,
+            },
+            (Some("new"), 1) => {
+                self.next_snapshot_in += 1;
+                self.snapshots_in.insert(self.next_snapshot_in, Vec::new());
+                self.next_snapshot_in as i64
+            }
+            (Some("append"), 2) => {
+                let Some(k) = num(1) else { return -fs::EINVAL };
+                let limit = self.mem.len() * 8 + (64 << 20);
+                let Some(b) = self.snapshots_in.get_mut(&k) else {
+                    return -fs::ENOENT;
+                };
+                if b.len() + data.len() > limit {
+                    self.snapshots_in.remove(&k);
+                    return -fs::EFBIG;
+                }
+                b.extend_from_slice(data);
+                let n = b.len() as i64;
+                self.bill(data.len() as u64, super::BULK_BYTES_PER_INSTR);
+                n
+            }
+            (Some("forget"), 2) => match num(1).and_then(|k| self.snapshots_in.remove(&k)) {
+                Some(_) => 0,
+                None => -fs::ENOENT,
+            },
+            _ => -fs::EINVAL,
+        }
+    }
+
     /// `VM_SPAWN fresh` : VM neuve, même code (ajouts et remplacements compris), mémoire vide,
     /// au début du programme ; éléments de démarrage = `items` coupé aux octets nuls.
     fn spawn_fresh(&mut self, args: &str, items: &[u8]) -> i64 {
@@ -603,6 +724,7 @@ impl Vm {
             child.term_size = self.term_size;
             child.code_base = self.code_base;
             child.patched = self.patched.clone();
+            child.set_originals(self.originals());
             child.debug_info = self.debug_info.clone();
             child.code_service = self.code_service.as_ref().and_then(|s| s.fork());
             child.jit = self.jit.as_ref().and_then(|j| j.fork());
@@ -774,6 +896,11 @@ impl Vm {
                 Ok(self.spawn(&a))
             })(),
             fs::VM_FRESH => Ok(i64::from(self.fresh)),
+            fs::VM_SNAPSHOT => (|| {
+                let a = String::from_utf8_lossy(&self.mem.read_bytes(p1, l1)?).into_owned();
+                let b = self.mem.read_bytes(p2, l2)?;
+                Ok(self.snapshot_op(&a, &b))
+            })(),
             fs::NET_EVENTS => {
                 self.sys_result = self.notifier.take_ready();
                 // réplique : pas de socket ; les marques du parent dépendent du rythme réel

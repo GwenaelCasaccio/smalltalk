@@ -6,17 +6,20 @@
 
  Protocole : des trames Framing (longueur sur 4 octets, 256 Ko au plus), dont le premier octet dit
  la sorte ; nombres sur 8 (heure en µs, numéro) ou 4 octets (participant), grand-boutistes.
-   participant → réflecteur : J salle (1 à 128 octets ; la première et une seule fois), S données
-   réflecteur → participant : W heure numéro-suivant participant nombre (accueil),
-     M numéro heure participant données, A numéro heure participant (arrivée),
-     D numéro heure participant (départ), T heure (top), E texte (erreur, puis fin)
- Les numéros se suivent sans trou dans une salle (M, A, D) ; l'heure ne recule jamais.
+   participant → réflecteur : J salle (1 à 128 octets ; la première et une seule fois), S données,
+     P destinataire données (envoi direct, étape 4 : instantané pour un arrivant)
+   réflecteur → participant : W heure numéro-suivant participant nombre participants… (accueil :
+     les présents dans l'ordre d'arrivée, lui compris, en dernier), M numéro heure participant
+     données, A numéro heure participant (arrivée), D numéro heure participant (départ), T numéro
+     heure (top), P expéditeur données (envoi direct : ni numéroté ni daté), E texte (erreur, puis fin)
+ Les numéros se suivent sans trou dans une salle (M, A, D, T : tout le flot) ; l'heure ne recule
+ jamais.
 
    r := Reflector new.  r listenOn: 7100.            (ou r attach: unTransport : salle en mémoire)
    c := ReflectorClient connect: 'hôte:7100' room: 'salle'.
-   c onEvent: [:e | …].  c submit: 'octets'.  c close.
- Les événements rendus : #(#message n t p données) #(#arrived n t p) #(#departed n t p) #(#tick t)
- #(#error texte) ; ReflectorFrame decode: les lit (ReflectorError sinon)."
+   c onEvent: [:e | …].  c submit: 'octets'.  c send: 'octets' to: 2.  c close.
+ Les événements rendus : #(#message n t p données) #(#arrived n t p) #(#departed n t p) #(#tick n t)
+ #(#direct p données) #(#error texte) ; ReflectorFrame decode: les lit (ReflectorError sinon)."
 
 WireError subclass: ReflectorError [ ]
 
@@ -31,11 +34,18 @@ Object subclass: ReflectorFrame [
   ]
   ReflectorFrame class >> join: aRoom [ ^'J' , aRoom ]
   ReflectorFrame class >> submit: aString [ ^'S' , aString ]
-  ReflectorFrame class >> welcome: t seq: n id: p members: k [ ^'W' , (self u64: t) , (self u64: n) , (self u32: p) , (self u32: k) ]
+  ReflectorFrame class >> welcome: t seq: n id: p members: ids [
+    | s |
+    s := WriteStream on: (String new: 25 + (4 * ids size)).
+    s nextPutAll: 'W'; nextPutAll: (self u64: t); nextPutAll: (self u64: n); nextPutAll: (self u32: p); nextPutAll: (self u32: ids size).
+    ids do: [:i | s nextPutAll: (self u32: i)].
+    ^s contents
+  ]
+  ReflectorFrame class >> direct: p data: aString [ ^'P' , (self u32: p) , aString ]
   ReflectorFrame class >> message: n time: t from: p data: aString [ ^'M' , (self u64: n) , (self u64: t) , (self u32: p) , aString ]
   ReflectorFrame class >> arrived: n time: t id: p [ ^'A' , (self u64: n) , (self u64: t) , (self u32: p) ]
   ReflectorFrame class >> departed: n time: t id: p [ ^'D' , (self u64: n) , (self u64: t) , (self u32: p) ]
-  ReflectorFrame class >> tick: t [ ^'T' , (self u64: t) ]
+  ReflectorFrame class >> tick: n time: t [ ^'T' , (self u64: n) , (self u64: t) ]
   ReflectorFrame class >> error: aString [ ^'E' , aString ]
   "nombre grand-boutiste de k octets à partir de i"
   ReflectorFrame class >> in: s at: i count: k [
@@ -44,8 +54,9 @@ Object subclass: ReflectorFrame [
     i to: i + k - 1 do: [:j | n := n * 256 + (s at: j) value].
     ^n
   ]
-  "trame -> #(#join salle) #(#submit données) #(#welcome t n p k) #(#message n t p données)
-   #(#arrived n t p) #(#departed n t p) #(#tick t) #(#error texte) ; ReflectorError sinon"
+  "trame -> #(#join salle) #(#submit données) #(#welcome t n p k ids) #(#message n t p données)
+   #(#arrived n t p) #(#departed n t p) #(#tick n t) #(#direct p données) #(#error texte) ;
+   ReflectorError sinon"
   ReflectorFrame class >> decode: s [
     | k n |
     (s isString and: [s notEmpty]) ifFalse: [^ReflectorError signal: 'reflector: empty frame'].
@@ -57,11 +68,17 @@ Object subclass: ReflectorFrame [
     k = $S ifTrue: [^{#submit. s copyFrom: 2 to: n}].
     k = $E ifTrue: [^{#error. s copyFrom: 2 to: n}].
     k = $T ifTrue: [
-      n = 9 ifFalse: [^ReflectorError signal: 'reflector: bad tick'].
-      ^{#tick. self in: s at: 2 count: 8}].
-    k = $W ifTrue: [
-      n = 25 ifFalse: [^ReflectorError signal: 'reflector: bad welcome'].
-      ^{#welcome. self in: s at: 2 count: 8. self in: s at: 10 count: 8. self in: s at: 18 count: 4. self in: s at: 22 count: 4}].
+      n = 17 ifFalse: [^ReflectorError signal: 'reflector: bad tick'].
+      ^{#tick. self in: s at: 2 count: 8. self in: s at: 10 count: 8}].
+    k = $W ifTrue: [| m |
+      n >= 29 ifFalse: [^ReflectorError signal: 'reflector: bad welcome'].
+      m := self in: s at: 22 count: 4.
+      n = (25 + (4 * m)) ifFalse: [^ReflectorError signal: 'reflector: bad welcome'].
+      ^{#welcome. self in: s at: 2 count: 8. self in: s at: 10 count: 8. self in: s at: 18 count: 4. m.
+        (1 to: m) asArray collect: [:i | self in: s at: 22 + (4 * i) count: 4]}].
+    k = $P ifTrue: [
+      n >= 5 ifFalse: [^ReflectorError signal: 'reflector: bad direct'].
+      ^{#direct. self in: s at: 2 count: 4. s copyFrom: 6 to: n}].
     (k = $A or: [k = $D]) ifTrue: [
       n = 21 ifFalse: [^ReflectorError signal: 'reflector: bad member event'].
       ^{k = $A ifTrue: [#arrived] ifFalse: [#departed]. self in: s at: 2 count: 8. self in: s at: 10 count: 8. self in: s at: 18 count: 4}].
@@ -77,8 +94,9 @@ Object subclass: ReflectorFrame [
     k = #join ifTrue: [^self join: (e at: 2)].
     k = #submit ifTrue: [^self submit: (e at: 2)].
     k = #error ifTrue: [^self error: (e at: 2)].
-    k = #tick ifTrue: [^self tick: (e at: 2)].
-    k = #welcome ifTrue: [^self welcome: (e at: 2) seq: (e at: 3) id: (e at: 4) members: (e at: 5)].
+    k = #tick ifTrue: [^self tick: (e at: 2) time: (e at: 3)].
+    k = #welcome ifTrue: [^self welcome: (e at: 2) seq: (e at: 3) id: (e at: 4) members: (e at: 6)].
+    k = #direct ifTrue: [^self direct: (e at: 2) data: (e at: 3)].
     k = #arrived ifTrue: [^self arrived: (e at: 2) time: (e at: 3) id: (e at: 4)].
     k = #departed ifTrue: [^self departed: (e at: 2) time: (e at: 3) id: (e at: 4)].
     k = #message ifTrue: [^self message: (e at: 2) time: (e at: 3) from: (e at: 4) data: (e at: 5)].
@@ -131,7 +149,7 @@ Object subclass: ReflectorRoom [
           nextId := nextId + 1.
           m := ReflectorMember id: nextId transport: aTransport.
           t := self stamp.
-          (m send: (ReflectorFrame welcome: t seq: seq + 1 id: m id members: members size + 1))
+          (m send: (ReflectorFrame welcome: t seq: seq + 1 id: m id members: ((members collect: [:x | x id]) add: m id; yourself) asArray))
             ifTrue: [
               members add: m.
               seq := seq + 1.
@@ -144,6 +162,13 @@ Object subclass: ReflectorRoom [
         seq := seq + 1.
         self broadcast: (ReflectorFrame message: seq time: self stamp from: aMember id data: aString)]]
   ]
+  "envoi direct au participant p de la salle (rien s'il n'y est plus)"
+  direct: aString to: p from: aMember [
+    lock critical: [| d |
+      (members includes: aMember) ifTrue: [
+        d := members detect: [:x | x id = p] ifNone: [nil].
+        d isNil ifFalse: [d send: (ReflectorFrame direct: aMember id data: aString)]]]
+  ]
   leave: aMember [
     lock critical: [
       (members includes: aMember) ifTrue: [
@@ -154,7 +179,8 @@ Object subclass: ReflectorRoom [
   tickAt: now every: tickUs [
     lock critical: [
       (members notEmpty and: [now - lastSent >= tickUs]) ifTrue: [
-        self broadcast: (ReflectorFrame tick: self stamp)]]
+        seq := seq + 1.
+        self broadcast: (ReflectorFrame tick: seq time: self stamp)]]
   ]
 ]
 
@@ -219,8 +245,10 @@ Object subclass: Reflector [
     m isNil ifTrue: [^self refuse: aTransport with: 'room full'].
     [(f := aTransport receive) notNil] whileTrue: [
       e := [ReflectorFrame decode: f] on: ReflectorError do: [:x | nil].
-      (e notNil and: [e first = #submit])
-        ifTrue: [room submit: (e at: 2) from: m]
+      (e notNil and: [e first = #submit or: [e first = #direct]])
+        ifTrue: [e first = #submit
+          ifTrue: [room submit: (e at: 2) from: m]
+          ifFalse: [room direct: (e at: 3) to: (e at: 2) from: m]]
         ifFalse: [f := nil. room leave: m. ^self refuse: aTransport with: 'submit expected']].
     room leave: m.
     aTransport close.
@@ -254,8 +282,10 @@ Object subclass: ReflectorClient [
     e first = #welcome ifFalse: [transport close. ^ReflectorError signal: 'reflector: welcome expected'].
     welcome := e
   ]
-  "#(#welcome heure numéro-suivant participant nombre)"
+  "#(#welcome heure numéro-suivant participant nombre présents)"
   welcome [ ^welcome ]
+  "les participants présents à l'arrivée, dans l'ordre d'arrivée (lui compris, en dernier)"
+  members [ ^welcome at: 6 ]
   time [ ^welcome at: 2 ]
   nextSeq [ ^welcome at: 3 ]
   id [ ^welcome at: 4 ]
@@ -274,9 +304,11 @@ Object subclass: ReflectorClient [
   ]
   isEnded [ ^ended ]
   submit: aString [ lock critical: [transport send: (ReflectorFrame submit: aString)] ]
+  "envoi direct au participant p (ni numéroté ni daté ; perdu s'il est parti)"
+  send: aString to: p [ lock critical: [transport send: (ReflectorFrame direct: p data: aString)] ]
   close [ transport close ]
 ]
 
 "unité du noyau : noms libres déclarés (82-units.st, vérifié par tests/sunit/kernelunits.st)"
 "requires: Array Character Delay Dictionary Error Object OrderedCollection RpcStreamTransport
-  Semaphore ServerSocket String WireError"
+  Semaphore ServerSocket String WireError WriteStream"

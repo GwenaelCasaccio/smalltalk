@@ -6,10 +6,12 @@
 //
 // Flot d'octets : des trames (longueur sur 4 octets grand-boutiste, 256 Ko au plus), dont le premier
 // octet dit la sorte ; nombres grand-boutistes sur 8 (heure en µs, numéro) ou 4 octets (participant).
-//   participant → réflecteur : J salle (1 à 128 octets ; la première et une seule fois), S données
-//   réflecteur → participant : W heure numéro-suivant participant nombre (accueil),
-//     M numéro heure participant données, A numéro heure participant (arrivée),
-//     D numéro heure participant (départ), T heure (top), E texte (erreur, puis fin)
+//   participant → réflecteur : J salle (1 à 128 octets ; la première et une seule fois), S données,
+//     P destinataire données (envoi direct)
+//   réflecteur → participant : W heure numéro-suivant participant nombre participants… (accueil :
+//     les présents dans l'ordre d'arrivée, lui compris, en dernier), M numéro heure participant
+//     données, A numéro heure participant (arrivée), D numéro heure participant (départ), T numéro
+//     heure (top), P expéditeur données (envoi direct : ni numéroté ni daté), E texte (erreur, puis fin)
 
 export const FRAME_LIMIT = 262144;
 
@@ -20,11 +22,12 @@ const k = (c) => Buffer.from(c, "latin1");
 export const Frame = {
   join: (room) => Buffer.concat([k("J"), Buffer.from(room)]),
   submit: (data) => Buffer.concat([k("S"), data]),
-  welcome: (t, seq, id, members) => Buffer.concat([k("W"), u64(t), u64(seq), u32(id), u32(members)]),
+  welcome: (t, seq, id, ids) => Buffer.concat([k("W"), u64(t), u64(seq), u32(id), u32(ids.length), ...ids.map(u32)]),
+  direct: (id, data) => Buffer.concat([k("P"), u32(id), data]),
   message: (seq, t, id, data) => Buffer.concat([k("M"), u64(seq), u64(t), u32(id), data]),
   arrived: (seq, t, id) => Buffer.concat([k("A"), u64(seq), u64(t), u32(id)]),
   departed: (seq, t, id) => Buffer.concat([k("D"), u64(seq), u64(t), u32(id)]),
-  tick: (t) => Buffer.concat([k("T"), u64(t)]),
+  tick: (seq, t) => Buffer.concat([k("T"), u64(seq), u64(t)]),
   error: (text) => Buffer.concat([k("E"), Buffer.from(text)]),
 };
 
@@ -38,9 +41,16 @@ export function decode(b) {
     case "J": if (n < 2 || n > 129) bad("bad room"); return { kind: "join", room: b.subarray(1) };
     case "S": return { kind: "submit", data: b.subarray(1) };
     case "E": return { kind: "error", text: b.subarray(1).toString() };
-    case "T": if (n !== 9) bad("bad tick"); return { kind: "tick", time: num(1, 8) };
-    case "W": if (n !== 25) bad("bad welcome");
-      return { kind: "welcome", time: num(1, 8), seq: num(9, 8), id: num(17, 4), members: num(21, 4) };
+    case "T": if (n !== 17) bad("bad tick"); return { kind: "tick", seq: num(1, 8), time: num(9, 8) };
+    case "W": {
+      if (n < 29) bad("bad welcome");
+      const m = num(21, 4);
+      if (n !== 25 + 4 * m) bad("bad welcome");
+      const ids = [];
+      for (let i = 0; i < m; i++) ids.push(num(25 + 4 * i, 4));
+      return { kind: "welcome", time: num(1, 8), seq: num(9, 8), id: num(17, 4), members: m, ids };
+    }
+    case "P": if (n < 5) bad("bad direct"); return { kind: "direct", id: num(1, 4), data: b.subarray(5) };
     case "A": case "D": if (n !== 21) bad("bad member event");
       return { kind: c === "A" ? "arrived" : "departed", seq: num(1, 8), time: num(9, 8), id: num(17, 4) };
     case "M": if (n < 21) bad("bad message");
@@ -105,7 +115,7 @@ export function createReflector({ tickMs = 50, maxMembers = 64, maxRooms = 1000,
   function tickAll() {
     const t = clock();
     for (const r of rooms.values())
-      if (r.members.length && t - r.lastSent >= tickMs * 1000) broadcast(r, Frame.tick(stamp(r)));
+      if (r.members.length && t - r.lastSent >= tickMs * 1000) { r.seq += 1; broadcast(r, Frame.tick(r.seq, stamp(r))); }
   }
 
   // un participant : send(trame) rend faux si elle n'a pas pu partir, close() ; rend
@@ -134,15 +144,20 @@ export function createReflector({ tickMs = 50, maxMembers = 64, maxRooms = 1000,
           r.nextId += 1;
           m = { id: r.nextId, send: peer.send, close: peer.close };
           const t = stamp(r);
-          if (!m.send(Frame.welcome(t, r.seq + 1, m.id, r.members.length + 1))) { ended = true; return; }
+          if (!m.send(Frame.welcome(t, r.seq + 1, m.id, [...r.members.map((x) => x.id), m.id]))) { ended = true; return; }
           r.members.push(m);
           r.seq += 1;
           broadcast(r, Frame.arrived(r.seq, t, m.id));
           log(`réflecteur : ${m.id} entre dans « ${r.name} » (${r.members.length})`);
           return;
         }
-        if (!e || e.kind !== "submit") return refuse("submit expected");
+        if (!e || (e.kind !== "submit" && e.kind !== "direct")) return refuse("submit expected");
         if (!r.members.includes(m)) return;
+        if (e.kind === "direct") {
+          const d = r.members.find((x) => x.id === e.id);
+          if (d) d.send(Frame.direct(m.id, e.data));
+          return;
+        }
         r.seq += 1;
         broadcast(r, Frame.message(r.seq, stamp(r), m.id, e.data));
       },

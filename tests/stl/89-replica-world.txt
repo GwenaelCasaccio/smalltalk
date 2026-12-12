@@ -20,3 +20,11 @@
 (#now 1600000 )
 --- aléa amorcé
 (true false 1 6 )
+--- réplique scellée : heure murale de la réplique, aléa amorcé, hôte refusé
+true
+(#result '(1 700000 0 )' )
+(#result '#refuse' )
+(#result '#refuse' )
+(#result '#refuse' )
+(#result '#refuse' )
+(#result '#refuse' )

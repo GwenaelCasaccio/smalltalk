@@ -134,6 +134,24 @@
 
 (define (vmw-str? o) (and (ptr? o) (= (oop-fmt o) fmt-bytes)))
 
+; VM_SNAPSHOT (op 93, plan Croquet, étape 4) par primVmOp: 93 args: texte [data: octets] : `read …`
+; rend les octets lus (chaîne), les autres un entier (statut) ; `append K` envoie ses octets
+(define (vmw-snapshot-op! argc)
+  (let ((t (arg! argc 2)) (d (if (= argc 3) (arg! argc 3) st-nil)))
+    (if (or (not (vmw-str? t)) (= (oop-size t) 0) (and (!= d st-nil) (not (vmw-str? d))))
+        0
+        (let ((r (if (!= d st-nil)
+                     (sys 93 (+ t 24) (oop-size t) (+ d 24) (oop-size d))
+                     (sys 93 (+ t 24) (oop-size t) 0 0))))
+          (if (or (< r 0) (!= (oop-byte-at t 0) 114))
+              (prim-return! argc (st-int r))
+              (begin
+                ; le résultat attend dans la VM (sys_result) : rien à relire après la collecte
+                (gc-ensure! (+ r 64))
+                (let ((s (oop-alloc cls-string fmt-bytes r)))
+                  (sys vmw-op-fetch (+ s 24) r 0 0)
+                  (prim-return! argc s))))))))
+
 ; --- VmWorld démarré depuis des fichiers (VmWorld bootFrom:size:, prim 283) : l'enfant refait son
 ; système Smalltalk à vide (globales Lisp de l'instantané du premier om-init!, nouveau tas), charge
 ; les sources, puis sert les demandes par une boucle écrite en Lisp (le noyau réduit n'a ni Wire ni
@@ -547,6 +565,7 @@
     ((= n 300)
      (let ((op (arg! argc 1)) (t (arg! argc 2)))
        (cond ((and (int? op) (= (int-val op) 91)) (prim-return! argc (st-int (vmw-digest!))))
+             ((and (int? op) (= (int-val op) 93)) (vmw-snapshot-op! argc))
              ((or (not (int? op)) (not (or (= (int-val op) 86) (= (int-val op) 87) (= (int-val op) 92))) (not (vmw-str? t))) 0)
              (else (prim-return! argc (st-int (sys (int-val op) (+ t 24) (oop-size t) 0 0)))))))
     ((= n 272)

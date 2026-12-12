@@ -69,8 +69,40 @@ VmWorld subclass: ReplicaWorld [
   "--- chez l'hôte : copie du modèle des conteneurs, réplique à l'heure us (µs), aléa amorcé"
   ReplicaWorld class >> at: us seed: seed [
     self template isNil ifTrue: [^WorldError signal: 'pas de modèle de conteneur (VmWorld makeTemplate)'].
-    ^(self cloneOf: self template options: 'clock=' , us printString , ' nospawn') startReplica: seed at: us
+    ^(self cloneOf: self template options: 'clock=' , us printString , ' nospawn ' , self replicaPlacement) startReplica: seed at: us
   ]
+  "les répliques vont où est le modèle (la page : file déterministe, Platform>>templatePlacement) :
+   un instantané ne se prend pas d'un enfant d'un Web Worker"
+  ReplicaWorld class >> replicaPlacement [ ^self template placement == #det ifTrue: ['det'] ifFalse: [''] ]
+  "--- instantanés (étape 4) : une réplique reprise de l'instantané d'un autre participant,
+   reçu par morceaux (snapshotNew, snapshotAppend:data:, fromSnapshot:)"
+  ReplicaWorld class >> snapshotNew [ ^self primVmOp: 93 args: 'new' ]
+  "taille reçue, ou WorldError (trop gros : oublié)"
+  ReplicaWorld class >> snapshotAppend: k data: aString [
+    | r |
+    r := self primVmOp: 93 args: 'append ' , k printString data: aString.
+    r < 0 ifTrue: [^WorldError signal: 'instantané refusé (' , r printString , ')'].
+    ^r
+  ]
+  ReplicaWorld class >> snapshotForget: k [ ^self primVmOp: 93 args: 'forget ' , k printString ]
+  "la réplique reprise de l'instantané reçu k (scellée, sans enfants) ; WorldError s'il n'est pas
+   celui d'une réplique de ce programme"
+  ReplicaWorld class >> fromSnapshot: k [
+    ^(self spawn: 'snap=' , k printString , ' nospawn ' , self replicaPlacement) resumeReplica
+  ]
+  resumeReplica [ outbox := OrderedCollection new ]
+  "instantané de cette réplique, au repos (après tous les messages envoyés) : sa taille ; à lire
+   par snapshotAt:size:, à rendre par dropSnapshot"
+  takeSnapshot [
+    | r k |
+    k := 0.
+    [(r := self class primVmOp: 93 args: 'take ' , self id printString) = -11 and: [k < 100000]]
+      whileTrue: [k := k + 1. (Delay forMilliseconds: 1) wait].
+    r < 0 ifTrue: [^WorldError signal: 'instantané impossible (' , r printString , ')'].
+    ^r
+  ]
+  snapshotAt: offset size: n [ ^self class primVmOp: 93 args: 'read ' , self id printString , ' ' , offset printString , ' ' , n printString ]
+  dropSnapshot [ ^self class primVmOp: 93 args: 'drop ' , self id printString ]
   startReplica: seed at: us [
     outbox := OrderedCollection new.
     self setting: #(#replica).

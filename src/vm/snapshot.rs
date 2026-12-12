@@ -95,7 +95,7 @@ impl Vm {
             Some(t) => (1 + u64::from(self.replica_raised), t),
             None => (0, 0),
         };
-        for v in [on, t] {
+        for v in [on, t, self.replica_rng] {
             put_u64(&mut out, v);
         }
         Ok(out)
@@ -139,6 +139,7 @@ impl Vm {
             (k @ (1 | 2), t) => Some((t, k == 2)),
             _ => return Err("instantané invalide".into()),
         };
+        let rng = r.u64()?;
         let (end, state, segs) = crate::image::decode_with(image, &[0; 32], false)?;
         if end > self.mem.len() as u64 * 8 {
             return Err("instantané d'une mémoire plus grande".into());
@@ -195,6 +196,7 @@ impl Vm {
         self.park = park;
         self.replica = replica.map(|(t, _)| t);
         self.replica_raised = replica.is_some_and(|(_, raised)| raised);
+        self.replica_rng = rng;
         self.set_if(if_flag != 0);
         Ok(())
     }

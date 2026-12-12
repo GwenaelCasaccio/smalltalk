@@ -2088,3 +2088,70 @@ fn replica_clock_comes_from_inputs_only() {
     assert_eq!(w.clock_us(), v.clock_us());
     assert!(w.replica.is_some());
 }
+
+#[test]
+fn replica_is_sealed_from_the_host() {
+    // TIME (heure de la réplique), CRYPTO random deux fois, sha256 (permis), READ_FILE, GETENV et
+    // CWD (refusés), puis une op permise (CODE_SIZE)
+    let code = [
+        sys(fs::TIME, 0, 0, 0, 0),
+        sys(fs::CRYPTO, 400, 8, 0, 0),
+        sys(fs::FETCH, 600, 16, 0, 0),
+        sys(fs::CRYPTO, 400, 8, 0, 0),
+        sys(fs::FETCH, 700, 16, 0, 0),
+        sys(fs::CRYPTO, 420, 6, 0, 0),
+        sys(fs::READ_FILE, 440, 4, 0, 0),
+        sys(fs::GETENV, 450, 4, 0, 0),
+        sys(fs::CWD, 0, 0, 0, 0),
+        sys(fs::CODE_SIZE, 0, 0, 0, 0),
+        vec![Halt],
+    ]
+    .concat();
+    let run = |t: u64| {
+        let mut v = Vm::with_memory(code.clone(), 256).unwrap();
+        v.set_fs(Box::new(fs::MemFs::new()));
+        v.mem.write_bytes(400, b"random 8").unwrap();
+        v.mem.write_bytes(420, b"sha256").unwrap();
+        v.mem.write_bytes(440, b"/etc").unwrap();
+        v.mem.write_bytes(450, b"HOME").unwrap();
+        v.enter_replica(t);
+        // 100 cellules de pile au-dessus des données (lectures et écritures sous son sommet)
+        v.sp = 100;
+        v.run().unwrap();
+        let a = v.mem.read_bytes(600, 16).unwrap();
+        let b = v.mem.read_bytes(700, 16).unwrap();
+        (v.stack()[100..].to_vec(), a, b, v.sys_result.clone())
+    };
+    let (s, a, b, _) = run(3_000_250);
+    let eperm = (-fs::EPERM) as u64;
+    assert_eq!(s[0], 7, "TIME : « 3 250 0 »");
+    assert_eq!(&s[1..6], [16, 16, 16, 16, 64]);
+    assert_eq!(&s[6..9], [eperm, eperm, eperm]);
+    assert!(s[9] > 0);
+    // aléa : change d'un appel à l'autre, le même pour une autre réplique de la même heure, autre
+    // pour une autre heure
+    assert_ne!(a, b);
+    let (_, a2, b2, _) = run(3_000_250);
+    assert_eq!((a.clone(), b.clone()), (a2, b2));
+    let (_, a3, _, _) = run(9);
+    assert_ne!(a, a3);
+    let mut v = vm(sys(fs::TIME, 0, 0, 0, 0));
+    v.code.push(Halt);
+    v.enter_replica(3_000_250);
+    v.run().unwrap();
+    assert_eq!(v.sys_result, b"3 250 0");
+    // hors du mode réplique : rien n'est refusé
+    let mut v = vm([sys(fs::GETENV, 450, 4, 0, 0), vec![Halt]].concat());
+    v.set_fs(Box::new(fs::MemFs::new()));
+    v.mem.write_bytes(450, b"HOME").unwrap();
+    v.run().unwrap();
+    assert_ne!(v.stack(), [eperm]);
+    // l'instantané garde l'état de l'aléa
+    let mut v = vm(vec![Nop, Halt]);
+    v.enter_replica(77);
+    v.replica_rng = 0xDEAD_BEEF;
+    v.run().unwrap();
+    let mut w = vm(vec![Nop, Halt]);
+    w.restore_snapshot(&v.snapshot().unwrap()).unwrap();
+    assert_eq!(w.replica_rng, 0xDEAD_BEEF);
+}

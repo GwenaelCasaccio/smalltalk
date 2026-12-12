@@ -23,32 +23,36 @@ const enc = (e) => {
     case "join": return Frame.join(e.room);
     case "submit": return Frame.submit(e.data);
     case "error": return Frame.error(e.text);
-    case "tick": return Frame.tick(e.time);
-    case "welcome": return Frame.welcome(e.time, e.seq, e.id, e.members);
+    case "tick": return Frame.tick(e.seq, e.time);
+    case "welcome": return Frame.welcome(e.time, e.seq, e.id, e.ids);
+    case "direct": return Frame.direct(e.id, e.data);
     case "arrived": return Frame.arrived(e.seq, e.time, e.id);
     case "departed": return Frame.departed(e.seq, e.time, e.id);
     case "message": return Frame.message(e.seq, e.time, e.id, e.data);
   }
 };
-const refusals = ["", "J", "T12", "W1", "M1234567890", "Axx", "Z", "J" + "a".repeat(129)].map((s) => {
+const refusals = ["", "J", "T12345678", "W1", "M1234567890", "Axx", "Z", "J" + "a".repeat(129), "P12", "W" + "\0".repeat(20) + "\0\0\0\x02" + "\0\0\0\x01"].map((s) => {
   try { decode(Buffer.from(s, "latin1")); return "accepte"; } catch (e) { return e.message; }
 });
 check(eq(refusals, ["reflector: empty frame", "reflector: bad room", "reflector: bad tick", "reflector: bad welcome",
-  "reflector: bad message", "reflector: bad member event", "reflector: unknown frame", "reflector: bad room"]), `refus ${JSON.stringify(refusals)}`);
+  "reflector: bad message", "reflector: bad member event", "reflector: unknown frame", "reflector: bad room",
+  "reflector: bad direct", "reflector: bad welcome"]), `refus ${JSON.stringify(refusals)}`);
 
 // fuzz : octets au hasard (graine fixe) ; refus ou réécriture identique
 let seed = 12345;
 const rnd = (n) => { seed ^= seed << 13; seed ^= seed >>> 17; seed ^= seed << 5; return (seed >>> 0) % n; };
-const kinds = "JSETWADMZ";
+const kinds = "JSETWADMPZ";
 let decoded = 0;
 for (let i = 0; i < 20000; i++) {
   // une fois sur deux, une sorte connue à sa longueur juste
   const kind = kinds[rnd(kinds.length)];
-  const good = { J: 2 + rnd(10), S: 1 + rnd(10), E: 1 + rnd(10), T: 9, W: 25, A: 21, D: 21, M: 21 + rnd(10), Z: rnd(10) + 1 };
+  const good = { J: 2 + rnd(10), S: 1 + rnd(10), E: 1 + rnd(10), T: 17, W: 25 + 4 * rnd(4), A: 21, D: 21, M: 21 + rnd(10), P: 5 + rnd(10), Z: rnd(10) + 1 };
   const n = rnd(2) ? good[kind] : rnd(40);
   const b = Buffer.alloc(n);
   for (let j = 0; j < n; j++) b[j] = rnd(256);
   if (n && rnd(4)) b[0] = kind.charCodeAt(0);
+  // accueil : le nombre de présents qui va avec la longueur
+  if (kind === "W" && n >= 29 && (n - 25) % 4 === 0 && rnd(2)) b.writeUInt32BE((n - 25) / 4, 21);
   let e;
   try { e = decode(b); } catch (x) { check(/^reflector: /.test(x.message), `erreur ${x.message}`); continue; }
   decoded++;
@@ -59,7 +63,7 @@ for (let i = 0; i < 20000; i++) {
 check(decoded > 1000, `trop peu de trames décodées (${decoded})`);
 
 // découpage : trames coupées n'importe où ; trame trop longue refusée
-const frames = [Frame.join("salle"), Frame.submit(Buffer.from("abc")), Frame.tick(7), Frame.submit(Buffer.alloc(0))];
+const frames = [Frame.join("salle"), Frame.submit(Buffer.from("abc")), Frame.tick(3, 7), Frame.submit(Buffer.alloc(0))];
 const stream = Buffer.concat(frames.map(framed));
 for (let cut = 0; cut < 50; cut++) {
   const got = [];
@@ -89,7 +93,7 @@ now += 5;
 b.send(Frame.join("x"));
 c.send(Frame.join("y"));
 check(eq(a.got.map((e) => e.kind), ["welcome", "arrived", "arrived"]), `a : ${JSON.stringify(a.got)}`);
-check(b.got[0].kind === "welcome" && b.got[0].seq === 2 && b.got[0].id === 2 && b.got[0].members === 2, "accueil de b");
+check(b.got[0].kind === "welcome" && b.got[0].seq === 2 && b.got[0].id === 2 && b.got[0].members === 2 && eq(b.got[0].ids, [1, 2]), "accueil de b");
 check(c.got[0].seq === 1 && c.got[0].id === 1, "salle séparée");
 for (let i = 1; i <= 5; i++) { now += 3; a.send(Frame.submit(Buffer.from("a" + i))); b.send(Frame.submit(Buffer.from("b" + i))); }
 now -= 100; // l'horloge recule : pas les heures du réflecteur
@@ -99,6 +103,15 @@ check(eq(seqA.map((e) => e.seq), [...Array(13).keys()].map((i) => i + 1)), `num�
 check(seqA.every((e, i) => i === 0 || e.time >= seqA[i - 1].time), "heures croissantes");
 check(eq(a.got.slice(2).map((e) => JSON.stringify(e)), b.got.slice(1).map((e) => JSON.stringify(e))), "même flot pour a et b");
 check(c.got.length === 2, "rien d'une autre salle");
+// envoi direct : seulement au destinataire, ni numéroté ni daté ; perdu pour un absent
+{
+  const na = a.got.length, nc = c.got.length;
+  b.send(Frame.direct(1, Buffer.from("pour a")));
+  b.send(Frame.direct(9, Buffer.from("personne")));
+  check(a.got.length === na + 1 && a.got.at(-1).kind === "direct" && a.got.at(-1).id === 2 && a.got.at(-1).data.toString() === "pour a", "envoi direct");
+  check(b.got.at(-1).kind !== "direct" && c.got.length === nc, "envoi direct : à personne d'autre");
+  a.got.pop();
+}
 // tops : rien depuis 50 ms
 now += 200000;
 r.tick();
@@ -149,7 +162,7 @@ if (st) {
   m1 := (e1 reject: [:e | e first = #tick]) asArray. m2 := (e2 reject: [:e | e first = #tick]) asArray.
   Transcript showCr: 'IDS ' , {c1 id. c2 id} printString.
   Transcript showCr: 'SAME ' , ((m1 copyFrom: 2 to: m1 size) = m2) printString.
-  Transcript showCr: 'SEQ ' , ((m1 collect: [:e | e at: 2]) = (1 to: 12) asArray) printString.
+  Transcript showCr: 'SEQ ' , ((e1 asArray collect: [:e | e at: 2]) = (1 to: e1 size) asArray) printString.
   Transcript showCr: 'MSGS ' , ((m2 select: [:e | e first = #message]) collect: [:e | e at: 5]) size printString.
   Transcript showCr: 'TICKS ' , ((e1 select: [:e | e first = #tick]) size >= 2) printString.
   c2 close.
@@ -193,7 +206,8 @@ if (st) {
   check(await until(() => p1.got.some((e) => e.kind === "tick")), "relais : tops");
   const flow = (c) => c.got.filter((e) => e.kind !== "tick" && e.kind !== "welcome").map((e) => JSON.stringify(e));
   check(eq(flow(p1).slice(1), flow(p2)), "relais : même flot");
-  check(eq(flow(p2).map((x) => JSON.parse(x).seq), [2, 3, 4, 5, 6, 7, 8]), `relais : numéros ${flow(p2)}`);
+  const all = p2.got.filter((e) => e.kind !== "welcome" && e.kind !== "departed").map((e) => e.seq);
+  check(eq(all, all.map((_, i) => i + 2)), `relais : numéros ${all}`);
   p2.ws.close();
   check(await until(() => p1.got.some((e) => e.kind === "departed" && e.id === 2)), "relais : départ");
   p1.ws.close();

@@ -7,10 +7,11 @@ Eval [
   Processor timeSlice: 0.
   waitFor := [:blk | | k | k := 0. [blk value or: [k >= 300]] whileFalse: [(Delay forMilliseconds: 10) wait. k := k + 1]. blk value].
   "--- trames"
-  {#(#join 'salle'). #(#submit 'x'). #(#submit ''). #(#welcome 7 3 2 1). #(#message 1 99 2 'abc'). #(#message 4294967296 1 1 '').
-   #(#arrived 1 2 3). #(#departed 4 5 6). #(#tick 1234567). #(#error 'non')} do: [:e |
+  {#(#join 'salle'). #(#submit 'x'). #(#submit ''). #(#welcome 7 3 2 2 #(1 2)). #(#direct 3 'abc'). #(#direct 1 ''). #(#message 1 99 2 'abc'). #(#message 4294967296 1 1 '').
+   #(#arrived 1 2 3). #(#departed 4 5 6). #(#tick 8 1234567). #(#error 'non')} do: [:e |
      ((ReflectorFrame decode: (ReflectorFrame encode: e)) = e) ifFalse: [('aller-retour : ' , e printString) displayNl]].
-  bad := {''. 'J'. 'T12'. 'W1'. 'M1234567890'. 'Axx'. 'Z'. 'J' , (String new: 129 withAll: $a)} collect: [:s |
+  bad := {''. 'J'. 'T12'. 'W1'. 'M1234567890'. 'Axx'. 'Z'. 'J' , (String new: 129 withAll: $a). 'P12'.
+    'W' , (String new: 20 withAll: (Character value: 0)) , (ReflectorFrame u32: 2) , (ReflectorFrame u32: 1)} collect: [:s |
     [ReflectorFrame decode: s. #accepte] on: ReflectorError do: [:e | e messageText]].
   bad printNl.
   "--- une salle, trois participants"
@@ -22,7 +23,7 @@ Eval [
   {c1 id. c1 nextSeq} printNl.
   c1 onEvent: [:e | ev1 add: e].
   c2 := ReflectorClient connect: 'localhost:47600' room: 'a'.
-  {c2 id. c2 nextSeq. c2 welcome last} printNl.
+  {c2 id. c2 nextSeq. c2 members} printNl.
   c2 onEvent: [:e | ev2 add: e].
   c3 := ReflectorClient connect: 'localhost:47600' room: 'b'.
   {c3 id. c3 nextSeq} printNl.
@@ -35,24 +36,33 @@ Eval [
   msgs := [:ev | (ev reject: [:e | e first = #tick]) asArray].
   ((msgs value: ev1) first copy at: 3 put: #t; yourself) printNl.
   (((msgs value: ev1) copyFrom: 2 to: (msgs value: ev1) size) = (msgs value: ev2)) printNl.
-  seqs := (msgs value: ev1) collect: [:e | e at: 2].
-  (seqs = (1 to: 12) asArray) printNl.
+  "tout le flot (tops compris) est numéroté sans trou"
+  seqs := ev1 asArray collect: [:e | e at: 2].
+  (seqs = (1 to: seqs size) asArray) printNl.
   times := (msgs value: ev1) collect: [:e | e at: 3].
   ((1 to: times size - 1) allSatisfy: [:i | (times at: i) <= (times at: i + 1)]) printNl.
   (((msgs value: ev2) select: [:e | e first = #message]) collect: [:e | (e at: 4) printString , ':' , (e at: 5)]) asArray printNl.
   ((msgs value: ev3) collect: [:e | e first]) printNl.
-  ((ev3 detect: [:e | e first = #message]) at: 2) printNl.
+  ((ev3 asArray collect: [:e | e at: 2]) = (1 to: ev3 size) asArray) printNl.
   "--- tops quand rien ne se passe : l'heure avance"
   (Delay forMilliseconds: 300) wait.
-  f := (ev1 select: [:e | e first = #tick]) collect: [:e | e at: 2].
+  f := (ev1 select: [:e | e first = #tick]) collect: [:e | e at: 3].
   (f size >= 3) printNl.
   (f first >= times last) printNl.
   ((1 to: f size - 1) allSatisfy: [:i | (f at: i) < (f at: i + 1)]) printNl.
+  "--- envoi direct : au seul destinataire, ni numéroté ni daté ; perdu pour un absent"
+  ev2 := OrderedCollection new. ev3 := OrderedCollection new.
+  c2 send: 'pour un' to: c1 id.
+  c2 send: 'personne' to: 99.
+  (waitFor value: [ev1 anySatisfy: [:e | e first = #direct]]) printNl.
+  (ev1 detect: [:e | e first = #direct]) printNl.
+  ((ev2 , ev3) anySatisfy: [:e | e first = #direct]) printNl.
   "--- départ"
   c2 close.
   (waitFor value: [ev1 anySatisfy: [:e | e first = #departed]]) printNl.
   ((ev1 detect: [:e | e first = #departed]) at: 4) printNl.
-  ((ev1 detect: [:e | e first = #departed]) at: 2) printNl.
+  seqs := (ev1 reject: [:e | e first = #direct]) asArray collect: [:e | e at: 2].
+  (seqs = (1 to: seqs size) asArray) printNl.
   (waitFor value: [c2 isEnded or: [ev2 last = #(#end)]]) printNl.
   "--- refus"
   raw := RpcStreamTransport on: ((Socket connectAddress: 'localhost:47600' options: '') waitConnectedMs: 1000).
@@ -70,6 +80,7 @@ Eval [
   r maxMembers: 64.
   c2 := ReflectorClient connect: 'localhost:47600' room: 'a'.
   c2 onEvent: [:e | ev2 add: e].
+  waitFor value: [ev1 anySatisfy: [:e | e first = #arrived and: [(e at: 4) = c2 id]]].
   ev1 := OrderedCollection new.
   (c2 instVarNamed: 'transport') send: 'W'.
   (waitFor value: [ev1 anySatisfy: [:e | e first = #departed]]) printNl.
@@ -87,7 +98,7 @@ Eval [
   "chaque réplique suit son participant : une entrée par message, un top par top"
   pump := [:rep | [:e |
     e first = #message ifTrue: [rep input: (e at: 5) at: (e at: 3)].
-    e first = #tick ifTrue: [rep tick: (e at: 2)]]].
+    e first = #tick ifTrue: [rep tick: (e at: 3)]]].
   c1 := ReflectorClient connect: 'localhost:47600' room: 'r'.
   c2 := ReflectorClient connect: 'localhost:47600' room: 'r'.
   ev1 := OrderedCollection new.
