@@ -22,16 +22,17 @@
         (else (set! fl-ok 0) 0)))
 
 ; bits IEEE -> flottant Smalltalk ; peut allouer (point sûr : appelé après la lecture des arguments)
-(define (st-float w)
-  (if (float-imm-ok? w)
-      (float-imm w)
-      (begin
-        (gc-ensure! 32)
-        (let ((b (new-sized cls-boxedfloat 1)))
-          (store (+ b 24) w)
-          ; une valeur : gelée, comme un grand entier
-          (freeze! b)
-          b))))
+(define (st-float w0)
+  (let ((w (float-canon w0)))
+    (if (float-imm-ok? w)
+        (float-imm w)
+        (begin
+          (gc-ensure! 32)
+          (let ((b (new-sized cls-boxedfloat 1)))
+            (store (+ b 24) w)
+            ; une valeur : gelée, comme un grand entier
+            (freeze! b)
+            b)))))
 
 ; 2^62 en flottant : les SmallIntegers sont dans ]-2^62 - 1, 2^62[
 (define fl-two62 0)

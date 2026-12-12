@@ -901,12 +901,7 @@ impl Vm {
                 let b = f64::from_bits(self.pop()?);
                 let a = f64::from_bits(self.pop()?);
                 let k = self.pop()?;
-                let r = match k {
-                    0 => a.powf(b),
-                    1 => a.atan2(b),
-                    2 => a % b,
-                    _ => return Err(VmError::Overflow),
-                };
+                let r = fbin(k, a, b).ok_or(VmError::Overflow)?;
                 self.push(r.to_bits())?;
             }
             Instr::FToText => {
@@ -2344,25 +2339,46 @@ impl Drop for Vm {
     }
 }
 
-/// Fonctions d'une variable de l'instruction `FMath` (None : numéro inconnu).
+/// NaN canonique (`FMath`, `FBin`) : la charge utile d'un NaN dépend de la plateforme
+/// (WebAssembly ne la fixe pas) ; les répliques doivent voir les mêmes bits.
+pub const CANONICAL_NAN: u64 = 0x7FF8_0000_0000_0000;
+
+fn canonical(x: f64) -> f64 {
+    if x.is_nan() { f64::from_bits(CANONICAL_NAN) } else { x }
+}
+
+/// Fonctions d'une variable de l'instruction `FMath` (None : numéro inconnu). Par `libm` (Rust pur)
+/// et non par celle de la plateforme : mêmes bits partout (x86_64, aarch64, macOS, wasm32) ; NaN
+/// canonique.
 pub fn fmath(k: u64, x: f64) -> Option<f64> {
-    Some(match k {
-        0 => x.sqrt(),
-        1 => x.sin(),
-        2 => x.cos(),
-        3 => x.tan(),
-        4 => x.asin(),
-        5 => x.acos(),
-        6 => x.atan(),
-        7 => x.exp(),
-        8 => x.ln(),
-        9 => x.log10(),
-        10 => x.floor(),
-        11 => x.ceil(),
-        12 => x.round(),
-        13 => x.trunc(),
+    Some(canonical(match k {
+        0 => libm::sqrt(x),
+        1 => libm::sin(x),
+        2 => libm::cos(x),
+        3 => libm::tan(x),
+        4 => libm::asin(x),
+        5 => libm::acos(x),
+        6 => libm::atan(x),
+        7 => libm::exp(x),
+        8 => libm::log(x),
+        9 => libm::log10(x),
+        10 => libm::floor(x),
+        11 => libm::ceil(x),
+        12 => libm::round(x),
+        13 => libm::trunc(x),
         _ => return None,
-    })
+    }))
+}
+
+/// Fonctions de deux variables de l'instruction `FBin` : 0 puissance, 1 atan2, 2 reste (`fmod`) ;
+/// comme `fmath`.
+pub fn fbin(k: u64, a: f64, b: f64) -> Option<f64> {
+    Some(canonical(match k {
+        0 => libm::pow(a, b),
+        1 => libm::atan2(a, b),
+        2 => libm::fmod(a, b),
+        _ => return None,
+    }))
 }
 
 /// Écriture la plus courte d'un flottant qui se relit à l'identique (`FToText`) : `1.5`, `1e300`,

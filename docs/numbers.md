@@ -45,7 +45,7 @@ Float pi sin abs < 1.0e-15 "true"
 
 `printString` donne l'écriture la plus courte qui se relit à l'identique : `0.1`, `1.0e16`, `-0.0`, `inf`, `NaN`. `Float readFrom: '2.5e-3'` relit (nil pour un texte invalide).
 
-Les fonctions sont `sqrt sin cos tan arcSin arcCos arcTan exp ln log log: raisedTo: arcTan:`, les arrondis `truncated rounded floor ceiling fractionPart integerPart`, les prédicats `isNaN isInfinite isFinite`. `truncated` et ses dérivés rendent un entier exact, grand si besoin ; NaN et les infinis signalent une erreur.
+Les fonctions sont `sqrt sin cos tan arcSin arcCos arcTan exp ln log log: raisedTo: arcTan:`, les arrondis `truncated rounded floor ceiling fractionPart integerPart`, les prédicats `isNaN isInfinite isFinite`. `truncated` et ses dérivés rendent un entier exact, grand si besoin ; NaN et les infinis signalent une erreur. Les fonctions donnent les **mêmes bits sur toutes les plateformes** (natif x86_64, aarch64, macOS, page web) : elles passent par `libm` (Rust pur) et non par la bibliothèque du système, quitte à un dernier bit d'écart avec la valeur exacte (`1.0 exp` = `2.7182818284590455`, `Float e` = `2.718281828459045`) ; un NaN a toujours les mêmes bits. C'est ce qui permet des VM répliquées (`docs/journal/croquet.md`).
 
 ## Fractions
 

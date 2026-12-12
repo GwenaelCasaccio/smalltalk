@@ -85,6 +85,13 @@ jobs:
         env:
           CARGO_TARGET_WASM32_WASIP1_RUNNER: node --no-warnings ${{ github.workspace }}/wasm/wasi-run.mjs
         run: cargo test --release --target wasm32-wasip1 --no-default-features --lib --test lang --test lang_golden --test programs --test introspect --test executor --test wasmjit
+      # VM répliquées (plan Croquet, étapes 0-1) : mêmes empreintes et mêmes bits des fonctions
+      # mathématiques que sous les cibles natives (même fichier attendu)
+      - name: répliques sous Node (wasm32-wasip1)
+        env:
+          CARGO_TARGET_WASM32_WASIP1_RUNNER: node --no-warnings ${{ github.workspace }}/wasm/wasi-run.mjs
+          STL_ONLY: 89-replica
+        run: cargo test --release --target wasm32-wasip1 --no-default-features --test smalltalk smalltalk_programs
       # la page (étape 2) : la VM du Worker démarre le REPL Smalltalk et évalue une ligne
       - name: clippy de la crate web
         run: cargo clippy -p vm-web --release --target wasm32-wasip1 -- -D warnings

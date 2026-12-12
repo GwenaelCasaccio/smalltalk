@@ -2015,3 +2015,26 @@ fn mem_digest_covers_the_live_zones_only() {
     let r = *v.stack().last().unwrap() as i64;
     assert!(r > 0);
 }
+
+#[test]
+fn fmath_gives_the_same_bits_everywhere() {
+    // valeurs de libm (Rust pur), les mêmes sur toutes les cibles ; NaN canonique
+    use crate::vm::{CANONICAL_NAN, fbin, fmath};
+    assert_eq!(fmath(1, 1.0), Some(0.8414709848078965));
+    assert_eq!(fmath(2, 1.0e22), Some(0.523214785395139));
+    assert_eq!(fmath(7, 30.0), Some(10686474581524.463));
+    assert_eq!(fmath(8, 1.0e-310), Some(-713.8013788281542));
+    assert_eq!(fbin(0, 1.7, 30.0), Some(8193465.725814759));
+    assert_eq!(fbin(1, 1.0e5, -2.5), Some(1.5708213267948916));
+    for v in [
+        fmath(0, -1.0),
+        fmath(8, -3.5),
+        fmath(1, f64::INFINITY),
+        fbin(2, 1.0, 0.0),
+        fbin(0, -1.0, 0.5),
+    ] {
+        assert_eq!(v.map(f64::to_bits), Some(CANONICAL_NAN));
+    }
+    assert_eq!(fmath(14, 1.0), None);
+    assert_eq!(fbin(3, 1.0, 1.0), None);
+}
