@@ -51,7 +51,7 @@ Eval [
   "le gagnant dépend du rythme : un titre fixe pour la suite (le plan est affiché à la fin)"
   v := p1 knownVersion.
   p1 run: (p1 outline children first editSet: #rename: get: #title to: 'Choisi').
-  (waitFor value: [p2 knownVersion = (v + 1)]) printNl.
+  (waitFor value: [p1 knownVersion = (v + 1) and: [p2 knownVersion = (v + 1)]]) printNl.
   "forgées : section déplacée dans sa propre tâche, attributs d'une autre classe, données invalides,
    chemin absent"
   v := p1 knownVersion.
