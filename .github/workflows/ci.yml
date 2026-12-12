@@ -160,12 +160,13 @@ jobs:
         if: matrix.part == 'base'
         run: VM_JIT=1 VM_JIT_SYNC=1 VM_JIT_THRESHOLD=2 cargo test --release --test lang --test golden --test programs --test introspect
       # STL_TIMES=1 : la durée de chaque programme dans le journal (un programme qui ne finit pas
-      # est celui qui manque quand le job atteint sa limite)
+      # est celui qui manque quand le job atteint sa limite ; --nocapture : sinon libtest garde
+      # stderr jusqu'à la fin du test)
       - name: Smalltalk, JIT des méthodes à seuil 1 (méthodes traduites puis compilées en natif)
         env:
           STL_SHARD: ${{ matrix.part == 'base' && '0/2' || '1/2' }}
           STL_TIMES: 1
-        run: ST_JIT_THRESHOLD=1 cargo test --release --test smalltalk smalltalk_programs
+        run: ST_JIT_THRESHOLD=1 cargo test --release --test smalltalk smalltalk_programs -- --nocapture
 
   # deux jobs par système, en parallèle : `smalltalk` (harnais Smalltalk et bureau réel, les deux
   # plus longs binaires) et `autres` (tous les autres binaires, puis sans JIT)
