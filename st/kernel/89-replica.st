@@ -1,0 +1,180 @@
+"VM répliquées à la Croquet (plan Croquet, étape 2 ; docs/journal/croquet.md) : un conteneur
+ répliqué fait exactement la même chose sur chaque participant, pourvu qu'il reçoive les mêmes
+ entrées, dans le même ordre, à la même heure.
+
+ - ReplicaWorld (chez l'hôte) : un VmWorld copié du modèle des conteneurs en mode réplique
+   (VM_SPAWN from=… clock=T nospawn) : son heure ne vient que des entrées (REPLICA_CLOCK), figée
+   entre deux (rien n'y dépend de la vitesse du code) ; un délai n'y échoit qu'avec l'heure d'une
+   entrée ou d'un top ; un message du parent n'y est vu que quand rien n'y tourne (à l'Idle), quel
+   que soit le moment où il est arrivé ; pas de fichiers, de réseau ni de conteneurs.
+     r := ReplicaWorld at: 1000000 seed: 42.     (heure en µs, graine de l'aléa)
+     r load: 'Object subclass: Compteur [ … ]' at: t.
+     r model: 'Compteur' at: t.                  (Replica model := Compteur new)
+     r input: #(#ajoute 5) at: t.                (Replica model replicaInput: #(#ajoute 5))
+     r tick: t.                                  (l'heure avance : les délais échus se réveillent)
+     r outputs.                                  (ce que la réplique a publié : Replica publish:)
+     r digest.                                   (empreinte de sa mémoire, demandée comme une entrée)
+   Dans la réplique, ses méthodes de classe servent les messages (ReplicaWorld serve : un à la
+   fois, chacun lu après l'Idle).
+ - Replica (pour le code du modèle, dans la réplique) : le modèle, l'heure (Replica now, µs),
+   l'aléa amorcé (Replica random : ReplicaRandom), le numéro de l'entrée (Replica seq), la
+   publication vers la vue (Replica publish: valeur copiable par Wire). La vue ne lit jamais la
+   réplique : elle reçoit ce qu'elle publie.
+ - ReplicaRandom : générateur déterministe (xorshift128 sur des mots de 32 bits), amorcé par la
+   session.
+
+ Le code d'une entrée ne doit pas attendre (wait, Delay) : il revient tout de suite ; un calcul
+ long ou une animation tourne dans un processus à part (fork), qui peut attendre un Delay."
+
+Object subclass: ReplicaRandom [
+  | a b c d |
+  ReplicaRandom class >> seed: anInteger [ ^self new seed: anInteger ]
+  "quatre mots de 32 bits tirés de la graine (jamais tous nuls)"
+  seed: anInteger [
+    | x next |
+    x := anInteger abs \\ 4294967296.
+    next := [x := (x * 1103515245 + 12345) \\ 2147483648. x * 2 + (x bitShift: -30) bitAnd: 4294967295].
+    a := next value. b := next value. c := next value. d := next value.
+    (a bitOr: (b bitOr: (c bitOr: d))) = 0 ifTrue: [a := 1].
+    1 to: 8 do: [:i | self nextWord]
+  ]
+  "32 bits"
+  nextWord [
+    | t |
+    t := a bitXor: ((a bitShift: 11) bitAnd: 4294967295).
+    a := b. b := c. c := d.
+    d := (d bitXor: (d bitShift: -19)) bitXor: (t bitXor: (t bitShift: -8)).
+    ^d
+  ]
+  "flottant dans [0, 1) (53 bits)"
+  next [ ^((self nextWord bitShift: -5) * 67108864 + (self nextWord bitShift: -6)) / 9007199254740992.0 ]
+  "entier dans [low, high]"
+  between: low and: high [ ^low + ((self nextWord * 4294967296 + self nextWord) \\ (high - low + 1)) ]
+]
+
+"état d'une réplique, dans la réplique (tenu par le canal du parent : VmChannel>>replica)"
+Object subclass: ReplicaState [
+  | model random seq |
+  model [ ^model ]
+  model: anObject [ model := anObject ]
+  random [ ^random ifNil: [random := ReplicaRandom seed: 0] ]
+  random: aReplicaRandom [ random := aReplicaRandom ]
+  seq [ ^seq ifNil: [0] ]
+  next [ seq := self seq + 1 ]
+]
+
+VmWorld subclass: ReplicaWorld [
+  | outbox |
+
+  "--- chez l'hôte : copie du modèle des conteneurs, réplique à l'heure us (µs), aléa amorcé"
+  ReplicaWorld class >> at: us seed: seed [
+    self template isNil ifTrue: [^WorldError signal: 'pas de modèle de conteneur (VmWorld makeTemplate)'].
+    ^(self cloneOf: self template options: 'clock=' , us printString , ' nospawn') startReplica: seed at: us
+  ]
+  startReplica: seed at: us [
+    outbox := OrderedCollection new.
+    self setting: #(#replica).
+    self input: {#seed. seed} at: us
+  ]
+  send: anArray [ self channel send: (Wire encode: anArray) ]
+  input: payload at: us [ self send: {#in. us. payload} ]
+  tick: us [ self send: {#tick. us} ]
+  load: aString at: us [ self input: {#load. aString} at: us ]
+  model: aClassName at: us [ self input: {#model. aClassName} at: us ]
+  eval: aString at: us [ self input: {#eval. aString} at: us ]
+  "ce que la réplique a publié depuis le dernier appel (sans attendre)"
+  outputs [
+    | m r |
+    [(m := self channel tryReceive) notNil] whileTrue: [outbox add: (Wire decode: m) last].
+    r := outbox asArray.
+    outbox := OrderedCollection new.
+    ^r
+  ]
+  "la prochaine publication (au plus ms), ou nil"
+  nextOutputTimeoutMs: ms [
+    | m |
+    outbox isEmpty ifFalse: [^outbox removeFirst].
+    m := self channel receiveTimeoutMs: ms.
+    ^m isNil ifTrue: [nil] ifFalse: [(Wire decode: m) last]
+  ]
+  "empreinte de la mémoire de la réplique, demandée comme une entrée (toutes les répliques doivent
+   la demander au même endroit du flot) ; les publications reçues avant sont gardées"
+  digest [
+    | m kept |
+    kept := OrderedCollection new.
+    self send: #(#digest).
+    [m := self channel receiveTimeoutMs: 60000.
+     m isNil ifTrue: [outbox addAll: kept. ^WorldError signal: 'empreinte : pas de réponse de la réplique'].
+     m := (Wire decode: m) last.
+     (m isKindOf: Array) and: [m notEmpty and: [m first = #digest]]] whileFalse: [kept add: m].
+    outbox addAll: kept.
+    ^m at: 2
+  ]
+
+  "--- dans la réplique"
+  ReplicaWorld class >> state [
+    | link |
+    link := self parentLink.
+    ^link replica ifNil: [link replica: ReplicaState new. link replica]
+  ]
+  ReplicaWorld class >> model [ ^self state model ]
+  ReplicaWorld class >> model: anObject [ self state model: anObject ]
+  ReplicaWorld class >> random [ ^self state random ]
+  ReplicaWorld class >> seq [ ^self state seq ]
+  "vers la vue (le parent) : une valeur copiable par Wire, sinon son printString"
+  ReplicaWorld class >> publish: anObject [
+    self parentLink send: ([Wire encode: {#out. anObject}] on: Error do: [:e | Wire encode: {#out. anObject printString}])
+  ]
+  "boucle de service : la VM ne rend un message du parent qu'après l'avoir vu à l'Idle (quand rien
+   ne tourne), un seul à la fois"
+  ReplicaWorld class >> serve [
+    | m |
+    [true] whileTrue: [
+      m := self parentLink receive.
+      m isString ifTrue: [
+        [self handleMessage: (Wire decode: m)] on: Error do: [:e |
+          self publish: {#error. e class name. e messageText ifNil: ['']}]]]
+  ]
+  ReplicaWorld class >> handleMessage: msg [
+    | kind |
+    ((msg isKindOf: Array) and: [msg notEmpty]) ifFalse: [^self publish: #(#error 'message invalide' '')].
+    kind := msg first.
+    kind = #tick ifTrue: [^self replicaClock: (msg at: 2)].
+    kind = #digest ifTrue: [^self publish: {#digest. self memoryDigest}].
+    kind = #in ifFalse: [^self publish: {#error. 'message inconnu'. kind printString}].
+    self replicaClock: (msg at: 2).
+    self state next.
+    self input: (msg at: 3)
+  ]
+  "une entrée : #(#seed n), #(#load source), #(#eval source), #(#model NomDeClasse) (comme les
+   demandes d'un conteneur : VmWorld class >> handle:), sinon pour le modèle"
+  ReplicaWorld class >> input: payload [
+    | kind r |
+    ((payload isKindOf: Array) and: [payload notEmpty]) ifFalse: [^self deliver: payload].
+    kind := payload first.
+    kind = #seed ifTrue: [^self state random: (ReplicaRandom seed: (payload at: 2))].
+    (kind = #load or: [kind = #eval or: [kind = #model]]) ifFalse: [^self deliver: payload].
+    r := self handle: (kind = #model ifTrue: [{#at. payload at: 2}] ifFalse: [payload]).
+    r first = #error ifTrue: [^self publish: {#error. kind. r at: 2}].
+    kind = #model ifTrue: [^self model: (r at: 2) new].
+    kind = #eval ifTrue: [^self publish: {#result. r at: 3}]
+  ]
+  ReplicaWorld class >> deliver: payload [
+    self model isNil ifTrue: [^self publish: #(#error 'pas de modèle' '')].
+    self model replicaInput: payload
+  ]
+]
+
+"pour le code du modèle, dans la réplique"
+Object subclass: Replica [
+  Replica class >> model [ ^ReplicaWorld model ]
+  "heure de la réplique (µs) : celle de la dernière entrée (figée jusqu'à la suivante)"
+  Replica class >> now [ ^Delay clock ]
+  Replica class >> random [ ^ReplicaWorld random ]
+  "numéro de la dernière entrée traitée"
+  Replica class >> seq [ ^ReplicaWorld seq ]
+  Replica class >> publish: anObject [ ^ReplicaWorld publish: anObject ]
+]
+
+"unité du noyau : noms libres déclarés (82-units.st, vérifié par tests/sunit/kernelunits.st)"
+"requires: Array Delay Error Object OrderedCollection VmWorld Wire WorldError"

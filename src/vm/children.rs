@@ -445,6 +445,8 @@ fn clone_vm(src: &Vm, zones: &[(u64, u64)], at_sys: bool) -> Option<Box<Vm>> {
     child.hide_from = src.hide_from;
     child.billed = src.billed;
     child.foreign = src.foreign;
+    child.replica = src.replica;
+    child.replica_raised = src.replica_raised;
     child.term_size = src.term_size;
     // code : celui de la source (code ajouté et remplacements compris), même service de
     // compilation, même JIT (cache partagé : même code, mêmes régions)
@@ -527,6 +529,12 @@ impl Vm {
             Ok(p) => p,
             Err(e) => return e,
         };
+        // `clock=T` : la copie est une réplique (heure T µs)
+        let clock = match words.iter().find_map(|w| w.strip_prefix("clock=")).map(|t| t.parse::<u64>()) {
+            Some(Ok(t)) => Some(t),
+            Some(Err(_)) => return -fs::EINVAL,
+            None => None,
+        };
         // une copie garde la priorité de sa source, sauf `priority=N` ; toute la mémoire écrite
         // jusqu'au sommet de sa pile (pages nulles sautées) ; la source doit attendre (garée, ou
         // en pause) : sa copie reprend là où elle attend
@@ -545,6 +553,9 @@ impl Vm {
             }) if link.lock().state == ChildState::Alive => task.with_vm(|vm| copy(vm, link)),
             // dans un Web Worker : copiée par son Worker, dans un autre Worker
             Some(Child { remote: Some(h), link, .. }) if link.lock().state == ChildState::Alive => {
+                if clock.is_some() {
+                    return -fs::EINVAL;
+                }
                 let (h, waiting, p) = {
                     let mb = link.lock();
                     (*h, mb.allow == Some(0) || mb.parked, mb.priority)
@@ -560,6 +571,10 @@ impl Vm {
             Ok(x) => x,
             Err(e) => return e,
         };
+        let mut child = child;
+        if let Some(t) = clock {
+            child.enter_replica(t);
+        }
         self.adopt(child, words, kind, None, priority)
     }
 
@@ -761,6 +776,10 @@ impl Vm {
             fs::VM_FRESH => Ok(i64::from(self.fresh)),
             fs::NET_EVENTS => {
                 self.sys_result = self.notifier.take_ready();
+                // réplique : pas de socket ; les marques du parent dépendent du rythme réel
+                if self.replica.is_some() {
+                    self.sys_result = b"*".to_vec();
+                }
                 Ok(self.sys_result.len() as i64)
             }
             fs::VM_SEND => (|| {
@@ -1060,6 +1079,11 @@ impl Vm {
             return self.peer_op(fs::VM_RECV, id, Vec::new());
         }
         let msg = if id == 0 {
+            // réplique : un message n'est rendu qu'après sa levée à l'`Idle` (un réveil en trop du
+            // lecteur ne le lit pas plus tôt sur une réplique que sur une autre)
+            if self.replica.is_some() && !std::mem::take(&mut self.replica_raised) {
+                return -fs::EAGAIN;
+            }
             match &self.link {
                 Some(l) => l.lock().inbox.pop_front(),
                 None => return -fs::ESRCH,

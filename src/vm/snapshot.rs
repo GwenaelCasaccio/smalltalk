@@ -90,6 +90,14 @@ impl Vm {
         for v in [kind, deadline, u64::from(watch)] {
             put_u64(&mut out, v);
         }
+        // mode réplique : son heure, et le message du parent déjà levé
+        let (on, t) = match self.replica {
+            Some(t) => (1 + u64::from(self.replica_raised), t),
+            None => (0, 0),
+        };
+        for v in [on, t] {
+            put_u64(&mut out, v);
+        }
         Ok(out)
     }
 
@@ -124,6 +132,11 @@ impl Vm {
                 watch_input: w != 0,
             }),
             (2, _, _) => Some(super::Park::ReadKey),
+            _ => return Err("instantané invalide".into()),
+        };
+        let replica = match (r.u64()?, r.u64()?) {
+            (0, _) => None,
+            (k @ (1 | 2), t) => Some((t, k == 2)),
             _ => return Err("instantané invalide".into()),
         };
         let (end, state, segs) = crate::image::decode_with(image, &[0; 32], false)?;
@@ -180,6 +193,8 @@ impl Vm {
         self.watch_inbox = flags & 2 != 0;
         self.boot = boot;
         self.park = park;
+        self.replica = replica.map(|(t, _)| t);
+        self.replica_raised = replica.is_some_and(|(_, raised)| raised);
         self.set_if(if_flag != 0);
         Ok(())
     }

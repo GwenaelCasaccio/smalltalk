@@ -68,11 +68,19 @@ Object subclass: VmWorld [
     r isNil ifTrue: [^WorldError signal: 'copie impossible : conteneur absent, natif, ou occupé'].
     ^(self basicNew setId: r options: '' source: aVmWorld) inheritKindFrom: aVmWorld
   ]
-  VmWorld class >> cloneIdOf: aVmWorld [
+  "copie qui part avec des options en plus de VM_SPAWN from= (clock=T : une réplique, 89-replica.st)"
+  VmWorld class >> cloneOf: aVmWorld options: aString [
+    | r |
+    r := self cloneIdOf: aVmWorld options: aString.
+    r isNil ifTrue: [^WorldError signal: 'copie impossible : conteneur absent, natif, occupé, ou options refusées'].
+    ^(self basicNew setId: r options: '' source: aVmWorld) inheritKindFrom: aVmWorld
+  ]
+  VmWorld class >> cloneIdOf: aVmWorld [ ^self cloneIdOf: aVmWorld options: '' ]
+  VmWorld class >> cloneIdOf: aVmWorld options: aString [
     | r ch args |
     aVmWorld pause.
     ch := aVmWorld channel.
-    args := 'from=' , aVmWorld id printString.
+    args := 'from=' , aVmWorld id printString , ' ' , aString.
     "la pause peut arriver pendant une tranche : attendre que la VM source soit rendue"
     [[Job addWaiter: ch.
       r := Fs sys: 76 a: args b: nil.
@@ -96,6 +104,8 @@ Object subclass: VmWorld [
     ^self cloneOf: Template
   ]
   VmWorld class >> isChild [ ^ParentLink notNil ]
+  "dans un enfant : le canal vers le parent (nil chez l'hôte)"
+  VmWorld class >> parentLink [ ^ParentLink ]
   "système refait à vide dans l'enfant (tas de heapBytes octets), puis chaque fichier chargé dans
    l'ordre : un nom de fichier du noyau prend la source gardée au démarrage, sinon le chemin est lu
    (Fs) ; l'enfant sert ensuite les demandes par une boucle écrite en Lisp (noyau réduit : ni Wire
@@ -153,6 +163,8 @@ Object subclass: VmWorld [
   "empreinte de la mémoire de cette VM (62 bits ; op MEM_DIGEST) : deux répliques qui ont reçu les
    mêmes entrées ont la même (plan Croquet, docs/journal/croquet.md)"
   VmWorld class >> memoryDigest [ ^self primVmOp: 91 args: '' ]
+  "réplique : l'heure de l'entrée en cours (µs ; op REPLICA_CLOCK), qui ne recule jamais"
+  VmWorld class >> replicaClock: us [ ^self primVmOp: 92 args: us printString ]
   "empreinte de la mémoire de l'enfant, calculée par lui"
   digest [ ^self evaluate: 'VmWorld memoryDigest' ]
   "priorité d'un enfant (VM_PRIORITY) : p nil = lecture, sinon l'ancienne et p posée ; statut
@@ -190,6 +202,8 @@ Object subclass: VmWorld [
         ifTrue: [self serveEval: req]
         ifFalse: [
           (req = #(#confine) and: [(Primitive currentPort isKindOf: RemotePort) not]) ifTrue: [self confine].
+          "une réplique (89-replica.st) : la boucle de service devient la sienne"
+          req = #(#replica) ifTrue: [self reply: {#ok. true. 'true'. ''}. ^ReplicaWorld serve].
           self reply: (self handle: req)]]
   ]
   "confiné (pour toujours) : un RemotePort vers le parent, imposé à un processus neuf qui reprend le
@@ -671,7 +685,7 @@ Object subclass: CodeSyncReport [
  lien : tryReceive les remet à la connexion des vats (vatMessage:) et ne rend que les autres ; un
  autre lecteur (la pompe des vats) range ceux-ci dans inbox."
 Object subclass: VmChannel [
-  | id sem inbox connection vatQueue vatLock vatOwner rpcQueue rpcWaiter |
+  | id sem inbox connection vatQueue vatLock vatOwner rpcQueue rpcWaiter replica |
   Channels := nil.
   VmChannel class >> id: n [
     Channels isNil ifTrue: [Channels := Dictionary new].
@@ -748,6 +762,9 @@ Object subclass: VmChannel [
   "message des vats (89-vatlink.st le remet à sa connexion)"
   vatMessage: aString [ ]
   connectionOrNil [ ^connection ]
+  "dans une réplique (89-replica.st), sur le canal du parent : son état (ReplicaState)"
+  replica [ ^replica ]
+  replica: aReplicaState [ replica := aReplicaState ]
   receive [ ^self receiveTimeoutMs: nil ]
   "nil si le temps est dépassé ou si le conteneur n'est plus vivant (sans message en attente)"
   receiveTimeoutMs: ms [
@@ -791,4 +808,5 @@ Delay class extend [
 "unité du noyau : noms libres déclarés (82-units.st, vérifié par tests/sunit/kernelunits.st)"
 "requires: Array Character Delay DelayQueue Dictionary DomainError Error FileError Fs IdentityDictionary
   Integer Job LowSpaceWatcher Object OrderedCollection Primitive PrimitiveServer Processor RemotePort
-  RpcVmTransport Semaphore Smalltalk String Transcript Vat VatConnection WeakRegistry Wire World WriteStream"
+  ReplicaWorld RpcVmTransport Semaphore Smalltalk String Transcript Vat VatConnection WeakRegistry Wire World
+  WriteStream"

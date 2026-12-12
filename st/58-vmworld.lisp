@@ -21,7 +21,7 @@
 ;   281 primLispUsed                       → heap-ptr (mémoire Lisp utilisée, octets)
 ;   282 primDie: code                      → l'enfant meurt (trap : 4 mémoire Lisp, 5 temps)
 ;   300 primVmOp: op args: texte           → op des VM enfants à argument texte (86
-;       VM_PRIORITY, 87 VM_MAXVMS) : son statut ; 91 MEM_DIGEST : empreinte de la mémoire
+;       VM_PRIORITY, 87 VM_MAXVMS, 92 REPLICA_CLOCK) : son statut ; 91 MEM_DIGEST : empreinte de la mémoire
 ;       de cette VM (texte ignoré) ; autre op refusée (échec)
 ; Dans l'enfant, juste après la copie : seul le processus qui a fait la copie reste (il devient
 ; le principal) ; les autres (bureau, shells, calculs…), le processus idle, l'attente de
@@ -547,7 +547,7 @@
     ((= n 300)
      (let ((op (arg! argc 1)) (t (arg! argc 2)))
        (cond ((and (int? op) (= (int-val op) 91)) (prim-return! argc (st-int (vmw-digest!))))
-             ((or (not (int? op)) (not (or (= (int-val op) 86) (= (int-val op) 87))) (not (vmw-str? t))) 0)
+             ((or (not (int? op)) (not (or (= (int-val op) 86) (= (int-val op) 87) (= (int-val op) 92))) (not (vmw-str? t))) 0)
              (else (prim-return! argc (st-int (sys (int-val op) (+ t 24) (oop-size t) 0 0)))))))
     ((= n 272)
      (let ((o (arg! argc 1)))

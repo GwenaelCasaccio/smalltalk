@@ -2038,3 +2038,53 @@ fn fmath_gives_the_same_bits_everywhere() {
     assert_eq!(fmath(14, 1.0), None);
     assert_eq!(fbin(3, 1.0, 1.0), None);
 }
+
+#[test]
+fn replica_clock_comes_from_inputs_only() {
+    // hors du mode réplique : refusée
+    let mut v = vm([sys(fs::REPLICA_CLOCK, 400, 4, 0, 0), vec![Halt]].concat());
+    v.mem.write_bytes(400, b"9000").unwrap();
+    v.run().unwrap();
+    assert_eq!(v.stack(), [(-fs::EPERM) as u64]);
+    // heure 5000 µs, puis 9000 (figée pendant 300 Nop), puis 100 (jamais en arrière), puis un
+    // texte faux
+    let code = [
+        vec![Clock],
+        sys(fs::REPLICA_CLOCK, 400, 4, 0, 0),
+        vec![Clock],
+        vec![Nop; 300],
+        vec![Clock],
+        sys(fs::REPLICA_CLOCK, 410, 3, 0, 0),
+        vec![Clock],
+        sys(fs::REPLICA_CLOCK, 420, 2, 0, 0),
+        vec![Halt],
+    ]
+    .concat();
+    let mut v = vm(code);
+    v.mem.write_bytes(400, b"9000").unwrap();
+    v.mem.write_bytes(410, b"100").unwrap();
+    v.mem.write_bytes(420, b"x1").unwrap();
+    v.set_virtual_clock();
+    v.enter_replica(5000);
+    v.run().unwrap();
+    assert_eq!(v.stack(), [5000, 0, 9000, 9000, 0, 9000, (-fs::EINVAL) as u64]);
+    // une échéance future n'échoit pas toute seule : rien ne peut arriver (3), sans saut de l'heure
+    let mut v = vm(vec![Push(1000), Idle, Clock, Push(0), Idle, Halt]);
+    v.set_virtual_clock();
+    v.enter_replica(7000);
+    v.run().unwrap();
+    let s = v.stack();
+    assert_eq!(s[0], 3);
+    assert_eq!(s[1], 7000);
+    // échéance déjà là : rendue tout de suite
+    assert_eq!(s[2], 0);
+    // l'instantané garde le mode et l'heure
+    let mut v = vm(vec![Nop, Nop, Halt]);
+    v.enter_replica(123_456);
+    v.run().unwrap();
+    let snap = v.snapshot().unwrap();
+    let mut w = vm(vec![Nop, Nop, Halt]);
+    w.restore_snapshot(&snap).unwrap();
+    assert_eq!(w.clock_us(), v.clock_us());
+    assert!(w.replica.is_some());
+}

@@ -220,6 +220,13 @@ pub struct Vm {
     /// Instructions des autres VM du même arbre green (horloge virtuelle : le temps d'un arbre
     /// est celui de toutes ses instructions, comme sur un seul processeur).
     foreign: u64,
+    /// Mode réplique (plan Croquet, étape 2 : `VM_SPAWN from=… clock=T`, `REPLICA_CLOCK`) :
+    /// l'heure (µs), qui ne vient que des entrées (figée entre deux) ; les messages du parent ne
+    /// sont vus qu'à l'`Idle`.
+    pub(crate) replica: Option<u64>,
+    /// Réplique : vecteur levé à l'`Idle` pour un message du parent, pas encore lu (`VM_RECV`) ;
+    /// pas d'autre levée d'ici là (un gestionnaire qui attendrait ne fait pas tourner la VM).
+    pub(crate) replica_raised: bool,
     /// `fs::VM_WATCH` : un message du parent en attente termine `Idle` (raison 4).
     watch_inbox: bool,
     /// VM enfant neuve (`VM_SPAWN fresh`, `fs::VM_FRESH`).
@@ -370,6 +377,8 @@ impl Vm {
             deny_spawn: false,
             deny_native: false,
             foreign: 0,
+            replica: None,
+            replica_raised: false,
             watch_inbox: false,
             fresh: false,
             peers: std::collections::BTreeMap::new(),
@@ -558,7 +567,9 @@ impl Vm {
 
     /// Valeur de `Clock` (µs).
     pub fn clock_us(&self) -> u64 {
-        if self.virtual_clock {
+        if let Some(t) = self.replica {
+            t
+        } else if self.virtual_clock {
             self.vclock + (self.timed() + self.foreign - self.vbase) / VIRTUAL_IPS
         } else {
             self.start.elapsed().as_micros() as u64
@@ -1361,12 +1372,24 @@ impl Vm {
                 (Some(d), Some(a)) => Some(d.min(a)),
                 (d, a) => d.or(a),
             };
-            let remaining = wake_at.map(|w| w.saturating_sub(now));
+            let mut remaining = wake_at.map(|w| w.saturating_sub(now));
             if remaining == Some(0) {
                 if arrival.is_some_and(|a| a <= now) {
                     continue;
                 }
                 return Some(0);
+            }
+            if self.replica.is_some() {
+                // réplique : un message du parent n'est vu qu'ici, quand rien d'autre ne tourne et
+                // après les échéances : au même point sur toutes les répliques, quel que soit le
+                // moment où il est arrivé ; une échéance future n'échoit qu'avec l'heure d'une entrée
+                if !self.replica_raised && self.link.as_ref().is_some_and(|l| l.has_inbox()) && self.handled & (1 << fs::JOBS_VECTOR) != 0 {
+                    self.replica_raised = true;
+                    self.notifier.mark_any();
+                    self.pending |= 1 << fs::JOBS_VECTOR;
+                    return Some(2);
+                }
+                remaining = None;
             }
             let fs_busy = self.fs.as_ref().is_some_and(|f| f.busy());
             if self.virtual_clock && self.io.is_none() && !fs_busy && !can_receive {
@@ -1468,7 +1491,33 @@ impl Vm {
         if self.signals {
             self.pending |= signal::take();
         }
-        self.pending |= self.notifier.take();
+        let bits = self.notifier.take();
+        // réplique : un message du parent ne lève rien ici (le moment dépend du rythme réel) ;
+        // il est vu à l'`Idle` (`idle_at`)
+        self.pending |= if self.replica.is_some() {
+            bits & !(1 << fs::JOBS_VECTOR)
+        } else {
+            bits
+        };
+    }
+
+    /// `REPLICA_CLOCK` : l'heure d'une entrée (µs) ; elle ne recule jamais.
+    fn replica_clock(&mut self, args: &str) -> i64 {
+        let Ok(t) = args.trim().parse::<u64>() else {
+            return -fs::EINVAL;
+        };
+        match self.replica {
+            Some(now) => {
+                self.replica = Some(t.max(now));
+                0
+            }
+            None => -fs::EPERM,
+        }
+    }
+
+    /// Mode réplique posé à la création (`clock=T`), heure `t`.
+    pub(crate) fn enter_replica(&mut self, t: u64) {
+        self.replica = Some(t);
     }
 
     /// Une interruption livrable est-elle en attente (signaux et jobs compris) ?
@@ -2090,6 +2139,10 @@ impl Vm {
                 2 => self.timed(),
                 _ => self.instructions(),
             } as i64),
+            fs::REPLICA_CLOCK => {
+                let args = String::from_utf8_lossy(&self.mem.read_bytes(p1, l1)?).into_owned();
+                Ok(self.replica_clock(&args))
+            }
             fs::MEM_DIGEST => {
                 let args = String::from_utf8_lossy(&self.mem.read_bytes(p1, l1)?).into_owned();
                 Ok(self.memory_digest(&args))
