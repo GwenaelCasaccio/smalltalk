@@ -48,3 +48,8 @@ Crate `vm` (edition 2024), dépendances : `memmap2`, `libc`, pour le réseau TLS
     - Non faits :
       - `actionlint` : son téléchargement depuis cette session a été refusé ; à lancer à la main sur `.github/workflows/` ;
       - `taiki-e/install-action` pour cargo-fuzz : l'action n'a pas de binaire de cargo-fuzz, et `rust-cache` garde déjà `~/.cargo/bin`, donc `cargo install` ne recompile que pour une nouvelle version.
+
+## CI découpée en jobs parallèles (2026-12-12)
+
+- Mesures (run 48975037150) : l'étape « tests » prenait 15,6 min sous Linux x86_64 et macOS (5,9 sous ARM), dont 250 s pour `tests/smalltalk.rs` (déjà parallèle à l'intérieur, `common::workers`), puis `image` 64 s, `tui` 49 s, `bootstrap` 41 s, `profiler` 37 s, `lc` 32 s, `extensions` 31 s : `cargo test` lance les binaires l'un après l'autre, sur un seul cœur pour la plupart. Le Smalltalk sous JIT à seuil 1 prenait 9 à 10 min. L'image du noyau, rebâtie par chaque binaire, ne coûte que 5 s : pas de cache commun.
+- `Tests (os, smalltalk)` (harnais Smalltalk et bureau réel) et `Tests (os, autres)` (toutes les autres cibles, listées depuis `tests/*.rs` sauf `fuzz`, qui demande sa feature, puis les doc-tests et la passe sans JIT) ; `JIT (os, base)` (build, démo, binaires publiés, oracle, Lisp sous JIT, moitié `STL_SHARD=0/2` des programmes à seuil 1) et `JIT (os, stl)` (moitié `1/2`). `STL_TIMES=1` sous JIT : la durée de chaque programme dans le journal, pour qu'un programme qui ne finit pas se voie avant la limite du job. Cinq jobs macOS à la fois au plus (deux Tests, deux JIT, l'écran Cocoa). cargo-nextest écarté : un processus par test rebâtirait l'image pour chacun des 69 tests du bureau.
