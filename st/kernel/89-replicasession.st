@@ -79,21 +79,23 @@ Object subclass: ReplicatedSession [
   ]
   "l'état de la réplique à garder : instantané compressé, scellé par la clé de la salle s'il y en a
    une (Fs write: chemin with: session savedData)"
+  "(un instantané fait des Mo : une seule chaîne de la taille exacte, remplie par morceaux, sans
+   flux qui double ni copie de son contenu ; chiffrée, une seconde pour le scellé)"
   savedData [
-    | n w off r |
+    | n buf off r |
     lock critical: [
       state = #ready ifFalse: [^WorldError signal: 'pas de réplique à garder'].
       n := replica takeSnapshot.
       r := replica].
-    w := WriteStream on: (String new: 4096).
-    w nextPutAll: 'croquet-session1'.
-    off := 0.
-    [[off < n] whileTrue: [| bytes |
-      bytes := r snapshotAt: off size: 1048576.
-      w nextPutAll: bytes.
-      off := off + bytes size]]
+    [buf := String new: 16 + n.
+     buf primReplaceFrom: 1 to: 16 with: 'croquet-session1' startingAt: 1.
+     off := 0.
+     [off < n] whileTrue: [| bytes |
+       bytes := r snapshotAt: off size: 1048576.
+       buf primReplaceFrom: 17 + off to: 16 + off + bytes size with: bytes startingAt: 1.
+       off := off + bytes size]]
       ensure: [r dropSnapshot].
-    ^self seal: w contents
+    ^self seal: buf
   ]
   "clé de la salle (hexadécimal, 32 octets), posée avant setClient: ; nil : rien de chiffré"
   key: aHex [ key := aHex ]
@@ -324,4 +326,4 @@ Object subclass: ReplicatedSession [
 
 "unité du noyau : noms libres déclarés (82-units.st, vérifié par tests/sunit/kernelunits.st)"
 "requires: Array Crypto Delay Dictionary Error Object OrderedCollection ReflectorClient ReflectorFrame
-  ReplicaWorld Semaphore String Wire WireError WorldError WriteStream"
+  ReplicaWorld Semaphore String Wire WireError WorldError"
