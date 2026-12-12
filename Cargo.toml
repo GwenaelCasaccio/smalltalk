@@ -47,6 +47,9 @@ name = "fuzz"
 required-features = ["native", "fuzz"]
 
 [dependencies]
+# fonctions mathématiques en Rust pur (FMath, FBin) : mêmes bits sur toutes les cibles (natif,
+# wasm32), condition des VM répliquées (docs/journal/croquet.md, étape 1)
+libm = "0.2.16"
 memmap2 = { version = "0.9.12", optional = true }
 libc = { version = "0.2", optional = true }
 # réseau : TLS (sockets chiffrées), hachage des mots de passe et aléa (ring), certificat auto-signé

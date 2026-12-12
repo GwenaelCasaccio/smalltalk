@@ -490,8 +490,19 @@ Object subclass: RemoteAppServer [
   | channel desktop app ids nextId sentCells titles seq lastMessage asks nextAsk lastUi dirties sentDecorations options |
   "dans l'enfant (appelé par l'hôte dans une évaluation) : le canal vers le parent"
   RemoteAppServer class >> serveParent [ ^self new connect ]
+  "sur un canal donné (écran partagé : le canal publie depuis une réplique)"
+  RemoteAppServer class >> on: aChannel [ ^self new setChannel: aChannel ]
+  setChannel: aChannel [ self initState. channel := aChannel ]
   connect [
     | port |
+    self initState.
+    port := Primitive currentPort.
+    "conteneur confiné : le canal de son port (un canal par lien) ; sinon un canal à soi"
+    ((port isKindOf: RemotePort) and: [port channel notNil])
+      ifTrue: [port peer: self. channel := port channel]
+      ifFalse: [channel := RpcChannel on: RpcVmTransport toParent handler: self]
+  ]
+  initState [
     ids := IdentityDictionary new.
     nextId := 0.
     sentCells := Dictionary new.
@@ -499,12 +510,7 @@ Object subclass: RemoteAppServer [
     dirties := Dictionary new.
     seq := 0.
     asks := Dictionary new.
-    nextAsk := 0.
-    port := Primitive currentPort.
-    "conteneur confiné : le canal de son port (un canal par lien) ; sinon un canal à soi"
-    ((port isKindOf: RemotePort) and: [port channel notNil])
-      ifTrue: [port peer: self. channel := port channel]
-      ifFalse: [channel := RpcChannel on: RpcVmTransport toParent handler: self]
+    nextAsk := 0
   ]
   desktop [ ^desktop ]
   application [ ^app ]
@@ -633,6 +639,21 @@ Object subclass: RemoteAppServer [
   ]
   "un message posé hors d'un événement (minuterie…) part au prochain envoi"
   noteMessage: aString [ ]
+  "tout renvoyer, comme au premier envoi (un hôte qui arrive dans un écran partagé) : fenêtres dans
+   l'ordre de leur numéro, titres, actions, rangées entières"
+  resend [
+    desktop isNil ifTrue: [^nil].
+    (ids keys asSortedCollection: [:a :b | (ids at: a) <= (ids at: b)]) do: [:w |
+      channel notify: 'opened' arguments: {ids at: w. w title}].
+    sentCells := Dictionary new.
+    dirties := Dictionary new.
+    lastUi := nil.
+    lastMessage := nil.
+    sentDecorations isNil ifFalse: [sentDecorations := Dictionary new].
+    titles := Dictionary new.
+    ids keysAndValuesDo: [:w :n | titles at: n put: w title].
+    self flush
+  ]
   "fenêtres ouvertes et fermées, titres, rangées modifiées ; un accusé au moins"
   flush [
     | any ui |

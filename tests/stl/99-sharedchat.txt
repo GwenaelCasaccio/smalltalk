@@ -1,0 +1,14 @@
+true
+true
+true
+OrderedCollection ('alice : bonjour' )
+true
+true
+''
+true
+4103
+true
+true
+OrderedCollection ('alice : bonjour' 'bob : salut, ça va ?' 'alice : très bien' )
+(0 0 0 )
+fin

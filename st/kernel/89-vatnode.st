@@ -172,10 +172,10 @@ Object subclass: Node [
   connect: anAddress [ ^self connect: anAddress options: '' ]
   connect: anAddress options: opts [ ^self connect: anAddress options: opts timeoutMs: 30000 ]
   connect: anAddress options: opts timeoutMs: ms [
-    | s |
-    s := [(Socket connectAddress: anAddress options: opts) waitConnectedMs: ms]
+    | t |
+    t := [RpcStreamTransport connectAddress: anAddress options: opts timeoutMs: ms]
       on: NetError do: [:e | ^NodeError signal: 'connexion à ' , anAddress , ' : ' , e messageText].
-    ^self handshakeOn: (RpcStreamTransport on: s) address: anAddress
+    ^self handshakeOn: t address: anAddress
   ]
   "étape 8 : rendez-vous dans une salle (page web : par le relais, wasm/relay.mjs ; tests : réseau
    simulé) : le premier nœud entré attend le deuxième, au plus ms millisecondes ; la poignée de
@@ -821,4 +821,4 @@ Object subclass: SimNetwork [
 "unité du noyau : noms libres déclarés (82-units.st, vérifié par tests/sunit/kernelunits.st)"
 "requires: Array BlockClosure Crypto Delay Dictionary Error Exception FarRef Framing NetError Object
   OrderedCollection Promise PromiseResolver RpcStreamTransport Semaphore ServerSocket SharedQueue
-  Socket Vat VatConnection VatError VmWorld Wire WorldError"
+  Vat VatConnection VatError VmWorld Wire WorldError"

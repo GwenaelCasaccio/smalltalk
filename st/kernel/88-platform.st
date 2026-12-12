@@ -9,8 +9,15 @@ Object subclass: Platform [
   name [ ^self subclassResponsibility ]
   isWeb [ ^false ]
   isNative [ ^false ]
+  "placement du modèle des conteneurs (VmWorld makeTemplate) et des répliques (89-replica.st) :
+   une réplique se copie du modèle et s'en prend des instantanés, ce qu'un enfant d'un Web Worker
+   ne permet pas"
+  templatePlacement [ ^'' ]
   "des programmes externes peuvent-ils être lancés (commandes !…! du shell) ?"
   runsPrograms [ ^true ]
+  "réflecteur des sessions répliquées proposé par défaut ; natif : un réflecteur Smalltalk sur cette
+   machine (Reflector new listenOn: 7400) ; la page : celui du relais"
+  reflectorAddress [ ^'localhost:7400' ]
   "moyen du presse-papiers du système (voir SystemClipboard)"
   clipboardBackend [ ^self subclassResponsibility ]
   "répertoire des préférences de l'interface (~/.st), nil sans HOME"
@@ -67,7 +74,11 @@ Platform subclass: NativePlatform [
 Platform subclass: WebPlatform [
   name [ ^#web ]
   isWeb [ ^true ]
+  "la page : le modèle dans la file déterministe (les copies ordinaires partent toujours dans un
+   Web Worker, les répliques restent dans la page)"
+  templatePlacement [ ^'det' ]
   runsPrograms [ ^false ]
+  reflectorAddress [ ^'reflector:' ]
   clipboardBackend [ ^#osc52 ]
   preferencesDirectory [ ^'/.st' ]
   "avant l'écriture de l'image de la page (99-zzwarmup.st) : caches du rendu natif remplis aux

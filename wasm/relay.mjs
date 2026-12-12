@@ -5,8 +5,11 @@
 // VM compare à son épingle) ou {"error": "…"}, puis transmet les octets dans les deux sens. Le
 // relais voit les données en clair : à faire tourner chez soi. `to=rendezvous:SALLE` : deux pages
 // qui entrent dans la même salle sont reliées l'une à l'autre (nœuds, docs/distribution.md).
+// `to=reflector:` : le réflecteur des VM répliquées (wasm/reflector.mjs, plan Croquet) ; --tick-ms
+// (50) : un top par salle quand rien ne s'y passe.
 //   node wasm/relay.mjs [--port 8000] [--www RÉP] [--allow hôte:port,…] [--allow-any]
 //                       [--allow-origin https://page.example.org,…] [--verbose] [--quiet]
+//                       [--tick-ms 50]
 // Par défaut seules les destinations locales (localhost, 127.0.0.1, ::1) sont permises.
 // Origines : une page d'une autre origine (relais sur un autre domaine que la page) n'ouvre une
 // WebSocket que si son origine est permise : --allow-origin (ou RELAY_ALLOW_ORIGIN), liste séparée
@@ -26,6 +29,7 @@ import { readFile } from "node:fs/promises";
 import { dirname, extname, join, normalize } from "node:path";
 import { existsSync } from "node:fs";
 import { fileURLToPath } from "node:url";
+import { attachStream, createReflector } from "./reflector.mjs";
 
 const args = process.argv.slice(2);
 const opt = (k, d) => { const i = args.indexOf(k); return i >= 0 ? args[i + 1] : d; };
@@ -206,6 +210,32 @@ function rendezvous(sock, tag, room, t0) {
   sock.on("error", (e) => leave(`erreur de la WebSocket ${e.code ?? e.message}`));
 }
 
+// --- réflecteur (plan Croquet, étape 3) : `to=reflector:` ; la WebSocket porte le flot d'octets
+// du protocole (wasm/reflector.mjs), comme une connexion TCP vers un réflecteur
+let reflector = null;
+function reflect(sock, tag, t0) {
+  reflector ??= createReflector({ tickMs: Number(opt("--tick-ms", "50")), log: (m) => debug(`${tag} ${m}`) });
+  let up = 0, down = 0, done = false;
+  sock.write(frame(1, Buffer.from(JSON.stringify({ fingerprint: "" }))));
+  const end = (why) => {
+    if (done) return;
+    done = true;
+    p.end();
+    log(`${tag} réflecteur fermé (${why}) : ${size(up)} reçus, ${size(down)} envoyés, ${((Date.now() - t0) / 1000).toFixed(1)} s`);
+    try { sock.end(frame(8, Buffer.alloc(0))); } catch (_) { /* */ }
+  };
+  const p = attachStream(reflector, {
+    write: (b) => { down += b.length; sock.write(frame(2, b)); },
+    close: () => end("fermé par le réflecteur"),
+  });
+  readFrames(sock, tag, {
+    onClose: () => end("la page a fermé"),
+    onData: (b) => { up += b.length; p.feed(b); },
+  });
+  sock.on("close", () => end("WebSocket fermée"));
+  sock.on("error", (e) => end(`erreur de la WebSocket ${e.code ?? e.message}`));
+}
+
 server.on("upgrade", (req, sock) => {
   const url = new URL(req.url, "http://x");
   const key = req.headers["sec-websocket-key"];
@@ -227,6 +257,11 @@ server.on("upgrade", (req, sock) => {
   if (to.startsWith("rendezvous:")) {
     log(`${tag} rendez-vous — ${who(req)}`);
     rendezvous(sock, tag, to.slice("rendezvous:".length), t0);
+    return;
+  }
+  if (to === "reflector:") {
+    log(`${tag} réflecteur — ${who(req)}`);
+    reflect(sock, tag, t0);
     return;
   }
   const useTls = url.searchParams.get("tls") === "1";

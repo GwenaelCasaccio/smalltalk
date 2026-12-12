@@ -10,7 +10,7 @@
 
 use std::collections::{BTreeMap, VecDeque};
 
-use crate::fs::{EAGAIN, EINVAL, ENOENT, EPIPE, JOBS_VECTOR, Notifier};
+use crate::fs::{EAGAIN, EBADMSG, EINVAL, ENOENT, EPIPE, JOBS_VECTOR, Notifier};
 
 /// Bits de `NET_STATE`.
 pub const CONNECTED: i64 = 1;
@@ -105,6 +105,30 @@ pub fn crypto(cmd: &str, b: &[u8], random: &mut dyn FnMut(&mut [u8])) -> R {
                 return err(EINVAL);
             };
             data(hex(&crate::sha256::pbkdf2(b, &salt, iters)).into_bytes())
+        }
+        // `seal CLÉ-HEX` : nonce tiré ici (12 octets) suivi du chiffré et de l'étiquette (ChaCha20-
+        // Poly1305) ; `open CLÉ-HEX` : le clair, EBADMSG si l'étiquette ne correspond pas (octets bruts)
+        Some(c @ ("seal" | "open")) => {
+            let Some(key) = it.next().and_then(unhex).and_then(|k| <[u8; crate::aead::KEY]>::try_from(k).ok()) else {
+                return err(EINVAL);
+            };
+            if it.next().is_some() {
+                return err(EINVAL);
+            }
+            if c == "seal" {
+                let mut nonce = [0u8; crate::aead::NONCE];
+                random(&mut nonce);
+                let mut out = nonce.to_vec();
+                out.extend(crate::aead::seal(&key, &nonce, b"", b));
+                return data(out);
+            }
+            let Some((nonce, sealed)) = b.split_first_chunk::<{ crate::aead::NONCE }>() else {
+                return err(EBADMSG);
+            };
+            match crate::aead::open(&key, nonce, b"", sealed) {
+                Some(p) => data(p),
+                None => err(EBADMSG),
+            }
         }
         _ => err(EINVAL),
     }

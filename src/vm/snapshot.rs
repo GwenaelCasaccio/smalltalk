@@ -90,6 +90,19 @@ impl Vm {
         for v in [kind, deadline, u64::from(watch)] {
             put_u64(&mut out, v);
         }
+        // mode réplique : son heure, et le message du parent déjà levé
+        let (on, t) = match self.replica {
+            Some(t) => (1 + u64::from(self.replica_raised), t),
+            None => (0, 0),
+        };
+        // temps virtuel (`timed`) : travail facturé et instructions cachées, sinon la VM reprise
+        // aurait un autre temps que l'originale (le GC règle son rythme dessus : une réplique reprise
+        // divergeait de l'originale à la première étape du marquage)
+        let n = self.instructions();
+        let hidden = self.hidden + self.hide_from.map_or(0, |m| n - m);
+        for v in [on, t, self.replica_rng, self.billed, hidden] {
+            put_u64(&mut out, v);
+        }
         Ok(out)
     }
 
@@ -126,6 +139,16 @@ impl Vm {
             (2, _, _) => Some(super::Park::ReadKey),
             _ => return Err("instantané invalide".into()),
         };
+        let replica = match (r.u64()?, r.u64()?) {
+            (0, _) => None,
+            (k @ (1 | 2), t) => Some((t, k == 2)),
+            _ => return Err("instantané invalide".into()),
+        };
+        let rng = r.u64()?;
+        let (billed, hidden) = (r.u64()?, r.u64()?);
+        if hidden > w[6] {
+            return Err("instantané invalide".into());
+        }
         let (end, state, segs) = crate::image::decode_with(image, &[0; 32], false)?;
         if end > self.mem.len() as u64 * 8 {
             return Err("instantané d'une mémoire plus grande".into());
@@ -159,6 +182,9 @@ impl Vm {
         self.retired = retired;
         self.armed = 0;
         self.countdown = 0;
+        self.billed = billed;
+        self.hidden = hidden;
+        self.hide_from = None;
         self.irq_fps = irq;
         self.deny_spawn = deny_spawn != 0;
         self.deny_native = deny_native != 0;
@@ -180,6 +206,9 @@ impl Vm {
         self.watch_inbox = flags & 2 != 0;
         self.boot = boot;
         self.park = park;
+        self.replica = replica.map(|(t, _)| t);
+        self.replica_raised = replica.is_some_and(|(_, raised)| raised);
+        self.replica_rng = rng;
         self.set_if(if_flag != 0);
         Ok(())
     }

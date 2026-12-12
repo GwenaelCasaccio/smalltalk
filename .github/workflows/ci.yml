@@ -85,6 +85,13 @@ jobs:
         env:
           CARGO_TARGET_WASM32_WASIP1_RUNNER: node --no-warnings ${{ github.workspace }}/wasm/wasi-run.mjs
         run: cargo test --release --target wasm32-wasip1 --no-default-features --lib --test lang --test lang_golden --test programs --test introspect --test executor --test wasmjit
+      # VM répliquées (plan Croquet, étapes 0-1) : mêmes empreintes et mêmes bits des fonctions
+      # mathématiques que sous les cibles natives (même fichier attendu)
+      - name: répliques sous Node (wasm32-wasip1)
+        env:
+          CARGO_TARGET_WASM32_WASIP1_RUNNER: node --no-warnings ${{ github.workspace }}/wasm/wasi-run.mjs
+          STL_ONLY: 89-replica
+        run: cargo test --release --target wasm32-wasip1 --no-default-features --test smalltalk smalltalk_programs
       # la page (étape 2) : la VM du Worker démarre le REPL Smalltalk et évalue une ligne
       - name: clippy de la crate web
         run: cargo clippy -p vm-web --release --target wasm32-wasip1 -- -D warnings
@@ -96,9 +103,15 @@ jobs:
       # réseau de la page (étape 5) : par le relais, TLS épinglé vers un vrai serveur de discussion
       - name: réseau de la page (relais, serveur de discussion natif)
         run: cargo build --release --bin st && node wasm/net-smoke.mjs web/www/vm_web.wasm web/www/st.img target/release/st
+      # réflecteur des VM répliquées (plan Croquet, étape 3) : protocole, fuzz, clients natifs
+      - name: réflecteur JavaScript (protocole, fuzz, clients natifs)
+        run: node wasm/reflector-test.mjs target/release/st
       # nœuds (plan des nœuds, étape 8) : deux pages se rejoignent par le rendez-vous du relais
       - name: deux pages, deux nœuds (rendez-vous du relais)
         run: node wasm/node-smoke.mjs web/www/vm_web.wasm web/www/st.img
+      # session répliquée (plan Croquet, étape 4) : la seconde page arrive par instantané
+      - name: deux pages, une session répliquée (réflecteur du relais)
+        run: node wasm/session-smoke.mjs web/www/vm_web.wasm web/www/st.img
 
   # JIT (étape 6 du plan du JIT) : bloquant sur les trois plateformes. L'interpréteur est l'oracle
   # (mêmes sorties, mêmes erreurs, même compte d'instructions) ; sur aarch64 le code natif produit

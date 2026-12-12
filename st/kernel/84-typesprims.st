@@ -177,7 +177,7 @@ TypeDeclarations subclass: PrimitiveTypes [
       'primSend: Integer bytes: String -> Integer' 'primReceive: Integer -> String | Integer' 'primState: Integer -> Integer'
       'primState: Integer detail: Boolean -> Integer' 'primKill: Integer -> Integer' 'primFailure: Integer -> String | nil'
       'primBudget: Integer n: any -> Integer' 'primSeal -> Boolean' 'primCompileRequest: String -> CompiledMethod | Array'
-      'primLispUsed -> Integer' 'primDie: Integer -> nil' 'primLink: Integer with: Integer -> any' 'primVmOp: Integer args: String -> any').
+      'primLispUsed -> Integer' 'primDie: Integer -> nil' 'primLink: Integer with: Integer -> any' 'primVmOp: Integer args: String data: any -> any').
     env classSide: 'World' sigs: #('bootTemplateWanted -> Boolean' 'primKernelNames -> Array' 'primKernelSource: String -> String | nil')
   ]
   tools: env [

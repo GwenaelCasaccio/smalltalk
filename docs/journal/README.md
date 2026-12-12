@@ -27,6 +27,7 @@ Historique des plans, détails de mise en œuvre et mesures, rangés par thème.
 | [conteneurs.md](conteneurs.md) | Conteneurs : mondes, VM enfants, ordonnancement, priorités, modèles, outil |
 | [vats.md](vats.md) | Vats et vats légers |
 | [distribution.md](distribution.md) | Distribution : nœuds à la Erlang (CapTP par le réseau, VM lancées à distance, liens, superviseurs) |
+| [croquet.md](croquet.md) | VM répliquées à la Croquet : déterminisme, conteneur répliqué, réflecteur, arrivée tardive |
 | [registre.md](registre.md) | Miroirs d'objets et registre de données |
 | [plans.md](plans.md) | Plans (outline), agenda, sécurité des plans, bases de plans |
 | [odb.md](odb.md) | Base objet transactionnelle |

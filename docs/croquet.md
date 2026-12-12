@@ -1,0 +1,110 @@
+# Sessions répliquées (à la Croquet)
+
+Plusieurs participants (`st` natifs ou pages web) partagent des objets **sans serveur d'état** :
+chacun fait tourner sa propre copie (*réplique*) du même modèle, et un *réflecteur* ne fait que
+numéroter et dater les entrées de tous, puis les renvoyer à tous dans le même ordre. Comme une
+réplique est déterministe (même mémoire de départ, mêmes entrées aux mêmes heures, mêmes calculs
+bit à bit), toutes restent identiques. Le réflecteur ne garde ni ne comprend rien de l'état ; avec
+un secret, il ne voit même plus les entrées.
+
+Code : `st/kernel/89-replica.st` (réplique), `89-reflector.st` et `wasm/reflector.mjs`
+(réflecteur), `89-replicasession.st` (session), `93-sharedscreen.st`, `93-sharedworkspace.st`,
+`99-outlinezshared.st`, `99-chatshared.st`, `99-sharedsession.st` (applications). Historique,
+mesures et choix : [journal/croquet.md](journal/croquet.md).
+
+## Démarrer
+
+```smalltalk
+"un réflecteur (natif) ; la page a celui du relais : adresse 'reflector:'"
+Reflector new listenOn: 7400.
+
+"dans chaque participant, au démarrage : le modèle des conteneurs (la réplique en est une copie)"
+VmWorld makeTemplate.
+```
+
+Au bureau : menu ≡ → **Joindre une session partagée** (`J`). Le lanceur demande la salle,
+l'adresse du réflecteur (celle de la plateforme est proposée, `Platform current reflectorAddress` :
+`localhost:7400` en natif, le relais dans la page), puis ce qu'on partage : `w` Workspace, `p`
+plan, `d` discussion, `e` écran d'un éditeur de texte.
+
+Une salle s'écrit `'salle'` ou **`'salle#secret'`** : avec un secret, tout ce qui passe par le
+réflecteur est chiffré (voir plus bas). Les titres des fenêtres ne montrent que le nom de la salle.
+
+## Applications partagées
+
+| | Code | Ce qui est partagé | Ce qui reste à chacun |
+|---|---|---|---|
+| Écran partagé | `SharedApplication join: 'salle' at: adr app: #TextEditor in: bureau` | l'application entière (elle tourne dans la réplique) | place de la fenêtre, focus, fermeture |
+| Workspace | `SharedWorkspace join: 'salle' at: adr in: bureau` | texte, évaluations, variables des do-it | curseur, sélection, défilement |
+| Plan | `SharedOutlineTool join: 'salle' at: adr in: bureau outline: unPlanOuNil` | le plan (le premier arrivé apporte le sien) | sélection, plis |
+| Discussion | `SharedChat join: 'salle' at: adr in: bureau as: 'nom'` | les 500 derniers messages | |
+
+- **Workspace** : une frappe s'affiche tout de suite ; si quelqu'un a modifié le texte entre-temps,
+  la modification est décalée (deux personnes qui tapent à deux endroits gardent leurs deux
+  frappes). Ctrl-D et Ctrl-P évaluent dans la réplique, pour tous : Print it insère le résultat
+  chez tous, une variable posée par l'un est lue par l'autre.
+- **Plan** : l'outil des plans habituel. Une modification n'est faite qu'à son retour du
+  réflecteur ; si quelqu'un a modifié le plan entre-temps, elle est refusée (message en bas de
+  l'écran) et il suffit de la refaire. Pas d'annulation (Ctrl-Z) dans un plan partagé.
+  « Enregistrer sous » garde une copie à soi.
+- **Rien d'un pair n'est évalué chez soi** : le plan arrive par le registre de données (types
+  vérifiés), et sa copie n'est pas de confiance (un bloc de code s'évalue dans le bac à sable).
+  Le Workspace évalue dans la réplique, qui est scellée (ni fichiers, ni réseau, ni horloge ou
+  aléa de l'hôte).
+
+## Session à la main
+
+```smalltalk
+s := ReplicatedSession join: 'salle' at: 'localhost:7400'.      "ou 'salle#secret'"
+s load: 'Object subclass: Compteur [ | n | replicaInput: m [ n := (n ifNil: [0]) + m. Replica publish: n ] ]'.
+s model: 'Compteur'.                 "seulement par le premier participant"
+s submit: 5.                         "une entrée, pour toutes les répliques"
+s nextOutputTimeoutMs: 1000.         "ce que la réplique publie (Replica publish:)"
+s outputs.                           "tout ce qui est arrivé ; chaque publication rendue une fois"
+s eval: '3 + 4'.                     "évaluation dans la réplique (résultat : #(#result '7'))"
+s close.
+```
+
+Dans la réplique, `Replica now` (heure de la dernière entrée), `Replica random`, `Replica seq` et
+`Replica publish:` remplacent l'horloge, l'aléa et la sortie de l'hôte.
+
+Pour un modèle à soi, avec des vues locales, sous-classer `SharedModel` (déclarer ses entrées dans
+`inputs`, publier par `publish:`) et relier une vue par `SharedModelView join:at:model:onEvent:`
+(la vue demande son état par `do: #refresh with: #()`) ; `SharedWorkspaceModel` et
+`SharedChatModel` sont de petits exemples.
+
+## Arrivée, divergences, départ
+
+- Le premier participant crée la réplique. Un arrivant reprend l'**instantané** de la réplique du
+  plus ancien présent (compressé, ≈ 9 Mo), puis le flot qui le suit.
+- Toutes les 600 entrées (`join:at:digestEvery:`), chaque participant met l'empreinte de sa
+  réplique dans le flot. Celui dont l'empreinte diffère de celle du plus ancien présent reprend un
+  instantané (`divergences`, `lastError`).
+- Quand le dernier participant part, la salle n'existe plus, sauf si on l'a gardée (persistance).
+
+## Chiffrement de bout en bout
+
+Avec `'salle#secret'`, la clé est tirée du secret et du nom de la salle (PBKDF2-SHA256) ; chaque
+entrée, empreinte et morceau d'instantané est scellé (ChaCha20-Poly1305, nonce tiré à chaque
+message). Le réflecteur, et quiconque écoute la salle, ne voit que le nom de la salle, les
+numéros, les heures et des octets opaques. Un participant qui n'a pas le secret n'obtient pas
+d'instantané, et ses entrées ne sont pour les autres que des tops (le même effet chez tous ceux qui
+ont la clé). Le secret ne quitte jamais l'hôte.
+
+## Persistance
+
+```smalltalk
+Fs write: '/home/moi/atelier.croquet' with: s savedData.          "instantané de la réplique"
+s := ReplicatedSession resume: 'atelier' at: adr data: (Fs read: '/home/moi/atelier.croquet').
+```
+
+La session gardée reprend si l'on arrive le premier dans la salle ; sinon on rejoint les présents
+comme d'habitude. Une salle chiffrée est gardée scellée par sa clé, et ne se reprend que sous le
+même nom avec le même secret (`WorldError` sinon, comme pour un fichier altéré ou étranger).
+
+## Page web
+
+Dans la page, le réflecteur est celui du relais (`node wasm/relay.mjs`, adresse `'reflector:'`)
+et les répliques vont dans la file déterministe de la page. Un `st` natif peut rejoindre le même
+réflecteur que les pages (celui du relais), et retrouver les pages dans la même salle. Voir
+`docs/web.md`.
