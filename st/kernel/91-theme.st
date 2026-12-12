@@ -316,6 +316,40 @@ Object subclass: CellPainter [
   columnsFor: pixels [ ^pixels // cellW max: 1 ]
   rowsFor: pixels [ ^pixels // cellH max: 1 ]
   "rectangle en pixels des cellules (x, y) sur n colonnes"
+  "les décorations de aList qui ne sont (égales à aucune) dans others, dans un IdentitySet : others
+   rangées par rectangle, au lieu d'une recherche linéaire par décoration"
+  decorations: aList notIn: others [
+    | index out |
+    index := Dictionary new.
+    others do: [:d | (index at: (d at: 3) ifAbsent: [index at: (d at: 3) put: OrderedCollection new]) add: d].
+    out := IdentitySet new.
+    aList do: [:d | | same |
+      same := index at: (d at: 3) ifAbsent: [nil].
+      (same notNil and: [same includes: d]) ifFalse: [out add: d]].
+    ^out
+  ]
+  "fond d'une décoration : celui de sa première cellule"
+  paperOf: kc on: aScreen [ ^(theme cellColors: (aScreen attrAtX: kc left y: kc top)) at: 2 ]
+  "englobant, en pixels, de ce que les rangées repeintes (spans, comme dans paint:) couvrent des
+   cellules kc, ou nil : une recherche par rangée de kc au lieu d'une intersection par rangée
+   repeinte et par décoration"
+  repaintedIn: kc spans: spans [
+    | top bottom x0 x1 y0 y1 |
+    top := kc top < 0 ifTrue: [0] ifFalse: [kc top].
+    bottom := kc bottom > rows ifTrue: [rows] ifFalse: [kc bottom].
+    top to: bottom - 1 do: [:y | | span a b |
+      span := spans at: y ifAbsent: [nil].
+      span isNil ifFalse: [
+        a := span first. kc left > a ifTrue: [a := kc left].
+        b := span last. columns < b ifTrue: [b := columns]. kc right < b ifTrue: [b := kc right].
+        a < b ifTrue: [
+          x0 isNil
+            ifTrue: [x0 := a. x1 := b. y0 := y]
+            ifFalse: [a < x0 ifTrue: [x0 := a]. b > x1 ifTrue: [x1 := b]].
+          y1 := y]]].
+    x0 isNil ifTrue: [^nil].
+    ^Rect x: x0 * cellW y: y0 * cellH width: x1 - x0 * cellW height: y1 - y0 + 1 * cellH
+  ]
   rectX: x y: y columns: n [ ^Rect x: x * cellW y: y * cellH width: n * cellW height: cellH ]
   pixelsOf: r [ ^Rect x: r x * cellW y: r y * cellH width: r width * cellW height: r height * cellH ]
   "les cellules aRect décalées de dx dy dans l'image déjà peinte (Form>>scroll:dx:dy: : sans sortir
@@ -351,7 +385,7 @@ Object subclass: CellPainter [
   "peint ce qui a changé dans aScreen depuis le rendu précédent (tout, la première fois ou après un
    changement de taille) ; rend les rectangles changés (pixels)"
   paint: aScreen [
-    | out spans damage decos changed |
+    | out spans damage decos fresh changed extra |
     (form isNil or: [aScreen width ~= columns or: [aScreen height ~= rows]]) ifTrue: [
       columns := aScreen width. rows := aScreen height.
       form := Form width: columns * cellW height: rows * cellH color: (theme color: #paper).
@@ -363,7 +397,8 @@ Object subclass: CellPainter [
     cursor isNil ifFalse: [self addSpan: {cursor first. cursor last. cursor first + 1} to: spans].
     "décorations apparues, changées ou disparues : leurs cellules sont repeintes"
     decos := aScreen isDecorating ifTrue: [aScreen decorations asArray] ifFalse: [#()].
-    changed := (decos reject: [:d | lastDecorations includes: d]) , (lastDecorations reject: [:d | decos includes: d]).
+    fresh := self decorations: decos notIn: lastDecorations.
+    changed := fresh asArray , (self decorations: lastDecorations notIn: decos) asArray.
     changed do: [:d | | k |
       k := d at: 3.
       k top to: k bottom - 1 do: [:y | self addSpan: {k left. y. k right} to: spans]].
@@ -383,16 +418,19 @@ Object subclass: CellPainter [
     "puis les décorations sur ce qui a été repeint"
     "(une décoration inchangée, seulement là où les cellules l'ont été : le fond du bureau ne se
      repeint pas en entier pour un caractère)"
-    decos do: [:d | | k paper |
-      k := self pixelsOf: (d at: 3).
-      paper := (theme cellColors: (aScreen attrAtX: (d at: 3) left y: (d at: 3) top)) at: 2.
-      (changed includes: d)
-        ifTrue: [look draw: d clip: k paper: paper. damage add: k]
+    extra := OrderedCollection new.
+    cursor isNil ifFalse: [extra add: damage last].
+    decos do: [:d | | kc k |
+      kc := d at: 3.
+      k := self pixelsOf: kc.
+      (fresh includes: d)
+        ifTrue: [look draw: d clip: k paper: (self paperOf: kc on: aScreen). damage add: k. extra add: k]
         ifFalse: [ | box |
           "une seule fois, sur l'englobant des parties repeintes (dessin opaque : peindre un peu
            plus de son rectangle redonne les mêmes pixels)"
-          damage do: [:r | (r intersects: k) ifTrue: [box := box isNil ifTrue: [r intersect: k] ifFalse: [box merge: (r intersect: k)]]].
-          box isNil ifFalse: [look draw: d clip: box paper: paper]]].
+          box := self repaintedIn: kc spans: spans.
+          extra do: [:r | (r intersects: k) ifTrue: [box := box isNil ifTrue: [r intersect: k] ifFalse: [box merge: (r intersect: k)]]].
+          box isNil ifFalse: [look draw: d clip: box paper: (self paperOf: kc on: aScreen)]]].
     lastDecorations := decos.
     ^self merge: damage
   ]
@@ -515,4 +553,4 @@ Object subclass: CellPainter [
 ]
 
 "unité du noyau : noms libres déclarés (82-units.st, vérifié par tests/sunit/kernelunits.st)"
-"requires: Array Attr Character Color Dictionary Error Fonts Form IdentityDictionary Object OrderedCollection PixelCanvas PixelLook Platform Rect String Utf8 WriteStream"
+"requires: Array Attr Character Color Dictionary Error Fonts Form IdentityDictionary IdentitySet Object OrderedCollection PixelCanvas PixelLook Platform Rect String Utf8 WriteStream"

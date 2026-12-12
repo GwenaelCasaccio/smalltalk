@@ -244,12 +244,13 @@ Collection subclass: OrderedCollection [
   init: n [ items := Array new: n. firstIndex := 1. lastIndex := 0 ]
   postCopy [ items := items copy ]
   size [ ^lastIndex - firstIndex + 1 ]
+  "bornes comparées en ligne (between:and: et size sont de vrais envois, sur un chemin très chaud)"
   at: i [
-    (i between: 1 and: self size) ifFalse: [^self checkIndex: i].
+    (i >= 1 and: [i <= (lastIndex - firstIndex + 1)]) ifFalse: [^self checkIndex: i].
     ^items at: firstIndex + i - 1
   ]
   at: i put: v [
-    (i between: 1 and: self size) ifFalse: [^self checkIndex: i].
+    (i >= 1 and: [i <= (lastIndex - firstIndex + 1)]) ifFalse: [^self checkIndex: i].
     ^items at: firstIndex + i - 1 put: v
   ]
   checkIndex: i [ ^self error: 'Index value ' , i printString , ' out of range: only ' , self size printString , ' elements' ]

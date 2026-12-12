@@ -6,6 +6,9 @@ Object subclass: Platform [
   Platform class >> current [
     ^(Fs getenv: 'ST_PLATFORM') = 'web' ifTrue: [WebPlatform new] ifFalse: [NativePlatform new]
   ]
+  "appelé par le pilote du binaire st (st/90-boot.lisp) juste avant d'écrire son image"
+  Platform class >> warmUpBinaryImage [ self current warmUpBinaryImage ]
+  warmUpBinaryImage [ ^self ]
   name [ ^self subclassResponsibility ]
   isWeb [ ^false ]
   isNative [ ^false ]
@@ -49,9 +52,12 @@ Object subclass: Platform [
 "binaire st : session graphique (Wayland, X11, macOS) ou SSH"
 Platform subclass: NativePlatform [
   name [ ^#native ]
-  "rien d'avance : l'image du binaire sert au terminal comme à la fenêtre native, ses caches se
-   remplissent à l'usage (et le JIT des méthodes rend la première image rapide)"
+  "rien au chargement du noyau (harnais des tests) : l'image du binaire st est préchauffée par
+   Platform class>>warmUpBinaryImage, appelé par son pilote (st-cli-main!) avant de l'écrire"
   warmUpImage [ ^self ]
+  "caches du rendu natif (glyphes du code, icônes, décorations) aux échelles 1 et 2 : sans eux, la
+   première image du bureau natif prend ≈ 2,5 s et les glyphes du code ≈ 1,8 s de plus"
+  warmUpBinaryImage [ NativeCellDevice prewarmScales: #(1 2) ]
   "écran natif (IHM native) : l'assistant ST_DISPLAY, sinon st-display à côté de st, sinon
    ffi/st-display du dépôt, lancé comme un programme ; trames sur ses tubes"
   displayTransport: options [

@@ -107,8 +107,51 @@ impl Memory {
     /// tas (`Alloc` du cadre principal) ne touche donc pas toute sa mémoire.
     pub fn zero_cells(&mut self, from: usize, n: usize) -> Result<(), VmError> {
         let end = from.checked_add(n).filter(|&e| e <= self.cells).ok_or(VmError::StackOverflow)?;
+        let (a, b) = (from * 8, end * 8);
+        // grande plage (réservation du tas au démarrage) : les pages entières sont remplacées par
+        // des pages neuves, sans être lues (les parcourir coûtait plus de la moitié du démarrage)
+        #[cfg(all(feature = "native", unix))]
+        if let Some((pa, pb)) = self.remap_zero(a, b) {
+            self.scan_zero(a, pa);
+            self.scan_zero(pb, b);
+            return Ok(());
+        }
+        self.scan_zero(a, b);
+        Ok(())
+    }
+
+    /// Remplace par un mmap anonyme `MAP_FIXED` (pages neuves, à zéro, allouées paresseusement)
+    /// les pages entières de la plage d'octets [a, b) si elle en compte au moins 1 Mo ; rend les
+    /// bornes remplacées, ou None (plage trop petite, ou mmap refusé : l'appelant parcourt tout).
+    #[cfg(all(feature = "native", unix))]
+    fn remap_zero(&mut self, a: usize, b: usize) -> Option<(usize, usize)> {
+        // SAFETY : sysconf n'a pas d'effet de bord.
+        let page = usize::try_from(unsafe { libc::sysconf(libc::_SC_PAGESIZE) })
+            .ok()
+            .filter(|&p| p > 0)?;
+        let (pa, pb) = (a.div_ceil(page) * page, b / page * page);
+        if pb <= pa || pb - pa < 1 << 20 {
+            return None;
+        }
+        // SAFETY : [pa, pb) est dans notre propre mmap (base alignée sur les pages, pb <= sa
+        // taille), remplacé au même endroit avec les mêmes droits : les pointeurs (JIT) restent bons.
+        let r = unsafe {
+            libc::mmap(
+                self.map.as_mut_ptr().add(pa).cast(),
+                pb - pa,
+                libc::PROT_READ | libc::PROT_WRITE,
+                libc::MAP_PRIVATE | libc::MAP_ANON | libc::MAP_FIXED,
+                -1,
+                0,
+            )
+        };
+        (r != libc::MAP_FAILED).then_some((pa, pb))
+    }
+
+    /// Met à zéro les octets [a, b) page par page, sans écrire une page déjà à zéro (une page
+    /// jamais touchée n'est pas allouée).
+    fn scan_zero(&mut self, mut a: usize, b: usize) {
         const PAGE: usize = 4096;
-        let (mut a, b) = (from * 8, end * 8);
         while a < b {
             // jusqu'à la fin de la page (mmap aligné sur les pages)
             let e = ((a / PAGE + 1) * PAGE).min(b);
@@ -118,7 +161,6 @@ impl Memory {
             }
             a = e;
         }
-        Ok(())
     }
 
     /// Écrit `value` dans `words` mots de 64 bits à partir de l'adresse `addr` (en octets).
@@ -169,6 +211,25 @@ mod tests {
         assert_eq!(m.read(3).unwrap(), 0xdead);
         assert_eq!(m.read(2000).unwrap(), 0xdead);
         assert!(m.zero_cells(4000, 200).is_err());
+    }
+
+    #[test]
+    fn zero_cells_large_range_remaps_pages() {
+        // 4 Mo : la partie en pages entières est remplacée, les bords sont parcourus
+        let cells = (4 << 20) / 8;
+        let mut m = Memory::new(cells).unwrap();
+        for a in [0u64, 3, 1000, 70_000, 300_000, cells as u64 - 1] {
+            m.write(a, 0xbeef).unwrap();
+        }
+        m.zero_cells(3, cells - 4).unwrap();
+        for a in [3u64, 1000, 70_000, 300_000] {
+            assert_eq!(m.read(a).unwrap(), 0);
+        }
+        assert_eq!(m.read(0).unwrap(), 0xbeef);
+        assert_eq!(m.read(cells as u64 - 1).unwrap(), 0xbeef);
+        // la mémoire reste utilisable après
+        m.write(300_000, 7).unwrap();
+        assert_eq!(m.read(300_000).unwrap(), 7);
     }
 
     #[test]

@@ -709,3 +709,59 @@ Le reste est un coût fixe par image : composition, comparaison des décorations
 - `testWindowMoveOnTheTerminalRepaints` : au terminal, rien n'est décalé.
 
 Suites `smalltalk`, `tui` et `shell` passées ; `display-smoke` passé.
+
+### Image du binaire préchauffée, démarrage plus rapide (2026-12-12)
+
+**Constat** : au démarrage, le bureau natif était lent. Mesure sur un écran simulé de 1280 × 800, en natif avec JIT : première image 2,5 s caches vides, 0,5 s caches remplis ; et les glyphes du code, rastérisés d'avance en tâche de fond, 1,8 s de plus, qui ralentissaient la première image. L'image de la page emportait déjà ces caches, celle du binaire non (`NativePlatform>>warmUpImage [ ^self ]`).
+
+**Ce qui est fait** :
+- `Platform class>>warmUpBinaryImage` → `NativePlatform>>warmUpBinaryImage` : `NativeCellDevice prewarmScales: #(1 2)`, comme la page (glyphes du code, icônes, décorations, aux échelles 1 et 2).
+- Il est appelé par le pilote du binaire (`st-cli-main!`, `st/90-boot.lisp`) juste avant d'écrire l'image, et seulement si une image sera écrite : nouvel entier de l'élément de démarrage 0 (`src/bin/st.rs`). `--no-image`, `--kernel` et les harnais des tests ne le paient pas : `warmUpImage`, appelé au chargement du noyau, reste vide en natif.
+
+**Mesures** (même écran simulé) :
+
+| | Avant | Après |
+|---|---|---|
+| Première image du bureau | 2 540 ms | 217 à 266 ms |
+| Glyphes du code d'avance | 1 802 ms | 1 ms |
+| Image sur disque | 25,3 Mo | 32,6 Mo |
+| Construction de l'image (une fois par version) | ≈ 10 s | ≈ 8,7 s, dont ≈ 4,8 s de préchauffage (le reste a baissé de 10,3 à 3,9 s avec le changement de la VM ci-dessous) |
+| Démarrage de `st` avec l'image | 0,30 s | 0,30 s |
+
+**Bancs** : sur l'image préchauffée, les méthodes du rendu sont déjà traduites par le JIT des méthodes, et les bancs comptaient deux fois moins d'instructions (`raster` 3,9 M au lieu de 7,85 M par unité, `decorations` 146 M au lieu de 285 M). Ils dépendraient alors du préchauffage. `ST_NO_WARMUP=1` donne une image sans les caches, à part, puisque le réglage entre dans l'empreinte de l'image ; `bench/run.sh` le pose. Les bancs retrouvent leurs références.
+
+Le démarrage lui-même passe de 0,94 s à 0,30 s par un autre changement, dans la VM : `Alloc` ne lit plus les pages neuves du tas qu'il réserve ([vm](vm.md)).
+
+**Tests** : `tests/image.rs` (image écrite, relue, refaite), `tests/sunit/kernelunits.st`.
+
+### Moins de travail par image (2026-12-12)
+
+**Constat** : profil d'un déplacement de fenêtre (60 pas, natif, JIT). Plus de la moitié des instructions n'étaient pas du dessin :
+- 27 % dans `Magnitude>>max:` et `min:` : de vrais envois pour comparer deux entiers, surtout depuis `Rect>>intersect:` et `setX:y:width:height:` ;
+- ≈ 16 % dans `CellPainter>>paint:`, qui croisait chaque décoration avec chaque rectangle repeint (un par rangée), en allouant un `Rect` par intersection ;
+- ≈ 4 % de comparaisons de tableaux : les décorations apparues ou disparues étaient cherchées par `includes:`, avec un coût quadratique ;
+- 5 % dans `between:and:`, appelé par `OrderedCollection>>at:` et `at:put:`.
+
+**Ce qui est fait** (sans primitive) :
+- `Rect` : `setX:y:width:height:`, `intersect:` et `merge:` comparent en ligne (`ifTrue:`) ; `intersects:` répond sans construire le rectangle d'intersection.
+- `CellPainter>>repaintedIn:spans:` : l'englobant de ce qui a été repeint sous une décoration se calcule en cellules, une recherche dans les plages par rangée de la décoration. Le curseur et les décorations changées, qui ne sont pas des rangées, sont croisés comme avant. L'englobant obtenu est le même, donc les pixels aussi.
+- `CellPainter>>decorations:notIn:` : les décorations de l'image précédente sont rangées par rectangle ; le résultat est un `IdentitySet`. Une décoration de l'image courante est changée si elle y est, ce qui revient au même que l'ancien `includes:` par égalité.
+- Le fond d'une décoration n'est cherché que si elle est dessinée.
+- `OrderedCollection>>at:` et `at:put:` comparent les bornes en ligne.
+
+**Mesures** :
+
+| | Avant | Après |
+|---|---|---|
+| Pas de fenêtre, temps réel, JIT chaud (fenêtre 70 × 30 cellules, écran simulé 1280 × 800) | 36 ms | 22 ms |
+| Même chose, premier tour de 60 pas | 43,5 ms | 32 ms |
+| Banc `windowmove` (instructions par pas) | 66,1 M | 57,3 M |
+| Banc `decorations` | 285 M | 264 M |
+| Banc `cells` | 44,2 M | 42,2 M |
+| Banc `ocollection` | 2 408 | 1 978 |
+
+Une partie de ce qui reste se trouve dans les copies de lignes de `Form>>copy:rect:toX:y:`. Ce sont des instructions facturées : avec l'écran simulé, elles comptent aussi la copie qui serait faite par l'assistant. Le reste est réparti : plages du rendu (`spansIn:`), fusion des rectangles abîmés, composition du bureau.
+
+Référence des bancs mise à jour (`bench/baseline.txt`, valeurs de `./bench/check.sh` sur cette branche). Le banc `gc` y était à +3,00 %, au seuil, mais il donne la même valeur sur le code de `master` : c'est un écart plus ancien, sans lien avec ce changement.
+
+**Tests** : `tests/sunit/monolithe.st` (dont `testWindowMoveByBitBltEqualsFullRepaint` : même empreinte qu'un repeint complet à chaque pas), `theme.st`, `widgetlook.st`, `display.st`, `remoteapp.st`, `kernelunits.st`, `inventory.st`.

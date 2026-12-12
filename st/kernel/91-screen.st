@@ -89,7 +89,13 @@ Object subclass: Rect [
   | x y width height |
   Rect class >> x: ax y: ay width: w height: h [ ^self basicNew setX: ax y: ay width: w height: h ]
   Rect class >> left: l top: t right: r bottom: b [ ^self x: l y: t width: r - l height: b - t ]
-  setX: ax y: ay width: w height: h [ x := ax. y := ay. width := w max: 0. height := h max: 0 ]
+  "comparaisons en ligne plutôt que min: / max: (de vrais envois) : Rect est sur le chemin de
+   chaque image de l'écran natif"
+  setX: ax y: ay width: w height: h [
+    x := ax. y := ay.
+    width := w < 0 ifTrue: [0] ifFalse: [w].
+    height := h < 0 ifTrue: [0] ifFalse: [h]
+  ]
   x [ ^x ]
   y [ ^y ]
   width [ ^width ]
@@ -103,9 +109,23 @@ Object subclass: Rect [
   area [ ^width * height ]
   containsX: px y: py [ ^px >= x and: [py >= y and: [px < (x + width) and: [py < (y + height)]]] ]
   intersect: r [
-    ^Rect left: (x max: r left) top: (y max: r top) right: (self right min: r right) bottom: (self bottom min: r bottom)
+    | l t rr b v |
+    l := x. v := r left. v > l ifTrue: [l := v].
+    t := y. v := r top. v > t ifTrue: [t := v].
+    rr := x + width. v := r right. v < rr ifTrue: [rr := v].
+    b := y + height. v := r bottom. v < b ifTrue: [b := v].
+    ^Rect basicNew setX: l y: t width: rr - l height: b - t
   ]
-  intersects: r [ ^(self intersect: r) isEmpty not ]
+  "même réponse que (self intersect: r) isEmpty not, sans rectangle intermédiaire"
+  intersects: r [
+    | l rr v |
+    l := x. v := r left. v > l ifTrue: [l := v].
+    rr := x + width. v := r right. v < rr ifTrue: [rr := v].
+    rr > l ifFalse: [^false].
+    l := y. v := r top. v > l ifTrue: [l := v].
+    rr := y + height. v := r bottom. v < rr ifTrue: [rr := v].
+    ^rr > l
+  ]
   "ce qui reste de self hors de r : au plus quatre rectangles (bandes du haut et du bas, côtés)"
   without: r [
     | k out |
@@ -120,7 +140,12 @@ Object subclass: Rect [
   ]
   "union englobante"
   merge: r [
-    ^Rect left: (x min: r left) top: (y min: r top) right: (self right max: r right) bottom: (self bottom max: r bottom)
+    | l t rr b v |
+    l := x. v := r left. v < l ifTrue: [l := v].
+    t := y. v := r top. v < t ifTrue: [t := v].
+    rr := x + width. v := r right. v > rr ifTrue: [rr := v].
+    b := y + height. v := r bottom. v > b ifTrue: [b := v].
+    ^Rect basicNew setX: l y: t width: rr - l height: b - t
   ]
   translateX: dx y: dy [ ^Rect x: x + dx y: y + dy width: width height: height ]
   moveToX: ax y: ay [ ^Rect x: ax y: ay width: width height: height ]

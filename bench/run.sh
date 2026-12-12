@@ -2,7 +2,10 @@
 # Instructions de la VM par unité pour chaque banc (déterministe) ; ./bench/run.sh [nom...]
 # Le comptage commence après le chargement du noyau (st --profile). Les fichiers des bancs sont
 # compilés par le compilateur du runtime (--compiler lisp) : les bancs mesurent l'exécution ; le
-# compilateur écrit en Smalltalk a son banc (stcompile).
+# compilateur écrit en Smalltalk a son banc (stcompile). L'image est celle sans les caches de
+# l'écran natif (ST_NO_WARMUP=1) : leur préparation ferait traduire d'avance par le JIT les
+# méthodes du rendu, et les bancs en dépendraient.
+export ST_NO_WARMUP=1
 cd "$(dirname "$0")/.." || exit 1
 cargo build -q --release --bin st || exit 1
 names=${*:-$(ls bench/*.st | sed 's|bench/||; s|\.st$||')}
