@@ -22,6 +22,12 @@
  *   {#checksum}                            → {#checksum. empreinte FNV-1a 32 bits de l'image}
  *   {#clipboardSet. texte}   {#clipboardGet} → {#clipboard. texte|nil}
  *   {#echo. événement}                     renvoie l'événement tel quel (tests du chemin retour)
+ *   {#lift. x. y. l. h [. gx. gy]}         (version 2) soulève ce rectangle : l'assistant en garde les
+ *                                          pixels et les dessine au-dessus de l'image, décalés comme le
+ *                                          pointeur depuis le dernier appui (ou depuis gx, gy) ; l'image
+ *                                          et son empreinte restent celles de la VM
+ *   {#drop}                                (version 2) fin du soulèvement, sans affichage
+ *   {#pointer. x. y}                       (version 2) comme un mouvement du pointeur (tests)
  *   {#close}                               ferme la fenêtre et finit
  * Événements vers la VM (coordonnées en pixels de l'image, échelle de l'écran comprise) :
  *   {#size. largeur. hauteur. échelle}     au départ et à chaque redimensionnement

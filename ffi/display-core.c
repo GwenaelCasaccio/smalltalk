@@ -17,6 +17,91 @@ int display_headless;
 static int opened;
 static uint8_t frame[WIRE_FRAME_LIMIT];
 
+/* Fenêtre soulevée (glissé au pixel près) : une copie de ses pixels, dessinée par l'assistant au-dessus
+ * de l'image à chaque mouvement de la souris, sans aller-retour avec la VM. Ce qu'elle recouvre est
+ * gardé (under) et remis avant tout message qui lit ou change l'image : l'image et son empreinte
+ * restent celles de la VM, qui peint pendant ce temps le bureau sans la fenêtre. */
+static uint8_t *lift_px, *lift_under;
+static int lift_on, lift_drawn;
+static int64_t lift_w, lift_h, lift_x0, lift_y0, lift_x, lift_y, grab_x, grab_y;
+static int64_t press_x, press_y;
+
+static void present(void);
+
+/* rangées [r0, r1) du rectangle soulevé à sa place courante, coupées à l'image ; save : garde
+ * d'abord ce qu'elles recouvrent ; restore : remet ce qui était dessous */
+static void lift_rows(int save, int restore) {
+  for (int64_t r = 0; r < lift_h; r++) {
+    int64_t yy = lift_y + r;
+    if (yy < 0 || yy >= display_ih) continue;
+    int64_t l = lift_x < 0 ? 0 : lift_x, rr = lift_x + lift_w > display_iw ? display_iw : lift_x + lift_w;
+    if (l >= rr) continue;
+    uint8_t *img = display_image + ((size_t)yy * display_iw + (size_t)l) * 4;
+    size_t off = ((size_t)r * lift_w + (size_t)(l - lift_x)) * 4, n = (size_t)(rr - l) * 4;
+    if (restore) {
+      memcpy(img, lift_under + off, n);
+      continue;
+    }
+    if (save) memcpy(lift_under + off, img, n);
+    memcpy(img, lift_px + off, n);
+  }
+}
+
+static void lift_undraw(void) {
+  if (lift_on && lift_drawn) lift_rows(0, 1);
+  lift_drawn = 0;
+}
+
+static void lift_draw(void) {
+  if (!lift_on || lift_drawn || !display_image) return;
+  lift_rows(1, 0);
+  lift_drawn = 1;
+}
+
+static void lift_end(void) {
+  lift_undraw();
+  free(lift_px);
+  free(lift_under);
+  lift_px = lift_under = NULL;
+  lift_on = 0;
+}
+
+/* soulève le rectangle (pixels de l'image) ; le point saisi est le dernier appui de bouton, ou
+ * (gx, gy) si la VM le donne (tests) */
+static void lift_begin(int64_t x, int64_t y, int64_t w, int64_t h, int has_grab, int64_t gx, int64_t gy) {
+  lift_end();
+  if (!display_image || w <= 0 || h <= 0 || w > DISPLAY_MAX_SIDE || h > DISPLAY_MAX_SIDE) return;
+  lift_px = calloc((size_t)w * (size_t)h, 4);
+  lift_under = calloc((size_t)w * (size_t)h, 4);
+  if (!lift_px || !lift_under) {
+    lift_end();
+    return;
+  }
+  lift_w = w, lift_h = h, lift_x0 = lift_x = x, lift_y0 = lift_y = y;
+  grab_x = has_grab ? gx : press_x, grab_y = has_grab ? gy : press_y;
+  for (int64_t r = 0; r < h; r++) {
+    int64_t yy = y + r;
+    if (yy < 0 || yy >= display_ih) continue;
+    int64_t l = x < 0 ? 0 : x, rr = x + w > display_iw ? display_iw : x + w;
+    if (l >= rr) continue;
+    memcpy(lift_px + ((size_t)r * w + (size_t)(l - x)) * 4, display_image + ((size_t)yy * display_iw + (size_t)l) * 4,
+           (size_t)(rr - l) * 4);
+  }
+  lift_on = 1;
+  lift_draw();
+}
+
+/* le pointeur est en (x, y) : la fenêtre soulevée le suit, et l'écran est mis à jour tout de suite */
+static void lift_pointer(int64_t x, int64_t y) {
+  if (!lift_on) return;
+  int64_t nx = lift_x0 + (x - grab_x), ny = lift_y0 + (y - grab_y);
+  if (nx == lift_x && ny == lift_y) return;
+  lift_undraw();
+  lift_x = nx, lift_y = ny;
+  lift_draw();
+  present();
+}
+
 /* --- envoi d'un message */
 
 static void send_buf(wbuf *b) {
@@ -52,6 +137,8 @@ void display_send_key(const char *name, int64_t codepoint, int mods, int down) {
 }
 
 void display_send_mouse(const char *what, int64_t x, int64_t y, int button, int mods) {
+  if (strcmp(what, "down") == 0) press_x = x, press_y = y;
+  if (strcmp(what, "move") == 0) lift_pointer(x, y);
   wbuf b;
   wbuf_init(&b);
   wire_array(&b, 6);
@@ -94,6 +181,7 @@ void display_resize_image(int w, int h) {
   if (w > DISPLAY_MAX_SIDE) w = DISPLAY_MAX_SIDE;
   if (h > DISPLAY_MAX_SIDE) h = DISPLAY_MAX_SIDE;
   if (w == display_iw && h == display_ih && display_image) return;
+  lift_end(); /* la VM repeint tout à la nouvelle taille */
   uint8_t *n = calloc((size_t)w * (size_t)h, 4);
   if (!n) {
     fprintf(stderr, "st-display: no memory\n");
@@ -184,7 +272,7 @@ static void serve(const wval *m) {
     wbuf_init(&b);
     wire_array(&b, 3);
     wire_sym(&b, "hello");
-    wire_int(&b, 1);
+    wire_int(&b, 2); /* 2 : lift, drop, pointer */
     wire_str(&b, "st-display");
     send_buf(&b);
     wbuf_free(&b);
@@ -206,11 +294,19 @@ static void serve(const wval *m) {
   } else if (strcmp(s, "damage") == 0) {
     int64_t x = int_arg(m, 1, &ok), y = int_arg(m, 2, &ok), w = int_arg(m, 3, &ok), h = int_arg(m, 4, &ok);
     const wval *p = arg(m, 5, WV_BYTES);
-    if (ok && p && display_image) damage(x, y, w, h, (const uint8_t *)p->s, p->len);
+    if (ok && p && display_image) {
+      lift_undraw();
+      damage(x, y, w, h, (const uint8_t *)p->s, p->len);
+      lift_draw();
+    }
   } else if (strcmp(s, "scroll") == 0) {
     int64_t x = int_arg(m, 1, &ok), y = int_arg(m, 2, &ok), w = int_arg(m, 3, &ok), h = int_arg(m, 4, &ok);
     int64_t dx = int_arg(m, 5, &ok), dy = int_arg(m, 6, &ok);
-    if (ok && display_image) scroll(x, y, w, h, dx, dy);
+    if (ok && display_image) {
+      lift_undraw();
+      scroll(x, y, w, h, dx, dy);
+      lift_draw();
+    }
   } else if (strcmp(s, "present") == 0) {
     present();
   } else if (strcmp(s, "sync") == 0) {
@@ -219,8 +315,20 @@ static void serve(const wval *m) {
     int64_t v[1] = {n};
     display_send_event("synced", 1, v);
   } else if (strcmp(s, "checksum") == 0) {
+    lift_undraw();
     int64_t v[1] = {checksum()};
+    lift_draw();
     display_send_event("checksum", 1, v);
+  } else if (strcmp(s, "lift") == 0) {
+    int64_t x = int_arg(m, 1, &ok), y = int_arg(m, 2, &ok), w = int_arg(m, 3, &ok), h = int_arg(m, 4, &ok);
+    int g = 1;
+    int64_t gx = int_arg(m, 5, &g), gy = int_arg(m, 6, &g);
+    if (ok) lift_begin(x, y, w, h, g && m->n == 7, gx, gy);
+  } else if (strcmp(s, "drop") == 0) {
+    lift_end();
+  } else if (strcmp(s, "pointer") == 0) {
+    int64_t x = int_arg(m, 1, &ok), y = int_arg(m, 2, &ok);
+    if (ok) lift_pointer(x, y);
   } else if (strcmp(s, "clipboardSet") == 0) {
     const wval *t = arg(m, 1, WV_STR);
     if (t && !display_headless && opened) backend_clipboard_set(t->s);

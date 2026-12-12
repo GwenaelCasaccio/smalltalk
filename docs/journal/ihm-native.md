@@ -1020,3 +1020,30 @@ Deuxième passe (même jour) :
   La peinture ne traite que 27 rangées et 60 cellules par tour. Son coût vient des méthodes appelées une fois par image (`paint:`, `spansIn:`, `merge:`), encore interprétées en 60 tours. Le profileur Smalltalk (`--st-profile`) échantillonne au temps virtuel : il surestime les copies facturées, mais elles coûtent aussi des instructions par leur enveloppe.
 - Mesures : `windowmove` **43,2 M** (71,3 M sur master, référence 39,4 M), `cells` 26,4 M (−3 %), `pixels` 0,59 M (−28 %), `decorations` 53,9 M (−68 %). `blocks` (+3,2 %) et `ocollection` (+4,8 %) montent avec le changement du hachage, alors qu'ils ne l'appellent pas : décisions de traduction du JIT des méthodes, comme `dictionary` plus haut.
 - Référence des bancs refaite, avec accord, depuis les valeurs de la CI du commit `fdff9bae` (et non depuis une mesure locale : `composite` y diffère). `windowmove` 43,25 M, `decorations` 53,9 M, `pixels` 0,59 M, `cells` 26,5 M. Les hausses de 1 à 2 % des autres bancs (`fib` 2 066, `strings` 5 380…) étaient déjà mesurées par la CI avant ces changements : la référence n'avait pas été refaite depuis, et le `tee` du job les masquait.
+
+### Glissé des fenêtres au pixel près, dans l'assistant (2026-12-12)
+
+**Constat** : même à 22 ms par pas, une fenêtre glissée avançait par cellules entières, soit des sauts de 7 px en largeur et de 17 px en hauteur, et elle suivait le pointeur au rythme de la VM. Le déplacement ne pouvait pas paraître fluide.
+
+**Ce qui est fait** : le glissé passe dans l'assistant d'affichage. La version 2 du protocole ajoute trois messages, dans le cœur C (`ffi/display-core.c`, donc GTK et Cocoa), dans `web/www/display.js` et dans `DisplaySimulator` :
+- `{#lift. x. y. l. h [. gx. gy]}` : l'assistant copie ce rectangle de son image, puis le dessine par-dessus, décalé comme le pointeur depuis le dernier appui de bouton (ou depuis gx, gy). Il le redessine à chaque mouvement de la souris et l'affiche aussitôt, sans attendre la VM.
+- `{#drop}` : fin, sans affichage.
+- `{#pointer. x. y}` : comme un mouvement du pointeur (tests).
+- Ce que la fenêtre soulevée recouvre est gardé et remis avant chaque dommage, défilement ou empreinte, puis elle est redessinée. L'image de l'assistant et son empreinte restent donc celles de la VM : les tests par empreinte ne changent pas.
+- `hello` répond 2 ; `DisplaySession>>canLift` le lit. Avec un assistant de version 1, le glissé reste celui d'avant (bitblt par cellule). `DisplaySession simulated: 1` joue un tel assistant.
+
+Côté bureau (`93-desktop.st`) :
+- `Desktop>>canLift:` vaut vrai en mode flottant, sans plein écran, sur l'écran natif d'un assistant de version 2. Saisir le titre appelle `lift:`. La fenêtre n'est plus composée (`lifted`), donc le bureau se peint sans elle, une fois.
+- Pendant le glissé, les mouvements ne marquent rien à redessiner : ni composition ni peinture.
+- Au relâchement, `dropLifted` envoie `drop`. La fenêtre est posée à son ancienne place plus `NativeCellDevice>>liftDelta`, le déplacement en pixels de l'appui au relâchement, arrondi à la cellule. Elle arrive donc à moins d'une demi-cellule de l'endroit montré, puis elle est repeinte.
+- La fenêtre glissée montre son contenu au moment de la saisie : une application qui se redessine pendant le glissé n'apparaît qu'au lâcher. C'est le prix d'un glissé sans aller-retour avec la VM, et le comportement du GEM et des premiers NeXT, avec le contenu en plus.
+
+**Résultat** : la fenêtre suit le pointeur au pixel près, au rythme de la souris et de l'écran, même si la VM est occupée. La VM ne travaille qu'à la saisie (bureau sans la fenêtre) et au lâcher (fenêtre posée).
+
+**Tests** :
+- `tests/sunit/monolithe.st` :
+  - `testWindowLiftFollowsThePointerAndDrops` : saisie par le périphérique, en pixels ; bureau sans la fenêtre, même empreinte chez l'assistant ; rien repeint pendant le glissé ; position au lâcher ; image identique à un repeint complet.
+  - `testWindowLiftRoundsToTheNearestCell` : moins d'une demi-cellule ne déplace pas ; au terminal, rien n'est soulevé.
+  - `testWindowMoveByBitBltEqualsFullRepaint` passe à un assistant de version 1.
+- `ffi/tests/display.st` : `testLiftLeavesTheImageToTheVm` (le vrai assistant en `--headless`, aussi compilé sous AddressSanitizer) : empreinte de la VM à travers dommages sous la fenêtre, pointeur hors de l'image, défilement, lâcher ; soulèvements mal formés ignorés.
+- `wasm/display-smoke.mjs` : la même chose pour `display.js`, sans la VM.

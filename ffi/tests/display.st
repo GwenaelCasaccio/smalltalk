@@ -49,6 +49,32 @@ TestCase subclass: DisplayHelperTest [
     (self expect: (MouseEvent from: session nextEvent) describe) to equal: 'mouse-left-press@300,200'.
     (self expect: session nextEvent) to equal: #(#focus false)
   ]
+  "glissé au pixel près (version 2) : la fenêtre soulevée est dessinée par-dessus l'image, mais
+   l'image et son empreinte restent celles de la VM, à travers dommages, défilements, mouvements du
+   pointeur et lâcher ; un soulèvement mal formé est ignoré"
+  testLiftLeavesTheImageToTheVm [
+    | f |
+    session openTitle: 'essai' width: 300 height: 200.
+    session nextEvent.
+    session sync.
+    (self expect: session canLift) to beTrue.
+    f := self pattern: 300 height: 200.
+    session showAll: f.
+    session send: #(#lift 10 5 100 60 20 10).
+    (self expect: session remoteChecksum) to equal: (DisplaySimulator checksumOf: f).
+    f fill: (Rect x: 0 y: 0 width: 150 height: 90) color: 16r2E6BC8.
+    session show: f rect: (Rect x: 0 y: 0 width: 150 height: 90).
+    (self expect: session remoteChecksum) to equal: (DisplaySimulator checksumOf: f).
+    #(#(25 14) #(90 70) #(-40 -30) #(400 300) #(140 95)) do: [:p | session send: {#pointer. p first. p last}].
+    (self expect: session remoteChecksum) to equal: (DisplaySimulator checksumOf: f).
+    f scroll: (Rect x: 0 y: 0 width: 300 height: 200) dx: 7 dy: 4.
+    session scroll: (Rect x: 0 y: 0 width: 300 height: 200) dx: 7 dy: 4.
+    (self expect: session remoteChecksum) to equal: (DisplaySimulator checksumOf: f).
+    session drop.
+    (self expect: session remoteChecksum) to equal: (DisplaySimulator checksumOf: f).
+    session send: #(#lift 0 0 -5 10); send: #(#lift 0 0 99999999 10); send: #(#lift 1 2); send: #(#pointer 3); send: #(#drop 1).
+    (self expect: session remoteChecksum) to equal: (DisplaySimulator checksumOf: f)
+  ]
   "un message inconnu ou mal formé est ignoré, l'assistant continue"
   testBadMessagesAreIgnored [
     session send: #(#zorglub 1 2); send: #(#damage 0 0 10 10 'pas des pixels'); send: #(#damage 0 0 -1 99999999 #[1 2 3]); send: #(#scroll 1 2).
