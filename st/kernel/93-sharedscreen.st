@@ -107,7 +107,7 @@ RemoteApplication subclass: SharedApplication [
   startRemote [
     session := ReplicatedSession join: room at: address.
     reader := [self readOutputs] newProcess.
-    reader name: 'écran partagé : ' , room.
+    reader name: 'écran partagé : ' , (SharedModelView labelOf: room).
     reader resume.
     session client members size = 1 ifTrue: [
       session model: 'SharedScreenModel'.
@@ -187,4 +187,4 @@ RemoteApplication subclass: SharedApplication [
 
 "unité du noyau : noms libres déclarés (82-units.st, vérifié par tests/sunit/kernelunits.st)"
 "requires: Array Object Processor Rect RemoteAppServer RemoteApplication RemoteWindow Replica
-  ReplicatedSession Theme"
+  ReplicatedSession SharedModelView Theme"

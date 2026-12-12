@@ -1,0 +1,6 @@
+('localhost:7400' 'reflector:' )
+true
+true
+true
+(#SharedWorkspace true )
+fin

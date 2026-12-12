@@ -2,6 +2,7 @@
 // réseau sont absents : leurs fonctions d'aide restent compilées mais ne servent pas.
 #![cfg_attr(not(feature = "native"), allow(dead_code, unused_imports))]
 
+pub mod aead;
 pub mod asm;
 pub mod disasm;
 pub mod error;

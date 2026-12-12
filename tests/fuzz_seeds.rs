@@ -59,6 +59,9 @@ fn write_fuzz_seeds() {
     let snap = vm.snapshot().unwrap();
     put("lz", "instantane", &vm::lz::compress(&snap));
     put("lz", "repetitions", &vm::lz::compress(&b"abcabcabcabc".repeat(40)));
+    // messages scellés (cible aead : nonce de 12 octets, puis le reste)
+    put("aead", "court", b"nonce-douze!message");
+    put("aead", "vide", &[0u8; 12]);
     // fichiers de la page
     let mut m = vm::fs::MemFs::new();
     {

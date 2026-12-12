@@ -1,0 +1,17 @@
+true
+true
+true
+true
+true
+true
+true
+true
+true
+false
+'session gardée illisible'
+'session gardée illisible'
+true
+false
+true
+true
+fin

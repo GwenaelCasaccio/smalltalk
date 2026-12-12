@@ -111,13 +111,19 @@ Object subclass: SharedModelView [
   "rejoint (ou crée) la salle aRoom du réflecteur anAddress ; le premier y crée le modèle de classe
    aName ; aBlock reçoit chaque événement du modèle (dans le processus du lecteur) et #(#failed)
    si l'arrivée échoue. L'état n'est pas demandé : à la vue de le faire (do: #refresh with: #())"
+  "nom d'une salle à montrer : sans son secret ('salle#secret')"
+  SharedModelView class >> labelOf: aRoom [
+    | i |
+    i := aRoom indexOf: $#.
+    ^i = 0 ifTrue: [aRoom] ifFalse: [(aRoom copyFrom: 1 to: i - 1) , ' (chiffrée)']
+  ]
   SharedModelView class >> join: aRoom at: anAddress model: aName onEvent: aBlock [
     ^self new setRoom: aRoom address: anAddress model: aName onEvent: aBlock
   ]
   setRoom: aRoom address: anAddress model: aName onEvent: aBlock [
     room := aRoom. address := anAddress. modelName := aName asString. onEvent := aBlock.
     reader := [self run] newProcess.
-    reader name: 'modèle partagé : ' , room.
+    reader name: 'modèle partagé : ' , (SharedModelView labelOf: room).
     reader resume
   ]
   session [ ^session ]
@@ -126,7 +132,8 @@ Object subclass: SharedModelView [
   isReady [ ^session notNil and: [session state = #ready] ]
   run [
     | o |
-    session := ReplicatedSession join: room at: address.
+    "réflecteur injoignable, session gardée illisible… : la vue l'apprend (#failed)"
+    session := [ReplicatedSession join: room at: address] on: Error do: [:e | ^onEvent value: #(#failed)].
     session client members size = 1
       ifTrue: [session model: modelName]
       ifFalse: [(session waitReadyMs: 600000) ifFalse: [^onEvent value: #(#failed)]].
@@ -171,7 +178,7 @@ Application subclass: SharedWorkspace [
   openIn: aDesktop room: aRoom address: anAddress [
     | split |
     self attachTo: aDesktop.
-    room := aRoom.
+    room := SharedModelView labelOf: aRoom.
     pending := OrderedCollection new.
     synced := ''.
     editor := TextView new.
@@ -182,7 +189,7 @@ Application subclass: SharedWorkspace [
     output readOnly: true.
     split := SplitView vertical: (Array with: editor with: output).
     split weights: #(3 1).
-    window := self open: split title: 'Workspace partagé : ' , aRoom , ' (arrivée…)'.
+    window := self open: split title: 'Workspace partagé : ' , room , ' (arrivée…)'.
     window onClose: [:w | self leave].
     window focusView: editor.
     link := SharedModelView join: aRoom at: anAddress model: #SharedWorkspaceModel onEvent: [:e | self post: [self modelEvent: e]].
@@ -301,5 +308,5 @@ Application subclass: SharedWorkspace [
 ]
 
 "unité du noyau : noms libres déclarés (82-units.st, vérifié par tests/sunit/kernelunits.st)"
-"requires: Application Array Integer Object OrderedCollection Processor Replica ReplicatedSession SplitView
+"requires: Application Array Error Integer Object OrderedCollection Processor Replica ReplicatedSession SplitView
   String TextView ToolEval"

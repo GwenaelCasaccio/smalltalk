@@ -46,7 +46,7 @@ Application subclass: SharedChat [
   openIn: aDesktop room: aRoom address: anAddress name: aName [
     | split |
     self attachTo: aDesktop.
-    room := aRoom.
+    room := SharedModelView labelOf: aRoom.
     name := aName.
     lines := OrderedCollection new.
     log := TextView new.
@@ -55,7 +55,7 @@ Application subclass: SharedChat [
     input onAccept: [:t | self say: t].
     split := SplitView vertical: (Array with: log with: input).
     split weights: #(1 -1).
-    window := self open: split title: 'Discussion partagée : ' , aRoom , ' (arrivée…)'.
+    window := self open: split title: 'Discussion partagée : ' , room , ' (arrivée…)'.
     window onClose: [:w | self leave].
     window focusView: input.
     link := SharedModelView join: aRoom at: anAddress model: #SharedChatModel onEvent: [:e |

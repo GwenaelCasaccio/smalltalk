@@ -30,13 +30,78 @@
 
 Object subclass: ReplicatedSession [
   | client replica lock state lastSeq buffer candidates snapKey snapFrom snapGot chunk lastError
-    others digestEvery digests divergences sending |
-  ReplicatedSession class >> join: aRoom at: anAddress [ ^self on: (ReflectorClient connect: anAddress room: aRoom) ]
+    others digestEvery digests divergences sending key asks initial |
+  "aRoom : 'salle', ou 'salle#secret' (étape 9) : tout ce qui passe par le réflecteur est alors
+   chiffré par une clé tirée du secret (le réflecteur ne voit que le nom de la salle)"
+  ReplicatedSession class >> join: aRoom at: anAddress [ ^self join: aRoom at: anAddress digestEvery: nil ]
   ReplicatedSession class >> on: aReflectorClient [ ^self new setClient: aReflectorClient ]
   "période des empreintes posée avant le premier événement (la même pour tous les participants)"
   ReplicatedSession class >> join: aRoom at: anAddress digestEvery: n [
-    ^self new digestEvery: n; setClient: (ReflectorClient connect: anAddress room: aRoom)
+    | i name s |
+    i := aRoom indexOf: $#.
+    name := i = 0 ifTrue: [aRoom] ifFalse: [aRoom copyFrom: 1 to: i - 1].
+    s := self new.
+    n isNil ifFalse: [s digestEvery: n].
+    i = 0 ifFalse: [s key: (Crypto keyFor: (aRoom copyFrom: i + 1 to: aRoom size) room: name)].
+    ^s setClient: (ReflectorClient connect: anAddress room: name)
   ]
+  "persistance (étape 9) : la salle reprend la session gardée aString (savedData, gardé où l'on
+   veut : fichier, base objet) si ce participant y arrive le premier ; sinon il arrive comme
+   d'habitude (l'état est celui des présents). WorldError si aString n'est pas une session lisible
+   (autre clé, altérée)"
+  ReplicatedSession class >> resume: aRoom at: anAddress data: aString [
+    | i name s |
+    i := aRoom indexOf: $#.
+    name := i = 0 ifTrue: [aRoom] ifFalse: [aRoom copyFrom: 1 to: i - 1].
+    s := self new.
+    i = 0 ifFalse: [s key: (Crypto keyFor: (aRoom copyFrom: i + 1 to: aRoom size) room: name)].
+    s initial: aString.
+    ^s setClient: (ReflectorClient connect: anAddress room: name)
+  ]
+  initial: aString [
+    | d |
+    d := (aString isString and: [aString size > 16]) ifTrue: [self open: aString] ifFalse: [nil].
+    (d notNil and: [(d copyFrom: 1 to: 16) = 'croquet-session1']) ifFalse: [
+      ^WorldError signal: 'session gardée illisible'].
+    "en-tête compris : versé à la VM par morceaux (pas de seconde copie de plusieurs Mo)"
+    initial := d
+  ]
+  "l'instantané gardé (après ses 16 octets d'en-tête), versé à la VM : son numéro"
+  initialSnapshot [
+    | k off |
+    k := ReplicaWorld snapshotNew.
+    off := 17.
+    [off <= initial size] whileTrue: [| e |
+      e := off + 1048575 min: initial size.
+      ReplicaWorld snapshotAppend: k data: (initial copyFrom: off to: e).
+      off := e + 1].
+    ^k
+  ]
+  "l'état de la réplique à garder : instantané compressé, scellé par la clé de la salle s'il y en a
+   une (Fs write: chemin with: session savedData)"
+  savedData [
+    | n w off r |
+    lock critical: [
+      state = #ready ifFalse: [^WorldError signal: 'pas de réplique à garder'].
+      n := replica takeSnapshot.
+      r := replica].
+    w := WriteStream on: (String new: 4096).
+    w nextPutAll: 'croquet-session1'.
+    off := 0.
+    [[off < n] whileTrue: [| bytes |
+      bytes := r snapshotAt: off size: 1048576.
+      w nextPutAll: bytes.
+      off := off + bytes size]]
+      ensure: [r dropSnapshot].
+    ^self seal: w contents
+  ]
+  "clé de la salle (hexadécimal, 32 octets), posée avant setClient: ; nil : rien de chiffré"
+  key: aHex [ key := aHex ]
+  isEncrypted [ ^key notNil ]
+  "ce qui part et ce qui arrive ; un message qu'on ne peut pas ouvrir (autre clé, altéré) : nil,
+   le même pour tous ceux qui ont la clé (un top pour la réplique)"
+  seal: aString [ ^key isNil ifTrue: [aString] ifFalse: [Crypto seal: aString key: key] ]
+  open: aString [ ^key isNil ifTrue: [aString] ifFalse: [Crypto open: aString key: key] ]
   setClient: aClient [
     client := aClient.
     lock := Semaphore forMutualExclusion.
@@ -49,7 +114,7 @@ Object subclass: ReplicatedSession [
     "les autres présents, du plus ancien au plus récent"
     others := (client members reject: [:p | p = client id]) asOrderedCollection.
     client members size = 1
-      ifTrue: [replica := ReplicaWorld at: client time seed: client time. state := #ready]
+      ifTrue: [self becomeFirst: client time]
       ifFalse: [
         state := #joining.
         candidates := others copy.
@@ -74,7 +139,7 @@ Object subclass: ReplicatedSession [
   "empreintes de la réplique : numéro -> empreinte (les dernières)"
   digests [ ^digests ]
   "--- entrées"
-  submit: anInput [ client submit: (Wire encode: {#in. anInput}) ]
+  submit: anInput [ client submit: (self seal: (Wire encode: {#in. anInput})) ]
   load: aString [ self submit: {#load. aString} ]
   model: aClassName [ self submit: {#model. aClassName} ]
   eval: aString [ self submit: {#eval. aString} ]
@@ -111,7 +176,7 @@ Object subclass: ReplicatedSession [
   handle: e [
     | k |
     k := e first.
-    k = #direct ifTrue: [^self direct: (e at: 3) from: (e at: 2)].
+    k = #direct ifTrue: [^(self open: (e at: 3)) ifNotNil: [:d | self direct: d from: (e at: 2)]].
     (#(#message #tick #arrived #departed) includes: k) ifFalse: [^self].
     k = #arrived ifTrue: [(e at: 4) = client id ifFalse: [others addLast: (e at: 4)]].
     k = #departed ifTrue: [self departed: (e at: 4)].
@@ -124,7 +189,7 @@ Object subclass: ReplicatedSession [
     (e at: 2) <= lastSeq ifTrue: [^self].
     lastSeq := e at: 2.
     e first = #message ifFalse: [replica tick: (e at: 3). ^self checkpoint].
-    m := [Wire decode: (e at: 5)] on: WireError do: [:x | nil].
+    m := (self open: (e at: 5)) ifNotNil: [:b | [Wire decode: b] on: WireError do: [:x | nil]].
     ((m isKindOf: Array) and: [m size = 2 and: [m first = #in]])
       ifTrue: [replica input: (m at: 2) at: (e at: 3)]
       ifFalse: [replica tick: (e at: 3)].
@@ -144,7 +209,8 @@ Object subclass: ReplicatedSession [
   ]
   "le lecteur du flot n'attend jamais un envoi : un autre processus envoie (sinon, sous une forte
    charge, il attendrait que le réflecteur lise, le réflecteur qu'il lise, et rien n'avancerait)"
-  post: aString [ [client submit: aString] fork ]
+  post: aString [ [client submit: (self seal: aString)] fork ]
+  send: aString to: p [ client send: (self seal: aString) to: p ]
   "empreinte d du participant p au numéro k : comparée à la nôtre si p est la référence (le plus
    ancien présent, les numéros croissant avec l'arrivée ; la référence ne se compare à personne) ;
    faux après une divergence (la réplique est alors reprise)"
@@ -167,17 +233,42 @@ Object subclass: ReplicatedSession [
     candidates := others copy.
     self askNext
   ]
+  "premier de la salle (à l'accueil, ou tous les autres partis pendant l'attente d'un instantané) :
+   la réplique créée à l'heure us (ou reprise de la session gardée), puis le flot gardé depuis
+   l'arrivée"
+  becomeFirst: us [
+    replica := initial isNil
+      ifTrue: [ReplicaWorld at: us seed: us]
+      ifFalse: [ReplicaWorld fromSnapshot: self initialSnapshot].
+    "la session gardée ne sert qu'une fois"
+    initial := nil.
+    self abandonSnapshot.
+    digests := Dictionary new.
+    state := #ready.
+    buffer do: [:e | self apply: e].
+    buffer := OrderedCollection new
+  ]
   departed: p [
     others remove: p ifAbsent: [nil].
     candidates isNil ifFalse: [candidates remove: p ifAbsent: [nil]].
+    "réplique à l'heure du premier événement gardé (jamais après ceux qu'elle va recevoir)"
+    (state = #joining and: [others isEmpty])
+      ifTrue: [^self becomeFirst: (buffer isEmpty ifTrue: [client time] ifFalse: [buffer first at: 3])].
     (state = #joining and: [snapFrom = p]) ifTrue: [self abandonSnapshot. self askNext]
   ]
   "--- arrivée par instantané"
+  "demande l'instantané au candidat suivant ; sans réponse en 10 s (un présent qui n'a pas la clé
+   ne lit pas la demande), au suivant"
   askNext [
+    | mine |
     candidates isEmpty ifTrue: [^state := #closed].
     snapFrom := candidates removeFirst.
     candidates addLast: snapFrom.
-    client send: 'w' to: snapFrom
+    asks := (asks ifNil: [0]) + 1.
+    mine := asks.
+    self send: 'w' to: snapFrom.
+    [(Delay forMilliseconds: 10000) wait.
+     lock critical: [(state = #joining and: [asks = mine and: [snapKey isNil]]) ifTrue: [self askNext]]] fork
   ]
   abandonSnapshot [
     snapKey isNil ifFalse: [ReplicaWorld snapshotForget: snapKey].
@@ -195,7 +286,7 @@ Object subclass: ReplicatedSession [
    autre processus (le lecteur n'attend pas un envoi), un seul envoi à la fois (sinon : occupé)"
   sendSnapshotTo: p [
     | n seq r |
-    (state = #ready and: [sending ~~ true]) ifFalse: [^[client send: 'b' to: p] fork].
+    (state = #ready and: [sending ~~ true]) ifFalse: [^[self send: 'b' to: p] fork].
     n := replica takeSnapshot.
     seq := lastSeq.
     r := replica.
@@ -204,7 +295,7 @@ Object subclass: ReplicatedSession [
      off := 0.
      [[off < n] whileTrue: [| bytes |
        bytes := r snapshotAt: off size: chunk.
-       client send: 's' , (ReflectorFrame u64: seq) , (ReflectorFrame u64: off) , (ReflectorFrame u64: n) , bytes to: p.
+       self send: 's' , (ReflectorFrame u64: seq) , (ReflectorFrame u64: off) , (ReflectorFrame u64: n) , bytes to: p.
        off := off + bytes size]]
        ensure: [[r dropSnapshot] on: Error do: [:e | nil]. sending := false]] fork
   ]
@@ -220,6 +311,7 @@ Object subclass: ReplicatedSession [
     snapGot >= total ifTrue: [self install: seq]
   ]
   install: seq [
+    initial := nil.
     replica := ReplicaWorld fromSnapshot: snapKey.
     snapKey := nil.
     lastSeq := seq.
@@ -231,5 +323,5 @@ Object subclass: ReplicatedSession [
 ]
 
 "unité du noyau : noms libres déclarés (82-units.st, vérifié par tests/sunit/kernelunits.st)"
-"requires: Array Delay Dictionary Error Object OrderedCollection ReflectorClient ReflectorFrame
-  ReplicaWorld Semaphore Wire WireError"
+"requires: Array Crypto Delay Dictionary Error Object OrderedCollection ReflectorClient ReflectorFrame
+  ReplicaWorld Semaphore String Wire WireError WorldError WriteStream"

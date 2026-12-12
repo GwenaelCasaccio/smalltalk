@@ -238,6 +238,15 @@ Object subclass: Crypto [
   Crypto class >> randomHex: n [ ^self run: 'random ' , n printString data: '' ]
   "PBKDF2-HMAC-SHA256 (32 octets) ; sel en hexadécimal"
   Crypto class >> pbkdf2: password salt: saltHex iterations: n [ ^self run: 'pbkdf2 ' , n printString , ' ' , saltHex data: password ]
+  "chiffrement authentifié (ChaCha20-Poly1305) par une clé de 32 octets en hexadécimal : nonce tiré
+   par la VM, puis chiffré et étiquette (octets bruts)"
+  Crypto class >> seal: aString key: keyHex [ ^self run: 'seal ' , keyHex data: aString ]
+  "le clair d'un scellé, nil s'il a été altéré ou scellé par une autre clé"
+  Crypto class >> open: aString key: keyHex [ ^[self run: 'open ' , keyHex data: aString] on: NetError do: [:e | nil] ]
+  "clé (hexadécimal) tirée d'un secret partagé et d'un nom (sel : le même nom donne la même clé)"
+  Crypto class >> keyFor: aSecret room: aName [
+    ^self pbkdf2: aSecret salt: (self sha256: 'clé de salle : ' , aName) iterations: 20000
+  ]
   "certificat auto-signé (cert.pem, key.pem) dans dir ; rend son empreinte"
   Crypto class >> newCertificateIn: dir hosts: aString [
     | st |

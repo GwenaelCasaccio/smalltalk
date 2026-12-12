@@ -174,10 +174,10 @@ OutlineTool subclass: SharedOutlineTool [
   SharedOutlineTool class >> join: aRoom at: anAddress in: aDesktop [ ^self join: aRoom at: anAddress in: aDesktop outline: nil ]
   openIn: aDesktop room: aRoom address: anAddress outline: anOutline [
     | first |
-    room := aRoom.
+    room := SharedModelView labelOf: aRoom.
     first := anOutline.
-    self openIn: aDesktop outline: (Outline title: aRoom).
-    window title: 'Plan partagé : ' , aRoom , ' (arrivée…)'.
+    self openIn: aDesktop outline: (Outline title: room).
+    window title: 'Plan partagé : ' , room , ' (arrivée…)'.
     window onClose: [:w | self class openTools remove: self ifAbsent: [nil]. self leave].
     link := SharedModelView join: aRoom at: anAddress model: #SharedOutlineModel onEvent: [:e |
       e = #(#joined)

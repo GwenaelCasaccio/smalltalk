@@ -493,6 +493,8 @@ pub const EPIPE: i64 = 32;
 pub const ENOSYS: i64 = 38;
 pub const ENOTEMPTY: i64 = 39;
 pub const EFBIG: i64 = 27;
+/// message illisible (étiquette d'un chiffré qui ne correspond pas : `CRYPTO open`)
+pub const EBADMSG: i64 = 74;
 
 /// Système d'exploitation vu par la VM. Renvoie `(statut, données)` : pour les opérations qui produisent
 /// des octets, le statut est leur nombre.
@@ -3085,6 +3087,22 @@ mod tests {
         assert_eq!((r1.len(), r1 != r2), (32, true));
         assert_eq!(m.call(CRYPTO, b"random 0", b"").0, -EINVAL);
         assert_eq!(m.call(CRYPTO, b"pbkdf2 0 00", b"x").0, -EINVAL);
+        // chiffrement authentifié : nonce tiré, aller-retour, deux scellés différents, altération,
+        // autre clé, clé mal formée, trop court
+        let key = format!("seal {}", "ab".repeat(32));
+        let okey = format!("open {}", "ab".repeat(32));
+        let (st, s1) = m.call(CRYPTO, key.as_bytes(), b"bonjour");
+        assert_eq!((st, s1.len()), (7 + 12 + 16, 7 + 12 + 16));
+        let s2 = m.call(CRYPTO, key.as_bytes(), b"bonjour").1;
+        assert_ne!(s1, s2);
+        assert_eq!(m.call(CRYPTO, okey.as_bytes(), &s1).1, b"bonjour");
+        let mut bad = s1.clone();
+        bad[20] ^= 1;
+        assert_eq!(m.call(CRYPTO, okey.as_bytes(), &bad).0, -EBADMSG);
+        assert_eq!(m.call(CRYPTO, format!("open {}", "cd".repeat(32)).as_bytes(), &s1).0, -EBADMSG);
+        assert_eq!(m.call(CRYPTO, b"seal abcd", b"x").0, -EINVAL);
+        assert_eq!(m.call(CRYPTO, format!("{key} 00").as_bytes(), b"x").0, -EINVAL);
+        assert_eq!(m.call(CRYPTO, okey.as_bytes(), b"court").0, -EBADMSG);
         assert_eq!(s(RealFs::default().call(CRYPTO, b"random 8", b"")).1.len(), 16);
         let (st, fp) = s(m.call(TLS_CERT, b"/certs", b"localhost"));
         assert_eq!((st, fp.len()), (64, 64));
