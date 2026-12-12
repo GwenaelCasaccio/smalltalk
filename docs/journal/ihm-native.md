@@ -733,3 +733,35 @@ Suites `smalltalk`, `tui` et `shell` passées ; `display-smoke` passé.
 Le démarrage lui-même passe de 0,94 s à 0,30 s par un autre changement, dans la VM : `Alloc` ne lit plus les pages neuves du tas qu'il réserve ([vm](vm.md)).
 
 **Tests** : `tests/image.rs` (image écrite, relue, refaite), `tests/sunit/kernelunits.st`.
+
+### Moins de travail par image (2026-12-12)
+
+**Constat** : profil d'un déplacement de fenêtre (60 pas, natif, JIT). Plus de la moitié des instructions n'étaient pas du dessin :
+- 27 % dans `Magnitude>>max:` et `min:` : de vrais envois pour comparer deux entiers, surtout depuis `Rect>>intersect:` et `setX:y:width:height:` ;
+- ≈ 16 % dans `CellPainter>>paint:`, qui croisait chaque décoration avec chaque rectangle repeint (un par rangée), en allouant un `Rect` par intersection ;
+- ≈ 4 % de comparaisons de tableaux : les décorations apparues ou disparues étaient cherchées par `includes:`, avec un coût quadratique ;
+- 5 % dans `between:and:`, appelé par `OrderedCollection>>at:` et `at:put:`.
+
+**Ce qui est fait** (sans primitive) :
+- `Rect` : `setX:y:width:height:`, `intersect:` et `merge:` comparent en ligne (`ifTrue:`) ; `intersects:` répond sans construire le rectangle d'intersection.
+- `CellPainter>>repaintedIn:spans:` : l'englobant de ce qui a été repeint sous une décoration se calcule en cellules, une recherche dans les plages par rangée de la décoration. Le curseur et les décorations changées, qui ne sont pas des rangées, sont croisés comme avant. L'englobant obtenu est le même, donc les pixels aussi.
+- `CellPainter>>decorations:notIn:` : les décorations de l'image précédente sont rangées par rectangle ; le résultat est un `IdentitySet`. Une décoration de l'image courante est changée si elle y est, ce qui revient au même que l'ancien `includes:` par égalité.
+- Le fond d'une décoration n'est cherché que si elle est dessinée.
+- `OrderedCollection>>at:` et `at:put:` comparent les bornes en ligne.
+
+**Mesures** :
+
+| | Avant | Après |
+|---|---|---|
+| Pas de fenêtre, temps réel, JIT chaud (fenêtre 70 × 30 cellules, écran simulé 1280 × 800) | 36 ms | 22 ms |
+| Même chose, premier tour de 60 pas | 43,5 ms | 32 ms |
+| Banc `windowmove` (instructions par pas) | 66,1 M | 57,3 M |
+| Banc `decorations` | 285 M | 264 M |
+| Banc `cells` | 44,2 M | 42,2 M |
+| Banc `ocollection` | 2 408 | 1 978 |
+
+Une partie de ce qui reste se trouve dans les copies de lignes de `Form>>copy:rect:toX:y:`. Ce sont des instructions facturées : avec l'écran simulé, elles comptent aussi la copie qui serait faite par l'assistant. Le reste est réparti : plages du rendu (`spansIn:`), fusion des rectangles abîmés, composition du bureau.
+
+Référence des bancs mise à jour (`bench/baseline.txt`, valeurs de `./bench/check.sh` sur cette branche). Le banc `gc` y était à +3,00 %, au seuil, mais il donne la même valeur sur le code de `master` : c'est un écart plus ancien, sans lien avec ce changement.
+
+**Tests** : `tests/sunit/monolithe.st` (dont `testWindowMoveByBitBltEqualsFullRepaint` : même empreinte qu'un repeint complet à chaque pas), `theme.st`, `widgetlook.st`, `display.st`, `remoteapp.st`, `kernelunits.st`, `inventory.st`.
