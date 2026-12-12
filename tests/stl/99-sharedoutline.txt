@@ -1,0 +1,44 @@
+true
+'Plan partagé : plan'
+true
+true
+Outline title: 'Projet' do: [:n1 |
+  n1 task: 'Étape 1'.
+  n1 note: 'texte']
+
+true
+true
+true
+true
+Outline title: 'Projet' do: [:n1 |
+  n1 task: 'Première'.
+  n1 task: 'Étape 2'.
+  n1 note: 'texte']
+
+true
+true
+true
+true
+Outline title: 'Projet' do: [:n1 |
+  n1 task: 'Première'.
+  n1 task: 'Étape 2'.
+  n1 section: 'Suite' do: [:n2 |
+    n2 task: 'Dedans']]
+
+true
+true
+true
+true
+true
+true
+true
+(false false false )
+Outline title: 'Projet' do: [:n1 |
+  n1 task: 'Un'.
+  n1 task: 'Étape 2'.
+  n1 section: 'Suite' do: [:n2 |
+    n2 task: 'Dedans'.
+    n2 task: 'Après']]
+
+(0 0 0 )
+fin
