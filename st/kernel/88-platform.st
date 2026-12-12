@@ -9,6 +9,10 @@ Object subclass: Platform [
   name [ ^self subclassResponsibility ]
   isWeb [ ^false ]
   isNative [ ^false ]
+  "placement du modèle des conteneurs (VmWorld makeTemplate) et des répliques (89-replica.st) :
+   une réplique se copie du modèle et s'en prend des instantanés, ce qu'un enfant d'un Web Worker
+   ne permet pas"
+  templatePlacement [ ^'' ]
   "des programmes externes peuvent-ils être lancés (commandes !…! du shell) ?"
   runsPrograms [ ^true ]
   "moyen du presse-papiers du système (voir SystemClipboard)"
@@ -67,6 +71,9 @@ Platform subclass: NativePlatform [
 Platform subclass: WebPlatform [
   name [ ^#web ]
   isWeb [ ^true ]
+  "la page : le modèle dans la file déterministe (les copies ordinaires partent toujours dans un
+   Web Worker, les répliques restent dans la page)"
+  templatePlacement [ ^'det' ]
   runsPrograms [ ^false ]
   clipboardBackend [ ^#osc52 ]
   preferencesDirectory [ ^'/.st' ]

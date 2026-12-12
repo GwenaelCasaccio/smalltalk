@@ -11,6 +11,7 @@ pub mod fuzz;
 pub mod image;
 pub mod instr;
 pub mod lang;
+pub mod lz;
 pub mod memory;
 pub mod net;
 pub mod profile;

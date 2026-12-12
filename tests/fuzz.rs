@@ -965,6 +965,44 @@ Eval [
     budget: 400_000_000,
 };
 
+const REFLECTOR: Target = Target {
+    name: "reflector",
+    // trames du réflecteur des VM répliquées (st/kernel/89-reflector.st, plan Croquet, étape 3) :
+    // ReflectorFrame decode: refuse par ReflectorError (aucune autre erreur) ou rend un événement
+    // qui se réécrit octet pour octet ; même liste de refus que wasm/reflector.mjs (test sous Node)
+    driver: r#"
+Eval [
+  Fuzz seeds: ({#(#join 'salle'). #(#submit 'x'). #(#submit ''). #(#welcome 7 3 2 2 #(1 2)). #(#direct 3 'abc'). #(#message 1 99 2 'abc').
+    #(#arrived 1 2 3). #(#departed 4 5 6). #(#tick 8 1234567). #(#error 'non')} collect: [:e | ReflectorFrame encode: e]).
+  Fuzz run: [:in | | e |
+    e := [ReflectorFrame decode: in] on: ReflectorError do: [:x | nil].
+    e isNil
+      ifTrue: [nil]
+      ifFalse: [(ReflectorFrame encode: e) = in
+        ifTrue: [nil]
+        ifFalse: ['réécriture différente : ' , e printString]]]
+]
+"#,
+    lisp: &[],
+    dictionary: &[
+        b"J",
+        b"S",
+        b"E",
+        b"T",
+        b"W",
+        b"A",
+        b"D",
+        b"M",
+        b"P",
+        &[0; 8],
+        &[0xff; 8],
+        &[0; 4],
+        &[0, 0, 0, 1],
+    ],
+    max_len: 160,
+    budget: 50_000_000,
+};
+
 fn target_named(n: &str) -> &'static Target {
     match n {
         "wire" => &WIRE,
@@ -976,7 +1014,8 @@ fn target_named(n: &str) -> &'static Target {
         "grammar" => &GRAMMAR,
         "shell" => &SHELL,
         "font" => &FONT,
-        _ => panic!("cible inconnue : {n} (wire dbcodec dblog parser compiler outline grammar shell font)"),
+        "reflector" => &REFLECTOR,
+        _ => panic!("cible inconnue : {n} (wire dbcodec dblog parser compiler outline grammar shell font reflector)"),
     }
 }
 
@@ -1042,6 +1081,14 @@ fn grammar_smoke() {
 fn font_smoke() {
     let (e, found) = campaign(&FONT, 1, 200, 900);
     let r = report(&FONT, &e, &found);
+    eprintln!("{r}");
+    assert!(found.is_empty(), "{r}");
+}
+
+#[test]
+fn reflector_smoke() {
+    let (e, found) = campaign(&REFLECTOR, 1, 1500, 600);
+    let r = report(&REFLECTOR, &e, &found);
     eprintln!("{r}");
     assert!(found.is_empty(), "{r}");
 }

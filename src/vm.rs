@@ -35,6 +35,40 @@ pub const VIRTUAL_IPS: u64 = 100;
 /// `MemFill`, `MemCmp`, `StrLen`, `MemFind`, `MemHash`) ou une op `Sys` qui déplace des octets
 /// (`FETCH`, entrées des ops du système de fichiers et du réseau) pour une instruction de temps.
 pub const BULK_BYTES_PER_INSTR: u64 = 64;
+/// Ops permises à une réplique (`Vm::replica_sys`) : résultats, canal du parent et des enfants
+/// (`nospawn` : pas d'enfant), code et mise au point du code, compte d'instructions, empreinte,
+/// heure de la réplique, ressources embarquées ; `TIME` et `CRYPTO` y sont traitées à part.
+const REPLICA_OPS: &[u64] = &[
+    fs::LEN,
+    fs::FETCH,
+    fs::DEBUG_INFO,
+    fs::CODE_READ,
+    fs::CODE_SIZE,
+    fs::CODE_APPEND,
+    fs::CODE_PATCH,
+    fs::LISP_COMPILE,
+    fs::DEBUG_APPEND,
+    fs::JIT_HINT,
+    fs::INSTR_COUNT,
+    fs::VM_SPAWN,
+    fs::VM_SEND,
+    fs::VM_RECV,
+    fs::VM_STATE,
+    fs::VM_KILL,
+    fs::VM_BUDGET,
+    fs::VM_WATCH,
+    fs::VM_FRESH,
+    fs::VM_LINK,
+    fs::NET_EVENTS,
+    fs::VM_PRIORITY,
+    fs::VM_MAXVMS,
+    fs::CLOCK_HIDE,
+    fs::RESOURCE,
+    fs::MEM_DIGEST,
+    fs::REPLICA_CLOCK,
+    fs::VM_SNAPSHOT,
+];
+
 /// Octets chiffrés ou hachés (`fs::CRYPTO`) pour une instruction de temps.
 pub const CRYPTO_BYTES_PER_INSTR: u64 = 8;
 /// Vecteur des tranches de temps (`SetQuantum`), sans signal POSIX.
@@ -170,6 +204,14 @@ pub struct Vm {
     /// avec les instructions ajoutées (`fs::CODE_APPEND`), ce qu'une image garde du code.
     code_base: u64,
     patched: BTreeSet<u64>,
+    /// Instruction d'origine de chaque adresse remplacée du code de départ (`pristine_code` :
+    /// reprise d'un instantané reçu d'ailleurs, `VM_SPAWN snap=K`).
+    originals: std::collections::BTreeMap<u64, Instr>,
+    /// `VM_SNAPSHOT` : instantanés pris de nos enfants (par n° d'enfant), lus par morceaux ;
+    /// instantanés reçus en cours d'écriture (par n° rendu par `new`).
+    pub(crate) snapshots_out: std::collections::BTreeMap<u64, Vec<u8>>,
+    pub(crate) snapshots_in: std::collections::BTreeMap<u64, Vec<u8>>,
+    pub(crate) next_snapshot_in: u64,
     image: Option<ImageConfig>,
     /// Image en mémoire (`set_image_memory` : la page web, sans fichiers) : octets à charger, puis
     /// ceux de l'image écrite (`take_saved_image`).
@@ -220,6 +262,15 @@ pub struct Vm {
     /// Instructions des autres VM du même arbre green (horloge virtuelle : le temps d'un arbre
     /// est celui de toutes ses instructions, comme sur un seul processeur).
     foreign: u64,
+    /// Mode réplique (plan Croquet, étape 2 : `VM_SPAWN from=… clock=T`, `REPLICA_CLOCK`) :
+    /// l'heure (µs), qui ne vient que des entrées (figée entre deux) ; les messages du parent ne
+    /// sont vus qu'à l'`Idle`.
+    pub(crate) replica: Option<u64>,
+    /// Réplique : vecteur levé à l'`Idle` pour un message du parent, pas encore lu (`VM_RECV`) ;
+    /// pas d'autre levée d'ici là (un gestionnaire qui attendrait ne fait pas tourner la VM).
+    pub(crate) replica_raised: bool,
+    /// Réplique : état du générateur de l'aléa de `CRYPTO` (amorcé par l'heure de départ).
+    pub(crate) replica_rng: u64,
     /// `fs::VM_WATCH` : un message du parent en attente termine `Idle` (raison 4).
     watch_inbox: bool,
     /// VM enfant neuve (`VM_SPAWN fresh`, `fs::VM_FRESH`).
@@ -299,6 +350,10 @@ impl Vm {
         Ok(Vm {
             code_base: code.len() as u64,
             patched: BTreeSet::new(),
+            originals: std::collections::BTreeMap::new(),
+            snapshots_out: std::collections::BTreeMap::new(),
+            snapshots_in: std::collections::BTreeMap::new(),
+            next_snapshot_in: 0,
             code,
             mem: Memory::new(cells)?,
             sp: 0,
@@ -370,6 +425,9 @@ impl Vm {
             deny_spawn: false,
             deny_native: false,
             foreign: 0,
+            replica: None,
+            replica_raised: false,
+            replica_rng: 0,
             watch_inbox: false,
             fresh: false,
             peers: std::collections::BTreeMap::new(),
@@ -458,7 +516,7 @@ impl Vm {
     /// le temps virtuel avance, et la tranche en cours (`SetQuantum`) est entamée d'autant (le
     /// `TICK` arrive à l'instruction suivante si elle est épuisée). Rien pendant `CLOCK_HIDE`.
     /// Déterministe : le coût dépend de la taille, pas de la durée réelle.
-    fn bill(&mut self, bytes: u64, per: u64) {
+    pub(crate) fn bill(&mut self, bytes: u64, per: u64) {
         let cost = bytes / per;
         if cost == 0 || self.hide_from.is_some() {
             return;
@@ -558,7 +616,9 @@ impl Vm {
 
     /// Valeur de `Clock` (µs).
     pub fn clock_us(&self) -> u64 {
-        if self.virtual_clock {
+        if let Some(t) = self.replica {
+            t
+        } else if self.virtual_clock {
             self.vclock + (self.timed() + self.foreign - self.vbase) / VIRTUAL_IPS
         } else {
             self.start.elapsed().as_micros() as u64
@@ -901,12 +961,7 @@ impl Vm {
                 let b = f64::from_bits(self.pop()?);
                 let a = f64::from_bits(self.pop()?);
                 let k = self.pop()?;
-                let r = match k {
-                    0 => a.powf(b),
-                    1 => a.atan2(b),
-                    2 => a % b,
-                    _ => return Err(VmError::Overflow),
-                };
+                let r = fbin(k, a, b).ok_or(VmError::Overflow)?;
                 self.push(r.to_bits())?;
             }
             Instr::FToText => {
@@ -1366,12 +1421,24 @@ impl Vm {
                 (Some(d), Some(a)) => Some(d.min(a)),
                 (d, a) => d.or(a),
             };
-            let remaining = wake_at.map(|w| w.saturating_sub(now));
+            let mut remaining = wake_at.map(|w| w.saturating_sub(now));
             if remaining == Some(0) {
                 if arrival.is_some_and(|a| a <= now) {
                     continue;
                 }
                 return Some(0);
+            }
+            if self.replica.is_some() {
+                // réplique : un message du parent n'est vu qu'ici, quand rien d'autre ne tourne et
+                // après les échéances : au même point sur toutes les répliques, quel que soit le
+                // moment où il est arrivé ; une échéance future n'échoit qu'avec l'heure d'une entrée
+                if !self.replica_raised && self.link.as_ref().is_some_and(|l| l.has_inbox()) && self.handled & (1 << fs::JOBS_VECTOR) != 0 {
+                    self.replica_raised = true;
+                    self.notifier.mark_any();
+                    self.pending |= 1 << fs::JOBS_VECTOR;
+                    return Some(2);
+                }
+                remaining = None;
             }
             let fs_busy = self.fs.as_ref().is_some_and(|f| f.busy());
             if self.virtual_clock && self.io.is_none() && !fs_busy && !can_receive {
@@ -1473,7 +1540,72 @@ impl Vm {
         if self.signals {
             self.pending |= signal::take();
         }
-        self.pending |= self.notifier.take();
+        let bits = self.notifier.take();
+        // réplique : un message du parent ne lève rien ici (le moment dépend du rythme réel) ;
+        // il est vu à l'`Idle` (`idle_at`)
+        self.pending |= if self.replica.is_some() {
+            bits & !(1 << fs::JOBS_VECTOR)
+        } else {
+            bits
+        };
+    }
+
+    /// `REPLICA_CLOCK` : l'heure d'une entrée (µs) ; elle ne recule jamais.
+    fn replica_clock(&mut self, args: &str) -> i64 {
+        let Ok(t) = args.trim().parse::<u64>() else {
+            return -fs::EINVAL;
+        };
+        match self.replica {
+            Some(now) => {
+                self.replica = Some(t.max(now));
+                0
+            }
+            None => -fs::EPERM,
+        }
+    }
+
+    /// Mode réplique posé à la création (`clock=T`), heure `t` ; l'aléa est amorcé par elle (la
+    /// même pour toutes les répliques d'une session).
+    pub(crate) fn enter_replica(&mut self, t: u64) {
+        self.replica = Some(t);
+        self.replica_rng = t ^ 0x5851_F42D_4C95_7F2D;
+    }
+
+    /// Réplique scellée : seules les ops qui ne dépendent pas de l'hôte passent (`REPLICA_OPS`) ;
+    /// l'heure murale (`TIME`) est celle de la réplique (décalage du fuseau 0) ; l'aléa de `CRYPTO`
+    /// vient de son générateur ; tout le reste (fichiers, environnement, programmes, réseau, images,
+    /// débogueur) rend `-EPERM`. `None` : op permise, traitée comme ailleurs.
+    fn replica_sys(&mut self, op: u64, p1: u64, l1: u64, p2: u64, l2: u64) -> Result<Option<i64>, VmError> {
+        let Some(t) = self.replica else {
+            return Ok(None);
+        };
+        match op {
+            fs::TIME => {
+                self.sys_result = format!("{} {} 0", t / 1_000_000, t % 1_000_000).into_bytes();
+                Ok(Some(self.sys_result.len() as i64))
+            }
+            fs::CRYPTO => {
+                let a = String::from_utf8_lossy(&self.mem.read_bytes(p1, l1)?).into_owned();
+                let b = self.mem.read_bytes(p2, l2)?;
+                self.bill((a.len() + b.len()) as u64, CRYPTO_BYTES_PER_INSTR);
+                let mut state = self.replica_rng;
+                let (status, out) = crate::net::crypto(&a, &b, &mut |buf: &mut [u8]| {
+                    for x in buf.iter_mut() {
+                        // splitmix64
+                        state = state.wrapping_add(0x9E37_79B9_7F4A_7C15);
+                        let mut z = state;
+                        z = (z ^ (z >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
+                        z = (z ^ (z >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
+                        *x = (z ^ (z >> 31)) as u8;
+                    }
+                });
+                self.replica_rng = state;
+                self.sys_result = out;
+                Ok(Some(status))
+            }
+            _ if REPLICA_OPS.contains(&op) => Ok(None),
+            _ => Ok(Some(-fs::EPERM)),
+        }
     }
 
     /// Une interruption livrable est-elle en attente (signaux et jobs compris) ?
@@ -1735,10 +1867,7 @@ impl Vm {
                     }
                     self.jit_appended(start);
                     for (a, i) in ch.patches {
-                        self.code[a as usize] = i;
-                        if a < self.code_base {
-                            self.patched.insert(a);
-                        }
+                        self.patch_at(a, i);
                     }
                     service.accept();
                     Ok((ch.entry, ch.result))
@@ -1860,12 +1989,37 @@ impl Vm {
         if a >= len || instrs.len() != 1 || !Self::code_fits(&instrs, len) {
             return -fs::EINVAL;
         }
-        self.code[a as usize] = instrs[0];
+        self.patch_at(a, instrs[0]);
         self.jit_flush();
+        0
+    }
+
+    /// Remplace l'instruction à `a` ; dans le code de départ, l'adresse est notée et son
+    /// instruction d'origine gardée.
+    fn patch_at(&mut self, a: u64, i: Instr) {
         if a < self.code_base {
+            self.originals.entry(a).or_insert(self.code[a as usize]);
             self.patched.insert(a);
         }
-        0
+        self.code[a as usize] = i;
+    }
+
+    /// Le code de départ tel qu'il a été compilé (sans ajouts, remplacements défaits) : celui
+    /// d'une VM du même programme où reprendre un instantané.
+    pub(crate) fn pristine_code(&self) -> Vec<Instr> {
+        let mut code = self.code[..self.code_base as usize].to_vec();
+        for (&a, &i) in &self.originals {
+            code[a as usize] = i;
+        }
+        code
+    }
+
+    /// Les instructions d'origine des adresses remplacées (copie d'une VM).
+    pub(crate) fn originals(&self) -> std::collections::BTreeMap<u64, Instr> {
+        self.originals.clone()
+    }
+    pub(crate) fn set_originals(&mut self, o: std::collections::BTreeMap<u64, Instr>) {
+        self.originals = o;
     }
 
     /// Code d'une image : remplacements et ajouts appliqués au code d'origine, s'ils sont valides ;
@@ -1882,8 +2036,7 @@ impl Vm {
         self.jit_flush();
         self.jit_appended(start);
         for (a, i) in patches {
-            self.code[a as usize] = i;
-            self.patched.insert(a);
+            self.patch_at(a, i);
         }
         Ok(())
     }
@@ -2006,6 +2159,9 @@ impl Vm {
     }
 
     fn sys(&mut self, op: u64, p1: u64, l1: u64, p2: u64, l2: u64) -> Result<i64, VmError> {
+        if let Some(r) = self.replica_sys(op, p1, l1, p2, l2)? {
+            return Ok(r);
+        }
         if let Some(r) = self.children_sys(op, p1, l1, p2, l2) {
             return r;
         }
@@ -2095,6 +2251,14 @@ impl Vm {
                 2 => self.timed(),
                 _ => self.instructions(),
             } as i64),
+            fs::REPLICA_CLOCK => {
+                let args = String::from_utf8_lossy(&self.mem.read_bytes(p1, l1)?).into_owned();
+                Ok(self.replica_clock(&args))
+            }
+            fs::MEM_DIGEST => {
+                let args = String::from_utf8_lossy(&self.mem.read_bytes(p1, l1)?).into_owned();
+                Ok(self.memory_digest(&args))
+            }
             fs::RESOURCE => {
                 let name = self.mem.read_bytes(p1, l1)?;
                 let name = String::from_utf8_lossy(&name);
@@ -2340,25 +2504,46 @@ impl Drop for Vm {
     }
 }
 
-/// Fonctions d'une variable de l'instruction `FMath` (None : numéro inconnu).
+/// NaN canonique (`FMath`, `FBin`) : la charge utile d'un NaN dépend de la plateforme
+/// (WebAssembly ne la fixe pas) ; les répliques doivent voir les mêmes bits.
+pub const CANONICAL_NAN: u64 = 0x7FF8_0000_0000_0000;
+
+fn canonical(x: f64) -> f64 {
+    if x.is_nan() { f64::from_bits(CANONICAL_NAN) } else { x }
+}
+
+/// Fonctions d'une variable de l'instruction `FMath` (None : numéro inconnu). Par `libm` (Rust pur)
+/// et non par celle de la plateforme : mêmes bits partout (x86_64, aarch64, macOS, wasm32) ; NaN
+/// canonique.
 pub fn fmath(k: u64, x: f64) -> Option<f64> {
-    Some(match k {
-        0 => x.sqrt(),
-        1 => x.sin(),
-        2 => x.cos(),
-        3 => x.tan(),
-        4 => x.asin(),
-        5 => x.acos(),
-        6 => x.atan(),
-        7 => x.exp(),
-        8 => x.ln(),
-        9 => x.log10(),
-        10 => x.floor(),
-        11 => x.ceil(),
-        12 => x.round(),
-        13 => x.trunc(),
+    Some(canonical(match k {
+        0 => libm::sqrt(x),
+        1 => libm::sin(x),
+        2 => libm::cos(x),
+        3 => libm::tan(x),
+        4 => libm::asin(x),
+        5 => libm::acos(x),
+        6 => libm::atan(x),
+        7 => libm::exp(x),
+        8 => libm::log(x),
+        9 => libm::log10(x),
+        10 => libm::floor(x),
+        11 => libm::ceil(x),
+        12 => libm::round(x),
+        13 => libm::trunc(x),
         _ => return None,
-    })
+    }))
+}
+
+/// Fonctions de deux variables de l'instruction `FBin` : 0 puissance, 1 atan2, 2 reste (`fmod`) ;
+/// comme `fmath`.
+pub fn fbin(k: u64, a: f64, b: f64) -> Option<f64> {
+    Some(canonical(match k {
+        0 => libm::pow(a, b),
+        1 => libm::atan2(a, b),
+        2 => libm::fmod(a, b),
+        _ => return None,
+    }))
 }
 
 /// Écriture la plus courte d'un flottant qui se relit à l'identique (`FToText`) : `1.5`, `1e300`,

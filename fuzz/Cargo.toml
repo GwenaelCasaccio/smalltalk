@@ -73,3 +73,10 @@ path = "fuzz_targets/lisp.rs"
 test = false
 doc = false
 bench = false
+
+[[bin]]
+name = "lz"
+path = "fuzz_targets/lz.rs"
+test = false
+doc = false
+bench = false

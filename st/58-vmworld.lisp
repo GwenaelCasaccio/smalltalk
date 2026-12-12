@@ -21,7 +21,8 @@
 ;   281 primLispUsed                       → heap-ptr (mémoire Lisp utilisée, octets)
 ;   282 primDie: code                      → l'enfant meurt (trap : 4 mémoire Lisp, 5 temps)
 ;   300 primVmOp: op args: texte           → op des VM enfants à argument texte (86
-;       VM_PRIORITY, 87 VM_MAXVMS) : son statut ; autre op refusée (échec)
+;       VM_PRIORITY, 87 VM_MAXVMS, 92 REPLICA_CLOCK) : son statut ; 91 MEM_DIGEST : empreinte de la mémoire
+;       de cette VM (texte ignoré) ; autre op refusée (échec)
 ; Dans l'enfant, juste après la copie : seul le processus qui a fait la copie reste (il devient
 ; le principal) ; les autres (bureau, shells, calculs…), le processus idle, l'attente de
 ; l'entrée et la touche d'interruption sont oubliés (l'enfant n'a ni terminal ni fichiers).
@@ -118,7 +119,38 @@
       (if (= r 0) (vmw-child-reset!))
       r)))
 
+; empreinte de la mémoire de cette VM (op MEM_DIGEST, 91) : les zones d'une copie (vmw-spawn!)
+(define (vmw-digest!)
+  (let ((b (sb-new)))
+    (sb-int! b heap-ptr)
+    (sb-putc! b 32) (sb-int! b (heap-end))
+    (sb-putc! b 32) (sb-int! b om-free) (sb-putc! b 32) (sb-int! b om-limit)
+    (if (< ol-free ol-limit)
+        (begin (sb-putc! b 32) (sb-int! b ol-free) (sb-putc! b 32) (sb-int! b ol-limit)))
+    (heap-reserved-skip! b)
+    (let ((r (sys 91 (sb-str b) (sb-len b) 0 0)))
+      (sb-free! b)
+      r)))
+
 (define (vmw-str? o) (and (ptr? o) (= (oop-fmt o) fmt-bytes)))
+
+; VM_SNAPSHOT (op 93, plan Croquet, étape 4) par primVmOp: 93 args: texte [data: octets] : `read …`
+; rend les octets lus (chaîne), les autres un entier (statut) ; `append K` envoie ses octets
+(define (vmw-snapshot-op! argc)
+  (let ((t (arg! argc 2)) (d (if (= argc 3) (arg! argc 3) st-nil)))
+    (if (or (not (vmw-str? t)) (= (oop-size t) 0) (and (!= d st-nil) (not (vmw-str? d))))
+        0
+        (let ((r (if (!= d st-nil)
+                     (sys 93 (+ t 24) (oop-size t) (+ d 24) (oop-size d))
+                     (sys 93 (+ t 24) (oop-size t) 0 0))))
+          (if (or (< r 0) (!= (oop-byte-at t 0) 114))
+              (prim-return! argc (st-int r))
+              (begin
+                ; le résultat attend dans la VM (sys_result) : rien à relire après la collecte
+                (gc-ensure! (+ r 64))
+                (let ((s (oop-alloc cls-string fmt-bytes r)))
+                  (sys vmw-op-fetch (+ s 24) r 0 0)
+                  (prim-return! argc s))))))))
 
 ; --- VmWorld démarré depuis des fichiers (VmWorld bootFrom:size:, prim 283) : l'enfant refait son
 ; système Smalltalk à vide (globales Lisp de l'instantané du premier om-init!, nouveau tas), charge
@@ -532,9 +564,10 @@
     ((or (= n 284) (= n 285)) (wire-prim! n argc))
     ((= n 300)
      (let ((op (arg! argc 1)) (t (arg! argc 2)))
-       (if (or (not (int? op)) (not (or (= (int-val op) 86) (= (int-val op) 87))) (not (vmw-str? t)))
-           0
-           (prim-return! argc (st-int (sys (int-val op) (+ t 24) (oop-size t) 0 0))))))
+       (cond ((and (int? op) (= (int-val op) 91)) (prim-return! argc (st-int (vmw-digest!))))
+             ((and (int? op) (= (int-val op) 93)) (vmw-snapshot-op! argc))
+             ((or (not (int? op)) (not (or (= (int-val op) 86) (= (int-val op) 87) (= (int-val op) 92))) (not (vmw-str? t))) 0)
+             (else (prim-return! argc (st-int (sys (int-val op) (+ t 24) (oop-size t) 0 0)))))))
     ((= n 272)
      (let ((o (arg! argc 1)))
        (if (or (not (vmw-str? o)))

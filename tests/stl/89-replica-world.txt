@@ -1,0 +1,30 @@
+--- publications de la première
+(#count 5 4 )
+(#now 1000020 )
+(#random (707 54 111 775 ) 165 )
+#animating
+(#work 138894 )
+(#count 7 9 )
+(#frame 1 1150 )
+#gc
+(#error #ZeroDivide 'division by zero' )
+(#frame 2 1250 )
+(#result '7' )
+(#frame 3 1400 )
+(#now 1410000 )
+--- les deux répliques
+(true true false #waiting #waiting )
+(#count #now #random #animating #work #count #frame #gc #error #frame #result #frame #now )
+--- encore des entrées, même mémoire
+(true true )
+(#now 1600000 )
+--- aléa amorcé
+(true false 1 6 )
+--- réplique scellée : heure murale de la réplique, aléa amorcé, hôte refusé
+true
+(#result '(1 700000 0 )' )
+(#result '#refuse' )
+(#result '#refuse' )
+(#result '#refuse' )
+(#result '#refuse' )
+(#result '#refuse' )

@@ -117,6 +117,18 @@ première attend, la deuxième la rejoint, puis les octets de l'une vont à l'au
 qu'une page devient un nœud (`Node>>rendezvous:`, voir `docs/distribution.md`). Rien ne part vers
 le réseau, mais le relais voit les octets et une salle se devine : poser un secret aux deux nœuds.
 
+**Réflecteur** (VM répliquées, plan Croquet) : `to=reflector:` relie la page au réflecteur du relais
+(`wasm/reflector.mjs`, même protocole que `Reflector` du noyau) : `ReflectorClient connect:
+'reflector:' room: 'salle'`. Pour chaque salle, il numérote et date les entrées de ses participants
+et les renvoie à tous dans le même ordre ; un top (`--tick-ms`, 50 par défaut) fait avancer l'heure
+quand rien ne se passe. Le relais voit les entrées en clair. `ReplicatedSession join: 'salle' at:
+'reflector:'` en fait une session répliquée : la première page crée la réplique, une page qui arrive
+plus tard reçoit l'instantané de la réplique d'un présent (≈ 26 Mo, quelques secondes), puis toutes
+appliquent le même flot (`submit:`, `load:`, `model:`, `eval:`, `outputs`).
+Écran partagé : `SharedApplication join: 'salle' at: 'reflector:' app: #TextEditor in: Desktop
+current` fait tourner l'application dans la réplique ; chaque page en voit la fenêtre, et ce qui y
+est tapé arrive chez toutes.
+
 ## Écran natif (IHM native)
 
 Le bureau natif (thème Monolithe, `docs/bureau.md`) tourne aussi dans la page : `?gui=native` dans

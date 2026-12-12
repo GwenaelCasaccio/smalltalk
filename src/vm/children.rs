@@ -445,11 +445,15 @@ fn clone_vm(src: &Vm, zones: &[(u64, u64)], at_sys: bool) -> Option<Box<Vm>> {
     child.hide_from = src.hide_from;
     child.billed = src.billed;
     child.foreign = src.foreign;
+    child.replica = src.replica;
+    child.replica_raised = src.replica_raised;
+    child.replica_rng = src.replica_rng;
     child.term_size = src.term_size;
     // code : celui de la source (code ajouté et remplacements compris), même service de
     // compilation, même JIT (cache partagé : même code, mêmes régions)
     child.code_base = src.code_base;
     child.patched = src.patched.clone();
+    child.set_originals(src.originals());
     child.debug_info = src.debug_info.clone();
     child.code_service = src.code_service.as_ref().and_then(|s| s.fork());
     child.jit = src.jit.as_ref().and_then(|j| j.fork());
@@ -488,6 +492,12 @@ impl Vm {
     /// `VM_SPAWN` : copie de cette VM (`args` = `[native] fin début-de-pile [début fin]…`, octets).
     pub(crate) fn spawn(&mut self, args: &str) -> i64 {
         let words: Vec<&str> = args.split_whitespace().collect();
+        if let Some(k) = words.iter().find_map(|w| w.strip_prefix("snap=")) {
+            return match k.parse::<u64>() {
+                Ok(k) => self.spawn_snapshot(k, &words),
+                Err(_) => -fs::EINVAL,
+            };
+        }
         if let Some(src) = words.iter().find_map(|w| w.strip_prefix("from=")) {
             return match src.parse::<u64>() {
                 Ok(id) => self.spawn_from(id, &words),
@@ -508,17 +518,10 @@ impl Vm {
             Ok(p) => p.unwrap_or(DEFAULT_PRIORITY),
             Err(e) => return e,
         };
-        let nums: Vec<u64> = args.split_whitespace().filter_map(|w| w.parse().ok()).collect();
-        let (Some(&end), Some(&stack_start)) = (nums.first(), nums.get(1)) else {
+        let Some(zones) = self.parse_zones(args) else {
             return -fs::EINVAL;
         };
-        let skips: Vec<(u64, u64)> = nums[2..].chunks(2).filter(|c| c.len() == 2).map(|c| (c[0], c[1])).collect();
-        let top = self.sp * 8;
-        let size = self.mem.len() as u64 * 8;
-        if end > size || stack_start > top || end > stack_start || skips.iter().any(|&(a, b)| a > b || b > end) {
-            return -fs::EINVAL;
-        }
-        let Some(child) = self.copy_for_child(end, stack_start, &skips) else {
+        let Some(child) = clone_vm(self, &zones, true) else {
             return -fs::EINVAL;
         };
         self.adopt(child, &words, kind, budget, priority)
@@ -533,6 +536,12 @@ impl Vm {
         let asked = match priority_word(words) {
             Ok(p) => p,
             Err(e) => return e,
+        };
+        // `clock=T` : la copie est une réplique (heure T µs)
+        let clock = match words.iter().find_map(|w| w.strip_prefix("clock=")).map(|t| t.parse::<u64>()) {
+            Some(Ok(t)) => Some(t),
+            Some(Err(_)) => return -fs::EINVAL,
+            None => None,
         };
         // une copie garde la priorité de sa source, sauf `priority=N` ; toute la mémoire écrite
         // jusqu'au sommet de sa pile (pages nulles sautées) ; la source doit attendre (garée, ou
@@ -552,6 +561,9 @@ impl Vm {
             }) if link.lock().state == ChildState::Alive => task.with_vm(|vm| copy(vm, link)),
             // dans un Web Worker : copiée par son Worker, dans un autre Worker
             Some(Child { remote: Some(h), link, .. }) if link.lock().state == ChildState::Alive => {
+                if clock.is_some() {
+                    return -fs::EINVAL;
+                }
                 let (h, waiting, p) = {
                     let mb = link.lock();
                     (*h, mb.allow == Some(0) || mb.parked, mb.priority)
@@ -567,7 +579,130 @@ impl Vm {
             Ok(x) => x,
             Err(e) => return e,
         };
+        let mut child = child;
+        if let Some(t) = clock {
+            child.enter_replica(t);
+        }
         self.adopt(child, words, kind, None, priority)
+    }
+
+    /// `VM_SPAWN snap=K` : reprise de l'instantané reçu K (d'un autre participant : non fiable)
+    /// dans une VM du même programme ; seulement une réplique, toujours scellée et sans enfants ;
+    /// pas de JIT (son cache est celui de notre code, pas du code ajouté de l'instantané).
+    fn spawn_snapshot(&mut self, k: u64, words: &[&str]) -> i64 {
+        let kind = match placement(self, words) {
+            Ok(k) => k,
+            Err(e) => return e,
+        };
+        let priority = match priority_word(words) {
+            Ok(p) => p.unwrap_or(DEFAULT_PRIORITY),
+            Err(e) => return e,
+        };
+        if kind == Kind::Worker {
+            return -fs::EINVAL;
+        }
+        let Some(packed) = self.snapshots_in.remove(&k) else {
+            return -fs::ENOENT;
+        };
+        let Some(data) = crate::lz::decompress(&packed, self.mem.len() * 8 + (64 << 20)) else {
+            return -fs::EINVAL;
+        };
+        self.bill(data.len() as u64, super::BULK_BYTES_PER_INSTR);
+        let Ok(mut child) = Vm::with_memory(self.pristine_code(), self.mem.len()) else {
+            return -fs::EINVAL;
+        };
+        child.code_base = self.code_base;
+        child.code_service = self.code_service.as_ref().and_then(|s| s.fork());
+        child.coverage = self.coverage.clone();
+        if child.restore_snapshot(&data).is_err() || child.replica.is_none() {
+            return -fs::EINVAL;
+        }
+        child.deny_spawn = true;
+        child.deny_native = true;
+        self.adopt(Box::new(child), words, kind, None, priority)
+    }
+
+    /// `VM_SNAPSHOT` (voir `fs::VM_SNAPSHOT`).
+    fn snapshot_op(&mut self, args: &str, data: &[u8]) -> i64 {
+        let w: Vec<&str> = args.split_whitespace().collect();
+        let num = |i: usize| w.get(i).and_then(|x| x.parse::<u64>().ok());
+        match (w.first().copied(), w.len()) {
+            (Some("take"), 2) => {
+                let Some(id) = num(1) else { return -fs::EINVAL };
+                let snap = match self.children.get(&id) {
+                    Some(Child {
+                        task: Some(task), link, ..
+                    }) if link.lock().state == ChildState::Alive => task
+                        .with_vm(|vm| {
+                            // au repos : garée (rien à faire), tout message reçu déjà lu ; l'instantané
+                            // est alors l'état après le dernier message envoyé, sans rien y changer
+                            let idle = vm.park.is_some() && !link.has_inbox() && !vm.replica_raised;
+                            if idle {
+                                vm.snapshot().map_err(|_| -fs::EIO)
+                            } else {
+                                Err(-fs::EAGAIN)
+                            }
+                        })
+                        // en pleine tranche dans le groupe de fils : à redemander
+                        .map_err(|e| if e == -fs::EINVAL { -fs::EAGAIN } else { e }),
+                    Some(Child { remote: Some(_), .. }) => Err(-fs::ENOSYS),
+                    _ => Err(-fs::ESRCH),
+                };
+                match snap {
+                    Ok(raw) => {
+                        // compressé (≈ 2,8× sur la mémoire d'une copie du système : 26 → 9 Mo)
+                        let b = crate::lz::compress(&raw);
+                        self.bill(raw.len() as u64 * 2, super::BULK_BYTES_PER_INSTR);
+                        let n = b.len() as i64;
+                        self.snapshots_out.insert(id, b);
+                        n
+                    }
+                    Err(e) => e,
+                }
+            }
+            (Some("read"), 4) => {
+                let (Some(id), Some(off), Some(n)) = (num(1), num(2), num(3)) else {
+                    return -fs::EINVAL;
+                };
+                if n > 1 << 20 {
+                    return -fs::EINVAL;
+                }
+                let Some(b) = self.snapshots_out.get(&id) else { return -fs::ENOENT };
+                let off = (off as usize).min(b.len());
+                let end = off.saturating_add(n as usize).min(b.len());
+                self.sys_result = b[off..end].to_vec();
+                (end - off) as i64
+            }
+            (Some("drop"), 2) => match num(1).and_then(|id| self.snapshots_out.remove(&id)) {
+                Some(_) => 0,
+                None => -fs::ENOENT,
+            },
+            (Some("new"), 1) => {
+                self.next_snapshot_in += 1;
+                self.snapshots_in.insert(self.next_snapshot_in, Vec::new());
+                self.next_snapshot_in as i64
+            }
+            (Some("append"), 2) => {
+                let Some(k) = num(1) else { return -fs::EINVAL };
+                let limit = self.mem.len() * 8 + (64 << 20);
+                let Some(b) = self.snapshots_in.get_mut(&k) else {
+                    return -fs::ENOENT;
+                };
+                if b.len() + data.len() > limit {
+                    self.snapshots_in.remove(&k);
+                    return -fs::EFBIG;
+                }
+                b.extend_from_slice(data);
+                let n = b.len() as i64;
+                self.bill(data.len() as u64, super::BULK_BYTES_PER_INSTR);
+                n
+            }
+            (Some("forget"), 2) => match num(1).and_then(|k| self.snapshots_in.remove(&k)) {
+                Some(_) => 0,
+                None => -fs::ENOENT,
+            },
+            _ => -fs::EINVAL,
+        }
     }
 
     /// `VM_SPAWN fresh` : VM neuve, même code (ajouts et remplacements compris), mémoire vide,
@@ -595,6 +730,7 @@ impl Vm {
             child.term_size = self.term_size;
             child.code_base = self.code_base;
             child.patched = self.patched.clone();
+            child.set_originals(self.originals());
             child.debug_info = self.debug_info.clone();
             child.code_service = self.code_service.as_ref().and_then(|s| s.fork());
             child.jit = self.jit.as_ref().and_then(|j| j.fork());
@@ -711,24 +847,41 @@ impl Vm {
         id as i64
     }
 
-    /// Copie de cette VM (mémoire `[0, end)` sans `skips`, pile depuis `stack_start`) qui revient
-    /// du `Sys` en cours avec 0.
-    fn copy_for_child(&self, end: u64, stack_start: u64, skips: &[(u64, u64)]) -> Option<Box<Vm>> {
-        let mut zones = Vec::new();
-        let mut a = 0;
-        let mut sorted = skips.to_vec();
-        sorted.sort_unstable();
-        for (s, e) in sorted {
-            if s > a {
-                zones.push((a, s));
+    /// Zones vivantes décrites par `fin début-de-pile [début fin]…` (comme `VM_SPAWN`), validées.
+    pub(crate) fn parse_zones(&self, args: &str) -> Option<Vec<(u64, u64)>> {
+        let nums: Vec<u64> = args.split_whitespace().filter_map(|w| w.parse().ok()).collect();
+        let (Some(&end), Some(&stack_start)) = (nums.first(), nums.get(1)) else {
+            return None;
+        };
+        let skips: Vec<(u64, u64)> = nums[2..].chunks(2).filter(|c| c.len() == 2).map(|c| (c[0], c[1])).collect();
+        let top = self.sp * 8;
+        let size = self.mem.len() as u64 * 8;
+        if end > size || stack_start > top || end > stack_start || skips.iter().any(|&(a, b)| a > b || b > end) {
+            return None;
+        }
+        Some(live_zones(end, stack_start, skips.as_slice(), top))
+    }
+
+    /// `MEM_DIGEST` : empreinte des zones vivantes de cette mémoire (62 bits), travail facturé.
+    pub(crate) fn memory_digest(&mut self, args: &str) -> i64 {
+        let Some(zones) = self.parse_zones(args) else {
+            return -fs::EINVAL;
+        };
+        let mut h = Digest::new();
+        let mut total = 0;
+        for &(a, b) in &zones {
+            let (a, b) = (a & !7, b & !7);
+            if b <= a {
+                continue;
             }
-            a = a.max(e);
+            match self.mem.bytes(a, b - a) {
+                Ok(bytes) => h.words(bytes),
+                Err(_) => return -fs::EINVAL,
+            }
+            total += b - a;
         }
-        if end > a {
-            zones.push((a, end));
-        }
-        zones.push((stack_start, self.sp * 8));
-        clone_vm(self, &zones, true)
+        self.bill(total, 64);
+        h.finish()
     }
 
     fn child_id(&mut self, p1: u64, l1: u64) -> Result<u64, VmError> {
@@ -749,8 +902,17 @@ impl Vm {
                 Ok(self.spawn(&a))
             })(),
             fs::VM_FRESH => Ok(i64::from(self.fresh)),
+            fs::VM_SNAPSHOT => (|| {
+                let a = String::from_utf8_lossy(&self.mem.read_bytes(p1, l1)?).into_owned();
+                let b = self.mem.read_bytes(p2, l2)?;
+                Ok(self.snapshot_op(&a, &b))
+            })(),
             fs::NET_EVENTS => {
                 self.sys_result = self.notifier.take_ready();
+                // réplique : pas de socket ; les marques du parent dépendent du rythme réel
+                if self.replica.is_some() {
+                    self.sys_result = b"*".to_vec();
+                }
                 Ok(self.sys_result.len() as i64)
             }
             fs::VM_SEND => (|| {
@@ -1050,6 +1212,11 @@ impl Vm {
             return self.peer_op(fs::VM_RECV, id, Vec::new());
         }
         let msg = if id == 0 {
+            // réplique : un message n'est rendu qu'après sa levée à l'`Idle` (un réveil en trop du
+            // lecteur ne le lit pas plus tôt sur une réplique que sur une autre)
+            if self.replica.is_some() && !std::mem::take(&mut self.replica_raised) {
+                return -fs::EAGAIN;
+            }
             match &self.link {
                 Some(l) => l.lock().inbox.pop_front(),
                 None => return -fs::ESRCH,
@@ -1225,4 +1392,62 @@ impl Vm {
 fn assert_send() {
     fn f<T: Send>() {}
     f::<Vm>();
+}
+
+/// Zones `[0, fin)` sans les `skips`, puis la pile `[début-de-pile, top)`.
+fn live_zones(end: u64, stack_start: u64, skips: &[(u64, u64)], top: u64) -> Vec<(u64, u64)> {
+    let mut zones = Vec::new();
+    let mut a = 0;
+    let mut sorted = skips.to_vec();
+    sorted.sort_unstable();
+    for (s, e) in sorted {
+        if s > a {
+            zones.push((a, s));
+        }
+        a = a.max(e);
+    }
+    if end > a {
+        zones.push((a, end));
+    }
+    zones.push((stack_start, top));
+    zones
+}
+
+/// Empreinte rapide de mots de 64 bits (deux voies multiplier-tourner, mélange final) : détecte
+/// qu'une mémoire diffère d'une autre ; pas une empreinte cryptographique.
+pub(crate) struct Digest {
+    a: u64,
+    b: u64,
+    n: u64,
+}
+
+impl Digest {
+    const K1: u64 = 0x9E37_79B9_7F4A_7C15;
+    const K2: u64 = 0xC2B2_AE3D_27D4_EB4F;
+
+    pub(crate) fn new() -> Self {
+        Digest {
+            a: 0x243F_6A88_85A3_08D3,
+            b: 0x1319_8A2E_0370_7344,
+            n: 0,
+        }
+    }
+
+    pub(crate) fn words(&mut self, bytes: &[u8]) {
+        for w in bytes.as_chunks::<8>().0 {
+            let v = u64::from_le_bytes(*w);
+            self.a = (self.a ^ v).wrapping_mul(Self::K1).rotate_left(31);
+            self.b = (self.b.wrapping_add(v)).wrapping_mul(Self::K2).rotate_left(27);
+        }
+        self.n = self.n.wrapping_add(bytes.len() as u64);
+    }
+
+    /// 62 bits (un SmallInteger positif).
+    pub(crate) fn finish(&self) -> i64 {
+        let mut x = self.a ^ self.b.rotate_left(17) ^ self.n.wrapping_mul(Self::K1);
+        x ^= x >> 33;
+        x = x.wrapping_mul(0xFF51_AFD7_ED55_8CCD);
+        x ^= x >> 33;
+        (x >> 2) as i64
+    }
 }

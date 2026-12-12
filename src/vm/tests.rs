@@ -1987,3 +1987,186 @@ fn clock_hide_also_hides_billed_work() {
     v.run().unwrap();
     assert_eq!(v.billed(), 0);
 }
+
+#[test]
+fn mem_digest_covers_the_live_zones_only() {
+    // 40 cellules de pile ; zones : [0, 128) sans [64, 96), puis la pile depuis 256
+    let mut v = vm([vec![Push(0); 40], vec![Halt]].concat());
+    v.run().unwrap();
+    let d = v.memory_digest("128 256 64 96");
+    assert!(d > 0);
+    assert_eq!(v.memory_digest("128 256 64 96"), d);
+    v.mem.write(9, 5).unwrap(); // zone sautée
+    v.mem.write(20, 5).unwrap(); // entre la fin et la pile
+    assert_eq!(v.memory_digest("128 256 64 96"), d);
+    v.mem.write(35, 5).unwrap(); // pile
+    let d2 = v.memory_digest("128 256 64 96");
+    assert_ne!(d2, d);
+    v.mem.write(3, 5).unwrap(); // [0, fin)
+    assert_ne!(v.memory_digest("128 256 64 96"), d2);
+    assert_ne!(v.memory_digest("128 256"), v.memory_digest("128 256 64 96"));
+    for bad in ["", "128", "128 100", "128 256 100 200", "128 999999", "99999999 99999999"] {
+        assert_eq!(v.memory_digest(bad), -fs::EINVAL, "{bad}");
+    }
+    // par l'op : statut positif (la pile s'arrête sous les arguments de l'op)
+    let mut v = vm([vec![Push(0); 40], sys(fs::MEM_DIGEST, 400, 6, 0, 0), vec![Halt]].concat());
+    v.mem.write_bytes(400, b"64 128").unwrap();
+    v.run().unwrap();
+    let r = *v.stack().last().unwrap() as i64;
+    assert!(r > 0);
+}
+
+#[test]
+fn fmath_gives_the_same_bits_everywhere() {
+    // valeurs de libm (Rust pur), les mêmes sur toutes les cibles ; NaN canonique
+    use crate::vm::{CANONICAL_NAN, fbin, fmath};
+    assert_eq!(fmath(1, 1.0), Some(0.8414709848078965));
+    assert_eq!(fmath(2, 1.0e22), Some(0.523214785395139));
+    assert_eq!(fmath(7, 30.0), Some(10686474581524.463));
+    assert_eq!(fmath(8, 1.0e-310), Some(-713.8013788281542));
+    assert_eq!(fbin(0, 1.7, 30.0), Some(8193465.725814759));
+    assert_eq!(fbin(1, 1.0e5, -2.5), Some(1.5708213267948916));
+    for v in [
+        fmath(0, -1.0),
+        fmath(8, -3.5),
+        fmath(1, f64::INFINITY),
+        fbin(2, 1.0, 0.0),
+        fbin(0, -1.0, 0.5),
+    ] {
+        assert_eq!(v.map(f64::to_bits), Some(CANONICAL_NAN));
+    }
+    assert_eq!(fmath(14, 1.0), None);
+    assert_eq!(fbin(3, 1.0, 1.0), None);
+}
+
+#[test]
+fn replica_clock_comes_from_inputs_only() {
+    // hors du mode réplique : refusée
+    let mut v = vm([sys(fs::REPLICA_CLOCK, 400, 4, 0, 0), vec![Halt]].concat());
+    v.mem.write_bytes(400, b"9000").unwrap();
+    v.run().unwrap();
+    assert_eq!(v.stack(), [(-fs::EPERM) as u64]);
+    // heure 5000 µs, puis 9000 (figée pendant 300 Nop), puis 100 (jamais en arrière), puis un
+    // texte faux
+    let code = [
+        vec![Clock],
+        sys(fs::REPLICA_CLOCK, 400, 4, 0, 0),
+        vec![Clock],
+        vec![Nop; 300],
+        vec![Clock],
+        sys(fs::REPLICA_CLOCK, 410, 3, 0, 0),
+        vec![Clock],
+        sys(fs::REPLICA_CLOCK, 420, 2, 0, 0),
+        vec![Halt],
+    ]
+    .concat();
+    let mut v = vm(code);
+    v.mem.write_bytes(400, b"9000").unwrap();
+    v.mem.write_bytes(410, b"100").unwrap();
+    v.mem.write_bytes(420, b"x1").unwrap();
+    v.set_virtual_clock();
+    v.enter_replica(5000);
+    v.run().unwrap();
+    assert_eq!(v.stack(), [5000, 0, 9000, 9000, 0, 9000, (-fs::EINVAL) as u64]);
+    // une échéance future n'échoit pas toute seule : rien ne peut arriver (3), sans saut de l'heure
+    let mut v = vm(vec![Push(1000), Idle, Clock, Push(0), Idle, Halt]);
+    v.set_virtual_clock();
+    v.enter_replica(7000);
+    v.run().unwrap();
+    let s = v.stack();
+    assert_eq!(s[0], 3);
+    assert_eq!(s[1], 7000);
+    // échéance déjà là : rendue tout de suite
+    assert_eq!(s[2], 0);
+    // l'instantané garde le mode et l'heure
+    let mut v = vm(vec![Nop, Nop, Halt]);
+    v.enter_replica(123_456);
+    v.run().unwrap();
+    let snap = v.snapshot().unwrap();
+    let mut w = vm(vec![Nop, Nop, Halt]);
+    w.restore_snapshot(&snap).unwrap();
+    assert_eq!(w.clock_us(), v.clock_us());
+    assert!(w.replica.is_some());
+}
+
+#[test]
+fn replica_is_sealed_from_the_host() {
+    // TIME (heure de la réplique), CRYPTO random deux fois, sha256 (permis), READ_FILE, GETENV et
+    // CWD (refusés), puis une op permise (CODE_SIZE)
+    let code = [
+        sys(fs::TIME, 0, 0, 0, 0),
+        sys(fs::CRYPTO, 400, 8, 0, 0),
+        sys(fs::FETCH, 600, 16, 0, 0),
+        sys(fs::CRYPTO, 400, 8, 0, 0),
+        sys(fs::FETCH, 700, 16, 0, 0),
+        sys(fs::CRYPTO, 420, 6, 0, 0),
+        sys(fs::READ_FILE, 440, 4, 0, 0),
+        sys(fs::GETENV, 450, 4, 0, 0),
+        sys(fs::CWD, 0, 0, 0, 0),
+        sys(fs::CODE_SIZE, 0, 0, 0, 0),
+        vec![Halt],
+    ]
+    .concat();
+    let run = |t: u64| {
+        let mut v = Vm::with_memory(code.clone(), 256).unwrap();
+        v.set_fs(Box::new(fs::MemFs::new()));
+        v.mem.write_bytes(400, b"random 8").unwrap();
+        v.mem.write_bytes(420, b"sha256").unwrap();
+        v.mem.write_bytes(440, b"/etc").unwrap();
+        v.mem.write_bytes(450, b"HOME").unwrap();
+        v.enter_replica(t);
+        // 100 cellules de pile au-dessus des données (lectures et écritures sous son sommet)
+        v.sp = 100;
+        v.run().unwrap();
+        let a = v.mem.read_bytes(600, 16).unwrap();
+        let b = v.mem.read_bytes(700, 16).unwrap();
+        (v.stack()[100..].to_vec(), a, b, v.sys_result.clone())
+    };
+    let (s, a, b, _) = run(3_000_250);
+    let eperm = (-fs::EPERM) as u64;
+    assert_eq!(s[0], 7, "TIME : « 3 250 0 »");
+    assert_eq!(&s[1..6], [16, 16, 16, 16, 64]);
+    assert_eq!(&s[6..9], [eperm, eperm, eperm]);
+    assert!(s[9] > 0);
+    // aléa : change d'un appel à l'autre, le même pour une autre réplique de la même heure, autre
+    // pour une autre heure
+    assert_ne!(a, b);
+    let (_, a2, b2, _) = run(3_000_250);
+    assert_eq!((a.clone(), b.clone()), (a2, b2));
+    let (_, a3, _, _) = run(9);
+    assert_ne!(a, a3);
+    let mut v = vm(sys(fs::TIME, 0, 0, 0, 0));
+    v.code.push(Halt);
+    v.enter_replica(3_000_250);
+    v.run().unwrap();
+    assert_eq!(v.sys_result, b"3 250 0");
+    // hors du mode réplique : rien n'est refusé
+    let mut v = vm([sys(fs::GETENV, 450, 4, 0, 0), vec![Halt]].concat());
+    v.set_fs(Box::new(fs::MemFs::new()));
+    v.mem.write_bytes(450, b"HOME").unwrap();
+    v.run().unwrap();
+    assert_ne!(v.stack(), [eperm]);
+    // l'instantané garde l'état de l'aléa
+    let mut v = vm(vec![Nop, Halt]);
+    v.enter_replica(77);
+    v.replica_rng = 0xDEAD_BEEF;
+    v.run().unwrap();
+    let mut w = vm(vec![Nop, Halt]);
+    w.restore_snapshot(&v.snapshot().unwrap()).unwrap();
+    assert_eq!(w.replica_rng, 0xDEAD_BEEF);
+    // et le temps virtuel (travail facturé, instructions cachées) : le GC règle son rythme dessus
+    let mut v = vm(vec![Nop, Nop, Nop, Halt]);
+    v.enter_replica(77);
+    v.run().unwrap();
+    v.bill(64 * 1000, 64);
+    v.hidden = 2;
+    let mut w = vm(vec![Nop, Nop, Nop, Halt]);
+    w.restore_snapshot(&v.snapshot().unwrap()).unwrap();
+    assert_eq!((w.timed(), w.billed(), w.instructions()), (v.timed(), v.billed(), v.instructions()));
+    assert_eq!(v.timed(), v.instructions() - 2 + 1000);
+    // des instructions cachées au-delà des instructions exécutées : refusé (jamais de soustraction qui déborde)
+    let mut snap = v.snapshot().unwrap();
+    let k = snap.len() - 8;
+    snap[k..].copy_from_slice(&u64::MAX.to_le_bytes());
+    assert!(vm(vec![Nop, Halt]).restore_snapshot(&snap).is_err());
+}

@@ -55,6 +55,10 @@ fn write_fuzz_seeds() {
             _ => break,
         }
     }
+    // instantanés compressés (cible lz)
+    let snap = vm.snapshot().unwrap();
+    put("lz", "instantane", &vm::lz::compress(&snap));
+    put("lz", "repetitions", &vm::lz::compress(&b"abcabcabcabc".repeat(40)));
     // fichiers de la page
     let mut m = vm::fs::MemFs::new();
     {

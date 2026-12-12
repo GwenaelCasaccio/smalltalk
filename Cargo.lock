@@ -594,6 +594,7 @@ dependencies = [
  "cranelift-module",
  "cranelift-native",
  "libc",
+ "libm",
  "memmap2",
  "rcgen",
  "ring",

@@ -218,8 +218,12 @@ pub const EXIT_STATUS: u64 = 75;
 /// `VM_SPAWN` (`p1` = `[native|pool] [limit=N] [nospawn] [nonative] fin début-de-pile [début fin]…`,
 /// ou `fresh [native] …` : VM neuve (même code, mémoire vide, au début du programme : rien n'est
 /// hérité), ses éléments de démarrage = `p2` coupé aux octets nuls ;
-/// ou `from=ID [native] …` : copie de l'enfant green ID, qui doit attendre (garé ou en pause) ; la
-/// copie reprend son attente) = fork de la VM : l'enfant est une copie
+/// ou `from=ID [native] [clock=T] …` : copie de l'enfant green ID, qui doit attendre (garé ou en
+/// pause) ; la copie reprend son attente ; `clock=T` : elle est en mode réplique, heure T µs, voir
+/// `REPLICA_CLOCK` ; pas pour un enfant d'un Web Worker) ; ou `snap=K [native|pool] …` : reprise
+/// de l'instantané reçu K (`VM_SNAPSHOT`) d'une réplique, dans une VM du même programme (code de
+/// départ d'origine), scellée et sans enfants ; `-EINVAL` si ce n'est pas l'instantané valide
+/// d'une réplique de la même taille de mémoire ; sinon = fork de la VM : l'enfant est une copie
 /// exacte (mémoire `[0, fin)` sauf les zones sautées, pile `[début-de-pile, 8 sp)`, registres,
 /// code, interruptions, horloge) qui revient du même `Sys` avec 0 ; le parent reçoit son numéro
 /// (≥ 1), `-EINVAL` si les zones sont fausses. L'enfant n'a ni terminal, ni système de fichiers,
@@ -297,6 +301,28 @@ pub const CLOCK_HIDE: u64 = 89;
 /// (`fonts/x.ttf`) → taille, octets par `FETCH` ; `-ENOENT` si inconnue ; `p1` vide → les noms, chacun
 /// suivi de `\n`. Traitée par la VM (même réponse en natif, dans la page web et dans les harnais).
 pub const RESOURCE: u64 = 90;
+/// Empreinte de la mémoire de cette VM (plan Croquet, étape 0 : deux répliques qui ont reçu les
+/// mêmes entrées doivent avoir la même) : `p1` = zones vivantes comme `VM_SPAWN`
+/// (`fin début-de-pile [début fin]…` : `[0, fin)` sans les zones sautées, puis la pile jusqu'à
+/// `8 sp`) → 62 bits (statut positif), `-EINVAL` si les zones sont fausses. Empreinte rapide, pas
+/// cryptographique ; travail facturé (64 octets pour une instruction). Traitée par la VM.
+pub const MEM_DIGEST: u64 = 91;
+/// Heure d'une entrée d'une réplique (plan Croquet, étape 2) : `p1` = µs en texte. Une VM en mode
+/// réplique (créée par `VM_SPAWN from=ID clock=T`) a pour heure (`Clock`) la dernière ainsi donnée,
+/// figée entre deux entrées, jamais en arrière (le comportement ne dépend pas de la vitesse du
+/// code) ; une échéance n'échoit qu'avec elle ; les messages du parent ne sont vus qu'à l'`Idle`,
+/// après les échéances, et `VM_RECV` ne rend un message qu'une fois vu ainsi. Hors de ce mode :
+/// `-EPERM` ; texte invalide : `-EINVAL`. Traitée par la VM.
+pub const REPLICA_CLOCK: u64 = 92;
+/// Instantané d'une réplique, pour un arrivant d'une session répliquée (plan Croquet, étape 4) :
+/// `p1` = `take ID` (enfant ID au repos : garé, tous ses messages lus, sinon `-EAGAIN` → taille ;
+/// compressé par `crate::lz`, gardé jusqu'à `drop ID`),
+/// `read ID DÉBUT N` (N ≤ 1 Mio → octets à lire par `FETCH`), `drop ID` ; `new` (→ n° K d'un
+/// instantané reçu), `append K` (`p2` = octets suivants → taille reçue ; `-EFBIG` au-delà de la
+/// mémoire plus 64 Mio, l'instantané est alors oublié), `forget K`. Un instantané reçu se reprend
+/// par `VM_SPAWN snap=K` (décompressé ; seulement celui d'une réplique : la VM reprise est
+/// toujours scellée et sans enfants ; flot invalide : `-EINVAL`). Traitée par la VM.
+pub const VM_SNAPSHOT: u64 = 93;
 /// Champs de `STAT_ALL` pour `path`, ajoutés à `out` ; statut négatif si `path` n'existe pas.
 fn stat_fields<F: Fs + ?Sized>(fs: &mut F, path: &str, out: &mut Vec<u8>) -> i64 {
     let p = path.as_bytes();
@@ -466,6 +492,7 @@ pub const EAGAIN: i64 = 11;
 pub const EPIPE: i64 = 32;
 pub const ENOSYS: i64 = 38;
 pub const ENOTEMPTY: i64 = 39;
+pub const EFBIG: i64 = 27;
 
 /// Système d'exploitation vu par la VM. Renvoie `(statut, données)` : pour les opérations qui produisent
 /// des octets, le statut est leur nombre.
@@ -530,6 +557,10 @@ impl Notifier {
     /// Même notificateur, ses événements marqués `tag` (0 : non marqués).
     pub fn tagged(&self, tag: u64) -> Notifier {
         Notifier { tag, ..self.clone() }
+    }
+    /// Tout a pu changer (`take_ready` rend `*`) : réplique qui voit un message à l'`Idle`.
+    pub(crate) fn mark_any(&self) {
+        self.mark(0);
     }
     fn mark(&self, tag: u64) {
         let mut r = self.ready.lock().unwrap_or_else(|e| e.into_inner());

@@ -9,7 +9,8 @@ Deux outils, selon l'endroit où les octets non fiables sont lus :
   verrait que les branches de l'interpréteur Rust, les mêmes pour tout le code Lisp.
 - **cargo-fuzz** (libFuzzer, nightly, crate `fuzz/` à part) pour les décodeurs écrits en Rust : les
   instructions, l'interpréteur, les métadonnées LDBG1, l'image STIMAGE2, les instantanés, les
-  fichiers de la page, le terminal et le compilateur Lisp.
+  fichiers de la page, le terminal, le compilateur Lisp et la compression des instantanés des
+  répliques (`lz`).
 
 L'historique (ce que chaque cible a trouvé, et les corrections) est dans
 [journal/fuzz.md](journal/fuzz.md).
@@ -24,7 +25,7 @@ cargo test --release --features fuzz --test fuzz      # courtes campagnes de tou
 FUZZ_TARGET=dbcodec FUZZ_REPLAY=06060705 cargo test --release --features fuzz --test fuzz campaign_from_env -- --nocapture
 ```
 
-Les cibles sont `wire`, `dbcodec`, `dblog`, `parser`, `compiler`, `outline`, `grammar`, `shell`, `font`. Détail : `grammar` (notation des grammaires : `MetaGrammar` et l'amorce `GrammarBootParser` lisent le même arbre, l'écriture canonique se relit en elle-même, la compilation ne lève que `GrammarDefinitionError`). et `shell` (ligne du shell `!…!` : réécriture qui ne lève que `ShellSyntaxError` et alors seulement sur une ligne incomplète, ligne sans commande inchangée, réécriture idempotente, positions repérées dans la ligne, mots d'une commande) et `font` (police forgée, TrueType ou CFF, à partir de petites polices de `FontBuilder` : lecture, contours, rastérisation et mesure ne lèvent que `FontError`). Une campagne affiche
+Les cibles sont `wire`, `dbcodec`, `dblog`, `parser`, `compiler`, `outline`, `grammar`, `shell`, `font`, `reflector`. Détail : `grammar` (notation des grammaires : `MetaGrammar` et l'amorce `GrammarBootParser` lisent le même arbre, l'écriture canonique se relit en elle-même, la compilation ne lève que `GrammarDefinitionError`). et `shell` (ligne du shell `!…!` : réécriture qui ne lève que `ShellSyntaxError` et alors seulement sur une ligne incomplète, ligne sans commande inchangée, réécriture idempotente, positions repérées dans la ligne, mots d'une commande) et `font` (police forgée, TrueType ou CFF, à partir de petites polices de `FontBuilder` : lecture, contours, rastérisation et mesure ne lèvent que `FontError`) et `reflector` (trames du réflecteur des VM répliquées : `ReflectorFrame decode:` ne lève que `ReflectorError`, un événement décodé se réécrit octet pour octet ; le réflecteur JavaScript a les mêmes refus, vérifiés par `wasm/reflector-test.mjs`). Une campagne affiche
 le nombre d'exécutions, de transitions vues, d'entrées gardées et de constats. Chaque constat est
 minimisé et écrit dans `target/tmp/fuzz/<cible>/constat-N.{bin,txt}`. `FUZZ_REPLAY` rejoue une
 entrée : des octets en hexadécimal, ou le chemin d'un `.bin`.
