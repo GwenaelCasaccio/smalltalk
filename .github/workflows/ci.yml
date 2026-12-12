@@ -103,6 +103,9 @@ jobs:
       # réseau de la page (étape 5) : par le relais, TLS épinglé vers un vrai serveur de discussion
       - name: réseau de la page (relais, serveur de discussion natif)
         run: cargo build --release --bin st && node wasm/net-smoke.mjs web/www/vm_web.wasm web/www/st.img target/release/st
+      # réflecteur des VM répliquées (plan Croquet, étape 3) : protocole, fuzz, clients natifs
+      - name: réflecteur JavaScript (protocole, fuzz, clients natifs)
+        run: node wasm/reflector-test.mjs target/release/st
       # nœuds (plan des nœuds, étape 8) : deux pages se rejoignent par le rendez-vous du relais
       - name: deux pages, deux nœuds (rendez-vous du relais)
         run: node wasm/node-smoke.mjs web/www/vm_web.wasm web/www/st.img

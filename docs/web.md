@@ -117,6 +117,12 @@ première attend, la deuxième la rejoint, puis les octets de l'une vont à l'au
 qu'une page devient un nœud (`Node>>rendezvous:`, voir `docs/distribution.md`). Rien ne part vers
 le réseau, mais le relais voit les octets et une salle se devine : poser un secret aux deux nœuds.
 
+**Réflecteur** (VM répliquées, plan Croquet) : `to=reflector:` relie la page au réflecteur du relais
+(`wasm/reflector.mjs`, même protocole que `Reflector` du noyau) : `ReflectorClient connect:
+'reflector:' room: 'salle'`. Pour chaque salle, il numérote et date les entrées de ses participants
+et les renvoie à tous dans le même ordre ; un top (`--tick-ms`, 50 par défaut) fait avancer l'heure
+quand rien ne se passe. Le relais voit les entrées en clair.
+
 ## Écran natif (IHM native)
 
 Le bureau natif (thème Monolithe, `docs/bureau.md`) tourne aussi dans la page : `?gui=native` dans

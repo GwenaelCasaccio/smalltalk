@@ -197,6 +197,10 @@ Object subclass: RpcMemoryTransport [
 Object subclass: RpcStreamTransport [
   | stream |
   RpcStreamTransport class >> on: aByteStream [ ^self basicNew setStream: aByteStream ]
+  "connexion à une adresse (Socket connectAddress:options:), attendue au plus ms ; NetError sinon"
+  RpcStreamTransport class >> connectAddress: anAddress options: opts timeoutMs: ms [
+    ^self on: ((Socket connectAddress: anAddress options: opts) waitConnectedMs: ms)
+  ]
   setStream: aByteStream [ stream := aByteStream ]
   stream [ ^stream ]
   send: aString [ Framing send: aString on: stream ]
@@ -256,4 +260,4 @@ Object subclass: RpcVmTransport [
 ]
 
 "unité du noyau : noms libres déclarés (82-units.st, vérifié par tests/sunit/kernelunits.st)"
-"requires: Array Dictionary Error Framing Job Object Semaphore SharedQueue VmChannel Wire WireError"
+"requires: Array Dictionary Error Framing Job Object Semaphore SharedQueue Socket VmChannel Wire WireError"
