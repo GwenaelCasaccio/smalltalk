@@ -125,6 +125,9 @@ quand rien ne se passe. Le relais voit les entrées en clair. `ReplicatedSession
 'reflector:'` en fait une session répliquée : la première page crée la réplique, une page qui arrive
 plus tard reçoit l'instantané de la réplique d'un présent (≈ 26 Mo, quelques secondes), puis toutes
 appliquent le même flot (`submit:`, `load:`, `model:`, `eval:`, `outputs`).
+Écran partagé : `SharedApplication join: 'salle' at: 'reflector:' app: #TextEditor in: Desktop
+current` fait tourner l'application dans la réplique ; chaque page en voit la fenêtre, et ce qui y
+est tapé arrive chez toutes.
 
 ## Écran natif (IHM native)
 

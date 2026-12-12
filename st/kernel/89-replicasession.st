@@ -80,7 +80,14 @@ Object subclass: ReplicatedSession [
   eval: aString [ self submit: {#eval. aString} ]
   "--- sorties de la réplique"
   outputs [ ^replica isNil ifTrue: [#()] ifFalse: [replica outputs] ]
-  nextOutputTimeoutMs: ms [ ^replica isNil ifTrue: [nil] ifFalse: [replica nextOutputTimeoutMs: ms] ]
+  "la prochaine publication (au plus ms), nil sinon ; sans réplique (en attente de l'instantané),
+   attend ms quand même : un lecteur en boucle ne tourne pas à vide"
+  nextOutputTimeoutMs: ms [
+    | r |
+    r := replica.
+    r isNil ifTrue: [(Delay forMilliseconds: ms) wait. ^nil].
+    ^r nextOutputTimeoutMs: ms
+  ]
   "attend d'avoir la réplique (au plus ms) ; vrai si elle est là"
   waitReadyMs: ms [
     | k |
