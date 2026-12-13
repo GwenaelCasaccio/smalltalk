@@ -80,6 +80,11 @@
     (ctx-at-put! e 0 m)
     (ctx-at-put! e 1 opt)
     (ctx-at-put! e 2 deps)
+    ; la version est traduite par le JIT des méthodes dès sa première entrée : l'originale est chaude
+    ; (déjà traduite) ; une méthode neuve attendrait le seuil du JIT, interprétée, et la version
+    ; coûtait alors plus qu'elle ne rapportait (ocollection : +3,8 % au lieu d'un gain)
+    (let ((j (oop-at opt m-jit)))
+      (if (or (ptr? j) (and (int? j) (> (int-val j) 1))) (ctx-at-put! opt m-jit (st-int 1))))
     (oop-at-put! opt-entries i e)
     (if (>= i opt-nentries) (set! opt-nentries (+ i 1)))
     (hash-put! opt-index (oop-oid m) (+ i 1))

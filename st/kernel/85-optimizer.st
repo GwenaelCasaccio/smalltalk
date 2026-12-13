@@ -15,7 +15,7 @@
  contexte optimisé lui-même (les closures déjà créées le gardent pour contexte englobant)."
 
 StBytecodes subclass: StBytecodeReader [
-  | method code instructions depths byPc |
+  | method code instructions depths byPc indexes targets |
   StBytecodeReader class >> on: aMethod [ ^self new setMethod: aMethod ]
   setMethod: aMethod [
     method := aMethod.
@@ -24,7 +24,8 @@ StBytecodes subclass: StBytecodeReader [
     self computeDepths
   ]
   method [ ^method ]
-  "instructions dans l'ordre : Array de #(pc op x y)"
+  "instructions dans l'ordre : Array de #(pc op x y delta lues) (delta : effet sur la profondeur de pile,
+   lues : valeurs du sommet que l'instruction lit ; calculés une fois)"
   instructions [ ^instructions ]
   lengthOf: op [ | k | k := Kinds at: op + 1. ^k = 0 ifTrue: [1] ifFalse: [k = 1 ifTrue: [2] ifFalse: [3]] ]
   decode [
@@ -37,7 +38,7 @@ StBytecodes subclass: StBytecodeReader [
       x := k >= 1 ifTrue: [code at: pc + 2] ifFalse: [0].
       y := k >= 2 ifTrue: [code at: pc + 3] ifFalse: [0].
       k = 3 ifTrue: [x := x + (y bitShift: 8). y := 0].
-      r add: (Array with: pc with: op with: x with: y).
+      r add: {pc. op. x. y. self delta: op y: y. self consumes: op y: y}.
       pc := pc + (self lengthOf: op)].
     instructions := r asArray
   ]
@@ -51,13 +52,22 @@ StBytecodes subclass: StBytecodeReader [
     instructions do: [:i | (self isJump: (i at: 2)) ifTrue: [r add: (i at: 3)]].
     ^r
   ]
+  "pc est-il la cible d'un saut (d'une instruction atteinte ou non) ?"
+  isTarget: pc [ ^(pc >= 0 and: [pc < code size]) and: [(targets at: pc + 1) == true] ]
+  "rang (1…) dans instructions de l'instruction qui commence à pc, ou 0"
+  indexAt: pc [ ^(pc >= 0 and: [pc < code size]) ifTrue: [(indexes at: pc + 1) ifNil: [0]] ifFalse: [0] ]
   "profondeur de pile avant chaque instruction atteinte (comme vf-depth-ok? ; nil : jamais atteinte) ;
    tableaux indexés par pc + 1 (l'optimiseur lit beaucoup de méthodes : pas de Dictionary)"
   computeDepths [
     | work |
     depths := Array new: code size.
     byPc := Array new: code size.
-    instructions do: [:i | byPc at: (i at: 1) + 1 put: i].
+    indexes := Array new: code size.
+    targets := Array new: code size.
+    instructions doWithIndex: [:i :k | | t |
+      byPc at: (i at: 1) + 1 put: i.
+      indexes at: (i at: 1) + 1 put: k.
+      ((self isJump: (i at: 2)) and: [(t := i at: 3) < code size]) ifTrue: [targets at: t + 1 put: true]].
     work := OrderedCollection new.
     work addLast: 0; addLast: 0.
     [work isEmpty] whileFalse: [ | pc d |
@@ -67,7 +77,7 @@ StBytecodes subclass: StBytecodeReader [
         depths at: pc + 1 put: d.
         i := byPc at: pc + 1.
         op := i at: 2.
-        d := d + (self delta: op y: (i at: 4)).
+        d := d + (i at: 5).
         n := pc + (self lengthOf: op).
         (self isJump: op) ifTrue: [work addLast: (i at: 3); addLast: d].
         pc := ((self isReturn: op) or: [op = Jump or: [n >= code size]]) ifTrue: [nil] ifFalse: [n]]]
@@ -77,6 +87,19 @@ StBytecodes subclass: StBytecodeReader [
   instructionAt: pc [ ^(pc >= 0 and: [pc < code size]) ifTrue: [byPc at: pc + 1] ifFalse: [nil] ]
   "pc des instructions atteintes, dans l'ordre"
   reachablePcs [ ^(instructions collect: [:i | i at: 1]) select: [:pc | (depths at: pc + 1) notNil] ]
+]
+
+"commun au lecteur et à l'optimiseur"
+StBytecodes extend [
+  "valeurs du sommet que l'instruction lit"
+  consumes: op y: y [
+    (op = Send or: [op = SuperSend or: [op = SendSpecial]]) ifTrue: [^y + 1].
+    (op = SendArith or: [op = IntArith]) ifTrue: [^2].
+    (op = Pop or: [op = Dup or: [op = ReturnTop or: [op = BlockReturn or: [op = ReturnHome
+      or: [op = JumpFalse or: [op = JumpTrue or: [op = StoreTemp or: [op = StoreIvar or: [op = StoreGlobal
+      or: [op = StoreOuter]]]]]]]]]]) ifTrue: [^1].
+    ^0
+  ]
 ]
 
 "une valeur d'un cadre d'origine, lue dans l'activation optimisée : #self, #(#slot k) (case k depuis
@@ -268,7 +291,7 @@ Object subclass: OptimizerState [
 
 StBytecodes subclass: Optimizer [
   | method reader code n lits fixups map validity nextSlot deps inlined profileSites maxDepth marks placeholders
-    scratch root currentSite origins scopes |
+    scratch root currentSite origins nOrigins scopes readerCache intCache siteFlags |
   MaxMethodBytes := 600.
   MaxCalleeBytes := 40.
   "itérateur qui reçoit des blocs inlinés, bloc inliné ; portées imbriquées au plus (racine comprise)"
@@ -357,6 +380,17 @@ StBytecodes subclass: Optimizer [
   Optimizer class >> ownClasses [ ^{Optimizer. Optimizer class. OptimizerState. StBytecodeReader. Deoptimizer. Deoptimizer class. DeoptFrame. DeoptPoint. DeoptMap. DeoptClosure. OptScope. OptClosure. OptimizerBail. OptimizerReport} ]
 
   dependencies [ ^deps asArray ]
+  "lecteur de m, fait une fois par optimisation (choix des sites, essais repris après un abandon,
+   analyses, portées) : un lecteur ne change plus après sa construction, une méthode non plus"
+  readerFor: m [
+    readerCache isNil ifTrue: [readerCache := IdentityDictionary new].
+    ^readerCache at: m ifAbsent: [readerCache at: m put: (StBytecodeReader on: m)]
+  ]
+  "cases entières de m (intSlotsOf:reader:), calculées une fois par optimisation"
+  intSlotsFor: m [
+    intCache isNil ifTrue: [intCache := IdentityDictionary new].
+    ^intCache at: m ifAbsent: [intCache at: m put: (self intSlotsOf: m reader: (self readerFor: m))]
+  ]
   "aMethod peut-elle être optimisée ?"
   acceptsMethod: m [
     m primitive = 0 ifFalse: [^false].
@@ -390,7 +424,10 @@ StBytecodes subclass: Optimizer [
     r := Dictionary new.
     profile := method sendProfile.
     profile isNil ifTrue: [^r].
-    reader := StBytecodeReader on: method.
+    "refus pour pas cher : aucun site vers une ou deux classes, rien à inliner (le cas de la plupart
+     des méthodes de la file)"
+    (profile anySatisfy: [:site | (site at: 3) not and: [(site at: 2) size between: 1 and: 2]]) ifFalse: [^r].
+    reader := self readerFor: method.
     profile do: [:site | | pc classes i |
       pc := (site at: 1) - 3.
       classes := site at: 2.
@@ -412,8 +449,7 @@ StBytecodes subclass: Optimizer [
   blockArgumentsAt: pc count: nargs [
     | r k at |
     r := OrderedCollection new.
-    k := 0.
-    1 to: reader instructions size do: [:j | ((reader instructions at: j) at: 1) = pc ifTrue: [k := j - 1]].
+    k := (reader indexAt: pc) - 1.
     [k >= 1 and: [r size < nargs and: [((reader instructions at: k) at: 2) = PushBlock]]] whileTrue: [
       r addFirst: ((reader instructions at: k) at: 1).
       k := k - 1].
@@ -422,8 +458,7 @@ StBytecodes subclass: Optimizer [
       (b bytecodes size <= MaxBlockBytes and: [self acceptsCode: b blocks: true]) ifFalse: [^#()]].
     "aucun saut ne doit arriver entre les blocs et l'envoi"
     at := r isEmpty ifTrue: [#()] ifFalse: [(r asArray copyFrom: 2 to: r size) , (Array with: pc)].
-    reader instructions do: [:i |
-      ((self isJump: (i at: 2)) and: [at includes: (i at: 3)]) ifTrue: [^#()]].
+    (at anySatisfy: [:p | reader isTarget: p]) ifTrue: [^#()].
     ^r asArray
   ]
   calleeFor: aClass selector: sel [
@@ -448,7 +483,7 @@ StBytecodes subclass: Optimizer [
   acceptsCode: m blocks: withBlocks [
     | r |
     (m sendsSelector: #primContext) ifTrue: [^false].
-    r := StBytecodeReader on: m.
+    r := self readerFor: m.
     r instructions do: [:i | | op |
       op := i at: 2.
       (r depthAt: (i at: 1)) isNil ifFalse: [
@@ -491,15 +526,6 @@ StBytecodes subclass: Optimizer [
   isSend: op [ ^op = Send or: [op = SuperSend or: [op = SendArith or: [op = SendSpecial or: [op = IntArith]]]] ]
   endsFlow: op [ ^op = Jump or: [op = ReturnTop or: [op = ReturnSelf or: [op = BlockReturn or: [op = ReturnHome]]]] ]
   isClosure: aMark [ ^aMark class == OptClosure ]
-  "valeurs du sommet que l'instruction lit"
-  consumes: op y: y [
-    (op = Send or: [op = SuperSend or: [op = SendSpecial]]) ifTrue: [^y + 1].
-    (op = SendArith or: [op = IntArith]) ifTrue: [^2].
-    (op = Pop or: [op = Dup or: [op = ReturnTop or: [op = BlockReturn or: [op = ReturnHome
-      or: [op = JumpFalse or: [op = JumpTrue or: [op = StoreTemp or: [op = StoreIvar or: [op = StoreGlobal
-      or: [op = StoreOuter]]]]]]]]]]) ifTrue: [^1].
-    ^0
-  ]
 
   emit [
     | cm |
@@ -516,17 +542,20 @@ StBytecodes subclass: Optimizer [
     currentSite := nil.
     maxDepth := method stackSize + 1.
     marks := Array new: 1100.
-    placeholders := Dictionary new.
-    profileSites do: [:info | (info at: 2) do: [:p | placeholders at: p put: true]].
-    origins := OrderedCollection new.
+    "tableaux indexés par pc + 1 : sites retenus, blocs littéraux passés à un site"
+    placeholders := Array new: method bytecodes size.
+    siteFlags := Array new: method bytecodes size.
+    profileSites keysAndValuesDo: [:pc :info | siteFlags at: pc + 1 put: true. (info at: 2) do: [:p | placeholders at: p + 1 put: true]].
+    origins := Array new: 384.
+    nOrigins := 0.
     scopes := OrderedCollection new.
     root := OptScope root: method reader: reader.
     self noteScope: root.
-    root ints: (self intSlotsOf: method reader: reader).
+    root ints: (self intSlotsFor: method).
     self emitScope: root.
     inlined = 0 ifTrue: [^nil].
     "la carte en dernier littéral (lue par le runtime)"
-    map setOrigins: origins asArray scopes: scopes asArray.
+    map setOrigins: (origins copyFrom: 1 to: nOrigins) scopes: scopes asArray.
     self literal: validity.
     lits add: map.
     (n > MaxCodeBytes or: [lits size > 255 or: [nextSlot > 255 or: [maxDepth > 900]]]) ifTrue: [^nil].
@@ -554,19 +583,26 @@ StBytecodes subclass: Optimizer [
       d := s reader depthAt: pc.
       d isNil ifFalse: [
         s labelAt: pc put: n.
-        origins add: n; add: s id; add: pc.
+        self noteOrigin: s pc: pc.
         d := s stackBase + d.
         self mergeAt: pc in: s depth: d falls: falls.
         maxDepth := maxDepth max: d + 3.
         self emit: i in: s depth: d.
         falls := (self endsFlow: (i at: 2)) not]]
   ]
+  "triplet (pc optimisé, portée, pc d'origine) de la table du profileur ; un tableau qui double au
+   besoin plutôt que trois add: par instruction"
+  noteOrigin: s pc: pc [
+    nOrigins + 3 > origins size ifTrue: [origins := (Array new: origins size * 2) primReplaceFrom: 1 to: nOrigins with: origins startingAt: 1; yourself].
+    origins at: nOrigins + 1 put: n; at: nOrigins + 2 put: s id; at: nOrigins + 3 put: pc.
+    nOrigins := nOrigins + 3
+  ]
   "marques de la pile (marks, par position + 1) : nil, une OptClosure (bloc inliné, case à nil) ou
    classe -> case (self d'une appelée, de classe exacte). À un point de jonction, la marque du sommet
    doit être la même par tous les chemins ; un bloc qui n'y est pas partout s'échappe"
   mergeAt: pc in: s depth: d falls: falls [
     | ins m |
-    ins := s merges at: pc ifAbsent: [^self].
+    ins := (s merges at: pc + 1) ifNil: [^self].
     d <= s stackBase ifTrue: [^self].
     falls ifTrue: [ins add: (marks at: d)].
     m := ins first.
@@ -576,12 +612,21 @@ StBytecodes subclass: Optimizer [
     marks at: d put: m
   ]
   recordJumpIn: s target: t depth: d [
-    d > s stackBase ifTrue: [(s merges at: t ifAbsentPut: [OrderedCollection new]) add: (marks at: d)]
+    d > s stackBase ifTrue: [ | ins |
+      ins := s merges at: t + 1.
+      ins isNil ifTrue: [s merges at: t + 1 put: (ins := OrderedCollection new)].
+      ins add: (marks at: d)]
   ]
   checkEscape: op y: y depth: d [
     op = Pop ifTrue: [^self].
     d - (self consumes: op y: y) + 1 to: d do: [:k | (self isClosure: (marks at: k)) ifTrue: [self bail]]
   ]
+  "les mêmes, d'après une instruction du lecteur (lues et delta déjà calculés)"
+  checkEscapeOf: i depth: d [
+    (i at: 2) = Pop ifTrue: [^self].
+    d - (i at: 6) + 1 to: d do: [:k | (self isClosure: (marks at: k)) ifTrue: [self bail]]
+  ]
+  updateMarksOf: i depth: d [ d - (i at: 6) + 1 to: d + (i at: 5) do: [:k | marks at: k put: nil] ]
   updateMarks: op y: y depth: d [
     d - (self consumes: op y: y) + 1 to: d + (self delta: op y: y) do: [:k | marks at: k put: nil]
   ]
@@ -589,11 +634,11 @@ StBytecodes subclass: Optimizer [
     | pc op x y |
     pc := i at: 1. op := i at: 2. x := i at: 3. y := i at: 4.
     s isRoot ifTrue: [
-      (profileSites includesKey: pc) ifTrue: [^self emitSite: i depth: d].
-      (op = PushBlock and: [placeholders includesKey: pc]) ifTrue: [
+      (siteFlags at: pc + 1) == true ifTrue: [^self emitSite: i depth: d].
+      (op = PushBlock and: [(placeholders at: pc + 1) == true]) ifTrue: [
         ^self pushMark: (OptClosure method: (method literals at: x + 1) scope: s) depth: d]].
     ((op = Send or: [op = SendSpecial]) and: [self emitStatic: i in: s depth: d]) ifTrue: [^self].
-    self checkEscape: op y: y depth: d.
+    self checkEscapeOf: i depth: d.
     (self isJump: op) ifTrue: [^self emitJumpInstruction: i in: s depth: d].
     (op = SendArith and: [y <= 7 and: [(marks at: d - 1) == #int and: [(marks at: d) == #int]]]) ifTrue: [
       ^self emitIntArith: i in: s depth: d].
@@ -603,9 +648,9 @@ StBytecodes subclass: Optimizer [
         ((Kinds at: op + 1) between: 1 and: 2) ifTrue: [self byte: x].
         (Kinds at: op + 1) = 2 ifTrue: [self byte: y]]
       ifFalse: [(self emitTranslated: i in: s depth: d) ifTrue: [^self]].
-    self updateMarks: op y: y depth: d.
+    self updateMarksOf: i depth: d.
     self noteInt: i in: s depth: d.
-    (self isSend: op) ifTrue: [self notePointIn: s pc: pc + 3 depth: d + (self delta: op y: y)]
+    (self isSend: op) ifTrue: [self notePointIn: s pc: pc + 3 depth: d + (i at: 5)]
   ]
   "SEND_ARITH sur deux entiers attendus (étape 7) : INT_ARITH, même effet, sans point de reprise dans la
    traduction ; + et - d'entiers restent des entiers attendus (un débordement passe par le repli)"
@@ -631,12 +676,11 @@ StBytecodes subclass: Optimizer [
    par un bloc. Point fixe, insensible au flot (à une cible de saut, la pile est inconnue). Une
    erreur ne coûte que le repli d'INT_ARITH"
   intSlotsOf: m reader: r [
-    | cands changed targets st |
+    | cands changed st |
     cands := Set new.
     m numArgs to: m numArgs + m numTemps - 1 do: [:k | cands add: k].
     cands isEmpty ifTrue: [^cands].
     self removeOuterStoresOf: m level: 1 from: cands.
-    targets := r jumpTargets.
     st := Array new: m stackSize + 4.
     changed := true.
     [changed and: [cands notEmpty]] whileTrue: [
@@ -645,11 +689,11 @@ StBytecodes subclass: Optimizer [
         pc := i at: 1. op := i at: 2. x := i at: 3. y := i at: 4.
         d := r depthAt: pc.
         d isNil ifFalse: [ | a b |
-          (targets includes: pc) ifTrue: [1 to: d do: [:k | st at: k put: false]].
+          (r isTarget: pc) ifTrue: [1 to: d do: [:k | st at: k put: false]].
           a := d >= 2 and: [(st at: d - 1) == true].
           b := d >= 1 and: [(st at: d) == true].
           (op = StoreTemp and: [b not and: [cands includes: x]]) ifTrue: [cands remove: x. changed := true].
-          d - (self consumes: op y: y) + 1 to: d + (self delta: op y: y) do: [:k | st at: k put: false].
+          d - (i at: 6) + 1 to: d + (i at: 5) do: [:k | st at: k put: false].
           (op = PushLit and: [(m literals at: x + 1) class == SmallInteger]) ifTrue: [st at: d + 1 put: true].
           (op = PushTemp and: [cands includes: x]) ifTrue: [st at: d + 1 put: true].
           ((op = SendArith or: [op = IntArith]) and: [y <= 1 and: [a and: [b]]]) ifTrue: [st at: d - 1 put: true].
@@ -657,7 +701,7 @@ StBytecodes subclass: Optimizer [
     ^cands
   ]
   removeOuterStoresOf: m level: n from: cands [
-    (StBytecodeReader on: m) instructions do: [:i |
+    (self readerFor: m) instructions do: [:i |
       ((i at: 2) = StoreOuter and: [(i at: 3) = n]) ifTrue: [cands remove: (i at: 4) ifAbsent: [nil]].
       (i at: 2) = PushBlock ifTrue: [self removeOuterStoresOf: (m literals at: (i at: 3) + 1) level: n + 1 from: cands]]
   ]
@@ -852,11 +896,11 @@ StBytecodes subclass: Optimizer [
   emitCallee: m class: aClass selfTemp: t args: argSlots parent: p site: pc base: d0 [
     | s temps |
     s := OptScope new.
-    s method: m reader: (StBytecodeReader on: m) kind: #callee parent: p site: pc base: d0 outer: nil
+    s method: m reader: (self readerFor: m) kind: #callee parent: p site: pc base: d0 outer: nil
       selfTemp: t selfClass: aClass.
     s chain size > MaxScopeDepth ifTrue: [self bail].
     self noteScope: s.
-    s ints: (self intSlotsOf: m reader: s reader).
+    s ints: (self intSlotsFor: m).
     temps := self newTemps: m numTemps.
     s slots: argSlots , ((0 to: m numTemps - 1) collect: [:k | temps + k]).
     self resetTemps: temps count: m numTemps.
@@ -915,11 +959,11 @@ StBytecodes subclass: Optimizer [
     rpos := d - y - 1.
     cs := aClosure scope.
     b := OptScope new.
-    b method: bm reader: (StBytecodeReader on: bm) kind: #block parent: s site: pc base: rpos outer: cs
+    b method: bm reader: (self readerFor: bm) kind: #block parent: s site: pc base: rpos outer: cs
       selfTemp: cs selfTemp selfClass: cs selfClass.
     (b chain size > MaxScopeDepth or: [(b chain includes: cs) not]) ifTrue: [self bail].
     self noteScope: b.
-    b ints: (self intSlotsOf: bm reader: b reader).
+    b ints: (self intSlotsFor: bm).
     b slots: (self popArgs: y base: rpos then: Pop).
     temps := self newTemps: bm numTemps.
     b slots: b slots , ((0 to: bm numTemps - 1) collect: [:k | temps + k]).
@@ -963,7 +1007,7 @@ Object subclass: OptScope [
     method := m. reader := r. kind := k. parent := p. sitePc := pc. stackBase := b. outer := o.
     selfTemp := t. selfClass := c.
     labels := Array new: m bytecodes size.
-    merges := Dictionary new.
+    merges := Array new: m bytecodes size.
     endLabel := Array with: nil
   ]
   method [ ^method ] reader [ ^reader ] kind [ ^kind ] parent [ ^parent ] sitePc [ ^sitePc ]
@@ -1044,5 +1088,5 @@ CompiledMethod extend [
 ]
 
 "unité du noyau : noms libres déclarés (82-units.st, vérifié par tests/sunit/kernelunits.st)"
-"requires: Array Association ByteArray CompiledMethod Context Dictionary Error Object OrderedCollection Semaphore Set
+"requires: Array Association ByteArray CompiledMethod Context Dictionary Error IdentityDictionary Object OrderedCollection Semaphore Set
   SmallInteger StBytecodes StructureMirror SystemDictionary"

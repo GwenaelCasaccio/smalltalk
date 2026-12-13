@@ -412,3 +412,39 @@ Suite de l'épique #60. Étapes : issues #62 à #68.
      d'activation des méthodes traduites.
   3. Étape 5 (#67, inlining plus large) avant l'étape 4 (#66) : les envois restants dominent.
   4. Étape 3 (#65) pour les primitives, inchangée.
+
+- Étape 1 (#63), **coût de l'optimiseur, actif par défaut** (2026-12-13).
+  *Coût* (banc de mise au point : les 35 méthodes d'une file de windowmove, versions construites sans
+  lien au JIT des méthodes de seuil 1, sorties comparées par empreinte : identiques à chaque étape) :
+  120 → 80 millions d'instructions (−33 %) : un lecteur de bytecodes par méthode et par optimisation
+  (`readerFor:`, gardé pour les essais repris après `OptimizerBail`, les appelées, les blocs et les
+  analyses), cases entières mémorisées par méthode (`intSlotsFor:`), cibles de sauts et rang par pc
+  dans le lecteur (`isTarget:`, `indexAt:` : `blockArgumentsAt:count:` devient linéaire), effet sur la
+  pile et valeurs lues calculés une fois par instruction (cases 5 et 6 des instructions du lecteur ;
+  `consumes:y:` passe à `StBytecodes`), sites et blocs passés en tableaux indexés par pc, jonctions
+  d'une portée en tableau, table des origines du profileur sans trois `add:` par instruction. **Refus
+  pour pas cher** : sans site à une ou deux classes dans le profil, refus avant tout lecteur (0,7 →
+  0,2 million d'instructions au seuil par défaut du JIT, 0,01 au seuil 1) ; c'est le cas de la plupart
+  des méthodes de la file.
+  *Version traduite tout de suite* : une version liée était une méthode neuve, interprétée jusqu'au
+  seuil du JIT (10 000 entrées) alors que l'originale, chaude, était traduite : ocollection perdait
+  3,8 % au lien (`OrderedCollection>>removeFirst` optimisée : 2 678 instructions par appel contre 3 276,
+  mais interprétée). `opt-link!` met le compte du JIT de la version à 1 : traduite à sa première
+  entrée. ocollection : +4,7 % → +1,4 % au seuil 10000, +1,2 % → −1,3 % au seuil 1000.
+  *Essai non gardé* : traduire d'avance le code de l'optimiseur (compte du JIT à 1 pour ses méthodes,
+  par la primitive de contrôle) : ocollection −1,4 point mais dbtree +4 et compile +1, les traductions
+  coûtent plus que quelques passages interprétés sur des bancs courts.
+  *Seuil par défaut* : 10000 (bancs sauf gc et gcpause, écart par unité à l'optimiseur coupé) : tous
+  sous +1,4 % (ocollection), composite −9,2 %, edge −2,3 % ; au seuil 1000, compile +5,2 % (+16 %
+  avant l'étape) et windowmove +3,5 %. **Actif par défaut dans le binaire `st`** (`--st-opt 10000`) ;
+  coupé dans les harnais (rythme des tests inchangé ; la variante de la CI reste au seuil 1) et dans la
+  page (pas de JIT des méthodes) ; référence des bancs refaite avec l'optimiseur (`BENCH_ST_OPT=0` le
+  coupe). Ce qui reste cher : une optimisation coûte encore ≈ 130 000 instructions par octet de bytecode
+  au seuil par défaut du JIT (`removeFirst`, 77 octets : 8,5 M ; lecture des bytecodes ≈ 25 %, émission
+  ≈ 50 %) : le coût par opération du Smalltalk, plus des pertes algorithmiques. Le choix par gain estimé
+  n'a pas été fait : le seuil suffit sur les bancs, à revoir avec l'inlining plus large (étape 5).
+  Tests : `optimizer.st`, cliquets `testOptimizationCostRatchet` (version de `loop:n:` ≤ 15 M ; 11,2 M
+  mesurés, 17 avant) et `testRefusalWithoutSiteIsCheap` (≤ 0,4 M) ; suites de l'optimiseur, de la
+  désoptimisation et `lispmemory.st` sous `ST_JIT_THRESHOLD=1 ST_OPT_THRESHOLD=1` et `ST_GC_STEP` ;
+  tests qui lancent le binaire (`bootstrap`, `chat`, `extensions`, `image`, `lispdebug`, `odb`,
+  `profiler`).

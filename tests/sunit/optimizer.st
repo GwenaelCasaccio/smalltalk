@@ -44,6 +44,8 @@ Object subclass: OptzBench [
   body: p n: n [ | s | s := 0. 1 to: n do: [:i | s := s + (p poke: hook with: i) + p x]. ^s ]
   walked: p [ | r | r := p x. r := r + self probe. ^r + p x ]
   doubling: p n: n [ | i | i := 1. 1 to: n do: [:k | i := i + i. p x]. ^i ]
+  "seul site du profil : printString, mégamorphe (size et at: passent par leur chemin rapide)"
+  mega: c [ | s | 1 to: c size do: [:i | s := (c at: i) printString]. ^s ]
 ]
 
 TestCase subclass: OptimizerTest [
@@ -71,6 +73,43 @@ TestCase subclass: OptimizerTest [
     5 timesRepeat: aBlock.
     Optimizer forget: m.
     ^Optimizer optimize: m
+  ]
+  "instructions de la VM d'un bloc (le compteur lui-même déduit)"
+  instructionsOf: aBlock [
+    | e c0 c1 |
+    e := Lisp evaluate: '(instr-count)'. e := (Lisp evaluate: '(instr-count)') - e.
+    c0 := Lisp evaluate: '(instr-count)'. aBlock value. c1 := Lisp evaluate: '(instr-count)'.
+    ^c1 - c0 - e
+  ]
+  warm: sel with: aBlock [
+    | m n |
+    m := OptzBench >> sel.
+    n := 0.
+    [m sendProfile isNil and: [n < 30000]] whileTrue: [aBlock value. n := n + 1].
+    m sendProfile isNil ifTrue: [^self skip: 'JIT des méthodes coupé'].
+    5 timesRepeat: aBlock.
+    ^m
+  ]
+  "cliquets du coût de l'optimiseur (épique #69, étape 1) : une version de loop:n: (dot: et x inlinés)
+   coûtait 11,2 millions d'instructions au seuil par défaut du JIT (7 au seuil 1), 17 avant l'étape ;
+   un refus sans site à une ou deux classes, 0,2 million (0,7 avant : lecteur de bytecodes et analyse
+   des sites). Marges pour les variantes du GC (son travail est compté)"
+  testOptimizationCostRatchet [
+    | b p m v |
+    b := OptzBench new. p := self pt: 3 y: 4.
+    m := self warm: #loop:n: with: [b loop: p n: 5].
+    Optimizer versionOf: m.
+    (self expect: (self instructionsOf: [v := Optimizer versionOf: m])) to beAtMost: 15000000.
+    (self expect: v notNil) to beTrue
+  ]
+  testRefusalWithoutSiteIsCheap [
+    | b c m v |
+    b := OptzBench new. c := {1. 'a'. #b. 2.5. nil. true. $c. 3 / 4}.
+    m := self warm: #mega: with: [b mega: c].
+    ((m sendProfile collect: [:s | s at: 3]) includes: true) ifFalse: [^self skip: 'profil sans site mégamorphe'].
+    Optimizer versionOf: m.
+    (self expect: (self instructionsOf: [v := Optimizer versionOf: m])) to beAtMost: 400000.
+    (self expect: v) to beNil
   ]
   testMonomorphicSitesAreInlined [
     | b p expected opt |

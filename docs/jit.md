@@ -25,7 +25,7 @@ l'horloge virtuelle des tests et la livraison des interruptions ne dépendent pa
 | `VM_JIT_SYNC=1` | compilation dans le fil de la VM (sinon un fil à part ; tests déterministes) |
 | `VM_JIT_STATS=1` | statistiques sur stderr à la fin (régions, échecs, appels natifs, temps de compilation…) |
 | `st --st-jit n`, `ST_JIT_THRESHOLD` (tests) | seuil du JIT des méthodes Smalltalk (10 000 ; 0 = coupé) |
-| `st --st-opt n`, `ST_OPT_THRESHOLD` (tests) | optimiseur adaptatif : une activation de méthode traduite échantillonnée sur n (0 = coupé, le défaut ; 1 = tout de suite) |
+| `st --st-opt n`, `ST_OPT_THRESHOLD` (tests) | optimiseur adaptatif : une activation de méthode traduite échantillonnée sur n (binaire `st` : 10000 par défaut ; harnais et page : 0 = coupé ; 1 = tout de suite) |
 
 Mise au point : `VM_JIT_DUMP=1` (IR Cranelift de chaque région), `VM_JIT_VERIFY=1` (vérificateur
 de Cranelift), `VM_JIT_REGION=n` (taille des régions), `VM_JIT_ROOTS=lo-hi` (seules ces racines),
@@ -67,7 +67,7 @@ reviennent au début (fenêtre d'interruption).
 
 ## Étage 3 : optimiseur adaptatif (épique du JIT adaptatif)
 
-Coupé par défaut (`--st-opt n`). Le runtime échantillonne les activations des méthodes traduites ; une
+Actif par défaut dans le binaire `st` (`--st-opt 10000` ; aucun banc ne ralentit de plus de 1,4 %), coupé dans les harnais (rythme des tests inchangé ; variante de la CI au seuil 1) et dans la page (sans JIT des méthodes). Le runtime échantillonne les activations des méthodes traduites ; une
 méthode chaude entre dans une file que lit un processus Smalltalk (`Optimizer`,
 `st/kernel/85-optimizer.st`, priorité 7). Il lit le **profil des envois** de la traduction
 (`CompiledMethod>>sendProfile` : classes vues par chaque site) et produit une **version optimisée**,
@@ -107,7 +107,7 @@ optimisée aux méthodes d'origine, inlinées comprises (table de la carte : pc 
 d'origine, chaîne des portées). **Mémoire du code** : les traductions ne sont jamais rendues, donc une
 méthode (classe et sélecteur, redéfinitions comprises) n'est optimisée que 4 fois
 (`Optimizer maxOptimizations`) ; ensuite `Optimizer isExhausted:` répond vrai et elle reste à l'étage 2.
-Couper l'optimiseur : `ST_OPT_THRESHOLD=0` (le défaut) ou `Optimizer stop`.
+Couper l'optimiseur : `st --st-opt 0`, `BENCH_ST_OPT=0` pour les bancs, ou `Optimizer stop`. Une version liée est traduite par l'étage 2 dès sa première entrée (une méthode neuve attendrait sinon le seuil du JIT, interprétée).
 
 **Primitives d'accélération** : gardées. Le banc `bench/realtime/fallbacks.st` compare chaque
 primitive dont le repli fait le même calcul à ce repli seul, chauffé puis optimisé. Les replis sont
