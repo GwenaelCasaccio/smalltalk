@@ -307,7 +307,7 @@
             (aref vf-depth pc))
         -1)))
 (define (opt-send-op? op)
-  (or (= op op-send) (= op op-super-send) (= op op-send-arith) (= op op-send-special)))
+  (or (= op op-send) (= op op-super-send) (= op op-send-arith) (= op op-send-special) (= op op-int-arith)))
 
 ; cadre d'un bloc (étape 6) : sixième élément, l'indice j < i du cadre de son contexte englobant ; la
 ; méthode de bloc est un littéral de la méthode de ce cadre, le receveur le sien ; profondeur calculée

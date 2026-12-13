@@ -83,7 +83,11 @@ retour ; dans l'itérateur, un envoi à `self` qui passe le bloc (`self do: […
 inliné lui aussi. Un bloc qui s'échappe (gardé, passé à un envoi qui reste, rendu) fait abandonner le
 site. Gain : 2 à 3,5 fois moins d'instructions par appel d'un itérateur sur une collection de 10
 éléments. Bytecodes réservés aux versions optimisées (refusés ailleurs par le
-vérificateur) : `TEST_CLASS`, `PUSH_IVAR_OF`, `STORE_IVAR_OF`, `PUSH_CONTEXT`.
+vérificateur) : `TEST_CLASS`, `PUSH_IVAR_OF`, `STORE_IVAR_OF`, `PUSH_CONTEXT`, `INT_ARITH` (un
+`SEND_ARITH` dont les opérandes sont des entiers attendus — compteurs, résultats de `size` : même
+effet, repli exact compris, mais pas de point de reprise dans la traduction, le repli passant par
+l'interpréteur). Aucun de ces bytecodes ne lit la mémoire sans contrôle : une erreur de
+l'optimiseur donne un repli lent ou une erreur du runtime, jamais un accès hors d'un objet.
 
 **Invalidation** : installer ou retirer une méthode d'un sélecteur inliné (ou de celui de
 l'originale), un changement de forme, un `become:` d'une classe ou d'une méthode défont le lien. Les

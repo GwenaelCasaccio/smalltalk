@@ -255,3 +255,30 @@ de base ; désoptimisation en Smalltalk. Étapes : issues #59 et #50 à #58.
   `detect:ifNone:`, `select:`, parcours de la pile depuis un bloc de `do:` et d'`inject:into:` (cadres
   bloc, `do:`, bloc, `inject:into:`)) sous les variantes, et la variante de l'optimiseur au seuil 1
   sur un ensemble ciblé de programmes et de suites.
+
+- Étape 7 (#56), **arithmétique et accès après les gardes**. Un `+` sans contrôle d'étiquette sur
+  une valeur qui ne serait pas un SmallInteger forgerait un pointeur : le vérificateur ne peut pas
+  prouver les intervalles d'un optimiseur, donc rien n'est retiré qui garde la mémoire. Ce qui coûte
+  dans la traduction, ce sont les **points de reprise** : chaque `SEND_ARITH` peut envoyer, la
+  traduction est coupée après lui (pile écrite, `ip-pc`, entrée testée). Opcode `INT_ARITH` (33, `lit
+  k` comme `SEND_ARITH`, méthodes optimisées seulement) : même effet, chemin rapide en ligne et repli
+  exact, mais traduit **sans point de reprise** — le repli écrit la pile et envoie par
+  l'interpréteur (`stjit-int-slow!`), la traduction rend la main et `op-h-jit` interprète jusqu'à
+  l'entrée suivante ; une comparaison suivie d'un saut conditionnel garde la fusion (reprise au
+  saut). L'optimiseur émet `INT_ARITH` (+, -, comparaisons) quand les deux opérandes sont des
+  **entiers attendus** (marque `#int` de la pile) : littéral SmallInteger, temporaire « entier » de
+  la portée (analyse insensible au flot, point fixe : temporaires qui ne reçoivent qu'un littéral
+  entier, un temporaire entier, + ou - de deux entiers, le résultat de `size`, jamais écrits par un
+  bloc), résultat de `size`. Une erreur d'analyse ne coûte que le repli. `PUSH_IVAR_OF` traduit en
+  ligne (objet de pointeurs assez grand, sinon `opt-ivar-at`) au lieu d'un appel. Pas fait : `at:`
+  borné une seule fois (le JIT des méthodes garde son chemin en ligne avec verdict `sp-cache`).
+  *Mesures* (instructions par appel, après l'étape 6) : `do:` sur Array 6 294 → 6 238, sur
+  OrderedCollection 7 178 → 7 067, `inject:into:` 7 611 → 7 500, `detect:ifNone:` 6 860 → 6 764,
+  `keysAndValuesDo:` 6 870 → 6 814 (1 à 2 % : les activations et les envois restants dominent).
+  Fuzz : `tests/sunit/optimizerfuzz.st`, 36 méthodes tirées au hasard (graine fixe : itérateurs et
+  blocs, compteurs, `at:` aux index limites, arithmétique aux bornes de SmallInteger, `^` depuis un
+  bloc, variables d'instance d'un autre objet) sur 13 entrées aux bornes (collections vides,
+  `SmallInteger maxVal`/`minVal`, nil, chaîne…), résultat ou classe de l'erreur identiques avant et
+  après optimisation ; six autres graines à 60 méthodes essayées sans écart. Test d'`INT_ARITH` dont
+  le repli donne les grands entiers (doublement au-delà de `maxVal`). `deoptimization.st` : la liste
+  des liens du test aux processus préemptés est protégée (deux processus y ajoutaient en même temps).

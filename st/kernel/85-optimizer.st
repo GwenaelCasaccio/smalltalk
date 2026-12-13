@@ -43,7 +43,14 @@ StBytecodes subclass: StBytecodeReader [
   ]
   isJump: op [ ^op = Jump or: [op = JumpFalse or: [op = JumpTrue]] ]
   isReturn: op [ ^op = ReturnTop or: [op = ReturnSelf or: [op = BlockReturn]] ]
-  isSend: op [ ^op = Send or: [op = SuperSend or: [op = SendArith or: [op = SendSpecial]]] ]
+  isSend: op [ ^op = Send or: [op = SuperSend or: [op = SendArith or: [op = SendSpecial or: [op = IntArith]]]] ]
+  "pcs des cibles de sauts"
+  jumpTargets [
+    | r |
+    r := Set new.
+    instructions do: [:i | (self isJump: (i at: 2)) ifTrue: [r add: (i at: 3)]].
+    ^r
+  ]
   "profondeur de pile avant chaque instruction atteinte (comme vf-depth-ok? ; nil : jamais atteinte) ;
    tableaux indexés par pc + 1 (l'optimiseur lit beaucoup de méthodes : pas de Dictionary)"
   computeDepths [
@@ -442,13 +449,13 @@ StBytecodes subclass: Optimizer [
   ]
   addDep: aSelector [ (deps includes: aSelector) ifFalse: [deps add: aSelector] ]
   isJump: op [ ^op = Jump or: [op = JumpFalse or: [op = JumpTrue]] ]
-  isSend: op [ ^op = Send or: [op = SuperSend or: [op = SendArith or: [op = SendSpecial]]] ]
+  isSend: op [ ^op = Send or: [op = SuperSend or: [op = SendArith or: [op = SendSpecial or: [op = IntArith]]]] ]
   endsFlow: op [ ^op = Jump or: [op = ReturnTop or: [op = ReturnSelf or: [op = BlockReturn or: [op = ReturnHome]]]] ]
   isClosure: aMark [ ^aMark class == OptClosure ]
   "valeurs du sommet que l'instruction lit"
   consumes: op y: y [
     (op = Send or: [op = SuperSend or: [op = SendSpecial]]) ifTrue: [^y + 1].
-    op = SendArith ifTrue: [^2].
+    (op = SendArith or: [op = IntArith]) ifTrue: [^2].
     (op = Pop or: [op = Dup or: [op = ReturnTop or: [op = BlockReturn or: [op = ReturnHome
       or: [op = JumpFalse or: [op = JumpTrue or: [op = StoreTemp or: [op = StoreIvar or: [op = StoreGlobal
       or: [op = StoreOuter]]]]]]]]]]) ifTrue: [^1].
@@ -473,6 +480,7 @@ StBytecodes subclass: Optimizer [
     placeholders := Dictionary new.
     profileSites do: [:info | (info at: 2) do: [:p | placeholders at: p put: true]].
     root := OptScope root: method reader: reader.
+    root ints: (self intSlotsOf: method reader: reader).
     self emitScope: root.
     inlined = 0 ifTrue: [^nil].
     "la carte en dernier littéral (lue par le runtime)"
@@ -543,6 +551,8 @@ StBytecodes subclass: Optimizer [
     ((op = Send or: [op = SendSpecial]) and: [self emitStatic: i in: s depth: d]) ifTrue: [^self].
     self checkEscape: op y: y depth: d.
     (self isJump: op) ifTrue: [^self emitJumpInstruction: i in: s depth: d].
+    (op = SendArith and: [y <= 7 and: [(marks at: d - 1) == #int and: [(marks at: d) == #int]]]) ifTrue: [
+      ^self emitIntArith: i in: s depth: d].
     s isRoot
       ifTrue: [
         self emitOp: op.
@@ -550,7 +560,62 @@ StBytecodes subclass: Optimizer [
         (Kinds at: op + 1) = 2 ifTrue: [self byte: y]]
       ifFalse: [(self emitTranslated: i in: s depth: d) ifTrue: [^self]].
     self updateMarks: op y: y depth: d.
+    self noteInt: i in: s depth: d.
     (self isSend: op) ifTrue: [self notePointIn: s pc: pc + 3 depth: d + (self delta: op y: y)]
+  ]
+  "SEND_ARITH sur deux entiers attendus (étape 7) : INT_ARITH, même effet, sans point de reprise dans la
+   traduction ; + et - d'entiers restent des entiers attendus (un débordement passe par le repli)"
+  emitIntArith: i in: s depth: d [
+    | x y |
+    x := i at: 3. y := i at: 4.
+    self emitOp: IntArith x: (s isRoot ifTrue: [x] ifFalse: [self literal: (s method literals at: x + 1)]) y: y.
+    self updateMarks: SendArith y: y depth: d.
+    y <= 1 ifTrue: [marks at: d - 1 put: #int].
+    self notePointIn: s pc: (i at: 1) + 3 depth: d - 1
+  ]
+  "entiers attendus : littéral SmallInteger, temporaire entier de la portée, résultat de size"
+  noteInt: i in: s depth: d [
+    | op x |
+    op := i at: 2. x := i at: 3.
+    (op = PushLit and: [(s method literals at: x + 1) class == SmallInteger]) ifTrue: [^marks at: d + 1 put: #int].
+    (op = PushTemp and: [s ints includes: x]) ifTrue: [^marks at: d + 1 put: #int].
+    (op = PushOuter and: [((s outerAt: x) ints) includes: (i at: 4)]) ifTrue: [^marks at: d + 1 put: #int].
+    (op = SendSpecial and: [(i at: 4) = 0 and: [(s method literals at: x + 1) == #size]]) ifTrue: [^marks at: d put: #int]
+  ]
+  "cases (temporaires, pas les arguments) qui ne reçoivent que des entiers attendus : un littéral
+   SmallInteger, un temporaire entier, + ou - de deux entiers, le résultat de size ; jamais écrites
+   par un bloc. Point fixe, insensible au flot (à une cible de saut, la pile est inconnue). Une
+   erreur ne coûte que le repli d'INT_ARITH"
+  intSlotsOf: m reader: r [
+    | cands changed targets st |
+    cands := Set new.
+    m numArgs to: m numArgs + m numTemps - 1 do: [:k | cands add: k].
+    cands isEmpty ifTrue: [^cands].
+    self removeOuterStoresOf: m level: 1 from: cands.
+    targets := r jumpTargets.
+    st := Array new: m stackSize + 4.
+    changed := true.
+    [changed and: [cands notEmpty]] whileTrue: [
+      changed := false.
+      r instructions do: [:i | | pc op x y d |
+        pc := i at: 1. op := i at: 2. x := i at: 3. y := i at: 4.
+        d := r depthAt: pc.
+        d isNil ifFalse: [ | a b |
+          (targets includes: pc) ifTrue: [1 to: d do: [:k | st at: k put: false]].
+          a := d >= 2 and: [(st at: d - 1) == true].
+          b := d >= 1 and: [(st at: d) == true].
+          (op = StoreTemp and: [b not and: [cands includes: x]]) ifTrue: [cands remove: x. changed := true].
+          d - (self consumes: op y: y) + 1 to: d + (self delta: op y: y) do: [:k | st at: k put: false].
+          (op = PushLit and: [(m literals at: x + 1) class == SmallInteger]) ifTrue: [st at: d + 1 put: true].
+          (op = PushTemp and: [cands includes: x]) ifTrue: [st at: d + 1 put: true].
+          ((op = SendArith or: [op = IntArith]) and: [y <= 1 and: [a and: [b]]]) ifTrue: [st at: d - 1 put: true].
+          (op = SendSpecial and: [y = 0 and: [(m literals at: x + 1) == #size]]) ifTrue: [st at: d put: true]]]].
+    ^cands
+  ]
+  removeOuterStoresOf: m level: n from: cands [
+    (StBytecodeReader on: m) instructions do: [:i |
+      ((i at: 2) = StoreOuter and: [(i at: 3) = n]) ifTrue: [cands remove: (i at: 4) ifAbsent: [nil]].
+      (i at: 2) = PushBlock ifTrue: [self removeOuterStoresOf: (m literals at: (i at: 3) + 1) level: n + 1 from: cands]]
   ]
   emitJumpInstruction: i in: s depth: d [
     | pc op x |
@@ -569,9 +634,15 @@ StBytecodes subclass: Optimizer [
       s selfTemp isNil ifTrue: [self emitOp: PushSelf] ifFalse: [self emitOp: PushTemp x: s selfTemp].
       marks at: d + 1 put: (s selfClass isNil ifTrue: [nil] ifFalse: [s selfClass -> s selfTemp]).
       ^true].
-    op = PushTemp ifTrue: [^self pushSlot: (s slots at: x + 1) depth: d].
+    op = PushTemp ifTrue: [
+      self pushSlot: (s slots at: x + 1) depth: d.
+      (s ints includes: x) ifTrue: [marks at: d + 1 put: #int].
+      ^true].
     op = StoreTemp ifTrue: [self storeSlot: (s slots at: x + 1). ^false].
-    op = PushOuter ifTrue: [^self pushSlot: ((s outerAt: x) slots at: y + 1) depth: d].
+    op = PushOuter ifTrue: [
+      self pushSlot: ((s outerAt: x) slots at: y + 1) depth: d.
+      ((s outerAt: x) ints includes: y) ifTrue: [marks at: d + 1 put: #int].
+      ^true].
     op = StoreOuter ifTrue: [self storeSlot: ((s outerAt: x) slots at: y + 1). ^false].
     op = PushIvar ifTrue: [
       s selfTemp isNil ifTrue: [self emitOp: PushIvar x: x] ifFalse: [self emitOp: PushIvarOf x: s selfTemp y: x].
@@ -740,6 +811,7 @@ StBytecodes subclass: Optimizer [
     s method: m reader: (StBytecodeReader on: m) kind: #callee parent: p site: pc base: d0 outer: nil
       selfTemp: t selfClass: aClass.
     s chain size > MaxScopeDepth ifTrue: [self bail].
+    s ints: (self intSlotsOf: m reader: s reader).
     temps := self newTemps: m numTemps.
     s slots: argSlots , ((0 to: m numTemps - 1) collect: [:k | temps + k]).
     self resetTemps: temps count: m numTemps.
@@ -796,6 +868,7 @@ StBytecodes subclass: Optimizer [
     b method: bm reader: (StBytecodeReader on: bm) kind: #block parent: s site: pc base: rpos outer: cs
       selfTemp: cs selfTemp selfClass: cs selfClass.
     (b chain size > MaxScopeDepth or: [(b chain includes: cs) not]) ifTrue: [self bail].
+    b ints: (self intSlotsOf: bm reader: b reader).
     b slots: (self popArgs: y base: rpos then: Pop).
     temps := self newTemps: bm numTemps.
     b slots: b slots , ((0 to: bm numTemps - 1) collect: [:k | temps + k]).
@@ -828,7 +901,7 @@ Object subclass: OptClosure [
  selfTemp : case de self (nil : self de la méthode optimisée), selfClass sa classe exacte (nil : pas
  connue) ; slots : par case d'origine, la case physique ou une OptClosure"
 Object subclass: OptScope [
-  | method reader kind parent sitePc stackBase outer selfTemp selfClass slots labels merges endLabel |
+  | method reader kind parent sitePc stackBase outer selfTemp selfClass slots labels merges endLabel ints |
   OptScope class >> root: aMethod reader: aReader [
     ^self new
       method: aMethod reader: aReader kind: #method parent: nil site: nil base: 0 outer: nil selfTemp: nil selfClass: nil;
@@ -846,6 +919,8 @@ Object subclass: OptScope [
   stackBase [ ^stackBase ] outer [ ^outer ] selfTemp [ ^selfTemp ] selfClass [ ^selfClass ]
   slots [ ^slots ] slots: anArray [ slots := anArray ]
   merges [ ^merges ] endLabel [ ^endLabel ]
+  "cases d'origine qui ne reçoivent que des entiers attendus (Optimizer>>intSlotsOf:reader:)"
+  ints [ ^ints ifNil: [#()] ] ints: aSet [ ints := aSet ]
   labelAt: pc [ ^labels at: pc + 1 ]
   labelAt: pc put: anInteger [ labels at: pc + 1 put: anInteger ]
   isRoot [ ^kind == #method ]
@@ -881,5 +956,5 @@ CompiledMethod extend [
 ]
 
 "unité du noyau : noms libres déclarés (82-units.st, vérifié par tests/sunit/kernelunits.st)"
-"requires: Array Association ByteArray CompiledMethod Context Dictionary Error Object OrderedCollection Semaphore
-  StBytecodes StructureMirror"
+"requires: Array Association ByteArray CompiledMethod Context Dictionary Error Object OrderedCollection Semaphore Set
+  SmallInteger StBytecodes StructureMirror"

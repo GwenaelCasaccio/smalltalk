@@ -22,9 +22,9 @@ Object subclass: StBytecodes [
   JumpTrue := 22. PushBlock := 23. SendArith := 26. ReturnHome := 27. SendSpecial := 28.
   "réservés aux méthodes optimisées (JIT adaptatif, st/32-optimized.lisp) : jamais émis par le
    compilateur, seulement par l'optimiseur"
-  TestClass := 29. PushIvarOf := 30. StoreIvarOf := 31. PushContext := 32.
+  TestClass := 29. PushIvarOf := 30. StoreIvarOf := 31. PushContext := 32. IntArith := 33.
   "genre des opérandes de chaque opcode : 0 aucun, 1 un octet, 2 deux octets, 3 adresse sur 16 bits"
-  Kinds := #(0 0 0 0 1 1 1 1 2 1 1 1 2 0 0 2 2 0 0 0 3 3 3 1 0 0 2 0 2 1 2 2 0).
+  Kinds := #(0 0 0 0 1 1 1 1 2 1 1 1 2 0 0 2 2 0 0 0 3 3 3 1 0 0 2 0 2 1 2 2 0 2).
   "opérations de SEND_ARITH (chemin rapide)"
   ArithOps := #(#+ #- #< #> #<= #>= #= #~= #* #==).
   "sélecteurs envoyés par SEND_SPECIAL (special-sels de st/20-bytecode.lisp)"
@@ -38,7 +38,7 @@ Object subclass: StBytecodes [
     op = Pop ifTrue: [^-1].
     op = Dup ifTrue: [^1].
     (op = Send or: [op = SuperSend or: [op = SendSpecial]]) ifTrue: [^0 - y].
-    op = SendArith ifTrue: [^-1].
+    (op = SendArith or: [op = IntArith]) ifTrue: [^-1].
     (op = ReturnTop or: [op = BlockReturn]) ifTrue: [^-1].
     (op = JumpFalse or: [op = JumpTrue]) ifTrue: [^-1].
     ^0

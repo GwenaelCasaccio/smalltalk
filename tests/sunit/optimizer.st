@@ -41,6 +41,7 @@ Object subclass: OptzBench [
   probe [ ^Deoptimizer deoptimizeChainFrom: thisContext ]
   body: p n: n [ | s | s := 0. 1 to: n do: [:i | s := s + (p poke: hook with: i) + p x]. ^s ]
   walked: p [ | r | r := p x. r := r + self probe. ^r + p x ]
+  doubling: p n: n [ | i | i := 1. 1 to: n do: [:k | i := i + i. p x]. ^i ]
 ]
 
 TestCase subclass: OptimizerTest [
@@ -134,6 +135,20 @@ TestCase subclass: OptimizerTest [
     b hook: [:i | i = 5 ifTrue: [OptzPoint compile: 'x [ ^x + 100 ]']].
     (self expect: (b body: p n: 10)) to equal: (4 * 3) + (6 * 103).
     (self expect: (OptzBench >> #body:n:) optimizedVersion) to beNil
+  ]
+  "compteurs entiers (étape 7) : INT_ARITH, dont le repli exact donne les grands entiers au-delà de
+   SmallInteger maxVal"
+  testIntegerArithmeticFallsBackToLargeIntegers [
+    | b p opt |
+    b := OptzBench new. p := self pt: 1 y: 2.
+    opt := self optimize: #doubling:n: warm: [b doubling: p n: 5].
+    (self expect: opt notNil) to beTrue.
+    "INT_ARITH : 33"
+    (self expect: ((StBytecodeReader on: opt) instructions anySatisfy: [:i | (i at: 2) = 33])) to beTrue.
+    (self expect: (b doubling: p n: 10)) to equal: 1024.
+    (self expect: (b doubling: p n: 70)) to equal: (2 raisedTo: 70).
+    (self expect: (b doubling: p n: 62)) to equal: (2 raisedTo: 62).
+    (self expect: (b doubling: p n: 0)) to equal: 1
   ]
   "une redéfinition par un autre processus pendant une boucle sans envoi restant (sauf l'arithmétique) :
    la boucle passe au nouveau code"

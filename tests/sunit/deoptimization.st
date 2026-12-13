@@ -27,9 +27,10 @@ Object subclass: DeoptSample [
 ]
 
 TestCase subclass: DeoptimizationTest [
-  | links |
+  | links lock |
   DeoptimizationTest class >> defaultTimeoutMs [ ^300000 ]
-  setUp [ links := OrderedCollection new ]
+  "links : rempli aussi par les processus de testOracleWithPreemptedProcesses (exclusion mutuelle)"
+  setUp [ links := OrderedCollection new. lock := Semaphore forMutualExclusion ]
   tearDown [ links do: [:m | StructureMirror system linkOptimized: nil for: m dependencies: #()] ]
   deopts [ ^Lisp evaluate: 'opt-deopts' ]
   "copie de m avec, avant l'instruction à p, PUSH_CONTEXT PUSH_LIT point SEND #deoptimize: RETURN_TOP"
@@ -59,7 +60,7 @@ TestCase subclass: DeoptimizationTest [
     ^cm
   ]
   link: opt for: m [
-    links add: m.
+    lock critical: [links add: m].
     StructureMirror system linkOptimized: opt for: m dependencies: #()
   ]
   unlink: m [ StructureMirror system linkOptimized: nil for: m dependencies: #() ]

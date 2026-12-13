@@ -66,6 +66,10 @@
 ; PUSH_CONTEXT : empile le contexte actif (échappé avec ses appelants : jamais recyclé) ; base de la
 ; désoptimisation (thisContext deoptimize: n)
 (def-op! "PUSH_CONTEXT" 0)
+; INT_ARITH lit k : SEND_ARITH dont l'optimiseur attend des SmallIntegers (étape 7) ; même effet (chemin
+; rapide, sinon envoi), mais le JIT des méthodes le traduit sans point de reprise : son envoi de repli
+; passe par l'interpréteur (stjit-int-slow!), la traduction reprend à l'entrée suivante
+(def-op! "INT_ARITH" 2)
 
 (define op-push-self 0)
 (define op-push-nil 1)
@@ -102,7 +106,8 @@
 (define op-push-ivar-of 30)
 (define op-store-ivar-of 31)
 (define op-push-context 32)
-(define op-count 33)
+(define op-int-arith 33)
+(define op-count 34)
 ; premier opcode réservé aux méthodes optimisées
 (define op-first-optimized 29)
 
@@ -167,7 +172,7 @@
         ((= op op-pop) -1)
         ((= op op-dup) 1)
         ((or (= op op-send) (= op op-super-send) (= op op-send-special)) (- 0 y))
-        ((= op op-send-arith) -1)
+        ((or (= op op-send-arith) (= op op-int-arith)) -1)
         ((or (= op op-return-top) (= op op-block-return)) -1)
         ((or (= op op-jump-false) (= op op-jump-true)) -1)
         (else 0)))
@@ -315,7 +320,7 @@
 (define (op-has-literal? op)
   (or (= op op-push-lit) (= op op-push-global) (= op op-store-global)
       (= op op-send) (= op op-super-send) (= op op-push-block) (= op op-send-arith)
-      (= op op-send-special)))
+      (= op op-send-special) (= op op-int-arith)))
 
 ; une ligne par instruction : `0003 SEND 0 1 ; #foo:`
 (define (disasm-method! b m)

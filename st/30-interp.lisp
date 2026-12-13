@@ -578,7 +578,8 @@
   (aset! op-table op-test-class op-h-test-class)
   (aset! op-table op-push-ivar-of op-h-push-ivar-of)
   (aset! op-table op-store-ivar-of op-h-store-ivar-of)
-  (aset! op-table op-push-context op-h-push-context))
+  (aset! op-table op-push-context op-h-push-context)
+  (aset! op-table op-int-arith op-h-send-arith))
 
 (op-table-init!)
 
