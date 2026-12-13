@@ -94,6 +94,9 @@ TestCase subclass: OptimizerTest [
   instructionsOf: aBlock [
     | e c0 c1 |
     e := Lisp evaluate: '(instr-count)'. e := (Lisp evaluate: '(instr-count)') - e.
+    "collecte finie avant : un marquage incrémental en cours (laissé par les tests d'avant) ferait compter
+     ses pas dans la mesure (ST_GC_STEP=200 : refus mesuré à 2,5 millions au lieu de 0,24)"
+    Smalltalk gcAtOnce.
     c0 := Lisp evaluate: '(instr-count)'. aBlock value. c1 := Lisp evaluate: '(instr-count)'.
     ^c1 - c0 - e
   ]
@@ -127,7 +130,8 @@ TestCase subclass: OptimizerTest [
   "cliquets du coût de l'optimiseur (épique #69, étape 1) : une version de loop:n: (dot: et x inlinés)
    coûtait 11,2 millions d'instructions au seuil par défaut du JIT (7 au seuil 1), 17 avant l'étape ;
    un refus sans site à une ou deux classes, 0,2 million (0,7 avant : lecteur de bytecodes et analyse
-   des sites). Marges pour les variantes du GC (son travail est compté)"
+   des sites). Étape 5 : 11,7 et 0,24 millions, les mêmes sous les variantes du GC (collecte finie avant
+   la mesure)"
   testOptimizationCostRatchet [
     | b p m v |
     b := OptzBench new. p := self pt: 3 y: 4.
