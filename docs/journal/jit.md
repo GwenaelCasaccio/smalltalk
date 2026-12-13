@@ -345,3 +345,70 @@ de base ; désoptimisation en Smalltalk. Étapes : issues #59 et #50 à #58.
   `sendProfile`). Un conteneur repart sans optimiseur ni profils (`vmw-child-reset!`) : les versions
   liées par l'hôte continuent de servir, mais la mémoire d'un conteneur ne dépend plus du rythme du
   JIT. Trouvé par bisection : les trois échecs viennent de cd947c5.
+
+## Optimiseur rentable (épique #69 : actif par défaut, puis moins de primitives)
+
+Suite de l'épique #60. Étapes : issues #62 à #68.
+
+- Étape 0 (#62), **mesure** (2026-12-13). Instructions de la VM, binaire `st`, image sans les caches
+  de l'écran natif (`ST_NO_WARMUP=1`), compteur `(instr-count)` hors profileur (le profileur en mode
+  comptage triple le coût de l'optimiseur et remplit la file avec ses propres méthodes).
+
+  *Bancs selon le seuil de l'optimiseur* (`BENCH_ST_OPT=n ./bench/run.sh`, JIT des méthodes au seuil
+  par défaut ; écart par unité au seuil 0, identique à la référence) :
+
+  | banc | seuil 1 | 100 | 1000 |
+  |---|---|---|---|
+  | compile | +23,0 % | +19,2 % | +16,1 % |
+  | windowmove | +27,9 % | +13,2 % | +2,7 % |
+  | ocollection | +13,8 % | +3,3 % | +3,4 % |
+  | dbtree | +3,2 % | +2,8 % | +2,1 % |
+  | numbers | +31,2 % | +25,1 % | 0 |
+  | cells | +17,8 % | +15,4 % | +0,4 % |
+  | pixels | +92,6 % | +0,6 % | +0,2 % |
+  | composite | +0,6 % | −6,8 % | −6,5 % |
+  | edge | +23,1 % | −0,2 % | −2,2 % |
+
+  Les autres bancs restent sous +1 % au seuil 1000 (jusqu'à +50 % au seuil 1). Le seuil 10000 n'a pas
+  été mesuré (balayage de tous les bancs trop long : ≈ 10 minutes par seuil ; les balayages suivants
+  se feront sur un sous-ensemble).
+
+  *Coût de l'optimiseur* (méthodes de la file après un banc, phase par phase) : au seuil 1000 la file
+  est courte (windowmove 23 méthodes, decorations et cells 7, ocollection 4, compile 3) et presque
+  toutes sont **refusées faute de site inlinable** (`chooseSites` vide) après une analyse de 0,3 à
+  0,7 million d'instructions ; windowmove : 21 sur 23, une seule optimisée (`Rect>>intersect:`). Une
+  méthode optimisée coûte, au JIT des méthodes de seuil 1, de 1,6 à 36 millions d'instructions
+  (`Form>>bounds`, 15 octets : 2,3 M ; `Rect>>intersect:`, 166 octets : 15 M ;
+  `Rasterizer class>>row:base:w:xa:xb:d:`, 399 octets : 36 M), soit ≈ 25 000 instructions par octet de
+  bytecode pour le choix des sites et ≈ 60 000 pour l'émission ; le lien (vérification comprise) est
+  négligeable. Au seuil par défaut du JIT des méthodes, le double : le code de l'optimiseur, rarement
+  chaud, est surtout interprété (13 à 27 M). Profil échantillonné de `Rect>>intersect:` : émission
+  68 % (portées 43 %, analyse des entiers `intSlotsOf:` 23 % dont `removeOuterStoresOf:` 12 %), choix
+  des sites 30 % (`blockArgumentsAt:count:` 14 % : parcourt toutes les instructions pour chaque site) ;
+  `StBytecodeReader on:` refait pour la même méthode par plusieurs analyses : ≈ 25 % en tout ; les
+  dictionnaires indexés par pc (`Dictionary>>at:put:` d'un entier ≈ 9 000 instructions, `at:` ≈ 3 400)
+  et `OrderedCollection>>add:` (≈ 1 100, surtout l'envoi) pèsent dans tout.
+
+  *Code traduit* (instructions par tour de boucle, JIT des méthodes au seuil 1 ; histogramme des
+  opcodes de la VM, essai non gardé) : boucle `to:do:` vide 150 ; une affectation de temporaire ou de
+  variable d'instance +8 ; `s := s + i` +49 ; `at:` +157 ; envoi vers un retour rapide +249 ; envoi
+  vers une méthode courte (activation et retour) +845 ; `value:` d'un bloc +1 000. Dans la boucle vide,
+  ≈ la moitié est la machine à états : chaque saut arrière repasse par le début de la fonction, relit
+  `c`/`l`/`s`, compare `ip-pc` à chaque bloc qui précède (8 comparaisons et sauts, ≈ 40 instructions),
+  ouvre la fenêtre d'interruption et teste `prof-on` deux fois ; le reste est le travail (comparaison,
+  incrément, écritures du contexte). Les accès au contexte (temporaires, pile) ne coûtent que ≈ 8
+  instructions chacun.
+
+  *Décision* : ordre revu.
+  1. **Étape 1 (#63) d'abord** : la cause principale. Refuser tôt et pour pas cher (pas de site à
+     1-2 classes dans le profil : refus avant tout lecteur de bytecodes), un lecteur par méthode gardé,
+     `blockArgumentsAt:count:` linéaire, tableaux indexés par pc au lieu de dictionnaires, puis le
+     choix des méthodes (gain estimé) et un seuil par défaut.
+  2. **Étape 2 (#64) réorientée** : garder les temporaires dans des locaux ne rapporterait que
+     quelques instructions par accès ; ce qui coûte dans le code traduit, c'est le retour au début de
+     la machine à états à chaque saut arrière (≈ 70 des 150 instructions d'un tour de boucle) et le
+     coût d'un envoi avec activation (≈ 850). L'étape devient : sauts arrière directs vers leur bloc,
+     écritures d'`ip-pc`/`ip-sp` seulement aux points où le runtime les lit, puis le chemin
+     d'activation des méthodes traduites.
+  3. Étape 5 (#67, inlining plus large) avant l'étape 4 (#66) : les envois restants dominent.
+  4. Étape 3 (#65) pour les primitives, inchangée.
