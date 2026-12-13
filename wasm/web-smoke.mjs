@@ -60,9 +60,13 @@ if (!until((s) => s.includes("=> #preferencesOK"), 30000)) {
 // fichiers gardés entre deux visites (OPFS dans la page) : écrits ici, enregistrés, relus par une
 // autre VM
 screen = "";
-vm.feed("Fs write: '/note.txt' with: 'bonjour du navigateur'\r");
-// évaluée : retour à la ligne puis nouvelle invite (l'invite est redessinée à chaque touche)
-until((s) => /\n[^\n]*st:\/> $/.test(s), 30000);
+vm.feed("Fs write: '/note.txt' with: 'bonjour du navigateur'. #noteOK\r");
+// attendre le résultat de l'évaluation, pas une invite : l'invite est redessinée à chaque touche, et
+// une attente sur elle pouvait finir avant l'écriture (les fichiers copiés sans la note)
+if (!until((s) => s.includes("=> #noteOK"), 30000)) {
+  console.error(`fichier non écrit :\n${screen}`);
+  process.exit(1);
+}
 const files = vm.files();
 const vm2 = await loadVm(await readFile(file), () => {});
 vm2.boot(80, 24, 1, 32, image);
