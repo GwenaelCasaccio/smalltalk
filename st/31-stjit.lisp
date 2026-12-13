@@ -125,7 +125,68 @@
 ; instructions la compile à son propre seuil
 (define stjit-hint 1)
 (define stjit-max-nest 100)
-(define (stjit-send! lit argc super pc sp ic)
+; --- profil des envois (épique du JIT adaptatif, étape 1) : pour chaque traduction, un Array du
+; tas dans stjit-profiles (racine du GC ; rang dans stjit-prof-index, clé : entrée e du code
+; traduit, comme jitState) : [e][nombre de sites n] puis, par site de cache en ligne i < n, 6 cases :
+; pc de reprise de l'envoi, nombre de classes distinctes vues (5 : plus de 4, mégamorphe), 4 classes.
+; Rempli par le chemin lent du cache en ligne (stjit-send!), qui voit chaque classe nouvelle d'un site
+; au moins une fois depuis la dernière vidange du cache (collecte, modification de méthode) : le
+; profil survit aux collectes. Une méthode redéfinie a une autre traduction, donc un profil neuf.
+; Alloué à la traduction (oop-alloc ne collecte jamais) ; jamais rendu, comme le code traduit. Le
+; code produit ne contient pas de rang (il reste le même d'une VM à l'autre, cache natif partagé) :
+; le chemin lent retrouve le site par la cellule ic et l'entrée ej. Lu par CompiledMethod>>sendProfile
+; (prim 355).
+(define stjit-profiles 0)
+(define stjit-nprofiles 0)
+(define stjit-prof-index 0)
+(define stjit-site-pcs 0)
+(define stjit-prof-site 6)
+; décalage de la zone des caches en ligne de la traduction d'entrée e dans stjit-arena
+(define (stjit-zone e) (& (* 4 (- e stjit-orig)) (- stjit-arena-mask 31)))
+(define (stjit-prof-new! e)
+  (let ((n stjit-sites) (p 0) (i 0))
+    (if (= stjit-prof-index 0) (set! stjit-prof-index (hash-new 0)))
+    (if (or (= stjit-profiles 0) (>= stjit-nprofiles (oop-size stjit-profiles)))
+        (let ((a (array-new (if stjit-profiles (* 2 (oop-size stjit-profiles)) 1024))))
+          (if stjit-profiles (copy-elements! a 0 stjit-profiles 0 stjit-nprofiles))
+          (set! stjit-profiles a)))
+    (set! p (array-new (+ 2 (* stjit-prof-site n))))
+    (ctx-at-put! p 0 (st-int e))
+    (ctx-at-put! p 1 (st-int n))
+    (while (< i n)
+      (ctx-at-put! p (+ 2 (* stjit-prof-site i)) (st-int (aref stjit-site-pcs i)))
+      (ctx-at-put! p (+ 3 (* stjit-prof-site i)) (st-int 0))
+      (set! i (+ i 1)))
+    (oop-at-put! stjit-profiles stjit-nprofiles p)
+    (hash-put! stjit-prof-index e stjit-nprofiles)
+    (set! stjit-nprofiles (+ stjit-nprofiles 1))))
+; profil de la traduction d'entrée e, ou 0
+(define (stjit-profile-at e)
+  (if (and stjit-prof-index (hash-has stjit-prof-index e))
+      (oop-at stjit-profiles (hash-get stjit-prof-index e))
+      0))
+; classe cls vue au site de cache ic de la traduction d'entrée ej
+(define (stjit-prof-note! ej ic cls)
+  (let ((p (stjit-profile-at ej)))
+    (if p
+        (let ((i (>> (- ic (+ stjit-arena (stjit-zone ej))) 5)) (b 0) (n 0) (j 0) (found 0))
+          (if (and (>= i 0) (< i (int-val (oop-at p 1))))
+              (begin
+                (set! b (+ 2 (* stjit-prof-site i)))
+                (set! n (int-val (oop-at p (+ b 1))))
+                (while (and (< j n) (and (< j 4) (not found)))
+                  (if (= (oop-at p (+ b (+ 2 j))) cls) (set! found 1))
+                  (set! j (+ j 1)))
+                (if (and (not found) (< n 5))
+                    (begin
+                      (if (< n 4) (oop-at-put! p (+ b (+ 2 n)) cls))
+                      (ctx-at-put! p (+ b 1) (st-int (+ n 1)))))))))))
+; profil de la méthode m (traduite : jitState = -(e + 2)), ou 0
+(define (stjit-profile-of m)
+  (let ((j (oop-at m m-jit)))
+    (if (and (int? j) (< (int-val j) -1)) (stjit-profile-at (- -2 (int-val j))) 0)))
+
+(define (stjit-send! lit argc super pc sp ic ej)
   (set! ip-pc pc)
   (set! ip-sp sp)
   ; le sélecteur est lu après le point sûr (une collecte le déplace)
@@ -134,16 +195,19 @@
     (if ic
         (let ((rcv (oop-at ip-ctx (- ip-sp (+ argc 1)))) (m 0))
           (let ((cls (oop-class rcv)))
-            ; cache en ligne ic = [classe][sélecteur][méthode][mc-epoch] (le cache global est vidé
-            ; par toute modification de méthode et par la collecte : mc-epoch ; le sélecteur : la
-            ; zone est partagée par adresse, deux sites peuvent tomber sur la même cellule)
-            (if (and (= (load ic) cls) (= (load (+ ic 8)) sel) (= (load (+ ic 24)) mc-epoch))
+            ; cache en ligne ic = [classe][entrée ej][méthode][mc-epoch] (le cache global est vidé
+            ; par toute modification de méthode et par la collecte : mc-epoch). La zone est partagée
+            ; par adresse : deux traductions peuvent tomber sur la même cellule, mais une cellule et
+            ; une entrée ej (celle qui a placé la zone, ib) désignent un seul site, donc un seul
+            ; sélecteur ; un succès dit aussi que le site a déjà noté cette classe dans son profil
+            (if (and (= (load ic) cls) (= (load (+ ic 8)) ej) (= (load (+ ic 24)) mc-epoch))
                 (set! m (load (+ ic 16)))
                 (begin
                   (set! m (lookup cls sel))
+                  (stjit-prof-note! ej ic cls)
                   (if (> m 0)
-                      (begin (if (or (young? cls) (young? sel) (young? m)) (set! mc-young 1))
-                             (store ic cls) (store (+ ic 8) sel) (store (+ ic 16) m) (store (+ ic 24) mc-epoch))))))
+                      (begin (if (or (young? cls) (young? m)) (set! mc-young 1))
+                             (store ic cls) (store (+ ic 8) ej) (store (+ ic 16) m) (store (+ ic 24) mc-epoch))))))
           ; comme send!
           (cond
             ((= m 0) (send-dnu! sel argc rcv))
@@ -169,10 +233,10 @@
 
 ; SEND_SPECIAL depuis le code compilé : chemin rapide (30-interp : special-fast!), sinon comme
 ; stjit-send! ; après le chemin rapide, ip-pc est au point de reprise et le code continue
-(define (stjit-special! lit argc super pc sp ic)
+(define (stjit-special! lit argc super pc sp ic ej)
   (set! ip-pc pc)
   (set! ip-sp sp)
-  (if (special-fast! lit argc) 0 (stjit-send! lit argc super pc sp ic)))
+  (if (special-fast! lit argc) 0 (stjit-send! lit argc super pc sp ic ej)))
 
 ;  activate! (méthode, pas un bloc) en une fois pour les envois du code compilé : contexte pris
 ; par ctx-alloc (recyclé ou alloué), arguments copiés d'un bloc, compte du JIT, contexte chargé ;
@@ -274,10 +338,14 @@
   (sjn! (+ stjit-base d)) (sj! " ")
   ; cache en ligne du site n : cellule de 32 octets à ib + 32 n (ib : zone de la fonction, voir
   ; stjit-arena) ; au-delà de 255 sites, pas de cache
+  ; puis l'entrée de la traduction (ej : place la zone ib, désigne le profil)
   (cond (super (sj! "0"))
         ((> stjit-sites 255) (sj! "0"))
-        (else (sj! "(+ ib ") (sjn! (* 32 stjit-sites)) (sj! ")") (set! stjit-sites (+ stjit-sites 1))))
-  (sj! ") (return 1))")
+        (else
+         (sj! "(+ ib ") (sjn! (* 32 stjit-sites)) (sj! ")")
+         (aset! stjit-site-pcs stjit-sites next)
+         (set! stjit-sites (+ stjit-sites 1))))
+  (sj! " ej) (return 1))")
   (sj-refresh!))
 
 (define (sj-byte pc) (load u8 (+ stjit-code pc)))
@@ -582,7 +650,8 @@
         (set! stjit-depth (xmalloc (* 8 stjit-cap)))
         (set! stjit-lead (xmalloc stjit-cap))))
   (if (= stjit-kind 0)
-      (begin (set! stjit-kind (xmalloc 256)) (set! stjit-arg (xmalloc (* 8 256)))))
+      (begin (set! stjit-kind (xmalloc 256)) (set! stjit-arg (xmalloc (* 8 256)))
+             (set! stjit-site-pcs (xmalloc (* 8 256)))))
   (let ((i 0))
     (while (<= i len)
       (aset! stjit-depth i -1)
@@ -602,7 +671,8 @@
     (sb-reset! stjit-buf)
     (sj! "(define (stjit-f") (sjn! stjit-compiled)
     (set! stjit-sites 0)
-    (sj! ")\n  (let ((c0 ip-ctx) (p 0) (c 0) (l 0) (s 0)\n        (ib (+ stjit-arena (& (* 4 (- ip-jit stjit-orig)) (- stjit-arena-mask 31)))))\n    (while 1\n     ")
+    (sj! ")\n  (let ((c0 ip-ctx) (p 0) (c 0) (l 0) (s 0)\n        (ej ip-jit)
+        (ib (+ stjit-arena (stjit-zone ip-jit))))\n    (while 1\n     ")
     (sj-refresh!) (sj! "\n      (cond\n")
     ; blocs atteignables
     (while (< pc len)
@@ -626,6 +696,7 @@
                 (sys 13 stjit-dump (strlen stjit-dump) msg mlen)))
           (return (stjit-fail! m))))
     (set! e (call e))
+    (stjit-prof-new! e)
     (set! stjit-compiled (+ stjit-compiled 1))
     ; code natif demandé tout de suite (sans attendre le seuil du JIT des instructions)
     (if stjit-hint (sys 71 e 0 0 0))

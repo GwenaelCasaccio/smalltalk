@@ -891,6 +891,30 @@
       ((= n 318) (if (= (proc-vat-of-active) st-nil) (vat-deny-log-prim! argc) 0))
       ((or (= n 319) (and (>= n 342) (<= n 348))) (capa-prim! n argc))
       ((and (>= n 351) (<= n 354)) (port-prim! n argc))
+      ((= n 355)
+       ; CompiledMethod>>sendProfile → nil si la méthode n'est pas traduite par le JIT des méthodes,
+       ; sinon un Array d'un élément par site d'envoi : #(pcDeReprise classes mégamorphe) (copie)
+       (if (= (stjit-profile-of rcv) 0)
+           (prim-return! argc st-nil)
+           (begin
+             (gc-ensure! (* 128 (+ 2 (int-val (oop-at (stjit-profile-of rcv) 1)))))
+             ; relu après gc-ensure! (le receveur a pu bouger) ; plus de collecte jusqu'au retour
+             (let ((p (stjit-profile-of (arg! argc 0))) (r 0) (i 0) (ns 0))
+               (set! ns (int-val (oop-at p 1)))
+               (set! r (array-new ns))
+               (while (< i ns)
+                 (let ((b (+ 2 (* stjit-prof-site i))) (site (array-new 3)) (k 0) (cs 0) (j 0))
+                   (set! k (int-val (oop-at p (+ b 1))))
+                   (set! cs (array-new (if (> k 4) 4 k)))
+                   (while (< j (oop-size cs))
+                     (ctx-at-put! cs j (oop-at p (+ b (+ 2 j))))
+                     (set! j (+ j 1)))
+                   (ctx-at-put! site 0 (oop-at p b))
+                   (ctx-at-put! site 1 cs)
+                   (ctx-at-put! site 2 (st-bool (> k 4)))
+                   (oop-at-put! r i site))
+                 (set! i (+ i 1)))
+               (prim-return! argc r)))))
       ((= n 350)
        ; Primitive class>>primInfo: nomOuNuméro → #(numéro nom genre chemin-rapide) d'après la table (21-primtable),
        ; nil si la primitive n'est pas déclarée

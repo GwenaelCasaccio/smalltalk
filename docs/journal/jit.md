@@ -74,3 +74,26 @@ de base ; désoptimisation en Smalltalk. Étapes : issues #59 et #50 à #58.
   bureau à l'étape 5, 30 à 35 % avec l'étape 6, avant les gains de l'étape 7. C'est l'ordre du gain
   obtenu à la main sur `Rect` (windowmove −21 %, PR #49). Les envois vers une primitive (15 à 30 %)
   ne disparaissent pas mais peuvent sauter la recherche après une garde.
+
+- Étape 1 (#50), **profil des envois** (`st/31-stjit.lisp`) : chaque traduction a un profil, Array du
+  tas rangé dans `stjit-profiles` (racine du GC, `roots-map!`) et retrouvé par l'entrée de son code
+  (`stjit-prof-index`, table de la mémoire Lisp, clé = entrée e comme dans `jitState`) : `[e][n]`
+  puis 6 cases par site de cache en ligne (pc de reprise, nombre de classes distinctes, 5 =
+  mégamorphe, 4 classes). Alloué à la traduction (`oop-alloc` ne collecte jamais), rempli par le
+  **chemin lent** du cache en ligne : les classes sont des objets du tas, le profil survit donc aux
+  collectes, qui vident les caches ; une classe déjà vue n'est pas notée deux fois. **Le code produit
+  reste le même d'une VM à l'autre** (cache natif partagé, étape 5 bis) : il ne contient pas de rang,
+  il passe à `stjit-send!` l'entrée `ej` qu'il lit déjà à son début pour placer sa zone de caches ;
+  le chemin lent en tire le site (`(ic - zone(ej)) / 32`) et le profil. La cellule du cache garde
+  `ej` au lieu du sélecteur : une cellule et une entrée désignent un seul site, donc un seul
+  sélecteur (succès toujours juste, même coût), et un succès dit que ce site a déjà noté la classe —
+  avec le sélecteur, une cellule partagée par deux traductions pouvait répondre pour un site qui ne
+  l'avait jamais notée (vu : `SmallInteger` absent d'un site). Pas noté : les sélecteurs spéciaux
+  servis par leur chemin rapide (`size`, `at:`… sans envoi) et les envois `super` (pas de cache).
+  Lecture : `CompiledMethod>>sendProfile` (prim 355 `compiledMethodSendProfile`, genre 8 : le profil
+  désigne des classes vues par le code d'autres domaines), une copie `#(pcDeReprise classes
+  mégamorphe)` par site, nil pour une méthode non traduite ; cliquet `primitiveMethods` 310 → 311.
+  Coût : 0 à 0,6 % d'instructions sur les bancs (argument de plus par envoi). Tests :
+  `tests/sunit/sendprofile.st` (non traduite, une classe, trois, plus de quatre, après deux
+  collectes, méthode redéfinie, copie), aussi sous `ST_JIT_THRESHOLD=1`, `ST_GC_VERIFY=1
+  ST_GC_YOUNG=65536`, `ST_GC_STEP=200` et `STL_COMPILER=smalltalk`.

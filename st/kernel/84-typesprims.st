@@ -45,7 +45,8 @@ TypeDeclarations subclass: PrimitiveTypes [
       'value: any value: any value: any value: any -> any').
     env class: 'Context' sigs: #('primRestart: StructureMirror -> self' 'primReturnValue: any -> never' 'primUnwindValue: any -> never').
     env class: 'CompiledMethod' sigs: #('primRunWithReceiver: any -> any' 'primVerifyIn: any -> String | nil'
-      'valueWithReceiver: any -> any' 'isVatCode -> Boolean' 'primMarkVatCode -> self').
+      'valueWithReceiver: any -> any' 'isVatCode -> Boolean' 'primMarkVatCode -> self'
+      'sendProfile -> Array | nil').
     env class: 'Semaphore' sigs: #('signal -> self' 'wait -> self').
     env classSide: 'Wire' sigs: #('encode: any -> String' 'decode: String -> any').
     env classSide: 'WeakRef' sigs: #('clearedCount -> Integer' 'primNew: any -> Integer' 'primGet: Integer -> any'

@@ -327,6 +327,9 @@
 (prim-def! 352 "portCellPush" 0)  ; PortCell class>>primPush:on:
 (prim-def! 353 "portCellPop" 0)  ; PortCell class>>primPop:
 (prim-def! 354 "portCellCurrent" 0)  ; PortCell class>>primCurrent
+; profil des envois du JIT des méthodes (31-stjit, épique du JIT adaptatif) : genre 8, il désigne
+; les classes vues par le code d'autres domaines
+(prim-def! 355 "compiledMethodSendProfile" 8)  ; CompiledMethod>>sendProfile
 
 ; chemins rapides de SEND_ARITH : SmallInteger + - * < > <= >= = ~=, Object ==
 (prim-fast! 1)

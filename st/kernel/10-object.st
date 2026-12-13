@@ -441,6 +441,10 @@ CompiledMethod extend [
   "code compilé pour un vat (contre sa table de symboles) : un grant: ne lui donne aucun droit"
   isVatCode [ <primitive: #compiledMethodIsVatCode> ^false ]
   primMarkVatCode [ <primitive: #compiledMethodMarkVatCode> ^self ]
+  "profil des envois (JIT adaptatif) : nil si la méthode n'est pas traduite par le JIT des méthodes,
+   sinon un élément par site d'envoi : #(pcDeReprise classesVues mégamorphe), classes vues par le
+   chemin lent du cache en ligne (au plus 4 ; mégamorphe : plus de 4)"
+  sendProfile [ <primitive: #compiledMethodSendProfile> ^nil ]
 ]
 
 Eval [ Capability takeSystem ]
