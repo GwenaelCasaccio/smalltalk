@@ -221,3 +221,37 @@ de base ; désoptimisation en Smalltalk. Étapes : issues #59 et #50 à #58.
   pile, refus, file du runtime) sous les variantes ; variante de la CI `ST_OPT_THRESHOLD=1
   ST_JIT_THRESHOLD=1` (`variantes.yml`) ; `bench/run.sh` : `BENCH_ST_OPT=n`. Cliquets :
   `primitiveMethods` 314 → 315, `stateClassVariables` 21 → 22 (`Optimizer State`).
+
+- Étape 6 (#55), **blocs et itérateurs inlinés**. L'émetteur de l'optimiseur travaille par
+  **portées** (`OptScope` : la méthode optimisée, une appelée inlinée ou un bloc inliné ; parent et
+  site, base de pile physique, portée créatrice d'un bloc, case de self et sa classe exacte, case
+  physique de chaque case d'origine) et suit des **marques de pile** : un bloc littéral inliné
+  (`OptClosure`) garde une case à nil à sa place (pile physique identique à celle des méthodes
+  d'origine : profondeur = base de la portée + profondeur dans sa méthode), self d'une appelée porte
+  sa classe exacte. Un site du profil dont les derniers arguments sont des `PUSH_BLOCK` juste avant
+  l'envoi inline l'appelée avec ses blocs (l'envoi de repli recrée les fermetures) ; dans une portée
+  inlinée, `value…` à un bloc marqué devient son corps (arguments et temporaires dans des cases
+  neuves remises à nil, `self` et variables extérieures ceux de la portée créatrice, `PUSH_OUTER d`
+  résolu sur la chaîne des portées), un envoi à self d'une appelée qui passe un bloc marqué est
+  inliné sans garde (classe exacte). Retours : `^` d'un bloc de la méthode = `RETURN_TOP` ; vers une
+  appelée (`^e` du bloc de `detect:ifNone:`) = saut à sa fin, la valeur descendue à la place du
+  receveur (case de passage). Un bloc marqué qui serait lu par autre chose (envoi qui reste, rangé,
+  rendu, dupliqué, chemins qui ne s'accordent pas à une jonction) **s'échappe** : `OptimizerBail`,
+  le site est retiré et l'émission recommence sans lui. *Désoptimisation* : un point par envoi de
+  chaque portée décrit un cadre par portée de la chaîne (chacun arrêté dans l'envoi du site de la
+  suivante) ; un cadre de bloc porte l'indice du cadre de son contexte englobant, une case ou une
+  valeur de pile qui tenait un bloc inliné devient `#(#closure méthode indice)` → `DeoptClosure` ; la
+  primitive 358 accepte ces cadres (méthode de bloc littérale de la méthode du cadre englobant, même
+  receveur, profondeur calculée avec la chaîne des cases des englobants comme `vf-blocks-ok?`) et
+  recrée les `BlockClosure` une fois tous les contextes faits. Les contrôles aux sauts arrière des
+  boucles inlinées (`do:`) désoptimisent de même. *Mesures* (instructions par appel, collection de
+  10 éléments, `--st-jit 1`) : `do:` 16 930 → 7 178, `inject:into:` 27 258 → 7 611, `select:`
+  48 201 → 28 620, `collect:` 19 664 → 10 101, `detect:ifNone:` 24 320 → 6 860, `keysAndValuesDo:`
+  16 995 → 6 870. Sur les bancs (courts), le coût de l'optimiseur (≈ 4 millions d'instructions par
+  méthode) domine toujours (windowmove +10 % au seuil 1000) : coupé par défaut ; référence des bancs
+  inchangée. Tests : `tests/sunit/optimizerblocks.st` (six itérateurs, temporaires de bloc neufs à
+  chaque tour, `^` depuis la boucle, variable partagée de `to:do:`, bloc qui s'échappe, itérateur
+  qui garde le bloc, désoptimisation au retour d'un envoi du bloc dans `do:`, `inject:into:`,
+  `detect:ifNone:`, `select:`, parcours de la pile depuis un bloc de `do:` et d'`inject:into:` (cadres
+  bloc, `do:`, bloc, `inject:into:`)) sous les variantes, et la variante de l'optimiseur au seuil 1
+  sur un ensemble ciblé de programmes et de suites.

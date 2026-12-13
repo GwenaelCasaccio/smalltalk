@@ -76,7 +76,13 @@ une CompiledMethod ordinaire vérifiée, **liée** à l'originale hors des dicti
 recherche exécutent la version, que l'étage 2 traduit à son tour. Optimisations : un site vers une ou
 deux classes dont la méthode est courte et simple (sans bloc, sans primitive sauf retour rapide, sans
 `super` ni `thisContext`) est **inliné** derrière une garde de classe par classe ; si aucune garde ne
-passe, l'envoi normal. Bytecodes réservés aux versions optimisées (refusés ailleurs par le
+passe, l'envoi normal. Les **blocs littéraux** passés à un itérateur (`do:`, `collect:`, `select:`,
+`inject:into:`, `detect:ifNone:`, `keysAndValuesDo:`…) sont inlinés avec lui quand ils ne s'échappent
+pas : `value…` devient le corps du bloc, ses variables des cases de la méthode optimisée, un `^` un
+retour ; dans l'itérateur, un envoi à `self` qui passe le bloc (`self do: […]` d'`inject:into:`) est
+inliné lui aussi. Un bloc qui s'échappe (gardé, passé à un envoi qui reste, rendu) fait abandonner le
+site. Gain : 2 à 3,5 fois moins d'instructions par appel d'un itérateur sur une collection de 10
+éléments. Bytecodes réservés aux versions optimisées (refusés ailleurs par le
 vérificateur) : `TEST_CLASS`, `PUSH_IVAR_OF`, `STORE_IVAR_OF`, `PUSH_CONTEXT`.
 
 **Invalidation** : installer ou retirer une méthode d'un sélecteur inliné (ou de celui de
@@ -84,7 +90,8 @@ l'originale), un changement de forme, un `become:` d'une classe ou d'une méthod
 activations en cours se **désoptimisent** (`Deoptimizer`) : au retour d'un envoi (le runtime piège la
 version défaite et lit sa carte, `DeoptMap`), au contrôle d'un saut arrière, ou par le parcours de la
 pile (`Deoptimizer class>>deoptimizeChainFrom:`). La désoptimisation reconstruit les activations des
-méthodes d'origine (la méthode et les méthodes inlinées), chaque cadre vérifié par la primitive
+méthodes d'origine (la méthode, les méthodes inlinées, les blocs inlinés et leurs fermetures), chaque
+cadre vérifié par la primitive
 `StructureMirror>>deoptimize:above:frames:`. `Optimizer stats`, `Optimizer optimize: uneMéthode`,
 `Optimizer versionOf:` (sans lier), `Optimizer stop`.
 

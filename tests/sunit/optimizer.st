@@ -1,8 +1,8 @@
 "Optimiseur adaptatif (épique du JIT adaptatif, étape 5 ; st/kernel/85-optimizer.st). Les méthodes
  sont chauffées sous le JIT des méthodes au seuil 1 (profil des envois), puis optimisées et liées par
  Optimizer optimize: ; mêmes résultats que l'originale, gardes qui retombent sur l'envoi normal,
- invalidation par une redéfinition pendant une boucle (contrôles après les envois et aux sauts
- arrière), refus, déclenchement par la file du runtime."
+ invalidation par une redéfinition pendant une boucle (piège au retour des envois, contrôles aux sauts
+ arrière), refus, déclenchement par la file du runtime. Les blocs inlinés : optimizerblocks.st."
 Object subclass: OptzPoint [
   | x y |
   x [ ^x ] y [ ^y ]
