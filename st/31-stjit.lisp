@@ -650,7 +650,8 @@
 ; bloc [s, e) : entrées = s et les points de reprise du bloc. Les blocs se suivent dans l'ordre du
 ; code, chacun gardé par un test de ip-pc : un bloc qui finit sur le suivant (ou saute en avant)
 ; continue dans le même tour, seuls les sauts arrière (et les entrées) repassent par le début de la
-; boucle (fenêtre d'interruption) ; un tour où aucun bloc ne correspond rend la main (q nul)
+; boucle (fenêtre d'interruption ; entre deux blocs aussi pendant un profil) ; un tour où aucun bloc
+; ne correspond rend la main (q nul)
 (define (sj-block! s e)
   (let ((pc s) (ended 0) (op 0) (n 0))
     (sj! "(if (or (= ip-pc ") (sjn! s) (sj! ")")
@@ -674,6 +675,11 @@
     ; fin sans saut ni retour : bloc suivant (après un envoi, ip-pc y est déjà)
     (if (not ended)
         (begin (sj-flush! (sj-depth-at e)) (sj-sync! e (sj-depth-at e))))
+    ; pendant un profil seulement, fenêtre d'interruption entre deux blocs (pile écrite, ip-pc à jour) :
+    ; l'échantillon voit la ligne du bloc qui finit, comme avant les blocs enchaînés (étape 5) ; un
+    ; changement de processus rend la main, les caches sont relus (collecte possible)
+    (sj! ")) (if prof-on (begin (sti) (cli) (if (!= ip-ctx c0) (return 1))")
+    (sj-refresh!)
     (sj! "))))\n")))
 
 ; début d'un segment : toute la pile est dans le contexte

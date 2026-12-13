@@ -99,6 +99,16 @@ cadre vérifié par la primitive
 `StructureMirror>>deoptimize:above:frames:`. `Optimizer stats`, `Optimizer optimize: uneMéthode`,
 `Optimizer versionOf:` (sans lier), `Optimizer stop`.
 
+**Outils** : `Smalltalk optimizer` rend un rapport (`OptimizerReport` : versions vivantes et leurs
+méthodes, liens faits, invalidations, désoptimisations, méthodes mises en file, comptes de
+l'optimiseur). Le débogueur désoptimise la pile qu'il montre : il ne voit que des méthodes d'origine,
+et pas à pas comme redémarrage s'y font. Le profileur attribue un échantillon pris dans une version
+optimisée aux méthodes d'origine, inlinées comprises (table de la carte : pc optimisé → portée et pc
+d'origine, chaîne des portées). **Mémoire du code** : les traductions ne sont jamais rendues, donc une
+méthode (classe et sélecteur, redéfinitions comprises) n'est optimisée que 4 fois
+(`Optimizer maxOptimizations`) ; ensuite `Optimizer isExhausted:` répond vrai et elle reste à l'étage 2.
+Couper l'optimiseur : `ST_OPT_THRESHOLD=0` (le défaut) ou `Optimizer stop`.
+
 ## Plateformes
 
 | plateforme | statut | vérifié par |

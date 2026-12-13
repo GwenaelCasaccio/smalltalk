@@ -165,9 +165,27 @@ Object subclass: DeoptPoint [
  la pile) ; pcs : ces pc dans un Array, lu par le runtime (opt-map-has?, st/32-optimized.lisp). Dernier
  littéral de la méthode optimisée"
 Object subclass: DeoptMap [
-  | points pcs |
+  | points pcs origins scopes |
   DeoptMap class >> new [ ^self basicNew setPoints ]
   setPoints [ points := Dictionary new. pcs := #() ]
+  "pour le profileur (opt-prof-frames!, étape 8) : origins, triplets (pc optimisé, portée, pc
+   d'origine) par instruction d'origine émise ; scopes, par portée #(méthode parent pcDuSite) (parent
+   -1 : la méthode optimisée)"
+  setOrigins: anArray scopes: scopeArray [ origins := anArray. scopes := scopeArray ]
+  "méthode et pc d'origine, de la plus intérieure à la méthode optimisée, au pc optimisé"
+  originsAt: pc [
+    | k r s o |
+    k := 0.
+    1 to: origins size by: 3 do: [:i | (origins at: i) <= pc ifTrue: [k := i]].
+    r := OrderedCollection new.
+    k = 0 ifTrue: [^r].
+    s := origins at: k + 1. o := origins at: k + 2.
+    [s >= 0] whileTrue: [ | d |
+      d := scopes at: s + 1.
+      r add: (Array with: (d at: 1) with: o).
+      o := d at: 3. s := d at: 2].
+    ^r
+  ]
   at: pc put: aPoint [ (points includesKey: pc) ifFalse: [pcs := pcs , (Array with: pc)]. points at: pc put: aPoint ]
   pointAt: pc [ ^points at: pc ifAbsent: [nil] ]
   points [ ^points values ]
@@ -240,15 +258,17 @@ Context extend [
  L'optimiseur ne s'optimise pas."
 "le processus de l'optimiseur, son sémaphore et ses comptes (un seul par VM)"
 Object subclass: OptimizerState [
-  | proc sem stats |
+  | proc sem stats counts |
+  "optimisations faites par Classe>>sélecteur (bornées : Optimizer>>optimize:)"
+  counts [ ^counts ifNil: [counts := Dictionary new] ]
   proc [ ^proc ] proc: p [ proc := p ]
   sem [ ^sem ] sem: s [ sem := s ]
-  stats [ ^stats ifNil: [stats := Dictionary new. #(#optimized #refused #failed) do: [:k | stats at: k put: 0]. stats] ]
+  stats [ ^stats ifNil: [stats := Dictionary new. #(#optimized #refused #failed #exhausted) do: [:k | stats at: k put: 0]. stats] ]
 ]
 
 StBytecodes subclass: Optimizer [
   | method reader code n lits fixups map validity nextSlot deps inlined profileSites maxDepth marks placeholders
-    scratch root currentSite |
+    scratch root currentSite origins scopes |
   MaxMethodBytes := 600.
   MaxCalleeBytes := 40.
   "itérateur qui reçoit des blocs inlinés, bloc inliné ; portées imbriquées au plus (racine comprise)"
@@ -256,6 +276,10 @@ StBytecodes subclass: Optimizer [
   MaxBlockBytes := 200.
   MaxScopeDepth := 6.
   MaxCodeBytes := 1500.
+  "optimisations d'une même méthode (Classe>>sélecteur : redéfinitions comprises) avant qu'elle ne soit
+   plus optimisée ; chaque version traduite par le JIT des méthodes laisse du code qui n'est jamais
+   rendu"
+  MaxOptimizations := 4.
   State := OptimizerState new.
   Optimizer class >> sharedVariables [ ^#(#State) ]
   "le miroir racine : seul endroit qui le nomme (optimiseur et désoptimisation)"
@@ -302,20 +326,32 @@ StBytecodes subclass: Optimizer [
   Optimizer class >> optimizeQuietly: aMethod [
     ^[self optimize: aMethod] on: Error do: [:e | self count: #failed. nil]
   ]
-  "optimise et lie aMethod ; rend la version optimisée, ou nil (rien à gagner, ou refusée)"
+  "optimise et lie aMethod ; rend la version optimisée, ou nil (rien à gagner, refusée, ou méthode
+   déjà optimisée MaxOptimizations fois : « non optimisable »)"
   Optimizer class >> optimize: aMethod [
-    | o opt |
+    | o opt key |
+    key := self keyOf: aMethod.
+    (State counts at: key ifAbsent: [0]) >= MaxOptimizations ifTrue: [self count: #exhausted. ^nil].
     o := self new.
     opt := o build: aMethod.
     opt isNil ifTrue: [self count: #refused. ^nil].
     self mirror linkOptimized: opt for: aMethod dependencies: o dependencies.
+    State counts at: key put: (State counts at: key ifAbsent: [0]) + 1.
     self count: #optimized.
     ^opt
   ]
+  Optimizer class >> keyOf: aMethod [ ^aMethod methodClass -> aMethod selector ]
+  "oublie les optimisations comptées de aMethod (tests : une même méthode optimisée par plusieurs)"
+  Optimizer class >> forget: aMethod [ State counts removeKey: (self keyOf: aMethod) ifAbsent: [nil] ]
+  "aMethod (sa classe et son sélecteur) peut-elle encore être optimisée ?"
+  Optimizer class >> maxOptimizations [ ^MaxOptimizations ]
+  Optimizer class >> isExhausted: aMethod [ ^(State counts at: (self keyOf: aMethod) ifAbsent: [0]) >= MaxOptimizations ]
+  "rapport (Smalltalk optimizer)"
+  Optimizer class >> report [ ^OptimizerReport new setCounters: (self control: #report) stats: self stats copy running: self isRunning ]
   "version optimisée de aMethod sans la lier (tests), ou nil"
   Optimizer class >> versionOf: aMethod [ ^self new build: aMethod ]
   "classes de l'optimiseur : leurs méthodes ne sont pas optimisées"
-  Optimizer class >> ownClasses [ ^{Optimizer. Optimizer class. OptimizerState. StBytecodeReader. Deoptimizer. Deoptimizer class. DeoptFrame. DeoptPoint. DeoptMap. DeoptClosure. OptScope. OptClosure. OptimizerBail} ]
+  Optimizer class >> ownClasses [ ^{Optimizer. Optimizer class. OptimizerState. StBytecodeReader. Deoptimizer. Deoptimizer class. DeoptFrame. DeoptPoint. DeoptMap. DeoptClosure. OptScope. OptClosure. OptimizerBail. OptimizerReport} ]
 
   dependencies [ ^deps asArray ]
   "aMethod peut-elle être optimisée ?"
@@ -479,11 +515,15 @@ StBytecodes subclass: Optimizer [
     marks := Array new: 1100.
     placeholders := Dictionary new.
     profileSites do: [:info | (info at: 2) do: [:p | placeholders at: p put: true]].
+    origins := OrderedCollection new.
+    scopes := OrderedCollection new.
     root := OptScope root: method reader: reader.
+    self noteScope: root.
     root ints: (self intSlotsOf: method reader: reader).
     self emitScope: root.
     inlined = 0 ifTrue: [^nil].
     "la carte en dernier littéral (lue par le runtime)"
+    map setOrigins: origins asArray scopes: scopes asArray.
     self literal: validity.
     lits add: map.
     (n > MaxCodeBytes or: [lits size > 255 or: [nextSlot > 255 or: [maxDepth > 900]]]) ifTrue: [^nil].
@@ -511,6 +551,7 @@ StBytecodes subclass: Optimizer [
       d := s reader depthAt: pc.
       d isNil ifFalse: [
         s labelAt: pc put: n.
+        origins add: n; add: s id; add: pc.
         d := s stackBase + d.
         self mergeAt: pc in: s depth: d falls: falls.
         maxDepth := maxDepth max: d + 3.
@@ -811,6 +852,7 @@ StBytecodes subclass: Optimizer [
     s method: m reader: (StBytecodeReader on: m) kind: #callee parent: p site: pc base: d0 outer: nil
       selfTemp: t selfClass: aClass.
     s chain size > MaxScopeDepth ifTrue: [self bail].
+    self noteScope: s.
     s ints: (self intSlotsOf: m reader: s reader).
     temps := self newTemps: m numTemps.
     s slots: argSlots , ((0 to: m numTemps - 1) collect: [:k | temps + k]).
@@ -819,6 +861,11 @@ StBytecodes subclass: Optimizer [
     self place: s endLabel.
     marks at: d0 + 1 put: nil.
     self addDep: m selector
+  ]
+  "numéro de la portée (table du profileur)"
+  noteScope: s [
+    s id: scopes size.
+    scopes add: (Array with: s method with: (s parent isNil ifTrue: [-1] ifFalse: [s parent id]) with: (s sitePc ifNil: [0]))
   ]
   resetTemps: t count: k [ 0 to: k - 1 do: [:j | self emitOp: PushNil. self emitOp: StoreTemp x: t + j. self emitOp: Pop] ]
   "envoi dans une portée inlinée : value… à un bloc inliné (son corps), ou envoi à self d'une appelée
@@ -868,6 +915,7 @@ StBytecodes subclass: Optimizer [
     b method: bm reader: (StBytecodeReader on: bm) kind: #block parent: s site: pc base: rpos outer: cs
       selfTemp: cs selfTemp selfClass: cs selfClass.
     (b chain size > MaxScopeDepth or: [(b chain includes: cs) not]) ifTrue: [self bail].
+    self noteScope: b.
     b ints: (self intSlotsOf: bm reader: b reader).
     b slots: (self popArgs: y base: rpos then: Pop).
     temps := self newTemps: bm numTemps.
@@ -901,7 +949,7 @@ Object subclass: OptClosure [
  selfTemp : case de self (nil : self de la méthode optimisée), selfClass sa classe exacte (nil : pas
  connue) ; slots : par case d'origine, la case physique ou une OptClosure"
 Object subclass: OptScope [
-  | method reader kind parent sitePc stackBase outer selfTemp selfClass slots labels merges endLabel ints |
+  | method reader kind parent sitePc stackBase outer selfTemp selfClass slots labels merges endLabel ints id |
   OptScope class >> root: aMethod reader: aReader [
     ^self new
       method: aMethod reader: aReader kind: #method parent: nil site: nil base: 0 outer: nil selfTemp: nil selfClass: nil;
@@ -921,6 +969,7 @@ Object subclass: OptScope [
   merges [ ^merges ] endLabel [ ^endLabel ]
   "cases d'origine qui ne reçoivent que des entiers attendus (Optimizer>>intSlotsOf:reader:)"
   ints [ ^ints ifNil: [#()] ] ints: aSet [ ints := aSet ]
+  id [ ^id ] id: anInteger [ id := anInteger ]
   labelAt: pc [ ^labels at: pc + 1 ]
   labelAt: pc put: anInteger [ labels at: pc + 1 put: anInteger ]
   isRoot [ ^kind == #method ]
@@ -950,6 +999,42 @@ Object subclass: OptScope [
   receiverSource [ ^selfTemp isNil ifTrue: [#self] ifFalse: [Array with: #slot with: selfTemp] ]
 ]
 
+"rapport de l'optimiseur (Smalltalk optimizer) : liens faits et défaits (invalidations), versions
+ vivantes, désoptimisations, méthodes mises en file par le runtime, seuil, comptes de l'optimiseur,
+ et les méthodes optimisées"
+Object subclass: OptimizerReport [
+  | counters stats running |
+  setCounters: anArray stats: aDictionary running: aBoolean [ counters := anArray. stats := aDictionary. running := aBoolean ]
+  linksMade [ ^counters at: 1 ]
+  invalidations [ ^counters at: 2 ]
+  live [ ^counters at: 3 ]
+  deoptimizations [ ^counters at: 4 ]
+  queued [ ^counters at: 5 ]
+  threshold [ ^counters at: 6 ]
+  methods [ ^counters at: 7 ]
+  stats [ ^stats ]
+  isRunning [ ^running ]
+  printOn: aStream [
+    aStream nextPutAll: 'Optimiseur : '; nextPutAll: (running ifTrue: ['en marche'] ifFalse: ['arrêté']);
+      nextPutAll: ', seuil '; print: self threshold; nl.
+    aStream nextPutAll: '  optimisées '; print: (stats at: #optimized);
+      nextPutAll: ', refusées '; print: (stats at: #refused);
+      nextPutAll: ', épuisées '; print: (stats at: #exhausted);
+      nextPutAll: ', erreurs '; print: (stats at: #failed); nl.
+    aStream nextPutAll: '  liens '; print: self linksMade;
+      nextPutAll: ', invalidations '; print: self invalidations;
+      nextPutAll: ', vivantes '; print: self live;
+      nextPutAll: ', désoptimisations '; print: self deoptimizations;
+      nextPutAll: ', mises en file '; print: self queued.
+    self methods do: [:m | aStream nl; nextPutAll: '  '; print: m methodClass; nextPutAll: '>>'; nextPutAll: m selector]
+  ]
+]
+
+SystemDictionary extend [
+  "rapport de l'optimiseur adaptatif (méthodes optimisées, désoptimisations, invalidations)"
+  optimizer [ ^Optimizer report ]
+]
+
 CompiledMethod extend [
   bytecodes [ ^bytecodes ]
   stackSize [ ^stackSize ]
@@ -957,4 +1042,4 @@ CompiledMethod extend [
 
 "unité du noyau : noms libres déclarés (82-units.st, vérifié par tests/sunit/kernelunits.st)"
 "requires: Array Association ByteArray CompiledMethod Context Dictionary Error Object OrderedCollection Semaphore Set
-  SmallInteger StBytecodes StructureMirror"
+  SmallInteger StBytecodes StructureMirror SystemDictionary"

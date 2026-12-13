@@ -1458,7 +1458,8 @@
   ; méthodes optimisées (32-optimized)
   (if opt-entries (set! opt-entries (call f opt-entries)))
   (if opt-queue (set! opt-queue (call f opt-queue)))
-  (if opt-sem (set! opt-sem (call f opt-sem))))
+  (if opt-sem (set! opt-sem (call f opt-sem)))
+  (if opt-map-class (set! opt-map-class (call f opt-map-class))))
 
 ; f appliquée à toutes les racines : globales Lisp (roots-map!), st-roots, symboles
 (define (gc-map-roots! f)

@@ -204,8 +204,11 @@
 (define (prof-push-frames! c pc)
   (while (and c (!= c st-nil) (ptr? c) (< (vec-len prof-frames) (* 2 prof-max-depth)))
     (let ((m (oop-at c c-method)))
-      (vec-push! prof-frames (prof-key m))
-      (vec-push! prof-frames (prof-line m (- pc 1))))
+      ; activation optimisée : ses méthodes d'origine, inlinées comprises (32-optimized)
+      (if (not (opt-prof-frames! m (- pc 1)))
+          (begin
+            (vec-push! prof-frames (prof-key m))
+            (vec-push! prof-frames (prof-line m (- pc 1))))))
     (set! c (oop-at c c-sender))
     (if (and (!= c st-nil) (ptr? c)) (set! pc (int-val (oop-at c c-pc))))))
 

@@ -67,6 +67,7 @@ TestCase subclass: OptimizerTest [
     [m sendProfile isNil and: [n < 30000]] whileTrue: [aBlock value. n := n + 1].
     m sendProfile isNil ifTrue: [^self skip: 'JIT des méthodes coupé'].
     5 timesRepeat: aBlock.
+    Optimizer forget: m.
     ^Optimizer optimize: m
   ]
   testMonomorphicSitesAreInlined [
@@ -178,6 +179,41 @@ TestCase subclass: OptimizerTest [
     (self expect: opt notNil) to beTrue.
     "probe : une activation désoptimisée (la version de walked:), puis la fin dans l'originale"
     (self expect: (b walked: p)) to equal: 7
+  ]
+  "étape 8 : rapport (Smalltalk optimizer), réoptimisations bornées par méthode"
+  testReportListsOptimizedMethods [
+    | b opt r |
+    b := OptzBench new.
+    opt := self optimize: #loop:n: warm: [b loop: (self pt: 3 y: 4) n: 5].
+    (self expect: opt notNil) to beTrue.
+    r := Smalltalk optimizer.
+    (self expect: (r methods includes: OptzBench >> #loop:n:)) to beTrue.
+    (self expect: r live >= 1 & (r linksMade >= 1)) to beTrue.
+    (self expect: (r printString includesSubstring: 'OptzBench>>loop:n:')) to beTrue.
+    Optimizer mirror linkOptimized: nil for: OptzBench >> #loop:n: dependencies: #().
+    r := Smalltalk optimizer.
+    (self expect: (r methods includes: OptzBench >> #loop:n:)) to beFalse.
+    (self expect: r invalidations >= 1) to beTrue
+  ]
+  testReoptimizationIsBounded [
+    | b m opt n k expected |
+    b := OptzBench new.
+    expected := b loop: (self pt: 3 y: 4) n: 500.
+    opt := self optimize: #loop:n: warm: [b loop: (self pt: 3 y: 4) n: 5].
+    (self expect: opt notNil) to beTrue.
+    m := OptzBench >> #loop:n:.
+    "chaque tour : lien défait (invalidation), activations de l'originale jusqu'à un profil, réoptimisation"
+    n := 1.
+    [n <= 10 and: [
+      Optimizer mirror linkOptimized: nil for: m dependencies: #().
+      k := 0.
+      [m sendProfile isNil and: [k < 30000]] whileTrue: [b loop: (self pt: 3 y: 4) n: 5. k := k + 1].
+      5 timesRepeat: [b loop: (self pt: 3 y: 4) n: 5].
+      (Optimizer optimize: m) notNil]] whileTrue: [n := n + 1].
+    (self expect: n) to equal: Optimizer maxOptimizations.
+    (self expect: (Optimizer isExhausted: m)) to beTrue.
+    "la version liée reste juste"
+    (self expect: (b loop: (self pt: 3 y: 4) n: 500)) to equal: expected
   ]
   testRefusals [
     (self expect: (Optimizer versionOf: SmallInteger >> #+)) to beNil.

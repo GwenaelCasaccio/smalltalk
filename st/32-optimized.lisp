@@ -56,6 +56,9 @@
             (if v (oop-at-put! v 1 st-false)))
           ; version défaite : ses activations se désoptimisent quand elles redeviennent actives
           (ctx-at-put! (oop-at e 1) m-jit opt-dead-jit)
+          ; l'originale peut revenir dans la file (réoptimisation, bornée par l'optimiseur : étape 8)
+          (let ((j (oop-at (oop-at e 0) m-jit)))
+            (if (and opt-hits (int? j) (< (int-val j) -1)) (hash-put! opt-hits (- -2 (int-val j)) 0)))
           (hash-remove! opt-index (oop-oid (oop-at e 0)))
           (oop-at-put! opt-entries i st-nil)
           (set! opt-live (- opt-live 1))
@@ -161,6 +164,36 @@
 ; processus). opt-hits (mémoire Lisp) : entrée de la traduction → échantillons, -1 une fois mise en
 ; file (une traduction ne revient jamais : pas de réoptimisation à cette étape). Seulement l'hôte : le
 ; code traduit ne sert pas dans un conteneur.
+; classe des cartes (DeoptMap, dernier littéral d'une méthode optimisée), notée au premier lien :
+; le profileur reconnaît ainsi une activation optimisée (racine du GC)
+(define opt-map-class 0)
+; une activation de la méthode optimisée m au pc : ses cadres d'origine (méthode inlinée au plus
+; intérieur d'abord) ajoutés au relevé du profileur, d'après la table de la carte (origins : triplets
+; pc optimisé, portée, pc d'origine ; scopes : #(méthode parent pcDuSite)) ; 0 si m n'est pas optimisée
+(define (opt-prof-frames! m pc)
+  (let ((lits (meth-lits m)) (mp 0) (r 0))
+    (if (and opt-map-class (!= lits st-nil) (> (oop-size lits) 0))
+        (begin
+          (set! mp (oop-at lits (- (oop-size lits) 1)))
+          (if (and (ptr? mp) (= (oop-class mp) opt-map-class) (ptr-array? (oop-at mp 2)) (ptr-array? (oop-at mp 3)))
+              (let ((org (oop-at mp 2)) (scopes (oop-at mp 3)) (i 0) (k -1) (s 0) (o 0) (n 0))
+                (while (< (+ i 2) (oop-size org))
+                  (if (<= (int-val (oop-at org i)) pc) (set! k i))
+                  (set! i (+ i 3)))
+                (if (>= k 0)
+                    (begin
+                      (set! s (int-val (oop-at org (+ k 1))))
+                      (set! o (int-val (oop-at org (+ k 2))))
+                      (while (and (>= s 0) (< s (oop-size scopes)) (< n 64))
+                        (let ((d (oop-at scopes s)))
+                          (vec-push! prof-frames (prof-key (oop-at d 0)))
+                          (vec-push! prof-frames (prof-line (oop-at d 0) o))
+                          (set! o (int-val (oop-at d 2)))
+                          (set! s (int-val (oop-at d 1)))
+                          (set! n (+ n 1))))
+                      (set! r 1)))))))
+    r))
+
 (define opt-threshold 0)
 (define opt-countdown 0)
 (define opt-hits 0)
@@ -205,9 +238,13 @@
         (if opt-sem (sem-signal! opt-sem)))))
 
 ; StructureMirror>>optimizerControl: x (miroir racine) : x Semaphore = le sémaphore de l'optimiseur,
-; SmallInteger = le seuil (0 coupe), nil = rien ; rend la prochaine méthode de la file, ou nil
+; SmallInteger = le seuil (0 coupe), nil = rien ; rend la prochaine méthode de la file, ou nil ;
+; #report : #(liens faits, défaits, vivants, désoptimisations, méthodes mises en file, seuil, originales
+; liées) (étape 8)
 (define (opt-control-prim! argc)
   (let ((rcv (arg! argc 0)) (x (arg! argc 1)))
+    (if (and (= argc 1) (= rcv st-smirror) (!= st-smirror 0) (ptr? x) (= (oop-class x) cls-symbol) (st-str= x "report"))
+        (return (opt-report! argc)))
     (if (and (= argc 1) (= rcv st-smirror) (!= st-smirror 0)
              (or (= x st-nil) (and (int? x) (>= (int-val x) 0)) (and (ptr? x) (= (oop-class x) (find-class "Semaphore")))))
         (begin
@@ -223,6 +260,22 @@
                 (prim-return! argc m))
               (prim-return! argc st-nil)))
         0)))
+
+(define (opt-report! argc)
+  (gc-ensure! (* 8 (+ 32 opt-live)))
+  (let ((r (array-new 7)) (a (array-new opt-live)) (i 0) (k 0))
+    (while (and (< i opt-nentries) (< k opt-live))
+      (let ((e (oop-at opt-entries i)))
+        (if (!= e st-nil) (begin (ctx-at-put! a k (oop-at e 0)) (set! k (+ k 1)))))
+      (set! i (+ i 1)))
+    (ctx-at-put! r 0 (st-int opt-links-made))
+    (ctx-at-put! r 1 (st-int opt-links-undone))
+    (ctx-at-put! r 2 (st-int opt-live))
+    (ctx-at-put! r 3 (st-int opt-deopts))
+    (ctx-at-put! r 4 (st-int opt-queued))
+    (ctx-at-put! r 5 (st-int opt-threshold))
+    (ctx-at-put! r 6 a)
+    (prim-return! argc r)))
 
 ; démarrage (pilote des harnais, st --st-opt) : seuil t ; t > 0 lance l'optimiseur (Optimizer start)
 (define (opt-start! t)
@@ -270,6 +323,9 @@
                     (ctx-at-put! copy i (oop-at src i))
                     (set! i (+ i 1)))
                   (opt-link! (arg! argc 2) (arg! argc 1) copy e)
+                  (let ((lits (meth-lits (arg! argc 1))))
+                    (if (and (= opt-map-class 0) (!= lits st-nil) (> (oop-size lits) 0) (ptr? (oop-at lits (- (oop-size lits) 1))))
+                        (set! opt-map-class (oop-class (oop-at lits (- (oop-size lits) 1))))))
                   (prim-return! argc (arg! argc 2)))))))
       ((= n 357)
        ; CompiledMethod>>optimizedVersion → la méthode optimisée liée, ou nil

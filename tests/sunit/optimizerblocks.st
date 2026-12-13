@@ -57,6 +57,7 @@ TestCase subclass: OptimizerBlocksTest [
     [m sendProfile isNil and: [n < 30000]] whileTrue: [aBlock value. n := n + 1].
     m sendProfile isNil ifTrue: [^self skip: 'JIT des méthodes coupé'].
     5 timesRepeat: aBlock.
+    Optimizer forget: m.
     ^Optimizer optimize: m
   ]
   "un bloc a été inliné : un point de la carte (après un envoi de son corps) a un cadre de bloc"
@@ -74,6 +75,28 @@ TestCase subclass: OptimizerBlocksTest [
     (self expect: (b perform: sel)) to equal: expected
   ]
   testDo [ self check: #sumDo ]
+  "étape 8 : le profileur attribue le temps d'un itérateur inliné à sa méthode (table de la carte),
+   et le débogueur voit les méthodes d'origine (cadres désoptimisés)"
+  testProfilerSeesInlinedIterators [
+    | b opt r f |
+    b := self bench.
+    opt := self optimize: #sumDo warm: [b sumDo].
+    (self expect: opt notNil) to beTrue.
+    r := Profiler spyOn: [3000 timesRepeat: [b sumDo]] period: 997 counts: false.
+    f := r data functions detect: [:x | (x name endsWith: '>>do:') and: [(x selfTotal at: 1) > 0]] ifNone: [nil].
+    (self expect: f notNil) to beTrue
+  ]
+  testDebuggerFramesAreDeoptimized [
+    | b opt frames |
+    b := self bench.
+    b hook: [:e | e].
+    opt := self optimize: #hooked warm: [b hooked].
+    (self expect: opt notNil) to beTrue.
+    b hook: [:e | e = 5 ifTrue: [frames := (Debugger basicNew framesFrom: thisContext) collect: [:c | c method]]].
+    b hooked.
+    (self expect: (frames anySatisfy: [:m | m == (OptbBench >> #hooked)])) to beTrue.
+    (self expect: (frames anySatisfy: [:m | m == opt])) to beFalse
+  ]
   testInjectInto [ self check: #sumInject ]
   testSelect [ self check: #odds ]
   testCollect [ self check: #doubles ]

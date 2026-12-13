@@ -71,6 +71,7 @@ TestCase subclass: OptimizerFuzzTest [
       [m sendProfile isNil and: [tries < 2000]] whileTrue: [self outcomes: sel. tries := tries + 1].
       m sendProfile isNil ifTrue: [^self skip: 'JIT des méthodes au seuil par défaut : fuzz trop long'].
       3 timesRepeat: [self outcomes: sel].
+      Optimizer forget: m.
       opt := Optimizer optimize: m.
       opt isNil ifFalse: [optimized := optimized + 1].
       after := self outcomes: sel.

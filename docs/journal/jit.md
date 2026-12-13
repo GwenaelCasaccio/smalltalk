@@ -282,3 +282,26 @@ de base ; désoptimisation en Smalltalk. Étapes : issues #59 et #50 à #58.
   après optimisation ; six autres graines à 60 méthodes essayées sans écart. Test d'`INT_ARITH` dont
   le repli donne les grands entiers (doublement au-delà de `maxVal`). `deoptimization.st` : la liste
   des liens du test aux processus préemptés est protégée (deux processus y ajoutaient en même temps).
+
+- Étape 8 (#57), **outils et mémoire du code bornée**. Rapport `Smalltalk optimizer`
+  (`OptimizerReport`, d'après `StructureMirror>>optimizerControl: #report` : liens faits, défaits,
+  vivants, désoptimisations, mises en file, seuil, originales liées ; plus les comptes de
+  l'optimiseur, dont `#exhausted`). Débogueur : `Exception>>debugFrames` et `Debugger>>framesFrom:`
+  désoptimisent la chaîne (`Deoptimizer deoptimizeChainFrom:`) avant de la montrer ; une activation
+  optimisée au sommet d'un processus suspendu reste (elle se désoptimise à son prochain point).
+  Profileur : la carte (`DeoptMap`) porte une table `origins` (triplets pc optimisé, portée, pc
+  d'origine, notés à l'émission de chaque instruction d'origine) et `scopes` (méthode, portée parente
+  dynamique, pc du site) ; `prof-push-frames!` remplace le cadre d'une version optimisée par la chaîne
+  des méthodes d'origine (`opt-prof-frames!`, classe de la carte notée au premier lien, racine du GC).
+  Réoptimisation : un lien défait remet l'originale en état d'entrer dans la file (compteur
+  d'échantillons remis à zéro) ; l'optimiseur compte les optimisations par classe et sélecteur et
+  s'arrête à 4 (`MaxOptimizations` : chaque version traduite laisse ≈ 1 700 instructions de code et sa
+  mémoire Lisp, jamais rendues). Pas de variable `ST_OPT=0` à part : le seuil 0 coupe déjà (défaut).
+  *Correction de l'étape 5* : les blocs enchaînés du JIT des méthodes n'avaient plus de fenêtre
+  d'interruption qu'aux sauts arrière, les échantillons du profileur ne tombaient plus sur les lignes
+  d'une méthode sans boucle (`95-profile-viewer` sous `ST_JIT_THRESHOLD=1`, job `jit` bloquant) ; une
+  fenêtre entre deux blocs, seulement quand `prof-on` (pile écrite, caches relus, changement de
+  processus → rend la main). Tests : rapport et borne (`optimizer.st`), profileur et débogueur sur un
+  itérateur inliné (`optimizerblocks.st`), boucle de réoptimisations qui ne consomme plus après la
+  borne (`lispmemory.st` : ≤ 256 octets Lisp et ≤ 256 instructions de code par tour, contre ≈ 1 700
+  sans la borne) ; les assistants des tests oublient les comptes (`Optimizer forget:`).

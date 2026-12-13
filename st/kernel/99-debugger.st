@@ -81,6 +81,8 @@ Exception extend [
   debugFrames [
     | c r |
     r := OrderedCollection new.
+    "activations optimisées (JIT adaptatif) : le débogueur voit les méthodes d'origine"
+    Deoptimizer deoptimizeChainFrom: signalCtx.
     c := signalCtx.
     [c notNil and: [c receiver == self]] whileTrue: [c := c sender].
     (c notNil and: [(#(#error: #doesNotUnderstand: #halt) includes: c method selector) and: [c method methodClass == Object]])
@@ -398,6 +400,7 @@ Application subclass: Debugger [
   framesFrom: aContext [
     | r c |
     r := OrderedCollection new.
+    Deoptimizer deoptimizeChainFrom: aContext.
     c := aContext.
     [c notNil and: [c ~~ floor]] whileTrue: [r add: c. c := c sender].
     ^r
@@ -571,7 +574,7 @@ Application subclass: Debugger [
 ]
 
 "unité du noyau : noms libres déclarés (82-units.st, vérifié par tests/sunit/kernelunits.st)"
-"requires: Application Array Association Capability Character CompiledMethod Compiler Context ContextMirror
+"requires: Application Array Association Capability Character CompiledMethod Compiler Context ContextMirror Deoptimizer
   Desktop Dictionary Error Exception IdentityDictionary Inspector Label LineInput ListView
   MessageNotUnderstood Object OrderedCollection Processor Semaphore Set SplitView String StructureMirror
   TextView Theme ToolEval ToolJob Transcript TyContext TyRef TyType TypeChecker TypeEnvironment VatError
