@@ -62,8 +62,12 @@ appel direct du code compilé de l'appelé. Les **contextes restent ceux de l'in
 débogueur, exceptions, retours non locaux, processus préemptés et pas à pas sont inchangés. Une
 méthode dont le code est trop gros ou inhabituel reste interprétée. Gain ≈ 1,4 à 1,7 fois sur les
 calculs longs. Les blocs de la traduction se suivent dans l'ordre du code, chacun gardé par un test
-du pc : passer au bloc suivant ou sauter en avant continue dans le même tour, seuls les sauts arrière
-reviennent au début (fenêtre d'interruption).
+du pc (un local de la fonction : `ip-pc` n'est écrit qu'aux fenêtres d'interruption, aux sorties et
+avant les fonctions du runtime qui le lisent) : passer au bloc suivant ou sauter en avant continue
+dans le même tour. Une boucle (saut arrière à la fin d'un bloc, régions emboîtées) est une boucle de
+la fonction : son saut arrière revient directement à son premier bloc, après une fenêtre
+d'interruption ; les autres sauts arrière reviennent au début. Un envoi sans argument dont le cache en
+ligne désigne un accesseur (`^ivar`) lit le champ sur place.
 
 ## Étage 3 : optimiseur adaptatif (épique du JIT adaptatif)
 

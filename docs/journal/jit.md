@@ -448,3 +448,47 @@ Suite de l'épique #60. Étapes : issues #62 à #68.
   désoptimisation et `lispmemory.st` sous `ST_JIT_THRESHOLD=1 ST_OPT_THRESHOLD=1` et `ST_GC_STEP` ;
   tests qui lancent le binaire (`bootstrap`, `chat`, `extensions`, `image`, `lispdebug`, `odb`,
   `profiler`).
+
+- Étape 2 (#64), **boucles et envois moins chers dans le code traduit** (2026-12-13). Mesures au JIT
+  de seuil 1 (`ops.st` de l'étape 0, instructions par tour) : boucle vide 150 → 127, accès à une
+  temporaire 158 → 135, envoi vers un accesseur 399 → 231, envoi avec activation 1 003 → 1 001 (le
+  gain du pc local et de `m-jit`, −37, est repris par la garde de l'accesseur, voir plus bas). Bancs au seuil par
+  défaut, contre la référence de l'étape 1 : tous plus rapides, de −0,7 % (dbcodec) à −6,9 %
+  (ocollection), windowmove −6,7 %, composite −6,3 %, pixels −6,1 %, icons −6,1 %, cells −3,7 %.
+  *Régions des boucles* : un saut arrière qui finit un bloc devient une boucle Lisp autour des blocs de
+  sa cible à lui (régions disjointes ou emboîtées, sinon le saut repasse par le début comme avant) ;
+  il y revient directement, après la fenêtre d'interruption. Seul : −3 instructions par tour (le retour
+  au début coûtait peu) ; le gain vient du reste.
+  *pc local* : les blocs testent un local `pc` au lieu de la globale `ip-pc` (lecture d'un local :
+  une instruction de moins) ; `ip-pc` est écrit aux fenêtres (fin de tour, fin de région, profil), aux
+  sorties, aux envois (passé en argument, comme avant) et sur les chemins d'échec fatals ; `ip-sp`
+  seulement par les sauts arrière (un saut en avant reste dans le tour : le bloc visé suit ; les deux
+  cibles d'un saut conditionnel ont la même profondeur) ; `p` (un bloc a tourné) posé une fois par tour
+  au lieu d'à chaque bloc ; pas de second test du pc pour un bloc sans point de reprise ; à la fin
+  d'une région, les caches `c`, `l`, `s` ne sont plus relus : une collecte pendant la fenêtre fait
+  rendre la main (`gc-moves` comparé à celui du début du tour, `g`).
+  *`m-jit` plié* : défini dans `31-stjit.lisp`, il était lu comme une variable (du code exécuté au
+  niveau principal plus tôt pouvait le lire avant son `define`) : chaque `(oop-at m m-jit)` faisait
+  lecture, addition et multiplication, à chaque activation et dans `ctx-cache!`. Défini avec les
+  autres champs dans `20-bytecode.lisp` : −20 instructions par envoi avec activation.
+  *Accesseurs sur place* : un envoi sans argument dont le cache en ligne (cellule valable, même classe,
+  même entrée) désigne une méthode rapide `^ivar` lit le champ dans le code traduit, sans `stjit-send!`
+  ni `quick!` ; gardes de SEND_SPECIAL (`prof-counting`, `step-proc`, `fwd-live`). Les gardes sont
+  dans l'ordre qui fait échouer vite un envoi ordinaire (époque, puis genre de la méthode) : il paie
+  encore ≈ 35 instructions, contre ≈ 145 gagnées par accesseur ; les bancs tranchent (tous plus
+  rapides).
+  *Pas fait* : l'activation et le retour restent ceux du runtime (`stjit-activate!` ≈ 230 instructions,
+  `stjit-send!` ≈ 185, `ctx-alloc`, `ctx-recycle!`, `do-return!`, `ctx-cache!` ≈ 70 chacun) : chaque
+  part est petite et nécessaire tant que les contextes sont ceux de l'interpréteur ; moins cher
+  demanderait des cadres non matérialisés, hors de cette étape. La boucle vide reste au-dessus de 90 :
+  les gardes de blocs (tests du pc) coûtent tant que les blocs sont enchaînés par une machine à états.
+  Tests : `43-stjit.st` (accesseur sur un site polymorphe avec méthode ordinaire et SmallInteger,
+  accesseur redéfini, objet transféré ; aussi sous `ST_GC_VERIFY`, `ST_GC_STEP`,
+  `STL_COMPILER=smalltalk`), programmes Smalltalk et du runtime au JIT de seuil 1 (avant les
+  accesseurs), suites de l'optimiseur, de la désoptimisation et `lispmemory.st` sous
+  `ST_JIT_THRESHOLD=1 ST_OPT_THRESHOLD=1`.
+  *Aussi* : `rpc.st` dépassait parfois son délai sous `ST_GC_VERIFY=1 ST_GC_YOUNG=65536` (variantes de
+  la PR #92) : le sémaphore du gestionnaire de test était créé paresseusement par deux processus ;
+  préempté entre le test de nil et l'affectation, le traitement de `'slow'` installait un second
+  sémaphore et l'attendait sans fin (reproduit en forçant un `Processor yield` à cet endroit). Créé
+  dans `new`.
