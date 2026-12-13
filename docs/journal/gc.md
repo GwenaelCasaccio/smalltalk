@@ -306,3 +306,23 @@ sur les programmes `8*` et sur tous les programmes sous `ST_GC_STEP`.
 `Delay` ne compare plus que les résultats : au réveil d'un enfant garé sur une échéance, son horloge saute
 à l'heure de l'arbre, et l'égalité des mémoires dépend du rythme des voisins. « Mémoire différente »
 n'était attendu que par chance : une fois la demande `processus` faite au repos, la CI a obtenu « égale ».
+
+## Repli d'une allocation refusée qui ne finissait pas (2026-12-14)
+
+Sous `ST_JIT_THRESHOLD=1`, `89-replica-persist.st` ne finissait plus dans la CI (jobs du JIT tués à
+60 minutes) après l'étape 4 de l'optimiseur, qui ne touche pas au GC : le noyau un peu différent
+déplaçait le rythme. Localement aussi : sans fin, déterministe, mais une ligne de plus dans le programme
+(un `displayNl`) suffisait à faire apparaître ou disparaître la boucle. Trouvé par une boucle de
+tranches dans le harnais (`run_slice`, même exécution) qui montrait la pile Lisp détaillée tous les
+milliards d'instructions : `basicNew:` refusé, son repli `collectAfterFailedAllocation` →
+`Smalltalk gc` (cycles qui finissent, ≈ 8 G d'instructions chacun) → nouvel essai refusé, sans fin.
+Le repli devait renoncer après deux essais (`primGcStep: -3`, compte `gc-alloc-retries`), mais le
+compte repartait de 0 de deux façons :
+- un gros objet : `gc-ensure-bounded!` réussissait (compte remis à 0), puis la primitive échouait faute
+  de bloc d'un seul tenant dans l'ancien tas (`ol-limit - ol-free`). Ce contrôle est maintenant dans
+  `gc-ensure-bounded!`, avant la remise à 0 (retiré de `basicNew:` et de `shallowCopy`) ;
+- pendant la collecte du repli, préemptible, les autres processus (lecteurs des sessions, réflecteur)
+  allouaient avec succès, et chaque réussite remettait le compte à 0. Le compte appartient maintenant au
+  processus qui refait l'essai (`gc-alloc-seq`, son numéro) : seule sa réussite le remet à 0.
+Test : `tests/st/53-gc-limits.lisp` (réussite d'un autre processus : compte gardé ; du processus du
+repli : remis à 0). Le programme repasse en 20 s sous `ST_JIT_THRESHOLD=1`.

@@ -171,7 +171,6 @@
           (let ((bytes (+ 24 (* 8 (data-words (oop-fmt rcv) (oop-size rcv))))))
             (cond ((> bytes (- sth-max sth-base)) 0)
                   ((= (gc-ensure-bounded! bytes) 0) 0)
-                  ((and (> bytes young-max) (< (- ol-limit ol-free) bytes)) (set! gc-alloc-failed 1) 0)
                   (else
                    (let ((o (arg! argc 0)))
                      (let ((c (oop-alloc (oop-class o) (oop-fmt o) (oop-size o))))
@@ -220,8 +219,10 @@
                   ; essais épuisés : la réserve de secours est entamée (alerte de niveau 4, étape 6)
                   ; et un dernier essai est fait, le tas pouvant grandir jusqu'au bout
                   (cond ((and f (< gc-alloc-retries 2))
+                         (set! gc-alloc-seq (if ip-proc (int-val (oop-at ip-proc 4)) 0))
                          (set! gc-alloc-retries (+ gc-alloc-retries 1)) (prim-return! argc st-true))
                         ((and f (low-space-spare-take!))
+                         (set! gc-alloc-seq (if ip-proc (int-val (oop-at ip-proc 4)) 0))
                          (low-space-notify!) (set! gc-alloc-retries (+ gc-alloc-retries 1)) (prim-return! argc st-true))
                         (else (set! gc-alloc-retries 0) (prim-return! argc st-false)))))
                ; un Semaphore : signalé quand l'occupé franchit un seuil (alerte de mémoire basse,

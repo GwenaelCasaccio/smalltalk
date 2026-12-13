@@ -1663,6 +1663,10 @@
 (define gc-ensure-ok 1)
 (define gc-alloc-failed 0)
 (define gc-alloc-retries 0)
+; numéro (seq, entier brut) du processus dont le repli refait l'essai : seule sa réussite remet le compte
+; à 0. Une allocation réussie d'un autre processus pendant la collecte du repli (préemptible : les
+; autres tournent) le remettait à 0 et le repli ne finissait jamais (89-replica-persist.st)
+(define gc-alloc-seq 0)
 (define (gc-ensure-bounded! bytes)
   (set! gc-bounded 1)
   ; un gros objet ne prend pas la réserve de secours (étape 6), même quand le tas, grandi jusqu'au
@@ -1672,9 +1676,15 @@
                          0 1))
   (if gc-ensure-ok (gc-ensure! bytes))
   (set! gc-bounded 0)
+  ; un gros objet demande aussi un bloc d'un seul tenant dans l'ancien tas : sans lui, c'est un échec
+  ; comme un autre. Vérifié ici, avant de remettre gc-alloc-retries à 0 : vérifié après, par la
+  ; primitive, le compte des essais repartait de 0 à chaque essai, et le repli (collecte, nouvel
+  ; essai) ne finissait jamais quand une collecte ne refait pas le bloc (ancien tas morcelé à sa
+  ; taille maximale : 89-replica-persist.st sous ST_JIT_THRESHOLD=1, CI de l'étape 4 de l'optimiseur)
+  (if (and gc-ensure-ok (> bytes young-max) (< (- ol-limit ol-free) bytes)) (set! gc-ensure-ok 0))
   ; gc-ensure-ok remis à 1 : hors du mode borné, gc-ensure! cherche toujours la place d'un gros objet
   (if gc-ensure-ok
-      (begin (if gc-alloc-retries (set! gc-alloc-retries 0)) 1)
+      (begin (if (and gc-alloc-retries (or (= ip-proc 0) (= (int-val (oop-at ip-proc 4)) gc-alloc-seq))) (set! gc-alloc-retries 0)) 1)
       (begin (set! gc-ensure-ok 1) (set! gc-alloc-failed 1) 0)))
 ; place pour promouvoir la nursery : l'ancien tas grandit s'il manque de quoi garder sa réserve, ou
 ; d'un bloc d'un seul tenant s'il est trop morcelé ; 1 si une collecte mineure est sûre

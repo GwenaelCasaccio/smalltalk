@@ -146,7 +146,6 @@
                          ; travail borné du GC seulement : sans place (ou sans bloc d'un seul tenant
                          ; pour un gros objet), échec ; le repli collecte en Smalltalk et refait l'essai
                          ((= (gc-ensure-bounded! bytes) 0) 0)
-                         ((and (> bytes young-max) (< (- ol-limit ol-free) bytes)) (set! gc-alloc-failed 1) 0)
                          (else (prim-return! argc (new-sized (arg! argc 0) (int-val (arg! argc 1))))))))
              0)))
       ((= n 50)
