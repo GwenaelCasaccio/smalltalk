@@ -524,6 +524,18 @@
           (gc-check!)
           (send! (cur-lit lit) argc 0)))))
 
+; bytecodes des méthodes optimisées (32-optimized)
+(define (op-h-test-class) (push! (st-bool (= (oop-class (top!)) (cur-lit (fetch!))))))
+(define (op-h-push-ivar-of)
+  (let ((t (fetch!)))
+    (push! (opt-ivar-at (oop-at ip-ctx (+ c-fixed t)) (fetch!)))))
+(define (op-h-store-ivar-of)
+  (let ((t (fetch!)))
+    (opt-ivar-at-put! (oop-at ip-ctx (+ c-fixed t)) (fetch!) (top!))))
+(define (op-h-push-context)
+  (ctx-escape-chain! ip-ctx)
+  (push! ip-ctx))
+
 (define op-table 0)
 
 (define (op-table-init!)
@@ -560,7 +572,11 @@
   (aset! op-table op-discard-return op-h-discard-return)
   (aset! op-table op-send-arith op-h-send-arith)
   (aset! op-table op-return-home op-h-return-home)
-  (aset! op-table op-send-special op-h-send-special))
+  (aset! op-table op-send-special op-h-send-special)
+  (aset! op-table op-test-class op-h-test-class)
+  (aset! op-table op-push-ivar-of op-h-push-ivar-of)
+  (aset! op-table op-store-ivar-of op-h-store-ivar-of)
+  (aset! op-table op-push-context op-h-push-context))
 
 (op-table-init!)
 

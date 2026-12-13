@@ -102,6 +102,13 @@
   (set! opt-index 0)
   (set! opt-live 0))
 
+; vérification d'une méthode à lier : ses bytecodes réservés sont acceptés
+(define (opt-verify! opt cls)
+  (set! vf-allow-optimized 1)
+  (let ((r (method-verify-top! opt cls)))
+    (set! vf-allow-optimized 0)
+    r))
+
 ; primitives 356 et 357
 (define (opt-prim! n argc)
   (let ((rcv (arg! argc 0)))
@@ -120,7 +127,7 @@
                ((not (and (ptr? opt) (= (oop-class opt) cls-method) (!= opt m) (= (meth-prim opt) 0)
                           (= (meth-sel opt) (meth-sel m)) (= (meth-owner opt) (meth-owner m))
                           (= (meth-nargs opt) (meth-nargs m)) (ptr-array? deps)
-                          (opt-symbols? deps) (method-verify-top! opt (meth-owner m))))
+                          (opt-symbols? deps) (opt-verify! opt (meth-owner m))))
                 0)
                (else
                 (gc-ensure! (+ 512 (* 8 (oop-size (arg! argc 3)))))
@@ -137,6 +144,19 @@
        (let ((e (if (and (ptr? rcv) (= (oop-class rcv) cls-method)) (opt-entry-of rcv) 0)))
          (prim-return! argc (if e (oop-at e 1) st-nil))))
       (else prim-unknown))))
+
+; variable d'instance i de o (PUSH_IVAR_OF), lue après une garde de classe : vérifiée quand même
+; (objet de pointeurs, champ nommé de sa classe) ; un écart est un défaut de l'optimiseur
+(define (opt-ivar-ok? o i)
+  (and (ptr? o) (= (oop-fmt o) fmt-ptr) (< i (oop-size o)) (< i (class-fixed (oop-class o)))))
+(define (opt-ivar-at o i)
+  (if (opt-ivar-ok? o i) (oop-at o i) (begin (st-fail! "PUSH_IVAR_OF: no such instance variable") 0)))
+; écriture (STORE_IVAR_OF) : comme STORE_IVAR, plus le champ du runtime qu'aucune méthode ne peut
+; écrire (le vérificateur ne connaît pas la classe de o)
+(define (opt-ivar-at-put! o i v)
+  (if (and (opt-ivar-ok? o i) (not (runtime-field? o i v)))
+      (begin (barrier! o) (oop-at-put! o i v))
+      (st-fail! "STORE_IVAR_OF: no such writable instance variable")))
 
 (define (opt-symbols? a)
   (let ((i 0) (ok 1))

@@ -121,3 +121,24 @@ de base ; désoptimisation en Smalltalk. Étapes : issues #59 et #50 à #58.
   originale redéfinie, dépendance retirée, changement de forme, collectes, refus : autre sélecteur,
   dépendances qui ne sont pas des symboles, miroir atténué), aussi sous les variantes du GC, du JIT et
   du compilateur Smalltalk.
+
+- Étape 3 (#52), **bytecodes des méthodes optimisées** (opcodes 29-32, ajoutés à la fin :
+  `20-bytecode.lisp`, `StBytecodes` de `84-stcompiler.st`) : `TEST_CLASS lit` (garde de classe :
+  true si la classe réelle du sommet est le littéral, suivi d'un saut conditionnel ; pas de garde qui
+  saute elle-même, pour ne pas toucher au calcul des sauts du vérificateur et du JIT),
+  `PUSH_IVAR_OF t i` / `STORE_IVAR_OF t i` (variable d'instance d'un autre objet que le receveur,
+  tenu dans un temporaire : corps inliné d'une méthode d'une autre classe), `PUSH_CONTEXT` (contexte
+  actif, échappé avec ses appelants). La désoptimisation sera un envoi ordinaire (`PUSH_CONTEXT` puis
+  `deoptimize:`, étape 4) plutôt qu'un opcode `DEOPT` à sémantique propre : le cas rare n'a pas besoin
+  d'un chemin dans l'interpréteur et le JIT. Le vérificateur ne les accepte que pendant
+  `linkOptimized:` (`vf-allow-optimized`, posé par `opt-verify!`) : une méthode ordinaire qui en
+  contient est refusée (« optimized-method opcode outside an optimized method »). Comme le
+  vérificateur ne connaît pas la classe de l'objet tenu par le temporaire, `PUSH_IVAR_OF` et
+  `STORE_IVAR_OF` vérifient à l'exécution (objet de pointeurs, champ nommé de sa classe, champ du
+  runtime non écrit, objet gelé, barrière) : un écart est un défaut de l'optimiseur, erreur fatale.
+  Interprétés (`op-h-…`) et traduits par le JIT des méthodes (`sj-op!`). Tests :
+  `tests/sunit/optimizedbytecodes.st` (chaque bytecode interprété puis traduit, barrière d'écriture
+  d'une valeur jeune dans un objet vieux, refus hors d'une méthode optimisée, 300 méthodes d'octets
+  au hasard : jamais installées si elles contiennent un opcode réservé, toujours une réponse du
+  vérificateur au liage) sous les variantes du GC, du JIT et du compilateur Smalltalk. Bancs
+  inchangés.
