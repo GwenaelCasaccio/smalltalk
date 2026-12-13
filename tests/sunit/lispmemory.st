@@ -1,8 +1,6 @@
 "Mémoire Lisp (malloc, jamais rendue) en régime établi : ce qu'un tour de chaque travail fait
  grossir, après les tours de mise en route (plan de la mémoire Lisp). Les fuites connues ont une borne
  (resserrée à mesure qu'elles sont corrigées) : un test échoue si une opération se met à consommer."
-"profils des envois tenus pour les traductions qui suivent (sinon : seulement l'optimiseur actif)"
-Eval [ Optimizer profileSends ]
 Object subclass: LmOptPoint [
   | x | setX: ax [ x := ax ] x [ ^x ]
 ]
@@ -60,6 +58,9 @@ TestCase subclass: LispMemoryTest [
    le compilateur qui chauffe ajouterait ses traductions"
   testReoptimizationsStopConsuming [
     | b p m round lisp code |
+    "profils tenus à partir d'ici seulement (dans tout le fichier, l'index des profils ferait grandir
+     la mémoire Lisp des autres tests à chaque traduction)"
+    Optimizer profileSends.
     b := LmOptBench new. p := LmOptPoint new setX: 2.
     m := LmOptBench >> #loop:n:.
     round := [ | k |
