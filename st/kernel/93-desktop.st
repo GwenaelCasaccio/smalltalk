@@ -1497,11 +1497,19 @@ Alt-R : tourner la découpe (pavage)   clic droit : menu contextuel'
   endOfInput: ev [
     inputEnded := true.
     (held isEmpty and: [self inputBlocked not]) ifTrue: [^quit := true].
-    held add: ev
+    self hold: ev
+  ]
+  "garde ev derrière une application occupée ; la garde (watchdogLoop) doit veiller tant que des
+   événements attendent : un bloc discret (postQuiet:, minuterie) ne la réveille pas, et sans elle
+   l'événement attendait le suivant (Ctrl-R gardé pendant la minuterie du débogueur, puis livré
+   avec la touche d'après, avant la fin du redémarrage)"
+  hold: ev [
+    held add: ev.
+    self wakeWatchdog
   ]
   dispatchOne: ev [
     self log: #in event: ev.
-    (self shouldHold: ev) ifTrue: [^held add: ev].
+    (self shouldHold: ev) ifTrue: [^self hold: ev].
     "un événement du bureau qui passe devant ce qui est gardé (application qui ne répond pas)"
     self deliver: ev overtaking: held notEmpty
   ]

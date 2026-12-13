@@ -217,6 +217,10 @@
 
 ; décodage, indices, littéraux, sauts, profondeur de pile (jusqu'au point fixe : un saut arrière
 ; peut rendre atteinte une partie déjà parcourue)
+; bytecodes des méthodes optimisées (op-first-optimized…) acceptés : seulement pendant la
+; vérification d'une méthode que l'optimiseur lie (opt-prim!, 32-optimized)
+(define vf-allow-optimized 0)
+
 (define (vf-code-ok? m cls block)
   (let ((code (meth-code m)) (len (oop-size (meth-code m))) (ok 1) (pc 0)
         (nlits (vf-nlits m)) (nslots (+ (meth-nargs m) (meth-ntemps m)))
@@ -228,6 +232,8 @@
       (let ((op (oop-byte-at code pc)))
         (cond ((or (>= op op-count) (= op op-irq-return) (= op op-discard-return))
                (set! ok (vf-fail! "invalid opcode")))
+              ((and (>= op op-first-optimized) (not vf-allow-optimized))
+               (set! ok (vf-fail! "optimized-method opcode outside an optimized method")))
               ((> (+ pc (op-length op)) len) (set! ok (vf-fail! "truncated instruction")))
               (else (aset! u8 vf-start pc 1) (set! pc (+ pc (op-length op)))))))
     ; 2. opérandes
@@ -244,8 +250,10 @@
             ((or (= op op-push-global) (= op op-store-global))
              (if (or (>= x nlits) (not (vf-assoc? (vf-lit m x))))
                  (set! ok (vf-fail! "global literal must be an Association"))))
-            ((or (= op op-push-temp) (= op op-store-temp))
+            ((or (= op op-push-temp) (= op op-store-temp) (= op op-push-ivar-of) (= op op-store-ivar-of))
              (if (>= x nslots) (set! ok (vf-fail! "temporary index out of range"))))
+            ((= op op-test-class)
+             (if (or (>= x nlits) (not (class-obj? (vf-lit m x)))) (set! ok (vf-fail! "TEST_CLASS literal must be a class"))))
             ((= op op-push-ivar)
              (if (>= x fixed) (set! ok (vf-fail! "instance variable index out of range"))))
             ((= op op-store-ivar)
@@ -255,9 +263,9 @@
              (cond ((> x vf-chain-n) (set! ok (vf-fail! "outer context out of range")))
                    ((= x 0) (if (>= y nslots) (set! ok (vf-fail! "outer variable out of range"))))
                    ((>= y (aref vf-chain (- x 1))) (set! ok (vf-fail! "outer variable out of range")))))
-            ((or (= op op-send) (= op op-super-send) (= op op-send-arith) (= op op-send-special))
+            ((or (= op op-send) (= op op-super-send) (= op op-send-arith) (= op op-send-special) (= op op-int-arith))
              (cond ((or (>= x nlits) (not (vf-sym? (vf-lit m x)))) (set! ok (vf-fail! "selector literal must be a Symbol")))
-                   ((and (= op op-send-arith) (>= y (vec-len arith-ops))) (set! ok (vf-fail! "bad SEND_ARITH operation")))
+                   ((and (or (= op op-send-arith) (= op op-int-arith)) (>= y (vec-len arith-ops))) (set! ok (vf-fail! "bad SEND_ARITH operation")))
                    ((and (= op op-super-send) (not (class-obj? (meth-owner m)))) (set! ok (vf-fail! "super send without methodClass")))))
             ((or (= op op-jump) (= op op-jump-false) (= op op-jump-true))
              (let ((t (+ x (<< y 8))))
@@ -298,11 +306,11 @@
                   (let ((y (if (= (op-kind op) k-pair) (oop-byte-at code (+ pc 2)) 0)))
                     ; ce que l'instruction consomme
                     (let ((need (cond ((or (= op op-send) (= op op-super-send) (= op op-send-special)) (+ y 1))
-                                      ((= op op-send-arith) 2)
+                                      ((or (= op op-send-arith) (= op op-int-arith)) 2)
                                       ((or (= op op-pop) (= op op-dup) (= op op-return-top) (= op op-block-return)
                                            (= op op-return-home) (= op op-jump-false) (= op op-jump-true)
                                            (= op op-store-temp) (= op op-store-ivar) (= op op-store-global)
-                                           (= op op-store-outer))
+                                           (= op op-store-outer) (= op op-test-class) (= op op-store-ivar-of))
                                        1)
                                       (else 0))))
                       (if (< d need) (set! ok (vf-fail! "stack underflow"))))
@@ -362,7 +370,7 @@
 ; installe m sous sel dans c après l'avoir vérifiée ; 1, ou 0 (vf-msg)
 (define (method-install! c sel m)
   (cond ((sealed-conflict? c sel m) (vf-fail! "sealed method (fast path): a redefinition must keep its primitive"))
-        ((method-verify-top! m c) (class-add-method! c sel m) 1)
+        ((method-verify-top! m c) (class-add-method! c sel m) (opt-invalidate-selector! sel) 1)
         (else 0)))
 
 ; --- changements de forme sûrs (classes ordinaires)

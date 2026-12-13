@@ -16,10 +16,17 @@ TestCase subclass: InventoryTest [
    765 -> 767 : NativePlatform >> displayTransport: (l'assistant, qui quitte DisplaySession class >>
    open:) et WebPlatform >> displayTransport: (la socket réservée de la page, étape 10) ; 767 -> 768
    (2026-12-12) : Node >> connect:options:, la connexion d'un nœud à un autre (Socket ; journal
-   distribution.md, étape 2)"
+   distribution.md, étape 2). primitiveMethods 310 -> 311 (2026-12-13) : CompiledMethod >>
+   sendProfile, primitive d'introspection (profil des envois du JIT des méthodes, épique du JIT
+   adaptatif, étape 1 ; l'épique doit en retirer d'autres, étape 9) ; 311 -> 313 : StructureMirror >>
+   linkOptimized:for:dependencies: et CompiledMethod >> optimizedVersion (méthodes optimisées, étape 2) ;
+   313 -> 314 : StructureMirror >> deoptimize:above:frames: (désoptimisation, étape 4) ; #serviceMethods
+   768 -> 769 : Optimizer class >> mirror, qui nomme le miroir racine pour l'optimiseur et la
+   désoptimisation ; 314 -> 315 : StructureMirror >> optimizerControl: (file des méthodes chaudes, étape 5) ;
+   #stateClassVariables 21 -> 22 : Optimizer State, le processus unique de l'optimiseur et ses comptes"
   InventoryTest class >> ceilings [
-    ^#(#(#service 16) #(#state 9) #(#serviceMethods 768) #(#stateMethods 18)
-       #(#writtenClassVariables 200) #(#stateClassVariables 21) #(#undeclaredClassVariables 174) #(#primitiveMethods 310))
+    ^#(#(#service 16) #(#state 9) #(#serviceMethods 769) #(#stateMethods 18)
+       #(#writtenClassVariables 200) #(#stateClassVariables 22) #(#undeclaredClassVariables 174) #(#primitiveMethods 315))
   ]
   testCeilings [
     | s |

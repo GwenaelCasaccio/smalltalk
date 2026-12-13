@@ -119,9 +119,11 @@
       (set! i (+ i 1)))
     best))
 
+(define st-idle-gc-done 0)
 (define (sched-switch! p)
   (if (!= p ip-proc)
       (begin
+        (if (!= p st-idle-proc) (set! st-idle-gc-done 0))
         (ctx-save!)
         (alloc-attribute!)
         (oop-at-put! ip-proc 0 ip-ctx)
@@ -608,7 +610,10 @@
        ; ProcessScheduler>>primIdle (processus idle) : attend un signal, l'échéance, ou l'entrée si un
        ; processus l'attend (`st-input-sem`) ; rien ne peut arriver = deadlock. Avant d'attendre : une
        ; tranche du cycle incrémental du GC en cours (rien ne bouge : pas besoin d'un point sûr)
-       (if gc-phase (gc-idle-work!))
+       ; une tranche par période d'inactivité (remise à zéro quand un autre processus tourne : sched-switch!),
+       ; pas une par réveil : le nombre de réveils dépend de l'extérieur (une VM enfant inactive pendant que
+       ; ses voisines travaillent), le travail du GC en dépendrait (89-replica sous ST_GC_STEP)
+       (if (and gc-phase (not st-idle-gc-done)) (begin (set! st-idle-gc-done 1) (gc-idle-work!)))
        (let ((t (if st-next-deadline (max 0 (- st-next-deadline (clock))) -1)))
          (let ((r (if st-input-sem (idle t) (idle-quiet t))))
            (st-check-deadline!)

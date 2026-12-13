@@ -52,6 +52,24 @@
 ; chemin rapide résolu par classe (primitive atteinte par la recherche), sinon envoi normal ; voir
 ; op-h-send-special
 (def-op! "SEND_SPECIAL" 2)
+; --- bytecodes des méthodes optimisées seulement (épique du JIT adaptatif, 32-optimized ; refusés
+; ailleurs par le vérificateur) :
+; TEST_CLASS lit : empile true si la classe réelle de la valeur au sommet (gardée) est la classe
+; littérale lit, sinon false (garde de classe, suivie d'un saut conditionnel)
+(def-op! "TEST_CLASS" 1)
+; PUSH_IVAR_OF t i : empile la variable d'instance i de l'objet du temporaire t (corps inliné d'une
+; méthode d'un autre receveur) ; bornes vérifiées à l'exécution (erreur fatale : défaut de l'optimiseur)
+(def-op! "PUSH_IVAR_OF" 2)
+; STORE_IVAR_OF t i : écrit le sommet (gardé) dans la variable d'instance i de l'objet du temporaire t
+; (bornes, objet gelé, champ du runtime : vérifiés à l'exécution ; barrière d'écriture)
+(def-op! "STORE_IVAR_OF" 2)
+; PUSH_CONTEXT : empile le contexte actif (échappé avec ses appelants : jamais recyclé) ; base de la
+; désoptimisation (thisContext deoptimize: n)
+(def-op! "PUSH_CONTEXT" 0)
+; INT_ARITH lit k : SEND_ARITH dont l'optimiseur attend des SmallIntegers (étape 7) ; même effet (chemin
+; rapide, sinon envoi), mais le JIT des méthodes le traduit sans point de reprise : son envoi de repli
+; passe par l'interpréteur (stjit-int-slow!), la traduction reprend à l'entrée suivante
+(def-op! "INT_ARITH" 2)
 
 (define op-push-self 0)
 (define op-push-nil 1)
@@ -84,7 +102,14 @@
 (define op-send-arith 26)
 (define op-return-home 27)
 (define op-send-special 28)
-(define op-count 29)
+(define op-test-class 29)
+(define op-push-ivar-of 30)
+(define op-store-ivar-of 31)
+(define op-push-context 32)
+(define op-int-arith 33)
+(define op-count 34)
+; premier opcode réservé aux méthodes optimisées
+(define op-first-optimized 29)
 
 ;
 ; opérations de SEND_ARITH (chemin rapide si les deux opérandes sont des SmallIntegers, sauf == :
@@ -143,10 +168,11 @@
 (define (op-delta op y)
   (cond ((<= op op-push-outer) 1)
         ((= op op-push-block) 1)
+        ((or (= op op-test-class) (= op op-push-ivar-of) (= op op-push-context)) 1)
         ((= op op-pop) -1)
         ((= op op-dup) 1)
         ((or (= op op-send) (= op op-super-send) (= op op-send-special)) (- 0 y))
-        ((= op op-send-arith) -1)
+        ((or (= op op-send-arith) (= op op-int-arith)) -1)
         ((or (= op op-return-top) (= op op-block-return)) -1)
         ((or (= op op-jump-false) (= op op-jump-true)) -1)
         (else 0)))
@@ -294,7 +320,7 @@
 (define (op-has-literal? op)
   (or (= op op-push-lit) (= op op-push-global) (= op op-store-global)
       (= op op-send) (= op op-super-send) (= op op-push-block) (= op op-send-arith)
-      (= op op-send-special)))
+      (= op op-send-special) (= op op-int-arith)))
 
 ; une ligne par instruction : `0003 SEND 0 1 ; #foo:`
 (define (disasm-method! b m)

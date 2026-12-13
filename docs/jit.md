@@ -25,6 +25,7 @@ l'horloge virtuelle des tests et la livraison des interruptions ne dépendent pa
 | `VM_JIT_SYNC=1` | compilation dans le fil de la VM (sinon un fil à part ; tests déterministes) |
 | `VM_JIT_STATS=1` | statistiques sur stderr à la fin (régions, échecs, appels natifs, temps de compilation…) |
 | `st --st-jit n`, `ST_JIT_THRESHOLD` (tests) | seuil du JIT des méthodes Smalltalk (10 000 ; 0 = coupé) |
+| `st --st-opt n`, `ST_OPT_THRESHOLD` (tests) | optimiseur adaptatif : une activation de méthode traduite échantillonnée sur n (0 = coupé, le défaut ; 1 = tout de suite) |
 
 Mise au point : `VM_JIT_DUMP=1` (IR Cranelift de chaque région), `VM_JIT_VERIFY=1` (vérificateur
 de Cranelift), `VM_JIT_REGION=n` (taille des régions), `VM_JIT_ROOTS=lo-hi` (seules ces racines),
@@ -60,7 +61,61 @@ SmallIntegers et comparaisons en ligne, envois par un cache en ligne avec activa
 appel direct du code compilé de l'appelé. Les **contextes restent ceux de l'interpréteur** :
 débogueur, exceptions, retours non locaux, processus préemptés et pas à pas sont inchangés. Une
 méthode dont le code est trop gros ou inhabituel reste interprétée. Gain ≈ 1,4 à 1,7 fois sur les
-calculs longs.
+calculs longs. Les blocs de la traduction se suivent dans l'ordre du code, chacun gardé par un test
+du pc : passer au bloc suivant ou sauter en avant continue dans le même tour, seuls les sauts arrière
+reviennent au début (fenêtre d'interruption).
+
+## Étage 3 : optimiseur adaptatif (épique du JIT adaptatif)
+
+Coupé par défaut (`--st-opt n`). Le runtime échantillonne les activations des méthodes traduites ; une
+méthode chaude entre dans une file que lit un processus Smalltalk (`Optimizer`,
+`st/kernel/85-optimizer.st`, priorité 7). Il lit le **profil des envois** de la traduction
+(`CompiledMethod>>sendProfile` : classes vues par chaque site) et produit une **version optimisée**,
+une CompiledMethod ordinaire vérifiée, **liée** à l'originale hors des dictionnaires de méthodes
+(`StructureMirror>>linkOptimized:for:dependencies:`) : les envois qui trouvent l'originale par
+recherche exécutent la version, que l'étage 2 traduit à son tour. Optimisations : un site vers une ou
+deux classes dont la méthode est courte et simple (sans bloc, sans primitive sauf retour rapide, sans
+`super` ni `thisContext`) est **inliné** derrière une garde de classe par classe ; si aucune garde ne
+passe, l'envoi normal. Les **blocs littéraux** passés à un itérateur (`do:`, `collect:`, `select:`,
+`inject:into:`, `detect:ifNone:`, `keysAndValuesDo:`…) sont inlinés avec lui quand ils ne s'échappent
+pas : `value…` devient le corps du bloc, ses variables des cases de la méthode optimisée, un `^` un
+retour ; dans l'itérateur, un envoi à `self` qui passe le bloc (`self do: […]` d'`inject:into:`) est
+inliné lui aussi. Un bloc qui s'échappe (gardé, passé à un envoi qui reste, rendu) fait abandonner le
+site. Gain : 2 à 3,5 fois moins d'instructions par appel d'un itérateur sur une collection de 10
+éléments. Bytecodes réservés aux versions optimisées (refusés ailleurs par le
+vérificateur) : `TEST_CLASS`, `PUSH_IVAR_OF`, `STORE_IVAR_OF`, `PUSH_CONTEXT`, `INT_ARITH` (un
+`SEND_ARITH` dont les opérandes sont des entiers attendus — compteurs, résultats de `size` : même
+effet, repli exact compris, mais pas de point de reprise dans la traduction, le repli passant par
+l'interpréteur). Aucun de ces bytecodes ne lit la mémoire sans contrôle : une erreur de
+l'optimiseur donne un repli lent ou une erreur du runtime, jamais un accès hors d'un objet.
+
+**Invalidation** : installer ou retirer une méthode d'un sélecteur inliné (ou de celui de
+l'originale), un changement de forme, un `become:` d'une classe ou d'une méthode défont le lien. Les
+activations en cours se **désoptimisent** (`Deoptimizer`) : au retour d'un envoi (le runtime piège la
+version défaite et lit sa carte, `DeoptMap`), au contrôle d'un saut arrière, ou par le parcours de la
+pile (`Deoptimizer class>>deoptimizeChainFrom:`). La désoptimisation reconstruit les activations des
+méthodes d'origine (la méthode, les méthodes inlinées, les blocs inlinés et leurs fermetures), chaque
+cadre vérifié par la primitive
+`StructureMirror>>deoptimize:above:frames:`. `Optimizer stats`, `Optimizer optimize: uneMéthode`,
+`Optimizer versionOf:` (sans lier), `Optimizer stop`.
+
+**Outils** : `Smalltalk optimizer` rend un rapport (`OptimizerReport` : versions vivantes et leurs
+méthodes, liens faits, invalidations, désoptimisations, méthodes mises en file, comptes de
+l'optimiseur). Le débogueur désoptimise la pile qu'il montre : il ne voit que des méthodes d'origine,
+et pas à pas comme redémarrage s'y font. Le profileur attribue un échantillon pris dans une version
+optimisée aux méthodes d'origine, inlinées comprises (table de la carte : pc optimisé → portée et pc
+d'origine, chaîne des portées). **Mémoire du code** : les traductions ne sont jamais rendues, donc une
+méthode (classe et sélecteur, redéfinitions comprises) n'est optimisée que 4 fois
+(`Optimizer maxOptimizations`) ; ensuite `Optimizer isExhausted:` répond vrai et elle reste à l'étage 2.
+Couper l'optimiseur : `ST_OPT_THRESHOLD=0` (le défaut) ou `Optimizer stop`.
+
+**Primitives d'accélération** : gardées. Le banc `bench/realtime/fallbacks.st` compare chaque
+primitive dont le repli fait le même calcul à ce repli seul, chauffé puis optimisé. Les replis sont
+des boucles sur des octets ou des chiffres, sans envoi à inliner : l'optimiseur n'y gagne presque
+rien, et ils coûtent de 1,2 à 50 fois les instructions de la primitive (`printString:` d'un grand
+entier : +20 % ; d'un petit entier : ×25 ; `hexToBytes`, `primCommonSuffix:`, `primSpan:…` : ×20 à
+×50). Aucune ne tient sous le seuil des bancs (3 %). Une primitive longue reste bornée par sa taille :
+au-delà, elle échoue et le repli fait le travail par appels bornés.
 
 ## Plateformes
 

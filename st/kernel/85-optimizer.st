@@ -1,0 +1,1048 @@
+"JIT adaptatif (épique #60, docs/journal/jit.md) : la partie en Smalltalk. Lecture des bytecodes
+ (StBytecodeReader : instructions, profondeur de pile à chaque instruction, comme le vérificateur de
+ st/22-verify.lisp) et désoptimisation (étape 4) : une activation d'une méthode optimisée
+ (st/32-optimized.lisp) redevient la chaîne des activations des méthodes d'origine qu'elle
+ remplaçait (la méthode elle-même et les méthodes inlinées dans son corps).
+
+ Le code optimisé désoptimise par un envoi ordinaire : PUSH_CONTEXT, PUSH_LIT point, SEND
+ #deoptimize: (Context>>deoptimize:, jamais de retour : les activations d'origine reprennent). Un point
+ (DeoptPoint) décrit les cadres d'origine, du plus extérieur au plus intérieur (DeoptFrame) : méthode,
+ pc, receveur, cases (arguments puis temporaires) et pile, chaque valeur donnée par une source lue
+ dans l'activation optimisée. La méthode optimisée porte en littéral sa carte (DeoptMap) : le point de
+ chaque pc de reprise d'un envoi, pour désoptimiser une activation arrêtée dans un envoi (pile
+ parcourue : Deoptimizer class>>deoptimizeChainFrom:). La primitive (StructureMirror>>deoptimize:
+ above:frames:) vérifie chaque cadre et matérialise la chaîne ; le cadre le plus extérieur reprend le
+ contexte optimisé lui-même (les closures déjà créées le gardent pour contexte englobant)."
+
+StBytecodes subclass: StBytecodeReader [
+  | method code instructions depths byPc |
+  StBytecodeReader class >> on: aMethod [ ^self new setMethod: aMethod ]
+  setMethod: aMethod [
+    method := aMethod.
+    code := aMethod bytecodes.
+    self decode.
+    self computeDepths
+  ]
+  method [ ^method ]
+  "instructions dans l'ordre : Array de #(pc op x y)"
+  instructions [ ^instructions ]
+  lengthOf: op [ | k | k := Kinds at: op + 1. ^k = 0 ifTrue: [1] ifFalse: [k = 1 ifTrue: [2] ifFalse: [3]] ]
+  decode [
+    | pc r |
+    r := OrderedCollection new.
+    pc := 0.
+    [pc < code size] whileTrue: [ | op k x y |
+      op := code at: pc + 1.
+      k := Kinds at: op + 1.
+      x := k >= 1 ifTrue: [code at: pc + 2] ifFalse: [0].
+      y := k >= 2 ifTrue: [code at: pc + 3] ifFalse: [0].
+      k = 3 ifTrue: [x := x + (y bitShift: 8). y := 0].
+      r add: (Array with: pc with: op with: x with: y).
+      pc := pc + (self lengthOf: op)].
+    instructions := r asArray
+  ]
+  isJump: op [ ^op = Jump or: [op = JumpFalse or: [op = JumpTrue]] ]
+  isReturn: op [ ^op = ReturnTop or: [op = ReturnSelf or: [op = BlockReturn]] ]
+  isSend: op [ ^op = Send or: [op = SuperSend or: [op = SendArith or: [op = SendSpecial or: [op = IntArith]]]] ]
+  "pcs des cibles de sauts"
+  jumpTargets [
+    | r |
+    r := Set new.
+    instructions do: [:i | (self isJump: (i at: 2)) ifTrue: [r add: (i at: 3)]].
+    ^r
+  ]
+  "profondeur de pile avant chaque instruction atteinte (comme vf-depth-ok? ; nil : jamais atteinte) ;
+   tableaux indexés par pc + 1 (l'optimiseur lit beaucoup de méthodes : pas de Dictionary)"
+  computeDepths [
+    | work |
+    depths := Array new: code size.
+    byPc := Array new: code size.
+    instructions do: [:i | byPc at: (i at: 1) + 1 put: i].
+    work := OrderedCollection new.
+    work addLast: 0; addLast: 0.
+    [work isEmpty] whileFalse: [ | pc d |
+      d := work removeLast.
+      pc := work removeLast.
+      [pc notNil and: [(depths at: pc + 1) isNil]] whileTrue: [ | i op n |
+        depths at: pc + 1 put: d.
+        i := byPc at: pc + 1.
+        op := i at: 2.
+        d := d + (self delta: op y: (i at: 4)).
+        n := pc + (self lengthOf: op).
+        (self isJump: op) ifTrue: [work addLast: (i at: 3); addLast: d].
+        pc := ((self isReturn: op) or: [op = Jump or: [n >= code size]]) ifTrue: [nil] ifFalse: [n]]]
+  ]
+  depthAt: pc [ ^(pc >= 0 and: [pc < code size]) ifTrue: [depths at: pc + 1] ifFalse: [nil] ]
+  "l'instruction qui commence à pc, ou nil"
+  instructionAt: pc [ ^(pc >= 0 and: [pc < code size]) ifTrue: [byPc at: pc + 1] ifFalse: [nil] ]
+  "pc des instructions atteintes, dans l'ordre"
+  reachablePcs [ ^(instructions collect: [:i | i at: 1]) select: [:pc | (depths at: pc + 1) notNil] ]
+]
+
+"une valeur d'un cadre d'origine, lue dans l'activation optimisée : #self, #(#slot k) (case k depuis
+ 0 : arguments puis temporaires), #(#stack k) (case k de sa pile), #(#const valeur)"
+Object subclass: DeoptFrame [
+  | method pc receiver slots stack outer |
+  DeoptFrame class >> method: aMethod pc: anInteger receiver: aSource slots: slotSources stack: stackSources [
+    ^self new setMethod: aMethod pc: anInteger receiver: aSource slots: slotSources stack: stackSources
+  ]
+  "cadre d'un bloc : outer = indice (depuis 0) du cadre de son contexte englobant, plus extérieur"
+  DeoptFrame class >> method: aMethod pc: anInteger receiver: aSource slots: slotSources stack: stackSources outer: anIndex [
+    ^(self new setMethod: aMethod pc: anInteger receiver: aSource slots: slotSources stack: stackSources) setOuter: anIndex
+  ]
+  "cadre identique à l'activation optimisée (même disposition des cases et de la pile) : décrit sans
+   tableau de sources (l'optimiseur en note un par envoi)"
+  DeoptFrame class >> identity: aMethod pc: anInteger depth: d [
+    ^self new setMethod: aMethod pc: anInteger receiver: #self slots: #identity stack: d
+  ]
+  setMethod: aMethod pc: anInteger receiver: aSource slots: slotSources stack: stackSources [
+    method := aMethod. pc := anInteger. receiver := aSource.
+    slots := slotSources isSymbol ifTrue: [slotSources] ifFalse: [slotSources asArray].
+    stack := stackSources isInteger ifTrue: [stackSources] ifFalse: [stackSources asArray]
+  ]
+  setOuter: anIndex [ outer := anIndex ]
+  method [ ^method ]
+  pc [ ^pc ]
+  outer [ ^outer ]
+  value: aSource in: aContext [
+    | m |
+    aSource == #self ifTrue: [^aContext receiver].
+    (aSource at: 1) == #const ifTrue: [^aSource at: 2].
+    (aSource at: 1) == #closure ifTrue: [^DeoptClosure method: (aSource at: 2) outer: (aSource at: 3)].
+    (aSource at: 1) == #slot ifTrue: [^aContext tempAt: (aSource at: 2) + 1].
+    (aSource at: 1) == #stack ifTrue: [
+      m := aContext method.
+      ^aContext tempAt: m numArgs + m numTemps + (aSource at: 2) + 1].
+    ^self error: 'bad deoptimization source'
+  ]
+  "le cadre pour la primitive : #(méthode pc receveur cases pile), et l'indice du cadre englobant pour
+   un bloc"
+  valuesIn: aContext [
+    | n r |
+    n := method numArgs + method numTemps.
+    r := {method. pc. self value: receiver in: aContext.
+      slots == #identity
+        ifTrue: [(1 to: n) collect: [:k | aContext tempAt: k]]
+        ifFalse: [slots collect: [:s | self value: s in: aContext]].
+      stack isInteger
+        ifTrue: [(1 to: stack) collect: [:k | aContext tempAt: aContext method numArgs + aContext method numTemps + k]]
+        ifFalse: [stack collect: [:s | self value: s in: aContext]]}.
+    ^outer isNil ifTrue: [r] ifFalse: [r , (Array with: outer)]
+  ]
+]
+
+"fermeture à recréer par la désoptimisation : la primitive la remplace par une BlockClosure de la
+ méthode de bloc method, de contexte englobant le contexte du cadre outer (indice depuis 0) et de son
+ receveur ; ordre des variables lu par le runtime (st/32-optimized.lisp)"
+Object subclass: DeoptClosure [
+  | method outer |
+  DeoptClosure class >> method: aMethod outer: anIndex [ ^self new setMethod: aMethod outer: anIndex ]
+  setMethod: aMethod outer: anIndex [ method := aMethod. outer := anIndex ]
+  method [ ^method ]
+  outer [ ^outer ]
+]
+
+Object subclass: DeoptPoint [
+  | frames |
+  DeoptPoint class >> frames: aCollection [ ^self new setFrames: aCollection ]
+  setFrames: aCollection [ frames := aCollection asArray ]
+  frames [ ^frames ]
+  "les cadres décrivent la reprise au pc (la valeur rendue par un envoi déjà sur la pile)"
+  valuesIn: aContext [ ^frames collect: [:f | f valuesIn: aContext] ]
+  "inSend : le cadre le plus intérieur attend encore cette valeur (activation arrêtée dans l'envoi)"
+  valuesIn: aContext inSend: aBoolean [
+    | r last |
+    r := self valuesIn: aContext.
+    aBoolean ifTrue: [
+      last := r last.
+      last at: 5 put: ((last at: 5) copyFrom: 1 to: (last at: 5) size - 1)].
+    ^r
+  ]
+  printOn: aStream [ aStream nextPutAll: 'a DeoptPoint ('; print: frames size; nextPutAll: ' cadres)' ]
+]
+
+"carte d'une méthode optimisée : pc de reprise d'un envoi -> DeoptPoint (reprise, valeur rendue sur
+ la pile) ; pcs : ces pc dans un Array, lu par le runtime (opt-map-has?, st/32-optimized.lisp). Dernier
+ littéral de la méthode optimisée"
+Object subclass: DeoptMap [
+  | points pcs origins scopes |
+  DeoptMap class >> new [ ^self basicNew setPoints ]
+  setPoints [ points := Dictionary new. pcs := #() ]
+  "pour le profileur (opt-prof-frames!, étape 8) : origins, triplets (pc optimisé, portée, pc
+   d'origine) par instruction d'origine émise ; scopes, par portée #(méthode parent pcDuSite) (parent
+   -1 : la méthode optimisée)"
+  setOrigins: anArray scopes: scopeArray [ origins := anArray. scopes := scopeArray ]
+  "méthode et pc d'origine, de la plus intérieure à la méthode optimisée, au pc optimisé"
+  originsAt: pc [
+    | k r s o |
+    k := 0.
+    1 to: origins size by: 3 do: [:i | (origins at: i) <= pc ifTrue: [k := i]].
+    r := OrderedCollection new.
+    k = 0 ifTrue: [^r].
+    s := origins at: k + 1. o := origins at: k + 2.
+    [s >= 0] whileTrue: [ | d |
+      d := scopes at: s + 1.
+      r add: (Array with: (d at: 1) with: o).
+      o := d at: 3. s := d at: 2].
+    ^r
+  ]
+  at: pc put: aPoint [ (points includesKey: pc) ifFalse: [pcs := pcs , (Array with: pc)]. points at: pc put: aPoint ]
+  pointAt: pc [ ^points at: pc ifAbsent: [nil] ]
+  points [ ^points values ]
+]
+
+Object subclass: Deoptimizer [
+  "les cadres d'origine reprennent à la place de l'activation optimisée aContext (dans la chaîne
+   active) : ce qui est au-dessus est abandonné ; ne revient pas"
+  Deoptimizer class >> resume: aContext at: aPoint [
+    self deoptimize: aContext above: nil at: aPoint.
+    ^self error: 'deoptimization did not resume'
+  ]
+  "désoptimise aContext, arrêté dans un envoi dont l'activation est above (dont c'est l'appelant) ;
+   rend le cadre d'origine le plus intérieur, qui recevra la valeur de retour (above nil : voir
+   resume:at:)"
+  Deoptimizer class >> deoptimize: aContext above: above at: aPoint [
+    ^Optimizer mirror deoptimize: aContext above: above frames: (aPoint valuesIn: aContext inSend: above notNil)
+  ]
+  "carte de désoptimisation de la méthode (nil : méthode non optimisée)"
+  Deoptimizer class >> mapOf: aMethod [
+    aMethod literals isNil ifTrue: [^nil].
+    aMethod literals do: [:l | l class == DeoptMap ifTrue: [^l]].
+    ^nil
+  ]
+  "désoptimise chaque activation optimisée de la chaîne sous aContext (qui reste) ; une activation
+   optimisée au sommet d'un processus suspendu n'a pas de contexte au-dessus d'elle : elle reste (elle
+   se désoptimisera à son prochain point) ; rend le nombre d'activations désoptimisées"
+  Deoptimizer class >> deoptimizeChainFrom: aContext [
+    | above c n |
+    n := 0.
+    above := aContext.
+    [above notNil and: [(c := above sender) notNil]] whileTrue: [ | map point |
+      map := self mapOf: c method.
+      point := map isNil ifTrue: [nil] ifFalse: [map pointAt: c pc].
+      point isNil
+        ifTrue: [above := c]
+        ifFalse: [
+          "les cadres nouveaux sont entre above et c, qui devient le cadre d'origine le plus extérieur"
+          self deoptimize: c above: above at: point.
+          n := n + 1.
+          above := c]].
+    ^n
+  ]
+  "toute la pile du processus actif (sous l'appelant)"
+  Deoptimizer class >> deoptimizeActiveStack [ ^self deoptimizeChainFrom: thisContext ]
+]
+
+Context extend [
+  "point de désoptimisation du code optimisé (PUSH_CONTEXT, PUSH_LIT point, SEND #deoptimize:)"
+  deoptimize: aPoint [ ^Deoptimizer resume: self at: aPoint ]
+  "point de désoptimisation d'après la carte de la méthode (PUSH_CONTEXT, SEND #deoptimize : le pc
+   du contexte, juste après l'envoi, désigne le point)"
+  deoptimize [ ^Deoptimizer resume: self at: ((Deoptimizer mapOf: method) pointAt: pc) ]
+]
+
+"L'optimiseur (étapes 5 et 6) : un processus (Optimizer start, priorité 7) attend les méthodes chaudes
+ que le runtime met en file (activations des méthodes traduites échantillonnées : st/32-optimized.lisp)
+ et produit pour chacune une version optimisée liée à l'originale. Inlining des envois que le profil
+ (CompiledMethod>>sendProfile) montre vers une ou deux classes, quand la méthode trouvée est courte et
+ simple : garde de classe (TEST_CLASS) par classe, corps de l'appelée recopié (self et ses arguments
+ dans des temporaires nouveaux, variables d'instance par PUSH_IVAR_OF / STORE_IVAR_OF), et si aucune
+ garde ne passe l'envoi normal. Les blocs littéraux passés à une appelée (itérateurs : do:, collect:,
+ inject:into:…) sont inlinés avec elle quand ils ne s'échappent pas : value… devient leur corps, leurs
+ variables des cases de la méthode optimisée, un ^ un retour (ou un saut à la fin de l'appelée d'où il
+ revient) ; dans l'appelée, un envoi à self qui passe un tel bloc est inliné lui aussi (classe exacte,
+ sans garde). Chaque portée inlinée (OptScope) donne un cadre à la désoptimisation, les blocs leur
+ contexte et leur fermeture (DeoptClosure). Une version défaite se désoptimise au retour d'un envoi
+ (piège du runtime et carte DeoptMap), au contrôle d'un saut arrière (cellule Association de clé
+ l'originale, mise à false par le runtime quand le lien est défait) ou par le parcours de la pile.
+ L'optimiseur ne s'optimise pas."
+"le processus de l'optimiseur, son sémaphore et ses comptes (un seul par VM)"
+Object subclass: OptimizerState [
+  | proc sem stats counts |
+  "optimisations faites par Classe>>sélecteur (bornées : Optimizer>>optimize:)"
+  counts [ ^counts ifNil: [counts := Dictionary new] ]
+  proc [ ^proc ] proc: p [ proc := p ]
+  sem [ ^sem ] sem: s [ sem := s ]
+  stats [ ^stats ifNil: [stats := Dictionary new. #(#optimized #refused #failed #exhausted) do: [:k | stats at: k put: 0]. stats] ]
+]
+
+StBytecodes subclass: Optimizer [
+  | method reader code n lits fixups map validity nextSlot deps inlined profileSites maxDepth marks placeholders
+    scratch root currentSite origins scopes |
+  MaxMethodBytes := 600.
+  MaxCalleeBytes := 40.
+  "itérateur qui reçoit des blocs inlinés, bloc inliné ; portées imbriquées au plus (racine comprise)"
+  MaxIteratorBytes := 120.
+  MaxBlockBytes := 200.
+  MaxScopeDepth := 6.
+  MaxCodeBytes := 1500.
+  "optimisations d'une même méthode (Classe>>sélecteur : redéfinitions comprises) avant qu'elle ne soit
+   plus optimisée ; chaque version traduite par le JIT des méthodes laisse du code qui n'est jamais
+   rendu"
+  MaxOptimizations := 4.
+  State := OptimizerState new.
+  Optimizer class >> sharedVariables [ ^#(#State) ]
+  "le miroir racine : seul endroit qui le nomme (optimiseur et désoptimisation)"
+  Optimizer class >> mirror [ ^StructureMirror system ]
+  "x : Semaphore de l'optimiseur, SmallInteger seuil (0 coupe), nil ; rend la prochaine méthode chaude"
+  Optimizer class >> control: x [ ^self mirror optimizerControl: x ]
+  "priorité 7, au-dessus des processus ordinaires et du compositeur du bureau : sinon un calcul qui ne
+   rend jamais la main ne serait jamais optimisé (un seul fil : pas de compilation à côté, comme
+   dans une JVM). Le travail est borné : chaque traduction n'entre qu'une fois dans la file ; une
+   méthode chaude est optimisée au changement de processus qui suit (fin de tranche au plus tard)"
+  Optimizer class >> start [ ^self startAt: 7 ]
+  "lancé par le runtime (st --st-opt n, ST_OPT_THRESHOLD=n des harnais)"
+  Optimizer class >> startFromRuntime: aThreshold [
+    self control: aThreshold.
+    ^self start
+  ]
+  Optimizer class >> startAt: aPriority [
+    | p sem |
+    State proc isNil ifFalse: [^State proc].
+    sem := Semaphore new.
+    State sem: sem.
+    self control: sem.
+    p := [[true] whileTrue: [sem wait. self drain]] newProcess.
+    p name: 'optimiseur'.
+    p priority: aPriority.
+    State proc: p.
+    p resume.
+    ^p
+  ]
+  Optimizer class >> stop [
+    self control: 0.
+    State proc isNil ifFalse: [State proc terminate].
+    State proc: nil; sem: nil
+  ]
+  Optimizer class >> isRunning [ ^State proc notNil ]
+  "comptes : #optimized, #refused (rien à gagner, méthode non acceptée), #failed (erreur de l'optimiseur)"
+  Optimizer class >> stats [ ^State stats ]
+  Optimizer class >> count: aKey [ self stats at: aKey put: (self stats at: aKey) + 1 ]
+  Optimizer class >> drain [
+    | m |
+    [(m := self control: nil) notNil] whileTrue: [self optimizeQuietly: m]
+  ]
+  "une erreur de l'optimiseur ne doit rien arrêter : comptée, la méthode reste telle quelle"
+  Optimizer class >> optimizeQuietly: aMethod [
+    ^[self optimize: aMethod] on: Error do: [:e | self count: #failed. nil]
+  ]
+  "optimise et lie aMethod ; rend la version optimisée, ou nil (rien à gagner, refusée, ou méthode
+   déjà optimisée MaxOptimizations fois : « non optimisable »)"
+  Optimizer class >> optimize: aMethod [
+    | o opt key |
+    key := self keyOf: aMethod.
+    (State counts at: key ifAbsent: [0]) >= MaxOptimizations ifTrue: [self count: #exhausted. ^nil].
+    o := self new.
+    opt := o build: aMethod.
+    opt isNil ifTrue: [self count: #refused. ^nil].
+    self mirror linkOptimized: opt for: aMethod dependencies: o dependencies.
+    State counts at: key put: (State counts at: key ifAbsent: [0]) + 1.
+    self count: #optimized.
+    ^opt
+  ]
+  "les méthodes traduites après cet appel tiennent un profil des envois (sans lui, seulement quand le
+   seuil de l'optimiseur n'est pas nul) : tests, optimisation à la main"
+  Optimizer class >> profileSends [ self control: #profile ]
+  Optimizer class >> keyOf: aMethod [ ^aMethod methodClass -> aMethod selector ]
+  "oublie les optimisations comptées de aMethod (tests : une même méthode optimisée par plusieurs)"
+  Optimizer class >> forget: aMethod [ State counts removeKey: (self keyOf: aMethod) ifAbsent: [nil] ]
+  "aMethod (sa classe et son sélecteur) peut-elle encore être optimisée ?"
+  Optimizer class >> maxOptimizations [ ^MaxOptimizations ]
+  Optimizer class >> isExhausted: aMethod [ ^(State counts at: (self keyOf: aMethod) ifAbsent: [0]) >= MaxOptimizations ]
+  "rapport (Smalltalk optimizer)"
+  Optimizer class >> report [ ^OptimizerReport new setCounters: (self control: #report) stats: self stats copy running: self isRunning ]
+  "version optimisée de aMethod sans la lier (tests), ou nil"
+  Optimizer class >> versionOf: aMethod [ ^self new build: aMethod ]
+  "classes de l'optimiseur : leurs méthodes ne sont pas optimisées"
+  Optimizer class >> ownClasses [ ^{Optimizer. Optimizer class. OptimizerState. StBytecodeReader. Deoptimizer. Deoptimizer class. DeoptFrame. DeoptPoint. DeoptMap. DeoptClosure. OptScope. OptClosure. OptimizerBail. OptimizerReport} ]
+
+  dependencies [ ^deps asArray ]
+  "aMethod peut-elle être optimisée ?"
+  acceptsMethod: m [
+    m primitive = 0 ifFalse: [^false].
+    m selector isNil ifTrue: [^false].
+    m isVatCode ifTrue: [^false].
+    m bytecodes size > MaxMethodBytes ifTrue: [^false].
+    (self class ownClasses includes: m methodClass) ifTrue: [^false].
+    (Deoptimizer mapOf: m) isNil ifFalse: [^false].
+    m optimizedVersion isNil ifFalse: [^false].
+    (m sendsSelector: #primContext) ifTrue: [^false].
+    ^true
+  ]
+  "un site dont l'inlining échoue (bloc qui s'échappe, portées trop profondes…) est retiré, et
+   l'émission recommence sans lui"
+  build: aMethod [
+    method := aMethod.
+    (self acceptsMethod: aMethod) ifFalse: [^nil].
+    profileSites := self chooseSites.
+    [profileSites isEmpty] whileFalse: [ | r |
+      r := [self emit] on: OptimizerBail do: [:e | e].
+      (r isKindOf: OptimizerBail) ifFalse: [^r].
+      (r site notNil and: [profileSites includesKey: r site]) ifFalse: [^nil].
+      profileSites removeKey: r site].
+    ^nil
+  ]
+  bail [ ^OptimizerBail new site: currentSite; signal ]
+  "sites inlinés : pc de l'envoi -> #(#(#(classe appelée) …) pcs des blocs littéraux passés en
+   arguments, à inliner avec l'appelée)"
+  chooseSites [
+    | profile r |
+    r := Dictionary new.
+    profile := method sendProfile.
+    profile isNil ifTrue: [^r].
+    reader := StBytecodeReader on: method.
+    profile do: [:site | | pc classes i |
+      pc := (site at: 1) - 3.
+      classes := site at: 2.
+      i := reader instructionAt: pc.
+      ((site at: 3) not and: [(classes size between: 1 and: 2) and: [i notNil and: [(reader depthAt: pc) notNil
+          and: [(i at: 2) = Send or: [(i at: 2) = SendSpecial]]]]]) ifTrue: [ | sel callees blocks |
+        sel := method literals at: (i at: 3) + 1.
+        blocks := self blockArgumentsAt: pc count: (i at: 4).
+        callees := OrderedCollection new.
+        classes do: [:c | | m |
+          m := self calleeFor: c selector: sel.
+          (m notNil and: [self acceptsCallee: m nargs: (i at: 4) blocks: blocks notEmpty])
+            ifTrue: [callees add: (Array with: c with: m)]].
+        callees isEmpty ifFalse: [r at: pc put: (Array with: callees asArray with: blocks)]]].
+    ^r
+  ]
+  "pcs des PUSH_BLOCK qui poussent les derniers arguments de l'envoi à pc, juste avant lui (blocs
+   littéraux acceptés) ; vide sinon"
+  blockArgumentsAt: pc count: nargs [
+    | r k at |
+    r := OrderedCollection new.
+    k := 0.
+    1 to: reader instructions size do: [:j | ((reader instructions at: j) at: 1) = pc ifTrue: [k := j - 1]].
+    [k >= 1 and: [r size < nargs and: [((reader instructions at: k) at: 2) = PushBlock]]] whileTrue: [
+      r addFirst: ((reader instructions at: k) at: 1).
+      k := k - 1].
+    r do: [:p | | b |
+      b := method literals at: ((reader instructionAt: p) at: 3) + 1.
+      (b bytecodes size <= MaxBlockBytes and: [self acceptsCode: b blocks: true]) ifFalse: [^#()]].
+    "aucun saut ne doit arriver entre les blocs et l'envoi"
+    at := r isEmpty ifTrue: [#()] ifFalse: [(r asArray copyFrom: 2 to: r size) , (Array with: pc)].
+    reader instructions do: [:i |
+      ((self isJump: (i at: 2)) and: [at includes: (i at: 3)]) ifTrue: [^#()]].
+    ^r asArray
+  ]
+  calleeFor: aClass selector: sel [
+    | owner |
+    owner := aClass whichClassIncludesSelector: sel.
+    owner isNil ifTrue: [^nil].
+    ^owner >> sel
+  ]
+  "méthode courte et simple : sans primitive (sauf retour rapide), sans super, sans thisContext ; avec
+   des blocs littéraux seulement quand elle reçoit des blocs inlinés (itérateurs) ; pas de code de vat
+   ni l'originale elle-même"
+  acceptsCallee: m nargs: n blocks: withBlocks [
+    m == method ifTrue: [^false].
+    (m isKindOf: CompiledMethod) ifFalse: [^false].
+    m primitive > 0 ifTrue: [^false].
+    m isVatCode ifTrue: [^false].
+    m numArgs = n ifFalse: [^false].
+    m bytecodes size > (withBlocks ifTrue: [MaxIteratorBytes] ifFalse: [MaxCalleeBytes]) ifTrue: [^false].
+    ^self acceptsCode: m blocks: withBlocks
+  ]
+  "code recopiable dans une méthode optimisée (méthode ou bloc, et ses blocs)"
+  acceptsCode: m blocks: withBlocks [
+    | r |
+    (m sendsSelector: #primContext) ifTrue: [^false].
+    r := StBytecodeReader on: m.
+    r instructions do: [:i | | op |
+      op := i at: 2.
+      (r depthAt: (i at: 1)) isNil ifFalse: [
+        (op = SuperSend or: [op >= TestClass or: [op = 24 or: [op = 25]]]) ifTrue: [^false].
+        op = PushBlock ifTrue: [ | b |
+          withBlocks ifFalse: [^false].
+          b := m literals at: (i at: 3) + 1.
+          (b bytecodes size <= MaxBlockBytes and: [self acceptsCode: b blocks: true]) ifFalse: [^false]]]].
+    ^true
+  ]
+
+  "--- émission : dans un ByteArray de la taille maximale (n octets écrits ; au-delà, abandon)"
+  byte: b [ n < code size ifTrue: [code at: (n := n + 1) put: b] ifFalse: [n := n + 1] ]
+  emitOp: op [ self byte: op ]
+  emitOp: op x: x [ self byte: op; byte: x ]
+  emitOp: op x: x y: y [ self byte: op; byte: x; byte: y ]
+  "saut vers un pc d'origine de la portée s, ou vers une étiquette (newLabel, place:)"
+  emitJump: op to: aTarget scope: s [
+    self byte: op; byte: 0; byte: 0.
+    fixups add: (Array with: n - 2 with: aTarget with: s)
+  ]
+  patch: p to: t [ p + 2 <= code size ifTrue: [code at: p + 1 put: (t bitAnd: 255). code at: p + 2 put: (t bitShift: -8)] ]
+  here [ ^n ]
+  newLabel [ ^Array with: nil ]
+  place: aLabel [ aLabel at: 1 put: n ]
+  literal: anObject [
+    1 to: lits size do: [:i | (lits at: i) == anObject ifTrue: [^i - 1]].
+    lits add: anObject.
+    ^lits size - 1
+  ]
+  newTemps: k [
+    | t |
+    t := nextSlot.
+    nextSlot := nextSlot + k.
+    nextSlot > 255 ifTrue: [self bail].
+    ^t
+  ]
+  addDep: aSelector [ (deps includes: aSelector) ifFalse: [deps add: aSelector] ]
+  isJump: op [ ^op = Jump or: [op = JumpFalse or: [op = JumpTrue]] ]
+  isSend: op [ ^op = Send or: [op = SuperSend or: [op = SendArith or: [op = SendSpecial or: [op = IntArith]]]] ]
+  endsFlow: op [ ^op = Jump or: [op = ReturnTop or: [op = ReturnSelf or: [op = BlockReturn or: [op = ReturnHome]]]] ]
+  isClosure: aMark [ ^aMark class == OptClosure ]
+  "valeurs du sommet que l'instruction lit"
+  consumes: op y: y [
+    (op = Send or: [op = SuperSend or: [op = SendSpecial]]) ifTrue: [^y + 1].
+    (op = SendArith or: [op = IntArith]) ifTrue: [^2].
+    (op = Pop or: [op = Dup or: [op = ReturnTop or: [op = BlockReturn or: [op = ReturnHome
+      or: [op = JumpFalse or: [op = JumpTrue or: [op = StoreTemp or: [op = StoreIvar or: [op = StoreGlobal
+      or: [op = StoreOuter]]]]]]]]]]) ifTrue: [^1].
+    ^0
+  ]
+
+  emit [
+    | cm |
+    code := ByteArray new: MaxCodeBytes.
+    n := 0.
+    lits := (method literals ifNil: [#()]) asOrderedCollection.
+    fixups := OrderedCollection new.
+    map := DeoptMap new.
+    deps := OrderedCollection new.
+    validity := method -> true.
+    nextSlot := method numArgs + method numTemps.
+    inlined := 0.
+    scratch := nil.
+    currentSite := nil.
+    maxDepth := method stackSize + 1.
+    marks := Array new: 1100.
+    placeholders := Dictionary new.
+    profileSites do: [:info | (info at: 2) do: [:p | placeholders at: p put: true]].
+    origins := OrderedCollection new.
+    scopes := OrderedCollection new.
+    root := OptScope root: method reader: reader.
+    self noteScope: root.
+    root ints: (self intSlotsOf: method reader: reader).
+    self emitScope: root.
+    inlined = 0 ifTrue: [^nil].
+    "la carte en dernier littéral (lue par le runtime)"
+    map setOrigins: origins asArray scopes: scopes asArray.
+    self literal: validity.
+    lits add: map.
+    (n > MaxCodeBytes or: [lits size > 255 or: [nextSlot > 255 or: [maxDepth > 900]]]) ifTrue: [^nil].
+    fixups do: [:f | | t |
+      t := f at: 2.
+      self patch: (f at: 1) to: (t isInteger ifTrue: [(f at: 3) labelAt: t] ifFalse: [t at: 1])].
+    cm := CompiledMethod basicNew.
+    cm instVarAt: 1 put: method numArgs.
+    cm instVarAt: 2 put: nextSlot - method numArgs.
+    cm instVarAt: 3 put: maxDepth.
+    cm instVarAt: 4 put: lits asArray.
+    cm instVarAt: 5 put: (code copyFrom: 1 to: n).
+    cm instVarAt: 6 put: method selector.
+    cm instVarAt: 7 put: method methodClass.
+    cm instVarAt: 8 put: 0.
+    ^cm
+  ]
+  "les instructions atteintes de la portée s, dans l'ordre ; profondeur physique = base de la portée +
+   profondeur dans sa méthode (un bloc inliné garde une case de pile, à nil, à sa place)"
+  emitScope: s [
+    | falls |
+    falls := true.
+    s reader instructions do: [:i | | pc d |
+      pc := i at: 1.
+      d := s reader depthAt: pc.
+      d isNil ifFalse: [
+        s labelAt: pc put: n.
+        origins add: n; add: s id; add: pc.
+        d := s stackBase + d.
+        self mergeAt: pc in: s depth: d falls: falls.
+        maxDepth := maxDepth max: d + 3.
+        self emit: i in: s depth: d.
+        falls := (self endsFlow: (i at: 2)) not]]
+  ]
+  "marques de la pile (marks, par position + 1) : nil, une OptClosure (bloc inliné, case à nil) ou
+   classe -> case (self d'une appelée, de classe exacte). À un point de jonction, la marque du sommet
+   doit être la même par tous les chemins ; un bloc qui n'y est pas partout s'échappe"
+  mergeAt: pc in: s depth: d falls: falls [
+    | ins m |
+    ins := s merges at: pc ifAbsent: [^self].
+    d <= s stackBase ifTrue: [^self].
+    falls ifTrue: [ins add: (marks at: d)].
+    m := ins first.
+    (ins allSatisfy: [:x | x = m]) ifFalse: [
+      (ins anySatisfy: [:x | self isClosure: x]) ifTrue: [self bail].
+      m := nil].
+    marks at: d put: m
+  ]
+  recordJumpIn: s target: t depth: d [
+    d > s stackBase ifTrue: [(s merges at: t ifAbsentPut: [OrderedCollection new]) add: (marks at: d)]
+  ]
+  checkEscape: op y: y depth: d [
+    op = Pop ifTrue: [^self].
+    d - (self consumes: op y: y) + 1 to: d do: [:k | (self isClosure: (marks at: k)) ifTrue: [self bail]]
+  ]
+  updateMarks: op y: y depth: d [
+    d - (self consumes: op y: y) + 1 to: d + (self delta: op y: y) do: [:k | marks at: k put: nil]
+  ]
+  emit: i in: s depth: d [
+    | pc op x y |
+    pc := i at: 1. op := i at: 2. x := i at: 3. y := i at: 4.
+    s isRoot ifTrue: [
+      (profileSites includesKey: pc) ifTrue: [^self emitSite: i depth: d].
+      (op = PushBlock and: [placeholders includesKey: pc]) ifTrue: [
+        ^self pushMark: (OptClosure method: (method literals at: x + 1) scope: s) depth: d]].
+    ((op = Send or: [op = SendSpecial]) and: [self emitStatic: i in: s depth: d]) ifTrue: [^self].
+    self checkEscape: op y: y depth: d.
+    (self isJump: op) ifTrue: [^self emitJumpInstruction: i in: s depth: d].
+    (op = SendArith and: [y <= 7 and: [(marks at: d - 1) == #int and: [(marks at: d) == #int]]]) ifTrue: [
+      ^self emitIntArith: i in: s depth: d].
+    s isRoot
+      ifTrue: [
+        self emitOp: op.
+        ((Kinds at: op + 1) between: 1 and: 2) ifTrue: [self byte: x].
+        (Kinds at: op + 1) = 2 ifTrue: [self byte: y]]
+      ifFalse: [(self emitTranslated: i in: s depth: d) ifTrue: [^self]].
+    self updateMarks: op y: y depth: d.
+    self noteInt: i in: s depth: d.
+    (self isSend: op) ifTrue: [self notePointIn: s pc: pc + 3 depth: d + (self delta: op y: y)]
+  ]
+  "SEND_ARITH sur deux entiers attendus (étape 7) : INT_ARITH, même effet, sans point de reprise dans la
+   traduction ; + et - d'entiers restent des entiers attendus (un débordement passe par le repli)"
+  emitIntArith: i in: s depth: d [
+    | x y |
+    x := i at: 3. y := i at: 4.
+    self emitOp: IntArith x: (s isRoot ifTrue: [x] ifFalse: [self literal: (s method literals at: x + 1)]) y: y.
+    self updateMarks: SendArith y: y depth: d.
+    y <= 1 ifTrue: [marks at: d - 1 put: #int].
+    self notePointIn: s pc: (i at: 1) + 3 depth: d - 1
+  ]
+  "entiers attendus : littéral SmallInteger, temporaire entier de la portée, résultat de size"
+  noteInt: i in: s depth: d [
+    | op x |
+    op := i at: 2. x := i at: 3.
+    (op = PushLit and: [(s method literals at: x + 1) class == SmallInteger]) ifTrue: [^marks at: d + 1 put: #int].
+    (op = PushTemp and: [s ints includes: x]) ifTrue: [^marks at: d + 1 put: #int].
+    (op = PushOuter and: [((s outerAt: x) ints) includes: (i at: 4)]) ifTrue: [^marks at: d + 1 put: #int].
+    (op = SendSpecial and: [(i at: 4) = 0 and: [(s method literals at: x + 1) == #size]]) ifTrue: [^marks at: d put: #int]
+  ]
+  "cases (temporaires, pas les arguments) qui ne reçoivent que des entiers attendus : un littéral
+   SmallInteger, un temporaire entier, + ou - de deux entiers, le résultat de size ; jamais écrites
+   par un bloc. Point fixe, insensible au flot (à une cible de saut, la pile est inconnue). Une
+   erreur ne coûte que le repli d'INT_ARITH"
+  intSlotsOf: m reader: r [
+    | cands changed targets st |
+    cands := Set new.
+    m numArgs to: m numArgs + m numTemps - 1 do: [:k | cands add: k].
+    cands isEmpty ifTrue: [^cands].
+    self removeOuterStoresOf: m level: 1 from: cands.
+    targets := r jumpTargets.
+    st := Array new: m stackSize + 4.
+    changed := true.
+    [changed and: [cands notEmpty]] whileTrue: [
+      changed := false.
+      r instructions do: [:i | | pc op x y d |
+        pc := i at: 1. op := i at: 2. x := i at: 3. y := i at: 4.
+        d := r depthAt: pc.
+        d isNil ifFalse: [ | a b |
+          (targets includes: pc) ifTrue: [1 to: d do: [:k | st at: k put: false]].
+          a := d >= 2 and: [(st at: d - 1) == true].
+          b := d >= 1 and: [(st at: d) == true].
+          (op = StoreTemp and: [b not and: [cands includes: x]]) ifTrue: [cands remove: x. changed := true].
+          d - (self consumes: op y: y) + 1 to: d + (self delta: op y: y) do: [:k | st at: k put: false].
+          (op = PushLit and: [(m literals at: x + 1) class == SmallInteger]) ifTrue: [st at: d + 1 put: true].
+          (op = PushTemp and: [cands includes: x]) ifTrue: [st at: d + 1 put: true].
+          ((op = SendArith or: [op = IntArith]) and: [y <= 1 and: [a and: [b]]]) ifTrue: [st at: d - 1 put: true].
+          (op = SendSpecial and: [y = 0 and: [(m literals at: x + 1) == #size]]) ifTrue: [st at: d put: true]]]].
+    ^cands
+  ]
+  removeOuterStoresOf: m level: n from: cands [
+    (StBytecodeReader on: m) instructions do: [:i |
+      ((i at: 2) = StoreOuter and: [(i at: 3) = n]) ifTrue: [cands remove: (i at: 4) ifAbsent: [nil]].
+      (i at: 2) = PushBlock ifTrue: [self removeOuterStoresOf: (m literals at: (i at: 3) + 1) level: n + 1 from: cands]]
+  ]
+  emitJumpInstruction: i in: s depth: d [
+    | pc op x |
+    pc := i at: 1. op := i at: 2. x := i at: 3.
+    x <= pc
+      ifTrue: [self emitCheckIn: s pc: pc depth: d]
+      ifFalse: [self recordJumpIn: s target: x depth: (op = Jump ifTrue: [d] ifFalse: [d - 1])].
+    self emitJump: op to: x scope: s.
+    self updateMarks: op y: 0 depth: d
+  ]
+  "instruction d'une appelée ou d'un bloc inlinés ; true : marques et flot déjà traités"
+  emitTranslated: i in: s depth: d [
+    | op x y |
+    op := i at: 2. x := i at: 3. y := i at: 4.
+    op = PushSelf ifTrue: [
+      s selfTemp isNil ifTrue: [self emitOp: PushSelf] ifFalse: [self emitOp: PushTemp x: s selfTemp].
+      marks at: d + 1 put: (s selfClass isNil ifTrue: [nil] ifFalse: [s selfClass -> s selfTemp]).
+      ^true].
+    op = PushTemp ifTrue: [
+      self pushSlot: (s slots at: x + 1) depth: d.
+      (s ints includes: x) ifTrue: [marks at: d + 1 put: #int].
+      ^true].
+    op = StoreTemp ifTrue: [self storeSlot: (s slots at: x + 1). ^false].
+    op = PushOuter ifTrue: [
+      self pushSlot: ((s outerAt: x) slots at: y + 1) depth: d.
+      ((s outerAt: x) ints includes: y) ifTrue: [marks at: d + 1 put: #int].
+      ^true].
+    op = StoreOuter ifTrue: [self storeSlot: ((s outerAt: x) slots at: y + 1). ^false].
+    op = PushIvar ifTrue: [
+      s selfTemp isNil ifTrue: [self emitOp: PushIvar x: x] ifFalse: [self emitOp: PushIvarOf x: s selfTemp y: x].
+      ^false].
+    op = StoreIvar ifTrue: [
+      s selfTemp isNil ifTrue: [self emitOp: StoreIvar x: x] ifFalse: [self emitOp: StoreIvarOf x: s selfTemp y: x].
+      ^false].
+    (op = PushLit or: [op = PushGlobal or: [op = StoreGlobal]]) ifTrue: [
+      self emitOp: op x: (self literal: (s method literals at: x + 1)).
+      ^false].
+    op = PushBlock ifTrue: [^self pushMark: (OptClosure method: (s method literals at: x + 1) scope: s) depth: d].
+    (op = Send or: [op = SendSpecial or: [op = SendArith]]) ifTrue: [
+      self emitOp: op x: (self literal: (s method literals at: x + 1)) y: y.
+      ^false].
+    op = ReturnTop ifTrue: [
+      s kind == #callee ifFalse: [self bail].
+      self returnTo: s depth: d.
+      ^true].
+    op = ReturnSelf ifTrue: [
+      s kind == #callee ifFalse: [self bail].
+      self emitOp: PushTemp x: s selfTemp.
+      marks at: d + 1 put: nil.
+      self returnTo: s depth: d + 1.
+      ^true].
+    op = BlockReturn ifTrue: [
+      s kind == #block ifFalse: [self bail].
+      self returnTo: s depth: d.
+      ^true].
+    op = ReturnHome ifTrue: [ | h |
+      s kind == #block ifFalse: [self bail].
+      h := s home.
+      h isRoot ifTrue: [self emitOp: ReturnTop] ifFalse: [self returnTo: h depth: d].
+      ^true].
+    (op = Pop or: [op = Dup or: [op = PushNil or: [op = PushTrue or: [op = PushFalse]]]]) ifTrue: [
+      self emitOp: op.
+      ^false].
+    ^self bail
+  ]
+  pushSlot: v depth: d [
+    v isInteger ifFalse: [^self pushMark: v depth: d].
+    self emitOp: PushTemp x: v.
+    marks at: d + 1 put: nil.
+    ^true
+  ]
+  storeSlot: v [
+    v isInteger ifFalse: [self bail].
+    self emitOp: StoreTemp x: v
+  ]
+  "un bloc inliné garde sa case de pile, à nil"
+  pushMark: aClosure depth: d [
+    self emitOp: PushNil.
+    marks at: d + 1 put: aClosure.
+    ^true
+  ]
+  "fin d'une portée inlinée : la valeur au sommet descend à la place du receveur (d : profondeur avec
+   elle)"
+  returnTo: s depth: d [
+    | extra |
+    (self isClosure: (marks at: d)) ifTrue: [self bail].
+    extra := d - (s stackBase + 1).
+    extra > 0 ifTrue: [
+      scratch isNil ifTrue: [scratch := self newTemps: 1].
+      self emitOp: StoreTemp x: scratch.
+      extra + 1 timesRepeat: [self emitOp: Pop].
+      self emitOp: PushTemp x: scratch].
+    self emitJump: Jump to: s endLabel scope: s
+  ]
+  "contrôle d'invalidation avant un saut arrière : la version défaite reprend les méthodes d'origine
+   au saut"
+  emitCheckIn: s pc: pc depth: d [
+    | ok |
+    ok := self newLabel.
+    self emitOp: PushGlobal x: (self literal: validity).
+    self emitJump: JumpTrue to: ok scope: s.
+    self emitOp: PushContext.
+    self emitOp: Send x: (self literal: #deoptimize) y: 0.
+    map at: self here put: (self pointIn: s pc: pc depth: d).
+    self emitOp: ReturnTop.
+    self place: ok
+  ]
+  "point de reprise après l'envoi qui vient d'être émis (d : profondeur physique avec la valeur rendue) :
+   une version défaite s'y désoptimise au retour de l'envoi, le parcours de la pile y désoptimise une
+   activation arrêtée dans l'envoi"
+  notePointIn: s pc: p depth: d [ map at: self here put: (self pointIn: s pc: p depth: d) ]
+  "les cadres d'origine à ce point : une par portée, de la racine à s ; chacune arrêtée dans l'envoi
+   du site de la suivante"
+  pointIn: s pc: p depth: d [
+    | chain |
+    chain := s chain.
+    ^DeoptPoint frames: ((1 to: chain size) collect: [:k | | sc next |
+      sc := chain at: k.
+      next := k < chain size ifTrue: [chain at: k + 1] ifFalse: [nil].
+      self frameOf: sc
+        pc: (next isNil ifTrue: [p] ifFalse: [next sitePc + 3])
+        top: (next isNil ifTrue: [d] ifFalse: [next stackBase])
+        chain: chain])
+  ]
+  frameOf: sc pc: p top: top chain: chain [
+    | plain |
+    sc isRoot ifTrue: [
+      plain := true.
+      1 to: top do: [:k | (self isClosure: (marks at: k)) ifTrue: [plain := false]].
+      plain ifTrue: [^DeoptFrame identity: method pc: p depth: top].
+      ^DeoptFrame method: method pc: p receiver: #self slots: #identity stack: (self stackSources: 0 to: top chain: chain)].
+    ^DeoptFrame method: sc method pc: p receiver: sc receiverSource
+      slots: (sc slots collect: [:v | v isInteger ifTrue: [Array with: #slot with: v] ifFalse: [self closureSource: v chain: chain]])
+      stack: (self stackSources: sc stackBase to: top chain: chain)
+      outer: (sc kind == #block ifTrue: [self indexOf: sc outer in: chain] ifFalse: [nil])
+  ]
+  stackSources: from to: top chain: chain [
+    ^(from to: top - 1) collect: [:pos | | mk |
+      mk := marks at: pos + 1.
+      (self isClosure: mk) ifTrue: [self closureSource: mk chain: chain] ifFalse: [Array with: #stack with: pos]]
+  ]
+  closureSource: aClosure chain: chain [ ^Array with: #closure with: aClosure method with: (self indexOf: aClosure scope in: chain) ]
+  indexOf: aScope in: chain [
+    | k |
+    k := chain indexOf: aScope.
+    k = 0 ifTrue: [self bail].
+    ^k - 1
+  ]
+
+  "site du profil (racine) : receveur et arguments dans des temporaires nouveaux (un bloc inliné n'en
+   a pas), une garde par classe, l'envoi normal si aucune ne passe (les blocs y sont créés)"
+  emitSite: i depth: d [
+    | pc x y base done callees d0 argSlots |
+    pc := i at: 1. x := i at: 3. y := i at: 4.
+    callees := (profileSites at: pc) at: 1.
+    currentSite := pc.
+    d0 := d - y - 1.
+    base := self newTemps: 1 + y.
+    argSlots := Array new: y.
+    y to: 1 by: -1 do: [:k | | mk |
+      mk := marks at: d0 + k + 1.
+      (self isClosure: mk)
+        ifTrue: [argSlots at: k put: mk. self emitOp: Pop]
+        ifFalse: [argSlots at: k put: base + k. self emitOp: StoreTemp x: base + k. self emitOp: Pop]].
+    self emitOp: StoreTemp x: base.
+    done := self newLabel.
+    callees do: [:c | | next |
+      next := self newLabel.
+      self emitOp: TestClass x: (self literal: (c at: 1)).
+      self emitJump: JumpFalse to: next scope: root.
+      self emitOp: Pop.
+      self emitCallee: (c at: 2) class: (c at: 1) selfTemp: base args: argSlots parent: root site: pc base: d0.
+      self emitJump: Jump to: done scope: root.
+      self place: next].
+    argSlots do: [:a |
+      a isInteger
+        ifTrue: [self emitOp: PushTemp x: a]
+        ifFalse: [self emitOp: PushBlock x: (self literal: a method)]].
+    self emitOp: (i at: 2) x: x y: y.
+    marks at: d0 + 1 put: nil.
+    self notePointIn: root pc: pc + 3 depth: d0 + 1.
+    self place: done.
+    self addDep: (method literals at: x + 1).
+    inlined := inlined + 1.
+    currentSite := nil
+  ]
+  "corps de l'appelée m (receveur de classe exacte aClass, dans la case selfTemp) : temporaires neufs
+   remis à nil (le site peut être dans une boucle) ; retour = saut à la fin, valeur à la place du
+   receveur"
+  emitCallee: m class: aClass selfTemp: t args: argSlots parent: p site: pc base: d0 [
+    | s temps |
+    s := OptScope new.
+    s method: m reader: (StBytecodeReader on: m) kind: #callee parent: p site: pc base: d0 outer: nil
+      selfTemp: t selfClass: aClass.
+    s chain size > MaxScopeDepth ifTrue: [self bail].
+    self noteScope: s.
+    s ints: (self intSlotsOf: m reader: s reader).
+    temps := self newTemps: m numTemps.
+    s slots: argSlots , ((0 to: m numTemps - 1) collect: [:k | temps + k]).
+    self resetTemps: temps count: m numTemps.
+    self emitScope: s.
+    self place: s endLabel.
+    marks at: d0 + 1 put: nil.
+    self addDep: m selector
+  ]
+  "numéro de la portée (table du profileur)"
+  noteScope: s [
+    s id: scopes size.
+    scopes add: (Array with: s method with: (s parent isNil ifTrue: [-1] ifFalse: [s parent id]) with: (s sitePc ifNil: [0]))
+  ]
+  resetTemps: t count: k [ 0 to: k - 1 do: [:j | self emitOp: PushNil. self emitOp: StoreTemp x: t + j. self emitOp: Pop] ]
+  "envoi dans une portée inlinée : value… à un bloc inliné (son corps), ou envoi à self d'une appelée
+   (classe exacte) qui passe un bloc inliné (l'appelée, sans garde) ; false : envoi ordinaire"
+  emitStatic: i in: s depth: d [
+    | pc x y sel rpos rm m anyBlock |
+    pc := i at: 1. x := i at: 3. y := i at: 4.
+    sel := s method literals at: x + 1.
+    rpos := d - y - 1.
+    rm := marks at: rpos + 1.
+    (self isClosure: rm) ifTrue: [
+      (sel == (self valueSelector: y) and: [rm method numArgs = y]) ifFalse: [self bail].
+      self emitBlock: rm args: y depth: d parent: s site: pc.
+      self addDep: sel.
+      ^true].
+    anyBlock := false.
+    1 to: y do: [:k | (self isClosure: (marks at: rpos + k + 1)) ifTrue: [anyBlock := true]].
+    anyBlock ifFalse: [^false].
+    rm class == Association ifFalse: [self bail].
+    m := self calleeFor: rm key selector: sel.
+    (m notNil and: [self acceptsCallee: m nargs: y blocks: true]) ifFalse: [self bail].
+    self emitCallee: m class: rm key selfTemp: rm value args: (self popArgs: y base: rpos then: Pop) parent: s site: pc base: rpos.
+    ^true
+  ]
+  "sélecteur value… d'un bloc à n arguments (nil au-delà de 4)"
+  valueSelector: n [ ^n <= 4 ifTrue: [#(#value #value: #value:value: #value:value:value: #value:value:value:value:) at: n + 1] ]
+  "arguments du sommet dans des temporaires neufs (un bloc inliné : sa marque), puis le receveur ôté"
+  popArgs: y base: rpos then: anOp [
+    | slots |
+    slots := Array new: y.
+    y to: 1 by: -1 do: [:k | | mk |
+      mk := marks at: rpos + k + 1.
+      (self isClosure: mk)
+        ifTrue: [slots at: k put: mk. self emitOp: Pop]
+        ifFalse: [ | t | t := self newTemps: 1. slots at: k put: t. self emitOp: StoreTemp x: t. self emitOp: Pop]].
+    self emitOp: anOp.
+    ^slots
+  ]
+  "corps du bloc aClosure : ses arguments et temporaires dans des cases neuves, self et ses variables
+   extérieures ceux de la portée qui l'a créé (un ancêtre de s)"
+  emitBlock: aClosure args: y depth: d parent: s site: pc [
+    | b bm rpos cs temps |
+    bm := aClosure method.
+    rpos := d - y - 1.
+    cs := aClosure scope.
+    b := OptScope new.
+    b method: bm reader: (StBytecodeReader on: bm) kind: #block parent: s site: pc base: rpos outer: cs
+      selfTemp: cs selfTemp selfClass: cs selfClass.
+    (b chain size > MaxScopeDepth or: [(b chain includes: cs) not]) ifTrue: [self bail].
+    self noteScope: b.
+    b ints: (self intSlotsOf: bm reader: b reader).
+    b slots: (self popArgs: y base: rpos then: Pop).
+    temps := self newTemps: bm numTemps.
+    b slots: b slots , ((0 to: bm numTemps - 1) collect: [:k | temps + k]).
+    self resetTemps: temps count: bm numTemps.
+    self emitScope: b.
+    self place: b endLabel.
+    marks at: rpos + 1 put: nil
+  ]
+]
+
+"le site qu'un inlining impossible fait retirer (Optimizer>>build:)"
+Error subclass: OptimizerBail [
+  | site |
+  site [ ^site ]
+  site: pc [ site := pc ]
+]
+
+"un bloc littéral inliné, créé dans la portée scope"
+Object subclass: OptClosure [
+  | method scope |
+  OptClosure class >> method: aMethod scope: aScope [ ^self new setMethod: aMethod scope: aScope ]
+  setMethod: aMethod scope: aScope [ method := aMethod. scope := aScope ]
+  method [ ^method ]
+  scope [ ^scope ]
+]
+
+"portée de l'émission : la méthode optimisée (racine, #method), une appelée inlinée (#callee) ou un
+ bloc inliné (#block). parent : la portée où elle est inlinée, au site sitePc ; stackBase : position
+ physique de son receveur (sa pile commence là) ; outer : pour un bloc, la portée qui l'a créé ;
+ selfTemp : case de self (nil : self de la méthode optimisée), selfClass sa classe exacte (nil : pas
+ connue) ; slots : par case d'origine, la case physique ou une OptClosure"
+Object subclass: OptScope [
+  | method reader kind parent sitePc stackBase outer selfTemp selfClass slots labels merges endLabel ints id |
+  OptScope class >> root: aMethod reader: aReader [
+    ^self new
+      method: aMethod reader: aReader kind: #method parent: nil site: nil base: 0 outer: nil selfTemp: nil selfClass: nil;
+      slots: (0 to: aMethod numArgs + aMethod numTemps - 1) asArray;
+      yourself
+  ]
+  method: m reader: r kind: k parent: p site: pc base: b outer: o selfTemp: t selfClass: c [
+    method := m. reader := r. kind := k. parent := p. sitePc := pc. stackBase := b. outer := o.
+    selfTemp := t. selfClass := c.
+    labels := Array new: m bytecodes size.
+    merges := Dictionary new.
+    endLabel := Array with: nil
+  ]
+  method [ ^method ] reader [ ^reader ] kind [ ^kind ] parent [ ^parent ] sitePc [ ^sitePc ]
+  stackBase [ ^stackBase ] outer [ ^outer ] selfTemp [ ^selfTemp ] selfClass [ ^selfClass ]
+  slots [ ^slots ] slots: anArray [ slots := anArray ]
+  merges [ ^merges ] endLabel [ ^endLabel ]
+  "cases d'origine qui ne reçoivent que des entiers attendus (Optimizer>>intSlotsOf:reader:)"
+  ints [ ^ints ifNil: [#()] ] ints: aSet [ ints := aSet ]
+  id [ ^id ] id: anInteger [ id := anInteger ]
+  labelAt: pc [ ^labels at: pc + 1 ]
+  labelAt: pc put: anInteger [ labels at: pc + 1 put: anInteger ]
+  isRoot [ ^kind == #method ]
+  "portée du contexte de niveau d (PUSH_OUTER d : 0 soi-même, 1 l'englobant…)"
+  outerAt: d [
+    | o |
+    o := self.
+    d timesRepeat: [o isNil ifFalse: [o := o outer]].
+    o isNil ifTrue: [^OptimizerBail new signal].
+    ^o
+  ]
+  "portée d'où un ^ d'un bloc revient"
+  home [
+    | h |
+    h := self.
+    [h kind == #block] whileTrue: [h := h outer].
+    ^h
+  ]
+  "de la racine à soi"
+  chain [
+    | r s |
+    r := OrderedCollection new.
+    s := self.
+    [s notNil] whileTrue: [r addFirst: s. s := s parent].
+    ^r
+  ]
+  receiverSource [ ^selfTemp isNil ifTrue: [#self] ifFalse: [Array with: #slot with: selfTemp] ]
+]
+
+"rapport de l'optimiseur (Smalltalk optimizer) : liens faits et défaits (invalidations), versions
+ vivantes, désoptimisations, méthodes mises en file par le runtime, seuil, comptes de l'optimiseur,
+ et les méthodes optimisées"
+Object subclass: OptimizerReport [
+  | counters stats running |
+  setCounters: anArray stats: aDictionary running: aBoolean [ counters := anArray. stats := aDictionary. running := aBoolean ]
+  linksMade [ ^counters at: 1 ]
+  invalidations [ ^counters at: 2 ]
+  live [ ^counters at: 3 ]
+  deoptimizations [ ^counters at: 4 ]
+  queued [ ^counters at: 5 ]
+  threshold [ ^counters at: 6 ]
+  methods [ ^counters at: 7 ]
+  stats [ ^stats ]
+  isRunning [ ^running ]
+  printOn: aStream [
+    aStream nextPutAll: 'Optimiseur : '; nextPutAll: (running ifTrue: ['en marche'] ifFalse: ['arrêté']);
+      nextPutAll: ', seuil '; print: self threshold; nl.
+    aStream nextPutAll: '  optimisées '; print: (stats at: #optimized);
+      nextPutAll: ', refusées '; print: (stats at: #refused);
+      nextPutAll: ', épuisées '; print: (stats at: #exhausted);
+      nextPutAll: ', erreurs '; print: (stats at: #failed); nl.
+    aStream nextPutAll: '  liens '; print: self linksMade;
+      nextPutAll: ', invalidations '; print: self invalidations;
+      nextPutAll: ', vivantes '; print: self live;
+      nextPutAll: ', désoptimisations '; print: self deoptimizations;
+      nextPutAll: ', mises en file '; print: self queued.
+    self methods do: [:m | aStream nl; nextPutAll: '  '; print: m methodClass; nextPutAll: '>>'; nextPutAll: m selector]
+  ]
+]
+
+SystemDictionary extend [
+  "rapport de l'optimiseur adaptatif (méthodes optimisées, désoptimisations, invalidations)"
+  optimizer [ ^Optimizer report ]
+]
+
+CompiledMethod extend [
+  bytecodes [ ^bytecodes ]
+  stackSize [ ^stackSize ]
+]
+
+"unité du noyau : noms libres déclarés (82-units.st, vérifié par tests/sunit/kernelunits.st)"
+"requires: Array Association ByteArray CompiledMethod Context Dictionary Error Object OrderedCollection Semaphore Set
+  SmallInteger StBytecodes StructureMirror SystemDictionary"

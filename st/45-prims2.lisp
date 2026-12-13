@@ -203,7 +203,7 @@
        ; commence (comme gc! ; un objet alloué entre-temps est neuf, il ne désigne aucun mort) et le
        ; nombre de cycles à dépasser est rendu. -2 : voir plus bas. Un entier : une tranche de plus ; true quand ce cycle
        ; est fini.
-       (let ((t (arg! argc 1)) (c0 (clock)))
+       (let ((t (arg! argc 1)) (c0 (gc-clock)))
          (cond ((= t st-nil)
                 (if (= gc-phase 0)
                     (begin
@@ -245,7 +245,7 @@
                ((or (> gc-cycles (int-val t)) (= gc-phase 0))
                 ; statistiques comme gc! (durée = celle des tranches) ; finalisations
                 (set! gc-count (+ gc-count 1))
-                (set! gc-t0 (- (clock) gc-full-steps-time))
+                (set! gc-t0 (- (gc-clock) gc-full-steps-time))
                 (gc-note-time! (- (- sth-end sth-base) (old-free-bytes)))
                 (gc-after!)
                 (prim-return! argc st-true))

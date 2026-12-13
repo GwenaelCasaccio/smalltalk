@@ -87,6 +87,14 @@
   (set! low-space-spare-on 0)
   ; un emballement y est mortel (low-space-notify!)
   (set! gc-runaway-fatal 1)
+  ; ni optimiseur adaptatif (son processus n'est pas copié) ni profils des envois : ils changeraient
+  ; la mémoire du conteneur au rythme du JIT (empreintes de deux conteneurs aux mêmes demandes :
+  ; 89-replica) ; les versions déjà liées par l'hôte continuent de servir
+  (set! opt-threshold 0)
+  (set! opt-countdown 0)
+  (set! opt-sem 0)
+  (set! opt-qn 0)
+  (set! stjit-profiling 0)
   (if st-procs
       (let ((i 0))
         (while (< i (oop-size st-procs))

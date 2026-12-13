@@ -28,3 +28,320 @@ Objectif : enlever la double interprétation du Smalltalk (bytecodes interprét�
 - Étape 5 ter, **recyclage des contextes** (`st/30-interp.lisp`, `ctx-alloc`, `ctx-recycle!` ; forme légère de « contextes hors du tas ») : un contexte qui revient par `do-return!` sans s'être échappé va dans une liste libre par taille (`ctx-free`, tailles < 64 champs, chaînée par `c-sender`, fin = nil) ; l'activation suivante de même taille le reprend (`new-context`, `stjit-activate!` : temporaires remis à nil, champs fixes reposés ; la pile au-dessus de sp n'est jamais lue). **Échappé** = bit `meta-escaped` (128) de la méta : `PUSH_BLOCK` (interpréteur et code traduit : outer d'une closure), `primContext` (prim 125 : toute la chaîne des appelants, `ctx-escape-chain!`), changement de processus (`sched-switch!`, préemption : chaîne du processus suspendu, lisible par `frameContext`). Listes vidées au début de chaque collecte (les contextes libres sont des objets morts) ; rien dans un monde (mémoire Lisp partagée). Un contexte revenu perd toujours son sender (inchangé). Mesures (temps réel) : compile 0,61 → 0,46 s, dbtree 0,54 → 0,41 s, collection 0,29 → 0,24 s, fib 0,22 → 0,18 s, fib 27 + Dictionary 6,3 → 4,8 s, exécution longue 10 → 7,6 s ; suite Smalltalk 33,6 → 27,6 s. Bancs (instructions) : identity −20 %, dbcodec −10 %, dbtree −8 %, quelques bancs sans collecte +3 à 4,5 % (tenue des listes) : référence mise à jour. Correction au passage : `82-chat-client` attendait la déconnexion d'alice seulement avant d'afficher les connectés (course révélée par le nouveau rythme). Test : `tests/stl/43-ctx-recycle.st` (contexte revenu relu après 10 000 activations : échoue sans le marquage de `primContext` ; closures après le retour de leur méthode ; exceptions ; processus suspendu ; `heap-verify` ; avec et sans JIT des méthodes).
 
 - Étape 6, **aarch64 / macOS, CI, documentation** : le JIT n'a rien de propre à x86 (`cranelift-native` : ISA de l'hôte ; convention d'appel de l'ISA ; `cranelift-jit` : W^X par `mprotect`, cohérence du cache d'instructions entre cœurs (`pipeline_flush_mt` : la compilation se fait dans un autre fil) ; accès à la mémoire de la VM sans hypothèse d'alignement, cellules alignées seulement pour la pile et `JitCtx`). **Portabilité vérifiée sur toute machine** : `vm::vm::jit::cross_compile(code, racines, isa)` (IR de chaque région construite comme par le JIT — `build_ir`, partagé avec `emit` —, vérificateur actif, compilée pour l'ISA nommée sans être exécutée) ; tests `every_region_compiles_for_aarch64_and_x86_64` (programmes de `tests/lang`) et `the_smalltalk_runtime_compiles_for_aarch64` (tout `st/*.lisp` + compilateur Lisp, racines = entrées des fonctions) ; backends `arm64` et `x86` de `cranelift-codegen` en **dépendance de développement** seulement (résolveur 2 : les binaires n'ont que celui de leur hôte). **Exécuté sur aarch64** : en local sous `qemu-aarch64` (paquets `qemu-user gcc-aarch64-linux-gnu libc6-dev-arm64-cross`, cible `aarch64-unknown-linux-gnu`, lanceur `qemu-aarch64 -L /usr/aarch64-linux-gnu` : voir `docs/jit.md`) — `tests/jit.rs` (oracle complet), `executor`, `vmchildren`, `vmpool`, `lang`/`programs`/`introspect` sous `VM_JIT=1 VM_JIT_SYNC=1 VM_JIT_THRESHOLD=2`, la bibliothèque, et toute la suite Smalltalk sous `ST_JIT_THRESHOLD=1` (≈ 2 h sous émulation ; `88-vatquota` y remplissait le tas de 16 Mo du harnais avant la mesure de la garde mémoire : cas allégé) passent ; échecs propres à l'émulation : tests qui lancent un binaire du projet (pas de binfmt) et deux tests de `src/fs.rs` (un programme absent y rend 127 au lieu de `ENOENT`). **CI** (`.github/workflows/ci.yml`) : constructions et tests complets aussi sur `ubuntu-24.04-arm` ; job **`jit` bloquant** sur Linux x86_64, Linux aarch64 et macOS arm64 (oracle `tests/jit.rs`, exécuteurs, VM enfants ; programmes Lisp sous JIT synchrone à seuil 2 ; Smalltalk à `ST_JIT_THRESHOLD=1`) ; suite complète en `continue-on-error` hors Linux x86_64 tant qu'elle n'y a pas été vue passer. Publication (`release.yml`) : chaque archive vérifie qu'une boucle chaude passe en code natif (`VM_JIT_STATS=1` : régions compilées, aucun échec). Guide `docs/jit.md` (deux étages, réglages, plateformes, émulation, tests, limites), README. **Le plan du JIT est terminé** (étapes 1 à 6).
+
+## JIT adaptatif (épique #60 : optimiseur à la Sista pour retirer les primitives d'accélération)
+
+But : rendre le code de repli des primitives assez rapide pour retirer les primitives
+d'accélération. Un optimiseur écrit en Smalltalk lit le profil des envois et produit des
+CompiledMethod optimisées (inlining avec garde, bytecodes nouveaux), traduites ensuite par le JIT
+de base ; désoptimisation en Smalltalk. Étapes : issues #59 et #50 à #58.
+
+- Étape 0 (#59), **mesure, décision : on continue** (2026-12-13). Profil par fonction du runtime
+  (`st --profile`) des bancs au seuil 1 du JIT des méthodes (`--st-jit 1` : presque tout traduit,
+  approximation du régime établi ; nouveau `BENCH_ST_JIT=n ./bench/run.sh`, la référence reste au
+  seuil par défaut), fonctions regroupées par famille, en % des instructions :
+
+  | banc | code traduit | activation et retour | envoi | appel de primitive | total des trois derniers |
+  |---|---|---|---|---|---|
+  | windowmove | 41 | 25 | 19 | 10 | 54 |
+  | decorations | 47 | 25 | 15 | 8 | 47 |
+  | cells | 50 | 20 | 14 | 8 | 42 |
+  | desktop | 27 | 29 | 16 | 6 | 52 |
+  | compile | 25 | 33 | 24 | 11 | 68 |
+  | ocollection | 51 | 33 | 13 | 1 | 48 |
+
+  (envoi : `stjit-send!`, `send!`, `lookup`, chemins des sélecteurs spéciaux ; activation et
+  retour : `activate!`, `stjit-activate!`, `ctx-alloc`, `ctx-recycle!`, `ctx-cache!`,
+  `do-return!` ; appel de primitive : `run-prim*`, `do-prim!`, `quick!`.) Le seuil 1 fait déjà
+  passer windowmove de 3,44 à 2,62 milliards d'instructions.
+
+  **Forme des sites d'envoi**, par une sonde temporaire dans `stjit-send!` (non versionnée : par
+  site, classes du receveur vues, taille et primitive de la méthode appelée), en % des envois
+  exécutés ; « ≤ 2 classes » se décompose selon l'appelé :
+
+  | banc | 1 classe | 2 classes | 3-4 | plus | retour rapide | méthode ≤ 40 octets | 41-100 octets | `value…` d'un bloc | primitive |
+  |---|---|---|---|---|---|---|---|---|---|
+  | windowmove | 78 | 14 | 5 | 2 | 33 | 20 | 8 | 8 | 19 |
+  | decorations | 60 | 28 | 9 | 4 | 18 | 24 | 10 | 4 | 25 |
+  | cells | 65 | 16 | 13 | 6 | 27 | 27 | 8 | 2 | 15 |
+  | desktop | 51 | 34 | 11 | 4 | 16 | 24 | 10 | 1 | 30 |
+  | ocollection | 58 | 31 | 9 | 3 | 10 | 20 | 24 | 7 | 23 |
+
+  Lecture : 85 à 92 % des envois ont au plus deux classes ; les retours rapides et les petites
+  méthodes, inlinables dès l'étape 5, font 40 à 54 % des envois ; les méthodes moyennes et les blocs
+  (étape 6) 10 à 31 % de plus. Estimation grossière (part supprimée des envois et des activations,
+  sans compter le corps inliné ni les gardes) : 20 à 25 % d'instructions en moins sur les bancs du
+  bureau à l'étape 5, 30 à 35 % avec l'étape 6, avant les gains de l'étape 7. C'est l'ordre du gain
+  obtenu à la main sur `Rect` (windowmove −21 %, PR #49). Les envois vers une primitive (15 à 30 %)
+  ne disparaissent pas mais peuvent sauter la recherche après une garde.
+
+- Étape 1 (#50), **profil des envois** (`st/31-stjit.lisp`) : chaque traduction a un profil, Array du
+  tas rangé dans `stjit-profiles` (racine du GC, `roots-map!`) et retrouvé par l'entrée de son code
+  (`stjit-prof-index`, table de la mémoire Lisp, clé = entrée e comme dans `jitState`) : `[e][n]`
+  puis 6 cases par site de cache en ligne (pc de reprise, nombre de classes distinctes, 5 =
+  mégamorphe, 4 classes). Alloué à la traduction (`oop-alloc` ne collecte jamais), rempli par le
+  **chemin lent** du cache en ligne : les classes sont des objets du tas, le profil survit donc aux
+  collectes, qui vident les caches ; une classe déjà vue n'est pas notée deux fois. **Le code produit
+  reste le même d'une VM à l'autre** (cache natif partagé, étape 5 bis) : il ne contient pas de rang,
+  il passe à `stjit-send!` l'entrée `ej` qu'il lit déjà à son début pour placer sa zone de caches ;
+  le chemin lent en tire le site (`(ic - zone(ej)) / 32`) et le profil. La cellule du cache garde
+  `ej` au lieu du sélecteur : une cellule et une entrée désignent un seul site, donc un seul
+  sélecteur (succès toujours juste, même coût), et un succès dit que ce site a déjà noté la classe —
+  avec le sélecteur, une cellule partagée par deux traductions pouvait répondre pour un site qui ne
+  l'avait jamais notée (vu : `SmallInteger` absent d'un site). Pas noté : les sélecteurs spéciaux
+  servis par leur chemin rapide (`size`, `at:`… sans envoi) et les envois `super` (pas de cache).
+  Lecture : `CompiledMethod>>sendProfile` (prim 355 `compiledMethodSendProfile`, genre 8 : le profil
+  désigne des classes vues par le code d'autres domaines), une copie `#(pcDeReprise classes
+  mégamorphe)` par site, nil pour une méthode non traduite ; cliquet `primitiveMethods` 310 → 311.
+  Coût : 0 à 0,6 % d'instructions sur les bancs (argument de plus par envoi). Tests :
+  `tests/sunit/sendprofile.st` (non traduite, une classe, trois, plus de quatre, après deux
+  collectes, méthode redéfinie, copie), aussi sous `ST_JIT_THRESHOLD=1`, `ST_GC_VERIFY=1
+  ST_GC_YOUNG=65536`, `ST_GC_STEP=200` et `STL_COMPILER=smalltalk`.
+
+- Étape 2 (#51), **méthodes optimisées liées** (`st/32-optimized.lisp`) : une méthode optimisée est
+  une CompiledMethod ordinaire, vérifiée pour la classe de l'originale et gelée, qui n'est dans aucun
+  dictionnaire de méthodes (le Browser, l'historique des classes, le hash du code, la réflexion
+  voient l'originale). **Redirection dans `lookup`**, seulement quand la recherche manque le cache
+  global : les caches (global et en ligne) gardent la version optimisée, le chemin chaud ne coûte
+  rien de plus ; un envoi qui ne passe pas par la recherche (méthode tenue et exécutée directement)
+  garde l'originale. Table `opt-entries` (Array du tas, racine du GC) d'entrées `#(originale optimisée
+  dépendances)`, index par l'oid de l'originale (stable, `oop-oid` : les objets bougent). **Liens
+  défaits** (caches vidés) : installation (`method-install!`) ou retrait (`class-remove-method!`)
+  d'une méthode d'un sélecteur de ses dépendances ou du sien, dans n'importe quelle classe
+  (conservateur : pas de test de la classe) ; tous par un changement de forme (`reshape`) et par le
+  transfert d'une classe ou d'une méthode (`mark-replaced!` : become) ; aucun n'est gardé dans
+  l'image (`boot-image-save!`). Pas d'invalidation dans `class-add-method!` (l'écriture brute, que
+  `class-remove-method!` utilise pour réinsérer les autres). Les activations en cours d'une méthode
+  défaite continuent (désoptimisation : étape 4). Un retour rapide (constante, variable d'instance :
+  primitive négative) ne se lie pas. Primitives : `StructureMirror>>linkOptimized:for:dependencies:`
+  (356, genre 10, miroir racine seulement ; nil défait le lien) et `CompiledMethod>>optimizedVersion`
+  (357, genre 3) ; cliquet `primitiveMethods` 311 → 313. Coût : aucun sur les bancs (windowmove
+  +0,56 % depuis l'étape 0, venu de l'étape 1). Tests : `tests/sunit/optimizedmethods.st` (envois
+  et sous-classes, caches déjà remplis, dépendance installée ailleurs, installation sans rapport,
+  originale redéfinie, dépendance retirée, changement de forme, collectes, refus : autre sélecteur,
+  dépendances qui ne sont pas des symboles, miroir atténué), aussi sous les variantes du GC, du JIT et
+  du compilateur Smalltalk.
+
+- Étape 3 (#52), **bytecodes des méthodes optimisées** (opcodes 29-32, ajoutés à la fin :
+  `20-bytecode.lisp`, `StBytecodes` de `84-stcompiler.st`) : `TEST_CLASS lit` (garde de classe :
+  true si la classe réelle du sommet est le littéral, suivi d'un saut conditionnel ; pas de garde qui
+  saute elle-même, pour ne pas toucher au calcul des sauts du vérificateur et du JIT),
+  `PUSH_IVAR_OF t i` / `STORE_IVAR_OF t i` (variable d'instance d'un autre objet que le receveur,
+  tenu dans un temporaire : corps inliné d'une méthode d'une autre classe), `PUSH_CONTEXT` (contexte
+  actif, échappé avec ses appelants). La désoptimisation sera un envoi ordinaire (`PUSH_CONTEXT` puis
+  `deoptimize:`, étape 4) plutôt qu'un opcode `DEOPT` à sémantique propre : le cas rare n'a pas besoin
+  d'un chemin dans l'interpréteur et le JIT. Le vérificateur ne les accepte que pendant
+  `linkOptimized:` (`vf-allow-optimized`, posé par `opt-verify!`) : une méthode ordinaire qui en
+  contient est refusée (« optimized-method opcode outside an optimized method »). Comme le
+  vérificateur ne connaît pas la classe de l'objet tenu par le temporaire, `PUSH_IVAR_OF` et
+  `STORE_IVAR_OF` vérifient à l'exécution (objet de pointeurs, champ nommé de sa classe, champ du
+  runtime non écrit, objet gelé, barrière) : un écart est un défaut de l'optimiseur, erreur fatale.
+  Interprétés (`op-h-…`) et traduits par le JIT des méthodes (`sj-op!`). Tests :
+  `tests/sunit/optimizedbytecodes.st` (chaque bytecode interprété puis traduit, barrière d'écriture
+  d'une valeur jeune dans un objet vieux, refus hors d'une méthode optimisée, 300 méthodes d'octets
+  au hasard : jamais installées si elles contiennent un opcode réservé, toujours une réponse du
+  vérificateur au liage) sous les variantes du GC, du JIT et du compilateur Smalltalk. Bancs
+  inchangés.
+
+- Étape 4 (#53), **désoptimisation** : la logique en Smalltalk (`st/kernel/85-optimizer.st`,
+  catégorie Compilateur-Optimiseur), la matérialisation des contextes par une primitive de contrôle
+  (`StructureMirror>>deoptimize:above:frames:`, 358, genre 10, miroir racine ; pas une primitive
+  d'accélération : le Smalltalk ne peut pas créer de contexte). Le code optimisé désoptimise par un
+  envoi ordinaire, `PUSH_CONTEXT`, `PUSH_LIT point`, `SEND #deoptimize:` (`Context>>deoptimize:` →
+  `Deoptimizer class>>resume:at:`, ne revient pas). Un `DeoptPoint` donne les cadres d'origine
+  (`DeoptFrame` : méthode, pc, receveur, cases, pile ; chaque valeur par une source `#self`,
+  `#(#slot k)`, `#(#stack k)`, `#(#const v)` lue dans l'activation optimisée). **Le cadre le plus
+  extérieur reprend le contexte optimisé en place** (même identité : les closures déjà créées,
+  dont il est le contexte englobant, voient la suite ; les retours non locaux arrivent à la bonne
+  maison) : d'où la règle au liage, cadre de la version optimisée au moins aussi grand que celui de
+  l'originale (temporaires + pile). Les cadres inlinés sont des contextes nouveaux, chaînés. La
+  primitive vérifie chaque cadre avant de toucher à quoi que ce soit : méthode vérifiée et gelée
+  (revérifiée : une méthode à bytecodes réservés est refusée), receveur instance de sa classe, pc au
+  début d'une instruction atteinte, pile de la profondeur que le vérificateur y calcule ; un cadre
+  « dans un envoi » (les extérieurs, et le plus intérieur sous un contexte au-dessus) a son pc juste
+  après une instruction d'envoi et une valeur de moins (la valeur de retour à venir) ; contexte dans
+  la chaîne active quand on reprend. Une activation arrêtée dans un envoi se désoptimise par le
+  parcours de la pile (`Deoptimizer class>>deoptimizeChainFrom:`, `deoptimizeActiveStack`) d'après
+  la carte (`DeoptMap`, littéral de la méthode optimisée : pc de reprise → point) ; une activation
+  optimisée au sommet d'un processus suspendu reste (pas de contexte au-dessus, elle se désoptimisera
+  à son point suivant ; le débogueur viendra à l'étape 8). Lecteur de bytecodes
+  (`StBytecodeReader` : instructions, profondeur à chaque pc comme le vérificateur, pc atteints) ;
+  `delta:y:` remonté de `StAssembler` à `StBytecodes`. Cliquets : `primitiveMethods` 313 → 314,
+  `serviceMethods` 768 → 769 (`Deoptimizer class>>deoptimize:above:at:`, seul endroit qui nomme le
+  miroir racine). Tests (`tests/sunit/deoptimization.st`) : **oracle** sur onze méthodes (boucles,
+  conditions, valeurs en attente sur la pile entre deux envois, cascade, closures, retour non local,
+  `on:do:`, `ensure:`, variables d'instance, `Processor yield` dans deux processus qui se cèdent la
+  main) : pour chaque instruction atteinte, une version qui désoptimise juste avant (cadre identique)
+  rend le même résultat que l'originale ; deux cadres reconstruits depuis une méthode à corps inliné
+  (l'appelé voit l'appelant reconstruit, arrêté dans son envoi) ; activation arrêtée dans un envoi
+  désoptimisée par le parcours de la pile ; refus (pc au milieu d'une instruction, mauvaise
+  profondeur, cases au mauvais nombre, autre méthode, receveur d'une autre classe, méthode non
+  vérifiée, contexte mort, miroir atténué) ; sous les variantes du GC, du JIT et du compilateur
+  Smalltalk. Bancs inchangés.
+
+- Étape 5 (#54), **optimiseur** (`Optimizer`, `85-optimizer.st`) et son déclenchement.
+  *Déclenchement* : `activate!` et `stjit-activate!` échantillonnent une activation de méthode
+  traduite sur `opt-threshold` (`st --st-opt n`, `ST_OPT_THRESHOLD=n` des harnais ; 0 = coupé, le
+  défaut partout : le seul coût est un test) ; une traduction échantillonnée 4 fois (1 au seuil 1)
+  entre une fois dans la file (`opt-queue`, racine) et le sémaphore de l'optimiseur est signalé ;
+  `StructureMirror>>optimizerControl:` (359) règle le sémaphore ou le seuil et rend la méthode
+  suivante. Le processus de l'optimiseur est à la priorité 7 : à une priorité basse, un calcul qui
+  ne rend jamais la main n'était jamais optimisé (un seul fil, pas de compilation à côté). *Inlining*
+  sur un niveau, guidé par le profil (sites vers 1 ou 2 classes, méthode trouvée courte : 40 octets,
+  sans bloc, sans primitive autre qu'un retour rapide, sans `super` ni `thisContext`) : receveur et
+  arguments dans des temporaires neufs, une garde `TEST_CLASS` par classe, corps recopié (self et
+  variables d'instance par `PUSH_IVAR_OF`/`STORE_IVAR_OF`, temporaires remis à nil, retours = sauts),
+  l'envoi normal si aucune garde ne passe ; la méthode optimisée garde les cases et la pile de
+  l'originale aux positions de l'originale (désoptimisation par cadre identique). *Invalidation*,
+  trois chemins : (1) au retour d'un envoi — la version défaite reçoit le jitState -1 ; `ctx-cache!`
+  piège son activation qui redevient active (`opt-dead-trap`) ; si sa carte (`DeoptMap`, dernier
+  littéral, pc dans un Array lu par le runtime) a un point à ce pc, `Context>>deoptimize` ; un point
+  par envoi de l'originale (cadre identique) et par envoi d'un corps inliné (deux cadres : l'originale
+  arrêtée dans l'envoi du site, et l'appelée) ; (2) aux sauts arrière, un contrôle `PUSH_GLOBAL
+  cellule / JUMP_TRUE` (cellule Association de clé l'originale, mise à false par le runtime quand le
+  lien est défait) pour une boucle sans envoi qui reste ; (3) le parcours de la pile. Les contrôles
+  après chaque envoi de la première version (un par envoi) rendaient la traduction plus lente que
+  l'originale : remplacés par le piège (1), qui ne coûte rien tant que la version vit. *JIT des
+  méthodes* : les blocs de la traduction étaient un `cond` qui repartait du début à chaque passage
+  d'un bloc au suivant (coût proportionnel au rang du bloc) ; ils se suivent maintenant dans l'ordre,
+  chacun gardé par un test du pc, et seuls les sauts arrière repassent par le début : bancs au seuil
+  par défaut −1 à −18 % (icons −18 %, cells −5,7 %, dictionary −5,5 %, decorations −4,2 %, windowmove
+  −4 %), référence mise à jour ; `stjit-send!` rend la main au retour dans une méthode qui n'est plus
+  traduite (version défaite). *Mesures* : une boucle `s + (p dot: p) + p x` (dot: inliné) passe de
+  1 899 à 1 276 instructions par tour (−33 %) ; mais une optimisation coûte ≈ 4 millions
+  d'instructions (lecteur de bytecodes, émission, vérification : le Smalltalk de cette VM coûte des
+  centaines d'instructions par opération ; tableaux plutôt que dictionnaires, cadres identiques sans
+  tableau de sources, borne de la pile sans relecture : 15,6 → 4,1 millions), et sur les bancs (courts,
+  le code chaud est surtout dans des blocs, que l'étape 6 traitera) l'optimiseur au seuil 1000 coûte
+  plus qu'il ne rapporte (cells +3 %, windowmove +4 %, ocollection −3 %) : il reste **coupé par
+  défaut**. Pas de réoptimisation d'une méthode défaite (sa traduction ne revient pas dans la file).
+  Tests : `tests/sunit/optimizer.st` (sites monomorphes, deux classes et garde qui retombe sur
+  l'envoi, `SEND_SPECIAL`, temporaires et écritures de l'appelée, redéfinition par un envoi qui
+  reste, par un envoi d'un corps inliné, par un autre processus pendant une boucle, parcours de la
+  pile, refus, file du runtime) sous les variantes ; variante de la CI `ST_OPT_THRESHOLD=1
+  ST_JIT_THRESHOLD=1` (`variantes.yml`) ; `bench/run.sh` : `BENCH_ST_OPT=n`. Cliquets :
+  `primitiveMethods` 314 → 315, `stateClassVariables` 21 → 22 (`Optimizer State`).
+
+- Étape 6 (#55), **blocs et itérateurs inlinés**. L'émetteur de l'optimiseur travaille par
+  **portées** (`OptScope` : la méthode optimisée, une appelée inlinée ou un bloc inliné ; parent et
+  site, base de pile physique, portée créatrice d'un bloc, case de self et sa classe exacte, case
+  physique de chaque case d'origine) et suit des **marques de pile** : un bloc littéral inliné
+  (`OptClosure`) garde une case à nil à sa place (pile physique identique à celle des méthodes
+  d'origine : profondeur = base de la portée + profondeur dans sa méthode), self d'une appelée porte
+  sa classe exacte. Un site du profil dont les derniers arguments sont des `PUSH_BLOCK` juste avant
+  l'envoi inline l'appelée avec ses blocs (l'envoi de repli recrée les fermetures) ; dans une portée
+  inlinée, `value…` à un bloc marqué devient son corps (arguments et temporaires dans des cases
+  neuves remises à nil, `self` et variables extérieures ceux de la portée créatrice, `PUSH_OUTER d`
+  résolu sur la chaîne des portées), un envoi à self d'une appelée qui passe un bloc marqué est
+  inliné sans garde (classe exacte). Retours : `^` d'un bloc de la méthode = `RETURN_TOP` ; vers une
+  appelée (`^e` du bloc de `detect:ifNone:`) = saut à sa fin, la valeur descendue à la place du
+  receveur (case de passage). Un bloc marqué qui serait lu par autre chose (envoi qui reste, rangé,
+  rendu, dupliqué, chemins qui ne s'accordent pas à une jonction) **s'échappe** : `OptimizerBail`,
+  le site est retiré et l'émission recommence sans lui. *Désoptimisation* : un point par envoi de
+  chaque portée décrit un cadre par portée de la chaîne (chacun arrêté dans l'envoi du site de la
+  suivante) ; un cadre de bloc porte l'indice du cadre de son contexte englobant, une case ou une
+  valeur de pile qui tenait un bloc inliné devient `#(#closure méthode indice)` → `DeoptClosure` ; la
+  primitive 358 accepte ces cadres (méthode de bloc littérale de la méthode du cadre englobant, même
+  receveur, profondeur calculée avec la chaîne des cases des englobants comme `vf-blocks-ok?`) et
+  recrée les `BlockClosure` une fois tous les contextes faits. Les contrôles aux sauts arrière des
+  boucles inlinées (`do:`) désoptimisent de même. *Mesures* (instructions par appel, collection de
+  10 éléments, `--st-jit 1`) : `do:` 16 930 → 7 178, `inject:into:` 27 258 → 7 611, `select:`
+  48 201 → 28 620, `collect:` 19 664 → 10 101, `detect:ifNone:` 24 320 → 6 860, `keysAndValuesDo:`
+  16 995 → 6 870. Sur les bancs (courts), le coût de l'optimiseur (≈ 4 millions d'instructions par
+  méthode) domine toujours (windowmove +10 % au seuil 1000) : coupé par défaut ; référence des bancs
+  inchangée. Tests : `tests/sunit/optimizerblocks.st` (six itérateurs, temporaires de bloc neufs à
+  chaque tour, `^` depuis la boucle, variable partagée de `to:do:`, bloc qui s'échappe, itérateur
+  qui garde le bloc, désoptimisation au retour d'un envoi du bloc dans `do:`, `inject:into:`,
+  `detect:ifNone:`, `select:`, parcours de la pile depuis un bloc de `do:` et d'`inject:into:` (cadres
+  bloc, `do:`, bloc, `inject:into:`)) sous les variantes, et la variante de l'optimiseur au seuil 1
+  sur un ensemble ciblé de programmes et de suites.
+
+- Étape 7 (#56), **arithmétique et accès après les gardes**. Un `+` sans contrôle d'étiquette sur
+  une valeur qui ne serait pas un SmallInteger forgerait un pointeur : le vérificateur ne peut pas
+  prouver les intervalles d'un optimiseur, donc rien n'est retiré qui garde la mémoire. Ce qui coûte
+  dans la traduction, ce sont les **points de reprise** : chaque `SEND_ARITH` peut envoyer, la
+  traduction est coupée après lui (pile écrite, `ip-pc`, entrée testée). Opcode `INT_ARITH` (33, `lit
+  k` comme `SEND_ARITH`, méthodes optimisées seulement) : même effet, chemin rapide en ligne et repli
+  exact, mais traduit **sans point de reprise** — le repli écrit la pile et envoie par
+  l'interpréteur (`stjit-int-slow!`), la traduction rend la main et `op-h-jit` interprète jusqu'à
+  l'entrée suivante ; une comparaison suivie d'un saut conditionnel garde la fusion (reprise au
+  saut). L'optimiseur émet `INT_ARITH` (+, -, comparaisons) quand les deux opérandes sont des
+  **entiers attendus** (marque `#int` de la pile) : littéral SmallInteger, temporaire « entier » de
+  la portée (analyse insensible au flot, point fixe : temporaires qui ne reçoivent qu'un littéral
+  entier, un temporaire entier, + ou - de deux entiers, le résultat de `size`, jamais écrits par un
+  bloc), résultat de `size`. Une erreur d'analyse ne coûte que le repli. `PUSH_IVAR_OF` traduit en
+  ligne (objet de pointeurs assez grand, sinon `opt-ivar-at`) au lieu d'un appel. Pas fait : `at:`
+  borné une seule fois (le JIT des méthodes garde son chemin en ligne avec verdict `sp-cache`).
+  *Mesures* (instructions par appel, après l'étape 6) : `do:` sur Array 6 294 → 6 238, sur
+  OrderedCollection 7 178 → 7 067, `inject:into:` 7 611 → 7 500, `detect:ifNone:` 6 860 → 6 764,
+  `keysAndValuesDo:` 6 870 → 6 814 (1 à 2 % : les activations et les envois restants dominent).
+  Fuzz : `tests/sunit/optimizerfuzz.st`, 36 méthodes tirées au hasard (graine fixe : itérateurs et
+  blocs, compteurs, `at:` aux index limites, arithmétique aux bornes de SmallInteger, `^` depuis un
+  bloc, variables d'instance d'un autre objet) sur 13 entrées aux bornes (collections vides,
+  `SmallInteger maxVal`/`minVal`, nil, chaîne…), résultat ou classe de l'erreur identiques avant et
+  après optimisation ; six autres graines à 60 méthodes essayées sans écart. Test d'`INT_ARITH` dont
+  le repli donne les grands entiers (doublement au-delà de `maxVal`). `deoptimization.st` : la liste
+  des liens du test aux processus préemptés est protégée (deux processus y ajoutaient en même temps).
+
+- Étape 8 (#57), **outils et mémoire du code bornée**. Rapport `Smalltalk optimizer`
+  (`OptimizerReport`, d'après `StructureMirror>>optimizerControl: #report` : liens faits, défaits,
+  vivants, désoptimisations, mises en file, seuil, originales liées ; plus les comptes de
+  l'optimiseur, dont `#exhausted`). Débogueur : `Exception>>debugFrames` et `Debugger>>framesFrom:`
+  désoptimisent la chaîne (`Deoptimizer deoptimizeChainFrom:`) avant de la montrer ; une activation
+  optimisée au sommet d'un processus suspendu reste (elle se désoptimise à son prochain point).
+  Profileur : la carte (`DeoptMap`) porte une table `origins` (triplets pc optimisé, portée, pc
+  d'origine, notés à l'émission de chaque instruction d'origine) et `scopes` (méthode, portée parente
+  dynamique, pc du site) ; `prof-push-frames!` remplace le cadre d'une version optimisée par la chaîne
+  des méthodes d'origine (`opt-prof-frames!`, classe de la carte notée au premier lien, racine du GC).
+  Réoptimisation : un lien défait remet l'originale en état d'entrer dans la file (compteur
+  d'échantillons remis à zéro) ; l'optimiseur compte les optimisations par classe et sélecteur et
+  s'arrête à 4 (`MaxOptimizations` : chaque version traduite laisse ≈ 1 700 instructions de code et sa
+  mémoire Lisp, jamais rendues). Pas de variable `ST_OPT=0` à part : le seuil 0 coupe déjà (défaut).
+  *Correction de l'étape 5* : les blocs enchaînés du JIT des méthodes n'avaient plus de fenêtre
+  d'interruption qu'aux sauts arrière, les échantillons du profileur ne tombaient plus sur les lignes
+  d'une méthode sans boucle (`95-profile-viewer` sous `ST_JIT_THRESHOLD=1`, job `jit` bloquant) ; une
+  fenêtre entre deux blocs, seulement quand `prof-on` (pile écrite, caches relus, changement de
+  processus → rend la main). Tests : rapport et borne (`optimizer.st`), profileur et débogueur sur un
+  itérateur inliné (`optimizerblocks.st`), boucle de réoptimisations qui ne consomme plus après la
+  borne (`lispmemory.st` : ≤ 256 octets Lisp et ≤ 256 instructions de code par tour, contre ≈ 1 700
+  sans la borne) ; les assistants des tests oublient les comptes (`Optimizer forget:`).
+
+- Étape 9 (#58), **primitives d'accélération : mesurées, aucune retirée**. Banc
+  `bench/realtime/fallbacks.st` : pour chaque primitive sans autorité dont le repli fait le même
+  calcul, une copie de la méthode sans la primitive (compilée en mémoire), chauffée puis optimisée,
+  comparée à la primitive. Résultats au JIT des méthodes de seuil 1 (instructions par appel par
+  `perform:withArguments:`, ≈ 2 500 d'appel compris ; primitive / repli / repli optimisé) :
+  `primCommonSuffix:` (200 octets) 8 277 / 235 713 / refusé ; `primCommonPrefix:` 6 643 / 189 290 /
+  refusé ; `primCount:from:to:` 5 955 / 80 391 / refusé ; `primSpan:mask:from:to:` 6 860 / 140 243 /
+  refusé ; `primSymbolFrom:to:` 2 812 / 8 558 / refusé ; `indexOfSubstringIgnoringCase:` 12 236 /
+  18 588 / 17 562 ; `hexToBytes` (64) 4 713 / 251 095 / refusé ; `printString:` 12345 2 555 / 63 354 /
+  58 049, 2^62 5 142 / 10 611 / 10 793, 100! 29 522 / 34 979 / 38 786 ; `readFrom:radix:` (9
+  chiffres) 3 017 / 47 900 / 38 317, (158) 33 868 / 2 323 121 / 2 197 023 ; `primAllStringsMax:` (20)
+  2 922 / 58 381 / 19 741 ; `primReplaceFrom:to:with:startingAt:` (100) 3 214 / 56 469 / refusé ;
+  `primDigitDivide:negative:` 100!/30! 17 114 / 63 765 / 59 787 ; `primDigitMultiply:negative:`
+  9 860 / 58 321 / 31 391. *Pourquoi* : les replis sont des boucles d'accès aux octets
+  (`basicAt:`, comparaisons, arithmétique) ; l'optimiseur inline des envois et des blocs, il ne retire
+  ni les contrôles d'étiquette ni les bornes (étape 7 : la mémoire reste gardée), donc le coût par
+  octet reste celui de l'étage 2. Les microsecondes (même banc, binaire `st`) sont dominées par le
+  compteur (`Lisp evaluate:`) et la traduction des versions optimisées pendant la mesure : pas
+  utilisables à cette échelle. *Décision* : aucune primitive retirée (le plus proche,
+  `printString:` d'un grand entier, coûte +20 %, et la même primitive sert les petits entiers, ×25) ;
+  l'optimiseur reste coupé par défaut (son coût, ≈ 4 M d'instructions par méthode, et les bancs de
+  l'étape 5). Ce qui manquerait pour en retirer : des boucles sur des octets dont les bornes sont
+  prouvées une fois (accès sans contrôle par élément, vérifiable par le vérificateur), ce que le
+  vérificateur ne sait pas prouver aujourd'hui.
+
+- Correctif de la PR #61 : les **profils des envois** (étape 1) étaient tenus pour chaque traduction,
+  optimiseur coupé ou non. Chaque traduction allouait un Array du tas jamais rendu, ce qui changeait
+  le rythme et la mémoire :
+  - `tests/tui.rs` `code_navigation_from_an_editor_placed_in_a_vat` : la fenêtre des senders arrivait
+    après Ctrl-Q ;
+  - `88-vatquota` sous `ST_JIT_THRESHOLD=1` : la garde mémoire, qui parcourt le tas, n'arrêtait plus
+    le vat à temps ;
+  - `89-replica` : empreintes de deux conteneurs différentes.
+
+  Désormais, les profils ne sont tenus que si l'optimiseur peut s'en servir (`stjit-profiling` :
+  seuil non nul, ou `Optimizer profileSends`, appelé en tête des suites qui lisent
+  `sendProfile`). Un conteneur repart sans optimiseur ni profils (`vmw-child-reset!`) : les versions
+  liées par l'hôte continuent de servir, mais la mémoire d'un conteneur ne dépend plus du rythme du
+  JIT. Trouvé par bisection : les trois échecs viennent de cd947c5.

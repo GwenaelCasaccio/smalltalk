@@ -45,7 +45,8 @@ TypeDeclarations subclass: PrimitiveTypes [
       'value: any value: any value: any value: any -> any').
     env class: 'Context' sigs: #('primRestart: StructureMirror -> self' 'primReturnValue: any -> never' 'primUnwindValue: any -> never').
     env class: 'CompiledMethod' sigs: #('primRunWithReceiver: any -> any' 'primVerifyIn: any -> String | nil'
-      'valueWithReceiver: any -> any' 'isVatCode -> Boolean' 'primMarkVatCode -> self').
+      'valueWithReceiver: any -> any' 'isVatCode -> Boolean' 'primMarkVatCode -> self'
+      'sendProfile -> Array | nil' 'optimizedVersion -> any').
     env class: 'Semaphore' sigs: #('signal -> self' 'wait -> self').
     env classSide: 'Wire' sigs: #('encode: any -> String' 'decode: String -> any').
     env classSide: 'WeakRef' sigs: #('clearedCount -> Integer' 'primNew: any -> Integer' 'primGet: Integer -> any'
@@ -110,7 +111,8 @@ TypeDeclarations subclass: PrimitiveTypes [
       'superclass -> Behavior | nil').
     env class: 'Metaclass' sigs: #('canUnderstand: Symbol -> Boolean' 'soleInstance -> Class' 'superclass -> Behavior | nil').
     env class: 'StructureMirror' sigs: #('allows: any -> Boolean' 'attenuateTo: Array | nil -> StructureMirror' 'revoke -> self'
-      'unsafeAt: Integer of: any put: any -> any').
+      'unsafeAt: Integer of: any put: any -> any' 'linkOptimized: any for: any dependencies: Array -> any'
+      'deoptimize: any above: any frames: Array -> any' 'optimizerControl: any -> any').
     env classSide: 'StructureMirror' sigs: #('primSystem -> StructureMirror | nil' 'unsafeWriteCount -> Integer').
     env class: 'Capability' sigs: #('primAttenuate: Integer -> Capability' 'revoke -> self' 'primMask -> Integer' 'grant: [any] -> any').
     env classSide: 'Capability' sigs: #('primSystem -> Capability | nil' 'primGranted: Integer -> Boolean').

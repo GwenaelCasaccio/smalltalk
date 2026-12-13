@@ -348,6 +348,32 @@ Object subclass: StructureMirror [
    sans contrôle de structure (objet gelé, champ du runtime) ; seulement la racine, dans un conteneur
    (une panne y reste contenue) ; rend heap-verify (0 : tas cohérent)"
   unsafeAt: i of: anObject put: aValue [ <primitive: #structureMirrorUnsafeAtOfPut> ^StructureError new signal: 'unsafe write refused (root mirror, inside a container, index in bounds)' ]
+  "méthode optimisée (JIT adaptatif, 32-optimized.lisp) : anOptimized remplace aMethod pour les envois
+   qui la trouvent par recherche, jusqu'à l'installation ou au retrait d'une méthode d'un des
+   sélecteurs de selectors (ou du sien), ou à un changement de forme ; nil défait le lien. Seulement la
+   racine ; même sélecteur, même classe, même nombre d'arguments, aucune primitive ; anOptimized est
+   vérifiée pour la classe et gelée"
+  linkOptimized: anOptimizedOrNil for: aMethod dependencies: selectors [
+    <primitive: #structureMirrorLinkOptimized>
+    ^StructureError new signal: 'optimized method refused (root mirror; same selector, class and arguments; no primitive; verified)'
+  ]
+  "désoptimisation (JIT adaptatif, 85-optimizer.st) : les cadres #(méthode pc receveur cases pile),
+   du plus extérieur au plus intérieur, remplacent l'activation aContext (le plus extérieur la reprend
+   en place) ; above nil : aContext est dans la chaîne active et le cadre le plus intérieur reprend
+   (ne revient pas) ; sinon above, dont aContext est l'appelant, appelle désormais le cadre le plus
+   intérieur, qui est rendu. Seulement la racine ; chaque cadre est vérifié (méthode vérifiée, pc et
+   profondeur de pile que le vérificateur y calcule)"
+  deoptimize: aContext above: aboveOrNil frames: anArray [
+    <primitive: #structureMirrorDeoptimize>
+    ^StructureError new signal: 'deoptimization refused (root mirror; frames checked against the verifier)'
+  ]
+  "optimiseur (JIT adaptatif, 85-optimizer.st) : x Semaphore = le sémaphore signalé quand une méthode
+   chaude entre dans la file, SmallInteger = seuil d'échantillonnage (0 coupe), nil = rien ; rend la
+   prochaine méthode de la file, ou nil. Seulement la racine"
+  optimizerControl: x [
+    <primitive: #structureMirrorOptimizerControl>
+    ^StructureError new signal: 'optimizer control refused (root mirror; Semaphore, SmallInteger >= 0 or nil)'
+  ]
   StructureMirror class >> unsafeWriteCount [ <primitive: #structureMirrorUnsafeWriteCount> ^0 ]
   isRoot [ ^self == System ]
   isRevoked [ ^revoked == true ]
@@ -441,6 +467,12 @@ CompiledMethod extend [
   "code compilé pour un vat (contre sa table de symboles) : un grant: ne lui donne aucun droit"
   isVatCode [ <primitive: #compiledMethodIsVatCode> ^false ]
   primMarkVatCode [ <primitive: #compiledMethodMarkVatCode> ^self ]
+  "profil des envois (JIT adaptatif) : nil si la méthode n'est pas traduite par le JIT des méthodes,
+   sinon un élément par site d'envoi : #(pcDeReprise classesVues mégamorphe), classes vues par le
+   chemin lent du cache en ligne (au plus 4 ; mégamorphe : plus de 4)"
+  sendProfile [ <primitive: #compiledMethodSendProfile> ^nil ]
+  "méthode optimisée qui remplace celle-ci pour les envois (StructureMirror>>linkOptimized:for:dependencies:), ou nil"
+  optimizedVersion [ <primitive: #compiledMethodOptimizedVersion> ^nil ]
 ]
 
 Eval [ Capability takeSystem ]

@@ -625,6 +625,15 @@ impl Vm {
         }
     }
 
+    /// `Clock` sans les instructions faites ailleurs dans l'arbre (horloge virtuelle) ; sinon `Clock`.
+    pub fn own_clock_us(&self) -> u64 {
+        if self.replica.is_none() && self.virtual_clock {
+            self.vclock + self.timed().saturating_sub(self.vbase) / VIRTUAL_IPS
+        } else {
+            self.clock_us()
+        }
+    }
+
     /// Interruptions en attente (bit n = vecteur n).
     pub fn pending_interrupts(&self) -> u64 {
         self.pending
@@ -2246,9 +2255,13 @@ impl Vm {
             }
             fs::CODE_SIZE => Ok(self.code.len() as i64),
             // l1 = 1 : avec le travail facturé (`bill` ; le profileur)
+            // 2 : temps virtuel en instructions ; 3 : horloge propre (µs, comme `Clock` mais sans le
+            // temps des voisins de l'arbre : les durées notées par le GC d'une VM enfant ne
+            // dépendent que d'elle)
             fs::INSTR_COUNT => Ok(match l1 {
                 1 => self.instructions() + self.billed,
                 2 => self.timed(),
+                3 => self.own_clock_us(),
                 _ => self.instructions(),
             } as i64),
             fs::REPLICA_CLOCK => {

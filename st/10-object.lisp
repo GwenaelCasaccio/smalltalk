@@ -468,7 +468,8 @@
           (while (and (not found) (!= c st-nil))
             (set! found (class-own-method c sel))
             (set! c (class-super c)))
-          (if found (mc-store! start sel found))
+          ; version optimisée liée (32-optimized), gardée dans les caches
+          (if found (begin (set! found (opt-redirect found)) (mc-store! start sel found)))
           found)))))
 
 ; --- cache global de méthodes : direct-mapped, (classe, sélecteur) → méthode. Entrée de 32
