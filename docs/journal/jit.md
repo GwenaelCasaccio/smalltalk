@@ -523,3 +523,47 @@ Suite de l'épique #60. Étapes : issues #62 à #68.
   méthode inlinée active redéfinie : son activation finit l'ancien code) ; sous les variantes du GC, du
   compilateur Smalltalk et `ST_JIT_THRESHOLD=1 ST_OPT_THRESHOLD=1`. Restent pour l'étape 5 :
   `ensure:` et `ifCurtailed:` inlinés, `^` dans un bloc inliné à plus d'un niveau.
+- Étape 4 (#66) : **objets temporaires remplacés par des cases** (2026-12-13). Un `basicNew` inliné
+  (appelée `Class>>basicNew` d'un receveur dont la métaclasse est exacte : `self` d'une appelée de
+  classe, ou garde) d'une classe que `basicNew` instancie sans erreur (essayé une fois par classe)
+  devient des cases remises à nil et une marque `OptObject` sur la pile de l'émetteur (classe, cases,
+  site de la racine, numéro). La marque suit l'objet : `DUP` (cascades), arguments d'une appelée, `self`
+  d'une appelée inlinée (`PUSH_IVAR`/`STORE_IVAR` deviennent `PUSH_TEMP`/`STORE_TEMP` de ses cases,
+  `^self` rend la marque), retour d'une portée (`returnTo:depth:` descend la marque ; tous les retours
+  d'une portée doivent rendre le même objet, `returnedMarkOf:`). Un envoi à l'objet inline l'appelée
+  de sa classe sans garde (`emitObjectSend:in:depth:`), sinon il s'échappe. Tout autre usage (gardé dans
+  une variable, passé à un envoi qui reste, rendu par la racine, jointure de flots) lève un abandon
+  `escape:` qui porte le site : `build:` recommence sans remplacement pour ce site (`noVirtual`) avant
+  d'en venir à retirer le site. *Gardes* : la suite d'un site gardé ne peut pas rejoindre l'envoi
+  ordinaire avec un objet remplacé (`emitTrapIfVirtual:…`) : à une seule classe, la garde qui échoue
+  est un piège (`Context>>deoptimizeUncommon` : désoptimisation à l'envoi, arguments relus dans leurs
+  cases, version déliée ; la méthode d'origine voit l'autre classe, le profil la retient et la
+  réoptimisation ne refait pas le même choix) ; à plusieurs, l'objet s'échappe. *Désoptimisation* :
+  source `#(#object id classe sources)` dans `DeoptFrame`, recréée en Smalltalk (`basicNew`,
+  `instVarAt:put:` ; pas de primitive nouvelle, le cadre reste vérifié par la primitive de
+  désoptimisation), mémorisée par numéro pour la désoptimisation entière (même objet dans plusieurs
+  cadres). *Interval* : `Number>>to:` est traduit avant que les profils ne soient tenus (noyau), donc
+  sans profil ; une classe lue dans une globale (`Interval`) marque la pile et sert de profil à
+  l'envoi qui la reçoit, sous une garde de sa métaclasse (une globale peut changer).
+  *Mesures* (version construite à la main, JIT de seuil 1, instructions par tour) : constructeur
+  `(P x: i y: 1) x` 2 476 → 429 (à l'étape 5 l'optimisation le ralentissait : 3 473), cascade
+  `(P new x: i; y: 2; yourself) y` 2 657 → 467, `(i to: i + 2) do: [...]` 8 034 → 1 445 (4 058 sans
+  remplacement). *Bancs* au seuil par défaut : inchangés à ±0,2 % sauf composite +3,2 %, dbcodec
+  +1,5 %, ocollection +0,6 %. Cause cherchée : composite optimise une méthode de plus
+  (`Rows>>removeFirst`, refusée faute d'avoir été échantillonnée avec l'étape 5) ; la version est
+  la même et plus rapide (2 308 → 1 656 par appel), mais elle vient tard dans un banc court et son
+  optimisation coûte plus qu'elle ne rend. L'échantillonnage s'est déplacé parce que le coût mesuré
+  d'une construction a changé (4,57 → 4,72 M d'instructions) : ce n'est pas le code de l'étape 4 (mêmes
+  appels à 30 près ; recompiler n'importe quelle méthode de l'optimiseur, ce qui jette leurs
+  traductions, ramène 4,57 M), mais l'état des traductions venu de l'image. Même phénomène que le
+  témoin de l'étape 5. En local, le banc isolé et les bancs en parallèle diffèrent pour une même
+  version (composite 2 335 contre 2 250) : l'horloge réelle du binaire déplace aussi l'échantillonnage.
+  Tests (`optimizerobjects.st`, 8) : constructeur, cascade et `Interval` remplacés (résultats égaux) ;
+  objets qui s'échappent (gardé, passé à un bloc) : allocation gardée ; désoptimisation par
+  redéfinition dans une appelée dont `self` est l'objet (objet recréé, suite exacte, version déliée) ;
+  objet recréé une fois pour deux cadres (cascade de `bump:`) ; garde qui échoue (piège, version
+  déliée, résultat juste) ; désoptimisation par le parcours de la pile pendant que l'`Interval` est des
+  cases (le cadre de `do:` reprend avec `1 to: 3`) ; sous les variantes du GC, du compilateur
+  Smalltalk et `ST_JIT_THRESHOLD=1 ST_OPT_THRESHOLD=1`. *Cliquets du coût de l'optimiseur*
+  (`optimizer.st`) : une collecte finie avant la mesure (sous `ST_GC_STEP=200`, un marquage laissé par
+  les tests d'avant faisait compter ses pas).

@@ -86,7 +86,16 @@ pas : `value…` devient le corps du bloc, ses variables des cases de la méthod
 retour ; dans l'itérateur, un envoi à `self` qui passe le bloc (`self do: […]` d'`inject:into:`) est
 inliné lui aussi. Un bloc qui s'échappe (gardé, passé à un envoi qui reste, rendu) fait abandonner le
 site. Gain : 2 à 3,5 fois moins d'instructions par appel d'un itérateur sur une collection de 10
-éléments. Bytecodes réservés aux versions optimisées (refusés ailleurs par le
+éléments. **Objets temporaires** : un `basicNew` inliné (classe exacte : `Point x:y:`, `new`, l'`Interval`
+de `(a to: b) do:`) dont l'objet ne s'échappe pas devient des cases de la version (ses variables
+d'instance) ; ses méthodes sont inlinées sans garde. S'il s'échappe (gardé, passé à un envoi qui
+reste, rendu, joint à une autre valeur), le site recommence sans ce remplacement. À la garde d'un site
+dont la suite garde un tel objet, une autre classe est un **piège** : l'activation se désoptimise à
+l'envoi et la version est déliée (le profil, qui voit alors la nouvelle classe, ne refera pas le même
+choix). La désoptimisation recrée l'objet (`basicNew`, puis ses variables), une seule fois même s'il
+paraît dans plusieurs cadres. Une classe lue dans une globale sert de profil à l'envoi qui la reçoit,
+sous une garde. Gain : un constructeur dans une boucle, 5,8 fois moins d'instructions ; `(i to: i + 2)
+do:`, 2,8 fois. Bytecodes réservés aux versions optimisées (refusés ailleurs par le
 vérificateur) : `TEST_CLASS`, `PUSH_IVAR_OF`, `STORE_IVAR_OF`, `PUSH_CONTEXT`, `INT_ARITH` (un
 `SEND_ARITH` dont les opérandes sont des entiers attendus — compteurs, résultats de `size` : même
 effet, repli exact compris, mais pas de point de reprise dans la traduction, le repli passant par
