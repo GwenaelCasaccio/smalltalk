@@ -492,3 +492,34 @@ Suite de l'épique #60. Étapes : issues #62 à #68.
   préempté entre le test de nil et l'affectation, le traitement de `'slow'` installait un second
   sémaphore et l'attendait sans fin (reproduit en forçant un `Processor yield` à cet endroit). Créé
   dans `new`.
+
+- Étape 5 (#67), première partie : **sites à quatre classes, inlining sur plusieurs niveaux**
+  (2026-12-13). *Quatre classes* : un site du profil est inliné jusqu'à `MaxSiteClasses` (4, ce que
+  le profil garde ; au-delà, mégamorphe) au lieu de deux. *Plusieurs niveaux* : dans une appelée ou un
+  bloc inlinés, un envoi sans bloc inliné en argument est inliné (`emitNested:in:depth:`) : à `self`
+  (classe exacte), l'appelée sans garde ; sinon d'après le profil de la traduction de la méthode de la
+  portée (`profiledClassesOf:at:`, lu une fois par méthode), une garde par classe comme à la racine
+  (`emitNestedSite:in:depth:callees:`). Bornes : profondeur des portées (`MaxScopeDepth`, envoi
+  ordinaire au-delà, plus d'abandon du site), octets des appelées ainsi inlinées
+  (`MaxNestedBytes`, 300 par optimisation) ; un site de la racine dont le code dépasse
+  `MaxCodeBytes` est retiré (essai repris sans lui) au lieu de faire échouer toute l'optimisation.
+  Une appelée qui n'est pas encore traduite n'a pas de profil : ses envois (sauf à `self`) restent
+  ordinaires.
+  *Mesures déterministes* (version construite à la main, JIT de seuil 1, instructions pour 1 000 tours,
+  avant → après) : site d'une appelée (`dists:to:n:`, `q x` dans `dist:`) 3 295 → 1 134 (−66 %), envois
+  à `self` d'une appelée (`norm2` : `self x abs + self y abs`) 3 147 → 812 (−74 %), site à quatre
+  classes 5 239 → 3 086 (−41 %). Coût de l'optimiseur : cliquet `testOptimizationCostRatchet` tenu.
+  *Bancs* : au seuil par défaut, aucun effet (±0,15 % ; référence inchangée) : sur ces bancs courts,
+  l'optimiseur au seuil 10000 optimise presque rien. **Mesure trompeuse** : au régime établi
+  (`--st-jit 1 --st-opt 1000`), les écarts semblaient mêlés (edge −8,7 %, composite +4,4 %, desktop
+  +3,5 %) ; un témoin, l'optimiseur de l'étape 2 avec une méthode inutilisée en plus, donne composite
+  +4,1 %, dbtree +2,4 %, edge −6,9 % : les méthodes optimisées dépendent de l'échantillonnage (une
+  activation sur n), qui dépend du compte exact d'instructions ; tout changement du noyau les déplace.
+  Ces bancs ne jugent donc pas un changement de l'optimiseur : mesurer des versions construites à la
+  main (méthodes fixes).
+  Tests (`optimizer.st`) : quatre classes et cinquième qui retombe sur l'envoi ; envois à `self` et
+  site guidé par le profil d'une appelée (profondeur ≥ 3), redéfinition, garde de l'appelée qui
+  retombe ; désoptimisation à travers quatre niveaux (`deep:` → `deeper:` → `tick` → `value:`, une
+  méthode inlinée active redéfinie : son activation finit l'ancien code) ; sous les variantes du GC, du
+  compilateur Smalltalk et `ST_JIT_THRESHOLD=1 ST_OPT_THRESHOLD=1`. Restent pour l'étape 5 :
+  `ensure:` et `ifCurtailed:` inlinés, `^` dans un bloc inliné à plus d'un niveau.

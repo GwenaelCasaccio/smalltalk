@@ -291,7 +291,7 @@ Object subclass: OptimizerState [
 
 StBytecodes subclass: Optimizer [
   | method reader code n lits fixups map validity nextSlot deps inlined profileSites maxDepth marks placeholders
-    scratch root currentSite origins nOrigins scopes readerCache intCache siteFlags |
+    scratch root currentSite origins nOrigins scopes readerCache intCache siteFlags profileCache inlinedBytes |
   MaxMethodBytes := 600.
   MaxCalleeBytes := 40.
   "itérateur qui reçoit des blocs inlinés, bloc inliné ; portées imbriquées au plus (racine comprise)"
@@ -299,6 +299,10 @@ StBytecodes subclass: Optimizer [
   MaxBlockBytes := 200.
   MaxScopeDepth := 6.
   MaxCodeBytes := 1500.
+  "classes d'un site inliné (le profil en garde 4 ; au-delà, mégamorphe) ; octets de bytecodes des
+   appelées inlinées dans les portées inlinées (inlining sur plusieurs niveaux), par optimisation"
+  MaxSiteClasses := 4.
+  MaxNestedBytes := 300.
   "optimisations d'une même méthode (Classe>>sélecteur : redéfinitions comprises) avant qu'elle ne soit
    plus optimisée ; chaque version traduite par le JIT des méthodes laisse du code qui n'est jamais
    rendu"
@@ -391,6 +395,19 @@ StBytecodes subclass: Optimizer [
     intCache isNil ifTrue: [intCache := IdentityDictionary new].
     ^intCache at: m ifAbsent: [intCache at: m put: (self intSlotsOf: m reader: (self readerFor: m))]
   ]
+  "classes vues par le site de m à pc (profil de sa traduction : 1 à MaxSiteClasses, pas mégamorphe),
+   ou nil ; profil lu une fois par méthode et par optimisation"
+  profiledClassesOf: m at: pc [
+    | t |
+    profileCache isNil ifTrue: [profileCache := IdentityDictionary new].
+    t := profileCache at: m ifAbsent: [ | d prof |
+      d := Dictionary new.
+      prof := m sendProfile.
+      prof isNil ifFalse: [prof do: [:site |
+        ((site at: 3) not and: [(site at: 2) size between: 1 and: MaxSiteClasses]) ifTrue: [d at: (site at: 1) - 3 put: (site at: 2)]]].
+      profileCache at: m put: d].
+    ^t at: pc ifAbsent: [nil]
+  ]
   "aMethod peut-elle être optimisée ?"
   acceptsMethod: m [
     m primitive = 0 ifFalse: [^false].
@@ -426,13 +443,13 @@ StBytecodes subclass: Optimizer [
     profile isNil ifTrue: [^r].
     "refus pour pas cher : aucun site vers une ou deux classes, rien à inliner (le cas de la plupart
      des méthodes de la file)"
-    (profile anySatisfy: [:site | (site at: 3) not and: [(site at: 2) size between: 1 and: 2]]) ifFalse: [^r].
+    (profile anySatisfy: [:site | (site at: 3) not and: [(site at: 2) size between: 1 and: MaxSiteClasses]]) ifFalse: [^r].
     reader := self readerFor: method.
     profile do: [:site | | pc classes i |
       pc := (site at: 1) - 3.
       classes := site at: 2.
       i := reader instructionAt: pc.
-      ((site at: 3) not and: [(classes size between: 1 and: 2) and: [i notNil and: [(reader depthAt: pc) notNil
+      ((site at: 3) not and: [(classes size between: 1 and: MaxSiteClasses) and: [i notNil and: [(reader depthAt: pc) notNil
           and: [(i at: 2) = Send or: [(i at: 2) = SendSpecial]]]]]) ifTrue: [ | sel callees blocks |
         sel := method literals at: (i at: 3) + 1.
         blocks := self blockArgumentsAt: pc count: (i at: 4).
@@ -538,6 +555,7 @@ StBytecodes subclass: Optimizer [
     validity := method -> true.
     nextSlot := method numArgs + method numTemps.
     inlined := 0.
+    inlinedBytes := 0.
     scratch := nil.
     currentSite := nil.
     maxDepth := method stackSize + 1.
@@ -878,6 +896,8 @@ StBytecodes subclass: Optimizer [
       self emitCallee: (c at: 2) class: (c at: 1) selfTemp: base args: argSlots parent: root site: pc base: d0.
       self emitJump: Jump to: done scope: root.
       self place: next].
+    "trop de code (appelées et leurs inlinings) : le site est retiré, plutôt que toute l'optimisation"
+    n > MaxCodeBytes ifTrue: [self bail].
     argSlots do: [:a |
       a isInteger
         ifTrue: [self emitOp: PushTemp x: a]
@@ -930,12 +950,69 @@ StBytecodes subclass: Optimizer [
       ^true].
     anyBlock := false.
     1 to: y do: [:k | (self isClosure: (marks at: rpos + k + 1)) ifTrue: [anyBlock := true]].
-    anyBlock ifFalse: [^false].
+    anyBlock ifFalse: [^self emitNested: i in: s depth: d].
     rm class == Association ifFalse: [self bail].
     m := self calleeFor: rm key selector: sel.
     (m notNil and: [self acceptsCallee: m nargs: y blocks: true]) ifFalse: [self bail].
     self emitCallee: m class: rm key selfTemp: rm value args: (self popArgs: y base: rpos then: Pop) parent: s site: pc base: rpos.
     ^true
+  ]
+  "inlining sur plusieurs niveaux (envoi sans bloc inliné dans une appelée ou un bloc inlinés) : à self
+   de classe exacte, l'appelée sans garde ; sinon d'après le profil de la méthode de la portée, une
+   garde par classe comme à un site de la racine. Borné par la profondeur des portées et par les
+   octets déjà inlinés ainsi ; false : envoi ordinaire"
+  emitNested: i in: s depth: d [
+    | pc y sel rm m callees |
+    s isRoot ifTrue: [^false].
+    s chain size >= MaxScopeDepth ifTrue: [^false].
+    pc := i at: 1. y := i at: 4.
+    sel := s method literals at: (i at: 3) + 1.
+    rm := marks at: d - y.
+    rm class == Association ifTrue: [
+      m := self calleeFor: rm key selector: sel.
+      (m notNil and: [(self nestedFits: m) and: [self acceptsCallee: m nargs: y blocks: false]]) ifFalse: [^false].
+      inlinedBytes := inlinedBytes + m bytecodes size.
+      self emitCallee: m class: rm key selfTemp: rm value args: (self popArgs: y base: d - y - 1 then: Pop)
+        parent: s site: pc base: d - y - 1.
+      ^true].
+    rm isNil ifFalse: [^false].
+    callees := OrderedCollection new.
+    ((self profiledClassesOf: s method at: pc) ifNil: [#()]) do: [:c |
+      m := self calleeFor: c selector: sel.
+      (m notNil and: [(self nestedFits: m) and: [self acceptsCallee: m nargs: y blocks: false]]) ifTrue: [
+        inlinedBytes := inlinedBytes + m bytecodes size.
+        callees add: (Array with: c with: m)]].
+    callees isEmpty ifTrue: [^false].
+    self emitNestedSite: i in: s depth: d callees: callees.
+    ^true
+  ]
+  nestedFits: m [ ^inlinedBytes + m bytecodes size <= MaxNestedBytes ]
+  "site d'une portée inlinée : comme emitSite: (receveur et arguments dans des temporaires neufs, une
+   garde par classe, l'envoi ordinaire sinon), sans bloc inliné passé"
+  emitNestedSite: i in: s depth: d callees: callees [
+    | pc y sel d0 base argSlots done |
+    pc := i at: 1. y := i at: 4.
+    sel := s method literals at: (i at: 3) + 1.
+    d0 := d - y - 1.
+    base := self newTemps: 1 + y.
+    argSlots := (1 to: y) collect: [:k | base + k].
+    y to: 1 by: -1 do: [:k | self emitOp: StoreTemp x: base + k. self emitOp: Pop].
+    self emitOp: StoreTemp x: base.
+    done := self newLabel.
+    callees do: [:c | | next |
+      next := self newLabel.
+      self emitOp: TestClass x: (self literal: (c at: 1)).
+      self emitJump: JumpFalse to: next scope: s.
+      self emitOp: Pop.
+      self emitCallee: (c at: 2) class: (c at: 1) selfTemp: base args: argSlots parent: s site: pc base: d0.
+      self emitJump: Jump to: done scope: s.
+      self place: next].
+    argSlots do: [:a | self emitOp: PushTemp x: a].
+    self emitOp: (i at: 2) x: (self literal: sel) y: y.
+    marks at: d0 + 1 put: nil.
+    self notePointIn: s pc: pc + 3 depth: d0 + 1.
+    self place: done.
+    self addDep: sel
   ]
   "sélecteur value… d'un bloc à n arguments (nil au-delà de 4)"
   valueSelector: n [ ^n <= 4 ifTrue: [#(#value #value: #value:value: #value:value:value: #value:value:value:value:) at: n + 1] ]

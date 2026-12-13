@@ -15,6 +15,12 @@ Object subclass: OptzPoint [
   bump [ x := x + 1 ]
   size [ ^2 ]
   poke: aBlock with: i [ aBlock value: i. ^y ]
+  "inlining sur plusieurs niveaux (épique #69, étape 5) : envois à self sans bloc, site d'une appelée
+   guidé par son propre profil, trois niveaux jusqu'à un envoi qui reste"
+  norm2 [ ^self x abs + self y abs ]
+  dist: q [ ^(x - q x) abs + (y - q y) abs ]
+  deep: b [ ^(self deeper: b) + 0 ]
+  deeper: b [ b tick. ^x ]
 ]
 OptzPoint subclass: OptzPoint3 [
   | z |
@@ -25,8 +31,14 @@ Object subclass: OptzOther [
   x [ ^-1 ]
   size [ ^7 ]
 ]
+Object subclass: OptzFourth [
+  x [ ^1000 ]
+]
+Object subclass: OptzFifth [
+  x [ ^5 ]
+]
 Object subclass: OptzBench [
-  | hook stop budget |
+  | hook stop budget count |
   hook: aBlock [ hook := aBlock ]
   stop: aBoolean [ stop := aBoolean ]
   budget: n [ budget := n. stop := false ]
@@ -46,6 +58,10 @@ Object subclass: OptzBench [
   doubling: p n: n [ | i | i := 1. 1 to: n do: [:k | i := i + i. p x]. ^i ]
   "seul site du profil : printString, mégamorphe (size et at: passent par leur chemin rapide)"
   mega: c [ | s | 1 to: c size do: [:i | s := (c at: i) printString]. ^s ]
+  tick [ count := count + 1. hook value: count ]
+  norms2: p n: n [ | s | s := 0. 1 to: n do: [:i | s := s + p norm2]. ^s ]
+  dists: p to: q n: n [ | s | s := 0. 1 to: n do: [:i | s := s + (p dist: q)]. ^s ]
+  deeps: p n: n [ | s | s := 0. count := 0. 1 to: n do: [:i | s := s + (p deep: self)]. ^s ]
 ]
 
 TestCase subclass: OptimizerTest [
@@ -80,6 +96,24 @@ TestCase subclass: OptimizerTest [
     e := Lisp evaluate: '(instr-count)'. e := (Lisp evaluate: '(instr-count)') - e.
     c0 := Lisp evaluate: '(instr-count)'. aBlock value. c1 := Lisp evaluate: '(instr-count)'.
     ^c1 - c0 - e
+  ]
+  "méthodes inlinées dans opt (portées de sa carte) et nombre de portées de la plus longue chaîne"
+  inlinedIn: opt [ ^((Deoptimizer mapOf: opt) instVarAt: 4) collect: [:sc | sc at: 1] ]
+  scopeDepthOf: opt [
+    | scs |
+    scs := (Deoptimizer mapOf: opt) instVarAt: 4.
+    ^(1 to: scs size) inject: 0 into: [:m :k | | d j |
+      d := 1. j := k.
+      [((scs at: j) at: 2) >= 0] whileTrue: [j := ((scs at: j) at: 2) + 1. d := d + 1].
+      m max: d]
+  ]
+  "appelée traduite (son profil guide l'inlining sur plusieurs niveaux) : au seuil par défaut du JIT,
+   une appelée d'une boucle est moins activée que la méthode qui la contient"
+  heat: aMethod with: aBlock [
+    | n |
+    n := 0.
+    [aMethod sendProfile isNil and: [n < 30000]] whileTrue: [aBlock value. n := n + 1].
+    5 timesRepeat: aBlock
   ]
   warm: sel with: aBlock [
     | m n |
@@ -131,6 +165,61 @@ TestCase subclass: OptimizerTest [
     (self expect: opt notNil) to beTrue.
     (self expect: (b poly: c)) to equal: expected.
     (self expect: (b poly: c , {OptzOther new})) to equal: expected - 1
+  ]
+  "quatre classes au site : quatre gardes ; une cinquième après coup : l'envoi normal"
+  testFourClassSites [
+    | b c expected opt |
+    b := OptzBench new.
+    c := {self pt: 1 y: 2. OptzPoint3 new setX: 2 y: 3; yourself. OptzOther new. OptzFourth new}.
+    expected := b poly: c.
+    opt := self optimize: #poly: warm: [b poly: c].
+    (self expect: opt notNil) to beTrue.
+    (self expect: ({OptzPoint. OptzPoint3. OptzOther. OptzFourth} allSatisfy: [:k | opt literals includes: k])) to beTrue.
+    (self expect: (b poly: c)) to equal: expected.
+    (self expect: (b poly: c , {OptzFifth new})) to equal: expected + 5
+  ]
+  "envois à self d'une appelée (classe exacte : sans garde), et site d'une appelée guidé par le profil
+   de sa traduction : deux niveaux"
+  testNestedInliningOfSelfSendsAndProfiledSites [
+    | b p q opt |
+    b := OptzBench new. p := self pt: -3 y: 4. q := self pt: 1 y: 1.
+    opt := self optimize: #norms2:n: warm: [b norms2: p n: 3].
+    (self expect: opt notNil) to beTrue.
+    (self expect: ((self inlinedIn: opt) includes: OptzPoint >> #x)) to beTrue.
+    (self expect: (self scopeDepthOf: opt)) to beAtLeast: 3.
+    (self expect: (b norms2: p n: 10)) to equal: 70.
+    "redéfinition : la version est défaite, la suite voit la nouvelle"
+    OptzPoint compile: 'x [ ^x + 100 ]'.
+    (self expect: (b norms2: p n: 10)) to equal: 1010.
+    OptzPoint compile: 'x [ ^x ]'.
+    self heat: OptzPoint >> #dist: with: [p dist: q].
+    opt := self optimize: #dists:to:n: warm: [b dists: p to: q n: 3].
+    (self expect: opt notNil) to beTrue.
+    (self expect: (self scopeDepthOf: opt)) to beAtLeast: 3.
+    (self expect: (b dists: p to: q n: 10)) to equal: 70.
+    "une autre classe à l'argument : la garde de l'appelée inlinée retombe sur l'envoi"
+    (self expect: (b dists: p to: (OptzPoint3 new setX: 1 y: 1; yourself) n: 10)) to equal: 160
+  ]
+  "un envoi qui reste à trois niveaux d'inlining (deep: → deeper: → tick → value:) redéfinit une
+   méthode inlinée active : au retour, la version défaite se désoptimise en cinq cadres (deeps:n:,
+   deep:, deeper:, tick)"
+  testDeoptimizationThroughSeveralInlinedLevels [
+    | b p opt before |
+    b := OptzBench new. p := self pt: 2 y: 0.
+    b hook: [:i | nil].
+    self heat: OptzPoint >> #deeper: with: [b deeps: p n: 1. p deeper: b].
+    opt := self optimize: #deeps:n: warm: [b deeps: p n: 3].
+    (self expect: opt notNil) to beTrue.
+    (self expect: (self scopeDepthOf: opt)) to beAtLeast: 4.
+    (self expect: (b deeps: p n: 10)) to equal: 20.
+    before := Lisp evaluate: 'opt-deopts'.
+    b hook: [:i | i = 5 ifTrue: [OptzPoint compile: 'deeper: b [ b tick. ^x + 100 ]']].
+    "le tour 5 finit l'ancien deeper: (activation en cours, cadre recréé par la désoptimisation) : la
+     nouvelle méthode répond à partir du tour 6"
+    (self expect: (b deeps: p n: 10)) to equal: (5 * 2) + (5 * 102).
+    (self expect: (OptzBench >> #deeps:n:) optimizedVersion) to beNil.
+    (self expect: (Lisp evaluate: 'opt-deopts') > before) to beTrue.
+    OptzPoint compile: 'deeper: b [ b tick. ^x ]'
   ]
   "SEND_SPECIAL (size) vers des méthodes du programme"
   testSpecialSendsAreInlined [
