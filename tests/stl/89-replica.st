@@ -2,13 +2,20 @@
  les mêmes demandes ; on compare leurs résultats et l'empreinte de leur mémoire (VmWorld digest,
  op MEM_DIGEST). Les écarts attendus aujourd'hui sont notés : l'horloge virtuelle d'un enfant
  compte le temps de ses voisins (Clock), d'où l'heure et les Delay ; le GC note ses durées à
- l'horloge propre de la VM et ne travaille qu'une fois par période d'inactivité (collectes égales)."
+ l'horloge propre de la VM et ne travaille qu'une fois par période d'inactivité (collectes égales).
+ Chaque demande part vers un enfant au repos (garé : #waiting), comme une réplique ne voit un
+ message qu'à l'Idle : après sa réponse, un enfant finit encore son travail (processus forkés,
+ boucle de service) ; une demande arrivée pendant ce travail tombe ailleurs dans son exécution,
+ selon le partage de la file avec son voisin (« processus » sous ST_GC_STEP : mémoire différente)."
 Eval [
-  | pair d |
+  | pair d settle |
   VmWorld makeTemplate.
-  pair := [:label :srcs1 :srcs2 | | w1 w2 r1 r2 |
+  settle := [:w | [w state == #waiting] whileFalse: [(Delay forMilliseconds: 1) wait]].
+  pair := [:label :srcs1 :srcs2 | | w1 w2 r1 r2 ask |
     w1 := VmWorld fromTemplate. w2 := VmWorld fromTemplate.
-    r1 := srcs1 collect: [:s | w1 evaluate: s]. r2 := srcs2 collect: [:s | w2 evaluate: s].
+    ask := [:w :s | settle value: w. w evaluate: s].
+    r1 := srcs1 collect: [:s | ask value: w1 value: s]. r2 := srcs2 collect: [:s | ask value: w2 value: s].
+    settle value: w1. settle value: w2.
     Transcript showCr: label , ' : résultats ' , ((r1 = r2) ifTrue: ['égaux'] ifFalse: ['différents']) ,
       ', mémoire ' , ((w1 digest = w2 digest) ifTrue: ['égale'] ifFalse: ['différente']).
     w1 kill. w2 kill].

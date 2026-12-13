@@ -289,3 +289,16 @@ Deux causes, toutes deux hors de la VM :
 
 Effet : dans 89-replica, « collecte » et « long calcul (collectes mineures) » donnent la même mémoire
 (passés des écarts connus aux mêmes demandes) ; restent l'heure et les Delay (horloge de l'arbre).
+
+Troisième cause, celle-là dans le test lui-même : « processus » restait différent dans la suite entière
+sous `ST_GC_STEP` (en CI, et localement dès que les programmes `8*` tournent ensemble). Trace par enfant
+(notificateurs marqués depuis le parent, essai non gardé) : aucun réveil en trop, les deux copies sont
+identiques jusqu'à leur première réponse ; après elle, chacune continue encore ≈ 1,5 million
+d'instructions (processus forkés qui se terminent, boucle de service) avant de se garer. La demande
+suivante (`digest`) arrive à la première pendant ce travail (elle l'a partagé dans la file avec la
+demande de sa voisine), à la seconde quand elle est déjà garée : même message, pas au même point de
+l'exécution, d'où des pas du GC placés ailleurs. Ce n'est pas un défaut de la VM : un conteneur ordinaire
+voit ses entrées quand elles arrivent, une réplique seulement à l'`Idle`. Le test, qui mesure le
+déterminisme des calculs, envoie donc chaque demande à un enfant au repos (`state == #waiting`), comme
+une réplique la verrait. Les deux variantes du GC, le JIT à seuil 1 et le compilateur Smalltalk passent
+sur les programmes `8*` et sur tous les programmes sous `ST_GC_STEP`.
