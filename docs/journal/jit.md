@@ -28,3 +28,49 @@ Objectif : enlever la double interprétation du Smalltalk (bytecodes interprét�
 - Étape 5 ter, **recyclage des contextes** (`st/30-interp.lisp`, `ctx-alloc`, `ctx-recycle!` ; forme légère de « contextes hors du tas ») : un contexte qui revient par `do-return!` sans s'être échappé va dans une liste libre par taille (`ctx-free`, tailles < 64 champs, chaînée par `c-sender`, fin = nil) ; l'activation suivante de même taille le reprend (`new-context`, `stjit-activate!` : temporaires remis à nil, champs fixes reposés ; la pile au-dessus de sp n'est jamais lue). **Échappé** = bit `meta-escaped` (128) de la méta : `PUSH_BLOCK` (interpréteur et code traduit : outer d'une closure), `primContext` (prim 125 : toute la chaîne des appelants, `ctx-escape-chain!`), changement de processus (`sched-switch!`, préemption : chaîne du processus suspendu, lisible par `frameContext`). Listes vidées au début de chaque collecte (les contextes libres sont des objets morts) ; rien dans un monde (mémoire Lisp partagée). Un contexte revenu perd toujours son sender (inchangé). Mesures (temps réel) : compile 0,61 → 0,46 s, dbtree 0,54 → 0,41 s, collection 0,29 → 0,24 s, fib 0,22 → 0,18 s, fib 27 + Dictionary 6,3 → 4,8 s, exécution longue 10 → 7,6 s ; suite Smalltalk 33,6 → 27,6 s. Bancs (instructions) : identity −20 %, dbcodec −10 %, dbtree −8 %, quelques bancs sans collecte +3 à 4,5 % (tenue des listes) : référence mise à jour. Correction au passage : `82-chat-client` attendait la déconnexion d'alice seulement avant d'afficher les connectés (course révélée par le nouveau rythme). Test : `tests/stl/43-ctx-recycle.st` (contexte revenu relu après 10 000 activations : échoue sans le marquage de `primContext` ; closures après le retour de leur méthode ; exceptions ; processus suspendu ; `heap-verify` ; avec et sans JIT des méthodes).
 
 - Étape 6, **aarch64 / macOS, CI, documentation** : le JIT n'a rien de propre à x86 (`cranelift-native` : ISA de l'hôte ; convention d'appel de l'ISA ; `cranelift-jit` : W^X par `mprotect`, cohérence du cache d'instructions entre cœurs (`pipeline_flush_mt` : la compilation se fait dans un autre fil) ; accès à la mémoire de la VM sans hypothèse d'alignement, cellules alignées seulement pour la pile et `JitCtx`). **Portabilité vérifiée sur toute machine** : `vm::vm::jit::cross_compile(code, racines, isa)` (IR de chaque région construite comme par le JIT — `build_ir`, partagé avec `emit` —, vérificateur actif, compilée pour l'ISA nommée sans être exécutée) ; tests `every_region_compiles_for_aarch64_and_x86_64` (programmes de `tests/lang`) et `the_smalltalk_runtime_compiles_for_aarch64` (tout `st/*.lisp` + compilateur Lisp, racines = entrées des fonctions) ; backends `arm64` et `x86` de `cranelift-codegen` en **dépendance de développement** seulement (résolveur 2 : les binaires n'ont que celui de leur hôte). **Exécuté sur aarch64** : en local sous `qemu-aarch64` (paquets `qemu-user gcc-aarch64-linux-gnu libc6-dev-arm64-cross`, cible `aarch64-unknown-linux-gnu`, lanceur `qemu-aarch64 -L /usr/aarch64-linux-gnu` : voir `docs/jit.md`) — `tests/jit.rs` (oracle complet), `executor`, `vmchildren`, `vmpool`, `lang`/`programs`/`introspect` sous `VM_JIT=1 VM_JIT_SYNC=1 VM_JIT_THRESHOLD=2`, la bibliothèque, et toute la suite Smalltalk sous `ST_JIT_THRESHOLD=1` (≈ 2 h sous émulation ; `88-vatquota` y remplissait le tas de 16 Mo du harnais avant la mesure de la garde mémoire : cas allégé) passent ; échecs propres à l'émulation : tests qui lancent un binaire du projet (pas de binfmt) et deux tests de `src/fs.rs` (un programme absent y rend 127 au lieu de `ENOENT`). **CI** (`.github/workflows/ci.yml`) : constructions et tests complets aussi sur `ubuntu-24.04-arm` ; job **`jit` bloquant** sur Linux x86_64, Linux aarch64 et macOS arm64 (oracle `tests/jit.rs`, exécuteurs, VM enfants ; programmes Lisp sous JIT synchrone à seuil 2 ; Smalltalk à `ST_JIT_THRESHOLD=1`) ; suite complète en `continue-on-error` hors Linux x86_64 tant qu'elle n'y a pas été vue passer. Publication (`release.yml`) : chaque archive vérifie qu'une boucle chaude passe en code natif (`VM_JIT_STATS=1` : régions compilées, aucun échec). Guide `docs/jit.md` (deux étages, réglages, plateformes, émulation, tests, limites), README. **Le plan du JIT est terminé** (étapes 1 à 6).
+
+## JIT adaptatif (épique #60 : optimiseur à la Sista pour retirer les primitives d'accélération)
+
+But : rendre le code de repli des primitives assez rapide pour retirer les primitives
+d'accélération. Un optimiseur écrit en Smalltalk lit le profil des envois et produit des
+CompiledMethod optimisées (inlining avec garde, bytecodes nouveaux), traduites ensuite par le JIT
+de base ; désoptimisation en Smalltalk. Étapes : issues #59 et #50 à #58.
+
+- Étape 0 (#59), **mesure, décision : on continue** (2026-12-13). Profil par fonction du runtime
+  (`st --profile`) des bancs au seuil 1 du JIT des méthodes (`--st-jit 1` : presque tout traduit,
+  approximation du régime établi ; nouveau `BENCH_ST_JIT=n ./bench/run.sh`, la référence reste au
+  seuil par défaut), fonctions regroupées par famille, en % des instructions :
+
+  | banc | code traduit | activation et retour | envoi | appel de primitive | total des trois derniers |
+  |---|---|---|---|---|---|
+  | windowmove | 41 | 25 | 19 | 10 | 54 |
+  | decorations | 47 | 25 | 15 | 8 | 47 |
+  | cells | 50 | 20 | 14 | 8 | 42 |
+  | desktop | 27 | 29 | 16 | 6 | 52 |
+  | compile | 25 | 33 | 24 | 11 | 68 |
+  | ocollection | 51 | 33 | 13 | 1 | 48 |
+
+  (envoi : `stjit-send!`, `send!`, `lookup`, chemins des sélecteurs spéciaux ; activation et
+  retour : `activate!`, `stjit-activate!`, `ctx-alloc`, `ctx-recycle!`, `ctx-cache!`,
+  `do-return!` ; appel de primitive : `run-prim*`, `do-prim!`, `quick!`.) Le seuil 1 fait déjà
+  passer windowmove de 3,44 à 2,62 milliards d'instructions.
+
+  **Forme des sites d'envoi**, par une sonde temporaire dans `stjit-send!` (non versionnée : par
+  site, classes du receveur vues, taille et primitive de la méthode appelée), en % des envois
+  exécutés ; « ≤ 2 classes » se décompose selon l'appelé :
+
+  | banc | 1 classe | 2 classes | 3-4 | plus | retour rapide | méthode ≤ 40 octets | 41-100 octets | `value…` d'un bloc | primitive |
+  |---|---|---|---|---|---|---|---|---|---|
+  | windowmove | 78 | 14 | 5 | 2 | 33 | 20 | 8 | 8 | 19 |
+  | decorations | 60 | 28 | 9 | 4 | 18 | 24 | 10 | 4 | 25 |
+  | cells | 65 | 16 | 13 | 6 | 27 | 27 | 8 | 2 | 15 |
+  | desktop | 51 | 34 | 11 | 4 | 16 | 24 | 10 | 1 | 30 |
+  | ocollection | 58 | 31 | 9 | 3 | 10 | 20 | 24 | 7 | 23 |
+
+  Lecture : 85 à 92 % des envois ont au plus deux classes ; les retours rapides et les petites
+  méthodes, inlinables dès l'étape 5, font 40 à 54 % des envois ; les méthodes moyennes et les blocs
+  (étape 6) 10 à 31 % de plus. Estimation grossière (part supprimée des envois et des activations,
+  sans compter le corps inliné ni les gardes) : 20 à 25 % d'instructions en moins sur les bancs du
+  bureau à l'étape 5, 30 à 35 % avec l'étape 6, avant les gains de l'étape 7. C'est l'ordre du gain
+  obtenu à la main sur `Rect` (windowmove −21 %, PR #49). Les envois vers une primitive (15 à 30 %)
+  ne disparaissent pas mais peuvent sauter la recherche après une garde.
