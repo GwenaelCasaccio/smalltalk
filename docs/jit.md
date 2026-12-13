@@ -109,6 +109,14 @@ méthode (classe et sélecteur, redéfinitions comprises) n'est optimisée que 4
 (`Optimizer maxOptimizations`) ; ensuite `Optimizer isExhausted:` répond vrai et elle reste à l'étage 2.
 Couper l'optimiseur : `ST_OPT_THRESHOLD=0` (le défaut) ou `Optimizer stop`.
 
+**Primitives d'accélération** : gardées. Le banc `bench/realtime/fallbacks.st` compare chaque
+primitive dont le repli fait le même calcul à ce repli seul, chauffé puis optimisé. Les replis sont
+des boucles sur des octets ou des chiffres, sans envoi à inliner : l'optimiseur n'y gagne presque
+rien, et ils coûtent de 1,2 à 50 fois les instructions de la primitive (`printString:` d'un grand
+entier : +20 % ; d'un petit entier : ×25 ; `hexToBytes`, `primCommonSuffix:`, `primSpan:…` : ×20 à
+×50). Aucune ne tient sous le seuil des bancs (3 %). Une primitive longue reste bornée par sa taille :
+au-delà, elle échoue et le repli fait le travail par appels bornés.
+
 ## Plateformes
 
 | plateforme | statut | vérifié par |

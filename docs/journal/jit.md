@@ -305,3 +305,28 @@ de base ; désoptimisation en Smalltalk. Étapes : issues #59 et #50 à #58.
   itérateur inliné (`optimizerblocks.st`), boucle de réoptimisations qui ne consomme plus après la
   borne (`lispmemory.st` : ≤ 256 octets Lisp et ≤ 256 instructions de code par tour, contre ≈ 1 700
   sans la borne) ; les assistants des tests oublient les comptes (`Optimizer forget:`).
+
+- Étape 9 (#58), **primitives d'accélération : mesurées, aucune retirée**. Banc
+  `bench/realtime/fallbacks.st` : pour chaque primitive sans autorité dont le repli fait le même
+  calcul, une copie de la méthode sans la primitive (compilée en mémoire), chauffée puis optimisée,
+  comparée à la primitive. Résultats au JIT des méthodes de seuil 1 (instructions par appel par
+  `perform:withArguments:`, ≈ 2 500 d'appel compris ; primitive / repli / repli optimisé) :
+  `primCommonSuffix:` (200 octets) 8 277 / 235 713 / refusé ; `primCommonPrefix:` 6 643 / 189 290 /
+  refusé ; `primCount:from:to:` 5 955 / 80 391 / refusé ; `primSpan:mask:from:to:` 6 860 / 140 243 /
+  refusé ; `primSymbolFrom:to:` 2 812 / 8 558 / refusé ; `indexOfSubstringIgnoringCase:` 12 236 /
+  18 588 / 17 562 ; `hexToBytes` (64) 4 713 / 251 095 / refusé ; `printString:` 12345 2 555 / 63 354 /
+  58 049, 2^62 5 142 / 10 611 / 10 793, 100! 29 522 / 34 979 / 38 786 ; `readFrom:radix:` (9
+  chiffres) 3 017 / 47 900 / 38 317, (158) 33 868 / 2 323 121 / 2 197 023 ; `primAllStringsMax:` (20)
+  2 922 / 58 381 / 19 741 ; `primReplaceFrom:to:with:startingAt:` (100) 3 214 / 56 469 / refusé ;
+  `primDigitDivide:negative:` 100!/30! 17 114 / 63 765 / 59 787 ; `primDigitMultiply:negative:`
+  9 860 / 58 321 / 31 391. *Pourquoi* : les replis sont des boucles d'accès aux octets
+  (`basicAt:`, comparaisons, arithmétique) ; l'optimiseur inline des envois et des blocs, il ne retire
+  ni les contrôles d'étiquette ni les bornes (étape 7 : la mémoire reste gardée), donc le coût par
+  octet reste celui de l'étage 2. Les microsecondes (même banc, binaire `st`) sont dominées par le
+  compteur (`Lisp evaluate:`) et la traduction des versions optimisées pendant la mesure : pas
+  utilisables à cette échelle. *Décision* : aucune primitive retirée (le plus proche,
+  `printString:` d'un grand entier, coûte +20 %, et la même primitive sert les petits entiers, ×25) ;
+  l'optimiseur reste coupé par défaut (son coût, ≈ 4 M d'instructions par méthode, et les bancs de
+  l'étape 5). Ce qui manquerait pour en retirer : des boucles sur des octets dont les bornes sont
+  prouvées une fois (accès sans contrôle par élément, vérifiable par le vérificateur), ce que le
+  vérificateur ne sait pas prouver aujourd'hui.
