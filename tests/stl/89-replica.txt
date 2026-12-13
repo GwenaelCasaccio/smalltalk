@@ -6,12 +6,12 @@ identityHash : résultats égaux, mémoire égale
 flottants : résultats égaux, mémoire égale
 processus : résultats égaux, mémoire égale
 classe et méthode : résultats égaux, mémoire égale
+collecte : résultats égaux, mémoire égale
+long calcul (collectes mineures) : résultats égaux, mémoire égale
 --- demandes différentes
 un caractère : résultats différents, mémoire différente
 --- écarts connus (horloge des enfants)
 horloge : résultats différents, mémoire différente
-collecte : résultats égaux, mémoire différente
-long calcul (collectes mineures) : résultats égaux, mémoire différente
 Delay : résultats égaux, mémoire différente
 --- empreinte
 (true true true )

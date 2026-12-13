@@ -837,12 +837,17 @@
   (gc-pause! 1 gc-pt-minor)
   (if ip-ctx (ctx-cache!)))
 
+; horloge des durées notées par le GC (µs) : celle de la VM sans le temps de ses voisins (op
+; INSTR_COUNT, l1 = 3) ; deux VM enfants qui font la même chose notent les mêmes durées (89-replica
+; sous ST_GC_STEP : sinon leur mémoire diffère) ; hors d'une horloge virtuelle, Clock
+(define (gc-clock) (sys 74 0 3 0 0))
+
 (define (gc-minor!)
-  (set! gc-t0 (clock))
+  (set! gc-t0 (gc-clock))
   (gc-minor-inner! 0)
   (set! gc-count (+ gc-count 1))
   (set! gc-minor-count (+ gc-minor-count 1))
-  (let ((d (- (clock) gc-t0)))
+  (let ((d (- (gc-clock) gc-t0)))
     (set! gc-minor-total (+ gc-minor-total d))
     (if (> d gc-minor-max) (set! gc-minor-max d)))
   (gc-note-time! mn-moved)
@@ -976,7 +981,7 @@
 (define (gc-remark!)
   (set! gc-pt-remark (instr-count))
   (set! gc-sym-pos -1)
-  (let ((t (clock)))
+  (let ((t (gc-clock)))
     (gc-minor-inner! 0)
     (gc-map-roots! gc-mark-val)
     ; objets mémorisés déjà marqués (noirs) reparcourus : contextes (empilements sans barrière ; un
@@ -1014,7 +1019,7 @@
     (fl-clear!)
     (set! sw-pos sth-base)
     (set! sw-run 0)
-    (let ((d (- (clock) t))) (if (> d gc-remark-max) (set! gc-remark-max d))))
+    (let ((d (- (gc-clock) t))) (if (> d gc-remark-max) (set! gc-remark-max d))))
   (gc-pause! 2 gc-pt-remark))
 
 (define (sweep-flush! p)
@@ -1165,7 +1170,7 @@
 (define gc-full-sweep-budget 524288)
 ; durée des tranches de la collecte par étapes en cours (statistiques : gc-note-time!)
 (define gc-full-steps-time 0)
-(define (gc-full-step-time! c0) (set! gc-full-steps-time (+ gc-full-steps-time (- (clock) c0))))
+(define (gc-full-step-time! c0) (set! gc-full-steps-time (+ gc-full-steps-time (- (gc-clock) c0))))
 ; instructions de ces tranches quand elles servent le repli d'une primitive d'allocation qui a échoué
 ; (gc-alloc-retries), à part de gc-work-total (le GC fait par l'allocation) : pour l'emballement
 ; (low-space-check!) ; une collecte demandée exprès (Smalltalk gc) n'en est pas un : le GC y domine
@@ -1324,7 +1329,7 @@
   (by-settle!)
   (set! ctx-touched 0)
   (set! gc-pt-compact (instr-count))
-  (set! gc-t0 (clock))
+  (set! gc-t0 (gc-clock))
   (gc-finish-cycle!)
   (gc-minor-inner! tenure)
   (gc-mark-all!)
@@ -1481,7 +1486,7 @@
 
 (define gc-t0 0)
 (define (gc-note-time! live)
-  (let ((d (- (clock) gc-t0)))
+  (let ((d (- (gc-clock) gc-t0)))
     (set! gc-time-last d)
     (set! gc-time-total (+ gc-time-total d))
     (if (> d gc-time-max) (set! gc-time-max d))
@@ -1496,7 +1501,7 @@
 ; objets ne bougent pas)
 (define (gc!)
   ; un monde invité mort ne collecte plus (son second bloc sert d'objets de secours)
-  (set! gc-t0 (clock))
+  (set! gc-t0 (gc-clock))
   (set! gc-pt-full (instr-count))
   ; cycle en cours fini, puis un cycle complet d'un coup (marquage, remarque, balayage)
   (gc-finish-cycle!)

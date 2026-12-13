@@ -270,3 +270,22 @@ Journal des travaux (historique, détails, mesures), tiré de l'ancien `AGENTS.m
 - le symbole survit au cycle, et `heap-verify` est à 0.
 
 `15-gcpauses.st` repasse sous la variante.
+
+## Collectes déterministes dans une VM enfant (2026-12-13)
+
+`tests/stl/89-replica.st` échouait sous `ST_GC_STEP=200` et `ST_GC_VERIFY=1` (aussi sur master, job
+hebdomadaire des variantes) : deux conteneurs copiés du même modèle, mêmes demandes, mémoires différentes.
+Deux causes, toutes deux hors de la VM :
+
+- les durées notées par le GC (`gc-t0`, pauses, remarque, tranches de `Smalltalk gc`) venaient de
+  `(clock)`, et l'horloge virtuelle d'un enfant compte aussi les instructions de ses voisins. Elles
+  viennent maintenant de `(gc-clock)` : op `INSTR_COUNT` avec `l1 = 3` (`Vm::own_clock_us`), en µs comme
+  `Clock` mais sans ce temps étranger ; hors d'une horloge virtuelle (ou en réplique), c'est `Clock` ;
+- le processus idle faisait une tranche du cycle incrémental à **chaque** retour de `primIdle` ; le nombre
+  de réveils dépend de l'extérieur (un enfant inactif pendant que son voisin travaille), donc le travail
+  du GC aussi. Une seule tranche par période d'inactivité désormais (`st-idle-gc-done`, remis à zéro par
+  `sched-switch!` quand un autre processus que idle prend la main). Un cycle en cours avance toujours aux
+  allocations.
+
+Effet : dans 89-replica, « collecte » et « long calcul (collectes mineures) » donnent la même mémoire
+(passés des écarts connus aux mêmes demandes) ; restent l'heure et les Delay (horloge de l'arbre).
