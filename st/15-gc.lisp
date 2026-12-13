@@ -73,6 +73,8 @@
       (gc-shade! v)))
 
 (define (mark-replaced! old new)
+  ; une classe ou une méthode remplacée défait les méthodes optimisées (32-optimized)
+  (opt-replaced! old)
   (store (+ old 16) (| (load (+ old 16)) meta-replaced))
   (store old new)
   ; barrière : un ancien objet remplacé par un jeune (la collecte mineure suit le remplaçant)
@@ -1452,7 +1454,9 @@
   (if st-dirty (set! st-dirty (call f st-dirty)))
   (if prof-objs (set! prof-objs (call f prof-objs)))
   ; profils des envois du JIT des méthodes (31-stjit)
-  (if stjit-profiles (set! stjit-profiles (call f stjit-profiles))))
+  (if stjit-profiles (set! stjit-profiles (call f stjit-profiles)))
+  ; méthodes optimisées (32-optimized)
+  (if opt-entries (set! opt-entries (call f opt-entries))))
 
 ; f appliquée à toutes les racines : globales Lisp (roots-map!), st-roots, symboles
 (define (gc-map-roots! f)

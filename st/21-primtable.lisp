@@ -330,6 +330,9 @@
 ; profil des envois du JIT des méthodes (31-stjit, épique du JIT adaptatif) : genre 8, il désigne
 ; les classes vues par le code d'autres domaines
 (prim-def! 355 "compiledMethodSendProfile" 8)  ; CompiledMethod>>sendProfile
+; méthodes optimisées (32-optimized, épique du JIT adaptatif)
+(prim-def! 356 "structureMirrorLinkOptimized" 10)  ; StructureMirror>>linkOptimized:for:dependencies:
+(prim-def! 357 "compiledMethodOptimizedVersion" 3)  ; CompiledMethod>>optimizedVersion
 
 ; chemins rapides de SEND_ARITH : SmallInteger + - * < > <= >= = ~=, Object ==
 (prim-fast! 1)

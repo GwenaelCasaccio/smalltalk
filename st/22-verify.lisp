@@ -362,7 +362,7 @@
 ; installe m sous sel dans c après l'avoir vérifiée ; 1, ou 0 (vf-msg)
 (define (method-install! c sel m)
   (cond ((sealed-conflict? c sel m) (vf-fail! "sealed method (fast path): a redefinition must keep its primitive"))
-        ((method-verify-top! m c) (class-add-method! c sel m) 1)
+        ((method-verify-top! m c) (class-add-method! c sel m) (opt-invalidate-selector! sel) 1)
         (else 0)))
 
 ; --- changements de forme sûrs (classes ordinaires)

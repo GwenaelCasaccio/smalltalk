@@ -97,3 +97,27 @@ de base ; désoptimisation en Smalltalk. Étapes : issues #59 et #50 à #58.
   `tests/sunit/sendprofile.st` (non traduite, une classe, trois, plus de quatre, après deux
   collectes, méthode redéfinie, copie), aussi sous `ST_JIT_THRESHOLD=1`, `ST_GC_VERIFY=1
   ST_GC_YOUNG=65536`, `ST_GC_STEP=200` et `STL_COMPILER=smalltalk`.
+
+- Étape 2 (#51), **méthodes optimisées liées** (`st/32-optimized.lisp`) : une méthode optimisée est
+  une CompiledMethod ordinaire, vérifiée pour la classe de l'originale et gelée, qui n'est dans aucun
+  dictionnaire de méthodes (le Browser, l'historique des classes, le hash du code, la réflexion
+  voient l'originale). **Redirection dans `lookup`**, seulement quand la recherche manque le cache
+  global : les caches (global et en ligne) gardent la version optimisée, le chemin chaud ne coûte
+  rien de plus ; un envoi qui ne passe pas par la recherche (méthode tenue et exécutée directement)
+  garde l'originale. Table `opt-entries` (Array du tas, racine du GC) d'entrées `#(originale optimisée
+  dépendances)`, index par l'oid de l'originale (stable, `oop-oid` : les objets bougent). **Liens
+  défaits** (caches vidés) : installation (`method-install!`) ou retrait (`class-remove-method!`)
+  d'une méthode d'un sélecteur de ses dépendances ou du sien, dans n'importe quelle classe
+  (conservateur : pas de test de la classe) ; tous par un changement de forme (`reshape`) et par le
+  transfert d'une classe ou d'une méthode (`mark-replaced!` : become) ; aucun n'est gardé dans
+  l'image (`boot-image-save!`). Pas d'invalidation dans `class-add-method!` (l'écriture brute, que
+  `class-remove-method!` utilise pour réinsérer les autres). Les activations en cours d'une méthode
+  défaite continuent (désoptimisation : étape 4). Un retour rapide (constante, variable d'instance :
+  primitive négative) ne se lie pas. Primitives : `StructureMirror>>linkOptimized:for:dependencies:`
+  (356, genre 10, miroir racine seulement ; nil défait le lien) et `CompiledMethod>>optimizedVersion`
+  (357, genre 3) ; cliquet `primitiveMethods` 311 → 313. Coût : aucun sur les bancs (windowmove
+  +0,56 % depuis l'étape 0, venu de l'étape 1). Tests : `tests/sunit/optimizedmethods.st` (envois
+  et sous-classes, caches déjà remplis, dépendance installée ailleurs, installation sans rapport,
+  originale redéfinie, dépendance retirée, changement de forme, collectes, refus : autre sélecteur,
+  dépendances qui ne sont pas des symboles, miroir atténué), aussi sous les variantes du GC, du JIT et
+  du compilateur Smalltalk.

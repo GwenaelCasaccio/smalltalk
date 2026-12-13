@@ -18,10 +18,11 @@ TestCase subclass: InventoryTest [
    (2026-12-12) : Node >> connect:options:, la connexion d'un nœud à un autre (Socket ; journal
    distribution.md, étape 2). primitiveMethods 310 -> 311 (2026-12-13) : CompiledMethod >>
    sendProfile, primitive d'introspection (profil des envois du JIT des méthodes, épique du JIT
-   adaptatif, étape 1 ; l'épique doit en retirer d'autres, étape 9)"
+   adaptatif, étape 1 ; l'épique doit en retirer d'autres, étape 9) ; 311 -> 313 : StructureMirror >>
+   linkOptimized:for:dependencies: et CompiledMethod >> optimizedVersion (méthodes optimisées, étape 2)"
   InventoryTest class >> ceilings [
     ^#(#(#service 16) #(#state 9) #(#serviceMethods 768) #(#stateMethods 18)
-       #(#writtenClassVariables 200) #(#stateClassVariables 21) #(#undeclaredClassVariables 174) #(#primitiveMethods 311))
+       #(#writtenClassVariables 200) #(#stateClassVariables 21) #(#undeclaredClassVariables 174) #(#primitiveMethods 313))
   ]
   testCeilings [
     | s |

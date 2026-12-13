@@ -58,6 +58,7 @@
                       (class-add-method! c s (oop-at d (+ i 1))))))
             (set! i (+ i 2)))))
     (mc-flush!)
+    (opt-invalidate-selector! sel)
     found))
 
 ;  --- modèles (prims 181, 182) : résultat du parser en objets Smalltalk, sans rien exécuter.
@@ -233,6 +234,8 @@
           ; références vers les anciennes instances : transfert paresseux (classes du runtime :
           ; collecte complète)
           (if (reshape-lazy-ok? specs) (fwd-forward-lazily!) (gc-full!))
+          ; les méthodes optimisées lisent les champs à leur place d'avant (32-optimized)
+          (opt-unlink-all!)
           (mc-flush!)
           count))))
 ; instances des classes de specs dans [lo, hi) ajoutées à reshape-found ; old : zone de l'ancien tas
@@ -891,6 +894,7 @@
       ((= n 318) (if (= (proc-vat-of-active) st-nil) (vat-deny-log-prim! argc) 0))
       ((or (= n 319) (and (>= n 342) (<= n 348))) (capa-prim! n argc))
       ((and (>= n 351) (<= n 354)) (port-prim! n argc))
+      ((or (= n 356) (= n 357)) (opt-prim! n argc))
       ((= n 355)
        ; CompiledMethod>>sendProfile → nil si la méthode n'est pas traduite par le JIT des méthodes,
        ; sinon un Array d'un élément par site d'envoi : #(pcDeReprise classes mégamorphe) (copie)

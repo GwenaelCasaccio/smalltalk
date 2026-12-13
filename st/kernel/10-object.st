@@ -348,6 +348,15 @@ Object subclass: StructureMirror [
    sans contrôle de structure (objet gelé, champ du runtime) ; seulement la racine, dans un conteneur
    (une panne y reste contenue) ; rend heap-verify (0 : tas cohérent)"
   unsafeAt: i of: anObject put: aValue [ <primitive: #structureMirrorUnsafeAtOfPut> ^StructureError new signal: 'unsafe write refused (root mirror, inside a container, index in bounds)' ]
+  "méthode optimisée (JIT adaptatif, 32-optimized.lisp) : anOptimized remplace aMethod pour les envois
+   qui la trouvent par recherche, jusqu'à l'installation ou au retrait d'une méthode d'un des
+   sélecteurs de selectors (ou du sien), ou à un changement de forme ; nil défait le lien. Seulement la
+   racine ; même sélecteur, même classe, même nombre d'arguments, aucune primitive ; anOptimized est
+   vérifiée pour la classe et gelée"
+  linkOptimized: anOptimizedOrNil for: aMethod dependencies: selectors [
+    <primitive: #structureMirrorLinkOptimized>
+    ^StructureError new signal: 'optimized method refused (root mirror; same selector, class and arguments; no primitive; verified)'
+  ]
   StructureMirror class >> unsafeWriteCount [ <primitive: #structureMirrorUnsafeWriteCount> ^0 ]
   isRoot [ ^self == System ]
   isRevoked [ ^revoked == true ]
@@ -445,6 +454,8 @@ CompiledMethod extend [
    sinon un élément par site d'envoi : #(pcDeReprise classesVues mégamorphe), classes vues par le
    chemin lent du cache en ligne (au plus 4 ; mégamorphe : plus de 4)"
   sendProfile [ <primitive: #compiledMethodSendProfile> ^nil ]
+  "méthode optimisée qui remplace celle-ci pour les envois (StructureMirror>>linkOptimized:for:dependencies:), ou nil"
+  optimizedVersion [ <primitive: #compiledMethodOptimizedVersion> ^nil ]
 ]
 
 Eval [ Capability takeSystem ]

@@ -67,6 +67,8 @@
     (sys boot-op-load (sb-str b) (sb-len b) 0 0)))
 
 (define (boot-image-save!)
+  ; les méthodes optimisées ne sont pas gardées dans l'image (32-optimized)
+  (opt-unlink-all!)
   (gc-compact!)
   (let ((b (sb-new)))
     (sb-int! b heap-ptr)
