@@ -29,6 +29,20 @@ Object subclass: StBytecodes [
   ArithOps := #(#+ #- #< #> #<= #>= #= #~= #* #==).
   "sélecteurs envoyés par SEND_SPECIAL (special-sels de st/20-bytecode.lisp)"
   SpecialSels := #(#at: #at:put: #size #basicAt: #basicAt:put: #basicSize #class #\\ #// #bitAnd: #bitOr: #bitXor: #bitShift:).
+
+  "effet de op sur la hauteur de pile (y : nombre d'arguments des envois ; op-delta de 20-bytecode.lisp)"
+  delta: op y: y [
+    op <= PushOuter ifTrue: [^1].
+    op = PushBlock ifTrue: [^1].
+    (op = TestClass or: [op = PushIvarOf or: [op = PushContext]]) ifTrue: [^1].
+    op = Pop ifTrue: [^-1].
+    op = Dup ifTrue: [^1].
+    (op = Send or: [op = SuperSend or: [op = SendSpecial]]) ifTrue: [^0 - y].
+    op = SendArith ifTrue: [^-1].
+    (op = ReturnTop or: [op = BlockReturn]) ifTrue: [^-1].
+    (op = JumpFalse or: [op = JumpTrue]) ifTrue: [^-1].
+    ^0
+  ]
 ]
 
 StBytecodes subclass: StAssembler [
@@ -55,18 +69,6 @@ StBytecodes subclass: StAssembler [
     1 to: lits size do: [:i | (lits at: i) == anObject ifTrue: [^i - 1]].
     lits add: anObject.
     ^lits size - 1
-  ]
-  delta: op y: y [
-    op <= PushOuter ifTrue: [^1].
-    op = PushBlock ifTrue: [^1].
-    (op = TestClass or: [op = PushIvarOf or: [op = PushContext]]) ifTrue: [^1].
-    op = Pop ifTrue: [^-1].
-    op = Dup ifTrue: [^1].
-    (op = Send or: [op = SuperSend or: [op = SendSpecial]]) ifTrue: [^0 - y].
-    op = SendArith ifTrue: [^-1].
-    (op = ReturnTop or: [op = BlockReturn]) ifTrue: [^-1].
-    (op = JumpFalse or: [op = JumpTrue]) ifTrue: [^-1].
-    ^0
   ]
   "émet op et ses opérandes ; rend la position (à partir de 0) du premier opérande"
   op: op x: x y: y [

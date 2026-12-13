@@ -894,7 +894,7 @@
       ((= n 318) (if (= (proc-vat-of-active) st-nil) (vat-deny-log-prim! argc) 0))
       ((or (= n 319) (and (>= n 342) (<= n 348))) (capa-prim! n argc))
       ((and (>= n 351) (<= n 354)) (port-prim! n argc))
-      ((or (= n 356) (= n 357)) (opt-prim! n argc))
+      ((and (>= n 356) (<= n 358)) (opt-prim! n argc))
       ((= n 355)
        ; CompiledMethod>>sendProfile → nil si la méthode n'est pas traduite par le JIT des méthodes,
        ; sinon un Array d'un élément par site d'envoi : #(pcDeReprise classes mégamorphe) (copie)

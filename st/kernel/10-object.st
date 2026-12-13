@@ -357,6 +357,16 @@ Object subclass: StructureMirror [
     <primitive: #structureMirrorLinkOptimized>
     ^StructureError new signal: 'optimized method refused (root mirror; same selector, class and arguments; no primitive; verified)'
   ]
+  "désoptimisation (JIT adaptatif, 85-optimizer.st) : les cadres #(méthode pc receveur cases pile),
+   du plus extérieur au plus intérieur, remplacent l'activation aContext (le plus extérieur la reprend
+   en place) ; above nil : aContext est dans la chaîne active et le cadre le plus intérieur reprend
+   (ne revient pas) ; sinon above, dont aContext est l'appelant, appelle désormais le cadre le plus
+   intérieur, qui est rendu. Seulement la racine ; chaque cadre est vérifié (méthode vérifiée, pc et
+   profondeur de pile que le vérificateur y calcule)"
+  deoptimize: aContext above: aboveOrNil frames: anArray [
+    <primitive: #structureMirrorDeoptimize>
+    ^StructureError new signal: 'deoptimization refused (root mirror; frames checked against the verifier)'
+  ]
   StructureMirror class >> unsafeWriteCount [ <primitive: #structureMirrorUnsafeWriteCount> ^0 ]
   isRoot [ ^self == System ]
   isRevoked [ ^revoked == true ]

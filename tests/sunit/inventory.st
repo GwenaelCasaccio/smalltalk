@@ -19,10 +19,12 @@ TestCase subclass: InventoryTest [
    distribution.md, étape 2). primitiveMethods 310 -> 311 (2026-12-13) : CompiledMethod >>
    sendProfile, primitive d'introspection (profil des envois du JIT des méthodes, épique du JIT
    adaptatif, étape 1 ; l'épique doit en retirer d'autres, étape 9) ; 311 -> 313 : StructureMirror >>
-   linkOptimized:for:dependencies: et CompiledMethod >> optimizedVersion (méthodes optimisées, étape 2)"
+   linkOptimized:for:dependencies: et CompiledMethod >> optimizedVersion (méthodes optimisées, étape 2) ;
+   313 -> 314 : StructureMirror >> deoptimize:above:frames: (désoptimisation, étape 4) ; #serviceMethods
+   768 -> 769 : Deoptimizer class >> deoptimize:above:at:, qui passe le miroir racine à cette primitive"
   InventoryTest class >> ceilings [
-    ^#(#(#service 16) #(#state 9) #(#serviceMethods 768) #(#stateMethods 18)
-       #(#writtenClassVariables 200) #(#stateClassVariables 21) #(#undeclaredClassVariables 174) #(#primitiveMethods 313))
+    ^#(#(#service 16) #(#state 9) #(#serviceMethods 769) #(#stateMethods 18)
+       #(#writtenClassVariables 200) #(#stateClassVariables 21) #(#undeclaredClassVariables 174) #(#primitiveMethods 314))
   ]
   testCeilings [
     | s |

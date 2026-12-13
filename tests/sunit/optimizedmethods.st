@@ -9,6 +9,7 @@ Object subclass: OptSample [
   answer [ | t | t := 1. ^t ]
   twice [ ^self answer + self answer ]
   helper [ | t | t := 10. ^t ]
+  wide [ | a b c d | a := 1. b := 2. c := 3. d := 4. ^a + b + c + d ]
 ]
 OptSample subclass: OptSubSample [
 ]
@@ -118,6 +119,11 @@ TestCase subclass: OptimizedMethodsTest [
     (self expect: (refused value: [StructureMirror system linkOptimized: (self uninstalled: 'answer [ | t | t := 2. ^t ]') for: m dependencies: #(1)])) to beTrue.
     "miroir atténué (pas la racine)"
     (self expect: (refused value: [(StructureMirror system attenuateTo: {OptSample}) linkOptimized: (self uninstalled: 'answer [ | t | t := 2. ^t ]') for: m dependencies: #()])) to beTrue.
+    "cadre plus petit que celui de l'originale (une désoptimisation le reprend en place) ; assez grand : lié"
+    m := OptSample >> #wide.
+    (self expect: (refused value: [StructureMirror system linkOptimized: ((self uninstalled: 'wide [ ^1 + 0 ]') copy instVarAt: 3 put: 4; yourself) for: m dependencies: #()])) to beTrue.
+    (self expect: (refused value: [StructureMirror system linkOptimized: ((self uninstalled: 'wide [ ^1 + 0 ]') copy instVarAt: 3 put: m numTemps + m stackSize; yourself) for: m dependencies: #()])) to beFalse.
+    StructureMirror system linkOptimized: nil for: m dependencies: #().
     (self expect: m optimizedVersion) to beNil.
     (self expect: OptSample new answer) to equal: 1
   ]

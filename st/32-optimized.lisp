@@ -127,6 +127,9 @@
                ((not (and (ptr? opt) (= (oop-class opt) cls-method) (!= opt m) (= (meth-prim opt) 0)
                           (= (meth-sel opt) (meth-sel m)) (= (meth-owner opt) (meth-owner m))
                           (= (meth-nargs opt) (meth-nargs m)) (ptr-array? deps)
+                          ; le contexte d'une activation optimisée doit pouvoir devenir celui de
+                          ; l'originale (désoptimisation en place : opt-deopt-prim!)
+                          (>= (+ (meth-ntemps opt) (meth-stack opt)) (+ (meth-ntemps m) (meth-stack m)))
                           (opt-symbols? deps) (opt-verify! opt (meth-owner m))))
                 0)
                (else
@@ -143,7 +146,123 @@
        ; CompiledMethod>>optimizedVersion → la méthode optimisée liée, ou nil
        (let ((e (if (and (ptr? rcv) (= (oop-class rcv) cls-method)) (opt-entry-of rcv) 0)))
          (prim-return! argc (if e (oop-at e 1) st-nil))))
+      ((= n 358) (opt-deopt-prim! argc))
       (else prim-unknown))))
+
+; --- désoptimisation (étape 4) : le Smalltalk (Deoptimizer, 85-deopt.st) calcule les cadres des
+; méthodes d'origine qui remplacent une activation optimisée ; la primitive 358 les matérialise.
+; Cadre = Array #(méthode pc receveur cases pile), du plus extérieur au plus intérieur. Le plus
+; extérieur reprend le contexte optimisé lui-même (même identité : les closures déjà créées le gardent
+; pour contexte englobant) ; les autres sont des contextes nouveaux. Chaque cadre est vérifié : méthode
+; vérifiée (gelée) d'une classe dont le receveur est une instance, pc au début d'une instruction
+; atteinte, pile de la profondeur que le vérificateur y calcule, cases au bon nombre. Un cadre
+; « dans un envoi » (tous sauf le plus intérieur, et lui aussi quand on désoptimise sous un contexte
+; au-dessus) attend la valeur de retour de son appelé : pc juste après une instruction d'envoi, pile
+; sans cette valeur (une de moins que la profondeur au pc), comme un contexte arrêté dans un envoi.
+(define opt-deopt-max-frames 64)
+(define opt-deopts 0)
+
+; profondeur de pile avant l'instruction à pc dans la méthode m (vérifiée pour cls), -1 sinon ;
+; insend : pc doit suivre une instruction d'envoi (trois octets), profondeur rendue sans la valeur
+; de retour
+(define (opt-depth-at m cls pc insend)
+  (let ((len (oop-size (meth-code m))))
+    (if (and (method-verify-top! m cls)
+             (begin (set! vf-chain-n 0) (vf-code-ok? m cls 0))
+             (>= pc 0) (< pc len) (aref u8 vf-start pc) (>= (aref vf-depth pc) 0))
+        (if insend
+            (if (and (>= pc 3) (aref u8 vf-start (- pc 3)) (opt-send-op? (oop-byte-at (meth-code m) (- pc 3))))
+                (- (aref vf-depth pc) 1)
+                -1)
+            (aref vf-depth pc))
+        -1)))
+(define (opt-send-op? op)
+  (or (= op op-send) (= op op-super-send) (= op op-send-arith) (= op op-send-special)))
+
+; le cadre f (index i : 0 = le plus extérieur, qui reprend ctx) est-il valide ?
+(define (opt-frame-ok? f i ctx insend)
+  (and (ptr-array? f) (= (oop-size f) 5)
+       (let ((m (oop-at f 0)) (pc (oop-at f 1)) (r (oop-at f 2)) (slots (oop-at f 3)) (stk (oop-at f 4)))
+         (and (ptr? m) (= (oop-class m) cls-method) (frozen? m) (class-obj? (meth-owner m)) (vf-sym? (meth-sel m))
+              (int? pc) (ptr-array? slots) (ptr-array? stk)
+              (= (oop-size slots) (+ (meth-nargs m) (meth-ntemps m)))
+              (kind-of? r (meth-owner m))
+              (if (= i 0)
+                  (let ((om (oop-at ctx c-method)))
+                    (and (= r (oop-at ctx c-rcv)) (= (meth-sel m) (meth-sel om)) (= (meth-owner m) (meth-owner om))
+                         (= (meth-nargs m) (meth-nargs om))
+                         (<= (+ c-fixed (meth-nargs m) (meth-ntemps m) (meth-stack m)) (oop-size ctx))))
+                  1)
+              (= (opt-depth-at m (meth-owner m) (int-val pc) insend) (oop-size stk))))))
+
+; écrit le cadre f dans le contexte c (assez grand), pile au-dessus remise à nil
+(define (opt-frame-fill! c f)
+  (let ((m (oop-at f 0)) (slots (oop-at f 3)) (stk (oop-at f 4)) (i 0) (k c-fixed))
+    (ctx-at-put! c c-method m)
+    (ctx-at-put! c c-pc (oop-at f 1))
+    (while (< i (oop-size slots)) (ctx-at-put! c k (oop-at slots i)) (set! i (+ i 1)) (set! k (+ k 1)))
+    (set! i 0)
+    (while (< i (oop-size stk)) (ctx-at-put! c k (oop-at stk i)) (set! i (+ i 1)) (set! k (+ k 1)))
+    (ctx-at-put! c c-sp (st-int k))
+    (while (< k (oop-size c)) (ctx-at-put! c k st-nil) (set! k (+ k 1)))
+    (ctx-escape! c)
+    (ctx-touch! c)))
+
+; StructureMirror>>primDeoptimize: contexte above: au-dessus frames: cadres (miroir racine).
+; above nil : le contexte doit être dans la chaîne active ; le cadre le plus intérieur devient le
+; contexte actif (ce qui était au-dessus du contexte est abandonné, sans blocs ensure: : la mécanique
+; de la désoptimisation) ; sinon above (dont ctx est l'appelant) appelle désormais le plus intérieur,
+; qui est rendu.
+(define (opt-deopt-prim! argc)
+  (let ((frames (arg! argc 3)) (need 512) (i 0))
+    (if (and (= argc 3) (ptr-array? frames) (>= (oop-size frames) 1) (<= (oop-size frames) opt-deopt-max-frames))
+        (begin
+          ; place des contextes nouveaux (le premier cadre reprend ctx)
+          (while (< i (oop-size frames))
+            (let ((f (oop-at frames i)))
+              (if (and (> i 0) (ptr-array? f) (= (oop-size f) 5) (ptr? (oop-at f 0)) (= (oop-class (oop-at f 0)) cls-method))
+                  (set! need (+ need (* 8 (+ 3 c-fixed (meth-nargs (oop-at f 0)) (meth-ntemps (oop-at f 0)) (meth-stack (oop-at f 0))))))))
+            (set! i (+ i 1)))
+          (gc-ensure! need)
+          (opt-deopt-checked! argc))
+        0)))
+
+(define (opt-deopt-checked! argc)
+  (let ((rcv (arg! argc 0)) (ctx (arg! argc 1)) (above (arg! argc 2)) (frames (arg! argc 3)) (ok 1) (i 0))
+    (set! ok (and (= rcv st-smirror) (!= st-smirror 0) (ptr? ctx) (= (oop-class ctx) cls-context)
+                  (ptr? (oop-at ctx c-method)) (= (oop-class (oop-at ctx c-method)) cls-method)
+                  (if (= above st-nil)
+                      (opt-in-chain? ip-ctx ctx)
+                      (and (ptr? above) (= (oop-class above) cls-context) (= (oop-at above c-sender) ctx)))))
+    (while (and ok (< i (oop-size frames)))
+      (set! ok (opt-frame-ok? (oop-at frames i) i ctx (or (!= above st-nil) (< i (- (oop-size frames) 1)))))
+      (set! i (+ i 1)))
+    (if ok
+        (let ((prev ctx) (n (oop-size frames)))
+          (if (= above st-nil) (st-irq-unwinding! ip-ctx ctx))
+          (opt-frame-fill! ctx (oop-at frames 0))
+          (set! i 1)
+          (while (< i n)
+            (let ((f (oop-at frames i)))
+              (let ((c (new-context (oop-at f 0) (oop-at f 2) prev st-nil)))
+                (opt-frame-fill! c f)
+                (set! prev c)))
+            (set! i (+ i 1)))
+          (set! opt-deopts (+ opt-deopts 1))
+          (if (= above st-nil)
+              (begin (ctx-load! prev) 1)
+              (begin
+                (ctx-at-put! above c-sender prev)
+                (ctx-touch! above)
+                (prim-return! argc prev))))
+        0)))
+
+; c est-il dans la chaîne des appelants de from (from compris) ?
+(define (opt-in-chain? from c)
+  (let ((x from) (found 0))
+    (while (and (not found) (ptr? x) (!= x st-nil))
+      (if (= x c) (set! found 1) (set! x (oop-at x c-sender))))
+    found))
 
 ; variable d'instance i de o (PUSH_IVAR_OF), lue après une garde de classe : vérifiée quand même
 ; (objet de pointeurs, champ nommé de sa classe) ; un écart est un défaut de l'optimiseur

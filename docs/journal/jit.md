@@ -142,3 +142,39 @@ de base ; désoptimisation en Smalltalk. Étapes : issues #59 et #50 à #58.
   au hasard : jamais installées si elles contiennent un opcode réservé, toujours une réponse du
   vérificateur au liage) sous les variantes du GC, du JIT et du compilateur Smalltalk. Bancs
   inchangés.
+
+- Étape 4 (#53), **désoptimisation** : la logique en Smalltalk (`st/kernel/85-optimizer.st`,
+  catégorie Compilateur-Optimiseur), la matérialisation des contextes par une primitive de contrôle
+  (`StructureMirror>>deoptimize:above:frames:`, 358, genre 10, miroir racine ; pas une primitive
+  d'accélération : le Smalltalk ne peut pas créer de contexte). Le code optimisé désoptimise par un
+  envoi ordinaire, `PUSH_CONTEXT`, `PUSH_LIT point`, `SEND #deoptimize:` (`Context>>deoptimize:` →
+  `Deoptimizer class>>resume:at:`, ne revient pas). Un `DeoptPoint` donne les cadres d'origine
+  (`DeoptFrame` : méthode, pc, receveur, cases, pile ; chaque valeur par une source `#self`,
+  `#(#slot k)`, `#(#stack k)`, `#(#const v)` lue dans l'activation optimisée). **Le cadre le plus
+  extérieur reprend le contexte optimisé en place** (même identité : les closures déjà créées,
+  dont il est le contexte englobant, voient la suite ; les retours non locaux arrivent à la bonne
+  maison) : d'où la règle au liage, cadre de la version optimisée au moins aussi grand que celui de
+  l'originale (temporaires + pile). Les cadres inlinés sont des contextes nouveaux, chaînés. La
+  primitive vérifie chaque cadre avant de toucher à quoi que ce soit : méthode vérifiée et gelée
+  (revérifiée : une méthode à bytecodes réservés est refusée), receveur instance de sa classe, pc au
+  début d'une instruction atteinte, pile de la profondeur que le vérificateur y calcule ; un cadre
+  « dans un envoi » (les extérieurs, et le plus intérieur sous un contexte au-dessus) a son pc juste
+  après une instruction d'envoi et une valeur de moins (la valeur de retour à venir) ; contexte dans
+  la chaîne active quand on reprend. Une activation arrêtée dans un envoi se désoptimise par le
+  parcours de la pile (`Deoptimizer class>>deoptimizeChainFrom:`, `deoptimizeActiveStack`) d'après
+  la carte (`DeoptMap`, littéral de la méthode optimisée : pc de reprise → point) ; une activation
+  optimisée au sommet d'un processus suspendu reste (pas de contexte au-dessus, elle se désoptimisera
+  à son point suivant ; le débogueur viendra à l'étape 8). Lecteur de bytecodes
+  (`StBytecodeReader` : instructions, profondeur à chaque pc comme le vérificateur, pc atteints) ;
+  `delta:y:` remonté de `StAssembler` à `StBytecodes`. Cliquets : `primitiveMethods` 313 → 314,
+  `serviceMethods` 768 → 769 (`Deoptimizer class>>deoptimize:above:at:`, seul endroit qui nomme le
+  miroir racine). Tests (`tests/sunit/deoptimization.st`) : **oracle** sur onze méthodes (boucles,
+  conditions, valeurs en attente sur la pile entre deux envois, cascade, closures, retour non local,
+  `on:do:`, `ensure:`, variables d'instance, `Processor yield` dans deux processus qui se cèdent la
+  main) : pour chaque instruction atteinte, une version qui désoptimise juste avant (cadre identique)
+  rend le même résultat que l'originale ; deux cadres reconstruits depuis une méthode à corps inliné
+  (l'appelé voit l'appelant reconstruit, arrêté dans son envoi) ; activation arrêtée dans un envoi
+  désoptimisée par le parcours de la pile ; refus (pc au milieu d'une instruction, mauvaise
+  profondeur, cases au mauvais nombre, autre méthode, receveur d'une autre classe, méthode non
+  vérifiée, contexte mort, miroir atténué) ; sous les variantes du GC, du JIT et du compilateur
+  Smalltalk. Bancs inchangés.

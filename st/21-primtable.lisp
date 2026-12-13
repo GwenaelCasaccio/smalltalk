@@ -332,7 +332,8 @@
 (prim-def! 355 "compiledMethodSendProfile" 8)  ; CompiledMethod>>sendProfile
 ; méthodes optimisées (32-optimized, épique du JIT adaptatif)
 (prim-def! 356 "structureMirrorLinkOptimized" 10)  ; StructureMirror>>linkOptimized:for:dependencies:
-(prim-def! 357 "compiledMethodOptimizedVersion" 3)  ; CompiledMethod>>optimizedVersion
+(prim-def! 357 "compiledMethodOptimizedVersion" 3)
+(prim-def! 358 "structureMirrorDeoptimize" 10)  ; CompiledMethod>>optimizedVersion
 
 ; chemins rapides de SEND_ARITH : SmallInteger + - * < > <= >= = ~=, Object ==
 (prim-fast! 1)

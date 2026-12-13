@@ -20,7 +20,10 @@ TestCase subclass: OptimizedBytecodesTest [
   link: anAssembler as: aSelector [
     | m opt |
     m := OptBSample >> aSelector.
+    "cadre au moins aussi grand que celui de l'originale (désoptimisation en place)"
+    anAssembler ntemps: m numTemps.
     opt := anAssembler finishSelector: aSelector class: OptBSample.
+    opt instVarAt: 3 put: (opt stackSize max: m stackSize).
     links add: m.
     StructureMirror system linkOptimized: opt for: m dependencies: #().
     ^m
